@@ -10,9 +10,10 @@ brain yet.
 
 | Path | What |
 |---|---|
-| `src/menu_qwleague.c` / `.h` | The start screen: PLAY (player card, mode tiles, find-match flow, ladder, friends), LADDER, SHOP, PROFILE. New menu state `m_qwleague`. |
-| `src/menu_qwleague_font.h` | Generated advance table for the UI font. |
-| `tools/qwl_charset.py` | Bakes the UI font: a 16x16 charset PNG for the engine plus the header above. |
+| `src/menu_qwleague.c` / `.h` | The start screen: a top bar with PLAY as its centrepiece, then the /play page's mode art cards, party line-up and find-match flow; LADDER, SHOP and PROFILE pages. New menu state `m_qwleague`. |
+| `src/menu_qwleague_font.h` | Generated advance tables for the two UI fonts. |
+| `tools/qwl_charset.py` | Bakes the UI fonts: IBM Plex Sans (body, charset slot 0) and Saira Condensed (display, slot 0xE1) as 16x16 charset PNGs plus the header above. |
+| `tools/qwl_assets.py` | Bakes the art from the web app's `static/` into `gfx/qwl/*.png`: mode cards with rounded corners and a bottom fade, identity and invite cards, the dimmed matchmaking backdrop, glows, nine-slice rounded panels. |
 | `src/menu.c`, `src/menu.h`, `src/host.c` | Wiring: draw/key/mouse dispatch, `togglemenu` opens the QWLeague screen when disconnected, startup lands on it. |
 
 Everything else is upstream ezQuake, unchanged.
@@ -35,9 +36,10 @@ works everywhere.
 
 ## Running it
 
-The client needs `id1/pak0.pak` (shareware is enough) next to it, plus the UI
-font at `qw/textures/charsets/qwleague.png`. The Windows package ships both
-the exe and the font; drop them into an existing Quake folder.
+The client needs `id1/pak0.pak` (shareware is enough) next to it, plus the
+`qw/` folder from `dist/qwleague/` (fonts under `textures/charsets`, art under
+`gfx/qwl`). The Windows package ships the exe and that folder; drop them into
+an existing Quake folder.
 
 ## Building
 
@@ -56,11 +58,16 @@ cmake --preset mingw64-x64-cross
 cmake --build --preset mingw64-x64-cross-release
 ```
 
-Regenerate the font after changing the TTF or the cell metrics:
+Regenerate fonts and art (the TTFs are not in the repo; Google Fonts has both):
 
 ```sh
-python3 tools/qwl_charset.py IBMPlexSans-Medium.ttf run/qw
+python3 tools/qwl_charset.py IBMPlexSans-Medium.ttf SairaCondensed-ExtraBold.ttf run/qw
+python3 tools/qwl_assets.py ../qwleague/frontend/static run/qw
 ```
+
+The engine's 2D API has no clipping, gradients or tinting, so anything rounded
+or faded is baked into a PNG: `rr-*.png` / `rim-*.png` are 96px rounded
+squares drawn as nine-slices, cards carry their own corners and fade.
 
 ## Screenshots
 
