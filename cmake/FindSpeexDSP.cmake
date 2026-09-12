@@ -1,10 +1,11 @@
 # Can be removed once vcpkg speexdsp package has gained a proper cmake-wrapper.
 set(_VCPKG_ARCH_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
-find_path(SPEEXDSP_INCLUDE_DIR NAMES speex/speexdsp_types.h PATHS "${_VCPKG_ARCH_DIR}/include" NO_DEFAULT_PATH REQUIRED)
+find_path(SPEEXDSP_INCLUDE_DIR NAMES speex/speexdsp_types.h PATHS "${_VCPKG_ARCH_DIR}/include" NO_DEFAULT_PATH)
 find_library(SPEEXDSP_LIB_RELEASE NAMES speexdsp PATHS "${_VCPKG_ARCH_DIR}/lib" NO_DEFAULT_PATH)
 find_library(SPEEXDSP_LIB_DEBUG NAMES speexdsp PATHS "${_VCPKG_ARCH_DIR}/debug/lib" NO_DEFAULT_PATH)
-if(NOT SPEEXDSP_LIB_RELEASE AND NOT SPEEXDSP_LIB_DEBUG)
-    message(FATAL_ERROR "SpeexDSP library not found")
+if(NOT SPEEXDSP_INCLUDE_DIR OR (NOT SPEEXDSP_LIB_RELEASE AND NOT SPEEXDSP_LIB_DEBUG))
+    message(STATUS "SPEEXDSP not found (optional)")
+    return()
 endif()
 add_library(SPEEX::SPEEXDSP STATIC IMPORTED)
 set_target_properties(SPEEX::SPEEXDSP PROPERTIES
