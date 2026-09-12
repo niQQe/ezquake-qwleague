@@ -715,6 +715,7 @@ set(client
         ${SOURCE_DIR}/menu_multiplayer.c
         ${SOURCE_DIR}/menu_options.c
         ${SOURCE_DIR}/menu_proxy.c
+        ${SOURCE_DIR}/menu_qwleague.c
         ${SOURCE_DIR}/movie.c
         ${SOURCE_DIR}/mvd_autotrack.c
         ${SOURCE_DIR}/mvd_utils.c

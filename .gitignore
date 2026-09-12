@@ -21,3 +21,9 @@ src/.msversion.h
 CR*.md
 EZQUAKE_HUD_*.md
 TRACKER_*.md
+
+# QWLeague fork: local builds, runtime dir with the shareware pak, vcpkg output
+build-*/
+run/
+screenshots/
+vcpkg_installed/

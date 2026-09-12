@@ -669,6 +669,7 @@ static void Host_RegisterLegacyCvars(void)
 void Startup_Place(void)
 {
     extern cvar_t cl_onload;
+    extern cvar_t qwl_startui;
 	extern cvar_t cl_startupdemo;
 
 	if (cl_startupdemo.string[0]) {
@@ -685,6 +686,9 @@ void Startup_Place(void)
 		else {
 			key_dest = key_startupdemo_game;
 		}
+	}
+	else if (qwl_startui.value) {
+		Cbuf_AddText ("menu_qwleague\n");
 	}
 	else if (!strcmp (cl_onload.string, "menu")) {
 		Cbuf_AddText ("togglemenu\n");

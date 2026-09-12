@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 #endif
 #include "menu.h"
+#include "menu_qwleague.h"
 #include "EX_browser.h"
 #include "Ctrl_Tab.h"
 #include "menu_demo.h"
@@ -278,6 +279,9 @@ static qbool M_Mouse_Select(const menu_window_t *uw, const mouse_state_t *m, int
 //=============================================================================
 
 void M_EnterMenu (int state) {
+	if (state == m_qwleague) {
+		Menu_QWLeague_Enter();
+	}
 	if (key_dest != key_menu) {
 		m_topmenu = state;
 		if (state != m_proxy) {
@@ -320,7 +324,7 @@ void M_ToggleMenu_f (void) {
 	if (cls.state == ca_active) {
 		M_ToggleHeadMenus(m_ingame);
 	}
-	else M_ToggleHeadMenus(m_main);
+	else M_ToggleHeadMenus(qwl_startui.value ? m_qwleague : m_main);
 }
 
 void M_EnterProxyMenu (void) {
@@ -1295,6 +1299,7 @@ void M_Init (void) {
 	Menu_Options_Init(); // menu_options module
 	Menu_Ingame_Init();
 	Menu_MultiPlayer_Init(); // menu_multiplayer.h
+	Menu_QWLeague_Init(); // menu_qwleague module
 
 	Cmd_AddCommand ("togglemenu", M_ToggleMenu_f);
 	Cmd_AddCommand ("toggleproxymenu", M_ToggleProxyMenu_f);
@@ -1387,6 +1392,7 @@ void M_Draw(void)
 		case m_help:			M_Help_Draw(); break;
 		case m_quit:			M_Quit_Draw(); break;
 		case m_demos:			Menu_Demo_Draw(); break;
+		case m_qwleague:		Menu_QWLeague_Draw(); break;
 	}
 
 	if (scr_scaleMenu.value) {
@@ -1445,6 +1451,7 @@ void M_Keydown (int key, wchar unichar) {
 		case m_help:			Menu_Help_Key(key, unichar); return;
 		case m_quit:			M_Quit_Key(key); return;
 		case m_demos:			Menu_Demo_Key(key, unichar); break;
+		case m_qwleague:		Menu_QWLeague_Key(key, unichar); return;
 	}
 }
 
@@ -1461,6 +1468,7 @@ qbool Menu_Mouse_Event(const mouse_state_t* ms)
     // functions should report if they handled the event or not
     switch (m_state) {
 	case m_main:			return M_Main_Mouse_Event(ms);
+	case m_qwleague:		return Menu_QWLeague_Mouse_Event(ms);
 #ifndef CLIENTONLY
 	case m_singleplayer:	return M_SinglePlayer_Mouse_Event(ms);
 #endif
