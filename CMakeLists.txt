@@ -808,6 +808,13 @@ set(EZQUAKE_RESOURCE_AUTHOR "QW-Group")
 set(EZQUAKE_RESOURCE_NAME "ezQuake")
 set(EZQUAKE_RESOURCE_DESCRIPTION "ezQuake - a QuakeWorld client")
 set(EZQUAKE_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/dist/windows/ezquake.ico")
+# A clone without upstream tags makes git describe fall back to a commit hash,
+# which is not a number and breaks windres. Only digits may reach the .rc.
+foreach(_v version_major version_minor version_patch version_build)
+    if(NOT "${${_v}}" MATCHES "^[0-9]+$")
+        set(${_v} 0)
+    endif()
+endforeach()
 set(EZQUAKE_RESOURCE_VERSION "${version_major},${version_minor},${version_patch},${version_build}")
 set(EZQUAKE_RESOURCE_COMMIT "${version_commit}")
 configure_file("${PROJECT_SOURCE_DIR}/dist/windows/ezQuake.rc.in" ${windows_icon} @ONLY)
