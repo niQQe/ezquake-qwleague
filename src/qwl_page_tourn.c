@@ -326,7 +326,6 @@ static float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int
 		PopAlpha(o);
 	}
 	PopAlpha(old);
-	(void)big;
 	return top + h;
 }
 
@@ -541,13 +540,12 @@ static float Draw_TDivChips(float x, float y, const qwl_tdetail_t *D)
 static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
 {
 	float lw = w - WP(340), rx = x0 + lw + WP(20), rw = WP(320), ly = y, ry = y;
-	int i, played = 0, total = 0, rounds = 0;
-	qbool live = !strcmp(D->t.status, "active"), done = !strcmp(D->t.status, "completed"), signup = !strcmp(D->t.status, "signup");
+	int i, played = 0, total = 0;
+	qbool live = !strcmp(D->t.status, "active");
 	for (i = 0; i < F->count; i++) {
 		if (strcmp(F->items[i].stage, "group")) continue;
 		total++;
 		played += !strcmp(F->items[i].status, "finished");
-		rounds = max(rounds, F->items[i].round);
 	}
 
 	// at a glance: the big numbers
@@ -571,7 +569,6 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 		}
 		PopAlpha(old);
 		ly += r.h + WP(18);
-		(void)done; (void)signup;
 	}
 	// overview
 	{
@@ -689,7 +686,6 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 			ry += r.h + WP(18);
 		}
 	}
-	(void)rounds;
 	return max(ly, ry);
 }
 

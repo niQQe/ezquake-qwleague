@@ -709,7 +709,6 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 			}
 			if (m->has_demo && mi < QWL_MR_MAPS) {
 				qwl_clip_t *c = &mr_watch[mi];
-				qwl_me_t me = QWL_API_Me();
 				int k, pov = -1;
 				memset(c, 0, sizeof(*c));
 				c->id = 0;
@@ -725,7 +724,6 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 				for (k = 0; pov < 0 && k < m->player_count; k++) if (m->mvp[0] && !strcasecmp(m->players[k].username, m->mvp)) pov = k;
 				if (pov < 0) pov = 0;
 				strlcpy(c->perspective, m->players[pov].name, sizeof(c->perspective));
-				(void)me;
 				UI_Button(HIT_MRWATCH0 + mi, Rect(bx, by, bw, bh), BTN_PRIMARY, "WATCH REPLAY", 0);
 			}
 		}

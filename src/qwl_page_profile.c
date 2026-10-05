@@ -881,7 +881,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	qbool maxed;
 	float pct, e = TabIn(1 + idx, 0.045f, 0.6f), old = PushAlpha(e);
 	int prev, next;
-	color_t id, gc;
+	color_t id;
 	char key[24];
 	for (i = 0; i < n; i++) if (cur >= A->fams[f].tiers[i].threshold) tier = i + 1;
 	maxed = tier >= n;
@@ -890,7 +890,6 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	next = maxed ? A->fams[f].tiers[n - 1].threshold : A->fams[f].tiers[tier].threshold;
 	pct = maxed ? 1.0f : bound(0.0f, (cur - prev) / (float)max(1, next - prev), 1.0f);
 	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : QWL_RGB(0x5a616b, 255);
-	gc = RarityColor(A->fams[f].tiers[goal].rarity, 255);
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
 	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
@@ -968,7 +967,6 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 		}
 	}
 	PopAlpha(old);
-	(void)gc;
 }
 
 static float Draw_MasteryTab(float x0, float y0, float w, const char *who)

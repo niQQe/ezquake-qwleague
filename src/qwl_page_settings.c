@@ -189,7 +189,6 @@ static void Settings_SliderAt(int slot)
 // Pickers: ‹ value ›, with the arrows as their own hit regions.
 static void Draw_SetPicker(qwl_rect_t r, int slot, const char *value, qbool focus)
 {
-	qbool hl = UI_Hover() == HIT_SDEC0 + slot, hr = UI_Hover() == HIT_SINC0 + slot;
 	qwl_text_t t = TLabel(10, COL_WHITE);
 	t.track = 0.15f;
 	UI_NineSlice(r, 8, "rr-surface-3", focus ? 0.95f : 0.7f);
@@ -198,7 +197,6 @@ static void Draw_SetPicker(qwl_rect_t r, int slot, const char *value, qbool focu
 	UI_Region(HIT_SINC0 + slot, Rect(r.x + r.w * 0.6f, r.y, r.w * 0.4f, r.h));
 	UI_ChevronButton(HIT_SDEC0 + slot, Rect(r.x + 4, r.y + r.h / 2 - 11, 22, 22), -1);
 	UI_ChevronButton(HIT_SINC0 + slot, Rect(r.x + r.w - 26, r.y + r.h / 2 - 11, 22, 22), 1);
-	(void)hl; (void)hr;
 }
 
 static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)

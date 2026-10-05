@@ -9,6 +9,7 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 */
 
 #include "qwl_menu.h"
+#include "vid.h"
 
 const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS" };
 
@@ -212,7 +213,6 @@ void Menu_QWLeague_Draw(void)
 
 	// over a replay the screen is only its controls (and the pointer while they show)
 	if (QWL_Clip_Active()) {
-		qbool IN_QuakeMouseCursorRequired(void);
 		Draw_Replay(dt);
 		UI_SetGammaComp(0, 1);
 		if (rp_vis > 0.05f && IN_QuakeMouseCursorRequired()) {
@@ -270,7 +270,6 @@ void Menu_QWLeague_Draw(void)
 	// our own pointer, last and in real pixels (the engine's is hidden while
 	// this screen is up: cl_screen.c SCR_DrawCursor)
 	{
-		qbool IN_QuakeMouseCursorRequired(void);
 		if (IN_QuakeMouseCursorRequired()) {
 			float cx = scr_pointer_state.x / (float)vid.width * CW, cy = scr_pointer_state.y / (float)vid.height * CH;
 			float sz = 22;
