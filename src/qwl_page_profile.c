@@ -483,14 +483,127 @@ static void Profile_Back(void)
 // ---- MATCHES ----------------------------------------------------------------
 
 // The web's MatchList: date, mode, opponent, result, points, QWLR, maps.
+// "3 DAYS AGO": how long since `when`, to the day; older, its date.
+static const char *FmtAgo(double when)
+{
+	double s = (double)time(NULL) - when;
+	if (s < 3600) return va("%d MIN AGO", max(1, (int)(s / 60)));
+	if (s < 86400) return va("%d H AGO", (int)(s / 3600));
+	if (s < 7 * 86400) return (int)(s / 86400) == 1 ? "YESTERDAY" : va("%d DAYS AGO", (int)(s / 86400));
+	return FmtDate(when, "%b %d");
+}
+
+#define PM_ROW_H   WP(76)
+#define PM_ROW_GAP WP(8)
+#define PM_DAY_H   WP(38)
+
+// One match as a card: the result's colour along its left edge and washing
+// in, the map's screen, VICTORY / DEFEAT over the mode, the score big, who
+// it was against and on what, the points it moved, its QWLR, how long ago.
+// Lights up and leans in under the pointer; opens the match report.
+static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
+{
+	int id = HIT_PMATCH0 + slot, k, d = m->elo_after - m->elo_before;
+	float kh = UI_HoverK(id), cy, x;
+	color_t rc = m->won ? COL_WIN : COL_LOSS;
+	const char *pic = va("clipround/%s", m->map_count ? m->maps[0] : m->map);
+	qwl_rect_t art;
+	r = ROffset(r, WP(4) * kh, 0);
+	cy = r.y + r.h / 2;
+	prof_match_ids[slot] = m->id;
+	UI_Region(id, r);
+
+	UI_NineSlice(r, WP(10), "rr-surface-row", 1.0f);
+	UI_NineSlice(r, WP(10), "rr-surface-row-hot", kh);
+	UI_PicTint(Rect(r.x + WP(4), r.y + 1, WP(420), r.h - 2), "hwash", rc, 0.14f + 0.10f * kh);
+	UI_NineSlice(r, WP(10), "rim-accent", 0.55f * kh);
+	UI_Fill(Rect(r.x, r.y + WP(8), WP(4), r.h - WP(16)), rc);
+
+	// the map
+	art = Rect(r.x + WP(14), r.y + WP(8), (r.h - WP(16)) * 16 / 9, r.h - WP(16));
+	UI_Pic(art, UI_PicExists(pic) ? pic : "clipround/_none", 1.0f);
+	UI_NineSlice(art, WP(8), "rim-strong", 0.7f);
+
+	// the verdict, the mode under it
+	x = art.x + art.w + WP(20);
+	{
+		qwl_text_t v = THead(WP(19), rc), md = TLabel(WP(8.5f), COL_FG_DIM);
+		v.track = 0.12f; md.track = 0.3f;
+		UI_TextAt(x, cy - WP(17), v, m->won ? "VICTORY" : "DEFEAT");
+		UI_TextAt(x, cy + WP(7), md, m->mode);
+	}
+
+	// the score, big: ours in the result's colour
+	{
+		qwl_text_t s = TS(F_DISPLAY, WP(28), 0.02f, rc), s2 = TS(F_DISPLAY, WP(28), 0.02f, COL_FG_2), c = TS(F_DISPLAY, WP(16), 0, COL_FG_DIM);
+		const char *a = va("%d", m->score_us), *b = va("%d", m->score_them);
+		float sc = r.x + WP(340), cap = UI_CapHeight(s);
+		UI_TextAt(sc - WP(12) - UI_TextWidth(s, a), cy - cap / 2, s, a);
+		UI_TextBox(Rect(sc - WP(10), r.y, WP(20), r.h), c, HA_CENTER, VA_MIDDLE, ":");
+		UI_TextAt(sc + WP(12), cy - cap / 2, s2, b);
+	}
+
+	// who against, and the maps
+	x = r.x + WP(410);
+	{
+		qwl_text_t vs = TLabel(WP(8), COL_FG_DIM), ot, mp = TLabel(WP(8.5f), COL_FG_DIM);
+		qbool single = m->opponents[0] && !strchr(m->opponents, ',');
+		qbool ohot = single && UI_Hover() == HIT_POPP0 + slot;
+		float vw, ow, room = WP(250);
+		char maps[80] = "";
+		vs.track = 0.3f; mp.track = 0.2f;
+		ot = TBody(WP(14), ohot ? COL_ACCENT_HOT : COL_WHITE);
+		for (k = 0; k < m->map_count; k++) {
+			if (k) strlcat(maps, "  -  ", sizeof(maps));
+			strlcat(maps, m->maps[k], sizeof(maps));
+		}
+		if (!m->opponents[0]) {
+			// no one on record (an old import): the map is the line
+			qwl_text_t mt = THead(WP(15), COL_WHITE);
+			mt.track = 0.08f;
+			UI_TextFit(x, cy - UI_CapHeight(mt) / 2, mt, room, maps[0] ? maps : m->map);
+		}
+		else {
+			vw = UI_TextAt(x, cy - WP(14), vs, "VS") + WP(8);
+			ow = min(UI_TextWidth(ot, m->opponents), room - vw);
+			UI_TextFit(x + vw, cy - WP(15), ot, room - vw, m->opponents);
+			if (single) {
+				strlcpy(prof_opp[slot], m->opponents, sizeof(prof_opp[0]));
+				if (ohot) UI_Fill(Rect(x + vw, cy + WP(1), ow, 1), COL_ACCENT_HOT);
+				UI_Region(HIT_POPP0 + slot, Rect(x + vw - WP(4), cy - WP(19), ow + WP(8), WP(24)));
+			}
+			UI_TextFit(x, cy + WP(9), mp, room, maps[0] ? maps : m->map);
+		}
+	}
+
+	// points moved, the rating, how long ago
+	{
+		float rx = r.x + r.w - WP(46);
+		qwl_text_t ago = TLabel(WP(8.5f), COL_FG_2), dt = TS(F_BODY, WP(10.5f), 0, COL_FG_DIM);
+		ago.track = 0.25f;
+		UI_TextBox(Rect(rx - WP(110), cy - WP(17), WP(110), 0), ago, HA_RIGHT, VA_TOP, FmtAgo(m->when));
+		// within the week: the day under "3 DAYS AGO"; older, the first line is the date and this its time
+		UI_TextBox(Rect(rx - WP(110), cy + WP(5), WP(110), 0), dt, HA_RIGHT, VA_TOP, FmtDate(m->when, (double)time(NULL) - m->when < 7 * 86400 ? "%b %d  %H:%M" : "%H:%M"));
+		UI_PicTint(Rect(r.x + r.w - WP(30) + WP(4) * kh, cy - WP(6), WP(12), WP(12)), "icon-chevron", kh > 0.5f ? COL_ACCENT_HOT : COL_FG_DIM, 0.4f + 0.6f * kh);
+		if (m->qwlr >= 0) UI_QwlrChip(Rect(rx - WP(190), cy - WP(14), WP(58), WP(28)), m->qwlr, WP(13));
+		if (m->elo_before) {
+			qwl_text_t p = TS(F_DISPLAY, WP(22), 0.02f, COL_WHITE), lab = TLabel(WP(7.5f), COL_FG_DIM);
+			float px = rx - WP(340);
+			lab.track = 0.3f;
+			UI_TextAt(px, cy - WP(19), lab, "POINTS");
+			px += UI_TextAt(px, cy - WP(3), p, va("%d", m->elo_after)) + WP(10);
+			UI_DeltaPill(px + WP(18), cy - WP(4), d, WP(10));
+		}
+	}
+}
+
+// The match history: day by day, newest first, each day headed with its
+// date and record; every match a card (Draw_MatchCard).
 static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P, int max_rows, qbool full)
 {
-	static const float cx[7] = { 14, 98, 177, 433, 561, 669, 766 };
-	static const char *heads[7] = { "DATE", "MODE", "OPPONENT", "RESULT", "POINTS", "QWLR", "MAPS" };
-	int rows = min(P->match_count, max_rows), i, k;
-	float h = WP(40) + rows * WP(50) + (rows ? 0 : WP(60));
-	qwl_text_t ht = TLabel(WP(9.5f), COL_FG_DIM);
-	ht.track = 0.3f;
+	int rows = min(P->match_count, max_rows), order[QWL_PROFILE_MATCHES], i, j;
+	float y = y0;
+	char day[16] = "";
 
 	if (full) {
 		Draw_PanelTitle(x0, y0 - WP(31), "MATCH HISTORY");
@@ -505,81 +618,48 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 		Draw_PanelTitle(x0, y0 - WP(31), "LAST MATCHES");
 		Draw_PanelLink(x0 + w, y0 - WP(30), "SEE FULL MATCH HISTORY", HIT_PSEEALL);
 	}
-	UI_NineSlice(Rect(x0, y0, w, h), WP(12), "rr-surface-grad", 1.0f);
-	for (k = 0; k < 7; k++) UI_TextAt(x0 + WP(cx[k]), y0 + WP(20) - UI_CapHeight(ht) / 2, ht, heads[k]);
-	UI_Fill(Rect(x0, y0 + WP(40), w, 1), COL_RULE);
 	if (!rows) {
-		UI_TextBox(Rect(x0, y0 + WP(40), w, WP(60)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "No matches yet." : "Loading...");
+		UI_NineSlice(Rect(x0, y0, w, WP(100)), WP(12), "rr-surface-grad", 1.0f);
+		UI_TextBox(Rect(x0, y0, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "No matches yet." : "Loading...");
+		return WP(100);
+	}
+	// newest first, whatever order they came in
+	for (i = 0; i < P->match_count && i < QWL_PROFILE_MATCHES; i++) {
+		for (j = i; j > 0 && P->matches[order[j - 1]].when < P->matches[i].when; j--) order[j] = order[j - 1];
+		order[j] = i;
 	}
 	for (i = 0; i < rows; i++) {
-		const qwl_pmatch_t *m = &P->matches[i];
-		qwl_rect_t row = Rect(x0, y0 + WP(40) + i * WP(50), w, WP(50));
-		float cy = row.y + row.h / 2, e = full ? TabIn(1 + min(i, 14), 0.025f, 0.5f) : HeaderIn(6 + i, 0.03f, 0.5f), old = PushAlpha(e);
-		qbool hot = UI_Hover() == HIT_PMATCH0 + i;
-		int d = m->elo_after - m->elo_before;
-		if (row.y > CH || row.y + row.h < BAR_H) { PopAlpha(old); continue; }   // off screen
-		prof_match_ids[i] = m->id;
-		if (hot) UI_Fill(Rect(row.x, row.y, row.w, row.h), COL_RULE_FAINT);
-		if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
-		UI_Fill(Rect(row.x, row.y + 1, WP(3), row.h - 2), m->won ? COL_WIN : COL_LOSS);
-		UI_TextAt(row.x + WP(cx[0]), cy - WP(9), TLabel(WP(9.5f), COL_WHITE), FmtDate(m->when, "%b %d"));
-		UI_TextAt(row.x + WP(cx[0]), cy + WP(4), TS(F_BODY, WP(9.5f), 0, COL_FG_DIM), FmtDate(m->when, "%H:%M"));
-		UI_TextBox(Rect(row.x + WP(cx[1]), row.y, 0, row.h), TLabel(WP(10), COL_ACCENT), HA_LEFT, VA_MIDDLE, m->mode);
-		UI_Region(HIT_PMATCH0 + i, row);
-		{
-			// a single opponent is a name you can press: their profile
-			qbool single = m->opponents[0] && !strchr(m->opponents, ',');
-			qbool ohot = single && UI_Hover() == HIT_POPP0 + i;
-			qwl_text_t ot = TBody(WP(13), ohot ? COL_ACCENT_HOT : COL_FG);
-			float ow = min(UI_TextWidth(ot, m->opponents), WP(cx[3] - cx[2] - 16));
-			UI_TextFit(row.x + WP(cx[2]), cy - UI_CapHeight(ot) / 2, ot, WP(cx[3] - cx[2] - 16), m->opponents[0] ? m->opponents : "-");
-			if (single) {
-				strlcpy(prof_opp[i], m->opponents, sizeof(prof_opp[0]));
-				if (ohot) UI_Fill(Rect(row.x + WP(cx[2]), cy + UI_CapHeight(ot) / 2 + WP(3), ow, 1), COL_ACCENT_HOT);
-				UI_Region(HIT_POPP0 + i, Rect(row.x + WP(cx[2]) - WP(4), cy - WP(12), ow + WP(8), WP(24)));
+		const qwl_pmatch_t *m = &P->matches[order[i]];
+		float e = full ? TabIn(1 + min(i, 14), 0.025f, 0.5f) : HeaderIn(6 + i, 0.03f, 0.5f), old;
+		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
+			// a new day: its date, and how it went
+			int wn = 0, ls = 0;
+			qwl_text_t dh = TLabel(WP(9.5f), COL_FG_2), rec = TLabel(WP(9), COL_WIN), none = TLabel(WP(9), COL_FG_FAINT);
+			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
+			for (j = i; j < rows && !strcmp(day, FmtDate(P->matches[order[j]].when, "%Y%m%d")); j++) {
+				if (P->matches[order[j]].won) wn++; else ls++;
 			}
-		}
-		{
-			qwl_rect_t pill = Rect(row.x + WP(cx[3]), cy - WP(10), WP(20), WP(20));
-			qwl_text_t s = TS(F_DISPLAY, WP(15), 0.02f, m->won ? COL_WIN : COL_LOSS), s2 = TS(F_DISPLAY, WP(15), 0.02f, COL_FG_2);
-			float x = pill.x + WP(28);
-			UI_NineSlice(pill, WP(4), m->won ? "rr-win-dim" : "rr-loss-dim", 1.0f);
-			UI_TextBox(pill, TLabel(WP(10), m->won ? COL_WIN : COL_LOSS), HA_CENTER, VA_MIDDLE, m->won ? "W" : "L");
-			x += UI_TextAt(x, cy - UI_CapHeight(s) / 2, s, va("%d", m->score_us)) + WP(8);
-			x += UI_TextAt(x, cy - UI_CapHeight(s2) / 2, s2, ":") + WP(8);
-			UI_TextAt(x, cy - UI_CapHeight(s2) / 2, s2, va("%d", m->score_them));
-		}
-		if (m->elo_before) {
-			qwl_text_t p = TS(F_DISPLAY, WP(15), 0.02f, COL_WHITE), dt = TS(F_DISPLAY, WP(10), 0.02f, d >= 0 ? COL_WIN : COL_LOSS);
-			float x = row.x + WP(cx[4]);
-			x += UI_TextAt(x, cy - UI_CapHeight(p) / 2, p, va("%d", m->elo_after)) + WP(5);
-			UI_TextAt(x, cy - UI_CapHeight(dt) / 2 + WP(1), dt, d >= 0 ? va("+%d", d) : va("%d", d));
-		}
-		else UI_TextAt(row.x + WP(cx[4]), cy - UI_CapHeight(TBody(WP(13), 0)) / 2, TBody(WP(13), COL_FG_DIM), "-");
-		if (m->qwlr >= 0) {
-			// QWLR chip: tinted by its tier, a bar along the bottom
-			color_t c = QwlrColor(m->qwlr);
-			qwl_rect_t chip = Rect(row.x + WP(cx[5]), cy - WP(13), WP(50), WP(26));
-			UI_NineSlice(chip, WP(6), m->qwlr >= 1.3f ? "rr-win-dim" : m->qwlr >= 0.9f ? "rr-surface-3" : "rr-loss-dim", 1.0f);
-			UI_TextBox(Rect(chip.x, chip.y - WP(2), chip.w, chip.h), TS(F_DISPLAY, WP(13), 0.02f, c), HA_CENTER, VA_MIDDLE, va("%.2f", m->qwlr));
-			UI_Fill(Rect(chip.x + WP(5), chip.y + chip.h - WP(5), (chip.w - WP(10)) * min(1.0f, m->qwlr / 2.5f), WP(2)), c);
-		}
-		else UI_TextAt(row.x + WP(cx[5] + 18), cy - UI_CapHeight(TBody(WP(13), 0)) / 2, TBody(WP(13), COL_FG_DIM), "-");
-		{
-			float x = row.x + WP(cx[6]);
-			for (k = 0; k < m->map_count; k++) {
-				qwl_text_t mt = TLabel(WP(10), COL_FG);
-				float mw = UI_TextWidth(mt, UI_Upper(m->maps[k])) + WP(14);
-				mt.track = 0.05f;
-				if (x + mw > row.x + row.w - WP(8)) break;
-				UI_NineSlice(Rect(x, cy - WP(10), mw, WP(20)), WP(4), "rr-surface-3", 1.0f);
-				UI_TextBox(Rect(x, cy - WP(10), mw, WP(20)), mt, HA_CENTER, VA_MIDDLE, UI_Upper(m->maps[k]));
-				x += mw + WP(6);
+			dh.track = 0.3f; rec.track = 0.2f;
+			old = PushAlpha(e);
+			if (i) y += WP(10);
+			if (y + PM_DAY_H > BAR_H && y < CH) {
+				float tw = UI_TextAt(x0 + WP(2), y + WP(12), dh, FmtDate(m->when, "%A, %B %d"));
+				float lw = UI_TextWidth(rec, va("%dW", wn)) + WP(8) + UI_TextWidth(rec, va("%dL", ls));
+				none.track = 0.2f;
+				UI_TextAt(x0 + w - lw, y + WP(12), wn ? rec : none, va("%dW", wn));
+				rec.color = COL_LOSS;
+				UI_TextAt(x0 + w - UI_TextWidth(rec, va("%dL", ls)), y + WP(12), ls ? rec : none, va("%dL", ls));
+				UI_Pic(Rect(x0 + WP(2) + tw + WP(16), y + WP(17), w - tw - lw - WP(50), 1), "line-fade", 0.35f);
 			}
+			PopAlpha(old);
+			y += PM_DAY_H;
 		}
+		old = PushAlpha(e);
+		if (y + PM_ROW_H > BAR_H && y < CH) Draw_MatchCard(Rect(x0, y + WP(10) * (1 - e), w, PM_ROW_H), m, i);
 		PopAlpha(old);
+		y += PM_ROW_H + PM_ROW_GAP;
 	}
-	return h;
+	return y - y0;
 }
 
 // ---- STATISTICS -------------------------------------------------------------

@@ -1849,6 +1849,8 @@ def manifest(st):
     m['glow-white'] = lambda: radial((256, 160), (255, 255, 255), 150, 2.0)
     # a smooth vertical ramp, transparent at the top to solid at the foot (white, tinted)
     m['ramp'] = lambda: vramp(8, 512, lambda t: 255 * t * t * (3 - 2 * t), (255, 255, 255))
+    # left to right: full at the left edge easing out (a result's colour across a row)
+    m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['diamond-ring'] = lambda: diamond(True)
     m['relic-beam'] = relic_beam
     return m
