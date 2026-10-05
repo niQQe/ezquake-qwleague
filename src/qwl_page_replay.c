@@ -191,7 +191,7 @@ void Draw_Replay(float dt)
 			qwl_rect_t bar = Rect(c.x + 28, c.y + 84, c.w - 56, 4);
 			k.track = 0.35f;
 			UI_TextAt(c.x + 28, c.y + 24, k, cls.demoseeking ? "SEEKING" : "LOADING REPLAY");
-			UI_TextFit(c.x + 28, c.y + 44, THead(18, COL_WHITE), c.w - 56, UI_Upper(ps.clip.title));
+			UI_TextFit(c.x + 28, c.y + 44, THead(18, COL_WHITE), c.w - 56, ps.clip.title);
 			UI_NineSlice(bar, 2, "rr-bg", 1.0f);
 			UI_ProgressSweep(bar, 2);
 		}
@@ -249,7 +249,7 @@ void Draw_Replay(float dt)
 				x += bw + 12;
 			}
 			UI_Circle(x0 + 9, y + 10, 3, QWL_RGB(QWL_HEX_ACCENT, (int)(140 + 115 * sin(curtime * 5))));
-			UI_TextFit(x, y + 2, THead(17, COL_WHITE), CW * 0.5f, UI_Upper(ps.clip.title));
+			UI_TextFit(x, y + 2, THead(17, COL_WHITE), CW * 0.5f, ps.clip.title);
 			UI_TextAt(x0, y + 32, TBody(11, COL_FG_DIM), va("%s  -  %s", ClipModeLabel(ps.clip.mode), UI_Upper(ps.clip.map)));
 		}
 		UI_Pic(Rect(x1 - 22, 28, 22, 22), "logo-mark", 0.9f);
@@ -383,7 +383,7 @@ void Draw_Replay(float dt)
 			UI_NineSliceTint(c, 14, "rr-white", COL_BG, 0.9f);
 			UI_NineSliceTint(c, 14, "rim-white", COL_ACCENT, 0.55f);
 			UI_TextBox(Rect(c.x, c.y + 26, c.w, 0), k, HA_CENTER, VA_TOP, "END OF REPLAY");
-			UI_TextBox(Rect(c.x + 20, c.y + 46, c.w - 40, 0), THead(18, COL_WHITE), HA_CENTER, VA_TOP, UI_Upper(ps.clip.title));
+			UI_TextBox(Rect(c.x + 20, c.y + 46, c.w - 40, 0), THead(18, COL_WHITE), HA_CENTER, VA_TOP, ps.clip.title);
 			Draw_RpPill(HIT_RP_AGAIN, Rect(c.x + 24, c.y + c.h - 54, 150, 36), "WATCH AGAIN", true);
 			Draw_RpPill(HIT_RP_LEAVE, Rect(c.x + c.w - 24 - 150, c.y + c.h - 54, 150, 36), "LEAVE", false);
 		}

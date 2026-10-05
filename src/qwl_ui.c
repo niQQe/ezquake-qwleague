@@ -848,9 +848,9 @@ static const char *Plain(const char *str)
 
 const char *UI_Upper(const char *str)
 {
-	static char buf[4][256];
+	static char buf[16][256];   // rotating: a result stays good for the next 15 calls
 	static int slot;
-	char *out = buf[slot = (slot + 1) & 3];
+	char *out = buf[slot = (slot + 1) & 15];
 	int i;
 	for (i = 0; str[i] && i < 255; i++) out[i] = (char)toupper((unsigned char)str[i]);
 	out[i] = '\0';

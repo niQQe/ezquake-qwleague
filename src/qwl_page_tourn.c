@@ -608,7 +608,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 			float me = TourIn(4 + i, 0.05f, 0.5f), o2 = PushAlpha(me);
 			UI_Pic(m, UI_PicExists(pic) ? pic : "clipround/_none", 1.0f);
 			UI_NineSlice(m, WP(8), "rim-strong", 0.9f);
-			UI_TextAt(m.x + WP(10), m.y + m.h - WP(22), THead(WP(13), COL_WHITE), UI_Upper(D->map_pool[i]));
+			UI_TextAt(m.x + WP(10), m.y + m.h - WP(22), THead(WP(13), COL_WHITE), D->map_pool[i]);
 			PopAlpha(o2);
 		}
 		PopAlpha(old);
@@ -627,7 +627,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 			UI_NineSlice(c, WP(10), k > 0.5f ? "rim-accent" : "rim-border", 0.8f);
 			UI_NineSlice(Rect(c.x + WP(14), c.y + WP(14), WP(42), WP(42)), WP(8), "rr-accent-dim", 1.0f);
 			UI_TextBox(Rect(c.x + WP(14), c.y + WP(14), WP(42), WP(42)), THead(WP(18), COL_ACCENT_HOT), HA_CENTER, VA_MIDDLE, va("%02d", D->divs[i].ordinal));
-			UI_TextAt(c.x + WP(70), c.y + WP(20), THead(WP(15), COL_WHITE), UI_Upper(D->divs[i].name));
+			UI_TextAt(c.x + WP(70), c.y + WP(20), THead(WP(15), COL_WHITE), D->divs[i].name);
 			UI_TextAt(c.x + WP(70), c.y + WP(42), TBody(WP(11), COL_FG_DIM), va("%d teams%s", D->divs[i].team_count, D->divs[i].playoff_seeds ? va("  -  top %d to playoffs", D->divs[i].playoff_seeds) : ""));
 			UI_TextBox(Rect(c.x, c.y, c.w - WP(16), c.h), TLabel(WP(8), k > 0.5f ? COL_ACCENT_HOT : COL_FG_DIM), HA_RIGHT, VA_MIDDLE, "STANDINGS");
 			UI_Region(id, c);
@@ -728,7 +728,7 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 			if (i) UI_Fill(Rect(row.x + WP(14), row.y, row.w - WP(28), 1), COL_RULE_FAINT);
 			UI_TextBox(Rect(row.x + WP(14), row.y, WP(30), rh), TS(F_DISPLAY, WP(16), 0, rc), HA_CENTER, VA_MIDDLE, va("%d", rank));
 			Draw_TSideTile(Rect(row.x + WP(62), cy - WP(17), WP(34), WP(34)), &S.rows[i].side);
-			UI_TextFit(row.x + WP(108), cy - UI_CapHeight(THead(WP(15), 0)) / 2, THead(WP(15), COL_WHITE), row.w * 0.4f, UI_Upper(S.rows[i].side.name));
+			UI_TextFit(row.x + WP(108), cy - UI_CapHeight(THead(WP(15), 0)) / 2, THead(WP(15), COL_WHITE), row.w * 0.4f, S.rows[i].side.name);
 			snprintf(b[0], 16, "%d", S.rows[i].played); snprintf(b[1], 16, "%d", S.rows[i].wins); snprintf(b[2], 16, "%d", S.rows[i].losses);
 			snprintf(b[3], 16, "%d-%d", S.rows[i].map_wins, S.rows[i].map_losses); snprintf(b[4], 16, "%+d", diff);
 			snprintf(b[5], 16, "%s", S.rows[i].frags_for || S.rows[i].frags_against ? va("%+d", fd) : "-");
@@ -856,7 +856,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 	{
 		qwl_text_t rt = TLabel(WP(8.5f), COL_FG_DIM);
 		rt.track = 0.3f;
-		UI_TextAt(x0, y, TLabel(WP(9), COL_ACCENT), UI_Upper(B.tree_name[0] ? B.tree_name : "PLAYOFFS"));
+		UI_TextAt(x0, y, TLabel(WP(9), COL_ACCENT), B.tree_name[0] ? B.tree_name : "PLAYOFFS");
 		for (rd = 0; rd < B.rounds; rd++) {
 			int left = B.rounds - rd;
 			const char *nm = left == 1 ? "FINAL" : left == 2 ? "SEMIFINALS" : left == 3 ? "QUARTERFINALS" : va("ROUND %d", rd + 1);
@@ -912,7 +912,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_TextBox(Rect(c.x, c.y + WP(22), c.w, 0), k, HA_CENTER, VA_TOP, "CHAMPION");
 		if (ch) {
 			Draw_Crest(Rect(c.x + c.w / 2 - WP(40), c.y + WP(46), WP(80), WP(90)), ch->name, ch->team, ch->topcolor, ch->bottomcolor, 0.3f);
-			UI_TextBox(Rect(c.x + WP(10), c.y + WP(150), c.w - WP(20), 0), THead(WP(20), COL_WHITE), HA_CENTER, VA_TOP, UI_Upper(ch->name));
+			UI_TextBox(Rect(c.x + WP(10), c.y + WP(150), c.w - WP(20), 0), THead(WP(20), COL_WHITE), HA_CENTER, VA_TOP, ch->name);
 			UI_PicTint(Rect(c.x + c.w / 2 - WP(8), c.y + WP(186), WP(16), WP(16)), "icon-star", gold, 1.0f);
 		}
 		else {
@@ -947,7 +947,7 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
 		UI_NineSliceTint(r, WP(12), "rim-white", QwBright(T.teams[i].side.topcolor, 255), 0.18f);
 		Draw_Crest(Rect(r.x + WP(16), r.y + WP(12), WP(56), WP(63)), T.teams[i].side.name, T.teams[i].side.team, T.teams[i].side.topcolor, T.teams[i].side.bottomcolor, 0.12f);
-		UI_TextFit(r.x + WP(84), r.y + WP(26), THead(WP(17), COL_WHITE), r.w - WP(100), UI_Upper(T.teams[i].side.name));
+		UI_TextFit(r.x + WP(84), r.y + WP(26), THead(WP(17), COL_WHITE), r.w - WP(100), T.teams[i].side.name);
 		UI_TextAt(r.x + WP(84), r.y + WP(50), TLabel(WP(8), COL_FG_DIM),
 		          T.teams[i].side.seed ? va("SEED %d%s%s", T.teams[i].side.seed, div[0] ? "  -  " : "", UI_Upper(div)) : UI_Upper(div));
 		UI_Fill(Rect(r.x + WP(18), r.y + WP(86), r.w - WP(36), 1), COL_RULE_FAINT);

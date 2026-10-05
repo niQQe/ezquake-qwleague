@@ -632,7 +632,7 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 	// the map's name, huge and faint, behind everything on the right
 	UI_ClipBegin(RInset(r, 1));
 	UI_PicTint(Rect(r.x + r.w * 0.55f, r.y - r.h * 0.6f, r.w * 0.6f, r.h * 2.2f), "glow-white", QWL_RGB(team_glow[m->winner_team > 0 ? m->winner_team : 0], 255), 0.10f);
-	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), COL_RULE_FAINT), HA_RIGHT, VA_TOP, UI_Upper(m->map));
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), COL_RULE_FAINT), HA_RIGHT, VA_TOP, m->map);
 	UI_ClipEnd();
 	UI_NineSlice(r, WP(12), "rim-border", 0.8f);
 	UI_Pic(art, UI_PicExists(pic) ? pic : "clipround/_none", 1.0f);
@@ -656,7 +656,7 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 		float x = art.x + art.w + WP(30), rx = r.x + r.w - WP(24);
 		qwl_text_t sub = TLabel(WP(8.5f), COL_FG_DIM);
 		sub.track = 0.3f;
-		UI_TextAt(x, r.y + WP(28), THead(WP(34), COL_WHITE), UI_Upper(m->map));
+		UI_TextAt(x, r.y + WP(28), THead(WP(34), COL_WHITE), m->map);
 		UI_Fill(Rect(x, r.y + WP(76), r.x + r.w - x - WP(24), 1), COL_RULE);
 		{
 			float sx = x + UI_TextAt(x, r.y + WP(96), sub, va("GAME %d  -  %s", mi + 1, FmtClock(m->duration)));

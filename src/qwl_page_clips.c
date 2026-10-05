@@ -120,7 +120,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	// title, byline, reactions
 	{
 		float x = r.x + WP(14), y = art.y + th + WP(14), tw = r.w - WP(28);
-		UI_TextFit(x, y, THead(WP(14), hot ? COL_WHITE : COL_FG), tw, UI_Upper(c->title));
+		UI_TextFit(x, y, THead(WP(14), hot ? COL_WHITE : COL_FG), tw, c->title);
 		Draw_ClipByline(x, y + WP(24), tw, c, slot, show_owner, WP(10.5f));
 		Draw_ReactPill(x, r.y + r.h - WP(40), c);
 		if (!c->is_public) {

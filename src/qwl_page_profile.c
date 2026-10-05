@@ -524,7 +524,7 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 		UI_Fill(Rect(row.x, row.y + 1, WP(3), row.h - 2), m->won ? COL_WIN : COL_LOSS);
 		UI_TextAt(row.x + WP(cx[0]), cy - WP(9), TLabel(WP(9.5f), COL_WHITE), FmtDate(m->when, "%b %d"));
 		UI_TextAt(row.x + WP(cx[0]), cy + WP(4), TS(F_BODY, WP(9.5f), 0, COL_FG_DIM), FmtDate(m->when, "%H:%M"));
-		UI_TextBox(Rect(row.x + WP(cx[1]), row.y, 0, row.h), TLabel(WP(10), COL_ACCENT), HA_LEFT, VA_MIDDLE, UI_Upper(m->mode));
+		UI_TextBox(Rect(row.x + WP(cx[1]), row.y, 0, row.h), TLabel(WP(10), COL_ACCENT), HA_LEFT, VA_MIDDLE, m->mode);
 		UI_Region(HIT_PMATCH0 + i, row);
 		{
 			// a single opponent is a name you can press: their profile
@@ -769,7 +769,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			if (i) UI_Fill(Rect(r.x + WP(20), ry - WP(2), r.w - WP(40), 1), COL_RULE);
 			UI_PicTint(Rect(r.x + WP(16), cy - WP(28), WP(96), WP(44)), "glow-white", COL_WHITE, 0.10f);
 			UI_Pic(Rect(r.x + WP(64) - WP(36) * aspect[i] / 2, cy - WP(26), WP(36) * aspect[i], WP(36)), va("items/%s", wk[i]), 1.0f);
-			UI_TextBox(Rect(r.x + WP(20), cy + WP(16), WP(88), 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, UI_Upper(wk[i]));
+			UI_TextBox(Rect(r.x + WP(20), cy + WP(16), WP(88), 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, wk[i]);
 			for (j = 0; j < 4; j++) {
 				qwl_rect_t c = RCol(Rect(r.x + WP(130), ry + WP(4), r.w - WP(150), WP(64)), 4, WP(10), j);
 				int n = C.control[i][j];
