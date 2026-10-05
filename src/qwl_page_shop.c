@@ -334,7 +334,7 @@ static void Draw_Shop(float dt)
 	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
 	{
 		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		UI_Tabs(bar, 15, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0, &shop_tab_glide, dt);
+		UI_Tabs(bar, 15, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0, 0, &shop_tab_glide, dt);
 		{
 			qwl_text_t h = TLabel(9, shop_hide_owned ? COL_WHITE : COL_FG_2);
 			float hw = UI_TextWidth(h, "HIDE OWNED");

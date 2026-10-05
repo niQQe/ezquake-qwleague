@@ -247,8 +247,9 @@ void    UI_SetGammaComp(float gamma, float contrast);          // preload: in be
 // An indicator easing to the selection (x, w); snaps there the first time.
 typedef struct { float x, w; qbool live; } qwl_glide_t;
 void  UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed);
-// Tabs over a fading rule, the accent underline gliding to `sel`. Regions id0 + i.
-void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, qwl_glide_t *g, float dt);
+// Tabs over a fading rule, the accent underline gliding to `sel`. Regions
+// id0 + i; bit i of `hidden` leaves tab i out (the rest close up, ids kept).
+void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, unsigned hidden, qwl_glide_t *g, float dt);
 // Chips at (x, y), `h` tall, the selected one in a gliding accent wash; bit i
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,

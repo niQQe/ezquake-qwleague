@@ -28,7 +28,7 @@ void UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed)
 // tabs: display-font labels over a fading rule, an accent underline (with its
 // glow) gliding to the selected one
 
-void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, qwl_glide_t *g, float dt)
+void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, unsigned hidden, qwl_glide_t *g, float dt)
 {
 	qwl_text_t t = THead(px, COL_FG_DIM);
 	float x = bar.x, sx = 0, sw = 0;
@@ -36,6 +36,7 @@ void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel
 	t.track = 0.08f;
 	for (i = 0; i < n; i++) {
 		float w = UI_TextWidth(t, labels[i]);
+		if ((hidden >> i) & 1) continue;
 		t.color = i == sel ? COL_WHITE : UI_Hover() == id0 + i ? COL_FG : COL_FG_DIM;
 		UI_TextBox(Rect(x, bar.y, w, bar.h - 4), t, HA_LEFT, VA_MIDDLE, labels[i]);
 		UI_Region(id0 + i, Rect(x - 12, bar.y, w + 24, bar.h));

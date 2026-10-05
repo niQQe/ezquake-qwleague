@@ -203,7 +203,7 @@ static void Draw_ClanDirectory(float dt)
 	{
 		static const char *modes[2] = { "4ON4", "2ON2" };
 		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		UI_Tabs(bar, 15, modes, 2, clan_mode, HIT_CMODE0, &clan_mode_glide, dt);
+		UI_Tabs(bar, 15, modes, 2, clan_mode, HIT_CMODE0, 0, &clan_mode_glide, dt);
 	}
 	PopAlpha(old);
 

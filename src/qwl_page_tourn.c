@@ -31,7 +31,7 @@ static int    tour_region = 0;            // 0 all, then eu na oce sa
 static int    tour_div = 0;               // division index on standings / fixtures / playoffs
 static double tour_t0 = -10, tour_tab_t0 = -10;
 static qwl_scroll_t tour_scroll;
-static qwl_glide_t ttab_glide, tlt_glide;     // detail-tab pill, list-tab underline
+static qwl_glide_t ttab_glide, tlt_glide;     // detail tabs, list tabs: their underlines
 static char   tour_card_slug[QWL_TOURN_MAX][64];
 static int    tour_fix_match[QWL_TFIX_MAX];
 static char   tour_names[64][40];
@@ -1061,34 +1061,16 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 		y = top + h + WP(10);
 	}
 
-	// pill tabs (PLAYOFFS once a division has a bracket, or it's done)
+	// the sections: our tab bar, left-aligned (PLAYOFFS once a division has a
+	// bracket, or it's done)
 	{
-		qwl_text_t tt = TLabel(WP(10), COL_FG_DIM);
-		float x, tx = 0, tw = 0, total = 0, bw[5], old = PushAlpha(HeadIn(1, 0, 0.6f));
+		float old = PushAlpha(HeadIn(1, 0, 0.6f));
 		qbool has_po = !strcmp(D.t.status, "completed");
-		qwl_rect_t bar;
 		for (i = 0; i < D.div_count; i++) has_po |= D.divs[i].playoff_seeds > 0;
 		if (tour_tab == 3 && !has_po) tour_tab = 0;
-		tt.track = 0.22f;
-		for (i = 0; i < 5; i++) { bw[i] = (i == 3 && !has_po) ? 0 : UI_TextWidth(tt, tour_tab_names[i]) + WP(40); total += bw[i]; }
-		bar = Rect(x0 + w / 2 - total / 2 - WP(5), y, total + WP(10), WP(46));
-		UI_NineSlice(bar, WP(23), "rr-ink", 0.8f);
-		UI_NineSlice(bar, WP(23), "rim-strong", 1.0f);
-		x = bar.x + WP(5);
-		for (i = 0; i < 5; i++) { if (!bw[i]) continue; if (i == tour_tab) { tx = x; tw = bw[i]; } x += bw[i]; }
-		UI_Glide(&ttab_glide, tx, tw, dt, 18.0f);
-		UI_PicTint(Rect(ttab_glide.x - WP(20), y - WP(10), ttab_glide.w + WP(40), WP(66)), "glow-white", TourHue(D.t.slug, 255), 0.35f);
-		UI_NineSliceTint(Rect(ttab_glide.x, y + WP(5), ttab_glide.w, WP(36)), WP(18), "rr-white", TourHue(D.t.slug, 255), 1.0f);
-		x = bar.x + WP(5);
-		for (i = 0; i < 5; i++) {
-			if (!bw[i]) continue;
-			tt.color = i == tour_tab ? COL_WHITE : UI_Hover() == HIT_TO_TAB0 + i ? COL_WHITE : COL_FG_DIM;
-			UI_TextBox(Rect(x, y + WP(5), bw[i], WP(36)), tt, HA_CENTER, VA_MIDDLE, tour_tab_names[i]);
-			UI_Region(HIT_TO_TAB0 + i, Rect(x, y + WP(5), bw[i], WP(36)));
-			x += bw[i];
-		}
+		UI_Tabs(Rect(x0, y, w, WP(40)), WP(17), tour_tab_names, 5, tour_tab, HIT_TO_TAB0, has_po ? 0 : 1u << 3, &ttab_glide, dt);
 		PopAlpha(old);
-		y += WP(72);
+		y += WP(64);
 	}
 	switch (tour_tab) {
 		case 0:  return Draw_TInfo(x0, y, w, &D, &F);

@@ -397,7 +397,7 @@ static void Draw_Settings(float dt)
 	{
 		const char *labels[SET_TABS];
 		for (i = 0; i < SET_TABS; i++) SetPage(i, &labels[i]);
-		UI_Tabs(tabs, 15, labels, SET_TABS, set_tab, HIT_STAB0, &set_tab_glide, dt);
+		UI_Tabs(tabs, 15, labels, SET_TABS, set_tab, HIT_STAB0, 0, &set_tab_glide, dt);
 	}
 	PopAlpha(old);
 

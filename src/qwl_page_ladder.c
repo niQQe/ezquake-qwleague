@@ -357,7 +357,7 @@ static void Draw_Ladder(float dt)
 		const char *labels[QWL_MODES];
 		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
 		for (i = 0; i < QWL_MODES; i++) labels[i] = qwl_mock_modes[i].label;
-		UI_Tabs(bar, 14, labels, QWL_MODES, ladder_mode, HIT_LMODE0, &lmode_glide, dt);
+		UI_Tabs(bar, 14, labels, QWL_MODES, ladder_mode, HIT_LMODE0, 0, &lmode_glide, dt);
 		{
 			qwl_text_t r = TLabel(8, COL_FG_DIM);
 			r.track = 0.3f;
