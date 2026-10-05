@@ -537,6 +537,22 @@ def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
     base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
     return base
 
+def map_column(src, size=(400, 440)):
+    """A map's column on a Recent games card: its art cover-cropped, square
+    cornered, under the web's darkening (black .55 / .42 / .72 top to bottom)
+    so the frags and names on it read."""
+    w, h = size
+    base = Image.new('RGBA', size, (11, 12, 15, 255))
+    if src:
+        base.alpha_composite(cover(Image.open(src).convert('RGB'), size).convert('RGBA'))
+
+    def shade(t):
+        a = 0.55 + (0.42 - 0.55) * t / 0.4 if t < 0.4 else 0.42 + (0.72 - 0.42) * (t - 0.4) / 0.6
+        return 255 * a
+    base.alpha_composite(vramp(w, h, shade, (0, 0, 0)))
+    return base
+
+
 def relic_plinth(size=(512, 160)):
     """The trophy room's lit base: an ellipse of light with a bright ring
     (white, tinted by the relic's rarity light)."""
@@ -1803,6 +1819,10 @@ def manifest(st):
             m[f'clipround/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', all_corners=True))
     m['clipthumb/_none'] = lambda: clip_thumb(None)
     m['clipround/_none'] = lambda: clip_thumb(None, all_corners=True)
+    for f in sorted(os.listdir(maps_dir)):
+        if f.endswith('.webp'):
+            m[f'mapcol/{f[:-5]}'] = (lambda f=f: map_column(f'{maps_dir}/{f}'))
+    m['mapcol/_none'] = lambda: map_column(None)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mrhero/{f[:-5]}'] = (lambda f=f: mr_hero(f'{maps_dir}/{f}'))

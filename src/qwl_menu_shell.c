@@ -12,7 +12,7 @@ typedef struct { const char *label; int tab; } qwl_nav_t;
 // Web-only entries go last: they are the first dropped when space is short.
 static const qwl_nav_t nav_items[] = {
 	{ "PROFILE", TAB_PROFILE }, { "LADDER", TAB_LADDER }, { "SHOP", TAB_SHOP },
-	{ "CLANS", TAB_CLANS }, { "TOURNAMENTS", TAB_TOURN }, { "CLIPS", TAB_CLIPS },
+	{ "CLANS", TAB_CLANS }, { "TOURNAMENTS", TAB_TOURN }, { "RECENT GAMES", TAB_RECENT }, { "CLIPS", TAB_CLIPS },
 };
 
 // Drifting embers: a little life in the scene, like the web's /play particles.

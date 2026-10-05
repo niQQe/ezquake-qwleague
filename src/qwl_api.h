@@ -251,6 +251,56 @@ typedef struct {
 } qwl_clips_t;
 void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl_clips_t *out);
 
+// Recent games: GET /api/matches — every reported match, newest first, a
+// page at a time, filtered by mode / region. A series is one item (its maps
+// inside); a clan practice or tournament fixture carries the two clans.
+#define QWL_FEED_MAX      20
+#define QWL_FEED_PLAYERS  8
+#define QWL_FEED_MAPS     5
+typedef struct {
+	char  name[40], username[40], avatar[32];
+	int   team, frags, deaths, elo_before, elo_after;   // elo 0 = unrated
+} qwl_feed_player_t;
+typedef struct {
+	char  name[40], username[40];
+	int   team, frags;
+} qwl_feed_line_t;
+typedef struct {
+	char  map[24];
+	int   t1, t2, winner_team;                          // frags per side
+	int   player_count;
+	qwl_feed_line_t players[QWL_FEED_PLAYERS];
+} qwl_feed_map_t;
+typedef struct {
+	char  name[40], tag[16];
+	int   topcolor, bottomcolor;                        // QW colours, -1 = unset
+} qwl_feed_clan_t;
+typedef struct {
+	int   id;
+	double when;
+	char  mode[16], map[24];
+	int   duration;
+	int   player_count;
+	qwl_feed_player_t players[QWL_FEED_PLAYERS];
+	int   bestof, score[2], winner_team, map_count;      // bestof 0 = a single map
+	qbool fixed, forfeit;                              // fixed: "GAME OF N", not best of
+	qwl_feed_map_t maps[QWL_FEED_MAPS];
+	qbool prac, tournament, clans;                     // clans: clan[] filled (team 1, team 2)
+	qwl_feed_clan_t clan[2];
+	char  event[64];                                   // the tournament's name
+	char  stage[48];                                   // FINAL, SEMIFINAL, GROUP - ROUND 2 ...
+	qbool final;
+} qwl_feed_item_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   total, count;
+	qwl_feed_item_t items[QWL_FEED_MAX];
+	char  error[96];
+} qwl_feed_t;
+void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out);
+
 // A match report: GET /api/matches/<id> — the series (or the single map of a
 // legacy match), every map's scoreboard from the KTX report, the awards.
 #define QWL_MR_MAPS    5

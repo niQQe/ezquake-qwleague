@@ -2037,6 +2037,153 @@ void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl
 	KCache_Get(&kc_clips[username ? 0 : 1], key, path, out);
 }
 
+// ---- recent games
+
+static void Parse_FeedClan(json_t *c, qwl_feed_clan_t *o)
+{
+	json_t *v;
+	CopyStr(c, "name", o->name, sizeof(o->name));
+	CopyStr(c, "team", o->tag, sizeof(o->tag));
+	v = json_object_get(c, "topcolor");    o->topcolor = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+	v = json_object_get(c, "bottomcolor"); o->bottomcolor = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+}
+
+static void Parse_Feed(json_t *r, void *out)
+{
+	qwl_feed_t *f = (qwl_feed_t *)out;
+	json_t *e, *p, *s, *mp, *link;
+	size_t i, j;
+	f->total = JInt(r, "total");
+	json_array_foreach(json_object_get(r, "items"), i, e) {
+		qwl_feed_item_t *o;
+		if (f->count >= QWL_FEED_MAX) break;
+		o = &f->items[f->count++];
+		o->id = JInt(e, "id");
+		o->when = json_number_value(json_object_get(e, "received_at"));
+		CopyStr(e, "mode", o->mode, sizeof(o->mode));
+		CopyStr(e, "map", o->map, sizeof(o->map));
+		o->duration = JInt(e, "duration");
+		json_array_foreach(json_object_get(e, "players"), j, p) {
+			qwl_feed_player_t *q;
+			if (o->player_count >= QWL_FEED_PLAYERS) break;
+			q = &o->players[o->player_count++];
+			CopyStr(p, "name", q->name, sizeof(q->name));
+			CopyStr(p, "username", q->username, sizeof(q->username));
+			CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
+			q->team = JInt(p, "team");
+			q->frags = JInt(p, "frags");
+			q->deaths = JInt(p, "deaths");
+			q->elo_before = JInt(p, "elo_before");
+			q->elo_after = JInt(p, "elo_after");
+		}
+		if ((s = json_object_get(e, "series")) && json_is_object(s)) {
+			json_t *sc = json_object_get(s, "score");
+			o->bestof = JInt(s, "bestof");
+			o->score[0] = (int)json_integer_value(json_array_get(sc, 0));
+			o->score[1] = (int)json_integer_value(json_array_get(sc, 1));
+			o->winner_team = JInt(s, "winner_team");
+			o->forfeit = json_is_true(json_object_get(s, "forfeit"));
+			{
+				char fmt[16] = "";
+				CopyStr(s, "series_format", fmt, sizeof(fmt));
+				o->fixed = !strcmp(fmt, "fixed");
+			}
+			json_array_foreach(json_object_get(s, "maps"), j, mp) {
+				qwl_feed_map_t *m;
+				json_t *pl = json_object_get(mp, "players"), *pp;
+				size_t k;
+				if (!json_array_size(pl)) continue;   // not played
+				if (o->map_count >= QWL_FEED_MAPS) break;
+				m = &o->maps[o->map_count++];
+				CopyStr(mp, "map", m->map, sizeof(m->map));
+				m->t1 = JInt(mp, "result_t1_frags");
+				m->t2 = JInt(mp, "result_t2_frags");
+				m->winner_team = JInt(mp, "winner_team");
+				json_array_foreach(pl, k, pp) {
+					qwl_feed_line_t *q;
+					if (m->player_count >= QWL_FEED_PLAYERS) break;
+					q = &m->players[m->player_count++];
+					CopyStr(pp, "name", q->name, sizeof(q->name));
+					CopyStr(pp, "username", q->username, sizeof(q->username));
+					q->team = JInt(pp, "team");
+					q->frags = JInt(pp, "frags");
+				}
+			}
+		}
+		if (!o->map_count) {
+			// a single map (an old match, no series): one column of its own
+			// players; the score is the frags per side
+			qwl_feed_map_t *m = &o->maps[o->map_count++];
+			int k;
+			o->bestof = 0;
+			o->score[0] = o->score[1] = 0;
+			strlcpy(m->map, o->map, sizeof(m->map));
+			for (k = 0; k < o->player_count; k++) {
+				qwl_feed_line_t *q = &m->players[m->player_count++];
+				strlcpy(q->name, o->players[k].name, sizeof(q->name));
+				strlcpy(q->username, o->players[k].username, sizeof(q->username));
+				q->team = o->players[k].team;
+				q->frags = o->players[k].frags;
+				if (q->team == 1) o->score[0] += q->frags;
+				else if (q->team == 2) o->score[1] += q->frags;
+			}
+			o->winner_team = o->score[0] > o->score[1] ? 1 : o->score[1] > o->score[0] ? 2 : 0;
+			m->t1 = o->score[0];
+			m->t2 = o->score[1];
+			m->winner_team = o->winner_team;
+		}
+		link = json_object_get(e, "tournament");
+		o->tournament = json_is_object(link);
+		if (!o->tournament) link = json_object_get(e, "prac");
+		o->prac = !o->tournament && json_is_object(link);
+		if (json_is_object(link)) {
+			json_t *c1 = json_object_get(link, "clan1"), *c2 = json_object_get(link, "clan2");
+			if (o->tournament) {
+				// the stage, as the web reads it: Final / Semifinal / Quarterfinal
+				// counted back from the bracket's rounds, else the group round
+				char st[16] = "", note[24] = "", div[32] = "";
+				int round = JInt(link, "round"), rounds = JInt(link, "playoff_rounds");
+				CopyStr(link, "name", o->event, sizeof(o->event));
+				CopyStr(link, "stage", st, sizeof(st));
+				CopyStr(link, "bracket_note", note, sizeof(note));
+				CopyStr(link, "division", div, sizeof(div));
+				if (!strcmp(note, "third_place")) strlcpy(o->stage, "THIRD PLACE", sizeof(o->stage));
+				else if (!strcmp(st, "playoff")) {
+					int back = rounds - round;
+					o->final = back == 0;
+					if (back == 0) strlcpy(o->stage, "FINAL", sizeof(o->stage));
+					else if (back == 1) strlcpy(o->stage, "SEMIFINAL", sizeof(o->stage));
+					else if (back == 2) strlcpy(o->stage, "QUARTERFINAL", sizeof(o->stage));
+					else snprintf(o->stage, sizeof(o->stage), "PLAYOFFS - ROUND %d", round);
+				}
+				else if (round > 0) snprintf(o->stage, sizeof(o->stage), "GROUP - ROUND %d", round);
+				else if (st[0]) strlcpy(o->stage, "GROUP STAGE", sizeof(o->stage));
+				if (div[0] && o->stage[0]) {
+					char tmp[48];
+					snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
+					strlcpy(o->stage, tmp, sizeof(o->stage));
+				}
+			}
+			if (json_is_object(c1) && json_is_object(c2)) {
+				Parse_FeedClan(c1, &o->clan[0]);
+				Parse_FeedClan(c2, &o->clan[1]);
+				o->clans = true;
+			}
+		}
+	}
+}
+
+static kcache_t kc_feed = KCACHE(qwl_feed_t, Parse_Feed);
+
+void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out)
+{
+	char key[96], path[256];
+	snprintf(key, sizeof(key), "%s|%s|%d", mode, region, offset);
+	snprintf(path, sizeof(path), "/api/matches?limit=%d&offset=%d%s%s%s%s", QWL_FEED_MAX, offset,
+	         mode[0] ? "&mode=" : "", mode, region[0] ? "&region=" : "", region);
+	KCache_Get(&kc_feed, key, path, out);
+}
+
 // ---- match report
 
 static int ItemTook(json_t *items, const char *a, const char *b)
