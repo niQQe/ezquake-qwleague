@@ -107,13 +107,36 @@ int UI_Hover(void)
 	return qwl_ui.hover;
 }
 
+// Hit bounds (UI_HitBounds, and every UI_ClipBegin): regions are trimmed to
+// them, so what is half scrolled out answers for the half still showing and
+// the hidden half can't take a click meant for a bar above or below.
+static qbool      hit_on;
+static qwl_rect_t hit_r;   // translated, as regions are
+
+void UI_HitBounds(qwl_rect_t r)
+{
+	hit_r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
+	hit_on = true;
+}
+
+void UI_HitBoundsEnd(void)
+{
+	hit_on = false;
+}
+
 void UI_Region(int id, qwl_rect_t r)
 {
-	if (!qwl_ui.inert && region_count < (int)(sizeof(regions) / sizeof(regions[0]))) {
-		regions[region_count].id = id;
-		regions[region_count].r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
-		region_count++;
+	if (qwl_ui.inert || region_count >= (int)(sizeof(regions) / sizeof(regions[0]))) return;
+	r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
+	if (hit_on) {
+		float x0 = max(r.x, hit_r.x), y0 = max(r.y, hit_r.y);
+		float x1 = min(r.x + r.w, hit_r.x + hit_r.w), y1 = min(r.y + r.h, hit_r.y + hit_r.h);
+		if (x1 <= x0 || y1 <= y0) return;   // wholly outside: nothing to press
+		r = Rect(x0, y0, x1 - x0, y1 - y0);
 	}
+	regions[region_count].id = id;
+	regions[region_count].r = r;
+	region_count++;
 }
 
 float UI_Ease(float cur, float target, float dt, float speed)
@@ -195,11 +218,13 @@ void UI_ClipBegin(qwl_rect_t r)
 	clip_x0 = SX(r.x); clip_y0 = SY(r.y);
 	clip_x1 = SX(r.x + r.w); clip_y1 = SY(r.y + r.h);
 	clip_on = true;
+	UI_HitBounds(r);   // what's clipped away can't be pressed either
 }
 
 void UI_ClipEnd(void)
 {
 	clip_on = false;
+	UI_HitBoundsEnd();
 }
 
 // Gamma compensation (UI_SetGammaComp): when what's drawn will go through the
@@ -1161,7 +1186,7 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 
 
 // ---------------------------------------------------------------------------
-// components shared by every page: back, chevrons, badges, points, portraits,
+// components shared by every page: chevrons, badges, points, portraits,
 // the play disc, the QWLR chip. Sizes are canvas units (pages pass theirs).
 
 // Eased 0..1 hover weight of region `id` (a small table of the ids lately asked).
@@ -1181,25 +1206,6 @@ float UI_HoverK(int id)
 	slots[i].k = UI_Ease(slots[i].k, qwl_ui.hover == id ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), 16.0f);
 	slots[i].t = curtime;
 	return slots[i].k;
-}
-
-// BACK TO <where>: a disc with a chevron that lights up, the label beside it.
-float UI_BackButton(int id, float x, float y, float h, const char *where)
-{
-	float k = UI_HoverK(id), d = h, w;
-	qwl_text_t kick = TLabel(h * 0.22f, COL_FG_DIM), dest = THead(h * 0.36f, COL_WHITE);
-	kick.track = 0.3f;
-	w = d + h * 0.32f + max(UI_TextWidth(kick, "BACK TO"), UI_TextWidth(dest, where)) + h * 0.2f;
-	UI_Pic(Rect(x - d * 0.5f, y - d * 0.5f, d * 2, d * 2), "glow-accent", 0.35f * k);
-	UI_Circle(x + d / 2, y + d / 2, d / 2, k > 0.5f ? COL_ACCENT : COL_SURFACE_3);
-	UI_Circle(x + d / 2, y + d / 2, d / 2 - 1, RGBA_TO_COLOR(255, 59, 31, (int)(255 * k)));
-	if (k < 0.99f) UI_Ring(x + d / 2, y + d / 2, d / 2, 1.2f, RGBA_TO_COLOR(255, 255, 255, (int)(36 * (1 - k))));
-	UI_PicTint(Rect(x + d / 2 - d * 0.24f - d * 0.06f * k, y + d / 2 - d * 0.24f, d * 0.48f, d * 0.48f), "icon-chevron-left", COL_WHITE, 0.75f + 0.25f * k);
-	UI_TextAt(x + d + h * 0.32f, y + h * 0.16f, kick, "BACK TO");
-	dest.color = k > 0.5f ? COL_WHITE : COL_FG;
-	UI_TextAt(x + d + h * 0.32f, y + h * 0.16f + UI_CapHeight(kick) + h * 0.14f, dest, where);
-	UI_Region(id, Rect(x - 4, y - 4, w + 8, h + 8));
-	return w;
 }
 
 // A round chevron button (dir -1 left, +1 right).

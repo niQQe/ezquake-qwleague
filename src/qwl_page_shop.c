@@ -186,9 +186,7 @@ static float Draw_ShopSection(float x, float y, float w, const char *title, shop
 				float e = HeaderIn(3 + min(n, 18), 0.025f, 0.5f), old = PushAlpha(e * vis * vis);
 				int s = *slot < SHOP_HITS_MAX ? (*slot)++ : -1;
 				if (s >= 0) shop_hit_item[s] = i;
-				qwl_ui.inert = (ty < shop_clip - 4 || ty + th > PAGE_BOTTOM);
 				Draw_ShopTile(Rect(tx, ty + 16 * (1 - e), tw, th), i, s, dt);
-				qwl_ui.inert = false;
 				PopAlpha(old);
 			}
 		}

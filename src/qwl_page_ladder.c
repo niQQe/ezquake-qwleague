@@ -279,10 +279,10 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 		old = PushAlpha(e);
 		if (slot < 23) {   // 23 is your pinned row
 			strlcpy(lrow_names[slot], L->rows[first + i].name, sizeof(lrow_names[slot]));
-			qwl_ui.inert = (y < BAR_H + 4 || y + row_h > PAGE_BOTTOM);       // half under the bars: not clickable
+			UI_HitBounds(Rect(0, BAR_H + 4, CW, PAGE_BOTTOM - BAR_H - 4));   // half under the bars: pressable where it shows
 			Draw_LadderRow(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, row_h), &L->rows[first + i], first + i + 1,
 			               !strcasecmp(L->rows[first + i].name, me_name));
-			qwl_ui.inert = false;
+			UI_HitBoundsEnd();
 			slot++;
 		}
 		PopAlpha(old);

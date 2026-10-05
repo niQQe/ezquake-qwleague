@@ -1020,9 +1020,8 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 	{
 		float h = WP(430), top = y - WP(26), e = HeadIn(0, 0, 0.8f), old = PushAlpha(e), lx = x0, ly = top + WP(56);
 		qbool live = !strcmp(D.t.status, "active"), signup = !strcmp(D.t.status, "signup");
-		qwl_text_t crumb = TLabel(WP(8.5f), UI_Hover() == HIT_TO_CRUMB ? COL_WHITE : COL_FG_DIM), sub = TLabel(WP(9.5f), COL_FG_2);
-		float cw;
-		crumb.track = 0.35f; sub.track = 0.3f;
+		qwl_text_t sub = TLabel(WP(9.5f), COL_FG_2);
+		sub.track = 0.3f;
 		// the art runs on down behind the tabs' content (deep under a wash there),
 		// not stopping with the header
 		Draw_TourBand(top, WP(1250), D.t.slug, e, "tourn/stage-mono");
@@ -1042,10 +1041,8 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 		UI_PicTint(Rect(x0 - WP(260), top - WP(40), w * 0.75f + WP(260), h + WP(60)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.85f * e);
 		UI_PicTint(Rect(x0 + w - WP(380), top + WP(60), WP(520), WP(260)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.7f * e);
 		Draw_StageEmbers(Rect(0, top, CW, h), 20, e);
-		cw = UI_TextAt(lx + WP(16), ly, crumb, "ALL TOURNAMENTS");
-		UI_PicTint(Rect(lx, ly - WP(1), WP(11), WP(11)), "icon-chevron-left", crumb.color, 1.0f);
-		UI_Region(HIT_TO_CRUMB, Rect(lx - WP(6), ly - WP(8), cw + WP(28), WP(26)));
-		ly += WP(36);
+		UI_BackLink(HIT_TO_CRUMB, lx, ly - WP(10), WP(30), "ALL TOURNAMENTS");
+		ly += WP(42);
 		Draw_TourStatus(lx, ly, WP(22), D.t.status);
 		ly += WP(46);
 		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(curtime - tour_t0, (double)PageClock() + 1), WP(62), D.t.slug) + WP(24);

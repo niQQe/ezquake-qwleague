@@ -746,23 +746,19 @@ static void Draw_MatchReport(float dt)
 
 	// back, and what this is
 	{
-		qwl_text_t bt = TLabel(WP(9.5f), UI_Hover() == HIT_MRBACK ? COL_WHITE : COL_FG_DIM), mt = TLabel(WP(9), COL_FG_DIM);
-		const char *lab = va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? UI_Upper(prof_user) : qwl_tab_name[mr_return]);
-		float bw = UI_TextWidth(bt, lab) + WP(20);
-		bt.track = mt.track = 0.3f;
-		bw = UI_TextWidth(bt, lab) + WP(20);
-		UI_PicTint(Rect(x0, y0 + WP(1), WP(11), WP(11)), "icon-back", bt.color, 1.0f);
-		UI_TextAt(x0 + WP(18), y0 + WP(2), bt, lab);
-		UI_Region(HIT_MRBACK, Rect(x0 - WP(6), y0 - WP(6), bw + WP(12), WP(24)));
+		qwl_text_t mt = TLabel(WP(9), COL_FG_DIM);
+		mt.track = 0.3f;
+		UI_BackLink(HIT_MRBACK, x0, y0 - WP(6), WP(30),
+		            va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? prof_user : qwl_tab_name[mr_return]));
 		if (M->state == QWL_LADDER_READY) {
 			const char *meta = va("MATCH #%d   -   %s", M->id, FmtDate(M->received_at, "%b %d, %Y  %H:%M"));
 			float lw;
-			Draw_PanelLink(x0 + w, y0 + WP(2), "OPEN ON THE WEB", HIT_MRWEB);
+			Draw_PanelLink(x0 + w, y0 + WP(5), "OPEN ON THE WEB", HIT_MRWEB);
 			lw = UI_TextWidth(TLabel(WP(10), 0), "OPEN ON THE WEB") + WP(44);
-			UI_TextBox(Rect(x0, y0 + WP(2), w - lw - WP(16), 0), mt, HA_RIGHT, VA_TOP, meta);
+			UI_TextBox(Rect(x0, y0 + WP(5), w - lw - WP(16), 0), mt, HA_RIGHT, VA_TOP, meta);
 		}
 	}
-	y = y0 + WP(30);
+	y = y0 + WP(40);
 
 	if (M->state != QWL_LADDER_READY) {
 		qwl_text_t t = TLabel(WP(12), M->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);

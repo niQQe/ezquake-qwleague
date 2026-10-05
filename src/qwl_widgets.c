@@ -80,6 +80,30 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
+// back: out of a detail view to the list it was opened from
+
+// A glass pill `h` tall at (x, y): a chevron and where it goes, in caps. On
+// hover the rim takes the accent and the chevron nudges back. Returns its width.
+float UI_BackLink(int id, float x, float y, float h, const char *label)
+{
+	float k = UI_HoverK(id), ic = h * 0.34f, tw, w;
+	qwl_text_t t = TLabel(h * 0.32f, k > 0.5f ? COL_WHITE : COL_FG_2);
+	qwl_rect_t r;
+	t.track = 0.3f;
+	tw = UI_TextWidth(t, label);
+	w = h * 0.42f + ic + h * 0.3f + tw + h * 0.5f;
+	r = Rect(x, y, w, h);
+	UI_PicTint(Rect(x - h * 0.6f, y - h * 0.8f, h * 2.4f, h * 2.6f), "glow-white", COL_ACCENT, 0.18f * k);
+	UI_NineSlice(r, h / 2, "rr-ink", 0.8f);
+	UI_NineSlice(r, h / 2, "rim-strong", 1.0f - k);
+	UI_NineSlice(r, h / 2, "rim-accent", 0.9f * k);
+	UI_PicTint(Rect(x + h * 0.42f - h * 0.08f * k, y + (h - ic) / 2, ic, ic), "icon-chevron-left", k > 0.5f ? COL_ACCENT_HOT : COL_FG_2, 1.0f);
+	UI_TextBox(Rect(x + h * 0.42f + ic + h * 0.3f, y, tw, h), t, HA_LEFT, VA_MIDDLE, label);
+	UI_Region(id, r);
+	return w;
+}
+
+// ---------------------------------------------------------------------------
 // status: progress that can't be measured yet, live
 
 // A light travelling the track, for work that can't say how far along it is.

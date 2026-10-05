@@ -105,6 +105,10 @@ qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i);
 qwl_rect_t ROffset(qwl_rect_t r, float dx, float dy);
 
 void UI_Region(int id, qwl_rect_t r);
+// Regions registered until UI_HitBoundsEnd are trimmed to r (UI_ClipBegin
+// sets this too): a row half under a bar is pressable only where it shows.
+void  UI_HitBounds(qwl_rect_t r);
+void  UI_HitBoundsEnd(void);
 // Hard clip to r (canvas units, translated) until UI_ClipEnd: what's drawn in
 // between is cut at r's edges. Flushes the 2D batch on both ends, so keep the
 // number of clipped stretches per frame small.
@@ -225,7 +229,6 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 
 // ---- shared components (qwl_ui.c, end)
 float   UI_HoverK(int id);                                   // eased hover weight of a region
-float   UI_BackButton(int id, float x, float y, float h, const char *where);   // returns its width
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);
 void    UI_DeltaPill(float cx, float y, int d, float px);
@@ -251,6 +254,8 @@ void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int se
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
 
+// Back to where a detail view was opened from ("ALL TOURNAMENTS"): returns its width.
+float   UI_BackLink(int id, float x, float y, float h, const char *label);
 void    UI_ProgressSweep(qwl_rect_t bar, float radius);   // indeterminate progress
 color_t UI_LivePulse(void);                              // a live dot's colour, breathing
 

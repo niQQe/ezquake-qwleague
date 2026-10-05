@@ -278,9 +278,7 @@ static void Draw_ClanDirectory(float dt)
 			if (r.y + r.h < gy0 - 8 || r.y > PAGE_BOTTOM) continue;
 			ce = EaseOutQuint(Clamp01((min(lt, PageClock()) - 0.05f - 0.04f * min(n, 12)) / 0.55f));
 			o2 = PushAlpha(ce);
-			qwl_ui.inert = r.y < gy0 - 8 || r.y + r.h > PAGE_BOTTOM;
 			Draw_ClanCard(ROffset(r, 0, 26 * (1 - ce)), i, c, i == mine, slot < CLAN_HITS ? slot++ : -1, dt);
-			qwl_ui.inert = false;
 			PopAlpha(o2);
 		}
 		UI_ClipEnd();
@@ -310,10 +308,9 @@ static void Draw_ClanPage(float dt)
 
 	UI_ScrollStep(&clan_scroll, dt);
 
-	// back
+	// back to the directory
 	e = EaseOutQuint(Clamp01((t - 0.2f) / 0.5f)); old = PushAlpha(e);
-	{
-	}
+	UI_BackLink(HIT_CBACK, x0, top + 4, 30, "ALL CLANS");
 	PopAlpha(old);
 
 	// hero: wipes open from the emblem outward
