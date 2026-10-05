@@ -5,8 +5,6 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #include "qwl_menu.h"
 
 #define TB_CAP    34                      // slanted wing end (slant 19, parallel to the tab sides)
-#define TB_TAB_W  250                     // PLAY tab, top width
-#define TB_TAB_H  72
 #define TB_GAP_X  25                      // tab edge -> wing slant, at the top
 
 typedef struct { const char *label; int tab; } qwl_nav_t;

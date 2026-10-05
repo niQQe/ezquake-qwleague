@@ -10,7 +10,7 @@
 #   build    cross-compile the Windows exe
 #   install  copy the exe into the game folder (skipped while the client runs)
 #   package  rebuild dist/qwleague-client-win64(.zip)
-#   shot     run the client with qwl_autoshot and copy its screenshots to $QWL_SHOTS
+#   shot     run the client with qwl_autoshot (windowed; QWL_SHOT_ONLY=<name part> for some screens) and copy its screenshots to $QWL_SHOTS
 #   hot      build the live-reload dev client (ezquake-hot.exe + qwl_ui.dll),
 #            install both into the game folder and start it
 #   watch    rebuild qwl_ui.dll whenever the UI sources change; the running
@@ -113,7 +113,11 @@ step_watch() {
 step_package() { sh tools/package-win.sh | tail -1; }
 step_shot() {
 	mkdir -p "$SHOTS"; rm -f "$GAME"/qw/qwl_*.png "$SHOTS"/qwl_*.png
-	local args="-allowmultiple -condebug +set qwl_autoshot ${QWL_AUTOSHOT:-1} ${QWL_SHOT_ARGS:-}"   # 2 = vid_restart first; QWL_SHOT_ARGS e.g. "-width 1920 -height 1080"
+	# windowed at 1280x720 by default, so a pass never takes over the screen (or the keyboard) of
+	# whoever is at the desk; QWL_SHOT_ARGS replaces that (e.g. "-width 3840 -height 2160").
+	# QWL_SHOT_ONLY=match: only the screens whose name contains it.
+	local win="-window -width 1280 -height 720 +set vid_fullscreen 0 +set vid_usedesktopres 0 +set vid_width 1280 +set vid_height 720"
+	local args="-allowmultiple -condebug +set qwl_autoshot ${QWL_AUTOSHOT:-2} +set qwl_autoshot_only \"${QWL_SHOT_ONLY:-}\" ${QWL_SHOT_ARGS:-$win}"   # 2 = vid_restart first
 	powershell.exe -NoProfile -Command "\$env:QWL_API='${QWL_API:-}'; \$env:QWL_SESSION='${QWL_SESSION:-}'; \$env:QWL_CSRF='${QWL_CSRF:-}'; Start-Process -FilePath '$(winpath "$PWD/$EXE")' -ArgumentList '-basedir $(winpath "$GAME") $args' -WorkingDirectory '$(winpath "$GAME")'" >/dev/null
 	# the autoshot run (menu_qwleague.c Autoshot_Step) ends with qwl_zz_end.png and quits
 	rm -f "$GAME"/qw/matchinfo/screenshots/qwl_*.png

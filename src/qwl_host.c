@@ -11,6 +11,7 @@ See qwl_host.h.
 cvar_t qwl_startui      = { "qwl_startui", "1" };
 cvar_t qwl_font         = { "qwl_font", "qwleague" };
 cvar_t qwl_autoshot     = { "qwl_autoshot", "0" };
+cvar_t qwl_autoshot_only = { "qwl_autoshot_only", "" };
 cvar_t qwl_tier_preview = { "qwl_tier_preview", "" };
 cvar_t qwl_promo_time   = { "qwl_promo_time", "-1" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
@@ -26,6 +27,7 @@ static const char *commands[] = {
 	"qwl_tour",       // qwl_tour <slug> [tab] - open a tournament (dev)
 	"qwl_clan",       // qwl_clan <n> - open the directory's n-th clan (dev)
 	"qwl_profile",    // qwl_profile [name [tab]] - open a profile (dev)
+	"qwl_scroll",     // qwl_scroll <units> - jump the page's scroll (dev: screenshots of a scrolled page)
 };
 
 static void Command_f(void)
@@ -61,7 +63,7 @@ float QWL_UI_Neutralize(float v)
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_tier_preview, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
 	int i;
 
 	if (done) {

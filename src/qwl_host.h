@@ -13,6 +13,7 @@ registered once and dispatched by name to Menu_QWLeague_Command().
 extern cvar_t qwl_startui;      // open on the QWLeague screen instead of the stock menu
 extern cvar_t qwl_font;         // charset switched to the first time the screen opens
 extern cvar_t qwl_autoshot;     // dev: walk every screen, screenshot each, quit
+extern cvar_t qwl_autoshot_only;   // dev: only the screens whose shot name contains this
 extern cvar_t qwl_tier_preview; // dev: show another tier than the account's
 extern cvar_t qwl_promo_time;   // dev: freeze the home carousel transition (secs)
 extern cvar_t qwl_page_time;    // dev: freeze the page transition (secs)

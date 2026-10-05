@@ -174,8 +174,19 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_tour eql-season-22 3",          "qwl_tour_playoffs" },
 	{ "qwl_match 784",                     "qwl_match_duel" },
 	{ "qwl_match 464",                     "qwl_match_team" },
+	{ "qwl_scroll 220",                    "qwl_match_team_scrolled" },
+	{ "qwl_scroll 400",                    "qwl_match_team_docked" },
 	{ "qwl_tab settings",                  "qwl_settings" },
 };
+
+// The next screen from `i` on that the pass takes (qwl_autoshot_only: those
+// whose name contains it; a scrolled shot follows the one it scrolls).
+static int Autoshot_Next(int i)
+{
+	int n = (int)(sizeof(autoshots) / sizeof(autoshots[0]));
+	while (i < n && qwl_autoshot_only.string[0] && !strstr(autoshots[i].shot, qwl_autoshot_only.string)) i++;
+	return i;
+}
 
 static void Autoshot_Step(void)
 {
@@ -185,21 +196,24 @@ static void Autoshot_Step(void)
 	qbool quiet = QWL_API_Idle() && QWL_PicLoad_Idle();
 	if (step < 0) {
 		if (!QWL_API_SignedIn()) return;    // wait for /api/me
-		step = 0;
+		step = Autoshot_Next(0);
 		since = curtime;
-		Cbuf_AddText(va("%s\n", autoshots[0].cmd));
+		if (step < n) Cbuf_AddText(va("%s\n", autoshots[step].cmd));
 		return;
 	}
-	if (step >= n) return;
+	if (step >= n) {
+		static qbool ended;
+		if (!ended) { ended = true; Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n"); }
+		return;
+	}
 	if (!quiet) quiet_since = curtime;
 	// settled: the page in a while, everything idle half a second (or a ceiling)
 	if (curtime - since > 1.6 && (curtime - quiet_since > 0.5 || curtime - since > 12)) {
 		Cbuf_AddText(va("screenshot %s.png\n", autoshots[step].shot));
-		if (++step < n) {
+		if ((step = Autoshot_Next(step + 1)) < n) {
 			Cbuf_AddText(va("%s\n", autoshots[step].cmd));
 			since = curtime;
 		}
-		else Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n");
 	}
 }
 
@@ -402,6 +416,11 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_tab")) Tab_f();
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
+	else if (!strcmp(name, "qwl_scroll")) {
+		// dev: jump (no easing) so a screenshot catches the page scrolled
+		qwl_scroll_t *s = Page(tab)->scroll;
+		if (s && Cmd_Argc() > 1) { UI_ScrollBy(s, (float)atof(Cmd_Argv(1))); s->pos = s->to; }
+	}
 	else {
 		for (i = 0; i < TAB_COUNT; i++) if (Page(i)->command && Page(i)->command(name)) return;
 	}

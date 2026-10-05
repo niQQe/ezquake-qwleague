@@ -167,6 +167,9 @@ typedef struct { const char *tier; int motes; float sheen_gap, sheen_alpha, rays
 #define TB_H      52                      // band height
 
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
+#define TB_TAB_W  250                     // PLAY tab, top width
+#define TB_TAB_H  72                      // its height from y 2: it hangs below the bar
+#define PLAY_FOOT (2 + TB_TAB_H)          // where the PLAY tab ends: centred content docked under the bar starts here
 #define FOOT_H    37                      // the footer strip (key hints, resume)
 #define PAGE_BOTTOM (CH - FOOT_H)         // where page content must end
 

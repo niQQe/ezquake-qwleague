@@ -8,8 +8,16 @@ enum {
 	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + 63,   // pressable names
 	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + 63,                     // scoreboard rows (hover)
 	HIT_MRWATCH0, HIT_MRWATCH4 = HIT_MRWATCH0 + 4, HIT_MRHUB0, HIT_MRHUB4 = HIT_MRHUB0 + 4,
-	HIT_MRBACK, HIT_MRWEB
+	HIT_MRBACK, HIT_MRWEB,
+	HIT_MRBAND                                                        // the pinned hero: swallows what's under it
 };
+
+// The hero is a stage pinned under the top bar: full height at the top of
+// the report, it gives up height as the page scrolls until only the
+// scorebug is left, docked, and the report slides on under it.
+#define MR_HERO_H   WP(500)
+#define MR_BUG_H    WP(86)
+#define MR_DOCK_CY  ((PLAY_FOOT + BAR_H + MR_BUG_H) / 2)   // docked: the middle of what shows under the PLAY tab
 
 static int        mr_id = 0;
 static qwl_tab_t  mr_return = TAB_PROFILE;
@@ -139,23 +147,31 @@ static void Draw_MrLineup(qwl_rect_t r, const qwl_matchrep_t *M, int team, int d
 	}
 }
 
-// The versus screen: the key art full bleed, each half washed in its team's
-// colour, a blade of light between them; the two lineups facing off; the
-// verdict and the score stamped in the middle.
-static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
+// The versus screen, pinned at the top: the key art full bleed, each half
+// washed in its team's colour, a blade of light between them; the lineups
+// facing off; the verdict and the score in the middle. `pos` is how far the
+// page is scrolled: the band gives up that much height down to the
+// scorebug, the lineups and verdict drift up and fade, the score shrinks
+// into the bug between the team names, the back link rides along.
+static void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos)
 {
 	int my_team = 0, i;
-	float e = HeaderIn(0, 0, 0.8f), old = PushAlpha(e), cx = r.x + r.w / 2, top = r.y - WP(20), h = r.h + WP(20);
+	float hf = MR_HERO_H, h = bound(MR_BUG_H, hf - pos, hf), c = (hf - h) / (hf - MR_BUG_H), cs = c * c * (3 - 2 * c);
+	float e = HeaderIn(0, 0, 0.8f), old = PushAlpha(e), cx = x0 + w / 2, top = BAR_H, drift = (hf - h) * 0.8f;
 	float px = (qwl_ui.mx >= 0 ? qwl_ui.mx / CW - 0.5f : 0) * -WP(22);
+	float stage = Clamp01(1 - c * 1.4f);   // the lineups, leaving
+	qwl_rect_t band = Rect(-qwl_ui.ox, top, CW, h), r = Rect(x0, top + WP(48) - drift, w, WP(450));
 	for (i = 0; i < M->player_count; i++) if (MrIsMe(&M->players[i])) my_team = M->players[i].team;
 
-	// the ground: art pushed in as it arrives, drifting against the pointer
+	UI_Region(HIT_MRBAND, band);   // first: everything drawn on the band wins over it
+
+	// the ground: abstract layers (the clan hero's), the left half's in team
+	// one's light, the right half's in team two's; laid out for the full band
+	// and cropped as it closes (the stage stays, the window shuts), pushed in
+	// as it arrives, drifting against the pointer
 	{
-		// abstract layers (the clan hero's), the left half's in team one's light,
-		// the right half's in team two's; drawn larger than the band and clipped
-		// to it, pushed in as it arrives, drifting against the pointer
 		float push = 1 + 0.06f * (1 - e);
-		qwl_rect_t band = Rect(-qwl_ui.ox, top, CW, h), lay = Rect(-qwl_ui.ox - CW * 0.08f * push + px, top - h * 0.12f * push, CW * (1 + 0.16f * push), h * (1 + 0.24f * push));
+		qwl_rect_t lay = Rect(-qwl_ui.ox - CW * 0.08f * push + px, top - hf * 0.12f * push - drift * 0.3f, CW * (1 + 0.16f * push), hf * (1 + 0.24f * push));
 		UI_Fill(band, RGBA_TO_COLOR(9, 9, 12, 255));
 		UI_ClipBegin(Rect(-qwl_ui.ox, top, CW / 2, h));
 		UI_PicTint(lay, "hero-glow", QWL_RGB(team_glow[1], 255), 0.55f);
@@ -169,41 +185,53 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 		UI_ClipEnd();
 		UI_ClipBegin(band);
 		UI_PicTint(lay, "hero-grid", COL_WHITE, 0.08f);
-		UI_ClipEnd();
-		UI_Fill(Rect(-qwl_ui.ox, top, CW, 1), COL_RULE);
 		// each half in its team's colour, the middle darker for the score
-		UI_PicTint(Rect(-qwl_ui.ox - CW * 0.25f, top - h * 0.3f, CW * 0.75f, h * 1.6f), "glow-white", QWL_RGB(team_glow[1], 255), M->winner_team == 1 ? 0.42f : 0.26f);
-		UI_PicTint(Rect(CW * 0.5f - qwl_ui.ox, top - h * 0.3f, CW * 0.75f, h * 1.6f), "glow-white", QWL_RGB(team_glow[2], 255), M->winner_team == 2 ? 0.42f : 0.26f);
-		UI_PicTint(Rect(cx - WP(330), top, WP(660), h), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.8f);
+		UI_PicTint(Rect(-qwl_ui.ox - CW * 0.25f, top - hf * 0.3f, CW * 0.75f, hf * 1.6f), "glow-white", QWL_RGB(team_glow[1], 255), M->winner_team == 1 ? 0.42f : 0.26f);
+		UI_PicTint(Rect(CW * 0.5f - qwl_ui.ox, top - hf * 0.3f, CW * 0.75f, hf * 1.6f), "glow-white", QWL_RGB(team_glow[2], 255), M->winner_team == 2 ? 0.42f : 0.26f);
+		UI_PicTint(Rect(cx - WP(330), top - drift * 0.5f, WP(660), hf), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.8f);
 		// the blade between them, a light travelling down it
-		UI_PicTint(Rect(cx - h * 0.26f, top, h * 0.52f, h), "mr-seam", COL_WHITE, 0.55f);
+		UI_PicTint(Rect(cx - hf * 0.26f, top - drift * 0.5f, hf * 0.52f, hf), "mr-seam", COL_WHITE, 0.55f);
 		{
 			float u = (float)fmod(curtime / 3.2, 1.0);
-			UI_Circle(cx + h * 0.115f - h * 0.23f * u, top + h * u, WP(3), RGBA_TO_COLOR(255, 255, 255, (int)(220 * sin(u * M_PI))));
+			UI_Circle(cx + hf * 0.115f - hf * 0.23f * u, top - drift * 0.5f + hf * u, WP(3), RGBA_TO_COLOR(255, 255, 255, (int)(220 * sin(u * M_PI))));
 		}
-		// the foot melts into the page
-		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", COL_BG, 1.0f);
+		// open, the foot melts into the page; docked, it's a hard edge
+		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", COL_BG, 1.0f - cs * 0.85f);
+		UI_ClipEnd();
+		UI_Fill(Rect(-qwl_ui.ox, top, CW, 1), COL_RULE);
+		if (cs > 0) {
+			UI_Fill(Rect(-qwl_ui.ox, top + h - 1, CW, 1), QWL_RGB(0xffffff, (int)(22 * cs)));
+			UI_Pic(Rect(-qwl_ui.ox, top + h, CW, WP(36)), "shade-top", 0.9f * cs);   // the report passes under it
+		}
 	}
 
-	// the lineups, each from its own edge
-	Draw_MrLineup(Rect(r.x, r.y, r.w / 2 - WP(170), r.h), M, 1, -1, HeaderIn(1, 0, 0.9f));
-	Draw_MrLineup(Rect(cx + WP(170), r.y, r.w / 2 - WP(170), r.h), M, 2, 1, HeaderIn(1, 0, 0.9f));
+	// the lineups, each from its own edge, leaving upward
+	if (stage > 0) {
+		float o = PushAlpha(stage);
+		qwl_ui.inert = stage < 0.35f;   // fading out: not to be pressed through
+		Draw_MrLineup(Rect(r.x, r.y, r.w / 2 - WP(170), r.h), M, 1, -1, HeaderIn(1, 0, 0.9f));
+		Draw_MrLineup(Rect(cx + WP(170), r.y, r.w / 2 - WP(170), r.h), M, 2, 1, HeaderIn(1, 0, 0.9f));
+		qwl_ui.inert = false;
+		PopAlpha(o);
+	}
 
 	// the middle: verdict, badges, the score in the two colours
 	{
 		qwl_text_t vt = THead(WP(30), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
 		float block = WP(54) + WP(42) + UI_CapHeight(TS(F_DISPLAY, WP(112), 0, 0)) + WP(26) + UI_CapHeight(sub);
 		float y = r.y + (r.h - block) / 2, stamp = EaseOutQuint(Clamp01((HeaderIn(2, 0, 1.0f)) / 1.0f));
+		float verdict = Clamp01(1 - c * 2.2f), o;
 		vt.track = 0.5f;
 		sub.track = 0.3f;
+		o = PushAlpha(verdict);
 		if (my_team) {
 			qbool won = M->winner_team == my_team;
 			color_t vc = won ? COL_WIN : M->winner_team ? COL_LOSS : COL_FG_2;
-			float o = PushAlpha(stamp);
+			float o2 = PushAlpha(stamp);
 			vt.color = vc;
 			UI_PicTint(Rect(cx - WP(220), y - WP(40), WP(440), WP(110)), "glow-white", vc, 0.22f + 0.3f * (1 - stamp));
 			UI_TextBox(Rect(cx - WP(200), y - WP(12) * (1 - stamp), WP(400), 0), vt, HA_CENTER, VA_TOP, won ? "VICTORY" : M->winner_team ? "DEFEAT" : "DRAW");
-			PopAlpha(o);
+			PopAlpha(o2);
 		}
 		else UI_TextBox(Rect(cx - WP(200), y, WP(400), 0), TLabel(WP(10), COL_FG_2), HA_CENTER, VA_TOP, "FINAL");
 		y += WP(54);
@@ -212,7 +240,7 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 			int nb = 0;
 			float tw = 0, x;
 			qwl_text_t bt = TLabel(WP(9), 0);
-			b[nb++] = UI_Upper(M->mode);
+			b[nb++] = M->mode;
 			if (M->bestof > 1) b[nb++] = va("BEST OF %d", M->bestof);
 			if (M->test_match) b[nb++] = "TEST MATCH";
 			else if (M->forfeit) b[nb++] = "FORFEIT";
@@ -222,28 +250,64 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 			for (i = 0; i < nb; i++) x += UI_Badge(x, y, WP(20), b[i], i == 1 ? COL_ACCENT : COL_FG_2, i == 1 ? "rim-accent" : "rim-dim") + WP(6);
 			y += WP(42);
 		}
+		PopAlpha(o);
 		{
-			qwl_text_t st = TS(F_DISPLAY, WP(112), 0.0f, COL_WHITE);
+			// the score: stamped big in the middle, then shrinking into the
+			// scorebug between the two team names as the band closes
+			float full = WP(112), px = full + (WP(40) - full) * c;
+			qwl_text_t st = TS(F_DISPLAY, px, 0.0f, COL_WHITE);
 			char a[12], bb[12];
-			float cap = UI_CapHeight(st), gapc = WP(30), se = HeaderIn(3, 0, 0.7f), o = PushAlpha(se);
+			float cap = UI_CapHeight(st), gapc = WP(30) * px / full, se = HeaderIn(3, 0, 0.7f), o3 = PushAlpha(se);
+			// its middle goes with the band, from where it's stamped open to the
+			// bug's middle docked: in step with the height, so it never runs ahead
+			float capf = UI_CapHeight(TS(F_DISPLAY, full, 0, 0)), open = y + capf / 2;
+			float sy = open + (MR_DOCK_CY - open) * c - cap / 2, dz = WP(18) * px / full;
 			snprintf(a, sizeof(a), "%d", M->score[0]);
 			snprintf(bb, sizeof(bb), "%d", M->score[1]);
 			// each figure in its team's light; the loser's dimmer
 			st.color = M->winner_team == 2 ? QWL_RGB(0xa04040, 255) : QWL_RGB(0xff6a5c, 255);
-			UI_PicTint(Rect(cx - gapc - UI_TextWidth(st, a) - WP(40), y - WP(30), UI_TextWidth(st, a) + WP(80), cap + WP(60)), "glow-white", QWL_RGB(team_glow[1], 255), 0.25f);
-			UI_TextAt(cx - gapc - UI_TextWidth(st, a), y, st, a);
+			UI_PicTint(Rect(cx - gapc - UI_TextWidth(st, a) - WP(40), sy - WP(30) * px / full, UI_TextWidth(st, a) + WP(80), cap + WP(60) * px / full), "glow-white", QWL_RGB(team_glow[1], 255), 0.25f);
+			UI_TextAt(cx - gapc - UI_TextWidth(st, a), sy, st, a);
 			st.color = M->winner_team == 1 ? QWL_RGB(0x4a56a0, 255) : QWL_RGB(0x7d8cff, 255);
-			UI_PicTint(Rect(cx + gapc - WP(40), y - WP(30), UI_TextWidth(st, bb) + WP(80), cap + WP(60)), "glow-white", QWL_RGB(team_glow[2], 255), 0.25f);
-			UI_TextAt(cx + gapc, y, st, bb);
-			UI_PicTint(Rect(cx - WP(9), y + cap * 0.30f - WP(9), WP(18), WP(18)), "diamond", COL_WHITE, 1.0f);
-			UI_PicTint(Rect(cx - WP(9), y + cap * 0.70f - WP(9), WP(18), WP(18)), "diamond", COL_WHITE, 1.0f);
-			PopAlpha(o);
-			y += cap + WP(26);
+			UI_PicTint(Rect(cx + gapc - WP(40), sy - WP(30) * px / full, UI_TextWidth(st, bb) + WP(80), cap + WP(60) * px / full), "glow-white", QWL_RGB(team_glow[2], 255), 0.25f);
+			UI_TextAt(cx + gapc, sy, st, bb);
+			UI_PicTint(Rect(cx - dz / 2, sy + cap * 0.30f - dz / 2, dz, dz), "diamond", COL_WHITE, 1.0f);
+			UI_PicTint(Rect(cx - dz / 2, sy + cap * 0.70f - dz / 2, dz, dz), "diamond", COL_WHITE, 1.0f);
+			// docked: the sides named either side of it
+			if (c > 0.7f) {
+				float k = (c - 0.7f) / 0.3f, o4 = PushAlpha(k), span = WP(26) + WP(10) * (1 - k);
+				qwl_text_t tn = THead(WP(17), QWL_RGB(team_glow[1], 255));
+				tn.track = 0.2f;
+				UI_TextBox(Rect(cx - gapc - UI_TextWidth(st, a) - span - WP(300), MR_DOCK_CY - WP(20), WP(300), WP(40)), tn, HA_RIGHT, VA_MIDDLE, MrTeamLabel(M, 1));
+				tn.color = QWL_RGB(team_glow[2], 255);
+				UI_TextBox(Rect(cx + gapc + UI_TextWidth(st, bb) + span, MR_DOCK_CY - WP(20), WP(300), WP(40)), tn, HA_LEFT, VA_MIDDLE, MrTeamLabel(M, 2));
+				PopAlpha(o4);
+			}
+			PopAlpha(o3);
+			y += UI_CapHeight(TS(F_DISPLAY, full, 0, 0)) + WP(26);
 		}
+		o = PushAlpha(verdict);
 		{
 			int tot = 0;
 			for (i = 0; i < M->map_count; i++) tot += M->maps[i].duration;
 			UI_TextBox(Rect(cx - WP(200), y, WP(400), 0), sub, HA_CENTER, VA_TOP, va("%d %s  -  %s PLAYED", M->map_count, M->map_count == 1 ? "MAP" : "MAPS", FmtClock(tot)));
+		}
+		PopAlpha(o);
+	}
+
+	// back, and what this is: across the top of the band, centred in the bug once docked
+	{
+		float by = top + WP(16) + (MR_DOCK_CY - WP(15) - top - WP(16)) * cs;
+		qwl_text_t mt = TLabel(WP(9), COL_FG_DIM);
+		const char *meta = va("MATCH #%d   -   %s", M->id, FmtDate(M->received_at, "%b %d, %Y  %H:%M"));
+		float lw = UI_TextWidth(TLabel(WP(10), 0), "OPEN ON THE WEB") + WP(44);
+		mt.track = 0.3f;
+		UI_BackLink(HIT_MRBACK, x0, by, WP(30), va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? prof_user : qwl_tab_name[mr_return]));
+		Draw_PanelLink(x0 + w, by + WP(11), "OPEN ON THE WEB", HIT_MRWEB);
+		{
+			float o5 = PushAlpha(Clamp01(1 - c * 2.5f));   // gone before the score rises into its row
+			UI_TextBox(Rect(x0, by + WP(11), w - lw - WP(16), 0), mt, HA_RIGHT, VA_TOP, meta);
+			PopAlpha(o5);
 		}
 	}
 	PopAlpha(old);
@@ -744,33 +808,19 @@ static void Draw_MatchReport(float dt)
 	UI_ScrollStep(&mr_scroll, dt);
 	y0 = BAR_H + WP(22) - mr_scroll.pos;
 
-	// back, and what this is
-	{
-		qwl_text_t mt = TLabel(WP(9), COL_FG_DIM);
-		mt.track = 0.3f;
-		UI_BackLink(HIT_MRBACK, x0, y0 - WP(6), WP(30),
-		            va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? prof_user : qwl_tab_name[mr_return]));
-		if (M->state == QWL_LADDER_READY) {
-			const char *meta = va("MATCH #%d   -   %s", M->id, FmtDate(M->received_at, "%b %d, %Y  %H:%M"));
-			float lw;
-			Draw_PanelLink(x0 + w, y0 + WP(5), "OPEN ON THE WEB", HIT_MRWEB);
-			lw = UI_TextWidth(TLabel(WP(10), 0), "OPEN ON THE WEB") + WP(44);
-			UI_TextBox(Rect(x0, y0 + WP(5), w - lw - WP(16), 0), mt, HA_RIGHT, VA_TOP, meta);
-		}
-	}
-	y = y0 + WP(40);
-
 	if (M->state != QWL_LADDER_READY) {
 		qwl_text_t t = TLabel(WP(12), M->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
 		t.track = 0.3f;
+		UI_BackLink(HIT_MRBACK, x0, y0 - WP(6), WP(30), va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? prof_user : qwl_tab_name[mr_return]));
+		y = y0 + WP(40);
 		UI_NineSlice(Rect(x0, y, w, WP(300)), WP(14), "rr-surface-grad", 1.0f);
 		UI_TextBox(Rect(x0, y, w, WP(300)), t, HA_CENTER, VA_MIDDLE, M->state == QWL_LADDER_FAILED ? va("MATCH REPORT UNAVAILABLE  -  %s", M->error) : "LOADING MATCH REPORT...");
 		mr_scroll.max = 0;
 		return;
 	}
 
-	Draw_MrHero(Rect(x0, y, w, WP(450)), M);
-	y += WP(450) + WP(24);
+	// the report scrolls on under the hero, which is drawn over it
+	y = BAR_H + MR_HERO_H + WP(24) - mr_scroll.pos;
 	y = Draw_MrStrip(x0, y, w, M) + WP(20);
 	if (M->potm_count) y = Draw_MrAward(x0, y, w, M) + WP(36);
 	else y += WP(16);
@@ -780,6 +830,7 @@ static void Draw_MatchReport(float dt)
 		y = Draw_MrMap(x0, y, w, M, i, e) + WP(14);
 		y = Draw_MrTable(x0, y, w, &M->maps[i], M->team_mode, M, HeaderIn(4 + i * 2, 0.08f, 0.7f)) + WP(40);
 	}
+	Draw_MrHero(x0, w, M, mr_scroll.pos);
 	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);
 	Draw_ScrollShade(&mr_scroll, 0, CW);
 }
@@ -794,6 +845,7 @@ static qbool Match_Click(int id)
 	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); S_LocalSound("misc/menu1.wav"); }
 	else if (id == HIT_MRBACK) MatchReport_Back();
 	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_MRBAND) { /* the hero's ground: nothing under it */ }
 	else return false;
 	return true;
 }
