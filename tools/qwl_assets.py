@@ -771,38 +771,77 @@ def color_stage(src, size, dim=0.42, center_dim=0.55, fade_top=0.16, fade_bottom
     return im
 
 
-def stage_beam(size=(256, 512)):
-    """A spotlight from above: a soft cone, bright at its source, widening and
-    dying out downward, white for tinting (the match report's stage)."""
+# A team's flank on the match report hero: its colour, strongest at the
+# outer edge and fading out toward the middle, under a honeycomb that thins
+# and breaks up as it goes. No edge: it dies away. White, for
+# tinting; drawn for the left side (the right is the mirror). FLANK_HEX is the
+# grid's hex radius in the picture's pixels, shared with the code that lights
+# single cells over it (qwl_page_match.c).
+FLANK_SIZE = (1024, 1024)
+FLANK_HEX = 30
+
+
+def flank_edge(y, w, h):
+    """x where the flank has faded to nothing (the same on every row)."""
+    return w * 0.96
+
+
+def flank_plate(size=FLANK_SIZE):
+    """The plate: strongest at the outer edge, easing out to nothing toward
+    the middle; soft at the top and bottom so the band crops it cleanly."""
     w, h = size
     a = Image.new('L', size)
     px = a.load()
     for y in range(h):
-        t = y / (h - 1)
-        half = 0.14 + 0.36 * t                       # half-width, as a fraction of w
-        fall = (1 - t) ** 1.6 * min(1.0, t / 0.04)   # dies out downward, soft at the top edge
-        for x in range(w):
-            u = abs(x / (w - 1) - 0.5) / half
-            if u < 1:
-                px[x, y] = int(255 * fall * (1 - u * u) ** 2)
-    a = a.filter(ImageFilter.GaussianBlur(6))
+        e = flank_edge(y, w, h)
+        v = min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18))
+        for x in range(int(e)):
+            u = x / e
+            px[x, y] = int(255 * v * 0.8 * (1 - u) ** 1.8)
     return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
 
 
-def mr_seam(size=(320, 640)):
-    """The versus seam: a slanted blade of light (top right to bottom left)
-    with its glow, white for tinting."""
+def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
+    """The honeycomb over the plate (flat-top hexes): outlines, the odd cell
+    filled, cells thinning out and dropping away toward the middle."""
+    w, h = size
+    k = 2
+    rnd = random.Random(seed)
+    big = Image.new('L', (w * k, h * k))
+    d = ImageDraw.Draw(big)
+    dx, dy = 1.5 * r, math.sqrt(3) * r
+    col = 0
+    x = 0.0
+    while x < w + r:
+        y = (dy / 2 if col % 2 else 0.0)
+        while y < h + r:
+            e = flank_edge(y, w, h)
+            u = x / e if e > 0 else 2
+            keep = u < 0.55 or rnd.random() > (u - 0.55) / 0.45 * 1.1
+            if u < 1.0 and keep:
+                fade = (1 - u) ** 0.8 * min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18))
+                pts = [((x + r * 0.9 * math.cos(math.radians(60 * i))) * k, (y + r * 0.9 * math.sin(math.radians(60 * i))) * k) for i in range(6)]
+                if rnd.random() < 0.10:
+                    d.polygon(pts, fill=int(255 * 0.30 * fade))
+                d.line(pts + [pts[0]], fill=int(255 * (0.45 + 0.25 * rnd.random()) * fade), width=int(1.6 * k))
+            y += dy
+        x += dx
+        col += 1
+    a = big.resize(size, Image.LANCZOS)
+    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
+
+
+def hex_cell(size=(128, 128)):
+    """One lit honeycomb cell: a filled flat-top hex with a soft glow round it."""
     w, h = size
     k = 4
     big = Image.new('L', (w * k, h * k))
-    d = ImageDraw.Draw(big)
-    d.line((w * 0.72 * k, 0, w * 0.28 * k, h * k), fill=255, width=int(3 * k))
+    r = w * 0.30
+    pts = [((w / 2 + r * math.cos(math.radians(60 * i))) * k, (h / 2 + r * math.sin(math.radians(60 * i))) * k) for i in range(6)]
+    ImageDraw.Draw(big).polygon(pts, fill=255)
     core = big.resize(size, Image.LANCZOS)
-    glow = core.filter(ImageFilter.GaussianBlur(10)).point(lambda v: min(255, v * 4))
-    wide = core.filter(ImageFilter.GaussianBlur(34)).point(lambda v: min(255, v * 6))
-    a = ImageChops.lighter(ImageChops.lighter(core, glow), wide.point(lambda v: int(v * 0.5)))
-    fade = vramp(w, h, lambda t: 255 * min(1.0, t / 0.18, (1 - t) / 0.18), (0, 0, 0)).getchannel('A')
-    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, ImageChops.multiply(a, fade)))
+    glow = core.filter(ImageFilter.GaussianBlur(10)).point(lambda v: int(v * 0.8))
+    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, ImageChops.lighter(core.point(lambda v: int(v * 0.85)), glow)))
 
 
 # ---------------------------------------------------------------- top bar
@@ -1769,9 +1808,11 @@ def manifest(st):
             m[f'mrhero/{f[:-5]}'] = (lambda f=f: mr_hero(f'{maps_dir}/{f}'))
     m['mrhero/_none'] = lambda: mr_hero(None)
     m['ring-arc'] = ring_arc
-    m['mr-seam'] = mr_seam
-    m['mr-seam-r'] = lambda: mr_seam().transpose(Image.FLIP_LEFT_RIGHT)   # the other way: edges framing a stage
-    m['stage-beam'] = stage_beam
+    m['flank-plate'] = flank_plate
+    m['flank-plate-r'] = lambda: flank_plate().transpose(Image.FLIP_LEFT_RIGHT)
+    m['flank-hex'] = flank_hex
+    m['flank-hex-r'] = lambda: flank_hex().transpose(Image.FLIP_LEFT_RIGHT)
+    m['hex-cell'] = hex_cell
     m['tourn/banner'] = lambda: tourn_banner(f'{st}/tournament-banner.webp')
     m['tourn/cover'] = lambda: tourn_card(f'{st}/tournament-cover.webp')
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))

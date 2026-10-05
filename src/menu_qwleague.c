@@ -99,7 +99,7 @@ static void Preload_Startup(void)
 	static qbool done;
 	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono", "tourn/hero", "tourn/head",
 	                             "crest/shield", "crest/rim", "crest/gloss", "crest/shadow", "crest/pat0", "crest/pat1", "crest/pat2", "crest/pat3",
-	                             "hero-glow", "hero-grid", "hero-shards", "hero-streaks", "mr-seam", "ring-arc", "relic-beam", "relic-plinth" };
+	                             "hero-glow", "hero-grid", "hero-shards", "hero-streaks", "flank-plate", "flank-plate-r", "flank-hex", "flank-hex-r", "ring-arc", "relic-beam", "relic-plinth" };
 	int i;
 	if (done || !QWL_API_SignedIn()) return;
 	done = true;

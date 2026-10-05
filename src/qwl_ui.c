@@ -399,7 +399,7 @@ static qbool PicAsync(const char *name)
 {
 	static const char *heavy[] = { "tourn/", "mrhero/", "clipthumb/", "clipround/", "covers/", "frames/", "ach/", "mastery/",
 	                               "relics/", "items/", "crest/", "hero-", "land-", "bg-", "season-banner", "anim-", "aura-",
-	                               "ring-arc", "mr-seam", "clips-bg", "relic-" };
+	                               "ring-arc", "flank-", "clips-bg", "relic-" };
 	int i;
 	for (i = 0; i < (int)(sizeof(heavy) / sizeof(heavy[0])); i++) if (!strncmp(name, heavy[i], strlen(heavy[i]))) return true;
 	return false;

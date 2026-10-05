@@ -147,6 +147,25 @@ static void Draw_MrLineup(qwl_rect_t r, const qwl_matchrep_t *M, int team, int d
 	}
 }
 
+// A few cells of a flank's honeycomb lighting up and dying away, each on its
+// own slow beat. The grid is the baked one's (qwl_assets.py flank_hex: flat-top
+// hexes of radius 30 in a 1024 picture), scaled into fr; `left` false = mirrored.
+static void Draw_MrHexLights(qwl_rect_t fr, qbool left, color_t c, int seed)
+{
+	const float img = 1024, r = 30, dx = 1.5f * r, dy = 1.7320508f * r, cell = 128 * (r * 0.9f) / (128 * 0.30f);
+	float sx = fr.w / img, sy = fr.h / img;
+	int k;
+	for (k = 0; k < 14; k++) {
+		int col = (int)(Hash01(seed * 97 + k * 3) * 12), row = 2 + (int)(Hash01(seed * 97 + k * 3 + 1) * 15);
+		float phase = Hash01(seed * 97 + k * 3 + 2) * 6.2832f, beat = 0.5f + 0.5f * Hash01(seed * 31 + k);
+		float s = (float)sin(curtime * beat + phase), a = s > 0 ? s * s * s * s : 0;
+		float x = col * dx, y = row * dy + (col % 2 ? dy / 2 : 0);
+		if (a < 0.02f) continue;
+		if (!left) x = img - x;
+		UI_PicTint(Rect(fr.x + (x - cell / 2) * sx, fr.y + (y - cell / 2) * sy, cell * sx, cell * sy), "hex-cell", c, 0.55f * a);
+	}
+}
+
 // The versus screen, pinned at the top: the key art full bleed, each half
 // washed in its team's colour, a blade of light between them; the lineups
 // facing off; the verdict and the score in the middle. `pos` is how far the
@@ -164,28 +183,24 @@ static void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos)
 
 	UI_Region(HIT_MRBAND, band);   // first: everything drawn on the band wins over it
 
-	// the stage: bare graphite, lit from above. A spotlight falls on the score;
-	// the floor under the lineups catches a little of each team's light; a
-	// thin blade of the team's colour stands at either edge. Laid out for the
-	// full band and cropped as it closes: the stage stays, the window shuts.
+	// the stage: graphite, and each team's flank behind its lineup: its colour
+	// strongest at the screen's edge and fading out toward the score, under a
+	// honeycomb that thins and breaks up as it goes, a few cells lighting up
+	// and dying away. The middle stays dark for the score. Laid out for the full band and
+	// cropped as it closes: the stage stays, the window shuts.
 	{
-		float floor_y = r.y + WP(345), sway = WP(6) * (float)sin(curtime * 0.4);
+		float fw = (cx + qwl_ui.ox - WP(120)) / 0.96f, fy = top - drift * 0.3f;   // faded out 0.96 across (qwl_assets.py flank_edge): short of the score
 		UI_Fill(band, RGBA_TO_COLOR(11, 11, 14, 255));
 		UI_ClipBegin(band);
-		// the room: a breath of light behind the middle, dark falling off to the sides
 		UI_PicTint(Rect(cx - CW * 0.5f, top - hf * 0.35f - drift * 0.4f, CW, hf * 1.4f), "glow-white", QWL_RGB(0x3a3d4a, 255), 0.75f);
-		// the spotlight on the score, and the pool it leaves on the floor
-		UI_PicTint(Rect(cx - WP(300) + sway, top - WP(10) - drift * 0.5f, WP(600), floor_y - top + WP(40)), "stage-beam", QWL_RGB(0xdfe6ff, 255), 0.30f);
-		UI_PicTint(Rect(cx - WP(260), floor_y - WP(34) - drift, WP(520), WP(68)), "glow-white", QWL_RGB(0xdfe6ff, 255), 0.18f);
-		// the floor: a horizon line fading at its ends, each side's light pooled under its lineup
-		UI_Pic(Rect(x0 - WP(120), floor_y - drift, w + WP(240), 1), "line-fade", 0.5f);
 		for (i = 1; i <= 2; i++) {
-			float sx = i == 1 ? x0 + (w / 2 - WP(170)) / 2 : cx + WP(170) + (w / 2 - WP(170)) / 2;
-			UI_PicTint(Rect(sx - WP(240), floor_y - WP(26) - drift, WP(480), WP(52)), "glow-white", QWL_RGB(team_glow[i], 255), M->winner_team == i ? 0.42f : 0.26f);
+			qbool won = M->winner_team == i;
+			color_t c = QWL_RGB(team_glow[i], 255);
+			qwl_rect_t fr = Rect(i == 1 ? -qwl_ui.ox : CW - qwl_ui.ox - fw, fy, fw, hf);
+			UI_PicTint(fr, i == 1 ? "flank-plate" : "flank-plate-r", c, won ? 0.62f : 0.48f);
+			UI_PicTint(fr, i == 1 ? "flank-hex" : "flank-hex-r", c, won ? 0.80f : 0.62f);
+			Draw_MrHexLights(fr, i == 1, c, i);
 		}
-		// the edges: a blade of each team's colour, leaning in
-		UI_PicTint(Rect(-qwl_ui.ox - WP(70), top - drift * 0.5f, WP(260), hf), "mr-seam", QWL_RGB(team_glow[1], 255), 0.75f);
-		UI_PicTint(Rect(CW - qwl_ui.ox - WP(190), top - drift * 0.5f, WP(260), hf), "mr-seam-r", QWL_RGB(team_glow[2], 255), 0.75f);
 		// open, the foot melts into the page; docked, it's a hard edge
 		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", COL_BG, 1.0f - cs * 0.85f);
 		UI_ClipEnd();
