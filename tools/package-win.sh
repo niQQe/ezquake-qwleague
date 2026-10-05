@@ -8,7 +8,9 @@ exe=$(ls build-mingw64-x64-cross/Release/*.exe 2>/dev/null | head -1)
 out=dist/qwleague-client-win64
 rm -rf "$out" && mkdir -p "$out"
 cp "$exe" "$out/ezquake-qwleague.exe"
-# fonts (textures/charsets) and baked art (gfx/qwl), as committed in dist/qwleague
+# fonts (textures/charsets) and baked art (gfx/qwl): build output in dist/qwleague, not committed —
+# bake it first (tools/qwl_dev.sh assets / icons; tools/qwl_charset.py)
+[ -d dist/qwleague/qw/gfx/qwl ] || { echo "!! dist/qwleague/qw is empty: bake the art first" >&2; exit 1; }
 cp -r dist/qwleague/qw "$out/qw"
 cat > "$out/README.txt" <<'TXT'
 QWLeague client (preview build)
