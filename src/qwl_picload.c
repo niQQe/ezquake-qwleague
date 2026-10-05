@@ -103,3 +103,13 @@ qbool QWL_PicLoad_Take(char *name, size_t n, byte **data, int *w, int *h, qbool 
 	SDL_UnlockMutex(mx);
 	return got;
 }
+
+qbool QWL_PicLoad_Idle(void)
+{
+	qbool idle;
+	if (!started) return true;
+	SDL_LockMutex(mx);
+	idle = !q_count && !busy_name[0] && !d_count;
+	SDL_UnlockMutex(mx);
+	return idle;
+}

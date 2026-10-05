@@ -398,6 +398,9 @@ qwl_clip_play_t QWL_Clip_Status(void);
 void  QWL_Clip_Frame(void);
 qbool QWL_Clip_Active(void);
 
+// True while no request is running (the screenshot pass waits for it).
+qbool QWL_API_Idle(void);
+
 void QWL_API_Init(void);
 // Copies the cached profile of `username` into *out (state LOADING while it
 // is fetched); refetches when the name changes or the copy is a minute old.

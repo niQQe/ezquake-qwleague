@@ -158,13 +158,75 @@ static void SnapshotCookies(char *sess, size_t sn, char *cs, size_t cn)
 	SDL_UnlockMutex(mutex);
 }
 
+static long Request_(const char *method, const char *path, const char *json_body,
+                     qbool with_session, qwl_buf_t *out, qwl_cookies_t *set,
+                     char *err, size_t errn);
+
 /*
 One blocking request from a worker thread. Returns the HTTP status, or -1 with
 `err` filled. `out` gets the body; `set` (optional) the cookies the server set.
 */
+static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
+
+// Every request shares one connection cache, DNS cache and TLS session cache
+// (libcurl's share interface, locked per data kind): a request reuses an open
+// keep-alive connection instead of a fresh TCP + TLS handshake — the stall a
+// first page visit used to show, worst over WSL's localhost relay.
+static CURLSH    *share;
+static SDL_mutex *share_locks[CURL_LOCK_DATA_LAST];
+
+static void ShareLock(CURL *h, curl_lock_data data, curl_lock_access access, void *u)
+{
+	(void)h; (void)access; (void)u;
+	SDL_LockMutex(share_locks[data]);
+}
+
+static void ShareUnlock(CURL *h, curl_lock_data data, void *u)
+{
+	(void)h; (void)u;
+	SDL_UnlockMutex(share_locks[data]);
+}
+
+static void ShareInit(void)
+{
+	int i;
+	if (share) return;
+	for (i = 0; i < CURL_LOCK_DATA_LAST; i++) share_locks[i] = SDL_CreateMutex();
+	share = curl_share_init();
+	curl_share_setopt(share, CURLSHOPT_LOCKFUNC, ShareLock);
+	curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, ShareUnlock);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+}
+
 static long Request(const char *method, const char *path, const char *json_body,
                     qbool with_session, qwl_buf_t *out, qwl_cookies_t *set,
                     char *err, size_t errn)
+{
+	long status;
+	SDL_LockMutex(mutex);
+	in_flight++;
+	SDL_UnlockMutex(mutex);
+	status = Request_(method, path, json_body, with_session, out, set, err, errn);
+	SDL_LockMutex(mutex);
+	in_flight--;
+	SDL_UnlockMutex(mutex);
+	return status;
+}
+
+qbool QWL_API_Idle(void)
+{
+	qbool idle;
+	SDL_LockMutex(mutex);
+	idle = in_flight == 0;
+	SDL_UnlockMutex(mutex);
+	return idle;
+}
+
+static long Request_(const char *method, const char *path, const char *json_body,
+                     qbool with_session, qwl_buf_t *out, qwl_cookies_t *set,
+                     char *err, size_t errn)
 {
 	char url[512], ua[128], cookie[640], token[320], sess[256], cs[256];
 	struct curl_slist *headers = NULL;
@@ -208,6 +270,9 @@ static long Request(const char *method, const char *path, const char *json_body,
 		curl_easy_setopt(curl, CURLOPT_HEADERDATA, set);
 	}
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
+	curl_easy_setopt(curl, CURLOPT_SHARE, share);
+	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L); // never carry the cookie elsewhere
 
 	res = curl_easy_perform(curl);
@@ -1650,6 +1715,7 @@ static int KCache_Thread(void *p)
 
 	strlcpy(gh->key, key, sizeof(gh->key));
 	status = Request("GET", path, NULL, true, &out, NULL, err, sizeof(err));
+
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
 	if (!root) {
 		gh->state = QWL_LADDER_FAILED;
@@ -2311,6 +2377,7 @@ void QWL_API_Init(void)
 	char fbase[256], fsess[256], fcsrf[256];
 
 	mutex = SDL_CreateMutex();
+	ShareInit();
 
 	if ((env = getenv("QWL_API")) && env[0]) {
 		strlcpy(api_base, env, sizeof(api_base));

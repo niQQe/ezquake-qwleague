@@ -112,14 +112,15 @@ step_watch() {
 }
 step_package() { sh tools/package-win.sh | tail -1; }
 step_shot() {
-	mkdir -p "$SHOTS"; rm -f "$GAME"/qw/qwl_*.png
+	mkdir -p "$SHOTS"; rm -f "$GAME"/qw/qwl_*.png "$SHOTS"/qwl_*.png
 	local args="-allowmultiple -condebug +set qwl_autoshot ${QWL_AUTOSHOT:-1} ${QWL_SHOT_ARGS:-}"   # 2 = vid_restart first; QWL_SHOT_ARGS e.g. "-width 1920 -height 1080"
 	powershell.exe -NoProfile -Command "\$env:QWL_API='${QWL_API:-}'; \$env:QWL_SESSION='${QWL_SESSION:-}'; \$env:QWL_CSRF='${QWL_CSRF:-}'; Start-Process -FilePath '$(winpath "$PWD/$EXE")' -ArgumentList '-basedir $(winpath "$GAME") $args' -WorkingDirectory '$(winpath "$GAME")'" >/dev/null
-	# the autoshot run's last screenshot is qwl_clan.png (menu_qwleague.c)
-	for _ in $(seq 1 120); do [ -f "$GAME/qw/qwl_clan.png" ] || [ -f "$GAME/qw/matchinfo/screenshots/qwl_clan.png" ] && break; sleep 1; done
+	# the autoshot run (menu_qwleague.c Autoshot_Step) ends with qwl_zz_end.png and quits
+	rm -f "$GAME"/qw/matchinfo/screenshots/qwl_*.png
+	for _ in $(seq 1 300); do [ -f "$GAME/qw/qwl_zz_end.png" ] || [ -f "$GAME/qw/matchinfo/screenshots/qwl_zz_end.png" ] && break; sleep 1; done
 	sleep 1
 	# a player config may point sshot_dir elsewhere (matchinfo/screenshots)
-	mv "$GAME"/qw/qwl_*.png "$GAME"/qw/matchinfo/screenshots/qwl_*.png "$SHOTS"/ 2>/dev/null || true; ls "$SHOTS"/qwl_clan.png >/dev/null 2>&1 && echo "screenshots -> $SHOTS" || echo "!! no screenshots"
+	mv "$GAME"/qw/qwl_*.png "$GAME"/qw/matchinfo/screenshots/qwl_*.png "$SHOTS"/ 2>/dev/null || true; ls "$SHOTS"/qwl_zz_end.png >/dev/null 2>&1 && echo "screenshots -> $SHOTS ($(ls "$SHOTS"/qwl_*.png | wc -l))" || echo "!! no screenshots"
 }
 
 steps=("$@"); [ ${#steps[@]} -eq 0 ] && steps=(build install)

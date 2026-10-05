@@ -11,4 +11,7 @@ void  QWL_PicLoad_Request(const char *name);
 // (R_UploadUIPicPixels) and Q_free()s data. data is NULL when it failed.
 qbool QWL_PicLoad_Take(char *name, size_t n, byte **data, int *w, int *h, qbool *alpha);
 
+// True when nothing is queued, decoding or waiting to be uploaded.
+qbool QWL_PicLoad_Idle(void);
+
 #endif

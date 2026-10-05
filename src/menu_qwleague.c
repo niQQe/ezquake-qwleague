@@ -26,6 +26,7 @@ hands over and the top bar / profile / footer show who is signed in.
 #include "r_texture.h"
 #include "menu_qwleague_font.h"
 #include "qwl_api.h"
+#include "qwl_picload.h"
 #include "qwl_ui.h"
 #include "qwl_host.h"
 #include "Ctrl_EditBox.h"
@@ -44,7 +45,6 @@ extern int menuwidth, menuheight;
 // qwl_autoshot is frame-driven so it runs inside the render loop regardless
 // of how the config buffer is flushed.
 
-static int autoshot_frame = 0;
 
 // ---------------------------------------------------------------------------
 // palette — frontend/src/app.css
@@ -8151,6 +8151,65 @@ static void Prefetch_Hovered(void)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// the screenshot pass (qwl_autoshot 1, tools/qwl_dev.sh shot): every screen,
+// each shot taken once its page has settled and nothing is loading — data
+// in, pictures decoded and uploaded — so before / after runs compare
+// pixel for pixel. Ends by quitting.
+
+typedef struct { const char *cmd, *shot; } qwl_shot_t;
+static const qwl_shot_t autoshots[] = {
+	{ "qwl_tab home",                      "qwl_home" },
+	{ "qwl_tab play",                      "qwl_play" },
+	{ "qwl_tab ladder",                    "qwl_ladder" },
+	{ "qwl_tab shop",                      "qwl_shop" },
+	{ "qwl_profile \"\" 0",                "qwl_profile" },
+	{ "qwl_profile \"\" 1",                "qwl_profile_matches" },
+	{ "qwl_profile \"\" 2",                "qwl_profile_stats" },
+	{ "qwl_profile \"\" 3",                "qwl_profile_mastery" },
+	{ "qwl_profile \"\" 4",                "qwl_profile_achievements" },
+	{ "qwl_profile \"\" 5",                "qwl_profile_relics" },
+	{ "qwl_profile \"\" 6",                "qwl_profile_clips" },
+	{ "qwl_tab clans",                     "qwl_clans" },
+	{ "qwl_clan 0",                        "qwl_clan" },
+	{ "qwl_tab clips",                     "qwl_clips" },
+	{ "qwl_tab tournaments",               "qwl_tournaments" },
+	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
+	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },
+	{ "qwl_tour qwleague-season-2 2",      "qwl_tour_fixtures" },
+	{ "qwl_tour qwleague-season-2 4",      "qwl_tour_teams" },
+	{ "qwl_tour eql-season-22 3",          "qwl_tour_playoffs" },
+	{ "qwl_match 784",                     "qwl_match_duel" },
+	{ "qwl_match 464",                     "qwl_match_team" },
+	{ "qwl_tab settings",                  "qwl_settings" },
+};
+
+static void Autoshot_Step(void)
+{
+	static int step = -1;
+	static double since, quiet_since;
+	int n = (int)(sizeof(autoshots) / sizeof(autoshots[0]));
+	qbool quiet = QWL_API_Idle() && QWL_PicLoad_Idle();
+	if (step < 0) {
+		if (!QWL_API_SignedIn()) return;    // wait for /api/me
+		step = 0;
+		since = curtime;
+		Cbuf_AddText(va("%s\n", autoshots[0].cmd));
+		return;
+	}
+	if (step >= n) return;
+	if (!quiet) quiet_since = curtime;
+	// settled: the page in a while, everything idle half a second (or a ceiling)
+	if (curtime - since > 1.6 && (curtime - quiet_since > 0.5 || curtime - since > 12)) {
+		Cbuf_AddText(va("screenshot %s.png\n", autoshots[step].shot));
+		if (++step < n) {
+			Cbuf_AddText(va("%s\n", autoshots[step].cmd));
+			since = curtime;
+		}
+		else Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n");
+	}
+}
+
 void Menu_QWLeague_Draw(void)
 {
 	float dt;
@@ -8235,78 +8294,7 @@ void Menu_QWLeague_Draw(void)
 	}
 	UI_FinishFrame();
 
-	if (qwl_autoshot.integer) {
-		static double held_since;
-		autoshot_frame++;
-		// hold the profile shot until its data is in (at most 8 s)
-		if (autoshot_frame == 261) {
-			static qwl_profile_t P;
-			qwl_me_t me = QWL_API_Me();
-			QWL_API_Profile(me.username, &P);
-			if (!held_since) held_since = curtime;
-			if (P.state == QWL_LADDER_LOADING && curtime - held_since < 8) autoshot_frame--;
-		}
-		switch (autoshot_frame) {
-			case  20: if (qwl_autoshot.integer == 2) Cbuf_AddText("vid_restart\n"); break;   // 2: also prove the UI survives a video restart
-			case  30: Page_Go(TAB_HOME); break;
-			case  50: Cbuf_AddText("screenshot qwl_home.png\n"); break;
-			case  55: Page_Go(TAB_PLAY); break;
-			case  60: Cbuf_AddText("qwl_debug\nscreenshot qwl_play.png\n"); break;
-			case  90: Page_Go(TAB_LADDER); break;
-			case 120: Cbuf_AddText("screenshot qwl_ladder_load.png\n"); break;
-			case 124: Ladder_Mode(3); break;
-			case 140: Cbuf_AddText("screenshot qwl_ladder_4on4.png\n"); break;
-			case 142: Ladder_Mode(0); Page_Go(TAB_HOME); break;
-			case 146: Page_Go(TAB_LADDER); Cvar_SetValue(&qwl_page_time, 0.08f); break;   // home -> ladder frames
-			case 150: Cbuf_AddText("screenshot qwl_page_t1.png\n"); break;
-			case 152: Cvar_SetValue(&qwl_page_time, 0.30f); break;
-			case 156: Cbuf_AddText("screenshot qwl_page_t2.png\n"); break;
-			case 158: Cvar_SetValue(&qwl_page_time, 0.55f); break;
-			case 162: Cbuf_AddText("screenshot qwl_page_t3.png\n"); break;
-			case 164: Cvar_SetValue(&qwl_page_time, -1); break;
-			case 170: Cbuf_AddText("screenshot qwl_ladder.png\n"); break;
-			case 174: Page_Go(TAB_SHOP); break;
-			case 180: Cbuf_AddText("screenshot qwl_shop.png\n"); break;
-			case 184: Shop_Tab(2); break;
-			case 190: Cbuf_AddText("screenshot qwl_shop_frames.png\n"); break;
-			case 191: Shop_Tab(1); break;
-			case 196: shop_scroll = shop_scroll_to = 230; break;
-			case 200: Cbuf_AddText("screenshot qwl_shop_scrolled.png\n"); break;
-			case 204: Shop_Tab(0); break;
-			case 210: Page_Go(TAB_PROFILE); break;
-			case 236: Profile_Mode(2); break;
-			case 262: Cbuf_AddText("screenshot qwl_profile.png\n"); break;
-			case 264: Settings_Open(); break;
-			case 266: Cbuf_AddText("screenshot qwl_settings.png\n"); break;
-			case 267: Settings_Tab(3); break;
-			case 268: Cbuf_AddText("screenshot qwl_settings_binds.png\n"); break;
-			case 270: Page_Go(TAB_PLAY); mode_sel = 3; Queue_Set(Q_FOUND); break;
-			case 300: Cbuf_AddText("screenshot qwl_found.png\n"); break;
-			case 330: mode_sel = 0; Queue_Set(Q_SEARCHING); qstamp -= 5; break;
-			case 360: Cbuf_AddText("screenshot qwl_search.png\n"); break;
-			case 370: Queue_Set(Q_IDLE); Page_Go(TAB_HOME); Promo_Select(4); promo_t0 = curtime - 3; break;
-			case 385: Cbuf_AddText("screenshot qwl_home_ladder.png\n"); break;
-			case 390: Promo_Select(5); promo_t0 = curtime - 3; break;
-			case 405: Cbuf_AddText("screenshot qwl_home2.png\n"); break;
-			case 410: Promo_Select(1); Cvar_SetValue(&qwl_promo_time, 0.12f); break;   // transition frames
-			case 416: Cbuf_AddText("screenshot qwl_home_t1.png\n"); break;
-			case 418: Cvar_SetValue(&qwl_promo_time, 0.36f); break;
-			case 424: Cbuf_AddText("screenshot qwl_home_t2.png\n"); break;
-			case 426: Cvar_SetValue(&qwl_promo_time, 0.70f); break;
-			case 432: Cbuf_AddText("screenshot qwl_home_mid.png\n"); break;
-			case 436: Cvar_SetValue(&qwl_promo_time, -1); break;
-			case 440: Page_Go(TAB_CLANS); break;
-			case 449: if (clan_list_cache.state != QWL_LADDER_READY && curtime - page_t0 < 6) autoshot_frame--; break;   // hold for the directory
-			case 452: Cbuf_AddText("screenshot qwl_clans.png\n"); break;
-			case 454: Clans_Open(0, Rect(0, 0, 0, 0)); break;
-			case 456: Cvar_SetValue(&qwl_page_time, 0.9f); break;   // mid-reveal (ClanClock follows it)
-			case 460: Cbuf_AddText("screenshot qwl_clan_reveal.png\n"); break;
-			case 462: Cvar_SetValue(&qwl_page_time, -1); break;
-			case 470: Cbuf_AddText("screenshot qwl_clan.png\n"); break;
-			case 480: Cbuf_AddText("quit\n"); break;
-			default: break;
-		}
-	}
+	if (qwl_autoshot.integer) Autoshot_Step();
 }
 
 static void Activate(int id)
@@ -8685,6 +8673,19 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_mock")) Mock_f();
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
+	else if (!strcmp(name, "qwl_tour")) {
+		// qwl_tour <slug> [tab]: a tournament, a tab of it
+		if (Cmd_Argc() > 1) {
+			if (tab != TAB_TOURN) Page_Go(TAB_TOURN);
+			Tour_Open(Cmd_Argv(1));
+			if (Cmd_Argc() > 2) Tour_Tab(atoi(Cmd_Argv(2)));
+		}
+	}
+	else if (!strcmp(name, "qwl_clan")) {
+		// qwl_clan <n>: the directory's n-th clan
+		if (tab != TAB_CLANS) Page_Go(TAB_CLANS);
+		if (Cmd_Argc() > 1 && clan_list_cache.count) Clans_Open(atoi(Cmd_Argv(1)), Rect(0, 0, 0, 0));
+	}
 	else if (!strcmp(name, "qwl_match")) { if (Cmd_Argc() > 1) MatchReport_Open(atoi(Cmd_Argv(1))); }
 	else if (!strcmp(name, "qwl_profile")) { if (Cmd_Argc() > 1) Profile_Open(Cmd_Argv(1)); else Profile_Show("", 0); if (Cmd_Argc() > 2) Profile_Tab(atoi(Cmd_Argv(2))); }
 }
@@ -8697,7 +8698,7 @@ only when the list is unchanged (the names and sizes form a signature).
 #define QWL_PERSIST(X) \
 	X(tab) X(page_prev) X(page_t0) X(mode_sel) X(premade) X(qstate) X(qstamp) \
 	X(promo_sel) X(promo_prev) X(promo_t0) X(ladder_mode) X(ladder_t0) \
-	X(font_tried) X(autoshot_frame) X(login_focus) X(prof_mode) X(set_tab) X(set_return) X(shop_tab) X(shop_sel) X(shop_hide_owned) X(clan_mode) \
+	X(font_tried) X(login_focus) X(prof_mode) X(set_tab) X(set_return) X(shop_tab) X(shop_sel) X(shop_hide_owned) X(clan_mode) \
 	X(prof_user) X(prof_tab) X(stat_mode) X(clips_sort) X(clips_mode) X(prof_hist) X(prof_hist_n) X(mr_id) X(mr_return) \
 	X(tour_view) X(tour_slug) X(tour_tab) X(tour_list_tab) X(tour_region) X(tour_div)
 

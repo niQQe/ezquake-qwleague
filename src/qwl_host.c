@@ -23,6 +23,8 @@ static const char *commands[] = {
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
+	"qwl_tour",       // qwl_tour <slug> [tab] - open a tournament (dev)
+	"qwl_clan",       // qwl_clan <n> - open the directory's n-th clan (dev)
 	"qwl_profile",    // qwl_profile [name [tab]] - open a profile (dev)
 };
 
