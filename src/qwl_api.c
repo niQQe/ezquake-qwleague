@@ -215,11 +215,77 @@ static long Request(const char *method, const char *path, const char *json_body,
 	return status;
 }
 
+// ---------------------------------------------------------------------------
+// workers: a few threads that run the requests queued for them, instead of a
+// thread per request. Only sign-in (which waits on the browser) has its own.
+
+#define NET_WORKERS 4
+#define NET_QUEUE   64
+
+typedef struct { SDL_ThreadFunction fn; void *arg; } net_job_t;
+
+static net_job_t  net_q[NET_QUEUE];
+static int        net_head, net_n;
+static int        net_pending;      // queued + running, for QWL_API_Idle
+static SDL_mutex *net_lock;
+static SDL_cond  *net_wake;
+
+static int Net_Worker(void *unused)
+{
+	net_job_t job;
+	(void)unused;
+	for (;;) {
+		SDL_LockMutex(net_lock);
+		while (!net_n) SDL_CondWait(net_wake, net_lock);
+		job = net_q[net_head];
+		net_head = (net_head + 1) % NET_QUEUE;
+		net_n--;
+		SDL_UnlockMutex(net_lock);
+		job.fn(job.arg);
+		SDL_LockMutex(net_lock);
+		net_pending--;
+		SDL_UnlockMutex(net_lock);
+	}
+	return 0;
+}
+
+static void Net_Init(void)
+{
+	int i;
+	net_lock = SDL_CreateMutex();
+	net_wake = SDL_CreateCond();
+	for (i = 0; i < NET_WORKERS; i++) {
+		SDL_Thread *t = SDL_CreateThread(Net_Worker, "QWLeague net", NULL);
+		if (t) SDL_DetachThread(t);
+	}
+}
+
+// Queue fn(arg) for a worker. False when the queue is full: the caller still
+// owns arg and should treat the request as not started (it retries later).
+static qbool Net_Submit(SDL_ThreadFunction fn, void *arg)
+{
+	SDL_LockMutex(net_lock);
+	if (net_n == NET_QUEUE) {
+		SDL_UnlockMutex(net_lock);
+		return false;
+	}
+	net_q[(net_head + net_n) % NET_QUEUE].fn = fn;
+	net_q[(net_head + net_n) % NET_QUEUE].arg = arg;
+	net_n++;
+	net_pending++;
+	SDL_CondSignal(net_wake);
+	SDL_UnlockMutex(net_lock);
+	return true;
+}
+
 qbool QWL_API_Idle(void)
 {
 	qbool idle;
+	SDL_LockMutex(net_lock);
+	idle = net_pending == 0;
+	SDL_UnlockMutex(net_lock);
 	SDL_LockMutex(mutex);
-	idle = in_flight == 0;
+	idle = idle && in_flight == 0;
 	SDL_UnlockMutex(mutex);
 	return idle;
 }
@@ -414,7 +480,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwl_cookies_t *set
 	return true;
 }
 
-static int Me_Thread(void *args)
+static int Me_Job(void *args)
 {
 	static char buf[QWL_RESP_MAX]; // one fetch at a time (see fetching)
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -452,16 +518,12 @@ static int Me_Thread(void *args)
 
 void QWL_API_Refresh(void)
 {
-	SDL_Thread *thread;
-
 	if (!QWL_API_HasSession()) {
 		return;
 	}
 	SDL_LockMutex(mutex);
 	if (!fetching) {
-		thread = SDL_CreateThread(Me_Thread, "QWLeague me", NULL);
-		if (thread) {
-			SDL_DetachThread(thread);
+		if (Net_Submit(Me_Job, NULL)) {
 			fetching = true;
 			me.state = QWL_ME_LOADING;
 		}
@@ -496,7 +558,7 @@ static void PlainExcerpt(const char *md, char *out, size_t n)
 	out[w] = '\0';
 }
 
-static int Notes_Thread(void *p)
+static int Notes_Job(void *p)
 {
 	static char buf[QWL_RESP_MAX * 4];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -536,8 +598,7 @@ static int Notes_Thread(void *p)
 
 static void FetchNotes(void)
 {
-	SDL_Thread *t = SDL_CreateThread(Notes_Thread, "QWLeague notes", NULL);
-	if (t) SDL_DetachThread(t);
+	Net_Submit(Notes_Job, NULL);
 }
 
 int QWL_API_Notes(qwl_note_t *out, int max)
@@ -559,7 +620,7 @@ static qwl_ladder_t ladders[LADDER_SLOTS];   // guarded by mutex
 static double       ladder_at[LADDER_SLOTS]; // when each was fetched
 static qbool        ladder_busy[LADDER_SLOTS];
 
-static int Ladder_Thread(void *p)
+static int Ladder_Job(void *p)
 {
 	char mode[16];
 	char path[256];
@@ -639,8 +700,9 @@ void QWL_API_Ladder(const char *mode, qwl_ladder_t *out)
 		ladder_busy[slot] = false;
 	}
 	if (!any_busy && Sys_DoubleTime() - ladder_at[slot] > (ladders[slot].state == QWL_LADDER_READY ? 60 : 10)) {
-		SDL_Thread *t = SDL_CreateThread(Ladder_Thread, "QWLeague ladder", strdup(mode));
-		if (t) { SDL_DetachThread(t); ladder_busy[slot] = true; }
+		char *arg = strdup(mode);
+		if (Net_Submit(Ladder_Job, arg)) ladder_busy[slot] = true;
+		else free(arg);
 	}
 	*out = ladders[slot];
 	SDL_UnlockMutex(mutex);
@@ -718,7 +780,7 @@ static void ParseMatch(json_t *m, const char *me, qwl_pmatch_t *out)
 	}
 }
 
-static int Profile_Thread(void *p)
+static int Profile_Job(void *p)
 {
 	char who[40], err[160], path[256], en[128];
 	char *buf = (char *)Q_malloc(QWL_RESP_MAX * 8);     // one per fetch: hovering prefetches run side by side
@@ -850,8 +912,9 @@ static int Profile_Slot(const char *username)
 	profile_used[slot] = Sys_DoubleTime();
 	if (!profile_busy[slot] && !strcasecmp(profiles[slot].username, username)
 	    && Sys_DoubleTime() - profile_at[slot] > (profiles[slot].state == QWL_LADDER_READY ? 60 : 10)) {
-		SDL_Thread *t = SDL_CreateThread(Profile_Thread, "QWLeague profile", strdup(username));
-		if (t) { SDL_DetachThread(t); profile_busy[slot] = true; }
+		char *arg = strdup(username);
+		if (Net_Submit(Profile_Job, arg)) profile_busy[slot] = true;
+		else free(arg);
 	}
 	return slot;
 }
@@ -924,7 +987,7 @@ static void ParseClan(json_t *c, qwl_clan_t *o)
 	}
 }
 
-static int Clans_Thread(void *p)
+static int Clans_Job(void *p)
 {
 	char mode[8], err[160];
 	char path[256];
@@ -978,14 +1041,15 @@ void QWL_API_Clans(const char *mode, qwl_clans_t *out)
 	SDL_LockMutex(mutex);
 	if (clans_cache[slot].state == QWL_LADDER_EMPTY) clans_cache[slot].state = QWL_LADDER_LOADING;
 	if (!clans_busy && Sys_DoubleTime() - clans_at[slot] > (clans_cache[slot].state == QWL_LADDER_READY ? 60 : 10)) {
-		SDL_Thread *t = SDL_CreateThread(Clans_Thread, "QWLeague clans", strdup(mode));
-		if (t) { SDL_DetachThread(t); clans_busy = true; }
+		char *arg = strdup(mode);
+		if (Net_Submit(Clans_Job, arg)) clans_busy = true;
+		else free(arg);
 	}
 	*out = clans_cache[slot];
 	SDL_UnlockMutex(mutex);
 }
 
-static int ClanDetail_Thread(void *p)
+static int ClanDetail_Job(void *p)
 {
 	char key[64], mode[8], slug[48], err[160], *sl;
 	char path[256];
@@ -1058,8 +1122,9 @@ void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *o
 		clan_detail_at = -1000;
 	}
 	if (!clan_detail_busy && slug[0] && Sys_DoubleTime() - clan_detail_at > (clan_detail.state == QWL_LADDER_READY ? 60 : 10)) {
-		SDL_Thread *t = SDL_CreateThread(ClanDetail_Thread, "QWLeague clan", strdup(va("%s/%s", mode, slug)));
-		if (t) { SDL_DetachThread(t); clan_detail_busy = true; }
+		char *arg = strdup(va("%s/%s", mode, slug));
+		if (Net_Submit(ClanDetail_Job, arg)) clan_detail_busy = true;
+		else free(arg);
 	}
 	*out = clan_detail;
 	SDL_UnlockMutex(mutex);
@@ -1077,7 +1142,7 @@ static qbool  shop_busy;
 static qwl_act_state_t act_state;
 static char   act_msg[128];
 
-static int Balance_Thread(void *p)
+static int Balance_Job(void *p)
 {
 	static char buf[QWL_RESP_MAX];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -1108,8 +1173,7 @@ static void Balance_Fetch(qbool force)
 {
 	SDL_LockMutex(mutex);
 	if (!shop_busy && session[0] && (force || Sys_DoubleTime() - shop_at > 30)) {
-		SDL_Thread *t = SDL_CreateThread(Balance_Thread, "QWLeague balance", NULL);
-		if (t) { SDL_DetachThread(t); shop_busy = true; }
+		if (Net_Submit(Balance_Job, NULL)) shop_busy = true;
 	}
 	SDL_UnlockMutex(mutex);
 }
@@ -1144,7 +1208,7 @@ static void Act_Done(qwl_act_state_t st, const char *msg)
 	SDL_UnlockMutex(mutex);
 }
 
-static int Buy_Thread(void *p)
+static int Buy_Job(void *p)
 {
 	static char buf[QWL_RESP_MAX];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -1165,7 +1229,7 @@ static int Buy_Thread(void *p)
 	return 0;
 }
 
-static int Equip_Thread(void *p)
+static int Equip_Job(void *p)
 {
 	static char buf[QWL_RESP_MAX];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -1191,21 +1255,20 @@ static int Equip_Thread(void *p)
 
 static qbool Act_Start(SDL_ThreadFunction fn, char *arg)
 {
-	SDL_Thread *t;
 	SDL_LockMutex(mutex);
 	if (act_state == QWL_ACT_BUSY) { SDL_UnlockMutex(mutex); free(arg); return false; }
 	act_state = QWL_ACT_BUSY;
 	act_msg[0] = '\0';
 	SDL_UnlockMutex(mutex);
-	t = SDL_CreateThread(fn, "QWLeague shop", arg);
-	if (t) SDL_DetachThread(t);
-	else { free(arg); Act_Done(QWL_ACT_FAILED, "couldn't start a request"); }
-	return t != NULL;
+	if (Net_Submit(fn, arg)) return true;
+	free(arg);
+	Act_Done(QWL_ACT_FAILED, "couldn't start a request");
+	return false;
 }
 
 void QWL_API_Buy(const char *id)
 {
-	Act_Start(Buy_Thread, strdup(id));
+	Act_Start(Buy_Job, strdup(id));
 }
 
 void QWL_API_Equip(const char *avatar_id, const char *cover_id, const char *frame_id)
@@ -1226,7 +1289,7 @@ void QWL_API_Equip(const char *avatar_id, const char *cover_id, const char *fram
 	if (body) {
 		char *copy = strdup(body);
 		free(body);
-		Act_Start(Equip_Thread, copy);
+		Act_Start(Equip_Job, copy);
 	}
 }
 
@@ -1557,7 +1620,7 @@ void QWL_API_CancelOAuth(void)
 // ---------------------------------------------------------------------------
 // logout
 
-static int Logout_Thread(void *p)
+static int Logout_Job(void *p)
 {
 	static char buf[QWL_RESP_MAX];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -1572,18 +1635,14 @@ static int Logout_Thread(void *p)
 
 void QWL_API_Logout(void)
 {
-	SDL_Thread *thread;
 	if (!QWL_API_HasSession() || QWL_API_Auth().state != QWL_AUTH_IDLE) {
 		return;
 	}
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
-	thread = SDL_CreateThread(Logout_Thread, "QWLeague logout", NULL);
-	if (!thread) {
+	if (!Net_Submit(Logout_Job, NULL)) {
 		ClearSession();
 		SetAuth(QWL_AUTH_IDLE, NULL, NULL);
-		return;
 	}
-	SDL_DetachThread(thread);
 }
 
 // ---------------------------------------------------------------------------
@@ -1696,7 +1755,7 @@ typedef struct {
 
 typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } khead_t;
 
-static int KCache_Thread(void *p)
+static int KCache_Job(void *p)
 {
 	kcache_t *kc = (kcache_t *)p;
 	char path[256], key[96], err[160];
@@ -1755,10 +1814,8 @@ static void KCache_Get(kcache_t *kc, const char *key, const char *path, void *ou
 		kc->at = -1000;
 	}
 	if (!kc->busy && key[0] && Sys_DoubleTime() - kc->at > (h->state == QWL_LADDER_READY ? 60 : 10)) {
-		SDL_Thread *t;
 		strlcpy(kc->path, path, sizeof(kc->path));
-		t = SDL_CreateThread(KCache_Thread, "QWLeague tab", kc);
-		if (t) { SDL_DetachThread(t); kc->busy = true; }
+		if (Net_Submit(KCache_Job, kc)) kc->busy = true;
 	}
 	// the caller keeps its copy between frames: refreshed only when it changed
 	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, kc->data, kc->size);
@@ -2378,6 +2435,7 @@ void QWL_API_Init(void)
 
 	mutex = SDL_CreateMutex();
 	ShareInit();
+	Net_Init();
 
 	if ((env = getenv("QWL_API")) && env[0]) {
 		strlcpy(api_base, env, sizeof(api_base));
