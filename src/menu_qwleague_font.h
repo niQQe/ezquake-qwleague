@@ -5,6 +5,16 @@
 #define QWL_FONT_EM 44.0f
 #define QWL_FONT_PAD 6.0f
 #define QWL_DISPLAY_CHARSET 0xE1 // char_textures slot the display font is loaded into
+// QWL_FONT: distances from the cell top in em units (cell top = the y the text
+// API draws at), measured from the rendered H and x.
+#define QWL_FONT_CAP_TOP  0.3864f
+#define QWL_FONT_X_TOP    0.5682f
+#define QWL_FONT_BASELINE 1.0909f
+// QWL_DISPLAY: distances from the cell top in em units (cell top = the y the text
+// API draws at), measured from the rendered H and x.
+#define QWL_DISPLAY_CAP_TOP  0.3636f
+#define QWL_DISPLAY_X_TOP    0.5455f
+#define QWL_DISPLAY_BASELINE 1.0682f
 static const float qwl_font_adv[95] = {
 	0.2362f, 0.2979f, 0.4510f, 0.6779f, 0.5991f, 0.9471f, 0.7070f, 0.2528f,
 	0.3359f, 0.3359f, 0.5138f, 0.6001f, 0.2901f, 0.4009f, 0.2901f, 0.4169f,

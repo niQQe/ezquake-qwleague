@@ -11,15 +11,16 @@ cp "$exe" "$out/ezquake-qwleague.exe"
 # fonts (textures/charsets) and baked art (gfx/qwl), as committed in dist/qwleague
 cp -r dist/qwleague/qw "$out/qw"
 cat > "$out/README.txt" <<'TXT'
-QWLeague client (mock build)
+QWLeague client (preview build)
 
 1. Copy ezquake-qwleague.exe and the qw folder into your existing Quake
    directory (the one with id1/pak0.pak). The qw folder only adds files
    under textures/charsets and gfx/qwl, nothing is overwritten.
-2. Run ezquake-qwleague.exe. It opens on the QWLeague start screen.
+2. Run ezquake-qwleague.exe. It opens on the QWLeague start screen; sign in
+   with Google, Discord or your email and password. You stay signed in.
 
-Everything on screen is mock data. ESC drops to the console; qwl_startui 0
-restores the stock ezQuake menu.
+Queue, ladder and shop are still mock data. ESC drops to the console;
+qwl_startui 0 restores the stock ezQuake menu.
 TXT
 (cd dist && python3 -c "import shutil; shutil.make_archive('qwleague-client-win64','zip','qwleague-client-win64')")
 ls -la dist/qwleague-client-win64.zip

@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // For the moment, also contains general framebuffer code as immediate-mode isn't supported
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "gl_model.h"
 #include "gl_local.h"
 #include "gl_framebuffer.h"
@@ -191,11 +192,10 @@ void GLM_BrightenScreen(void)
 	if (vid_hwgamma_enabled) {
 		return;
 	}
-	if (v_contrast.value <= 1.0) {
+	f = QWL_UI_Neutralize(min(v_contrast.value, 3));
+	if (f <= 1.001f) {
 		return;
 	}
-
-	f = min(v_contrast.value, 3);
 	if (R_OldGammaBehaviour()) {
 		extern float vid_gamma;
 

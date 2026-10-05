@@ -1027,3 +1027,55 @@ void Settings_MainShutdown(void)
 {
 	FL_Shutdown(&skins_filelist);
 }
+
+// ---------------------------------------------------------------------------
+// QWLeague settings screen (menu_qwleague.c draws these pages its own way):
+// the same reading and changing of one setting the stock page does.
+
+void Settings_Step(setting *set, int dir)
+{
+	if (dir > 0) Setting_Increase(set);
+	else if (dir < 0) Setting_Decrease(set);
+}
+
+void Settings_ResetValue(setting *set)
+{
+	Setting_Reset(set);
+}
+
+// Current value as the stock page shows it ("" for rows without one).
+const char *Settings_ValueText(setting *set)
+{
+	int i;
+	switch (set->type) {
+		case stt_num: case stt_string: case stt_skin: return set->cvar ? VARSVAL(set->cvar) : "";
+		case stt_bool: return set->cvar && VARFVAL(set->cvar) ? "on" : "off";
+		case stt_named: return set->cvar ? set->named_ints[(int) bound(set->min, VARFVAL(set->cvar), set->max)] : "";
+		case stt_enum:
+			i = Enum_Find_ValueCode(set);
+			return i == ENUM_ITEM_NOT_FOUND ? "custom" : ENUM_NAME(set, i);
+		case stt_playercolor:
+			return VARFVAL(set->cvar) >= 0 ? COLORNAME(VARFVAL(set->cvar)) : "off";
+		case stt_custom: return set->readfnc ? set->readfnc() : "";
+		case stt_intnum: return va("%d", *((int *) set->cvar));
+		default: return "";
+	}
+}
+
+// Numeric value of a slider row (stt_num / stt_intnum).
+float Settings_NumValue(setting *set)
+{
+	if (set->type == stt_intnum) return (float) *((int *) set->cvar);
+	return set->cvar ? VARFVAL(set->cvar) : 0;
+}
+
+void Settings_BindTo(setting *set, int key)
+{
+	Setting_BindKey(set, key);
+}
+
+void Settings_Unbind(setting *set)
+{
+	Setting_UnbindKey(set);
+}
+

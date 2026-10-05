@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "common_draw.h"
 #include "glm_draw.h"
 #include "tr_types.h"
@@ -71,12 +72,14 @@ void R_DrawImage(float x, float y, float width, float height, float tex_s, float
 	}
 	else if (isText) {
 		flags |= IMAGEPROG_FLAGS_TEXT;
-		if (!r_smoothtext.integer) {
+		// the QWLeague screen's art and type are always filtered: a player's
+		// r_smoothtext 0 (crisp HUD digits in game) turns scaled UI text to grit
+		if (!r_smoothtext.integer && !QWL_UI_NeutralGamma()) {
 			flags |= IMAGEPROG_FLAGS_NEAREST;
 		}
 	}
 	else {
-		if (!r_smoothimages.integer) {
+		if (!r_smoothimages.integer && !QWL_UI_NeutralGamma()) {
 			flags |= IMAGEPROG_FLAGS_NEAREST;
 		}
 	}

@@ -1,0 +1,440 @@
+/*
+QWLeague brain client — see qwl_api.c.
+*/
+#ifndef QWL_API_H
+#define QWL_API_H
+
+typedef enum {
+	QWL_ME_NONE,     // not signed in (no session, or it has expired)
+	QWL_ME_LOADING,  // /api/me in flight
+	QWL_ME_READY,    // fields below are valid
+	QWL_ME_FAILED    // network / server trouble, see error
+} qwl_me_state_t;
+
+typedef struct {
+	qwl_me_state_t state;
+	char username[64];
+	int elo;
+	char country[8];
+	char avatar_id[64];
+	char cover_id[32];   // equipped cosmetics, "" = none (web defaults)
+	char frame_id[32];
+	char title_id[48];
+	int career_wins;
+	qbool is_admin;
+	char error[128];
+} qwl_me_t;
+
+typedef enum {
+	QWL_AUTH_IDLE,     // nothing in flight
+	QWL_AUTH_BUSY,     // password login / code exchange / logout in flight
+	QWL_AUTH_BROWSER   // waiting for the browser to finish Google / Discord
+} qwl_auth_state_t;
+
+typedef struct {
+	qwl_auth_state_t state;
+	char provider[16]; // while QWL_AUTH_BROWSER: "google" | "discord"
+	char error[160];   // last sign-in failure, for the login card
+} qwl_auth_t;
+
+typedef struct {
+	int  version;
+	char title[128];
+	char date[16];      // "OCT 2"
+	char excerpt[256];  // first paragraph of the body, markdown stripped
+} qwl_note_t;
+
+#define QWL_NOTES_MAX 8
+
+typedef struct {
+	char name[40];
+	char country[4];
+	char avatar[32];    // web avatar id ("avatar-14", "default-2", "" = default)
+	char cover[32], frame[32];   // equipped cosmetics, "" = none
+	int  elo, wins, losses, matches;
+	char form[6];       // last results, oldest first: "WWWLW"
+	int  delta;         // points change over the recent form window
+	qbool has_delta;
+} qwl_lrow_t;
+
+typedef enum { QWL_LADDER_EMPTY, QWL_LADDER_LOADING, QWL_LADDER_READY, QWL_LADDER_FAILED } qwl_ladder_state_t;
+
+#define QWL_LADDER_MAX 50
+typedef struct {
+	qwl_ladder_state_t state;
+	char mode[16];
+	int  total, count;
+	qwl_lrow_t rows[QWL_LADDER_MAX];
+	char error[96];
+} qwl_ladder_t;
+
+// A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
+// ladder standing) + /api/user/<name>/matches (recent series).
+#define QWL_PROFILE_MODES   7     // in qwl_profile_mode_ids order
+#define QWL_PROFILE_MATCHES 50   // the web profile loads 50; summaries use the last 30 per mode
+extern const char *qwl_profile_mode_ids[QWL_PROFILE_MODES];
+
+typedef struct {
+	int   elo, wins, losses, peak;
+	int   rank, country_rank;      // 0 = unranked
+	qbool played;
+	float qwlr;                    // < 0 = none
+} qwl_pmode_t;
+
+typedef struct {
+	int    id;
+	double when;                   // unix time
+	char   mode[16], map[24];
+	char   maps[3][24];            // series maps, in play order
+	int    map_count;
+	char   opponents[64];          // the other side, comma separated
+	int    frags, deaths;          // ours, in the map listed
+	int    score_us, score_them;   // series score (or frags for single maps)
+	int    elo_before, elo_after;  // ours, 0 = unrated
+	qbool  won, ranked;            // ranked: counts toward our points trend
+	float  qwlr;                   // < 0 = none
+	int    skill_sum, skill_n;     // every player's points going in (avg skill level)
+} qwl_pmatch_t;
+
+typedef struct {
+	qwl_ladder_state_t state;      // EMPTY / LOADING / READY / FAILED
+	int   gen;                     // bumped whenever the snapshot changes
+	char  username[40], country[4], avatar[32], cover[32], frame[32], clan[24];
+	char  clan4[24], clan2[24], twitch[48], qw_wiki[48];
+	qbool is_admin;
+	int   ach_total, ach_earned;
+	char  ach_names[4][40], ach_rarity[4][12];   // first earned ones
+	double created_at;
+	qbool online;
+	qwl_pmode_t modes[QWL_PROFILE_MODES];
+	int   match_total, match_count;
+	qwl_pmatch_t matches[QWL_PROFILE_MATCHES];
+	char  error[96];
+} qwl_profile_t;
+
+// Shop: GET /api/shop/balance (runes + what this account owns), refetched
+// when stale or after a purchase. Runes < 0 while unknown.
+int   QWL_API_Runes(void);
+qbool QWL_API_Owns(const char *cosmetic_id);
+// Buy (POST /api/shop/spend) / equip (POST /api/me/cosmetics, which takes all
+// four ids: pass NULL to keep what's on). One action at a time; its outcome:
+typedef enum { QWL_ACT_IDLE, QWL_ACT_BUSY, QWL_ACT_OK, QWL_ACT_FAILED } qwl_act_state_t;
+void  QWL_API_Buy(const char *cosmetic_id);
+void  QWL_API_Equip(const char *avatar_id, const char *cover_id, const char *frame_id);
+qwl_act_state_t QWL_API_Action(char *msg, size_t n);   // message for OK / FAILED
+void  QWL_API_ActionClear(void);
+
+// Clans: GET /api/clans?mode= (the directory) and /api/clans/<mode>/<slug>.
+#define QWL_CLANS_MAX     40
+#define QWL_CLAN_BRIEF    6
+#define QWL_CLAN_MEMBERS  12
+#define QWL_CLAN_COUNTRIES 16
+typedef struct { char username[40], avatar[32]; qbool online; } qwl_clan_brief_t;
+typedef struct {
+	int    id;
+	char   name[48], team[32], slug[48], mode[8], country[4];   // team: raw QW text (colour chars)
+	int    topcolor, bottomcolor;
+	double created_at;
+	int    member_count, online_count;
+	char   tagline[200];
+	int    brief_count;
+	qwl_clan_brief_t brief[QWL_CLAN_BRIEF];
+} qwl_clan_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  mode[8];
+	int   count, total_clans, total_members, total_online;
+	qwl_clan_t clans[QWL_CLANS_MAX];
+	int   country_count;
+	char  country[QWL_CLAN_COUNTRIES][4];
+	int   country_n[QWL_CLAN_COUNTRIES];
+	char  error[96];
+} qwl_clans_t;
+typedef struct {
+	int    user_id;
+	char   username[40], avatar[32], cover[32], frame[32], country[4], role[16];
+	double joined_at;
+	qbool  online;
+} qwl_member_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  mode[8], slug[48];
+	qwl_clan_t clan;
+	char  info[300];
+	int   captain_id, member_count;
+	qbool in_tournament;
+	qwl_member_t members[QWL_CLAN_MEMBERS];
+	char  error[96];
+} qwl_clan_detail_t;
+// Snapshots, fetched on first ask and refreshed after a minute.
+void QWL_API_Clans(const char *mode, qwl_clans_t *out);
+void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *out);
+
+// Profile tabs, each a snapshot of one GET kept per key (player, mode, page),
+// fetched on first ask and refreshed after a minute; state LOADING meanwhile.
+
+// GET /api/user/<name>/career?mode= — the Statistics tab.
+#define QWL_WEAPONS     8      // lg rl gl sng ng ssg sg axe (strongest first)
+#define QWL_CAREER_ITEMS 7     // ra ya ga mh quad pent ring
+#define QWL_CAREER_MAPS 16
+extern const char *qwl_weapon_ids[QWL_WEAPONS];
+extern const char *qwl_item_ids[QWL_CAREER_ITEMS];
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   matches, maps_played, kills, deaths, suicides, teamkills, spawn_frags;
+	int   dmg_given, dmg_taken, dmg_self, dmg_team, efficiency, best_spree, best_quad_run;
+	int   mvp_eligible, match_mvps, map_mvps;
+	float kd, avg_frags, avg_taken_to_die;          // avg_taken_to_die < 0 = none
+	struct { int attacks, hits, kills, accuracy; } weapons[QWL_WEAPONS];   // accuracy < 0 = none
+	int   items[QWL_CAREER_ITEMS];
+	float items_avg[QWL_CAREER_ITEMS];             // -1 = never in play, -2 = not sent
+	int   control[2][4];                           // rl, lg x taken dropped enemy_kills xfer
+	float control_avg[2][4];
+	int   map_count;
+	struct { char map[24]; int wins, losses, winrate, streak; } maps[QWL_CAREER_MAPS];
+	char  error[96];
+} qwl_career_t;
+void QWL_API_Career(const char *username, const char *mode, qwl_career_t *out);
+
+// GET /api/user/<name>/achievements — Mastery (families) and Achievements.
+#define QWL_ACH_MAX   64
+#define QWL_FAM_MAX   16
+#define QWL_FAM_TIERS 6
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   count, earned;
+	struct { char id[32], name[40], desc[112]; int rarity; qbool earned; } items[QWL_ACH_MAX];
+	int   fam_count;
+	struct {
+		char id[24], name[32], unit[32];
+		int  current, tier_count;
+		struct { int threshold, rarity; } tiers[QWL_FAM_TIERS];
+	} fams[QWL_FAM_MAX];
+	char  error[96];
+} qwl_achs_t;
+void QWL_API_Achievements(const char *username, qwl_achs_t *out);
+int  QWL_RarityIndex(const char *rarity);   // common 0 .. mythic 4
+
+// GET /api/user/<name>/relics — the trophy room, in the player's order.
+#define QWL_RELICS_MAX 16
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   count;
+	struct { char id[32], context[96]; double earned_at; } items[QWL_RELICS_MAX];
+	char  error[96];
+} qwl_relics_t;
+void QWL_API_Relics(const char *username, qwl_relics_t *out);
+
+// Clips: GET /api/user/<name>/clips (a profile's) or /api/clips?sort=&mode=
+// (the public feed). username NULL = the feed.
+#define QWL_CLIPS_MAX 24
+typedef struct {
+	int    id, match_id, start_s, end_s, views, reactions;
+	char   title[96], perspective[40], perspective_user[40], owner[40];
+	char   map[24], mode[12], opponents[64], top_reaction[12];
+	double created_at, received_at;
+	qbool  is_public, has_demo;
+} qwl_clip_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   total, count;
+	qwl_clip_t items[QWL_CLIPS_MAX];
+	char  error[96];
+} qwl_clips_t;
+void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl_clips_t *out);
+
+// A match report: GET /api/matches/<id> — the series (or the single map of a
+// legacy match), every map's scoreboard from the KTX report, the awards.
+#define QWL_MR_MAPS    5
+#define QWL_MR_PLAYERS 8
+typedef struct {
+	char  name[40], username[40], avatar[32], frame[32], cover[32];
+	int   team, frags, deaths, suicides, tk, given, taken, ew;
+	int   ya, ra, mh, sg_h, sg_a, lg_h, lg_a, rl_t, rl_k, rl_d, quad, pent, ring;
+	float rating;                  // < 0 = none
+	int   elo_before, elo_after;   // 0 = unrated
+} qwl_mr_player_t;
+typedef struct {
+	char  map[24], hub_url[200], mvp[40];
+	int   match_id, winner_team, t1, t2, duration, player_count;
+	qbool has_demo;
+	qwl_mr_player_t players[QWL_MR_PLAYERS];
+} qwl_mr_map_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   id, session_id, bestof, score[2], winner_team, map_count, player_count;
+	qbool forfeit, test_match, official, team_mode;
+	char  mode[12], team_name[2][16];
+	double received_at;
+	qwl_mr_player_t players[QWL_MR_PLAYERS];   // the series: points moved, avatars
+	qwl_mr_map_t maps[QWL_MR_MAPS];
+	int   potm_count;   // [0] the player of the match, then the honourable mentions
+	struct { char name[40], username[40], avatar[32], cover[32], frame[32]; int team, frags, deaths, maps, damage, rl_kills, ra, leads; float rating, eff, lg; } potm[4];
+	// potm[].leads: bits of what they led the lobby in (QWL_LEAD_*)
+	char  error[96];
+} qwl_matchrep_t;
+enum { QWL_LEAD_FRAGS = 1, QWL_LEAD_KD = 2, QWL_LEAD_EFF = 4, QWL_LEAD_DMG = 8, QWL_LEAD_LG = 16, QWL_LEAD_RL = 32, QWL_LEAD_RA = 64 };
+void QWL_API_MatchReport(int id, qwl_matchrep_t *out);
+
+// Tournaments (public): the list, one tournament, its divisions' standings,
+// fixtures (every stage), playoff brackets and teams. Keyed snapshots as above.
+#define QWL_TOURN_MAX   24
+#define QWL_TDIV_MAX    4
+#define QWL_TFIX_MAX    128
+#define QWL_TTEAM_MAX   32
+typedef struct {
+	int    id, division_count, bestof_group, bestof_playoff, team_count;
+	char   name[64], slug[64], mode[12], status[16], region[8];
+	double starts_at, ends_at, signup_closes_at;
+} qwl_tourn_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_tourn_t items[QWL_TOURN_MAX];
+	char  error[96];
+} qwl_tourns_t;
+// A side of a fixture / a standings row: a clan (or, in 1on1, a player).
+typedef struct {
+	int  id, seed, division_id, topcolor, bottomcolor;
+	char name[48], team[32], slug[48], username[40], avatar[32];
+} qwl_tside_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	qwl_tourn_t t;
+	char  map_pool[8][24];
+	int   map_count, div_count;
+	struct { int id, ordinal, team_count, playoff_seeds; char name[32]; } divs[QWL_TDIV_MAX];
+	char  rules[600];
+	char  error[96];
+} qwl_tdetail_t;
+typedef struct {
+	int   id, division_id, round, bracket_slot, tree_id, winner, t1_maps, t2_maps, match_id, session_id;
+	char  stage[12], status[16];
+	double deadline;
+	qwl_tside_t t1, t2;
+} qwl_tfix_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_tfix_t items[QWL_TFIX_MAX];
+	char  error[96];
+} qwl_tfixes_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	struct { int rank, wins, losses, map_wins, map_losses, played, frags_for, frags_against; qwl_tside_t side; } rows[QWL_TTEAM_MAX];
+	char  error[96];
+} qwl_tstand_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   rounds;                       // the first tree only (the division's main playoff)
+	char  tree_name[32];
+	int   per_round[6];
+	qwl_tfix_t m[6][16];
+	char  error[96];
+} qwl_tbracket_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	struct { qwl_tside_t side; int roster_n; char roster[8][40]; char avatars[8][32]; } teams[QWL_TTEAM_MAX];
+	char  error[96];
+} qwl_tteams_t;
+void QWL_API_Tournaments(qwl_tourns_t *out);
+void QWL_API_Tournament(const char *slug, qwl_tdetail_t *out);
+void QWL_API_TStandings(const char *slug, int division_id, qwl_tstand_t *out);
+void QWL_API_TFixtures(const char *slug, qwl_tfixes_t *out);
+void QWL_API_TBracket(const char *slug, int division_id, qwl_tbracket_t *out);
+void QWL_API_TTeams(const char *slug, qwl_tteams_t *out);
+
+// Playing a clip in the engine (qwl_clip.c): resolve the match's demo, fetch it
+// into <gamedir>/demos/qwl/, play it from the clip's start through the POV
+// player's eyes, and come back to the QWLeague screen at its end.
+typedef enum { QWL_CLIP_IDLE, QWL_CLIP_RESOLVING, QWL_CLIP_DOWNLOADING, QWL_CLIP_STARTING, QWL_CLIP_PLAYING, QWL_CLIP_FAILED } qwl_clip_state_t;
+typedef struct {
+	qwl_clip_state_t state;
+	qwl_clip_t clip;
+	float progress;          // download 0..1, playback 0..1 through the clip
+	float clip_time;         // seconds into the clip while playing
+	qbool assets;            // DOWNLOADING the models / map the replay needs, not the demo
+	float length;            // the clip's seconds
+	float speed;             // 0 = paused
+	qbool ended;             // reached its end: paused there
+	qbool live;              // PLAYING and the demo is on screen (not loading / seeking)
+	char  error[128];
+} qwl_clip_play_t;
+void QWL_Clip_Play(const qwl_clip_t *clip);
+void QWL_Clip_Cancel(void);       // stop resolving / downloading / playing
+void QWL_Clip_Dismiss(void);      // forget a failure
+// Replay controls (while QWL_Clip_Active()).
+void QWL_Clip_Seek(float t);          // to t seconds into the clip
+void QWL_Clip_SetSpeed(float speed);  // 0 pauses
+void QWL_Clip_Follow(int slot);       // watch through cl.players[slot]'s eyes
+int  QWL_Clip_Following(void);        // that slot, -1 while unknown
+qwl_clip_play_t QWL_Clip_Status(void);
+// Engine side: every frame (cl_main.c), and whether a replay is up (the
+// QWLeague screen draws its controls over it then).
+void  QWL_Clip_Frame(void);
+qbool QWL_Clip_Active(void);
+
+void QWL_API_Init(void);
+// Copies the cached profile of `username` into *out (state LOADING while it
+// is fetched); refetches when the name changes or the copy is a minute old.
+void QWL_API_Profile(const char *username, qwl_profile_t *out);
+// Fetch `username`'s profile ahead (a name under the pointer); once it's in,
+// true with their cover / frame ids so their art can be warmed too.
+qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, size_t n);
+// Public ladder (GET /api/leaderboard?mode=&region=eu). Copies the cached
+// snapshot for `mode` into out (state LOADING while it is fetched); refetches
+// when the mode changes or the copy is older than a minute.
+void QWL_API_Ladder(const char *mode, qwl_ladder_t *out);
+// Latest changelog entries (public /api/changelog/all, fetched at startup).
+// Copies up to max into out; returns the count (0 while loading / offline).
+int  QWL_API_Notes(qwl_note_t *out, int max);
+// Open a page of the website (path like "/changelog") in the system browser.
+void QWL_API_OpenSite(const char *path);
+// Open an absolute http(s) URL in the system browser.
+void QWL_API_OpenURL(const char *url);
+// Base URL we talk to (QWL_API env, else the saved session's, else qwleague.com).
+const char *QWL_API_Base(void);
+const char *QWL_API_Host(void);
+// True when we hold a session (from the launcher, the saved file, or a login).
+qbool QWL_API_HasSession(void);
+// True once /api/me has confirmed who we are.
+qbool QWL_API_SignedIn(void);
+// Snapshots; cheap, safe to call every frame.
+qwl_me_t   QWL_API_Me(void);
+qwl_auth_t QWL_API_Auth(void);
+// Re-fetch /api/me.
+void QWL_API_Refresh(void);
+// Sign in with email (or legacy nickname) + password — POST /api/login.
+void QWL_API_Login(const char *identifier, const char *password);
+// Sign in with "google" | "discord": opens the system browser, waits on a
+// loopback port for the one-time code, exchanges it for a session.
+void QWL_API_OAuth(const char *provider);
+void QWL_API_CancelOAuth(void);
+// Revoke server-side and forget locally.
+void QWL_API_Logout(void);
+
+#endif

@@ -52,4 +52,14 @@ qbool Settings_Key(settings_page* page, int key, wchar unichar);
 // mouse move handler
 qbool Settings_Mouse_Event(settings_page * page, const mouse_state_t *ms);
 
+// One setting, for screens that draw the pages themselves (menu_qwleague.c).
+void        Settings_Step(setting *set, int dir);     // dir > 0 next / up, < 0 previous / down
+void        Settings_ResetValue(setting *set);
+const char *Settings_ValueText(setting *set);
+float       Settings_NumValue(setting *set);
+void        Settings_BindTo(setting *set, int key);
+void        Settings_Unbind(setting *set);
+// The stock option pages (menu_options.c): page i (0..6) and its tab name; NULL past the last.
+settings_page *Menu_Options_Page(int i, const char **name);
+
 #endif // __SETTINGS_PAGE_H__

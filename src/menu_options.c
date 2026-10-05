@@ -1436,6 +1436,17 @@ void Menu_Options_Init(void) {
 	CTab_SetCurrentId(&options_tab, OPTPG_PLAYER);
 }
 
+// The stock option pages, for the QWLeague settings screen: page i (0..6)
+// and its tab name, or NULL past the last.
+settings_page *Menu_Options_Page(int i, const char **name)
+{
+	static const char *names[] = { "Player", "Graphics", "View", "Controls", "Misc", "System", "Config" };
+	settings_page *pages[] = { &settplayer, &settfps, &settview, &settbinds, &settmisc, &settsystem, &settconfig };
+	if (i < 0 || i >= (int)(sizeof(pages) / sizeof(pages[0]))) return NULL;
+	if (name) *name = names[i];
+	return pages[i];
+}
+
 void Menu_Options_Shutdown(void)
 {
 	FL_Shutdown(&configs_filelist);

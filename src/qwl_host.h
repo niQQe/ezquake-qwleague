@@ -1,0 +1,40 @@
+/*
+QWLeague UI host — what the engine keeps hold of on the UI's behalf.
+
+The engine stores pointers to registered cvars and only accepts console
+commands during startup, so the UI's cvars and commands live here, in the
+exe, while the UI itself (menu_qwleague.c + qwl_ui.c) may live in a DLL that
+is swapped while the client runs (QWL_HOT, see qwl_hot.c). Commands are
+registered once and dispatched by name to Menu_QWLeague_Command().
+*/
+#ifndef QWL_HOST_H
+#define QWL_HOST_H
+
+extern cvar_t qwl_startui;      // open on the QWLeague screen instead of the stock menu
+extern cvar_t qwl_font;         // charset switched to the first time the screen opens
+extern cvar_t qwl_autoshot;     // dev: walk every screen, screenshot each, quit
+extern cvar_t qwl_tier_preview; // dev: show another tier than the account's
+extern cvar_t qwl_promo_time;   // dev: freeze the home carousel transition (secs)
+extern cvar_t qwl_page_time;    // dev: freeze the page transition (secs)
+extern cvar_t qwl_ui_scale;     // UI size; smaller = more room
+
+// True while the QWLeague screen is up. The player's in-game look settings —
+// gamma / contrast (often pushed bright for dark maps), r_smoothtext /
+// r_smoothimages 0 — are for the 3D world and HUD; the menu shows at neutral
+// gamma and with filtered art and type, and their values come back with the game.
+qbool QWL_UI_NeutralGamma(void);
+// How far gamma / contrast go to neutral now (0 the player's, 1 neutral): 1
+// on the screen's pages; over a replay, how much of its controls show (the
+// UI says each frame) — the game dims to neutral under them like a video
+// player's, and comes back to the player's look as they fade.
+float QWL_UI_GammaNeutral(void);
+float QWL_UI_Neutralize(float v);          // v eased towards 1 by that much
+void  QWL_Host_SetReplayNeutral(float n);
+
+// Cvars, commands and the API session; safe to call more than once.
+void QWL_Host_Init(void);
+
+// Implemented by the UI: run console command `name` (Cmd_Argv has its args).
+void Menu_QWLeague_Command(const char *name);
+
+#endif

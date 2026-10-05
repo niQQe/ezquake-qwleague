@@ -501,7 +501,7 @@ void CachePics_CreateAtlas(void)
 		charset_t* charset = &char_textures[i];
 
 		for (j = 0; j < 256; ++j) {
-			if (R_TextureReferenceIsValid(charset->glyphs[j].texnum)) {
+			if (R_TextureReferenceIsValid(charset->glyphs[j].texnum) && !charset->mipmapped) {   // mipmapped ones keep their own texture
 				charsetpics[i * 256 + j].data.pic = &charset->glyphs[j];
 
 				CachePics_InsertBySize(&sized_list, &charsetpics[i * 256 + j]);

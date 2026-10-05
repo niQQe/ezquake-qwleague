@@ -51,6 +51,7 @@ typedef struct charset_s {
 	texture_ref master;
 	float custom_scale_x;
 	float custom_scale_y;
+	qbool mipmapped;   // loaded with TEX_MIPMAP (QWLeague fonts): kept out of the 2D atlas
 } charset_t;
 
 extern charset_t char_textures[MAX_CHARSETS];
@@ -95,6 +96,12 @@ void R_Texture_Init(void);
 void R_TextureAnisotropyChanged(texture_ref tex, qbool mipmap, qbool viewmodel);
 
 mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int matchheight, int mode);
+mpic_t* R_LoadUIPicImage(const char *filename);
+// The same in two halves, for loading off the main thread (qwl_ui.c):
+// decode on any thread, upload on the main one.
+byte   *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha);
+mpic_t *R_UploadUIPicPixels(const char *name, byte *data, int w, int h, qbool alpha);
+void R_TextureSetTrilinear(texture_ref tex);
 byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, int mode, int *real_width, int *real_height);
 qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t* pic);
 void R_ImagePreMultiplyAlpha(byte* image, int width, int height, qbool zero);

@@ -176,11 +176,16 @@ static int Draw_LoadCharset(const char *name)
 	// NOTE: we trying to not change char_textures[0] if we can't load charset.
 	//		This way user still have some charset and can fix issue.
 	//
+	// The QWLeague fonts are baked for 4K: mipmapped (and trilinear, out of the
+	// atlas) so they stay smooth drawn at a third of that on a 1080p screen.
+	qbool qwl = !strncasecmp(name, "qwleague", 8);
+
 	if (!strcasecmp(name, "original")) {
 		loaded = Load_LMP_Charset("charset", flags, &char_textures[0]);
+		if (loaded) char_textures[0].mipmapped = false;
 	}
 	else {
-		loaded = R_LoadCharsetImage(va("textures/charsets/%s", name), "pic:charset", flags, &char_textures[0]);
+		loaded = R_LoadCharsetImage(va("textures/charsets/%s", name), qwl ? "pic:charset-qwl" : "pic:charset", flags | (qwl ? TEX_MIPMAP : 0), &char_textures[0]);
 	}
 
 	if (!loaded) {

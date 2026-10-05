@@ -1759,8 +1759,13 @@ static void VID_ParseCmdLine(void)
 void GFX_Init(void);
 void ReloadPaletteAndColormap(void);
 
+// Bumped every time video comes (back) up: code that holds on to pictures
+// (the QWLeague UI's cache, qwl_ui.c) drops them when this changes.
+int vid_restart_count = 0;
+
 static void VID_Startup(void)
 {
+	vid_restart_count++;
 	qbool old_con_suppress = con_suppress;
 
 	// force models to reload (just flush, no actual loading code here)

@@ -739,6 +739,9 @@ void Model_NextDownload (void)
 
 		if (!cl.model_precache[i]) {
 			Com_Printf("\n&cf22Couldn't load model:&r %s\n", cl.model_name[i]);
+			if (cls.demoplayback && i > 1) {
+				continue;   // a demo plays on without what we lack (its entities are skipped)
+			}
 			Host_EndGame();
 			return;
 		}

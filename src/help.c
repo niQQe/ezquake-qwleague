@@ -543,6 +543,16 @@ const json_macro_t* JSON_Macro_Load(const char* name)
 	return &result;
 }
 
+// Description and default of a variable from the bundled documentation, for
+// the QWLeague settings screen. Pointers stay valid until the next call.
+qbool Help_VarInfo(const char *varname, const char **description, const char **default_value)
+{
+	const json_variable_t *var = varname && varname[0] ? JSON_Variable_Load(varname) : NULL;
+	*description = var ? var->description : NULL;
+	*default_value = var ? var->default_value : NULL;
+	return var != NULL;
+}
+
 void Help_DescribeCvar (cvar_t *v)
 {
 	Help_DescribeVar(JSON_Variable_Load(v->name));

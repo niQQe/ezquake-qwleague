@@ -22,6 +22,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 /// declarations may be found in screen.h
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include <time.h>
 #include "vx_tracker.h"
 #include "gl_model.h"
@@ -51,6 +52,8 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 
 #ifndef CLIENTONLY
 #include "server.h"
+#include "qwl_api.h"
+#include "menu_qwleague.h"
 #endif
 
 void WeaponStats_CommandInit(void);
@@ -619,8 +622,8 @@ static void SCR_DrawCursor(void)
 {
 	double scale = SCR_GetCursorScale();
 
-	// Always draw the cursor if fullscreen
-	if (IN_QuakeMouseCursorRequired()) {
+	// Always draw the cursor if fullscreen (the QWLeague screen draws its own)
+	if (IN_QuakeMouseCursorRequired() && !QWL_UI_NeutralGamma()) {
 		float x_coord = scr_pointer_state.x;
 		float y_coord = scr_pointer_state.y;
 
@@ -710,7 +713,7 @@ void SCR_DrawMultiviewIndividualElements(void)
 	}
 
 	// Crosshair
-	if ((key_dest != key_menu) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
+	if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
 		if (!CL_MultiviewInsetView() || cl_mvinsetcrosshair.integer) {
 			Draw_Crosshair();
 		}
@@ -746,7 +749,7 @@ static void SCR_DrawElements(void)
 	{
 		SCR_UpdateCursor();
 
-		if( !(!scr_menudrawhud.integer && (m_state != m_none)) || (!scr_menudrawhud.integer && (m_state == m_proxy)) )
+		if( !(!scr_menudrawhud.integer && (m_state != m_none)) || (!scr_menudrawhud.integer && (m_state == m_proxy)) || QWL_Clip_Active() )
 		{
 			if (cl.intermission == 1) {
 				Sbar_IntermissionOverlay();
@@ -784,7 +787,7 @@ static void SCR_DrawElements(void)
 					SCR_VoiceMeter();
 				}
 
-				if ((key_dest != key_menu) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores)))
+				if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores)))
 				{
 					Draw_Crosshair ();
 				}
@@ -825,6 +828,9 @@ static void SCR_DrawElements(void)
 		}
 
 		if (!SCR_TakingAutoScreenshot()) {
+			if (QWL_Clip_Active() && key_dest != key_menu) {
+				Menu_QWLeague_DrawOverlay();   // the replay bar over a clip
+			}
 			SCR_DrawConsole();
 
 			M_Draw();

@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 #endif
 #include "menu.h"
+#include "qwl_api.h"
 #include "menu_qwleague.h"
 #include "EX_browser.h"
 #include "Ctrl_Tab.h"
@@ -304,7 +305,7 @@ static void M_ToggleHeadMenus(int type)
 	m_entersound = true;
 
 	// do not ever use ingame menu, if user doesn't wish so
-	if (!menu_ingame.integer) {
+	if (!menu_ingame.integer && type == m_ingame) {
 		type = m_main;
 	}
 
@@ -321,10 +322,14 @@ static void M_ToggleHeadMenus(int type)
 }
 
 void M_ToggleMenu_f (void) {
-	if (cls.state == ca_active) {
+	// the QWLeague screen stands in for both the main and the in-game menu
+	if (qwl_startui.value) {
+		M_ToggleHeadMenus(m_qwleague);
+	}
+	else if (cls.state == ca_active) {
 		M_ToggleHeadMenus(m_ingame);
 	}
-	else M_ToggleHeadMenus(qwl_startui.value ? m_qwleague : m_main);
+	else M_ToggleHeadMenus(m_main);
 }
 
 void M_EnterProxyMenu (void) {
@@ -1339,9 +1344,11 @@ void M_Draw(void)
 	if (SCR_NEED_CONSOLE_BACKGROUND) {
 		Draw_ConsoleBackground(scr_con_current);
 	}
-	else {
+	else if (!(m_state == m_qwleague && QWL_Clip_Active())) {
 		// if you don't like fade in ingame menu, uncomment this
 		// if (m_state != m_ingame && m_state != m_democtrl)
+		// (not over a replay: the QWLeague screen is its controls then, and
+		// the game under them must stay as bright as it plays)
 		Draw_FadeScreen(scr_menualpha.value);
 	}
 

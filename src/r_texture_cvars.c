@@ -120,6 +120,14 @@ static texture_magnification_id gl_filter_viewmodel_max = texture_magnification_
 static const texture_minification_id gl_filter_min_2d = texture_minification_linear;
 static const texture_magnification_id gl_filter_max_2d = texture_magnification_linear;   // no longer controlled by cvar
 
+// Trilinear whatever gl_texturemode says: for the QWLeague UI's art and fonts,
+// baked for 4K and drawn smaller, which a nearest / no-mip mode turns to grit.
+// Pair with TEX_NO_TEXTUREMODE so a later gl_texturemode change leaves it alone.
+void R_TextureSetTrilinear(texture_ref tex)
+{
+	renderer.TextureSetFiltering(tex, texture_minification_linear_mipmap_linear, texture_magnification_linear);
+}
+
 void R_TextureModeChanged(texture_ref tex, qbool mipmap, qbool viewmodel)
 {
 	if (viewmodel) {

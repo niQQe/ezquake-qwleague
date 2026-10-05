@@ -37,7 +37,7 @@ typedef struct glm_polygon_framedata_s {
 	int polygonCount;
 } glm_polygon_framedata_t;
 
-#define MAX_MULTI_IMAGE_BATCH 4096
+#define MAX_MULTI_IMAGE_BATCH 16384   // was 4096: the QWLeague screens draw two dense pages during a page transition
 typedef enum {
 	imagetype_image,
 	imagetype_circle,

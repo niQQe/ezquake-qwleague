@@ -40,6 +40,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "fonts.h"
 #include "rulesets.h"
 #include "menu.h"
+#include "menu_qwleague.h"
 
 #define     MINIMUM_CONBUFSIZE     (1 << 15)
 #define     DEFAULT_CONBUFSIZE     (1 << 16)
@@ -241,6 +242,8 @@ void Con_ToggleConsole_f (void) {
 	if (key_dest == key_console) {
 		if (!SCR_NEED_CONSOLE_BACKGROUND)
 			key_dest = key_dest_beforecon;
+		else if (qwl_startui.value)
+			M_EnterMenu(m_qwleague);   // no game to drop back to: the QWLeague screen, not a stuck console
 	} else {
 		key_dest_beforecon = key_dest;
 		key_dest = key_console;

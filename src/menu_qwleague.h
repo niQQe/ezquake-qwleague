@@ -10,13 +10,16 @@ navigation and queue flow are real, the numbers are not wired to the brain.
 #define EZQUAKE_MENU_QWLEAGUE_HEADER
 
 #include "keys.h"
-
-extern cvar_t qwl_startui;
+#include "qwl_host.h"
 
 void Menu_QWLeague_Init(void);
 void Menu_QWLeague_Enter(void);
 void Menu_QWLeague_Draw(void);
+// Over the game while a clip replays (qwl_clip.c): title, POV, progress.
+void Menu_QWLeague_DrawOverlay(void);
 void Menu_QWLeague_Key(int key, wchar unichar);
 qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms);
+// Live reload (qwl_hot.c): save (true) / restore the screen's state; returns bytes.
+size_t Menu_QWLeague_Persist(void *buf, size_t cap, qbool save);
 
 #endif // EZQUAKE_MENU_QWLEAGUE_HEADER

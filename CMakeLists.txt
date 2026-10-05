@@ -716,6 +716,13 @@ set(client
         ${SOURCE_DIR}/menu_options.c
         ${SOURCE_DIR}/menu_proxy.c
         ${SOURCE_DIR}/menu_qwleague.c
+        ${SOURCE_DIR}/qwl_api.c
+        ${SOURCE_DIR}/qwl_clip.c
+        ${SOURCE_DIR}/qwl_picload.c
+        ${SOURCE_DIR}/qwl_ui.c
+        ${SOURCE_DIR}/qwl_host.c
+        ${SOURCE_DIR}/qwl_stream.c
+        ${SOURCE_DIR}/qwl_text.c
         ${SOURCE_DIR}/movie.c
         ${SOURCE_DIR}/mvd_autotrack.c
         ${SOURCE_DIR}/mvd_utils.c
@@ -924,6 +931,32 @@ target_link_libraries(ezquake PRIVATE
 
 if(MATH)
     target_link_libraries(ezquake PRIVATE ${MATH})
+endif()
+
+# QWLeague dev client with a live-reloadable UI (see QWLEAGUE.md, "Live UI
+# reload"): ezquake-hot.exe is the client minus menu_qwleague.c / qwl_ui.c,
+# which build into qwl_ui.dll; qwl_hot.c swaps the DLL in while it runs. The
+# exe exports its symbols so the DLL can call back into the engine. Never
+# shipped; no LTO so a UI rebuild is a couple of seconds.
+option(QWL_HOT "Build the live-reload dev client (ezquake-hot + qwl_ui.dll)" ${MINGW})
+if(QWL_HOT AND MINGW)
+    set(QWL_UI_SOURCES ${SOURCE_DIR}/menu_qwleague.c ${SOURCE_DIR}/qwl_ui.c)
+    get_target_property(_qwl_hot_sources ezquake SOURCES)
+    list(REMOVE_ITEM _qwl_hot_sources ${QWL_UI_SOURCES})
+    add_executable(ezquake-hot ${TARGET_TYPE} ${_qwl_hot_sources} ${SOURCE_DIR}/qwl_hot.c)
+    target_include_directories(ezquake-hot PRIVATE $<TARGET_PROPERTY:ezquake,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(ezquake-hot PRIVATE $<TARGET_PROPERTY:ezquake,COMPILE_DEFINITIONS> QWL_HOT)
+    get_target_property(_qwl_hot_libs ezquake LINK_LIBRARIES)
+    target_link_libraries(ezquake-hot PRIVATE ${_qwl_hot_libs})
+    target_link_options(ezquake-hot PRIVATE -Wl,--export-all-symbols -Wl,--exclude-libs,ALL)
+    set_target_properties(ezquake-hot PROPERTIES ENABLE_EXPORTS ON INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF EXCLUDE_FROM_ALL ON)
+
+    add_library(qwl_ui MODULE ${QWL_UI_SOURCES})
+    target_include_directories(qwl_ui PRIVATE $<TARGET_PROPERTY:ezquake-hot,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(qwl_ui PRIVATE $<TARGET_PROPERTY:ezquake-hot,COMPILE_DEFINITIONS>)
+    target_link_libraries(qwl_ui PRIVATE ezquake-hot)
+    target_compile_options(qwl_ui PRIVATE -O1)   # compile speed over frame time
+    set_target_properties(qwl_ui PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF EXCLUDE_FROM_ALL ON)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")

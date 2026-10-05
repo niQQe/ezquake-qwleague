@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "vx_stuff.h"
 #include "gl_model.h"
 #include "teamplay.h"
@@ -649,8 +650,8 @@ void V_UpdatePalette (void)
 	else {
 		memset(hw_vblend, 0, sizeof(hw_vblend));
 	}
-	current_gamma = (vid_hwgamma_enabled ? bound(0.3, v_gamma.value, 3) : 1);
-	current_contrast = (vid_hwgamma_enabled ? bound(1, v_contrast.value, 3) : 1);
+	current_gamma = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3)) : 1);
+	current_contrast = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(1, v_contrast.value, 3)) : 1);
 
 	change_flags |= (memcmp(hw_vblend, prev_blend, sizeof(hw_vblend)) ? 1 : 0);
 	change_flags |= (current_gamma != old_gamma || v_gamma.modified ? 2 : 0);

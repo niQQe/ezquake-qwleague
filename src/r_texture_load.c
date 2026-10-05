@@ -23,10 +23,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_texture_internal.h"
 #include "r_local.h"
 #include "image.h"
+#include "vfs.h"
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
+#include "r_renderer.h"
 
+static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_height, const char *identifier, int mode, qbool mipmapped, qbool premultiplied);
 static void R_LoadTextureData(gltexture_t* glt, int width, int height, byte *data, int mode, int bpp);
 
 // 
@@ -110,15 +113,32 @@ void R_ImagePreMultiplyAlpha(byte* image, int width, int height, qbool zero)
 	}
 }
 
+static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped);
+
 mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int matchheight, int mode)
 {
-	int width, height, i, real_width, real_height;
+	return R_LoadPicImageEx(filename, id, matchwidth, matchheight, mode, false);
+}
+
+// The QWLeague UI's pictures (qwl_ui.c): like R_LoadPicImage, but mipmapped
+// and always trilinear, so art baked for 4K stays smooth drawn at 1080p. Not
+// in the pic cache (so never packed into the unmipmapped 2D atlas); the
+// caller keeps the returned copy and drops it on vid_restart.
+mpic_t* R_LoadUIPicImage(const char *filename)
+{
+	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, true);
+}
+
+static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped)
+{
+	int real_width, real_height;
 	char identifier[MAX_QPATH] = "pic:";
-	byte *data, *src, *dest, *buf;
+	byte *data;
 	static mpic_t pic;
 
-	// this is 2D texture loading so it must not have MIP MAPS
-	mode &= ~TEX_MIPMAP;
+	// this is 2D texture loading so it must not have MIP MAPS (the UI's own
+	// pictures excepted, see R_LoadUIPicImage)
+	if (!mipmapped) mode &= ~TEX_MIPMAP;
 
 	R_TraceAPI("R_LoadPicImage(filename=%s, identifier=%s, matchwidth=%d, matchheight=%d, mode=%d)", filename, id, matchwidth, matchheight, mode);
 	if (Block24BitTextures) {
@@ -129,6 +149,19 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, 0, &real_width, &real_height))) {
 		return NULL;
 	}
+	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);
+	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode, mipmapped, false);
+	Q_free(data);	// Data was Q_malloc'ed by R_LoadImagePixels
+	return &pic;
+}
+
+// The upload half of R_LoadPicImageEx: alpha check / premultiply (unless the
+// caller did both), power-of-two padding, the texture, its filtering.
+static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_height, const char *identifier, int mode, qbool mipmapped, qbool premultiplied)
+{
+	int width, height, i;
+	byte *src, *dest, *buf;
+	mpic_t pic;
 
 	pic.width = real_width;
 	pic.height = real_height;
@@ -144,13 +177,11 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 		}
 	}
 
-	if (mode & TEX_ALPHA) {
+	if ((mode & TEX_ALPHA) && !premultiplied) {
 		R_ImagePreMultiplyAlpha(data, real_width, real_height, false);
 	}
 
 	R_TextureSizeRoundUp(pic.width, pic.height, &width, &height);
-
-	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);
 
 	// Upload the texture to OpenGL.
 	if (width == pic.width && height == pic.height) {
@@ -177,6 +208,20 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 			src += pic.width * 4;	// Next line in the source.
 			dest += width * 4;		// Next line in the target.
 		}
+		if (mipmapped) {
+			// the UI's pictures are stretched and minified: fill the padding with
+			// the edge's own pixels, or filtering (and every smaller mip) blends
+			// the transparent pad into the picture's right and bottom edges —
+			// a faint line along any stretched gradient
+			int x, y;
+			for (y = 0; y < pic.height; y++) {
+				unsigned *row = (unsigned *)buf + y * width;
+				for (x = pic.width; x < width; x++) row[x] = row[pic.width - 1];
+			}
+			for (y = pic.height; y < height; y++) {
+				memcpy(buf + y * width * 4, buf + (pic.height - 1) * width * 4, width * 4);
+			}
+		}
 
 		pic.texnum = R_LoadTexture(identifier, width, height, buf, mode, 4);
 		pic.sl = 0;
@@ -186,8 +231,44 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 		Q_free(buf);
 	}
 
-	Q_free(data);	// Data was Q_malloc'ed by R_LoadImagePixels
-	return &pic;
+	if (mipmapped && R_TextureReferenceIsValid(pic.texnum)) {
+		R_TextureSetTrilinear(pic.texnum);
+		// clamped, not repeated: a stretched picture's edge must not blend in
+		// its opposite edge (the line at the top of every gradient)
+		renderer.TextureWrapModeClamp(pic.texnum);
+	}
+	*out = pic;
+}
+
+// The UI's pictures off the main thread (qwl_ui.c): decode
+// <gamedir>/gfx/qwl/<name>.png — an OS file, no search paths, so safe on a
+// worker — and premultiply it there; R_UploadUIPicPixels uploads it after.
+byte *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha)
+{
+	char path[MAX_OSPATH];
+	vfsfile_t *f;
+	byte *data;
+	int i;
+	snprintf(path, sizeof(path), "%s/gfx/qwl/%s.png", com_gamedir, name);
+	if (!(f = VFSOS_Open(path, "rb"))) return NULL;
+	if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	*alpha = false;
+	for (i = 0; i < *w * *h; i++) {
+		if (data[i * 4 + 3] < 255) { *alpha = true; break; }
+	}
+	if (*alpha) R_ImagePreMultiplyAlpha(data, *w, *h, false);
+	return data;
+}
+
+// Main thread: the decoded picture into a texture, exactly as
+// R_LoadUIPicImage would have made it (same identifier, mipmapped, clamped).
+mpic_t *R_UploadUIPicPixels(const char *name, byte *data, int w, int h, qbool alpha)
+{
+	static mpic_t pic;
+	char identifier[MAX_QPATH];
+	snprintf(identifier, sizeof(identifier), "pic:ui:gfx/qwl/%s.png", name);
+	R_UploadPicPixels(&pic, data, w, h, identifier, (alpha ? TEX_ALPHA : 0) | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, true, true);
+	return R_TextureReferenceIsValid(pic.texnum) ? &pic : NULL;
 }
 
 qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t* pic)
@@ -230,6 +311,10 @@ qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t*
 
 	tex = R_LoadTexture(identifier, real_width * 2, real_height * 2, buf, flags, 4);
 	Q_free(buf);
+	pic->mipmapped = (flags & TEX_MIPMAP) != 0;
+	if (R_TextureReferenceIsValid(tex) && pic->mipmapped) {
+		R_TextureSetTrilinear(tex);
+	}
 	if (R_TextureReferenceIsValid(tex)) {
 		memset(pic->glyphs, 0, sizeof(pic->glyphs));
 		for (i = 0; i < 255; ++i) {

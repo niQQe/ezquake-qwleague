@@ -1,0 +1,78 @@
+/*
+QWLeague UI host — cvars and console commands the UI uses, owned by the exe.
+See qwl_host.h.
+*/
+
+#include "quakedef.h"
+#include "menu.h"
+#include "qwl_api.h"
+#include "qwl_host.h"
+
+cvar_t qwl_startui      = { "qwl_startui", "1" };
+cvar_t qwl_font         = { "qwl_font", "qwleague" };
+cvar_t qwl_autoshot     = { "qwl_autoshot", "0" };
+cvar_t qwl_tier_preview = { "qwl_tier_preview", "" };
+cvar_t qwl_promo_time   = { "qwl_promo_time", "-1" };
+cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
+cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
+
+static const char *commands[] = {
+	"menu_qwleague",  // open the screen
+	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
+	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_debug",      // dump layout dimensions
+	"qwl_reload",     // re-read gfx/qwl pictures
+	"qwl_match",      // qwl_match <id> - open a match report (dev)
+	"qwl_profile",    // qwl_profile [name [tab]] - open a profile (dev)
+};
+
+static void Command_f(void)
+{
+	Menu_QWLeague_Command(Cmd_Argv(0));
+}
+
+qbool QWL_UI_NeutralGamma(void)
+{
+	// the engine applies gamma to the finished frame, the screen's controls with
+	// it: over a replay too, neutral (the player's look would wash them out)
+	return key_dest == key_menu && m_state == m_qwleague;
+}
+
+static float replay_neutral = 1;
+
+void QWL_Host_SetReplayNeutral(float n)
+{
+	replay_neutral = bound(0.0f, n, 1.0f);
+}
+
+float QWL_UI_GammaNeutral(void)
+{
+	if (!(key_dest == key_menu && m_state == m_qwleague)) return 0;
+	return QWL_Clip_Active() ? replay_neutral : 1;
+}
+
+float QWL_UI_Neutralize(float v)
+{
+	return v + (1 - v) * QWL_UI_GammaNeutral();
+}
+
+void QWL_Host_Init(void)
+{
+	static qbool done = false;
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_tier_preview, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
+	int i;
+
+	if (done) {
+		return;
+	}
+	done = true;
+	Cvar_SetCurrentGroup(CVAR_GROUP_MENU);
+	for (i = 0; i < (int)(sizeof(vars) / sizeof(vars[0])); i++) {
+		Cvar_Register(vars[i]);
+	}
+	Cvar_ResetCurrentGroup();
+	for (i = 0; i < (int)(sizeof(commands) / sizeof(commands[0])); i++) {
+		Cmd_AddCommand((char *)commands[i], Command_f);
+	}
+	QWL_API_Init(); // launcher env / saved session -> who am I
+}

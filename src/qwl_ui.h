@@ -1,0 +1,237 @@
+/*
+QWLeague UI framework — see qwl_ui.c.
+
+Everything is in canvas units: a virtual screen CH units tall (720 /
+qwl_ui_scale) whose width follows the window's aspect. One frame:
+
+	UI_BeginFrame();          // scale, canvas size, clears hit regions
+	... draw with UI_* ...
+	UI_EndFrame();            // resolves which region the mouse is over
+
+Hit testing is retained-free: widgets register a region with an int id while
+drawing; the screen's key/mouse handler asks UI_Hover() / reacts to the id.
+Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
+*/
+#ifndef QWL_UI_H
+#define QWL_UI_H
+
+#include "qwl_theme.h"
+
+// ---------------------------------------------------------------------------
+// tokens
+
+#define QWL_RGB(hex, a) RGBA_TO_COLOR(((hex) >> 16) & 0xff, ((hex) >> 8) & 0xff, (hex) & 0xff, (a))
+
+#define COL_BG            QWL_RGB(QWL_HEX_BG, 255)
+#define COL_SURFACE       QWL_RGB(QWL_HEX_SURFACE, 255)
+#define COL_SURFACE_2     QWL_RGB(QWL_HEX_SURFACE_2, 255)
+#define COL_SURFACE_3     QWL_RGB(QWL_HEX_SURFACE_3, 255)
+#define COL_BORDER        QWL_RGB(QWL_HEX_BORDER, 255)
+#define COL_BORDER_STRONG QWL_RGB(QWL_HEX_BORDER_STRONG, 255)
+#define COL_FG            QWL_RGB(QWL_HEX_FG, 255)
+#define COL_FG_2          QWL_RGB(QWL_HEX_FG_2, 255)
+#define COL_FG_DIM        QWL_RGB(QWL_HEX_FG_DIM, 255)
+#define COL_FG_FAINT      QWL_RGB(0x5a5a66, 255) // web's fg-faint is tuned for a lighter ground
+#define COL_ACCENT        QWL_RGB(QWL_HEX_ACCENT, 255)
+#define COL_ACCENT_HOT    QWL_RGB(QWL_HEX_ACCENT_HOT, 255)
+#define COL_ACCENT_DEEP   QWL_RGB(QWL_HEX_ACCENT_DEEP, 255)
+#define COL_WIN           QWL_RGB(QWL_HEX_WIN, 255)
+#define COL_LOSS          QWL_RGB(QWL_HEX_LOSS, 255)
+#define COL_GOLD          QWL_RGB(QWL_HEX_WARN, 255)
+#define COL_WHITE         QWL_RGB(0xffffff, 255)
+#define COL_INK           QWL_RGB(0x1f1f1f, 255)  // text on white (Google button)
+#define COL_HAIRLINE      QWL_RGB(QWL_HEX_BORDER, 200)
+
+// Spacing scale (canvas units) — the web's 4px rhythm.
+#define SP_1  4
+#define SP_2  8
+#define SP_3  12
+#define SP_4  16
+#define SP_6  24
+#define SP_8  32
+
+// Type scale: px = em size in canvas units.
+#define TS_MICRO   8   // tracked kickers inside panels
+#define TS_LABEL   9   // stat labels, pills
+#define TS_SMALL  10
+#define TS_BODY   12
+#define TS_TITLE  20
+#define TS_HERO   30
+
+// ---------------------------------------------------------------------------
+// canvas state
+
+typedef struct {
+	float s;           // canvas unit -> menu projection unit
+	float cw, ch;      // canvas size
+	float ox, oy;      // translation applied to everything drawn
+	int   hover;       // region id under the mouse (resolved at UI_EndFrame)
+	float mx, my;      // mouse in canvas units, -1 when unknown
+	qbool inert;       // drawing something on its way out: register no regions
+	int   px_w, px_h;  // the render size in pixels (the UI draws in real pixels)
+} qwl_ui_t;
+
+extern qwl_ui_t qwl_ui;
+#define CW (qwl_ui.cw)
+#define CH (qwl_ui.ch)
+
+void  UI_BeginFrame(void);
+void  UI_EndFrame(void);
+void  UI_FinishFrame(void);   // after drawing: hand the engine its 2D projection back
+void  UI_SetMouse(float vid_x, float vid_y); // window pixels -> canvas
+int   UI_Hover(void);
+float UI_Ease(float cur, float target, float dt, float speed);
+
+// ---------------------------------------------------------------------------
+// rects + layout
+
+typedef struct { float x, y, w, h; } qwl_rect_t;
+
+qwl_rect_t Rect(float x, float y, float w, float h);
+qwl_rect_t RInset(qwl_rect_t r, float d);
+qwl_rect_t RInsetXY(qwl_rect_t r, float dx, float dy);
+qwl_rect_t RCentered(qwl_rect_t in, float w, float h);
+qwl_rect_t RCutLeft(qwl_rect_t *r, float w, float gap);   // take w off the left, leave the rest
+qwl_rect_t RCutRight(qwl_rect_t *r, float w, float gap);
+qwl_rect_t RCutTop(qwl_rect_t *r, float h, float gap);
+qwl_rect_t RCutBottom(qwl_rect_t *r, float h, float gap);
+qwl_rect_t RCol(qwl_rect_t r, int n, float gap, int i);   // i-th of n equal columns
+qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i);
+qwl_rect_t ROffset(qwl_rect_t r, float dx, float dy);
+
+void UI_Region(int id, qwl_rect_t r);
+// Hard clip to r (canvas units, translated) until UI_ClipEnd: what's drawn in
+// between is cut at r's edges. Flushes the 2D batch on both ends, so keep the
+// number of clipped stretches per frame small.
+void UI_ClipBegin(qwl_rect_t r);
+void UI_ClipEnd(void);
+
+// ---------------------------------------------------------------------------
+// primitives
+
+void  UI_Fill(qwl_rect_t r, color_t c);
+void  UI_HLine(float x, float y, float w, color_t c);
+void  UI_VLine(float x, float y, float h, color_t c);
+void  UI_Circle(float cx, float cy, float r, color_t c);
+void  UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c);
+void  UI_Ring(float cx, float cy, float r, float thick, color_t c);
+void  UI_Pic(qwl_rect_t r, const char *name, float alpha);          // gfx/qwl/<name>.png
+qbool UI_PicExists(const char *name);
+// Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
+void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
+void  UI_NineSliceTint(qwl_rect_t r, float radius, const char *name, color_t tint, float alpha);
+// The rows v0..v1 (0..1) of a picture stretched into r: a gradient clipped
+// to a shape's height (the trend chart's area fill).
+void  UI_PicRows(qwl_rect_t r, const char *name, float v0, float v1, float alpha);
+void  UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha);
+// A baked plate whose PNG carries a shadow margin of 1/12 of its height on
+// every side (see tools/qwl_assets.py `plate`): drawn so the plate fills r.
+void  UI_Plate(qwl_rect_t r, const char *name, float alpha);
+void  UI_ReloadPics(void);
+// A web avatar id ("avatar-14", "default-2", NULL = default) from the round
+// avatar atlas (gfx/qwl/avatar-atlas.png, src/qwl_avatars.h).
+void  UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha);
+// Sprite sheets (tools/qwl_assets.py animations, listed in qwl_anims.h).
+// UI_Sprite draws one frame; UI_Anim plays the sheet on the clock, starting
+// at `t0` (pass 0 to loop forever from boot). Returns false if `name` is not
+// a known animation.
+void  UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, float alpha);
+qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha);
+// Looping, with each frame cross-faded into the next: smooth motion from few
+// frames (slow turns and drifts). Returns false if `name` is unknown.
+qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha);
+// Same, for opaque sheets (living covers): never lets the ground show through.
+qbool UI_AnimBlendOpaque(qwl_rect_t r, const char *name, float alpha);
+// A streamed animation (qwl_stream.c: gfx/qwl/stream/<name>/) at its native
+// rate and resolution. False while its first frame decodes or when it isn't
+// streamed — draw the still then. Streams nobody draws close by themselves.
+qbool UI_Stream(qwl_rect_t r, const char *name, float alpha);
+// Frames and fps of a known animation (for one-shot timing), else false.
+qbool UI_AnimInfo(const char *name, int *frames, float *fps);
+
+// ---------------------------------------------------------------------------
+// text
+
+typedef enum { F_BODY, F_DISPLAY } qwl_font_t;
+typedef enum { HA_LEFT, HA_CENTER, HA_RIGHT } qwl_halign_t;
+typedef enum { VA_TOP, VA_MIDDLE, VA_BOTTOM } qwl_valign_t;
+
+typedef struct {
+	qwl_font_t font;
+	float      px;     // em size
+	float      track;  // letter spacing in em
+	color_t    color;
+	qbool      upper;  // upper-case before drawing (display labels)
+} qwl_text_t;
+
+// Ready-made styles; copy and tweak .color as needed.
+qwl_text_t TS(qwl_font_t f, float px, float track, color_t c);  // generic
+qwl_text_t TBody(float px, color_t c);
+qwl_text_t TLabel(float px, color_t c);   // display, caps, wide tracking
+qwl_text_t THead(float px, color_t c);    // display, caps, tight tracking
+
+float UI_TextWidth(qwl_text_t t, const char *str);
+float UI_CapHeight(qwl_text_t t);
+// Draw with the cap line at y (VA_TOP), caps centred in r (VA_MIDDLE), or
+// the baseline at the bottom of r (VA_BOTTOM) — metric-exact, no nudging.
+void  UI_TextBox(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, qwl_valign_t va, const char *str);
+// Cap line at (x, y); returns the width drawn.
+float UI_TextAt(float x, float y, qwl_text_t t, const char *str);
+// Like UI_TextAt but ellipsised to max_w.
+void  UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str);
+const char *UI_Upper(const char *str);
+// Word-wrapped text from (x, cap line y) within max_w; returns the height used.
+float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str);
+
+// ---------------------------------------------------------------------------
+// widgets
+
+typedef enum { PANEL_RAISED, PANEL_SUNKEN, PANEL_GHOST, PANEL_INK } qwl_panel_t;
+typedef enum { BTN_PRIMARY, BTN_MUTED } qwl_button_t;
+
+void  UI_Panel(qwl_rect_t r, qwl_panel_t kind);
+// Rounded gradient plate + glow, centred caps label; registers id. Returns
+// true when hovered (for sounds / tooltips).
+qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow);
+// Small rounded tag: optional icon + label.
+float UI_Pill(float x, float y, const char *icon, const char *label, color_t fg, const char *bg);
+// "SEASON 1  -  EUROPE" with short rules either side, centred on cx.
+void  UI_Kicker(float cx, float y, const char *str);
+// Label over value, centred in r.
+void  UI_Stat(qwl_rect_t r, const char *label, const char *value, color_t value_col);
+// Section label with an accent underline.
+void  UI_SectionLabel(float x, float y, const char *str);
+
+// ---------------------------------------------------------------------------
+// components — whole pieces of the web app's UI, drawn from data
+
+// The player identity card (web ProfileCard.svelte): the cover art full-bleed
+// (gfx/qwl/covers/<cover>, NULL = the default cover-2), a portrait in a thin
+// ring (or the equipped frame, animated) with the online dot, the name under
+// it. Made for a 3:4 rect of any size; everything scales with its width.
+typedef struct {
+	const char *name;
+	const char *avatar;     // web avatar id, NULL = default
+	const char *cover;      // web cover id, NULL = default
+	const char *frame;      // web frame id ("frame-crimson"), NULL = none
+	qbool       online;
+} qwl_card_t;
+void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
+
+// ---- shared components (qwl_ui.c, end)
+float   UI_HoverK(int id);                                   // eased hover weight of a region
+float   UI_BackButton(int id, float x, float y, float h, const char *where);   // returns its width
+void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
+float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);
+void    UI_DeltaPill(float cx, float y, int d, float px);
+void    UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ring, float glow);
+void    UI_PlayDisc(float cx, float cy, float r, float k, qbool busy);
+color_t UI_QwlrColor(float r);
+const char *UI_QwlrTier(float r);
+void    UI_QwlrChip(qwl_rect_t chip, float rating, float px);
+void    UI_Warm(const char *pic, const char *stream);
+void    UI_Preload(const char *name);                         // start loading a picture now (background)
+// Colours pre-darkened for the player's gamma / contrast applied after (0 = off).
+void    UI_SetGammaComp(float gamma, float contrast);          // preload: in before it's drawn
+
+#endif

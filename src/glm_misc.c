@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef RENDERER_OPTION_MODERN_OPENGL
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "gl_model.h"
 #include "gl_local.h"
 #include "gl_framebuffer.h"
@@ -70,8 +71,8 @@ void GLM_PreRenderView(void)
 
 	// General constants
 	frameConstants.time = cl.time;
-	frameConstants.gamma = bound(0.3, v_gamma.value, 3);
-	frameConstants.contrast = bound(1, v_contrast.value, 3);
+	frameConstants.gamma = QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3));
+	frameConstants.contrast = QWL_UI_Neutralize(bound(1, v_contrast.value, 3));
 	frameConstants.r_alphatestfont = gl_alphafont.integer ? 0 : 1;
 	blend_alpha = (!vid_hwgamma_enabled || !gl_hwblend.value || cl.teamfortress) ? 0 : v_blend[3];
 	frameConstants.v_blend[0] = v_blend[0] * blend_alpha;

@@ -1212,6 +1212,7 @@ void CL_LinkPacketEntities(void)
 
 		if (!(model = cl.model_precache[state->modelindex]))
 		{
+			if (cls.demoplayback) continue;   // a model the demo needs that we lack
 			Host_Error ("CL_LinkPacketEntities: bad modelindex");
 		}
 
@@ -1468,6 +1469,7 @@ void CL_LinkProjectiles (void)
 		if (pr->modelindex < 1)
 			continue;
 		ent.model = cl.model_precache[pr->modelindex];
+		if (!ent.model) continue;
 		VectorCopy(pr->origin, ent.origin);
 		VectorCopy(pr->angles, ent.angles);
 		CL_AddEntity(&ent);
@@ -2199,6 +2201,7 @@ static void CL_LinkPlayers(void)
 
 		if (!(ent.model = cl.model_precache[state->modelindex]))
 		{
+			if (cls.demoplayback) continue;
 			Host_Error ("CL_LinkPlayers: bad modelindex");
 		}
 		else if (state->modelindex == cl_modelindices[mi_player] && ISDEAD(state->frame)
