@@ -4,6 +4,12 @@ QWLeague screen — SHOP: covers, frames and portraits, the try-on panel.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_SHTAB0 = QWL_HITS_SHOP, HIT_SHTAB4 = HIT_SHTAB0 + 4,   // categories
+	HIT_SHITEM0, HIT_SHITEM_LAST = HIT_SHITEM0 + 119,          // tiles on screen
+	HIT_SHBUY, HIT_SHEQUIP, HIT_SHHIDE
+};
+
 // ---------------------------------------------------------------------------
 // drawing — SHOP: every cover, frame and portrait the web shop sells
 // (qwl_catalog.h, generated from its tokens), bought with Runes through the
@@ -17,13 +23,13 @@ static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES",
 static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "mythic" };
 static const unsigned rarity_hex[5] = { 0x8b929c, 0x3b9dff, 0xb06bff, 0xf5b21a, 0xff4133 };
 
-int    shop_tab = 0;
-int    shop_sel = -1;            // catalog index in the try-on panel
-qbool  shop_hide_owned = false;
-qbool  shop_confirm = false;     // BUY pressed once: the next press spends
-float  shop_scroll = 0, shop_scroll_to = 0, shop_scroll_max = 0;
+static int    shop_tab = 0;
+static int    shop_sel = -1;            // catalog index in the try-on panel
+static qbool  shop_hide_owned = false;
+static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
+static float  shop_scroll = 0, shop_scroll_to = 0, shop_scroll_max = 0;
 static float  stab2_x = -1, stab2_w = 0;
-int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
+static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
 static float  shop_hover_k[QWL_CATALOG_COUNT];
 static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
 
@@ -36,14 +42,14 @@ static const char *ItemKindLabel(const qwl_item_t *it)
 	return va("%s COVER", UI_Upper(it->tier));
 }
 
-qbool ItemEquipped(const qwl_item_t *it)
+static qbool ItemEquipped(const qwl_item_t *it)
 {
 	qwl_me_t me = QWL_API_Me();
 	const char *cur = it->kind == QWL_KIND_COVER ? me.cover_id : it->kind == QWL_KIND_FRAME ? me.frame_id : me.avatar_id;
 	return cur[0] && !strcmp(cur, it->id);
 }
 
-void Shop_Tab(int t)
+static void Shop_Tab(int t)
 {
 	t = (t + SHOP_TABS) % SHOP_TABS;
 	if (t != shop_tab) {
@@ -53,7 +59,7 @@ void Shop_Tab(int t)
 	}
 }
 
-void Shop_Select(int i)
+static void Shop_Select(int i)
 {
 	if (i != shop_sel) {
 		shop_sel = i;
@@ -292,7 +298,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 }
 
-void Draw_Shop(float dt)
+static void Draw_Shop(float dt)
 {
 	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1560.0f), x0 = (CW - w) / 2;
 	float panel_w = 340, gw = w - panel_w - 28, y, e, old;
@@ -412,3 +418,48 @@ void Draw_Shop(float dt)
 	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), top + 154, panel_w, CH - 37 - 22 - (top + 154)));
 	PopAlpha(old);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Shop_Click(int id)
+{
+	if (id >= HIT_SHTAB0 && id <= HIT_SHTAB4) Shop_Tab(id - HIT_SHTAB0);
+	else if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
+	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; shop_scroll = shop_scroll_to = 0; S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SHBUY) {
+		if (shop_sel < 0 || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
+		// press once to arm, again to spend
+		if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); S_LocalSound("misc/menu1.wav"); }
+		else { shop_confirm = false; QWL_API_Buy(qwl_catalog[shop_sel].id); S_LocalSound("misc/menu2.wav"); }
+	}
+	else if (id == HIT_SHEQUIP) {
+		const qwl_item_t *it;
+		if (shop_sel < 0 || !QWL_API_Owns(qwl_catalog[shop_sel].id) || ItemEquipped(&qwl_catalog[shop_sel])) return true;
+		it = &qwl_catalog[shop_sel];
+		QWL_API_Equip(it->kind == QWL_KIND_AVATAR ? it->id : NULL, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL);
+		S_LocalSound("misc/menu2.wav");
+	}
+	else return false;
+	return true;
+}
+
+static qbool Shop_Key(int key, wchar unichar)
+{
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Shop_Tab(shop_tab + (key == K_RIGHTARROW ? 1 : -1)); return true; }
+	return false;
+}
+
+static void Shop_Scroll(float units)
+{
+	shop_scroll_to = Scroll_By(shop_scroll_to, units, shop_scroll_max);
+}
+
+static void Shop_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, shop_tab);
+	PERSIST(p, shop_sel);
+	PERSIST(p, shop_hide_owned);
+}
+
+const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = Shop_Scroll, .persist = Shop_Persist };

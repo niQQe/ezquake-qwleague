@@ -4,12 +4,19 @@ QWLeague screen — MATCH REPORT: versus hero, awards, maps and scoreboards.
 
 #include "qwl_menu.h"
 
-int        mr_id = 0;
-qwl_tab_t  mr_return = TAB_PROFILE;
+enum {
+	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + 63,   // pressable names
+	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + 63,                     // scoreboard rows (hover)
+	HIT_MRWATCH0, HIT_MRWATCH4 = HIT_MRWATCH0 + 4, HIT_MRHUB0, HIT_MRHUB4 = HIT_MRHUB0 + 4,
+	HIT_MRBACK, HIT_MRWEB
+};
+
+static int        mr_id = 0;
+static qwl_tab_t  mr_return = TAB_PROFILE;
 float      mr_scroll = 0, mr_scroll_to = 0, mr_scroll_max = 0;
-char       mr_names[MR_NAMES][40];     // pressable names -> who
-qwl_clip_t mr_watch[QWL_MR_MAPS];      // a map's demo, as a clip
-char       mr_hub[QWL_MR_MAPS][200];
+static char       mr_names[MR_NAMES][40];     // pressable names -> who
+static qwl_clip_t mr_watch[QWL_MR_MAPS];      // a map's demo, as a clip
+static char       mr_hub[QWL_MR_MAPS][200];
 
 static const unsigned team_glow[3] = { 0x8a8f9a, 0xe0342a, 0x4b5cff };   // light per team (1 red, 2 blue)
 static const unsigned team_chip[3] = { 0x45454f, 0x600000, 0x363692 };   // the scoreboard's swatches
@@ -25,7 +32,7 @@ void MatchReport_Open(int id)
 	S_LocalSound("misc/menu1.wav");
 }
 
-void MatchReport_Back(void)
+static void MatchReport_Back(void)
 {
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
 	S_LocalSound("misc/menu1.wav");
@@ -732,7 +739,7 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 	return r.y + r.h;
 }
 
-void Draw_MatchReport(float dt)
+static void Draw_MatchReport(float dt)
 {
 	static qwl_matchrep_t snap;
 	qwl_matchrep_t *M = &snap;
@@ -788,3 +795,50 @@ void Draw_MatchReport(float dt)
 	mr_scroll_max = max(0.0f, y + mr_scroll + WP(10) - (CH - 37));
 	if (mr_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Match_Click(int id)
+{
+	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
+	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); S_LocalSound("misc/menu2.wav"); }
+	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_MRBACK) MatchReport_Back();
+	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); S_LocalSound("misc/menu1.wav"); }
+	else return false;
+	return true;
+}
+
+static qbool Match_Key(int key, wchar unichar)
+{
+	if (key == K_ESCAPE || key == K_BACKSPACE) { MatchReport_Back(); return true; }
+	return false;
+}
+
+static void Match_Scroll(float units)
+{
+	mr_scroll_to = Scroll_By(mr_scroll_to, units, mr_scroll_max);
+}
+
+static void Match_Hover(int id)
+{
+	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Prefetch_Player(mr_names[id - HIT_MRNAME0]);
+}
+
+// qwl_match <id>: a match report
+static qbool Match_Command(const char *name)
+{
+	if (strcmp(name, "qwl_match")) return false;
+	if (Cmd_Argc() > 1) MatchReport_Open(atoi(Cmd_Argv(1)));
+	return true;
+}
+
+static void Match_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, mr_id);
+	PERSIST(p, mr_return);
+}
+
+const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = Match_Click, .key = Match_Key, .scroll = Match_Scroll,
+                                .hover = Match_Hover, .command = Match_Command, .persist = Match_Persist };

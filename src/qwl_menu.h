@@ -84,71 +84,62 @@ typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
 // ---------------------------------------------------------------------------
 // hit ids (qwl_ui regions)
 
-typedef enum {
+// The screen's own click ids (top bar, footer, a modal's backdrop). Each page
+// numbers its regions from its own base (QWL_HITS_*), in its own file: ids
+// never clash and nothing outside a page needs to know them.
+enum {
 	HIT_NONE = 0,
-	HIT_TAB0, HIT_TAB1, HIT_TAB2, HIT_TAB3, HIT_TAB4, HIT_TAB5, HIT_TAB6, HIT_TAB7, HIT_TAB8, HIT_TAB9,
-	HIT_PROMO0, HIT_PROMO1, HIT_PROMO2, HIT_PROMO3, HIT_PROMO4, HIT_PROMO5,
-	HIT_CTA_SHOP, HIT_CTA_PLAY, HIT_SHOP_ALL,
-	HIT_SHOPTILE0, HIT_SHOPTILE1, HIT_SHOPTILE2, HIT_SHOPTILE3,
-	HIT_UPC_ALL, HIT_UPC_T0, HIT_UPC_T1, HIT_UPC_M0, HIT_UPC_M1, HIT_UPC_M2, HIT_UPC_M3, HIT_UPC_M4, HIT_UPC_M5, HIT_UPC_M6,
-	HIT_MODE0, HIT_MODE1, HIT_MODE2, HIT_MODE3, HIT_MODE4, HIT_MODE5, // grid slots
-	HIT_PRIMARY,       // find match / cancel / ready
-	HIT_SOLO, HIT_PREMADE, HIT_MAPS, HIT_SERVER,
-	HIT_BELL, HIT_FRIENDS, HIT_SETTINGS, HIT_HOME,
-	HIT_LOGIN_GOOGLE, HIT_LOGIN_DISCORD, HIT_LOGIN_EMAIL, HIT_LOGIN_PASS,
-	HIT_LOGIN_SUBMIT, HIT_LOGIN_CANCEL,
-	HIT_LOGOUT,        // profile page
-	HIT_LMODE0, HIT_LMODE6 = HIT_LMODE0 + 6,   // ladder mode tabs
-	HIT_LROW0, HIT_LROW_LAST = HIT_LROW0 + 23, // ladder rows on screen
-	HIT_LPOD0, HIT_LPOD1, HIT_LPOD2, HIT_LSTATS, HIT_LPLAY,
-	HIT_PMODE0, HIT_PMODE6 = HIT_PMODE0 + 6,     // profile mode chips
-	HIT_PTAB0, HIT_PTAB6 = HIT_PTAB0 + 6,       // profile section tabs
-	HIT_PMATCH0, HIT_PMATCH_LAST = HIT_PMATCH0 + 49, // match rows
-	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,       // their opponent's name
-	HIT_PCUSTOM, HIT_PALL, HIT_PSEEALL, HIT_PSTATS, HIT_PBACK,
-	HIT_SMODE0, HIT_SMODE7 = HIT_SMODE0 + 7,          // statistics: overall + modes
-	HIT_STAB0, HIT_STAB6 = HIT_STAB0 + 6,          // settings categories
-	HIT_SROW0, HIT_SROW_LAST = HIT_SROW0 + 47,     // settings rows on screen
-	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + 47,     // their "previous" arrows
-	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + 47,     // "next" arrows, switches, RUN
-	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + 47, // slider tracks
-	HIT_SADV, HIT_SBACK, HIT_SRESET,
-	HIT_SHTAB0, HIT_SHTAB4 = HIT_SHTAB0 + 4,          // shop categories
-	HIT_SHITEM0, HIT_SHITEM_LAST = HIT_SHITEM0 + 119, // shop tiles on screen
-	HIT_SHBUY, HIT_SHEQUIP, HIT_SHRUNES, HIT_SHHIDE,
-	HIT_RESUME, HIT_DISCONNECT,   // footer, while in a game
-	HIT_CLAN0, HIT_CLAN_LAST = HIT_CLAN0 + 39,          // clan cards on screen
-	HIT_CMODE0, HIT_CMODE1, HIT_CMINE, HIT_CBACK,
-	HIT_CREGION0, HIT_CREGION_LAST = HIT_CREGION0 + 16,
-	HIT_CTAB0, HIT_CTAB4 = HIT_CTAB0 + 4,
-	HIT_CMEMBER0, HIT_CMEMBER_LAST = HIT_CMEMBER0 + 11,
-	HIT_CLIP0, HIT_CLIP_LAST = HIT_CLIP0 + 23,          // clip cards (play)
-	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23, // ... who cut it
-	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23, // ... whose eyes
-	HIT_CLPLAY, HIT_CLSORT0, HIT_CLSORT2 = HIT_CLSORT0 + 2,
-	HIT_CLMODE0, HIT_CLMODE7 = HIT_CLMODE0 + 7, HIT_CLFIND,
-	HIT_CLIPCANCEL, HIT_MODAL,
-	HIT_MRNAME0, HIT_MRNAME_LAST = HIT_MRNAME0 + 63,   // match report: pressable names
-	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + 63,
-	HIT_MRWATCH0, HIT_MRWATCH4 = HIT_MRWATCH0 + 4, HIT_MRHUB0, HIT_MRHUB4 = HIT_MRHUB0 + 4,
-	HIT_MRBACK, HIT_MRWEB,
-	HIT_RP_TRACK, HIT_RP_BACK, HIT_RP_PLAY, HIT_RP_FWD, HIT_RP_POV, HIT_RP_PREV, HIT_RP_NEXT,   // replay controls
-	HIT_RP_PLAYER0, HIT_RP_PLAYER_LAST = HIT_RP_PLAYER0 + 31,
-	HIT_RP_SPEED0, HIT_RP_SPEED4 = HIT_RP_SPEED0 + 4, HIT_RP_AGAIN, HIT_RP_LEAVE, HIT_RP_HIDE, HIT_RP_SHOW,
-	HIT_TO_FEAT, HIT_TO_STAGE, HIT_TO_FEATSTAND, HIT_TO_CARD0, HIT_TO_CARD_LAST = HIT_TO_CARD0 + 23,   // tournaments
-	HIT_TO_LTAB0, HIT_TO_LTAB1, HIT_TO_REGION0, HIT_TO_REGION4 = HIT_TO_REGION0 + 4,
-	HIT_TO_TAB0, HIT_TO_TAB4 = HIT_TO_TAB0 + 4, HIT_TO_DIV0, HIT_TO_DIV3 = HIT_TO_DIV0 + 3,
-	HIT_TO_DIVCARD0, HIT_TO_DIVCARD3 = HIT_TO_DIVCARD0 + 3,
-	HIT_TO_FIX0, HIT_TO_FIX_LAST = HIT_TO_FIX0 + 127, HIT_TO_NAME0, HIT_TO_NAME_LAST = HIT_TO_NAME0 + 63, HIT_TO_CRUMB,
-	HIT_MAX
-} qwl_hit_t;
+	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
+	HIT_BELL, HIT_FRIENDS, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
+	HIT_LOGOUT,
+	HIT_MODAL                                           // a modal's backdrop: swallows the click
+};
+enum {
+	QWL_HITS_SIGNIN = 1000, QWL_HITS_HOME = 2000, QWL_HITS_PLAY = 3000, QWL_HITS_LADDER = 4000,
+	QWL_HITS_SHOP = 5000, QWL_HITS_PROFILE = 6000, QWL_HITS_CLIPS = 7000, QWL_HITS_MATCH = 8000,
+	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000
+};
 
-// ---------------------------------------------------------------------------
-// legacy draw API — the old call shapes (y = charset cell top, x/y/w/h args)
-// on top of qwl_ui, for the screens not yet rebuilt on the framework:
-// sign-in, ladder, shop, profile. New code uses UI_* directly.
+// ---- pages
+//
+// A page is a table of hooks the core (menu_qwleague.c) routes to; any may be
+// NULL. A page owns its state, its click ids and its keys.
+typedef struct qwl_persist_s qwl_persist_t;
+typedef struct {
+	void  (*draw)(float dt);
+	void  (*enter)(void);                       // arriving from another page: start over (first view, at the top)
+	qbool (*nav)(void);                         // its nav item was clicked: true = it handled where to go
+	qbool (*click)(int id);                     // one of its regions was clicked: true = handled
+	qbool (*key)(int key, wchar unichar);       // a key, before the screen's own: true = used
+	void  (*scroll)(float units);               // wheel / arrows / page keys: units down (negative up)
+	void  (*hover)(int id);                     // a region under the pointer: fetch what it opens
+	void  (*prefetch)(void);                    // its nav item is under the pointer / sign-in: fetch its data
+	qbool (*command)(const char *name);         // a console command (Cmd_Argv has the args): true = handled
+	void  (*mouse)(const mouse_state_t *ms);    // raw pointer events (drags)
+	void  (*persist)(qwl_persist_t *p);         // what survives a live reload (PERSIST each)
+} qwl_page_t;
 
-#define hover (qwl_ui.hover)
+extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
+                        page_match, page_clans, page_tourn, page_settings;
+
+// Live-reload state (qwl_hot.c): a signature pass over the names and sizes,
+// then the copy — so a changed list starts fresh instead of misreading.
+struct qwl_persist_s { unsigned char *buf; size_t cap, n; unsigned sig; int pass; qbool save; };
+void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size);
+#define PERSIST(p, v) Persist_Var((p), #v, &(v), sizeof(v))
+
+// A scroll position moved by `units` within [0, max].
+float Scroll_By(float to, float units, float max);
+
+// Widgets that appear on several pages handle their own clicks and hovers.
+qbool Clips_Click(int id);          // clip cards, the replay hand-off modal
+qbool Clips_ModalKey(int key);      // the hand-off modal owns the keyboard while it's up
+void  Clips_Hover(int id);
+void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
+qbool Signin_Click(int id);
+void  Signin_Persist(qwl_persist_t *p);
+qbool Replay_Mouse(const mouse_state_t *ms);
 
 // ---------------------------------------------------------------------------
 // drawing — PLAY (frontend /play)
@@ -266,12 +257,8 @@ extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ---- core (menu_qwleague.c)
 extern const char * qwl_tab_name[TAB_COUNT];
 extern qwl_tab_t tab;
-extern int mode_sel;
-extern qbool premade;
 extern float mode_anim[QWL_MODES];
 extern float hover_anim[QWL_MODES];
-extern qwl_qstate_t qstate;
-extern double qstamp;
 extern qwl_tab_t page_prev;
 extern double page_t0;
 void Page_Go(qwl_tab_t t);
@@ -331,163 +318,38 @@ void Draw_FooterHints(void);
 // ---- signin (qwl_page_signin.c)
 extern CEditBox login_email;
 extern CEditBox login_pass;
-extern int login_focus;
-void Login_Submit(void);
 qbool Login_Key(int key, wchar unichar);
 void Draw_SignInScreen(void);
 
 // ---- home (qwl_page_home.c)
 extern const qwl_promo_t promos[];
-extern int promo_sel;
-extern double promo_t0;
-extern int promo_prev;
-void Promo_Select(int i);
-void Draw_Home(float dt);
 
 // ---- play (qwl_page_play.c)
-void Queue_Set(qwl_qstate_t s);
 void Queue_Think(void);
-void Queue_Primary(void);
-int GridModes(int *out);
-void Draw_Play(float dt);
-
-// ---- ladder (qwl_page_ladder.c)
-extern int ladder_mode;
-extern double ladder_t0;
-extern float ladder_scroll_to;
-extern int ladder_scroll_max;
-extern char lrow_names[24][40];
-extern char lpod_names[3][40];
-void Ladder_Enter(void);
-void Ladder_Mode(int m);
-void Draw_Ladder(float dt);
-
-// ---- shop (qwl_page_shop.c)
-extern int shop_tab;
-extern int shop_sel;
-extern qbool shop_hide_owned;
-extern qbool shop_confirm;
-extern float shop_scroll;
-extern float shop_scroll_to;
-extern float shop_scroll_max;
-extern int shop_hit_item[SHOP_HITS_MAX];
-qbool ItemEquipped(const qwl_item_t *it);
-void Shop_Tab(int t);
-void Shop_Select(int i);
-void Draw_Shop(float dt);
 
 // ---- profile (qwl_page_profile.c)
-extern int prof_mode;
-extern float prof_scroll_to;
-extern float prof_scroll_max;
-extern int prof_match_ids[QWL_PROFILE_MATCHES];
-void Profile_Mode(int m);
 extern char prof_user[40];
-extern int prof_tab;
-extern int stat_mode;
-extern double stat_t0;
-extern qwl_prof_back_t prof_hist[PROF_HIST];
-extern int prof_hist_n;
-extern char prof_opp[QWL_PROFILE_MATCHES][40];
-void Profile_Tab(int t);
 float TabIn(int i, float step, float dur);
-void Profile_Show(const char *who, int ptab);
 void Profile_Open(const char *name);
-void Profile_Back(void);
-void Stat_Mode(int m, const qwl_profile_t *P);
-const char *ProfileWho(void);
-void Draw_Profile(float dt);
 
 // ---- clips (qwl_page_clips.c)
-extern qwl_clip_t clip_hit[CLIP_HITS];
 const char *ClipModeLabel(const char *id);
 float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt);
-extern int clips_sort;
-extern int clips_mode;
-extern float clips_scroll;
-extern float clips_scroll_to;
-extern float clips_scroll_max;
-void Clips_Filter(int sort, int mode);
-void Draw_Clips(float dt);
 void Draw_ClipModal(void);
 
 // ---- match (qwl_page_match.c)
-extern int mr_id;
-extern qwl_tab_t mr_return;
-extern float mr_scroll_to;
-extern float mr_scroll_max;
-extern char mr_names[MR_NAMES][40];
-extern qwl_clip_t mr_watch[QWL_MR_MAPS];
-extern char mr_hub[QWL_MR_MAPS][200];
 void MatchReport_Open(int id);
-void MatchReport_Back(void);
-void Draw_MatchReport(float dt);
 
 // ---- clans (qwl_page_clans.c)
-extern int clan_mode;
-extern char clan_region[4];
 extern int clan_view;
-extern qwl_clan_t clan_open;
-extern double clan_list_t0;
-extern float clan_scroll;
-extern float clan_scroll_to;
-extern float clan_scroll_max;
-extern int clan_hit[CLAN_HITS];
-extern char clan_member_hit[QWL_CLAN_MEMBERS][40];
-extern qwl_rect_t clan_hit_tag[CLAN_HITS];
-extern qwl_rect_t clan_mine_tag;
-extern qwl_clans_t clan_list_cache;
-void Clans_Mode(int m);
-void Clans_Open(int idx, qwl_rect_t from);
-void Clans_Back(void);
-qbool ClanHasMe(const qwl_clan_t *c, const char *me);
-void Draw_Clans(float dt);
 
 // ---- replay (qwl_page_replay.c)
 extern float rp_vis;
-extern float rp_last_mx;
-extern float rp_last_my;
-extern qbool rp_pick;
-void Replay_Wake(void);
 qbool Replay_Key(int key);
 void Draw_Replay(float dt);
-void Replay_Activate(int id);
-
-// ---- tourn (qwl_page_tourn.c)
-extern int tour_view;
-extern char tour_slug[64];
-extern int tour_tab;
-extern int tour_list_tab;
-extern int tour_region;
-extern int tour_div;
-extern double tour_t0;
-extern double tour_tab_t0;
-extern float tour_scroll;
-extern float tour_scroll_to;
-extern float tour_scroll_max;
-extern char tour_card_slug[QWL_TOURN_MAX][64];
-extern int tour_fix_match[QWL_TFIX_MAX];
-extern char tour_names[64][40];
-extern int tour_view_prev;
-void Tour_Open(const char *slug);
-void Tour_Back(void);
-void Tour_Tab(int t);
-void Draw_Tournaments(float dt);
 
 // ---- settings (qwl_page_settings.c)
-extern int set_tab;
-extern int set_sel;
-extern int set_editing;
-extern qwl_tab_t set_return;
-extern int set_row_idx[SET_ROWS_MAX];
-settings_page *SetPage(int t, const char **name);
-void Settings_Tab(int t);
 void Settings_Open(void);
 void Settings_Close(void);
-void Settings_EditCommit(void);
-void Settings_Activate(int idx);
-qbool QSet_Key(int key, wchar unichar);
-void Settings_SliderAt(int slot);
-void Draw_Settings(float dt);
 
 #endif

@@ -4,6 +4,15 @@ QWLeague screen — TOURNAMENTS: the circuit and one tournament (info, standings
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_TO_FEAT = QWL_HITS_TOURN, HIT_TO_STAGE, HIT_TO_FEATSTAND,
+	HIT_TO_CARD0, HIT_TO_CARD_LAST = HIT_TO_CARD0 + 23,
+	HIT_TO_LTAB0, HIT_TO_LTAB1, HIT_TO_REGION0, HIT_TO_REGION4 = HIT_TO_REGION0 + 4,
+	HIT_TO_TAB0, HIT_TO_TAB4 = HIT_TO_TAB0 + 4, HIT_TO_DIV0, HIT_TO_DIV3 = HIT_TO_DIV0 + 3,
+	HIT_TO_DIVCARD0, HIT_TO_DIVCARD3 = HIT_TO_DIVCARD0 + 3,
+	HIT_TO_FIX0, HIT_TO_FIX_LAST = HIT_TO_FIX0 + 127, HIT_TO_NAME0, HIT_TO_NAME_LAST = HIT_TO_NAME0 + 63, HIT_TO_CRUMB
+};
+
 // ---------------------------------------------------------------------------
 // drawing — TOURNAMENTS (frontend /tournaments, /tournaments/<slug>/...)
 //
@@ -14,23 +23,23 @@ QWLeague screen — TOURNAMENTS: the circuit and one tournament (info, standings
 // what was just played), Standings, Fixtures by round, the Playoffs bracket
 // to its champion, and the Teams.
 
-int    tour_view = 0;              // 0 the list, 1 a tournament
-char   tour_slug[64];
-int    tour_tab = 0;               // INFORMATION STANDINGS FIXTURES PLAYOFFS TEAMS
-int    tour_list_tab = 0;          // 0 upcoming & live, 1 completed
-int    tour_region = 0;            // 0 all, then eu na oce sa
-int    tour_div = 0;               // division index on standings / fixtures / playoffs
-double tour_t0 = -10, tour_tab_t0 = -10;
-float  tour_scroll = 0, tour_scroll_to = 0, tour_scroll_max = 0;
+static int    tour_view = 0;              // 0 the list, 1 a tournament
+static char   tour_slug[64];
+static int    tour_tab = 0;               // INFORMATION STANDINGS FIXTURES PLAYOFFS TEAMS
+static int    tour_list_tab = 0;          // 0 upcoming & live, 1 completed
+static int    tour_region = 0;            // 0 all, then eu na oce sa
+static int    tour_div = 0;               // division index on standings / fixtures / playoffs
+static double tour_t0 = -10, tour_tab_t0 = -10;
+static float  tour_scroll = 0, tour_scroll_to = 0, tour_scroll_max = 0;
 static float  ttab_x = -1, ttab_w = 0, tlt_x = -1, tlt_w = 0;
-char   tour_card_slug[QWL_TOURN_MAX][64];
-int    tour_fix_match[QWL_TFIX_MAX];
-char   tour_names[64][40];
+static char   tour_card_slug[QWL_TOURN_MAX][64];
+static int    tour_fix_match[QWL_TFIX_MAX];
+static char   tour_names[64][40];
 static int    tour_name_n;
 static const char *tour_regions[5] = { "", "eu", "na", "oce", "sa" };
 static const char *tour_region_labels[5] = { "ALL REGIONS", "EUROPE", "NORTH AMERICA", "OCEANIA", "SOUTH AMERICA" };
 static const char *tour_tab_names[5] = { "INFORMATION", "STANDINGS", "FIXTURES", "PLAYOFFS", "TEAMS" };
-int    tour_view_prev = 0;         // the view being wiped away
+static int    tour_view_prev = 0;         // the view being wiped away
 static double tour_switch_t0 = -10;       // when list <-> tournament last changed
 
 // Each event's own light: a hue picked from its slug, so no two read alike
@@ -103,7 +112,7 @@ static float HeadIn(int i, float step, float dur)
 	return EaseOutQuint(Clamp01((t - i * step) / dur));
 }
 
-void Tour_Open(const char *slug)
+static void Tour_Open(const char *slug)
 {
 	tour_view_prev = tour_view;
 	tour_switch_t0 = curtime;
@@ -116,7 +125,7 @@ void Tour_Open(const char *slug)
 	S_LocalSound("misc/menu1.wav");
 }
 
-void Tour_Back(void)
+static void Tour_Back(void)
 {
 	tour_view_prev = tour_view;
 	tour_switch_t0 = curtime;
@@ -126,7 +135,7 @@ void Tour_Back(void)
 	S_LocalSound("misc/menu1.wav");
 }
 
-void Tour_Tab(int t)
+static void Tour_Tab(int t)
 {
 	if (t == tour_tab) return;
 	tour_tab = t;
@@ -1110,7 +1119,7 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 	}
 }
 
-void Draw_Tournaments(float dt)
+static void Draw_Tournaments(float dt)
 {
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, bottom;
 	float u = EaseInOutCubic(Clamp01((float)(curtime - tour_switch_t0) / 0.6f));
@@ -1150,3 +1159,120 @@ void Draw_Tournaments(float dt)
 	tour_scroll_max = max(0.0f, bottom + tour_scroll + WP(40) - (CH - 37));
 	if (tour_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+// A tournament about to be opened: its detail and fixtures; once open, every
+// tab's data (standings, brackets per division, teams) so switching is instant.
+static void Preload_Tournament(const char *slug, qbool all)
+{
+	static qwl_tdetail_t d;
+	static qwl_tfixes_t f;
+	static qwl_tstand_t st[QWL_TDIV_MAX];
+	static qwl_tbracket_t br[QWL_TDIV_MAX];
+	static qwl_tteams_t tm;
+	int i;
+	if (!slug || !slug[0]) return;
+	QWL_API_Tournament(slug, &d);
+	QWL_API_TFixtures(slug, &f);
+	if (!all || d.state != QWL_LADDER_READY || strcmp(d.t.slug, slug)) return;
+	for (i = 0; i < d.div_count && i < QWL_TDIV_MAX; i++) {
+		QWL_API_TStandings(slug, d.divs[i].id, &st[i]);
+		QWL_API_TBracket(slug, d.divs[i].id, &br[i]);
+	}
+	QWL_API_TTeams(slug, &tm);
+}
+
+// Arriving from another page: the circuit, at the top.
+static void Tour_Enter(void)
+{
+	tour_view = tour_view_prev = 0;
+	tour_tab = 0;
+	tour_scroll = tour_scroll_to = 0;
+	tour_t0 = tour_tab_t0 = curtime;
+}
+
+// TOURNAMENTS in the nav while in one: back to the circuit.
+static qbool Tour_Nav(void)
+{
+	if (tab != TAB_TOURN || !tour_view) return false;
+	Tour_Back();
+	return true;
+}
+
+static void Tour_SetFilter(int *v, int to)
+{
+	if (*v == to) return;
+	*v = to;
+	tour_tab_t0 = curtime;
+	S_LocalSound("misc/menu1.wav");
+}
+
+static qbool Tour_Click(int id)
+{
+	if (id == HIT_TO_FEAT || id == HIT_TO_STAGE) Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]);
+	else if (id == HIT_TO_FEATSTAND) { Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]); tour_tab = 1; }
+	else if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Tour_Open(tour_card_slug[id - HIT_TO_CARD0]);
+	else if (id == HIT_TO_LTAB0 || id == HIT_TO_LTAB1) Tour_SetFilter(&tour_list_tab, id - HIT_TO_LTAB0);
+	else if (id >= HIT_TO_REGION0 && id <= HIT_TO_REGION4) Tour_SetFilter(&tour_region, id - HIT_TO_REGION0);
+	else if (id >= HIT_TO_TAB0 && id <= HIT_TO_TAB4) Tour_Tab(id - HIT_TO_TAB0);
+	else if (id >= HIT_TO_DIV0 && id <= HIT_TO_DIV3) Tour_SetFilter(&tour_div, id - HIT_TO_DIV0);
+	else if (id >= HIT_TO_DIVCARD0 && id <= HIT_TO_DIVCARD3) { tour_div = id - HIT_TO_DIVCARD0; Tour_Tab(1); }
+	else if (id >= HIT_TO_FIX0 && id <= HIT_TO_FIX_LAST) { if (tour_fix_match[id - HIT_TO_FIX0] > 0) MatchReport_Open(tour_fix_match[id - HIT_TO_FIX0]); }
+	else if (id >= HIT_TO_NAME0 && id <= HIT_TO_NAME_LAST) Profile_Open(tour_names[id - HIT_TO_NAME0]);
+	else if (id == HIT_TO_CRUMB) Tour_Back();
+	else return false;
+	return true;
+}
+
+static qbool Tour_Key(int key, wchar unichar)
+{
+	if ((key == K_ESCAPE || key == K_BACKSPACE) && tour_view) { Tour_Back(); return true; }
+	return false;
+}
+
+static void Tour_Scroll(float units)
+{
+	tour_scroll_to = Scroll_By(tour_scroll_to, units, tour_scroll_max);
+}
+
+// A card under the pointer: its detail and fixtures, ahead.
+static void Tour_Hover(int id)
+{
+	if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Preload_Tournament(tour_card_slug[id - HIT_TO_CARD0], false);
+	else if (id == HIT_TO_FEAT || id == HIT_TO_STAGE || id == HIT_TO_FEATSTAND) Preload_Tournament(tour_card_slug[QWL_TOURN_MAX - 1], false);
+	if (tour_view) Preload_Tournament(tour_slug, true);   // open: every tab's data
+}
+
+static void Tour_Prefetch(void)
+{
+	static qwl_tourns_t t;
+	QWL_API_Tournaments(&t);
+}
+
+// qwl_tour <slug> [tab]: a tournament, a tab of it
+static qbool Tour_Command(const char *name)
+{
+	if (strcmp(name, "qwl_tour")) return false;
+	if (Cmd_Argc() > 1) {
+		if (tab != TAB_TOURN) Page_Go(TAB_TOURN);
+		Tour_Open(Cmd_Argv(1));
+		if (Cmd_Argc() > 2) Tour_Tab(atoi(Cmd_Argv(2)));
+	}
+	return true;
+}
+
+static void Tour_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, tour_view);
+	PERSIST(p, tour_slug);
+	PERSIST(p, tour_tab);
+	PERSIST(p, tour_list_tab);
+	PERSIST(p, tour_region);
+	PERSIST(p, tour_div);
+}
+
+const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .click = Tour_Click, .key = Tour_Key,
+                                .scroll = Tour_Scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch, .command = Tour_Command,
+                                .persist = Tour_Persist };

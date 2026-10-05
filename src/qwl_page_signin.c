@@ -4,14 +4,19 @@ QWLeague screen — SIGN-IN: the login card shown while signed out.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_LOGIN_GOOGLE = QWL_HITS_SIGNIN, HIT_LOGIN_DISCORD, HIT_LOGIN_EMAIL, HIT_LOGIN_PASS,
+	HIT_LOGIN_SUBMIT, HIT_LOGIN_CANCEL
+};
+
 // ---------------------------------------------------------------------------
 // sign-in card — shown on PLAY while signed out (qwl_api.c does the work)
 
 CEditBox login_email, login_pass;
-int      login_focus = 0;      // 0 email, 1 password
+static int      login_focus = 0;      // 0 email, 1 password
 static char     login_hint[128];      // local validation message
 
-void Login_Submit(void)
+static void Login_Submit(void)
 {
 	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
 		return;
@@ -107,7 +112,7 @@ static void Draw_LoginCard(float x, float y)
 		Display(x, y + 94, 32, 0.02f, va("FINISH WITH %s.", p), COL_FG, text_align_center, x + w);
 		Text(x, y + 146, 13, "Sign in in the browser tab that just opened.", COL_FG_DIM, text_align_center, x + w);
 		Text(x, y + 166, 13, "You'll land back here automatically.", COL_FG_DIM, text_align_center, x + w);
-		Display(ix, y + h - 59, 14, 0.1f, "CANCEL", hover == HIT_LOGIN_CANCEL ? COL_ACCENT : COL_FG, text_align_center, ix + iw);
+		Display(ix, y + h - 59, 14, 0.1f, "CANCEL", UI_Hover() == HIT_LOGIN_CANCEL ? COL_ACCENT : COL_FG, text_align_center, ix + iw);
 		Region(HIT_LOGIN_CANCEL, ix, y + h - 70, iw, 40);
 		return;
 	}
@@ -123,10 +128,10 @@ static void Draw_LoginCard(float x, float y)
 	// Google / Discord — brand buttons, as on the web
 	{
 		float bw = (iw - 12) / 2, by = y + 70, bh = 38, dx = ix + bw + 12;
-		NineSlice(ix, by, bw, bh, 10, "rr-white", hover == HIT_LOGIN_GOOGLE ? 0.88f : 1.0f);
+		NineSlice(ix, by, bw, bh, 10, "rr-white", UI_Hover() == HIT_LOGIN_GOOGLE ? 0.88f : 1.0f);
 		Display(ix, by + 11, 13, 0.12f, "GOOGLE", COL_INK, text_align_center, ix + bw);
 		Region(HIT_LOGIN_GOOGLE, ix, by, bw, bh);
-		NineSlice(dx, by, bw, bh, 10, "rr-discord", hover == HIT_LOGIN_DISCORD ? 0.88f : 1.0f);
+		NineSlice(dx, by, bw, bh, 10, "rr-discord", UI_Hover() == HIT_LOGIN_DISCORD ? 0.88f : 1.0f);
 		Display(dx, by + 11, 13, 0.12f, "DISCORD", COL_WHITE, text_align_center, dx + bw);
 		Region(HIT_LOGIN_DISCORD, dx, by, bw, bh);
 	}
@@ -146,7 +151,7 @@ static void Draw_LoginCard(float x, float y)
 	}
 	{
 		float by = y + h - 54, bh = 40;
-		NineSlice(ix, by, iw, bh, 10, hover == HIT_LOGIN_SUBMIT ? "rr-accent-hot" : "rr-accent", 1.0f);
+		NineSlice(ix, by, iw, bh, 10, UI_Hover() == HIT_LOGIN_SUBMIT ? "rr-accent-hot" : "rr-accent", 1.0f);
 		Display(ix, by + 11, 15, 0.12f, "LOG IN", COL_WHITE, text_align_center, ix + iw);
 		Region(HIT_LOGIN_SUBMIT, ix, by, iw, bh);
 	}
@@ -184,4 +189,24 @@ void Draw_SignInScreen(void)
 	HLine(0, CH - 36, CW, RGBA_TO_COLOR(0x2a, 0x2a, 0x33, 120));
 	Text(40, CH - 24, 12, "ESC  console", COL_FG_DIM, text_align_left, 0);
 	Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
+}
+
+// ---------------------------------------------------------------------------
+// input (the screen shows this card instead of the pages while signed out)
+
+qbool Signin_Click(int id)
+{
+	if (id == HIT_LOGIN_GOOGLE) { QWL_API_OAuth("google"); S_LocalSound("misc/menu2.wav"); }
+	else if (id == HIT_LOGIN_DISCORD) { QWL_API_OAuth("discord"); S_LocalSound("misc/menu2.wav"); }
+	else if (id == HIT_LOGIN_EMAIL) login_focus = 0;
+	else if (id == HIT_LOGIN_PASS) login_focus = 1;
+	else if (id == HIT_LOGIN_SUBMIT) Login_Submit();
+	else if (id == HIT_LOGIN_CANCEL) QWL_API_CancelOAuth();
+	else return false;
+	return true;
+}
+
+void Signin_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, login_focus);
 }

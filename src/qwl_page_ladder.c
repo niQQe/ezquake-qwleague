@@ -4,17 +4,23 @@ QWLeague screen — LADDER: podium and table.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_LMODE0 = QWL_HITS_LADDER, HIT_LMODE6 = HIT_LMODE0 + 6,   // mode tabs
+	HIT_LROW0, HIT_LROW_LAST = HIT_LROW0 + 23,                // rows on screen
+	HIT_LPOD0, HIT_LPOD2 = HIT_LPOD0 + 2, HIT_LSTATS, HIT_LPLAY
+};
+
 // ---------------------------------------------------------------------------
 // drawing — LADDER (frontend /ladder): header, mode tabs, a podium for the
 // top three with your standing under it, and the table from #4 down.
 
-int    ladder_mode = 0;          // index into qwl_mock_modes
-double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
-float  ladder_scroll = 0, ladder_scroll_to = 0;   // rows scrolled off the top
-int    ladder_scroll_max = 0;
+static int    ladder_mode = 0;          // index into qwl_mock_modes
+static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
+static float ladder_scroll = 0, ladder_scroll_to = 0;   // rows scrolled off the top
+static int    ladder_scroll_max = 0;
 static float  lmode_x = -1, lmode_w = 0;  // mode tab underline, eased
-char   lrow_names[24][40];       // who the row regions point at
-char   lpod_names[3][40];
+static char   lrow_names[24][40];       // who the row regions point at
+static char   lpod_names[3][40];
 
 static void Ladder_Restart(void)
 {
@@ -22,13 +28,13 @@ static void Ladder_Restart(void)
 	ladder_scroll = ladder_scroll_to = 0;
 }
 
-void Ladder_Enter(void)
+static void Ladder_Enter(void)
 {
 	Ladder_Restart();
 	ladder_t0 = curtime + PG_IN_AT;     // in step with the page's own arrival
 }
 
-void Ladder_Mode(int m)
+static void Ladder_Mode(int m)
 {
 	m = (m + QWL_MODES) % QWL_MODES;
 	if (m != ladder_mode) {
@@ -297,7 +303,7 @@ mode tabs). Below it the top three stand on a podium as their profile cards,
 down. The page scrolls like the profile. Everything arrives staggered:
 header, then podium, then rows top to bottom.
 */
-void Draw_Ladder(float dt)
+static void Draw_Ladder(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), top;
 	qwl_rect_t page;
@@ -439,3 +445,50 @@ void Draw_Ladder(float dt)
 	// rows fade out into the footer rather than being cut by it
 	if (ladder_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Ladder_Click(int id)
+{
+	if (id >= HIT_LMODE0 && id <= HIT_LMODE6) Ladder_Mode(id - HIT_LMODE0);
+	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
+	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Profile_Open(lpod_names[id - HIT_LPOD0]);
+	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_LPLAY) { Page_Go(TAB_PLAY); S_LocalSound("misc/menu2.wav"); }
+	else return false;
+	return true;
+}
+
+static qbool Ladder_Key(int key, wchar unichar)
+{
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Ladder_Mode(ladder_mode + (key == K_RIGHTARROW ? 1 : -1)); return true; }
+	if (key >= '1' && key <= '7') { Ladder_Mode(key - '1'); return true; }
+	return false;
+}
+
+static void Ladder_Scroll(float units)
+{
+	ladder_scroll_to = Scroll_By(ladder_scroll_to, units, (float)ladder_scroll_max);
+}
+
+static void Ladder_Hover(int id)
+{
+	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Prefetch_Player(lrow_names[id - HIT_LROW0]);
+	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Prefetch_Player(lpod_names[id - HIT_LPOD0]);
+}
+
+static void Ladder_Prefetch(void)
+{
+	static qwl_ladder_t l;
+	QWL_API_Ladder(qwl_mock_modes[ladder_mode].id, &l);
+}
+
+static void Ladder_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, ladder_mode);
+	PERSIST(p, ladder_t0);
+}
+
+const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
+                                 .scroll = Ladder_Scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist };

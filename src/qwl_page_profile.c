@@ -4,13 +4,22 @@ QWLeague screen — PROFILE: the card, facts, and the SUMMARY / MATCHES / STATIS
 
 #include "qwl_menu.h"
 
-int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
+enum {
+	HIT_PMODE0 = QWL_HITS_PROFILE, HIT_PMODE6 = HIT_PMODE0 + 6,   // mode chips
+	HIT_PTAB0, HIT_PTAB6 = HIT_PTAB0 + 6,                      // section tabs
+	HIT_PMATCH0, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,           // match rows
+	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
+	HIT_PCUSTOM, HIT_PALL, HIT_PSEEALL, HIT_PSTATS, HIT_PBACK,
+	HIT_SMODE0, HIT_SMODE7 = HIT_SMODE0 + 7                    // statistics: overall + modes
+};
+
+static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static double prof_t0 = 0;              // mode-dependent parts re-enter from here
 static float  pmode_x = -1, pmode_w = 0;
 float  prof_scroll = 0, prof_scroll_to = 0, prof_scroll_max = 0;
-int    prof_match_ids[QWL_PROFILE_MATCHES];
+static int    prof_match_ids[QWL_PROFILE_MATCHES];
 
-void Profile_Mode(int m)
+static void Profile_Mode(int m)
 {
 	m = (m + QWL_MODES) % QWL_MODES;
 	if (m != prof_mode) {
@@ -398,17 +407,17 @@ static void Draw_PerformancePanel(qwl_rect_t r, const qwl_profile_t *P, const qw
 #define PROF_TABS    7
 static const char *prof_tab_names[PROF_TABS] = { "SUMMARY", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS" };
 char   prof_user[40];            // "" = the signed-in player
-int    prof_tab = 0;
+static int    prof_tab = 0;
 static double prof_tab_t0 = -10;        // the tab's content enters from here
 static float  ptab_x = -1, ptab_w = 0;
-int    stat_mode = 0;            // Statistics: 0 overall, else 1 + qwl_profile_mode_ids index
-double stat_t0 = -10;
+static int    stat_mode = 0;            // Statistics: 0 overall, else 1 + qwl_profile_mode_ids index
+static double stat_t0 = -10;
 static float  smode_x = -1, smode_w = 0;
-qwl_prof_back_t prof_hist[PROF_HIST];
-int    prof_hist_n = 0;
-char   prof_opp[QWL_PROFILE_MATCHES][40];   // single-opponent rows: who the name points at
+static qwl_prof_back_t prof_hist[PROF_HIST];
+static int    prof_hist_n = 0;
+static char   prof_opp[QWL_PROFILE_MATCHES][40];   // single-opponent rows: who the name points at
 
-void Profile_Tab(int t)
+static void Profile_Tab(int t)
 {
 	t = bound(0, t, PROF_TABS - 1);
 	if (t == prof_tab) return;
@@ -425,7 +434,7 @@ float TabIn(int i, float step, float dur)
 	return EaseOutQuint(Clamp01((t - i * step) / dur));
 }
 
-void Profile_Show(const char *who, int ptab)
+static void Profile_Show(const char *who, int ptab)
 {
 	strlcpy(prof_user, who, sizeof(prof_user));
 	prof_tab = ptab;
@@ -456,7 +465,7 @@ void Profile_Open(const char *name)
 	S_LocalSound("misc/menu1.wav");
 }
 
-void Profile_Back(void)
+static void Profile_Back(void)
 {
 	if (!prof_hist_n) { Profile_Show("", 0); return; }
 	prof_hist_n--;
@@ -580,7 +589,7 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
 static const char *StatModeLabel(int i) { return i == 0 ? "OVERALL" : UI_Upper(qwl_mock_modes[i - 1].label); }
 
-void Stat_Mode(int m, const qwl_profile_t *P)
+static void Stat_Mode(int m, const qwl_profile_t *P)
 {
 	if (m < 0 || m > QWL_PROFILE_MODES || m == stat_mode) return;
 	if (m > 0 && !P->modes[m - 1].played) return;
@@ -1241,14 +1250,14 @@ static float Draw_RelicsTab(float x0, float y0, float w, const char *who, const 
 }
 
 // Whose profile is up: the pressed player's, else the signed-in one's.
-const char *ProfileWho(void)
+static const char *ProfileWho(void)
 {
 	static char who[64];
 	qwl_me_t me = QWL_API_Me();
 	strlcpy(who, prof_user[0] ? prof_user : me.username, sizeof(who));
 	return who;
 }
-void Draw_Profile(float dt)
+static void Draw_Profile(float dt)
 {
 	qwl_me_t me = QWL_API_Me();
 	static qwl_profile_t snap;   // kept between frames: refreshed only when it changes
@@ -1444,3 +1453,81 @@ void Draw_Profile(float dt)
 		UI_TextBox(Rect(0, BAR_H + 10, x0 + WP(PROF_W), 0), t, HA_RIGHT, VA_TOP, va("PROFILE UNAVAILABLE  -  %s", P->error));
 	}
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+// PROFILE in the nav (and the avatar) is always your own.
+static qbool Profile_Nav(void)
+{
+	prof_hist_n = 0;
+	if (tab == TAB_PROFILE) { if (prof_user[0]) Profile_Show("", 0); }
+	else { prof_user[0] = '\0'; prof_tab = 0; Page_Go(TAB_PROFILE); }
+	S_LocalSound("misc/menu1.wav");
+	return true;
+}
+
+static qbool Profile_Click(int id)
+{
+	if (id >= HIT_PMODE0 && id <= HIT_PMODE6) Profile_Mode(id - HIT_PMODE0);
+	else if (id >= HIT_PTAB0 && id <= HIT_PTAB6) Profile_Tab(id - HIT_PTAB0);
+	else if (id == HIT_PSEEALL) Profile_Tab(1);
+	else if (id == HIT_PSTATS) { stat_mode = prof_mode + 1; stat_t0 = curtime; Profile_Tab(2); }
+	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_PBACK) Profile_Back();
+	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); S_LocalSound("misc/menu1.wav"); }
+	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
+	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
+	else if (id >= HIT_SMODE0 && id <= HIT_SMODE7) {
+		qwl_profile_t *P = (qwl_profile_t *)Q_calloc(1, sizeof(qwl_profile_t));
+		QWL_API_Profile(ProfileWho(), P);
+		Stat_Mode(id - HIT_SMODE0, P);
+		Q_free(P);
+	}
+	else return false;
+	return true;
+}
+
+static qbool Profile_Key(int key, wchar unichar)
+{
+	if ((key == K_ESCAPE || key == K_BACKSPACE) && prof_user[0]) { Profile_Back(); return true; }   // someone else's: back to where it was opened from
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
+		if (prof_tab == 0) Profile_Mode(prof_mode + (key == K_RIGHTARROW ? 1 : -1));
+		else Profile_Tab(prof_tab + (key == K_RIGHTARROW ? 1 : -1));
+		return true;
+	}
+	return false;
+}
+
+static void Profile_Scroll(float units)
+{
+	prof_scroll_to = Scroll_By(prof_scroll_to, units, prof_scroll_max);
+}
+
+static void Profile_Hover(int id)
+{
+	if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Prefetch_Player(prof_opp[id - HIT_POPP0]);
+}
+
+// qwl_profile [name [tab]]: a player's profile (yours for ""), a tab of it
+static qbool Profile_Command(const char *name)
+{
+	if (strcmp(name, "qwl_profile")) return false;
+	if (Cmd_Argc() > 1) Profile_Open(Cmd_Argv(1));
+	else Profile_Show("", 0);
+	if (Cmd_Argc() > 2) Profile_Tab(atoi(Cmd_Argv(2)));
+	return true;
+}
+
+static void Profile_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, prof_mode);
+	PERSIST(p, prof_user);
+	PERSIST(p, prof_tab);
+	PERSIST(p, stat_mode);
+	PERSIST(p, prof_hist);
+	PERSIST(p, prof_hist_n);
+}
+
+const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = Profile_Scroll,
+                                  .hover = Profile_Hover, .command = Profile_Command, .persist = Profile_Persist };

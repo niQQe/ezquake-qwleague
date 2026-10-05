@@ -364,3 +364,46 @@ const char *CountryName(const char *cc)
 	for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++) if (!strcasecmp(map[i][0], cc)) return map[i][1];
 	return cc;
 }
+
+// ---------------------------------------------------------------------------
+// scrolling, prefetch, live-reload state
+
+float Scroll_By(float to, float units, float max)
+{
+	return bound(0, to + units, max);
+}
+
+// A name under the pointer is a profile about to be opened: fetch it now, and
+// start its cover and frame (stills and streams) from what the screen already
+// knows of them — then from the profile once it's in — so the page opens
+// with them already playing.
+void Prefetch_Player(const char *who)
+{
+	char cover[32], frame[32];
+	int sd;
+	if (!who || !who[0]) return;
+	if ((sd = Seed_Find(who)) >= 0) {
+		const char *cv = seeds[sd].cover[0] ? seeds[sd].cover : "cover-2";
+		UI_Warm(va("covers/%s", cv), va("cover-%s", cv));
+		if (!strncmp(seeds[sd].frame, "frame-", 6)) UI_Warm(va("frames/%s", seeds[sd].frame), seeds[sd].frame);
+	}
+	if (QWL_API_ProfilePrefetch(who, cover, frame, sizeof(cover))) {
+		const char *cv = cover[0] ? cover : "cover-2";
+		UI_Warm(va("covers/%s", cv), va("cover-%s", cv));
+		if (!strncmp(frame, "frame-", 6)) UI_Warm(va("frames/%s", frame), frame);
+	}
+}
+
+void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size)
+{
+	if (p->pass == 0) {
+		while (*name) p->sig = p->sig * 33 + (unsigned char)*name++;
+		p->sig = p->sig * 33 + (unsigned)size;
+		return;
+	}
+	if (p->n + size <= p->cap) {
+		if (p->save) memcpy(p->buf + p->n, v, size);
+		else memcpy(v, p->buf + p->n, size);
+	}
+	p->n += size;
+}

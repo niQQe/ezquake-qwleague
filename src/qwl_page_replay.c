@@ -4,6 +4,12 @@ QWLeague screen — REPLAY: the controls over a clip / map replay.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_RP_TRACK = QWL_HITS_REPLAY, HIT_RP_BACK, HIT_RP_PLAY, HIT_RP_FWD, HIT_RP_POV, HIT_RP_PREV, HIT_RP_NEXT,
+	HIT_RP_PLAYER0, HIT_RP_PLAYER_LAST = HIT_RP_PLAYER0 + 31,
+	HIT_RP_SPEED0, HIT_RP_SPEED4 = HIT_RP_SPEED0 + 4, HIT_RP_AGAIN, HIT_RP_LEAVE, HIT_RP_HIDE, HIT_RP_SHOW
+};
+
 // ---------------------------------------------------------------------------
 // drawing — REPLAY: the controls over a clip / map replay (qwl_clip.c)
 //
@@ -15,16 +21,16 @@ QWLeague screen — REPLAY: the controls over a clip / map replay.
 
 static double rp_input_t = 0;     // last pointer move / key: the controls show
 float  rp_vis = 1;         // their eased opacity
-float  rp_last_mx = -1, rp_last_my = -1;
+static float  rp_last_mx = -1, rp_last_my = -1;
 static qbool  rp_hidden = false;  // H: the viewer hid them
-qbool  rp_pick = false;    // the player list is open
+static qbool  rp_pick = false;    // the player list is open
 static float  rp_scrub = -1;      // seconds under the pointer on the timeline (-1 = not over it)
 static qwl_rect_t rp_track;       // where the timeline was drawn (clicks map onto it)
 static const float rp_speeds[] = { 0.25f, 0.5f, 1, 2, 4 };
 
 static double rp_hidden_t = -10;  // when they were hidden (the show tab is bright a while after)
 
-void Replay_Wake(void) { rp_input_t = curtime; }
+static void Replay_Wake(void) { rp_input_t = curtime; }
 
 static void Replay_Hide(qbool hide)
 {
@@ -388,7 +394,7 @@ void Draw_Replay(float dt)
 	}
 }
 
-void Replay_Activate(int id)
+static void Replay_Activate(int id)
 {
 	qwl_clip_play_t ps = QWL_Clip_Status();
 	Replay_Wake();
@@ -410,4 +416,19 @@ void Replay_Activate(int id)
 	else if (id == HIT_RP_HIDE) Replay_Hide(true);
 	else if (id == HIT_RP_SHOW) Replay_Hide(false);
 	if (id != HIT_RP_POV && id != HIT_MODAL && !(id >= HIT_RP_PLAYER0 && id <= HIT_RP_PLAYER_LAST)) rp_pick = false;
+}
+
+// Pointer events over a replay: any move shows the controls, a click acts.
+qbool Replay_Mouse(const mouse_state_t *ms)
+{
+	if (fabs(ms->x - rp_last_mx) > 1 || fabs(ms->y - rp_last_my) > 1) {
+		Replay_Wake();
+		rp_last_mx = (float)ms->x;
+		rp_last_my = (float)ms->y;
+	}
+	if (ms->button_up == 1) {
+		if (UI_Hover() != HIT_NONE) Replay_Activate(UI_Hover());
+		else rp_pick = false;
+	}
+	return true;
 }

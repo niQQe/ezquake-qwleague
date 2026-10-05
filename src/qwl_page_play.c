@@ -4,6 +4,17 @@ QWLeague screen — PLAY: modes, queue flow, the find-match button.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_MODE0 = QWL_HITS_PLAY, HIT_MODE5 = HIT_MODE0 + 5,   // grid slots
+	HIT_PRIMARY,                                         // find match / cancel / ready
+	HIT_SOLO, HIT_PREMADE, HIT_MAPS, HIT_SERVER
+};
+
+static int          mode_sel = 0;
+static qbool        premade = false;        // solo grid vs arranged-team grid
+static qwl_qstate_t qstate = Q_IDLE;
+static double       qstamp = 0;             // when the current queue state began
+
 // ---------------------------------------------------------------------------
 // queue flow (mock)
 
@@ -20,7 +31,7 @@ static const char *MyName(void)
 	return name;
 }
 
-void Queue_Set(qwl_qstate_t s)
+static void Queue_Set(qwl_qstate_t s)
 {
 	qstate = s;
 	qstamp = curtime;
@@ -56,7 +67,7 @@ void Queue_Think(void)
 	}
 }
 
-void Queue_Primary(void)
+static void Queue_Primary(void)
 {
 	switch (qstate) {
 		case Q_IDLE:      Queue_Set(Q_SEARCHING); S_LocalSound("misc/menu2.wav"); break;
@@ -140,7 +151,7 @@ static void Draw_RegionPanel(qwl_rect_t r)
 }
 
 // Which modes the grid shows: solo (5 + TBA) or premade (2 + TBA).
-int GridModes(int *out)
+static int GridModes(int *out)
 {
 	int n = 0, i;
 	for (i = 0; i < QWL_MODES; i++) {
@@ -313,7 +324,7 @@ static void Draw_Queue(qwl_rect_t r)
 	}
 }
 
-void Draw_Play(float dt)
+static void Draw_Play(float dt)
 {
 	// columns of the bottom row, centred as a block
 	const float col_region = 234, col_modes = 456, col_queue = 217, gap = 10, row_h = 196;
@@ -338,3 +349,80 @@ void Draw_Play(float dt)
 	Draw_Queue(RCutRight(&row, col_queue, gap));
 	Draw_Modes(row, dt);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Play_Click(int id)
+{
+	if (id >= HIT_MODE0 && id <= HIT_MODE5) {
+		int grid[QWL_MODES], n = GridModes(grid);
+		if (qstate == Q_IDLE && id - HIT_MODE0 < n) {
+			mode_sel = grid[id - HIT_MODE0];
+			S_LocalSound("misc/menu1.wav");
+		}
+	}
+	else if (id == HIT_SOLO || id == HIT_PREMADE) {
+		int grid[QWL_MODES];
+		if (qstate == Q_IDLE && premade != (id == HIT_PREMADE)) {
+			premade = (id == HIT_PREMADE);
+			GridModes(grid);
+			mode_sel = grid[0];
+			S_LocalSound("misc/menu1.wav");
+		}
+	}
+	else if (id == HIT_PRIMARY) Queue_Primary();
+	else return false;
+	return true;
+}
+
+static qbool Play_Key(int key, wchar unichar)
+{
+	int grid[QWL_MODES], n, i, cur = 0;
+	switch (key) {
+		case K_LEFTARROW:
+		case K_RIGHTARROW:
+			if (qstate != Q_IDLE) return true;
+			n = GridModes(grid);
+			for (i = 0; i < n; i++) if (grid[i] == mode_sel) cur = i;
+			mode_sel = grid[(cur + (key == K_RIGHTARROW ? 1 : n - 1)) % n];
+			return true;
+		case '1': case '2': case '3': case '4': case '5': case '6':
+			n = GridModes(grid);
+			if (qstate == Q_IDLE && key - '1' < n) mode_sel = grid[key - '1'];
+			return true;
+		case K_ENTER:
+		case K_SPACE:
+			Queue_Primary();
+			return true;
+		case K_BACKSPACE:
+			if (qstate == Q_SEARCHING || qstate == Q_FOUND) Queue_Set(Q_IDLE);
+			return true;
+		default:
+			return false;
+	}
+}
+
+// qwl_mock idle|search|found|ready|connecting — force a queue state
+static qbool Play_Command(const char *name)
+{
+	const char *a = Cmd_Argc() > 1 ? Cmd_Argv(1) : "";
+	if (strcmp(name, "qwl_mock")) return false;
+	if (!strcmp(a, "idle")) Queue_Set(Q_IDLE);
+	else if (!strcmp(a, "search")) Queue_Set(Q_SEARCHING);
+	else if (!strcmp(a, "found")) Queue_Set(Q_FOUND);
+	else if (!strcmp(a, "ready")) Queue_Set(Q_READY);
+	else if (!strcmp(a, "connecting")) Queue_Set(Q_CONNECTING);
+	else Com_Printf("qwl_mock <idle|search|found|ready|connecting>\n");
+	return true;
+}
+
+static void Play_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, mode_sel);
+	PERSIST(p, premade);
+	PERSIST(p, qstate);
+	PERSIST(p, qstamp);
+}
+
+const qwl_page_t page_play = { .draw = Draw_Play, .click = Play_Click, .key = Play_Key, .command = Play_Command, .persist = Play_Persist };

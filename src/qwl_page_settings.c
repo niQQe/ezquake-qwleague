@@ -4,20 +4,29 @@ QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_STAB0 = QWL_HITS_SETTINGS, HIT_STAB6 = HIT_STAB0 + 6,   // categories
+	HIT_SROW0, HIT_SROW_LAST = HIT_SROW0 + 47,                 // rows on screen
+	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + 47,                 // their "previous" arrows
+	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + 47,                 // "next" arrows, switches, RUN
+	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + 47,           // slider tracks
+	HIT_SADV, HIT_SBACK, HIT_SRESET
+};
+
 #define SET_TABS     7
-int      set_tab = 0;
-int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
+static int      set_tab = 0;
+static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
 static int      set_binding = -1;  // waiting for a key for this bind row
-int      set_editing = -1;  // string row being typed into
+static int      set_editing = -1;  // string row being typed into
 static CEditBox set_edit;
 static float    set_scroll = 0, set_scroll_to = 0, set_scroll_max = 0;
 static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static float    stab_x = -1, stab_w = 0;
-qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
-int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
+static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
 static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
 
-settings_page *SetPage(int t, const char **name)
+static settings_page *SetPage(int t, const char **name)
 {
 	settings_page *p = Menu_Options_Page(t, name);
 	return p ? p : Menu_Options_Page(0, name);
@@ -39,7 +48,7 @@ static float SetRowHeight(setting *s)
 	return s->type == stt_separator ? 52 : s->type == stt_blank ? 10 : 40;
 }
 
-void Settings_Tab(int t)
+static void Settings_Tab(int t)
 {
 	settings_page *p;
 	int i;
@@ -68,7 +77,7 @@ void Settings_Close(void)
 	S_LocalSound("misc/menu3.wav");
 }
 
-void Settings_EditCommit(void)
+static void Settings_EditCommit(void)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	if (set_editing >= 0 && set_editing < p->count && p->settings[set_editing].cvar) {
@@ -78,7 +87,7 @@ void Settings_EditCommit(void)
 }
 
 // Enter / click on a row: the row's main action.
-void Settings_Activate(int idx)
+static void Settings_Activate(int idx)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s;
@@ -116,7 +125,7 @@ static void Settings_MoveSel(int dir)
 }
 
 // Keys while the settings page is up; true when used.
-qbool QSet_Key(int key, wchar unichar)
+static qbool QSet_Key(int key, wchar unichar)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s = (set_sel >= 0 && set_sel < p->count) ? &p->settings[set_sel] : NULL;
@@ -166,7 +175,7 @@ qbool QSet_Key(int key, wchar unichar)
 }
 
 // A slider row's track was clicked at canvas x.
-void Settings_SliderAt(int slot)
+static void Settings_SliderAt(int slot)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s = &p->settings[set_row_idx[slot]];
@@ -347,7 +356,7 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 	}
 }
 
-void Draw_Settings(float dt)
+static void Draw_Settings(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), e, old;
 	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - 37 - 22);
@@ -475,3 +484,47 @@ void Draw_Settings(float dt)
 		PopAlpha(old);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Settings_Click(int id)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	if (id >= HIT_STAB0 && id <= HIT_STAB6) Settings_Tab(id - HIT_STAB0);
+	else if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
+		int idx = set_row_idx[id - HIT_SROW0];
+		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
+		if (p->settings[idx].type == stt_bind || p->settings[idx].type == stt_string) Settings_Activate(idx);
+		else set_sel = idx;
+	}
+	else if ((id >= HIT_SDEC0 && id <= HIT_SDEC_LAST) || (id >= HIT_SINC0 && id <= HIT_SINC_LAST)) {
+		qbool inc = id >= HIT_SINC0;
+		set_sel = set_row_idx[id - (inc ? HIT_SINC0 : HIT_SDEC0)];
+		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
+		S_LocalSound("misc/menu1.wav");
+	}
+	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
+	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SBACK) Settings_Close();
+	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); S_LocalSound("misc/menu1.wav"); }
+	else return false;
+	return true;
+}
+
+// sliders follow the pointer while the button is held
+static void Settings_Mouse(const mouse_state_t *ms)
+{
+	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) {
+		set_sel = set_row_idx[UI_Hover() - HIT_SSLIDE0];
+		Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
+	}
+}
+
+static void Settings_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, set_tab);
+	PERSIST(p, set_return);
+}
+
+const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist };

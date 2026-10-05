@@ -4,20 +4,28 @@ QWLeague screen — CLANS: directory and clan page.
 
 #include "qwl_menu.h"
 
-int    clan_mode = 0;             // 0 4on4, 1 2on2
-char   clan_region[4] = "";       // country filter, "" = all
+enum {
+	HIT_CLAN0 = QWL_HITS_CLANS, HIT_CLAN_LAST = HIT_CLAN0 + 39,   // clan cards on screen
+	HIT_CMODE0, HIT_CMODE1, HIT_CMINE, HIT_CBACK,
+	HIT_CREGION0, HIT_CREGION_LAST = HIT_CREGION0 + 16,
+	HIT_CTAB0, HIT_CTAB4 = HIT_CTAB0 + 4,
+	HIT_CMEMBER0, HIT_CMEMBER_LAST = HIT_CMEMBER0 + 11
+};
+
+static int    clan_mode = 0;             // 0 4on4, 1 2on2
+static char   clan_region[4] = "";       // country filter, "" = all
 int    clan_view = 0;             // 0 directory, 1 a clan
-qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
+static qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
 double clan_open_t0 = -10, clan_list_t0 = -10;
 static qwl_rect_t clan_from;             // the opened card's tag tile, for the flight
-float  clan_scroll = 0, clan_scroll_to = 0, clan_scroll_max = 0;
+static float  clan_scroll = 0, clan_scroll_to = 0, clan_scroll_max = 0;
 static float  ctab_x = -1, ctab_w = 0;
-int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
-char   clan_member_hit[QWL_CLAN_MEMBERS][40];
+static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
+static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
 static float  clan_hover_k[QWL_CLANS_MAX];
-qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's tag tile was drawn (the flight starts there)
-qwl_rect_t clan_mine_tag;
-qwl_clans_t clan_list_cache;      // last directory snapshot (for clicks)
+static qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's tag tile was drawn (the flight starts there)
+static qwl_rect_t clan_mine_tag;
+static qwl_clans_t clan_list_cache;      // last directory snapshot (for clicks)
 
 static const char *ClanModeId(void) { return clan_mode ? "2on2" : "4on4"; }
 
@@ -27,7 +35,7 @@ static float ClanClock(double t0)
 	return qwl_autoshot.integer ? 10.0f : (float)(curtime - t0);
 }
 
-void Clans_Mode(int m)
+static void Clans_Mode(int m)
 {
 	m = m ? 1 : 0;
 	if (m == clan_mode) return;
@@ -38,7 +46,7 @@ void Clans_Mode(int m)
 	S_LocalSound("misc/menu1.wav");
 }
 
-void Clans_Open(int idx, qwl_rect_t from)
+static void Clans_Open(int idx, qwl_rect_t from)
 {
 	if (idx < 0 || idx >= clan_list_cache.count) return;
 	clan_open = clan_list_cache.clans[idx];
@@ -49,7 +57,7 @@ void Clans_Open(int idx, qwl_rect_t from)
 	S_LocalSound("misc/menu2.wav");
 }
 
-void Clans_Back(void)
+static void Clans_Back(void)
 {
 	clan_view = 0;
 	clan_list_t0 = curtime;
@@ -57,7 +65,7 @@ void Clans_Back(void)
 	S_LocalSound("misc/menu3.wav");
 }
 
-qbool ClanHasMe(const qwl_clan_t *c, const char *me)
+static qbool ClanHasMe(const qwl_clan_t *c, const char *me)
 {
 	int i;
 	for (i = 0; i < c->brief_count; i++) if (!strcasecmp(c->brief[i].username, me)) return true;
@@ -500,8 +508,91 @@ static void Draw_ClanPage(float dt)
 	}
 }
 
-void Draw_Clans(float dt)
+static void Draw_Clans(float dt)
 {
 	if (clan_view) Draw_ClanPage(dt);
 	else Draw_ClanDirectory(dt);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static void Clans_Enter(void)
+{
+	clan_view = 0;
+	clan_scroll = clan_scroll_to = 0;
+}
+
+// CLANS in the nav while on a clan: back to the directory.
+static qbool Clans_Nav(void)
+{
+	if (tab != TAB_CLANS || !clan_view) return false;
+	Clans_Back();
+	return true;
+}
+
+static qbool Clans_Click(int id)
+{
+	if (id >= HIT_CLAN0 && id <= HIT_CLAN_LAST) Clans_Open(clan_hit[id - HIT_CLAN0], clan_hit_tag[id - HIT_CLAN0]);
+	else if (id == HIT_CMODE0 || id == HIT_CMODE1) Clans_Mode(id - HIT_CMODE0);
+	else if (id == HIT_CMINE) {
+		qwl_me_t me = QWL_API_Me();
+		int i;
+		for (i = 0; i < clan_list_cache.count; i++) {
+			if (ClanHasMe(&clan_list_cache.clans[i], me.username)) { Clans_Open(i, clan_mine_tag); break; }
+		}
+	}
+	else if (id == HIT_CBACK) Clans_Back();
+	else if (id >= HIT_CREGION0 && id <= HIT_CREGION_LAST) {
+		int k = id - HIT_CREGION0 - 1;
+		strlcpy(clan_region, k < 0 ? "" : clan_list_cache.country[k], sizeof(clan_region));
+		clan_scroll = clan_scroll_to = 0;
+		clan_list_t0 = curtime;
+		S_LocalSound("misc/menu1.wav");
+	}
+	else if (id >= HIT_CTAB0 && id <= HIT_CTAB4) { QWL_API_OpenSite(va("/clans/%s/%s", clan_open.mode, clan_open.slug)); S_LocalSound("misc/menu1.wav"); }
+	else if (id >= HIT_CMEMBER0 && id <= HIT_CMEMBER_LAST) Profile_Open(clan_member_hit[id - HIT_CMEMBER0]);
+	else return false;
+	return true;
+}
+
+static qbool Clans_Key(int key, wchar unichar)
+{
+	if ((key == K_ESCAPE || key == K_BACKSPACE) && clan_view) { Clans_Back(); return true; }   // a clan backs out to the directory first
+	if ((key == K_LEFTARROW || key == K_RIGHTARROW) && !clan_view) { Clans_Mode(key == K_RIGHTARROW ? 1 : 0); return true; }
+	return false;
+}
+
+static void Clans_Scroll(float units)
+{
+	clan_scroll_to = Scroll_By(clan_scroll_to, units, clan_scroll_max);
+}
+
+static void Clans_Hover(int id)
+{
+	if (id >= HIT_CMEMBER0 && id <= HIT_CMEMBER_LAST) Prefetch_Player(clan_member_hit[id - HIT_CMEMBER0]);
+}
+
+static void Clans_Prefetch(void)
+{
+	static qwl_clans_t c;
+	QWL_API_Clans(ClanModeId(), &c);
+}
+
+// qwl_clan <n>: the directory's n-th clan
+static qbool Clans_Command(const char *name)
+{
+	if (strcmp(name, "qwl_clan")) return false;
+	if (tab != TAB_CLANS) Page_Go(TAB_CLANS);
+	if (Cmd_Argc() > 1 && clan_list_cache.count) Clans_Open(atoi(Cmd_Argv(1)), Rect(0, 0, 0, 0));
+	return true;
+}
+
+static void Clans_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, clan_mode);
+}
+
+const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
+                                .scroll = Clans_Scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,
+                                .persist = Clans_Persist };

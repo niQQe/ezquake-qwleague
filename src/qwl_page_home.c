@@ -4,6 +4,13 @@ QWLeague screen — HOME: the promo carousel, featured, shop row, upcoming.
 
 #include "qwl_menu.h"
 
+enum {
+	HIT_PROMO0 = QWL_HITS_HOME, HIT_PROMO5 = HIT_PROMO0 + 5,
+	HIT_CTA_SHOP, HIT_CTA_PLAY, HIT_SHOP_ALL,
+	HIT_SHOPTILE0, HIT_SHOPTILE3 = HIT_SHOPTILE0 + 3,
+	HIT_UPC_ALL, HIT_UPC_T0, HIT_UPC_T1, HIT_UPC_M0, HIT_UPC_M6 = HIT_UPC_M0 + 6
+};
+
 // Backgrounds are land-hero-<index> (tools/qwl_assets.py: one abstract
 // background per slide's purpose).
 const qwl_promo_t promos[] = {
@@ -29,12 +36,12 @@ const qwl_promo_t promos[] = {
 #define QWL_PROMOS ((int)(sizeof(promos) / sizeof(promos[0])))
 #define PROMO_SECS 8.0
 
-int    promo_sel = 0;
-double promo_t0 = 0;        // when the current slide came up
+static int    promo_sel = 0;
+static double promo_t0 = 0;        // when the current slide came up
 static float  pip_w[8];            // eased carousel-pip widths
-int    promo_prev = 0;
+static int    promo_prev = 0;
 
-void Promo_Select(int i)
+static void Promo_Select(int i)
 {
 	i = ((i % QWL_PROMOS) + QWL_PROMOS) % QWL_PROMOS;
 	if (i == promo_sel) return;
@@ -506,7 +513,7 @@ a featured panel (the shop carousel) and a shop row in a wide left column,
 patch notes in a column on the right. Everything sits in rounded panels on
 the page ground; nothing is stacked full-width.
 */
-void Draw_Home(float dt)
+static void Draw_Home(float dt)
 {
 	float m = max(48.0f, CW * 0.05f);
 	qwl_rect_t page = Rect(m, BAR_H + 36, CW - 2 * m, CH - BAR_H - 36 - 37 - 28);
@@ -518,3 +525,40 @@ void Draw_Home(float dt)
 	Draw_ShopRow(shop);
 	Draw_Upcoming(right);
 }
+
+// ---------------------------------------------------------------------------
+// the page
+
+static qbool Home_Click(int id)
+{
+	if (id >= HIT_PROMO0 && id <= HIT_PROMO5) { Promo_Select(id - HIT_PROMO0); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_CTA_SHOP) {
+		// the slide's own call to action
+		const qwl_promo_t *p = &promos[promo_sel];
+		if (p->cta_kind == CTA_SITE) QWL_API_OpenSite(p->cta_path);
+		else Page_Go((p->cta_kind == CTA_LADDER) ? TAB_LADDER : TAB_SHOP);
+		S_LocalSound("misc/menu2.wav");
+	}
+	else if (id == HIT_CTA_PLAY) { Page_Go(TAB_PLAY); S_LocalSound("misc/menu2.wav"); }
+	else if (id == HIT_SHOP_ALL || (id >= HIT_SHOPTILE0 && id <= HIT_SHOPTILE3)) { Page_Go(TAB_SHOP); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_UPC_T0 || id == HIT_UPC_T1) { QWL_API_OpenSite("/tournaments"); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_UPC_ALL || (id >= HIT_UPC_M0 && id <= HIT_UPC_M6)) { QWL_API_OpenSite("/schedule"); S_LocalSound("misc/menu1.wav"); }
+	else return false;
+	return true;
+}
+
+static qbool Home_Key(int key, wchar unichar)
+{
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Promo_Select(promo_sel + (key == K_RIGHTARROW ? 1 : -1)); return true; }
+	if (key == K_ENTER || key == K_SPACE) return Home_Click(HIT_CTA_SHOP);
+	return false;
+}
+
+static void Home_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, promo_sel);
+	PERSIST(p, promo_prev);
+	PERSIST(p, promo_t0);
+}
+
+const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .key = Home_Key, .persist = Home_Persist };

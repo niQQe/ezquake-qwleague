@@ -4,7 +4,16 @@ QWLeague screen — CLIPS: clip cards, the Clips page, the replay hand-off modal
 
 #include "qwl_menu.h"
 
-qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
+enum {
+	HIT_CLIP0 = QWL_HITS_CLIPS, HIT_CLIP_LAST = HIT_CLIP0 + 23,   // clip cards (play)
+	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23,           // ... who cut it
+	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
+	HIT_CLPLAY, HIT_CLSORT0, HIT_CLSORT2 = HIT_CLSORT0 + 2,
+	HIT_CLMODE0, HIT_CLMODE7 = HIT_CLMODE0 + 7, HIT_CLFIND,
+	HIT_CLIPCANCEL
+};
+
+static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
 static float      clip_hover_k[CLIP_HITS];
 
 // The map's art for a clip; round = every corner rounded (else the top two).
@@ -168,15 +177,15 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 
 // ---- the Clips page (frontend /clips) ---------------------------------------
 
-int    clips_sort = 0;           // newest, most watched, most reactions
-int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids index
+static int    clips_sort = 0;           // newest, most watched, most reactions
+static int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids index
 static double clips_t0 = -10;           // the list re-enters from here
-float  clips_scroll = 0, clips_scroll_to = 0, clips_scroll_max = 0;
+static float  clips_scroll = 0, clips_scroll_to = 0, clips_scroll_max = 0;
 static float  csort_x = -1, csort_w = 0;
 static const char *clips_sort_ids[3] = { "new", "top", "reactions" };
 static const char *clips_sort_labels[3] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
 
-void Clips_Filter(int sort, int mode)
+static void Clips_Filter(int sort, int mode)
 {
 	if (sort == clips_sort && mode == clips_mode) return;
 	clips_sort = sort;
@@ -254,7 +263,7 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	PopAlpha(old);
 }
 
-void Draw_Clips(float dt)
+static void Draw_Clips(float dt)
 {
 	static qwl_clips_t snap;
 	qwl_clips_t *L = &snap;
@@ -429,3 +438,83 @@ void Draw_ClipModal(void)
 void Menu_QWLeague_DrawOverlay(void)
 {
 }
+
+// ---------------------------------------------------------------------------
+// clip cards and the hand-off modal, on whichever page shows them
+
+qbool Clips_Click(int id)
+{
+	if (id >= HIT_CLIP0 && id <= HIT_CLIP_LAST) {
+		if (clip_hit[id - HIT_CLIP0].has_demo) { QWL_Clip_Play(&clip_hit[id - HIT_CLIP0]); S_LocalSound("misc/menu2.wav"); }
+	}
+	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); S_LocalSound("misc/menu2.wav"); }
+	else if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Profile_Open(clip_hit[id - HIT_CLIPOWN0].owner);
+	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Profile_Open(clip_hit[id - HIT_CLIPPOV0].perspective_user);
+	else if (id == HIT_CLIPCANCEL) {
+		if (QWL_Clip_Status().state == QWL_CLIP_FAILED) QWL_Clip_Dismiss();
+		else QWL_Clip_Cancel();
+		S_LocalSound("misc/menu3.wav");
+	}
+	else return false;
+	return true;
+}
+
+qbool Clips_ModalKey(int key)
+{
+	qwl_clip_state_t cs = QWL_Clip_Status().state;
+	if (cs != QWL_CLIP_RESOLVING && cs != QWL_CLIP_DOWNLOADING && cs != QWL_CLIP_STARTING && cs != QWL_CLIP_FAILED) return false;
+	if (key == K_ESCAPE || key == K_BACKSPACE || (cs == QWL_CLIP_FAILED && key == K_ENTER)) Clips_Click(HIT_CLIPCANCEL);
+	return true;
+}
+
+void Clips_Hover(int id)
+{
+	if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Prefetch_Player(clip_hit[id - HIT_CLIPOWN0].owner);
+	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Prefetch_Player(clip_hit[id - HIT_CLIPPOV0].perspective_user);
+}
+
+// ---------------------------------------------------------------------------
+// the page
+
+static void Clips_Enter(void)
+{
+	clips_scroll = clips_scroll_to = 0;
+}
+
+static qbool Clips_PageClick(int id)
+{
+	if (id >= HIT_CLSORT0 && id <= HIT_CLSORT2) Clips_Filter(id - HIT_CLSORT0, clips_mode);
+	else if (id >= HIT_CLMODE0 && id <= HIT_CLMODE7) Clips_Filter(clips_sort, id - HIT_CLMODE0);
+	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); S_LocalSound("misc/menu1.wav"); }
+	else return false;
+	return true;
+}
+
+static qbool Clips_Key(int key, wchar unichar)
+{
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
+		Clips_Filter(clips_sort, (clips_mode + (key == K_RIGHTARROW ? 1 : QWL_PROFILE_MODES)) % (QWL_PROFILE_MODES + 1));
+		return true;
+	}
+	return false;
+}
+
+static void Clips_Scroll(float units)
+{
+	clips_scroll_to = Scroll_By(clips_scroll_to, units, clips_scroll_max);
+}
+
+static void Clips_Prefetch(void)
+{
+	static qwl_clips_t c;
+	QWL_API_Clips(NULL, "new", "", &c);
+}
+
+static void Clips_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, clips_sort);
+	PERSIST(p, clips_mode);
+}
+
+const qwl_page_t page_clips = { .draw = Draw_Clips, .enter = Clips_Enter, .click = Clips_PageClick, .key = Clips_Key,
+                                .scroll = Clips_Scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist };
