@@ -1,0 +1,366 @@
+/*
+QWLeague screen — shared helpers: easing, alpha, formatting, tiers, flags, panel titles, QW colours, player looks.
+*/
+
+#include "qwl_menu.h"
+
+#define COL_SURFACE_HI    QWL_RGB(0x1b1b22, 255)
+#define COL_TIER_SILVER   QWL_RGB(QWL_HEX_TIER_SILVER, 255)
+#define COL_TIER_PLAT     QWL_RGB(QWL_HEX_TIER_PLATINUM, 255)
+
+const qwl_mode_t qwl_mock_modes[] = {
+	{ "1on1",   "1on1",      "The classic duel - Bo3",                 "tile-1on1",   1, false, 1834, 12, 0 },
+	{ "aim",    "Aim",       "dmm4 duel - 3-minute maps - Bo3",        "tile-aim",    1, false, 1790, 21, 0 },
+	{ "2on2",   "2on2",      "Auto-filled duos - Bo3",                 "tile-2on2",   2, false, 1710, 40, 0 },
+	{ "4on4",   "4on4",      "Auto-filled teams - Bo3",                "tile-4on4",   4, false, 1655, 77, 0 },
+	{ "4on4x",  "4on4 X",    "Auto-filled teams - custom maps - Bo3",  "tile-4on4x",  4, false, 1640, 80, 0 },
+	{ "2on2at", "2on2 Team", "Arranged team duos - Bo3",               "tile-2on2at", 2, true,  1690, 31, 0 },
+	{ "4on4at", "4on4 Team", "Arranged team warfare - Bo3",            "tile-4on4at", 4, true,  1702, 18, 0 },
+};
+
+const qwl_mock_lrow_t qwl_mock_ladder[] = {
+	{  1, "vortex",   2104, +12 }, {  2, "raket",    2071,  -4 }, {  3, "nyx",      2038,  +8 },
+	{  4, "zeal",     1990,   0 }, {  5, "tempest",  1962, +15 }, {  6, "bogo",     1941,  -9 },
+	{  7, "milton",   1917,  +3 }, {  8, "grim",     1902,  -6 }, {  9, "sassa",    1880, +11 },
+	{ 10, "dev",      1871,  +2 }, { 11, "kaos",     1851,  -1 }, { 12, "niQQe",    1834, +17 },
+	{ 13, "pyre",     1829,  -3 }, { 14, "lurker",   1811,  +6 }, { 15, "hazard",   1798,  -8 },
+	{ 16, "gizmo",    1790,  +4 }, { 17, "quark",    1777,   0 }, { 18, "slide",    1765,  +9 },
+	{ 19, "ember",    1750,  -2 }, { 20, "rook",     1742,  +1 }, { 21, "wisp",     1730,  -5 },
+	{ 22, "tango",    1721,  +7 }, { 23, "orbit",    1708,  -3 }, { 24, "flux",     1699,  +2 },
+	{ 25, "tarn",     1688,  -6 },
+};
+#define QWL_LADDER 25
+#define QWL_ME_RANK 12
+
+
+
+qwl_seed_t seeds[SEEDS];
+static int seed_next;
+int Seed_Find(const char *name)
+{
+	int i;
+	for (i = 0; i < SEEDS; i++) if (seeds[i].name[0] && !strcasecmp(seeds[i].name, name)) return i;
+	return -1;
+}
+// NULL keeps what's known (a report knows avatar and frame, not the cover).
+void Seed_Player(const char *name, const char *avatar, const char *cover, const char *frame)
+{
+	int i;
+	if (!name || !name[0]) return;
+	if ((i = Seed_Find(name)) < 0) {
+		i = seed_next;
+		seed_next = (seed_next + 1) % SEEDS;
+		memset(&seeds[i], 0, sizeof(seeds[i]));
+		strlcpy(seeds[i].name, name, sizeof(seeds[i].name));
+	}
+	if (avatar) strlcpy(seeds[i].avatar, avatar, sizeof(seeds[i].avatar));
+	if (cover) strlcpy(seeds[i].cover, cover, sizeof(seeds[i].cover));
+	if (frame) strlcpy(seeds[i].frame, frame, sizeof(seeds[i].frame));
+}
+
+void Region(int id, float x, float y, float w, float h) { UI_Region(id, Rect(x, y, w, h)); }
+void Fill(float x, float y, float w, float h, color_t c) { UI_Fill(Rect(x, y, w, h), c); }
+void HLine(float x, float y, float w, color_t c) { UI_HLine(x, y, w, c); }
+void DrawPic(float x, float y, float w, float h, const char *name, float alpha) { UI_Pic(Rect(x, y, w, h), name, alpha); }
+void NineSlice(float x, float y, float w, float h, float r, const char *name, float alpha) { UI_NineSlice(Rect(x, y, w, h), r, name, alpha); }
+
+static void TextF(qwl_font_t f, float x, float y, float px, float track, const char *str, color_t c,
+                  text_alignment_t align, float right_x)
+{
+	qwl_text_t t = TS(f, px, track, c);
+	float w = UI_TextWidth(t, str);
+	if (align == text_align_center) x += ((right_x - x) - w) / 2;
+	else if (align == text_align_right) x = right_x - w;
+	UI_TextAt(x, y + (f == F_DISPLAY ? QWL_DISPLAY_CAP_TOP : QWL_FONT_CAP_TOP) * px, t, str);
+}
+void Text(float x, float y, float px, const char *str, color_t c, text_alignment_t align, float right_x)
+{
+	TextF(F_BODY, x, y, px, 0, str, c, align, right_x);
+}
+float TextWidth(float px, const char *str) { return UI_TextWidth(TBody(px, 0), str); }
+void Display(float x, float y, float px, float track, const char *str, color_t c, text_alignment_t align, float right_x)
+{
+	TextF(F_DISPLAY, x, y, px, track, str, c, align, right_x);
+}
+float DisplayWidth(float px, float track, const char *str) { return UI_TextWidth(TS(F_DISPLAY, px, track, 0), str); }
+
+const char *FmtDelta(int d)
+{
+	return d > 0 ? va("+%d", d) : d < 0 ? va("%d", d) : "0";
+}
+
+const char *FmtClock(double secs)
+{
+	int t = (int)secs;
+	if (t < 0) t = 0;
+	return va("%d:%02d", t / 60, t % 60);
+}
+
+const qwl_tier_def_t tiers[] = {
+	{ TIER_GRANDMASTER, 0x7fffffff, "challenger", "ETERNAL",  0x7ef0ff },
+	{ TIER_GRANDMASTER, 1850, "grandmaster", "GRANDMASTER", 0xee1133 },
+	{ TIER_MASTER,      1750, "master",      "MASTER",      0xa855f7 },
+	{ TIER_DIAMOND,     1650, "diamond",     "DIAMOND",     0x5c8cff },
+	{ TIER_PLATINUM,    1550, "platinum",    "PLATINUM",    0x58e5d4 },
+	{ TIER_GOLD,        1400, "gold",        "GOLD",        0xf5b400 },
+	{ TIER_SILVER,      1250, "silver",      "SILVER",      0xc8cbd0 },
+	{ TIER_BRONZE,         0, "bronze",      "BRONZE",      0xc1763d },
+};
+// qwl_tier_preview (dev / showcase): a tier other than the account's
+// ("diamond", "master", "grandmaster", "challenger", ...). Empty = the real one.
+
+int TierFor(int elo)
+{
+	int i;
+	if (qwl_tier_preview.string[0]) {
+		for (i = 0; i < (int)(sizeof(tiers) / sizeof(tiers[0])); i++) {
+			if (!strcasecmp(qwl_tier_preview.string, tiers[i].name)) return i;
+		}
+	}
+	for (i = 0; i < (int)(sizeof(tiers) / sizeof(tiers[0])); i++) {
+		if (elo >= tiers[i].min) return i;
+	}
+	return (int)(sizeof(tiers) / sizeof(tiers[0])) - 1;
+}
+
+
+static const qwl_look_t looks[] = {
+	{ "diamond",     14, 4.4f, 0.62f, 0.055f, 0.18f, 3.0f },
+	{ "master",      17, 4.0f, 0.70f, 0.070f, 0.21f, 2.6f },
+	{ "grandmaster", 20, 3.5f, 0.78f, 0.085f, 0.24f, 2.2f },
+	{ "challenger",  24, 3.0f, 0.88f, 0.100f, 0.28f, 1.8f },
+};
+
+const qwl_look_t *LookFor(const char *tier)
+{
+	int i;
+	for (i = 0; i < (int)(sizeof(looks) / sizeof(looks[0])); i++) {
+		if (!strcmp(looks[i].tier, tier)) return &looks[i];
+	}
+	return NULL; // Platinum and below: plain medallion
+}
+
+// cheap stable hash -> [0, 1)
+float Hash01(int n)
+{
+	unsigned int x = (unsigned int)n * 2654435761u;
+	x ^= x >> 15; x *= 2246822519u; x ^= x >> 13;
+	return (x & 0xffffff) / (float)0x1000000;
+}
+
+void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
+{
+	const char *name = tiers[ti].name;
+	const qwl_look_t *L = aura ? LookFor(name) : NULL;
+	float cx = r.x + r.w / 2, cy = r.y + r.h / 2, sz = r.w;
+	double t = curtime;
+	int i;
+
+	if (L) {
+		float breathe = 0.75f + 0.25f * (float)sin(t * 1.6);
+		// toned down: a soft breathing halo and a slow ray fan, both quiet
+		UI_Pic(RCentered(r, sz * 1.7f, sz * 1.7f), va("aura-halo-%s", name), min(1.0f, L->bloom * 1.6f * breathe));
+		UI_AnimBlend(RCentered(r, sz * 1.65f, sz * 1.65f), va("aura-rays-%s", name), min(1.0f, L->rays * 3.2f));
+	}
+	UI_Pic(r, va("tier-%s", name), 1.0f);
+	if (!L) {
+		return;
+	}
+	// sheen: one sweep every sheen_gap seconds, masked to the medallion
+	{
+		double cycle = floor(t / L->sheen_gap);
+		UI_Anim(r, va("aura-sheen-%s", name), cycle * L->sheen_gap + 0.4, false, L->sheen_alpha * 0.45f);
+	}
+	// glints: a 4-point flare pops somewhere on the rim every glint_gap seconds
+	{
+		int n = (int)floor(t / L->glint_gap);
+		float ph = (float)((t - n * L->glint_gap) / 0.45);
+		if (ph < 1.0f) {
+			float ang = Hash01(n) * 6.2832f, rad = sz * 0.40f;
+			float g = sz * 0.55f * (float)sin(ph * M_PI);
+			UI_Pic(Rect(cx + cos(ang) * rad - g / 2, cy + sin(ang) * rad - g / 2, g, g), "glint", 0.95f);
+		}
+	}
+	// motes: sparks drifting up and out of the medallion
+	for (i = 0; i < L->motes / 2; i++) {
+		float life = 2.2f + 1.2f * Hash01(i * 7 + 1);
+		float u = (float)fmod(t / life + Hash01(i * 13 + 5), 1.0);
+		float ang = Hash01(i * 31 + 3) * 6.2832f;
+		float rad = sz * (0.28f + 0.55f * u);
+		float x = cx + (float)cos(ang) * rad, y = cy + (float)sin(ang) * rad * 0.6f - u * sz * 0.7f;
+		float m = sz * (0.11f - 0.05f * u);
+		UI_Pic(Rect(x - m / 2, y - m / 2, m, m), va("mote-%s", name), 0.6f * (float)sin(u * M_PI));
+	}
+}
+
+const char *FmtThousands(int n)
+{
+	static char buf[16];
+	if (n >= 1000) snprintf(buf, sizeof(buf), "%d,%03d", n / 1000, n % 1000);
+	else snprintf(buf, sizeof(buf), "%d", n);
+	return buf;
+}
+
+// Tier by points, ignoring qwl_tier_preview (other players' rows).
+int TierByElo(int elo)
+{
+	int i;
+	for (i = 1; i < (int)(sizeof(tiers) / sizeof(tiers[0])); i++) {
+		if (elo >= tiers[i].min) return i;
+	}
+	return (int)(sizeof(tiers) / sizeof(tiers[0])) - 1;
+}
+float Clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+float EaseInCubic(float t) { return t * t * t; }
+float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
+float EaseInOutCubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float)pow(-2 * t + 2, 3) / 2; }
+// The same for the page's frame (header, mode tabs): it runs off the page's
+// arrival only, so switching modes leaves it standing still.
+float HeaderIn(int i, float step, float dur)
+{
+	return EaseOutQuint(Clamp01((PageClock() - i * step) / dur));
+}
+float PushAlpha(float a) { return Draw_MultiplyOverallAlpha(a); }
+void  PopAlpha(float old) { Draw_SetOverallAlpha(old); }
+static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie" };
+// A small flag (or the country code when we have no art); returns its width.
+float Draw_Flag(float x, float cy, const char *cc)
+{
+	char lc[4] = { 0 };
+	int i;
+	if (!cc || !cc[0]) return 0;
+	for (i = 0; i < 2 && cc[i]; i++) lc[i] = (char)tolower((unsigned char)cc[i]);
+	for (i = 0; i < (int)(sizeof(known_flags) / sizeof(known_flags[0])); i++) {
+		if (!strcmp(lc, known_flags[i])) {
+			UI_Pic(Rect(x, cy - 5.5f, 17.6f, 11), va("flag-%s", lc), 1.0f);
+			return 17.6f;
+		}
+	}
+	{
+		qwl_text_t t = TLabel(7, COL_FG_DIM);
+		float w = UI_TextWidth(t, UI_Upper(cc)) + 8;
+		UI_NineSlice(Rect(x, cy - 6, w, 12), 3, "rr-surface-3", 1.0f);
+		UI_TextBox(Rect(x, cy - 6, w, 12), t, HA_CENTER, VA_MIDDLE, UI_Upper(cc));
+		return w;
+	}
+}
+const char *FmtDate(double when, const char *fmt)
+{
+	static char buf[4][32];
+	static int slot;
+	time_t t = (time_t)when;
+	struct tm *tm = localtime(&t);
+	char *out = buf[slot = (slot + 1) & 3];
+	if (!tm || !strftime(out, sizeof(buf[0]), fmt, tm)) out[0] = '\0';
+	return UI_Upper(out);
+}
+// A heading with the accent tick before it (the web's Panel / SectionTitle).
+void Draw_PanelTitle(float x, float y, const char *str)
+{
+	qwl_text_t t = TLabel(WP(14), COL_WHITE);
+	t.track = 0.25f;
+	UI_Fill(Rect(x, y - 1, WP(3), UI_CapHeight(t) + 2), COL_ACCENT);
+	UI_TextAt(x + WP(13), y, t, str);
+}
+// "SEE MORE STATS ->" style link, right-aligned at (right, cap y).
+void Draw_PanelLink(float right, float y, const char *str, int id)
+{
+	qwl_text_t t = TLabel(WP(10), UI_Hover() == id ? COL_ACCENT_HOT : COL_ACCENT);
+	float w;
+	t.track = 0.25f;
+	w = UI_TextWidth(t, str);
+	UI_TextAt(right - w - WP(16), y, t, str);
+	UI_Pic(Rect(right - WP(10), y + UI_CapHeight(t) / 2 - WP(5), WP(10), WP(10)), "icon-chevron", 0.9f);
+	UI_Region(id, Rect(right - w - WP(24), y - WP(8), w + WP(24), UI_CapHeight(t) + WP(16)));
+}
+// The web's ratingTier colours for a QWLR figure.
+color_t QwlrColor(float r) { return UI_QwlrColor(r); }
+color_t WinrateColor(int wr)
+{
+	return wr >= 60 ? COL_WIN : wr >= 50 ? QWL_RGB(0x86efac, 255) : wr >= 40 ? COL_FG_2 : COL_LOSS;
+}
+// A heading set inside a panel: accent tick, title, a hint on the right, a rule.
+void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
+{
+	Draw_PanelTitle(r.x + WP(20), r.y + WP(20), title);
+	if (hint && hint[0]) {
+		qwl_text_t h = TLabel(WP(8.5f), COL_FG_FAINT);
+		h.track = 0.3f;
+		UI_TextBox(Rect(r.x, r.y + WP(22), r.w - WP(20), 0), h, HA_RIGHT, VA_TOP, hint);
+	}
+	UI_Fill(Rect(r.x + WP(20), r.y + WP(48), r.w - WP(40), 1), QWL_RGB(0xffffff, 16));
+}
+// A group heading between card grids: diamond, label, a rule fading out.
+void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count)
+{
+	qwl_text_t t = TLabel(WP(11), c);
+	float tx;
+	t.track = 0.25f;
+	UI_PicTint(Rect(x - WP(5), y + UI_CapHeight(t) / 2 - WP(8), WP(16), WP(16)), "diamond", c, 1.0f);
+	tx = x + WP(16) + UI_TextAt(x + WP(16), y, t, label);
+	if (count) tx += WP(10) + UI_TextAt(tx + WP(10), y, TS(F_BODY, WP(11), 0, COL_FG_DIM), count);
+	UI_Fill(Rect(tx + WP(14), y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), QWL_RGB(0xffffff, 18));
+	UI_Fill(Rect(tx + WP(14) + (x + w - tx - WP(14)) * 0.5f, y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), QWL_RGB(0xffffff, 7));
+}
+// A recess with a big figure over a small label (the web's qw-well kpi).
+void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx)
+{
+	qwl_text_t v = TS(F_DISPLAY, vpx, 0.03f, c), l = TLabel(WP(8.5f), COL_FG_2);
+	float ch = UI_CapHeight(v), lh = UI_CapHeight(l), y = r.y + (r.h - ch - WP(12) - lh) / 2;
+	l.track = 0.2f;
+	UI_NineSlice(r, WP(10), "rr-surface", 1.0f);
+	UI_NineSlice(r, WP(10), "rim-border", 0.5f);
+	UI_TextBox(Rect(r.x, y, r.w, 0), v, HA_CENTER, VA_TOP, value);
+	UI_TextBox(Rect(r.x, y + ch + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
+}
+const char *FmtK(int n)
+{
+	return n >= 1000000 ? va("%.1fM", n / 1e6) : n >= 10000 ? va("%.1fk", n / 1e3) : FmtThousands(n);
+}
+// ---------------------------------------------------------------------------
+// drawing — CLANS (frontend /clans, /clans/<mode>/<slug>)
+//
+// The directory: header with live counts, 4ON4 / 2ON2, a sidebar (your clan,
+// regions) and a grid of clan cards in each clan's own colours. Opening one
+// flies its tag tile into the emblem of a hero banner washed in the clan's
+// kit colours; the name, stats and info follow, and the roster is dealt in as
+// the members' own profile cards (cover, frame, portrait) on plates.
+
+// ezQuake's shirt / pants palette (frontend tokens/qwColors.ts): `swatch` is
+// the scoreboard box, `bright` the same hue lifted for accents (16 = black).
+static const unsigned qw_swatch[17] = { 0x7b7b7b, 0x533b1b, 0x4f4f73, 0x373707, 0x470000, 0x5f4707, 0x8f4333, 0x7f533f,
+                                        0x573743, 0x5f333f, 0x6b5747, 0x2f4337, 0x7b6307, 0x2f2f7f, 0xb7330f, 0x8b0000, 0x000000 };
+static const unsigned qw_bright[17] = { 0xb8b8b8, 0xb8833c, 0x7e7eb8, 0xb8b817, 0xb80000, 0xb88a0e, 0xb85642, 0xb8785b,
+                                        0xb8748e, 0xb8637a, 0xb8967a, 0x81b897, 0xb8940a, 0x4444b8, 0xb8330f, 0xb80000, 0x6a6a74 };
+color_t QwBright(int c, int a) { return QWL_RGB(qw_bright[bound(0, c, 16)], a); }
+color_t QwSwatch(int c, int a) { return QWL_RGB(qw_swatch[bound(0, c, 16)], a); }
+// A team tag in QW text (colour brackets, numbers, the red half of the
+// charset, UTF-8 escapes of it) as plain ASCII for our fonts.
+const char *QwPlain(const char *raw)
+{
+	static char out[4][48];
+	static int slot;
+	char *o = out[slot = (slot + 1) & 3];
+	const unsigned char *s = (const unsigned char *)raw;
+	int n = 0;
+	while (*s && n < 46) {
+		unsigned c = *s++;
+		if ((c == 0xC2 || c == 0xC3) && (*s & 0xC0) == 0x80) c = ((c & 0x1F) << 6) | (*s++ & 0x3F);
+		if (c >= 128 && c < 256) c -= 128;
+		if (c == 16) c = '[';
+		else if (c == 17) c = ']';
+		else if (c >= 18 && c <= 27) c = '0' + (c - 18);
+		if (c >= 32 && c < 127) o[n++] = (char)c;
+	}
+	o[n] = '\0';
+	return o;
+}
+const char *CountryName(const char *cc)
+{
+	static const char *map[][2] = { { "SE", "Sweden" }, { "FI", "Finland" }, { "NO", "Norway" }, { "DK", "Denmark" }, { "PL", "Poland" },
+	                                { "RU", "Russia" }, { "NL", "Netherlands" }, { "DE", "Germany" }, { "EU", "Europe" }, { "FR", "France" },
+	                                { "GB", "United Kingdom" }, { "UA", "Ukraine" }, { "BE", "Belgium" }, { "IS", "Iceland" }, { "EE", "Estonia" } };
+	int i;
+	for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++) if (!strcasecmp(map[i][0], cc)) return map[i][1];
+	return cc;
+}

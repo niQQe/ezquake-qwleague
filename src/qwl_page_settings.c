@@ -1,0 +1,477 @@
+/*
+QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
+*/
+
+#include "qwl_menu.h"
+
+#define SET_TABS     7
+int      set_tab = 0;
+int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
+static int      set_binding = -1;  // waiting for a key for this bind row
+int      set_editing = -1;  // string row being typed into
+static CEditBox set_edit;
+static float    set_scroll = 0, set_scroll_to = 0, set_scroll_max = 0;
+static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
+static float    stab_x = -1, stab_w = 0;
+qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
+int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
+
+settings_page *SetPage(int t, const char **name)
+{
+	settings_page *p = Menu_Options_Page(t, name);
+	return p ? p : Menu_Options_Page(0, name);
+}
+
+static qbool SetVisible(setting *s)
+{
+	if (s->advanced && !menu_advanced.integer) return false;
+	return s->type != stt_advmark && s->type != stt_basemark;
+}
+
+static qbool SetSelectable(setting *s)
+{
+	return SetVisible(s) && s->type != stt_separator && s->type != stt_blank;
+}
+
+static float SetRowHeight(setting *s)
+{
+	return s->type == stt_separator ? 52 : s->type == stt_blank ? 10 : 40;
+}
+
+void Settings_Tab(int t)
+{
+	settings_page *p;
+	int i;
+	t = (t + SET_TABS) % SET_TABS;
+	if (t == set_tab) return;
+	set_tab = t;
+	set_scroll = set_scroll_to = 0;
+	set_binding = set_editing = -1;
+	p = SetPage(t, NULL);
+	for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
+		if (SetSelectable(&p->settings[i])) set_sel = i;
+	}
+	S_LocalSound("misc/menu1.wav");
+}
+
+void Settings_Open(void)
+{
+	if (tab != TAB_SETTINGS) set_return = tab;
+	Page_Go(TAB_SETTINGS);
+}
+
+void Settings_Close(void)
+{
+	set_binding = set_editing = -1;
+	Page_Go(set_return == TAB_SETTINGS ? TAB_HOME : set_return);
+	S_LocalSound("misc/menu3.wav");
+}
+
+void Settings_EditCommit(void)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	if (set_editing >= 0 && set_editing < p->count && p->settings[set_editing].cvar) {
+		Cvar_Set(p->settings[set_editing].cvar, set_edit.text);
+	}
+	set_editing = -1;
+}
+
+// Enter / click on a row: the row's main action.
+void Settings_Activate(int idx)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	setting *s;
+	if (idx < 0 || idx >= p->count) return;
+	s = &p->settings[idx];
+	set_sel = idx;
+	switch (s->type) {
+		case stt_bind:
+			set_binding = idx;
+			break;
+		case stt_string:
+			set_editing = idx;
+			CEditBox_Init(&set_edit, 40, 200);
+			strlcpy(set_edit.text, s->cvar ? s->cvar->string : "", sizeof(set_edit.text));
+			set_edit.pos = (int)strlen(set_edit.text);
+			break;
+		case stt_bool: case stt_action: case stt_named: case stt_enum: case stt_custom: case stt_playercolor:
+			Settings_Step(s, 1);
+			break;
+		default:
+			break;
+	}
+	S_LocalSound("misc/menu1.wav");
+}
+
+static void Settings_MoveSel(int dir)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	int i = set_sel;
+	do {
+		i += dir;
+	} while (i >= 0 && i < p->count && !SetSelectable(&p->settings[i]));
+	if (i >= 0 && i < p->count) set_sel = i;
+	set_follow = true;
+}
+
+// Keys while the settings page is up; true when used.
+qbool QSet_Key(int key, wchar unichar)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	setting *s = (set_sel >= 0 && set_sel < p->count) ? &p->settings[set_sel] : NULL;
+
+	if (set_binding >= 0) {
+		if (key != K_ESCAPE && set_binding < p->count) Settings_BindTo(&p->settings[set_binding], key);
+		set_binding = -1;
+		S_LocalSound("misc/menu1.wav");
+		return true;
+	}
+	if (set_editing >= 0) {
+		if (key == K_ENTER) Settings_EditCommit();
+		else if (key == K_ESCAPE) set_editing = -1;
+		else CEditBox_Key(&set_edit, key, unichar);
+		return true;
+	}
+	switch (key) {
+		case K_ESCAPE:
+			Settings_Close();
+			return true;
+		case K_TAB:
+			Settings_Tab(set_tab + (keydown[K_SHIFT] ? -1 : 1));
+			return true;
+		case K_UPARROW: Settings_MoveSel(-1); return true;
+		case K_DOWNARROW: Settings_MoveSel(1); return true;
+		case K_MWHEELUP: set_scroll_to = max(0.0f, set_scroll_to - 120); return true;
+		case K_MWHEELDOWN: set_scroll_to = min(set_scroll_max, set_scroll_to + 120); return true;
+		case K_PGUP: set_scroll_to = max(0.0f, set_scroll_to - 400); return true;
+		case K_PGDN: set_scroll_to = min(set_scroll_max, set_scroll_to + 400); return true;
+		case K_LEFTARROW:
+		case K_RIGHTARROW:
+			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); S_LocalSound("misc/menu1.wav"); }
+			return true;
+		case K_ENTER:
+		case K_SPACE:
+			Settings_Activate(set_sel);
+			return true;
+		case K_BACKSPACE:
+		case K_DEL:
+			if (s && s->type == stt_bind) Settings_Unbind(s);
+			else if (s) Settings_ResetValue(s);
+			S_LocalSound("misc/menu1.wav");
+			return true;
+		default:
+			return false;
+	}
+}
+
+// A slider row's track was clicked at canvas x.
+void Settings_SliderAt(int slot)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	setting *s = &p->settings[set_row_idx[slot]];
+	qwl_rect_t t = set_track[slot];
+	float u = Clamp01((qwl_ui.mx - t.x) / t.w), v = s->min + (s->max - s->min) * u;
+	if (s->step > 0) v = s->min + s->step * floor((v - s->min) / s->step + 0.5f);
+	if (s->type == stt_intnum) *((int *)s->cvar) = (int)v;
+	else if (s->cvar) Cvar_SetValue(s->cvar, v);
+}
+
+// Pickers: ‹ value ›, with the arrows as their own hit regions.
+static void Draw_SetPicker(qwl_rect_t r, int slot, const char *value, qbool focus)
+{
+	qbool hl = UI_Hover() == HIT_SDEC0 + slot, hr = UI_Hover() == HIT_SINC0 + slot;
+	qwl_text_t t = TLabel(10, COL_WHITE);
+	t.track = 0.15f;
+	UI_NineSlice(r, 8, "rr-surface-3", focus ? 0.95f : 0.7f);
+	UI_TextBox(Rect(r.x + 28, r.y, r.w - 56, r.h), t, HA_CENTER, VA_MIDDLE, UI_Upper(value));
+	UI_Region(HIT_SDEC0 + slot, Rect(r.x, r.y, r.w * 0.4f, r.h));
+	UI_Region(HIT_SINC0 + slot, Rect(r.x + r.w * 0.6f, r.y, r.w * 0.4f, r.h));
+	UI_ChevronButton(HIT_SDEC0 + slot, Rect(r.x + 4, r.y + r.h / 2 - 11, 22, 22), -1);
+	UI_ChevronButton(HIT_SINC0 + slot, Rect(r.x + r.w - 26, r.y + r.h / 2 - 11, 22, 22), 1);
+	(void)hl; (void)hr;
+}
+
+static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
+{
+	qbool focus = (idx == set_sel), hot = UI_Hover() == HIT_SROW0 + slot;
+	qwl_rect_t ctl = Rect(row.x + row.w - 300 - 14, row.y + 6, 300, row.h - 12);
+	qwl_text_t lab = TBody(13, focus ? COL_WHITE : COL_FG);
+
+	UI_NineSlice(row, 8, focus ? "rr-surface-row-hot" : hot ? "rr-surface-row" : "rr-surface", focus || hot ? 1.0f : 0.55f);
+	if (focus) UI_Fill(Rect(row.x, row.y + 8, 3, row.h - 16), COL_ACCENT);
+	UI_TextFit(row.x + 18, row.y + row.h / 2 - UI_CapHeight(lab) / 2, lab, ctl.x - row.x - 30, s->label);
+	UI_Region(HIT_SROW0 + slot, row);
+
+	switch (s->type) {
+		case stt_bool: {
+			// a two-way switch: OFF | ON, the live side lit
+			qbool on = s->cvar && Settings_NumValue(s) != 0;
+			qwl_rect_t sw = Rect(ctl.x + ctl.w - 132, ctl.y, 132, ctl.h);
+			qwl_text_t t = TLabel(9, COL_FG_DIM);
+			t.track = 0.25f;
+			UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
+			UI_NineSlice(Rect(on ? sw.x + sw.w / 2 + 2 : sw.x + 3, sw.y + 3, sw.w / 2 - 5, sw.h - 6), 6, on ? "rr-accent" : "rr-button-dark-hot", 1.0f);
+			t.color = on ? COL_FG_DIM : COL_WHITE;
+			UI_TextBox(Rect(sw.x, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "OFF");
+			t.color = on ? COL_WHITE : COL_FG_DIM;
+			UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
+			UI_Region(HIT_SINC0 + slot, sw);
+			break;
+		}
+		case stt_num:
+		case stt_intnum: {
+			float v = Settings_NumValue(s), u = s->max > s->min ? Clamp01((v - s->min) / (s->max - s->min)) : 0;
+			qwl_rect_t tr = Rect(ctl.x, ctl.y + ctl.h / 2 - 3, ctl.w - 70, 6);
+			const char *txt = (s->step >= 1 || s->type == stt_intnum) ? va("%d", (int)floor(v + 0.5f)) : va("%.2f", v);
+			UI_NineSlice(tr, 3, "rr-surface-3", 1.0f);
+			UI_NineSlice(Rect(tr.x, tr.y, max(6.0f, tr.w * u), tr.h), 3, "rr-accent", 1.0f);
+			UI_Circle(tr.x + tr.w * u, tr.y + tr.h / 2, focus ? 8 : 7, COL_WHITE);
+			UI_TextBox(Rect(ctl.x, ctl.y, ctl.w, ctl.h), TS(F_DISPLAY, 13, 0.02f, COL_WHITE), HA_RIGHT, VA_MIDDLE, txt);
+			set_track[slot] = tr;
+			UI_Region(HIT_SSLIDE0 + slot, Rect(tr.x - 8, row.y, tr.w + 16, row.h));
+			break;
+		}
+		case stt_named: case stt_enum: case stt_custom: case stt_playercolor:
+			Draw_SetPicker(ctl, slot, Settings_ValueText(s), focus);
+			break;
+		case stt_action: {
+			qwl_rect_t b = Rect(ctl.x + ctl.w - 132, ctl.y, 132, ctl.h);
+			qwl_text_t t = TLabel(9, COL_WHITE);
+			t.track = 0.25f;
+			UI_NineSlice(b, 8, UI_Hover() == HIT_SINC0 + slot ? "rr-accent-hot" : "rr-accent", 1.0f);
+			UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, "RUN");
+			UI_Region(HIT_SINC0 + slot, b);
+			break;
+		}
+		case stt_bind: {
+			int keys[2], k;
+			float x = ctl.x + ctl.w;
+			M_FindKeysForCommand(s->varname, keys);
+			if (set_binding == idx) {
+				qwl_text_t t = TLabel(9, COL_ACCENT_HOT);
+				float a = 0.55f + 0.45f * (float)sin(curtime * 6);
+				t.track = 0.25f;
+				UI_NineSlice(Rect(ctl.x + ctl.w - 180, ctl.y, 180, ctl.h), 8, "rr-accent-dim", 1.0f);
+				UI_NineSlice(Rect(ctl.x + ctl.w - 180, ctl.y, 180, ctl.h), 8, "rim-accent", a);
+				UI_TextBox(Rect(ctl.x + ctl.w - 180, ctl.y, 180, ctl.h), t, HA_CENTER, VA_MIDDLE, "PRESS A KEY");
+				break;
+			}
+			for (k = 1; k >= 0; k--) {
+				const char *name;
+				qwl_text_t t = TLabel(9, COL_WHITE);
+				float w;
+				if (keys[k] == -1) continue;
+				name = UI_Upper(Key_KeynumToString(keys[k]));
+				t.track = 0.12f;
+				w = max(44.0f, UI_TextWidth(t, name) + 22);
+				x -= w;
+				UI_NineSlice(Rect(x, ctl.y, w, ctl.h), 6, "rr-surface-3", 1.0f);
+				UI_Fill(Rect(x + 4, ctl.y + ctl.h - 3, w - 8, 2), QWL_RGB(0x000000, 90));   // keycap lip
+				UI_TextBox(Rect(x, ctl.y, w, ctl.h - 2), t, HA_CENTER, VA_MIDDLE, name);
+				x -= 6;
+			}
+			if (keys[0] == -1) {
+				qwl_text_t t = TLabel(9, COL_FG_DIM);
+				t.track = 0.25f;
+				UI_TextBox(Rect(ctl.x, ctl.y, ctl.w, ctl.h), t, HA_RIGHT, VA_MIDDLE, "UNBOUND");
+			}
+			break;
+		}
+		case stt_string:
+		case stt_skin: {
+			qwl_rect_t f = ctl;
+			qwl_text_t t = TS(F_BODY, 12, 0, COL_WHITE);
+			qbool edit = (set_editing == idx);
+			UI_NineSlice(f, 8, "rr-surface", 1.0f);
+			if (edit) UI_NineSlice(f, 8, "rim-accent", 0.9f);
+			UI_TextFit(f.x + 12, f.y + f.h / 2 - UI_CapHeight(t) / 2, t, f.w - 24, edit ? set_edit.text : Settings_ValueText(s));
+			if (edit && fmod(curtime, 1.0) < 0.55) {
+				float cx = f.x + 12 + min(f.w - 26, UI_TextWidth(t, set_edit.text)) + 1;
+				UI_Fill(Rect(cx, f.y + 7, 1.5f, f.h - 14), COL_WHITE);
+			}
+			break;
+		}
+		default:
+			break;
+	}
+}
+
+static void Draw_SetHelp(qwl_rect_t r, setting *s)
+{
+	qwl_rect_t in = RInset(r, 24);
+	const char *desc = NULL, *def = NULL, *var = NULL;
+	qwl_text_t k = TLabel(8, COL_FG_DIM);
+	k.track = 0.3f;
+
+	UI_NineSlice(r, 16, "rr-surface-grad", 1.0f);
+	if (!s) return;
+	if (s->cvar && s->type != stt_intnum) var = s->cvar->name;
+	if (s->type == stt_bind) var = s->varname;
+	if (var) Help_VarInfo(var, &desc, &def);
+	if (s->description) desc = s->description;
+
+	Draw_PanelTitle(in.x, in.y, "ABOUT THIS SETTING");
+	in.y += 34;
+	UI_TextAt(in.x, in.y, THead(22, COL_WHITE), s->label);
+	in.y += 40;
+	if (s->type == stt_bind) {
+		UI_TextAt(in.x, in.y, k, "COMMAND");
+		UI_TextAt(in.x, in.y + 16, TS(F_BODY, 13, 0, COL_ACCENT_HOT), s->varname);
+		in.y += 44;
+	}
+	else if (var) {
+		UI_TextAt(in.x, in.y, k, "VARIABLE");
+		UI_TextAt(in.x, in.y + 16, TS(F_BODY, 13, 0, COL_ACCENT_HOT), var);
+		UI_TextAt(in.x + in.w * 0.55f, in.y, k, "DEFAULT");
+		UI_TextAt(in.x + in.w * 0.55f, in.y + 16, TS(F_BODY, 13, 0, COL_FG), s->cvar ? s->cvar->defaultvalue : (def ? def : "-"));
+		in.y += 44;
+	}
+	UI_Fill(Rect(in.x, in.y, in.w, 1), QWL_RGB(0xffffff, 18));
+	in.y += 18;
+	UI_Paragraph(in.x, in.y, TBody(12, COL_FG_2), in.w, 19,
+	             desc && desc[0] ? desc : "No description for this one yet.");
+
+	// how to drive it
+	{
+		const char *hint = s->type == stt_bind ? "ENTER  rebind      BACKSPACE  unbind"
+		                 : s->type == stt_string ? "ENTER  edit, ENTER again to save"
+		                 : s->type == stt_action ? "ENTER  run"
+		                 : "LEFT / RIGHT  change      BACKSPACE  default";
+		qwl_text_t t = TLabel(8, COL_FG_DIM);
+		t.track = 0.2f;
+		UI_TextAt(in.x, r.y + r.h - 70, t, hint);
+	}
+	if (s->type != stt_action && s->type != stt_bind) {
+		UI_Button(HIT_SRESET, Rect(in.x, r.y + r.h - 24 - 34, in.w, 34), BTN_MUTED, "RESET TO DEFAULT", 0);
+	}
+}
+
+void Draw_Settings(float dt)
+{
+	float m = max(48.0f, CW * 0.05f), e, old;
+	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - 37 - 22);
+	qwl_rect_t head = RCutTop(&page, 52, 14), tabs = RCutTop(&page, 34, 18);
+	qwl_rect_t help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24), list = page;
+	settings_page *p = SetPage(set_tab, NULL);
+	setting *focus = NULL;
+	int i, slot = 0;
+
+	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(&p->settings[set_sel])) {
+		for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
+			if (SetSelectable(&p->settings[i])) set_sel = i;
+		}
+	}
+
+	// header: title, show-advanced switch, back
+	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
+	{
+		qwl_text_t k = TLabel(9, COL_ACCENT);
+		k.track = 0.45f;
+		UI_TextAt(head.x + 30 * (1 - e), head.y, k, "QWLEAGUE CLIENT");
+		UI_TextAt(head.x + 30 * (1 - e), head.y + 18, THead(36, COL_WHITE), "SETTINGS");
+	}
+	{
+		qbool adv = menu_advanced.integer != 0;
+		qwl_rect_t b = Rect(head.x + head.w - 120, head.y + 14, 120, 34);
+		qwl_rect_t sw = Rect(b.x + b.w - 188, b.y, 188, 34);   // the cog or ESC closes the page
+		qwl_text_t t = TLabel(9, COL_FG_2);
+		t.track = 0.2f;
+		UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
+		UI_TextBox(Rect(sw.x + 14, sw.y, 0, sw.h), t, HA_LEFT, VA_MIDDLE, "ADVANCED");
+		UI_NineSlice(Rect(sw.x + sw.w - 60, sw.y + 7, 48, 20), 10, adv ? "rr-accent" : "rr-button-dark-hot", 1.0f);
+		UI_Circle(adv ? sw.x + sw.w - 22 : sw.x + sw.w - 50, sw.y + 17, 7, COL_WHITE);
+		UI_Region(HIT_SADV, sw);
+	}
+	PopAlpha(old);
+
+	// category tabs with the gliding underline
+	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
+	{
+		qwl_text_t t = THead(15, COL_FG_DIM);
+		float x = tabs.x, tx = 0, tw = 0;
+		t.track = 0.08f;
+		for (i = 0; i < SET_TABS; i++) {
+			const char *name;
+			float w;
+			SetPage(i, &name);
+			name = UI_Upper(name);
+			w = UI_TextWidth(t, name);
+			t.color = i == set_tab ? COL_WHITE : UI_Hover() == HIT_STAB0 + i ? COL_FG : COL_FG_DIM;
+			UI_TextBox(Rect(x, tabs.y, w, tabs.h - 4), t, HA_LEFT, VA_MIDDLE, name);
+			UI_Region(HIT_STAB0 + i, Rect(x - 12, tabs.y, w + 24, tabs.h));
+			if (i == set_tab) { tx = x; tw = w; }
+			x += w + 34;
+		}
+		if (stab_x < 0) { stab_x = tx; stab_w = tw; }
+		stab_x = UI_Ease(stab_x, tx, dt, 16.0f);
+		stab_w = UI_Ease(stab_w, tw, dt, 16.0f);
+		UI_Pic(Rect(tabs.x, tabs.y + tabs.h - 1, tabs.w, 1), "line-fade", 0.5f);
+		UI_Pic(Rect(stab_x + stab_w / 2 - 50, tabs.y + tabs.h - 14, 100, 20), "glow-line", 0.9f);
+		UI_Fill(Rect(stab_x, tabs.y + tabs.h - 3, stab_w, 3), COL_ACCENT);
+	}
+	PopAlpha(old);
+
+	// rows: laid out top to bottom, scrolled, faded at the edges
+	{
+		float y = 0, total = 0;
+		for (i = 0; i < p->count; i++) if (SetVisible(&p->settings[i])) total += SetRowHeight(&p->settings[i]) + 4;
+		set_scroll_max = max(0.0f, total - list.h);
+		// after a keyboard move, bring the focused row into view (the wheel
+		// and the scrollbar are free to leave it behind)
+		for (i = 0; set_follow && i < p->count; i++) {
+			setting *s = &p->settings[i];
+			if (!SetVisible(s)) continue;
+			if (i == set_sel) {
+				if (y < set_scroll_to) set_scroll_to = y - (i > 0 ? 56 : 0);
+				else if (y + SetRowHeight(s) > set_scroll_to + list.h) set_scroll_to = y + SetRowHeight(s) - list.h + 8;
+			}
+			y += SetRowHeight(s) + 4;
+		}
+		set_follow = false;
+		set_scroll_to = bound(0, set_scroll_to, set_scroll_max);
+		set_scroll = UI_Ease(set_scroll, set_scroll_to, dt, 14.0f);
+
+		y = list.y - set_scroll;
+		for (i = 0; i < p->count; i++) {
+			setting *s = &p->settings[i];
+			float h, vis, a;
+			if (!SetVisible(s)) continue;
+			h = SetRowHeight(s);
+			vis = min(Clamp01((y - list.y + h * 0.7f) / (h * 0.7f)), Clamp01((list.y + list.h - y) / h));
+			if (vis > 0.01f) {
+				a = HeaderIn(2 + min(slot, 14), 0.03f, 0.5f);
+				old = PushAlpha(vis * a);
+				if (s->type == stt_separator) {
+					qwl_text_t t = TLabel(11, COL_WHITE);
+					t.track = 0.3f;
+					UI_Fill(Rect(list.x, y + h - 22, 3, UI_CapHeight(t) + 2), COL_ACCENT);
+					UI_TextAt(list.x + 12, y + h - 21, t, UI_Upper(s->label));
+				}
+				else if (s->type != stt_blank && slot < SET_ROWS_MAX) {
+					set_row_idx[slot] = i;
+					qwl_ui.inert = vis < 0.9f;
+					Draw_SetRow(Rect(list.x + 30 * (1 - a), y, list.w, h), slot, i, s);
+					qwl_ui.inert = false;
+					slot++;
+				}
+				PopAlpha(old);
+			}
+			y += h + 4;
+		}
+		if (set_scroll_max > 0) {
+			float th = list.h * list.h / (list.h + set_scroll_max), ty = list.y + (list.h - th) * set_scroll / set_scroll_max;
+			UI_NineSlice(Rect(list.x + list.w + 8, ty, 4, th), 2, "rr-white", 0.18f);
+		}
+	}
+
+	// help for the row under the mouse, else the focused one
+	{
+		int h = UI_Hover();
+		if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
+		else if (set_sel >= 0) focus = &p->settings[set_sel];
+		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
+		Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
+		PopAlpha(old);
+	}
+}

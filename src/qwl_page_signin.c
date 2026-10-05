@@ -1,0 +1,187 @@
+/*
+QWLeague screen — SIGN-IN: the login card shown while signed out.
+*/
+
+#include "qwl_menu.h"
+
+// ---------------------------------------------------------------------------
+// sign-in card — shown on PLAY while signed out (qwl_api.c does the work)
+
+CEditBox login_email, login_pass;
+int      login_focus = 0;      // 0 email, 1 password
+static char     login_hint[128];      // local validation message
+
+void Login_Submit(void)
+{
+	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
+		return;
+	}
+	if (!login_email.text[0] || !login_pass.text[0]) {
+		strlcpy(login_hint, "enter your email and password", sizeof(login_hint));
+		login_focus = login_email.text[0] ? 1 : 0;
+		return;
+	}
+	login_hint[0] = '\0';
+	QWL_API_Login(login_email.text, login_pass.text);
+}
+
+// Keys while the card is up. True = consumed.
+qbool Login_Key(int key, wchar unichar)
+{
+	qwl_auth_t a = QWL_API_Auth();
+
+	if (key == K_ESCAPE) {
+		return false;
+	}
+	if (a.state == QWL_AUTH_BROWSER) {
+		if (key == K_BACKSPACE || key == K_ENTER) QWL_API_CancelOAuth();
+		return true;
+	}
+	if (a.state != QWL_AUTH_IDLE) {
+		return true;
+	}
+	switch (key) {
+		case K_TAB:
+		case K_UPARROW:
+		case K_DOWNARROW:
+			login_focus ^= 1;
+			return true;
+		case K_ENTER:
+		case KP_ENTER:
+			Login_Submit();
+			return true;
+		default:
+			CEditBox_Key(login_focus ? &login_pass : &login_email, key, unichar);
+			login_hint[0] = '\0';
+			return true;
+	}
+}
+
+static void Draw_Field(int id, float x, float y, float w, const char *label, CEditBox *e, qbool focused, qbool secret)
+{
+	char shown[MAX_EDITTEXT + 1];
+	float h = 36, tx = x + 14;
+	int i, len = (int)strlen(e->text);
+
+	Display(x, y - 15, 10, 0.3f, label, COL_FG_DIM, text_align_left, 0);
+	NineSlice(x, y, w, h, 10, "rr-surface-2", 1.0f);
+	if (focused) NineSlice(x - 1, y - 1, w + 2, h + 2, 11, "rim-accent", 1.0f);
+	if (secret) {
+		for (i = 0; i < len; i++) shown[i] = '*';
+		shown[len] = '\0';
+	}
+	else {
+		strlcpy(shown, e->text, sizeof(shown));
+	}
+	Text(tx, y + 10, 14, shown, COL_FG, text_align_left, 0);
+	if (focused && (((int)(curtime * 2)) & 1)) {
+		char head[MAX_EDITTEXT + 1];
+		strlcpy(head, shown, sizeof(head));
+		head[min((int)e->pos, len)] = '\0';
+		Fill(tx + TextWidth(14, head) + 1, y + 9, 1.5f, h - 18, COL_ACCENT);
+	}
+	Region(id, x, y, w, h);
+}
+
+#define LOGIN_W 420
+#define LOGIN_H 322
+
+static void Draw_LoginCard(float x, float y)
+{
+	float w = LOGIN_W, h = LOGIN_H;
+	float ix = x + 28, iw = w - 56;
+	qwl_auth_t a = QWL_API_Auth();
+	qwl_me_t me = QWL_API_Me();
+	const char *err = login_hint[0] ? login_hint : a.error;
+
+	// a saved session that could not be checked: say so, let them sign in again
+	if (!err[0] && me.state == QWL_ME_FAILED) {
+		err = me.error;
+	}
+
+	NineSlice(x, y, w, h, 16, "rr-surface", 1.0f);
+
+	if (a.state == QWL_AUTH_BROWSER) {
+		const char *p = !strcmp(a.provider, "discord") ? "DISCORD" : "GOOGLE";
+		Display(x, y + 76, 11, 0.3f, "OVER TO YOUR BROWSER", COL_ACCENT, text_align_center, x + w);
+		Display(x, y + 94, 32, 0.02f, va("FINISH WITH %s.", p), COL_FG, text_align_center, x + w);
+		Text(x, y + 146, 13, "Sign in in the browser tab that just opened.", COL_FG_DIM, text_align_center, x + w);
+		Text(x, y + 166, 13, "You'll land back here automatically.", COL_FG_DIM, text_align_center, x + w);
+		Display(ix, y + h - 59, 14, 0.1f, "CANCEL", hover == HIT_LOGIN_CANCEL ? COL_ACCENT : COL_FG, text_align_center, ix + iw);
+		Region(HIT_LOGIN_CANCEL, ix, y + h - 70, iw, 40);
+		return;
+	}
+	if (a.state == QWL_AUTH_BUSY || me.state == QWL_ME_LOADING) {
+		Display(x, y + h / 2 - 12, 20, 0.1f, "SIGNING IN...", COL_FG_DIM, text_align_center, x + w);
+		return;
+	}
+
+	Display(ix, y + 18, 10, 0.4f, "WELCOME BACK", COL_ACCENT, text_align_left, 0);
+	Display(ix, y + 30, 34, 0.02f, "LOG", COL_FG, text_align_left, 0);
+	Display(ix + DisplayWidth(34, 0.02f, "LOG") + 8, y + 30, 34, 0.02f, "IN.", COL_ACCENT, text_align_left, 0);
+
+	// Google / Discord — brand buttons, as on the web
+	{
+		float bw = (iw - 12) / 2, by = y + 70, bh = 38, dx = ix + bw + 12;
+		NineSlice(ix, by, bw, bh, 10, "rr-white", hover == HIT_LOGIN_GOOGLE ? 0.88f : 1.0f);
+		Display(ix, by + 11, 13, 0.12f, "GOOGLE", COL_INK, text_align_center, ix + bw);
+		Region(HIT_LOGIN_GOOGLE, ix, by, bw, bh);
+		NineSlice(dx, by, bw, bh, 10, "rr-discord", hover == HIT_LOGIN_DISCORD ? 0.88f : 1.0f);
+		Display(dx, by + 11, 13, 0.12f, "DISCORD", COL_WHITE, text_align_center, dx + bw);
+		Region(HIT_LOGIN_DISCORD, dx, by, bw, bh);
+	}
+	// divider
+	{
+		float seg = (iw - 40) / 2;
+		HLine(ix, y + 124, seg, COL_BORDER_STRONG);
+		Display(x, y + 118, 9, 0.3f, "OR", COL_FG_FAINT, text_align_center, x + w);
+		HLine(ix + iw - seg, y + 124, seg, COL_BORDER_STRONG);
+	}
+
+	Draw_Field(HIT_LOGIN_EMAIL, ix, y + 146, iw, "EMAIL", &login_email, login_focus == 0, false);
+	Draw_Field(HIT_LOGIN_PASS,  ix, y + 204, iw, "PASSWORD", &login_pass, login_focus == 1, true);
+
+	if (err && err[0]) {
+		Text(ix, y + 246, 12, err, COL_LOSS, text_align_left, 0);
+	}
+	{
+		float by = y + h - 54, bh = 40;
+		NineSlice(ix, by, iw, bh, 10, hover == HIT_LOGIN_SUBMIT ? "rr-accent-hot" : "rr-accent", 1.0f);
+		Display(ix, by + 11, 15, 0.12f, "LOG IN", COL_WHITE, text_align_center, ix + iw);
+		Region(HIT_LOGIN_SUBMIT, ix, by, iw, bh);
+	}
+}
+
+/*
+Signed out (or still checking a saved session): the whole screen is the
+sign-in — dimmed backdrop, the brand, the card, a footer. Nothing of the app
+shows until /api/me has said who we are.
+*/
+void Draw_SignInScreen(void)
+{
+	float cx = CW / 2;
+	float top = (CH - (LOGIN_H + 158)) / 2 - 20; // brand block + card, centred
+	float cy = top + 158;
+	float pulse = 0.5f + 0.5f * (float)sin(curtime * 1.4);
+
+	Fill(0, 0, CW, CH, RGBA_TO_COLOR(8, 8, 10, 200));
+	// accent halo behind the card, as behind the web's login modal
+	DrawPic(cx - 520, cy + LOGIN_H / 2 - 260, 1040, 520, "glow-accent", 0.28f + 0.1f * pulse);
+
+	// brand
+	DrawPic(cx - 30, top, 60, 54, "logo-symbol", 1.0f);
+	{
+		float qw = DisplayWidth(36, 0.03f, "QW"), lw = DisplayWidth(36, 0.03f, "LEAGUE");
+		float bx = cx - (qw + 3 + lw) / 2;
+		Display(bx, top + 64, 36, 0.03f, "QW", COL_ACCENT, text_align_left, 0);
+		Display(bx + qw + 3, top + 64, 36, 0.03f, "LEAGUE", COL_FG, text_align_left, 0);
+	}
+	Display(0, top + 108, 10, 0.5f, "CLIENT", COL_FG_DIM, text_align_center, CW);
+
+	Draw_LoginCard(cx - LOGIN_W / 2, cy);
+
+	// footer
+	HLine(0, CH - 36, CW, RGBA_TO_COLOR(0x2a, 0x2a, 0x33, 120));
+	Text(40, CH - 24, 12, "ESC  console", COL_FG_DIM, text_align_left, 0);
+	Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
+}

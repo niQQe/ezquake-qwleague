@@ -716,6 +716,20 @@ set(client
         ${SOURCE_DIR}/menu_options.c
         ${SOURCE_DIR}/menu_proxy.c
         ${SOURCE_DIR}/menu_qwleague.c
+        ${SOURCE_DIR}/qwl_menu_common.c
+        ${SOURCE_DIR}/qwl_menu_shell.c
+        ${SOURCE_DIR}/qwl_page_signin.c
+        ${SOURCE_DIR}/qwl_page_home.c
+        ${SOURCE_DIR}/qwl_page_play.c
+        ${SOURCE_DIR}/qwl_page_ladder.c
+        ${SOURCE_DIR}/qwl_page_shop.c
+        ${SOURCE_DIR}/qwl_page_profile.c
+        ${SOURCE_DIR}/qwl_page_clips.c
+        ${SOURCE_DIR}/qwl_page_match.c
+        ${SOURCE_DIR}/qwl_page_clans.c
+        ${SOURCE_DIR}/qwl_page_replay.c
+        ${SOURCE_DIR}/qwl_page_tourn.c
+        ${SOURCE_DIR}/qwl_page_settings.c
         ${SOURCE_DIR}/qwl_api.c
         ${SOURCE_DIR}/qwl_clip.c
         ${SOURCE_DIR}/qwl_picload.c
@@ -940,7 +954,8 @@ endif()
 # shipped; no LTO so a UI rebuild is a couple of seconds.
 option(QWL_HOT "Build the live-reload dev client (ezquake-hot + qwl_ui.dll)" ${MINGW})
 if(QWL_HOT AND MINGW)
-    set(QWL_UI_SOURCES ${SOURCE_DIR}/menu_qwleague.c ${SOURCE_DIR}/qwl_ui.c)
+    set(QWL_UI_SOURCES ${SOURCE_DIR}/menu_qwleague.c ${SOURCE_DIR}/qwl_ui.c
+        ${SOURCE_DIR}/qwl_menu_common.c ${SOURCE_DIR}/qwl_menu_shell.c ${SOURCE_DIR}/qwl_page_signin.c ${SOURCE_DIR}/qwl_page_home.c ${SOURCE_DIR}/qwl_page_play.c ${SOURCE_DIR}/qwl_page_ladder.c ${SOURCE_DIR}/qwl_page_shop.c ${SOURCE_DIR}/qwl_page_profile.c ${SOURCE_DIR}/qwl_page_clips.c ${SOURCE_DIR}/qwl_page_match.c ${SOURCE_DIR}/qwl_page_clans.c ${SOURCE_DIR}/qwl_page_replay.c ${SOURCE_DIR}/qwl_page_tourn.c ${SOURCE_DIR}/qwl_page_settings.c)
     get_target_property(_qwl_hot_sources ezquake SOURCES)
     list(REMOVE_ITEM _qwl_hot_sources ${QWL_UI_SOURCES})
     add_executable(ezquake-hot ${TARGET_TYPE} ${_qwl_hot_sources} ${SOURCE_DIR}/qwl_hot.c)
