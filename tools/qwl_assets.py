@@ -771,6 +771,24 @@ def color_stage(src, size, dim=0.42, center_dim=0.55, fade_top=0.16, fade_bottom
     return im
 
 
+def stage_beam(size=(256, 512)):
+    """A spotlight from above: a soft cone, bright at its source, widening and
+    dying out downward, white for tinting (the match report's stage)."""
+    w, h = size
+    a = Image.new('L', size)
+    px = a.load()
+    for y in range(h):
+        t = y / (h - 1)
+        half = 0.14 + 0.36 * t                       # half-width, as a fraction of w
+        fall = (1 - t) ** 1.6 * min(1.0, t / 0.04)   # dies out downward, soft at the top edge
+        for x in range(w):
+            u = abs(x / (w - 1) - 0.5) / half
+            if u < 1:
+                px[x, y] = int(255 * fall * (1 - u * u) ** 2)
+    a = a.filter(ImageFilter.GaussianBlur(6))
+    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
+
+
 def mr_seam(size=(320, 640)):
     """The versus seam: a slanted blade of light (top right to bottom left)
     with its glow, white for tinting."""
@@ -1752,6 +1770,8 @@ def manifest(st):
     m['mrhero/_none'] = lambda: mr_hero(None)
     m['ring-arc'] = ring_arc
     m['mr-seam'] = mr_seam
+    m['mr-seam-r'] = lambda: mr_seam().transpose(Image.FLIP_LEFT_RIGHT)   # the other way: edges framing a stage
+    m['stage-beam'] = stage_beam
     m['tourn/banner'] = lambda: tourn_banner(f'{st}/tournament-banner.webp')
     m['tourn/cover'] = lambda: tourn_card(f'{st}/tournament-cover.webp')
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
