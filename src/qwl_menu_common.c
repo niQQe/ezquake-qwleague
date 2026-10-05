@@ -216,9 +216,25 @@ float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
 float EaseInOutCubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float)pow(-2 * t + 2, 3) / 2; }
 // The same for the page's frame (header, mode tabs): it runs off the page's
 // arrival only, so switching modes leaves it standing still.
+// The i-th item's entrance, 0..1 eased, on clock `t`: it starts i * step in
+// and takes dur.
+float Stagger(float t, int i, float step, float dur)
+{
+	return EaseOutQuint(Clamp01((t - i * step) / dur));
+}
+
+// Seconds since a view inside the page opened at t0, never more than the
+// page's own (a view that opens with the page enters with it); frozen like
+// the page clock for qwl_page_time and the screenshot pass.
+float ViewClock(double t0)
+{
+	if (qwl_page_time.value >= 0 || qwl_autoshot.integer) return PageClock();
+	return (float)min(curtime - t0, (double)PageClock());
+}
+
 float HeaderIn(int i, float step, float dur)
 {
-	return EaseOutQuint(Clamp01((PageClock() - i * step) / dur));
+	return Stagger(PageClock(), i, step, dur);
 }
 float PushAlpha(float a) { return Draw_MultiplyOverallAlpha(a); }
 void  PopAlpha(float old) { Draw_SetOverallAlpha(old); }
@@ -288,7 +304,26 @@ void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
 		h.track = 0.3f;
 		UI_TextBox(Rect(r.x, r.y + WP(22), r.w - WP(20), 0), h, HA_RIGHT, VA_TOP, hint);
 	}
-	UI_Fill(Rect(r.x + WP(20), r.y + WP(48), r.w - WP(40), 1), QWL_RGB(0xffffff, 16));
+	UI_Fill(Rect(r.x + WP(20), r.y + WP(48), r.w - WP(40), 1), COL_RULE);
+}
+// Placings: gold, silver, bronze; everyone else `rest`.
+color_t RankColor(int rank, color_t rest)
+{
+	return rank == 1 ? COL_GOLD : rank == 2 ? QWL_RGB(0xd4d8de, 255) : rank == 3 ? QWL_RGB(0xd08a52, 255) : rest;
+}
+
+// Item rarity (common, rare, epic, legendary, mythic), as the web's palette.
+color_t RarityColor(int rarity, int a)
+{
+	static const unsigned hex[5] = { 0x8b929c, 0x3b9dff, 0xb06bff, 0xf5b21a, 0xff4133 };
+	return QWL_RGB(hex[bound(0, rarity, 4)], a);
+}
+
+// A panel: the surface and its head.
+void Draw_Panel(qwl_rect_t r, const char *title, const char *hint)
+{
+	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
+	Draw_PanelHead(r, title, hint);
 }
 // A group heading between card grids: diamond, label, a rule fading out.
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count)
@@ -299,8 +334,8 @@ void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, con
 	UI_PicTint(Rect(x - WP(5), y + UI_CapHeight(t) / 2 - WP(8), WP(16), WP(16)), "diamond", c, 1.0f);
 	tx = x + WP(16) + UI_TextAt(x + WP(16), y, t, label);
 	if (count) tx += WP(10) + UI_TextAt(tx + WP(10), y, TS(F_BODY, WP(11), 0, COL_FG_DIM), count);
-	UI_Fill(Rect(tx + WP(14), y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), QWL_RGB(0xffffff, 18));
-	UI_Fill(Rect(tx + WP(14) + (x + w - tx - WP(14)) * 0.5f, y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), QWL_RGB(0xffffff, 7));
+	UI_Fill(Rect(tx + WP(14), y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), COL_RULE_STRONG);
+	UI_Fill(Rect(tx + WP(14) + (x + w - tx - WP(14)) * 0.5f, y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), COL_RULE_FAINT);
 }
 // A recess with a big figure over a small label (the web's qw-well kpi).
 void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx)
@@ -366,11 +401,12 @@ const char *CountryName(const char *cc)
 }
 
 // ---------------------------------------------------------------------------
-// scrolling, prefetch, live-reload state
+// prefetch, live-reload state
 
-float Scroll_By(float to, float units, float max)
+// More of a scrolled page below: its bottom edge fades out above the footer.
+void Draw_ScrollShade(const qwl_scroll_t *s, float x, float w)
 {
-	return bound(0, to + units, max);
+	if (s->max > 0) UI_Pic(Rect(x, PAGE_BOTTOM - 48, w, 48), "shade-bottom", 0.85f);
 }
 
 // A name under the pointer is a profile about to be opened: fetch it now, and

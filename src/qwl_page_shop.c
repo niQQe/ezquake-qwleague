@@ -21,19 +21,17 @@ enum {
 #define SHOP_TABS      5
 static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };
 static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "mythic" };
-static const unsigned rarity_hex[5] = { 0x8b929c, 0x3b9dff, 0xb06bff, 0xf5b21a, 0xff4133 };
 
 static int    shop_tab = 0;
 static int    shop_sel = -1;            // catalog index in the try-on panel
 static qbool  shop_hide_owned = false;
 static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
-static float  shop_scroll = 0, shop_scroll_to = 0, shop_scroll_max = 0;
-static float  stab2_x = -1, stab2_w = 0;
+static qwl_scroll_t shop_scroll;
+static qwl_glide_t shop_tab_glide;
 static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
 static float  shop_hover_k[QWL_CATALOG_COUNT];
 static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
 
-static color_t RarityCol(int r, int a) { return QWL_RGB(rarity_hex[bound(0, r, 4)], a); }
 
 static const char *ItemKindLabel(const qwl_item_t *it)
 {
@@ -54,7 +52,7 @@ static void Shop_Tab(int t)
 	t = (t + SHOP_TABS) % SHOP_TABS;
 	if (t != shop_tab) {
 		shop_tab = t;
-		shop_scroll = shop_scroll_to = 0;
+		UI_ScrollReset(&shop_scroll);
 		S_LocalSound("misc/menu1.wav");
 	}
 }
@@ -119,10 +117,10 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 		// covers fill the tile; the strip sits on a shade over the art's foot
 		UI_Pic(Rect(r.x, strip.y - 40, r.w, 40 + info), "shade-bottom", 0.9f);
 	}
-	UI_Fill(Rect(r.x + 8, strip.y, r.w - 16, 1), RarityCol(it->rarity, 120));
+	UI_Fill(Rect(r.x + 8, strip.y, r.w - 16, 1), RarityColor(it->rarity, 120));
 
 	{
-		qwl_text_t nm = TLabel(9.5f, COL_WHITE), kd = TLabel(7, RarityCol(it->rarity, 255));
+		qwl_text_t nm = TLabel(9.5f, COL_WHITE), kd = TLabel(7, RarityColor(it->rarity, 255));
 		qwl_text_t pr = TS(F_DISPLAY, 12, 0.02f, COL_GOLD);
 		float y = strip.y + (it->kind == QWL_KIND_AVATAR ? 9 : 10);
 		nm.track = 0.08f; kd.track = 0.25f;
@@ -182,13 +180,13 @@ static float Draw_ShopSection(float x, float y, float w, const char *title, shop
 		if (max_items && n >= max_items) break;
 		{
 			float tx = x + (n % cols) * (tw + gap), ty = y + (n / cols) * (th + gap);
-			if (ty + th > shop_clip + 8 && ty < CH - 37) {
+			if (ty + th > shop_clip + 8 && ty < PAGE_BOTTOM) {
 				// rising under the header: fade out rather than overlap it
 				float vis = Clamp01((ty + th - shop_clip) / (th * 0.55f));
 				float e = HeaderIn(3 + min(n, 18), 0.025f, 0.5f), old = PushAlpha(e * vis * vis);
 				int s = *slot < SHOP_HITS_MAX ? (*slot)++ : -1;
 				if (s >= 0) shop_hit_item[s] = i;
-				qwl_ui.inert = (ty < shop_clip - 4 || ty + th > CH - 37);
+				qwl_ui.inert = (ty < shop_clip - 4 || ty + th > PAGE_BOTTOM);
 				Draw_ShopTile(Rect(tx, ty + 16 * (1 - e), tw, th), i, s, dt);
 				qwl_ui.inert = false;
 				PopAlpha(old);
@@ -226,7 +224,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 	UI_Pic(r, va("shop-tint-r-%s", rarity_names[bound(0, it->rarity, 4)]), 0.35f);
 	{
-		qwl_text_t k = TLabel(8.5f, RarityCol(it->rarity, 255)), nm = THead(26, COL_WHITE);
+		qwl_text_t k = TLabel(8.5f, RarityColor(it->rarity, 255)), nm = THead(26, COL_WHITE);
 		k.track = 0.3f; nm.track = 0.02f;
 		UI_TextAt(in.x, in.y, k, va("%s  -  %s", UI_Upper(rarity_names[bound(0, it->rarity, 4)]), ItemKindLabel(it)));
 		UI_TextFit(in.x, in.y + 18, nm, in.w, it->name);
@@ -338,23 +336,7 @@ static void Draw_Shop(float dt)
 	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
 	{
 		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		qwl_text_t t = THead(15, COL_FG_DIM);
-		float x = bar.x, tx = 0, tw = 0;
-		t.track = 0.08f;
-		for (i = 0; i < SHOP_TABS; i++) {
-			float tw2 = UI_TextWidth(t, shop_tab_names[i]);
-			t.color = i == shop_tab ? COL_WHITE : UI_Hover() == HIT_SHTAB0 + i ? COL_FG : COL_FG_DIM;
-			UI_TextBox(Rect(x, bar.y, tw2, bar.h - 4), t, HA_LEFT, VA_MIDDLE, shop_tab_names[i]);
-			UI_Region(HIT_SHTAB0 + i, Rect(x - 12, bar.y, tw2 + 24, bar.h));
-			if (i == shop_tab) { tx = x; tw = tw2; }
-			x += tw2 + 34;
-		}
-		if (stab2_x < 0) { stab2_x = tx; stab2_w = tw; }
-		stab2_x = UI_Ease(stab2_x, tx, dt, 16.0f);
-		stab2_w = UI_Ease(stab2_w, tw, dt, 16.0f);
-		UI_Pic(Rect(bar.x, bar.y + bar.h - 1, bar.w, 1), "line-fade", 0.5f);
-		UI_Pic(Rect(stab2_x + stab2_w / 2 - 50, bar.y + bar.h - 14, 100, 20), "glow-line", 0.9f);
-		UI_Fill(Rect(stab2_x, bar.y + bar.h - 3, stab2_w, 3), COL_ACCENT);
+		UI_Tabs(bar, 15, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0, &shop_tab_glide, dt);
 		{
 			qwl_text_t h = TLabel(9, shop_hide_owned ? COL_WHITE : COL_FG_2);
 			float hw = UI_TextWidth(h, "HIDE OWNED");
@@ -370,15 +352,14 @@ static void Draw_Shop(float dt)
 	PopAlpha(old);
 
 	// the grid (scrolls) ---------------------------------------------------
-	shop_scroll_to = bound(0, shop_scroll_to, shop_scroll_max);
-	shop_scroll = UI_Ease(shop_scroll, shop_scroll_to, dt, 14.0f);
+	UI_ScrollStep(&shop_scroll, dt);
 	{
 		float gy0 = top + 154, h = 0;
 		shop_clip = gy0;
-		y = gy0 - shop_scroll;
+		y = gy0 - shop_scroll.pos;
 		// a hard edge under the tabs (and above the footer): the grid scrolls
 		// beneath them rather than over them
-		UI_ClipBegin(Rect(x0 - 12, gy0 - 8, gw + 24, CH - 37 - (gy0 - 8)));
+		UI_ClipBegin(Rect(x0 - 12, gy0 - 8, gw + 24, PAGE_BOTTOM - (gy0 - 8)));
 		switch (shop_tab) {
 			case 0:
 				h += Draw_ShopSection(x0, y + h, gw, "PREMIUM COLLECTION  -  SEASON 1 ONLY", F_Premium, QWL_KIND_COVER, &slot, 0, dt);
@@ -408,14 +389,14 @@ static void Draw_Shop(float dt)
 			UI_TextBox(Rect(x0, gy0 + 60, gw, 0), t, HA_CENTER, VA_TOP, "YOU OWN EVERYTHING HERE");
 		}
 		UI_ClipEnd();
-		shop_scroll_max = max(0.0f, h - (CH - 37 - gy0) + 20);
+		shop_scroll.max = max(0.0f, h - (PAGE_BOTTOM - gy0) + 20);
 		// the grid passes under the header: fade it out there and into the footer
-		if (shop_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, x0 + gw + 14, 48), "shade-bottom", 0.85f);
+		Draw_ScrollShade(&shop_scroll, 0, x0 + gw + 14);
 	}
 
 	// try-on panel (fixed) ---------------------------------------------------
 	e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
-	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), top + 154, panel_w, CH - 37 - 22 - (top + 154)));
+	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), top + 154, panel_w, PAGE_BOTTOM - 22 - (top + 154)));
 	PopAlpha(old);
 }
 
@@ -426,7 +407,7 @@ static qbool Shop_Click(int id)
 {
 	if (id >= HIT_SHTAB0 && id <= HIT_SHTAB4) Shop_Tab(id - HIT_SHTAB0);
 	else if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
-	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; shop_scroll = shop_scroll_to = 0; S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; UI_ScrollReset(&shop_scroll); S_LocalSound("misc/menu1.wav"); }
 	else if (id == HIT_SHBUY) {
 		if (shop_sel < 0 || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
 		// press once to arm, again to spend
@@ -450,11 +431,6 @@ static qbool Shop_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Shop_Scroll(float units)
-{
-	shop_scroll_to = Scroll_By(shop_scroll_to, units, shop_scroll_max);
-}
-
 static void Shop_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, shop_tab);
@@ -462,4 +438,4 @@ static void Shop_Persist(qwl_persist_t *p)
 	PERSIST(p, shop_hide_owned);
 }
 
-const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = Shop_Scroll, .persist = Shop_Persist };
+const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist };

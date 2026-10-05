@@ -169,7 +169,7 @@ void Draw_SignInScreen(void)
 	float cy = top + 158;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 1.4);
 
-	Fill(0, 0, CW, CH, RGBA_TO_COLOR(8, 8, 10, 200));
+	Fill(0, 0, CW, CH, QWL_RGB(QWL_HEX_BG, 200));
 	// accent halo behind the card, as behind the web's login modal
 	DrawPic(cx - 520, cy + LOGIN_H / 2 - 260, 1040, 520, "glow-accent", 0.28f + 0.1f * pulse);
 

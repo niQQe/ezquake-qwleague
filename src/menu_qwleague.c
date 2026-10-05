@@ -236,7 +236,7 @@ void Menu_QWLeague_Draw(void)
 		int dir = PageOrder(tab) >= PageOrder(page_prev) ? 1 : -1;
 		// the older list pages want a quieter ground; it cross-fades with them
 		quiet = UI_Ease(quiet, 0.0f, dt, 10.0f);
-		if (quiet > 0.01f) Fill(0, BAR_H, CW, CH - BAR_H, RGBA_TO_COLOR(8, 8, 10, (int)(170 * quiet)));
+		if (quiet > 0.01f) Fill(0, BAR_H, CW, CH - BAR_H, QWL_RGB(QWL_HEX_BG, (int)(170 * quiet)));
 		if (pt < PG_OUT && page_prev != tab) {
 			float p = Clamp01(pt / PG_OUT), old = PushAlpha(1 - EaseOutQuint(p));
 			qwl_ui.inert = true;
@@ -347,12 +347,12 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		case K_RIGHTARROW:   // pages that don't use them: the next / previous page
 			Page_Go((qwl_tab_t)((tab + (key == K_RIGHTARROW ? 1 : TAB_SETTINGS - 1)) % TAB_SETTINGS));
 			break;
-		case K_UPARROW:   if (pg->scroll) pg->scroll(-60);  break;
-		case K_DOWNARROW: if (pg->scroll) pg->scroll(60);   break;
-		case K_MWHEELUP:  if (pg->scroll) pg->scroll(-120); break;
-		case K_MWHEELDOWN: if (pg->scroll) pg->scroll(120); break;
-		case K_PGUP:      if (pg->scroll) pg->scroll(-400); break;
-		case K_PGDN:      if (pg->scroll) pg->scroll(400);  break;
+		case K_UPARROW:   if (pg->scroll) UI_ScrollBy(pg->scroll, -60);  break;
+		case K_DOWNARROW: if (pg->scroll) UI_ScrollBy(pg->scroll, 60);   break;
+		case K_MWHEELUP:  if (pg->scroll) UI_ScrollBy(pg->scroll, -120); break;
+		case K_MWHEELDOWN: if (pg->scroll) UI_ScrollBy(pg->scroll, 120); break;
+		case K_PGUP:      if (pg->scroll) UI_ScrollBy(pg->scroll, -400); break;
+		case K_PGDN:      if (pg->scroll) UI_ScrollBy(pg->scroll, 400);  break;
 		default:
 			break;
 	}

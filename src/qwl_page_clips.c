@@ -180,8 +180,8 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 static int    clips_sort = 0;           // newest, most watched, most reactions
 static int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids index
 static double clips_t0 = -10;           // the list re-enters from here
-static float  clips_scroll = 0, clips_scroll_to = 0, clips_scroll_max = 0;
-static float  csort_x = -1, csort_w = 0;
+static qwl_scroll_t clips_scroll;
+static qwl_glide_t csort_glide;
 static const char *clips_sort_ids[3] = { "new", "top", "reactions" };
 static const char *clips_sort_labels[3] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
 
@@ -191,14 +191,13 @@ static void Clips_Filter(int sort, int mode)
 	clips_sort = sort;
 	clips_mode = mode;
 	clips_t0 = curtime;
-	clips_scroll = clips_scroll_to = 0;
+	UI_ScrollReset(&clips_scroll);
 	S_LocalSound("misc/menu1.wav");
 }
 
 static float ClipsIn(int i)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)min(curtime - clips_t0, (double)PageClock());
-	return EaseOutQuint(Clamp01((t - 0.12f - min(i, 12) * 0.05f) / 0.6f));
+	return Stagger(ViewClock(clips_t0) - 0.12f, min(i, 12), 0.05f, 0.6f);
 }
 
 // The first clip, large: art on the left, what it is on the right.
@@ -250,7 +249,7 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 			for (i = 0; i < 3; i++) {
 				qwl_text_t v = TS(F_DISPLAY, WP(20), 0.02f, COL_WHITE);
 				float fx = x + i * WP(110);
-				if (i) UI_Fill(Rect(fx - WP(16), y, 1, WP(36)), QWL_RGB(0xffffff, 20));
+				if (i) UI_Fill(Rect(fx - WP(16), y, 1, WP(36)), COL_RULE_STRONG);
 				UI_TextAt(fx, y, v, f[i].v);
 				UI_TextAt(fx, y + UI_CapHeight(v) + WP(9), lab, f[i].l);
 			}
@@ -270,9 +269,8 @@ static void Draw_Clips(float dt)
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
 	int i;
 
-	clips_scroll_to = bound(0, clips_scroll_to, clips_scroll_max);
-	clips_scroll = UI_Ease(clips_scroll, clips_scroll_to, dt, 14.0f);
-	y0 = BAR_H + WP(30) - clips_scroll;
+	UI_ScrollStep(&clips_scroll, dt);
+	y0 = BAR_H + WP(30) - clips_scroll.pos;
 
 
 	// header
@@ -296,10 +294,8 @@ static void Draw_Clips(float dt)
 		UI_NineSlice(box, WP(8), "rim-strong", 1.0f);
 		x = box.x + WP(4);
 		for (i = 0; i < 3; i++) { if (i == clips_sort) { tx = x; tw = bw[i]; } x += bw[i]; }
-		if (csort_x < 0) { csort_x = tx; csort_w = tw; }
-		csort_x = UI_Ease(csort_x, tx, dt, 16.0f);
-		csort_w = UI_Ease(csort_w, tw, dt, 16.0f);
-		UI_NineSlice(Rect(csort_x, box.y + WP(4), csort_w, box.h - WP(8)), WP(6), "rr-accent-dim", 1.0f);
+		UI_Glide(&csort_glide, tx, tw, dt, 16.0f);
+		UI_NineSlice(Rect(csort_glide.x, box.y + WP(4), csort_glide.w, box.h - WP(8)), WP(6), "rr-accent-dim", 1.0f);
 		x = box.x + WP(4);
 		for (i = 0; i < 3; i++) {
 			st.color = i == clips_sort ? COL_ACCENT_HOT : UI_Hover() == HIT_CLSORT0 + i ? COL_WHITE : COL_FG_DIM;
@@ -371,8 +367,8 @@ static void Draw_Clips(float dt)
 			y = Draw_ClipGrid(x0, y + WP(30), w, 4, L, 1, 1, true, ClipsIn, dt);
 		}
 	}
-	clips_scroll_max = max(0.0f, y + clips_scroll + WP(40) - (CH - 37));
-	if (clips_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+	clips_scroll.max = max(0.0f, y + clips_scroll.pos + WP(40) - PAGE_BOTTOM);
+	Draw_ScrollShade(&clips_scroll, 0, CW);
 }
 
 // ---- the hand-off: fetching the demo, or why it can't play ------------------
@@ -420,10 +416,7 @@ void Draw_ClipModal(void)
 			}
 			else {
 				// not measurable yet: a light travelling the track
-				float u = (float)fmod(curtime * 0.8, 1.0);
-				UI_ClipBegin(bar);
-				UI_NineSlice(Rect(bar.x - bar.w * 0.3f + u * bar.w * 1.3f, bar.y, bar.w * 0.3f, bar.h), WP(3), "rr-accent", 1.0f);
-				UI_ClipEnd();
+				UI_ProgressSweep(bar, WP(3));
 			}
 			UI_TextAt(x, y + WP(76), TBody(WP(11), COL_FG_DIM),
 			          va("POV %s  -  %s  -  %s", ps.clip.perspective, ps.clip.map, FmtClock(ps.clip.end_s - ps.clip.start_s)));
@@ -478,7 +471,7 @@ void Clips_Hover(int id)
 
 static void Clips_Enter(void)
 {
-	clips_scroll = clips_scroll_to = 0;
+	UI_ScrollReset(&clips_scroll);
 }
 
 static qbool Clips_PageClick(int id)
@@ -499,11 +492,6 @@ static qbool Clips_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Clips_Scroll(float units)
-{
-	clips_scroll_to = Scroll_By(clips_scroll_to, units, clips_scroll_max);
-}
-
 static void Clips_Prefetch(void)
 {
 	static qwl_clips_t c;
@@ -517,4 +505,4 @@ static void Clips_Persist(qwl_persist_t *p)
 }
 
 const qwl_page_t page_clips = { .draw = Draw_Clips, .enter = Clips_Enter, .click = Clips_PageClick, .key = Clips_Key,
-                                .scroll = Clips_Scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist };
+                                .scroll = &clips_scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist };

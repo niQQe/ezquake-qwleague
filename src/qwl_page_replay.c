@@ -188,22 +188,19 @@ void Draw_Replay(float dt)
 		UI_NineSlice(c, 14, "rim-accent", 0.5f);
 		{
 			qwl_text_t k = TLabel(9, COL_ACCENT);
-			float u = (float)fmod(curtime * 0.8, 1.0);
 			qwl_rect_t bar = Rect(c.x + 28, c.y + 84, c.w - 56, 4);
 			k.track = 0.35f;
 			UI_TextAt(c.x + 28, c.y + 24, k, cls.demoseeking ? "SEEKING" : "LOADING REPLAY");
 			UI_TextFit(c.x + 28, c.y + 44, THead(18, COL_WHITE), c.w - 56, UI_Upper(ps.clip.title));
 			UI_NineSlice(bar, 2, "rr-bg", 1.0f);
-			UI_ClipBegin(bar);
-			UI_NineSlice(Rect(bar.x - bar.w * 0.3f + u * bar.w * 1.3f, bar.y, bar.w * 0.3f, bar.h), 2, "rr-accent", 1.0f);
-			UI_ClipEnd();
+			UI_ProgressSweep(bar, 2);
 		}
 		return;
 	}
 
 	// even hidden, a hairline of progress along the very foot
 	UI_Fill(Rect(0, CH - 2, CW, 2), RGBA_TO_COLOR(255, 255, 255, (int)(26 * (1 - v))));
-	UI_Fill(Rect(0, CH - 2, CW * t / len, 2), RGBA_TO_COLOR(255, 59, 31, (int)(200 * (1 - v))));
+	UI_Fill(Rect(0, CH - 2, CW * t / len, 2), QWL_RGB(QWL_HEX_ACCENT, (int)(200 * (1 - v))));
 	// hidden by the viewer: a tab at the foot says how to bring them back —
 	// bright for a moment after hiding or a move, then a quiet ghost
 	if (rp_hidden) {
@@ -251,7 +248,7 @@ void Draw_Replay(float dt)
 				UI_TextBox(Rect(x + 12, y, bw - 12, 20), bt, HA_CENTER, VA_MIDDLE, "REPLAY");
 				x += bw + 12;
 			}
-			UI_Circle(x0 + 9, y + 10, 3, RGBA_TO_COLOR(255, 59, 31, (int)(140 + 115 * sin(curtime * 5))));
+			UI_Circle(x0 + 9, y + 10, 3, QWL_RGB(QWL_HEX_ACCENT, (int)(140 + 115 * sin(curtime * 5))));
 			UI_TextFit(x, y + 2, THead(17, COL_WHITE), CW * 0.5f, UI_Upper(ps.clip.title));
 			UI_TextAt(x0, y + 32, TBody(11, COL_FG_DIM), va("%s  -  %s", ClipModeLabel(ps.clip.mode), UI_Upper(ps.clip.map)));
 		}
@@ -259,7 +256,7 @@ void Draw_Replay(float dt)
 
 		// ---- foot: shade, timeline, and the controls on a dark glass dock
 		UI_Pic(Rect(0, CH - 190, CW, 190), "shade-bottom", 1.0f);
-		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.78f);
+		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rr-white", COL_BG, 0.78f);
 		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
 		{
 			// the timeline: hover thickens it and shows the time under the pointer
@@ -279,7 +276,7 @@ void Draw_Replay(float dt)
 				const char *s = FmtClock(rp_scrub);
 				qwl_text_t tt = TS(F_DISPLAY, 11, 0.02f, COL_WHITE);
 				float w = UI_TextWidth(tt, s) + 16, sx = bound(x0, x0 + (x1 - x0) * rp_scrub / len - w / 2, x1 - w);
-				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.9f);
+				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rr-white", COL_BG, 0.9f);
 				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
 				UI_TextBox(Rect(sx, ty - 36, w, 20), tt, HA_CENTER, VA_MIDDLE, s);
 			}
@@ -307,7 +304,7 @@ void Draw_Replay(float dt)
 			float cx = CW / 2, w = max(170.0f, UI_TextWidth(nt, UI_Upper(who)) + 70);
 			qwl_rect_t box = Rect(cx - w / 2, by - 20, w, 40);
 			k.track = 0.35f;
-			UI_NineSliceTint(box, 20, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.7f);
+			UI_NineSliceTint(box, 20, "rr-white", COL_BG, 0.7f);
 			UI_NineSliceTint(box, 20, "rim-white", rp_pick || UI_Hover() == HIT_RP_POV ? COL_ACCENT : RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
 			UI_Region(HIT_RP_POV, box);
 			UI_ChevronButton(HIT_RP_PREV, Rect(box.x + 6, box.y + 8, 24, 24), -1);
@@ -318,7 +315,7 @@ void Draw_Replay(float dt)
 			if (rp_pick && n) {
 				float lw = 240, lh = n * 30 + 16;
 				qwl_rect_t lst = Rect(cx - lw / 2, box.y - 10 - lh, lw, lh);
-				UI_NineSliceTint(lst, 10, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.95f);
+				UI_NineSliceTint(lst, 10, "rr-white", COL_BG, 0.95f);
 				UI_NineSliceTint(lst, 10, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
 				UI_Region(HIT_MODAL, lst);
 				for (i = 0; i < n; i++) {
@@ -351,7 +348,7 @@ void Draw_Replay(float dt)
 			}
 			x -= 32 + 14;
 			sx = x - 5 * bw - 8;
-			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.7f);
+			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rr-white", COL_BG, 0.7f);
 			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
 			st.track = 0.05f;
 			for (k = 0; k < 5; k++) {
@@ -383,7 +380,7 @@ void Draw_Replay(float dt)
 			qwl_text_t k = TLabel(9, COL_ACCENT);
 			k.track = 0.4f;
 			UI_Pic(Rect(c.x - 120, c.y - 80, c.w + 240, c.h + 160), "glow-accent", 0.18f);
-			UI_NineSliceTint(c, 14, "rr-white", RGBA_TO_COLOR(8, 8, 10, 255), 0.9f);
+			UI_NineSliceTint(c, 14, "rr-white", COL_BG, 0.9f);
 			UI_NineSliceTint(c, 14, "rim-white", COL_ACCENT, 0.55f);
 			UI_TextBox(Rect(c.x, c.y + 26, c.w, 0), k, HA_CENTER, VA_TOP, "END OF REPLAY");
 			UI_TextBox(Rect(c.x + 20, c.y + 46, c.w - 40, 0), THead(18, COL_WHITE), HA_CENTER, VA_TOP, UI_Upper(ps.clip.title));

@@ -57,7 +57,8 @@ void Draw_Backdrop(void)
 
 // The active page's underline glides between nav labels (and fades out for
 // pages that aren't in the nav: home, play).
-static float nav_ul_x = -1, nav_ul_w, nav_ul_a, nav_ul_tx, nav_ul_tw;
+static qwl_glide_t nav_glide;
+static float nav_ul_a, nav_ul_tx, nav_ul_tw;
 
 // One nav label in the left wing, left edge at x; returns its width.
 static float Draw_NavLabel(const qwl_nav_t *it, float x, qbool dot)
@@ -139,14 +140,12 @@ void Draw_TopBar(void)
 				in_nav |= (nav_items[i].tab == (int)tab);
 				x += Draw_NavLabel(&nav_items[i], x, nav_items[i].tab == TAB_SHOP) + gap;
 			}
-			if (nav_ul_x < 0) { nav_ul_x = nav_ul_tx; nav_ul_w = nav_ul_tw; }
-			if (in_nav && nav_ul_a < 0.05f) { nav_ul_x = nav_ul_tx; nav_ul_w = nav_ul_tw; }   // appear in place
-			nav_ul_x = UI_Ease(nav_ul_x, nav_ul_tx, dt, 15.0f);
-			nav_ul_w = UI_Ease(nav_ul_w, nav_ul_tw, dt, 15.0f);
+			if (in_nav && nav_ul_a < 0.05f) nav_glide.live = false;   // appear in place
+			UI_Glide(&nav_glide, nav_ul_tx, nav_ul_tw, dt, 15.0f);
 			nav_ul_a = UI_Ease(nav_ul_a, in_nav ? 1.0f : 0.0f, dt, 12.0f);
 			if (nav_ul_a > 0.01f) {
-				UI_Pic(Rect(nav_ul_x + nav_ul_w / 2 - 50, BAR_H - 16, 100, 20), "glow-line", nav_ul_a);
-				UI_Fill(Rect(nav_ul_x, BAR_H - 3, nav_ul_w, 3), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * nav_ul_a)));
+				UI_Pic(Rect(nav_glide.x + nav_glide.w / 2 - 50, BAR_H - 16, 100, 20), "glow-line", nav_ul_a);
+				UI_Fill(Rect(nav_glide.x, BAR_H - 3, nav_glide.w, 3), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * nav_ul_a)));
 			}
 		}
 	}
@@ -199,7 +198,7 @@ void Draw_TopBar(void)
 		UI_Pic(RCentered(gear, 18, 18), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
 		UI_Region(HIT_SETTINGS, gear);
 
-		UI_Fill(av, QWL_RGB(0x08080a, 150));
+		UI_Fill(av, QWL_RGB(QWL_HEX_BG, 150));
 		UI_VLine(av.x, av.y, av.h, QWL_RGB(0x000000, 160));
 		UI_Pic(RCentered(av, 40, 40), "avatar", 1.0f);
 		UI_Pic(Rect(av.x + av.w - 25, av.y + av.h - 25, 22, 22), va("tier-%s", tiers[ti].name), 1.0f);
@@ -244,11 +243,11 @@ void Draw_TopBar(void)
 void Draw_FooterHints(void)
 {
 	qwl_me_t me = QWL_API_Me();
-	qwl_rect_t foot = Rect(40, CH - 37, CW - 80, 37);
+	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H);
 	qwl_text_t t = TBody(11, COL_FG_DIM);
 	// a ground of its own: scrolling pages pass under it
-	UI_Fill(Rect(0, CH - 37, CW, 37), QWL_RGB(0x0b0b0e, 235));
-	UI_Pic(Rect(0, CH - 37, CW, 2), "line-fade", 0.6f);
+	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(0x0b0b0e, 235));
+	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
 	           ? "ENTER  find match      1 - 6  mode      TAB  page      ESC  console"
 	           : tab == TAB_HOME

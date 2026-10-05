@@ -18,8 +18,8 @@ int    clan_view = 0;             // 0 directory, 1 a clan
 static qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
 double clan_open_t0 = -10, clan_list_t0 = -10;
 static qwl_rect_t clan_from;             // the opened card's tag tile, for the flight
-static float  clan_scroll = 0, clan_scroll_to = 0, clan_scroll_max = 0;
-static float  ctab_x = -1, ctab_w = 0;
+static qwl_scroll_t clan_scroll;
+static qwl_glide_t clan_mode_glide;
 static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
 static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
 static float  clan_hover_k[QWL_CLANS_MAX];
@@ -41,7 +41,7 @@ static void Clans_Mode(int m)
 	if (m == clan_mode) return;
 	clan_mode = m;
 	clan_region[0] = '\0';
-	clan_scroll = clan_scroll_to = 0;
+	UI_ScrollReset(&clan_scroll);
 	clan_list_t0 = curtime;
 	S_LocalSound("misc/menu1.wav");
 }
@@ -53,7 +53,7 @@ static void Clans_Open(int idx, qwl_rect_t from)
 	clan_from = from;
 	clan_view = 1;
 	clan_open_t0 = curtime;
-	clan_scroll = clan_scroll_to = 0;
+	UI_ScrollReset(&clan_scroll);
 	S_LocalSound("misc/menu2.wav");
 }
 
@@ -61,7 +61,7 @@ static void Clans_Back(void)
 {
 	clan_view = 0;
 	clan_list_t0 = curtime;
-	clan_scroll = clan_scroll_to = 0;
+	UI_ScrollReset(&clan_scroll);
 	S_LocalSound("misc/menu3.wav");
 }
 
@@ -143,7 +143,7 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 			UI_TextAt(cx + 36, cy + 19, cp, "CAPTAIN");
 		}
 	}
-	UI_Fill(Rect(r.x + 12, r.y + r.h - 34, r.w - 24, 1), QWL_RGB(0xffffff, 14));
+	UI_Fill(Rect(r.x + 12, r.y + r.h - 34, r.w - 24, 1), COL_RULE);
 	{
 		qwl_text_t f = TS(F_BODY, 11, 0.02f, COL_FG_DIM), o = TS(F_BODY, 11, 0.02f, COL_WIN);
 		UI_TextBox(Rect(r.x + 18, r.y + r.h - 34, 0, 34), f, HA_LEFT, VA_MIDDLE, va("%d players", c->member_count));
@@ -193,7 +193,7 @@ static void Draw_ClanDirectory(float dt)
 			sx -= cw;
 			UI_TextBox(Rect(sx, top + 10, cw, 0), v, HA_CENTER, VA_TOP, vs);
 			UI_TextBox(Rect(sx, top + 10 + UI_CapHeight(v) + 10, cw, 0), l, HA_CENTER, VA_TOP, labels[i]);
-			if (i) UI_Fill(Rect(sx, top + 6, 1, 52), QWL_RGB(0xffffff, 22));
+			if (i) UI_Fill(Rect(sx, top + 6, 1, 52), COL_RULE_STRONG);
 		}
 	}
 	PopAlpha(old);
@@ -203,23 +203,7 @@ static void Draw_ClanDirectory(float dt)
 	{
 		static const char *modes[2] = { "4ON4", "2ON2" };
 		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		qwl_text_t t = THead(15, COL_FG_DIM);
-		float x = bar.x, tx = 0, tw = 0;
-		t.track = 0.08f;
-		for (i = 0; i < 2; i++) {
-			float mw = UI_TextWidth(t, modes[i]);
-			t.color = i == clan_mode ? COL_WHITE : UI_Hover() == HIT_CMODE0 + i ? COL_FG : COL_FG_DIM;
-			UI_TextBox(Rect(x, bar.y, mw, bar.h - 4), t, HA_LEFT, VA_MIDDLE, modes[i]);
-			UI_Region(HIT_CMODE0 + i, Rect(x - 12, bar.y, mw + 24, bar.h));
-			if (i == clan_mode) { tx = x; tw = mw; }
-			x += mw + 34;
-		}
-		if (ctab_x < 0) { ctab_x = tx; ctab_w = tw; }
-		ctab_x = UI_Ease(ctab_x, tx, dt, 16.0f);
-		ctab_w = UI_Ease(ctab_w, tw, dt, 16.0f);
-		UI_Pic(Rect(bar.x, bar.y + bar.h - 1, bar.w, 1), "line-fade", 0.5f);
-		UI_Pic(Rect(ctab_x + ctab_w / 2 - 50, bar.y + bar.h - 14, 100, 20), "glow-line", 0.9f);
-		UI_Fill(Rect(ctab_x, bar.y + bar.h - 3, ctab_w, 3), COL_ACCENT);
+		UI_Tabs(bar, 15, modes, 2, clan_mode, HIT_CMODE0, &clan_mode_glide, dt);
 	}
 	PopAlpha(old);
 
@@ -276,9 +260,8 @@ static void Draw_ClanDirectory(float dt)
 		float gx = x0 + 324, gw = w - 324, gy0 = top + 154, cw, ch = 252, gap = 16, h;
 		int cols = 3, n = 0;
 		cw = (gw - gap * (cols - 1)) / cols;
-		clan_scroll_to = bound(0, clan_scroll_to, clan_scroll_max);
-		clan_scroll = UI_Ease(clan_scroll, clan_scroll_to, dt, 14.0f);
-		UI_ClipBegin(Rect(gx - 12, gy0 - 8, gw + 24, CH - 37 - (gy0 - 8)));
+		UI_ScrollStep(&clan_scroll, dt);
+		UI_ClipBegin(Rect(gx - 12, gy0 - 8, gw + 24, PAGE_BOTTOM - (gy0 - 8)));
 		if (L->state != QWL_LADDER_READY) {
 			for (i = 0; i < 6; i++) {
 				qwl_rect_t r = Rect(gx + (i % cols) * (cw + gap), gy0 + (i / cols) * (ch + gap), cw, ch);
@@ -290,20 +273,20 @@ static void Draw_ClanDirectory(float dt)
 			qwl_rect_t r;
 			float ce, o2;
 			if (clan_region[0] && strcasecmp(c->country, clan_region)) continue;
-			r = Rect(gx + (n % cols) * (cw + gap), gy0 - clan_scroll + (n / cols) * (ch + gap), cw, ch);
+			r = Rect(gx + (n % cols) * (cw + gap), gy0 - clan_scroll.pos + (n / cols) * (ch + gap), cw, ch);
 			n++;
-			if (r.y + r.h < gy0 - 8 || r.y > CH - 37) continue;
+			if (r.y + r.h < gy0 - 8 || r.y > PAGE_BOTTOM) continue;
 			ce = EaseOutQuint(Clamp01((min(lt, PageClock()) - 0.05f - 0.04f * min(n, 12)) / 0.55f));
 			o2 = PushAlpha(ce);
-			qwl_ui.inert = r.y < gy0 - 8 || r.y + r.h > CH - 37;
+			qwl_ui.inert = r.y < gy0 - 8 || r.y + r.h > PAGE_BOTTOM;
 			Draw_ClanCard(ROffset(r, 0, 26 * (1 - ce)), i, c, i == mine, slot < CLAN_HITS ? slot++ : -1, dt);
 			qwl_ui.inert = false;
 			PopAlpha(o2);
 		}
 		UI_ClipEnd();
 		h = ((n + cols - 1) / cols) * (ch + gap);
-		clan_scroll_max = max(0.0f, h - (CH - 37 - gy0) + 20);
-		if (clan_scroll_max > 0) UI_Pic(Rect(gx - 12, CH - 37 - 48, gw + 24, 48), "shade-bottom", 0.85f);
+		clan_scroll.max = max(0.0f, h - (PAGE_BOTTOM - gy0) + 20);
+		Draw_ScrollShade(&clan_scroll, gx - 12, gw + 24);
 		if (L->state == QWL_LADDER_READY && !n) {
 			qwl_text_t t = TLabel(10, COL_FG_DIM);
 			t.track = 0.3f;
@@ -314,7 +297,7 @@ static void Draw_ClanDirectory(float dt)
 
 static void Draw_ClanPage(float dt)
 {
-	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = BAR_H + 30 - clan_scroll;
+	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = BAR_H + 30 - clan_scroll.pos;
 	float t = ClanClock(clan_open_t0), fly = EaseInOutCubic(Clamp01(t / 0.55f)), e, old;
 	qwl_clan_detail_t D;
 	const qwl_clan_t *c;
@@ -325,8 +308,7 @@ static void Draw_ClanPage(float dt)
 	c = D.state == QWL_LADDER_READY ? &D.clan : &clan_open;
 	n = D.state == QWL_LADDER_READY ? D.member_count : 0;
 
-	clan_scroll_to = bound(0, clan_scroll_to, clan_scroll_max);
-	clan_scroll = UI_Ease(clan_scroll, clan_scroll_to, dt, 14.0f);
+	UI_ScrollStep(&clan_scroll, dt);
 
 	// back
 	e = EaseOutQuint(Clamp01((t - 0.2f) / 0.5f)); old = PushAlpha(e);
@@ -451,7 +433,7 @@ static void Draw_ClanPage(float dt)
 			else UI_Region(HIT_CTAB0 + i, Rect(tx - 8, ty - 4, tw + 16, 40));
 			tx += tw + 26;
 		}
-		UI_Fill(Rect(x0, ty + 35, w, 1), QWL_RGB(0xffffff, 18));
+		UI_Fill(Rect(x0, ty + 35, w, 1), COL_RULE_STRONG);
 		PopAlpha(old);
 	}
 
@@ -501,9 +483,9 @@ static void Draw_ClanPage(float dt)
 		}
 		{
 			int rows = max(1, (n + cols - 1) / cols);
-			float bottom = ry + rows * (ch + 100) + clan_scroll;
-			clan_scroll_max = max(0.0f, bottom + 20 - (CH - 37));
-			if (clan_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+			float bottom = ry + rows * (ch + 100) + clan_scroll.pos;
+			clan_scroll.max = max(0.0f, bottom + 20 - PAGE_BOTTOM);
+			Draw_ScrollShade(&clan_scroll, 0, CW);
 		}
 	}
 }
@@ -520,7 +502,7 @@ static void Draw_Clans(float dt)
 static void Clans_Enter(void)
 {
 	clan_view = 0;
-	clan_scroll = clan_scroll_to = 0;
+	UI_ScrollReset(&clan_scroll);
 }
 
 // CLANS in the nav while on a clan: back to the directory.
@@ -546,7 +528,7 @@ static qbool Clans_Click(int id)
 	else if (id >= HIT_CREGION0 && id <= HIT_CREGION_LAST) {
 		int k = id - HIT_CREGION0 - 1;
 		strlcpy(clan_region, k < 0 ? "" : clan_list_cache.country[k], sizeof(clan_region));
-		clan_scroll = clan_scroll_to = 0;
+		UI_ScrollReset(&clan_scroll);
 		clan_list_t0 = curtime;
 		S_LocalSound("misc/menu1.wav");
 	}
@@ -561,11 +543,6 @@ static qbool Clans_Key(int key, wchar unichar)
 	if ((key == K_ESCAPE || key == K_BACKSPACE) && clan_view) { Clans_Back(); return true; }   // a clan backs out to the directory first
 	if ((key == K_LEFTARROW || key == K_RIGHTARROW) && !clan_view) { Clans_Mode(key == K_RIGHTARROW ? 1 : 0); return true; }
 	return false;
-}
-
-static void Clans_Scroll(float units)
-{
-	clan_scroll_to = Scroll_By(clan_scroll_to, units, clan_scroll_max);
 }
 
 static void Clans_Hover(int id)
@@ -594,5 +571,5 @@ static void Clans_Persist(qwl_persist_t *p)
 }
 
 const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
-                                .scroll = Clans_Scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,
+                                .scroll = &clan_scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,
                                 .persist = Clans_Persist };

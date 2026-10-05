@@ -13,7 +13,7 @@ enum {
 
 static int        mr_id = 0;
 static qwl_tab_t  mr_return = TAB_PROFILE;
-float      mr_scroll = 0, mr_scroll_to = 0, mr_scroll_max = 0;
+static qwl_scroll_t mr_scroll;
 static char       mr_names[MR_NAMES][40];     // pressable names -> who
 static qwl_clip_t mr_watch[QWL_MR_MAPS];      // a map's demo, as a clip
 static char       mr_hub[QWL_MR_MAPS][200];
@@ -25,7 +25,7 @@ void MatchReport_Open(int id)
 {
 	if (id <= 0) return;
 	mr_id = id;
-	mr_scroll = mr_scroll_to = 0;
+	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) { page_prev = TAB_MATCH; page_t0 = curtime; }
 	else Page_Go(TAB_MATCH);
@@ -36,11 +36,6 @@ static void MatchReport_Back(void)
 {
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
 	S_LocalSound("misc/menu1.wav");
-}
-
-static float MrIn(int i, float step, float dur)
-{
-	return EaseOutQuint(Clamp01((PageClock() - i * step) / dur));
 }
 
 static int mr_name_n;   // reset each frame: the same name gets the same slot
@@ -121,7 +116,7 @@ static void Draw_MrLineup(qwl_rect_t r, const qwl_matchrep_t *M, int team, int d
 	}
 	for (i = 0; i < n; i++) {
 		const qwl_mr_player_t *p = pl[i];
-		float ce = EaseOutQuint(Clamp01((MrIn(1, 0, 1.0f) - 0.08f * i) / 0.92f)), o = PushAlpha(ce);
+		float ce = EaseOutQuint(Clamp01((HeaderIn(1, 0, 1.0f) - 0.08f * i) / 0.92f)), o = PushAlpha(ce);
 		qwl_rect_t card = Rect(x + i * (cw + gap), cy + WP(16) * (1 - ce), cw, ch);
 		qwl_card_t c = { p->username[0] ? p->username : p->name, p->avatar, p->cover, p->frame, false };
 		if (p->username[0]) Seed_Player(p->username, p->avatar, p->cover, p->frame);
@@ -150,7 +145,7 @@ static void Draw_MrLineup(qwl_rect_t r, const qwl_matchrep_t *M, int team, int d
 static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 {
 	int my_team = 0, i;
-	float e = MrIn(0, 0, 0.8f), old = PushAlpha(e), cx = r.x + r.w / 2, top = r.y - WP(20), h = r.h + WP(20);
+	float e = HeaderIn(0, 0, 0.8f), old = PushAlpha(e), cx = r.x + r.w / 2, top = r.y - WP(20), h = r.h + WP(20);
 	float px = (qwl_ui.mx >= 0 ? qwl_ui.mx / CW - 0.5f : 0) * -WP(22);
 	for (i = 0; i < M->player_count; i++) if (MrIsMe(&M->players[i])) my_team = M->players[i].team;
 
@@ -175,7 +170,7 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 		UI_ClipBegin(band);
 		UI_PicTint(lay, "hero-grid", COL_WHITE, 0.08f);
 		UI_ClipEnd();
-		UI_Fill(Rect(-qwl_ui.ox, top, CW, 1), QWL_RGB(0xffffff, 14));
+		UI_Fill(Rect(-qwl_ui.ox, top, CW, 1), COL_RULE);
 		// each half in its team's colour, the middle darker for the score
 		UI_PicTint(Rect(-qwl_ui.ox - CW * 0.25f, top - h * 0.3f, CW * 0.75f, h * 1.6f), "glow-white", QWL_RGB(team_glow[1], 255), M->winner_team == 1 ? 0.42f : 0.26f);
 		UI_PicTint(Rect(CW * 0.5f - qwl_ui.ox, top - h * 0.3f, CW * 0.75f, h * 1.6f), "glow-white", QWL_RGB(team_glow[2], 255), M->winner_team == 2 ? 0.42f : 0.26f);
@@ -187,18 +182,18 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 			UI_Circle(cx + h * 0.115f - h * 0.23f * u, top + h * u, WP(3), RGBA_TO_COLOR(255, 255, 255, (int)(220 * sin(u * M_PI))));
 		}
 		// the foot melts into the page
-		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", RGBA_TO_COLOR(8, 8, 10, 255), 1.0f);
+		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", COL_BG, 1.0f);
 	}
 
 	// the lineups, each from its own edge
-	Draw_MrLineup(Rect(r.x, r.y, r.w / 2 - WP(170), r.h), M, 1, -1, MrIn(1, 0, 0.9f));
-	Draw_MrLineup(Rect(cx + WP(170), r.y, r.w / 2 - WP(170), r.h), M, 2, 1, MrIn(1, 0, 0.9f));
+	Draw_MrLineup(Rect(r.x, r.y, r.w / 2 - WP(170), r.h), M, 1, -1, HeaderIn(1, 0, 0.9f));
+	Draw_MrLineup(Rect(cx + WP(170), r.y, r.w / 2 - WP(170), r.h), M, 2, 1, HeaderIn(1, 0, 0.9f));
 
 	// the middle: verdict, badges, the score in the two colours
 	{
 		qwl_text_t vt = THead(WP(30), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
 		float block = WP(54) + WP(42) + UI_CapHeight(TS(F_DISPLAY, WP(112), 0, 0)) + WP(26) + UI_CapHeight(sub);
-		float y = r.y + (r.h - block) / 2, stamp = EaseOutQuint(Clamp01((MrIn(2, 0, 1.0f)) / 1.0f));
+		float y = r.y + (r.h - block) / 2, stamp = EaseOutQuint(Clamp01((HeaderIn(2, 0, 1.0f)) / 1.0f));
 		vt.track = 0.5f;
 		sub.track = 0.3f;
 		if (my_team) {
@@ -230,7 +225,7 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 		{
 			qwl_text_t st = TS(F_DISPLAY, WP(112), 0.0f, COL_WHITE);
 			char a[12], bb[12];
-			float cap = UI_CapHeight(st), gapc = WP(30), se = MrIn(3, 0, 0.7f), o = PushAlpha(se);
+			float cap = UI_CapHeight(st), gapc = WP(30), se = HeaderIn(3, 0, 0.7f), o = PushAlpha(se);
 			snprintf(a, sizeof(a), "%d", M->score[0]);
 			snprintf(bb, sizeof(bb), "%d", M->score[1]);
 			// each figure in its team's light; the loser's dimmer
@@ -258,7 +253,7 @@ static void Draw_MrHero(qwl_rect_t r, const qwl_matchrep_t *M)
 static float Draw_MrStrip(float x0, float y, float w, const qwl_matchrep_t *M)
 {
 	qwl_rect_t r = Rect(x0, y, w, WP(104));
-	float e = MrIn(2, 0.0f, 0.7f), old = PushAlpha(e), x = r.x + WP(28);
+	float e = HeaderIn(2, 0.0f, 0.7f), old = PushAlpha(e), x = r.x + WP(28);
 	int i, frags = 0, dur = 0;
 	struct { const char *l; char v[16]; } f[4];
 	for (i = 0; i < M->map_count; i++) { frags += M->maps[i].t1 + M->maps[i].t2; dur += M->maps[i].duration; }
@@ -272,7 +267,7 @@ static float Draw_MrStrip(float x0, float y, float w, const qwl_matchrep_t *M)
 	for (i = 0; i < 4; i++) {
 		qwl_text_t l = TLabel(WP(8.5f), COL_FG_DIM), v = THead(WP(30), COL_WHITE);
 		l.track = 0.35f;
-		if (i) { UI_Fill(Rect(x - WP(24), r.y + WP(28), 1, WP(48)), QWL_RGB(0xffffff, 18)); }
+		if (i) { UI_Fill(Rect(x - WP(24), r.y + WP(28), 1, WP(48)), COL_RULE_STRONG); }
 		UI_TextAt(x, r.y + WP(28), l, f[i].l);
 		UI_TextAt(x, r.y + WP(48), v, f[i].v);
 		x += max(WP(90), UI_TextWidth(v, f[i].v)) + WP(48);
@@ -290,7 +285,7 @@ static float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M)
 {
 	const float mw = M->potm_count > 1 ? WP(288) : 0, gap = mw ? WP(14) : 0;
 	qwl_rect_t r = Rect(x0, y, w - mw - gap, WP(296)), card;
-	float e = MrIn(3, 0, 0.7f), old = PushAlpha(e), x, rx;
+	float e = HeaderIn(3, 0, 0.7f), old = PushAlpha(e), x, rx;
 	color_t gold = COL_GOLD;
 	int i;
 	struct { const char *l; char v[16]; int lead; } f[8];
@@ -350,7 +345,7 @@ static float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M)
 	f[7].l = "RED ARMORS";   snprintf(f[7].v, 16, "%d", M->potm[0].ra); f[7].lead = M->potm[0].leads & QWL_LEAD_RA;
 	for (i = 0; i < 8; i++) {
 		qwl_rect_t t = RCell(Rect(x, r.y + WP(146), rx - x, 2 * WP(56) + WP(8)), 4, 2, WP(8), i);
-		float te = MrIn(4 + i, 0.04f, 0.5f), o2 = PushAlpha(te);
+		float te = HeaderIn(4 + i, 0.04f, 0.5f), o2 = PushAlpha(te);
 		qwl_text_t l = TLabel(WP(7), f[i].lead ? gold : COL_FG_FAINT), v = THead(WP(21), COL_WHITE);
 		l.track = 0.2f;
 		t = ROffset(t, 0, WP(6) * (1 - te));
@@ -380,7 +375,7 @@ static float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M)
 		for (i = 1; i < M->potm_count; i++) {
 			qwl_rect_t c = Rect(mx, my + (i - 1) * (ch + WP(8)), mw, ch);
 			const char *nm = M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name;
-			float ce = MrIn(5 + i, 0.06f, 0.6f), o2 = PushAlpha(ce), cy = c.y + c.h / 2;
+			float ce = HeaderIn(5 + i, 0.06f, 0.6f), o2 = PushAlpha(ce), cy = c.y + c.h / 2;
 			qwl_text_t rk = THead(WP(14), COL_ACCENT), nt = THead(WP(14), COL_WHITE), sub = TS(F_BODY, WP(10), 0, COL_FG_DIM);
 			float nx;
 			c = ROffset(c, WP(10) * (1 - ce), 0);
@@ -513,7 +508,7 @@ static float Draw_MrTable(float x0, float y0, float w, const qwl_mr_map_t *m, qb
 			if (c == MC_COLS || mr_cols[c].group != mr_cols[g0].group) {
 				float gx = r.x + name_w + g0 * cw, gw = (c - g0) * cw;
 				UI_TextBox(Rect(gx, r.y + WP(10), gw, 0), g, HA_CENTER, VA_TOP, mr_groups[mr_cols[g0].group]);
-				UI_Fill(Rect(gx, r.y + WP(8), 1, r.h - WP(16)), QWL_RGB(0xffffff, 10));
+				UI_Fill(Rect(gx, r.y + WP(8), 1, r.h - WP(16)), COL_RULE_FAINT);
 				g0 = c;
 			}
 		}
@@ -522,7 +517,7 @@ static float Draw_MrTable(float x0, float y0, float w, const qwl_mr_map_t *m, qb
 			if (c == MC_QWLR && !any_rating) h.color = COL_FG_FAINT;
 			UI_TextBox(Rect(r.x + name_w + c * cw, r.y + WP(30), cw, 0), h, HA_CENTER, VA_TOP, mr_cols[c].label);
 		}
-		UI_Fill(Rect(r.x, r.y + head - 1, r.w, 1), QWL_RGB(0xffffff, 14));
+		UI_Fill(Rect(r.x, r.y + head - 1, r.w, 1), COL_RULE);
 	}
 
 	y = r.y + head;
@@ -533,7 +528,7 @@ static float Draw_MrTable(float x0, float y0, float w, const qwl_mr_map_t *m, qb
 			MrTeamLine(m, t, &tl);
 			{
 				qwl_rect_t rr = Rect(r.x + 1, y, r.w - 2, rh);
-				float re = MrIn(8 + row, 0.03f, 0.5f), o2 = PushAlpha(re);
+				float re = HeaderIn(8 + row, 0.03f, 0.5f), o2 = PushAlpha(re);
 				UI_Fill(rr, QWL_RGB(team_chip[t], 70));
 				UI_Fill(Rect(rr.x, rr.y, WP(3), rr.h), QWL_RGB(team_glow[t], 255));
 				UI_Fill(Rect(r.x + WP(18), y + rh / 2 - WP(5), WP(10), WP(10)), QWL_RGB(team_glow[t], 255));
@@ -555,13 +550,13 @@ static float Draw_MrTable(float x0, float y0, float w, const qwl_mr_map_t *m, qb
 			float re, o2;
 			if (team_mode && p->team != j + 1) continue;
 			rr = Rect(r.x + 1, y, r.w - 2, rh);
-			re = MrIn(8 + row, 0.03f, 0.5f); o2 = PushAlpha(re);
+			re = HeaderIn(8 + row, 0.03f, 0.5f); o2 = PushAlpha(re);
 			{
 				int rid = HIT_MRROW0 + (mr_row_n++ % 64);
-				if (UI_Hover() == rid) UI_Fill(rr, QWL_RGB(0xffffff, 7));
+				if (UI_Hover() == rid) UI_Fill(rr, COL_RULE_FAINT);
 				UI_Region(rid, rr);
 			}
-			UI_Fill(Rect(r.x + WP(14), y, r.w - WP(28), 1), QWL_RGB(0xffffff, 7));
+			UI_Fill(Rect(r.x + WP(14), y, r.w - WP(28), 1), COL_RULE_FAINT);
 			if (MrIsMe(p)) UI_Fill(Rect(rr.x, rr.y, WP(3), rr.h), COL_ACCENT);
 			Draw_MrName(r.x + (team_mode ? WP(36) : WP(18)), y + rh / 2 - UI_CapHeight(TBody(WP(13), 0)) / 2,
 			            TBody(WP(13), MrIsMe(p) ? COL_ACCENT : COL_WHITE), p->username[0] ? p->username : p->name, p->username, name_w - WP(44), false);
@@ -622,8 +617,8 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 		float tw = UI_TextWidth(dt, s) + WP(28), cx = x0 + w / 2;
 		dt.track = 0.3f;
 		tw = UI_TextWidth(dt, s) + WP(28);
-		UI_Fill(Rect(x0 + WP(40), y0 + WP(11), w / 2 - tw / 2 - WP(52), 1), QWL_RGB(0xffffff, 14));
-		UI_Fill(Rect(cx + tw / 2 + WP(12), y0 + WP(11), w / 2 - tw / 2 - WP(52), 1), QWL_RGB(0xffffff, 14));
+		UI_Fill(Rect(x0 + WP(40), y0 + WP(11), w / 2 - tw / 2 - WP(52), 1), COL_RULE);
+		UI_Fill(Rect(cx + tw / 2 + WP(12), y0 + WP(11), w / 2 - tw / 2 - WP(52), 1), COL_RULE);
 		UI_NineSlice(Rect(cx - tw / 2, y0, tw, WP(22)), WP(11), "rr-surface", 1.0f);
 		UI_NineSlice(Rect(cx - tw / 2, y0, tw, WP(22)), WP(11), "rim-accent", 0.45f);
 		UI_TextBox(Rect(cx - tw / 2, y0, tw, WP(22)), dt, HA_CENTER, VA_MIDDLE, s);
@@ -637,7 +632,7 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 	// the map's name, huge and faint, behind everything on the right
 	UI_ClipBegin(RInset(r, 1));
 	UI_PicTint(Rect(r.x + r.w * 0.55f, r.y - r.h * 0.6f, r.w * 0.6f, r.h * 2.2f), "glow-white", QWL_RGB(team_glow[m->winner_team > 0 ? m->winner_team : 0], 255), 0.10f);
-	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), QWL_RGB(0xffffff, 10)), HA_RIGHT, VA_TOP, UI_Upper(m->map));
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), COL_RULE_FAINT), HA_RIGHT, VA_TOP, UI_Upper(m->map));
 	UI_ClipEnd();
 	UI_NineSlice(r, WP(12), "rim-border", 0.8f);
 	UI_Pic(art, UI_PicExists(pic) ? pic : "clipround/_none", 1.0f);
@@ -662,7 +657,7 @@ static float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, in
 		qwl_text_t sub = TLabel(WP(8.5f), COL_FG_DIM);
 		sub.track = 0.3f;
 		UI_TextAt(x, r.y + WP(28), THead(WP(34), COL_WHITE), UI_Upper(m->map));
-		UI_Fill(Rect(x, r.y + WP(76), r.x + r.w - x - WP(24), 1), QWL_RGB(0xffffff, 14));
+		UI_Fill(Rect(x, r.y + WP(76), r.x + r.w - x - WP(24), 1), COL_RULE);
 		{
 			float sx = x + UI_TextAt(x, r.y + WP(96), sub, va("GAME %d  -  %s", mi + 1, FmtClock(m->duration)));
 			if (m->mvp[0]) {
@@ -748,9 +743,8 @@ static void Draw_MatchReport(float dt)
 
 	mr_name_n = mr_row_n = 0;
 	QWL_API_MatchReport(mr_id, M);
-	mr_scroll_to = bound(0, mr_scroll_to, mr_scroll_max);
-	mr_scroll = UI_Ease(mr_scroll, mr_scroll_to, dt, 14.0f);
-	y0 = BAR_H + WP(22) - mr_scroll;
+	UI_ScrollStep(&mr_scroll, dt);
+	y0 = BAR_H + WP(22) - mr_scroll.pos;
 
 	// back, and what this is
 	{
@@ -777,7 +771,7 @@ static void Draw_MatchReport(float dt)
 		t.track = 0.3f;
 		UI_NineSlice(Rect(x0, y, w, WP(300)), WP(14), "rr-surface-grad", 1.0f);
 		UI_TextBox(Rect(x0, y, w, WP(300)), t, HA_CENTER, VA_MIDDLE, M->state == QWL_LADDER_FAILED ? va("MATCH REPORT UNAVAILABLE  -  %s", M->error) : "LOADING MATCH REPORT...");
-		mr_scroll_max = 0;
+		mr_scroll.max = 0;
 		return;
 	}
 
@@ -787,13 +781,13 @@ static void Draw_MatchReport(float dt)
 	if (M->potm_count) y = Draw_MrAward(x0, y, w, M) + WP(36);
 	else y += WP(16);
 	for (i = 0; i < M->map_count; i++) {
-		float e = MrIn(3 + i * 2, 0.08f, 0.7f);
+		float e = HeaderIn(3 + i * 2, 0.08f, 0.7f);
 		if (y > CH + WP(40)) { y += WP(196) + WP(14) + WP(52) + (M->maps[i].player_count + (M->team_mode ? 2 : 0)) * WP(36) + WP(6) + WP(40); continue; }
 		y = Draw_MrMap(x0, y, w, M, i, e) + WP(14);
-		y = Draw_MrTable(x0, y, w, &M->maps[i], M->team_mode, M, MrIn(4 + i * 2, 0.08f, 0.7f)) + WP(40);
+		y = Draw_MrTable(x0, y, w, &M->maps[i], M->team_mode, M, HeaderIn(4 + i * 2, 0.08f, 0.7f)) + WP(40);
 	}
-	mr_scroll_max = max(0.0f, y + mr_scroll + WP(10) - (CH - 37));
-	if (mr_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);
+	Draw_ScrollShade(&mr_scroll, 0, CW);
 }
 
 // ---------------------------------------------------------------------------
@@ -816,11 +810,6 @@ static qbool Match_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Match_Scroll(float units)
-{
-	mr_scroll_to = Scroll_By(mr_scroll_to, units, mr_scroll_max);
-}
-
 static void Match_Hover(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Prefetch_Player(mr_names[id - HIT_MRNAME0]);
@@ -840,5 +829,5 @@ static void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, mr_return);
 }
 
-const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = Match_Click, .key = Match_Key, .scroll = Match_Scroll,
+const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = Match_Click, .key = Match_Key, .scroll = &mr_scroll,
                                 .hover = Match_Hover, .command = Match_Command, .persist = Match_Persist };

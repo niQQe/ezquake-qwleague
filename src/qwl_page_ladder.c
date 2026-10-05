@@ -16,16 +16,15 @@ enum {
 
 static int    ladder_mode = 0;          // index into qwl_mock_modes
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
-static float ladder_scroll = 0, ladder_scroll_to = 0;   // rows scrolled off the top
-static int    ladder_scroll_max = 0;
-static float  lmode_x = -1, lmode_w = 0;  // mode tab underline, eased
+static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
+static qwl_glide_t lmode_glide;          // mode tab underline
 static char   lrow_names[24][40];       // who the row regions point at
 static char   lpod_names[3][40];
 
 static void Ladder_Restart(void)
 {
 	ladder_t0 = curtime;
-	ladder_scroll = ladder_scroll_to = 0;
+	UI_ScrollReset(&ladder_scroll);
 }
 
 static void Ladder_Enter(void)
@@ -52,7 +51,7 @@ static float LadderClock(void)
 // Element i's entrance: 0..1, staggered `step` seconds apart.
 static float LadderIn(int i, float step, float dur)
 {
-	return EaseOutQuint(Clamp01((LadderClock() - i * step) / dur));
+	return Stagger(LadderClock(), i, step, dur);
 }
 
 
@@ -82,11 +81,6 @@ static int WinRate(const qwl_lrow_t *r)
 {
 	int g = r->wins + r->losses;
 	return g ? (int)(100.0f * r->wins / g + 0.5f) : 0;
-}
-
-static color_t RankColor(int rank)
-{
-	return rank == 1 ? COL_GOLD : rank == 2 ? QWL_RGB(0xd4d8de, 255) : rank == 3 ? QWL_RGB(0xd08a52, 255) : COL_FG;
 }
 
 // "YOU" tag after a name.
@@ -131,7 +125,7 @@ static void Draw_PodiumSlot(int id, qwl_rect_t card, const qwl_lrow_t *p, int ra
 	UI_NineSlice(plate, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : "rr-surface-grad", 1.0f);
 	if (me) UI_NineSlice(plate, 10, "rim-accent", 0.75f);
 	{
-		qwl_text_t rk = THead(28, RankColor(rank)), pv = TS(F_DISPLAY, 22, 0.02f, COL_WHITE), pl = TLabel(7, COL_FG_DIM);
+		qwl_text_t rk = THead(28, RankColor(rank, COL_FG)), pv = TS(F_DISPLAY, 22, 0.02f, COL_WHITE), pl = TLabel(7, COL_FG_DIM);
 		qwl_text_t tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255)), rec = TS(F_DISPLAY, 12, 0.02f, COL_FG_2);
 		float x = plate.x + 14, y = plate.y + 14;
 		pl.track = 0.3f; tl.track = 0.3f;
@@ -179,7 +173,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	else if (hot) UI_Fill(Rect(row.x, row.y + 10, 3, row.h - 20), COL_ACCENT);
 
 	{
-		qwl_text_t h = THead(12, COL_FG_DIM), n = THead(19, rank <= 3 ? RankColor(rank) : COL_WHITE);
+		qwl_text_t h = THead(12, COL_FG_DIM), n = THead(19, rank <= 3 ? RankColor(rank, COL_FG) : COL_WHITE);
 		float w = UI_TextWidth(h, "#") + 1;
 		UI_TextBox(Rect(c.rank, row.y, 0, row.h), h, HA_LEFT, VA_MIDDLE, "#");
 		UI_TextBox(Rect(c.rank + w, row.y, 0, row.h), n, HA_LEFT, VA_MIDDLE, va("%d", rank));
@@ -280,12 +274,12 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 	}
 	for (i = 0; i < n; i++) {
 		float y = r.y + i * (row_h + gap), e, old;
-		if (y + row_h < BAR_H || y > CH - 37) continue;                  // off screen
+		if (y + row_h < BAR_H || y > PAGE_BOTTOM) continue;                  // off screen
 		e = LadderIn(min(i, 12), 0.04f, 0.55f);
 		old = PushAlpha(e);
 		if (slot < 23) {   // 23 is your pinned row
 			strlcpy(lrow_names[slot], L->rows[first + i].name, sizeof(lrow_names[slot]));
-			qwl_ui.inert = (y < BAR_H + 4 || y + row_h > CH - 37);       // half under the bars: not clickable
+			qwl_ui.inert = (y < BAR_H + 4 || y + row_h > PAGE_BOTTOM);       // half under the bars: not clickable
 			Draw_LadderRow(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, row_h), &L->rows[first + i], first + i + 1,
 			               !strcasecmp(L->rows[first + i].name, me_name));
 			qwl_ui.inert = false;
@@ -317,9 +311,8 @@ static void Draw_Ladder(float dt)
 	for (i = 0; i < L.count; i++) {
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
 	}
-	ladder_scroll_to = bound(0, ladder_scroll_to, (float)ladder_scroll_max);
-	ladder_scroll = UI_Ease(ladder_scroll, ladder_scroll_to, dt, 14.0f);
-	page = Rect(m, BAR_H + 34 - ladder_scroll, CW - 2 * m, 4000);
+	UI_ScrollStep(&ladder_scroll, dt);
+	page = Rect(m, BAR_H + 34 - ladder_scroll.pos, CW - 2 * m, 4000);
 	top = page.y;
 
 	// header
@@ -361,26 +354,10 @@ static void Draw_Ladder(float dt)
 	// mode tabs with a sliding underline
 	{
 		qwl_rect_t bar = RCutTop(&page, 34, 22);
-		qwl_text_t t = THead(14, COL_FG_2);
-		float x = bar.x, tx = 0, tw = 0;
-		t.track = 0.08f;
+		const char *labels[QWL_MODES];
 		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
-		for (i = 0; i < QWL_MODES; i++) {
-			const char *lab = UI_Upper(qwl_mock_modes[i].label);
-			float w = UI_TextWidth(t, lab);
-			qbool sel = (i == ladder_mode), hot = (UI_Hover() == HIT_LMODE0 + i);
-			t.color = sel ? COL_WHITE : hot ? COL_FG : COL_FG_DIM;
-			UI_TextBox(Rect(x, bar.y, w, bar.h - 4), t, HA_LEFT, VA_MIDDLE, lab);
-			UI_Region(HIT_LMODE0 + i, Rect(x - 12, bar.y, w + 24, bar.h));
-			if (sel) { tx = x; tw = w; }
-			x += w + 34;
-		}
-		if (lmode_x < 0) { lmode_x = tx; lmode_w = tw; }
-		lmode_x = UI_Ease(lmode_x, tx, dt, 16.0f);
-		lmode_w = UI_Ease(lmode_w, tw, dt, 16.0f);
-		UI_Pic(Rect(bar.x, bar.y + bar.h - 1, bar.w, 1), "line-fade", 0.5f);
-		UI_Pic(Rect(lmode_x + lmode_w / 2 - 50, bar.y + bar.h - 14, 100, 20), "glow-line", 0.9f);
-		UI_Fill(Rect(lmode_x, bar.y + bar.h - 3, lmode_w, 3), COL_ACCENT);
+		for (i = 0; i < QWL_MODES; i++) labels[i] = qwl_mock_modes[i].label;
+		UI_Tabs(bar, 14, labels, QWL_MODES, ladder_mode, HIT_LMODE0, &lmode_glide, dt);
 		{
 			qwl_text_t r = TLabel(8, COL_FG_DIM);
 			r.track = 0.3f;
@@ -440,10 +417,10 @@ static void Draw_Ladder(float dt)
 	// the table, then how far the page can scroll
 	{
 		float h = Draw_LadderTable(page, &L, me.username);
-		ladder_scroll_max = (int)max(0.0f, page.y + h + 30 - (CH - 37) - (top - (BAR_H + 34)));
+		ladder_scroll.max = max(0.0f, page.y + h + 30 - PAGE_BOTTOM - (top - (BAR_H + 34)));
 	}
 	// rows fade out into the footer rather than being cut by it
-	if (ladder_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+	Draw_ScrollShade(&ladder_scroll, 0, CW);
 }
 
 // ---------------------------------------------------------------------------
@@ -467,11 +444,6 @@ static qbool Ladder_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Ladder_Scroll(float units)
-{
-	ladder_scroll_to = Scroll_By(ladder_scroll_to, units, (float)ladder_scroll_max);
-}
-
 static void Ladder_Hover(int id)
 {
 	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Prefetch_Player(lrow_names[id - HIT_LROW0]);
@@ -491,4 +463,4 @@ static void Ladder_Persist(qwl_persist_t *p)
 }
 
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
-                                 .scroll = Ladder_Scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist };
+                                 .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist };

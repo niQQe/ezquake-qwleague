@@ -1,0 +1,117 @@
+/*
+QWLeague UI widgets: the interactive pieces several pages share — tab bars and
+chip rows with a gliding selection, progress and live status, scroll state — so
+each looks and moves the same everywhere. Built on the qwl_ui primitives; a
+widget draws, registers its hit regions (first id + index) and leaves the
+click to the page.
+*/
+
+#include "quakedef.h"
+#include "qwl_ui.h"
+
+// ---------------------------------------------------------------------------
+// glide: an indicator easing to where the selection is (snaps the first time)
+
+void UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed)
+{
+	if (!g->live) {
+		g->x = x;
+		g->w = w;
+		g->live = true;
+		return;
+	}
+	g->x = UI_Ease(g->x, x, dt, speed);
+	g->w = UI_Ease(g->w, w, dt, speed);
+}
+
+// ---------------------------------------------------------------------------
+// tabs: display-font labels over a fading rule, an accent underline (with its
+// glow) gliding to the selected one
+
+void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, qwl_glide_t *g, float dt)
+{
+	qwl_text_t t = THead(px, COL_FG_DIM);
+	float x = bar.x, sx = 0, sw = 0;
+	int i;
+	t.track = 0.08f;
+	for (i = 0; i < n; i++) {
+		float w = UI_TextWidth(t, labels[i]);
+		t.color = i == sel ? COL_WHITE : UI_Hover() == id0 + i ? COL_FG : COL_FG_DIM;
+		UI_TextBox(Rect(x, bar.y, w, bar.h - 4), t, HA_LEFT, VA_MIDDLE, labels[i]);
+		UI_Region(id0 + i, Rect(x - 12, bar.y, w + 24, bar.h));
+		if (i == sel) { sx = x; sw = w; }
+		x += w + 34;
+	}
+	UI_Glide(g, sx, sw, dt, 16.0f);
+	UI_Pic(Rect(bar.x, bar.y + bar.h - 1, bar.w, 1), "line-fade", 0.5f);
+	UI_Pic(Rect(g->x + g->w / 2 - 50, bar.y + bar.h - 14, 100, 20), "glow-line", 0.9f);
+	UI_Fill(Rect(g->x, bar.y + bar.h - 3, g->w, 3), COL_ACCENT);
+}
+
+// ---------------------------------------------------------------------------
+// chips: caps labels, the selected one in an accent wash that glides. Padding,
+// gap and corner follow the height (the web's 34px chip: 32 / 6 / 6).
+
+float UI_Chips(float x0, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
+               unsigned inert, qwl_glide_t *g, float dt)
+{
+	qwl_text_t t = TLabel(px, COL_FG_2);
+	float pad = h * (32.0f / 34.0f), gap = h * (6.0f / 34.0f);
+	float x = x0, sx = 0, sw = 0;
+	int i;
+	t.track = 0.2f;
+	for (i = 0; i < n; i++) {
+		float w = UI_TextWidth(t, labels[i]) + pad;
+		if (i == sel) { sx = x; sw = w; }
+		x += w + gap;
+	}
+	UI_Glide(g, sx, sw, dt, 16.0f);
+	UI_NineSlice(Rect(g->x, y, g->w, h), gap, "rr-accent-dim", 1.0f);
+	x = x0;
+	for (i = 0; i < n; i++) {
+		float w = UI_TextWidth(t, labels[i]) + pad;
+		qbool off = (inert >> i) & 1;
+		t.color = i == sel ? COL_ACCENT_HOT : off ? COL_FG_FAINT : UI_Hover() == id0 + i ? COL_WHITE : COL_FG_2;
+		UI_TextBox(Rect(x, y, w, h), t, HA_CENTER, VA_MIDDLE, labels[i]);
+		if (!off) UI_Region(id0 + i, Rect(x, y, w, h));
+		x += w + gap;
+	}
+	return x - gap - x0;
+}
+
+// ---------------------------------------------------------------------------
+// status: progress that can't be measured yet, live
+
+// A light travelling the track, for work that can't say how far along it is.
+void UI_ProgressSweep(qwl_rect_t bar, float radius)
+{
+	float u = (float)fmod(curtime * 0.8, 1.0);
+	UI_ClipBegin(bar);
+	UI_NineSlice(Rect(bar.x - bar.w * 0.3f + u * bar.w * 1.3f, bar.y, bar.w * 0.3f, bar.h), radius, "rr-accent", 1.0f);
+	UI_ClipEnd();
+}
+
+// The green of something happening now, breathing.
+color_t UI_LivePulse(void)
+{
+	return QWL_RGB(QWL_HEX_WIN, (int)(150 + 105 * sin(curtime * 4)));
+}
+
+// ---------------------------------------------------------------------------
+// scroll: a target the input moves, a position easing after it
+
+void UI_ScrollStep(qwl_scroll_t *s, float dt)
+{
+	s->to = bound(0, s->to, s->max);
+	s->pos = UI_Ease(s->pos, s->to, dt, 14.0f);
+}
+
+void UI_ScrollBy(qwl_scroll_t *s, float units)
+{
+	s->to = bound(0, s->to + units, s->max);
+}
+
+void UI_ScrollReset(qwl_scroll_t *s)
+{
+	s->pos = s->to = 0;
+}

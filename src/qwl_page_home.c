@@ -516,7 +516,7 @@ the page ground; nothing is stacked full-width.
 static void Draw_Home(float dt)
 {
 	float m = max(48.0f, CW * 0.05f);
-	qwl_rect_t page = Rect(m, BAR_H + 36, CW - 2 * m, CH - BAR_H - 36 - 37 - 28);
+	qwl_rect_t page = Rect(m, BAR_H + 36, CW - 2 * m, CH - BAR_H - 36 - FOOT_H - 28);
 	qwl_rect_t right = RCutRight(&page, min(440.0f, max(340.0f, page.w * 0.29f)), 28);
 	float tile_w = (page.w - 3 * 16) / 4;
 	qwl_rect_t shop = RCutBottom(&page, 22 + 20 + tile_w * 0.5625f + 52, 32);

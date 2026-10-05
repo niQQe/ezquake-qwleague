@@ -41,6 +41,11 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_WHITE         QWL_RGB(0xffffff, 255)
 #define COL_INK           QWL_RGB(0x1f1f1f, 255)  // text on white (Google button)
 #define COL_HAIRLINE      QWL_RGB(QWL_HEX_BORDER, 200)
+// White rules over the dark surfaces, by weight: row separators, panel / table
+// rules, the dividers between figures.
+#define COL_RULE_FAINT    QWL_RGB(0xffffff, 8)
+#define COL_RULE          QWL_RGB(0xffffff, 14)
+#define COL_RULE_STRONG   QWL_RGB(0xffffff, 22)
 
 // Spacing scale (canvas units) — the web's 4px rhythm.
 #define SP_1  4
@@ -233,5 +238,26 @@ void    UI_Warm(const char *pic, const char *stream);
 void    UI_Preload(const char *name);                         // start loading a picture now (background)
 // Colours pre-darkened for the player's gamma / contrast applied after (0 = off).
 void    UI_SetGammaComp(float gamma, float contrast);          // preload: in before it's drawn
+
+// ---- widgets (qwl_widgets.c): tabs, chips, scrolling — one look everywhere
+
+// An indicator easing to the selection (x, w); snaps there the first time.
+typedef struct { float x, w; qbool live; } qwl_glide_t;
+void  UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed);
+// Tabs over a fading rule, the accent underline gliding to `sel`. Regions id0 + i.
+void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, qwl_glide_t *g, float dt);
+// Chips at (x, y), `h` tall, the selected one in a gliding accent wash; bit i
+// of `inert` dims chip i and leaves it unclickable. Returns the row's width.
+float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
+               unsigned inert, qwl_glide_t *g, float dt);
+
+void    UI_ProgressSweep(qwl_rect_t bar, float radius);   // indeterminate progress
+color_t UI_LivePulse(void);                              // a live dot's colour, breathing
+
+// A scrolled view: input moves `to` (kept in [0, max]), `pos` eases after it.
+typedef struct { float pos, to, max; } qwl_scroll_t;
+void  UI_ScrollStep(qwl_scroll_t *s, float dt);     // once a frame, before drawing at -pos
+void  UI_ScrollBy(qwl_scroll_t *s, float units);
+void  UI_ScrollReset(qwl_scroll_t *s);
 
 #endif

@@ -30,8 +30,8 @@ static int    tour_list_tab = 0;          // 0 upcoming & live, 1 completed
 static int    tour_region = 0;            // 0 all, then eu na oce sa
 static int    tour_div = 0;               // division index on standings / fixtures / playoffs
 static double tour_t0 = -10, tour_tab_t0 = -10;
-static float  tour_scroll = 0, tour_scroll_to = 0, tour_scroll_max = 0;
-static float  ttab_x = -1, ttab_w = 0, tlt_x = -1, tlt_w = 0;
+static qwl_scroll_t tour_scroll;
+static qwl_glide_t ttab_glide, tlt_glide;     // detail-tab pill, list-tab underline
 static char   tour_card_slug[QWL_TOURN_MAX][64];
 static int    tour_fix_match[QWL_TFIX_MAX];
 static char   tour_names[64][40];
@@ -99,17 +99,14 @@ static void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n
 
 static float TourIn(int i, float step, float dur)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock()
-	        : (float)min(min(curtime - tour_t0, curtime - tour_tab_t0), (double)PageClock());
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return Stagger(ViewClock(max(tour_t0, tour_tab_t0)), i, step, dur);
 }
 
 // The page's frame (stage, header, spotlight, tab bars): enters with the page
 // or the tournament, never again on a tab change — only content does that.
 static float HeadIn(int i, float step, float dur)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)min(curtime - tour_t0, (double)PageClock());
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return Stagger(ViewClock(tour_t0), i, step, dur);
 }
 
 static void Tour_Open(const char *slug)
@@ -121,7 +118,7 @@ static void Tour_Open(const char *slug)
 	tour_tab = 0;
 	tour_div = 0;
 	tour_t0 = tour_tab_t0 = curtime;
-	tour_scroll = tour_scroll_to = 0;
+	UI_ScrollReset(&tour_scroll);
 	S_LocalSound("misc/menu1.wav");
 }
 
@@ -131,7 +128,7 @@ static void Tour_Back(void)
 	tour_switch_t0 = curtime;
 	tour_view = 0;
 	tour_t0 = tour_tab_t0 = curtime;
-	tour_scroll = tour_scroll_to = 0;
+	UI_ScrollReset(&tour_scroll);
 	S_LocalSound("misc/menu1.wav");
 }
 
@@ -140,7 +137,7 @@ static void Tour_Tab(int t)
 	if (t == tour_tab) return;
 	tour_tab = t;
 	tour_tab_t0 = curtime;
-	tour_scroll = tour_scroll_to = 0;
+	UI_ScrollReset(&tour_scroll);
 	S_LocalSound("misc/menu1.wav");
 }
 
@@ -163,7 +160,7 @@ static float Draw_TourStatus(float x, float y, float h, const char *status)
 	w = UI_TextWidth(t, lab) + h * 1.6f;
 	UI_NineSlice(Rect(x, y, w, h), h / 2, "rr-ink", 0.75f);
 	UI_NineSliceTint(Rect(x, y, w, h), h / 2, "rim-white", c, 0.45f);
-	UI_Circle(x + h * 0.55f, y + h / 2, h * 0.14f, live ? RGBA_TO_COLOR(52, 217, 119, (int)(150 + 105 * sin(curtime * 4))) : c);
+	UI_Circle(x + h * 0.55f, y + h / 2, h * 0.14f, live ? UI_LivePulse() : c);
 	UI_TextBox(Rect(x + h * 0.9f, y, w - h * 0.9f, h), t, HA_LEFT, VA_MIDDLE, lab);
 	return w;
 }
@@ -363,7 +360,7 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 		UI_TextFit(x, y + WP(18), b, r.w - WP(40), l2);
 		UI_TextAt(x, y + WP(58), m, va("%s  -  %s", UI_Upper(T->mode), RegionName(T->region)));
 		UI_TextAt(x, y + WP(78), d, va("%s - %s", FmtDate(T->starts_at, "%b %d"), FmtDate(T->ends_at, "%b %d, %Y")));
-		UI_Fill(Rect(x, y + WP(102), r.w - WP(40), 1), QWL_RGB(0xffffff, 14));
+		UI_Fill(Rect(x, y + WP(102), r.w - WP(40), 1), COL_RULE);
 		UI_TextAt(x, y + WP(116), TLabel(WP(8), COL_FG_2), va("%d TEAMS   -   %d DIV   -   BO%d", T->team_count, T->division_count, max(1, T->bestof_group)));
 		UI_PicTint(Rect(r.x + r.w - WP(34) + WP(6) * k, y + WP(112), WP(14), WP(14)), "icon-chevron", k > 0.5f ? hue : COL_FG_DIM, 1.0f);
 	}
@@ -390,9 +387,9 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		UI_Fill(Rect(-qwl_ui.ox, y, CW, h), RGBA_TO_COLOR(6, 6, 8, 200));
 		UI_PicTint(Rect(-qwl_ui.ox - CW * 0.1f, y - h * 0.5f, CW * 0.55f, h * 2), "glow-white", QwBright(f->t1.topcolor, 255), 0.14f);
 		UI_PicTint(Rect(CW * 0.55f - qwl_ui.ox, y - h * 0.5f, CW * 0.55f, h * 2), "glow-white", QwBright(f->t2.topcolor, 255), 0.14f);
-		UI_Fill(Rect(-qwl_ui.ox, y, CW, 1), QWL_RGB(0xffffff, 16));
-		UI_Fill(Rect(-qwl_ui.ox, y + h - 1, CW, 1), QWL_RGB(0xffffff, 16));
-		if (live) UI_Circle(cx - UI_TextWidth(k, "LIVE NOW") / 2 - WP(12), y + WP(30), WP(4), RGBA_TO_COLOR(52, 217, 119, (int)(150 + 105 * sin(curtime * 4))));
+		UI_Fill(Rect(-qwl_ui.ox, y, CW, 1), COL_RULE);
+		UI_Fill(Rect(-qwl_ui.ox, y + h - 1, CW, 1), COL_RULE);
+		if (live) UI_Circle(cx - UI_TextWidth(k, "LIVE NOW") / 2 - WP(12), y + WP(30), WP(4), UI_LivePulse());
 		UI_TextBox(Rect(x0, y + WP(24), w, 0), k, HA_CENTER, VA_TOP, live ? "LIVE NOW" : "MATCH SPOTLIGHT");
 		// the sides slide in from their edges
 		Draw_Crest(Rect(cx - WP(250) - slide, cy - WP(54), WP(96), WP(108)), f->t1.name, f->t1.team, f->t1.topcolor, f->t1.bottomcolor, 0.22f);
@@ -453,12 +450,10 @@ static float Draw_TourList(float x0, float y, float w, float dt)
 			UI_Region(HIT_TO_LTAB0 + i, Rect(x - WP(8), y - WP(4), lw + WP(16), WP(36)));
 			x += lw + WP(32);
 		}
-		if (tlt_x < 0) { tlt_x = tx; tlt_w = tw; }
-		tlt_x = UI_Ease(tlt_x, tx, dt, 18.0f);
-		tlt_w = UI_Ease(tlt_w, tw, dt, 18.0f);
-		UI_Fill(Rect(x0, y + WP(37), w, 1), QWL_RGB(0xffffff, 14));
-		UI_Fill(Rect(tlt_x, y + WP(35), tlt_w, WP(3)), COL_ACCENT);
-		UI_PicTint(Rect(tlt_x - WP(20), y + WP(26), tlt_w + WP(40), WP(20)), "glow-line", COL_ACCENT, 0.6f);
+		UI_Glide(&tlt_glide, tx, tw, dt, 18.0f);
+		UI_Fill(Rect(x0, y + WP(37), w, 1), COL_RULE);
+		UI_Fill(Rect(tlt_glide.x, y + WP(35), tlt_glide.w, WP(3)), COL_ACCENT);
+		UI_PicTint(Rect(tlt_glide.x - WP(20), y + WP(26), tlt_glide.w + WP(40), WP(20)), "glow-line", COL_ACCENT, 0.6f);
 		{
 			qwl_text_t ct = TLabel(WP(8.5f), COL_FG_DIM);
 			float rx = x0 + w;
@@ -570,7 +565,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 			qwl_rect_t c = RCol(RInsetXY(r, WP(24), WP(20)), 4, WP(16), i);
 			qwl_text_t v = THead(WP(36), i == 3 && live ? COL_ACCENT_HOT : COL_WHITE), l = TLabel(WP(7.5f), COL_FG_DIM);
 			l.track = 0.3f;
-			if (i) UI_Fill(Rect(c.x - WP(8), c.y + WP(6), 1, c.h - WP(12)), QWL_RGB(0xffffff, 16));
+			if (i) UI_Fill(Rect(c.x - WP(8), c.y + WP(6), 1, c.h - WP(12)), COL_RULE);
 			UI_TextAt(c.x + WP(8), c.y + WP(4), v, f[i].v);
 			UI_TextAt(c.x + WP(8), c.y + WP(4) + UI_CapHeight(v) + WP(10), l, f[i].l);
 		}
@@ -590,8 +585,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 		snprintf(v[3], 48, "%s", FmtDate(D->t.ends_at, "%b %d, %Y"));
 		snprintf(v[4], 48, "%d", D->t.team_count);
 		snprintf(v[5], 48, "%d DIVISION%s  -  BO%d", D->div_count, D->div_count == 1 ? "" : "S", max(1, D->t.bestof_group));
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "OVERVIEW", NULL);
+		Draw_Panel(r, "OVERVIEW", NULL);
 		for (i = 0; i < 6; i++) {
 			qwl_rect_t c = RCell(Rect(r.x + WP(20), r.y + WP(66), r.w - WP(40), r.h - WP(86)), 3, 2, WP(12), i);
 			qwl_text_t k = TLabel(WP(7.5f), COL_ACCENT), vt = TS(F_DISPLAY, WP(15), 0.02f, COL_WHITE);
@@ -607,8 +601,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 	if (D->map_count) {
 		qwl_rect_t r = Rect(x0, ly, lw, WP(68) + WP(120));
 		float e = TourIn(3, 0, 0.6f), old = PushAlpha(e), mw = (r.w - WP(40) - (D->map_count - 1) * WP(10)) / D->map_count;
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "MAP POOL", va("%d MAPS", D->map_count));
+		Draw_Panel(r, "MAP POOL", va("%d MAPS", D->map_count));
 		for (i = 0; i < D->map_count; i++) {
 			qwl_rect_t m = Rect(r.x + WP(20) + i * (mw + WP(10)), r.y + WP(66), mw, WP(104));
 			const char *pic = va("clipround/%s", D->map_pool[i]);
@@ -625,8 +618,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 	if (D->div_count) {
 		qwl_rect_t r = Rect(x0, ly, lw, WP(68) + ((D->div_count + 1) / 2) * WP(82));
 		float e = TourIn(5, 0, 0.6f), old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "DIVISIONS", NULL);
+		Draw_Panel(r, "DIVISIONS", NULL);
 		for (i = 0; i < D->div_count; i++) {
 			qwl_rect_t c = Rect(r.x + WP(20) + (i % 2) * ((r.w - WP(52)) / 2 + WP(12)), r.y + WP(66) + (i / 2) * WP(82), (r.w - WP(52)) / 2, WP(70));
 			int id = HIT_TO_DIVCARD0 + i;
@@ -647,8 +639,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 	{
 		qwl_rect_t r = Rect(x0, ly, lw, D->rules[0] ? WP(200) : WP(110));
 		float e = TourIn(6, 0, 0.6f), old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "RULES", NULL);
+		Draw_Panel(r, "RULES", NULL);
 		UI_ClipBegin(Rect(r.x + WP(20), r.y + WP(60), r.w - WP(40), r.h - WP(72)));
 		UI_Paragraph(r.x + WP(20), r.y + WP(68), TBody(WP(12), D->rules[0] ? COL_FG_2 : COL_FG_DIM), r.w - WP(40), WP(18), D->rules[0] ? D->rules : "No rules posted yet.");
 		UI_ClipEnd();
@@ -672,8 +663,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 				for (i = F->count - 1; i >= 0 && n < 5; i--) if (!strcmp(F->items[i].status, "finished")) pick[n++] = &F->items[i];
 			}
 			r = Rect(rx, ry, rw, WP(66) + (n ? n * WP(52) : WP(80)));
-			UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-			Draw_PanelHead(r, pass ? "RECENT RESULTS" : "SCHEDULED", NULL);
+			Draw_Panel(r, pass ? "RECENT RESULTS" : "SCHEDULED", NULL);
 			if (!n) {
 				qwl_text_t t = TLabel(WP(8), COL_FG_DIM);
 				t.track = 0.3f;
@@ -685,7 +675,7 @@ static float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, cons
 				qwl_rect_t row = Rect(r.x + WP(12), r.y + WP(60) + k * WP(52), r.w - WP(24), WP(48));
 				qbool fin = !strcmp(f->status, "finished");
 				float cy = row.y + row.h / 2;
-				if (k) UI_Fill(Rect(row.x, row.y, row.w, 1), QWL_RGB(0xffffff, 8));
+				if (k) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
 				Draw_TSide(row.x, cy - WP(10), row.w - WP(40), &f->t1, false, fin && f->winner == f->t1.id, WP(11));
 				Draw_TSide(row.x, cy + WP(10), row.w - WP(40), &f->t2, false, fin && f->winner == f->t2.id, WP(11));
 				if (fin) {
@@ -721,8 +711,7 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 		static const float cx[6] = { 0.56f, 0.63f, 0.70f, 0.78f, 0.86f, 0.94f };
 		qwl_text_t h = TLabel(WP(8), COL_FG_DIM);
 		h.track = 0.25f;
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, va("STANDINGS  -  %s", UI_Upper(D->divs[tour_div].name)), "WINS  -  MAP DIFF  -  HEAD-TO-HEAD  -  FRAG DIFF");
+		Draw_Panel(r, va("STANDINGS  -  %s", UI_Upper(D->divs[tour_div].name)), "WINS  -  MAP DIFF  -  HEAD-TO-HEAD  -  FRAG DIFF");
 		UI_TextAt(r.x + WP(24), r.y + WP(72), h, "#");
 		UI_TextAt(r.x + WP(64), r.y + WP(72), h, "CLAN");
 		for (i = 0; i < 6; i++) UI_TextBox(Rect(r.x + r.w * cx[i] - WP(40), r.y + WP(72), WP(80), 0), h, HA_CENTER, VA_TOP, cols[i]);
@@ -731,12 +720,12 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 			qwl_rect_t row = Rect(r.x + 1, r.y + head + i * rh, r.w - 2, rh);
 			float re = TourIn(2 + min(i, 12), 0.04f, 0.5f), o2 = PushAlpha(re), cy = row.y + rh / 2;
 			int rank = S.rows[i].rank ? S.rows[i].rank : i + 1, diff = S.rows[i].map_wins - S.rows[i].map_losses, fd = S.rows[i].frags_for - S.rows[i].frags_against;
-			color_t rc = rank == 1 ? QWL_RGB(0xf5b400, 255) : rank == 2 ? QWL_RGB(0xd4d8de, 255) : rank == 3 ? QWL_RGB(0xd08a52, 255) : COL_FG_2;
+			color_t rc = RankColor(rank, COL_FG_2);
 			const char *v[6];
 			char b[6][16];
 			int k;
 			if (i < cut) UI_Fill(Rect(row.x, row.y, WP(3), row.h), COL_ACCENT);
-			if (i) UI_Fill(Rect(row.x + WP(14), row.y, row.w - WP(28), 1), QWL_RGB(0xffffff, 8));
+			if (i) UI_Fill(Rect(row.x + WP(14), row.y, row.w - WP(28), 1), COL_RULE_FAINT);
 			UI_TextBox(Rect(row.x + WP(14), row.y, WP(30), rh), TS(F_DISPLAY, WP(16), 0, rc), HA_CENTER, VA_MIDDLE, va("%d", rank));
 			Draw_TSideTile(Rect(row.x + WP(62), cy - WP(17), WP(34), WP(34)), &S.rows[i].side);
 			UI_TextFit(row.x + WP(108), cy - UI_CapHeight(THead(WP(15), 0)) / 2, THead(WP(15), COL_WHITE), row.w * 0.4f, UI_Upper(S.rows[i].side.name));
@@ -786,7 +775,7 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 	UI_NineSlice(r, WP(12), live ? "rim-win-soft" : "rim-border", 1.0f - k);
 	UI_NineSlice(r, WP(12), "rim-accent", 0.8f * k);
 	if (f->match_id) UI_Region(hid, r);
-	if (live) UI_Circle(r.x + WP(20), r.y + WP(20), WP(3.5f), RGBA_TO_COLOR(52, 217, 119, (int)(150 + 105 * sin(curtime * 4))));
+	if (live) UI_Circle(r.x + WP(20), r.y + WP(20), WP(3.5f), UI_LivePulse());
 	UI_TextAt(r.x + (live ? WP(30) : WP(18)), r.y + WP(16), st, live ? "LIVE" : fin ? "FINAL" : f->deadline > 0 ? va("PLAY BY %s", FmtDate(f->deadline, "%b %d")) : "TO BE SCHEDULED");
 	if (f->match_id) UI_TextBox(Rect(r.x, r.y + WP(14), r.w - WP(18), 0), TLabel(WP(7.5f), k > 0.5f ? COL_ACCENT_HOT : COL_FG_FAINT), HA_RIGHT, VA_TOP, "MATCH REPORT");
 	// crests, names under them
@@ -898,7 +887,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 				const qwl_tside_t *sd = s ? &f->t2 : &f->t1;
 				qbool won = fin && f->winner == sd->id && sd->id;
 				float ry = b.y + s * boxh / 2, cy = ry + boxh / 4;
-				if (s) UI_Fill(Rect(b.x, ry, b.w, 1), QWL_RGB(0xffffff, 10));
+				if (s) UI_Fill(Rect(b.x, ry, b.w, 1), COL_RULE_FAINT);
 				if (won) UI_Fill(Rect(b.x, ry + WP(3), WP(3), boxh / 2 - WP(6)), COL_ACCENT);
 				Draw_TSide(b.x + WP(10), cy, b.w - WP(50), sd, false, won, WP(12));
 				UI_TextBox(Rect(b.x, ry, b.w - WP(12), boxh / 2), TS(F_DISPLAY, WP(14), 0, won ? COL_WIN : COL_FG_DIM), HA_RIGHT, VA_MIDDLE,
@@ -961,7 +950,7 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_TextFit(r.x + WP(84), r.y + WP(26), THead(WP(17), COL_WHITE), r.w - WP(100), UI_Upper(T.teams[i].side.name));
 		UI_TextAt(r.x + WP(84), r.y + WP(50), TLabel(WP(8), COL_FG_DIM),
 		          T.teams[i].side.seed ? va("SEED %d%s%s", T.teams[i].side.seed, div[0] ? "  -  " : "", UI_Upper(div)) : UI_Upper(div));
-		UI_Fill(Rect(r.x + WP(18), r.y + WP(86), r.w - WP(36), 1), QWL_RGB(0xffffff, 10));
+		UI_Fill(Rect(r.x + WP(18), r.y + WP(86), r.w - WP(36), 1), COL_RULE_FAINT);
 		for (k = 0; k < T.teams[i].roster_n && k < 4; k++) {
 			float px = r.x + WP(18) + (k % 2) * ((r.w - WP(36)) / 2), py = r.y + WP(100) + (k / 2) * WP(44);
 			int slot = TourName(T.teams[i].roster[k]);
@@ -990,7 +979,7 @@ static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfi
 	}
 	cur = done ? 3 : signup ? 0 : po ? 2 : 1;
 	fill = done ? 1.0f : (cur + (cur == 1 && total ? played / (float)total : 0.0f) * 1.0f) / 3.0f;
-	UI_Fill(Rect(r.x, r.y + r.h / 2 - 1, r.w, 2), QWL_RGB(0xffffff, 26));
+	UI_Fill(Rect(r.x, r.y + r.h / 2 - 1, r.w, 2), COL_RULE_STRONG);
 	UI_Fill(Rect(r.x, r.y + r.h / 2 - 1, r.w * fill, 2), COL_ACCENT);
 	UI_PicTint(Rect(r.x + r.w * fill - WP(60), r.y + r.h / 2 - WP(12), WP(120), WP(24)), "glow-white", COL_ACCENT, 0.4f);
 	for (i = 0; i < 4; i++) {
@@ -1000,7 +989,7 @@ static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfi
 		l.track = 0.3f;
 		float cy = r.y + r.h / 2;
 		if (now) {
-			UI_Circle(x, cy, WP(15) + WP(3) * (float)sin(curtime * 3), RGBA_TO_COLOR(255, 59, 31, 70));
+			UI_Circle(x, cy, WP(15) + WP(3) * (float)sin(curtime * 3), QWL_RGB(QWL_HEX_ACCENT, 70));
 			UI_Circle(x, cy, WP(10), COL_ACCENT);
 			UI_Circle(x, cy, WP(4), COL_WHITE);
 		}
@@ -1094,11 +1083,9 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 		UI_NineSlice(bar, WP(23), "rim-strong", 1.0f);
 		x = bar.x + WP(5);
 		for (i = 0; i < 5; i++) { if (!bw[i]) continue; if (i == tour_tab) { tx = x; tw = bw[i]; } x += bw[i]; }
-		if (ttab_x < 0) { ttab_x = tx; ttab_w = tw; }
-		ttab_x = UI_Ease(ttab_x, tx, dt, 18.0f);
-		ttab_w = UI_Ease(ttab_w, tw, dt, 18.0f);
-		UI_PicTint(Rect(ttab_x - WP(20), y - WP(10), ttab_w + WP(40), WP(66)), "glow-white", TourHue(D.t.slug, 255), 0.35f);
-		UI_NineSliceTint(Rect(ttab_x, y + WP(5), ttab_w, WP(36)), WP(18), "rr-white", TourHue(D.t.slug, 255), 1.0f);
+		UI_Glide(&ttab_glide, tx, tw, dt, 18.0f);
+		UI_PicTint(Rect(ttab_glide.x - WP(20), y - WP(10), ttab_glide.w + WP(40), WP(66)), "glow-white", TourHue(D.t.slug, 255), 0.35f);
+		UI_NineSliceTint(Rect(ttab_glide.x, y + WP(5), ttab_glide.w, WP(36)), WP(18), "rr-white", TourHue(D.t.slug, 255), 1.0f);
 		x = bar.x + WP(5);
 		for (i = 0; i < 5; i++) {
 			if (!bw[i]) continue;
@@ -1125,9 +1112,8 @@ static void Draw_Tournaments(float dt)
 	float u = EaseInOutCubic(Clamp01((float)(curtime - tour_switch_t0) / 0.6f));
 	int dir = tour_view > tour_view_prev ? 1 : -1;
 	tour_name_n = 0;
-	tour_scroll_to = bound(0, tour_scroll_to, tour_scroll_max);
-	tour_scroll = UI_Ease(tour_scroll, tour_scroll_to, dt, 14.0f);
-	y0 = BAR_H + WP(26) - tour_scroll;
+	UI_ScrollStep(&tour_scroll, dt);
+	y0 = BAR_H + WP(26) - tour_scroll.pos;
 	// the view being left slides off under a sweep of light; the new one arrives
 	if (u < 1 && tour_view_prev != tour_view) {
 		// the view being left is shown as it was (its own entrance clocks held
@@ -1156,8 +1142,8 @@ static void Draw_Tournaments(float dt)
 		float sx = dir > 0 ? -CW * 0.3f + CW * 1.6f * u : CW * 1.3f - CW * 1.6f * u;
 		UI_PicTint(Rect(sx - qwl_ui.ox, BAR_H - WP(6), CW * 0.3f, WP(16)), "glow-line", TourHue(tour_slug, 255), 0.8f * (float)sin(u * M_PI));
 	}
-	tour_scroll_max = max(0.0f, bottom + tour_scroll + WP(40) - (CH - 37));
-	if (tour_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+	tour_scroll.max = max(0.0f, bottom + tour_scroll.pos + WP(40) - PAGE_BOTTOM);
+	Draw_ScrollShade(&tour_scroll, 0, CW);
 }
 
 // ---------------------------------------------------------------------------
@@ -1189,7 +1175,7 @@ static void Tour_Enter(void)
 {
 	tour_view = tour_view_prev = 0;
 	tour_tab = 0;
-	tour_scroll = tour_scroll_to = 0;
+	UI_ScrollReset(&tour_scroll);
 	tour_t0 = tour_tab_t0 = curtime;
 }
 
@@ -1232,11 +1218,6 @@ static qbool Tour_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Tour_Scroll(float units)
-{
-	tour_scroll_to = Scroll_By(tour_scroll_to, units, tour_scroll_max);
-}
-
 // A card under the pointer: its detail and fixtures, ahead.
 static void Tour_Hover(int id)
 {
@@ -1274,5 +1255,5 @@ static void Tour_Persist(qwl_persist_t *p)
 }
 
 const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .click = Tour_Click, .key = Tour_Key,
-                                .scroll = Tour_Scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch, .command = Tour_Command,
+                                .scroll = &tour_scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch, .command = Tour_Command,
                                 .persist = Tour_Persist };

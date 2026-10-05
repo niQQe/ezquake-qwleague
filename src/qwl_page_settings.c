@@ -19,9 +19,9 @@ static int      set_sel = -1;      // index into the page's settings: keyboard /
 static int      set_binding = -1;  // waiting for a key for this bind row
 static int      set_editing = -1;  // string row being typed into
 static CEditBox set_edit;
-static float    set_scroll = 0, set_scroll_to = 0, set_scroll_max = 0;
+static qwl_scroll_t set_scroll;
 static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
-static float    stab_x = -1, stab_w = 0;
+static qwl_glide_t set_tab_glide;
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
 static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
 static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
@@ -55,7 +55,7 @@ static void Settings_Tab(int t)
 	t = (t + SET_TABS) % SET_TABS;
 	if (t == set_tab) return;
 	set_tab = t;
-	set_scroll = set_scroll_to = 0;
+	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
 	p = SetPage(t, NULL);
 	for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
@@ -151,10 +151,10 @@ static qbool QSet_Key(int key, wchar unichar)
 			return true;
 		case K_UPARROW: Settings_MoveSel(-1); return true;
 		case K_DOWNARROW: Settings_MoveSel(1); return true;
-		case K_MWHEELUP: set_scroll_to = max(0.0f, set_scroll_to - 120); return true;
-		case K_MWHEELDOWN: set_scroll_to = min(set_scroll_max, set_scroll_to + 120); return true;
-		case K_PGUP: set_scroll_to = max(0.0f, set_scroll_to - 400); return true;
-		case K_PGDN: set_scroll_to = min(set_scroll_max, set_scroll_to + 400); return true;
+		case K_MWHEELUP: UI_ScrollBy(&set_scroll, -120); return true;
+		case K_MWHEELDOWN: UI_ScrollBy(&set_scroll, 120); return true;
+		case K_PGUP: UI_ScrollBy(&set_scroll, -400); return true;
+		case K_PGDN: UI_ScrollBy(&set_scroll, 400); return true;
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
 			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); S_LocalSound("misc/menu1.wav"); }
@@ -336,7 +336,7 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 		UI_TextAt(in.x + in.w * 0.55f, in.y + 16, TS(F_BODY, 13, 0, COL_FG), s->cvar ? s->cvar->defaultvalue : (def ? def : "-"));
 		in.y += 44;
 	}
-	UI_Fill(Rect(in.x, in.y, in.w, 1), QWL_RGB(0xffffff, 18));
+	UI_Fill(Rect(in.x, in.y, in.w, 1), COL_RULE_STRONG);
 	in.y += 18;
 	UI_Paragraph(in.x, in.y, TBody(12, COL_FG_2), in.w, 19,
 	             desc && desc[0] ? desc : "No description for this one yet.");
@@ -359,7 +359,7 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 static void Draw_Settings(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), e, old;
-	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - 37 - 22);
+	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - FOOT_H - 22);
 	qwl_rect_t head = RCutTop(&page, 52, 14), tabs = RCutTop(&page, 34, 18);
 	qwl_rect_t help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24), list = page;
 	settings_page *p = SetPage(set_tab, NULL);
@@ -397,27 +397,9 @@ static void Draw_Settings(float dt)
 	// category tabs with the gliding underline
 	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t t = THead(15, COL_FG_DIM);
-		float x = tabs.x, tx = 0, tw = 0;
-		t.track = 0.08f;
-		for (i = 0; i < SET_TABS; i++) {
-			const char *name;
-			float w;
-			SetPage(i, &name);
-			name = UI_Upper(name);
-			w = UI_TextWidth(t, name);
-			t.color = i == set_tab ? COL_WHITE : UI_Hover() == HIT_STAB0 + i ? COL_FG : COL_FG_DIM;
-			UI_TextBox(Rect(x, tabs.y, w, tabs.h - 4), t, HA_LEFT, VA_MIDDLE, name);
-			UI_Region(HIT_STAB0 + i, Rect(x - 12, tabs.y, w + 24, tabs.h));
-			if (i == set_tab) { tx = x; tw = w; }
-			x += w + 34;
-		}
-		if (stab_x < 0) { stab_x = tx; stab_w = tw; }
-		stab_x = UI_Ease(stab_x, tx, dt, 16.0f);
-		stab_w = UI_Ease(stab_w, tw, dt, 16.0f);
-		UI_Pic(Rect(tabs.x, tabs.y + tabs.h - 1, tabs.w, 1), "line-fade", 0.5f);
-		UI_Pic(Rect(stab_x + stab_w / 2 - 50, tabs.y + tabs.h - 14, 100, 20), "glow-line", 0.9f);
-		UI_Fill(Rect(stab_x, tabs.y + tabs.h - 3, stab_w, 3), COL_ACCENT);
+		const char *labels[SET_TABS];
+		for (i = 0; i < SET_TABS; i++) SetPage(i, &labels[i]);
+		UI_Tabs(tabs, 15, labels, SET_TABS, set_tab, HIT_STAB0, &set_tab_glide, dt);
 	}
 	PopAlpha(old);
 
@@ -425,23 +407,22 @@ static void Draw_Settings(float dt)
 	{
 		float y = 0, total = 0;
 		for (i = 0; i < p->count; i++) if (SetVisible(&p->settings[i])) total += SetRowHeight(&p->settings[i]) + 4;
-		set_scroll_max = max(0.0f, total - list.h);
+		set_scroll.max = max(0.0f, total - list.h);
 		// after a keyboard move, bring the focused row into view (the wheel
 		// and the scrollbar are free to leave it behind)
 		for (i = 0; set_follow && i < p->count; i++) {
 			setting *s = &p->settings[i];
 			if (!SetVisible(s)) continue;
 			if (i == set_sel) {
-				if (y < set_scroll_to) set_scroll_to = y - (i > 0 ? 56 : 0);
-				else if (y + SetRowHeight(s) > set_scroll_to + list.h) set_scroll_to = y + SetRowHeight(s) - list.h + 8;
+				if (y < set_scroll.to) set_scroll.to = y - (i > 0 ? 56 : 0);
+				else if (y + SetRowHeight(s) > set_scroll.to + list.h) set_scroll.to = y + SetRowHeight(s) - list.h + 8;
 			}
 			y += SetRowHeight(s) + 4;
 		}
 		set_follow = false;
-		set_scroll_to = bound(0, set_scroll_to, set_scroll_max);
-		set_scroll = UI_Ease(set_scroll, set_scroll_to, dt, 14.0f);
+		UI_ScrollStep(&set_scroll, dt);
 
-		y = list.y - set_scroll;
+		y = list.y - set_scroll.pos;
 		for (i = 0; i < p->count; i++) {
 			setting *s = &p->settings[i];
 			float h, vis, a;
@@ -468,8 +449,8 @@ static void Draw_Settings(float dt)
 			}
 			y += h + 4;
 		}
-		if (set_scroll_max > 0) {
-			float th = list.h * list.h / (list.h + set_scroll_max), ty = list.y + (list.h - th) * set_scroll / set_scroll_max;
+		if (set_scroll.max > 0) {
+			float th = list.h * list.h / (list.h + set_scroll.max), ty = list.y + (list.h - th) * set_scroll.pos / set_scroll.max;
 			UI_NineSlice(Rect(list.x + list.w + 8, ty, 4, th), 2, "rr-white", 0.18f);
 		}
 	}

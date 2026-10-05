@@ -15,8 +15,8 @@ enum {
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static double prof_t0 = 0;              // mode-dependent parts re-enter from here
-static float  pmode_x = -1, pmode_w = 0;
-float  prof_scroll = 0, prof_scroll_to = 0, prof_scroll_max = 0;
+static qwl_glide_t pmode_glide;
+static qwl_scroll_t prof_scroll;
 static int    prof_match_ids[QWL_PROFILE_MATCHES];
 
 static void Profile_Mode(int m)
@@ -32,8 +32,7 @@ static void Profile_Mode(int m)
 // Mode-dependent entrance (season box, performance), i-th element.
 static float ProfileIn(int i, float step, float dur)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)min(curtime - prof_t0, (double)PageClock());
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return Stagger(ViewClock(prof_t0), i, step, dur);
 }
 
 
@@ -84,7 +83,7 @@ static void Draw_ActivityPanel(qwl_rect_t r, const qwl_profile_t *P)
 
 	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
 	Draw_PanelTitle(r.x + WP(20), r.y + WP(17), "RECENT ACTIVITY");
-	UI_Fill(Rect(r.x + WP(20), r.y + WP(46), r.w - WP(40), 1), QWL_RGB(0xffffff, 16));
+	UI_Fill(Rect(r.x + WP(20), r.y + WP(46), r.w - WP(40), 1), COL_RULE);
 
 	today.tm_hour = today.tm_min = today.tm_sec = 0;
 	day0 = (double)mktime(&today);
@@ -140,7 +139,7 @@ static void Draw_AchievementsPanel(qwl_rect_t r, const qwl_profile_t *P)
 	k.track = 0.25f;
 	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
 	Draw_PanelTitle(r.x + WP(20), r.y + WP(17), "ACHIEVEMENTS");
-	UI_Fill(Rect(r.x + WP(20), r.y + WP(46), r.w - WP(40), 1), QWL_RGB(0xffffff, 16));
+	UI_Fill(Rect(r.x + WP(20), r.y + WP(46), r.w - WP(40), 1), COL_RULE);
 	if (!P->ach_earned) {
 		qwl_text_t t = TLabel(WP(9.5f), COL_FG_DIM);
 		t.track = 0.25f;
@@ -222,7 +221,7 @@ static void Draw_SeasonBox(qwl_rect_t r, const qwl_profile_t *P, const qwl_pmode
 		UI_TextAt(x0 + WP(404), y0 + WP(141), lab, "WINRATE");
 		UI_TextAt(x0 + WP(404), y0 + WP(158), TS(F_DISPLAY, WP(24), 0.02f, COL_WHITE),
 		          games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-");
-		UI_Fill(Rect(x0 + WP(494), y0 + WP(84), 1, WP(96)), QWL_RGB(0xffffff, 26));
+		UI_Fill(Rect(x0 + WP(494), y0 + WP(84), 1, WP(96)), COL_RULE_STRONG);
 
 		// QWLR, season average, on its gauge
 		{
@@ -256,12 +255,12 @@ static void Draw_SeasonBox(qwl_rect_t r, const qwl_profile_t *P, const qwl_pmode
 		qwl_text_t n = TS(F_DISPLAY, WP(15), 0.02f, COL_WHITE), t = TS(F_BODY, WP(14), 0, COL_FG_DIM), rk = TLabel(WP(14), COL_FG_2);
 		const char *s1 = va("%d", games), *s2 = games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
 		rk.track = 0.3f;
-		UI_Fill(Rect(x0, sy, r.w, 1), QWL_RGB(0xffffff, 18));
+		UI_Fill(Rect(x0, sy, r.w, 1), COL_RULE_STRONG);
 		UI_TextAt(x, cy - UI_CapHeight(n) / 2, n, s1);          x += UI_TextWidth(n, s1) + WP(5);
 		UI_TextAt(x, cy - UI_CapHeight(t) / 2, t, "matches");   x += UI_TextWidth(t, "matches") + WP(12);
 		UI_TextAt(x, cy - UI_CapHeight(n) / 2, n, s2);          x += UI_TextWidth(n, s2) + WP(5);
 		UI_TextAt(x, cy - UI_CapHeight(t) / 2, t, "wins");      x += UI_TextWidth(t, "wins") + WP(16);
-		UI_Fill(Rect(x, cy - WP(15), 1, WP(30)), QWL_RGB(0xffffff, 26)); x += WP(20);
+		UI_Fill(Rect(x, cy - WP(15), 1, WP(30)), COL_RULE_STRONG); x += WP(20);
 		UI_Pic(Rect(x, cy - WP(12), WP(24), WP(24)), va("tier-%s", tiers[ti].name), 1.0f); x += WP(32);
 		UI_TextAt(x, cy - UI_CapHeight(rk) / 2, rk, "RANK");    x += UI_TextWidth(rk, "RANK") + WP(9);
 		UI_TextAt(x, cy - UI_CapHeight(n) / 2, n, pm->rank ? va("%d", pm->rank) : "-");
@@ -409,10 +408,10 @@ static const char *prof_tab_names[PROF_TABS] = { "SUMMARY", "MATCHES", "STATISTI
 char   prof_user[40];            // "" = the signed-in player
 static int    prof_tab = 0;
 static double prof_tab_t0 = -10;        // the tab's content enters from here
-static float  ptab_x = -1, ptab_w = 0;
+static qwl_glide_t ptab_glide;
 static int    stat_mode = 0;            // Statistics: 0 overall, else 1 + qwl_profile_mode_ids index
 static double stat_t0 = -10;
-static float  smode_x = -1, smode_w = 0;
+static qwl_glide_t smode_glide;
 static qwl_prof_back_t prof_hist[PROF_HIST];
 static int    prof_hist_n = 0;
 static char   prof_opp[QWL_PROFILE_MATCHES][40];   // single-opponent rows: who the name points at
@@ -423,15 +422,14 @@ static void Profile_Tab(int t)
 	if (t == prof_tab) return;
 	prof_tab = t;
 	prof_tab_t0 = curtime;
-	prof_scroll = prof_scroll_to = 0;
+	UI_ScrollReset(&prof_scroll);
 	S_LocalSound("misc/menu1.wav");
 }
 
 // Entrance of the i-th element of the current tab's content.
 float TabIn(int i, float step, float dur)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)min(curtime - prof_tab_t0, (double)PageClock());
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return Stagger(ViewClock(prof_tab_t0), i, step, dur);
 }
 
 static void Profile_Show(const char *who, int ptab)
@@ -439,7 +437,7 @@ static void Profile_Show(const char *who, int ptab)
 	strlcpy(prof_user, who, sizeof(prof_user));
 	prof_tab = ptab;
 	prof_tab_t0 = prof_t0 = curtime;
-	prof_scroll = prof_scroll_to = 0;
+	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {
 		page_prev = TAB_PROFILE;     // re-enter in place: the page fades up on its new player
 		page_t0 = curtime;
@@ -509,7 +507,7 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 	}
 	UI_NineSlice(Rect(x0, y0, w, h), WP(12), "rr-surface-grad", 1.0f);
 	for (k = 0; k < 7; k++) UI_TextAt(x0 + WP(cx[k]), y0 + WP(20) - UI_CapHeight(ht) / 2, ht, heads[k]);
-	UI_Fill(Rect(x0, y0 + WP(40), w, 1), QWL_RGB(0xffffff, 14));
+	UI_Fill(Rect(x0, y0 + WP(40), w, 1), COL_RULE);
 	if (!rows) {
 		UI_TextBox(Rect(x0, y0 + WP(40), w, WP(60)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "No matches yet." : "Loading...");
 	}
@@ -521,8 +519,8 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 		int d = m->elo_after - m->elo_before;
 		if (row.y > CH || row.y + row.h < BAR_H) { PopAlpha(old); continue; }   // off screen
 		prof_match_ids[i] = m->id;
-		if (hot) UI_Fill(Rect(row.x, row.y, row.w, row.h), QWL_RGB(0xffffff, 8));
-		if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), QWL_RGB(0xffffff, 10));
+		if (hot) UI_Fill(Rect(row.x, row.y, row.w, row.h), COL_RULE_FAINT);
+		if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
 		UI_Fill(Rect(row.x, row.y + 1, WP(3), row.h - 2), m->won ? COL_WIN : COL_LOSS);
 		UI_TextAt(row.x + WP(cx[0]), cy - WP(9), TLabel(WP(9.5f), COL_WHITE), FmtDate(m->when, "%b %d"));
 		UI_TextAt(row.x + WP(cx[0]), cy + WP(4), TS(F_BODY, WP(9.5f), 0, COL_FG_DIM), FmtDate(m->when, "%H:%M"));
@@ -600,9 +598,7 @@ static void Stat_Mode(int m, const qwl_profile_t *P)
 
 static float StatIn(int i, float step, float dur)
 {
-	float t = (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock()
-	        : (float)min(min(curtime - stat_t0, curtime - prof_tab_t0), (double)PageClock());
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return Stagger(ViewClock(max(stat_t0, prof_tab_t0)), i, step, dur);   // a mode change or the tab, whichever came last
 }
 
 static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, const char *who, float dt)
@@ -613,29 +609,14 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 
 	// mode pills: overall + every mode, unplayed ones dimmed (the web's selector)
 	{
-		qwl_text_t ct = TLabel(WP(12.5f), COL_FG_2);
-		float x = x0, tx = 0, tw = 0;
-		ct.track = 0.2f;
+		const char *labels[QWL_PROFILE_MODES + 1];
+		unsigned unplayed = 0;
 		for (i = 0; i <= QWL_PROFILE_MODES; i++) {
-			float bw = UI_TextWidth(ct, StatModeLabel(i)) + WP(32);
-			if (i == stat_mode) { tx = x; tw = bw; }
-			x += bw + WP(6);
+			labels[i] = i ? qwl_mock_modes[i - 1].label : "OVERALL";   // raw: UI_Upper has four buffers
+			if (i > 0 && !P->modes[i - 1].played) unplayed |= 1u << i;
 		}
-		if (smode_x < 0) { smode_x = tx; smode_w = tw; }
-		smode_x = UI_Ease(smode_x, tx, dt, 16.0f);
-		smode_w = UI_Ease(smode_w, tw, dt, 16.0f);
 		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-		UI_NineSlice(Rect(smode_x, y, smode_w, WP(34)), WP(6), "rr-accent-dim", 1.0f);
-		x = x0;
-		for (i = 0; i <= QWL_PROFILE_MODES; i++) {
-			const char *lab = StatModeLabel(i);
-			float bw = UI_TextWidth(ct, lab) + WP(32);
-			qbool played = i == 0 || P->modes[i - 1].played;
-			ct.color = i == stat_mode ? COL_ACCENT_HOT : !played ? COL_FG_FAINT : UI_Hover() == HIT_SMODE0 + i ? COL_WHITE : COL_FG_2;
-			UI_TextBox(Rect(x, y, bw, WP(34)), ct, HA_CENTER, VA_MIDDLE, lab);
-			if (played) UI_Region(HIT_SMODE0 + i, Rect(x, y, bw, WP(34)));
-			x += bw + WP(6);
-		}
+		UI_Chips(x0, y, WP(34), WP(12.5f), labels, QWL_PROFILE_MODES + 1, stat_mode, HIT_SMODE0, unplayed, &smode_glide, dt);
 		PopAlpha(old);
 		y += WP(54);
 	}
@@ -701,15 +682,14 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 				qwl_text_t v = TS(F_DISPLAY, WP(19), 0.02f, gs[i].c);
 				UI_TextBox(Rect(sx - WP(38), g.y + WP(242), WP(76), 0), v, HA_CENTER, VA_TOP, gs[i].v);
 				UI_TextBox(Rect(sx - WP(38), g.y + WP(242) + UI_CapHeight(v) + WP(7), WP(76), 0), lab, HA_CENTER, VA_TOP, gs[i].l);
-				if (i) UI_Fill(Rect(sx - WP(38), g.y + WP(242), 1, WP(28)), QWL_RGB(0xffffff, 22));
+				if (i) UI_Fill(Rect(sx - WP(38), g.y + WP(242), 1, WP(28)), COL_RULE_STRONG);
 			}
 		}
 		PopAlpha(old);
 
 		e = StatIn(2, 0, 0.7f); old = PushAlpha(e);
 		k = ROffset(k, 0, WP(12) * (1 - e));
-		UI_NineSlice(k, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(k, "CAREER", va("%d MATCHES  -  %d MAPS", C.matches, C.maps_played));
+		Draw_Panel(k, "CAREER", va("%d MATCHES  -  %d MAPS", C.matches, C.maps_played));
 		{
 			const char *labels[6] = { "EFFICIENCY", "K / D", "AVG FRAGS", "MATCHES", "FRAGSTREAK", "QUAD SPREE" };
 			const char *vals[6];
@@ -735,8 +715,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		qwl_rect_t r = Rect(x0, y, w, WP(170));
 		char a[12], b[12], c[12];
 		e = StatIn(4, 0, 0.6f); old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "MATCH AWARDS", va("%d TEAM SERIES", C.mvp_eligible));
+		Draw_Panel(r, "MATCH AWARDS", va("%d TEAM SERIES", C.mvp_eligible));
 		snprintf(a, sizeof(a), "%d", C.match_mvps); snprintf(b, sizeof(b), "%d", C.map_mvps);
 		snprintf(c, sizeof(c), "%d%%", (int)(100.0f * C.match_mvps / C.mvp_eligible + 0.5f));
 		{
@@ -759,8 +738,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		for (i = 0; i < QWL_CAREER_ITEMS; i++) any |= C.items[i] > 0;
 		if (any) {
 			e = StatIn(5, 0, 0.6f); old = PushAlpha(e);
-			UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-			Draw_PanelHead(r, "ITEM CONTROL", "AVG PER MAP  -  TOTAL");
+			Draw_Panel(r, "ITEM CONTROL", "AVG PER MAP  -  TOTAL");
 			for (i = 0; i < QWL_CAREER_ITEMS; i++) {
 				qwl_rect_t c = RCol(Rect(r.x + WP(20), r.y + WP(64), r.w - WP(40), WP(120)), QWL_CAREER_ITEMS, WP(8), i);
 				float a = C.items[i] ? 1.0f : 0.4f, o2 = PushAlpha(a), ih = WP(50), iw = ih * aspect[i];
@@ -784,12 +762,11 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		static const float aspect[2] = { 256 / 129.0f, 256 / 142.0f };
 		qwl_rect_t r = Rect(x0, y, w, WP(68) + 2 * WP(76) + WP(14));
 		e = StatIn(7, 0, 0.6f); old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "WEAPON CONTROL", "AVG PER MAP  -  TOTAL");
+		Draw_Panel(r, "WEAPON CONTROL", "AVG PER MAP  -  TOTAL");
 		for (i = 0; i < 2; i++) {
 			float ry = r.y + WP(64) + i * WP(80), cy = ry + WP(36);
 			int j;
-			if (i) UI_Fill(Rect(r.x + WP(20), ry - WP(2), r.w - WP(40), 1), QWL_RGB(0xffffff, 12));
+			if (i) UI_Fill(Rect(r.x + WP(20), ry - WP(2), r.w - WP(40), 1), COL_RULE);
 			UI_PicTint(Rect(r.x + WP(16), cy - WP(28), WP(96), WP(44)), "glow-white", COL_WHITE, 0.10f);
 			UI_Pic(Rect(r.x + WP(64) - WP(36) * aspect[i] / 2, cy - WP(26), WP(36) * aspect[i], WP(36)), va("items/%s", wk[i]), 1.0f);
 			UI_TextBox(Rect(r.x + WP(20), cy + WP(16), WP(88), 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, UI_Upper(wk[i]));
@@ -839,7 +816,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			qwl_rect_t row = Rect(a.x + WP(20), a.y + WP(60) + i * (h - WP(70)) / n, a.w - WP(40), (h - WP(70)) / n);
 			qwl_text_t l = TLabel(WP(10), COL_FG_2), v = TS(F_DISPLAY, WP(17), 0.02f, COL_WHITE);
 			l.track = 0.2f;
-			if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), QWL_RGB(0xffffff, 9));
+			if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
 			UI_TextBox(row, l, HA_LEFT, VA_MIDDLE, rows[i].l);
 			UI_TextBox(row, v, HA_RIGHT, VA_MIDDLE, rows[i].v);
 		}
@@ -850,7 +827,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			float o2 = PushAlpha(unused ? 0.4f : 1.0f), bw = WP(120), fill = acc > 0 ? acc / 100.0f * EaseOutQuint(StatIn(9 + i, 0.04f, 0.9f)) : 0;
 			qwl_text_t l = TLabel(WP(10), COL_FG_2), v = TS(F_DISPLAY, WP(17), 0.02f, acc >= 0 ? COL_WHITE : COL_FG_FAINT), k = TS(F_BODY, WP(11), 0, COL_FG_DIM);
 			l.track = 0.2f;
-			if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), QWL_RGB(0xffffff, 9));
+			if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
 			UI_TextBox(row, l, HA_LEFT, VA_MIDDLE, UI_Upper(qwl_weapon_ids[i]));
 			// accuracy as a bar, the web's figure beside it
 			UI_NineSlice(Rect(row.x + WP(56), row.y + row.h / 2 - WP(3), bw, WP(6)), WP(3), "rr-surface-3", 1.0f);
@@ -867,8 +844,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 	if (C.map_count) {
 		qwl_rect_t r = Rect(x0, y, w, WP(66) + C.map_count * WP(34) + WP(8));
 		e = StatIn(10, 0, 0.6f); old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		Draw_PanelHead(r, "WIN RATE PER MAP", "WIN%  -  W-L");
+		Draw_Panel(r, "WIN RATE PER MAP", "WIN%  -  W-L");
 		for (i = 0; i < C.map_count; i++) {
 			float ry = r.y + WP(62) + i * WP(34), cy = ry + WP(15), bx = r.x + WP(130), bw = r.w - WP(130) - WP(170);
 			int mwr = C.maps[i].winrate;
@@ -895,8 +871,6 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 
 // ---- MASTERY ----------------------------------------------------------------
 
-static const unsigned rarity_light[5] = { 0x8b929c, 0x3b9dff, 0xb06bff, 0xf5b21a, 0xff4133 };
-static color_t RarityC(int r, int a) { return QWL_RGB(rarity_light[bound(0, r, 4)], a); }
 
 // One mastery track (the web's MasteryCard): art, name, the tier reached,
 // the climb to the next one, and the ladder of all of them.
@@ -915,8 +889,8 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	prev = tier > 0 ? A->fams[f].tiers[tier - 1].threshold : 0;
 	next = maxed ? A->fams[f].tiers[n - 1].threshold : A->fams[f].tiers[tier].threshold;
 	pct = maxed ? 1.0f : bound(0.0f, (cur - prev) / (float)max(1, next - prev), 1.0f);
-	id = tier > 0 ? RarityC(A->fams[f].tiers[tier - 1].rarity, 255) : QWL_RGB(0x5a616b, 255);
-	gc = RarityC(A->fams[f].tiers[goal].rarity, 255);
+	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : QWL_RGB(0x5a616b, 255);
+	gc = RarityColor(A->fams[f].tiers[goal].rarity, 255);
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
 	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
@@ -978,12 +952,12 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	// tier ladder: rarity names, diamonds lit as reached, thresholds
 	{
 		float ly = r.y + r.h - WP(52), cw = (r.w - WP(28)) / max(1, n);
-		UI_Fill(Rect(r.x + WP(14), ly - WP(8), r.w - WP(28), 1), QWL_RGB(0xffffff, 12));
+		UI_Fill(Rect(r.x + WP(14), ly - WP(8), r.w - WP(28), 1), COL_RULE);
 		for (i = 0; i < n; i++) {
 			float cx = r.x + WP(14) + cw * (i + 0.5f);
 			int rr = A->fams[f].tiers[i].rarity;
 			qbool done = cur >= A->fams[f].tiers[i].threshold, act = !done && i == tier;
-			color_t c = done || act ? RarityC(rr, 255) : QWL_RGB(0x4a4f57, 255);
+			color_t c = done || act ? RarityColor(rr, 255) : QWL_RGB(0x4a4f57, 255);
 			qwl_text_t nl = TLabel(WP(7.5f), c);
 			nl.track = 0.06f;
 			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, names[rr]);
@@ -1033,7 +1007,7 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 
 static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const char *desc, int rarity, qbool earned, int idx)
 {
-	color_t c = RarityC(rarity, 255);
+	color_t c = RarityColor(rarity, 255);
 	float e = TabIn(2 + min(idx, 20), 0.03f, 0.55f), old = PushAlpha(e);
 	qwl_rect_t em = Rect(r.x + WP(14), r.y + (r.h - WP(64)) / 2, WP(64), WP(64));
 	r = ROffset(r, 0, WP(8) * (1 - e));
@@ -1051,7 +1025,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	if (UI_PicExists(va("ach/%s", id))) {
 		UI_Pic(em, va("ach/%s", id), earned ? 1.0f : 0.28f);
 	}
-	else UI_PicTint(RCentered(em, WP(26), WP(26)), earned ? "icon-check" : "icon-lock", earned ? c : QWL_RGB(rarity_light[bound(0, rarity, 4)], 150), 1.0f);
+	else UI_PicTint(RCentered(em, WP(26), WP(26)), earned ? "icon-check" : "icon-lock", earned ? c : RarityColor(rarity, 150), 1.0f);
 	{
 		float x = em.x + em.w + WP(14), tw = r.x + r.w - x - WP(34);
 		qwl_text_t nt = THead(WP(13.5f), earned ? c : QWL_RGB(0xd6dae0, 255));
@@ -1122,7 +1096,7 @@ static float Draw_AchievementsTab(float x0, float y0, float w, const char *who)
 		float cw = (w - 2 * WP(12)) / 3, ch = WP(96);
 		for (i = 0; i < A->count; i++) if (A->items[i].rarity == rr) { n++; got += A->items[i].earned; }
 		if (!n) continue;
-		Draw_GroupHead(x0, y, w, rnames[rr], RarityC(rr, 255), va("%d/%d", got, n));
+		Draw_GroupHead(x0, y, w, rnames[rr], RarityColor(rr, 255), va("%d/%d", got, n));
 		y += WP(28);
 		// earned first, as the web lists them
 		for (i = 0; i < A->count; i++) {
@@ -1240,7 +1214,7 @@ static float Draw_RelicsTab(float x0, float y0, float w, const char *who, const 
 				UI_PicTint(Rect(n.x + n.w / 2 - gw / 2, n.y + WP(36), gw, gh), va("relics/%s", ghost->id), QWL_RGB(0x000000, 255), 0.55f);
 				UI_PicTint(Rect(n.x + n.w / 2 - WP(60), n.y + WP(160), WP(120), WP(30)), "relic-plinth", QWL_RGB(0x3a3d46, 255), 0.6f);
 			}
-			UI_Fill(Rect(n.x, n.y + n.h - WP(40), n.w, 1), QWL_RGB(0xffffff, 12));
+			UI_Fill(Rect(n.x, n.y + n.h - WP(40), n.w, 1), COL_RULE);
 			UI_TextBox(Rect(n.x, n.y + n.h - WP(40), n.w, WP(40)), lt, HA_CENTER, VA_MIDDLE, nd ? UI_Upper(nd->name) : "EMPTY");
 			PopAlpha(o2);
 		}
@@ -1287,9 +1261,8 @@ static void Draw_Profile(float dt)
 	pm = &P->modes[prof_mode];
 
 	// the page scrolls under the top bar, like the site's
-	prof_scroll_to = bound(0, prof_scroll_to, prof_scroll_max);
-	prof_scroll = UI_Ease(prof_scroll, prof_scroll_to, dt, 14.0f);
-	y0 = BAR_H + WP(30) - prof_scroll;
+	UI_ScrollStep(&prof_scroll, dt);
+	y0 = BAR_H + WP(30) - prof_scroll.pos;
 
 	// ---- left
 	e = HeaderIn(0, 0, 0.7f); old = PushAlpha(e);
@@ -1345,9 +1318,7 @@ static void Draw_Profile(float dt)
 			if (i == prof_tab) { tx = x; tw = w; }
 			x += w + WP(20) + (i == PROF_TABS - 1 && CL->total ? WP(26) : 0);
 		}
-		if (ptab_x < 0) { ptab_x = tx; ptab_w = tw; }
-		ptab_x = UI_Ease(ptab_x, tx, dt, 18.0f);
-		ptab_w = UI_Ease(ptab_w, tw, dt, 18.0f);
+		UI_Glide(&ptab_glide, tx, tw, dt, 18.0f);
 		x = rx;
 		for (i = 0; i < PROF_TABS; i++) {
 			float w = UI_TextWidth(t, prof_tab_names[i]);
@@ -1362,8 +1333,8 @@ static void Draw_Profile(float dt)
 			UI_Region(HIT_PTAB0 + i, Rect(x - WP(8), y0 + WP(4), w + WP(16), WP(40)));
 			x += w + WP(20);
 		}
-		UI_Fill(Rect(ptab_x, y0 + WP(42), ptab_w, WP(3)), COL_ACCENT);
-		UI_Fill(Rect(rx, y0 + WP(45), rw, 1), QWL_RGB(0xffffff, 18));
+		UI_Fill(Rect(ptab_glide.x, y0 + WP(42), ptab_glide.w, WP(3)), COL_ACCENT);
+		UI_Fill(Rect(rx, y0 + WP(45), rw, 1), COL_RULE_STRONG);
 		// region + season pickers
 		{
 			const char *labs[2] = { "EUROPE", "SEASON 1 (CURRENT)" };
@@ -1387,29 +1358,10 @@ static void Draw_Profile(float dt)
 		case 0:
 			// mode chips, the selected one in an accent wash that glides
 			{
-				qwl_text_t ct = TLabel(WP(12.5f), COL_FG_2);
-				float mtx = 0, mtw = 0;
-				ct.track = 0.2f;
-				x = rx;
+				const char *labels[QWL_MODES];
+				for (i = 0; i < QWL_MODES; i++) labels[i] = qwl_mock_modes[i].label;
 				e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-				for (i = 0; i < QWL_MODES; i++) {
-					float w = UI_TextWidth(ct, UI_Upper(qwl_mock_modes[i].label)) + WP(32);
-					if (i == prof_mode) { mtx = x; mtw = w; }
-					x += w + WP(6);
-				}
-				if (pmode_x < 0) { pmode_x = mtx; pmode_w = mtw; }
-				pmode_x = UI_Ease(pmode_x, mtx, dt, 16.0f);
-				pmode_w = UI_Ease(pmode_w, mtw, dt, 16.0f);
-				UI_NineSlice(Rect(pmode_x, y0 + WP(65), pmode_w, WP(34)), WP(6), "rr-accent-dim", 1.0f);
-				x = rx;
-				for (i = 0; i < QWL_MODES; i++) {
-					const char *lab = UI_Upper(qwl_mock_modes[i].label);
-					float w = UI_TextWidth(ct, lab) + WP(32);
-					ct.color = i == prof_mode ? COL_ACCENT_HOT : UI_Hover() == HIT_PMODE0 + i ? COL_WHITE : COL_FG_2;
-					UI_TextBox(Rect(x, y0 + WP(65), w, WP(34)), ct, HA_CENTER, VA_MIDDLE, lab);
-					UI_Region(HIT_PMODE0 + i, Rect(x, y0 + WP(65), w, WP(34)));
-					x += w + WP(6);
-				}
+				UI_Chips(rx, y0 + WP(65), WP(34), WP(12.5f), labels, QWL_MODES, prof_mode, HIT_PMODE0, 0, &pmode_glide, dt);
 				PopAlpha(old);
 			}
 			e = max(HeaderIn(2, 0.06f, 0.6f), 0) * TabIn(0, 0, 0.5f); old = PushAlpha(e);
@@ -1444,9 +1396,9 @@ static void Draw_Profile(float dt)
 	}
 
 	// how far the page can scroll: its bottom, plus air, past the footer line
-	prof_scroll_max = max(0.0f, bottom + prof_scroll + WP(30) - (CH - 37));
+	prof_scroll.max = max(0.0f, bottom + prof_scroll.pos + WP(30) - PAGE_BOTTOM);
 	// content fades out into the footer rather than being cut by it
-	if (prof_scroll_max > 0) UI_Pic(Rect(0, CH - 37 - 48, CW, 48), "shade-bottom", 0.85f);
+	Draw_ScrollShade(&prof_scroll, 0, CW);
 	if (P->state == QWL_LADDER_FAILED) {
 		qwl_text_t t = TLabel(8, COL_LOSS);
 		t.track = 0.3f;
@@ -1499,11 +1451,6 @@ static qbool Profile_Key(int key, wchar unichar)
 	return false;
 }
 
-static void Profile_Scroll(float units)
-{
-	prof_scroll_to = Scroll_By(prof_scroll_to, units, prof_scroll_max);
-}
-
 static void Profile_Hover(int id)
 {
 	if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Prefetch_Player(prof_opp[id - HIT_POPP0]);
@@ -1529,5 +1476,5 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_hist_n);
 }
 
-const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = Profile_Scroll,
+const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
                                   .hover = Profile_Hover, .command = Profile_Command, .persist = Profile_Persist };

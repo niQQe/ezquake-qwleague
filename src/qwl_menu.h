@@ -112,7 +112,7 @@ typedef struct {
 	qbool (*nav)(void);                         // its nav item was clicked: true = it handled where to go
 	qbool (*click)(int id);                     // one of its regions was clicked: true = handled
 	qbool (*key)(int key, wchar unichar);       // a key, before the screen's own: true = used
-	void  (*scroll)(float units);               // wheel / arrows / page keys: units down (negative up)
+	qwl_scroll_t *scroll;                       // its scrolled view: wheel / arrows / page keys move it
 	void  (*hover)(int id);                     // a region under the pointer: fetch what it opens
 	void  (*prefetch)(void);                    // its nav item is under the pointer / sign-in: fetch its data
 	qbool (*command)(const char *name);         // a console command (Cmd_Argv has the args): true = handled
@@ -129,14 +129,12 @@ struct qwl_persist_s { unsigned char *buf; size_t cap, n; unsigned sig; int pass
 void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size);
 #define PERSIST(p, v) Persist_Var((p), #v, &(v), sizeof(v))
 
-// A scroll position moved by `units` within [0, max].
-float Scroll_By(float to, float units, float max);
-
 // Widgets that appear on several pages handle their own clicks and hovers.
 qbool Clips_Click(int id);          // clip cards, the replay hand-off modal
 qbool Clips_ModalKey(int key);      // the hand-off modal owns the keyboard while it's up
 void  Clips_Hover(int id);
 void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
+void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more below: fade the edge out above the footer
 qbool Signin_Click(int id);
 void  Signin_Persist(qwl_persist_t *p);
 qbool Replay_Mouse(const mouse_state_t *ms);
@@ -169,6 +167,8 @@ typedef struct { const char *tier; int motes; float sheen_gap, sheen_alpha, rays
 #define TB_H      52                      // band height
 
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
+#define FOOT_H    37                      // the footer strip (key hints, resume)
+#define PAGE_BOTTOM (CH - FOOT_H)         // where page content must end
 
 // ---------------------------------------------------------------------------
 // drawing — HOME: the start page. A promo carousel for the shop: per slide a
@@ -292,6 +292,8 @@ float Clamp01(float v);
 float EaseInCubic(float t);
 float EaseOutQuint(float t);
 float EaseInOutCubic(float t);
+float Stagger(float t, int i, float step, float dur);
+float ViewClock(double t0);
 float HeaderIn(int i, float step, float dur);
 float PushAlpha(float a);
 void PopAlpha(float old);
@@ -302,6 +304,9 @@ void Draw_PanelLink(float right, float y, const char *str, int id);
 color_t QwlrColor(float r);
 color_t WinrateColor(int wr);
 void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint);
+void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
+color_t RankColor(int rank, color_t rest);
+color_t RarityColor(int rarity, int a);
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count);
 void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx);
 const char *FmtK(int n);

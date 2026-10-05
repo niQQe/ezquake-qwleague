@@ -191,7 +191,7 @@ static void Draw_ModeTile(int slot, int mi, qwl_rect_t r, float dt)
 			UI_Pic(Rect(cx - 6, cy - 6, 12, 12), "icon-check", 1.0f);
 		}
 		else {
-			UI_Circle(cx, cy, 10, QWL_RGB(0x08080a, 190));
+			UI_Circle(cx, cy, 10, QWL_RGB(QWL_HEX_BG, 190));
 			UI_Ring(cx, cy, 10, 1.0f, COL_BORDER_STRONG);
 			UI_Pic(Rect(cx - 6, cy - 6, 12, 12), "icon-plus", 0.9f);
 		}
@@ -329,7 +329,7 @@ static void Draw_Play(float dt)
 	// columns of the bottom row, centred as a block
 	const float col_region = 234, col_modes = 456, col_queue = 217, gap = 10, row_h = 196;
 	float total = col_region + col_modes + col_queue + 2 * gap;
-	qwl_rect_t page = Rect((CW - total) / 2, BAR_H, total, CH - BAR_H - 37);
+	qwl_rect_t page = Rect((CW - total) / 2, BAR_H, total, CH - BAR_H - FOOT_H);
 	qwl_rect_t row, plaque, card;
 
 	if (login_pass.text[0]) {
