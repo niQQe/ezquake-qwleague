@@ -1741,23 +1741,39 @@ static float JNum(json_t *o, const char *k, float none)
 
 typedef void (*kparse_fn)(json_t *root, void *out);
 
-// A snapshot of one GET: `data` is a struct whose first members are the
-// qwl_ladder_state_t state and char key[96] every tab type starts with.
+// Keyed snapshots of GETs (a player's career, a tournament's fixtures ...):
+// a few keys per kind, so what a hover preloads sits beside what's on screen
+// instead of replacing it; the least recently asked-for is reused first.
+// Each snapshot is a struct whose first members are the qwl_ladder_state_t
+// state and char key[96] every such type starts with.
+#define KCACHE_SLOTS 6
+
+typedef struct kcache_s kcache_t;
+
 typedef struct {
-	void     *data;
+	kcache_t *kc;
+	void     *data;      // the snapshot (khead_t first); allocated on first use
+	double    at;        // fetched (-1000: never)
+	double    used;      // last asked for
+	qbool     busy;      // a job is fetching it
+	char      path[256];
+} kslot_t;
+
+struct kcache_s {
 	size_t    size;
 	kparse_fn parse;
 	size_t    err_off;   // offsetof its char error[96]
-	double    at;
-	qbool     busy;
-	char      path[256];
-} kcache_t;
+	kslot_t   slot[KCACHE_SLOTS];
+};
+
+#define KCACHE(type, parse) { sizeof(type), parse, offsetof(type, error) }
 
 typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } khead_t;
 
 static int KCache_Job(void *p)
 {
-	kcache_t *kc = (kcache_t *)p;
+	kslot_t *s = (kslot_t *)p;
+	kcache_t *kc = s->kc;
 	char path[256], key[96], err[160];
 	char *buf = (char *)Q_malloc(QWL_RESP_MAX * 4);
 	qwl_buf_t out = { buf, 0, QWL_RESP_MAX * 4 };
@@ -1768,8 +1784,8 @@ static int KCache_Job(void *p)
 	long status;
 
 	SDL_LockMutex(mutex);
-	strlcpy(path, kc->path, sizeof(path));
-	strlcpy(key, ((khead_t *)kc->data)->key, sizeof(key));
+	strlcpy(path, s->path, sizeof(path));
+	strlcpy(key, ((khead_t *)s->data)->key, sizeof(key));
 	SDL_UnlockMutex(mutex);
 
 	strlcpy(gh->key, key, sizeof(gh->key));
@@ -1788,37 +1804,61 @@ static int KCache_Job(void *p)
 		json_decref(root);
 	}
 	SDL_LockMutex(mutex);
-	if (!strcmp(((khead_t *)kc->data)->key, key)) {
-		if (gh->state == QWL_LADDER_READY || ((khead_t *)kc->data)->state != QWL_LADDER_READY) {
-			memcpy(kc->data, got, kc->size);
-			((khead_t *)kc->data)->gen = ++snap_gen;
+	// the slot may have been handed to another key meanwhile: then this is stale
+	if (!strcmp(((khead_t *)s->data)->key, key)) {
+		if (gh->state == QWL_LADDER_READY || ((khead_t *)s->data)->state != QWL_LADDER_READY) {
+			memcpy(s->data, got, kc->size);
+			((khead_t *)s->data)->gen = ++snap_gen;
 		}
-		kc->at = Sys_DoubleTime();
+		s->at = Sys_DoubleTime();
 	}
-	kc->busy = false;
+	s->busy = false;
 	SDL_UnlockMutex(mutex);
 	Q_free(got);
 	Q_free(buf);
 	return 0;
 }
 
+// The slot holding `key`, else the one to reuse for it: unused first, then
+// the least recently asked-for that isn't being fetched. Under mutex.
+static kslot_t *KCache_Slot(kcache_t *kc, const char *key)
+{
+	kslot_t *pick = NULL;
+	int i;
+	for (i = 0; i < KCACHE_SLOTS; i++) {
+		kslot_t *s = &kc->slot[i];
+		if (s->data && !strcmp(((khead_t *)s->data)->key, key)) return s;
+	}
+	for (i = 0; i < KCACHE_SLOTS; i++) {
+		kslot_t *s = &kc->slot[i];
+		if (!s->data) { pick = s; break; }
+		if (!pick || (pick->busy && !s->busy) || (pick->busy == s->busy && s->used < pick->used)) pick = s;
+	}
+	if (!pick->data) pick->data = Q_malloc(kc->size);
+	pick->kc = kc;
+	memset(pick->data, 0, kc->size);
+	strlcpy(((khead_t *)pick->data)->key, key, sizeof(((khead_t *)pick->data)->key));
+	((khead_t *)pick->data)->state = QWL_LADDER_LOADING;
+	((khead_t *)pick->data)->gen = ++snap_gen;
+	pick->at = -1000;
+	return pick;
+}
+
 static void KCache_Get(kcache_t *kc, const char *key, const char *path, void *out)
 {
-	khead_t *h = (khead_t *)kc->data;
+	kslot_t *s;
+	khead_t *h;
+	double now = Sys_DoubleTime();
 	SDL_LockMutex(mutex);
-	if (strcmp(h->key, key)) {
-		memset(kc->data, 0, kc->size);
-		strlcpy(h->key, key, sizeof(h->key));
-		h->state = QWL_LADDER_LOADING;
-		h->gen = ++snap_gen;
-		kc->at = -1000;
-	}
-	if (!kc->busy && key[0] && Sys_DoubleTime() - kc->at > (h->state == QWL_LADDER_READY ? 60 : 10)) {
-		strlcpy(kc->path, path, sizeof(kc->path));
-		if (Net_Submit(KCache_Job, kc)) kc->busy = true;
+	s = KCache_Slot(kc, key);
+	h = (khead_t *)s->data;
+	s->used = now;
+	if (!s->busy && key[0] && now - s->at > (h->state == QWL_LADDER_READY ? 60 : 10)) {
+		strlcpy(s->path, path, sizeof(s->path));
+		if (Net_Submit(KCache_Job, s)) s->busy = true;
 	}
 	// the caller keeps its copy between frames: refreshed only when it changed
-	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, kc->data, kc->size);
+	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, s->data, kc->size);
 	SDL_UnlockMutex(mutex);
 }
 
@@ -1956,15 +1996,10 @@ static void Parse_Clips(json_t *r, void *o)
 	}
 }
 
-static qwl_career_t career_snap;
-static qwl_achs_t   achs_snap;
-static qwl_relics_t relics_snap;
-static qwl_clips_t  clips_snap[2];   // a profile's, the feed
-#define KCACHE(snap, type, parse) { &(snap), sizeof(type), parse, offsetof(type, error), -1000 }
-static kcache_t kc_career = KCACHE(career_snap, qwl_career_t, Parse_Career);
-static kcache_t kc_achs   = KCACHE(achs_snap, qwl_achs_t, Parse_Achs);
-static kcache_t kc_relics = KCACHE(relics_snap, qwl_relics_t, Parse_Relics);
-static kcache_t kc_clips[2] = { KCACHE(clips_snap[0], qwl_clips_t, Parse_Clips), KCACHE(clips_snap[1], qwl_clips_t, Parse_Clips) };
+static kcache_t kc_career = KCACHE(qwl_career_t, Parse_Career);
+static kcache_t kc_achs   = KCACHE(qwl_achs_t, Parse_Achs);
+static kcache_t kc_relics = KCACHE(qwl_relics_t, Parse_Relics);
+static kcache_t kc_clips[2] = { KCACHE(qwl_clips_t, Parse_Clips), KCACHE(qwl_clips_t, Parse_Clips) };
 
 void QWL_API_Career(const char *username, const char *mode, qwl_career_t *out)
 {
@@ -2172,8 +2207,7 @@ static void Parse_MatchRep(json_t *r, void *out)
 	}
 }
 
-static qwl_matchrep_t mr_snap;
-static kcache_t kc_match = KCACHE(mr_snap, qwl_matchrep_t, Parse_MatchRep);
+static kcache_t kc_match = KCACHE(qwl_matchrep_t, Parse_MatchRep);
 
 void QWL_API_MatchReport(int id, qwl_matchrep_t *out)
 {
@@ -2347,20 +2381,14 @@ static void Parse_TTeams(json_t *r, void *out)
 	}
 }
 
-static qwl_tourns_t   tourns_snap;
-static qwl_tdetail_t  tdetail_snap;
-static qwl_tstand_t   tstand_snap[QWL_TDIV_MAX];
-static qwl_tfixes_t   tfixes_snap;
-static qwl_tbracket_t tbracket_snap[QWL_TDIV_MAX];
-static qwl_tteams_t   tteams_snap;
-static kcache_t kc_tourns = KCACHE(tourns_snap, qwl_tourns_t, Parse_Tourns);
-static kcache_t kc_tdetail = KCACHE(tdetail_snap, qwl_tdetail_t, Parse_TDetail);
-static kcache_t kc_tstand[QWL_TDIV_MAX] = { KCACHE(tstand_snap[0], qwl_tstand_t, Parse_TStand), KCACHE(tstand_snap[1], qwl_tstand_t, Parse_TStand),
-                                            KCACHE(tstand_snap[2], qwl_tstand_t, Parse_TStand), KCACHE(tstand_snap[3], qwl_tstand_t, Parse_TStand) };
-static kcache_t kc_tfixes = KCACHE(tfixes_snap, qwl_tfixes_t, Parse_TFixes);
-static kcache_t kc_tbracket[QWL_TDIV_MAX] = { KCACHE(tbracket_snap[0], qwl_tbracket_t, Parse_TBracket), KCACHE(tbracket_snap[1], qwl_tbracket_t, Parse_TBracket),
-                                              KCACHE(tbracket_snap[2], qwl_tbracket_t, Parse_TBracket), KCACHE(tbracket_snap[3], qwl_tbracket_t, Parse_TBracket) };
-static kcache_t kc_tteams = KCACHE(tteams_snap, qwl_tteams_t, Parse_TTeams);
+static kcache_t kc_tourns = KCACHE(qwl_tourns_t, Parse_Tourns);
+static kcache_t kc_tdetail = KCACHE(qwl_tdetail_t, Parse_TDetail);
+static kcache_t kc_tstand[QWL_TDIV_MAX] = { KCACHE(qwl_tstand_t, Parse_TStand), KCACHE(qwl_tstand_t, Parse_TStand),
+                                            KCACHE(qwl_tstand_t, Parse_TStand), KCACHE(qwl_tstand_t, Parse_TStand) };
+static kcache_t kc_tfixes = KCACHE(qwl_tfixes_t, Parse_TFixes);
+static kcache_t kc_tbracket[QWL_TDIV_MAX] = { KCACHE(qwl_tbracket_t, Parse_TBracket), KCACHE(qwl_tbracket_t, Parse_TBracket),
+                                              KCACHE(qwl_tbracket_t, Parse_TBracket), KCACHE(qwl_tbracket_t, Parse_TBracket) };
+static kcache_t kc_tteams = KCACHE(qwl_tteams_t, Parse_TTeams);
 
 void QWL_API_Tournaments(qwl_tourns_t *out)
 {
