@@ -242,7 +242,7 @@ static float Rc_BoardH(const qwl_feed_item_t *m)
 // pointer lights it (the corner mask paints in it).
 static color_t Rc_RowGround(float kh)
 {
-	return RGBA_TO_COLOR((int)(19 + 18 * 0.6f * kh), (int)(19 + 20 * 0.6f * kh), (int)(25 + 25 * 0.6f * kh), 255);
+	return RGBA_TO_COLOR((int)(29 + 8 * 0.6f * kh), (int)(29 + 10 * 0.6f * kh), (int)(36 + 14 * 0.6f * kh), 255);   // rr-surface-2, toward rr-surface-row-hot
 }
 
 // A frag box: the scoreboard's swatch with the number on it.
@@ -419,7 +419,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	UI_Region(id, r);   // first: what's drawn on it (names) wins over it
 	for (k = 0; k < 8; k++) if (!strcasecmp(rc_modes[k][0], m->mode)) mode = rc_modes[k][1];
 
-	UI_NineSlice(r, WP(12), "rr-surface", 0.95f);
+	UI_NineSlice(r, WP(12), "rr-surface-2", 1.0f);
 	UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
 	if (t) {
 		UI_ClipBegin(RInset(r, 1));
@@ -480,7 +480,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	{
 		qwl_rect_t rail = Rect(r.x + r.w - RC_PAD - RC_TAIL_W, board.y, RC_TAIL_W, board.h);
 		qwl_rect_t btn = Rect(rail.x + WP(12), rail.y + rail.h - WP(38), rail.w - WP(12), WP(38));
-		qwl_text_t ag = THead(WP(18), COL_WHITE), tm = TLabel(WP(8.5f), COL_FG_DIM), rp = TLabel(WP(9), kh > 0.5f ? COL_WHITE : COL_FG_2);
+		qwl_text_t ag = THead(WP(18), COL_WHITE), tm = TLabel(WP(8.5f), COL_FG_DIM), rp = TLabel(WP(9), COL_WHITE);
 		ag.track = 0.05f; tm.track = 0.12f; rp.track = 0.3f;
 		UI_Fill(Rect(rail.x, rail.y + WP(4), 1, rail.h - WP(8)), COL_RULE_FAINT);
 		if (m->potm) {
@@ -491,8 +491,8 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 			UI_TextAt(rail.x + WP(14), rail.y + WP(6), ag, FmtAgo(m->when));
 			UI_TextAt(rail.x + WP(14), rail.y + WP(30), tm, FmtDate(m->when, "%b %d  %H:%M"));
 		}
-		UI_NineSlice(btn, WP(8), kh > 0.5f ? "rr-accent" : "rr-surface-3", kh > 0.5f ? kh : 1.0f);
-		UI_NineSlice(btn, WP(8), "rim-strong", 0.8f * (1 - kh));
+		UI_NineSlice(btn, WP(8), "rr-accent", 1.0f);
+		UI_NineSlice(btn, WP(8), "rr-accent-hot", kh);   // brighter with the row under the pointer
 		UI_TextBox(Rect(btn.x + WP(14), btn.y, btn.w, btn.h), rp, HA_LEFT, VA_MIDDLE, "REPORT");
 		UI_PicTint(Rect(btn.x + btn.w - WP(24) + WP(4) * kh, btn.y + btn.h / 2 - WP(6), WP(12), WP(12)), "icon-chevron", rp.color, 1.0f);
 	}
