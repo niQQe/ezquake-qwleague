@@ -917,14 +917,14 @@ def topbar_play(hot=False):
     # (angles from the vertical, widths, strengths), strongest low and gone
     # by the top, dark gaps between — not one smooth ramp
     ox, oy = W * 0.22, H * 1.7
-    shafts = [(18, 16, 64), (40, 12, 42), (58, 18, 56), (74, 9, 30)]
+    shafts = [(18, 16, 130), (40, 12, 85), (58, 18, 115), (74, 9, 65)]
     rays = Image.new('L', (W, H)); rd = ImageDraw.Draw(rays)
     for ang, wid, val in shafts:
         a0, a1 = math.radians(ang - wid / 2), math.radians(ang + wid / 2)
         far = H * 4
         rd.polygon([(ox, oy), (ox + far * math.sin(a0), oy - far * math.cos(a0)), (ox + far * math.sin(a1), oy - far * math.cos(a1))], fill=val)
     rays = rays.filter(ImageFilter.GaussianBlur(px(3.5)))
-    fade = vramp(W, H, lambda t: 255 * (0.15 + 0.85 * t ** 1.4), (0, 0, 0)).getchannel('A')   # gone toward the top
+    fade = vramp(W, H, lambda t: 255 * (0.35 + 0.65 * t ** 1.2), (0, 0, 0)).getchannel('A')   # fainter toward the top
     rays = ImageChops.multiply(rays, fade)
     glow_b = vramp(W, H, lambda t: 255 * max(0.0, (t - 0.82) / 0.18) ** 2 * 0.55, (0, 0, 0)).getchannel('A')   # lit just inside the bottom rim
     light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))
