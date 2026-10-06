@@ -20,6 +20,10 @@ the menu's music):
            slow swell cut so its peak lands with the page's content, its tail
            ended, full and heavy (its low end lifted, a thump under its peak,
            gently saturated), a beat behind the click
+  ambience the screen's background: not synthesized — a soft ambient rumble
+           (tools/sounds/ambience-source.wav) made a seamless loop (its end
+           crossfaded into its start) and brought well down; written with
+           the cue point and its "mark" length the engine loops on
   tick     a click, a page change too: a gentle, high transient and its echo
   confirm  play, buy, join, watch: a tick, a low thock for weight, and a
            shimmer of inharmonic partials gliding down a little
@@ -28,6 +32,7 @@ the menu's music):
 """
 
 import os
+import struct
 import sys
 import wave
 
@@ -103,11 +108,7 @@ def snd_whoosh():
     gently into saturation (harmonics: what reads as body on small
     speakers); 70 ms of quiet ahead of it so it follows the click rather
     than sitting on it."""
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'whoosh-source.wav')
-    with wave.open(src) as w:
-        assert w.getframerate() == SR and w.getnchannels() == 1 and w.getsampwidth() == 2
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
-    x = x[int(0.5 * SR):int(1.45 * SR)].copy()
+    x = source('whoosh-source.wav')[int(0.5 * SR):int(1.45 * SR)].copy()
     x[:int(0.015 * SR)] *= np.linspace(0, 1, int(0.015 * SR))
     x[-int(0.08 * SR):] *= np.linspace(1, 0, int(0.08 * SR))
     x = shelf(x, 300, 9.0)
@@ -115,6 +116,23 @@ def snd_whoosh():
     at(x, thump, 0.21, 0.55 * np.abs(x).max())
     x = np.tanh(1.8 * x / np.abs(x).max())
     return np.concatenate([np.zeros(int(0.07 * SR)), x])
+
+def source(name):
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', name)
+    with wave.open(src) as w:
+        assert w.getframerate() == SR and w.getnchannels() == 1 and w.getsampwidth() == 2
+        return np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
+
+def snd_ambience():
+    """The source as a loop: its last 3 s crossfaded (equal power) into its
+    first 3, the loop starting after them — so its end runs on into its
+    start without a seam."""
+    x = source('ambience-source.wav')
+    f = int(3.0 * SR)
+    a = np.linspace(0, np.pi / 2, f)
+    loop = x[f:].copy()
+    loop[-f:] = x[-f:] * np.cos(a) + x[:f] * np.sin(a)
+    return loop
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -140,6 +158,7 @@ def snd_notify():
 
 SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
           'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0)}   # name: (builder, peak in dBFS)
+LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)
@@ -150,6 +169,22 @@ def write(path, x, peak_db):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes(pcm.tobytes())
 
+def write_loop(path, x, rms_db):
+    """x at an average of rms_db, as a WAV the engine loops: a cue point at
+    its start and, in an adtl list, its "mark" — the loop's length. (The
+    engine matches the mark to the cue's play position, so both are 0.)"""
+    x = x * 10 ** (rms_db / 20) / np.sqrt(np.mean(x ** 2))
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
+    n = len(x)
+    fmt = struct.pack('<HHIIHH', 1, 1, SR, SR * 2, 2, 16)
+    cue = struct.pack('<I', 1) + struct.pack('<II4sIII', 0, 0, b'data', 0, 0, 0)
+    ltxt = struct.pack('<4sIII4sHHHH', b'ltxt', 20, 0, n, b'mark', 0, 0, 0, 0)
+    adtl = b'adtl' + ltxt
+    body = (b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(pcm)) + pcm
+            + b'cue ' + struct.pack('<I', len(cue)) + cue + b'LIST' + struct.pack('<I', len(adtl)) + adtl)
+    with open(path, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', len(body)) + body)
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.split('\n\n')[1]); return 1
@@ -158,7 +193,9 @@ def main():
         os.makedirs(d, exist_ok=True)
         for name, (build, peak) in SOUNDS.items():
             write(os.path.join(d, name + '.wav'), build(), peak)
-        print('wrote %d sounds into %s' % (len(SOUNDS), d))
+        for name, (build, rms) in LOOPS.items():
+            write_loop(os.path.join(d, name + '.wav'), build(), rms)
+        print('wrote %d sounds into %s' % (len(SOUNDS) + len(LOOPS), d))
     return 0
 
 if __name__ == '__main__':

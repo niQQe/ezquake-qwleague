@@ -35,6 +35,15 @@ void  QWL_Host_SetReplayNeutral(float n);
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 
+// The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
+// above the game's (0-7): UI_Sound's kinds one each from it, the ambience at
+// QWL_SND_CHAN_AMBIENCE.
+#define QWL_SND_CHAN          64
+#define QWL_SND_CHAN_AMBIENCE 96
+// Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
+// loop) faded in while the QWLeague screen is up, out when it's left.
+void QWL_Ambience_Frame(void);
+
 // Implemented by the UI: run console command `name` (Cmd_Argv has its args).
 void Menu_QWLeague_Command(const char *name);
 

@@ -5,6 +5,7 @@ See qwl_host.h.
 
 #include "quakedef.h"
 #include "menu.h"
+#include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_host.h"
 
@@ -65,6 +66,36 @@ float QWL_UI_GammaNeutral(void)
 float QWL_UI_Neutralize(float v)
 {
 	return v + (1 - v) * QWL_UI_GammaNeutral();
+}
+
+// The local player's channel playing the ambience, NULL when none is (an
+// engine-wide stop, a map change, can end it any time).
+static channel_t *Ambience_Channel(void)
+{
+	int i;
+	for (i = NUM_AMBIENTS; i < NUM_AMBIENTS + MAX_DYNAMIC_CHANNELS; i++)
+		if (channels[i].sfx && channels[i].entnum == cl.playernum + 1 && channels[i].entchannel == QWL_SND_CHAN_AMBIENCE) return &channels[i];
+	return NULL;
+}
+
+void QWL_Ambience_Frame(void)
+{
+	static float k;   // its level: 0 silent .. 1 as baked
+	qbool want = key_dest == key_menu && m_state == m_qwleague && !QWL_Clip_Active();
+	channel_t *ch;
+	sfx_t *sfx;
+	if (!snd_initialized || !snd_started) return;
+	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
+	ch = Ambience_Channel();
+	if (k <= 0) {
+		if (ch) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
+		return;
+	}
+	if (!ch && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL) {
+		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
+		ch = Ambience_Channel();
+	}
+	if (ch) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
 }
 
 void QWL_Host_Init(void)
