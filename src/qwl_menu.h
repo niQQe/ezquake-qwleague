@@ -138,14 +138,14 @@ void  Clips_Hover(int id);
 void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
 void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more below: fade the edge out above the footer
 qbool Signin_Click(int id);
-// The bell's flyout (qwl_notify.c), over every page; the shell draws the bell.
+// Notifications (qwl_notify.c): the bell's side panel and the toasts, over
+// every page; the shell draws the bell.
 void  Notify_Draw(float dt);
 void  Notify_Toggle(void);
 qbool Notify_Click(int id);         // open, it takes every click
 qbool Notify_Key(int key);          // open, it owns the keyboard
 qbool Notify_Command(const char *name);
 int   Notify_Unread(void);
-qwl_rect_t Shell_Bell(void);        // where the bell was drawn (the flyout hangs from it)
 void  Signin_Persist(qwl_persist_t *p);
 qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.

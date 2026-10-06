@@ -1756,6 +1756,7 @@ typedef struct {
 	double    at;        // fetched (-1000: never)
 	double    used;      // last asked for
 	qbool     busy;      // a job is fetching it
+	int       edits;     // changes made here (KCache_Edited): a fetch begun before one is stale
 	char      path[256];
 } kslot_t;
 
@@ -1785,9 +1786,12 @@ static int KCache_Job(void *p)
 	json_t *root;
 	long status;
 
+	int edits;
+
 	SDL_LockMutex(mutex);
 	strlcpy(path, s->path, sizeof(path));
 	strlcpy(key, ((khead_t *)s->data)->key, sizeof(key));
+	edits = s->edits;
 	SDL_UnlockMutex(mutex);
 
 	strlcpy(gh->key, key, sizeof(gh->key));
@@ -1806,8 +1810,10 @@ static int KCache_Job(void *p)
 		json_decref(root);
 	}
 	SDL_LockMutex(mutex);
-	// the slot may have been handed to another key meanwhile: then this is stale
-	if (!strcmp(((khead_t *)s->data)->key, key)) {
+	// the slot may have been handed to another key meanwhile, or changed here
+	// since this began (the server may not have had the change yet): stale
+	if (s->edits != edits) s->at = -1000;   // ask again
+	else if (!strcmp(((khead_t *)s->data)->key, key)) {
 		if (gh->state == QWL_LADDER_READY || ((khead_t *)s->data)->state != QWL_LADDER_READY) {
 			memcpy(s->data, got, kc->size);
 			((khead_t *)s->data)->gen = ++snap_gen;
@@ -1821,16 +1827,22 @@ static int KCache_Job(void *p)
 	return 0;
 }
 
+// The slot holding `key`, NULL when none does. Under mutex.
+static kslot_t *KCache_Find(kcache_t *kc, const char *key)
+{
+	int i;
+	for (i = 0; i < KCACHE_SLOTS; i++)
+		if (kc->slot[i].data && !strcmp(((khead_t *)kc->slot[i].data)->key, key)) return &kc->slot[i];
+	return NULL;
+}
+
 // The slot holding `key`, else the one to reuse for it: unused first, then
 // the least recently asked-for that isn't being fetched. Under mutex.
 static kslot_t *KCache_Slot(kcache_t *kc, const char *key)
 {
-	kslot_t *pick = NULL;
+	kslot_t *pick = KCache_Find(kc, key);
 	int i;
-	for (i = 0; i < KCACHE_SLOTS; i++) {
-		kslot_t *s = &kc->slot[i];
-		if (s->data && !strcmp(((khead_t *)s->data)->key, key)) return s;
-	}
+	if (pick) return pick;
 	for (i = 0; i < KCACHE_SLOTS; i++) {
 		kslot_t *s = &kc->slot[i];
 		if (!s->data) { pick = s; break; }
@@ -1862,6 +1874,16 @@ static void KCache_Get(kcache_t *kc, const char *key, const char *path, void *ou
 	// the caller keeps its copy between frames: refreshed only when it changed
 	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, s->data, kc->size);
 	SDL_UnlockMutex(mutex);
+}
+
+// The snapshot was changed here (it now says what the server will): a fetch
+// already under way would bring back the old, so it's dropped; with `refetch`
+// (the server has the change now) it's asked for again. Under mutex.
+static void KCache_Edited(kslot_t *s, qbool refetch)
+{
+	s->edits++;
+	((khead_t *)s->data)->gen = ++snap_gen;
+	if (refetch) s->at = -1000;
 }
 
 static void Parse_Career(json_t *r, void *o)
@@ -2396,76 +2418,85 @@ void QWL_API_Notifs(qwl_notifs_t *out)
 	KCache_Get(&kc_notifs, "me", "/api/notifications", out);
 }
 
-// A request whose answer nothing waits for ("METHOD /path"): fire and forget.
+// A change sent to the server whose answer nothing waits for; once it's in,
+// the snapshot it changed (kc / key, when given) is fetched again.
+typedef struct { char method[8], path[128], key[32]; kcache_t *kc; } fire_t;
+
 static int Fire_Job(void *p)
 {
+	fire_t *f = (fire_t *)p;
 	char buf[512], err[160];
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
-	char *path = strchr((char *)p, ' ');
-	if (path) {
-		*path++ = '\0';
-		Request((const char *)p, path, strcmp((const char *)p, "POST") ? NULL : "{}", true, &out, NULL, err, sizeof(err));
+	kslot_t *s;
+	Request(f->method, f->path, strcmp(f->method, "POST") ? NULL : "{}", true, &out, NULL, err, sizeof(err));
+	if (f->kc) {
+		SDL_LockMutex(mutex);
+		if ((s = KCache_Find(f->kc, f->key)) != NULL) KCache_Edited(s, true);
+		SDL_UnlockMutex(mutex);
 	}
-	free(p);
+	free(f);
 	return 0;
 }
 
-static void Fire(const char *method, const char *path)
+static void Fire(const char *method, const char *path, kcache_t *kc, const char *key)
 {
-	char *arg = strdup(va("%s %s", method, path));
-	if (!Net_Submit(Fire_Job, arg)) free(arg);
+	fire_t *f = (fire_t *)calloc(1, sizeof(*f));
+	if (!f) return;
+	strlcpy(f->method, method, sizeof(f->method));
+	strlcpy(f->path, path, sizeof(f->path));
+	if (kc) strlcpy(f->key, key, sizeof(f->key));
+	f->kc = kc;
+	if (!Net_Submit(Fire_Job, f)) free(f);
 }
 
-// The bell's snapshot, to change in place (under mutex), NULL before the first fetch.
-static qwl_notifs_t *Notifs_Live(void)
+// The bell's snapshot, changed in place: `edit` applied to it (when it's in),
+// then the change sent. Under mutex: the edit.
+static void Notifs_Change(void (*edit)(qwl_notifs_t *N, int id), int id, const char *method, const char *path)
+{
+	kslot_t *s;
+	SDL_LockMutex(mutex);
+	if ((s = KCache_Find(&kc_notifs, "me")) != NULL) {
+		edit((qwl_notifs_t *)s->data, id);
+		KCache_Edited(s, false);
+	}
+	SDL_UnlockMutex(mutex);
+	Fire(method, path, &kc_notifs, "me");
+}
+
+static void Notifs_ReadAll(qwl_notifs_t *N, int id)
 {
 	int i;
-	for (i = 0; i < KCACHE_SLOTS; i++)
-		if (kc_notifs.slot[i].data && !strcmp(((khead_t *)kc_notifs.slot[i].data)->key, "me")) return (qwl_notifs_t *)kc_notifs.slot[i].data;
-	return NULL;
+	for (i = 0; i < N->count; i++) N->items[i].read = true;
+}
+
+static void Notifs_ReadOne(qwl_notifs_t *N, int id)
+{
+	int i;
+	for (i = 0; i < N->count; i++) if (N->items[i].id == id) N->items[i].read = true;
+}
+
+static void Notifs_Drop(qwl_notifs_t *N, int id)
+{
+	int i;
+	for (i = 0; i < N->count && N->items[i].id != id; i++) {}
+	if (i == N->count) return;
+	memmove(&N->items[i], &N->items[i + 1], (N->count - i - 1) * sizeof(N->items[0]));
+	N->count--;
 }
 
 void QWL_API_NotifsRead(void)
 {
-	qwl_notifs_t *N;
-	int i;
-	SDL_LockMutex(mutex);
-	if ((N = Notifs_Live()) != NULL) {
-		for (i = 0; i < N->count; i++) N->items[i].read = true;
-		N->gen = ++snap_gen;
-	}
-	SDL_UnlockMutex(mutex);
-	Fire("POST", "/api/notifications/read");
+	Notifs_Change(Notifs_ReadAll, 0, "POST", "/api/notifications/read");
 }
 
 void QWL_API_NotifRead(int id)
 {
-	qwl_notifs_t *N;
-	int i;
-	SDL_LockMutex(mutex);
-	if ((N = Notifs_Live()) != NULL) {
-		for (i = 0; i < N->count; i++) if (N->items[i].id == id) N->items[i].read = true;
-		N->gen = ++snap_gen;
-	}
-	SDL_UnlockMutex(mutex);
-	Fire("POST", va("/api/notifications/%d/read", id));
+	Notifs_Change(Notifs_ReadOne, id, "POST", va("/api/notifications/%d/read", id));
 }
 
 void QWL_API_NotifDismiss(int id)
 {
-	qwl_notifs_t *N;
-	int i;
-	SDL_LockMutex(mutex);
-	if ((N = Notifs_Live()) != NULL) {
-		for (i = 0; i < N->count && N->items[i].id != id; i++) {}
-		if (i < N->count) {
-			memmove(&N->items[i], &N->items[i + 1], (N->count - i - 1) * sizeof(N->items[0]));
-			N->count--;
-			N->gen = ++snap_gen;
-		}
-	}
-	SDL_UnlockMutex(mutex);
-	Fire("DELETE", va("/api/notifications/%d", id));
+	Notifs_Change(Notifs_Drop, id, "DELETE", va("/api/notifications/%d", id));
 }
 
 // ---- match report

@@ -29,7 +29,7 @@ static const char *commands[] = {
 	"qwl_profile",    // qwl_profile [name [tab]] - open a profile (dev)
 	"qwl_scroll",     // qwl_scroll <units> - jump the page's scroll (dev: screenshots of a scrolled page)
 	"qwl_mock_schedule", // qwl_mock_schedule [0|1] - example games in SCHEDULED GAMES (dev)
-	"qwl_notify",        // qwl_notify [0|1] - the bell's flyout (dev: screenshots)
+	"qwl_notify",        // qwl_notify [0|1] - the bell's side panel (dev: screenshots)
 	"qwl_mock_notes",    // qwl_mock_notes [0|1] - example notifications in the bell (dev)
 	"qwl_toast",         // qwl_toast <n> - toast the n-th example notification (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)

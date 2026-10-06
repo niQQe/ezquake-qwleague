@@ -70,21 +70,21 @@ static const struct { const char *kind, *icon; int tone; qbool asks; } nt_faces[
 	{ "signup_needs_mapping",          "icon-profile",  TONE_NEUTRAL, false },
 };
 
-// The feed as the flyout shows it: the API's, the examples among it.
+// The feed as the panel shows it: the API's, the examples among it.
 typedef struct {
 	qwl_ladder_state_t state;
-	char       error[96];
-	int        count;
+	char        error[96];
+	int         count;
 	qwl_notif_t items[NT_ROWS];
-	float      h[NT_ROWS];                 // each row's height in the panel (its detail wraps)
+	float       h[NT_ROWS];                // each row's height in the panel (its detail wraps)
 } nt_feed_t;
 
 static qbool        nt_open;
-static float        nt_k;                  // the drop: 0 shut .. 1 open
+static float        nt_k;                  // the slide: 0 shut .. 1 open
 static qwl_scroll_t nt_scroll;
 static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
 static int          nt_fresh_n;
-static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification (for clicks)
+static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification, as drawn (the feed may rebuild before the click)
 #ifdef QWL_HOT
 static qbool        nt_mock = true;        // qwl_mock_notes: example notifications in (the dev client shows them)
 #else
@@ -162,41 +162,40 @@ static qbool Nt_Fresh(int id)
 	return false;
 }
 
-// Where a notification leads: in here, else on the web; `go` follows it.
-// False when it leads nowhere.
-static qbool Nt_Go(const qwl_notif_t *n, qbool go)
+// Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
+typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_WEB } nt_dest_t;
+
+static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
-	const char *site = NULL;
-	if (!strcmp(n->kind, "match_invalidated")) {
-		if (n->match_id <= 0) return false;
-		if (go) MatchReport_Open(n->match_id);
-		return true;
+	if (!strcmp(n->kind, "match_invalidated")) return n->match_id > 0 ? NT_REPORT : NT_NOWHERE;
+	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
+	if (strstr(n->kind, "_match_ready")) return NT_WEB;   // the lobby: joining happens on the web
+	if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
+		return n->tslug[0] ? NT_WEB : NT_NOWHERE;   // decided in the tournament's Manage
+	if (!strncmp(n->kind, "tournament_", 11)) return n->tslug[0] ? NT_TOURNAMENT : NT_NOWHERE;
+	if (!strncmp(n->kind, "prac_", 5)) return NT_SCHEDULE;
+	return NT_NOWHERE;
+}
+
+static void Nt_Follow(const qwl_notif_t *n)
+{
+	switch (Nt_Dest(n)) {
+		case NT_REPORT:     MatchReport_Open(n->match_id); break;
+		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
+		case NT_TOURNAMENT: Tournament_Open(n->tslug, TOUR_TAB_FIXTURES); break;
+		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
+		case NT_WEB:
+			if (strstr(n->kind, "_match_ready")) QWL_API_OpenSite(n->session_id > 0 ? va("/match/%d", n->session_id) : "/play");
+			else QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug));
+			break;
+		default: break;
 	}
-	if (!strcmp(n->kind, "achievement_granted")) {
-		if (go) Page_Go(TAB_PROFILE);
-		return true;
-	}
-	if (!strcmp(n->kind, "tournament_match_ready") || !strcmp(n->kind, "prac_match_ready"))
-		site = n->session_id > 0 ? va("/match/%d", n->session_id) : "/play";   // the lobby: joining happens on the web
-	else if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
-		site = n->tslug[0] ? va("/tournaments/%s/manage", n->tslug) : NULL;
-	else if (!strncmp(n->kind, "tournament_", 11) && n->tslug[0]) {
-		if (go) Tournament_Open(n->tslug, TOUR_TAB_FIXTURES);
-		return true;
-	}
-	else if (!strncmp(n->kind, "prac_", 5)) {
-		if (go) Page_Go(TAB_SCHEDULE);
-		return true;
-	}
-	if (!site) return false;
-	if (go) QWL_API_OpenSite(site);
-	return true;
 }
 
 // One that asks something and can be acted on: it carries a button.
 static qbool Nt_HasButton(const qwl_notif_t *n)
 {
-	return Nt_Asks(n) && Nt_Go(n, false);
+	return Nt_Asks(n) && Nt_Dest(n) != NT_NOWHERE;
 }
 
 static const char *Nt_ButtonLabel(const qwl_notif_t *n)
@@ -405,7 +404,7 @@ static void Nt_Button(float x, float y, const qwl_notif_t *n, float k, qbool hin
 static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot)
 {
 	int id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
-	qbool fresh = Nt_Fresh(n->id), leads = Nt_Go(n, false);
+	qbool fresh = Nt_Fresh(n->id), leads = Nt_Dest(n) != NT_NOWHERE;
 	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid), tx = r.x + WP(76), y = r.y + WP(16);
 	qwl_text_t tt = TS(F_DISPLAY, WP(15.5f), 0.01f, fresh ? COL_WHITE : COL_FG), mt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *body = Nt_Body(n);
@@ -436,19 +435,18 @@ static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 	           failed ? F->error : "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
 }
 
-// The panel: in from the right edge, the full height between the bars.
-static void Nt_Panel(float dt)
+// The panel: in from the right edge, the window's full height, over the bars.
+static void Nt_Panel(const nt_feed_t *F, float dt)
 {
-	const nt_feed_t *F = Nt_Feed();
-	qwl_rect_t p = Rect(CW - NT_W * EaseOutQuint(nt_k), BAR_H, NT_W, PAGE_BOTTOM - BAR_H), list;
+	qwl_rect_t p = Rect(CW - NT_W * EaseOutQuint(nt_k), 0, NT_W, CH), list;
 	float content, y;
 	int asks = 0, sec, i, slot = 0;
 	for (i = 0; i < F->count; i++) asks += Nt_Asks(&F->items[i]);
 	content = F->count ? (asks ? NT_SEC_H : 0) + (F->count > asks ? NT_SEC_H : 0) + WP(12) : NT_EMPTY_H;
 	for (i = 0; i < F->count; i++) content += F->h[i];
 
-	// the page dims behind it; anywhere on it shuts the panel
-	UI_Fill(Rect(0, BAR_H, CW, PAGE_BOTTOM - BAR_H), QWL_RGB(QWL_HEX_BG, (int)(150 * nt_k)));
+	// everything behind it dims, the bars too; anywhere on it shuts the panel
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * nt_k)));
 	UI_Region(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
 
 	UI_Drop(p, WP(40), 0.9f);
@@ -546,11 +544,11 @@ static void Nt_Toasts(float dt)
 
 void Notify_Draw(float dt)
 {
+	const nt_feed_t *F = Nt_Feed();   // kept fresh on every page: the toasts come from it
 	nt_k = UI_Ease(nt_k, nt_open ? 1.0f : 0.0f, dt, 14.0f);
-	Nt_Feed();   // keeps the feed fresh (and the toasts coming) on every page
 	if (nt_k > 0.01f) {
 		float o = PushAlpha(min(1.0f, nt_k * 1.5f));
-		Nt_Panel(dt);
+		Nt_Panel(F, dt);
 		PopAlpha(o);
 	}
 	else Nt_Toasts(dt);
@@ -570,7 +568,7 @@ qbool Notify_Click(int id)
 		const qwl_notif_t *n = &nt_toasts[id - HIT_NT_TOAST0].n;
 		nt_toasts[id - HIT_NT_TOAST0].live = false;
 		Nt_Read(n->id);
-		if (Nt_Go(n, false)) Nt_Go(n, true);
+		if (Nt_Dest(n) != NT_NOWHERE) Nt_Follow(n);
 		else Nt_Open();   // nowhere of its own: the panel, where it is
 		S_LocalSound("misc/menu1.wav");
 		return true;
@@ -582,13 +580,17 @@ qbool Notify_Click(int id)
 	}
 	else if (id >= HIT_NT_ROW0 && id <= HIT_NT_ROW_LAST) {
 		const qwl_notif_t *n = &nt_row[id - HIT_NT_ROW0];
-		if (Nt_Go(n, false)) {
+		if (Nt_Dest(n) != NT_NOWHERE) {
 			nt_open = false;
-			Nt_Go(n, true);
+			Nt_Follow(n);
 			S_LocalSound("misc/menu1.wav");
 		}
 	}
-	else if (id != HIT_NT_PANEL) nt_open = false;   // its close, the scrim, or anything under it
+	else if (id == HIT_NT_CLOSE) {
+		nt_open = false;
+		S_LocalSound("misc/menu1.wav");
+	}
+	else if (id != HIT_NT_PANEL) nt_open = false;   // the scrim, or anything under it
 	return true;
 }
 

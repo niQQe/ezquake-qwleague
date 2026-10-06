@@ -141,13 +141,6 @@ static qbool Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qb
 	return in;
 }
 
-static qwl_rect_t bell;   // where the bell was drawn this frame
-
-qwl_rect_t Shell_Bell(void)
-{
-	return bell;
-}
-
 /*
 Top bar, after Overwatch's: a flat dark band whose two wings end in slants
 running parallel to the PLAY tab, which hangs below the band. Home block at
@@ -246,7 +239,6 @@ void Draw_TopBar(void)
 
 		// notifications: the bell, how many are unread on its shoulder
 		r = RCutRight(&row, 18, 0);
-		bell = r;
 		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
 		if ((unread = Notify_Unread()) > 0) {
 			qwl_text_t n = TLabel(8, COL_WHITE);
