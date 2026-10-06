@@ -338,17 +338,21 @@ static void Draw_PerformancePanel(qwl_rect_t r, const qwl_profile_t *P, const qw
 			color_t c = up ? COL_WIN : COL_LOSS;
 			float px = box.x + WP(20), pw = box.w - WP(40), ptop = box.y + WP(54), pbot = box.y + WP(157);
 			float span = max(1.0f, hi - lo), grow = ProfileIn(1, 0, 0.8f);
-			int col, cols = (int)(pw / 4);   // a strip every 4 units: the 2D batch is finite
+			int col, cols = (int)(pw / 2);   // a strip every 2 units over the line (the 2D batch is finite)
 			int d = (int)(pts[np - 1] - pts[0]);
 			UI_TextBox(Rect(box.x, box.y + WP(22), box.w - WP(20), 0), TS(F_BODY, WP(11), 0, c), HA_RIGHT, VA_TOP, d >= 0 ? va("+%d", d) : va("%d", d));
-			// area: a strip every 2 units, the gradient clipped to the line
+			// area: the gradient in one piece under the whole plot, then the
+			// panel's own solid colour laid over everything above the line, a
+			// strip every 2 units. Solid strips can overlap without a seam;
+			// gradient strips each sampling their own rows left lines through
+			// the fill where they met.
+			UI_Pic(Rect(px, ptop, pw, pbot - ptop), up ? "trend-fill-win" : "trend-fill-loss", 1.0f);
 			for (col = 0; col < cols; col++) {
 				float u = (col + 0.5f) / cols * (np - 1), f = u - floor(u);
 				int a = (int)floor(u), b = min(np - 1, a + 1);
 				float v = pts[a] + (pts[b] - pts[a]) * f;
 				float y = pbot - (v - lo) / span * (pbot - ptop) * grow;
-				UI_PicRows(Rect(px + col * pw / cols, y, pw / cols + 0.3f, pbot - y), up ? "trend-fill-win" : "trend-fill-loss",
-				           (y - ptop) / (pbot - ptop), 1.0f, 1.0f);
+				UI_Fill(Rect(px + col * pw / cols - 0.5f, ptop - 1, pw / cols + 1.0f, y - ptop + 1), COL_SURFACE);
 			}
 			for (i = 1; i < np; i++) {
 				float xa = px + pw * (i - 1) / (np - 1), xb = px + pw * i / (np - 1);
@@ -553,7 +557,7 @@ static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 		qwl_text_t vs = TLabel(WP(8), COL_FG_DIM), ot, mp = TLabel(WP(8.5f), COL_FG_DIM);
 		qbool single = m->opponents[0] && !strchr(m->opponents, ',');
 		qbool ohot = single && UI_Hover() == HIT_POPP0 + slot;
-		float vw, ow, room = WP(250);
+		float vw, ow, room = r.x + r.w - WP(46) - WP(340) - WP(20) - x;   // up to the points column
 		char maps[80] = "";
 		vs.track = 0.3f; mp.track = 0.2f;
 		ot = TBody(WP(14), ohot ? COL_ACCENT_HOT : COL_WHITE);
@@ -589,7 +593,14 @@ static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 		// within the week: the day under "3 DAYS AGO"; older, the first line is the date and this its time
 		UI_TextBox(Rect(rx - WP(110), cy + WP(5), WP(110), 0), dt, HA_RIGHT, VA_TOP, FmtDate(m->when, (double)time(NULL) - m->when < 7 * 86400 ? "%b %d  %H:%M" : "%H:%M"));
 		UI_PicTint(Rect(r.x + r.w - WP(30) + WP(4) * kh, cy - WP(6), WP(12), WP(12)), "icon-chevron", kh > 0.5f ? COL_ACCENT_HOT : COL_FG_DIM, 0.4f + 0.6f * kh);
-		if (m->qwlr >= 0) UI_QwlrChip(Rect(rx - WP(190), cy - WP(14), WP(58), WP(28)), m->qwlr, WP(13));
+		{
+			// the match's QWLR, labelled like the points; none: a dash
+			qwl_text_t ql = TLabel(WP(7.5f), COL_FG_DIM);
+			ql.track = 0.3f;
+			UI_TextAt(rx - WP(190), cy - WP(19), ql, "QWLR");
+			if (m->qwlr >= 0) UI_QwlrChip(Rect(rx - WP(190), cy - WP(4), WP(54), WP(22)), m->qwlr, WP(12));
+			else UI_TextAt(rx - WP(190), cy, TS(F_DISPLAY, WP(16), 0, COL_FG_FAINT), "-");
+		}
 		if (m->elo_before) {
 			qwl_text_t p = TS(F_DISPLAY, WP(22), 0.02f, COL_WHITE), lab = TLabel(WP(7.5f), COL_FG_DIM);
 			float px = rx - WP(340);

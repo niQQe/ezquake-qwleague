@@ -214,7 +214,6 @@ static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, 
 		nt.track = 0.04f;
 		UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, right - x, name);
 	}
-	if (won) UI_PicTint(Rect(x0 + w - WP(22) - sw - WP(8), cy - WP(5), WP(8), WP(10)), "icon-chevron-left", c, 1.0f);   // the winner, marked
 	UI_TextAt(x0 + w - WP(14) - sw, cy - UI_CapHeight(st) / 2, st, sc);
 	y += RC_HEAD_H;
 	if (one_line) return bh;
