@@ -111,10 +111,10 @@ static void Draw_PodiumSlot(int id, qwl_rect_t card, const qwl_lrow_t *p, int ra
 {
 	static const char *glow[] = { "bloom-gold", "bloom-silver", "bloom-bronze" };
 	qwl_rect_t plate = Rect(card.x, card.y + card.h + 10, card.w, 74);
-	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 	int ti = TierByElo(p->elo), games = p->wins + p->losses;
 	qbool hot = UI_Hover() == id;
 	qwl_card_t c;
+	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
 	// the place's own light pooled under the card
 	UI_Pic(RCentered(Rect(card.x, card.y + card.h * 0.55f, card.w, card.h), card.w * 2.2f, card.h * 1.5f), glow[rank - 1], (rank == 1 ? 0.32f : 0.2f) * e);
@@ -164,9 +164,9 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 {
 	qwl_lcols_t c = LadderCols(row);
 	qbool hot = UI_Hover() == id;
-	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 	int ti = TierByElo(p->elo);
 	float cy = row.y + row.h / 2, av = row.h - 16;
+	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
 	UI_NineSlice(row, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
 	if (me) UI_NineSlice(row, 10, "rim-accent", 0.75f);

@@ -470,11 +470,11 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 	o = PushAlpha(e);
 	p.x += WP(24) * (1 - e);
 	{
-		qwl_text_t k = TLabel(WP(9), COL_ACCENT_HOT), t = THead(WP(28), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
-		k.track = 0.45f; t.track = 0.04f; sub.track = 0.28f;
+		qwl_text_t k = TLabel(WP(9), COL_ACCENT_HOT), title = THead(WP(28), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
+		k.track = 0.45f; title.track = 0.04f; sub.track = 0.28f;
 		UI_TextAt(p.x + WP(26), p.y + WP(20), k, "INBOX");
-		UI_TextAt(p.x + WP(26), p.y + WP(42), t, "NOTIFICATIONS");
-		UI_TextAt(p.x + WP(26), p.y + WP(42) + UI_CapHeight(t) + WP(12), sub,
+		UI_TextAt(p.x + WP(26), p.y + WP(42), title, "NOTIFICATIONS");
+		UI_TextAt(p.x + WP(26), p.y + WP(42) + UI_CapHeight(title) + WP(12), sub,
 		          nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count));
 		Nt_Cross(Rect(p.x + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), HIT_NT_CLOSE, e * fade);
 		UI_Fill(Rect(p.x + WP(20), p.y + NT_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);

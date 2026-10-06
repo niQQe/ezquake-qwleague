@@ -381,9 +381,10 @@ static float Draw_TourList(float x0, float y, float w, float dt)
 		qwl_text_t tt = THead(WP(17), COL_FG_DIM);
 		const char *labs[2] = { "UPCOMING & LIVE", "COMPLETED" };
 		qwl_text_t kk = TLabel(WP(9), COL_ACCENT);
+		float x = x0, tx = 0, tw = 0, old;
 		kk.track = 0.5f;
 		UI_TextAt(x0, y - WP(22), kk, "THE CIRCUIT");
-		float x = x0, tx = 0, tw = 0, old = PushAlpha(HeadIn(3, 0, 0.6f));
+		old = PushAlpha(HeadIn(3, 0, 0.6f));
 		for (i = 0; i < 2; i++) {
 			float lw = UI_TextWidth(tt, labs[i]);
 			if (i == tour_list_tab) { tx = x; tw = lw; }
@@ -924,9 +925,9 @@ static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfi
 	for (i = 0; i < 4; i++) {
 		qbool past = i < cur, now = i == cur;
 		qwl_text_t l = TLabel(WP(8), now ? COL_WHITE : past ? COL_FG_2 : COL_FG_FAINT);
+		float cy = r.y + r.h / 2;
 		x = r.x + r.w * i / 3.0f;
 		l.track = 0.3f;
-		float cy = r.y + r.h / 2;
 		if (now) {
 			UI_Circle(x, cy, WP(15) + WP(3) * (float)sin(curtime * 3), QWL_RGB(QWL_HEX_ACCENT, 70));
 			UI_Circle(x, cy, WP(10), COL_ACCENT);

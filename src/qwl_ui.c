@@ -575,17 +575,6 @@ qbool UI_PicExists(const char *name)
 	return e && e->loading;
 }
 
-void UI_PicRows(qwl_rect_t r, const char *name, float v0, float v1, float alpha)
-{
-	mpic_t *p;
-	int sy, sh;
-	if (RCulled(r)) return;
-	p = PicFor(name);
-	if (!p || r.h <= 0) return;
-	sy = (int)(v0 * p->height);
-	sh = max(1, (int)(v1 * p->height) - sy);
-	SubPic(SX(r.x), SY(r.y), p, 0, sy, p->width, sh, r.w * qwl_ui.s / p->width, r.h * qwl_ui.s / sh, alpha);
-}
 
 void UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c)
 {
@@ -658,14 +647,6 @@ static const qwl_anim_def_t *AnimDef(const char *name)
 	return NULL;
 }
 
-qbool UI_AnimInfo(const char *name, int *frames, float *fps)
-{
-	const qwl_anim_def_t *d = AnimDef(name);
-	if (!d) return false;
-	if (frames) *frames = d->frames;
-	if (fps) *fps = d->fps;
-	return true;
-}
 
 qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha)
 {
@@ -717,26 +698,6 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 	return true;
 }
 
-// For opaque animations (living covers): the next frame fades in over a solid
-// current one, so the ground never shows through mid-blend. (Transparent ones
-// — glows — must use UI_AnimBlend: stacking a solid frame under a fading one
-// makes their brightness pulse every frame.)
-qbool UI_AnimBlendOpaque(qwl_rect_t r, const char *name, float alpha)
-{
-	const qwl_anim_def_t *d = AnimDef(name);
-	double pos;
-	int f;
-	float k;
-	if (!d) {
-		return false;
-	}
-	pos = curtime * d->fps;
-	f = (int)floor(pos);
-	k = (float)(pos - f);
-	AnimFrame(r, name, d, f, alpha);
-	AnimFrame(r, name, d, f + 1, alpha * k);
-	return true;
-}
 
 // Rounded panel from a 3x3 slice of a baked 96px rounded square (rr-*.png
 // solid, rim-*.png outline). radius is the displayed corner size.
@@ -955,9 +916,10 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 		qwl_glyph_t g;
 		if (ch < 32 || ch > 126) ch = '?';
 		if (ch != ' ' && glyphs) {
+			float gw, gh, gx, gy;
 			g = glyphs[ch - 32];
 			// the borrowed rung's bitmap, to this size
-			float gw = g.w * gs, gh = g.h * gs, gx = (float)floor(SX(x) + 0.5f) + g.left * gs, gy = base_px - g.top * gs;
+			gw = g.w * gs; gh = g.h * gs; gx = (float)floor(SX(x) + 0.5f) + g.left * gs; gy = base_px - g.top * gs;
 			if (g.w > 0) {
 				// clipped: trim the glyph to the clip rather than drop it
 				float l = gx, tp = gy, r = gx + gw, b = gy + gh, s0 = g.s, t0 = g.t, sw = g.sw, th = g.th;

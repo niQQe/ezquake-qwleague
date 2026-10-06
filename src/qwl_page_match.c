@@ -195,11 +195,11 @@ static void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos)
 		UI_PicTint(Rect(cx - CW * 0.5f, top - hf * 0.35f - drift * 0.4f, CW, hf * 1.4f), "glow-white", QWL_RGB(0x3a3d4a, 255), 0.75f);
 		for (i = 1; i <= 2; i++) {
 			qbool won = M->winner_team == i;
-			color_t c = QWL_RGB(team_glow[i], 255);
+			color_t glow = QWL_RGB(team_glow[i], 255);
 			qwl_rect_t fr = Rect(i == 1 ? -qwl_ui.ox : CW - qwl_ui.ox - fw, fy, fw, hf);
-			UI_PicTint(fr, i == 1 ? "flank-plate" : "flank-plate-r", c, won ? 0.62f : 0.48f);
-			UI_PicTint(fr, i == 1 ? "flank-hex" : "flank-hex-r", c, won ? 0.80f : 0.62f);
-			Draw_MrHexLights(fr, i == 1, c, i);
+			UI_PicTint(fr, i == 1 ? "flank-plate" : "flank-plate-r", glow, won ? 0.62f : 0.48f);
+			UI_PicTint(fr, i == 1 ? "flank-hex" : "flank-hex-r", glow, won ? 0.80f : 0.62f);
+			Draw_MrHexLights(fr, i == 1, glow, i);
 		}
 		// open, the foot melts into the page; docked, it's a hard edge
 		UI_PicTint(Rect(-qwl_ui.ox, top + h - WP(120), CW, WP(120)), "ramp", COL_BG, 1.0f - cs * 0.85f);

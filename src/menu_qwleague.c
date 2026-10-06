@@ -205,7 +205,7 @@ static void Autoshot_Step(void)
 	static int step = -1;
 	static double since, quiet_since;
 	int n = (int)(sizeof(autoshots) / sizeof(autoshots[0]));
-	qbool quiet = QWL_API_Idle() && QWL_PicLoad_Idle();
+	qbool idle = QWL_API_Idle() && QWL_PicLoad_Idle();
 	if (step < 0) {
 		if (!QWL_API_SignedIn()) return;    // wait for /api/me
 		step = Autoshot_Next(0);
@@ -218,7 +218,7 @@ static void Autoshot_Step(void)
 		if (!ended) { ended = true; Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n"); }
 		return;
 	}
-	if (!quiet) quiet_since = curtime;
+	if (!idle) quiet_since = curtime;
 	// settled: the page in a while, everything idle half a second (or a ceiling)
 	if (curtime - since > 1.6 && (curtime - quiet_since > 0.5 || curtime - since > 12)) {
 		Cbuf_AddText(va("screenshot %s.png\n", autoshots[step].shot));

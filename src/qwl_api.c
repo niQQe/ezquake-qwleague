@@ -536,82 +536,6 @@ void QWL_API_Refresh(void)
 }
 
 // ---------------------------------------------------------------------------
-// changelog (public)
-
-static qwl_note_t notes[QWL_NOTES_MAX];   // guarded by mutex
-static int        notes_count;
-
-// Markdown -> one plain line: drop **, __, #, list dashes; first paragraph only.
-static void PlainExcerpt(const char *md, char *out, size_t n)
-{
-	const char *p = md;
-	size_t w = 0;
-	// skip leading blank lines / headings markers
-	while (*p == '\n' || *p == '\r' || *p == ' ') p++;
-	for (; *p && w + 1 < n; p++) {
-		if (p[0] == '\n' && (p[1] == '\n' || p[1] == '\r')) break;   // end of first paragraph
-		if (*p == '*' || *p == '_' || *p == '#' || *p == '`') continue;
-		if (*p == '\n' || *p == '\r') { if (w && out[w - 1] != ' ') out[w++] = ' '; continue; }
-		if ((p == md || p[-1] == '\n') && *p == '-' ) { if (p[1] == ' ') p++; continue; }
-		out[w++] = (*p >= 32 && *p < 127) ? *p : ' ';
-	}
-	out[w] = '\0';
-}
-
-static int Notes_Job(void *p)
-{
-	static char buf[QWL_RESP_MAX * 4];
-	qwl_buf_t out = { buf, 0, sizeof(buf) };
-	char err[160];
-	json_error_t jerr;
-	json_t *root, *arr;
-	qwl_note_t got[QWL_NOTES_MAX];
-	int n = 0;
-	size_t i;
-
-	if (Request("GET", "/api/changelog/all", NULL, false, &out, NULL, err, sizeof(err)) != 200) {
-		return 0;
-	}
-	root = json_loads(buf, 0, &jerr);
-	arr = root ? json_object_get(root, "entries") : NULL;
-	for (i = 0; arr && i < json_array_size(arr) && n < QWL_NOTES_MAX; i++) {
-		json_t *e = json_array_get(arr, i);
-		time_t ts = (time_t)json_integer_value(json_object_get(e, "published_at"));
-		struct tm *tm = gmtime(&ts);
-		static const char *mon[] = { "JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC" };
-		memset(&got[n], 0, sizeof(got[n]));
-		got[n].version = (int)json_integer_value(json_object_get(e, "version"));
-		CopyStr(e, "title", got[n].title, sizeof(got[n].title));
-		if (tm) snprintf(got[n].date, sizeof(got[n].date), "%s %d", mon[tm->tm_mon], tm->tm_mday);
-		if (json_is_string(json_object_get(e, "body"))) {
-			PlainExcerpt(json_string_value(json_object_get(e, "body")), got[n].excerpt, sizeof(got[n].excerpt));
-		}
-		n++;
-	}
-	if (root) json_decref(root);
-	SDL_LockMutex(mutex);
-	memcpy(notes, got, sizeof(got));
-	notes_count = n;
-	SDL_UnlockMutex(mutex);
-	return 0;
-}
-
-static void FetchNotes(void)
-{
-	Net_Submit(Notes_Job, NULL);
-}
-
-int QWL_API_Notes(qwl_note_t *out, int max)
-{
-	int n;
-	SDL_LockMutex(mutex);
-	n = min(max, notes_count);
-	memcpy(out, notes, n * sizeof(qwl_note_t));
-	SDL_UnlockMutex(mutex);
-	return n;
-}
-
-// ---------------------------------------------------------------------------
 // ladder (public)
 
 // one cached snapshot per mode, so flipping between modes is instant once seen
@@ -723,7 +647,7 @@ static qbool         profile_busy[PROFILE_SLOTS];
 
 static int JInt(json_t *o, const char *k) { return (int)json_integer_value(json_object_get(o, k)); }
 
-static void ParseMatch(json_t *m, const char *me, qwl_pmatch_t *out)
+static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 {
 	json_t *players = json_object_get(m, "players"), *series = json_object_get(m, "series"), *p;
 	int my_team = 0, us = 0, them = 0;
@@ -740,7 +664,7 @@ static void ParseMatch(json_t *m, const char *me, qwl_pmatch_t *out)
 		json_t *e = json_object_get(p, "elo_before");
 		if (!json_is_integer(e)) e = json_object_get(p, "elo_after");
 		if (json_is_integer(e)) { out->skill_sum += (int)json_integer_value(e); out->skill_n++; }
-		if (u && !strcasecmp(u, me)) {
+		if (u && !strcasecmp(u, who)) {
 			out->ranked = !json_is_false(json_object_get(p, "ranked"));
 			my_team = JInt(p, "team");
 			out->frags = JInt(p, "frags");
@@ -816,12 +740,12 @@ static int Profile_Job(void *p)
 		got.online = json_is_true(json_object_get(root, "online"));
 		if (json_array_size(clans)) CopyStr(json_array_get(clans, 0), "name", got.clan, sizeof(got.clan));
 		{
-			json_t *cl;
+			json_t *clan;
 			size_t c;
-			json_array_foreach(clans, c, cl) {
-				const char *md = json_string_value(json_object_get(cl, "mode"));
-				if (md && !strcmp(md, "4on4")) CopyStr(cl, "name", got.clan4, sizeof(got.clan4));
-				if (md && !strcmp(md, "2on2")) CopyStr(cl, "name", got.clan2, sizeof(got.clan2));
+			json_array_foreach(clans, c, clan) {
+				const char *md = json_string_value(json_object_get(clan, "mode"));
+				if (md && !strcmp(md, "4on4")) CopyStr(clan, "name", got.clan4, sizeof(got.clan4));
+				if (md && !strcmp(md, "2on2")) CopyStr(clan, "name", got.clan2, sizeof(got.clan2));
 			}
 		}
 		CopyStr(root, "twitch", got.twitch, sizeof(got.twitch));
@@ -2701,18 +2625,18 @@ static void ParseTourn(json_t *e, qwl_tourn_t *o)
 
 static void ParseSide(json_t *e, qwl_tside_t *o)
 {
-	json_t *cl = json_object_get(e, "clan"), *pl = json_object_get(e, "player");
+	json_t *clan = json_object_get(e, "clan"), *pl = json_object_get(e, "player");
 	memset(o, 0, sizeof(*o));
 	if (!e || json_is_null(e)) return;
 	o->id = JInt(e, "id");
 	o->seed = JInt(e, "seed");
 	o->division_id = JInt(e, "division_id");
-	if (cl && !json_is_null(cl)) {
-		CopyStr(cl, "name", o->name, sizeof(o->name));
-		CopyStr(cl, "team", o->team, sizeof(o->team));
-		CopyStr(cl, "slug", o->slug, sizeof(o->slug));
-		o->topcolor = JInt(cl, "topcolor");
-		o->bottomcolor = JInt(cl, "bottomcolor");
+	if (clan && !json_is_null(clan)) {
+		CopyStr(clan, "name", o->name, sizeof(o->name));
+		CopyStr(clan, "team", o->team, sizeof(o->team));
+		CopyStr(clan, "slug", o->slug, sizeof(o->slug));
+		o->topcolor = JInt(clan, "topcolor");
+		o->bottomcolor = JInt(clan, "bottomcolor");
 	}
 	if (pl && !json_is_null(pl)) {
 		CopyStr(pl, "username", o->username, sizeof(o->username));
@@ -2955,7 +2879,6 @@ void QWL_API_Init(void)
 	Cmd_AddCommand("qwl_oauth", OAuth_f);
 	Cmd_AddCommand("qwl_logout", Logout_f);
 
-	FetchNotes();   // public: the landing page shows patch notes signed in or not
 	if (session[0]) {
 		if (getenv("QWL_SESSION")) SaveSession();
 		QWL_API_Refresh();

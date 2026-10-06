@@ -31,8 +31,6 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 #include <SDL_thread.h>
 #include <curl/curl.h>
 
-long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn);
-long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t errn);
 extern double demostarttime;
 
 #define CLIP_BUF      (256 * 1024)

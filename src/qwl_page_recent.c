@@ -325,10 +325,10 @@ static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
 // block's at least.
 static float Rc_RowH(const qwl_feed_item_t *m)
 {
-	float shots = 0;
+	float shots = 0, h;
 	int k;
 	for (k = 0; k < m->map_count; k++) shots = max(shots, Rc_ShotBodyH(&m->maps[k]));
-	float h = max(2 * RC_PAD + Rc_BoardH(m), 2 * RC_PAD + RC_SHOT_TOP + shots + WP(16));
+	h = max(2 * RC_PAD + Rc_BoardH(m), 2 * RC_PAD + RC_SHOT_TOP + shots + WP(16));
 	return m->potm ? max(h, 2 * RC_PAD + RC_POTM_H + WP(30) + WP(38)) : h;   // room for the player of the match
 }
 

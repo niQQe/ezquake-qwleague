@@ -37,14 +37,6 @@ typedef struct {
 	char error[160];   // last sign-in failure, for the login card
 } qwl_auth_t;
 
-typedef struct {
-	int  version;
-	char title[128];
-	char date[16];      // "OCT 2"
-	char excerpt[256];  // first paragraph of the body, markdown stripped
-} qwl_note_t;
-
-#define QWL_NOTES_MAX 8
 
 typedef struct {
 	char name[40];
@@ -559,9 +551,10 @@ qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, si
 // snapshot for `mode` into out (state LOADING while it is fetched); refetches
 // when the mode changes or the copy is older than a minute.
 void QWL_API_Ladder(const char *mode, qwl_ladder_t *out);
-// Latest changelog entries (public /api/changelog/all, fetched at startup).
-// Copies up to max into out; returns the count (0 while loading / offline).
-int  QWL_API_Notes(qwl_note_t *out, int max);
+// A request on the API (the session's), its answer into buf; the HTTP status,
+// else 0 with err set. Blocking: for worker threads (the clip player's).
+long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn);
+long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t errn);
 // Open a page of the website (path like "/changelog") in the system browser.
 void QWL_API_OpenSite(const char *path);
 // Open an absolute http(s) URL in the system browser.

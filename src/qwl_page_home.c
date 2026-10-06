@@ -372,11 +372,11 @@ static const char *UpWhen(int start_min)
 {
 	static char buf[32];
 	time_t now = time(NULL), t = now + (time_t)start_min * 60;
+	static const char *wd[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
 	struct tm lt, ln;
 	if (start_min >= 6 * 60) t = (t + 900) / 1800 * 1800;   // mock schedules start on :00 / :30
 	if (start_min == UP_CUP3) t = 1791738000;               // QWL Cup #3: Sun 11 Oct 19:00 CET, as on its slide
 	lt = *localtime(&t); ln = *localtime(&now);
-	static const char *wd[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
 	if (start_min <= 0) return "LIVE";
 	if (start_min < 6 * 60) {
 		if (start_min >= 60) snprintf(buf, sizeof(buf), "IN %dH %02dM", start_min / 60, start_min % 60);

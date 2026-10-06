@@ -41,6 +41,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_WHITE         QWL_RGB(0xffffff, 255)
 #define COL_INK           QWL_RGB(0x1f1f1f, 255)  // text on white (Google button)
 #define COL_BLACK         QWL_RGB(0x000000, 255)
+#define COL_RIM_LIFT      QWL_RGB(0x464654, 255)  // a rim lifted a step off the strong border (glass controls)
 #define COL_GILT          QWL_RGB(0xf2c87a, 255)  // gilt: a clan banner's bar and trim
 #define COL_SCRIM         QWL_RGB(0x06060a, 255)  // laid over art (a map shot) to set text on it
 #define COL_SCRIM_WARM    QWL_RGB(0x080604, 255)  // ...over warm art (the tournament stage)
@@ -135,9 +136,6 @@ qbool UI_PicExists(const char *name);
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 void  UI_NineSliceTint(qwl_rect_t r, float radius, const char *name, color_t tint, float alpha);
-// The rows v0..v1 (0..1) of a picture stretched into r: a gradient clipped
-// to a shape's height (the trend chart's area fill).
-void  UI_PicRows(qwl_rect_t r, const char *name, float v0, float v1, float alpha);
 void  UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha);
 // A baked plate whose PNG carries a shadow margin of 1/12 of its height on
 // every side (see tools/qwl_assets.py `plate`): drawn so the plate fills r.
@@ -155,14 +153,10 @@ qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha
 // Looping, with each frame cross-faded into the next: smooth motion from few
 // frames (slow turns and drifts). Returns false if `name` is unknown.
 qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha);
-// Same, for opaque sheets (living covers): never lets the ground show through.
-qbool UI_AnimBlendOpaque(qwl_rect_t r, const char *name, float alpha);
 // A streamed animation (qwl_stream.c: gfx/qwl/stream/<name>/) at its native
 // rate and resolution. False while its first frame decodes or when it isn't
 // streamed — draw the still then. Streams nobody draws close by themselves.
 qbool UI_Stream(qwl_rect_t r, const char *name, float alpha);
-// Frames and fps of a known animation (for one-shot timing), else false.
-qbool UI_AnimInfo(const char *name, int *frames, float *fps);
 
 // ---------------------------------------------------------------------------
 // text

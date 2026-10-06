@@ -111,14 +111,14 @@ static qbool Load(void)
 		return false;
 	}
 	ui.dll     = dll;
-	ui.init    = (init_fn)GetProcAddress(dll, "Menu_QWLeague_Init");
-	ui.enter   = (init_fn)GetProcAddress(dll, "Menu_QWLeague_Enter");
-	ui.draw    = (draw_fn)GetProcAddress(dll, "Menu_QWLeague_Draw");
-	ui.overlay = (draw_fn)GetProcAddress(dll, "Menu_QWLeague_DrawOverlay");
-	ui.key     = (key_fn)GetProcAddress(dll, "Menu_QWLeague_Key");
-	ui.mouse   = (mouse_fn)GetProcAddress(dll, "Menu_QWLeague_Mouse_Event");
-	ui.command = (command_fn)GetProcAddress(dll, "Menu_QWLeague_Command");
-	ui.persist = (persist_fn)GetProcAddress(dll, "Menu_QWLeague_Persist");
+	ui.init    = (init_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Init");
+	ui.enter   = (init_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Enter");
+	ui.draw    = (draw_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Draw");
+	ui.overlay = (draw_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_DrawOverlay");
+	ui.key     = (key_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Key");
+	ui.mouse   = (mouse_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Mouse_Event");
+	ui.command = (command_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Command");
+	ui.persist = (persist_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Persist");
 	if (!ui.init || !ui.enter || !ui.draw || !ui.key || !ui.mouse || !ui.command) {
 		Log("%s is missing entry points", src_path);
 		FreeLibrary(dll);

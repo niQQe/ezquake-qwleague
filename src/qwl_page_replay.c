@@ -207,28 +207,28 @@ void Draw_Replay(float dt)
 		qwl_text_t tt = TLabel(8.5f, COL_WHITE);
 		float k = UI_HoverK(HIT_RP_SHOW), fresh = (float)max(0.0, 1 - (curtime - max(rp_hidden_t, rp_input_t) - 2.5) / 0.8);
 		float a = (1 - v) * max(0.3f + 0.7f * Clamp01(fresh), k), w, x;
-		qwl_rect_t tab;
+		qwl_rect_t pill;
 		tt.track = 0.3f;
 		w = 18 + 14 + UI_TextWidth(tt, "CONTROLS") + 12 + 22 + 12;
-		tab = Rect(CW / 2 - w / 2, CH - 46 + 4 * (1 - a), w, 32);
+		pill = Rect(CW / 2 - w / 2, CH - 46 + 4 * (1 - a), w, 32);
 		{
 			float o = PushAlpha(a);
-			UI_PicTint(Rect(tab.x - 30, tab.y - 18, tab.w + 60, tab.h + 36), "glow-white", COL_ACCENT, 0.18f * k);
-			UI_NineSliceTint(tab, 16, "rr-white", RGBA_TO_COLOR(10, 10, 13, 255), 0.88f);
-			UI_NineSliceTint(tab, 16, "rim-white", k > 0.5f ? COL_ACCENT : RGBA_TO_COLOR(70, 70, 84, 255), 0.9f);
-			x = tab.x + 14;
-			UI_PicTint(Rect(x, tab.y + 9 - 2 * k, 14, 14), "icon-chevron-up", COL_WHITE, 1.0f);
+			UI_PicTint(Rect(pill.x - 30, pill.y - 18, pill.w + 60, pill.h + 36), "glow-white", COL_ACCENT, 0.18f * k);
+			UI_NineSliceTint(pill, 16, "rr-white", COL_BG, 0.88f);
+			UI_NineSliceTint(pill, 16, "rim-white", k > 0.5f ? COL_ACCENT : COL_RIM_LIFT, 0.9f);
+			x = pill.x + 14;
+			UI_PicTint(Rect(x, pill.y + 9 - 2 * k, 14, 14), "icon-chevron-up", COL_WHITE, 1.0f);
 			PopAlpha(o);
 		}
 		x += 20;
 		{
 			float o = PushAlpha(a);
-			UI_TextAt(x, tab.y + 16 - UI_CapHeight(tt) / 2, tt, "CONTROLS");
+			UI_TextAt(x, pill.y + 16 - UI_CapHeight(tt) / 2, tt, "CONTROLS");
 			PopAlpha(o);
 		}
 		x += UI_TextWidth(tt, "CONTROLS") + 12;
-		Draw_Keycap(x, tab.y + 15, "H", NULL, a);
-		UI_Region(HIT_RP_SHOW, tab);
+		Draw_Keycap(x, pill.y + 15, "H", NULL, a);
+		UI_Region(HIT_RP_SHOW, pill);
 		return;
 	}
 	if (v < 0.01f) return;
