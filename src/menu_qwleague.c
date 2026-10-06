@@ -275,6 +275,10 @@ void Menu_QWLeague_Draw(void)
 				qwl_ui.ox = 0;
 				PopAlpha(old);
 			}
+			// the ground again in the bars' bands, over whatever scrolled under
+			// them: the top bar's slants and the footer don't hide it themselves
+			Draw_BackdropBand(Rect(0, 0, CW, BAR_H));
+			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
 			// a sweep of light along the bar's lower edge, in the direction of travel
 			if (pt < 0.7f && page_prev != tab) {
 				float u = EaseInOutCubic(Clamp01(pt / 0.7f)), w = CW * 0.45f;

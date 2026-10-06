@@ -71,6 +71,15 @@ void Draw_Backdrop(void)
 	UI_Pic(all, "vignette", 0.45f);
 }
 
+// The backdrop again within `band` only (the ground under the top bar and the
+// footer, over page content that scrolled beneath them).
+void Draw_BackdropBand(qwl_rect_t band)
+{
+	UI_ClipBegin(band);
+	Draw_Backdrop();
+	UI_ClipEnd();
+}
+
 // The active page's underline glides between nav labels (and fades out for
 // pages that aren't in the nav: home, play).
 static qwl_glide_t nav_glide;

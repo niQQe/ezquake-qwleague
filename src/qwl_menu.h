@@ -322,6 +322,7 @@ const char *CountryName(const char *cc);
 
 // ---- shell (qwl_menu_shell.c)
 void Draw_Backdrop(void);
+void Draw_BackdropBand(qwl_rect_t band);
 void Draw_TopBar(void);
 void Draw_FooterHints(void);
 
