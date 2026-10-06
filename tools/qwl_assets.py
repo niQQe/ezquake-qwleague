@@ -173,6 +173,15 @@ def _nine_fill(color, top, hi, s, r):
     im.putalpha(m)
     return im
 
+def drop_soft():
+    """A soft drop shadow for UI_NineSlice: black, opaque through the middle
+    cell, falling off across the corner cells (draw it on the box grown by
+    about the radius it's given)."""
+    k = SS; m = Image.new('L', (96 * k, 96 * k))
+    ImageDraw.Draw(m).rounded_rectangle((22 * k, 22 * k, 74 * k, 74 * k), 12 * k, fill=255)
+    m = m.resize((96, 96), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9))
+    return Image.merge('RGBA', (*[Image.new('L', (96, 96), 0)] * 3, m))
+
 def nine_rim(color):
     k = SS; im = Image.new('RGBA', (96 * k, 96 * k))
     ImageDraw.Draw(im).rounded_rectangle((0, 0, 96 * k - 1, 96 * k - 1), 32 * k, outline=color + (255,), width=4 * k)
@@ -1744,7 +1753,7 @@ def manifest(st):
         'rr-surface-2': lambda: nine_fill((29, 29, 36)), 'rr-surface-3': lambda: nine_fill((48, 50, 63)),
         'rr-surface-grad': lambda: nine_fill((29, 31, 40), (35, 37, 47)),
         'rr-surface-2-grad': lambda: nine_fill((38, 40, 51), (44, 46, 58)),
-        'rr-panel': lambda: nine_fill((11, 11, 14)), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
+        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),
