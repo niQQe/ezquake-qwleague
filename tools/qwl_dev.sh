@@ -10,6 +10,8 @@
 #   build    cross-compile the Windows exe
 #   install  copy the exe into the game folder (skipped while the client runs)
 #   package  rebuild dist/qwleague-client-win64(.zip)
+#   check    the review checks before a commit (tools/qwl_check.py: strict warnings,
+#            unbounded strings, unused exports, new colour literals; --all via QWL_CHECK_ALL=1)
 #   shot     run the client with qwl_autoshot (windowed; QWL_SHOT_ONLY=<name part> for some screens) and copy its screenshots to $QWL_SHOTS
 #   hot      build the live-reload dev client (ezquake-hot.exe + qwl_ui.dll),
 #            install both into the game folder and start it
@@ -110,6 +112,7 @@ step_watch() {
 		sleep 0.4
 	done
 }
+step_check() { python3 tools/qwl_check.py ${QWL_CHECK_ALL:+--all}; }
 step_package() { sh tools/package-win.sh | tail -1; }
 step_shot() {
 	mkdir -p "$SHOTS"; rm -f "$GAME"/qw/qwl_*.png "$SHOTS"/qwl_*.png
