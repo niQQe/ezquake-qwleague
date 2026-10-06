@@ -7,12 +7,17 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #define TB_CAP    34                      // slanted wing end (slant 19, parallel to the tab sides)
 #define TB_GAP_X  25                      // tab edge -> wing slant, at the top
 
-typedef struct { const char *label; int tab; } qwl_nav_t;
-// tab >= 0 is a page the client has; -1 is web-only for now (drawn muted).
-// Web-only entries go last: they are the first dropped when space is short.
-static const qwl_nav_t nav_items[] = {
-	{ "PROFILE", TAB_PROFILE }, { "LADDER", TAB_LADDER }, { "SHOP", TAB_SHOP },
-	{ "CLANS", TAB_CLANS }, { "TOURNAMENTS", TAB_TOURN }, { "RECENT GAMES", TAB_RECENT }, { "CLIPS", TAB_CLIPS },
+typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
+// The nav sits either side of PLAY, each group against it: the left one
+// ends at the tab, the right one starts there. `brief` is what a label
+// shortens to when its group runs out of room.
+static const qwl_nav_t nav_left[] = {
+	{ "PROFILE", "PROFILE", TAB_PROFILE }, { "LADDER", "LADDER", TAB_LADDER }, { "SHOP", "SHOP", TAB_SHOP },
+	{ "CLANS", "CLANS", TAB_CLANS },
+};
+static const qwl_nav_t nav_right[] = {
+	{ "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "RECENT GAMES", "RECENT", TAB_RECENT }, { "CLIPS", "CLIPS", TAB_CLIPS },
+	{ "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
 };
 
 // Drifting embers: a little life in the scene, like the web's /play particles.
@@ -58,8 +63,8 @@ void Draw_Backdrop(void)
 static qwl_glide_t nav_glide;
 static float nav_ul_a, nav_ul_tx, nav_ul_tw;
 
-// One nav label in the left wing, left edge at x; returns its width.
-static float Draw_NavLabel(const qwl_nav_t *it, float x, qbool dot)
+// One nav label, left edge at x; returns its width.
+static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, qbool dot)
 {
 	qwl_text_t t = THead(15, COL_FG);
 	qbool active = (it->tab >= 0 && (int)tab == it->tab);
@@ -68,8 +73,8 @@ static float Draw_NavLabel(const qwl_nav_t *it, float x, qbool dot)
 
 	t.track = 0.06f;
 	t.color = it->tab < 0 ? COL_FG_FAINT : (active || hot) ? COL_WHITE : COL_FG;
-	w = UI_TextWidth(t, it->label);
-	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, it->label);
+	w = UI_TextWidth(t, label);
+	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
 	if (active) {
 		nav_ul_tx = x;
 		nav_ul_tw = w;
@@ -84,6 +89,45 @@ static float Draw_NavLabel(const qwl_nav_t *it, float x, qbool dot)
 		UI_Region(HIT_TAB0 + it->tab, Rect(x - 12, TB_Y, w + 24, TB_H));
 	}
 	return w;
+}
+
+// The least room a group of nav labels can take: the brief labels, tight.
+static float NavGroupMin(const qwl_nav_t *items, int n)
+{
+	qwl_text_t t = THead(15, COL_FG);
+	float w = 14 * (n - 1);
+	int i;
+	t.track = 0.06f;
+	for (i = 0; i < n; i++) w += UI_TextWidth(t, items[i].brief);
+	return w;
+}
+
+// A group of nav labels within [x0, x1], pressed to x1 (`to_end`) or x0. Out
+// of room it tightens, then takes the brief labels, then tightens more,
+// then drops from its far end. Returns whether the open page is in it.
+static qbool Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qbool to_end)
+{
+	qwl_text_t t = THead(15, COL_FG);
+	float room = x1 - x0, gap = 34, total = 0, x;
+	qbool brief = false, in = false;
+	int i;
+	t.track = 0.06f;
+	for (;;) {
+		total = 0;
+		for (i = 0; i < n; i++) total += UI_TextWidth(t, brief ? items[i].brief : items[i].label);
+		if (total + gap * (n - 1) <= room || n <= 1) break;
+		if (gap > 22) gap -= 2;
+		else if (!brief) { brief = true; gap = 28; }
+		else if (gap > 14) gap -= 2;
+		else n--;
+	}
+	x = to_end ? x1 - total - gap * (n - 1) : x0;
+	for (i = 0; i < n; i++) {
+		const char *label = brief ? items[i].brief : items[i].label;
+		in |= items[i].tab == (int)tab;
+		x += Draw_NavLabel(&items[i], label, x, items[i].tab == TAB_SHOP) + gap;
+	}
+	return in;
 }
 
 /*
@@ -104,7 +148,9 @@ void Draw_TopBar(void)
 	qbool home_hot = (UI_Hover() == HIT_HOME) || tab == TAB_HOME;
 	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
 	qwl_me_t me = QWL_API_Me();
-	int ti = TierFor(me.elo), i, n;
+	int ti = TierFor(me.elo);
+	float cluster_x = CW, dt = (float)min(0.1, cls.trueframetime);   // cluster_x: where the account cluster begins
+	qbool in_nav;
 
 	// band: black top strip, two wings, soft shadow below
 	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));
@@ -119,34 +165,8 @@ void Draw_TopBar(void)
 	UI_Pic(Rect(16, TB_Y + TB_H / 2 - 9, 18, 18), "icon-home", 1.0f);
 	UI_Region(HIT_HOME, Rect(0, TB_Y, 56, TB_H));
 
-	// nav in the left wing; tighten, then drop web-only entries, if it won't fit
-	{
-		qwl_text_t t = THead(15, COL_FG);
-		float room = wing_l - 80 - 16, gap = 34, total = 0;
-		t.track = 0.06f;
-		n = (int)(sizeof(nav_items) / sizeof(nav_items[0]));
-		for (i = 0; i < n; i++) total += UI_TextWidth(t, nav_items[i].label);
-		while (n > 3 && total + gap * (n - 1) > room) {
-			if (gap > 20) { gap -= 2; continue; }
-			n--;                                               // last entries are the web-only ones
-			total -= UI_TextWidth(t, nav_items[n].label);
-		}
-		{
-			float x = 80, dt = (float)min(0.1, cls.trueframetime);
-			qbool in_nav = false;
-			for (i = 0; i < n; i++) {
-				in_nav |= (nav_items[i].tab == (int)tab);
-				x += Draw_NavLabel(&nav_items[i], x, nav_items[i].tab == TAB_SHOP) + gap;
-			}
-			if (in_nav && nav_ul_a < 0.05f) nav_glide.live = false;   // appear in place
-			UI_Glide(&nav_glide, nav_ul_tx, nav_ul_tw, dt, 15.0f);
-			nav_ul_a = UI_Ease(nav_ul_a, in_nav ? 1.0f : 0.0f, dt, 12.0f);
-			if (nav_ul_a > 0.01f) {
-				UI_Pic(Rect(nav_glide.x + nav_glide.w / 2 - 50, BAR_H - 16, 100, 20), "glow-line", nav_ul_a);
-				UI_Fill(Rect(nav_glide.x, BAR_H - 3, nav_glide.w, 3), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * nav_ul_a)));
-			}
-		}
-	}
+	// the left nav, pressed against the PLAY tab's slant
+	in_nav = Draw_NavGroup(nav_left, (int)(sizeof(nav_left) / sizeof(nav_left[0])), 80, wing_l - 6, true);
 
 	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
 	// then the plate, then the white mark + word centred as a group
@@ -203,14 +223,25 @@ void Draw_TopBar(void)
 		if (UI_Hover() == HIT_TAB0 + TAB_PROFILE) UI_Fill(Rect(av.x, av.y + av.h - 2, av.w, 2), COL_ACCENT);
 		UI_Region(HIT_TAB0 + TAB_PROFILE, av);
 
-		// name over tier
 		{
-			qwl_text_t nm = TS(F_DISPLAY, 15, 0.02f, COL_WHITE), tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255));
+			int rn = QWL_API_Runes();
+			strlcpy(runes_txt, rn >= 0 ? FmtThousands(rn) : "-", sizeof(runes_txt));
+		}
+		// name over tier — given up when, with it, the right nav would lose a
+		// page (the avatar carries the tier badge as it is). What the rest of
+		// the cluster takes: friends, bell, runes, each with its gap.
+		{
+			qwl_text_t nm = TS(F_DISPLAY, 15, 0.02f, COL_WHITE), tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255)), gold = THead(14, COL_GOLD);
 			float w = max(UI_TextWidth(nm, me.username), UI_TextWidth(tl, tiers[ti].label));
+			float rest = (18 + 6 + UI_TextWidth(num, "4") + 26) + (18 + 26) + (18 + 6 + UI_TextWidth(gold, runes_txt));
+			float nav_room = row.x + row.w - (w + 16 + 22) - rest - 30 - (wing_r + 6);
+			if (nav_room >= NavGroupMin(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])))) {
 			r = RCutRight(&row, w + 16, 22);
 			UI_TextBox(Rect(r.x, r.y + 13, r.w - 16, 0), nm, HA_RIGHT, VA_TOP, me.username);
 			UI_TextBox(Rect(r.x, r.y + 32, r.w - 16, 0), tl, HA_RIGHT, VA_TOP, tiers[ti].label);
 			UI_Region(HIT_TAB0 + TAB_PROFILE, r);
+			}
+			else RCutRight(&row, 0, 22);   // no name: the friends keep their distance from the avatar
 		}
 
 		// friends (mock count)
@@ -227,14 +258,24 @@ void Draw_TopBar(void)
 
 		// runes (mock balance)
 		num.color = COL_GOLD;
-		{
-			int rn = QWL_API_Runes();
-			strlcpy(runes_txt, rn >= 0 ? FmtThousands(rn) : "-", sizeof(runes_txt));
-		}
 		r = RCutRight(&row, 18 + 6 + UI_TextWidth(num, runes_txt), 0);
 		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "coin", 1.0f);
 		UI_TextBox(Rect(r.x + 24, r.y, 0, r.h), num, HA_LEFT, VA_MIDDLE, runes_txt);
 		UI_Region(HIT_SHRUNES, r);
+		cluster_x = r.x;
+	}
+
+	// the right nav, from the PLAY tab's slant to the account cluster
+	in_nav |= Draw_NavGroup(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])), wing_r + 6, cluster_x - 30, false);
+
+	// the open page's underline, gliding between the two groups (and fading
+	// out for pages not in the nav: home, play)
+	if (in_nav && nav_ul_a < 0.05f) nav_glide.live = false;   // appear in place
+	UI_Glide(&nav_glide, nav_ul_tx, nav_ul_tw, dt, 15.0f);
+	nav_ul_a = UI_Ease(nav_ul_a, in_nav ? 1.0f : 0.0f, dt, 12.0f);
+	if (nav_ul_a > 0.01f) {
+		UI_Pic(Rect(nav_glide.x + nav_glide.w / 2 - 50, BAR_H - 16, 100, 20), "glow-line", nav_ul_a);
+		UI_Fill(Rect(nav_glide.x, BAR_H - 3, nav_glide.w, 3), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * nav_ul_a)));
 	}
 }
 

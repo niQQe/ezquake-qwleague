@@ -61,7 +61,7 @@ typedef struct { int rank; const char *name; int pts; int delta; } qwl_mock_lrow
 // state
 
 // TAB_SETTINGS is the cog's page, outside the TAB cycle.
-typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_COUNT } qwl_tab_t;
+typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_COUNT } qwl_tab_t;
 
 typedef enum { Q_IDLE, Q_SEARCHING, Q_FOUND, Q_READY, Q_CONNECTING } qwl_qstate_t;
 
@@ -99,7 +99,7 @@ enum {
 	QWL_HITS_SIGNIN = 1000, QWL_HITS_HOME = 2000, QWL_HITS_PLAY = 3000, QWL_HITS_LADDER = 4000,
 	QWL_HITS_SHOP = 5000, QWL_HITS_PROFILE = 6000, QWL_HITS_CLIPS = 7000, QWL_HITS_MATCH = 8000,
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
-	QWL_HITS_RECENT = 13000
+	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000
 };
 
 // ---- pages
@@ -122,7 +122,7 @@ typedef struct {
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
-                        page_match, page_clans, page_tourn, page_settings, page_recent;
+                        page_match, page_clans, page_tourn, page_settings, page_recent, page_active;
 
 // Live-reload state (qwl_hot.c): a signature pass over the names and sizes,
 // then the copy — so a changed list starts fresh instead of misreading.

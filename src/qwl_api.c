@@ -1763,10 +1763,12 @@ struct kcache_s {
 	size_t    size;
 	kparse_fn parse;
 	size_t    err_off;   // offsetof its char error[96]
+	float     fresh;     // seconds a snapshot stays fresh (0: a minute)
 	kslot_t   slot[KCACHE_SLOTS];
 };
 
-#define KCACHE(type, parse) { sizeof(type), parse, offsetof(type, error) }
+#define KCACHE(type, parse) { sizeof(type), parse, offsetof(type, error), 0 }
+#define KCACHE_LIVE(type, parse, sec) { sizeof(type), parse, offsetof(type, error), sec }
 
 typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } khead_t;
 
@@ -1853,7 +1855,7 @@ static void KCache_Get(kcache_t *kc, const char *key, const char *path, void *ou
 	s = KCache_Slot(kc, key);
 	h = (khead_t *)s->data;
 	s->used = now;
-	if (!s->busy && key[0] && now - s->at > (h->state == QWL_LADDER_READY ? 60 : 10)) {
+	if (!s->busy && key[0] && now - s->at > (h->state == QWL_LADDER_READY ? (kc->fresh > 0 ? kc->fresh : 60) : 10)) {
 		strlcpy(s->path, path, sizeof(s->path));
 		if (Net_Submit(KCache_Job, s)) s->busy = true;
 	}
@@ -2201,6 +2203,78 @@ void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *
 	snprintf(path, sizeof(path), "/api/matches?limit=%d&offset=%d%s%s%s%s", QWL_FEED_MAX, offset,
 	         mode[0] ? "&mode=" : "", mode, region[0] ? "&region=" : "", region);
 	KCache_Get(&kc_feed, key, path, out);
+}
+
+// ---- active games
+
+static void Parse_Lives(json_t *r, void *out)
+{
+	qwl_lives_t *L = (qwl_lives_t *)out;
+	json_t *e, *p, *mp, *link;
+	size_t i, j;
+	json_array_foreach(json_object_get(r, "items"), i, e) {
+		qwl_live_t *o;
+		json_t *sc = json_object_get(e, "series_score"), *v;
+		char fmt[16] = "";
+		int t;
+		if (L->count >= QWL_LIVE_MAX) break;
+		o = &L->items[L->count++];
+		o->id = JInt(e, "id");
+		CopyStr(e, "mode", o->mode, sizeof(o->mode));
+		CopyStr(e, "region", o->region, sizeof(o->region));
+		CopyStr(e, "current_map", o->map, sizeof(o->map));
+		CopyStr(e, "live_status", o->status, sizeof(o->status));
+		o->started = json_number_value(json_object_get(e, "started_at"));
+		o->live_at = json_number_value(json_object_get(e, "live_at"));
+		o->bestof = JInt(e, "bestof");
+		CopyStr(e, "series_format", fmt, sizeof(fmt));
+		o->fixed = !strcmp(fmt, "fixed");
+		o->score[0] = (int)json_integer_value(json_array_get(sc, 0));
+		o->score[1] = (int)json_integer_value(json_array_get(sc, 1));
+		o->map_index = JInt(e, "current_map_index");
+		json_array_foreach(json_object_get(e, "maps"), j, mp) {
+			if (o->map_count >= QWL_FEED_MAPS) break;
+			CopyStr(mp, "map", o->maps[o->map_count], sizeof(o->maps[0]));
+			o->map_winner[o->map_count++] = JInt(mp, "winner_team");
+		}
+		for (t = 1; t <= 2; t++) {
+			json_array_foreach(json_object_get(e, t == 1 ? "team1" : "team2"), j, p) {
+				qwl_live_player_t *q;
+				if (o->player_count >= QWL_FEED_PLAYERS) break;
+				q = &o->players[o->player_count++];
+				CopyStr(p, "username", q->username, sizeof(q->username));
+				CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
+				q->team = t;
+				q->elo = JInt(p, "elo");
+				v = json_object_get(p, "frags");
+				q->frags = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+			}
+		}
+		// the broadcast: the proxy's stream for this game, as qtvplay takes it
+		if (json_is_integer(json_object_get(e, "qtv_stream_id")) && json_is_string(json_object_get(e, "qtv_host")))
+			snprintf(o->qtv, sizeof(o->qtv), "%d@%s:%d", JInt(e, "qtv_stream_id"),
+			         json_string_value(json_object_get(e, "qtv_host")), JInt(e, "qtv_port"));
+		link = json_object_get(e, "tournament");
+		o->tournament = json_is_object(link);
+		if (!o->tournament) link = json_object_get(e, "prac");
+		o->prac = !o->tournament && json_is_object(link);
+		if (json_is_object(link)) {
+			json_t *c1 = json_object_get(link, "clan1"), *c2 = json_object_get(link, "clan2");
+			if (o->tournament) CopyStr(link, "name", o->event, sizeof(o->event));
+			if (json_is_object(c1) && json_is_object(c2)) {
+				Parse_FeedClan(c1, &o->clan[0]);
+				Parse_FeedClan(c2, &o->clan[1]);
+				o->clans = true;
+			}
+		}
+	}
+}
+
+static kcache_t kc_lives = KCACHE_LIVE(qwl_lives_t, Parse_Lives, 5);
+
+void QWL_API_ActiveGames(qwl_lives_t *out)
+{
+	KCache_Get(&kc_lives, "live", "/api/active-games", out);
 }
 
 // ---- match report

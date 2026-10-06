@@ -306,6 +306,39 @@ typedef struct {
 } qwl_feed_t;
 void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out);
 
+// Active games: GET /api/active-games — the series being played right now,
+// refreshed every few seconds (the live scoreboard moves).
+#define QWL_LIVE_MAX 12
+typedef struct {
+	char  username[40], avatar[32];
+	int   team, elo, frags;     // frags: on the current map, -1 = not reported yet
+} qwl_live_player_t;
+typedef struct {
+	int   id;
+	char  mode[16], region[8], map[24], status[32];   // map: the one being played; status: KTX's ("7 min left")
+	double started, live_at;                          // 0 = unknown
+	int   bestof, score[2], map_index;                // series score in maps; the current map's index
+	qbool fixed;
+	int   map_count;
+	char  maps[QWL_FEED_MAPS][24];
+	int   map_winner[QWL_FEED_MAPS];                  // 0 = not finished
+	int   player_count;
+	qwl_live_player_t players[QWL_FEED_PLAYERS];
+	char  qtv[96];                                    // what qtvplay takes ("id@host:port"), "" = none
+	qbool tournament, prac, clans;
+	qwl_feed_clan_t clan[2];
+	char  event[64];
+} qwl_live_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_live_t items[QWL_LIVE_MAX];
+	char  error[96];
+} qwl_lives_t;
+void QWL_API_ActiveGames(qwl_lives_t *out);
+
 // A match report: GET /api/matches/<id> — the series (or the single map of a
 // legacy match), every map's scoreboard from the KTX report, the awards.
 #define QWL_MR_MAPS    5
