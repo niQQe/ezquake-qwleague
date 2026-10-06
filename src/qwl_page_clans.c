@@ -17,13 +17,13 @@ static char   clan_region[4] = "";       // country filter, "" = all
 int    clan_view = 0;             // 0 directory, 1 a clan
 static qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
 double clan_open_t0 = -10, clan_list_t0 = -10;
-static qwl_rect_t clan_from;             // the opened card's tag tile, for the flight
+static qwl_rect_t clan_from;             // the opened card's banner, for the flight
 static qwl_scroll_t clan_scroll;
 static qwl_glide_t clan_mode_glide;
 static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
 static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
 static float  clan_hover_k[QWL_CLANS_MAX];
-static qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's tag tile was drawn (the flight starts there)
+static qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's banner was drawn (the flight starts there)
 static qwl_rect_t clan_mine_tag;
 static qwl_clans_t clan_list_cache;      // last directory snapshot (for clicks)
 
@@ -72,20 +72,10 @@ static qbool ClanHasMe(const qwl_clan_t *c, const char *me)
 	return false;
 }
 
-// The clan's mark: its tag on a tile in its colours, a glow behind when lit.
-static void Draw_ClanTag(qwl_rect_t r, const qwl_clan_t *c, float glow)
+// The clan's mark: its banner in its colours, a glow behind when lit.
+static void Draw_ClanBanner(qwl_rect_t r, const qwl_clan_t *c, float glow)
 {
-	const char *tag = QwPlain(c->team[0] ? c->team : c->name);
-	qwl_text_t t = THead(r.h * 0.38f, QwBright(c->topcolor, 255));
-	float rad = r.w * 0.18f;
-	t.track = 0.01f;
-	if (glow > 0) UI_PicTint(RCentered(r, r.w * 2.6f, r.h * 2.6f), "bloom-white", QwBright(c->topcolor, 255), 0.35f * glow);
-	UI_NineSlice(r, rad, "rr-ink", 1.0f);
-	UI_NineSliceTint(r, rad, "rr-white", QwSwatch(c->topcolor, 255), 0.22f);
-	UI_PicTint(r, "tile-wash", QwSwatch(c->bottomcolor, 255), 0.55f);     // rounded like the tile
-	UI_NineSliceTint(r, rad, "rim-white", QwBright(c->topcolor, 255), 0.45f);
-	if (UI_TextWidth(t, tag) > r.w * 0.82f) t.px *= r.w * 0.82f / UI_TextWidth(t, tag);
-	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, tag);
+	Draw_Banner(r, c->name, c->team, c->topcolor, c->bottomcolor, 0.3f * glow);
 }
 
 // Kit: shirt over pants, as a small two-tone pill.
@@ -111,8 +101,8 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 	if (mine) UI_NineSlice(r, 12, "rim-accent", 0.55f);
 	if (k > 0.01f) UI_NineSliceTint(r, 12, "rim-white", QwBright(c->topcolor, 255), 0.7f * k);
 
-	tagr = Rect(r.x + 18, r.y + 18, 54, 54);
-	Draw_ClanTag(tagr, c, 0.4f + 0.6f * k);
+	tagr = Rect(r.x + 18, r.y + 10, 46, 69);
+	Draw_ClanBanner(tagr, c, 0.4f + 0.6f * k);
 	x = tagr.x + tagr.w + 14;
 	{
 		qwl_text_t nm = TS(F_DISPLAY, 21, 0.01f, COL_WHITE);
@@ -219,8 +209,8 @@ static void Draw_ClanDirectory(float dt)
 			k.track = 0.3f;
 			UI_NineSlice(box, 14, "rr-surface-grad", 1.0f);
 			UI_TextAt(box.x + 18, box.y + 18, k, va("YOUR %s CLAN", UI_Upper(ClanModeId())));
-			Draw_ClanTag(Rect(box.x + 18, box.y + 38, 48, 48), c, 0.6f);
-			clan_mine_tag = Rect(box.x + 18 + qwl_ui.ox, box.y + 38 + qwl_ui.oy, 48, 48);
+			Draw_ClanBanner(Rect(box.x + 18, box.y + 34, 40, 60), c, 0.6f);
+			clan_mine_tag = Rect(box.x + 18 + qwl_ui.ox, box.y + 34 + qwl_ui.oy, 40, 60);
 			UI_TextFit(box.x + 78, box.y + 46, nm, box.w - 96, c->name);
 			Draw_Kit(box.x + 78, box.y + 74, c);
 			UI_TextAt(box.x + 108, box.y + 70, TS(F_BODY, 11, 0.04f, COL_FG_DIM), QwPlain(c->team));
@@ -342,11 +332,11 @@ static void Draw_ClanPage(float dt)
 
 	// the emblem flies from the card that was clicked
 	{
-		qwl_rect_t to = Rect(hero.x + 40, hero.y + 40, 150, 150);
+		qwl_rect_t to = Rect(hero.x + 40, hero.y + 6, 150, 225);
 		emb = Rect(clan_from.x + (to.x - clan_from.x) * fly, clan_from.y + (to.y - clan_from.y) * fly,
 		           clan_from.w + (to.w - clan_from.w) * fly, clan_from.h + (to.h - clan_from.h) * fly);
 		if (clan_from.w <= 0) emb = to;
-		Draw_ClanTag(emb, c, 0.5f + 0.5f * fly);
+		Draw_ClanBanner(emb, c, 0.5f + 0.5f * fly);
 	}
 
 	// name, meta, info

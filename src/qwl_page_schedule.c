@@ -1,7 +1,7 @@
 /*
 QWLeague screen — SCHEDULED GAMES: every clan practice and tournament game
 ahead (the web's /schedule). The next one is a banner — each side on an
-angled plate in its colour, its crest at the slant, the countdown rolling
+angled plate in its colour, its banner at the slant, the countdown rolling
 between them — and under it the week, a day at a time: pick a day on the
 strip and its games are matchup cards, the two sides facing off across the
 kickoff. Filtered by kind. qwl_mock_schedule puts examples in (the dev
@@ -21,7 +21,7 @@ enum {
 static const char *sc_kinds[3] = { "ALL", "TOURNAMENTS", "PRACTICE" };
 static const unsigned sc_side_bright[2] = { 0xff5a5a, 0x6f6fff };   // the sides when no kit says otherwise
 static const unsigned sc_side_fill[2]   = { 0x600000, 0x363692 };
-static const int      sc_side_kit[2]    = { 4, 13 };                // ...and their crests: red, blue
+static const int      sc_side_kit[2]    = { 4, 13 };                // ...and their banners: red, blue
 
 static int          sc_kind;
 static int          sc_day;                      // the day picked on the strip (0 today .. SC_DAYS - 1 later)
@@ -70,14 +70,14 @@ const char *Up_Until(double when)
 	return va("IN %dD %dH", s / 86400, (s % 86400) / 3600);
 }
 
-// A side's crest: a clan's in its kit, its tag across it; a player's in the
+// A side's banner: a clan's in its kit, its tag across it; a player's in the
 // side's colour, their initial.
-static void Sc_Crest(qwl_rect_t c, const qwl_up_t *m, int s, float glow)
+static void Sc_Banner(qwl_rect_t c, const qwl_up_t *m, int s, float glow)
 {
 	const qwl_up_side_t *d = &m->side[s];
 	char ini[2] = { d->name[0] ? (char)toupper((unsigned char)d->name[0]) : '?', 0 };
 	int top = Sc_Kits(m) ? d->topcolor : sc_side_kit[s];
-	Draw_Crest(c, d->name[0] ? d->name : "TBD", d->tag[0] ? d->tag : ini, top, Sc_Kits(m) && d->bottomcolor >= 0 ? d->bottomcolor : top, glow);
+	Draw_Banner(c, d->name[0] ? d->name : "TBD", d->tag[0] ? d->tag : ini, top, Sc_Kits(m) && d->bottomcolor >= 0 ? d->bottomcolor : top, glow);
 }
 
 // A side's second colour: a clan's pants when they differ from its shirt,
@@ -91,7 +91,7 @@ static color_t Sc_Second(const qwl_up_t *m, int s)
 
 // A side's plate, `pw` wide: from r's outer edge (rounded with it, `rad`) in
 // to a slant, in the side's colours — the shirt's light strongest at the
-// edge, dimming toward the slant (the crest's ground), the pants' honeycomb
+// edge, dimming toward the slant (the banner's ground), the pants' honeycomb
 // over it and lit along the slant. The two slants run parallel. `k` lights
 // it (the pointer on the card).
 static void Sc_Plate(qwl_rect_t r, int s, float pw, float rad, const qwl_up_t *m, float k)
@@ -132,20 +132,20 @@ static float Sc_SlantMid(qwl_rect_t r, int s, float pw)
 	return s == 0 ? r.x + pw - r.h * SC_SLANT / 2 : r.x + r.w - pw + r.h * SC_SLANT / 2;
 }
 
-// A side's crest just inside its slant and its name out toward the edge
-// (with its seed under it), `ch` the crest's height.
+// A side's banner just inside its slant and its name out toward the edge
+// (with its seed under it), `ch` the banner's height.
 static void Sc_Side(qwl_rect_t r, int s, float pw, const qwl_up_t *m, float ch, float px, float glow)
 {
 	const qwl_up_side_t *d = &m->side[s];
 	const char *name = d->name[0] ? d->name : "TBD";
 	qwl_text_t nt = THead(px, COL_WHITE), sd = TLabel(px * 0.36f, QWL_RGB(0xffffff, 180));
-	float cwid = ch * (96.0f / 108.0f), sx = Sc_SlantMid(r, s, pw), cy = r.y + r.h / 2;
+	float cwid = ch * 2 / 3, sx = Sc_SlantMid(r, s, pw), cy = r.y + r.h / 2;
 	float crx = s == 0 ? sx - cwid - px * 0.25f : sx + px * 0.25f, gap = px * 0.6f, room, nw, ny;
 	nt.track = 0.04f; sd.track = 0.3f;
 	room = s == 0 ? crx - gap - (r.x + px) : r.x + r.w - px - (crx + cwid + gap);
 	nw = min(UI_TextWidth(nt, name), room);
 	ny = cy - UI_CapHeight(nt) / 2 - (d->seed ? UI_CapHeight(sd) : 0);
-	Sc_Crest(Rect(crx, cy - ch / 2, cwid, ch), m, s, glow);
+	Sc_Banner(Rect(crx, cy - ch / 2, cwid, ch), m, s, glow);
 	if (s == 0) {
 		UI_TextFit(crx - gap - nw, ny, nt, room, name);
 		if (d->seed) UI_TextBox(Rect(crx - gap - WP(200), ny + UI_CapHeight(nt) + UI_CapHeight(sd) * 1.4f, WP(200), 0), sd, HA_RIGHT, VA_TOP, va("SEED %d", d->seed));
@@ -320,7 +320,7 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 	else if (tourn) UI_PicTint(Rect(cx - WP(260), r.y + r.h * 0.45f, WP(520), r.h), "glow-white", COL_GOLD, 0.22f);
 	UI_ClipEnd();
 	for (s = 0; s < 2; s++) Sc_Plate(r, s, pw, WP(16), m, 0.5f * k);
-	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, WP(140), WP(34), 0.3f);
+	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, WP(176), WP(34), 0.3f);
 
 	// the tab hanging from the top: LIVE in the accent, its dot breathing; else NEXT UP on glass
 	{
@@ -428,7 +428,7 @@ static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 	}
 	else UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
 	for (s = 0; s < 2; s++) Sc_Plate(r, s, pw, WP(12), m, kh);
-	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, r.h * 0.7f, WP(24), 0.12f + 0.12f * kh);
+	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, r.h * 0.86f, WP(24), 0.12f + 0.12f * kh);
 
 	// the middle: what it is, the kickoff big, how long until (or LIVE / PLAYED), the fine print
 	{
@@ -484,6 +484,24 @@ static void Sc_MockSide(qwl_up_side_t *s, const char *name, const char *tag, int
 
 #define SC_MOCK_N 8
 
+// An example's clans wear their real kits where the directory has them.
+static void Sc_MockKits(qwl_up_t *out, int n)
+{
+	static qwl_clans_t dir[2];   // 4on4, 2on2
+	int i, s, j;
+	QWL_API_Clans("4on4", &dir[0]);
+	QWL_API_Clans("2on2", &dir[1]);
+	for (i = 0; i < n; i++) {
+		const qwl_clans_t *D = &dir[!strcasecmp(out[i].mode, "2on2")];
+		for (s = 0; s < 2; s++) {
+			qwl_up_side_t *d = &out[i].side[s];
+			if (!d->tag[0]) continue;   // a player
+			for (j = 0; j < D->count; j++)
+				if (!strcasecmp(QwPlain(D->clans[j].name), d->name)) { d->topcolor = D->clans[j].topcolor; d->bottomcolor = D->clans[j].bottomcolor; break; }
+		}
+	}
+}
+
 static int Sc_Mock(qwl_up_t *out, int cap)
 {
 	double now = (double)time(NULL);
@@ -518,6 +536,7 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 	m = &out[7];   // played earlier today
 	m->kind = QWL_UP_PRAC; m->status = QWL_UP_PLAYED; m->when = now - 3 * 3600; strlcpy(m->mode, "2on2", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
 	Sc_MockSide(&m->side[0], "Gubbgrottan", "gg", 2, 2, 0); Sc_MockSide(&m->side[1], "Zero Day", "0day", 0, 4, 0);
+	Sc_MockKits(out, SC_MOCK_N);
 	return SC_MOCK_N;
 }
 

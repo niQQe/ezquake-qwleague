@@ -425,15 +425,6 @@ def _rounded(im, rad_frac):
 def _white(alpha):
     im = Image.new('RGBA', alpha.size, (255, 255, 255, 0)); im.putalpha(alpha); return im
 
-def tile_wash():
-    """A tag tile's lower-colour wash: transparent at the top, full at the foot,
-    square with the tile's 18% corners."""
-    S = 256; a = Image.new('L', (S, S)); p = a.load()
-    for y in range(S):
-        v = int(255 * max(0.0, (y / (S - 1) - 0.35) / 0.65) ** 1.3)
-        for x in range(S): p[x, y] = v
-    return _rounded(_white(a), 0.18)
-
 def card_wash():
     """A clan card's colour wash rising from the foot, card-shaped (12 of 420)."""
     W, H = 840, 504; a = Image.new('L', (W, H)); p = a.load()
@@ -724,44 +715,73 @@ def mono_stage(src, size, fade_top=0.18, fade_bottom=0.42, r=0):
     out.putalpha(a)
     return out
 
-def crest_shape(w, h, k=1):
-    """A heater shield outline (points), in a w x h box."""
-    pts = []
-    top = h * 0.06
-    pts += [(w * 0.08, top), (w * 0.5, top - h * 0.03), (w * 0.92, top)]
-    for i in range(1, 25):
-        t = i / 24
-        pts.append((w * 0.92 - (w * 0.42) * (t ** 1.6), top + (h * 0.9) * (t ** 0.85) if t < 1 else h * 0.97))
-    for i in range(24, 0, -1):
-        t = i / 24
-        pts.append((w * 0.08 + (w * 0.42) * (t ** 1.6), top + (h * 0.9) * (t ** 0.85) if t < 1 else h * 0.97))
+# A clan's banner: a gonfalon hung from a gilt crossbar by loops, its tail
+# cut swallowtail. Layers, all but the bar white for tinting: the cloth (the
+# shirt), four heraldic charges clipped to it (the pants), its folds (dark)
+# and sheen (light), the gilt trim, the shadow it casts. 2:3.
+BANNER_SIZE = (256, 384)
+
+def banner_cloth_pts(w, h, k=1, inset=0.0):
+    """The cloth's outline: straight sides down from under the bar, the tail
+    cut into two points. `inset` (of w) pulls it in, for the trim's inner edge
+    (the sharp tips and the notch move further)."""
+    d = w * inset
+    top, tip, notch = h * 0.085, h * 0.975, h * 0.80
+    pts = [(w * 0.12 + d, top + d), (w * 0.88 - d, top + d), (w * 0.88 - d, tip - d * 2.4),
+           (w * 0.5, notch - d * 1.3), (w * 0.12 + d, tip - d * 2.4)]
     return [(x * k, y * k) for x, y in pts]
 
-def crest_layer(kind, size=(256, 288)):
-    """White crest layers, tinted at draw time: shield, rim, gloss, shadow and
-    four patterns (chevron, split, saltire, fess) clipped to the shield."""
+def banner_layer(kind, size=BANNER_SIZE):
     w, h = size
-    shield = _ss_mask(size, lambda d, k: d.polygon(crest_shape(w, h, k), fill=255))
     def white(a): return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
-    if kind == 'shield': return white(shield)
+    def loops(d, k):
+        # the cloth's loops round the bar
+        for fx in (0.2, 0.4, 0.6, 0.8):
+            d.rounded_rectangle(((fx - 0.045) * w * k, h * 0.025 * k, (fx + 0.045) * w * k, h * 0.10 * k), w * 0.03 * k, fill=255)
+    cloth = _ss_mask(size, lambda d, k: (d.polygon(banner_cloth_pts(w, h, k), fill=255), loops(d, k)))
+    if kind == 'cloth': return white(cloth)
     if kind == 'shadow':
-        sh = shield.filter(ImageFilter.GaussianBlur(w * 0.06)).point(lambda v: int(v * 0.8))
+        sh = cloth.filter(ImageFilter.GaussianBlur(w * 0.05)).point(lambda v: int(v * 0.8))
         return Image.merge('RGBA', (*[Image.new('L', size, 0)] * 3, sh))
-    if kind == 'rim':
-        inner = _ss_mask(size, lambda d, k: d.polygon([(w / 2 + (x - w / 2) * 0.9, h * 0.06 + (y - h * 0.06) * 0.92) for x, y in crest_shape(w, h)] and
-                                                      [(xx * k, yy * k) for xx, yy in [(w / 2 + (x - w / 2) * 0.9, h * 0.06 + (y - h * 0.06) * 0.92) for x, y in crest_shape(w, h)]], fill=255))
-        return white(ImageChops.subtract(shield, inner))
-    if kind == 'gloss':
-        g = vramp(w, h, lambda t: 255 * max(0.0, 0.55 - t) * 0.9, (255, 255, 255)).getchannel('A')
-        return white(ImageChops.multiply(g, shield))
+    if kind == 'trim':
+        inner = _ss_mask(size, lambda d, k: d.polygon(banner_cloth_pts(w, h, k, 0.045), fill=255))
+        return white(ImageChops.subtract(cloth, inner))
+    if kind in ('folds', 'sheen'):
+        # hanging cloth: soft vertical folds, deeper toward the tail; the loops
+        # and the top edge in the bar's shadow
+        a = Image.new('L', size); p = a.load()
+        for y in range(h):
+            v = y / h
+            for x in range(w):
+                u = (x / w - 0.12) / 0.76
+                f = math.sin(u * math.pi * 3.0 + 0.4 + v * 0.8)
+                if kind == 'folds':
+                    edge = max(0.0, abs(u - 0.5) * 2 - 0.7) / 0.3
+                    val = 0.42 * max(0.0, -f) ** 1.5 * (0.5 + 0.7 * v) + 0.45 * edge ** 2 + (0.5 if v < 0.115 else 0.0)
+                else:
+                    val = 0.5 * max(0.0, f) ** 3 * (1.1 - v)
+                p[x, y] = int(255 * min(1.0, val))
+        a = ImageChops.multiply(a, cloth)
+        if kind == 'folds': return Image.merge('RGBA', (*[Image.new('L', size, 0)] * 3, a))
+        return white(a)
+    if kind == 'bar':
+        # the gilt crossbar and its finials, in colour (drawn as is)
+        im = Image.new('RGBA', size, (0, 0, 0, 0))
+        bar = _ss_mask(size, lambda d, k: (d.rounded_rectangle((w * 0.05 * k, h * 0.045 * k, w * 0.95 * k, h * 0.075 * k), h * 0.015 * k, fill=255),
+                                          d.ellipse((0, h * 0.033 * k, w * 0.085 * k, h * 0.087 * k), fill=255),
+                                          d.ellipse(((w - w * 0.085) * k, h * 0.033 * k, w * k, h * 0.087 * k), fill=255)))
+        gold = vgrad(w, h, [(0.0, (255, 236, 170)), (0.05, (242, 200, 122)), (0.075, (150, 104, 44)), (0.09, (110, 74, 30)), (1.0, (110, 74, 30))])
+        gold.putalpha(bar)
+        sh = bar.filter(ImageFilter.GaussianBlur(w * 0.02)).point(lambda v: int(v * 0.7))
+        im = Image.merge('RGBA', (*[Image.new('L', size, 0)] * 3, sh))
+        return Image.alpha_composite(im, gold)
     pats = {
-        'pat0': lambda d, k: d.polygon([(0, h * 0.62 * k), (w / 2 * k, h * 0.30 * k), (w * k, h * 0.62 * k), (w * k, h * 0.80 * k), (w / 2 * k, h * 0.48 * k), (0, h * 0.80 * k)], fill=255),
-        'pat1': lambda d, k: d.rectangle((w / 2 * k, 0, w * k, h * k), fill=255),
-        'pat2': lambda d, k: (d.line((0, 0, w * k, h * k), fill=255, width=int(w * 0.16 * k)), d.line((w * k, 0, 0, h * k), fill=255, width=int(w * 0.16 * k))),
-        'pat3': lambda d, k: d.rectangle((0, h * 0.40 * k, w * k, h * 0.62 * k), fill=255),
+        'pat0': lambda d, k: d.polygon([(0, h * 0.62 * k), (w / 2 * k, h * 0.38 * k), (w * k, h * 0.62 * k), (w * k, h * 0.76 * k), (w / 2 * k, h * 0.52 * k), (0, h * 0.76 * k)], fill=255),   # chevron
+        'pat1': lambda d, k: d.rectangle((w * 0.39 * k, 0, w * 0.61 * k, h * k), fill=255),                                                   # pale
+        'pat2': lambda d, k: d.polygon([(0, h * 0.2 * k), (w * 0.18 * k, h * 0.085 * k), (w * k, h * 0.68 * k), (w * k, h * 0.92 * k)], fill=255),   # bend
+        'pat3': lambda d, k: (d.rectangle((0, h * 0.085 * k, w / 2 * k, h * 0.42 * k), fill=255), d.rectangle((w / 2 * k, h * 0.42 * k, w * k, h * k), fill=255)),   # quarterly
     }
-    m = _ss_mask(size, pats[kind])
-    return white(ImageChops.multiply(m, shield))
+    return white(ImageChops.multiply(_ss_mask(size, pats[kind]), cloth))
 
 
 def color_stage(src, size, dim=0.42, center_dim=0.55, fade_top=0.16, fade_bottom=0.45, r=0, focus_x=0.5):
@@ -1804,7 +1824,6 @@ def manifest(st):
     m['ui-cursor'] = ui_cursor
     # white art for UI_*Tint (clan colours): a rim, and a wash rising from the bottom
     m['rim-white'] = lambda: nine_rim((255, 255, 255))
-    m['tile-wash'] = tile_wash
     m['card-wash'] = card_wash
     m['hero-glow'] = hero_glow
     m['hero-shards'] = hero_shards
@@ -1887,8 +1906,8 @@ def manifest(st):
     for i, fx in enumerate((0.08, 0.5, 0.92)):
         m[f'tourn/poster-color{i}'] = (lambda fx=fx: color_stage(f'{art}/tournament-stage.png', (600, 760), dim=0.6, center_dim=0.0, fade_top=0, fade_bottom=0.55, r=26, focus_x=fx))
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)
-    for kind in ('shield', 'rim', 'gloss', 'shadow', 'pat0', 'pat1', 'pat2', 'pat3'):
-        m[f'crest/{kind}'] = (lambda kind=kind: crest_layer(kind))
+    for kind in ('cloth', 'trim', 'folds', 'sheen', 'shadow', 'bar', 'pat0', 'pat1', 'pat2', 'pat3'):
+        m[f'banner/{kind}'] = (lambda kind=kind: banner_layer(kind))
     m['tourn/wide-done'] = lambda: tourn_wide(f'{st}/tournament-completed.webp')
     m['tourn/completed'] = lambda: tourn_card(f'{st}/tournament-completed.webp')
     m['clips-bg'] = lambda: cover(Image.open(f'{st}/clips-bg.avif').convert('RGB'), (1600, 900)).convert('RGBA')

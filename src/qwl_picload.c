@@ -1,7 +1,7 @@
 /*
 QWLeague UI pictures decoded off the main thread — see qwl_picload.h.
 
-The screens' big art (hero layers, posters, crests, covers, map thumbnails)
+The screens' big art (hero layers, posters, banners, covers, map thumbnails)
 used to be read and decoded the first time it was drawn, on the main thread:
 a page opening for the first time stalled for the frames that took. Now
 qwl_ui.c asks for it here; one worker decodes the PNGs (R_DecodeUIPic: an OS

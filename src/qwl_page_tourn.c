@@ -144,7 +144,7 @@ static float Draw_TourStatus(float x, float y, float h, const char *status)
 static void Draw_TSideTile(qwl_rect_t r, const qwl_tside_t *s)
 {
 	if (s->username[0] && !s->team[0]) { UI_Portrait(r, s->avatar, NULL, QWL_RGB(0x3a3c46, 255), 0); return; }
-	Draw_Crest(Rect(r.x + r.w * 0.06f, r.y, r.w * 0.88f, r.h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
+	Draw_Banner(Rect(r.x + r.w * 0.06f, r.y, r.w * 0.88f, r.h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
 }
 
 static int TourName(const char *who)
@@ -310,7 +310,7 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 }
 
 // The match to watch: the featured event's live fixture, else its next one —
-// two crests facing off over the score (or VS).
+// two banners facing off over the score (or VS).
 static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T, float e)
 {
 	static qwl_tfixes_t F;
@@ -334,9 +334,9 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		if (live) UI_Circle(cx - UI_TextWidth(k, "LIVE NOW") / 2 - WP(12), y + WP(30), WP(4), UI_LivePulse());
 		UI_TextBox(Rect(x0, y + WP(24), w, 0), k, HA_CENTER, VA_TOP, live ? "LIVE NOW" : "MATCH SPOTLIGHT");
 		// the sides slide in from their edges
-		Draw_Crest(Rect(cx - WP(250) - slide, cy - WP(54), WP(96), WP(108)), f->t1.name, f->t1.team, f->t1.topcolor, f->t1.bottomcolor, 0.22f);
+		Draw_Banner(Rect(cx - WP(250) - slide, cy - WP(54), WP(96), WP(108)), f->t1.name, f->t1.team, f->t1.topcolor, f->t1.bottomcolor, 0.22f);
 		UI_TextBox(Rect(x0, cy - UI_CapHeight(nm) / 2, cx - WP(272) - x0 - slide, 0), nm, HA_RIGHT, VA_TOP, UI_Upper(f->t1.name));
-		Draw_Crest(Rect(cx + WP(154) + slide, cy - WP(54), WP(96), WP(108)), f->t2.name, f->t2.team, f->t2.topcolor, f->t2.bottomcolor, 0.22f);
+		Draw_Banner(Rect(cx + WP(154) + slide, cy - WP(54), WP(96), WP(108)), f->t2.name, f->t2.team, f->t2.topcolor, f->t2.bottomcolor, 0.22f);
 		UI_TextAt(cx + WP(272) + slide, cy - UI_CapHeight(nm) / 2, nm, UI_Upper(f->t2.name));
 		if (live) {
 			qwl_text_t sc = TS(F_DISPLAY, WP(52), 0.02f, COL_WHITE);
@@ -691,7 +691,7 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 	return r.y + r.h;
 }
 
-// A fixture as a card: the round and state along the top, two crests facing
+// A fixture as a card: the round and state along the top, two banners facing
 // off, the score (or VS) between; played ones open their report.
 static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 {
@@ -717,7 +717,7 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 	if (live) UI_Circle(r.x + WP(20), r.y + WP(20), WP(3.5f), UI_LivePulse());
 	UI_TextAt(r.x + (live ? WP(30) : WP(18)), r.y + WP(16), st, live ? "LIVE" : fin ? "FINAL" : f->deadline > 0 ? va("PLAY BY %s", FmtDate(f->deadline, "%b %d")) : "TO BE SCHEDULED");
 	if (f->match_id) UI_TextBox(Rect(r.x, r.y + WP(14), r.w - WP(18), 0), TLabel(WP(7.5f), k > 0.5f ? COL_ACCENT_HOT : COL_FG_FAINT), HA_RIGHT, VA_TOP, "MATCH REPORT");
-	// crests, names under them
+	// banners, names under them
 	if (f->t1.name[0]) Draw_TSideTile(Rect(r.x + WP(30), cy - WP(24), WP(48), WP(48)), &f->t1);
 	if (f->t2.name[0]) Draw_TSideTile(Rect(r.x + r.w - WP(78), cy - WP(24), WP(48), WP(48)), &f->t2);
 	nm.color = fin && f->winner != f->t1.id ? COL_FG_DIM : COL_WHITE;
@@ -850,7 +850,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_NineSliceTint(c, WP(14), "rim-white", gold, ch ? 0.6f : 0.2f);
 		UI_TextBox(Rect(c.x, c.y + WP(22), c.w, 0), k, HA_CENTER, VA_TOP, "CHAMPION");
 		if (ch) {
-			Draw_Crest(Rect(c.x + c.w / 2 - WP(40), c.y + WP(46), WP(80), WP(90)), ch->name, ch->team, ch->topcolor, ch->bottomcolor, 0.3f);
+			Draw_Banner(Rect(c.x + c.w / 2 - WP(40), c.y + WP(46), WP(80), WP(90)), ch->name, ch->team, ch->topcolor, ch->bottomcolor, 0.3f);
 			UI_TextBox(Rect(c.x + WP(10), c.y + WP(150), c.w - WP(20), 0), THead(WP(20), COL_WHITE), HA_CENTER, VA_TOP, ch->name);
 			UI_PicTint(Rect(c.x + c.w / 2 - WP(8), c.y + WP(186), WP(16), WP(16)), "icon-star", gold, 1.0f);
 		}
@@ -885,7 +885,7 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 		for (d = 0; d < D->div_count; d++) if (D->divs[d].id == T.teams[i].side.division_id) div = D->divs[d].name;
 		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
 		UI_NineSliceTint(r, WP(12), "rim-white", QwBright(T.teams[i].side.topcolor, 255), 0.18f);
-		Draw_Crest(Rect(r.x + WP(16), r.y + WP(12), WP(56), WP(63)), T.teams[i].side.name, T.teams[i].side.team, T.teams[i].side.topcolor, T.teams[i].side.bottomcolor, 0.12f);
+		Draw_Banner(Rect(r.x + WP(16), r.y + WP(12), WP(56), WP(63)), T.teams[i].side.name, T.teams[i].side.team, T.teams[i].side.topcolor, T.teams[i].side.bottomcolor, 0.12f);
 		UI_TextFit(r.x + WP(84), r.y + WP(26), THead(WP(17), COL_WHITE), r.w - WP(100), T.teams[i].side.name);
 		UI_TextAt(r.x + WP(84), r.y + WP(50), TLabel(WP(8), COL_FG_DIM),
 		          T.teams[i].side.seed ? va("SEED %d%s%s", T.teams[i].side.seed, div[0] ? "  -  " : "", UI_Upper(div)) : UI_Upper(div));

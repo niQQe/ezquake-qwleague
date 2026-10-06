@@ -411,32 +411,42 @@ const char *CountryName(const char *cc)
 }
 
 // ---------------------------------------------------------------------------
-// crests and countdowns (TOURNAMENTS, SCHEDULED GAMES)
+// banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES)
 
-// A clan's crest: a heater shield in its shirt colour, its pants colour laid
-// over it in one of four heraldic patterns (picked by its name), a gloss, a
-// gilt rim, the tag across it.
-void Draw_Crest(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow)
+// A clan's banner, fitted into r (2:3, centred): a gonfalon on a gilt bar,
+// the cloth in its shirt colour, its pants colour laid over it in one of four
+// heraldic charges (picked by its name), folds and sheen, gilt trim, the tag
+// across it.
+void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow)
 {
 	unsigned h = 7;
 	const char *n;
 	qwl_text_t t;
 	char tg[8];
 	int i, k = 0;
+	float bw = min(r.w, r.h * 2 / 3);
+	r = Rect(r.x + (r.w - bw) / 2, r.y + (r.h - bw * 1.5f) / 2, bw, bw * 1.5f);
 	for (n = name; *n; n++) h = h * 31 + (unsigned char)*n;
-	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.5f), "glow-white", QwBright(top, 255), glow);
-	UI_Pic(RInset(r, -r.w * 0.06f), "crest/shadow", 1.0f);
-	UI_PicTint(r, "crest/shield", QwSwatch(top, 255), 1.0f);
-	UI_PicTint(r, va("crest/pat%u", h % 4), QwBright(bottom, 255), 0.75f);
-	UI_PicTint(r, "crest/gloss", COL_WHITE, 0.22f);
-	UI_PicTint(r, "crest/rim", RGBA_TO_COLOR(0xf2, 0xc8, 0x7a, 255), 0.95f);
+	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.6f), "glow-white", QwBright(top, 255), glow);
+	UI_Pic(ROffset(r, r.w * 0.04f, r.w * 0.06f), "banner/shadow", 1.0f);
+	UI_Pic(r, "banner/bar", 1.0f);
+	UI_PicTint(r, "banner/cloth", QwSwatch(top, 255), 1.0f);
+	UI_PicTint(r, va("banner/pat%u", h % 4), QwBright(bottom, 255), 0.75f);
+	UI_Pic(r, "banner/folds", 0.9f);
+	UI_PicTint(r, "banner/sheen", COL_WHITE, 0.22f);
+	UI_PicTint(r, "banner/trim", RGBA_TO_COLOR(0xf2, 0xc8, 0x7a, 255), 0.95f);
 	// the tag: the clan's own (colour codes stripped), else its initials
 	tag = QwPlain(tag && tag[0] ? tag : name);
 	for (i = 0; tag[i] && k < 4; i++) if (isalnum((unsigned char)tag[i])) tg[k++] = toupper((unsigned char)tag[i]);
 	tg[k] = '\0';
-	t = TS(F_DISPLAY, r.h * (k > 3 ? 0.2f : 0.26f), 0.02f, COL_WHITE);
-	UI_TextBox(Rect(r.x, r.y + r.h * 0.13f + 1, r.w, r.h * 0.6f), TS(F_DISPLAY, t.px, 0.02f, RGBA_TO_COLOR(0, 0, 0, 160)), HA_CENTER, VA_MIDDLE, tg);
-	UI_TextBox(Rect(r.x, r.y + r.h * 0.13f, r.w, r.h * 0.6f), t, HA_CENTER, VA_MIDDLE, tg);
+	t = TS(F_DISPLAY, r.w * (k > 2 ? 0.32f : 0.4f), 0.02f, COL_WHITE);
+	if (UI_TextWidth(t, tg) > r.w * 0.66f) t.px *= r.w * 0.66f / UI_TextWidth(t, tg);   // inside the trim
+	if (t.px < 9 && k > 1) {   // too small to read (the font has a floor): just its first letter
+		tg[1] = '\0';
+		t.px = r.w * 0.4f;
+	}
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, RGBA_TO_COLOR(0, 0, 0, 170)), HA_CENTER, VA_MIDDLE, tg);
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f, r.w, r.h * 0.4f), t, HA_CENTER, VA_MIDDLE, tg);
 }
 
 // Big countdown tiles: DD HH MM SS, each on dark glass, a label under it, the
