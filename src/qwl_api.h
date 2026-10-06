@@ -357,6 +357,7 @@ typedef struct {
 	qbool fixed;
 	qwl_up_side_t side[2];
 	char  event[64], stage[48];     // a tournament's name, its stage ("GROUP - ROUND 3")
+	char  division[32];             // ...its division ("DIVISION 1"), "" = none
 	char  casters[64];              // "Milton, bps" ("" = none announced)
 } qwl_up_t;
 typedef struct {

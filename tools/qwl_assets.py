@@ -883,11 +883,10 @@ def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
     return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
 
 
-# The angled plates the schedule's sides stand on: the slanted end of a plate
-# ('/' : the top runs on past the bottom), white for tinting, and the bright
-# rim along that slant with its light bleeding back into the plate. The right
-# side's are the same turned half round, so the two slants run parallel; a
-# broadcast tab ('\___/') takes the cap mirrored for its left end.
+# The slanted ends of a tab (the schedule rows' tab rising from their foot):
+# the end of a plate cut on a slant, white for tinting. slant_cap is the
+# shape ('/': the top runs on past the bottom); the tab's ends are it turned
+# half round and flipped top to bottom.
 SLANT_SIZE = (96, 256)
 
 def slant_cap(size=SLANT_SIZE):
@@ -895,21 +894,6 @@ def slant_cap(size=SLANT_SIZE):
     im = Image.new('RGBA', size, (255, 255, 255, 0))
     im.putalpha(poly_mask(size, [(0, 0), (w, 0), (0, h)]))
     return im
-
-def slant_edge(size=SLANT_SIZE):
-    w, h = size
-    im = Image.new('RGBA', size, (255, 255, 255, 0)); p = im.load()
-    for y in range(h):
-        edge = w - w * y / h
-        for x in range(w):
-            d = (edge - x) * h / (w * w + h * h) ** 0.5   # distance in from the slant
-            if d >= 0: p[x, y] = (255, 255, 255, int(255 * (0.55 * max(0.0, 1 - d / 14) ** 2.2)))
-    rim = Image.new('RGBA', size, (0, 0, 0, 0))
-    ImageDraw.Draw(rim).line([(w, 0), (0, h)], fill=(255, 255, 255, 255), width=3)
-    im = Image.alpha_composite(im, rim)
-    im.putalpha(ImageChops.multiply(im.getchannel('A'), poly_mask(size, [(0, 0), (w, 0), (0, h)])))
-    return im
-
 
 def hex_cell(size=(128, 128)):
     """One lit honeycomb cell: a filled flat-top hex with a soft glow round it."""
@@ -1898,11 +1882,8 @@ def manifest(st):
     m['flank-hex'] = flank_hex
     m['flank-hex-r'] = lambda: flank_hex().transpose(Image.FLIP_LEFT_RIGHT)
     m['hex-cell'] = hex_cell
-    m['slant-cap'] = slant_cap
-    m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)
-    m['slant-cap-f'] = lambda: slant_cap().transpose(Image.FLIP_LEFT_RIGHT)   # a tab's left end: '\'
-    m['slant-edge'] = slant_edge
-    m['slant-edge-r'] = lambda: slant_edge().transpose(Image.ROTATE_180)
+    m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
+    m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
     m['tourn/banner'] = lambda: tourn_banner(f'{st}/tournament-banner.webp')
     m['tourn/cover'] = lambda: tourn_card(f'{st}/tournament-cover.webp')

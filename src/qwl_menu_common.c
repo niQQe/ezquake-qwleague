@@ -444,10 +444,7 @@ void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int b
 	tg[k] = '\0';
 	t = TS(F_DISPLAY, r.w * (k > 2 ? 0.32f : 0.4f), 0.02f, COL_WHITE);
 	if (UI_TextWidth(t, tg) > r.w * 0.66f) t.px *= r.w * 0.66f / UI_TextWidth(t, tg);   // inside the trim
-	if (t.px < 9 && k > 1) {   // too small to read (the font has a floor): just its first letter
-		tg[1] = '\0';
-		t.px = r.w * 0.4f;
-	}
+	if (t.px < 9) return;   // too small to read (the font has a floor): the banner alone, its name is beside it
 	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, RGBA_TO_COLOR(0, 0, 0, 170)), HA_CENTER, VA_MIDDLE, tg);
 	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f, r.w, r.h * 0.4f), t, HA_CENTER, VA_MIDDLE, tg);
 }

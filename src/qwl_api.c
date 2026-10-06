@@ -2352,19 +2352,14 @@ static void Parse_Upcoming(json_t *r, void *out)
 		}
 		if (o->kind != QWL_UP_PRAC) {
 			json_t *tn = json_object_get(e, "tournament");
-			char stage[16] = "", div[32] = "";
+			char stage[16] = "";
 			int round = JInt(e, "round");
 			CopyStr(tn, "name", o->event, sizeof(o->event));
 			CopyStr(e, "stage", stage, sizeof(stage));
-			CopyStr(e, "division", div, sizeof(div));
+			CopyStr(e, "division", o->division, sizeof(o->division));
 			if (o->kind == QWL_UP_DRAFT) strlcpy(o->stage, "DRAFT CEREMONY", sizeof(o->stage));
 			else if (!strcmp(stage, "playoff")) snprintf(o->stage, sizeof(o->stage), round > 0 ? "PLAYOFFS - ROUND %d" : "PLAYOFFS", round);
 			else if (stage[0]) snprintf(o->stage, sizeof(o->stage), round > 0 ? "GROUP - ROUND %d" : "GROUP STAGE", round);
-			if (div[0] && o->stage[0]) {
-				char tmp[48];
-				snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
-				strlcpy(o->stage, tmp, sizeof(o->stage));
-			}
 			json_array_foreach(json_object_get(e, "casters"), j, c) {
 				const char *nm = json_string_value(json_object_get(c, "username"));
 				if (!nm) continue;
