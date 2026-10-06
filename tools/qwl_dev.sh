@@ -50,7 +50,7 @@ step_install() {
 	cp "$EXE" "$GAME/ezquake-qwleague.exe" && echo "installed $(date +%H:%M)"
 }
 HOT_DIR=build-mingw64-x64-cross
-UI_SRC="src/menu_qwleague.c src/qwl_menu.h src/qwl_menu_common.c src/qwl_menu_shell.c src/qwl_page_signin.c src/qwl_page_home.c src/qwl_page_play.c src/qwl_page_ladder.c src/qwl_page_shop.c src/qwl_page_profile.c src/qwl_page_clips.c src/qwl_page_match.c src/qwl_page_clans.c src/qwl_page_replay.c src/qwl_page_tourn.c src/qwl_page_recent.c src/qwl_page_active.c src/qwl_page_settings.c src/qwl_ui.c src/qwl_widgets.c src/qwl_ui.h src/qwl_host.h src/qwl_api.h src/menu_qwleague.h src/qwl_anims.h src/qwl_avatars.h src/qwl_theme.h src/menu_qwleague_font.h"
+UI_SRC="src/menu_qwleague.c src/qwl_menu.h src/qwl_menu_common.c src/qwl_menu_shell.c src/qwl_page_signin.c src/qwl_page_home.c src/qwl_page_play.c src/qwl_page_ladder.c src/qwl_page_shop.c src/qwl_page_profile.c src/qwl_page_clips.c src/qwl_page_match.c src/qwl_page_clans.c src/qwl_page_replay.c src/qwl_page_tourn.c src/qwl_page_recent.c src/qwl_page_active.c src/qwl_page_schedule.c src/qwl_page_settings.c src/qwl_ui.c src/qwl_widgets.c src/qwl_ui.h src/qwl_host.h src/qwl_api.h src/menu_qwleague.h src/qwl_anims.h src/qwl_avatars.h src/qwl_theme.h src/menu_qwleague_font.h"
 MIRROR="${QWL_HOT_MIRROR:-$HOME/.cache/qwl-hot}"
 # The DLL's compiles and link run on a Linux-side mirror of the sources:
 # through ninja, or reading headers over the /mnt/d mount, a rebuild takes

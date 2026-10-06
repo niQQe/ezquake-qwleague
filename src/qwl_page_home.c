@@ -349,7 +349,8 @@ static void Draw_ShopRow(qwl_rect_t r)
 
 // ---------------------------------------------------------------------------
 // UPCOMING (right column of HOME): tournaments, then scheduled matches.
-// MOCK: these tables stand in for /api/tournaments and the schedule feed.
+// MOCK: the tournaments table stands in for /api/tournaments; the matches
+// are the schedule's own (Up_Ahead, qwl_page_schedule.c).
 // Times are offsets from "now" so the column always looks current.
 
 #define UP_CUP3 99999   // sentinel start: the fixed QWL Cup #3 date
@@ -365,22 +366,6 @@ static const qwl_up_tourney_t up_tourneys[] = {
 	{ "DUEL MASTERS WEEKLY", "1ON1  -  SINGLE ELIM", "tile-1on1",               -35,                  32, 32 },
 };
 
-typedef struct {
-	const char *a_tag, *a_name, *b_tag, *b_name;
-	unsigned a_hex, b_hex;
-	const char *mode;
-	int start_min;            // minutes from now (negative = live)
-	int a_score, b_score;     // shown when live
-} qwl_up_match_t;
-
-static const qwl_up_match_t up_matches[] = {
-	{ "EW", "Ember Wolves", "NS", "Night Shift",  0xff5a3c, 0x5c8cff, "4ON4  -  CUP #2 FINAL", -14, 112, 98 },
-	{ "IS", "Iron Saints",  "VR", "Void Runners", 0xc8cbd0, 0xa855f7, "2ON2",                 95,   0, 0 },
-	{ "RS", "Red Static",   "QS", "Quad Squad",   0xee1133, 0x34d977, "4ON4  -  CLAN WAR",     260,  0, 0 },
-	{ "GH", "Grave Hounds", "AX", "Axe Club",     0x58e5d4, 0xc1763d, "4ON4  -  CUP #3",       26 * 60 + 40, 0, 0 },
-	{ "LB", "Lava Bros",    "FH", "Frag Harbour", 0xf5b400, 0x5c8cff, "2ON2",                 50 * 60 + 15, 0, 0 },
-	{ "DM", "Deathmatch Co","RJ", "Rocket Jumpers",0xa855f7, 0xff3b1f, "4ON4  -  CUP #3",       74 * 60 + 30, 0, 0 },
-};
 
 // "LIVE", "IN 1H 35M", "TODAY 20:00", "TOMORROW 20:00", "SAT 11  -  19:00"
 static const char *UpWhen(int start_min)
@@ -404,11 +389,11 @@ static const char *UpWhen(int start_min)
 }
 
 // A clan badge: tinted disc, ring, tag letters.
-static void Draw_TeamBadge(float cx, float cy, float r, const char *tag, unsigned hex)
+static void Draw_TeamBadge(float cx, float cy, float r, const char *tag, color_t c)
 {
 	UI_Circle(cx, cy, r, QWL_RGB(0x16161c, 255));
-	UI_Ring(cx, cy, r, 1.8f, QWL_RGB(hex, 230));
-	UI_TextBox(Rect(cx - r, cy - r, 2 * r, 2 * r), THead(r * 0.82f, QWL_RGB(hex, 255)), HA_CENTER, VA_MIDDLE, tag);
+	UI_Ring(cx, cy, r, 1.8f, c);
+	UI_TextBox(Rect(cx - r, cy - r, 2 * r, 2 * r), THead(r * 0.82f, c), HA_CENTER, VA_MIDDLE, tag);
 }
 
 static void Draw_LivePill(float x, float y)
@@ -452,11 +437,14 @@ static void Draw_UpTourney(qwl_rect_t box, const qwl_up_tourney_t *t, int id)
 	UI_Region(id, box);
 }
 
-static void Draw_UpMatch(qwl_rect_t row, const qwl_up_match_t *m, int id)
+// A game from the schedule: when (LIVE / IN 2H / TUE 06  20:00) and what it
+// is along the top, the two sides facing off under it.
+static void Draw_UpGame(qwl_rect_t row, const qwl_up_t *m, int id)
 {
-	qbool hot = (UI_Hover() == id), live = m->start_min <= 0;
-	qwl_text_t nm = TBody(12, COL_FG), when = TLabel(8, COL_FG_2), mode = TLabel(8, COL_FG_DIM);
+	qbool hot = (UI_Hover() == id), live = m->status == QWL_UP_LIVE;
+	qwl_text_t nm = TBody(12, COL_FG), when = TLabel(8, COL_FG_2), what = TLabel(8, m->kind == QWL_UP_PRAC ? COL_FG_DIM : COL_GOLD);
 	float cy, half = row.w / 2;
+	int s;
 
 	if (live) {
 		UI_NineSlice(RInsetXY(row, -10, 0), 10, "rr-accent-dim", 0.9f);
@@ -466,20 +454,23 @@ static void Draw_UpMatch(qwl_rect_t row, const qwl_up_match_t *m, int id)
 		UI_NineSlice(RInsetXY(row, -10, 0), 10, "rr-surface-3", 0.7f);
 	}
 
-	// top line: when / mode
-	when.track = mode.track = 0.2f;
+	when.track = what.track = 0.2f;
 	if (live) Draw_LivePill(row.x, row.y + 7);
-	else UI_TextBox(Rect(row.x, row.y + 7, 0, 16), when, HA_LEFT, VA_MIDDLE, UpWhen(m->start_min));
-	UI_TextBox(Rect(row.x, row.y + 7, row.w, 16), mode, HA_RIGHT, VA_MIDDLE, m->mode);
+	else UI_TextBox(Rect(row.x, row.y + 7, 0, 16), when, HA_LEFT, VA_MIDDLE,
+	                m->when - (double)time(NULL) < 6 * 3600 ? Up_Until(m->when) : FmtDate(m->when, "%a %d  %H:%M"));
+	UI_TextFit(row.x + row.w - min(UI_TextWidth(what, m->kind == QWL_UP_PRAC ? va("%s PRACTICE", m->mode) : m->event), half), row.y + 7 + 8 - UI_CapHeight(what) / 2,
+	           what, half, m->kind == QWL_UP_PRAC ? va("%s PRACTICE", m->mode) : m->event);
 
-	// teams: badge name  [score | VS]  name badge
+	// the sides: badge name  VS  name badge
 	cy = row.y + row.h - 19;
-	Draw_TeamBadge(row.x + 12, cy, 12, m->a_tag, m->a_hex);
-	UI_TextFit(row.x + 30, cy - UI_CapHeight(nm) / 2, nm, half - 60, m->a_name);
-	if (live) UI_TextBox(Rect(row.x + half - 32, cy - 8, 64, 16), THead(16, COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d : %d", m->a_score, m->b_score));
-	else UI_TextBox(Rect(row.x + half - 20, cy - 8, 40, 16), TLabel(9, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "VS");
-	UI_TextBox(Rect(row.x + half + 30, cy - 8, half - 60, 16), nm, HA_RIGHT, VA_MIDDLE, m->b_name);
-	Draw_TeamBadge(row.x + row.w - 12, cy, 12, m->b_tag, m->b_hex);
+	for (s = 0; s < 2; s++) {
+		const qwl_up_side_t *d = &m->side[s];
+		char ini[2] = { d->name[0] ? (char)toupper((unsigned char)d->name[0]) : '?', 0 };
+		Draw_TeamBadge(s ? row.x + row.w - 12 : row.x + 12, cy, 12, d->tag[0] ? QwPlain(d->tag) : ini, Up_Bright(m, s));
+	}
+	UI_TextFit(row.x + 30, cy - UI_CapHeight(nm) / 2, nm, half - 60, m->side[0].name);
+	UI_TextBox(Rect(row.x + half - 20, cy - 8, 40, 16), TLabel(9, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "VS");
+	UI_TextBox(Rect(row.x + half + 30, cy - 8, half - 60, 16), nm, HA_RIGHT, VA_MIDDLE, m->side[1].name);
 	UI_Region(id, RInsetXY(row, -10, 0));
 }
 
@@ -487,7 +478,8 @@ static void Draw_Upcoming(qwl_rect_t r)
 {
 	qwl_rect_t head = RCutTop(&r, 22, 20), in;
 	qwl_text_t sub = TLabel(9, COL_FG_DIM);
-	int i, nt = (int)(sizeof(up_tourneys) / sizeof(up_tourneys[0])), nm = (int)(sizeof(up_matches) / sizeof(up_matches[0]));
+	qwl_up_t games[7];
+	int i, nt = (int)(sizeof(up_tourneys) / sizeof(up_tourneys[0])), nm = Up_Ahead(games, 7);
 
 	Draw_SectionHead(head, "UPCOMING", "SCHEDULE", HIT_UPC_ALL);
 	UI_Panel(r, PANEL_RAISED);
@@ -500,10 +492,11 @@ static void Draw_Upcoming(qwl_rect_t r)
 	}
 	in.y += 12; in.h -= 12;
 	UI_TextBox(RCutTop(&in, 12, 10), sub, HA_LEFT, VA_MIDDLE, "MATCHES");
+	if (!nm) UI_TextBox(RCutTop(&in, 40, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "Nothing booked yet.");
 	for (i = 0; i < nm && in.h >= 62; i++) {
 		qwl_rect_t row = RInsetXY(RCutTop(&in, 62, 6), 10, 0);
-		Draw_UpMatch(row, &up_matches[i], HIT_UPC_M0 + i);
-		if (i > 0 || up_matches[0].start_min > 0) UI_Fill(Rect(row.x, row.y - 3, row.w, 1), QWL_RGB(QWL_HEX_BORDER, i ? 130 : 0));
+		Draw_UpGame(row, &games[i], HIT_UPC_M0 + i);
+		if (i > 0) UI_Fill(Rect(row.x, row.y - 3, row.w, 1), QWL_RGB(QWL_HEX_BORDER, 130));
 	}
 }
 
@@ -542,7 +535,7 @@ static qbool Home_Click(int id)
 	else if (id == HIT_CTA_PLAY) { Page_Go(TAB_PLAY); S_LocalSound("misc/menu2.wav"); }
 	else if (id == HIT_SHOP_ALL || (id >= HIT_SHOPTILE0 && id <= HIT_SHOPTILE3)) { Page_Go(TAB_SHOP); S_LocalSound("misc/menu1.wav"); }
 	else if (id == HIT_UPC_T0 || id == HIT_UPC_T1) { QWL_API_OpenSite("/tournaments"); S_LocalSound("misc/menu1.wav"); }
-	else if (id == HIT_UPC_ALL || (id >= HIT_UPC_M0 && id <= HIT_UPC_M6)) { QWL_API_OpenSite("/schedule"); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_UPC_ALL || (id >= HIT_UPC_M0 && id <= HIT_UPC_M6)) { Page_Go(TAB_SCHEDULE); S_LocalSound("misc/menu1.wav"); }   // the schedule, here
 	else return false;
 	return true;
 }

@@ -14,8 +14,8 @@ typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
 // wing runs out of room too.
 static const qwl_nav_t nav_items[] = {
 	{ "PROFILE", "PROFILE", TAB_PROFILE }, { "LADDER", "LADDER", TAB_LADDER }, { "SHOP", "SHOP", TAB_SHOP },
-	{ "CLANS", "CLANS", TAB_CLANS }, { "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "RECENT GAMES", "RECENT", TAB_RECENT },
-	{ "CLIPS", "CLIPS", TAB_CLIPS }, { "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
+	{ "CLANS", "CLANS", TAB_CLANS }, { "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
+	{ "RECENT GAMES", "RECENT", TAB_RECENT }, { "SCHEDULED GAMES", "SCHEDULE", TAB_SCHEDULE }, { "CLIPS", "CLIPS", TAB_CLIPS },
 };
 #define NAV_GAP 34
 

@@ -11,7 +11,7 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 #include "qwl_menu.h"
 #include "vid.h"
 
-const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE" };
+const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE" };
 
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
@@ -54,8 +54,9 @@ static int PageOrder(qwl_tab_t t)
 		case TAB_RECENT:  return 6;
 		case TAB_CLIPS:   return 7;
 		case TAB_ACTIVE:  return 8;
-		case TAB_SETTINGS: return 9;   // the cog, far right
-		case TAB_MATCH:   return 10;
+		case TAB_SCHEDULE: return 9;
+		case TAB_SETTINGS: return 10;  // the cog, far right
+		case TAB_MATCH:   return 11;
 		default:          return 4;   // PLAY, centre of the bar
 	}
 }
@@ -65,7 +66,7 @@ static int PageOrder(qwl_tab_t t)
 static const qwl_page_t *const pages[TAB_COUNT] = {
 	[TAB_PLAY] = &page_play, [TAB_LADDER] = &page_ladder, [TAB_SHOP] = &page_shop, [TAB_PROFILE] = &page_profile,
 	[TAB_HOME] = &page_home, [TAB_CLANS] = &page_clans, [TAB_CLIPS] = &page_clips, [TAB_SETTINGS] = &page_settings,
-	[TAB_MATCH] = &page_match, [TAB_TOURN] = &page_tourn, [TAB_RECENT] = &page_recent, [TAB_ACTIVE] = &page_active,
+	[TAB_MATCH] = &page_match, [TAB_TOURN] = &page_tourn, [TAB_RECENT] = &page_recent, [TAB_ACTIVE] = &page_active, [TAB_SCHEDULE] = &page_schedule,
 };
 
 static const qwl_page_t *Page(int t)
@@ -173,6 +174,8 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_mock_feed 1; qwl_tab recent",   "qwl_recent" },
 	{ "qwl_scroll 600",                    "qwl_recent_scrolled" },
 	{ "qwl_mock_live 1; qwl_tab active",   "qwl_active" },
+	{ "qwl_mock_schedule 1; qwl_tab schedule", "qwl_schedule" },
+	{ "qwl_scroll 500",                    "qwl_schedule_scrolled" },
 	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
 	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },
 	{ "qwl_tour qwleague-season-2 2",      "qwl_tour_fixtures" },

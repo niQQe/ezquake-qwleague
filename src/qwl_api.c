@@ -2277,6 +2277,87 @@ void QWL_API_ActiveGames(qwl_lives_t *out)
 	KCache_Get(&kc_lives, "live", "/api/active-games", out);
 }
 
+// ---- scheduled games
+
+static void Parse_UpSide(json_t *s, qwl_up_side_t *o)
+{
+	json_t *c = json_object_get(s, "clan"), *p = json_object_get(s, "player"), *v;
+	o->topcolor = -1;
+	if (json_is_object(c)) {
+		CopyStr(c, "name", o->name, sizeof(o->name));
+		CopyStr(c, "team", o->tag, sizeof(o->tag));
+		v = json_object_get(c, "topcolor");
+		o->topcolor = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+	}
+	else if (json_is_object(p)) CopyStr(p, "username", o->name, sizeof(o->name));
+	v = json_object_get(s, "seed");
+	o->seed = json_is_integer(v) ? (int)json_integer_value(v) : 0;
+}
+
+static void Parse_Upcoming(json_t *r, void *out)
+{
+	qwl_upcoming_t *U = (qwl_upcoming_t *)out;
+	json_t *e, *c;
+	size_t i, j;
+	json_array_foreach(json_object_get(r, "items"), i, e) {
+		qwl_up_t *o;
+		char kind[16] = "", st[16] = "", fmt[16] = "";
+		if (U->count >= QWL_UP_MAX) break;
+		o = &U->items[U->count++];
+		CopyStr(e, "type", kind, sizeof(kind));
+		CopyStr(e, "status", st, sizeof(st));
+		CopyStr(e, "series_format", fmt, sizeof(fmt));
+		o->kind = !strcmp(kind, "official") ? QWL_UP_OFFICIAL : !strcmp(kind, "draft") ? QWL_UP_DRAFT : QWL_UP_PRAC;
+		o->status = !strcmp(st, "live") ? QWL_UP_LIVE : !strcmp(st, "finished") ? QWL_UP_PLAYED : QWL_UP_AHEAD;
+		o->when = json_number_value(json_object_get(e, "scheduled_at"));
+		CopyStr(e, "mode", o->mode, sizeof(o->mode));
+		CopyStr(e, "region", o->region, sizeof(o->region));
+		o->bestof = JInt(e, "bestof");
+		o->fixed = !strcmp(fmt, "fixed");
+		if (o->kind == QWL_UP_DRAFT) {
+			// a draft ceremony: its captains stand in for the sides
+			json_array_foreach(json_object_get(e, "captains"), j, c) {
+				if (j >= 2) break;
+				CopyStr(c, "username", o->side[j].name, sizeof(o->side[j].name));
+				o->side[j].topcolor = -1;
+			}
+		}
+		else {
+			Parse_UpSide(json_object_get(e, "side1"), &o->side[0]);
+			Parse_UpSide(json_object_get(e, "side2"), &o->side[1]);
+		}
+		if (o->kind != QWL_UP_PRAC) {
+			json_t *tn = json_object_get(e, "tournament");
+			char stage[16] = "", div[32] = "";
+			int round = JInt(e, "round");
+			CopyStr(tn, "name", o->event, sizeof(o->event));
+			CopyStr(e, "stage", stage, sizeof(stage));
+			CopyStr(e, "division", div, sizeof(div));
+			if (o->kind == QWL_UP_DRAFT) strlcpy(o->stage, "DRAFT CEREMONY", sizeof(o->stage));
+			else if (!strcmp(stage, "playoff")) snprintf(o->stage, sizeof(o->stage), round > 0 ? "PLAYOFFS - ROUND %d" : "PLAYOFFS", round);
+			else if (stage[0]) snprintf(o->stage, sizeof(o->stage), round > 0 ? "GROUP - ROUND %d" : "GROUP STAGE", round);
+			if (div[0] && o->stage[0]) {
+				char tmp[48];
+				snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
+				strlcpy(o->stage, tmp, sizeof(o->stage));
+			}
+			json_array_foreach(json_object_get(e, "casters"), j, c) {
+				const char *nm = json_string_value(json_object_get(c, "username"));
+				if (!nm) continue;
+				if (o->casters[0]) strlcat(o->casters, ", ", sizeof(o->casters));
+				strlcat(o->casters, nm, sizeof(o->casters));
+			}
+		}
+	}
+}
+
+static kcache_t kc_upcoming = KCACHE_LIVE(qwl_upcoming_t, Parse_Upcoming, 30);
+
+void QWL_API_Upcoming(qwl_upcoming_t *out)
+{
+	KCache_Get(&kc_upcoming, "all", "/api/upcoming", out);
+}
+
 // ---- match report
 
 static int ItemTook(json_t *items, const char *a, const char *b)

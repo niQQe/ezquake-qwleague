@@ -339,6 +339,36 @@ typedef struct {
 } qwl_lives_t;
 void QWL_API_ActiveGames(qwl_lives_t *out);
 
+// Scheduled games: GET /api/upcoming — every clan practice and tournament
+// game ahead (and those just past kickoff), soonest first.
+#define QWL_UP_MAX 24
+enum { QWL_UP_PRAC, QWL_UP_OFFICIAL, QWL_UP_DRAFT };
+enum { QWL_UP_AHEAD, QWL_UP_LIVE, QWL_UP_PLAYED };
+typedef struct {
+	char  name[40], tag[16];        // a clan's name and tag, or a player's name ("" tag)
+	int   topcolor;                 // -1 = none
+	int   seed;                     // a tournament seed, 0 = none
+} qwl_up_side_t;
+typedef struct {
+	int   kind, status;             // QWL_UP_*
+	double when;                    // kickoff, unix
+	char  mode[16], region[8];
+	int   bestof;
+	qbool fixed;
+	qwl_up_side_t side[2];
+	char  event[64], stage[48];     // a tournament's name, its stage ("GROUP - ROUND 3")
+	char  casters[64];              // "Milton, bps" ("" = none announced)
+} qwl_up_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_up_t items[QWL_UP_MAX];
+	char  error[96];
+} qwl_upcoming_t;
+void QWL_API_Upcoming(qwl_upcoming_t *out);
+
 // A match report: GET /api/matches/<id> — the series (or the single map of a
 // legacy match), every map's scoreboard from the KTX report, the awards.
 #define QWL_MR_MAPS    5
