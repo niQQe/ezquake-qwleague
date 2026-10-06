@@ -168,7 +168,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_clan 0",                        "qwl_clan" },
 	{ "qwl_tab clips",                     "qwl_clips" },
 	{ "qwl_tab tournaments",               "qwl_tournaments" },
-	{ "qwl_tab recent",                    "qwl_recent" },
+	{ "qwl_mock_feed 1; qwl_tab recent",   "qwl_recent" },
 	{ "qwl_scroll 600",                    "qwl_recent_scrolled" },
 	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
 	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },

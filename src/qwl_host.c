@@ -28,6 +28,7 @@ static const char *commands[] = {
 	"qwl_clan",       // qwl_clan <n> - open the directory's n-th clan (dev)
 	"qwl_profile",    // qwl_profile [name [tab]] - open a profile (dev)
 	"qwl_scroll",     // qwl_scroll <units> - jump the page's scroll (dev: screenshots of a scrolled page)
+	"qwl_mock_feed",  // qwl_mock_feed [0|1] - example matches atop RECENT GAMES (dev: every format on screen)
 };
 
 static void Command_f(void)
