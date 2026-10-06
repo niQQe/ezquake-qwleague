@@ -55,7 +55,7 @@ static qbool Ac_Kits(const qwl_live_t *g)
 static color_t Ac_Bright(const qwl_live_t *g, int team)
 {
 	if (team < 1 || team > 2) return QWL_RGB(ac_side_bright[0], 255);
-	if (Ac_Kits(g)) return g->clan[team - 1].topcolor == 16 ? QWL_RGB(0x8a8a8a, 255) : QwBright(g->clan[team - 1].topcolor, 255);
+	if (Ac_Kits(g)) return QwLight(g->clan[team - 1].topcolor, 255);
 	return QWL_RGB(ac_side_bright[team], 255);
 }
 
@@ -361,26 +361,31 @@ static int Ac_Mock(qwl_live_t *out, int cap)
 
 // The games on now as the page shows them: what came back, the examples on
 // top when they're on (SCHEDULED GAMES reads them too, for its live banner).
-void Live_Games(qwl_lives_t *out)
+// Rebuilt only when the snapshot changes — or every frame with the examples
+// in, their frags drifting (dev).
+const qwl_lives_t *Live_Games(void)
 {
-	static qwl_lives_t snap;
+	static qwl_lives_t snap, all;
+	static int gen = -1;
+	static qbool mocked;
 	int n;
 	QWL_API_ActiveGames(&snap);
-	*out = snap;
-	if (!ac_mock || snap.state != QWL_LADDER_READY) return;
-	n = Ac_Mock(out->items, QWL_LIVE_MAX);
-	memcpy(out->items + n, snap.items, (QWL_LIVE_MAX - n) * sizeof(snap.items[0]));
-	out->count = min(QWL_LIVE_MAX, snap.count + n);
+	if (snap.gen == gen && ac_mock == mocked && !ac_mock) return &all;
+	gen = snap.gen; mocked = ac_mock;
+	all = snap;
+	if (!ac_mock || snap.state != QWL_LADDER_READY) return &all;
+	n = Ac_Mock(all.items, QWL_LIVE_MAX);
+	memcpy(all.items + n, snap.items, (QWL_LIVE_MAX - n) * sizeof(snap.items[0]));
+	all.count = min(QWL_LIVE_MAX, snap.count + n);
+	return &all;
 }
 
 static void Draw_Active(float dt)
 {
-	static qwl_lives_t shown;
-	qwl_lives_t *L = &shown;
+	const qwl_lives_t *L = Live_Games();
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
 	int i;
 
-	Live_Games(L);
 	UI_ScrollStep(&ac_scroll, dt);
 	y0 = BAR_H + WP(30) - ac_scroll.pos;
 	ac_name_n = 0;

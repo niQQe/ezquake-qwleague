@@ -80,7 +80,7 @@ static qbool Rc_Kits(const qwl_feed_item_t *m)
 static color_t Rc_Bright(const qwl_feed_item_t *m, int team)
 {
 	if (team < 1 || team > 2) return QWL_RGB(rc_side_bright[0], 255);
-	if (Rc_Kits(m)) return m->clan[team - 1].topcolor == 16 ? QWL_RGB(0x8a8a8a, 255) : QwBright(m->clan[team - 1].topcolor, 255);
+	if (Rc_Kits(m)) return QwLight(m->clan[team - 1].topcolor, 255);
 	return QWL_RGB(rc_side_bright[team], 255);
 }
 

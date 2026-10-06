@@ -144,9 +144,10 @@ int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on 
 color_t Up_Bright(const qwl_up_t *m, int side);          // a side's light: its kit, else red / blue
 color_t Up_Fill(const qwl_up_t *m, int side);            // a side's swatch
 const char *Up_Until(double when);                       // "IN 2H 14M"
-void  Live_Games(qwl_lives_t *out);                      // the games on now (ACTIVE GAMES), examples and all
+const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SCHEDULE, QWL_COUNT_SETS };   // countdowns that roll apart
+#define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
 void  Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow);   // fitted 2:3 into r
 void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float th);
 
@@ -327,6 +328,7 @@ void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, fl
 const char *FmtK(int n);
 color_t QwBright(int c, int a);
 color_t QwSwatch(int c, int a);
+color_t QwLight(int c, int a);   // a side's light: QwBright, 16 lifted to a lit grey
 const char *QwPlain(const char *raw);
 const char *CountryName(const char *cc);
 

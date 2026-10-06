@@ -379,6 +379,9 @@ static const unsigned qw_bright[17] = { 0xb8b8b8, 0xb8833c, 0x7e7eb8, 0xb8b817, 
                                         0xb8748e, 0xb8637a, 0xb8967a, 0x81b897, 0xb8940a, 0x4444b8, 0xb8330f, 0xb80000, 0x6a6a74 };
 color_t QwBright(int c, int a) { return QWL_RGB(qw_bright[bound(0, c, 16)], a); }
 color_t QwSwatch(int c, int a) { return QWL_RGB(qw_swatch[bound(0, c, 16)], a); }
+// A kit colour as a side's light: QwBright, but 16 (no colour) a grey that
+// still reads as lit.
+color_t QwLight(int c, int a) { return c == 16 ? QWL_RGB(0x8a8a8a, a) : QwBright(c, a); }
 // A team tag in QW text (colour brackets, numbers, the red half of the
 // charset, UTF-8 escapes of it) as plain ASCII for our fonts.
 const char *QwPlain(const char *raw)
@@ -424,7 +427,7 @@ void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int b
 	qwl_text_t t;
 	char tg[8];
 	int i, k = 0;
-	float bw = min(r.w, r.h * 2 / 3);
+	float bw = min(r.w, r.h * QWL_BANNER_ASPECT);
 	r = Rect(r.x + (r.w - bw) / 2, r.y + (r.h - bw * 1.5f) / 2, bw, bw * 1.5f);
 	for (n = name; *n; n++) h = h * 31 + (unsigned char)*n;
 	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.6f), "glow-white", QwBright(top, 255), glow);
@@ -434,7 +437,7 @@ void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int b
 	UI_PicTint(r, va("banner/pat%u", h % 4), QwBright(bottom, 255), 0.75f);
 	UI_Pic(r, "banner/folds", 0.9f);
 	UI_PicTint(r, "banner/sheen", COL_WHITE, 0.22f);
-	UI_PicTint(r, "banner/trim", RGBA_TO_COLOR(0xf2, 0xc8, 0x7a, 255), 0.95f);
+	UI_PicTint(r, "banner/trim", COL_GILT, 0.95f);
 	// the tag: the clan's own (colour codes stripped), else its initials
 	tag = QwPlain(tag && tag[0] ? tag : name);
 	for (i = 0; tag[i] && k < 4; i++) if (isalnum((unsigned char)tag[i])) tg[k++] = toupper((unsigned char)tag[i]);

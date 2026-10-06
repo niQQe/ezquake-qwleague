@@ -50,7 +50,7 @@ static qbool Sc_Kits(const qwl_up_t *m)
 
 color_t Up_Bright(const qwl_up_t *m, int s)
 {
-	if (Sc_Kits(m)) return m->side[s].topcolor == 16 ? QWL_RGB(0x8a8a8a, 255) : QwBright(m->side[s].topcolor, 255);
+	if (Sc_Kits(m)) return QwLight(m->side[s].topcolor, 255);
 	return QWL_RGB(sc_side_bright[s], 255);
 }
 
@@ -86,7 +86,7 @@ static color_t Sc_Second(const qwl_up_t *m, int s)
 {
 	int b = m->side[s].bottomcolor;
 	if (!Sc_Kits(m) || b < 0 || b == m->side[s].topcolor) return Up_Bright(m, s);
-	return b == 16 ? QWL_RGB(0x8a8a8a, 255) : QwBright(b, 255);
+	return QwLight(b, 255);
 }
 
 // A side's plate, `pw` wide: from r's outer edge (rounded with it, `rad`) in
@@ -145,7 +145,7 @@ static void Sc_Side(qwl_rect_t r, int s, float pw, const qwl_up_t *m, float ch, 
 	const qwl_up_side_t *d = &m->side[s];
 	const char *name = d->name[0] ? d->name : "TBD";
 	qwl_text_t nt = THead(px, COL_WHITE), sd = TLabel(px * 0.36f, QWL_RGB(0xffffff, 180));
-	float cwid = ch * 2 / 3, sx = Sc_SlantMid(r, s, pw), cy = r.y + r.h / 2;
+	float cwid = ch * QWL_BANNER_ASPECT, sx = Sc_SlantMid(r, s, pw), cy = r.y + r.h / 2;
 	float crx = s == 0 ? sx - cwid - px * 0.25f : sx + px * 0.25f, gap = px * 0.6f, room, nw, ny;
 	nt.track = 0.04f; sd.track = 0.3f;
 	room = s == 0 ? crx - gap - (r.x + px) : r.x + r.w - px - (crx + cwid + gap);
@@ -231,11 +231,10 @@ static time_t Sc_DayNoon(int i)
 // players, either way round); *swap when its sides run the other way.
 static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
 {
-	static qwl_lives_t L;
+	const qwl_lives_t *L = Live_Games();
 	int i, t;
-	Live_Games(&L);
-	for (i = 0; i < L.count; i++) {
-		const qwl_live_t *g = &L.items[i];
+	for (i = 0; i < L->count; i++) {
+		const qwl_live_t *g = &L->items[i];
 		char nm[2][40] = { "", "" };
 		if (g->clans) for (t = 0; t < 2; t++) strlcpy(nm[t], QwPlain(g->clan[t].name), sizeof(nm[t]));
 		else for (t = 0; t < g->player_count; t++) if (g->players[t].team == 1 || g->players[t].team == 2) strlcpy(nm[g->players[t].team - 1], g->players[t].username, sizeof(nm[0]));
@@ -247,6 +246,7 @@ static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
 }
 
 static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
+static int  sc_hero_day;    // the banner's game's day on the strip
 
 // On now: the series score big, a pip a map (won in the winner's colour, the
 // one being played breathing), what's being played, and WATCH LIVE. Without
@@ -314,14 +314,14 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 	UI_NineSlice(r, WP(16), "rr-surface-grad", 1.0f);
 	if (shot && UI_PicExists(shot)) {
 		UI_PicRounded(r, shot, 16.0f / 9.0f, WP(16), 1.0f);
-		UI_NineSliceTint(r, WP(16), "rr-white", RGBA_TO_COLOR(6, 6, 10, 255), 0.5f);
+		UI_NineSliceTint(r, WP(16), "rr-white", COL_SCRIM, 0.5f);
 	}
 	else if (tourn) {
 		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(16), 0.8f);
-		UI_NineSliceTint(r, WP(16), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.4f);
+		UI_NineSliceTint(r, WP(16), "rr-white", COL_SCRIM_WARM, 0.4f);
 	}
 	UI_ClipBegin(RInset(r, 1));
-	UI_PicTint(Rect(cx - WP(300), r.y - WP(40), WP(600), r.h + WP(80)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.65f);
+	UI_PicTint(Rect(cx - WP(300), r.y - WP(40), WP(600), r.h + WP(80)), "glow-white", COL_BLACK, 0.65f);
 	if (live) UI_PicTint(Rect(cx - WP(240), r.y - WP(120), WP(480), WP(260)), "glow-white", COL_ACCENT, 0.22f + 0.1f * pulse);
 	else if (tourn) UI_PicTint(Rect(cx - WP(260), r.y + r.h * 0.45f, WP(520), r.h), "glow-white", COL_GOLD, 0.22f);
 	UI_ClipEnd();
@@ -341,7 +341,7 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 			UI_TextBox(Rect(cx - tw / 2 + WP(20), r.y + 1, tw, th), tt, HA_LEFT, VA_MIDDLE, lab);
 		}
 		else {
-			Sc_Tab(cx, r.y + 1, w, th, RGBA_TO_COLOR(10, 10, 14, 255), 0.85f);
+			Sc_Tab(cx, r.y + 1, w, th, COL_SCRIM, 0.85f);
 			tt.color = tourn ? COL_GOLD : COL_ACCENT_HOT;
 			UI_TextBox(Rect(cx - w / 2, r.y + 1, w, th), tt, HA_CENTER, VA_MIDDLE, lab);
 		}
@@ -433,7 +433,7 @@ static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 	UI_NineSlice(r, WP(12), "rr-ink", 1.0f);
 	if (tourn) {
 		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(12), 0.75f);
-		UI_NineSliceTint(r, WP(12), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.45f);
+		UI_NineSliceTint(r, WP(12), "rr-white", COL_SCRIM_WARM, 0.45f);
 		UI_ClipBegin(RInset(r, 1));
 		UI_PicTint(Rect(cx - WP(220), r.y + r.h * 0.35f, WP(440), r.h * 1.3f), "glow-white", COL_GOLD, 0.2f + 0.1f * kh);
 		UI_ClipEnd();
@@ -445,6 +445,7 @@ static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 	{
 		qwl_text_t tm = THead(WP(38), played ? COL_FG_2 : COL_WHITE), un = TLabel(WP(10), tourn ? COL_GOLD : COL_FG);
 		qwl_text_t fn = TLabel(WP(8.5f), COL_FG_DIM);
+		const char *fine = Sc_Fine(m);
 		float y = r.y + WP(16);
 		tm.track = 0.04f; un.track = 0.3f; fn.track = 0.22f;
 		Sc_Kicker(cx, y, mw, m, WP(10));
@@ -461,9 +462,9 @@ static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 			if (m->when < (double)Sc_DayNoon(0) - 12 * 3600) st = va("%s  -  %s", st, UI_Upper(FmtDate(m->when, "%a %b %d")));   // left over from an earlier day
 			UI_TextBox(Rect(cx - mw / 2, y + WP(56), mw, 0), un, HA_CENTER, VA_TOP, st);
 		}
-		if (Sc_Fine(m)[0]) {
-			float fw = min(UI_TextWidth(fn, Sc_Fine(m)), mw + WP(40));
-			UI_TextFit(cx - fw / 2, y + WP(78), fn, mw + WP(40), Sc_Fine(m));
+		if (fine[0]) {
+			float fw = min(UI_TextWidth(fn, fine), mw + WP(40));
+			UI_TextFit(cx - fw / 2, y + WP(78), fn, mw + WP(40), fine);
 		}
 	}
 
@@ -496,7 +497,8 @@ static void Sc_MockSide(qwl_up_side_t *s, const char *name, const char *tag, int
 
 #define SC_MOCK_N 8
 
-// An example's clans wear their real kits where the directory has them.
+// An example's clans wear their real kits where the directory has them
+// (dev only, and only as often as the examples are rebuilt).
 static void Sc_MockKits(qwl_up_t *out, int n)
 {
 	static qwl_clans_t dir[2];   // 4on4, 2on2
@@ -566,35 +568,41 @@ static float Sc_ChipsW(void)
 }
 
 // The schedule as the page shows it: what came back, the examples in when
-// they're on, soonest first. Returns how many (and the API's state).
-static int Sc_Assemble(qwl_upcoming_t *out)
+// they're on, soonest first. Rebuilt only when the snapshot changes (or,
+// with the examples in, once a second: they're timed from now).
+static const qwl_upcoming_t *Sc_Assemble(void)
 {
-	static qwl_upcoming_t snap;
+	static qwl_upcoming_t snap, all;
+	static int gen = -1;
+	static time_t at;
+	static qbool mocked;
+	time_t now = time(NULL);
 	int n = 0, k, j;
 	qwl_up_t tmp;
 	QWL_API_Upcoming(&snap);
-	*out = snap;
+	if (snap.gen == gen && sc_mock == mocked && (!sc_mock || now == at)) return &all;
+	gen = snap.gen; mocked = sc_mock; at = now;
+	all = snap;
 	if (sc_mock && snap.state == QWL_LADDER_READY) {
-		n = Sc_Mock(out->items, QWL_UP_MAX);
-		memcpy(out->items + n, snap.items, (QWL_UP_MAX - n) * sizeof(snap.items[0]));
-		out->count = min(QWL_UP_MAX, snap.count + n);
+		n = Sc_Mock(all.items, QWL_UP_MAX);
+		memcpy(all.items + n, snap.items, (QWL_UP_MAX - n) * sizeof(snap.items[0]));
+		all.count = min(QWL_UP_MAX, snap.count + n);
 	}
-	for (k = 1; k < out->count; k++) {
-		tmp = out->items[k];
-		for (j = k; j > 0 && out->items[j - 1].when > tmp.when; j--) out->items[j] = out->items[j - 1];
-		out->items[j] = tmp;
+	for (k = 1; k < all.count; k++) {
+		tmp = all.items[k];
+		for (j = k; j > 0 && all.items[j - 1].when > tmp.when; j--) all.items[j] = all.items[j - 1];
+		all.items[j] = tmp;
 	}
-	return out->count;
+	return &all;
 }
 
 // The games still to come or on now (for HOME's column), soonest first.
 int Up_Ahead(qwl_up_t *out, int cap)
 {
-	static qwl_upcoming_t all;
+	const qwl_upcoming_t *U = Sc_Assemble();
 	int i, n = 0;
-	Sc_Assemble(&all);
-	for (i = 0; i < all.count && n < cap; i++) {
-		const qwl_up_t *m = &all.items[i];
+	for (i = 0; i < U->count && n < cap; i++) {
+		const qwl_up_t *m = &U->items[i];
 		if (m->status == QWL_UP_LIVE || (m->status == QWL_UP_AHEAD && m->when > (double)time(NULL) - 60)) out[n++] = *m;
 	}
 	return n;
@@ -612,13 +620,11 @@ static void Sc_PickDay(int day)
 
 static void Draw_Schedule(float dt)
 {
-	static qwl_upcoming_t shown;
-	qwl_upcoming_t *U = &shown;
+	const qwl_upcoming_t *U = Sc_Assemble();
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
 	int i, hero = -1, slot = 0, n[SC_DAYS] = { 0 };
 	qbool gold[SC_DAYS] = { false }, live[SC_DAYS] = { false };
 
-	Sc_Assemble(U);
 	UI_ScrollStep(&sc_scroll, dt);
 	y0 = BAR_H + WP(30) - sc_scroll.pos;
 
@@ -661,6 +667,7 @@ static void Draw_Schedule(float dt)
 	for (i = 0; i < U->count && hero < 0; i++)
 		if (Sc_Shown(&U->items[i]) && U->items[i].status == QWL_UP_AHEAD && U->items[i].when > (double)time(NULL) - 60) hero = i;
 	if (hero >= 0) {
+		sc_hero_day = Sc_DayOf(U->items[hero].when);
 		Sc_Hero(Rect(x0, y, w, SC_HERO_H), &U->items[hero], HeaderIn(1, 0, 0.7f));
 		y += SC_HERO_H + WP(28);
 	}
@@ -727,12 +734,7 @@ static qbool Schedule_Click(int id)
 		}
 	}
 	else if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
-	else if (id == HIT_SC_HERO) {   // the banner's game: its day
-		static qwl_upcoming_t U;
-		qwl_up_t next;
-		Sc_Assemble(&U);
-		if (Up_Ahead(&next, 1)) Sc_PickDay(Sc_DayOf(next.when));
-	}
+	else if (id == HIT_SC_HERO) Sc_PickDay(sc_hero_day);   // the banner's game: its day
 	else if (id == HIT_SC_WATCH) {
 		if (sc_watch[0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
