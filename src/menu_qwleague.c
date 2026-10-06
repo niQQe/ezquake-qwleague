@@ -279,12 +279,6 @@ void Menu_QWLeague_Draw(void)
 			// them: the top bar's slants and the footer don't hide it themselves
 			Draw_BackdropBand(Rect(0, 0, CW, BAR_H));
 			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
-			// a sweep of light along the bar's lower edge, in the direction of travel
-			if (pt < 0.7f && page_prev != tab) {
-				float u = EaseInOutCubic(Clamp01(pt / 0.7f)), w = CW * 0.45f;
-				float x = dir > 0 ? -w + (CW + w) * u : CW - (CW + w) * u;
-				UI_Pic(Rect(x, BAR_H - 10, w, 22), "glow-line", 0.55f * (float)sin(u * M_PI));
-			}
 		}
 		Draw_TopBar();
 		Draw_FooterHints();
