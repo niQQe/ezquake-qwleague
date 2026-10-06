@@ -100,8 +100,13 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 	r = ROffset(r, 0, WP(12) * (1 - e));
 	UI_Region(HIT_SC_HERO, r);
 
-	// the ground: dark, each side's colour and honeycomb from its edge, fading in toward the clock
+	// the ground: dark (a tournament game: the stage behind it, warm), each
+	// side's colour and honeycomb from its edge, fading in toward the clock
 	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
+	if (m->kind != QWL_UP_PRAC) {
+		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(14), 0.55f);
+		UI_NineSliceTint(r, WP(14), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.45f);
+	}
 	UI_ClipBegin(RInset(r, 1));
 	UI_PicTint(Rect(r.x - WP(10), cy - fw / 2, fw, fw), "flank-plate", Up_Bright(m, 0), 0.5f);
 	UI_PicTint(Rect(r.x - WP(10), cy - fw / 2, fw, fw), "flank-hex", Up_Bright(m, 0), 0.6f);
@@ -109,7 +114,9 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 	UI_PicTint(Rect(r.x + r.w - fw + WP(10), cy - fw / 2, fw, fw), "flank-hex-r", Up_Bright(m, 1), 0.6f);
 	UI_PicTint(Rect(cx - WP(260), r.y - WP(60), WP(520), r.h + WP(120)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.7f);
 	UI_ClipEnd();
-	UI_NineSlice(r, WP(14), live ? "rim-accent" : "rim-border", live ? 0.5f + 0.4f * pulse : 0.9f);
+	if (live) UI_NineSlice(r, WP(14), "rim-accent", 0.5f + 0.4f * pulse);
+	else if (m->kind != QWL_UP_PRAC) UI_NineSliceTint(r, WP(14), "rim-white", COL_GOLD, 0.6f);
+	else UI_NineSlice(r, WP(14), "rim-border", 0.9f);
 
 	// the sides, facing in: the tile big, the name, the seed
 	for (s = 0; s < 2; s++) {
@@ -159,34 +166,48 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 {
 	int id = HIT_SC_ROW0 + slot;
-	float kh = UI_HoverK(id), cy = r.y + r.h / 2, cx = r.x + WP(160) + (r.w - WP(160) - WP(320)) / 2;
-	qbool live = m->status == QWL_UP_LIVE, played = m->status == QWL_UP_PLAYED;
+	qbool tourn = m->kind != QWL_UP_PRAC, live = m->status == QWL_UP_LIVE, played = m->status == QWL_UP_PLAYED;
+	float kh = UI_HoverK(id), cy = r.y + r.h / 2, lw = tourn ? WP(214) : WP(150);   // the left block: the stage's art for a tournament game
+	float cx = r.x + lw + WP(10) + (r.w - lw - WP(10) - WP(320)) / 2, tx = r.x + WP(24);
 	float o = PushAlpha(played ? 0.55f : 1.0f);
 	UI_Region(id, r);
 
 	UI_NineSlice(r, WP(12), "rr-surface-2", 1.0f);
 	UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
 	if (live) UI_WashLeft(r, WP(12), COL_ACCENT, 0.12f, r.w * 0.5f);
+	else if (tourn) UI_WashLeft(r, WP(12), COL_GOLD, 0.07f + 0.04f * kh, r.w * 0.6f);   // a tournament game: warmer
+
+	// a tournament game: a window onto the stage on the left, warm, its time on it
+	if (tourn) {
+		qwl_rect_t art = Rect(r.x + WP(6), r.y + WP(6), lw - WP(6), r.h - WP(12));
+		UI_PicRounded(art, "tourn/stage-color", 1920.0f / 860.0f, WP(8), 1.0f);
+		UI_NineSliceTint(art, WP(8), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.38f);
+		UI_ClipBegin(art);
+		UI_PicTint(Rect(art.x - art.w * 0.2f, art.y + art.h * 0.3f, art.w * 1.4f, art.h * 1.2f), "glow-white", COL_GOLD, 0.22f + 0.1f * kh);
+		UI_ClipEnd();
+		UI_NineSliceTint(art, WP(8), "rim-white", COL_GOLD, 0.45f);
+		tx = art.x + WP(18);
+	}
 
 	// when: the kickoff big, the countdown (or LIVE / PLAYED) under it
 	{
-		qwl_text_t tm = THead(WP(24), COL_WHITE), un = TLabel(WP(8.5f), live ? COL_ACCENT : COL_FG_DIM);
+		qwl_text_t tm = THead(WP(24), COL_WHITE), un = TLabel(WP(8.5f), live ? COL_ACCENT : tourn ? COL_GOLD : COL_FG_DIM);
 		un.track = 0.25f; tm.track = 0.04f;
-		UI_TextAt(r.x + WP(24), cy - UI_CapHeight(tm) + WP(2), tm, FmtDate(m->when, "%H:%M"));
+		UI_TextAt(tx, cy - UI_CapHeight(tm) + WP(2), tm, FmtDate(m->when, "%H:%M"));
 		if (live) {
-			qwl_rect_t b = Rect(r.x + WP(24), cy + WP(8), UI_TextWidth(TLabel(WP(8), 0), "LIVE") + WP(24), WP(17));
+			qwl_rect_t b = Rect(tx, cy + WP(8), UI_TextWidth(TLabel(WP(8), 0), "LIVE") + WP(24), WP(17));
 			UI_NineSlice(b, WP(4), "rr-accent", 1.0f);
 			UI_Circle(b.x + WP(8), b.y + b.h / 2, WP(3), QWL_RGB(0xffffff, (int)(140 + 115 * (0.5f + 0.5f * sin(curtime * 4)))));
 			UI_TextBox(Rect(b.x + WP(15), b.y, b.w - WP(15), b.h), TLabel(WP(8), COL_WHITE), HA_LEFT, VA_MIDDLE, "LIVE");
 		}
-		else UI_TextAt(r.x + WP(24), cy + WP(10), un, played ? "PLAYED" : Up_Until(m->when));
-		UI_Fill(Rect(r.x + WP(150), r.y + WP(14), 1, r.h - WP(28)), COL_RULE_FAINT);
+		else UI_TextAt(tx, cy + WP(10), un, played ? "PLAYED" : Up_Until(m->when));
+		if (!tourn) UI_Fill(Rect(r.x + lw, r.y + WP(14), 1, r.h - WP(28)), COL_RULE_FAINT);
 	}
 
 	// the sides, facing off across VS, each lit in its colour
 	{
 		qwl_text_t nt = THead(WP(18), COL_WHITE), vs = TLabel(WP(10), COL_FG_FAINT);
-		float tile = WP(38), room = cx - WP(40) - tile - WP(14) - (r.x + WP(170)), nw;
+		float tile = WP(38), room = cx - WP(40) - tile - WP(14) - (r.x + lw + WP(20)), nw;
 		const qwl_up_side_t *a = &m->side[0], *b = &m->side[1];
 		nt.track = 0.04f; vs.track = 0.3f;
 		UI_ClipBegin(RInset(r, 1));
@@ -206,14 +227,28 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 		qwl_text_t wt = TLabel(WP(9), m->kind == QWL_UP_PRAC ? COL_ACCENT : COL_GOLD), dt = TLabel(WP(8), COL_FG_DIM);
 		float rx = r.x + r.w - WP(24), w = WP(290);
 		wt.track = 0.25f; dt.track = 0.22f;
-		UI_Fill(Rect(rx - w - WP(16), r.y + WP(14), 1, r.h - WP(28)), COL_RULE_FAINT);
-		UI_TextFit(rx - w, cy - WP(18), wt, w, Sc_What(m));
+		UI_Fill(Rect(rx - w - WP(16), r.y + WP(14), 1, r.h - WP(28)), tourn ? QWL_RGB(QWL_HEX_WARN, 60) : COL_RULE_FAINT);
+		if (tourn) {
+			UI_PicTint(Rect(rx - w, cy - WP(19), WP(11), WP(11)), "icon-tournaments", COL_GOLD, 1.0f);
+			UI_TextFit(rx - w + WP(16), cy - WP(18), wt, w - WP(16), Sc_What(m));
+		}
+		else UI_TextFit(rx - w, cy - WP(18), wt, w, Sc_What(m));
 		UI_TextFit(rx - w, cy - WP(3), dt, w, va("%s%s%s", Sc_Detail(m), m->region[0] ? "  -  " : "", UI_Upper(m->region)));
 		if (m->casters[0]) UI_TextFit(rx - w, cy + WP(12), dt, w, va("CAST BY %s", UI_Upper(m->casters)));
 	}
 
-	UI_NineSlice(r, WP(12), live ? "rim-accent" : "rim-border", live ? 0.6f : 0.8f * (1 - kh));
-	if (!live) UI_NineSlice(r, WP(12), "rim-accent", 0.6f * kh);
+	// the frame: live in the accent; a tournament game in gold, a gold line
+	// along its top; else the border, the accent under the pointer
+	if (live) UI_NineSlice(r, WP(12), "rim-accent", 0.6f);
+	else if (tourn) {
+		UI_NineSliceTint(r, WP(12), "rim-white", COL_GOLD, 0.35f + 0.35f * kh);
+		UI_Pic(Rect(r.x + WP(30), r.y, r.w - WP(60), 1), "line-fade", 0.0f);
+		UI_PicTint(Rect(r.x + lw, r.y - WP(4), r.w - lw - WP(30), WP(8)), "glow-line", COL_GOLD, 0.35f + 0.25f * kh);
+	}
+	else {
+		UI_NineSlice(r, WP(12), "rim-border", 0.8f * (1 - kh));
+		UI_NineSlice(r, WP(12), "rim-accent", 0.6f * kh);
+	}
 	PopAlpha(o);
 }
 
