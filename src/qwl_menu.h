@@ -144,6 +144,7 @@ int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on 
 color_t Up_Bright(const qwl_up_t *m, int side);          // a side's light: its kit, else red / blue
 color_t Up_Fill(const qwl_up_t *m, int side);            // a side's swatch
 const char *Up_Until(double when);                       // "IN 2H 14M"
+void  Live_Games(qwl_lives_t *out);                      // the games on now (ACTIVE GAMES), examples and all
 // Crests and countdowns (TOURNAMENTS, SCHEDULED GAMES).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SCHEDULE, QWL_COUNT_SETS };   // countdowns that roll apart
 void  Draw_Crest(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow);

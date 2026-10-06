@@ -15,7 +15,7 @@ client shows them from the start).
 enum {
 	HIT_SC_ROW0 = QWL_HITS_SCHEDULE, HIT_SC_ROW_LAST = HIT_SC_ROW0 + QWL_UP_MAX - 1,
 	HIT_SC_HERO, HIT_SC_KIND0, HIT_SC_KIND2 = HIT_SC_KIND0 + 2,
-	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1
+	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1, HIT_SC_WATCH
 };
 
 static const char *sc_kinds[3] = { "ALL", "TOURNAMENTS", "PRACTICE" };
@@ -80,25 +80,50 @@ static void Sc_Crest(qwl_rect_t c, const qwl_up_t *m, int s, float glow)
 	Draw_Crest(c, d->name[0] ? d->name : "TBD", d->tag[0] ? d->tag : ini, top, Sc_Kits(m) && d->bottomcolor >= 0 ? d->bottomcolor : top, glow);
 }
 
+// A side's second colour: a clan's pants when they differ from its shirt,
+// else its light again.
+static color_t Sc_Second(const qwl_up_t *m, int s)
+{
+	int b = m->side[s].bottomcolor;
+	if (!Sc_Kits(m) || b < 0 || b == m->side[s].topcolor) return Up_Bright(m, s);
+	return b == 16 ? QWL_RGB(0x8a8a8a, 255) : QwBright(b, 255);
+}
+
 // A side's plate, `pw` wide: from r's outer edge (rounded with it, `rad`) in
-// to a slant, in the side's colour; its light and honeycomb strongest at the
-// edge and dimming toward the slant (the crest's ground), a lit rim along it. The two slants run parallel. `k` lights
+// to a slant, in the side's colours — the shirt's light strongest at the
+// edge, dimming toward the slant (the crest's ground), the pants' honeycomb
+// over it and lit along the slant. The two slants run parallel. `k` lights
 // it (the pointer on the card).
 static void Sc_Plate(qwl_rect_t r, int s, float pw, float rad, const qwl_up_t *m, float k)
 {
-	color_t fill = Up_Fill(m, s), lit = Up_Bright(m, s);
-	float cw = r.h * SC_SLANT, x = s == 0 ? r.x : r.x + r.w - pw, a = 0.42f + 0.1f * k, hw = min(pw, r.h * 2.2f);
+	color_t fill = Up_Fill(m, s), lit = Up_Bright(m, s), two = Sc_Second(m, s);
+	float cw = r.h * SC_SLANT, x = s == 0 ? r.x : r.x + r.w - pw, a = 0.42f + 0.1f * k, la = 0.5f + 0.15f * k, hw = min(pw, r.h * 2.2f);
 	qwl_rect_t flat = Rect(s == 0 ? x : x + cw, r.y, pw - cw, r.h), cap = Rect(s == 0 ? x + pw - cw : x, r.y, cw, r.h);
-	UI_ClipBegin(Rect(s == 0 ? r.x : r.x + r.w - rad, r.y, rad, r.h));
-	UI_NineSliceTint(Rect(s == 0 ? r.x : r.x + r.w - 2 * rad, r.y, 2 * rad, r.h), rad, "rr-white", fill, a);
+	qwl_rect_t end = Rect(s == 0 ? r.x : r.x + r.w - rad, r.y, rad, r.h), round = Rect(s == 0 ? r.x : r.x + r.w - 2 * rad, r.y, 2 * rad, r.h);
+	qwl_rect_t lights = Rect(s == 0 ? r.x - WP(10) : r.x + r.w - hw + WP(10), r.y + r.h / 2 - hw / 2, hw, hw);
+	// the plate; its outer end a rounded plate (a clip only cuts square), and
+	// the light there too, at the strength it has at the edge
+	UI_ClipBegin(end);
+	UI_NineSliceTint(round, rad, "rr-white", fill, a);
+	UI_NineSliceTint(round, rad, "rr-white", lit, la * 0.72f);
 	UI_ClipEnd();
 	UI_PicTint(Rect(s == 0 ? flat.x + rad : flat.x, r.y, flat.w - rad, r.h), "solid-white", fill, a);
 	UI_PicTint(cap, s == 0 ? "slant-cap" : "slant-cap-r", fill, a);
-	UI_ClipBegin(flat);
-	UI_PicTint(Rect(s == 0 ? r.x - WP(10) : r.x + r.w - hw + WP(10), r.y + r.h / 2 - hw / 2, hw, hw), s == 0 ? "flank-plate" : "flank-plate-r", lit, 0.5f + 0.15f * k);
-	UI_PicTint(Rect(s == 0 ? r.x - WP(10) : r.x + r.w - hw + WP(10), r.y + r.h / 2 - hw / 2, hw, hw), s == 0 ? "flank-hex" : "flank-hex-r", lit, 0.45f + 0.2f * k);
+	UI_ClipBegin(Rect(s == 0 ? flat.x + rad : flat.x, r.y, flat.w - rad, r.h));
+	UI_PicTint(lights, s == 0 ? "flank-plate" : "flank-plate-r", lit, la);
+	UI_PicTint(lights, s == 0 ? "flank-hex" : "flank-hex-r", two, 0.45f + 0.2f * k);
 	UI_ClipEnd();
-	UI_PicTint(cap, s == 0 ? "slant-edge" : "slant-edge-r", lit, 0.7f + 0.3f * k);
+	UI_PicTint(cap, s == 0 ? "slant-edge" : "slant-edge-r", two, 0.7f + 0.3f * k);
+}
+
+// A broadcast tab hanging from y, centred on cx: a plate `w` wide narrowing
+// down both slanted ends ('\___/'), in `c`.
+static void Sc_Tab(float cx, float y, float w, float h, color_t c, float a)
+{
+	float cw = h * SC_SLANT;
+	UI_PicTint(Rect(cx - w / 2, y, cw, h), "slant-cap-f", c, a);
+	UI_PicTint(Rect(cx - w / 2 + cw, y, w - 2 * cw, h), "solid-white", c, a);
+	UI_PicTint(Rect(cx + w / 2 - cw, y, cw, h), "slant-cap", c, a);
 }
 
 // Where a plate's slant crosses r's middle.
@@ -196,49 +221,143 @@ static time_t Sc_DayNoon(int i)
 // ---------------------------------------------------------------------------
 // the next game, as a banner
 
+// The game on ACTIVE GAMES a live one here is (its clans, or its two
+// players, either way round); *swap when its sides run the other way.
+static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
+{
+	static qwl_lives_t L;
+	int i, t;
+	Live_Games(&L);
+	for (i = 0; i < L.count; i++) {
+		const qwl_live_t *g = &L.items[i];
+		char nm[2][40] = { "", "" };
+		if (g->clans) for (t = 0; t < 2; t++) strlcpy(nm[t], QwPlain(g->clan[t].name), sizeof(nm[t]));
+		else for (t = 0; t < g->player_count; t++) if (g->players[t].team == 1 || g->players[t].team == 2) strlcpy(nm[g->players[t].team - 1], g->players[t].username, sizeof(nm[0]));
+		if (!nm[0][0] || !nm[1][0]) continue;
+		for (t = 0; t < 2; t++)
+			if (!strcasecmp(nm[t], m->side[0].name) && !strcasecmp(nm[1 - t], m->side[1].name)) { *swap = t == 1; return g; }
+	}
+	return NULL;
+}
+
+static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
+
+// On now: the series score big, a pip a map (won in the winner's colour, the
+// one being played breathing), what's being played, and WATCH LIVE. Without
+// the game's feed: how long it's been going.
+static void Sc_HeroLive(qwl_rect_t r, const qwl_up_t *m, const qwl_live_t *g, qbool swap, float y)
+{
+	float cx = r.x + r.w / 2, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
+	qwl_text_t big = TS(F_DISPLAY, WP(88), 0.02f, COL_WHITE), sub = TLabel(WP(10.5f), COL_FG), col = TS(F_DISPLAY, WP(54), 0, COL_FG_FAINT);
+	sub.track = 0.3f;
+	if (g) {
+		int a = g->score[swap ? 1 : 0], b = g->score[swap ? 0 : 1], n = max(g->bestof, g->map_count), i;
+		float pw = WP(30), pg = WP(6), px = cx - (n * pw + (n - 1) * pg) / 2, sy = y + WP(4);
+		big.color = a >= b ? COL_WHITE : COL_FG_2;
+		UI_TextBox(Rect(cx - WP(240), sy, WP(240) - WP(34), 0), big, HA_RIGHT, VA_TOP, va("%d", a));
+		big.color = b >= a ? COL_WHITE : COL_FG_2;
+		UI_TextBox(Rect(cx + WP(34), sy, WP(240), 0), big, HA_LEFT, VA_TOP, va("%d", b));
+		UI_TextBox(Rect(cx - WP(30), sy + UI_CapHeight(big) / 2 - UI_CapHeight(col) / 2 - WP(4), WP(60), 0), col, HA_CENTER, VA_TOP, ":");
+		// a pip a map
+		for (i = 0; i < n && i < QWL_FEED_MAPS; i++) {
+			qwl_rect_t p = Rect(px + i * (pw + pg), sy + UI_CapHeight(big) + WP(22), pw, WP(5));
+			int win = g->map_winner[i];
+			if (win && swap) win = 3 - win;
+			if (win) UI_NineSliceTint(p, WP(2), "rr-white", Up_Bright(m, win - 1), 1.0f);
+			else if (i == g->map_index) UI_NineSliceTint(p, WP(2), "rr-white", COL_ACCENT_HOT, 0.45f + 0.55f * pulse);
+			else UI_NineSliceTint(p, WP(2), "rr-white", COL_WHITE, 0.14f);
+		}
+		UI_TextBox(Rect(cx - WP(200), sy + UI_CapHeight(big) + WP(40), WP(400), 0), sub, HA_CENTER, VA_TOP,
+		           va("MAP %d  -  %s%s%s", g->map_index + 1, UI_Upper(g->map[0] ? g->map : "?"), g->status[0] ? "  -  " : "", UI_Upper(g->status)));
+		strlcpy(sc_watch, g->qtv, sizeof(sc_watch));
+	}
+	else {
+		int left = max(0, (int)((double)time(NULL) - m->when));
+		big.color = COL_WHITE;
+		UI_TextBox(Rect(cx - WP(240), y + WP(4), WP(480), 0), big, HA_CENTER, VA_TOP, va("%d:%02d", left / 60, left % 60));
+		UI_TextBox(Rect(cx - WP(200), y + WP(4) + UI_CapHeight(big) + WP(22), WP(400), 0), sub, HA_CENTER, VA_TOP, "IN PROGRESS");
+		sc_watch[0] = '\0';
+	}
+	// WATCH LIVE: the broadcast, in here
+	if (sc_watch[0]) {
+		qwl_text_t wt = TLabel(WP(11), COL_WHITE);
+		float k = UI_HoverK(HIT_SC_WATCH), bw = WP(190), bh = WP(42);
+		qwl_rect_t b = Rect(cx - bw / 2, r.y + r.h - bh - WP(22), bw, bh);
+		wt.track = 0.3f;
+		UI_PicTint(Rect(b.x - WP(40), b.y - WP(30), b.w + WP(80), b.h + WP(60)), "glow-white", COL_ACCENT, 0.2f + 0.2f * k);
+		UI_NineSlice(b, WP(8), "rr-accent", 1.0f);
+		UI_NineSlice(b, WP(8), "rr-accent-hot", k);
+		UI_PicTint(Rect(b.x + WP(42), b.y + bh / 2 - WP(7), WP(14), WP(14)), "icon-play", COL_WHITE, 1.0f);
+		UI_TextBox(Rect(b.x + WP(66), b.y, b.w, bh), wt, HA_LEFT, VA_MIDDLE, "WATCH LIVE");
+		UI_Region(HIT_SC_WATCH, b);
+	}
+}
+
 static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 {
-	qbool live = m->status == QWL_UP_LIVE, tourn = m->kind != QWL_UP_PRAC;
+	qbool live = m->status == QWL_UP_LIVE, tourn = m->kind != QWL_UP_PRAC, swap = false;
+	const qwl_live_t *g = live ? Sc_LiveOf(m, &swap) : NULL;
+	const char *shot = g && g->map[0] ? va("mapshot/%s", g->map) : NULL;
 	float pw, cx, k = UI_HoverK(HIT_SC_HERO), pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
 	int s;
 	r = ROffset(r, 0, WP(12) * (1 - e));
 	pw = r.w / 2 - WP(200); cx = r.x + r.w / 2;
 	UI_Region(HIT_SC_HERO, r);
 
-	// the ground (a tournament game's: the stage, warm), the plates over it
+	// the ground: the map being played, else (a tournament game) the stage, warm; the plates over it
 	UI_NineSlice(r, WP(16), "rr-surface-grad", 1.0f);
-	if (tourn) {
+	if (shot && UI_PicExists(shot)) {
+		UI_PicRounded(r, shot, 16.0f / 9.0f, WP(16), 1.0f);
+		UI_NineSliceTint(r, WP(16), "rr-white", RGBA_TO_COLOR(6, 6, 10, 255), 0.5f);
+	}
+	else if (tourn) {
 		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(16), 0.8f);
 		UI_NineSliceTint(r, WP(16), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.4f);
 	}
 	UI_ClipBegin(RInset(r, 1));
-	UI_PicTint(Rect(cx - WP(300), r.y - WP(40), WP(600), r.h + WP(80)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.6f);
-	if (tourn) UI_PicTint(Rect(cx - WP(260), r.y + r.h * 0.45f, WP(520), r.h), "glow-white", COL_GOLD, 0.22f);
+	UI_PicTint(Rect(cx - WP(300), r.y - WP(40), WP(600), r.h + WP(80)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.65f);
+	if (live) UI_PicTint(Rect(cx - WP(240), r.y - WP(120), WP(480), WP(260)), "glow-white", COL_ACCENT, 0.22f + 0.1f * pulse);
+	else if (tourn) UI_PicTint(Rect(cx - WP(260), r.y + r.h * 0.45f, WP(520), r.h), "glow-white", COL_GOLD, 0.22f);
 	UI_ClipEnd();
 	for (s = 0; s < 2; s++) Sc_Plate(r, s, pw, WP(16), m, 0.5f * k);
 	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, WP(140), WP(34), 0.3f);
 
-	// the middle: what it is, the countdown (or LIVE), its stage and date
+	// the tab hanging from the top: LIVE in the accent, its dot breathing; else NEXT UP on glass
 	{
-		qwl_text_t kk = TLabel(WP(11), live ? COL_ACCENT_HOT : COL_FG), big = THead(WP(64), COL_ACCENT_HOT), det = TLabel(WP(10), COL_FG_2);
-		float mw = r.w - 2 * pw - WP(40), y = r.y + WP(34);
-		kk.track = 0.5f; big.track = 0.06f; det.track = 0.25f;
-		UI_TextBox(Rect(cx - mw / 2, y, mw, 0), kk, HA_CENTER, VA_TOP, live ? "ON NOW" : "NEXT UP");
-		Sc_Kicker(cx, y + WP(24), mw, m, WP(12));
+		qwl_text_t tt = THead(WP(18), COL_WHITE);
+		const char *lab = live ? "LIVE" : "NEXT UP";
+		float tw = UI_TextWidth(tt, lab) + (live ? WP(20) : 0), th = WP(36), w = tw + WP(84);
+		tt.track = 0.2f;
 		if (live) {
-			float lw = UI_TextWidth(big, "LIVE");
-			UI_PicTint(Rect(cx - WP(160), y + WP(40), WP(320), WP(120)), "glow-white", COL_ACCENT, 0.25f + 0.15f * pulse);
-			UI_Circle(cx - lw / 2 - WP(24), y + WP(66) + UI_CapHeight(big) / 2, WP(9), QWL_RGB(QWL_HEX_ACCENT, (int)(140 + 115 * pulse)));
-			UI_TextBox(Rect(cx - mw / 2, y + WP(66), mw, 0), big, HA_CENTER, VA_TOP, "LIVE");
+			UI_PicTint(Rect(cx - w, r.y - WP(10), 2 * w, WP(60)), "glow-white", COL_ACCENT, 0.35f + 0.2f * pulse);
+			Sc_Tab(cx, r.y + 1, w, th, COL_ACCENT, 1.0f);
+			UI_Circle(cx - tw / 2 + WP(5), r.y + 1 + th / 2, WP(5), QWL_RGB(0xffffff, (int)(130 + 125 * pulse)));
+			UI_TextBox(Rect(cx - tw / 2 + WP(20), r.y + 1, tw, th), tt, HA_LEFT, VA_MIDDLE, lab);
 		}
-		else Draw_CountTiles(QWL_COUNT_SCHEDULE, cx, y + WP(54), m->when, WP(66), WP(76));
-		UI_TextBox(Rect(cx - mw / 2, y + WP(150), mw, 0), det, HA_CENTER, VA_TOP, Sc_Detail(m)[0] ? Sc_Detail(m) : UI_Upper(m->mode));
-		det.color = COL_FG_DIM;
-		UI_TextBox(Rect(cx - mw / 2, y + WP(170), mw, 0), det, HA_CENTER, VA_TOP,
-		           m->casters[0] ? va("%s  -  CAST BY %s", FmtDate(m->when, "%a %b %d  %H:%M"), UI_Upper(m->casters)) : FmtDate(m->when, "%A %B %d  %H:%M"));
+		else {
+			Sc_Tab(cx, r.y + 1, w, th, RGBA_TO_COLOR(10, 10, 14, 255), 0.85f);
+			tt.color = tourn ? COL_GOLD : COL_ACCENT_HOT;
+			UI_TextBox(Rect(cx - w / 2, r.y + 1, w, th), tt, HA_CENTER, VA_MIDDLE, lab);
+		}
 	}
 
-	if (live) UI_NineSlice(r, WP(16), "rim-accent", 0.5f + 0.4f * pulse);
+	// the middle: what it is; on now the score, else the countdown; its stage and date
+	{
+		qwl_text_t det = TLabel(WP(10), COL_FG_2);
+		float mw = r.w - 2 * pw - WP(40), y = r.y + WP(54);
+		det.track = 0.25f;
+		Sc_Kicker(cx, y, mw, m, WP(12));
+		if (live) Sc_HeroLive(r, m, g, swap, y + WP(22));
+		else {
+			Draw_CountTiles(QWL_COUNT_SCHEDULE, cx, y + WP(28), m->when, WP(66), WP(76));
+			UI_TextBox(Rect(cx - mw / 2, y + WP(128), mw, 0), det, HA_CENTER, VA_TOP, Sc_Detail(m)[0] ? Sc_Detail(m) : UI_Upper(m->mode));
+			det.color = COL_FG_DIM;
+			UI_TextBox(Rect(cx - mw / 2, y + WP(148), mw, 0), det, HA_CENTER, VA_TOP,
+			           m->casters[0] ? va("%s  -  CAST BY %s", FmtDate(m->when, "%a %b %d  %H:%M"), UI_Upper(m->casters)) : FmtDate(m->when, "%A %B %d  %H:%M"));
+		}
+	}
+
+	if (live) UI_NineSlice(r, WP(16), "rim-accent", 0.55f + 0.35f * pulse);
 	else if (tourn) UI_NineSliceTint(r, WP(16), "rim-white", COL_GOLD, 0.55f + 0.3f * k);
 	else UI_NineSlice(r, WP(16), "rim-strong", 0.9f);
 }
@@ -371,17 +490,17 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 	qwl_up_t *m;
 	if (cap < SC_MOCK_N) return 0;
 	memset(out, 0, SC_MOCK_N * sizeof(*out));
-	m = &out[0];   // on now: the top two seeds
+	m = &out[0];   // on now
 	m->kind = QWL_UP_OFFICIAL; m->status = QWL_UP_LIVE; m->when = now - 1200; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "DIVISION 1 - GROUP - ROUND 3", 48); strlcpy(m->casters, "Milton", 64);
-	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Hell Xpress", "HX", 13, 12, 2);
+	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Slackers", "sr", 13, 12, 3);   // ACTIVE GAMES' example
 	m = &out[1];   // a practice this evening
 	m->kind = QWL_UP_PRAC; m->when = now + 2 * 3600 + 14 * 60; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
 	Sc_MockSide(&m->side[0], "KOFF", "koff", 12, 4, 0); Sc_MockSide(&m->side[1], "Suddendeath", "sd", 3, 3, 0);
 	m = &out[2];   // a semifinal tomorrow
 	m->kind = QWL_UP_OFFICIAL; m->when = now + 26 * 3600; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - SEMIFINAL", 48); strlcpy(m->casters, "Reppie, bps", 64);
-	Sc_MockSide(&m->side[0], "Slackers", "sr", 4, 4, 3); Sc_MockSide(&m->side[1], "Ving", "ving", 11, 2, 6);
+	Sc_MockSide(&m->side[0], "Hell Xpress", "HX", 12, 4, 2); Sc_MockSide(&m->side[1], "Ving", "ving", 11, 2, 6);
 	m = &out[3];   // a practice the same night
 	m->kind = QWL_UP_PRAC; m->when = now + 28 * 3600; strlcpy(m->mode, "2on2", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
 	Sc_MockSide(&m->side[0], "Deathbound", "db", 0, 13, 0); Sc_MockSide(&m->side[1], "The Cleaners", "tc", 7, 7, 0);
@@ -392,7 +511,7 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 	m = &out[5];   // the final at the weekend
 	m->kind = QWL_UP_OFFICIAL; m->when = now + 5 * 86400 + 2 * 3600; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - GRAND FINAL", 48); strlcpy(m->casters, "Reppie, Milton", 64);
-	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Slackers", "sr", 12, 4, 3);
+	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Slackers", "sr", 13, 12, 3);
 	m = &out[6];   // booked further out
 	m->kind = QWL_UP_PRAC; m->when = now + 10 * 86400; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "na", 8); m->bestof = 5;
 	Sc_MockSide(&m->side[0], "Fragomatic", "fm", 2, 12, 0); Sc_MockSide(&m->side[1], "Rage", "rage", 13, 4, 0);
@@ -582,6 +701,12 @@ static qbool Schedule_Click(int id)
 		qwl_up_t next;
 		Sc_Assemble(&U);
 		if (Up_Ahead(&next, 1)) Sc_PickDay(Sc_DayOf(next.when));
+	}
+	else if (id == HIT_SC_WATCH) {
+		if (sc_watch[0]) {
+			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
+			S_LocalSound("misc/menu1.wav");
+		}
 	}
 	else if (id >= HIT_SC_ROW0 && id <= HIT_SC_ROW_LAST) { /* the cards say; they don't open anything yet */ }
 	else return false;

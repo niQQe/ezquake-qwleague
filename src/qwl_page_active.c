@@ -359,22 +359,28 @@ static int Ac_Mock(qwl_live_t *out, int cap)
 // ---------------------------------------------------------------------------
 // the page
 
+// The games on now as the page shows them: what came back, the examples on
+// top when they're on (SCHEDULED GAMES reads them too, for its live banner).
+void Live_Games(qwl_lives_t *out)
+{
+	static qwl_lives_t snap;
+	int n;
+	QWL_API_ActiveGames(&snap);
+	*out = snap;
+	if (!ac_mock || snap.state != QWL_LADDER_READY) return;
+	n = Ac_Mock(out->items, QWL_LIVE_MAX);
+	memcpy(out->items + n, snap.items, (QWL_LIVE_MAX - n) * sizeof(snap.items[0]));
+	out->count = min(QWL_LIVE_MAX, snap.count + n);
+}
+
 static void Draw_Active(float dt)
 {
-	static qwl_lives_t snap, shown;
-	qwl_lives_t *L = &snap;
+	static qwl_lives_t shown;
+	qwl_lives_t *L = &shown;
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
 	int i;
 
-	QWL_API_ActiveGames(L);
-	if (ac_mock && L->state == QWL_LADDER_READY) {
-		int n;
-		shown = *L;
-		n = Ac_Mock(shown.items, QWL_LIVE_MAX);
-		memcpy(shown.items + n, L->items, (QWL_LIVE_MAX - n) * sizeof(L->items[0]));
-		shown.count = min(QWL_LIVE_MAX, L->count + n);
-		L = &shown;
-	}
+	Live_Games(L);
 	UI_ScrollStep(&ac_scroll, dt);
 	y0 = BAR_H + WP(30) - ac_scroll.pos;
 	ac_name_n = 0;

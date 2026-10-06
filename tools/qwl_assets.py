@@ -857,7 +857,8 @@ def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
 # The angled plates the schedule's sides stand on: the slanted end of a plate
 # ('/' : the top runs on past the bottom), white for tinting, and the bright
 # rim along that slant with its light bleeding back into the plate. The right
-# side's are the same turned half round, so the two slants run parallel.
+# side's are the same turned half round, so the two slants run parallel; a
+# broadcast tab ('\___/') takes the cap mirrored for its left end.
 SLANT_SIZE = (96, 256)
 
 def slant_cap(size=SLANT_SIZE):
@@ -1871,6 +1872,7 @@ def manifest(st):
     m['hex-cell'] = hex_cell
     m['slant-cap'] = slant_cap
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)
+    m['slant-cap-f'] = lambda: slant_cap().transpose(Image.FLIP_LEFT_RIGHT)   # a tab's left end: '\'
     m['slant-edge'] = slant_edge
     m['slant-edge-r'] = lambda: slant_edge().transpose(Image.ROTATE_180)
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
