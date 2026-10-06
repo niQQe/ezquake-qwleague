@@ -537,19 +537,15 @@ def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
     base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
     return base
 
-def map_column(src, size=(400, 440)):
-    """A map's column on a Recent games card: its art cover-cropped, square
-    cornered, under the web's darkening (black .55 / .42 / .72 top to bottom)
-    so the frags and names on it read."""
+def map_shot(src, size=(1280, 720)):
+    """A map as a "screenshot" on a Recent games row: its art at 16:9, square
+    cornered (the code cover-crops it to any tile), dimmed a little toward
+    the bottom and left where the drawn scoreboard sits."""
     w, h = size
     base = Image.new('RGBA', size, (11, 12, 15, 255))
     if src:
         base.alpha_composite(cover(Image.open(src).convert('RGB'), size).convert('RGBA'))
-
-    def shade(t):
-        a = 0.55 + (0.42 - 0.55) * t / 0.4 if t < 0.4 else 0.42 + (0.72 - 0.42) * (t - 0.4) / 0.6
-        return 255 * a
-    base.alpha_composite(vramp(w, h, shade, (0, 0, 0)))
+    base.alpha_composite(vramp(w, h, lambda t: 255 * (0.30 + 0.35 * t * t), (0, 0, 0)))
     return base
 
 
@@ -1821,8 +1817,8 @@ def manifest(st):
     m['clipround/_none'] = lambda: clip_thumb(None, all_corners=True)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
-            m[f'mapcol/{f[:-5]}'] = (lambda f=f: map_column(f'{maps_dir}/{f}'))
-    m['mapcol/_none'] = lambda: map_column(None)
+            m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
+    m['mapshot/_none'] = lambda: map_shot(None)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mrhero/{f[:-5]}'] = (lambda f=f: mr_hero(f'{maps_dir}/{f}'))

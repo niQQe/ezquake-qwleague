@@ -216,6 +216,16 @@ float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
 float EaseInOutCubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float)pow(-2 * t + 2, 3) / 2; }
 // The same for the page's frame (header, mode tabs): it runs off the page's
 // arrival only, so switching modes leaves it standing still.
+// "3 DAYS AGO": how long since `when`, to the day; older, its date.
+const char *FmtAgo(double when)
+{
+	double s = (double)time(NULL) - when;
+	if (s < 3600) return va("%d MIN AGO", max(1, (int)(s / 60)));
+	if (s < 86400) return va("%d H AGO", (int)(s / 3600));
+	if (s < 7 * 86400) return (int)(s / 86400) == 1 ? "YESTERDAY" : va("%d DAYS AGO", (int)(s / 86400));
+	return FmtDate(when, "%b %d");
+}
+
 // The i-th item's entrance, 0..1 eased, on clock `t`: it starts i * step in
 // and takes dur.
 float Stagger(float t, int i, float step, float dur)

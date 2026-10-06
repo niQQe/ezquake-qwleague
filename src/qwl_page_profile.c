@@ -483,16 +483,6 @@ static void Profile_Back(void)
 // ---- MATCHES ----------------------------------------------------------------
 
 // The web's MatchList: date, mode, opponent, result, points, QWLR, maps.
-// "3 DAYS AGO": how long since `when`, to the day; older, its date.
-static const char *FmtAgo(double when)
-{
-	double s = (double)time(NULL) - when;
-	if (s < 3600) return va("%d MIN AGO", max(1, (int)(s / 60)));
-	if (s < 86400) return va("%d H AGO", (int)(s / 3600));
-	if (s < 7 * 86400) return (int)(s / 86400) == 1 ? "YESTERDAY" : va("%d DAYS AGO", (int)(s / 86400));
-	return FmtDate(when, "%b %d");
-}
-
 #define PM_ROW_H   WP(76)
 #define PM_ROW_GAP WP(8)
 #define PM_DAY_H   WP(38)

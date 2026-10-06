@@ -303,6 +303,7 @@ float PushAlpha(float a);
 void PopAlpha(float old);
 float Draw_Flag(float x, float cy, const char *cc);
 const char *FmtDate(double when, const char *fmt);
+const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 color_t QwlrColor(float r);
