@@ -33,7 +33,8 @@ static qbool        font_tried = false;
 // the new one's ground already there — then its parts arrive on PageClock()
 // (seconds since the cut, less PG_IN_AT), each fading up at its turn
 // (Stagger). The page as a whole only fades in over PG_IN, so one that
-// doesn't stagger doesn't pop. Page_Go sounds it: the click's tick.
+// doesn't stagger doesn't pop. Page_Go sounds it: the click's tick, and the
+// whoosh of the page arriving.
 
 #define PG_IN    0.12f
 
@@ -61,6 +62,7 @@ void Page_Go(qwl_tab_t t)
 	tab = t;
 	page_t0 = curtime;
 	S_LocalSound(QWL_SND_TICK);
+	S_LocalSound(QWL_SND_WHOOSH);
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 

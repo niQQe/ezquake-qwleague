@@ -445,6 +445,7 @@ static void Profile_Show(const char *who, int ptab)
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
 		page_t0 = curtime;
 		S_LocalSound(QWL_SND_TICK);
+		S_LocalSound(QWL_SND_WHOOSH);
 	}
 	else Page_Go(TAB_PROFILE);
 }

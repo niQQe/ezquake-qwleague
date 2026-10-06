@@ -15,7 +15,12 @@ the menu's music):
 
   hover    the pointer coming onto something to press: the click's tick,
            gentler and a little quieter
-  tick     a click, a page change too: one bright transient and its echo
+  whoosh   a page arriving: not synthesized — a soft cinematic whoosh
+           (ElevenLabs, tools/sounds/whoosh-source.wav), its silent start and
+           slow swell cut so its peak lands with the page's content, its tail
+           ended, its low end lifted with a soft thump under its peak, a
+           beat behind the click, brought well down
+  tick     a click, a page change too: a gentle, high transient and its echo
   confirm  play, buy, join, watch: a tick, a low thock for weight, and a
            shimmer of inharmonic partials gliding down a little
   back     cancel, a way back: the tick, lower and duller, twice
@@ -68,7 +73,12 @@ def tick(lo=1500, hi=12000, seed=1):
     return out
 
 def snd_tick():
-    return tick()
+    """A click: gentle and high — its low end cut (from 3 kHz), its edge a
+    little rounder than a bare transient, its echo soft."""
+    out = np.zeros(int(0.09 * SR))
+    at(out, transient(3000, 14000, 0.0022, 1), 0.0, 1.0)
+    at(out, transient(3600, 14000, 0.0018, 2), 0.026, 0.2)
+    return out
 
 def snd_hover():
     """The click's tick, gentler: its top trimmed (to 7 kHz), its edge a
@@ -77,6 +87,31 @@ def snd_hover():
     at(out, transient(1200, 7000, 0.0024, 51), 0.0, 1.0)
     at(out, transient(1400, 7000, 0.0020, 52), 0.028, 0.18)
     return out
+
+def shelf(x, below, db):
+    """x with everything under `below` Hz lifted by `db` (eased across an
+    octave, not a step)."""
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    g = 1 + (10 ** (db / 20) - 1) * np.clip((2 * below - f) / below, 0, 1)
+    return np.fft.irfft(np.fft.rfft(x) * g, len(x))
+
+def snd_whoosh():
+    """The source, from 0.5 s (its swell already rising; eased in over 15 ms
+    so the cut doesn't click) to 1.45 s (where it's all but gone; eased out
+    over the last 80 ms); its low end lifted (+6 dB under 250 Hz), a soft
+    low thump where it peaks (the page landing), and 70 ms of quiet ahead of
+    it so it follows the click rather than sitting on it."""
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'whoosh-source.wav')
+    with wave.open(src) as w:
+        assert w.getframerate() == SR and w.getnchannels() == 1 and w.getsampwidth() == 2
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
+    x = x[int(0.5 * SR):int(1.45 * SR)].copy()
+    x[:int(0.015 * SR)] *= np.linspace(0, 1, int(0.015 * SR))
+    x[-int(0.08 * SR):] *= np.linspace(1, 0, int(0.08 * SR))
+    x = shelf(x, 250, 6.0)
+    thump = tone(85, 0.09, 0.4, -0.2) * np.minimum(1, t_(0.4) / 0.012)   # eased in: a swell, not a hit
+    at(x, thump, 0.21, 0.35 * np.abs(x).max())
+    return np.concatenate([np.zeros(int(0.07 * SR)), x])
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -100,8 +135,8 @@ def snd_notify():
         at(out, note, 0.012 + i * 0.09, 0.32)
     return out
 
-SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -15.0), 'confirm': (snd_confirm, -12.0),
-          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0)}   # name: (builder, peak in dBFS)
+SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
+          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -20.0)}   # name: (builder, peak in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)

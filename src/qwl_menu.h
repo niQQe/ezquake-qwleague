@@ -161,6 +161,7 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 #define QWL_SND_CONFIRM "qwl/confirm.wav"
 #define QWL_SND_BACK    "qwl/back.wav"
 #define QWL_SND_NOTIFY  "qwl/notify.wav"
+#define QWL_SND_WHOOSH  "qwl/whoosh.wav"   // a page arriving (with the click's tick)
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
