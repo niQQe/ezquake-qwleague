@@ -121,7 +121,7 @@ static float Rc_Shadowed(float x, float y, qwl_text_t t, const char *s)
 
 #define RC_PAD     WP(14)
 #define RC_BOARD_W WP(360)
-#define RC_TAIL_W  WP(146)
+#define RC_TAIL_W  WP(172)
 #define RC_SHOT_TOP WP(36)   // a map card: its name above the scoreboard
 #define RC_SHOT_ROW WP(20)   // a scoreboard line
 #define RC_CARD_MAX WP(250)  // a map card's widest (a short series doesn't stretch)
@@ -228,7 +228,7 @@ static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, 
 static float Rc_BoardH(const qwl_feed_item_t *m)
 {
 	const qwl_feed_player_t *pl[QWL_FEED_PLAYERS];
-	float h = WP(28);
+	float h = WP(32);
 	int team;
 	for (team = 1; team <= 2; team++) {
 		int n = Rc_SidePlayers(m, team, pl);
@@ -338,6 +338,31 @@ static float Rc_RowH(const qwl_feed_item_t *m)
 	return max(2 * RC_PAD + Rc_BoardH(m), 2 * RC_PAD + RC_SHOT_TOP + shots + WP(16));
 }
 
+// The player of the match in the rail: gold, as the report's award — the
+// title, their portrait ringed in gold, their name, their rating.
+static void Rc_Potm(qwl_rect_t r, const qwl_feed_item_t *m)
+{
+	qwl_text_t kick = TLabel(WP(7), COL_GOLD), nt;
+	const char *who = m->potm_username[0] ? m->potm_username : m->potm_name;
+	int slot = Rc_Name(m->potm_username);
+	qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
+	float av = WP(42), cx = r.x + r.w / 2, y = r.y + (r.h - (WP(26) + av + WP(26) + (m->potm_rating >= 0 ? WP(26) : 0))) / 2;
+	kick.track = 0.3f;
+	nt = THead(WP(15), hot ? COL_ACCENT_HOT : COL_WHITE);
+	nt.track = 0.04f;
+	UI_NineSlice(r, WP(10), "rr-ink", 0.6f);
+	UI_NineSliceTint(r, WP(10), "rim-white", COL_GOLD, 0.35f);
+	UI_TextAt(cx - UI_TextWidth(kick, "PLAYER OF") / 2, y, kick, "PLAYER OF");
+	UI_TextAt(cx - UI_TextWidth(kick, "THE MATCH") / 2, y + UI_CapHeight(kick) + WP(5), kick, "THE MATCH");
+	y += 2 * UI_CapHeight(kick) + WP(14);
+	UI_Portrait(Rect(cx - av / 2, y, av, av), m->potm_avatar[0] ? m->potm_avatar : NULL, NULL, COL_GOLD, 0.25f);
+	y += av + WP(6);
+	UI_TextFit(cx - min(UI_TextWidth(nt, who), r.w - WP(16)) / 2, y + WP(10) - UI_CapHeight(nt) / 2, nt, r.w - WP(16), who);
+	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(r.x, y, r.w, WP(20)));
+	y += WP(26);
+	if (m->potm_rating >= 0) UI_QwlrChip(Rect(cx - WP(30), y, WP(60), WP(24)), m->potm_rating, WP(12));
+}
+
 static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 {
 	int id = HIT_RC_CARD0 + slot, games = max(m->map_count, m->bestof), k, hv = UI_Hover();
@@ -365,37 +390,39 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	board = Rect(r.x + RC_PAD, r.y + RC_PAD, RC_BOARD_W, r.h - 2 * RC_PAD);
 	{
 		float top = board.y;
-		qwl_text_t mt = TLabel(WP(9), t ? RC_GOLD : COL_FG), dim = TLabel(WP(8.5f), COL_FG_DIM);
-		float mx = board.x, my = top + WP(6);
-		mt.track = 0.3f; dim.track = 0.25f;
+		// the mode in the accent, big; the event in gold before it; the rest
+		// small: every label centres on the line's middle
+		qwl_text_t mt = TLabel(WP(9), RC_GOLD), md = THead(WP(19), COL_ACCENT), dim = TLabel(WP(8.5f), COL_FG_DIM);
+		float mx = board.x, ml = top + WP(4) + UI_CapHeight(md) / 2;
+		mt.track = 0.3f; md.track = 0.08f; dim.track = 0.25f;
 		if (t) {
-			UI_PicTint(Rect(mx, my - WP(2), WP(13), WP(13)), "icon-tournaments", RC_GOLD, 1.0f);
+			UI_PicTint(Rect(mx, ml - WP(7), WP(13), WP(13)), "icon-tournaments", RC_GOLD, 1.0f);
 			mx += WP(19);
 			{
 				const char *ev = m->event[0] ? m->event : "TOURNAMENT";
 				float sw = m->stage[0] ? UI_TextWidth(TLabel(WP(8), 0), m->stage) + WP(22) : 0, room = board.x + board.w - mx - sw;
-				UI_TextFit(mx, my, mt, room, ev);
+				UI_TextFit(mx, ml - UI_CapHeight(mt) / 2, mt, room, ev);
 				mx += min(UI_TextWidth(mt, ev), room) + WP(10);
 			}
 			if (m->stage[0]) {
 				qwl_text_t sg = TLabel(WP(8), m->final ? COL_BG : RC_GOLD);
 				float sw = UI_TextWidth(sg, m->stage) + WP(12);
-				qwl_rect_t pill = Rect(mx, my - WP(3), sw, WP(15));
+				qwl_rect_t pill = Rect(mx, ml - WP(7.5f), sw, WP(15));
 				sg.track = 0.25f;
 				if (m->final) UI_NineSliceTint(pill, WP(4), "rr-white", RC_GOLD, 1.0f);
 				else UI_NineSliceTint(pill, WP(4), "rim-white", RC_GOLD, 0.5f);
 				UI_TextBox(pill, sg, HA_CENTER, VA_MIDDLE, m->stage);
-				mx += sw + WP(10);
+				mx += sw + WP(12);
 			}
-			if (mx + UI_TextWidth(dim, mode) < board.x + board.w) mx += UI_TextAt(mx, my, dim, mode) + WP(10);   // only where there's room
+			if (mx + UI_TextWidth(md, mode) < board.x + board.w) mx += UI_TextAt(mx, ml - UI_CapHeight(md) / 2, md, mode) + WP(12);   // only where there's room
 		}
-		else mx += UI_TextAt(mx, my, mt, m->prac ? va("%s PRACTICE", mode) : mode) + WP(10);
+		else mx += UI_TextAt(mx, ml - UI_CapHeight(md) / 2, md, m->prac ? va("%s PRACTICE", mode) : mode) + WP(12);
 		if (m->bestof > 0) {
 			const char *fmt = m->fixed ? va("GAME OF %d", m->bestof) : va("BEST OF %d", m->bestof);
-			if (mx + UI_TextWidth(dim, fmt) < board.x + board.w) mx += UI_TextAt(mx, my, dim, fmt) + WP(10);
+			if (mx + UI_TextWidth(dim, fmt) < board.x + board.w) mx += UI_TextAt(mx, ml - UI_CapHeight(dim) / 2, dim, fmt) + WP(10);
 		}
-		if (m->forfeit) UI_TextAt(mx, my, TLabel(WP(8.5f), RC_GOLD), "FORFEIT");
-		top += WP(28);
+		if (m->forfeit) UI_TextAt(mx, ml - UI_CapHeight(dim) / 2, TLabel(WP(8.5f), RC_GOLD), "FORFEIT");
+		top += WP(32);
 		top += Rc_SideBlock(board.x, top, board.w, m, 1) + WP(10);
 		Rc_SideBlock(board.x, top, board.w, m, 2);
 	}
@@ -407,7 +434,8 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	cw = min(RC_CARD_MAX, (avail - (games - 1) * WP(8)) / max(1, games));
 	for (k = 0; k < games && k < QWL_FEED_MAPS; k++) Rc_MapCard(Rect(x + k * (cw + WP(8)), board.y, cw, ch), m, k, Rc_RowGround(kh));
 
-	// the rail: when, big, and the way to the report at its foot
+	// the rail: when, big; the player of the match (a team game); the way
+	// to the report at its foot
 	{
 		qwl_rect_t rail = Rect(r.x + r.w - RC_PAD - RC_TAIL_W, board.y, RC_TAIL_W, board.h);
 		qwl_rect_t btn = Rect(rail.x + WP(12), rail.y + rail.h - WP(38), rail.w - WP(12), WP(38));
@@ -416,6 +444,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 		UI_Fill(Rect(rail.x, rail.y + WP(4), 1, rail.h - WP(8)), COL_RULE_FAINT);
 		UI_TextAt(rail.x + WP(14), rail.y + WP(6), ag, FmtAgo(m->when));
 		UI_TextAt(rail.x + WP(14), rail.y + WP(30), tm, FmtDate(m->when, "%b %d  %H:%M"));
+		if (m->potm && btn.y - (rail.y + WP(54)) >= WP(96)) Rc_Potm(Rect(rail.x + WP(12), rail.y + WP(54), rail.w - WP(12), btn.y - WP(10) - (rail.y + WP(54))), m);
 		UI_NineSlice(btn, WP(8), kh > 0.5f ? "rr-accent" : "rr-surface-3", kh > 0.5f ? kh : 1.0f);
 		UI_NineSlice(btn, WP(8), "rim-strong", 0.8f * (1 - kh));
 		UI_TextBox(Rect(btn.x + WP(14), btn.y, btn.w, btn.h), rp, HA_LEFT, VA_MIDDLE, "REPORT");
@@ -496,6 +525,7 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, 3, "schloss", 159, 222, four, 4);
 	Rc_MockSide(m, 4, "dm3", 240, 216, four, 4);
 	Rc_MockPlayers(m, four, 4);
+	m->potm = true; strlcpy(m->potm_username, "Javve", sizeof(m->potm_username)); strlcpy(m->potm_avatar, "avatar-113", sizeof(m->potm_avatar)); m->potm_team = 1; m->potm_rating = 1.62f;
 
 	// a practice best of five over in three
 	m = &out[n++];
@@ -509,6 +539,7 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, 1, "ztndm3", 52, 70, two, 2);
 	Rc_MockSide(m, 2, "bravado", 38, 61, two, 2);
 	Rc_MockPlayers(m, two, 2);
+	m->potm = true; strlcpy(m->potm_username, "bps", sizeof(m->potm_username)); m->potm_team = 2; m->potm_rating = 1.41f;
 
 	// a duel best of three to the decider
 	m = &out[n++];

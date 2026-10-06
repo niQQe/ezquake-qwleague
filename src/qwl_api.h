@@ -290,6 +290,10 @@ typedef struct {
 	char  event[64];                                   // the tournament's name
 	char  stage[48];                                   // FINAL, SEMIFINAL, GROUP - ROUND 2 ...
 	qbool final;
+	qbool potm;                                        // a player of the match (team games only)
+	char  potm_name[40], potm_username[40], potm_avatar[32];
+	int   potm_team;
+	float potm_rating;                                 // QWLR, < 0 = none
 } qwl_feed_item_t;
 typedef struct {
 	qwl_ladder_state_t state;

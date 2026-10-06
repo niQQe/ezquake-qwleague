@@ -887,7 +887,7 @@ static void Draw_MatchReport(float dt)
 	// the report scrolls on under the hero, which is drawn over it
 	y = BAR_H + MR_HERO_H + WP(24) - mr_scroll.pos;
 	y = Draw_MrStrip(x0, y, w, M) + WP(20);
-	if (M->potm_count) y = Draw_MrAward(x0, y, w, M) + WP(36);
+	if (M->team_mode && M->potm_count) y = Draw_MrAward(x0, y, w, M) + WP(36);   // team games only: a duel's winner is its MVP
 	else y += WP(16);
 	for (i = 0; i < M->map_count; i++) {
 		float e = HeaderIn(3 + i * 2, 0.08f, 0.7f);

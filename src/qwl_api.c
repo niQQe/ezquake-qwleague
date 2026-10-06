@@ -2132,6 +2132,19 @@ static void Parse_Feed(json_t *r, void *out)
 			m->t2 = o->score[1];
 			m->winner_team = o->winner_team;
 		}
+		// the player of the match, when the series named one (team games)
+		{
+			json_t *pm = json_object_get(e, "player_of_match"), *rt;
+			if (json_is_object(pm)) {
+				o->potm = true;
+				CopyStr(pm, "name", o->potm_name, sizeof(o->potm_name));
+				CopyStr(pm, "username", o->potm_username, sizeof(o->potm_username));
+				CopyStr(pm, "avatar_id", o->potm_avatar, sizeof(o->potm_avatar));
+				o->potm_team = JInt(pm, "team");
+				rt = json_object_get(pm, "rating");
+				o->potm_rating = json_is_number(rt) ? (float)json_number_value(rt) : -1;
+			}
+		}
 		link = json_object_get(e, "tournament");
 		o->tournament = json_is_object(link);
 		if (!o->tournament) link = json_object_get(e, "prac");
