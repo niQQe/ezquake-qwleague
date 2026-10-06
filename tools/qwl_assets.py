@@ -885,7 +885,9 @@ def topbar_play(hot=False):
       - rim: thin along the top and the upper sides, a break at ~40% down each
         side, thicker below it, thickest along the bottom
       - fill: lit from below (near-black accent at the top, hot accent at the
-        bottom) with a broad diagonal shine rising from the lower left
+        bottom), and over it the glass: soft shafts of light fanning up from
+        below at several angles, dark gaps between, and a glow just inside
+        the bottom rim
       - a subtle glow radiating out from the edges"""
     tw, th = 250, 72
     W, H = px(tw), px(th)
@@ -911,11 +913,21 @@ def topbar_play(hot=False):
     stops = ([(0, (52, 8, 6)), (0.5, (196, 44, 18)), (0.88, (255, 104, 46)), (1, (255, 140, 70))] if not hot else
              [(0, (70, 12, 8)), (0.5, (220, 58, 24)), (0.88, (255, 126, 64)), (1, (255, 166, 96))])
     body = vgrad(W, H, stops)
-    shine = Image.new('L', (W, H)); sd = ImageDraw.Draw(shine)
-    sd.polygon([(0, H * 0.46), (W * 0.62, H * 0.86), (W * 0.62, H), (0, H)], fill=42)      # broad lower-left shine
-    sd.polygon([(W * 0.30, 0), (W * 0.52, 0), (W * 0.95, H * 0.55), (W * 0.80, H * 0.62)], fill=16)   # faint upper band
-    shine = shine.filter(ImageFilter.GaussianBlur(px(4)))
-    light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(shine)
+    # the glass: soft shafts of light fanning up from a point below the face
+    # (angles from the vertical, widths, strengths), strongest low and gone
+    # by the top, dark gaps between — not one smooth ramp
+    ox, oy = W * 0.22, H * 1.7
+    shafts = [(18, 16, 64), (40, 12, 42), (58, 18, 56), (74, 9, 30)]
+    rays = Image.new('L', (W, H)); rd = ImageDraw.Draw(rays)
+    for ang, wid, val in shafts:
+        a0, a1 = math.radians(ang - wid / 2), math.radians(ang + wid / 2)
+        far = H * 4
+        rd.polygon([(ox, oy), (ox + far * math.sin(a0), oy - far * math.cos(a0)), (ox + far * math.sin(a1), oy - far * math.cos(a1))], fill=val)
+    rays = rays.filter(ImageFilter.GaussianBlur(px(3.5)))
+    fade = vramp(W, H, lambda t: 255 * (0.15 + 0.85 * t ** 1.4), (0, 0, 0)).getchannel('A')   # gone toward the top
+    rays = ImageChops.multiply(rays, fade)
+    glow_b = vramp(W, H, lambda t: 255 * max(0.0, (t - 0.82) / 0.18) ** 2 * 0.55, (0, 0, 0)).getchannel('A')   # lit just inside the bottom rim
+    light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))
     body = Image.alpha_composite(body, light); body.putalpha(inner)
 
     rim_c = (255, 200, 130) if not hot else (255, 226, 176)
