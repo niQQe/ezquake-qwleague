@@ -17,8 +17,9 @@ start).
 enum {
 	HIT_SC_ROW0 = QWL_HITS_SCHEDULE, HIT_SC_ROW_LAST = HIT_SC_ROW0 + QWL_UP_MAX - 1,
 	HIT_SC_HERO, HIT_SC_KIND0, HIT_SC_KIND2 = HIT_SC_KIND0 + 2,
-	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1, HIT_SC_WATCH,
-	HIT_SC_RWATCH0, HIT_SC_RWATCH_LAST = HIT_SC_RWATCH0 + QWL_UP_MAX - 1
+	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1, HIT_SC_WATCH, HIT_SC_TWITCH,
+	HIT_SC_RWATCH0, HIT_SC_RWATCH_LAST = HIT_SC_RWATCH0 + QWL_UP_MAX - 1,
+	HIT_SC_RTWITCH0, HIT_SC_RTWITCH_LAST = HIT_SC_RTWITCH0 + QWL_UP_MAX - 1
 };
 
 static const char *sc_kinds[3] = { "ALL", "TOURNAMENTS", "PRACTICE" };
@@ -157,7 +158,23 @@ static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
 }
 
 static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
+static char sc_twitch[48];  // ...its caster's Twitch channel, "" = none
 static int  sc_hero_day;    // the banner's game's day on the strip
+
+// A banner's button: a pill in `c` (lighter under the pointer, a glow
+// behind), its icon and label in white.
+static void Sc_Pill(qwl_rect_t b, int id, color_t c, const char *icon, const char *label)
+{
+	qwl_text_t t = TLabel(WP(10.5f), COL_WHITE);
+	float k = UI_HoverK(id);
+	t.track = 0.3f;
+	UI_PicTint(Rect(b.x - WP(30), b.y - WP(24), b.w + WP(60), b.h + WP(48)), "glow-white", c, 0.15f + 0.2f * k);
+	UI_NineSliceTint(b, b.h / 2, "rr-white", c, 0.85f + 0.15f * k);
+	UI_NineSliceTint(b, b.h / 2, "rr-white", COL_WHITE, 0.12f * k);
+	UI_PicTint(Rect(b.x + WP(24), b.y + b.h / 2 - WP(6), WP(12), WP(12)), icon, COL_WHITE, 1.0f);
+	UI_TextBox(Rect(b.x + WP(44), b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, label);
+	UI_Region(id, b);
+}
 
 // The banner's middle line: the score of a game on now (the leader white),
 // else the clock — how long it's been going, or the countdown to it.
@@ -197,6 +214,7 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 	cy = r.y + WP(122);   // the line the sides and the score sit on
 	UI_Region(HIT_SC_HERO, r);
 	sc_watch[0] = '\0';
+	strlcpy(sc_twitch, m->twitch, sizeof(sc_twitch));
 
 	// the light: each side's colour welling up behind its banner; a hairline under it all
 	for (s = 0; s < 2; s++) {
@@ -260,19 +278,21 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 			           live ? "IN PROGRESS" : m->casters[0] ? va("%s  -  CAST BY %s", UI_Upper(FmtDate(m->when, "%a %b %d  %H:%M")), UI_Upper(m->casters))
 			                                                : UI_Upper(FmtDate(m->when, "%A %B %d  %H:%M")));
 		}
-		if (sc_watch[0]) {
+		// the buttons, side by side: WATCH LIVE (its stream, in here), the
+		// caster's Twitch (in the browser)
+		{
 			qwl_text_t wt = TLabel(WP(10.5f), COL_WHITE);
-			float k = UI_HoverK(HIT_SC_WATCH), bw, bh = WP(36);
-			qwl_rect_t b;
+			const char *tl = UI_Upper(m->twitch_by);
+			float bh = WP(36), gap = WP(12), ww, tw, x;
 			wt.track = 0.3f;
-			bw = UI_TextWidth(wt, "WATCH LIVE") + WP(64);
-			b = Rect(cx - bw / 2, y + WP(44), bw, bh);
-			UI_PicTint(Rect(b.x - WP(30), b.y - WP(24), b.w + WP(60), b.h + WP(48)), "glow-white", COL_ACCENT, 0.15f + 0.2f * k);
-			UI_NineSlice(b, bh / 2, "rr-accent", 1.0f);
-			UI_NineSlice(b, bh / 2, "rr-accent-hot", k);
-			UI_PicTint(Rect(b.x + WP(24), b.y + bh / 2 - WP(6), WP(12), WP(12)), "icon-play", COL_WHITE, 1.0f);
-			UI_TextBox(Rect(b.x + WP(44), b.y, b.w, bh), wt, HA_LEFT, VA_MIDDLE, "WATCH LIVE");
-			UI_Region(HIT_SC_WATCH, b);
+			ww = sc_watch[0] ? UI_TextWidth(wt, "WATCH LIVE") + WP(64) : 0;
+			tw = m->twitch[0] ? UI_TextWidth(wt, tl) + WP(64) : 0;
+			x = cx - (ww + tw + (ww > 0 && tw > 0 ? gap : 0)) / 2;
+			if (ww > 0) {
+				Sc_Pill(Rect(x, y + WP(44), ww, bh), HIT_SC_WATCH, COL_ACCENT, "icon-play", "WATCH LIVE");
+				x += ww + gap;
+			}
+			if (tw > 0) Sc_Pill(Rect(x, y + WP(44), tw, bh), HIT_SC_TWITCH, COL_TWITCH, "icon-twitch", tl);
 		}
 	}
 }
@@ -327,21 +347,42 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 // ---------------------------------------------------------------------------
 // a game, as a row (after the Overwatch League's schedule)
 
-static char sc_row_qtv[QWL_UP_MAX][96];   // row slot -> its stream (a game on now), "" = none
+static char sc_row_qtv[QWL_UP_MAX][96];      // row slot -> its stream (a game on now), "" = none
+static char sc_row_twitch[QWL_UP_MAX][48];   // ...its caster's Twitch channel, "" = none
+
+// A button filling `b` of a row's cell: tinted in `c` with a lit edge,
+// solid under the pointer; its icon and label (a kicker over it, if any)
+// in `hot`, white once lit.
+static void Sc_CellButton(qwl_rect_t b, int id, color_t c, color_t hot, const char *icon, const char *kicker, const char *label)
+{
+	float k = UI_HoverK(id), ic = WP(11), lw, x, ty;
+	qwl_text_t t = THead(WP(14), k > 0.5f ? COL_WHITE : hot), kt = TLabel(WP(7), k > 0.5f ? COL_WHITE : COL_FG_DIM);
+	t.track = 0.1f; kt.track = 0.32f;
+	lw = min(UI_TextWidth(t, label), b.w - WP(28) - ic - WP(8));
+	x = b.x + (b.w - (ic + WP(8) + lw)) / 2;
+	ty = b.y + b.h / 2 - UI_CapHeight(t) / 2 + (kicker ? WP(7) : 0);
+	UI_PicTint(b, "solid-white", c, 0.16f + 0.84f * k);
+	UI_PicTint(Rect(b.x, b.y, 2, b.h), "solid-white", c, 1.0f);
+	if (kicker) UI_TextBox(Rect(b.x, ty - WP(17), b.w, 0), kt, HA_CENTER, VA_TOP, kicker);
+	UI_PicTint(Rect(x, ty + UI_CapHeight(t) / 2 - ic / 2, ic, ic), icon, t.color, 1.0f);
+	UI_TextFit(x + ic + WP(8), ty, t, lw, label);
+	UI_Region(id, b);
+}
 
 // A game: the kind's strip down its left (gold a tournament's), when and its
 // state, the two sides facing off over the score (on now) or the kickoff —
 // its stage over that, what it is on a tab rising from the foot — and the
-// cell at its end: WATCH while it's on, who's casting it.
+// cell at its end: WATCH (its stream, in here) while it's on, its caster's
+// Twitch (in the browser) — two buttons sharing the cell when it has both.
 static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 {
-	int id = HIT_SC_ROW0 + slot, wid = HIT_SC_RWATCH0 + slot, s;
+	int id = HIT_SC_ROW0 + slot, wid = HIT_SC_RWATCH0 + slot, tid = HIT_SC_RTWITCH0 + slot, s;
 	qbool tourn = m->kind != QWL_UP_PRAC, live = m->status == QWL_UP_LIVE, played = m->status == QWL_UP_PLAYED, swap = false;
 	const qwl_live_t *g = live ? Sc_LiveOf(m, &swap) : NULL;
-	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == wid), cx = r.x + SC_STRIP_W + (r.w - SC_STRIP_W - SC_CELL_W) / 2, cy = r.y + r.h / 2;
+	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid), cx = r.x + SC_STRIP_W + (r.w - SC_STRIP_W - SC_CELL_W) / 2, cy = r.y + r.h / 2;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 4), o = PushAlpha(played ? 0.6f : 1.0f);
 	qwl_rect_t cell = Rect(r.x + r.w - SC_CELL_W, r.y, SC_CELL_W, r.h);
-	sc_row_qtv[slot][0] = '\0';
+	sc_row_qtv[slot][0] = sc_row_twitch[slot][0] = '\0';
 	UI_Region(id, r);
 
 	// the row: flat, its cell a shade darker, the strip
@@ -400,31 +441,29 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 		Sc_Tag(cx, r.y + r.h, UI_Upper(Sc_What(m)), COL_BG, tourn ? COL_GOLD : COL_FG_2);
 	}
 
-	// its cell: while it's on, all of it is the WATCH button (tinted in the
-	// accent, solid under the pointer); who's casting it, after Twitch's glyph
+	// its cell: WATCH while it's on, the caster's Twitch — each a button
+	// filling its share of the cell; a caster with no channel, named
 	{
-		qbool watch = g && g->qtv[0], cast = m->casters[0] != 0;
-		float wk = watch ? UI_HoverK(wid) : 0;
+		qbool watch = g && g->qtv[0], tw = m->twitch[0] != 0;
+		qwl_rect_t top = cell, bottom = cell;
+		if (watch && tw) {
+			top.h = cell.h / 2;
+			bottom = Rect(cell.x, cell.y + top.h + 1, cell.w, cell.h - top.h - 1);
+		}
 		if (watch) {
-			qwl_text_t wt = THead(WP(16), wk > 0.5f ? COL_WHITE : COL_ACCENT_HOT);
-			float tw, ty = cast ? cy - WP(16) : cy - UI_CapHeight(wt) / 2;
-			wt.track = 0.12f;
-			tw = WP(14) + UI_TextWidth(wt, "WATCH");
-			UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(46 + 209 * wk)));
-			UI_Fill(Rect(cell.x, cell.y, 2, cell.h), COL_ACCENT);
-			UI_PicTint(Rect(cell.x + (cell.w - tw) / 2, ty + UI_CapHeight(wt) / 2 - WP(5), WP(10), WP(10)), "icon-play", wt.color, 1.0f);
-			UI_TextAt(cell.x + (cell.w - tw) / 2 + WP(14), ty, wt, "WATCH");
-			UI_Region(wid, cell);
+			Sc_CellButton(top, wid, COL_ACCENT, COL_ACCENT_HOT, "icon-play", NULL, "WATCH");
 			strlcpy(sc_row_qtv[slot], g->qtv, sizeof(sc_row_qtv[slot]));
 		}
-		if (cast) {
-			qwl_text_t cn = THead(WP(12), watch && wk > 0.5f ? COL_WHITE : COL_FG), ck = TLabel(WP(7.5f), COL_FG_DIM);
-			float ic = WP(12), room = cell.w - WP(28) - ic - WP(7), nw = min(UI_TextWidth(cn, m->casters), room);
-			float x = cell.x + (cell.w - (ic + WP(7) + nw)) / 2, y = watch ? cy + WP(12) : cy + WP(3);
-			cn.track = 0.04f; ck.track = 0.32f;
-			if (!watch) UI_TextBox(Rect(cell.x, cy - WP(16), cell.w, 0), ck, HA_CENTER, VA_TOP, "CAST BY");
-			UI_PicTint(Rect(x, y + UI_CapHeight(cn) / 2 - ic / 2, ic, ic), "icon-twitch", watch && wk > 0.5f ? COL_WHITE : COL_TWITCH, 1.0f);
-			UI_TextFit(x + ic + WP(7), y, cn, room, m->casters);
+		if (tw) {
+			Sc_CellButton(watch ? bottom : cell, tid, COL_TWITCH, COL_TWITCH_HOT, "icon-twitch", watch ? NULL : "CAST BY", UI_Upper(m->twitch_by));
+			strlcpy(sc_row_twitch[slot], m->twitch, sizeof(sc_row_twitch[slot]));
+		}
+		else if (m->casters[0] && !watch) {
+			qwl_text_t ck = TLabel(WP(7.5f), COL_FG_DIM), cn = THead(WP(12), COL_FG);
+			float nw = min(UI_TextWidth(cn, m->casters), cell.w - WP(28));
+			ck.track = 0.32f; cn.track = 0.04f;
+			UI_TextBox(Rect(cell.x, cy - WP(16), cell.w, 0), ck, HA_CENTER, VA_TOP, "CAST BY");
+			UI_TextFit(cell.x + (cell.w - nw) / 2, cy + WP(3), cn, cell.w - WP(28), m->casters);
 		}
 	}
 	PopAlpha(o);
@@ -471,14 +510,14 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 	memset(out, 0, SC_MOCK_N * sizeof(*out));
 	m = &out[0];   // on now
 	m->kind = QWL_UP_OFFICIAL; m->status = QWL_UP_LIVE; m->when = now - 1200; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
-	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->division, "DIVISION 1", 32); strlcpy(m->stage, "GROUP - ROUND 3", 48); strlcpy(m->casters, "Milton", 64);
+	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->division, "DIVISION 1", 32); strlcpy(m->stage, "GROUP - ROUND 3", 48); strlcpy(m->casters, "Milton", 64); strlcpy(m->twitch, "milton_qw", 48); strlcpy(m->twitch_by, "Milton", 40);
 	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Slackers", "sr", 13, 12, 3);   // ACTIVE GAMES' example
 	m = &out[1];   // a practice this evening
 	m->kind = QWL_UP_PRAC; m->when = now + 2 * 3600 + 14 * 60; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
 	Sc_MockSide(&m->side[0], "KOFF", "koff", 12, 4, 0); Sc_MockSide(&m->side[1], "Suddendeath", "sd", 3, 3, 0);
 	m = &out[2];   // a semifinal tomorrow
 	m->kind = QWL_UP_OFFICIAL; m->when = now + 26 * 3600; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
-	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - SEMIFINAL", 48); strlcpy(m->casters, "Reppie, bps", 64);
+	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - SEMIFINAL", 48); strlcpy(m->casters, "Reppie, bps", 64); strlcpy(m->twitch, "reppie", 48); strlcpy(m->twitch_by, "Reppie", 40);
 	Sc_MockSide(&m->side[0], "Hell Xpress", "HX", 12, 4, 2); Sc_MockSide(&m->side[1], "Ving", "ving", 11, 2, 6);
 	m = &out[3];   // a practice the same night
 	m->kind = QWL_UP_PRAC; m->when = now + 28 * 3600; strlcpy(m->mode, "2on2", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
@@ -689,6 +728,18 @@ static qbool Schedule_Click(int id)
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
 		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_row_qtv[id - HIT_SC_RWATCH0]));
+			S_LocalSound("misc/menu1.wav");
+		}
+	}
+	else if (id == HIT_SC_TWITCH) {
+		if (sc_twitch[0]) {
+			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_twitch));
+			S_LocalSound("misc/menu1.wav");
+		}
+	}
+	else if (id >= HIT_SC_RTWITCH0 && id <= HIT_SC_RTWITCH_LAST) {
+		if (sc_row_twitch[id - HIT_SC_RTWITCH0][0]) {
+			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_row_twitch[id - HIT_SC_RTWITCH0]));
 			S_LocalSound("misc/menu1.wav");
 		}
 	}

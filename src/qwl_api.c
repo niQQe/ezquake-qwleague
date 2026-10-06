@@ -2365,6 +2365,10 @@ static void Parse_Upcoming(json_t *r, void *out)
 				if (!nm) continue;
 				if (o->casters[0]) strlcat(o->casters, ", ", sizeof(o->casters));
 				strlcat(o->casters, nm, sizeof(o->casters));
+				if (!o->twitch[0]) {
+					CopyStr(c, "twitch", o->twitch, sizeof(o->twitch));
+					if (o->twitch[0]) strlcpy(o->twitch_by, nm, sizeof(o->twitch_by));
+				}
 			}
 		}
 	}

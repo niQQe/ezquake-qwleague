@@ -359,6 +359,7 @@ typedef struct {
 	char  event[64], stage[48];     // a tournament's name, its stage ("GROUP - ROUND 3")
 	char  division[32];             // ...its division ("DIVISION 1"), "" = none
 	char  casters[64];              // "Milton, bps" ("" = none announced)
+	char  twitch[48], twitch_by[40];  // the first caster with a Twitch channel: it, and who; "" = none
 } qwl_up_t;
 typedef struct {
 	qwl_ladder_state_t state;
