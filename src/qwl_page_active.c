@@ -26,7 +26,11 @@ enum {
 
 static qwl_scroll_t ac_scroll;
 static double       ac_t0 = -10;
+#ifdef QWL_HOT
+static qbool        ac_mock = true;                // qwl_mock_live: example games on top (the dev client shows them from the start)
+#else
 static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev)
+#endif
 static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
 static char         ac_names[AC_NAMES][40];
 static int          ac_name_n;
@@ -177,16 +181,15 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 static void Ac_LiveCard(qwl_rect_t c, const qwl_live_t *g)
 {
 	const char *pic = va("mapshot/%s", g->map[0] ? g->map : "_none");
-	float aw = c.h * 16 / 9, ah = c.h, cx = c.x + c.w / 2, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
+	float cx = c.x + c.w / 2, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
 	qwl_text_t mn = THead(WP(17), COL_WHITE), kt = TLabel(WP(8), COL_WHITE), ct = TLabel(WP(9), QWL_RGB(0xffffff, 200));
 	qwl_text_t ft = TS(F_DISPLAY, WP(40), 0.02f, COL_WHITE);
 	qbool k1, k2;
 	int f1 = Ac_Frags(g, 1, &k1), f2 = Ac_Frags(g, 2, &k2);
 	mn.track = 0.06f; kt.track = 0.3f; ct.track = 0.25f;
-	if (aw < c.w) { aw = c.w; ah = c.w * 9 / 16; }
+	UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(10), 1.0f);
+	UI_NineSliceTint(c, WP(10), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 80 / 255.0f);
 	UI_ClipBegin(c);
-	UI_Pic(Rect(cx - aw / 2, c.y + (c.h - ah) / 2, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
-	UI_Fill(c, RGBA_TO_COLOR(0, 0, 0, 80));
 	UI_PicTint(Rect(c.x - c.w * 0.3f, c.y - c.h * 0.5f, c.w * 1.6f, c.h * 1.2f), "glow-white", COL_ACCENT, 0.10f + 0.05f * pulse);
 	UI_ClipEnd();
 	// LIVE, its dot breathing; the map; the clock
@@ -208,7 +211,6 @@ static void Ac_LiveCard(qwl_rect_t c, const qwl_live_t *g)
 		ft.color = Ac_Bright(g, 2);
 		UI_TextAt(cx + WP(16), fy, ft, b);
 	}
-	UI_NineSliceTint(c, WP(10), "rr-hole", RGBA_TO_COLOR(29, 29, 36, 255), 1.0f);
 	UI_NineSliceTint(c, WP(10), "rim-white", COL_ACCENT, 0.5f + 0.3f * pulse);
 }
 
@@ -219,20 +221,15 @@ static void Ac_MapCard(qwl_rect_t c, const qwl_live_t *g, int i)
 	kt.track = 0.3f; mn.track = 0.05f;
 	if (i < g->map_count && g->map_winner[i]) {
 		const char *pic = va("mapshot/%s", g->maps[i]);
-		float aw = c.h * 16 / 9, ah = c.h;
 		color_t wc = Ac_Bright(g, g->map_winner[i]);
-		if (aw < c.w) { aw = c.w; ah = c.w * 9 / 16; }
-		UI_ClipBegin(c);
-		UI_Pic(Rect(c.x + (c.w - aw) / 2, c.y + (c.h - ah) / 2, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
-		UI_Fill(c, RGBA_TO_COLOR(0, 0, 0, 130));
-		UI_ClipEnd();
+		UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(8), 1.0f);
+		UI_NineSliceTint(c, WP(8), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 130 / 255.0f);
 		UI_TextAt(c.x + WP(12), c.y + WP(12), kt, va("MAP %d", i + 1));
 		UI_TextAt(c.x + WP(12), c.y + WP(28), mn, g->maps[i]);
 		UI_Circle(c.x + WP(16), c.y + c.h - WP(18), WP(4), wc);
 		UI_TextAt(c.x + WP(26), c.y + c.h - WP(18) - UI_CapHeight(TLabel(WP(8), 0)) / 2, TLabel(WP(8), wc),
 		          g->clans ? QwPlain(g->clan[g->map_winner[i] - 1].tag) : g->map_winner[i] == 1 ? "RED" : "BLUE");
-		UI_NineSliceTint(c, WP(8), "rr-hole", RGBA_TO_COLOR(29, 29, 36, 255), 1.0f);
-		UI_NineSlice(c, WP(8), "rim-strong", 0.8f);
+
 	}
 	else {
 		UI_NineSlice(c, WP(8), "rr-ink", 0.55f);

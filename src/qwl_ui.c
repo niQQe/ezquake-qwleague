@@ -1203,6 +1203,31 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 // components shared by every page: chevrons, badges, points, portraits,
 // the play disc, the QWLR chip. Sizes are canvas units (pages pass theirs).
 
+// A picture of the given aspect (w / h) covering r, cropped to r with its
+// corners rounded by `radius`. A clip can only cut square, so the rows
+// where the corners curve are drawn as strips a screen pixel tall, each cut
+// to the curve at its height; the rest is one piece. Nothing behind it has
+// to be matched (as a corner mask would have to be).
+void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha)
+{
+	qwl_rect_t art;
+	float px = 1.0f / qwl_ui.s, y;   // a screen pixel, in canvas units
+	if (r.w <= 0 || r.h <= 0) return;
+	art = r.w / r.h > aspect ? Rect(r.x, r.y + (r.h - r.w / aspect) / 2, r.w, r.w / aspect)
+	                         : Rect(r.x + (r.w - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	radius = min(radius, min(r.w, r.h) / 2);
+	for (y = 0; y < radius; y += px) {
+		float dy = radius - (y + px / 2), dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
+		UI_ClipBegin(Rect(r.x + dx, r.y + y, r.w - 2 * dx, px + 0.01f));
+		UI_Pic(art, name, alpha);
+		UI_ClipBegin(Rect(r.x + dx, r.y + r.h - y - px, r.w - 2 * dx, px + 0.01f));
+		UI_Pic(art, name, alpha);
+	}
+	UI_ClipBegin(Rect(r.x, r.y + radius, r.w, r.h - 2 * radius));
+	UI_Pic(art, name, alpha);
+	UI_ClipEnd();
+}
+
 // An eased 0..1 weight for `key`, toward 1 while `on` (a small table of the
 // keys lately asked; one going unasked for a while starts again from 0).
 float UI_EaseK(int key, qbool on)

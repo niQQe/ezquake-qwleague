@@ -228,6 +228,8 @@ typedef struct {
 void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 
 // ---- shared components (qwl_ui.c, end)
+// A picture (aspect w / h) covering r, cropped to it, its corners rounded.
+void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
 float   UI_HoverK(int id);                                   // eased hover weight of a region
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right

@@ -242,13 +242,6 @@ static float Rc_BoardH(const qwl_feed_item_t *m)
 	return h + WP(10);
 }
 
-// What's around a row's pictures: the row's ground, lit as far as the
-// pointer lights it (the corner mask paints in it).
-static color_t Rc_RowGround(float kh)
-{
-	return RGBA_TO_COLOR((int)(29 + 8 * 0.6f * kh), (int)(29 + 10 * 0.6f * kh), (int)(36 + 14 * 0.6f * kh), 255);   // rr-surface-2, toward rr-surface-row-hot
-}
-
 // A frag box: the scoreboard's swatch with the number on it.
 static void Rc_FragBox(qwl_rect_t b, int frags, color_t fill, float a)
 {
@@ -305,7 +298,7 @@ static void Rc_ShotBoard(qwl_rect_t c, const qwl_feed_item_t *m, const qwl_feed_
 // One game of the format: a played map as a screenshot (its name and a dot
 // in its winner's colour along the top, the scoreboard centred on the art),
 // or a ghost for a game the series never needed.
-static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi, color_t ground)
+static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
 {
 	qwl_text_t mn = TLabel(WP(10), QWL_RGB(0xffffff, 230));
 	mn.track = 0.3f;
@@ -319,17 +312,12 @@ static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi, color_t g
 	{
 		const qwl_feed_map_t *mp = &m->maps[gi];
 		const char *pic = va("mapshot/%s", mp->map);
-		float aw = c.h * 16 / 9, ah = c.h, body = Rc_ShotBodyH(mp), top = c.y + RC_SHOT_TOP, room = c.y + c.h - WP(12) - top;
-		if (aw < c.w) { aw = c.w; ah = c.w * 9 / 16; }
-		UI_ClipBegin(c);
-		UI_Pic(Rect(c.x + (c.w - aw) / 2, c.y + (c.h - ah) / 2, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
-		UI_Fill(c, RGBA_TO_COLOR(0, 0, 0, 90));   // the web's darkening: the scoreboard reads over any map
-		UI_ClipEnd();
+		float body = Rc_ShotBodyH(mp), top = c.y + RC_SHOT_TOP, room = c.y + c.h - WP(12) - top;
+		UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(8), 1.0f);
+		UI_NineSliceTint(c, WP(8), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 90 / 255.0f);   // the web's darkening: the scoreboard reads over any map
 		Rc_Shadowed(c.x + WP(14), c.y + WP(12), mn, mp->map);
 		if (mp->winner_team) UI_Circle(c.x + c.w - WP(16), c.y + WP(12) + UI_CapHeight(mn) / 2, WP(3.5f), Rc_Bright(m, mp->winner_team));
 		Rc_ShotBoard(c, m, mp, top + max(0.0f, (room - body) / 2));
-		UI_NineSliceTint(c, WP(8), "rr-hole", ground, 1.0f);   // round the shot's corners
-		UI_NineSlice(c, WP(8), "rim-strong", 0.8f);
 	}
 }
 
@@ -473,7 +461,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	avail = r.x + r.w - RC_PAD - RC_TAIL_W - x;
 	ch = board.h;
 	cw = min(RC_CARD_MAX, (avail - (games - 1) * WP(8)) / max(1, games));
-	for (k = 0; k < games && k < QWL_FEED_MAPS; k++) Rc_MapCard(Rect(x + k * (cw + WP(8)), board.y, cw, ch), m, k, Rc_RowGround(kh));
+	for (k = 0; k < games && k < QWL_FEED_MAPS; k++) Rc_MapCard(Rect(x + k * (cw + WP(8)), board.y, cw, ch), m, k);
 
 	// the rail: the player of the match (a team game) or when, big; the way
 	// to the report at its foot, when it was just above it
