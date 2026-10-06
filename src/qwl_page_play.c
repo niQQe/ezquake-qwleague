@@ -204,7 +204,7 @@ static void Draw_TbaTile(qwl_rect_t r)
 {
 	UI_Panel(r, PANEL_GHOST);
 	UI_Pill(r.x + 8, r.y + 8, "flame", "COOKING", COL_FG_2, NULL);
-	UI_TextBox(Rect(r.x, r.y + 4, r.w - 14, r.h - 8), TS(F_DISPLAY, 48, 0, QWL_RGB(0x3a3a45, 150)), HA_RIGHT, VA_TOP, "?");
+	UI_TextBox(Rect(r.x, r.y + 4, r.w - 14, r.h - 8), TS(F_DISPLAY, 48, 0, QWL_RGB(QWL_HEX_BORDER_STRONG, 150)), HA_RIGHT, VA_TOP, "?");
 	UI_TextAt(r.x + 10, r.y + r.h - 31, THead(TS_TITLE, COL_FG_DIM), "TBA");
 	UI_TextFit(r.x + 10, r.y + r.h - 12, TBody(9, COL_FG_FAINT), r.w - 20, "Who knows what's cooking...");
 }

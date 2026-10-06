@@ -186,7 +186,7 @@ void Draw_SignInScreen(void)
 	Draw_LoginCard(cx - LOGIN_W / 2, cy);
 
 	// footer
-	HLine(0, CH - 36, CW, RGBA_TO_COLOR(0x2a, 0x2a, 0x33, 120));
+	HLine(0, CH - 36, CW, QWL_RGB(QWL_HEX_BORDER, 120));
 	Text(40, CH - 24, 12, "ESC  console", COL_FG_DIM, text_align_left, 0);
 	Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
 }

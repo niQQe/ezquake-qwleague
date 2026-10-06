@@ -49,8 +49,8 @@ static float Draw_Keycap(float x, float cy, const char *key, const char *caption
 	qwl_rect_t k = Rect(x, cy - 10, kw, 20);
 	float o = PushAlpha(a);
 	kt.track = 0.1f; ct.track = 0.25f;
-	UI_NineSliceTint(ROffset(k, 0, 2), 5, "rr-white", RGBA_TO_COLOR(4, 4, 6, 255), 0.9f);      // the key's side
-	UI_NineSliceTint(k, 5, "rr-white", RGBA_TO_COLOR(40, 40, 50, 255), 1.0f);
+	UI_NineSliceTint(ROffset(k, 0, 2), 5, "rr-white", QWL_RGB(QWL_HEX_SHADE, 255), 0.9f);      // the key's side
+	UI_NineSliceTint(k, 5, "rr-white", COL_BORDER, 1.0f);
 	UI_NineSliceTint(k, 5, "rim-white", COL_WHITE, 0.16f);
 	UI_TextBox(k, kt, HA_CENTER, VA_MIDDLE, key);
 	cw = caption ? UI_TextAt(x + kw + 7, cy - UI_CapHeight(ct) / 2, ct, caption) : 0;
@@ -137,7 +137,7 @@ static void Draw_RpButton(int id, float cx, float cy, float r, const char *icon,
 		UI_Pic(Rect(cx - r * 2.4f, cy - r * 1.6f, r * 4.8f, r * 3.2f), "glow-accent", 0.25f + 0.3f * k);
 		UI_Circle(cx, cy, r * (1 + 0.06f * k), COL_ACCENT);
 	}
-	else UI_Circle(cx, cy, r, RGBA_TO_COLOR(255, 255, 255, (int)(18 + 30 * k)));
+	else UI_Circle(cx, cy, r, QWL_RGB(0xffffff, (int)(18 + 30 * k)));
 	UI_PicTint(Rect(cx - r * 0.5f, cy - r * 0.5f, r, r), icon, big || k > 0.5f ? COL_WHITE : COL_FG, 1.0f);
 	UI_Region(id, Rect(cx - r - 4, cy - r - 4, 2 * r + 8, 2 * r + 8));
 }
@@ -149,7 +149,8 @@ static void Draw_RpPill(int id, qwl_rect_t r, const char *label, qbool primary)
 	float k = UI_HoverK(id);
 	qwl_text_t t = TLabel(r.h * 0.3f, COL_WHITE);
 	t.track = 0.2f;
-	UI_NineSliceTint(r, r.h * 0.25f, "rr-white", primary ? (k > 0.5f ? COL_ACCENT_HOT : COL_ACCENT) : RGBA_TO_COLOR(34 + (int)(18 * k), 34 + (int)(18 * k), 42 + (int)(20 * k), 255), 0.95f);
+	UI_NineSliceTint(r, r.h * 0.25f, "rr-white", primary ? (k > 0.5f ? COL_ACCENT_HOT : COL_ACCENT) : COL_KEY, 0.95f);
+	if (!primary) UI_NineSliceTint(r, r.h * 0.25f, "rr-white", COL_KEY_HOT, 0.95f * k);   // lighter under the pointer
 	if (!primary) UI_NineSliceTint(r, r.h * 0.25f, "rim-white", COL_WHITE, 0.10f + 0.12f * k);
 	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, label);
 	UI_Region(id, r);
@@ -183,7 +184,7 @@ void Draw_Replay(float dt)
 	// loading: a quiet card over whatever the engine shows while the demo opens
 	if (loading) {
 		qwl_rect_t c = RCentered(Rect(0, 0, CW, CH), 380, 120);
-		UI_Fill(Rect(0, 0, CW, CH), RGBA_TO_COLOR(4, 4, 6, 235));
+		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 235));
 		UI_NineSlice(c, 14, "rr-surface-grad", 1.0f);
 		UI_NineSlice(c, 14, "rim-accent", 0.5f);
 		{
@@ -199,7 +200,7 @@ void Draw_Replay(float dt)
 	}
 
 	// even hidden, a hairline of progress along the very foot
-	UI_Fill(Rect(0, CH - 2, CW, 2), RGBA_TO_COLOR(255, 255, 255, (int)(26 * (1 - v))));
+	UI_Fill(Rect(0, CH - 2, CW, 2), QWL_RGB(0xffffff, (int)(26 * (1 - v))));
 	UI_Fill(Rect(0, CH - 2, CW * t / len, 2), QWL_RGB(QWL_HEX_ACCENT, (int)(200 * (1 - v))));
 	// hidden by the viewer: a tab at the foot says how to bring them back —
 	// bright for a moment after hiding or a move, then a quiet ghost
@@ -257,7 +258,7 @@ void Draw_Replay(float dt)
 		// ---- foot: shade, timeline, and the controls on a dark glass dock
 		UI_Pic(Rect(0, CH - 190, CW, 190), "shade-bottom", 1.0f);
 		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rr-white", COL_BG, 0.78f);
-		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
+		UI_NineSliceTint(Rect(x0 - 18, by - 30, x1 - x0 + 36, 60), 14, "rim-white", COL_BORDER_STRONG, 1.0f);
 		{
 			// the timeline: hover thickens it and shows the time under the pointer
 			qbool hot = UI_Hover() == HIT_RP_TRACK, held = hot && keydown[K_MOUSE1];
@@ -266,8 +267,8 @@ void Draw_Replay(float dt)
 			rp_track = Rect(x0, ty - 12, x1 - x0, 24);
 			UI_Region(HIT_RP_TRACK, rp_track);
 			rp_scrub = hot ? bound(0.0f, (qwl_ui.mx - x0) / (x1 - x0), 1.0f) * len : -1;
-			UI_Fill(tr, RGBA_TO_COLOR(255, 255, 255, 40));
-			if (rp_scrub >= 0) UI_Fill(Rect(x0, tr.y, (x1 - x0) * rp_scrub / len, th), RGBA_TO_COLOR(255, 255, 255, 50));
+			UI_Fill(tr, QWL_RGB(0xffffff, 40));
+			if (rp_scrub >= 0) UI_Fill(Rect(x0, tr.y, (x1 - x0) * rp_scrub / len, th), QWL_RGB(0xffffff, 50));
 			UI_Fill(Rect(x0, tr.y, (x1 - x0) * fill, th), COL_ACCENT);
 			UI_PicTint(Rect(x0 + (x1 - x0) * fill - 60, ty - 14, 120, 28), "glow-white", COL_ACCENT, 0.5f);
 			UI_Circle(x0 + (x1 - x0) * fill, ty, hot || held ? 8 : 6, COL_WHITE);
@@ -277,7 +278,7 @@ void Draw_Replay(float dt)
 				qwl_text_t tt = TS(F_DISPLAY, 11, 0.02f, COL_WHITE);
 				float w = UI_TextWidth(tt, s) + 16, sx = bound(x0, x0 + (x1 - x0) * rp_scrub / len - w / 2, x1 - w);
 				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rr-white", COL_BG, 0.9f);
-				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
+				UI_NineSliceTint(Rect(sx, ty - 36, w, 20), 5, "rim-white", COL_BORDER_STRONG, 1.0f);
 				UI_TextBox(Rect(sx, ty - 36, w, 20), tt, HA_CENTER, VA_MIDDLE, s);
 			}
 		}
@@ -305,7 +306,7 @@ void Draw_Replay(float dt)
 			qwl_rect_t box = Rect(cx - w / 2, by - 20, w, 40);
 			k.track = 0.35f;
 			UI_NineSliceTint(box, 20, "rr-white", COL_BG, 0.7f);
-			UI_NineSliceTint(box, 20, "rim-white", rp_pick || UI_Hover() == HIT_RP_POV ? COL_ACCENT : RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
+			UI_NineSliceTint(box, 20, "rim-white", rp_pick || UI_Hover() == HIT_RP_POV ? COL_ACCENT : COL_BORDER_STRONG, 1.0f);
 			UI_Region(HIT_RP_POV, box);
 			UI_ChevronButton(HIT_RP_PREV, Rect(box.x + 6, box.y + 8, 24, 24), -1);
 			UI_ChevronButton(HIT_RP_NEXT, Rect(box.x + box.w - 30, box.y + 8, 24, 24), 1);
@@ -316,13 +317,13 @@ void Draw_Replay(float dt)
 				float lw = 240, lh = n * 30 + 16;
 				qwl_rect_t lst = Rect(cx - lw / 2, box.y - 10 - lh, lw, lh);
 				UI_NineSliceTint(lst, 10, "rr-white", COL_BG, 0.95f);
-				UI_NineSliceTint(lst, 10, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
+				UI_NineSliceTint(lst, 10, "rim-white", COL_BORDER_STRONG, 1.0f);
 				UI_Region(HIT_MODAL, lst);
 				for (i = 0; i < n; i++) {
 					player_info_t *pl = &cl.players[slots[i]];
 					qwl_rect_t row = Rect(lst.x + 8, lst.y + 8 + i * 30, lst.w - 16, 30);
 					qbool on = slots[i] == cur, hot = UI_Hover() == HIT_RP_PLAYER0 + i;
-					if (hot || on) UI_NineSliceTint(row, 6, "rr-white", on ? RGBA_TO_COLOR(44, 18, 16, 255) : RGBA_TO_COLOR(29, 29, 36, 255), 1.0f);
+					if (hot || on) UI_NineSliceTint(row, 6, "rr-white", on ? COL_ACCENT_SHADE : COL_SURFACE_2, 1.0f);
 					UI_Fill(Rect(row.x + 10, row.y + 9, 4, 12), QwBright(pl->topcolor, 255));
 					UI_TextAt(row.x + 24, row.y + 15 - UI_CapHeight(TBody(12, 0)) / 2, TBody(12, on ? COL_ACCENT_HOT : COL_WHITE), QwPlain(pl->name));
 					UI_TextBox(Rect(row.x, row.y, row.w - 10, row.h), TS(F_DISPLAY, 12, 0.02f, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, va("%d", pl->frags));
@@ -342,20 +343,20 @@ void Draw_Replay(float dt)
 			if (UI_Hover() == HIT_RP_HIDE) {
 				qwl_text_t ht = TLabel(7.5f, COL_WHITE);
 				ht.track = 0.25f;
-				UI_NineSliceTint(Rect(x - 76, by - 54, 120, 24), 6, "rr-white", RGBA_TO_COLOR(10, 10, 13, 255), 0.92f);
+				UI_NineSliceTint(Rect(x - 76, by - 54, 120, 24), 6, "rr-white", COL_HOLE, 0.92f);
 				UI_TextAt(x - 68, by - 42 - UI_CapHeight(ht) / 2, ht, "HIDE CONTROLS");
 				Draw_Keycap(x + 14, by - 42, "H", NULL, 1);
 			}
 			x -= 32 + 14;
 			sx = x - 5 * bw - 8;
 			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rr-white", COL_BG, 0.7f);
-			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rim-white", RGBA_TO_COLOR(58, 58, 69, 255), 1.0f);
+			UI_NineSliceTint(Rect(sx, by - 17, 5 * bw + 8, 34), 8, "rim-white", COL_BORDER_STRONG, 1.0f);
 			st.track = 0.05f;
 			for (k = 0; k < 5; k++) {
 				qwl_rect_t b = Rect(sx + 4 + k * bw, by - 13, bw, 26);
 				qbool on = ps.speed > 0 && fabs(ps.speed - rp_speeds[k]) < 0.01f;
 				const char *lab = k == 0 ? ".25X" : k == 1 ? ".5X" : k == 2 ? "1X" : k == 3 ? "2X" : "4X";
-				if (on) UI_NineSliceTint(b, 6, "rr-white", RGBA_TO_COLOR(44, 18, 16, 255), 1.0f);
+				if (on) UI_NineSliceTint(b, 6, "rr-white", COL_ACCENT_SHADE, 1.0f);
 				st.color = on ? COL_ACCENT_HOT : UI_Hover() == HIT_RP_SPEED0 + k ? COL_WHITE : COL_FG_DIM;
 				UI_TextBox(b, st, HA_CENTER, VA_MIDDLE, lab);
 				UI_Region(HIT_RP_SPEED0 + k, b);

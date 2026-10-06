@@ -188,7 +188,7 @@ static void Ac_LiveCard(qwl_rect_t c, const qwl_live_t *g)
 	int f1 = Ac_Frags(g, 1, &k1), f2 = Ac_Frags(g, 2, &k2);
 	mn.track = 0.06f; kt.track = 0.3f; ct.track = 0.25f;
 	UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(10), 1.0f);
-	UI_NineSliceTint(c, WP(10), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 80 / 255.0f);
+	UI_NineSliceTint(c, WP(10), "rr-white", COL_BLACK, 80 / 255.0f);
 	UI_ClipBegin(c);
 	UI_PicTint(Rect(c.x - c.w * 0.3f, c.y - c.h * 0.5f, c.w * 1.6f, c.h * 1.2f), "glow-white", COL_ACCENT, 0.10f + 0.05f * pulse);
 	UI_ClipEnd();
@@ -223,7 +223,7 @@ static void Ac_MapCard(qwl_rect_t c, const qwl_live_t *g, int i)
 		const char *pic = va("mapshot/%s", g->maps[i]);
 		color_t wc = Ac_Bright(g, g->map_winner[i]);
 		UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(8), 1.0f);
-		UI_NineSliceTint(c, WP(8), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 130 / 255.0f);
+		UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, 130 / 255.0f);
 		UI_TextAt(c.x + WP(12), c.y + WP(12), kt, va("MAP %d", i + 1));
 		UI_TextAt(c.x + WP(12), c.y + WP(28), mn, g->maps[i]);
 		UI_Circle(c.x + WP(16), c.y + c.h - WP(18), WP(4), wc);

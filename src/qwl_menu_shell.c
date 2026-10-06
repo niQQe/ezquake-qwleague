@@ -272,7 +272,7 @@ void Draw_FooterHints(void)
 	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H);
 	qwl_text_t t = TBody(11, COL_FG_DIM);
 	// a ground of its own: scrolling pages pass under it
-	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(0x0b0b0e, 235));
+	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(QWL_HEX_BAND, 235));
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
 	           ? "ENTER  find match      1 - 6  mode      TAB  page      ESC  console"

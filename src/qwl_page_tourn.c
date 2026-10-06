@@ -143,7 +143,7 @@ static float Draw_TourStatus(float x, float y, float h, const char *status)
 // A clan's tag tile in its colours (the clans page's), or a player's portrait.
 static void Draw_TSideTile(qwl_rect_t r, const qwl_tside_t *s)
 {
-	if (s->username[0] && !s->team[0]) { UI_Portrait(r, s->avatar, NULL, QWL_RGB(0x3a3c46, 255), 0); return; }
+	if (s->username[0] && !s->team[0]) { UI_Portrait(r, s->avatar, NULL, COL_BORDER_STRONG, 0); return; }
 	Draw_Banner(Rect(r.x + r.w * 0.06f, r.y, r.w * 0.88f, r.h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
 }
 
@@ -167,7 +167,7 @@ static void Draw_StageEmbers(qwl_rect_t r, int n, float a)
 	for (i = 0; i < n; i++) {
 		float u = (float)fmod(curtime * (0.05 + 0.04 * Hash01(i * 7)) + Hash01(i * 13), 1.0);
 		float x = r.x + r.w * (0.25f + 0.5f * Hash01(i * 31)) + (float)sin(curtime * 0.7 + i) * 14, y = r.y + r.h * (1 - u);
-		UI_Circle(x, y, 1.2f + 1.4f * Hash01(i * 5), RGBA_TO_COLOR(255, 110, 60, (int)(220 * a * sin(u * M_PI))));
+		UI_Circle(x, y, 1.2f + 1.4f * Hash01(i * 5), QWL_RGB(QWL_HEX_EMBER, (int)(220 * a * sin(u * M_PI))));
 	}
 }
 
@@ -326,7 +326,7 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		qwl_text_t k = TLabel(WP(9), live ? COL_WIN : TourHue(T->slug, 255)), nm = THead(WP(28), COL_WHITE), sub = TLabel(WP(8), COL_FG_DIM);
 		k.track = 0.5f; sub.track = 0.3f;
 		// the band: dark across the whole screen, each side lit in its clan's colour
-		UI_Fill(Rect(-qwl_ui.ox, y, CW, h), RGBA_TO_COLOR(6, 6, 8, 200));
+		UI_Fill(Rect(-qwl_ui.ox, y, CW, h), QWL_RGB(QWL_HEX_SCRIM, 200));
 		UI_PicTint(Rect(-qwl_ui.ox - CW * 0.1f, y - h * 0.5f, CW * 0.55f, h * 2), "glow-white", QwBright(f->t1.topcolor, 255), 0.14f);
 		UI_PicTint(Rect(CW * 0.55f - qwl_ui.ox, y - h * 0.5f, CW * 0.55f, h * 2), "glow-white", QwBright(f->t2.topcolor, 255), 0.14f);
 		UI_Fill(Rect(-qwl_ui.ox, y, CW, 1), COL_RULE);
@@ -347,7 +347,7 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		else {
 			float vs = EaseOutQuint(Clamp01((float)(curtime - tour_t0 - 0.6) / 0.5f));
 			UI_PicTint(Rect(cx - WP(90), cy - WP(50), WP(180), WP(100)), "glow-white", TourHue(T->slug, 255), 0.2f * vs);
-			UI_TextBox(Rect(cx - WP(80), cy - WP(34) - WP(12) * (1 - vs), WP(160), WP(68)), THead(WP(40), RGBA_TO_COLOR(255, 255, 255, (int)(255 * vs))), HA_CENTER, VA_MIDDLE, "VS");
+			UI_TextBox(Rect(cx - WP(80), cy - WP(34) - WP(12) * (1 - vs), WP(160), WP(68)), THead(WP(40), QWL_RGB(0xffffff, (int)(255 * vs))), HA_CENTER, VA_MIDDLE, "VS");
 		}
 		UI_TextBox(Rect(x0, y + h - WP(34), w, 0), sub, HA_CENTER, VA_TOP,
 		           va("ROUND %d%s", f->round, f->deadline > 0 && !live ? va("   -   PLAY BY %s", FmtDate(f->deadline, "%b %d")) : ""));
@@ -977,13 +977,13 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 			// deepening through a baked ramp (smooth: no strips, no seam) into the
 			// dark behind the content, which runs on as far as the page does
 			float y0w = top + h * 0.5f, y1w = top + h + WP(90), page = 20000;
-			color_t ink = RGBA_TO_COLOR(6, 6, 8, 255);
-			UI_Fill(Rect(-qwl_ui.ox, top, CW, page), RGBA_TO_COLOR(6, 6, 8, (int)(110 * e)));
+			color_t ink = COL_SCRIM;
+			UI_Fill(Rect(-qwl_ui.ox, top, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(110 * e)));
 			UI_PicTint(Rect(-qwl_ui.ox, y0w, CW, y1w - y0w), "ramp", ink, 0.72f * e);
-			UI_Fill(Rect(-qwl_ui.ox, y1w, CW, page), RGBA_TO_COLOR(6, 6, 8, (int)(184 * e)));
+			UI_Fill(Rect(-qwl_ui.ox, y1w, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(184 * e)));
 		}
-		UI_PicTint(Rect(x0 - WP(260), top - WP(40), w * 0.75f + WP(260), h + WP(60)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.85f * e);
-		UI_PicTint(Rect(x0 + w - WP(380), top + WP(60), WP(520), WP(260)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.7f * e);
+		UI_PicTint(Rect(x0 - WP(260), top - WP(40), w * 0.75f + WP(260), h + WP(60)), "glow-white", COL_BLACK, 0.85f * e);
+		UI_PicTint(Rect(x0 + w - WP(380), top + WP(60), WP(520), WP(260)), "glow-white", COL_BLACK, 0.7f * e);
 		Draw_StageEmbers(Rect(0, top, CW, h), 20, e);
 		UI_BackLink(HIT_TO_CRUMB, lx, ly - WP(10), WP(30), "ALL TOURNAMENTS");
 		ly += WP(42);

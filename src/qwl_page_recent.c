@@ -173,7 +173,7 @@ static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, 
 	const qwl_feed_player_t *pl[QWL_FEED_PLAYERS];
 	int n = Rc_SidePlayers(m, team, pl), k;
 	qbool won = m->winner_team == team, lost = m->winner_team && !won, duel = n == 1;
-	color_t c = Rc_Bright(m, team), edge = lost ? QWL_RGB(0x5a5a66, 255) : c;
+	color_t c = Rc_Bright(m, team), edge = lost ? COL_FG_FAINT : c;
 	qbool one_line = duel && !m->clans;   // a duel: the side is its player, one line
 	float bh = one_line ? RC_HEAD_H : RC_HEAD_H + WP(4) + n * RC_PLAYER + WP(8);
 	qwl_rect_t box = Rect(x0, y, w, bh);
@@ -314,7 +314,7 @@ static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
 		const char *pic = va("mapshot/%s", mp->map);
 		float body = Rc_ShotBodyH(mp), top = c.y + RC_SHOT_TOP, room = c.y + c.h - WP(12) - top;
 		UI_PicRounded(c, UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, WP(8), 1.0f);
-		UI_NineSliceTint(c, WP(8), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 90 / 255.0f);   // the web's darkening: the scoreboard reads over any map
+		UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, 90 / 255.0f);   // the web's darkening: the scoreboard reads over any map
 		Rc_Shadowed(c.x + WP(14), c.y + WP(12), mn, mp->map);
 		if (mp->winner_team) UI_Circle(c.x + c.w - WP(16), c.y + WP(12) + UI_CapHeight(mn) / 2, WP(3.5f), Rc_Bright(m, mp->winner_team));
 		Rc_ShotBoard(c, m, mp, top + max(0.0f, (room - body) / 2));
@@ -352,7 +352,7 @@ static void Rc_Potm(qwl_rect_t r, const qwl_feed_item_t *m)
 	UI_ClipBegin(RInset(r, 1));
 	UI_PicTint(Rect(r.x - r.w * 0.4f, r.y - r.h * 0.6f, r.w * 1.2f, r.h * 1.4f), "glow-white", gold, 0.12f);
 	UI_PicTint(Rect(r.x + r.w * 0.3f, r.y + r.h * 0.4f, r.w * 1.0f, r.h), "glow-white", gold, 0.07f);
-	UI_TextBox(Rect(r.x, r.y + r.h - WP(86), r.w - WP(4), 0), THead(WP(96), RGBA_TO_COLOR(0xf2, 0xc1, 0x4e, 16)), HA_RIGHT, VA_TOP, "MVP");
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(86), r.w - WP(4), 0), THead(WP(96), QWL_RGB(QWL_HEX_GOLD_WEB, 16)), HA_RIGHT, VA_TOP, "MVP");
 	UI_ClipEnd();
 	UI_NineSliceTint(r, WP(12), "rim-white", gold, 0.55f);
 

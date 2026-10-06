@@ -219,7 +219,7 @@ static void Draw_LadderSkeleton(qwl_rect_t row, int i)
 {
 	float ph = (float)fmod(curtime * 0.8 - i * 0.08, 1.4);
 	UI_NineSlice(row, 10, "rr-surface-row", 1.0f);
-	UI_Circle(row.x + 66 + (row.h - 16) / 2, row.y + row.h / 2, (row.h - 16) / 2, QWL_RGB(0x2e3040, 255));
+	UI_Circle(row.x + 66 + (row.h - 16) / 2, row.y + row.h / 2, (row.h - 16) / 2, COL_BORDER);
 	UI_NineSlice(Rect(row.x + 118, row.y + row.h / 2 - 11, 130, 9), 4, "rr-surface-3", 0.6f);
 	UI_NineSlice(Rect(row.x + 118, row.y + row.h / 2 + 4, 80, 7), 3, "rr-surface-3", 0.4f);
 	if (ph < 1.0f) {
@@ -385,7 +385,7 @@ static void Draw_Ladder(float dt)
 			}
 			else {
 				UI_NineSlice(sr, sr.w * 16 / 300, "rr-surface-grad", 0.6f);
-				UI_TextBox(sr, THead(i ? 26 : 34, QWL_RGB(0x3a3c4c, 255)), HA_CENTER, VA_MIDDLE, va("#%d", i + 1));
+				UI_TextBox(sr, THead(i ? 26 : 34, COL_BORDER_STRONG), HA_CENTER, VA_MIDDLE, va("#%d", i + 1));
 			}
 			PopAlpha(old);
 		}

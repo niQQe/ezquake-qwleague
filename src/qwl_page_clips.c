@@ -384,7 +384,7 @@ void Draw_ClipModal(void)
 	k = UI_Ease(k, show ? 1.0f : 0.0f, 0.016f, 12.0f);
 	if (k < 0.01f) return;
 	a = PushAlpha(k);
-	UI_Fill(Rect(0, 0, CW, CH), RGBA_TO_COLOR(4, 4, 6, 200));
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 200));
 	UI_Region(HIT_MODAL, Rect(0, 0, CW, CH));
 	card = RCentered(Rect(0, 0, CW, CH), WP(520), WP(470));
 	card = ROffset(card, 0, WP(16) * (1 - k));

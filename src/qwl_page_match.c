@@ -131,7 +131,7 @@ static void Draw_MrLineup(qwl_rect_t r, const qwl_matchrep_t *M, int team, int d
 		UI_PicTint(RInset(card, -cw * 0.25f), "glow-white", light, won ? 0.22f : 0.10f);
 		UI_ProfileCard(card, &c);
 		if (won) UI_NineSliceTint(card, WP(12), "rim-white", COL_GOLD, 0.65f);
-		else UI_NineSliceTint(card, WP(12), "rr-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.28f);
+		else UI_NineSliceTint(card, WP(12), "rr-white", COL_BLACK, 0.28f);
 		UI_Fill(Rect(card.x + WP(14), card.y + card.h - WP(3), card.w - WP(28), WP(3)), light);   // the team's colour along its foot
 		if (MrIsMe(p)) {
 			float bw = UI_TextWidth(TLabel(WP(8), 0), "YOU") + WP(18) * 0.8f;
@@ -190,9 +190,9 @@ static void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos)
 	// cropped as it closes: the stage stays, the window shuts.
 	{
 		float fw = (cx + qwl_ui.ox - WP(120)) / 0.96f, fy = top - drift * 0.3f;   // faded out 0.96 across (qwl_assets.py flank_edge): short of the score
-		UI_Fill(band, RGBA_TO_COLOR(11, 11, 14, 255));
+		UI_Fill(band, COL_BAND);
 		UI_ClipBegin(band);
-		UI_PicTint(Rect(cx - CW * 0.5f, top - hf * 0.35f - drift * 0.4f, CW, hf * 1.4f), "glow-white", QWL_RGB(0x3a3d4a, 255), 0.75f);
+		UI_PicTint(Rect(cx - CW * 0.5f, top - hf * 0.35f - drift * 0.4f, CW, hf * 1.4f), "glow-white", COL_BORDER_STRONG, 0.75f);
 		for (i = 1; i <= 2; i++) {
 			qbool won = M->winner_team == i;
 			color_t glow = QWL_RGB(team_glow[i], 255);
@@ -271,10 +271,10 @@ static void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos)
 			snprintf(a, sizeof(a), "%d", M->score[0]);
 			snprintf(bb, sizeof(bb), "%d", M->score[1]);
 			// each figure in its team's light; the loser's dimmer
-			st.color = M->winner_team == 2 ? QWL_RGB(0xa04040, 255) : QWL_RGB(0xff6a5c, 255);
+			st.color = M->winner_team == 2 ? COL_TEAM1_DIM : COL_TEAM1;
 			UI_PicTint(Rect(cx - gapc - UI_TextWidth(st, a) - WP(40), sy - WP(30) * px / full, UI_TextWidth(st, a) + WP(80), cap + WP(60) * px / full), "glow-white", QWL_RGB(team_glow[1], 255), 0.25f);
 			UI_TextAt(cx - gapc - UI_TextWidth(st, a), sy, st, a);
-			st.color = M->winner_team == 1 ? QWL_RGB(0x4a56a0, 255) : QWL_RGB(0x7d8cff, 255);
+			st.color = M->winner_team == 1 ? COL_TEAM2_DIM : COL_TEAM2;
 			UI_PicTint(Rect(cx + gapc - WP(40), sy - WP(30) * px / full, UI_TextWidth(st, bb) + WP(80), cap + WP(60) * px / full), "glow-white", QWL_RGB(team_glow[2], 255), 0.25f);
 			UI_TextAt(cx + gapc, sy, st, bb);
 			UI_PicTint(Rect(cx - dz / 2, sy + cap * 0.30f - dz / 2, dz, dz), "diamond", COL_WHITE, 1.0f);
@@ -367,7 +367,7 @@ static float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M)
 	UI_ClipBegin(RInset(r, 1));
 	UI_PicTint(Rect(r.x - r.w * 0.15f, r.y - r.h * 0.9f, r.w * 0.7f, r.h * 2.6f), "glow-white", gold, 0.10f);
 	UI_PicTint(Rect(r.x + r.w * 0.5f, r.y + r.h * 0.2f, r.w * 0.7f, r.h * 1.4f), "glow-white", gold, 0.07f);
-	UI_TextBox(Rect(r.x, r.y + r.h - WP(118), r.w - WP(6), 0), THead(WP(150), RGBA_TO_COLOR(0xf2, 0xc1, 0x4e, 16)), HA_RIGHT, VA_TOP, "MVP");
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(118), r.w - WP(6), 0), THead(WP(150), QWL_RGB(QWL_HEX_GOLD_WEB, 16)), HA_RIGHT, VA_TOP, "MVP");
 	UI_ClipEnd();
 	UI_NineSliceTint(r, WP(14), "rim-white", gold, 0.55f);
 
@@ -451,7 +451,7 @@ static float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M)
 			c = ROffset(c, WP(10) * (1 - ce), 0);
 			UI_NineSlice(c, WP(10), "rr-surface-grad", 1.0f);
 			UI_NineSlice(c, WP(10), "rim-border", 0.9f);
-			UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame, QWL_RGB(0x3a3c46, 255), 0);
+			UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame, COL_BORDER_STRONG, 0);
 			nx = c.x + WP(66);
 			nx += UI_TextAt(nx, cy - WP(14), rk, va("#%d", i + 1)) + WP(7);
 			Draw_MrName(nx, cy - WP(14), nt, nm, M->potm[i].username, c.x + c.w - nx - WP(64), false);

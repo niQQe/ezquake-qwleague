@@ -303,7 +303,7 @@ void Draw_PanelLink(float right, float y, const char *str, int id)
 color_t QwlrColor(float r) { return UI_QwlrColor(r); }
 color_t WinrateColor(int wr)
 {
-	return wr >= 60 ? COL_WIN : wr >= 50 ? QWL_RGB(0x86efac, 255) : wr >= 40 ? COL_FG_2 : COL_LOSS;
+	return wr >= 60 ? COL_WIN : wr >= 50 ? COL_WIN_SOFT : wr >= 40 ? COL_FG_2 : COL_LOSS;
 }
 // A heading set inside a panel: accent tick, title, a hint on the right, a rule.
 void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
@@ -319,7 +319,7 @@ void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
 // Placings: gold, silver, bronze; everyone else `rest`.
 color_t RankColor(int rank, color_t rest)
 {
-	return rank == 1 ? COL_GOLD : rank == 2 ? QWL_RGB(0xd4d8de, 255) : rank == 3 ? QWL_RGB(0xd08a52, 255) : rest;
+	return rank == 1 ? COL_GOLD : rank == 2 ? COL_SILVER : rank == 3 ? COL_BRONZE : rest;
 }
 
 // Item rarity (common, rare, epic, legendary, mythic), as the web's palette.
@@ -381,7 +381,7 @@ color_t QwBright(int c, int a) { return QWL_RGB(qw_bright[bound(0, c, 16)], a); 
 color_t QwSwatch(int c, int a) { return QWL_RGB(qw_swatch[bound(0, c, 16)], a); }
 // A kit colour as a side's light: QwBright, but 16 (no colour) a grey that
 // still reads as lit.
-color_t QwLight(int c, int a) { return c == 16 ? QWL_RGB(0x8a8a8a, a) : QwBright(c, a); }
+color_t QwLight(int c, int a) { return c == 16 ? QWL_RGB(QWL_HEX_KIT_NONE, a) : QwBright(c, a); }
 // A team tag in QW text (colour brackets, numbers, the red half of the
 // charset, UTF-8 escapes of it) as plain ASCII for our fonts.
 const char *QwPlain(const char *raw)
@@ -445,7 +445,7 @@ void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int b
 	t = TS(F_DISPLAY, r.w * (k > 2 ? 0.32f : 0.4f), 0.02f, COL_WHITE);
 	if (UI_TextWidth(t, tg) > r.w * 0.66f) t.px *= r.w * 0.66f / UI_TextWidth(t, tg);   // inside the trim
 	if (t.px < 9) return;   // too small to read (the font has a floor): the banner alone, its name is beside it
-	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, RGBA_TO_COLOR(0, 0, 0, 170)), HA_CENTER, VA_MIDDLE, tg);
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, QWL_RGB(0x000000, 170)), HA_CENTER, VA_MIDDLE, tg);
 	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f, r.w, r.h * 0.4f), t, HA_CENTER, VA_MIDDLE, tg);
 }
 
@@ -479,7 +479,7 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 		if (u < 1) UI_TextBox(ROffset(face, 0, face.h * u), d, HA_CENTER, VA_MIDDLE, va("%02d", prev[set][i]));
 		UI_TextBox(ROffset(face, 0, -face.h * (1 - u)), d, HA_CENTER, VA_MIDDLE, va("%02d", v[i]));
 		UI_ClipEnd();
-		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), RGBA_TO_COLOR(0, 0, 0, 110));   // the flap's seam
+		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), QWL_RGB(0x000000, 110));   // the flap's seam
 		UI_TextBox(Rect(t.x, t.y + t.h - th * 0.27f, t.w, 0), l, HA_CENTER, VA_TOP, labs[i]);
 		if (i < 3) UI_TextBox(Rect(t.x + t.w, t.y + th * 0.06f, gap, t.h * 0.7f), TS(F_DISPLAY, th * 0.34f, 0, COL_FG_FAINT), HA_CENTER, VA_MIDDLE, ":");
 	}

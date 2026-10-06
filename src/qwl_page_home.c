@@ -152,7 +152,7 @@ static void Draw_PromoFeature(const qwl_promo_t *p, float cx, float cy, float ma
 	if (p->kind == FEAT_ANIM && p->fw == p->fh) {
 		// a frame is worn: show it around an avatar (the frame's inner 50%)
 		qwl_rect_t av = RCentered(f, fw * 0.5f, fw * 0.5f);
-		UI_Circle(av.x + av.w / 2, av.y + av.h / 2, av.w * 0.52f, QWL_RGB(0x0a0a0c, (int)(230 * alpha)));
+		UI_Circle(av.x + av.w / 2, av.y + av.h / 2, av.w * 0.52f, QWL_RGB(QWL_HEX_HOLE, (int)(230 * alpha)));
 		UI_Pic(av, "avatar-round", alpha);
 		UI_Anim(f, p->feature, 0, true, alpha);
 		return;
@@ -391,7 +391,7 @@ static const char *UpWhen(int start_min)
 // A clan badge: tinted disc, ring, tag letters.
 static void Draw_TeamBadge(float cx, float cy, float r, const char *tag, color_t c)
 {
-	UI_Circle(cx, cy, r, QWL_RGB(0x16161c, 255));
+	UI_Circle(cx, cy, r, COL_SURFACE);
 	UI_Ring(cx, cy, r, 1.8f, c);
 	UI_TextBox(Rect(cx - r, cy - r, 2 * r, 2 * r), THead(r * 0.82f, c), HA_CENTER, VA_MIDDLE, tag);
 }

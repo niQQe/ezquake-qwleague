@@ -43,16 +43,45 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_BLACK         QWL_RGB(0x000000, 255)
 #define COL_RIM_LIFT      QWL_RGB(0x464654, 255)  // a rim lifted a step off the strong border (glass controls)
 #define COL_GILT          QWL_RGB(0xf2c87a, 255)  // gilt: a clan banner's bar and trim
-#define COL_SCRIM         QWL_RGB(0x06060a, 255)  // laid over art (a map shot) to set text on it
+#define COL_SCRIM         QWL_RGB(QWL_HEX_SCRIM, 255)  // laid over art (a map shot) to set text on it
 #define COL_SCRIM_WARM    QWL_RGB(0x080604, 255)  // ...over warm art (the tournament stage)
 #define COL_TWITCH        QWL_RGB(0x9146ff, 255)  // Twitch's purple: a game being cast
 #define COL_TWITCH_HOT    QWL_RGB(0xbf94ff, 255)  // ...lighter, for text on the dark
 #define COL_HAIRLINE      QWL_RGB(QWL_HEX_BORDER, 200)
+
 // White rules over the dark surfaces, by weight: row separators, panel / table
 // rules, the dividers between figures.
 #define COL_RULE_FAINT    QWL_RGB(0xffffff, 8)
 #define COL_RULE          QWL_RGB(0xffffff, 14)
 #define COL_RULE_STRONG   QWL_RGB(0xffffff, 22)
+
+// The client's own shades (not the web theme's): hexes for the ones drawn at
+// several alphas, colours for the rest.
+#define QWL_HEX_SHADE     0x040406   // the darkest: a modal's backdrop, a key cap's side
+#define QWL_HEX_BAND      0x0b0b0e   // the dark band behind a header or the footer
+#define QWL_HEX_HOLE      0x0a0a0c   // a well behind a portrait or a card
+#define QWL_HEX_SCRIM     0x06060a   // laid over art to set text on it
+#define QWL_HEX_KIT_NONE  0x8a8a8a   // QW colour 16 (no colour) as a side's light
+#define QWL_HEX_GOLD_WEB  0xf2c14e   // the web's gold: MVPs, top ratings
+#define QWL_HEX_EMBER     0xff6e3c   // embers drifting up the tournament stage
+#define COL_WIN_SOFT      QWL_RGB(0x86efac, 255)  // winning, less so: a winrate, a rating over 1.3
+#define COL_WIN_BRIGHT    QWL_RGB(0x4ade80, 255)  // ...more so: a rating over 1.7
+#define COL_GOLD_WEB      QWL_RGB(QWL_HEX_GOLD_WEB, 255)
+#define COL_SILVER        QWL_RGB(0xd4d8de, 255)  // second place; unearned names
+#define COL_BRONZE        QWL_RGB(0xd08a52, 255)  // third place
+#define COL_TEAM1         QWL_RGB(0xff6a5c, 255)  // team 1's text (red), winning
+#define COL_TEAM1_DIM     QWL_RGB(0xa04040, 255)  // ...losing
+#define COL_TEAM2         QWL_RGB(0x7d8cff, 255)  // team 2's text (blue), winning
+#define COL_TEAM2_DIM     QWL_RGB(0x4a56a0, 255)  // ...losing
+#define COL_LOCKED        QWL_RGB(0x4a4f57, 255)  // a tier not reached yet
+#define COL_LOCKED_LIT    QWL_RGB(0x5a616b, 255)  // ...its family's mark
+#define COL_LOCKED_DEEP   QWL_RGB(0x2a2e35, 255)  // ...its gem, unlit
+#define COL_ON_WIN        QWL_RGB(0x08130c, 255)  // a mark on the win green
+#define COL_KEY           QWL_RGB(0x22222a, 255)  // a replay control's key cap
+#define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
+#define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
+#define COL_BAND          QWL_RGB(QWL_HEX_BAND, 255)
+#define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
 // Spacing scale (canvas units) — the web's 4px rhythm.
 #define SP_1  4

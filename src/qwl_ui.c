@@ -275,7 +275,7 @@ static void SubPic(float x, float y, mpic_t *p, int sx, int sy, int sw, int sh, 
 	alpha *= pic_fade;
 	if (comp_g && !pic_tinted) {
 		// compensated: through the tinted path, as white (scaled by the curve)
-		pic_tint = RGBA_TO_COLOR(255, 255, 255, 255);
+		pic_tint = COL_WHITE;
 		pic_tinted = true;
 		SubPicTint(x, y, p, sx, sy, sw, sh, kx, ky, alpha);
 		pic_tinted = false;
@@ -397,7 +397,7 @@ static unsigned PicHash(const char *s)
 // lands; small chrome (icons, nine-slices, glows) is read right away.
 static qbool PicAsync(const char *name)
 {
-	static const char *heavy[] = { "tourn/", "mrhero/", "clipthumb/", "clipround/", "covers/", "frames/", "ach/", "mastery/",
+	static const char *heavy[] = { "tourn/", "clipthumb/", "clipround/", "covers/", "frames/", "ach/", "mastery/",
 	                               "relics/", "items/", "banner/", "hero-", "land-", "bg-", "season-banner", "anim-", "aura-",
 	                               "ring-arc", "flank-", "clips-bg", "relic-", "mapshot/" };
 	int i;
@@ -1107,8 +1107,8 @@ void UI_Kicker(float cx, float y, const char *str)
 	t.track = 0.4f;
 	w = UI_TextWidth(t, str);
 	UI_TextAt(cx - w / 2, y, t, str);
-	UI_HLine(cx - w / 2 - 44, y + UI_CapHeight(t) / 2, 28, QWL_RGB(0x5a5a66, 255));
-	UI_HLine(cx + w / 2 + 16, y + UI_CapHeight(t) / 2, 28, QWL_RGB(0x5a5a66, 255));
+	UI_HLine(cx - w / 2 - 44, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
+	UI_HLine(cx + w / 2 + 16, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
 }
 
 void UI_Stat(qwl_rect_t r, const char *label, const char *value, color_t value_col)
@@ -1231,7 +1231,7 @@ float UI_HoverK(int id)
 void UI_ChevronButton(int id, qwl_rect_t r, int dir)
 {
 	float k = UI_HoverK(id), cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = min(r.w, r.h) / 2;
-	UI_Circle(cx, cy, rad, RGBA_TO_COLOR(255, 255, 255, (int)(10 + 24 * k)));
+	UI_Circle(cx, cy, rad, QWL_RGB(0xffffff, (int)(10 + 24 * k)));
 	UI_PicTint(Rect(cx - rad * 0.62f + dir * rad * 0.1f * k, cy - rad * 0.62f, rad * 1.24f, rad * 1.24f),
 	           dir < 0 ? "icon-chevron-left" : "icon-chevron", k > 0.5f ? COL_ACCENT_HOT : COL_FG_2, 1.0f);
 	UI_Region(id, r);
@@ -1282,15 +1282,15 @@ void UI_PlayDisc(float cx, float cy, float r, float k, qbool busy)
 {
 	float s = r * (1 + 0.12f * k), a = busy ? 0.55f + 0.45f * (float)sin(curtime * 6) : 1.0f;
 	UI_Pic(Rect(cx - s * 2.6f, cy - s * 1.6f, s * 5.2f, s * 3.2f), "glow-accent", 0.25f + 0.35f * k);
-	UI_Circle(cx, cy, s, RGBA_TO_COLOR(255, 59, 31, (int)(235 * a)));
+	UI_Circle(cx, cy, s, QWL_RGB(QWL_HEX_ACCENT, (int)(235 * a)));
 	UI_Pic(Rect(cx - s * 0.36f, cy - s * 0.42f, s * 0.84f, s * 0.84f), "icon-play", 1.0f);
 }
 
 // The web's QWLR tiers (utils/qwlRating.ts).
 color_t UI_QwlrColor(float r)
 {
-	return r >= 2 ? RGBA_TO_COLOR(0xf2, 0xc1, 0x4e, 255) : r >= 1.7f ? RGBA_TO_COLOR(0x4a, 0xde, 0x80, 255)
-	     : r >= 1.3f ? RGBA_TO_COLOR(0x86, 0xef, 0xac, 255) : r >= 0.9f ? COL_FG_2 : COL_LOSS;
+	return r >= 2 ? COL_GOLD_WEB : r >= 1.7f ? COL_WIN_BRIGHT
+	     : r >= 1.3f ? COL_WIN_SOFT : r >= 0.9f ? COL_FG_2 : COL_LOSS;
 }
 
 const char *UI_QwlrTier(float r)

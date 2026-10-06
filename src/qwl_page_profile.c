@@ -516,7 +516,7 @@ static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	// that rounds the screens matches it exactly.
 	art = Rect(r.x + WP(22), r.y + WP(8), (r.h - WP(16)) * 16 / 9, r.h - WP(16));
 	{
-		color_t well = QWL_RGB(0x0c0d11, 255);
+		color_t well = COL_HOLE;
 		int n = max(1, min(m->map_count, 3)), i;
 		qwl_rect_t in = RInset(art, WP(2));
 		float gap = WP(2), sw = (in.w - (n - 1) * gap) / n;
@@ -984,7 +984,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	prev = tier > 0 ? A->fams[f].tiers[tier - 1].threshold : 0;
 	next = maxed ? A->fams[f].tiers[n - 1].threshold : A->fams[f].tiers[tier].threshold;
 	pct = maxed ? 1.0f : bound(0.0f, (cur - prev) / (float)max(1, next - prev), 1.0f);
-	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : QWL_RGB(0x5a616b, 255);
+	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : COL_LOCKED_LIT;
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
 	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
@@ -1051,14 +1051,14 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 			float cx = r.x + WP(14) + cw * (i + 0.5f);
 			int rr = A->fams[f].tiers[i].rarity;
 			qbool done = cur >= A->fams[f].tiers[i].threshold, act = !done && i == tier;
-			color_t c = done || act ? RarityColor(rr, 255) : QWL_RGB(0x4a4f57, 255);
+			color_t c = done || act ? RarityColor(rr, 255) : COL_LOCKED;
 			qwl_text_t nl = TLabel(WP(7.5f), c);
 			nl.track = 0.06f;
 			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, names[rr]);
 			if (done) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond", c, 1.0f);
 			else if (act) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond-ring", c, 0.6f + 0.4f * (float)sin(curtime * 3.9));
-			else UI_PicTint(Rect(cx - WP(7), ly + WP(12), WP(14), WP(14)), "diamond-ring", QWL_RGB(0x2a2e35, 255), 1.0f);
-			UI_TextBox(Rect(cx - cw / 2, ly + WP(31), cw, 0), TS(F_BODY, WP(9), 0, done ? c : act ? COL_FG_2 : QWL_RGB(0x4a4f57, 255)), HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
+			else UI_PicTint(Rect(cx - WP(7), ly + WP(12), WP(14), WP(14)), "diamond-ring", COL_LOCKED_DEEP, 1.0f);
+			UI_TextBox(Rect(cx - cw / 2, ly + WP(31), cw, 0), TS(F_BODY, WP(9), 0, done ? c : act ? COL_FG_2 : COL_LOCKED), HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
 		}
 	}
 	PopAlpha(old);
@@ -1121,7 +1121,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	else UI_PicTint(RCentered(em, WP(26), WP(26)), earned ? "icon-check" : "icon-lock", earned ? c : RarityColor(rarity, 150), 1.0f);
 	{
 		float x = em.x + em.w + WP(14), tw = r.x + r.w - x - WP(34);
-		qwl_text_t nt = THead(WP(13.5f), earned ? c : QWL_RGB(0xd6dae0, 255));
+		qwl_text_t nt = THead(WP(13.5f), earned ? c : COL_SILVER);
 		UI_TextFit(x, r.y + WP(22), nt, tw, name);
 		if (desc && desc[0]) {
 			qwl_rect_t clip = Rect(x, r.y + WP(40), tw + WP(24), WP(36));
@@ -1133,7 +1133,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	if (earned) {
 		float bx = r.x + r.w - WP(22), by = r.y + WP(20);
 		UI_Circle(bx, by, WP(9), COL_WIN);
-		UI_PicTint(Rect(bx - WP(6), by - WP(6), WP(12), WP(12)), "icon-check", QWL_RGB(0x08130c, 255), 1.0f);
+		UI_PicTint(Rect(bx - WP(6), by - WP(6), WP(12), WP(12)), "icon-check", COL_ON_WIN, 1.0f);
 	}
 	PopAlpha(old);
 }
@@ -1305,7 +1305,7 @@ static float Draw_RelicsTab(float x0, float y0, float w, const char *who, const 
 				const qwl_relic_def_t *ghost = &relic_defs[0];
 				float gh = WP(130), gw = gh * ghost->aspect;
 				UI_PicTint(Rect(n.x + n.w / 2 - gw / 2, n.y + WP(36), gw, gh), va("relics/%s", ghost->id), QWL_RGB(0x000000, 255), 0.55f);
-				UI_PicTint(Rect(n.x + n.w / 2 - WP(60), n.y + WP(160), WP(120), WP(30)), "relic-plinth", QWL_RGB(0x3a3d46, 255), 0.6f);
+				UI_PicTint(Rect(n.x + n.w / 2 - WP(60), n.y + WP(160), WP(120), WP(30)), "relic-plinth", COL_BORDER_STRONG, 0.6f);
 			}
 			UI_Fill(Rect(n.x, n.y + n.h - WP(40), n.w, 1), COL_RULE);
 			UI_TextBox(Rect(n.x, n.y + n.h - WP(40), n.w, WP(40)), lt, HA_CENTER, VA_MIDDLE, nd ? UI_Upper(nd->name) : "EMPTY");
