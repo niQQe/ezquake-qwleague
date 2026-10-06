@@ -7,7 +7,7 @@ QWLeague screen — SHOP: covers, frames and portraits, the try-on panel.
 enum {
 	HIT_SHTAB0 = QWL_HITS_SHOP, HIT_SHTAB4 = HIT_SHTAB0 + 4,   // categories
 	HIT_SHITEM0, HIT_SHITEM_LAST = HIT_SHITEM0 + 119,          // tiles on screen
-	HIT_SHBUY, HIT_SHEQUIP, HIT_SHHIDE
+	HIT_SHBUY, HIT_SHEQUIP
 };
 
 // ---------------------------------------------------------------------------
@@ -24,10 +24,8 @@ static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "m
 
 static int    shop_tab = 0;
 static int    shop_sel = -1;            // catalog index in the try-on panel
-static qbool  shop_hide_owned = false;
 static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
 static qwl_scroll_t shop_scroll;
-static qwl_glide_t shop_tab_glide;
 static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
 static float  shop_hover_k[QWL_CATALOG_COUNT];
 static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
@@ -167,7 +165,7 @@ static float Draw_ShopSection(float x, float y, float w, const char *title, shop
 
 	for (i = 0; i < QWL_CATALOG_COUNT; i++) {
 		const qwl_item_t *it = &qwl_catalog[i];
-		if (!want(it) || (shop_hide_owned && QWL_API_Owns(it->id))) continue;
+		if (!want(it)) continue;
 		if (n == 0 && title) {
 			qwl_text_t t = TLabel(11, COL_WHITE);
 			float a = Clamp01((y - shop_clip + 10) / 20), old = PushAlpha(a);
@@ -294,69 +292,33 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 }
 
+#define SHOP_BAR_H 46   // the sub-bar
+
 static void Draw_Shop(float dt)
 {
 	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1560.0f), x0 = (CW - w) / 2;
 	float panel_w = 340, gw = w - panel_w - 28, y, e, old;
-	int slot = 0, runes = QWL_API_Runes(), i;
-	float top = BAR_H + 30;
+	int slot = 0, i;
+	float top = BAR_H + 12, gy0 = top + SHOP_BAR_H + 22;   // the sub-bar, the grid under it
 
 	if (shop_sel < 0) {
 		for (i = 0; i < QWL_CATALOG_COUNT; i++) if (qwl_catalog[i].featured == 0) shop_sel = i;
 	}
 
-	// header (fixed) -----------------------------------------------------
+	// the sub-bar (fixed), after Overwatch's: the shop's own tabs, no page
+	// title (the top bar already says SHOP)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t k = TLabel(9, COL_ACCENT), t = THead(42, COL_WHITE), b = TBody(13, COL_FG_2);
-		k.track = 0.45f; t.track = 0.01f;
-		UI_TextAt(x0 + 30 * (1 - e), top, k, "SEASON 1  -  COSMETICS");
-		UI_TextAt(x0 + 30 * (1 - e), top + 20, t, "SHOP");
-		UI_TextAt(x0 + 30 * (1 - e), top + 20 + UI_CapHeight(t) + 16, b, "Covers, frames and portraits. Paid in Runes, earned in every ranked match.");
-	}
-	{
-		// balance + get runes
-		qwl_rect_t gb = Rect(x0 + w - 150, top + 14, 150, 40);
-		qwl_text_t v = THead(22, COL_GOLD), l = TLabel(8, COL_FG_DIM);
-		const char *amt = runes >= 0 ? FmtThousands(runes) : "-";
-		float bw = UI_TextWidth(v, amt) + 30 + 58, bx = gb.x - 14 - bw;
-		l.track = 0.3f;
-		UI_NineSlice(Rect(bx, gb.y, bw, gb.h), 8, "rr-surface-2", 1.0f);
-		UI_NineSlice(Rect(bx, gb.y, bw, gb.h), 8, "rim-r-legendary", 0.35f);
-		UI_Pic(Rect(bx + 12, gb.y + gb.h / 2 - 10, 20, 20), "coin", 1.0f);
-		UI_TextBox(Rect(bx + 40, gb.y, 0, gb.h), v, HA_LEFT, VA_MIDDLE, amt);
-		UI_TextBox(Rect(bx, gb.y, bw - 12, gb.h), l, HA_RIGHT, VA_MIDDLE, "RUNES");
-		UI_Button(HIT_SHRUNES, gb, BTN_MUTED, "GET RUNES", 0);
-	}
-	PopAlpha(old);
-
-	// tabs + hide owned (fixed) ------------------------------------------
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	{
-		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		UI_Tabs(bar, 15, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0, 0, &shop_tab_glide, dt);
-		{
-			qwl_text_t h = TLabel(9, shop_hide_owned ? COL_WHITE : COL_FG_2);
-			float hw = UI_TextWidth(h, "HIDE OWNED");
-			qwl_rect_t sw = Rect(bar.x + gw - 40, bar.y + 7, 40, 20);
-			h.track = 0.2f;
-			hw = UI_TextWidth(h, "HIDE OWNED");
-			UI_TextBox(Rect(sw.x - 12 - hw, bar.y, hw, bar.h - 4), h, HA_LEFT, VA_MIDDLE, "HIDE OWNED");
-			UI_NineSlice(sw, 10, shop_hide_owned ? "rr-accent" : "rr-button-dark-hot", 1.0f);
-			UI_Circle(shop_hide_owned ? sw.x + sw.w - 10 : sw.x + 10, sw.y + 10, 7, COL_WHITE);
-			UI_Region(HIT_SHHIDE, Rect(sw.x - 18 - hw, bar.y, hw + 18 + sw.w, bar.h));
-		}
-	}
+	UI_SubNav(Rect(x0, top, w, SHOP_BAR_H), 15, 24, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0);
 	PopAlpha(old);
 
 	// the grid (scrolls) ---------------------------------------------------
 	UI_ScrollStep(&shop_scroll, dt);
 	{
-		float gy0 = top + 154, h = 0;
+		float h = 0;
 		shop_clip = gy0;
 		y = gy0 - shop_scroll.pos;
-		// a hard edge under the tabs (and above the footer): the grid scrolls
-		// beneath them rather than over them
+		// a hard edge under the sub-bar (and above the footer): the grid
+		// scrolls beneath them rather than over them
 		UI_ClipBegin(Rect(x0 - 12, gy0 - 8, gw + 24, PAGE_BOTTOM - (gy0 - 8)));
 		switch (shop_tab) {
 			case 0:
@@ -394,7 +356,7 @@ static void Draw_Shop(float dt)
 
 	// try-on panel (fixed) ---------------------------------------------------
 	e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
-	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), top + 154, panel_w, PAGE_BOTTOM - 22 - (top + 154)));
+	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), gy0, panel_w, PAGE_BOTTOM - 22 - gy0));
 	PopAlpha(old);
 }
 
@@ -405,7 +367,6 @@ static qbool Shop_Click(int id)
 {
 	if (id >= HIT_SHTAB0 && id <= HIT_SHTAB4) Shop_Tab(id - HIT_SHTAB0);
 	else if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
-	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; UI_ScrollReset(&shop_scroll); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_SHBUY) {
 		if (shop_sel < 0 || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
 		// press once to arm, again to spend
@@ -433,7 +394,6 @@ static void Shop_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, shop_tab);
 	PERSIST(p, shop_sel);
-	PERSIST(p, shop_hide_owned);
 }
 
 const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist };

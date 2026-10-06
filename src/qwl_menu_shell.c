@@ -95,10 +95,8 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	w = UI_TextWidth(t, label);
 	cx = x - pad;   // its cell: the band's height, after Overwatch's
 	cw = w + 2 * pad;
-	if (active) UI_Fill(Rect(cx, TB_Y, cw, TB_H), QWL_RGB(QWL_HEX_ACCENT, 77));
-	else if (k > 0.01f) UI_Fill(Rect(cx, TB_Y, cw, TB_H), QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
+	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
-	if (active) UI_Fill(Rect(cx, BAR_H - 3, cw, 3), COL_ACCENT);
 	if (dot) {
 		UI_Circle(x + w + 4, TB_Y + 13, 3, COL_ACCENT);
 	}

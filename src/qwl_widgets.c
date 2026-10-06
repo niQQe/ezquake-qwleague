@@ -50,6 +50,44 @@ void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel
 }
 
 // ---------------------------------------------------------------------------
+// nav cells: the top bar's items and a page's own tabs (after Overwatch's)
+
+// A nav item's cell, `k` its hover weight: a soft wash of the accent under
+// the pointer; the open one filled stronger, an accent border along its foot.
+void UI_NavCell(qwl_rect_t cell, qbool on, float k)
+{
+	if (on) {
+		UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, 77));
+		UI_Fill(Rect(cell.x, cell.y + cell.h - 3, cell.w, 3), COL_ACCENT);
+	}
+	else if (k > 0.01f) UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
+}
+
+// A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
+// place of a page title and a tab row): each tab a nav cell the band's
+// height, `pad` either side of its label; the band only as wide as they
+// are (bar gives its left, top and height). Returns where the tabs end.
+float UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0)
+{
+	qwl_text_t t = THead(px, COL_FG);
+	float x = bar.x, total = 0;
+	int i;
+	t.track = 0.06f;
+	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
+	UI_Fill(Rect(bar.x, bar.y, total, bar.h), COL_SURFACE);   // only as wide as its tabs
+	for (i = 0; i < n; i++) {
+		float w = UI_TextWidth(t, labels[i]) + 2 * pad, k = UI_HoverK(id0 + i);
+		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
+		UI_NavCell(cell, i == sel, k);
+		t.color = i == sel || k > 0.5f ? COL_WHITE : COL_FG;
+		UI_TextBox(cell, t, HA_CENTER, VA_MIDDLE, labels[i]);
+		UI_Region(id0 + i, cell);
+		x += w;
+	}
+	return x;
+}
+
+// ---------------------------------------------------------------------------
 // chips: caps labels, the selected one in an accent wash that glides. Padding,
 // gap and corner follow the height (the web's 34px chip: 32 / 6 / 6).
 
