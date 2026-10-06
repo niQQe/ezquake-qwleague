@@ -174,13 +174,18 @@ static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, 
 	int n = Rc_SidePlayers(m, team, pl), k;
 	qbool won = m->winner_team == team, lost = m->winner_team && !won, duel = n == 1;
 	color_t c = Rc_Bright(m, team), edge = lost ? QWL_RGB(0x5a5a66, 255) : c;
-	qwl_rect_t head = Rect(x0, y, w, RC_HEAD_H);
+	qbool one_line = duel && !m->clans;   // a duel: the side is its player, one line
+	float bh = one_line ? RC_HEAD_H : RC_HEAD_H + WP(4) + n * RC_PLAYER + WP(8);
+	qwl_rect_t box = Rect(x0, y, w, bh);
 	qwl_text_t st = TS(F_DISPLAY, WP(28), 0.02f, won ? (m->tournament ? RC_GOLD : COL_WHITE) : COL_FG_FAINT);
 	const char *sc = va("%d", m->score[team - 1]);
-	float cy = y + RC_HEAD_H / 2, x = x0 + WP(14), sw = UI_TextWidth(st, sc), right = x0 + w - WP(14) - sw - WP(16);
+	float cy = y + RC_HEAD_H / 2, x = x0 + WP(24), sw = UI_TextWidth(st, sc), right = x0 + w - WP(14) - sw - WP(16);
 
-	UI_NineSlice(head, WP(6), "rr-ink", lost ? 0.5f : 0.9f);
-	UI_Fill(Rect(head.x, head.y + WP(4), WP(3), head.h - WP(8)), edge);
+	// the side's box, as a profile match card: its colour washing in from the
+	// left (the winner's strong), a rounded pill inside the edge
+	UI_NineSlice(box, WP(10), "rr-surface-row", lost ? 0.7f : 1.0f);
+	UI_WashLeft(box, WP(10), c, won ? 0.22f : lost ? 0.06f : 0.12f, w * 0.85f);
+	UI_NineSliceTint(Rect(box.x + WP(9), box.y + WP(10), WP(4), box.h - WP(20)), WP(2), "rr-white", edge, 1.0f);
 	if (m->clans) {
 		qwl_rect_t tile = Rect(x, cy - WP(12), WP(40), WP(24));
 		UI_NineSliceTint(tile, WP(5), "rr-white", Rc_Fill(m, team), lost ? 0.6f : 1.0f);
@@ -212,17 +217,17 @@ static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, 
 	if (won) UI_PicTint(Rect(x0 + w - WP(22) - sw - WP(8), cy - WP(5), WP(8), WP(10)), "icon-chevron-left", c, 1.0f);   // the winner, marked
 	UI_TextAt(x0 + w - WP(14) - sw, cy - UI_CapHeight(st) / 2, st, sc);
 	y += RC_HEAD_H;
-	if (duel && !m->clans) return RC_HEAD_H;
+	if (one_line) return bh;
 
 	// the players
 	for (k = 0; k < n; k++) {
 		float py = y + WP(2) + k * RC_PLAYER + RC_PLAYER / 2, o = PushAlpha(lost ? 0.75f : 1.0f);
-		UI_Portrait(Rect(x0 + WP(14), py - WP(11), WP(22), WP(22)), pl[k]->avatar[0] ? pl[k]->avatar : NULL, NULL, COL_SURFACE_3, 0);
-		Rc_PlayerName(x0 + WP(46), py, w - WP(46) - WP(140), TBody(WP(13), COL_FG), pl[k]);
+		UI_Portrait(Rect(x0 + WP(24), py - WP(11), WP(22), WP(22)), pl[k]->avatar[0] ? pl[k]->avatar : NULL, NULL, COL_SURFACE_3, 0);
+		Rc_PlayerName(x0 + WP(56), py, w - WP(56) - WP(140), TBody(WP(13), COL_FG), pl[k]);
 		Rc_Points(x0 + w - WP(14), py, pl[k], WP(13));
 		PopAlpha(o);
 	}
-	return RC_HEAD_H + WP(4) + n * RC_PLAYER;
+	return bh;
 }
 
 // The scoreboard block's height: what it was, then both sides.
@@ -233,7 +238,7 @@ static float Rc_BoardH(const qwl_feed_item_t *m)
 	int team;
 	for (team = 1; team <= 2; team++) {
 		int n = Rc_SidePlayers(m, team, pl);
-		h += RC_HEAD_H + (n == 1 && !m->clans ? 0 : WP(4) + n * RC_PLAYER);
+		h += RC_HEAD_H + (n == 1 && !m->clans ? 0 : WP(4) + n * RC_PLAYER + WP(8));
 	}
 	return h + WP(10);
 }
