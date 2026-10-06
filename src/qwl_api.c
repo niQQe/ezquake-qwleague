@@ -2257,7 +2257,8 @@ static void Parse_Lives(json_t *r, void *out)
 		json_array_foreach(json_object_get(e, "maps"), j, mp) {
 			if (o->map_count >= QWL_FEED_MAPS) break;
 			CopyStr(mp, "map", o->maps[o->map_count], sizeof(o->maps[0]));
-			o->map_winner[o->map_count++] = JInt(mp, "winner_team");
+			t = JInt(mp, "winner_team");
+			o->map_winner[o->map_count++] = t == 1 || t == 2 ? t : 0;   // indexes the sides: anything else is "not yet"
 		}
 		for (t = 1; t <= 2; t++) {
 			json_array_foreach(json_object_get(e, t == 1 ? "team1" : "team2"), j, p) {
