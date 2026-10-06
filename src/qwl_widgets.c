@@ -96,17 +96,17 @@ static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
 // rl / rr: a soft wash of the accent under the pointer; the open one filled
 // stronger, an accent border along its foot. Just pressed, it turns: solid
 // white, through the hot accent, into its fill (0.45 s, eased out), and its
-// border grows out from the middle to the full width (0.18 s).
+// border grows out from the middle to the full width (0.32 s).
 static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr)
 {
 	float since = id == flash_id ? (float)(curtime - flash_t) : 10;
 	float u = bound(0.0f, since / 0.45f, 1.0f);
 	if (on) {
-		float g = bound(0.0f, since / 0.18f, 1.0f), x0 = cell.x + rl * 0.7f, x1 = cell.x + cell.w - rr * 0.7f, bw;
+		float g = bound(0.0f, since / 0.32f, 1.0f), x0 = cell.x + rl, x1 = cell.x + cell.w - rr, bw;   // clear of a rounded end
 		g = 1 - (1 - g) * (1 - g) * (1 - g);
 		bw = (x1 - x0) * g;
 		Fill_Ends(cell, rl, rr, COL_ACCENT, 0.30f);
-		UI_Fill(Rect((x0 + x1) / 2 - bw / 2, cell.y + cell.h - 3, bw, 3), COL_ACCENT);
+		UI_PicTint(Rect((x0 + x1) / 2 - bw / 2, cell.y + cell.h - 3, bw, 3), "solid-white", COL_ACCENT, 1.0f);   // drawn as the fill is: their edges meet
 	}
 	else if (k > 0.01f) Fill_Ends(cell, rl, rr, COL_ACCENT, 0.16f * k);
 	if (u < 1) {
@@ -128,7 +128,7 @@ void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
 float UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0)
 {
 	qwl_text_t t = THead(px, COL_FG);
-	float x = bar.x, total = 0, rad = bar.h * 0.22f;
+	float x = bar.x, total = 0, rad = bar.h * 0.14f;
 	int i;
 	t.track = 0.06f;
 	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
