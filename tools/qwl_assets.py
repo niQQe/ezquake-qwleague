@@ -173,6 +173,23 @@ def _nine_fill(color, top, hi, s, r):
     im.putalpha(m)
     return im
 
+def twitch_glyph(size=96):
+    """Twitch's glyph (the Simple Icons outline, 24-unit grid): the speech
+    bubble with its corner cut, the two bars inside. White, for tinting."""
+    k = size / 24.0
+    def pts(p): return [(x * k, y * k) for x, y in p]
+    outer = pts([(6, 0), (1.714, 4.286), (1.714, 19.714), (6.857, 19.714), (6.857, 24), (11.143, 19.714),
+                 (14.571, 19.714), (22.286, 12), (22.286, 0)])
+    hole = pts([(20.571, 11.143), (17.143, 14.571), (13.714, 14.571), (10.714, 17.571), (10.714, 14.571),
+                (6.857, 14.571), (6.857, 1.714), (20.571, 1.714)])
+    bars = [pts([(11.571, 4.714), (13.286, 4.714), (13.286, 9.857), (11.571, 9.857)]),
+            pts([(16.286, 4.714), (18, 4.714), (18, 9.857), (16.286, 9.857)])]
+    def draw(d, s_):
+        d.polygon([(x * s_, y * s_) for x, y in outer], fill=255)
+        d.polygon([(x * s_, y * s_) for x, y in hole], fill=0)
+        for b in bars: d.polygon([(x * s_, y * s_) for x, y in b], fill=255)
+    return _white(_ss_mask((size, size), draw))
+
 def drop_soft():
     """A soft drop shadow for UI_NineSlice: black, opaque through the middle
     cell, falling off across the corner cells (draw it on the box grown by
@@ -1737,7 +1754,7 @@ def manifest(st):
         'rr-surface-2': lambda: nine_fill((29, 29, 36)), 'rr-surface-3': lambda: nine_fill((48, 50, 63)),
         'rr-surface-grad': lambda: nine_fill((29, 31, 40), (35, 37, 47)),
         'rr-surface-2-grad': lambda: nine_fill((38, 40, 51), (44, 46, 58)),
-        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
+        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'icon-twitch': twitch_glyph, 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),

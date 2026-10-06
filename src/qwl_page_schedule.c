@@ -41,8 +41,8 @@ static qbool        sc_mock;                     // qwl_mock_schedule: example g
 #define SC_WEEK_H  WP(90)
 #define SC_ROW_H   WP(92)
 #define SC_STRIP_W WP(14)                        // a row's kind strip down its left
-#define SC_CELL_W  WP(130)                       // ...and the cell at its end (watch it)
-#define SC_MID_W   WP(210)                       // ...and the gap between its two banners (the score, its stage)
+#define SC_CELL_W  WP(190)                       // ...and the cell at its end (watch it, who's casting it)
+#define SC_MID_W   WP(250)                       // ...and the gap between its two banners (the score, its stage)
 #define SC_SLANT   (96.0f / 256.0f)              // a tab's slanted ends: across per down (slant-cap)
 
 // ---------------------------------------------------------------------------
@@ -332,7 +332,7 @@ static char sc_row_qtv[QWL_UP_MAX][96];   // row slot -> its stream (a game on n
 // A game: the kind's strip down its left (gold a tournament's), when and its
 // state, the two sides facing off over the score (on now) or the kickoff —
 // its stage over that, what it is on a tab rising from the foot — and the
-// cell at its end to watch it from.
+// cell at its end: WATCH while it's on, who's casting it.
 static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 {
 	int id = HIT_SC_ROW0 + slot, wid = HIT_SC_RWATCH0 + slot, s;
@@ -400,15 +400,32 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 		Sc_Tag(cx, r.y + r.h, UI_Upper(Sc_What(m)), COL_BG, tourn ? COL_GOLD : COL_FG_2);
 	}
 
-	// its cell: watch it, while it's on
-	if (g && g->qtv[0]) {
-		float wk = UI_HoverK(wid);
-		qwl_rect_t b = RCentered(cell, WP(56), WP(42));
-		UI_NineSlice(b, WP(6), "rr-accent", 1.0f);
-		UI_NineSlice(b, WP(6), "rr-accent-hot", wk);
-		UI_PicTint(RCentered(b, WP(16), WP(16)), "icon-play", COL_WHITE, 1.0f);
-		UI_Region(wid, b);
-		strlcpy(sc_row_qtv[slot], g->qtv, sizeof(sc_row_qtv[slot]));
+	// its cell: while it's on, all of it is the WATCH button (tinted in the
+	// accent, solid under the pointer); who's casting it, after Twitch's glyph
+	{
+		qbool watch = g && g->qtv[0], cast = m->casters[0] != 0;
+		float wk = watch ? UI_HoverK(wid) : 0;
+		if (watch) {
+			qwl_text_t wt = THead(WP(16), wk > 0.5f ? COL_WHITE : COL_ACCENT_HOT);
+			float tw, ty = cast ? cy - WP(16) : cy - UI_CapHeight(wt) / 2;
+			wt.track = 0.12f;
+			tw = WP(14) + UI_TextWidth(wt, "WATCH");
+			UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(46 + 209 * wk)));
+			UI_Fill(Rect(cell.x, cell.y, 2, cell.h), COL_ACCENT);
+			UI_PicTint(Rect(cell.x + (cell.w - tw) / 2, ty + UI_CapHeight(wt) / 2 - WP(5), WP(10), WP(10)), "icon-play", wt.color, 1.0f);
+			UI_TextAt(cell.x + (cell.w - tw) / 2 + WP(14), ty, wt, "WATCH");
+			UI_Region(wid, cell);
+			strlcpy(sc_row_qtv[slot], g->qtv, sizeof(sc_row_qtv[slot]));
+		}
+		if (cast) {
+			qwl_text_t cn = THead(WP(12), watch && wk > 0.5f ? COL_WHITE : COL_FG), ck = TLabel(WP(7.5f), COL_FG_DIM);
+			float ic = WP(12), room = cell.w - WP(28) - ic - WP(7), nw = min(UI_TextWidth(cn, m->casters), room);
+			float x = cell.x + (cell.w - (ic + WP(7) + nw)) / 2, y = watch ? cy + WP(12) : cy + WP(3);
+			cn.track = 0.04f; ck.track = 0.32f;
+			if (!watch) UI_TextBox(Rect(cell.x, cy - WP(16), cell.w, 0), ck, HA_CENTER, VA_TOP, "CAST BY");
+			UI_PicTint(Rect(x, y + UI_CapHeight(cn) / 2 - ic / 2, ic, ic), "icon-twitch", watch && wk > 0.5f ? COL_WHITE : COL_TWITCH, 1.0f);
+			UI_TextFit(x + ic + WP(7), y, cn, room, m->casters);
+		}
 	}
 	PopAlpha(o);
 }

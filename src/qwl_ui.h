@@ -44,6 +44,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_GILT          QWL_RGB(0xf2c87a, 255)  // gilt: a clan banner's bar and trim
 #define COL_SCRIM         QWL_RGB(0x06060a, 255)  // laid over art (a map shot) to set text on it
 #define COL_SCRIM_WARM    QWL_RGB(0x080604, 255)  // ...over warm art (the tournament stage)
+#define COL_TWITCH        QWL_RGB(0x9146ff, 255)  // Twitch's purple: a game being cast
 #define COL_HAIRLINE      QWL_RGB(QWL_HEX_BORDER, 200)
 // White rules over the dark surfaces, by weight: row separators, panel / table
 // rules, the dividers between figures.
