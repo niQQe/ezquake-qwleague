@@ -25,7 +25,7 @@ static void Profile_Mode(int m)
 	if (m != prof_mode) {
 		prof_mode = m;
 		prof_t0 = curtime;
-		S_LocalSound(QWL_SND_TICK);
+		UI_Sound(QWL_SND_TICK);
 	}
 }
 
@@ -427,7 +427,7 @@ static void Profile_Tab(int t)
 	prof_tab = t;
 	prof_tab_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 // Entrance of the i-th element of the current tab's content.
@@ -444,8 +444,8 @@ static void Profile_Show(const char *who, int ptab)
 	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
 		page_t0 = curtime;
-		S_LocalSound(QWL_SND_TICK);
-		S_LocalSound(QWL_SND_WHOOSH);
+		UI_Sound(QWL_SND_TICK);
+		UI_Sound(QWL_SND_WHOOSH);
 	}
 	else Page_Go(TAB_PROFILE);
 }
@@ -687,7 +687,7 @@ static void Stat_Mode(int m, const qwl_profile_t *P)
 	if (m > 0 && !P->modes[m - 1].played) return;
 	stat_mode = m;
 	stat_t0 = curtime;
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 static float StatIn(int i, float step, float dur)
@@ -1516,9 +1516,9 @@ static qbool Profile_Click(int id)
 	else if (id >= HIT_PTAB0 && id <= HIT_PTAB6) Profile_Tab(id - HIT_PTAB0);
 	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PSTATS) { stat_mode = prof_mode + 1; stat_t0 = curtime; Profile_Tab(2); }
-	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_PBACK) Profile_Back();
-	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
 	else if (id >= HIT_SMODE0 && id <= HIT_SMODE7) {

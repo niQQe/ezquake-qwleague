@@ -419,6 +419,24 @@ const char *CountryName(const char *cc)
 }
 
 // ---------------------------------------------------------------------------
+// sounds
+
+// Each kind of UI sound on its own channel of the local player (above the
+// game's, 0-7), so one only ever cuts itself short: S_LocalSound puts every
+// sound on the one channel, and the whoosh of a page arriving silenced the
+// click that brought it.
+void UI_Sound(qwl_snd_t s)
+{
+	static const char *const names[QWL_SND_COUNT] = {
+		[QWL_SND_HOVER] = "qwl/hover.wav", [QWL_SND_TICK] = "qwl/tick.wav", [QWL_SND_CONFIRM] = "qwl/confirm.wav",
+		[QWL_SND_BACK] = "qwl/back.wav", [QWL_SND_NOTIFY] = "qwl/notify.wav", [QWL_SND_WHOOSH] = "qwl/whoosh.wav",
+	};
+	sfx_t *sfx;
+	if (!snd_initialized || !snd_started || s < 0 || s >= QWL_SND_COUNT) return;
+	if ((sfx = S_PrecacheSound((char *)names[s])) != NULL) S_StartSound(cl.playernum + 1, 64 + s, sfx, vec3_origin, 1, 0);
+}
+
+// ---------------------------------------------------------------------------
 // banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES)
 
 // A clan's banner, fitted into r (2:3, centred): a gonfalon on a gilt bar,

@@ -196,8 +196,8 @@ void Draw_SignInScreen(void)
 
 qbool Signin_Click(int id)
 {
-	if (id == HIT_LOGIN_GOOGLE) { QWL_API_OAuth("google"); S_LocalSound(QWL_SND_CONFIRM); }
-	else if (id == HIT_LOGIN_DISCORD) { QWL_API_OAuth("discord"); S_LocalSound(QWL_SND_CONFIRM); }
+	if (id == HIT_LOGIN_GOOGLE) { QWL_API_OAuth("google"); UI_Sound(QWL_SND_CONFIRM); }
+	else if (id == HIT_LOGIN_DISCORD) { QWL_API_OAuth("discord"); UI_Sound(QWL_SND_CONFIRM); }
 	else if (id == HIT_LOGIN_EMAIL) login_focus = 0;
 	else if (id == HIT_LOGIN_PASS) login_focus = 1;
 	else if (id == HIT_LOGIN_SUBMIT) Login_Submit();

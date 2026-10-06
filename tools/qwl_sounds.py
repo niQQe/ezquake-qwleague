@@ -18,8 +18,8 @@ the menu's music):
   whoosh   a page arriving: not synthesized — a soft cinematic whoosh
            (ElevenLabs, tools/sounds/whoosh-source.wav), its silent start and
            slow swell cut so its peak lands with the page's content, its tail
-           ended, its low end lifted with a soft thump under its peak, a
-           beat behind the click, brought well down
+           ended, full and heavy (its low end lifted, a thump under its peak,
+           gently saturated), a beat behind the click
   tick     a click, a page change too: a gentle, high transient and its echo
   confirm  play, buy, join, watch: a tick, a low thock for weight, and a
            shimmer of inharmonic partials gliding down a little
@@ -98,9 +98,11 @@ def shelf(x, below, db):
 def snd_whoosh():
     """The source, from 0.5 s (its swell already rising; eased in over 15 ms
     so the cut doesn't click) to 1.45 s (where it's all but gone; eased out
-    over the last 80 ms); its low end lifted (+6 dB under 250 Hz), a soft
-    low thump where it peaks (the page landing), and 70 ms of quiet ahead of
-    it so it follows the click rather than sitting on it."""
+    over the last 80 ms); full and heavy: its low end lifted (+9 dB under
+    300 Hz), a low thump where it peaks (the page landing), the whole driven
+    gently into saturation (harmonics: what reads as body on small
+    speakers); 70 ms of quiet ahead of it so it follows the click rather
+    than sitting on it."""
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'whoosh-source.wav')
     with wave.open(src) as w:
         assert w.getframerate() == SR and w.getnchannels() == 1 and w.getsampwidth() == 2
@@ -108,9 +110,10 @@ def snd_whoosh():
     x = x[int(0.5 * SR):int(1.45 * SR)].copy()
     x[:int(0.015 * SR)] *= np.linspace(0, 1, int(0.015 * SR))
     x[-int(0.08 * SR):] *= np.linspace(1, 0, int(0.08 * SR))
-    x = shelf(x, 250, 6.0)
-    thump = tone(85, 0.09, 0.4, -0.2) * np.minimum(1, t_(0.4) / 0.012)   # eased in: a swell, not a hit
-    at(x, thump, 0.21, 0.35 * np.abs(x).max())
+    x = shelf(x, 300, 9.0)
+    thump = tone(75, 0.11, 0.45, -0.2) * np.minimum(1, t_(0.45) / 0.012)   # eased in: a swell, not a hit
+    at(x, thump, 0.21, 0.55 * np.abs(x).max())
+    x = np.tanh(1.8 * x / np.abs(x).max())
     return np.concatenate([np.zeros(int(0.07 * SR)), x])
 
 def snd_confirm():
@@ -136,7 +139,7 @@ def snd_notify():
     return out
 
 SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
-          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -20.0)}   # name: (builder, peak in dBFS)
+          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0)}   # name: (builder, peak in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)

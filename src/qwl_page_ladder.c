@@ -39,7 +39,7 @@ static void Ladder_Mode(int m)
 	if (m != ladder_mode) {
 		ladder_mode = m;
 		Ladder_Restart();
-		S_LocalSound(QWL_SND_TICK);
+		UI_Sound(QWL_SND_TICK);
 	}
 }
 
@@ -431,7 +431,7 @@ static qbool Ladder_Click(int id)
 	if (id >= HIT_LMODE0 && id <= HIT_LMODE6) Ladder_Mode(id - HIT_LMODE0);
 	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
 	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Profile_Open(lpod_names[id - HIT_LPOD0]);
-	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LPLAY) Page_Go(TAB_PLAY);
 	else return false;
 	return true;

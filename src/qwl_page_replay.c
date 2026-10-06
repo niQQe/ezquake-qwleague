@@ -38,7 +38,7 @@ static void Replay_Hide(qbool hide)
 	rp_pick = false;
 	rp_hidden_t = curtime;
 	Replay_Wake();
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 // A keycap: a little raised key with its label, the caption after it.
@@ -71,7 +71,7 @@ static void Replay_Cycle(int dir)
 	if (!n) return;
 	for (i = 0; i < n; i++) if (slots[i] == cur) k = i;
 	QWL_Clip_Follow(slots[(k + dir + n) % n]);
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 static void Replay_SpeedStep(int dir)
@@ -89,7 +89,7 @@ static void Replay_Leave(void)
 	sb_showscores = false;
 	rp_pick = false;
 	QWL_Clip_Cancel();
-	S_LocalSound(QWL_SND_BACK);
+	UI_Sound(QWL_SND_BACK);
 }
 
 static void Replay_Toggle(void)

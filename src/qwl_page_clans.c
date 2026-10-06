@@ -43,7 +43,7 @@ static void Clans_Mode(int m)
 	clan_region[0] = '\0';
 	UI_ScrollReset(&clan_scroll);
 	clan_list_t0 = curtime;
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 static void Clans_Open(int idx, qwl_rect_t from)
@@ -54,7 +54,7 @@ static void Clans_Open(int idx, qwl_rect_t from)
 	clan_view = 1;
 	clan_open_t0 = curtime;
 	UI_ScrollReset(&clan_scroll);
-	S_LocalSound(QWL_SND_CONFIRM);
+	UI_Sound(QWL_SND_CONFIRM);
 }
 
 static void Clans_Back(void)
@@ -62,7 +62,7 @@ static void Clans_Back(void)
 	clan_view = 0;
 	clan_list_t0 = curtime;
 	UI_ScrollReset(&clan_scroll);
-	S_LocalSound(QWL_SND_BACK);
+	UI_Sound(QWL_SND_BACK);
 }
 
 static qbool ClanHasMe(const qwl_clan_t *c, const char *me)
@@ -517,9 +517,9 @@ static qbool Clans_Click(int id)
 		strlcpy(clan_region, k < 0 ? "" : clan_list_cache.country[k], sizeof(clan_region));
 		UI_ScrollReset(&clan_scroll);
 		clan_list_t0 = curtime;
-		S_LocalSound(QWL_SND_TICK);
+		UI_Sound(QWL_SND_TICK);
 	}
-	else if (id >= HIT_CTAB0 && id <= HIT_CTAB4) { QWL_API_OpenSite(va("/clans/%s/%s", clan_open.mode, clan_open.slug)); S_LocalSound(QWL_SND_TICK); }
+	else if (id >= HIT_CTAB0 && id <= HIT_CTAB4) { QWL_API_OpenSite(va("/clans/%s/%s", clan_open.mode, clan_open.slug)); UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_CMEMBER0 && id <= HIT_CMEMBER_LAST) Profile_Open(clan_member_hit[id - HIT_CMEMBER0]);
 	else return false;
 	return true;

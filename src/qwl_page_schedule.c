@@ -601,7 +601,7 @@ static void Sc_PickDay(int day)
 	if (day == sc_day) return;
 	sc_day = day;
 	sc_t0 = curtime;
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 static void Draw_Schedule(float dt)
@@ -714,7 +714,7 @@ static qbool Schedule_Click(int id)
 			sc_picked = false;   // the strip goes back to the first day with any of this kind
 			sc_t0 = curtime;
 			UI_ScrollReset(&sc_scroll);
-			S_LocalSound(QWL_SND_TICK);
+			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
@@ -722,25 +722,25 @@ static qbool Schedule_Click(int id)
 	else if (id == HIT_SC_WATCH) {
 		if (sc_watch[0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
-			S_LocalSound(QWL_SND_TICK);
+			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
 		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_row_qtv[id - HIT_SC_RWATCH0]));
-			S_LocalSound(QWL_SND_TICK);
+			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_SC_TWITCH) {
 		if (sc_twitch[0]) {
 			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_twitch));
-			S_LocalSound(QWL_SND_TICK);
+			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_RTWITCH0 && id <= HIT_SC_RTWITCH_LAST) {
 		if (sc_row_twitch[id - HIT_SC_RTWITCH0][0]) {
 			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_row_twitch[id - HIT_SC_RTWITCH0]));
-			S_LocalSound(QWL_SND_TICK);
+			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_ROW0 && id <= HIT_SC_ROW_LAST) { /* the rows say; they don't open anything yet */ }

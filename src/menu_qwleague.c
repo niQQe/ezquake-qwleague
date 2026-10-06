@@ -61,8 +61,8 @@ void Page_Go(qwl_tab_t t)
 	}
 	tab = t;
 	page_t0 = curtime;
-	S_LocalSound(QWL_SND_TICK);
-	S_LocalSound(QWL_SND_WHOOSH);
+	UI_Sound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_WHOOSH);
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 
@@ -221,7 +221,7 @@ static void Hover_Tick(void)
 	last = h;
 	if (h == HIT_NONE || qwl_ui.hover_backdrop || curtime - at < 0.045 || curtime - page_t0 < 0.25) return;
 	at = curtime;
-	S_LocalSound(QWL_SND_HOVER);
+	UI_Sound(QWL_SND_HOVER);
 }
 
 void Menu_QWLeague_Draw(void)
@@ -315,10 +315,10 @@ static void Activate(int id)
 	else if (id == HIT_HOME)       Page_Go(TAB_HOME);
 	else if (id == HIT_BELL)       Notify_Toggle();
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
-	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
-	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); S_LocalSound(QWL_SND_BACK); }
-	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); S_LocalSound(QWL_SND_BACK); }
+	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); UI_Sound(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }
 

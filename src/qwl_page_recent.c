@@ -56,7 +56,7 @@ static void Rc_Filter(int mode, int region, int offset)
 	rc_offset = max(0, offset);
 	rc_t0 = curtime;
 	UI_ScrollReset(&rc_scroll);
-	S_LocalSound(QWL_SND_TICK);
+	UI_Sound(QWL_SND_TICK);
 }
 
 static int Rc_Name(const char *username)

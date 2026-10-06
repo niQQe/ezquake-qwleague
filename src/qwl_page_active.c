@@ -459,7 +459,7 @@ static qbool Active_Click(int id)
 		// into the broadcast, here in the client
 		if (ac_qtv[id - HIT_AC_WATCH0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", ac_qtv[id - HIT_AC_WATCH0]));
-			S_LocalSound(QWL_SND_CONFIRM);
+			UI_Sound(QWL_SND_CONFIRM);
 		}
 	}
 	else if (id >= HIT_AC_NAME0 && id <= HIT_AC_NAME_LAST) Profile_Open(ac_names[id - HIT_AC_NAME0]);

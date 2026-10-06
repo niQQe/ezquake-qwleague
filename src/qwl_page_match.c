@@ -37,8 +37,8 @@ void MatchReport_Open(int id)
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
 		page_t0 = curtime;
-		S_LocalSound(QWL_SND_TICK);
-		S_LocalSound(QWL_SND_WHOOSH);
+		UI_Sound(QWL_SND_TICK);
+		UI_Sound(QWL_SND_WHOOSH);
 	}
 	else Page_Go(TAB_MATCH);
 }
@@ -908,10 +908,10 @@ static void Draw_MatchReport(float dt)
 static qbool Match_Click(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
-	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); S_LocalSound(QWL_SND_CONFIRM); }
-	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); S_LocalSound(QWL_SND_TICK); }
+	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); UI_Sound(QWL_SND_CONFIRM); }
+	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_MRBACK) MatchReport_Back();
-	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_MRBAND) { /* the hero's ground: nothing under it */ }
 	else return false;
 	return true;

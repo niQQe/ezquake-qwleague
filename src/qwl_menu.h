@@ -155,13 +155,10 @@ const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
 // The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): the pointer
 // coming onto something to press, a click (a page change too), a confirm
-// (play, buy, join, watch), a cancel or a way back, a notification arriving.
-#define QWL_SND_HOVER   "qwl/hover.wav"
-#define QWL_SND_TICK    "qwl/tick.wav"
-#define QWL_SND_CONFIRM "qwl/confirm.wav"
-#define QWL_SND_BACK    "qwl/back.wav"
-#define QWL_SND_NOTIFY  "qwl/notify.wav"
-#define QWL_SND_WHOOSH  "qwl/whoosh.wav"   // a page arriving (with the click's tick)
+// (play, buy, join, watch), a cancel or a way back, a notification
+// arriving, a page arriving (with the click). UI_Sound plays one.
+typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH, QWL_SND_COUNT } qwl_snd_t;
+void UI_Sound(qwl_snd_t s);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
