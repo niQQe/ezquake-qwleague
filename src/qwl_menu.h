@@ -153,6 +153,14 @@ int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on 
 color_t Up_Bright(const qwl_up_t *m, int side);          // a side's light: its kit, else red / blue
 const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
+// The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): a page arriving,
+// a click, a confirm (play, buy, join, watch), a cancel or a way back, a
+// notification arriving.
+#define QWL_SND_PAGE    "qwl/page.wav"
+#define QWL_SND_TICK    "qwl/tick.wav"
+#define QWL_SND_CONFIRM "qwl/confirm.wav"
+#define QWL_SND_BACK    "qwl/back.wav"
+#define QWL_SND_NOTIFY  "qwl/notify.wav"
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
@@ -215,7 +223,7 @@ typedef struct {
 	const char *cta_path;                 // CTA_SITE: website path
 } qwl_promo_t;
 
-#define PG_IN_AT 0.10f
+#define PG_IN_AT 0.04f   // a page's parts start arriving this long after the cut
 
 #define SHOP_HITS_MAX  120
 
@@ -282,7 +290,6 @@ extern const char * qwl_tab_name[TAB_COUNT];
 extern qwl_tab_t tab;
 extern float mode_anim[QWL_MODES];
 extern float hover_anim[QWL_MODES];
-extern qwl_tab_t page_prev;
 extern double page_t0;
 void Page_Go(qwl_tab_t t);
 float PageClock(void);
@@ -314,6 +321,7 @@ int TierByElo(int elo);
 float Clamp01(float v);
 float EaseInCubic(float t);
 float EaseOutQuint(float t);
+float EaseOutCubic(float t);
 float EaseInOutCubic(float t);
 float Stagger(float t, int i, float step, float dur);
 float ViewClock(double t0);

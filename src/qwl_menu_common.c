@@ -213,6 +213,7 @@ int TierByElo(int elo)
 float Clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 float EaseInCubic(float t) { return t * t * t; }
 float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
+float EaseOutCubic(float t) { float u = 1 - t; return 1 - u * u * u; }
 float EaseInOutCubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float)pow(-2 * t + 2, 3) / 2; }
 // The same for the page's frame (header, mode tabs): it runs off the page's
 // arrival only, so switching modes leaves it standing still.
@@ -227,10 +228,14 @@ const char *FmtAgo(double when)
 }
 
 // The i-th item's entrance, 0..1 eased, on clock `t`: it starts i * step in
-// and takes dur.
+// and fades up over dur — at the Overwatch tempo: every entrance in the
+// client runs QWL_ENTER_PACE of the dur it's given, eased out (a part pops
+// in quick and settles, rather than drifting in).
+#define QWL_ENTER_PACE 0.35f
+
 float Stagger(float t, int i, float step, float dur)
 {
-	return EaseOutQuint(Clamp01((t - i * step) / dur));
+	return EaseOutCubic(Clamp01((t - i * step) / (dur * QWL_ENTER_PACE)));
 }
 
 // Seconds since a view inside the page opened at t0, never more than the

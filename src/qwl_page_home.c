@@ -524,18 +524,17 @@ static void Draw_Home(float dt)
 
 static qbool Home_Click(int id)
 {
-	if (id >= HIT_PROMO0 && id <= HIT_PROMO5) { Promo_Select(id - HIT_PROMO0); S_LocalSound("misc/menu1.wav"); }
+	if (id >= HIT_PROMO0 && id <= HIT_PROMO5) { Promo_Select(id - HIT_PROMO0); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_CTA_SHOP) {
 		// the slide's own call to action
 		const qwl_promo_t *p = &promos[promo_sel];
-		if (p->cta_kind == CTA_SITE) QWL_API_OpenSite(p->cta_path);
+		if (p->cta_kind == CTA_SITE) { QWL_API_OpenSite(p->cta_path); S_LocalSound(QWL_SND_CONFIRM); }
 		else Page_Go((p->cta_kind == CTA_LADDER) ? TAB_LADDER : TAB_SHOP);
-		S_LocalSound("misc/menu2.wav");
 	}
-	else if (id == HIT_CTA_PLAY) { Page_Go(TAB_PLAY); S_LocalSound("misc/menu2.wav"); }
-	else if (id == HIT_SHOP_ALL || (id >= HIT_SHOPTILE0 && id <= HIT_SHOPTILE3)) { Page_Go(TAB_SHOP); S_LocalSound("misc/menu1.wav"); }
-	else if (id == HIT_UPC_T0 || id == HIT_UPC_T1) { QWL_API_OpenSite("/tournaments"); S_LocalSound("misc/menu1.wav"); }
-	else if (id == HIT_UPC_ALL || (id >= HIT_UPC_M0 && id <= HIT_UPC_M6)) { Page_Go(TAB_SCHEDULE); S_LocalSound("misc/menu1.wav"); }   // the schedule, here
+	else if (id == HIT_CTA_PLAY) Page_Go(TAB_PLAY);
+	else if (id == HIT_SHOP_ALL || (id >= HIT_SHOPTILE0 && id <= HIT_SHOPTILE3)) Page_Go(TAB_SHOP);
+	else if (id == HIT_UPC_T0 || id == HIT_UPC_T1) { QWL_API_OpenSite("/tournaments"); S_LocalSound(QWL_SND_TICK); }
+	else if (id == HIT_UPC_ALL || (id >= HIT_UPC_M0 && id <= HIT_UPC_M6)) Page_Go(TAB_SCHEDULE);   // the schedule, here
 	else return false;
 	return true;
 }

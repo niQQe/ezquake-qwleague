@@ -70,9 +70,9 @@ void Queue_Think(void)
 static void Queue_Primary(void)
 {
 	switch (qstate) {
-		case Q_IDLE:      Queue_Set(Q_SEARCHING); S_LocalSound("misc/menu2.wav"); break;
-		case Q_SEARCHING: Queue_Set(Q_IDLE);      S_LocalSound("misc/menu3.wav"); break;
-		case Q_FOUND:     Queue_Set(Q_READY);     S_LocalSound("misc/menu2.wav"); break;
+		case Q_IDLE:      Queue_Set(Q_SEARCHING); S_LocalSound(QWL_SND_CONFIRM); break;
+		case Q_SEARCHING: Queue_Set(Q_IDLE);      S_LocalSound(QWL_SND_BACK); break;
+		case Q_FOUND:     Queue_Set(Q_READY);     S_LocalSound(QWL_SND_CONFIRM); break;
 		default: break;
 	}
 }
@@ -359,7 +359,7 @@ static qbool Play_Click(int id)
 		int grid[QWL_MODES], n = GridModes(grid);
 		if (qstate == Q_IDLE && id - HIT_MODE0 < n) {
 			mode_sel = grid[id - HIT_MODE0];
-			S_LocalSound("misc/menu1.wav");
+			S_LocalSound(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_SOLO || id == HIT_PREMADE) {
@@ -368,7 +368,7 @@ static qbool Play_Click(int id)
 			premade = (id == HIT_PREMADE);
 			GridModes(grid);
 			mode_sel = grid[0];
-			S_LocalSound("misc/menu1.wav");
+			S_LocalSound(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_PRIMARY) Queue_Primary();

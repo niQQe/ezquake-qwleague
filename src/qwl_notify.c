@@ -250,7 +250,7 @@ static void Nt_Toast(const qwl_notif_t *n)
 	nt_toasts[0].t0 = curtime;
 	nt_toasts[0].k = 0;
 	nt_toasts[0].live = true;
-	S_LocalSound("misc/talk.wav");
+	S_LocalSound(QWL_SND_NOTIFY);
 }
 
 static double Nt_ToastLife(const qwl_notif_t *n)
@@ -329,7 +329,7 @@ void Notify_Toggle(void)
 {
 	if (nt_open) nt_open = false;
 	else Nt_Open();
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 static void Nt_Dismiss(int id)
@@ -592,25 +592,25 @@ qbool Notify_Click(int id)
 		Nt_Read(n->id);
 		if (Nt_Dest(n) != NT_NOWHERE) Nt_Follow(n);
 		else Nt_Open();   // nowhere of its own: the panel, where it is
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 		return true;
 	}
 	if (!nt_open) return false;
 	if (id >= HIT_NT_X0 && id <= HIT_NT_X_LAST) {
 		Nt_Dismiss(nt_row[id - HIT_NT_X0].id);
-		S_LocalSound("misc/menu3.wav");
+		S_LocalSound(QWL_SND_BACK);
 	}
 	else if (id >= HIT_NT_ROW0 && id <= HIT_NT_ROW_LAST) {
 		const qwl_notif_t *n = &nt_row[id - HIT_NT_ROW0];
 		if (Nt_Dest(n) != NT_NOWHERE) {
 			nt_open = false;
 			Nt_Follow(n);
-			S_LocalSound("misc/menu1.wav");
+			S_LocalSound(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_NT_CLOSE) {
 		nt_open = false;
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 	}
 	else if (id != HIT_NT_PANEL) nt_open = false;   // the scrim, or anything under it
 	return true;

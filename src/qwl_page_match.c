@@ -35,15 +35,16 @@ void MatchReport_Open(int id)
 	mr_id = id;
 	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
-	if (tab == TAB_MATCH) { page_prev = TAB_MATCH; page_t0 = curtime; }
+	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
+		page_t0 = curtime;
+		S_LocalSound(QWL_SND_PAGE);
+	}
 	else Page_Go(TAB_MATCH);
-	S_LocalSound("misc/menu1.wav");
 }
 
 static void MatchReport_Back(void)
 {
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
-	S_LocalSound("misc/menu1.wav");
 }
 
 static int mr_name_n;   // reset each frame: the same name gets the same slot
@@ -906,10 +907,10 @@ static void Draw_MatchReport(float dt)
 static qbool Match_Click(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
-	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); S_LocalSound("misc/menu2.wav"); }
-	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); S_LocalSound("misc/menu1.wav"); }
+	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); S_LocalSound(QWL_SND_CONFIRM); }
+	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_MRBACK) MatchReport_Back();
-	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_MRBAND) { /* the hero's ground: nothing under it */ }
 	else return false;
 	return true;

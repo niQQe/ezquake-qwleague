@@ -192,7 +192,7 @@ static void Clips_Filter(int sort, int mode)
 	clips_mode = mode;
 	clips_t0 = curtime;
 	UI_ScrollReset(&clips_scroll);
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 static float ClipsIn(int i)
@@ -438,15 +438,15 @@ void Menu_QWLeague_DrawOverlay(void)
 qbool Clips_Click(int id)
 {
 	if (id >= HIT_CLIP0 && id <= HIT_CLIP_LAST) {
-		if (clip_hit[id - HIT_CLIP0].has_demo) { QWL_Clip_Play(&clip_hit[id - HIT_CLIP0]); S_LocalSound("misc/menu2.wav"); }
+		if (clip_hit[id - HIT_CLIP0].has_demo) { QWL_Clip_Play(&clip_hit[id - HIT_CLIP0]); S_LocalSound(QWL_SND_CONFIRM); }
 	}
-	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); S_LocalSound("misc/menu2.wav"); }
+	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); S_LocalSound(QWL_SND_CONFIRM); }
 	else if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Profile_Open(clip_hit[id - HIT_CLIPOWN0].owner);
 	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Profile_Open(clip_hit[id - HIT_CLIPPOV0].perspective_user);
 	else if (id == HIT_CLIPCANCEL) {
 		if (QWL_Clip_Status().state == QWL_CLIP_FAILED) QWL_Clip_Dismiss();
 		else QWL_Clip_Cancel();
-		S_LocalSound("misc/menu3.wav");
+		S_LocalSound(QWL_SND_BACK);
 	}
 	else return false;
 	return true;
@@ -478,7 +478,7 @@ static qbool Clips_PageClick(int id)
 {
 	if (id >= HIT_CLSORT0 && id <= HIT_CLSORT2) Clips_Filter(id - HIT_CLSORT0, clips_mode);
 	else if (id >= HIT_CLMODE0 && id <= HIT_CLMODE7) Clips_Filter(clips_sort, id - HIT_CLMODE0);
-	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); S_LocalSound(QWL_SND_TICK); }
 	else return false;
 	return true;
 }

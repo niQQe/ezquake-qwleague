@@ -29,37 +29,15 @@ static qbool        font_tried = false;
 // drawing — LADDER / SHOP / PROFILE
 
 // ---------------------------------------------------------------------------
-// page transitions: the outgoing page eases out sideways and fades fast; the
-// incoming one follows a beat later from the side of the bar it was picked
-// on, decelerating into place. Pages can stagger their own parts off
-// PageClock() (seconds since the incoming page started to arrive).
+// page transitions, after Overwatch's: a cut — the old page is gone at once,
+// the new one's ground already there — then its parts arrive on PageClock()
+// (seconds since the cut, less PG_IN_AT), each fading up at its turn
+// (Stagger). The page as a whole only fades in over PG_IN, so one that
+// doesn't stagger doesn't pop. Page_Go sounds it (QWL_SND_PAGE).
 
-#define PG_OUT   0.20f
-#define PG_IN    0.60f
+#define PG_IN    0.12f
 
-qwl_tab_t page_prev = TAB_HOME;
 double    page_t0 = -10;
-
-
-// Left-to-right position in the top bar: pages slide in from where they sit.
-static int PageOrder(qwl_tab_t t)
-{
-	switch (t) {
-		case TAB_HOME:    return 0;
-		case TAB_PROFILE: return 1;
-		case TAB_LADDER:  return 2;
-		case TAB_SHOP:    return 3;
-		case TAB_CLANS:   return 4;
-		case TAB_TOURN:   return 5;
-		case TAB_RECENT:  return 6;
-		case TAB_CLIPS:   return 7;
-		case TAB_ACTIVE:  return 8;
-		case TAB_SCHEDULE: return 9;
-		case TAB_SETTINGS: return 10;  // the cog, far right
-		case TAB_MATCH:   return 11;
-		default:          return 4;   // PLAY, centre of the bar
-	}
-}
 
 // Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH and the
 // cog's SETTINGS sit outside the nav.)
@@ -80,9 +58,9 @@ void Page_Go(qwl_tab_t t)
 	if (t == tab) {
 		return;
 	}
-	page_prev = tab;
 	tab = t;
 	page_t0 = curtime;
+	S_LocalSound(QWL_SND_PAGE);
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 
@@ -259,26 +237,14 @@ void Menu_QWLeague_Draw(void)
 	}
 	else {
 		float pt = PageTime();
-		int dir = PageOrder(tab) >= PageOrder(page_prev) ? 1 : -1;
 		// the older list pages want a quieter ground; it cross-fades with them
 		quiet = UI_Ease(quiet, 0.0f, dt, 10.0f);
 		if (quiet > 0.01f) Fill(0, BAR_H, CW, CH - BAR_H, QWL_RGB(QWL_HEX_BG, (int)(170 * quiet)));
-		if (pt < PG_OUT && page_prev != tab) {
-			float p = Clamp01(pt / PG_OUT), old = PushAlpha(1 - EaseOutQuint(p));
-			qwl_ui.inert = true;
-			qwl_ui.ox = -dir * 56 * EaseInCubic(p);
-			Draw_Page(page_prev, dt);
-			qwl_ui.ox = 0;
-			qwl_ui.inert = false;
-			PopAlpha(old);
-		}
 		{
-			float e = EaseOutQuint(Clamp01((pt - PG_IN_AT) / PG_IN));
+			float e = EaseOutCubic(Clamp01(pt / PG_IN));
 			if (e > 0.003f) {
 				float old = PushAlpha(e);
-				qwl_ui.ox = dir * 72 * (1 - e);
 				Draw_Page(tab, dt);
-				qwl_ui.ox = 0;
 				PopAlpha(old);
 			}
 			// the ground again in the bars' bands, over whatever scrolled under
@@ -327,15 +293,14 @@ static void Activate(int id)
 		qwl_tab_t t = (qwl_tab_t)(id - HIT_TAB0);
 		if (Page(t)->nav && Page(t)->nav()) return;   // the page decides (back to its start, your own profile)
 		Page_Go(t);
-		S_LocalSound("misc/menu1.wav");
 	}
-	else if (id == HIT_HOME)       { Page_Go(TAB_HOME); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_HOME)       Page_Go(TAB_HOME);
 	else if (id == HIT_BELL)       Notify_Toggle();
-	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else { Settings_Open(); S_LocalSound("misc/menu1.wav"); } }
-	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
+	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
-	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); S_LocalSound("misc/menu3.wav"); }
-	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); S_LocalSound("misc/menu3.wav"); }
+	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); S_LocalSound(QWL_SND_BACK); }
+	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); S_LocalSound(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }
 
@@ -368,7 +333,6 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	switch (key) {
 		case K_TAB:
 			Page_Go((qwl_tab_t)((tab + 1) % TAB_SETTINGS));
-			S_LocalSound("misc/menu1.wav");
 			break;
 		case K_LEFTARROW:
 		case K_RIGHTARROW:   // pages that don't use them: the next / previous page
@@ -448,7 +412,6 @@ static void Persist_All(qwl_persist_t *p)
 {
 	int i;
 	PERSIST(p, tab);
-	PERSIST(p, page_prev);
 	PERSIST(p, page_t0);
 	PERSIST(p, font_tried);
 	Signin_Persist(p);

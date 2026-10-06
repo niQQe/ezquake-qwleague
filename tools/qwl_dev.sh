@@ -7,6 +7,7 @@
 #   theme    regenerate src/qwl_theme.h from the web app's app.css
 #   icons    render SVG icons + logo through headless Chrome (tools/qwl_icons.mjs)
 #   assets   bake gfx/qwl into the game folder and dist/ (tools/qwl_assets.py)
+#   sounds   synthesize the UI sounds (sound/qwl) into the game folder and dist/ (tools/qwl_sounds.py)
 #   build    cross-compile the Windows exe
 #   install  copy the exe into the game folder (skipped while the client runs)
 #   package  rebuild dist/qwleague-client-win64(.zip)
@@ -112,6 +113,7 @@ step_watch() {
 		sleep 0.4
 	done
 }
+step_sounds() { python3 tools/qwl_sounds.py "$GAME/qw" dist/qwleague/qw; }
 step_check() { python3 tools/qwl_check.py ${QWL_CHECK_ALL:+--all}; }
 step_package() { sh tools/package-win.sh | tail -1; }
 step_shot() {

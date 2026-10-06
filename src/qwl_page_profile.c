@@ -25,7 +25,7 @@ static void Profile_Mode(int m)
 	if (m != prof_mode) {
 		prof_mode = m;
 		prof_t0 = curtime;
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 	}
 }
 
@@ -427,7 +427,7 @@ static void Profile_Tab(int t)
 	prof_tab = t;
 	prof_tab_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 // Entrance of the i-th element of the current tab's content.
@@ -442,9 +442,9 @@ static void Profile_Show(const char *who, int ptab)
 	prof_tab = ptab;
 	prof_tab_t0 = prof_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
-	if (tab == TAB_PROFILE) {
-		page_prev = TAB_PROFILE;     // re-enter in place: the page fades up on its new player
+	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
 		page_t0 = curtime;
+		S_LocalSound(QWL_SND_PAGE);
 	}
 	else Page_Go(TAB_PROFILE);
 }
@@ -464,7 +464,6 @@ void Profile_Open(const char *name)
 	strlcpy(prof_hist[prof_hist_n].user, prof_user, sizeof(prof_hist[0].user));
 	prof_hist_n++;
 	Profile_Show(who, 0);
-	S_LocalSound("misc/menu1.wav");
 }
 
 static void Profile_Back(void)
@@ -477,7 +476,6 @@ static void Profile_Back(void)
 		prof_tab = prof_hist[prof_hist_n].ptab;
 		Page_Go(prof_hist[prof_hist_n].tab);
 	}
-	S_LocalSound("misc/menu1.wav");
 }
 
 
@@ -688,7 +686,7 @@ static void Stat_Mode(int m, const qwl_profile_t *P)
 	if (m > 0 && !P->modes[m - 1].played) return;
 	stat_mode = m;
 	stat_t0 = curtime;
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 static float StatIn(int i, float step, float dur)
@@ -1508,7 +1506,6 @@ static qbool Profile_Nav(void)
 	prof_hist_n = 0;
 	if (tab == TAB_PROFILE) { if (prof_user[0]) Profile_Show("", 0); }
 	else { prof_user[0] = '\0'; prof_tab = 0; Page_Go(TAB_PROFILE); }
-	S_LocalSound("misc/menu1.wav");
 	return true;
 }
 
@@ -1518,9 +1515,9 @@ static qbool Profile_Click(int id)
 	else if (id >= HIT_PTAB0 && id <= HIT_PTAB6) Profile_Tab(id - HIT_PTAB0);
 	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PSTATS) { stat_mode = prof_mode + 1; stat_t0 = curtime; Profile_Tab(2); }
-	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_PBACK) Profile_Back();
-	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); S_LocalSound(QWL_SND_TICK); }
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
 	else if (id >= HIT_SMODE0 && id <= HIT_SMODE7) {

@@ -53,7 +53,7 @@ static void Shop_Tab(int t)
 	if (t != shop_tab) {
 		shop_tab = t;
 		UI_ScrollReset(&shop_scroll);
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 	}
 }
 
@@ -64,7 +64,7 @@ static void Shop_Select(int i)
 		shop_confirm = false;
 		QWL_API_ActionClear();
 	}
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 // The art of one item in r: a cover full-bleed, a frame round your own
@@ -405,19 +405,19 @@ static qbool Shop_Click(int id)
 {
 	if (id >= HIT_SHTAB0 && id <= HIT_SHTAB4) Shop_Tab(id - HIT_SHTAB0);
 	else if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
-	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; UI_ScrollReset(&shop_scroll); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SHHIDE) { shop_hide_owned = !shop_hide_owned; UI_ScrollReset(&shop_scroll); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_SHBUY) {
 		if (shop_sel < 0 || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
 		// press once to arm, again to spend
-		if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); S_LocalSound("misc/menu1.wav"); }
-		else { shop_confirm = false; QWL_API_Buy(qwl_catalog[shop_sel].id); S_LocalSound("misc/menu2.wav"); }
+		if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); S_LocalSound(QWL_SND_TICK); }
+		else { shop_confirm = false; QWL_API_Buy(qwl_catalog[shop_sel].id); S_LocalSound(QWL_SND_CONFIRM); }
 	}
 	else if (id == HIT_SHEQUIP) {
 		const qwl_item_t *it;
 		if (shop_sel < 0 || !QWL_API_Owns(qwl_catalog[shop_sel].id) || ItemEquipped(&qwl_catalog[shop_sel])) return true;
 		it = &qwl_catalog[shop_sel];
 		QWL_API_Equip(it->kind == QWL_KIND_AVATAR ? it->id : NULL, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL);
-		S_LocalSound("misc/menu2.wav");
+		S_LocalSound(QWL_SND_CONFIRM);
 	}
 	else return false;
 	return true;

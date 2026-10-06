@@ -61,7 +61,7 @@ static void Settings_Tab(int t)
 	for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
 		if (SetSelectable(&p->settings[i])) set_sel = i;
 	}
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 void Settings_Open(void)
@@ -74,7 +74,6 @@ void Settings_Close(void)
 {
 	set_binding = set_editing = -1;
 	Page_Go(set_return == TAB_SETTINGS ? TAB_HOME : set_return);
-	S_LocalSound("misc/menu3.wav");
 }
 
 static void Settings_EditCommit(void)
@@ -110,7 +109,7 @@ static void Settings_Activate(int idx)
 		default:
 			break;
 	}
-	S_LocalSound("misc/menu1.wav");
+	S_LocalSound(QWL_SND_TICK);
 }
 
 static void Settings_MoveSel(int dir)
@@ -133,7 +132,7 @@ static qbool QSet_Key(int key, wchar unichar)
 	if (set_binding >= 0) {
 		if (key != K_ESCAPE && set_binding < p->count) Settings_BindTo(&p->settings[set_binding], key);
 		set_binding = -1;
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 		return true;
 	}
 	if (set_editing >= 0) {
@@ -157,7 +156,7 @@ static qbool QSet_Key(int key, wchar unichar)
 		case K_PGDN: UI_ScrollBy(&set_scroll, 400); return true;
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
-			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); S_LocalSound("misc/menu1.wav"); }
+			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); S_LocalSound(QWL_SND_TICK); }
 			return true;
 		case K_ENTER:
 		case K_SPACE:
@@ -167,7 +166,7 @@ static qbool QSet_Key(int key, wchar unichar)
 		case K_DEL:
 			if (s && s->type == stt_bind) Settings_Unbind(s);
 			else if (s) Settings_ResetValue(s);
-			S_LocalSound("misc/menu1.wav");
+			S_LocalSound(QWL_SND_TICK);
 			return true;
 		default:
 			return false;
@@ -481,12 +480,12 @@ static qbool Settings_Click(int id)
 		qbool inc = id >= HIT_SINC0;
 		set_sel = set_row_idx[id - (inc ? HIT_SINC0 : HIT_SDEC0)];
 		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
-		S_LocalSound("misc/menu1.wav");
+		S_LocalSound(QWL_SND_TICK);
 	}
 	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
-	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); S_LocalSound(QWL_SND_TICK); }
 	else if (id == HIT_SBACK) Settings_Close();
-	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); S_LocalSound(QWL_SND_TICK); }
 	else return false;
 	return true;
 }

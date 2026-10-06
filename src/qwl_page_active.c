@@ -459,11 +459,11 @@ static qbool Active_Click(int id)
 		// into the broadcast, here in the client
 		if (ac_qtv[id - HIT_AC_WATCH0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", ac_qtv[id - HIT_AC_WATCH0]));
-			S_LocalSound("misc/menu2.wav");
+			S_LocalSound(QWL_SND_CONFIRM);
 		}
 	}
 	else if (id >= HIT_AC_NAME0 && id <= HIT_AC_NAME_LAST) Profile_Open(ac_names[id - HIT_AC_NAME0]);
-	else if (id == HIT_AC_PLAY) { Page_Go(TAB_PLAY); S_LocalSound("misc/menu2.wav"); }
+	else if (id == HIT_AC_PLAY) Page_Go(TAB_PLAY);
 	else if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) { /* the row: its parts act, the ground doesn't */ }
 	else return false;
 	return true;
