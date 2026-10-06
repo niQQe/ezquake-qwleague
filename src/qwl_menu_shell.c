@@ -8,17 +8,30 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #define TB_GAP_X  25                      // tab edge -> wing slant, at the top
 
 typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
-// The nav sits either side of PLAY, each group against it: the left one
-// ends at the tab, the right one starts there. `brief` is what a label
-// shortens to when its group runs out of room.
-static const qwl_nav_t nav_left[] = {
+// The nav runs left to right from the home block across the left wing;
+// whatever the wing can't hold carries on in the right wing, after PLAY,
+// in the same order. `brief` is what a label shortens to when the right
+// wing runs out of room too.
+static const qwl_nav_t nav_items[] = {
 	{ "PROFILE", "PROFILE", TAB_PROFILE }, { "LADDER", "LADDER", TAB_LADDER }, { "SHOP", "SHOP", TAB_SHOP },
-	{ "CLANS", "CLANS", TAB_CLANS },
+	{ "CLANS", "CLANS", TAB_CLANS }, { "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "RECENT GAMES", "RECENT", TAB_RECENT },
+	{ "CLIPS", "CLIPS", TAB_CLIPS }, { "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
 };
-static const qwl_nav_t nav_right[] = {
-	{ "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "RECENT GAMES", "RECENT", TAB_RECENT }, { "CLIPS", "CLIPS", TAB_CLIPS },
-	{ "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
-};
+#define NAV_GAP 34
+
+// How many of the nav's first items the left wing holds within `room`.
+static int NavLeftCount(float room)
+{
+	qwl_text_t t = THead(15, COL_FG);
+	float x = 0;
+	int i, n = (int)(sizeof(nav_items) / sizeof(nav_items[0]));
+	t.track = 0.06f;
+	for (i = 0; i < n; i++) {
+		x += (i ? NAV_GAP : 0) + UI_TextWidth(t, nav_items[i].label);
+		if (x > room) return i;
+	}
+	return n;
+}
 
 // Drifting embers: a little life in the scene, like the web's /play particles.
 #define EMBERS 28
@@ -140,6 +153,7 @@ void Draw_TopBar(void)
 	int ti = TierFor(me.elo);
 	float cluster_x = CW, dt = (float)min(0.1, cls.trueframetime);   // cluster_x: where the account cluster begins
 	qbool in_nav;
+	int nav_split;   // the nav items the left wing holds; the rest go right
 
 	// band: black top strip, two wings, soft shadow below
 	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));
@@ -154,8 +168,9 @@ void Draw_TopBar(void)
 	UI_Pic(Rect(16, TB_Y + TB_H / 2 - 9, 18, 18), "icon-home", 1.0f);
 	UI_Region(HIT_HOME, Rect(0, TB_Y, 56, TB_H));
 
-	// the left nav, pressed against the PLAY tab's slant
-	in_nav = Draw_NavGroup(nav_left, (int)(sizeof(nav_left) / sizeof(nav_left[0])), 80, wing_l - 30, true);
+	// the nav from the home block across the left wing, as far as it goes
+	nav_split = NavLeftCount(wing_l - 30 - 80);
+	in_nav = Draw_NavGroup(nav_items, nav_split, 80, wing_l - 30, false);
 
 	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
 	// then the plate, then the white mark + word centred as a group
@@ -220,8 +235,9 @@ void Draw_TopBar(void)
 		cluster_x = r.x;
 	}
 
-	// the right nav, from the PLAY tab's slant to the account cluster
-	in_nav |= Draw_NavGroup(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])), wing_r + 30, cluster_x - 30, false);
+	// the rest of it after the PLAY tab, up to the account cluster
+	if (nav_split < (int)(sizeof(nav_items) / sizeof(nav_items[0])))
+		in_nav |= Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + 30, cluster_x - 30, false);
 
 	// the open page's underline, gliding between the two groups (and fading
 	// out for pages not in the nav: home, play)
