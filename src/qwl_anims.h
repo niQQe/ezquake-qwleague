@@ -8,10 +8,8 @@
 typedef struct { const char *name; int frames, cols; float fps; int per_page; } qwl_anim_def_t;
 
 static const qwl_anim_def_t qwl_anim_defs[] = {
-	{ "anim-cover-s1-39", 96, 13, 12.048f, 0 },
 	{ "anim-cover-s1-39-hero", 96, 12, 12.048f, 0 },
 	{ "anim-cover-s1-59", 141, 15, 29.412f, 0 },
-	{ "anim-frame-amber", 160, 15, 40.000f, 0 },
 	{ "anim-frame-blackhole", 120, 11, 30.303f, 0 },
 	{ "aura-rays-challenger", 72, 8, 9.000f, 0 },
 	{ "aura-rays-diamond", 72, 8, 9.000f, 0 },

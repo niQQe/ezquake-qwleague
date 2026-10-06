@@ -12,9 +12,9 @@ Fails on:
               ...): any warning
   strings     an unbounded string call (strcpy, strcat, sprintf, vsprintf, gets)
   exports     a function a qwl header declares that nothing calls
-  colours     a colour literal (RGBA_TO_COLOR(...), QWL_RGB(0x...) other than
-              white or black) on a line the change adds, outside the token
-              headers — with --all, on any line
+  colours     a colour literal (RGBA_TO_COLOR(<number>, ...), QWL_RGB(0x...) other
+              than white or black) on a line the change adds, outside the
+              token headers — with --all, on any line
 
 Warns on:
   art         an asset the baker makes (tools/qwl_assets.py) that no string in
@@ -37,7 +37,7 @@ HEADERS = ['qwl_menu.h', 'qwl_ui.h', 'qwl_api.h', 'qwl_host.h', 'menu_qwleague.h
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
-COLOUR = re.compile(r'RGBA_TO_COLOR\(|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b')
+COLOUR = re.compile(r'RGBA_TO_COLOR\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*,|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b')   # a colour from data (RGBA_TO_COLOR(v[0], ...)) isn't one
 UNBOUNDED = re.compile(r'\b(strcpy|strcat|sprintf|vsprintf|gets)\s*\(')
 
 def rel(p):
@@ -135,7 +135,7 @@ def check_art():
             for l in lits if '%' in l and re.match(r'^[a-z][a-z0-9/_-]{2,}', l)]   # a format with a fixed head
     a = read(os.path.join(ROOT, 'tools', 'qwl_assets.py'))
     i = a.index('def manifest('); a = a[i:a.index('    return m', i)]
-    keys = set(re.findall(r"m\['([^'{}]+)'\]", a)) | set(re.findall(r"^\s*'([a-z0-9][a-z0-9/_.-]+)':\s", a, re.M))
+    keys = set(re.findall(r"m\['([^'{}]+)'\]", a)) | set(re.findall(r"'([a-z0-9][a-z0-9/_.-]+)':\s", a))   # every entry, several to a line
     return ['art: %s is baked but no string in the client names it' % k
             for k in sorted(keys) if k not in lits and not any(f.match(k) for f in fmts)]
 

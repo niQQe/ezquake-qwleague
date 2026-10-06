@@ -125,17 +125,6 @@ def with_margin(plate, radius, shadow=(0, 0, 0, 150)):
 
 # ---------------------------------------------------------------- recipes
 
-def plate_button(size, radius, top, mid, bot, spec, shadow):
-    """Rounded gradient button: specular on the upper half, shaded foot, grain;
-    no outline (the web buttons have none)."""
-    pw, ph = px(size[0]), px(size[1]); r = px(radius)
-    im = vgrad(pw, ph, [(0, top), (0.5, mid), (1, bot)])
-    im = Image.alpha_composite(im, noise(pw, ph, 8, 3))
-    im = Image.alpha_composite(im, vramp(pw, ph, lambda t: spec * max(0.0, 1 - t / 0.48) ** 1.4, (255, 240, 230)))
-    im = Image.alpha_composite(im, vramp(pw, ph, lambda t: 60 * max(0.0, (t - 0.7) / 0.3) ** 1.5, (0, 0, 0)))
-    im.putalpha(rounded_mask((pw, ph), r))
-    return with_margin(im, r, shadow)
-
 def plate_plaque(size, radius, slots, wide):
     """The stats plaque: near-flat dark plate, a whisper of grain, a quiet
     border and dividers that fade at both ends (frontend /play)."""
@@ -218,11 +207,6 @@ def mode_tile(src, size=(144, 74), r=12):
     art.putalpha(rounded_mask((W, H), px(r)))
     return art
 
-def cover_card(src, size=(130, 174), r=10):
-    W, H = px(size[0]), px(size[1])
-    im = cover(Image.open(src).convert('RGBA'), (W, H)); im.putalpha(rounded_mask((W, H), px(r)))
-    return im
-
 def round_avatar(src, d):
     im = cover(Image.open(src).convert('RGBA'), (d, d))
     im.putalpha(ellipse_mask((d, d)))
@@ -238,22 +222,6 @@ def vignette(size=(640, 360)):
         for x in range(W):
             d = math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2))
             p[x, y] = BG + (int(max(0.0, min(1.0, (d - 0.55) / 0.75)) ** 1.6 * 235),)
-    return im
-
-def ground():
-    return vgrad(16, 512, [(0, (9, 9, 13)), (0.38, (17, 15, 21)), (0.7, (12, 11, 15)), (1, (6, 6, 8))])
-
-def dots(size=(1280, 720), step=24):
-    im = Image.new('RGBA', size); d = ImageDraw.Draw(im)
-    for y in range(step // 2, size[1], step):
-        for x in range(step // 2, size[0], step):
-            d.rectangle((x, y, x + 1, y + 1), fill=(255, 255, 255, 22))
-    return im
-
-def bar_band():
-    im = Image.new('RGBA', (16, 144)); p = im.load()
-    for y in range(144):
-        for x in range(16): p[x, y] = BG + (int(215 - 95 * y / 143),)
     return im
 
 def line_fade(color=(0x3a, 0x3a, 0x45)):
@@ -646,55 +614,6 @@ def ring_arc(cell=192, frames=101, cols=11):
         sheet.alpha_composite(im.resize((cell, cell), Image.LANCZOS), ((i % cols) * cell, (i // cols) * cell))
     return sheet
 
-def mr_hero(src, size=(1280, 290), r=16):
-    """A match report's banner: the map, softened and pushed back into the
-    dark, darker still at the edges and under the centre where the score sits."""
-    w, h = size
-    base = Image.new('RGBA', size, BG + (255,))
-    if src:
-        art = cover(Image.open(src).convert('RGB'), size).filter(ImageFilter.GaussianBlur(2.2)).convert('RGBA')
-        art.putalpha(int(255 * 0.62))
-        base.alpha_composite(art)
-    base.alpha_composite(vramp(w, h, lambda t: 255 * (0.15 + 0.55 * t ** 1.5), BG))
-    side = Image.new('RGBA', size)
-    sp = side.load()
-    col = Image.new('L', (w, 1)); cp = col.load()
-    for x in range(w):
-        u = abs(x / (w - 1) - 0.5) * 2
-        cp[x, 0] = int(255 * (0.25 * (1 - u) ** 2 + 0.35 * u ** 3))
-    side = Image.new('RGBA', size, BG + (0,)); side.putalpha(col.resize(size))
-    base.alpha_composite(side)
-    base.putalpha(ImageChops.multiply(base.getchannel('A'), rounded_mask(size, r)))
-    return base
-
-
-def tourn_banner(src, width=1600):
-    """The tournament hero (static/tournament-banner.webp: a framed panel the
-    marine breaks out of at the top), darkened across its left half inside the
-    frame so the name and figures read over it."""
-    im = Image.open(src).convert('RGBA')
-    h = round(im.height * width / im.width)
-    im = im.resize((width, h), Image.LANCZOS)
-    shade = Image.new('L', (width, 1))
-    sp = shade.load()
-    for x in range(width):
-        u = x / (width - 1)
-        sp[x, 0] = int(255 * (0.9 * max(0.0, 1 - u / 0.6) ** 1.1))
-    shade = shade.resize((width, h))
-    dark = Image.new('RGBA', (width, h), BG + (255,))
-    dark.putalpha(ImageChops.multiply(shade, im.getchannel('A')))
-    im.alpha_composite(dark)
-    return im
-
-def tourn_card(src, size=(894, 298), r=24):
-    """A tournament card's art, top corners rounded to the card's."""
-    w, h = size
-    im = cover(Image.open(src).convert('RGB'), size).convert('RGBA')
-    mask = rounded_mask((w, h + r * 2), r).crop((0, 0, w, h))
-    im.putalpha(mask)
-    return im
-
-
 def tourn_hero(src, size, r=18, focus_y=0.5):
     """A tournament stage: the abstract key art (tournament-bg) filling a
     rounded panel, a little lifted, a vignette pulling the edges in."""
@@ -715,13 +634,6 @@ def tourn_hero(src, size, r=18, focus_y=0.5):
     im.alpha_composite(dark)
     im.putalpha(rounded_mask((w, h), r))
     return im
-
-def tourn_wide(src, size=(894, 298), r=22):
-    """An event card's full-bleed art, every corner rounded."""
-    im = cover(Image.open(src).convert('RGB'), size).convert('RGBA')
-    im.putalpha(rounded_mask(size, r))
-    return im
-
 
 def mono_stage(src, size, fade_top=0.18, fade_bottom=0.42, r=0):
     """Key art as greyscale light (white where it glows), for UI_PicTint: each
@@ -1625,31 +1537,6 @@ def bg_bracket_field():
     return out.convert('RGB')
 
 
-def bg_page():
-    """The client's page background: abstract and lit, so the dark content
-    panels read clearly on top of it. A warm-charcoal base, big soft colour
-    fields (ember top-centre under PLAY, crimson lower-left, a violet
-    counter-tone lower-right), long diagonal light planes. 2400x1350 = 16:9; drawn stretched to the canvas."""
-    W, H = 2400, 1350
-    base = vgrad(W, H, [(0, (34, 24, 28)), (0.5, (26, 20, 26)), (1, (20, 16, 22))]).convert('RGB')
-    def field(box, col, blur):
-        l = Image.new('RGB', (W, H)); ImageDraw.Draw(l).ellipse(box, fill=col)
-        return l.filter(ImageFilter.GaussianBlur(blur))
-    out = base
-    out = ImageChops.screen(out, field((700, -500, 1700, 450), (128, 44, 20), 230))     # ember under PLAY
-    out = ImageChops.screen(out, field((-500, 650, 900, 1700), (100, 20, 26), 280))      # crimson low left
-    out = ImageChops.screen(out, field((1600, 700, 2900, 1700), (40, 24, 74), 300))      # violet low right
-    out = ImageChops.screen(out, field((1900, -300, 2700, 400), (70, 32, 20), 240))      # warm top right
-    # long diagonal light planes
-    planes = Image.new('RGB', (W, H)); d = ImageDraw.Draw(planes)
-    for x0, w, c in ((-200, 260, (40, 18, 14)), (520, 120, (34, 16, 14)), (1250, 340, (30, 16, 22)),
-                     (1900, 160, (26, 16, 30))):
-        d.polygon([(x0, H), (x0 + w, H), (x0 + w + 900, 0), (x0 + 900, 0)], fill=c)
-    out = ImageChops.screen(out, planes.filter(ImageFilter.GaussianBlur(40)))
-    out = Image.alpha_composite(out.convert('RGBA'), noise(W, H, 6, 33))
-    return out
-
-
 def bg_slate():
     """Page background, option 1: calm cool slate, faint large angular planes
     for structure, and ONE warm light — under the PLAY tab. Panels are lifted
@@ -1737,17 +1624,12 @@ def manifest(st):
     """name -> zero-arg builder. st = the web app's static/ dir."""
     m = {
         # ground + light
-        'bg-grad': ground, 'dots': dots, 'bg-page': bg_slate, 'bg-page-warm': bg_page, 'vignette': vignette, 'bar-grad': bar_band,
+        'bg-page': bg_slate, 'vignette': vignette,
         'bloom-accent': lambda: radial((512, 512), (255, 70, 36), 150, 2.3),
         'bloom-blue': lambda: radial((512, 512), (92, 140, 255), 80, 2.4),
         'glow-accent': glow, 'glow-line': glow_line, 'line-fade': line_fade,
         'ember': lambda: radial((32, 32), (255, 120, 60), 255, 2.0),
         # plates (UI_Plate): sizes in canvas units
-        'plate-play':       lambda: plate_button((210, 50), 15, (255, 104, 70), (255, 59, 31), (186, 34, 14), 55, (120, 20, 8, 150)),
-        'plate-play-hot':   lambda: plate_button((210, 50), 15, (255, 124, 92), (255, 84, 56), (206, 46, 22), 85, (120, 20, 8, 150)),
-        'plate-accent':     lambda: plate_button((185, 50), 12, (255, 104, 70), (255, 59, 31), (186, 34, 14), 55, (0, 0, 0, 150)),
-        'plate-accent-hot': lambda: plate_button((185, 50), 12, (255, 124, 92), (255, 84, 56), (206, 46, 22), 85, (0, 0, 0, 150)),
-        'plate-muted':      lambda: plate_button((185, 50), 12, (58, 58, 72), (44, 44, 56), (30, 30, 40), 14, (0, 0, 0, 150)),
         'plate-plaque':     ss(lambda: plate_plaque((632, 62), 11, 8, (3, 5))),
         # nine-slices (resolution independent)
         'rr-surface': lambda: nine_fill((20, 20, 26)), 'rr-surface-hi': lambda: nine_fill((27, 27, 34)),
@@ -1764,10 +1646,8 @@ def manifest(st):
         'rim-accent-light': lambda: nine_rim((255, 150, 120)),
         'rr-button-dark': lambda: nine_fill((44, 46, 58)), 'rr-button-dark-hot': lambda: nine_fill((56, 58, 72)),
         # art from the web app
-        'card-cover-tall': lambda: cover_card(f'{st}/covers/cover-1.webp'),
         'avatar': lambda: square_avatar(f'{st}/avatars/avatar-default-1.webp'),
         'avatar-round': lambda: round_avatar(f'{st}/avatars/avatar-default-1.webp', px(64)),
-        'frame-gilt': lambda: copy(f'{st}/frames/gilt-poster.webp'),
         'logo-symbol': lambda: copy(f'{st}/logo-symbol.webp'),
         'coin': lambda: copy(f'{st}/misc/coin.webp'),
         'icon-play': play_icon,
@@ -1792,8 +1672,6 @@ def manifest(st):
         'land-card-1': lambda: land_card(f'{st}/covers/s1-39.avif', focus_y=0.2, frame=48),
         'land-card-2': lambda: framed_on_dark(f'{st}/frames/blackhole-poster.webp'),
         'land-card-3': lambda: land_card_collage(st),
-        'land-card-4': lambda: land_card(f'{st}/tournament-banner.webp', focus_y=0.15),
-        'land-feature-season': lambda: land_card(f'{st}/tournament-banner.webp', (420, 240), r=16, focus_y=0.1),
         # outer radius matches the rim UI draws around it (14 units of 316)
         'land-feature-avatars': lambda: collage([f'{st}/avatars/avatar-{n}.webp' for n in (3, 8, 12, 17, 21, 26, 30, 34, 41, 47, 52, 58)], 4, px(70), px(6), px(10),
                                                 outer_r=int((4 * px(70) + 3 * px(6)) / 316 * 14)),
@@ -1801,8 +1679,6 @@ def manifest(st):
         'anim-cover-s1-39-hero': lambda: anim_sheet(f'{st}/covers/s1-39.avif', (230, 311), radius=14),
         'anim-frame-blackhole': lambda: anim_sheet(f'{st}/frames/blackhole.avif', (300, 300)),
         # full source rate and the card's real size: the web plays these as-is
-        'anim-cover-s1-39': lambda: anim_sheet(f'{st}/covers/s1-39.avif', (130, 174), radius=10),
-        'anim-frame-amber': lambda: anim_sheet(f'{st}/frames/amber.avif', (88, 88)),
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6
         # living profile-card covers (UI_ProfileCard), 270 wide, corners as the stills
     }
@@ -1839,7 +1715,6 @@ def manifest(st):
     m['hero-shards'] = hero_shards
     m['hero-streaks'] = hero_streaks
     m['hero-grid'] = hero_grid
-    m['grad-white-up'] = lambda: trend_fill((255, 255, 255), 1.0).transpose(Image.FLIP_TOP_BOTTOM)
     # every living / premium cover streamed at full size and native rate
     for f in sorted(os.listdir(f'{st}/covers')):
         if f.endswith('.avif') and not f.endswith('-grid.avif'):
@@ -1889,10 +1764,6 @@ def manifest(st):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
     m['mapshot/_none'] = lambda: map_shot(None)
     m['rr-hole'] = nine_hole
-    for f in sorted(os.listdir(maps_dir)):
-        if f.endswith('.webp'):
-            m[f'mrhero/{f[:-5]}'] = (lambda f=f: mr_hero(f'{maps_dir}/{f}'))
-    m['mrhero/_none'] = lambda: mr_hero(None)
     m['ring-arc'] = ring_arc
     m['flank-plate'] = flank_plate
     m['flank-plate-r'] = lambda: flank_plate().transpose(Image.FLIP_LEFT_RIGHT)
@@ -1902,11 +1773,8 @@ def manifest(st):
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
-    m['tourn/banner'] = lambda: tourn_banner(f'{st}/tournament-banner.webp')
-    m['tourn/cover'] = lambda: tourn_card(f'{st}/tournament-cover.webp')
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
     m['tourn/head'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 480), focus_y=0.7)
-    m['tourn/wide-live'] = lambda: tourn_wide(f'{st}/tournament-cover.webp')
     m['tourn/stage-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (1920, 760))
     art = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art')
     m['tourn/stage-color'] = lambda: color_stage(f'{art}/tournament-stage.png', (1920, 860))
@@ -1915,8 +1783,6 @@ def manifest(st):
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)
     for kind in ('cloth', 'trim', 'folds', 'sheen', 'shadow', 'bar', 'pat0', 'pat1', 'pat2', 'pat3'):
         m[f'banner/{kind}'] = (lambda kind=kind: banner_layer(kind))
-    m['tourn/wide-done'] = lambda: tourn_wide(f'{st}/tournament-completed.webp')
-    m['tourn/completed'] = lambda: tourn_card(f'{st}/tournament-completed.webp')
     m['clips-bg'] = lambda: cover(Image.open(f'{st}/clips-bg.avif').convert('RGB'), (1600, 900)).convert('RGBA')
     # profile tabs: feat emblems, mastery tracks, item / weapon renders, relics
     for f in sorted(os.listdir(f'{st}/achievements')):
