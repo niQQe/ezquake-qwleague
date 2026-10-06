@@ -33,7 +33,7 @@ static qbool        font_tried = false;
 // the new one's ground already there — then its parts arrive on PageClock()
 // (seconds since the cut, less PG_IN_AT), each fading up at its turn
 // (Stagger). The page as a whole only fades in over PG_IN, so one that
-// doesn't stagger doesn't pop. Page_Go sounds it (QWL_SND_PAGE).
+// doesn't stagger doesn't pop. Page_Go sounds it: the click's tick.
 
 #define PG_IN    0.12f
 
@@ -60,7 +60,7 @@ void Page_Go(qwl_tab_t t)
 	}
 	tab = t;
 	page_t0 = curtime;
-	S_LocalSound(QWL_SND_PAGE);
+	S_LocalSound(QWL_SND_TICK);
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 
@@ -207,6 +207,21 @@ static void Autoshot_Step(void)
 	}
 }
 
+// A soft tick as the pointer comes onto something to press (Overwatch's
+// hover): not on a backdrop, not within a beat of the last, nor as a page
+// arrives under a pointer that hasn't moved.
+static void Hover_Tick(void)
+{
+	static int last;
+	static double at;
+	int h = UI_Hover();
+	if (h == last) return;
+	last = h;
+	if (h == HIT_NONE || qwl_ui.hover_backdrop || curtime - at < 0.045 || curtime - page_t0 < 0.25) return;
+	at = curtime;
+	S_LocalSound(QWL_SND_HOVER);
+}
+
 void Menu_QWLeague_Draw(void)
 {
 	float dt;
@@ -269,6 +284,7 @@ void Menu_QWLeague_Draw(void)
 	}
 
 	UI_EndFrame(); // hover resolves against the regions this frame registered
+	Hover_Tick();
 	if (QWL_API_SignedIn()) {
 		Preload_Startup();
 		Prefetch_Hovered();

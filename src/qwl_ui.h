@@ -107,6 +107,7 @@ typedef struct {
 	float cw, ch;      // canvas size
 	float ox, oy;      // translation applied to everything drawn
 	int   hover;       // region id under the mouse (resolved at UI_EndFrame)
+	qbool hover_backdrop;   // ...and it's a backdrop (UI_Backdrop), not something to press
 	float mx, my;      // mouse in canvas units, -1 when unknown
 	qbool inert;       // drawing something on its way out: register no regions
 	int   px_w, px_h;  // the render size in pixels (the UI draws in real pixels)
@@ -141,6 +142,7 @@ qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i);
 qwl_rect_t ROffset(qwl_rect_t r, float dx, float dy);
 
 void UI_Region(int id, qwl_rect_t r);
+void UI_Backdrop(int id, qwl_rect_t r);   // takes clicks, gives no hover feedback
 // Regions registered until UI_HitBoundsEnd are trimmed to r (UI_ClipBegin
 // sets this too): a row half under a bar is pressable only where it shows.
 void  UI_HitBounds(qwl_rect_t r);

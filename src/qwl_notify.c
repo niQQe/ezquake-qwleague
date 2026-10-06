@@ -454,10 +454,10 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 
 	// everything behind it dims, the bars too; anywhere on it shuts the panel
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * nt_k)));   // (linear: the dim just fades)
-	UI_Region(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
+	UI_Backdrop(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
 
 	UI_Drop(p, WP(40), 0.9f);
-	UI_Region(HIT_NT_PANEL, p);
+	UI_Backdrop(HIT_NT_PANEL, p);
 	UI_Fill(p, COL_SURFACE);
 	UI_ClipBegin(p);
 	UI_PicTint(Rect(p.x - WP(160), p.y - WP(200), WP(520), WP(400)), "glow-white", COL_ACCENT, 0.12f);

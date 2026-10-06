@@ -13,9 +13,9 @@ the menu's music):
   - a click that confirms is a transient and a short metallic shimmer, its
     partials around 9-12 kHz, gone in about 100 ms
 
-  tick     a click: one bright transient and its echo
-  page     a page arriving: a darker tick, then a brighter one 95 ms later
-           as its content lands, an airy tail behind
+  hover    the pointer coming onto something to press: a soft, rounded
+           tick, well under the click
+  tick     a click, a page change too: one bright transient and its echo
   confirm  play, buy, join, watch: a tick, a low thock for weight, and a
            shimmer of inharmonic partials gliding down a little
   back     cancel, a way back: the tick, lower and duller, twice
@@ -70,14 +70,12 @@ def tick(lo=1500, hi=12000, seed=1):
 def snd_tick():
     return tick()
 
-def snd_page():
-    out = np.zeros(int(0.32 * SR))
-    at(out, tick(900, 7000, 3), 0.0, 0.75)          # the cut, darker
-    at(out, tick(2500, 15000, 5), 0.095, 1.0)       # the content landing, brighter
-    rng = np.random.default_rng(7)
-    air = band(rng.standard_normal(int(0.2 * SR)), 6000, 14000) * np.exp(-t_(0.2) / 0.05)
-    at(out, air / np.abs(air).max(), 0.1, 0.06)
-    return out
+def snd_hover():
+    """Smooth where the click is sharp: a low sine, eased in over 4 ms and
+    out over about 20, a touch of its octave — no noise, nothing to edge it."""
+    t = t_(0.08)
+    env = np.sin(np.pi / 2 * np.minimum(1, t / 0.004)) ** 2 * np.exp(-t / 0.018)
+    return (np.sin(2 * np.pi * 1150 * t) + 0.12 * np.sin(2 * np.pi * 2300 * t)) * env
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -101,8 +99,8 @@ def snd_notify():
         at(out, note, 0.012 + i * 0.09, 0.32)
     return out
 
-SOUNDS = {'tick': (snd_tick, -7.0), 'page': (snd_page, -6.0), 'confirm': (snd_confirm, -6.0),
-          'back': (snd_back, -9.0), 'notify': (snd_notify, -8.0)}   # name: (builder, peak in dBFS)
+SOUNDS = {'hover': (snd_hover, -33.0), 'tick': (snd_tick, -15.0), 'confirm': (snd_confirm, -12.0),
+          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0)}   # name: (builder, peak in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)

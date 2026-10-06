@@ -318,7 +318,7 @@ void Draw_Replay(float dt)
 				qwl_rect_t lst = Rect(cx - lw / 2, box.y - 10 - lh, lw, lh);
 				UI_NineSliceTint(lst, 10, "rr-white", COL_BG, 0.95f);
 				UI_NineSliceTint(lst, 10, "rim-white", COL_BORDER_STRONG, 1.0f);
-				UI_Region(HIT_MODAL, lst);
+				UI_Backdrop(HIT_MODAL, lst);
 				for (i = 0; i < n; i++) {
 					player_info_t *pl = &cl.players[slots[i]];
 					qwl_rect_t row = Rect(lst.x + 8, lst.y + 8 + i * 30, lst.w - 16, 30);

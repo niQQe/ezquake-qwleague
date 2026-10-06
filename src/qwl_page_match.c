@@ -37,7 +37,7 @@ void MatchReport_Open(int id)
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
 		page_t0 = curtime;
-		S_LocalSound(QWL_SND_PAGE);
+		S_LocalSound(QWL_SND_TICK);
 	}
 	else Page_Go(TAB_MATCH);
 }

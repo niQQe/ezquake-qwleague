@@ -38,7 +38,7 @@ qwl_ui_t qwl_ui = { 1, 1280, 720, 0, 0, 0, -1, -1 };
 // ---------------------------------------------------------------------------
 // frame + hit regions
 
-typedef struct { int id; qwl_rect_t r; } qwl_region_t;
+typedef struct { int id; qwl_rect_t r; qbool backdrop; } qwl_region_t;
 static qwl_region_t regions[256];
 static int          region_count;
 
@@ -82,6 +82,7 @@ void UI_EndFrame(void)
 {
 	int i;
 	qwl_ui.hover = 0;
+	qwl_ui.hover_backdrop = false;
 	if (qwl_ui.mx < 0) {
 		return;
 	}
@@ -90,6 +91,7 @@ void UI_EndFrame(void)
 		const qwl_rect_t *r = &regions[i].r;
 		if (qwl_ui.mx >= r->x && qwl_ui.my >= r->y && qwl_ui.mx <= r->x + r->w && qwl_ui.my <= r->y + r->h) {
 			qwl_ui.hover = regions[i].id;
+			qwl_ui.hover_backdrop = regions[i].backdrop;
 			return;
 		}
 	}
@@ -124,7 +126,7 @@ void UI_HitBoundsEnd(void)
 	hit_on = false;
 }
 
-void UI_Region(int id, qwl_rect_t r)
+static void Region(int id, qwl_rect_t r, qbool backdrop)
 {
 	if (qwl_ui.inert || region_count >= (int)(sizeof(regions) / sizeof(regions[0]))) return;
 	r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
@@ -136,7 +138,20 @@ void UI_Region(int id, qwl_rect_t r)
 	}
 	regions[region_count].id = id;
 	regions[region_count].r = r;
+	regions[region_count].backdrop = backdrop;
 	region_count++;
+}
+
+void UI_Region(int id, qwl_rect_t r)
+{
+	Region(id, r, false);
+}
+
+// A region that takes the clicks over r without being something to press (a
+// modal's dimmed ground, a panel's own body): no hover feedback.
+void UI_Backdrop(int id, qwl_rect_t r)
+{
+	Region(id, r, true);
 }
 
 float UI_Ease(float cur, float target, float dt, float speed)
