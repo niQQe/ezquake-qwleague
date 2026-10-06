@@ -196,9 +196,7 @@ void Draw_TopBar(void)
 	{
 		qwl_rect_t row = Rect(wing_r, TB_Y, CW - wing_r, TB_H);
 		qwl_rect_t gear = RCutRight(&row, 52, 0), av = RCutRight(&row, 60, 0);
-		qwl_text_t num = THead(14, COL_FG);
 		qwl_rect_t r;
-		char runes_txt[16];
 
 		UI_Fill(gear, QWL_RGB(0x000000, 70));
 		UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
@@ -212,30 +210,13 @@ void Draw_TopBar(void)
 		if (UI_Hover() == HIT_TAB0 + TAB_PROFILE) UI_Fill(Rect(av.x, av.y + av.h - 2, av.w, 2), COL_ACCENT);
 		UI_Region(HIT_TAB0 + TAB_PROFILE, av);
 
-		{
-			int rn = QWL_API_Runes();
-			strlcpy(runes_txt, rn >= 0 ? FmtThousands(rn) : "-", sizeof(runes_txt));
-		}
-		RCutRight(&row, 0, 22);   // the friends keep their distance from the avatar
-
-		// friends (mock count)
-		r = RCutRight(&row, 18 + 6 + UI_TextWidth(num, "4"), 26);
-		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "icon-friends", UI_Hover() == HIT_FRIENDS ? 1.0f : 0.85f);
-		UI_TextBox(Rect(r.x + 24, r.y, 0, r.h), num, HA_LEFT, VA_MIDDLE, "4");
-		UI_Region(HIT_FRIENDS, r);
+		RCutRight(&row, 0, 22);   // the bell keeps its distance from the avatar
 
 		// notifications (mock unread)
-		r = RCutRight(&row, 18, 26);
+		r = RCutRight(&row, 18, 0);
 		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
 		UI_Circle(r.x + 15, r.y + r.h / 2 - 7, 3.5f, COL_ACCENT); // unread dot on the bell's shoulder
 		UI_Region(HIT_BELL, r);
-
-		// runes (mock balance)
-		num.color = COL_GOLD;
-		r = RCutRight(&row, 18 + 6 + UI_TextWidth(num, runes_txt), 0);
-		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "coin", 1.0f);
-		UI_TextBox(Rect(r.x + 24, r.y, 0, r.h), num, HA_LEFT, VA_MIDDLE, runes_txt);
-		UI_Region(HIT_SHRUNES, r);
 		cluster_x = r.x;
 	}
 

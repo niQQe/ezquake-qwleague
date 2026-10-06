@@ -90,7 +90,7 @@ typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
 enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
-	HIT_BELL, HIT_FRIENDS, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_BELL, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
