@@ -4,8 +4,10 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 
 #include "qwl_menu.h"
 
-#define TB_CAP    34                      // slanted wing end (slant 19, parallel to the tab sides)
-#define TB_GAP_X  25                      // tab edge -> wing slant, at the top
+#define TB_CAP    42                      // slanted wing end (slant 23, parallel to the tab sides)
+#define TB_GAP_X  30                      // tab edge -> wing slant, at the top
+#define TB_HOME_W 68                      // the home block
+#define NAV_PX    19                      // the nav's type
 
 typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
 // The nav runs left to right from the home block across the left wing;
@@ -17,12 +19,12 @@ static const qwl_nav_t nav_items[] = {
 	{ "CLANS", "CLANS", TAB_CLANS }, { "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
 	{ "RECENT GAMES", "RECENT", TAB_RECENT }, { "SCHEDULED GAMES", "SCHEDULE", TAB_SCHEDULE }, { "CLIPS", "CLIPS", TAB_CLIPS },
 };
-#define NAV_GAP 34
+#define NAV_GAP 40
 
 // How many of the nav's first items the left wing holds within `room`.
 static int NavLeftCount(float room)
 {
-	qwl_text_t t = THead(15, COL_FG);
+	qwl_text_t t = THead(NAV_PX, COL_FG);
 	float x = 0;
 	int i, n = (int)(sizeof(nav_items) / sizeof(nav_items[0]));
 	t.track = 0.06f;
@@ -86,7 +88,7 @@ void Draw_BackdropBand(qwl_rect_t band)
 // border along its foot.
 static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad, qbool dot)
 {
-	qwl_text_t t = THead(15, COL_FG);
+	qwl_text_t t = THead(NAV_PX, COL_FG);
 	qbool active = (it->tab >= 0 && (int)tab == it->tab);
 	float k = it->tab >= 0 ? UI_HoverK(HIT_TAB0 + it->tab) : 0, w, cx, cw;
 
@@ -95,7 +97,7 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	w = UI_TextWidth(t, label);
 	cx = x - pad;   // its cell: the band's height, after Overwatch's
 	cw = w + 2 * pad;
-	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), active, k);
+	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), HIT_TAB0 + it->tab, active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
 	if (dot) {
 		UI_Circle(x + w + 4, TB_Y + 13, 3, COL_ACCENT);
@@ -111,8 +113,8 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 // then drops from its far end.
 static void Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qbool to_end)
 {
-	qwl_text_t t = THead(15, COL_FG);
-	float room = x1 - x0, gap = 34, total = 0, x;
+	qwl_text_t t = THead(NAV_PX, COL_FG);
+	float room = x1 - x0, gap = NAV_GAP, total = 0, x;
 	qbool brief = false;
 	int i;
 	t.track = 0.06f;
@@ -163,12 +165,12 @@ void Draw_TopBar(void)
 	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);
 
 	// home block
-	UI_Pic(Rect(0, TB_Y, 56, TB_H), home_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
+	UI_Pic(Rect(0, TB_Y, TB_HOME_W, TB_H), home_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
 	{   // the QWL mark, as the way home
-		float mh = 26, mw = mh * 396.0f / 416.0f;
-		UI_Pic(Rect(28 - mw / 2, TB_Y + TB_H / 2 - mh / 2, mw, mh), "logo-mark-white", 1.0f);
+		float mh = 32, mw = mh * 396.0f / 416.0f;
+		UI_Pic(Rect(TB_HOME_W / 2 - mw / 2, TB_Y + TB_H / 2 - mh / 2, mw, mh), "logo-mark-white", 1.0f);
 	}
-	UI_Region(HIT_HOME, Rect(0, TB_Y, 56, TB_H));
+	UI_Region(HIT_HOME, Rect(0, TB_Y, TB_HOME_W, TB_H));
 
 	// the nav from the home block across the left wing, as far as it goes
 	nav_split = NavLeftCount(wing_l - 30 - 80);
@@ -200,40 +202,40 @@ void Draw_TopBar(void)
 	       (tab == TAB_PLAY ? 0.35f : 0.2f) + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
 	UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
 	{
-		qwl_text_t t = THead(32, COL_WHITE);
+		qwl_text_t t = THead(40, COL_WHITE);
 		t.track = 0.04f;
-		UI_TextBox(Rect(tabr.x, tabr.y + tabr.h / 2 - 21, tabr.w, 40), t, HA_CENTER, VA_MIDDLE, "PLAY");
+		UI_TextBox(Rect(tabr.x, tabr.y, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
 	}
 	UI_Region(HIT_TAB0 + TAB_PLAY, tabr);
 
 	// right wing, laid right to left: settings cell, avatar cell, then the cluster
 	{
 		qwl_rect_t row = Rect(wing_r, TB_Y, CW - wing_r, TB_H);
-		qwl_rect_t gear = RCutRight(&row, 52, 0), av = RCutRight(&row, 60, 0);
+		qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, 72, 0);
 		qwl_rect_t r;
 		int unread;
 
 		UI_Fill(gear, QWL_RGB(0x000000, 70));
 		UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
-		UI_Pic(RCentered(gear, 18, 18), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
+		UI_Pic(RCentered(gear, 22, 22), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
 		UI_Region(HIT_SETTINGS, gear);
 
 		UI_Fill(av, QWL_RGB(QWL_HEX_BG, 150));
 		UI_VLine(av.x, av.y, av.h, QWL_RGB(0x000000, 160));
-		UI_Pic(RCentered(av, 40, 40), "avatar", 1.0f);
-		UI_Pic(Rect(av.x + av.w - 25, av.y + av.h - 25, 22, 22), va("tier-%s", tiers[ti].name), 1.0f);
+		UI_Pic(RCentered(av, 48, 48), "avatar", 1.0f);
+		UI_Pic(Rect(av.x + av.w - 28, av.y + av.h - 28, 25, 25), va("tier-%s", tiers[ti].name), 1.0f);
 		if (UI_Hover() == HIT_TAB0 + TAB_PROFILE) UI_Fill(Rect(av.x, av.y + av.h - 2, av.w, 2), COL_ACCENT);
 		UI_Region(HIT_TAB0 + TAB_PROFILE, av);
 
-		RCutRight(&row, 0, 22);   // the bell keeps its distance from the avatar
+		RCutRight(&row, 0, 26);   // the bell keeps its distance from the avatar
 
 		// notifications: the bell, how many are unread on its shoulder
-		r = RCutRight(&row, 18, 0);
-		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
+		r = RCutRight(&row, 22, 0);
+		UI_Pic(Rect(r.x, r.y + r.h / 2 - 11, 22, 22), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
 		if ((unread = Notify_Unread()) > 0) {
 			qwl_text_t n = TLabel(8, COL_WHITE);
 			const char *s = unread > 9 ? "9+" : va("%d", unread);
-			qwl_rect_t b = Rect(r.x + 9, r.y + r.h / 2 - 16, max(15.0f, UI_TextWidth(n, s) + 8), 15);
+			qwl_rect_t b = Rect(r.x + 11, r.y + r.h / 2 - 19, max(15.0f, UI_TextWidth(n, s) + 8), 15);
 			UI_NineSlice(b, 7.5f, "rr-accent", 1.0f);
 			UI_TextBox(b, n, HA_CENTER, VA_MIDDLE, s);
 		}

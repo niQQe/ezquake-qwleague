@@ -292,7 +292,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 }
 
-#define SHOP_BAR_H 46   // the sub-bar
+#define SHOP_BAR_H 52   // the sub-bar
 
 static void Draw_Shop(float dt)
 {
@@ -308,7 +308,7 @@ static void Draw_Shop(float dt)
 	// the sub-bar (fixed), after Overwatch's: the shop's own tabs, no page
 	// title (the top bar already says SHOP)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	UI_SubNav(Rect(x0, top, w, SHOP_BAR_H), 15, 24, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0);
+	UI_SubNav(Rect(x0, top, w, SHOP_BAR_H), 18, 26, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0);
 	PopAlpha(old);
 
 	// the grid (scrolls) ---------------------------------------------------

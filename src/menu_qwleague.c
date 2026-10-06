@@ -301,6 +301,7 @@ void Menu_QWLeague_Draw(void)
 static void Activate(int id)
 {
 	if (id == HIT_NONE || id == HIT_MODAL) return;
+	UI_Flash(id);   // a nav cell it lands on flashes
 	if (!QWL_API_SignedIn()) {
 		Signin_Click(id);
 		return;

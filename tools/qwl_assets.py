@@ -856,7 +856,7 @@ def hex_cell(size=(128, 128)):
 # the PLAY tab hanging below it. Geometry (canvas units) is shared with
 # Draw_TopBar in src/menu_qwleague.c: band 52 tall, slant 11 over the band,
 # PLAY tab 250 wide at the top, 220 at the bottom, 72 tall.
-TB_H, TB_SLANT, TB_CAP = 52, 19, 34   # slant matches the PLAY tab's sides (22.8 over 62)
+TB_H, TB_SLANT, TB_CAP, TB_HOME_W = 64, 23, 42, 68   # slant matches the PLAY tab's sides (28 over 76)
 TB_BAND = [(0, (30, 30, 38)), (1, (17, 17, 22))]
 
 def topbar_band():
@@ -886,7 +886,7 @@ def topbar_cap_right():
 
 def topbar_home(hot=False):
     """Accent block at the far left, its right edge straight."""
-    W, H = px(56), px(TB_H)
+    W, H = px(TB_HOME_W), px(TB_H)
     top, bot = ((255, 104, 70), (201, 42, 20)) if not hot else ((255, 124, 92), (224, 50, 24))
     im = vgrad(W, H, [(0, top), (1, bot)])
     ImageDraw.Draw(im).line([(0, H - px(2)), (W, H - px(2))], fill=(255, 190, 170, 255), width=px(2))
@@ -902,9 +902,9 @@ def topbar_play(hot=False):
       - rim: even all round (a heavier foot and broken sides read as a
         bevel, the face sunk in)
       - a subtle glow radiating out from the edges"""
-    tw, th = 250, 62
+    tw, th = 300, 76
     W, H = px(tw), px(th)
-    inset, cx_, cy_ = px(22.8), px(5.9), px(6.5)   # its slant kept with the wings' (22.8 over 62)
+    inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
     outer_pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
     outer = poly_mask((W, H), outer_pts)
     pad = px(6)
@@ -948,9 +948,9 @@ def topbar_play_aura():
     margin so Draw_TopBar can scale copies outward from the tab's centre. Each
     copy is softer than the spacing between copies, so together they read as
     one continuous outflow of light, not pulses."""
-    tw, th, margin = 250, 62, 46
+    tw, th, margin = 300, 76, 46
     W, H, M = px(tw), px(th), px(margin)
-    inset, cx_, cy_ = px(22.8), px(5.9), px(6.5)   # its slant kept with the wings' (22.8 over 62)
+    inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
     big = Image.new('L', (W + 2 * M, H + 2 * M))
     pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
     ImageDraw.Draw(big).polygon([(x + M, y + M) for x, y in pts], outline=255, width=px(5))

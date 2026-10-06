@@ -52,15 +52,28 @@ void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel
 // ---------------------------------------------------------------------------
 // nav cells: the top bar's items and a page's own tabs (after Overwatch's)
 
-// A nav item's cell, `k` its hover weight: a soft wash of the accent under
-// the pointer; the open one filled stronger, an accent border along its foot.
-void UI_NavCell(qwl_rect_t cell, qbool on, float k)
+static int    flash_id;          // the region last pressed, and when (UI_Flash)
+static double flash_t = -10;
+
+// A press: the nav cell it lands on flashes white (Overwatch's).
+void UI_Flash(int id)
 {
+	flash_id = id;
+	flash_t = curtime;
+}
+
+// A nav item's cell (region `id`), `k` its hover weight: a soft wash of the
+// accent under the pointer; the open one filled stronger, an accent border
+// along its foot; just pressed, a white flash fading off it over 0.3 s.
+void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
+{
+	float f = id == flash_id ? 1 - (float)(curtime - flash_t) / 0.3f : 0;
 	if (on) {
 		UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, 77));
 		UI_Fill(Rect(cell.x, cell.y + cell.h - 3, cell.w, 3), COL_ACCENT);
 	}
 	else if (k > 0.01f) UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
+	if (f > 0) UI_Fill(cell, QWL_RGB(0xffffff, (int)(235 * f * f)));
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
@@ -78,7 +91,7 @@ float UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 	for (i = 0; i < n; i++) {
 		float w = UI_TextWidth(t, labels[i]) + 2 * pad, k = UI_HoverK(id0 + i);
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
-		UI_NavCell(cell, i == sel, k);
+		UI_NavCell(cell, id0 + i, i == sel, k);
 		t.color = i == sel || k > 0.5f ? COL_WHITE : COL_FG;
 		UI_TextBox(cell, t, HA_CENTER, VA_MIDDLE, labels[i]);
 		UI_Region(id0 + i, cell);
