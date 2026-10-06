@@ -91,17 +91,6 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, qboo
 	return w;
 }
 
-// The least room a group of nav labels can take: the brief labels, tight.
-static float NavGroupMin(const qwl_nav_t *items, int n)
-{
-	qwl_text_t t = THead(15, COL_FG);
-	float w = 14 * (n - 1);
-	int i;
-	t.track = 0.06f;
-	for (i = 0; i < n; i++) w += UI_TextWidth(t, items[i].brief);
-	return w;
-}
-
 // A group of nav labels within [x0, x1], pressed to x1 (`to_end`) or x0. Out
 // of room it tightens, then takes the brief labels, then tightens more,
 // then drops from its far end. Returns whether the open page is in it.
@@ -166,7 +155,7 @@ void Draw_TopBar(void)
 	UI_Region(HIT_HOME, Rect(0, TB_Y, 56, TB_H));
 
 	// the left nav, pressed against the PLAY tab's slant
-	in_nav = Draw_NavGroup(nav_left, (int)(sizeof(nav_left) / sizeof(nav_left[0])), 80, wing_l - 6, true);
+	in_nav = Draw_NavGroup(nav_left, (int)(sizeof(nav_left) / sizeof(nav_left[0])), 80, wing_l - 30, true);
 
 	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
 	// then the plate, then the white mark + word centred as a group
@@ -227,22 +216,7 @@ void Draw_TopBar(void)
 			int rn = QWL_API_Runes();
 			strlcpy(runes_txt, rn >= 0 ? FmtThousands(rn) : "-", sizeof(runes_txt));
 		}
-		// name over tier — given up when, with it, the right nav would lose a
-		// page (the avatar carries the tier badge as it is). What the rest of
-		// the cluster takes: friends, bell, runes, each with its gap.
-		{
-			qwl_text_t nm = TS(F_DISPLAY, 15, 0.02f, COL_WHITE), tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255)), gold = THead(14, COL_GOLD);
-			float w = max(UI_TextWidth(nm, me.username), UI_TextWidth(tl, tiers[ti].label));
-			float rest = (18 + 6 + UI_TextWidth(num, "4") + 26) + (18 + 26) + (18 + 6 + UI_TextWidth(gold, runes_txt));
-			float nav_room = row.x + row.w - (w + 16 + 22) - rest - 30 - (wing_r + 6);
-			if (nav_room >= NavGroupMin(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])))) {
-			r = RCutRight(&row, w + 16, 22);
-			UI_TextBox(Rect(r.x, r.y + 13, r.w - 16, 0), nm, HA_RIGHT, VA_TOP, me.username);
-			UI_TextBox(Rect(r.x, r.y + 32, r.w - 16, 0), tl, HA_RIGHT, VA_TOP, tiers[ti].label);
-			UI_Region(HIT_TAB0 + TAB_PROFILE, r);
-			}
-			else RCutRight(&row, 0, 22);   // no name: the friends keep their distance from the avatar
-		}
+		RCutRight(&row, 0, 22);   // the friends keep their distance from the avatar
 
 		// friends (mock count)
 		r = RCutRight(&row, 18 + 6 + UI_TextWidth(num, "4"), 26);
@@ -266,7 +240,7 @@ void Draw_TopBar(void)
 	}
 
 	// the right nav, from the PLAY tab's slant to the account cluster
-	in_nav |= Draw_NavGroup(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])), wing_r + 6, cluster_x - 30, false);
+	in_nav |= Draw_NavGroup(nav_right, (int)(sizeof(nav_right) / sizeof(nav_right[0])), wing_r + 30, cluster_x - 30, false);
 
 	// the open page's underline, gliding between the two groups (and fading
 	// out for pages not in the nav: home, play)
