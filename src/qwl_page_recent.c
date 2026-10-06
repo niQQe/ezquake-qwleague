@@ -121,7 +121,7 @@ static float Rc_Shadowed(float x, float y, qwl_text_t t, const char *s)
 
 #define RC_PAD     WP(14)
 #define RC_BOARD_W WP(360)
-#define RC_TAIL_W  WP(192)
+#define RC_TAIL_W  WP(212)
 #define RC_SHOT_TOP WP(36)   // a map card: its name above the scoreboard
 #define RC_SHOT_ROW WP(20)   // a scoreboard line
 #define RC_CARD_MAX WP(250)  // a map card's widest (a short series doesn't stretch)
@@ -340,67 +340,68 @@ static float Rc_RowH(const qwl_feed_item_t *m)
 	return m->potm ? max(h, 2 * RC_PAD + RC_POTM_H + WP(30) + WP(38)) : h;   // room for the player of the match
 }
 
-// The player of the match, as a card in the rail: their own cover behind
-// everything (the living one where it's baked), a gold title across the top,
-// their portrait in their frame with a gold glow, their name and rating, and
-// what they did over the series — frags, K/D, efficiency, damage.
-static void Rc_Potm(qwl_rect_t r, const qwl_feed_item_t *m, color_t ground)
+// The player of the match in the rail, in the match report's award: a warm
+// plate with a gold edge and MVP written large and faint behind, the title
+// in gold, their portrait (in their frame) and name, their QWL rating with
+// its tier, and the series in the report's tiles — frags, K/D, efficiency,
+// damage.
+static void Rc_Potm(qwl_rect_t r, const qwl_feed_item_t *m)
 {
-	const char *who = m->potm_username[0] ? m->potm_username : m->potm_name, *cv = m->potm_cover[0] ? m->potm_cover : "cover-2";
-	int slot = Rc_Name(m->potm_username), k;
+	const char *who = m->potm_username[0] ? m->potm_username : m->potm_name;
+	int slot = Rc_Name(m->potm_username), k, f = m->potm_frags, d = m->potm_deaths;
 	qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
-	float cx = r.x + r.w / 2, av = WP(52), y, aw = r.w, ah = r.w * 4 / 3;
-	qwl_text_t kick = TLabel(WP(7.5f), COL_GOLD), nt = THead(WP(17), hot ? COL_ACCENT_HOT : COL_WHITE);
-	kick.track = 0.3f; nt.track = 0.04f;
-	if (ah < r.h) { ah = r.h; aw = r.h * 3 / 4; }
+	color_t gold = COL_GOLD;
+	float x = r.x + WP(14), w = r.w - WP(28), y = r.y + WP(14), av = WP(40);
+	qwl_text_t h = THead(WP(10), gold), nt = THead(WP(19), hot ? COL_ACCENT_HOT : COL_WHITE);
+	h.track = 0.12f; nt.track = 0.03f;
 
-	// their cover, cover-cropped, darkened toward the foot where the figures sit
-	UI_ClipBegin(r);
-	UI_Pic(Rect(cx - aw / 2, r.y + (r.h - ah) / 2, aw, ah), va("covers/%s", cv), 1.0f);
-	UI_Stream(Rect(cx - aw / 2, r.y + (r.h - ah) / 2, aw, ah), va("cover-%s", cv), 1.0f);
-	UI_Fill(r, RGBA_TO_COLOR(0, 0, 0, 40));
-	UI_Pic(Rect(r.x, r.y + r.h * 0.45f, r.w, r.h * 0.55f), "shade-bottom", 1.0f);
-	UI_Pic(Rect(r.x, r.y, r.w, WP(56)), "shade-top", 0.9f);
-	UI_PicTint(Rect(cx - r.w * 0.6f, r.y - WP(20), r.w * 1.2f, WP(120)), "glow-white", COL_GOLD, 0.16f);
+	// the plate
+	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
+	UI_ClipBegin(RInset(r, 1));
+	UI_PicTint(Rect(r.x - r.w * 0.4f, r.y - r.h * 0.6f, r.w * 1.2f, r.h * 1.4f), "glow-white", gold, 0.12f);
+	UI_PicTint(Rect(r.x + r.w * 0.3f, r.y + r.h * 0.4f, r.w * 1.0f, r.h), "glow-white", gold, 0.07f);
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(86), r.w - WP(4), 0), THead(WP(96), RGBA_TO_COLOR(0xf2, 0xc1, 0x4e, 16)), HA_RIGHT, VA_TOP, "MVP");
 	UI_ClipEnd();
-	UI_NineSliceTint(r, WP(10), "rr-hole", ground, 1.0f);
+	UI_NineSliceTint(r, WP(12), "rim-white", gold, 0.55f);
 
-	// the title, gold, across the top: a star, then two lines
-	y = r.y + WP(10);
-	UI_PicTint(Rect(cx - WP(5), y, WP(10), WP(10)), "icon-star", COL_GOLD, 1.0f);
-	y += WP(15);
-	UI_TextAt(cx - UI_TextWidth(kick, "PLAYER OF") / 2, y, kick, "PLAYER OF");
-	UI_TextAt(cx - UI_TextWidth(kick, "THE MATCH") / 2, y + UI_CapHeight(kick) + WP(5), kick, "THE MATCH");
-	y += 2 * UI_CapHeight(kick) + WP(10);
+	// the award, them
+	UI_TextAt(x, y, h, "PLAYER OF THE MATCH");
+	y += UI_CapHeight(h) + WP(14);
+	UI_Portrait(Rect(x, y, av, av), m->potm_avatar[0] ? m->potm_avatar : NULL, m->potm_frame[0] ? m->potm_frame : NULL, gold, 0.2f);
+	UI_TextFit(x + av + WP(12), y + av / 2 - UI_CapHeight(nt) / 2, nt, w - av - WP(12), who);
+	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(x, y, w, av));
+	y += av + WP(14);
 
-	// them: the portrait in their frame, their name, their rating
-	UI_Portrait(Rect(cx - av / 2, y + WP(6), av, av), m->potm_avatar[0] ? m->potm_avatar : NULL, m->potm_frame[0] ? m->potm_frame : NULL, COL_GOLD, 0.35f);
-	y += av + WP(18);
-	UI_TextFit(cx - min(UI_TextWidth(nt, who), r.w - WP(16)) / 2, y, nt, r.w - WP(16), who);
-	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(r.x, y - WP(4), r.w, WP(24)));
-	y += UI_CapHeight(nt) + WP(8);
-	if (m->potm_rating >= 0) UI_QwlrChip(Rect(cx - WP(30), y, WP(60), WP(22)), m->potm_rating, WP(11.5f));
+	// the rating, as the report shows it: label, the figure in its tier's colour, the tier
+	if (m->potm_rating >= 0) {
+		color_t qc = UI_QwlrColor(m->potm_rating);
+		qwl_text_t kl = TLabel(WP(7), COL_FG_FAINT), v = TS(F_DISPLAY, WP(30), 0.02f, qc), tl = TLabel(WP(8), qc);
+		kl.track = 0.25f; tl.track = 0.22f;
+		UI_TextAt(x, y, kl, "QWL RATING");
+		y += UI_CapHeight(kl) + WP(8);
+		UI_TextAt(x, y, v, va("%.2f", m->potm_rating));
+		UI_TextAt(x + UI_TextWidth(v, va("%.2f", m->potm_rating)) + WP(10), y + UI_CapHeight(v) - UI_CapHeight(tl), tl, UI_QwlrTier(m->potm_rating));
+		y += UI_CapHeight(v) + WP(14);
+	}
 
-	// the series in four figures, two by two
+	// the series in the report's tiles, two by two
 	{
-		const char *v[4], *l[4] = { "FRAGS", "K/D", "EFF", "DMG" };
-		qwl_text_t vt = TS(F_DISPLAY, WP(16), 0.02f, COL_WHITE), lt = TLabel(WP(7), QWL_RGB(0xffffff, 150));
-		float cw = (r.w - WP(16)) / 2, chh = UI_CapHeight(vt) + WP(7) + UI_CapHeight(lt) + WP(12), gy = r.y + r.h - 2 * chh - WP(6);
-		int f = m->potm_frags, d = m->potm_deaths;
-		lt.track = 0.25f;
+		const char *l[4] = { "FRAGS", "K/D", "EFF", "DMG" }, *v[4];   // the report's labels, short for the rail
+		float th = WP(50), gy = r.y + r.h - WP(14) - 2 * th - WP(6);
 		v[0] = va("%d", f);
 		v[1] = d ? va("%.2f", (float)f / d) : va("%d", f);
 		v[2] = va("%d%%", f + d ? (int)(100.0f * f / (f + d) + 0.5f) : 0);
 		v[3] = m->potm_damage > 0 ? FmtK(m->potm_damage) : "-";
-		UI_Fill(Rect(r.x + WP(10), gy - WP(6), r.w - WP(20), 1), QWL_RGB(QWL_HEX_WARN, 80));
 		for (k = 0; k < 4; k++) {
-			float x = r.x + WP(8) + (k % 2) * cw, cyy = gy + (k / 2) * chh;
-			UI_TextAt(x + cw / 2 - UI_TextWidth(vt, v[k]) / 2, cyy + WP(4), vt, v[k]);
-			UI_TextAt(x + cw / 2 - UI_TextWidth(lt, l[k]) / 2, cyy + WP(4) + UI_CapHeight(vt) + WP(7), lt, l[k]);
-			if (k % 2) UI_Fill(Rect(x, cyy + WP(4), 1, chh - WP(10)), QWL_RGB(0xffffff, 40));
+			qwl_rect_t tile = RCell(Rect(x, gy, w, 2 * th + WP(6)), 2, 2, WP(6), k);
+			qwl_text_t lt = TLabel(WP(6.5f), COL_FG_FAINT), vt = THead(WP(17), COL_WHITE);
+			lt.track = 0.2f;
+			UI_NineSlice(tile, WP(6), "rr-surface-2", 0.95f);
+			UI_NineSlice(tile, WP(6), "rim-border", 0.7f);
+			UI_TextAt(tile.x + WP(8), tile.y + WP(9), lt, l[k]);
+			UI_TextAt(tile.x + WP(8), tile.y + WP(25), vt, v[k]);
 		}
 	}
-	UI_NineSliceTint(r, WP(10), "rim-white", COL_GOLD, 0.55f);
 }
 
 static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
@@ -483,7 +484,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 		ag.track = 0.05f; tm.track = 0.12f; rp.track = 0.3f;
 		UI_Fill(Rect(rail.x, rail.y + WP(4), 1, rail.h - WP(8)), COL_RULE_FAINT);
 		if (m->potm) {
-			Rc_Potm(Rect(rail.x + WP(12), rail.y, rail.w - WP(12), btn.y - WP(30) - rail.y), m, Rc_RowGround(kh));
+			Rc_Potm(Rect(rail.x + WP(12), rail.y, rail.w - WP(12), btn.y - WP(30) - rail.y), m);
 			UI_TextBox(Rect(rail.x + WP(12), btn.y - WP(20), rail.w - WP(12), 0), tm, HA_CENTER, VA_TOP, va("%s  -  %s", FmtAgo(m->when), FmtDate(m->when, "%H:%M")));
 		}
 		else {
