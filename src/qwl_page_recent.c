@@ -126,42 +126,125 @@ static float Rc_Shadowed(float x, float y, qwl_text_t t, const char *s)
 #define RC_SHOT_FOOT WP(34)  // the score along its foot
 #define RC_CARD_MAX WP(250)  // a map card's widest (a short series doesn't stretch)
 
-// A side's line on the scoreboard: its colour along the edge, the tag tile
-// or a dot, the name, the series score at the end. The winner's line is
-// washed in its colour; the loser's sinks back.
-static void Rc_SideLine(qwl_rect_t r, const qwl_feed_item_t *m, int team)
+#define RC_HEAD_H  WP(40)   // a side's header line
+#define RC_PLAYER  WP(28)   // a player's line under it
+
+// A side's players (the series' list), in order.
+static int Rc_SidePlayers(const qwl_feed_item_t *m, int team, const qwl_feed_player_t **out)
 {
-	const char *user, *name = Rc_SideName(m, team, &user);
-	qbool won = m->winner_team == team, lost = m->winner_team && !won;
-	color_t c = Rc_Bright(m, team);
-	int slot = Rc_Name(user);
+	int k, n = 0;
+	for (k = 0; k < m->player_count; k++) if (m->players[k].team == team) out[n++] = &m->players[k];
+	return n;
+}
+
+// A player's points, and what the match moved them by.
+static void Rc_Points(float right, float cy, const qwl_feed_player_t *p, float px)
+{
+	int d = p->elo_after - p->elo_before;
+	qwl_text_t et = TS(F_DISPLAY, px, 0.02f, COL_FG);
+	const char *e = va("%d", p->elo_after);
+	float pw;
+	if (!p->elo_before || !p->elo_after) return;   // unrated
+	pw = UI_TextWidth(TS(F_DISPLAY, px * 0.8f, 0.02f, 0), d > 0 ? va("+%d", d) : va("%d", d)) + px * 0.8f * 1.6f;
+	UI_DeltaPill(right - pw / 2, cy - px * 0.8f * 0.85f, d, px * 0.8f);
+	UI_TextAt(right - pw - WP(8) - UI_TextWidth(et, e), cy - UI_CapHeight(et) / 2, et, e);
+}
+
+// A player's name, pressable: their profile.
+static void Rc_PlayerName(float x, float cy, float room, qwl_text_t nt, const qwl_feed_player_t *p)
+{
+	const char *who = p->username[0] ? p->username : p->name;
+	int slot = Rc_Name(p->username);
 	qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
-	qwl_text_t nt = THead(WP(18), hot ? COL_ACCENT_HOT : lost ? COL_FG_DIM : COL_WHITE);
-	qwl_text_t st = TS(F_DISPLAY, WP(30), 0.02f, won ? (m->tournament ? RC_GOLD : COL_WHITE) : COL_FG_FAINT);
+	float nw = min(UI_TextWidth(nt, who), room);
+	if (hot) nt.color = COL_ACCENT_HOT;
+	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, room, who);
+	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(x - WP(4), cy - WP(11), nw + WP(8), WP(22)));
+}
+
+// A side on the scoreboard: its header (its colour along the edge, the tag
+// tile or a dot, its name, the series score; the winner's washed in its
+// colour and marked, the loser's sunk back), then its players with their
+// portraits and points. A duel's side is its player: the header carries
+// the portrait and points itself. Returns the height it took.
+static float Rc_SideBlock(float x0, float y, float w, const qwl_feed_item_t *m, int team)
+{
+	const qwl_feed_player_t *pl[QWL_FEED_PLAYERS];
+	int n = Rc_SidePlayers(m, team, pl), k;
+	qbool won = m->winner_team == team, lost = m->winner_team && !won, duel = n == 1;
+	color_t c = Rc_Bright(m, team), edge = lost ? QWL_RGB(0x5a5a66, 255) : c;
+	qwl_rect_t head = Rect(x0, y, w, RC_HEAD_H);
+	qwl_text_t st = TS(F_DISPLAY, WP(28), 0.02f, won ? (m->tournament ? RC_GOLD : COL_WHITE) : COL_FG_FAINT);
 	const char *sc = va("%d", m->score[team - 1]);
-	float cy = r.y + r.h / 2, x = r.x + WP(16), sw = UI_TextWidth(st, sc), room, nw;
-	nt.track = 0.05f;
-	UI_NineSlice(r, WP(6), "rr-ink", lost ? 0.5f : 0.8f);
-	UI_ClipBegin(r);
-	UI_PicTint(Rect(r.x, r.y, r.w * 0.9f, r.h), "hwash", c, won ? 0.34f : 0.10f);
+	float cy = y + RC_HEAD_H / 2, x = x0 + WP(14), sw = UI_TextWidth(st, sc), right = x0 + w - WP(14) - sw - WP(16);
+
+	UI_NineSlice(head, WP(6), "rr-ink", lost ? 0.5f : 0.85f);
+	UI_ClipBegin(head);
+	UI_PicTint(Rect(head.x, head.y, head.w * 0.9f, head.h), "hwash", c, won ? 0.34f : 0.10f);
 	UI_ClipEnd();
-	UI_Fill(Rect(r.x, r.y + WP(4), WP(3), r.h - WP(8)), lost ? QWL_RGB(0x5a5a66, 255) : c);
+	UI_Fill(Rect(head.x, head.y + WP(4), WP(3), head.h - WP(8)), edge);
 	if (m->clans) {
-		qwl_rect_t tile = Rect(x, cy - WP(13), WP(40), WP(26));
+		qwl_rect_t tile = Rect(x, cy - WP(12), WP(40), WP(24));
 		UI_NineSliceTint(tile, WP(5), "rr-white", Rc_Fill(m, team), lost ? 0.6f : 1.0f);
 		UI_TextBox(tile, TLabel(WP(9), COL_WHITE), HA_CENTER, VA_MIDDLE, QwPlain(m->clan[team - 1].tag));
 		x += WP(52);
 	}
+	else if (duel) {
+		UI_Portrait(Rect(x, cy - WP(14), WP(28), WP(28)), pl[0]->avatar[0] ? pl[0]->avatar : NULL, NULL, edge, 0);
+		x += WP(38);
+	}
 	else {
-		UI_Circle(x + WP(4), cy, WP(4), lost ? QWL_RGB(0x5a5a66, 255) : c);
+		UI_Circle(x + WP(4), cy, WP(4), edge);
 		x += WP(18);
 	}
-	room = r.x + r.w - sw - WP(36) - x;
-	nw = min(UI_TextWidth(nt, name), room);
-	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, room, name);
-	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(x - WP(4), r.y, nw + WP(8), r.h));
-	if (won) UI_PicTint(Rect(r.x + r.w - WP(20) - sw - WP(8), cy - WP(5), WP(8), WP(10)), "icon-chevron-left", c, 1.0f);   // the winner, marked
-	UI_TextAt(r.x + r.w - WP(16) - sw, cy - UI_CapHeight(st) / 2, st, sc);
+	if (duel && !m->clans) {
+		qwl_text_t nt = THead(WP(17), lost ? COL_FG_DIM : COL_WHITE);
+		nt.track = 0.04f;
+		Rc_PlayerName(x, cy, right - x - WP(110), nt, pl[0]);
+		Rc_Points(right, cy, pl[0], WP(14));
+	}
+	else {
+		const char *user, *name = Rc_SideName(m, team, &user);
+		int slot = Rc_Name(user);
+		qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
+		qwl_text_t nt = THead(WP(17), hot ? COL_ACCENT_HOT : lost ? COL_FG_DIM : COL_WHITE);
+		nt.track = 0.04f;
+		UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, right - x, name);
+	}
+	if (won) UI_PicTint(Rect(x0 + w - WP(22) - sw - WP(8), cy - WP(5), WP(8), WP(10)), "icon-chevron-left", c, 1.0f);   // the winner, marked
+	UI_TextAt(x0 + w - WP(14) - sw, cy - UI_CapHeight(st) / 2, st, sc);
+	y += RC_HEAD_H;
+	if (duel && !m->clans) return RC_HEAD_H;
+
+	// the players
+	for (k = 0; k < n; k++) {
+		float py = y + WP(2) + k * RC_PLAYER + RC_PLAYER / 2, o = PushAlpha(lost ? 0.75f : 1.0f);
+		UI_Portrait(Rect(x0 + WP(14), py - WP(11), WP(22), WP(22)), pl[k]->avatar[0] ? pl[k]->avatar : NULL, NULL, COL_SURFACE_3, 0);
+		Rc_PlayerName(x0 + WP(46), py, w - WP(46) - WP(140), TBody(WP(13), COL_FG), pl[k]);
+		Rc_Points(x0 + w - WP(14), py, pl[k], WP(13));
+		PopAlpha(o);
+	}
+	return RC_HEAD_H + WP(4) + n * RC_PLAYER;
+}
+
+// The scoreboard block's height: what it was, then both sides.
+static float Rc_BoardH(const qwl_feed_item_t *m)
+{
+	const qwl_feed_player_t *pl[QWL_FEED_PLAYERS];
+	float h = WP(28);
+	int team;
+	for (team = 1; team <= 2; team++) {
+		int n = Rc_SidePlayers(m, team, pl);
+		h += RC_HEAD_H + (n == 1 && !m->clans ? 0 : WP(4) + n * RC_PLAYER);
+	}
+	return h + WP(10);
+}
+
+// What's around a row's pictures: the row's ground, lit as far as the
+// pointer lights it (the corner mask paints in it).
+static color_t Rc_RowGround(float kh)
+{
+	return RGBA_TO_COLOR((int)(19 + 18 * 0.6f * kh), (int)(19 + 20 * 0.6f * kh), (int)(25 + 25 * 0.6f * kh), 255);
 }
 
 // The scoreboard on a map's screenshot, as the game draws it in teamplay:
@@ -205,7 +288,7 @@ static void Rc_ShotBoard(qwl_rect_t c, const qwl_feed_item_t *m, const qwl_feed_
 // One game of the format: a played map as a screenshot (its number and
 // name, the game's scoreboard on it, the frags per side along the foot over
 // a bar in its winner's colour), or a ghost for a game the series never needed.
-static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
+static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi, color_t ground)
 {
 	qwl_text_t kick = TLabel(WP(8), QWL_RGB(0xffffff, 170)), mn = THead(WP(15), COL_WHITE);
 	kick.track = 0.3f; mn.track = 0.05f;
@@ -238,6 +321,7 @@ static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
 		ft.color = mp->winner_team == 2 ? COL_WHITE : QWL_RGB(0xffffff, 130);
 		Rc_Shadowed(cx + WP(10), fy - UI_CapHeight(ft) / 2, ft, b);
 		if (mp->winner_team) UI_Fill(Rect(c.x + WP(1), c.y + c.h - WP(4), c.w - WP(2), WP(3)), Rc_Bright(m, mp->winner_team));
+		UI_NineSliceTint(c, WP(8), "rr-hole", ground, 1.0f);   // round the shot's corners
 		UI_NineSlice(c, WP(8), "rim-strong", 0.8f);
 	}
 }
@@ -248,13 +332,13 @@ static float Rc_RowH(const qwl_feed_item_t *m)
 {
 	int k, most = 2;
 	for (k = 0; k < m->map_count; k++) most = max(most, m->maps[k].player_count);
-	return max(WP(150), 2 * RC_PAD + RC_SHOT_TOP + most * RC_SHOT_ROW + WP(8) + RC_SHOT_FOOT + WP(6));
+	return max(2 * RC_PAD + Rc_BoardH(m), 2 * RC_PAD + RC_SHOT_TOP + most * RC_SHOT_ROW + WP(8) + RC_SHOT_FOOT + WP(6));
 }
 
 static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 {
 	int id = HIT_RC_CARD0 + slot, games = max(m->map_count, m->bestof), k;
-	float kh = UI_HoverK(id), x, ch, cw, avail, lh;
+	float kh = UI_HoverK(id), x, ch, cw, avail;
 	qbool t = m->tournament;
 	qwl_rect_t board;
 	const char *mode = m->mode;
@@ -274,8 +358,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	// the scoreboard: what it was, then the two sides
 	board = Rect(r.x + RC_PAD, r.y + RC_PAD, RC_BOARD_W, r.h - 2 * RC_PAD);
 	{
-		// the block (what it was, the two sides) sits in the row's middle
-		float block = WP(28) + 2 * WP(46) + WP(6), top = r.y + (r.h - block) / 2;
+		float top = board.y;
 		qwl_text_t mt = TLabel(WP(9), t ? RC_GOLD : COL_FG), dim = TLabel(WP(8.5f), COL_FG_DIM);
 		float mx = board.x, my = top + WP(6);
 		mt.track = 0.3f; dim.track = 0.25f;
@@ -306,9 +389,9 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 			if (mx + UI_TextWidth(dim, fmt) < board.x + board.w) mx += UI_TextAt(mx, my, dim, fmt) + WP(10);
 		}
 		if (m->forfeit) UI_TextAt(mx, my, TLabel(WP(8.5f), RC_GOLD), "FORFEIT");
-		lh = WP(46);
-		Rc_SideLine(Rect(board.x, top + WP(28), board.w, lh), m, 1);
-		Rc_SideLine(Rect(board.x, top + WP(28) + lh + WP(6), board.w, lh), m, 2);
+		top += WP(28);
+		top += Rc_SideBlock(board.x, top, board.w, m, 1) + WP(10);
+		Rc_SideBlock(board.x, top, board.w, m, 2);
 	}
 
 	// the games: a screenshot per game of the format
@@ -316,17 +399,21 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	avail = r.x + r.w - RC_PAD - RC_TAIL_W - x;
 	ch = board.h;
 	cw = min(RC_CARD_MAX, (avail - (games - 1) * WP(8)) / max(1, games));
-	for (k = 0; k < games && k < QWL_FEED_MAPS; k++) Rc_MapCard(Rect(x + k * (cw + WP(8)), board.y, cw, ch), m, k);
+	for (k = 0; k < games && k < QWL_FEED_MAPS; k++) Rc_MapCard(Rect(x + k * (cw + WP(8)), board.y, cw, ch), m, k, Rc_RowGround(kh));
 
-	// when, and the way to the report
+	// the rail: when, big, and the way to the report at its foot
 	{
-		float tx = r.x + r.w - RC_PAD, cy = r.y + r.h / 2;
-		qwl_text_t ag = TLabel(WP(9), COL_FG_2), tm = TS(F_BODY, WP(11), 0, COL_FG_DIM), rp = TLabel(WP(8.5f), kh > 0.5f ? COL_ACCENT_HOT : COL_FG_DIM);
-		ag.track = 0.25f; rp.track = 0.3f;
-		UI_TextBox(Rect(tx - RC_TAIL_W, cy - WP(32), RC_TAIL_W, 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
-		UI_TextBox(Rect(tx - RC_TAIL_W, cy - WP(14), RC_TAIL_W, 0), tm, HA_RIGHT, VA_TOP, FmtDate(m->when, "%b %d  %H:%M"));
-		UI_TextBox(Rect(tx - RC_TAIL_W, cy + WP(18), RC_TAIL_W - WP(18), 0), rp, HA_RIGHT, VA_TOP, "MATCH REPORT");
-		UI_PicTint(Rect(tx - WP(11) + WP(4) * kh, cy + WP(17), WP(11), WP(11)), "icon-chevron", rp.color, 1.0f);
+		qwl_rect_t rail = Rect(r.x + r.w - RC_PAD - RC_TAIL_W, board.y, RC_TAIL_W, board.h);
+		qwl_rect_t btn = Rect(rail.x + WP(12), rail.y + rail.h - WP(38), rail.w - WP(12), WP(38));
+		qwl_text_t ag = THead(WP(18), COL_WHITE), tm = TLabel(WP(8.5f), COL_FG_DIM), rp = TLabel(WP(9), kh > 0.5f ? COL_WHITE : COL_FG_2);
+		ag.track = 0.05f; tm.track = 0.12f; rp.track = 0.3f;
+		UI_Fill(Rect(rail.x, rail.y + WP(4), 1, rail.h - WP(8)), COL_RULE_FAINT);
+		UI_TextAt(rail.x + WP(14), rail.y + WP(6), ag, FmtAgo(m->when));
+		UI_TextAt(rail.x + WP(14), rail.y + WP(30), tm, FmtDate(m->when, "%b %d  %H:%M"));
+		UI_NineSlice(btn, WP(8), kh > 0.5f ? "rr-accent" : "rr-surface-3", kh > 0.5f ? kh : 1.0f);
+		UI_NineSlice(btn, WP(8), "rim-strong", 0.8f * (1 - kh));
+		UI_TextBox(Rect(btn.x + WP(14), btn.y, btn.w, btn.h), rp, HA_LEFT, VA_MIDDLE, "REPORT");
+		UI_PicTint(Rect(btn.x + btn.w - WP(24) + WP(4) * kh, btn.y + btn.h / 2 - WP(6), WP(12), WP(12)), "icon-chevron", rp.color, 1.0f);
 	}
 
 	// the frame: gold for a fixture, the accent under the pointer
@@ -358,6 +445,24 @@ static void Rc_MockSide(qwl_feed_item_t *m, int k, const char *map, int t1, int 
 	}
 }
 
+// The series' players: their portraits, their points moved by the result.
+static void Rc_MockPlayers(qwl_feed_item_t *m, const char *const *names, int per_side)
+{
+	static const char *avatars[] = { "avatar-113", "avatar-7", "avatar-42", "", "avatar-88", "avatar-21", "", "avatar-64" };
+	int i;
+	m->player_count = 0;
+	for (i = 0; i < 2 * per_side && i < QWL_FEED_PLAYERS; i++) {
+		qwl_feed_player_t *p = &m->players[m->player_count++];
+		int team = i < per_side ? 1 : 2, won = m->winner_team == team;
+		strlcpy(p->name, names[i], sizeof(p->name));
+		strlcpy(p->username, names[i], sizeof(p->username));
+		strlcpy(p->avatar, avatars[i % 8], sizeof(p->avatar));
+		p->team = team;
+		p->elo_before = 1480 + (i * 137) % 420;
+		p->elo_after = p->elo_before + (won ? 14 + i % 9 : -(12 + i % 7));
+	}
+}
+
 static int Rc_Mock(qwl_feed_item_t *out, int cap)
 {
 	static const char *duel[] = { "Milton", "ParadokS" };
@@ -382,6 +487,7 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, 2, "e1m2", 201, 167, four, 4);
 	Rc_MockSide(m, 3, "schloss", 159, 222, four, 4);
 	Rc_MockSide(m, 4, "dm3", 240, 216, four, 4);
+	Rc_MockPlayers(m, four, 4);
 
 	// a practice best of five over in three
 	m = &out[n++];
@@ -394,6 +500,7 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, 0, "aerowalk", 41, 66, two, 2);
 	Rc_MockSide(m, 1, "ztndm3", 52, 70, two, 2);
 	Rc_MockSide(m, 2, "bravado", 38, 61, two, 2);
+	Rc_MockPlayers(m, two, 2);
 
 	// a duel best of three to the decider
 	m = &out[n++];
@@ -403,6 +510,7 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, 0, "aerowalk", 21, 14, duel, 1);
 	Rc_MockSide(m, 1, "ztndm3", 12, 19, duel, 1);
 	Rc_MockSide(m, 2, "dm6", 25, 22, duel, 1);
+	Rc_MockPlayers(m, duel, 1);
 	return n;
 }
 
