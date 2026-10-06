@@ -100,7 +100,7 @@ def snd_notify():
         at(out, note, 0.012 + i * 0.09, 0.32)
     return out
 
-SOUNDS = {'hover': (snd_hover, -21.0), 'tick': (snd_tick, -15.0), 'confirm': (snd_confirm, -12.0),
+SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -15.0), 'confirm': (snd_confirm, -12.0),
           'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0)}   # name: (builder, peak in dBFS)
 
 def write(path, x, peak_db):
