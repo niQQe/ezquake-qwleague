@@ -496,23 +496,37 @@ static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	int id = HIT_PMATCH0 + slot, k, d = m->elo_after - m->elo_before;
 	float kh = UI_HoverK(id), cy, x;
 	color_t rc = m->won ? COL_WIN : COL_LOSS;
-	const char *pic = va("clipround/%s", m->map_count ? m->maps[0] : m->map);
 	qwl_rect_t art;
-	r = ROffset(r, WP(4) * kh, 0);
 	cy = r.y + r.h / 2;
 	prof_match_ids[slot] = m->id;
 	UI_Region(id, r);
 
 	UI_NineSlice(r, WP(10), "rr-surface-row", 1.0f);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", kh);
-	UI_PicTint(Rect(r.x + WP(4), r.y + 1, WP(420), r.h - 2), "hwash", rc, 0.14f + 0.10f * kh);
-	UI_NineSlice(r, WP(10), "rim-accent", 0.55f * kh);
-	UI_Fill(Rect(r.x, r.y + WP(8), WP(4), r.h - WP(16)), rc);
+	UI_WashLeft(r, WP(10), rc, 0.12f + 0.12f * kh, WP(420));   // the result's colour washing in; stronger under the pointer
+	// the result: a slim rounded pill inside the edge, not a bar against it
+	UI_NineSliceTint(Rect(r.x + WP(9), r.y + WP(14), WP(4), r.h - WP(28)), WP(2), "rr-white", rc, 1.0f);
 
-	// the map
-	art = Rect(r.x + WP(14), r.y + WP(8), (r.h - WP(16)) * 16 / 9, r.h - WP(16));
-	UI_Pic(art, UI_PicExists(pic) ? pic : "clipround/_none", 1.0f);
-	UI_NineSlice(art, WP(8), "rim-strong", 0.7f);
+	// the maps: a dark well holding a slice of each map's screen, side by side
+	// (one map fills it). The well is one solid colour, so the corner mask
+	// that rounds the screens matches it exactly.
+	art = Rect(r.x + WP(22), r.y + WP(8), (r.h - WP(16)) * 16 / 9, r.h - WP(16));
+	{
+		color_t well = QWL_RGB(0x0c0d11, 255);
+		int n = max(1, min(m->map_count, 3)), i;
+		qwl_rect_t in = RInset(art, WP(2));
+		float gap = WP(2), sw = (in.w - (n - 1) * gap) / n;
+		UI_NineSliceTint(art, WP(8), "rr-white", well, 1.0f);
+		for (i = 0; i < n; i++) {
+			qwl_rect_t s = Rect(in.x + i * (sw + gap), in.y, sw, in.h);
+			const char *pic = va("mapshot/%s", m->map_count ? m->maps[i] : m->map);
+			float ah = s.h, aw = s.h * 16 / 9;
+			UI_ClipBegin(s);
+			UI_Pic(Rect(s.x + (s.w - aw) / 2, s.y, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
+			UI_ClipEnd();
+		}
+		UI_NineSliceTint(in, WP(6), "rr-hole", well, 1.0f);
+	}
 
 	// the verdict, the mode under it
 	x = art.x + art.w + WP(20);

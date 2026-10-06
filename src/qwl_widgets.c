@@ -105,6 +105,23 @@ float UI_BackLink(int id, float x, float y, float h, const char *label)
 }
 
 // ---------------------------------------------------------------------------
+// wash: a colour fading in from a rounded box's left edge
+
+// `c` at `a` from r's left edge, easing out over `len`, keeping r's rounded
+// corners (`radius`): a clip can only cut square, so the first `radius` is a
+// rounded plate in the colour and the fade starts where it ends, at the same
+// strength.
+void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
+{
+	UI_ClipBegin(Rect(r.x, r.y, radius, r.h));
+	UI_NineSliceTint(Rect(r.x, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
+	UI_ClipEnd();
+	UI_ClipBegin(Rect(r.x + radius, r.y, r.w - radius, r.h));
+	UI_PicTint(Rect(r.x + radius, r.y, len, r.h), "hwash", c, a);
+	UI_ClipEnd();
+}
+
+// ---------------------------------------------------------------------------
 // status: progress that can't be measured yet, live
 
 // A light travelling the track, for work that can't say how far along it is.

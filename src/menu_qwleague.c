@@ -159,6 +159,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_tab shop",                      "qwl_shop" },
 	{ "qwl_profile \"\" 0",                "qwl_profile" },
 	{ "qwl_profile \"\" 1",                "qwl_profile_matches" },
+	{ "qwl_scroll 3000",                   "qwl_profile_matches_series" },
 	{ "qwl_profile \"\" 2",                "qwl_profile_stats" },
 	{ "qwl_profile \"\" 3",                "qwl_profile_mastery" },
 	{ "qwl_profile \"\" 4",                "qwl_profile_achievements" },

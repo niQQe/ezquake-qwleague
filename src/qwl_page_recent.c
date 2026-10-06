@@ -421,11 +421,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 
 	UI_NineSlice(r, WP(12), "rr-surface-2", 1.0f);
 	UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
-	if (t) {
-		UI_ClipBegin(RInset(r, 1));
-		UI_PicTint(Rect(r.x, r.y, r.w * 0.5f, r.h), "hwash", RC_GOLD, 0.08f + 0.05f * kh);
-		UI_ClipEnd();
-	}
+	if (t) UI_WashLeft(r, WP(12), RC_GOLD, 0.08f + 0.05f * kh, r.w * 0.5f);
 
 	// the scoreboard: what it was, then the two sides
 	board = Rect(r.x + RC_PAD, r.y + RC_PAD, RC_BOARD_W, r.h - 2 * RC_PAD);
