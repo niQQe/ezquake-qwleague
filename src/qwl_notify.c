@@ -41,6 +41,9 @@ enum {
 #define NT_BODY_LH WP(17)
 #define NT_TOAST_W WP(390)
 #define NT_TOAST_S 7.0                                 // a toast's seconds on screen (one that asks: twice)
+#define NT_OPEN_S  0.34f                               // the panel's slide in: eased in and out, unhurried
+#define NT_SHUT_S  0.24f                               // ...and out, a little quicker
+#define NT_CONTENT_AT 0.12f                            // its content follows the panel in this late, row by row
 
 enum { TONE_ACCENT, TONE_WIN, TONE_LOSS, TONE_GOLD, TONE_NEUTRAL };
 
@@ -80,7 +83,8 @@ typedef struct {
 } nt_feed_t;
 
 static qbool        nt_open;
-static float        nt_k;                  // the slide: 0 shut .. 1 open
+static float        nt_k;                  // the slide's timeline: 0 shut .. 1 open, linear (eased where it's drawn)
+static double       nt_t0 = -10;           // when it last opened (its content's entrance runs from it)
 static qwl_scroll_t nt_scroll;
 static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
 static int          nt_fresh_n;
@@ -317,6 +321,7 @@ static void Nt_Open(void)
 	nt_mock_gen++;
 	for (i = 0; i < NT_TOASTS; i++) nt_toasts[i].live = false;   // they're all in here now
 	nt_open = true;
+	nt_t0 = curtime;
 	UI_ScrollReset(&nt_scroll);
 }
 
@@ -401,7 +406,8 @@ static void Nt_Button(float x, float y, const qwl_notif_t *n, float k, qbool hin
 
 // A row in the panel: the tile, the title, its detail in full, the meta
 // line, its button; the cross to dismiss it fades in under the pointer.
-static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot)
+// `a`: how far in it is (the entrance, the panel's fade).
+static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 {
 	int id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
 	qbool fresh = Nt_Fresh(n->id), leads = Nt_Dest(n) != NT_NOWHERE;
@@ -415,14 +421,14 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot)
 	if (fresh) UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", (leads ? 0.85f : 0.4f) * k);
 	if (fresh) UI_NineSliceTint(Rect(r.x, r.y + WP(16), WP(3), r.h - WP(32)), WP(1.5f), "rr-white", COL_ACCENT, 1.0f);
-	Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(44), WP(44)), n, nt_k);
+	Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(44), WP(44)), n, a);
 
 	UI_TextFit(tx, y, tt, NT_TEXT_W, n->title);
 	y += WP(22);
 	if (body[0]) y += UI_Paragraph(tx, y, Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
 	UI_TextFit(tx, y + WP(4), mt, NT_TEXT_W, Nt_Meta(n));
 	if (Nt_HasButton(n)) Nt_Button(tx, y + WP(26), n, k, true);
-	Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * nt_k);
+	Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * a);
 }
 
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
@@ -435,18 +441,19 @@ static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 	           failed ? F->error : "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
 }
 
-// The panel: in from the right edge, the window's full height, over the bars.
+// The panel: in from the right edge, the window's full height, over the
+// bars; its head and rows follow it in, one after another.
 static void Nt_Panel(const nt_feed_t *F, float dt)
 {
-	qwl_rect_t p = Rect(CW - NT_W * EaseOutQuint(nt_k), 0, NT_W, CH), list;
-	float content, y;
+	qwl_rect_t p = Rect(CW - NT_W * EaseInOutCubic(nt_k), 0, NT_W, CH), list;
+	float content, y, t = ViewClock(nt_t0) - NT_CONTENT_AT, fade = min(1.0f, nt_k * 2), e, o;
 	int asks = 0, sec, i, slot = 0;
 	for (i = 0; i < F->count; i++) asks += Nt_Asks(&F->items[i]);
 	content = F->count ? (asks ? NT_SEC_H : 0) + (F->count > asks ? NT_SEC_H : 0) + WP(12) : NT_EMPTY_H;
 	for (i = 0; i < F->count; i++) content += F->h[i];
 
 	// everything behind it dims, the bars too; anywhere on it shuts the panel
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * nt_k)));
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * nt_k)));   // (linear: the dim just fades)
 	UI_Region(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
 
 	UI_Drop(p, WP(40), 0.9f);
@@ -459,6 +466,9 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 	UI_Fill(Rect(p.x, p.y, WP(3), NT_HEAD_H), COL_ACCENT);
 
 	// its head: what it is, how many are new; its close
+	e = Stagger(t, 0, 0.04f, 0.4f);
+	o = PushAlpha(e);
+	p.x += WP(24) * (1 - e);
 	{
 		qwl_text_t k = TLabel(WP(9), COL_ACCENT_HOT), t = THead(WP(28), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
 		k.track = 0.45f; t.track = 0.04f; sub.track = 0.28f;
@@ -466,9 +476,11 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 		UI_TextAt(p.x + WP(26), p.y + WP(42), t, "NOTIFICATIONS");
 		UI_TextAt(p.x + WP(26), p.y + WP(42) + UI_CapHeight(t) + WP(12), sub,
 		          nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count));
-		Nt_Cross(Rect(p.x + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), HIT_NT_CLOSE, nt_k);
+		Nt_Cross(Rect(p.x + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), HIT_NT_CLOSE, e * fade);
 		UI_Fill(Rect(p.x + WP(20), p.y + NT_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);
 	}
+	p.x -= WP(24) * (1 - e);
+	PopAlpha(o);
 
 	// the list: what asks something of you, then the rest
 	list = Rect(p.x, p.y + NT_HEAD_H, p.w, p.h - NT_HEAD_H);
@@ -482,11 +494,19 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 		qwl_text_t sl = TLabel(WP(9), sec == 0 ? COL_ACCENT_HOT : COL_FG_DIM);
 		if (!n) continue;
 		sl.track = 0.32f;
-		UI_TextAt(p.x + WP(26), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
+		e = Stagger(t, min(slot, 10) + 1, 0.04f, 0.4f);
+		o = PushAlpha(e);
+		UI_TextAt(p.x + WP(26) + WP(24) * (1 - e), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
+		PopAlpha(o);
 		y += NT_SEC_H;
 		for (i = 0; i < F->count; i++) {
 			if (Nt_Asks(&F->items[i]) != (sec == 0)) continue;
-			if (y + F->h[i] > list.y && y < list.y + list.h) Nt_Row(Rect(p.x + WP(12), y, p.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot);
+			if (y + F->h[i] > list.y && y < list.y + list.h) {
+				e = Stagger(t, min(slot, 10) + 2, 0.04f, 0.4f);
+				o = PushAlpha(e);
+				Nt_Row(Rect(p.x + WP(12) + WP(24) * (1 - e), y, p.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot, e * fade);
+				PopAlpha(o);
+			}
 			slot++;
 			y += F->h[i];
 		}
@@ -545,9 +565,11 @@ static void Nt_Toasts(float dt)
 void Notify_Draw(float dt)
 {
 	const nt_feed_t *F = Nt_Feed();   // kept fresh on every page: the toasts come from it
-	nt_k = UI_Ease(nt_k, nt_open ? 1.0f : 0.0f, dt, 14.0f);
-	if (nt_k > 0.01f) {
-		float o = PushAlpha(min(1.0f, nt_k * 1.5f));
+	// the slide's timeline runs at a steady rate either way (a reversal
+	// mid-slide carries on from where it is); the easing is in the drawing
+	nt_k = nt_open ? min(1.0f, nt_k + dt / NT_OPEN_S) : max(0.0f, nt_k - dt / NT_SHUT_S);
+	if (nt_k > 0) {
+		float o = PushAlpha(min(1.0f, nt_k * 2));
 		Nt_Panel(F, dt);
 		PopAlpha(o);
 	}
