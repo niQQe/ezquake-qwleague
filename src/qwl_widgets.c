@@ -62,18 +62,34 @@ void UI_Flash(int id)
 	flash_t = curtime;
 }
 
+// hex a to hex b by t (0..1), channel by channel
+static unsigned MixHex(unsigned a, unsigned b, float t)
+{
+	unsigned out = 0;
+	int sh;
+	for (sh = 0; sh <= 16; sh += 8) {
+		float ca = (float)((a >> sh) & 0xff), cb = (float)((b >> sh) & 0xff);
+		out |= (unsigned)(ca + (cb - ca) * t + 0.5f) << sh;
+	}
+	return out;
+}
+
 // A nav item's cell (region `id`), `k` its hover weight: a soft wash of the
 // accent under the pointer; the open one filled stronger, an accent border
-// along its foot; just pressed, a white flash fading off it over 0.3 s.
+// along its foot. Just pressed, it turns: solid white, through the hot
+// accent, into its fill — quick but seen (0.45 s), eased out.
 void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
 {
-	float f = id == flash_id ? 1 - (float)(curtime - flash_t) / 0.3f : 0;
+	float u = id == flash_id ? bound(0.0f, (float)(curtime - flash_t) / 0.45f, 1.0f) : 1;
 	if (on) {
 		UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, 77));
 		UI_Fill(Rect(cell.x, cell.y + cell.h - 3, cell.w, 3), COL_ACCENT);
 	}
 	else if (k > 0.01f) UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
-	if (f > 0) UI_Fill(cell, QWL_RGB(0xffffff, (int)(235 * f * f)));
+	if (u < 1) {
+		float e = 1 - (1 - u) * (1 - u);   // eased out, gently
+		UI_Fill(cell, QWL_RGB(MixHex(0xffffff, QWL_HEX_ACCENT_HOT, min(1.0f, e * 1.6f)), (int)(255 * (1 - e))));
+	}
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in

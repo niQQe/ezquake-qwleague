@@ -193,7 +193,7 @@ typedef struct { const char *tier; int motes; float sheen_gap, sheen_alpha, rays
 #define TB_H      64                      // band height (Overwatch's, measured: its nav caps a quarter of it)
 
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
-#define TB_TAB_W  300                     // PLAY tab, top width
+#define TB_TAB_W  260                     // PLAY tab, top width
 #define TB_TAB_H  76                      // its height from y 2: it hangs a little below the bar
 #define PLAY_FOOT (2 + TB_TAB_H)          // where the PLAY tab ends: centred content docked under the bar starts here
 #define FOOT_H    37                      // the footer strip (key hints, resume)

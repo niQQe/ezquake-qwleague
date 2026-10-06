@@ -202,7 +202,7 @@ void Draw_TopBar(void)
 	       (tab == TAB_PLAY ? 0.35f : 0.2f) + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
 	UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
 	{
-		qwl_text_t t = THead(40, COL_WHITE);
+		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
 		UI_TextBox(Rect(tabr.x, tabr.y, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
 	}

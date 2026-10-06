@@ -902,7 +902,7 @@ def topbar_play(hot=False):
       - rim: even all round (a heavier foot and broken sides read as a
         bevel, the face sunk in)
       - a subtle glow radiating out from the edges"""
-    tw, th = 300, 76
+    tw, th = 260, 76
     W, H = px(tw), px(th)
     inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
     outer_pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
@@ -948,7 +948,7 @@ def topbar_play_aura():
     margin so Draw_TopBar can scale copies outward from the tab's centre. Each
     copy is softer than the spacing between copies, so together they read as
     one continuous outflow of light, not pulses."""
-    tw, th, margin = 300, 76, 46
+    tw, th, margin = 260, 76, 46
     W, H, M = px(tw), px(th), px(margin)
     inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
     big = Image.new('L', (W + 2 * M, H + 2 * M))
