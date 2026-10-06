@@ -885,9 +885,9 @@ def topbar_play(hot=False):
       - rim: thin along the top and the upper sides, a break at ~40% down each
         side, thicker below it, thickest along the bottom
       - fill: lit from below (near-black accent at the top, hot accent at the
-        bottom), and over it the glass: soft shafts of light fanning up from
-        below at several angles, dark gaps between, and a glow just inside
-        the bottom rim
+        bottom), and over it the glass: straight parallel streaks of light
+        rising to the right across the whole face, some broad, some thin, and
+        a glow just inside the bottom rim
       - a subtle glow radiating out from the edges"""
     tw, th = 250, 72
     W, H = px(tw), px(th)
@@ -913,21 +913,21 @@ def topbar_play(hot=False):
     stops = ([(0, (52, 8, 6)), (0.5, (196, 44, 18)), (0.88, (255, 104, 46)), (1, (255, 140, 70))] if not hot else
              [(0, (70, 12, 8)), (0.5, (220, 58, 24)), (0.88, (255, 126, 64)), (1, (255, 166, 96))])
     body = vgrad(W, H, stops)
-    # the glass: soft shafts of light fanning up from a point below the face
-    # (angles from the vertical, widths, strengths), strongest low and gone
-    # by the top, dark gaps between — not one smooth ramp
-    ox, oy = W * 0.22, H * 1.7
-    shafts = [(18, 16, 130), (40, 12, 85), (58, 18, 115), (74, 9, 65)]
+    # the glass: straight streaks of light across the whole face, parallel,
+    # rising to the right — some broad, some thin, their edges nearly crisp —
+    # lit evenly into every corner (no shading that sinks the face)
+    ang = math.radians(62)                                   # the streaks' slope, from the horizontal
+    nx, ny = math.sin(ang), math.cos(ang)                    # across them
+    span = W * nx + H * ny
+    streaks = [(0.04, 0.15, 70), (0.18, 0.21, 95), (0.40, 0.55, 55), (0.59, 0.62, 85), (0.78, 0.86, 60), (0.89, 0.91, 80)]
+    def across(c, y):                                        # x where the line c (0..1 across) meets row y
+        return (c * span - (H - y) * ny) / nx
     rays = Image.new('L', (W, H)); rd = ImageDraw.Draw(rays)
-    for ang, wid, val in shafts:
-        a0, a1 = math.radians(ang - wid / 2), math.radians(ang + wid / 2)
-        far = H * 4
-        rd.polygon([(ox, oy), (ox + far * math.sin(a0), oy - far * math.cos(a0)), (ox + far * math.sin(a1), oy - far * math.cos(a1))], fill=val)
-    rays = rays.filter(ImageFilter.GaussianBlur(px(3.5)))
-    fade = vramp(W, H, lambda t: 255 * (0.35 + 0.65 * t ** 1.2), (0, 0, 0)).getchannel('A')   # fainter toward the top
-    rays = ImageChops.multiply(rays, fade)
+    for a0, a1, val in streaks:
+        rd.polygon([(across(a0, -H), -H), (across(a1, -H), -H), (across(a1, 2 * H), 2 * H), (across(a0, 2 * H), 2 * H)], fill=val)
+    rays = rays.filter(ImageFilter.GaussianBlur(px(0.7)))
     glow_b = vramp(W, H, lambda t: 255 * max(0.0, (t - 0.82) / 0.18) ** 2 * 0.55, (0, 0, 0)).getchannel('A')   # lit just inside the bottom rim
-    light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))
+    light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))   # the streaks, the glow under them
     body = Image.alpha_composite(body, light); body.putalpha(inner)
 
     rim_c = (255, 200, 130) if not hot else (255, 226, 176)
