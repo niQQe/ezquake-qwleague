@@ -393,6 +393,7 @@ typedef struct {
 } qwl_notifs_t;
 void QWL_API_Notifs(qwl_notifs_t *out);
 void QWL_API_NotifsRead(void);          // POST /api/notifications/read
+void QWL_API_NotifRead(int id);         // POST /api/notifications/<id>/read
 void QWL_API_NotifDismiss(int id);      // DELETE /api/notifications/<id>
 
 // A match report: GET /api/matches/<id> — the series (or the single map of a

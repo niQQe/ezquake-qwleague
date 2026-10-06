@@ -195,6 +195,7 @@ void  UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str);
 const char *UI_Upper(const char *str);
 // Word-wrapped text from (x, cap line y) within max_w; returns the height used.
 float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str);
+float UI_ParagraphHeight(qwl_text_t t, float max_w, float line_h, const char *str);   // what UI_Paragraph would take
 
 // ---------------------------------------------------------------------------
 // widgets

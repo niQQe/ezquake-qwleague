@@ -2438,6 +2438,19 @@ void QWL_API_NotifsRead(void)
 	Fire("POST", "/api/notifications/read");
 }
 
+void QWL_API_NotifRead(int id)
+{
+	qwl_notifs_t *N;
+	int i;
+	SDL_LockMutex(mutex);
+	if ((N = Notifs_Live()) != NULL) {
+		for (i = 0; i < N->count; i++) if (N->items[i].id == id) N->items[i].read = true;
+		N->gen = ++snap_gen;
+	}
+	SDL_UnlockMutex(mutex);
+	Fire("POST", va("/api/notifications/%d/read", id));
+}
+
 void QWL_API_NotifDismiss(int id)
 {
 	qwl_notifs_t *N;

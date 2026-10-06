@@ -1,12 +1,21 @@
 /*
-QWLeague screen — the bell's flyout: the notification feed (the web's bell
-drawer), dropping from the top bar over whatever page is up. What asks
-something of you comes first (NEEDS YOU), then the rest (ACTIVITY), newest
-first: a tile in the kind's tone, the title, a line of detail, when and what
-it's about. Opening it marks everything read (the rows that were new stay
-lit while it's open); a row opens what it's about, its cross dismisses it.
-Outside it, or ESC, closes it. qwl_mock_notes puts examples in (the dev
-client shows them from the start).
+QWLeague screen — notifications, after Overwatch's: a panel that slides in
+from the right edge over whatever page is up (the bell opens it), and toasts
+for what arrives while you're elsewhere.
+
+The panel is the feed (the web's bell drawer): what asks something of you
+first (NEEDS YOU), then the rest (ACTIVITY), newest first — a tile in the
+kind's tone, the title, its detail in full, when and what it's about.
+Opening it marks everything read (the rows that were new stay lit while
+it's open); a row opens what it's about, its cross dismisses it; outside
+it, its close or ESC shuts it.
+
+A toast drops in at the top right for each new one: its tile, title and
+detail, its button when it asks something; it goes after a few seconds
+(the pointer on it holds it), a line along its foot running down the time.
+
+qwl_mock_notes puts examples in (the dev client shows them from the start);
+qwl_toast <n> toasts the n-th example.
 */
 
 #include "qwl_menu.h"
@@ -14,18 +23,24 @@ client shows them from the start).
 #define NT_MOCK_N 7
 #define NT_ROWS   (QWL_NOTIF_MAX + NT_MOCK_N)
 
+#define NT_TOASTS 3
+
 enum {
-	HIT_NT_SCRIM = QWL_HITS_NOTIFY, HIT_NT_PANEL,
+	HIT_NT_SCRIM = QWL_HITS_NOTIFY, HIT_NT_PANEL, HIT_NT_CLOSE,
 	HIT_NT_ROW0, HIT_NT_ROW_LAST = HIT_NT_ROW0 + NT_ROWS - 1,
-	HIT_NT_X0, HIT_NT_X_LAST = HIT_NT_X0 + NT_ROWS - 1
+	HIT_NT_X0, HIT_NT_X_LAST = HIT_NT_X0 + NT_ROWS - 1,
+	HIT_NT_TOAST0, HIT_NT_TOAST_LAST = HIT_NT_TOAST0 + NT_TOASTS - 1,
+	HIT_NT_TX0, HIT_NT_TX_LAST = HIT_NT_TX0 + NT_TOASTS - 1
 };
 
-#define NT_W      WP(460)
-#define NT_HEAD_H WP(62)
-#define NT_SEC_H  WP(32)
-#define NT_ROW_H  WP(80)
-#define NT_ASK_H  WP(118)   // ...one that asks something: its button under it
-#define NT_EMPTY_H WP(180)
+#define NT_W       WP(500)
+#define NT_HEAD_H  WP(104)
+#define NT_SEC_H   WP(34)
+#define NT_EMPTY_H WP(200)
+#define NT_TEXT_W  (NT_W - WP(24) - WP(76) - WP(40))   // a row's text column: the panel less its margins, the tile, the cross
+#define NT_BODY_LH WP(17)
+#define NT_TOAST_W WP(390)
+#define NT_TOAST_S 7.0                                 // a toast's seconds on screen (one that asks: twice)
 
 enum { TONE_ACCENT, TONE_WIN, TONE_LOSS, TONE_GOLD, TONE_NEUTRAL };
 
@@ -61,6 +76,7 @@ typedef struct {
 	char       error[96];
 	int        count;
 	qwl_notif_t items[NT_ROWS];
+	float      h[NT_ROWS];                 // each row's height in the panel (its detail wraps)
 } nt_feed_t;
 
 static qbool        nt_open;
@@ -68,15 +84,19 @@ static float        nt_k;                  // the drop: 0 shut .. 1 open
 static qwl_scroll_t nt_scroll;
 static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
 static int          nt_fresh_n;
-static qwl_notif_t   nt_row[NT_ROWS];       // row slot -> its notification (for clicks)
+static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification (for clicks)
 #ifdef QWL_HOT
 static qbool        nt_mock = true;        // qwl_mock_notes: example notifications in (the dev client shows them)
 #else
 static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev)
 #endif
-static qwl_notif_t   nt_mocks[NT_MOCK_N];
+static qwl_notif_t  nt_mocks[NT_MOCK_N];
 static int          nt_mock_n = -1;        // -1: not made yet
 static int          nt_mock_gen;           // bumped when an example changes
+static int          nt_known = -1;         // the newest id seen (-1: the feed's not in yet): newer ones toast
+
+// A toast: the notification, when it came, how far in it is.
+static struct { qwl_notif_t n; double t0; float k; qbool live; } nt_toasts[NT_TOASTS];
 
 // ---------------------------------------------------------------------------
 // the feed
@@ -135,40 +155,6 @@ static void Nt_MockMake(void)
 	nt_mock_gen++;
 }
 
-// The feed: what came back with the examples (when they're in), newest
-// first. Rebuilt only when either changes.
-static const nt_feed_t *Nt_Feed(void)
-{
-	static qwl_notifs_t snap;
-	static nt_feed_t all;
-	static int gen = -1, mock_gen = -1;
-	int i, j;
-	QWL_API_Notifs(&snap);
-	if (nt_mock && nt_mock_n < 0) Nt_MockMake();
-	if (snap.gen == gen && (nt_mock ? nt_mock_gen : -1) == mock_gen) return &all;
-	gen = snap.gen;
-	mock_gen = nt_mock ? nt_mock_gen : -1;
-	all.state = snap.state;
-	strlcpy(all.error, snap.error, sizeof(all.error));
-	all.count = 0;
-	if (nt_mock) for (i = 0; i < nt_mock_n; i++) all.items[all.count++] = nt_mocks[i];
-	for (i = 0; i < snap.count; i++) all.items[all.count++] = snap.items[i];
-	for (i = 1; i < all.count; i++) {
-		qwl_notif_t t = all.items[i];
-		for (j = i; j > 0 && all.items[j - 1].created_at < t.created_at; j--) all.items[j] = all.items[j - 1];
-		all.items[j] = t;
-	}
-	return &all;
-}
-
-int Notify_Unread(void)
-{
-	const nt_feed_t *F = Nt_Feed();
-	int i, n = 0;
-	for (i = 0; i < F->count; i++) n += !F->items[i].read;
-	return n;
-}
-
 static qbool Nt_Fresh(int id)
 {
 	int i;
@@ -207,9 +193,15 @@ static qbool Nt_Go(const qwl_notif_t *n, qbool go)
 	return true;
 }
 
-static float Nt_RowH(const qwl_notif_t *n)
+// One that asks something and can be acted on: it carries a button.
+static qbool Nt_HasButton(const qwl_notif_t *n)
 {
-	return Nt_Asks(n) && Nt_Go(n, false) ? NT_ASK_H : NT_ROW_H;
+	return Nt_Asks(n) && Nt_Go(n, false);
+}
+
+static const char *Nt_ButtonLabel(const qwl_notif_t *n)
+{
+	return strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
 }
 
 // What a row says under its title: a kickoff in your own time, else the body.
@@ -226,6 +218,85 @@ static const char *Nt_Meta(const qwl_notif_t *n)
 {
 	const char *about = n->tournament[0] ? UI_Upper(n->tournament) : !strncmp(n->kind, "prac_", 5) ? "PRACTICE" : "";
 	return va("%s%s%s", FmtAgo(n->created_at), about[0] ? "  -  " : "", about);
+}
+
+static qwl_text_t Nt_BodyText(void)
+{
+	return TBody(WP(12.5f), COL_FG_2);
+}
+
+// A row's height in the panel: the title, its detail wrapped, the meta
+// line, its button.
+static float Nt_RowH(const qwl_notif_t *n)
+{
+	const char *body = Nt_Body(n);
+	float h = WP(16) + WP(22) + WP(20) + WP(16);   // padding, title, meta, padding
+	if (body[0]) h += UI_ParagraphHeight(Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
+	if (Nt_HasButton(n)) h += WP(42);
+	return h;
+}
+
+// ---------------------------------------------------------------------------
+// toasts
+
+static void Nt_Toast(const qwl_notif_t *n)
+{
+	int i;
+	for (i = NT_TOASTS - 1; i > 0; i--) nt_toasts[i] = nt_toasts[i - 1];   // the oldest goes
+	nt_toasts[0].n = *n;
+	nt_toasts[0].t0 = curtime;
+	nt_toasts[0].k = 0;
+	nt_toasts[0].live = true;
+	S_LocalSound("misc/talk.wav");
+}
+
+static double Nt_ToastLife(const qwl_notif_t *n)
+{
+	return Nt_HasButton(n) ? NT_TOAST_S * 2 : NT_TOAST_S;
+}
+
+// The feed: what came back with the examples (when they're in), newest
+// first, each row measured. Rebuilt only when either changes; what's new
+// since the last look (and unread) toasts, unless the panel's open.
+static const nt_feed_t *Nt_Feed(void)
+{
+	static qwl_notifs_t snap;
+	static nt_feed_t all;
+	static int gen = -1, mock_gen = -1;
+	int i, j, top = 0;
+	QWL_API_Notifs(&snap);
+	if (nt_mock && nt_mock_n < 0) Nt_MockMake();
+	if (snap.gen == gen && (nt_mock ? nt_mock_gen : -1) == mock_gen) return &all;
+	gen = snap.gen;
+	mock_gen = nt_mock ? nt_mock_gen : -1;
+	if (snap.state == QWL_LADDER_READY) {
+		for (i = snap.count - 1; i >= 0; i--) {   // oldest first, so the newest ends on top
+			const qwl_notif_t *n = &snap.items[i];
+			top = max(top, n->id);
+			if (nt_known >= 0 && n->id > nt_known && !n->read && !nt_open) Nt_Toast(n);
+		}
+		nt_known = max(nt_known, top);
+	}
+	all.state = snap.state;
+	strlcpy(all.error, snap.error, sizeof(all.error));
+	all.count = 0;
+	if (nt_mock) for (i = 0; i < nt_mock_n; i++) all.items[all.count++] = nt_mocks[i];
+	for (i = 0; i < snap.count; i++) all.items[all.count++] = snap.items[i];
+	for (i = 1; i < all.count; i++) {
+		qwl_notif_t t = all.items[i];
+		for (j = i; j > 0 && all.items[j - 1].created_at < t.created_at; j--) all.items[j] = all.items[j - 1];
+		all.items[j] = t;
+	}
+	for (i = 0; i < all.count; i++) all.h[i] = Nt_RowH(&all.items[i]);
+	return &all;
+}
+
+int Notify_Unread(void)
+{
+	const nt_feed_t *F = Nt_Feed();
+	int i, n = 0;
+	for (i = 0; i < F->count; i++) n += !F->items[i].read;
+	return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +316,7 @@ static void Nt_Open(void)
 	if (server) QWL_API_NotifsRead();   // opening it is reading it (the web's drawer does the same)
 	for (i = 0; i < nt_mock_n; i++) nt_mocks[i].read = true;
 	nt_mock_gen++;
+	for (i = 0; i < NT_TOASTS; i++) nt_toasts[i].live = false;   // they're all in here now
 	nt_open = true;
 	UI_ScrollReset(&nt_scroll);
 }
@@ -270,22 +342,72 @@ static void Nt_Dismiss(int id)
 	nt_mock_gen++;
 }
 
+// Read one (a toast followed), here and on the server.
+static void Nt_Read(int id)
+{
+	int i;
+	if (id > 0) {
+		QWL_API_NotifRead(id);
+		return;
+	}
+	for (i = 0; i < nt_mock_n; i++) if (nt_mocks[i].id == id) nt_mocks[i].read = true;
+	nt_mock_gen++;
+}
+
 // ---------------------------------------------------------------------------
 // drawing
 
-// A row: the tile in the kind's tone, the title, a line of detail, the meta
-// line (and, for one that asks something, its button); the cross to dismiss
-// it fades in under the pointer. (UI_Line ignores the overall alpha: the
-// crosses carry theirs in their colour.)
+// A notification's tile: rounded, washed in the kind's tone, its icon (or a
+// cross, drawn: UI_Line ignores the overall alpha, so it carries `a` itself).
+static void Nt_Tile(qwl_rect_t tile, const qwl_notif_t *n, float a)
+{
+	int f = Nt_Face(n->kind);
+	color_t tone = Nt_Tone(f, 255);
+	UI_NineSliceTint(tile, tile.w * 0.22f, "rr-white", tone, 0.14f);
+	UI_NineSliceTint(tile, tile.w * 0.22f, "rim-white", tone, 0.3f);
+	if (f >= 0 && nt_faces[f].icon) UI_PicTint(RCentered(tile, tile.w * 0.45f, tile.w * 0.45f), nt_faces[f].icon, tone, 1.0f);
+	else {
+		float cx = tile.x + tile.w / 2, cy = tile.y + tile.h / 2, d = tile.w * 0.15f;
+		color_t c = Nt_Tone(f, (int)(255 * a));
+		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2), c);
+		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2), c);
+	}
+}
+
+// A cross to close or dismiss with, `k` how present (it fades in under the
+// pointer), lit when it's the one under it.
+static void Nt_Cross(qwl_rect_t x, int id, float k)
+{
+	float cx = x.x + x.w / 2, cy = x.y + x.h / 2, d = x.w * 0.2f;
+	color_t c = QWL_RGB(UI_Hover() == id ? 0xffffff : QWL_HEX_FG_DIM, (int)(255 * k));
+	if (UI_Hover() == id) UI_NineSlice(x, WP(6), "rr-surface-hi", 1.0f);
+	UI_Line(cx - d, cy - d, cx + d, cy + d, WP(1.6f), c);
+	UI_Line(cx - d, cy + d, cx + d, cy - d, WP(1.6f), c);
+	UI_Region(id, x);
+}
+
+// A button that asks: the accent (and, with `hint`, where it happens).
+static void Nt_Button(float x, float y, const qwl_notif_t *n, float k, qbool hint)
+{
+	qwl_text_t bt = TLabel(WP(9.5f), COL_WHITE), ht = TLabel(WP(8), COL_FG_DIM);
+	const char *lab = Nt_ButtonLabel(n);
+	qwl_rect_t b;
+	bt.track = 0.28f; ht.track = 0.25f;
+	b = Rect(x, y, UI_TextWidth(bt, lab) + WP(40), WP(30));
+	UI_NineSlice(b, WP(6), "rr-accent", 1.0f);
+	UI_NineSlice(b, WP(6), "rr-accent-hot", k);
+	UI_TextBox(b, bt, HA_CENTER, VA_MIDDLE, lab);
+	if (hint) UI_TextAt(b.x + b.w + WP(12), b.y + b.h / 2 - UI_CapHeight(ht) / 2, ht, "OPENS ON THE WEB");
+}
+
+// A row in the panel: the tile, the title, its detail in full, the meta
+// line, its button; the cross to dismiss it fades in under the pointer.
 static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot)
 {
-	int f = Nt_Face(n->kind), id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
+	int id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
 	qbool fresh = Nt_Fresh(n->id), leads = Nt_Go(n, false);
-	color_t tone = Nt_Tone(f, 255);
-	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid);
-	qwl_rect_t tile = Rect(r.x + WP(12), r.y + WP(14), WP(40), WP(40)), x = Rect(r.x + r.w - WP(30), r.y + WP(8), WP(22), WP(22));
-	float tx = tile.x + tile.w + WP(14), tw = x.x - WP(6) - tx;
-	qwl_text_t tt = TS(F_DISPLAY, WP(14.5f), 0.01f, fresh ? COL_WHITE : COL_FG), bt = TBody(WP(12), COL_FG_2), mt = TLabel(WP(8.5f), COL_FG_DIM);
+	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid), tx = r.x + WP(76), y = r.y + WP(16);
+	qwl_text_t tt = TS(F_DISPLAY, WP(15.5f), 0.01f, fresh ? COL_WHITE : COL_FG), mt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *body = Nt_Body(n);
 	mt.track = 0.25f;
 	nt_row[slot] = *n;
@@ -294,144 +416,165 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot)
 	if (fresh) UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", (leads ? 0.85f : 0.4f) * k);
 	if (fresh) UI_NineSliceTint(Rect(r.x, r.y + WP(16), WP(3), r.h - WP(32)), WP(1.5f), "rr-white", COL_ACCENT, 1.0f);
+	Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(44), WP(44)), n, nt_k);
 
-	UI_NineSliceTint(tile, WP(9), "rr-white", tone, 0.14f);
-	UI_NineSliceTint(tile, WP(9), "rim-white", tone, 0.3f);
-	if (f >= 0 && nt_faces[f].icon) UI_PicTint(RCentered(tile, WP(18), WP(18)), nt_faces[f].icon, tone, 1.0f);
-	else {
-		float cx = tile.x + tile.w / 2, cy = tile.y + tile.h / 2, d = WP(6);
-		color_t c = Nt_Tone(f, (int)(255 * nt_k));
-		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2), c);
-		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2), c);
-	}
-
-	UI_TextFit(tx, r.y + WP(14), tt, tw, n->title);
-	if (body[0]) UI_TextFit(tx, r.y + WP(35), bt, r.x + r.w - WP(14) - tx, body);
-	UI_TextFit(tx, r.y + WP(56), mt, r.x + r.w - WP(14) - tx, Nt_Meta(n));
-	if (Nt_Asks(n) && leads) {   // what it asks: a button (the row is the click), where it happens
-		qwl_text_t bt2 = TLabel(WP(9), COL_WHITE), ht = TLabel(WP(8), COL_FG_DIM);
-		const char *lab = strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
-		qwl_rect_t b = Rect(tx, r.y + WP(76), UI_TextWidth(bt2, lab) + WP(36), WP(28));
-		bt2.track = 0.28f; ht.track = 0.25f;
-		UI_NineSlice(b, WP(6), "rr-accent", 1.0f);
-		UI_NineSlice(b, WP(6), "rr-accent-hot", k);
-		UI_TextBox(b, bt2, HA_CENTER, VA_MIDDLE, lab);
-		UI_TextAt(b.x + b.w + WP(12), b.y + b.h / 2 - UI_CapHeight(ht) / 2, ht, "OPENS ON THE WEB");
-	}
-
-	// dismiss: a cross, there all along but only seen under the pointer
-	{
-		float cx = x.x + x.w / 2, cy = x.y + x.h / 2, d = WP(4.5f);
-		color_t c = QWL_RGB(UI_Hover() == xid ? 0xffffff : QWL_HEX_FG_DIM, (int)(255 * k * nt_k));
-		if (UI_Hover() == xid) UI_NineSlice(x, WP(6), "rr-surface-hi", 1.0f);
-		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(1.6f), c);
-		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(1.6f), c);
-		UI_Region(xid, x);
-	}
-}
-
-// The panel's height for a feed: its head, each section's label and rows.
-static float Nt_ContentH(const nt_feed_t *F, int *asks)
-{
-	int i;
-	*asks = 0;
-	for (i = 0; i < F->count; i++) *asks += Nt_Asks(&F->items[i]);
-	if (!F->count) return NT_EMPTY_H;
-	{
-		float h = (*asks ? NT_SEC_H : 0) + (F->count > *asks ? NT_SEC_H : 0) + WP(8);
-		for (i = 0; i < F->count; i++) h += Nt_RowH(&F->items[i]);
-		return h;
-	}
+	UI_TextFit(tx, y, tt, NT_TEXT_W, n->title);
+	y += WP(22);
+	if (body[0]) y += UI_Paragraph(tx, y, Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
+	UI_TextFit(tx, y + WP(4), mt, NT_TEXT_W, Nt_Meta(n));
+	if (Nt_HasButton(n)) Nt_Button(tx, y + WP(26), n, k, true);
+	Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * nt_k);
 }
 
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 {
-	qwl_text_t h = THead(WP(16), COL_FG_2), b = TBody(WP(12), COL_FG_DIM);
+	qwl_text_t h = THead(WP(18), COL_FG_2), b = TBody(WP(12.5f), COL_FG_DIM);
 	qbool failed = F->state == QWL_LADDER_FAILED, loading = F->state != QWL_LADDER_READY && !failed;
-	UI_PicTint(RCentered(Rect(r.x, r.y + WP(20), r.w, WP(50)), WP(30), WP(30)), "icon-bell", COL_FG_FAINT, 1.0f);
-	UI_TextBox(Rect(r.x, r.y + WP(86), r.w, 0), h, HA_CENTER, VA_TOP, failed ? "COULDN'T LOAD THEM" : loading ? "LOADING..." : "ALL CAUGHT UP");
-	UI_TextBox(Rect(r.x + WP(30), r.y + WP(86) + UI_CapHeight(h) + WP(14), r.w - WP(60), 0), b, HA_CENTER, VA_TOP,
+	UI_PicTint(RCentered(Rect(r.x, r.y + WP(30), r.w, WP(56)), WP(34), WP(34)), "icon-bell", COL_FG_FAINT, 1.0f);
+	UI_TextBox(Rect(r.x, r.y + WP(104), r.w, 0), h, HA_CENTER, VA_TOP, failed ? "COULDN'T LOAD THEM" : loading ? "LOADING..." : "ALL CAUGHT UP");
+	UI_TextBox(Rect(r.x + WP(50), r.y + WP(104) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
 	           failed ? F->error : "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
+}
+
+// The panel: in from the right edge, the full height between the bars.
+static void Nt_Panel(float dt)
+{
+	const nt_feed_t *F = Nt_Feed();
+	qwl_rect_t p = Rect(CW - NT_W * EaseOutQuint(nt_k), BAR_H, NT_W, PAGE_BOTTOM - BAR_H), list;
+	float content, y;
+	int asks = 0, sec, i, slot = 0;
+	for (i = 0; i < F->count; i++) asks += Nt_Asks(&F->items[i]);
+	content = F->count ? (asks ? NT_SEC_H : 0) + (F->count > asks ? NT_SEC_H : 0) + WP(12) : NT_EMPTY_H;
+	for (i = 0; i < F->count; i++) content += F->h[i];
+
+	// the page dims behind it; anywhere on it shuts the panel
+	UI_Fill(Rect(0, BAR_H, CW, PAGE_BOTTOM - BAR_H), QWL_RGB(QWL_HEX_BG, (int)(150 * nt_k)));
+	UI_Region(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
+
+	UI_Drop(p, WP(40), 0.9f);
+	UI_Region(HIT_NT_PANEL, p);
+	UI_Fill(p, COL_SURFACE);
+	UI_ClipBegin(p);
+	UI_PicTint(Rect(p.x - WP(160), p.y - WP(200), WP(520), WP(400)), "glow-white", COL_ACCENT, 0.12f);
+	UI_ClipEnd();
+	UI_Fill(Rect(p.x, p.y, 1, p.h), COL_BORDER_STRONG);
+	UI_Fill(Rect(p.x, p.y, WP(3), NT_HEAD_H), COL_ACCENT);
+
+	// its head: what it is, how many are new; its close
+	{
+		qwl_text_t k = TLabel(WP(9), COL_ACCENT_HOT), t = THead(WP(28), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
+		k.track = 0.45f; t.track = 0.04f; sub.track = 0.28f;
+		UI_TextAt(p.x + WP(26), p.y + WP(20), k, "INBOX");
+		UI_TextAt(p.x + WP(26), p.y + WP(42), t, "NOTIFICATIONS");
+		UI_TextAt(p.x + WP(26), p.y + WP(42) + UI_CapHeight(t) + WP(12), sub,
+		          nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count));
+		Nt_Cross(Rect(p.x + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), HIT_NT_CLOSE, nt_k);
+		UI_Fill(Rect(p.x + WP(20), p.y + NT_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);
+	}
+
+	// the list: what asks something of you, then the rest
+	list = Rect(p.x, p.y + NT_HEAD_H, p.w, p.h - NT_HEAD_H);
+	nt_scroll.max = max(0.0f, content - list.h);
+	UI_ScrollStep(&nt_scroll, dt);
+	UI_ClipBegin(list);
+	y = list.y + WP(6) - nt_scroll.pos;
+	if (!F->count) Nt_Empty(list, F);
+	for (sec = 0; sec < 2; sec++) {
+		int n = sec == 0 ? asks : F->count - asks;
+		qwl_text_t sl = TLabel(WP(9), sec == 0 ? COL_ACCENT_HOT : COL_FG_DIM);
+		if (!n) continue;
+		sl.track = 0.32f;
+		UI_TextAt(p.x + WP(26), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
+		y += NT_SEC_H;
+		for (i = 0; i < F->count; i++) {
+			if (Nt_Asks(&F->items[i]) != (sec == 0)) continue;
+			if (y + F->h[i] > list.y && y < list.y + list.h) Nt_Row(Rect(p.x + WP(12), y, p.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot);
+			slot++;
+			y += F->h[i];
+		}
+	}
+	UI_ClipEnd();
+	if (nt_scroll.pos < nt_scroll.max - 1) UI_Pic(Rect(p.x, list.y + list.h - WP(48), p.w, WP(48)), "shade-bottom", 0.9f);
+}
+
+// The toasts: at the top right under the bar, newest on top, each sliding
+// in from the edge and out again, a line along its foot running down its time.
+static void Nt_Toasts(float dt)
+{
+	float y = BAR_H + WP(16);
+	int i;
+	for (i = 0; i < NT_TOASTS; i++) {
+		const qwl_notif_t *n = &nt_toasts[i].n;
+		int id = HIT_NT_TOAST0 + i, xid = HIT_NT_TX0 + i;
+		qbool hot = UI_Hover() == id || UI_Hover() == xid;
+		const char *body;
+		qwl_rect_t r;
+		float k, e, life, left, o;
+		if (!nt_toasts[i].live && nt_toasts[i].k < 0.01f) continue;
+		life = (float)Nt_ToastLife(n);
+		if (hot) nt_toasts[i].t0 += dt;   // the pointer on it stops its clock
+		left = 1.0f - Clamp01((float)(curtime - nt_toasts[i].t0) / life);
+		if (left <= 0) nt_toasts[i].live = false;
+		nt_toasts[i].k = UI_Ease(nt_toasts[i].k, nt_toasts[i].live ? 1.0f : 0.0f, dt, 12.0f);
+		e = EaseOutQuint(nt_toasts[i].k);
+		body = Nt_Body(n);
+		r = Rect(CW - WP(20) - NT_TOAST_W + (NT_TOAST_W + WP(40)) * (1 - e), y, NT_TOAST_W, Nt_HasButton(n) ? WP(134) : WP(94));
+		k = UI_EaseK(id, hot);
+		o = PushAlpha(e);
+		UI_Drop(r, WP(24), 0.85f);
+		UI_Region(id, r);
+		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
+		UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * k);
+		UI_NineSliceTint(r, WP(12), "rim-white", Nt_Tone(Nt_Face(n->kind), 255), 0.35f + 0.3f * k);
+		Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(42), WP(42)), n, e);
+		{
+			qwl_text_t tt = TS(F_DISPLAY, WP(15), 0.01f, COL_WHITE), kt = TLabel(WP(8), Nt_Tone(Nt_Face(n->kind), 255));
+			float tx = r.x + WP(72), tw = r.x + r.w - WP(40) - tx;
+			kt.track = 0.35f;
+			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : "NEW");
+			UI_TextFit(tx, r.y + WP(35), tt, tw, n->title);
+			if (body[0]) UI_TextFit(tx, r.y + WP(58), Nt_BodyText(), tw + WP(24), body);
+			if (Nt_HasButton(n)) Nt_Button(tx, r.y + WP(86), n, k, false);
+		}
+		// its time, running down along its foot
+		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 2, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));
+		Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(22), WP(22)), xid, (0.4f + 0.6f * k) * e);
+		PopAlpha(o);
+		y += (r.h + WP(10)) * e;
+	}
 }
 
 void Notify_Draw(float dt)
 {
-	const nt_feed_t *F;
-	qwl_rect_t bell = Shell_Bell(), p, list;
-	float o, content, y;
-	int asks, sec, i, slot = 0;
-	nt_k = UI_Ease(nt_k, nt_open ? 1.0f : 0.0f, dt, 16.0f);
-	if (nt_k < 0.01f) return;
-	F = Nt_Feed();
-	content = Nt_ContentH(F, &asks);
-	o = PushAlpha(nt_k);
-
-	// everything outside it closes it; the page dims a little behind
-	UI_Fill(Rect(0, BAR_H, CW, CH - BAR_H), QWL_RGB(QWL_HEX_BG, 110));
-	UI_Region(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
-
-	// the panel, hanging under the bell, dropping into place
-	p.w = NT_W;
-	p.x = min(CW - WP(16) - NT_W, bell.x + bell.w / 2 - NT_W + WP(64));
-	p.y = BAR_H + WP(8) - WP(12) * (1 - nt_k);
-	p.h = min(NT_HEAD_H + content + WP(6), PAGE_BOTTOM - WP(16) - p.y);
-	UI_Drop(p, WP(28), 0.85f);
-	UI_Region(HIT_NT_PANEL, p);
-	UI_NineSlice(p, WP(14), "rr-surface-grad", 1.0f);
-	UI_NineSlice(p, WP(14), "rim-strong", 1.0f);
-	UI_Fill(Rect(p.x + WP(14), p.y, p.w - WP(28), 2), COL_ACCENT);
-	UI_Pic(Rect(p.x + p.w / 2 - WP(120), p.y - WP(8), WP(240), WP(16)), "glow-line", 0.8f);
-
-	// its head: the title, how many are new
-	{
-		qwl_text_t t = THead(WP(17), COL_WHITE), nl = TLabel(WP(8.5f), COL_ACCENT_HOT);
-		float tw;
-		t.track = 0.06f; nl.track = 0.25f;
-		tw = UI_TextAt(p.x + WP(20), p.y + WP(22), t, "NOTIFICATIONS");
-		if (nt_fresh_n) {
-			const char *s = va("%d NEW", nt_fresh_n);
-			qwl_rect_t pill = Rect(p.x + WP(20) + tw + WP(12), p.y + WP(19), UI_TextWidth(nl, s) + WP(16), WP(19));
-			UI_NineSlice(pill, WP(5), "rr-accent-dim", 1.0f);
-			UI_TextBox(pill, nl, HA_CENTER, VA_MIDDLE, s);
-		}
-		UI_Fill(Rect(p.x + WP(14), p.y + NT_HEAD_H - 1, p.w - WP(28), 1), COL_RULE);
+	nt_k = UI_Ease(nt_k, nt_open ? 1.0f : 0.0f, dt, 14.0f);
+	Nt_Feed();   // keeps the feed fresh (and the toasts coming) on every page
+	if (nt_k > 0.01f) {
+		float o = PushAlpha(min(1.0f, nt_k * 1.5f));
+		Nt_Panel(dt);
+		PopAlpha(o);
 	}
-
-	// the list: what asks something of you, then the rest
-	list = Rect(p.x, p.y + NT_HEAD_H, p.w, p.h - NT_HEAD_H - WP(6));
-	nt_scroll.max = max(0.0f, content - list.h);
-	UI_ScrollStep(&nt_scroll, dt);
-	UI_ClipBegin(list);
-	y = list.y + WP(4) - nt_scroll.pos;
-	if (!F->count) Nt_Empty(list, F);
-	for (sec = 0; sec < 2; sec++) {
-		int n = sec == 0 ? asks : F->count - asks;
-		if (!n) continue;
-		{
-			qwl_text_t sl = TLabel(WP(8.5f), sec == 0 ? COL_ACCENT_HOT : COL_FG_DIM);
-			sl.track = 0.32f;
-			UI_TextAt(p.x + WP(20), y + WP(12), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
-			y += NT_SEC_H;
-		}
-		for (i = 0; i < F->count; i++) {
-			float rh = Nt_RowH(&F->items[i]);
-			if (Nt_Asks(&F->items[i]) != (sec == 0)) continue;
-			if (y + rh > list.y && y < list.y + list.h) Nt_Row(Rect(p.x + WP(8), y, p.w - WP(16), rh - WP(4)), &F->items[i], slot);
-			slot++;
-			y += rh;
-		}
-	}
-	UI_ClipEnd();
-	if (nt_scroll.pos < nt_scroll.max - 1) UI_Pic(Rect(p.x + WP(14), list.y + list.h - WP(36), p.w - WP(28), WP(36)), "shade-bottom", 0.9f);
-	PopAlpha(o);
+	else Nt_Toasts(dt);
 }
 
 // ---------------------------------------------------------------------------
 // input
 
-// Open, it takes every click: outside it closes it.
+// The panel open, it takes every click (outside it: shut); else a toast's.
 qbool Notify_Click(int id)
 {
+	if (id >= HIT_NT_TX0 && id <= HIT_NT_TX_LAST) {
+		nt_toasts[id - HIT_NT_TX0].live = false;
+		return true;
+	}
+	if (id >= HIT_NT_TOAST0 && id <= HIT_NT_TOAST_LAST) {
+		const qwl_notif_t *n = &nt_toasts[id - HIT_NT_TOAST0].n;
+		nt_toasts[id - HIT_NT_TOAST0].live = false;
+		Nt_Read(n->id);
+		if (Nt_Go(n, false)) Nt_Go(n, true);
+		else Nt_Open();   // nowhere of its own: the panel, where it is
+		S_LocalSound("misc/menu1.wav");
+		return true;
+	}
 	if (!nt_open) return false;
 	if (id >= HIT_NT_X0 && id <= HIT_NT_X_LAST) {
 		Nt_Dismiss(nt_row[id - HIT_NT_X0].id);
@@ -445,11 +588,11 @@ qbool Notify_Click(int id)
 			S_LocalSound("misc/menu1.wav");
 		}
 	}
-	else if (id != HIT_NT_PANEL) nt_open = false;   // the scrim, or anything under it
+	else if (id != HIT_NT_PANEL) nt_open = false;   // its close, the scrim, or anything under it
 	return true;
 }
 
-// Open, it owns the keyboard: ESC closes it, the wheel and arrows scroll it.
+// The panel open, it owns the keyboard: ESC shuts it, the wheel and arrows scroll it.
 qbool Notify_Key(int key)
 {
 	if (!nt_open) return false;
@@ -469,14 +612,19 @@ qbool Notify_Key(int key)
 	return true;
 }
 
-// qwl_notify [0|1]: the flyout (dev: screenshots); qwl_mock_notes [0|1]: example notifications
+// qwl_notify [0|1]: the panel; qwl_toast <n>: toast the n-th example;
+// qwl_mock_notes [0|1]: examples in the feed (dev: screenshots)
 qbool Notify_Command(const char *name)
 {
-	qbool on;
 	if (!strcmp(name, "qwl_notify")) {
-		on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !nt_open;
+		qbool on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !nt_open;
 		if (on && !nt_open) Nt_Open();
 		else if (!on) nt_open = false;
+	}
+	else if (!strcmp(name, "qwl_toast")) {
+		int i = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) : 0;
+		if (nt_mock_n < 0) Nt_MockMake();
+		if (i >= 0 && i < nt_mock_n) Nt_Toast(&nt_mocks[i]);
 	}
 	else if (!strcmp(name, "qwl_mock_notes")) {
 		nt_mock = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !nt_mock;

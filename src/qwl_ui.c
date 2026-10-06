@@ -1027,7 +1027,8 @@ void UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str)
 	UI_TextAt(x, y, t, buf);
 }
 
-float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str)
+// Word-wrapped text at (x, y), drawn when `draw` (else only measured).
+static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str, qbool draw)
 {
 	char line[512], word[128];
 	float y0 = y;
@@ -1043,7 +1044,7 @@ float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, co
 			char test[512];
 			snprintf(test, sizeof(test), "%s %s", line, word);
 			if (UI_TextWidth(t, test) > max_w) {
-				UI_TextAt(x, y, t, line);
+				if (draw) UI_TextAt(x, y, t, line);
 				y += line_h;
 				strlcpy(line, word, sizeof(line));
 			}
@@ -1056,10 +1057,20 @@ float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, co
 		}
 	}
 	if (line[0]) {
-		UI_TextAt(x, y, t, line);
+		if (draw) UI_TextAt(x, y, t, line);
 		y += line_h;
 	}
 	return y - y0;
+}
+
+float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str)
+{
+	return Paragraph(x, y, t, max_w, line_h, str, true);
+}
+
+float UI_ParagraphHeight(qwl_text_t t, float max_w, float line_h, const char *str)
+{
+	return Paragraph(0, 0, t, max_w, line_h, str, false);
 }
 
 // ---------------------------------------------------------------------------
