@@ -411,6 +411,71 @@ const char *CountryName(const char *cc)
 }
 
 // ---------------------------------------------------------------------------
+// crests and countdowns (TOURNAMENTS, SCHEDULED GAMES)
+
+// A clan's crest: a heater shield in its shirt colour, its pants colour laid
+// over it in one of four heraldic patterns (picked by its name), a gloss, a
+// gilt rim, the tag across it.
+void Draw_Crest(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow)
+{
+	unsigned h = 7;
+	const char *n;
+	qwl_text_t t;
+	char tg[8];
+	int i, k = 0;
+	for (n = name; *n; n++) h = h * 31 + (unsigned char)*n;
+	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.5f), "glow-white", QwBright(top, 255), glow);
+	UI_Pic(RInset(r, -r.w * 0.06f), "crest/shadow", 1.0f);
+	UI_PicTint(r, "crest/shield", QwSwatch(top, 255), 1.0f);
+	UI_PicTint(r, va("crest/pat%u", h % 4), QwBright(bottom, 255), 0.75f);
+	UI_PicTint(r, "crest/gloss", COL_WHITE, 0.22f);
+	UI_PicTint(r, "crest/rim", RGBA_TO_COLOR(0xf2, 0xc8, 0x7a, 255), 0.95f);
+	// the tag: the clan's own (colour codes stripped), else its initials
+	tag = QwPlain(tag && tag[0] ? tag : name);
+	for (i = 0; tag[i] && k < 4; i++) if (isalnum((unsigned char)tag[i])) tg[k++] = toupper((unsigned char)tag[i]);
+	tg[k] = '\0';
+	t = TS(F_DISPLAY, r.h * (k > 3 ? 0.2f : 0.26f), 0.02f, COL_WHITE);
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.13f + 1, r.w, r.h * 0.6f), TS(F_DISPLAY, t.px, 0.02f, RGBA_TO_COLOR(0, 0, 0, 160)), HA_CENTER, VA_MIDDLE, tg);
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.13f, r.w, r.h * 0.6f), t, HA_CENTER, VA_MIDDLE, tg);
+}
+
+// Big countdown tiles: DD HH MM SS, each on dark glass, a label under it, the
+// new figure rolling in. Each `set` (QWL_COUNT_*) keeps its own roll.
+void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th)
+{
+	static int last[QWL_COUNT_SETS][4], prev[QWL_COUNT_SETS][4];
+	static qbool armed[QWL_COUNT_SETS];
+	static double changed[QWL_COUNT_SETS][4];
+	double left = when - (double)time(NULL);
+	int v[4], i;
+	static const char *labs[4] = { "DAYS", "HOURS", "MINUTES", "SECONDS" };
+	float gap = tw * 0.16f, x = cx - (4 * tw + 3 * gap) / 2;
+	if (!armed[set]) { memset(last[set], -1, sizeof(last[set])); armed[set] = true; }
+	if (left < 0) left = 0;
+	v[0] = (int)(left / 86400); left -= v[0] * 86400.0;
+	v[1] = (int)(left / 3600); left -= v[1] * 3600.0;
+	v[2] = (int)(left / 60); v[3] = (int)left - v[2] * 60;
+	for (i = 0; i < 4; i++) {
+		qwl_rect_t t = Rect(x + i * (tw + gap), y, tw, th), face = Rect(t.x, t.y + th * 0.06f, t.w, t.h * 0.7f);
+		qwl_text_t d = TS(F_DISPLAY, th * 0.5f, 0.02f, i == 3 ? COL_ACCENT_HOT : COL_WHITE), l = TLabel(th * 0.12f, COL_FG_DIM);
+		float u;
+		if (v[i] != last[set][i]) { prev[set][i] = last[set][i] < 0 ? v[i] : last[set][i]; last[set][i] = v[i]; changed[set][i] = curtime; }
+		u = EaseOutQuint(Clamp01((float)(curtime - changed[set][i]) / 0.35f));
+		l.track = 0.3f;
+		UI_NineSlice(t, th * 0.14f, "rr-ink", 0.78f);
+		UI_NineSlice(t, th * 0.14f, i == 3 ? "rim-accent" : "rim-strong", i == 3 ? 0.6f : 1.0f);
+		// the new figure rolls down into place, the old one rolls out below
+		UI_ClipBegin(face);
+		if (u < 1) UI_TextBox(ROffset(face, 0, face.h * u), d, HA_CENTER, VA_MIDDLE, va("%02d", prev[set][i]));
+		UI_TextBox(ROffset(face, 0, -face.h * (1 - u)), d, HA_CENTER, VA_MIDDLE, va("%02d", v[i]));
+		UI_ClipEnd();
+		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), RGBA_TO_COLOR(0, 0, 0, 110));   // the flap's seam
+		UI_TextBox(Rect(t.x, t.y + t.h - th * 0.27f, t.w, 0), l, HA_CENTER, VA_TOP, labs[i]);
+		if (i < 3) UI_TextBox(Rect(t.x + t.w, t.y + th * 0.06f, gap, t.h * 0.7f), TS(F_DISPLAY, th * 0.34f, 0, COL_FG_FAINT), HA_CENTER, VA_MIDDLE, ":");
+	}
+}
+
+// ---------------------------------------------------------------------------
 // prefetch, live-reload state
 
 // More of a scrolled page below: its bottom edge fades out above the footer.

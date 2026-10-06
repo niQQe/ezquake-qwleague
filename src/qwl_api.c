@@ -2282,12 +2282,14 @@ void QWL_API_ActiveGames(qwl_lives_t *out)
 static void Parse_UpSide(json_t *s, qwl_up_side_t *o)
 {
 	json_t *c = json_object_get(s, "clan"), *p = json_object_get(s, "player"), *v;
-	o->topcolor = -1;
+	o->topcolor = o->bottomcolor = -1;
 	if (json_is_object(c)) {
 		CopyStr(c, "name", o->name, sizeof(o->name));
 		CopyStr(c, "team", o->tag, sizeof(o->tag));
 		v = json_object_get(c, "topcolor");
 		o->topcolor = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+		v = json_object_get(c, "bottomcolor");
+		o->bottomcolor = json_is_integer(v) ? (int)json_integer_value(v) : -1;
 	}
 	else if (json_is_object(p)) CopyStr(p, "username", o->name, sizeof(o->name));
 	v = json_object_get(s, "seed");

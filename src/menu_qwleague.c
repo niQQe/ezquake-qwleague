@@ -176,6 +176,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_mock_live 1; qwl_tab active",   "qwl_active" },
 	{ "qwl_mock_schedule 1; qwl_tab schedule", "qwl_schedule" },
 	{ "qwl_scroll 500",                    "qwl_schedule_scrolled" },
+	{ "qwl_scroll -9999; qwl_schedule_day 1", "qwl_schedule_tomorrow" },
 	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
 	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },
 	{ "qwl_tour qwleague-season-2 2",      "qwl_tour_fixtures" },

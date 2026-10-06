@@ -346,7 +346,7 @@ enum { QWL_UP_PRAC, QWL_UP_OFFICIAL, QWL_UP_DRAFT };
 enum { QWL_UP_AHEAD, QWL_UP_LIVE, QWL_UP_PLAYED };
 typedef struct {
 	char  name[40], tag[16];        // a clan's name and tag, or a player's name ("" tag)
-	int   topcolor;                 // -1 = none
+	int   topcolor, bottomcolor;     // the kit, -1 = none
 	int   seed;                     // a tournament seed, 0 = none
 } qwl_up_side_t;
 typedef struct {

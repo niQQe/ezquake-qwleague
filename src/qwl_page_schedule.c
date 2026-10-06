@@ -1,35 +1,44 @@
 /*
 QWLeague screen — SCHEDULED GAMES: every clan practice and tournament game
-ahead, soonest first (the web's /schedule). The next one is a versus banner
-— each side's colour and honeycomb from its edge, the clock counting down
-between them — and the rest follow day by day, a versus card each: when,
-the two sides facing off, what it is. Filtered by kind. qwl_mock_schedule
-puts examples on top (the dev client shows them from the start).
+ahead (the web's /schedule). The next one is a banner — each side on an
+angled plate in its colour, its crest at the slant, the countdown rolling
+between them — and under it the week, a day at a time: pick a day on the
+strip and its games are matchup cards, the two sides facing off across the
+kickoff. Filtered by kind. qwl_mock_schedule puts examples in (the dev
+client shows them from the start).
 */
 
 #include "qwl_menu.h"
 
+#define SC_DAYS 8   // today, the six days after it, then LATER
+
 enum {
 	HIT_SC_ROW0 = QWL_HITS_SCHEDULE, HIT_SC_ROW_LAST = HIT_SC_ROW0 + QWL_UP_MAX - 1,
-	HIT_SC_HERO, HIT_SC_KIND0, HIT_SC_KIND2 = HIT_SC_KIND0 + 2
+	HIT_SC_HERO, HIT_SC_KIND0, HIT_SC_KIND2 = HIT_SC_KIND0 + 2,
+	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1
 };
 
 static const char *sc_kinds[3] = { "ALL", "TOURNAMENTS", "PRACTICE" };
 static const unsigned sc_side_bright[2] = { 0xff5a5a, 0x6f6fff };   // the sides when no kit says otherwise
 static const unsigned sc_side_fill[2]   = { 0x600000, 0x363692 };
+static const int      sc_side_kit[2]    = { 4, 13 };                // ...and their crests: red, blue
 
 static int          sc_kind;
+static int          sc_day;                      // the day picked on the strip (0 today .. SC_DAYS - 1 later)
+static qbool        sc_picked;                   // picked by hand; until then the first day with games
 static qwl_scroll_t sc_scroll;
-static qwl_glide_t  sc_kind_glide;
+static qwl_glide_t  sc_kind_glide, sc_day_glide;
 static double       sc_t0 = -10;
 #ifdef QWL_HOT
-static qbool        sc_mock = true;              // qwl_mock_schedule: example games on top (the dev client shows them)
+static qbool        sc_mock = true;              // qwl_mock_schedule: example games in (the dev client shows them)
 #else
-static qbool        sc_mock;                     // qwl_mock_schedule: example games on top (dev)
+static qbool        sc_mock;                     // qwl_mock_schedule: example games in (dev)
 #endif
 
-#define SC_ROW_H   WP(84)
-#define SC_HERO_H  WP(250)
+#define SC_HERO_H  WP(270)
+#define SC_WEEK_H  WP(84)
+#define SC_CARD_H  WP(116)
+#define SC_SLANT   (96.0f / 256.0f)              // the plates' slant: across per down (slant-cap)
 
 // ---------------------------------------------------------------------------
 // the sides
@@ -50,16 +59,6 @@ color_t Up_Fill(const qwl_up_t *m, int s)
 	return Sc_Kits(m) ? QwSwatch(m->side[s].topcolor, 255) : QWL_RGB(sc_side_fill[s], 255);
 }
 
-// A side's tile: a clan's tag on its kit, a player's initial on the side's colour.
-static void Sc_Tile(qwl_rect_t t, const qwl_up_t *m, int s, float px)
-{
-	const qwl_up_side_t *d = &m->side[s];
-	char ini[2] = { d->name[0] ? (char)toupper((unsigned char)d->name[0]) : '?', 0 };
-	UI_NineSliceTint(t, t.h * 0.22f, "rr-white", Up_Fill(m, s), 1.0f);
-	UI_NineSlice(t, t.h * 0.22f, "rim-strong", 0.8f);
-	UI_TextBox(t, THead(px, COL_WHITE), HA_CENTER, VA_MIDDLE, d->tag[0] ? QwPlain(d->tag) : ini);
-}
-
 // "OVERDUE", "STARTING", "IN 45M", "IN 2H 14M", "IN 3D 4H".
 const char *Up_Until(double when)
 {
@@ -71,7 +70,68 @@ const char *Up_Until(double when)
 	return va("IN %dD %dH", s / 86400, (s % 86400) / 3600);
 }
 
-// What a game is: a tournament's name (gold) or PRACTICE, then its stage or format.
+// A side's crest: a clan's in its kit, its tag across it; a player's in the
+// side's colour, their initial.
+static void Sc_Crest(qwl_rect_t c, const qwl_up_t *m, int s, float glow)
+{
+	const qwl_up_side_t *d = &m->side[s];
+	char ini[2] = { d->name[0] ? (char)toupper((unsigned char)d->name[0]) : '?', 0 };
+	int top = Sc_Kits(m) ? d->topcolor : sc_side_kit[s];
+	Draw_Crest(c, d->name[0] ? d->name : "TBD", d->tag[0] ? d->tag : ini, top, Sc_Kits(m) && d->bottomcolor >= 0 ? d->bottomcolor : top, glow);
+}
+
+// A side's plate, `pw` wide: from r's outer edge (rounded with it, `rad`) in
+// to a slant, in the side's colour; its light and honeycomb strongest at the
+// edge and dimming toward the slant (the crest's ground), a lit rim along it. The two slants run parallel. `k` lights
+// it (the pointer on the card).
+static void Sc_Plate(qwl_rect_t r, int s, float pw, float rad, const qwl_up_t *m, float k)
+{
+	color_t fill = Up_Fill(m, s), lit = Up_Bright(m, s);
+	float cw = r.h * SC_SLANT, x = s == 0 ? r.x : r.x + r.w - pw, a = 0.42f + 0.1f * k, hw = min(pw, r.h * 2.2f);
+	qwl_rect_t flat = Rect(s == 0 ? x : x + cw, r.y, pw - cw, r.h), cap = Rect(s == 0 ? x + pw - cw : x, r.y, cw, r.h);
+	UI_ClipBegin(Rect(s == 0 ? r.x : r.x + r.w - rad, r.y, rad, r.h));
+	UI_NineSliceTint(Rect(s == 0 ? r.x : r.x + r.w - 2 * rad, r.y, 2 * rad, r.h), rad, "rr-white", fill, a);
+	UI_ClipEnd();
+	UI_PicTint(Rect(s == 0 ? flat.x + rad : flat.x, r.y, flat.w - rad, r.h), "solid-white", fill, a);
+	UI_PicTint(cap, s == 0 ? "slant-cap" : "slant-cap-r", fill, a);
+	UI_ClipBegin(flat);
+	UI_PicTint(Rect(s == 0 ? r.x - WP(10) : r.x + r.w - hw + WP(10), r.y + r.h / 2 - hw / 2, hw, hw), s == 0 ? "flank-plate" : "flank-plate-r", lit, 0.5f + 0.15f * k);
+	UI_PicTint(Rect(s == 0 ? r.x - WP(10) : r.x + r.w - hw + WP(10), r.y + r.h / 2 - hw / 2, hw, hw), s == 0 ? "flank-hex" : "flank-hex-r", lit, 0.45f + 0.2f * k);
+	UI_ClipEnd();
+	UI_PicTint(cap, s == 0 ? "slant-edge" : "slant-edge-r", lit, 0.7f + 0.3f * k);
+}
+
+// Where a plate's slant crosses r's middle.
+static float Sc_SlantMid(qwl_rect_t r, int s, float pw)
+{
+	return s == 0 ? r.x + pw - r.h * SC_SLANT / 2 : r.x + r.w - pw + r.h * SC_SLANT / 2;
+}
+
+// A side's crest just inside its slant and its name out toward the edge
+// (with its seed under it), `ch` the crest's height.
+static void Sc_Side(qwl_rect_t r, int s, float pw, const qwl_up_t *m, float ch, float px, float glow)
+{
+	const qwl_up_side_t *d = &m->side[s];
+	const char *name = d->name[0] ? d->name : "TBD";
+	qwl_text_t nt = THead(px, COL_WHITE), sd = TLabel(px * 0.36f, QWL_RGB(0xffffff, 180));
+	float cwid = ch * (96.0f / 108.0f), sx = Sc_SlantMid(r, s, pw), cy = r.y + r.h / 2;
+	float crx = s == 0 ? sx - cwid - px * 0.25f : sx + px * 0.25f, gap = px * 0.6f, room, nw, ny;
+	nt.track = 0.04f; sd.track = 0.3f;
+	room = s == 0 ? crx - gap - (r.x + px) : r.x + r.w - px - (crx + cwid + gap);
+	nw = min(UI_TextWidth(nt, name), room);
+	ny = cy - UI_CapHeight(nt) / 2 - (d->seed ? UI_CapHeight(sd) : 0);
+	Sc_Crest(Rect(crx, cy - ch / 2, cwid, ch), m, s, glow);
+	if (s == 0) {
+		UI_TextFit(crx - gap - nw, ny, nt, room, name);
+		if (d->seed) UI_TextBox(Rect(crx - gap - WP(200), ny + UI_CapHeight(nt) + UI_CapHeight(sd) * 1.4f, WP(200), 0), sd, HA_RIGHT, VA_TOP, va("SEED %d", d->seed));
+	}
+	else {
+		UI_TextFit(crx + cwid + gap, ny, nt, room, name);
+		if (d->seed) UI_TextAt(crx + cwid + gap, ny + UI_CapHeight(nt) + UI_CapHeight(sd) * 1.4f, sd, va("SEED %d", d->seed));
+	}
+}
+
+// What a game is: a tournament's name or the mode's practice; then its stage or format.
 static const char *Sc_What(const qwl_up_t *m)
 {
 	return m->kind == QWL_UP_PRAC ? va("%s PRACTICE", UI_Upper(m->mode[0] ? m->mode : "4on4")) : m->event[0] ? m->event : "TOURNAMENT";
@@ -84,9 +144,53 @@ static const char *Sc_Detail(const qwl_up_t *m)
 	return "";
 }
 
+// The fine print: stage or format, then the casters if any, else the region.
+static const char *Sc_Fine(const qwl_up_t *m)
+{
+	static char buf[192];
+	const char *det = Sc_Detail(m), *region = m->casters[0] ? "" : m->region;
+	snprintf(buf, sizeof(buf), "%s%s%s", det, det[0] && region[0] ? "  -  " : "", UI_Upper(region));
+	if (m->casters[0]) strlcat(buf, va("%sCAST BY %s", buf[0] ? "  -  " : "", UI_Upper(m->casters)), sizeof(buf));
+	return buf;
+}
+
+// The kicker over a game: a tournament's name in gold behind its trophy, else the practice in the accent.
+static void Sc_Kicker(float cx, float y, float w, const qwl_up_t *m, float px)
+{
+	qwl_text_t t = TLabel(px, m->kind == QWL_UP_PRAC ? COL_ACCENT_HOT : COL_GOLD);
+	const char *what = Sc_What(m);
+	float tw, ic = px * 1.2f;
+	t.track = 0.3f;
+	tw = min(UI_TextWidth(t, what), w);
+	if (m->kind == QWL_UP_PRAC) { UI_TextFit(cx - tw / 2, y, t, w, what); return; }
+	UI_PicTint(Rect(cx - (tw + ic + px * 0.6f) / 2, y + UI_CapHeight(t) / 2 - ic / 2, ic, ic), "icon-tournaments", COL_GOLD, 1.0f);
+	UI_TextFit(cx - (tw + ic + px * 0.6f) / 2 + ic + px * 0.6f, y, t, w - ic, what);
+}
+
 static qbool Sc_Shown(const qwl_up_t *m)
 {
 	return sc_kind == 0 || (sc_kind == 1 ? m->kind != QWL_UP_PRAC : m->kind == QWL_UP_PRAC);
+}
+
+// A game's place on the strip: days from today (anything before today is
+// today's — played or overdue), the far ones LATER.
+static int Sc_DayOf(double when)
+{
+	time_t now = time(NULL), w = (time_t)when;
+	struct tm a = *localtime(&now), b = *localtime(&w);
+	a.tm_hour = b.tm_hour = 12;   // noon to noon: a daylight-saving hour can't tip it
+	a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0;
+	a.tm_isdst = b.tm_isdst = -1;
+	return bound(0, (int)floor(difftime(mktime(&b), mktime(&a)) / 86400 + 0.5), SC_DAYS - 1);
+}
+
+// Noon on the day `i` days from today.
+static time_t Sc_DayNoon(int i)
+{
+	time_t now = time(NULL);
+	struct tm a = *localtime(&now);
+	a.tm_mday += i; a.tm_hour = 12; a.tm_min = a.tm_sec = 0; a.tm_isdst = -1;
+	return mktime(&a);
 }
 
 // ---------------------------------------------------------------------------
@@ -94,156 +198,151 @@ static qbool Sc_Shown(const qwl_up_t *m)
 
 static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 {
-	float cx = r.x + r.w / 2, cy = r.y + r.h / 2, fw = r.w * 0.55f, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
-	qbool live = m->status == QWL_UP_LIVE;
+	qbool live = m->status == QWL_UP_LIVE, tourn = m->kind != QWL_UP_PRAC;
+	float pw, cx, k = UI_HoverK(HIT_SC_HERO), pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
 	int s;
 	r = ROffset(r, 0, WP(12) * (1 - e));
+	pw = r.w / 2 - WP(200); cx = r.x + r.w / 2;
 	UI_Region(HIT_SC_HERO, r);
 
-	// the ground: dark (a tournament game: the stage behind it, warm), each
-	// side's colour and honeycomb from its edge, fading in toward the clock
-	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
-	if (m->kind != QWL_UP_PRAC) {
-		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(14), 0.55f);
-		UI_NineSliceTint(r, WP(14), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.45f);
+	// the ground (a tournament game's: the stage, warm), the plates over it
+	UI_NineSlice(r, WP(16), "rr-surface-grad", 1.0f);
+	if (tourn) {
+		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(16), 0.8f);
+		UI_NineSliceTint(r, WP(16), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.4f);
 	}
 	UI_ClipBegin(RInset(r, 1));
-	UI_PicTint(Rect(r.x - WP(10), cy - fw / 2, fw, fw), "flank-plate", Up_Bright(m, 0), 0.5f);
-	UI_PicTint(Rect(r.x - WP(10), cy - fw / 2, fw, fw), "flank-hex", Up_Bright(m, 0), 0.6f);
-	UI_PicTint(Rect(r.x + r.w - fw + WP(10), cy - fw / 2, fw, fw), "flank-plate-r", Up_Bright(m, 1), 0.5f);
-	UI_PicTint(Rect(r.x + r.w - fw + WP(10), cy - fw / 2, fw, fw), "flank-hex-r", Up_Bright(m, 1), 0.6f);
-	UI_PicTint(Rect(cx - WP(260), r.y - WP(60), WP(520), r.h + WP(120)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.7f);
+	UI_PicTint(Rect(cx - WP(300), r.y - WP(40), WP(600), r.h + WP(80)), "glow-white", RGBA_TO_COLOR(0, 0, 0, 255), 0.6f);
+	if (tourn) UI_PicTint(Rect(cx - WP(260), r.y + r.h * 0.45f, WP(520), r.h), "glow-white", COL_GOLD, 0.22f);
 	UI_ClipEnd();
-	if (live) UI_NineSlice(r, WP(14), "rim-accent", 0.5f + 0.4f * pulse);
-	else if (m->kind != QWL_UP_PRAC) UI_NineSliceTint(r, WP(14), "rim-white", COL_GOLD, 0.6f);
-	else UI_NineSlice(r, WP(14), "rim-border", 0.9f);
+	for (s = 0; s < 2; s++) Sc_Plate(r, s, pw, WP(16), m, 0.5f * k);
+	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, WP(140), WP(34), 0.3f);
 
-	// the sides, facing in: the tile big, the name, the seed
-	for (s = 0; s < 2; s++) {
-		const qwl_up_side_t *d = &m->side[s];
-		qwl_text_t nt = THead(WP(30), COL_WHITE), sd = TLabel(WP(8.5f), QWL_RGB(0xffffff, 170));
-		float tw = WP(84), tx = s == 0 ? r.x + WP(60) : r.x + r.w - WP(60) - tw, room = r.w / 2 - WP(240) - tw;
-		nt.track = 0.04f; sd.track = 0.3f;
-		UI_PicTint(Rect(tx - tw * 0.6f, cy - tw * 1.1f, tw * 2.2f, tw * 2.2f), "glow-white", Up_Bright(m, s), 0.25f);
-		Sc_Tile(Rect(tx, cy - tw / 2, tw, tw), m, s, WP(24));
-		if (s == 0) {
-			UI_TextFit(tx + tw + WP(22), cy - UI_CapHeight(nt) / 2 - (d->seed ? WP(8) : 0), nt, room, d->name[0] ? d->name : "TBD");
-			if (d->seed) UI_TextAt(tx + tw + WP(22), cy + UI_CapHeight(nt) / 2 + WP(4), sd, va("SEED %d", d->seed));
+	// the middle: what it is, the countdown (or LIVE), its stage and date
+	{
+		qwl_text_t kk = TLabel(WP(11), live ? COL_ACCENT_HOT : COL_FG), big = THead(WP(64), COL_ACCENT_HOT), det = TLabel(WP(10), COL_FG_2);
+		float mw = r.w - 2 * pw - WP(40), y = r.y + WP(34);
+		kk.track = 0.5f; big.track = 0.06f; det.track = 0.25f;
+		UI_TextBox(Rect(cx - mw / 2, y, mw, 0), kk, HA_CENTER, VA_TOP, live ? "ON NOW" : "NEXT UP");
+		Sc_Kicker(cx, y + WP(24), mw, m, WP(12));
+		if (live) {
+			float lw = UI_TextWidth(big, "LIVE");
+			UI_PicTint(Rect(cx - WP(160), y + WP(40), WP(320), WP(120)), "glow-white", COL_ACCENT, 0.25f + 0.15f * pulse);
+			UI_Circle(cx - lw / 2 - WP(24), y + WP(66) + UI_CapHeight(big) / 2, WP(9), QWL_RGB(QWL_HEX_ACCENT, (int)(140 + 115 * pulse)));
+			UI_TextBox(Rect(cx - mw / 2, y + WP(66), mw, 0), big, HA_CENTER, VA_TOP, "LIVE");
 		}
-		else {
-			float nw = min(UI_TextWidth(nt, d->name[0] ? d->name : "TBD"), room);
-			UI_TextFit(tx - WP(22) - nw, cy - UI_CapHeight(nt) / 2 - (d->seed ? WP(8) : 0), nt, room, d->name[0] ? d->name : "TBD");
-			if (d->seed) UI_TextBox(Rect(tx - WP(22) - WP(200), cy + UI_CapHeight(nt) / 2 + WP(4), WP(200), 0), sd, HA_RIGHT, VA_TOP, va("SEED %d", d->seed));
-		}
+		else Draw_CountTiles(QWL_COUNT_SCHEDULE, cx, y + WP(54), m->when, WP(66), WP(76));
+		UI_TextBox(Rect(cx - mw / 2, y + WP(150), mw, 0), det, HA_CENTER, VA_TOP, Sc_Detail(m)[0] ? Sc_Detail(m) : UI_Upper(m->mode));
+		det.color = COL_FG_DIM;
+		UI_TextBox(Rect(cx - mw / 2, y + WP(170), mw, 0), det, HA_CENTER, VA_TOP,
+		           m->casters[0] ? va("%s  -  CAST BY %s", FmtDate(m->when, "%a %b %d  %H:%M"), UI_Upper(m->casters)) : FmtDate(m->when, "%A %B %d  %H:%M"));
 	}
 
-	// the clock between them
-	{
-		qwl_text_t k = TLabel(WP(9), live ? COL_ACCENT : COL_FG_2), big = THead(WP(46), COL_WHITE);
-		qwl_text_t what = TLabel(WP(9.5f), m->kind == QWL_UP_PRAC ? COL_ACCENT : COL_GOLD), det = TLabel(WP(8.5f), COL_FG_DIM);
-		const char *clock;
-		int left = (int)(m->when - (double)time(NULL));
-		k.track = 0.45f; big.track = 0.04f; what.track = 0.3f; det.track = 0.25f;
-		if (live) clock = "LIVE";
-		else if (left < 86400) clock = va("%02d:%02d:%02d", max(0, left) / 3600, (max(0, left) % 3600) / 60, max(0, left) % 60);
-		else clock = va("%dD %02dH", left / 86400, (left % 86400) / 3600);
-		UI_TextBox(Rect(cx - WP(200), r.y + WP(40), WP(400), 0), k, HA_CENTER, VA_TOP, live ? "ON NOW" : "NEXT UP");
-		if (live) {
-			big.color = COL_ACCENT;
-			UI_Circle(cx - UI_TextWidth(big, clock) / 2 - WP(18), r.y + WP(66) + UI_CapHeight(big) / 2, WP(6), QWL_RGB(QWL_HEX_ACCENT, (int)(140 + 115 * pulse)));
-		}
-		UI_TextBox(Rect(cx - WP(220), r.y + WP(66), WP(440), 0), big, HA_CENTER, VA_TOP, clock);
-		UI_TextBox(Rect(cx - WP(220), r.y + WP(66) + UI_CapHeight(big) + WP(22), WP(440), 0), what, HA_CENTER, VA_TOP, Sc_What(m));
-		UI_TextBox(Rect(cx - WP(220), r.y + WP(66) + UI_CapHeight(big) + WP(40), WP(440), 0), det, HA_CENTER, VA_TOP,
-		           va("%s%s%s", Sc_Detail(m), Sc_Detail(m)[0] ? "  -  " : "", FmtDate(m->when, "%a %b %d  %H:%M")));
-		if (m->casters[0]) UI_TextBox(Rect(cx - WP(220), r.y + r.h - WP(30), WP(440), 0), det, HA_CENTER, VA_TOP, va("CAST BY %s", UI_Upper(m->casters)));
+	if (live) UI_NineSlice(r, WP(16), "rim-accent", 0.5f + 0.4f * pulse);
+	else if (tourn) UI_NineSliceTint(r, WP(16), "rim-white", COL_GOLD, 0.55f + 0.3f * k);
+	else UI_NineSlice(r, WP(16), "rim-strong", 0.9f);
+}
+
+// ---------------------------------------------------------------------------
+// the week: a tile a day — its name, its date big, a pip a game
+
+static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool *live, float dt)
+{
+	float gap = WP(8), tw = (bar.w - gap * (SC_DAYS - 1)) / SC_DAYS;
+	qwl_rect_t g;
+	int i, j;
+	UI_Glide(&sc_day_glide, bar.x + sc_day * (tw + gap), tw, dt, 16.0f);
+	g = Rect(sc_day_glide.x, bar.y, sc_day_glide.w, bar.h);
+	for (i = 0; i < SC_DAYS; i++) {
+		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
+		UI_NineSlice(t, WP(10), "rr-surface-2", 1.0f);
+		UI_NineSlice(t, WP(10), "rr-surface-row-hot", 0.7f * UI_HoverK(HIT_SC_DAY0 + i));
+		UI_NineSlice(t, WP(10), "rim-border", 0.7f);
+		UI_Region(HIT_SC_DAY0 + i, t);
+	}
+	// the day picked: lit in the accent, a bar under it, gliding to the next one picked
+	UI_PicTint(Rect(g.x - g.w * 0.4f, g.y - g.h * 0.5f, g.w * 1.8f, g.h * 2), "glow-white", COL_ACCENT, 0.16f);
+	UI_NineSlice(g, WP(10), "rr-accent-dim", 1.0f);
+	UI_NineSlice(g, WP(10), "rim-accent", 0.85f);
+	UI_Pic(Rect(g.x + g.w / 2 - WP(50), g.y + g.h - WP(10), WP(100), WP(20)), "glow-line", 0.9f);
+	UI_Fill(Rect(g.x + WP(14), g.y + g.h - 3, g.w - WP(28), 3), COL_ACCENT);
+	for (i = 0; i < SC_DAYS; i++) {
+		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
+		qbool sel = i == sc_day, hot = UI_Hover() == HIT_SC_DAY0 + i;
+		time_t d = Sc_DayNoon(i);
+		qwl_text_t lb = TLabel(WP(10), sel ? COL_ACCENT_HOT : i == 0 ? COL_WHITE : n[i] ? COL_FG_2 : COL_FG_FAINT);
+		qwl_text_t dn = THead(WP(30), sel || hot ? COL_WHITE : n[i] ? COL_FG : COL_FG_FAINT);
+		char wd[8], dd[8];
+		float pr = WP(3.5f), pg = WP(12), px;
+		int np = min(n[i], 5);
+		strftime(wd, sizeof(wd), "%a", localtime(&d));
+		strftime(dd, sizeof(dd), "%d", localtime(&d));
+		lb.track = 0.3f; dn.track = 0.02f;
+		UI_TextBox(Rect(t.x, t.y + WP(14), t.w, 0), lb, HA_CENTER, VA_TOP, i == 0 ? "TODAY" : i == SC_DAYS - 1 ? "LATER" : UI_Upper(wd));
+		UI_TextBox(Rect(t.x, t.y + WP(30), t.w, 0), dn, HA_CENTER, VA_TOP, va(i == SC_DAYS - 1 ? "%d+" : "%d", atoi(dd)));
+		// a pip a game (up to five): gold for a tournament day's, breathing green for one on now
+		px = t.x + t.w / 2 - (np - 1) * pg / 2;
+		for (j = 0; j < np; j++)
+			UI_Circle(px + j * pg, t.y + t.h - WP(16), pr, live[i] && j == 0 ? UI_LivePulse() : gold[i] && j == 0 ? COL_GOLD : sel ? COL_ACCENT_HOT : COL_FG_DIM);
 	}
 }
 
 // ---------------------------------------------------------------------------
-// a game, as a card
+// a game, as a matchup card
 
-static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
+static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 {
-	int id = HIT_SC_ROW0 + slot;
+	int id = HIT_SC_ROW0 + slot, s;
 	qbool tourn = m->kind != QWL_UP_PRAC, live = m->status == QWL_UP_LIVE, played = m->status == QWL_UP_PLAYED;
-	float kh = UI_HoverK(id), cy = r.y + r.h / 2, lw = tourn ? WP(214) : WP(150);   // the left block: the stage's art for a tournament game
-	float cx = r.x + lw + WP(10) + (r.w - lw - WP(10) - WP(320)) / 2, tx = r.x + WP(24);
+	float kh = UI_HoverK(id), cx = r.x + r.w / 2, pw = r.w / 2 - WP(160), mw = WP(270), pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
 	float o = PushAlpha(played ? 0.55f : 1.0f);
 	UI_Region(id, r);
 
+	// the ground: dark; a tournament game's, the stage, warm, showing between the plates
 	UI_NineSlice(r, WP(12), "rr-surface-2", 1.0f);
-	UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
-	if (live) UI_WashLeft(r, WP(12), COL_ACCENT, 0.12f, r.w * 0.5f);
-	else if (tourn) UI_WashLeft(r, WP(12), COL_GOLD, 0.07f + 0.04f * kh, r.w * 0.6f);   // a tournament game: warmer
-
-	// a tournament game: a window onto the stage on the left, warm, its time on it
 	if (tourn) {
-		qwl_rect_t art = Rect(r.x + WP(6), r.y + WP(6), lw - WP(6), r.h - WP(12));
-		UI_PicRounded(art, "tourn/stage-color", 1920.0f / 860.0f, WP(8), 1.0f);
-		UI_NineSliceTint(art, WP(8), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.38f);
-		UI_ClipBegin(art);
-		UI_PicTint(Rect(art.x - art.w * 0.2f, art.y + art.h * 0.3f, art.w * 1.4f, art.h * 1.2f), "glow-white", COL_GOLD, 0.22f + 0.1f * kh);
-		UI_ClipEnd();
-		UI_NineSliceTint(art, WP(8), "rim-white", COL_GOLD, 0.45f);
-		tx = art.x + WP(18);
-	}
-
-	// when: the kickoff big, the countdown (or LIVE / PLAYED) under it
-	{
-		qwl_text_t tm = THead(WP(24), COL_WHITE), un = TLabel(WP(8.5f), live ? COL_ACCENT : tourn ? COL_GOLD : COL_FG_DIM);
-		un.track = 0.25f; tm.track = 0.04f;
-		UI_TextAt(tx, cy - UI_CapHeight(tm) + WP(2), tm, FmtDate(m->when, "%H:%M"));
-		if (live) {
-			qwl_rect_t b = Rect(tx, cy + WP(8), UI_TextWidth(TLabel(WP(8), 0), "LIVE") + WP(24), WP(17));
-			UI_NineSlice(b, WP(4), "rr-accent", 1.0f);
-			UI_Circle(b.x + WP(8), b.y + b.h / 2, WP(3), QWL_RGB(0xffffff, (int)(140 + 115 * (0.5f + 0.5f * sin(curtime * 4)))));
-			UI_TextBox(Rect(b.x + WP(15), b.y, b.w - WP(15), b.h), TLabel(WP(8), COL_WHITE), HA_LEFT, VA_MIDDLE, "LIVE");
-		}
-		else UI_TextAt(tx, cy + WP(10), un, played ? "PLAYED" : Up_Until(m->when));
-		if (!tourn) UI_Fill(Rect(r.x + lw, r.y + WP(14), 1, r.h - WP(28)), COL_RULE_FAINT);
-	}
-
-	// the sides, facing off across VS, each lit in its colour
-	{
-		qwl_text_t nt = THead(WP(18), COL_WHITE), vs = TLabel(WP(10), COL_FG_FAINT);
-		float tile = WP(38), room = cx - WP(40) - tile - WP(14) - (r.x + lw + WP(20)), nw;
-		const qwl_up_side_t *a = &m->side[0], *b = &m->side[1];
-		nt.track = 0.04f; vs.track = 0.3f;
+		UI_PicRounded(r, "tourn/stage-color", 1920.0f / 860.0f, WP(12), 0.75f);
+		UI_NineSliceTint(r, WP(12), "rr-white", RGBA_TO_COLOR(8, 6, 4, 255), 0.45f);
 		UI_ClipBegin(RInset(r, 1));
-		UI_PicTint(Rect(cx - WP(40) - tile - WP(180), cy - WP(60), WP(240), WP(120)), "glow-white", Up_Bright(m, 0), 0.12f + 0.06f * kh);
-		UI_PicTint(Rect(cx + WP(40) + tile - WP(60), cy - WP(60), WP(240), WP(120)), "glow-white", Up_Bright(m, 1), 0.12f + 0.06f * kh);
+		UI_PicTint(Rect(cx - WP(220), r.y + r.h * 0.35f, WP(440), r.h * 1.3f), "glow-white", COL_GOLD, 0.2f + 0.1f * kh);
 		UI_ClipEnd();
-		Sc_Tile(Rect(cx - WP(40) - tile, cy - tile / 2, tile, tile), m, 0, WP(12));
-		nw = min(UI_TextWidth(nt, a->name[0] ? a->name : "TBD"), room);
-		UI_TextFit(cx - WP(40) - tile - WP(14) - nw, cy - UI_CapHeight(nt) / 2, nt, room, a->name[0] ? a->name : "TBD");
-		UI_TextBox(Rect(cx - WP(30), cy - WP(10), WP(60), WP(20)), vs, HA_CENTER, VA_MIDDLE, "VS");
-		Sc_Tile(Rect(cx + WP(40), cy - tile / 2, tile, tile), m, 1, WP(12));
-		UI_TextFit(cx + WP(40) + tile + WP(14), cy - UI_CapHeight(nt) / 2, nt, room, b->name[0] ? b->name : "TBD");
 	}
+	else UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * kh);
+	for (s = 0; s < 2; s++) Sc_Plate(r, s, pw, WP(12), m, kh);
+	for (s = 0; s < 2; s++) Sc_Side(r, s, pw, m, r.h * 0.7f, WP(24), 0.12f + 0.12f * kh);
 
-	// what it is, and who's casting it
+	// the middle: what it is, the kickoff big, how long until (or LIVE / PLAYED), the fine print
 	{
-		qwl_text_t wt = TLabel(WP(9), m->kind == QWL_UP_PRAC ? COL_ACCENT : COL_GOLD), dt = TLabel(WP(8), COL_FG_DIM);
-		float rx = r.x + r.w - WP(24), w = WP(290);
-		wt.track = 0.25f; dt.track = 0.22f;
-		UI_Fill(Rect(rx - w - WP(16), r.y + WP(14), 1, r.h - WP(28)), tourn ? QWL_RGB(QWL_HEX_WARN, 60) : COL_RULE_FAINT);
-		if (tourn) {
-			UI_PicTint(Rect(rx - w, cy - WP(19), WP(11), WP(11)), "icon-tournaments", COL_GOLD, 1.0f);
-			UI_TextFit(rx - w + WP(16), cy - WP(18), wt, w - WP(16), Sc_What(m));
+		qwl_text_t tm = THead(WP(34), played ? COL_FG_2 : COL_WHITE), un = TLabel(WP(10), tourn ? COL_GOLD : COL_FG);
+		qwl_text_t fn = TLabel(WP(8.5f), COL_FG_DIM);
+		float y = r.y + WP(16);
+		tm.track = 0.04f; un.track = 0.3f; fn.track = 0.22f;
+		Sc_Kicker(cx, y, mw, m, WP(10));
+		UI_TextBox(Rect(cx - mw / 2, y + WP(20), mw, 0), tm, HA_CENTER, VA_TOP, FmtDate(m->when, "%H:%M"));
+		if (live) {
+			float lw = UI_TextWidth(TLabel(WP(9), 0), "LIVE") + WP(28);
+			qwl_rect_t b = Rect(cx - lw / 2, y + WP(52), lw, WP(18));
+			UI_NineSlice(b, WP(4), "rr-accent", 1.0f);
+			UI_Circle(b.x + WP(9), b.y + b.h / 2, WP(3), QWL_RGB(0xffffff, (int)(140 + 115 * pulse)));
+			UI_TextBox(Rect(b.x + WP(16), b.y, b.w - WP(16), b.h), TLabel(WP(9), COL_WHITE), HA_LEFT, VA_MIDDLE, "LIVE");
 		}
-		else UI_TextFit(rx - w, cy - WP(18), wt, w, Sc_What(m));
-		UI_TextFit(rx - w, cy - WP(3), dt, w, va("%s%s%s", Sc_Detail(m), m->region[0] ? "  -  " : "", UI_Upper(m->region)));
-		if (m->casters[0]) UI_TextFit(rx - w, cy + WP(12), dt, w, va("CAST BY %s", UI_Upper(m->casters)));
+		else {
+			const char *st = played ? "PLAYED" : later ? UI_Upper(FmtDate(m->when, "%a %b %d")) : Up_Until(m->when);
+			if (m->when < (double)Sc_DayNoon(0) - 12 * 3600) st = va("%s  -  %s", st, UI_Upper(FmtDate(m->when, "%a %b %d")));   // left over from an earlier day
+			UI_TextBox(Rect(cx - mw / 2, y + WP(56), mw, 0), un, HA_CENTER, VA_TOP, st);
+		}
+		if (Sc_Fine(m)[0]) {
+			float fw = min(UI_TextWidth(fn, Sc_Fine(m)), mw + WP(40));
+			UI_TextFit(cx - fw / 2, y + WP(78), fn, mw + WP(40), Sc_Fine(m));
+		}
 	}
 
-	// the frame: live in the accent; a tournament game in gold, a gold line
+	// the frame: live in the accent; a tournament game in gold, a gold light
 	// along its top; else the border, the accent under the pointer
-	if (live) UI_NineSlice(r, WP(12), "rim-accent", 0.6f);
+	if (live) UI_NineSlice(r, WP(12), "rim-accent", 0.5f + 0.4f * pulse);
 	else if (tourn) {
-		UI_NineSliceTint(r, WP(12), "rim-white", COL_GOLD, 0.35f + 0.35f * kh);
-		UI_Pic(Rect(r.x + WP(30), r.y, r.w - WP(60), 1), "line-fade", 0.0f);
-		UI_PicTint(Rect(r.x + lw, r.y - WP(4), r.w - lw - WP(30), WP(8)), "glow-line", COL_GOLD, 0.35f + 0.25f * kh);
+		UI_NineSliceTint(r, WP(12), "rim-white", COL_GOLD, 0.4f + 0.4f * kh);
+		UI_PicTint(Rect(cx - WP(200), r.y - WP(4), WP(400), WP(8)), "glow-line", COL_GOLD, 0.45f + 0.3f * kh);
 	}
 	else {
 		UI_NineSlice(r, WP(12), "rim-border", 0.8f * (1 - kh));
@@ -255,39 +354,52 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 // ---------------------------------------------------------------------------
 // examples (qwl_mock_schedule): every kind and state at once, after the web's mock
 
-static void Sc_MockSide(qwl_up_side_t *s, const char *name, const char *tag, int top, int seed)
+static void Sc_MockSide(qwl_up_side_t *s, const char *name, const char *tag, int top, int bottom, int seed)
 {
 	strlcpy(s->name, name, sizeof(s->name));
 	strlcpy(s->tag, tag, sizeof(s->tag));
 	s->topcolor = top;
+	s->bottomcolor = bottom;
 	s->seed = seed;
 }
+
+#define SC_MOCK_N 8
 
 static int Sc_Mock(qwl_up_t *out, int cap)
 {
 	double now = (double)time(NULL);
 	qwl_up_t *m;
-	if (cap < 5) return 0;
-	memset(out, 0, 5 * sizeof(*out));
+	if (cap < SC_MOCK_N) return 0;
+	memset(out, 0, SC_MOCK_N * sizeof(*out));
 	m = &out[0];   // on now: the top two seeds
 	m->kind = QWL_UP_OFFICIAL; m->status = QWL_UP_LIVE; m->when = now - 1200; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "DIVISION 1 - GROUP - ROUND 3", 48); strlcpy(m->casters, "Milton", 64);
-	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 1); Sc_MockSide(&m->side[1], "Hell Xpress", "HX", 13, 2);
+	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Hell Xpress", "HX", 13, 12, 2);
 	m = &out[1];   // a practice this evening
 	m->kind = QWL_UP_PRAC; m->when = now + 2 * 3600 + 14 * 60; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
-	Sc_MockSide(&m->side[0], "KOFF", "koff", 12, 0); Sc_MockSide(&m->side[1], "Suddendeath", "sd", 3, 0);
+	Sc_MockSide(&m->side[0], "KOFF", "koff", 12, 4, 0); Sc_MockSide(&m->side[1], "Suddendeath", "sd", 3, 3, 0);
 	m = &out[2];   // a semifinal tomorrow
 	m->kind = QWL_UP_OFFICIAL; m->when = now + 26 * 3600; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - SEMIFINAL", 48); strlcpy(m->casters, "Reppie, bps", 64);
-	Sc_MockSide(&m->side[0], "Slackers", "sr", 4, 3); Sc_MockSide(&m->side[1], "Ving", "ving", 11, 6);
-	m = &out[3];   // a duel later in the week
+	Sc_MockSide(&m->side[0], "Slackers", "sr", 4, 4, 3); Sc_MockSide(&m->side[1], "Ving", "ving", 11, 2, 6);
+	m = &out[3];   // a practice the same night
+	m->kind = QWL_UP_PRAC; m->when = now + 28 * 3600; strlcpy(m->mode, "2on2", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
+	Sc_MockSide(&m->side[0], "Deathbound", "db", 0, 13, 0); Sc_MockSide(&m->side[1], "The Cleaners", "tc", 7, 7, 0);
+	m = &out[4];   // a duel later in the week
 	m->kind = QWL_UP_OFFICIAL; m->when = now + 3 * 86400 + 5 * 3600; strlcpy(m->mode, "1on1", 16); strlcpy(m->region, "eu", 8);
 	strlcpy(m->event, "DUEL MASTERS WEEKLY", 64); strlcpy(m->stage, "PLAYOFFS - ROUND 2", 48);
-	Sc_MockSide(&m->side[0], "Milton", "", -1, 4); Sc_MockSide(&m->side[1], "ParadokS", "", -1, 5);
-	m = &out[4];   // played earlier today
+	Sc_MockSide(&m->side[0], "Milton", "", -1, -1, 4); Sc_MockSide(&m->side[1], "ParadokS", "", -1, -1, 5);
+	m = &out[5];   // the final at the weekend
+	m->kind = QWL_UP_OFFICIAL; m->when = now + 5 * 86400 + 2 * 3600; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "eu", 8);
+	strlcpy(m->event, "QWLEAGUE SEASON 2", 64); strlcpy(m->stage, "PLAYOFFS - GRAND FINAL", 48); strlcpy(m->casters, "Reppie, Milton", 64);
+	Sc_MockSide(&m->side[0], "Black Book", "Book", 4, 0, 1); Sc_MockSide(&m->side[1], "Slackers", "sr", 12, 4, 3);
+	m = &out[6];   // booked further out
+	m->kind = QWL_UP_PRAC; m->when = now + 10 * 86400; strlcpy(m->mode, "4on4", 16); strlcpy(m->region, "na", 8); m->bestof = 5;
+	Sc_MockSide(&m->side[0], "Fragomatic", "fm", 2, 12, 0); Sc_MockSide(&m->side[1], "Rage", "rage", 13, 4, 0);
+	m = &out[7];   // played earlier today
 	m->kind = QWL_UP_PRAC; m->status = QWL_UP_PLAYED; m->when = now - 3 * 3600; strlcpy(m->mode, "2on2", 16); strlcpy(m->region, "eu", 8); m->bestof = 3;
-	Sc_MockSide(&m->side[0], "Gubbgrottan", "gg", 2, 0); Sc_MockSide(&m->side[1], "Zero Day", "0day", 0, 0);
-	return 5;
+	Sc_MockSide(&m->side[0], "Gubbgrottan", "gg", 2, 2, 0); Sc_MockSide(&m->side[1], "Zero Day", "0day", 0, 4, 0);
+	return SC_MOCK_N;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,20 +415,8 @@ static float Sc_ChipsW(void)
 	return w;
 }
 
-// "TODAY", "TOMORROW", else the weekday.
-static const char *Sc_DayLabel(double when)
-{
-	time_t now = time(NULL), tom = now + 86400;
-	char today[16], tomorrow[16];
-	strftime(today, sizeof(today), "%Y%m%d", localtime(&now));
-	strftime(tomorrow, sizeof(tomorrow), "%Y%m%d", localtime(&tom));
-	if (!strcmp(FmtDate(when, "%Y%m%d"), today)) return "TODAY";
-	if (!strcmp(FmtDate(when, "%Y%m%d"), tomorrow)) return "TOMORROW";
-	return FmtDate(when, "%A");
-}
-
-// The schedule as the page shows it: what came back, the examples on top
-// when they're on, soonest first. Returns how many (and the API's state).
+// The schedule as the page shows it: what came back, the examples in when
+// they're on, soonest first. Returns how many (and the API's state).
 static int Sc_Assemble(qwl_upcoming_t *out)
 {
 	static qwl_upcoming_t snap;
@@ -350,13 +450,23 @@ int Up_Ahead(qwl_up_t *out, int cap)
 	return n;
 }
 
+static void Sc_PickDay(int day)
+{
+	day = bound(0, day, SC_DAYS - 1);
+	sc_picked = true;
+	if (day == sc_day) return;
+	sc_day = day;
+	sc_t0 = curtime;
+	S_LocalSound("misc/menu1.wav");
+}
+
 static void Draw_Schedule(float dt)
 {
 	static qwl_upcoming_t shown;
 	qwl_upcoming_t *U = &shown;
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
-	int i, hero = -1, slot = 0;
-	char day[16] = "";
+	int i, hero = -1, slot = 0, n[SC_DAYS] = { 0 };
+	qbool gold[SC_DAYS] = { false }, live[SC_DAYS] = { false };
 
 	Sc_Assemble(U);
 	UI_ScrollStep(&sc_scroll, dt);
@@ -369,11 +479,10 @@ static void Draw_Schedule(float dt)
 		k.track = 0.45f;
 		UI_TextAt(x0, y0 + WP(8), k, "COMING UP");
 		UI_TextAt(x0, y0 + WP(26) + WP(10) * (1 - e), t, "SCHEDULED GAMES");
-		UI_TextAt(x0, y0 + WP(78), TBody(WP(13), COL_FG_DIM), "Every tournament game and clan practice ahead, soonest first.");
-		UI_Chips(x0 + w - Sc_ChipsW(), y0 + WP(40), WP(34), WP(11.5f), sc_kinds, 3, sc_kind, HIT_SC_KIND0, 0, &sc_kind_glide, dt);
+		UI_Chips(x0 + w - Sc_ChipsW(), y0 + WP(30), WP(34), WP(11.5f), sc_kinds, 3, sc_kind, HIT_SC_KIND0, 0, &sc_kind_glide, dt);
 	}
 	PopAlpha(old);
-	y = y0 + WP(120);
+	y = y0 + WP(92);
 
 	if (U->state != QWL_LADDER_READY && !U->count) {
 		qwl_text_t t = TLabel(WP(11), U->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
@@ -383,52 +492,68 @@ static void Draw_Schedule(float dt)
 		return;
 	}
 
+	// the week's tally; until a day's picked, the first with anything on
+	for (i = 0; i < U->count; i++) {
+		const qwl_up_t *m = &U->items[i];
+		int d = Sc_DayOf(m->when);
+		if (!Sc_Shown(m)) continue;
+		n[d]++;
+		gold[d] |= m->kind != QWL_UP_PRAC;
+		live[d] |= m->status == QWL_UP_LIVE;
+	}
+	if (!sc_picked) for (sc_day = 0; sc_day < SC_DAYS - 1 && !n[sc_day]; sc_day++) {}
+	if (!n[sc_day] && !sc_picked) sc_day = 0;
+
 	// the next game ahead (or on now): the banner
 	// (on now first; else the soonest still ahead — a game the server still
-	// calls upcoming though its kickoff is long gone stays in the list)
+	// calls upcoming though its kickoff is long gone stays on its day)
 	for (i = 0; i < U->count && hero < 0; i++) if (Sc_Shown(&U->items[i]) && U->items[i].status == QWL_UP_LIVE) hero = i;
 	for (i = 0; i < U->count && hero < 0; i++)
 		if (Sc_Shown(&U->items[i]) && U->items[i].status == QWL_UP_AHEAD && U->items[i].when > (double)time(NULL) - 60) hero = i;
 	if (hero >= 0) {
 		Sc_Hero(Rect(x0, y, w, SC_HERO_H), &U->items[hero], HeaderIn(1, 0, 0.7f));
-		y += SC_HERO_H + WP(30);
-	}
-	else {
-		qwl_text_t h = THead(WP(24), COL_FG_2);
-		UI_TextBox(Rect(x0, y + WP(40), w, 0), h, HA_CENTER, VA_TOP, "NOTHING ON THE SCHEDULE");
-		UI_TextBox(Rect(x0, y + WP(40) + UI_CapHeight(h) + WP(14), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
-		           "Tournament games and clan practices land here as they're booked.");
-		y += WP(140);
+		y += SC_HERO_H + WP(28);
 	}
 
-	// the rest, day by day
+	// the week, and the day picked on it
+	e = HeaderIn(2, 0, 0.6f); old = PushAlpha(e);
+	Sc_Week(Rect(x0, y + WP(10) * (1 - e), w, SC_WEEK_H), n, gold, live, dt);
+	PopAlpha(old);
+	y += SC_WEEK_H + WP(34);
+	{
+		time_t d = Sc_DayNoon(sc_day);
+		qwl_text_t dl = THead(WP(26), COL_WHITE), dd = TLabel(WP(10), COL_FG_DIM);
+		float tx;
+		dl.track = 0.05f; dd.track = 0.28f;
+		tx = x0 + UI_TextAt(x0, y, dl, sc_day == 0 ? "TODAY" : sc_day == 1 ? "TOMORROW" : sc_day == SC_DAYS - 1 ? "LATER" : FmtDate((double)d, "%A")) + WP(16);
+		tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd,
+		                sc_day == SC_DAYS - 1 ? va("FROM %s", UI_Upper(FmtDate((double)d, "%B %d"))) : UI_Upper(FmtDate((double)d, "%B %d"))) + WP(16);
+		tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), TLabel(WP(10), n[sc_day] ? COL_ACCENT_HOT : COL_FG_FAINT),
+		                n[sc_day] == 1 ? "1 GAME" : va("%d GAMES", n[sc_day])) + WP(20);
+		UI_Pic(Rect(tx, y + UI_CapHeight(dl) / 2, x0 + w - tx, 1), "line-fade", 0.45f);
+		y += UI_CapHeight(dl) + WP(22);
+	}
+
+	// its games, a matchup card each
 	for (i = 0; i < U->count; i++) {
 		const qwl_up_t *m = &U->items[i];
 		float ce;
-		if (!Sc_Shown(m) || i == hero) continue;
+		if (!Sc_Shown(m) || Sc_DayOf(m->when) != sc_day) continue;
 		ce = Stagger(ViewClock(sc_t0), min(slot, 10) + 2, 0.05f, 0.55f);
-		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
-			qwl_text_t dl = THead(WP(24), COL_WHITE), dd = TLabel(WP(9.5f), COL_FG_DIM);
-			const char *label = Sc_DayLabel(m->when);
-			float tx;
-			if (day[0]) y += WP(14);   // a breath before each new day
-			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
-			dl.track = 0.06f; dd.track = 0.25f;
-			if (strcmp(label, "TODAY")) dl.color = COL_FG;
+		if (y + SC_CARD_H > BAR_H && y < CH) {
 			old = PushAlpha(ce);
-			tx = x0 + UI_TextAt(x0, y, dl, label) + WP(16);
-			tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, FmtDate(m->when, "%B %d")) + WP(20);
-			UI_Pic(Rect(tx, y + UI_CapHeight(dl) / 2, x0 + w - tx, 1), "line-fade", 0.45f);
-			PopAlpha(old);
-			y += UI_CapHeight(dl) + WP(18);
-		}
-		if (y + SC_ROW_H > BAR_H && y < CH) {
-			old = PushAlpha(ce);
-			Sc_Row(Rect(x0, y + WP(10) * (1 - ce), w, SC_ROW_H), m, slot);
+			Sc_Card(Rect(x0, y + WP(10) * (1 - ce), w, SC_CARD_H), m, slot, sc_day == SC_DAYS - 1);
 			PopAlpha(old);
 		}
 		slot++;
-		y += SC_ROW_H + WP(10);
+		y += SC_CARD_H + WP(12);
+	}
+	if (!slot) {
+		qwl_text_t h = THead(WP(22), COL_FG_2);
+		UI_TextBox(Rect(x0, y + WP(30), w, 0), h, HA_CENTER, VA_TOP, sc_day == SC_DAYS - 1 ? "NOTHING BOOKED FURTHER OUT" : "NOTHING ON THIS DAY");
+		UI_TextBox(Rect(x0, y + WP(30) + UI_CapHeight(h) + WP(14), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
+		           "Tournament games and clan practices land here as they're booked.");
+		y += WP(120);
 	}
 	sc_scroll.max = max(0.0f, y + sc_scroll.pos + WP(20) - PAGE_BOTTOM);
 	Draw_ScrollShade(&sc_scroll, 0, CW);
@@ -445,22 +570,29 @@ static qbool Schedule_Click(int id)
 	if (id >= HIT_SC_KIND0 && id <= HIT_SC_KIND2) {
 		if (sc_kind != id - HIT_SC_KIND0) {
 			sc_kind = id - HIT_SC_KIND0;
+			sc_picked = false;   // the strip goes back to the first day with any of this kind
 			sc_t0 = curtime;
 			UI_ScrollReset(&sc_scroll);
 			S_LocalSound("misc/menu1.wav");
 		}
 	}
-	else if (id == HIT_SC_HERO || (id >= HIT_SC_ROW0 && id <= HIT_SC_ROW_LAST)) { /* the cards say; they don't open anything yet */ }
+	else if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
+	else if (id == HIT_SC_HERO) {   // the banner's game: its day
+		static qwl_upcoming_t U;
+		qwl_up_t next;
+		Sc_Assemble(&U);
+		if (Up_Ahead(&next, 1)) Sc_PickDay(Sc_DayOf(next.when));
+	}
+	else if (id >= HIT_SC_ROW0 && id <= HIT_SC_ROW_LAST) { /* the cards say; they don't open anything yet */ }
 	else return false;
 	return true;
 }
 
+// Left / right: the day before / after on the strip.
 static qbool Schedule_Key(int key, wchar unichar)
 {
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
-		sc_kind = (sc_kind + (key == K_RIGHTARROW ? 1 : 2)) % 3;
-		sc_t0 = curtime;
-		UI_ScrollReset(&sc_scroll);
+		Sc_PickDay(sc_day + (key == K_RIGHTARROW ? 1 : -1));
 		return true;
 	}
 	return false;
@@ -472,17 +604,20 @@ static void Schedule_Prefetch(void)
 	QWL_API_Upcoming(&u);
 }
 
-// qwl_mock_schedule [0|1]: example games atop the schedule
+// qwl_mock_schedule [0|1]: example games in the schedule; qwl_schedule_day <n>: the day on the strip
 static qbool Schedule_Command(const char *name)
 {
-	if (strcmp(name, "qwl_mock_schedule")) return false;
-	sc_mock = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !sc_mock;
+	if (!strcmp(name, "qwl_schedule_day")) Sc_PickDay(atoi(Cmd_Argv(1)));
+	else if (!strcmp(name, "qwl_mock_schedule")) sc_mock = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !sc_mock;
+	else return false;
 	return true;
 }
 
 static void Schedule_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, sc_kind);
+	PERSIST(p, sc_day);
+	PERSIST(p, sc_picked);
 	PERSIST(p, sc_mock);
 }
 
