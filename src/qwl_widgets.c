@@ -74,40 +74,69 @@ static unsigned MixHex(unsigned a, unsigned b, float t)
 	return out;
 }
 
-// A nav item's cell (region `id`), `k` its hover weight: a soft wash of the
-// accent under the pointer; the open one filled stronger, an accent border
-// along its foot. Just pressed, it turns: solid white, through the hot
-// accent, into its fill — quick but seen (0.45 s), eased out.
-void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
+// r filled with c at a, its left corners rounded by rl and its right by rr
+// (0: square) — the rounded part a plate (a clip only cuts square).
+static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
 {
-	float u = id == flash_id ? bound(0.0f, (float)(curtime - flash_t) / 0.45f, 1.0f) : 1;
-	if (on) {
-		UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, 77));
-		UI_Fill(Rect(cell.x, cell.y + cell.h - 3, cell.w, 3), COL_ACCENT);
+	float x0 = r.x + rl, x1 = r.x + r.w - rr;
+	if (rl > 0) {
+		UI_ClipBegin(Rect(r.x, r.y, rl, r.h));
+		UI_NineSliceTint(Rect(r.x, r.y, 2 * rl, r.h), rl, "rr-white", c, a);
+		UI_ClipEnd();
 	}
-	else if (k > 0.01f) UI_Fill(cell, QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
+	if (rr > 0) {
+		UI_ClipBegin(Rect(x1, r.y, rr, r.h));
+		UI_NineSliceTint(Rect(r.x + r.w - 2 * rr, r.y, 2 * rr, r.h), rr, "rr-white", c, a);
+		UI_ClipEnd();
+	}
+	UI_PicTint(Rect(x0, r.y, x1 - x0, r.h), "solid-white", c, a);
+}
+
+// A nav item's cell (region `id`), `k` its hover weight, its ends rounded by
+// rl / rr: a soft wash of the accent under the pointer; the open one filled
+// stronger, an accent border along its foot. Just pressed, it turns: solid
+// white, through the hot accent, into its fill (0.45 s, eased out), and its
+// border grows out from the middle to the full width (0.18 s).
+static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr)
+{
+	float since = id == flash_id ? (float)(curtime - flash_t) : 10;
+	float u = bound(0.0f, since / 0.45f, 1.0f);
+	if (on) {
+		float g = bound(0.0f, since / 0.18f, 1.0f), x0 = cell.x + rl * 0.7f, x1 = cell.x + cell.w - rr * 0.7f, bw;
+		g = 1 - (1 - g) * (1 - g) * (1 - g);
+		bw = (x1 - x0) * g;
+		Fill_Ends(cell, rl, rr, COL_ACCENT, 0.30f);
+		UI_Fill(Rect((x0 + x1) / 2 - bw / 2, cell.y + cell.h - 3, bw, 3), COL_ACCENT);
+	}
+	else if (k > 0.01f) Fill_Ends(cell, rl, rr, COL_ACCENT, 0.16f * k);
 	if (u < 1) {
 		float e = 1 - (1 - u) * (1 - u);   // eased out, gently
-		UI_Fill(cell, QWL_RGB(MixHex(0xffffff, QWL_HEX_ACCENT_HOT, min(1.0f, e * 1.6f)), (int)(255 * (1 - e))));
+		Fill_Ends(cell, rl, rr, QWL_RGB(MixHex(0xffffff, QWL_HEX_ACCENT_HOT, min(1.0f, e * 1.6f)), 255), 1 - e);
 	}
+}
+
+void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
+{
+	NavCell(cell, id, on, k, 0, 0);
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
 // place of a page title and a tab row): each tab a nav cell the band's
 // height, `pad` either side of its label; the band only as wide as they
-// are (bar gives its left, top and height). Returns where the tabs end.
+// are (bar gives its left, top and height), its corners rounded. Returns
+// where the tabs end.
 float UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0)
 {
 	qwl_text_t t = THead(px, COL_FG);
-	float x = bar.x, total = 0;
+	float x = bar.x, total = 0, rad = bar.h * 0.22f;
 	int i;
 	t.track = 0.06f;
 	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
-	UI_Fill(Rect(bar.x, bar.y, total, bar.h), COL_SURFACE);   // only as wide as its tabs
+	Fill_Ends(Rect(bar.x, bar.y, total, bar.h), rad, rad, COL_SURFACE, 1.0f);   // only as wide as its tabs, its corners rounded
 	for (i = 0; i < n; i++) {
 		float w = UI_TextWidth(t, labels[i]) + 2 * pad, k = UI_HoverK(id0 + i);
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
-		UI_NavCell(cell, id0 + i, i == sel, k);
+		NavCell(cell, id0 + i, i == sel, k, i == 0 ? rad : 0, i == n - 1 ? rad : 0);
 		t.color = i == sel || k > 0.5f ? COL_WHITE : COL_FG;
 		UI_TextBox(cell, t, HA_CENTER, VA_MIDDLE, labels[i]);
 		UI_Region(id0 + i, cell);
