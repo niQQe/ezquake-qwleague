@@ -1,10 +1,11 @@
 /*
 QWLeague screen — RECENT GAMES: every reported match, newest first, day by
-day, the full width of the screen. A match is a row: on the left its score
-bug (the two sides as bars in their colours, the score at their ends), then
-a "screenshot" per map played filling the rest — the map's art under an
-in-game style scoreboard. Tournament fixtures wear gold. Filtered by mode
-and region, a page at a time.
+day, as a gallery across the full width of the screen. A match is a tile:
+a "screenshot" of its deciding map (the map's art under an in-game style
+scoreboard) with a slanted banner across its foot, the two sides in their
+colours and the score between them. Under the pointer a series opens up
+map by map. Tournament fixtures wear gold. Filtered by mode and region, a
+page at a time.
 */
 
 #include "qwl_menu.h"
@@ -63,11 +64,10 @@ static int Rc_Name(const char *username)
 }
 
 // ---------------------------------------------------------------------------
-// a row
+// a tile
 
-#define RC_ROW_H    WP(236)
-#define RC_BOARD_W  WP(480)
-#define RC_PAD      WP(14)
+#define RC_GAP      WP(16)
+#define RC_BANNER_H WP(60)
 
 // A side's colours: the clan's kit when both clans have one and they differ,
 // else red / blue. `fill` is the frag box (the scoreboard swatch), `bright`
@@ -128,104 +128,9 @@ static void Rc_FragBox(qwl_rect_t b, int frags, color_t fill, float a)
 	PopAlpha(o);
 }
 
-// A side's players, as small portraits overlapping; more than four: +N.
-static void Rc_Portraits(float x, float cy, float d, const qwl_feed_item_t *m, int team)
-{
-	int k, n = 0, shown = 0;
-	for (k = 0; k < m->player_count; k++) if (m->players[k].team == team) n++;
-	for (k = 0; k < m->player_count && shown < 4; k++) {
-		const qwl_feed_player_t *p = &m->players[k];
-		if (p->team != team) continue;
-		UI_Portrait(Rect(x + shown * d * 0.78f, cy - d / 2, d, d), p->avatar[0] ? p->avatar : NULL, NULL, COL_BG, 0);
-		shown++;
-	}
-	if (n > shown) UI_TextAt(x + shown * d * 0.78f + d * 0.4f, cy - UI_CapHeight(TLabel(WP(9), 0)) / 2, TLabel(WP(9), COL_FG_DIM), va("+%d", n - shown));
-}
-
-// A side's bar in the score bug: its colour and the honeycomb washing in from
-// the left, the tag tile (a clan) or its dot, its name over its players, and
-// its score at the end. The winner's bar is lit; the loser's sinks back.
-static void Rc_TeamBar(qwl_rect_t b, const qwl_feed_item_t *m, int team)
-{
-	const char *user, *name = Rc_SideName(m, team, &user);
-	qbool won = m->winner_team == team, lost = m->winner_team && !won;
-	color_t c = Rc_Bright(m, team);
-	int slot = Rc_Name(user);
-	qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
-	float cy = b.y + b.h / 2, side = b.w * 1.2f, x = b.x + WP(18), lit = won ? 1.0f : lost ? 0.45f : 0.7f;
-	qwl_text_t nt = THead(WP(21), hot ? COL_ACCENT_HOT : lost ? COL_FG_2 : COL_WHITE);
-	qwl_text_t st = TS(F_DISPLAY, WP(48), 0.02f, won ? COL_WHITE : COL_FG_FAINT);
-	const char *sc = va("%d", m->score[team - 1]);
-	float sw = UI_TextWidth(st, sc), nw;
-	nt.track = 0.05f;
-
-	UI_NineSlice(b, WP(8), "rr-ink", 0.9f);
-	UI_ClipBegin(b);
-	UI_PicTint(Rect(b.x - WP(30), cy - side / 2, side, side), "flank-plate", c, 0.60f * lit);
-	UI_PicTint(Rect(b.x - WP(30), cy - side / 2, side, side), "flank-hex", c, 0.55f * lit);
-	if (won) UI_PicTint(Rect(b.x + b.w - sw - WP(90), b.y - WP(30), sw + WP(150), b.h + WP(60)), "glow-white", c, 0.22f);
-	UI_ClipEnd();
-	UI_Fill(Rect(b.x, b.y + WP(8), WP(4), b.h - WP(16)), c);
-	UI_NineSlice(b, WP(8), "rim-strong", won ? 0.9f : 0.5f);
-
-	// the tag tile, or a dot in the side's colour
-	if (m->clans) {
-		qwl_rect_t tile = Rect(x, cy - WP(21), WP(42), WP(42));
-		UI_NineSliceTint(tile, WP(8), "rr-white", Rc_Fill(m, team), 1.0f);
-		UI_NineSlice(tile, WP(8), "rim-strong", 0.9f);
-		UI_TextBox(tile, THead(WP(13), COL_WHITE), HA_CENTER, VA_MIDDLE, QwPlain(m->clan[team - 1].tag));
-		x += WP(54);
-	}
-	// the name over the players
-	nw = min(UI_TextWidth(nt, name), b.x + b.w - sw - WP(40) - x);
-	UI_TextFit(x, cy - WP(20), nt, b.x + b.w - sw - WP(40) - x, name);
-	if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(x - WP(4), cy - WP(24), nw + WP(8), WP(28)));
-	Rc_Portraits(x, cy + WP(16), WP(22), m, team);
-	// the score at the end
-	UI_TextAt(b.x + b.w - WP(20) - sw, cy - UI_CapHeight(st) / 2, st, sc);
-}
-
-// The left of a row: what it was (mode, format, the event in gold), when,
-// and the two sides' bars.
-static void Rc_Board(qwl_rect_t r, const qwl_feed_item_t *m)
-{
-	qbool t = m->tournament;
-	qwl_text_t mt = THead(WP(14), t ? RC_GOLD : COL_FG), dim = TLabel(WP(8.5f), COL_FG_DIM);
-	float x = r.x, cy = r.y + WP(12), bh = (r.h - WP(34) - WP(8)) / 2;
-	const char *mode = m->mode;
-	int k;
-	mt.track = 0.12f; dim.track = 0.25f;
-	for (k = 0; k < 8; k++) if (!strcasecmp(rc_modes[k][0], m->mode)) mode = rc_modes[k][1];
-	if (t) {
-		UI_PicTint(Rect(x, cy - WP(7), WP(14), WP(14)), "icon-tournaments", RC_GOLD, 1.0f);
-		x += WP(22);
-		x += UI_TextAt(x, cy - UI_CapHeight(mt) / 2, mt, m->event[0] ? m->event : "TOURNAMENT") + WP(12);
-		if (m->stage[0]) {
-			qwl_text_t sg = TLabel(WP(8), m->final ? COL_BG : RC_GOLD);
-			float sw = UI_TextWidth(sg, m->stage) + WP(12);
-			qwl_rect_t pill = Rect(x, cy - WP(8), sw, WP(16));
-			sg.track = 0.25f;
-			if (m->final) UI_NineSliceTint(pill, WP(4), "rr-white", RC_GOLD, 1.0f);
-			else UI_NineSliceTint(pill, WP(4), "rim-white", RC_GOLD, 0.5f);
-			UI_TextBox(pill, sg, HA_CENTER, VA_MIDDLE, m->stage);
-			x += sw + WP(12);
-		}
-	}
-	else x += UI_TextAt(x, cy - UI_CapHeight(mt) / 2, mt, m->prac ? va("%s PRACTICE", mode) : mode) + WP(12);
-	if (m->bestof > 0) x += UI_TextAt(x, cy - UI_CapHeight(dim) / 2, dim, m->fixed ? va("GAME OF %d", m->bestof) : va("BEST OF %d", m->bestof)) + WP(12);
-	if (m->forfeit) {
-		qwl_rect_t ff = Rect(x, cy - WP(7), UI_TextWidth(TLabel(WP(7.5f), 0), "FORFEIT") + WP(10), WP(14));
-		UI_NineSliceTint(ff, WP(2), "rr-white", RC_GOLD, 0.85f);
-		UI_TextBox(ff, TLabel(WP(7.5f), COL_BG), HA_CENTER, VA_MIDDLE, "FORFEIT");
-	}
-	UI_TextBox(Rect(r.x, cy - UI_CapHeight(dim) / 2, r.w, 0), dim, HA_RIGHT, VA_TOP, va("%s  -  %s", FmtDate(m->when, "%H:%M"), FmtAgo(m->when)));
-	Rc_TeamBar(Rect(r.x, r.y + WP(34), r.w, bh), m, 1);
-	Rc_TeamBar(Rect(r.x, r.y + WP(34) + bh + WP(8), r.w, bh), m, 2);
-}
-
 // One side's column on a map's scoreboard: its total and tag, then its
-// players by frags.
-static void Rc_ShotTeam(float x, float y, float w, const qwl_feed_item_t *m, const qwl_feed_map_t *mp, int team)
+// players by frags, as many as fit above `bottom`.
+static void Rc_ShotTeam(float x, float y, float w, float bottom, const qwl_feed_item_t *m, const qwl_feed_map_t *mp, int team)
 {
 	int order[QWL_FEED_PLAYERS], n = 0, k, j, total = team == 1 ? mp->t1 : mp->t2;
 	float lost = mp->winner_team && mp->winner_team != team ? 0.6f : 1.0f, rh = WP(22);
@@ -256,7 +161,7 @@ static void Rc_ShotTeam(float x, float y, float w, const qwl_feed_item_t *m, con
 	Rc_Shadowed(x + WP(50), y + WP(12) - UI_CapHeight(tg) / 2, tg, m->clans ? QwPlain(m->clan[team - 1].tag) : team == 1 ? "RED" : "BLUE");
 	UI_Fill(Rect(x, y + WP(31), w, 1), QWL_RGB(0xffffff, 60));
 	y += WP(38);
-	for (k = 0; k < n; k++) {
+	for (k = 0; k < n && y + rh <= bottom; k++) {   // as many as fit above the banner
 		const qwl_feed_line_t *p = &mp->players[order[k]];
 		int slot = Rc_Name(p->username);
 		qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
@@ -271,78 +176,163 @@ static void Rc_ShotTeam(float x, float y, float w, const qwl_feed_item_t *m, con
 	}
 }
 
-// A map, as a screenshot: its art cover-cropped to the tile, the game's
-// number and the map's name in the corner, the frags per side, and the
-// scoreboard as the game shows it in teamplay — a column per side.
-static void Rc_Shot(qwl_rect_t s, const qwl_feed_item_t *m, int mi)
+// A plate on a slant: a rectangle ending (and / or starting) on the "/"
+// diagonal, `sl` wide, in `c`.
+static void Rc_SlantPlate(qwl_rect_t r, float sl, qbool start, qbool end, color_t c, float a)
 {
-	const qwl_feed_map_t *mp = &m->maps[mi];
-	const char *pic = va("mapshot/%s", mp->map);
-	float aw, ah, cw;
-	qwl_text_t kick = TLabel(WP(8), QWL_RGB(0xffffff, 170)), mn = THead(WP(22), COL_WHITE);
-	kick.track = 0.3f; mn.track = 0.06f;
-	if (s.w / s.h > 16.0f / 9.0f) { aw = s.w; ah = s.w * 9 / 16; }
-	else { ah = s.h; aw = s.h * 16 / 9; }
-	UI_ClipBegin(s);
-	UI_Pic(Rect(s.x + (s.w - aw) / 2, s.y + (s.h - ah) / 2, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
-	// the winner's light from its side of the shot
-	if (mp->winner_team) UI_PicTint(Rect(mp->winner_team == 1 ? s.x - s.w * 0.4f : s.x + s.w * 0.6f, s.y - s.h * 0.3f, s.w * 0.8f, s.h * 1.6f), "glow-white", Rc_Bright(m, mp->winner_team), 0.12f);
-	UI_ClipEnd();
-
-	// the corner: which game, the map, and the frags per side
-	if (m->map_count > 1) Rc_Shadowed(s.x + WP(14), s.y + WP(12), kick, va("GAME %d", mi + 1));
-	Rc_Shadowed(s.x + WP(14), s.y + (m->map_count > 1 ? WP(32) : WP(16)), mn, mp->map);
-	{
-		qwl_text_t ft = TS(F_DISPLAY, WP(20), 0.02f, COL_WHITE);
-		const char *a = va("%d", mp->t1), *b = va("%d", mp->t2);
-		float rx = s.x + s.w - WP(14), bw = UI_TextWidth(ft, b), cy = s.y + (m->map_count > 1 ? WP(34) : WP(18));
-		ft.color = mp->winner_team == 2 ? COL_WHITE : QWL_RGB(0xffffff, 140);
-		Rc_Shadowed(rx - bw, cy, ft, b);
-		Rc_Shadowed(rx - bw - WP(18), cy, TS(F_DISPLAY, WP(14), 0, QWL_RGB(0xffffff, 120)), ":");
-		ft.color = mp->winner_team == 1 ? COL_WHITE : QWL_RGB(0xffffff, 140);
-		Rc_Shadowed(rx - bw - WP(26) - UI_TextWidth(ft, a), cy, ft, a);
-		UI_Circle(rx - bw - WP(34) - UI_TextWidth(ft, a), cy + UI_CapHeight(ft) / 2, WP(3.5f), mp->winner_team ? Rc_Bright(m, mp->winner_team) : COL_FG_DIM);
-	}
-
-	// the scoreboard: a column per side where there's room, else one under the other
-	cw = (s.w - WP(28) - WP(24)) / 2;
-	if (cw >= WP(150)) {
-		Rc_ShotTeam(s.x + WP(14), s.y + WP(74), cw, m, mp, 1);
-		Rc_ShotTeam(s.x + WP(14) + cw + WP(24), s.y + WP(74), cw, m, mp, 2);
-	}
-	else {
-		int n1 = 0, k;
-		for (k = 0; k < mp->player_count; k++) n1 += mp->players[k].team == 1;
-		Rc_ShotTeam(s.x + WP(14), s.y + WP(74), s.w - WP(28), m, mp, 1);
-		Rc_ShotTeam(s.x + WP(14), s.y + WP(74) + (n1 > 1 ? WP(44) + n1 * WP(22) : WP(40)), s.w - WP(28), m, mp, 2);
-	}
-	UI_NineSlice(s, WP(10), "rim-strong", 0.7f);
+	float x0 = r.x + (start ? sl : 0), x1 = r.x + r.w - (end ? sl : 0), o = PushAlpha(a);
+	if (start) UI_PicTint(Rect(r.x, r.y, sl, r.h), "slant-lr", c, 1.0f);
+	UI_Fill(Rect(x0, r.y, x1 - x0, r.h), c);
+	if (end) UI_PicTint(Rect(x1, r.y, sl, r.h), "slant-ul", c, 1.0f);
+	PopAlpha(o);
 }
 
-static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
+// The banner across a tile's foot: each side's plate in its colour with the
+// honeycomb in it and its name, the score on a dark badge between them, a
+// pip per map above the badge in the colour of who took it.
+static void Rc_Banner(qwl_rect_t t, const qwl_feed_item_t *m)
+{
+	float bh = RC_BANNER_H, by = t.y + t.h - bh, cx = t.x + t.w / 2, sl = bh * 0.42f, half = WP(58), cut = WP(4);
+	qwl_rect_t lp = Rect(t.x, by, cx - half - cut - t.x + sl, bh), rp = Rect(cx + half + cut - sl, by, t.x + t.w - (cx + half + cut - sl), bh);
+	qwl_rect_t badge = Rect(cx - half - sl / 2, by, 2 * half + sl, bh);
+	int k;
+	UI_Fill(Rect(t.x, by - 1, t.w, bh + 1), RGBA_TO_COLOR(0, 0, 0, 200));
+	for (k = 1; k <= 2; k++) {
+		qwl_rect_t pr = k == 1 ? lp : rp;
+		qbool won = m->winner_team == k, lost = m->winner_team && !won;
+		color_t c = Rc_Bright(m, k), fill = Rc_Fill(m, k);
+		const char *user, *name = Rc_SideName(m, k, &user);
+		int slot = Rc_Name(user);
+		qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
+		qwl_text_t nt = THead(WP(17), hot ? COL_ACCENT_HOT : lost ? QWL_RGB(0xffffff, 150) : COL_WHITE);
+		float side = pr.w * 1.3f, room = pr.w - sl - WP(30), nw, nx;
+		nt.track = 0.05f;
+		Rc_SlantPlate(pr, sl, k == 2, k == 1, fill, lost ? 0.70f : 1.0f);
+		UI_ClipBegin(Rect(pr.x + (k == 2 ? sl : 0), pr.y, pr.w - sl, pr.h));
+		UI_PicTint(Rect(k == 1 ? pr.x - WP(20) : pr.x + pr.w - side + WP(20), pr.y + pr.h / 2 - side / 2, side, side),
+		           k == 1 ? "flank-hex" : "flank-hex-r", c, lost ? 0.25f : 0.55f);
+		UI_ClipEnd();
+		if (won) UI_Fill(Rect(pr.x + (k == 2 ? sl : 0), pr.y, pr.w - sl, WP(3)), c);   // the winner's edge, lit
+		if (m->clans) {
+			// the clan's tag ahead of its name
+			name = va("%s  %s", QwPlain(m->clan[k - 1].tag), name);
+		}
+		nw = min(UI_TextWidth(nt, name), room);
+		nx = k == 1 ? pr.x + WP(16) : pr.x + pr.w - WP(16) - nw;
+		UI_TextFit(nx, by + bh / 2 - UI_CapHeight(nt) / 2, nt, room, name);
+		if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(nx - WP(4), by, nw + WP(8), bh));
+	}
+	// the score on its badge
+	Rc_SlantPlate(badge, sl, true, true, QWL_RGB(0x0b0b0e, 255), 1.0f);
+	{
+		qwl_text_t sw = TS(F_DISPLAY, WP(30), 0.02f, m->tournament ? RC_GOLD : COL_WHITE), sls = TS(F_DISPLAY, WP(30), 0.02f, COL_FG_FAINT);
+		const char *a = va("%d", m->score[0]), *b = va("%d", m->score[1]);
+		float cap = UI_CapHeight(sw), cy = by + bh / 2;
+		UI_TextAt(cx - WP(12) - UI_TextWidth(sw, a), cy - cap / 2, m->winner_team == 1 ? sw : sls, a);
+		UI_TextBox(Rect(cx - WP(6), cy - WP(10), WP(12), WP(20)), TS(F_DISPLAY, WP(16), 0, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "-");
+		UI_TextAt(cx + WP(12), cy - cap / 2, m->winner_team == 2 ? sw : sls, b);
+	}
+	// a pip per map, above the badge
+	if (m->bestof > 0) {
+		float pw = WP(12), px = cx - (m->map_count * pw + (m->map_count - 1) * WP(4)) / 2;
+		for (k = 0; k < m->map_count; k++) {
+			int wt = m->maps[k].winner_team;
+			UI_PicTint(Rect(px + k * (pw + WP(4)) - WP(4), by - WP(16) - WP(4), pw + WP(8), pw + WP(8)), "hex-cell", wt ? Rc_Bright(m, wt) : COL_FG_DIM, 0.95f);
+		}
+	}
+}
+
+// What a series came to, map by map: shown over the art under the pointer.
+static void Rc_Series(qwl_rect_t t, const qwl_feed_item_t *m, float top, float bottom)
+{
+	float rh = min(WP(30), (bottom - top) / max(1, m->map_count)), y = top;
+	int k;
+	for (k = 0; k < m->map_count; k++) {
+		const qwl_feed_map_t *mp = &m->maps[k];
+		qwl_text_t gt = TLabel(WP(8.5f), QWL_RGB(0xffffff, 150)), mn = THead(WP(16), COL_WHITE), ft = TS(F_DISPLAY, WP(17), 0.02f, COL_WHITE);
+		const char *a = va("%d", mp->t1), *b = va("%d", mp->t2);
+		float rx = t.x + t.w - WP(16), cy = y + rh / 2, bw, gw;
+		gt.track = 0.3f;
+		gw = Rc_Shadowed(t.x + WP(16), cy - UI_CapHeight(gt) / 2, gt, va("GAME %d", k + 1));
+		Rc_Shadowed(t.x + WP(16) + gw + WP(14), cy - UI_CapHeight(mn) / 2, mn, mp->map);
+		ft.color = mp->winner_team == 2 ? COL_WHITE : QWL_RGB(0xffffff, 120);
+		bw = UI_TextWidth(ft, b);
+		Rc_Shadowed(rx - bw, cy - UI_CapHeight(ft) / 2, ft, b);
+		ft.color = mp->winner_team == 1 ? COL_WHITE : QWL_RGB(0xffffff, 120);
+		Rc_Shadowed(rx - bw - WP(16) - UI_TextWidth(ft, a), cy - UI_CapHeight(ft) / 2, ft, a);
+		UI_TextBox(Rect(rx - bw - WP(16), cy - WP(8), WP(16), WP(16)), TS(F_DISPLAY, WP(12), 0, QWL_RGB(0xffffff, 120)), HA_CENTER, VA_MIDDLE, ":");
+		UI_PicTint(Rect(rx - bw - WP(16) - UI_TextWidth(ft, a) - WP(26), cy - WP(9), WP(18), WP(18)), "hex-cell", mp->winner_team ? Rc_Bright(m, mp->winner_team) : COL_FG_DIM, 0.95f);
+		if (k) UI_Fill(Rect(t.x + WP(16), y, t.w - WP(32), 1), QWL_RGB(0xffffff, 40));
+		y += rh;
+	}
+}
+
+// A match as a tile: the deciding map as a screenshot — its art, what the
+// match was and when along the top, the game's scoreboard on it — and the
+// banner across its foot. Under the pointer it lifts and a series turns to
+// its maps. Opens the match report.
+static void Rc_Tile(qwl_rect_t t, const qwl_feed_item_t *m, int slot)
 {
 	int id = HIT_RC_CARD0 + slot, k;
-	float kh = UI_HoverK(id), sx, sw, gap = WP(10), tw;
-	qwl_rect_t board;
+	const qwl_feed_map_t *mp = &m->maps[max(0, m->map_count - 1)];
+	const char *pic = va("mapshot/%s", mp->map), *mode = m->mode;
+	float kh = UI_HoverK(id), aw, ah, top, bottom, series = m->map_count > 1 ? kh : 0, o;
+	qwl_text_t kt = TLabel(WP(9), m->tournament ? RC_GOLD : COL_WHITE), at = TLabel(WP(8.5f), QWL_RGB(0xffffff, 170));
+	t = ROffset(t, 0, -WP(4) * kh);
 	rc_card_id[slot] = m->id;
-	UI_Region(id, r);   // first: what's drawn on it (names) wins over it
+	UI_Region(id, t);   // first: what's drawn on it (names) wins over it
+	kt.track = 0.3f; at.track = 0.25f;
+	for (k = 0; k < 8; k++) if (!strcasecmp(rc_modes[k][0], m->mode)) mode = rc_modes[k][1];
 
-	UI_NineSlice(r, WP(14), "rr-surface", 0.95f);
-	UI_NineSlice(r, WP(14), "rr-surface-row-hot", 0.5f * kh);
-	board = Rect(r.x + RC_PAD, r.y + RC_PAD, RC_BOARD_W, r.h - 2 * RC_PAD);
-	Rc_Board(board, m);
+	// the shot: the map's art cover-cropped, darker while the series shows
+	if (t.w / t.h > 16.0f / 9.0f) { aw = t.w; ah = t.w * 9 / 16; }
+	else { ah = t.h; aw = t.h * 16 / 9; }
+	UI_ClipBegin(t);
+	UI_Pic(Rect(t.x + (t.w - aw) / 2 - aw * 0.03f * kh, t.y + (t.h - ah) / 2 - ah * 0.03f * kh, aw * (1 + 0.06f * kh), ah * (1 + 0.06f * kh)), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
+	UI_Fill(t, RGBA_TO_COLOR(0, 0, 0, (int)(150 * series)));
+	if (mp->winner_team) UI_PicTint(Rect(mp->winner_team == 1 ? t.x - t.w * 0.4f : t.x + t.w * 0.6f, t.y - t.h * 0.2f, t.w * 0.8f, t.h * 1.4f), "glow-white", Rc_Bright(m, mp->winner_team), 0.14f);
+	UI_ClipEnd();
 
-	// the shots fill the rest of the row
-	sx = board.x + board.w + RC_PAD;
-	sw = r.x + r.w - RC_PAD - sx;
-	tw = (sw - (m->map_count - 1) * gap) / max(1, m->map_count);
-	for (k = 0; k < m->map_count; k++) Rc_Shot(Rect(sx + k * (tw + gap), board.y, tw, board.h), m, k);
+	// along the top: what it was, when
+	{
+		float x = t.x + WP(14), y = t.y + WP(12);
+		if (m->tournament) {
+			UI_PicTint(Rect(x, y - WP(2), WP(13), WP(13)), "icon-tournaments", RC_GOLD, 1.0f);
+			x += WP(19);
+			x += Rc_Shadowed(x, y, kt, m->stage[0] ? va("%s  -  %s", m->event[0] ? m->event : "TOURNAMENT", m->stage) : m->event[0] ? m->event : "TOURNAMENT");
+		}
+		else x += Rc_Shadowed(x, y, kt, m->prac ? va("%s PRACTICE", mode) : mode);
+		if (m->bestof > 0) Rc_Shadowed(x + WP(10), y, at, m->fixed ? va("GAME OF %d", m->bestof) : va("BEST OF %d", m->bestof));
+		if (m->forfeit) Rc_Shadowed(x + WP(10) + UI_TextWidth(at, va("BEST OF %d", m->bestof)) + WP(10), y, TLabel(WP(8.5f), RC_GOLD), "FORFEIT");
+		UI_TextBox(Rect(t.x, y, t.w - WP(14), 0), at, HA_RIGHT, VA_TOP, FmtAgo(m->when));
+	}
+
+	// the deciding map's scoreboard; under the pointer, a series map by map
+	top = t.y + WP(42);
+	bottom = t.y + t.h - RC_BANNER_H - WP(24);
+	o = PushAlpha(1 - series);
+	{
+		qwl_text_t mn = TLabel(WP(9.5f), COL_WHITE);
+		float cw = (t.w - WP(28) - WP(20)) / 2;
+		mn.track = 0.3f;
+		Rc_Shadowed(t.x + WP(14), top, mn, m->map_count > 1 ? va("%s  -  GAME %d", mp->map, m->map_count) : mp->map);
+		Rc_ShotTeam(t.x + WP(14), top + WP(20), cw, bottom, m, mp, 1);
+		Rc_ShotTeam(t.x + WP(14) + cw + WP(20), top + WP(20), cw, bottom, m, mp, 2);
+	}
+	PopAlpha(o);
+	if (series > 0.01f) {
+		o = PushAlpha(series);
+		Rc_Series(t, m, top, bottom + WP(10));
+		PopAlpha(o);
+	}
+
+	Rc_Banner(t, m);
 
 	// the frame: gold for a fixture, the accent under the pointer
-	if (m->tournament) UI_NineSliceTint(r, WP(14), "rim-white", RC_GOLD, 0.4f + 0.4f * kh);
+	if (m->tournament) UI_NineSliceTint(t, WP(12), "rim-white", RC_GOLD, 0.45f + 0.4f * kh);
 	else {
-		UI_NineSlice(r, WP(14), "rim-border", 0.8f * (1 - kh));
-		UI_NineSlice(r, WP(14), "rim-accent", 0.8f * kh);
+		UI_NineSlice(t, WP(12), "rim-strong", 0.8f * (1 - kh));
+		UI_NineSlice(t, WP(12), "rim-accent", 0.9f * kh);
 	}
 }
 
@@ -424,37 +414,43 @@ static void Draw_Recent(float dt)
 		return;
 	}
 
-	// day by day, a row a match
-	for (i = 0; i < F->count; i++) {
-		const qwl_feed_item_t *m = &F->items[i];
-		float ce = RcIn(i);
-		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
-			// a new day: its name big, the date, a rule, how many games
-			int n = 0, j;
-			qwl_text_t dl = THead(WP(26), COL_WHITE), dd = TLabel(WP(9.5f), COL_FG_DIM);
-			const char *label = Rc_DayLabel(m->when), *cnt;
-			float tx, cw2;
-			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
-			for (j = i; j < F->count && !strcmp(day, FmtDate(F->items[j].when, "%Y%m%d")); j++) n++;
-			if (i) y += WP(18);
-			dl.track = 0.06f; dd.track = 0.25f;
-			if (strcmp(label, "TODAY")) dl.color = COL_FG;
-			old = PushAlpha(ce);
-			tx = x0 + UI_TextAt(x0, y, dl, label) + WP(16);
-			tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, FmtDate(m->when, "%B %d")) + WP(20);
-			cnt = va("%d %s", n, n == 1 ? "GAME" : "GAMES");
-			cw2 = UI_TextWidth(dd, cnt);
-			UI_Pic(Rect(tx, y + UI_CapHeight(dl) / 2, x0 + w - cw2 - WP(20) - tx, 1), "line-fade", 0.45f);
-			UI_TextAt(x0 + w - cw2, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, cnt);
-			PopAlpha(old);
-			y += UI_CapHeight(dl) + WP(20);
+	// day by day, a gallery of tiles
+	{
+		int cols = 3, col = 0;
+		float tw = (w - (cols - 1) * RC_GAP) / cols, th = tw * 9 / 16;
+		for (i = 0; i < F->count; i++) {
+			const qwl_feed_item_t *m = &F->items[i];
+			float ce = RcIn(i);
+			if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
+				// a new day: its name big, the date, a rule, how many games
+				int n = 0, j;
+				qwl_text_t dl = THead(WP(26), COL_WHITE), dd = TLabel(WP(9.5f), COL_FG_DIM);
+				const char *label = Rc_DayLabel(m->when), *cnt;
+				float tx, cw2;
+				strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
+				for (j = i; j < F->count && !strcmp(day, FmtDate(F->items[j].when, "%Y%m%d")); j++) n++;
+				if (i) y += (col ? th + RC_GAP : 0) + WP(18);
+				col = 0;
+				dl.track = 0.06f; dd.track = 0.25f;
+				if (strcmp(label, "TODAY")) dl.color = COL_FG;
+				old = PushAlpha(ce);
+				tx = x0 + UI_TextAt(x0, y, dl, label) + WP(16);
+				tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, FmtDate(m->when, "%B %d")) + WP(20);
+				cnt = va("%d %s", n, n == 1 ? "GAME" : "GAMES");
+				cw2 = UI_TextWidth(dd, cnt);
+				UI_Pic(Rect(tx, y + UI_CapHeight(dl) / 2, x0 + w - cw2 - WP(20) - tx, 1), "line-fade", 0.45f);
+				UI_TextAt(x0 + w - cw2, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, cnt);
+				PopAlpha(old);
+				y += UI_CapHeight(dl) + WP(20);
+			}
+			if (y + th > BAR_H && y < CH) {
+				old = PushAlpha(ce);
+				Rc_Tile(Rect(x0 + col * (tw + RC_GAP), y + WP(14) * (1 - ce), tw, th), m, i);
+				PopAlpha(old);
+			}
+			if (++col == cols) { col = 0; y += th + RC_GAP; }
 		}
-		if (y + RC_ROW_H > BAR_H && y < CH) {
-			old = PushAlpha(ce);
-			Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, RC_ROW_H), m, i);
-			PopAlpha(old);
-		}
-		y += RC_ROW_H + WP(14);
+		if (col) y += th + RC_GAP;
 	}
 	y += WP(16);
 

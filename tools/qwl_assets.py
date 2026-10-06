@@ -537,6 +537,18 @@ def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
     base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
     return base
 
+def slant(lower_right, size=(128, 256)):
+    """Half of a square cut by the "/" diagonal (top right to bottom left),
+    white for tinting: the upper-left half ends a plate on a slant, the
+    lower-right half starts one (the Recent games banner)."""
+    w, h = size
+    k = 4
+    big = Image.new('L', (w * k, h * k))
+    pts = [(w * k, h * k), (w * k, 0), (0, h * k)] if lower_right else [(0, 0), (w * k, 0), (0, h * k)]
+    ImageDraw.Draw(big).polygon(pts, fill=255)
+    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, big.resize(size, Image.LANCZOS)))
+
+
 def map_shot(src, size=(1280, 720)):
     """A map as a "screenshot" on a Recent games row: its art at 16:9, square
     cornered (the code cover-crops it to any tile), dimmed a little toward
@@ -1819,6 +1831,8 @@ def manifest(st):
         if f.endswith('.webp'):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
     m['mapshot/_none'] = lambda: map_shot(None)
+    m['slant-ul'] = lambda: slant(False)
+    m['slant-lr'] = lambda: slant(True)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mrhero/{f[:-5]}'] = (lambda f=f: mr_hero(f'{maps_dir}/{f}'))
