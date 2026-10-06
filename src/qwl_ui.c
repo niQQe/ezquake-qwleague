@@ -914,7 +914,8 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 	wchar wone[2] = { 0, 0 };
 	int slot = -2, font = t.font == F_DISPLAY ? 1 : 0, em_px = (int)floor(Px(t) * qwl_ui.s + 0.5f);
 	byte rgba[4], white[4];
-	float old_alpha, py, base_px;
+	float old_alpha, py, base_px, gs;
+	int atlas_px;
 	const qwl_glyph_t *glyphs;
 
 	// a line wholly off the screen (or the clip) costs nothing
@@ -936,22 +937,35 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 	clr.i = 0;
 	py = (float)floor(SY(y) + 0.5f);              // whole pixels: no texel straddling, no blur
 	base_px = (float)floor(SY(y + Baseline(t)) + 0.5f);
-	glyphs = QWL_Text_Glyphs(font, em_px);         // the size's atlas, once per string
+	// Large text borrows the atlas of the next size up a 10% ladder and draws
+	// its glyphs scaled down to fit: a size that animates (a score shrinking
+	// into a bar) would otherwise rasterise a new atlas nearly every frame,
+	// and every headline shares the few rungs. Down, never up: it stays sharp.
+	// Text up to 40px keeps its own exact size.
+	atlas_px = em_px;
+	if (em_px > 40) {
+		float rung = 40;
+		while (rung < em_px) rung *= 1.1f;
+		atlas_px = (int)ceil(rung);
+	}
+	gs = (float)em_px / atlas_px;
+	glyphs = QWL_Text_Glyphs(font, atlas_px);      // the size's atlas, once per string
 	for (; *str; str++) {
 		unsigned char ch = (unsigned char)*str;
 		qwl_glyph_t g;
 		if (ch < 32 || ch > 126) ch = '?';
 		if (ch != ' ' && glyphs) {
 			g = glyphs[ch - 32];
-			float gx = (float)floor(SX(x) + 0.5f) + g.left, gy = base_px - g.top;
+			// the borrowed rung's bitmap, to this size
+			float gw = g.w * gs, gh = g.h * gs, gx = (float)floor(SX(x) + 0.5f) + g.left * gs, gy = base_px - g.top * gs;
 			if (g.w > 0) {
 				// clipped: trim the glyph to the clip rather than drop it
-				float l = gx, tp = gy, r = gx + g.w, b = gy + g.h, s0 = g.s, t0 = g.t, sw = g.sw, th = g.th;
+				float l = gx, tp = gy, r = gx + gw, b = gy + gh, s0 = g.s, t0 = g.t, sw = g.sw, th = g.th;
 				if (clip_on) {
 					l = max(l, clip_x0); tp = max(tp, clip_y0); r = min(r, clip_x1); b = min(b, clip_y1);
 					if (r <= l || b <= tp) goto next_glyph;
-					s0 = g.s + g.sw * (l - gx) / g.w; sw = g.sw * (r - l) / g.w;
-					t0 = g.t + g.th * (tp - gy) / g.h; th = g.th * (b - tp) / g.h;
+					s0 = g.s + g.sw * (l - gx) / gw; sw = g.sw * (r - l) / gw;
+					t0 = g.t + g.th * (tp - gy) / gh; th = g.th * (b - tp) / gh;
 				}
 				R_DrawImage(l, tp, r - l, b - tp, s0, t0, sw, th, white, false, g.tex, false, false);
 			}
