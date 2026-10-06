@@ -32,6 +32,7 @@ static double       rc_t0 = -10;                 // the feed's entrance clock: p
 static qwl_scroll_t rc_scroll;
 static qwl_glide_t  rc_mode_glide, rc_region_glide;
 static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
+static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
 static char         rc_names[RC_NAMES][40];
 static qbool        rc_mock;                     // qwl_mock_feed: example matches on top (dev)
 static int          rc_name_n;
@@ -339,13 +340,16 @@ static float Rc_RowH(const qwl_feed_item_t *m)
 
 static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 {
-	int id = HIT_RC_CARD0 + slot, games = max(m->map_count, m->bestof), k;
-	float kh = UI_HoverK(id), x, ch, cw, avail;
+	int id = HIT_RC_CARD0 + slot, games = max(m->map_count, m->bestof), k, hv = UI_Hover();
+	// hot while the pointer is anywhere on it: itself, or one of its names
+	// (numbered the same way every frame, so last frame's range holds)
+	qbool on = hv == id || (hv >= HIT_RC_NAME0 + rc_row_names[slot][0] && hv < HIT_RC_NAME0 + rc_row_names[slot][1]);
+	float kh = UI_EaseK(id, on), x, ch, cw, avail;
 	qbool t = m->tournament;
 	qwl_rect_t board;
 	const char *mode = m->mode;
-	r = ROffset(r, WP(4) * kh, 0);
 	rc_card_id[slot] = m->id;
+	rc_row_names[slot][0] = rc_name_n;
 	UI_Region(id, r);   // first: what's drawn on it (names) wins over it
 	for (k = 0; k < 8; k++) if (!strcasecmp(rc_modes[k][0], m->mode)) mode = rc_modes[k][1];
 
@@ -417,6 +421,8 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 		UI_TextBox(Rect(btn.x + WP(14), btn.y, btn.w, btn.h), rp, HA_LEFT, VA_MIDDLE, "REPORT");
 		UI_PicTint(Rect(btn.x + btn.w - WP(24) + WP(4) * kh, btn.y + btn.h / 2 - WP(6), WP(12), WP(12)), "icon-chevron", rp.color, 1.0f);
 	}
+
+	rc_row_names[slot][1] = rc_name_n;
 
 	// the frame: gold for a fixture, the accent under the pointer
 	if (t) UI_NineSliceTint(r, WP(12), "rim-white", RC_GOLD, 0.4f + 0.4f * kh);

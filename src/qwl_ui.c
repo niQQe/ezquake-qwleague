@@ -1189,23 +1189,30 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 // components shared by every page: chevrons, badges, points, portraits,
 // the play disc, the QWLR chip. Sizes are canvas units (pages pass theirs).
 
-// Eased 0..1 hover weight of region `id` (a small table of the ids lately asked).
-float UI_HoverK(int id)
+// An eased 0..1 weight for `key`, toward 1 while `on` (a small table of the
+// keys lately asked; one going unasked for a while starts again from 0).
+float UI_EaseK(int key, qbool on)
 {
-	static struct { int id; float k; double t; } slots[48];
+	static struct { int key; float k; double t; } slots[64];
 	int i, free_i = -1, old_i = 0;
-	for (i = 0; i < 48; i++) {
-		if (slots[i].id == id) break;
-		if (!slots[i].id && free_i < 0) free_i = i;
+	for (i = 0; i < 64; i++) {
+		if (slots[i].key == key) break;
+		if (!slots[i].key && free_i < 0) free_i = i;
 		if (slots[i].t < slots[old_i].t) old_i = i;
 	}
-	if (i == 48) {
+	if (i == 64) {
 		i = free_i >= 0 ? free_i : old_i;
-		slots[i].id = id; slots[i].k = 0; slots[i].t = curtime;
+		slots[i].key = key; slots[i].k = 0; slots[i].t = curtime;
 	}
-	slots[i].k = UI_Ease(slots[i].k, qwl_ui.hover == id ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), 16.0f);
+	slots[i].k = UI_Ease(slots[i].k, on ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), 16.0f);
 	slots[i].t = curtime;
 	return slots[i].k;
+}
+
+// Eased 0..1 hover weight of region `id`.
+float UI_HoverK(int id)
+{
+	return UI_EaseK(id, qwl_ui.hover == id);
 }
 
 // A round chevron button (dir -1 left, +1 right).
@@ -1255,7 +1262,7 @@ void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ri
 		framed = UI_Stream(fr, frame, 1.0f);
 		if (!framed && UI_PicExists(va("frames/%s", frame))) { UI_Pic(fr, va("frames/%s", frame), 1.0f); framed = true; }
 	}
-	if (!framed) UI_Ring(r.x + r.w / 2, r.y + r.h / 2, r.w / 2 + 1.5f, 3, ring);
+	if (!framed) UI_PicTint(r, "avatar-ring-white", ring, 1.0f);   // baked: a geometric ring is crude this small
 }
 
 // The round accent play button, swelling with hover weight k.

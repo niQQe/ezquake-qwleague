@@ -1792,6 +1792,7 @@ def manifest(st):
     m['trend-fill-loss'] = lambda: trend_fill((255, 48, 80))
     m['icon-chevron-down'] = chevron_down
     m['avatar-ring'] = lambda: avatar_ring((58, 60, 70))
+    m['avatar-ring-white'] = lambda: avatar_ring((255, 255, 255))   # for UI_Portrait to tint any colour
     for name, rgb in (('gold', (245, 180, 0)), ('silver', (212, 216, 222)), ('bronze', (208, 138, 82))):
         m[f'avatar-ring-{name}'] = (lambda rgb=rgb: avatar_ring(rgb, 0.05))
     covers = {}
