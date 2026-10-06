@@ -126,14 +126,6 @@ static void Sc_Tab(float cx, float y, float w, float h, color_t c, float a)
 	UI_PicTint(Rect(cx + w / 2 - cw, y, cw, h), "slant-cap", c, a);
 }
 
-// A parallelogram over r, its ends slanting '/' `sw` across, in `c`.
-static void Sc_Para(qwl_rect_t r, float sw, color_t c, float a)
-{
-	UI_PicTint(Rect(r.x, r.y, sw, r.h), "slant-cap-r", c, a);
-	UI_PicTint(Rect(r.x + sw, r.y, r.w - 2 * sw, r.h), "solid-white", c, a);
-	UI_PicTint(Rect(r.x + r.w - sw, r.y, sw, r.h), "slant-cap", c, a);
-}
-
 // A soft shadow under a box, cast a little down.
 static void Sc_Drop(qwl_rect_t r, float spread, float a)
 {
@@ -377,32 +369,33 @@ static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 }
 
 // ---------------------------------------------------------------------------
-// the week: a slanted tile a day — its name, its date big, how many games;
-// the day picked a lit accent tile standing out of the row
+// the week: a tile a day — its name, its date big, how many games; the day
+// picked a lit accent tile standing out of the row
 
 static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool *live, float dt)
 {
-	float sw = bar.h * 0.22f, gap = WP(6), tw = (bar.w - gap * (SC_DAYS - 1)) / SC_DAYS, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
+	float gap = WP(8), tw = (bar.w - gap * (SC_DAYS - 1)) / SC_DAYS, pulse = 0.5f + 0.5f * (float)sin(curtime * 4);
 	qwl_rect_t g;
 	int i;
 	UI_Glide(&sc_day_glide, bar.x + sc_day * (tw + gap), tw, dt, 16.0f);
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		float k = UI_HoverK(HIT_SC_DAY0 + i);
-		Sc_Para(t, sw, RGBA_TO_COLOR(16, 16, 21, 255), 0.96f);
-		Sc_Para(t, sw, RGBA_TO_COLOR(52, 52, 64, 255), 0.6f * k);
-		UI_Fill(Rect(t.x + sw, t.y, t.w - sw, 1), QWL_RGB(0xffffff, 26 + (int)(30 * k)));   // the lit top edge
-		if (gold[i]) UI_Fill(Rect(t.x + WP(4), t.y + t.h - 2, t.w - sw - WP(4), 2), QWL_RGB(QWL_HEX_WARN, 200));
+		Sc_Drop(t, WP(12), 0.5f);
+		UI_NineSlice(t, WP(10), "rr-surface-2", 1.0f);
+		UI_NineSlice(t, WP(10), "rr-surface-row-hot", 0.7f * k);
+		UI_Fill(Rect(t.x + WP(10), t.y, t.w - WP(20), 1), QWL_RGB(0xffffff, 26 + (int)(30 * k)));   // the lit top edge
+		UI_NineSlice(t, WP(10), "rim-border", 0.7f);
+		if (gold[i]) UI_Fill(Rect(t.x + WP(16), t.y + t.h - 2, t.w - WP(32), 2), QWL_RGB(QWL_HEX_WARN, 200));
 		UI_Region(HIT_SC_DAY0 + i, t);
 	}
 	// the day picked: an accent tile standing out above and below the row, gliding to the next one picked
 	g = Rect(sc_day_glide.x - WP(4), bar.y - WP(8), sc_day_glide.w + WP(8), bar.h + WP(16));
 	UI_PicTint(Rect(g.x - g.w * 0.5f, g.y - g.h * 0.6f, g.w * 2, g.h * 2.2f), "glow-white", COL_ACCENT, 0.3f);
 	Sc_Drop(g, WP(16), 0.7f);
-	Sc_Para(g, g.h * 0.22f, COL_ACCENT, 1.0f);
-	UI_PicTint(Rect(g.x, g.y, g.h * 0.22f, g.h), "slant-edge-r", COL_WHITE, 0.35f);
-	UI_PicTint(Rect(g.x + g.w - g.h * 0.22f, g.y, g.h * 0.22f, g.h), "slant-edge", COL_WHITE, 0.35f);
-	UI_Fill(Rect(g.x + g.h * 0.22f, g.y, g.w - g.h * 0.22f, 2), QWL_RGB(0xffffff, 120));
+	UI_NineSlice(g, WP(12), "rr-accent", 1.0f);
+	UI_NineSlice(g, WP(12), "rim-accent-light", 0.8f);
+	UI_Fill(Rect(g.x + WP(12), g.y, g.w - WP(24), 2), QWL_RGB(0xffffff, 120));
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		qbool sel = i == sc_day, hot = UI_Hover() == HIT_SC_DAY0 + i;
@@ -628,9 +621,6 @@ static void Draw_Schedule(float dt)
 	Sc_Assemble(U);
 	UI_ScrollStep(&sc_scroll, dt);
 	y0 = BAR_H + WP(30) - sc_scroll.pos;
-
-	// behind it all, the stage, dim, drifting slower than the page
-	UI_Pic(Rect(0, BAR_H - WP(60) - sc_scroll.pos * 0.4f, CW, CW * 860.0f / 1920.0f), "tourn/stage-color", 0.45f);
 
 	// header, and the kinds on its right
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
