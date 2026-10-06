@@ -782,9 +782,12 @@ def flank_plate(size=FLANK_SIZE):
     return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
 
 
-def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
-    """The honeycomb over the plate (flat-top hexes): outlines, the odd cell
-    filled, cells thinning out and dropping away toward the middle."""
+def honeycomb(size, r, seed, field, line=1.6):
+    """A honeycomb (flat-top hexes, radius r) as an alpha mask: outlines, the
+    odd cell filled. field(x, y) says how each cell shows: None for not at
+    all, else (fade, drop) — fade its strength 0..1 (None: rolled for but
+    never drawn), drop None to keep it always, else the chance (0..1+) it
+    falls away (so a fading edge breaks up rather than ending in a line)."""
     w, h = size
     k = 2
     rnd = random.Random(seed)
@@ -796,19 +799,30 @@ def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
     while x < w + r:
         y = (dy / 2 if col % 2 else 0.0)
         while y < h + r:
-            e = flank_edge(y, w, h)
-            u = x / e if e > 0 else 2
-            keep = u < 0.55 or rnd.random() > (u - 0.55) / 0.45 * 1.1
-            if u < 1.0 and keep:
-                fade = (1 - u) ** 0.8 * min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18))
+            f = field(x, y)
+            if f is not None and (f[1] is None or rnd.random() > f[1]) and f[0] is not None:
+                fade = f[0]
                 pts = [((x + r * 0.9 * math.cos(math.radians(60 * i))) * k, (y + r * 0.9 * math.sin(math.radians(60 * i))) * k) for i in range(6)]
                 if rnd.random() < 0.10:
                     d.polygon(pts, fill=int(255 * 0.30 * fade))
-                d.line(pts + [pts[0]], fill=int(255 * (0.45 + 0.25 * rnd.random()) * fade), width=int(1.6 * k))
+                d.line(pts + [pts[0]], fill=int(255 * (0.45 + 0.25 * rnd.random()) * fade), width=int(line * k))
             y += dy
         x += dx
         col += 1
-    a = big.resize(size, Image.LANCZOS)
+    return big.resize(size, Image.LANCZOS)
+
+def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
+    """The honeycomb over the plate: thinning out and dropping away toward
+    the middle."""
+    w, h = size
+    def field(x, y):
+        e = flank_edge(y, w, h)
+        u = x / e if e > 0 else 2
+        drop = None if u < 0.55 else (u - 0.55) / 0.45 * 1.1
+        if u >= 1.0:
+            return (None, drop)
+        return ((1 - u) ** 0.8 * min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18)), drop)
+    a = honeycomb(size, r, seed, field)
     return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
 
 
@@ -882,12 +896,11 @@ def topbar_play(hot=False):
     """The PLAY tab, measured off Overwatch's (Skarmbild 2026-10-03 214211):
       - shape: the sides are ONE diagonal from the chamfered top corners to the
         bottom (bottom = 79% of the top width), bottom corners slightly rounded
-      - rim: thin along the top and the upper sides, a break at ~40% down each
-        side, thicker below it, thickest along the bottom
       - fill: lit from below (near-black accent at the top, hot accent at the
-        bottom), and over it the glass: straight parallel streaks of light
-        rising to the right across the whole face, some broad, some thin, and
-        a glow just inside the bottom rim
+        bottom), and over it a honeycomb rising from the foot, fading and
+        breaking up as it climbs, and a glow just inside the bottom rim
+      - rim: even all round (a heavier foot and broken sides read as a
+        bevel, the face sunk in)
       - a subtle glow radiating out from the edges"""
     tw, th = 250, 72
     W, H = px(tw), px(th)
@@ -898,37 +911,23 @@ def topbar_play(hot=False):
     def erode(mask, k):
         big = Image.new('L', (W + 2 * pad, H + 2 * pad)); big.paste(mask, (pad, pad))
         return big.filter(ImageFilter.MinFilter(k * 2 + 1)).crop((pad, pad, pad + W, pad + H))
-    thin, mid, thick = max(1, int(px(1.0))), max(2, int(px(2.0))), max(3, int(px(3.2)))
-    in_thin, in_mid, in_thick = erode(outer, thin), erode(outer, mid), erode(outer, thick)
-    brk0, brk1 = int(H * 0.36), int(H * 0.44)          # the break in the side rims
-    rim_a = Image.new('L', (W, H))
-    top = ImageChops.subtract(outer, in_thin);  top_m = Image.new('L', (W, H)); ImageDraw.Draw(top_m).rectangle((0, 0, W, brk0), fill=255)
-    low = ImageChops.subtract(outer, in_mid);   low_m = Image.new('L', (W, H)); ImageDraw.Draw(low_m).rectangle((0, brk1, W, H), fill=255)
-    bot = ImageChops.subtract(outer, in_thick); bot_m = Image.new('L', (W, H)); ImageDraw.Draw(bot_m).rectangle((inset + px(2), H - px(5), W - inset - px(2), H), fill=255)
-    bot_m = bot_m.filter(ImageFilter.GaussianBlur(px(1.5)))   # ease the bottom rim into the side rims
-    rim_a = ImageChops.lighter(ImageChops.multiply(top, top_m), ImageChops.multiply(low, low_m))
-    rim_a = ImageChops.lighter(rim_a, ImageChops.multiply(bot, bot_m))
-    inner = ImageChops.subtract(outer, rim_a)            # the fill shows through the break
+    in_mid = erode(outer, max(2, int(px(1.6))))
+    rim_a = ImageChops.subtract(outer, in_mid)           # one even rim all round: no break, no heavier foot (they read as a bevel, the face sunk in)
 
     stops = ([(0, (52, 8, 6)), (0.5, (196, 44, 18)), (0.88, (255, 104, 46)), (1, (255, 140, 70))] if not hot else
              [(0, (70, 12, 8)), (0.5, (220, 58, 24)), (0.88, (255, 126, 64)), (1, (255, 166, 96))])
     body = vgrad(W, H, stops)
-    # the glass: straight streaks of light across the whole face, parallel,
-    # rising to the right — some broad, some thin, their edges nearly crisp —
-    # lit evenly into every corner (no shading that sinks the face)
-    ang = math.radians(62)                                   # the streaks' slope, from the horizontal
-    nx, ny = math.sin(ang), math.cos(ang)                    # across them
-    span = W * nx + H * ny
-    streaks = [(0.04, 0.15, 70), (0.18, 0.21, 95), (0.40, 0.55, 55), (0.59, 0.62, 85), (0.78, 0.86, 60), (0.89, 0.91, 80)]
-    def across(c, y):                                        # x where the line c (0..1 across) meets row y
-        return (c * span - (H - y) * ny) / nx
-    rays = Image.new('L', (W, H)); rd = ImageDraw.Draw(rays)
-    for a0, a1, val in streaks:
-        rd.polygon([(across(a0, -H), -H), (across(a1, -H), -H), (across(a1, 2 * H), 2 * H), (across(a0, 2 * H), 2 * H)], fill=val)
-    rays = rays.filter(ImageFilter.GaussianBlur(px(0.7)))
+    # the honeycomb rising from the foot: strongest along the bottom, fading
+    # upward and breaking up as it goes, gone by a third of the way down
+    def rising(x, y):
+        v = (y / H - 0.32) / 0.68                            # 0 a third of the way down .. 1 at the foot
+        if v <= 0:
+            return None
+        return (min(1.0, v) ** 1.4, None if v > 0.55 else (0.55 - v) / 0.55 * 1.1)
+    rays = ImageChops.multiply(honeycomb((W, H), px(5.5), 11, rising, line=px(0.55)), Image.new('L', (W, H), 200))
     glow_b = vramp(W, H, lambda t: 255 * max(0.0, (t - 0.82) / 0.18) ** 2 * 0.55, (0, 0, 0)).getchannel('A')   # lit just inside the bottom rim
     light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))   # the streaks, the glow under them
-    body = Image.alpha_composite(body, light); body.putalpha(inner)
+    body = Image.alpha_composite(body, light); body.putalpha(outer)   # under the whole shape, the rim over it: no seam where they meet
 
     rim_c = (255, 200, 130) if not hot else (255, 226, 176)
     rim = Image.new('RGBA', (W, H), rim_c + (255,)); rim.putalpha(rim_a)
@@ -940,7 +939,7 @@ def topbar_play(hot=False):
     aura = Image.new('RGBA', out.size); fillc = Image.new('RGBA', (W, H), (255, 80, 30, 110)); fillc.putalpha(ImageChops.multiply(outer, Image.new('L', (W, H), 110)))
     aura.alpha_composite(fillc, (m, m)); aura = aura.filter(ImageFilter.GaussianBlur(px(6)))
     out = Image.alpha_composite(out, aura)
-    out = Image.alpha_composite(out, halo); out = Image.alpha_composite(out, halo)
+    out = Image.alpha_composite(out, halo)
     out.alpha_composite(body, (m, m)); out.alpha_composite(rim, (m, m))
     return out
 
