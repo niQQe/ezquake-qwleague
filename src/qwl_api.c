@@ -2140,7 +2140,13 @@ static void Parse_Feed(json_t *r, void *out)
 				CopyStr(pm, "name", o->potm_name, sizeof(o->potm_name));
 				CopyStr(pm, "username", o->potm_username, sizeof(o->potm_username));
 				CopyStr(pm, "avatar_id", o->potm_avatar, sizeof(o->potm_avatar));
+				CopyStr(pm, "cover_id", o->potm_cover, sizeof(o->potm_cover));
+				CopyStr(pm, "frame_id", o->potm_frame, sizeof(o->potm_frame));
 				o->potm_team = JInt(pm, "team");
+				o->potm_frags = JInt(pm, "frags");
+				o->potm_deaths = JInt(pm, "deaths");
+				o->potm_damage = JInt(pm, "damage");
+				o->potm_maps = JInt(pm, "maps");
 				rt = json_object_get(pm, "rating");
 				o->potm_rating = json_is_number(rt) ? (float)json_number_value(rt) : -1;
 			}
