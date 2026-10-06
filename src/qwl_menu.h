@@ -99,7 +99,8 @@ enum {
 	QWL_HITS_SIGNIN = 1000, QWL_HITS_HOME = 2000, QWL_HITS_PLAY = 3000, QWL_HITS_LADDER = 4000,
 	QWL_HITS_SHOP = 5000, QWL_HITS_PROFILE = 6000, QWL_HITS_CLIPS = 7000, QWL_HITS_MATCH = 8000,
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
-	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000
+	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
+	QWL_HITS_NOTIFY = 16000
 };
 
 // ---- pages
@@ -137,6 +138,14 @@ void  Clips_Hover(int id);
 void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
 void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more below: fade the edge out above the footer
 qbool Signin_Click(int id);
+// The bell's flyout (qwl_notify.c), over every page; the shell draws the bell.
+void  Notify_Draw(float dt);
+void  Notify_Toggle(void);
+qbool Notify_Click(int id);         // open, it takes every click
+qbool Notify_Key(int key);          // open, it owns the keyboard
+qbool Notify_Command(const char *name);
+int   Notify_Unread(void);
+qwl_rect_t Shell_Bell(void);        // where the bell was drawn (the flyout hangs from it)
 void  Signin_Persist(qwl_persist_t *p);
 qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
@@ -362,6 +371,8 @@ void Draw_ClipModal(void);
 
 // ---- match (qwl_page_match.c)
 void MatchReport_Open(int id);
+enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_TEAMS };
+void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of them
 
 // ---- clans (qwl_page_clans.c)
 extern int clan_view;

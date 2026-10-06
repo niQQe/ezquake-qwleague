@@ -141,6 +141,13 @@ static qbool Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qb
 	return in;
 }
 
+static qwl_rect_t bell;   // where the bell was drawn this frame
+
+qwl_rect_t Shell_Bell(void)
+{
+	return bell;
+}
+
 /*
 Top bar, after Overwatch's: a flat dark band whose two wings end in slants
 running parallel to the PLAY tab, which hangs below the band. Home block at
@@ -221,6 +228,7 @@ void Draw_TopBar(void)
 		qwl_rect_t row = Rect(wing_r, TB_Y, CW - wing_r, TB_H);
 		qwl_rect_t gear = RCutRight(&row, 52, 0), av = RCutRight(&row, 60, 0);
 		qwl_rect_t r;
+		int unread;
 
 		UI_Fill(gear, QWL_RGB(0x000000, 70));
 		UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
@@ -236,10 +244,17 @@ void Draw_TopBar(void)
 
 		RCutRight(&row, 0, 22);   // the bell keeps its distance from the avatar
 
-		// notifications (mock unread)
+		// notifications: the bell, how many are unread on its shoulder
 		r = RCutRight(&row, 18, 0);
+		bell = r;
 		UI_Pic(Rect(r.x, r.y + r.h / 2 - 9, 18, 18), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
-		UI_Circle(r.x + 15, r.y + r.h / 2 - 7, 3.5f, COL_ACCENT); // unread dot on the bell's shoulder
+		if ((unread = Notify_Unread()) > 0) {
+			qwl_text_t n = TLabel(8, COL_WHITE);
+			const char *s = unread > 9 ? "9+" : va("%d", unread);
+			qwl_rect_t b = Rect(r.x + 9, r.y + r.h / 2 - 16, max(15.0f, UI_TextWidth(n, s) + 8), 15);
+			UI_NineSlice(b, 7.5f, "rr-accent", 1.0f);
+			UI_TextBox(b, n, HA_CENTER, VA_MIDDLE, s);
+		}
 		UI_Region(HIT_BELL, r);
 		cluster_x = r.x;
 	}

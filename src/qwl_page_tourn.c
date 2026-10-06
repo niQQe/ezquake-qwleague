@@ -1150,15 +1150,19 @@ static void Tour_Prefetch(void)
 	QWL_API_Tournaments(&t);
 }
 
+// TOURNAMENTS, on one tournament and one of its tabs (TOUR_TAB_*).
+void Tournament_Open(const char *slug, int t)
+{
+	if (tab != TAB_TOURN) Page_Go(TAB_TOURN);
+	Tour_Open(slug);
+	Tour_Tab(t);
+}
+
 // qwl_tour <slug> [tab]: a tournament, a tab of it
 static qbool Tour_Command(const char *name)
 {
 	if (strcmp(name, "qwl_tour")) return false;
-	if (Cmd_Argc() > 1) {
-		if (tab != TAB_TOURN) Page_Go(TAB_TOURN);
-		Tour_Open(Cmd_Argv(1));
-		if (Cmd_Argc() > 2) Tour_Tab(atoi(Cmd_Argv(2)));
-	}
+	if (Cmd_Argc() > 1) Tournament_Open(Cmd_Argv(1), Cmd_Argc() > 2 ? atoi(Cmd_Argv(2)) : TOUR_TAB_INFO);
 	return true;
 }
 

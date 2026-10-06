@@ -177,6 +177,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_mock_schedule 1; qwl_mock_live 1; qwl_tab schedule", "qwl_schedule" },
 	{ "qwl_scroll 500",                    "qwl_schedule_scrolled" },
 	{ "qwl_scroll -9999; qwl_schedule_day 1", "qwl_schedule_tomorrow" },
+	{ "qwl_mock_notes 1; qwl_notify 1",    "qwl_notify" },
 	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
 	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },
 	{ "qwl_tour qwleague-season-2 2",      "qwl_tour_fixtures" },
@@ -286,6 +287,7 @@ void Menu_QWLeague_Draw(void)
 		}
 		Draw_TopBar();
 		Draw_FooterHints();
+		Notify_Draw(dt);
 		Draw_ClipModal();
 	}
 
@@ -319,6 +321,7 @@ static void Activate(int id)
 		return;
 	}
 	if (Clips_Click(id)) return;
+	if (Notify_Click(id)) return;
 	if (id >= HIT_TAB0 && id <= HIT_TAB_LAST) {
 		qwl_tab_t t = (qwl_tab_t)(id - HIT_TAB0);
 		if (Page(t)->nav && Page(t)->nav()) return;   // the page decides (back to its start, your own profile)
@@ -326,6 +329,7 @@ static void Activate(int id)
 		S_LocalSound("misc/menu1.wav");
 	}
 	else if (id == HIT_HOME)       { Page_Go(TAB_HOME); S_LocalSound("misc/menu1.wav"); }
+	else if (id == HIT_BELL)       Notify_Toggle();
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else { Settings_Open(); S_LocalSound("misc/menu1.wav"); } }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); S_LocalSound("misc/menu1.wav"); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
@@ -344,6 +348,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	if (Clips_ModalKey(key)) return;
+	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	// the page first (its back, its arrows, the settings editor)
 	if (!console_key && QWL_API_SignedIn() && pg->key && pg->key(key, unichar)) return;
 	// ESC / ` / ~ leave the screen for the console (game, if connected) — the
@@ -424,6 +429,7 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_tab")) Tab_f();
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
+	else if (Notify_Command(name)) return;
 	else if (!strcmp(name, "qwl_scroll")) {
 		// dev: jump (no easing) so a screenshot catches the page scrolled
 		qwl_scroll_t *s = Page(tab)->scroll;

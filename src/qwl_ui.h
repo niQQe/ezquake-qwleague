@@ -266,6 +266,7 @@ float UI_Chips(float x, float y, float h, float px, const char *const *labels, i
 float   UI_BackLink(int id, float x, float y, float h, const char *label);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);
+void    UI_Drop(qwl_rect_t r, float spread, float a);         // a soft shadow under a box
 void    UI_ProgressSweep(qwl_rect_t bar, float radius);   // indeterminate progress
 color_t UI_LivePulse(void);                              // a live dot's colour, breathing
 

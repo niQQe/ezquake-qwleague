@@ -2360,6 +2360,101 @@ void QWL_API_Upcoming(qwl_upcoming_t *out)
 	KCache_Get(&kc_upcoming, "all", "/api/upcoming", out);
 }
 
+// ---- notifications
+
+static void Parse_Notifs(json_t *r, void *out)
+{
+	qwl_notifs_t *N = (qwl_notifs_t *)out;
+	json_t *e;
+	size_t i;
+	json_array_foreach(json_object_get(r, "items"), i, e) {
+		qwl_notif_t *o;
+		json_t *d = json_object_get(e, "data"), *v;
+		if (N->count >= QWL_NOTIF_MAX) break;
+		o = &N->items[N->count++];
+		o->id = JInt(e, "id");
+		CopyStr(e, "kind", o->kind, sizeof(o->kind));
+		CopyStr(e, "title", o->title, sizeof(o->title));
+		CopyStr(e, "body", o->body, sizeof(o->body));
+		o->read = json_is_true(json_object_get(e, "read"));
+		v = json_object_get(e, "created_at");
+		o->created_at = json_is_number(v) ? json_number_value(v) : 0;
+		if (!json_is_object(d)) continue;
+		o->match_id = JInt(d, "match_id");
+		o->session_id = JInt(d, "session_id");
+		CopyStr(d, "tournament_name", o->tournament, sizeof(o->tournament));
+		CopyStr(d, "tournament_slug", o->tslug, sizeof(o->tslug));
+		v = json_object_get(d, "scheduled_at");
+		o->scheduled_at = json_is_number(v) ? json_number_value(v) : 0;
+	}
+}
+
+static kcache_t kc_notifs = KCACHE_LIVE(qwl_notifs_t, Parse_Notifs, 30);
+
+void QWL_API_Notifs(qwl_notifs_t *out)
+{
+	KCache_Get(&kc_notifs, "me", "/api/notifications", out);
+}
+
+// A request whose answer nothing waits for ("METHOD /path"): fire and forget.
+static int Fire_Job(void *p)
+{
+	char buf[512], err[160];
+	qwl_buf_t out = { buf, 0, sizeof(buf) };
+	char *path = strchr((char *)p, ' ');
+	if (path) {
+		*path++ = '\0';
+		Request((const char *)p, path, strcmp((const char *)p, "POST") ? NULL : "{}", true, &out, NULL, err, sizeof(err));
+	}
+	free(p);
+	return 0;
+}
+
+static void Fire(const char *method, const char *path)
+{
+	char *arg = strdup(va("%s %s", method, path));
+	if (!Net_Submit(Fire_Job, arg)) free(arg);
+}
+
+// The bell's snapshot, to change in place (under mutex), NULL before the first fetch.
+static qwl_notifs_t *Notifs_Live(void)
+{
+	int i;
+	for (i = 0; i < KCACHE_SLOTS; i++)
+		if (kc_notifs.slot[i].data && !strcmp(((khead_t *)kc_notifs.slot[i].data)->key, "me")) return (qwl_notifs_t *)kc_notifs.slot[i].data;
+	return NULL;
+}
+
+void QWL_API_NotifsRead(void)
+{
+	qwl_notifs_t *N;
+	int i;
+	SDL_LockMutex(mutex);
+	if ((N = Notifs_Live()) != NULL) {
+		for (i = 0; i < N->count; i++) N->items[i].read = true;
+		N->gen = ++snap_gen;
+	}
+	SDL_UnlockMutex(mutex);
+	Fire("POST", "/api/notifications/read");
+}
+
+void QWL_API_NotifDismiss(int id)
+{
+	qwl_notifs_t *N;
+	int i;
+	SDL_LockMutex(mutex);
+	if ((N = Notifs_Live()) != NULL) {
+		for (i = 0; i < N->count && N->items[i].id != id; i++) {}
+		if (i < N->count) {
+			memmove(&N->items[i], &N->items[i + 1], (N->count - i - 1) * sizeof(N->items[0]));
+			N->count--;
+			N->gen = ++snap_gen;
+		}
+	}
+	SDL_UnlockMutex(mutex);
+	Fire("DELETE", va("/api/notifications/%d", id));
+}
+
 // ---- match report
 
 static int ItemTook(json_t *items, const char *a, const char *b)

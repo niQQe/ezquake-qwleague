@@ -122,6 +122,15 @@ void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
 }
 
 // ---------------------------------------------------------------------------
+// depth: a soft shadow under a box
+
+// Cast a little down, `spread` its reach (drop-soft, a nine-slice).
+void UI_Drop(qwl_rect_t r, float spread, float a)
+{
+	UI_NineSlice(Rect(r.x - spread * 0.7f, r.y - spread * 0.4f, r.w + spread * 1.4f, r.h + spread * 1.6f), spread, "drop-soft", a);
+}
+
+// ---------------------------------------------------------------------------
 // status: progress that can't be measured yet, live
 
 // A light travelling the track, for work that can't say how far along it is.

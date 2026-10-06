@@ -126,12 +126,6 @@ static void Sc_Tab(float cx, float y, float w, float h, color_t c, float a)
 	UI_PicTint(Rect(cx + w / 2 - cw, y, cw, h), "slant-cap", c, a);
 }
 
-// A soft shadow under a box, cast a little down.
-static void Sc_Drop(qwl_rect_t r, float spread, float a)
-{
-	UI_NineSlice(Rect(r.x - spread * 0.7f, r.y - spread * 0.4f, r.w + spread * 1.4f, r.h + spread * 1.6f), spread, "drop-soft", a);
-}
-
 // Where a plate's slant crosses r's middle.
 static float Sc_SlantMid(qwl_rect_t r, int s, float pw)
 {
@@ -381,7 +375,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		float k = UI_HoverK(HIT_SC_DAY0 + i);
-		Sc_Drop(t, WP(12), 0.5f);
+		UI_Drop(t, WP(12), 0.5f);
 		UI_NineSlice(t, WP(10), "rr-surface-2", 1.0f);
 		UI_NineSlice(t, WP(10), "rr-surface-row-hot", 0.7f * k);
 		UI_Fill(Rect(t.x + WP(10), t.y, t.w - WP(20), 1), QWL_RGB(0xffffff, 26 + (int)(30 * k)));   // the lit top edge
@@ -392,7 +386,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	// the day picked: an accent tile standing out above and below the row, gliding to the next one picked
 	g = Rect(sc_day_glide.x - WP(4), bar.y - WP(8), sc_day_glide.w + WP(8), bar.h + WP(16));
 	UI_PicTint(Rect(g.x - g.w * 0.5f, g.y - g.h * 0.6f, g.w * 2, g.h * 2.2f), "glow-white", COL_ACCENT, 0.3f);
-	Sc_Drop(g, WP(16), 0.7f);
+	UI_Drop(g, WP(16), 0.7f);
 	UI_NineSlice(g, WP(12), "rr-accent", 1.0f);
 	UI_NineSlice(g, WP(12), "rim-accent-light", 0.8f);
 	UI_Fill(Rect(g.x + WP(12), g.y, g.w - WP(24), 2), QWL_RGB(0xffffff, 120));
@@ -426,7 +420,7 @@ static void Sc_Card(qwl_rect_t r, const qwl_up_t *m, int slot, qbool later)
 	float o = PushAlpha(played ? 0.55f : 1.0f);
 	r.y -= WP(3) * kh;   // under the pointer it lifts
 	UI_Region(id, r);
-	Sc_Drop(r, WP(18) + WP(8) * kh, 0.6f + 0.25f * kh);
+	UI_Drop(r, WP(18) + WP(8) * kh, 0.6f + 0.25f * kh);
 
 	// the ground: near black, so the plates stand out; a tournament game's,
 	// the stage, warm, showing between them

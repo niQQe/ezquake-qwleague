@@ -369,6 +369,32 @@ typedef struct {
 } qwl_upcoming_t;
 void QWL_API_Upcoming(qwl_upcoming_t *out);
 
+// Notifications: GET /api/notifications (the bell), newest first, refreshed
+// every 30 s. Marking them read and dismissing one change the snapshot at
+// once; the request goes in the background.
+#define QWL_NOTIF_MAX 40
+typedef struct {
+	int    id;
+	char   kind[40], title[120], body[240];
+	qbool  read;
+	double created_at;
+	int    match_id;                   // match_invalidated: its report, 0 = none
+	char   tournament[64], tslug[48];  // the tournament it's about, "" = none
+	double scheduled_at;               // *_match_scheduled: kickoff, 0 = none
+	int    session_id;                 // *_match_ready: the lobby, 0 = none
+} qwl_notif_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_notif_t items[QWL_NOTIF_MAX];
+	char  error[96];
+} qwl_notifs_t;
+void QWL_API_Notifs(qwl_notifs_t *out);
+void QWL_API_NotifsRead(void);          // POST /api/notifications/read
+void QWL_API_NotifDismiss(int id);      // DELETE /api/notifications/<id>
+
 // A match report: GET /api/matches/<id> — the series (or the single map of a
 // legacy match), every map's scoreboard from the KTX report, the awards.
 #define QWL_MR_MAPS    5
