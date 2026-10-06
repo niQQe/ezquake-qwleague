@@ -80,47 +80,42 @@ void Draw_BackdropBand(qwl_rect_t band)
 	UI_ClipEnd();
 }
 
-// The active page's underline glides between nav labels (and fades out for
-// pages that aren't in the nav: home, play).
-static qwl_glide_t nav_glide;
-static float nav_ul_a, nav_ul_tx, nav_ul_tw;
-
-// One nav label, left edge at x; returns its width.
-static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, qbool dot)
+// One nav label, left edge at x, its cell reaching `pad` either side (so the
+// cells of a group meet); returns its width. Under the pointer its cell
+// fills with a soft wash of the accent; the open page's, stronger, an accent
+// border along its foot.
+static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad, qbool dot)
 {
 	qwl_text_t t = THead(15, COL_FG);
 	qbool active = (it->tab >= 0 && (int)tab == it->tab);
-	qbool hot = (it->tab >= 0 && UI_Hover() == HIT_TAB0 + it->tab);
-	float w;
+	float k = it->tab >= 0 ? UI_HoverK(HIT_TAB0 + it->tab) : 0, w, cx, cw;
 
 	t.track = 0.06f;
-	t.color = it->tab < 0 ? COL_FG_FAINT : (active || hot) ? COL_WHITE : COL_FG;
+	t.color = it->tab < 0 ? COL_FG_FAINT : (active || k > 0.5f) ? COL_WHITE : COL_FG;
 	w = UI_TextWidth(t, label);
+	cx = x - pad;   // its cell: the band's height, after Overwatch's
+	cw = w + 2 * pad;
+	if (active) UI_Fill(Rect(cx, TB_Y, cw, TB_H), QWL_RGB(QWL_HEX_ACCENT, 77));
+	else if (k > 0.01f) UI_Fill(Rect(cx, TB_Y, cw, TB_H), QWL_RGB(QWL_HEX_ACCENT, (int)(41 * k)));
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
-	if (active) {
-		nav_ul_tx = x;
-		nav_ul_tw = w;
-	}
-	else if (hot) {
-		UI_Fill(Rect(x, BAR_H - 2, w, 2), QWL_RGB(QWL_HEX_FG_2, 140));
-	}
+	if (active) UI_Fill(Rect(cx, BAR_H - 3, cw, 3), COL_ACCENT);
 	if (dot) {
 		UI_Circle(x + w + 4, TB_Y + 13, 3, COL_ACCENT);
 	}
 	if (it->tab >= 0) {
-		UI_Region(HIT_TAB0 + it->tab, Rect(x - 12, TB_Y, w + 24, TB_H));
+		UI_Region(HIT_TAB0 + it->tab, Rect(cx, TB_Y, cw, TB_H));
 	}
 	return w;
 }
 
 // A group of nav labels within [x0, x1], pressed to x1 (`to_end`) or x0. Out
 // of room it tightens, then takes the brief labels, then tightens more,
-// then drops from its far end. Returns whether the open page is in it.
-static qbool Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qbool to_end)
+// then drops from its far end.
+static void Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qbool to_end)
 {
 	qwl_text_t t = THead(15, COL_FG);
 	float room = x1 - x0, gap = 34, total = 0, x;
-	qbool brief = false, in = false;
+	qbool brief = false;
 	int i;
 	t.track = 0.06f;
 	for (;;) {
@@ -135,10 +130,8 @@ static qbool Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qb
 	x = to_end ? x1 - total - gap * (n - 1) : x0;
 	for (i = 0; i < n; i++) {
 		const char *label = brief ? items[i].brief : items[i].label;
-		in |= items[i].tab == (int)tab;
-		x += Draw_NavLabel(&items[i], label, x, items[i].tab == TAB_SHOP) + gap;
+		x += Draw_NavLabel(&items[i], label, x, gap / 2, items[i].tab == TAB_SHOP) + gap;
 	}
-	return in;
 }
 
 /*
@@ -160,8 +153,7 @@ void Draw_TopBar(void)
 	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
 	qwl_me_t me = QWL_API_Me();
 	int ti = TierFor(me.elo);
-	float cluster_x = CW, dt = (float)min(0.1, cls.trueframetime);   // cluster_x: where the account cluster begins
-	qbool in_nav;
+	float cluster_x = CW;   // where the account cluster begins
 	int nav_split;   // the nav items the left wing holds; the rest go right
 
 	// band: black top strip, two wings, soft shadow below
@@ -174,15 +166,19 @@ void Draw_TopBar(void)
 
 	// home block
 	UI_Pic(Rect(0, TB_Y, 56, TB_H), home_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
-	UI_Pic(Rect(16, TB_Y + TB_H / 2 - 9, 18, 18), "icon-home", 1.0f);
+	{   // the QWL mark, as the way home
+		float mh = 26, mw = mh * 396.0f / 416.0f;
+		UI_Pic(Rect(28 - mw / 2, TB_Y + TB_H / 2 - mh / 2, mw, mh), "logo-mark-white", 1.0f);
+	}
 	UI_Region(HIT_HOME, Rect(0, TB_Y, 56, TB_H));
 
 	// the nav from the home block across the left wing, as far as it goes
 	nav_split = NavLeftCount(wing_l - 30 - 80);
-	in_nav = Draw_NavGroup(nav_items, nav_split, 80, wing_l - 30, false);
+	Draw_NavGroup(nav_items, nav_split, 80, wing_l - 30, false);
 
 	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
-	// then the plate, then the white mark + word centred as a group
+	// then the plate, then the word centred on it (the QWL mark lives in the
+	// home block now)
 	// radiance: the tab emits light from its whole outline. Copies of its
 	// blurred outline grow outward from the centre and fade; each is softer
 	// than the spacing between them, so it reads as one continuous outflow.
@@ -207,12 +203,8 @@ void Draw_TopBar(void)
 	UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
 	{
 		qwl_text_t t = THead(32, COL_WHITE);
-		float mh = 30, mw = mh * 396.0f / 416.0f, gap = 10;
-		float w = mw + gap + UI_TextWidth(t, "PLAY"), x = cx - w / 2, mid = tabr.y + tabr.h / 2 - 1;
 		t.track = 0.04f;
-		w = mw + gap + UI_TextWidth(t, "PLAY"); x = cx - w / 2;
-		UI_Pic(Rect(x, mid - mh / 2, mw, mh), "logo-mark-white", 1.0f);
-		UI_TextBox(Rect(x + mw + gap, mid - 20, 0, 40), t, HA_LEFT, VA_MIDDLE, "PLAY");
+		UI_TextBox(Rect(tabr.x, tabr.y + tabr.h / 2 - 21, tabr.w, 40), t, HA_CENTER, VA_MIDDLE, "PLAY");
 	}
 	UI_Region(HIT_TAB0 + TAB_PLAY, tabr);
 
@@ -253,17 +245,7 @@ void Draw_TopBar(void)
 
 	// the rest of it after the PLAY tab, up to the account cluster
 	if (nav_split < (int)(sizeof(nav_items) / sizeof(nav_items[0])))
-		in_nav |= Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + 30, cluster_x - 30, false);
-
-	// the open page's underline, gliding between the two groups (and fading
-	// out for pages not in the nav: home, play)
-	if (in_nav && nav_ul_a < 0.05f) nav_glide.live = false;   // appear in place
-	UI_Glide(&nav_glide, nav_ul_tx, nav_ul_tw, dt, 15.0f);
-	nav_ul_a = UI_Ease(nav_ul_a, in_nav ? 1.0f : 0.0f, dt, 12.0f);
-	if (nav_ul_a > 0.01f) {
-		UI_Pic(Rect(nav_glide.x + nav_glide.w / 2 - 50, BAR_H - 16, 100, 20), "glow-line", nav_ul_a);
-		UI_Fill(Rect(nav_glide.x, BAR_H - 3, nav_glide.w, 3), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * nav_ul_a)));
-	}
+		Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + 30, cluster_x - 30, false);
 }
 
 void Draw_FooterHints(void)

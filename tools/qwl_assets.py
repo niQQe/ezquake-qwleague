@@ -871,13 +871,11 @@ def topbar_cap_right():
     return topbar_cap_left().transpose(Image.FLIP_LEFT_RIGHT)
 
 def topbar_home(hot=False):
-    """Accent block at the far left with a '/' right edge."""
-    W, H, s = px(56), px(TB_H), px(TB_SLANT)
+    """Accent block at the far left, its right edge straight."""
+    W, H = px(56), px(TB_H)
     top, bot = ((255, 104, 70), (201, 42, 20)) if not hot else ((255, 124, 92), (224, 50, 24))
     im = vgrad(W, H, [(0, top), (1, bot)])
-    m = poly_mask((W, H), [(0, 0), (W, 0), (W - s, H), (0, H)])
     ImageDraw.Draw(im).line([(0, H - px(2)), (W, H - px(2))], fill=(255, 190, 170, 255), width=px(2))
-    im.putalpha(m)
     return im
 
 def topbar_play(hot=False):
