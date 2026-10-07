@@ -74,39 +74,48 @@ static unsigned MixHex(unsigned a, unsigned b, float t)
 	return out;
 }
 
-// r filled with c at a, its left corners rounded by rl and its right by rr
-// (0: square) — the rounded part a plate (a clip only cuts square).
-static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
+// The part of a shape r — its left corners rounded by rl, its right by rr
+// (0: square) — between rows y0 and y0 + h and columns s0 to s1, filled with
+// c at a. The rounded parts are plates (a clip only cuts square), so a strip
+// of it follows the curve into a corner.
+static void Fill_EndsPart(qwl_rect_t r, float rl, float rr, color_t c, float a, float y0, float h, float s0, float s1)
 {
-	float x0 = r.x + rl, x1 = r.x + r.w - rr;
-	if (rl > 0) {
-		UI_ClipBegin(Rect(r.x, r.y, rl, r.h));
+	float mx0 = max(s0, r.x + rl), mx1 = min(s1, r.x + r.w - rr), lx1 = min(s1, r.x + rl), rx0 = max(s0, r.x + r.w - rr);
+	if (rl > 0 && lx1 > s0) {
+		UI_ClipBegin(Rect(s0, y0, lx1 - s0, h));
 		UI_NineSliceTint(Rect(r.x, r.y, 2 * rl, r.h), rl, "rr-white", c, a);
 		UI_ClipEnd();
 	}
-	if (rr > 0) {
-		UI_ClipBegin(Rect(x1, r.y, rr, r.h));
+	if (rr > 0 && s1 > rx0) {
+		UI_ClipBegin(Rect(rx0, y0, s1 - rx0, h));
 		UI_NineSliceTint(Rect(r.x + r.w - 2 * rr, r.y, 2 * rr, r.h), rr, "rr-white", c, a);
 		UI_ClipEnd();
 	}
-	UI_PicTint(Rect(x0, r.y, x1 - x0, r.h), "solid-white", c, a);
+	if (mx1 > mx0) UI_PicTint(Rect(mx0, y0, mx1 - mx0, h), "solid-white", c, a);
+}
+
+static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
+{
+	Fill_EndsPart(r, rl, rr, c, a, r.y, r.h, r.x, r.x + r.w);
 }
 
 // A nav item's cell (region `id`), `k` its hover weight, its ends rounded by
 // rl / rr: a soft wash of the accent under the pointer; the open one filled
 // stronger, an accent border along its foot. Just pressed, it turns: solid
 // white, through the hot accent, into its fill (0.45 s, eased out), and its
-// border grows out from the middle to the full width (0.32 s).
+// border grows out from the middle to the full width (0.24 s), into a
+// rounded end along its curve.
 static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr)
 {
 	float since = id == flash_id ? (float)(curtime - flash_t) : 10;
 	float u = bound(0.0f, since / 0.45f, 1.0f);
 	if (on) {
-		float g = bound(0.0f, since / 0.32f, 1.0f), x0 = cell.x + rl, x1 = cell.x + cell.w - rr, bw;   // clear of a rounded end
+		float g = bound(0.0f, since / 0.24f, 1.0f), mid = cell.x + cell.w / 2, bw;
 		g = 1 - (1 - g) * (1 - g) * (1 - g);
-		bw = (x1 - x0) * g;
+		bw = cell.w * g;
 		Fill_Ends(cell, rl, rr, COL_ACCENT, 0.30f);
-		UI_PicTint(Rect((x0 + x1) / 2 - bw / 2, cell.y + cell.h - 3, bw, 3), "solid-white", COL_ACCENT, 1.0f);   // drawn as the fill is: their edges meet
+		// the border: the foot of the cell's own shape, so it runs into a rounded end along its curve
+		Fill_EndsPart(cell, rl, rr, COL_ACCENT, 1.0f, cell.y + cell.h - 3, 3, mid - bw / 2, mid + bw / 2);
 	}
 	else if (k > 0.01f) Fill_Ends(cell, rl, rr, COL_ACCENT, 0.16f * k);
 	if (u < 1) {
