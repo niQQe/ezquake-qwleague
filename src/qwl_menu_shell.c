@@ -274,6 +274,18 @@ static void Draw_MainBar(float in)
 	PopAlpha(old);
 }
 
+// A page's tabs as they are now: their labels and glyphs; returns how many
+// (up to 16, ending early at a NULL label).
+static int NavTabsGather(const qwl_navtabs_t *tabs, const char **labels, const char **icons)
+{
+	int n = 0, most = min(tabs->count, 16);
+	while (n < most && (labels[n] = tabs->label(n)) != NULL) {
+		icons[n] = tabs->icon ? tabs->icon(n) : NULL;
+		n++;
+	}
+	return n;
+}
+
 // A place stepped into (a page's topnav): its tabs hold the bar, one flat
 // band, the nav and PLAY gone; the home block is the way back out. `in`:
 // seconds since they arrived (they come in one after another).
@@ -282,17 +294,13 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	const char *labels[16], *icons[16];
 	qbool back_hot = UI_Hover() == HIT_BACK;
 	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
-	int i, n = min(own->count, 16);
+	int n = NavTabsGather(own, labels, icons);
 
 	UI_Pic(Rect(0, TB_Y, CW, TB_H), "topbar-band", 1.0f);
 	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
 	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), 22, 22), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
-	for (i = 0; i < n; i++) {
-		labels[i] = own->label(i);
-		icons[i] = own->icon ? own->icon(i) : NULL;
-	}
 	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected(), HIT_TOPNAV0, in);
 }
 
@@ -310,32 +318,37 @@ void Draw_TopBar(const qwl_navtabs_t *own)
 
 // The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top
 // bar, its left with the first nav cell's, the same for every page. When
-// they change (another page's), the band eases from the width it had to
+// they change (another page's, or this one's), the band eases from the width it had to
 // theirs (growing out from its left if there was none) and they arrive one
 // after another.
 #define SUBNAV_MORPH_S 0.32f
 void Draw_SubNav(const qwl_navtabs_t *sn)
 {
 	static const qwl_navtabs_t *shown;   // whose tabs the band holds
+	static const char *shown_first;      // ...the first of them, and how many (a page's own can change)
+	static int shown_n;
 	static double since;                // when they arrived
 	static float from_w, band_w;        // the band's width then, and as last drawn
 	const char *labels[16], *icons[16];
-	int i, n;
-	float u;
-	if (sn != shown) {
-		from_w = shown ? band_w : 0;
+	int n;
+	float u, px = 17, pad = 26, room = CW - 2 * TB_HOME_W;
+	n = sn ? NavTabsGather(sn, labels, icons) : 0;
+	if (sn != shown || n != shown_n || (n && labels[0] != shown_first)) {   // another page's tabs, or this page's changed
+		from_w = shown_n ? band_w : 0;
 		shown = sn;
+		shown_n = n;
+		shown_first = n ? labels[0] : NULL;
 		since = curtime;
 	}
-	if (!sn || sn->count <= 0) { band_w = 0; return; }
-	n = min(sn->count, 16);
-	for (i = 0; i < n; i++) {
-		labels[i] = sn->label(i);
-		icons[i] = sn->icon ? sn->icon(i) : NULL;
+	if (!n) { band_w = 0; return; }
+	// many tabs: tighter, then smaller, until they fit (the nav does the same)
+	while (UI_SubNavWidth(px, pad, labels, icons, n) > room && (pad > 12 || px > 13)) {
+		if (pad > 12) pad -= 2;
+		else px -= 1;
 	}
 	u = EaseOutCubic(Clamp01((float)(curtime - since) / SUBNAV_MORPH_S));
-	band_w = from_w + (UI_SubNavWidth(17, 26, labels, icons, n) - from_w) * u;
-	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), 17, 26, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(curtime - since));
+	band_w = from_w + (UI_SubNavWidth(px, pad, labels, icons, n) - from_w) * u;
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), px, pad, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(curtime - since));
 }
 
 void Draw_FooterHints(void)

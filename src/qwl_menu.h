@@ -121,7 +121,7 @@ typedef struct qwl_persist_s qwl_persist_t;
 //           the nav and PLAY giving way to a way back (the page's `back`).
 typedef struct {
 	const char *(*label)(int i);                // tab i's label, asked for as it's drawn
-	int   count;                                // up to 16
+	int   count;                                // up to 16; label(i) NULL ends them early (tabs that vary)
 	int  (*selected)(void);
 	void (*pick)(int i);                        // a tab was picked (the page sounds it)
 	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
