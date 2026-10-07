@@ -689,7 +689,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	r = ROffset(r, 0, WP(10) * (1 - e));
 	UI_Card(r, COL_ROW);
 	if (tier > 0) UI_PicTint(Rect(r.x - r.w * 0.25f, r.y - r.h * 0.7f, r.w * 0.9f, r.h * 1.4f), "glow-white", id, 0.16f);
-	UI_NineSliceTint(r, WP(12), "rim-white", id, tier > 0 ? 0.28f : 0.10f);
+	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", id, tier > 0 ? 0.28f : 0.10f);   // the card's own corner
 	UI_PicTint(Rect(r.x + WP(8), r.y - WP(1), r.w * 0.6f, WP(3)), "glow-line", id, tier > 0 ? 0.9f : 0.35f);
 
 	// header: art, name + tier, the count
@@ -768,7 +768,8 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 {
 	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
 	qwl_achs_t *A = &snap;
-	float y = y0, cw = (w - WP(14)) / 2, ch = WP(178);
+	const int cols = 4;   // four across: the page is wide (career, four; arsenal, two rows of four)
+	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(178);
 	int g, i, k, earned = 0, total = 0;
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
@@ -788,10 +789,10 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 		for (i = 0; i < A->fam_count; i++) {
 			qbool weapon = strstr(A->fams[i].id, "-kills") != NULL;
 			if (weapon != (g == 1)) continue;
-			Draw_MasteryCard(Rect(x0 + (n % 2) * (cw + WP(14)), y + (n / 2) * (ch + WP(14)), cw, ch), A, i, n + g * 4);
+			Draw_MasteryCard(Rect(x0 + (n % cols) * (cw + WP(14)), y + (n / cols) * (ch + WP(14)), cw, ch), A, i, n + g * 4);
 			n++;
 		}
-		y += ((n + 1) / 2) * (ch + WP(14)) + WP(18);
+		y += ((n + cols - 1) / cols) * (ch + WP(14)) + WP(18);
 	}
 	return y;
 }
