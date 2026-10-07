@@ -53,7 +53,7 @@ static void Draw_Embers(void)
 	}
 }
 
-#define BG_DIM         0.12f   // darkening over the whole ground
+#define BG_DIM         0.24f   // darkening over the whole ground
 #define BG_GLOW_DIM    0.50f   // extra darkening at the top, fading out...
 #define BG_GLOW_REACH  0.55f   // ...by this fraction of the screen height
 
