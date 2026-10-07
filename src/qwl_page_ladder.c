@@ -5,19 +5,19 @@ QWLeague screen — LADDER: podium and table.
 #include "qwl_menu.h"
 
 enum {
-	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + 23,   // rows on screen
-	HIT_LPOD0, HIT_LPOD2 = HIT_LPOD0 + 2, HIT_LSTATS, HIT_LPLAY
+	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + 23,   // rows on screen (the last: yours, docked)
+	HIT_LSTATS, HIT_LPLAY
 };
 
 // ---------------------------------------------------------------------------
-// drawing — LADDER (frontend /ladder): the modes on the sub-bar, a podium
-// for the top three with your standing under it, and the table from #4 down.
+// drawing — LADDER (frontend /ladder): the modes on the sub-bar, then one
+// list from #1 down (the top three with their profile cards); yours docked
+// when it's off screen.
 
 static int    ladder_mode = 0;          // index into qwl_mock_modes
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
 static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
 static char   lrow_names[24][40];       // who the row regions point at
-static char   lpod_names[3][40];
 
 static void Ladder_Restart(void)
 {
@@ -103,90 +103,69 @@ static float Draw_NameLine(float x, float y, qwl_text_t t, const char *name, con
 	return w;
 }
 
-// One of the top three: the player's own profile card (cover, frame,
-// portrait, name) standing on a plate with rank, points, tier and record.
-static void Draw_PodiumSlot(int id, qwl_rect_t card, const qwl_lrow_t *p, int rank, qbool me, float e)
+// A row: rank, avatar, name and tier, the stats on the right. The top three
+// stand taller, edged in their place's colour, with the player's own profile
+// card (cover, framed portrait) where the others have the avatar.
+#define LR_H      60                    // a row
+#define LR_TOP_H  120                   // ...one of the top three
+#define LR_CARD_H (LR_TOP_H - 14)       // ...its profile card (3:4)
+#define LR_GAP    6
+#define LR_RANK_W(big) ((big) ? 80.0f : 60.0f)
+
+static float LadderRowH(int rank)
 {
-	static const char *glow[] = { "bloom-gold", "bloom-silver", "bloom-bronze" };
-	qwl_rect_t plate = Rect(card.x, card.y + card.h + 10, card.w, 74);
-	int ti = TierByElo(p->elo), games = p->wins + p->losses;
-	qbool hot = UI_Hover() == id;
-	qwl_card_t c;
-	Seed_Player(p->name, p->avatar, p->cover, p->frame);
-
-	// the place's own light pooled under the card
-	UI_Pic(RCentered(Rect(card.x, card.y + card.h * 0.55f, card.w, card.h), card.w * 2.2f, card.h * 1.5f), glow[rank - 1], (rank == 1 ? 0.32f : 0.2f) * e);
-	c.name = p->name; c.avatar = p->avatar; c.cover = p->cover; c.frame = p->frame; c.online = false;
-	UI_ProfileCard(card, &c);
-	if (hot) UI_NineSlice(card, card.w * 16 / 300, "rim-accent-light", 0.5f);
-
-	UI_NineSlice(plate, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : "rr-surface-grad", 1.0f);
-	if (me) UI_NineSlice(plate, 10, "rim-accent", 0.75f);
-	{
-		qwl_text_t rk = THead(28, RankColor(rank, COL_FG)), pv = TS(F_DISPLAY, 22, 0.02f, COL_WHITE), pl = TLabel(7, COL_FG_DIM);
-		qwl_text_t tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255)), rec = TS(F_DISPLAY, 12, 0.02f, COL_FG_2);
-		float x = plate.x + 14, y = plate.y + 14;
-		pl.track = 0.3f; tl.track = 0.3f;
-		UI_TextAt(x, y + 2, rk, va("#%d", rank));
-		UI_TextBox(Rect(plate.x, y, plate.w - 14, 0), pv, HA_RIGHT, VA_TOP, FmtThousands((int)(p->elo * (0.6f + 0.4f * e))));
-		UI_TextBox(Rect(plate.x, y + UI_CapHeight(pv) + 6, plate.w - 14, 0), pl, HA_RIGHT, VA_TOP,
-		           p->has_delta && p->delta ? FmtDelta(p->delta) : "POINTS");
-		y = plate.y + plate.h - 22;
-		UI_Pic(Rect(x, y - 2, 15, 15), va("tier-%s", tiers[ti].name), 1.0f);
-		UI_TextAt(x + 20, y + 2, tl, tiers[ti].label);
-		UI_TextBox(Rect(plate.x, y + 1, plate.w - 14, 0), rec, HA_RIGHT, VA_TOP,
-		           games ? va("%d-%d   %d%%", p->wins, p->losses, (int)(100.0f * p->wins / games + 0.5f)) : "-");
-	}
-	UI_Region(id, Rect(card.x, card.y, card.w, plate.y + plate.h - card.y));
+	return rank <= 3 ? LR_TOP_H : LR_H;
 }
 
+// Column layout of a row: left to right, then the stats right to left.
+typedef struct { float rank, avatar, name, form, wl, rate, pts; } qwl_lcols_t;
 
-// Column layout of the table, right to left.
-typedef struct { float rank, avatar, name, form, wl, rate, pts, right; } qwl_lcols_t;
-
-static qwl_lcols_t LadderCols(qwl_rect_t r)
+static qwl_lcols_t LadderCols(qwl_rect_t r, qbool big)
 {
 	qwl_lcols_t c;
-	c.right = r.x + r.w - 20;
-	c.pts = c.right;                    // right-aligned
-	c.rate = c.pts - 118;                 // right edges
-	c.wl = c.rate - 92;
-	c.form = c.wl - 70 - (5 * 16 + 4 * 4);   // left edge
-	c.rank = r.x + 18;
-	c.avatar = r.x + 66;
-	c.name = c.avatar + 52;
+	c.rank = r.x + 10;                                     // the rank's box starts here, LR_RANK_W wide
+	c.avatar = c.rank + LR_RANK_W(big);
+	c.name = c.avatar + (big ? LR_CARD_H * 0.75f + 20 : 56);
+	c.pts = r.x + r.w - 26;                                // right edges from here on
+	c.rate = c.pts - (big ? 170 : 150);
+	c.wl = c.rate - 110;
+	c.form = c.wl - 96 - (5 * 17 + 4 * 4);                 // left edge
 	return c;
 }
 
-static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank, qbool me)
+static void Draw_NameCard(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank, qbool me)
 {
-	qwl_lcols_t c = LadderCols(row);
-	qbool hot = UI_Hover() == id;
+	qbool big = rank <= 3, hot = UI_Hover() == id;
+	qwl_lcols_t c = LadderCols(row, big);
 	int ti = TierByElo(p->elo);
-	float cy = row.y + row.h / 2, av = row.h - 16;
+	float cy = row.y + row.h / 2, av = 42;
+	color_t place = RankColor(rank, COL_ACCENT);
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
-	UI_NineSlice(row, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
-	if (me) UI_NineSlice(row, 10, "rim-accent", 0.75f);
+	// the row, lifted off the ground; yours in the accent, the top three lighter and edged in their colour
+	UI_NineSlice(row, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : big ? "rr-surface-2-grad" : "rr-surface-row", 1.0f);
+	UI_NineSlice(row, 10, me ? "rim-accent" : "rim-border", me ? 0.75f : 1.0f);
+	if (big) UI_Fill(Rect(row.x, row.y + 12, 3, row.h - 24), place);
 	else if (hot) UI_Fill(Rect(row.x, row.y + 10, 3, row.h - 20), COL_ACCENT);
 
-	{
-		qwl_text_t h = THead(12, COL_FG_DIM), n = THead(19, rank <= 3 ? RankColor(rank, COL_FG) : COL_WHITE);
-		float w = UI_TextWidth(h, "#") + 1;
-		UI_TextBox(Rect(c.rank, row.y, 0, row.h), h, HA_LEFT, VA_MIDDLE, "#");
-		UI_TextBox(Rect(c.rank + w, row.y, 0, row.h), n, HA_LEFT, VA_MIDDLE, va("%d", rank));
+	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 42 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
+	if (big) {   // their profile card: the cover, the framed portrait
+		qwl_card_t card;
+		card.name = ""; card.avatar = p->avatar; card.cover = p->cover; card.frame = p->frame; card.online = false;
+		UI_ProfileCard(Rect(c.avatar, cy - LR_CARD_H / 2, LR_CARD_H * 0.75f, LR_CARD_H), &card);
 	}
-	UI_Avatar(Rect(c.avatar, cy - av / 2, av, av), p->avatar, 1.0f);
+	else UI_Avatar(Rect(c.avatar, cy - av / 2, av, av), p->avatar, 1.0f);
 	{
-		qwl_text_t nm = TS(F_DISPLAY, 15, 0.02f, COL_WHITE), tl = TLabel(8, QWL_RGB(tiers[ti].hex, 255));
+		qwl_text_t nm = TS(F_DISPLAY, big ? 24 : 17, 0.02f, COL_WHITE), tl = TLabel(big ? 9 : 8, QWL_RGB(tiers[ti].hex, 255));
+		float ts = big ? 17 : 14, gap = big ? 9 : 6, top = cy - (UI_CapHeight(nm) + gap + ts) / 2;
 		tl.track = 0.3f;
-		Draw_NameLine(c.name, cy - 13, nm, p->name, p->country, me);
-		UI_Pic(Rect(c.name, cy + 3, 13, 13), va("tier-%s", tiers[ti].name), 1.0f);
-		UI_TextAt(c.name + 18, cy + 6, tl, tiers[ti].label);
+		Draw_NameLine(c.name, top, nm, p->name, p->country, me);
+		UI_Pic(Rect(c.name, top + UI_CapHeight(nm) + gap, ts, ts), va("tier-%s", tiers[ti].name), 1.0f);
+		UI_TextBox(Rect(c.name + ts + 6, top + UI_CapHeight(nm) + gap, 0, ts), tl, HA_LEFT, VA_MIDDLE, tiers[ti].label);
 	}
-	Draw_FormPips(c.form, cy, 16, p->form);
+	Draw_FormPips(c.form, cy, 17, p->form);
 	{
-		qwl_text_t w = TS(F_DISPLAY, 14, 0.02f, COL_WIN), d = TS(F_DISPLAY, 14, 0, COL_FG_DIM), l = TS(F_DISPLAY, 14, 0.02f, COL_LOSS);
+		qwl_text_t w = TS(F_DISPLAY, 15, 0.02f, COL_WIN), d = TS(F_DISPLAY, 15, 0, COL_FG_DIM), l = TS(F_DISPLAY, 15, 0.02f, COL_LOSS);
 		const char *ws = va("%d", p->wins);
 		char ls[12];
 		float lw, dw = UI_TextWidth(d, "-") + 4, ww = UI_TextWidth(w, ws);
@@ -196,18 +175,15 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 		UI_TextBox(Rect(c.wl - lw - dw + 2, row.y, dw, row.h), d, HA_LEFT, VA_MIDDLE, "-");
 		UI_TextBox(Rect(c.wl - lw, row.y, lw, row.h), l, HA_LEFT, VA_MIDDLE, ls);
 	}
-	UI_TextBox(Rect(c.rate - 80, row.y, 80, row.h), TS(F_DISPLAY, 14, 0.02f, COL_FG), HA_RIGHT, VA_MIDDLE, va("%d%%", WinRate(p)));
+	UI_TextBox(Rect(c.rate - 90, row.y, 90, row.h), TS(F_DISPLAY, 15, 0.02f, COL_FG), HA_RIGHT, VA_MIDDLE, va("%d%%", WinRate(p)));
 	{
-		qwl_text_t pv = THead(18, COL_WHITE), pl = TLabel(7, COL_FG_DIM);
+		qwl_text_t pv = THead(big ? 28 : 21, COL_WHITE), pl = TLabel(8, COL_FG_DIM);
+		float top = cy - (UI_CapHeight(pv) + 8 + 9) / 2;
 		pl.track = 0.3f;
-		UI_TextBox(Rect(c.pts - 120, cy - 13, 120, 0), pv, HA_RIGHT, VA_TOP, FmtThousands(p->elo));
-		if (p->has_delta && p->delta) {
-			pl = TS(F_DISPLAY, 11, 0.04f, p->delta > 0 ? COL_WIN : COL_LOSS);
-			UI_TextBox(Rect(c.pts - 120, cy + 7, 120, 0), pl, HA_RIGHT, VA_TOP, FmtDelta(p->delta));
-		}
-		else {
-			UI_TextBox(Rect(c.pts - 120, cy + 7, 120, 0), pl, HA_RIGHT, VA_TOP, "POINTS");
-		}
+		UI_TextBox(Rect(c.pts - 160, top, 160, 0), pv, HA_RIGHT, VA_TOP, FmtThousands(p->elo));
+		if (p->has_delta && p->delta) pl = TS(F_DISPLAY, 12, 0.04f, p->delta > 0 ? COL_WIN : COL_LOSS);
+		UI_TextBox(Rect(c.pts - 160, top + UI_CapHeight(pv) + 8, 160, 0), pl, HA_RIGHT, VA_TOP,
+		           p->has_delta && p->delta ? FmtDelta(p->delta) : "POINTS");
 	}
 	UI_Region(id, row);
 }
@@ -215,43 +191,44 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 // Placeholder row while the ladder loads: a sheen passes along it.
 static void Draw_LadderSkeleton(qwl_rect_t row, int i)
 {
-	float ph = (float)fmod(curtime * 0.8 - i * 0.08, 1.4);
-	UI_NineSlice(row, 10, "rr-surface-row", 1.0f);
-	UI_Circle(row.x + 66 + (row.h - 16) / 2, row.y + row.h / 2, (row.h - 16) / 2, COL_BORDER);
-	UI_NineSlice(Rect(row.x + 118, row.y + row.h / 2 - 11, 130, 9), 4, "rr-surface-3", 0.6f);
-	UI_NineSlice(Rect(row.x + 118, row.y + row.h / 2 + 4, 80, 7), 3, "rr-surface-3", 0.4f);
-	if (ph < 1.0f) {
-		UI_Pic(Rect(row.x - 200 + (row.w + 400) * ph, row.y, 200, row.h), "glow-line", 0.12f);
-	}
+	float ph = (float)fmod(curtime * 0.8 - i * 0.08, 1.4), av = row.h - 24;
+	qwl_lcols_t c = LadderCols(row, false);
+	UI_Fill(row, COL_SURFACE);
+	UI_Circle(c.avatar + av / 2, row.y + row.h / 2, av / 2, COL_BORDER);
+	UI_NineSlice(Rect(c.name, row.y + row.h / 2 - 12, 150, 10), 4, "rr-surface-3", 0.6f);
+	UI_NineSlice(Rect(c.name, row.y + row.h / 2 + 4, 90, 8), 3, "rr-surface-3", 0.4f);
+	if (ph < 1.0f) UI_Pic(Rect(row.x - 200 + (row.w + 400) * ph, row.y, 200, row.h), "glow-line", 0.12f);
 }
 
-// The ranked table from #4 down, laid out on the page (the page scrolls);
-// returns its height.
-static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *me_name)
+// The list from #1 down, laid out on the page (the page scrolls); returns
+// its height. *mine: where your row was laid out (h 0: not in it).
+static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *me_name, qwl_rect_t *mine)
 {
-	qwl_lcols_t c = LadderCols(r);
-	const float row_h = 56, gap = 6, head_h = 24;
-	int first = 3, n = L->state == QWL_LADDER_READY ? max(0, L->count - first) : 0, i, slot = 0;
+	qwl_lcols_t c = LadderCols(r, false);
+	const float head_h = 26;
+	int i, slot = 0;
+	float y;
 
+	*mine = Rect(0, 0, 0, 0);
 	{
 		qwl_text_t h = TLabel(8, COL_FG_DIM);
 		h.track = 0.3f;
-		UI_TextBox(Rect(c.rank, r.y, 0, 14), h, HA_LEFT, VA_MIDDLE, "#");
+		UI_TextBox(Rect(c.rank, r.y, LR_RANK_W(false), 14), h, HA_CENTER, VA_MIDDLE, "#");
 		UI_TextBox(Rect(c.avatar, r.y, 0, 14), h, HA_LEFT, VA_MIDDLE, "PLAYER");
 		UI_TextBox(Rect(c.form, r.y, 0, 14), h, HA_LEFT, VA_MIDDLE, "LAST 5");
 		UI_TextBox(Rect(c.wl - 80, r.y, 80, 14), h, HA_RIGHT, VA_MIDDLE, "W-L");
-		UI_TextBox(Rect(c.rate - 80, r.y, 80, 14), h, HA_RIGHT, VA_MIDDLE, "WINRATE");
-		UI_TextBox(Rect(c.pts - 80, r.y, 80, 14), h, HA_RIGHT, VA_MIDDLE, "POINTS");
+		UI_TextBox(Rect(c.rate - 90, r.y, 90, 14), h, HA_RIGHT, VA_MIDDLE, "WINRATE");
+		UI_TextBox(Rect(c.pts - 90, r.y, 90, 14), h, HA_RIGHT, VA_MIDDLE, "POINTS");
 	}
 	r.y += head_h;
 
 	if (L->state == QWL_LADDER_LOADING || L->state == QWL_LADDER_EMPTY) {
 		for (i = 0; i < 6; i++) {
 			float e = LadderIn(i, 0.045f, 0.5f), old = PushAlpha(e * (1 - i / 8.0f));
-			Draw_LadderSkeleton(Rect(r.x + 40 * (1 - e), r.y + i * (row_h + gap), r.w, row_h), i);
+			Draw_LadderSkeleton(Rect(r.x + 40 * (1 - e), r.y + i * (LR_H + LR_GAP), r.w, LR_H), i);
 			PopAlpha(old);
 		}
-		return head_h + 6 * (row_h + gap);
+		return head_h + 6 * (LR_H + LR_GAP);
 	}
 	if (L->state == QWL_LADDER_FAILED) {
 		UI_NineSlice(Rect(r.x, r.y, r.w, 90), 12, "rr-surface-row", 1.0f);
@@ -259,43 +236,62 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 		UI_TextBox(Rect(r.x, r.y + 52, r.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP, va("%s  -  retrying shortly", L->error));
 		return head_h + 90;
 	}
-	if (n == 0) {
+	if (!L->count) {
 		float e = LadderIn(0, 0, 0.6f), old = PushAlpha(e);
 		qwl_rect_t box = Rect(r.x, r.y + 20 * (1 - e), r.w, 120);
 		UI_NineSlice(box, 12, "rr-surface-row", 1.0f);
-		UI_TextBox(Rect(box.x, box.y + 36, box.w, 0), THead(16, COL_FG), HA_CENTER, VA_TOP,
-		           L->count ? "THAT'S EVERYONE SO FAR" : "NO ONE ON THIS LADDER YET");
+		UI_TextBox(Rect(box.x, box.y + 36, box.w, 0), THead(16, COL_FG), HA_CENTER, VA_TOP, "NO ONE ON THIS LADDER YET");
 		UI_TextBox(Rect(box.x, box.y + 64, box.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP,
 		           va("Play %s to claim a spot.", qwl_mock_modes[ladder_mode].label));
 		PopAlpha(old);
 		return head_h + 120;
 	}
-	for (i = 0; i < n; i++) {
-		float y = r.y + i * (row_h + gap), e, old;
-		if (y + row_h < BAR_H || y > PAGE_BOTTOM) continue;                  // off screen
-		e = LadderIn(min(i, 12), 0.04f, 0.55f);
-		old = PushAlpha(e);
-		if (slot < 23) {   // 23 is your pinned row
-			strlcpy(lrow_names[slot], L->rows[first + i].name, sizeof(lrow_names[slot]));
+	for (y = r.y, i = 0; i < L->count; i++) {
+		float h = LadderRowH(i + 1), e, old;
+		qbool me = !strcasecmp(L->rows[i].name, me_name);
+		if (me) *mine = Rect(r.x, y, r.w, h);
+		if (y + h >= BAR_H && y <= PAGE_BOTTOM && slot < 23) {   // on screen (23 is your docked row)
+			e = LadderIn(min(i, 12), 0.05f, 0.6f);
+			old = PushAlpha(e);
+			strlcpy(lrow_names[slot], L->rows[i].name, sizeof(lrow_names[slot]));
 			UI_HitBounds(Rect(0, BAR_H + 4, CW, PAGE_BOTTOM - BAR_H - 4));   // half under the bars: pressable where it shows
-			Draw_LadderRow(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, row_h), &L->rows[first + i], first + i + 1,
-			               !strcasecmp(L->rows[first + i].name, me_name));
+			Draw_NameCard(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, h), &L->rows[i], i + 1, me);
 			UI_HitBoundsEnd();
+			PopAlpha(old);
 			slot++;
 		}
-		PopAlpha(old);
+		y += h + LR_GAP;
 	}
-	return head_h + n * (row_h + gap);
+	return y - r.y + head_h;
+}
+
+// Yours, docked over the foot of the list while your own row is off screen
+// (or there's none: unranked, a way to play).
+static void Draw_LadderDock(qwl_rect_t dock, const qwl_ladder_t *L, int me_i)
+{
+	UI_Drop(dock, 24, 0.9f);
+	if (me_i >= 0) {
+		strlcpy(lrow_names[23], L->rows[me_i].name, sizeof(lrow_names[23]));
+		Draw_NameCard(HIT_LROW0 + 23, dock, &L->rows[me_i], me_i + 1, true);
+		return;
+	}
+	UI_Fill(dock, COL_SURFACE);
+	UI_Fill(Rect(dock.x, dock.y, 4, dock.h), COL_ACCENT);
+	UI_TextBox(Rect(dock.x + 26, dock.y, 0, dock.h), TS(F_DISPLAY, 18, 0.02f, COL_WHITE), HA_LEFT, VA_MIDDLE,
+	           L->state == QWL_LADDER_READY ? "UNRANKED IN THIS MODE" : "...");
+	UI_TextBox(Rect(dock.x, dock.y, dock.w - 170, dock.h), TBody(12, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, "Play ranked matches in this mode to claim a spot.");
+	UI_Button(HIT_LPLAY, Rect(dock.x + dock.w - 150, dock.y + (dock.h - 40) / 2, 130, 40), BTN_PRIMARY, "PLAY", 0.2f);
 }
 
 /*
 After the web's /ladder: its modes on the sub-bar (ladder_subnav, the
 shell's), no page title (the top bar says LADDER); a line with the season,
 how many are ranked and the way to the statistics (on the web for now).
-Below it the top three stand on a podium as their profile cards, #2 #1 #3
-with #1 raised; your own standing under it; then the table from #4 down. The
-page scrolls like the profile, under the sub-bar. Everything arrives
-staggered: the line, then the podium, then rows top to bottom.
+Below it one list from #1 down, a row a player; the top three taller, edged
+in their place's colour, each with their own profile card (cover, portrait).
+Your own row docks over the foot of the list while it's off screen. The page
+scrolls under the sub-bar. Everything arrives staggered: the line, then the
+rows top to bottom.
 */
 #define LADDER_TOP (SUBNAV_BOTTOM + 22)   // where the page starts, under the sub-bar
 static void Draw_Ladder(float dt)
@@ -331,57 +327,17 @@ static void Draw_Ladder(float dt)
 		PopAlpha(old);
 	}
 
-	// podium: #2 #1 #3, cards bottom-aligned so #1 stands taller
+	// the list, then how far the page can scroll (past the dock, so the last rows clear it)
 	{
-		const float w1 = 232, w2 = 200, gap = 36;
-		float px = page.x + (page.w - (w1 + 2 * w2 + 2 * gap)) / 2, base = page.y + w1 * 4 / 3;
-		qwl_rect_t slots[3];
-		slots[1] = Rect(px, base - w2 * 4 / 3, w2, w2 * 4 / 3);
-		slots[0] = Rect(px + w2 + gap, page.y, w1, w1 * 4 / 3);
-		slots[2] = Rect(px + w2 + gap + w1 + gap, base - w2 * 4 / 3, w2, w2 * 4 / 3);
-		for (i = 0; i < 3; i++) {
-			float pe = LadderIn(i == 0 ? 0 : i == 1 ? 1 : 2, 0.09f, 0.7f);
-			qwl_rect_t sr = ROffset(slots[i], 0, 40 * (1 - pe));
-			old = PushAlpha(pe);
-			if (L.state == QWL_LADDER_READY && i < L.count) {
-				strlcpy(lpod_names[i], L.rows[i].name, sizeof(lpod_names[i]));
-				Draw_PodiumSlot(HIT_LPOD0 + i, sr, &L.rows[i], i + 1, i == me_i, pe);
-			}
-			else {
-				UI_NineSlice(sr, sr.w * 16 / 300, "rr-surface-grad", 0.6f);
-				UI_TextBox(sr, THead(i ? 26 : 34, COL_BORDER_STRONG), HA_CENTER, VA_MIDDLE, va("#%d", i + 1));
-			}
+		qwl_rect_t mine;
+		float h = Draw_LadderTable(page, &L, me.username, &mine);
+		qwl_rect_t dock = Rect(page.x, PAGE_BOTTOM - LR_H - 16, page.w, LR_H);
+		ladder_scroll.max = max(0.0f, page.y + h + LR_H + 40 - PAGE_BOTTOM - (top - LADDER_TOP));
+		if (L.state == QWL_LADDER_READY && (mine.h <= 0 || mine.y < LADDER_TOP || mine.y + mine.h > dock.y)) {
+			e = LadderIn(4, 0.05f, 0.6f); old = PushAlpha(e);
+			Draw_LadderDock(ROffset(dock, 0, 30 * (1 - e)), &L, me_i);
 			PopAlpha(old);
 		}
-		RCutTop(&page, w1 * 4 / 3 + 10 + 74, 30);
-	}
-
-	// your standing: your own row, pinned above the table
-	{
-		qwl_rect_t you = RCutTop(&page, 56 + 22, 26);
-		qwl_text_t k = TLabel(8, COL_ACCENT);
-		k.track = 0.3f;
-		e = LadderIn(3, 0.09f, 0.7f); old = PushAlpha(e);
-		UI_TextAt(you.x, you.y, k, va("YOUR STANDING  -  %s", UI_Upper(mode->label)));
-		if (L.state == QWL_LADDER_READY && me_i >= 0) {
-			Draw_LadderRow(HIT_LROW0 + 23, Rect(you.x, you.y + 22, you.w, 56), &L.rows[me_i], me_i + 1, true);
-			strlcpy(lrow_names[23], L.rows[me_i].name, sizeof(lrow_names[23]));
-		}
-		else {
-			qwl_rect_t row = Rect(you.x, you.y + 22, you.w, 56);
-			UI_NineSlice(row, 10, "rr-surface-row", 1.0f);
-			UI_TextBox(Rect(row.x + 20, row.y, 0, row.h), TS(F_DISPLAY, 14, 0.02f, COL_WHITE), HA_LEFT, VA_MIDDLE,
-			           L.state == QWL_LADDER_READY ? "UNRANKED IN THIS MODE" : "...");
-			UI_TextBox(Rect(row.x, row.y, row.w - 150, row.h), TBody(11, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, "Play ranked matches in this mode to claim a spot.");
-			UI_Button(HIT_LPLAY, Rect(row.x + row.w - 132, row.y + 10, 118, 36), BTN_PRIMARY, "PLAY", 0.2f);
-		}
-		PopAlpha(old);
-	}
-
-	// the table, then how far the page can scroll
-	{
-		float h = Draw_LadderTable(page, &L, me.username);
-		ladder_scroll.max = max(0.0f, page.y + h + 30 - PAGE_BOTTOM - (top - LADDER_TOP));
 	}
 	// rows fade out into the footer rather than being cut by it
 	Draw_ScrollShade(&ladder_scroll, 0, CW);
@@ -393,7 +349,6 @@ static void Draw_Ladder(float dt)
 static qbool Ladder_Click(int id)
 {
 	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
-	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Profile_Open(lpod_names[id - HIT_LPOD0]);
 	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LPLAY) Page_Go(TAB_PLAY);
 	else return false;
@@ -410,7 +365,6 @@ static qbool Ladder_Key(int key, wchar unichar)
 static void Ladder_Hover(int id)
 {
 	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Prefetch_Player(lrow_names[id - HIT_LROW0]);
-	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Prefetch_Player(lpod_names[id - HIT_LPOD0]);
 }
 
 static void Ladder_Prefetch(void)
