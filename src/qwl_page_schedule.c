@@ -16,7 +16,7 @@ start).
 
 enum {
 	HIT_SC_ROW0 = QWL_HITS_SCHEDULE, HIT_SC_ROW_LAST = HIT_SC_ROW0 + QWL_UP_MAX - 1,
-	HIT_SC_HERO, HIT_SC_KIND0, HIT_SC_KIND2 = HIT_SC_KIND0 + 2,
+	HIT_SC_HERO,
 	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1, HIT_SC_WATCH, HIT_SC_TWITCH,
 	HIT_SC_RWATCH0, HIT_SC_RWATCH_LAST = HIT_SC_RWATCH0 + QWL_UP_MAX - 1,
 	HIT_SC_RTWITCH0, HIT_SC_RTWITCH_LAST = HIT_SC_RTWITCH0 + QWL_UP_MAX - 1
@@ -30,7 +30,7 @@ static int          sc_kind;
 static int          sc_day;                      // the day picked on the strip (0 today .. SC_DAYS - 1 later)
 static qbool        sc_picked;                   // picked by hand; until then the first day with games
 static qwl_scroll_t sc_scroll;
-static qwl_glide_t  sc_kind_glide, sc_day_glide;
+static qwl_glide_t  sc_day_glide;
 static double       sc_t0 = -10;
 #ifdef QWL_HOT
 static qbool        sc_mock = true;              // qwl_mock_schedule: example games in (the dev client shows them)
@@ -543,16 +543,6 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 // ---------------------------------------------------------------------------
 // the page
 
-static float Sc_ChipsW(void)
-{
-	qwl_text_t t = TLabel(WP(11.5f), 0);
-	float w = 0;
-	int i;
-	t.track = 0.2f;
-	for (i = 0; i < 3; i++) w += UI_TextWidth(t, sc_kinds[i]) + WP(34) * (32.0f / 34.0f) + (i ? WP(34) * (6.0f / 34.0f) : 0);
-	return w;
-}
-
 // The schedule as the page shows it: what came back, the examples in when
 // they're on, soonest first. Rebuilt only when the snapshot changes (or,
 // with the examples in, once a second: they're timed from now).
@@ -612,19 +602,8 @@ static void Draw_Schedule(float dt)
 	qbool gold[SC_DAYS] = { false }, live[SC_DAYS] = { false };
 
 	UI_ScrollStep(&sc_scroll, dt);
-	y0 = BAR_H + WP(30) - sc_scroll.pos;
-
-	// header, and the kinds on its right
-	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t k = TLabel(WP(9), COL_ACCENT), t = THead(WP(40), COL_WHITE);
-		k.track = 0.45f;
-		UI_TextAt(x0, y0 + WP(8), k, "COMING UP");
-		UI_TextAt(x0, y0 + WP(26) + WP(10) * (1 - e), t, "SCHEDULED GAMES");
-		UI_Chips(x0 + w - Sc_ChipsW(), y0 + WP(30), WP(34), WP(11.5f), sc_kinds, 3, sc_kind, HIT_SC_KIND0, 0, &sc_kind_glide, dt);
-	}
-	PopAlpha(old);
-	y = y0 + WP(92);
+	y0 = SUBNAV_BOTTOM + WP(22) - sc_scroll.pos;   // the kinds are the sub-bar's; no page title (the top bar says SCHEDULE)
+	y = y0;
 
 	if (U->state != QWL_LADDER_READY && !U->count) {
 		qwl_text_t t = TLabel(WP(11), U->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
@@ -654,12 +633,12 @@ static void Draw_Schedule(float dt)
 		if (Sc_Shown(&U->items[i]) && U->items[i].status == QWL_UP_AHEAD && U->items[i].when > (double)time(NULL) - 60) hero = i;
 	if (hero >= 0) {
 		sc_hero_day = Sc_DayOf(U->items[hero].when);
-		Sc_Hero(Rect(x0, y, w, SC_HERO_H), &U->items[hero], HeaderIn(1, 0, 0.7f));
+		Sc_Hero(Rect(x0, y, w, SC_HERO_H), &U->items[hero], HeaderIn(0, 0, 0.7f));
 		y += SC_HERO_H + WP(28);
 	}
 
 	// the week, and the day picked on it
-	e = HeaderIn(2, 0, 0.6f); old = PushAlpha(e);
+	e = HeaderIn(1, 0, 0.6f); old = PushAlpha(e);
 	Sc_Week(Rect(x0, y + WP(10) * (1 - e), w, SC_WEEK_H), n, gold, live, dt);
 	PopAlpha(old);
 	y += SC_WEEK_H + WP(34);
@@ -708,16 +687,7 @@ static void Schedule_Enter(void)
 
 static qbool Schedule_Click(int id)
 {
-	if (id >= HIT_SC_KIND0 && id <= HIT_SC_KIND2) {
-		if (sc_kind != id - HIT_SC_KIND0) {
-			sc_kind = id - HIT_SC_KIND0;
-			sc_picked = false;   // the strip goes back to the first day with any of this kind
-			sc_t0 = curtime;
-			UI_ScrollReset(&sc_scroll);
-			UI_Sound(QWL_SND_TICK);
-		}
-	}
-	else if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
+	if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
 	else if (id == HIT_SC_HERO) Sc_PickDay(sc_hero_day);   // the banner's game: its day
 	else if (id == HIT_SC_WATCH) {
 		if (sc_watch[0]) {
@@ -781,6 +751,29 @@ static void Schedule_Persist(qwl_persist_t *p)
 	PERSIST(p, sc_mock);
 }
 
+// Its kinds, on the sub-bar.
+static const char *Schedule_KindLabel(int i)
+{
+	return sc_kinds[i];
+}
+
+static int Schedule_KindNow(void)
+{
+	return sc_kind;
+}
+
+static void Schedule_Kind(int i)
+{
+	if (i == sc_kind) return;
+	sc_kind = i;
+	sc_picked = false;   // the strip goes back to the first day with any of this kind
+	sc_t0 = curtime;
+	UI_ScrollReset(&sc_scroll);
+	UI_Sound(QWL_SND_TICK);
+}
+
+static const qwl_subnav_t schedule_subnav = { Schedule_KindLabel, 3, Schedule_KindNow, Schedule_Kind };
+
 const qwl_page_t page_schedule = { .draw = Draw_Schedule, .enter = Schedule_Enter, .click = Schedule_Click, .key = Schedule_Key,
                                    .scroll = &sc_scroll, .prefetch = Schedule_Prefetch, .command = Schedule_Command,
-                                   .persist = Schedule_Persist };
+                                   .persist = Schedule_Persist, .subnav = &schedule_subnav };
