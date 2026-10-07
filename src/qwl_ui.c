@@ -230,8 +230,10 @@ static float clip_x0, clip_y0, clip_x1, clip_y1;
 
 void UI_ClipBegin(qwl_rect_t r)
 {
-	clip_x0 = SX(r.x); clip_y0 = SY(r.y);
-	clip_x1 = SX(r.x + r.w); clip_y1 = SY(r.y + r.h);
+	// on whole pixels, as a scissor is: an edge partway through a pixel left
+	// that row half drawn over what was there (a seam where a band repaints)
+	clip_x0 = floorf(SX(r.x) + 0.5f); clip_y0 = floorf(SY(r.y) + 0.5f);
+	clip_x1 = floorf(SX(r.x + r.w) + 0.5f); clip_y1 = floorf(SY(r.y + r.h) + 0.5f);
 	clip_on = true;
 	UI_HitBounds(r);   // what's clipped away can't be pressed either
 }
