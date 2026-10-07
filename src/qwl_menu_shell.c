@@ -53,7 +53,7 @@ static void Draw_Embers(void)
 	}
 }
 
-#define BG_DIM         0.03f   // darkening over the whole ground (barely: the ground is lighter than the panels)
+#define BG_DIM         0.12f   // darkening over the whole ground
 #define BG_GLOW_DIM    0.50f   // extra darkening at the top, fading out...
 #define BG_GLOW_REACH  0.55f   // ...by this fraction of the screen height
 
@@ -71,7 +71,7 @@ void Draw_Backdrop(void)
 	UI_Fill(Rect(0, 0, CW, BAR_H), QWL_RGB(0x000000, (int)(255 * BG_GLOW_DIM)));
 	UI_Pic(Rect(0, BAR_H, CW, CH * BG_GLOW_REACH - BAR_H), "shade-top", BG_GLOW_DIM);   // smoothstep falloff
 	Draw_Embers();
-	UI_Pic(all, "vignette", 0.35f);
+	UI_Pic(all, "vignette", 0.45f);
 }
 
 // The backdrop again within `band` only (the ground under the top bar and the
