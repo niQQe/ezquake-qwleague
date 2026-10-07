@@ -249,15 +249,30 @@ void Draw_TopBar(void)
 }
 
 // The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top
-// bar, its left with the first nav cell's, the same for every page.
+// bar, its left with the first nav cell's, the same for every page. When
+// they change (another page's), the band eases from the width it had to
+// theirs (growing out from its left if there was none) and they arrive one
+// after another.
+#define SUBNAV_MORPH_S 0.32f
 void Draw_SubNav(const qwl_subnav_t *sn)
 {
+	static const qwl_subnav_t *shown;   // whose tabs the band holds
+	static double since;                // when they arrived
+	static float from_w, band_w;        // the band's width then, and as last drawn
 	const char *labels[16];
 	int i, n;
-	if (!sn || sn->count <= 0) return;
+	float u;
+	if (sn != shown) {
+		from_w = shown ? band_w : 0;
+		shown = sn;
+		since = curtime;
+	}
+	if (!sn || sn->count <= 0) { band_w = 0; return; }
 	n = min(sn->count, 16);
 	for (i = 0; i < n; i++) labels[i] = sn->label(i);
-	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, 0, SUBNAV_H), 17, 26, labels, n, sn->selected(), HIT_SUBNAV0);
+	u = EaseOutCubic(Clamp01((float)(curtime - since) / SUBNAV_MORPH_S));
+	band_w = from_w + (UI_SubNavWidth(17, 26, labels, n) - from_w) * u;
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), 17, 26, labels, n, sn->selected(), HIT_SUBNAV0, (float)(curtime - since));
 }
 
 void Draw_FooterHints(void)

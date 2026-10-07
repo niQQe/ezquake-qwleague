@@ -105,12 +105,14 @@ static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
 // white, through the hot accent, into its fill (0.45 s, eased out), and its
 // border grows out from the middle to the full width (0.24 s), into a
 // rounded end along its curve.
-static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr)
+// `arrived`: seconds since the cell came onto the screen (its border grows
+// in then too, as after a press).
+static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr, float arrived)
 {
 	float since = id == flash_id ? (float)(curtime - flash_t) : 10;
 	float u = bound(0.0f, since / 0.45f, 1.0f);
 	if (on) {
-		float g = bound(0.0f, since / 0.24f, 1.0f), mid = cell.x + cell.w / 2, bw;
+		float g = bound(0.0f, min(since, arrived) / 0.24f, 1.0f), mid = cell.x + cell.w / 2, bw;
 		g = 1 - (1 - g) * (1 - g) * (1 - g);
 		bw = cell.w * g;
 		Fill_Ends(cell, rl, rr, COL_ACCENT, 0.30f);
@@ -126,32 +128,55 @@ static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float 
 
 void UI_NavCell(qwl_rect_t cell, int id, qbool on, float k)
 {
-	NavCell(cell, id, on, k, 0, 0);
+	NavCell(cell, id, on, k, 0, 0, 10);
+}
+
+static qwl_text_t SubNavText(float px)
+{
+	qwl_text_t t = THead(px, COL_FG);
+	t.track = 0.06f;
+	return t;
+}
+
+// How wide a sub-bar's tabs are: each label `pad` either side.
+float UI_SubNavWidth(float px, float pad, const char *const *labels, int n)
+{
+	qwl_text_t t = SubNavText(px);
+	float total = 0;
+	int i;
+	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
+	return total;
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
 // place of a page title and a tab row): each tab a nav cell the band's
-// height, `pad` either side of its label; the band only as wide as they
-// are (bar gives its left, top and height), its corners rounded. Returns
-// where the tabs end.
-float UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0)
+// height, `pad` either side of its label, the band's corners rounded. bar
+// gives its left, top and height, and its width: the tabs' own
+// (UI_SubNavWidth), or on its way there; what's past it is cut. `in` is the
+// seconds since these tabs arrived: they fade and slide in one after
+// another, the selected one's border growing as it lands.
+void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in)
 {
-	qwl_text_t t = THead(px, COL_FG);
-	float x = bar.x, total = 0, rad = bar.h * 0.14f;
+	qwl_text_t t = SubNavText(px);
+	float x = bar.x, rad = bar.h * 0.14f, a0 = Draw_MultiplyOverallAlpha(1.0f);
 	int i;
-	t.track = 0.06f;
-	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
-	Fill_Ends(Rect(bar.x, bar.y, total, bar.h), rad, rad, COL_SURFACE, 1.0f);   // only as wide as its tabs, its corners rounded
+	if (bar.w < 1) return;
+	Fill_Ends(bar, rad, rad, COL_SURFACE, 1.0f);
+	UI_ClipBegin(bar);
 	for (i = 0; i < n; i++) {
 		float w = UI_TextWidth(t, labels[i]) + 2 * pad, k = UI_HoverK(id0 + i);
+		float at = in - 0.06f - i * 0.035f, e = bound(0.0f, at / 0.26f, 1.0f);   // this tab's own arrival
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
-		NavCell(cell, id0 + i, i == sel, k, i == 0 ? rad : 0, i == n - 1 ? rad : 0);
+		e = 1 - (1 - e) * (1 - e) * (1 - e);
+		Draw_SetOverallAlpha(a0 * e);
+		NavCell(cell, id0 + i, i == sel, k, i == 0 ? rad : 0, i == n - 1 ? rad : 0, at);
 		t.color = i == sel || k > 0.5f ? COL_WHITE : COL_FG;
-		UI_TextBox(cell, t, HA_CENTER, VA_MIDDLE, labels[i]);
+		UI_TextBox(ROffset(cell, -14 * (1 - e), 0), t, HA_CENTER, VA_MIDDLE, labels[i]);
 		UI_Region(id0 + i, cell);
 		x += w;
 	}
-	return x;
+	Draw_SetOverallAlpha(a0);
+	UI_ClipEnd();
 }
 
 // ---------------------------------------------------------------------------
