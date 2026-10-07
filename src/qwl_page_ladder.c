@@ -142,11 +142,19 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	color_t place = RankColor(rank, COL_ACCENT);
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
-	// the row, lifted off the ground; yours in the accent, the top three lighter and edged in their colour
-	UI_NineSlice(row, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : big ? "rr-surface-2-grad" : "rr-surface-row", 1.0f);
-	UI_NineSlice(row, 10, me ? "rim-accent" : "rim-border", me ? 0.75f : 1.0f);
-	if (big) UI_Fill(Rect(row.x, row.y + 12, 3, row.h - 24), place);
-	else if (hot) UI_Fill(Rect(row.x, row.y + 10, 3, row.h - 20), COL_ACCENT);
+	// the row, lifted off the ground, flat; yours in the accent, the top three lighter. A left
+	// border (the top three's in their colour, yours and the one under the pointer the accent):
+	// the row's own shape in the colour, the face over it moved in, so the border follows the
+	// rounded corners as a CSS border-left does
+	{
+		qwl_rect_t face = row;
+		if (big || me || hot) {
+			UI_NineSliceTint(Rect(row.x, row.y, 24, row.h), 10, "rr-white", big && !me ? place : COL_ACCENT, 1.0f);
+			face = Rect(row.x + 3, row.y, row.w - 3, row.h);
+		}
+		UI_NineSlice(face, 10, me ? "rr-me-row" : hot ? "rr-surface-row-hot" : big ? "rr-surface-row-top" : "rr-surface-row", 1.0f);
+		UI_NineSlice(row, 10, me ? "rim-accent" : "rim-border", me ? 0.75f : 1.0f);
+	}
 
 	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 42 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
 	if (big) {   // their profile card: the cover, the framed portrait
