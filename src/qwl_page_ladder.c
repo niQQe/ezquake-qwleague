@@ -151,12 +151,19 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	color_t place = RankColor(rank, COL_ACCENT);
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
-	// the row, lifted off the ground: square, flat, no edge (yours outlined in the accent), the
-	// top three lighter. A full-height left border: the top three's in their colour, yours and
-	// the one under the pointer the accent
-	UI_Fill(row, me ? COL_ROW_ME : hot ? COL_ROW_HOT : big ? COL_ROW_TOP : COL_ROW);
-	if (me) UI_Outline(row, 1, COL_ACCENT);
-	if (big || me || hot) UI_Fill(Rect(row.x, row.y, 3, row.h), big && !me ? place : COL_ACCENT);
+	// the row, lifted off the ground: flat, its corners soft, no edge (yours outlined in the
+	// accent), the top three lighter. A full-height left border (the top three's in their
+	// colour, yours and the one under the pointer the accent): the row's shape in the colour
+	// under its face moved in, so it follows the corners
+	{
+		qwl_rect_t face = row;
+		if (big || me || hot) {
+			UI_NineSliceTint(Rect(row.x, row.y, 3 * QWL_RADIUS_SOFT, row.h), QWL_RADIUS_SOFT, "rr-white", big && !me ? place : COL_ACCENT, 1.0f);
+			face = Rect(row.x + 3, row.y, row.w - 3, row.h);
+		}
+		UI_NineSliceTint(face, QWL_RADIUS_SOFT, "rr-white", me ? COL_ROW_ME : hot ? COL_ROW_HOT : big ? COL_ROW_TOP : COL_ROW, 1.0f);
+		if (me) UI_NineSlice(row, QWL_RADIUS_SOFT, "rim-accent", 0.9f);
+	}
 
 	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 36 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
 	if (big) {   // their profile card: the cover, the framed portrait
@@ -203,7 +210,7 @@ static void Draw_LadderSkeleton(qwl_rect_t row, int i)
 {
 	float ph = (float)fmod(curtime * 0.8 - i * 0.08, 1.4), av = row.h - 24;
 	qwl_lcols_t c = LadderCols(row, false);
-	UI_Fill(row, COL_ROW);
+	UI_NineSliceTint(row, QWL_RADIUS_SOFT, "rr-white", COL_ROW, 1.0f);
 	UI_Circle(c.avatar + av / 2, row.y + row.h / 2, av / 2, COL_BORDER);
 	UI_NineSlice(Rect(c.name, row.y + row.h / 2 - 12, 150, 10), 4, "rr-surface-3", 0.6f);
 	UI_NineSlice(Rect(c.name, row.y + row.h / 2 + 4, 90, 8), 3, "rr-surface-3", 0.4f);
@@ -241,7 +248,7 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 		return head_h + 6 * (LR_H + LR_GAP);
 	}
 	if (L->state == QWL_LADDER_FAILED) {
-		UI_Fill(Rect(r.x, r.y, r.w, 90), COL_ROW);
+		UI_NineSliceTint(Rect(r.x, r.y, r.w, 90), QWL_RADIUS_SOFT, "rr-white", COL_ROW, 1.0f);
 		UI_TextBox(Rect(r.x, r.y + 26, r.w, 0), THead(15, COL_FG), HA_CENTER, VA_TOP, "COULDN'T LOAD THE LADDER");
 		UI_TextBox(Rect(r.x, r.y + 52, r.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP, va("%s  -  retrying shortly", L->error));
 		return head_h + 90;
@@ -249,7 +256,7 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 	if (!L->count) {
 		float e = LadderIn(0, 0, 0.6f), old = PushAlpha(e);
 		qwl_rect_t box = Rect(r.x, r.y + 20 * (1 - e), r.w, 120);
-		UI_Fill(box, COL_ROW);
+		UI_NineSliceTint(box, QWL_RADIUS_SOFT, "rr-white", COL_ROW, 1.0f);
 		UI_TextBox(Rect(box.x, box.y + 36, box.w, 0), THead(16, COL_FG), HA_CENTER, VA_TOP, "NO ONE ON THIS LADDER YET");
 		UI_TextBox(Rect(box.x, box.y + 64, box.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP,
 		           va("Play %s to claim a spot.", qwl_mock_modes[ladder_mode].label));
@@ -285,8 +292,8 @@ static void Draw_LadderDock(qwl_rect_t dock, const qwl_ladder_t *L, int me_i)
 		Draw_LadderRow(HIT_LROW0 + 23, dock, &L->rows[me_i], me_i + 1, true);
 		return;
 	}
-	UI_Fill(dock, COL_ROW);
-	UI_Fill(Rect(dock.x, dock.y, 3, dock.h), COL_ACCENT);
+	UI_NineSliceTint(Rect(dock.x, dock.y, 3 * QWL_RADIUS_SOFT, dock.h), QWL_RADIUS_SOFT, "rr-white", COL_ACCENT, 1.0f);
+	UI_NineSliceTint(Rect(dock.x + 3, dock.y, dock.w - 3, dock.h), QWL_RADIUS_SOFT, "rr-white", COL_ROW, 1.0f);
 	UI_TextBox(Rect(dock.x + 26, dock.y, 0, dock.h), TS(F_DISPLAY, 18, 0.02f, COL_WHITE), HA_LEFT, VA_MIDDLE,
 	           L->state == QWL_LADDER_READY ? "UNRANKED IN THIS MODE" : "...");
 	UI_TextBox(Rect(dock.x, dock.y, dock.w - 170, dock.h), TBody(12, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, "Play ranked matches in this mode to claim a spot.");
