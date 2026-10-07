@@ -366,6 +366,7 @@ const char *CountryName(const char *cc);
 // ---- shell (qwl_menu_shell.c)
 void Draw_Backdrop(void);
 void Draw_BackdropBand(qwl_rect_t band);
+void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
 void Draw_SubNav(const qwl_subnav_t *sn);   // the open page's sub-bar, if it declares one
 void Draw_TopBar(void);
 void Draw_FooterHints(void);

@@ -82,6 +82,24 @@ void Draw_BackdropBand(qwl_rect_t band)
 	UI_ClipEnd();
 }
 
+// The backdrop again over content scrolled up under a floating bar: solid
+// from y0 to y1, then less and less of it down to y2 — the content fading
+// out as it nears the bar rather than cut at an edge (a gradient mask, drawn
+// as strips of the ground at rising alpha, eased).
+#define FADE_STRIPS 16
+void Draw_BackdropFade(float y0, float y1, float y2)
+{
+	float step = (y2 - y1) / FADE_STRIPS, old;
+	int i;
+	Draw_BackdropBand(Rect(0, y0, CW, y1 - y0));
+	for (i = 0; i < FADE_STRIPS; i++) {
+		float u = 1 - (i + 0.5f) / FADE_STRIPS;
+		old = PushAlpha(u * u * (3 - 2 * u));
+		Draw_BackdropBand(Rect(0, y1 + i * step, CW, step));
+		PopAlpha(old);
+	}
+}
+
 // One nav label, left edge at x, its cell reaching `pad` either side (so the
 // cells of a group meet); returns its width. Under the pointer its cell
 // fills with a soft wash of the accent; the open page's, stronger, an accent
