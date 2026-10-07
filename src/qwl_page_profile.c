@@ -6,10 +6,9 @@ QWLeague screen — PROFILE: the card, facts, and the SUMMARY / MATCHES / STATIS
 
 enum {
 	HIT_PMODE0 = QWL_HITS_PROFILE, HIT_PMODE6 = HIT_PMODE0 + 6,   // mode chips
-	HIT_PTAB0, HIT_PTAB6 = HIT_PTAB0 + 6,                      // section tabs
 	HIT_PMATCH0, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,           // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
-	HIT_PCUSTOM, HIT_PALL, HIT_PSEEALL, HIT_PSTATS, HIT_PBACK,
+	HIT_PCUSTOM, HIT_PALL, HIT_PSEEALL, HIT_PSTATS,
 	HIT_SMODE0, HIT_SMODE7 = HIT_SMODE0 + 7                    // statistics: overall + modes
 };
 
@@ -412,7 +411,7 @@ static const char *prof_tab_names[PROF_TABS] = { "SUMMARY", "MATCHES", "STATISTI
 char   prof_user[40];            // "" = the signed-in player
 static int    prof_tab = 0;
 static double prof_tab_t0 = -10;        // the tab's content enters from here
-static qwl_glide_t ptab_glide;
+static qwl_clips_t prof_clips;          // the player's clips: the CLIPS tab's count
 static int    stat_mode = 0;            // Statistics: 0 overall, else 1 + qwl_profile_mode_ids index
 static double stat_t0 = -10;
 static qwl_glide_t smode_glide;
@@ -467,9 +466,15 @@ void Profile_Open(const char *name)
 	Profile_Show(who, 0);
 }
 
+// Back to where the profile was opened from (home when nothing opened it).
 static void Profile_Back(void)
 {
-	if (!prof_hist_n) { Profile_Show("", 0); return; }
+	if (!prof_hist_n) {
+		if (prof_user[0]) Profile_Show("", 0);
+		else Page_Go(TAB_HOME);
+		UI_Sound(QWL_SND_BACK);
+		return;
+	}
 	prof_hist_n--;
 	if (prof_hist[prof_hist_n].tab == TAB_PROFILE) Profile_Show(prof_hist[prof_hist_n].user, prof_hist[prof_hist_n].ptab);
 	else {
@@ -477,6 +482,7 @@ static void Profile_Back(void)
 		prof_tab = prof_hist[prof_hist_n].ptab;
 		Page_Go(prof_hist[prof_hist_n].tab);
 	}
+	UI_Sound(QWL_SND_BACK);
 }
 
 
@@ -1371,17 +1377,16 @@ static void Draw_Profile(float dt)
 	PopAlpha(old);
 	e = HeaderIn(1, 0.07f, 0.6f); old = PushAlpha(e);
 	{
-		// your own: CUSTOMIZE PROFILE; someone else's: back to where you came from
+		// your own: CUSTOMIZE PROFILE (someone else's goes back from the top bar)
 		qwl_rect_t b = Rect(x0, y0 + WP(440), WP(310), WP(40));
-		int id = own ? HIT_PCUSTOM : HIT_PBACK;
 		qwl_text_t t = TLabel(WP(13), COL_WHITE);
 		t.track = 0.06f;
 		if (own) {
-			UI_NineSlice(b, WP(6), UI_Hover() == id ? "rr-surface-hi" : "rr-ink", 0.9f);
-			UI_NineSlice(b, WP(6), UI_Hover() == id ? "rim-accent" : "rim-strong", 1.0f);
+			UI_NineSlice(b, WP(6), UI_Hover() == HIT_PCUSTOM ? "rr-surface-hi" : "rr-ink", 0.9f);
+			UI_NineSlice(b, WP(6), UI_Hover() == HIT_PCUSTOM ? "rim-accent" : "rim-strong", 1.0f);
 			UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, "CUSTOMIZE PROFILE");
+			UI_Region(HIT_PCUSTOM, b);
 		}
-		if (own) UI_Region(id, b);
 		Draw_ProfileFacts(Rect(x0, y0 + (own ? WP(499) : WP(440)), WP(310), WP(27) * 6), P);
 	}
 	PopAlpha(old);
@@ -1398,34 +1403,14 @@ static void Draw_Profile(float dt)
 	// ---- right
 	{
 		float rx = x0 + WP(PROF_RX), rw = WP(PROF_RW), cy = y0 + WP(65);
-		qwl_text_t t = TS(F_DISPLAY, WP(15), 0.04f, COL_FG_DIM);
-		float x = rx, tx = 0, tw = 0;
-		static qwl_clips_t clsnap;
-		qwl_clips_t *CL = &clsnap;
-		t.upper = true;
-		QWL_API_Clips(who, "new", "", CL);   // the CLIPS tab's count
+		QWL_API_Clips(who, "new", "", &prof_clips);   // the CLIPS tab's count (the top bar's)
 		e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-		for (i = 0; i < PROF_TABS; i++) {
-			float w = UI_TextWidth(t, prof_tab_names[i]);
-			if (i == prof_tab) { tx = x; tw = w; }
-			x += w + WP(20) + (i == PROF_TABS - 1 && CL->total ? WP(26) : 0);
+		// whose it is, where its tabs were (they're the top bar's now)
+		{
+			qwl_text_t t = THead(WP(26), COL_WHITE);
+			t.track = 0.02f;
+			UI_TextBox(Rect(rx, y0 + WP(4), rw, WP(34)), t, HA_LEFT, VA_MIDDLE, P->username);
 		}
-		UI_Glide(&ptab_glide, tx, tw, dt, 18.0f);
-		x = rx;
-		for (i = 0; i < PROF_TABS; i++) {
-			float w = UI_TextWidth(t, prof_tab_names[i]);
-			t.color = i == prof_tab ? COL_WHITE : UI_Hover() == HIT_PTAB0 + i ? COL_FG : COL_FG_DIM;
-			UI_TextBox(Rect(x, y0 + WP(8), w, WP(28)), t, HA_LEFT, VA_MIDDLE, prof_tab_names[i]);
-			if (i == PROF_TABS - 1 && CL->total) {
-				qwl_rect_t bd = Rect(x + w + WP(7), y0 + WP(13), WP(18), WP(18));
-				UI_NineSlice(bd, WP(9), "rr-surface-3", 1.0f);
-				UI_TextBox(bd, TS(F_BODY, WP(10), 0, COL_FG_2), HA_CENTER, VA_MIDDLE, va("%d", CL->total));
-				w += WP(26);
-			}
-			UI_Region(HIT_PTAB0 + i, Rect(x - WP(8), y0 + WP(4), w + WP(16), WP(40)));
-			x += w + WP(20);
-		}
-		UI_Fill(Rect(ptab_glide.x, y0 + WP(42), ptab_glide.w, WP(3)), COL_ACCENT);
 		UI_Fill(Rect(rx, y0 + WP(45), rw, 1), COL_RULE_STRONG);
 		// region + season pickers
 		{
@@ -1501,23 +1486,19 @@ static void Draw_Profile(float dt)
 // ---------------------------------------------------------------------------
 // the page
 
-// PROFILE in the nav (and the avatar) is always your own.
+// The avatar is always your own profile, back leading to where you were.
 static qbool Profile_Nav(void)
 {
-	prof_hist_n = 0;
-	if (tab == TAB_PROFILE) { if (prof_user[0]) Profile_Show("", 0); }
-	else { prof_user[0] = '\0'; prof_tab = 0; Page_Go(TAB_PROFILE); }
+	Profile_Open(NULL);
 	return true;
 }
 
 static qbool Profile_Click(int id)
 {
 	if (id >= HIT_PMODE0 && id <= HIT_PMODE6) Profile_Mode(id - HIT_PMODE0);
-	else if (id >= HIT_PTAB0 && id <= HIT_PTAB6) Profile_Tab(id - HIT_PTAB0);
 	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PSTATS) { stat_mode = prof_mode + 1; stat_t0 = curtime; Profile_Tab(2); }
 	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_PBACK) Profile_Back();
 	else if (id == HIT_PCUSTOM) { QWL_API_OpenSite("/settings"); UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
@@ -1533,7 +1514,6 @@ static qbool Profile_Click(int id)
 
 static qbool Profile_Key(int key, wchar unichar)
 {
-	if ((key == K_ESCAPE || key == K_BACKSPACE) && prof_user[0]) { Profile_Back(); return true; }   // someone else's: back to where it was opened from
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
 		if (prof_tab == 0) Profile_Mode(prof_mode + (key == K_RIGHTARROW ? 1 : -1));
 		else Profile_Tab(prof_tab + (key == K_RIGHTARROW ? 1 : -1));
@@ -1567,5 +1547,22 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_hist_n);
 }
 
+// Its tabs, in the top bar: a profile is a place stepped into (Overwatch's).
+static const char *Profile_TabLabel(int i)
+{
+	static char clips[24];
+	if (i != PROF_TABS - 1 || !prof_clips.total) return prof_tab_names[i];
+	snprintf(clips, sizeof(clips), "CLIPS  %d", prof_clips.total);
+	return clips;
+}
+
+static int Profile_TabNow(void)
+{
+	return prof_tab;
+}
+
+static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };
+
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
-                                  .hover = Profile_Hover, .command = Profile_Command, .persist = Profile_Persist };
+                                  .hover = Profile_Hover, .command = Profile_Command, .persist = Profile_Persist,
+                                  .topnav = &profile_topnav, .back = Profile_Back };
