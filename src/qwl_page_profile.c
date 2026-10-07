@@ -472,7 +472,6 @@ static void Profile_Back(void)
 	if (!prof_hist_n) {
 		if (prof_user[0]) Profile_Show("", 0);
 		else Page_Go(TAB_HOME);
-		UI_Sound(QWL_SND_BACK);
 		return;
 	}
 	prof_hist_n--;
@@ -482,7 +481,6 @@ static void Profile_Back(void)
 		prof_tab = prof_hist[prof_hist_n].ptab;
 		Page_Go(prof_hist[prof_hist_n].tab);
 	}
-	UI_Sound(QWL_SND_BACK);
 }
 
 
