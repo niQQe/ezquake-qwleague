@@ -5,19 +5,18 @@ QWLeague screen — LADDER: podium and table.
 #include "qwl_menu.h"
 
 enum {
-	HIT_LMODE0 = QWL_HITS_LADDER, HIT_LMODE6 = HIT_LMODE0 + 6,   // mode tabs
-	HIT_LROW0, HIT_LROW_LAST = HIT_LROW0 + 23,                // rows on screen
+	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + 23,   // rows on screen
 	HIT_LPOD0, HIT_LPOD2 = HIT_LPOD0 + 2, HIT_LSTATS, HIT_LPLAY
 };
 
 // ---------------------------------------------------------------------------
-// drawing — LADDER (frontend /ladder): header, mode tabs, a podium for the
-// top three with your standing under it, and the table from #4 down.
+// drawing — LADDER (frontend /ladder): the modes on the sub-bar, a podium
+// for the top three with your standing under it, and the table from #4 down.
 
 static int    ladder_mode = 0;          // index into qwl_mock_modes
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
 static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
-static qwl_glide_t lmode_glide;          // mode tab underline
+static const char *ladder_mode_labels[QWL_MODES];   // the sub-bar's: the mode table's, taken on first draw
 static char   lrow_names[24][40];       // who the row regions point at
 static char   lpod_names[3][40];
 
@@ -291,12 +290,15 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 }
 
 /*
-Header after the web's /ladder (kicker, title, blurb, RANKINGS / STATISTICS,
-mode tabs). Below it the top three stand on a podium as their profile cards,
-#2 #1 #3 with #1 raised; your own standing under it; then the table from #4
-down. The page scrolls like the profile. Everything arrives staggered:
-header, then podium, then rows top to bottom.
+After the web's /ladder: its modes on the sub-bar (ladder_subnav, the
+shell's), no page title (the top bar says LADDER); a line with the season,
+how many are ranked and the way to the statistics (on the web for now).
+Below it the top three stand on a podium as their profile cards, #2 #1 #3
+with #1 raised; your own standing under it; then the table from #4 down. The
+page scrolls like the profile, under the sub-bar. Everything arrives
+staggered: the line, then the podium, then rows top to bottom.
 */
+#define LADDER_TOP (SUBNAV_BOTTOM + 22)   // where the page starts, under the sub-bar
 static void Draw_Ladder(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), top;
@@ -307,63 +309,29 @@ static void Draw_Ladder(float dt)
 	int i, me_i = -1;
 	float e, old;
 
+	if (!ladder_mode_labels[0]) {
+		for (i = 0; i < QWL_MODES; i++) ladder_mode_labels[i] = qwl_mock_modes[i].label;
+	}
 	QWL_API_Ladder(mode->id, &L);
 	for (i = 0; i < L.count; i++) {
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
 	}
 	UI_ScrollStep(&ladder_scroll, dt);
-	page = Rect(m, BAR_H + 34 - ladder_scroll.pos, CW - 2 * m, 4000);
+	page = Rect(m, LADDER_TOP - ladder_scroll.pos, CW - 2 * m, 4000);
 	top = page.y;
 
-	// header
+	// the context the title carried, and the statistics
 	{
-		qwl_rect_t h = RCutTop(&page, 92, 18);
-		qwl_text_t k = TLabel(9, COL_ACCENT), t = THead(42, COL_WHITE), b = TBody(13, COL_FG_2);
-		k.track = 0.45f;
-		t.track = 0.01f;
+		qwl_rect_t bar = RCutTop(&page, 28, 26);
+		qwl_text_t r = TLabel(9, COL_FG_DIM), s = TLabel(9, UI_Hover() == HIT_LSTATS ? COL_WHITE : COL_ACCENT);
+		float sw;
+		r.track = s.track = 0.3f;
+		sw = UI_TextWidth(s, "STATISTICS  >");
 		e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-		UI_TextAt(h.x + 30 * (1 - e), h.y, k, "SEASON 1  -  EUROPE");
-		PopAlpha(old);
-		e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-		UI_TextAt(h.x + 30 * (1 - e), h.y + 20, t, "THE LADDER");
-		PopAlpha(old);
-		e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
-		UI_TextAt(h.x + 30 * (1 - e), h.y + 20 + UI_CapHeight(t) + 16, b,
-		          va("Live ranks by points, updated as matches are played.  %d ranked in %s.", L.total, mode->label));
-		PopAlpha(old);
-
-		// RANKINGS / STATISTICS (statistics lives on the web for now)
-		{
-			qwl_text_t s = TLabel(10, COL_WHITE);
-			float rw, sw, x, y = h.y + 26;
-			s.track = 0.25f;
-			rw = UI_TextWidth(s, "RANKINGS") + 32;
-			sw = UI_TextWidth(s, "STATISTICS") + 32;
-			x = h.x + h.w - rw - sw - 4;
-			e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
-			UI_NineSlice(Rect(x, y, rw, 32), 8, "rr-accent-dim", 1.0f);
-			s.color = COL_ACCENT_HOT;
-			UI_TextBox(Rect(x, y, rw, 32), s, HA_CENTER, VA_MIDDLE, "RANKINGS");
-			s.color = UI_Hover() == HIT_LSTATS ? COL_WHITE : COL_FG_2;
-			UI_TextBox(Rect(x + rw + 4, y, sw, 32), s, HA_CENTER, VA_MIDDLE, "STATISTICS");
-			UI_Region(HIT_LSTATS, Rect(x + rw + 4, y, sw, 32));
-			PopAlpha(old);
-		}
-	}
-
-	// mode tabs with a sliding underline
-	{
-		qwl_rect_t bar = RCutTop(&page, 34, 22);
-		const char *labels[QWL_MODES];
-		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
-		for (i = 0; i < QWL_MODES; i++) labels[i] = qwl_mock_modes[i].label;
-		UI_Tabs(bar, 14, labels, QWL_MODES, ladder_mode, HIT_LMODE0, 0, &lmode_glide, dt);
-		{
-			qwl_text_t r = TLabel(8, COL_FG_DIM);
-			r.track = 0.3f;
-			UI_TextBox(Rect(bar.x, bar.y, bar.w, bar.h - 4), r, HA_RIGHT, VA_MIDDLE,
-			           L.state == QWL_LADDER_LOADING ? "LOADING..." : "LEFT / RIGHT  MODE      WHEEL  SCROLL");
-		}
+		UI_TextBox(bar, r, HA_LEFT, VA_MIDDLE, L.state == QWL_LADDER_LOADING ? "LOADING..."
+		           : va("SEASON 1  -  EUROPE  -  %s  -  %d RANKED", UI_Upper(mode->label), L.total));
+		UI_TextBox(bar, s, HA_RIGHT, VA_MIDDLE, "STATISTICS  >");
+		UI_Region(HIT_LSTATS, Rect(bar.x + bar.w - sw - 12, bar.y, sw + 12, bar.h));
 		PopAlpha(old);
 	}
 
@@ -417,7 +385,7 @@ static void Draw_Ladder(float dt)
 	// the table, then how far the page can scroll
 	{
 		float h = Draw_LadderTable(page, &L, me.username);
-		ladder_scroll.max = max(0.0f, page.y + h + 30 - PAGE_BOTTOM - (top - (BAR_H + 34)));
+		ladder_scroll.max = max(0.0f, page.y + h + 30 - PAGE_BOTTOM - (top - LADDER_TOP));
 	}
 	// rows fade out into the footer rather than being cut by it
 	Draw_ScrollShade(&ladder_scroll, 0, CW);
@@ -428,8 +396,7 @@ static void Draw_Ladder(float dt)
 
 static qbool Ladder_Click(int id)
 {
-	if (id >= HIT_LMODE0 && id <= HIT_LMODE6) Ladder_Mode(id - HIT_LMODE0);
-	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
+	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
 	else if (id >= HIT_LPOD0 && id <= HIT_LPOD2) Profile_Open(lpod_names[id - HIT_LPOD0]);
 	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LPLAY) Page_Go(TAB_PLAY);
@@ -462,5 +429,14 @@ static void Ladder_Persist(qwl_persist_t *p)
 	PERSIST(p, ladder_t0);
 }
 
+// Its modes, on the sub-bar.
+static int Ladder_ModeNow(void)
+{
+	return ladder_mode;
+}
+
+static const qwl_subnav_t ladder_subnav = { ladder_mode_labels, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
+
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
-                                 .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist };
+                                 .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist,
+                                 .subnav = &ladder_subnav };

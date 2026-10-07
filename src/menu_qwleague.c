@@ -268,6 +268,9 @@ void Menu_QWLeague_Draw(void)
 			// them: the top bar's slants and the footer don't hide it themselves
 			Draw_BackdropBand(Rect(0, 0, CW, BAR_H));
 			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
+			// a page with a sub-bar scrolls under it: the ground again from the
+			// top bar down past it, so nothing shows between the two
+			if (Page(tab)->subnav) Draw_BackdropBand(Rect(0, BAR_H, CW, SUBNAV_BOTTOM + 10 - BAR_H));
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar();
