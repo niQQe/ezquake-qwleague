@@ -133,7 +133,7 @@ static qwl_lcols_t LadderCols(qwl_rect_t r, qbool big)
 	return c;
 }
 
-static void Draw_NameCard(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank, qbool me)
+static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank, qbool me)
 {
 	qbool big = rank <= 3, hot = UI_Hover() == id;
 	qwl_lcols_t c = LadderCols(row, big);
@@ -255,7 +255,7 @@ static float Draw_LadderTable(qwl_rect_t r, const qwl_ladder_t *L, const char *m
 			old = PushAlpha(e);
 			strlcpy(lrow_names[slot], L->rows[i].name, sizeof(lrow_names[slot]));
 			UI_HitBounds(Rect(0, BAR_H + 4, CW, PAGE_BOTTOM - BAR_H - 4));   // half under the bars: pressable where it shows
-			Draw_NameCard(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, h), &L->rows[i], i + 1, me);
+			Draw_LadderRow(HIT_LROW0 + slot, Rect(r.x + 48 * (1 - e), y, r.w, h), &L->rows[i], i + 1, me);
 			UI_HitBoundsEnd();
 			PopAlpha(old);
 			slot++;
@@ -272,7 +272,7 @@ static void Draw_LadderDock(qwl_rect_t dock, const qwl_ladder_t *L, int me_i)
 	UI_Drop(dock, 24, 0.9f);
 	if (me_i >= 0) {
 		strlcpy(lrow_names[23], L->rows[me_i].name, sizeof(lrow_names[23]));
-		Draw_NameCard(HIT_LROW0 + 23, dock, &L->rows[me_i], me_i + 1, true);
+		Draw_LadderRow(HIT_LROW0 + 23, dock, &L->rows[me_i], me_i + 1, true);
 		return;
 	}
 	UI_Fill(dock, COL_SURFACE);
