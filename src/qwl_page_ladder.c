@@ -142,11 +142,11 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	color_t place = RankColor(rank, COL_ACCENT);
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
-	// the row, lifted off the ground: square, flat, edged; yours in the accent, the top three
-	// lighter. A full-height left border: the top three's in their colour, yours and the one
-	// under the pointer the accent
+	// the row, lifted off the ground: square, flat, no edge (yours outlined in the accent), the
+	// top three lighter. A full-height left border: the top three's in their colour, yours and
+	// the one under the pointer the accent
 	UI_Fill(row, me ? COL_ROW_ME : hot ? COL_ROW_HOT : big ? COL_ROW_TOP : COL_ROW);
-	UI_Outline(row, 1, me ? COL_ACCENT : COL_ROW_EDGE);
+	if (me) UI_Outline(row, 1, COL_ACCENT);
 	if (big || me || hot) UI_Fill(Rect(row.x, row.y, 3, row.h), big && !me ? place : COL_ACCENT);
 
 	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 42 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
@@ -277,7 +277,6 @@ static void Draw_LadderDock(qwl_rect_t dock, const qwl_ladder_t *L, int me_i)
 		return;
 	}
 	UI_Fill(dock, COL_ROW);
-	UI_Outline(dock, 1, COL_ROW_EDGE);
 	UI_Fill(Rect(dock.x, dock.y, 3, dock.h), COL_ACCENT);
 	UI_TextBox(Rect(dock.x + 26, dock.y, 0, dock.h), TS(F_DISPLAY, 18, 0.02f, COL_WHITE), HA_LEFT, VA_MIDDLE,
 	           L->state == QWL_LADDER_READY ? "UNRANKED IN THIS MODE" : "...");

@@ -87,7 +87,6 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ROW_HOT       QWL_RGB(0x262833, 255)
 #define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // one of the top three
 #define COL_ROW_ME        QWL_RGB(0x321817, 255)   // yours
-#define COL_ROW_EDGE      QWL_RGB(0x2a2a33, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
