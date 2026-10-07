@@ -358,7 +358,6 @@ const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 color_t QwlrColor(float r);
-color_t WinrateColor(int wr);
 void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint);
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);

@@ -248,6 +248,15 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
+// card: a flat fill, its corners soft (QWL_RADIUS_SOFT) — every card, row and
+// panel the same
+
+void UI_Card(qwl_rect_t r, color_t c)
+{
+	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rr-white", c, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
 // dropdown: one choice of a few, after Overwatch's (Skarmbild 2026-10-07
 // 163949) in our dark tones: a box, the choice in bold caps and a solid
 // chevron, growing a little under the pointer; open, a panel under it with

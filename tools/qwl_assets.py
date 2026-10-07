@@ -383,15 +383,6 @@ def season_banner(src, size=(986, 280), r=12):
     im = im.convert('RGBA'); im.putalpha(m.resize((w, h), Image.LANCZOS))
     return im
 
-def trend_fill(rgb, peak=0.32):
-    """The points-trend area: the trend colour fading out downward."""
-    w, h = 8, 256
-    im = Image.new('RGBA', (w, h)); pp = im.load()
-    for y in range(h):
-        a = int(255 * peak * (1 - y / (h - 1)) ** 1.3)
-        for x in range(w): pp[x, y] = rgb + (a,)
-    return im
-
 def caret_down():
     """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
     twice as wide as tall. White, for tinting."""
@@ -1762,8 +1753,6 @@ def manifest(st):
         if f.endswith('.avif') and not f.endswith('-grid.avif'):
             m[f'stream/cover-{f[:-5]}'] = (lambda f=f: stream(f'{st}/covers/{f}', (600, 800), 'jpg', 16 / 300))
     m['season-banner'] = lambda: season_banner(f'{st}/season-banner.webp')
-    m['trend-fill-win'] = lambda: trend_fill((52, 217, 119))
-    m['trend-fill-loss'] = lambda: trend_fill((255, 48, 80))
     m['icon-chevron-down'] = chevron_down
     m['icon-caret-down'] = caret_down
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)

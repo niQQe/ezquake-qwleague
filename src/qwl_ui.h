@@ -313,6 +313,7 @@ float UI_Chips(float x, float y, float h, float px, const char *const *labels, i
                unsigned inert, qwl_glide_t *g, float dt);
 
 // Back to where a detail view was opened from ("ALL TOURNAMENTS"): returns its width.
+void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card, its corners soft
 void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i, id + 1 + n (outside)
 float   UI_BackLink(int id, float x, float y, float h, const char *label);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.

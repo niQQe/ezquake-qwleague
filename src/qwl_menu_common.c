@@ -306,10 +306,6 @@ void Draw_PanelLink(float right, float y, const char *str, int id)
 }
 // The web's ratingTier colours for a QWLR figure.
 color_t QwlrColor(float r) { return UI_QwlrColor(r); }
-color_t WinrateColor(int wr)
-{
-	return wr >= 60 ? COL_WIN : wr >= 50 ? COL_WIN_SOFT : wr >= 40 ? COL_FG_2 : COL_LOSS;
-}
 // A heading set inside a panel: accent tick, title, a hint on the right, a rule.
 void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
 {
