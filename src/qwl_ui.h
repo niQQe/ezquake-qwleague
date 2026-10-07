@@ -277,6 +277,7 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 // ---- shared components (qwl_ui.c, end)
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.
 void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
+void    UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float alpha);   // ...cut on slants (each edge sl / sr further right at the top)
 float   UI_HoverK(int id);                                   // eased hover weight of a region
 float   UI_HoverKQuick(int id);                              // ...quicker (about 0.05 s)
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)

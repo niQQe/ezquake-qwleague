@@ -1241,6 +1241,25 @@ static float EaseKAt(int key, qbool on, float speed)
 	return slots[i].k;
 }
 
+// A picture of the given aspect covering r, cut to a slanted shape: its left
+// and right edges each `sl` / `sr` further right at the top than at the foot
+// (0: straight). A clip can only cut square, so it's drawn as strips a screen
+// pixel tall, each cut to the edges at its height.
+void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float alpha)
+{
+	qwl_rect_t art;
+	float px = 1.0f / qwl_ui.s, y, span = r.w + max(sl, sr);
+	if (r.w <= 0 || r.h <= 0) return;
+	art = span / r.h > aspect ? Rect(r.x, r.y + (r.h - span / aspect) / 2, span, span / aspect)
+	                          : Rect(r.x + (span - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	for (y = 0; y < r.h; y += px) {
+		float u = 1 - (y + px / 2) / r.h, x0 = r.x + sl * u, x1 = r.x + r.w + sr * u;
+		UI_ClipBegin(Rect(x0, r.y + y, x1 - x0, px + 0.01f));
+		UI_Pic(art, name, alpha);
+	}
+	UI_ClipEnd();
+}
+
 // An eased 0..1 weight for `key`, toward 1 while `on`.
 float UI_EaseK(int key, qbool on)
 {

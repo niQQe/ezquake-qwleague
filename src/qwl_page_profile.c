@@ -22,6 +22,7 @@ static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profi
 static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
 static double mode_t0 = -10;            // the mode picked last: what's of it comes in anew from here
+static double maps_t0 = -10;            // ...the maps' metric picked last: the maps alone come in anew
 static qwl_glide_t mode_glide;          // the picked mode's highlight, easing to it (x: its row's top)
 static int    ach_cat;                  // achievements: 0 all, else 1 + a rarity
 static int    ach_filter;               // ...0 all, 1 earned, 2 locked
@@ -1028,33 +1029,43 @@ static int LadderSize(int m)
 	return L.state == QWL_LADDER_READY ? L.total : 0;
 }
 
-// Every mode they're ranked in, best first, as many as fit in r — Overwatch's
-// way: the emblems themselves (living), the mode under each, nothing more
-// (the overview says the rest).
+// Every mode they're ranked in, best first, as many as fit in r, under a
+// COMPETITIVE head: a slim tile each, Overwatch's rank plates — the emblem
+// (living) on the left, the mode over the tier (its colour) on the right, a
+// line of the tier's colour along its foot.
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
-	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(9), COL_WHITE);
-	float em = WP(64), cw = WP(92), x = r.x, top;
-	hd.track = 0.3f; md.track = 0.2f;
+	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_FG_DIM), tn = THead(WP(15), COL_WHITE);
+	float th = WP(58), tw = WP(184), tg = WP(8), x = r.x, top;
+	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
 		for (j = n; j > 0 && P->modes[order[j - 1]].elo < P->modes[i].elo; j--) order[j] = order[j - 1];
 		order[j] = i;
 		n++;
 	}
-	top = r.y + (r.h - (UI_CapHeight(hd) + WP(12) + em + WP(10) + UI_CapHeight(md))) / 2;
-	UI_TextAt(x, top, hd, n ? "RANKED" : "NOT RANKED YET");
+	top = r.y + (r.h - (UI_CapHeight(hd) + WP(12) + th)) / 2;
+	UI_TextAt(x, top, hd, n ? "COMPETITIVE" : "NOT RANKED YET");
 	top += UI_CapHeight(hd) + WP(12);
 	for (i = 0; i < n; i++) {
-		int ti = TierByElo(P->modes[order[i]].elo);
-		if (x + cw > r.x + r.w) {   // no room for this one: how many more
-			UI_TextBox(Rect(x, top, 0, em), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
+		const qwl_pmode_t *pm = &P->modes[order[i]];
+		int ti = TierByElo(pm->elo);
+		color_t tc = QWL_RGB(tiers[ti].hex, 255);
+		qwl_rect_t t = Rect(x, top, tw, th);
+		float em = th - WP(14), tx = t.x + WP(10) + em + WP(12), ty;
+		if (x + tw > r.x + r.w) {   // no room for this one: how many more
+			UI_TextBox(Rect(x, top, 0, th), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
 			break;
 		}
-		Draw_TierBadge(Rect(x + (cw - em) / 2, top, em, em), ti, true);
-		UI_TextBox(Rect(x, top + em + WP(10), cw, 0), md, HA_CENTER, VA_TOP, UI_Upper(qwl_mock_modes[order[i]].label));
-		x += cw;
+		UI_Card(t, COL_BAND);
+		UI_PicTint(Rect(t.x, t.y + t.h - WP(2), t.w, WP(2)), "hwash", tc, 1.0f);
+		Draw_TierBadge(Rect(t.x + WP(10), t.y + (th - em) / 2, em, em), ti, true);
+		ty = t.y + (th - (UI_CapHeight(md) + WP(9) + UI_CapHeight(tn))) / 2;
+		UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
+		tn.color = tc;
+		UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, t.x + t.w - tx - WP(8), tiers[ti].label);
+		x += tw + tg;
 	}
 }
 
@@ -1182,7 +1193,7 @@ static void Draw_OvMatch(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	color_t res = m->won ? COL_WIN : COL_LOSS;
 	qwl_text_t rt = THead(WP(15), res), sc = THead(WP(15), COL_WHITE), mp = TLabel(WP(9), COL_FG_DIM), op = TS(F_BODY, WP(12), 0.02f, COL_FG);
 	qwl_text_t dt = THead(WP(15), m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f), COL_FG_DIM);
-	float th = r.h * 1.5f, x = r.x + th + WP(16), ty = r.y + (r.h - (UI_CapHeight(rt) + WP(10) + UI_CapHeight(op))) / 2;
+	float th = r.h * 2.1f, x = r.x + th + WP(16), ty = r.y + (r.h - (UI_CapHeight(rt) + WP(10) + UI_CapHeight(op))) / 2;
 	char maps[80] = "";
 	int i;
 	mp.track = 0.25f; ag.track = 0.25f;
@@ -1192,12 +1203,13 @@ static void Draw_OvMatch(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	}
 	if (!maps[0]) strlcpy(maps, m->map, sizeof(maps));
 	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
-	{   // every map of the series: its art, a slice each, side by side
+	{   // every map of the series: its art side by side, square, cut apart on a slant
 		int n = max(1, min(m->map_count, 3)), k;
-		float sw = (th - (n - 1) * WP(2)) / n;
+		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
 		for (k = 0; k < n; k++) {
 			const char *map = m->map_count ? m->maps[k] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
-			UI_PicRounded(Rect(r.x + k * (sw + WP(2)), r.y, sw, r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, QWL_RADIUS_SOFT, 1.0f);
+			UI_PicSlanted(Rect(r.x + k * (sw + g), r.y, sw + (k == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
+			              k ? sl : 0, k < n - 1 ? sl : 0, 1.0f);
 		}
 	}
 	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
@@ -1391,7 +1403,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			float v = map_metric ? (float)g : (float)C.maps[order[k]].winrate, rh = WP(54);
 			qwl_rect_t row = Rect(rx, y, rw, rh), bar = Rect(rx + rh, y, rw - rh, rh);
 			float fw = max(QWL_RADIUS_SOFT, bar.w * v / best);
-			e = ModeIn(1 + k, 0.05f, 0.5f); old = PushAlpha(e);
+			e = Stagger(ViewClock(max(max(mode_t0, maps_t0), prof_tab_t0)), 1 + k, 0.05f, 0.5f); old = PushAlpha(e);
 			row = ROffset(row, WP(16) * (1 - e), 0);
 			bar = ROffset(bar, WP(16) * (1 - e), 0);
 			// one piece: the map's art runs on under the bar (its rounded right end hidden there); the bar's
@@ -1534,7 +1546,7 @@ static qbool Profile_Click(int id)
 	else if (id > HIT_POMODE && id <= HIT_POMODE + QWL_MODES) Profile_Mode(id - HIT_POMODE - 1);
 	else if (id == HIT_POMET) { prof_drop = was == 2 ? 0 : 2; UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_POMET + 1 || id == HIT_POMET + 2) {
-		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; prof_tab_t0 = curtime; }
+		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; maps_t0 = curtime; }
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id >= HIT_ACAT0 && id <= HIT_ACAT5) {
