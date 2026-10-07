@@ -35,9 +35,6 @@ qbool Login_Key(int key, wchar unichar)
 {
 	qwl_auth_t a = QWL_API_Auth();
 
-	if (key == K_ESCAPE) {
-		return false;
-	}
 	if (a.state == QWL_AUTH_BROWSER) {
 		if (key == K_BACKSPACE || key == K_ENTER) QWL_API_CancelOAuth();
 		return true;
@@ -187,7 +184,7 @@ void Draw_SignInScreen(void)
 
 	// footer
 	HLine(0, CH - 36, CW, QWL_RGB(QWL_HEX_BORDER, 120));
-	Text(40, CH - 24, 12, "ESC  console", COL_FG_DIM, text_align_left, 0);
+	Text(40, CH - 24, 12, "~  console", COL_FG_DIM, text_align_left, 0);
 	Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
 }
 

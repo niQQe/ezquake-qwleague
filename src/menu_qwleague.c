@@ -355,11 +355,17 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		pg->back();
 		return;
 	}
-	// ESC / ` / ~ leave the screen for the console (game, if connected) — the
-	// same as the stock main menu (menu.c M_Main_Key). The console's own ESC /
-	// togglemenu brings it back.
-	if (key == K_ESCAPE || console_key) {
-		key_dest = (cls.state < ca_active || key != K_ESCAPE) ? key_console : key_game;
+	// ESC goes back, up to the landing page (a page's own views and places
+	// stepped into went back above); there, in a game, back to the game. It
+	// never opens the console: that's ` / ~ (the console's own ESC /
+	// togglemenu brings the screen back).
+	if (key == K_ESCAPE) {
+		if (QWL_API_SignedIn() && tab != TAB_HOME) Page_Go(TAB_HOME);
+		else if (cls.state >= ca_active) { key_dest = key_game; m_state = m_none; }
+		return;
+	}
+	if (console_key) {
+		key_dest = key_console;
 		m_state = m_none;
 		return;
 	}
