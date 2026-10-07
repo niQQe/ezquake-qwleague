@@ -16,7 +16,6 @@ format on top (dev).
 enum {
 	HIT_RC_CARD0 = QWL_HITS_RECENT, HIT_RC_CARD_LAST = HIT_RC_CARD0 + QWL_FEED_MAX - 1,
 	HIT_RC_NAME0, HIT_RC_NAME_LAST = HIT_RC_NAME0 + RC_NAMES - 1,
-	HIT_RC_MODE0, HIT_RC_MODE7 = HIT_RC_MODE0 + 7,
 	HIT_RC_REGION0, HIT_RC_REGION4 = HIT_RC_REGION0 + 4,
 	HIT_RC_PREV, HIT_RC_NEXT
 };
@@ -30,7 +29,7 @@ static const char *rc_regions[5][2] = { { "", "ALL" }, { "eu", "EU" }, { "na", "
 static int          rc_mode, rc_region, rc_offset;
 static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
 static qwl_scroll_t rc_scroll;
-static qwl_glide_t  rc_mode_glide, rc_region_glide;
+static qwl_glide_t  rc_region_glide;
 static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
 static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
 static char         rc_names[RC_NAMES][40];
@@ -636,31 +635,24 @@ static void Draw_Recent(float dt)
 		F = &shown;
 	}
 	UI_ScrollStep(&rc_scroll, dt);
-	y0 = BAR_H + WP(30) - rc_scroll.pos;
+	y0 = SUBNAV_BOTTOM + WP(22) - rc_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says RECENT)
 	rc_name_n = 0;
 
-	// header, and the filters on its right
+	// what's shown, and the regions on its right
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t k = TLabel(WP(9), COL_ACCENT), t = THead(WP(40), COL_WHITE);
-		k.track = 0.45f;
-		UI_TextAt(x0, y0 + WP(8), k, "THE FEED");
-		UI_TextAt(x0, y0 + WP(26) + WP(10) * (1 - e), t, "RECENT GAMES");
-		UI_TextAt(x0, y0 + WP(78), TBody(WP(13), COL_FG_DIM), "Every reported match, newest first. Press one for its full report.");
-	}
-	PopAlpha(old);
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	{
-		const char *ml[8], *rl[5];
-		float fy = y0 + WP(112), rw;
-		for (i = 0; i < 8; i++) ml[i] = rc_modes[i][1];
+		const char *rl[5];
+		qwl_text_t k = TLabel(WP(9), COL_FG_DIM);
+		float rw;
+		k.track = 0.3f;
 		for (i = 0; i < 5; i++) rl[i] = rc_regions[i][1];
 		rw = Rc_ChipsWidth(rl, 5, WP(34), WP(11.5f));
-		UI_Chips(x0, fy, WP(34), WP(11.5f), ml, 8, rc_mode, HIT_RC_MODE0, 0, &rc_mode_glide, dt);
-		UI_Chips(x0 + w - rw, fy, WP(34), WP(11.5f), rl, 5, rc_region, HIT_RC_REGION0, 0, &rc_region_glide, dt);
+		UI_TextBox(Rect(x0, y0, w - rw, WP(34)), k, HA_LEFT, VA_MIDDLE, F->state != QWL_LADDER_READY ? "LOADING..."
+		           : va("%s  -  %d MATCHES  -  NEWEST FIRST", rc_modes[rc_mode][1], F->total));
+		UI_Chips(x0 + w - rw, y0, WP(34), WP(11.5f), rl, 5, rc_region, HIT_RC_REGION0, 0, &rc_region_glide, dt);
 	}
 	PopAlpha(old);
-	y = y0 + WP(176);
+	y = y0 + WP(66);
 
 	if (F->state != QWL_LADDER_READY && !F->count) {
 		qwl_text_t t = TLabel(WP(11), F->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
@@ -747,7 +739,6 @@ static qbool Recent_Click(int id)
 {
 	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) { if (rc_card_id[id - HIT_RC_CARD0] > 0) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0]); }   // an example has no report
 	else if (id >= HIT_RC_NAME0 && id <= HIT_RC_NAME_LAST) Profile_Open(rc_names[id - HIT_RC_NAME0]);
-	else if (id >= HIT_RC_MODE0 && id <= HIT_RC_MODE7) Rc_Filter(id - HIT_RC_MODE0, rc_region, 0);
 	else if (id >= HIT_RC_REGION0 && id <= HIT_RC_REGION4) Rc_Filter(rc_mode, id - HIT_RC_REGION0, 0);
 	else if (id == HIT_RC_PREV) Rc_Filter(rc_mode, rc_region, rc_offset - QWL_FEED_MAX);
 	else if (id == HIT_RC_NEXT) Rc_Filter(rc_mode, rc_region, rc_offset + QWL_FEED_MAX);
@@ -791,6 +782,24 @@ static void Recent_Persist(qwl_persist_t *p)
 	PERSIST(p, rc_mock);
 }
 
+// Its modes, on the sub-bar.
+static const char *Recent_ModeLabel(int i)
+{
+	return rc_modes[i][1];
+}
+
+static int Recent_ModeNow(void)
+{
+	return rc_mode;
+}
+
+static void Recent_Mode(int i)
+{
+	Rc_Filter(i, rc_region, 0);
+}
+
+static const qwl_subnav_t recent_subnav = { Recent_ModeLabel, 8, Recent_ModeNow, Recent_Mode };
+
 const qwl_page_t page_recent = { .draw = Draw_Recent, .enter = Recent_Enter, .click = Recent_Click, .key = Recent_Key,
                                  .scroll = &rc_scroll, .hover = Recent_Hover, .prefetch = Recent_Prefetch, .command = Recent_Command,
-                                 .persist = Recent_Persist };
+                                 .persist = Recent_Persist, .subnav = &recent_subnav };
