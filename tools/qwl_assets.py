@@ -1576,24 +1576,62 @@ def bg_bracket_field():
     return out.convert('RGB')
 
 
-def bg_slate():
-    """Page background, option 1: calm cool slate, faint large angular planes
-    for structure, and ONE warm light — under the PLAY tab. Panels are lifted
-    a tone above it (rr-surface-*), so contrast comes from the panels, and the
-    accent stays reserved for what matters."""
+def bg_hex_field(W, H):
+    """0..1: how much of the background's hexes show at each point: the sides
+    and the top more than the middle, where content sits."""
+    m = Image.new('L', (W // 8, H // 8)); p = m.load()
+    for y in range(m.height):
+        for x in range(m.width):
+            ex = abs(x / m.width - 0.5) * 2; ey = y / m.height
+            p[x, y] = int(255 * min(1.0, 0.32 + 0.9 * ex ** 1.8 + 0.25 * (1 - ey) ** 2))
+    return m.resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(30))
+
+def bg_hex_layer(W, H, r, seed, keep, faces, seam, rim, blur):
+    """Large hexes (radius r) as an offset map around 128: `keep` of the cells
+    drawn, the rest left to the ground; each split in three faces lifted by
+    `faces` (under, left, top: an ambient cube), its seam sunk by `seam`, a
+    lit rim along its top edges for `rim` of them; blurred by `blur` (depth)."""
+    rnd = random.Random(seed)
+    lay = Image.new('L', (W, H), 128); d = ImageDraw.Draw(lay)
+    dx, dy = 1.5 * r, math.sqrt(3) * r
+    col, x = 0, -r * rnd.random()
+    while x < W + r:
+        y = -r * rnd.random() * 0.5 + (dy / 2 if col % 2 else 0.0)
+        while y < H + r:
+            if rnd.random() < keep:
+                v = [(x + r * 0.96 * math.cos(math.radians(60 * i)), y + r * 0.96 * math.sin(math.radians(60 * i))) for i in range(6)]
+                lit = 0.4 + 0.6 * rnd.random()
+                for face, lift in zip(((0, 1, 2), (2, 3, 4), (4, 5, 0)), faces):
+                    d.polygon([(x, y)] + [v[i] for i in face], fill=int(128 + lift * lit))
+                d.line(v + [v[0]], fill=int(128 - seam), width=max(2, int(r * 0.025)))
+                if rnd.random() < rim:
+                    d.line([v[3], v[4], v[5], v[0]], fill=int(128 + faces[2] * 2.2), width=max(2, int(r * 0.012)))
+            y += dy
+        x += dx; col += 1
+    return lay.filter(ImageFilter.GaussianBlur(blur))
+
+def bg_hex_apply(out, lay, mask):
+    """out lifted where lay is over 128, sunk where under, as far as mask lets it."""
+    W, H = out.size
+    lay = Image.composite(lay, Image.new('L', (W, H), 128), mask)
+    rgb = Image.merge('RGB', (lay, lay, lay)); grey = Image.new('RGB', (W, H), (128, 128, 128))
+    out = ImageChops.add(out, ImageChops.subtract(rgb, grey))
+    return ImageChops.subtract(out, ImageChops.subtract(grey, rgb))
+
+def bg_hex():
+    """Page background: a lighter slate, large hexagons over it in two depths
+    (big and soft far off, smaller and crisper near, rims lit along their top
+    edges), sparse, gathering toward the sides and the top so the middle stays
+    calm under content; and ONE warm light, under PLAY. Panels sit a tone
+    darker than this ground (rr-surface-*): they read by contrast."""
     W, H = 2400, 1350
-    out = vgrad(W, H, [(0, (24, 26, 34)), (0.55, (19, 21, 28)), (1, (15, 16, 22))]).convert('RGB')
-    # large angular planes, barely lighter than the ground
-    pl = Image.new('RGB', (W, H)); d = ImageDraw.Draw(pl)
-    d.polygon([(0, 260), (900, 0), (1350, 0), (0, 820)], fill=(9, 10, 13))
-    d.polygon([(1500, H), (2400, 520), (2400, 900), (2050, H)], fill=(8, 9, 12))
-    d.polygon([(600, H), (1500, 380), (1640, 380), (820, H)], fill=(5, 6, 8))
-    out = ImageChops.add(out, pl.filter(ImageFilter.GaussianBlur(6)))
-    # the one warm light: a low, wide glow hanging under PLAY
+    out = vgrad(W, H, [(0, (42, 45, 58)), (0.5, (34, 37, 48)), (1, (27, 29, 38))]).convert('RGB')
+    field = bg_hex_field(W, H)
+    out = bg_hex_apply(out, bg_hex_layer(W, H, 330, 11, 0.6, (-6, 3, 10), 9, 0.0, 7), field)
+    out = bg_hex_apply(out, bg_hex_layer(W, H, 170, 23, 0.34, (-9, 4, 15), 14, 0.5, 1.6), ImageChops.multiply(field, field))
     glow = Image.new('RGB', (W, H)); ImageDraw.Draw(glow).ellipse((700, -420, 1700, 300), fill=(110, 38, 16))
     out = ImageChops.screen(out, glow.filter(ImageFilter.GaussianBlur(170)))
-    out = Image.alpha_composite(out.convert('RGBA'), noise(W, H, 5, 41))
-    return out
+    return Image.alpha_composite(out.convert('RGBA'), noise(W, H, 5, 41))
 
 def land_hero_from(img):
     """Scrim + bottom vignette + rounding, as land_hero() does for photos."""
@@ -1663,7 +1701,7 @@ def manifest(st):
     """name -> zero-arg builder. st = the web app's static/ dir."""
     m = {
         # ground + light
-        'bg-page': bg_slate, 'vignette': vignette,
+        'bg-page': bg_hex, 'vignette': vignette,
         'bloom-accent': lambda: radial((512, 512), (255, 70, 36), 150, 2.3),
         'bloom-blue': lambda: radial((512, 512), (92, 140, 255), 80, 2.4),
         'glow-accent': glow, 'glow-line': glow_line, 'line-fade': line_fade,
