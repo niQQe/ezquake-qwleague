@@ -9,7 +9,7 @@ ACHIEVEMENTS / RELICS / CLIPS tabs, which hold the top bar.
 enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
-	HIT_PALL, HIT_PSEEALL,
+	HIT_PALL, HIT_PSEEALL, HIT_PTWITCH,
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
 	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
@@ -1038,6 +1038,43 @@ static int ProfileMainMode(const qwl_profile_t *P)
 	return best;
 }
 
+// The banner's right end: their Twitch (a button, when they have one), then
+// what they've done at a glance, right to left — when they joined, what
+// they've earned, how they win, how much they've played — as many as fit.
+static void Draw_ProfileFacts(qwl_rect_t r, const qwl_profile_t *P)
+{
+	struct { char value[24]; const char *label; } f[4];
+	qwl_text_t v = THead(WP(22), COL_WHITE), l = TLabel(WP(8.5f), COL_FG_DIM);
+	float x = r.x + r.w, cy = r.y + r.h / 2, top = cy - (UI_CapHeight(v) + WP(10) + UI_CapHeight(l)) / 2;
+	int i, n = 0, wins = 0, games = 0;
+	l.track = 0.3f;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += P->modes[i].wins; games += P->modes[i].wins + P->modes[i].losses; }
+	strlcpy(f[n].value, P->created_at ? FmtDate(P->created_at, "%b %Y") : "-", sizeof(f[n].value)); f[n++].label = "MEMBER SINCE";
+	snprintf(f[n].value, sizeof(f[n].value), "%d/%d", P->ach_earned, P->ach_total); f[n++].label = "ACHIEVEMENTS";
+	snprintf(f[n].value, sizeof(f[n].value), games ? "%d%%" : "-", games ? (int)(100.0f * wins / games + 0.5f) : 0); f[n++].label = "WIN RATE";
+	strlcpy(f[n].value, FmtThousands(games), sizeof(f[n].value)); f[n++].label = "MATCHES";
+	if (P->twitch[0]) {   // their channel
+		qwl_text_t t = TLabel(WP(10), COL_WHITE);
+		float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
+		qwl_rect_t b = Rect(x - bw, cy - WP(19), bw, WP(38));
+		if (b.x < r.x) return;
+		t.track = 0.2f;
+		UI_Card(b, UI_Hover() == HIT_PTWITCH ? COL_TWITCH_HOT : COL_TWITCH);
+		UI_Pic(Rect(b.x + WP(12), cy - WP(8), WP(16), WP(16)), "icon-twitch", 1.0f);
+		UI_TextBox(Rect(b.x + WP(34), b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, "TWITCH");
+		UI_Region(HIT_PTWITCH, b);
+		x = b.x - WP(36);
+	}
+	for (i = 0; i < n; i++) {   // right to left; one that doesn't fit, and those after it, stay off
+		float w = max(UI_TextWidth(v, f[i].value), UI_TextWidth(l, f[i].label));
+		if (x - w < r.x) break;
+		UI_TextBox(Rect(x - w, top, w, 0), v, HA_CENTER, VA_TOP, f[i].value);
+		UI_TextBox(Rect(x - w, top + UI_CapHeight(v) + WP(10), w, 0), l, HA_CENTER, VA_TOP, f[i].label);
+		x -= w + WP(28);
+		if (i < n - 1 && x - WP(28) > r.x) UI_Fill(Rect(x + WP(14), r.y + WP(30), 1, r.h - WP(60)), COL_RULE);
+	}
+}
+
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
 {
 	qwl_rect_t ban = Rect(r.x, r.y + PH_LIFT, r.w, r.h - PH_LIFT), card = Rect(r.x + WP(28), r.y, PH_CARD, PH_CARD * 4 / 3);
@@ -1087,15 +1124,19 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	x += WP(40);
 	{   // the main mode's emblem, points, place
 		qwl_text_t pv = THead(WP(28), COL_WHITE), pl = TLabel(WP(9.5f), COL_FG_DIM);
-		float em = WP(58), ty = ban.y + (ban.h - em) / 2;
+		float em = WP(58), ty = ban.y + (ban.h - em) / 2, tx;
 		char where[64];
+		const char *pts = pm->played ? FmtThousands(pm->elo) : "-";
 		pl.track = 0.3f;
 		snprintf(where, sizeof(where), "POINTS  -  %s", UI_Upper(qwl_mock_modes[mm].label));
 		if (pm->rank > 0) snprintf(where + strlen(where), sizeof(where) - strlen(where), "  -  #%d", pm->rank);
 		UI_Pic(Rect(x, ty, em, em), va("tier-%s", tiers[ti].name), 1.0f);
-		UI_TextAt(x + em + WP(16), ty + WP(8), pv, pm->played ? FmtThousands(pm->elo) : "-");
-		UI_TextAt(x + em + WP(16), ty + WP(8) + UI_CapHeight(pv) + WP(10), pl, where);
+		tx = x + em + WP(16);
+		UI_TextAt(tx, ty + WP(8), pv, pts);
+		UI_TextAt(tx, ty + WP(8) + UI_CapHeight(pv) + WP(10), pl, where);
+		x = tx + max(UI_TextWidth(pv, pts), UI_TextWidth(pl, where));   // where the facts may start
 	}
+	Draw_ProfileFacts(Rect(x + WP(40), ban.y, ban.x + ban.w - WP(32) - (x + WP(40)), ban.h), P);
 }
 
 // ---- OVERVIEW -----------------------------------------------------------------
@@ -1433,6 +1474,11 @@ static qbool Profile_Click(int id)
 	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST || id == HIT_AFILT_LAST) { /* outside an open dropdown: closed above */ }
 	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_PTWITCH) {
+		static qwl_profile_t p;   // a snapshot copy, to read the channel from
+		QWL_API_Profile(ProfileWho(), &p);
+		if (p.twitch[0]) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", p.twitch)); UI_Sound(QWL_SND_TICK); }
+	}
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
 	else if (id == HIT_SMODE) { prof_drop = was == 4 ? 0 : 4; UI_Sound(QWL_SND_TICK); }
