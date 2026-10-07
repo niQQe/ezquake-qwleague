@@ -755,8 +755,11 @@ static int Profile_Job(void *p)
 			size_t c;
 			json_array_foreach(clans, c, clan) {
 				const char *md = json_string_value(json_object_get(clan, "mode"));
-				if (md && !strcmp(md, "4on4")) CopyStr(clan, "name", got.clan4, sizeof(got.clan4));
-				if (md && !strcmp(md, "2on2")) CopyStr(clan, "name", got.clan2, sizeof(got.clan2));
+				int k = md && !strcmp(md, "4on4") ? 0 : md && !strcmp(md, "2on2") ? 1 : -1;
+				if (k < 0) continue;
+				CopyStr(clan, "name", got.clans[k].name, sizeof(got.clans[k].name));
+				CopyStr(clan, "team", got.clans[k].team, sizeof(got.clans[k].team));
+				CopyStr(clan, "slug", got.clans[k].slug, sizeof(got.clans[k].slug));
 			}
 		}
 		CopyStr(root, "twitch", got.twitch, sizeof(got.twitch));

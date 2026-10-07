@@ -103,7 +103,8 @@ typedef struct {
 	qwl_ladder_state_t state;      // EMPTY / LOADING / READY / FAILED
 	int   gen;                     // bumped whenever the snapshot changes
 	char  username[40], country[4], avatar[32], cover[32], frame[32], clan[24];
-	char  clan4[24], clan2[24], twitch[48], qw_wiki[48];
+	char  twitch[48], qw_wiki[48];
+	struct { char name[24], team[16], slug[48]; } clans[2];   // [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text)
 	qbool is_admin;
 	int   ach_total, ach_earned;
 	char  ach_names[4][40], ach_rarity[4][12];   // first earned ones

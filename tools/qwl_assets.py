@@ -841,6 +841,19 @@ def honeycomb(size, r, seed, field, line=1.6):
         col += 1
     return big.resize(size, Image.LANCZOS)
 
+def banner_hex():
+    """The profile banner's pattern: large hexes from its left end (where the
+    card stands), fading and breaking up toward the middle. White, for tinting
+    (the accent, faintly)."""
+    w, h = px(900), px(150)
+    def field(x, y):
+        u = x / (w * 0.62)
+        if u >= 1.0:
+            return None
+        return ((1 - u) ** 1.3, None if u < 0.35 else (u - 0.35) / 0.65 * 0.9)
+    a = honeycomb((w, h), px(30), 13, field, line=1.4 * SCALE)
+    return Image.merge('RGBA', (*[Image.new('L', (w, h), 255)] * 3, a))
+
 def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
     """The honeycomb over the plate: thinning out and dropping away toward
     the middle."""
@@ -1803,6 +1816,7 @@ def manifest(st):
     m['flank-hex'] = flank_hex
     m['flank-hex-r'] = lambda: flank_hex().transpose(Image.FLIP_LEFT_RIGHT)
     m['hex-cell'] = hex_cell
+    m['banner-hex'] = banner_hex
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
