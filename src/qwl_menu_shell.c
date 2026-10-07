@@ -278,7 +278,7 @@ static void Draw_MainBar(float in)
 // seconds since they arrived (they come in one after another).
 static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 {
-	const char *labels[16];
+	const char *labels[16], *icons[16];
 	qbool back_hot = UI_Hover() == HIT_BACK;
 	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
 	int i, n = min(own->count, 16);
@@ -288,8 +288,11 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), 22, 22), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
-	for (i = 0; i < n; i++) labels[i] = own->label(i);
-	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, n, own->selected(), HIT_TOPNAV0, in);
+	for (i = 0; i < n; i++) {
+		labels[i] = own->label(i);
+		icons[i] = own->icon ? own->icon(i) : NULL;
+	}
+	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected(), HIT_TOPNAV0, in);
 }
 
 // The top bar: the nav, or the open page's own tabs in its place (topnav).
@@ -315,7 +318,7 @@ void Draw_SubNav(const qwl_navtabs_t *sn)
 	static const qwl_navtabs_t *shown;   // whose tabs the band holds
 	static double since;                // when they arrived
 	static float from_w, band_w;        // the band's width then, and as last drawn
-	const char *labels[16];
+	const char *labels[16], *icons[16];
 	int i, n;
 	float u;
 	if (sn != shown) {
@@ -325,10 +328,13 @@ void Draw_SubNav(const qwl_navtabs_t *sn)
 	}
 	if (!sn || sn->count <= 0) { band_w = 0; return; }
 	n = min(sn->count, 16);
-	for (i = 0; i < n; i++) labels[i] = sn->label(i);
+	for (i = 0; i < n; i++) {
+		labels[i] = sn->label(i);
+		icons[i] = sn->icon ? sn->icon(i) : NULL;
+	}
 	u = EaseOutCubic(Clamp01((float)(curtime - since) / SUBNAV_MORPH_S));
-	band_w = from_w + (UI_SubNavWidth(17, 26, labels, n) - from_w) * u;
-	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), 17, 26, labels, n, sn->selected(), HIT_SUBNAV0, (float)(curtime - since));
+	band_w = from_w + (UI_SubNavWidth(17, 26, labels, icons, n) - from_w) * u;
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), 17, 26, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(curtime - since));
 }
 
 void Draw_FooterHints(void)

@@ -288,9 +288,9 @@ void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int se
 // Nav cells (the top bar's, a page's sub-bar): hover wash, the open one filled and bordered.
 void  UI_NavCell(qwl_rect_t cell, int id, qbool on, float k);
 void  UI_Flash(int id);   // a press: its nav cell flashes white
-float UI_SubNavWidth(float px, float pad, const char *const *labels, int n);
-void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in);
-void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in);
+float UI_SubNavWidth(float px, float pad, const char *const *labels, const char *const *icons, int n);
+void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in);
+void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in);
 // Chips at (x, y), `h` tall, the selected one in a gliding accent wash; bit i
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,

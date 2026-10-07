@@ -396,7 +396,13 @@ static const char *Shop_TabLabel(int i)
 	return shop_tab_names[i];
 }
 
-static const qwl_navtabs_t shop_subnav = { Shop_TabLabel, SHOP_TABS, Shop_TabNow, Shop_Tab };
+static const char *Shop_TabIcon(int i)
+{
+	static const char *const icons[SHOP_TABS] = { "icon-shop-featured", "icon-shop-covers", "icon-shop-frames", "icon-shop-avatars", "icon-shop-legacy" };
+	return icons[i];
+}
+
+static const qwl_navtabs_t shop_subnav = { Shop_TabLabel, SHOP_TABS, Shop_TabNow, Shop_Tab, Shop_TabIcon };
 
 const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist,
                                .subnav = &shop_subnav };

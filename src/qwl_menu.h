@@ -124,6 +124,7 @@ typedef struct {
 	int   count;                                // up to 16
 	int  (*selected)(void);
 	void (*pick)(int i);                        // a tab was picked (the page sounds it)
+	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
 } qwl_navtabs_t;
 
 #define SUBNAV_Y      (BAR_H + 12)

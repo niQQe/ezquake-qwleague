@@ -179,6 +179,38 @@ def twitch_glyph(size=96):
         for b in bars: d.polygon([(x * s_, y * s_) for x, y in b], fill=255)
     return _white(_ss_mask((size, size), draw))
 
+def shop_glyph(kind, size=96):
+    """The Shop's sub-bar icons (after Overwatch's: solid, bold, a little
+    negative space), on a 24-unit grid. White, for tinting to the label."""
+    k = size / 24.0
+    def draw(d, s_):
+        u = k * s_
+        def P(pts): return [(x * u, y * u) for x, y in pts]
+        def E(cx, cy, r, fill=255): d.ellipse([(cx - r) * u, (cy - r) * u, (cx + r) * u, (cy + r) * u], fill=fill)
+        if kind == 'featured':     # a sparkle, a small one off its shoulder
+            d.polygon(P([(10, 2), (12.3, 10.2), (20, 12.5), (12.3, 14.8), (10, 23), (7.7, 14.8), (0, 12.5), (7.7, 10.2)]), fill=255)
+            d.polygon(P([(19.5, 0.5), (20.6, 3.9), (24, 5), (20.6, 6.1), (19.5, 9.5), (18.4, 6.1), (15, 5), (18.4, 3.9)]), fill=255)
+        elif kind == 'covers':     # a picture card: its frame, a peak and a sun inside
+            d.rounded_rectangle([3 * u, 1.5 * u, 21 * u, 22.5 * u], radius=2.6 * u, fill=255)
+            d.rounded_rectangle([5.4 * u, 3.9 * u, 18.6 * u, 20.1 * u], radius=1.0 * u, fill=0)
+            d.polygon(P([(5.4, 20.1), (10.5, 12.2), (13.6, 16.4), (15.4, 14.2), (18.6, 18.6), (18.6, 20.1)]), fill=255)
+            E(14.6, 8.4, 1.9)
+        elif kind == 'frames':     # an avatar's frame: a ring, crowned
+            E(12, 14.6, 8.9); E(12, 14.6, 5.9, 0)
+            d.polygon(P([(6.6, 4.6), (7.4, 0.6), (10, 2.8), (12, 0), (14, 2.8), (16.6, 0.6), (17.4, 4.6)]), fill=255)
+        elif kind == 'avatars':    # a bust: head, shoulders
+            E(12, 7.6, 5.0)
+            d.pieslice([2.5 * u, 14.2 * u, 21.5 * u, 33.0 * u], 180, 360, fill=255)
+            d.rectangle([0, 23.6 * u, 24 * u, 24 * u], fill=0)
+        elif kind == 'legacy':     # an hourglass: its caps, the glass, the sand
+            d.rounded_rectangle([3.5 * u, 1 * u, 20.5 * u, 3.6 * u], radius=1 * u, fill=255)
+            d.rounded_rectangle([3.5 * u, 20.4 * u, 20.5 * u, 23 * u], radius=1 * u, fill=255)
+            d.polygon(P([(5.5, 3.6), (18.5, 3.6), (13.2, 12), (18.5, 20.4), (5.5, 20.4), (10.8, 12)]), fill=255)
+            d.polygon(P([(8.6, 5.6), (15.4, 5.6), (12, 10.6)]), fill=0)
+            d.polygon(P([(8.2, 18.6), (12, 13.6), (15.8, 18.6)]), fill=0)
+            d.polygon(P([(9.6, 18.6), (12, 15.6), (14.4, 18.6)]), fill=255)
+    return _white(_ss_mask((size, size), draw))
+
 def drop_soft():
     """A soft drop shadow for UI_NineSlice: black, opaque through the middle
     cell, falling off across the corner cells (draw it on the box grown by
@@ -1643,7 +1675,10 @@ def manifest(st):
         'rr-surface-2': lambda: nine_fill((29, 29, 36)), 'rr-surface-3': lambda: nine_fill((48, 50, 63)),
         'rr-surface-grad': lambda: nine_fill((29, 31, 40), (35, 37, 47)),
         'rr-surface-2-grad': lambda: nine_fill((38, 40, 51), (44, 46, 58)),
-        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'icon-twitch': twitch_glyph, 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
+        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'icon-twitch': twitch_glyph,
+        'icon-shop-featured': lambda: shop_glyph('featured'), 'icon-shop-covers': lambda: shop_glyph('covers'),
+        'icon-shop-frames': lambda: shop_glyph('frames'), 'icon-shop-avatars': lambda: shop_glyph('avatars'),
+        'icon-shop-legacy': lambda: shop_glyph('legacy'), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),

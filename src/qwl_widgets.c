@@ -138,34 +138,58 @@ static qwl_text_t SubNavText(float px)
 	return t;
 }
 
-// How wide a sub-bar's tabs are: each label `pad` either side.
-float UI_SubNavWidth(float px, float pad, const char *const *labels, int n)
+// A nav tab's glyph (Overwatch's sub-bar): solid, a little taller than the
+// label's caps, a little apart from it.
+#define TAB_ICON_H   1.6f    // x the label's cap height (the art keeps a margin round its glyph)
+#define TAB_ICON_GAP 0.4f
+
+// What a tab holds, `pad` either side: its glyph (if any) and its label.
+static float NavTabWidth(qwl_text_t t, float pad, const char *label, const char *icon)
+{
+	float cap = UI_CapHeight(t);
+	return UI_TextWidth(t, label) + (icon ? cap * (TAB_ICON_H + TAB_ICON_GAP) : 0) + 2 * pad;
+}
+
+// How wide a sub-bar's tabs are. icons: NULL, or a glyph (or NULL) a tab.
+float UI_SubNavWidth(float px, float pad, const char *const *labels, const char *const *icons, int n)
 {
 	qwl_text_t t = SubNavText(px);
 	float total = 0;
 	int i;
-	for (i = 0; i < n; i++) total += UI_TextWidth(t, labels[i]) + 2 * pad;
+	for (i = 0; i < n; i++) total += NavTabWidth(t, pad, labels[i], icons ? icons[i] : NULL);
 	return total;
 }
 
 // A row of nav tabs from bar's left, each a nav cell bar's height, `pad`
-// either side of its label; the outer ends rounded by `rad`. `in` is the
+// either side of its glyph (icons: NULL, or one or NULL a tab) and label;
+// the outer ends rounded by `rad`. `in` is the
 // seconds since these tabs arrived: they fade and slide in one after
 // another, the selected one's border growing as it lands.
-static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in, float rad)
+static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
+                    int id0, float in, float rad)
 {
 	qwl_text_t t = SubNavText(px);
-	float x = bar.x, a0 = Draw_MultiplyOverallAlpha(1.0f);
+	float x = bar.x, a0 = Draw_MultiplyOverallAlpha(1.0f), cap = UI_CapHeight(t);
 	int i;
 	for (i = 0; i < n; i++) {
-		float w = UI_TextWidth(t, labels[i]) + 2 * pad, k = UI_HoverK(id0 + i);
+		const char *icon = icons ? icons[i] : NULL;
+		float w = NavTabWidth(t, pad, labels[i], icon), k = UI_HoverK(id0 + i);
 		float at = in - 0.06f - i * 0.035f, e = bound(0.0f, at / 0.26f, 1.0f);   // this tab's own arrival
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
 		e = 1 - (1 - e) * (1 - e) * (1 - e);
 		Draw_SetOverallAlpha(a0 * e);
 		NavCell(cell, id0 + i, i == sel, k, i == 0 ? rad : 0, i == n - 1 ? rad : 0, at);
 		t.color = i == sel || k > 0.5f ? COL_WHITE : COL_FG;
-		UI_TextBox(ROffset(cell, -14 * (1 - e), 0), t, HA_CENTER, VA_MIDDLE, labels[i]);
+		{
+			qwl_rect_t c = ROffset(RInsetXY(cell, pad, 0), -14 * (1 - e), 0);
+			if (icon) {
+				float ih = cap * TAB_ICON_H;
+				UI_PicTint(Rect(c.x, c.y + (c.h - ih) / 2, ih, ih), icon, t.color, 1.0f);
+				c.x += ih + cap * TAB_ICON_GAP;
+				c.w -= ih + cap * TAB_ICON_GAP;
+			}
+			UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, labels[i]);
+		}
 		UI_Region(id0 + i, cell);
 		x += w;
 	}
@@ -173,22 +197,22 @@ static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labe
 }
 
 // A page's own tabs in a top bar (the ones it holds in place of the nav).
-void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in)
+void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
-	NavTabs(bar, px, pad, labels, n, sel, id0, in, 0);
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0);
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
 // place of a page title and a tab row): its tabs on a pill, its corners
 // rounded. bar gives its left, top and height, and its width: the tabs' own
 // (UI_SubNavWidth), or on its way there; what's past it is cut.
-void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in)
+void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
 	float rad = bar.h * 0.14f;
 	if (bar.w < 1) return;
 	Fill_Ends(bar, rad, rad, COL_SURFACE, 1.0f);
 	UI_ClipBegin(bar);
-	NavTabs(bar, px, pad, labels, n, sel, id0, in, rad);
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad);
 	UI_ClipEnd();
 }
 
