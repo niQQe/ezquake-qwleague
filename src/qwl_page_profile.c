@@ -10,7 +10,7 @@ enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
 	HIT_PALL, HIT_PSEEALL,
-	HIT_SMODE0, HIT_SMODE7 = HIT_SMODE0 + 7,                   // statistics: overall + modes
+	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
 	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
@@ -20,7 +20,7 @@ enum {
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static double prof_t0 = 0;              // mode-dependent parts re-enter from here
-static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter
+static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
 static int    ach_cat;                  // achievements: 0 all, else 1 + a rarity
 static int    ach_filter;               // ...0 all, 1 earned, 2 locked
@@ -122,7 +122,6 @@ static double prof_tab_t0 = -10;        // the tab's content enters from here
 static qwl_clips_t prof_clips;          // the player's clips: the CLIPS tab's count
 static int    stat_mode = 0;            // Statistics: 0 overall, else 1 + qwl_profile_mode_ids index
 static double stat_t0 = -10;
-static qwl_glide_t smode_glide;
 static qwl_prof_back_t prof_hist[PROF_HIST];
 static int    prof_hist_n = 0;
 static char   prof_opp[QWL_PROFILE_MATCHES][40];   // single-opponent rows: who the name points at
@@ -415,19 +414,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 	float y = y0, e, old;
 	int i, wins = 0, losses = 0, games, wr;
 
-	// mode pills: overall + every mode, unplayed ones dimmed (the web's selector)
-	{
-		const char *labels[QWL_PROFILE_MODES + 1];
-		unsigned unplayed = 0;
-		for (i = 0; i <= QWL_PROFILE_MODES; i++) {
-			labels[i] = i ? qwl_mock_modes[i - 1].label : "OVERALL";   // raw: UI_Upper has four buffers
-			if (i > 0 && !P->modes[i - 1].played) unplayed |= 1u << i;
-		}
-		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-		UI_Chips(x0, y, WP(34), WP(12.5f), labels, QWL_PROFILE_MODES + 1, stat_mode, HIT_SMODE0, unplayed, &smode_glide, dt);
-		PopAlpha(old);
-		y += WP(54);
-	}
+	y += WP(42) + WP(20);   // the mode's dropdown above it (Draw_Profile draws it last: it opens over this)
 
 	if (stat_mode == 0) {
 		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += P->modes[i].wins; losses += P->modes[i].losses; }
@@ -1377,7 +1364,16 @@ static void Draw_Profile(float dt)
 		UI_TextBox(Rect(0, BAR_H + 10, x0 + w, 0), t, HA_RIGHT, VA_TOP, va("PROFILE UNAVAILABLE  -  %s", P->error));
 	}
 	if (own && prof_tab == PROF_CUSTOM) Draw_CustomizationBar();
-	// the overview's dropdowns last: open, they lie over the rest
+	// the tabs' dropdowns last: open, they lie over the rest
+	if (prof_tab == 2) {
+		const char *sl[QWL_PROFILE_MODES + 1];
+		int i;
+		sl[0] = "OVERALL";
+		for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = qwl_mock_modes[i].label;
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
+		UI_Dropdown(Rect(x0, cy, WP(280), WP(42)), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == 4);
+		PopAlpha(old);
+	}
 	if (prof_tab == 0) {
 		const char *ml[QWL_MODES];
 		int i;
@@ -1426,12 +1422,14 @@ static qbool Profile_Click(int id)
 	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
-	else if (id >= HIT_SMODE0 && id <= HIT_SMODE7) {
+	else if (id == HIT_SMODE) { prof_drop = was == 4 ? 0 : 4; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) {
 		qwl_profile_t *P = (qwl_profile_t *)Q_calloc(1, sizeof(qwl_profile_t));
 		QWL_API_Profile(ProfileWho(), P);
-		Stat_Mode(id - HIT_SMODE0, P);
+		Stat_Mode(id - HIT_SMODE - 1, P);
 		Q_free(P);
 	}
+	else if (id == HIT_SMODE_LAST) { /* outside it: closed above */ }
 	else return false;
 	return true;
 }
