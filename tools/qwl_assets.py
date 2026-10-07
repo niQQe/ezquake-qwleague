@@ -1625,10 +1625,10 @@ def bg_hex():
     calm under content; and ONE warm light, under PLAY. Panels sit a tone
     darker than this ground (rr-surface-*): they read by contrast."""
     W, H = 2400, 1350
-    out = vgrad(W, H, [(0, (42, 45, 58)), (0.5, (34, 37, 48)), (1, (27, 29, 38))]).convert('RGB')
+    out = vgrad(W, H, [(0, (58, 62, 78)), (0.5, (49, 53, 67)), (1, (40, 43, 56))]).convert('RGB')
     field = bg_hex_field(W, H)
-    out = bg_hex_apply(out, bg_hex_layer(W, H, 330, 11, 0.6, (-6, 3, 10), 9, 0.0, 7), field)
-    out = bg_hex_apply(out, bg_hex_layer(W, H, 170, 23, 0.34, (-9, 4, 15), 14, 0.5, 1.6), ImageChops.multiply(field, field))
+    out = bg_hex_apply(out, bg_hex_layer(W, H, 330, 11, 0.6, (-8, 4, 12), 11, 0.0, 7), field)
+    out = bg_hex_apply(out, bg_hex_layer(W, H, 170, 23, 0.34, (-11, 5, 18), 16, 0.5, 1.6), ImageChops.multiply(field, field))
     glow = Image.new('RGB', (W, H)); ImageDraw.Draw(glow).ellipse((700, -420, 1700, 300), fill=(110, 38, 16))
     out = ImageChops.screen(out, glow.filter(ImageFilter.GaussianBlur(170)))
     return Image.alpha_composite(out.convert('RGBA'), noise(W, H, 5, 41))
