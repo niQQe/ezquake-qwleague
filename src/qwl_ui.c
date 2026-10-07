@@ -1154,7 +1154,10 @@ void UI_SectionLabel(float x, float y, const char *str)
 void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 {
 	float k = r.w / 270.0f;                                         // designed at 270 wide
-	float cx = r.x + r.w / 2, av = r.w * 0.42f, ay = r.y + r.h * 0.43f - av / 2;
+	qbool named = c->name && c->name[0];
+	// the portrait over the name; with no name (a card shown small, its name
+	// said beside it) larger and centred
+	float cx = r.x + r.w / 2, av = r.w * (named ? 0.42f : 0.6f), ay = named ? r.y + r.h * 0.43f - av / 2 : r.y + (r.h - av) / 2;
 	qwl_rect_t pr = Rect(cx - av / 2, ay, av, av);
 	qbool framed = false;
 
@@ -1185,7 +1188,7 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 	if (!framed) UI_Pic(RInset(pr, -3 * k), "avatar-ring", 1.0f);
 	if (c->online) UI_Circle(cx + av * 0.36f, ay + av * 0.86f, 6 * k, COL_WIN);
 
-	UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
+	if (named) UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
 }
 
 
