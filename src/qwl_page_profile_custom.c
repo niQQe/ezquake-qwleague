@@ -1,9 +1,9 @@
 /*
-QWLeague screen — PROFILE: CUSTOMIZATION, your own profile's last tab. After
-Overwatch's: the kinds of things you wear down the left (portraits, covers,
-frames), what you have of each; the kind picked as groups of tiles, what you
-own first, the rest locked with its price; pick one to try it on in the
-header, and EQUIP it (or find it in the Shop) from the bar along the foot.
+QWLeague screen — PROFILE: CUSTOMIZATION, your own profile's last tab: your
+collection. After Overwatch's: the kinds of things you wear down the left
+(portraits, covers, frames), how many you have of each; the kind picked as
+groups of tiles, only what you own; pick one to try it on in the header, and
+EQUIP it from the bar along the foot. (The rest is the Shop's to show.)
 */
 
 #include "qwl_menu.h"
@@ -11,7 +11,6 @@ header, and EQUIP it (or find it in the Shop) from the bar along the foot.
 enum {
 	HIT_CUKIND0 = QWL_HITS_CUSTOM, HIT_CUKIND2 = HIT_CUKIND0 + 2,   // the kinds, down the left
 	HIT_CUTILE0, HIT_CUTILE_LAST = HIT_CUTILE0 + 127,           // tiles on screen
-	HIT_CUFILTER, HIT_CUFILTER_LAST = HIT_CUFILTER + 4,         // the filter's dropdown (box, 3 options, outside)
 	HIT_CUEQUIP, HIT_CUSHOP
 };
 
@@ -19,14 +18,11 @@ enum {
 
 static const qwl_kind_t cu_kinds[3] = { QWL_KIND_AVATAR, QWL_KIND_COVER, QWL_KIND_FRAME };
 static const char *const cu_kind_names[3] = { "PORTRAITS", "COVERS", "FRAMES" };
-static const char *const cu_filters[3] = { "ALL", "OWNED", "LOCKED" };
 
 static int    cu_kind = 1;               // index into cu_kinds
 static int    cu_sel = -1;               // catalog index picked (tried on in the header), -1 none
-static int    cu_filter;                 // 0 all, 1 owned, 2 locked
-static qbool  cu_filter_open;
 static int    cu_tile[CU_TILES];         // region slot -> catalog index
-static double cu_t0 = -10;               // the grid's entrance: the tab, a kind, a filter
+static double cu_t0 = -10;               // the grid's entrance: the tab, a kind
 
 // A kind's groups, as the Shop sorts them (a tier, or the beta-era covers).
 typedef struct { const char *label, *tier; int legacy; } qwl_cu_group_t;
@@ -43,10 +39,10 @@ static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 	return !g->tier || !strcmp(it->tier, g->tier);
 }
 
+// In the collection: of the kind picked, and yours.
 static qbool CuShown(const qwl_item_t *it)
 {
-	qbool owned = QWL_API_Owns(it->id);
-	return it->kind == cu_kinds[cu_kind] && (cu_filter == 0 || (cu_filter == 1) == owned);
+	return it->kind == cu_kinds[cu_kind] && QWL_API_Owns(it->id);
 }
 
 static float CuIn(int i)
@@ -64,44 +60,32 @@ void Customization_Enter(void)
 {
 	cu_t0 = curtime;
 	cu_sel = -1;
-	cu_filter_open = false;
 	QWL_API_ActionClear();
 }
 
 // A kind down the left: its name, how many of it you have, the one picked filled.
 static void Draw_CuKind(qwl_rect_t r, int i)
 {
-	int k, owned = 0, total = 0;
+	int k, owned = 0;
 	qbool sel = i == cu_kind, hot = UI_Hover() == HIT_CUKIND0 + i;
 	qwl_text_t t = THead(WP(17), COL_WHITE), n = TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2);
 	for (k = 0; k < QWL_CATALOG_COUNT; k++) {
-		if (qwl_catalog[k].kind != cu_kinds[i]) continue;
-		total++;
-		owned += QWL_API_Owns(qwl_catalog[k].id);
+		if (qwl_catalog[k].kind == cu_kinds[i]) owned += QWL_API_Owns(qwl_catalog[k].id);
 	}
 	UI_Card(r, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
 	UI_TextBox(Rect(r.x + WP(18), r.y, r.w, r.h), t, HA_LEFT, VA_MIDDLE, cu_kind_names[i]);
-	UI_TextBox(Rect(r.x, r.y, r.w - WP(18), r.h), n, HA_RIGHT, VA_MIDDLE, va("%d/%d", owned, total));
+	UI_TextBox(Rect(r.x, r.y, r.w - WP(18), r.h), n, HA_RIGHT, VA_MIDDLE, va("%d", owned));
 	UI_Region(HIT_CUKIND0 + i, r);
 }
 
-// A tile: the item on its own ground; locked, dimmed with a lock and its
-// price; worn, a check; picked, the accent round it.
+// A tile: the item on its own ground; worn, a check; picked, the accent round it.
 static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 {
 	const qwl_item_t *it = &qwl_catalog[ci];
-	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it), hot = UI_Hover() == HIT_CUTILE0 + slot;
+	qbool worn = Item_Equipped(it), hot = UI_Hover() == HIT_CUTILE0 + slot;
 	float old = PushAlpha(e);
 	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
-	Draw_ItemArt(it->kind == QWL_KIND_COVER ? r : RInset(r, r.w * 0.06f), it, owned ? 1.0f : 0.45f, hot);
-	if (!owned) {
-		float ls = r.w * 0.2f;
-		qwl_text_t p = TS(F_DISPLAY, r.w * 0.13f, 0.02f, COL_WHITE);
-		UI_Circle(r.x + r.w - ls * 0.9f, r.y + ls * 0.9f, ls * 0.62f, COL_SCRIM);
-		UI_PicTint(Rect(r.x + r.w - ls * 1.3f, r.y + ls * 0.5f, ls * 0.8f, ls * 0.8f), "icon-lock", COL_WHITE, 1.0f);
-		UI_Pic(Rect(r.x + r.w * 0.07f, r.y + r.h - r.w * 0.2f, r.w * 0.13f, r.w * 0.13f), "coin", 1.0f);
-		UI_TextAt(r.x + r.w * 0.23f, r.y + r.h - r.w * 0.18f, p, FmtThousands(it->price));
-	}
+	Draw_ItemArt(it->kind == QWL_KIND_COVER ? r : RInset(r, r.w * 0.06f), it, 1.0f, hot);
 	if (worn) {
 		float cs = r.w * 0.22f;
 		UI_Circle(r.x + r.w - cs * 0.8f, r.y + cs * 0.8f, cs * 0.55f, COL_ACCENT);
@@ -138,19 +122,20 @@ float Draw_Customization(float x0, float y0, float w)
 		bottom = y0 + WP(52) + 3 * WP(60);
 	}
 
-	// the filter (its dropdown last, over the grid), the way to the Shop
+	// what this kind is, the way to the Shop for more
+	{
+		qwl_text_t h = THead(WP(24), COL_WHITE);
+		h.track = 0.02f;
+		UI_TextBox(Rect(gx, y, gw, WP(42)), h, HA_LEFT, VA_MIDDLE, cu_kind_names[cu_kind]);
+	}
 	UI_Button(HIT_CUSHOP, Rect(gx + gw - WP(220), y, WP(220), WP(42)), BTN_MUTED, "GET MORE IN THE SHOP", 0);
 	y += WP(42) + WP(18);
 
-	// the groups: a band with its name and count, then its tiles, owned first
+	// the groups: a band with its name and how many, then its tiles
 	for (g = 0; g < cu_group_n[cu_kind]; g++) {
 		const qwl_cu_group_t *grp = &cu_groups[cu_kind][g];
-		int pass, count = 0, owned = 0, col = 0;
-		for (i = 0; i < QWL_CATALOG_COUNT; i++) {
-			if (!CuShown(&qwl_catalog[i]) || !CuInGroup(&qwl_catalog[i], grp)) continue;
-			count++;
-			owned += QWL_API_Owns(qwl_catalog[i].id);
-		}
+		int count = 0, col = 0;
+		for (i = 0; i < QWL_CATALOG_COUNT; i++) count += CuShown(&qwl_catalog[i]) && CuInGroup(&qwl_catalog[i], grp);
 		if (!count) continue;
 		{
 			qwl_rect_t band = Rect(gx, y, gw, WP(38));
@@ -158,19 +143,17 @@ float Draw_Customization(float x0, float y0, float w)
 			t.track = 0.25f;
 			UI_Card(band, COL_ROW_TOP);
 			UI_TextBox(Rect(band.x + WP(16), band.y, band.w, band.h), t, HA_LEFT, VA_MIDDLE, grp->label);
-			UI_TextBox(Rect(band.x, band.y, band.w - WP(16), band.h), c, HA_RIGHT, VA_MIDDLE, va("%d / %d OWNED", owned, count));
+			UI_TextBox(Rect(band.x, band.y, band.w - WP(16), band.h), c, HA_RIGHT, VA_MIDDLE, count == 1 ? "1 ITEM" : va("%d ITEMS", count));
 			y += band.h + WP(10);
 		}
-		for (pass = 0; pass < 2; pass++) {   // what you own, then the rest
-			for (i = 0; i < QWL_CATALOG_COUNT; i++) {
-				const qwl_item_t *it = &qwl_catalog[i];
-				qwl_rect_t r;
-				if (!CuShown(it) || !CuInGroup(it, grp) || QWL_API_Owns(it->id) != (pass == 0)) continue;
-				r = Rect(gx + col * (tw + tgap), y, tw, th);
-				if (r.y + r.h >= BAR_H && r.y <= PAGE_BOTTOM) Draw_CuTile(r, i, slot < CU_TILES ? slot++ : -1, CuIn(n));
-				n++;
-				if (++col == cols) { col = 0; y += th + tgap; }
-			}
+		for (i = 0; i < QWL_CATALOG_COUNT; i++) {
+			const qwl_item_t *it = &qwl_catalog[i];
+			qwl_rect_t r;
+			if (!CuShown(it) || !CuInGroup(it, grp)) continue;
+			r = Rect(gx + col * (tw + tgap), y, tw, th);
+			if (r.y + r.h >= BAR_H && r.y <= PAGE_BOTTOM) Draw_CuTile(r, i, slot < CU_TILES ? slot++ : -1, CuIn(n));
+			n++;
+			if (++col == cols) { col = 0; y += th + tgap; }
 		}
 		if (col) y += th + tgap;
 		y += WP(16);
@@ -179,19 +162,10 @@ float Draw_Customization(float x0, float y0, float w)
 		qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 		t.track = 0.25f;
 		UI_Card(Rect(gx, y, gw, WP(90)), COL_ROW);
-		UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, cu_filter == 1 ? "NONE OF THESE YET  -  THE SHOP HAS THEM" : "NOTHING HERE");
+		UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, "NONE OF THESE YET  -  THE SHOP HAS THEM");
 		y += WP(90);
 	}
 	bottom = max(bottom, y + WP(90));   // and air for the bar along the foot
-	// the filter's dropdown last: open, it lies over the tiles
-	{
-		float e = TabIn(0, 0, 0.5f), old = PushAlpha(e);
-		qwl_text_t f = TLabel(WP(11), COL_FG_DIM);
-		f.track = 0.25f;
-		UI_TextBox(Rect(gx, y0, 0, WP(42)), f, HA_LEFT, VA_MIDDLE, "FILTER");
-		UI_Dropdown(Rect(gx + WP(76), y0, WP(220), WP(42)), HIT_CUFILTER, cu_filters, 3, cu_filter, cu_filter_open);
-		PopAlpha(old);
-	}
 	return bottom;
 }
 
@@ -212,18 +186,14 @@ void Draw_CustomizationBar(void)
 		UI_TextBox(Rect(0, bar.y + WP(18) + UI_CapHeight(nm) + WP(10), b.x - WP(28), 0), k, HA_RIGHT, VA_TOP,
 		           st == QWL_ACT_OK || st == QWL_ACT_FAILED ? msg : UI_Upper(it->tier));
 	}
-	if (QWL_API_Owns(it->id)) {
+	{
 		qbool worn = Item_Equipped(it);
 		UI_Button(HIT_CUEQUIP, b, worn ? BTN_MUTED : BTN_PRIMARY, st == QWL_ACT_BUSY ? "ONE MOMENT..." : worn ? "EQUIPPED" : "EQUIP", worn ? 0 : 0.2f);
 	}
-	else UI_Button(HIT_CUSHOP, b, BTN_PRIMARY, va("%s RUNES", FmtThousands(it->price)), 0.2f);
-	UI_Button(HIT_CUSHOP, Rect(b.x + b.w + WP(20), b.y, WP(160), b.h), BTN_MUTED, "IN THE SHOP", 0);
 }
 
 qbool Customization_Click(int id)
 {
-	qbool was = cu_filter_open;
-	cu_filter_open = false;   // any click closes it (its box toggles it, below)
 	if (id >= HIT_CUKIND0 && id <= HIT_CUKIND2) {
 		if (cu_kind != id - HIT_CUKIND0) { cu_kind = id - HIT_CUKIND0; cu_sel = -1; cu_t0 = curtime; QWL_API_ActionClear(); }
 		UI_Sound(QWL_SND_TICK);
@@ -234,12 +204,6 @@ qbool Customization_Click(int id)
 		QWL_API_ActionClear();
 		UI_Sound(QWL_SND_TICK);
 	}
-	else if (id == HIT_CUFILTER) { cu_filter_open = !was; UI_Sound(QWL_SND_TICK); }
-	else if (id > HIT_CUFILTER && id < HIT_CUFILTER_LAST) {
-		if (cu_filter != id - HIT_CUFILTER - 1) { cu_filter = id - HIT_CUFILTER - 1; cu_t0 = curtime; }
-		UI_Sound(QWL_SND_TICK);
-	}
-	else if (id == HIT_CUFILTER_LAST) { /* outside it: closed above */ }
 	else if (id == HIT_CUEQUIP) {
 		const qwl_item_t *it = Customization_Preview();
 		if (!it || !QWL_API_Owns(it->id) || Item_Equipped(it) || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
@@ -251,16 +215,7 @@ qbool Customization_Click(int id)
 	return true;
 }
 
-// ESC closes an open filter first.
-qbool Customization_Key(int key)
-{
-	if (key != K_ESCAPE || !cu_filter_open) return false;
-	cu_filter_open = false;
-	return true;
-}
-
 void Customization_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, cu_kind);
-	PERSIST(p, cu_filter);
 }

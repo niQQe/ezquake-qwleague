@@ -364,7 +364,6 @@ void  Draw_CustomizationBar(void);                      // the bar along the foo
 const qwl_item_t *Customization_Preview(void);          // the item picked, tried on in the header
 void  Customization_Enter(void);
 qbool Customization_Click(int id);
-qbool Customization_Key(int key);
 void  Customization_Persist(qwl_persist_t *p);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
 qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
