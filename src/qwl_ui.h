@@ -59,6 +59,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 // several alphas, colours for the rest.
 #define QWL_HEX_SHADE     0x040406   // the darkest: a modal's backdrop, a key cap's side
 #define QWL_HEX_BAND      0x0b0b0e   // the dark band behind a header or the footer
+#define QWL_HEX_NAVBAR    0x202028   // the top bar's band and the sub-bar (flat; topbar-* art matches it)
 #define QWL_HEX_HOLE      0x0a0a0c   // a well behind a portrait or a card
 #define QWL_HEX_SCRIM     0x06060a   // laid over art to set text on it
 #define QWL_HEX_KIT_NONE  0x8a8a8a   // QW colour 16 (no colour) as a side's light
@@ -81,6 +82,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
 #define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
 #define COL_BAND          QWL_RGB(QWL_HEX_BAND, 255)
+#define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
 // Spacing scale (canvas units) — the web's 4px rhythm.

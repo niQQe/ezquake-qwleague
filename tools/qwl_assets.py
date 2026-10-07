@@ -889,24 +889,17 @@ def hex_cell(size=(128, 128)):
 # Draw_TopBar in src/menu_qwleague.c: band 52 tall, slant 11 over the band,
 # PLAY tab 250 wide at the top, 220 at the bottom, 72 tall.
 TB_H, TB_SLANT, TB_CAP, TB_HOME_W = 64, 23, 42, 68   # slant matches the PLAY tab's sides (26 over 72)
-TB_BAND = [(0, (30, 30, 38)), (1, (17, 17, 22))]
+TB_BAND = [(0, (32, 32, 40)), (1, (32, 32, 40))]   # flat, no gradient (QWL_HEX_NAVBAR in qwl_ui.h)
 
 def topbar_band():
     return vgrad(16, px(TB_H), TB_BAND)
 
 def topbar_cap_left():
-    """Right end of the left wing: band fill up to a '\\' slant, with a faint
-    rim and sheen along the slant."""
+    """Right end of the left wing: band fill up to a '\\' slant, a faint rim
+    along the slant (flat: no sheen)."""
     W, H, s = px(TB_CAP), px(TB_H), px(TB_SLANT)
     im = vgrad(W, H, TB_BAND)
     m = poly_mask((W, H), [(0, 0), (W - s, 0), (W, H), (0, H)])
-    sheen = Image.new('RGBA', (W, H)); sp = sheen.load()
-    for y in range(H):
-        edge = (W - s) + s * y / H
-        for x in range(W):
-            d = edge - x
-            sp[x, y] = (255, 96, 48, int(90 * max(0.0, 1 - d / px(16)) ** 1.6)) if d >= 0 else (0, 0, 0, 0)
-    im = Image.alpha_composite(im, sheen)
     hl = Image.new('RGBA', (W, H))
     ImageDraw.Draw(hl).line([(W - s, 0), (W, H)], fill=(255, 150, 100, 110), width=max(1, int(SCALE)))
     im = Image.alpha_composite(im, hl)

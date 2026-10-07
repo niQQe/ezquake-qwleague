@@ -210,7 +210,7 @@ void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, c
 {
 	float rad = bar.h * 0.14f;
 	if (bar.w < 1) return;
-	Fill_Ends(bar, rad, rad, COL_SURFACE, 1.0f);
+	Fill_Ends(bar, rad, rad, COL_NAVBAR, 1.0f);   // the top bar's own colour
 	UI_ClipBegin(bar);
 	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad);
 	UI_ClipEnd();
