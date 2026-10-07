@@ -107,7 +107,7 @@ static float Draw_NameLine(float x, float y, qwl_text_t t, const char *name, con
 // stand taller, edged in their place's colour, with the player's own profile
 // card (cover, framed portrait) where the others have the avatar.
 #define LR_H      60                    // a row
-#define LR_TOP_H  120                   // ...one of the top three
+#define LR_TOP_H  100                   // ...one of the top three
 #define LR_CARD_H (LR_TOP_H - 14)       // ...its profile card (3:4)
 #define LR_GAP    6
 #define LR_RANK_W(big) ((big) ? 80.0f : 60.0f)
@@ -149,7 +149,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	if (me) UI_Outline(row, 1, COL_ACCENT);
 	if (big || me || hot) UI_Fill(Rect(row.x, row.y, 3, row.h), big && !me ? place : COL_ACCENT);
 
-	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 42 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
+	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 36 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
 	if (big) {   // their profile card: the cover, the framed portrait
 		qwl_card_t card;
 		card.name = ""; card.avatar = p->avatar; card.cover = p->cover; card.frame = p->frame; card.online = false;
@@ -157,7 +157,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	}
 	else UI_Avatar(Rect(c.avatar, cy - av / 2, av, av), p->avatar, 1.0f);
 	{
-		qwl_text_t nm = TS(F_DISPLAY, big ? 24 : 17, 0.02f, COL_WHITE), tl = TLabel(big ? 9 : 8, QWL_RGB(tiers[ti].hex, 255));
+		qwl_text_t nm = TS(F_DISPLAY, big ? 21 : 17, 0.02f, COL_WHITE), tl = TLabel(big ? 9 : 8, QWL_RGB(tiers[ti].hex, 255));
 		float ts = big ? 17 : 14, gap = big ? 9 : 6, top = cy - (UI_CapHeight(nm) + gap + ts) / 2;
 		tl.track = 0.3f;
 		Draw_NameLine(c.name, top, nm, p->name, p->country, me);
@@ -178,7 +178,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	}
 	UI_TextBox(Rect(c.rate - 90, row.y, 90, row.h), TS(F_DISPLAY, 15, 0.02f, COL_FG), HA_RIGHT, VA_MIDDLE, va("%d%%", WinRate(p)));
 	{
-		qwl_text_t pv = THead(big ? 28 : 21, COL_WHITE), pl = TLabel(8, COL_FG_DIM);
+		qwl_text_t pv = THead(big ? 25 : 21, COL_WHITE), pl = TLabel(8, COL_FG_DIM);
 		float top = cy - (UI_CapHeight(pv) + 8 + 9) / 2;
 		pl.track = 0.3f;
 		UI_TextBox(Rect(c.pts - 160, top, 160, 0), pv, HA_RIGHT, VA_TOP, FmtThousands(p->elo));
@@ -297,7 +297,7 @@ rows top to bottom.
 #define LADDER_TOP (SUBNAV_BOTTOM + 22)   // where the page starts, under the sub-bar
 static void Draw_Ladder(float dt)
 {
-	float m = max(48.0f, CW * 0.05f), top;
+	float w = WP(PROF_W), top;   // the list pages' shared width (Recent, Schedule, Clips), centred
 	qwl_rect_t page;
 	qwl_ladder_t L;
 	qwl_me_t me = QWL_API_Me();
@@ -310,7 +310,7 @@ static void Draw_Ladder(float dt)
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
 	}
 	UI_ScrollStep(&ladder_scroll, dt);
-	page = Rect(m, LADDER_TOP - ladder_scroll.pos, CW - 2 * m, 4000);
+	page = Rect((CW - w) / 2, LADDER_TOP - ladder_scroll.pos, w, 4000);
 	top = page.y;
 
 	// the context the title carried, and the statistics
