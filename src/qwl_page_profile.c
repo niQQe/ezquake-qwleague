@@ -1017,12 +1017,15 @@ static const char *ProfileWho(void)
 }
 // ---- the header, on every tab -----------------------------------------------
 //
-// After Overwatch's: the player's icon (their portrait in its frame) in a block
-// of its own; beside it a banner, the name and flag big, the tier and clans
-// under it, a rule, then their main mode's emblem and points; the cover they
-// wear as the banner's art at its right end, melting in.
+// Overwatch's layout, our own card: the player's profile card (their living
+// cover, their portrait in its frame) stands on the left, rising above a
+// banner the cover washes in its colours, the tier's light behind it; on the
+// banner, the name and flag big, the tier and clans under them, a rule, then
+// their main mode's emblem and points.
 
-#define PH_H WP(124)   // the header's height
+#define PH_H    WP(240)   // the header's height: the card's
+#define PH_LIFT WP(92)    // ...how far it rises above the banner
+#define PH_CARD WP(180)   // ...its width (3:4)
 
 // The mode they've played most: the header speaks for it.
 static int ProfileMainMode(const qwl_profile_t *P)
@@ -1037,26 +1040,36 @@ static int ProfileMainMode(const qwl_profile_t *P)
 
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
 {
-	qwl_rect_t ic = Rect(r.x, r.y, r.h, r.h), ban = Rect(r.x + r.h + WP(10), r.y, r.w - r.h - WP(10), r.h);
+	qwl_rect_t ban = Rect(r.x, r.y + PH_LIFT, r.w, r.h - PH_LIFT), card = Rect(r.x + WP(28), r.y, PH_CARD, PH_CARD * 4 / 3);
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
 	const qwl_pmode_t *pm = &P->modes[mm];
-	float x, p = ic.h * 0.58f;   // the portrait, as big as its frame (p / 0.6) lets it be in the block
+	color_t tier = QWL_RGB(tiers[ti].hex, 255);
+	float x, old;
 
-	UI_Card(ic, COL_ROW);
-	UI_Portrait(RCentered(ic, p, p), wear->avatar, wear->frame, QWL_RGB(tiers[ti].hex, 255), 0);
-
+	// the banner, washed in the cover's colours (a band of it across the whole width, faint)
 	UI_Card(ban, COL_ROW);
-	{   // the cover they wear, at the banner's right end
-		qwl_rect_t cv = Rect(ban.x + ban.w * 0.58f, ban.y, ban.w * 0.42f, ban.h);
-		UI_PicRounded(cv, va("covers/%s", wear->cover[0] ? wear->cover : "cover-2"), 0.75f, QWL_RADIUS_SOFT, 0.9f);
-		UI_PicTint(Rect(cv.x, cv.y, cv.w * 0.7f, cv.h), "hwash", COL_ROW, 1.0f);
+	old = PushAlpha(0.55f);
+	UI_PicRounded(ban, va("covers/%s", wear->cover[0] ? wear->cover : "cover-2"), 0.75f, QWL_RADIUS_SOFT, 1.0f);
+	PopAlpha(old);
+	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.7f, ban.h), "hwash", COL_ROW, 0.7f);    // calmer where the words are
+
+	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner)
+	UI_PicTint(RInset(card, -card.w * 0.6f), "glow-white", tier, 0.4f);
+	UI_Drop(card, 22, 1.0f);
+	{
+		qwl_card_t c = *wear;
+		c.name = "";
+		UI_ProfileCard(card, &c);
 	}
+
+	x = card.x + card.w + WP(40);
+	ban = Rect(x, ban.y, ban.x + ban.w - x, ban.h);   // the words' room: the banner past the card
 	{   // the name and flag; the tier and clans under them
-		qwl_text_t nm = THead(WP(46), COL_WHITE), tl = TLabel(WP(11), QWL_RGB(tiers[ti].hex, 255)), cn = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
-		float ny = ban.y + WP(28), nw, sw, sy;
+		qwl_text_t nm = THead(WP(46), COL_WHITE), tl = TLabel(WP(11), tier), cn = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
+		float ny = ban.y + (ban.h - (UI_CapHeight(nm) + WP(18) + WP(14))) / 2, nw, sw, sy;
 		char clans[64] = "";
 		nm.track = 0.01f; tl.track = 0.25f;
-		x = ban.x + WP(32);
+		x = ban.x;
 		nw = UI_TextAt(x, ny, nm, P->username);
 		nw += WP(14) + Draw_Flag(x + nw + WP(14), ny + UI_CapHeight(nm) / 2, P->country);
 		sy = ny + UI_CapHeight(nm) + WP(18);
