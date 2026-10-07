@@ -114,7 +114,7 @@ typedef struct qwl_persist_s qwl_persist_t;
 // the top bar (Overwatch's), in the same place for every page, and hands a
 // pick back. The page lays its content out from SUBNAV_BOTTOM.
 typedef struct {
-	const char *const *labels;
+	const char *(*label)(int i);                // tab i's label, asked for as it's drawn
 	int   count;                                // up to 16
 	int  (*selected)(void);
 	void (*pick)(int i);                        // a tab was picked (the page sounds it)

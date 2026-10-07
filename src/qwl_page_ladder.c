@@ -16,7 +16,6 @@ enum {
 static int    ladder_mode = 0;          // index into qwl_mock_modes
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
 static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
-static const char *ladder_mode_labels[QWL_MODES];   // the sub-bar's: the mode table's, taken on first draw
 static char   lrow_names[24][40];       // who the row regions point at
 static char   lpod_names[3][40];
 
@@ -309,9 +308,6 @@ static void Draw_Ladder(float dt)
 	int i, me_i = -1;
 	float e, old;
 
-	if (!ladder_mode_labels[0]) {
-		for (i = 0; i < QWL_MODES; i++) ladder_mode_labels[i] = qwl_mock_modes[i].label;
-	}
 	QWL_API_Ladder(mode->id, &L);
 	for (i = 0; i < L.count; i++) {
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
@@ -435,7 +431,12 @@ static int Ladder_ModeNow(void)
 	return ladder_mode;
 }
 
-static const qwl_subnav_t ladder_subnav = { ladder_mode_labels, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
+static const char *Ladder_ModeLabel(int i)
+{
+	return qwl_mock_modes[i].label;
+}
+
+static const qwl_subnav_t ladder_subnav = { Ladder_ModeLabel, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
 
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
                                  .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist,

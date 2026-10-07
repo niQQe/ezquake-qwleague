@@ -252,8 +252,12 @@ void Draw_TopBar(void)
 // bar, its left with the first nav cell's, the same for every page.
 void Draw_SubNav(const qwl_subnav_t *sn)
 {
+	const char *labels[16];
+	int i, n;
 	if (!sn || sn->count <= 0) return;
-	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, 0, SUBNAV_H), 17, 26, sn->labels, min(sn->count, 16), sn->selected(), HIT_SUBNAV0);
+	n = min(sn->count, 16);
+	for (i = 0; i < n; i++) labels[i] = sn->label(i);
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, 0, SUBNAV_H), 17, 26, labels, n, sn->selected(), HIT_SUBNAV0);
 }
 
 void Draw_FooterHints(void)

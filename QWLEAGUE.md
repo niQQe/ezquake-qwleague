@@ -80,7 +80,7 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `command(name)` | a console command (args in `Cmd_Argv`); true = it was this page's |
 | `mouse(ms)` | raw pointer events (settings' slider drag) |
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
-| `subnav` | not a function: its own tabs, declared (`qwl_subnav_t`: labels, count, `selected()`, `pick(i)`) |
+| `subnav` | not a function: its own tabs, declared (`qwl_subnav_t`: `label(i)`, count, `selected()`, `pick(i)`) |
 
 Navigation chrome is the shell's, never a page's. The top bar is drawn by
 `qwl_menu_shell.c`; so is a page's own tab bar — the sub-bar under the top
