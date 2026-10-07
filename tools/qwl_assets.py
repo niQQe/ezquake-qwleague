@@ -392,6 +392,13 @@ def trend_fill(rgb, peak=0.32):
         for x in range(w): pp[x, y] = rgb + (a,)
     return im
 
+def caret_down():
+    """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
+    twice as wide as tall. White, for tinting."""
+    W, H = 96, 48
+    return _white(_ss_mask((W, H), lambda d, k: d.polygon([(x * k, y * k) for x, y in
+                  [(0, 0), (W / 2, H * 0.6), (W, 0), (W, H * 0.4), (W / 2, H), (0, H * 0.4)]], fill=255)))
+
 def chevron_down():
     S = 64 * SS; im = Image.new('L', (S, S)); d = ImageDraw.Draw(im)
     d.line([(S * 0.22, S * 0.38), (S * 0.5, S * 0.66), (S * 0.78, S * 0.38)], fill=255, width=int(S * 0.11), joint='curve')
@@ -1758,6 +1765,8 @@ def manifest(st):
     m['trend-fill-win'] = lambda: trend_fill((52, 217, 119))
     m['trend-fill-loss'] = lambda: trend_fill((255, 48, 80))
     m['icon-chevron-down'] = chevron_down
+    m['icon-caret-down'] = caret_down
+    m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
     m['avatar-ring'] = lambda: avatar_ring((58, 60, 70))
     m['avatar-ring-white'] = lambda: avatar_ring((255, 255, 255))   # for UI_Portrait to tint any colour
     for name, rgb in (('gold', (245, 180, 0)), ('silver', (212, 216, 222)), ('bronze', (208, 138, 82))):

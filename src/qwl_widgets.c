@@ -248,40 +248,50 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
-// dropdown: one choice of a few (Overwatch's shape: a box, the choice in caps,
-// a chevron; open, its options listed under it) in our dark tones
+// dropdown: one choice of a few, after Overwatch's (Skarmbild 2026-10-07
+// 163949) in our dark tones: a box, the choice in bold caps and a solid
+// chevron, growing a little under the pointer; open, a panel under it with
+// the options, the one picked (or under the pointer) a light pill
 
-// The box at `box` (id), and while `open` its options under it (id + 1 + i),
-// the chosen one marked, and the rest of the screen a backdrop (id + 1 + n)
-// so a click outside reaches the page to close it. Draw it after what it may
-// open over: the last region takes the pointer. The page keeps whether it's
-// open, toggles it on the box, takes an option and closes it, and closes it
-// on the backdrop or ESC.
+#define DROP_GROW 0.04f   // under the pointer, this much bigger (quickly: UI_HoverKQuick)
+
+// The box at `box` (id), and while `open` its options under it (id + 1 + i)
+// and the rest of the screen a backdrop (id + 1 + n), so a click outside
+// reaches the page to close it. Draw it after what it may open over: the
+// last region takes the pointer. The page keeps whether it's open, toggles it
+// on the box, takes an option and closes it, and closes it on the backdrop
+// or ESC.
 void UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open)
 {
-	qwl_text_t t = TLabel(box.h * 0.3f, COL_WHITE);
-	float k = UI_HoverK(id);
-	int i;
-	t.track = 0.15f;
+	float k = UI_HoverKQuick(id), s = 1 + DROP_GROW * k, h = box.h * s, w = box.w * s, rad = QWL_RADIUS_SOFT;
+	qwl_rect_t b = Rect(box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+	qwl_text_t t = THead(h * 0.46f, COL_WHITE);   // its caps a third of the box, as Overwatch's
+	int i, lit = -1;
+	t.track = 0.02f;
 	if (open) UI_Backdrop(id + 1 + n, Rect(0, 0, CW, CH));
-	UI_Fill(box, k > 0.5f || open ? COL_DROP_HOT : COL_DROP);
-	UI_Outline(box, 1, open ? COL_ACCENT : COL_DROP_EDGE);
-	UI_TextBox(Rect(box.x + box.h * 0.4f, box.y, box.w, box.h), t, HA_LEFT, VA_MIDDLE, sel >= 0 && sel < n ? labels[sel] : "");
-	UI_PicTint(Rect(box.x + box.w - box.h * 0.7f, box.y + box.h * 0.36f, box.h * 0.28f, box.h * 0.28f),
-	           open ? "icon-chevron-up" : "icon-chevron-down", COL_FG_2, 1.0f);
+	UI_NineSliceTint(b, rad, "rr-white", k > 0.5f || open ? COL_DROP_HOT : COL_DROP, 1.0f);
+	UI_TextBox(Rect(b.x + h * 0.42f, b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, sel >= 0 && sel < n ? labels[sel] : "");
+	UI_PicTint(Rect(b.x + b.w - h * 0.42f - h * 0.44f, b.y + h * 0.39f, h * 0.44f, h * 0.22f),
+	           open ? "icon-caret-up" : "icon-caret-down", COL_WHITE, 1.0f);
 	UI_Region(id, box);
 	if (!open) return;
-	UI_Drop(Rect(box.x, box.y + box.h, box.w, box.h * n), 18, 0.9f);
-	for (i = 0; i < n; i++) {
-		qwl_rect_t o = Rect(box.x, box.y + box.h * (i + 1), box.w, box.h);
-		qbool hot = UI_Hover() == id + 1 + i;
-		UI_Fill(o, hot ? COL_ACCENT : COL_DROP_HOT);
-		if (i == sel && !hot) UI_Fill(Rect(o.x, o.y, 3, o.h), COL_ACCENT);
-		t.color = hot || i == sel ? COL_WHITE : COL_FG_2;
-		UI_TextBox(Rect(o.x + box.h * 0.4f, o.y, o.w, o.h), t, HA_LEFT, VA_MIDDLE, labels[i]);
-		UI_Region(id + 1 + i, o);
+	{
+		float pad = box.h * 0.14f;
+		qwl_rect_t p = Rect(box.x, box.y + box.h + box.h * 0.14f, box.w, 2 * pad + n * box.h);
+		for (i = 0; i < n; i++) if (UI_Hover() == id + 1 + i) lit = i;
+		if (lit < 0) lit = sel;   // nothing under the pointer: the one picked
+		UI_Drop(p, 18, 0.9f);
+		UI_NineSliceTint(p, rad, "rr-white", COL_DROP_MENU, 1.0f);
+		t = THead(box.h * 0.46f, COL_WHITE);
+		t.track = 0.02f;
+		for (i = 0; i < n; i++) {
+			qwl_rect_t o = Rect(p.x + pad, p.y + pad + i * box.h, p.w - 2 * pad, box.h);
+			if (i == lit) UI_NineSliceTint(o, rad, "rr-white", COL_DROP_PILL, 1.0f);
+			t.color = i == lit ? COL_DROP_INK : COL_WHITE;
+			UI_TextBox(Rect(o.x + box.h * 0.28f, o.y, o.w, o.h), t, HA_LEFT, VA_MIDDLE, labels[i]);
+			UI_Region(id + 1 + i, o);
+		}
 	}
-	UI_Outline(Rect(box.x, box.y + box.h, box.w, box.h * n), 1, COL_DROP_EDGE);
 }
 
 // ---------------------------------------------------------------------------

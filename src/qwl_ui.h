@@ -87,10 +87,14 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ROW_HOT       QWL_RGB(0x262833, 255)
 #define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // one of the top three
 #define COL_ROW_ME        QWL_RGB(0x321817, 255)   // yours
-// a dropdown (UI_Dropdown): a dark box over the ground, its list a tone lighter
-#define COL_DROP          QWL_RGB(0x24252f, 255)
-#define COL_DROP_HOT      QWL_RGB(0x30313d, 255)
-#define COL_DROP_EDGE     QWL_RGB(0x3a3b48, 255)
+#define QWL_RADIUS_SOFT   4.0f   // a card's corner (rows, dropdowns): soft, barely rounded
+// a dropdown (UI_Dropdown): a dark box, its list a darker panel, the one
+// picked or under the pointer a light pill with dark caps (Overwatch's)
+#define COL_DROP          QWL_RGB(0x272833, 255)
+#define COL_DROP_HOT      QWL_RGB(0x31323f, 255)
+#define COL_DROP_MENU     QWL_RGB(0x18191f, 255)
+#define COL_DROP_PILL     QWL_RGB(0xe9e9ef, 255)
+#define COL_DROP_INK      QWL_RGB(0x14151b, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
@@ -168,7 +172,6 @@ void UI_ClipEnd(void);
 // primitives
 
 void  UI_Fill(qwl_rect_t r, color_t c);
-void  UI_Outline(qwl_rect_t r, float t, color_t c);                  // a square box's edge, t thick, inside r
 void  UI_HLine(float x, float y, float w, color_t c);
 void  UI_VLine(float x, float y, float h, color_t c);
 void  UI_Circle(float cx, float cy, float r, color_t c);
@@ -275,6 +278,7 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.
 void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
 float   UI_HoverK(int id);                                   // eased hover weight of a region
+float   UI_HoverKQuick(int id);                              // ...quicker (about 0.05 s)
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);

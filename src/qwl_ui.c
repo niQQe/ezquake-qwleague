@@ -357,15 +357,6 @@ void UI_Fill(qwl_rect_t r, color_t c)
 	FillPx(SX(r.x), SY(r.y), r.w * qwl_ui.s, r.h * qwl_ui.s, c);
 }
 
-// A square box's edge, `t` thick, inside r.
-void UI_Outline(qwl_rect_t r, float t, color_t c)
-{
-	UI_Fill(Rect(r.x, r.y, r.w, t), c);
-	UI_Fill(Rect(r.x, r.y + r.h - t, r.w, t), c);
-	UI_Fill(Rect(r.x, r.y + t, t, r.h - 2 * t), c);
-	UI_Fill(Rect(r.x + r.w - t, r.y + t, t, r.h - 2 * t), c);
-}
-
 void UI_HLine(float x, float y, float w, color_t c)
 {
 	FillPx(SX(x), SY(y), w * qwl_ui.s, max(1.0f, qwl_ui.s), c);
@@ -1230,9 +1221,9 @@ void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, f
 	UI_ClipEnd();
 }
 
-// An eased 0..1 weight for `key`, toward 1 while `on` (a small table of the
-// keys lately asked; one going unasked for a while starts again from 0).
-float UI_EaseK(int key, qbool on)
+// Eased 0..1 toward `on` for `key`, at `speed` (a small table of the keys
+// lately asked; one going unasked for a while starts again from 0).
+static float EaseKAt(int key, qbool on, float speed)
 {
 	static struct { int key; float k; double t; } slots[64];
 	int i, free_i = -1, old_i = 0;
@@ -1245,15 +1236,27 @@ float UI_EaseK(int key, qbool on)
 		i = free_i >= 0 ? free_i : old_i;
 		slots[i].key = key; slots[i].k = 0; slots[i].t = curtime;
 	}
-	slots[i].k = UI_Ease(slots[i].k, on ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), 16.0f);
+	slots[i].k = UI_Ease(slots[i].k, on ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), speed);
 	slots[i].t = curtime;
 	return slots[i].k;
+}
+
+// An eased 0..1 weight for `key`, toward 1 while `on`.
+float UI_EaseK(int key, qbool on)
+{
+	return EaseKAt(key, on, 16.0f);
 }
 
 // Eased 0..1 hover weight of region `id`.
 float UI_HoverK(int id)
 {
 	return UI_EaseK(id, qwl_ui.hover == id);
+}
+
+// ...quick: there in about 0.05 s (a control that grows under the pointer).
+float UI_HoverKQuick(int id)
+{
+	return EaseKAt(id, qwl_ui.hover == id, 60.0f);
 }
 
 // A round chevron button (dir -1 left, +1 right).
