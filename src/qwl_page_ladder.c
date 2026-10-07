@@ -7,7 +7,7 @@ QWLeague screen — LADDER: podium and table.
 enum {
 	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + 23,   // rows on screen (the last: yours, docked)
 	HIT_LSTATS, HIT_LPLAY,
-	HIT_LREGION, HIT_LREGION_OPT0, HIT_LREGION_OPT3 = HIT_LREGION_OPT0 + 3   // the region dropdown, its options
+	HIT_LREGION, HIT_LREGION_OPT0, HIT_LREGION_OPT3 = HIT_LREGION_OPT0 + 3, HIT_LREGION_OUT   // the region dropdown, its options, outside it
 };
 
 // ---------------------------------------------------------------------------
@@ -29,6 +29,7 @@ static const char *const ladder_regions[] = { "EUROPE", "NORTH AMERICA", "OCEANI
 
 static void Ladder_Restart(void)
 {
+	region_open = false;
 	ladder_t0 = curtime;
 	UI_ScrollReset(&ladder_scroll);
 }
@@ -328,30 +329,31 @@ static void Draw_Ladder(float dt)
 	// the season's header (Overwatch's): the season big, the ladder and how many on it; the
 	// region to pick; how long the season has left and how far in it is; the statistics
 	{
-		qwl_rect_t bar = RCutTop(&page, 58, 24), b;
-		qwl_text_t st = THead(34, COL_WHITE), sub = TLabel(9, COL_FG_DIM), ends = TLabel(9, COL_WHITE);
+		qwl_rect_t bar = RCutTop(&page, 72, 26), b;
+		qwl_text_t st = THead(46, COL_WHITE), sub = TLabel(10, COL_FG_DIM), ends = TLabel(10, COL_WHITE);
 		const char *title = S.number > 0 ? va("SEASON %d", S.number) : S.state == QWL_LADDER_READY ? "OFF SEASON" : "SEASON";
-		float tw, cx;
+		float cx, cy = bar.y + 14;   // the controls' row, level with the title
 		st.track = 0.02f; sub.track = 0.3f; ends.track = 0.3f;
 		e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-		tw = UI_TextAt(bar.x, bar.y + 2, st, title);
-		UI_TextAt(bar.x, bar.y + 2 + UI_CapHeight(st) + 10, sub, L.state == QWL_LADDER_LOADING ? "LOADING..."
+		UI_TextAt(bar.x, bar.y + 2, st, title);
+		UI_TextAt(bar.x, bar.y + 2 + UI_CapHeight(st) + 12, sub, L.state == QWL_LADDER_LOADING ? "LOADING..."
 		          : va("%s LADDER  -  %d RANKED", UI_Upper(mode->label), L.total));
-		region_box = Rect(bar.x + max(tw, UI_TextWidth(sub, "4ON4 TEAM LADDER  -  000 RANKED")) + 32, bar.y + 4, 200, 36);
-		b = Rect(bar.x + bar.w - 150, bar.y + 4, 150, 36);
+		// on the right, right to left: the statistics, the region, the season's clock
+		b = Rect(bar.x + bar.w - 150, cy, 150, 40);
 		UI_Button(HIT_LSTATS, b, BTN_MUTED, "STATISTICS", 0);
-		cx = b.x - 28;   // the season's clock, right-aligned before it
+		region_box = Rect(b.x - 12 - 210, cy, 210, 40);
+		cx = region_box.x - 32;
 		if (S.ends_at > 0) {
 			double now = (double)time(NULL), left = S.ends_at - now;
 			float done = (float)bound(0.0, (now - S.starts_at) / (S.ends_at - S.starts_at), 1.0);
 			int days = (int)ceil(left / 86400.0), hours = (int)ceil(left / 3600.0);
 			const char *ends_in = left <= 0 ? "ENDING NOW" : hours <= 48 ? va("ENDS IN %d HOUR%s", hours, hours == 1 ? "" : "S")
 			                                                      : va("ENDS IN %d DAYS", days);
-			UI_TextBox(Rect(cx - 220, bar.y + 6, 220, 0), ends, HA_RIGHT, VA_TOP, ends_in);
-			UI_Fill(Rect(cx - 220, bar.y + 26, 220, 4), COL_SURFACE_3);
-			UI_Fill(Rect(cx - 220, bar.y + 26, 220 * done, 4), COL_ACCENT);
+			UI_TextBox(Rect(cx - 220, cy + 6, 220, 0), ends, HA_RIGHT, VA_TOP, ends_in);
+			UI_Fill(Rect(cx - 220, cy + 28, 220, 4), COL_SURFACE_3);
+			UI_Fill(Rect(cx - 220, cy + 28, 220 * done, 4), COL_ACCENT);
 		}
-		else if (S.number > 0) UI_TextBox(Rect(cx - 220, bar.y + 4, 220, 36), ends, HA_RIGHT, VA_MIDDLE, "IN PROGRESS");
+		else if (S.number > 0) UI_TextBox(Rect(cx - 220, cy, 220, 40), ends, HA_RIGHT, VA_MIDDLE, "IN PROGRESS");
 		PopAlpha(old);
 	}
 
@@ -390,6 +392,7 @@ static qbool Ladder_Click(int id)
 		}
 		UI_Sound(QWL_SND_TICK);
 	}
+	else if (id == HIT_LREGION_OUT) { /* outside it: closed above */ }
 	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
 	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LPLAY) Page_Go(TAB_PLAY);

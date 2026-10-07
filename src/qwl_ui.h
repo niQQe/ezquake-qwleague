@@ -87,9 +87,10 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ROW_HOT       QWL_RGB(0x262833, 255)
 #define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // one of the top three
 #define COL_ROW_ME        QWL_RGB(0x321817, 255)   // yours
-// a dropdown (UI_Dropdown): light, its text dark
-#define COL_DROP          QWL_RGB(0xe4e4ea, 255)
-#define COL_DROP_TEXT     QWL_RGB(0x16161c, 255)
+// a dropdown (UI_Dropdown): a dark box over the ground, its list a tone lighter
+#define COL_DROP          QWL_RGB(0x24252f, 255)
+#define COL_DROP_HOT      QWL_RGB(0x30313d, 255)
+#define COL_DROP_EDGE     QWL_RGB(0x3a3b48, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
@@ -308,7 +309,7 @@ float UI_Chips(float x, float y, float h, float px, const char *const *labels, i
                unsigned inert, qwl_glide_t *g, float dt);
 
 // Back to where a detail view was opened from ("ALL TOURNAMENTS"): returns its width.
-void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i
+void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i, id + 1 + n (outside)
 float   UI_BackLink(int id, float x, float y, float h, const char *label);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);

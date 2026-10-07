@@ -248,35 +248,40 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
-// dropdown: one choice of a few (Overwatch's: a light box, the choice in dark
-// caps, a chevron; open, its options listed under it)
+// dropdown: one choice of a few (Overwatch's shape: a box, the choice in caps,
+// a chevron; open, its options listed under it) in our dark tones
 
 // The box at `box` (id), and while `open` its options under it (id + 1 + i),
-// the chosen one marked. Draw it after what it may open over: the last region
-// takes the pointer. The page keeps whether it's open, toggles it on the box,
-// takes an option and closes it, and closes it on any other click or ESC.
+// the chosen one marked, and the rest of the screen a backdrop (id + 1 + n)
+// so a click outside reaches the page to close it. Draw it after what it may
+// open over: the last region takes the pointer. The page keeps whether it's
+// open, toggles it on the box, takes an option and closes it, and closes it
+// on the backdrop or ESC.
 void UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open)
 {
-	qwl_text_t t = TLabel(box.h * 0.32f, COL_DROP_TEXT);
+	qwl_text_t t = TLabel(box.h * 0.3f, COL_WHITE);
 	float k = UI_HoverK(id);
 	int i;
-	t.track = 0.12f;
-	UI_Fill(box, k > 0.5f || open ? COL_WHITE : COL_DROP);
+	t.track = 0.15f;
+	if (open) UI_Backdrop(id + 1 + n, Rect(0, 0, CW, CH));
+	UI_Fill(box, k > 0.5f || open ? COL_DROP_HOT : COL_DROP);
+	UI_Outline(box, 1, open ? COL_ACCENT : COL_DROP_EDGE);
 	UI_TextBox(Rect(box.x + box.h * 0.4f, box.y, box.w, box.h), t, HA_LEFT, VA_MIDDLE, sel >= 0 && sel < n ? labels[sel] : "");
-	UI_PicTint(Rect(box.x + box.w - box.h * 0.75f, box.y + box.h * 0.36f, box.h * 0.28f, box.h * 0.28f),
-	           open ? "icon-chevron-up" : "icon-chevron-down", COL_DROP_TEXT, 1.0f);
+	UI_PicTint(Rect(box.x + box.w - box.h * 0.7f, box.y + box.h * 0.36f, box.h * 0.28f, box.h * 0.28f),
+	           open ? "icon-chevron-up" : "icon-chevron-down", COL_FG_2, 1.0f);
 	UI_Region(id, box);
 	if (!open) return;
 	UI_Drop(Rect(box.x, box.y + box.h, box.w, box.h * n), 18, 0.9f);
 	for (i = 0; i < n; i++) {
 		qwl_rect_t o = Rect(box.x, box.y + box.h * (i + 1), box.w, box.h);
 		qbool hot = UI_Hover() == id + 1 + i;
-		UI_Fill(o, hot ? COL_ACCENT : COL_DROP);
+		UI_Fill(o, hot ? COL_ACCENT : COL_DROP_HOT);
 		if (i == sel && !hot) UI_Fill(Rect(o.x, o.y, 3, o.h), COL_ACCENT);
-		t.color = hot ? COL_WHITE : COL_DROP_TEXT;
+		t.color = hot || i == sel ? COL_WHITE : COL_FG_2;
 		UI_TextBox(Rect(o.x + box.h * 0.4f, o.y, o.w, o.h), t, HA_LEFT, VA_MIDDLE, labels[i]);
 		UI_Region(id + 1 + i, o);
 	}
+	UI_Outline(Rect(box.x, box.y + box.h, box.w, box.h * n), 1, COL_DROP_EDGE);
 }
 
 // ---------------------------------------------------------------------------
