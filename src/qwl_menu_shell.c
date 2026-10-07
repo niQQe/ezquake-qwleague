@@ -166,7 +166,8 @@ static float Draw_Account(void)
 
 	UI_Fill(gear, QWL_RGB(0x000000, 70));
 	UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
-	UI_Pic(RCentered(gear, 22, 22), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
+	UI_Pic(RCentered(gear, 22, 22), "icon-gear", UI_Hover() == HIT_SETTINGS || tab == TAB_SETTINGS ? 1.0f : 0.75f);
+	if (UI_Hover() == HIT_SETTINGS || tab == TAB_SETTINGS) UI_Fill(Rect(gear.x, gear.y + gear.h - 3, gear.w, 3), COL_ACCENT);
 	UI_Region(HIT_SETTINGS, gear);
 
 	// the avatar: your profile (it has no place in the nav)

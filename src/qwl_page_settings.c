@@ -5,12 +5,11 @@ QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
 #include "qwl_menu.h"
 
 enum {
-	HIT_STAB0 = QWL_HITS_SETTINGS, HIT_STAB6 = HIT_STAB0 + 6,   // categories
-	HIT_SROW0, HIT_SROW_LAST = HIT_SROW0 + 47,                 // rows on screen
+	HIT_SROW0 = QWL_HITS_SETTINGS, HIT_SROW_LAST = HIT_SROW0 + 47,                 // rows on screen
 	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + 47,                 // their "previous" arrows
 	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + 47,                 // "next" arrows, switches, RUN
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + 47,           // slider tracks
-	HIT_SADV, HIT_SBACK, HIT_SRESET
+	HIT_SADV, HIT_SRESET
 };
 
 #define SET_TABS     7
@@ -21,7 +20,6 @@ static int      set_editing = -1;  // string row being typed into
 static CEditBox set_edit;
 static qwl_scroll_t set_scroll;
 static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
-static qwl_glide_t set_tab_glide;
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
 static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
 static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
@@ -142,9 +140,6 @@ static qbool QSet_Key(int key, wchar unichar)
 		return true;
 	}
 	switch (key) {
-		case K_ESCAPE:
-			Settings_Close();
-			return true;
 		case K_TAB:
 			Settings_Tab(set_tab + (keydown[K_SHIFT] ? -1 : 1));
 			return true;
@@ -357,7 +352,7 @@ static void Draw_Settings(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), e, old;
 	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - FOOT_H - 22);
-	qwl_rect_t head = RCutTop(&page, 52, 14), tabs = RCutTop(&page, 34, 18);
+	qwl_rect_t head = RCutTop(&page, 34, 22);
 	qwl_rect_t help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24), list = page;
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *focus = NULL;
@@ -369,18 +364,18 @@ static void Draw_Settings(float dt)
 		}
 	}
 
-	// header: title, show-advanced switch, back
+	// the category (its tabs are the top bar's), the show-advanced switch
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t k = TLabel(9, COL_ACCENT);
-		k.track = 0.45f;
-		UI_TextAt(head.x + 30 * (1 - e), head.y, k, "QWLEAGUE CLIENT");
-		UI_TextAt(head.x + 30 * (1 - e), head.y + 18, THead(36, COL_WHITE), "SETTINGS");
+		const char *name;
+		qwl_text_t t = THead(26, COL_WHITE);
+		t.track = 0.02f;
+		SetPage(set_tab, &name);
+		UI_TextBox(head, t, HA_LEFT, VA_MIDDLE, UI_Upper(name));
 	}
 	{
 		qbool adv = menu_advanced.integer != 0;
-		qwl_rect_t b = Rect(head.x + head.w - 120, head.y + 14, 120, 34);
-		qwl_rect_t sw = Rect(b.x + b.w - 188, b.y, 188, 34);   // the cog or ESC closes the page
+		qwl_rect_t sw = Rect(head.x + head.w - 188, head.y, 188, 34);
 		qwl_text_t t = TLabel(9, COL_FG_2);
 		t.track = 0.2f;
 		UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
@@ -388,15 +383,6 @@ static void Draw_Settings(float dt)
 		UI_NineSlice(Rect(sw.x + sw.w - 60, sw.y + 7, 48, 20), 10, adv ? "rr-accent" : "rr-button-dark-hot", 1.0f);
 		UI_Circle(adv ? sw.x + sw.w - 22 : sw.x + sw.w - 50, sw.y + 17, 7, COL_WHITE);
 		UI_Region(HIT_SADV, sw);
-	}
-	PopAlpha(old);
-
-	// category tabs with the gliding underline
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	{
-		const char *labels[SET_TABS];
-		for (i = 0; i < SET_TABS; i++) SetPage(i, &labels[i]);
-		UI_Tabs(tabs, 15, labels, SET_TABS, set_tab, HIT_STAB0, 0, &set_tab_glide, dt);
 	}
 	PopAlpha(old);
 
@@ -469,8 +455,7 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
-	if (id >= HIT_STAB0 && id <= HIT_STAB6) Settings_Tab(id - HIT_STAB0);
-	else if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
+	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
 		int idx = set_row_idx[id - HIT_SROW0];
 		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
 		if (p->settings[idx].type == stt_bind || p->settings[idx].type == stt_string) Settings_Activate(idx);
@@ -484,7 +469,6 @@ static qbool Settings_Click(int id)
 	}
 	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
 	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_SBACK) Settings_Close();
 	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); UI_Sound(QWL_SND_TICK); }
 	else return false;
 	return true;
@@ -505,4 +489,21 @@ static void Settings_Persist(qwl_persist_t *p)
 	PERSIST(p, set_return);
 }
 
-const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist };
+// Its categories, in the top bar: settings is a place stepped into, like a
+// profile; back (and ESC) returns to the page the cog was pressed on.
+static const char *Settings_TabLabel(int i)
+{
+	const char *name;
+	SetPage(i, &name);
+	return name;
+}
+
+static int Settings_TabNow(void)
+{
+	return set_tab;
+}
+
+static const qwl_navtabs_t settings_topnav = { Settings_TabLabel, SET_TABS, Settings_TabNow, Settings_Tab };
+
+const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
+                                   .topnav = &settings_topnav, .back = Settings_Close };
