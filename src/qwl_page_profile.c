@@ -1077,7 +1077,8 @@ static void Draw_ProfileFacts(qwl_rect_t r, const qwl_profile_t *P)
 
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
 {
-	qwl_rect_t ban = Rect(r.x, r.y + PH_LIFT, r.w, r.h - PH_LIFT), card = Rect(r.x + WP(28), r.y, PH_CARD, PH_CARD * 4 / 3);
+	qwl_rect_t card = Rect(r.x, r.y, PH_CARD, PH_CARD * 4 / 3);   // flush with the page's left edge
+	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, r.y + PH_LIFT, r.w - PH_CARD / 2, r.h - PH_LIFT);   // from behind the card's middle
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
 	const qwl_pmode_t *pm = &P->modes[mm];
 	color_t tier = QWL_RGB(tiers[ti].hex, 255);
@@ -1089,6 +1090,8 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	UI_PicRounded(ban, va("covers/%s", wear->cover[0] ? wear->cover : "cover-2"), 0.75f, QWL_RADIUS_SOFT, 1.0f);
 	PopAlpha(old);
 	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.7f, ban.h), "hwash", COL_ROW, 0.7f);    // calmer where the words are
+	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.45f, ban.h), "hwash", tier, 0.16f);     // the tier's colour, out from behind the card
+	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.6f, WP(2)), "hwash", tier, 0.95f);       // ...and along its top edge, fading
 
 	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner)
 	UI_PicTint(RInset(card, -card.w * 0.6f), "glow-white", tier, 0.4f);
@@ -1099,7 +1102,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		UI_ProfileCard(card, &c);
 	}
 
-	x = card.x + card.w + WP(40);
+	x = card.x + card.w + WP(36);
 	ban = Rect(x, ban.y, ban.x + ban.w - x, ban.h);   // the words' room: the banner past the card
 	{   // the name and flag; the tier and clans under them
 		qwl_text_t nm = THead(WP(46), COL_WHITE), tl = TLabel(WP(11), tier), cn = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
