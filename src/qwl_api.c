@@ -1129,6 +1129,7 @@ qbool QWL_API_Owns(const char *id)
 	qbool yes = false;
 	if (!id || !id[0]) return false;
 	if (!strncmp(id, "default-", 8)) return true;               // the free starters
+	Balance_Fetch(false);                                         // what's owned, fresh (the Shop isn't the only one asking)
 	SDL_LockMutex(mutex);
 	for (i = 0; i < shop_owned_n && !yes; i++) yes = !strcmp(shop_owned[i], id);
 	SDL_UnlockMutex(mutex);

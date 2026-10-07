@@ -147,6 +147,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_profile \"\" 4",                "qwl_profile_achievements" },
 	{ "qwl_profile \"\" 5",                "qwl_profile_relics" },
 	{ "qwl_profile \"\" 6",                "qwl_profile_clips" },
+	{ "qwl_profile \"\" 7",                "qwl_profile_custom" },
 	{ "qwl_tab clans",                     "qwl_clans" },
 	{ "qwl_clan 0",                        "qwl_clan" },
 	{ "qwl_tab clips",                     "qwl_clips" },

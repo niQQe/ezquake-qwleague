@@ -103,7 +103,7 @@ enum {
 	QWL_HITS_SHOP = 5000, QWL_HITS_PROFILE = 6000, QWL_HITS_CLIPS = 7000, QWL_HITS_MATCH = 8000,
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
-	QWL_HITS_NOTIFY = 16000
+	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000
 };
 
 // ---- pages
@@ -358,6 +358,17 @@ const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 color_t QwlrColor(float r);
+// ---- profile: CUSTOMIZATION (qwl_page_profile_custom.c), your own profile's tab
+float Draw_Customization(float x0, float y0, float w);   // returns its bottom
+void  Draw_CustomizationBar(void);                      // the bar along the foot, after the page
+const qwl_item_t *Customization_Preview(void);          // the item picked, tried on in the header
+void  Customization_Enter(void);
+qbool Customization_Click(int id);
+qbool Customization_Key(int key);
+void  Customization_Persist(qwl_persist_t *p);
+void  Item_Equip(const qwl_item_t *it);                                        // wear it
+qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
+void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
 void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint);
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);

@@ -12,6 +12,7 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 |---|---|
 | `src/menu_qwleague.c` / `.h` | The screen's core: entry points for the engine (`m_qwleague`), page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `src/qwl_page_*.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
+| `src/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
 | `src/qwl_menu_shell.c`, `src/qwl_menu_common.c`, `src/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
 | `src/qwl_ui.c` / `.h`, `src/qwl_widgets.c` | The UI framework and the shared widgets (below). |
 | `src/qwl_api.c` / `.h` | API client: sign-in (email + password, or Google / Discord via the browser loopback hand-off), the saved session, and every read the pages show. Requests run on a pool of four worker threads over one shared curl connection cache; the screen polls snapshots. |

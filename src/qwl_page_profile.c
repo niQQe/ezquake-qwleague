@@ -108,8 +108,10 @@ static void Draw_ActivityPanel(qwl_rect_t r, const qwl_profile_t *P)
 // (ladder, roster, an opponent, a clip's maker or POV): then that player's,
 // with BACK to wherever it was opened from.
 
-#define PROF_TABS    7
-static const char *prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS" };
+#define PROF_TABS    8                // the last (CUSTOMIZATION) on your own profile only
+#define PROF_CLIPS   6
+#define PROF_CUSTOM  7
+static const char *prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS", "CUSTOMIZATION" };
 char   prof_user[40];            // "" = the signed-in player
 static int    prof_tab = 0;
 static double prof_tab_t0 = -10;        // the tab's content enters from here
@@ -123,10 +125,11 @@ static char   prof_opp[QWL_PROFILE_MATCHES][40];   // single-opponent rows: who 
 
 static void Profile_Tab(int t)
 {
-	t = bound(0, t, PROF_TABS - 1);
+	t = bound(0, t, prof_user[0] ? PROF_CUSTOM - 1 : PROF_CUSTOM);   // CUSTOMIZATION is yours alone
 	prof_drop = 0;
 	if (t == prof_tab) return;
 	prof_tab = t;
+	if (t == PROF_CUSTOM) Customization_Enter();
 	prof_tab_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
 	UI_Sound(QWL_SND_TICK);
@@ -1050,7 +1053,7 @@ static int ProfileMainMode(const qwl_profile_t *P)
 	return best;
 }
 
-static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P)
+static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
 {
 	qwl_rect_t ic = Rect(r.x, r.y, r.h, r.h), ban = Rect(r.x + r.h + WP(10), r.y, r.w - r.h - WP(10), r.h);
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
@@ -1058,12 +1061,12 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P)
 	float x, p = ic.h * 0.58f;   // the portrait, as big as its frame (p / 0.6) lets it be in the block
 
 	UI_Card(ic, COL_ROW);
-	UI_Portrait(RCentered(ic, p, p), P->avatar, P->frame, QWL_RGB(tiers[ti].hex, 255), 0);
+	UI_Portrait(RCentered(ic, p, p), wear->avatar, wear->frame, QWL_RGB(tiers[ti].hex, 255), 0);
 
 	UI_Card(ban, COL_ROW);
 	{   // the cover they wear, at the banner's right end
 		qwl_rect_t cv = Rect(ban.x + ban.w * 0.58f, ban.y, ban.w * 0.42f, ban.h);
-		UI_PicRounded(cv, va("covers/%s", P->cover[0] ? P->cover : "cover-2"), 0.75f, QWL_RADIUS_SOFT, 0.9f);
+		UI_PicRounded(cv, va("covers/%s", wear->cover[0] ? wear->cover : "cover-2"), 0.75f, QWL_RADIUS_SOFT, 0.9f);
 		UI_PicTint(Rect(cv.x, cv.y, cv.w * 0.7f, cv.h), "hwash", COL_ROW, 1.0f);
 	}
 	{   // the name and flag; the tier and clans under them
@@ -1330,7 +1333,15 @@ static void Draw_Profile(float dt)
 	UI_ScrollStep(&prof_scroll, dt);
 	y0 = BAR_H + WP(30) - prof_scroll.pos;
 	e = HeaderIn(0, 0, 0.7f); old = PushAlpha(e);
-	Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_H), P);
+	{   // what they wear; on CUSTOMIZATION, the item picked tried on (the snapshot left as it is)
+		const qwl_item_t *it = own && prof_tab == PROF_CUSTOM ? Customization_Preview() : NULL;
+		qwl_card_t wear;
+		wear.name = P->username; wear.avatar = P->avatar; wear.cover = P->cover; wear.frame = P->frame; wear.online = P->online;
+		if (it && it->kind == QWL_KIND_AVATAR) wear.avatar = it->id;
+		else if (it && it->kind == QWL_KIND_COVER) wear.cover = it->id;
+		else if (it) wear.frame = it->id;
+		Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_H), P, &wear);
+	}
 	PopAlpha(old);
 
 	cy = y0 + PH_H + WP(40);
@@ -1353,8 +1364,11 @@ static void Draw_Profile(float dt)
 	case 5:
 		bottom = Draw_RelicsTab(x0, cy, w, who, P->username);
 		break;
-	default:
+	case PROF_CLIPS:
 		bottom = Draw_ClipsTab(x0, cy, w, who, dt);
+		break;
+	default:
+		bottom = own ? Draw_Customization(x0, cy, w) : cy;
 		break;
 	}
 
@@ -1367,6 +1381,7 @@ static void Draw_Profile(float dt)
 		t.track = 0.3f;
 		UI_TextBox(Rect(0, BAR_H + 10, x0 + w, 0), t, HA_RIGHT, VA_TOP, va("PROFILE UNAVAILABLE  -  %s", P->error));
 	}
+	if (own && prof_tab == PROF_CUSTOM) Draw_CustomizationBar();
 	// the overview's dropdowns last: open, they lie over the rest
 	if (prof_tab == 0) {
 		const char *ml[QWL_MODES];
@@ -1392,6 +1407,7 @@ static qbool Profile_Nav(void)
 static qbool Profile_Click(int id)
 {
 	int was = prof_drop;
+	if (prof_tab == PROF_CUSTOM && Customization_Click(id)) return true;
 	prof_drop = 0;   // any click closes an open dropdown (its box toggles it, below)
 	if (id >= HIT_POROW0 && id <= HIT_POROW6) Profile_Mode(id - HIT_POROW0);
 	else if (id == HIT_POMODE) { prof_drop = was == 1 ? 0 : 1; UI_Sound(QWL_SND_TICK); }
@@ -1419,6 +1435,7 @@ static qbool Profile_Click(int id)
 static qbool Profile_Key(int key, wchar unichar)
 {
 	if (key == K_ESCAPE && prof_drop) { prof_drop = 0; return true; }   // an open dropdown first
+	if (prof_tab == PROF_CUSTOM && Customization_Key(key)) return true;
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
 		if (prof_tab == 0) Profile_Mode(prof_mode + (key == K_RIGHTARROW ? 1 : -1));
 		else Profile_Tab(prof_tab + (key == K_RIGHTARROW ? 1 : -1));
@@ -1448,6 +1465,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_user);
 	PERSIST(p, prof_tab);
 	PERSIST(p, map_metric);
+	Customization_Persist(p);
 	PERSIST(p, stat_mode);
 	PERSIST(p, prof_hist);
 	PERSIST(p, prof_hist_n);
@@ -1457,7 +1475,8 @@ static void Profile_Persist(qwl_persist_t *p)
 static const char *Profile_TabLabel(int i)
 {
 	static char clips[24];
-	if (i != PROF_TABS - 1 || !prof_clips.total) return prof_tab_names[i];
+	if (i == PROF_CUSTOM && prof_user[0]) return NULL;   // someone else's: no CUSTOMIZATION
+	if (i != PROF_CLIPS || !prof_clips.total) return prof_tab_names[i];
 	snprintf(clips, sizeof(clips), "CLIPS  %d", prof_clips.total);
 	return clips;
 }

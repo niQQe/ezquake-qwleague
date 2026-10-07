@@ -37,13 +37,6 @@ static const char *ItemKindLabel(const qwl_item_t *it)
 	return va("%s COVER", UI_Upper(it->tier));
 }
 
-static qbool ItemEquipped(const qwl_item_t *it)
-{
-	qwl_me_t me = QWL_API_Me();
-	const char *cur = it->kind == QWL_KIND_COVER ? me.cover_id : it->kind == QWL_KIND_FRAME ? me.frame_id : me.avatar_id;
-	return cur[0] && !strcmp(cur, it->id);
-}
-
 static void Shop_Tab(int t)
 {
 	t = (t + SHOP_TABS) % SHOP_TABS;
@@ -64,36 +57,13 @@ static void Shop_Select(int i)
 	UI_Sound(QWL_SND_TICK);
 }
 
-// The art of one item in r: a cover full-bleed, a frame round your own
-// portrait, a portrait on its own.
-// Tiles show the crisp still and play the item only while `live` (hovered):
-// a screenful of streams would decode a dozen videos at once.
-static void Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live)
-{
-	if (it->kind == QWL_KIND_COVER) {
-		UI_Pic(r, va("covers/%s", it->id), alpha);
-		if (live && it->animated) UI_Stream(r, va("cover-%s", it->id), alpha);
-	}
-	else if (it->kind == QWL_KIND_FRAME) {
-		qwl_me_t me = QWL_API_Me();
-		qwl_rect_t f = RCentered(r, min(r.w, r.h) * 0.92f, min(r.w, r.h) * 0.92f);
-		qwl_rect_t pr = RCentered(f, f.w * 0.6f, f.w * 0.6f);
-		UI_Avatar(pr, me.avatar_id, alpha);
-		if (!(live && it->animated && UI_Stream(f, it->id, alpha))) UI_Pic(f, va("frames/%s", it->id), alpha);
-	}
-	else {
-		float d = min(r.w, r.h) * 0.78f;
-		UI_Avatar(RCentered(r, d, d), it->id, alpha);
-	}
-}
-
 // One tile: art on its rarity's light, name, kind, and the price (or OWNED /
 // EQUIPPED). Hover lifts it and lights its rim; the selected one keeps the rim.
 static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 {
 	const qwl_item_t *it = &qwl_catalog[ci];
 	qbool hot = slot >= 0 && UI_Hover() == HIT_SHITEM0 + slot, sel = (ci == shop_sel);
-	qbool owned = QWL_API_Owns(it->id), worn = owned && ItemEquipped(it);
+	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it);
 	float k, info = it->kind == QWL_KIND_AVATAR ? 38 : 50;
 	qwl_rect_t art, strip;
 	const char *rn = rarity_names[bound(0, it->rarity, 4)];
@@ -243,7 +213,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 	// price / state, then the action
 	{
-		qbool owned = QWL_API_Owns(it->id), worn = owned && ItemEquipped(it);
+		qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it);
 		qwl_rect_t btn = Rect(in.x, r.y + r.h - 22 - 46, in.w, 46);
 		char msg[128];
 		qwl_act_state_t st = QWL_API_Action(msg, sizeof(msg));
@@ -365,9 +335,9 @@ static qbool Shop_Click(int id)
 	}
 	else if (id == HIT_SHEQUIP) {
 		const qwl_item_t *it;
-		if (shop_sel < 0 || !QWL_API_Owns(qwl_catalog[shop_sel].id) || ItemEquipped(&qwl_catalog[shop_sel])) return true;
+		if (shop_sel < 0 || !QWL_API_Owns(qwl_catalog[shop_sel].id) || Item_Equipped(&qwl_catalog[shop_sel])) return true;
 		it = &qwl_catalog[shop_sel];
-		QWL_API_Equip(it->kind == QWL_KIND_AVATAR ? it->id : NULL, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL);
+		Item_Equip(it);
 		UI_Sound(QWL_SND_CONFIRM);
 	}
 	else return false;

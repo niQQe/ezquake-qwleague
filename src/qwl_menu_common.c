@@ -304,6 +304,45 @@ void Draw_PanelLink(float right, float y, const char *str, int id)
 	UI_Pic(Rect(right - WP(10), y + UI_CapHeight(t) / 2 - WP(5), WP(10), WP(10)), "icon-chevron", 0.9f);
 	UI_Region(id, Rect(right - w - WP(24), y - WP(8), w + WP(24), UI_CapHeight(t) + WP(16)));
 }
+// ---- cosmetics (the Shop's, the profile's Customization)
+
+// Wear it (POST /api/me/cosmetics: its slot, the others kept).
+void Item_Equip(const qwl_item_t *it)
+{
+	QWL_API_Equip(it->kind == QWL_KIND_AVATAR ? it->id : NULL, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL);
+}
+
+// Whether the signed-in player wears the item now.
+qbool Item_Equipped(const qwl_item_t *it)
+{
+	qwl_me_t me = QWL_API_Me();
+	const char *cur = it->kind == QWL_KIND_COVER ? me.cover_id : it->kind == QWL_KIND_FRAME ? me.frame_id : me.avatar_id;
+	return cur[0] && !strcmp(cur, it->id);
+}
+
+// The art of one item in r: a cover full-bleed, a frame round your own
+// portrait, a portrait on its own.
+// Tiles show the crisp still and play the item only while `live` (hovered):
+// a screenful of streams would decode a dozen videos at once.
+void Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live)
+{
+	if (it->kind == QWL_KIND_COVER) {
+		UI_Pic(r, va("covers/%s", it->id), alpha);
+		if (live && it->animated) UI_Stream(r, va("cover-%s", it->id), alpha);
+	}
+	else if (it->kind == QWL_KIND_FRAME) {
+		qwl_me_t me = QWL_API_Me();
+		qwl_rect_t f = RCentered(r, min(r.w, r.h) * 0.92f, min(r.w, r.h) * 0.92f);
+		qwl_rect_t pr = RCentered(f, f.w * 0.6f, f.w * 0.6f);
+		UI_Avatar(pr, me.avatar_id, alpha);
+		if (!(live && it->animated && UI_Stream(f, it->id, alpha))) UI_Pic(f, va("frames/%s", it->id), alpha);
+	}
+	else {
+		float d = min(r.w, r.h) * 0.78f;
+		UI_Avatar(RCentered(r, d, d), it->id, alpha);
+	}
+}
+
 // The web's ratingTier colours for a QWLR figure.
 color_t QwlrColor(float r) { return UI_QwlrColor(r); }
 // A heading set inside a panel: accent tick, title, a hint on the right, a rule.
