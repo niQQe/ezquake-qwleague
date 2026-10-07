@@ -544,9 +544,11 @@ static qwl_ladder_t ladders[LADDER_SLOTS];   // guarded by mutex
 static double       ladder_at[LADDER_SLOTS]; // when each was fetched
 static qbool        ladder_busy[LADDER_SLOTS];
 
+typedef struct { char mode[16], region[8]; } qwl_ladder_key_t;
+
 static int Ladder_Job(void *p)
 {
-	char mode[16];
+	qwl_ladder_key_t want = *(qwl_ladder_key_t *)p;
 	char path[256];
 	static char buf[QWL_RESP_MAX * 4];   // one fetch at a time (see QWL_API_Ladder)
 	qwl_buf_t out = { buf, 0, sizeof(buf) };
@@ -558,11 +560,11 @@ static int Ladder_Job(void *p)
 	size_t i;
 	int slot;
 
-	strlcpy(mode, (const char *)p, sizeof(mode));
 	free(p);
 	memset(&got, 0, sizeof(got));
-	strlcpy(got.mode, mode, sizeof(got.mode));
-	status = Request("GET", TVa(path, sizeof(path), "/api/leaderboard?mode=%s&region=eu&limit=%d", mode, QWL_LADDER_MAX), NULL, false, &out, NULL, err, sizeof(err));
+	strlcpy(got.mode, want.mode, sizeof(got.mode));
+	strlcpy(got.region, want.region, sizeof(got.region));
+	status = Request("GET", TVa(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&limit=%d", want.mode, want.region, QWL_LADDER_MAX), NULL, false, &out, NULL, err, sizeof(err));
 	if (status == 200) root = json_loads(buf, 0, &jerr);
 	items = root ? json_object_get(root, "items") : NULL;
 	if (!json_is_array(items)) {
@@ -596,7 +598,7 @@ static int Ladder_Job(void *p)
 	if (root) json_decref(root);
 	SDL_LockMutex(mutex);
 	for (slot = 0; slot < LADDER_SLOTS; slot++) {
-		if (!strcmp(ladders[slot].mode, mode)) {
+		if (!strcmp(ladders[slot].mode, want.mode) && !strcmp(ladders[slot].region, want.region)) {
 			// a failed refresh keeps the rows we already had
 			if (got.state == QWL_LADDER_READY || ladders[slot].state != QWL_LADDER_READY) ladders[slot] = got;
 			ladder_at[slot] = Sys_DoubleTime();
@@ -608,25 +610,34 @@ static int Ladder_Job(void *p)
 	return 0;
 }
 
-void QWL_API_Ladder(const char *mode, qwl_ladder_t *out)
+// A mode's ladder on a continent (eu, na, oce, sa; anything else: eu).
+void QWL_API_Ladder(const char *mode, const char *region, qwl_ladder_t *out)
 {
-	int slot, any_busy = 0;
+	static const char *const continents[] = { "eu", "na", "oce", "sa" };
+	int slot, any_busy = 0, i;
+	for (i = 0; i < 4 && strcmp(region, continents[i]); i++) {}
+	region = continents[i < 4 ? i : 0];
 	SDL_LockMutex(mutex);
 	for (slot = 0; slot < LADDER_SLOTS; slot++) any_busy |= ladder_busy[slot];
-	for (slot = 0; slot < LADDER_SLOTS && strcmp(ladders[slot].mode, mode); slot++) {}
+	for (slot = 0; slot < LADDER_SLOTS && (strcmp(ladders[slot].mode, mode) || strcmp(ladders[slot].region, region)); slot++) {}
 	if (slot == LADDER_SLOTS) {
 		for (slot = 0; slot < LADDER_SLOTS && ladders[slot].mode[0]; slot++) {}
 		if (slot == LADDER_SLOTS) slot = 0;   // more modes than slots: recycle
 		memset(&ladders[slot], 0, sizeof(ladders[slot]));
 		strlcpy(ladders[slot].mode, mode, sizeof(ladders[slot].mode));
+		strlcpy(ladders[slot].region, region, sizeof(ladders[slot].region));
 		ladders[slot].state = QWL_LADDER_LOADING;
 		ladder_at[slot] = -1000;
 		ladder_busy[slot] = false;
 	}
 	if (!any_busy && Sys_DoubleTime() - ladder_at[slot] > (ladders[slot].state == QWL_LADDER_READY ? 60 : 10)) {
-		char *arg = strdup(mode);
-		if (Net_Submit(Ladder_Job, arg)) ladder_busy[slot] = true;
-		else free(arg);
+		qwl_ladder_key_t *arg = (qwl_ladder_key_t *)malloc(sizeof(*arg));
+		if (arg) {
+			strlcpy(arg->mode, mode, sizeof(arg->mode));
+			strlcpy(arg->region, region, sizeof(arg->region));
+			if (Net_Submit(Ladder_Job, arg)) ladder_busy[slot] = true;
+			else free(arg);
+		}
 	}
 	*out = ladders[slot];
 	SDL_UnlockMutex(mutex);
@@ -2218,6 +2229,27 @@ static void Parse_Lives(json_t *r, void *out)
 }
 
 static kcache_t kc_lives = KCACHE_LIVE(qwl_lives_t, Parse_Lives, 5);
+
+// ---- the season
+
+static void Parse_Season(json_t *r, void *out)
+{
+	qwl_season_t *S = (qwl_season_t *)out;
+	json_t *s = json_object_get(r, "season");
+	if (!json_is_object(s)) return;   // none on
+	S->number = max(0, JInt(s, "number"));
+	CopyStr(s, "name", S->name, sizeof(S->name));
+	S->starts_at = JNum(s, "starts_at", 0);
+	S->ends_at = JNum(s, "ends_at", 0);
+	if (S->ends_at <= S->starts_at) S->ends_at = 0;   // unset, or makes no sense: no end to count down to
+}
+
+static kcache_t kc_season = KCACHE_LIVE(qwl_season_t, Parse_Season, 600);
+
+void QWL_API_Season(qwl_season_t *out)
+{
+	KCache_Get(&kc_season, "now", "/api/season", out);
+}
 
 void QWL_API_ActiveGames(qwl_lives_t *out)
 {
