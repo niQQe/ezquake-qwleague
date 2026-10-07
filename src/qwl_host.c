@@ -33,6 +33,7 @@ static const char *commands[] = {
 	"qwl_notify",        // qwl_notify [0|1] - the bell's side panel (dev: screenshots)
 	"qwl_mock_notes",    // qwl_mock_notes [0|1] - example notifications in the bell (dev)
 	"qwl_toast",         // qwl_toast <n> - toast the n-th example notification (dev: screenshots)
+	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
 	"qwl_mock_live",  // qwl_mock_live [0|1] - example live games atop ACTIVE GAMES (dev)
 	"qwl_mock_feed",  // qwl_mock_feed [0|1] - example matches atop RECENT GAMES (dev: every format on screen)

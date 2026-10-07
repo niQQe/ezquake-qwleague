@@ -14,6 +14,7 @@ enum {
 
 #define SET_TABS     7
 static int      set_tab = 0;
+static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
 static int      set_binding = -1;  // waiting for a key for this bind row
 static int      set_editing = -1;  // string row being typed into
@@ -36,29 +37,74 @@ static qbool SetVisible(setting *s)
 	return s->type != stt_advmark && s->type != stt_basemark;
 }
 
-static qbool SetSelectable(setting *s)
+// Which of the category's groups row i is in: the visible separators above
+// it (rows before the first belong to the first group).
+static int SetGroupOf(settings_page *p, int i)
 {
-	return SetVisible(s) && s->type != stt_separator && s->type != stt_blank;
+	int j, g = -1;
+	for (j = 0; j <= i && j < p->count; j++) {
+		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j])) g++;
+	}
+	return max(g, 0);
+}
+
+// Row i in the list: shown, of the group picked (its separator is the sub-bar's).
+static qbool SetShown(settings_page *p, int i)
+{
+	setting *s = &p->settings[i];
+	return SetVisible(s) && s->type != stt_separator && SetGroupOf(p, i) == set_group;
+}
+
+// Walking the rows in order: row i shown? `g` carries the group across the
+// walk (start it at -1) — one pass, not a count per row.
+static qbool SetWalk(settings_page *p, int i, int *g)
+{
+	setting *s = &p->settings[i];
+	if (!SetVisible(s)) return false;
+	if (s->type == stt_separator) { ++*g; return false; }
+	return max(*g, 0) == set_group;
+}
+
+static qbool SetSelectable(settings_page *p, int i)
+{
+	return SetShown(p, i) && p->settings[i].type != stt_blank;
+}
+
+// The group's first row that can take the focus.
+static void SetFocusFirst(settings_page *p)
+{
+	int i;
+	for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
+		if (SetSelectable(p, i)) set_sel = i;
+	}
 }
 
 static float SetRowHeight(setting *s)
 {
-	return s->type == stt_separator ? 52 : s->type == stt_blank ? 10 : 40;
+	return s->type == stt_blank ? 10 : 40;
 }
 
 static void Settings_Tab(int t)
 {
 	settings_page *p;
-	int i;
 	t = (t + SET_TABS) % SET_TABS;
 	if (t == set_tab) return;
 	set_tab = t;
+	set_group = 0;
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
 	p = SetPage(t, NULL);
-	for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
-		if (SetSelectable(&p->settings[i])) set_sel = i;
-	}
+	SetFocusFirst(p);
+	UI_Sound(QWL_SND_TICK);
+}
+
+static void Settings_Group(int g)
+{
+	if (g == set_group) return;
+	set_group = g;
+	UI_ScrollReset(&set_scroll);
+	set_binding = set_editing = -1;
+	SetFocusFirst(SetPage(set_tab, NULL));
 	UI_Sound(QWL_SND_TICK);
 }
 
@@ -116,7 +162,7 @@ static void Settings_MoveSel(int dir)
 	int i = set_sel;
 	do {
 		i += dir;
-	} while (i >= 0 && i < p->count && !SetSelectable(&p->settings[i]));
+	} while (i >= 0 && i < p->count && !SetSelectable(p, i));
 	if (i >= 0 && i < p->count) set_sel = i;
 	set_follow = true;
 }
@@ -351,31 +397,25 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 static void Draw_Settings(float dt)
 {
 	float m = max(48.0f, CW * 0.05f), e, old;
-	qwl_rect_t page = Rect(m, BAR_H + 30, CW - 2 * m, CH - BAR_H - 30 - FOOT_H - 22);
-	qwl_rect_t head = RCutTop(&page, 34, 22);
+	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22));
 	qwl_rect_t help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24), list = page;
+	qwl_rect_t head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *focus = NULL;
 	int i, slot = 0;
 
-	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(&p->settings[set_sel])) {
-		for (set_sel = -1, i = 0; i < p->count && set_sel < 0; i++) {
-			if (SetSelectable(&p->settings[i])) set_sel = i;
-		}
+	{   // the group picked may be gone (ADVANCED off hides some): back to the first
+		int groups = 0;
+		for (i = 0; i < p->count; i++) groups += p->settings[i].type == stt_separator && SetVisible(&p->settings[i]);
+		if (set_group >= max(groups, 1)) set_group = 0;
 	}
+	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(p, set_sel)) SetFocusFirst(p);
 
-	// the category (its tabs are the top bar's), the show-advanced switch
+	// the show-advanced switch (the categories are the top bar's, their groups the sub-bar's)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		const char *name;
-		qwl_text_t t = THead(26, COL_WHITE);
-		t.track = 0.02f;
-		SetPage(set_tab, &name);
-		UI_TextBox(head, t, HA_LEFT, VA_MIDDLE, UI_Upper(name));
-	}
-	{
 		qbool adv = menu_advanced.integer != 0;
-		qwl_rect_t sw = Rect(head.x + head.w - 188, head.y, 188, 34);
+		qwl_rect_t sw = head;
 		qwl_text_t t = TLabel(9, COL_FG_2);
 		t.track = 0.2f;
 		UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
@@ -389,13 +429,14 @@ static void Draw_Settings(float dt)
 	// rows: laid out top to bottom, scrolled, faded at the edges
 	{
 		float y = 0, total = 0;
-		for (i = 0; i < p->count; i++) if (SetVisible(&p->settings[i])) total += SetRowHeight(&p->settings[i]) + 4;
+		int g = -1;
+		for (i = 0; i < p->count; i++) if (SetWalk(p, i, &g)) total += SetRowHeight(&p->settings[i]) + 4;
 		set_scroll.max = max(0.0f, total - list.h);
 		// after a keyboard move, bring the focused row into view (the wheel
 		// and the scrollbar are free to leave it behind)
-		for (i = 0; set_follow && i < p->count; i++) {
+		for (g = -1, i = 0; set_follow && i < p->count; i++) {
 			setting *s = &p->settings[i];
-			if (!SetVisible(s)) continue;
+			if (!SetWalk(p, i, &g)) continue;
 			if (i == set_sel) {
 				if (y < set_scroll.to) set_scroll.to = y - (i > 0 ? 56 : 0);
 				else if (y + SetRowHeight(s) > set_scroll.to + list.h) set_scroll.to = y + SetRowHeight(s) - list.h + 8;
@@ -406,22 +447,16 @@ static void Draw_Settings(float dt)
 		UI_ScrollStep(&set_scroll, dt);
 
 		y = list.y - set_scroll.pos;
-		for (i = 0; i < p->count; i++) {
+		for (g = -1, i = 0; i < p->count; i++) {
 			setting *s = &p->settings[i];
 			float h, vis, a;
-			if (!SetVisible(s)) continue;
+			if (!SetWalk(p, i, &g)) continue;
 			h = SetRowHeight(s);
 			vis = min(Clamp01((y - list.y + h * 0.7f) / (h * 0.7f)), Clamp01((list.y + list.h - y) / h));
 			if (vis > 0.01f) {
 				a = HeaderIn(2 + min(slot, 14), 0.03f, 0.5f);
 				old = PushAlpha(vis * a);
-				if (s->type == stt_separator) {
-					qwl_text_t t = TLabel(11, COL_WHITE);
-					t.track = 0.3f;
-					UI_Fill(Rect(list.x, y + h - 22, 3, UI_CapHeight(t) + 2), COL_ACCENT);
-					UI_TextAt(list.x + 12, y + h - 21, t, UI_Upper(s->label));
-				}
-				else if (s->type != stt_blank && slot < SET_ROWS_MAX) {
+				if (s->type != stt_blank && slot < SET_ROWS_MAX) {
 					set_row_idx[slot] = i;
 					qwl_ui.inert = vis < 0.9f;
 					Draw_SetRow(Rect(list.x + 30 * (1 - a), y, list.w, h), slot, i, s);
@@ -483,9 +518,20 @@ static void Settings_Mouse(const mouse_state_t *ms)
 	}
 }
 
+// qwl_settings_tab <category> [group]: settings open on them
+static qbool Settings_Command(const char *name)
+{
+	if (strcmp(name, "qwl_settings_tab")) return false;
+	if (tab != TAB_SETTINGS) Settings_Open();
+	Settings_Tab(atoi(Cmd_Argv(1)));
+	if (Cmd_Argc() > 2) Settings_Group(atoi(Cmd_Argv(2)));
+	return true;
+}
+
 static void Settings_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, set_tab);
+	PERSIST(p, set_group);
 	PERSIST(p, set_return);
 }
 
@@ -505,5 +551,24 @@ static int Settings_TabNow(void)
 
 static const qwl_navtabs_t settings_topnav = { Settings_TabLabel, SET_TABS, Settings_TabNow, Settings_Tab };
 
+// The category's groups, on the sub-bar: its separators (those shown).
+static const char *Settings_GroupLabel(int i)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	int j, g = -1;
+	for (j = 0; j < p->count; j++) {
+		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j]) && ++g == i) return p->settings[j].label;
+	}
+	return NULL;
+}
+
+static int Settings_GroupNow(void)
+{
+	return set_group;
+}
+
+static const qwl_navtabs_t settings_subnav = { Settings_GroupLabel, 16, Settings_GroupNow, Settings_Group };
+
 const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
-                                   .topnav = &settings_topnav, .back = Settings_Close };
+                                   .command = Settings_Command,
+                                   .topnav = &settings_topnav, .subnav = &settings_subnav, .back = Settings_Close };

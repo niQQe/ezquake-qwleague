@@ -169,6 +169,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_scroll 220",                    "qwl_match_team_scrolled" },
 	{ "qwl_scroll 400",                    "qwl_match_team_docked" },
 	{ "qwl_tab settings",                  "qwl_settings" },
+	{ "qwl_settings_tab 2",                "qwl_settings_view" },
 };
 
 // The next screen from `i` on that the pass takes (qwl_autoshot_only: those
