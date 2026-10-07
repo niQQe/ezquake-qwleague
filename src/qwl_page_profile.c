@@ -411,8 +411,10 @@ static float StatIn(int i, float step, float dur)
 static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, const char *who, float dt)
 {
 	static qwl_career_t C;   // kept between frames: refreshed only when it changes
-	float y = y0, e, old;
+	const float G = WP(20);   // the grid's gap: three columns, a row of panels each
+	float y = y0, e, old, c1 = w * 0.24f, c3 = (w - c1 - 2 * G) * 0.45f, c2 = w - c1 - c3 - 2 * G, row_b;
 	int i, wins = 0, losses = 0, games, wr;
+	qbool awards;
 
 	y += WP(42) + WP(20);   // the mode's dropdown above it (Draw_Profile draws it last: it opens over this)
 
@@ -441,9 +443,10 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		return y + r.h;
 	}
 
-	// ---- hero: the win-rate gauge beside six career figures
+	// ---- the first row: the win-rate gauge, six career figures, the match awards (team modes)
+	awards = C.mvp_eligible > 0;
 	{
-		qwl_rect_t g = Rect(x0, y, WP(280), WP(296)), k = Rect(x0 + WP(296), y, w - WP(296), WP(296));
+		qwl_rect_t g = Rect(x0, y, c1, WP(296)), k = Rect(x0 + c1 + G, y, awards ? c2 : c2 + G + c3, WP(296));
 		float cx = g.x + g.w / 2, cy = g.y + WP(150), rad = WP(62), sweep;
 		qwl_text_t big = TS(F_DISPLAY, WP(40), 0.02f, COL_WHITE), pc = TS(F_DISPLAY, WP(20), 0, COL_ACCENT), lab = TLabel(WP(8), COL_FG_DIM);
 		lab.track = 0.35f;
@@ -473,11 +476,11 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			gs[1].v = b; gs[1].l = "LOSSES"; gs[1].c = COL_LOSS;
 			gs[2].v = c; gs[2].l = "GAMES"; gs[2].c = COL_FG_2;
 			for (i = 0; i < 3; i++) {
-				float sx = g.x + g.w / 2 + (i - 1) * WP(76);
+				float cw = (g.w - WP(32)) / 3, sx = g.x + WP(16) + cw * i;   // a third of the panel each
 				qwl_text_t v = TS(F_DISPLAY, WP(19), 0.02f, gs[i].c);
-				UI_TextBox(Rect(sx - WP(38), g.y + WP(242), WP(76), 0), v, HA_CENTER, VA_TOP, gs[i].v);
-				UI_TextBox(Rect(sx - WP(38), g.y + WP(242) + UI_CapHeight(v) + WP(7), WP(76), 0), lab, HA_CENTER, VA_TOP, gs[i].l);
-				if (i) UI_Fill(Rect(sx - WP(38), g.y + WP(242), 1, WP(28)), COL_RULE_STRONG);
+				UI_TextBox(Rect(sx, g.y + WP(242), cw, 0), v, HA_CENTER, VA_TOP, gs[i].v);
+				UI_TextBox(Rect(sx, g.y + WP(242) + UI_CapHeight(v) + WP(7), cw, 0), lab, HA_CENTER, VA_TOP, gs[i].l);
+				if (i) UI_Fill(Rect(sx, g.y + WP(242), 1, WP(28)), COL_RULE_STRONG);
 			}
 		}
 		PopAlpha(old);
@@ -502,40 +505,40 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			}
 		}
 		PopAlpha(old);
-		y += WP(296) + WP(20);
 	}
-
-	// ---- match awards (team modes)
-	if (C.mvp_eligible > 0) {
-		qwl_rect_t r = Rect(x0, y, w, WP(170));
+	if (awards) {
+		qwl_rect_t r = Rect(x0 + c1 + c2 + 2 * G, y, c3, WP(296));
 		char a[12], b[12], c[12];
 		e = StatIn(4, 0, 0.6f); old = PushAlpha(e);
 		Draw_Panel(r, "MATCH AWARDS", va("%d TEAM SERIES", C.mvp_eligible));
 		snprintf(a, sizeof(a), "%d", C.match_mvps); snprintf(b, sizeof(b), "%d", C.map_mvps);
 		snprintf(c, sizeof(c), "%d%%", (int)(100.0f * C.match_mvps / C.mvp_eligible + 0.5f));
-		{
-			qwl_rect_t in = Rect(r.x + WP(20), r.y + WP(66), r.w - WP(40), WP(84));
-			Draw_Well(RCol(in, 3, WP(12), 0), a, "PLAYER OF THE MATCH", COL_GOLD, WP(30));
-			Draw_Well(RCol(in, 3, WP(12), 1), b, "MAP MVPS", COL_WHITE, WP(30));
-			Draw_Well(RCol(in, 3, WP(12), 2), c, "MVP RATE", COL_WHITE, WP(30));
+		{   // stacked, the column's height
+			qwl_rect_t in = Rect(r.x + WP(20), r.y + WP(66), r.w - WP(40), r.h - WP(86));
+			Draw_Well(RCell(in, 1, 3, WP(12), 0), a, "PLAYER OF THE MATCH", COL_GOLD, WP(26));
+			Draw_Well(RCell(in, 1, 3, WP(12), 1), b, "MAP MVPS", COL_WHITE, WP(26));
+			Draw_Well(RCell(in, 1, 3, WP(12), 2), c, "MVP RATE", COL_WHITE, WP(26));
 		}
 		PopAlpha(old);
-		y += r.h + WP(20);
 	}
+	y += WP(296) + G;
+
+	// ---- the second row: item control (two columns' width), weapon control (the third)
+	row_b = 0;
 
 	// ---- item control: the item, its per-map average, the total
 	{
 		static const char *art[QWL_CAREER_ITEMS] = { "red-armor", "yellow-armor", "green-armor", "mega-health", "quad", "pent", "ring" };
 		static const float aspect[QWL_CAREER_ITEMS] = { 256 / 191.0f, 256 / 191.0f, 256 / 192.0f, 256 / 251.0f, 184 / 256.0f, 244 / 256.0f, 246 / 256.0f };
 		static const unsigned glow[QWL_CAREER_ITEMS] = { 0xff2e43, 0xf5c542, 0x34d977, 0xffffff, 0x4aa3ff, 0xff2e43, 0xe6b44d };
-		qwl_rect_t r = Rect(x0, y, w, WP(200));
+		qwl_rect_t r = Rect(x0, y, c1 + G + c2, WP(230));
 		qbool any = false;
 		for (i = 0; i < QWL_CAREER_ITEMS; i++) any |= C.items[i] > 0;
 		if (any) {
 			e = StatIn(5, 0, 0.6f); old = PushAlpha(e);
 			Draw_Panel(r, "ITEM CONTROL", "AVG PER MAP  -  TOTAL");
 			for (i = 0; i < QWL_CAREER_ITEMS; i++) {
-				qwl_rect_t c = RCol(Rect(r.x + WP(20), r.y + WP(64), r.w - WP(40), WP(120)), QWL_CAREER_ITEMS, WP(8), i);
+				qwl_rect_t c = RCol(Rect(r.x + WP(20), r.y + WP(72), r.w - WP(40), WP(120)), QWL_CAREER_ITEMS, WP(8), i);
 				float a = C.items[i] ? 1.0f : 0.4f, o2 = PushAlpha(a), ih = WP(50), iw = ih * aspect[i];
 				float ei = StatIn(6 + i, 0.04f, 0.5f);
 				float avg = C.items_avg[i] >= -1.5f ? C.items_avg[i] : C.maps_played ? C.items[i] / (float)C.maps_played : 0;
@@ -547,31 +550,31 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 				PopAlpha(o2);
 			}
 			PopAlpha(old);
-			y += r.h + WP(20);
+			row_b = r.h;
 		}
 	}
 
 	// ---- weapon control: RL and LG, taken / dropped / enemy kills / transfers
 	{
-		static const char *wk[2] = { "rl", "lg" }, *lab[4] = { "TAKEN", "DROPPED", "ENEMY KILLS", "TRANSFERS" };
+		static const char *wk[2] = { "rl", "lg" }, *lab[4] = { "TAKEN", "DROPPED", "KILLS", "PASSED" };   // short: four to a third of the page
 		static const float aspect[2] = { 256 / 129.0f, 256 / 142.0f };
-		qwl_rect_t r = Rect(x0, y, w, WP(68) + 2 * WP(76) + WP(14));
+		qwl_rect_t r = Rect(row_b > 0 ? x0 + c1 + c2 + 2 * G : x0, y, row_b > 0 ? c3 : w, WP(230));
 		e = StatIn(7, 0, 0.6f); old = PushAlpha(e);
 		Draw_Panel(r, "WEAPON CONTROL", "AVG PER MAP  -  TOTAL");
 		for (i = 0; i < 2; i++) {
-			float ry = r.y + WP(64) + i * WP(80), cy = ry + WP(36);
+			float ry = r.y + WP(68) + i * WP(80), cy = ry + WP(36);
 			int j;
 			if (i) UI_Fill(Rect(r.x + WP(20), ry - WP(2), r.w - WP(40), 1), COL_RULE);
 			UI_PicTint(Rect(r.x + WP(16), cy - WP(28), WP(96), WP(44)), "glow-white", COL_WHITE, 0.10f);
 			UI_Pic(Rect(r.x + WP(64) - WP(36) * aspect[i] / 2, cy - WP(26), WP(36) * aspect[i], WP(36)), va("items/%s", wk[i]), 1.0f);
 			UI_TextBox(Rect(r.x + WP(20), cy + WP(16), WP(88), 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, wk[i]);
 			for (j = 0; j < 4; j++) {
-				qwl_rect_t c = RCol(Rect(r.x + WP(130), ry + WP(4), r.w - WP(150), WP(64)), 4, WP(10), j);
+				qwl_rect_t c = RCol(Rect(r.x + WP(112), ry + WP(4), r.w - WP(124), WP(64)), 4, WP(6), j);
 				int n = C.control[i][j];
 				float avg = C.control_avg[i][j] >= -1.5f ? C.control_avg[i][j] : C.maps_played ? n / (float)C.maps_played : 0;
 				float o2 = PushAlpha(n ? 1.0f : 0.4f);
 				qwl_text_t v = TS(F_DISPLAY, WP(21), 0.02f, COL_WHITE), t = TS(F_BODY, WP(10), 0, COL_FG_DIM), l = TLabel(WP(8), COL_FG_DIM);
-				l.track = 0.3f;
+				l.track = 0.12f;
 				UI_TextBox(Rect(c.x, c.y + WP(6), c.w, 0), v, HA_CENTER, VA_TOP, C.control_avg[i][j] == -1 ? "-" : va("%.1f", avg));
 				UI_TextBox(Rect(c.x, c.y + WP(6) + UI_CapHeight(v) + WP(8), c.w, 0), t, HA_CENTER, VA_TOP, FmtThousands(n));
 				UI_TextBox(Rect(c.x, c.y + WP(6) + UI_CapHeight(v) + WP(26), c.w, 0), l, HA_CENTER, VA_TOP, lab[j]);
@@ -579,14 +582,14 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			}
 		}
 		PopAlpha(old);
-		y += r.h + WP(20);
+		y += max(row_b, r.h) + G;
 	}
 
-	// ---- combat totals | weapon accuracy, side by side
+	// ---- the third row: combat totals, weapon accuracy, win rate per map, side by side
 	{
 		struct { const char *l; char v[24]; } rows[9];
 		int n = 0;
-		float cw = (w - WP(20)) / 2, rh = WP(36), h;
+		float cw = (w - 2 * G) / 3, rh = WP(36), h, mh = C.map_count ? WP(66) + C.map_count * WP(34) + WP(8) : 0;
 		qwl_rect_t a, b;
 #define ROW(lab, ...) do { rows[n].l = lab; snprintf(rows[n].v, sizeof(rows[n].v), __VA_ARGS__); n++; } while (0)
 		ROW("KILLS", "%s", FmtThousands(C.kills));
@@ -601,7 +604,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 #undef ROW
 		h = WP(66) + max(n, QWL_WEAPONS) * rh + WP(10);
 		a = Rect(x0, y, cw, h);
-		b = Rect(x0 + cw + WP(20), y, cw, h);
+		b = Rect(x0 + cw + G, y, cw, h);
 		e = StatIn(8, 0, 0.6f); old = PushAlpha(e);
 		UI_Card(a, COL_ROW);
 		UI_Card(b, COL_ROW);
@@ -619,7 +622,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			qwl_rect_t row = Rect(b.x + WP(20), b.y + WP(60) + i * (h - WP(70)) / QWL_WEAPONS, b.w - WP(40), (h - WP(70)) / QWL_WEAPONS);
 			int acc = C.weapons[i].accuracy;
 			qbool unused = acc < 0 && !C.weapons[i].kills;
-			float o2 = PushAlpha(unused ? 0.4f : 1.0f), bw = WP(120), fill = acc > 0 ? acc / 100.0f * EaseOutQuint(StatIn(9 + i, 0.04f, 0.9f)) : 0;
+			float o2 = PushAlpha(unused ? 0.4f : 1.0f), bw = b.w - WP(40) - WP(56) - WP(150), fill = acc > 0 ? acc / 100.0f * EaseOutQuint(StatIn(9 + i, 0.04f, 0.9f)) : 0;
 			qwl_text_t l = TLabel(WP(10), COL_FG_2), v = TS(F_DISPLAY, WP(17), 0.02f, acc >= 0 ? COL_WHITE : COL_FG_FAINT), k = TS(F_BODY, WP(11), 0, COL_FG_DIM);
 			l.track = 0.2f;
 			if (i) UI_Fill(Rect(row.x, row.y, row.w, 1), COL_RULE_FAINT);
@@ -631,36 +634,33 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			UI_TextBox(row, k, HA_RIGHT, VA_MIDDLE, FmtThousands(C.weapons[i].kills));
 			PopAlpha(o2);
 		}
-		PopAlpha(old);
-		y += h + WP(20);
-	}
-
-	// ---- win rate per map: glowing bars, hot streaks flagged
-	if (C.map_count) {
-		qwl_rect_t r = Rect(x0, y, w, WP(66) + C.map_count * WP(34) + WP(8));
-		e = StatIn(10, 0, 0.6f); old = PushAlpha(e);
-		Draw_Panel(r, "WIN RATE PER MAP", "WIN%  -  W-L");
-		for (i = 0; i < C.map_count; i++) {
-			float ry = r.y + WP(62) + i * WP(34), cy = ry + WP(15), bx = r.x + WP(130), bw = r.w - WP(130) - WP(170);
-			int mwr = C.maps[i].winrate;
-			color_t c = mwr >= 50 ? COL_WIN : COL_LOSS;
-			float grow = EaseOutQuint(StatIn(11 + i, 0.03f, 0.9f));
-			qwl_text_t l = TLabel(WP(10.5f), COL_FG_2), v = TS(F_DISPLAY, WP(15), 0.02f, c), k = TS(F_BODY, WP(11), 0, COL_FG_DIM);
-			l.track = 0.08f;
-			UI_TextFit(r.x + WP(20), cy - UI_CapHeight(l) / 2, l, WP(100), UI_Upper(C.maps[i].map));
-			UI_NineSlice(Rect(bx, cy - WP(5), bw, WP(10)), WP(5), "rr-bg", 0.8f);
-			UI_PicTint(Rect(bx - WP(6), cy - WP(14), (bw * max(2, mwr) / 100.0f) * grow + WP(12), WP(28)), "glow-line", c, 0.5f);
-			UI_NineSliceTint(Rect(bx, cy - WP(5), max(WP(10), bw * max(2, mwr) / 100.0f * grow), WP(10)), WP(5), "rr-white", c, 1.0f);
-			UI_TextBox(Rect(bx + bw, ry, WP(62), WP(30)), v, HA_RIGHT, VA_MIDDLE, va("%d%%", mwr));
-			UI_TextBox(Rect(bx + bw, ry, WP(118), WP(30)), k, HA_RIGHT, VA_MIDDLE, va("%d-%d", C.maps[i].wins, C.maps[i].losses));
-			if (C.maps[i].streak >= 3) {
-				UI_PicTint(Rect(r.x + r.w - WP(46), cy - WP(8), WP(16), WP(16)), "icon-flame", COL_ACCENT_HOT, 1.0f);
-				UI_TextAt(r.x + r.w - WP(28), cy - UI_CapHeight(TS(F_DISPLAY, WP(12), 0, 0)) / 2, TS(F_DISPLAY, WP(12), 0, COL_WIN), va("%d", C.maps[i].streak));
+		// win rate per map, the row's third: glowing bars, hot streaks flagged
+		if (C.map_count) {
+			qwl_rect_t r = Rect(x0 + 2 * (cw + G), y, cw, mh);
+			Draw_Panel(r, "WIN RATE PER MAP", "WIN%  -  W-L");
+			for (i = 0; i < C.map_count; i++) {
+				float ry = r.y + WP(62) + i * WP(34), cy = ry + WP(15), bx = r.x + WP(110), bw = r.w - WP(110) - WP(180);   // room on the right: win%, W-L, a streak's flame
+				int mwr = C.maps[i].winrate;
+				color_t c = mwr >= 50 ? COL_WIN : COL_LOSS;
+				float grow = EaseOutQuint(StatIn(11 + i, 0.03f, 0.9f));
+				qwl_text_t l = TLabel(WP(10.5f), COL_FG_2), v = TS(F_DISPLAY, WP(15), 0.02f, c), k = TS(F_BODY, WP(11), 0, COL_FG_DIM);
+				l.track = 0.08f;
+				UI_TextFit(r.x + WP(20), cy - UI_CapHeight(l) / 2, l, WP(100), UI_Upper(C.maps[i].map));
+				UI_NineSlice(Rect(bx, cy - WP(5), bw, WP(10)), WP(5), "rr-bg", 0.8f);
+				UI_PicTint(Rect(bx - WP(6), cy - WP(14), (bw * max(2, mwr) / 100.0f) * grow + WP(12), WP(28)), "glow-line", c, 0.5f);
+				UI_NineSliceTint(Rect(bx, cy - WP(5), max(WP(10), bw * max(2, mwr) / 100.0f * grow), WP(10)), WP(5), "rr-white", c, 1.0f);
+				UI_TextBox(Rect(bx + bw, ry, WP(62), WP(30)), v, HA_RIGHT, VA_MIDDLE, va("%d%%", mwr));
+				UI_TextBox(Rect(bx + bw, ry, WP(118), WP(30)), k, HA_RIGHT, VA_MIDDLE, va("%d-%d", C.maps[i].wins, C.maps[i].losses));
+				if (C.maps[i].streak >= 3) {
+					UI_PicTint(Rect(r.x + r.w - WP(46), cy - WP(8), WP(16), WP(16)), "icon-flame", COL_ACCENT_HOT, 1.0f);
+					UI_TextAt(r.x + r.w - WP(28), cy - UI_CapHeight(TS(F_DISPLAY, WP(12), 0, 0)) / 2, TS(F_DISPLAY, WP(12), 0, COL_WIN), va("%d", C.maps[i].streak));
+				}
 			}
 		}
 		PopAlpha(old);
-		y += r.h;
+		y += max(h, mh) + G;
 	}
+
 	return y;
 }
 
