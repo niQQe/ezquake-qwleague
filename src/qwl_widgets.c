@@ -248,6 +248,38 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
+// dropdown: one choice of a few (Overwatch's: a light box, the choice in dark
+// caps, a chevron; open, its options listed under it)
+
+// The box at `box` (id), and while `open` its options under it (id + 1 + i),
+// the chosen one marked. Draw it after what it may open over: the last region
+// takes the pointer. The page keeps whether it's open, toggles it on the box,
+// takes an option and closes it, and closes it on any other click or ESC.
+void UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open)
+{
+	qwl_text_t t = TLabel(box.h * 0.32f, COL_DROP_TEXT);
+	float k = UI_HoverK(id);
+	int i;
+	t.track = 0.12f;
+	UI_Fill(box, k > 0.5f || open ? COL_WHITE : COL_DROP);
+	UI_TextBox(Rect(box.x + box.h * 0.4f, box.y, box.w, box.h), t, HA_LEFT, VA_MIDDLE, sel >= 0 && sel < n ? labels[sel] : "");
+	UI_PicTint(Rect(box.x + box.w - box.h * 0.75f, box.y + box.h * 0.36f, box.h * 0.28f, box.h * 0.28f),
+	           open ? "icon-chevron-up" : "icon-chevron-down", COL_DROP_TEXT, 1.0f);
+	UI_Region(id, box);
+	if (!open) return;
+	UI_Drop(Rect(box.x, box.y + box.h, box.w, box.h * n), 18, 0.9f);
+	for (i = 0; i < n; i++) {
+		qwl_rect_t o = Rect(box.x, box.y + box.h * (i + 1), box.w, box.h);
+		qbool hot = UI_Hover() == id + 1 + i;
+		UI_Fill(o, hot ? COL_ACCENT : COL_DROP);
+		if (i == sel && !hot) UI_Fill(Rect(o.x, o.y, 3, o.h), COL_ACCENT);
+		t.color = hot ? COL_WHITE : COL_DROP_TEXT;
+		UI_TextBox(Rect(o.x + box.h * 0.4f, o.y, o.w, o.h), t, HA_LEFT, VA_MIDDLE, labels[i]);
+		UI_Region(id + 1 + i, o);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // back: out of a detail view to the list it was opened from
 
 // A glass pill `h` tall at (x, y): a chevron and where it goes, in caps. On

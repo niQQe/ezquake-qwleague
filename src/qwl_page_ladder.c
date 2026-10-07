@@ -6,7 +6,8 @@ QWLeague screen — LADDER: podium and table.
 
 enum {
 	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + 23,   // rows on screen (the last: yours, docked)
-	HIT_LSTATS, HIT_LPLAY
+	HIT_LSTATS, HIT_LPLAY,
+	HIT_LREGION, HIT_LREGION_OPT0, HIT_LREGION_OPT3 = HIT_LREGION_OPT0 + 3   // the region dropdown, its options
 };
 
 // ---------------------------------------------------------------------------
@@ -15,9 +16,16 @@ enum {
 // when it's off screen.
 
 static int    ladder_mode = 0;          // index into qwl_mock_modes
+static int    ladder_region = 0;        // index into ladder_regions
+static qbool  region_open;              // its dropdown is open
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
 static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
 static char   lrow_names[24][40];       // who the row regions point at
+
+// The continents a ladder is kept on (the API's), as the dropdown names them.
+static const char *const ladder_region_ids[] = { "eu", "na", "oce", "sa" };
+static const char *const ladder_regions[] = { "EUROPE", "NORTH AMERICA", "OCEANIA", "SOUTH AMERICA" };
+#define LADDER_REGIONS 4
 
 static void Ladder_Restart(void)
 {
@@ -305,7 +313,11 @@ static void Draw_Ladder(float dt)
 	int i, me_i = -1;
 	float e, old;
 
-	QWL_API_Ladder(mode->id, &L);
+	qwl_season_t S;
+	qwl_rect_t region_box;
+
+	QWL_API_Ladder(mode->id, ladder_region_ids[ladder_region], &L);
+	QWL_API_Season(&S);
 	for (i = 0; i < L.count; i++) {
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
 	}
@@ -313,18 +325,33 @@ static void Draw_Ladder(float dt)
 	page = Rect((CW - w) / 2, LADDER_TOP - ladder_scroll.pos, w, 4000);
 	top = page.y;
 
-	// the context the title carried, and the statistics
+	// the season's header (Overwatch's): the season big, the ladder and how many on it; the
+	// region to pick; how long the season has left and how far in it is; the statistics
 	{
-		qwl_rect_t bar = RCutTop(&page, 28, 26);
-		qwl_text_t r = TLabel(9, COL_FG_DIM), s = TLabel(9, UI_Hover() == HIT_LSTATS ? COL_WHITE : COL_ACCENT);
-		float sw;
-		r.track = s.track = 0.3f;
-		sw = UI_TextWidth(s, "STATISTICS  >");
+		qwl_rect_t bar = RCutTop(&page, 58, 24), b;
+		qwl_text_t st = THead(34, COL_WHITE), sub = TLabel(9, COL_FG_DIM), ends = TLabel(9, COL_WHITE);
+		const char *title = S.number > 0 ? va("SEASON %d", S.number) : S.state == QWL_LADDER_READY ? "OFF SEASON" : "SEASON";
+		float tw, cx;
+		st.track = 0.02f; sub.track = 0.3f; ends.track = 0.3f;
 		e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-		UI_TextBox(bar, r, HA_LEFT, VA_MIDDLE, L.state == QWL_LADDER_LOADING ? "LOADING..."
-		           : va("SEASON 1  -  EUROPE  -  %s  -  %d RANKED", UI_Upper(mode->label), L.total));
-		UI_TextBox(bar, s, HA_RIGHT, VA_MIDDLE, "STATISTICS  >");
-		UI_Region(HIT_LSTATS, Rect(bar.x + bar.w - sw - 12, bar.y, sw + 12, bar.h));
+		tw = UI_TextAt(bar.x, bar.y + 2, st, title);
+		UI_TextAt(bar.x, bar.y + 2 + UI_CapHeight(st) + 10, sub, L.state == QWL_LADDER_LOADING ? "LOADING..."
+		          : va("%s LADDER  -  %d RANKED", UI_Upper(mode->label), L.total));
+		region_box = Rect(bar.x + max(tw, UI_TextWidth(sub, "4ON4 TEAM LADDER  -  000 RANKED")) + 32, bar.y + 4, 200, 36);
+		b = Rect(bar.x + bar.w - 150, bar.y + 4, 150, 36);
+		UI_Button(HIT_LSTATS, b, BTN_MUTED, "STATISTICS", 0);
+		cx = b.x - 28;   // the season's clock, right-aligned before it
+		if (S.ends_at > 0) {
+			double now = (double)time(NULL), left = S.ends_at - now;
+			float done = (float)bound(0.0, (now - S.starts_at) / (S.ends_at - S.starts_at), 1.0);
+			int days = (int)ceil(left / 86400.0), hours = (int)ceil(left / 3600.0);
+			const char *ends_in = left <= 0 ? "ENDING NOW" : hours <= 48 ? va("ENDS IN %d HOUR%s", hours, hours == 1 ? "" : "S")
+			                                                      : va("ENDS IN %d DAYS", days);
+			UI_TextBox(Rect(cx - 220, bar.y + 6, 220, 0), ends, HA_RIGHT, VA_TOP, ends_in);
+			UI_Fill(Rect(cx - 220, bar.y + 26, 220, 4), COL_SURFACE_3);
+			UI_Fill(Rect(cx - 220, bar.y + 26, 220 * done, 4), COL_ACCENT);
+		}
+		else if (S.number > 0) UI_TextBox(Rect(cx - 220, bar.y + 4, 220, 36), ends, HA_RIGHT, VA_MIDDLE, "IN PROGRESS");
 		PopAlpha(old);
 	}
 
@@ -342,6 +369,10 @@ static void Draw_Ladder(float dt)
 	}
 	// rows fade out into the footer rather than being cut by it
 	Draw_ScrollShade(&ladder_scroll, 0, CW);
+	// the region last: open, its list lies over the rows
+	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
+	UI_Dropdown(region_box, HIT_LREGION, ladder_regions, LADDER_REGIONS, ladder_region, region_open);
+	PopAlpha(old);
 }
 
 // ---------------------------------------------------------------------------
@@ -349,7 +380,17 @@ static void Draw_Ladder(float dt)
 
 static qbool Ladder_Click(int id)
 {
-	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
+	qbool was_open = region_open;
+	region_open = false;   // any click closes it (the box toggles it, below)
+	if (id == HIT_LREGION) { region_open = !was_open; UI_Sound(QWL_SND_TICK); }
+	else if (id >= HIT_LREGION_OPT0 && id <= HIT_LREGION_OPT3) {
+		if (ladder_region != id - HIT_LREGION_OPT0) {
+			ladder_region = id - HIT_LREGION_OPT0;
+			Ladder_Restart();
+		}
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
 	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LPLAY) Page_Go(TAB_PLAY);
 	else return false;
@@ -358,6 +399,7 @@ static qbool Ladder_Click(int id)
 
 static qbool Ladder_Key(int key, wchar unichar)
 {
+	if (key == K_ESCAPE && region_open) { region_open = false; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Ladder_Mode(ladder_mode + (key == K_RIGHTARROW ? 1 : -1)); return true; }
 	if (key >= '1' && key <= '7') { Ladder_Mode(key - '1'); return true; }
 	return false;
@@ -371,12 +413,13 @@ static void Ladder_Hover(int id)
 static void Ladder_Prefetch(void)
 {
 	static qwl_ladder_t l;
-	QWL_API_Ladder(qwl_mock_modes[ladder_mode].id, &l);
+	QWL_API_Ladder(qwl_mock_modes[ladder_mode].id, ladder_region_ids[ladder_region], &l);
 }
 
 static void Ladder_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, ladder_mode);
+	PERSIST(p, ladder_region);
 	PERSIST(p, ladder_t0);
 }
 
