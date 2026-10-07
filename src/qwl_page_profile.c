@@ -19,7 +19,6 @@ enum {
 };
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
-static double prof_t0 = 0;              // mode-dependent parts re-enter from here
 static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
 static int    ach_cat;                  // achievements: 0 all, else 1 + a rarity
@@ -33,7 +32,6 @@ static void Profile_Mode(int m)
 	prof_drop = 0;
 	if (m != prof_mode) {
 		prof_mode = m;
-		prof_t0 = curtime;
 		UI_Sound(QWL_SND_TICK);
 	}
 }
@@ -86,7 +84,7 @@ static void Profile_Show(const char *who, int ptab)
 {
 	strlcpy(prof_user, who, sizeof(prof_user));
 	prof_tab = ptab;
-	prof_tab_t0 = prof_t0 = curtime;
+	prof_tab_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
 		page_t0 = curtime;
@@ -1019,14 +1017,58 @@ static float Draw_HeadFigure(float x, float top, const char *value, const char *
 	return w;
 }
 
+// How many are ranked in mode m (its ladder, Europe): 0 until it's in.
+static int LadderSize(int m)
+{
+	static qwl_ladder_t L;   // a snapshot copy: large, kept off the stack
+	QWL_API_Ladder(qwl_profile_mode_ids[m], "eu", &L);
+	return L.state == QWL_LADDER_READY ? L.total : 0;
+}
+
+// Every mode they're ranked in, best first, as many as fit in r: its tier's
+// sigil (living), the mode, the tier, the points; more than fit, a count.
+static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
+{
+	int order[QWL_PROFILE_MODES], n = 0, i, j;
+	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(9), COL_ACCENT), pv = THead(WP(18), COL_WHITE);
+	float em = WP(52), x = r.x, top, cy;
+	hd.track = 0.3f; md.track = 0.25f;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
+		if (!P->modes[i].played) continue;
+		for (j = n; j > 0 && P->modes[order[j - 1]].elo < P->modes[i].elo; j--) order[j] = order[j - 1];
+		order[j] = i;
+		n++;
+	}
+	top = r.y + (r.h - (UI_CapHeight(hd) + WP(14) + em)) / 2;
+	UI_TextAt(x, top, hd, n ? "RANKED IN" : "NOT RANKED YET");
+	cy = top + UI_CapHeight(hd) + WP(14) + em / 2;
+	for (i = 0; i < n; i++) {
+		const qwl_pmode_t *pm = &P->modes[order[i]];
+		int ti = TierByElo(pm->elo);
+		qwl_text_t tl = TLabel(WP(8.5f), QWL_RGB(tiers[ti].hex, 255));
+		const char *tier = pm->rank > 0 ? va("%s  #%d", tiers[ti].label, pm->rank) : tiers[ti].label;
+		float tx = x + em + WP(12), ty = cy - (UI_CapHeight(md) + WP(8) + UI_CapHeight(pv) + WP(8) + UI_CapHeight(tl)) / 2, cw;
+		tl.track = 0.25f;
+		cw = em + WP(12) + max(UI_TextWidth(tl, tier), max(UI_TextWidth(pv, FmtThousands(pm->elo)), UI_TextWidth(md, UI_Upper(qwl_mock_modes[order[i]].label)))) + WP(32);
+		if (x + cw > r.x + r.w && i) {   // no room for this one: how many more
+			UI_TextBox(Rect(x, cy - em / 2, 0, em), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
+			break;
+		}
+		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
+		UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
+		UI_TextAt(tx, ty + UI_CapHeight(md) + WP(8), pv, FmtThousands(pm->elo));
+		UI_TextAt(tx, ty + UI_CapHeight(md) + WP(8) + UI_CapHeight(pv) + WP(8), tl, tier);
+		x += cw;
+	}
+}
+
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
 {
 	qwl_rect_t card = Rect(r.x, r.y, PH_CARD, PH_CARD * 4 / 3);
-	float slant = PH_BAN * PH_SLANT, by = card.y + (card.h - PH_BAN) / 2, x;
+	float slant = PH_BAN * PH_SLANT, by = card.y + (card.h - PH_BAN) / 2, x, ranked_x;
 	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2 - slant, PH_BAN);   // from behind the card's middle; its slanted end after
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
-	const qwl_pmode_t *pm = &P->modes[mm];
-	color_t tier = QWL_RGB(tiers[ti].hex, 255);
+	color_t tier = QWL_RGB(tiers[ti].hex, 255);   // their main mode's: the card's light
 
 	// the banner: its body and slanted end, the hexes out from behind the card, an accent line along its top and foot
 	UI_Fill(ban, COL_ROW);
@@ -1069,33 +1111,18 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	UI_Fill(Rect(x, by + WP(30), 1, PH_BAN - WP(60)), COL_RULE_STRONG);
 	x += WP(40);
 
-	// the main mode, said plainly: its tier's sigil (living), the mode, the tier, points and place
-	{
-		qwl_text_t md = TLabel(WP(9), COL_ACCENT), tn = THead(WP(22), tier), pl = TLabel(WP(9), COL_FG_2);
-		float em = WP(78), ey = by + (PH_BAN - em) / 2, tx = x + em + WP(18), top;
-		char line[64];
-		md.track = 0.3f; pl.track = 0.2f;
-		snprintf(line, sizeof(line), pm->played ? "%s POINTS" : "UNRANKED", FmtThousands(pm->elo));
-		if (pm->rank > 0) snprintf(line + strlen(line), sizeof(line) - strlen(line), "  -  #%d EUROPE", pm->rank);
-		Draw_TierBadge(Rect(x, ey, em, em), ti, true);
-		top = by + (PH_BAN - (UI_CapHeight(md) + WP(10) + UI_CapHeight(tn) + WP(12) + UI_CapHeight(pl))) / 2;
-		UI_TextAt(tx, top, md, va("MAIN MODE  -  %s", UI_Upper(qwl_mock_modes[mm].label)));
-		UI_TextAt(tx, top + UI_CapHeight(md) + WP(10), tn, tiers[ti].label);
-		UI_TextAt(tx, top + UI_CapHeight(md) + WP(10) + UI_CapHeight(tn) + WP(12), pl, line);
-		x = tx + max(UI_TextWidth(md, va("MAIN MODE  -  %s", UI_Upper(qwl_mock_modes[mm].label))), max(UI_TextWidth(tn, tiers[ti].label), UI_TextWidth(pl, line)));
-	}
+	ranked_x = x;   // the modes they're ranked in go here, once the record's place on the right is known
 
 	// their whole record, all modes (said so over it), right-aligned; their Twitch at the end
 	{
 		qwl_text_t hd = TLabel(WP(9), COL_FG_DIM);
 		float right = ban.x + ban.w - WP(10), top, fx, gw = 0;
 		int i, wins = 0, games = 0;
-		char m[16], wr[16], ac[16];
+		char m[16], wr[16];
 		hd.track = 0.3f;
 		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += P->modes[i].wins; games += P->modes[i].wins + P->modes[i].losses; }
 		strlcpy(m, FmtThousands(games), sizeof(m));
 		snprintf(wr, sizeof(wr), games ? "%d%%" : "-", games ? (int)(100.0f * wins / games + 0.5f) : 0);
-		snprintf(ac, sizeof(ac), "%d/%d", P->ach_earned, P->ach_total);
 		if (P->twitch[0]) {
 			qwl_text_t t = TLabel(WP(10), COL_WHITE);
 			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
@@ -1110,17 +1137,20 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		{   // their widths first, to right-align them as a group
 			qwl_text_t v = THead(WP(24), 0), l = TLabel(WP(8.5f), 0);
 			l.track = 0.3f;
-			gw = max(UI_TextWidth(v, m), UI_TextWidth(l, "MATCHES")) + max(UI_TextWidth(v, wr), UI_TextWidth(l, "WIN RATE"))
-			   + max(UI_TextWidth(v, ac), UI_TextWidth(l, "ACHIEVEMENTS")) + 2 * WP(30);
+			gw = max(UI_TextWidth(v, m), UI_TextWidth(l, "MATCHES")) + max(UI_TextWidth(v, wr), UI_TextWidth(l, "WIN RATE")) + WP(30);
 			top = by + (PH_BAN - (UI_CapHeight(hd) + WP(16) + UI_CapHeight(v) + WP(11) + UI_CapHeight(l))) / 2;
 		}
 		fx = right - gw;
-		if (fx < x + WP(40)) return;   // no room: the main mode says enough
-		UI_TextAt(fx, top, hd, "ALL MODES");
+		if (fx < ranked_x + WP(200)) fx = right;   // no room for the record: the modes first
+		else {
+			UI_Fill(Rect(fx - WP(40), by + WP(30), 1, PH_BAN - WP(60)), COL_RULE_STRONG);
+			UI_TextAt(fx, top, hd, "ALL MODES");
 		top += UI_CapHeight(hd) + WP(16);
-		fx += Draw_HeadFigure(fx, top, m, "MATCHES", COL_WHITE) + WP(30);
-		fx += Draw_HeadFigure(fx, top, wr, "WIN RATE", COL_WHITE) + WP(30);
-		Draw_HeadFigure(fx, top, ac, "ACHIEVEMENTS", COL_WHITE);
+			fx += Draw_HeadFigure(fx, top, m, "MATCHES", COL_WHITE) + WP(30);
+			Draw_HeadFigure(fx, top, wr, "WIN RATE", COL_WHITE);
+			fx = right - gw - WP(56);
+		}
+		Draw_RankedModes(Rect(ranked_x, by, fx - ranked_x, PH_BAN), P);
 	}
 }
 
@@ -1129,14 +1159,15 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 // After Overwatch's, in three columns, each under a title of its own (its
 // dropdown on the title's row). Matches played in every mode, a bar each
 // (press one to look at it); the mode looked at: its season in three figures
-// and its last five matches (the map, who against, the score, the points it
+// and its last three matches (the map, who against, the score, the points it
 // moved, when); and its maps compared, a filled bar each, by win rate or by
-// games.
+// games. A mode picked switches them; nothing replays.
 
 static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 
 #define OV_TITLE WP(42)   // a column's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)   // ...a dropdown's height on it
+#define OV_LAST  3        // the last matches shown: the page fits without a scroll
 
 // A column's title, big, on its row.
 static void Draw_OvTitle(float x, float y, float w, const char *title)
@@ -1179,12 +1210,6 @@ static void Draw_OvMatch(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	UI_Region(HIT_PMATCH0 + slot, r);
 }
 
-// The overview's entrance: from the tab's arrival or the mode's change, whichever was last.
-static float OvIn(int i, float step, float dur)
-{
-	return Stagger(ViewClock(max(prof_t0, prof_tab_t0)), i, step, dur);
-}
-
 // The overview; *mode_box / *metric_box: where its dropdowns go (drawn last,
 // over the rest). Returns its bottom.
 static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *P, const char *who, qwl_rect_t *mode_box, qwl_rect_t *metric_box)
@@ -1202,7 +1227,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 	// matches played, every mode
 	{
 		float y = top;
-		e = OvIn(0, 0, 0.5f); old = PushAlpha(e);
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 		Draw_OvTitle(lx, y0, lw, "MATCHES PLAYED");
 		UI_TextBox(Rect(lx, y0, lw, OV_TITLE), THead(WP(30), COL_WHITE), HA_RIGHT, VA_MIDDLE, FmtThousands(total));
 		PopAlpha(old);
@@ -1211,7 +1236,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			qbool sel = i == prof_mode, hot = UI_Hover() == HIT_POROW0 + i;
 			qwl_text_t lb = THead(WP(16), sel || hot ? COL_WHITE : COL_FG), ct = TS(F_DISPLAY, WP(13), 0.02f, sel ? COL_WHITE : COL_FG_2);
 			float th = WP(42);
-			e = OvIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
+			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_Card(row, sel ? COL_ROW_TOP : hot ? COL_ROW_HOT : COL_ROW);
 			if (sel) UI_Fill(Rect(row.x, row.y, WP(3), row.h), COL_ACCENT);
 			UI_PicRounded(Rect(row.x + WP(10), row.y + (row.h - th) / 2, th, th), va("tile-%s", qwl_profile_mode_ids[i]), 432.0f / 222.0f, QWL_RADIUS_SOFT, games[i] ? 1.0f : 0.35f);
@@ -1227,50 +1252,59 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 		bottom = max(bottom, y);
 	}
 
-	// the mode looked at: its season, its last five matches
+	// the mode looked at: its season, its last matches
 	{
 		const qwl_pmode_t *pm = &P->modes[prof_mode];
 		int ti = TierByElo(pm->elo), g = games[prof_mode], n = 0, k;
 		qwl_rect_t box = Rect(mx, top, mw, WP(206));
 		float cw = mw / 3, y;
 		*mode_box = Rect(mx + mw - WP(240), y0, WP(240), OV_DROP);
-		e = OvIn(0, 0, 0.5f); old = PushAlpha(e);
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 		{
 			qwl_season_t S;
 			QWL_API_Season(&S);
 			Draw_OvTitle(mx, y0, mw - WP(250), S.number > 0 ? va("SEASON %d", S.number) : "SEASON");
 		}
 		PopAlpha(old);
-		e = OvIn(1, 0.04f, 0.5f); old = PushAlpha(e);
+		e = TabIn(1, 0.04f, 0.5f); old = PushAlpha(e);
 		UI_Card(box, COL_ROW);
 		for (i = 1; i < 3; i++) UI_Fill(Rect(box.x + cw * i, box.y + WP(26), 1, box.h - WP(52)), COL_RULE);
-		{   // points (the tier's sigil, living), place, win rate: a figure each, what it is, a line under
-			qwl_text_t v = THead(WP(26), COL_WHITE), l = TLabel(WP(9), COL_FG_DIM), sub = TS(F_BODY, WP(11), 0.02f, COL_FG_2);
-			float iy = box.y + WP(24), ih = WP(64), vy = iy + ih + WP(16), ly = vy + UI_CapHeight(v) + WP(12), sy = ly + WP(20);
+		{   // a cell each, Overwatch's way: its picture, the stat, what it is, a line under
+			qwl_text_t v = THead(WP(28), COL_WHITE), l = TLabel(WP(9), COL_FG_DIM), sub = TS(F_BODY, WP(11), 0.02f, COL_FG_2);
+			float iy = box.y + WP(22), ih = WP(66), vy = iy + ih + WP(14), ly = vy + UI_CapHeight(v) + WP(11), sy = ly + WP(20);
+			int wr = g ? (int)(100.0f * pm->wins / g + 0.5f) : 0;
+			color_t rc = pm->rank > 0 ? RankColor(pm->rank, COL_FG) : COL_FG_FAINT;
 			l.track = 0.3f;
+			// points: the tier's sigil, living
 			if (pm->played) Draw_TierBadge(Rect(box.x + cw / 2 - ih / 2, iy, ih, ih), ti, true);
 			else UI_Pic(Rect(box.x + cw / 2 - ih / 2, iy, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 			UI_TextBox(Rect(box.x, vy, cw, 0), v, HA_CENTER, VA_TOP, pm->played ? FmtThousands(pm->elo) : "-");
 			UI_TextBox(Rect(box.x, ly, cw, 0), l, HA_CENTER, VA_TOP, "POINTS");
 			UI_TextBox(Rect(box.x, sy, cw, 0), sub, HA_CENTER, VA_TOP, pm->peak ? va("Peak %s", FmtThousands(pm->peak)) : "");
-
-			UI_TextBox(Rect(box.x + cw, iy, cw, ih), THead(WP(46), pm->rank > 0 ? RankColor(pm->rank, COL_WHITE) : COL_FG_FAINT), HA_CENTER, VA_MIDDLE,
-			           pm->rank > 0 ? va("#%d", pm->rank) : "-");
-			UI_TextBox(Rect(box.x + cw, vy, cw, 0), THead(WP(26), QWL_RGB(tiers[ti].hex, 255)), HA_CENTER, VA_TOP, tiers[ti].label);
-			UI_TextBox(Rect(box.x + cw, ly, cw, 0), l, HA_CENTER, VA_TOP, "EUROPE");
+			// place: a medallion in the place's colour (gold, silver, bronze)
+			{
+				float mx_ = box.x + cw * 1.5f, my = iy + ih / 2, mr = ih * 0.42f;
+				UI_Circle(mx_, my, mr, rc);
+				UI_Circle(mx_, my, mr - WP(3), COL_ROW_TOP);
+				UI_TextBox(Rect(mx_ - mr, my - mr, 2 * mr, 2 * mr), THead(pm->rank > 99 ? WP(20) : WP(26), rc), HA_CENTER, VA_MIDDLE, pm->rank > 0 ? va("%d", pm->rank) : "-");
+			}
+			UI_TextBox(Rect(box.x + cw, vy, cw, 0), v, HA_CENTER, VA_TOP, pm->rank > 0 && LadderSize(prof_mode) ? va("TOP %d%%", max(1, (int)(100.0f * pm->rank / LadderSize(prof_mode) + 0.5f))) : "-");
+			UI_TextBox(Rect(box.x + cw, ly, cw, 0), l, HA_CENTER, VA_TOP, "EUROPE RANK");
 			UI_TextBox(Rect(box.x + cw, sy, cw, 0), sub, HA_CENTER, VA_TOP, pm->country_rank > 0 ? va("#%d in %s", pm->country_rank, P->country[0] ? P->country : "country") : "");
-
-			UI_TextBox(Rect(box.x + 2 * cw, iy, cw, ih), THead(WP(46), g ? COL_WHITE : COL_FG_FAINT), HA_CENTER, VA_MIDDLE,
-			           g ? va("%d%%", (int)(100.0f * pm->wins / g + 0.5f)) : "-");
-			UI_TextBox(Rect(box.x + 2 * cw, vy, cw, 0), v, HA_CENTER, VA_TOP, g ? va("%d - %d", pm->wins, pm->losses) : "-");
+			// win rate: a ring that much full
+			UI_Sprite(RCentered(Rect(box.x + cw * 2.5f, iy + ih / 2, 0, 0), ih / 0.8f * 0.86f, ih / 0.8f * 0.86f), "ring-arc", g ? wr : 0, 11, 101, 1.0f);
+			UI_TextBox(Rect(box.x + 2 * cw, vy, cw, 0), v, HA_CENTER, VA_TOP, g ? va("%d%%", wr) : "-");
 			UI_TextBox(Rect(box.x + 2 * cw, ly, cw, 0), l, HA_CENTER, VA_TOP, "WIN RATE");
-			if (pm->qwlr >= 0) {   // and their rating, in its colour
+			{   // the record, and the rating in its colour
 				qwl_text_t q = sub;
+				const char *rec = g ? va("%d-%d", pm->wins, pm->losses) : "";
+				char qs[16] = "";
 				float qw;
-				q.color = QwlrColor(pm->qwlr);
-				qw = UI_TextWidth(sub, "QWLR ") + UI_TextWidth(q, va("%.2f", pm->qwlr));
-				UI_TextAt(box.x + 2 * cw + (cw - qw) / 2, sy, sub, "QWLR ");
-				UI_TextAt(box.x + 2 * cw + (cw - qw) / 2 + UI_TextWidth(sub, "QWLR "), sy, q, va("%.2f", pm->qwlr));
+				if (pm->qwlr >= 0) snprintf(qs, sizeof(qs), "  QWLR %.2f", pm->qwlr);
+				q.color = pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_2;
+				qw = UI_TextWidth(sub, rec) + UI_TextWidth(q, qs);
+				UI_TextAt(box.x + 2 * cw + (cw - qw) / 2, sy, sub, rec);
+				UI_TextAt(box.x + 2 * cw + (cw - qw) / 2 + UI_TextWidth(sub, rec), sy, q, qs);
 			}
 		}
 		PopAlpha(old);
@@ -1279,9 +1313,9 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 		y = box.y + box.h + WP(28);
 		{
 			qwl_text_t h = THead(WP(17), COL_WHITE), hc = TLabel(WP(9), COL_FG_DIM);
-			for (k = 0; k < P->match_count && n < 5; k++) n += !strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode]);
+			for (k = 0; k < P->match_count && n < OV_LAST; k++) n += !strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode]);
 			h.track = 0.02f; hc.track = 0.3f;
-			e = OvIn(2, 0.04f, 0.5f); old = PushAlpha(e);
+			e = TabIn(2, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_TextAt(mx, y, h, n == 1 ? "LAST MATCH" : n ? va("LAST %d MATCHES", n) : "LAST MATCHES");
 			UI_TextBox(Rect(mx, y + UI_CapHeight(h) - UI_CapHeight(hc), mw, 0), hc, HA_RIGHT, VA_TOP, UI_Upper(qwl_mock_modes[prof_mode].label));
 			y += UI_CapHeight(h) + WP(14);
@@ -1291,9 +1325,9 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 				y += WP(70);
 			}
 			PopAlpha(old);
-			for (n = 0, k = 0; k < P->match_count && n < 5; k++) {
+			for (n = 0, k = 0; k < P->match_count && n < OV_LAST; k++) {
 				if (strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode])) continue;
-				e = OvIn(3 + n, 0.04f, 0.5f); old = PushAlpha(e);
+				e = TabIn(3 + n, 0.04f, 0.5f); old = PushAlpha(e);
 				prof_match_ids[n] = P->matches[k].id;
 				Draw_OvMatch(Rect(mx, y, mw, WP(58)), &P->matches[k], n);
 				PopAlpha(old);
@@ -1311,7 +1345,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 		float best = 1, y = top;
 		QWL_API_Career(who, qwl_profile_mode_ids[prof_mode], &C);
 		*metric_box = Rect(rx + rw - WP(200), y0, WP(200), OV_DROP);
-		e = OvIn(0, 0, 0.5f); old = PushAlpha(e);
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 		Draw_OvTitle(rx, y0, rw - WP(210), "MAP COMPARISON");
 		PopAlpha(old);
 		n = min(C.map_count, 10);
@@ -1339,10 +1373,11 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			int g = C.maps[order[k]].wins + C.maps[order[k]].losses;
 			float v = map_metric ? (float)g : (float)C.maps[order[k]].winrate, rh = WP(54);
 			qwl_rect_t row = Rect(rx, y, rw, rh), bar = Rect(rx + rh, y, rw - rh, rh);
-			e = OvIn(1 + k, 0.04f, 0.5f); old = PushAlpha(e);
+			e = TabIn(1 + k, 0.04f, 0.5f); old = PushAlpha(e);
+			// the track and the fill start under the map's art (their left corners hidden there): one piece with it
+			UI_Card(Rect(bar.x - 2 * QWL_RADIUS_SOFT, bar.y, bar.w + 2 * QWL_RADIUS_SOFT, bar.h), COL_ROW);
+			UI_Card(Rect(bar.x - 2 * QWL_RADIUS_SOFT, bar.y, 2 * QWL_RADIUS_SOFT + max(QWL_RADIUS_SOFT, bar.w * v / best), bar.h), k == 0 ? COL_ACCENT : COL_ROW_ME);
 			UI_PicRounded(Rect(row.x, row.y, rh, rh), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, QWL_RADIUS_SOFT, 1.0f);
-			UI_Card(bar, COL_ROW);
-			UI_Card(Rect(bar.x, bar.y, max(QWL_RADIUS_SOFT * 2, bar.w * v / best), bar.h), k == 0 ? COL_ACCENT : COL_ROW_ME);
 			UI_TextBox(Rect(bar.x + WP(16), bar.y, bar.w, bar.h), THead(WP(16), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(map));
 			UI_TextBox(Rect(bar.x, bar.y, bar.w - WP(16), bar.h), THead(WP(16), COL_WHITE), HA_RIGHT, VA_MIDDLE,
 			           map_metric ? va("%d", g) : va("%d%%", C.maps[order[k]].winrate));
@@ -1449,7 +1484,7 @@ static void Draw_Profile(float dt)
 		const char *ml[QWL_MODES];
 		int i;
 		for (i = 0; i < QWL_MODES; i++) ml[i] = qwl_mock_modes[i].label;
-		e = OvIn(0, 0, 0.5f); old = PushAlpha(e);
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 		UI_Dropdown(metric_box, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == 2);
 		UI_Dropdown(mode_box, HIT_POMODE, ml, QWL_MODES, prof_mode, prof_drop == 1);
 		PopAlpha(old);
