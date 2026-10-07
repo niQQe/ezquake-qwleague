@@ -13,13 +13,17 @@ enum {
 	HIT_SMODE0, HIT_SMODE7 = HIT_SMODE0 + 7,                   // statistics: overall + modes
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
 	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
-	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3                  // ...the maps' metric's (its box, 2 options, outside)
+	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
+	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
+	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static double prof_t0 = 0;              // mode-dependent parts re-enter from here
-static int    prof_drop;                // the overview's dropdown open: 0 none, 1 the mode, 2 the maps' metric
+static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
+static int    ach_cat;                  // achievements: 0 all, else 1 + a rarity
+static int    ach_filter;               // ...0 all, 1 earned, 2 locked
 static qwl_scroll_t prof_scroll;
 static int    prof_match_ids[QWL_PROFILE_MATCHES];
 
@@ -807,53 +811,48 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 
 // ---- ACHIEVEMENTS -----------------------------------------------------------
 
+// After Overwatch's: what's earned and the rarities down the left (the one
+// picked filled), a filter (a dropdown), and the feats two across, each a
+// card: its emblem in a dark block, its name and what it takes, earned or
+// not along its foot, its rarity on the right.
+
+static const char *const ach_cats[6] = { "ALL", "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
+static const char *const ach_filters[3] = { "ALL", "EARNED", "LOCKED" };
+
 static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const char *desc, int rarity, qbool earned, int idx)
 {
 	color_t c = RarityColor(rarity, 255);
 	float e = TabIn(2 + min(idx, 20), 0.03f, 0.55f), old = PushAlpha(e);
-	qwl_rect_t em = Rect(r.x + WP(14), r.y + (r.h - WP(64)) / 2, WP(64), WP(64));
+	qwl_rect_t em;
 	r = ROffset(r, 0, WP(8) * (1 - e));
-	em = ROffset(em, 0, WP(8) * (1 - e));
+	em = Rect(r.x, r.y, r.h, r.h);
 	UI_Card(r, COL_ROW);
-	if (earned) {
-		UI_PicTint(Rect(r.x - r.w * 0.2f, r.y - r.h, r.w * 0.8f, r.h * 2), "glow-white", c, 0.2f);
-		UI_NineSliceTint(r, WP(11), "rim-white", c, 0.5f);
-	}
-	else UI_NineSlice(r, WP(11), "rim-border", 0.8f);
-	UI_PicTint(Rect(r.x + WP(8), r.y - WP(1), r.w * 0.55f, WP(3)), "glow-line", c, earned ? 0.95f : 0.5f);
-
-	UI_NineSlice(em, WP(8), "rr-ink", 1.0f);
-	UI_NineSliceTint(em, WP(8), "rim-white", c, earned ? 0.4f : 0.18f);
-	if (UI_PicExists(va("ach/%s", id))) {
-		UI_Pic(em, va("ach/%s", id), earned ? 1.0f : 0.28f);
-	}
-	else UI_PicTint(RCentered(em, WP(26), WP(26)), earned ? "icon-check" : "icon-lock", earned ? c : RarityColor(rarity, 150), 1.0f);
+	UI_Card(em, COL_BAND);
+	if (UI_PicExists(va("ach/%s", id))) UI_Pic(RInset(em, r.h * 0.14f), va("ach/%s", id), earned ? 1.0f : 0.3f);
+	else UI_PicTint(RCentered(em, r.h * 0.3f, r.h * 0.3f), earned ? "icon-check" : "icon-lock", earned ? c : COL_FG_FAINT, 1.0f);
 	{
-		float x = em.x + em.w + WP(14), tw = r.x + r.w - x - WP(34);
-		qwl_text_t nt = THead(WP(13.5f), earned ? c : COL_SILVER);
-		UI_TextFit(x, r.y + WP(22), nt, tw, name);
+		float x = em.x + em.w + WP(18), tw = r.x + r.w - x - WP(18);
+		qwl_text_t nt = THead(WP(15), earned ? COL_WHITE : COL_FG_2), rt = TLabel(WP(9), c), st = TLabel(WP(10), earned ? COL_WIN : COL_FG_FAINT);
+		rt.track = 0.25f; st.track = 0.2f;
+		UI_TextFit(x, r.y + WP(16), nt, tw - WP(110), name);
+		UI_TextBox(Rect(x, r.y + WP(17), tw, 0), rt, HA_RIGHT, VA_TOP, UI_Upper(ach_cats[1 + bound(0, rarity, 4)]));
 		if (desc && desc[0]) {
-			qwl_rect_t clip = Rect(x, r.y + WP(40), tw + WP(24), WP(36));
+			qwl_rect_t clip = Rect(x, r.y + WP(36), tw, r.h - WP(36) - WP(30));
 			UI_ClipBegin(clip);
-			UI_Paragraph(x, r.y + WP(44), TBody(WP(11.5f), earned ? COL_FG_2 : COL_FG_DIM), tw + WP(20), WP(16), desc);
+			UI_Paragraph(x, r.y + WP(40), TBody(WP(12), earned ? COL_FG_2 : COL_FG_DIM), tw, WP(17), desc);
 			UI_ClipEnd();
 		}
-	}
-	if (earned) {
-		float bx = r.x + r.w - WP(22), by = r.y + WP(20);
-		UI_Circle(bx, by, WP(9), COL_WIN);
-		UI_PicTint(Rect(bx - WP(6), by - WP(6), WP(12), WP(12)), "icon-check", COL_ON_WIN, 1.0f);
+		UI_TextAt(x, r.y + r.h - WP(24), st, earned ? "EARNED" : "LOCKED");
 	}
 	PopAlpha(old);
 }
 
 static float Draw_AchievementsTab(float x0, float y0, float w, const char *who)
 {
-	static const char *rnames[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
 	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
 	qwl_achs_t *A = &snap;
-	float y = y0, e, old;
-	int rr, i, idx = 0;
+	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, e, old;
+	int i, k = 0, idx = 0, got[6] = { 0 }, all[6] = { 0 };
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
 		qwl_text_t t = TLabel(WP(11), A->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
@@ -861,59 +860,55 @@ static float Draw_AchievementsTab(float x0, float y0, float w, const char *who)
 		UI_TextAt(x0 + WP(4), y + WP(10), t, A->state == QWL_LADDER_FAILED ? "ACHIEVEMENTS UNAVAILABLE" : "LOADING ACHIEVEMENTS...");
 		return y + WP(60);
 	}
+	for (i = 0; i < A->count; i++) {
+		int rr = 1 + bound(0, A->items[i].rarity, 4);
+		all[0]++; all[rr]++;
+		got[0] += A->items[i].earned; got[rr] += A->items[i].earned;
+	}
 
-	// summary: how far through the feats, on a lit bar
+	// what's earned, the rarities
+	e = TabIn(0, 0, 0.6f); old = PushAlpha(e);
+	UI_TextAt(x0, y0 + WP(8), THead(WP(26), COL_WHITE), va("%d / %d EARNED", A->earned, A->count));
+	for (i = 0; i < 6; i++) {
+		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
+		qbool sel = i == ach_cat, hot = UI_Hover() == HIT_ACAT0 + i;
+		UI_Card(row, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
+		if (i && !sel) UI_Fill(Rect(row.x, row.y + WP(14), WP(3), row.h - WP(28)), RarityColor(i - 1, 255));
+		UI_TextBox(Rect(row.x + WP(18), row.y, row.w, row.h), THead(WP(17), COL_WHITE), HA_LEFT, VA_MIDDLE, ach_cats[i]);
+		UI_TextBox(Rect(row.x, row.y, row.w - WP(18), row.h), TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2), HA_RIGHT, VA_MIDDLE, va("%d/%d", got[i], all[i]));
+		UI_Region(HIT_ACAT0 + i, row);
+	}
+	PopAlpha(old);
+
+	// the feats, two across: earned first, as the web lists them
+	y += WP(42) + WP(18);
 	{
-		qwl_rect_t r = Rect(x0, y, w, WP(118));
-		float pct = A->count ? A->earned / (float)A->count : 0, grow = EaseOutQuint(TabIn(1, 0, 1.1f));
-		qwl_text_t h = TLabel(WP(14), COL_FG_2), big = TS(F_DISPLAY, WP(22), 0.02f, COL_WHITE), dim = TS(F_DISPLAY, WP(22), 0.02f, COL_FG_DIM);
-		qwl_text_t sub = TLabel(WP(8.5f), COL_FG_FAINT), pc = TLabel(WP(9), COL_ACCENT), of = TS(F_BODY, WP(10.5f), 0, COL_FG_FAINT);
-		const char *tot = va(" / %d", A->count);
-		h.track = 0.3f; sub.track = 0.18f; pc.track = 0.15f;
-		e = TabIn(0, 0, 0.6f); old = PushAlpha(e);
-		UI_Card(r, COL_ROW);
-		UI_Pic(Rect(r.x - r.w * 0.15f, r.y - r.h * 1.2f, r.w * 0.6f, r.h * 2.4f), "glow-accent", 0.12f);
-		UI_NineSlice(r, WP(12), "rim-accent", 0.3f);
-		UI_PicTint(Rect(r.x + WP(8), r.y - WP(1), r.w * 0.6f, WP(3)), "glow-line", COL_ACCENT, 0.9f);
-		UI_PicTint(Rect(r.x + WP(14), r.y + WP(16), WP(20), WP(20)), "diamond", COL_ACCENT, 1.0f);
-		UI_TextAt(r.x + WP(42), r.y + WP(21), h, "ACHIEVEMENTS");
-		UI_TextAt(r.x + r.w - WP(20) - UI_TextWidth(dim, tot), r.y + WP(18), dim, tot);
-		UI_TextBox(Rect(r.x, r.y + WP(18), r.w - WP(20) - UI_TextWidth(dim, tot), 0), big, HA_RIGHT, VA_TOP, va("%d", A->earned));
-		UI_TextAt(r.x + WP(20), r.y + WP(50), sub, "UNLOCK FEATS OF SKILL ACROSS FIVE RARITIES");
-		UI_NineSlice(Rect(r.x + WP(20), r.y + WP(70), r.w - WP(40), WP(7)), WP(3.5f), "rr-bg", 1.0f);
-		if (pct > 0) {
-			qwl_rect_t f = Rect(r.x + WP(20), r.y + WP(70), max(WP(7), (r.w - WP(40)) * pct * grow), WP(7));
-			UI_PicTint(Rect(f.x - WP(6), f.y - WP(8), f.w + WP(12), WP(23)), "glow-line", COL_ACCENT, 0.6f);
-			UI_NineSlice(f, WP(3.5f), "rr-accent", 1.0f);
+		float cw = (gw - WP(14)) / 2, ch = WP(118);
+		int pass;
+		for (pass = 0; pass < 2; pass++) {
+			if ((pass == 0 && ach_filter == 2) || (pass == 1 && ach_filter == 1)) continue;
+			for (i = 0; i < A->count; i++) {
+				if (A->items[i].earned != (pass == 0)) continue;
+				if (ach_cat && A->items[i].rarity != ach_cat - 1) continue;
+				Draw_FeatCard(Rect(gx + (k % 2) * (cw + WP(14)), y + (k / 2) * (ch + WP(12)), cw, ch), A->items[i].id, A->items[i].name, A->items[i].desc, A->items[i].rarity, A->items[i].earned, idx++);
+				k++;
+			}
 		}
-		UI_TextAt(r.x + WP(20), r.y + WP(90), pc, va("%d%% UNLOCKED", (int)(pct * 100 + 0.5f)));
-		UI_TextBox(Rect(r.x, r.y + WP(89), r.w - WP(20), 0), of, HA_RIGHT, VA_TOP, va("%d of %d earned", A->earned, A->count));
-		PopAlpha(old);
-		y += r.h + WP(30);
+		if (!k) {
+			qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
+			t.track = 0.25f;
+			UI_Card(Rect(gx, y, gw, WP(90)), COL_ROW);
+			UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, ach_filter == 1 ? "NONE EARNED HERE YET" : "NOTHING HERE");
+			k = 2;
+			ch = WP(90) - WP(12);
+		}
+		y += ((k + 1) / 2) * (ch + WP(12));
 	}
-
-	// by rarity, three across
-	for (rr = 0; rr < 5; rr++) {
-		int n = 0, got = 0, k = 0;
-		float cw = (w - 2 * WP(12)) / 3, ch = WP(96);
-		for (i = 0; i < A->count; i++) if (A->items[i].rarity == rr) { n++; got += A->items[i].earned; }
-		if (!n) continue;
-		Draw_GroupHead(x0, y, w, rnames[rr], RarityColor(rr, 255), va("%d/%d", got, n));
-		y += WP(28);
-		// earned first, as the web lists them
-		for (i = 0; i < A->count; i++) {
-			if (A->items[i].rarity != rr || !A->items[i].earned) continue;
-			Draw_FeatCard(Rect(x0 + (k % 3) * (cw + WP(12)), y + (k / 3) * (ch + WP(12)), cw, ch), A->items[i].id, A->items[i].name, A->items[i].desc, rr, true, idx++);
-			k++;
-		}
-		for (i = 0; i < A->count; i++) {
-			if (A->items[i].rarity != rr || A->items[i].earned) continue;
-			Draw_FeatCard(Rect(x0 + (k % 3) * (cw + WP(12)), y + (k / 3) * (ch + WP(12)), cw, ch), A->items[i].id, A->items[i].name, A->items[i].desc, rr, false, idx++);
-			k++;
-		}
-		y += ((k + 2) / 3) * (ch + WP(12)) + WP(22);
-	}
-	return y;
+	// the filter last: open, it lies over the cards
+	e = TabIn(0, 0, 0.6f); old = PushAlpha(e);
+	UI_Dropdown(Rect(gx, y0, WP(240), WP(42)), HIT_AFILT, ach_filters, 3, ach_filter, prof_drop == 3);
+	PopAlpha(old);
+	return max(y, y0 + WP(52) + 6 * WP(60));
 }
 
 // ---- RELICS -----------------------------------------------------------------
@@ -1417,7 +1412,16 @@ static qbool Profile_Click(int id)
 		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; prof_tab_t0 = curtime; }
 		UI_Sound(QWL_SND_TICK);
 	}
-	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST) { /* outside an open dropdown: closed above */ }
+	else if (id >= HIT_ACAT0 && id <= HIT_ACAT5) {
+		if (ach_cat != id - HIT_ACAT0) { ach_cat = id - HIT_ACAT0; prof_tab_t0 = curtime; }
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id == HIT_AFILT) { prof_drop = was == 3 ? 0 : 3; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_AFILT && id < HIT_AFILT_LAST) {
+		if (ach_filter != id - HIT_AFILT - 1) { ach_filter = id - HIT_AFILT - 1; prof_tab_t0 = curtime; }
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST || id == HIT_AFILT_LAST) { /* outside an open dropdown: closed above */ }
 	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
@@ -1465,6 +1469,8 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_user);
 	PERSIST(p, prof_tab);
 	PERSIST(p, map_metric);
+	PERSIST(p, ach_cat);
+	PERSIST(p, ach_filter);
 	Customization_Persist(p);
 	PERSIST(p, stat_mode);
 	PERSIST(p, prof_hist);
