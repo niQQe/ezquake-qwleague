@@ -299,9 +299,9 @@ void Draw_TopBar(const qwl_navtabs_t *own)
 	static double since;                 // since when
 	if (own != shown || since == 0) { shown = own; since = curtime; }
 	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));   // the black strip over it
+	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);    // under PLAY, which hangs past the band
 	if (own && own->count > 0) Draw_OwnBar(own, (float)(curtime - since));
 	else Draw_MainBar((float)(curtime - since));
-	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);
 }
 
 // The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top

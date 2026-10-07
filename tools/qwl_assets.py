@@ -888,9 +888,7 @@ def topbar_home(hot=False):
     """Accent block at the far left, its right edge straight."""
     W, H = px(TB_HOME_W), px(TB_H)
     top, bot = ((255, 104, 70), (201, 42, 20)) if not hot else ((255, 124, 92), (224, 50, 24))
-    im = vgrad(W, H, [(0, top), (1, bot)])
-    ImageDraw.Draw(im).line([(0, H - px(2)), (W, H - px(2))], fill=(255, 190, 170, 255), width=px(2))
-    return im
+    return vgrad(W, H, [(0, top), (1, bot)])   # no light along its foot: the nav's open item is the one with a foot
 
 def topbar_play(hot=False):
     """The PLAY tab, measured off Overwatch's (Skarmbild 2026-10-03 214211):
