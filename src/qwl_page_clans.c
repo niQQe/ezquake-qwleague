@@ -6,7 +6,7 @@ QWLeague screen — CLANS: directory and clan page.
 
 enum {
 	HIT_CLAN0 = QWL_HITS_CLANS, HIT_CLAN_LAST = HIT_CLAN0 + 39,   // clan cards on screen
-	HIT_CMODE0, HIT_CMODE1, HIT_CMINE, HIT_CBACK,
+	HIT_CMINE, HIT_CBACK,
 	HIT_CREGION0, HIT_CREGION_LAST = HIT_CREGION0 + 16,
 	HIT_CTAB0, HIT_CTAB4 = HIT_CTAB0 + 4,
 	HIT_CMEMBER0, HIT_CMEMBER_LAST = HIT_CMEMBER0 + 11
@@ -19,7 +19,6 @@ static qwl_clan_t clan_open;             // the clan shown (from the directory, 
 double clan_open_t0 = -10, clan_list_t0 = -10;
 static qwl_rect_t clan_from;             // the opened card's banner, for the flight
 static qwl_scroll_t clan_scroll;
-static qwl_glide_t clan_mode_glide;
 static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
 static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
 static float  clan_hover_k[QWL_CLANS_MAX];
@@ -150,9 +149,14 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 	}
 }
 
+#define CLANS_TOP (SUBNAV_BOTTOM + 22)   // where both views start, under the sub-bar (the modes)
+
+// The directory: no page title (the top bar says CLANS, the sub-bar the
+// mode); a line with the totals, then your clan and the regions beside the
+// grid of clans.
 static void Draw_ClanDirectory(float dt)
 {
-	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = BAR_H + 30, e, old;
+	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = CLANS_TOP, e, old;
 	qwl_me_t me = QWL_API_Me();
 	qwl_clans_t *L = &clan_list_cache;
 	int i, mine = -1, slot = 0;
@@ -161,47 +165,21 @@ static void Draw_ClanDirectory(float dt)
 	QWL_API_Clans(ClanModeId(), L);
 	for (i = 0; i < L->count; i++) if (mine < 0 && ClanHasMe(&L->clans[i], me.username)) mine = i;
 
-	// header
+	// the totals
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t k = TLabel(9, COL_ACCENT), t = THead(42, COL_WHITE), b = TBody(13, COL_FG_2);
-		k.track = 0.45f; t.track = 0.01f;
-		UI_TextAt(x0 + 30 * (1 - e), top, k, "COMMUNITY");
-		UI_TextAt(x0 + 30 * (1 - e), top + 20, t, "CLANS");
-		UI_TextAt(x0 + 30 * (1 - e), top + 20 + UI_CapHeight(t) + 16, b, "Assemble a roster, claim a team tag, and sign up for tournaments as a clan.");
-	}
-	{
-		static const char *labels[3] = { "CLANS", "PLAYERS", "ONLINE" };
-		int vals[3];
-		float sx = x0 + w;
-		vals[0] = L->total_clans; vals[1] = L->total_members; vals[2] = L->total_online;
-		for (i = 2; i >= 0; i--) {
-			qwl_text_t v = THead(30, i == 2 && vals[2] ? COL_WIN : COL_WHITE), l = TLabel(8, COL_FG_DIM);
-			const char *vs = va("%d", (int)(vals[i] * e));
-			float cw = max(UI_TextWidth(v, va("%d", vals[i])), UI_TextWidth(l, labels[i])) + 36;
-			l.track = 0.3f;
-			sx -= cw;
-			UI_TextBox(Rect(sx, top + 10, cw, 0), v, HA_CENTER, VA_TOP, vs);
-			UI_TextBox(Rect(sx, top + 10 + UI_CapHeight(v) + 10, cw, 0), l, HA_CENTER, VA_TOP, labels[i]);
-			if (i) UI_Fill(Rect(sx, top + 6, 1, 52), COL_RULE_STRONG);
-		}
-	}
-	PopAlpha(old);
-
-	// 4ON4 / 2ON2
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	{
-		static const char *modes[2] = { "4ON4", "2ON2" };
-		qwl_rect_t bar = Rect(x0, top + 96, w, 34);
-		UI_Tabs(bar, 15, modes, 2, clan_mode, HIT_CMODE0, 0, &clan_mode_glide, dt);
+		qwl_text_t k = TLabel(9, COL_FG_DIM);
+		k.track = 0.3f;
+		UI_TextBox(Rect(x0, top, w, 28), k, HA_LEFT, VA_MIDDLE, L->state != QWL_LADDER_READY ? "LOADING..."
+		           : va("%s  -  %d CLANS  -  %d PLAYERS  -  %d ONLINE", UI_Upper(ClanModeId()), L->total_clans, L->total_members, L->total_online));
 	}
 	PopAlpha(old);
 
 	// sidebar: your clan, regions
 	{
-		qwl_rect_t side = Rect(x0, top + 154, 300, 0);
+		qwl_rect_t side = Rect(x0, top + 54, 300, 0);
 		float y = side.y;
-		e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
+		e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
 		if (mine >= 0) {
 			const qwl_clan_t *c = &L->clans[mine];
 			qwl_rect_t box = Rect(side.x, y, side.w, 120 + 26 * min(4, c->brief_count) + 56);
@@ -247,7 +225,7 @@ static void Draw_ClanDirectory(float dt)
 
 	// the grid (scrolls under the tabs)
 	{
-		float gx = x0 + 324, gw = w - 324, gy0 = top + 154, cw, ch = 252, gap = 16, h;
+		float gx = x0 + 324, gw = w - 324, gy0 = top + 54, cw, ch = 252, gap = 16, h;
 		int cols = 3, n = 0;
 		cw = (gw - gap * (cols - 1)) / cols;
 		UI_ScrollStep(&clan_scroll, dt);
@@ -285,7 +263,7 @@ static void Draw_ClanDirectory(float dt)
 
 static void Draw_ClanPage(float dt)
 {
-	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = BAR_H + 30 - clan_scroll.pos;
+	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1500.0f), x0 = (CW - w) / 2, top = CLANS_TOP - clan_scroll.pos;
 	float t = ClanClock(clan_open_t0), fly = EaseInOutCubic(Clamp01(t / 0.55f)), e, old;
 	qwl_clan_detail_t D;
 	const qwl_clan_t *c;
@@ -503,7 +481,6 @@ static qbool Clans_Nav(void)
 static qbool Clans_Click(int id)
 {
 	if (id >= HIT_CLAN0 && id <= HIT_CLAN_LAST) Clans_Open(clan_hit[id - HIT_CLAN0], clan_hit_tag[id - HIT_CLAN0]);
-	else if (id == HIT_CMODE0 || id == HIT_CMODE1) Clans_Mode(id - HIT_CMODE0);
 	else if (id == HIT_CMINE) {
 		qwl_me_t me = QWL_API_Me();
 		int i;
@@ -557,6 +534,33 @@ static void Clans_Persist(qwl_persist_t *p)
 	PERSIST(p, clan_mode);
 }
 
+// Its modes, on the sub-bar. On a clan, its own mode is the one lit, and
+// picking one goes back to that mode's directory.
+static const char *const clan_mode_labels[2] = { "4ON4", "2ON2" };
+
+static const char *Clans_ModeLabel(int i)
+{
+	return clan_mode_labels[i];
+}
+
+static int Clans_ModeNow(void)
+{
+	return clan_view ? !strcasecmp(clan_open.mode, "2on2") : clan_mode;
+}
+
+static void Clans_Pick(int i)
+{
+	if (clan_view) {
+		clan_view = 0;
+		clan_list_t0 = curtime;
+		UI_ScrollReset(&clan_scroll);
+		if (i == clan_mode) UI_Sound(QWL_SND_TICK);
+	}
+	Clans_Mode(i);
+}
+
+static const qwl_subnav_t clans_subnav = { Clans_ModeLabel, 2, Clans_ModeNow, Clans_Pick };
+
 const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
                                 .scroll = &clan_scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,
-                                .persist = Clans_Persist };
+                                .persist = Clans_Persist, .subnav = &clans_subnav };
