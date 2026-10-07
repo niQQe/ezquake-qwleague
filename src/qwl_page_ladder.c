@@ -305,7 +305,7 @@ rows top to bottom.
 #define LADDER_TOP (SUBNAV_BOTTOM + 22)   // where the page starts, under the sub-bar
 static void Draw_Ladder(float dt)
 {
-	float w = WP(PROF_W), top;   // the list pages' shared width (Recent, Schedule, Clips), centred
+	float m = max(48.0f, CW * 0.05f), top;   // full width, its left under the sub-bar's
 	qwl_rect_t page;
 	qwl_ladder_t L;
 	qwl_me_t me = QWL_API_Me();
@@ -322,7 +322,7 @@ static void Draw_Ladder(float dt)
 		if (!strcasecmp(L.rows[i].name, me.username)) me_i = i;
 	}
 	UI_ScrollStep(&ladder_scroll, dt);
-	page = Rect((CW - w) / 2, LADDER_TOP - ladder_scroll.pos, w, 4000);
+	page = Rect(m, LADDER_TOP - ladder_scroll.pos, CW - 2 * m, 4000);
 	top = page.y;
 
 	// the season's header (Overwatch's): the season big, the ladder and how many on it; the
