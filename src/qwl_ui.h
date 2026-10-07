@@ -82,6 +82,12 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
 #define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
 #define COL_BAND          QWL_RGB(QWL_HEX_BAND, 255)
+// list rows: square and flat (the ladder's)
+#define COL_ROW           QWL_RGB(0x1d1f28, 255)
+#define COL_ROW_HOT       QWL_RGB(0x262833, 255)
+#define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // one of the top three
+#define COL_ROW_ME        QWL_RGB(0x321817, 255)   // yours
+#define COL_ROW_EDGE      QWL_RGB(0x2a2a33, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
@@ -159,6 +165,7 @@ void UI_ClipEnd(void);
 // primitives
 
 void  UI_Fill(qwl_rect_t r, color_t c);
+void  UI_Outline(qwl_rect_t r, float t, color_t c);                  // a square box's edge, t thick, inside r
 void  UI_HLine(float x, float y, float w, color_t c);
 void  UI_VLine(float x, float y, float h, color_t c);
 void  UI_Circle(float cx, float cy, float r, color_t c);

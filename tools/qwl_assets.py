@@ -1739,8 +1739,7 @@ def manifest(st):
     m['rr-loss-dim'] = lambda: nine_fill((60, 18, 26)); m['rim-loss-soft'] = lambda: nine_rim((190, 40, 62))
     m['rr-surface-row'] = lambda: nine_fill((29, 31, 40))       # rows: flat, no gradient
     m['rr-surface-row-hot'] = lambda: nine_fill((38, 40, 51))
-    m['rr-surface-row-top'] = lambda: nine_fill((36, 38, 49))   # ...one of a ladder's top three
-    m['rr-me-row'] = lambda: nine_fill((50, 24, 23))
+
     m['shade-top'] = shade_top
     m['shade-bottom'] = shade_bottom
     m['ui-cursor'] = ui_cursor

@@ -357,6 +357,15 @@ void UI_Fill(qwl_rect_t r, color_t c)
 	FillPx(SX(r.x), SY(r.y), r.w * qwl_ui.s, r.h * qwl_ui.s, c);
 }
 
+// A square box's edge, `t` thick, inside r.
+void UI_Outline(qwl_rect_t r, float t, color_t c)
+{
+	UI_Fill(Rect(r.x, r.y, r.w, t), c);
+	UI_Fill(Rect(r.x, r.y + r.h - t, r.w, t), c);
+	UI_Fill(Rect(r.x, r.y + t, t, r.h - 2 * t), c);
+	UI_Fill(Rect(r.x + r.w - t, r.y + t, t, r.h - 2 * t), c);
+}
+
 void UI_HLine(float x, float y, float w, color_t c)
 {
 	FillPx(SX(x), SY(y), w * qwl_ui.s, max(1.0f, qwl_ui.s), c);
