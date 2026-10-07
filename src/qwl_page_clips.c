@@ -9,7 +9,7 @@ enum {
 	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23,           // ... who cut it
 	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
 	HIT_CLPLAY, HIT_CLSORT0, HIT_CLSORT2 = HIT_CLSORT0 + 2,
-	HIT_CLMODE0, HIT_CLMODE7 = HIT_CLMODE0 + 7, HIT_CLFIND,
+	HIT_CLFIND,
 	HIT_CLIPCANCEL
 };
 
@@ -195,6 +195,12 @@ static void Clips_Filter(int sort, int mode)
 	UI_Sound(QWL_SND_TICK);
 }
 
+// A mode's label, as the sub-bar shows it: 0 all, else 1 + qwl_profile_mode_ids index.
+static const char *Clips_ModeLabel(int i)
+{
+	return i ? qwl_mock_modes[i - 1].label : "ALL MODES";
+}
+
 static float ClipsIn(int i)
 {
 	return Stagger(ViewClock(clips_t0) - 0.12f, min(i, 12), 0.05f, 0.6f);
@@ -270,26 +276,21 @@ static void Draw_Clips(float dt)
 	int i;
 
 	UI_ScrollStep(&clips_scroll, dt);
-	y0 = BAR_H + WP(30) - clips_scroll.pos;
+	y0 = SUBNAV_BOTTOM + WP(22) - clips_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says CLIPS)
+	QWL_API_Clips(NULL, clips_sort_ids[clips_sort], clips_mode ? qwl_profile_mode_ids[clips_mode - 1] : "", L);
 
-
-	// header
+	// what's shown, and the sort on its right: a segmented control with a gliding wash
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t k = TLabel(WP(9), COL_ACCENT), t = THead(WP(40), COL_WHITE);
-		k.track = 0.45f;
-		UI_TextAt(x0, y0 + WP(8), k, "HIGHLIGHTS");
-		UI_TextAt(x0, y0 + WP(26) + WP(10) * (1 - e), t, "CLIPS");
-		UI_TextAt(x0, y0 + WP(78), TBody(WP(13), COL_FG_DIM), "Moments cut from match demos, replayed right here in the client. Press one to watch it.");
-	}
-	// sort: a segmented control with a gliding wash
-	{
-		qwl_text_t st = TLabel(WP(11), COL_FG_DIM);
+		qwl_text_t st = TLabel(WP(11), COL_FG_DIM), k = TLabel(WP(9), COL_FG_DIM);
 		float bw[3], total = WP(8), x, tx = 0, tw = 0;
 		qwl_rect_t box;
 		st.track = 0.15f;
+		k.track = 0.3f;
 		for (i = 0; i < 3; i++) { bw[i] = UI_TextWidth(st, clips_sort_labels[i]) + WP(28); total += bw[i]; }
-		box = Rect(x0 + w - total, y0 + WP(28), total, WP(44));
+		box = Rect(x0 + w - total, y0, total, WP(44));
+		UI_TextBox(Rect(x0, y0, w - total, box.h), k, HA_LEFT, VA_MIDDLE, L->state != QWL_LADDER_READY ? "LOADING..."
+		           : va("%s  -  %d CLIPS  -  CUT FROM MATCH DEMOS", Clips_ModeLabel(clips_mode), L->total));
 		UI_NineSlice(box, WP(8), "rr-surface", 0.9f);
 		UI_NineSlice(box, WP(8), "rim-strong", 1.0f);
 		x = box.x + WP(4);
@@ -306,29 +307,7 @@ static void Draw_Clips(float dt)
 	}
 	PopAlpha(old);
 
-	// modes: round chips, every mode offered whether or not it has clips
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t ct = TLabel(WP(9.5f), COL_FG_DIM);
-		float x = x0, cy = y0 + WP(120);
-		ct.track = 0.15f;
-		for (i = 0; i <= QWL_PROFILE_MODES; i++) {
-			const char *lab = i ? UI_Upper(qwl_mock_modes[i - 1].label) : "ALL MODES";
-			float bw = UI_TextWidth(ct, lab) + WP(26);
-			qbool sel = i == clips_mode, hot = UI_Hover() == HIT_CLMODE0 + i;
-			qwl_rect_t b = Rect(x, cy, bw, WP(32));
-			ct.color = sel ? COL_ACCENT_HOT : hot ? COL_WHITE : COL_FG_DIM;
-			UI_NineSlice(b, WP(16), sel ? "rr-accent-dim" : "rr-surface", sel ? 1.0f : 0.7f);
-			UI_NineSlice(b, WP(16), sel ? "rim-accent" : hot ? "rim-dim" : "rim-strong", sel ? 0.9f : 1.0f);
-			UI_TextBox(b, ct, HA_CENTER, VA_MIDDLE, lab);
-			UI_Region(HIT_CLMODE0 + i, b);
-			x += bw + WP(8);
-		}
-	}
-	PopAlpha(old);
-
-	y = y0 + WP(176);
-	QWL_API_Clips(NULL, clips_sort_ids[clips_sort], clips_mode ? qwl_profile_mode_ids[clips_mode - 1] : "", L);
+	y = y0 + WP(74);
 	if (!L->count) {
 		// nothing yet: three empty frames and how a clip gets made
 		qwl_text_t t = THead(WP(24), COL_FG);
@@ -477,7 +456,6 @@ static void Clips_Enter(void)
 static qbool Clips_PageClick(int id)
 {
 	if (id >= HIT_CLSORT0 && id <= HIT_CLSORT2) Clips_Filter(id - HIT_CLSORT0, clips_mode);
-	else if (id >= HIT_CLMODE0 && id <= HIT_CLMODE7) Clips_Filter(clips_sort, id - HIT_CLMODE0);
 	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); UI_Sound(QWL_SND_TICK); }
 	else return false;
 	return true;
@@ -504,5 +482,18 @@ static void Clips_Persist(qwl_persist_t *p)
 	PERSIST(p, clips_mode);
 }
 
+// Its modes, on the sub-bar.
+static int Clips_ModeNow(void)
+{
+	return clips_mode;
+}
+
+static void Clips_Mode(int i)
+{
+	Clips_Filter(clips_sort, i);
+}
+
+static const qwl_subnav_t clips_subnav = { Clips_ModeLabel, QWL_PROFILE_MODES + 1, Clips_ModeNow, Clips_Mode };
+
 const qwl_page_t page_clips = { .draw = Draw_Clips, .enter = Clips_Enter, .click = Clips_PageClick, .key = Clips_Key,
-                                .scroll = &clips_scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist };
+                                .scroll = &clips_scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist, .subnav = &clips_subnav };
