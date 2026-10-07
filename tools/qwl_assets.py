@@ -888,7 +888,7 @@ def hex_cell(size=(128, 128)):
 # the PLAY tab hanging below it. Geometry (canvas units) is shared with
 # Draw_TopBar in src/menu_qwleague.c: band 52 tall, slant 11 over the band,
 # PLAY tab 250 wide at the top, 220 at the bottom, 72 tall.
-TB_H, TB_SLANT, TB_CAP, TB_HOME_W = 64, 23, 42, 68   # slant matches the PLAY tab's sides (28 over 76)
+TB_H, TB_SLANT, TB_CAP, TB_HOME_W = 64, 23, 42, 68   # slant matches the PLAY tab's sides (26 over 72)
 TB_BAND = [(0, (30, 30, 38)), (1, (17, 17, 22))]
 
 def topbar_band():
@@ -932,9 +932,9 @@ def topbar_play(hot=False):
       - rim: even all round (a heavier foot and broken sides read as a
         bevel, the face sunk in)
       - a subtle glow radiating out from the edges"""
-    tw, th = 260, 76
+    tw, th = 260, 72
     W, H = px(tw), px(th)
-    inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
+    inset, cx_, cy_ = px(26), px(7.1), px(8)   # its slant kept with the wings' (26 over 72)
     outer_pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
     outer = poly_mask((W, H), outer_pts)
     pad = px(6)
@@ -978,9 +978,9 @@ def topbar_play_aura():
     margin so Draw_TopBar can scale copies outward from the tab's centre. Each
     copy is softer than the spacing between copies, so together they read as
     one continuous outflow of light, not pulses."""
-    tw, th, margin = 260, 76, 46
+    tw, th, margin = 260, 72, 46
     W, H, M = px(tw), px(th), px(margin)
-    inset, cx_, cy_ = px(28), px(7.1), px(8)   # its slant kept with the wings' (28 over 76)
+    inset, cx_, cy_ = px(26), px(7.1), px(8)   # its slant kept with the wings' (26 over 72)
     big = Image.new('L', (W + 2 * M, H + 2 * M))
     pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
     ImageDraw.Draw(big).polygon([(x + M, y + M) for x, y in pts], outline=255, width=px(5))
