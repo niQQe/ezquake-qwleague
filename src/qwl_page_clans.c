@@ -559,7 +559,7 @@ static void Clans_Pick(int i)
 	Clans_Mode(i);
 }
 
-static const qwl_subnav_t clans_subnav = { Clans_ModeLabel, 2, Clans_ModeNow, Clans_Pick };
+static const qwl_navtabs_t clans_subnav = { Clans_ModeLabel, 2, Clans_ModeNow, Clans_Pick };
 
 const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
                                 .scroll = &clan_scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,

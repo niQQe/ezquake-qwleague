@@ -289,6 +289,7 @@ void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int se
 void  UI_NavCell(qwl_rect_t cell, int id, qbool on, float k);
 void  UI_Flash(int id);   // a press: its nav cell flashes white
 float UI_SubNavWidth(float px, float pad, const char *const *labels, int n);
+void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in);
 void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, int n, int sel, int id0, float in);
 // Chips at (x, y), `h` tall, the selected one in a gliding accent wash; bit i
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.

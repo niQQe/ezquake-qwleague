@@ -10,12 +10,13 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #define NAV_PX    19                      // the nav's type
 
 typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
+// Your profile isn't in it: the avatar opens it (Draw_Account).
 // The nav runs left to right from the home block across the left wing;
 // whatever the wing can't hold carries on in the right wing, after PLAY,
 // in the same order. `brief` is what a label shortens to when the right
 // wing runs out of room too.
 static const qwl_nav_t nav_items[] = {
-	{ "PROFILE", "PROFILE", TAB_PROFILE }, { "LADDER", "LADDER", TAB_LADDER }, { "SHOP", "SHOP", TAB_SHOP },
+	{ "LADDER", "LADDER", TAB_LADDER }, { "SHOP", "SHOP", TAB_SHOP },
 	{ "CLANS", "CLANS", TAB_CLANS }, { "TOURNAMENTS", "TOURNEYS", TAB_TOURN }, { "ACTIVE GAMES", "ACTIVE", TAB_ACTIVE },
 	{ "RECENT GAMES", "RECENT", TAB_RECENT }, { "SCHEDULED GAMES", "SCHEDULE", TAB_SCHEDULE }, { "CLIPS", "CLIPS", TAB_CLIPS },
 };
@@ -152,6 +153,46 @@ static void Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qbo
 	}
 }
 
+// The account cluster, laid right to left from the bar's right edge:
+// settings and avatar in darker square cells flush to it, then the bell.
+// Returns where it begins.
+static float Draw_Account(void)
+{
+	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
+	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, 72, 0);
+	qwl_rect_t r;
+	qwl_me_t me = QWL_API_Me();
+	int unread;
+
+	UI_Fill(gear, QWL_RGB(0x000000, 70));
+	UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
+	UI_Pic(RCentered(gear, 22, 22), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
+	UI_Region(HIT_SETTINGS, gear);
+
+	// the avatar: your profile (it has no place in the nav)
+	UI_Fill(av, QWL_RGB(QWL_HEX_BG, 150));
+	UI_VLine(av.x, av.y, av.h, QWL_RGB(0x000000, 160));
+	UI_Pic(RCentered(av, 48, 48), "avatar", 1.0f);
+	UI_Pic(Rect(av.x + av.w - 28, av.y + av.h - 28, 25, 25), va("tier-%s", tiers[TierFor(me.elo)].name), 1.0f);
+	if (UI_Hover() == HIT_TAB0 + TAB_PROFILE || tab == TAB_PROFILE) UI_Fill(Rect(av.x, av.y + av.h - 3, av.w, 3), COL_ACCENT);
+	UI_Region(HIT_TAB0 + TAB_PROFILE, av);
+
+	RCutRight(&row, 0, 26);   // the bell keeps its distance from the avatar
+
+	// notifications: the bell, how many are unread on its shoulder
+	r = RCutRight(&row, 22, 0);
+	UI_Pic(Rect(r.x, r.y + r.h / 2 - 11, 22, 22), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
+	if ((unread = Notify_Unread()) > 0) {
+		qwl_text_t n = TLabel(8, COL_WHITE);
+		const char *s = unread > 9 ? "9+" : va("%d", unread);
+		qwl_rect_t b = Rect(r.x + 11, r.y + r.h / 2 - 19, max(15.0f, UI_TextWidth(n, s) + 8), 15);
+		UI_NineSlice(b, 7.5f, "rr-accent", 1.0f);
+		UI_TextBox(b, n, HA_CENTER, VA_MIDDLE, s);
+	}
+	UI_Region(HIT_BELL, r);
+	return r.x;
+}
+
 /*
 Top bar, after Overwatch's: a flat dark band whose two wings end in slants
 running parallel to the PLAY tab, which hangs below the band. Home block at
@@ -159,8 +200,9 @@ the far left, nav in the left wing, account cluster in the right wing with
 the avatar and settings in darker square cells flush to the edge. The slants
 and the tab are baked (tools/qwl_assets.py "top bar"); their geometry —
 band 52, slant 11, tab 250/220 x 72 — is mirrored by the TB_* constants.
+`in`: seconds since the nav came (back) up; it fades in.
 */
-void Draw_TopBar(void)
+static void Draw_MainBar(float in)
 {
 	float cx = CW / 2;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 1.8);
@@ -169,18 +211,14 @@ void Draw_TopBar(void)
 	float wing_r = cx + TB_TAB_W / 2 + TB_GAP_X;            // right wing body starts here, cap before
 	qbool home_hot = (UI_Hover() == HIT_HOME) || tab == TAB_HOME;
 	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
-	qwl_me_t me = QWL_API_Me();
-	int ti = TierFor(me.elo);
-	float cluster_x = CW;   // where the account cluster begins
+	float cluster_x, old;
 	int nav_split;   // the nav items the left wing holds; the rest go right
 
-	// band: black top strip, two wings, soft shadow below
-	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));
+	// band: two wings
 	UI_Pic(Rect(0, TB_Y, wing_l, TB_H), "topbar-band", 1.0f);
 	UI_Pic(Rect(wing_l, TB_Y, TB_CAP, TB_H), "topbar-cap-l", 1.0f);
 	UI_Pic(Rect(wing_r - TB_CAP, TB_Y, TB_CAP, TB_H), "topbar-cap-r", 1.0f);
 	UI_Pic(Rect(wing_r, TB_Y, CW - wing_r, TB_H), "topbar-band", 1.0f);
-	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);
 
 	// home block
 	UI_Pic(Rect(0, TB_Y, TB_HOME_W, TB_H), home_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
@@ -189,6 +227,9 @@ void Draw_TopBar(void)
 		UI_Pic(Rect(TB_HOME_W / 2 - mw / 2, TB_Y + TB_H / 2 - mh / 2, mw, mh), "logo-mark-white", 1.0f);
 	}
 	UI_Region(HIT_HOME, Rect(0, TB_Y, TB_HOME_W, TB_H));
+
+	cluster_x = Draw_Account();
+	old = PushAlpha(EaseOutCubic(Clamp01(in / 0.3f)));
 
 	// the nav from the home block across the left wing, as far as it goes
 	nav_split = NavLeftCount(wing_l - 30 - (TB_HOME_W + NAV_GAP / 2));
@@ -226,44 +267,41 @@ void Draw_TopBar(void)
 	}
 	UI_Region(HIT_TAB0 + TAB_PLAY, tabr);
 
-	// right wing, laid right to left: settings cell, avatar cell, then the cluster
-	{
-		qwl_rect_t row = Rect(wing_r, TB_Y, CW - wing_r, TB_H);
-		qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, 72, 0);
-		qwl_rect_t r;
-		int unread;
-
-		UI_Fill(gear, QWL_RGB(0x000000, 70));
-		UI_VLine(gear.x, gear.y, gear.h, QWL_RGB(0x000000, 160));
-		UI_Pic(RCentered(gear, 22, 22), "icon-gear", UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
-		UI_Region(HIT_SETTINGS, gear);
-
-		UI_Fill(av, QWL_RGB(QWL_HEX_BG, 150));
-		UI_VLine(av.x, av.y, av.h, QWL_RGB(0x000000, 160));
-		UI_Pic(RCentered(av, 48, 48), "avatar", 1.0f);
-		UI_Pic(Rect(av.x + av.w - 28, av.y + av.h - 28, 25, 25), va("tier-%s", tiers[ti].name), 1.0f);
-		if (UI_Hover() == HIT_TAB0 + TAB_PROFILE) UI_Fill(Rect(av.x, av.y + av.h - 2, av.w, 2), COL_ACCENT);
-		UI_Region(HIT_TAB0 + TAB_PROFILE, av);
-
-		RCutRight(&row, 0, 26);   // the bell keeps its distance from the avatar
-
-		// notifications: the bell, how many are unread on its shoulder
-		r = RCutRight(&row, 22, 0);
-		UI_Pic(Rect(r.x, r.y + r.h / 2 - 11, 22, 22), "icon-bell", UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
-		if ((unread = Notify_Unread()) > 0) {
-			qwl_text_t n = TLabel(8, COL_WHITE);
-			const char *s = unread > 9 ? "9+" : va("%d", unread);
-			qwl_rect_t b = Rect(r.x + 11, r.y + r.h / 2 - 19, max(15.0f, UI_TextWidth(n, s) + 8), 15);
-			UI_NineSlice(b, 7.5f, "rr-accent", 1.0f);
-			UI_TextBox(b, n, HA_CENTER, VA_MIDDLE, s);
-		}
-		UI_Region(HIT_BELL, r);
-		cluster_x = r.x;
-	}
-
 	// the rest of it after the PLAY tab, up to the account cluster
 	if (nav_split < (int)(sizeof(nav_items) / sizeof(nav_items[0])))
 		Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + 30, cluster_x - 30, false);
+	PopAlpha(old);
+}
+
+// A place stepped into (a page's topnav): its tabs hold the bar, one flat
+// band, the nav and PLAY gone; the home block is the way back out. `in`:
+// seconds since they arrived (they come in one after another).
+static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
+{
+	const char *labels[16];
+	qbool back_hot = UI_Hover() == HIT_BACK;
+	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
+	int i, n = min(own->count, 16);
+
+	UI_Pic(Rect(0, TB_Y, CW, TB_H), "topbar-band", 1.0f);
+	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
+	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), 22, 22), "icon-chevron-left", COL_WHITE, 1.0f);
+	UI_Region(HIT_BACK, home);
+	Draw_Account();
+	for (i = 0; i < n; i++) labels[i] = own->label(i);
+	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, n, own->selected(), HIT_TOPNAV0, in);
+}
+
+// The top bar: the nav, or the open page's own tabs in its place (topnav).
+void Draw_TopBar(const qwl_navtabs_t *own)
+{
+	static const qwl_navtabs_t *shown;   // whose tabs hold the bar (NULL: the nav)
+	static double since;                 // since when
+	if (own != shown || since == 0) { shown = own; since = curtime; }
+	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));   // the black strip over it
+	if (own && own->count > 0) Draw_OwnBar(own, (float)(curtime - since));
+	else Draw_MainBar((float)(curtime - since));
+	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);
 }
 
 // The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top
@@ -272,9 +310,9 @@ void Draw_TopBar(void)
 // theirs (growing out from its left if there was none) and they arrive one
 // after another.
 #define SUBNAV_MORPH_S 0.32f
-void Draw_SubNav(const qwl_subnav_t *sn)
+void Draw_SubNav(const qwl_navtabs_t *sn)
 {
-	static const qwl_subnav_t *shown;   // whose tabs the band holds
+	static const qwl_navtabs_t *shown;   // whose tabs the band holds
 	static double since;                // when they arrived
 	static float from_w, band_w;        // the band's width then, and as last drawn
 	const char *labels[16];
@@ -310,7 +348,7 @@ void Draw_FooterHints(void)
 	           : tab == TAB_SETTINGS
 	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      TAB  category      ESC  back"
 	           : tab == TAB_PROFILE
-	           ? "LEFT / RIGHT  mode      TAB  page      ESC  console"
+	           ? "LEFT / RIGHT  mode      TAB  page      ESC  back"
 	           : tab == TAB_LADDER
 	           ? "LEFT / RIGHT  mode      UP / DOWN  scroll      TAB  page      ESC  console"
 	           : "TAB  page      ESC  console");

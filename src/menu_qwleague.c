@@ -273,7 +273,7 @@ void Menu_QWLeague_Draw(void)
 			if (Page(tab)->subnav) Draw_BackdropFade(BAR_H, SUBNAV_Y, SUBNAV_BOTTOM + 24);
 		}
 		Draw_SubNav(Page(tab)->subnav);
-		Draw_TopBar();
+		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints();
 		Notify_Draw(dt);
 		Draw_ClipModal();
@@ -319,9 +319,14 @@ static void Activate(int id)
 	}
 	else if (id == HIT_HOME)       Page_Go(TAB_HOME);
 	else if (id >= HIT_SUBNAV0 && id <= HIT_SUBNAV_LAST) {   // the open page's sub-bar: the page hears which
-		const qwl_subnav_t *sn = Page(tab)->subnav;
+		const qwl_navtabs_t *sn = Page(tab)->subnav;
 		if (sn && id - HIT_SUBNAV0 < sn->count) sn->pick(id - HIT_SUBNAV0);
 	}
+	else if (id >= HIT_TOPNAV0 && id <= HIT_TOPNAV_LAST) {   // ...or its tabs in the top bar
+		const qwl_navtabs_t *tn = Page(tab)->topnav;
+		if (tn && id - HIT_TOPNAV0 < tn->count) tn->pick(id - HIT_TOPNAV0);
+	}
+	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
@@ -344,6 +349,11 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	// the page first (its back, its arrows, the settings editor)
 	if (!console_key && QWL_API_SignedIn() && pg->key && pg->key(key, unichar)) return;
+	// a place stepped into (its tabs hold the top bar): ESC is its way back
+	if ((key == K_ESCAPE || key == K_BACKSPACE) && QWL_API_SignedIn() && pg->back) {
+		pg->back();
+		return;
+	}
 	// ESC / ` / ~ leave the screen for the console (game, if connected) — the
 	// same as the stock main menu (menu.c M_Main_Key). The console's own ESC /
 	// togglemenu brings it back.

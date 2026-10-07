@@ -92,6 +92,8 @@ enum {
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
+	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
+	HIT_BACK,                                           // ...and the way back out of it
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
@@ -110,15 +112,19 @@ enum {
 // NULL. A page owns its state, its click ids and its keys.
 typedef struct qwl_persist_s qwl_persist_t;
 
-// A page's own tabs, declared — the shell draws them on the sub-bar under
-// the top bar (Overwatch's), in the same place for every page, and hands a
-// pick back. The page lays its content out from SUBNAV_BOTTOM.
+// A page's own tabs, declared — the shell draws them and hands a pick back,
+// in one of two places (Overwatch's two):
+//   subnav  a main section's views (modes, kinds): on the sub-bar under the
+//           top bar, the nav staying up. The page lays its content out from
+//           SUBNAV_BOTTOM.
+//   topnav  a place stepped into (a profile): its tabs take the top bar over,
+//           the nav and PLAY giving way to a way back (the page's `back`).
 typedef struct {
 	const char *(*label)(int i);                // tab i's label, asked for as it's drawn
 	int   count;                                // up to 16
 	int  (*selected)(void);
 	void (*pick)(int i);                        // a tab was picked (the page sounds it)
-} qwl_subnav_t;
+} qwl_navtabs_t;
 
 #define SUBNAV_Y      (BAR_H + 12)
 #define SUBNAV_H      44
@@ -136,7 +142,9 @@ typedef struct {
 	qbool (*command)(const char *name);         // a console command (Cmd_Argv has the args): true = handled
 	void  (*mouse)(const mouse_state_t *ms);    // raw pointer events (drags)
 	void  (*persist)(qwl_persist_t *p);         // what survives a live reload (PERSIST each)
-	const qwl_subnav_t *subnav;                 // its own tabs, if it has any: the shell shows them
+	const qwl_navtabs_t *subnav;                // its own tabs on the sub-bar, if it has any
+	const qwl_navtabs_t *topnav;                // ...or in the top bar, in place of the nav (needs back)
+	void  (*back)(void);                        // out of it: the top bar's back, ESC
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -367,8 +375,8 @@ const char *CountryName(const char *cc);
 void Draw_Backdrop(void);
 void Draw_BackdropBand(qwl_rect_t band);
 void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
-void Draw_SubNav(const qwl_subnav_t *sn);   // the open page's sub-bar, if it declares one
-void Draw_TopBar(void);
+void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
+void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
 void Draw_FooterHints(void);
 
 // ---- signin (qwl_page_signin.c)

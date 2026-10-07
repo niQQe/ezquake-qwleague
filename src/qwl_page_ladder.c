@@ -436,7 +436,7 @@ static const char *Ladder_ModeLabel(int i)
 	return qwl_mock_modes[i].label;
 }
 
-static const qwl_subnav_t ladder_subnav = { Ladder_ModeLabel, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
+static const qwl_navtabs_t ladder_subnav = { Ladder_ModeLabel, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
 
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
                                  .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist,

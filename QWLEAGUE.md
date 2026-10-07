@@ -80,15 +80,28 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `command(name)` | a console command (args in `Cmd_Argv`); true = it was this page's |
 | `mouse(ms)` | raw pointer events (settings' slider drag) |
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
-| `subnav` | not a function: its own tabs, declared (`qwl_subnav_t`: `label(i)`, count, `selected()`, `pick(i)`) |
+| `subnav` | not a function: its own tabs on the sub-bar, declared (`qwl_navtabs_t`: `label(i)`, count, `selected()`, `pick(i)`) |
+| `topnav` | ...or its tabs in the top bar, in place of the nav (same type); needs `back` |
+| `back()` | out of a place stepped into: the top bar's back and ESC |
 
 Navigation chrome is the shell's, never a page's. The top bar is drawn by
-`qwl_menu_shell.c`; so is a page's own tab bar — the sub-bar under the top
-bar (Overwatch's) — from what the page declares in `subnav`, in the same
-place for every page. The core owns its click ids (`HIT_SUBNAV0..`) and
-hands a pick back to the page, which sounds it and lays its content out
-from `SUBNAV_BOTTOM`. Both bars are `UI_NavCell`s (hover wash, the open one
-filled and bordered, a press turning white to orange).
+`qwl_menu_shell.c`, and so are a page's own tabs, in one of Overwatch's two
+places:
+
+- **`subnav`** — a main section's views (Ladder's modes, Schedule's kinds):
+  the sub-bar under the top bar, the nav staying up. The page lays its
+  content out from `SUBNAV_BOTTOM`; content scrolled under the bar fades out
+  (`Draw_BackdropFade`).
+- **`topnav`** — a place stepped into (a profile): its tabs take the top bar
+  over, the nav and PLAY giving way to a back chevron (the page's `back`,
+  ESC too). It's left by back, not by the nav; the account cluster stays.
+
+The core owns the click ids (`HIT_SUBNAV0..`, `HIT_TOPNAV0..`, `HIT_BACK`)
+and hands a pick back to the page, which sounds it. Every nav item is a
+`UI_NavCell` (hover wash, the open one filled and bordered, a press turning
+white to orange); the tab rows (`UI_SubNav`, `UI_NavTabs`) arrive one tab
+after another when they change. Your profile isn't in the nav: the avatar
+opens it.
 
 Click ids: the screen keeps a handful (`HIT_TAB0 + page`, top bar, footer,
 a modal's backdrop). Each page numbers its regions from its own base

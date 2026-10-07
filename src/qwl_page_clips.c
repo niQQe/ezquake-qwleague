@@ -493,7 +493,7 @@ static void Clips_Mode(int i)
 	Clips_Filter(clips_sort, i);
 }
 
-static const qwl_subnav_t clips_subnav = { Clips_ModeLabel, QWL_PROFILE_MODES + 1, Clips_ModeNow, Clips_Mode };
+static const qwl_navtabs_t clips_subnav = { Clips_ModeLabel, QWL_PROFILE_MODES + 1, Clips_ModeNow, Clips_Mode };
 
 const qwl_page_t page_clips = { .draw = Draw_Clips, .enter = Clips_Enter, .click = Clips_PageClick, .key = Clips_Key,
                                 .scroll = &clips_scroll, .prefetch = Clips_Prefetch, .persist = Clips_Persist, .subnav = &clips_subnav };
