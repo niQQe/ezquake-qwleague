@@ -80,6 +80,15 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `command(name)` | a console command (args in `Cmd_Argv`); true = it was this page's |
 | `mouse(ms)` | raw pointer events (settings' slider drag) |
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
+| `subnav` | not a function: its own tabs, declared (`qwl_subnav_t`: labels, count, `selected()`, `pick(i)`) |
+
+Navigation chrome is the shell's, never a page's. The top bar is drawn by
+`qwl_menu_shell.c`; so is a page's own tab bar — the sub-bar under the top
+bar (Overwatch's) — from what the page declares in `subnav`, in the same
+place for every page. The core owns its click ids (`HIT_SUBNAV0..`) and
+hands a pick back to the page, which sounds it and lays its content out
+from `SUBNAV_BOTTOM`. Both bars are `UI_NavCell`s (hover wash, the open one
+filled and bordered, a press turning white to orange).
 
 Click ids: the screen keeps a handful (`HIT_TAB0 + page`, top bar, footer,
 a modal's backdrop). Each page numbers its regions from its own base
