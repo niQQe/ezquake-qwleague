@@ -269,6 +269,7 @@ void Menu_QWLeague_Draw(void)
 			Draw_BackdropBand(Rect(0, 0, CW, BAR_H));
 			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
 		}
+		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar();
 		Draw_FooterHints();
 		Notify_Draw(dt);
@@ -314,6 +315,10 @@ static void Activate(int id)
 		Page_Go(t);
 	}
 	else if (id == HIT_HOME)       Page_Go(TAB_HOME);
+	else if (id >= HIT_SUBNAV0 && id <= HIT_SUBNAV_LAST) {   // the open page's sub-bar: the page hears which
+		const qwl_subnav_t *sn = Page(tab)->subnav;
+		if (sn && id - HIT_SUBNAV0 < sn->count) sn->pick(id - HIT_SUBNAV0);
+	}
 	else if (id == HIT_BELL)       Notify_Toggle();
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }

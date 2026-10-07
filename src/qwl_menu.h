@@ -91,6 +91,7 @@ enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
@@ -108,6 +109,21 @@ enum {
 // A page is a table of hooks the core (menu_qwleague.c) routes to; any may be
 // NULL. A page owns its state, its click ids and its keys.
 typedef struct qwl_persist_s qwl_persist_t;
+
+// A page's own tabs, declared — the shell draws them on the sub-bar under
+// the top bar (Overwatch's), in the same place for every page, and hands a
+// pick back. The page lays its content out from SUBNAV_BOTTOM.
+typedef struct {
+	const char *const *labels;
+	int   count;                                // up to 16
+	int  (*selected)(void);
+	void (*pick)(int i);                        // a tab was picked (the page sounds it)
+} qwl_subnav_t;
+
+#define SUBNAV_Y      (BAR_H + 12)
+#define SUBNAV_H      44
+#define SUBNAV_BOTTOM (SUBNAV_Y + SUBNAV_H)     // a page with a sub-bar starts its content under this
+
 typedef struct {
 	void  (*draw)(float dt);
 	void  (*enter)(void);                       // arriving from another page: start over (first view, at the top)
@@ -120,6 +136,7 @@ typedef struct {
 	qbool (*command)(const char *name);         // a console command (Cmd_Argv has the args): true = handled
 	void  (*mouse)(const mouse_state_t *ms);    // raw pointer events (drags)
 	void  (*persist)(qwl_persist_t *p);         // what survives a live reload (PERSIST each)
+	const qwl_subnav_t *subnav;                 // its own tabs, if it has any: the shell shows them
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -349,6 +366,7 @@ const char *CountryName(const char *cc);
 // ---- shell (qwl_menu_shell.c)
 void Draw_Backdrop(void);
 void Draw_BackdropBand(qwl_rect_t band);
+void Draw_SubNav(const qwl_subnav_t *sn);   // the open page's sub-bar, if it declares one
 void Draw_TopBar(void);
 void Draw_FooterHints(void);
 

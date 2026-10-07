@@ -173,8 +173,8 @@ void Draw_TopBar(void)
 	UI_Region(HIT_HOME, Rect(0, TB_Y, TB_HOME_W, TB_H));
 
 	// the nav from the home block across the left wing, as far as it goes
-	nav_split = NavLeftCount(wing_l - 30 - 80);
-	Draw_NavGroup(nav_items, nav_split, 80, wing_l - 30, false);
+	nav_split = NavLeftCount(wing_l - 30 - (TB_HOME_W + NAV_GAP / 2));
+	Draw_NavGroup(nav_items, nav_split, TB_HOME_W + NAV_GAP / 2, wing_l - 30, false);   // the first cell starts where the home block ends
 
 	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
 	// then the plate, then the word centred on it (the QWL mark lives in the
@@ -246,6 +246,14 @@ void Draw_TopBar(void)
 	// the rest of it after the PLAY tab, up to the account cluster
 	if (nav_split < (int)(sizeof(nav_items) / sizeof(nav_items[0])))
 		Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + 30, cluster_x - 30, false);
+}
+
+// The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top
+// bar, its left with the first nav cell's, the same for every page.
+void Draw_SubNav(const qwl_subnav_t *sn)
+{
+	if (!sn || sn->count <= 0) return;
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, 0, SUBNAV_H), 17, 26, sn->labels, min(sn->count, 16), sn->selected(), HIT_SUBNAV0);
 }
 
 void Draw_FooterHints(void)

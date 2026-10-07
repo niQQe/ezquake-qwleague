@@ -5,8 +5,7 @@ QWLeague screen — SHOP: covers, frames and portraits, the try-on panel.
 #include "qwl_menu.h"
 
 enum {
-	HIT_SHTAB0 = QWL_HITS_SHOP, HIT_SHTAB4 = HIT_SHTAB0 + 4,   // categories
-	HIT_SHITEM0, HIT_SHITEM_LAST = HIT_SHITEM0 + 119,          // tiles on screen
+	HIT_SHITEM0 = QWL_HITS_SHOP, HIT_SHITEM_LAST = HIT_SHITEM0 + 119,          // tiles on screen
 	HIT_SHBUY, HIT_SHEQUIP
 };
 
@@ -292,24 +291,16 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 }
 
-#define SHOP_BAR_H 44   // the sub-bar
-
 static void Draw_Shop(float dt)
 {
 	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1560.0f), x0 = (CW - w) / 2;
 	float panel_w = 340, gw = w - panel_w - 28, y, e, old;
 	int slot = 0, i;
-	float top = BAR_H + 12, gy0 = top + SHOP_BAR_H + 22;   // the sub-bar, the grid under it
+	float gy0 = SUBNAV_BOTTOM + 22;   // under the sub-bar (the shell draws it: shop_subnav)
 
 	if (shop_sel < 0) {
 		for (i = 0; i < QWL_CATALOG_COUNT; i++) if (qwl_catalog[i].featured == 0) shop_sel = i;
 	}
-
-	// the sub-bar (fixed), after Overwatch's: the shop's own tabs, no page
-	// title (the top bar already says SHOP)
-	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	UI_SubNav(Rect(x0, top, w, SHOP_BAR_H), 17, 26, shop_tab_names, SHOP_TABS, shop_tab, HIT_SHTAB0);
-	PopAlpha(old);
 
 	// the grid (scrolls) ---------------------------------------------------
 	UI_ScrollStep(&shop_scroll, dt);
@@ -365,8 +356,7 @@ static void Draw_Shop(float dt)
 
 static qbool Shop_Click(int id)
 {
-	if (id >= HIT_SHTAB0 && id <= HIT_SHTAB4) Shop_Tab(id - HIT_SHTAB0);
-	else if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
+	if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) Shop_Select(shop_hit_item[id - HIT_SHITEM0]);
 	else if (id == HIT_SHBUY) {
 		if (shop_sel < 0 || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
 		// press once to arm, again to spend
@@ -396,4 +386,12 @@ static void Shop_Persist(qwl_persist_t *p)
 	PERSIST(p, shop_sel);
 }
 
-const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist };
+static int Shop_TabNow(void)
+{
+	return shop_tab;
+}
+
+static const qwl_subnav_t shop_subnav = { shop_tab_names, SHOP_TABS, Shop_TabNow, Shop_Tab };
+
+const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist,
+                               .subnav = &shop_subnav };
