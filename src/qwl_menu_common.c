@@ -197,6 +197,55 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 	UI_BlendNormal();
 }
 
+// The tier FX recipes, white-to-tier ramps filled in per draw. Sizes are in
+// badge widths, about the badge's centre.
+static const qwl_fx_t tier_pulse = {
+	"fx-ring", FX_POINT, 0, 0, 0.55f, 1, 1.8f, 0, 0, 0, 0, 0, 0, 0, 0.9f, 1.6f, 0, 0, 0, 0, 0, 0.5f, false
+};
+static const qwl_fx_t tier_embers = {
+	"fx-dot", FX_HEX, 0.40f, 0.46f, 16, 6, 1.5f, 0.5f, 0.22f, 0.1f, 270, 30, -0.12f, 0.4f, 0.13f, 0.03f, 0, 40, 60, 0, 0, 0.95f, false
+};
+static const qwl_fx_t tier_sparks = {
+	"fx-spark", FX_RING, 0.34f, 0.42f, 5, 0, 0.45f, 0.15f, 1.1f, 0.35f, FX_OUTWARD, 12, 0.6f, 2.8f, 0.05f, 0.02f, 0.11f, 0, 0, 0, 0, 1.0f, false
+};
+static const qwl_fx_t tier_shards = {
+	"fx-shard", FX_HEX, 0.48f, 0.54f, 2.5f, 2, 1.8f, 0.4f, 0.12f, 0.05f, FX_OUTWARD, 20, 0, 0.5f, 0.11f, 0.05f, 0, 70, 50, 0, 0, 0.8f, false
+};
+
+void Draw_TierFX(qwl_rect_t r, int ti, int id, qbool front)
+{
+	const qwl_look_t *L = LookFor(tiers[ti].name);
+	float cx = r.x + r.w / 2, cy = r.y + r.h / 2, sz = r.w;
+	int hot = (int)tiers[ti].hex;
+	qwl_fx_t fx;
+
+	if (!L) return;
+	if (!front) {
+		fx = tier_pulse; fx.col0 = fx.col1 = hot;
+		FX_Emit(id, &fx, cx, cy, sz, 1.0f);
+		return;
+	}
+	fx = tier_embers; fx.col0 = 0xffd0a0; fx.col1 = hot;
+	FX_Emit(id + 1, &fx, cx, cy, sz, 1.0f);
+	fx = tier_sparks; fx.col0 = 0xffffff; fx.col1 = hot;
+	FX_Emit(id + 2, &fx, cx, cy, sz, 1.0f);
+	fx = tier_shards; fx.col0 = 0xffe8e0; fx.col1 = hot;   // crystal flakes shed by the rim
+	FX_Emit(id + 3, &fx, cx, cy, sz, 1.0f);
+	// lightning: now and then an arc crackles along the rim, corner to corner
+	{
+		double gap = 1.2 + L->glint_gap * 0.3, t = curtime;
+		int n = (int)floor(t / gap);
+		float ph = (float)(t - n * gap);
+		if (ph < 0.28f) {
+			int a = (int)(Hash01(n * 3 + 1) * 6), b = a + 2;
+			float ra = sz * 0.47f, a0 = (a * 60 - 90) * (float)M_PI / 180, a1 = (b * 60 - 90) * (float)M_PI / 180;
+			float flick = (ph < 0.04f || (ph > 0.12f && ph < 0.16f)) ? 1.0f : 0.55f;   // strike, dip, restrike
+			FX_Bolt(cx + cosf(a0) * ra, cy + sinf(a0) * ra, cx + cosf(a1) * ra, cy + sinf(a1) * ra,
+			        sz * 0.03f, hot, flick * (1 - ph / 0.28f * 0.6f), n);
+		}
+	}
+}
+
 const char *FmtThousands(int n)
 {
 	static char buf[16];
