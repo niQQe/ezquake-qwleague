@@ -1609,9 +1609,10 @@ HF_BAND_FRAMES, HF_BAND_FPS = 60, 10.0         # 6 s: off the column's 4 s and 7
 
 def hexlive_band(style):
     """What's in the band's window, alive (drawn added over its dark
-    ground), in motion all the time: small shards of glass laid all the way
-    over the whole window, faint, edges glowing, each fading in and out on its own beat —
-    their beats spread so at every moment some are rising and some falling;
+    ground), in motion all the time: panes of glass of every size, stacked
+    over the whole window, faint, edges glowing, fading in and out with
+    neighbours taking their turns close together, so fades ripple through
+    the glass in local waves;
     and short sequences of bright ones — chains of shards lighting one
     after the next, each fading as the next flares, light darting a short
     way and dying out — their starts spread so several always run. Each
@@ -1659,23 +1660,27 @@ def hexlive_band(style):
             if len(picked) >= count: break
         return picked
 
-    spots = [(p_, 0.06, 0.11) for p_ in scatter(40, 0.055)] + [(p_, 0.035, 0.06) for p_ in scatter(40, 0.05)]
+    spots = ([(p_, 0.06, 0.11) for p_ in scatter(35, 0.055)] + [(p_, 0.035, 0.06) for p_ in scatter(35, 0.05)]
+             + [(p_, 0.018, 0.032) for p_ in scatter(30, 0.045)])
+    # neighbours take their turns close together: each pane's beat read off
+    # a smooth field over the band, so fades ripple through the glass in
+    # local waves (never round the frame)
+    beat = lambda x, y: _fbm(np.array([[x + 0.5]]), np.array([[y + 0.5]]), 0.0, 3, 3, 1, st['seed'] + 40, 2)[0, 0] * 2.5
     subtle = []
-    n = len(spots)
-    for i, ((px_, py_), lo, hi) in enumerate(spots):
+    for (px_, py_), lo, hi in spots:
         subtle.append(shard(px_, py_, rnd.uniform(lo, hi), True)
-                      + (((i * 7) % n) / n + rnd.uniform(-0.02, 0.02), rnd.choice((1, 1, 2)), rnd.uniform(0.4, 0.75)))
+                      + ((beat(px_, py_) + rnd.uniform(-0.03, 0.03)) % 1.0, 1, rnd.uniform(0.4, 0.75)))
     chains = []
-    n = 28
+    n = 40
     for i in range(n):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
         ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.03, 0.045)
-        start = ((i * 11) % n) / n; gap = rnd.uniform(0.02, 0.035)   # starts spread over the loop
+        start = ((i * 13) % n) / n; gap = rnd.uniform(0.02, 0.035)   # starts spread over the loop
         links = []
-        for j in range(rnd.randint(3, 5)):
+        for j in range(rnd.randint(3, 6)):
             ang += rnd.uniform(-0.5, 0.5)
-            links.append(shard(x, y, rnd.uniform(0.03, 0.055)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
+            links.append(shard(x, y, rnd.uniform(0.018, 0.06)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
         chains.append((links, rnd.choice((1, 2))))
     frames = []
@@ -1683,7 +1688,7 @@ def hexlive_band(style):
         t = f / HF_BAND_FRAMES
         soft_f = np.zeros_like(X); soft_e = np.zeros_like(X)
         for fl, ed, ph, kk, b in subtle:
-            k = b * _loop(t, kk, ph) ** 1.6                           # fading right in and right out
+            k = b * (0.15 + 0.85 * _loop(t, kk, ph) ** 1.6)          # fading in and out, never quite gone
             if k < 0.02: continue
             soft_f = np.maximum(soft_f, fl * k); soft_e = np.maximum(soft_e, ed * k)
         hot_f = np.zeros_like(X); hot_e = np.zeros_like(X)
