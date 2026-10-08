@@ -1660,8 +1660,7 @@ def hexlive_band(style):
             if len(picked) >= count: break
         return picked
 
-    spots = ([(p_, 0.08, 0.13) for p_ in scatter(25, 0.07)] + [(p_, 0.05, 0.08) for p_ in scatter(30, 0.055)]
-             + [(p_, 0.03, 0.045) for p_ in scatter(15, 0.05)])
+    spots = [(p_, 0.09, 0.15) for p_ in scatter(16, 0.1)] + [(p_, 0.03, 0.05) for p_ in scatter(20, 0.08)]
     # neighbours take their turns close together: each pane's beat read off
     # a smooth field over the band, so fades ripple through the glass in
     # local waves (never round the frame)
@@ -1669,22 +1668,22 @@ def hexlive_band(style):
     subtle = []
     for (px_, py_), lo, hi in spots:
         subtle.append(shard(px_, py_, rnd.uniform(lo, hi), True)
-                      + ((beat(px_, py_) + rnd.uniform(-0.03, 0.03)) % 1.0, 1, rnd.uniform(0.4, 0.75)))
+                      + ((beat(px_, py_) + rnd.uniform(-0.03, 0.03)) % 1.0, rnd.choice((2, 3)), rnd.uniform(0.45, 0.8)))
     chains = []
-    n = 24
+    n = 16
     # their starts: evenly spread over the loop but dealt out at random —
     # not by place, or the turns would sweep round the frame
     starts = [j / n for j in range(n)]; rnd.shuffle(starts)
     for i in range(n):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
-        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.04, 0.06)
+        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.06, 0.085)
         start = starts[i]; gap = rnd.uniform(0.02, 0.035)
         links = []
-        for j in range(rnd.randint(3, 5)):
+        for j in range(rnd.randint(2, 4)):
             ang += rnd.uniform(-0.5, 0.5)
             r = rnd.random()                                          # a mix, leaning large
-            size = rnd.uniform(0.02, 0.03) if r < 0.3 else rnd.uniform(0.035, 0.05) if r < 0.7 else rnd.uniform(0.055, 0.08)
+            size = rnd.uniform(0.025, 0.035) if r < 0.2 else rnd.uniform(0.045, 0.06) if r < 0.5 else rnd.uniform(0.07, 0.11)
             links.append(shard(x, y, size) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
         chains.append((links, 2))
