@@ -1,6 +1,6 @@
 /*
-QWLeague particle effects — light that moves: embers, sparks, shards, rings,
-lightning (qwl_fx.h has the model).
+QWLeague particle effects — light that moves: embers, sparks, shards
+(qwl_fx.h has the model).
 
 One pool of particles is shared by every emitter; each particle remembers its
 emitter and lives in that emitter's size units, relative to its centre, so
@@ -52,13 +52,6 @@ static float Rand01(void)
 }
 
 static float RandPM(void) { return Rand01() * 2 - 1; }
-
-// Deterministic, for the bolts: the same seed forks the same way.
-static float Hash(unsigned int n)
-{
-	n = (n ^ 61) ^ (n >> 16); n *= 9; n ^= n >> 4; n *= 0x27d4eb2d; n ^= n >> 15;
-	return (n & 0xffffff) / 16777216.0f;
-}
 
 static color_t Mix(int a, int b, float u, float alpha)
 {
@@ -219,89 +212,4 @@ void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float a
 		}
 	}
 	if (!fx->solid) UI_BlendNormal();
-}
-
-// ---------------------------------------------------------------------------
-// lightning
-
-#define BOLT_DEPTH 4                       // 2^4 = 16 segments
-#define BOLT_PTS   ((1 << BOLT_DEPTH) + 1)
-
-// The arc's points by midpoint displacement: each split pushes the middle
-// sideways by up to `jag` of the span, half as much at each finer level.
-static void BoltPoints(float x1, float y1, float x2, float y2, float jag, unsigned int seed, float *px, float *py)
-{
-	int step, i;
-	float nx = -(y2 - y1), ny = x2 - x1;   // the side direction, span long
-
-	px[0] = x1; py[0] = y1;
-	px[BOLT_PTS - 1] = x2; py[BOLT_PTS - 1] = y2;
-	for (step = BOLT_PTS - 1; step > 1; step /= 2, jag *= 0.5f) {
-		for (i = 0; i + step < BOLT_PTS; i += step) {
-			int m = i + step / 2;
-			float off = (Hash(seed + m * 131u + step * 7919u) * 2 - 1) * jag;
-			px[m] = (px[i] + px[i + step]) / 2 + nx * off;
-			py[m] = (py[i] + py[i + step]) / 2 + ny * off;
-		}
-	}
-}
-
-static void BoltStroke(const float *px, const float *py, int n, float thick, color_t c)
-{
-	int i;
-	for (i = 0; i + 1 < n; i++) {
-		float dx = px[i + 1] - px[i], dy = py[i + 1] - py[i];
-		float len = sqrtf(dx * dx + dy * dy) + thick;   // overlap: the round ends join
-		float mx = (px[i] + px[i + 1]) / 2, my = (py[i] + py[i + 1]) / 2;
-		UI_PicSpin(Rect(mx - len / 2, my - thick / 2, len, thick), "fx-bolt", atan2f(dy, dx), c, 1.0f);
-	}
-}
-
-void FX_BoltPath(const float *px, const float *py, int n, float thick, int col, float alpha, int seed)
-{
-	float jx[FX_PATH_MAX], jy[FX_PATH_MAX];
-	unsigned int s = (unsigned int)seed * 2654435761u + (unsigned int)(curtime * 24);
-	int i;
-
-	if (alpha <= 0.01f || n < 2) return;
-	n = min(n, FX_PATH_MAX);
-	// jagged: each inner point knocked sideways (across its neighbours) by up to
-	// most of the stroke's core width, re-rolled 24 times a second
-	for (i = 0; i < n; i++) {
-		float dx = px[min(i + 1, n - 1)] - px[max(i - 1, 0)], dy = py[min(i + 1, n - 1)] - py[max(i - 1, 0)];
-		float len = max(0.001f, sqrtf(dx * dx + dy * dy));
-		float off = (i == 0 || i == n - 1) ? 0 : (Hash(s + i * 97u) * 2 - 1) * thick * 0.7f;
-		jx[i] = px[i] - dy / len * off;
-		jy[i] = py[i] + dx / len * off;
-	}
-	UI_BlendAdd();
-	BoltStroke(jx, jy, n, thick * 4.5f, Mix(col, col, 0, alpha * 0.4f));
-	BoltStroke(jx, jy, n, thick * 2, Mix(col, 0xffffff, 0.35f, alpha * 0.6f));
-	BoltStroke(jx, jy, n, thick, Mix(col, 0xffffff, 0.85f, alpha));
-	UI_BlendNormal();
-}
-
-void FX_Bolt(float x1, float y1, float x2, float y2, float thick, int col, float alpha, int seed)
-{
-	float px[BOLT_PTS], py[BOLT_PTS], fx_[BOLT_PTS], fy[BOLT_PTS];
-	unsigned int s = (unsigned int)seed * 2654435761u + (unsigned int)(curtime * 15);
-	int at;
-
-	if (alpha <= 0.01f) return;
-	BoltPoints(x1, y1, x2, y2, 0.22f, s, px, py);
-	// a fork: off a point in the arc's first half, a shorter, thinner arc
-	at = 2 + (int)(Hash(s ^ 0x5bd1e995u) * (BOLT_PTS / 2 - 2));
-	{
-		float dx = x2 - x1, dy = y2 - y1, turn = (Hash(s + 17) * 2 - 1) * 0.9f;
-		float ex = px[at] + (dx * cosf(turn) - dy * sinf(turn)) * 0.4f;
-		float ey = py[at] + (dx * sinf(turn) + dy * cosf(turn)) * 0.4f;
-		BoltPoints(px[at], py[at], ex, ey, 0.3f, s * 3 + 1, fx_, fy);
-	}
-
-	UI_BlendAdd();
-	BoltStroke(px, py, BOLT_PTS, thick * 4, Mix(col, col, 0, alpha * 0.35f));     // glow
-	BoltStroke(fx_, fy, BOLT_PTS, thick * 2.5f, Mix(col, col, 0, alpha * 0.25f));
-	BoltStroke(px, py, BOLT_PTS, thick, Mix(col, 0xffffff, 0.7f, alpha));            // white-hot core
-	BoltStroke(fx_, fy, BOLT_PTS, thick * 0.6f, Mix(col, 0xffffff, 0.5f, alpha * 0.7f));
-	UI_BlendNormal();
 }

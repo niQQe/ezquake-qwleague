@@ -1293,33 +1293,21 @@ def fx_tri():
     m = m.resize((S, S), Image.LANCZOS)
     return Image.merge('RGBA', (*[Image.new('L', (S, S), 255)] * 3, m))
 
-def fx_bolt():
-    """One segment of a lightning arc along x: an even white-hot core in a glow,
-    round ends so the segments of a bolt join without seams."""
-    W, H = 64, 32; im = Image.new('RGBA', (W, H)); p = im.load(); r = H / 2
-    for y in range(H):
-        for x in range(W):
-            cx = min(max(x + 0.5, r), W - r)              # the capsule's spine
-            d = math.hypot(x + 0.5 - cx, y + 0.5 - H / 2) / r
-            a = max(0.0, 1 - d / 0.2) + math.exp(-d * d * 3) * 0.6 * min(1.0, max(0.0, 1 - d) * 3)
-            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
-    return im
-
 # ---------------------------------------------------------------- hex frames
 # Animated portrait frames after Overwatch's hero-level frames (measured off
-# its 60 and 80): a pointy-top hexagon whose band runs, outside in, a thin
-# bright rim, a dark band (cracked), a bevel ramp and a flat neon line that
-# glows into a black interior. Baked as layers src/qwl_frames.c composes and
-# animates: the opaque body, the band's emissive cracks, the glow (haze out,
-# neon bleed in), and for Overload the electric veins in the air around it.
+# its 60 and 80): a pointy-top hexagon, corners rounded, whose band runs,
+# outside in, a thin bright rim, a dark band (cracked), a bevel ramp and a
+# flat neon line that glows into a black interior. Baked as layers
+# src/qwl_frames.c composes: the opaque body and its cracks (still), and the
+# living layers (hexlive-*: the column of light, the band, the air round it).
 # Units: the frame box is 1 wide; the hex's circumradius is HF_R of it.
 HF_PX = 512
 HF_R = 0.46
 HEXFRAME = {
     'overload': dict(rim=(0xffab9b, 0xe08266), band=0x3a0000, bevel=(0x500501, 0x941600, 0xcf4623), neon=0xff4000,
-                     glow=0xff2200, haze=0xe0508e, crack=0xff2a2a, crack_k=0.3, seed=80),
+                     glow=0xff2200, haze=0xe0508e, crack=0xff2a2a, crack_k=0.3, seed=80, pillar=0xff1c22),
     'molten':   dict(rim=(0xfff2a8, 0xfee160), band=0x4e1d04, bevel=(0x7c3b12, 0xa66124, 0xf1b24a), neon=0xfec249,
-                     glow=0xffa020, haze=0xff9040, crack=0xffa040, crack_k=0.9, seed=60),
+                     glow=0xffa020, haze=0xff9040, crack=0xffa040, crack_k=0.9, seed=60, pillar=0xff9a2c),
 }
 
 def _hex_sdf(X, Y, a):
@@ -1340,8 +1328,8 @@ def _hf_grid(S, span=1.0):
 def _hf_geometry(X, Y):
     """Outer and inner (the interior's) distances and the band depth u, in apothems."""
     a = HF_R * 0.866025
-    d = _hex_sdf(X, Y, a - 0.008) - 0.008                     # softly rounded outer corners
-    di = _hex_sdf(X, Y, a * 0.75 - 0.02) - 0.02               # the interior: rounder still
+    d = _hex_sdf(X, Y, a - 0.03) - 0.03                       # rounded outer corners (Overwatch's are)
+    di = _hex_sdf(X, Y, a * 0.75 - 0.045) - 0.045             # the interior: rounder still
     return a, d, di, -d / a
 
 def _voronoi_cracks(X, Y, seed, n=55, w=0.0035):
@@ -1394,21 +1382,7 @@ def hexframe_cracks(style):
     rgb = rgb + (255 - rgb) * (core ** 2)[..., None] * 0.7          # white-hot where the seam is thinnest
     return _rgba_from(rgb, k)
 
-HF_GLOW_SPAN = 1.6   # the glow and vein layers cover this many frame boxes
-
-def hexframe_glow(style):
-    """Light round the frame (drawn added): a haze outside, the neon's bleed inward."""
-    import numpy as np
-    st = HEXFRAME[style]; S = HF_PX
-    X, Y = _hf_grid(S, HF_GLOW_SPAN)
-    a, d, di, u = _hf_geometry(X, Y)
-    haze = np.where(d > 0, np.exp(-d / 0.09), 0) * 0.75
-    bleed = np.where(di < 0, np.exp(di / 0.04), 0) * 0.85
-    line = np.exp(-((u - 0.23) / 0.045) ** 2) * 0.35
-    hc, gc = np.array(hexrgb(st['haze']), dtype=float), np.array(hexrgb(st['glow']), dtype=float)
-    tot = haze + bleed + line + 1e-6
-    rgb = (hc * haze[..., None] + gc * (bleed + line)[..., None]) / tot[..., None]
-    return _rgba_from(rgb, np.clip(tot, 0, 1))
+HF_GLOW_SPAN = 1.6   # the aura layer covers this many frame boxes
 
 def hexframe_veins(variant):
     """Overload's electricity: thin branching cracks of light in the air off
@@ -1443,39 +1417,145 @@ def hexframe_veins(variant):
     rgb = (hot * c[..., None] + pink * gk[..., None]) / tot[..., None]
     return _rgba_from(rgb, np.clip(tot, 0, 1))
 
-def fx_pillar():
-    """A column of light rising from a frame: hard-sided, strongest at its foot,
-    faint streaks running up it. White, for tinting."""
-    import numpy as np
-    W, H = 128, 512
-    x = (np.arange(W) + 0.5) / W; y = (np.arange(H) + 0.5) / H
-    side = np.clip(np.minimum(x, 1 - x) / 0.04, 0, 1)
-    rng = np.random.default_rng(7)
-    streak = 0.82 + 0.18 * np.interp(x, np.linspace(0, 1, 24), rng.uniform(0, 1, 24))
-    up = np.clip((1 - y[::-1]) / 0.35, 0, 1) ** 1.4 * (0.75 + 0.25 * (1 - y[::-1]))   # solid most of the way, gone at the top
-    a = np.outer(up, side * streak)
-    return _rgba_from(np.full((H, W, 3), 255.0), a * 0.9)
+# ---- living layers: seamless flipbooks of flowing noise, crossfaded at run
+# time (UI_AnimBlend). The noise is periodic in space and in time, so a
+# scroll by whole periods over the loop and a lap of the time lattice both
+# come back to where they started: no seam.
+HF_LIVE_FRAMES = 24
+HF_LIVE_FPS = 10.0            # a 2.4 s loop
 
-def fx_beams():
-    """Molten's column: a few thin beams of uneven width, rising and fading."""
+def _pnoise(X, Y, t, nx, ny, nt, seed):
+    """Smooth value noise in [0, 1], periodic: nx x ny cells over the unit
+    square, nt cells over the unit of time t."""
     import numpy as np
-    W, H = 128, 512
-    x = (np.arange(W) + 0.5) / W; y = (np.arange(H) + 0.5) / H
-    prof = np.zeros(W)
-    for cx_, w_, k_ in ((0.5, 0.10, 1.0), (0.3, 0.05, 0.6), (0.68, 0.07, 0.75), (0.86, 0.03, 0.4)):
-        prof = np.maximum(prof, k_ * np.clip(1 - np.abs(x - cx_) / w_, 0, 1) ** 0.6)
-    up = (1 - y[::-1]) ** 1.8 * np.clip(y[::-1] / 0.05, 0, 1)
-    return _rgba_from(np.full((H, W, 3), 255.0), np.outer(up, prof))
+    rng = np.random.default_rng(seed)
+    L = rng.uniform(0, 1, (nt, ny, nx))
+    fx, fy, ft = X * nx, Y * ny, t * nt
+    ix, iy, it = np.floor(fx).astype(int), np.floor(fy).astype(int), int(np.floor(ft))
+    sx, sy, st_ = fx - ix, fy - iy, ft - it
+    q = lambda v: v * v * v * (v * (v * 6 - 15) + 10)
+    sx, sy, st_ = q(sx), q(sy), q(st_)
+    out = 0
+    for dt_, wt in ((0, 1 - st_), (1, st_)):
+        T = (it + dt_) % nt
+        c00 = L[T, iy % ny, ix % nx]; c10 = L[T, iy % ny, (ix + 1) % nx]
+        c01 = L[T, (iy + 1) % ny, ix % nx]; c11 = L[T, (iy + 1) % ny, (ix + 1) % nx]
+        out = out + wt * ((c00 * (1 - sx) + c10 * sx) * (1 - sy) + (c01 * (1 - sx) + c11 * sx) * sy)
+    return out
 
-def fx_fan():
-    """Rays fanning down from a point at the top centre: a frame's foot-light."""
+def _fbm(X, Y, t, nx, ny, nt, seed, octaves=4):
+    tot = 0; amp = 1; norm = 0
+    for o in range(octaves):
+        tot = tot + amp * _pnoise(X, Y, t, nx << o, ny << o, nt, seed + o * 101)
+        norm += amp; amp *= 0.5
+    return tot / norm
+
+def _sheet(frames, cols=6):
+    w, h = frames[0].size
+    sheet = Image.new('RGBA', (cols * w, (len(frames) + cols - 1) // cols * h))
+    for i, fr in enumerate(frames):
+        sheet.paste(fr, ((i % cols) * w, (i // cols) * h))
+    return sheet, {'frames': len(frames), 'cols': cols, 'fps': HF_LIVE_FPS}
+
+def hexlive_pillar(style):
+    """The column of light, radiating: a hard-sided block that swells and
+    settles as a whole, and straight rays through and above it, each with
+    bands of light travelling up it and its own slow shimmer (measured off
+    Overwatch's 80: no turbulence, the light moves up, straight). In the
+    style's colour, paling where it's brightest."""
     import numpy as np
-    W, H = 256, 192
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H)
-    ang = np.arctan2(X, Y); r = np.hypot(X, Y)
-    rays = (0.55 + 0.45 * np.cos(ang * 11)) * (0.7 + 0.3 * np.cos(ang * 5 + 1.3))
-    a = rays * np.clip(1 - np.abs(ang) / 1.0, 0, 1) * np.clip(1 - r / 0.95, 0, 1) ** 1.6 * np.clip(r / 0.08, 0, 1)
-    return _rgba_from(np.full((H, W, 3), 255.0), a)
+    W, H = 96, 288
+    st = HEXFRAME[style]; rnd = random.Random(st['seed'])
+    U, V = np.meshgrid((np.arange(W) + 0.5) / W, 1 - (np.arange(H) + 0.5) / H)   # V: 0 at the foot
+    block_k = 0.75 if style == 'overload' else 0.25        # Molten's is mostly rays
+    rays = [(rnd.uniform(0.08, 0.92), rnd.uniform(0.012, 0.05), rnd.uniform(0.35, 1.0),
+             rnd.uniform(0, 1), rnd.choice((1, 2)), rnd.uniform(0.8, 1.6), rnd.choice((1, 2, 3)))
+            for _ in range(16)]
+    e = np.clip(np.minimum(U, 1 - U) / 0.24, 0, 1)
+    side = e * e * (3 - 2 * e)                               # light falls off at its sides, it has no edge
+    block = np.clip((0.62 - V) / 0.14, 0, 1) + np.clip((1 - V) / 0.4, 0, 1) * 0.25 * (V > 0.54)
+    fade = np.clip((1 - V) / 0.55, 0, 1) ** 1.2
+    foot = np.clip(V / 0.03, 0, 1)
+    pc = np.array(hexrgb(st['pillar']), dtype=float)
+    frames = []
+    for f in range(HF_LIVE_FRAMES):
+        t = f / HF_LIVE_FRAMES
+        swell = 0.85 + 0.15 * math.cos(2 * math.pi * (2 * t))
+        light = np.zeros_like(U)
+        for x0, w, k, ph, speed, bands, shimmer in rays:
+            across = np.clip(1 - np.abs(U - x0) / w, 0, 1) ** 1.5
+            up = 0.55 + 0.45 * np.cos(2 * np.pi * (V * bands - t * speed + ph))      # light running up the ray
+            sh = 0.6 + 0.4 * math.cos(2 * math.pi * (t * shimmer + ph * 3))
+            light = np.maximum(light, across * up * k * sh)
+        a = side * foot * (block * block_k * swell + light * fade * 0.75)
+        a = np.clip(a, 0, 1)
+        rgb = pc + (255 - pc) * np.clip((light * fade - 0.5) * 0.9, 0, 0.45)[..., None]
+        frames.append(_rgba_from(rgb, a))
+    return _sheet(frames)
+
+def hexlive_band(style):
+    """The frame's band, alive: light running round along its veins, the
+    neon line breathing unevenly, its glow wavering into the interior."""
+    import numpy as np
+    st = HEXFRAME[style]; S = 256
+    X, Y = _hf_grid(S)
+    a, d, di, u = _hf_geometry(X, Y)
+    crack, _ = _voronoi_cracks(X, Y, st['seed'])
+    band = np.clip((u - 0.035) / 0.012, 0, 1) * np.clip((0.17 - u) / 0.012, 0, 1)
+    th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0                    # round the frame, 0..1
+    gc, cc = np.array(hexrgb(st['glow']), dtype=float), np.array(hexrgb(st['crack']), dtype=float)
+    frames = []
+    for f in range(HF_LIVE_FRAMES):
+        t = f / HF_LIVE_FRAMES
+        run = _fbm(th - t, u, t, 6, 2, 3, st['seed'] + 10, 3)          # light travelling round
+        breathe = _fbm(th + t, u * 0, t, 5, 1, 3, st['seed'] + 11, 2)
+        fog = _fbm(X + 0.5, Y + 0.5 - t, t, 4, 4, 3, st['seed'] + 12, 3)
+        veins = crack * band * np.clip((run - 0.35) * 2.6, 0, 1) * st['crack_k'] * 1.6
+        neon = np.exp(-((u - 0.229) / 0.022) ** 2) * (0.25 + 0.75 * breathe ** 1.5)
+        bleed = np.where(di < 0, np.exp(di / (0.015 + 0.025 * fog)), 0) * (0.3 + 0.7 * breathe) * 0.55
+        k = veins + neon + bleed + 1e-6
+        rgb = (cc * veins[..., None] + gc * (neon + bleed)[..., None]) / k[..., None]
+        rgb = rgb + (255 - rgb) * np.clip(veins * 0.6 + neon * 0.3, 0, 1)[..., None]   # hot where it's brightest
+        frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
+    return _sheet(frames)
+
+def hexlive_aura(style):
+    """The air round the frame: a haze drifting and swelling unevenly; for
+    Overload light flowing out along veins of electricity, for Molten a fan
+    of light shimmering from its foot."""
+    import numpy as np
+    st = HEXFRAME[style]; S = 256
+    X, Y = _hf_grid(S, HF_GLOW_SPAN)
+    a, d, di, u = _hf_geometry(X, Y)
+    r = np.hypot(X, Y); th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0
+    hc = np.array(hexrgb(st['haze']), dtype=float)
+    veins = None
+    if style == 'overload':
+        v = sum(np.asarray(hexframe_veins(i).resize((S, S), Image.LANCZOS).getchannel('A'), dtype=float) for i in range(2)) / 255
+        veins = np.clip(v, 0, 1)
+    frames = []
+    for f in range(HF_LIVE_FRAMES):
+        t = f / HF_LIVE_FRAMES
+        drift = _fbm(X / HF_GLOW_SPAN + 0.5, Y / HF_GLOW_SPAN + 0.5 + t, t, 3, 3, 3, st['seed'] + 20, 3)
+        haze = np.where(d > 0, np.exp(-d / (0.06 + 0.07 * drift)), 0) * (0.35 + 0.55 * drift)
+        rgb = np.ones(X.shape + (3,)) * hc; k = haze
+        if veins is not None:
+            flow = _fbm(th, r * 2 - 2 * t, t, 8, 2, 3, st['seed'] + 21, 3)   # pulses running outward
+            vk = veins * np.clip((flow - 0.3) * 2.2, 0, 1)
+            pink = np.array(hexrgb(0xff5a80), dtype=float)
+            k = haze + vk
+            rgb = (hc * haze[..., None] + pink * vk[..., None]) / (k + 1e-6)[..., None]
+            rgb = rgb + (255 - rgb) * np.clip(vk - 0.4, 0, 1)[..., None]
+        else:
+            ang = np.arctan2(X, Y)                                          # 0 straight down
+            shimmer = _fbm(ang / (2 * np.pi) + 0.5, r * 2 - 2 * t, t, 14, 2, 3, st['seed'] + 22, 2)
+            below = np.clip(1 - np.abs(ang) / 0.9, 0, 1) * np.clip((Y - HF_R * 0.6) / 0.1, 0, 1)
+            fan = below * np.clip(1 - (r - HF_R) / 0.35, 0, 1) * (0.25 + shimmer ** 2 * 1.2) * np.where(d > 0, 1, 0)
+            fc = np.array(hexrgb(0xff9a70), dtype=float)
+            k = haze + fan
+            rgb = (hc * haze[..., None] + fc * fan[..., None]) / (k + 1e-6)[..., None]
+        frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
+    return _sheet(frames)
 
 def land_card_collage(st):
     W, H = px(220), px(124)
@@ -2012,11 +2092,11 @@ def manifest(st):
         'glint': glint,
         # particle art (src/qwl_fx.c)
         'fx-dot': fx_dot, 'fx-tri': fx_tri,
-        'fx-bolt': fx_bolt, 'fx-pillar': fx_pillar, 'fx-beams': fx_beams, 'fx-fan': fx_fan,
         # hex frames (src/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
-           for part, f in (('', hexframe_body), ('-cracks', hexframe_cracks), ('-glow', hexframe_glow))},
-        **{f'hexframe-veins-{v}': (lambda v=v: hexframe_veins(v)) for v in range(4)},
+           for part, f in (('', hexframe_body), ('-cracks', hexframe_cracks))},
+        **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
+           for part, f in (('pillar', hexlive_pillar), ('band', hexlive_band), ('aura', hexlive_aura))},
         # landing page
         'land-logo': lambda: copy(f'{st}/logo.webp'),
         # carousel backgrounds: abstract, one per slide's purpose
