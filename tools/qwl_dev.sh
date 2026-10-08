@@ -73,7 +73,8 @@ hot_prepare() {
 }
 hot_ui() {
 	local f ok=0
-	[ -s "$MIRROR/cmds" ] && [ "$MIRROR/cmds" -nt "$HOT_DIR/Release/libezquake-hot.dll.a" ] || hot_prepare
+	# again when the exe was rebuilt, or the build's source list changed (a new file)
+	[ -s "$MIRROR/cmds" ] && [ "$MIRROR/cmds" -nt "$HOT_DIR/Release/libezquake-hot.dll.a" ] && [ "$MIRROR/cmds" -nt CMakeLists.txt ] || hot_prepare
 	for f in $UI_SRC; do cp -u "$f" "$MIRROR/src/"; done
 	(
 		cd "$MIRROR"
