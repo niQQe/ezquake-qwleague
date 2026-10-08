@@ -1614,16 +1614,14 @@ def hexlive_shine(style):
                      rnd.uniform(0.25, 0.55), b, rnd.uniform(0.45, 0.9)))
     # a dense stack of thin shining beams in the middle: lit most of the
     # loop, each on its own shuffled beat, so many shine at once
-    # the core: white beams packed side by side across the middle, and a
-    # second row stacked over them half a beam over, so they overlap; each
-    # its own brightness and height on its own beat
-    core_beams = []
-    for row in range(2):
-        x = 0.28 + row * 0.015
-        while x < 0.72:
-            w = rnd.uniform(0.025, 0.04)
-            core_beams.append((x + w / 2, w / 2, rnd.choice((1, 2, 3)), rnd.uniform(0, 1), rnd.uniform(0.45, 0.95), rnd.random() < 0.2))
-            x += w * rnd.uniform(0.85, 1.0)
+    # the core: many thin white columns packed tight across the middle,
+    # overlapping. How many are lit rises and falls over the loop: at its
+    # low a few flicker on their own; at its height nearly all are lit at
+    # once and their light, adding up, runs almost solid white — the white
+    # is the columns, nothing laid over them
+    core_beams = [(min(0.74, max(0.26, rnd.gauss(0.5, 0.1))), rnd.uniform(0.006, 0.016), rnd.choice((2, 3, 4)),
+                   rnd.uniform(0, 1), rnd.uniform(0, 1), rnd.uniform(0.45, 0.95)) for _ in range(120)]
+    peak_at = rnd.uniform(0, 1)
     washes = []
     t0 = rnd.uniform(0, 1)
     for _ in range(6):                                                # a wash every second or so
@@ -1639,20 +1637,18 @@ def hexlive_shine(style):
             core = _beam(U, V, x0, hw, reach * (0.7 + 0.3 * on), 0.4)
             glow = np.exp(-((U - x0) / (hw * 3)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.2
             shine = shine + (core + glow) * b * on
-        core = np.zeros_like(U); burn = np.zeros_like(U)
-        for x0, hw, k_, ph, reach, hot_ in core_beams:
-            on = 0.5 + 0.5 * _loop(t, k_, ph)
-            b_ = _beam(U, V, x0, hw, reach * (0.75 + 0.25 * on), 0.35) * on
-            core = core + b_ * 0.6
-            if hot_: burn = np.maximum(burn, b_ * on)                # some burn, overexposed
-        core = np.clip(core * (1 + 1.2 * np.clip(1 - V / 0.3, 0, 1)), 0, 1)   # the foot blown out
-        edge_ = np.clip(np.minimum(U - 0.26, 0.74 - U) / 0.04, 0, 1)
+        # how lit the whole is: a slow swell to a peak once a loop
+        p_ = (t - peak_at) % 1.0
+        level = 0.25 + 0.75 * math.exp(-((p_ - 0.5) / 0.14) ** 2)
+        core = np.zeros_like(U)
+        for x0, hw, k_, ph, need, reach in core_beams:
+            # a column is lit when the level reaches it (need), and flickers on its own beat
+            lit = np.clip((level - need * 0.9) / 0.15, 0, 1) * (0.6 + 0.4 * _loop(t, k_, ph))
+            if lit <= 0.01: continue
+            core = core + _beam(U, V, x0, hw, reach * (0.7 + 0.3 * lit), 0.4) * lit * (0.35 + 0.5 * level)
+        core = np.clip(core, 0, 1)
+        edge_ = np.clip(np.minimum(U - 0.2, 0.8 - U) / 0.06, 0, 1)
         shine = np.maximum(shine, core * edge_)
-        # overexposure bleeding out: a halo round the burning slats and the
-        # blown-out foot, white spilling into the red
-        bloom = np.asarray(Image.fromarray((np.clip(burn + core * np.clip(1 - V / 0.3, 0, 1), 0, 1) * 255).astype(np.uint8))
-                           .filter(ImageFilter.GaussianBlur(U.shape[1] / 22)), dtype=float) / 255
-        shine = np.clip(shine + burn * 0.6 + bloom * 0.9, 0, 1.4)
         for x0, ph, dur, wd in washes:
             p = (t - ph) % 1.0
             k = _blip(p, dur)
