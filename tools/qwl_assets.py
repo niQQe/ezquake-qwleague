@@ -1316,7 +1316,7 @@ HF_NEON_THICK = [(0.35, 1.0), (0.0, 0.72), (0.3, 1.0), (0.0, 0.7), (0.28, 1.0), 
 HEXFRAME = {
     'overload': dict(rim=(0xfcb191, 0xfca186, 0xa6443b), band=(0x1c0000, 0x3a0101), neon=0xff4101, neon_edge=0xf63b07,
                      glass=0xd8202c, streak=0xff7088, haze=0xe0508e, crack=0xff2a48, seed=80,
-                     pillar=0xf01818, pillar_dim=0xa81018, pillar_bar=0xff6a6a),
+                     pillar=0xc00a12, pillar_dim=0x780510, pillar_bar=0xe8202c),
     'molten':   dict(rim=(0xfff2a8, 0xfee160, 0xb07020), band=(0x1c0a02, 0x3a1a04), neon=0xfdc63c, neon_edge=0xf1b24a,
                      glass=0xe07a1c, streak=0xffd890, haze=0xff9040, crack=0xffa040, seed=60,
                      pillar=0xff9a2c, pillar_dim=0xb05a10, pillar_bar=0xfff0c0),
