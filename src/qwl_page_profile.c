@@ -608,46 +608,42 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : COL_LOCKED_LIT;
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
-	UI_Card(r, COL_ROW);
-	if (tier > 0) UI_PicTint(Rect(r.x - r.w * 0.25f, r.y - r.h * 0.7f, r.w * 0.9f, r.h * 1.4f), "glow-white", id, 0.16f);
-	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", id, tier > 0 ? 0.28f : 0.10f);   // the card's own corner
-	UI_PicTint(Rect(r.x + WP(8), r.y - WP(1), r.w * 0.6f, WP(3)), "glow-line", id, tier > 0 ? 0.9f : 0.35f);
+	UI_Card(r, COL_ROW);   // flat, as every card: no rim, no line along its top
 
 	// header: art, name + tier, the count
 	{
-		qwl_rect_t art = Rect(r.x + WP(14), r.y + WP(14), WP(52), WP(52));
-		qwl_text_t nt = THead(WP(15), COL_WHITE), st = TLabel(WP(8.5f), COL_FG_DIM), ct = TS(F_DISPLAY, WP(22), 0.02f, tier > 0 ? COL_WHITE : COL_FG_FAINT);
+		qwl_rect_t art = Rect(r.x + WP(16), r.y + WP(16), WP(64), WP(64));
+		qwl_text_t nt = THead(WP(19), COL_WHITE), st = TLabel(WP(9.5f), COL_FG_DIM), ct = THead(WP(28), tier > 0 ? COL_WHITE : COL_FG_FAINT);
 		const char *wkey = A->fams[f].id;
-		float x = art.x + art.w + WP(12);
+		float x = art.x + art.w + WP(14);
 		st.track = 0.15f;
 		strlcpy(key, wkey, sizeof(key));
 		if (strstr(key, "-kills")) *strstr(key, "-kills") = '\0';
-		UI_NineSlice(art, WP(8), "rr-ink", 1.0f);
-		UI_PicTint(RInset(art, -WP(6)), "glow-white", id, 0.25f);
-		UI_NineSliceTint(art, WP(8), "rim-white", id, 0.3f);
+		UI_Card(art, COL_BAND);   // its art on a dark square, lit from below in the rarity reached
+		UI_PicTint(Rect(art.x, art.y + art.h * 0.3f, art.w, art.h * 0.7f), "vwash", id, tier > 0 ? 0.35f : 0.12f);
 		if (UI_PicExists(va("mastery/%s", key))) UI_Pic(art, va("mastery/%s", key), 1.0f);
 		else UI_TextBox(art, THead(WP(16), id), HA_CENTER, VA_MIDDLE, va("%c", toupper(A->fams[f].name[0])));
-		UI_TextFit(x, art.y + WP(10), nt, r.w - (x - r.x) - WP(100), A->fams[f].name);
+		UI_TextFit(x, art.y + WP(12), nt, r.w - (x - r.x) - WP(110), A->fams[f].name);
 		{
 			float sx = x;
 			if (tier > 0) {
 				qwl_text_t tt = st;
 				tt.color = id;
-				sx += UI_TextAt(sx, art.y + WP(34), tt, names[A->fams[f].tiers[tier - 1].rarity]);
-				sx += UI_TextAt(sx, art.y + WP(34), st, "  -  ");
+				sx += UI_TextAt(sx, art.y + WP(42), tt, names[A->fams[f].tiers[tier - 1].rarity]);
+				sx += UI_TextAt(sx, art.y + WP(42), st, "  -  ");
 			}
-			UI_TextFit(sx, art.y + WP(34), st, r.x + r.w - WP(100) - sx, UI_Upper(A->fams[f].unit));
+			UI_TextFit(sx, art.y + WP(42), st, r.x + r.w - WP(16) - sx, UI_Upper(A->fams[f].unit));
 		}
-		UI_TextBox(Rect(r.x, art.y + WP(14), r.w - WP(16), 0), ct, HA_RIGHT, VA_TOP, FmtThousands(cur));
+		UI_TextBox(Rect(r.x, art.y + WP(10), r.w - WP(16), 0), ct, HA_RIGHT, VA_TOP, FmtThousands(cur));
 	}
 
 	// the climb
 	{
-		float bx = r.x + WP(14), bw = r.w - WP(28), by = r.y + WP(96), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f));
-		qwl_text_t tl = TLabel(WP(8), id), pt = TS(F_DISPLAY, WP(11), 0, id);
+		float bx = r.x + WP(16), bw = r.w - WP(32), by = r.y + WP(118), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f));
+		qwl_text_t tl = TLabel(WP(9.5f), id), pt = THead(WP(13), id);
 		tl.track = 0.15f;
-		UI_TextAt(bx, by - WP(14), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
-		UI_TextBox(Rect(bx, by - WP(15), bw, 0), pt, HA_RIGHT, VA_TOP, va("%d%%", (int)(pct * 100 + 0.5f)));
+		UI_TextAt(bx, by - WP(17), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
+		UI_TextBox(Rect(bx, by - WP(18), bw, 0), pt, HA_RIGHT, VA_TOP, va("%d%%", (int)(pct * 100 + 0.5f)));
 		UI_NineSlice(Rect(bx, by, bw, WP(7)), WP(3.5f), "rr-bg", 1.0f);
 		if (pct * grow > 0.005f) {
 			qwl_rect_t fill = Rect(bx, by, max(WP(7), bw * pct * grow), WP(7));
@@ -661,25 +657,25 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 				UI_ClipEnd();
 			}
 		}
-		UI_TextBox(Rect(bx, by + WP(12), bw, 0), TLabel(WP(7.5f), id), HA_RIGHT, VA_TOP, maxed ? "MAXED" : va("%s TO GO", FmtThousands(next - cur)));
+		UI_TextBox(Rect(bx, by + WP(14), bw, 0), TLabel(WP(9), COL_FG_2), HA_RIGHT, VA_TOP, maxed ? "MAXED" : va("%s TO GO", FmtThousands(next - cur)));
 	}
 
 	// tier ladder: rarity names, diamonds lit as reached, thresholds
 	{
-		float ly = r.y + r.h - WP(52), cw = (r.w - WP(28)) / max(1, n);
-		UI_Fill(Rect(r.x + WP(14), ly - WP(8), r.w - WP(28), 1), COL_RULE);
+		float ly = r.y + r.h - WP(60), cw = (r.w - WP(32)) / max(1, n);
+		UI_Fill(Rect(r.x + WP(16), ly - WP(10), r.w - WP(32), 1), COL_RULE);
 		for (i = 0; i < n; i++) {
-			float cx = r.x + WP(14) + cw * (i + 0.5f);
+			float cx = r.x + WP(16) + cw * (i + 0.5f);
 			int rr = A->fams[f].tiers[i].rarity;
 			qbool done = cur >= A->fams[f].tiers[i].threshold, act = !done && i == tier;
 			color_t c = done || act ? RarityColor(rr, 255) : COL_LOCKED;
-			qwl_text_t nl = TLabel(WP(7.5f), c);
+			qwl_text_t nl = TLabel(WP(8.5f), c);
 			nl.track = 0.06f;
 			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, names[rr]);
 			if (done) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond", c, 1.0f);
 			else if (act) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond-ring", c, 0.6f + 0.4f * (float)sin(curtime * 3.9));
 			else UI_PicTint(Rect(cx - WP(7), ly + WP(12), WP(14), WP(14)), "diamond-ring", COL_LOCKED_DEEP, 1.0f);
-			UI_TextBox(Rect(cx - cw / 2, ly + WP(31), cw, 0), TS(F_BODY, WP(9), 0, done ? c : act ? COL_FG_2 : COL_LOCKED), HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
+			UI_TextBox(Rect(cx - cw / 2, ly + WP(34), cw, 0), TS(F_BODY, WP(10.5f), 0, done ? c : act ? COL_FG_2 : COL_LOCKED), HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
 		}
 	}
 	PopAlpha(old);
@@ -690,7 +686,7 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
 	qwl_achs_t *A = &snap;
 	const int cols = 4;   // four across: the page is wide (career, four; arsenal, two rows of four)
-	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(178);
+	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(218);
 	int g, i, k, earned = 0, total = 0;
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
