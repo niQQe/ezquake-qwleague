@@ -1361,6 +1361,23 @@ void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
 }
 
+// A rating as a badge: the QWLR gauge (icon-qwlr) and the figure in its tier's
+// colour, QWLR under the figure; left at x, centred on cy, the icon h tall.
+// Returns its width.
+float UI_QwlrBadge(float x, float cy, float h, float rating)
+{
+	color_t c = UI_QwlrColor(rating);
+	qwl_text_t v = THead(h * 0.62f, c), l = TLabel(h * 0.26f, COL_FG_DIM);
+	const char *s = va("%.2f", rating);
+	float tx = x + h + h * 0.22f, top;
+	l.track = 0.3f;
+	UI_PicTint(Rect(x, cy - h / 2, h, h), "icon-qwlr", c, 1.0f);
+	top = cy - (UI_CapHeight(v) + h * 0.2f + UI_CapHeight(l)) / 2;
+	UI_TextAt(tx, top, v, s);
+	UI_TextAt(tx, top + UI_CapHeight(v) + h * 0.2f, l, "QWLR");
+	return tx - x + max(UI_TextWidth(v, s), UI_TextWidth(l, "QWLR"));
+}
+
 // Start loading a picture and a stream now, so they're in when drawn (a
 // profile about to be opened, a cover about to be shown).
 void UI_Warm(const char *pic, const char *stream)

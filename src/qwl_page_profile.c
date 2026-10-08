@@ -157,6 +157,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	qwl_text_t rt = THead(WP(15) * k, res), sc = THead(WP(15) * k, COL_WHITE), mp = TLabel(WP(9) * k, COL_FG_DIM), op = TS(F_BODY, WP(12) * k, 0.02f, COL_FG);
 	qwl_text_t dt = THead(WP(15) * k, m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f) * k, COL_FG_DIM);
 	float th = r.h * 2.1f, x = r.x + th + WP(16) * k;
+	float qx = r.x + r.w - WP(16) * k - WP(76) * k - WP(118) * k;   // the rating's badge, before the points: the text stops short of it
 	float ty = r.y + (r.h - (UI_CapHeight(rt) + (m->opponents[0] ? WP(10) * k + UI_CapHeight(op) : 0))) / 2;   // no one named: one line, centred
 	char maps[80] = "";
 	int i;
@@ -186,7 +187,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	{   // VICTORY 2-0  MAPS; vs who
 		float w = UI_TextAt(x, ty, rt, m->won ? "VICTORY" : "DEFEAT");
 		w += WP(10) * k + UI_TextAt(x + w + WP(10) * k, ty, sc, va("%d - %d", m->score_us, m->score_them));
-		UI_TextAt(x + w + WP(14) * k, ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, UI_Upper(maps));
+		UI_TextFit(x + w + WP(14) * k, ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, qx - WP(14) * k - (x + w + WP(14) * k), UI_Upper(maps));
 		if (m->opponents[0] && !strchr(m->opponents, ',')) {   // one player: their name, to their profile
 			qbool ohot = UI_Hover() == HIT_POPP0 + slot;
 			float vw = UI_TextAt(x, ty + UI_CapHeight(rt) + WP(10) * k, op, "vs "), ow;
@@ -195,8 +196,9 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 			strlcpy(prof_opp[slot], m->opponents, sizeof(prof_opp[0]));
 			UI_Region(HIT_POPP0 + slot, Rect(x + vw - WP(4), ty + UI_CapHeight(rt) + WP(4), ow + WP(8), UI_CapHeight(op) + WP(12)));
 		}
-		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10) * k, op, r.x + r.w - x - WP(120), m->opponents[0] ? va("vs %s", m->opponents) : "");
+		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10) * k, op, qx - WP(14) * k - x, m->opponents[0] ? va("vs %s", m->opponents) : "");
 	}
+	if (m->qwlr >= 0) UI_QwlrBadge(qx, r.y + r.h / 2, WP(30) * k, m->qwlr);   // their rating in it
 	UI_TextBox(Rect(r.x, ty, r.w - WP(16) * k, 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
 	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10) * k, r.w - WP(16) * k, 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
 	prof_match_ids[slot] = m->id;
