@@ -1616,8 +1616,10 @@ def hexlive_band(style):
     and short sequences of bright ones — chains of shards lighting one
     after the next, each fading as the next flares, light darting a short
     way and dying out — their starts spread so several always run. Each
-    chain its own way; nothing goes round the frame. A 6 s loop, off the
-    column's. Kept to the window."""
+    chain its own way; nothing goes round the frame. Under it all a faint
+    crack texture, picked out by a soft sweep of light going diagonally
+    from the top right down to the bottom left once a loop. A 6 s loop,
+    off the column's. Kept to the window."""
     import numpy as np
     st = HEXFRAME[style]; S = 320; k_ = 2
     X, Y = _hf_grid(S)
@@ -1687,9 +1689,21 @@ def hexlive_band(style):
             links.append(shard(x, y, size) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
         chains.append((links, 1))
+    # under it all, a crack texture: fracture lines at two scales, some
+    # broken off, faint — picked out by a soft sweep of light going
+    # diagonally from the top right down to the bottom left once a loop
+    e1, l1, _, _ = _cells(X, Y, st['seed'] + 50, 60, 0.0028)
+    e2, l2, _, _ = _cells(X, Y, st['seed'] + 51, 160, 0.002)
+    cracks = np.clip(e1 * np.clip(l1 * 2 - 0.4, 0, 1) + e2 * np.clip(l2 * 2 - 0.8, 0, 1) * 0.7, 0, 1) * win
+    diag = (Y - X) / math.sqrt(2)                                    # from the top right (-) to the bottom left (+)
+    sweep_at = rnd.uniform(0, 1)
     frames = []
     for f in range(HF_BAND_FRAMES):
         t = f / HF_BAND_FRAMES
+        p_ = (t - sweep_at) % 1.0
+        pos = -0.55 + p_ / 0.55 * 1.1                                     # crossing over 55% of the loop
+        sweep = np.exp(-((diag - pos) / 0.09) ** 2) if p_ < 0.55 else np.zeros_like(X)
+        crack_light = cracks * (0.06 + 0.85 * sweep)
         soft_f = np.zeros_like(X); soft_e = np.zeros_like(X)
         for fl, ed, ph, kk, b in subtle:
             k = b * (0.15 + 0.85 * _loop(t, kk, ph) ** 1.6)          # fading in and out, never quite gone
@@ -1703,10 +1717,10 @@ def hexlive_band(style):
                 hot_f = np.maximum(hot_f, fl * k); hot_e = np.maximum(hot_e, ed * k)
         glass = (soft_f * 0.22 + soft_e * 0.5) * win
         shine = (hot_f * 0.95 + hot_e * 1.0) * win
-        k = glass + shine + 1e-6
+        k = glass + shine + crack_light + 1e-6
         tone = c(st['glass'])
         pale = tone + (255 - tone) * 0.35                                 # the lit pieces: glass catching light
-        rgb = (tone * glass[..., None] + pale * shine[..., None]) / k[..., None]
+        rgb = (tone * glass[..., None] + c(st['streak']) * crack_light[..., None] + pale * shine[..., None]) / k[..., None]
         rgb = rgb + (255 - rgb) * np.clip(hot_e * win * 0.5 + soft_e * win * 0.15, 0, 1)[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_BAND_FPS)
