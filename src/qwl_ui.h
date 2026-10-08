@@ -280,6 +280,7 @@ void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius
 void    UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha);   // ...cut on slants (each edge sl / sr further right at the top), left corners rl
 float   UI_HoverK(int id);                                   // eased hover weight of a region
 float   UI_HoverKQuick(int id);                              // ...quicker (about 0.05 s)
+float   UI_EaseKQuick(int key, qbool on);                    // ...for a key hot by more than its own region
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);

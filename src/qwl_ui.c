@@ -1281,6 +1281,12 @@ float UI_HoverKQuick(int id)
 	return EaseKAt(id, qwl_ui.hover == id, 60.0f);
 }
 
+// ...for a key hot by more than its own region.
+float UI_EaseKQuick(int key, qbool on)
+{
+	return EaseKAt(key, on, 60.0f);
+}
+
 // A round chevron button (dir -1 left, +1 right).
 void UI_ChevronButton(int id, qwl_rect_t r, int dir)
 {

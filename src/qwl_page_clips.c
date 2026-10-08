@@ -21,7 +21,8 @@ static int        rx_open;                  // the clip's id, 0 closed
 static qwl_rect_t rx_anchor;
 
 static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
-static float      clip_hover_k[CLIP_HITS];
+
+#define CARD_GROW 0.03f   // a clip card under the pointer: this much bigger (the dropdown's way)
 
 // The map's art for a clip; round = every corner rounded (else the top two).
 static const char *ClipThumb(const char *map, qbool round)
@@ -142,8 +143,10 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	qwl_rect_t art;
 	if (slot >= CLIP_HITS) { PopAlpha(old); return; }
 	clip_hit[slot] = *c;
-	k = clip_hover_k[slot] = UI_Ease(clip_hover_k[slot], hot ? 1.0f : 0.0f, dt, 14.0f);
-	r = ROffset(r, 0, WP(12) * (1 - e) - WP(3) * k);
+	k = UI_HoverKQuick(HIT_CLIP0 + slot);   // under the pointer it grows a little, quickly, as a dropdown does
+	r = ROffset(r, 0, WP(12) * (1 - e));
+	r = RCentered(r, r.w * (1 + CARD_GROW * k), r.h * (1 + CARD_GROW * k));
+	th = r.w * 9 / 16;
 	art = Rect(r.x, r.y, r.w, th);
 
 	// a flat card, its corners soft; the map's shot fills its top to the corners (rounded with them,
@@ -153,7 +156,6 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 		const char *pic = va("mapcard/%s", c->map[0] ? c->map : "_none");
 		UI_Pic(art, UI_PicExists(pic) ? pic : "mapcard/_none", 1.0f);
 	}
-	if (k > 0.01f) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 0.7f * k);
 	UI_Region(HIT_CLIP0 + slot, r);
 
 	// what and how long
@@ -281,16 +283,16 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	float k, old = PushAlpha(e), aw;
 	qwl_rect_t art;
 	clip_hit[0] = *c;
-	k = clip_hover_k[0] = UI_Ease(clip_hover_k[0], hot ? 1.0f : 0.0f, dt, 14.0f);
+	k = UI_EaseKQuick(HIT_CLPLAY, hot);   // hot under either of its regions: it grows a little, quickly, as the cards do
 	r = ROffset(r, 0, WP(14) * (1 - e));
+	r = RCentered(r, r.w * (1 + CARD_GROW * k), r.h * (1 + CARD_GROW * k));
 	aw = (r.h - WP(28)) * 16 / 9;
 	art = Rect(r.x + WP(14), r.y + WP(14), aw, r.h - WP(28));
 	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
 	UI_Pic(Rect(r.x + aw * 0.6f, r.y - r.h * 0.6f, r.w - aw * 0.4f, r.h * 2.0f), "glow-accent", 0.16f + 0.12f * k);
 	UI_Pic(art, ClipThumb(c->map, true), 1.0f);
 	UI_NineSlice(art, WP(10), "rim-strong", 0.8f);
-	UI_NineSlice(r, WP(14), "rim-border", 1.0f - k);
-	UI_NineSlice(r, WP(14), "rim-accent", 0.7f * k);
+	UI_NineSlice(r, WP(14), "rim-border", 1.0f);
 	UI_Region(HIT_CLIP0, art);
 	if (c->has_demo) Draw_PlayDisc(art.x + art.w / 2, art.y + art.h / 2, WP(34), k, busy);
 	{
