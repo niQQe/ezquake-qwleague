@@ -1460,22 +1460,22 @@ def _loop(t, k, ph):
 
 HF_COL_W, HF_COL_H = 128, 320
 
-def _column_grid():
+def _column_grid(soft=0.12):
     import numpy as np
     W, H = HF_COL_W, HF_COL_H
     U, V = np.meshgrid((np.arange(W) + 0.5) / W, 1 - (np.arange(H) + 0.5) / H)   # V: 0 at the foot
     ax = np.abs(U - 0.5) * 2
-    e = np.clip((1 - ax) / 0.12, 0, 1)
+    e = np.clip((1 - ax) / soft, 0, 1)
     return U, V, ax, e * e * (3 - 2 * e)
 
 def hexframe_column(style):
     """The column behind the frame, still: a red gradient rising from the
     frame and fading out, darker chevrons standing faintly in it, its sides
-    soft. Covering and still: its light is hexlive-<style>-pillar's, a loop
+    crisp. Covering and still: its light is hexlive-<style>-pillar's, a loop
     added over it."""
     import numpy as np
     st = HEXFRAME[style]
-    U, V, ax, side = _column_grid()
+    U, V, ax, side = _column_grid(0.03)                        # crisp sides
     c = lambda h: np.array(hexrgb(h), dtype=float)
     rise = np.clip(1 - V / 0.95, 0, 1) ** 1.3
     chev = V + ax * 0.12
