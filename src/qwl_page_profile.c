@@ -738,6 +738,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	em = Rect(r.x, r.y, r.h, r.h);
 	UI_Card(r, COL_ROW);
 	UI_Card(em, COL_BAND);
+	UI_Fill(Rect(em.x + em.w - 2 * QWL_RADIUS_SOFT, em.y, 2 * QWL_RADIUS_SOFT, em.h), COL_BAND);   // square where it meets the text
 	if (UI_PicExists(va("ach/%s", id))) UI_Pic(RInset(em, r.h * 0.14f), va("ach/%s", id), earned ? 1.0f : 0.3f);
 	else UI_PicTint(RCentered(em, r.h * 0.3f, r.h * 0.3f), earned ? "icon-check" : "icon-lock", earned ? c : COL_FG_FAINT, 1.0f);
 	{
