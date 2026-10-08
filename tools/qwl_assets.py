@@ -1619,8 +1619,8 @@ def hexlive_shine(style):
     # low a few flicker on their own; at its height nearly all are lit at
     # once and their light, adding up, runs almost solid white — the white
     # is the columns, nothing laid over them
-    core_beams = [(min(0.74, max(0.26, rnd.gauss(0.5, 0.1))), rnd.uniform(0.006, 0.016), rnd.choice((2, 3, 4)),
-                   rnd.uniform(0, 1), rnd.uniform(0, 1), rnd.uniform(0.45, 0.95)) for _ in range(120)]
+    core_beams = [(rnd.uniform(0.3, 0.7), rnd.uniform(0.006, 0.016), rnd.choice((2, 3, 4)),
+                   rnd.uniform(0, 1), rnd.uniform(0, 1) ** 1.5, rnd.uniform(0.55, 0.95)) for _ in range(300)]
     peak_at = rnd.uniform(0, 1)
     washes = []
     t0 = rnd.uniform(0, 1)
@@ -1639,15 +1639,15 @@ def hexlive_shine(style):
             shine = shine + (core + glow) * b * on
         # how lit the whole is: a slow swell to a peak once a loop
         p_ = (t - peak_at) % 1.0
-        level = 0.25 + 0.75 * math.exp(-((p_ - 0.5) / 0.14) ** 2)
+        level = 0.3 + 0.75 * math.exp(-((p_ - 0.5) / 0.16) ** 2)
         core = np.zeros_like(U)
         for x0, hw, k_, ph, need, reach in core_beams:
             # a column is lit when the level reaches it (need), and flickers on its own beat
             lit = np.clip((level - need * 0.9) / 0.15, 0, 1) * (0.6 + 0.4 * _loop(t, k_, ph))
             if lit <= 0.01: continue
-            core = core + _beam(U, V, x0, hw, reach * (0.7 + 0.3 * lit), 0.4) * lit * (0.35 + 0.5 * level)
+            core = core + _beam(U, V, x0, hw, reach * (0.7 + 0.3 * lit), 0.4) * lit * (0.3 + 0.7 * level)
         core = np.clip(core, 0, 1)
-        edge_ = np.clip(np.minimum(U - 0.2, 0.8 - U) / 0.06, 0, 1)
+        edge_ = np.clip(np.minimum(U - 0.24, 0.76 - U) / 0.05, 0, 1)
         shine = np.maximum(shine, core * edge_)
         for x0, ph, dur, wd in washes:
             p = (t - ph) % 1.0
