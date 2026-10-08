@@ -1644,21 +1644,27 @@ def hexlive_band(style):
         return math.cos(th) * r * HF_A, math.sin(th) * r * HF_A
 
     # the faint ones scattered over the whole window, evenly (a point kept
-    # only if it's clear of the others), not along a ring
+    # only if it's clear of the others), not along a ring: large panes, and
+    # mid-sized ones laid over them, overlapping
     win = g['band']
     ys, xs = np.nonzero(win > 0.5)
-    order = list(range(len(xs))); rnd.shuffle(order)
-    picked = []
-    for o in order:
-        px_, py_ = (xs[o] + 0.5) / S - 0.5, (ys[o] + 0.5) / S - 0.5
-        if all((px_ - qx) ** 2 + (py_ - qy) ** 2 > 0.03 ** 2 for qx, qy in picked):
-            picked.append((px_, py_))
-        if len(picked) >= 130: break
+
+    def scatter(count, gap):
+        order = list(range(len(xs))); rnd.shuffle(order)
+        picked = []
+        for o in order:
+            px_, py_ = (xs[o] + 0.5) / S - 0.5, (ys[o] + 0.5) / S - 0.5
+            if all((px_ - qx) ** 2 + (py_ - qy) ** 2 > gap ** 2 for qx, qy in picked):
+                picked.append((px_, py_))
+            if len(picked) >= count: break
+        return picked
+
+    spots = [(p_, 0.06, 0.11) for p_ in scatter(40, 0.055)] + [(p_, 0.035, 0.06) for p_ in scatter(40, 0.05)]
     subtle = []
-    n = len(picked)
-    for i, (px_, py_) in enumerate(picked):
-        subtle.append(shard(px_, py_, rnd.uniform(0.025, 0.055), True)
-                      + (((i * 7) % n) / n + rnd.uniform(-0.02, 0.02), rnd.choice((1, 1, 2)), rnd.uniform(0.45, 0.85)))
+    n = len(spots)
+    for i, ((px_, py_), lo, hi) in enumerate(spots):
+        subtle.append(shard(px_, py_, rnd.uniform(lo, hi), True)
+                      + (((i * 7) % n) / n + rnd.uniform(-0.02, 0.02), rnd.choice((1, 1, 2)), rnd.uniform(0.4, 0.75)))
     chains = []
     n = 28
     for i in range(n):
