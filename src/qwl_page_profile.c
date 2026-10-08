@@ -18,7 +18,6 @@ enum {
 	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
 	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
-#define FX_SEASON_SIGIL QWL_HITS_PROFILE   // FX emitter ids (qwl_fx.h) have their own space: four from here
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode, 5 the history's mode
@@ -1286,16 +1285,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 				UI_PicTint(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 2.4f, ih * 2.0f), "glow-white", sc, 0.22f);
 				UI_Fill(Rect(st.x, st.y + st.h, st.w, WP(2)), sc);
 				if (i == 0) {   // the tier's sigil, living
-					if (pm->played) {
-						qwl_rect_t b = Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih);
-						UI_ClipBegin(st);
-						Draw_TierFX(b, ti, FX_SEASON_SIGIL, false);
-						UI_ClipEnd();
-						Draw_TierBadge(b, ti, true);
-						UI_ClipBegin(st);
-						Draw_TierFX(b, ti, FX_SEASON_SIGIL, true);
-						UI_ClipEnd();
-					}
+					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
 				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 0.86f, ih * 0.86f), "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem
