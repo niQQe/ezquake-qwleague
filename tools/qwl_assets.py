@@ -1344,7 +1344,7 @@ HF_THICK, HF_THIN = 0.077, 0.032
 # thick, as (from, to) along it; thin elsewhere
 HF_NEON_THICK = [(0.35, 1.0), (0.0, 0.72), (0.3, 1.0), (0.0, 0.7), (0.28, 1.0), (0.0, 0.65)]
 HEXFRAME = {
-    'overload': dict(rim=(0xe04850, 0xc8323c, 0x6a0a10), band=(0x140000, 0x2c0002), neon=0xd00a14, neon_edge=0xa80610,
+    'overload': dict(rim=(0xf87880, 0xe05058, 0x7a1018), band=(0x140000, 0x2c0002), neon=0xd00a14, neon_edge=0xa80610,
                      glass=0xc0101c, streak=0xff5060, haze=0xa0101e, crack=0xd0121e, seed=80,
                      pillar=0xa8060e, pillar_dim=0x60030a, pillar_bar=0xd0101a),
     'molten':   dict(rim=(0xfff2a8, 0xfee160, 0xb07020), band=(0x1c0a02, 0x3a1a04), neon=0xfdc63c, neon_edge=0xf1b24a,
