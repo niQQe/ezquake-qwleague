@@ -273,7 +273,7 @@ void Menu_QWLeague_Draw(void)
 			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
 			// a page with a sub-bar scrolls under it: no band across the row,
 			// the content fading out as it nears the bar (the pill keeps its fill)
-			if (Page(tab)->subnav) Draw_BackdropFade(BAR_H, SUBNAV_Y, SUBNAV_BOTTOM + 24);
+			if (NavTabs_Shown(Page(tab)->subnav)) Draw_BackdropFade(BAR_H, SUBNAV_Y, SUBNAV_BOTTOM + 24);
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);

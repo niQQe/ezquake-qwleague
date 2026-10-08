@@ -385,7 +385,8 @@ void Draw_Backdrop(void);
 void Draw_BackdropBand(qwl_rect_t band);
 void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
-void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
+void Draw_TopBar(const qwl_navtabs_t *own);
+qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)   // the nav, or a page's own tabs in its place
 void Draw_FooterHints(void);
 
 // ---- signin (qwl_page_signin.c)

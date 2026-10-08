@@ -312,7 +312,6 @@ typedef struct { float x, w; qbool live; } qwl_glide_t;
 void  UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed);
 // Tabs over a fading rule, the accent underline gliding to `sel`. Regions
 // id0 + i; bit i of `hidden` leaves tab i out (the rest close up, ids kept).
-void  UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, unsigned hidden, qwl_glide_t *g, float dt);
 // Nav cells (the top bar's, a page's sub-bar): hover wash, the open one filled and bordered.
 void  UI_NavCell(qwl_rect_t cell, int id, qbool on, float k);
 void  UI_Flash(int id);   // a press: its nav cell flashes white

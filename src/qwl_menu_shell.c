@@ -274,6 +274,13 @@ static void Draw_MainBar(float in)
 	PopAlpha(old);
 }
 
+// Whether a page's tabs show now: a page may have none for the view it's on
+// (its first label NULL).
+qbool NavTabs_Shown(const qwl_navtabs_t *tabs)
+{
+	return tabs && tabs->count > 0 && tabs->label(0);
+}
+
 // A page's tabs as they are now: their labels and glyphs; returns how many
 // (up to 16, ending early at a NULL label).
 static int NavTabsGather(const qwl_navtabs_t *tabs, const char **labels, const char **icons)
@@ -309,10 +316,11 @@ void Draw_TopBar(const qwl_navtabs_t *own)
 {
 	static const qwl_navtabs_t *shown;   // whose tabs hold the bar (NULL: the nav)
 	static double since;                 // since when
+	if (!NavTabs_Shown(own)) own = NULL;   // none for the view it's on: the nav
 	if (own != shown || since == 0) { shown = own; since = curtime; }
 	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));   // the black strip over it
 	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);    // under PLAY, which hangs past the band
-	if (own && own->count > 0) Draw_OwnBar(own, (float)(curtime - since));
+	if (own) Draw_OwnBar(own, (float)(curtime - since));
 	else Draw_MainBar((float)(curtime - since));
 }
 

@@ -25,31 +25,6 @@ void UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed)
 }
 
 // ---------------------------------------------------------------------------
-// tabs: display-font labels over a fading rule, an accent underline (with its
-// glow) gliding to the selected one
-
-void UI_Tabs(qwl_rect_t bar, float px, const char *const *labels, int n, int sel, int id0, unsigned hidden, qwl_glide_t *g, float dt)
-{
-	qwl_text_t t = THead(px, COL_FG_DIM);
-	float x = bar.x, sx = 0, sw = 0;
-	int i;
-	t.track = 0.08f;
-	for (i = 0; i < n; i++) {
-		float w = UI_TextWidth(t, labels[i]);
-		if ((hidden >> i) & 1) continue;
-		t.color = i == sel ? COL_WHITE : UI_Hover() == id0 + i ? COL_FG : COL_FG_DIM;
-		UI_TextBox(Rect(x, bar.y, w, bar.h - 4), t, HA_LEFT, VA_MIDDLE, labels[i]);
-		UI_Region(id0 + i, Rect(x - 12, bar.y, w + 24, bar.h));
-		if (i == sel) { sx = x; sw = w; }
-		x += w + 34;
-	}
-	UI_Glide(g, sx, sw, dt, 16.0f);
-	UI_Pic(Rect(bar.x, bar.y + bar.h - 1, bar.w, 1), "line-fade", 0.5f);
-	UI_Pic(Rect(g->x + g->w / 2 - 50, bar.y + bar.h - 14, 100, 20), "glow-line", 0.9f);
-	UI_Fill(Rect(g->x, bar.y + bar.h - 3, g->w, 3), COL_ACCENT);
-}
-
-// ---------------------------------------------------------------------------
 // nav cells: the top bar's items and a page's own tabs (after Overwatch's)
 
 static int    flash_id;          // the region last pressed, and when (UI_Flash)

@@ -48,8 +48,8 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
 - **Widgets.** `UI_Panel` (raised / sunken / ghost / ink — borderless: surfaces separate by tone, never outlines; accent rims only mark state like selected / focused / live), `UI_Button`
   (rounded gradient plate + glow + centred label), `UI_Pill`, `UI_Kicker`,
   `UI_Stat`, `UI_SectionLabel`.
-- **Shared widgets** (`qwl_widgets.c`): `UI_Tabs` (underline that glides),
-  `UI_Chips` (a wash that glides), `qwl_glide_t` for any other moving
+- **Shared widgets** (`qwl_widgets.c`): a page's tabs are never its own
+  (they're the shell's: `subnav` / `topnav`), `UI_Chips` (a wash that glides), `qwl_glide_t` for any other moving
   indicator, `qwl_scroll_t` for scrolled views, `UI_ProgressSweep`,
   `UI_LivePulse`. Rules over dark surfaces come in three weights:
   `COL_RULE_FAINT`, `COL_RULE`, `COL_RULE_STRONG`. Reach for these before
