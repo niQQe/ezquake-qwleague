@@ -387,17 +387,6 @@ void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, con
 	UI_Fill(Rect(tx + WP(14), y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), COL_RULE_STRONG);
 	UI_Fill(Rect(tx + WP(14) + (x + w - tx - WP(14)) * 0.5f, y + UI_CapHeight(t) / 2, (x + w - tx - WP(14)) * 0.5f, 1), COL_RULE_FAINT);
 }
-// A recess with a big figure over a small label (the web's qw-well kpi).
-void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx)
-{
-	qwl_text_t v = TS(F_DISPLAY, vpx, 0.03f, c), l = TLabel(WP(8.5f), COL_FG_2);
-	float ch = UI_CapHeight(v), lh = UI_CapHeight(l), y = r.y + (r.h - ch - WP(12) - lh) / 2;
-	l.track = 0.2f;
-	UI_NineSlice(r, WP(10), "rr-surface", 1.0f);
-	UI_NineSlice(r, WP(10), "rim-border", 0.5f);
-	UI_TextBox(Rect(r.x, y, r.w, 0), v, HA_CENTER, VA_TOP, value);
-	UI_TextBox(Rect(r.x, y + ch + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
-}
 const char *FmtK(int n)
 {
 	return n >= 1000000 ? va("%.1fM", n / 1e6) : n >= 10000 ? va("%.1fk", n / 1e3) : FmtThousands(n);

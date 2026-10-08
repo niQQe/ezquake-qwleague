@@ -373,7 +373,6 @@ void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);
 color_t RarityColor(int rarity, int a);
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count);
-void Draw_Well(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx);
 const char *FmtK(int n);
 color_t QwBright(int c, int a);
 color_t QwSwatch(int c, int a);
