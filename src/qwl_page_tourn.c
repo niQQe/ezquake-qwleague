@@ -1001,9 +1001,12 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 			UI_TextBox(Rect(cxx - WP(150), cy0, WP(300), 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : "STARTS IN");
 			Draw_CountTiles(QWL_COUNT_HEAD, cxx, cy0 + WP(18), when, tw, WP(50) + WP(18) * hk);
 		}
-		if (hk > 0.02f) {   // the phase track: the full head's
-			float o2 = PushAlpha(e * hk);
-			Draw_TPhaseTrack(Rect(x0 + WP(70), top + h - WP(96), w - WP(140), WP(20)), &D, &F);
+		if (hk > 0.5f) {   // the phase track: the full head's. It stays put while the
+			// head folds over it (cut at the head's foot), gone in the fold's first half
+			float o2 = PushAlpha(e * EaseOutCubic((hk - 0.5f) * 2));
+			UI_ClipBegin(Rect(-qwl_ui.ox, top, CW, h));
+			Draw_TPhaseTrack(Rect(x0 + WP(70), top + WP(430) - WP(96), w - WP(140), WP(20)), &D, &F);
+			UI_ClipEnd();
 			PopAlpha(o2);
 		}
 		PopAlpha(old);
