@@ -138,8 +138,8 @@ static void Profile_Back(void)
 
 // ---- MATCHES ----------------------------------------------------------------
 
-#define PM_ROW_H   WP(58)
-#define PM_ROW_GAP WP(6)
+#define PM_ROW_H   WP(92)    // the history's rows: as tall as the achievements' cards (the overview's are compact)
+#define PM_ROW_GAP WP(10)
 #define PM_DAY_H   WP(38)
 
 // A match as a row (the overview's last matches, the match history): every
@@ -151,9 +151,11 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	int d = m->elo_after - m->elo_before;
 	qbool hot = UI_Hover() == HIT_PMATCH0 + slot;
 	color_t res = m->won ? COL_WIN : COL_LOSS;
-	qwl_text_t rt = THead(WP(15), res), sc = THead(WP(15), COL_WHITE), mp = TLabel(WP(9), COL_FG_DIM), op = TS(F_BODY, WP(12), 0.02f, COL_FG);
-	qwl_text_t dt = THead(WP(15), m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f), COL_FG_DIM);
-	float th = r.h * 2.1f, x = r.x + th + WP(16), ty = r.y + (r.h - (UI_CapHeight(rt) + WP(10) + UI_CapHeight(op))) / 2;
+	float k = bound(1.0f, r.h / WP(58), 1.45f);   // a taller row: its type and gaps grow with it
+	qwl_text_t rt = THead(WP(15) * k, res), sc = THead(WP(15) * k, COL_WHITE), mp = TLabel(WP(9) * k, COL_FG_DIM), op = TS(F_BODY, WP(12) * k, 0.02f, COL_FG);
+	qwl_text_t dt = THead(WP(15) * k, m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f) * k, COL_FG_DIM);
+	float th = r.h * 2.1f, x = r.x + th + WP(16) * k;
+	float ty = r.y + (r.h - (UI_CapHeight(rt) + (m->opponents[0] ? WP(10) * k + UI_CapHeight(op) : 0))) / 2;   // no one named: one line, centred
 	char maps[80] = "";
 	int i;
 	mp.track = 0.25f; ag.track = 0.25f;
@@ -169,32 +171,32 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	}
 	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
 	{   // every map of the series: its art side by side, square, cut apart on a slant
-		int n = max(1, min(m->map_count, 3)), k;
+		int n = max(1, min(m->map_count, 3)), j;
 		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
 		UI_Fill(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
-		for (k = 0; k < n; k++) {
-			const char *map = m->map_count ? m->maps[k] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
-			UI_PicSlanted(Rect(r.x + k * (sw + g), r.y, sw + (k == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
-			              k ? sl : 0, k < n - 1 ? sl : 0, 1.0f);
+		for (j = 0; j < n; j++) {
+			const char *map = m->map_count ? m->maps[j] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
+			UI_PicSlanted(Rect(r.x + j * (sw + g), r.y, sw + (j == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
+			              j ? sl : 0, j < n - 1 ? sl : 0, 1.0f);
 		}
 	}
 	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
 	{   // VICTORY 2-0  MAPS; vs who
 		float w = UI_TextAt(x, ty, rt, m->won ? "VICTORY" : "DEFEAT");
-		w += WP(10) + UI_TextAt(x + w + WP(10), ty, sc, va("%d - %d", m->score_us, m->score_them));
-		UI_TextAt(x + w + WP(14), ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, UI_Upper(maps));
+		w += WP(10) * k + UI_TextAt(x + w + WP(10) * k, ty, sc, va("%d - %d", m->score_us, m->score_them));
+		UI_TextAt(x + w + WP(14) * k, ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, UI_Upper(maps));
 		if (m->opponents[0] && !strchr(m->opponents, ',')) {   // one player: their name, to their profile
 			qbool ohot = UI_Hover() == HIT_POPP0 + slot;
-			float vw = UI_TextAt(x, ty + UI_CapHeight(rt) + WP(10), op, "vs "), ow;
+			float vw = UI_TextAt(x, ty + UI_CapHeight(rt) + WP(10) * k, op, "vs "), ow;
 			op.color = ohot ? COL_ACCENT_HOT : COL_WHITE;
-			ow = UI_TextAt(x + vw, ty + UI_CapHeight(rt) + WP(10), op, m->opponents);
+			ow = UI_TextAt(x + vw, ty + UI_CapHeight(rt) + WP(10) * k, op, m->opponents);
 			strlcpy(prof_opp[slot], m->opponents, sizeof(prof_opp[0]));
 			UI_Region(HIT_POPP0 + slot, Rect(x + vw - WP(4), ty + UI_CapHeight(rt) + WP(4), ow + WP(8), UI_CapHeight(op) + WP(12)));
 		}
-		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10), op, r.x + r.w - x - WP(120), m->opponents[0] ? va("vs %s", m->opponents) : "");
+		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10) * k, op, r.x + r.w - x - WP(120), m->opponents[0] ? va("vs %s", m->opponents) : "");
 	}
-	UI_TextBox(Rect(r.x, ty, r.w - WP(16), 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
-	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10), r.w - WP(16), 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
+	UI_TextBox(Rect(r.x, ty, r.w - WP(16) * k, 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
+	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10) * k, r.w - WP(16) * k, 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
 	prof_match_ids[slot] = m->id;
 	UI_Region(HIT_PMATCH0 + slot, r);
 }
