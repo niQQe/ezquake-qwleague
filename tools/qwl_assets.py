@@ -211,6 +211,62 @@ def shop_glyph(kind, size=96):
             d.polygon(P([(9.6, 18.6), (12, 15.6), (14.4, 18.6)]), fill=255)
     return _white(_ss_mask((size, size), draw))
 
+def award_glyph(kind, size=128):
+    """The match awards' icons (statistics): solid, bold, on a 24-unit grid.
+    White, for tinting to the award's colour."""
+    k = size / 24.0
+    def draw(d, s_):
+        u = k * s_
+        def P(pts): return [(x * u, y * u) for x, y in pts]
+        def E(cx, cy, rx, ry=None, fill=255): d.ellipse([(cx - rx) * u, (cy - (ry or rx)) * u, (cx + rx) * u, (cy + (ry or rx)) * u], fill=fill)
+        def star(cx, cy, ro, ri, fill=255):
+            pts = []
+            for i in range(10):
+                a_ = math.radians(-90 + 36 * i); r_ = ro if i % 2 == 0 else ri
+                pts.append((cx + r_ * math.cos(a_), cy + r_ * math.sin(a_)))
+            d.polygon(P(pts), fill=fill)
+        if kind == 'trophy':      # the cup, its handles, the stem and base, a star on it
+            d.pieslice([5 * u, -6 * u, 19 * u, 14 * u], 0, 180, fill=255)
+            d.rectangle([5 * u, 2 * u, 19 * u, 4 * u], fill=255)
+            for sx in (1, -1):    # the handles: rings
+                cx = 12 - sx * 8.6
+                E(cx, 6.2, 3.2); E(cx, 6.2, 1.7, fill=0)
+            d.rectangle([5 * u, 2 * u, 19 * u, 4 * u], fill=255)
+            d.polygon(P([(10.6, 13.5), (13.4, 13.5), (14, 18), (10, 18)]), fill=255)
+            d.rounded_rectangle([6.5 * u, 18 * u, 17.5 * u, 21.5 * u], radius=1 * u, fill=255)
+            star(12, 7.5, 3.2, 1.35, fill=0)
+        elif kind == 'medal':     # two ribbons, the medal, a star cut in it
+            d.polygon(P([(6.5, 1), (10.5, 1), (13, 9), (9, 9)]), fill=255)
+            d.polygon(P([(17.5, 1), (13.5, 1), (11, 9), (15, 9)]), fill=255)
+            E(12, 15, 7.5); E(12, 15, 6, fill=0); E(12, 15, 5)
+            star(12, 15.3, 3.6, 1.5, fill=0)
+        elif kind == 'laurel':    # a wreath: two branches of leaves round a star, mirrored
+            R, cx0, cy0 = 8.6, 12.0, 12.5
+            for side in (1, -1):
+                d.arc([(cx0 - R) * u, (cy0 - R) * u, (cx0 + R) * u, (cy0 + R) * u],
+                      *((100, 240) if side == 1 else (300, 80)), fill=255, width=max(1, int(1.1 * u)))
+                for i in range(6):
+                    a_ = math.radians(110 + 24 * i)                # up the left side, screen angles
+                    px, py = cx0 + R * math.cos(a_), cy0 + R * math.sin(a_)
+                    t_ = a_ + math.radians(90) + math.radians(-35)   # along the branch, tipped outward
+                    lx, ly = 2.7, 1.15
+                    pts = [(px + math.cos(t_) * lx * c_ - math.sin(t_) * ly * s__ - math.cos(a_) * 1.2,
+                            py + math.sin(t_) * lx * c_ + math.cos(t_) * ly * s__ - math.sin(a_) * 1.2)
+                           for c_, s__ in ((1, 0), (0, 1), (-1, 0), (0, -1))]
+                    if side == -1: pts = [(24 - x, y) for x, y in pts]
+                    d.polygon(P(pts), fill=255)
+            star(12, 11.8, 4.4, 1.8)
+    return _white(_ss_mask((size, size), draw))
+
+def hex_badge(rim=False, size=128):
+    """A pointy-top hexagon, filled or as a rim: an emblem's ground. White, for tinting."""
+    def draw(d, k):
+        r = size * 0.48 * k; c = size / 2 * k
+        pts = [(c + r * math.cos(math.radians(60 * i - 90)), c + r * math.sin(math.radians(60 * i - 90))) for i in range(6)]
+        if rim: d.line(pts + [pts[0]], fill=255, width=int(size * 0.045 * k), joint='curve')
+        else: d.polygon(pts, fill=255)
+    return _white(_ss_mask((size, size), draw))
+
 def drop_soft():
     """A soft drop shadow for UI_NineSlice: black, opaque through the middle
     cell, falling off across the corner cells (draw it on the box grown by
@@ -1682,7 +1738,10 @@ def manifest(st):
         'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'icon-twitch': twitch_glyph,
         'icon-shop-featured': lambda: shop_glyph('featured'), 'icon-shop-covers': lambda: shop_glyph('covers'),
         'icon-shop-frames': lambda: shop_glyph('frames'), 'icon-shop-avatars': lambda: shop_glyph('avatars'),
-        'icon-shop-legacy': lambda: shop_glyph('legacy'), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
+        'icon-shop-legacy': lambda: shop_glyph('legacy'),
+        'icon-award-trophy': lambda: award_glyph('trophy'), 'icon-award-medal': lambda: award_glyph('medal'),
+        'icon-award-laurel': lambda: award_glyph('laurel'),
+        'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),

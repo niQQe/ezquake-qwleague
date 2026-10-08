@@ -418,8 +418,9 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		}
 	}
 	if (awards) {
-		// the awards: three tiles, Overwatch's — a light from above in the award's colour, the figure big, a rule, what it is
+		// the awards: three tiles, Overwatch's — an emblem (its icon in a hexagon of its colour), the figure big, a rule, what it is
 		const char *al[3] = { "MATCH MVP", "MAP MVPS", "MVP RATE" };
+		static const char *const icons[3] = { "icon-award-trophy", "icon-award-medal", "icon-award-laurel" };
 		char av[3][12];
 		float ax = x0 + c1 + c2 + 2 * G, tg = WP(10), tw = (c3 - 2 * tg) / 3;
 		snprintf(av[0], 12, "%d", C.match_mvps); snprintf(av[1], 12, "%d", C.map_mvps);
@@ -431,12 +432,20 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			float ei = StatIn(5 + i, 0.05f, 0.5f), o2 = PushAlpha(ei);
 			qwl_rect_t t = Rect(ax + i * (tw + tg), by + WP(8) * (1 - ei), tw, rowh);
 			color_t c = i == 0 ? COL_GOLD : COL_ACCENT;
-			qwl_text_t v = THead(WP(38), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
-			float top = t.y + (t.h - (UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2 + WP(10);
+			qwl_text_t v = THead(WP(32), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
+			float top;
 			l.track = 0.25f;
 			UI_Card(t, COL_ROW);
-			UI_Fill(Rect(t.x + WP(14), t.y, t.w - WP(28), WP(3)), c);
-			UI_PicTint(Rect(t.x + t.w / 2 - WP(60), t.y - WP(30), WP(120), WP(110)), "glow-white", c, 0.22f);
+			{   // its emblem: the icon in a hexagon of the award's colour, a light behind it
+				float hs = WP(84), hx = t.x + (t.w - hs) / 2;
+				float hy = t.y + (t.h - (hs + WP(18) + UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2;   // the whole of it centred
+				UI_PicTint(Rect(hx - hs * 0.6f, hy - hs * 0.6f, hs * 2.2f, hs * 2.2f), "glow-white", c, 0.16f);
+				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", COL_BAND, 1.0f);
+				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", c, 0.14f);
+				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge-rim", c, 0.9f);
+				UI_PicTint(RCentered(Rect(hx, hy, hs, hs), hs * 0.58f, hs * 0.58f), icons[i], c, 1.0f);
+				top = hy + hs + WP(18);
+			}
 			UI_TextBox(Rect(t.x, top, t.w, 0), v, HA_CENTER, VA_TOP, av[i]);
 			UI_Fill(Rect(t.x + WP(16), top + UI_CapHeight(v) + WP(16), t.w - WP(32), 1), COL_RULE);
 			UI_TextBox(Rect(t.x, top + UI_CapHeight(v) + WP(16) + 1 + WP(14), t.w, 0), l, HA_CENTER, VA_TOP, al[i]);
