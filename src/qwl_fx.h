@@ -7,17 +7,14 @@ speeds and sizes are in units of the emitter's `size` (a badge's width, say),
 so one recipe fits any badge and the particles follow the spot as the page
 scrolls, slides or grows.
 
-	static const qwl_fx_t embers = { "fx-dot", FX_DISC, 0, 0.4f, ... };
-	FX_Emit(HIT_X, &embers, cx, cy, badge_w, 1.0f);
+	static const qwl_fx_t shards = { "fx-tri", FX_HEX, 0.46f, 0.5f, ... };
+	FX_Emit(FX_BASE, &shards, cx, cy, frame_w, 1.0f);
 */
 #ifndef QWL_FX_H
 #define QWL_FX_H
 
 // Where particles are born, in size units about the emitter's centre.
 typedef enum {
-	FX_POINT,    // at the centre
-	FX_DISC,     // anywhere within r1
-	FX_RING,     // between r0 and r1, any angle
 	FX_HEX,      // on a pointy-top hexagon's outline, r0..r1 out from it
 	FX_LINE,     // along a horizontal line r1 either side of the centre
 } qwl_fx_shape_t;
@@ -25,7 +22,7 @@ typedef enum {
 #define FX_OUTWARD 999.0f   // qwl_fx_t.dir: away from the centre, where each was born
 
 typedef struct {
-	const char    *sprite;            // gfx/qwl/<sprite>: white art (fx-dot, fx-spark, fx-shard ...)
+	const char    *sprite;            // gfx/qwl/<sprite>: white art (fx-tri)
 	qwl_fx_shape_t shape;
 	float          r0, r1;            // the shape's radii (see qwl_fx_shape_t)
 	float          rate;              // born per second
@@ -36,8 +33,7 @@ typedef struct {
 	float          gravity;           // size units / s², down (negative rises)
 	float          drag;              // fraction of speed lost per second
 	float          size0, size1;      // size units at birth / at death
-	float          stretch;           // > 0: drawn along its path, longer by this x speed (sparks)
-	float          spin, spin_var;    // degrees / second (unstretched sprites)
+	float          spin, spin_var;    // degrees / second
 	int            col0, col1;        // 0xRRGGBB at birth / at death
 	float          alpha;             // at its brightest
 	qbool          solid;             // drawn over what's below; otherwise added as light
@@ -47,7 +43,5 @@ typedef struct {
 // canvas units to the size unit; `alpha` fades the whole effect (births too).
 // An emitter not drawn for a moment is dropped with its particles.
 void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float alpha);
-// The next FX_Emit of `id` also births `n` at once: hover flourishes, unlocks.
-void FX_Burst(int id, int n);
 
 #endif

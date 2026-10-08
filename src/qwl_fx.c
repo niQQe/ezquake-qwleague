@@ -1,6 +1,6 @@
 /*
-QWLeague particle effects — light that moves: embers, sparks, shards
-(qwl_fx.h has the model).
+QWLeague particle effects — shards shed and drifting (qwl_fx.h has the
+model).
 
 One pool of particles is shared by every emitter; each particle remembers its
 emitter and lives in that emitter's size units, relative to its centre, so
@@ -8,9 +8,8 @@ drawing is a scale and an offset. Emitters are found by id; one not drawn
 for EMIT_IDLE seconds is reused, and its particles with it. Steps run on the
 real clock, clamped, so a stalled frame doesn't throw everything at once.
 
-Light (the default) is drawn additively (UI_BlendAdd): it brightens what's
-below and overlapping sparks bloom, which is what makes effects read as
-energy rather than as stickers. Sprites turn with UI_PicSpin.
+Light is drawn additively (UI_BlendAdd): it brightens what's below and
+overlapping particles bloom; solid ones (qwl_fx_t.solid) cover. Sprites turn with UI_PicSpin.
 */
 #include "quakedef.h"
 #include "qwl_ui.h"
@@ -36,7 +35,7 @@ typedef struct {
 	qbool  used;
 	double seen;           // curtime last drawn
 	float  owed;           // births carried to the next frame
-	int    burst;          // births asked for by FX_Burst
+	qbool  born;           // its recipe's burst is out
 } fx_emitter_t;
 
 static fx_particle_t parts[FX_MAX];
@@ -82,7 +81,7 @@ static fx_emitter_t *EmitterFor(int id, int *slot)
 	emitters[idle].used = true;
 	emitters[idle].seen = curtime;
 	emitters[idle].owed = 0;
-	emitters[idle].burst = -1;     // the recipe's own burst on the first frame
+	emitters[idle].born = false;
 	*slot = idle;
 	return &emitters[idle];
 }
@@ -90,17 +89,7 @@ static fx_emitter_t *EmitterFor(int id, int *slot)
 // Where a newborn starts, in size units.
 static void BirthPlace(const qwl_fx_t *fx, float *x, float *y)
 {
-	float a = Rand01() * 6.2831853f, r;
-
 	switch (fx->shape) {
-	case FX_DISC:
-		r = fx->r1 * sqrtf(Rand01());
-		*x = cosf(a) * r; *y = sinf(a) * r;
-		return;
-	case FX_RING:
-		r = fx->r0 + (fx->r1 - fx->r0) * Rand01();
-		*x = cosf(a) * r; *y = sinf(a) * r;
-		return;
 	case FX_HEX: {
 		// a point on one of six edges of a pointy-top hexagon of radius r0,
 		// pushed out by up to r1 - r0
@@ -150,13 +139,6 @@ static void Birth(const qwl_fx_t *fx, int slot, short gen)
 	p->gen = gen;
 }
 
-void FX_Burst(int id, int n)
-{
-	int slot;
-	fx_emitter_t *e = EmitterFor(id, &slot);
-	if (e) e->burst = max(e->burst, 0) + n;
-}
-
 void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float alpha)
 {
 	int slot, i, n;
@@ -167,9 +149,9 @@ void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float a
 	dt = bound(0.0f, (float)(curtime - e->seen), STEP_MAX);
 	e->seen = curtime;
 
-	// births: the recipe's burst on appearing, FX_Burst's, then the steady rate
-	n = e->burst < 0 ? fx->burst : e->burst;
-	e->burst = 0;
+	// births: the recipe's burst on appearing, then the steady rate
+	n = e->born ? 0 : fx->burst;
+	e->born = true;
 	if (alpha > 0.01f) {
 		e->owed += fx->rate * dt;
 		n += (int)e->owed;
@@ -202,14 +184,7 @@ void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float a
 		x = cx + p->x * size;
 		y = cy + p->y * size;
 		c = Mix(fx->col0, fx->col1, u, fx->alpha * fade * alpha);
-		if (fx->stretch > 0) {
-			float v = sqrtf(p->vx * p->vx + p->vy * p->vy);
-			float len = s + v * fx->stretch * size;
-			UI_PicSpin(Rect(x - len / 2, y - s / 2, len, s), fx->sprite, atan2f(p->vy, p->vx), c, 1.0f);
-		}
-		else {
-			UI_PicSpin(Rect(x - s / 2, y - s / 2, s, s), fx->sprite, p->rot, c, 1.0f);
-		}
+		UI_PicSpin(Rect(x - s / 2, y - s / 2, s, s), fx->sprite, p->rot, c, 1.0f);
 	}
 	if (!fx->solid) UI_BlendNormal();
 }

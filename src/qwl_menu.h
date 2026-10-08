@@ -342,11 +342,11 @@ const qwl_look_t *LookFor(const char *tier);
 float Hash01(int n);
 void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);
 // Animated hex portrait frames (qwl_frames.c): `r` is the frame's box, the
-// portrait drawn inside; `id` the base of the four FX emitter ids it uses.
-enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT };
+// portrait drawn inside; `id` the base of the two FX emitter ids it uses.
+typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
 // `hero`, when given, is a cut-out figure (hexhero-<hero>-*) in place of the
 // avatar: on black inside the frame, its head over the frame's top.
-void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero, int id);
+void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id);
 void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
 const char *FmtThousands(int n);
 int TierByElo(int elo);

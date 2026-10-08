@@ -15,6 +15,8 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 | `src/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
 | `src/qwl_menu_shell.c`, `src/qwl_menu_common.c`, `src/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
 | `src/qwl_ui.c` / `.h`, `src/qwl_widgets.c` | The UI framework and the shared widgets (below). |
+| `src/qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one shared pool, recipes in the emitter's size units, drawn as light (additive) or solid, spun. |
+| `src/qwl_frames.c` | The animated hex portrait frames (Overload, Molten): layers baked by `tools/qwl_assets.py` (`hexframe-*`, `hexlive-*` flipbooks, `hexhero-*` cut-outs) composed back to front, plus their shards. `qwl_fxlab 1` shows them; `qwl_hexframe 1` puts Overload on your own profile (dev). |
 | `src/qwl_api.c` / `.h` | API client: sign-in (email + password, or Google / Discord via the browser loopback hand-off), the saved session, and every read the pages show. Requests run on a pool of four worker threads over one shared curl connection cache; the screen polls snapshots. |
 | `src/qwl_clip.c`, `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Engine side: clip / demo replays (download, missing-asset fetch, playback), background picture decoding, animated covers, FreeType text atlases. |
 | `src/menu_qwleague_font.h` | Generated advance tables for the two UI fonts. |

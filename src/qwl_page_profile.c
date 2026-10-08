@@ -19,7 +19,7 @@ enum {
 	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
 
-#define FX_PROFILE_HEX QWL_HITS_PROFILE   // FX emitter ids (qwl_fx.h) have their own space: four from here
+#define FX_PROFILE_HEX QWL_HITS_PROFILE   // FX emitter ids (qwl_fx.h) have their own space: two from here
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode, 5 the history's mode

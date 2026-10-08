@@ -5,25 +5,24 @@ the portrait, light rising behind it, energy in the air about it, shards
 shed off its edge.
 
 Each frame is layers baked by tools/qwl_assets.py put together here, back
-to front. The living ones (hexlive-*) are seamless loops of flowing noise,
-crossfaded frame to frame, so the light rises, runs and breathes rather than
-blinks:
+to front. The living ones (hexlive-*) are seamless flipbook loops of
+different lengths (4, 6 and 7 s, so the whole repeats rarely), crossfaded
+frame to frame and drawn as light; what covers stays still:
 
-	behind   the column of light (+ the league's mark in Overload's), the air
-	         round the frame (a drifting haze; for Overload the ground round
-	         it shattered, its seams lit and light running out along them;
-	         Molten's shimmering foot-light)
-	         the portrait, breathing, filling the hexagon's interior
+	behind   the column: its red gradient (hexframe-<style>-column), its
+	         beams (-pillar) and its white light (-shine) over it, a glow at
+	         its foot, shards drifting up it; the haze round the frame (-aura)
+	         the portrait, or a hero's body on black (hexhero-<hero>-inner)
 	body     the frame itself, opaque (hexframe-<style>)
-	over     the band alive: its glass panes glowing, light along their
-	         seams, the neon breathing; then shards
+	over     the band's glass flaring and its cracks swept with light
+	         (-band); shards shed off the edge; a hero's head (-over)
 
 `r` is the frame's box: the hexagon's circumradius is HF_R of its width.
 */
 
 #include "qwl_menu.h"
 
-#define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: eight per frame
+#define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: two per frame
 #define HF_R      0.46f    // the hexagon's circumradius, in frame widths (qwl_assets.py HF_R)
 #define HF_HERO_UP 0.25f    // a hero's layers reach this far above the frame's box (qwl_assets.py HF_HERO_UP)
 #define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
@@ -37,11 +36,11 @@ blinks:
 // shards: flat crystal flakes thrown off the frame's edge, tumbling
 static const qwl_fx_t shards_overload = {
 	"fx-tri", FX_HEX, HF_R, HF_R + 0.06f, 5, 4, 1.4f, 0.4f, 0.16f, 0.06f, FX_OUTWARD, 25, -0.04f, 0.8f,
-	0.075f, 0.04f, 0, 120, 90, FX_WHITE, FX_PINK, 1.0f, true
+	0.075f, 0.04f, 120, 90, FX_WHITE, FX_PINK, 1.0f, true
 };
 static const qwl_fx_t shards_molten = {
 	"fx-tri", FX_HEX, HF_R, HF_R + 0.04f, 9, 5, 1.3f, 0.4f, 0.22f, 0.08f, FX_OUTWARD, 25, -0.08f, 0.8f,
-	0.055f, 0.02f, 0, 140, 110, FX_GOLD_PALE, FX_GOLD, 0.95f, true
+	0.055f, 0.02f, 140, 110, FX_GOLD_PALE, FX_GOLD, 0.95f, true
 };
 
 // a few shards drifting up the column from the frame — live, so they
@@ -49,11 +48,11 @@ static const qwl_fx_t shards_molten = {
 // there, not at the frame's centre).
 static const qwl_fx_t rising_overload = {
 	"fx-tri", FX_LINE, 0, 0.18f, 3, 2, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
-	0.035f, 0.015f, 0, 90, 70, FX_WHITE, FX_PINK, 0.85f, true
+	0.035f, 0.015f, 90, 70, FX_WHITE, FX_PINK, 0.85f, true
 };
 static const qwl_fx_t rising_molten = {
 	"fx-tri", FX_LINE, 0, 0.12f, 1.5f, 1, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
-	0.035f, 0.015f, 0, 90, 70, FX_GOLD_PALE, FX_GOLD, 0.85f, true
+	0.035f, 0.015f, 90, 70, FX_GOLD_PALE, FX_GOLD, 0.85f, true
 };
 
 // The portrait: the avatar filling the interior, its edge under the band.
@@ -62,7 +61,7 @@ static void Portrait(qwl_rect_t r, const char *avatar, float U)
 	UI_Avatar(RCentered(r, U * HF_PORTRAIT, U * HF_PORTRAIT), avatar, 1.0f);
 }
 
-void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero, int id)
+void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id)
 {
 	float U = r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	// a hero's two layers share a box reaching above the frame's; it stands still
@@ -83,7 +82,7 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero
 	           QWL_RGB(style == HFRAME_OVERLOAD ? FX_PINK : FX_GOLD_PALE, 255), 0.4f + 0.15f * (float)sin(curtime * 1.3));
 	UI_AnimBlend(RCentered(r, U * HF_SPAN, U * HF_SPAN), va("hexlive-%s-aura", st), 1.0f);
 	UI_BlendNormal();
-	FX_Emit(id + 3, style == HFRAME_OVERLOAD ? &rising_overload : &rising_molten, cx, cy - U * 0.42f, U, 1.0f);
+	FX_Emit(id + 1, style == HFRAME_OVERLOAD ? &rising_overload : &rising_molten, cx, cy - U * 0.42f, U, 1.0f);
 
 	if (hero) UI_Pic(hr, va("hexhero-%s-inner", hero), 1.0f);   // black, then the figure, kept to the interior
 	else Portrait(r, avatar, U);
@@ -115,8 +114,8 @@ void Draw_FxLab(void)
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SCRIM, 235));
 	for (i = 0; i < HFRAME_COUNT; i++) {
 		float cx = CW * (0.3f + 0.4f * i), U = 240, cy = CH * 0.5f;
-		Draw_HexFrame(Rect(cx - U / 2, cy - U / 2, U, U), i, me.avatar_id, i == HFRAME_OVERLOAD ? "hooded" : NULL, FX_LAB + i * 8);
-		Draw_HexFrame(Rect(cx + U * 0.62f, cy + U * 0.1f, 84, 84), i, me.avatar_id, i == HFRAME_OVERLOAD ? "hooded" : NULL, FX_LAB + i * 8 + 4);
+		Draw_HexFrame(Rect(cx - U / 2, cy - U / 2, U, U), i, me.avatar_id, i == HFRAME_OVERLOAD ? "hooded" : NULL, FX_LAB + i * 4);
+		Draw_HexFrame(Rect(cx + U * 0.62f, cy + U * 0.1f, 84, 84), i, me.avatar_id, i == HFRAME_OVERLOAD ? "hooded" : NULL, FX_LAB + i * 4 + 2);
 		UI_TextBox(Rect(cx - U, cy + U * 0.62f, 2 * U, 0), TS(F_DISPLAY, 30, 0.04f, COL_WHITE), HA_CENTER, VA_TOP, names[i]);
 	}
 }
