@@ -263,20 +263,26 @@ def award_glyph(kind, size=128):
             star(12, 11.8, 4.4, 1.8)
     return _white(_ss_mask((size, size), draw))
 
-def qwlr_glyph(size=128):
-    """QWLR's icon: a rating gauge — a thick arc open at its foot, the part of
-    it to the needle solid and the rest hollow, the needle up and to the
-    right, its hub. White, for tinting to the rating's colour."""
-    def draw(d, k):
-        u = size / 24.0 * k
-        box = [2 * u, 3.5 * u, 22 * u, 23.5 * u]
-        d.arc(box, 135, 405, fill=110, width=int(2.4 * u))       # the dial, dim
-        d.arc(box, 135, 330, fill=255, width=int(2.4 * u))       # ...filled to the needle
-        a = math.radians(330)
-        d.line([(12 * u, 13.5 * u), ((12 + 8 * math.cos(a)) * u, (13.5 + 8 * math.sin(a)) * u)], fill=255, width=int(2.2 * u))
-        d.ellipse([9.4 * u, 10.9 * u, 14.6 * u, 16.1 * u], fill=255)
-        d.ellipse([11 * u, 12.5 * u, 13 * u, 14.5 * u], fill=0)
-    return _white(_ss_mask((size, size), draw))
+def keyed_icon(path, size=256, key=(255, 0, 255)):
+    """An icon painted on a flat key colour (magenta): the key keyed out (its
+    alpha from how much of the key a pixel holds, the key's spill taken back
+    out of the soft edge's colour), cropped to what's left, squared, sized."""
+    import numpy as np
+    a_ = np.asarray(Image.open(path).convert('RGB')).astype(np.float64)
+    r, g, b = a_[..., 0], a_[..., 1], a_[..., 2]
+    m = np.minimum(r, b) - g                     # the key's share: high where magenta, low on the icon
+    alpha = np.clip(1 - (m - 40) / 170.0, 0, 1)
+    k = np.array(key, dtype=np.float64)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        rgb = (a_ - (1 - alpha[..., None]) * k) / alpha[..., None]
+    rgb = np.clip(np.nan_to_num(rgb), 0, 255)
+    out = Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8), 'RGBA')
+    bb = out.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+    out = out.crop(bb)
+    side = max(out.size)
+    sq = Image.new('RGBA', (side, side))
+    sq.paste(out, ((side - out.width) // 2, (side - out.height) // 2))
+    return sq.resize((size, size), Image.LANCZOS)
 
 def hex_badge(rim=False, size=128):
     """A pointy-top hexagon, filled or as a rim: an emblem's ground. White, for tinting."""
@@ -1761,7 +1767,8 @@ def manifest(st):
         'icon-shop-legacy': lambda: shop_glyph('legacy'),
         'icon-award-trophy': lambda: award_glyph('trophy'), 'icon-award-medal': lambda: award_glyph('medal'),
         'icon-award-laurel': lambda: award_glyph('laurel'), 'icon-award-podium': lambda: award_glyph('podium'),
-        'icon-qwlr': qwlr_glyph, 'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
+        'icon-qwlr': lambda: keyed_icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'qwlr-icon.png')),   # QWLR's emblem, full colour
+        'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),

@@ -1265,14 +1265,10 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
-				else if (i == 1) {   // an emblem, as the awards': the QWLR gauge in a hexagon of the rating's colour
-					color_t pc = pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT;
-					qwl_rect_t hx = RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f);
-					UI_PicTint(RInset(hx, -hx.w * 0.5f), "glow-white", pc, 0.16f);
-					UI_PicTint(hx, "hex-badge", COL_BAND, 1.0f);
-					UI_PicTint(hx, "hex-badge", pc, 0.14f);
-					UI_PicTint(hx, "hex-badge-rim", pc, 0.9f);
-					UI_PicTint(RCentered(hx, hx.w * 0.56f, hx.w * 0.56f), "icon-qwlr", pc, 1.0f);
+				else if (i == 1) {   // QWLR's emblem, a light of the rating's colour behind it
+					qwl_rect_t em = RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.05f, ih * 1.05f);
+					if (pm->qwlr >= 0) UI_PicTint(RInset(em, -em.w * 0.5f), "glow-white", QwlrColor(pm->qwlr), 0.2f);
+					UI_Pic(em, "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);
 				}
 				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
 				v.color = i == 1 ? (pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT) : COL_WHITE;

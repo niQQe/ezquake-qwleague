@@ -1361,8 +1361,9 @@ void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
 }
 
-// A rating as a badge: the QWLR gauge (icon-qwlr) and the figure in its tier's
-// colour, QWLR under the figure; left at x, centred on cy, the icon h tall.
+// A rating as a badge: QWLR's emblem (icon-qwlr, full colour) and the figure in
+// its tier's colour, QWLR under the figure; left at x, centred on cy, the
+// emblem h tall.
 // Returns its width.
 float UI_QwlrBadge(float x, float cy, float h, float rating)
 {
@@ -1371,7 +1372,7 @@ float UI_QwlrBadge(float x, float cy, float h, float rating)
 	const char *s = va("%.2f", rating);
 	float tx = x + h + h * 0.22f, top;
 	l.track = 0.3f;
-	UI_PicTint(Rect(x, cy - h / 2, h, h), "icon-qwlr", c, 1.0f);
+	UI_Pic(Rect(x, cy - h / 2, h, h), "icon-qwlr", 1.0f);
 	top = cy - (UI_CapHeight(v) + h * 0.2f + UI_CapHeight(l)) / 2;
 	UI_TextAt(tx, top, v, s);
 	UI_TextAt(tx, top + UI_CapHeight(v) + h * 0.2f, l, "QWLR");

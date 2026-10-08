@@ -289,7 +289,7 @@ void    UI_PlayDisc(float cx, float cy, float r, float k, qbool busy);
 color_t UI_QwlrColor(float r);
 const char *UI_QwlrTier(float r);
 void    UI_QwlrChip(qwl_rect_t chip, float rating, float px);
-float   UI_QwlrBadge(float x, float cy, float h, float rating);   // the gauge and the figure, QWLR under it; returns its width
+float   UI_QwlrBadge(float x, float cy, float h, float rating);   // QWLR's emblem and the figure, QWLR under it; returns its width
 void    UI_Warm(const char *pic, const char *stream);
 void    UI_Preload(const char *name);                         // start loading a picture now (background)
 // Colours pre-darkened for the player's gamma / contrast applied after (0 = off).
