@@ -1605,23 +1605,26 @@ def hexlive_shine(style):
         frames.append(_rgba_from(rgb, a * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_SHINE_FPS)
 
+HF_BAND_FRAMES, HF_BAND_FPS = 60, 10.0         # 6 s: off the column's 4 s and 7 s
+
 def hexlive_band(style):
     """What's in the band's window, alive (drawn added over its dark
-    ground): shards of red glass that stay where they are and light up and
-    fade, each on its own beat, their edges catching the light as they do
-    (Overwatch's 80: nothing slides, the glass flares and dims). Nothing
-    moves, so the crossfaded loop can't stutter. Kept to the window."""
+    ground): glass, all the way round (shards laid at evenly spread angles,
+    so no stretch of the band is bare). Many subtle panes, faint, slowly
+    breathing; among them bright pieces that flare up and fade out slowly,
+    their edges catching the light (Overwatch's 80: nothing slides, the
+    glass flares and dims). Every change eased over a second or more; a 6 s
+    loop, off the column's. Kept to the window."""
     import numpy as np
     st = HEXFRAME[style]; S = 320; k_ = 2
     X, Y = _hf_grid(S)
     g = _hf_shape(X, Y)
     rnd = random.Random(st['seed'] + 5)
     c = lambda h: np.array(hexrgb(h), dtype=float)
-    # the shards: laid once, each a fill mask and an edge mask
-    shards = []
-    for i in range(40):
-        th = rnd.uniform(0, 2 * math.pi); r = rnd.uniform(0.8, 0.97) * HF_A
-        size = rnd.uniform(0.05, 0.13); spin = rnd.uniform(0, 2 * math.pi)
+
+    def shard(th, size):
+        r = rnd.uniform(0.8, 0.97) * HF_A
+        spin = rnd.uniform(0, 2 * math.pi)
         cx, cy = math.cos(th) * r + 0.5, math.sin(th) * r + 0.5
         pts = []
         for q in sorted(rnd.uniform(0, 2 * math.pi) for _ in range(rnd.choice((3, 3, 4)))):
@@ -1630,26 +1633,41 @@ def hexlive_band(style):
         fill = Image.new('L', (S * k_, S * k_)); edge = Image.new('L', (S * k_, S * k_))
         ImageDraw.Draw(fill).polygon(pts, fill=255)
         ImageDraw.Draw(edge).line(pts + [pts[0]], fill=255, width=k_)
-        fl = np.asarray(fill.resize((S, S), Image.LANCZOS), dtype=float) / 255
-        ed = np.asarray(edge.resize((S, S), Image.LANCZOS), dtype=float) / 255
-        # its beat: whole cycles over the loop, a quick flare and a slow fade
-        shards.append((fl, ed, rnd.choice((1, 1, 2)), rnd.uniform(0, 1), rnd.uniform(0.5, 1.0)))
+        return (np.asarray(fill.resize((S, S), Image.LANCZOS), dtype=float) / 255,
+                np.asarray(edge.resize((S, S), Image.LANCZOS), dtype=float) / 255)
+
+    # evenly spread round the band, jittered
+    subtle = []
+    for i in range(44):
+        th = (i + rnd.uniform(-0.4, 0.4)) / 44 * 2 * math.pi
+        subtle.append(shard(th, rnd.uniform(0.05, 0.12)) + (rnd.uniform(0, 1), rnd.uniform(0.3, 0.6)))
+    bright = []
+    for i in range(24):
+        th = (i + rnd.uniform(-0.35, 0.35)) / 24 * 2 * math.pi
+        bright.append(shard(th, rnd.uniform(0.06, 0.13)) + (rnd.uniform(0, 1), rnd.uniform(0.35, 0.55), rnd.uniform(0.75, 1.0)))
     win = g['band']
     frames = []
-    for f in range(HF_LIVE_FRAMES):
-        t = f / HF_LIVE_FRAMES
-        fill = np.zeros_like(X); edges = np.zeros_like(X)
-        for fl, ed, k, ph, peak in shards:
-            p = (t * k + ph) % 1.0
-            lit = (p / 0.15) if p < 0.15 else max(0.0, 1 - (p - 0.15) / 0.55)    # up fast, down slow, then dark
-            lit = lit * lit * (3 - 2 * lit) * peak
-            fill = np.maximum(fill, fl * lit)
-            edges = np.maximum(edges, ed * lit)
-        glass = (fill * 0.6 + edges * 0.6) * win
-        rgb = np.ones(X.shape + (3,)) * c(st['glass'])
-        rgb = rgb + (255 - rgb) * np.clip(edges * win * 0.45, 0, 1)[..., None]
-        frames.append(_rgba_from(rgb, np.clip(glass, 0, 1)))
-    return _sheet(frames)
+    for f in range(HF_BAND_FRAMES):
+        t = f / HF_BAND_FRAMES
+        soft_f = np.zeros_like(X); soft_e = np.zeros_like(X)
+        for fl, ed, ph, b in subtle:
+            k = b * (0.45 + 0.55 * _loop(t, 1, ph))                    # faint, slowly breathing
+            soft_f = np.maximum(soft_f, fl * k); soft_e = np.maximum(soft_e, ed * k)
+        hot_f = np.zeros_like(X); hot_e = np.zeros_like(X)
+        for fl, ed, ph, dur, b in bright:
+            p = (t - ph) % 1.0
+            k = _blip(p, dur, 0.3) * b                                  # flaring up, fading out slowly
+            if k <= 0: continue
+            hot_f = np.maximum(hot_f, fl * k); hot_e = np.maximum(hot_e, ed * k)
+        glass = (soft_f * 0.28 + soft_e * 0.35) * win
+        shine = (hot_f * 0.7 + hot_e * 0.8) * win
+        k = glass + shine + 1e-6
+        tone = c(st['glass'])
+        pale = tone + (255 - tone) * 0.55                                 # the bright pieces: glass catching light
+        rgb = (tone * glass[..., None] + pale * shine[..., None]) / k[..., None]
+        rgb = rgb + (255 - rgb) * np.clip(hot_e * win * 0.5, 0, 1)[..., None]
+        frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
+    return _sheet(frames, cols=10, fps=HF_BAND_FPS)
 
 def hexlive_aura(style):
     """The air round the frame: a haze drifting, swelling unevenly; for
