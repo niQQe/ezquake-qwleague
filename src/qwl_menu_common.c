@@ -509,7 +509,8 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 	static double changed[QWL_COUNT_SETS][4];
 	double left = when - (double)time(NULL);
 	int v[4], i;
-	static const char *labs[4] = { "DAYS", "HOURS", "MINUTES", "SECONDS" };
+	static const char *labs[4] = { "DAYS", "HOURS", "MINUTES", "SECONDS" }, *shorts[4] = { "DAYS", "HRS", "MIN", "SEC" };
+	const char *lab;
 	float gap = tw * 0.16f, x = cx - (4 * tw + 3 * gap) / 2;
 	if (!armed[set]) { memset(last[set], -1, sizeof(last[set])); armed[set] = true; }
 	if (left < 0) left = 0;
@@ -523,6 +524,9 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 		if (v[i] != last[set][i]) { prev[set][i] = last[set][i] < 0 ? v[i] : last[set][i]; last[set][i] = v[i]; changed[set][i] = curtime; }
 		u = EaseOutQuint(Clamp01((float)(curtime - changed[set][i]) / 0.35f));
 		l.track = 0.3f;
+		// the label fits its tile (text has a floor size): tighter, then short
+		if (UI_TextWidth(l, labs[i]) > tw * 0.92f) l.track = 0.12f;
+		lab = UI_TextWidth(l, labs[i]) > tw * 0.92f ? shorts[i] : labs[i];
 		UI_NineSlice(t, th * 0.14f, "rr-ink", 0.78f);
 		UI_NineSlice(t, th * 0.14f, i == 3 ? "rim-accent" : "rim-strong", i == 3 ? 0.6f : 1.0f);
 		// the new figure rolls down into place, the old one rolls out below
@@ -531,7 +535,7 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 		UI_TextBox(ROffset(face, 0, -face.h * (1 - u)), d, HA_CENTER, VA_MIDDLE, va("%02d", v[i]));
 		UI_ClipEnd();
 		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), QWL_RGB(0x000000, 110));   // the flap's seam
-		UI_TextBox(Rect(t.x, t.y + t.h - th * 0.27f, t.w, 0), l, HA_CENTER, VA_TOP, labs[i]);
+		UI_TextBox(Rect(t.x, t.y + t.h - th * 0.27f, t.w, 0), l, HA_CENTER, VA_TOP, lab);
 		if (i < 3) UI_TextBox(Rect(t.x + t.w, t.y + th * 0.06f, gap, t.h * 0.7f), TS(F_DISPLAY, th * 0.34f, 0, COL_FG_FAINT), HA_CENTER, VA_MIDDLE, ":");
 	}
 }

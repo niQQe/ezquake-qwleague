@@ -953,11 +953,17 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 		return y + WP(200);
 	}
 	// the head: the event's key art full bleed, its lockup on the left, the
-	// countdown on the right, the phase track along the foot
+	// countdown on the right, the phase track along the foot. Full on
+	// INFORMATION; on the other sections it folds to a strip (Overwatch keeps
+	// the big presentation for a place's landing view), so what they change
+	// starts under the top bar — easing between the two as the section changes
 	{
-		float h = WP(430), top = y - WP(26), e = HeadIn(0, 0, 0.8f), old = PushAlpha(e), lx = x0, ly = top + WP(56);
+		static float hk = 1;   // 1 the full head, 0 the strip
+		float h, top = y - WP(26), e = HeadIn(0, 0, 0.8f), old = PushAlpha(e), lx = x0, ly = top + WP(56);
 		qbool live = !strcmp(D.t.status, "active"), signup = !strcmp(D.t.status, "signup");
 		qwl_text_t sub = TLabel(WP(9.5f), COL_FG_2);
+		hk += ((tour_tab == 0 ? 1.0f : 0.0f) - hk) * min(1.0f, dt * 9);
+		h = WP(232) + (WP(430) - WP(232)) * hk;
 		sub.track = 0.3f;
 		// the art runs on down behind the tabs' content (deep under a wash there),
 		// not stopping with the header
@@ -980,18 +986,26 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 		Draw_StageEmbers(Rect(0, top, CW, h), 20, e);
 		Draw_TourStatus(lx, ly, WP(22), D.t.status);
 		ly += WP(46);
-		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(curtime - tour_t0, (double)PageClock() + 1), WP(62), D.t.slug) + WP(24);
+		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(curtime - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D.t.slug) + WP(24);
 		UI_TextAt(lx, ly, sub, va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(D.t.mode), RegionName(D.t.region), D.t.team_count, max(1, D.t.bestof_group), max(1, D.t.bestof_playoff)));
-		UI_TextAt(lx, ly + WP(22), TBody(WP(12), COL_FG_DIM), va("%s - %s", FmtDate(D.t.starts_at, "%B %d"), FmtDate(D.t.ends_at, "%B %d, %Y")));
+		{
+			float o2 = PushAlpha(e * hk);   // the dates: the full head's
+			UI_TextAt(lx, ly + WP(22), TBody(WP(12), COL_FG_DIM), va("%s - %s", FmtDate(D.t.starts_at, "%B %d"), FmtDate(D.t.ends_at, "%B %d, %Y")));
+			PopAlpha(o2);
+		}
 		if (live || signup) {
 			double when = live ? D.t.ends_at : (D.t.signup_closes_at > 0 ? D.t.signup_closes_at : D.t.starts_at);
-			float tw = WP(64), cxx = x0 + w - (4 * tw + 3 * tw * 0.16f) / 2;
+			float tw = WP(48) + WP(16) * hk, cxx = x0 + w - (4 * tw + 3 * tw * 0.16f) / 2, cy0 = top + WP(80) + WP(70) * hk;
 			qwl_text_t k = TLabel(WP(7.5f), COL_FG_DIM);
 			k.track = 0.45f;
-			UI_TextBox(Rect(cxx - WP(150), top + WP(150), WP(300), 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : "STARTS IN");
-			Draw_CountTiles(QWL_COUNT_HEAD, cxx, top + WP(168), when, tw, WP(68));
+			UI_TextBox(Rect(cxx - WP(150), cy0, WP(300), 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : "STARTS IN");
+			Draw_CountTiles(QWL_COUNT_HEAD, cxx, cy0 + WP(18), when, tw, WP(50) + WP(18) * hk);
 		}
-		Draw_TPhaseTrack(Rect(x0 + WP(70), top + h - WP(96), w - WP(140), WP(20)), &D, &F);
+		if (hk > 0.02f) {   // the phase track: the full head's
+			float o2 = PushAlpha(e * hk);
+			Draw_TPhaseTrack(Rect(x0 + WP(70), top + h - WP(96), w - WP(140), WP(20)), &D, &F);
+			PopAlpha(o2);
+		}
 		PopAlpha(old);
 		y = top + h + WP(10);
 	}
