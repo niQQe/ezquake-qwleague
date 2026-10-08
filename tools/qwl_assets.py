@@ -1930,6 +1930,7 @@ def manifest(st):
             m[f'relics/{f[:-5]}'] = (lambda f=f: copy(f'{st}/relics/{f}'))
     m['relic-plinth'] = relic_plinth
     m['diamond'] = lambda: diamond(False)
+    m['diamond-ring'] = lambda: diamond(True)
     # every UI_Circle: a smooth white disc, tinted (the engine's fill is aliased)
     m['disc'] = lambda: Image.merge('RGBA', (*[Image.new('L', (256, 256), 255)] * 3, ellipse_mask((256, 256))))
     m['glow-white'] = lambda: radial((256, 160), (255, 255, 255), 150, 2.0)

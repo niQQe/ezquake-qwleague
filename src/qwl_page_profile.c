@@ -590,19 +590,15 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 
 // ---- MASTERY ----------------------------------------------------------------
 
-// A family's card, Overwatch's: a stage for its art (lit from below in the
-// rarity reached, the hexes faint, a glow behind it, the tier's name over
-// it), a bar of that colour; under it, its name and count, the climb to the
-// next tier as a bar, and the tiers as segments lit as they're reached.
 static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 {
 	const char *names[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
-	int cur = A->fams[f].current, n = A->fams[f].tier_count, tier = 0, i, goal, prev, next;
+	int cur = A->fams[f].current, n = A->fams[f].tier_count, tier = 0, i, goal;
 	qbool maxed;
-	float pct, e = TabIn(1 + idx, 0.045f, 0.6f), old = PushAlpha(e), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f));
+	float pct, e = TabIn(1 + idx, 0.045f, 0.6f), old = PushAlpha(e);
+	int prev, next;
 	color_t id;
 	char key[24];
-	qwl_rect_t st;
 	for (i = 0; i < n; i++) if (cur >= A->fams[f].tiers[i].threshold) tier = i + 1;
 	maxed = tier >= n;
 	goal = maxed ? n - 1 : tier;
@@ -610,69 +606,80 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	next = maxed ? A->fams[f].tiers[n - 1].threshold : A->fams[f].tiers[tier].threshold;
 	pct = maxed ? 1.0f : bound(0.0f, (cur - prev) / (float)max(1, next - prev), 1.0f);
 	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : COL_LOCKED_LIT;
-	strlcpy(key, A->fams[f].id, sizeof(key));
-	if (strstr(key, "-kills")) *strstr(key, "-kills") = '\0';
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
-	st = Rect(r.x, r.y, r.w, WP(112));
 	UI_Card(r, COL_ROW);
-	// the stage
-	UI_Card(st, COL_BAND);
-	UI_Fill(Rect(st.x, st.y + st.h - 2 * QWL_RADIUS_SOFT, st.w, 2 * QWL_RADIUS_SOFT), COL_BAND);
-	UI_ClipBegin(st);
-	UI_PicTint(Rect(st.x - st.w * 0.3f, st.y, WP(900) * st.h / WP(150), st.h), "banner-hex", id, tier > 0 ? 0.12f : 0.05f);
-	UI_ClipEnd();
-	UI_PicTint(Rect(st.x, st.y + st.h * 0.2f, st.w, st.h * 0.8f), "vwash", id, tier > 0 ? 0.3f : 0.1f);
-	UI_PicTint(RCentered(Rect(st.x + st.w / 2, st.y + st.h / 2, 0, 0), WP(170), WP(130)), "glow-white", id, tier > 0 ? 0.25f : 0.08f);
-	{
-		qwl_rect_t art = RCentered(Rect(st.x + st.w / 2, st.y + st.h / 2, 0, 0), WP(90), WP(90));
-		if (UI_PicExists(va("mastery/%s", key))) UI_Pic(art, va("mastery/%s", key), tier > 0 ? 1.0f : 0.45f);
-		else UI_TextBox(art, THead(WP(34), id), HA_CENTER, VA_MIDDLE, va("%c", toupper(A->fams[f].name[0])));
-	}
-	{   // the tier reached, in its colour, at the stage's corner
-		qwl_text_t tt = TLabel(WP(9), id);
-		tt.track = 0.25f;
-		UI_TextAt(st.x + WP(12), st.y + WP(12), tt, tier > 0 ? names[A->fams[f].tiers[tier - 1].rarity] : "LOCKED");
-	}
-	UI_Fill(Rect(st.x, st.y + st.h, st.w, WP(2)), id);
+	if (tier > 0) UI_PicTint(Rect(r.x - r.w * 0.25f, r.y - r.h * 0.7f, r.w * 0.9f, r.h * 1.4f), "glow-white", id, 0.16f);
+	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", id, tier > 0 ? 0.28f : 0.10f);   // the card's own corner
+	UI_PicTint(Rect(r.x + WP(8), r.y - WP(1), r.w * 0.6f, WP(3)), "glow-line", id, tier > 0 ? 0.9f : 0.35f);
 
-	// its name and count
+	// header: art, name + tier, the count
 	{
-		qwl_text_t nt = THead(WP(17), COL_WHITE), ct = THead(WP(17), tier > 0 ? COL_WHITE : COL_FG_FAINT), ut = TLabel(WP(8.5f), COL_FG_DIM);
-		float y = st.y + st.h + WP(18);
-		ut.track = 0.2f;
-		UI_TextFit(r.x + WP(14), y, nt, r.w - WP(110), A->fams[f].name);
-		UI_TextBox(Rect(r.x, y, r.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, FmtThousands(cur));
-		UI_TextFit(r.x + WP(14), y + UI_CapHeight(nt) + WP(9), ut, r.w - WP(28), UI_Upper(A->fams[f].unit));
-	}
-
-	// the climb: to the next tier, a bar
-	{
-		float bx = r.x + WP(14), bw = r.w - WP(28), by = st.y + st.h + WP(92);
-		color_t gc = RarityColor(A->fams[f].tiers[goal].rarity, 255);
-		qwl_text_t tl = TLabel(WP(8.5f), gc), pt = TLabel(WP(8.5f), COL_FG_2);
-		tl.track = 0.2f; pt.track = 0.15f;
-		UI_TextAt(bx, by - WP(16), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
-		UI_TextBox(Rect(bx, by - WP(16), bw, 0), pt, HA_RIGHT, VA_TOP, maxed ? "MAXED" : va("%s TO GO", FmtThousands(next - cur)));
-		UI_NineSliceTint(Rect(bx, by, bw, WP(6)), WP(3), "rr-white", COL_BAND, 1.0f);
-		if (pct * grow > 0.005f) UI_NineSliceTint(Rect(bx, by, max(WP(6), bw * pct * grow), WP(6)), WP(3), "rr-white", gc, 1.0f);
+		qwl_rect_t art = Rect(r.x + WP(14), r.y + WP(14), WP(52), WP(52));
+		qwl_text_t nt = THead(WP(15), COL_WHITE), st = TLabel(WP(8.5f), COL_FG_DIM), ct = TS(F_DISPLAY, WP(22), 0.02f, tier > 0 ? COL_WHITE : COL_FG_FAINT);
+		const char *wkey = A->fams[f].id;
+		float x = art.x + art.w + WP(12);
+		st.track = 0.15f;
+		strlcpy(key, wkey, sizeof(key));
+		if (strstr(key, "-kills")) *strstr(key, "-kills") = '\0';
+		UI_NineSlice(art, WP(8), "rr-ink", 1.0f);
+		UI_PicTint(RInset(art, -WP(6)), "glow-white", id, 0.25f);
+		UI_NineSliceTint(art, WP(8), "rim-white", id, 0.3f);
+		if (UI_PicExists(va("mastery/%s", key))) UI_Pic(art, va("mastery/%s", key), 1.0f);
+		else UI_TextBox(art, THead(WP(16), id), HA_CENTER, VA_MIDDLE, va("%c", toupper(A->fams[f].name[0])));
+		UI_TextFit(x, art.y + WP(10), nt, r.w - (x - r.x) - WP(100), A->fams[f].name);
+		{
+			float sx = x;
+			if (tier > 0) {
+				qwl_text_t tt = st;
+				tt.color = id;
+				sx += UI_TextAt(sx, art.y + WP(34), tt, names[A->fams[f].tiers[tier - 1].rarity]);
+				sx += UI_TextAt(sx, art.y + WP(34), st, "  -  ");
+			}
+			UI_TextFit(sx, art.y + WP(34), st, r.x + r.w - WP(100) - sx, UI_Upper(A->fams[f].unit));
+		}
+		UI_TextBox(Rect(r.x, art.y + WP(14), r.w - WP(16), 0), ct, HA_RIGHT, VA_TOP, FmtThousands(cur));
 	}
 
-	// the tiers: a segment each, lit as reached (the one climbing to pulses), its threshold under it
+	// the climb
 	{
-		float sy = st.y + st.h + WP(112), sg = WP(4), sw = (r.w - WP(28) - (n - 1) * sg) / max(1, n);
+		float bx = r.x + WP(14), bw = r.w - WP(28), by = r.y + WP(96), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f));
+		qwl_text_t tl = TLabel(WP(8), id), pt = TS(F_DISPLAY, WP(11), 0, id);
+		tl.track = 0.15f;
+		UI_TextAt(bx, by - WP(14), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
+		UI_TextBox(Rect(bx, by - WP(15), bw, 0), pt, HA_RIGHT, VA_TOP, va("%d%%", (int)(pct * 100 + 0.5f)));
+		UI_NineSlice(Rect(bx, by, bw, WP(7)), WP(3.5f), "rr-bg", 1.0f);
+		if (pct * grow > 0.005f) {
+			qwl_rect_t fill = Rect(bx, by, max(WP(7), bw * pct * grow), WP(7));
+			float sh = (float)fmod(curtime * 0.38 + idx * 0.12, 1.6);
+			UI_PicTint(Rect(fill.x - WP(6), fill.y - WP(8), fill.w + WP(12), WP(23)), "glow-line", id, 0.6f);
+			UI_NineSliceTint(fill, WP(3.5f), "rr-white", id, 1.0f);
+			// a sheen sweeping along the fill
+			if (sh < 1.0f) {
+				UI_ClipBegin(fill);
+				UI_Fill(Rect(fill.x - fill.w * 0.35f + sh * fill.w * 1.7f, fill.y, fill.w * 0.25f, fill.h), QWL_RGB(0xffffff, 70));
+				UI_ClipEnd();
+			}
+		}
+		UI_TextBox(Rect(bx, by + WP(12), bw, 0), TLabel(WP(7.5f), id), HA_RIGHT, VA_TOP, maxed ? "MAXED" : va("%s TO GO", FmtThousands(next - cur)));
+	}
+
+	// tier ladder: rarity names, diamonds lit as reached, thresholds
+	{
+		float ly = r.y + r.h - WP(52), cw = (r.w - WP(28)) / max(1, n);
+		UI_Fill(Rect(r.x + WP(14), ly - WP(8), r.w - WP(28), 1), COL_RULE);
 		for (i = 0; i < n; i++) {
+			float cx = r.x + WP(14) + cw * (i + 0.5f);
 			int rr = A->fams[f].tiers[i].rarity;
 			qbool done = cur >= A->fams[f].tiers[i].threshold, act = !done && i == tier;
-			color_t c = RarityColor(rr, 255);
-			qwl_rect_t seg = Rect(r.x + WP(14) + i * (sw + sg), sy, sw, WP(5));
-			qwl_text_t th = TS(F_BODY, WP(9), 0, done ? c : act ? COL_FG_2 : COL_LOCKED);
-			if (done) UI_Fill(seg, c);
-			else {
-				UI_Fill(seg, COL_BAND);
-				if (act) UI_Fill(seg, QWL_RGB(QWL_HEX_ACCENT, (int)(80 + 60 * sin(curtime * 3.9))));
-			}
-			UI_TextBox(Rect(seg.x, sy + WP(12), seg.w, 0), th, HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
+			color_t c = done || act ? RarityColor(rr, 255) : COL_LOCKED;
+			qwl_text_t nl = TLabel(WP(7.5f), c);
+			nl.track = 0.06f;
+			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, names[rr]);
+			if (done) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond", c, 1.0f);
+			else if (act) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond-ring", c, 0.6f + 0.4f * (float)sin(curtime * 3.9));
+			else UI_PicTint(Rect(cx - WP(7), ly + WP(12), WP(14), WP(14)), "diamond-ring", COL_LOCKED_DEEP, 1.0f);
+			UI_TextBox(Rect(cx - cw / 2, ly + WP(31), cw, 0), TS(F_BODY, WP(9), 0, done ? c : act ? COL_FG_2 : COL_LOCKED), HA_CENTER, VA_TOP, FmtK(A->fams[f].tiers[i].threshold));
 		}
 	}
 	PopAlpha(old);
@@ -683,7 +690,7 @@ static float Draw_MasteryTab(float x0, float y0, float w, const char *who)
 	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
 	qwl_achs_t *A = &snap;
 	const int cols = 4;   // four across: the page is wide (career, four; arsenal, two rows of four)
-	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(268);
+	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(178);
 	int g, i, k, earned = 0, total = 0;
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
