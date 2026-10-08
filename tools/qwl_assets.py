@@ -1281,33 +1281,38 @@ def fx_dot():
     return im
 
 def fx_tri():
-    """A flat-shaded crystal flake: an uneven triangle split into a lit facet
-    and a shaded one, hard-edged (the shards Overwatch's frames shed)."""
+    """A shard: a solid triangle with softly rounded corners, uneven (the
+    flakes Overwatch's frames shed)."""
     S = 64; k = SS
-    pts = [(0.50, 0.04), (0.08, 0.86), (0.94, 0.70)]
-    mid = ((pts[1][0] + pts[2][0]) / 2, (pts[1][1] + pts[2][1]) / 2)
+    pts = [(0.52, 0.10), (0.14, 0.84), (0.88, 0.70)]
     m = Image.new('L', (S * k, S * k)); d = ImageDraw.Draw(m)
-    P = lambda q: [(x * S * k, y * S * k) for x, y in q]
-    d.polygon(P([pts[0], pts[1], mid]), fill=255)
-    d.polygon(P([pts[0], mid, pts[2]]), fill=170)
-    m = m.resize((S, S), Image.LANCZOS)
+    P = [(x * S * k, y * S * k) for x, y in pts]
+    rr = 0.07 * S * k
+    d.polygon(P, fill=255)
+    d.line(P + [P[0]], fill=255, width=int(rr * 2), joint='curve')
+    for x, y in P: d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(k * 0.6)).resize((S, S), Image.LANCZOS)
     return Image.merge('RGBA', (*[Image.new('L', (S, S), 255)] * 3, m))
 
 # ---------------------------------------------------------------- hex frames
-# Animated portrait frames after Overwatch's hero-level frames (measured off
-# its 60 and 80): a pointy-top hexagon, corners rounded, whose band runs,
-# outside in, a thin bright rim, a dark band (cracked), a bevel ramp and a
-# flat neon line that glows into a black interior. Baked as layers
-# src/qwl_frames.c composes: the opaque body and its cracks (still), and the
-# living layers (hexlive-*: the column of light, the band, the air round it).
-# Units: the frame box is 1 wide; the hex's circumradius is HF_R of it.
+# Animated portrait frames after Overwatch's hero-level frames, measured off
+# a 4K capture of its 80: a pointy-top hexagon, corners well rounded, whose
+# band runs, outside in (in apothems): a peach rim (0.035), a dark glass band
+# of faceted panes (to 0.15), a bevel ramp, a thick flat neon line (0.2 to
+# 0.275) and a soft edge into the interior. Baked as layers src/qwl_frames.c
+# composes: the opaque body (still), and living loops (hexlive-*) — the
+# column of light behind, the band's light, the air round the frame.
+# Units: the frame box is 1 wide; the hexagon's circumradius is HF_R of it.
 HF_PX = 512
 HF_R = 0.46
+HF_INNER = 0.715          # the interior's apothem, in outer apothems
 HEXFRAME = {
-    'overload': dict(rim=(0xffab9b, 0xe08266), band=0x3a0000, bevel=(0x500501, 0x941600, 0xcf4623), neon=0xff4000,
-                     glow=0xff2200, haze=0xe0508e, crack=0xff2a2a, crack_k=0.3, seed=80, pillar=0xff1c22),
-    'molten':   dict(rim=(0xfff2a8, 0xfee160), band=0x4e1d04, bevel=(0x7c3b12, 0xa66124, 0xf1b24a), neon=0xfec249,
-                     glow=0xffa020, haze=0xff9040, crack=0xffa040, crack_k=0.9, seed=60, pillar=0xff9a2c),
+    'overload': dict(rim=(0xfcb191, 0xfca186, 0xa6443b), band=0x620606, bevel=(0x840d0d, 0xab1c1b, 0xc31f15),
+                     neon=(0xf63b07, 0xff4101), edge=0xae2809, glow=0xff2200, haze=0xe0508e,
+                     crack=0xff2a48, facet=0.5, seam=0.15, seed=80, pillar=0xf62a2a, pillar_hot=0xf6b3bc),
+    'molten':   dict(rim=(0xfff2a8, 0xfee160, 0xb07020), band=0x4e1d04, bevel=(0x7c3b12, 0xa66124, 0xe7a32f),
+                     neon=(0xf1b24a, 0xfdc63c), edge=0x815604, glow=0xffa020, haze=0xff9040,
+                     crack=0xffa040, facet=0.35, seam=0.9, seed=60, pillar=0xff9a2c, pillar_hot=0xffe2a8),
 }
 
 def _hex_sdf(X, Y, a):
@@ -1328,94 +1333,54 @@ def _hf_grid(S, span=1.0):
 def _hf_geometry(X, Y):
     """Outer and inner (the interior's) distances and the band depth u, in apothems."""
     a = HF_R * 0.866025
-    d = _hex_sdf(X, Y, a - 0.03) - 0.03                       # rounded outer corners (Overwatch's are)
-    di = _hex_sdf(X, Y, a * 0.75 - 0.045) - 0.045             # the interior: rounder still
+    d = _hex_sdf(X, Y, a - 0.05) - 0.05                        # well-rounded outer corners
+    ai = a * HF_INNER
+    di = _hex_sdf(X, Y, ai - 0.06) - 0.06                      # the interior rounder still
     return a, d, di, -d / a
 
-def _voronoi_cracks(X, Y, seed, n=55, w=0.0035):
-    """Fracture lines: the cell edges of scattered points, each cell's share of
-    them lit or not (so seams run and break off rather than tile)."""
+def _cells(X, Y, seed, n, w):
+    """Voronoi cells of n scattered points: (edge lines, each cell's random
+    0..1, distance to the nearest point)."""
     import numpy as np
     rng = np.random.default_rng(seed)
-    pts = rng.uniform(-0.5, 0.5, (n, 2)); lit = rng.uniform(0, 1, n) ** 1.5
+    pts = rng.uniform(-0.5, 0.5, (n, 2)) * (np.abs(X).max() * 2)
+    val = rng.uniform(0, 1, n)
     dist = np.stack([np.hypot(X - px_, Y - py_) for px_, py_ in pts])
     order = np.argsort(dist, axis=0)
     d0 = np.take_along_axis(dist, order[:1], 0)[0]; d1 = np.take_along_axis(dist, order[1:2], 0)[0]
-    return np.exp(-((d1 - d0) / w) ** 2) * lit[order[0]], d0
+    return np.exp(-((d1 - d0) / w) ** 2), val[order[0]], val[order[1]], d0
 
 def _rgba_from(rgb, alpha):
     import numpy as np
     return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), np.clip(alpha, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
+def _band_mask(u):
+    import numpy as np
+    return np.clip((u - 0.045) / 0.01, 0, 1) * np.clip((0.155 - u) / 0.01, 0, 1)
+
 def hexframe_body(style):
+    """The frame, opaque: rim, glass band, bevel, neon, the soft edge in."""
     import numpy as np
     st = HEXFRAME[style]; S = HF_PX
     X, Y = _hf_grid(S)
     a, d, di, u = _hf_geometry(X, Y)
-    stops = [(0.0, st['rim'][0]), (0.03, st['rim'][1]), (0.04, st['band']), (0.165, st['band']),
-             (0.178, st['bevel'][0]), (0.19, st['bevel'][1]), (0.2, st['bevel'][2]), (0.208, st['neon']), (0.26, st['neon'])]
+    stops = [(0.0, st['rim'][0]), (0.028, st['rim'][1]), (0.04, st['rim'][2]), (0.05, st['band']), (0.15, st['band']),
+             (0.165, st['bevel'][0]), (0.185, st['bevel'][1]), (0.198, st['bevel'][2]), (0.205, st['neon'][0]),
+             (0.215, st['neon'][1]), (0.27, st['neon'][1]), (0.29, st['edge'])]
     us = [x for x, _ in stops]
     rgb = np.dstack([np.interp(u, us, [hexrgb(c)[ch] for _, c in stops]) for ch in range(3)])
-    # the band: lit from above, the rock broken by cracks
-    crack, f1 = _voronoi_cracks(X, Y, st['seed'])
-    band = np.clip((u - 0.04) / 0.01, 0, 1) * np.clip((0.165 - u) / 0.01, 0, 1)
-    light = 1 + 0.25 * np.clip(-Y / 0.45, -1, 1) - 0.25 * np.clip(f1 / 0.12, 0, 1)   # each shard of rock darker inward
-    rgb = rgb * (1 + (light[..., None] - 1) * band[..., None])
+    # the band is glass in panes: each a shade of its own, lit from above,
+    # its seams a little lighter
+    edge, shade, _, _ = _cells(X, Y, st['seed'], 46, 0.004)
+    band = _band_mask(u)
+    k = 1 + st['facet'] * (shade - 0.5) * 1.6 + 0.2 * np.clip(-Y / 0.45, -1, 1)
+    rgb = rgb * (1 + (k[..., None] - 1) * band[..., None])
     cc = np.array(hexrgb(st['crack']), dtype=float)
-    rgb = rgb + (cc - rgb) * (crack * band * st['crack_k'] * 0.35)[..., None]
+    rgb = rgb + (cc - rgb) * (edge * band * st['seam'] * 0.6)[..., None]
     alpha = np.clip(0.5 - d * S, 0, 1) * np.clip(0.5 + di * S, 0, 1)
     return _rgba_from(rgb, alpha)
 
-def hexframe_cracks(style):
-    """The band's cracks as light (drawn added, pulsing): molten seams, red veins."""
-    import numpy as np
-    st = HEXFRAME[style]; S = HF_PX
-    X, Y = _hf_grid(S)
-    a, d, di, u = _hf_geometry(X, Y)
-    crack, _ = _voronoi_cracks(X, Y, st['seed'])
-    band = np.clip((u - 0.035) / 0.012, 0, 1) * np.clip((0.17 - u) / 0.012, 0, 1)
-    core = crack * band
-    im = Image.fromarray((core * 255).astype(np.uint8), 'L')
-    halo = np.asarray(im.filter(ImageFilter.GaussianBlur(S / 160)), dtype=float) / 255
-    k = np.clip(core + halo * 1.6, 0, 1) * st['crack_k']
-    rgb = np.ones(X.shape + (3,)) * np.array(hexrgb(st['crack']), dtype=float)
-    rgb = rgb + (255 - rgb) * (core ** 2)[..., None] * 0.7          # white-hot where the seam is thinnest
-    return _rgba_from(rgb, k)
-
-HF_GLOW_SPAN = 1.6   # the aura layer covers this many frame boxes
-
-def hexframe_veins(variant):
-    """Overload's electricity: thin branching cracks of light in the air off
-    the frame's edge. Four variants, crossfaded and flickered at run time."""
-    import numpy as np
-    S = 768; span = HF_GLOW_SPAN; k = 2
-    rnd = random.Random(800 + variant)
-    R = HF_R
-    toS = lambda x, y: ((x / span + 0.5) * S * k, (y / span + 0.5) * S * k)
-    core = Image.new('L', (S * k, S * k)); dc = ImageDraw.Draw(core)
-    def grow(x, y, ang, step, depth, n):
-        for _ in range(n):
-            ang += rnd.uniform(-0.5, 0.5)
-            l = step * rnd.uniform(0.7, 1.4)
-            nx, ny = x + math.cos(ang) * l, y + math.sin(ang) * l
-            dc.line([toS(x, y), toS(nx, ny)], fill=int(255 * (1 - 0.25 * depth)), width=max(1, int((2.4 - depth * 0.7) * k)))
-            if depth < 2 and rnd.random() < 0.25:
-                grow(nx, ny, ang + rnd.choice((-1, 1)) * rnd.uniform(0.5, 1.0), step * 0.7, depth + 1, rnd.randint(1, 3))
-            x, y = nx, ny
-    for _ in range(13):
-        e = rnd.randrange(6); t = rnd.uniform(0.1, 0.9)
-        a0, a1 = math.radians(60 * e - 90), math.radians(60 * e - 30)
-        x = (math.cos(a0) + (math.cos(a1) - math.cos(a0)) * t) * R * 0.98
-        y = (math.sin(a0) + (math.sin(a1) - math.sin(a0)) * t) * R * 0.98
-        grow(x, y, math.radians(60 * e - 60) + rnd.uniform(-0.5, 0.5), 0.045, 0, rnd.randint(2, 5))
-    core = core.resize((S, S), Image.LANCZOS)
-    glow = core.filter(ImageFilter.GaussianBlur(6))
-    c = np.asarray(core, dtype=float) / 255; g = np.asarray(glow, dtype=float) / 255
-    hot, pink = np.array((255, 228, 236), dtype=float), np.array(hexrgb(0xfd3c6c), dtype=float)
-    gk = np.clip(g * 2.2, 0, 1) * 0.8
-    tot = c + gk + 1e-6
-    rgb = (hot * c[..., None] + pink * gk[..., None]) / tot[..., None]
-    return _rgba_from(rgb, np.clip(tot, 0, 1))
+HF_GLOW_SPAN = 1.8   # the aura layer covers this many frame boxes
 
 # ---- living layers: seamless flipbooks of flowing noise, crossfaded at run
 # time (UI_AnimBlend). The noise is periodic in space and in time, so a
@@ -1458,102 +1423,112 @@ def _sheet(frames, cols=6):
     return sheet, {'frames': len(frames), 'cols': cols, 'fps': HF_LIVE_FPS}
 
 def hexlive_pillar(style):
-    """The column of light, radiating: a hard-sided block that swells and
-    settles as a whole, and straight rays through and above it, each with
-    bands of light travelling up it and its own slow shimmer (measured off
-    Overwatch's 80: no turbulence, the light moves up, straight). In the
-    style's colour, paling where it's brightest."""
+    """The column of light behind the frame (Overwatch's 80, measured): a
+    faint full-height column with soft rays in it, a solid block rising from
+    the frame whose top is a chevron pointing up, chevron bands of light
+    travelling up it (the radiating), a white-hot bloom at its foot. Sides
+    soft: light, not a cut-out. In the style's colour."""
     import numpy as np
-    W, H = 96, 288
+    W, H = 160, 320
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
     U, V = np.meshgrid((np.arange(W) + 0.5) / W, 1 - (np.arange(H) + 0.5) / H)   # V: 0 at the foot
-    block_k = 0.75 if style == 'overload' else 0.25        # Molten's is mostly rays
-    rays = [(rnd.uniform(0.08, 0.92), rnd.uniform(0.012, 0.05), rnd.uniform(0.35, 1.0),
-             rnd.uniform(0, 1), rnd.choice((1, 2)), rnd.uniform(0.8, 1.6), rnd.choice((1, 2, 3)))
-            for _ in range(16)]
-    e = np.clip(np.minimum(U, 1 - U) / 0.24, 0, 1)
-    side = e * e * (3 - 2 * e)                               # light falls off at its sides, it has no edge
-    block = np.clip((0.62 - V) / 0.14, 0, 1) + np.clip((1 - V) / 0.4, 0, 1) * 0.25 * (V > 0.54)
-    fade = np.clip((1 - V) / 0.55, 0, 1) ** 1.2
-    foot = np.clip(V / 0.03, 0, 1)
-    pc = np.array(hexrgb(st['pillar']), dtype=float)
+    ax = np.abs(U - 0.5) * 2                                  # 0 centre, 1 sides
+    e = np.clip((1 - ax) / 0.16, 0, 1); side = e * e * (3 - 2 * e)
+    chev = V + ax * 0.16                                      # constant along an up-pointing chevron
+    rays = [(rnd.uniform(0.15, 0.85), rnd.uniform(0.04, 0.12), rnd.uniform(0.3, 1.0), rnd.uniform(0, 1), rnd.choice((1, 2)))
+            for _ in range(9)]
+    pc, hc = np.array(hexrgb(st['pillar']), dtype=float), np.array(hexrgb(st['pillar_hot']), dtype=float)
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
-        swell = 0.85 + 0.15 * math.cos(2 * math.pi * (2 * t))
-        light = np.zeros_like(U)
-        for x0, w, k, ph, speed, bands, shimmer in rays:
-            across = np.clip(1 - np.abs(U - x0) / w, 0, 1) ** 1.5
-            up = 0.55 + 0.45 * np.cos(2 * np.pi * (V * bands - t * speed + ph))      # light running up the ray
-            sh = 0.6 + 0.4 * math.cos(2 * math.pi * (t * shimmer + ph * 3))
-            light = np.maximum(light, across * up * k * sh)
-        a = side * foot * (block * block_k * swell + light * fade * 0.75)
-        a = np.clip(a, 0, 1)
-        rgb = pc + (255 - pc) * np.clip((light * fade - 0.5) * 0.9, 0, 0.45)[..., None]
-        frames.append(_rgba_from(rgb, a))
+        ray = np.zeros_like(U)
+        for x0, w, k, ph, shim in rays:
+            across = np.exp(-((U - x0) / w) ** 2)
+            ray = np.maximum(ray, across * k * (0.55 + 0.45 * math.cos(2 * math.pi * (t * shim + ph))))
+        # the block: solid to a chevron top at 0.45 up, a bright lip along it
+        top = 0.45 + 0.012 * math.sin(2 * math.pi * t)
+        block = np.clip((top - chev) / 0.025, 0, 1)
+        lip = np.exp(-((chev - top) / 0.018) ** 2) * 0.6
+        # chevrons of light running up, two per loop, through block and beyond
+        run = (0.5 + 0.5 * np.cos(2 * np.pi * (chev * 3 - 2 * t))) ** 3
+        fade = np.clip((1 - V) / 0.5, 0, 1)
+        faint = 0.28 * fade + ray * 0.35 * fade
+        a = side * np.clip(faint + block * 0.92 + lip + run * (0.35 * block + 0.18 * fade) + 0.0, 0, 1)
+        bloom = np.exp(-((U - 0.55) / 0.16) ** 2 - (V / 0.09) ** 2)          # white-hot where it leaves the frame
+        hot = np.clip(bloom * 0.9 + lip * 0.6 + run * block * 0.35 + ray * 0.25 * block, 0, 1)
+        rgb = pc + (hc - pc) * hot[..., None]
+        frames.append(_rgba_from(rgb, np.clip(a + bloom * 0.3, 0, 1) * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames)
 
 def hexlive_band(style):
-    """The frame's band, alive: light running round along its veins, the
-    neon line breathing unevenly, its glow wavering into the interior."""
+    """The frame's band alive: light breathing through its panes and running
+    along their seams, the neon swelling unevenly round the frame."""
     import numpy as np
     st = HEXFRAME[style]; S = 256
     X, Y = _hf_grid(S)
     a, d, di, u = _hf_geometry(X, Y)
-    crack, _ = _voronoi_cracks(X, Y, st['seed'])
-    band = np.clip((u - 0.035) / 0.012, 0, 1) * np.clip((0.17 - u) / 0.012, 0, 1)
-    th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0                    # round the frame, 0..1
+    edge, shade, _, _ = _cells(X, Y, st['seed'], 46, 0.006)
+    band = _band_mask(u)
+    th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0
     gc, cc = np.array(hexrgb(st['glow']), dtype=float), np.array(hexrgb(st['crack']), dtype=float)
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
-        run = _fbm(th - t, u, t, 6, 2, 3, st['seed'] + 10, 3)          # light travelling round
+        run = _fbm(th - t, u, t, 6, 2, 3, st['seed'] + 10, 3)
+        pane = np.clip(np.cos(2 * np.pi * (shade * 3 + t)) * 0.5 + 0.5, 0, 1)   # each pane its own slow glow
         breathe = _fbm(th + t, u * 0, t, 5, 1, 3, st['seed'] + 11, 2)
-        fog = _fbm(X + 0.5, Y + 0.5 - t, t, 4, 4, 3, st['seed'] + 12, 3)
-        veins = crack * band * np.clip((run - 0.35) * 2.6, 0, 1) * st['crack_k'] * 1.6
-        neon = np.exp(-((u - 0.229) / 0.022) ** 2) * (0.25 + 0.75 * breathe ** 1.5)
-        bleed = np.where(di < 0, np.exp(di / (0.015 + 0.025 * fog)), 0) * (0.3 + 0.7 * breathe) * 0.55
-        k = veins + neon + bleed + 1e-6
-        rgb = (cc * veins[..., None] + gc * (neon + bleed)[..., None]) / k[..., None]
-        rgb = rgb + (255 - rgb) * np.clip(veins * 0.6 + neon * 0.3, 0, 1)[..., None]   # hot where it's brightest
+        seams = edge * band * np.clip((run - 0.45) * 2.4, 0, 1) * (0.25 + st['seam'] * 0.6)
+        panes = band * pane * 0.05
+        neon = np.exp(-((u - 0.24) / 0.018) ** 2) * (0.1 + 0.4 * breathe ** 1.5)
+        k = seams + panes + neon + 1e-6
+        rgb = (cc * (seams + panes)[..., None] + gc * neon[..., None]) / k[..., None]
+        rgb = rgb + (255 - rgb) * np.clip(seams * 0.5, 0, 1)[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
     return _sheet(frames)
 
 def hexlive_aura(style):
-    """The air round the frame: a haze drifting and swelling unevenly; for
-    Overload light flowing out along veins of electricity, for Molten a fan
-    of light shimmering from its foot."""
+    """The air round the frame: a haze drifting, swelling unevenly; for
+    Overload the ground round it shattered into panes, their seams lit red,
+    hottest where they meet the frame, light running out along them; for
+    Molten a fan of light shimmering from its foot."""
     import numpy as np
-    st = HEXFRAME[style]; S = 256
+    st = HEXFRAME[style]; S = 320
     X, Y = _hf_grid(S, HF_GLOW_SPAN)
     a, d, di, u = _hf_geometry(X, Y)
-    r = np.hypot(X, Y); th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0
+    r = np.hypot(X, Y)
     hc = np.array(hexrgb(st['haze']), dtype=float)
-    veins = None
     if style == 'overload':
-        v = sum(np.asarray(hexframe_veins(i).resize((S, S), Image.LANCZOS).getchannel('A'), dtype=float) for i in range(2)) / 255
-        veins = np.clip(v, 0, 1)
+        edge, lit, lit2, _ = _cells(X, Y, st['seed'] + 7, 70, 0.0055)
+        edge = edge * np.clip(np.maximum(lit, lit2) * 2.0 - 0.8, 0, 1)        # some seams lit, some not
+        near = np.where(d > 0, np.exp(-d / 0.11), 0)
+        im = Image.fromarray((np.clip(edge * near, 0, 1) * 255).astype(np.uint8), 'L')
+        glow = np.asarray(im.filter(ImageFilter.GaussianBlur(S / 70)), dtype=float) / 255
+        # hot spots: where seams meet the rim
+        hot = np.where(d > -0.005, np.exp(-np.maximum(d, 0) / 0.02), 0) * np.clip(edge * 4, 0, 1)
+        hot = np.asarray(Image.fromarray((np.clip(hot, 0, 1) * 255).astype(np.uint8), 'L').filter(ImageFilter.GaussianBlur(S / 90)), dtype=float) / 255
+        cc = np.array(hexrgb(st['crack']), dtype=float)
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
         drift = _fbm(X / HF_GLOW_SPAN + 0.5, Y / HF_GLOW_SPAN + 0.5 + t, t, 3, 3, 3, st['seed'] + 20, 3)
-        haze = np.where(d > 0, np.exp(-d / (0.06 + 0.07 * drift)), 0) * (0.35 + 0.55 * drift)
-        rgb = np.ones(X.shape + (3,)) * hc; k = haze
-        if veins is not None:
-            flow = _fbm(th, r * 2 - 2 * t, t, 8, 2, 3, st['seed'] + 21, 3)   # pulses running outward
-            vk = veins * np.clip((flow - 0.3) * 2.2, 0, 1)
-            pink = np.array(hexrgb(0xff5a80), dtype=float)
-            k = haze + vk
-            rgb = (hc * haze[..., None] + pink * vk[..., None]) / (k + 1e-6)[..., None]
-            rgb = rgb + (255 - rgb) * np.clip(vk - 0.4, 0, 1)[..., None]
+        haze = np.where(d > 0, np.exp(-d / (0.07 + 0.07 * drift)), 0) * (0.3 + 0.45 * drift)
+        if style == 'overload':
+            th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0
+            flow = _fbm(th, r * 2 - 2 * t, t, 8, 2, 3, st['seed'] + 21, 3)        # light running outward
+            lines = edge * near * (0.6 + 0.8 * np.clip(flow - 0.25, 0, 1)) * 2.4
+            g = glow * (0.5 + 0.6 * flow) * 2.2
+            hs = hot * (0.6 + 0.4 * flow) * 1.5
+            k = haze + lines + g + hs + 1e-6
+            rgb = (hc * haze[..., None] + cc * (lines + g)[..., None] + np.array((255, 220, 230)) * hs[..., None]) / k[..., None]
+            rgb = rgb + (255 - rgb) * np.clip(lines - 0.7, 0, 1)[..., None]
         else:
-            ang = np.arctan2(X, Y)                                          # 0 straight down
+            ang = np.arctan2(X, Y)
             shimmer = _fbm(ang / (2 * np.pi) + 0.5, r * 2 - 2 * t, t, 14, 2, 3, st['seed'] + 22, 2)
             below = np.clip(1 - np.abs(ang) / 0.9, 0, 1) * np.clip((Y - HF_R * 0.6) / 0.1, 0, 1)
             fan = below * np.clip(1 - (r - HF_R) / 0.35, 0, 1) * (0.25 + shimmer ** 2 * 1.2) * np.where(d > 0, 1, 0)
             fc = np.array(hexrgb(0xff9a70), dtype=float)
-            k = haze + fan
-            rgb = (hc * haze[..., None] + fc * fan[..., None]) / (k + 1e-6)[..., None]
+            k = haze + fan + 1e-6
+            rgb = (hc * haze[..., None] + fc * fan[..., None]) / k[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
     return _sheet(frames)
 
@@ -2094,7 +2069,7 @@ def manifest(st):
         'fx-dot': fx_dot, 'fx-tri': fx_tri,
         # hex frames (src/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
-           for part, f in (('', hexframe_body), ('-cracks', hexframe_cracks))},
+           for part, f in (('', hexframe_body),)},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('band', hexlive_band), ('aura', hexlive_aura))},
         # landing page

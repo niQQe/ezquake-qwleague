@@ -10,13 +10,13 @@ crossfaded frame to frame, so the light rises, runs and breathes rather than
 blinks:
 
 	behind   the column of light (+ the league's mark in Overload's), the air
-	         round the frame (a drifting haze; Overload's veins of
-	         electricity with light running out along them, Molten's
-	         shimmering foot-light)
+	         round the frame (a drifting haze; for Overload the ground round
+	         it shattered, its seams lit and light running out along them;
+	         Molten's shimmering foot-light)
 	         the portrait, breathing, filling the hexagon's interior
 	body     the frame itself, opaque (hexframe-<style>)
-	over     the band alive: light along its veins, the neon breathing,
-	         its glow wavering inward; then shards (and Molten's embers)
+	over     the band alive: its glass panes glowing, light along their
+	         seams, the neon breathing; then shards (and Molten's embers)
 
 `r` is the frame's box: the hexagon's circumradius is HF_R of its width.
 */
@@ -25,18 +25,19 @@ blinks:
 
 #define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: four per frame
 #define HF_R      0.46f    // the hexagon's circumradius, in frame widths (qwl_assets.py HF_R)
-#define HF_SPAN   1.6f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
-#define HF_PORTRAIT (2 * HF_R * 0.866f * 0.88f)   // the portrait's width: fills the interior, its edge under the band
+#define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
+#define HF_PORTRAIT (2 * HF_R * 0.866f * 0.83f)   // the portrait's width: fills the rounded interior, its edge under the band
 
-#define FX_RED_HOT   0xff4a5a
-#define FX_PINK      0xffd8e2
+#define FX_EMBLEM    0xff6a72
+#define FX_PINK      0xff8aa6
+#define FX_WHITE     0xfff4f6
 #define FX_GOLD      0xffa236
 #define FX_GOLD_PALE 0xffe0a8
 
 // shards: flat crystal flakes thrown off the frame's edge, tumbling
 static const qwl_fx_t shards_overload = {
-	"fx-tri", FX_HEX, HF_R, HF_R + 0.04f, 7, 4, 1.1f, 0.4f, 0.2f, 0.08f, FX_OUTWARD, 25, -0.05f, 0.9f,
-	0.05f, 0.02f, 0, 160, 120, FX_PINK, FX_RED_HOT, 0.95f, true
+	"fx-tri", FX_HEX, HF_R, HF_R + 0.06f, 5, 4, 1.4f, 0.4f, 0.16f, 0.06f, FX_OUTWARD, 25, -0.04f, 0.8f,
+	0.075f, 0.04f, 0, 120, 90, FX_WHITE, FX_PINK, 1.0f, true
 };
 static const qwl_fx_t shards_molten = {
 	"fx-tri", FX_HEX, HF_R, HF_R + 0.04f, 9, 5, 1.3f, 0.4f, 0.22f, 0.08f, FX_OUTWARD, 25, -0.08f, 0.8f,
@@ -62,27 +63,26 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, int id)
 {
 	float U = r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	const char *st = style == HFRAME_OVERLOAD ? "overload" : "molten";
-	float pw = style == HFRAME_OVERLOAD ? 0.56f : 0.4f;   // its sides fade out: drawn wider than it reads
-	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.0f, U * pw, U * 1.0f);
+	float pw = style == HFRAME_OVERLOAD ? 0.75f : 0.5f;   // Overwatch's 80: three quarters of the frame's width
+	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.4f, U * pw, U * 1.4f);
 
-	// behind: the column of light (its colour over the scene, then again as
-	// light), the league's mark in Overload's, and the air round the frame
-	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.85f);
-	UI_BlendAdd();
-	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.35f);
+	// behind: the column of light (its colour over the scene, then a little
+	// more as light), the league's mark in Overload's, the air round the frame
+	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.95f);
 	if (style == HFRAME_OVERLOAD) {
-		UI_PicTint(RCentered(Rect(cx, cy - U * 0.72f, 0, 0), U * 0.15f, U * 0.15f), "logo-mark-white", QWL_RGB(FX_PINK, 255), 0.5f);
+		UI_PicTint(RCentered(Rect(cx, cy - U * 0.78f, 0, 0), U * 0.31f, U * 0.31f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
 	}
+	UI_BlendAdd();
+	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.25f);
 	UI_AnimBlend(RCentered(r, U * HF_SPAN, U * HF_SPAN), va("hexlive-%s-aura", st), 1.0f);
 	UI_BlendNormal();
 
 	Portrait(r, avatar, U);
 	UI_Pic(r, va("hexframe-%s", st), 1.0f);
 
-	// over: the band alive (light along its veins, the neon breathing), then
-	// what it sheds
+	// over: the band alive (its panes glowing, light along their seams, the
+	// neon breathing), then what it sheds
 	UI_BlendAdd();
-	UI_Pic(r, va("hexframe-%s-cracks", st), 0.35f);
 	UI_AnimBlend(r, va("hexlive-%s-band", st), 1.0f);
 	UI_BlendNormal();
 	if (style == HFRAME_OVERLOAD) {
