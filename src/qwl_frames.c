@@ -71,21 +71,17 @@ static const qwl_fx_t rising_molten = {
 	0.035f, 0.015f, 0, 90, 70, FX_GOLD_PALE, FX_GOLD, 0.85f, true
 };
 
-// The portrait, alive: it breathes (a slow swell) and drifts a little, as
-// Overwatch's hero busts do inside theirs; it stays under the band.
+// The portrait: the avatar filling the interior, its edge under the band.
 static void Portrait(qwl_rect_t r, const char *avatar, float U)
 {
-	double t = curtime;
-	float s = U * HF_PORTRAIT * (1.0f + 0.025f * (float)sin(t * 0.9));
-	float dx = U * 0.008f * (float)sin(t * 0.55), dy = U * 0.008f * (float)sin(t * 0.7 + 1.1);
-	UI_Avatar(RCentered(Rect(r.x + dx, r.y + dy, r.w, r.h), s, s), avatar, 1.0f);
+	UI_Avatar(RCentered(r, U * HF_PORTRAIT, U * HF_PORTRAIT), avatar, 1.0f);
 }
 
 void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero, int id)
 {
 	float U = r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-	// a hero's two layers share a box reaching above the frame's; they breathe together
-	qwl_rect_t hr = Rect(r.x, r.y - U * HF_HERO_UP + U * 0.006f * (float)sin(curtime * 0.9), U, U * (1 + HF_HERO_UP));
+	// a hero's two layers share a box reaching above the frame's; it stands still
+	qwl_rect_t hr = Rect(r.x, r.y - U * HF_HERO_UP, U, U * (1 + HF_HERO_UP));
 	const char *st = style == HFRAME_OVERLOAD ? "overload" : "molten";
 	float pw = style == HFRAME_OVERLOAD ? 0.6f : 0.45f;
 	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.1f, U * pw, U * 1.1f);
@@ -117,7 +113,6 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero
 	UI_BlendAdd();
 	UI_AnimBlend(r, va("hexlive-%s-band", st), 1.0f);
 	UI_BlendNormal();
-	if (hero) UI_Pic(hr, va("hexhero-%s-over", hero), 1.0f);    // its head, in front of the frame's top
 	if (style == HFRAME_OVERLOAD) {
 		FX_Emit(id, &shards_overload, cx, cy, U, 1.0f);
 	}
@@ -125,6 +120,8 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero
 		FX_Emit(id, &embers_molten, cx, cy, U, 1.0f);
 		FX_Emit(id + 1, &shards_molten, cx, cy, U, 1.0f);
 	}
+	// a hero's head last: in front of the frame's top and of everything it sheds
+	if (hero) UI_Pic(hr, va("hexhero-%s-over", hero), 1.0f);
 }
 
 // qwl_fxlab 1 (dev): both frames large over the screen, and at a profile
