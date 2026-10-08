@@ -66,14 +66,15 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, int id)
 	float pw = style == HFRAME_OVERLOAD ? 0.75f : 0.5f;   // Overwatch's 80: three quarters of the frame's width
 	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.4f, U * pw, U * 1.4f);
 
-	// behind: the column of light (its colour over the scene, then a little
-	// more as light), the league's mark in Overload's, the air round the frame
-	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.95f);
+	// behind: the column (its red gradient still and covering; its light,
+	// the only thing moving in it, a loop added over it),
+	// the league's mark in Overload's, the air round the frame
+	UI_Pic(col, va("hexframe-%s-column", st), 0.95f);
 	if (style == HFRAME_OVERLOAD) {
 		UI_PicTint(RCentered(Rect(cx, cy - U * 0.78f, 0, 0), U * 0.31f, U * 0.31f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
 	}
 	UI_BlendAdd();
-	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 0.25f);
+	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 1.0f);
 	UI_AnimBlend(RCentered(r, U * HF_SPAN, U * HF_SPAN), va("hexlive-%s-aura", st), 1.0f);
 	UI_BlendNormal();
 

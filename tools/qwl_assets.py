@@ -1458,37 +1458,54 @@ def _loop(t, k, ph):
     """A smooth 0..1 wave making k whole cycles over the loop."""
     return 0.5 + 0.5 * math.cos(2 * math.pi * (t * k + ph))
 
-def hexlive_pillar(style):
-    """The column of light behind the frame, as Overwatch's 80 does it: a
-    gradient rising from the frame that swells and settles as a whole; in
-    it broad columns of light with light flowing up them — soft masses
-    drifting upward, each column at its own pace; and now and then, close
-    to the frame, a near-white light welling up and dying away. Darker
-    chevrons stand faintly in the red. Sides soft."""
+HF_COL_W, HF_COL_H = 128, 320
+
+def _column_grid():
     import numpy as np
-    W, H = 128, 320
-    st = HEXFRAME[style]; rnd = random.Random(st['seed'])
+    W, H = HF_COL_W, HF_COL_H
     U, V = np.meshgrid((np.arange(W) + 0.5) / W, 1 - (np.arange(H) + 0.5) / H)   # V: 0 at the foot
     ax = np.abs(U - 0.5) * 2
-    e = np.clip((1 - ax) / 0.12, 0, 1); side = e * e * (3 - 2 * e)
+    e = np.clip((1 - ax) / 0.12, 0, 1)
+    return U, V, ax, e * e * (3 - 2 * e)
+
+def hexframe_column(style):
+    """The column behind the frame, still: a red gradient rising from the
+    frame and fading out, darker chevrons standing faintly in it, its sides
+    soft. Covering and still: its light is hexlive-<style>-pillar's, a loop
+    added over it."""
+    import numpy as np
+    st = HEXFRAME[style]
+    U, V, ax, side = _column_grid()
     c = lambda h: np.array(hexrgb(h), dtype=float)
-    rise = np.clip(1 - V / 0.95, 0, 1) ** 1.3                    # strongest at the foot, gone at the top
+    rise = np.clip(1 - V / 0.95, 0, 1) ** 1.3
     chev = V + ax * 0.12
     dim = np.clip(1 - np.abs(chev - 0.5) / 0.06, 0, 1) * 0.5
+    rgb = c(st['pillar']) + (c(st['pillar_dim']) - c(st['pillar'])) * dim[..., None]
+    return _rgba_from(rgb, side * rise * 0.95 * np.clip(V / 0.02, 0, 1))
+
+def hexlive_pillar(style):
+    """The column's light, added over it (so the loop's crossfade sums
+    true): wide columns side by side, soft masses of light flowing up them, each at
+    its own pace, and now and then, close to the frame, a near-white light
+    welling up and dying away (Overwatch's 80)."""
+    import numpy as np
+    st = HEXFRAME[style]; rnd = random.Random(st['seed'])
+    U, V, ax, side = _column_grid()
+    c = lambda h: np.array(hexrgb(h), dtype=float)
+    rise = np.clip(1 - V / 0.95, 0, 1)
     cols = []
-    x = 0.03
-    while x < 0.97:
-        w = rnd.uniform(0.12, 0.22)
-        cols.append((x + w / 2, w / 2, rnd.choice((1, 2)), rnd.randrange(1000), rnd.uniform(0.55, 1.0)))
-        x += w + rnd.uniform(0.0, 0.03)
+    x = 0.0
+    while x < 1.0:                                                  # wide, side by side
+        w = rnd.uniform(0.2, 0.3)
+        cols.append((x + w / 2, w / 2, rnd.choice((1, 2)), rnd.randrange(1000), rnd.uniform(0.6, 1.0)))
+        x += w
     flares = [(rnd.uniform(0.3, 0.7), rnd.uniform(0, 1)) for _ in range(2)]
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
-        swell = 0.85 + 0.15 * _loop(t, 1, 0)
         light = np.zeros_like(U)
         for x0, hw, speed, seed, b in cols:
-            e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5), 0, 1)
+            e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.35) + 0.5, 0, 1)
             across = e2 * e2 * (3 - 2 * e2)                            # broad, its sides soft
             flow = _fbm(U * 0 + x0, V - speed * t, t, 1, 3, 2, st['seed'] + seed, 3)   # masses drifting up it
             light = np.maximum(light, across * b * np.clip((flow - 0.35) * 2.2, 0, 1))
@@ -1499,11 +1516,10 @@ def hexlive_pillar(style):
                 k = (p / 0.1) if p < 0.1 else 1 - (p - 0.1) / 0.25
                 k = k * k * (3 - 2 * k)
                 white = np.maximum(white, k * np.exp(-((U - x0) / 0.22) ** 2 - (V / (0.16 + 0.1 * k)) ** 2))
-        a = side * np.clip(rise * swell * 0.95 + light * rise * 0.45 + white, 0, 1) * np.clip(V / 0.02, 0, 1)
-        rgb = c(st['pillar']) + (c(st['pillar_dim']) - c(st['pillar'])) * dim[..., None]
-        rgb = rgb + (c(st['pillar_bar']) - rgb) * np.clip(light * rise ** 0.5 * 0.6, 0, 1)[..., None]
-        rgb = rgb + (255 - rgb) * np.clip(white * 1.2, 0, 0.92)[..., None]
-        frames.append(_rgba_from(rgb, a))
+        lk = light * rise ** 0.8 * 0.55
+        k = side * (lk + white) + 1e-6
+        rgb = (c(st['pillar_bar']) * (side * lk)[..., None] + 255.0 * (side * white)[..., None]) / k[..., None]
+        frames.append(_rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames)
 
 def hexlive_band(style):
@@ -2134,7 +2150,7 @@ def manifest(st):
         'fx-dot': fx_dot, 'fx-tri': fx_tri,
         # hex frames (src/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
-           for part, f in (('', hexframe_body),)},
+           for part, f in (('', hexframe_body), ('-column', hexframe_column))},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('band', hexlive_band), ('aura', hexlive_aura))},
         # landing page
