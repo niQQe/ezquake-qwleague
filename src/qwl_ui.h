@@ -169,6 +169,11 @@ void  UI_HitBoundsEnd(void);
 // number of clipped stretches per frame small.
 void UI_ClipBegin(qwl_rect_t r);
 void UI_ClipEnd(void);
+// Light: what's drawn between UI_BlendAdd and UI_BlendNormal adds its colour
+// to what's below instead of covering it (alpha scales how much) — glows,
+// sparks, energy. Off again at the frame's start and end.
+void UI_BlendAdd(void);
+void UI_BlendNormal(void);
 
 // ---------------------------------------------------------------------------
 // primitives

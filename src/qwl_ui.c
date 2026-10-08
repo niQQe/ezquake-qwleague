@@ -78,11 +78,13 @@ void UI_BeginFrame(void)
 	qwl_ui.cw = qwl_ui.px_w / qwl_ui.s;
 	qwl_ui.ox = qwl_ui.oy = 0;
 	scale_n = 0;   // a scale left open last frame (it shouldn't be) ends with it
+	Draw_SetAdditive(false);
 	region_count = 0;
 }
 
 void UI_FinishFrame(void)
 {
+	Draw_SetAdditive(false);   // the game's HUD draws after
 	R_OrthographicProjection(0, menuwidth, menuheight, 0, -99999, 99999);
 }
 
@@ -259,6 +261,16 @@ void UI_ClipEnd(void)
 {
 	clip_on = false;
 	UI_HitBoundsEnd();
+}
+
+void UI_BlendAdd(void)
+{
+	Draw_SetAdditive(true);
+}
+
+void UI_BlendNormal(void)
+{
+	Draw_SetAdditive(false);
 }
 
 // Gamma compensation (UI_SetGammaComp): when what's drawn will go through the

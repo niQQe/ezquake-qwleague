@@ -159,13 +159,16 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 	if (L) {
 		float breathe = 0.75f + 0.25f * (float)sin(t * 1.6);
 		// toned down: a soft breathing halo and a slow ray fan, both quiet
+		UI_BlendAdd();   // the aura is light: it brightens what's behind the medallion
 		UI_Pic(RCentered(r, sz * 1.7f, sz * 1.7f), va("aura-halo-%s", name), min(1.0f, L->bloom * 1.6f * breathe));
 		UI_AnimBlend(RCentered(r, sz * 1.65f, sz * 1.65f), va("aura-rays-%s", name), min(1.0f, L->rays * 3.2f));
+		UI_BlendNormal();
 	}
 	UI_Pic(r, va("tier-%s", name), 1.0f);
 	if (!L) {
 		return;
 	}
+	UI_BlendAdd();
 	// sheen: one sweep every sheen_gap seconds, masked to the medallion
 	{
 		double cycle = floor(t / L->sheen_gap);
@@ -191,6 +194,7 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 		float m = sz * (0.11f - 0.05f * u);
 		UI_Pic(Rect(x - m / 2, y - m / 2, m, m), va("mote-%s", name), 0.6f * (float)sin(u * M_PI));
 	}
+	UI_BlendNormal();
 }
 
 const char *FmtThousands(int n)
