@@ -654,6 +654,17 @@ def map_shot(src, size=(1280, 720)):
     return base
 
 
+def map_card(src, size=(640, 360), r=9):
+    """A map at the top of a card (a clip's): its art at 16:9 full bright, a
+    little shade toward its foot for the badges, its top corners rounded
+    (anti-aliased) to the card's soft corner at the card's usual width: the
+    engine can only clip square, which at this size can't round a corner."""
+    w, h = size
+    base = map_shot(src, size)
+    mask = rounded_mask((w, h + r * 2), r).crop((0, 0, w, h))
+    base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
+    return base
+
 def relic_plinth(size=(512, 160)):
     """The trophy room's lit base: an ellipse of light with a bright ring
     (white, tinted by the relic's rarity light)."""
@@ -1892,6 +1903,10 @@ def manifest(st):
         if f.endswith('.webp'):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
     m['mapshot/_none'] = lambda: map_shot(None)
+    for f in sorted(os.listdir(maps_dir)):
+        if f.endswith('.webp'):
+            m[f'mapcard/{f[:-5]}'] = (lambda f=f: map_card(f'{maps_dir}/{f}'))
+    m['mapcard/_none'] = lambda: map_card(None)
     m['rr-hole'] = nine_hole
     m['ring-arc'] = ring_arc
     m['flank-plate'] = flank_plate
@@ -1909,6 +1924,8 @@ def manifest(st):
     m['tourn/stage-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (1920, 760))
     art = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art')
     m['tourn/stage-color'] = lambda: color_stage(f'{art}/tournament-stage.png', (1920, 860))
+    for rx in ('fire', 'gg', 'wow', 'laugh', 'clap', 'sad', 'poo'):   # a clip's reactions (Twemoji, CC-BY 4.0: tools/art/react/LICENSE.md)
+        m[f'react/{rx}'] = (lambda rx=rx: Image.open(f'{art}/react/{rx}.png').convert('RGBA'))
     for i, fx in enumerate((0.08, 0.5, 0.92)):
         m[f'tourn/poster-color{i}'] = (lambda fx=fx: color_stage(f'{art}/tournament-stage.png', (600, 760), dim=0.6, center_dim=0.0, fade_top=0, fade_bottom=0.55, r=26, focus_x=fx))
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)

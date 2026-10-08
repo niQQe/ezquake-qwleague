@@ -10,8 +10,15 @@ enum {
 	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
 	HIT_CLPLAY, HIT_CLSORT0, HIT_CLSORT2 = HIT_CLSORT0 + 2,
 	HIT_CLFIND,
-	HIT_CLIPCANCEL
+	HIT_CLIPCANCEL,
+	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * 8 - 1,   // a card's reaction bar: slot * 8 + a reaction, + 7 its add button
+	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,   // the picker's reactions
+	HIT_RXOUT                                                         // ...outside it: closes it
 };
+
+// The picker, open on one card's add button: which clip, where its button was.
+static int        rx_open;                  // the clip's id, 0 closed
+static qwl_rect_t rx_anchor;
 
 static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
 static float      clip_hover_k[CLIP_HITS];
@@ -59,16 +66,70 @@ static void Draw_ClipByline(float x, float y, float max_w, const qwl_clip_t *c, 
 	(void)x1;
 }
 
-static void Draw_ReactPill(float x, float y, const qwl_clip_t *c)
+// A card's reaction bar (the web's ClipReactions): a chip for each reaction
+// somebody picked, its glyph and count, yours lit; then the add button (signed
+// in), which opens the picker. From x along y, at most maxw wide.
+static void Draw_ReactBar(float x, float y, float maxw, const qwl_clip_t *c, int slot)
 {
-	qwl_text_t t = TS(F_BODY, WP(11), 0, c->reactions ? COL_ACCENT_HOT : COL_FG_DIM);
-	const char *n = c->reactions ? va("%d", c->reactions) : "";
-	float w = WP(30) + (c->reactions ? UI_TextWidth(t, n) + WP(6) : 0);
-	UI_NineSlice(Rect(x, y, w, WP(26)), WP(13), c->reactions ? "rr-accent-dim" : "rr-surface-2", 1.0f);
-	UI_NineSlice(Rect(x, y, w, WP(26)), WP(13), c->reactions ? "rim-accent" : "rim-border", c->reactions ? 0.5f : 0.8f);
-	UI_PicTint(Rect(x + WP(8), y + WP(5), WP(16), WP(16)), "icon-smile", c->reactions ? COL_ACCENT_HOT : COL_FG_DIM, 1.0f);
-	if (c->reactions) UI_TextAt(x + WP(28), y + WP(13) - UI_CapHeight(t) / 2, t, n);
+	const float h = WP(26), g = WP(6);
+	float x1 = x + maxw;
+	int r;
+	for (r = 0; r < QWL_REACTIONS; r++) {
+		qwl_text_t t;
+		const char *n;
+		float w;
+		int id = HIT_CLIPRX0 + slot * 8 + r;
+		qbool mine = c->mine == r, hot = UI_Hover() == id;
+		if (c->rx[r] <= 0) continue;
+		t = TS(F_BODY, WP(11), 0, mine ? COL_ACCENT_HOT : hot ? COL_WHITE : COL_FG_2);
+		n = va("%d", c->rx[r]);
+		w = WP(8) + WP(16) + WP(5) + UI_TextWidth(t, n) + WP(9);
+		if (x + w > x1 - h - g) break;   // no room: the add button keeps its place
+		UI_NineSlice(Rect(x, y, w, h), h / 2, mine ? "rr-accent-dim" : hot ? "rr-surface-3" : "rr-surface-2", 1.0f);
+		if (mine) UI_NineSlice(Rect(x, y, w, h), h / 2, "rim-accent", 0.6f);
+		UI_Pic(Rect(x + WP(8), y + (h - WP(16)) / 2, WP(16), WP(16)), va("react/%s", qwl_reaction_ids[r]), 1.0f);
+		UI_TextAt(x + WP(8) + WP(16) + WP(5), y + h / 2 - UI_CapHeight(t) / 2, t, n);
+		if (QWL_API_SignedIn()) UI_Region(id, Rect(x, y, w, h));
+		x += w + g;
+	}
+	if (QWL_API_SignedIn()) {   // add a reaction: the smile and a plus
+		int id = HIT_CLIPRX0 + slot * 8 + 7;
+		qbool open = rx_open == c->id, hot = UI_Hover() == id || open;
+		qwl_rect_t b = Rect(x, y, h + WP(14), h);
+		UI_NineSlice(b, h / 2, hot ? "rr-surface-3" : "rr-surface-2", 1.0f);
+		UI_NineSlice(b, h / 2, hot ? "rim-accent" : "rim-border", hot ? 0.6f : 0.8f);
+		UI_PicTint(Rect(b.x + WP(7), y + (h - WP(15)) / 2, WP(15), WP(15)), "icon-smile", hot ? COL_ACCENT_HOT : COL_FG_DIM, 1.0f);
+		UI_PicTint(Rect(b.x + WP(23), y + h / 2 - WP(5), WP(10), WP(10)), "icon-plus", hot ? COL_ACCENT_HOT : COL_FG_DIM, 1.0f);
+		UI_Region(id, b);
+		if (open) rx_anchor = ROffset(b, qwl_ui.ox, qwl_ui.oy);
+	}
 }
+
+// The picker, over everything (drawn after the cards): every reaction in a
+// tray by the add button it opened from, the one under the pointer growing,
+// yours lit; a backdrop over the rest so a click outside closes it.
+static void Draw_ReactPicker(void)
+{
+	const float s = WP(34), pad = WP(8);
+	qwl_rect_t t;
+	int r, mine = -1, i;
+	if (!rx_open) return;
+	for (i = 0; i < CLIP_HITS; i++) if (clip_hit[i].id == rx_open) mine = clip_hit[i].mine;
+	t = Rect(rx_anchor.x, rx_anchor.y + rx_anchor.h + WP(8), QWL_REACTIONS * s + 2 * pad, s + 2 * pad);
+	if (t.x + t.w > CW - WP(16)) t.x = CW - WP(16) - t.w;
+	if (t.y + t.h > PAGE_BOTTOM) t.y = rx_anchor.y - WP(8) - t.h;   // no room under it: over it
+	UI_Backdrop(HIT_RXOUT, Rect(0, 0, CW, CH));
+	UI_Drop(t, 18, 0.9f);
+	UI_Card(t, COL_DROP_MENU);
+	for (r = 0; r < QWL_REACTIONS; r++) {
+		qwl_rect_t cell = Rect(t.x + pad + r * s, t.y + pad, s, s);
+		float k = UI_HoverKQuick(HIT_RXPICK0 + r), d = s * (0.7f + 0.2f * k);
+		if (r == mine) UI_Card(RInset(cell, WP(2)), COL_ROW_ME);
+		UI_Pic(RCentered(cell, d, d), va("react/%s", qwl_reaction_ids[r]), 1.0f);
+		UI_Region(HIT_RXPICK0 + r, cell);
+	}
+}
+
 
 // One clip (the web's ProfileClips card): the map art with what and how long,
 // the play disc, then its title, who cut it / whose eyes, and reactions.
@@ -88,13 +149,9 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	// a flat card, its corners soft; the map's shot fills its top to the corners (rounded with them,
 	// square where it meets the text below)
 	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
-	{
-		const char *pic = va("mapshot/%s", c->map[0] ? c->map : "_none");
-		if (!UI_PicExists(pic)) pic = "mapshot/_none";
-		UI_PicRounded(art, pic, 16.0f / 9.0f, QWL_RADIUS_SOFT, 1.0f);
-		UI_ClipBegin(Rect(art.x, art.y + art.h / 2, art.w, art.h / 2));
-		UI_PicRounded(art, pic, 16.0f / 9.0f, 0, 1.0f);
-		UI_ClipEnd();
+	{   // baked with its top corners rounded, anti-aliased (mapcard: a clip can't round a corner this small)
+		const char *pic = va("mapcard/%s", c->map[0] ? c->map : "_none");
+		UI_Pic(art, UI_PicExists(pic) ? pic : "mapcard/_none", 1.0f);
 	}
 	if (k > 0.01f) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 0.7f * k);
 	UI_Region(HIT_CLIP0 + slot, r);
@@ -130,7 +187,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 		float x = r.x + WP(14), y = art.y + th + WP(14), tw = r.w - WP(28);
 		UI_TextFit(x, y, THead(WP(14), hot ? COL_WHITE : COL_FG), tw, c->title);
 		Draw_ClipByline(x, y + WP(24), tw, c, slot, show_owner, WP(10.5f));
-		Draw_ReactPill(x, r.y + r.h - WP(40), c);
+		Draw_ReactBar(x, r.y + r.h - WP(40), tw - (c->is_public ? 0 : WP(84)), c, slot);
 		if (!c->is_public) {
 			qwl_text_t pt = TLabel(WP(8), COL_FG_DIM);
 			pt.track = 0.2f;
@@ -152,6 +209,7 @@ static float Draw_ClipGrid(float x0, float y0, float w, int cols, const qwl_clip
 		if (r.y > CH || r.y + r.h < BAR_H - 40) continue;
 		Draw_ClipCard(r, &L->items[i], slot0 + n, show_owner, in(n), dt);
 	}
+	Draw_ReactPicker();   // over the cards
 	return y0 + ((n + cols - 1) / cols) * (ch + gap) - (n ? gap : 0);
 }
 
@@ -430,6 +488,21 @@ qbool Clips_Click(int id)
 	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); UI_Sound(QWL_SND_CONFIRM); }
 	else if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Profile_Open(clip_hit[id - HIT_CLIPOWN0].owner);
 	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Profile_Open(clip_hit[id - HIT_CLIPPOV0].perspective_user);
+	else if (id >= HIT_CLIPRX0 && id <= HIT_CLIPRX_LAST) {
+		const qwl_clip_t *c = &clip_hit[(id - HIT_CLIPRX0) / 8];
+		int r = (id - HIT_CLIPRX0) % 8;
+		if (r == 7) rx_open = rx_open == c->id ? 0 : c->id;           // the add button: the picker, toggled
+		else { rx_open = 0; QWL_API_ClipReact(c->id, c->mine == r ? -1 : r); }   // a chip: yours back, or this one
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_RXPICK0 && id <= HIT_RXPICK_LAST) {
+		int r = id - HIT_RXPICK0, i, mine = -1;
+		for (i = 0; i < CLIP_HITS; i++) if (clip_hit[i].id == rx_open) mine = clip_hit[i].mine;
+		QWL_API_ClipReact(rx_open, mine == r ? -1 : r);   // the one you hold: taken back
+		rx_open = 0;
+		UI_Sound(QWL_SND_CONFIRM);
+	}
+	else if (id == HIT_RXOUT) rx_open = 0;
 	else if (id == HIT_CLIPCANCEL) {
 		if (QWL_Clip_Status().state == QWL_CLIP_FAILED) QWL_Clip_Dismiss();
 		else QWL_Clip_Cancel();
@@ -442,6 +515,7 @@ qbool Clips_Click(int id)
 qbool Clips_ModalKey(int key)
 {
 	qwl_clip_state_t cs = QWL_Clip_Status().state;
+	if (rx_open && key == K_ESCAPE) { rx_open = 0; return true; }   // the reaction picker first
 	if (cs != QWL_CLIP_RESOLVING && cs != QWL_CLIP_DOWNLOADING && cs != QWL_CLIP_STARTING && cs != QWL_CLIP_FAILED) return false;
 	if (key == K_ESCAPE || key == K_BACKSPACE || (cs == QWL_CLIP_FAILED && key == K_ENTER)) Clips_Click(HIT_CLIPCANCEL);
 	return true;

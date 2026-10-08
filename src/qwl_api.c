@@ -1948,12 +1948,21 @@ static void Parse_Clips(json_t *r, void *o)
 			strlcat(c->opponents, json_string_value(opp), sizeof(c->opponents));
 		}
 		re = json_object_get(e, "reactions");
+		c->mine = -1;
 		{
-			int best = 0;
+			int best = 0, x;
 			json_object_foreach(re, rk, rv) {
-				int n = (int)json_integer_value(rv);
+				int n = max(0, (int)json_integer_value(rv));
+				for (x = 0; x < QWL_REACTIONS && strcmp(rk, qwl_reaction_ids[x]); x++) {}
+				if (x == QWL_REACTIONS) continue;   // one the client doesn't know: not counted
+				c->rx[x] = n;
 				c->reactions += n;
 				if (n > best) { best = n; strlcpy(c->top_reaction, rk, sizeof(c->top_reaction)); }
+			}
+			if (json_is_string(json_object_get(e, "my_reaction"))) {
+				const char *my = json_string_value(json_object_get(e, "my_reaction"));
+				for (x = 0; x < QWL_REACTIONS && strcmp(my, qwl_reaction_ids[x]); x++) {}
+				c->mine = x < QWL_REACTIONS ? x : -1;
 			}
 		}
 	}
@@ -1963,6 +1972,60 @@ static kcache_t kc_career = KCACHE(qwl_career_t, Parse_Career);
 static kcache_t kc_achs   = KCACHE(qwl_achs_t, Parse_Achs);
 static kcache_t kc_relics = KCACHE(qwl_relics_t, Parse_Relics);
 static kcache_t kc_clips[2] = { KCACHE(qwl_clips_t, Parse_Clips), KCACHE(qwl_clips_t, Parse_Clips) };
+
+const char *const qwl_reaction_ids[QWL_REACTIONS] = { "fire", "gg", "wow", "laugh", "clap", "sad", "poo" };
+
+// Every snapshot holding the clip, changed: its reaction set to r (-1 none).
+// refetch: once the server has it, fetch them again. Under mutex.
+static void Clips_React(int clip_id, int r, qbool refetch)
+{
+	int k, i, j;
+	for (k = 0; k < 2; k++) for (i = 0; i < KCACHE_SLOTS; i++) {
+		kslot_t *s = &kc_clips[k].slot[i];
+		qwl_clips_t *L = (qwl_clips_t *)s->data;
+		qbool held = false;
+		if (!L) continue;
+		for (j = 0; j < L->count; j++) {
+			qwl_clip_t *c = &L->items[j];
+			if (c->id != clip_id) continue;
+			held = true;
+			if (refetch) continue;
+			if (c->mine >= 0) { c->rx[c->mine]--; c->reactions--; }
+			c->mine = r;
+			if (r >= 0) { c->rx[r]++; c->reactions++; }
+		}
+		if (held) KCache_Edited(s, refetch);
+	}
+}
+
+typedef struct { int clip_id, r; } qwl_react_t;
+
+static int React_Job(void *p)
+{
+	qwl_react_t q = *(qwl_react_t *)p;
+	char buf[512], err[160], path[64], body[48];
+	qwl_buf_t out = { buf, 0, sizeof(buf) };
+	free(p);
+	snprintf(path, sizeof(path), "/api/clips/%d/reaction", q.clip_id);
+	if (q.r >= 0) snprintf(body, sizeof(body), "{\"emoji\":\"%s\"}", qwl_reaction_ids[q.r]);
+	Request(q.r >= 0 ? "PUT" : "DELETE", path, q.r >= 0 ? body : NULL, true, &out, NULL, err, sizeof(err));
+	SDL_LockMutex(mutex);
+	Clips_React(q.clip_id, q.r, true);   // the server's word on it: fetched again, whatever it answered
+	SDL_UnlockMutex(mutex);
+	return 0;
+}
+
+void QWL_API_ClipReact(int clip_id, int r)
+{
+	qwl_react_t *q;
+	if (clip_id <= 0 || r < -1 || r >= QWL_REACTIONS || !(q = (qwl_react_t *)malloc(sizeof(*q)))) return;
+	q->clip_id = clip_id;
+	q->r = r;
+	SDL_LockMutex(mutex);
+	Clips_React(clip_id, r, false);   // shown at once
+	SDL_UnlockMutex(mutex);
+	if (!Net_Submit(React_Job, q)) free(q);
+}
 
 void QWL_API_Career(const char *username, const char *mode, qwl_career_t *out)
 {

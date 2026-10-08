@@ -238,8 +238,12 @@ void QWL_API_Relics(const char *username, qwl_relics_t *out);
 // Clips: GET /api/user/<name>/clips (a profile's) or /api/clips?sort=&mode=
 // (the public feed). username NULL = the feed.
 #define QWL_CLIPS_MAX 24
+#define QWL_REACTIONS 7       // a clip's reactions, in qwl_reaction_ids order (the API's CLIP_REACTIONS)
+extern const char *const qwl_reaction_ids[QWL_REACTIONS];
 typedef struct {
-	int    id, match_id, start_s, end_s, views, reactions;
+	int    id, match_id, start_s, end_s, views, reactions;   // reactions: all of them
+	int    rx[QWL_REACTIONS];  // each reaction's count
+	int    mine;               // the one the signed-in player picked: an index, -1 none
 	char   title[96], perspective[40], perspective_user[40], owner[40];
 	char   map[24], mode[12], opponents[64], top_reaction[12];
 	double created_at, received_at;
@@ -254,6 +258,10 @@ typedef struct {
 	char  error[96];
 } qwl_clips_t;
 void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl_clips_t *out);
+// React to a clip (PUT /api/clips/<id>/reaction), r an index, -1 to take yours
+// back (DELETE): every snapshot holding the clip shows it at once, then each
+// is fetched again once the server has it.
+void QWL_API_ClipReact(int clip_id, int r);
 
 // Recent games: GET /api/matches — every reported match, newest first, a
 // page at a time, filtered by mode / region. A series is one item (its maps
