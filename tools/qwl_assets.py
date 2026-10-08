@@ -1300,16 +1300,6 @@ def mote(hexv):
 # engine adds them (UI_BlendAdd) and turns them (UI_PicSpin), so each is one
 # soft, centred shape with a hot core — the colour comes from the emitter.
 
-def fx_dot():
-    """Soft glow: a hot pin core in a wide gaussian falloff."""
-    S = 64; im = Image.new('RGBA', (S, S)); p = im.load()
-    for y in range(S):
-        for x in range(S):
-            d = math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2)
-            a = (math.exp(-d * d * 3.2) * 0.75 + max(0.0, 1 - d * 3.5) ** 2 * 0.5) * min(1.0, (1 - d) * 4) if d < 1 else 0
-            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
-    return im
-
 def fx_tri():
     """A shard: a solid triangle with softly rounded corners, uneven (the
     flakes Overwatch's frames shed)."""
@@ -1559,12 +1549,16 @@ def hexlive_pillar(style):
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
     U, V, ax, side = _column_grid()
-    wide = []
+    wide = []                                                        # wide, stacked; each now and then swelling near-white
+    xs_ = []
     x = 0.2
     while x < 0.8:
-        w = rnd.uniform(0.16, 0.24)
-        wide.append((x + w / 2, w / 2, rnd.uniform(0.75, 0.95), rnd.uniform(0, 1), rnd.random() < 0.5))
-        x += w * rnd.uniform(0.45, 0.6)                              # stacked, overlapping well
+        w = rnd.uniform(0.14, 0.22)
+        xs_.append((x + w / 2, w / 2))
+        x += w * rnd.uniform(0.4, 0.55)
+    swells = [j / len(xs_) for j in range(len(xs_))]; rnd.shuffle(swells)
+    for (x0, hw), ph in zip(xs_, swells):
+        wide.append((x0, hw, rnd.uniform(0.75, 0.95), ph, True))
     broad = [(_centre(rnd), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
               rnd.uniform(0.45, 0.9), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0)) for _ in range(18)]
     short = [(_centre(rnd), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
@@ -1578,10 +1572,10 @@ def hexlive_pillar(style):
         t = f / HF_PILLAR_FRAMES
         light = np.zeros_like(U); hot = np.zeros_like(U)
         for x0, hw, reach, ph, swells in wide:
-            sw = _blip((t - ph) % 1.0, 0.3) if swells else 0.0
+            sw = _blip((t - ph) % 1.0, 0.28, 0.3) if swells else 0.0
             beam = _beam(U, V, x0, hw, reach * (1 + 0.12 * sw), 0.5)
             light = light + beam * 0.4
-            hot = hot + beam * sw * 0.5
+            hot = hot + beam * sw * 1.4                               # swelling almost white
         for x0, hw, k_, ph, b, reach0, sharp in broad:
             on = _loop(t, k_, ph) ** sharp
             light = light + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * (0.2 + 0.8 * on)
@@ -1620,10 +1614,15 @@ def hexlive_shine(style):
                      rnd.uniform(0.25, 0.55), b, rnd.uniform(0.45, 0.9)))
     # a dense stack of thin shining beams in the middle: lit most of the
     # loop, each on its own shuffled beat, so many shine at once
-    beats = [j / 28 for j in range(28)]; rnd.shuffle(beats)
-    for j in range(28):
-        thin.append((min(0.72, max(0.28, rnd.gauss(0.5, 0.08))), rnd.uniform(0.006, 0.014), rnd.choice((1, 2)), beats[j],
-                     rnd.uniform(0.55, 0.8), rnd.uniform(0.8, 1.0), rnd.uniform(0.5, 0.85)))
+    # the core: thin slats packed edge to edge across the middle — one
+    # bright unit, finely striped; each slat its own brightness and height,
+    # shifting softly on its own beat
+    slats = []
+    x = 0.3
+    while x < 0.7:
+        w = rnd.uniform(0.008, 0.016)
+        slats.append((x, x + w, rnd.choice((1, 2, 3)), rnd.uniform(0, 1), rnd.uniform(0.5, 0.95)))
+        x += w
     washes = []
     t0 = rnd.uniform(0, 1)
     for _ in range(6):                                                # a wash every second or so
@@ -1639,14 +1638,24 @@ def hexlive_shine(style):
             core = _beam(U, V, x0, hw, reach * (0.7 + 0.3 * on), 0.4)
             glow = np.exp(-((U - x0) / (hw * 3)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.2
             shine = shine + (core + glow) * b * on
+        core = np.zeros_like(U)
+        for x0, x1, k_, ph, reach in slats:
+            on = 0.55 + 0.45 * _loop(t, k_, ph)
+            r_ = reach * (0.75 + 0.25 * on)
+            inside = ((U >= x0) & (U < x1)).astype(float)
+            core = np.maximum(core, inside * on * np.clip(1 - V / r_, 0, 1) ** 1.1)
+        # softened a touch across (a pixel), its edges fading into the column
+        core = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6)), dtype=float) / 255
+        edge_ = np.clip(np.minimum(U - 0.3, 0.7 - U) / 0.04, 0, 1)
+        shine = np.maximum(shine, core * edge_)
         for x0, ph, dur, wd in washes:
             p = (t - ph) % 1.0
             k = _blip(p, dur)
             if k <= 0: continue
             wash = wash + 0.5 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * p / dur)) ** 2)
-        a = side * np.clip(shine + wash, 0, 1)
+        a = side * np.clip(shine * 1.3 + wash, 0, 1)
         c = np.array(hexrgb(st['pillar_bar']), dtype=float)
-        rgb = np.full(U.shape + (3,), 255.0) + (c - 255.0) * 0.18                   # white, touched with the column's red
+        rgb = np.full(U.shape + (3,), 255.0)                                        # white
         rgb = rgb + (c - rgb) * np.clip(wash / (shine + wash + 1e-6), 0, 1)[..., None] * 0.6   # the washes redder still
         frames.append(_rgba_from(rgb, a * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_SHINE_FPS)
@@ -2368,7 +2377,7 @@ def manifest(st):
         # aura (Diamond and up) + demo animations from the web's AVIFs
         'glint': glint,
         # particle art (src/qwl_fx.c)
-        'fx-dot': fx_dot, 'fx-tri': fx_tri,
+        'fx-tri': fx_tri,
         # hex frames (src/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('', hexframe_body), ('-column', hexframe_column))},
