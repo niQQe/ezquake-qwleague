@@ -1485,48 +1485,56 @@ def hexframe_column(style):
 
 def hexlive_pillar(style):
     """The column's light, added over it (so the loop's crossfade sums
-    true): beams scattered across it and overlapping, their light adding
-    where they cross, each bright at the frame and fading out as it rises;
-    each lights up on its own uneven beat, reaching higher as it
+    true): beams gathered toward the middle and overlapping, their light
+    adding where they cross, each bright at the frame and fading out as it
+    rises; each lights up on its own uneven beat, reaching higher as it
     brightens, then dims and draws back (Overwatch's 80 — light radiating
-    up, no waves). A few are narrow, short and near-white. Now and then, close to the frame, a
+    up, no waves). Broad soft red ones, thin pale-white ones among them,
+    and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
     near-white light wells up and dies away."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
     U, V, ax, side = _column_grid()
     c = lambda h: np.array(hexrgb(h), dtype=float)
-    # beams scattered across it, overlapping (their light adds where they
-    # cross): most broad and soft, a few narrow, short and near-white
+    # beams gathered toward the middle (not at the column's soft sides),
+    # overlapping, their light adding where they cross: broad soft red
+    # ones, thin pale-white ones among them, and a few narrow, short,
+    # near-white ones close to the frame
+    centre = lambda: min(0.78, max(0.22, rnd.gauss(0.5, 0.13)))
     cols = []
-    for i in range(14):
-        hot = i < 4
-        w = rnd.uniform(0.06, 0.12) if hot else rnd.uniform(0.14, 0.3)
-        cols.append((rnd.uniform(0.08, 0.92), w / 2, rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-                     rnd.uniform(0.9, 1.3) if hot else rnd.uniform(0.35, 0.8),
-                     rnd.uniform(0.2, 0.4) if hot else rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), hot))
-    flares = [(rnd.uniform(0.3, 0.7), rnd.uniform(0, 1)) for _ in range(2)]
+    for i in range(10):                                              # broad, soft
+        cols.append((centre(), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+                     rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), 0))
+    for i in range(8):                                               # thin, pale, white
+        cols.append((centre(), rnd.uniform(0.012, 0.03), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+                     rnd.uniform(0.45, 0.8), rnd.uniform(0.45, 0.9), rnd.uniform(1.5, 3.5), 1))
+    for i in range(4):                                               # narrow, short, white-hot
+        cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+                     rnd.uniform(0.55, 0.85), rnd.uniform(0.2, 0.4), rnd.uniform(1.5, 3.0), 2))
+    flares = [(rnd.uniform(0.35, 0.65), rnd.uniform(0, 1))]
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
         light = np.zeros_like(U)
         hotlight = np.zeros_like(U)
-        for x0, hw, k_, ph, b, reach0, sharp, hot in cols:
+        for x0, hw, k_, ph, b, reach0, sharp, kind in cols:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.4) + 0.5, 0, 1)
             across = e2 * e2 * (3 - 2 * e2)                            # its sides soft
             on = _loop(t, k_, ph) ** sharp                              # lighting up, dimming; some briefly
             reach = reach0 * (0.45 + 0.55 * on)                         # reaching higher as it brightens
             beam = np.clip(1 - V / reach, 0, 1) ** 1.4                  # bright at the frame, fading out up
-            if hot: hotlight = hotlight + across * beam * b * on
-            else: light = light + across * beam * b * (0.2 + 0.8 * on)
+            if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
+            elif kind == 1: hotlight = hotlight + across * beam * b * on * 0.35   # pale white
+            else: hotlight = hotlight + across * beam * b * on
         white = np.zeros_like(U)
         for x0, t0 in flares:
             p = (t - t0) % 1.0
-            if p < 0.35:                                                 # wells up, dies away
-                k = (p / 0.1) if p < 0.1 else 1 - (p - 0.1) / 0.25
+            if p < 0.22:                                                 # wells up, dies away
+                k = (p / 0.06) if p < 0.06 else 1 - (p - 0.06) / 0.16
                 k = k * k * (3 - 2 * k)
-                white = np.maximum(white, k * np.exp(-((U - x0) / 0.22) ** 2 - (V / (0.16 + 0.1 * k)) ** 2))
-        lk = np.clip(light, 0, 1.4) * 0.5
-        white = np.clip(white + hotlight * 0.8, 0, 1.2)
+                white = np.maximum(white, 0.8 * k * np.exp(-((U - x0) / 0.16) ** 2 - (V / (0.12 + 0.08 * k)) ** 2))
+        lk = np.clip(light, 0, 1.0) * 0.4
+        white = np.clip(white + np.clip(hotlight, 0, 1.5) * 0.45, 0, 0.9)
         k = side * (lk + white) + 1e-6
         rgb = (c(st['pillar_bar']) * (side * lk)[..., None] + 255.0 * (side * white)[..., None]) / k[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1)))
