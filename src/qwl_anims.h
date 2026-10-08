@@ -19,12 +19,12 @@ static const qwl_anim_def_t qwl_anim_defs[] = {
 	{ "aura-sheen-diamond", 16, 8, 24.000f, 0 },
 	{ "aura-sheen-grandmaster", 16, 8, 24.000f, 0 },
 	{ "aura-sheen-master", 16, 8, 24.000f, 0 },
-	{ "hexlive-molten-aura", 24, 6, 10.000f, 0 },
-	{ "hexlive-molten-band", 24, 6, 10.000f, 0 },
-	{ "hexlive-molten-pillar", 24, 6, 10.000f, 0 },
-	{ "hexlive-overload-aura", 24, 6, 10.000f, 0 },
-	{ "hexlive-overload-band", 24, 6, 10.000f, 0 },
-	{ "hexlive-overload-pillar", 24, 6, 10.000f, 0 },
+	{ "hexlive-molten-aura", 48, 8, 12.000f, 0 },
+	{ "hexlive-molten-band", 48, 8, 12.000f, 0 },
+	{ "hexlive-molten-pillar", 48, 8, 12.000f, 0 },
+	{ "hexlive-overload-aura", 48, 8, 12.000f, 0 },
+	{ "hexlive-overload-band", 48, 8, 12.000f, 0 },
+	{ "hexlive-overload-pillar", 48, 8, 12.000f, 0 },
 	{ NULL, 0, 0, 0, 0 }
 };
 

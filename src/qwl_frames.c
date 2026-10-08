@@ -26,7 +26,7 @@ blinks:
 #define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: four per frame
 #define HF_R      0.46f    // the hexagon's circumradius, in frame widths (qwl_assets.py HF_R)
 #define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
-#define HF_PORTRAIT (2 * HF_R * 0.866f * 0.83f)   // the portrait's width: fills the rounded interior, its edge under the band
+#define HF_PORTRAIT (2 * HF_R * 0.866f * 0.9f)    // the portrait's width: fills the neon's interior, its edge under the band
 
 #define FX_EMBLEM    0xff6a72
 #define FX_PINK      0xff8aa6
