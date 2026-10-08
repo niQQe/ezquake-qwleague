@@ -9,7 +9,7 @@ ACHIEVEMENTS / RELICS / CLIPS tabs, which hold the top bar.
 enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
-	HIT_PALL, HIT_PSEEALL, HIT_PTWITCH,
+	HIT_PALL, HIT_PTWITCH,
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
 	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
@@ -138,153 +138,82 @@ static void Profile_Back(void)
 
 // ---- MATCHES ----------------------------------------------------------------
 
-// The web's MatchList: date, mode, opponent, result, points, QWLR, maps.
-#define PM_ROW_H   WP(76)
-#define PM_ROW_GAP WP(8)
+#define PM_ROW_H   WP(58)
+#define PM_ROW_GAP WP(6)
 #define PM_DAY_H   WP(38)
 
-// One match as a card: the result's colour along its left edge and washing
-// in, the map's screen, VICTORY / DEFEAT over the mode, the score big, who
-// it was against and on what, the points it moved, its QWLR, how long ago.
-// Lights up and leans in under the pointer; opens the match report.
-static void Draw_MatchCard(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
+// A match as a row (the overview's last matches, the match history): every
+// map of its series in slices, the result down its edge, VICTORY / DEFEAT and
+// the score, the maps (and its mode, with_mode), who against (one player:
+// pressable, their profile), the points it moved, when. Opens its report.
+static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mode)
 {
-	int id = HIT_PMATCH0 + slot, k, d = m->elo_after - m->elo_before;
-	float kh = UI_HoverK(id), cy, x;
-	color_t rc = m->won ? COL_WIN : COL_LOSS;
-	qwl_rect_t art;
-	cy = r.y + r.h / 2;
+	int d = m->elo_after - m->elo_before;
+	qbool hot = UI_Hover() == HIT_PMATCH0 + slot;
+	color_t res = m->won ? COL_WIN : COL_LOSS;
+	qwl_text_t rt = THead(WP(15), res), sc = THead(WP(15), COL_WHITE), mp = TLabel(WP(9), COL_FG_DIM), op = TS(F_BODY, WP(12), 0.02f, COL_FG);
+	qwl_text_t dt = THead(WP(15), m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f), COL_FG_DIM);
+	float th = r.h * 2.1f, x = r.x + th + WP(16), ty = r.y + (r.h - (UI_CapHeight(rt) + WP(10) + UI_CapHeight(op))) / 2;
+	char maps[80] = "";
+	int i;
+	mp.track = 0.25f; ag.track = 0.25f;
+	for (i = 0; i < m->map_count && i < 3; i++) {
+		if (i) strlcat(maps, "  -  ", sizeof(maps));
+		strlcat(maps, m->maps[i], sizeof(maps));
+	}
+	if (!maps[0]) strlcpy(maps, m->map, sizeof(maps));
+	if (with_mode) {   // its mode first
+		char t[80];
+		snprintf(t, sizeof(t), "%s  -  %s", ClipModeLabel(m->mode), maps);
+		strlcpy(maps, t, sizeof(maps));
+	}
+	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
+	{   // every map of the series: its art side by side, square, cut apart on a slant
+		int n = max(1, min(m->map_count, 3)), k;
+		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
+		UI_Fill(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
+		for (k = 0; k < n; k++) {
+			const char *map = m->map_count ? m->maps[k] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
+			UI_PicSlanted(Rect(r.x + k * (sw + g), r.y, sw + (k == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
+			              k ? sl : 0, k < n - 1 ? sl : 0, 1.0f);
+		}
+	}
+	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
+	{   // VICTORY 2-0  MAPS; vs who
+		float w = UI_TextAt(x, ty, rt, m->won ? "VICTORY" : "DEFEAT");
+		w += WP(10) + UI_TextAt(x + w + WP(10), ty, sc, va("%d - %d", m->score_us, m->score_them));
+		UI_TextAt(x + w + WP(14), ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, UI_Upper(maps));
+		if (m->opponents[0] && !strchr(m->opponents, ',')) {   // one player: their name, to their profile
+			qbool ohot = UI_Hover() == HIT_POPP0 + slot;
+			float vw = UI_TextAt(x, ty + UI_CapHeight(rt) + WP(10), op, "vs "), ow;
+			op.color = ohot ? COL_ACCENT_HOT : COL_WHITE;
+			ow = UI_TextAt(x + vw, ty + UI_CapHeight(rt) + WP(10), op, m->opponents);
+			strlcpy(prof_opp[slot], m->opponents, sizeof(prof_opp[0]));
+			UI_Region(HIT_POPP0 + slot, Rect(x + vw - WP(4), ty + UI_CapHeight(rt) + WP(4), ow + WP(8), UI_CapHeight(op) + WP(12)));
+		}
+		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10), op, r.x + r.w - x - WP(120), m->opponents[0] ? va("vs %s", m->opponents) : "");
+	}
+	UI_TextBox(Rect(r.x, ty, r.w - WP(16), 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
+	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10), r.w - WP(16), 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
 	prof_match_ids[slot] = m->id;
-	UI_Region(id, r);
-
-	UI_NineSlice(r, WP(10), "rr-surface-row", 1.0f);
-	UI_NineSlice(r, WP(10), "rr-surface-row-hot", kh);
-	UI_WashLeft(r, WP(10), rc, 0.12f + 0.12f * kh, WP(420));   // the result's colour washing in; stronger under the pointer
-	// the result: a slim rounded pill inside the edge, not a bar against it
-	UI_NineSliceTint(Rect(r.x + WP(9), r.y + WP(14), WP(4), r.h - WP(28)), WP(2), "rr-white", rc, 1.0f);
-
-	// the maps: a dark well holding a slice of each map's screen, side by side
-	// (one map fills it). The well is one solid colour, so the corner mask
-	// that rounds the screens matches it exactly.
-	art = Rect(r.x + WP(22), r.y + WP(8), (r.h - WP(16)) * 16 / 9, r.h - WP(16));
-	{
-		color_t well = COL_HOLE;
-		int n = max(1, min(m->map_count, 3)), i;
-		qwl_rect_t in = RInset(art, WP(2));
-		float gap = WP(2), sw = (in.w - (n - 1) * gap) / n;
-		UI_NineSliceTint(art, WP(8), "rr-white", well, 1.0f);
-		for (i = 0; i < n; i++) {
-			qwl_rect_t s = Rect(in.x + i * (sw + gap), in.y, sw, in.h);
-			const char *pic = va("mapshot/%s", m->map_count ? m->maps[i] : m->map);
-			float ah = s.h, aw = s.h * 16 / 9;
-			UI_ClipBegin(s);
-			UI_Pic(Rect(s.x + (s.w - aw) / 2, s.y, aw, ah), UI_PicExists(pic) ? pic : "mapshot/_none", 1.0f);
-			UI_ClipEnd();
-		}
-		UI_NineSliceTint(in, WP(6), "rr-hole", well, 1.0f);
-	}
-
-	// the verdict, the mode under it
-	x = art.x + art.w + WP(20);
-	{
-		qwl_text_t v = THead(WP(19), rc), md = TLabel(WP(8.5f), COL_FG_DIM);
-		v.track = 0.12f; md.track = 0.3f;
-		UI_TextAt(x, cy - WP(17), v, m->won ? "VICTORY" : "DEFEAT");
-		UI_TextAt(x, cy + WP(7), md, m->mode);
-	}
-
-	// the score, big: ours in the result's colour
-	{
-		qwl_text_t s = TS(F_DISPLAY, WP(28), 0.02f, rc), s2 = TS(F_DISPLAY, WP(28), 0.02f, COL_FG_2), c = TS(F_DISPLAY, WP(16), 0, COL_FG_DIM);
-		const char *a = va("%d", m->score_us), *b = va("%d", m->score_them);
-		float sc = r.x + WP(340), cap = UI_CapHeight(s);
-		UI_TextAt(sc - WP(12) - UI_TextWidth(s, a), cy - cap / 2, s, a);
-		UI_TextBox(Rect(sc - WP(10), r.y, WP(20), r.h), c, HA_CENTER, VA_MIDDLE, ":");
-		UI_TextAt(sc + WP(12), cy - cap / 2, s2, b);
-	}
-
-	// who against, and the maps
-	x = r.x + WP(410);
-	{
-		qwl_text_t vs = TLabel(WP(8), COL_FG_DIM), ot, mp = TLabel(WP(8.5f), COL_FG_DIM);
-		qbool single = m->opponents[0] && !strchr(m->opponents, ',');
-		qbool ohot = single && UI_Hover() == HIT_POPP0 + slot;
-		float vw, ow, room = r.x + r.w - WP(46) - WP(340) - WP(20) - x;   // up to the points column
-		char maps[80] = "";
-		vs.track = 0.3f; mp.track = 0.2f;
-		ot = TBody(WP(14), ohot ? COL_ACCENT_HOT : COL_WHITE);
-		for (k = 0; k < m->map_count; k++) {
-			if (k) strlcat(maps, "  -  ", sizeof(maps));
-			strlcat(maps, m->maps[k], sizeof(maps));
-		}
-		if (!m->opponents[0]) {
-			// no one on record (an old import): the map is the line
-			qwl_text_t mt = THead(WP(15), COL_WHITE);
-			mt.track = 0.08f;
-			UI_TextFit(x, cy - UI_CapHeight(mt) / 2, mt, room, maps[0] ? maps : m->map);
-		}
-		else {
-			vw = UI_TextAt(x, cy - WP(14), vs, "VS") + WP(8);
-			ow = min(UI_TextWidth(ot, m->opponents), room - vw);
-			UI_TextFit(x + vw, cy - WP(15), ot, room - vw, m->opponents);
-			if (single) {
-				strlcpy(prof_opp[slot], m->opponents, sizeof(prof_opp[0]));
-				if (ohot) UI_Fill(Rect(x + vw, cy + WP(1), ow, 1), COL_ACCENT_HOT);
-				UI_Region(HIT_POPP0 + slot, Rect(x + vw - WP(4), cy - WP(19), ow + WP(8), WP(24)));
-			}
-			UI_TextFit(x, cy + WP(9), mp, room, maps[0] ? maps : m->map);
-		}
-	}
-
-	// points moved, the rating, how long ago
-	{
-		float rx = r.x + r.w - WP(46);
-		qwl_text_t ago = TLabel(WP(8.5f), COL_FG_2), dt = TS(F_BODY, WP(10.5f), 0, COL_FG_DIM);
-		ago.track = 0.25f;
-		UI_TextBox(Rect(rx - WP(110), cy - WP(17), WP(110), 0), ago, HA_RIGHT, VA_TOP, FmtAgo(m->when));
-		// within the week: the day under "3 DAYS AGO"; older, the first line is the date and this its time
-		UI_TextBox(Rect(rx - WP(110), cy + WP(5), WP(110), 0), dt, HA_RIGHT, VA_TOP, FmtDate(m->when, (double)time(NULL) - m->when < 7 * 86400 ? "%b %d  %H:%M" : "%H:%M"));
-		UI_PicTint(Rect(r.x + r.w - WP(30) + WP(4) * kh, cy - WP(6), WP(12), WP(12)), "icon-chevron", kh > 0.5f ? COL_ACCENT_HOT : COL_FG_DIM, 0.4f + 0.6f * kh);
-		{
-			// the match's QWLR, labelled like the points; none: a dash
-			qwl_text_t ql = TLabel(WP(7.5f), COL_FG_DIM);
-			ql.track = 0.3f;
-			UI_TextAt(rx - WP(190), cy - WP(19), ql, "QWLR");
-			if (m->qwlr >= 0) UI_QwlrChip(Rect(rx - WP(190), cy - WP(4), WP(54), WP(22)), m->qwlr, WP(12));
-			else UI_TextAt(rx - WP(190), cy, TS(F_DISPLAY, WP(16), 0, COL_FG_FAINT), "-");
-		}
-		if (m->elo_before) {
-			qwl_text_t p = TS(F_DISPLAY, WP(22), 0.02f, COL_WHITE), lab = TLabel(WP(7.5f), COL_FG_DIM);
-			float px = rx - WP(340);
-			lab.track = 0.3f;
-			UI_TextAt(px, cy - WP(19), lab, "POINTS");
-			px += UI_TextAt(px, cy - WP(3), p, va("%d", m->elo_after)) + WP(10);
-			UI_DeltaPill(px + WP(18), cy - WP(4), d, WP(10));
-		}
-	}
+	UI_Region(HIT_PMATCH0 + slot, r);
 }
 
 // The match history: day by day, newest first, each day headed with its
-// date and record; every match a card (Draw_MatchCard).
-static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P, int max_rows, qbool full)
+// date and record; every match a row (Draw_MatchRow).
+static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P)
 {
-	int rows = min(P->match_count, max_rows), order[QWL_PROFILE_MATCHES], i, j;
+	int rows = min(P->match_count, QWL_PROFILE_MATCHES), order[QWL_PROFILE_MATCHES], i, j;
 	float y = y0;
 	char day[16] = "";
 
-	if (full) {
-		Draw_PanelTitle(x0, y0 - WP(31), "MATCH HISTORY");
-		if (P->match_total) {
-			qwl_text_t c = TS(F_BODY, WP(11), 0, COL_FG_DIM);
-			UI_TextAt(x0 + WP(13) + UI_TextWidth(TLabel(WP(14), 0), "MATCH HISTORY") + WP(30), y0 - WP(30), c,
-			          va("%d of %d", rows, P->match_total));
-		}
-		Draw_PanelLink(x0 + w, y0 - WP(30), "FULL HISTORY ON THE WEB", HIT_PALL);
+	Draw_PanelTitle(x0, y0 - WP(31), "MATCH HISTORY");
+	if (P->match_total) {
+		qwl_text_t c = TS(F_BODY, WP(11), 0, COL_FG_DIM);
+		UI_TextAt(x0 + WP(13) + UI_TextWidth(TLabel(WP(14), 0), "MATCH HISTORY") + WP(30), y0 - WP(30), c,
+		          va("%d of %d", rows, P->match_total));
 	}
-	else {
-		Draw_PanelTitle(x0, y0 - WP(31), "LAST MATCHES");
-		Draw_PanelLink(x0 + w, y0 - WP(30), "SEE FULL MATCH HISTORY", HIT_PSEEALL);
-	}
+	Draw_PanelLink(x0 + w, y0 - WP(30), "FULL HISTORY ON THE WEB", HIT_PALL);
 	if (!rows) {
 		UI_Card(Rect(x0, y0, w, WP(100)), COL_ROW);
 		UI_TextBox(Rect(x0, y0, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "No matches yet." : "Loading...");
@@ -297,7 +226,7 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 	}
 	for (i = 0; i < rows; i++) {
 		const qwl_pmatch_t *m = &P->matches[order[i]];
-		float e = full ? TabIn(1 + min(i, 14), 0.025f, 0.5f) : HeaderIn(6 + i, 0.03f, 0.5f), old;
+		float e = TabIn(1 + min(i, 14), 0.025f, 0.5f), old;
 		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
 			// a new day: its date, and how it went
 			int wn = 0, ls = 0;
@@ -322,7 +251,7 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 			y += PM_DAY_H;
 		}
 		old = PushAlpha(e);
-		if (y + PM_ROW_H > BAR_H && y < CH) Draw_MatchCard(Rect(x0, y + WP(10) * (1 - e), w, PM_ROW_H), m, i);
+		if (y + PM_ROW_H > BAR_H && y < CH) Draw_MatchRow(Rect(x0, y + WP(10) * (1 - e), w, PM_ROW_H), m, i, true);
 		PopAlpha(old);
 		y += PM_ROW_H + PM_ROW_GAP;
 	}
@@ -1190,46 +1119,6 @@ static void Draw_OvTitle(float x, float y, float w, const char *title)
 	UI_TextBox(Rect(x, y, w, OV_TITLE), t, HA_LEFT, VA_MIDDLE, title);
 }
 
-// One of the last matches: the result down its left, the map, who against,
-// the series score, the points it moved, when.
-static void Draw_OvMatch(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
-{
-	int d = m->elo_after - m->elo_before;
-	qbool hot = UI_Hover() == HIT_PMATCH0 + slot;
-	color_t res = m->won ? COL_WIN : COL_LOSS;
-	qwl_text_t rt = THead(WP(15), res), sc = THead(WP(15), COL_WHITE), mp = TLabel(WP(9), COL_FG_DIM), op = TS(F_BODY, WP(12), 0.02f, COL_FG);
-	qwl_text_t dt = THead(WP(15), m->elo_before && d ? (d > 0 ? COL_WIN : COL_LOSS) : COL_FG_DIM), ag = TLabel(WP(8.5f), COL_FG_DIM);
-	float th = r.h * 2.1f, x = r.x + th + WP(16), ty = r.y + (r.h - (UI_CapHeight(rt) + WP(10) + UI_CapHeight(op))) / 2;
-	char maps[80] = "";
-	int i;
-	mp.track = 0.25f; ag.track = 0.25f;
-	for (i = 0; i < m->map_count && i < 3; i++) {
-		if (i) strlcat(maps, "  -  ", sizeof(maps));
-		strlcat(maps, m->maps[i], sizeof(maps));
-	}
-	if (!maps[0]) strlcpy(maps, m->map, sizeof(maps));
-	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
-	{   // every map of the series: its art side by side, square, cut apart on a slant
-		int n = max(1, min(m->map_count, 3)), k;
-		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
-		UI_Fill(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
-		for (k = 0; k < n; k++) {
-			const char *map = m->map_count ? m->maps[k] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
-			UI_PicSlanted(Rect(r.x + k * (sw + g), r.y, sw + (k == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
-			              k ? sl : 0, k < n - 1 ? sl : 0, 1.0f);
-		}
-	}
-	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
-	{   // VICTORY 2-0  MAPS; vs who
-		float w = UI_TextAt(x, ty, rt, m->won ? "VICTORY" : "DEFEAT");
-		w += WP(10) + UI_TextAt(x + w + WP(10), ty, sc, va("%d - %d", m->score_us, m->score_them));
-		UI_TextAt(x + w + WP(14), ty + UI_CapHeight(rt) - UI_CapHeight(mp), mp, UI_Upper(maps));
-		UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10), op, r.x + r.w - x - WP(120), m->opponents[0] ? va("vs %s", m->opponents) : "");
-	}
-	UI_TextBox(Rect(r.x, ty, r.w - WP(16), 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
-	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10), r.w - WP(16), 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
-	UI_Region(HIT_PMATCH0 + slot, r);
-}
 
 // The overview; *mode_box / *metric_box: where its dropdowns go (drawn last,
 // over the rest). Returns its bottom.
@@ -1364,8 +1253,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			for (n = 0, k = 0; k < P->match_count && n < OV_LAST; k++) {
 				if (strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode])) continue;
 				e = ModeIn(5 + n, 0.06f, 0.5f); old = PushAlpha(e);
-				prof_match_ids[n] = P->matches[k].id;
-				Draw_OvMatch(Rect(mx + WP(16) * (1 - e), y, mw, WP(58)), &P->matches[k], n);
+				Draw_MatchRow(Rect(mx + WP(16) * (1 - e), y, mw, WP(58)), &P->matches[k], n, false);
 				PopAlpha(old);
 				y += WP(58) + WP(6);
 				n++;
@@ -1480,7 +1368,7 @@ static void Draw_Profile(float dt)
 		bottom = Draw_OverviewTab(x0, cy, w, P, who, &mode_box, &metric_box, dt);
 		break;
 	case 1:
-		bottom = cy + WP(36) + Draw_MatchTable(x0, cy + WP(36), w, P, QWL_PROFILE_MATCHES, true);
+		bottom = cy + WP(36) + Draw_MatchTable(x0, cy + WP(36), w, P);
 		break;
 	case 2:
 		bottom = Draw_StatsTab(x0, cy, w, P, who, dt);
@@ -1566,7 +1454,6 @@ static qbool Profile_Click(int id)
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST || id == HIT_AFILT_LAST) { /* outside an open dropdown: closed above */ }
-	else if (id == HIT_PSEEALL) Profile_Tab(1);
 	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_PTWITCH) {
 		static qwl_profile_t p;   // a snapshot copy, to read the channel from
