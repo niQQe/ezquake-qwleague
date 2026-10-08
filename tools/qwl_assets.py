@@ -1314,9 +1314,9 @@ HF_THICK, HF_THIN = 0.077, 0.032
 # thick, as (from, to) along it; thin elsewhere
 HF_NEON_THICK = [(0.35, 1.0), (0.0, 0.72), (0.3, 1.0), (0.0, 0.7), (0.28, 1.0), (0.0, 0.65)]
 HEXFRAME = {
-    'overload': dict(rim=(0xfcb191, 0xfca186, 0xa6443b), band=(0x1c0000, 0x3a0101), neon=0xff4101, neon_edge=0xf63b07,
-                     glass=0xd8202c, streak=0xff7088, haze=0xe0508e, crack=0xff2a48, seed=80,
-                     pillar=0xc00a12, pillar_dim=0x780510, pillar_bar=0xe8202c),
+    'overload': dict(rim=(0xe04850, 0xc8323c, 0x6a0a10), band=(0x140000, 0x2c0002), neon=0xd00a14, neon_edge=0xa80610,
+                     glass=0xc0101c, streak=0xff5060, haze=0xa0101e, crack=0xd0121e, seed=80,
+                     pillar=0xa8060e, pillar_dim=0x60030a, pillar_bar=0xd0101a),
     'molten':   dict(rim=(0xfff2a8, 0xfee160, 0xb07020), band=(0x1c0a02, 0x3a1a04), neon=0xfdc63c, neon_edge=0xf1b24a,
                      glass=0xe07a1c, streak=0xffd890, haze=0xff9040, crack=0xffa040, seed=60,
                      pillar=0xff9a2c, pillar_dim=0xb05a10, pillar_bar=0xfff0c0),
@@ -1508,7 +1508,7 @@ def _column_light(st, U, V, light, hot, side):
     c = lambda h: np.array(hexrgb(h), dtype=float)
     up = np.clip(V / 0.75, 0, 1) ** 1.6                          # red most of the way, paling only high up
     tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
-    pale = tone + (255 - tone) * (0.2 + 0.5 * up)[..., None]
+    pale = tone + (255 - tone) * (0.1 + 0.3 * up)[..., None]
     k = side * (light + hot) + 1e-6
     rgb = (tone * (side * light)[..., None] + pale * (side * hot)[..., None]) / k[..., None]
     return _rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1))
@@ -1599,9 +1599,9 @@ def hexlive_shine(style):
             if k <= 0: continue
             wash = wash + 0.5 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * p / dur)) ** 2)
         a = side * np.clip(shine + wash, 0, 1)
-        rgb = np.full(U.shape + (3,), 255.0)
         c = np.array(hexrgb(st['pillar_bar']), dtype=float)
-        rgb = rgb + (c - rgb) * np.clip(wash / (shine + wash + 1e-6), 0, 1)[..., None] * 0.5   # the washes faintly tinted
+        rgb = np.full(U.shape + (3,), 255.0) + (c - 255.0) * 0.4                    # white, steeped in the column's red
+        rgb = rgb + (c - rgb) * np.clip(wash / (shine + wash + 1e-6), 0, 1)[..., None] * 0.6   # the washes redder still
         frames.append(_rgba_from(rgb, a * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_SHINE_FPS)
 
@@ -1670,7 +1670,7 @@ def hexlive_band(style):
         subtle.append(shard(px_, py_, rnd.uniform(lo, hi), True)
                       + ((beat(px_, py_) + rnd.uniform(-0.03, 0.03)) % 1.0, rnd.choice((2, 3)), rnd.uniform(0.45, 0.8)))
     chains = []
-    n = 16
+    n = 12
     # their starts: evenly spread over the loop but dealt out at random —
     # not by place, or the turns would sweep round the frame
     starts = [j / n for j in range(n)]; rnd.shuffle(starts)
@@ -1678,7 +1678,7 @@ def hexlive_band(style):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
         ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.06, 0.085)
-        start = starts[i]; gap = rnd.uniform(0.02, 0.035)
+        start = starts[i]; gap = rnd.uniform(0.05, 0.08)
         links = []
         for j in range(rnd.randint(2, 4)):
             ang += rnd.uniform(-0.5, 0.5)
@@ -1686,7 +1686,7 @@ def hexlive_band(style):
             size = rnd.uniform(0.025, 0.035) if r < 0.2 else rnd.uniform(0.045, 0.06) if r < 0.5 else rnd.uniform(0.07, 0.11)
             links.append(shard(x, y, size) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
-        chains.append((links, 2))
+        chains.append((links, 1))
     frames = []
     for f in range(HF_BAND_FRAMES):
         t = f / HF_BAND_FRAMES
@@ -1698,14 +1698,14 @@ def hexlive_band(style):
         hot_f = np.zeros_like(X); hot_e = np.zeros_like(X)
         for links, kk in chains:
             for fl, ed, t0, b in links:
-                k = _blip((t * kk - t0) % 1.0, 0.24, 0.2) * b           # flares as its turn comes, fades after
+                k = _blip((t * kk - t0) % 1.0, 0.36, 0.3) * b           # flares as its turn comes, fades slowly after
                 if k < 0.02: continue
                 hot_f = np.maximum(hot_f, fl * k); hot_e = np.maximum(hot_e, ed * k)
         glass = (soft_f * 0.22 + soft_e * 0.5) * win
         shine = (hot_f * 0.95 + hot_e * 1.0) * win
         k = glass + shine + 1e-6
         tone = c(st['glass'])
-        pale = tone + (255 - tone) * 0.55                                 # the lit pieces: glass catching light
+        pale = tone + (255 - tone) * 0.35                                 # the lit pieces: glass catching light
         rgb = (tone * glass[..., None] + pale * shine[..., None]) / k[..., None]
         rgb = rgb + (255 - rgb) * np.clip(hot_e * win * 0.5 + soft_e * win * 0.15, 0, 1)[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))

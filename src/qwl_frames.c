@@ -28,9 +28,9 @@ blinks:
 #define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
 #define HF_PORTRAIT (2 * HF_R * 0.866f * 0.9f)    // the portrait's width: fills the neon's interior, its edge under the band
 
-#define FX_EMBLEM    0xff6a72
-#define FX_PINK      0xff8aa6
-#define FX_WHITE     0xfff4f6
+#define FX_EMBLEM    0xd8202c
+#define FX_PINK      0xd01a28
+#define FX_WHITE     0xff9aa2
 #define FX_GOLD      0xffa236
 #define FX_GOLD_PALE 0xffe0a8
 
