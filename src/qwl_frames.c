@@ -23,7 +23,7 @@ blinks:
 
 #include "qwl_menu.h"
 
-#define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: four per frame
+#define FX_LAB    0x7f000   // FX emitter ids (qwl_fx.h) for the lab: eight per frame
 #define HF_R      0.46f    // the hexagon's circumradius, in frame widths (qwl_assets.py HF_R)
 #define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
 #define HF_PORTRAIT (2 * HF_R * 0.866f * 0.9f)    // the portrait's width: fills the neon's interior, its edge under the band
@@ -49,6 +49,27 @@ static const qwl_fx_t embers_molten = {
 	0.06f, 0.015f, 0, 0, 0, FX_GOLD_PALE, FX_GOLD, 0.9f, false
 };
 
+// motes: small sparks rising up the column from the frame, fading out —
+// live, so they never repeat; a few shards drifting up among them. Born on
+// a line across the column's foot (the emitter sits there, not at the
+// frame's centre).
+static const qwl_fx_t motes_overload = {
+	"fx-dot", FX_LINE, 0, 0.2f, 12, 4, 1.6f, 0.5f, 0.32f, 0.12f, 270, 4, -0.05f, 0,
+	0.04f, 0.012f, 0, 0, 0, FX_WHITE, FX_PINK, 0.9f, false
+};
+static const qwl_fx_t motes_molten = {
+	"fx-dot", FX_LINE, 0, 0.14f, 12, 4, 1.6f, 0.5f, 0.32f, 0.12f, 270, 4, -0.05f, 0,
+	0.04f, 0.012f, 0, 0, 0, FX_GOLD_PALE, FX_GOLD, 0.9f, false
+};
+static const qwl_fx_t rising_overload = {
+	"fx-tri", FX_LINE, 0, 0.18f, 1.5f, 1, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
+	0.035f, 0.015f, 0, 90, 70, FX_WHITE, FX_PINK, 0.85f, true
+};
+static const qwl_fx_t rising_molten = {
+	"fx-tri", FX_LINE, 0, 0.12f, 1.5f, 1, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
+	0.035f, 0.015f, 0, 90, 70, FX_GOLD_PALE, FX_GOLD, 0.85f, true
+};
+
 // The portrait, alive: it breathes (a slow swell) and drifts a little, as
 // Overwatch's hero busts do inside theirs; it stays under the band.
 static void Portrait(qwl_rect_t r, const char *avatar, float U)
@@ -64,20 +85,25 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, int id)
 	float U = r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	const char *st = style == HFRAME_OVERLOAD ? "overload" : "molten";
 	float pw = style == HFRAME_OVERLOAD ? 0.75f : 0.5f;   // Overwatch's 80: three quarters of the frame's width
-	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.4f, U * pw, U * 1.4f);
+	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.1f, U * pw, U * 1.1f);
 
 	// behind: the column (its red gradient still and covering; its light,
 	// the only thing moving in it, a loop added over it),
 	// the league's mark in Overload's, the air round the frame
 	UI_Pic(col, va("hexframe-%s-column", st), 0.95f);
 	if (style == HFRAME_OVERLOAD) {
-		UI_PicTint(RCentered(Rect(cx, cy - U * 0.78f, 0, 0), U * 0.31f, U * 0.31f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
+		UI_PicTint(RCentered(Rect(cx, cy - U * 0.7f, 0, 0), U * 0.28f, U * 0.28f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
 	}
 	UI_BlendAdd();
 	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 1.0f);   // its beams, a 4 s loop
 	UI_AnimBlend(col, va("hexlive-%s-shine", st), 1.0f);    // its white light, 7 s: repeating only every 28 s
+	// a soft light where the beams leave the frame, slowly swelling
+	UI_PicTint(RCentered(Rect(cx, cy - U * HF_R, 0, 0), U * pw * 1.3f, U * 0.45f), "glow-white",
+	           QWL_RGB(style == HFRAME_OVERLOAD ? FX_PINK : FX_GOLD_PALE, 255), 0.4f + 0.15f * (float)sin(curtime * 1.3));
 	UI_AnimBlend(RCentered(r, U * HF_SPAN, U * HF_SPAN), va("hexlive-%s-aura", st), 1.0f);
 	UI_BlendNormal();
+	FX_Emit(id + 2, style == HFRAME_OVERLOAD ? &motes_overload : &motes_molten, cx, cy - U * 0.42f, U, 1.0f);
+	FX_Emit(id + 3, style == HFRAME_OVERLOAD ? &rising_overload : &rising_molten, cx, cy - U * 0.42f, U, 1.0f);
 
 	Portrait(r, avatar, U);
 	UI_Pic(r, va("hexframe-%s", st), 1.0f);
@@ -107,8 +133,8 @@ void Draw_FxLab(void)
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SCRIM, 235));
 	for (i = 0; i < HFRAME_COUNT; i++) {
 		float cx = CW * (0.3f + 0.4f * i), U = 240, cy = CH * 0.5f;
-		Draw_HexFrame(Rect(cx - U / 2, cy - U / 2, U, U), i, me.avatar_id, FX_LAB + i * 4);
-		Draw_HexFrame(Rect(cx + U * 0.62f, cy + U * 0.1f, 84, 84), i, me.avatar_id, FX_LAB + i * 4 + 2);
+		Draw_HexFrame(Rect(cx - U / 2, cy - U / 2, U, U), i, me.avatar_id, FX_LAB + i * 8);
+		Draw_HexFrame(Rect(cx + U * 0.62f, cy + U * 0.1f, 84, 84), i, me.avatar_id, FX_LAB + i * 8 + 4);
 		UI_TextBox(Rect(cx - U, cy + U * 0.62f, 2 * U, 0), TS(F_DISPLAY, 30, 0.04f, COL_WHITE), HA_CENTER, VA_TOP, names[i]);
 	}
 }
