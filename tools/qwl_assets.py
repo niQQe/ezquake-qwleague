@@ -1485,16 +1485,15 @@ def hexframe_column(style):
 
 def hexlive_pillar(style):
     """The column's light, added over it (so the loop's crossfade sums
-    true): beams gathered toward the middle and overlapping, their light
-    adding where they cross, each bright at the frame and fading out as it
-    rises; each lights up on its own uneven beat, reaching higher as it
-    brightens, then dims and draws back (Overwatch's 80 — light radiating
-    up, no waves), starting the column's red at the frame and paling to
-    a subtle white as it rises. Wide ones always there, softly, every other
-    one once a loop surging brighter for a moment; broad soft red ones; thin
-    shining white ones flashing up among them in loose bursts, several
-    together but none in step; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
-    near-white light wells up and dies away."""
+    true), as Overwatch's 80 does it (measured off position-by-time strips
+    of a 4K capture): beams fixed in place, gathered toward the middle and
+    overlapping, each bright at the frame and fading out as it rises,
+    starting the column's red and paling to a subtle white — wide ones
+    always softly lit, broad ones lighting and dimming on uneven beats, a
+    few narrow short near-white ones, and a few thin shining white ones
+    always lit; and now and then, at uneven moments and places, a soft wide
+    wash of pale white welling up just above the frame and dying away over
+    most of a second."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
     U, V, ax, side = _column_grid()
@@ -1508,10 +1507,9 @@ def hexlive_pillar(style):
     for i in range(10):                                              # broad, soft
         cols.append((centre(), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), 0))
-    bursts = [rnd.uniform(0, 1) for _ in range(2)]                   # thin, shining white: in loose bursts,
-    for i in range(16):                                              # several together, none in step
-        cols.append((centre(), rnd.uniform(0.012, 0.03), 1, (bursts[i % 2] + rnd.uniform(-0.07, 0.07)) % 1.0,
-                     rnd.uniform(0.7, 1.0), rnd.uniform(0.45, 0.9), 0, 1))
+    for i in range(3):                                               # thin, shining white: always lit
+        cols.append((centre(), rnd.uniform(0.008, 0.016), 1, rnd.uniform(0, 1),
+                     rnd.uniform(0.6, 0.85), rnd.uniform(0.55, 0.9), 0, 1))
     for i in range(4):                                               # narrow, short, white-hot
         cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5), 2))
@@ -1519,9 +1517,16 @@ def hexlive_pillar(style):
     x = 0.2
     while x < 0.8:
         w = rnd.uniform(0.16, 0.24)
-        wide.append((x + w / 2, w / 2, rnd.uniform(0, 1) if len(wide) % 2 else None, rnd.uniform(0.75, 0.95)))   # every other one surges
+        wide.append((x + w / 2, w / 2, None, rnd.uniform(0.75, 0.95))) 
         x += w * rnd.uniform(0.7, 0.9)                               # a little overlap
-    flares = [(rnd.uniform(0.35, 0.65), rnd.uniform(0, 1))]
+    # the white light: soft, wide, pale washes welling up just above the
+    # frame and dying away over most of a second, at uneven moments and
+    # places (measured: about five in eight seconds in Overwatch's 80)
+    flares = []
+    t0 = rnd.uniform(0, 1)
+    for _ in range(3):
+        flares.append((rnd.uniform(0.3, 0.7), t0 % 1.0, rnd.uniform(0.15, 0.25), rnd.uniform(0.16, 0.24)))
+        t0 += rnd.uniform(0.25, 0.42)
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
@@ -1530,16 +1535,14 @@ def hexlive_pillar(style):
         for x0, hw, k_, ph, b, reach0, sharp, kind in cols:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.4) + 0.5, 0, 1)
             across = e2 * e2 * (3 - 2 * e2)                            # its sides soft
-            if kind == 1:                                                # a shine: once a loop, a moment
-                p = (t * k_ + ph) % 1.0
-                on = ((p / 0.06) if p < 0.06 else max(0.0, 1 - (p - 0.06) / 0.18)) if p < 0.24 else 0.0
-                on = on * on * (3 - 2 * on)
+            if kind == 1:                                                # steady, barely breathing
+                on = 0.85 + 0.15 * _loop(t, 1, ph)
             else:
                 on = _loop(t, k_, ph) ** sharp                          # lighting up, dimming; some briefly
             reach = reach0 * (0.45 + 0.55 * on)                         # reaching higher as it brightens
             beam = np.clip(1 - V / reach, 0, 1) ** 1.4                  # bright at the frame, fading out up
             if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
-            elif kind == 1: shine = shine + (across + np.exp(-((U - x0) / (hw * 4)) ** 2) * 0.4) * beam * b * on * 1.3   # a core and its glow
+            elif kind == 1: shine = shine + (across + np.exp(-((U - x0) / (hw * 4)) ** 2) * 0.35) * beam * b * on   # a core and its glow
             else: hotlight = hotlight + across * beam * b * on
         for x0, hw, t0, reach0 in wide:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5) + 0.5, 0, 1)
@@ -1551,12 +1554,13 @@ def hexlive_pillar(style):
             light = light + across * beam * 0.3
             hotlight = hotlight + across * beam * surge * 0.7
         white = np.zeros_like(U)
-        for x0, t0 in flares:
+        for x0, t0, dur, wd in flares:
             p = (t - t0) % 1.0
-            if p < 0.22:                                                 # wells up, dies away
-                k = (p / 0.06) if p < 0.06 else 1 - (p - 0.06) / 0.16
+            if p < dur:                                                  # wells up, dies away
+                q = p / dur
+                k = (q / 0.3) if q < 0.3 else 1 - (q - 0.3) / 0.7
                 k = k * k * (3 - 2 * k)
-                white = np.maximum(white, 0.5 * k * np.exp(-((U - x0) / 0.16) ** 2 - (V / (0.12 + 0.08 * k)) ** 2))
+                white = white + 0.55 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * q)) ** 2)
         lk = np.clip(light, 0, 1.0) * 0.4
         white = np.clip(white + np.clip(hotlight, 0, 1.2) * 0.45, 0, 0.7)
         shine = np.clip(shine, 0, 1)
