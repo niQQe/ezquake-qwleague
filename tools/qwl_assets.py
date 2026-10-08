@@ -1609,12 +1609,14 @@ HF_BAND_FRAMES, HF_BAND_FPS = 60, 10.0         # 6 s: off the column's 4 s and 7
 
 def hexlive_band(style):
     """What's in the band's window, alive (drawn added over its dark
-    ground): small shards of glass laid all the way round, faint, slowly
-    breathing; and short sequences of bright ones — here and there, at
-    their own moments, a little chain of shards lights one after the next,
-    each fading as the next flares, so light seems to dart a short way and
-    die out. Each chain runs its own way; nothing goes round the frame.
-    A 6 s loop, off the column's. Kept to the window."""
+    ground), in motion all the time: small shards of glass laid all the way
+    round, faint, edges glowing, each fading in and out on its own beat —
+    their beats spread so at every moment some are rising and some falling;
+    and short sequences of bright ones — chains of shards lighting one
+    after the next, each fading as the next flares, light darting a short
+    way and dying out — their starts spread so several always run. Each
+    chain its own way; nothing goes round the frame. A 6 s loop, off the
+    column's. Kept to the window."""
     import numpy as np
     st = HEXFRAME[style]; S = 320; k_ = 2
     X, Y = _hf_grid(S)
@@ -1622,7 +1624,7 @@ def hexlive_band(style):
     rnd = random.Random(st['seed'] + 5)
     c = lambda h: np.array(hexrgb(h), dtype=float)
 
-    def shard(cx, cy, size):
+    def shard(cx, cy, size, glow=False):
         spin = rnd.uniform(0, 2 * math.pi)
         pts = []
         for q in sorted(rnd.uniform(0, 2 * math.pi) for _ in range(rnd.choice((3, 3, 4)))):
@@ -1631,52 +1633,58 @@ def hexlive_band(style):
         fill = Image.new('L', (S * k_, S * k_)); edge = Image.new('L', (S * k_, S * k_))
         ImageDraw.Draw(fill).polygon(pts, fill=255)
         ImageDraw.Draw(edge).line(pts + [pts[0]], fill=255, width=k_)
-        return (np.asarray(fill.resize((S, S), Image.LANCZOS), dtype=float) / 255,
-                np.asarray(edge.resize((S, S), Image.LANCZOS), dtype=float) / 255)
+        fl = fill.resize((S, S), Image.LANCZOS); ed = edge.resize((S, S), Image.LANCZOS)
+        ed = np.asarray(ed, dtype=float) / 255
+        if glow:                                                     # the edge with a soft glow round it
+            halo = np.asarray(Image.fromarray((ed * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(S / 180)), dtype=float) / 255
+            ed = np.clip(ed + halo * 2.2, 0, 1)
+        return np.asarray(fl, dtype=float) / 255, ed
 
     def on_ring(th, r):
         return math.cos(th) * r * HF_A, math.sin(th) * r * HF_A
 
     subtle = []
-    for i in range(56):                                               # evenly spread round the band, jittered
-        th = (i + rnd.uniform(-0.4, 0.4)) / 56 * 2 * math.pi
-        subtle.append(shard(*on_ring(th, rnd.uniform(0.82, 0.96)), rnd.uniform(0.025, 0.06)) + (rnd.uniform(0, 1), rnd.uniform(0.3, 0.6)))
-    # the chains: spread round the band, each a few shards along a short
-    # path in a direction of its own, lit in turn at its own moment
+    n = 90
+    for i in range(n):                                                # evenly spread round the band, jittered
+        th = (i + rnd.uniform(-0.45, 0.45)) / n * 2 * math.pi
+        # beats spread evenly over the loop (shuffled round the band)
+        subtle.append(shard(*on_ring(th, rnd.uniform(0.8, 0.97)), rnd.uniform(0.02, 0.05), True)
+                      + (((i * 7) % n) / n + rnd.uniform(-0.02, 0.02), rnd.choice((1, 1, 2)), rnd.uniform(0.45, 0.85)))
     chains = []
-    n = 14
+    n = 28
     for i in range(n):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
-        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.022, 0.032)
-        start = rnd.uniform(0, 1); gap = rnd.uniform(0.025, 0.04)
+        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.02, 0.03)
+        start = ((i * 11) % n) / n; gap = rnd.uniform(0.02, 0.035)   # starts spread over the loop
         links = []
         for j in range(rnd.randint(4, 6)):
             ang += rnd.uniform(-0.5, 0.5)
-            links.append(shard(x, y, rnd.uniform(0.02, 0.04)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
+            links.append(shard(x, y, rnd.uniform(0.018, 0.035)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
-        chains.append(links)
+        chains.append((links, rnd.choice((1, 2))))
     win = g['band']
     frames = []
     for f in range(HF_BAND_FRAMES):
         t = f / HF_BAND_FRAMES
         soft_f = np.zeros_like(X); soft_e = np.zeros_like(X)
-        for fl, ed, ph, b in subtle:
-            k = b * (0.45 + 0.55 * _loop(t, 1, ph))                    # faint, slowly breathing
+        for fl, ed, ph, kk, b in subtle:
+            k = b * _loop(t, kk, ph) ** 1.6                           # fading right in and right out
+            if k < 0.02: continue
             soft_f = np.maximum(soft_f, fl * k); soft_e = np.maximum(soft_e, ed * k)
         hot_f = np.zeros_like(X); hot_e = np.zeros_like(X)
-        for links in chains:
+        for links, kk in chains:
             for fl, ed, t0, b in links:
-                k = _blip((t - t0) % 1.0, 0.16, 0.2) * b                # flares as its turn comes, fades after
+                k = _blip((t * kk - t0) % 1.0, 0.16, 0.2) * b           # flares as its turn comes, fades after
                 if k < 0.02: continue
                 hot_f = np.maximum(hot_f, fl * k); hot_e = np.maximum(hot_e, ed * k)
-        glass = (soft_f * 0.28 + soft_e * 0.35) * win
+        glass = (soft_f * 0.22 + soft_e * 0.5) * win
         shine = (hot_f * 0.75 + hot_e * 0.85) * win
         k = glass + shine + 1e-6
         tone = c(st['glass'])
         pale = tone + (255 - tone) * 0.55                                 # the lit pieces: glass catching light
         rgb = (tone * glass[..., None] + pale * shine[..., None]) / k[..., None]
-        rgb = rgb + (255 - rgb) * np.clip(hot_e * win * 0.5, 0, 1)[..., None]
+        rgb = rgb + (255 - rgb) * np.clip(hot_e * win * 0.5 + soft_e * win * 0.15, 0, 1)[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_BAND_FPS)
 
