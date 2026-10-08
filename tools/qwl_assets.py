@@ -281,6 +281,36 @@ def keyed_icon(path, size=256, key=(255, 0, 255)):
     sq.paste(out, ((side - out.width) // 2, (side - out.height) // 2))
     return sq.resize((size, size), Image.LANCZOS)
 
+def keyed_cutout(path, key=(252, 2, 252)):
+    """A figure painted on a flat key colour (magenta), cut out: only the
+    key that's connected to the picture's edges goes (so magenta-ish paint
+    inside the figure stays), its edge softened by how much key a pixel
+    holds and the key's spill taken back out of it."""
+    import numpy as np
+    src = Image.open(path).convert('RGB')
+    a_ = np.asarray(src).astype(np.float64)
+    k = np.array(key, dtype=np.float64)
+    dist = np.sqrt(((a_ - k) ** 2).sum(axis=2))
+    near = Image.fromarray(((dist < 110) * 255).astype(np.uint8), 'L').copy()   # its own buffer: floodfill writes it
+    W, H = near.size
+    for x in range(0, W, 16):                                  # flood from the edges: the background
+        for y in (0, H - 1):
+            if near.getpixel((x, y)) == 255: ImageDraw.floodfill(near, (x, y), 128)
+    for y in range(0, H, 16):
+        for x in (0, W - 1):
+            if near.getpixel((x, y)) == 255: ImageDraw.floodfill(near, (x, y), 128)
+    bg = np.array(near) == 128
+    # the edge: a few pixels round the background take a soft alpha from
+    # their distance to the key
+    ring = np.asarray(Image.fromarray((bg * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
+    alpha = np.where(bg, 0.0, 1.0)
+    soft = np.clip((dist - 40) / 140, 0, 1)
+    alpha = np.where(ring & ~bg, np.minimum(alpha, soft), alpha)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        rgb = (a_ - (1 - alpha[..., None]) * k) / alpha[..., None]
+    rgb = np.clip(np.nan_to_num(rgb), 0, 255)
+    return np.dstack([rgb, alpha * 255]).astype(np.uint8)
+
 def hex_badge(rim=False, size=128):
     """A pointy-top hexagon, filled or as a rim: an emblem's ground. White, for tinting."""
     def draw(d, k):
@@ -1770,6 +1800,41 @@ def hexlive_aura(style):
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1)))
     return _sheet(frames)
 
+# ---- heroes in the hex frames: a figure cut from its key colour, laid in
+# the frame's box so its body fills the interior on black and its head
+# rises over the frame's top. Two layers, same box (the frame's, reaching
+# HF_HERO_UP above it): -inner, under the frame (black, then the figure,
+# kept to the interior); -over, drawn over the frame (the figure where it
+# leaves the interior above HF_HERO_CUT).
+HF_HERO_UP = 0.25          # the layers reach this far above the frame's box (frame widths)
+HF_HERO_CUT = -0.17       # the over layer takes the figure above this (box-centred, frame widths): within the interior's sides, where both layers show the same, so the join is unseen
+HEROES = {'hooded': dict(art='hero-hooded.png', size=0.84, dx=0.05)}
+
+def _hexhero(name, part):
+    import numpy as np
+    h = HEROES[name]
+    W = HF_PX; Hh = int(round(HF_PX * (1 + HF_HERO_UP)))
+    xs = ((np.arange(W) + 0.5) / W - 0.5)
+    ys = ((np.arange(Hh) + 0.5) / W - 0.5 - HF_HERO_UP)
+    X, Y = np.meshgrid(xs, ys)
+    g = _hf_shape(X, Y)
+    # the figure: bottom on the interior's lowest point, `size` frame widths
+    fig = Image.fromarray(keyed_cutout(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', h['art'])), 'RGBA')
+    fs = int(round(h['size'] * W))
+    fig = fig.resize((fs, fs), Image.LANCZOS)
+    layer = Image.new('RGBA', (W, Hh))
+    bottom = (0.5 + HF_HERO_UP + 0.899 * HF_A) * W
+    layer.alpha_composite(fig, (int(round((0.5 + h['dx']) * W - fs / 2)), int(round(bottom - fs))))
+    fa = np.asarray(layer, dtype=float) / 255
+    # the interior, grown a little under the band (so a breath can't open a gap)
+    hole = np.asarray(Image.fromarray((g['hole'] * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)), dtype=float) / 255
+    if part == 'inner':
+        rgb = fa[..., :3] * fa[..., 3:] * 255                       # the figure over black
+        return _rgba_from(rgb, hole)
+    above = np.clip((HF_HERO_CUT - Y) / 0.02 + 0.5, 0, 1)
+    inside = np.clip(g['hole'], 0, 1)
+    return _rgba_from(fa[..., :3] * 255, fa[..., 3] * (1 - inside) * above)
+
 def land_card_collage(st):
     W, H = px(220), px(124)
     c = collage([f'{st}/avatars/avatar-{n}.webp' for n in (5, 9, 14, 19, 23, 28, 33, 39, 44, 50)], 5, px(40), px(4), px(6))
@@ -2308,6 +2373,7 @@ def manifest(st):
         # hex frames (src/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('', hexframe_body), ('-column', hexframe_column))},
+        **{f'hexhero-{n_}-{part}': (lambda n_=n_, part=part: _hexhero(n_, part)) for n_ in HEROES for part in ('inner', 'over')},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
         # landing page
