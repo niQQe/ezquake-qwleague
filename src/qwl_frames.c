@@ -74,7 +74,8 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, int id)
 		UI_PicTint(RCentered(Rect(cx, cy - U * 0.78f, 0, 0), U * 0.31f, U * 0.31f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
 	}
 	UI_BlendAdd();
-	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 1.0f);
+	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 1.0f);   // its beams, a 4 s loop
+	UI_AnimBlend(col, va("hexlive-%s-shine", st), 1.0f);    // its white light, 7 s: repeating only every 28 s
 	UI_AnimBlend(RCentered(r, U * HF_SPAN, U * HF_SPAN), va("hexlive-%s-aura", st), 1.0f);
 	UI_BlendNormal();
 

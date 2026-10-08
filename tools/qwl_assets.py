@@ -1447,12 +1447,12 @@ def _fbm(X, Y, t, nx, ny, nt, seed, octaves=4):
         norm += amp; amp *= 0.5
     return tot / norm
 
-def _sheet(frames, cols=8):
+def _sheet(frames, cols=8, fps=HF_LIVE_FPS):
     w, h = frames[0].size
     sheet = Image.new('RGBA', (cols * w, (len(frames) + cols - 1) // cols * h))
     for i, fr in enumerate(frames):
         sheet.paste(fr, ((i % cols) * w, (i // cols) * h))
-    return sheet, {'frames': len(frames), 'cols': cols, 'fps': HF_LIVE_FPS}
+    return sheet, {'frames': len(frames), 'cols': cols, 'fps': fps}
 
 def _loop(t, k, ph):
     """A smooth 0..1 wave making k whole cycles over the loop."""
@@ -1483,96 +1483,118 @@ def hexframe_column(style):
     rgb = c(st['pillar']) + (c(st['pillar_dim']) - c(st['pillar'])) * dim[..., None]
     return _rgba_from(rgb, side * rise * 0.95 * np.clip(V / 0.02, 0, 1))
 
+def _beam(U, V, x0, hw, reach, soft=0.4):
+    """A beam of light standing on the frame: soft-sided, bright at its foot,
+    fading out by `reach` up."""
+    import numpy as np
+    e = np.clip((hw - np.abs(U - x0)) / (hw * soft) + 0.5, 0, 1)
+    return e * e * (3 - 2 * e) * np.clip(1 - V / reach, 0, 1) ** 1.3
+
+def _blip(p, dur, rise=0.3):
+    """0..1..0 over [0, dur) of a cycle's phase p: up over `rise` of it, down
+    over the rest, eased; 0 after."""
+    if p >= dur: return 0.0
+    q = p / dur
+    k = (q / rise) if q < rise else 1 - (q - rise) / (1 - rise)
+    return k * k * (3 - 2 * k)
+
+def _centre(rnd):
+    return min(0.78, max(0.22, rnd.gauss(0.5, 0.13)))
+
+def _column_light(st, U, V, light, hot, side):
+    """The light's colour: the column's red at the frame paling to a subtle
+    white as it rises; `hot` paler still."""
+    import numpy as np
+    c = lambda h: np.array(hexrgb(h), dtype=float)
+    up = np.clip(V / 0.75, 0, 1) ** 1.2
+    tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
+    pale = tone + (255 - tone) * (0.35 + 0.45 * up)[..., None]
+    k = side * (light + hot) + 1e-6
+    rgb = (tone * (side * light)[..., None] + pale * (side * hot)[..., None]) / k[..., None]
+    return _rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1))
+
+HF_PILLAR_FRAMES, HF_PILLAR_FPS = 48, 12.0     # 4 s
+HF_SHINE_FRAMES, HF_SHINE_FPS = 70, 10.0       # 7 s: the two loops line up only every 28 s
+
 def hexlive_pillar(style):
-    """The column's light, added over it (so the loop's crossfade sums
-    true), as Overwatch's 80 does it (measured off position-by-time strips
-    of a 4K capture): beams fixed in place, gathered toward the middle and
-    overlapping, each bright at the frame and fading out as it rises,
-    starting the column's red and paling to a subtle white — wide ones
-    always softly lit, broad ones lighting and dimming on uneven beats, a
-    few narrow short near-white ones, and a few thin shining white ones
-    always lit; and now and then, at uneven moments and places, a soft wide
-    wash of pale white welling up just above the frame and dying away over
-    most of a second."""
+    """The column's beams, added over it (Overwatch's 80, measured off
+    position-by-time strips of a 4K capture): beams fixed in place,
+    gathered toward the middle and overlapping, each bright at the frame
+    and fading out as it rises, the column's red paling to a subtle white —
+    wide ones always softly lit, now and then one swelling; broad ones
+    lighting and dimming on uneven beats, reaching higher as they brighten;
+    a few narrow, short, near-white ones by the frame. A 4 s loop; the
+    shine (hexlive-<style>-shine) runs over it on a 7 s one."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
     U, V, ax, side = _column_grid()
-    c = lambda h: np.array(hexrgb(h), dtype=float)
-    # beams gathered toward the middle (not at the column's soft sides),
-    # overlapping, their light adding where they cross: broad soft red
-    # ones, thin pale-white ones among them, and a few narrow, short,
-    # near-white ones close to the frame
-    centre = lambda: min(0.78, max(0.22, rnd.gauss(0.5, 0.13)))
-    cols = []
-    for i in range(10):                                              # broad, soft
-        cols.append((centre(), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-                     rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), 0))
-    for i in range(3):                                               # thin, shining white: always lit
-        cols.append((centre(), rnd.uniform(0.008, 0.016), 1, rnd.uniform(0, 1),
-                     rnd.uniform(0.6, 0.85), rnd.uniform(0.55, 0.9), 0, 1))
-    for i in range(4):                                               # narrow, short, white-hot
-        cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-                     rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5), 2))
-    wide = []                                                        # wide, always there, now and then surging
+    wide = []
     x = 0.2
     while x < 0.8:
         w = rnd.uniform(0.16, 0.24)
-        wide.append((x + w / 2, w / 2, None, rnd.uniform(0.75, 0.95))) 
-        x += w * rnd.uniform(0.7, 0.9)                               # a little overlap
-    # the white light: soft, wide, pale washes welling up just above the
-    # frame and dying away over most of a second, at uneven moments and
-    # places (measured: about five in eight seconds in Overwatch's 80)
-    flares = []
-    t0 = rnd.uniform(0, 1)
-    for _ in range(3):
-        flares.append((rnd.uniform(0.3, 0.7), t0 % 1.0, rnd.uniform(0.15, 0.25), rnd.uniform(0.16, 0.24)))
-        t0 += rnd.uniform(0.25, 0.42)
+        wide.append((x + w / 2, w / 2, rnd.uniform(0.75, 0.95), rnd.uniform(0, 1), rnd.random() < 0.5))
+        x += w * rnd.uniform(0.7, 0.9)
+    broad = [(_centre(rnd), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+              rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0)) for _ in range(10)]
+    short = [(_centre(rnd), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+              rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5)) for _ in range(4)]
     frames = []
-    for f in range(HF_LIVE_FRAMES):
-        t = f / HF_LIVE_FRAMES
-        light = np.zeros_like(U)
-        hotlight = np.zeros_like(U); shine = np.zeros_like(U)
-        for x0, hw, k_, ph, b, reach0, sharp, kind in cols:
-            e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.4) + 0.5, 0, 1)
-            across = e2 * e2 * (3 - 2 * e2)                            # its sides soft
-            if kind == 1:                                                # steady, barely breathing
-                on = 0.85 + 0.15 * _loop(t, 1, ph)
-            else:
-                on = _loop(t, k_, ph) ** sharp                          # lighting up, dimming; some briefly
-            reach = reach0 * (0.45 + 0.55 * on)                         # reaching higher as it brightens
-            beam = np.clip(1 - V / reach, 0, 1) ** 1.4                  # bright at the frame, fading out up
-            if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
-            elif kind == 1: shine = shine + (across + np.exp(-((U - x0) / (hw * 4)) ** 2) * 0.35) * beam * b * on   # a core and its glow
-            else: hotlight = hotlight + across * beam * b * on
-        for x0, hw, t0, reach0 in wide:
-            e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5) + 0.5, 0, 1)
-            across = e2 * e2 * (3 - 2 * e2)
-            p = (t - t0) % 1.0 if t0 is not None else 1.0
-            surge = ((p / 0.08) if p < 0.08 else max(0.0, 1 - (p - 0.08) / 0.2)) if p < 0.28 else 0.0
-            surge = surge * surge * (3 - 2 * surge)                     # once a loop: brighter, briefly
-            beam = np.clip(1 - V / (reach0 * (1 + 0.15 * surge)), 0, 1) ** 1.2
-            light = light + across * beam * 0.3
-            hotlight = hotlight + across * beam * surge * 0.7
-        white = np.zeros_like(U)
-        for x0, t0, dur, wd in flares:
-            p = (t - t0) % 1.0
-            if p < dur:                                                  # wells up, dies away
-                q = p / dur
-                k = (q / 0.3) if q < 0.3 else 1 - (q - 0.3) / 0.7
-                k = k * k * (3 - 2 * k)
-                white = white + 0.55 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * q)) ** 2)
-        lk = np.clip(light, 0, 1.0) * 0.4
-        white = np.clip(white + np.clip(hotlight, 0, 1.2) * 0.45, 0, 0.7)
-        shine = np.clip(shine, 0, 1)
-        k = side * (lk + white + shine) + 1e-6
-        # the light starts the column's own red at the frame and pales to a
-        # subtle white as it rises
-        up = np.clip(V / 0.75, 0, 1) ** 1.2
-        tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
-        hot = tone + (255 - tone) * (0.3 + 0.4 * up)[..., None]
-        rgb = (tone * (side * lk)[..., None] + hot * (side * white)[..., None] + 255.0 * (side * shine)[..., None]) / k[..., None]
-        frames.append(_rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1)))
-    return _sheet(frames)
+    for f in range(HF_PILLAR_FRAMES):
+        t = f / HF_PILLAR_FRAMES
+        light = np.zeros_like(U); hot = np.zeros_like(U)
+        for x0, hw, reach, ph, swells in wide:
+            sw = _blip((t - ph) % 1.0, 0.3) if swells else 0.0
+            beam = _beam(U, V, x0, hw, reach * (1 + 0.12 * sw), 0.5)
+            light = light + beam * 0.3
+            hot = hot + beam * sw * 0.35
+        for x0, hw, k_, ph, b, reach0, sharp in broad:
+            on = _loop(t, k_, ph) ** sharp
+            light = light + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * (0.2 + 0.8 * on)
+        for x0, hw, k_, ph, b, reach0, sharp in short:
+            on = _loop(t, k_, ph) ** sharp
+            hot = hot + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * on
+        frames.append(_column_light(st, U, V, np.clip(light, 0, 1.0) * 0.4, np.clip(hot, 0, 1.2) * 0.4, side))
+    return _sheet(frames, fps=HF_PILLAR_FPS)
+
+def hexlive_shine(style):
+    """The column's white light, added over its beams on a 7 s loop (so
+    with the beams' 4 s the whole repeats only every 28 s): thin shining
+    white beams, a bright core in a soft glow, each coming and going on its
+    own — lit for a while, then gone — so some are always up and which
+    ones keeps changing; and soft, wide washes of pale white welling up
+    just above the frame and dying away over most of a second at uneven
+    moments and places (measured: about five in eight seconds)."""
+    import numpy as np
+    st = HEXFRAME[style]; rnd = random.Random(st['seed'] + 1)
+    U, V, ax, side = _column_grid()
+    thin = [(_centre(rnd), rnd.uniform(0.008, 0.018), rnd.choice((1, 1, 2)), rnd.uniform(0, 1),
+             rnd.uniform(0.25, 0.55), rnd.uniform(0.6, 1.0), rnd.uniform(0.45, 0.9)) for _ in range(10)]
+    washes = []
+    t0 = rnd.uniform(0, 1)
+    for _ in range(4):                                                # about five in eight seconds
+        washes.append((rnd.uniform(0.3, 0.7), t0 % 1.0, rnd.uniform(0.1, 0.16), rnd.uniform(0.16, 0.24)))
+        t0 += rnd.uniform(0.18, 0.32)
+    frames = []
+    for f in range(HF_SHINE_FRAMES):
+        t = f / HF_SHINE_FRAMES
+        shine = np.zeros_like(U); wash = np.zeros_like(U)
+        for x0, hw, k_, ph, dur, b, reach in thin:
+            on = _blip((t * k_ + ph) % 1.0, dur, 0.2)
+            if on <= 0: continue
+            core = _beam(U, V, x0, hw, reach * (0.7 + 0.3 * on), 0.4)
+            glow = np.exp(-((U - x0) / (hw * 4)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.35
+            shine = shine + (core + glow) * b * on
+        for x0, ph, dur, wd in washes:
+            p = (t - ph) % 1.0
+            k = _blip(p, dur)
+            if k <= 0: continue
+            wash = wash + 0.5 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * p / dur)) ** 2)
+        a = side * np.clip(shine + wash, 0, 1)
+        rgb = np.full(U.shape + (3,), 255.0)
+        c = np.array(hexrgb(st['pillar_bar']), dtype=float)
+        rgb = rgb + (c - rgb) * np.clip(wash / (shine + wash + 1e-6), 0, 1)[..., None] * 0.5   # the washes faintly tinted
+        frames.append(_rgba_from(rgb, a * np.clip(V / 0.02, 0, 1)))
+    return _sheet(frames, cols=10, fps=HF_SHINE_FPS)
 
 def hexlive_band(style):
     """What's in the band's window, alive (drawn added over its dark
@@ -2204,7 +2226,7 @@ def manifest(st):
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('', hexframe_body), ('-column', hexframe_column))},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
-           for part, f in (('pillar', hexlive_pillar), ('band', hexlive_band), ('aura', hexlive_aura))},
+           for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
         # landing page
         'land-logo': lambda: copy(f'{st}/logo.webp'),
         # carousel backgrounds: abstract, one per slide's purpose

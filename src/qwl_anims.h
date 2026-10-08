@@ -22,9 +22,11 @@ static const qwl_anim_def_t qwl_anim_defs[] = {
 	{ "hexlive-molten-aura", 48, 8, 12.000f, 0 },
 	{ "hexlive-molten-band", 48, 8, 12.000f, 0 },
 	{ "hexlive-molten-pillar", 48, 8, 12.000f, 0 },
+	{ "hexlive-molten-shine", 70, 10, 10.000f, 0 },
 	{ "hexlive-overload-aura", 48, 8, 12.000f, 0 },
 	{ "hexlive-overload-band", 48, 8, 12.000f, 0 },
 	{ "hexlive-overload-pillar", 48, 8, 12.000f, 0 },
+	{ "hexlive-overload-shine", 70, 10, 10.000f, 0 },
 	{ NULL, 0, 0, 0, 0 }
 };
 
