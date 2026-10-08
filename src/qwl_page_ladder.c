@@ -25,6 +25,7 @@ static char   lrow_names[24][40];       // who the row regions point at
 // The continents a ladder is kept on (the API's), as the dropdown names them.
 static const char *const ladder_region_ids[] = { "eu", "na", "oce", "sa" };
 static const char *const ladder_regions[] = { "EUROPE", "NORTH AMERICA", "OCEANIA", "SOUTH AMERICA" };
+#define FX_LADDER_HEX QWL_HITS_LADDER   // FX emitter ids (qwl_fx.h) have their own space: two per row from here
 #define LADDER_REGIONS 4
 
 static void Ladder_Restart(void)
@@ -167,7 +168,12 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	}
 
 	UI_TextBox(Rect(c.rank, row.y, LR_RANK_W(big), row.h), THead(big ? 36 : 24, big ? place : COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", rank));
-	if (big) {   // their profile card: the cover, the framed portrait
+	if (me && qwl_hexframe.integer) {   // qwl_hexframe 1 (dev, this machine only): yours in the Overload hex frame
+		float hs = big ? LR_CARD_H * 0.92f : av * 1.5f;
+		Draw_HexFrame(Rect(c.avatar + (big ? LR_CARD_H * 0.75f : av) / 2 - hs / 2, cy - hs / 2, hs, hs), HFRAME_OVERLOAD, p->avatar, "hooded",
+		              FX_LADDER_HEX + (id - HIT_LROW0) * 2);
+	}
+	else if (big) {   // their profile card: the cover, the framed portrait
 		qwl_card_t card;
 		card.name = ""; card.avatar = p->avatar; card.cover = p->cover; card.frame = p->frame; card.online = false;
 		UI_ProfileCard(Rect(c.avatar, cy - LR_CARD_H / 2, LR_CARD_H * 0.75f, LR_CARD_H), &card);
