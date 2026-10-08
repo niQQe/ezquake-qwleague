@@ -1610,7 +1610,7 @@ HF_BAND_FRAMES, HF_BAND_FPS = 60, 10.0         # 6 s: off the column's 4 s and 7
 def hexlive_band(style):
     """What's in the band's window, alive (drawn added over its dark
     ground), in motion all the time: small shards of glass laid all the way
-    round, faint, edges glowing, each fading in and out on its own beat —
+    over the whole window, faint, edges glowing, each fading in and out on its own beat —
     their beats spread so at every moment some are rising and some falling;
     and short sequences of bright ones — chains of shards lighting one
     after the next, each fading as the next flares, light darting a short
@@ -1643,27 +1643,35 @@ def hexlive_band(style):
     def on_ring(th, r):
         return math.cos(th) * r * HF_A, math.sin(th) * r * HF_A
 
+    # the faint ones scattered over the whole window, evenly (a point kept
+    # only if it's clear of the others), not along a ring
+    win = g['band']
+    ys, xs = np.nonzero(win > 0.5)
+    order = list(range(len(xs))); rnd.shuffle(order)
+    picked = []
+    for o in order:
+        px_, py_ = (xs[o] + 0.5) / S - 0.5, (ys[o] + 0.5) / S - 0.5
+        if all((px_ - qx) ** 2 + (py_ - qy) ** 2 > 0.03 ** 2 for qx, qy in picked):
+            picked.append((px_, py_))
+        if len(picked) >= 130: break
     subtle = []
-    n = 90
-    for i in range(n):                                                # evenly spread round the band, jittered
-        th = (i + rnd.uniform(-0.45, 0.45)) / n * 2 * math.pi
-        # beats spread evenly over the loop (shuffled round the band)
-        subtle.append(shard(*on_ring(th, rnd.uniform(0.8, 0.97)), rnd.uniform(0.02, 0.05), True)
+    n = len(picked)
+    for i, (px_, py_) in enumerate(picked):
+        subtle.append(shard(px_, py_, rnd.uniform(0.025, 0.055), True)
                       + (((i * 7) % n) / n + rnd.uniform(-0.02, 0.02), rnd.choice((1, 1, 2)), rnd.uniform(0.45, 0.85)))
     chains = []
     n = 28
     for i in range(n):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
-        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.02, 0.03)
+        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.03, 0.045)
         start = ((i * 11) % n) / n; gap = rnd.uniform(0.02, 0.035)   # starts spread over the loop
         links = []
-        for j in range(rnd.randint(4, 6)):
+        for j in range(rnd.randint(3, 5)):
             ang += rnd.uniform(-0.5, 0.5)
-            links.append(shard(x, y, rnd.uniform(0.018, 0.035)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
+            links.append(shard(x, y, rnd.uniform(0.03, 0.055)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
         chains.append((links, rnd.choice((1, 2))))
-    win = g['band']
     frames = []
     for f in range(HF_BAND_FRAMES):
         t = f / HF_BAND_FRAMES
