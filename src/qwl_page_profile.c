@@ -1229,7 +1229,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 	{
 		const qwl_pmode_t *pm = &P->modes[prof_mode];
 		int ti = TierByElo(pm->elo), g = games[prof_mode], n = 0, k;
-		qwl_rect_t box = Rect(mx, top, mw, WP(206));
+		qwl_rect_t box = Rect(mx, top, mw, WP(232));
 		float y;
 		*mode_box = Rect(mx + mw - WP(240), y0, WP(240), OV_DROP);
 		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
@@ -1240,8 +1240,8 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 		}
 		PopAlpha(old);
 		{   // three tiles, Overwatch's: its picture, the figure big, a rule, what it is, a line under
-			qwl_text_t v = THead(WP(32), COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2), sub = TS(F_BODY, WP(11), 0.02f, COL_FG_DIM);
-			float tg = WP(10), tw = (mw - 2 * tg) / 3, ih = WP(60);
+			qwl_text_t v = THead(WP(38), COL_WHITE), l = TLabel(WP(10.5f), COL_FG_2), sub = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
+			float tg = WP(10), tw = (mw - 2 * tg) / 3, ih = WP(66);
 			int wr = g ? (int)(100.0f * pm->wins / g + 0.5f) : 0;
 			char fig[3][24], lab[3][24], det[3][32];
 			l.track = 0.25f;
@@ -1255,28 +1255,36 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			strlcpy(lab[2], "WIN RATE", sizeof(lab[2]));
 			strlcpy(det[2], g ? va("%d wins  -  %d losses", pm->wins, pm->losses) : "", sizeof(det[2]));
 			for (i = 0; i < 3; i++) {
-				qwl_rect_t t;
-				float ic, ry;
+				// two parts, Overwatch's: a stage for its emblem (the emblem's colour, a light from below,
+				// the hexes faint, a glow behind it) and a bar of that colour; under it, the figure big,
+				// what it is, a line
+				qwl_rect_t t, st;
+				color_t sc = i == 0 ? QWL_RGB(tiers[ti].hex, 255) : i == 1 ? COL_ACCENT : COL_ACCENT_HOT;
+				float ic, fy;
 				e = ModeIn(1 + i, 0.06f, 0.6f); old = PushAlpha(e);
 				t = Rect(mx + i * (tw + tg) + WP(16) * (1 - e), box.y, tw, box.h);
+				st = Rect(t.x, t.y, t.w, WP(104));
 				UI_Card(t, COL_ROW);
-				ic = t.y + WP(20) + ih / 2;
+				UI_Card(st, COL_BAND);
+				UI_Fill(Rect(st.x, st.y + st.h - 2 * QWL_RADIUS_SOFT, st.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
+				UI_ClipBegin(st);
+				UI_PicTint(Rect(st.x - st.w * 0.2f, st.y, WP(900) * st.h / WP(150), st.h), "banner-hex", sc, 0.12f);
+				UI_ClipEnd();
+				UI_PicTint(Rect(st.x, st.y + st.h * 0.2f, st.w, st.h * 0.8f), "vwash", sc, 0.3f);
+				ic = st.y + st.h / 2;
+				UI_PicTint(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 2.4f, ih * 2.0f), "glow-white", sc, 0.22f);
+				UI_Fill(Rect(st.x, st.y + st.h, st.w, WP(2)), sc);
 				if (i == 0) {   // the tier's sigil, living
 					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
-				else if (i == 1) {   // QWLR's emblem, a light of the rating's colour behind it
-					qwl_rect_t em = RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.05f, ih * 1.05f);
-					if (pm->qwlr >= 0) UI_PicTint(RInset(em, -em.w * 0.5f), "glow-white", QwlrColor(pm->qwlr), 0.2f);
-					UI_Pic(em, "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);
-				}
-				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
+				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem
+				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.1f, ih * 1.1f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
 				v.color = i == 1 ? (pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT) : COL_WHITE;
-				UI_TextBox(Rect(t.x, t.y + WP(20) + ih + WP(14), t.w, 0), v, HA_CENTER, VA_TOP, fig[i]);
-				ry = t.y + WP(20) + ih + WP(14) + UI_CapHeight(v) + WP(16);
-				UI_Fill(Rect(t.x + WP(18), ry, t.w - WP(36), 1), COL_RULE);
-				UI_TextBox(Rect(t.x, ry + WP(12), t.w, 0), l, HA_CENTER, VA_TOP, lab[i]);
-				UI_TextBox(Rect(t.x, ry + WP(12) + UI_CapHeight(l) + WP(9), t.w, 0), sub, HA_CENTER, VA_TOP, det[i]);
+				fy = st.y + st.h + WP(2) + (t.y + t.h - (st.y + st.h + WP(2)) - (UI_CapHeight(v) + WP(14) + UI_CapHeight(l) + WP(10) + UI_CapHeight(sub))) / 2;
+				UI_TextBox(Rect(t.x, fy, t.w, 0), v, HA_CENTER, VA_TOP, fig[i]);
+				UI_TextBox(Rect(t.x, fy + UI_CapHeight(v) + WP(14), t.w, 0), l, HA_CENTER, VA_TOP, lab[i]);
+				UI_TextBox(Rect(t.x, fy + UI_CapHeight(v) + WP(14) + UI_CapHeight(l) + WP(10), t.w, 0), sub, HA_CENTER, VA_TOP, det[i]);
 				PopAlpha(old);
 			}
 		}

@@ -276,9 +276,11 @@ def keyed_icon(path, size=256, key=(255, 0, 255)):
     with np.errstate(divide='ignore', invalid='ignore'):
         rgb = (a_ - (1 - alpha[..., None]) * k) / alpha[..., None]
     rgb = np.clip(np.nan_to_num(rgb), 0, 255)
+    alpha[alpha < 0.12] = 0                      # the key's faint grain: gone, not a haze the crop would keep
     out = Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8), 'RGBA')
-    bb = out.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
-    out = out.crop(bb)
+    bb = out.getchannel('A').point(lambda v: 255 if v > 128 else 0).getbbox()   # the icon's body: centred on that
+    pad = int(max(bb[2] - bb[0], bb[3] - bb[1]) * 0.03)
+    out = out.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(out.width, bb[2] + pad), min(out.height, bb[3] + pad)))
     side = max(out.size)
     sq = Image.new('RGBA', (side, side))
     sq.paste(out, ((side - out.width) // 2, (side - out.height) // 2))
