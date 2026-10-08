@@ -900,42 +900,47 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 
 // The phases as a lit track: REGISTRATION — GROUP STAGE — PLAYOFFS — CHAMPION,
 // filled to where the event is, the current node pulsing.
+// The event's phases as stepped plates, edge to edge (Overwatch's season
+// tracks): what's done marked done, the phase now lit with its progress
+// filling it, what's to come dimmed; each with its number, name and a line
+// of what it holds.
 static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
 {
 	static const char *names[4] = { "REGISTRATION", "GROUP STAGE", "PLAYOFFS", "CHAMPION" };
-	int i, cur, played = 0, total = 0, po = 0;
+	int i, cur, played = 0, total = 0, po = 0, po_done = 0;
 	qbool done = !strcmp(D->t.status, "completed"), signup = !strcmp(D->t.status, "signup");
-	float fill, x;
+	float gap = WP(6), pw = (r.w - 3 * gap) / 4;
 	for (i = 0; i < F->count; i++) {
-		if (!strcmp(F->items[i].stage, "group")) { total++; played += !strcmp(F->items[i].status, "finished"); }
-		else po++;
+		qbool fin = !strcmp(F->items[i].status, "finished");
+		if (!strcmp(F->items[i].stage, "group")) { total++; played += fin; }
+		else { po++; po_done += fin; }
 	}
-	cur = done ? 3 : signup ? 0 : po ? 2 : 1;
-	fill = done ? 1.0f : (cur + (cur == 1 && total ? played / (float)total : 0.0f) * 1.0f) / 3.0f;
-	UI_Fill(Rect(r.x, r.y + r.h / 2 - 1, r.w, 2), COL_RULE_STRONG);
-	UI_Fill(Rect(r.x, r.y + r.h / 2 - 1, r.w * fill, 2), COL_ACCENT);
-	UI_PicTint(Rect(r.x + r.w * fill - WP(60), r.y + r.h / 2 - WP(12), WP(120), WP(24)), "glow-white", COL_ACCENT, 0.4f);
+	cur = done ? 4 : signup ? 0 : po ? 2 : 1;
 	for (i = 0; i < 4; i++) {
+		qwl_rect_t p = Rect(r.x + i * (pw + gap), r.y, pw, r.h);
 		qbool past = i < cur, now = i == cur;
-		qwl_text_t l = TLabel(WP(8), now ? COL_WHITE : past ? COL_FG_2 : COL_FG_FAINT);
-		float cy = r.y + r.h / 2;
-		x = r.x + r.w * i / 3.0f;
-		l.track = 0.3f;
-		if (now) {
-			UI_Circle(x, cy, WP(15) + WP(3) * (float)sin(curtime * 3), QWL_RGB(QWL_HEX_ACCENT, 70));
-			UI_Circle(x, cy, WP(10), COL_ACCENT);
-			UI_Circle(x, cy, WP(4), COL_WHITE);
+		qwl_text_t n = TLabel(WP(10), now ? COL_ACCENT_HOT : COL_FG_FAINT), t = THead(WP(22), now ? COL_WHITE : past ? COL_FG_2 : COL_FG_DIM);
+		qwl_text_t sub = TBody(WP(13), now ? COL_FG_2 : COL_FG_DIM);
+		const char *say;
+		float fill = 0;
+		n.track = 0.3f;
+		if (i == 0) say = past ? "Closed" : D->t.signup_closes_at > 0 ? va("Closes %s", FmtDate(D->t.signup_closes_at, "%b %d")) : "Open";
+		else if (i == 1) { say = total ? va("%d of %d played", played, total) : "Draw pending"; fill = total ? played / (float)total : 0; }
+		else if (i == 2) { say = po ? va("%d of %d played", po_done, po) : "After the groups"; fill = po ? po_done / (float)po : 0; }
+		else say = done ? "Crowned" : D->t.ends_at > 0 ? FmtDate(D->t.ends_at, "%b %d") : "TBD";
+
+		UI_Card(p, now ? COL_ROW_HOT : COL_ROW);
+		if (now) {   // lit: its progress filling it, an accent foot
+			if (fill > 0) UI_Card(Rect(p.x, p.y, max(WP(8), p.w * fill), p.h), QWL_RGB(QWL_HEX_ACCENT, 46));
+			UI_Fill(Rect(p.x, p.y + p.h - WP(3), p.w, WP(3)), COL_ACCENT);
+			UI_PicTint(Rect(p.x, p.y + p.h - WP(36), p.w, WP(70)), "glow-white", COL_ACCENT, 0.25f);
 		}
-		else if (past) {
-			UI_Circle(x, cy, WP(12), COL_ACCENT);
-			UI_PicTint(Rect(x - WP(8), cy - WP(8), WP(16), WP(16)), "icon-check", COL_WHITE, 1.0f);
-		}
-		else {
-			UI_Circle(x, cy, WP(9), COL_SURFACE_3);
-			UI_Circle(x, cy, WP(5), COL_BG);
-		}
-		UI_TextBox(Rect(i == 0 ? x - WP(12) : x - WP(80), r.y + r.h / 2 + WP(22), i == 3 ? WP(92) : WP(160), 0), l, i == 0 ? HA_LEFT : i == 3 ? HA_RIGHT : HA_CENTER, VA_TOP, names[i]);
-		if (now && i == 1 && total) UI_TextBox(Rect(x - WP(80), r.y + r.h / 2 + WP(38), WP(160), 0), TBody(WP(10.5f), COL_FG_DIM), HA_CENTER, VA_TOP, va("%d of %d played", played, total));
+		else if (past) UI_Fill(Rect(p.x, p.y + p.h - WP(3), p.w, WP(3)), QWL_RGB(QWL_HEX_ACCENT, 130));
+		UI_TextAt(p.x + WP(18), p.y + WP(14), n, va("%02d", i + 1));
+		if (past) UI_PicTint(Rect(p.x + p.w - WP(36), p.y + WP(12), WP(22), WP(22)), "icon-check", COL_ACCENT, 1.0f);
+		else if (now) UI_Circle(p.x + p.w - WP(25), p.y + WP(23), WP(5) + WP(1.5f) * (float)sin(curtime * 4), COL_ACCENT_HOT);
+		UI_TextAt(p.x + WP(18), p.y + WP(34), t, names[i]);
+		UI_TextAt(p.x + WP(18), p.y + WP(66), sub, say);
 	}
 }
 
@@ -1005,7 +1010,7 @@ static float Draw_TourDetail(float x0, float y, float w, float dt)
 			// head folds over it (cut at the head's foot), gone in the fold's first half
 			float o2 = PushAlpha(e * EaseOutCubic((hk - 0.5f) * 2));
 			UI_ClipBegin(Rect(-qwl_ui.ox, top, CW, h));
-			Draw_TPhaseTrack(Rect(x0 + WP(70), top + WP(430) - WP(96), w - WP(140), WP(20)), &D, &F);
+			Draw_TPhaseTrack(Rect(x0, top + WP(430) - WP(106), w, WP(96)), &D, &F);
 			UI_ClipEnd();
 			PopAlpha(o2);
 		}
