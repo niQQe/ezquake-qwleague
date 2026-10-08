@@ -22,7 +22,6 @@ static qwl_rect_t rx_anchor;
 
 static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
 
-#define CARD_GROW 0.03f   // a clip card under the pointer: this much bigger (the dropdown's way)
 
 // The map's art for a clip; round = every corner rounded (else the top two).
 static const char *ClipThumb(const char *map, qbool round)
@@ -102,7 +101,7 @@ static void Draw_ReactBar(float x, float y, float maxw, const qwl_clip_t *c, int
 		UI_PicTint(Rect(b.x + WP(7), y + (h - WP(15)) / 2, WP(15), WP(15)), "icon-smile", hot ? COL_ACCENT_HOT : COL_FG_DIM, 1.0f);
 		UI_PicTint(Rect(b.x + WP(23), y + h / 2 - WP(5), WP(10), WP(10)), "icon-plus", hot ? COL_ACCENT_HOT : COL_FG_DIM, 1.0f);
 		UI_Region(id, b);
-		if (open) rx_anchor = ROffset(b, qwl_ui.ox, qwl_ui.oy);
+		if (open) rx_anchor = UI_ToBase(b);
 	}
 }
 
@@ -143,11 +142,10 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	qwl_rect_t art;
 	if (slot >= CLIP_HITS) { PopAlpha(old); return; }
 	clip_hit[slot] = *c;
-	k = UI_HoverKQuick(HIT_CLIP0 + slot);   // under the pointer it grows a little, quickly, as a dropdown does
+	k = UI_HoverKQuick(HIT_CLIP0 + slot);
 	r = ROffset(r, 0, WP(12) * (1 - e));
-	r = RCentered(r, r.w * (1 + CARD_GROW * k), r.h * (1 + CARD_GROW * k));
-	th = r.w * 9 / 16;
 	art = Rect(r.x, r.y, r.w, th);
+	UI_GrowBeginK(r, k);   // under the pointer all of it grows a little
 
 	// a flat card, its corners soft; the map's shot fills its top to the corners (rounded with them,
 	// square where it meets the text below)
@@ -197,6 +195,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 			UI_TextAt(r.x + r.w - WP(58), r.y + r.h - WP(27) - UI_CapHeight(pt) / 2 + WP(1), pt, "PRIVATE");
 		}
 	}
+	UI_GrowEnd();
 	PopAlpha(old);
 }
 
@@ -283,9 +282,9 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	float k, old = PushAlpha(e), aw;
 	qwl_rect_t art;
 	clip_hit[0] = *c;
-	k = UI_EaseKQuick(HIT_CLPLAY, hot);   // hot under either of its regions: it grows a little, quickly, as the cards do
+	k = UI_EaseKQuick(HIT_CLPLAY, hot);
 	r = ROffset(r, 0, WP(14) * (1 - e));
-	r = RCentered(r, r.w * (1 + CARD_GROW * k), r.h * (1 + CARD_GROW * k));
+	UI_GrowBeginK(r, k);   // hot under either of its regions: all of it grows a little
 	aw = (r.h - WP(28)) * 16 / 9;
 	art = Rect(r.x + WP(14), r.y + WP(14), aw, r.h - WP(28));
 	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
@@ -333,6 +332,7 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 			UI_Button(HIT_CLPLAY, b, BTN_PRIMARY, busy ? "LOADING..." : "WATCH REPLAY", 0);
 		}
 	}
+	UI_GrowEnd();
 	PopAlpha(old);
 }
 

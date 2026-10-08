@@ -169,9 +169,10 @@ static void Draw_ModeTile(int slot, int mi, qwl_rect_t r, float dt)
 
 	mode_anim[mi] = UI_Ease(mode_anim[mi], sel ? 1.0f : 0.0f, dt, 12.0f);
 	hover_anim[mi] = UI_Ease(hover_anim[mi], (hot && !sel) ? 1.0f : 0.0f, dt, 14.0f);
-	lift = 3.0f * mode_anim[mi] + 2.0f * hover_anim[mi];
-	UI_Region(HIT_MODE0 + slot, r);   // hit area doesn't move with the lift
+	lift = 3.0f * mode_anim[mi];   // the one picked stands up; the one under the pointer grows a little
+	UI_Region(HIT_MODE0 + slot, r);   // hit area doesn't move with either
 	r = ROffset(r, 0, -lift);
+	UI_GrowBegin(HIT_MODE0 + slot, r);   // under the pointer all of it grows a little
 
 	if (mode_anim[mi] > 0.01f) {
 		UI_Pic(Rect(r.x - r.w * 0.1f, r.y + r.h - 8, r.w * 1.2f, 22), "glow-line", 0.8f * mode_anim[mi]);
@@ -198,6 +199,7 @@ static void Draw_ModeTile(int slot, int mi, qwl_rect_t r, float dt)
 	}
 	UI_TextAt(r.x + 10, r.y + r.h - 31, label, m->label);
 	UI_TextFit(r.x + 10, r.y + r.h - 12, TBody(9, COL_FG_DIM), r.w - 20, m->desc);
+	UI_GrowEnd();
 }
 
 static void Draw_TbaTile(qwl_rect_t r)

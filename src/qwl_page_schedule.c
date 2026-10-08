@@ -310,6 +310,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		float k = UI_HoverK(HIT_SC_DAY0 + i);
+		UI_GrowBegin(HIT_SC_DAY0 + i, t);   // under the pointer all of it grows a little
 		UI_Drop(t, WP(12), 0.5f);
 		UI_NineSlice(t, WP(10), "rr-surface-2", 1.0f);
 		UI_NineSlice(t, WP(10), "rr-surface-row-hot", 0.7f * k);
@@ -317,6 +318,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 		UI_NineSlice(t, WP(10), "rim-border", 0.7f);
 		if (gold[i]) UI_Fill(Rect(t.x + WP(16), t.y + t.h - 2, t.w - WP(32), 2), QWL_RGB(QWL_HEX_WARN, 200));
 		UI_Region(HIT_SC_DAY0 + i, t);
+		UI_GrowEnd();
 	}
 	// the day picked: an accent tile standing out above and below the row, gliding to the next one picked
 	g = Rect(sc_day_glide.x - WP(4), bar.y - WP(8), sc_day_glide.w + WP(8), bar.h + WP(16));
@@ -333,6 +335,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 		qwl_text_t dn = THead(WP(38), sel || hot ? COL_WHITE : n[i] ? COL_FG : COL_FG_FAINT);
 		qwl_text_t ct = TLabel(WP(9), sel ? COL_WHITE : live[i] ? UI_LivePulse() : gold[i] ? COL_GOLD : COL_FG_DIM);
 		char wd[8], dd[8];
+		UI_GrowBegin(HIT_SC_DAY0 + i, t);   // ...its words with it
 		strftime(wd, sizeof(wd), "%a", localtime(&d));
 		strftime(dd, sizeof(dd), "%d", localtime(&d));
 		lb.track = 0.32f; dn.track = 0.02f; ct.track = 0.28f;
@@ -341,6 +344,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 		UI_TextBox(Rect(t.x, t.y + WP(28), t.w, 0), dn, HA_CENTER, VA_TOP, va(i == SC_DAYS - 1 ? "%d+" : "%d", atoi(dd)));
 		UI_TextBox(Rect(t.x, t.y + t.h - WP(19), t.w, 0), ct, HA_CENTER, VA_TOP,
 		           !n[i] ? "-" : live[i] ? "LIVE NOW" : n[i] == 1 ? "1 GAME" : va("%d GAMES", n[i]));
+		UI_GrowEnd();
 	}
 }
 
@@ -382,6 +386,7 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid), cx = r.x + SC_STRIP_W + (r.w - SC_STRIP_W - SC_CELL_W) / 2, cy = r.y + r.h / 2;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 4), o = PushAlpha(played ? 0.6f : 1.0f);
 	qwl_rect_t cell = Rect(r.x + r.w - SC_CELL_W, r.y, SC_CELL_W, r.h);
+	UI_GrowBeginK(r, UI_EaseKQuick(UI_GROW_KEY(id), UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid));   // under the pointer all of it grows a little
 	sc_row_qtv[slot][0] = sc_row_twitch[slot][0] = '\0';
 	UI_Region(id, r);
 
@@ -467,6 +472,7 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 		}
 	}
 	PopAlpha(o);
+	UI_GrowEnd();
 }
 
 // ---------------------------------------------------------------------------

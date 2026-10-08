@@ -414,6 +414,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid), tx = r.x + WP(76), y = r.y + WP(16);
 	qwl_text_t tt = TS(F_DISPLAY, WP(15.5f), 0.01f, fresh ? COL_WHITE : COL_FG), mt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *body = Nt_Body(n);
+	UI_GrowBeginK(r, UI_EaseKQuick(UI_GROW_KEY(id), UI_Hover() == id || UI_Hover() == xid));   // under the pointer all of it grows a little
 	mt.track = 0.25f;
 	nt_row[slot] = *n;
 	UI_Region(id, r);
@@ -429,6 +430,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 	UI_TextFit(tx, y + WP(4), mt, NT_TEXT_W, Nt_Meta(n));
 	if (Nt_HasButton(n)) Nt_Button(tx, y + WP(26), n, k, true);
 	Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * a);
+	UI_GrowEnd();
 }
 
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)

@@ -149,6 +149,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	int ti = TierByElo(p->elo);
 	float cy = row.y + row.h / 2, av = 42;
 	color_t place = RankColor(rank, COL_ACCENT);
+	UI_GrowBegin(id, row);   // under the pointer all of it grows a little
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
 
 	// the row, lifted off the ground: flat, its corners soft, no edge (yours outlined in the
@@ -203,6 +204,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 		           p->has_delta && p->delta ? FmtDelta(p->delta) : "POINTS");
 	}
 	UI_Region(id, row);
+	UI_GrowEnd();
 }
 
 // Placeholder row while the ladder loads: a sheen passes along it.

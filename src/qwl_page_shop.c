@@ -70,7 +70,7 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 
 	shop_hover_k[ci] = UI_Ease(shop_hover_k[ci], hot || sel ? 1.0f : 0.0f, dt, 14.0f);
 	k = shop_hover_k[ci];
-	r.y -= 4 * k;                                                        // lift
+	UI_GrowBeginK(r, slot >= 0 ? UI_HoverKQuick(HIT_SHITEM0 + slot) : 0);   // under the pointer all of it grows a little
 	art = Rect(r.x, r.y, r.w, r.h - info);
 	strip = Rect(r.x, r.y + r.h - info, r.w, info);
 
@@ -118,6 +118,7 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 	}
 	if (k > 0.01f) UI_NineSlice(r, 10, va("rim-r-%s", rn), (sel ? 0.95f : 0.6f) * k);
 	if (slot >= 0) UI_Region(HIT_SHITEM0 + slot, r);
+	UI_GrowEnd();
 }
 
 // A section of the grid: a title, then tiles for every catalog item that

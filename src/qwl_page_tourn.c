@@ -282,7 +282,8 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 	float k = UI_HoverK(id), old = PushAlpha(e);
 	color_t hue = TourHue(T->slug, 255);
 	char l1[64], l2[64], num[8];
-	r = ROffset(r, 0, WP(16) * (1 - e) - WP(6) * k);
+	r = ROffset(r, 0, WP(16) * (1 - e));
+	UI_GrowBegin(id, r);   // under the pointer all of it grows a little
 	strlcpy(tour_card_slug[slot], T->slug, sizeof(tour_card_slug[0]));
 	TourLockup(T->name, l1, l2, num, sizeof(l1));
 	UI_PicTint(Rect(r.x - r.w * 0.3f, r.y - r.h * 0.2f, r.w * 1.6f, r.h * 1.4f), "glow-white", hue, 0.05f + 0.14f * k);
@@ -307,6 +308,7 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 		UI_PicTint(Rect(r.x + r.w - WP(34) + WP(6) * k, y + WP(112), WP(14), WP(14)), "icon-chevron", k > 0.5f ? hue : COL_FG_DIM, 1.0f);
 	}
 	PopAlpha(old);
+	UI_GrowEnd();
 }
 
 // The match to watch: the featured event's live fixture, else its next one —
@@ -702,6 +704,7 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 	qwl_text_t nm = THead(WP(14), COL_WHITE), st = TLabel(WP(7.5f), live ? COL_WIN : fin ? COL_FG_DIM : COL_FG_2);
 	const char *n1 = f->t1.name[0] ? UI_Upper(f->t1.name) : "TBD";
 	char n2[48];
+	UI_GrowBeginK(r, f->match_id ? UI_HoverKQuick(hid) : 0);   // one with a report: under the pointer all of it grows a little
 	r = ROffset(r, 0, WP(10) * (1 - e) - WP(3) * k);
 	cy = r.y + WP(64);
 	tour_fix_match[idx % QWL_TFIX_MAX] = f->match_id;
@@ -734,6 +737,7 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 	}
 	else UI_TextBox(Rect(cx - WP(40), cy - WP(20), WP(80), WP(40)), THead(WP(18), COL_ACCENT), HA_CENTER, VA_MIDDLE, "VS");
 	PopAlpha(old);
+	UI_GrowEnd();
 }
 
 static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F)

@@ -69,6 +69,7 @@ static void Draw_CuKind(qwl_rect_t r, int i)
 	int k, owned = 0;
 	qbool sel = i == cu_kind, hot = UI_Hover() == HIT_CUKIND0 + i;
 	qwl_text_t t = THead(WP(17), COL_WHITE), n = TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2);
+	UI_GrowBegin(HIT_CUKIND0 + i, r);   // under the pointer all of it grows a little
 	for (k = 0; k < QWL_CATALOG_COUNT; k++) {
 		if (qwl_catalog[k].kind == cu_kinds[i]) owned += QWL_API_Owns(qwl_catalog[k].id);
 	}
@@ -76,6 +77,7 @@ static void Draw_CuKind(qwl_rect_t r, int i)
 	UI_TextBox(Rect(r.x + WP(18), r.y, r.w, r.h), t, HA_LEFT, VA_MIDDLE, cu_kind_names[i]);
 	UI_TextBox(Rect(r.x, r.y, r.w - WP(18), r.h), n, HA_RIGHT, VA_MIDDLE, va("%d", owned));
 	UI_Region(HIT_CUKIND0 + i, r);
+	UI_GrowEnd();
 }
 
 // A tile: the item on its own ground; worn, a check; picked, the accent round it.
@@ -84,6 +86,7 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 	const qwl_item_t *it = &qwl_catalog[ci];
 	qbool worn = Item_Equipped(it), hot = UI_Hover() == HIT_CUTILE0 + slot;
 	float old = PushAlpha(e);
+	UI_GrowBeginK(r, slot >= 0 ? UI_HoverKQuick(HIT_CUTILE0 + slot) : 0);   // under the pointer all of it grows a little
 	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
 	Draw_ItemArt(it->kind == QWL_KIND_COVER ? r : RInset(r, r.w * 0.06f), it, 1.0f, hot);
 	if (worn) {
@@ -98,6 +101,7 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 		UI_Region(HIT_CUTILE0 + slot, r);
 	}
 	PopAlpha(old);
+	UI_GrowEnd();
 }
 
 // The tab, from (x0, y0), w wide; returns its bottom. Its foot bar (EQUIP)

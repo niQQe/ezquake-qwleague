@@ -246,6 +246,7 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot)
 	float kh = UI_HoverK(id), x, y, mw, gap = WP(8);
 	const char *mode = g->mode;
 	qwl_rect_t side = Rect(r.x + AC_PAD, r.y + AC_PAD, AC_SIDE_W, r.h - 2 * AC_PAD), strip, rail;
+	UI_GrowBegin(id, r);   // under the pointer all of it grows a little
 	strlcpy(ac_qtv[slot], g->qtv, sizeof(ac_qtv[0]));
 	UI_Region(id, r);
 
@@ -307,6 +308,7 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot)
 
 	UI_NineSlice(r, WP(12), "rim-border", 0.8f * (1 - kh));
 	UI_NineSlice(r, WP(12), "rim-accent", 0.6f * kh);
+	UI_GrowEnd();
 }
 
 // ---------------------------------------------------------------------------

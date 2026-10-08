@@ -28,6 +28,12 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 #include "qwl_picload.h"
 #include <ctype.h>
 
+// the scale stack (UI_ScaleBegin)
+#define SCALE_DEPTH 4
+#define WP_GROW 12.0f  // the most a press-able grows across, canvas units: a long row's few pixels
+static struct { float s, ox, oy, k, xs; } scale_stack[SCALE_DEPTH];
+static int scale_n;
+
 extern int menuwidth, menuheight;
 
 qwl_ui_t qwl_ui = { 1, 1280, 720, 0, 0, 0, -1, -1 };
@@ -68,8 +74,10 @@ void UI_BeginFrame(void)
 	R_OrthographicProjection(0, qwl_ui.px_w, qwl_ui.px_h, 0, -99999, 99999);
 	qwl_ui.ch = 720.0f / bound(0.5f, qwl_ui_scale.value, 1.25f);
 	qwl_ui.s = qwl_ui.px_h / qwl_ui.ch;
+	qwl_ui.k = qwl_ui.xs = 1;
 	qwl_ui.cw = qwl_ui.px_w / qwl_ui.s;
 	qwl_ui.ox = qwl_ui.oy = 0;
+	scale_n = 0;   // a scale left open last frame (it shouldn't be) ends with it
 	region_count = 0;
 }
 
@@ -115,9 +123,17 @@ int UI_Hover(void)
 static qbool      hit_on;
 static qwl_rect_t hit_r;   // translated, as regions are
 
+// r as the frame's own canvas has it: the offset, then the scale (a region
+// is matched to the pointer there).
+qwl_rect_t UI_ToBase(qwl_rect_t r)
+{
+	float kx = qwl_ui.k * qwl_ui.xs;
+	return Rect((r.x + qwl_ui.ox) * kx, (r.y + qwl_ui.oy) * qwl_ui.k, r.w * kx, r.h * qwl_ui.k);
+}
+
 void UI_HitBounds(qwl_rect_t r)
 {
-	hit_r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
+	hit_r = UI_ToBase(r);
 	hit_on = true;
 }
 
@@ -129,7 +145,7 @@ void UI_HitBoundsEnd(void)
 static void Region(int id, qwl_rect_t r, qbool backdrop)
 {
 	if (qwl_ui.inert || region_count >= (int)(sizeof(regions) / sizeof(regions[0]))) return;
-	r = ROffset(r, qwl_ui.ox, qwl_ui.oy);
+	r = UI_ToBase(r);
 	if (hit_on) {
 		float x0 = max(r.x, hit_r.x), y0 = max(r.y, hit_r.y);
 		float x1 = min(r.x + r.w, hit_r.x + hit_r.w), y1 = min(r.y + r.h, hit_r.y + hit_r.h);
@@ -218,7 +234,8 @@ qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i)
 // ---------------------------------------------------------------------------
 // primitives
 
-#define SX(v) (((v) + qwl_ui.ox) * qwl_ui.s)
+#define SX(v) (((v) + qwl_ui.ox) * qwl_ui.s * qwl_ui.xs)
+#define SW(v) ((v) * qwl_ui.s * qwl_ui.xs)   // a width, on the screen
 #define SY(v) (((v) + qwl_ui.oy) * qwl_ui.s)
 
 // Software clipping (UI_ClipBegin / UI_ClipEnd), in menu units: every image,
@@ -283,7 +300,7 @@ static qbool Culled(float x, float y, float w, float h)
 // The same for a rect in canvas units.
 static qbool RCulled(qwl_rect_t r)
 {
-	return Culled(SX(r.x), SY(r.y), r.w * qwl_ui.s, r.h * qwl_ui.s);
+	return Culled(SX(r.x), SY(r.y), SW(r.w), r.h * qwl_ui.s);
 }
 
 static void SubPic(float x, float y, mpic_t *p, int sx, int sy, int sw, int sh, float kx, float ky, float alpha)
@@ -354,12 +371,12 @@ static qbool ClipHides(float x, float y)
 
 void UI_Fill(qwl_rect_t r, color_t c)
 {
-	FillPx(SX(r.x), SY(r.y), r.w * qwl_ui.s, r.h * qwl_ui.s, c);
+	FillPx(SX(r.x), SY(r.y), SW(r.w), r.h * qwl_ui.s, c);
 }
 
 void UI_HLine(float x, float y, float w, color_t c)
 {
-	FillPx(SX(x), SY(y), w * qwl_ui.s, max(1.0f, qwl_ui.s), c);
+	FillPx(SX(x), SY(y), SW(w), max(1.0f, qwl_ui.s), c);
 }
 
 void UI_VLine(float x, float y, float h, color_t c)
@@ -566,7 +583,7 @@ qbool UI_Stream(qwl_rect_t r, const char *name, float alpha)
 	if (RCulled(r)) return true;   // off screen: not decoded (its stream closes when idle)
 	p = QWL_Stream_Frame(name);
 	if (!p) return false;
-	SubPic(SX(r.x), SY(r.y), p, 0, 0, p->width, p->height, r.w * qwl_ui.s / p->width, r.h * qwl_ui.s / p->height, alpha);
+	SubPic(SX(r.x), SY(r.y), p, 0, 0, p->width, p->height, SW(r.w) / p->width, r.h * qwl_ui.s / p->height, alpha);
 	return true;
 }
 
@@ -606,7 +623,7 @@ void UI_Pic(qwl_rect_t r, const char *name, float alpha)
 	p = PicFor(name);
 	if (p) {
 		SubPic(SX(r.x), SY(r.y), p, 0, 0, p->width, p->height,
-		                   r.w * qwl_ui.s / p->width, r.h * qwl_ui.s / p->height, alpha);
+		                   SW(r.w) / p->width, r.h * qwl_ui.s / p->height, alpha);
 	}
 }
 
@@ -637,7 +654,7 @@ void UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, 
 	ch = p->height / rows;
 	frame = ((frame % frames) + frames) % frames;
 	SubPic(SX(r.x), SY(r.y), p, (frame % cols) * cw, (frame / cols) * ch, cw, ch,
-	                   r.w * qwl_ui.s / cw, r.h * qwl_ui.s / ch, alpha);
+	                   SW(r.w) / cw, r.h * qwl_ui.s / ch, alpha);
 }
 
 // Frame f of an animation, on whichever of its sheets holds it (anim_pages
@@ -722,34 +739,36 @@ void UI_NineSlice(qwl_rect_t rc, float r, const char *name, float alpha)
 {
 	mpic_t *p;
 	int cs, mid;
-	float s = qwl_ui.s, x, y, w = rc.w, h = rc.h, cx, mw, mh;
+	// on the screen: its corners keep their shape (the scale down, s), its run across takes any stretch (sx)
+	float s = qwl_ui.s, sx = qwl_ui.s * qwl_ui.xs, x, y, w = rc.w, h = rc.h, cx, mw, mh, cr;
 	if (RCulled(rc)) return;
 	p = PicFor(name);
 	if (!p) {
 		return;
 	}
-	x = rc.x + qwl_ui.ox;
-	y = rc.y + qwl_ui.oy;
+	x = SX(rc.x);
+	y = SY(rc.y);
 	cs = p->width / 3;
 	mid = p->width - 2 * cs;
 	r = min(r, min(w, h) / 2);
-	mw = w - 2 * r;
-	mh = h - 2 * r;
-	cx = r * s / cs;
-	SubPic(x * s, y * s, p, 0, 0, cs, cs, cx, cx, alpha);
-	SubPic((x + w - r) * s, y * s, p, cs + mid, 0, cs, cs, cx, cx, alpha);
-	SubPic(x * s, (y + h - r) * s, p, 0, cs + mid, cs, cs, cx, cx, alpha);
-	SubPic((x + w - r) * s, (y + h - r) * s, p, cs + mid, cs + mid, cs, cs, cx, cx, alpha);
+	cr = r * s;                       // a corner, on the screen
+	mw = w * sx - 2 * cr;
+	mh = h * s - 2 * cr;
+	cx = cr / cs;
+	SubPic(x, y, p, 0, 0, cs, cs, cx, cx, alpha);
+	SubPic(x + w * sx - cr, y, p, cs + mid, 0, cs, cs, cx, cx, alpha);
+	SubPic(x, y + mh + cr, p, 0, cs + mid, cs, cs, cx, cx, alpha);
+	SubPic(x + w * sx - cr, y + mh + cr, p, cs + mid, cs + mid, cs, cs, cx, cx, alpha);
 	if (mw > 0) {
-		SubPic((x + r) * s, y * s, p, cs, 0, mid, cs, mw * s / mid, cx, alpha);
-		SubPic((x + r) * s, (y + h - r) * s, p, cs, cs + mid, mid, cs, mw * s / mid, cx, alpha);
+		SubPic(x + cr, y, p, cs, 0, mid, cs, mw / mid, cx, alpha);
+		SubPic(x + cr, y + mh + cr, p, cs, cs + mid, mid, cs, mw / mid, cx, alpha);
 	}
 	if (mh > 0) {
-		SubPic(x * s, (y + r) * s, p, 0, cs, cs, mid, cx, mh * s / mid, alpha);
-		SubPic((x + w - r) * s, (y + r) * s, p, cs + mid, cs, cs, mid, cx, mh * s / mid, alpha);
+		SubPic(x, y + cr, p, 0, cs, cs, mid, cx, mh / mid, alpha);
+		SubPic(x + w * sx - cr, y + cr, p, cs + mid, cs, cs, mid, cx, mh / mid, alpha);
 	}
 	if (mw > 0 && mh > 0) {
-		SubPic((x + r) * s, (y + r) * s, p, cs, cs, mid, mid, mw * s / mid, mh * s / mid, alpha);
+		SubPic(x + cr, y + cr, p, cs, cs, mid, mid, mw / mid, mh / mid, alpha);
 	}
 }
 
@@ -1089,6 +1108,7 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 	float rad = min(10.0f, r.h * 0.22f);
 	qwl_text_t t = TLabel(r.h * 0.32f, kind == BTN_PRIMARY ? COL_WHITE : COL_FG);
 	t.track = 0.2f;
+	UI_GrowBegin(id, r);   // under the pointer all of it grows a little
 	if (kind == BTN_PRIMARY) {
 		float g = (hot ? 0.22f : 0.0f) + (glow > 0.35f ? (glow - 0.35f) : 0.0f);
 		if (g > 0) {
@@ -1102,6 +1122,7 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 	}
 	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, label);
 	UI_Region(id, r);
+	UI_GrowEnd();
 	return hot;
 }
 
@@ -1285,6 +1306,55 @@ float UI_HoverKQuick(int id)
 float UI_EaseKQuick(int key, qbool on)
 {
 	return EaseKAt(key, on, 60.0f);
+}
+
+// A scale for what's drawn next, about a point: the projection's unit and
+// offset changed so a canvas point maps f times as far from (cx, cy) on the
+// screen; text, art, clips and regions all follow. Nests a few deep.
+
+void UI_ScaleBegin(float cx, float cy, float fx, float fy)
+{
+	if (scale_n < SCALE_DEPTH) {
+		scale_stack[scale_n].s = qwl_ui.s; scale_stack[scale_n].ox = qwl_ui.ox;
+		scale_stack[scale_n].oy = qwl_ui.oy; scale_stack[scale_n].k = qwl_ui.k; scale_stack[scale_n].xs = qwl_ui.xs;
+	}
+	scale_n++;
+	if (fx <= 0) fx = 1;
+	if (fy <= 0) fy = 1;
+	qwl_ui.ox += (cx + qwl_ui.ox) * (1 - fx) / fx;
+	qwl_ui.oy += (cy + qwl_ui.oy) * (1 - fy) / fy;
+	qwl_ui.s *= fy;            // text and art by the scale down
+	qwl_ui.k *= fy;
+	qwl_ui.xs *= fx / fy;      // ...across, the rest of it
+}
+
+void UI_ScaleEnd(void)
+{
+	if (scale_n <= 0) return;
+	if (--scale_n < SCALE_DEPTH) {
+		qwl_ui.s = scale_stack[scale_n].s; qwl_ui.ox = scale_stack[scale_n].ox;
+		qwl_ui.oy = scale_stack[scale_n].oy; qwl_ui.k = scale_stack[scale_n].k; qwl_ui.xs = scale_stack[scale_n].xs;
+	}
+}
+
+// Something pressable under the pointer grows a little about its centre,
+// quickly (the dropdown's way), all of it (k: its hover weight, 0..1); more
+// across than down, as Overwatch's do. Across, a card about 4%, a long row
+// no more than WP_GROW (so it doesn't reach across the page); down, about 2%.
+void UI_GrowBeginK(qwl_rect_t r, float k)
+{
+	float fx = 1 + min(0.04f, WP_GROW / max(1.0f, r.w)) * k, fy = 1 + min(0.02f, WP_GROW * 0.5f / max(1.0f, r.h)) * k;
+	UI_ScaleBegin(r.x + r.w / 2, r.y + r.h / 2, fx, fy);
+}
+
+void UI_GrowBegin(int id, qwl_rect_t r)
+{
+	UI_GrowBeginK(r, UI_HoverKQuick(id));
+}
+
+void UI_GrowEnd(void)
+{
+	UI_ScaleEnd();
 }
 
 // A round chevron button (dir -1 left, +1 right).

@@ -161,6 +161,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	float ty = r.y + (r.h - (UI_CapHeight(rt) + (m->opponents[0] ? WP(10) * k + UI_CapHeight(op) : 0))) / 2;   // no one named: one line, centred
 	char maps[80] = "";
 	int i;
+	UI_GrowBegin(HIT_PMATCH0 + slot, r);   // under the pointer all of it grows a little
 	mp.track = 0.25f; ag.track = 0.25f;
 	for (i = 0; i < m->map_count && i < 3; i++) {
 		if (i) strlcat(maps, "  -  ", sizeof(maps));
@@ -203,6 +204,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10) * k, r.w - WP(16) * k, 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
 	prof_match_ids[slot] = m->id;
 	UI_Region(HIT_PMATCH0 + slot, r);
+	UI_GrowEnd();
 }
 
 // A tab's title row (the overview's columns, the match history): the title
@@ -783,11 +785,13 @@ static float Draw_AchievementsTab(float x0, float y0, float w, const char *who)
 	for (i = 0; i < 6; i++) {
 		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
 		qbool sel = i == ach_cat, hot = UI_Hover() == HIT_ACAT0 + i;
+		UI_GrowBegin(HIT_ACAT0 + i, row);   // under the pointer all of it grows a little
 		UI_Card(row, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
 		if (i && !sel) UI_Fill(Rect(row.x, row.y + WP(14), WP(3), row.h - WP(28)), RarityColor(i - 1, 255));
 		UI_TextBox(Rect(row.x + WP(18), row.y, row.w, row.h), THead(WP(17), COL_WHITE), HA_LEFT, VA_MIDDLE, ach_cats[i]);
 		UI_TextBox(Rect(row.x, row.y, row.w - WP(18), row.h), TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2), HA_RIGHT, VA_MIDDLE, va("%d/%d", got[i], all[i]));
 		UI_Region(HIT_ACAT0 + i, row);
+		UI_GrowEnd();
 	}
 	PopAlpha(old);
 
@@ -1195,13 +1199,20 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 		PopAlpha(old);
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {   // the rows' ground
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
+			UI_GrowBegin(HIT_POROW0 + i, Rect(lx, y + i * WP(66), lw, WP(60)));
 			UI_Card(Rect(lx, y + i * WP(66), lw, WP(60)), UI_Hover() == HIT_POROW0 + i ? COL_ROW_HOT : COL_ROW);
+			UI_GrowEnd();
 			PopAlpha(old);
 		}
 		UI_Glide(&mode_glide, y + prof_mode * WP(66), WP(60), dt, 18.0f);   // the highlight, easing to the mode picked
 		e = TabIn(1 + prof_mode, 0.04f, 0.5f); old = PushAlpha(e);
-		UI_Card(Rect(lx, mode_glide.x, lw, WP(60)), COL_ROW_TOP);
-		UI_Fill(Rect(lx, mode_glide.x, WP(3), WP(60)), COL_ACCENT);
+		{   // grown as its row is
+			qwl_rect_t hl = Rect(lx, mode_glide.x, lw, WP(60));
+			UI_GrowBegin(HIT_POROW0 + prof_mode, hl);
+			UI_Card(hl, COL_ROW_TOP);
+			UI_Fill(Rect(hl.x, hl.y, WP(3), hl.h), COL_ACCENT);
+			UI_GrowEnd();
+		}
 		PopAlpha(old);
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {
 			qwl_rect_t row = Rect(lx, y, lw, WP(60)), bar;
@@ -1209,6 +1220,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			qwl_text_t lb = THead(WP(16), sel || hot ? COL_WHITE : COL_FG), ct = TS(F_DISPLAY, WP(13), 0.02f, sel ? COL_WHITE : COL_FG_2);
 			float th = WP(42);
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
+			UI_GrowBegin(HIT_POROW0 + i, row);   // ...its contents with it
 			UI_PicRounded(Rect(row.x + WP(10), row.y + (row.h - th) / 2, th, th), va("tile-%s", qwl_profile_mode_ids[i]), 432.0f / 222.0f, QWL_RADIUS_SOFT, games[i] ? 1.0f : 0.35f);
 			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(qwl_mock_modes[i].label));
 			UI_TextBox(Rect(row.x, row.y + WP(14), row.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, games[i] == 1 ? "1 MATCH" : va("%d MATCHES", games[i]));
@@ -1216,8 +1228,9 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			UI_NineSliceTint(bar, WP(3), "rr-white", COL_SURFACE_3, 1.0f);
 			if (games[i]) UI_NineSliceTint(Rect(bar.x, bar.y, max(WP(6), bar.w * games[i] / most), bar.h), WP(3), "rr-white", sel ? COL_ACCENT : COL_FG_DIM, 1.0f);
 			UI_Region(HIT_POROW0 + i, row);
+			UI_GrowEnd();
 			PopAlpha(old);
-			y += row.h + WP(6);
+			y += WP(60) + WP(6);
 		}
 		bottom = max(bottom, y);
 	}

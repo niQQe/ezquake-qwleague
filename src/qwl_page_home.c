@@ -328,8 +328,8 @@ static void Draw_ShopRow(qwl_rect_t r)
 		const qwl_shop_tile_t *st = &shop_tiles[i];
 		qwl_text_t name = THead(13, COL_WHITE), kind = TLabel(8, QWL_RGB(st->hex, 255)), price = THead(13, COL_GOLD);
 		qwl_rect_t tile;
+		UI_GrowBegin(HIT_SHOPTILE0 + i, c);   // under the pointer all of it grows a little
 		UI_Region(HIT_SHOPTILE0 + i, c);
-		c = ROffset(c, 0, hot ? -3.0f : 0.0f);
 		tile = c;
 		UI_Panel(c, PANEL_RAISED);
 		UI_Pic(c, va("shop-tint-%s", st->tint), hot ? 1.0f : 0.75f);       // category tint, rising from the bottom
@@ -344,6 +344,7 @@ static void Draw_ShopRow(qwl_rect_t r)
 		UI_TextAt(c.x, c.y + 31, kind, st->kind);
 		UI_Pic(Rect(c.x + c.w - UI_TextWidth(price, shop_tiles[i].price) - 20, c.y + 25, 14, 14), "coin", 1.0f);
 		UI_TextBox(Rect(c.x, c.y + 27, c.w, 0), price, HA_RIGHT, VA_TOP, shop_tiles[i].price);
+		UI_GrowEnd();
 	}
 }
 
@@ -412,6 +413,7 @@ static void Draw_UpTourney(qwl_rect_t box, const qwl_up_tourney_t *t, int id)
 	qwl_rect_t c = RInset(box, 10), art = RCutLeft(&c, 92, 14);
 	qwl_text_t name = THead(15, COL_WHITE), meta = TLabel(8, COL_FG_DIM);
 	float k = t->slots ? (float)t->teams / t->slots : 0;
+	UI_GrowBegin(id, box);   // under the pointer all of it grows a little
 
 	UI_NineSlice(box, 12, hot ? "rr-surface-3" : "rr-surface-2-grad", hot ? 0.9f : 0.7f);
 	if (hot) UI_NineSlice(box, 12, "rim-accent", 0.8f);
@@ -435,6 +437,7 @@ static void Draw_UpTourney(qwl_rect_t box, const qwl_up_tourney_t *t, int id)
 		UI_NineSlice(Rect(c.x, c.y + c.h - 4, max(4.0f, c.w * k), 4), 2, "rr-accent", 1.0f);
 	}
 	UI_Region(id, box);
+	UI_GrowEnd();
 }
 
 // A game from the schedule: when (LIVE / IN 2H / TUE 06  20:00) and what it
@@ -445,6 +448,7 @@ static void Draw_UpGame(qwl_rect_t row, const qwl_up_t *m, int id)
 	qwl_text_t nm = TBody(12, COL_FG), when = TLabel(8, COL_FG_2), what = TLabel(8, m->kind == QWL_UP_PRAC ? COL_FG_DIM : COL_GOLD);
 	float cy, half = row.w / 2;
 	int s;
+	UI_GrowBegin(id, row);   // under the pointer all of it grows a little
 
 	if (live) {
 		UI_NineSlice(RInsetXY(row, -10, 0), 10, "rr-accent-dim", 0.9f);
@@ -472,6 +476,7 @@ static void Draw_UpGame(qwl_rect_t row, const qwl_up_t *m, int id)
 	UI_TextBox(Rect(row.x + half - 20, cy - 8, 40, 16), TLabel(9, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "VS");
 	UI_TextBox(Rect(row.x + half + 30, cy - 8, half - 60, 16), nm, HA_RIGHT, VA_MIDDLE, m->side[1].name);
 	UI_Region(id, RInsetXY(row, -10, 0));
+	UI_GrowEnd();
 }
 
 static void Draw_Upcoming(qwl_rect_t r)

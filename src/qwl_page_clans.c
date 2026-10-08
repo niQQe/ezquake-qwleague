@@ -93,7 +93,7 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 	int i;
 	clan_hover_k[idx] = UI_Ease(clan_hover_k[idx], hot ? 1.0f : 0.0f, dt, 14.0f);
 	k = clan_hover_k[idx];
-	r.y -= 4 * k;
+	UI_GrowBeginK(r, slot >= 0 ? UI_HoverKQuick(HIT_CLAN0 + slot) : 0);   // under the pointer all of it grows a little
 
 	UI_NineSlice(r, 12, "rr-surface-grad", 1.0f);
 	UI_PicTint(r, "card-wash", QwSwatch(c->topcolor, 255), 0.18f + 0.22f * k);   // card-shaped: no corners poke out
@@ -144,9 +144,10 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 	}
 	if (slot >= 0) {
 		clan_hit[slot] = idx;
-		clan_hit_tag[slot] = ROffset(tagr, qwl_ui.ox, qwl_ui.oy);
+		clan_hit_tag[slot] = UI_ToBase(tagr);
 		UI_Region(HIT_CLAN0 + slot, r);
 	}
+	UI_GrowEnd();
 }
 
 #define CLANS_TOP (SUBNAV_BOTTOM + 22)   // where both views start, under the sub-bar (the modes)
@@ -422,6 +423,7 @@ static void Draw_ClanPage(float dt)
 			qwl_card_t pc;
 			if (de <= 0.001f) continue;
 			o2 = PushAlpha(de);
+			UI_GrowBegin(HIT_CMEMBER0 + i, Rect(card.x, card.y, card.w, plate.y + plate.h - card.y));   // the card and its plate: all of it grows a little
 			pc.name = m->username; pc.avatar = m->avatar; pc.cover = m->cover; pc.frame = m->frame; pc.online = m->online;
 			UI_PicTint(RCentered(Rect(card.x, card.y + card.h * 0.6f, card.w, card.h), card.w * 2, card.h * 1.3f), "bloom-white",
 			           QwBright(c->topcolor, 255), 0.12f + (hot ? 0.12f : 0));
@@ -444,6 +446,7 @@ static void Draw_ClanPage(float dt)
 			strlcpy(clan_member_hit[i], m->username, sizeof(clan_member_hit[i]));
 			Seed_Player(m->username, m->avatar, m->cover, m->frame);
 			UI_Region(HIT_CMEMBER0 + i, Rect(card.x, card.y, card.w, plate.y + plate.h - card.y));
+			UI_GrowEnd();
 			PopAlpha(o2);
 		}
 		{

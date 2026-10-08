@@ -121,6 +121,8 @@ typedef struct {
 	float s;           // canvas unit -> menu projection unit
 	float cw, ch;      // canvas size
 	float ox, oy;      // translation applied to everything drawn
+	float k;           // the scale everything's drawn at, of the frame's own (UI_ScaleBegin; 1 outside)
+	float xs;          // ...and along x, more than that (a stretch: positions and widths, not glyphs; 1 outside)
 	int   hover;       // region id under the mouse (resolved at UI_EndFrame)
 	qbool hover_backdrop;   // ...and it's a backdrop (UI_Backdrop), not something to press
 	float mx, my;      // mouse in canvas units, -1 when unknown
@@ -281,6 +283,13 @@ void    UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, fl
 float   UI_HoverK(int id);                                   // eased hover weight of a region
 float   UI_HoverKQuick(int id);                              // ...quicker (about 0.05 s)
 float   UI_EaseKQuick(int key, qbool on);                    // ...for a key hot by more than its own region
+void    UI_ScaleBegin(float cx, float cy, float fx, float fy);   // everything drawn till UI_ScaleEnd scaled about (cx, cy): fx across, fy down (text and art by fy)
+void    UI_ScaleEnd(void);
+qwl_rect_t UI_ToBase(qwl_rect_t r);                          // r as the frame's own canvas has it (under any offset and scale)
+void    UI_GrowBegin(int id, qwl_rect_t r);                  // a press-able under the pointer: drawn grown a little about r's centre ...
+void    UI_GrowBeginK(qwl_rect_t r, float k);                // ...by a hover weight of its own
+void    UI_GrowEnd(void);                                    // ...till here
+#define UI_GROW_KEY(id) ((id) | 0x40000000)                  // a grow's own ease key (UI_EaseKQuick), apart from the id's hover weight
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);
