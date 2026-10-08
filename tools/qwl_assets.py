@@ -1558,8 +1558,9 @@ def hexlive_pillar(style):
 
 def hexlive_shine(style):
     """The column's white light, added over its beams on a 7 s loop (so
-    with the beams' 4 s the whole repeats only every 28 s): thin shining
-    white beams, a bright core in a soft glow, each coming and going on its
+    with the beams' 4 s the whole repeats only every 28 s): shining white
+    beams, a bright core in a soft glow — thin ones scattered, wider ones
+    stacked side by side across the middle — each coming and going on its
     own — lit for a while, then gone — so some are always up and which
     ones keeps changing; and soft, wide washes of pale white welling up
     just above the frame and dying away over most of a second at uneven
@@ -1567,8 +1568,15 @@ def hexlive_shine(style):
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'] + 1)
     U, V, ax, side = _column_grid()
-    thin = [(_centre(rnd), rnd.uniform(0.008, 0.018), rnd.choice((1, 1, 2)), rnd.uniform(0, 1),
+    thin = [(_centre(rnd), rnd.uniform(0.012, 0.025), rnd.choice((1, 1, 2)), rnd.uniform(0, 1),
              rnd.uniform(0.25, 0.55), rnd.uniform(0.6, 1.0), rnd.uniform(0.45, 0.9)) for _ in range(10)]
+    # wider white beams stacked side by side across the middle, overlapping
+    x = 0.28
+    while x < 0.72:
+        hw = rnd.uniform(0.03, 0.06)
+        thin.append((x + hw, hw, rnd.choice((1, 1, 2)), rnd.uniform(0, 1),
+                     rnd.uniform(0.3, 0.6), rnd.uniform(0.45, 0.75), rnd.uniform(0.4, 0.75)))
+        x += hw * rnd.uniform(1.3, 1.8)
     washes = []
     t0 = rnd.uniform(0, 1)
     for _ in range(4):                                                # about five in eight seconds
