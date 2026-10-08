@@ -9,7 +9,8 @@ ACHIEVEMENTS / RELICS / CLIPS tabs, which hold the top bar.
 enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
-	HIT_PALL, HIT_PTWITCH,
+	HIT_PTWITCH,
+	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
 	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
@@ -19,11 +20,12 @@ enum {
 };
 
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
-static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode
+static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode, 5 the history's mode
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
 static double mode_t0 = -10;            // the mode picked last: what's of it comes in anew from here
 static double maps_t0 = -10;            // ...the maps' metric picked last: the maps alone come in anew
 static qwl_glide_t mode_glide;          // the picked mode's highlight, easing to it (x: its row's top)
+static int    hist_mode;                // the match history: 0 every mode, else 1 + qwl_profile_mode_ids index
 static int    ach_cat;                  // achievements: 0 all, else 1 + a rarity
 static int    ach_filter;               // ...0 all, 1 earned, 2 locked
 static qwl_scroll_t prof_scroll;
@@ -140,7 +142,7 @@ static void Profile_Back(void)
 
 #define PM_ROW_H   WP(92)    // the history's rows: as tall as the achievements' cards (the overview's are compact)
 #define PM_ROW_GAP WP(10)
-#define PM_DAY_H   WP(38)
+#define PM_DAY_H   WP(54)
 
 // A match as a row (the overview's last matches, the match history): every
 // map of its series in slices, the result down its edge, VICTORY / DEFEAT and
@@ -173,11 +175,11 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	{   // every map of the series: its art side by side, square, cut apart on a slant
 		int n = max(1, min(m->map_count, 3)), j;
 		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
-		UI_Fill(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
+		UI_Card(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
 		for (j = 0; j < n; j++) {
 			const char *map = m->map_count ? m->maps[j] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
 			UI_PicSlanted(Rect(r.x + j * (sw + g), r.y, sw + (j == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
-			              j ? sl : 0, j < n - 1 ? sl : 0, 1.0f);
+			              j ? sl : 0, j < n - 1 ? sl : 0, j ? 0 : QWL_RADIUS_SOFT, 1.0f);   // the first's left corners: the row's
 		}
 	}
 	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
@@ -201,30 +203,47 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 	UI_Region(HIT_PMATCH0 + slot, r);
 }
 
-// The match history: day by day, newest first, each day headed with its
-// date and record; every match a row (Draw_MatchRow).
+// A tab's title row (the overview's columns, the match history): the title
+// big, its figure or its dropdown on the same row.
+#define OV_TITLE WP(42)   // a column's title row: the title, its figure or its dropdown
+#define OV_DROP  WP(42)   // ...a dropdown's height on it
+
+static void Draw_OvTitle(float x, float y, float w, const char *title)
+{
+	qwl_text_t t = THead(WP(24), COL_WHITE);
+	t.track = 0.02f;
+	UI_TextBox(Rect(x, y, w, OV_TITLE), t, HA_LEFT, VA_MIDDLE, title);
+}
+
+// The match history, under its title row (its mode filter on the right,
+// Draw_Profile draws it last): day by day, newest first, each day headed with
+// its date and record; every match a row (Draw_MatchRow). Returns its height.
 static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P)
 {
-	int rows = min(P->match_count, QWL_PROFILE_MATCHES), order[QWL_PROFILE_MATCHES], i, j;
-	float y = y0;
+	int rows = 0, order[QWL_PROFILE_MATCHES], i, j;
+	float y = y0 + OV_TITLE + WP(18);
 	char day[16] = "";
 
-	Draw_PanelTitle(x0, y0 - WP(31), "MATCH HISTORY");
-	if (P->match_total) {
-		qwl_text_t c = TS(F_BODY, WP(11), 0, COL_FG_DIM);
-		UI_TextAt(x0 + WP(13) + UI_TextWidth(TLabel(WP(14), 0), "MATCH HISTORY") + WP(30), y0 - WP(30), c,
-		          va("%d of %d", rows, P->match_total));
-	}
-	Draw_PanelLink(x0 + w, y0 - WP(30), "FULL HISTORY ON THE WEB", HIT_PALL);
-	if (!rows) {
-		UI_Card(Rect(x0, y0, w, WP(100)), COL_ROW);
-		UI_TextBox(Rect(x0, y0, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "No matches yet." : "Loading...");
-		return WP(100);
-	}
-	// newest first, whatever order they came in
+	// newest first, whatever order they came in; the mode filtered for only
 	for (i = 0; i < P->match_count && i < QWL_PROFILE_MATCHES; i++) {
-		for (j = i; j > 0 && P->matches[order[j - 1]].when < P->matches[i].when; j--) order[j] = order[j - 1];
+		if (hist_mode && strcmp(P->matches[i].mode, qwl_profile_mode_ids[hist_mode - 1])) continue;
+		for (j = rows; j > 0 && P->matches[order[j - 1]].when < P->matches[i].when; j--) order[j] = order[j - 1];
 		order[j] = i;
+		rows++;
+	}
+	{
+		qwl_text_t c = TLabel(WP(10), COL_FG_DIM);
+		float tw;
+		c.track = 0.25f;
+		Draw_OvTitle(x0, y0, w, "MATCH HISTORY");
+		tw = UI_TextWidth(THead(WP(24), 0), "MATCH HISTORY");
+		UI_TextBox(Rect(x0 + tw + WP(20), y0, 0, OV_TITLE), c, HA_LEFT, VA_MIDDLE, rows == 1 ? "1 MATCH" : va("%d MATCHES", rows));
+	}
+	if (!rows) {
+		UI_Card(Rect(x0, y, w, WP(100)), COL_ROW);
+		UI_TextBox(Rect(x0, y, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE,
+		           P->state != QWL_LADDER_READY ? "Loading..." : hist_mode ? "No matches in this mode yet." : "No matches yet.");
+		return y + WP(100) - y0;
 	}
 	for (i = 0; i < rows; i++) {
 		const qwl_pmatch_t *m = &P->matches[order[i]];
@@ -232,22 +251,23 @@ static float Draw_MatchTable(float x0, float y0, float w, const qwl_profile_t *P
 		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
 			// a new day: its date, and how it went
 			int wn = 0, ls = 0;
-			qwl_text_t dh = TLabel(WP(9.5f), COL_FG_2), rec = TLabel(WP(9), COL_WIN), none = TLabel(WP(9), COL_FG_FAINT);
+			qwl_text_t dh = THead(WP(20), COL_WHITE), rec = THead(WP(20), COL_WIN), none = THead(WP(20), COL_FG_FAINT);
 			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
 			for (j = i; j < rows && !strcmp(day, FmtDate(P->matches[order[j]].when, "%Y%m%d")); j++) {
 				if (P->matches[order[j]].won) wn++; else ls++;
 			}
-			dh.track = 0.3f; rec.track = 0.2f;
+			dh.track = 0.08f; rec.track = 0.04f;
 			old = PushAlpha(e);
 			if (i) y += WP(10);
 			if (y + PM_DAY_H > BAR_H && y < CH) {
-				float tw = UI_TextAt(x0 + WP(2), y + WP(12), dh, FmtDate(m->when, "%A, %B %d"));
-				float lw = UI_TextWidth(rec, va("%dW", wn)) + WP(8) + UI_TextWidth(rec, va("%dL", ls));
-				none.track = 0.2f;
-				UI_TextAt(x0 + w - lw, y + WP(12), wn ? rec : none, va("%dW", wn));
+				float ty = y + (PM_DAY_H - UI_CapHeight(dh)) / 2;
+				float tw = UI_TextAt(x0 + WP(2), ty, dh, FmtDate(m->when, "%A, %B %d"));
+				float lw = UI_TextWidth(rec, va("%dW", wn)) + WP(10) + UI_TextWidth(rec, va("%dL", ls));
+				none.track = 0.04f;
+				UI_TextAt(x0 + w - lw, ty, wn ? rec : none, va("%dW", wn));
 				rec.color = COL_LOSS;
-				UI_TextAt(x0 + w - UI_TextWidth(rec, va("%dL", ls)), y + WP(12), ls ? rec : none, va("%dL", ls));
-				UI_Pic(Rect(x0 + WP(2) + tw + WP(16), y + WP(17), w - tw - lw - WP(50), 1), "line-fade", 0.35f);
+				UI_TextAt(x0 + w - UI_TextWidth(rec, va("%dL", ls)), ty, ls ? rec : none, va("%dL", ls));
+				UI_Pic(Rect(x0 + WP(2) + tw + WP(16), ty + UI_CapHeight(dh) / 2, w - tw - lw - WP(50), 1), "line-fade", 0.35f);
 			}
 			PopAlpha(old);
 			y += PM_DAY_H;
@@ -1109,18 +1129,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 
 static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 
-#define OV_TITLE WP(42)   // a column's title row: the title, its figure or its dropdown
-#define OV_DROP  WP(42)   // ...a dropdown's height on it
 #define OV_LAST  3        // the last matches shown: the page fits without a scroll
-
-// A column's title, big, on its row.
-static void Draw_OvTitle(float x, float y, float w, const char *title)
-{
-	qwl_text_t t = THead(WP(24), COL_WHITE);
-	t.track = 0.02f;
-	UI_TextBox(Rect(x, y, w, OV_TITLE), t, HA_LEFT, VA_MIDDLE, title);
-}
-
 
 // The overview; *mode_box / *metric_box: where its dropdowns go (drawn last,
 // over the rest). Returns its bottom.
@@ -1370,7 +1379,7 @@ static void Draw_Profile(float dt)
 		bottom = Draw_OverviewTab(x0, cy, w, P, who, &mode_box, &metric_box, dt);
 		break;
 	case 1:
-		bottom = cy + WP(36) + Draw_MatchTable(x0, cy + WP(36), w, P);
+		bottom = cy + Draw_MatchTable(x0, cy, w, P);
 		break;
 	case 2:
 		bottom = Draw_StatsTab(x0, cy, w, P, who, dt);
@@ -1403,6 +1412,15 @@ static void Draw_Profile(float dt)
 	}
 	if (own && prof_tab == PROF_CUSTOM) Draw_CustomizationBar();
 	// the tabs' dropdowns last: open, they lie over the rest
+	if (prof_tab == 1) {
+		const char *hl[QWL_PROFILE_MODES + 1];
+		int i;
+		hl[0] = "ALL MODES";
+		for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = qwl_mock_modes[i].label;
+		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
+		UI_Dropdown(Rect(x0 + w - WP(240), cy, WP(240), OV_DROP), HIT_HMODE, hl, QWL_PROFILE_MODES + 1, hist_mode, prof_drop == 5);
+		PopAlpha(old);
+	}
 	if (prof_tab == 2) {
 		const char *sl[QWL_PROFILE_MODES + 1];
 		int i;
@@ -1456,7 +1474,6 @@ static qbool Profile_Click(int id)
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST || id == HIT_AFILT_LAST) { /* outside an open dropdown: closed above */ }
-	else if (id == HIT_PALL) { QWL_API_OpenSite(va("/p/%s", ProfileWho())); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_PTWITCH) {
 		static qwl_profile_t p;   // a snapshot copy, to read the channel from
 		QWL_API_Profile(ProfileWho(), &p);
@@ -1464,6 +1481,12 @@ static qbool Profile_Click(int id)
 	}
 	else if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
+	else if (id == HIT_HMODE) { prof_drop = was == 5 ? 0 : 5; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_HMODE && id < HIT_HMODE_LAST) {
+		if (hist_mode != id - HIT_HMODE - 1) { hist_mode = id - HIT_HMODE - 1; prof_tab_t0 = curtime; UI_ScrollReset(&prof_scroll); }
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id == HIT_HMODE_LAST) { /* outside it: closed above */ }
 	else if (id == HIT_SMODE) { prof_drop = was == 4 ? 0 : 4; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) {
 		qwl_profile_t *P = (qwl_profile_t *)Q_calloc(1, sizeof(qwl_profile_t));
@@ -1508,6 +1531,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_user);
 	PERSIST(p, prof_tab);
 	PERSIST(p, map_metric);
+	PERSIST(p, hist_mode);
 	PERSIST(p, ach_cat);
 	PERSIST(p, ach_filter);
 	Customization_Persist(p);

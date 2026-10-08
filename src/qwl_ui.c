@@ -1243,9 +1243,10 @@ static float EaseKAt(int key, qbool on, float speed)
 
 // A picture of the given aspect covering r, cut to a slanted shape: its left
 // and right edges each `sl` / `sr` further right at the top than at the foot
-// (0: straight). A clip can only cut square, so it's drawn as strips a screen
-// pixel tall, each cut to the edges at its height.
-void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float alpha)
+// (0: straight), its left corners rounded by `rl` (a straight left edge's). A
+// clip can only cut square, so it's drawn as strips a screen pixel tall, each
+// cut to the edges at its height.
+void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha)
 {
 	qwl_rect_t art;
 	float px = 1.0f / qwl_ui.s, y, span = r.w + max(sl, sr);
@@ -1253,7 +1254,9 @@ void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float
 	art = span / r.h > aspect ? Rect(r.x, r.y + (r.h - span / aspect) / 2, span, span / aspect)
 	                          : Rect(r.x + (span - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
 	for (y = 0; y < r.h; y += px) {
-		float u = 1 - (y + px / 2) / r.h, x0 = r.x + sl * u, x1 = r.x + r.w + sr * u;
+		float u = 1 - (y + px / 2) / r.h, x0 = r.x + sl * u, x1 = r.x + r.w + sr * u, cy = y + px / 2;
+		float dy = cy < rl ? rl - cy : cy > r.h - rl ? cy - (r.h - rl) : 0;   // into a left corner's curve
+		if (dy > 0) x0 += rl - (float)sqrt(max(0.0f, rl * rl - dy * dy));
 		UI_ClipBegin(Rect(x0, r.y + y, x1 - x0, px + 0.01f));
 		UI_Pic(art, name, alpha);
 	}
