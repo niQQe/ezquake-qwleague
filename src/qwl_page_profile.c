@@ -1030,14 +1030,14 @@ static int LadderSize(int m)
 }
 
 // Every mode they're ranked in, best first, as many as fit in r, under a
-// COMPETITIVE head: a slim tile each, Overwatch's rank plates — the emblem
-// (living) on the left, the mode over the tier (its colour) on the right, a
-// line of the tier's colour along its foot.
+// COMPETITIVE head, as Overwatch's rank plates: a plate washed in the tier's
+// colour from its left, its right end pointed (a pennant laid down); the emblem
+// (living) larger than the plate, over its left end; the mode over the tier.
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
-	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_FG_DIM), tn = THead(WP(15), COL_WHITE);
-	float th = WP(58), tw = WP(184), tg = WP(8), x = r.x, top;
+	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_WHITE), tn = THead(WP(16), COL_WHITE);
+	float ph = WP(44), em = WP(70), tw = WP(196), tg = WP(14), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
@@ -1045,26 +1045,32 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 		order[j] = i;
 		n++;
 	}
-	top = r.y + (r.h - (UI_CapHeight(hd) + WP(12) + th)) / 2;
+	top = r.y + (r.h - (UI_CapHeight(hd) + WP(8) + em)) / 2;
 	UI_TextAt(x, top, hd, n ? "COMPETITIVE" : "NOT RANKED YET");
-	top += UI_CapHeight(hd) + WP(12);
+	cy = top + UI_CapHeight(hd) + WP(8) + em / 2;
 	for (i = 0; i < n; i++) {
-		const qwl_pmode_t *pm = &P->modes[order[i]];
-		int ti = TierByElo(pm->elo);
+		int ti = TierByElo(P->modes[order[i]].elo);
 		color_t tc = QWL_RGB(tiers[ti].hex, 255);
-		qwl_rect_t t = Rect(x, top, tw, th);
-		float em = th - WP(14), tx = t.x + WP(10) + em + WP(12), ty;
+		qwl_rect_t pl = Rect(x + em * 0.4f, cy - ph / 2, tw - em * 0.4f - slant, ph);
+		float tx = x + em + WP(8), ty = cy - (UI_CapHeight(md) + WP(8) + UI_CapHeight(tn)) / 2;
 		if (x + tw > r.x + r.w) {   // no room for this one: how many more
-			UI_TextBox(Rect(x, top, 0, th), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
+			UI_TextBox(Rect(x, cy - ph / 2, 0, ph), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
 			break;
 		}
-		UI_Card(t, COL_BAND);
-		UI_PicTint(Rect(t.x, t.y + t.h - WP(2), t.w, WP(2)), "hwash", tc, 1.0f);
-		Draw_TierBadge(Rect(t.x + WP(10), t.y + (th - em) / 2, em, em), ti, true);
-		ty = t.y + (th - (UI_CapHeight(md) + WP(9) + UI_CapHeight(tn))) / 2;
+		// the plate: its body and its point (two triangles, its upper and lower half), the tier's colour washed in from the left
+		UI_Fill(pl, COL_ROW_HOT);
+		{   // a pixel into the body: the triangles' soft edge would leave a seam
+			float px = 1.0f / qwl_ui.s;
+			UI_PicTint(Rect(pl.x + pl.w - px, pl.y, slant + px, ph / 2), "slant-cap-v", COL_ROW_HOT, 1.0f);
+			UI_PicTint(Rect(pl.x + pl.w - px, pl.y + ph / 2, slant + px, ph / 2), "slant-cap", COL_ROW_HOT, 1.0f);
+		}
+		UI_PicTint(Rect(pl.x, pl.y, pl.w * 0.85f, ph), "hwash", tc, 0.32f);
+		UI_Fill(Rect(pl.x, pl.y, WP(3), ph), tc);
+		// the emblem over its left end, larger than it
+		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
 		UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
-		tn.color = tc;
-		UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, t.x + t.w - tx - WP(8), tiers[ti].label);
+		tn.color = COL_WHITE;
+		UI_TextFit(tx, ty + UI_CapHeight(md) + WP(8), tn, pl.x + pl.w - tx, tiers[ti].label);
 		x += tw + tg;
 	}
 }
@@ -1206,6 +1212,7 @@ static void Draw_OvMatch(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 	{   // every map of the series: its art side by side, square, cut apart on a slant
 		int n = max(1, min(m->map_count, 3)), k;
 		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
+		UI_Fill(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
 		for (k = 0; k < n; k++) {
 			const char *map = m->map_count ? m->maps[k] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
 			UI_PicSlanted(Rect(r.x + k * (sw + g), r.y, sw + (k == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,

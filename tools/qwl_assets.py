@@ -1817,6 +1817,7 @@ def manifest(st):
     m['flank-hex-r'] = lambda: flank_hex().transpose(Image.FLIP_LEFT_RIGHT)
     m['hex-cell'] = hex_cell
     m['banner-hex'] = banner_hex
+    m['slant-cap'] = slant_cap                                                # (the top-left triangle; a point's lower half)
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
