@@ -323,21 +323,8 @@ static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, co
 	UI_TextBox(Rect(r.x, top + UI_CapHeight(v) + WP(14) + 1 + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// A stat table's head: its columns' names over an accent rule fading out
-// (x: the first's left, the others' right edges).
-static void Draw_StatTableHead(qwl_rect_t r, int n, const float *xs, const char *const *names)
-{
-	qwl_text_t t = TLabel(WP(9), COL_FG_DIM);
-	int i;
-	t.track = 0.25f;
-	UI_Fill(Rect(r.x, r.y + r.h - 1, r.w, 1), COL_RULE);
-	UI_PicTint(Rect(r.x, r.y + r.h - WP(2), r.w * 0.5f, WP(2)), "hwash", COL_ACCENT, 0.9f);
-	for (i = 0; i < n; i++) UI_TextBox(i ? Rect(r.x, r.y, xs[i] - r.x, r.h) : Rect(xs[0], r.y, r.w, r.h), t, i ? HA_RIGHT : HA_LEFT, VA_MIDDLE, names[i]);
-}
-
 #define ST_ROW  WP(36)   // a stat table's row
 #define ST_GAP  WP(4)
-#define ST_HEAD WP(34)
 
 static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, const char *who, float dt)
 {
@@ -431,10 +418,10 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		}
 	}
 	if (awards) {
-		// the awards: a plate each, its figure big on the left, what it is on the right, the gold's colour on the first
-		const char *al[3] = { "PLAYER OF THE MATCH", "MAP MVPS", "MVP RATE" };
+		// the awards: three tiles, Overwatch's — a light from above in the award's colour, the figure big, a rule, what it is
+		const char *al[3] = { "MATCH MVP", "MAP MVPS", "MVP RATE" };
 		char av[3][12];
-		float ax = x0 + c1 + c2 + 2 * G, tg = WP(10), th = (rowh - 2 * tg) / 3;
+		float ax = x0 + c1 + c2 + 2 * G, tg = WP(10), tw = (c3 - 2 * tg) / 3;
 		snprintf(av[0], 12, "%d", C.match_mvps); snprintf(av[1], 12, "%d", C.map_mvps);
 		snprintf(av[2], 12, "%d%%", (int)(100.0f * C.match_mvps / C.mvp_eligible + 0.5f));
 		e = StatIn(4, 0, 0.6f); old = PushAlpha(e);
@@ -442,15 +429,17 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		PopAlpha(old);
 		for (i = 0; i < 3; i++) {
 			float ei = StatIn(5 + i, 0.05f, 0.5f), o2 = PushAlpha(ei);
-			qwl_rect_t p = Rect(ax + WP(12) * (1 - ei), by + i * (th + tg), c3, th);
-			color_t c = i == 0 ? COL_GOLD : COL_WHITE;
-			qwl_text_t v = THead(WP(30), c), l = TLabel(WP(10), COL_FG_2);
+			qwl_rect_t t = Rect(ax + i * (tw + tg), by + WP(8) * (1 - ei), tw, rowh);
+			color_t c = i == 0 ? COL_GOLD : COL_ACCENT;
+			qwl_text_t v = THead(WP(38), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
+			float top = t.y + (t.h - (UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2 + WP(10);
 			l.track = 0.25f;
-			UI_Card(p, COL_ROW);
-			UI_Fill(Rect(p.x, p.y, WP(3), p.h), i == 0 ? COL_GOLD : COL_ACCENT);
-			UI_PicTint(Rect(p.x, p.y, p.w * 0.5f, p.h), "hwash", i == 0 ? COL_GOLD : COL_ACCENT, 0.12f);
-			UI_TextBox(Rect(p.x + WP(24), p.y, WP(110), p.h), v, HA_LEFT, VA_MIDDLE, av[i]);
-			UI_TextBox(Rect(p.x, p.y, p.w - WP(20), p.h), l, HA_RIGHT, VA_MIDDLE, al[i]);
+			UI_Card(t, COL_ROW);
+			UI_Fill(Rect(t.x + WP(14), t.y, t.w - WP(28), WP(3)), c);
+			UI_PicTint(Rect(t.x + t.w / 2 - WP(60), t.y - WP(30), WP(120), WP(110)), "glow-white", c, 0.22f);
+			UI_TextBox(Rect(t.x, top, t.w, 0), v, HA_CENTER, VA_TOP, av[i]);
+			UI_Fill(Rect(t.x + WP(16), top + UI_CapHeight(v) + WP(16), t.w - WP(32), 1), COL_RULE);
+			UI_TextBox(Rect(t.x, top + UI_CapHeight(v) + WP(16) + 1 + WP(14), t.w, 0), l, HA_CENTER, VA_TOP, al[i]);
 			PopAlpha(o2);
 		}
 	}
@@ -542,19 +531,9 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		Draw_StatHead(x0 + cw + G, y, cw, "WEAPON ACCURACY", NULL);
 		if (C.map_count) Draw_StatHead(x0 + 2 * (cw + G), y, cw, "WIN RATE PER MAP", NULL);
 		a = Rect(x0, by, cw, 0); b = Rect(x0 + cw + G, by, cw, 0); m = Rect(x0 + 2 * (cw + G), by, cw, 0);
-		{
-			const char *ha[2] = { "STAT", "TOTAL" }, *hb[3] = { "WEAPON", "ACC", "KILLS" }, *hm[3] = { "MAP", "WIN %", "W - L" };
-			float xa[2], xb[3], xm[3];
-			xa[0] = a.x + WP(16); xa[1] = a.x + a.w - WP(16);
-			xb[0] = b.x + WP(16); xb[1] = b.x + b.w - WP(80); xb[2] = b.x + b.w - WP(16);
-			xm[0] = m.x + WP(16); xm[1] = m.x + m.w - WP(90); xm[2] = m.x + m.w - WP(16);
-			Draw_StatTableHead(Rect(a.x, a.y, a.w, ST_HEAD), 2, xa, ha);
-			Draw_StatTableHead(Rect(b.x, b.y, b.w, ST_HEAD), 3, xb, hb);
-			if (C.map_count) Draw_StatTableHead(Rect(m.x, m.y, m.w, ST_HEAD), 3, xm, hm);
-		}
 		PopAlpha(old);
 		for (i = 0; i < tallest; i++) {
-			float ry = by + ST_HEAD + ST_GAP + i * (ST_ROW + ST_GAP), ei = StatIn(10 + min(i, 10), 0.03f, 0.5f), o2 = PushAlpha(ei);
+			float ry = by + i * (ST_ROW + ST_GAP), ei = StatIn(10 + min(i, 10), 0.03f, 0.5f), o2 = PushAlpha(ei);
 			qwl_text_t l = TLabel(WP(10), COL_FG_2), v = THead(WP(15), COL_WHITE), k = TS(F_BODY, WP(11), 0, COL_FG_DIM);
 			l.track = 0.2f;
 			if (i < n) {   // combat
@@ -593,7 +572,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			}
 			PopAlpha(o2);
 		}
-		y = by + ST_HEAD + ST_GAP + tallest * (ST_ROW + ST_GAP);
+		y = by + tallest * (ST_ROW + ST_GAP);
 	}
 	return y;
 }
