@@ -54,7 +54,7 @@ static const qwl_fx_t embers_molten = {
 // a line across the column's foot (the emitter sits there, not at the
 // frame's centre).
 static const qwl_fx_t motes_overload = {
-	"fx-dot", FX_LINE, 0, 0.2f, 12, 4, 1.6f, 0.5f, 0.32f, 0.12f, 270, 4, -0.05f, 0,
+	"fx-dot", FX_LINE, 0, 0.2f, 24, 6, 1.6f, 0.5f, 0.32f, 0.12f, 270, 4, -0.05f, 0,
 	0.04f, 0.012f, 0, 0, 0, FX_WHITE, FX_PINK, 0.9f, false
 };
 static const qwl_fx_t motes_molten = {
@@ -62,7 +62,7 @@ static const qwl_fx_t motes_molten = {
 	0.04f, 0.012f, 0, 0, 0, FX_GOLD_PALE, FX_GOLD, 0.9f, false
 };
 static const qwl_fx_t rising_overload = {
-	"fx-tri", FX_LINE, 0, 0.18f, 1.5f, 1, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
+	"fx-tri", FX_LINE, 0, 0.18f, 3, 2, 2.2f, 0.5f, 0.18f, 0.06f, 270, 8, -0.03f, 0,
 	0.035f, 0.015f, 0, 90, 70, FX_WHITE, FX_PINK, 0.85f, true
 };
 static const qwl_fx_t rising_molten = {
@@ -83,7 +83,7 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero
 	qwl_rect_t hr = Rect(r.x, r.y - U * HF_HERO_UP, U, U * (1 + HF_HERO_UP));
 	const char *st = style == HFRAME_OVERLOAD ? "overload" : "molten";
 	float pw = style == HFRAME_OVERLOAD ? 0.6f : 0.45f;
-	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.1f, U * pw, U * 1.1f);
+	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 0.75f, U * pw, U * 0.75f);   // short enough to clear the top bar on a profile
 
 	// behind: the column (its red gradient still and covering; its light,
 	// the only thing moving in it, a loop added over it),

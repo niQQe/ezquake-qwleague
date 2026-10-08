@@ -1553,7 +1553,8 @@ def hexlive_pillar(style):
     and fading out as it rises, the column's red paling to a subtle white —
     wide ones always softly lit, now and then one swelling; broad ones
     lighting and dimming on uneven beats, reaching higher as they brighten;
-    a few narrow, short, near-white ones by the frame. A 4 s loop; the
+    a few narrow, short, near-white ones by the frame; and short ones in
+    the middle that now and then swell bright. A 4 s loop; the
     shine (hexlive-<style>-shine) runs over it on a 7 s one."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
@@ -1563,11 +1564,15 @@ def hexlive_pillar(style):
     while x < 0.8:
         w = rnd.uniform(0.16, 0.24)
         wide.append((x + w / 2, w / 2, rnd.uniform(0.75, 0.95), rnd.uniform(0, 1), rnd.random() < 0.5))
-        x += w * rnd.uniform(0.7, 0.9)
+        x += w * rnd.uniform(0.45, 0.6)                              # stacked, overlapping well
     broad = [(_centre(rnd), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-              rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0)) for _ in range(10)]
+              rnd.uniform(0.45, 0.9), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0)) for _ in range(18)]
     short = [(_centre(rnd), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-              rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5)) for _ in range(4)]
+              rnd.uniform(0.45, 0.7), rnd.uniform(0.2, 0.45), rnd.uniform(2.0, 3.5)) for _ in range(8)]
+    # short beams in the middle, mostly dim, each now and then swelling
+    # bright for a moment — their moments dealt out shuffled
+    moments = [j / 10 + rnd.uniform(-0.03, 0.03) for j in range(10)]; rnd.shuffle(moments)
+    burst = [(rnd.uniform(0.38, 0.62), rnd.uniform(0.025, 0.06), rnd.uniform(0.25, 0.5), moments[j]) for j in range(10)]
     frames = []
     for f in range(HF_PILLAR_FRAMES):
         t = f / HF_PILLAR_FRAMES
@@ -1575,15 +1580,20 @@ def hexlive_pillar(style):
         for x0, hw, reach, ph, swells in wide:
             sw = _blip((t - ph) % 1.0, 0.3) if swells else 0.0
             beam = _beam(U, V, x0, hw, reach * (1 + 0.12 * sw), 0.5)
-            light = light + beam * 0.3
-            hot = hot + beam * sw * 0.35
+            light = light + beam * 0.4
+            hot = hot + beam * sw * 0.5
         for x0, hw, k_, ph, b, reach0, sharp in broad:
             on = _loop(t, k_, ph) ** sharp
             light = light + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * (0.2 + 0.8 * on)
         for x0, hw, k_, ph, b, reach0, sharp in short:
             on = _loop(t, k_, ph) ** sharp
             hot = hot + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * on
-        frames.append(_column_light(st, U, V, np.clip(light, 0, 1.0) * 0.4, np.clip(hot, 0, 1.2) * 0.4, side))
+        for x0, hw, reach, t0 in burst:
+            sw = _blip((t - t0) % 1.0, 0.3, 0.25)
+            beam = _beam(U, V, x0, hw, reach * (0.8 + 0.3 * sw))
+            light = light + beam * 0.25
+            hot = hot + beam * sw * 1.6
+        frames.append(_column_light(st, U, V, np.clip(light, 0, 1.2) * 0.55, np.clip(hot, 0, 1.6) * 0.5, side))
     return _sheet(frames, fps=HF_PILLAR_FPS)
 
 def hexlive_shine(style):
@@ -1601,18 +1611,24 @@ def hexlive_shine(style):
     # white beams of every width, overlapping: some thin and bright, most
     # wider and softer, a few wide and bright; each coming and going on its own
     thin = []
-    for i in range(20):
+    for i in range(30):
         r = rnd.random()
         if r < 0.3: hw, b = rnd.uniform(0.012, 0.025), rnd.uniform(0.6, 1.0)      # thin, bright
-        elif r < 0.8: hw, b = rnd.uniform(0.04, 0.08), rnd.uniform(0.25, 0.55)    # wide, soft
+        elif r < 0.8: hw, b = rnd.uniform(0.04, 0.08), rnd.uniform(0.12, 0.3)     # wide, soft
         else: hw, b = rnd.uniform(0.04, 0.07), rnd.uniform(0.6, 0.85)            # wide, bright
         thin.append((_centre(rnd), hw, rnd.choice((1, 1, 2)), rnd.uniform(0, 1),
                      rnd.uniform(0.25, 0.55), b, rnd.uniform(0.45, 0.9)))
+    # a dense stack of thin shining beams in the middle: lit most of the
+    # loop, each on its own shuffled beat, so many shine at once
+    beats = [j / 28 for j in range(28)]; rnd.shuffle(beats)
+    for j in range(28):
+        thin.append((min(0.72, max(0.28, rnd.gauss(0.5, 0.08))), rnd.uniform(0.006, 0.014), rnd.choice((1, 2)), beats[j],
+                     rnd.uniform(0.55, 0.8), rnd.uniform(0.8, 1.0), rnd.uniform(0.5, 0.85)))
     washes = []
     t0 = rnd.uniform(0, 1)
-    for _ in range(4):                                                # about five in eight seconds
+    for _ in range(6):                                                # a wash every second or so
         washes.append((rnd.uniform(0.3, 0.7), t0 % 1.0, rnd.uniform(0.1, 0.16), rnd.uniform(0.16, 0.24)))
-        t0 += rnd.uniform(0.18, 0.32)
+        t0 += rnd.uniform(0.12, 0.22)
     frames = []
     for f in range(HF_SHINE_FRAMES):
         t = f / HF_SHINE_FRAMES
@@ -1621,7 +1637,7 @@ def hexlive_shine(style):
             on = _blip((t * k_ + ph) % 1.0, dur, 0.2)
             if on <= 0: continue
             core = _beam(U, V, x0, hw, reach * (0.7 + 0.3 * on), 0.4)
-            glow = np.exp(-((U - x0) / (hw * 4)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.35
+            glow = np.exp(-((U - x0) / (hw * 3)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.2
             shine = shine + (core + glow) * b * on
         for x0, ph, dur, wd in washes:
             p = (t - ph) % 1.0
@@ -1630,7 +1646,7 @@ def hexlive_shine(style):
             wash = wash + 0.5 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.22 + 0.12 * p / dur)) ** 2)
         a = side * np.clip(shine + wash, 0, 1)
         c = np.array(hexrgb(st['pillar_bar']), dtype=float)
-        rgb = np.full(U.shape + (3,), 255.0) + (c - 255.0) * 0.4                    # white, steeped in the column's red
+        rgb = np.full(U.shape + (3,), 255.0) + (c - 255.0) * 0.18                   # white, touched with the column's red
         rgb = rgb + (c - rgb) * np.clip(wash / (shine + wash + 1e-6), 0, 1)[..., None] * 0.6   # the washes redder still
         frames.append(_rgba_from(rgb, a * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames, cols=10, fps=HF_SHINE_FPS)
