@@ -14,6 +14,7 @@ cvar_t qwl_font         = { "qwl_font", "qwleague" };
 cvar_t qwl_autoshot     = { "qwl_autoshot", "0" };
 cvar_t qwl_autoshot_only = { "qwl_autoshot_only", "" };
 cvar_t qwl_tier_preview = { "qwl_tier_preview", "" };
+cvar_t qwl_fxlab = { "qwl_fxlab", "0" };
 cvar_t qwl_promo_time   = { "qwl_promo_time", "-1" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
 cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
@@ -102,7 +103,7 @@ void QWL_Ambience_Frame(void)
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
 	int i;
 
 	if (done) {

@@ -172,6 +172,8 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_scroll 400",                    "qwl_match_team_docked" },
 	{ "qwl_tab settings",                  "qwl_settings" },
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
+	{ "qwl_fxlab 1",                       "qwl_fxlab" },
+	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
 };
 
 // The next screen from `i` on that the pass takes (qwl_autoshot_only: those
@@ -280,6 +282,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_FooterHints();
 		Notify_Draw(dt);
 		Draw_ClipModal();
+		if (qwl_fxlab.integer) Draw_FxLab();
 	}
 
 	// our own pointer, last and in real pixels (the engine's is hidden while

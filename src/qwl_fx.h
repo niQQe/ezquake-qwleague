@@ -55,4 +55,9 @@ void FX_Burst(int id, int n);
 // `seed` keeps neighbouring bolts from forking alike.
 void FX_Bolt(float x1, float y1, float x2, float y2, float thick, int col, float alpha, int seed);
 
+// Lightning along an authored path (canvas units, up to FX_PATH_MAX points):
+// the path's shape is kept, its points jittered across it as it crackles.
+#define FX_PATH_MAX 64
+void FX_BoltPath(const float *px, const float *py, int n, float thick, int col, float alpha, int seed);
+
 #endif

@@ -257,6 +257,30 @@ static void BoltStroke(const float *px, const float *py, int n, float thick, col
 	}
 }
 
+void FX_BoltPath(const float *px, const float *py, int n, float thick, int col, float alpha, int seed)
+{
+	float jx[FX_PATH_MAX], jy[FX_PATH_MAX];
+	unsigned int s = (unsigned int)seed * 2654435761u + (unsigned int)(curtime * 24);
+	int i;
+
+	if (alpha <= 0.01f || n < 2) return;
+	n = min(n, FX_PATH_MAX);
+	// jagged: each inner point knocked sideways (across its neighbours) by up to
+	// most of the stroke's core width, re-rolled 24 times a second
+	for (i = 0; i < n; i++) {
+		float dx = px[min(i + 1, n - 1)] - px[max(i - 1, 0)], dy = py[min(i + 1, n - 1)] - py[max(i - 1, 0)];
+		float len = max(0.001f, sqrtf(dx * dx + dy * dy));
+		float off = (i == 0 || i == n - 1) ? 0 : (Hash(s + i * 97u) * 2 - 1) * thick * 0.7f;
+		jx[i] = px[i] - dy / len * off;
+		jy[i] = py[i] + dx / len * off;
+	}
+	UI_BlendAdd();
+	BoltStroke(jx, jy, n, thick * 4.5f, Mix(col, col, 0, alpha * 0.4f));
+	BoltStroke(jx, jy, n, thick * 2, Mix(col, 0xffffff, 0.35f, alpha * 0.6f));
+	BoltStroke(jx, jy, n, thick, Mix(col, 0xffffff, 0.85f, alpha));
+	UI_BlendNormal();
+}
+
 void FX_Bolt(float x1, float y1, float x2, float y2, float thick, int col, float alpha, int seed)
 {
 	float px[BOLT_PTS], py[BOLT_PTS], fx_[BOLT_PTS], fy[BOLT_PTS];
