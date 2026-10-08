@@ -1259,11 +1259,14 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
-				else if (i == 1) {   // a medallion in the place's colour (gold, silver, bronze)
-					float mr = ih * 0.42f;
-					UI_Circle(t.x + t.w / 2, ic, mr, rc);
-					UI_Circle(t.x + t.w / 2, ic, mr - WP(3), COL_ROW_TOP);
-					UI_PicTint(Rect(t.x + t.w / 2 - mr * 0.5f, ic - mr * 0.5f, mr, mr), "icon-ladder", rc, 1.0f);
+				else if (i == 1) {   // an emblem, as the awards': a podium in a hexagon of the place's colour (gold, silver, bronze; else the accent)
+					color_t pc = pm->rank > 0 && pm->rank <= 3 ? rc : pm->rank > 0 ? COL_ACCENT : COL_FG_FAINT;
+					qwl_rect_t hx = RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f);
+					UI_PicTint(RInset(hx, -hx.w * 0.5f), "glow-white", pc, 0.16f);
+					UI_PicTint(hx, "hex-badge", COL_BAND, 1.0f);
+					UI_PicTint(hx, "hex-badge", pc, 0.14f);
+					UI_PicTint(hx, "hex-badge-rim", pc, 0.9f);
+					UI_PicTint(RCentered(hx, hx.w * 0.56f, hx.w * 0.56f), "icon-award-podium", pc, 1.0f);
 				}
 				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
 				v.color = i == 1 ? (pm->rank > 0 ? rc : COL_FG_FAINT) : COL_WHITE;
