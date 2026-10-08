@@ -323,14 +323,15 @@ static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, co
 	UI_TextBox(Rect(r.x, top + UI_CapHeight(v) + WP(14) + 1 + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// A stat table's head: a darker band, its columns' names (x, the right edge
-// of each but the first: left-aligned).
+// A stat table's head: its columns' names over an accent rule fading out
+// (x: the first's left, the others' right edges).
 static void Draw_StatTableHead(qwl_rect_t r, int n, const float *xs, const char *const *names)
 {
 	qwl_text_t t = TLabel(WP(9), COL_FG_DIM);
 	int i;
 	t.track = 0.25f;
-	UI_Card(r, COL_BAND);
+	UI_Fill(Rect(r.x, r.y + r.h - 1, r.w, 1), COL_RULE);
+	UI_PicTint(Rect(r.x, r.y + r.h - WP(2), r.w * 0.5f, WP(2)), "hwash", COL_ACCENT, 0.9f);
 	for (i = 0; i < n; i++) UI_TextBox(i ? Rect(r.x, r.y, xs[i] - r.x, r.h) : Rect(xs[0], r.y, r.w, r.h), t, i ? HA_RIGHT : HA_LEFT, VA_MIDDLE, names[i]);
 }
 
@@ -380,14 +381,14 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 		// win rate: the ring, the figure in it, wins / losses / games along the foot
 		qwl_rect_t g;
 		float cx, cy, rad = WP(58), sweep;
-		qwl_text_t big = THead(WP(36), COL_WHITE), pc = THead(WP(18), COL_ACCENT), lab = TLabel(WP(8.5f), COL_FG_DIM);
-		lab.track = 0.3f;
+		qwl_text_t big = THead(WP(36), COL_WHITE), pc = THead(WP(18), COL_ACCENT);
 		e = StatIn(1, 0, 0.7f); old = PushAlpha(e);
 		by = Draw_StatHead(x0, y, c1, "WIN RATE", NULL);
 		g = Rect(x0, by + WP(12) * (1 - e), c1, rowh);
 		UI_Card(g, COL_ROW);
-		cx = g.x + g.w / 2; cy = g.y + WP(24) + rad / 0.40f * 0.5f;
+		cx = g.x + g.w / 2; cy = g.y + WP(20) + rad / 0.40f * 0.5f;
 		sweep = (wr >= 0 ? wr / 100.0f : 0) * EaseOutQuint(StatIn(2, 0, 1.1f));
+		UI_PicTint(RCentered(Rect(cx, cy, 0, 0), rad * 3.2f, rad * 3.2f), "glow-white", COL_ACCENT, 0.12f);
 		UI_Sprite(RCentered(Rect(cx, cy, 0, 0), rad / 0.40f, rad / 0.40f), "ring-arc", (int)(sweep * 100 + 0.5f), 11, 101, 1.0f);
 		{
 			const char *v = wr >= 0 ? va("%d", (int)(wr * EaseOutQuint(StatIn(2, 0, 1.1f)) + 0.5f)) : "-";
@@ -395,20 +396,19 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			UI_TextAt(cx - (vw + pw) / 2, cy - UI_CapHeight(big) / 2, big, v);
 			if (wr >= 0) UI_TextAt(cx - (vw + pw) / 2 + vw + WP(2), cy - UI_CapHeight(big) / 2 + UI_CapHeight(big) - UI_CapHeight(pc), pc, "%");
 		}
-		{   // a third of the card each, a rule above them
-			const char *gv[3], *gl[3] = { "WINS", "LOSSES", "GAMES" };
-			color_t gc[3];
-			char a[12], b[12], c[12];
-			float fy = g.y + g.h - WP(64), tw = (g.w - WP(32)) / 3;
-			snprintf(a, sizeof(a), "%d", wins); snprintf(b, sizeof(b), "%d", losses); snprintf(c, sizeof(c), "%d", games);
-			gv[0] = a; gv[1] = b; gv[2] = c; gc[0] = COL_WIN; gc[1] = COL_LOSS; gc[2] = COL_WHITE;
-			UI_Fill(Rect(g.x + WP(18), fy - WP(14), g.w - WP(36), 1), COL_RULE);
-			for (i = 0; i < 3; i++) {
-				qwl_text_t v = THead(WP(20), gc[i]);
-				float sx = g.x + WP(16) + tw * i;
-				UI_TextBox(Rect(sx, fy, tw, 0), v, HA_CENTER, VA_TOP, gv[i]);
-				UI_TextBox(Rect(sx, fy + UI_CapHeight(v) + WP(9), tw, 0), lab, HA_CENTER, VA_TOP, gl[i]);
-			}
+		{   // wins on the left, losses on the right, a bar split between them, the games under it
+			qwl_text_t wv = THead(WP(26), COL_WIN), lv = THead(WP(26), COL_LOSS), gl = TLabel(WP(9), COL_FG_DIM);
+			float bx = g.x + WP(20), bw = g.w - WP(40), fy = g.y + g.h - WP(84), bar = fy + UI_CapHeight(wv) + WP(22), split = games ? bw * wins / games : bw / 2;
+			char a[16], b[16];
+			gl.track = 0.25f;
+			snprintf(a, sizeof(a), "%d", wins); snprintf(b, sizeof(b), "%d", losses);
+			UI_TextAt(bx, fy, wv, a);
+			UI_TextAt(bx + UI_TextWidth(wv, a) + WP(8), fy + UI_CapHeight(wv) - UI_CapHeight(gl), gl, "WINS");
+			UI_TextBox(Rect(bx, fy, bw, 0), lv, HA_RIGHT, VA_TOP, b);
+			UI_TextBox(Rect(bx, fy + UI_CapHeight(lv) - UI_CapHeight(gl), bw - UI_TextWidth(lv, b) - WP(8), 0), gl, HA_RIGHT, VA_TOP, "LOSSES");
+			UI_NineSliceTint(Rect(bx, bar, bw, WP(8)), WP(4), "rr-white", COL_LOSS, 1.0f);
+			if (wins) UI_NineSliceTint(Rect(bx, bar, max(WP(8), split * EaseOutQuint(StatIn(2, 0, 1.1f))), WP(8)), WP(4), "rr-white", COL_WIN, 1.0f);
+			UI_TextBox(Rect(bx, bar + WP(20), bw, 0), gl, HA_CENTER, VA_TOP, va("%d GAMES", games));
 		}
 		PopAlpha(old);
 	}
@@ -471,15 +471,20 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			float ei = StatIn(6 + i, 0.04f, 0.5f), o2 = PushAlpha(ei * (C.items[i] ? 1.0f : 0.45f)), ih = WP(48), iwd = ih * aspect[i];
 			float avg = C.items_avg[i] >= -1.5f ? C.items_avg[i] : C.maps_played ? C.items[i] / (float)C.maps_played : 0;
 			qwl_text_t v = THead(WP(24), COL_WHITE), l = TLabel(WP(9), COL_FG_DIM);
-			float ry;
 			l.track = 0.2f;
-			UI_Card(t, COL_ROW);
-			UI_PicTint(Rect(t.x + t.w / 2 - WP(40), t.y + WP(6), WP(80), WP(66)), "glow-white", QWL_RGB(glow[i], 255), 0.3f * ei);
-			UI_Pic(Rect(t.x + t.w / 2 - iwd / 2, t.y + WP(16) + WP(6) * (1 - ei), iwd, ih), va("items/%s", art[i]), 1.0f);
-			UI_TextBox(Rect(t.x, t.y + WP(84), t.w, 0), v, HA_CENTER, VA_TOP, C.items_avg[i] == -1 ? "-" : va("%.1f", avg));
-			ry = t.y + WP(84) + UI_CapHeight(v) + WP(14);
-			UI_Fill(Rect(t.x + WP(14), ry, t.w - WP(28), 1), COL_RULE);
-			UI_TextBox(Rect(t.x, ry + WP(11), t.w, 0), l, HA_CENTER, VA_TOP, va("%s TOTAL", FmtThousands(C.items[i])));
+			{   // the item lit from below in its colour on a darker stage, a bar of the colour, the figures under it
+				color_t gc = QWL_RGB(glow[i], 255);
+				qwl_rect_t stage = Rect(t.x, t.y, t.w, WP(92));
+				UI_Card(t, COL_ROW);
+				UI_Card(stage, COL_BAND);
+				UI_Fill(Rect(stage.x, stage.y + stage.h - 2 * QWL_RADIUS_SOFT, stage.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
+				UI_PicTint(Rect(stage.x, stage.y + stage.h * 0.25f, stage.w, stage.h * 0.75f), "vwash", gc, 0.28f);
+				UI_PicTint(Rect(t.x + t.w / 2 - WP(44), stage.y + stage.h - WP(52), WP(88), WP(64)), "glow-white", gc, 0.35f * ei);
+				UI_Pic(Rect(t.x + t.w / 2 - iwd * 0.6f, stage.y + stage.h - ih * 1.2f - WP(10) + WP(6) * (1 - ei), iwd * 1.2f, ih * 1.2f), va("items/%s", art[i]), 1.0f);
+				UI_Fill(Rect(stage.x, stage.y + stage.h, stage.w, WP(2)), gc);
+				UI_TextBox(Rect(t.x, stage.y + stage.h + WP(16), t.w, 0), v, HA_CENTER, VA_TOP, C.items_avg[i] == -1 ? "-" : va("%.1f", avg));
+				UI_TextBox(Rect(t.x, stage.y + stage.h + WP(16) + UI_CapHeight(v) + WP(11), t.w, 0), l, HA_CENTER, VA_TOP, va("%s TOTAL", FmtThousands(C.items[i])));
+			}
 			PopAlpha(o2);
 		}
 	}
@@ -496,6 +501,7 @@ static float Draw_StatsTab(float x0, float y0, float w, const qwl_profile_t *P, 
 			int j;
 			UI_Card(p, COL_ROW);
 			UI_Card(wb, COL_BAND);
+			UI_Fill(Rect(wb.x + wb.w - 2 * QWL_RADIUS_SOFT, wb.y, 2 * QWL_RADIUS_SOFT, wb.h), COL_BAND);   // square where it meets the figures
 			UI_Pic(Rect(wb.x + wb.w / 2 - WP(30) * aspect[i] / 2, wb.y + wb.h / 2 - WP(20), WP(30) * aspect[i], WP(30)), va("items/%s", wk[i]), 1.0f);
 			UI_TextBox(Rect(wb.x, wb.y + wb.h / 2 + WP(14), wb.w, 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, UI_Upper(wk[i]));
 			for (j = 0; j < 4; j++) {
