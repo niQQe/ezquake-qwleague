@@ -752,8 +752,18 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 	pos = curtime * d->fps;
 	f = (int)floor(pos);
 	k = (float)(pos - f);
-	AnimFrame(r, name, d, f, alpha * (1.0f - k));
-	AnimFrame(r, name, d, f + 1, alpha * k);
+	if (Draw_BlendFlags()) {
+		// light adds: the two frames' shares sum to one
+		AnimFrame(r, name, d, f, alpha * (1.0f - k));
+		AnimFrame(r, name, d, f + 1, alpha * k);
+	}
+	else {
+		// covering: two part-covering layers would let the scene through
+		// mid-way (a dip each frame, a flicker), so the next frame is laid
+		// over this one, coming in
+		AnimFrame(r, name, d, f, alpha);
+		AnimFrame(r, name, d, f + 1, alpha * k);
+	}
 	return true;
 }
 
