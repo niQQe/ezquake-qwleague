@@ -350,15 +350,18 @@ void Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live)
 // The web's ratingTier colours for a QWLR figure.
 color_t QwlrColor(float r) { return UI_QwlrColor(r); }
 // A heading set inside a panel: accent tick, title, a hint on the right, a rule.
-void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint)
+// A section's title, free above its card (the profile's, Overwatch's): the
+// title on the left, a hint on the right, in a row `h` tall.
+void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint)
 {
-	Draw_PanelTitle(r.x + WP(20), r.y + WP(20), title);
+	qwl_text_t t = THead(WP(24), COL_WHITE);
+	t.track = 0.02f;
+	UI_TextBox(Rect(x, y, w, h), t, HA_LEFT, VA_MIDDLE, title);
 	if (hint && hint[0]) {
-		qwl_text_t h = TLabel(WP(8.5f), COL_FG_FAINT);
-		h.track = 0.3f;
-		UI_TextBox(Rect(r.x, r.y + WP(22), r.w - WP(20), 0), h, HA_RIGHT, VA_TOP, hint);
+		qwl_text_t k = TLabel(WP(10), COL_FG_DIM);
+		k.track = 0.25f;
+		UI_TextBox(Rect(x, y, w, h), k, HA_RIGHT, VA_MIDDLE, hint);
 	}
-	UI_Fill(Rect(r.x + WP(20), r.y + WP(48), r.w - WP(40), 1), COL_RULE);
 }
 // Placings: gold, silver, bronze; everyone else `rest`.
 color_t RankColor(int rank, color_t rest)
@@ -374,10 +377,12 @@ color_t RarityColor(int rarity, int a)
 }
 
 // A panel: the surface and its head.
+// A titled panel in `r`: the title free along its top (PANEL_TITLE_H), the
+// card under it; what goes in the card starts PANEL_BODY down from r.y.
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint)
 {
-	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-	Draw_PanelHead(r, title, hint);
+	Draw_SectionTitle(r.x, r.y, r.w, PANEL_TITLE_H, title, hint);
+	UI_Card(Rect(r.x, r.y + PANEL_TITLE_H + PANEL_GAP, r.w, r.h - PANEL_TITLE_H - PANEL_GAP), COL_ROW);
 }
 // A group heading between card grids: diamond, label, a rule fading out.
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count)

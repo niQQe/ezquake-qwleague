@@ -218,9 +218,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 
 static void Draw_OvTitle(float x, float y, float w, const char *title)
 {
-	qwl_text_t t = THead(WP(24), COL_WHITE);
-	t.track = 0.02f;
-	UI_TextBox(Rect(x, y, w, OV_TITLE), t, HA_LEFT, VA_MIDDLE, title);
+	Draw_SectionTitle(x, y, w, OV_TITLE, title, NULL);
 }
 
 // The match history, under its title row (its mode filter on the right,
@@ -311,10 +309,7 @@ static float StatIn(int i, float step, float dur)
 // its right; returns where its boxes start.
 static float Draw_StatHead(float x, float y, float w, const char *title, const char *hint)
 {
-	qwl_text_t h = TLabel(WP(10), COL_FG_DIM);
-	h.track = 0.25f;
-	Draw_OvTitle(x, y, w, title);
-	if (hint) UI_TextBox(Rect(x, y, w, OV_TITLE), h, HA_RIGHT, VA_MIDDLE, hint);
+	Draw_SectionTitle(x, y, w, OV_TITLE, title, hint);
 	return y + OV_TITLE + WP(12);
 }
 

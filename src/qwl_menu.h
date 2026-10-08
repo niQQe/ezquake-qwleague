@@ -380,7 +380,9 @@ qbool Relics_Click(int id);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
 qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
-void Draw_PanelHead(qwl_rect_t r, const char *title, const char *hint);
+#define PANEL_TITLE_H WP(36)   // a panel's title row, above its card
+#define PANEL_GAP     WP(8)    // between the title and the card
+void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint);
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);
 color_t RarityColor(int rarity, int a);
