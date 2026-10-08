@@ -1489,8 +1489,9 @@ def hexlive_pillar(style):
     adding where they cross, each bright at the frame and fading out as it
     rises; each lights up on its own uneven beat, reaching higher as it
     brightens, then dims and draws back (Overwatch's 80 — light radiating
-    up, no waves). Broad soft red ones, thin pale-white ones among them,
-    and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
+    up, no waves). Wide ones always there, softly, each once a loop
+    surging very bright for a moment; broad soft red ones; thin pale-white
+    ones among them; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
     near-white light wells up and dies away."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
@@ -1511,6 +1512,12 @@ def hexlive_pillar(style):
     for i in range(4):                                               # narrow, short, white-hot
         cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.55, 0.85), rnd.uniform(0.2, 0.4), rnd.uniform(1.5, 3.0), 2))
+    wide = []                                                        # wide, always there, now and then surging
+    x = 0.2
+    while x < 0.8:
+        w = rnd.uniform(0.16, 0.24)
+        wide.append((x + w / 2, w / 2, rnd.uniform(0, 1), rnd.uniform(0.75, 0.95)))
+        x += w * rnd.uniform(0.7, 0.9)                               # a little overlap
     flares = [(rnd.uniform(0.35, 0.65), rnd.uniform(0, 1))]
     frames = []
     for f in range(HF_LIVE_FRAMES):
@@ -1526,6 +1533,15 @@ def hexlive_pillar(style):
             if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
             elif kind == 1: hotlight = hotlight + across * beam * b * on * 0.35   # pale white
             else: hotlight = hotlight + across * beam * b * on
+        for x0, hw, t0, reach0 in wide:
+            e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5) + 0.5, 0, 1)
+            across = e2 * e2 * (3 - 2 * e2)
+            p = (t - t0) % 1.0
+            surge = ((p / 0.05) if p < 0.05 else max(0.0, 1 - (p - 0.05) / 0.15)) if p < 0.2 else 0.0
+            surge = surge * surge * (3 - 2 * surge)                     # once a loop: very bright, briefly
+            beam = np.clip(1 - V / (reach0 * (1 + 0.15 * surge)), 0, 1) ** 1.2
+            light = light + across * beam * 0.3
+            hotlight = hotlight + across * beam * surge * 1.6
         white = np.zeros_like(U)
         for x0, t0 in flares:
             p = (t - t0) % 1.0
