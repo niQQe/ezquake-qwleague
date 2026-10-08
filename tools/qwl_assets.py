@@ -1491,8 +1491,8 @@ def hexlive_pillar(style):
     brightens, then dims and draws back (Overwatch's 80 — light radiating
     up, no waves), starting the column's red at the frame and paling to
     a subtle white as it rises. Wide ones always there, softly, every other
-    one once a loop surging brighter for a moment; broad soft red ones; thin pale-white
-    ones among them; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
+    one once a loop surging brighter for a moment; broad soft red ones; thin
+    shining white ones flashing up among them now and then; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
     near-white light wells up and dies away."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
@@ -1507,9 +1507,9 @@ def hexlive_pillar(style):
     for i in range(10):                                              # broad, soft
         cols.append((centre(), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), 0))
-    for i in range(8):                                               # thin, pale, white
-        cols.append((centre(), rnd.uniform(0.012, 0.03), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-                     rnd.uniform(0.45, 0.8), rnd.uniform(0.45, 0.9), rnd.uniform(1.5, 3.5), 1))
+    for i in range(8):                                               # thin, shining white, now and then
+        cols.append((centre(), rnd.uniform(0.012, 0.03), 1, rnd.uniform(0, 1),
+                     rnd.uniform(0.8, 1.0), rnd.uniform(0.45, 0.9), 0, 1))
     for i in range(4):                                               # narrow, short, white-hot
         cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5), 2))
@@ -1524,15 +1524,20 @@ def hexlive_pillar(style):
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
         light = np.zeros_like(U)
-        hotlight = np.zeros_like(U)
+        hotlight = np.zeros_like(U); shine = np.zeros_like(U)
         for x0, hw, k_, ph, b, reach0, sharp, kind in cols:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.4) + 0.5, 0, 1)
             across = e2 * e2 * (3 - 2 * e2)                            # its sides soft
-            on = _loop(t, k_, ph) ** sharp                              # lighting up, dimming; some briefly
+            if kind == 1:                                                # a shine: once a loop, a moment
+                p = (t * k_ + ph) % 1.0
+                on = ((p / 0.06) if p < 0.06 else max(0.0, 1 - (p - 0.06) / 0.14)) if p < 0.2 else 0.0
+                on = on * on * (3 - 2 * on)
+            else:
+                on = _loop(t, k_, ph) ** sharp                          # lighting up, dimming; some briefly
             reach = reach0 * (0.45 + 0.55 * on)                         # reaching higher as it brightens
             beam = np.clip(1 - V / reach, 0, 1) ** 1.4                  # bright at the frame, fading out up
             if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
-            elif kind == 1: hotlight = hotlight + across * beam * b * on * 0.22   # pale white
+            elif kind == 1: shine = shine + (across + np.exp(-((U - x0) / (hw * 4)) ** 2) * 0.4) * beam * b * on * 1.3   # a core and its glow
             else: hotlight = hotlight + across * beam * b * on
         for x0, hw, t0, reach0 in wide:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5) + 0.5, 0, 1)
@@ -1552,13 +1557,14 @@ def hexlive_pillar(style):
                 white = np.maximum(white, 0.5 * k * np.exp(-((U - x0) / 0.16) ** 2 - (V / (0.12 + 0.08 * k)) ** 2))
         lk = np.clip(light, 0, 1.0) * 0.4
         white = np.clip(white + np.clip(hotlight, 0, 1.2) * 0.45, 0, 0.7)
-        k = side * (lk + white) + 1e-6
+        shine = np.clip(shine, 0, 1)
+        k = side * (lk + white + shine) + 1e-6
         # the light starts the column's own red at the frame and pales to a
         # subtle white as it rises
         up = np.clip(V / 0.75, 0, 1) ** 1.2
         tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
         hot = tone + (255 - tone) * (0.3 + 0.4 * up)[..., None]
-        rgb = (tone * (side * lk)[..., None] + hot * (side * white)[..., None]) / k[..., None]
+        rgb = (tone * (side * lk)[..., None] + hot * (side * white)[..., None] + 255.0 * (side * shine)[..., None]) / k[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames)
 
