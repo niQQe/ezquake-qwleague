@@ -35,10 +35,21 @@ float cachedMatrix[16];
 
 glm_image_framedata_t imageData;
 static qbool draw_additive;
+static float draw_spin;
 
 void Draw_SetAdditive(qbool on)
 {
 	draw_additive = on;
+}
+
+void Draw_SetImageSpin(float radians)
+{
+	draw_spin = radians;
+}
+
+float Draw_ImageSpin(void)
+{
+	return draw_spin;
 }
 
 int Draw_BlendFlags(void)

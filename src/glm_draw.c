@@ -51,11 +51,38 @@ extern float cachedMatrix[16];
 #define GLM_HUDIMAGES_ALPHAHACK         8
 #define GLM_HUDIMAGES_SMOOTHEVERYTHING  (GLM_HUDIMAGES_SMOOTHTEXT | GLM_HUDIMAGES_SMOOTHCROSSHAIR | GLM_HUDIMAGES_SMOOTHIMAGES)
 
+// The image turned by `spin` radians about its centre (Draw_SetImageSpin):
+// each corner is placed on its own, in the same TL BL TR BR order.
+static void GLM_SetSpunCoordinates(glm_image_t* targ, float x1, float y1, float x2, float y2, float s, float s_width, float t, float t_height, int flags, float spin)
+{
+	float cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, hw = (x2 - x1) / 2, hh = (y2 - y1) / 2;
+	float c = cosf(spin), n = sinf(spin);
+	static const float corner[4][2] = { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		float dx = corner[i][0] * hw, dy = corner[i][1] * hh;
+		float v[4] = { cx + dx * c - dy * n, cy + dx * n + dy * c, 0, 1 };
+
+		R_MultiplyVector(cachedMatrix, v, v);
+		targ[i].pos[0] = v[0];
+		targ[i].pos[1] = v[1];
+		targ[i].tex[0] = corner[i][0] < 0 ? s : s + s_width;
+		targ[i].tex[1] = corner[i][1] < 0 ? t : t + t_height;
+		targ[i].flags = flags;
+	}
+}
+
 static void GLM_SetCoordinates(glm_image_t* targ, float x1, float y1, float x2, float y2, float s, float s_width, float t, float t_height, int flags)
 {
 	float v1[4] = { x1, y1, 0, 1 };
 	float v2[4] = { x2, y2, 0, 1 };
+	float spin = Draw_ImageSpin();
 
+	if (spin) {
+		GLM_SetSpunCoordinates(targ, x1, y1, x2, y2, s, s_width, t, t_height, flags, spin);
+		return;
+	}
 	R_MultiplyVector(cachedMatrix, v1, v1);
 	R_MultiplyVector(cachedMatrix, v2, v2);
 

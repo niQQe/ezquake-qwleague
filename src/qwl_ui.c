@@ -606,6 +606,19 @@ void UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
 	pic_tinted = false;
 }
 
+void UI_PicSpin(qwl_rect_t r, const char *name, float radians, color_t tint, float alpha)
+{
+	qbool clipped = clip_on;
+
+	if (RCulled(r)) return;
+	if (ClipHides(SX(r.x + r.w / 2), SY(r.y + r.h / 2))) return;
+	clip_on = false;   // a turned quad can't be trimmed to the clip: drawn whole while its centre is inside
+	Draw_SetImageSpin(radians);
+	UI_PicTint(r, name, tint, alpha);
+	Draw_SetImageSpin(0);
+	clip_on = clipped;
+}
+
 void UI_NineSliceTint(qwl_rect_t r, float radius, const char *name, color_t tint, float alpha)
 {
 	pic_tint = tint; pic_tinted = true;

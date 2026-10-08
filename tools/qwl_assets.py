@@ -1265,6 +1265,71 @@ def mote(hexv):
             p[x, y] = lerp(c, hot, max(0.0, 1 - d * 2.5)) + (int(255 * a),)
     return im
 
+# ---------------------------------------------------------------- particle art
+# White sprites for src/qwl_fx.c, tinted and (mostly) drawn as light: the
+# engine adds them (UI_BlendAdd) and turns them (UI_PicSpin), so each is one
+# soft, centred shape with a hot core — the colour comes from the emitter.
+
+def fx_dot():
+    """Soft glow: a hot pin core in a wide gaussian falloff."""
+    S = 64; im = Image.new('RGBA', (S, S)); p = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2)
+            a = (math.exp(-d * d * 3.2) * 0.75 + max(0.0, 1 - d * 3.5) ** 2 * 0.5) * min(1.0, (1 - d) * 4) if d < 1 else 0
+            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
+    return im
+
+def fx_spark():
+    """A streak along x: bright needle core, tapered both ends, head forward (right)."""
+    W, H = 128, 16; im = Image.new('RGBA', (W, H)); p = im.load()
+    for y in range(H):
+        for x in range(W):
+            u = (x + 0.5) / W; v = abs(y + 0.5 - H / 2) / (H / 2)
+            along = min(1.0, u / 0.75) ** 1.6 * min(1.0, (1 - u) / 0.1)
+            width = max(0.0, 1 - v / (0.25 + 0.75 * along))
+            a = along * (width ** 2 * 0.6 + max(0.0, 1 - v * 4) * 0.4)
+            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
+    return im
+
+def fx_shard():
+    """A crystal sliver pointing up: a thin kite with a lit edge and a dim face."""
+    W, H = 32, 96; im = Image.new('RGBA', (W, H)); p = im.load(); SSN = 4
+    for y in range(H):
+        for x in range(W):
+            acc = 0.0
+            for sy in range(SSN):
+                for sx in range(SSN):
+                    fx = (x + (sx + 0.5) / SSN) / W * 2 - 1; fy = (y + (sy + 0.5) / SSN) / H
+                    half = (fy / 0.7) if fy < 0.7 else (1 - fy) / 0.3   # widest at 70% down
+                    if abs(fx) < half * 0.9:
+                        acc += 1.0 if fx < 0 else 0.55                   # the lit facet and the shaded one
+            a = acc / (SSN * SSN)
+            p[x, y] = (255, 255, 255, int(255 * a))
+    return im
+
+def fx_ring():
+    """A thin soft ring: shockwaves and pulses (scaled up while fading)."""
+    S = 192; im = Image.new('RGBA', (S, S)); p = im.load()
+    for y in range(S):
+        for x in range(S):
+            d = math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2)
+            a = max(0.0, 1 - abs(d - 0.9) / 0.08) ** 1.5 + max(0.0, 1 - abs(d - 0.88) / 0.3) ** 3 * 0.35
+            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
+    return im
+
+def fx_bolt():
+    """One segment of a lightning arc along x: an even white-hot core in a glow,
+    round ends so the segments of a bolt join without seams."""
+    W, H = 64, 32; im = Image.new('RGBA', (W, H)); p = im.load(); r = H / 2
+    for y in range(H):
+        for x in range(W):
+            cx = min(max(x + 0.5, r), W - r)              # the capsule's spine
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - H / 2) / r
+            a = max(0.0, 1 - d / 0.2) + math.exp(-d * d * 3) * 0.6 * min(1.0, max(0.0, 1 - d) * 3)
+            p[x, y] = (255, 255, 255, int(255 * min(1.0, a)))
+    return im
+
 def land_card_collage(st):
     W, H = px(220), px(124)
     c = collage([f'{st}/avatars/avatar-{n}.webp' for n in (5, 9, 14, 19, 23, 28, 33, 39, 44, 50)], 5, px(40), px(4), px(6))
@@ -1798,6 +1863,9 @@ def manifest(st):
         'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura,
         # aura (Diamond and up) + demo animations from the web's AVIFs
         'glint': glint,
+        # particle art (src/qwl_fx.c)
+        'fx-dot': fx_dot, 'fx-spark': fx_spark, 'fx-shard': fx_shard,
+        'fx-ring': fx_ring, 'fx-bolt': fx_bolt,
         # landing page
         'land-logo': lambda: copy(f'{st}/logo.webp'),
         # carousel backgrounds: abstract, one per slide's purpose

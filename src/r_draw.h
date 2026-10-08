@@ -9,6 +9,10 @@ void R_Draw_LineRGB(float thickness, byte* color, float x_start, float y_start, 
 // sparks) instead of covering it; modern renderer only, classic draws them as usual.
 void Draw_SetAdditive(qbool on);
 int  Draw_BlendFlags(void);   // the IMAGEPROG_FLAGS_* that switch adds
+// Images drawn while set are turned by `radians` about their centres (0 = off);
+// modern renderer only. Spinning sparks and shards, streaks along their path.
+void  Draw_SetImageSpin(float radians);
+float Draw_ImageSpin(void);
 void R_DrawImage(float x, float y, float width, float height, float tex_s, float tex_t, float tex_width, float tex_height, byte* color, qbool alpha_test, texture_ref texnum, qbool isText, qbool isCrosshair);
 void R_DrawAlphaRectangleRGB(int x, int y, int w, int h, float thickness, qbool fill, byte* bytecolor);
 void R_Draw_FadeScreen(float alpha);
