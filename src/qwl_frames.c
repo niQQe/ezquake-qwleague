@@ -84,7 +84,7 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, int id)
 {
 	float U = r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	const char *st = style == HFRAME_OVERLOAD ? "overload" : "molten";
-	float pw = style == HFRAME_OVERLOAD ? 0.75f : 0.5f;   // Overwatch's 80: three quarters of the frame's width
+	float pw = style == HFRAME_OVERLOAD ? 0.6f : 0.45f;
 	qwl_rect_t col = Rect(cx - U * pw / 2, cy - U * 1.1f, U * pw, U * 1.1f);
 
 	// behind: the column (its red gradient still and covering; its light,

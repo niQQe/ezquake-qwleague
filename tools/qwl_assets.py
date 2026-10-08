@@ -1316,7 +1316,7 @@ HF_NEON_THICK = [(0.35, 1.0), (0.0, 0.72), (0.3, 1.0), (0.0, 0.7), (0.28, 1.0), 
 HEXFRAME = {
     'overload': dict(rim=(0xfcb191, 0xfca186, 0xa6443b), band=(0x1c0000, 0x3a0101), neon=0xff4101, neon_edge=0xf63b07,
                      glass=0xd8202c, streak=0xff7088, haze=0xe0508e, crack=0xff2a48, seed=80,
-                     pillar=0xf62a2a, pillar_dim=0xb01822, pillar_bar=0xffb8c4),
+                     pillar=0xf01818, pillar_dim=0xa81018, pillar_bar=0xff6a6a),
     'molten':   dict(rim=(0xfff2a8, 0xfee160, 0xb07020), band=(0x1c0a02, 0x3a1a04), neon=0xfdc63c, neon_edge=0xf1b24a,
                      glass=0xe07a1c, streak=0xffd890, haze=0xff9040, crack=0xffa040, seed=60,
                      pillar=0xff9a2c, pillar_dim=0xb05a10, pillar_bar=0xfff0c0),
@@ -1506,9 +1506,9 @@ def _column_light(st, U, V, light, hot, side):
     white as it rises; `hot` paler still."""
     import numpy as np
     c = lambda h: np.array(hexrgb(h), dtype=float)
-    up = np.clip(V / 0.75, 0, 1) ** 1.2
+    up = np.clip(V / 0.75, 0, 1) ** 1.6                          # red most of the way, paling only high up
     tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
-    pale = tone + (255 - tone) * (0.35 + 0.45 * up)[..., None]
+    pale = tone + (255 - tone) * (0.2 + 0.5 * up)[..., None]
     k = side * (light + hot) + 1e-6
     rgb = (tone * (side * light)[..., None] + pale * (side * hot)[..., None]) / k[..., None]
     return _rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1))
