@@ -1005,23 +1005,16 @@ static float Draw_HeadFigure(float x, float top, const char *value, const char *
 	return w;
 }
 
-// How many are ranked in mode m (its ladder, Europe): 0 until it's in.
-static int LadderSize(int m)
-{
-	static qwl_ladder_t L;   // a snapshot copy: large, kept off the stack
-	QWL_API_Ladder(qwl_profile_mode_ids[m], "eu", &L);
-	return L.state == QWL_LADDER_READY ? L.total : 0;
-}
-
 // Every mode they're ranked in, best first, as many as fit in r, under a
 // COMPETITIVE head, as Overwatch's rank plates: a plate washed in the tier's
 // colour from its left, its right end pointed (a pennant laid down); the emblem
-// (living) larger than the plate, over its left end; the mode over the tier.
+// (living) larger than the plate, over its left end; the mode over the tier;
+// its place on the ladder at its end (a podium, the number).
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
 	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_WHITE), tn = THead(WP(16), COL_WHITE);
-	float ph = WP(44), em = WP(70), tw = WP(196), tg = WP(14), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
+	float ph = WP(44), em = WP(70), tw = WP(280), tg = WP(14), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
@@ -1052,9 +1045,21 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 		UI_Fill(Rect(pl.x, pl.y, WP(3), ph), tc);
 		// the emblem over its left end, larger than it
 		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
-		UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
-		tn.color = COL_WHITE;
-		UI_TextFit(tx, ty + UI_CapHeight(md) + WP(8), tn, pl.x + pl.w - tx, tiers[ti].label);
+		{   // its place on the ladder at the plate's end: the podium, the number in the place's colour
+			const qwl_pmode_t *pm = &P->modes[order[i]];
+			qwl_text_t rk = THead(WP(22), RankColor(pm->rank, COL_WHITE));
+			float rw = 0;
+			if (pm->rank > 0) {
+				const char *rs = va("#%d", pm->rank);
+				rw = WP(18) + WP(6) + UI_TextWidth(rk, rs);
+				UI_PicTint(Rect(pl.x + pl.w - rw, cy - WP(9), WP(18), WP(18)), "icon-award-podium", RankColor(pm->rank, COL_FG_2), 1.0f);
+				UI_TextAt(pl.x + pl.w - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
+				rw += WP(14);
+			}
+			UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
+			tn.color = COL_WHITE;
+			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(8), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
+		}
 		x += tw + tg;
 	}
 }
@@ -1238,18 +1243,17 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 			qwl_text_t v = THead(WP(32), COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2), sub = TS(F_BODY, WP(11), 0.02f, COL_FG_DIM);
 			float tg = WP(10), tw = (mw - 2 * tg) / 3, ih = WP(60);
 			int wr = g ? (int)(100.0f * pm->wins / g + 0.5f) : 0;
-			color_t rc = pm->rank > 0 ? RankColor(pm->rank, COL_FG) : COL_FG_FAINT;
 			char fig[3][24], lab[3][24], det[3][32];
 			l.track = 0.25f;
 			strlcpy(fig[0], pm->played ? FmtThousands(pm->elo) : "-", sizeof(fig[0]));
 			strlcpy(lab[0], pm->played ? va("%s", UI_Upper(tiers[ti].label)) : "UNRANKED", sizeof(lab[0]));
 			strlcpy(det[0], pm->peak ? va("Peak %s points", FmtThousands(pm->peak)) : "", sizeof(det[0]));
-			strlcpy(fig[1], pm->rank > 0 ? va("#%d", pm->rank) : "-", sizeof(fig[1]));
-			strlcpy(lab[1], "EUROPE RANK", sizeof(lab[1]));
-			strlcpy(det[1], pm->rank > 0 && LadderSize(prof_mode) ? va("Top %d%%", max(1, (int)(100.0f * pm->rank / LadderSize(prof_mode) + 0.5f))) : "", sizeof(det[1]));
+			strlcpy(fig[1], pm->qwlr >= 0 ? va("%.2f", pm->qwlr) : "-", sizeof(fig[1]));
+			strlcpy(lab[1], "AVERAGE QWLR", sizeof(lab[1]));
+			strlcpy(det[1], pm->qwlr >= 0 ? va("%s", UI_QwlrTier(pm->qwlr)) : "No rated matches yet", sizeof(det[1]));
 			strlcpy(fig[2], g ? va("%d%%", wr) : "-", sizeof(fig[2]));
 			strlcpy(lab[2], "WIN RATE", sizeof(lab[2]));
-			strlcpy(det[2], !g ? "" : pm->qwlr >= 0 ? va("%d-%d  -  QWLR %.2f", pm->wins, pm->losses, pm->qwlr) : va("%d wins  -  %d losses", pm->wins, pm->losses), sizeof(det[2]));
+			strlcpy(det[2], g ? va("%d wins  -  %d losses", pm->wins, pm->losses) : "", sizeof(det[2]));
 			for (i = 0; i < 3; i++) {
 				qwl_rect_t t;
 				float ic, ry;
@@ -1261,17 +1265,17 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
-				else if (i == 1) {   // an emblem, as the awards': a podium in a hexagon of the place's colour (gold, silver, bronze; else the accent)
-					color_t pc = pm->rank > 0 && pm->rank <= 3 ? rc : pm->rank > 0 ? COL_ACCENT : COL_FG_FAINT;
+				else if (i == 1) {   // an emblem, as the awards': the QWLR gauge in a hexagon of the rating's colour
+					color_t pc = pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT;
 					qwl_rect_t hx = RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f);
 					UI_PicTint(RInset(hx, -hx.w * 0.5f), "glow-white", pc, 0.16f);
 					UI_PicTint(hx, "hex-badge", COL_BAND, 1.0f);
 					UI_PicTint(hx, "hex-badge", pc, 0.14f);
 					UI_PicTint(hx, "hex-badge-rim", pc, 0.9f);
-					UI_PicTint(RCentered(hx, hx.w * 0.56f, hx.w * 0.56f), "icon-award-podium", pc, 1.0f);
+					UI_PicTint(RCentered(hx, hx.w * 0.56f, hx.w * 0.56f), "icon-qwlr", pc, 1.0f);
 				}
 				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
-				v.color = i == 1 ? (pm->rank > 0 ? rc : COL_FG_FAINT) : COL_WHITE;
+				v.color = i == 1 ? (pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT) : COL_WHITE;
 				UI_TextBox(Rect(t.x, t.y + WP(20) + ih + WP(14), t.w, 0), v, HA_CENTER, VA_TOP, fig[i]);
 				ry = t.y + WP(20) + ih + WP(14) + UI_CapHeight(v) + WP(16);
 				UI_Fill(Rect(t.x + WP(18), ry, t.w - WP(36), 1), COL_RULE);
