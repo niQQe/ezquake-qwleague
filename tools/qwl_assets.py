@@ -240,11 +240,6 @@ def award_glyph(kind, size=128):
             d.polygon(P([(17.5, 1), (13.5, 1), (11, 9), (15, 9)]), fill=255)
             E(12, 15, 7.5); E(12, 15, 6, fill=0); E(12, 15, 5)
             star(12, 15.3, 3.6, 1.5, fill=0)
-        elif kind == 'podium':    # three steps, the middle highest, a star over it
-            d.rectangle([2 * u, 15 * u, 8.6 * u, 22 * u], fill=255)
-            d.rectangle([9.2 * u, 11 * u, 14.8 * u, 22 * u], fill=255)
-            d.rectangle([15.4 * u, 17 * u, 22 * u, 22 * u], fill=255)
-            star(12, 5.6, 4.4, 1.85)
         elif kind == 'laurel':    # a wreath: two branches of leaves round a star, mirrored
             R, cx0, cy0 = 8.6, 12.0, 12.5
             for side in (1, -1):
@@ -1768,7 +1763,7 @@ def manifest(st):
         'icon-shop-frames': lambda: shop_glyph('frames'), 'icon-shop-avatars': lambda: shop_glyph('avatars'),
         'icon-shop-legacy': lambda: shop_glyph('legacy'),
         'icon-award-trophy': lambda: award_glyph('trophy'), 'icon-award-medal': lambda: award_glyph('medal'),
-        'icon-award-laurel': lambda: award_glyph('laurel'), 'icon-award-podium': lambda: award_glyph('podium'),
+        'icon-award-laurel': lambda: award_glyph('laurel'),
         'icon-qwlr': lambda: keyed_icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'qwlr-icon.png')),   # QWLR's emblem, full colour
         'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),

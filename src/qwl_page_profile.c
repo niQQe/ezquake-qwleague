@@ -198,7 +198,7 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool w
 		}
 		else UI_TextFit(x, ty + UI_CapHeight(rt) + WP(10) * k, op, qx - WP(14) * k - x, m->opponents[0] ? va("vs %s", m->opponents) : "");
 	}
-	if (m->qwlr >= 0) UI_QwlrBadge(qx, r.y + r.h / 2, WP(30) * k, m->qwlr);   // their rating in it
+	UI_QwlrBadge(qx, r.y + r.h / 2, WP(30) * k, m->qwlr);   // their rating in it (unrated: a dash)
 	UI_TextBox(Rect(r.x, ty, r.w - WP(16) * k, 0), dt, HA_RIGHT, VA_TOP, m->elo_before && d ? FmtDelta(d) : "-");
 	UI_TextBox(Rect(r.x, ty + UI_CapHeight(dt) + WP(10) * k, r.w - WP(16) * k, 0), ag, HA_RIGHT, VA_TOP, FmtAgo(m->when));
 	prof_match_ids[slot] = m->id;
@@ -1009,12 +1009,12 @@ static float Draw_HeadFigure(float x, float top, const char *value, const char *
 // COMPETITIVE head, as Overwatch's rank plates: a plate washed in the tier's
 // colour from its left, its right end pointed (a pennant laid down); the emblem
 // (living) larger than the plate, over its left end; the mode over the tier;
-// its place on the ladder at its end (a podium, the number).
+// its place on the ladder at its end.
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
-	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_WHITE), tn = THead(WP(16), COL_WHITE);
-	float ph = WP(44), em = WP(70), tw = WP(280), tg = WP(14), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
+	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_WHITE), tn = THead(WP(14), COL_WHITE);
+	float ph = WP(44), em = WP(70), tw = WP(236), tg = WP(10), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
@@ -1045,16 +1045,14 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 		UI_Fill(Rect(pl.x, pl.y, WP(3), ph), tc);
 		// the emblem over its left end, larger than it
 		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
-		{   // its place on the ladder at the plate's end: the podium, the number in the place's colour
+		{   // its place on the ladder at the plate's end, in the place's colour
 			const qwl_pmode_t *pm = &P->modes[order[i]];
 			qwl_text_t rk = THead(WP(22), RankColor(pm->rank, COL_WHITE));
 			float rw = 0;
 			if (pm->rank > 0) {
 				const char *rs = va("#%d", pm->rank);
-				rw = WP(18) + WP(6) + UI_TextWidth(rk, rs);
-				UI_PicTint(Rect(pl.x + pl.w - rw, cy - WP(9), WP(18), WP(18)), "icon-award-podium", RankColor(pm->rank, COL_FG_2), 1.0f);
+				rw = UI_TextWidth(rk, rs) + WP(10);
 				UI_TextAt(pl.x + pl.w - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
-				rw += WP(14);
 			}
 			UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
 			tn.color = COL_WHITE;
@@ -1278,7 +1276,7 @@ static float Draw_OverviewTab(float x0, float y0, float w, const qwl_profile_t *
 					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
 					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
 				}
-				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.08f, ih * 1.08f), "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem
+				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 0.86f, ih * 0.86f), "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem
 				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.1f, ih * 1.1f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
 				v.color = i == 1 ? (pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT) : COL_WHITE;
 				fy = st.y + st.h + WP(2) + (t.y + t.h - (st.y + st.h + WP(2)) - (UI_CapHeight(v) + WP(14) + UI_CapHeight(l) + WP(10) + UI_CapHeight(sub))) / 2;

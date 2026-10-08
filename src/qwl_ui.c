@@ -1363,16 +1363,16 @@ void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 
 // A rating as a badge: QWLR's emblem (icon-qwlr, full colour) and the figure in
 // its tier's colour, QWLR under the figure; left at x, centred on cy, the
-// emblem h tall.
+// emblem h tall. No rating (< 0): the emblem dim, a dash.
 // Returns its width.
 float UI_QwlrBadge(float x, float cy, float h, float rating)
 {
-	color_t c = UI_QwlrColor(rating);
+	color_t c = rating >= 0 ? UI_QwlrColor(rating) : COL_FG_FAINT;
 	qwl_text_t v = THead(h * 0.62f, c), l = TLabel(h * 0.26f, COL_FG_DIM);
-	const char *s = va("%.2f", rating);
+	const char *s = rating >= 0 ? va("%.2f", rating) : "-";
 	float tx = x + h + h * 0.22f, top;
 	l.track = 0.3f;
-	UI_Pic(Rect(x, cy - h / 2, h, h), "icon-qwlr", 1.0f);
+	UI_Pic(Rect(x, cy - h / 2, h, h), "icon-qwlr", rating >= 0 ? 1.0f : 0.3f);
 	top = cy - (UI_CapHeight(v) + h * 0.2f + UI_CapHeight(l)) / 2;
 	UI_TextAt(tx, top, v, s);
 	UI_TextAt(tx, top + UI_CapHeight(v) + h * 0.2f, l, "QWLR");
