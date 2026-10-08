@@ -1489,8 +1489,9 @@ def hexlive_pillar(style):
     adding where they cross, each bright at the frame and fading out as it
     rises; each lights up on its own uneven beat, reaching higher as it
     brightens, then dims and draws back (Overwatch's 80 — light radiating
-    up, no waves). Wide ones always there, softly, each once a loop
-    surging very bright for a moment; broad soft red ones; thin pale-white
+    up, no waves), starting the column's red at the frame and paling to
+    a subtle white as it rises. Wide ones always there, softly, every other
+    one once a loop surging brighter for a moment; broad soft red ones; thin pale-white
     ones among them; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
     near-white light wells up and dies away."""
     import numpy as np
@@ -1511,12 +1512,12 @@ def hexlive_pillar(style):
                      rnd.uniform(0.45, 0.8), rnd.uniform(0.45, 0.9), rnd.uniform(1.5, 3.5), 1))
     for i in range(4):                                               # narrow, short, white-hot
         cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
-                     rnd.uniform(0.55, 0.85), rnd.uniform(0.2, 0.4), rnd.uniform(1.5, 3.0), 2))
+                     rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5), 2))
     wide = []                                                        # wide, always there, now and then surging
     x = 0.2
     while x < 0.8:
         w = rnd.uniform(0.16, 0.24)
-        wide.append((x + w / 2, w / 2, rnd.uniform(0, 1), rnd.uniform(0.75, 0.95)))
+        wide.append((x + w / 2, w / 2, rnd.uniform(0, 1) if len(wide) % 2 else None, rnd.uniform(0.75, 0.95)))   # every other one surges
         x += w * rnd.uniform(0.7, 0.9)                               # a little overlap
     flares = [(rnd.uniform(0.35, 0.65), rnd.uniform(0, 1))]
     frames = []
@@ -1531,28 +1532,33 @@ def hexlive_pillar(style):
             reach = reach0 * (0.45 + 0.55 * on)                         # reaching higher as it brightens
             beam = np.clip(1 - V / reach, 0, 1) ** 1.4                  # bright at the frame, fading out up
             if kind == 0: light = light + across * beam * b * (0.2 + 0.8 * on)
-            elif kind == 1: hotlight = hotlight + across * beam * b * on * 0.35   # pale white
+            elif kind == 1: hotlight = hotlight + across * beam * b * on * 0.22   # pale white
             else: hotlight = hotlight + across * beam * b * on
         for x0, hw, t0, reach0 in wide:
             e2 = np.clip((hw - np.abs(U - x0)) / (hw * 0.5) + 0.5, 0, 1)
             across = e2 * e2 * (3 - 2 * e2)
-            p = (t - t0) % 1.0
-            surge = ((p / 0.05) if p < 0.05 else max(0.0, 1 - (p - 0.05) / 0.15)) if p < 0.2 else 0.0
-            surge = surge * surge * (3 - 2 * surge)                     # once a loop: very bright, briefly
+            p = (t - t0) % 1.0 if t0 is not None else 1.0
+            surge = ((p / 0.08) if p < 0.08 else max(0.0, 1 - (p - 0.08) / 0.2)) if p < 0.28 else 0.0
+            surge = surge * surge * (3 - 2 * surge)                     # once a loop: brighter, briefly
             beam = np.clip(1 - V / (reach0 * (1 + 0.15 * surge)), 0, 1) ** 1.2
             light = light + across * beam * 0.3
-            hotlight = hotlight + across * beam * surge * 1.6
+            hotlight = hotlight + across * beam * surge * 0.7
         white = np.zeros_like(U)
         for x0, t0 in flares:
             p = (t - t0) % 1.0
             if p < 0.22:                                                 # wells up, dies away
                 k = (p / 0.06) if p < 0.06 else 1 - (p - 0.06) / 0.16
                 k = k * k * (3 - 2 * k)
-                white = np.maximum(white, 0.8 * k * np.exp(-((U - x0) / 0.16) ** 2 - (V / (0.12 + 0.08 * k)) ** 2))
+                white = np.maximum(white, 0.5 * k * np.exp(-((U - x0) / 0.16) ** 2 - (V / (0.12 + 0.08 * k)) ** 2))
         lk = np.clip(light, 0, 1.0) * 0.4
-        white = np.clip(white + np.clip(hotlight, 0, 1.5) * 0.45, 0, 0.9)
+        white = np.clip(white + np.clip(hotlight, 0, 1.2) * 0.45, 0, 0.7)
         k = side * (lk + white) + 1e-6
-        rgb = (c(st['pillar_bar']) * (side * lk)[..., None] + 255.0 * (side * white)[..., None]) / k[..., None]
+        # the light starts the column's own red at the frame and pales to a
+        # subtle white as it rises
+        up = np.clip(V / 0.75, 0, 1) ** 1.2
+        tone = c(st['pillar']) + (c(st['pillar_bar']) - c(st['pillar'])) * up[..., None]
+        hot = tone + (255 - tone) * (0.3 + 0.4 * up)[..., None]
+        rgb = (tone * (side * lk)[..., None] + hot * (side * white)[..., None]) / k[..., None]
         frames.append(_rgba_from(rgb, np.clip(k, 0, 1) * np.clip(V / 0.02, 0, 1)))
     return _sheet(frames)
 
