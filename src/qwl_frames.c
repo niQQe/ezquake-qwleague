@@ -29,7 +29,6 @@ blinks:
 #define HF_SPAN   1.8f     // the aura layer's size, in frame widths (HF_GLOW_SPAN)
 #define HF_PORTRAIT (2 * HF_R * 0.866f * 0.9f)    // the portrait's width: fills the neon's interior, its edge under the band
 
-#define FX_EMBLEM    0xd8202c
 #define FX_PINK      0xd01a28
 #define FX_WHITE     0xff9aa2
 #define FX_GOLD      0xffa236
@@ -88,11 +87,8 @@ void Draw_HexFrame(qwl_rect_t r, int style, const char *avatar, const char *hero
 
 	// behind: the column (its red gradient still and covering; its light,
 	// the only thing moving in it, a loop added over it),
-	// the league's mark in Overload's, the air round the frame
+	// the air round the frame
 	UI_Pic(col, va("hexframe-%s-column", st), 0.95f);
-	if (style == HFRAME_OVERLOAD) {
-		UI_PicTint(RCentered(Rect(cx, cy - U * 0.7f, 0, 0), U * 0.28f, U * 0.28f), "logo-mark-white", QWL_RGB(FX_EMBLEM, 255), 0.85f);
-	}
 	UI_BlendAdd();
 	UI_AnimBlend(col, va("hexlive-%s-pillar", st), 1.0f);   // its beams, a 4 s loop
 	UI_AnimBlend(col, va("hexlive-%s-shine", st), 1.0f);    // its white light, 7 s: repeating only every 28 s

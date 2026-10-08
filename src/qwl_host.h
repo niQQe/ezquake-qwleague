@@ -16,6 +16,7 @@ extern cvar_t qwl_autoshot;     // dev: walk every screen, screenshot each, quit
 extern cvar_t qwl_autoshot_only;   // dev: only the screens whose shot name contains this
 extern cvar_t qwl_tier_preview; // dev: show another tier than the account's
 extern cvar_t qwl_fxlab;        // dev: the animated frames on show (qwl_frames.c)
+extern cvar_t qwl_hexframe;     // dev: your own profile shows the Overload hex frame and its hero
 extern cvar_t qwl_promo_time;   // dev: freeze the home carousel transition (secs)
 extern cvar_t qwl_page_time;    // dev: freeze the page transition (secs)
 extern cvar_t qwl_ui_scale;     // UI size; smaller = more room

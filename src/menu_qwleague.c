@@ -174,6 +174,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
+	{ "qwl_fxlab 0; qwl_hexframe 1; qwl_profile \"\" 0", "qwl_profile_hexframe" },
 };
 
 // The next screen from `i` on that the pass takes (qwl_autoshot_only: those

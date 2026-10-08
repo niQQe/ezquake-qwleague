@@ -19,6 +19,8 @@ enum {
 	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
 
+#define FX_PROFILE_HEX QWL_HITS_PROFILE   // FX emitter ids (qwl_fx.h) have their own space: four from here
+
 static int    prof_mode = 0;            // index into qwl_mock_modes / qwl_profile_mode_ids
 static int    prof_drop;                // a dropdown open: 0 none, 1 the overview's mode, 2 its maps' metric, 3 the achievements' filter, 4 the statistics' mode, 5 the history's mode
 static int    map_metric;               // the maps compared by: 0 win rate, 1 games
@@ -1065,7 +1067,7 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 	}
 }
 
-static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear)
+static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear, qbool own)
 {
 	qwl_rect_t card = Rect(r.x, r.y, PH_CARD, PH_CARD * 4 / 3);
 	float slant = PH_BAN * PH_SLANT, by = card.y + (card.h - PH_BAN) / 2, x, ranked_x;
@@ -1080,11 +1082,15 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.7f, WP(2)), "hwash", COL_ACCENT, 0.9f);
 	UI_PicTint(Rect(ban.x, ban.y + ban.h - WP(2), ban.w * 0.4f, WP(2)), "hwash", COL_ACCENT, 0.5f);
 
-	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner)
-	UI_PicTint(RInset(card, -card.w * 0.6f), "glow-white", tier, 0.3f);
-	UI_Drop(card, 22, 1.0f);
-	{
+	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner);
+	// qwl_hexframe 1 (dev, this machine only): your own shows the animated hex frame and its hero instead
+	if (own && qwl_hexframe.integer) {
+		Draw_HexFrame(RCentered(card, card.w, card.w), HFRAME_OVERLOAD, wear->avatar, "hooded", FX_PROFILE_HEX);
+	}
+	else {
 		qwl_card_t c = *wear;
+		UI_PicTint(RInset(card, -card.w * 0.6f), "glow-white", tier, 0.3f);
+		UI_Drop(card, 22, 1.0f);
 		c.name = "";
 		UI_ProfileCard(card, &c);
 	}
@@ -1423,7 +1429,7 @@ static void Draw_Profile(float dt)
 		if (it && it->kind == QWL_KIND_AVATAR) wear.avatar = it->id;
 		else if (it && it->kind == QWL_KIND_COVER) wear.cover = it->id;
 		else if (it) wear.frame = it->id;
-		Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_CARD * 4 / 3), P, &wear);
+		Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_CARD * 4 / 3), P, &wear, own);
 	}
 	PopAlpha(old);
 
