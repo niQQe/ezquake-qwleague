@@ -1070,8 +1070,12 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear, qbool own)
 {
 	qwl_rect_t card = Rect(r.x, r.y, PH_CARD, PH_CARD * 4 / 3);
-	float slant = PH_BAN * PH_SLANT, by = card.y + (card.h - PH_BAN) / 2, x, ranked_x;
-	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2 - slant, PH_BAN);   // from behind the card's middle; its slanted end after
+	// with the hex frame the portrait leads, as Overwatch's does: a slimmer
+	// band, the frame larger and breaking out over its top and foot
+	qbool hexed = own && qwl_hexframe.integer;
+	float banh = hexed ? WP(112) : PH_BAN;
+	float slant = banh * PH_SLANT, by = card.y + (card.h - banh) / 2, x, ranked_x;
+	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2 - slant, banh);   // from behind the card's middle; its slanted end after
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
 	color_t tier = QWL_RGB(tiers[ti].hex, 255);   // their main mode's: the card's light
 
@@ -1083,8 +1087,8 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 
 	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner);
 	// qwl_hexframe 1 (dev, this machine only): your own shows the animated hex frame and its hero instead
-	if (own && qwl_hexframe.integer) {
-		Draw_HexFrame(RCentered(card, card.w, card.w), HFRAME_OVERLOAD, wear->avatar, "hooded", FX_PROFILE_HEX);
+	if (hexed) {
+		Draw_HexFrame(RCentered(card, WP(206), WP(206)), HFRAME_OVERLOAD, wear->avatar, "hooded", FX_PROFILE_HEX);
 	}
 	else {
 		qwl_card_t c = *wear;
@@ -1099,7 +1103,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	{
 		qwl_text_t nm = THead(WP(46), COL_WHITE), cn = TS(F_DISPLAY, WP(14), 0.02f, COL_WHITE), cm = TLabel(WP(8), COL_FG_DIM);
 		qbool any = P->clans[0].name[0] || P->clans[1].name[0];
-		float bw = WP(22), bh = WP(31), ny = by + (PH_BAN - UI_CapHeight(nm) - (any ? WP(18) + bh : 0)) / 2, nw, cx = x;
+		float bw = WP(22), bh = WP(31), ny = by + (banh - UI_CapHeight(nm) - (any ? WP(18) + bh : 0)) / 2, nw, cx = x;
 		int k;
 		nm.track = 0.01f; cm.track = 0.3f;
 		nw = UI_TextAt(x, ny, nm, P->username);
@@ -1116,7 +1120,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		}
 		x += max(nw, cx - x) + WP(40);
 	}
-	UI_Fill(Rect(x, by + WP(30), 1, PH_BAN - WP(60)), COL_RULE_STRONG);
+	UI_Fill(Rect(x, by + WP(30), 1, banh - WP(60)), COL_RULE_STRONG);
 	x += WP(40);
 
 	ranked_x = x;   // the modes they're ranked in go here, once the record's place on the right is known
@@ -1134,7 +1138,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		if (P->twitch[0]) {
 			qwl_text_t t = TLabel(WP(10), COL_WHITE);
 			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
-			qwl_rect_t b = Rect(right - bw, by + (PH_BAN - WP(38)) / 2, bw, WP(38));
+			qwl_rect_t b = Rect(right - bw, by + (banh - WP(38)) / 2, bw, WP(38));
 			t.track = 0.2f;
 			UI_Card(b, UI_Hover() == HIT_PTWITCH ? COL_TWITCH_HOT : COL_TWITCH);
 			UI_Pic(Rect(b.x + WP(12), b.y + b.h / 2 - WP(8), WP(16), WP(16)), "icon-twitch", 1.0f);
@@ -1146,19 +1150,19 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 			qwl_text_t v = THead(WP(24), 0), l = TLabel(WP(8.5f), 0);
 			l.track = 0.3f;
 			gw = max(UI_TextWidth(v, m), UI_TextWidth(l, "MATCHES")) + max(UI_TextWidth(v, wr), UI_TextWidth(l, "WIN RATE")) + WP(30);
-			top = by + (PH_BAN - (UI_CapHeight(hd) + WP(16) + UI_CapHeight(v) + WP(11) + UI_CapHeight(l))) / 2;
+			top = by + (banh - (UI_CapHeight(hd) + WP(16) + UI_CapHeight(v) + WP(11) + UI_CapHeight(l))) / 2;
 		}
 		fx = right - gw;
 		if (fx < ranked_x + WP(200)) fx = right;   // no room for the record: the modes first
 		else {
-			UI_Fill(Rect(fx - WP(40), by + WP(30), 1, PH_BAN - WP(60)), COL_RULE_STRONG);
+			UI_Fill(Rect(fx - WP(40), by + WP(30), 1, banh - WP(60)), COL_RULE_STRONG);
 			UI_TextAt(fx, top, hd, "ALL MODES");
 		top += UI_CapHeight(hd) + WP(16);
 			fx += Draw_HeadFigure(fx, top, m, "MATCHES", COL_WHITE) + WP(30);
 			Draw_HeadFigure(fx, top, wr, "WIN RATE", COL_WHITE);
 			fx = right - gw - WP(56);
 		}
-		Draw_RankedModes(Rect(ranked_x, by, fx - ranked_x, PH_BAN), P);
+		Draw_RankedModes(Rect(ranked_x, by, fx - ranked_x, banh), P);
 	}
 }
 
