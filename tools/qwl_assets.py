@@ -1492,7 +1492,8 @@ def hexlive_pillar(style):
     up, no waves), starting the column's red at the frame and paling to
     a subtle white as it rises. Wide ones always there, softly, every other
     one once a loop surging brighter for a moment; broad soft red ones; thin
-    shining white ones flashing up among them now and then; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
+    shining white ones flashing up among them in loose bursts, several
+    together but none in step; and a few narrow, short, near-white ones by the frame. Now and then, close to the frame, a
     near-white light wells up and dies away."""
     import numpy as np
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
@@ -1507,9 +1508,10 @@ def hexlive_pillar(style):
     for i in range(10):                                              # broad, soft
         cols.append((centre(), rnd.uniform(0.07, 0.13), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.8), rnd.uniform(0.5, 0.95), rnd.uniform(1.2, 3.0), 0))
-    for i in range(8):                                               # thin, shining white, now and then
-        cols.append((centre(), rnd.uniform(0.012, 0.03), 1, rnd.uniform(0, 1),
-                     rnd.uniform(0.8, 1.0), rnd.uniform(0.45, 0.9), 0, 1))
+    bursts = [rnd.uniform(0, 1) for _ in range(2)]                   # thin, shining white: in loose bursts,
+    for i in range(16):                                              # several together, none in step
+        cols.append((centre(), rnd.uniform(0.012, 0.03), 1, (bursts[i % 2] + rnd.uniform(-0.07, 0.07)) % 1.0,
+                     rnd.uniform(0.7, 1.0), rnd.uniform(0.45, 0.9), 0, 1))
     for i in range(4):                                               # narrow, short, white-hot
         cols.append((centre(), rnd.uniform(0.03, 0.06), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
                      rnd.uniform(0.35, 0.55), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5), 2))
@@ -1530,7 +1532,7 @@ def hexlive_pillar(style):
             across = e2 * e2 * (3 - 2 * e2)                            # its sides soft
             if kind == 1:                                                # a shine: once a loop, a moment
                 p = (t * k_ + ph) % 1.0
-                on = ((p / 0.06) if p < 0.06 else max(0.0, 1 - (p - 0.06) / 0.14)) if p < 0.2 else 0.0
+                on = ((p / 0.06) if p < 0.06 else max(0.0, 1 - (p - 0.06) / 0.18)) if p < 0.24 else 0.0
                 on = on * on * (3 - 2 * on)
             else:
                 on = _loop(t, k_, ph) ** sharp                          # lighting up, dimming; some briefly
