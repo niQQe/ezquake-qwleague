@@ -1938,7 +1938,6 @@ def manifest(st):
     # left to right: full at the left edge easing out (a result's colour across a row)
     m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
-    m['diamond-ring'] = lambda: diamond(True)
     m['relic-beam'] = relic_beam
     return m
 
