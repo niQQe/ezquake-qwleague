@@ -85,10 +85,18 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	r = ROffset(r, 0, WP(12) * (1 - e) - WP(3) * k);
 	art = Rect(r.x, r.y, r.w, th);
 
-	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-	UI_Pic(art, ClipThumb(c->map, false), 1.0f);
-	UI_NineSlice(r, WP(12), "rim-border", 1.0f - k);
-	UI_NineSlice(r, WP(12), "rim-accent", 0.7f * k);
+	// a flat card, its corners soft; the map's shot fills its top to the corners (rounded with them,
+	// square where it meets the text below)
+	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
+	{
+		const char *pic = va("mapshot/%s", c->map[0] ? c->map : "_none");
+		if (!UI_PicExists(pic)) pic = "mapshot/_none";
+		UI_PicRounded(art, pic, 16.0f / 9.0f, QWL_RADIUS_SOFT, 1.0f);
+		UI_ClipBegin(Rect(art.x, art.y + art.h / 2, art.w, art.h / 2));
+		UI_PicRounded(art, pic, 16.0f / 9.0f, 0, 1.0f);
+		UI_ClipEnd();
+	}
+	if (k > 0.01f) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 0.7f * k);
 	UI_Region(HIT_CLIP0 + slot, r);
 
 	// what and how long
@@ -171,7 +179,7 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 		PopAlpha(old);
 		y += r.h;
 	}
-	else y = Draw_ClipGrid(x0, y, w, 3, L, 0, 0, false, ClipTabIn, dt);
+	else y = Draw_ClipGrid(x0, y, w, 4, L, 0, 0, false, ClipTabIn, dt);   // four across: the profile is wide
 	return y;
 }
 
