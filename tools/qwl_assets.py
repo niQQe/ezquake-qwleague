@@ -1460,10 +1460,11 @@ def _loop(t, k, ph):
 
 def hexlive_pillar(style):
     """The column of light behind the frame, as Overwatch's 80 does it: a
-    red column (solid to above the emblem, faint beyond) with darker
-    chevrons standing in it, and in it bars of light of uneven widths that
-    rise and fall like a meter's, soft-topped, paling toward white — and
-    now and then one flashing white and shooting up. Sides soft."""
+    gradient rising from the frame that swells and settles as a whole; in
+    it columns of light packed close, each fading in and out on its own
+    beat (fixed in place — nothing edges up or down, so nothing stutters);
+    and now and then, close to the frame, a near-white light welling up and
+    dying away. Darker chevrons stand faintly in the red. Sides soft."""
     import numpy as np
     W, H = 128, 320
     st = HEXFRAME[style]; rnd = random.Random(st['seed'])
@@ -1471,37 +1472,36 @@ def hexlive_pillar(style):
     ax = np.abs(U - 0.5) * 2
     e = np.clip((1 - ax) / 0.12, 0, 1); side = e * e * (3 - 2 * e)
     c = lambda h: np.array(hexrgb(h), dtype=float)
-    # the column: solid to 0.62 up, faint above; darker where the chevrons stand
-    solid = np.clip((0.66 - V) / 0.16, 0, 1) ** 1.5                     # fading into the faint column, no edge
-    faint = np.clip((1 - V) / 0.38, 0, 1) * 0.3
+    rise = np.clip(1 - V / 0.95, 0, 1) ** 1.3                    # strongest at the foot, gone at the top
     chev = V + ax * 0.12
-    dim = np.clip(1 - np.abs(chev - 0.5) / 0.07, 0, 1) * 0.9 + np.clip(1 - np.abs(chev - 0.33) / 0.03, 0, 1) * 0.5
-    bars = []
-    x = 0.06
-    while x < 0.94:
-        w = rnd.uniform(0.12, 0.24)
-        bars.append((x + w / 2, w / 2, rnd.uniform(0.25, 0.75), rnd.uniform(0.1, 0.3), rnd.choice((1, 2, 3)), rnd.uniform(0, 1), rnd.uniform(0.35, 0.85)))
-        x += w + rnd.uniform(0.04, 0.1)
-    flashes = [(rnd.randrange(len(bars)), rnd.uniform(0, 1)) for _ in range(3)]
+    dim = np.clip(1 - np.abs(chev - 0.5) / 0.06, 0, 1) * 0.5
+    cols = []
+    x = 0.04
+    while x < 0.96:
+        w = rnd.uniform(0.035, 0.08)
+        cols.append((x + w / 2, w / 2, rnd.uniform(0.45, 0.95), rnd.choice((1, 2)), rnd.uniform(0, 1), rnd.uniform(0.4, 1.0)))
+        x += w + rnd.uniform(0.005, 0.02)
+    flares = [(rnd.uniform(0.3, 0.7), rnd.uniform(0, 1)) for _ in range(2)]
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
-        light = np.zeros_like(U); white = np.zeros_like(U)
-        for i, (x0, hw, h0, amp, k, ph, b) in enumerate(bars):
-            across = np.clip((hw - np.abs(U - x0)) / 0.025 + 0.5, 0, 1)     # a bar: flat, soft-sided
-            top = h0 + amp * (2 * _loop(t, k, ph) - 1)                       # the bar's height, rising and falling
-            up = np.clip((top - V) / 0.07, 0, 1)                             # soft, flat top
-            light = np.maximum(light, across * up * b * (0.6 + 0.4 * (1 - V / max(top, 0.05))))
-            for j, t0 in flashes:
-                if j != i: continue
-                p = (t - t0) % 1.0
-                if p < 0.2:                                                   # a white flash shooting up
-                    reach = 0.15 + p / 0.2 * 0.95
-                    white = np.maximum(white, across * np.clip((reach - V) / 0.15, 0, 1) * (1 - p / 0.2) ** 0.8)
-        a = side * np.clip(solid * 0.95 + faint + light * 0.6 + white, 0, 1) * np.clip(V / 0.02, 0, 1)
-        rgb = c(st['pillar']) + (c(st['pillar_dim']) - c(st['pillar'])) * (dim * solid)[..., None]
-        rgb = rgb + (c(st['pillar_bar']) - rgb) * np.clip(light * 0.6, 0, 1)[..., None]
-        rgb = rgb + (255 - rgb) * np.clip(white, 0, 1)[..., None]
+        swell = 0.8 + 0.2 * _loop(t, 1, 0)
+        light = np.zeros_like(U)
+        for x0, hw, top, k, ph, b in cols:
+            across = np.clip((hw - np.abs(U - x0)) / 0.015 + 0.5, 0, 1)
+            up = np.clip((top - V) / 0.35, 0, 1)                       # each column fades out going up
+            light = np.maximum(light, across * up * b * _loop(t, k, ph) ** 1.5)
+        white = np.zeros_like(U)
+        for x0, t0 in flares:
+            p = (t - t0) % 1.0
+            if p < 0.35:                                                 # wells up, dies away
+                k = (p / 0.1) if p < 0.1 else 1 - (p - 0.1) / 0.25
+                k = k * k * (3 - 2 * k)
+                white = np.maximum(white, k * np.exp(-((U - x0) / 0.22) ** 2 - (V / (0.16 + 0.1 * k)) ** 2))
+        a = side * np.clip(rise * swell * 0.95 + light * rise * 0.5 + white, 0, 1) * np.clip(V / 0.02, 0, 1)
+        rgb = c(st['pillar']) + (c(st['pillar_dim']) - c(st['pillar'])) * dim[..., None]
+        rgb = rgb + (c(st['pillar_bar']) - rgb) * np.clip(light * 0.55, 0, 1)[..., None]
+        rgb = rgb + (255 - rgb) * np.clip(white * 1.2, 0, 0.92)[..., None]
         frames.append(_rgba_from(rgb, a))
     return _sheet(frames)
 
