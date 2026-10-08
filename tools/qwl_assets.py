@@ -1660,8 +1660,8 @@ def hexlive_band(style):
             if len(picked) >= count: break
         return picked
 
-    spots = ([(p_, 0.06, 0.11) for p_ in scatter(35, 0.055)] + [(p_, 0.035, 0.06) for p_ in scatter(35, 0.05)]
-             + [(p_, 0.018, 0.032) for p_ in scatter(30, 0.045)])
+    spots = ([(p_, 0.08, 0.13) for p_ in scatter(25, 0.07)] + [(p_, 0.05, 0.08) for p_ in scatter(30, 0.055)]
+             + [(p_, 0.03, 0.045) for p_ in scatter(15, 0.05)])
     # neighbours take their turns close together: each pane's beat read off
     # a smooth field over the band, so fades ripple through the glass in
     # local waves (never round the frame)
@@ -1671,18 +1671,23 @@ def hexlive_band(style):
         subtle.append(shard(px_, py_, rnd.uniform(lo, hi), True)
                       + ((beat(px_, py_) + rnd.uniform(-0.03, 0.03)) % 1.0, 1, rnd.uniform(0.4, 0.75)))
     chains = []
-    n = 40
+    n = 24
+    # their starts: evenly spread over the loop but dealt out at random —
+    # not by place, or the turns would sweep round the frame
+    starts = [j / n for j in range(n)]; rnd.shuffle(starts)
     for i in range(n):
         th = (i + rnd.uniform(-0.4, 0.4)) / n * 2 * math.pi
         x, y = on_ring(th, rnd.uniform(0.84, 0.94))
-        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.03, 0.045)
-        start = ((i * 13) % n) / n; gap = rnd.uniform(0.02, 0.035)   # starts spread over the loop
+        ang = rnd.uniform(0, 2 * math.pi); step = rnd.uniform(0.04, 0.06)
+        start = starts[i]; gap = rnd.uniform(0.02, 0.035)
         links = []
-        for j in range(rnd.randint(3, 6)):
+        for j in range(rnd.randint(3, 5)):
             ang += rnd.uniform(-0.5, 0.5)
-            links.append(shard(x, y, rnd.uniform(0.018, 0.06)) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
+            r = rnd.random()                                          # a mix, leaning large
+            size = rnd.uniform(0.02, 0.03) if r < 0.3 else rnd.uniform(0.035, 0.05) if r < 0.7 else rnd.uniform(0.055, 0.08)
+            links.append(shard(x, y, size) + ((start + j * gap) % 1.0, rnd.uniform(0.65, 1.0)))
             x += math.cos(ang) * step; y += math.sin(ang) * step
-        chains.append((links, rnd.choice((1, 2))))
+        chains.append((links, 2))
     frames = []
     for f in range(HF_BAND_FRAMES):
         t = f / HF_BAND_FRAMES
@@ -1694,11 +1699,11 @@ def hexlive_band(style):
         hot_f = np.zeros_like(X); hot_e = np.zeros_like(X)
         for links, kk in chains:
             for fl, ed, t0, b in links:
-                k = _blip((t * kk - t0) % 1.0, 0.16, 0.2) * b           # flares as its turn comes, fades after
+                k = _blip((t * kk - t0) % 1.0, 0.24, 0.2) * b           # flares as its turn comes, fades after
                 if k < 0.02: continue
                 hot_f = np.maximum(hot_f, fl * k); hot_e = np.maximum(hot_e, ed * k)
         glass = (soft_f * 0.22 + soft_e * 0.5) * win
-        shine = (hot_f * 0.75 + hot_e * 0.85) * win
+        shine = (hot_f * 0.95 + hot_e * 1.0) * win
         k = glass + shine + 1e-6
         tone = c(st['glass'])
         pale = tone + (255 - tone) * 0.55                                 # the lit pieces: glass catching light
