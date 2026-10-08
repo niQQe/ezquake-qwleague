@@ -1078,7 +1078,6 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	// the banner: its body and slanted end, the hexes out from behind the card, an accent line along its top and foot
 	UI_Fill(ban, COL_ROW);
 	UI_PicTint(Rect(ban.x + ban.w, ban.y, slant, ban.h), "slant-cap-v", COL_ROW, 1.0f);
-	UI_PicTint(Rect(ban.x + PH_CARD * 0.25f, ban.y, WP(900) * ban.h / WP(150), ban.h), "banner-hex", COL_ACCENT, 0.3f);   // from the card's edge
 	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.7f, WP(2)), "hwash", COL_ACCENT, 0.9f);
 	UI_PicTint(Rect(ban.x, ban.y + ban.h - WP(2), ban.w * 0.4f, WP(2)), "hwash", COL_ACCENT, 0.5f);
 

@@ -1757,38 +1757,21 @@ def hexlive_band(style):
 
 def hexlive_aura(style):
     """The air round the frame: a haze drifting, swelling unevenly; for
-    Overload the ground round it shattered into panes, their seams lit red,
-    hottest where they meet the frame, light running out along them; for
-    Molten a fan of light shimmering from its foot."""
+    Molten a fan of light shimmering from its foot too."""
     import numpy as np
     st = HEXFRAME[style]; S = 320
     X, Y = _hf_grid(S, HF_GLOW_SPAN)
     d = _hex_sdf(X, Y, HF_A - 0.05) - 0.05
     r = np.hypot(X, Y)
     hc = np.array(hexrgb(st['haze']), dtype=float)
-    if style == 'overload':
-        edge, lit, lit2, _ = _cells(X, Y, st['seed'] + 7, 70, 0.0055)
-        edge = edge * np.clip(np.maximum(lit, lit2) * 2.0 - 0.8, 0, 1)        # some seams lit, some not
-        near = np.where(d > 0, np.exp(-d / 0.11), 0)
-        im = Image.fromarray((np.clip(edge * near, 0, 1) * 255).astype(np.uint8), 'L')
-        glow = np.asarray(im.filter(ImageFilter.GaussianBlur(S / 70)), dtype=float) / 255
-        hot = np.where(d > -0.005, np.exp(-np.maximum(d, 0) / 0.02), 0) * np.clip(edge * 4, 0, 1)
-        hot = np.asarray(Image.fromarray((np.clip(hot, 0, 1) * 255).astype(np.uint8), 'L').filter(ImageFilter.GaussianBlur(S / 90)), dtype=float) / 255
-        cc = np.array(hexrgb(st['crack']), dtype=float)
     frames = []
     for f in range(HF_LIVE_FRAMES):
         t = f / HF_LIVE_FRAMES
         drift = _fbm(X / HF_GLOW_SPAN + 0.5, Y / HF_GLOW_SPAN + 0.5 + t, t, 3, 3, 4, st['seed'] + 20, 3)
         haze = np.where(d > 0, np.exp(-d / (0.07 + 0.07 * drift)), 0) * (0.3 + 0.45 * drift)
         if style == 'overload':
-            th = (np.arctan2(Y, X) / (2 * np.pi)) % 1.0
-            flow = _fbm(th, r * 2 - 2 * t, t, 8, 2, 4, st['seed'] + 21, 3)        # light running outward
-            lines = edge * near * (0.6 + 0.8 * np.clip(flow - 0.25, 0, 1)) * 2.4
-            g = glow * (0.5 + 0.6 * flow) * 2.2
-            hs = hot * (0.6 + 0.4 * flow) * 1.5
-            k = haze + lines + g + hs + 1e-6
-            rgb = (hc * haze[..., None] + cc * (lines + g)[..., None] + np.array((255, 220, 230)) * hs[..., None]) / k[..., None]
-            rgb = rgb + (255 - rgb) * np.clip(lines - 0.7, 0, 1)[..., None]
+            k = haze + 1e-6
+            rgb = np.ones(X.shape + (3,)) * hc
         else:
             ang = np.arctan2(X, Y)
             shimmer = _fbm(ang / (2 * np.pi) + 0.5, r * 2 - 2 * t, t, 14, 2, 4, st['seed'] + 22, 2)
