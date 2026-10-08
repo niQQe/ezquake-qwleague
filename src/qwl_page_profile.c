@@ -57,6 +57,7 @@ static void Profile_Mode(int m)
 // with BACK to wherever it was opened from.
 
 #define PROF_TABS    8                // the last (CUSTOMIZATION) on your own profile only
+#define PROF_RELICS  5
 #define PROF_CLIPS   6
 #define PROF_CUSTOM  7
 static const char *prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS", "CUSTOMIZATION" };
@@ -77,6 +78,7 @@ static void Profile_Tab(int t)
 	if (t == prof_tab) return;
 	prof_tab = t;
 	if (t == PROF_CUSTOM) Customization_Enter();
+	if (t == PROF_RELICS) Relics_Enter();
 	prof_tab_t0 = curtime;
 	UI_ScrollReset(&prof_scroll);
 	UI_Sound(QWL_SND_TICK);
@@ -828,115 +830,6 @@ static float Draw_AchievementsTab(float x0, float y0, float w, const char *who)
 	return max(y, y0 + WP(52) + 6 * WP(60));
 }
 
-// ---- RELICS -----------------------------------------------------------------
-
-// The relic catalog (frontend tokens/relics.ts): art, name, kind, rarity.
-typedef struct { const char *id, *name, *kind, *rarity, *blurb; unsigned light; float aspect; } qwl_relic_def_t;
-static const qwl_relic_def_t relic_defs[] = {
-	{ "beta-tester", "Beta Tester", "EVENT", "RARE", "Played 10+ games during the QWLeague beta.", 0x60a5fa, 471 / 720.0f },
-};
-
-static const qwl_relic_def_t *RelicDef(const char *id)
-{
-	int i;
-	for (i = 0; i < (int)(sizeof(relic_defs) / sizeof(relic_defs[0])); i++) if (!strcmp(relic_defs[i].id, id)) return &relic_defs[i];
-	return NULL;
-}
-
-// A relic on its plinth: a column of its light, the art floating over a lit
-// ring, motes rising.
-static void Draw_RelicStand(qwl_rect_t r, const qwl_relic_def_t *d, float e, float scale, int seed)
-{
-	color_t c = QWL_RGB(d->light, 255);
-	float cx = r.x + r.w / 2, base = r.y + r.h, ah = r.h * 0.74f * scale, aw = ah * d->aspect;
-	float bob = (float)sin(curtime * 1.3 + seed) * WP(6) * scale;
-	int i;
-	UI_PicTint(Rect(cx - r.w * 0.42f, r.y + r.h * 0.05f, r.w * 0.84f, r.h * 0.95f), "relic-beam", c, 0.55f * e);
-	UI_PicTint(Rect(cx - r.w * 0.6f, r.y - r.h * 0.05f, r.w * 1.2f, r.h * 0.9f), "glow-white", c, 0.18f * e);
-	UI_PicTint(Rect(cx - WP(150) * scale, base - WP(44) * scale, WP(300) * scale, WP(88) * scale), "relic-plinth", c, 0.9f * e);
-	for (i = 0; i < 9; i++) {
-		float u = (float)fmod(curtime * (0.12 + 0.03 * (i % 3)) + Hash01(seed * 31 + i), 1.0);
-		float mx = cx + (Hash01(seed * 17 + i * 7) - 0.5f) * WP(220) * scale, my = base - WP(20) - u * r.h * 0.8f;
-		UI_Circle(mx, my, WP(1.6f) * scale, QWL_RGB(d->light, (int)(200 * sin(u * M_PI) * e)));
-	}
-	UI_Pic(Rect(cx - aw / 2, base - WP(36) * scale - ah + bob - WP(24) * (1 - e), aw, ah), va("relics/%s", d->id), e);
-}
-
-static float Draw_RelicsTab(float x0, float y0, float w, const char *who, const char *display)
-{
-	static qwl_relics_t R;
-	qwl_rect_t room;
-	float e = TabIn(0, 0, 0.7f), old = PushAlpha(e), y;
-	int i;
-	QWL_API_Relics(who, &R);
-	room = Rect(x0, y0, w, R.state == QWL_LADDER_READY && R.count ? WP(990) : WP(420));
-	UI_NineSlice(room, WP(14), "rr-panel", 1.0f);
-	// the room: a faint grid of columns, dark at the edges
-	for (i = 1; i < 12; i++) UI_Fill(Rect(room.x + room.w * i / 12, room.y + WP(2), 1, room.h - WP(4)), QWL_RGB(0xffffff, 5));
-	UI_NineSlice(room, WP(14), "rim-border", 0.9f);
-	{
-		qwl_text_t k = TLabel(WP(9), COL_FG_DIM), t = THead(WP(30), COL_WHITE), p = TS(F_BODY, WP(10.5f), 0, COL_FG_DIM);
-		const char *cnt = va("%d relic%s", R.count, R.count == 1 ? "" : "s");
-		float pw = UI_TextWidth(p, cnt) + WP(24);
-		k.track = 0.45f;
-		UI_TextAt(room.x + WP(32), room.y + WP(32), k, "TROPHY ROOM");
-		UI_TextAt(room.x + WP(32), room.y + WP(52), t, va("%s'S RELICS", UI_Upper(display)));
-		UI_NineSlice(Rect(room.x + room.w - WP(32) - pw, room.y + WP(60), pw, WP(22)), WP(11), "rr-surface-2", 1.0f);
-		UI_TextBox(Rect(room.x + room.w - WP(32) - pw, room.y + WP(60), pw, WP(22)), p, HA_CENTER, VA_MIDDLE, cnt);
-	}
-	y = room.y + WP(110);
-	if (R.state != QWL_LADDER_READY) {
-		UI_TextBox(Rect(room.x, y + WP(160), room.w, 0), TLabel(WP(11), COL_FG_DIM), HA_CENTER, VA_TOP, R.state == QWL_LADDER_FAILED ? "RELICS UNAVAILABLE" : "LOADING...");
-	}
-	else if (!R.count) {
-		UI_TextBox(Rect(room.x, y + WP(140), room.w, 0), THead(WP(20), COL_FG_2), HA_CENTER, VA_TOP, "AN EMPTY ROOM");
-		UI_TextBox(Rect(room.x, y + WP(172), room.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "Relics are won: tournaments, season finishes, special awards and events.");
-	}
-	else {
-		// the centre plinth holds the first; the rest stand in the niches below
-		const qwl_relic_def_t *d = RelicDef(R.items[0].id);
-		float hero_e = TabIn(1, 0, 0.9f);
-		if (d) {
-			qwl_rect_t stand = Rect(room.x + room.w / 2 - WP(200), y, WP(400), WP(420));
-			color_t c = QWL_RGB(d->light, 255);
-			qwl_rect_t pl = Rect(room.x + room.w / 2 - WP(144), y + WP(436), WP(288), WP(122));
-			qwl_text_t kt = TLabel(WP(8.5f), c), nt = THead(WP(20), COL_WHITE), bt = TBody(WP(11.5f), COL_FG_2), et = TLabel(WP(8), COL_FG_DIM);
-			kt.track = 0.3f; et.track = 0.3f;
-			Draw_RelicStand(stand, d, hero_e, 1.0f, 3);
-			UI_NineSlice(pl, WP(8), "rr-surface", 0.95f);
-			UI_NineSliceTint(pl, WP(8), "rim-white", c, 0.25f);
-			UI_TextBox(Rect(pl.x, pl.y + WP(18), pl.w, 0), kt, HA_CENTER, VA_TOP, va("%s  -  %s", d->rarity, d->kind));
-			UI_TextBox(Rect(pl.x, pl.y + WP(36), pl.w, 0), nt, HA_CENTER, VA_TOP, UI_Upper(d->name));
-			UI_TextBox(Rect(pl.x + WP(10), pl.y + WP(66), pl.w - WP(20), 0), bt, HA_CENTER, VA_TOP, R.items[0].context[0] ? R.items[0].context : d->blurb);
-			UI_TextBox(Rect(pl.x, pl.y + WP(94), pl.w, 0), et, HA_CENTER, VA_TOP, va("EARNED  %s", FmtDate(R.items[0].earned_at, "%b %Y")));
-		}
-		y += WP(590);
-		// four niches
-		for (i = 0; i < 4; i++) {
-			float nw = (room.w - WP(64) - 3 * WP(14)) / 4, ne = TabIn(3 + i, 0.07f, 0.6f), o2 = PushAlpha(ne);
-			qwl_rect_t n = Rect(room.x + WP(32) + i * (nw + WP(14)), y + WP(10) * (1 - ne), nw, WP(250));
-			const qwl_relic_def_t *nd = i + 1 < R.count ? RelicDef(R.items[i + 1].id) : NULL;
-			qwl_text_t lt = TLabel(WP(8.5f), COL_FG_DIM);
-			lt.track = 0.35f;
-			UI_NineSlice(n, WP(10), "rr-surface", 0.7f);
-			UI_NineSlice(n, WP(10), "rim-border", 0.7f);
-			if (nd) Draw_RelicStand(Rect(n.x, n.y + WP(10), n.w, n.h - WP(56)), nd, ne, 0.5f, 7 + i);
-			else {
-				// the silhouette of what could stand here
-				const qwl_relic_def_t *ghost = &relic_defs[0];
-				float gh = WP(130), gw = gh * ghost->aspect;
-				UI_PicTint(Rect(n.x + n.w / 2 - gw / 2, n.y + WP(36), gw, gh), va("relics/%s", ghost->id), QWL_RGB(0x000000, 255), 0.55f);
-				UI_PicTint(Rect(n.x + n.w / 2 - WP(60), n.y + WP(160), WP(120), WP(30)), "relic-plinth", COL_BORDER_STRONG, 0.6f);
-			}
-			UI_Fill(Rect(n.x, n.y + n.h - WP(40), n.w, 1), COL_RULE);
-			UI_TextBox(Rect(n.x, n.y + n.h - WP(40), n.w, WP(40)), lt, HA_CENTER, VA_MIDDLE, nd ? UI_Upper(nd->name) : "EMPTY");
-			PopAlpha(o2);
-		}
-	}
-	PopAlpha(old);
-	return room.y + room.h;
-}
-
 // Whose profile is up: the pressed player's, else the signed-in one's.
 static const char *ProfileWho(void)
 {
@@ -1421,6 +1314,12 @@ static void Draw_Profile(float dt)
 	else Seed_Player(who, P->avatar, P->cover, P->frame);
 	QWL_API_Clips(who, "new", "", &prof_clips);   // the CLIPS tab's count (the top bar's)
 
+	// RELICS is a room of its own: the whole screen, no header, no scroll
+	if (prof_tab == PROF_RELICS) {
+		Relics_Draw(who, P->username);
+		return;
+	}
+
 	// the page scrolls under the top bar, header and all
 	UI_ScrollStep(&prof_scroll, dt);
 	y0 = BAR_H + WP(30) - prof_scroll.pos;
@@ -1452,9 +1351,6 @@ static void Draw_Profile(float dt)
 		break;
 	case 4:
 		bottom = Draw_AchievementsTab(x0, cy, w, who);
-		break;
-	case 5:
-		bottom = Draw_RelicsTab(x0, cy, w, who, P->username);
 		break;
 	case PROF_CLIPS:
 		bottom = Draw_ClipsTab(x0, cy, w, who, dt);
@@ -1518,6 +1414,7 @@ static qbool Profile_Click(int id)
 {
 	int was = prof_drop;
 	if (prof_tab == PROF_CUSTOM && Customization_Click(id)) return true;
+	if (prof_tab == PROF_RELICS && Relics_Click(id)) return true;
 	prof_drop = 0;   // any click closes an open dropdown (its box toggles it, below)
 	if (id >= HIT_POROW0 && id <= HIT_POROW6) Profile_Mode(id - HIT_POROW0);
 	else if (id == HIT_POMODE) { prof_drop = was == 1 ? 0 : 1; UI_Sound(QWL_SND_TICK); }

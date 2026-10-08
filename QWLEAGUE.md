@@ -13,6 +13,7 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 | `src/menu_qwleague.c` / `.h` | The screen's core: entry points for the engine (`m_qwleague`), page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `src/qwl_page_*.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `src/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
+| `src/qwl_page_profile_relics.c` | The profile's RELICS tab, a trophy room filling the screen (the header steps aside): the relic picked turning on a lit dais, the rest on side plinths, what it is to the left. `Draw_RelicObject` is the one place a relic is drawn (a model can take its place). |
 | `src/qwl_menu_shell.c`, `src/qwl_menu_common.c`, `src/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
 | `src/qwl_ui.c` / `.h`, `src/qwl_widgets.c` | The UI framework and the shared widgets (below). |
 | `src/qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one shared pool, recipes in the emitter's size units, drawn as light (additive) or solid, spun. |

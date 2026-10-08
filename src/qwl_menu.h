@@ -104,7 +104,7 @@ enum {
 	QWL_HITS_SHOP = 5000, QWL_HITS_PROFILE = 6000, QWL_HITS_CLIPS = 7000, QWL_HITS_MATCH = 8000,
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
-	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000
+	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000
 };
 
 // ---- pages
@@ -373,6 +373,10 @@ const qwl_item_t *Customization_Preview(void);          // the item picked, trie
 void  Customization_Enter(void);
 qbool Customization_Click(int id);
 void  Customization_Persist(qwl_persist_t *p);
+// The profile's RELICS tab, a room filling the screen (qwl_page_profile_relics.c).
+void  Relics_Enter(void);
+void  Relics_Draw(const char *who, const char *display);
+qbool Relics_Click(int id);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
 qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
