@@ -671,6 +671,11 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_match.c
         ${QWL_DIR}/pages/qwl_page_play.c
         ${QWL_DIR}/pages/qwl_page_profile.c
+        ${QWL_DIR}/pages/qwl_page_profile_achievements.c
+        ${QWL_DIR}/pages/qwl_page_profile_mastery.c
+        ${QWL_DIR}/pages/qwl_page_profile_matches.c
+        ${QWL_DIR}/pages/qwl_page_profile_overview.c
+        ${QWL_DIR}/pages/qwl_page_profile_stats.c
         ${QWL_DIR}/pages/qwl_page_profile_custom.c
         ${QWL_DIR}/pages/qwl_page_profile_relics.c
         ${QWL_DIR}/pages/qwl_page_recent.c

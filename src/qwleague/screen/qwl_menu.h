@@ -366,19 +366,6 @@ const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 color_t QwlrColor(float r);
-// ---- profile: CUSTOMIZATION (qwl_page_profile_custom.c), your own profile's tab
-float Draw_Customization(float x0, float y0, float w);   // returns its bottom
-void  Draw_CustomizationBar(void);                      // the bar along the foot, after the page
-const qwl_item_t *Customization_Preview(void);          // the item picked, tried on in the header
-void  Customization_Enter(void);
-qbool Customization_Click(int id);
-void  Customization_Persist(qwl_persist_t *p);
-// The profile's RELICS tab, a room filling the screen (qwl_page_profile_relics.c).
-void  Relics_Enter(void);
-void  Relics_Draw(const char *who, const char *display);
-qbool Relics_Click(int id);
-void  Relics_Mouse(const mouse_state_t *ms);
-qbool Relics_Key(int key);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
 qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait

@@ -16,7 +16,7 @@ Art: trophy-wall, trophy-floor, trophy-dais-rim, relics/<id>[-reflect]
 Meshy export by tools/qwl_model3d.py (QWLEAGUE.md, "3D models").
 */
 
-#include "qwl_menu.h"
+#include "qwl_page_profile.h"
 
 enum {
 	HIT_RLSIDE0 = QWL_HITS_RELICS, HIT_RLSIDE3 = HIT_RLSIDE0 + 3,   // the side plinths, left to right

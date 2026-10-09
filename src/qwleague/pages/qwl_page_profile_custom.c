@@ -6,7 +6,7 @@ groups of tiles, only what you own; pick one to try it on in the header, and
 EQUIP it from the bar along the foot. (The rest is the Shop's to show.)
 */
 
-#include "qwl_menu.h"
+#include "qwl_page_profile.h"
 
 enum {
 	HIT_CUKIND0 = QWL_HITS_CUSTOM, HIT_CUKIND2 = HIT_CUKIND0 + 2,   // the kinds, down the left
