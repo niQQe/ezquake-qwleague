@@ -24,7 +24,6 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 #include "qwl_host.h"
 #include "qwl_font.h"
 #include "qwl_anims.h"
-#include "qwl_avatars.h"
 #include "qwl_stream.h"
 #include "qwl_model3d.h"
 #include "r_matrix.h"
