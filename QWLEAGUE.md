@@ -35,6 +35,8 @@ src/qwleague/
 | **pages/** | |
 | `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `qwl_page_profile.c` / `.h`, `qwl_page_profile_<tab>.c` | PROFILE: whose and which tab, the header and the page in `qwl_page_profile.c`; each tab (overview, matches, stats, mastery, achievements, relics, custom) in a file of its own behind the private `qwl_page_profile.h`. RELICS is a trophy room: the relic on the dais drawn live in 3D (drag to turn / tilt, wheel to zoom, double-click resets). |
+| `qwl_page_tourn.c` / `.h`, `qwl_page_tourn_<part>.c` | TOURNAMENTS: the page, its state and hooks in `qwl_page_tourn.c`; the banner, the list, one tournament and its INFORMATION tab in files of their own behind `qwl_page_tourn.h`. |
+| `qwl_page_match.c` / `.h`, `qwl_page_match_<part>.c` | MATCH REPORT: the page in `qwl_page_match.c`; the hero (lineups, scorebug, awards) and the maps (head, MVP, scoreboard) beside it, behind `qwl_page_match.h`. |
 | **ui/** | |
 | `qwl_ui.h` | The UI framework's interface (below). |
 | `qwl_ui.c` | The canvas (frame, scale, units), hit regions, rects, easing and hover weights, scaling what's drawn. |

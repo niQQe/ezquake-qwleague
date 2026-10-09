@@ -672,6 +672,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_home.c
         ${QWL_DIR}/pages/qwl_page_ladder.c
         ${QWL_DIR}/pages/qwl_page_match.c
+        ${QWL_DIR}/pages/qwl_page_match_hero.c
+        ${QWL_DIR}/pages/qwl_page_match_maps.c
         ${QWL_DIR}/pages/qwl_page_play.c
         ${QWL_DIR}/pages/qwl_page_profile.c
         ${QWL_DIR}/pages/qwl_page_profile_achievements.c
@@ -688,6 +690,10 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_shop.c
         ${QWL_DIR}/pages/qwl_page_signin.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
+        ${QWL_DIR}/pages/qwl_page_tourn_banner.c
+        ${QWL_DIR}/pages/qwl_page_tourn_event.c
+        ${QWL_DIR}/pages/qwl_page_tourn_info.c
+        ${QWL_DIR}/pages/qwl_page_tourn_list.c
 )
 set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api.c
