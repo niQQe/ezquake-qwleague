@@ -742,16 +742,15 @@ def trophy_dais_rim():
 # ---------------------------------------------------------------- play
 # The PLAY page's own ground and its slanted plates (src/qwleague/pages/
 # qwl_page_play.c, the shell's Draw_Backdrop): after Overwatch's play screen,
-# a cooler room than the rest of the client so you can tell you're somewhere
-# else — deep slate blue, lit in the middle, with large faint triangular
-# facets — and parallelogram plates (white, tinted) for the mode tiles and
+# a room of its own so you can tell you're somewhere else — our near-black,
+# lit warm in the middle, with large faint triangular facets — and parallelogram plates (white, tinted) for the mode tiles and
 # the queue cards.
 def play_ground():
     import numpy as np
     W, H = 1280, 720
     X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
     k = np.exp(-(X / 0.42) ** 2 - ((Y + 0.05) / 0.5) ** 2)
-    rgb = np.array((13, 17, 30), dtype=float) + np.array((26, 34, 60), dtype=float) * k[..., None]
+    rgb = np.array((9, 9, 12), dtype=float) + np.array((24, 15, 14), dtype=float) * k[..., None]   # our near-black, lit warm by the accent
     # large faint triangular facets: a triangle grid, each facet a shade of its own
     s = 0.34                                                     # a facet's side, in heights
     Xs = X * W / H
@@ -765,7 +764,7 @@ def play_ground():
     # their edges, barely there
     fu, fv, fw = u - iu, v - iv, 1 - (u - iu) - (v - iv)
     edge = np.exp(-(np.minimum(np.minimum(fu, fv), np.abs(fw)) / 0.012) ** 2)
-    rgb = rgb + np.array((30, 38, 64), dtype=float) * (edge * 0.18 * k)[..., None]
+    rgb = rgb + np.array((48, 30, 26), dtype=float) * (edge * 0.22 * k)[..., None]
     rgb = rgb * np.clip(1.12 - (X ** 2 * 1.3 + Y ** 2 * 1.6), 0.35, 1)[..., None]   # dark toward the corners
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
 

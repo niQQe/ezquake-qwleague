@@ -72,7 +72,7 @@ void Draw_Backdrop(void)
 	UI_Pic(Rect(0, BAR_H, CW, CH * BG_GLOW_REACH - BAR_H), "shade-top", BG_GLOW_DIM);   // smoothstep falloff
 	Draw_Embers();
 	UI_Pic(all, "vignette", 0.45f);
-	// PLAY has a room of its own (Overwatch's play screen): its cooler ground
+	// PLAY has a room of its own (Overwatch's play screen): its own ground
 	// cross-fades in on arriving and out on leaving
 	{
 		static float k;

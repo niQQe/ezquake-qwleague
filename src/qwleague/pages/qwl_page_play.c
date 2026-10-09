@@ -1,6 +1,6 @@
 /*
 QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
-(the shell cross-fades its cooler ground in; the PLAY tab goes quiet, a
+(the shell cross-fades its own ground in; the PLAY tab goes quiet, a
 flare running out along the bar as you arrive). The modes across the top as
 slanted tiles, the one picked in its colour; under it on the left the mode's
 title and its queues — click one to find a match; on the right your group,
@@ -26,7 +26,7 @@ enum {
 #define PL_HEX_2ON2   0x3fbf6a
 #define PL_HEX_4ON4   0x8a6cf5
 #define PL_HEX_4ON4X  0xe8a530
-#define PL_HEX_PLATE  0x1a2136   // a tile / card's own plate, on the room's slate
+#define PL_HEX_PLATE  0x1d1f28   // a tile / card's own plate (COL_ROW's)
 
 static int          mode_sel = 0;           // qwl_mock_modes: the queue picked (a base mode, or its premade team)
 static qwl_qstate_t qstate = Q_IDLE;
