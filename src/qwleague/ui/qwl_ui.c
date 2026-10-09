@@ -1,12 +1,12 @@
 /*
 QWLeague UI framework: canvas, layout, primitives, text and widgets for the
-start screen (menu_qwleague.c) and anything else drawn in the QWLeague style.
+start screen (qwl_screen.c) and anything else drawn in the QWLeague style.
 
 The engine's 2D API is textured quads, fills and circles; everything rounded,
 faded or glowing is a PNG under gfx/qwl baked by tools/qwl_assets.py, drawn
 here as a picture, a nine-slice or a "plate" (a picture that carries its own
 shadow margin). Text uses two baked charsets with advance tables and
-measured cap / baseline metrics (menu_qwleague_font.h, tools/qwl_charset.py),
+measured cap / baseline metrics (qwl_font.h, tools/qwl_charset.py),
 which is what lets UI_TextBox centre a label exactly.
 
 Commands: qwl_reload (re-read gfx/qwl after a re-bake, no restart).
@@ -18,7 +18,7 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 #include "common_draw.h"
 #include "qwl_ui.h"
 #include "qwl_host.h"
-#include "menu_qwleague_font.h"
+#include "qwl_font.h"
 #include "qwl_anims.h"
 #include "qwl_avatars.h"
 #include "qwl_stream.h"

@@ -1,7 +1,7 @@
 /*
 QWLeague UI live reload — dev client only (QWL_HOT; target ezquake-hot).
 
-In the dev client the UI (menu_qwleague.c + qwl_ui.c) is built as
+In the dev client the UI (qwl_screen.c + qwl_ui.c) is built as
 qwl_ui.dll next to the exe instead of being linked in. This file stands in
 for the Menu_QWLeague_* entry points menu.c calls and forwards them to the
 DLL. Twice a second it looks at the DLL's timestamp; when a new build lands
@@ -18,7 +18,7 @@ pointers to them, which must outlive any one copy of the DLL.
 
 #include "quakedef.h"
 #include "menu.h"
-#include "menu_qwleague.h"
+#include "qwl_screen.h"
 #include "qwl_host.h"
 
 #include <windows.h>

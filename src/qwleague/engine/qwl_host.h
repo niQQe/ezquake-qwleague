@@ -3,7 +3,7 @@ QWLeague UI host — what the engine keeps hold of on the UI's behalf.
 
 The engine stores pointers to registered cvars and only accepts console
 commands during startup, so the UI's cvars and commands live here, in the
-exe, while the UI itself (menu_qwleague.c + qwl_ui.c) may live in a DLL that
+exe, while the UI itself (qwl_screen.c + qwl_ui.c) may live in a DLL that
 is swapped while the client runs (QWL_HOT, see qwl_hot.c). Commands are
 registered once and dispatched by name to Menu_QWLeague_Command().
 */

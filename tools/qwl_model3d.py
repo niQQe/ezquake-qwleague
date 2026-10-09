@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A Meshy model into the QWLeague UI as a live 3D model (src/qwl_model3d.h).
+"""A Meshy model into the QWLeague UI as a live 3D model (src/qwleague/engine/qwl_model3d.h).
 
   tools/qwl_model3d.py <meshy.zip> <name> [--dir relics] [--tris 150000] [--size 2048]
 

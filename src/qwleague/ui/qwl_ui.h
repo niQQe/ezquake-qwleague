@@ -199,7 +199,7 @@ void  UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha);
 void  UI_Plate(qwl_rect_t r, const char *name, float alpha);
 void  UI_ReloadPics(void);
 // A web avatar id ("avatar-14", "default-2", NULL = default) from the round
-// avatar atlas (gfx/qwl/avatar-atlas.png, src/qwl_avatars.h).
+// avatar atlas (gfx/qwl/avatar-atlas.png, src/qwleague/generated/qwl_avatars.h).
 void  UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha);
 // Sprite sheets (tools/qwl_assets.py animations, listed in qwl_anims.h).
 // UI_Sprite draws one frame; UI_Anim plays the sheet on the clock, starting

@@ -1,18 +1,18 @@
 /*
-QWLeague screen internals — shared by menu_qwleague.c (entry points, routing,
+QWLeague screen internals — shared by qwl_screen.c (entry points, routing,
 input) and the page modules (qwl_page_*.c), the shell (qwl_menu_shell.c) and
 the common helpers (qwl_menu_common.c). Not for the engine: its interface is
-menu_qwleague.h.
+qwl_screen.h.
 */
 #ifndef QWL_MENU_H
 #define QWL_MENU_H
 
 #include "quakedef.h"
 #include "menu.h"
-#include "menu_qwleague.h"
+#include "qwl_screen.h"
 #include "qsound.h"
 #include "r_texture.h"
-#include "menu_qwleague_font.h"
+#include "qwl_font.h"
 #include "qwl_api.h"
 #include "qwl_picload.h"
 #include "qwl_ui.h"
@@ -109,7 +109,7 @@ enum {
 
 // ---- pages
 //
-// A page is a table of hooks the core (menu_qwleague.c) routes to; any may be
+// A page is a table of hooks the core (qwl_screen.c) routes to; any may be
 // NULL. A page owns its state, its click ids and its keys.
 typedef struct qwl_persist_s qwl_persist_t;
 
@@ -310,7 +310,7 @@ extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 
 #define SET_ROWS_MAX 48            // rows on screen with regions
 
-// ---- core (menu_qwleague.c)
+// ---- core (qwl_screen.c)
 extern const char * qwl_tab_name[TAB_COUNT];
 extern qwl_tab_t tab;
 extern float mode_anim[QWL_MODES];

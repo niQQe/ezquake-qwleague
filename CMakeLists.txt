@@ -650,7 +650,51 @@ set(client_headers
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     list(APPEND client_headers ${SOURCE_DIR}/movie_avi.h)
 endif()
+# QWLeague (QWLEAGUE.md): the screen, its pages and the UI framework
+# (QWL_UI_SOURCES) build into qwl_ui.dll in the dev client so they reload live,
+# into the exe otherwise; the engine side (QWL_ENGINE_SOURCES) is always the exe's.
+set(QWL_DIR ${SOURCE_DIR}/qwleague)
+set(QWL_UI_SOURCES
+        ${QWL_DIR}/screen/qwl_screen.c
+        ${QWL_DIR}/screen/qwl_menu_shell.c
+        ${QWL_DIR}/screen/qwl_menu_common.c
+        ${QWL_DIR}/screen/qwl_notify.c
+        ${QWL_DIR}/ui/qwl_ui.c
+        ${QWL_DIR}/ui/qwl_widgets.c
+        ${QWL_DIR}/ui/qwl_fx.c
+        ${QWL_DIR}/ui/qwl_frames.c
+        ${QWL_DIR}/pages/qwl_page_active.c
+        ${QWL_DIR}/pages/qwl_page_clans.c
+        ${QWL_DIR}/pages/qwl_page_clips.c
+        ${QWL_DIR}/pages/qwl_page_home.c
+        ${QWL_DIR}/pages/qwl_page_ladder.c
+        ${QWL_DIR}/pages/qwl_page_match.c
+        ${QWL_DIR}/pages/qwl_page_play.c
+        ${QWL_DIR}/pages/qwl_page_profile.c
+        ${QWL_DIR}/pages/qwl_page_profile_custom.c
+        ${QWL_DIR}/pages/qwl_page_profile_relics.c
+        ${QWL_DIR}/pages/qwl_page_recent.c
+        ${QWL_DIR}/pages/qwl_page_replay.c
+        ${QWL_DIR}/pages/qwl_page_schedule.c
+        ${QWL_DIR}/pages/qwl_page_settings.c
+        ${QWL_DIR}/pages/qwl_page_shop.c
+        ${QWL_DIR}/pages/qwl_page_signin.c
+        ${QWL_DIR}/pages/qwl_page_tourn.c
+)
+set(QWL_ENGINE_SOURCES
+        ${QWL_DIR}/engine/qwl_api.c
+        ${QWL_DIR}/engine/qwl_clip.c
+        ${QWL_DIR}/engine/qwl_host.c
+        ${QWL_DIR}/engine/qwl_model3d.c
+        ${QWL_DIR}/engine/qwl_picload.c
+        ${QWL_DIR}/engine/qwl_stream.c
+        ${QWL_DIR}/engine/qwl_text.c
+)
+set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/generated)
+
 set(client
+        ${QWL_UI_SOURCES}
+        ${QWL_ENGINE_SOURCES}
         ${SOURCE_DIR}/Ctrl.c
         ${SOURCE_DIR}/Ctrl_EditBox.c
         ${SOURCE_DIR}/Ctrl_PageViewer.c
@@ -717,33 +761,6 @@ set(client
         ${SOURCE_DIR}/menu_multiplayer.c
         ${SOURCE_DIR}/menu_options.c
         ${SOURCE_DIR}/menu_proxy.c
-        ${SOURCE_DIR}/menu_qwleague.c
-        ${SOURCE_DIR}/qwl_menu_common.c
-        ${SOURCE_DIR}/qwl_menu_shell.c
-        ${SOURCE_DIR}/qwl_page_signin.c
-        ${SOURCE_DIR}/qwl_page_home.c
-        ${SOURCE_DIR}/qwl_page_play.c
-        ${SOURCE_DIR}/qwl_page_ladder.c
-        ${SOURCE_DIR}/qwl_page_shop.c
-        ${SOURCE_DIR}/qwl_page_profile.c
-        ${SOURCE_DIR}/qwl_page_profile_custom.c ${SOURCE_DIR}/qwl_page_profile_relics.c
-        ${SOURCE_DIR}/qwl_page_clips.c
-        ${SOURCE_DIR}/qwl_page_match.c
-        ${SOURCE_DIR}/qwl_page_clans.c
-        ${SOURCE_DIR}/qwl_page_replay.c
-        ${SOURCE_DIR}/qwl_page_tourn.c ${SOURCE_DIR}/qwl_page_recent.c ${SOURCE_DIR}/qwl_page_active.c ${SOURCE_DIR}/qwl_page_schedule.c ${SOURCE_DIR}/qwl_notify.c
-        ${SOURCE_DIR}/qwl_page_settings.c
-        ${SOURCE_DIR}/qwl_api.c
-        ${SOURCE_DIR}/qwl_clip.c
-        ${SOURCE_DIR}/qwl_picload.c
-        ${SOURCE_DIR}/qwl_ui.c
-        ${SOURCE_DIR}/qwl_widgets.c
-        ${SOURCE_DIR}/qwl_fx.c
-        ${SOURCE_DIR}/qwl_frames.c
-        ${SOURCE_DIR}/qwl_host.c
-        ${SOURCE_DIR}/qwl_stream.c
-        ${SOURCE_DIR}/qwl_model3d.c
-        ${SOURCE_DIR}/qwl_text.c
         ${SOURCE_DIR}/movie.c
         ${SOURCE_DIR}/mvd_autotrack.c
         ${SOURCE_DIR}/mvd_utils.c
@@ -877,6 +894,7 @@ add_executable(ezquake ${TARGET_TYPE}
 
 target_include_directories(ezquake PRIVATE
         ${SOURCE_DIR}/qwprot/src
+        ${QWL_INCLUDE_DIRS}
         ${EZQUAKE_MINIZIP_INCLUDE_DIR}
 )
 
@@ -955,17 +973,15 @@ if(MATH)
 endif()
 
 # QWLeague dev client with a live-reloadable UI (see QWLEAGUE.md, "Live UI
-# reload"): ezquake-hot.exe is the client minus menu_qwleague.c / qwl_ui.c,
-# which build into qwl_ui.dll; qwl_hot.c swaps the DLL in while it runs. The
+# reload"): ezquake-hot.exe is the client minus QWL_UI_SOURCES, which build
+# into qwl_ui.dll; qwl_hot.c swaps the DLL in while it runs. The
 # exe exports its symbols so the DLL can call back into the engine. Never
 # shipped; no LTO so a UI rebuild is a couple of seconds.
 option(QWL_HOT "Build the live-reload dev client (ezquake-hot + qwl_ui.dll)" ${MINGW})
 if(QWL_HOT AND MINGW)
-    set(QWL_UI_SOURCES ${SOURCE_DIR}/menu_qwleague.c ${SOURCE_DIR}/qwl_ui.c ${SOURCE_DIR}/qwl_widgets.c ${SOURCE_DIR}/qwl_fx.c ${SOURCE_DIR}/qwl_frames.c
-        ${SOURCE_DIR}/qwl_menu_common.c ${SOURCE_DIR}/qwl_menu_shell.c ${SOURCE_DIR}/qwl_page_signin.c ${SOURCE_DIR}/qwl_page_home.c ${SOURCE_DIR}/qwl_page_play.c ${SOURCE_DIR}/qwl_page_ladder.c ${SOURCE_DIR}/qwl_page_shop.c ${SOURCE_DIR}/qwl_page_profile.c ${SOURCE_DIR}/qwl_page_profile_custom.c ${SOURCE_DIR}/qwl_page_profile_relics.c ${SOURCE_DIR}/qwl_page_clips.c ${SOURCE_DIR}/qwl_page_match.c ${SOURCE_DIR}/qwl_page_clans.c ${SOURCE_DIR}/qwl_page_replay.c ${SOURCE_DIR}/qwl_page_tourn.c ${SOURCE_DIR}/qwl_page_recent.c ${SOURCE_DIR}/qwl_page_active.c ${SOURCE_DIR}/qwl_page_schedule.c ${SOURCE_DIR}/qwl_notify.c ${SOURCE_DIR}/qwl_page_settings.c)
     get_target_property(_qwl_hot_sources ezquake SOURCES)
     list(REMOVE_ITEM _qwl_hot_sources ${QWL_UI_SOURCES})
-    add_executable(ezquake-hot ${TARGET_TYPE} ${_qwl_hot_sources} ${SOURCE_DIR}/qwl_hot.c)
+    add_executable(ezquake-hot ${TARGET_TYPE} ${_qwl_hot_sources} ${QWL_DIR}/engine/qwl_hot.c)
     target_include_directories(ezquake-hot PRIVATE $<TARGET_PROPERTY:ezquake,INCLUDE_DIRECTORIES>)
     target_compile_definitions(ezquake-hot PRIVATE $<TARGET_PROPERTY:ezquake,COMPILE_DEFINITIONS> QWL_HOT)
     get_target_property(_qwl_hot_libs ezquake LINK_LIBRARIES)

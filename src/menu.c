@@ -28,7 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #include "menu.h"
 #include "qwl_api.h"
-#include "menu_qwleague.h"
+#include "qwl_screen.h"
 #include "EX_browser.h"
 #include "Ctrl_Tab.h"
 #include "menu_demo.h"

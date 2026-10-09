@@ -52,7 +52,7 @@ qbool Settings_Key(settings_page* page, int key, wchar unichar);
 // mouse move handler
 qbool Settings_Mouse_Event(settings_page * page, const mouse_state_t *ms);
 
-// One setting, for screens that draw the pages themselves (menu_qwleague.c).
+// One setting, for screens that draw the pages themselves (qwl_screen.c).
 void        Settings_Step(setting *set, int dir);     // dir > 0 next / up, < 0 previous / down
 void        Settings_ResetValue(setting *set);
 const char *Settings_ValueText(setting *set);

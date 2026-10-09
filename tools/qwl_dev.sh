@@ -4,7 +4,7 @@
 #   tools/qwl_dev.sh [steps...]
 #
 # Steps (default: build install):
-#   theme    regenerate src/qwl_theme.h from the web app's app.css
+#   theme    regenerate src/qwleague/generated/qwl_theme.h from the web app's app.css
 #   icons    render SVG icons + logo through headless Chrome (tools/qwl_icons.mjs)
 #   assets   bake gfx/qwl into the game folder and dist/ (tools/qwl_assets.py)
 #   sounds   synthesize the UI sounds (sound/qwl) into the game folder and dist/ (tools/qwl_sounds.py)
@@ -53,7 +53,10 @@ step_install() {
 	cp "$EXE" "$GAME/ezquake-qwleague.exe" && echo "installed $(date +%H:%M)"
 }
 HOT_DIR=build-mingw64-x64-cross
-UI_SRC="src/menu_qwleague.c src/qwl_menu.h src/qwl_menu_common.c src/qwl_menu_shell.c src/qwl_page_signin.c src/qwl_page_home.c src/qwl_page_play.c src/qwl_page_ladder.c src/qwl_page_shop.c src/qwl_page_profile.c src/qwl_page_profile_custom.c src/qwl_page_profile_relics.c src/qwl_page_clips.c src/qwl_page_match.c src/qwl_page_clans.c src/qwl_page_replay.c src/qwl_page_tourn.c src/qwl_page_recent.c src/qwl_page_active.c src/qwl_page_schedule.c src/qwl_notify.c src/qwl_page_settings.c src/qwl_ui.c src/qwl_widgets.c src/qwl_fx.c src/qwl_fx.h src/qwl_frames.c src/qwl_ui.h src/qwl_host.h src/qwl_api.h src/menu_qwleague.h src/qwl_anims.h src/qwl_avatars.h src/qwl_theme.h src/menu_qwleague_font.h"
+# What the UI DLL is built from (CMakeLists.txt QWL_UI_SOURCES) and the headers it
+# includes: a save under any of these is a live reload.
+QWL_SRC=src/qwleague
+ui_files() { find $QWL_SRC/screen $QWL_SRC/ui $QWL_SRC/pages $QWL_SRC/engine $QWL_SRC/generated -name '*.[ch]'; }
 MIRROR="${QWL_HOT_MIRROR:-$HOME/.cache/qwl-hot}"
 # The DLL's compiles and link run on a Linux-side mirror of the sources:
 # through ninja, or reading headers over the /mnt/d mount, a rebuild takes
@@ -67,15 +70,15 @@ hot_prepare() {
 	cp "$HOT_DIR/Release/libezquake-hot.dll.a" "$MIRROR/"
 	ninja -C "$HOT_DIR" -f build-Release.ninja -t commands qwl_ui | grep -E "qwl_ui.dir/|qwl_ui.dll" | sed \
 		-e "s#$root/src#$MIRROR/src#g" -e "s#$root/$inc#$MIRROR/inc#g" \
-		-e "s#CMakeFiles/qwl_ui.dir/Release/src/\([a-z_]*\).c.obj#$MIRROR/obj/\1.o#g" \
+		-e "s#CMakeFiles/qwl_ui.dir/Release/$QWL_SRC/[a-z]*/\([a-z_]*\).c.obj#$MIRROR/obj/\1.o#g" \
 		-e "s#Release/libezquake-hot.dll.a#$MIRROR/libezquake-hot.dll.a#" \
 		-e "s#-o Release/qwl_ui.dll#-o $MIRROR/qwl_ui.dll#" -e "s# -MD -MT [^ ]* -MF [^ ]*##" > "$MIRROR/cmds"
 }
 hot_ui() {
-	local f ok=0
+	local ok=0
 	# again when the exe was rebuilt, or the build's source list changed (a new file)
 	[ -s "$MIRROR/cmds" ] && [ "$MIRROR/cmds" -nt "$HOT_DIR/Release/libezquake-hot.dll.a" ] && [ "$MIRROR/cmds" -nt CMakeLists.txt ] || hot_prepare
-	for f in $UI_SRC; do cp -u "$f" "$MIRROR/src/"; done
+	rsync -a --include='*/' --include='*.[ch]' --exclude='*' "$QWL_SRC/" "$MIRROR/$QWL_SRC/"
 	(
 		cd "$MIRROR"
 		while IFS= read -r c; do
@@ -106,7 +109,7 @@ step_watch() {
 	hot_prepare
 	echo "watching the UI sources — save to reload (Ctrl-C to stop)"
 	while true; do
-		now=$(stat -c %Y $UI_SRC 2>/dev/null | sort -n | tail -1)
+		now=$(ui_files | xargs stat -c %Y 2>/dev/null | sort -n | tail -1)
 		if [ "$now" != "$last" ]; then
 			[ -n "$last" ] && { echo "$(date +%T) rebuilding"; hot_ui && echo "$(date +%T) reloaded"; }
 			last=$now
@@ -125,7 +128,7 @@ step_shot() {
 	local win="-window -width 1280 -height 720 +set vid_fullscreen 0 +set vid_usedesktopres 0 +set vid_width 1280 +set vid_height 720"
 	local args="-allowmultiple -condebug +set qwl_autoshot ${QWL_AUTOSHOT:-2} +set qwl_autoshot_only \"${QWL_SHOT_ONLY:-}\" ${QWL_SHOT_ARGS:-$win}"   # 2 = vid_restart first
 	powershell.exe -NoProfile -Command "\$env:QWL_API='${QWL_API:-}'; \$env:QWL_SESSION='${QWL_SESSION:-}'; \$env:QWL_CSRF='${QWL_CSRF:-}'; Start-Process -FilePath '$(winpath "$PWD/$EXE")' -ArgumentList '-basedir $(winpath "$GAME") $args' -WorkingDirectory '$(winpath "$GAME")'" >/dev/null
-	# the autoshot run (menu_qwleague.c Autoshot_Step) ends with qwl_zz_end.png and quits
+	# the autoshot run (qwl_screen.c Autoshot_Step) ends with qwl_zz_end.png and quits
 	rm -f "$GAME"/qw/matchinfo/screenshots/qwl_*.png
 	for _ in $(seq 1 300); do [ -f "$GAME/qw/qwl_zz_end.png" ] || [ -f "$GAME/qw/matchinfo/screenshots/qwl_zz_end.png" ] && break; sleep 1; done
 	sleep 1

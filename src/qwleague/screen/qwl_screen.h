@@ -1,13 +1,13 @@
 /*
-QWLeague start screen — the client-side face of the platform.
-
-A full-screen menu state (m_qwleague) that replaces the stock main menu when
-qwl_startui is set. Everything drawn here is MOCK DATA for now: the layout,
-navigation and queue flow are real, the numbers are not wired to the brain.
+The QWLeague screen's interface to the engine: a full-screen menu state
+(m_qwleague) that replaces the stock main menu while qwl_startui is set
+(menu.c), draws over the game while a clip replays (cl_screen.c), and takes
+the keys and mouse while it's up. Its pages and their state live behind this,
+in qwl_screen.c (QWLEAGUE.md, "Screen architecture").
 */
 
-#ifndef EZQUAKE_MENU_QWLEAGUE_HEADER
-#define EZQUAKE_MENU_QWLEAGUE_HEADER
+#ifndef QWL_SCREEN_H
+#define QWL_SCREEN_H
 
 #include "keys.h"
 #include "qwl_host.h"
@@ -22,4 +22,4 @@ qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms);
 // Live reload (qwl_hot.c): save (true) / restore the screen's state; returns bytes.
 size_t Menu_QWLeague_Persist(void *buf, size_t cap, qbool save);
 
-#endif // EZQUAKE_MENU_QWLEAGUE_HEADER
+#endif // QWL_SCREEN_H

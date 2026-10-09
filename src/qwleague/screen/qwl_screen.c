@@ -1,5 +1,5 @@
 /*
-QWLeague start screen — entry points (menu_qwleague.h), page routing and
+QWLeague start screen — entry points (qwl_screen.h), page routing and
 transitions, input, console commands, live-reload state, the screenshot pass.
 The pages are qwl_page_*.c, the shell qwl_menu_shell.c, shared helpers
 qwl_menu_common.c; qwl_menu.h is what they share.

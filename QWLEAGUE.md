@@ -10,18 +10,18 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 
 | Path | What |
 |---|---|
-| `src/menu_qwleague.c` / `.h` | The screen's core: entry points for the engine (`m_qwleague`), page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
+| `src/qwleague/screen/qwl_screen.c` / `.h` | The screen's core: entry points for the engine (`m_qwleague`), page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `src/qwl_page_*.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
-| `src/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
-| `src/qwl_page_profile_relics.c` | The profile's RELICS tab, a trophy room filling the screen (the header steps aside): the relic picked on a lit dais (drag to turn / tilt, wheel to zoom, double-click resets), the rest on side plinths, what it is to the left. `Draw_RelicObject` is the one place a relic is drawn: its live 3D model, else its picture. |
-| `src/qwl_menu_shell.c`, `src/qwl_menu_common.c`, `src/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
-| `src/qwl_ui.c` / `.h`, `src/qwl_widgets.c` | The UI framework and the shared widgets (below). |
-| `src/qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one shared pool, recipes in the emitter's size units, drawn as light (additive) or solid, spun. |
-| `src/qwl_frames.c` | The animated hex portrait frames (Overload, Molten): layers baked by `tools/qwl_assets.py` (`hexframe-*`, `hexlive-*` flipbooks, `hexhero-*` cut-outs) composed back to front, plus their shards. `qwl_fxlab 1` shows them; `qwl_hexframe 1` puts Overload on your own profile (dev). |
-| `src/qwl_api.c` / `.h` | API client: sign-in (email + password, or Google / Discord via the browser loopback hand-off), the saved session, and every read the pages show. Requests run on a pool of four worker threads over one shared curl connection cache; the screen polls snapshots. |
-| `src/qwl_clip.c`, `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Engine side: clip / demo replays (download, missing-asset fetch, playback), background picture decoding, animated covers, FreeType text atlases. |
-| `src/qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Engine side: live 3D models for the UI (*3D models* below). |
-| `src/menu_qwleague_font.h` | Generated advance tables for the two UI fonts. |
+| `src/qwleague/pages/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
+| `src/qwleague/pages/qwl_page_profile_relics.c` | The profile's RELICS tab, a trophy room filling the screen (the header steps aside): the relic picked on a lit dais (drag to turn / tilt, wheel to zoom, double-click resets), the rest on side plinths, what it is to the left. `Draw_RelicObject` is the one place a relic is drawn: its live 3D model, else its picture. |
+| `src/qwleague/screen/qwl_menu_shell.c`, `src/qwleague/screen/qwl_menu_common.c`, `src/qwleague/screen/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
+| `src/qwleague/ui/qwl_ui.c` / `.h`, `src/qwleague/ui/qwl_widgets.c` | The UI framework and the shared widgets (below). |
+| `src/qwleague/ui/qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one shared pool, recipes in the emitter's size units, drawn as light (additive) or solid, spun. |
+| `src/qwleague/ui/qwl_frames.c` | The animated hex portrait frames (Overload, Molten): layers baked by `tools/qwl_assets.py` (`hexframe-*`, `hexlive-*` flipbooks, `hexhero-*` cut-outs) composed back to front, plus their shards. `qwl_fxlab 1` shows them; `qwl_hexframe 1` puts Overload on your own profile (dev). |
+| `src/qwleague/engine/qwl_api.c` / `.h` | API client: sign-in (email + password, or Google / Discord via the browser loopback hand-off), the saved session, and every read the pages show. Requests run on a pool of four worker threads over one shared curl connection cache; the screen polls snapshots. |
+| `src/qwleague/engine/qwl_clip.c`, `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Engine side: clip / demo replays (download, missing-asset fetch, playback), background picture decoding, animated covers, FreeType text atlases. |
+| `src/qwleague/engine/qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Engine side: live 3D models for the UI (*3D models* below). |
+| `src/qwleague/generated/qwl_font.h` | Generated advance tables for the two UI fonts. |
 | `tools/qwl_charset.py` | Bakes the UI fonts: IBM Plex Sans (body, charset slot 0) and Saira Condensed (display, slot 0xE1) as 16x16 charset PNGs plus the header above. |
 | `tools/qwl_assets.py` | Bakes the art from the web app's `static/` into `gfx/qwl/*.png`: mode cards with rounded corners and a bottom fade, identity and invite cards, the dimmed matchmaking backdrop, glows, nine-slice rounded panels. |
 | `gfx/qwl/icon-*.png`, `tile-*.png`, `tier-*.png`, `logo-mark.png`, `card-cover-tall.png`, `flag-se.png` | The /play redesign's assets (2026-10-03): nav icons rendered from LeftNav.svelte's SVGs through headless Chrome, landscape mode tiles, the rank-tier badges, the nav logo. Baked ad hoc; fold into `qwl_assets.py` when it next changes. |
@@ -29,7 +29,7 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 
 Everything else is upstream ezQuake, unchanged.
 
-## UI framework (`src/qwl_ui.c` / `.h`)
+## UI framework (`src/qwleague/ui/qwl_ui.c` / `.h`)
 
 Everything QWLeague-styled is drawn through one small immediate-mode layer.
 A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
@@ -47,7 +47,7 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
   arithmetic.
 - **Text.** `UI_TextBox(rect, style, halign, valign, str)` places text by real
   font metrics — the charset baker measures cap top and baseline
-  (`menu_qwleague_font.h`) — so `VA_MIDDLE` centres caps exactly. Styles:
+  (`qwl_font.h`) — so `VA_MIDDLE` centres caps exactly. Styles:
   `TBody`, `TLabel` (tracked caps), `THead`, or `TS(...)`.
 - **Widgets.** `UI_Panel` (raised / sunken / ghost / ink — borderless: surfaces separate by tone, never outlines; accent rims only mark state like selected / focused / live), `UI_Button`
   (rounded gradient plate + glow + centred label), `UI_Pill`, `UI_Kicker`,
@@ -69,7 +69,7 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 
 ## Screen architecture
 
-`menu_qwleague.c` routes; pages do the work. Each page file ends with its
+`qwl_screen.c` routes; pages do the work. Each page file ends with its
 `qwl_page_t`, a table of hooks the core calls (any may be NULL):
 
 | Hook | Called |
@@ -115,7 +115,7 @@ other file needs them. Clip cards and the replay hand-off modal appear on
 several pages and handle their own clicks (`Clips_Click`).
 
 A new page: a `qwl_page_<name>.c` with a `TAB_*`, a `QWL_HITS_*` base and a
-`page_<name>` table; register it in `pages[]` in `menu_qwleague.c`, list the
+`page_<name>` table; register it in `pages[]` in `qwl_screen.c`, list the
 file in `QWL_UI_SOURCES` and the `ezquake` sources in `CMakeLists.txt` and in
 `UI_SRC` in `tools/qwl_dev.sh`. State the page alone uses stays `static`.
 
@@ -124,11 +124,11 @@ file in `QWL_UI_SOURCES` and the `ezquake` sources in `CMakeLists.txt` and in
 | Tool | What |
 |---|---|
 | `tools/qwl_assets.py` | The single manifest of every `gfx/qwl` picture: plates, nine-slices, blooms, ground, mode tiles, tier badges. `--scale 2` (default) is sharp to 1440p, `3` at 4K. ~3 s for all. |
-| animations | The web's living covers/frames are AVIF sequences. `anim_sheet()` in qwl_assets.py decodes them (PIL), keeps ≤20 fps / ≤96 frames, packs a sprite sheet ≤2048 px and records frames/cols/fps in `src/qwl_anims.h`; `UI_Anim()` plays it. WebP stills are plain `copy()`. |
+| animations | The web's living covers/frames are AVIF sequences. `anim_sheet()` in qwl_assets.py decodes them (PIL), keeps ≤20 fps / ≤96 frames, packs a sprite sheet ≤2048 px and records frames/cols/fps in `src/qwleague/generated/qwl_anims.h`; `UI_Anim()` plays it. WebP stills are plain `copy()`. |
 | tier aura | Diamond and up, after the web's rankAura.ts: hollow halo, ray fan (baked rotation frames), sheen masked to the medallion (baked frames), glints, motes. `Draw_TierBadge()`. |
 | `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome. |
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <gamedir>` re-measures existing charsets. |
-| `tools/qwl_theme.py` | `app.css` tokens -> `src/qwl_theme.h`. |
+| `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
 
@@ -198,11 +198,11 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 
 - `ezquake-hot.exe` is the client without the screen's files
   (`QWL_UI_SOURCES` in `CMakeLists.txt`: the core, pages, shell, common,
-  `qwl_ui.c`, `qwl_widgets.c`); those build into `qwl_ui.dll` beside it. `src/qwl_hot.c` checks the DLL
+  `qwl_ui.c`, `qwl_widgets.c`); those build into `qwl_ui.dll` beside it. `src/qwleague/engine/qwl_hot.c` checks the DLL
   twice a second and, on a new build, saves the screen's state, swaps the
   DLL and restores it (`Menu_QWLeague_Persist` gathers each page's
   `persist` hook; a changed list of names / sizes starts fresh instead). A build that fails to compile leaves the last good UI up.
-- Cvars and console commands belong to the exe (`src/qwl_host.c`): the engine
+- Cvars and console commands belong to the exe (`src/qwleague/engine/qwl_host.c`): the engine
   keeps pointers to them and only takes commands during startup. A new cvar
   or command goes there; its page's `command` hook handles it.
 - Changes outside the UI files (engine, `qwl_api.c`, `qwl_host.c`) still need
@@ -290,7 +290,7 @@ squares drawn as nine-slices, cards carry their own corners and fade.
 
 ## Screenshots
 
-`qwl_autoshot 1` walks the `autoshots[]` table in `menu_qwleague.c` (every
+`qwl_autoshot 1` walks the `autoshots[]` table in `qwl_screen.c` (every
 page and sub-page), waiting on each until the API and the picture decoder
 are idle, writes one PNG per screen and quits; `tools/qwl_dev.sh shot`
 collects them. Diff a run against the last to check a refactor changed

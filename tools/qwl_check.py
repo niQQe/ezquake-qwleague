@@ -32,8 +32,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build-mingw64-x64-cross')
-OURS = sorted(glob.glob(os.path.join(ROOT, 'src', 'qwl_*.c'))) + [os.path.join(ROOT, 'src', 'menu_qwleague.c')]
-HEADERS = ['qwl_menu.h', 'qwl_ui.h', 'qwl_api.h', 'qwl_host.h', 'menu_qwleague.h']
+QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What is in the fork")
+OURS = sorted(glob.glob(os.path.join(QWL, '*', 'qwl_*.c')))
+HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'ui/qwl_ui.h', 'engine/qwl_api.h', 'engine/qwl_host.h']
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
@@ -63,9 +64,9 @@ def check_strict():
                               capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as e:
         return ['strict: no build to take the compile line from (%s): run tools/qwl_dev.sh build first' % e]
-    line = next((l for l in cmds.splitlines() if '/Release/src/qwl_page_home.c.obj -c' in l), None)
+    line = next((l for l in cmds.splitlines() if '/Release/src/qwleague/pages/qwl_page_home.c.obj -c' in l), None)
     if not line:
-        return ['strict: the build has no compile line for src/qwl_page_home.c']
+        return ['strict: the build has no compile line for src/qwleague/pages/qwl_page_home.c']
     base = shlex.split(re.sub(r' -MD -MT .*$', '', line).replace(' -flto -fno-fat-lto-objects', '')) + ['-fsyntax-only'] + STRICT
     def one(src):
         r = subprocess.run(base + [src], capture_output=True, text=True)
@@ -84,11 +85,11 @@ def check_strings():
 def check_exports():
     """Functions a qwl header declares that appear nowhere but their
     declaration and definition."""
-    code = {p: strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '*.[ch]'))}
+    code = {p: strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.[ch]'), recursive=True)}
     blob = '\n'.join(code.values())
     out = []
     for h in HEADERS:
-        for line in code[os.path.join(ROOT, 'src', h)].splitlines():
+        for line in code[os.path.join(QWL, h)].splitlines():
             if line.lstrip().startswith(('#', 'typedef')): continue
             m = re.match(r'^\s*(?:extern\s+)?(?:const\s+)?[A-Za-z_]\w*[\s*]+\**\s*([A-Za-z_]\w*)\s*\(', line)
             if not m or m.group(1) in ('if', 'for', 'while', 'return', 'sizeof'): continue
@@ -117,8 +118,8 @@ def changed_lines():
 def check_colours(everything):
     scope = None if everything else changed_lines()
     out = []
-    for src in sorted(glob.glob(os.path.join(ROOT, 'src', 'qwl_*.[ch]')) + [os.path.join(ROOT, 'src', 'menu_qwleague.c')]):
-        if src.endswith(TOKEN_HEADERS): continue
+    for src in sorted(glob.glob(os.path.join(QWL, '*', 'qwl_*.[ch]'))):
+        if src.endswith(TOKEN_HEADERS) or os.sep + 'generated' + os.sep in src: continue
         if scope is not None and src not in scope: continue
         lines = scope.get(src) if scope is not None else None
         for n, l in enumerate(strip_c(read(src)).splitlines(), 1):
@@ -129,7 +130,7 @@ def check_colours(everything):
     return out
 
 def check_art():
-    code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '*.c')))
+    code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
     fmts = [re.compile('^' + re.sub(r'%[-0-9.]*[sdu]', '.+', re.escape(l).replace(r'\%', '%')) + '$')
             for l in lits if '%' in l and re.match(r'^[a-z][a-z0-9/_-]{2,}', l)]   # a format with a fixed head

@@ -4,7 +4,7 @@
   blender -b --factory-startup --python qwl_model3d_build.py -- \\
       --fbx <meshy.fbx> --out <dir> --name <name> --shader <progs/dir/name> [--tris N] [--size PX]
 
-and writes into <dir> what src/qwl_model3d.h reads:
+and writes into <dir> what src/qwleague/engine/qwl_model3d.h reads:
 
   <name>.md3        the mesh, --tris triangles, 64 Quake units tall, foot at the
                     origin (MD3 via qwl_md3.py, beside this script)

@@ -53,7 +53,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 #ifndef CLIENTONLY
 #include "server.h"
 #include "qwl_api.h"
-#include "menu_qwleague.h"
+#include "qwl_screen.h"
 #endif
 
 void WeaponStats_CommandInit(void);

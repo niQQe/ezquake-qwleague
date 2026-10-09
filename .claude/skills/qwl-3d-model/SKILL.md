@@ -7,7 +7,7 @@ description: Add a live 3D model (a relic / trophy, or any static object) to the
 
 The system is documented in `QWLEAGUE.md`, section "3D models". Read it first.
 In short:
-- `src/qwl_model3d.c` / `.h` render a static `.md3` live into an offscreen picture.
+- `src/qwleague/engine/qwl_model3d.c` / `.h` render a static `.md3` live into an offscreen picture.
 - `UI_Model()` in `qwl_ui.c` is the only call a page makes.
 - `tools/qwl_model3d.py` turns a Meshy export into the files the client reads.
 
@@ -25,7 +25,7 @@ In short:
    - Defaults are right for a centre-stage object. Use fewer triangles (`--tris 50000`) only for small or many-at-once models.
 
 3. **Use it in the UI:**
-   - **A relic:** add it to `relic_defs` in `src/qwl_page_profile_relics.c` with `model = true`. Its id is `<name>`.
+   - **A relic:** add it to `relic_defs` in `src/qwleague/pages/qwl_page_profile_relics.c` with `model = true`. Its id is `<name>`.
    - **Anything else:** call `UI_Model(fx, fy, h, "progs/<dir>/<name>.md3", yaw, pitch, zoom, light, lit, alpha)`. If it returns false (classic renderer, missing file), draw a picture instead.
 
 4. **Rebuild and check.**

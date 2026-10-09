@@ -1,6 +1,6 @@
 // QWLeague shop catalog for the client: runs the web app's own shop tokens
 // (frontend/src/lib/tokens/shop.ts — names, kinds, tiers, rarities, prices,
-// featured order) and writes src/qwl_catalog.h. Re-run when the shop changes:
+// featured order) and writes src/qwleague/generated/qwl_catalog.h. Re-run when the shop changes:
 //
 //   node tools/qwl_catalog.mjs [~/qwleague/frontend]
 //
@@ -48,6 +48,6 @@ ${rows.join('\n')}
 
 #endif
 `;
-fs.writeFileSync(new URL('../src/qwl_catalog.h', import.meta.url), out);
+fs.writeFileSync(new URL('../src/qwleague/generated/qwl_catalog.h', import.meta.url), out);
 fs.rmSync(tmp, { recursive: true });
-console.log(`wrote src/qwl_catalog.h: ${rows.length} items`);
+console.log(`wrote src/qwleague/generated/qwl_catalog.h: ${rows.length} items`);

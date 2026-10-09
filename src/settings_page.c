@@ -1029,7 +1029,7 @@ void Settings_MainShutdown(void)
 }
 
 // ---------------------------------------------------------------------------
-// QWLeague settings screen (menu_qwleague.c draws these pages its own way):
+// QWLeague settings screen (qwl_screen.c draws these pages its own way):
 // the same reading and changing of one setting the stock page does.
 
 void Settings_Step(setting *set, int dir)
