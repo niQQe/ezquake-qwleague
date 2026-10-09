@@ -740,11 +740,10 @@ def trophy_dais_rim():
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
-# The PLAY page's own ground and its slanted plates (src/qwleague/pages/
-# qwl_page_play.c, the shell's Draw_Backdrop): after Overwatch's play screen,
-# a room of its own so you can tell you're somewhere else — our near-black,
-# lit warm in the middle, with large faint triangular facets — and parallelogram plates (white, tinted) for the mode tiles and
-# the queue cards.
+# The PLAY page's own ground (src/qwleague/pages/qwl_page_play.c, the shell's
+# Draw_Backdrop): after Overwatch's play screen, a room of its own so you can
+# tell you're somewhere else — our near-black, lit warm in the middle, with
+# large faint triangular facets.
 def play_ground():
     import numpy as np
     W, H = 1280, 720
@@ -767,15 +766,6 @@ def play_ground():
     rgb = rgb + np.array((48, 30, 26), dtype=float) * (edge * 0.22 * k)[..., None]
     rgb = rgb * np.clip(1.12 - (X ** 2 * 1.3 + Y ** 2 * 1.6), 0.35, 1)[..., None]   # dark toward the corners
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
-
-def _slant_plate(w, h, sl, sr):
-    """A white parallelogram w x h (its top edge sl / sr further right than its
-    foot, left / right), anti-aliased, for tinting."""
-    k = SS
-    m = Image.new('L', (int((w + max(sl, sr)) * k), int(h * k)))
-    ImageDraw.Draw(m).polygon([(sl * k, 0), ((w + sr) * k, 0), (w * k, h * k), (0, h * k)], fill=255)
-    m = m.resize((int(w + max(sl, sr)), int(h)), Image.LANCZOS)
-    return Image.merge('RGBA', (*[Image.new('L', m.size, 255)] * 3, m))
 
 def diamond(outline=False, size=64):
     """A tier pip (MasteryCard): a rotated square, filled or as a 2px outline,
@@ -2613,8 +2603,6 @@ def manifest(st):
     m['relic-beam'] = relic_beam
     m['trophy-chamber'] = trophy_chamber
     m['play-ground'] = play_ground
-    m['play-tile'] = lambda: _slant_plate(660, 186, 52, 52)      # PL_TILE_SLANT: both edges lean
-    m['play-card'] = lambda: _slant_plate(1290, 222, 0, 46)      # PL_CARD_SLANT: the right edge leans
     m['relic-shaft'] = relic_shaft
     m['trophy-dais-rim'] = trophy_dais_rim
     return m

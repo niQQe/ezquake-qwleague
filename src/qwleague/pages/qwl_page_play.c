@@ -2,7 +2,7 @@
 QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
 (the shell cross-fades its own ground in; the PLAY tab goes quiet, a
 flare running out along the bar as you arrive). The modes across the top as
-slanted tiles, the one picked in its colour; under it on the left the mode's
+tiles, the one picked in its colour; under it on the left the mode's
 title and its queues — click one to find a match; on the right your group,
 a slot for each player the mode puts on a side; in the middle, where
 Overwatch stands your hero, your tier sigil hangs in a column of the mode's
@@ -19,8 +19,6 @@ enum {
 };
 
 #define PL_BASES      5          // modes across the top: the solo ones (qwl_mock_modes 0..4)
-#define PL_TILE_SLANT (52.0f / 186.0f)   // a tile's lean, per its height (qwl_assets.py play-tile)
-#define PL_CARD_SLANT (46.0f / 222.0f)   // a queue card's right edge (play-card)
 
 #define PL_HEX_AIM    0x2fb8e0
 #define PL_HEX_2ON2   0x3fbf6a
@@ -119,16 +117,16 @@ static void Draw_ModeTile(int i, qwl_rect_t r)
 {
 	const qwl_mode_t *m = &qwl_mock_modes[i];
 	qbool sel = BaseOf(mode_sel) == i;
-	float s = r.h * PL_TILE_SLANT, k = UI_HoverK(HIT_TILE0 + i);
+	float k = UI_HoverK(HIT_TILE0 + i);
 	color_t plate = sel ? ModeColor(i, 255) : QWL_RGB(PL_HEX_PLATE, 235);
 	qwl_rect_t art = Rect(r.x + r.w * 0.42f, r.y, r.w * 0.58f, r.h);
 
-	UI_Region(HIT_TILE0 + i, Rect(r.x, r.y, r.w + s, r.h));
-	UI_GrowBegin(HIT_TILE0 + i, Rect(r.x, r.y, r.w + s, r.h));
-	UI_PicTint(Rect(r.x, r.y, r.w + s, r.h), "play-tile", plate, 1.0f);
-	UI_PicSlanted(art, m->art, 432 / 222.0f, s, s, 0, sel ? 0.9f : 0.45f + 0.3f * k);
+	UI_Region(HIT_TILE0 + i, r);
+	UI_GrowBegin(HIT_TILE0 + i, r);
+	UI_Card(r, plate);
+	UI_PicRounded(art, m->art, 432 / 222.0f, QWL_RADIUS_SOFT, sel ? 0.9f : 0.45f + 0.3f * k);
 	UI_PicTint(Rect(art.x, r.y, WP(70), r.h), "hwash", plate, 1.0f);   // the art fading into the plate
-	UI_TextBox(Rect(r.x + s * 0.5f + WP(24), r.y, r.w * 0.5f, r.h), THead(WP(26), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(m->label));
+	UI_TextBox(Rect(r.x + WP(24), r.y, r.w * 0.5f, r.h), THead(WP(26), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(m->label));
 	UI_GrowEnd();
 }
 
@@ -139,17 +137,18 @@ static void Draw_QueueCard(int slot, int mi, qwl_rect_t r)
 	const qwl_mode_t *m = &qwl_mock_modes[mi];
 	int base = BaseOf(mi);
 	qbool mine = mi == mode_sel && qstate != Q_IDLE;
-	float s = r.h * PL_CARD_SLANT, k = UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f;
+	float k = UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f;
 	qwl_text_t nt = THead(WP(26), COL_WHITE), st = TLabel(WP(12), mine ? ModeColor(base, 255) : COL_FG_2);
 	const char *glyph = base == 1 ? "AIM" : va("%dV%d", m->team_size, m->team_size);
 	const char *sub = m->arranged ? "YOUR TEAM  -  BEST OF 3" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED  -  BEST OF 3" : "SOLO  -  BEST OF 3";
 
 	st.track = 0.2f;
 	if (mine) sub = qstate == Q_SEARCHING ? va("SEARCHING   %s", FmtClock(curtime - qstamp)) : "MATCH FOUND";
-	UI_Region(HIT_CARD0 + slot, Rect(r.x, r.y, r.w + s, r.h));
-	UI_GrowBegin(HIT_CARD0 + slot, Rect(r.x, r.y, r.w + s, r.h));
-	UI_PicTint(Rect(r.x, r.y, r.w + s, r.h), "play-card", QWL_RGB(PL_HEX_PLATE, (int)(225 + 30 * k)), 1.0f);
-	UI_Fill(Rect(r.x, r.y, bw, r.h), ModeColor(base, 255));
+	UI_Region(HIT_CARD0 + slot, r);
+	UI_GrowBegin(HIT_CARD0 + slot, r);
+	UI_Card(r, QWL_RGB(PL_HEX_PLATE, (int)(225 + 30 * k)));
+	UI_Card(Rect(r.x, r.y, bw, r.h), ModeColor(base, 255));                      // the block: its left corners the card's,
+	UI_Fill(Rect(r.x + bw - QWL_RADIUS_SOFT, r.y, QWL_RADIUS_SOFT, r.h), ModeColor(base, 255));   // square where it meets the plate
 	if (mine) UI_Fill(Rect(r.x + bw, r.y + r.h - WP(3), (r.w - bw) * (0.5f + 0.5f * (float)sin(curtime * 3)), WP(3)), ModeColor(base, 255));
 	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
 	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, m->arranged ? "PREMADE TEAM" : va("RANKED %s", UI_Upper(m->label)));
@@ -272,8 +271,8 @@ static void Draw_QueueBar(float cx, float y)
 
 static void Draw_Play(float dt)
 {
-	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14), s = th * PL_TILE_SLANT;
-	float tw = (x1 - x0 - s - (PL_BASES - 1) * gap) / PL_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
+	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14);
+	float tw = (x1 - x0 - (PL_BASES - 1) * gap) / PL_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
 	int i;
 
 	(void)dt;
