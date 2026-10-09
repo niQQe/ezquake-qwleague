@@ -659,13 +659,13 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_menu_shell.c
         ${QWL_DIR}/screen/qwl_menu_common.c
         ${QWL_DIR}/screen/qwl_notify.c
+        ${QWL_DIR}/screen/qwl_frames.c
         ${QWL_DIR}/ui/qwl_ui.c
         ${QWL_DIR}/ui/qwl_ui_components.c
         ${QWL_DIR}/ui/qwl_ui_draw.c
         ${QWL_DIR}/ui/qwl_ui_text.c
         ${QWL_DIR}/ui/qwl_widgets.c
         ${QWL_DIR}/ui/qwl_fx.c
-        ${QWL_DIR}/ui/qwl_frames.c
         ${QWL_DIR}/pages/qwl_page_active.c
         ${QWL_DIR}/pages/qwl_page_clans.c
         ${QWL_DIR}/pages/qwl_page_clips.c

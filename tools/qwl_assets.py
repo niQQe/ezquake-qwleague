@@ -1379,7 +1379,7 @@ def fx_tri():
 # window with red glass drifting in it; one neon line round the portrait.
 # The neon isn't an inset of the outline: its inner edge is its own hexagon
 # (sides at 0.729 apothems, points at 0.899) and only its outer edge steps,
-# thick (0.077) and thin (0.032) by turns. src/qwleague/ui/qwl_frames.c composes the
+# thick (0.077) and thin (0.032) by turns. src/qwleague/screen/qwl_frames.c composes the
 # layers: the opaque body (still) and the living loops (hexlive-*).
 # Units: the frame box is 1 wide; the hexagon's circumradius is HF_R of it;
 # shapes below are in apothems (a) about the centre, y down.
@@ -2437,7 +2437,7 @@ def manifest(st):
         'glint': glint,
         # particle art (src/qwleague/ui/qwl_fx.c)
         'fx-tri': fx_tri,
-        # hex frames (src/qwleague/ui/qwl_frames.c)
+        # hex frames (src/qwleague/screen/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('', hexframe_body), ('-column', hexframe_column))},
         **{f'hexhero-{n_}-{part}': (lambda n_=n_, part=part: _hexhero(n_, part)) for n_ in HEROES for part in ('inner', 'over')},
