@@ -3,17 +3,18 @@ QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
 (the shell cross-fades its own ground in; the PLAY tab goes quiet, a
 flare running out along the bar as you arrive). The modes across the top as
 tiles, the one picked in its colour; under it on the left the mode's
-title and its queues — click one to find a match; on the right your group,
+title and its queues (ranked, the premade team where there is one,
+unranked) — click one to find a match; on the right your group,
 a slot for each player the mode puts on a side; in the middle, where
-Overwatch stands your hero, you: your portrait as you wear it and your
-nameplate. The queue's state along the foot.
+Overwatch stands your hero, you on a card: your portrait as you wear it,
+name, tier and how your season stands. The queue's state along the foot.
 */
 
 #include "qwl_menu.h"
 
 enum {
 	HIT_TILE0 = QWL_HITS_PLAY, HIT_TILE4 = HIT_TILE0 + 4,   // the modes, across the top
-	HIT_CARD0, HIT_CARD1,                                // the picked mode's queues: solo, premade
+	HIT_CARD0, HIT_CARD2 = HIT_CARD0 + 2,                // the picked mode's queues: ranked solo, premade, unranked
 	HIT_PRIMARY,                                         // cancel / ready
 	HIT_MAPS, HIT_SERVER
 };
@@ -29,6 +30,7 @@ enum {
 #define PL_HEX_PLATE  0x1d1f28   // a tile / card's own plate (COL_ROW's)
 
 static int          mode_sel = 0;           // qwl_mock_modes: the queue picked (a base mode, or its premade team)
+static qbool        unranked;               // ...and whether it's the mode's unranked queue
 static qwl_qstate_t qstate = Q_IDLE;
 static double       qstamp = 0;             // when the current queue state began
 
@@ -93,13 +95,16 @@ static int BaseOf(int mi)
 	return 0;
 }
 
-// A base mode's queues: solo, and its premade team if it has one. Returns how many.
+// A base mode's queues: ranked solo, its premade team if it has one, and
+// unranked (the mode's index with PL_UNRANKED set). Returns how many.
+#define PL_UNRANKED 0x100
 static int Queues(int base, int *out)
 {
 	int n = 0, i;
 	out[n++] = base;
 	for (i = PL_BASES; i < QWL_MODES; i++)
 		if (qwl_mock_modes[i].arranged && qwl_mock_modes[i].team_size == qwl_mock_modes[base].team_size && base != 1) out[n++] = i;
+	out[n++] = base | PL_UNRANKED;
 	return n;
 }
 
@@ -134,33 +139,36 @@ static void Draw_ModeTile(int i, qwl_rect_t r)
 
 // A queue: the mode's colour on a block at its left with who's on a side,
 // what it is on the plate. Searching, it says so and counts.
-static void Draw_QueueCard(int slot, int mi, qwl_rect_t r)
+static void Draw_QueueCard(int slot, int q, qwl_rect_t r)
 {
+	int mi = q & ~PL_UNRANKED, base = BaseOf(mi);
 	const qwl_mode_t *m = &qwl_mock_modes[mi];
-	int base = BaseOf(mi);
-	qbool mine = mi == mode_sel && qstate != Q_IDLE;
+	qbool un = (q & PL_UNRANKED) != 0, mine = mi == mode_sel && un == unranked && qstate != Q_IDLE;
 	float k = UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f;
 	qwl_text_t nt = THead(WP(26), COL_WHITE), st = TLabel(WP(12), mine ? ModeColor(base, 255) : COL_FG_2);
 	const char *glyph = base == 1 ? "AIM" : va("%dV%d", m->team_size, m->team_size);
-	const char *sub = m->arranged ? "YOUR TEAM  -  BEST OF 3" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED  -  BEST OF 3" : "SOLO  -  BEST OF 3";
+	const char *sub = un ? (m->team_size > 1 ? "AUTO-FILLED  -  NO POINTS AT STAKE" : "SOLO  -  NO POINTS AT STAKE")
+	                : m->arranged ? "YOUR TEAM  -  BEST OF 3" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED  -  BEST OF 3" : "SOLO  -  BEST OF 3";
 
 	st.track = 0.2f;
 	if (mine) sub = qstate == Q_SEARCHING ? va("SEARCHING   %s", FmtClock(curtime - qstamp)) : "MATCH FOUND";
 	UI_Region(HIT_CARD0 + slot, r);
 	UI_GrowBegin(HIT_CARD0 + slot, r);
 	UI_Card(r, QWL_RGB(PL_HEX_PLATE, (int)(225 + 30 * k)));
-	UI_Card(Rect(r.x, r.y, bw, r.h), ModeColor(base, 255));                      // the block: its left corners the card's,
-	UI_Fill(Rect(r.x + bw - QWL_RADIUS_SOFT, r.y, QWL_RADIUS_SOFT, r.h), ModeColor(base, 255));   // square where it meets the plate
+	// the block (unranked: quieter, the mode's colour in its glyph): its left
+	// corners the card's, square where it meets the plate
+	UI_Card(Rect(r.x, r.y, bw, r.h), un ? COL_ROW_HOT : ModeColor(base, 255));
+	UI_Fill(Rect(r.x + bw - QWL_RADIUS_SOFT, r.y, QWL_RADIUS_SOFT, r.h), un ? COL_ROW_HOT : ModeColor(base, 255));
 	if (mine) UI_Fill(Rect(r.x + bw, r.y + r.h - WP(3), (r.w - bw) * (0.5f + 0.5f * (float)sin(curtime * 3)), WP(3)), ModeColor(base, 255));
-	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
-	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, m->arranged ? "PREMADE TEAM" : va("RANKED %s", UI_Upper(m->label)));
+	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), un ? ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, un ? va("UNRANKED %s", UI_Upper(m->label)) : m->arranged ? "PREMADE TEAM" : va("RANKED %s", UI_Upper(m->label)));
 	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, sub);
 	UI_GrowEnd();
 }
 
 static void Draw_Left(float x, float y, float e)
 {
-	int base = BaseOf(mode_sel), q[2], n = Queues(base, q), i;
+	int base = BaseOf(mode_sel), q[3], n = Queues(base, q), i;
 	float old = PushAlpha(e), w = WP(560), ch = WP(104);
 	qwl_text_t k = TLabel(WP(15), ModeColor(base, 255));
 	k.track = 0.3f;
@@ -221,43 +229,56 @@ static void Draw_Group(float right, float y, float e)
 	PopAlpha(old);
 }
 
-// Where Overwatch stands your hero: you — your portrait as you wear it (with
-// qwl_hexframe 1, the animated Overload hex frame and its hero; otherwise
-// your card), on a lit ring in the mode's colour; your name under it, your
-// tier and points under that.
-static void Draw_Stage(float cx, float cy, float e)
+// One figure on the stage card: big, its name under it, centred in r.
+static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const char *label)
+{
+	qwl_text_t v = THead(WP(28), c), l = TLabel(WP(10), COL_FG_DIM);
+	l.track = 0.3f;
+	UI_TextBox(Rect(r.x, r.y, r.w, 0), v, HA_CENTER, VA_TOP, value);
+	UI_TextBox(Rect(r.x, r.y + UI_CapHeight(v) + WP(10), r.w, 0), l, HA_CENTER, VA_TOP, label);
+}
+
+// Where Overwatch stands your hero: you, on a card — your portrait as you
+// wear it (with qwl_hexframe 1 the animated Overload hex frame and its
+// hero), your name, your tier, and how your season stands in the mode.
+static void Draw_Stage(float cx, float y, float e)
 {
 	qwl_me_t me = QWL_API_Me();
 	int ti = TierFor(me.elo), base = BaseOf(mode_sel);
-	float sz = qwl_hexframe.integer ? WP(360) : WP(250), old = PushAlpha(e), lift = WP(14) * (1 - e);
-	float foot = cy + sz * (qwl_hexframe.integer ? 0.42f : 0.5f);   // the hexagon's foot sits inside its box
-	qwl_text_t nt = THead(WP(44), COL_WHITE), tn = TLabel(WP(13), QWL_RGB(tiers[ti].hex, 255)), tp = TLabel(WP(13), COL_FG_2);
-	const char *tier = va("%s", UI_Upper(tiers[ti].label)), *pts = va("%s POINTS", FmtThousands(me.elo));
-	tn.track = 0.3f; tp.track = 0.3f;
+	float old = PushAlpha(e), w = WP(340), h = WP(420), pz = WP(150);
+	qwl_rect_t card = Rect(cx - w / 2, y + WP(14) * (1 - e), w, h);
+	qwl_text_t nt = THead(WP(34), COL_WHITE), tn = TLabel(WP(12), QWL_RGB(tiers[ti].hex, 255));
+	float py = card.y + WP(34), ny = py + pz + WP(22), sy;
+	tn.track = 0.3f;
 
 	UI_BlendAdd();
-	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 2.4f, sz * 2.2f), "glow-white", ModeColor(base, 255), 0.1f * e);
-	UI_PicTint(RCentered(Rect(cx, foot + WP(10), 0, 0), sz * 1.5f, sz * 0.36f), "trophy-dais-rim", ModeColor(base, 255), 0.55f * e);
+	UI_PicTint(RCentered(Rect(cx, card.y + h * 0.4f, 0, 0), w * 2.2f, h * 1.6f), "glow-white", ModeColor(base, 255), 0.1f * e);
 	UI_BlendNormal();
-	if (qwl_hexframe.integer) {
-		Draw_HexFrame(RCentered(Rect(cx, cy - lift, 0, 0), sz, sz), HFRAME_OVERLOAD, me.avatar_id, "hooded", FX_PLAY_HEX);
+	UI_Drop(card, 26, 1.0f);
+	UI_Card(card, QWL_RGB(PL_HEX_PLATE, 245));
+	UI_Fill(Rect(card.x, card.y, card.w, WP(3)), ModeColor(base, 255));   // the mode's colour along its top
+	if (qwl_hexframe.integer) {   // kept to the card: its column of light stops at the card's top
+		UI_ClipBegin(card);
+		Draw_HexFrame(RCentered(Rect(cx, py + pz / 2, 0, 0), pz * 1.25f, pz * 1.25f), HFRAME_OVERLOAD, me.avatar_id, "hooded", FX_PLAY_HEX);
+		UI_ClipEnd();
 	}
-	else {
-		qwl_card_t c;
-		c.name = ""; c.avatar = me.avatar_id; c.cover = me.cover_id; c.frame = me.frame_id; c.online = true;
-		UI_Drop(RCentered(Rect(cx, cy - lift, 0, 0), sz * 0.75f, sz), 22, 1.0f);
-		UI_ProfileCard(RCentered(Rect(cx, cy - lift, 0, 0), sz * 0.75f, sz), &c);
+	else UI_Portrait(RCentered(Rect(cx, py + pz / 2, 0, 0), pz * 0.62f, pz * 0.62f), me.avatar_id, me.frame_id, QWL_RGB(tiers[ti].hex, 255), 0.25f);
+	UI_TextBox(Rect(card.x, ny, card.w, 0), nt, HA_CENTER, VA_TOP, UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU"));
+	{   // the tier: its sigil and its name, centred
+		float bs = WP(26), tw = bs + WP(8) + UI_TextWidth(tn, UI_Upper(tiers[ti].label)), tx = cx - tw / 2, ty = ny + UI_CapHeight(nt) + WP(16);
+		Draw_TierBadge(Rect(tx, ty + UI_CapHeight(tn) / 2 - bs / 2, bs, bs), ti, false);
+		UI_TextAt(tx + bs + WP(8), ty, tn, UI_Upper(tiers[ti].label));
+		sy = ty + UI_CapHeight(tn) + WP(28);
 	}
-	// the nameplate: the name, then the tier's sigil, its name and the points on a line
-	UI_TextBox(Rect(cx - WP(300), foot + WP(34), WP(600), 0), nt, HA_CENTER, VA_TOP, UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU"));
+	// the season in the mode: two rows of two (mock until the stats hook-up)
+	UI_Fill(Rect(card.x + WP(24), sy - WP(14), card.w - WP(48), 1), COL_RULE);
 	{
-		float bs = WP(30), gap = WP(10), sep = WP(26);
-		float w = bs + gap + UI_TextWidth(tn, tier) + sep + UI_TextWidth(tp, pts), x = cx - w / 2, ly = foot + WP(34) + UI_CapHeight(nt) + WP(22);
-		Draw_TierBadge(Rect(x, ly + UI_CapHeight(tn) / 2 - bs / 2, bs, bs), ti, false);
-		x += bs + gap;
-		x += UI_TextAt(x, ly, tn, tier) + sep / 2;
-		UI_Fill(Rect(x - 1, ly - WP(2), 1, UI_CapHeight(tn) + WP(4)), COL_RULE_STRONG);
-		UI_TextAt(x + sep / 2, ly, tp, pts);
+		float cw = (card.w - WP(48)) / 2, rh = WP(64);
+		qwl_rect_t c = Rect(card.x + WP(24), sy, cw, rh);
+		Draw_StageStat(c, FmtThousands(me.elo), COL_WHITE, "POINTS");
+		Draw_StageStat(ROffset(c, cw, 0), "#3", COL_WHITE, va("%s LADDER", UI_Upper(qwl_mock_modes[base].label)));
+		Draw_StageStat(ROffset(c, 0, rh), "63%", COL_WIN, "WIN RATE");
+		Draw_StageStat(ROffset(c, cw, rh), "24-14", COL_WHITE, "RECORD");
 	}
 	PopAlpha(old);
 }
@@ -309,7 +330,7 @@ static void Draw_Play(float dt)
 		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
 		PopAlpha(old);
 	}
-	Draw_Stage(CW / 2, top + (PAGE_BOTTOM - top) * 0.36f, In(0.35f, 0.6f));
+	Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
 	Draw_Left(x0, top, In(0.2f, 0.45f));
 	Draw_Group(x1, top, In(0.28f, 0.45f));
 	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
@@ -323,14 +344,17 @@ static qbool Play_Click(int id)
 	if (id >= HIT_TILE0 && id <= HIT_TILE4) {
 		if (qstate == Q_IDLE && BaseOf(mode_sel) != id - HIT_TILE0) {
 			mode_sel = id - HIT_TILE0;
+			unranked = false;
 			UI_Sound(QWL_SND_TICK);
 		}
 	}
-	else if (id == HIT_CARD0 || id == HIT_CARD1) {
-		int q[2], n = Queues(BaseOf(mode_sel), q), pick = id - HIT_CARD0;
+	else if (id >= HIT_CARD0 && id <= HIT_CARD2) {
+		int q[3], n = Queues(BaseOf(mode_sel), q), pick = id - HIT_CARD0, mi;
+		qbool un;
 		if (pick >= n) return true;
-		if (qstate == Q_IDLE) { mode_sel = q[pick]; Queue_Primary(); }
-		else if (qstate == Q_SEARCHING && q[pick] == mode_sel) Queue_Primary();   // its own card again: cancel
+		mi = q[pick] & ~PL_UNRANKED; un = (q[pick] & PL_UNRANKED) != 0;
+		if (qstate == Q_IDLE) { mode_sel = mi; unranked = un; Queue_Primary(); }
+		else if (qstate == Q_SEARCHING && mi == mode_sel && un == unranked) Queue_Primary();   // its own card again: cancel
 	}
 	else if (id == HIT_PRIMARY) Queue_Primary();
 	else if (id == HIT_MAPS || id == HIT_SERVER) { /* one server, the season's maps: nothing to pick yet */ }
@@ -343,10 +367,10 @@ static qbool Play_Key(int key, wchar unichar)
 	switch (key) {
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
-			if (qstate == Q_IDLE) mode_sel = (BaseOf(mode_sel) + (key == K_RIGHTARROW ? 1 : PL_BASES - 1)) % PL_BASES;
+			if (qstate == Q_IDLE) { mode_sel = (BaseOf(mode_sel) + (key == K_RIGHTARROW ? 1 : PL_BASES - 1)) % PL_BASES; unranked = false; }
 			return true;
 		case '1': case '2': case '3': case '4': case '5':
-			if (qstate == Q_IDLE) mode_sel = key - '1';
+			if (qstate == Q_IDLE) { mode_sel = key - '1'; unranked = false; }
 			return true;
 		case K_ENTER:
 		case K_SPACE:
@@ -377,6 +401,7 @@ static qbool Play_Command(const char *name)
 static void Play_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mode_sel);
+	PERSIST(p, unranked);
 	PERSIST(p, qstate);
 	PERSIST(p, qstamp);
 }
