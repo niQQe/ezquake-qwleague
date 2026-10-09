@@ -82,7 +82,6 @@ void  Relics_Enter(void);
 void  Relics_Draw(const char *who, const char *display);
 qbool Relics_Click(int id);
 void  Relics_Mouse(const mouse_state_t *ms);
-qbool Relics_Key(int key);
 
 // CUSTOMIZATION: your own profile's tab
 float Draw_Customization(float x0, float y0, float w);   // returns its bottom

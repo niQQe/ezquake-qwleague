@@ -696,53 +696,56 @@ def map_card(src, size=(640, 360), r=9):
     return base
 
 # ---------------------------------------------------------------- trophy room
-# The profile's RELICS, a room of its own (src/qwleague/pages/qwl_page_profile_relics.c): a
-# dark hall seen from the floor — its back wall, a glossy floor running to the
-# horizon with a round dais in it — and each relic's reflection in the floor.
-# Neutral greys: the relic's light is laid over them at run time.
+# The profile's RELICS (src/qwleague/pages/qwl_page_profile_relics.c): a quiet
+# sci-fi chamber, Overwatch-clean and kept subtle — a corridor of soft panels
+# toward a hexed back wall, a few faint light strips — and the column of light
+# a relic hangs in. Neutral cool greys: the relic's light is laid over them.
 TR_W, TR_H = 1280, 720
-TR_HORIZON = 0.6          # the floor meets the wall this far down (qwl_page_profile_relics.c TR_HORIZON)
 
-def trophy_wall():
-    """The back wall: tall recessed panels between pilasters, lit from the
-    middle, falling to black at the sides and the top."""
+def trophy_chamber():
+    """The chamber: panels angling in toward a lit back wall (faint hexes on
+    it), their seams barely there, a few thin light strips along them, a
+    haze across the middle, dark at the edges."""
     import numpy as np
-    W, H = TR_W, int(TR_H * TR_HORIZON) + 8
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
-    base = np.array((16, 17, 24), dtype=float)
-    k = np.exp(-((X - 0.5) / 0.32) ** 2) * (0.35 + 0.65 * Y)               # lit from the middle, up from the floor
-    panel = (np.abs(((X - 0.5) * 9) % 1.0 - 0.5) < 0.42).astype(float)     # recessed panels
-    edge = np.exp(-((((X - 0.5) * 9) % 1.0 - 0.08) / 0.012) ** 2)           # each panel's lit edge
-    shade = 0.72 + 0.28 * panel + 0.6 * edge * k
-    rgb = base * shade[..., None] * (0.5 + 1.6 * k)[..., None]
-    rgb = rgb * np.clip(Y / 0.3, 0, 1)[..., None] ** 0.6                     # dark toward the top
+    W, H = TR_W, TR_H
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
+    # the back wall: a soft rectangle in the middle; the side panels run from it to the edges
+    bw, bh = 0.2, 0.26
+    back = np.clip(1 - np.maximum(np.abs(X) / bw, np.abs(Y) / bh), 0, 1) ** 0.4
+    t = np.clip(np.maximum(np.abs(X) / bw, np.abs(Y) / bh) - 1, 0, None)        # how far out from the back wall
+    k = np.exp(-(X / 0.34) ** 2 - (Y / 0.4) ** 2)                               # lit from the middle
+    base = np.array((11, 13, 19), dtype=float) + np.array((16, 19, 28), dtype=float) * k[..., None]
+    rgb = base.copy()
+    # panel seams: rings out from the back wall (perspective steps) and diagonals to the corners
+    ring = (np.abs(((np.log1p(t * 4)) * 3.2) % 1.0 - 0.5) > 0.485).astype(float) * (t > 0)
+    ax, ay = np.abs(X), np.abs(Y)
+    diag = np.exp(-((ax / bw - ay / bh) / 0.02) ** 2) * (t > 0)
+    seams = np.clip(ring * 0.7 + diag, 0, 1)
+    rgb += np.array((26, 30, 40), dtype=float) * (seams * (0.25 + 0.75 * k))[..., None] * 0.6
+    # faint hexes on the back wall
+    hx, hy = X * 34, Y * 34 / 0.866
+    q = np.round(hx - 0.5 * np.round(hy)); r_ = np.round(hy)
+    dx, dy = hx - (q + 0.5 * r_), (hy - r_) * 0.866
+    hexe = np.exp(-((np.maximum(np.abs(dx), np.abs(dx) * 0.5 + np.abs(dy) * 0.866) - 0.46) / 0.025) ** 2)
+    rgb += np.array((30, 36, 48), dtype=float) * (hexe * back * 0.35)[..., None]
+    # thin light strips: two along the side panels, one under the back wall
+    strip = np.exp(-((ay - 0.3) / 0.0025) ** 2) * (ax > 0.24) * np.clip(1 - (ax - 0.24) / 0.3, 0, 1)
+    strip += np.exp(-((Y - bh) / 0.0025) ** 2) * (ax < bw) * 0.7
+    rgb += np.array((120, 140, 170), dtype=float) * (strip * 0.35)[..., None]
+    # a haze across the middle, and dark at the edges
+    rgb += np.array((20, 24, 34), dtype=float) * np.exp(-(Y / 0.12) ** 2)[..., None] * 0.6
+    rgb *= np.clip(1.15 - (X ** 2 * 1.6 + Y ** 2 * 2.2), 0.25, 1)[..., None]
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
 
-def trophy_floor():
-    """The floor from the wall's foot down: glossy, its tiles' seams running
-    to the vanishing point, a round dais in the middle (rings on its top, a
-    lit rim) — the dais' centre at (0.5, 0.42) of the image."""
+def relic_shaft():
+    """The column a relic hangs in (white, tinted, added): a bright core in a
+    soft glow, strongest at the middle, fading out toward top and foot."""
     import numpy as np
-    W, H = TR_W, TR_H - int(TR_H * TR_HORIZON)
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
-    depth = 0.06 + Y                                                         # nearer down the image
-    u = (X - 0.5) / depth                                                    # floor coordinates
-    v = 1 / depth
-    seams = np.exp(-((u * 3) % 1.0 - 0.5) ** 2 / 0.0008 * depth) * 0.6 + np.exp(-((v * 0.8) % 1.0 - 0.5) ** 2 / 0.002) * 0.35
-    base = np.array((12, 13, 18), dtype=float)
-    light = np.exp(-((X - 0.5) / 0.3) ** 2) * np.clip(1 - Y * 0.8, 0, 1)
-    rgb = base * (1 + 0.8 * light)[..., None] + np.array((60, 62, 74)) * (seams * (0.3 + light))[..., None] * 0.25
-    # the dais: an ellipse in perspective
-    cx, cy, rx, ry = 0.5, 0.42, 0.21, 0.13
-    e = np.hypot((X - cx) / rx, (Y - cy) / ry)
-    top = (e < 1).astype(float)
-    rings = (np.abs((e * 4) % 1.0 - 0.5) > 0.47).astype(float) * top
-    dais = np.array((26, 27, 34), dtype=float) * (1 + 0.6 * (1 - e).clip(0, 1))[..., None] + 30 * rings[..., None]
-    side = ((np.hypot((X - cx) / rx, (Y - cy - 0.06) / ry) < 1) & (e >= 1)).astype(float)   # its side, below the rim
-    rgb = rgb * (1 - top - side)[..., None] + dais * top[..., None] + np.array((20, 20, 26)) * side[..., None]
-    rim = np.exp(-((e - 1) / 0.015) ** 2)
-    rgb = rgb + np.array((150, 150, 165)) * rim[..., None] * 0.55
-    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+    W, H = 128, 512
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
+    along = np.clip(1 - np.abs(Y) / 0.5, 0, 1) ** 1.2
+    a = along * (np.exp(-(X / 0.08) ** 2) * 0.5 + np.exp(-(X / 0.22) ** 2) * 0.5)
+    return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 def trophy_dais_rim():
     """The dais' rim alone, white: its light (tinted, added, pulsing)."""
@@ -752,17 +755,6 @@ def trophy_dais_rim():
     e = np.hypot((X - 0.5) / 0.42, (Y - 0.5) / 0.42)
     a = np.exp(-((e - 1) / 0.02) ** 2) + np.exp(-((e - 1) / 0.08) ** 2) * 0.35
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
-
-def relic_reflection(path):
-    """A relic upside down, as the glossy floor shows it: fading out quickly,
-    a touch blurred."""
-    import numpy as np
-    im = Image.open(path).convert('RGBA').transpose(Image.FLIP_TOP_BOTTOM).filter(ImageFilter.GaussianBlur(2))
-    a = np.asarray(im, dtype=float)
-    H = a.shape[0]
-    fade = np.clip(1 - (np.arange(H) + 0.5) / (H * 0.55), 0, 1) ** 1.6
-    a[..., 3] *= fade[:, None]
-    return Image.fromarray(a.astype(np.uint8), 'RGBA')
 
 def diamond(outline=False, size=64):
     """A tier pip (MasteryCard): a rotated square, filled or as a 2px outline,
@@ -2590,7 +2582,6 @@ def manifest(st):
     for f in sorted(os.listdir(f'{st}/relics')):
         if f.endswith('.webp'):
             m[f'relics/{f[:-5]}'] = (lambda f=f: copy(f'{st}/relics/{f}'))
-            m[f'relics/{f[:-5]}-reflect'] = (lambda f=f: relic_reflection(f'{st}/relics/{f}'))
     m['diamond'] = lambda: diamond(False)
     m['diamond-ring'] = lambda: diamond(True)
     # every UI_Circle: a smooth white disc, tinted (the engine's fill is aliased)
@@ -2602,8 +2593,8 @@ def manifest(st):
     m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
     m['relic-beam'] = relic_beam
-    m['trophy-wall'] = trophy_wall
-    m['trophy-floor'] = trophy_floor
+    m['trophy-chamber'] = trophy_chamber
+    m['relic-shaft'] = relic_shaft
     m['trophy-dais-rim'] = trophy_dais_rim
     return m
 

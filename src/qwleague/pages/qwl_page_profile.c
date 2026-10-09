@@ -453,7 +453,6 @@ static qbool Profile_Click(int id)
 static qbool Profile_Key(int key, wchar unichar)
 {
 	if (key == K_ESCAPE && prof_drop) { prof_drop = PDROP_NONE; return true; }   // an open dropdown first
-	if (prof_tab == PROF_RELICS && Relics_Key(key)) return true;
 	if (prof_tab == PROF_OVERVIEW && ProfOverview_Key(key)) return true;
 	return false;
 }
