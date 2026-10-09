@@ -26,6 +26,7 @@ typedef enum {
 	r_buffer_postprocess_vertex_data,
 	r_buffer_frame_constants,
 	r_buffer_qwl_model_vertex_data,   // QWLeague 3D models (qwl_model3d.c)
+	r_buffer_qwl_model_index_data,    // QWLeague 3D models (qwl_model3d.c)
 
 	r_buffer_count
 } r_buffer_id;

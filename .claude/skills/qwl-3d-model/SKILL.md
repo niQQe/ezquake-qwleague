@@ -26,7 +26,7 @@ In short:
 
 3. **Use it in the UI:**
    - **A relic:** add it to `relic_defs` in `src/qwleague/pages/qwl_page_profile_relics.c` with `model = true`. Its id is `<name>`.
-   - **Anything else:** call `UI_Model(fx, fy, h, "progs/<dir>/<name>.md3", yaw, pitch, zoom, light, lit, alpha)`. If it returns false (classic renderer, missing file), draw a picture instead.
+   - **Anything else:** call `UI_Model(fx, fy, h, "progs/<dir>/<name>.md3", yaw, pitch, zoom, light, lit, frame, alpha)` (`frame` 0 for a still model). If it returns false (classic renderer, missing file), draw a picture instead.
 
 4. **Rebuild and check.**
    - UI-only change: `tools/qwl_dev.sh watch` picks it up live.

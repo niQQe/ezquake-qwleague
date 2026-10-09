@@ -663,6 +663,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/ui/qwl_ui.c
         ${QWL_DIR}/ui/qwl_ui_components.c
         ${QWL_DIR}/ui/qwl_ui_draw.c
+        ${QWL_DIR}/ui/qwl_ui_idle.c
         ${QWL_DIR}/ui/qwl_ui_text.c
         ${QWL_DIR}/ui/qwl_widgets.c
         ${QWL_DIR}/ui/qwl_fx.c

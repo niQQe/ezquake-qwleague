@@ -186,4 +186,5 @@ def main():
     print("qwl_model3d: %s.md3 %s" % (base, res["surfaces"]))
 
 
-main()
+if __name__ == "__main__":   # run by Blender (--python); importable for its helpers
+    main()

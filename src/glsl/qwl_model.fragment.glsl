@@ -16,6 +16,7 @@ uniform mat4 modelTurn;
 uniform vec4 modelRim;
 
 in vec3 fsNormal;
+in mat3 fsSkin;
 in vec2 fsTexCoord;
 out vec4 frag_color;
 
@@ -25,7 +26,7 @@ void main(void)
 	vec3 n = normalize(fsNormal);
 	float metal = 0.0, rough = 0.6;
 	if ((modelMaps & 1) != 0) {
-		n = normalize((modelTurn * vec4(texture(modelNorm, fsTexCoord).rgb * 2.0 - 1.0, 0.0)).xyz);
+		n = normalize((modelTurn * vec4(fsSkin * (texture(modelNorm, fsTexCoord).rgb * 2.0 - 1.0), 0.0)).xyz);
 	}
 	if ((modelMaps & 2) != 0) {
 		vec2 sr = texture(modelSpec, fsTexCoord).rg;

@@ -8,6 +8,7 @@ The QWLeague UI framework's insides, shared by its files and no one else
                        streams, 3D models, clipping, colour compensation
   qwl_ui_text.c        text
   qwl_ui_components.c  the components every page draws alike
+  qwl_ui_idle.c        a standing character's idle pose (breathing, looking round)
   qwl_widgets.c        the interactive widgets (tabs, chips, dropdowns, scroll)
 */
 #ifndef QWL_UI_INTERNAL_H

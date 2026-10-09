@@ -238,7 +238,8 @@ static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const cha
 	UI_TextBox(Rect(r.x, r.y + UI_CapHeight(v) + WP(10), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// Where Overwatch stands your hero: the soldier, live in 3D, standing on the
+// Where Overwatch stands your hero: the soldier, live in 3D, rigged (his
+// .rig) and alive — breathing, now and then looking round — standing on the
 // floor above the queue bar in the mode's light (progs/characters, made by
 // tools/qwl_model3d.py). False when he can't be drawn: the card stands there.
 #define PL_HERO_MODEL "progs/characters/soldier.md3"
@@ -246,6 +247,7 @@ static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const cha
 static qbool Draw_StageHero(float cx, float e)
 {
 	int base = BaseOf(mode_sel);
+	qwl_model_pose_t idle;
 	float foot = PAGE_BOTTOM - WP(108) + WP(14) * (1 - e);
 	qbool drawn;
 
@@ -253,7 +255,8 @@ static qbool Draw_StageHero(float cx, float e)
 	UI_PicTint(RCentered(Rect(cx, foot - PL_HERO_H * 0.45f, 0, 0), PL_HERO_H * 1.3f, PL_HERO_H * 1.2f), "glow-white", ModeColor(base, 255), 0.14f * e);
 	UI_PicTint(RCentered(Rect(cx, foot, 0, 0), PL_HERO_H * 0.7f, WP(60)), "glow-white", ModeColor(base, 255), 0.35f * e);
 	UI_BlendNormal();
-	drawn = UI_Model(cx, foot, PL_HERO_H, PL_HERO_MODEL, 0, 4, 1, ModeColor(base, 255), 1, e);
+	UI_CharacterIdle(curtime, 1, &idle);   // breathing, now and then a look round
+	drawn = UI_Model(cx, foot, PL_HERO_H, PL_HERO_MODEL, 0, 4, 1, ModeColor(base, 255), 1, &idle, e);
 	return drawn;
 }
 

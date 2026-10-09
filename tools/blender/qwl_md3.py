@@ -44,7 +44,7 @@ def _material_image(mat):
     return None
 
 
-def export_md3(path, objects=None, context=None, shader_prefix="progs/"):
+def export_md3(path, objects=None, context=None, shader_prefix="progs/", rig=None):
     context = context or bpy.context
     scene = context.scene
     objects = [o for o in (objects or context.selected_objects) if o.type == "MESH"]
@@ -72,6 +72,8 @@ def export_md3(path, objects=None, context=None, shader_prefix="progs/"):
                 sig = (len(mesh.vertices), len(mesh.loop_triangles))
                 if fi == 0:
                     layout[obj.name] = (sig, _build_surfaces(obj, mesh, normals, base, shader_prefix))
+                    if rig is not None:
+                        _skin_surfaces(obj, mesh, layout[obj.name][1], rig)
                     surfaces.extend(layout[obj.name][1])
                 elif sig != layout[obj.name][0]:
                     raise ValueError(f"{obj.name}: topology changes on frame {frame}; "
@@ -89,6 +91,9 @@ def export_md3(path, objects=None, context=None, shader_prefix="progs/"):
             _save_png(s["image"], os.path.join(out_dir, s["tex"] + ".png"))
 
     os.makedirs(out_dir, exist_ok=True)
+    if rig is not None:
+        with open(os.path.splitext(path)[0] + ".rig", "wb") as f:
+            f.write(_rig_bytes(rig, surfaces))
     with open(path, "wb") as f:
         f.write(_md3_bytes(base, frames, surfaces, scene, shader_prefix))
     return {"frames": len(frames), "surfaces": [(s["name"], len(s["corners"]), len(s["tris"])) for s in surfaces]}
@@ -184,3 +189,51 @@ def _md3_bytes(base, frames, surfaces, scene, prefix):
     header = struct.pack("<4si64siiiiiiiii", b"IDP3", 15, _name(f"{prefix}{base}.md3", 64), 0, nframes, 0,
                          len(surfaces), 0, ofs_frames, ofs_tags, ofs_surfs, ofs_end)
     return header + frame_blob + b"".join(surf_blobs)
+
+
+# ---------------------------------------------------------------- the rig sidecar
+#
+# <name>.rig beside <name>.md3, for a character the client poses itself
+# (src/qwleague/engine/qwl_model3d.c), little-endian:
+#   "QWLR", int version (1), int bones; per bone: char name[32], int parent
+#   (-1 for none; parents come first), float head[3] (its pivot, in the MD3's
+#   space); int surfaces; per surface: int verts; per MD3 vertex, in the MD3's
+#   order: byte bone0, byte bone1, byte weight0, byte weight1 (/255).
+# The MD3 holds the rest pose.
+
+RIG_MAX_BONES = 32
+
+
+def _skin_surfaces(obj, mesh, surfaces, rig):
+    """Each surface's vertices' two strongest bones, by the object's vertex groups."""
+    bones = [b.name for b in rig.data.bones]
+    group_bone = {g.index: bones.index(g.name) for g in obj.vertex_groups if g.name in bones}
+    for s in surfaces:
+        skin = []
+        for li in s["corners"]:
+            ws = sorted(((g.weight, group_bone[g.group]) for g in mesh.vertices[mesh.loops[li].vertex_index].groups
+                         if g.group in group_bone and g.weight > 0), reverse=True)[:2]
+            if not ws:
+                ws = [(1.0, 0)]
+            total = sum(w for w, _ in ws)
+            ws = [(w / total, b) for w, b in ws] + [(0.0, ws[0][1])] * (2 - len(ws))
+            skin.append(ws)
+        s["skin"] = skin
+
+
+def _rig_bytes(rig, surfaces):
+    bones = list(rig.data.bones)
+    if len(bones) > RIG_MAX_BONES:
+        raise ValueError(f"{rig.name}: {len(bones)} bones, the client takes {RIG_MAX_BONES}")
+    out = bytearray(struct.pack("<4sii", b"QWLR", 1, len(bones)))
+    for b in bones:
+        head = rig.matrix_world @ b.head_local
+        parent = bones.index(b.parent) if b.parent else -1
+        out += struct.pack("<32si3f", _name(b.name, 32), parent, *head)
+    out += struct.pack("<i", len(surfaces))
+    for s in surfaces:
+        out += struct.pack("<i", len(s["skin"]))
+        for (w0, b0), (w1, b1) in s["skin"]:
+            q0 = int(round(w0 * 255))
+            out += struct.pack("<4B", b0, b1, q0, 255 - q0 if w1 > 0 else 0)
+    return bytes(out)

@@ -406,6 +406,12 @@ static r_program_uniform_t program_uniforms[] = {
 	{ r_program_qwl_model, "modelTurn", 1, false },
 	// r_program_uniform_qwl_model_rim
 	{ r_program_qwl_model, "modelRim", 1, false },
+	// r_program_uniform_qwl_model_lerp
+	{ r_program_qwl_model, "modelLerp", 1, false },
+	// r_program_uniform_qwl_model_skinned
+	{ r_program_qwl_model, "modelSkinned", 1, false },
+	// r_program_uniform_qwl_model_bones
+	{ r_program_qwl_model, "modelBones", 32, false },
 	// r_program_uniform_qwl_model_tex
 	{ r_program_qwl_model, "modelTex", 1, false },
 	// r_program_uniform_qwl_model_norm

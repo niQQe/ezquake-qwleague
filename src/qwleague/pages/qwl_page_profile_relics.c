@@ -73,7 +73,7 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 			rl_dais = Rect(bx - h / 2, base - h, h, h);
 		}
 		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, pitch, 1,
-		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, lit > 0 ? alpha : 0.85f * alpha))
+		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, NULL, lit > 0 ? alpha : 0.85f * alpha))
 			return;
 	}
 	if (lit <= 0) {

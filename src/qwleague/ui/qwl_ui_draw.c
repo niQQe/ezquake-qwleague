@@ -388,9 +388,10 @@ void UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
 // in a square h canvas units a side (times zoom: brought closer, the picture
 // stops at the screen's height and the camera narrows instead), turned yaw /
 // pitch degrees; lit 0..1 is its light in colour `light` (0: a silhouette in
-// `light`). Drawn at twice the screen's pixels, for smooth edges. False when
-// it can't be drawn.
-qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, float alpha)
+// `light`); pose how an animated model stands (NULL: at rest; a character's
+// idle: UI_CharacterIdle). Drawn at twice the screen's pixels, for smooth
+// edges. False when it can't be drawn.
+qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha)
 {
 	float full = h * max(1, zoom), px, foot = 1, top, k;
 	qwl_model_view_t view;
@@ -409,6 +410,7 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 	view.zoom = full / h;
 	view.light[0] = rgba[0] / 255.0f; view.light[1] = rgba[1] / 255.0f; view.light[2] = rgba[2] / 255.0f;
 	view.lit = lit;
+	view.pose = pose;
 	if (!QWL_Model3D_Draw(path, (int)px, (int)px, &view, &pic, &foot)) return false;
 	top = fy - foot * h;
 	k = SW(h) / pic.width;

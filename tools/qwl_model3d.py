@@ -29,7 +29,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 BLENDER = "/mnt/c/Program Files/Blender Foundation/Blender 5.2/blender.exe"
-SUFFIXES = (".md3", ".png", "_norm.png", "_spec.png")
+SUFFIXES = (".md3", ".png", "_norm.png", "_spec.png", ".rig")
 
 
 def winpath(path):
