@@ -10,7 +10,7 @@ enum {
 };
 
 // ---------------------------------------------------------------------------
-// sign-in card — shown on PLAY while signed out (qwl_api.c does the work)
+// sign-in card — shown on PLAY while signed out (qwl_api_auth.c does the work)
 
 CEditBox login_email, login_pass;
 static int      login_focus = 0;      // 0 email, 1 password

@@ -1,0 +1,530 @@
+/*
+QWLeague API client: who am I, the password sign-in, the Google / Discord
+browser hand-off, logout, and the sign-in console commands. The client's shape and
+the shared machinery: qwl_api_internal.h.
+*/
+
+#include "quakedef.h"
+#include "net.h"
+#include "qwl_api.h"
+#include "qwl_api_internal.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
+#define QWL_OAUTH_WAIT 300.0   // seconds the browser gets
+
+static volatile int oauth_cancel;
+
+void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
+{
+	json_t *v = json_object_get(obj, key);
+	if (json_is_string(v)) strlcpy(dst, json_string_value(v), n);
+	else dst[0] = '\0';
+}
+
+// The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
+qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
+{
+	json_error_t jerr;
+	json_t *root = json_loads(body, 0, &jerr);
+	if (!root || !json_is_string(json_object_get(root, "username"))) {
+		if (root) json_decref(root);
+		return false;
+	}
+	memset(out, 0, sizeof(*out));
+	QWLA_CopyStr(root, "username", out->username, sizeof(out->username));
+	QWLA_CopyStr(root, "country", out->country, sizeof(out->country));
+	QWLA_CopyStr(root, "avatar_id", out->avatar_id, sizeof(out->avatar_id));
+	QWLA_CopyStr(root, "cover_id", out->cover_id, sizeof(out->cover_id));
+	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
+	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
+	out->elo = (int)json_integer_value(json_object_get(root, "elo"));
+	out->career_wins = (int)json_integer_value(json_object_get(root, "career_wins"));
+	out->is_admin = json_is_true(json_object_get(root, "is_admin"));
+	out->state = QWL_ME_READY;
+	json_decref(root);
+	return true;
+}
+
+static void SetAuth(qwl_auth_state_t state, const char *provider, const char *error)
+{
+	SDL_LockMutex(qwla_mutex);
+	qwla_auth.state = state;
+	strlcpy(qwla_auth.provider, provider ? provider : "", sizeof(qwla_auth.provider));
+	strlcpy(qwla_auth.error, error ? error : "", sizeof(qwla_auth.error));
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+static void ClearSession(void)
+{
+	SDL_LockMutex(qwla_mutex);
+	qwla_session[0] = qwla_csrf[0] = '\0';
+	memset(&qwla_me, 0, sizeof(qwla_me));
+	SDL_UnlockMutex(qwla_mutex);
+	QWLA_DeleteSession();
+}
+
+// A sign-in response: adopt its cookies and payload, persist.
+static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *set, char *err, size_t errn)
+{
+	qwl_me_t parsed;
+	if (status != 200) {
+		QWLA_Error(status, body, err, errn);
+		return false;
+	}
+	if (!set->session[0] || !set->csrf[0]) {
+		strlcpy(err, "the server did not return a session", errn);
+		return false;
+	}
+	if (!QWLA_ParseMe(body, &parsed)) {
+		strlcpy(err, "bad response from the server", errn);
+		return false;
+	}
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(qwla_session, set->session, sizeof(qwla_session));
+	strlcpy(qwla_csrf, set->csrf, sizeof(qwla_csrf));
+	qwla_me = parsed;
+	SDL_UnlockMutex(qwla_mutex);
+	QWLA_SaveSession();
+	Com_Printf("QWLeague: signed in as %s\n", parsed.username);
+	return true;
+}
+
+static int Me_Job(void *args)
+{
+	static char buf[QWLA_RESP_MAX]; // one fetch at a time (see fetching)
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	char err[160];
+	qwl_me_t result;
+	long status;
+
+	memset(&result, 0, sizeof(result));
+	status = QWLA_Request("GET", "/api/me", NULL, true, &out, NULL, err, sizeof(err));
+	if (status == 200 && QWLA_ParseMe(buf, &result)) {
+		// ok
+	}
+	else if (status == 401) {
+		result.state = QWL_ME_NONE;
+		strlcpy(result.error, "session expired - please sign in again", sizeof(result.error));
+	}
+	else {
+		result.state = QWL_ME_FAILED;
+		if (status > 0) QWLA_Error(status, buf, result.error, sizeof(result.error));
+		else strlcpy(result.error, err, sizeof(result.error));
+	}
+
+	SDL_LockMutex(qwla_mutex);
+	qwla_me = result;
+	qwla_fetching = false;
+	if (result.state == QWL_ME_NONE) {
+		qwla_session[0] = qwla_csrf[0] = '\0';
+	}
+	SDL_UnlockMutex(qwla_mutex);
+	if (result.state == QWL_ME_NONE) {
+		QWLA_DeleteSession();
+	}
+	return 0;
+}
+
+void QWL_API_Refresh(void)
+{
+	if (!QWL_API_HasSession()) {
+		return;
+	}
+	SDL_LockMutex(qwla_mutex);
+	if (!qwla_fetching) {
+		if (QWLA_Submit(Me_Job, NULL)) {
+			qwla_fetching = true;
+			qwla_me.state = QWL_ME_LOADING;
+		}
+		else {
+			qwla_me.state = QWL_ME_FAILED;
+			strlcpy(qwla_me.error, SDL_GetError(), sizeof(qwla_me.error));
+		}
+	}
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// ---------------------------------------------------------------------------
+// password login
+
+typedef struct { char identifier[256]; char password[256]; } login_args_t;
+
+static int Login_Thread(void *p)
+{
+	login_args_t *a = (login_args_t *)p;
+	static char buf[QWLA_RESP_MAX];
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	qwla_cookies_t set;
+	char err[160];
+	json_t *o;
+	char *body;
+	long status;
+
+	o = json_pack("{ss ss}", "identifier", a->identifier, "password", a->password);
+	body = json_dumps(o, JSON_COMPACT);
+	json_decref(o);
+	memset(a, 0, sizeof(*a));
+	free(a);
+
+	status = QWLA_Request("POST", "/api/login", body, false, &out, &set, err, sizeof(err));
+	free(body);
+	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
+		SetAuth(QWL_AUTH_IDLE, NULL, err);
+		return 0;
+	}
+	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	return 0;
+}
+
+void QWL_API_Login(const char *identifier, const char *password)
+{
+	login_args_t *a;
+	SDL_Thread *thread;
+
+	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
+		return;
+	}
+	a = (login_args_t *)calloc(1, sizeof(*a));
+	strlcpy(a->identifier, identifier, sizeof(a->identifier));
+	strlcpy(a->password, password, sizeof(a->password));
+	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
+	thread = SDL_CreateThread(Login_Thread, "QWLeague login", a);
+	if (!thread) {
+		free(a);
+		SetAuth(QWL_AUTH_IDLE, NULL, SDL_GetError());
+		return;
+	}
+	SDL_DetachThread(thread);
+}
+
+// ---------------------------------------------------------------------------
+// browser hand-off (Google / Discord)
+
+void QWLA_OpenURL(const char *url)
+{
+#ifdef _WIN32
+	ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
+#else
+	char cmd[1024];
+#ifdef __APPLE__
+	snprintf(cmd, sizeof(cmd), "open '%s'", url);
+#else
+	snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", url);
+#endif
+	if (system(cmd)) { /* nothing to do; the UI shows the timeout */ }
+#endif
+}
+
+static void PercentDecode(char *s)
+{
+	char *r = s, *w = s;
+	while (*r) {
+		if (*r == '+') { *w++ = ' '; r++; }
+		else if (*r == '%' && isxdigit((unsigned char)r[1]) && isxdigit((unsigned char)r[2])) {
+			char hex[3] = { r[1], r[2], 0 };
+			*w++ = (char)strtol(hex, NULL, 16);
+			r += 3;
+		}
+		else *w++ = *r++;
+	}
+	*w = '\0';
+}
+
+// value of `key` in a query string, decoded; false if absent.
+static qbool QueryGet(const char *query, const char *key, char *out, size_t n)
+{
+	size_t kl = strlen(key);
+	const char *p = query;
+	while (p && *p) {
+		const char *amp = strchr(p, '&');
+		size_t seg = amp ? (size_t)(amp - p) : strlen(p);
+		if (seg > kl && !strncmp(p, key, kl) && p[kl] == '=') {
+			size_t vl = min(seg - kl - 1, n - 1);
+			memcpy(out, p + kl + 1, vl);
+			out[vl] = '\0';
+			PercentDecode(out);
+			return true;
+		}
+		p = amp ? amp + 1 : NULL;
+	}
+	return false;
+}
+
+// The SPA's /auth/callback error table, in client words.
+static void DescribeOAuthError(const char *code, const char *provider, char *err, size_t n)
+{
+	const char *p = !strcmp(provider, "discord") ? "Discord" : "Google";
+	if (!strcmp(code, "access_denied"))       strlcpy(err, "Sign-in was cancelled.", n);
+	else if (!strcmp(code, "bad_state"))      strlcpy(err, "Your sign-in session expired or could not be verified. Please try again.", n);
+	else if (!strcmp(code, "token_exchange")) snprintf(err, n, "%s sign-in failed during the token exchange. Please try again.", p);
+	else if (!strcmp(code, "userinfo"))       snprintf(err, n, "Couldn't read your %s profile. Please try again.", p);
+	else if (!strcmp(code, "network"))        snprintf(err, n, "Network error while talking to %s. Please try again.", p);
+	else if (!strcmp(code, "banned"))         strlcpy(err, "This account has been suspended.", n);
+	else                                      snprintf(err, n, "%s sign-in failed. Please try again.", p);
+}
+
+static const char *PAGE_FMT =
+	"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>QWLeague</title>"
+	"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>"
+	"html,body{height:100%%;margin:0;background:#08080a;color:#ededee;font:15px/1.5 \"IBM Plex Sans\",system-ui,sans-serif}"
+	"body{display:grid;place-items:center;background-image:radial-gradient(40rem 24rem at 50%% 45%%,rgba(255,59,31,.14),transparent 65%%)}"
+	"main{width:min(22rem,calc(100%% - 3rem));text-align:center;padding:2.5rem 2rem;border:1px solid rgba(42,42,51,.7);border-radius:1rem;"
+	"background:linear-gradient(180deg,#121218 0%%,#08080a 100%%);box-shadow:0 30px 60px rgba(0,0,0,.6)}"
+	".k{font:700 .65rem/1 \"Saira Condensed\",Oswald,system-ui,sans-serif;letter-spacing:.45em;text-transform:uppercase;color:#ff3b1f;margin:0 0 .9rem}"
+	"h1{font:800 2.2rem/.95 \"Saira Condensed\",Oswald,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.02em;margin:0 0 .9rem}"
+	"p{color:#858590;margin:0}</style></head><body><main>"
+	"<p class=\"k\">QWLeague client</p><h1>%s</h1><p>%s</p></main></body></html>";
+
+static void SendPage(socket_t c, const char *status, const char *title, const char *text)
+{
+	char body[2048], head[256];
+	int blen = snprintf(body, sizeof(body), PAGE_FMT, title, text);
+	int hlen = snprintf(head, sizeof(head),
+	                    "HTTP/1.1 %s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+	                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n", status, blen);
+	send(c, head, hlen, 0);
+	send(c, body, blen, 0);
+}
+
+// Wait for a socket to become readable; false on timeout or cancel.
+static qbool WaitReadable(socket_t s, double deadline)
+{
+	while (Sys_DoubleTime() < deadline && !oauth_cancel) {
+		fd_set fds;
+		struct timeval tv = { 0, 250000 };
+		FD_ZERO(&fds);
+		FD_SET(s, &fds);
+		if (select((int)s + 1, &fds, NULL, NULL, &tv) > 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+Serve the loopback listener until the browser lands on /callback. Returns
+true with `code` set, or false with `err` set (empty err = cancelled).
+*/
+static qbool ServeCallback(socket_t listener, const char *provider, char *code, size_t cn, char *err, size_t en)
+{
+	double deadline = Sys_DoubleTime() + QWL_OAUTH_WAIT;
+	char req[8192], ecode[64];
+	char *path, *query, *sp;
+
+	err[0] = code[0] = '\0';
+	for (;;) {
+		socket_t c;
+		int n, total = 0;
+
+		if (!WaitReadable(listener, deadline)) {
+			if (!oauth_cancel) strlcpy(err, "sign-in timed out - please try again", en);
+			return false;
+		}
+		c = accept(listener, NULL, NULL);
+		if (c == INVALID_SOCKET) {
+			continue;
+		}
+		// read the request head
+		while (total < (int)sizeof(req) - 1 && WaitReadable(c, Sys_DoubleTime() + 5)) {
+			n = recv(c, req + total, (int)sizeof(req) - 1 - total, 0);
+			if (n <= 0) break;
+			total += n;
+			req[total] = '\0';
+			if (strstr(req, "\r\n\r\n")) break;
+		}
+		req[total] = '\0';
+		// "GET /callback?code=... HTTP/1.1"
+		path = strchr(req, ' ');
+		path = path ? path + 1 : req;
+		if ((sp = strchr(path, ' '))) *sp = '\0';
+		query = strchr(path, '?');
+		if (query) *query++ = '\0';
+		if (strcmp(path, "/callback")) {
+			SendPage(c, "404 Not Found", "Not found.", "");
+			closesocket(c);
+			continue;
+		}
+		if (query && QueryGet(query, "code", code, cn) && code[0]) {
+			SendPage(c, "200 OK", "You're signed in.", "You can close this tab and head back to the game.");
+			closesocket(c);
+			return true;
+		}
+		if (!query || !QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
+		DescribeOAuthError(ecode, provider, err, en);
+		SendPage(c, "200 OK", "Sign-in didn't complete.", err);
+		closesocket(c);
+		return false;
+	}
+}
+
+static int OAuth_Thread(void *p)
+{
+	char provider[16];
+	static char buf[QWLA_RESP_MAX];
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	qwla_cookies_t set;
+	char err[160], code[128], url[512];
+	struct sockaddr_in addr;
+	socklen_t alen = sizeof(addr);
+	socket_t listener;
+	json_t *o;
+	char *body;
+	long status;
+
+	strlcpy(provider, (const char *)p, sizeof(provider));
+	free(p);
+	oauth_cancel = 0;
+
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	memset(&addr, 0, sizeof(addr));
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_port = 0;
+	if (listener == INVALID_SOCKET
+	    || bind(listener, (struct sockaddr *)&addr, sizeof(addr)) != 0
+	    || listen(listener, 4) != 0
+	    || getsockname(listener, (struct sockaddr *)&addr, &alen) != 0) {
+		if (listener != INVALID_SOCKET) closesocket(listener);
+		SetAuth(QWL_AUTH_IDLE, NULL, "could not open a local port for the sign-in");
+		return 0;
+	}
+
+	snprintf(url, sizeof(url), "%s/api/auth/%s/login?launcher=%d", qwla_base, provider, (int)ntohs(addr.sin_port));
+	SetAuth(QWL_AUTH_BROWSER, provider, NULL);
+	QWLA_OpenURL(url);
+
+	if (!ServeCallback(listener, provider, code, sizeof(code), err, sizeof(err))) {
+		closesocket(listener);
+		SetAuth(QWL_AUTH_IDLE, NULL, err[0] ? err : NULL);
+		return 0;
+	}
+	closesocket(listener);
+
+	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
+	o = json_pack("{ss}", "code", code);
+	body = json_dumps(o, JSON_COMPACT);
+	json_decref(o);
+	status = QWLA_Request("POST", "/api/auth/launcher/exchange", body, false, &out, &set, err, sizeof(err));
+	free(body);
+	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
+		SetAuth(QWL_AUTH_IDLE, NULL, err);
+		return 0;
+	}
+	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	return 0;
+}
+
+void QWL_API_OAuth(const char *provider)
+{
+	SDL_Thread *thread;
+	char *arg;
+
+	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
+		return;
+	}
+	if (strcmp(provider, "google") && strcmp(provider, "discord")) {
+		return;
+	}
+	arg = strdup(provider);
+	SetAuth(QWL_AUTH_BUSY, provider, NULL);
+	thread = SDL_CreateThread(OAuth_Thread, "QWLeague oauth", arg);
+	if (!thread) {
+		free(arg);
+		SetAuth(QWL_AUTH_IDLE, NULL, SDL_GetError());
+		return;
+	}
+	SDL_DetachThread(thread);
+}
+
+void QWL_API_OpenSite(const char *path)
+{
+	QWLA_OpenURL(va("%s%s", qwla_base, path));
+}
+
+void QWL_API_OpenURL(const char *url)
+{
+	if (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)) QWLA_OpenURL(url);
+}
+
+void QWL_API_CancelOAuth(void)
+{
+	oauth_cancel = 1;
+}
+
+// ---------------------------------------------------------------------------
+// logout
+
+static int Logout_Job(void *p)
+{
+	static char buf[QWLA_RESP_MAX];
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	char err[160];
+
+	QWLA_Request("POST", "/api/logout", "{}", true, &out, NULL, err, sizeof(err));
+	ClearSession();
+	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	Com_Printf("QWLeague: signed out\n");
+	return 0;
+}
+
+void QWL_API_Logout(void)
+{
+	if (!QWL_API_HasSession() || QWL_API_Auth().state != QWL_AUTH_IDLE) {
+		return;
+	}
+	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
+	if (!QWLA_Submit(Logout_Job, NULL)) {
+		ClearSession();
+		SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	}
+}
+
+// ---------------------------------------------------------------------------
+static void WhoAmI_f(void)
+{
+	qwl_me_t m = QWL_API_Me();
+	if (!QWL_API_HasSession()) {
+		Com_Printf("QWLeague: not signed in (%s)\n", qwla_host);
+		return;
+	}
+	switch (m.state) {
+		case QWL_ME_LOADING: Com_Printf("QWLeague: signing in to %s...\n", qwla_host); break;
+		case QWL_ME_READY:   Com_Printf("QWLeague: %s (%d pts%s) @ %s\n", m.username, m.elo,
+		                                m.is_admin ? ", admin" : "", qwla_host); break;
+		case QWL_ME_FAILED:  Com_Printf("QWLeague: sign-in failed: %s\n", m.error); break;
+		default:             Com_Printf("QWLeague: not signed in (%s)\n", m.error[0] ? m.error : "no session"); break;
+	}
+}
+
+// qwl_login <email> <password>  — console twin of the start screen's form
+static void Login_f(void)
+{
+	if (Cmd_Argc() < 3) {
+		Com_Printf("qwl_login <email> <password>\n");
+		return;
+	}
+	QWL_API_Login(Cmd_Argv(1), Cmd_Argv(2));
+}
+
+static void OAuth_f(void)
+{
+	QWL_API_OAuth(Cmd_Argc() > 1 ? Cmd_Argv(1) : "google");
+}
+
+static void Logout_f(void)
+{
+	QWL_API_Logout();
+}
+
+void QWLA_AuthCommands(void)
+{
+	Cmd_AddCommand("qwl_whoami", WhoAmI_f);
+	Cmd_AddCommand("qwl_refresh", QWL_API_Refresh);
+	Cmd_AddCommand("qwl_login", Login_f);
+	Cmd_AddCommand("qwl_oauth", OAuth_f);
+	Cmd_AddCommand("qwl_logout", Logout_f);
+}

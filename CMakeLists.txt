@@ -682,7 +682,14 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_tourn.c
 )
 set(QWL_ENGINE_SOURCES
-        ${QWL_DIR}/engine/qwl_api.c
+        ${QWL_DIR}/engine/api/qwl_api.c
+        ${QWL_DIR}/engine/api/qwl_api_auth.c
+        ${QWL_DIR}/engine/api/qwl_api_clans.c
+        ${QWL_DIR}/engine/api/qwl_api_games.c
+        ${QWL_DIR}/engine/api/qwl_api_notify.c
+        ${QWL_DIR}/engine/api/qwl_api_players.c
+        ${QWL_DIR}/engine/api/qwl_api_shop.c
+        ${QWL_DIR}/engine/api/qwl_api_tourn.c
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_model3d.c
@@ -690,7 +697,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_text.c
 )
-set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/generated)
+set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/engine/api ${QWL_DIR}/generated)
 
 set(client
         ${QWL_UI_SOURCES}

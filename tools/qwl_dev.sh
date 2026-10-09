@@ -56,7 +56,7 @@ HOT_DIR=build-mingw64-x64-cross
 # What the UI DLL is built from (CMakeLists.txt QWL_UI_SOURCES) and the headers it
 # includes: a save under any of these is a live reload.
 QWL_SRC=src/qwleague
-ui_files() { find $QWL_SRC/screen $QWL_SRC/ui $QWL_SRC/pages $QWL_SRC/engine $QWL_SRC/generated -name '*.[ch]'; }
+ui_files() { find $QWL_SRC -name '*.[ch]'; }
 MIRROR="${QWL_HOT_MIRROR:-$HOME/.cache/qwl-hot}"
 # The DLL's compiles and link run on a Linux-side mirror of the sources:
 # through ninja, or reading headers over the /mnt/d mount, a rebuild takes

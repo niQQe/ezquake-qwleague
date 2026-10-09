@@ -33,8 +33,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build-mingw64-x64-cross')
 QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What is in the fork")
-OURS = sorted(glob.glob(os.path.join(QWL, '*', 'qwl_*.c')))
-HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'ui/qwl_ui.h', 'engine/qwl_api.h', 'engine/qwl_host.h']
+OURS = sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.c'), recursive=True))
+HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h']
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
@@ -118,7 +118,7 @@ def changed_lines():
 def check_colours(everything):
     scope = None if everything else changed_lines()
     out = []
-    for src in sorted(glob.glob(os.path.join(QWL, '*', 'qwl_*.[ch]'))):
+    for src in sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.[ch]'), recursive=True)):
         if src.endswith(TOKEN_HEADERS) or os.sep + 'generated' + os.sep in src: continue
         if scope is not None and src not in scope: continue
         lines = scope.get(src) if scope is not None else None

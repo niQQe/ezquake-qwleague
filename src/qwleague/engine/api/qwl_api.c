@@ -1,0 +1,609 @@
+/*
+QWLeague API client (qwl_api.h): its core. The rest is by area, beside it
+(qwl_api_internal.h lists them).
+
+Sessions are the website's: the qwl_session cookie plus its qwl_csrf twin
+(echoed as X-CSRF-Token on writes, main.py's csrf_guard). We hold the two
+values ourselves — there is no browser jar here — and they come from one of:
+
+  - the launcher, via the environment:
+      QWL_API      base URL, e.g. https://qwleague.com
+      QWL_SESSION  qwl_session value
+      QWL_CSRF     qwl_csrf value
+  - the saved file  <basedir>/qwleague_session.json  from an earlier run
+  - a sign-in made here (qwl_api_auth.c)
+
+Here: the session file, HTTP (one shared libcurl connection cache), the
+worker threads every request runs on, the keyed snapshot cache most reads go
+through, the snapshots everyone polls, and QWL_API_Init. Nothing in the API
+client writes game state.
+*/
+
+#include "quakedef.h"
+#include "version.h"
+#include "net.h"
+#include "qwl_api.h"
+#include "qwl_api_internal.h"
+
+#include <jansson.h>
+#include <SDL_mutex.h>
+#include <SDL_thread.h>
+#include <curl/curl.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
+#define QWL_API_DEFAULT  "https://qwleague.com"
+#define QWL_SESSION_FILE "qwleague_session.json"
+
+char qwla_base[256] = QWL_API_DEFAULT;
+char qwla_host[256];
+char qwla_session[256];
+char qwla_csrf[256];
+
+qwl_me_t   qwla_me;
+qwl_auth_t qwla_auth;
+qbool      qwla_fetching;
+SDL_mutex *qwla_mutex;
+int        qwla_snap_gen;
+
+// ---------------------------------------------------------------------------
+// session file
+
+static void SessionPath(char *out, size_t n)
+{
+	snprintf(out, n, "%s/%s", com_basedir, QWL_SESSION_FILE);
+}
+
+void QWLA_SaveSession(void)
+{
+	char path[MAX_OSPATH];
+	json_t *o;
+	char *text;
+	FILE *f;
+
+	SessionPath(path, sizeof(path));
+	SDL_LockMutex(qwla_mutex);
+	o = json_pack("{ss ss ss}", "base", qwla_base, "session", qwla_session, "csrf", qwla_csrf);
+	SDL_UnlockMutex(qwla_mutex);
+	text = json_dumps(o, JSON_INDENT(2));
+	json_decref(o);
+	if (text && (f = fopen(path, "wb"))) {
+		fwrite(text, 1, strlen(text), f);
+		fclose(f);
+	}
+	free(text);
+}
+
+void QWLA_DeleteSession(void)
+{
+	char path[MAX_OSPATH];
+	SessionPath(path, sizeof(path));
+	remove(path);
+}
+
+// Fills base/session/csrf from the file. False when there is none.
+static qbool LoadSession(char *base, size_t bn, char *sess, size_t sn, char *cs, size_t cn)
+{
+	char path[MAX_OSPATH];
+	json_t *o, *v;
+	json_error_t err;
+
+	SessionPath(path, sizeof(path));
+	o = json_load_file(path, 0, &err);
+	if (!o) {
+		return false;
+	}
+	base[0] = sess[0] = cs[0] = '\0';
+	if (json_is_string(v = json_object_get(o, "base")))    strlcpy(base, json_string_value(v), bn);
+	if (json_is_string(v = json_object_get(o, "session"))) strlcpy(sess, json_string_value(v), sn);
+	if (json_is_string(v = json_object_get(o, "csrf")))    strlcpy(cs, json_string_value(v), cn);
+	json_decref(o);
+	return sess[0] != '\0';
+}
+
+// ---------------------------------------------------------------------------
+// http
+
+static size_t WriteCb(void *chunk, size_t size, size_t nmemb, void *user_data)
+{
+	qwla_buf_t *b = (qwla_buf_t *)user_data;
+	size_t n = size * nmemb;
+	if (n > b->cap - b->len - 1) {
+		return 0;
+	}
+	memcpy(b->buf + b->len, chunk, n);
+	b->len += n;
+	b->buf[b->len] = '\0';
+	return n;
+}
+
+// Picks qwl_session / qwl_csrf out of Set-Cookie headers.
+static size_t HeaderCb(char *line, size_t size, size_t nitems, void *user_data)
+{
+	qwla_cookies_t *c = (qwla_cookies_t *)user_data;
+	size_t n = size * nitems;
+	char tmp[1024], *p, *eq, *end;
+
+	if (n < 12 || strncasecmp(line, "Set-Cookie:", 11)) {
+		return n;
+	}
+	memcpy(tmp, line, min(n, sizeof(tmp) - 1));
+	tmp[min(n, sizeof(tmp) - 1)] = '\0';
+	p = tmp + 11;
+	while (*p == ' ') p++;
+	if ((end = strpbrk(p, ";\r\n"))) *end = '\0';
+	if (!(eq = strchr(p, '='))) {
+		return n;
+	}
+	*eq = '\0';
+	if (!strcmp(p, "qwl_session"))   strlcpy(c->session, eq + 1, sizeof(c->session));
+	else if (!strcmp(p, "qwl_csrf")) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
+	return n;
+}
+
+static void SnapshotCookies(char *sess, size_t sn, char *cs, size_t cn)
+{
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(sess, qwla_session, sn);
+	strlcpy(cs, qwla_csrf, cn);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+static long Request_(const char *method, const char *path, const char *json_body,
+                     qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
+                     char *err, size_t errn);
+
+/*
+One blocking request from a worker thread. Returns the HTTP status, or -1 with
+`err` filled. `out` gets the body; `set` (optional) the cookies the server set.
+*/
+static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
+
+// Every request shares one connection cache, DNS cache and TLS session cache
+// (libcurl's share interface, locked per data kind): a request reuses an open
+// keep-alive connection instead of a fresh TCP + TLS handshake — the stall a
+// first page visit used to show, worst over WSL's localhost relay.
+static CURLSH    *share;
+static SDL_mutex *share_locks[CURL_LOCK_DATA_LAST];
+
+static void ShareLock(CURL *h, curl_lock_data data, curl_lock_access access, void *u)
+{
+	(void)h; (void)access; (void)u;
+	SDL_LockMutex(share_locks[data]);
+}
+
+static void ShareUnlock(CURL *h, curl_lock_data data, void *u)
+{
+	(void)h; (void)u;
+	SDL_UnlockMutex(share_locks[data]);
+}
+
+static void ShareInit(void)
+{
+	int i;
+	if (share) return;
+	for (i = 0; i < CURL_LOCK_DATA_LAST; i++) share_locks[i] = SDL_CreateMutex();
+	share = curl_share_init();
+	curl_share_setopt(share, CURLSHOPT_LOCKFUNC, ShareLock);
+	curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, ShareUnlock);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+}
+
+long QWLA_Request(const char *method, const char *path, const char *json_body,
+                    qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
+                    char *err, size_t errn)
+{
+	long status;
+	SDL_LockMutex(qwla_mutex);
+	in_flight++;
+	SDL_UnlockMutex(qwla_mutex);
+	status = Request_(method, path, json_body, with_session, out, set, err, errn);
+	SDL_LockMutex(qwla_mutex);
+	in_flight--;
+	SDL_UnlockMutex(qwla_mutex);
+	return status;
+}
+
+// ---------------------------------------------------------------------------
+// workers: a few threads that run the requests queued for them, instead of a
+// thread per request. Only sign-in (which waits on the browser) has its own.
+
+#define NET_WORKERS 4
+#define NET_QUEUE   64
+
+typedef struct { SDL_ThreadFunction fn; void *arg; } net_job_t;
+
+static net_job_t  net_q[NET_QUEUE];
+static int        net_head, net_n;
+static int        net_pending;      // queued + running, for QWL_API_Idle
+static SDL_mutex *net_lock;
+static SDL_cond  *net_wake;
+
+static int Net_Worker(void *unused)
+{
+	net_job_t job;
+	(void)unused;
+	for (;;) {
+		SDL_LockMutex(net_lock);
+		while (!net_n) SDL_CondWait(net_wake, net_lock);
+		job = net_q[net_head];
+		net_head = (net_head + 1) % NET_QUEUE;
+		net_n--;
+		SDL_UnlockMutex(net_lock);
+		job.fn(job.arg);
+		SDL_LockMutex(net_lock);
+		net_pending--;
+		SDL_UnlockMutex(net_lock);
+	}
+	return 0;
+}
+
+static void Net_Init(void)
+{
+	int i;
+	net_lock = SDL_CreateMutex();
+	net_wake = SDL_CreateCond();
+	for (i = 0; i < NET_WORKERS; i++) {
+		SDL_Thread *t = SDL_CreateThread(Net_Worker, "QWLeague net", NULL);
+		if (t) SDL_DetachThread(t);
+	}
+}
+
+// Queue fn(arg) for a worker. False when the queue is full: the caller still
+// owns arg and should treat the request as not started (it retries later).
+qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg)
+{
+	SDL_LockMutex(net_lock);
+	if (net_n == NET_QUEUE) {
+		SDL_UnlockMutex(net_lock);
+		return false;
+	}
+	net_q[(net_head + net_n) % NET_QUEUE].fn = fn;
+	net_q[(net_head + net_n) % NET_QUEUE].arg = arg;
+	net_n++;
+	net_pending++;
+	SDL_CondSignal(net_wake);
+	SDL_UnlockMutex(net_lock);
+	return true;
+}
+
+qbool QWL_API_Idle(void)
+{
+	qbool idle;
+	SDL_LockMutex(net_lock);
+	idle = net_pending == 0;
+	SDL_UnlockMutex(net_lock);
+	SDL_LockMutex(qwla_mutex);
+	idle = idle && in_flight == 0;
+	SDL_UnlockMutex(qwla_mutex);
+	return idle;
+}
+
+static long Request_(const char *method, const char *path, const char *json_body,
+                     qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
+                     char *err, size_t errn)
+{
+	char url[512], ua[128], cookie[640], token[320], sess[256], cs[256];
+	struct curl_slist *headers = NULL;
+	CURL *curl;
+	CURLcode res;
+	long status = 0;
+
+	err[0] = '\0';
+	out->len = 0;
+	out->buf[0] = '\0';
+	if (set) {
+		memset(set, 0, sizeof(*set));
+	}
+	curl = curl_easy_init();
+	if (!curl) {
+		strlcpy(err, "could not init curl", errn);
+		return -1;
+	}
+	snprintf(url, sizeof(url), "%s%s", qwla_base, path);
+	snprintf(ua, sizeof(ua), "User-Agent: QWLeague-Client/%s", VERSION_NUMBER);
+	headers = curl_slist_append(headers, ua);
+	headers = curl_slist_append(headers, "Accept: application/json");
+	if (with_session) {
+		SnapshotCookies(sess, sizeof(sess), cs, sizeof(cs));
+		snprintf(cookie, sizeof(cookie), "Cookie: qwl_session=%s; qwl_csrf=%s", sess, cs);
+		snprintf(token, sizeof(token), "X-CSRF-Token: %s", cs);
+		headers = curl_slist_append(headers, cookie);
+		headers = curl_slist_append(headers, token);
+	}
+	if (json_body) {
+		headers = curl_slist_append(headers, "Content-Type: application/json");
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json_body);
+	}
+	curl_easy_setopt(curl, CURLOPT_URL, url);
+	curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCb);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);
+	if (set) {
+		curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, HeaderCb);
+		curl_easy_setopt(curl, CURLOPT_HEADERDATA, set);
+	}
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
+	curl_easy_setopt(curl, CURLOPT_SHARE, share);
+	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L); // never carry the cookie elsewhere
+
+	res = curl_easy_perform(curl);
+	if (res == CURLE_OK) {
+		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	}
+	else if (res == CURLE_OPERATION_TIMEDOUT) {
+		strlcpy(err, "the server took too long to answer", errn);
+		status = -1;
+	}
+	else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) {
+		strlcpy(err, "could not reach the server - are you online?", errn);
+		status = -1;
+	}
+	else {
+		strlcpy(err, curl_easy_strerror(res), errn);
+		status = -1;
+	}
+	curl_slist_free_all(headers);
+	curl_easy_cleanup(curl);
+	return status;
+}
+
+// va() for worker threads: the engine's va() hands out shared rotating
+// buffers the main thread is using at the same moment.
+const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(buf, n, fmt, ap);
+	va_end(ap);
+	return buf;
+}
+
+// A player's name as a URL path segment (spaces, '#', '?', '/' and the rest
+// percent-encoded).
+const char *QWLA_UrlName(char *buf, size_t n, const char *name)
+{
+	static const char *hex = "0123456789ABCDEF";
+	size_t o = 0;
+	for (; *name && o + 4 < n; name++) {
+		unsigned char c = (unsigned char)*name;
+		if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') buf[o++] = c;
+		else { buf[o++] = '%'; buf[o++] = hex[c >> 4]; buf[o++] = hex[c & 15]; }
+	}
+	buf[o] = '\0';
+	return buf;
+}
+
+// FastAPI's {"detail": "..."} when there is one, else the status line.
+void QWLA_Error(long status, const char *body, char *err, size_t errn)
+{
+	json_error_t jerr;
+	json_t *root = json_loads(body, 0, &jerr), *d;
+	if (root && json_is_string(d = json_object_get(root, "detail"))) {
+		strlcpy(err, json_string_value(d), errn);
+	}
+	else {
+		snprintf(err, errn, "request failed (HTTP %ld)", status);
+	}
+	if (root) json_decref(root);
+}
+
+// ---------------------------------------------------------------------------
+// snapshots / console
+
+qbool QWL_API_HasSession(void)
+{
+	qbool has;
+	SDL_LockMutex(qwla_mutex);
+	has = qwla_session[0] != '\0';
+	SDL_UnlockMutex(qwla_mutex);
+	return has;
+}
+
+qbool QWL_API_SignedIn(void)
+{
+	return QWL_API_Me().state == QWL_ME_READY;
+}
+
+const char *QWL_API_Base(void) { return qwla_base; }
+const char *QWL_API_Host(void) { return qwla_host; }
+
+qwl_me_t QWL_API_Me(void)
+{
+	qwl_me_t snap;
+	SDL_LockMutex(qwla_mutex);
+	snap = qwla_me;
+	SDL_UnlockMutex(qwla_mutex);
+	return snap;
+}
+
+qwl_auth_t QWL_API_Auth(void)
+{
+	qwl_auth_t snap;
+	SDL_LockMutex(qwla_mutex);
+	snap = qwla_auth;
+	SDL_UnlockMutex(qwla_mutex);
+	return snap;
+}
+
+float QWLA_JNum(json_t *o, const char *k, float none)
+{
+	json_t *v = json_object_get(o, k);
+	return json_is_number(v) ? (float)json_number_value(v) : none;
+}
+
+typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } khead_t;
+
+static int KCache_Job(void *p)
+{
+	qwla_slot_t *s = (qwla_slot_t *)p;
+	qwla_cache_t *kc = s->kc;
+	char path[256], key[96], err[160];
+	char *buf = (char *)Q_malloc(QWLA_RESP_MAX * 4);
+	qwla_buf_t out = { buf, 0, QWLA_RESP_MAX * 4 };
+	void *got = Q_calloc(1, kc->size);
+	khead_t *gh = (khead_t *)got;
+	json_error_t jerr;
+	json_t *root;
+	long status;
+
+	int edits;
+
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(path, s->path, sizeof(path));
+	strlcpy(key, ((khead_t *)s->data)->key, sizeof(key));
+	edits = s->edits;
+	SDL_UnlockMutex(qwla_mutex);
+
+	strlcpy(gh->key, key, sizeof(gh->key));
+	status = QWLA_Request("GET", path, NULL, true, &out, NULL, err, sizeof(err));
+
+	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
+	if (!root) {
+		gh->state = QWL_LADDER_FAILED;
+		if (status > 0) snprintf((char *)got + kc->err_off, 96, "HTTP %ld", status);
+		else strlcpy((char *)got + kc->err_off, err, 96);
+	}
+	else {
+		kc->parse(root, got);
+		gh->state = QWL_LADDER_READY;
+		strlcpy(gh->key, key, sizeof(gh->key));
+		json_decref(root);
+	}
+	SDL_LockMutex(qwla_mutex);
+	// the slot may have been handed to another key meanwhile, or changed here
+	// since this began (the server may not have had the change yet): stale
+	if (s->edits != edits) s->at = -1000;   // ask again
+	else if (!strcmp(((khead_t *)s->data)->key, key)) {
+		if (gh->state == QWL_LADDER_READY || ((khead_t *)s->data)->state != QWL_LADDER_READY) {
+			memcpy(s->data, got, kc->size);
+			((khead_t *)s->data)->gen = ++qwla_snap_gen;
+		}
+		s->at = Sys_DoubleTime();
+	}
+	s->busy = false;
+	SDL_UnlockMutex(qwla_mutex);
+	Q_free(got);
+	Q_free(buf);
+	return 0;
+}
+
+// The slot holding `key`, NULL when none does. Under mutex.
+qwla_slot_t *QWLA_CacheFind(qwla_cache_t *kc, const char *key)
+{
+	int i;
+	for (i = 0; i < QWLA_CACHE_SLOTS; i++)
+		if (kc->slot[i].data && !strcmp(((khead_t *)kc->slot[i].data)->key, key)) return &kc->slot[i];
+	return NULL;
+}
+
+// The slot holding `key`, else the one to reuse for it: unused first, then
+// the least recently asked-for that isn't being fetched. Under mutex.
+static qwla_slot_t *KCache_Slot(qwla_cache_t *kc, const char *key)
+{
+	qwla_slot_t *pick = QWLA_CacheFind(kc, key);
+	int i;
+	if (pick) return pick;
+	for (i = 0; i < QWLA_CACHE_SLOTS; i++) {
+		qwla_slot_t *s = &kc->slot[i];
+		if (!s->data) { pick = s; break; }
+		if (!pick || (pick->busy && !s->busy) || (pick->busy == s->busy && s->used < pick->used)) pick = s;
+	}
+	if (!pick->data) pick->data = Q_malloc(kc->size);
+	pick->kc = kc;
+	memset(pick->data, 0, kc->size);
+	strlcpy(((khead_t *)pick->data)->key, key, sizeof(((khead_t *)pick->data)->key));
+	((khead_t *)pick->data)->state = QWL_LADDER_LOADING;
+	((khead_t *)pick->data)->gen = ++qwla_snap_gen;
+	pick->at = -1000;
+	return pick;
+}
+
+void QWLA_CacheGet(qwla_cache_t *kc, const char *key, const char *path, void *out)
+{
+	qwla_slot_t *s;
+	khead_t *h;
+	double now = Sys_DoubleTime();
+	SDL_LockMutex(qwla_mutex);
+	s = KCache_Slot(kc, key);
+	h = (khead_t *)s->data;
+	s->used = now;
+	if (!s->busy && key[0] && now - s->at > (h->state == QWL_LADDER_READY ? (kc->fresh > 0 ? kc->fresh : 60) : 10)) {
+		strlcpy(s->path, path, sizeof(s->path));
+		if (QWLA_Submit(KCache_Job, s)) s->busy = true;
+	}
+	// the caller keeps its copy between frames: refreshed only when it changed
+	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, s->data, kc->size);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// The snapshot was changed here (it now says what the server will): a fetch
+// already under way would bring back the old, so it's dropped; with `refetch`
+// (the server has the change now) it's asked for again. Under mutex.
+void QWLA_CacheEdited(qwla_slot_t *s, qbool refetch)
+{
+	s->edits++;
+	((khead_t *)s->data)->gen = ++qwla_snap_gen;
+	if (refetch) s->at = -1000;
+}
+
+
+// For qwl_clip.c: one GET (with the session) into buf, and a file download.
+long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn)
+{
+	qwla_buf_t out = { buf, 0, cap };
+	return QWLA_Request("GET", path, NULL, true, &out, NULL, err, errn);
+}
+
+long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t errn)
+{
+	qwla_buf_t out = { buf, 0, cap };
+	return QWLA_Request("POST", path, "{}", true, &out, NULL, err, errn);
+}
+
+void QWL_API_Init(void)
+{
+	const char *env, *p;
+	char fbase[256], fsess[256], fcsrf[256];
+
+	qwla_mutex = SDL_CreateMutex();
+	ShareInit();
+	Net_Init();
+
+	if ((env = getenv("QWL_API")) && env[0]) {
+		strlcpy(qwla_base, env, sizeof(qwla_base));
+	}
+	if ((env = getenv("QWL_SESSION")) && env[0]) {
+		// the launcher signed us in
+		strlcpy(qwla_session, env, sizeof(qwla_session));
+		if ((env = getenv("QWL_CSRF")) && env[0]) strlcpy(qwla_csrf, env, sizeof(qwla_csrf));
+	}
+	else if (LoadSession(fbase, sizeof(fbase), fsess, sizeof(fsess), fcsrf, sizeof(fcsrf))) {
+		// an earlier run; only if it is for the host we're pointed at
+		if (!getenv("QWL_API") || !strcmp(fbase, qwla_base)) {
+			if (fbase[0]) strlcpy(qwla_base, fbase, sizeof(qwla_base));
+			strlcpy(qwla_session, fsess, sizeof(qwla_session));
+			strlcpy(qwla_csrf, fcsrf, sizeof(qwla_csrf));
+		}
+	}
+	while (strlen(qwla_base) > 1 && qwla_base[strlen(qwla_base) - 1] == '/') {
+		qwla_base[strlen(qwla_base) - 1] = '\0';
+	}
+	p = strstr(qwla_base, "://");
+	strlcpy(qwla_host, p ? p + 3 : qwla_base, sizeof(qwla_host));
+
+	QWLA_AuthCommands();
+
+	if (qwla_session[0]) {
+		if (getenv("QWL_SESSION")) QWLA_SaveSession();
+		QWL_API_Refresh();
+	}
+}
