@@ -1,0 +1,309 @@
+/*
+QWLeague UI framework: components every page draws the same way — panels,
+buttons, pills, stats, the profile card, rounded and slanted pictures,
+chevrons, badges, portraits, the play disc, the QWLR chip. See qwl_ui.c.
+*/
+
+#include "quakedef.h"
+#include "r_texture.h"
+#include "common_draw.h"
+#include "qwl_ui.h"
+#include "qwl_ui_internal.h"
+#include "qwl_host.h"
+#include "qwl_stream.h"
+
+// Panels are borderless: surfaces are separated by tone, not outlines (the
+// modern launcher look). Raised = a slightly lighter, slightly translucent
+// surface; sunken = a darker well inside one; ghost = a faint placeholder.
+void UI_Panel(qwl_rect_t r, qwl_panel_t kind)
+{
+	switch (kind) {
+		case PANEL_RAISED:
+			UI_NineSlice(r, 14, "rr-surface-grad", 0.96f);
+			break;
+		case PANEL_SUNKEN:
+			UI_NineSlice(r, 8, "rr-ink", 0.55f);
+			break;
+		case PANEL_GHOST:
+			UI_NineSlice(r, 12, "rr-surface", 0.45f);
+			break;
+		case PANEL_INK:
+			UI_NineSlice(r, min(r.h / 2, 6), "rr-ink", 0.75f);
+			break;
+	}
+}
+
+/*
+Buttons are flat and borderless: a solid fill, drawn as a nine-slice so it
+stays sharp at any size. No gradients, no gloss, no outline. Primary: accent
+fill; hover brightens it and adds a soft halo. Muted: a dark fill that lifts
+a tone on hover, label turning white.
+`glow` > 0 adds a halo regardless of hover (searching / ready pulses).
+*/
+qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow)
+{
+	qbool hot = (qwl_ui.hover == id);
+	float rad = min(10.0f, r.h * 0.22f);
+	qwl_text_t t = TLabel(r.h * 0.32f, kind == BTN_PRIMARY ? COL_WHITE : COL_FG);
+	t.track = 0.2f;
+	UI_GrowBegin(id, r);   // under the pointer all of it grows a little
+	if (kind == BTN_PRIMARY) {
+		float g = (hot ? 0.22f : 0.0f) + (glow > 0.35f ? (glow - 0.35f) : 0.0f);
+		if (g > 0) {
+			UI_Pic(Rect(r.x + r.w / 2 - r.w * 0.8f, r.y + r.h / 2 - r.w * 0.36f, r.w * 1.6f, r.w * 0.72f), "glow-accent", g);
+		}
+		UI_NineSlice(r, rad, hot ? "rr-accent-hot" : "rr-accent", 1.0f);
+	}
+	else {
+		UI_NineSlice(r, rad, hot ? "rr-button-dark-hot" : "rr-button-dark", 1.0f);
+		if (hot) t.color = COL_WHITE;
+	}
+	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, label);
+	UI_Region(id, r);
+	UI_GrowEnd();
+	return hot;
+}
+
+float UI_Pill(float x, float y, const char *icon, const char *label, color_t fg, const char *bg)
+{
+	qwl_text_t t = TLabel(TS_MICRO, fg);
+	float pad = 5, iw = icon ? 8 + 3 : 0, w, h = 14;
+	t.track = 0.2f;
+	w = pad + iw + UI_TextWidth(t, label) + pad;
+	UI_NineSlice(Rect(x, y, w, h), 5, bg ? bg : "rr-ink", 0.75f);
+	if (icon) UI_Pic(Rect(x + pad, y + 3, 8, 8), va("icon-%s", icon), 0.8f);
+	UI_TextBox(Rect(x + pad + iw, y, w, h), t, HA_LEFT, VA_MIDDLE, label);
+	return w;
+}
+
+void UI_Kicker(float cx, float y, const char *str)
+{
+	qwl_text_t t = TLabel(TS_LABEL, COL_FG_DIM);
+	float w;
+	t.track = 0.4f;
+	w = UI_TextWidth(t, str);
+	UI_TextAt(cx - w / 2, y, t, str);
+	UI_HLine(cx - w / 2 - 44, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
+	UI_HLine(cx + w / 2 + 16, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
+}
+
+void UI_Stat(qwl_rect_t r, const char *label, const char *value, color_t value_col)
+{
+	qwl_text_t l = TLabel(TS_LABEL, COL_FG_DIM), v = THead(TS_TITLE, value_col);
+	float gap = 7, total = UI_CapHeight(l) + gap + UI_CapHeight(v);
+	float top = r.y + (r.h - total) / 2;
+	UI_TextBox(Rect(r.x, top, r.w, UI_CapHeight(l)), l, HA_CENTER, VA_TOP, label);
+	UI_TextBox(Rect(r.x, top + UI_CapHeight(l) + gap, r.w, UI_CapHeight(v)), v, HA_CENTER, VA_TOP, value);
+}
+
+void UI_SectionLabel(float x, float y, const char *str)
+{
+	qwl_text_t t = THead(TS_SMALL, COL_FG);
+	float w;
+	t.track = 0.08f;
+	w = UI_TextAt(x, y, t, str);
+	UI_Fill(Rect(x, y + UI_CapHeight(t) + 6, w, 2), COL_ACCENT);
+}
+
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// components
+
+void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
+{
+	float k = r.w / 270.0f;                                         // designed at 270 wide
+	qbool named = c->name && c->name[0];
+	// the portrait over the name; with no name (a card shown small, its name
+	// said beside it) larger and centred
+	float cx = r.x + r.w / 2, av = r.w * (named ? 0.42f : 0.6f), ay = named ? r.y + r.h * 0.43f - av / 2 : r.y + (r.h - av) / 2;
+	qwl_rect_t pr = Rect(cx - av / 2, ay, av, av);
+	qbool framed = false;
+
+	float rad = r.w * 16 / 300;                                     // the covers' baked corner
+	UI_NineSlice(r, rad, "rr-surface-grad", 1.0f);                  // under the art while it loads
+	{
+		// a living cover when it's baked (anim-cover-<id>), else the still
+		const char *cv = c->cover && c->cover[0] ? c->cover : "cover-2";
+		// the still, and the living cover streamed over it once its first frame is in
+		UI_Pic(r, va("covers/%s", cv), 1.0f);
+		UI_Stream(r, va("cover-%s", cv), 1.0f);
+	}
+	UI_NineSlice(r, rad, "rim-dim", 0.35f);                         // the card's faint edge
+
+	// the ring is a pic in the portrait's own box (+3 each side), drawn over
+	// its edge, so the two can't drift apart
+	UI_Avatar(pr, c->avatar, 1.0f);
+	// a frame is drawn around the portrait at the web's FRAME_INNER (the
+	// portrait is 60% of the frame); frames we haven't baked fall back to the ring
+	if (c->frame && !strncmp(c->frame, "frame-", 6)) {
+		qwl_rect_t fr = RCentered(pr, av / 0.6f, av / 0.6f);
+		framed = UI_Stream(fr, c->frame, 1.0f);
+		if (!framed && UI_PicExists(va("frames/%s", c->frame))) {       // not streamed (or still decoding): its still
+			UI_Pic(fr, va("frames/%s", c->frame), 1.0f);
+			framed = true;
+		}
+	}
+	if (!framed) UI_Pic(RInset(pr, -3 * k), "avatar-ring", 1.0f);
+	if (c->online) UI_Circle(cx + av * 0.36f, ay + av * 0.86f, 6 * k, COL_WIN);
+
+	if (named) UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
+}
+
+
+// ---------------------------------------------------------------------------
+// components shared by every page: chevrons, badges, points, portraits,
+// the play disc, the QWLR chip. Sizes are canvas units (pages pass theirs).
+
+// A picture of the given aspect (w / h) covering r, cropped to r with its
+// corners rounded by `radius`. A clip can only cut square, so the rows
+// where the corners curve are drawn as strips a screen pixel tall, each cut
+// to the curve at its height; the rest is one piece. Nothing behind it has
+// to be matched (as a corner mask would have to be).
+void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha)
+{
+	qwl_rect_t art;
+	float px = 1.0f / qwl_ui.s, y;   // a screen pixel, in canvas units
+	if (r.w <= 0 || r.h <= 0) return;
+	art = r.w / r.h > aspect ? Rect(r.x, r.y + (r.h - r.w / aspect) / 2, r.w, r.w / aspect)
+	                         : Rect(r.x + (r.w - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	radius = min(radius, min(r.w, r.h) / 2);
+	for (y = 0; y < radius; y += px) {
+		float dy = radius - (y + px / 2), dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
+		UI_ClipBegin(Rect(r.x + dx, r.y + y, r.w - 2 * dx, px + 0.01f));
+		UI_Pic(art, name, alpha);
+		UI_ClipBegin(Rect(r.x + dx, r.y + r.h - y - px, r.w - 2 * dx, px + 0.01f));
+		UI_Pic(art, name, alpha);
+	}
+	UI_ClipBegin(Rect(r.x, r.y + radius, r.w, r.h - 2 * radius));
+	UI_Pic(art, name, alpha);
+	UI_ClipEnd();
+}
+
+// A picture of the given aspect covering r, cut to a slanted shape: its left
+// and right edges each `sl` / `sr` further right at the top than at the foot
+// (0: straight), its left corners rounded by `rl` (a straight left edge's). A
+// clip can only cut square, so it's drawn as strips a screen pixel tall, each
+// cut to the edges at its height.
+void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha)
+{
+	qwl_rect_t art;
+	float px = 1.0f / qwl_ui.s, y, span = r.w + max(sl, sr);
+	if (r.w <= 0 || r.h <= 0) return;
+	art = span / r.h > aspect ? Rect(r.x, r.y + (r.h - span / aspect) / 2, span, span / aspect)
+	                          : Rect(r.x + (span - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	for (y = 0; y < r.h; y += px) {
+		float u = 1 - (y + px / 2) / r.h, x0 = r.x + sl * u, x1 = r.x + r.w + sr * u, cy = y + px / 2;
+		float dy = cy < rl ? rl - cy : cy > r.h - rl ? cy - (r.h - rl) : 0;   // into a left corner's curve
+		if (dy > 0) x0 += rl - (float)sqrt(max(0.0f, rl * rl - dy * dy));
+		UI_ClipBegin(Rect(x0, r.y + y, x1 - x0, px + 0.01f));
+		UI_Pic(art, name, alpha);
+	}
+	UI_ClipEnd();
+}
+
+// A round chevron button (dir -1 left, +1 right).
+void UI_ChevronButton(int id, qwl_rect_t r, int dir)
+{
+	float k = UI_HoverK(id), cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = min(r.w, r.h) / 2;
+	UI_Circle(cx, cy, rad, QWL_RGB(0xffffff, (int)(10 + 24 * k)));
+	UI_PicTint(Rect(cx - rad * 0.62f + dir * rad * 0.1f * k, cy - rad * 0.62f, rad * 1.24f, rad * 1.24f),
+	           dir < 0 ? "icon-chevron-left" : "icon-chevron", k > 0.5f ? COL_ACCENT_HOT : COL_FG_2, 1.0f);
+	UI_Region(id, r);
+}
+
+// A small caps badge on dark glass with a rim.
+float UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim)
+{
+	qwl_text_t t = TLabel(h * 0.45f, fg);
+	float w;
+	t.track = 0.2f;
+	w = UI_TextWidth(t, str) + h * 0.8f;
+	UI_NineSlice(Rect(x, y, w, h), h * 0.22f, "rr-ink", 0.7f);
+	UI_NineSlice(Rect(x, y, w, h), h * 0.22f, rim, 0.8f);
+	UI_TextBox(Rect(x, y, w, h), t, HA_CENTER, VA_MIDDLE, str);
+	return w;
+}
+
+// Points moved: +22 on green, -22 on red, an arrow before it.
+void UI_DeltaPill(float cx, float y, int d, float px)
+{
+	qwl_text_t t = TS(F_DISPLAY, px, 0.02f, d >= 0 ? COL_WIN : COL_LOSS);
+	const char *s = d > 0 ? va("+%d", d) : va("%d", d);
+	float h = px * 1.7f, w = UI_TextWidth(t, s) + px * 1.6f;
+	qwl_rect_t b = Rect(cx - w / 2, y, w, h);
+	UI_NineSlice(b, h * 0.3f, d >= 0 ? "rr-win-dim" : "rr-loss-dim", 1.0f);
+	UI_NineSlice(b, h * 0.3f, d >= 0 ? "rim-win-soft" : "rim-loss-soft", 0.5f);
+	UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, s);
+}
+
+// A portrait: the avatar, its frame (streamed, else its still) or a ring in
+// `ring`, a glow of that colour behind.
+void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ring, float glow)
+{
+	qbool framed = false;
+	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.6f), "glow-white", ring, glow);
+	UI_Avatar(r, avatar, 1.0f);
+	if (frame && !strncmp(frame, "frame-", 6)) {
+		qwl_rect_t fr = RCentered(r, r.w / 0.6f, r.h / 0.6f);
+		framed = UI_Stream(fr, frame, 1.0f);
+		if (!framed && UI_PicExists(va("frames/%s", frame))) { UI_Pic(fr, va("frames/%s", frame), 1.0f); framed = true; }
+	}
+	if (!framed) UI_PicTint(r, "avatar-ring-white", ring, 1.0f);   // baked: a geometric ring is crude this small
+}
+
+// The round accent play button, swelling with hover weight k.
+void UI_PlayDisc(float cx, float cy, float r, float k, qbool busy)
+{
+	float s = r * (1 + 0.12f * k), a = busy ? 0.55f + 0.45f * (float)sin(curtime * 6) : 1.0f;
+	UI_Pic(Rect(cx - s * 2.6f, cy - s * 1.6f, s * 5.2f, s * 3.2f), "glow-accent", 0.25f + 0.35f * k);
+	UI_Circle(cx, cy, s, QWL_RGB(QWL_HEX_ACCENT, (int)(235 * a)));
+	UI_Pic(Rect(cx - s * 0.36f, cy - s * 0.42f, s * 0.84f, s * 0.84f), "icon-play", 1.0f);
+}
+
+// The web's QWLR tiers (utils/qwlRating.ts).
+color_t UI_QwlrColor(float r)
+{
+	return r >= 2 ? COL_GOLD_WEB : r >= 1.7f ? COL_WIN_BRIGHT
+	     : r >= 1.3f ? COL_WIN_SOFT : r >= 0.9f ? COL_FG_2 : COL_LOSS;
+}
+
+const char *UI_QwlrTier(float r)
+{
+	return r >= 2 ? "EXCEPTIONAL" : r >= 1.7f ? "GREAT" : r >= 1.3f ? "GOOD" : r >= 0.9f ? "AVERAGE" : "POOR";
+}
+
+// A rating on a tinted chip with a bar along its foot.
+void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
+{
+	color_t c = UI_QwlrColor(rating);
+	UI_NineSlice(chip, chip.h * 0.25f, rating >= 1.3f ? "rr-win-dim" : rating >= 0.9f ? "rr-surface-3" : "rr-loss-dim", 1.0f);
+	UI_TextBox(Rect(chip.x, chip.y - chip.h * 0.08f, chip.w, chip.h), TS(F_DISPLAY, px, 0.02f, c), HA_CENTER, VA_MIDDLE, va("%.2f", rating));
+	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
+}
+
+// A rating as a badge: QWLR's emblem (icon-qwlr, full colour) and the figure in
+// its tier's colour, QWLR under the figure; left at x, centred on cy, the
+// emblem h tall. No rating (< 0): the emblem dim, a dash.
+// Returns its width.
+float UI_QwlrBadge(float x, float cy, float h, float rating)
+{
+	color_t c = rating >= 0 ? UI_QwlrColor(rating) : COL_FG_FAINT;
+	qwl_text_t v = THead(h * 0.62f, c), l = TLabel(h * 0.26f, COL_FG_DIM);
+	const char *s = rating >= 0 ? va("%.2f", rating) : "-";
+	float tx = x + h + h * 0.22f, top;
+	l.track = 0.3f;
+	UI_Pic(Rect(x, cy - h / 2, h, h), "icon-qwlr", rating >= 0 ? 1.0f : 0.3f);
+	top = cy - (UI_CapHeight(v) + h * 0.2f + UI_CapHeight(l)) / 2;
+	UI_TextAt(tx, top, v, s);
+	UI_TextAt(tx, top + UI_CapHeight(v) + h * 0.2f, l, "QWLR");
+	return tx - x + max(UI_TextWidth(v, s), UI_TextWidth(l, "QWLR"));
+}
+
+// Start loading a picture and a stream now, so they're in when drawn (a
+// profile about to be opened, a cover about to be shown).
+void UI_Warm(const char *pic, const char *stream)
+{
+	if (pic && pic[0]) UI_PicExists(pic);
+	if (stream && stream[0]) QWL_Stream_Frame(stream);
+}
