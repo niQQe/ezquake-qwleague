@@ -1,35 +1,39 @@
 /*
-QWLeague screen — PLAY: modes, queue flow, the find-match button.
+QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
+(the shell cross-fades its cooler ground in; the PLAY tab goes quiet, a
+flare running out along the bar as you arrive). The modes across the top as
+slanted tiles, the one picked in its colour; under it on the left the mode's
+title and its queues — click one to find a match; on the right your group,
+a slot for each player the mode puts on a side; in the middle, where
+Overwatch stands your hero, your tier sigil hangs in a column of the mode's
+light. The queue's state along the foot.
 */
 
 #include "qwl_menu.h"
 
 enum {
-	HIT_MODE0 = QWL_HITS_PLAY, HIT_MODE5 = HIT_MODE0 + 5,   // grid slots
-	HIT_PRIMARY,                                         // find match / cancel / ready
-	HIT_SOLO, HIT_PREMADE, HIT_MAPS, HIT_SERVER
+	HIT_TILE0 = QWL_HITS_PLAY, HIT_TILE4 = HIT_TILE0 + 4,   // the modes, across the top
+	HIT_CARD0, HIT_CARD1,                                // the picked mode's queues: solo, premade
+	HIT_PRIMARY,                                         // cancel / ready
+	HIT_MAPS, HIT_SERVER
 };
 
-static int          mode_sel = 0;
-static qbool        premade = false;        // solo grid vs arranged-team grid
+#define PL_BASES      5          // modes across the top: the solo ones (qwl_mock_modes 0..4)
+#define PL_TILE_SLANT (52.0f / 186.0f)   // a tile's lean, per its height (qwl_assets.py play-tile)
+#define PL_CARD_SLANT (46.0f / 222.0f)   // a queue card's right edge (play-card)
+
+#define PL_HEX_AIM    0x2fb8e0
+#define PL_HEX_2ON2   0x3fbf6a
+#define PL_HEX_4ON4   0x8a6cf5
+#define PL_HEX_4ON4X  0xe8a530
+#define PL_HEX_PLATE  0x1a2136   // a tile / card's own plate, on the room's slate
+
+static int          mode_sel = 0;           // qwl_mock_modes: the queue picked (a base mode, or its premade team)
 static qwl_qstate_t qstate = Q_IDLE;
 static double       qstamp = 0;             // when the current queue state began
 
 // ---------------------------------------------------------------------------
 // queue flow (mock)
-
-// The signed-in player's name for the display font (all caps, as on the web).
-static const char *MyName(void)
-{
-	static char name[64];
-	qwl_me_t me = QWL_API_Me();
-	int k;
-	strlcpy(name, (me.state == QWL_ME_READY) ? me.username : "YOU", sizeof(name));
-	for (k = 0; name[k]; k++) {
-		name[k] = (char)toupper((unsigned char)name[k]);
-	}
-	return name;
-}
 
 static void Queue_Set(qwl_qstate_t s)
 {
@@ -78,278 +82,216 @@ static void Queue_Primary(void)
 }
 
 // ---------------------------------------------------------------------------
-// drawing — PLAY (frontend /play)
+// drawing
 
-// ladder plaque: points / record / games / tier / win rate / streak / place.
-// Points + tier are live (me.elo); the rest is mock until the stats hook-up.
-static void Draw_Stats(qwl_rect_t r)
+// The mode across the top a queue belongs to (the premade teams to theirs).
+static int BaseOf(int mi)
 {
-	qwl_me_t me = QWL_API_Me();
-	const qwl_mode_t *m = &qwl_mock_modes[mode_sel];
-	int ti = TierFor(me.elo);
-	float cx = r.x + r.w / 2;
-
-	UI_Plate(r, "plate-plaque", 1.0f);
-	if (!LookFor(tiers[ti].name)) {
-		UI_Pic(Rect(cx - 70, r.y - 70, 140, 140), va("bloom-%s", tiers[ti].name), 0.85f);
-	}
-	Draw_TierBadge(Rect(cx - 27, r.y - 29, 54, 54), ti, true);   // medal centred on the top edge
-
-	UI_Stat(RCol(r, 8, 0, 0), "POINTS", FmtThousands(me.elo), COL_FG);
-	{
-		// record: wins green, losses red, as three runs centred together
-		qwl_rect_t c = RCol(r, 8, 0, 1);
-		qwl_text_t l = TLabel(TS_LABEL, COL_FG_DIM), v = THead(TS_TITLE, COL_WIN);
-		float gap = 7, top = c.y + (c.h - (UI_CapHeight(l) + gap + UI_CapHeight(v))) / 2;
-		float w = UI_TextWidth(v, "24-14"), x = c.x + (c.w - w) / 2;
-		UI_TextBox(Rect(c.x, top, c.w, 0), l, HA_CENTER, VA_TOP, "RECORD");
-		top += UI_CapHeight(l) + gap;
-		x += UI_TextAt(x, top, v, "24");
-		v.color = COL_FG_DIM; x += UI_TextAt(x, top, v, "-");
-		v.color = COL_LOSS;   UI_TextAt(x, top, v, "14");
-	}
-	UI_Stat(RCol(r, 8, 0, 2), "GAMES", "38", COL_FG);
-	{
-		// tier name over the ladder it belongs to, across the two centre cells
-		qwl_rect_t c = Rect(RCol(r, 8, 0, 3).x, r.y + 24, r.w / 4, r.h - 24); // below the medal
-		qwl_text_t name = THead(TS_TITLE, QWL_RGB(tiers[ti].hex, 255)), sub = TLabel(TS_MICRO, COL_FG_DIM);
-		float gap = 7, top = c.y + (c.h - (UI_CapHeight(name) + gap + UI_CapHeight(sub))) / 2;
-		sub.track = 0.25f;
-		UI_TextBox(Rect(c.x, top, c.w, 0), name, HA_CENTER, VA_TOP, tiers[ti].label);
-		UI_TextBox(Rect(c.x, top + UI_CapHeight(name) + gap, c.w, 0), sub, HA_CENTER, VA_TOP,
-		           va("%s  -  EUROPE LADDER", m->label));
-	}
-	UI_Stat(RCol(r, 8, 0, 5), "WIN RATE", "63%", COL_FG);
-	UI_Stat(RCol(r, 8, 0, 6), "STREAK",   "-",   COL_FG_DIM);
-	UI_Stat(RCol(r, 8, 0, 7), "PLACE",    "#3",  COL_FG);
+	int i;
+	if (!qwl_mock_modes[mi].arranged) return mi;
+	for (i = 0; i < PL_BASES; i++) if (qwl_mock_modes[i].team_size == qwl_mock_modes[mi].team_size) return i;
+	return 0;
 }
 
-// Identity card: cover art, avatar ringed in the tier colour, nick.
-static void Draw_Identity(qwl_rect_t r)
-{
-	// the same card as the profile page, with what the account has equipped
-	qwl_me_t me = QWL_API_Me();
-	qwl_card_t c;
-	c.name = me.username; c.avatar = me.avatar_id; c.cover = me.cover_id; c.frame = me.frame_id; c.online = true;
-	UI_Pic(Rect(r.x + r.w / 2 - 170, r.y - 80, 340, 340), "bloom-accent", 0.3f);
-	UI_ProfileCard(r, &c);
-}
-
-static void Draw_RegionPanel(qwl_rect_t r)
-{
-	qwl_rect_t in = RInset(r, SP_4), row;
-	UI_Panel(r, PANEL_RAISED);
-	UI_SectionLabel(in.x, in.y + 4, "EUROPE");
-	// one server for now; the real list comes with the region hook-up
-	row = Rect(in.x, in.y + 26, in.w, 24);
-	UI_NineSlice(row, 6, "rr-accent-dim", 1.0f);
-	UI_Pic(Rect(row.x + 8, row.y + 7, 14, 9), "flag-se", 1.0f);
-	UI_TextBox(Rect(row.x + 30, row.y, 0, row.h), THead(11, COL_FG), HA_LEFT, VA_MIDDLE, "STOCKHOLM");
-	UI_NineSlice(Rect(row.x + row.w - 22, row.y + 5, 14, 14), 4, "rr-accent", 1.0f);
-	UI_Pic(Rect(row.x + row.w - 20, row.y + 7, 10, 10), "icon-check", 1.0f);
-	UI_Region(HIT_SERVER, row);
-}
-
-// Which modes the grid shows: solo (5 + TBA) or premade (2 + TBA).
-static int GridModes(int *out)
+// A base mode's queues: solo, and its premade team if it has one. Returns how many.
+static int Queues(int base, int *out)
 {
 	int n = 0, i;
-	for (i = 0; i < QWL_MODES; i++) {
-		if (qwl_mock_modes[i].arranged == premade) out[n++] = i;
-	}
+	out[n++] = base;
+	for (i = PL_BASES; i < QWL_MODES; i++)
+		if (qwl_mock_modes[i].arranged && qwl_mock_modes[i].team_size == qwl_mock_modes[base].team_size && base != 1) out[n++] = i;
 	return n;
 }
 
-static void Draw_ModeTile(int slot, int mi, qwl_rect_t r, float dt)
+static color_t ModeColor(int base, int a)
 {
-	const qwl_mode_t *m = &qwl_mock_modes[mi];
-	qbool sel = (mi == mode_sel), hot = (UI_Hover() == HIT_MODE0 + slot);
-	qwl_text_t label = THead(TS_TITLE, sel ? COL_ACCENT : COL_FG);
-	float lift;
+	static const unsigned hex[PL_BASES] = { QWL_HEX_ACCENT, PL_HEX_AIM, PL_HEX_2ON2, PL_HEX_4ON4, PL_HEX_4ON4X };
+	return QWL_RGB(hex[bound(0, base, PL_BASES - 1)], a);
+}
 
-	mode_anim[mi] = UI_Ease(mode_anim[mi], sel ? 1.0f : 0.0f, dt, 12.0f);
-	hover_anim[mi] = UI_Ease(hover_anim[mi], (hot && !sel) ? 1.0f : 0.0f, dt, 14.0f);
-	lift = 3.0f * mode_anim[mi];   // the one picked stands up; the one under the pointer grows a little
-	UI_Region(HIT_MODE0 + slot, r);   // hit area doesn't move with either
-	r = ROffset(r, 0, -lift);
-	UI_GrowBegin(HIT_MODE0 + slot, r);   // under the pointer all of it grows a little
+// Element i of the page arriving: 0..1.
+static float In(float delay, float dur)
+{
+	return EaseOutCubic(Clamp01((PageClock() - delay) / dur));
+}
 
-	if (mode_anim[mi] > 0.01f) {
-		UI_Pic(Rect(r.x - r.w * 0.1f, r.y + r.h - 8, r.w * 1.2f, 22), "glow-line", 0.8f * mode_anim[mi]);
-	}
-	UI_Pic(r, m->art, sel ? 1.0f : 0.78f + 0.15f * hover_anim[mi]);
-	if (mode_anim[mi] > 0.01f) {
-		UI_NineSlice(RInset(r, -1), 13, "rim-accent", mode_anim[mi]);
-	}
-	else {
-	}
+static void Draw_ModeTile(int i, qwl_rect_t r)
+{
+	const qwl_mode_t *m = &qwl_mock_modes[i];
+	qbool sel = BaseOf(mode_sel) == i;
+	float s = r.h * PL_TILE_SLANT, k = UI_HoverK(HIT_TILE0 + i);
+	color_t plate = sel ? ModeColor(i, 255) : QWL_RGB(PL_HEX_PLATE, 235);
+	qwl_rect_t art = Rect(r.x + r.w * 0.42f, r.y, r.w * 0.58f, r.h);
 
-	UI_Pill(r.x + 8, r.y + 8, "users", va("%d", m->queued), COL_FG_2, NULL);
-	{
-		float cx = r.x + r.w - 18, cy = r.y + 17;
-		if (sel) {
-			UI_Circle(cx, cy, 10, COL_ACCENT);
-			UI_Pic(Rect(cx - 6, cy - 6, 12, 12), "icon-check", 1.0f);
-		}
-		else {
-			UI_Circle(cx, cy, 10, QWL_RGB(QWL_HEX_BG, 190));
-			UI_Ring(cx, cy, 10, 1.0f, COL_BORDER_STRONG);
-			UI_Pic(Rect(cx - 6, cy - 6, 12, 12), "icon-plus", 0.9f);
-		}
-	}
-	UI_TextAt(r.x + 10, r.y + r.h - 31, label, m->label);
-	UI_TextFit(r.x + 10, r.y + r.h - 12, TBody(9, COL_FG_DIM), r.w - 20, m->desc);
+	UI_Region(HIT_TILE0 + i, Rect(r.x, r.y, r.w + s, r.h));
+	UI_GrowBegin(HIT_TILE0 + i, Rect(r.x, r.y, r.w + s, r.h));
+	UI_PicTint(Rect(r.x, r.y, r.w + s, r.h), "play-tile", plate, 1.0f);
+	UI_PicSlanted(art, m->art, 432 / 222.0f, s, s, 0, sel ? 0.9f : 0.45f + 0.3f * k);
+	UI_PicTint(Rect(art.x, r.y, WP(70), r.h), "hwash", plate, 1.0f);   // the art fading into the plate
+	UI_TextBox(Rect(r.x + s * 0.5f + WP(24), r.y, r.w * 0.5f, r.h), THead(WP(26), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(m->label));
 	UI_GrowEnd();
 }
 
-static void Draw_TbaTile(qwl_rect_t r)
+// A queue: the mode's colour on a block at its left with who's on a side,
+// what it is on the plate. Searching, it says so and counts.
+static void Draw_QueueCard(int slot, int mi, qwl_rect_t r)
 {
-	UI_Panel(r, PANEL_GHOST);
-	UI_Pill(r.x + 8, r.y + 8, "flame", "COOKING", COL_FG_2, NULL);
-	UI_TextBox(Rect(r.x, r.y + 4, r.w - 14, r.h - 8), TS(F_DISPLAY, 48, 0, QWL_RGB(QWL_HEX_BORDER_STRONG, 150)), HA_RIGHT, VA_TOP, "?");
-	UI_TextAt(r.x + 10, r.y + r.h - 31, THead(TS_TITLE, COL_FG_DIM), "TBA");
-	UI_TextFit(r.x + 10, r.y + r.h - 12, TBody(9, COL_FG_FAINT), r.w - 20, "Who knows what's cooking...");
+	const qwl_mode_t *m = &qwl_mock_modes[mi];
+	int base = BaseOf(mi);
+	qbool mine = mi == mode_sel && qstate != Q_IDLE;
+	float s = r.h * PL_CARD_SLANT, k = UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f;
+	qwl_text_t nt = THead(WP(26), COL_WHITE), st = TLabel(WP(12), mine ? ModeColor(base, 255) : COL_FG_2);
+	const char *glyph = base == 1 ? "AIM" : va("%dV%d", m->team_size, m->team_size);
+	const char *sub = m->arranged ? "YOUR TEAM  -  BEST OF 3" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED  -  BEST OF 3" : "SOLO  -  BEST OF 3";
+
+	st.track = 0.2f;
+	if (mine) sub = qstate == Q_SEARCHING ? va("SEARCHING   %s", FmtClock(curtime - qstamp)) : "MATCH FOUND";
+	UI_Region(HIT_CARD0 + slot, Rect(r.x, r.y, r.w + s, r.h));
+	UI_GrowBegin(HIT_CARD0 + slot, Rect(r.x, r.y, r.w + s, r.h));
+	UI_PicTint(Rect(r.x, r.y, r.w + s, r.h), "play-card", QWL_RGB(PL_HEX_PLATE, (int)(225 + 30 * k)), 1.0f);
+	UI_Fill(Rect(r.x, r.y, bw, r.h), ModeColor(base, 255));
+	if (mine) UI_Fill(Rect(r.x + bw, r.y + r.h - WP(3), (r.w - bw) * (0.5f + 0.5f * (float)sin(curtime * 3)), WP(3)), ModeColor(base, 255));
+	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, m->arranged ? "PREMADE TEAM" : va("RANKED %s", UI_Upper(m->label)));
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, sub);
+	UI_GrowEnd();
 }
 
-// Segmented solo / premade switch; returns its width.
-static float Draw_Segmented(float x, float y)
+static void Draw_Left(float x, float y, float e)
 {
-	qwl_text_t t = TLabel(10, COL_FG_2);
-	float sw, pw, h = 26;
-	t.track = 0.15f;
-	sw = UI_TextWidth(t, "SOLO") + 24;
-	pw = UI_TextWidth(t, "PREMADE TEAM") + 24;
-	UI_Panel(Rect(x, y, sw + pw + 8, h), PANEL_RAISED);
-	UI_NineSlice(Rect(premade ? x + 4 + sw : x + 4, y + 4, premade ? pw : sw, h - 8), 7, "rr-accent", 1.0f);
-	t.color = premade ? COL_FG_2 : COL_WHITE;
-	UI_TextBox(Rect(x + 4, y, sw, h), t, HA_CENTER, VA_MIDDLE, "SOLO");
-	t.color = premade ? COL_WHITE : COL_FG_2;
-	UI_TextBox(Rect(x + 4 + sw, y, pw, h), t, HA_CENTER, VA_MIDDLE, "PREMADE TEAM");
-	UI_Region(HIT_SOLO, Rect(x, y, sw + 4, h));
-	UI_Region(HIT_PREMADE, Rect(x + 4 + sw, y, pw + 4, h));
-	return sw + pw + 8;
-}
-
-static void Draw_Modes(qwl_rect_t r, float dt)
-{
-	int grid[QWL_MODES], n = GridModes(grid), i;
-	qwl_rect_t head = RCutTop(&r, 26, 10);
-
-	Draw_Segmented(head.x, head.y);
-	{
-		// season maps (web-only for now)
-		qwl_rect_t b = RCutRight(&head, 120, 0);
-		qwl_text_t t = TLabel(10, COL_FG_2);
-		t.track = 0.15f;
-		UI_Panel(b, PANEL_RAISED);
-		UI_Pic(Rect(b.x + 12, b.y + 7, 12, 12), "icon-map", 1.0f);
-		UI_TextBox(Rect(b.x + 30, b.y, 0, b.h), t, HA_LEFT, VA_MIDDLE, "SEASON MAPS");
-		UI_Pic(Rect(b.x + b.w - 20, b.y + 7, 12, 12), "icon-chevron", 0.8f);
+	int base = BaseOf(mode_sel), q[2], n = Queues(base, q), i;
+	float old = PushAlpha(e), w = WP(560), ch = WP(104);
+	qwl_text_t k = TLabel(WP(15), ModeColor(base, 255));
+	k.track = 0.3f;
+	x -= WP(40) * (1 - e);
+	UI_TextAt(x, y, THead(WP(84), COL_WHITE), UI_Upper(qwl_mock_modes[base].label));
+	UI_TextAt(x, y + WP(98), k, "SELECT A QUEUE");
+	y += WP(150);
+	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], Rect(x, y + i * (ch + WP(12)), w, ch));
+	y += n * (ch + WP(12)) + WP(16);
+	{   // where it'll be played, and on what
+		qwl_text_t t = TLabel(WP(11), COL_FG_2);
+		qwl_rect_t a = Rect(x, y, WP(290), WP(44)), b = Rect(x + WP(302), y, WP(200), WP(44));
+		t.track = 0.2f;
+		UI_Card(a, QWL_RGB(PL_HEX_PLATE, 200));
+		UI_Pic(Rect(a.x + WP(14), a.y + a.h / 2 - WP(5), WP(16), WP(10)), "flag-se", 1.0f);
+		UI_TextBox(Rect(a.x + WP(40), a.y, a.w, a.h), t, HA_LEFT, VA_MIDDLE, "EUROPE  -  STOCKHOLM");
+		UI_Region(HIT_SERVER, a);
+		UI_Card(b, QWL_RGB(PL_HEX_PLATE, 200));
+		UI_Pic(Rect(b.x + WP(14), b.y + b.h / 2 - WP(7), WP(14), WP(14)), "icon-map", 1.0f);
+		UI_TextBox(Rect(b.x + WP(38), b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, "SEASON MAPS");
 		UI_Region(HIT_MAPS, b);
 	}
-	for (i = 0; i < 6; i++) {
-		qwl_rect_t c = RCell(r, 3, 2, 10, i);
-		if (i < n) Draw_ModeTile(i, grid[i], c, dt);
-		else if (i == n) Draw_TbaTile(c);
-	}
+	PopAlpha(old);
 }
 
-static void Draw_Queue(qwl_rect_t r)
+// Your group: a slot for each player the mode puts on a side — yours, then
+// the rest (to invite for a premade team, filled for you on a solo queue).
+static void Draw_Group(float right, float y, float e)
 {
 	const qwl_mode_t *m = &qwl_mock_modes[mode_sel];
-	double el = curtime - qstamp;
-	float pulse = 0.5f + 0.5f * (float)sin(curtime * 3.0);
-	qwl_rect_t in = RInset(r, SP_4);
-	qwl_rect_t head = RCutTop(&in, 10, 14), count = RCutTop(&in, 22, 12), box = RCutTop(&in, 56, 0);
-	qwl_rect_t btn = RCutBottom(&in, 50, 0);
-	const char *state_txt = (qstate == Q_IDLE) ? "EMPTY" : (qstate == Q_SEARCHING) ? "SEARCHING" : "MATCHED";
-	color_t state_col = (qstate == Q_IDLE) ? COL_FG_DIM : COL_WIN;
-	qwl_text_t lab = TLabel(TS_LABEL, COL_FG_DIM);
-	int players = m->queued + (qstate != Q_IDLE);
-
-	UI_Panel(r, PANEL_RAISED);
-	UI_TextBox(head, lab, HA_LEFT, VA_MIDDLE, "QUEUE  -  EUROPE");
-	lab.color = state_col;
+	qwl_me_t me = QWL_API_Me();
+	int ti = TierFor(me.elo), i;
+	float old = PushAlpha(e), w = WP(480), x;
+	qwl_text_t k = TLabel(WP(14), COL_FG_2);
+	k.track = 0.25f;
+	right += WP(40) * (1 - e);
+	x = right - w;
+	UI_TextBox(Rect(x, y, w, 0), THead(WP(84), COL_WHITE), HA_RIGHT, VA_TOP, "GROUP");
+	UI_TextBox(Rect(x, y + WP(98), w, 0), k, HA_RIGHT, VA_TOP, va("GROUP MEMBERS  %d / %d", 1, m->team_size));
+	y += WP(150);
 	{
-		float sw = UI_TextWidth(lab, state_txt);
-		UI_TextBox(head, lab, HA_RIGHT, VA_MIDDLE, state_txt);
-		UI_Circle(head.x + head.w - sw - 9, head.y + head.h / 2, 2.5f, state_col);
+		qwl_rect_t me_r = Rect(x, y, w, WP(88));
+		qwl_text_t nt = THead(WP(24), COL_WHITE), tt = TLabel(WP(12), QWL_RGB(tiers[ti].hex, 255));
+		tt.track = 0.25f;
+		UI_Card(me_r, QWL_RGB(PL_HEX_PLATE, 235));
+		UI_Fill(Rect(me_r.x, me_r.y, WP(3), me_r.h), ModeColor(BaseOf(mode_sel), 255));
+		UI_Avatar(Rect(me_r.x + WP(18), me_r.y + WP(14), WP(60), WP(60)), me.avatar_id, 1.0f);
+		UI_TextAt(me_r.x + WP(96), me_r.y + WP(22), nt, UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU"));
+		UI_TextAt(me_r.x + WP(96), me_r.y + WP(54), tt, va("%s  -  %s", UI_Upper(tiers[ti].label), FmtThousands(me.elo)));
+		y += me_r.h + WP(10);
 	}
-	{
-		qwl_text_t big = TS(F_DISPLAY, 22, 0, COL_FG);
-		float w = UI_TextWidth(big, va("%d", players));
-		UI_TextBox(count, big, HA_LEFT, VA_MIDDLE, va("%d", players));
-		UI_TextBox(Rect(count.x + w + 8, count.y, 0, count.h), TBody(11, COL_FG_2), HA_LEFT, VA_MIDDLE,
-		           va("players searching %s", m->label));
+	for (i = 1; i < m->team_size; i++, y += WP(70) + WP(10)) {
+		qwl_rect_t r = Rect(x, y, w, WP(70));
+		UI_Card(r, QWL_RGB(PL_HEX_PLATE, 150));
+		if (m->arranged) UI_TextBox(r, THead(WP(32), COL_FG_DIM), HA_CENTER, VA_MIDDLE, "+");
+		else UI_TextBox(r, TLabel(WP(12), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "FILLED FOR YOU");
 	}
+	PopAlpha(old);
+}
 
-	UI_Panel(box, PANEL_SUNKEN);
-	box = RInsetXY(box, 12, 10);
-	if (qstate == Q_FOUND || qstate == Q_READY || qstate == Q_CONNECTING) {
-		qwl_text_t k = TLabel(TS_MICRO, COL_WIN), n = THead(14, COL_FG);
-		float x = box.x;
-		k.track = 0.25f;
-		UI_TextAt(box.x, box.y + 2, k, "MATCH FOUND");
-		x += UI_TextAt(x, box.y + 15, n, MyName()) + 8;
-		x += UI_TextAt(x, box.y + 18, TBody(10, COL_FG_DIM), "vs") + 8;
-		UI_TextAt(x, box.y + 15, n, "GRIM");
-		UI_TextAt(box.x, box.y + 32, TBody(9, COL_FG_DIM), "1902 pts  -  #8  -  met 4 times, 2 - 2");
-	}
-	else {
-		qwl_text_t k = TLabel(TS_MICRO, COL_FG_DIM), v = THead(10, COL_FG);
-		k.track = 0.25f; v.track = 0.1f;
-		UI_TextAt(box.x, box.y + 2, k, qstate == Q_IDLE ? "NOBODY ON YOUR SERVERS YET" : "LOOKING FOR OPPONENTS");
-		UI_TextAt(box.x, box.y + 16, v, "1 OF 1 SERVERS ACCEPTED");
-		UI_TextBox(Rect(box.x, box.y + 16, box.w, 0), v, HA_RIGHT, VA_TOP, "0 / 2");
-		UI_Fill(Rect(box.x, box.y + 32, box.w, 2), COL_BORDER);
-	}
+// Where Overwatch stands your hero: your tier's sigil hanging in a column of
+// the mode's light, what it is under it.
+static void Draw_Stage(float cx, float cy, float e)
+{
+	qwl_me_t me = QWL_API_Me();
+	int ti = TierFor(me.elo), base = BaseOf(mode_sel);
+	float old = PushAlpha(e), sz = WP(230), bob = (float)sin(curtime * 1.1) * WP(6);
+	qwl_text_t tn = THead(WP(34), QWL_RGB(tiers[ti].hex, 255)), tp = TLabel(WP(12), COL_FG_2);
+	tp.track = 0.3f;
+	UI_BlendAdd();
+	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 1.1f, sz * 3.6f), "relic-shaft", ModeColor(base, 255), 0.55f * e);
+	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 2.6f, sz * 2.6f), "glow-white", ModeColor(base, 255), 0.12f * e);
+	UI_PicTint(RCentered(Rect(cx, cy + sz * 0.62f, 0, 0), sz * 1.7f, sz * 0.42f), "trophy-dais-rim", ModeColor(base, 255), 0.6f * e);
+	UI_BlendNormal();
+	Draw_TierBadge(RCentered(Rect(cx, cy + bob - WP(10) * (1 - e), 0, 0), sz, sz), ti, true);
+	UI_TextBox(Rect(cx - WP(200), cy + sz * 0.86f, WP(400), 0), tn, HA_CENTER, VA_TOP, UI_Upper(tiers[ti].label));
+	UI_TextBox(Rect(cx - WP(200), cy + sz * 0.86f + WP(46), WP(400), 0), tp, HA_CENTER, VA_TOP,
+	           va("%s POINTS  -  %s LADDER", FmtThousands(me.elo), UI_Upper(qwl_mock_modes[base].label)));
+	PopAlpha(old);
+}
 
+// The queue along the foot: a hint idle; searching, the clock and a way out;
+// found, the call to ready up.
+static void Draw_QueueBar(float cx, float y)
+{
+	qwl_text_t t = TLabel(WP(13), COL_FG_DIM);
+	t.track = 0.3f;
 	switch (qstate) {
 		case Q_IDLE:
-			UI_Button(HIT_PRIMARY, btn, BTN_PRIMARY, "FIND MATCH", 0.3f + 0.15f * pulse);
+			UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
 			break;
 		case Q_SEARCHING:
-			UI_Button(HIT_PRIMARY, btn, BTN_PRIMARY, va("SEARCHING   %s", FmtClock(el)), 0.35f + 0.35f * pulse);
+			UI_Button(HIT_PRIMARY, Rect(cx - WP(190), y, WP(380), WP(56)), BTN_MUTED, va("SEARCHING  %s   -   CANCEL", FmtClock(curtime - qstamp)), 0);
 			break;
 		case Q_FOUND: {
-			float left = (float)(MOCK_READY_SECS - el);
-			UI_Button(HIT_PRIMARY, btn, BTN_PRIMARY, "READY", 0.4f + 0.3f * pulse);
-			UI_Fill(Rect(btn.x + 14, btn.y + btn.h - 5, (btn.w - 28) * (left / (float)MOCK_READY_SECS), 2), QWL_RGB(0xffffff, 200));
+			float left = (float)(MOCK_READY_SECS - (curtime - qstamp));
+			qwl_rect_t b = Rect(cx - WP(190), y, WP(380), WP(56));
+			UI_Button(HIT_PRIMARY, b, BTN_PRIMARY, "MATCH FOUND  -  READY", 0.5f + 0.3f * (float)sin(curtime * 5));
+			UI_Fill(Rect(b.x + WP(12), b.y + b.h - WP(5), (b.w - WP(24)) * Clamp01(left / (float)MOCK_READY_SECS), 2), COL_WHITE);
 			break;
 		}
 		case Q_READY:
-			UI_Button(HIT_PRIMARY, btn, BTN_MUTED, "WAITING FOR OPPONENT", 0);
+			UI_Button(HIT_PRIMARY, Rect(cx - WP(190), y, WP(380), WP(56)), BTN_MUTED, "WAITING FOR OPPONENT", 0);
 			break;
 		case Q_CONNECTING:
-			UI_Button(HIT_PRIMARY, btn, BTN_MUTED, "CONNECTING", 0);
+			UI_Button(HIT_PRIMARY, Rect(cx - WP(190), y, WP(380), WP(56)), BTN_MUTED, "CONNECTING", 0);
 			break;
 	}
 }
 
 static void Draw_Play(float dt)
 {
-	// columns of the bottom row, centred as a block
-	const float col_region = 234, col_modes = 456, col_queue = 217, gap = 10, row_h = 196;
-	float total = col_region + col_modes + col_queue + 2 * gap;
-	qwl_rect_t page = Rect((CW - total) / 2, BAR_H, total, CH - BAR_H - FOOT_H);
-	qwl_rect_t row, plaque, card;
+	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14), s = th * PL_TILE_SLANT;
+	float tw = (x1 - x0 - s - (PL_BASES - 1) * gap) / PL_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
+	int i;
 
+	(void)dt;
 	if (login_pass.text[0]) {
 		// never keep a password around once we're in
 		memset(login_pass.text, 0, sizeof(login_pass.text));
 		login_pass.pos = 0;
 	}
-	RCutBottom(&page, SP_6, 0);                        // air above the footer
-	row = RCutBottom(&page, row_h, SP_8);             // and between the row and the card
-	UI_Kicker(CW / 2, page.y + 42, "SEASON 1   -   EUROPE   -   BEST OF 3");
-	plaque = Rect(CW / 2 - 316, page.y + 98, 632, 62);
-	card = RCentered(Rect(page.x, plaque.y + plaque.h, page.w, page.y + page.h - (plaque.y + plaque.h)), 130, 174);
-
-	Draw_Stats(plaque);
-	Draw_Identity(card);
-	Draw_RegionPanel(RCutLeft(&row, col_region, gap));
-	Draw_Queue(RCutRight(&row, col_queue, gap));
-	Draw_Modes(row, dt);
+	// the modes drop in, one after another
+	for (i = 0; i < PL_BASES; i++) {
+		float e = In(0.05f + 0.05f * i, 0.35f), old = PushAlpha(e);
+		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
+		PopAlpha(old);
+	}
+	Draw_Stage(CW / 2, top + (PAGE_BOTTOM - top) * 0.34f, In(0.35f, 0.6f));
+	Draw_Left(x0, top, In(0.2f, 0.45f));
+	Draw_Group(x1, top, In(0.28f, 0.45f));
+	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
 }
 
 // ---------------------------------------------------------------------------
@@ -357,41 +299,33 @@ static void Draw_Play(float dt)
 
 static qbool Play_Click(int id)
 {
-	if (id >= HIT_MODE0 && id <= HIT_MODE5) {
-		int grid[QWL_MODES], n = GridModes(grid);
-		if (qstate == Q_IDLE && id - HIT_MODE0 < n) {
-			mode_sel = grid[id - HIT_MODE0];
+	if (id >= HIT_TILE0 && id <= HIT_TILE4) {
+		if (qstate == Q_IDLE && BaseOf(mode_sel) != id - HIT_TILE0) {
+			mode_sel = id - HIT_TILE0;
 			UI_Sound(QWL_SND_TICK);
 		}
 	}
-	else if (id == HIT_SOLO || id == HIT_PREMADE) {
-		int grid[QWL_MODES];
-		if (qstate == Q_IDLE && premade != (id == HIT_PREMADE)) {
-			premade = (id == HIT_PREMADE);
-			GridModes(grid);
-			mode_sel = grid[0];
-			UI_Sound(QWL_SND_TICK);
-		}
+	else if (id == HIT_CARD0 || id == HIT_CARD1) {
+		int q[2], n = Queues(BaseOf(mode_sel), q), pick = id - HIT_CARD0;
+		if (pick >= n) return true;
+		if (qstate == Q_IDLE) { mode_sel = q[pick]; Queue_Primary(); }
+		else if (qstate == Q_SEARCHING && q[pick] == mode_sel) Queue_Primary();   // its own card again: cancel
 	}
 	else if (id == HIT_PRIMARY) Queue_Primary();
+	else if (id == HIT_MAPS || id == HIT_SERVER) { /* one server, the season's maps: nothing to pick yet */ }
 	else return false;
 	return true;
 }
 
 static qbool Play_Key(int key, wchar unichar)
 {
-	int grid[QWL_MODES], n, i, cur = 0;
 	switch (key) {
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
-			if (qstate != Q_IDLE) return true;
-			n = GridModes(grid);
-			for (i = 0; i < n; i++) if (grid[i] == mode_sel) cur = i;
-			mode_sel = grid[(cur + (key == K_RIGHTARROW ? 1 : n - 1)) % n];
+			if (qstate == Q_IDLE) mode_sel = (BaseOf(mode_sel) + (key == K_RIGHTARROW ? 1 : PL_BASES - 1)) % PL_BASES;
 			return true;
-		case '1': case '2': case '3': case '4': case '5': case '6':
-			n = GridModes(grid);
-			if (qstate == Q_IDLE && key - '1' < n) mode_sel = grid[key - '1'];
+		case '1': case '2': case '3': case '4': case '5':
+			if (qstate == Q_IDLE) mode_sel = key - '1';
 			return true;
 		case K_ENTER:
 		case K_SPACE:
@@ -422,7 +356,6 @@ static qbool Play_Command(const char *name)
 static void Play_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mode_sel);
-	PERSIST(p, premade);
 	PERSIST(p, qstate);
 	PERSIST(p, qstamp);
 }

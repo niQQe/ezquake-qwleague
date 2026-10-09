@@ -125,23 +125,6 @@ def with_margin(plate, radius, shadow=(0, 0, 0, 150)):
 
 # ---------------------------------------------------------------- recipes
 
-def plate_plaque(size, radius, slots, wide):
-    """The stats plaque: near-flat dark plate, a whisper of grain, a quiet
-    border and dividers that fade at both ends (frontend /play)."""
-    pw, ph = px(size[0]), px(size[1]); r = px(radius)
-    im = vgrad(pw, ph, [(0, (35, 37, 47)), (1, (29, 31, 40))])
-    im = Image.alpha_composite(im, noise(pw, ph, 5, 5)); p = im.load()
-    slot = pw / slots; inset = px(11)
-    for i in range(1, slots):
-        if wide[0] < i < wide[1]:   # the wide centre cell has no inner divider
-            continue
-        x = int(slot * i)
-        for y in range(inset, ph - inset):
-            t = (y - inset) / (ph - 2 * inset)
-            p[x, y] = (52, 52, 63, int(70 * math.sin(t * math.pi)))
-    im.putalpha(rounded_mask((pw, ph), r))
-    return with_margin(im, r, (0, 0, 0, 150))
-
 def nine_fill(color, top=None, hi=0):
     """96px rounded square for UI_NineSlice; optional vertical gradient and a
     top highlight that fades out by mid-height."""
@@ -755,6 +738,45 @@ def trophy_dais_rim():
     e = np.hypot((X - 0.5) / 0.42, (Y - 0.5) / 0.42)
     a = np.exp(-((e - 1) / 0.02) ** 2) + np.exp(-((e - 1) / 0.08) ** 2) * 0.35
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
+
+# ---------------------------------------------------------------- play
+# The PLAY page's own ground and its slanted plates (src/qwleague/pages/
+# qwl_page_play.c, the shell's Draw_Backdrop): after Overwatch's play screen,
+# a cooler room than the rest of the client so you can tell you're somewhere
+# else — deep slate blue, lit in the middle, with large faint triangular
+# facets — and parallelogram plates (white, tinted) for the mode tiles and
+# the queue cards.
+def play_ground():
+    import numpy as np
+    W, H = 1280, 720
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
+    k = np.exp(-(X / 0.42) ** 2 - ((Y + 0.05) / 0.5) ** 2)
+    rgb = np.array((13, 17, 30), dtype=float) + np.array((26, 34, 60), dtype=float) * k[..., None]
+    # large faint triangular facets: a triangle grid, each facet a shade of its own
+    s = 0.34                                                     # a facet's side, in heights
+    Xs = X * W / H
+    u = Xs / s - Y / (s * 1.732); v = Y / (s * 0.866)
+    iu, iv = np.floor(u), np.floor(v)
+    up = ((u - iu) + (v - iv)) < 1
+    rng = np.random.default_rng(31)
+    tab = rng.uniform(-1, 1, (64, 64, 2))
+    shade = tab[(iu.astype(int) % 64), (iv.astype(int) % 64), up.astype(int)]
+    rgb = rgb * (1 + 0.06 * shade * (0.4 + 0.6 * k))[..., None]
+    # their edges, barely there
+    fu, fv, fw = u - iu, v - iv, 1 - (u - iu) - (v - iv)
+    edge = np.exp(-(np.minimum(np.minimum(fu, fv), np.abs(fw)) / 0.012) ** 2)
+    rgb = rgb + np.array((30, 38, 64), dtype=float) * (edge * 0.18 * k)[..., None]
+    rgb = rgb * np.clip(1.12 - (X ** 2 * 1.3 + Y ** 2 * 1.6), 0.35, 1)[..., None]   # dark toward the corners
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+
+def _slant_plate(w, h, sl, sr):
+    """A white parallelogram w x h (its top edge sl / sr further right than its
+    foot, left / right), anti-aliased, for tinting."""
+    k = SS
+    m = Image.new('L', (int((w + max(sl, sr)) * k), int(h * k)))
+    ImageDraw.Draw(m).polygon([(sl * k, 0), ((w + sr) * k, 0), (w * k, h * k), (0, h * k)], fill=255)
+    m = m.resize((int(w + max(sl, sr)), int(h)), Image.LANCZOS)
+    return Image.merge('RGBA', (*[Image.new('L', m.size, 255)] * 3, m))
 
 def diamond(outline=False, size=64):
     """A tier pip (MasteryCard): a rotated square, filled or as a 2px outline,
@@ -2388,11 +2410,9 @@ def manifest(st):
         # ground + light
         'bg-page': bg_slate, 'vignette': vignette,
         'bloom-accent': lambda: radial((512, 512), (255, 70, 36), 150, 2.3),
-        'bloom-blue': lambda: radial((512, 512), (92, 140, 255), 80, 2.4),
         'glow-accent': glow, 'glow-line': glow_line, 'line-fade': line_fade,
         'ember': lambda: radial((32, 32), (255, 120, 60), 255, 2.0),
         # plates (UI_Plate): sizes in canvas units
-        'plate-plaque':     ss(lambda: plate_plaque((632, 62), 11, 8, (3, 5))),
         # nine-slices (resolution independent)
         'rr-surface': lambda: nine_fill((20, 20, 26)), 'rr-surface-hi': lambda: nine_fill((27, 27, 34)),
         'rr-surface-2': lambda: nine_fill((29, 29, 36)), 'rr-surface-3': lambda: nine_fill((48, 50, 63)),
@@ -2464,7 +2484,6 @@ def manifest(st):
         m[f'tile-{mode}'] = (lambda a=art: mode_tile(f'{st}/modes/{a}.webp'))
     for t, h in TIERS.items():
         m[f'tier-{t}'] = (lambda t=t: copy(f'{st}/rank-tiers/{t}.webp'))
-        m[f'bloom-{t}'] = (lambda h=h: radial((256, 256), hexrgb(h), 170, 2.4))
     for t, h in AURA.items():
         m[f'aura-halo-{t}'] = (lambda h=h: aura_halo(h))
         m[f'aura-rays-{t}'] = (lambda h=h: aura_rays(h))
@@ -2594,6 +2613,9 @@ def manifest(st):
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
     m['relic-beam'] = relic_beam
     m['trophy-chamber'] = trophy_chamber
+    m['play-ground'] = play_ground
+    m['play-tile'] = lambda: _slant_plate(660, 186, 52, 52)      # PL_TILE_SLANT: both edges lean
+    m['play-card'] = lambda: _slant_plate(1290, 222, 0, 46)      # PL_CARD_SLANT: the right edge leans
     m['relic-shaft'] = relic_shaft
     m['trophy-dais-rim'] = trophy_dais_rim
     return m

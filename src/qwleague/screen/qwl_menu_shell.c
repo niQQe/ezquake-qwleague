@@ -72,6 +72,18 @@ void Draw_Backdrop(void)
 	UI_Pic(Rect(0, BAR_H, CW, CH * BG_GLOW_REACH - BAR_H), "shade-top", BG_GLOW_DIM);   // smoothstep falloff
 	Draw_Embers();
 	UI_Pic(all, "vignette", 0.45f);
+	// PLAY has a room of its own (Overwatch's play screen): its cooler ground
+	// cross-fades in on arriving and out on leaving
+	{
+		static float k;
+		static double last;
+		if (curtime != last) {
+			float dt = (float)bound(0, curtime - last, 0.1);
+			k += ((tab == TAB_PLAY ? 1.0f : 0.0f) - k) * min(1.0f, dt * 5);
+			last = curtime;
+		}
+		if (k > 0.005f) UI_Pic(all, "play-ground", EaseOutCubic(k));
+	}
 }
 
 // The backdrop again within `band` only (the ground under the top bar and the
@@ -242,7 +254,7 @@ static void Draw_MainBar(float in)
 	// radiance: the tab emits light from its whole outline. Copies of its
 	// blurred outline grow outward from the centre and fade; each is softer
 	// than the spacing between them, so it reads as one continuous outflow.
-	{
+	if (tab != TAB_PLAY) {   // on PLAY it's where you are: no call to come
 		const int copies = 6;
 		const double period = 2.6;          // seconds for light to travel out
 		const float aw = TB_TAB_W + 2 * 46, ah = TB_TAB_H + 2 * 46;   // sprite incl. margin
@@ -258,9 +270,18 @@ static void Draw_MainBar(float in)
 		// a steady core so the edge never goes dark between copies
 		UI_Pic(Rect(tcx - aw / 2, tcy - ah / 2, aw, ah), "topbar-play-aura", play_hot ? 0.7f : 0.5f);
 	}
-	UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent",
-	       (tab == TAB_PLAY ? 0.35f : 0.2f) + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
-	UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
+	if (tab != TAB_PLAY) UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent", 0.2f + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
+	UI_Plate(tabr, play_hot && tab != TAB_PLAY ? "topbar-play-hot" : "topbar-play", tab == TAB_PLAY ? 0.55f : 1.0f);
+	if (tab == TAB_PLAY) {
+		// arriving: a flare runs out along the band from the tab, both ways, and fades
+		float u = Clamp01(PageClock() / 0.7f), w = CW * (0.15f + 0.85f * EaseOutCubic(u)), a = (1 - u) * (1 - u);
+		if (a > 0.01f) {
+			UI_BlendAdd();
+			UI_PicTint(Rect(cx - w / 2, TB_Y + TB_H - 14, w, 28), "glow-white", COL_ACCENT_HOT, 0.9f * a);
+			UI_PicTint(Rect(cx - w * 0.35f, TB_Y - 6, w * 0.7f, TB_H + 12), "glow-white", COL_ACCENT, 0.35f * a);
+			UI_BlendNormal();
+		}
+	}
 	{
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
@@ -368,7 +389,7 @@ void Draw_FooterHints(void)
 	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(QWL_HEX_BAND, 235));
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
-	           ? "ENTER  find match      1 - 6  mode      ESC  back"
+	           ? "ENTER  find match      1 - 5  mode      ESC  back"
 	           : tab == TAB_HOME
 	           ? "ENTER  view in shop      LEFT / RIGHT  promos      ~  console"
 	           : tab == TAB_CLANS

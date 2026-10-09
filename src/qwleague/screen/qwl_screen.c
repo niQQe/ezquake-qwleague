@@ -15,8 +15,6 @@ const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HO
 
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
-float        mode_anim[QWL_MODES];   // 0..1, eased selection weight per card
-float        hover_anim[QWL_MODES];  // 0..1, eased hover weight per card
 static double       last_frame = 0;
 static qbool        font_tried = false;
 

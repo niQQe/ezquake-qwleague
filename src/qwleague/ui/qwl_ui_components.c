@@ -64,49 +64,6 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 	return hot;
 }
 
-float UI_Pill(float x, float y, const char *icon, const char *label, color_t fg, const char *bg)
-{
-	qwl_text_t t = TLabel(TS_MICRO, fg);
-	float pad = 5, iw = icon ? 8 + 3 : 0, w, h = 14;
-	t.track = 0.2f;
-	w = pad + iw + UI_TextWidth(t, label) + pad;
-	UI_NineSlice(Rect(x, y, w, h), 5, bg ? bg : "rr-ink", 0.75f);
-	if (icon) UI_Pic(Rect(x + pad, y + 3, 8, 8), va("icon-%s", icon), 0.8f);
-	UI_TextBox(Rect(x + pad + iw, y, w, h), t, HA_LEFT, VA_MIDDLE, label);
-	return w;
-}
-
-void UI_Kicker(float cx, float y, const char *str)
-{
-	qwl_text_t t = TLabel(TS_LABEL, COL_FG_DIM);
-	float w;
-	t.track = 0.4f;
-	w = UI_TextWidth(t, str);
-	UI_TextAt(cx - w / 2, y, t, str);
-	UI_HLine(cx - w / 2 - 44, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
-	UI_HLine(cx + w / 2 + 16, y + UI_CapHeight(t) / 2, 28, COL_FG_FAINT);
-}
-
-void UI_Stat(qwl_rect_t r, const char *label, const char *value, color_t value_col)
-{
-	qwl_text_t l = TLabel(TS_LABEL, COL_FG_DIM), v = THead(TS_TITLE, value_col);
-	float gap = 7, total = UI_CapHeight(l) + gap + UI_CapHeight(v);
-	float top = r.y + (r.h - total) / 2;
-	UI_TextBox(Rect(r.x, top, r.w, UI_CapHeight(l)), l, HA_CENTER, VA_TOP, label);
-	UI_TextBox(Rect(r.x, top + UI_CapHeight(l) + gap, r.w, UI_CapHeight(v)), v, HA_CENTER, VA_TOP, value);
-}
-
-void UI_SectionLabel(float x, float y, const char *str)
-{
-	qwl_text_t t = THead(TS_SMALL, COL_FG);
-	float w;
-	t.track = 0.08f;
-	w = UI_TextAt(x, y, t, str);
-	UI_Fill(Rect(x, y + UI_CapHeight(t) + 6, w, 2), COL_ACCENT);
-}
-
-// ---------------------------------------------------------------------------
-
 // ---------------------------------------------------------------------------
 // components
 

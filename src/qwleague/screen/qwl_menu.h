@@ -313,8 +313,6 @@ extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ---- core (qwl_screen.c)
 extern const char * qwl_tab_name[TAB_COUNT];
 extern qwl_tab_t tab;
-extern float mode_anim[QWL_MODES];
-extern float hover_anim[QWL_MODES];
 extern double page_t0;
 void Page_Go(qwl_tab_t t);
 float PageClock(void);

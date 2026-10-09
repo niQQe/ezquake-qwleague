@@ -260,14 +260,6 @@ void  UI_Panel(qwl_rect_t r, qwl_panel_t kind);
 // Rounded gradient plate + glow, centred caps label; registers id. Returns
 // true when hovered (for sounds / tooltips).
 qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow);
-// Small rounded tag: optional icon + label.
-float UI_Pill(float x, float y, const char *icon, const char *label, color_t fg, const char *bg);
-// "SEASON 1  -  EUROPE" with short rules either side, centred on cx.
-void  UI_Kicker(float cx, float y, const char *str);
-// Label over value, centred in r.
-void  UI_Stat(qwl_rect_t r, const char *label, const char *value, color_t value_col);
-// Section label with an accent underline.
-void  UI_SectionLabel(float x, float y, const char *str);
 
 // ---------------------------------------------------------------------------
 // components — whole pieces of the web app's UI, drawn from data
