@@ -1457,12 +1457,17 @@ static qbool Profile_Click(int id)
 static qbool Profile_Key(int key, wchar unichar)
 {
 	if (key == K_ESCAPE && prof_drop) { prof_drop = 0; return true; }   // an open dropdown first
-	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
-		if (prof_tab == 0) Profile_Mode(prof_mode + (key == K_RIGHTARROW ? 1 : -1));
-		else Profile_Tab(prof_tab + (key == K_RIGHTARROW ? 1 : -1));
+	if (prof_tab == PROF_RELICS && Relics_Key(key)) return true;
+	if ((key == K_LEFTARROW || key == K_RIGHTARROW) && prof_tab == 0) {   // the overview's mode
+		Profile_Mode(prof_mode + (key == K_RIGHTARROW ? 1 : -1));
 		return true;
 	}
 	return false;
+}
+
+static void Profile_Mouse(const mouse_state_t *ms)
+{
+	if (prof_tab == PROF_RELICS) Relics_Mouse(ms);
 }
 
 static void Profile_Hover(int id)
@@ -1513,5 +1518,5 @@ static int Profile_TabNow(void)
 static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };
 
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
-                                  .hover = Profile_Hover, .command = Profile_Command, .persist = Profile_Persist,
+                                  .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .persist = Profile_Persist,
                                   .topnav = &profile_topnav, .back = Profile_Back };

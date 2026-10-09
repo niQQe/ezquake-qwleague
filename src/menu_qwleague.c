@@ -382,13 +382,6 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	switch (key) {
-		case K_TAB:
-			Page_Go((qwl_tab_t)((tab + 1) % TAB_SETTINGS));
-			break;
-		case K_LEFTARROW:
-		case K_RIGHTARROW:   // pages that don't use them: the next / previous page
-			Page_Go((qwl_tab_t)((tab + (key == K_RIGHTARROW ? 1 : TAB_SETTINGS - 1)) % TAB_SETTINGS));
-			break;
 		case K_UPARROW:   if (pg->scroll) UI_ScrollBy(pg->scroll, -60);  break;
 		case K_DOWNARROW: if (pg->scroll) UI_ScrollBy(pg->scroll, 60);   break;
 		case K_MWHEELUP:  if (pg->scroll) UI_ScrollBy(pg->scroll, -120); break;

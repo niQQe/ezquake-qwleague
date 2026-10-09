@@ -368,18 +368,18 @@ void Draw_FooterHints(void)
 	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(QWL_HEX_BAND, 235));
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
-	           ? "ENTER  find match      1 - 6  mode      TAB  page      ESC  back"
+	           ? "ENTER  find match      1 - 6  mode      ESC  back"
 	           : tab == TAB_HOME
-	           ? "ENTER  view in shop      LEFT / RIGHT  promos      TAB  page      ~  console"
+	           ? "ENTER  view in shop      LEFT / RIGHT  promos      ~  console"
 	           : tab == TAB_CLANS
-	           ? (clan_view ? "ESC  all clans      WHEEL  scroll      TAB  page" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      TAB  page      ESC  back")
+	           ? (clan_view ? "ESC  all clans      WHEEL  scroll" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      ESC  back")
 	           : tab == TAB_SETTINGS
-	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      TAB  category      ESC  back"
+	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back"
 	           : tab == TAB_PROFILE
-	           ? "LEFT / RIGHT  mode      TAB  page      ESC  back"
+	           ? "LEFT / RIGHT  mode      ESC  back"
 	           : tab == TAB_LADDER
-	           ? "LEFT / RIGHT  mode      UP / DOWN  scroll      TAB  page      ESC  back"
-	           : "TAB  page      ESC  back");
+	           ? "LEFT / RIGHT  mode      UP / DOWN  scroll      ESC  back"
+	           : "ESC  back");
 	if (cls.state >= ca_connected) {
 		// in a game: this screen is the in-game menu too — say where, offer the way back
 		qwl_rect_t r = foot;

@@ -186,9 +186,6 @@ static qbool QSet_Key(int key, wchar unichar)
 		return true;
 	}
 	switch (key) {
-		case K_TAB:
-			Settings_Tab(set_tab + (keydown[K_SHIFT] ? -1 : 1));
-			return true;
 		case K_UPARROW: Settings_MoveSel(-1); return true;
 		case K_DOWNARROW: Settings_MoveSel(1); return true;
 		case K_MWHEELUP: UI_ScrollBy(&set_scroll, -120); return true;
