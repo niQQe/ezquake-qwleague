@@ -31,6 +31,8 @@ typedef enum {
 	framebuffer_std_blit_ms,
 	framebuffer_hud_blit,
 	framebuffer_hud_blit_ms,
+	// offscreen: QWLeague 3D models (qwl_model3d.c)
+	framebuffer_qwl_models,
 	framebuffer_count
 } framebuffer_id;
 
@@ -65,6 +67,11 @@ qbool GL_FramebufferEndWorldNormals(framebuffer_id id);
 int GL_FramebufferMultisamples(framebuffer_id framebuffer);
 void GL_FramebufferDeleteAll(void);
 int GL_FramebufferFxaaPreset(void);
+
+// QWLeague 3D models (qwl_model3d.c): draw into framebuffer_qwl_models (created / resized to width x height) until
+// GL_FramebufferOffscreenEnd, which rebinds whatever was bound before.
+qbool GL_FramebufferOffscreenBegin(int width, int height, unsigned int* previous);
+void GL_FramebufferOffscreenEnd(unsigned int previous);
 
 #define USE_FRAMEBUFFER_SCREEN    1
 #define USE_FRAMEBUFFER_3DONLY    2

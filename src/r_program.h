@@ -32,6 +32,7 @@ typedef enum {
 	r_program_brushmodel_alphatested,
 	r_program_simple,
 	r_program_simple3d,
+	r_program_qwl_model,         // QWLeague 3D models (qwl_model3d.c)
 
 	r_program_count
 } r_program_id;
@@ -145,6 +146,14 @@ typedef enum {
 	r_program_uniform_aliasmodel_instanceOffset,
 	r_program_uniform_brushmodel_instanceOffset,
 	r_program_uniform_brushmodel_alphatested_instanceOffset,
+	// QWLeague 3D models (qwl_model3d.c)
+	r_program_uniform_qwl_model_mvp,
+	r_program_uniform_qwl_model_turn,
+	r_program_uniform_qwl_model_rim,
+	r_program_uniform_qwl_model_tex,
+	r_program_uniform_qwl_model_norm,
+	r_program_uniform_qwl_model_spec,
+	r_program_uniform_qwl_model_maps,
 	r_program_uniform_count
 } r_program_uniform_id;
 

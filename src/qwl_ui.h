@@ -188,6 +188,7 @@ void  UI_Pic(qwl_rect_t r, const char *name, float alpha);          // gfx/qwl/<
 qbool UI_PicExists(const char *name);
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
+qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, float alpha);   // a live .md3, foot at (fx, fy)
 // Tinted and turned `radians` about r's centre (particles, streaks); not
 // trimmed to a clip: drawn whole while its centre is inside it.
 void  UI_PicSpin(qwl_rect_t r, const char *name, float radians, color_t tint, float alpha);

@@ -399,6 +399,21 @@ static r_program_uniform_t program_uniforms[] = {
 	{ r_program_brushmodel, "instanceOffset", 1, false },
 	// r_program_uniform_brushmodel_alphatested_instanceOffset
 	{ r_program_brushmodel_alphatested, "instanceOffset", 1, false },
+	// QWLeague 3D models (qwl_model3d.c)
+	// r_program_uniform_qwl_model_mvp
+	{ r_program_qwl_model, "modelMvp", 1, false },
+	// r_program_uniform_qwl_model_turn
+	{ r_program_qwl_model, "modelTurn", 1, false },
+	// r_program_uniform_qwl_model_rim
+	{ r_program_qwl_model, "modelRim", 1, false },
+	// r_program_uniform_qwl_model_tex
+	{ r_program_qwl_model, "modelTex", 1, false },
+	// r_program_uniform_qwl_model_norm
+	{ r_program_qwl_model, "modelNorm", 1, false },
+	// r_program_uniform_qwl_model_spec
+	{ r_program_qwl_model, "modelSpec", 1, false },
+	// r_program_uniform_qwl_model_maps
+	{ r_program_qwl_model, "modelMaps", 1, false },
 };
 
 #ifdef C_ASSERT
@@ -1648,6 +1663,8 @@ static void GL_BuildCoreDefinitions(void)
 	GL_DefineProgram_VF(r_program_fx_world_geometry, "world-geometry", true, fx_world_geometry, renderer_modern, GLM_CompileWorldGeometryProgram, STDOPTIONS_NONE);
 	GL_DefineProgram_VF(r_program_simple, "simple", false, simple, renderer_modern, GLM_CompileSimpleProgram, STDOPTIONS_NONE);
 	GL_DefineProgram_VF(r_program_simple3d, "simple3d", false, simple3d, renderer_modern, GLM_CompileSimple3dProgram, STDOPTIONS_NONE);
+	// QWLeague 3D models (qwl_model3d.c)
+	GL_DefineProgram_VF(r_program_qwl_model, "qwl-model", false, qwl_model, renderer_modern, GLM_CompileQWLModelProgram, STDOPTIONS_NONE);
 #endif
 
 #ifdef RENDERER_OPTION_CLASSIC_OPENGL

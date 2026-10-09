@@ -322,6 +322,7 @@ typedef enum {
 	r_state_drawflat_without_lightmaps_unfogged_glc,
 
 	r_state_fx_world_geometry,
+	r_state_qwl_model,        // QWLeague 3D models (qwl_model3d.c)
 
 	r_state_count
 } r_state_id;

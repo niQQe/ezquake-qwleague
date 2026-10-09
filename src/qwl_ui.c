@@ -22,6 +22,7 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 #include "qwl_anims.h"
 #include "qwl_avatars.h"
 #include "qwl_stream.h"
+#include "qwl_model3d.h"
 #include "r_matrix.h"
 #include "r_draw.h"
 #include "qwl_text.h"
@@ -604,6 +605,54 @@ void UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
 	pic_tint = tint; pic_tinted = true;
 	UI_Pic(r, name, alpha);
 	pic_tinted = false;
+}
+
+// A model drawn live (qwl_model3d.h): standing with its foot at (fx, fy),
+// in a square h canvas units a side (times zoom: brought closer, the picture
+// stops at the screen's height and the camera narrows instead), turned yaw /
+// pitch degrees; lit 0..1 is its light in colour `light` (0: a silhouette in
+// `light`), and a faint reflection hangs under its foot. Drawn at twice the
+// screen's pixels, for smooth edges. False when it can't be drawn.
+qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, float alpha)
+{
+	float full = h * max(1, zoom), px, foot = 1, top, k;
+	qwl_model_view_t view;
+	qwl_rect_t r;
+	mpic_t pic, flip;
+	byte rgba[4];
+	int i;
+
+	h = min(full, qwl_ui.ch);
+	px = h * qwl_ui.s * 2;
+	if (px < 4) return true;
+	r = Rect(fx - h / 2, fy - h, h, h);
+	if (RCulled(Rect(r.x - h, r.y - h, h * 3, h * 3))) return true;
+	COLOR_TO_RGBA(light, rgba);
+	view.yaw = yaw;
+	view.pitch = pitch;
+	view.zoom = full / h;
+	view.light[0] = rgba[0] / 255.0f; view.light[1] = rgba[1] / 255.0f; view.light[2] = rgba[2] / 255.0f;
+	view.lit = lit;
+	if (!QWL_Model3D_Draw(path, (int)px, (int)px, &view, &pic, &foot)) return false;
+	top = fy - foot * h;
+	k = SW(h) / pic.width;
+	if (lit <= 0) {
+		pic_tint = light; pic_tinted = true;
+		SubPic(SX(r.x), SY(top), &pic, 0, 0, pic.width, pic.height, k, h * qwl_ui.s / pic.height, alpha);
+		pic_tinted = false;
+		return true;
+	}
+	// the reflection: the picture upside down from the foot, fading in three steps
+	flip = pic;
+	flip.tl = pic.th; flip.th = pic.tl;
+	for (i = 0; i < 3; i++) {
+		int band = (int)(pic.height * 0.12f), sy = (int)((1 - foot) * pic.height) + i * band;
+		if (sy + band > pic.height) break;
+		SubPic(SX(r.x), SY(fy + i * band * h / pic.height), &flip, 0, sy, pic.width, band, k, h * qwl_ui.s / pic.height,
+		       (0.22f - 0.07f * i) * lit * alpha);
+	}
+	SubPic(SX(r.x), SY(top), &pic, 0, 0, pic.width, pic.height, k, h * qwl_ui.s / pic.height, alpha);
+	return true;
 }
 
 void UI_PicSpin(qwl_rect_t r, const char *name, float radians, color_t tint, float alpha)

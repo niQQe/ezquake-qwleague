@@ -13,13 +13,14 @@ drawn in the engine, on live data from the QWLeague API. Matchmaking itself
 | `src/menu_qwleague.c` / `.h` | The screen's core: entry points for the engine (`m_qwleague`), page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `src/qwl_page_*.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `src/qwl_page_profile_custom.c` | The profile's CUSTOMIZATION tab (your owned portraits, covers, frames; equip), behind a small interface the profile page calls. |
-| `src/qwl_page_profile_relics.c` | The profile's RELICS tab, a trophy room filling the screen (the header steps aside): the relic picked turning on a lit dais, the rest on side plinths, what it is to the left. `Draw_RelicObject` is the one place a relic is drawn (a model can take its place). |
+| `src/qwl_page_profile_relics.c` | The profile's RELICS tab, a trophy room filling the screen (the header steps aside): the relic picked on a lit dais (drag to turn / tilt, wheel to zoom, double-click resets), the rest on side plinths, what it is to the left. `Draw_RelicObject` is the one place a relic is drawn: its live 3D model, else its picture. |
 | `src/qwl_menu_shell.c`, `src/qwl_menu_common.c`, `src/qwl_menu.h` | The shell (backdrop, top bar, footer), helpers the pages share (panels, clocks, tiers, flags, colours), and the internal header they all include. |
 | `src/qwl_ui.c` / `.h`, `src/qwl_widgets.c` | The UI framework and the shared widgets (below). |
 | `src/qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one shared pool, recipes in the emitter's size units, drawn as light (additive) or solid, spun. |
 | `src/qwl_frames.c` | The animated hex portrait frames (Overload, Molten): layers baked by `tools/qwl_assets.py` (`hexframe-*`, `hexlive-*` flipbooks, `hexhero-*` cut-outs) composed back to front, plus their shards. `qwl_fxlab 1` shows them; `qwl_hexframe 1` puts Overload on your own profile (dev). |
 | `src/qwl_api.c` / `.h` | API client: sign-in (email + password, or Google / Discord via the browser loopback hand-off), the saved session, and every read the pages show. Requests run on a pool of four worker threads over one shared curl connection cache; the screen polls snapshots. |
 | `src/qwl_clip.c`, `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Engine side: clip / demo replays (download, missing-asset fetch, playback), background picture decoding, animated covers, FreeType text atlases. |
+| `src/qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Engine side: live 3D models for the UI (*3D models* below). |
 | `src/menu_qwleague_font.h` | Generated advance tables for the two UI fonts. |
 | `tools/qwl_charset.py` | Bakes the UI fonts: IBM Plex Sans (body, charset slot 0) and Saira Condensed (display, slot 0xE1) as 16x16 charset PNGs plus the header above. |
 | `tools/qwl_assets.py` | Bakes the art from the web app's `static/` into `gfx/qwl/*.png`: mode cards with rounded corners and a bottom fade, identity and invite cards, the dimmed matchmaking backdrop, glows, nine-slice rounded panels. |
@@ -129,11 +130,61 @@ file in `QWL_UI_SOURCES` and the `ezquake` sources in `CMakeLists.txt` and in
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <gamedir>` re-measures existing charsets. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
+| `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
 
 In the client, `qwl_reload` re-reads `gfx/qwl` after a re-bake without a
 restart. Adding a source file to `CMakeLists.txt` makes vcpkg rebuild its
 ports (~25 min on this box, binary caching is off); editing existing files
 is a ~1 minute rebuild.
+
+## 3D models
+
+The UI can draw a static model live, in 3D: the trophy room's relics turn,
+tilt and zoom under the pointer. One call does it:
+
+```c
+// foot at (fx, fy), h canvas units tall, turned yaw / pitch degrees, zoom >= 1;
+// false when it can't be drawn (classic renderer, no file): draw a picture instead
+UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit, alpha);
+```
+
+- **How.** The menu's draws are queued and flushed once a frame, so
+  `qwl_model3d.c` renders each model when asked into an offscreen atlas
+  (refilled every frame) and `UI_Model` queues that rect like any picture,
+  with a floor reflection. Drawn at twice the screen's pixels for smooth
+  edges; zoom narrows the camera, so close up stays sharp. The models are
+  read from their `.md3` outside the engine's model cache: no map, the world
+  renderer and the game's own models are untouched. Modern renderer only.
+- **Engine side.** `qwl_model3d.c` / `.h` and its shader
+  (`src/glsl/qwl_model.*.glsl`), plus one-line registrations the renderer's
+  tables require, each marked `QWLeague 3D models`: the program and its
+  uniforms (`r_program.h`, `gl_program.c`), the vertex buffer (`r_buffers.h`),
+  vertex array (`r_vao.h`, `gl_state.c`), rendering state (`r_state.h`,
+  `r_states.c`) and the offscreen framebuffer (`gl_framebuffer.c` / `.h`).
+  Changing them needs the exe rebuilt (`tools/qwl_dev.sh hot`), not just the
+  UI DLL.
+- **Files.** A model is four files beside each other under `qw/progs/<dir>/`:
+  `<name>.md3` (64 Quake units tall, foot at the origin), `<name>.png`
+  (colour), `<name>_norm.png` (object-space normals) and `<name>_spec.png`
+  (r metal, g roughness); the last two are optional. They're new files in a
+  folder of their own: no game model is replaced. They ship in
+  `dist/qwleague/qw/progs/`.
+- **Adding one.** Generate it in Meshy, download the textured FBX zip, then
+
+  ```sh
+  tools/qwl_model3d.py ~/Downloads/<meshy>.zip <name>        # --dir relics --tris 150000 --size 2048
+  ```
+
+  Headless Blender (`tools/blender/qwl_model3d_build.py`) cuts the mesh to
+  `--tris` triangles, bakes the full mesh's detail into the normal map, writes
+  the maps and the MD3 (`tools/blender/qwl_md3.py`) into
+  `D:\qwl-models\export\progs\<dir>\` and installs them into the game folder
+  and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
+  ~15 s with a GPU. A relic then needs `model = true` in `relic_defs`
+  (`qwl_page_profile_relics.c`); any other page calls `UI_Model`.
+- **The look** comes from the colour texture; the shader adds a studio's
+  light (key, fill, brighter from above), white highlights on smooth metal and
+  keeps the texture's glows lit. `gl_picmip` / `gl_texturemode` don't apply.
 
 ## Live UI reload
 

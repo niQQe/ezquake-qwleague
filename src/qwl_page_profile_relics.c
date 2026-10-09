@@ -6,11 +6,14 @@ reflected in the glossy floor; the rest of the collection on smaller plinths
 to either side (locked plinths hold the silhouette of what could stand
 there); what it is and when it was won to the left.
 
-The relic is a picture for now; Draw_RelicObject is the one place that draws
-it, so a model can take its place.
+A relic with a model (progs/relics/<id>.md3) is drawn live: the one on the
+dais turns by itself until it's dragged (left / right turns it, up / down
+tilts it), the wheel brings it closer, a double-click puts it back. Without
+the model (or on the classic renderer) it's its picture, turning flat.
 
 Art: trophy-wall, trophy-floor, trophy-dais-rim, relics/<id>[-reflect]
-(tools/qwl_assets.py).
+(tools/qwl_assets.py). Models: progs/relics/<id>.md3 and its maps, made from a
+Meshy export by tools/qwl_model3d.py (QWLEAGUE.md, "3D models").
 */
 
 #include "qwl_menu.h"
@@ -24,10 +27,18 @@ enum {
 #define TR_SIDES   4       // side plinths, two each side
 
 // The relic catalog (frontend tokens/relics.ts): art, name, kind, rarity.
-typedef struct { const char *id, *name, *kind, *rarity, *blurb; unsigned light; float aspect; } qwl_relic_def_t;
+typedef struct { const char *id, *name, *kind, *rarity, *blurb; unsigned light; float aspect; qbool model; } qwl_relic_def_t;
 static const qwl_relic_def_t relic_defs[] = {
-	{ "beta-tester", "Beta Tester", "EVENT", "RARE", "Played 10+ games during the QWLeague beta.", 0x60a5fa, 471 / 720.0f },
+	{ "beta-tester", "Beta Tester", "EVENT", "RARE", "Played 10+ games during the QWLeague beta.", 0x60a5fa, 471 / 720.0f, true },
 };
+
+#define RL_ZOOM_MAX  3.0f
+#define RL_IDLE_TURN 4.0       // seconds after a drag before it turns by itself again
+
+static float  rl_yaw, rl_pitch = 8, rl_zoom = 1;   // the dais relic, as the pointer left it
+static qbool  rl_drag;
+static double rl_touched = -100, rl_click_t;       // last drag / zoom; last press (double-click)
+static qwl_rect_t rl_dais;                         // where the dais relic stands, as last drawn
 
 static int    rl_sel;          // the relic on the dais (index into the player's relics)
 static double rl_t0 = -10;     // the room's lights coming up: the tab, a relic picked
@@ -56,6 +67,18 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 	float w = h * d->aspect, sw = w * (float)fabs(cos(turn)), bob = (float)sin(curtime * 1.1 + seed) * h * 0.012f;
 	qwl_rect_t art = Rect(bx - sw / 2, base - h + bob, sw, h);
 
+	if (d->model) {
+		// the dais relic (seed 3) as the pointer turned it, zoomed about its middle; the rest turn by themselves
+		qbool dais = seed == 3;
+		float z = dais ? rl_zoom : 1, mid = base - h / 2, yaw = (float)(curtime * 22 + seed * 40), pitch = 8;
+		if (dais) {
+			yaw = rl_yaw; pitch = rl_pitch;
+			rl_dais = Rect(bx - h / 2, base - h, h, h);
+		}
+		if (UI_Model(bx, mid + (base + bob - mid) * z, h * 1.25f, va("progs/relics/%s.md3", d->id), yaw, pitch, z,
+		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, lit > 0 ? alpha : 0.85f * alpha))
+			return;
+	}
 	if (lit <= 0) {
 		UI_PicTint(art, va("relics/%s", d->id), COL_BG, 0.85f * alpha);
 		return;
@@ -83,10 +106,45 @@ static void Draw_Plate(float x, float y, const qwl_relic_def_t *d, const char *c
 	PopAlpha(old);
 }
 
+// The dais relic back as it was: facing you, whole, turning by itself.
+static void Relics_ViewReset(void)
+{
+	rl_yaw = 0; rl_pitch = 8; rl_zoom = 1;
+	rl_touched = -100;
+	rl_drag = false;
+}
+
 void Relics_Enter(void)
 {
 	rl_sel = 0;
 	rl_t0 = curtime;
+	Relics_ViewReset();
+}
+
+// Dragging the dais relic turns (left / right) and tilts (up / down) it.
+void Relics_Mouse(const mouse_state_t *ms)
+{
+	qbool over = qwl_ui.mx >= rl_dais.x && qwl_ui.mx <= rl_dais.x + rl_dais.w && qwl_ui.my >= rl_dais.y && qwl_ui.my <= rl_dais.y + rl_dais.h;
+	if (ms->button_down == 1 && over) {
+		if (curtime - rl_click_t < 0.35) Relics_ViewReset();
+		else rl_drag = true;
+		rl_click_t = curtime;
+	}
+	if (ms->button_up == 1 || !ms->buttons[1]) rl_drag = false;
+	if (rl_drag) {
+		rl_yaw += (float)(ms->x - ms->x_old) * 0.45f;
+		rl_pitch = bound(-35, rl_pitch + (float)(ms->y - ms->y_old) * 0.3f, 70);
+		rl_touched = curtime;
+	}
+}
+
+// The wheel brings the dais relic closer / back.
+qbool Relics_Key(int key)
+{
+	if (key != K_MWHEELUP && key != K_MWHEELDOWN) return false;
+	rl_zoom = bound(1, rl_zoom * (key == K_MWHEELUP ? 1.15f : 1 / 1.15f), RL_ZOOM_MAX);
+	rl_touched = curtime;
+	return true;
 }
 
 void Relics_Draw(const char *who, const char *display)
@@ -101,6 +159,12 @@ void Relics_Draw(const char *who, const char *display)
 	int i;
 
 	QWL_API_Relics(who, &R);
+	// left alone, the dais relic turns by itself
+	{
+		static double last;
+		if (!rl_drag && curtime - rl_touched > RL_IDLE_TURN) rl_yaw += 18 * (float)bound(0, curtime - last, 0.1);
+		last = curtime;
+	}
 	rl_count = R.state == QWL_LADDER_READY ? R.count : 0;
 	if (rl_count) {
 		rl_sel = bound(0, rl_sel, R.count - 1);
@@ -184,6 +248,7 @@ qbool Relics_Click(int id)
 	}
 	else rl_sel = (rl_sel + (id == HIT_RLNEXT ? 1 : n - 1)) % n;
 	rl_t0 = curtime - 0.45;   // the new one rises onto the dais, the room stays lit
+	Relics_ViewReset();
 	UI_Sound(QWL_SND_TICK);
 	return true;
 }

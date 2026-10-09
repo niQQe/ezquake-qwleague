@@ -392,6 +392,13 @@ static void R_InitialiseEntityStates(void)
 	state = R_CopyRenderingState(r_state_aliasmodel_additive_batch, r_state_aliasmodel_opaque_batch, "aliasModelTranslucentBatchState");
 	state->blendFunc = r_blendfunc_additive_blending;
 	state->blendingEnabled = true;
+
+	// QWLeague 3D models (qwl_model3d.c): drawn on its own into an offscreen picture
+	state = R_InitRenderingState(r_state_qwl_model, true, "qwlModelState", R_UseImmediateOpenGL() ? vao_none : vao_qwl_model);
+	state->cullface.enabled = false;
+	state->depth.mask_enabled = true;
+	state->depth.test_enabled = true;
+	state->blendingEnabled = false;
 }
 
 static void R_InitialiseBrushModelStates(void)

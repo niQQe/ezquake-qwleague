@@ -377,6 +377,8 @@ void  Customization_Persist(qwl_persist_t *p);
 void  Relics_Enter(void);
 void  Relics_Draw(const char *who, const char *display);
 qbool Relics_Click(int id);
+void  Relics_Mouse(const mouse_state_t *ms);
+qbool Relics_Key(int key);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
 qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait

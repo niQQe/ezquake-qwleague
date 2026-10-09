@@ -94,6 +94,7 @@ static const char* framebuffer_names[] = {
 	"std-blit-ms", // framebuffer_std_blit_ms
 	"hud-blit", // framebuffer_hud_blit
 	"hud-blit-ms", // framebuffer_hud_blit_ms
+	"qwl-models", // framebuffer_qwl_models
 };
 static const char* framebuffer_texture_names[] = {
 	"std", // fbtex_standard,
@@ -111,6 +112,7 @@ static qbool framebuffer_depth_buffer[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
+	true, // framebuffer_qwl_models
 };
 static qbool framebuffer_hdr[] = {
 	false, // framebuffer_none
@@ -122,6 +124,7 @@ static qbool framebuffer_hdr[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
+	false, // framebuffer_qwl_models
 };
 static qbool framebuffer_alpha[] = {
 	false, // framebuffer_none
@@ -133,6 +136,7 @@ static qbool framebuffer_alpha[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
+	true, // framebuffer_qwl_models
 };
 static qbool framebuffer_multisampled[] = {
 	false, // framebuffer_none
@@ -144,6 +148,7 @@ static qbool framebuffer_multisampled[] = {
 	true, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	true, // framebuffer_hud_blit_ms
+	false, // framebuffer_qwl_models
 };
 static framebuffer_id framebuffer_multisample_alternate[] = {
 	framebuffer_none,
@@ -156,6 +161,8 @@ static framebuffer_id framebuffer_multisample_alternate[] = {
 	framebuffer_none,
 	framebuffer_none,
 	framebuffer_none,
+	framebuffer_none,
+	// offscreen
 	framebuffer_none,
 };
 
@@ -998,6 +1005,30 @@ int GL_FramebufferMultisamples(framebuffer_id framebuffer)
 	}
 
 	return 0;
+}
+
+qbool GL_FramebufferOffscreenBegin(int width, int height, unsigned int* previous)
+{
+	GLint bound = 0;
+
+	if (!GL_Supported(R_SUPPORT_FRAMEBUFFERS) || width <= 0 || height <= 0) {
+		return false;
+	}
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+	GL_FramebufferEnsureCreated(framebuffer_qwl_models, width, height);
+	if (!framebuffer_data[framebuffer_qwl_models].glref) {
+		GL_Procedure(glBindFramebuffer, GL_FRAMEBUFFER, (GLuint)bound);
+		return false;
+	}
+	*previous = (unsigned int)bound;
+	renderer.TextureSetFiltering(framebuffer_data[framebuffer_qwl_models].texture[fbtex_standard], texture_minification_linear, texture_magnification_linear);
+	GL_FramebufferStartUsing(framebuffer_qwl_models);
+	return true;
+}
+
+void GL_FramebufferOffscreenEnd(unsigned int previous)
+{
+	GL_Procedure(glBindFramebuffer, GL_FRAMEBUFFER, (GLuint)previous);
 }
 
 void GL_FramebufferDeleteAll(void)

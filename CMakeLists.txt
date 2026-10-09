@@ -306,6 +306,8 @@ if(RENDERER_MODERN_OPENGL)
             ${MODERN_GLSL_DIR}/lighting.compute.glsl
             ${MODERN_GLSL_DIR}/post_process_screen.fragment.glsl
             ${MODERN_GLSL_DIR}/post_process_screen.vertex.glsl
+            ${MODERN_GLSL_DIR}/qwl_model.fragment.glsl
+            ${MODERN_GLSL_DIR}/qwl_model.vertex.glsl
             ${MODERN_GLSL_DIR}/simple.fragment.glsl
             ${MODERN_GLSL_DIR}/simple.vertex.glsl
             ${MODERN_GLSL_DIR}/simple3d.fragment.glsl
@@ -740,6 +742,7 @@ set(client
         ${SOURCE_DIR}/qwl_frames.c
         ${SOURCE_DIR}/qwl_host.c
         ${SOURCE_DIR}/qwl_stream.c
+        ${SOURCE_DIR}/qwl_model3d.c
         ${SOURCE_DIR}/qwl_text.c
         ${SOURCE_DIR}/movie.c
         ${SOURCE_DIR}/mvd_autotrack.c

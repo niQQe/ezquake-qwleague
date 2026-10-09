@@ -82,6 +82,7 @@ static const char* vaoNames[] = {
 	"hud:lines",
 	"hud:polygons",
 	"post-process",
+	"qwl-model",       // QWLeague 3D models (qwl_model3d.c)
 	"powerupshell",
 	"brushmodel_details",
 	"brushmodel_lightmap_pass",
