@@ -238,9 +238,28 @@ static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const cha
 	UI_TextBox(Rect(r.x, r.y + UI_CapHeight(v) + WP(10), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// Where Overwatch stands your hero: you, on a card — your portrait as you
-// wear it (with qwl_hexframe 1 the animated Overload hex frame and its
-// hero), your name, your tier, and how your season stands in the mode.
+// Where Overwatch stands your hero: the soldier, live in 3D, standing on the
+// floor above the queue bar in the mode's light (progs/characters, made by
+// tools/qwl_model3d.py). False when he can't be drawn: the card stands there.
+#define PL_HERO_MODEL "progs/characters/soldier.md3"
+#define PL_HERO_H     WP(560)   // his box: he stands about this tall
+static qbool Draw_StageHero(float cx, float e)
+{
+	int base = BaseOf(mode_sel);
+	float foot = PAGE_BOTTOM - WP(108) + WP(14) * (1 - e);
+	qbool drawn;
+
+	UI_BlendAdd();
+	UI_PicTint(RCentered(Rect(cx, foot - PL_HERO_H * 0.45f, 0, 0), PL_HERO_H * 1.3f, PL_HERO_H * 1.2f), "glow-white", ModeColor(base, 255), 0.14f * e);
+	UI_PicTint(RCentered(Rect(cx, foot, 0, 0), PL_HERO_H * 0.7f, WP(60)), "glow-white", ModeColor(base, 255), 0.35f * e);
+	UI_BlendNormal();
+	drawn = UI_Model(cx, foot, PL_HERO_H, PL_HERO_MODEL, 0, 4, 1, ModeColor(base, 255), 1, e);
+	return drawn;
+}
+
+// ...else you, on a card — your portrait as you wear it (with qwl_hexframe 1
+// the animated Overload hex frame and its hero), your name, your tier, and
+// how your season stands in the mode.
 static void Draw_Stage(float cx, float y, float e)
 {
 	qwl_me_t me = QWL_API_Me();
@@ -330,7 +349,7 @@ static void Draw_Play(float dt)
 		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
 		PopAlpha(old);
 	}
-	Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
+	if (!Draw_StageHero(CW / 2, In(0.35f, 0.6f))) Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
 	Draw_Left(x0, top, In(0.2f, 0.45f));
 	Draw_Group(x1, top, In(0.28f, 0.45f));
 	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
