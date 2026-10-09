@@ -5,8 +5,8 @@ flare running out along the bar as you arrive). The modes across the top as
 tiles, the one picked in its colour; under it on the left the mode's
 title and its queues — click one to find a match; on the right your group,
 a slot for each player the mode puts on a side; in the middle, where
-Overwatch stands your hero, your tier sigil hangs in a column of the mode's
-light. The queue's state along the foot.
+Overwatch stands your hero, you: your portrait as you wear it and your
+nameplate. The queue's state along the foot.
 */
 
 #include "qwl_menu.h"
@@ -19,6 +19,8 @@ enum {
 };
 
 #define PL_BASES      5          // modes across the top: the solo ones (qwl_mock_modes 0..4)
+
+#define FX_PLAY_HEX   QWL_HITS_PLAY   // FX emitter ids (qwl_fx.h) have their own space: two from here
 
 #define PL_HEX_AIM    0x2fb8e0
 #define PL_HEX_2ON2   0x3fbf6a
@@ -219,24 +221,44 @@ static void Draw_Group(float right, float y, float e)
 	PopAlpha(old);
 }
 
-// Where Overwatch stands your hero: your tier's sigil hanging in a column of
-// the mode's light, what it is under it.
+// Where Overwatch stands your hero: you — your portrait as you wear it (with
+// qwl_hexframe 1, the animated Overload hex frame and its hero; otherwise
+// your card), on a lit ring in the mode's colour; your name under it, your
+// tier and points under that.
 static void Draw_Stage(float cx, float cy, float e)
 {
 	qwl_me_t me = QWL_API_Me();
 	int ti = TierFor(me.elo), base = BaseOf(mode_sel);
-	float old = PushAlpha(e), sz = WP(230), bob = (float)sin(curtime * 1.1) * WP(6);
-	qwl_text_t tn = THead(WP(34), QWL_RGB(tiers[ti].hex, 255)), tp = TLabel(WP(12), COL_FG_2);
-	tp.track = 0.3f;
+	float sz = qwl_hexframe.integer ? WP(360) : WP(250), old = PushAlpha(e), lift = WP(14) * (1 - e);
+	float foot = cy + sz * (qwl_hexframe.integer ? 0.42f : 0.5f);   // the hexagon's foot sits inside its box
+	qwl_text_t nt = THead(WP(44), COL_WHITE), tn = TLabel(WP(13), QWL_RGB(tiers[ti].hex, 255)), tp = TLabel(WP(13), COL_FG_2);
+	const char *tier = va("%s", UI_Upper(tiers[ti].label)), *pts = va("%s POINTS", FmtThousands(me.elo));
+	tn.track = 0.3f; tp.track = 0.3f;
+
 	UI_BlendAdd();
-	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 1.1f, sz * 3.6f), "relic-shaft", ModeColor(base, 255), 0.55f * e);
-	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 2.6f, sz * 2.6f), "glow-white", ModeColor(base, 255), 0.12f * e);
-	UI_PicTint(RCentered(Rect(cx, cy + sz * 0.62f, 0, 0), sz * 1.7f, sz * 0.42f), "trophy-dais-rim", ModeColor(base, 255), 0.6f * e);
+	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), sz * 2.4f, sz * 2.2f), "glow-white", ModeColor(base, 255), 0.1f * e);
+	UI_PicTint(RCentered(Rect(cx, foot + WP(10), 0, 0), sz * 1.5f, sz * 0.36f), "trophy-dais-rim", ModeColor(base, 255), 0.55f * e);
 	UI_BlendNormal();
-	Draw_TierBadge(RCentered(Rect(cx, cy + bob - WP(10) * (1 - e), 0, 0), sz, sz), ti, true);
-	UI_TextBox(Rect(cx - WP(200), cy + sz * 0.86f, WP(400), 0), tn, HA_CENTER, VA_TOP, UI_Upper(tiers[ti].label));
-	UI_TextBox(Rect(cx - WP(200), cy + sz * 0.86f + WP(46), WP(400), 0), tp, HA_CENTER, VA_TOP,
-	           va("%s POINTS  -  %s LADDER", FmtThousands(me.elo), UI_Upper(qwl_mock_modes[base].label)));
+	if (qwl_hexframe.integer) {
+		Draw_HexFrame(RCentered(Rect(cx, cy - lift, 0, 0), sz, sz), HFRAME_OVERLOAD, me.avatar_id, "hooded", FX_PLAY_HEX);
+	}
+	else {
+		qwl_card_t c;
+		c.name = ""; c.avatar = me.avatar_id; c.cover = me.cover_id; c.frame = me.frame_id; c.online = true;
+		UI_Drop(RCentered(Rect(cx, cy - lift, 0, 0), sz * 0.75f, sz), 22, 1.0f);
+		UI_ProfileCard(RCentered(Rect(cx, cy - lift, 0, 0), sz * 0.75f, sz), &c);
+	}
+	// the nameplate: the name, then the tier's sigil, its name and the points on a line
+	UI_TextBox(Rect(cx - WP(300), foot + WP(34), WP(600), 0), nt, HA_CENTER, VA_TOP, UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU"));
+	{
+		float bs = WP(30), gap = WP(10), sep = WP(26);
+		float w = bs + gap + UI_TextWidth(tn, tier) + sep + UI_TextWidth(tp, pts), x = cx - w / 2, ly = foot + WP(34) + UI_CapHeight(nt) + WP(22);
+		Draw_TierBadge(Rect(x, ly + UI_CapHeight(tn) / 2 - bs / 2, bs, bs), ti, false);
+		x += bs + gap;
+		x += UI_TextAt(x, ly, tn, tier) + sep / 2;
+		UI_Fill(Rect(x - 1, ly - WP(2), 1, UI_CapHeight(tn) + WP(4)), COL_RULE_STRONG);
+		UI_TextAt(x + sep / 2, ly, tp, pts);
+	}
 	PopAlpha(old);
 }
 
@@ -287,7 +309,7 @@ static void Draw_Play(float dt)
 		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
 		PopAlpha(old);
 	}
-	Draw_Stage(CW / 2, top + (PAGE_BOTTOM - top) * 0.34f, In(0.35f, 0.6f));
+	Draw_Stage(CW / 2, top + (PAGE_BOTTOM - top) * 0.36f, In(0.35f, 0.6f));
 	Draw_Left(x0, top, In(0.2f, 0.45f));
 	Draw_Group(x1, top, In(0.28f, 0.45f));
 	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
