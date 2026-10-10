@@ -1,6 +1,6 @@
 /*
 QWLeague UI framework: text — the two baked fonts (qwl_font.h) and FreeType
-atlases (qwl_text.c), measured, wrapped and placed exactly. See qwl_ui.c.
+glyphs (qwl_text.c), measured, wrapped and placed exactly. See qwl_ui.c.
 */
 
 #include "quakedef.h"
@@ -151,8 +151,7 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 	int slot = -2, font = t.font == F_DISPLAY ? 1 : 0, em_px = (int)floor(Px(t) * qwl_ui.s + 0.5f);
 	byte rgba[4], white[4];
 	float old_alpha, py, base_px, gs;
-	int atlas_px;
-	const qwl_glyph_t *glyphs;
+	int rung_px;
 
 	// a line wholly off the screen (or the clip) costs nothing
 	if (SY(y + cell) <= 0 || SY(y) >= qwl_ui.px_h || (qwlui_clip_on && (SY(y + cell) <= qwlui_clip_y0 || SY(y) >= qwlui_clip_y1))) {
@@ -173,26 +172,24 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 	clr.i = 0;
 	py = (float)floor(SY(y) + 0.5f);              // whole pixels: no texel straddling, no blur
 	base_px = (float)floor(SY(y + Baseline(t)) + 0.5f);
-	// Large text borrows the atlas of the next size up a 10% ladder and draws
+	// Large text borrows the glyphs of the next size up a 10% ladder and draws
 	// its glyphs scaled down to fit: a size that animates (a score shrinking
-	// into a bar) would otherwise rasterise a new atlas nearly every frame,
+	// into a bar) would otherwise rasterise new glyphs nearly every frame,
 	// and every headline shares the few rungs. Down, never up: it stays sharp.
 	// Text up to 40px keeps its own exact size.
-	atlas_px = em_px;
+	rung_px = em_px;
 	if (em_px > 40) {
 		float rung = 40;
 		while (rung < em_px) rung *= 1.1f;
-		atlas_px = (int)ceil(rung);
+		rung_px = (int)ceil(rung);
 	}
-	gs = (float)em_px / atlas_px;
-	glyphs = QWL_Text_Glyphs(font, atlas_px);      // the size's atlas, once per string
+	gs = (float)em_px / rung_px;
 	for (; *str; str++) {
 		unsigned char ch = (unsigned char)*str;
 		qwl_glyph_t g;
 		if (ch < 32 || ch > 126) ch = '?';
-		if (ch != ' ' && glyphs) {
+		if (ch != ' ' && QWL_Text_Glyph(font, rung_px, ch, &g)) {
 			float gw, gh, gx, gy;
-			g = glyphs[ch - 32];
 			// the borrowed rung's bitmap, to this size
 			gw = g.w * gs; gh = g.h * gs; gx = (float)floor(SX(x) + 0.5f) + g.left * gs; gy = base_px - g.top * gs;
 			if (g.w > 0) {

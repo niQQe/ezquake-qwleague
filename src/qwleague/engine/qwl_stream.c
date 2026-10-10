@@ -163,7 +163,7 @@ static int Worker(void *unused)
 // ---------------------------------------------------------------------------
 // main thread
 
-static void Start(void)
+void QWL_Stream_Start(void)
 {
 	int i;
 	if (started) return;
@@ -275,7 +275,7 @@ mpic_t *QWL_Stream_Frame(const char *name)
 	mpic_t *out = NULL;
 	int cur, j;
 
-	Start();
+	QWL_Stream_Start();
 	SDL_LockMutex(mx);
 	s = Open(name);
 	if (!s->used) {
@@ -328,7 +328,7 @@ qbool QWL_Stream_Available(const char *name)
 {
 	qs_stream_t *s;
 	qbool ok;
-	Start();
+	QWL_Stream_Start();
 	SDL_LockMutex(mx);
 	s = Open(name);
 	ok = s->used;

@@ -78,6 +78,7 @@ qbool ProfAch_Click(int id, int was_open);
 void  ProfAch_Persist(qwl_persist_t *p);
 
 // RELICS: a room filling the screen
+void  Relics_Prefetch(void);
 void  Relics_Enter(void);
 void  Relics_Draw(const char *who, const char *display);
 qbool Relics_Click(int id);

@@ -198,16 +198,16 @@ void UI_Ring(float cx, float cy, float r, float thick, color_t c)
 	Draw_AlphaCircleOutlineRGB(SX(cx), SY(cy), r * qwl_ui.s, max(1.0f, thick * qwl_ui.s), c);
 }
 
-// Our own copies, loaded mipmapped (R_LoadUIPicImage): not the engine's pic
-// cache, whose 2D atlas has no mipmaps. loaded: tried (pic.texnum may be
-// invalid when the file is missing).
+// Our own copies, mipmapped (qwl_picload.c; one in a pak: R_LoadUIPicImage),
+// not the engine's pic cache, whose 2D atlas has no mipmaps. loaded: tried
+// (pic.texnum may be invalid when the file is missing).
 //
 // An open-addressed hash table by name: a frame asks for hundreds of pictures,
 // each found in a probe or two. An evicted entry leaves a tombstone, so the
 // probe for a name stored after it still reaches it (a gap that ended the
 // search used to load such a picture a second time, leaking the first).
 #define PIC_SLOTS 2048   // power of two; ~600 pictures baked today
-typedef struct { char *name; unsigned hash; qbool tomb; mpic_t pic; qbool ok, loading; double used, ready; } qwl_pic_t;
+typedef struct { char *name; unsigned hash; qbool tomb; mpic_t pic; qbool ok, loading, soon; double used, ready; } qwl_pic_t;
 static qwl_pic_t pics[PIC_SLOTS];
 
 static unsigned PicHash(const char *s)
@@ -216,19 +216,6 @@ static unsigned PicHash(const char *s)
 	while (*s) { h ^= (unsigned char)*s++; h *= 16777619u; }
 	return h;
 }
-
-// The big art loads in the background (qwl_picload.c) and fades in when it
-// lands; small chrome (icons, nine-slices, glows) is read right away.
-static qbool PicAsync(const char *name)
-{
-	static const char *heavy[] = { "tourn/", "clipthumb/", "clipround/", "covers/", "frames/", "ach/", "mastery/",
-	                               "relics/", "items/", "banner/", "hero-", "land-", "bg-", "season-banner", "anim-", "aura-",
-	                               "ring-arc", "flank-", "clips-bg", "relic-", "mapshot/" };
-	int i;
-	for (i = 0; i < (int)(sizeof(heavy) / sizeof(heavy[0])); i++) if (!strncmp(name, heavy[i], strlen(heavy[i]))) return true;
-	return false;
-}
-
 
 static qwl_pic_t *PicEntry(const char *name, qbool create)
 {
@@ -251,65 +238,65 @@ static qwl_pic_t *PicEntry(const char *name, qbool create)
 	return e;
 }
 
-static mpic_t *PicFor(const char *name)
+// Every picture loads in the background (qwl_picload.c) and fades in when
+// it lands: a page's first visit never waits on a disk, a decoder or an
+// upload. now: wanted on this frame, ahead of what's only prefetched.
+static mpic_t *PicAsk(const char *name, qbool now)
 {
 	qwl_pic_t *e = PicEntry(name, false);
-	mpic_t *p;
 	if (e) {
 		e->used = curtime;
+		if (e->loading && now && !e->soon) {   // prefetched (or the queue was full): wanted now
+			e->soon = QWL_PicLoad_Request(QWL_PIC_UI, name, 0);
+		}
 		if (!e->ok) return NULL;   // loading, or missing
-		pic_fade = e->ready > 0 ? (float)min(1.0, (curtime - e->ready) / 0.18) : 1.0f;
+		pic_fade = e->ready > 0 ? (float)min(1.0, (UI_Now() - e->ready) / 0.18) : 1.0f;
 		return &e->pic;
 	}
 	if (!(e = PicEntry(name, true))) return NULL;
 	e->used = curtime;
-	if (PicAsync(name)) {
-		// there? then decode it behind the frame; it shows when it's in
-		char path[MAX_OSPATH];
-		FILE *f;
-		snprintf(path, sizeof(path), "%s/gfx/qwl/%s.png", com_gamedir, name);
-		if ((f = fopen(path, "rb")) != NULL) {
-			fclose(f);
-			e->loading = true;
-			QWL_PicLoad_Request(name);
-		}
-		return NULL;
-	}
-	p = R_LoadUIPicImage(va("gfx/qwl/%s.png", name));
-	e->ok = p != NULL;
-	if (p) e->pic = *p;
-	pic_fade = 1;
-	return e->ok ? &e->pic : NULL;
+	e->loading = true;
+	if (now) e->soon = QWL_PicLoad_Request(QWL_PIC_UI, name, 0);   // false (the queue's full): its next draw asks again
+	else QWL_PicLoad_Prefetch(QWL_PIC_UI, name, 0);                // ...as a draw does if it's still waiting then
+	return NULL;
 }
 
-// Once a frame: upload what the decoder finished, a few at a time (a budget of
-// pixels, so a burst of big art never lands in one frame).
+static mpic_t *PicFor(const char *name)
+{
+	return PicAsk(name, true);
+}
+
+// Once a frame: hand what's decoded to the GPU, within a budget (a band of
+// rows at a time, so even a 4K sheet never lands in one frame), and take
+// what's in.
+#define PIC_UPLOAD_BUDGET 0.002   // seconds a frame
 void QWLUI_PumpPics(void)
 {
-	char name[64];
-	byte *data;
-	int w, h, n = 0;
-	qbool alpha;
-	double pixels = 0;
-	while (n < 4 && pixels < 4.5e6 && QWL_PicLoad_Take(name, sizeof(name), &data, &w, &h, &alpha)) {
+	char name[MAX_QPATH];
+	mpic_t pic;
+	QWL_Model3D_Pump();   // models read in the background: in, their textures asked for
+	QWL_PicLoad_Pump(PIC_UPLOAD_BUDGET);
+	while (QWL_PicLoad_Take(name, sizeof(name), &pic)) {
 		qwl_pic_t *e = PicEntry(name, false);
-		if (e && e->loading && data) {
-			mpic_t *p = R_UploadUIPicPixels(name, data, w, h, alpha);
-			e->loading = false;
-			e->ok = p != NULL;
-			if (p) e->pic = *p;
-			e->ready = curtime;
-			pixels += (double)w * h;
-			n++;
+		if (!e || !e->loading) {   // dropped meanwhile (UI_ReloadPics)
+			if (R_TextureReferenceIsValid(pic.texnum)) R_DeleteTexture(&pic.texnum);
+			continue;
 		}
-		else if (e && e->loading) e->loading = false;   // failed: missing from now on
-		if (data) Q_free(data);
+		if (!R_TextureReferenceIsValid(pic.texnum)) {
+			// no loose file: one in a pak, by the filesystem's search, else missing from now on
+			mpic_t *p = R_LoadUIPicImage(va("gfx/qwl/%s.png", name));
+			if (p) pic = *p;
+		}
+		e->loading = false;
+		e->ok = R_TextureReferenceIsValid(pic.texnum);
+		e->pic = pic;
+		e->ready = UI_Now();   // its fade-in, on the UI clock
 	}
 }
 
 void UI_Preload(const char *name)
 {
-	PicFor(name);
+	PicAsk(name, false);
 }
 
 
@@ -384,15 +371,30 @@ void UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
 	pic_tinted = false;
 }
 
+// A model read and its textures loading ahead of its first UI_Model
+// (a page's prefetch), so that draw doesn't wait for them.
+void UI_PreloadModel(const char *path)
+{
+	QWL_Model3D_Prefetch(path);
+}
+
+static float model_reflect;   // UI_ModelReflect: the next UI_Model's mirror in the floor
+
+void UI_ModelReflect(float a)
+{
+	model_reflect = a;
+}
+
 // A model drawn live (qwl_model3d.h): standing with its foot at (fx, fy),
 // in a square h canvas units a side (times zoom: brought closer, the picture
 // stops at the screen's height and the camera narrows instead), turned yaw /
 // pitch degrees; lit 0..1 is its light in colour `light` (0: a silhouette in
 // `light`); pose how an animated model stands (NULL: at rest; a character's
 // idle: UI_CharacterIdle). Drawn at twice the screen's pixels, for smooth
-// edges. False when it can't be drawn.
+// edges. False when it can't be drawn, or isn't loaded yet (UI_PreloadModel).
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha)
 {
+	float reflect = model_reflect;
 	float full = h * max(1, zoom), px, foot = 1, top, k;
 	qwl_model_view_t view;
 	qwl_rect_t r;
@@ -411,6 +413,29 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 	view.light[0] = rgba[0] / 255.0f; view.light[1] = rgba[1] / 255.0f; view.light[2] = rgba[2] / 255.0f;
 	view.lit = lit;
 	view.pose = pose;
+	view.mirror = false;
+	model_reflect = 0;   // one call's
+	if (reflect > 0 && lit > 0) {
+		// its mirror in a polished floor (the model mirrored through the floor,
+		// the same camera: QWL_Model3D_Draw's mirror), from the foot down, fading
+		// out in bands, softened — laid a few times over itself a little apart,
+		// more apart the further down (a cheap blur)
+		static const float jx[5] = { 0, -1, 1, 0, 0 }, jy[5] = { 0, 0, 0, -1, 1 };
+		const int bands = 10;
+		qwl_model_view_t under = view;
+		mpic_t mir;
+		under.mirror = true;
+		if (QWL_Model3D_Draw(path, (int)(px / 2), (int)(px / 2), &under, &mir, NULL)) {   // half as sharp: it's blurred, and the frame's atlas is shared
+			int i, j, band = max(1, mir.height / 2 / bands);   // its upper half: the rest has faded
+			float mk = SW(h) / mir.width;
+			for (i = 0; i < bands; i++) {
+				float u = (i + 0.5f) / bands, spread = h * (0.004f + 0.012f * u);
+				for (j = 0; j < 5; j++)
+					SubPic(SX(r.x + jx[j] * spread), SY(fy + i * band * h / mir.height + jy[j] * spread), &mir, 0, i * band, mir.width, band,
+					       mk, h * qwl_ui.s / mir.height, reflect * alpha * (1 - u) * (1 - u) * 0.3f);
+			}
+		}
+	}
 	if (!QWL_Model3D_Draw(path, (int)px, (int)px, &view, &pic, &foot)) return false;
 	top = fy - foot * h;
 	k = SW(h) / pic.width;

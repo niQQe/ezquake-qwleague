@@ -26,7 +26,7 @@ void MatchReport_Open(int id)
 	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
-		page_t0 = curtime;
+		page_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 		UI_Sound(QWL_SND_WHOOSH);
 	}

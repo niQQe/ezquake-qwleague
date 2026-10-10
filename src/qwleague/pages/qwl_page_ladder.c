@@ -31,14 +31,14 @@ static const char *const ladder_regions[] = { "EUROPE", "NORTH AMERICA", "OCEANI
 static void Ladder_Restart(void)
 {
 	region_open = false;
-	ladder_t0 = curtime;
+	ladder_t0 = UI_Now();
 	UI_ScrollReset(&ladder_scroll);
 }
 
 static void Ladder_Enter(void)
 {
 	Ladder_Restart();
-	ladder_t0 = curtime + PG_IN_AT;     // in step with the page's own arrival
+	ladder_t0 = UI_Now() + PG_IN_AT;     // in step with the page's own arrival
 }
 
 static void Ladder_Mode(int m)
@@ -53,7 +53,7 @@ static void Ladder_Mode(int m)
 
 static float LadderClock(void)
 {
-	return (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)(curtime - ladder_t0);
+	return (qwl_page_time.value >= 0 || qwl_autoshot.integer) ? PageClock() : (float)(UI_Now() - ladder_t0);
 }
 
 // Element i's entrance: 0..1, staggered `step` seconds apart.

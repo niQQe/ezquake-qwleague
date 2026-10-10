@@ -53,7 +53,7 @@ static const qwl_relic_def_t *RelicDef(const char *id)
 // How far the room's entrance is, element i of it (0..1).
 static float RoomIn(float delay, float dur)
 {
-	return EaseOutCubic(Clamp01((float)((curtime - rl_t0 - delay) / dur)));
+	return EaseOutCubic(Clamp01((float)((UI_Now() - rl_t0 - delay) / dur)));
 }
 
 // The relic itself, its foot at `base`, `h` tall: floating, turning a little
@@ -123,10 +123,19 @@ static void Relics_ViewReset(void)
 	rl_drag = false;
 }
 
+// The relics with a model, read and their textures loading ahead of the room.
+void Relics_Prefetch(void)
+{
+	int i;
+	for (i = 0; i < (int)(sizeof(relic_defs) / sizeof(relic_defs[0])); i++) {
+		if (relic_defs[i].model) UI_PreloadModel(va("progs/relics/%s.md3", relic_defs[i].id));
+	}
+}
+
 void Relics_Enter(void)
 {
 	rl_sel = 0;
-	rl_t0 = curtime;
+	rl_t0 = UI_Now();
 	Relics_ViewReset();
 }
 
@@ -241,7 +250,7 @@ qbool Relics_Click(int id)
 		rl_sel = rl_side[id - HIT_RLSIDE0];
 	}
 	else rl_sel = (rl_sel + (id == HIT_RLNEXT ? 1 : n - 1)) % n;
-	rl_t0 = curtime - 0.45;   // the new one rises onto the dais, the room stays lit
+	rl_t0 = UI_Now() - 0.45;   // the new one rises onto the dais, the room stays lit
 	Relics_ViewReset();
 	UI_Sound(QWL_SND_TICK);
 	return true;

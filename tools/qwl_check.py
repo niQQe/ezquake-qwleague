@@ -15,6 +15,11 @@ Fails on:
   colours     a colour literal (RGBA_TO_COLOR(<number>, ...), QWL_RGB(0x...) other
               than white or black) on a line the change adds, outside the
               token headers — with --all, on any line
+  smooth      what stalls a frame or eats an entrance (QWLEAGUE.md, "Loading"):
+              an entrance clock (a *_t0) on curtime instead of UI_Now(); a
+              file or image loaded in a page / the screen / the UI layer
+              outside the loaders; a thread made anywhere but the workers
+              QWL_Host_Init starts (and the few that predate the rule)
 
 Warns on:
   art         an asset the baker makes (tools/qwl_assets.py) that no string in
@@ -129,6 +134,29 @@ def check_colours(everything):
                 out.append('colours: %s:%d: a colour literal — name it (COL_* in qwl_ui.h)' % (rel(src), n))
     return out
 
+CLOCK = re.compile(r'\b\w+_t0\b[^;]*\bcurtime\b|\bcurtime\b[^;]*\b\w+_t0\b')
+SYNC_LOAD = re.compile(r'\b(R_Load\w*Image|R_LoadTexture\w*|FS_LoadTempFile|FS_LoadFile|FS_OpenVFS|fopen)\s*\(')
+SYNC_LOAD_OK = ('ui/qwl_ui_draw.c',   # a picture in a pak (no loose file for the loader), once
+                'ui/qwl_ui_text.c')   # the baked charsets, the fallback font
+THREAD = re.compile(r'\bSDL_CreateThread\s*\(')
+THREAD_OK = ('engine/qwl_picload.c', 'engine/qwl_model3d.c', 'engine/qwl_stream.c',   # QWL_Host_Init's workers
+             'engine/api/qwl_api.c',                                                  # the network worker (QWLA_Submit)
+             'engine/qwl_clip.c', 'engine/api/qwl_api_auth.c')                        # predate the rule
+
+def check_smooth():
+    out = []
+    for src in OURS:
+        r = rel(src)[len('src/qwleague/'):]
+        front = r.startswith(('pages/', 'screen/', 'ui/'))
+        for n, l in enumerate(strip_c(read(src)).splitlines(), 1):
+            if front and CLOCK.search(l):
+                out.append('smooth: %s:%d: an entrance on curtime — time it on UI_Now(), which a stalled frame can\'t jump' % (rel(src), n))
+            if front and r not in SYNC_LOAD_OK and SYNC_LOAD.search(l):
+                out.append('smooth: %s:%d: a load on the frame that draws — UI_Pic / UI_Model load in the background (qwl_picload.c)' % (rel(src), n))
+            if r not in THREAD_OK and THREAD.search(l):
+                out.append('smooth: %s:%d: a thread — one made mid-session stalls the GPU driver: use a worker QWL_Host_Init starts' % (rel(src), n))
+    return out
+
 def check_art():
     code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
@@ -142,7 +170,7 @@ def check_art():
 
 def main():
     everything = '--all' in sys.argv[1:]
-    fails = check_strict() + check_strings() + check_exports() + check_colours(everything)
+    fails = check_strict() + check_strings() + check_exports() + check_colours(everything) + check_smooth()
     warns = check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

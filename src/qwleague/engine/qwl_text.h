@@ -11,10 +11,10 @@ typedef struct {
 	int   left, top;       // from the pen: right / up to the bitmap's top-left
 } qwl_glyph_t;
 
-// Glyph `ch` of font 0 (body) / 1 (display) rasterised at `px` pixels per em.
-// False when FreeType or the font file isn't available: use the charsets.
+// Glyph `ch` of font 0 (body) / 1 (display) rasterised at `px` pixels per em
+// (on its first draw). False when FreeType or the font file isn't available,
+// or it's new and this frame's rasterising budget is spent: draw it from the
+// charsets.
 qbool QWL_Text_Glyph(int font, int px, unsigned char ch, qwl_glyph_t *out);
-// All of them at once: [ch - 32] for the printable ASCII; NULL as above.
-const qwl_glyph_t *QWL_Text_Glyphs(int font, int px);
 
 #endif

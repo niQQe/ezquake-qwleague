@@ -412,7 +412,7 @@ float Draw_TourDetail(float x0, float y, float w, float dt)
 		Draw_StageEmbers(Rect(0, top, CW, h), 20, e);
 		Draw_TourStatus(lx, ly, WP(22), D.t.status);
 		ly += WP(46);
-		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(curtime - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D.t.slug) + WP(24);
+		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D.t.slug) + WP(24);
 		UI_TextAt(lx, ly, sub, va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(D.t.mode), TourRegionName(D.t.region), D.t.team_count, max(1, D.t.bestof_group), max(1, D.t.bestof_playoff)));
 		{
 			float o2 = PushAlpha(e * hk);   // the dates: the full head's

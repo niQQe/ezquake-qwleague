@@ -41,7 +41,7 @@ src/qwleague/
 | `qwl_ui.h` | The UI framework's interface (below). |
 | `qwl_ui.c` | The canvas (frame, scale, units), hit regions, rects, easing and hover weights, scaling what's drawn. |
 | `qwl_ui_draw.c` | Pictures (loaded on demand, kept warm, dropped when idle), nine-slices, plates, fills, glows, sprites, streams, live 3D models, clipping, colour compensation. |
-| `qwl_ui_text.c` | Text: the baked fonts and FreeType atlases, measured, wrapped, placed. |
+| `qwl_ui_text.c` | Text: the baked fonts and FreeType glyphs, measured, wrapped, placed. |
 | `qwl_ui_components.c` | What every page draws alike: panels, buttons, pills, stats, the profile card, rounded / slanted pictures, chevrons, badges, portraits, the play disc, the QWLR chip. |
 | `qwl_widgets.c` | The interactive widgets: nav cells and tab rows, chips with a gliding selection, dropdowns, back links, scroll state, progress, live pulse. |
 | `qwl_ui_internal.h` | Private to the files above: screen units (`SX` ...), the clip, colour compensation, the picture cache. |
@@ -54,7 +54,7 @@ src/qwleague/
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
 | `qwl_clip.c` | Clip / demo replays: download, missing-asset fetch, playback. |
-| `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Background picture decoding, animated covers streamed like video, FreeType text atlases. |
+| `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*). |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
@@ -83,9 +83,17 @@ src/qwleague/
   (`QWL_INCLUDE_DIRS`); write `#include "qwl_ui.h"`, never a path.
 - **Generated files** say so in their first line and are only written by
   their tool.
+- **Smooth by construction.** A first visit must never stall a frame, and a
+  stall must never eat an entrance (*Loading* below). So: pictures through
+  `UI_Pic` & co and models through `UI_Model` (they load in the background;
+  a page warms its models from its `prefetch` hook); entrances timed on
+  `UI_Now()`, never `curtime` (`t0 = UI_Now()`, then `ViewClock(t0)` or
+  `UI_Now() - t0`); background work on a worker `QWL_Host_Init` starts (or
+  `QWLA_Submit`), never a new thread made mid-session. The check enforces
+  all three.
 - **Checks.** `tools/qwl_dev.sh check` before a commit: our sources under
   stricter warnings, no unbounded string calls, no unused exports, no new
-  colour literals.
+  colour literals, nothing that stalls a frame (*smooth*).
 
 ## UI framework (`src/qwleague/ui/`, `qwl_ui.h`)
 
@@ -118,6 +126,20 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
   drawing a tab bar or a hairline by hand.
 - **Pictures.** `UI_Pic` (stretched), `UI_NineSlice` (rounded panels from a
   96px square), `UI_Plate` (a shape that carries its own shadow margin).
+- **Loading.** Nothing a page shows the first time is loaded on the frame
+  that draws it: a page's first visit used to stall for as long as its art
+  took (the play page's character, ~700 ms). Every picture is decoded by
+  `qwl_picload.c`'s workers, wanted-now ahead of prefetched, and put on the
+  GPU a band of rows at a time within 2 ms a frame (`R_StreamTextureBegin` /
+  `End`); it fades in when it lands. A model's `.md3` is parsed by a worker of
+  `qwl_model3d.c` and its textures go the same way; a page warms its models
+  from its `prefetch` hook (`UI_PreloadModel`), and `UI_Model` draws nothing
+  until they're in. Glyphs are rasterised one by one as first drawn, within a
+  budget a frame (`qwl_text.c`). The workers all start at `QWL_Host_Init`: a
+  thread made mid-session, with the driver's frames queued, held the GPU up
+  ~100 ms. Should a frame stall anyway, the UI's clock (`UI_Now()`, which
+  every entrance and fade-in runs on) counts it as a normal frame
+  (`UI_STALL`), so the entrance still plays in full.
 
 Components draw a whole piece of the web app from data, so a page only
 fills in a struct: `UI_ProfileCard(rect, &(qwl_card_t){ name, avatar, cover,
@@ -139,7 +161,7 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `key(key, unichar)` | a key, before the screen's own handling; true = used |
 | `scroll` | not a function: a pointer to its `qwl_scroll_t`; wheel, arrows and page keys move it |
 | `hover(id)` | a region under the pointer: prefetch what clicking it would open |
-| `prefetch()` | its nav item hovered, or sign-in: fetch its data ahead of the first visit |
+| `prefetch()` | its nav item hovered, or sign-in: fetch its data (and warm its 3D models) ahead of the first visit |
 | `command(name)` | a console command (args in `Cmd_Argv`); true = it was this page's |
 | `mouse(ms)` | raw pointer events (settings' slider drag) |
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
@@ -215,6 +237,8 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   edges; zoom narrows the camera, so close up stays sharp. The models are
   read from their `.md3` outside the engine's model cache: no map, the world
   renderer and the game's own models are untouched. Modern renderer only.
+  They load in the background (*Loading* above); a page that shows one
+  prefetches it.
 - **Engine side.** `qwl_model3d.c` / `.h` and its shader
   (`src/glsl/qwl_model.*.glsl`), plus one-line registrations the renderer's
   tables require, each marked `QWLeague 3D models`: the program and its

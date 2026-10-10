@@ -47,7 +47,7 @@ static void Promo_Select(int i)
 	if (i == promo_sel) return;
 	promo_prev = promo_sel;
 	promo_sel = i;
-	promo_t0 = curtime;
+	promo_t0 = UI_Now();
 }
 
 
@@ -252,10 +252,10 @@ static void Draw_Featured(qwl_rect_t r, float dt)
 	float copy_w = min(400.0f, r.w * 0.42f), y;
 	int i;
 
-	if (promo_t0 == 0) promo_t0 = curtime;
-	if (curtime - promo_t0 > PROMO_SECS && UI_Hover() < HIT_PROMO0) Promo_Select(promo_sel + 1);
+	if (promo_t0 == 0) promo_t0 = UI_Now();
+	if (UI_Now() - promo_t0 > PROMO_SECS && UI_Hover() < HIT_PROMO0) Promo_Select(promo_sel + 1);
 	{
-		float t = qwl_promo_time.value >= 0 ? qwl_promo_time.value : (float)(curtime - promo_t0), fcx = r.x + r.w * 0.74f, fcy = r.y + r.h * 0.5f;
+		float t = qwl_promo_time.value >= 0 ? qwl_promo_time.value : (float)(UI_Now() - promo_t0), fcx = r.x + r.w * 0.74f, fcy = r.y + r.h * 0.5f;
 		qwl_motion_t in_m, out_m;
 		float k = EaseInOutCubic(Clamp01(t / TR_BG));
 		in_m.t = out_m.t = t; in_m.out = false; out_m.out = true;
@@ -298,7 +298,7 @@ static void Draw_Featured(qwl_rect_t r, float dt)
 			x -= w;
 			UI_NineSlice(Rect(x, cy - 3, w, 6), 3, "rr-white", sel ? 0.25f : hot ? 0.7f : 0.35f);
 			if (sel && w > 12) {
-				float k = (float)min(1.0, (curtime - promo_t0) / PROMO_SECS);
+				float k = (float)min(1.0, (UI_Now() - promo_t0) / PROMO_SECS);
 				UI_NineSlice(Rect(x, cy - 3, max(6.0f, w * k), 6), 3, "rr-accent", 1.0f);
 			}
 			UI_Region(HIT_PROMO0 + i, Rect(x - 4, cy - 10, w + 8, 20));

@@ -257,7 +257,7 @@ static void Clips_Filter(int sort, int mode)
 	if (sort == clips_sort && mode == clips_mode) return;
 	clips_sort = sort;
 	clips_mode = mode;
-	clips_t0 = curtime;
+	clips_t0 = UI_Now();
 	UI_ScrollReset(&clips_scroll);
 	UI_Sound(QWL_SND_TICK);
 }

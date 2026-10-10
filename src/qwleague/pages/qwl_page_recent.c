@@ -53,7 +53,7 @@ static void Rc_Filter(int mode, int region, int offset)
 	rc_mode = mode;
 	rc_region = region;
 	rc_offset = max(0, offset);
-	rc_t0 = curtime;
+	rc_t0 = UI_Now();
 	UI_ScrollReset(&rc_scroll);
 	UI_Sound(QWL_SND_TICK);
 }
@@ -733,7 +733,7 @@ static void Draw_Recent(float dt)
 
 static void Recent_Enter(void)
 {
-	rc_t0 = curtime;
+	rc_t0 = UI_Now();
 	UI_ScrollReset(&rc_scroll);
 }
 

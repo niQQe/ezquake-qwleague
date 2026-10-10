@@ -321,7 +321,7 @@ static void Nt_Open(void)
 	nt_mock_gen++;
 	for (i = 0; i < NT_TOASTS; i++) nt_toasts[i].live = false;   // they're all in here now
 	nt_open = true;
-	nt_t0 = curtime;
+	nt_t0 = UI_Now();
 	UI_ScrollReset(&nt_scroll);
 }
 

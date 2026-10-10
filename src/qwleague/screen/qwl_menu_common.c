@@ -248,7 +248,7 @@ float Stagger(float t, int i, float step, float dur)
 float ViewClock(double t0)
 {
 	if (qwl_page_time.value >= 0 || qwl_autoshot.integer) return PageClock();
-	return (float)min(curtime - t0, (double)PageClock());
+	return (float)min(UI_Now() - t0, (double)PageClock());
 }
 
 float HeaderIn(int i, float step, float dur)

@@ -53,6 +53,81 @@ static void Draw_Embers(void)
 	}
 }
 
+// PLAY's room (Overwatch's), built as you arrive: a ground of flat
+// triangles, sharp-edged and borderless, each one of a few tones picked at
+// random — mostly black and dark greys, some the mode's colour and a deeper
+// shade of it, all quiet — landing one by one from the middle outward. A
+// facet is a picture (facet-*, white, tinted; tools/qwl_assets.py), shrunk
+// about its centre as it flies in.
+#define PG_SIDE    0.34f   // a facet's side, in screen heights
+#define PG_START   0.06f   // seconds before the first lands
+#define PG_SWEEP   0.42f   // ...for the landing to reach the far corners
+#define PG_LAND    0.28f   // ...for a facet to land
+#define PG_HEX_DARK   0x17181d   // the greys...
+#define PG_HEX_DARKER 0x0e0f12
+#define PG_HEX_BLACK  0x060607   // ...and the black
+#define PG_ACCENT     0.14f      // the share of facets in the mode's colour...
+#define PG_DEEP       0.36f      // ...or in a deeper shade of it (up to here)
+#define PG_GREY       0.56f      // ...the dark grey (up to here), the darker, then black
+#define PG_GREYER     0.80f
+#define PG_CLEAR      0.14f      // no colour this near the middle (behind the hero)
+
+static float PG_Hash(int i, int j, int k)
+{
+	unsigned h = (unsigned)i * 73856093u ^ (unsigned)j * 19349663u ^ (unsigned)k * 83492791u;
+	h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+	return (h & 0xffff) / 65535.0f;
+}
+
+// A facet's tone, from its own random number and how near the middle it is
+// (`d`, 0 there): mostly black and dark greys; some the mode's colour or a
+// deeper shade of it (Play_Accent), never right behind the hero. Each is
+// laid quietly over the black — mixed with it here and drawn opaque, so where
+// neighbours overlap a hair at their seams it can't show.
+static color_t PG_Tone(float r, float d, color_t accent)
+{
+	byte b[4], m[4], o[4];
+	color_t c;
+	float shade = 1, k;
+	int i;
+	if (r < PG_DEEP && d < PG_CLEAR) r = 0.5f + r * 0.5f;   // right behind the hero: a grey instead
+	if (r < PG_ACCENT)    { c = accent; k = 0.14f; }
+	else if (r < PG_DEEP) { c = accent; shade = 0.6f; k = 0.17f; }
+	else                  { c = QWL_RGB(r < PG_GREY ? PG_HEX_DARK : r < PG_GREYER ? PG_HEX_DARKER : PG_HEX_BLACK, 255); k = 0.45f; }
+	COLOR_TO_RGBA(QWL_RGB(PG_HEX_BLACK, 255), b);
+	COLOR_TO_RGBA(c, m);
+	for (i = 0; i < 3; i++) o[i] = (byte)(b[i] + (m[i] * shade - b[i]) * k);   // k of the way from the black to it
+	return RGBA_TO_COLOR(o[0], o[1], o[2], 255);
+}
+
+// t: seconds since PLAY opened; k: how much of PLAY's room shows (it fades
+// with the page).
+static void Draw_PlayGround(float k, float t)
+{
+	float side = CH * PG_SIDE, h = side * 0.866f, cx = CW / 2, cy = CH * 0.45f;
+	float reach = (float)sqrt(CW * CW / 4 + CH * CH / 4);
+	color_t accent = Play_Accent();
+	int rows = (int)(CH / h / 2) + 2, cols = (int)(CW / side / 2) + rows + 2, i, j, up;
+
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(PG_HEX_BLACK, (int)(255 * k)));
+	for (j = -rows; j <= rows; j++) {
+		float y0 = cy + j * h, x0 = cx - j * side * 0.5f;   // rows step half a side across: the triangle lattice
+		for (i = -cols; i <= cols; i++) {
+			for (up = 0; up < 2; up++) {
+				qwl_rect_t r = Rect(x0 + i * side + (up ? 0 : side * 0.5f), y0, side, h), at;
+				float gx = r.x + side / 2, gy = y0 + h * (up ? 0.667f : 0.333f);   // its centre
+				float d = (float)sqrt((gx - cx) * (gx - cx) + (gy - cy) * (gy - cy) * 1.6f) / reach;
+				float p = Clamp01((t - PG_START - PG_SWEEP * d - 0.07f * PG_Hash(i, j, up)) / PG_LAND), sc;
+				if (p <= 0 || r.x > CW || r.x + r.w < 0 || r.y > CH || r.y + r.h < 0) continue;
+				// flies in, overshooting a touch; landed, a hair over its size so neighbours meet without a seam
+				sc = 0.55f + 0.457f * EaseOutCubic(p) + 0.06f * (float)sin(p * M_PI);
+				at = Rect(gx - (gx - r.x) * sc, gy - (gy - r.y) * sc, r.w * sc, r.h * sc);
+				UI_PicTint(at, up ? "facet-up" : "facet-down", PG_Tone(PG_Hash(i, j, up + 5), d, accent), k);
+			}
+		}
+	}
+}
+
 #define BG_DIM         0.24f   // darkening over the whole ground
 #define BG_GLOW_DIM    0.50f   // extra darkening at the top, fading out...
 #define BG_GLOW_REACH  0.55f   // ...by this fraction of the screen height
@@ -72,17 +147,20 @@ void Draw_Backdrop(void)
 	UI_Pic(Rect(0, BAR_H, CW, CH * BG_GLOW_REACH - BAR_H), "shade-top", BG_GLOW_DIM);   // smoothstep falloff
 	Draw_Embers();
 	UI_Pic(all, "vignette", 0.45f);
-	// PLAY has a room of its own (Overwatch's play screen): its own ground
-	// cross-fades in on arriving and out on leaving
+	// PLAY has a room of its own (Overwatch's play screen): built as you
+	// arrive, fading out as you leave
 	{
 		static float k;
-		static double last;
+		static double last, opened;
+		static qbool in_play;
 		if (curtime != last) {
 			float dt = (float)bound(0, curtime - last, 0.1);
-			k += ((tab == TAB_PLAY ? 1.0f : 0.0f) - k) * min(1.0f, dt * 5);
+			if (tab == TAB_PLAY && !in_play) opened = UI_Now();
+			in_play = tab == TAB_PLAY;
+			k += ((in_play ? 1.0f : 0.0f) - k) * min(1.0f, dt * (in_play ? 12 : 5));
 			last = curtime;
 		}
-		if (k > 0.005f) UI_Pic(all, "play-ground", EaseOutCubic(k));
+		if (k > 0.005f) Draw_PlayGround(EaseOutCubic(k), (float)(UI_Now() - opened));
 	}
 }
 

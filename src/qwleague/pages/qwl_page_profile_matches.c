@@ -158,7 +158,7 @@ qbool ProfMatches_Click(int id, int was_open)
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
 	else if (id == HIT_HMODE) { prof_drop = was_open == PDROP_HIST_MODE ? PDROP_NONE : PDROP_HIST_MODE; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_HMODE && id < HIT_HMODE_LAST) {
-		if (hist_mode != id - HIT_HMODE - 1) { hist_mode = id - HIT_HMODE - 1; prof_tab_t0 = curtime; UI_ScrollReset(&prof_scroll); }
+		if (hist_mode != id - HIT_HMODE - 1) { hist_mode = id - HIT_HMODE - 1; prof_tab_t0 = UI_Now(); UI_ScrollReset(&prof_scroll); }
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id == HIT_HMODE_LAST) { /* outside it: the page closed it */ }

@@ -7,6 +7,10 @@
 // the upper left, a fill from the right, white highlights where it's metal and
 // smooth, a faint rim in the room's light colour (modelRim: rgb, a = how lit).
 // Bright texels (the glows) stay lit. Normals are in view space (modelTurn).
+// A character (modelMaps bit 4: rigged) is lit as a figure instead: a key from
+// the upper left that leaves a shadow side, a low fill, sky above and ground
+// below, metal's highlights its own colour; its bright colours are paint, not
+// glows.
 
 uniform sampler2D modelTex;
 uniform sampler2D modelNorm;
@@ -31,6 +35,21 @@ void main(void)
 	if ((modelMaps & 2) != 0) {
 		vec2 sr = texture(modelSpec, fsTexCoord).rg;
 		metal = sr.r; rough = clamp(sr.g, 0.05, 1.0);
+	}
+	if ((modelMaps & 4) != 0) {
+		vec3 kl = normalize(vec3(-0.5, 0.6, 0.62));
+		vec3 fl = normalize(vec3(0.8, 0.05, 0.35));
+		vec3 kh = normalize(kl + vec3(0.0, 0.0, 1.0));
+		float sky = mix(0.16, 0.34, n.y * 0.5 + 0.5);
+		float k = max(dot(n, kl), 0.0) * 0.85;
+		float f = max(dot(n, fl), 0.0) * 0.18;
+		float sh = exp2(8.0 * (1.0 - rough) + 2.0);
+		vec3 sc = mix(vec3(0.05), tex * 1.2 + 0.05, metal) * (1.0 - 0.75 * rough);
+		vec3 cc = tex * (sky + k + f) + sc * pow(max(dot(n, kh), 0.0), sh) * (0.4 + 2.0 * k);
+		float crim = pow(1.0 - abs(n.z), 3.0);
+		cc = cc * mix(0.35, 1.0, modelRim.a) + modelRim.rgb * crim * 0.22 * modelRim.a;
+		frag_color = vec4(cc, 1.0);
+		return;
 	}
 	vec3 l = normalize(vec3(-0.45, 0.55, 0.7));
 	vec3 l2 = normalize(vec3(0.7, 0.1, 0.5));

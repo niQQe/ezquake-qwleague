@@ -2,9 +2,11 @@
 QWLeague UI 3D models: a static .md3 drawn live into a picture for the 2D
 layer. What it is and the files a model needs: qwl_model3d.h.
 
-How: the model is read once, every frame of it, into one vertex buffer and
-one index buffer shared by every model (a model's block: its texture coords,
-then each frame's positions and normals); each draw points the attributes at
+How: the model is read once, every frame of it, by a worker (QWLM_Read), then
+joined on the main thread into one vertex buffer and one index buffer shared
+by every model (a model's block: its texture coords, its skin, then each
+frame's positions and normals); its textures are kept in one table shared
+by every model (qwlm_tex), loaded by qwl_picload.c; each draw points the attributes at
 the two frames it blends, renders it into this frame's offscreen atlas
 (framebuffer_qwl_models: models packed on shelves, refilled every frame) with
 its own shader (glsl/qwl_model.*.glsl) and hands back that rect. Nothing here
@@ -31,6 +33,10 @@ the framebuffer (gl_framebuffer.c/.h).
 #include "r_renderer.h"
 #include "r_state.h"
 #include "r_texture.h"
+#include "qwl_picload.h"
+
+#include <SDL_mutex.h>
+#include <SDL_thread.h>
 
 #define QWLM_MODELS     8
 #define QWLM_SURFACES   8
@@ -42,13 +48,26 @@ the framebuffer (gl_framebuffer.c/.h).
 typedef struct {
 	int vert_base;             // its first vertex within the model's block
 	int idx_first, idx_count;  // its triangles in the shared index buffer
+	char name[64];             // its name: part-<slot>-<item> for a part worn or not (qwl_model_pose_t.wear)
 	char texture[MAX_QPATH];
-	texture_ref tex, norm, spec;   // colour; <texture>_norm, <texture>_spec if there
+	qbool maps;                // its textures asked for (qwlm_tex)
+	int tex, norm, spec;       // colour; <texture>_norm, <texture>_spec if there (qwlm_tex, -1: none)
+	char skin[16];             // the last skin asked for, and its colour (-1: none, its own)
+	int skin_tex;
 } qwlm_surface_t;
+
+// A model is read and parsed by a worker (the file can be megabytes of
+// frames), then joined to the shared buffers on the main thread.
+typedef enum { QWLM_READING, QWLM_PARSED, QWLM_READY, QWLM_FAILED } qwlm_state_t;
 
 typedef struct {
 	char path[MAX_QPATH];
-	qbool failed;
+	qwlm_state_t state;        // under qwlm_mx while a worker may have it
+	qbool prefetched;          // its textures asked for ahead once it's joined
+	char error[128];           // what went wrong reading it, said on the main thread
+	float* verts;              // as parsed: its own block and triangles, until joined to qwlm_verts / qwlm_index
+	unsigned int* index;
+	int num_floats, num_index;
 	vec3_t mins, maxs;
 	float radius;              // furthest vertex from the vertical axis
 	int vbase;                 // its block in qwlm_verts (floats): texture coords, skin, then each frame
@@ -69,6 +88,26 @@ static unsigned int* qwlm_index;   // every surface's triangles, surface-local
 static int qwlm_num_index;
 static qbool qwlm_uploaded;
 static int qwlm_restart = -1;
+static SDL_mutex* qwlm_mx;
+static SDL_cond* qwlm_cv;
+static qwlm_model_t* qwlm_jobs[QWLM_MODELS];   // waiting for the worker
+static int qwlm_num_jobs;
+static qbool qwlm_worker;      // it started (else models are read on the main thread)
+// Model textures, shared (a helmet's maps are the character's part and its
+// own preview's): a loose .png is read off the main thread (qwl_picload.c),
+// so a model's first draw never stalls on its maps — it's drawn once they're in.
+#define QWLM_TEXTURES   64
+typedef enum { QWLM_TEX_LOADING, QWLM_TEX_IN, QWLM_TEX_NONE } qwlm_tex_state_t;
+typedef struct {
+	char name[MAX_QPATH];      // its path, no extension
+	texture_ref tex;
+	qwlm_tex_state_t state;
+	int mode;                  // its TEX_*
+	qbool soon;                // LOADING: asked for as wanted on screen (else prefetched, or the queue was full)
+} qwlm_tex_t;
+static qwlm_tex_t qwlm_tex[QWLM_TEXTURES];
+static int qwlm_num_tex;
+
 static double qwlm_frame = -1; // the atlas is refilled each frame: shelves packed from the bottom
 static int qwlm_shelf_x, qwlm_shelf_y, qwlm_shelf_h;
 
@@ -95,20 +134,13 @@ static qbool QWLM_InFile(int len, int ofs, int size)
 // <model>.rig, if there is one (tools/blender/qwl_md3.py writes it): the bones,
 // and each vertex's two bones and weights into the model's skin. A rig that
 // doesn't match the mesh is left out (the model stands at rest).
-static void QWLM_LoadRig(qwlm_model_t* m)
+static void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 {
-	char path[MAX_QPATH];
-	int len = 0, o = 12, b, s, nb;
-	byte* data;
+	int o = 12, b, s, nb;
 
-	COM_StripExtension(m->path, path, sizeof(path));
-	strlcat(path, ".rig", sizeof(path));
-	if (!(data = FS_LoadTempFile(path, &len))) {
-		return;
-	}
 	nb = len >= 12 ? QWLM_Int(data + 8) : 0;
 	if (len < 12 || memcmp(data, "QWLR", 4) || QWLM_Int(data + 4) != 1 || nb < 1 || nb > QWLM_BONES || !QWLM_InFile(len, o, 48 * nb + 4)) {
-		Con_Printf("&cf00qwl model&r: %s isn't a rig this client reads\n", path);
+		snprintf(m->error, sizeof(m->error), "%s: its .rig isn't one this client reads", m->path);
 		return;
 	}
 	for (b = 0; b < nb; ++b, o += 48) {
@@ -119,18 +151,18 @@ static void QWLM_LoadRig(qwlm_model_t* m)
 		m->bone_head[b][2] = QWLM_Float(data + o + 44);
 	}
 	if (QWLM_Int(data + o) != m->num_surfaces) {
-		Con_Printf("&cf00qwl model&r: %s doesn't match its model\n", path);
+		snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
 		return;
 	}
 	o += 4;
 	for (s = 0; s < m->num_surfaces; ++s) {
 		const qwlm_surface_t* surf = &m->surfaces[s];
 		int nv = QWLM_Int(data + o), i, next = s + 1 < m->num_surfaces ? m->surfaces[s + 1].vert_base : m->num_verts;
-		float* skin = qwlm_verts + m->vbase + 2 * m->num_verts + 4 * surf->vert_base;
+		float* skin = m->verts + 2 * m->num_verts + 4 * surf->vert_base;
 
 		o += 4;
 		if (nv != next - surf->vert_base || !QWLM_InFile(len, o, 4 * nv)) {
-			Con_Printf("&cf00qwl model&r: %s doesn't match its model\n", path);
+			snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
 			return;
 		}
 		for (i = 0; i < nv; ++i, o += 4) {
@@ -143,17 +175,17 @@ static void QWLM_LoadRig(qwlm_model_t* m)
 	m->num_bones = nb;
 }
 
-// Reads an .md3 (every frame) into qwlm_verts / qwlm_index, one surface per
-// texture. A model's block is its texture coordinates (2 floats a vertex), its
+// Parses an .md3 (every frame) into the model's own block and triangles
+// (joined to qwlm_verts / qwlm_index after: QWLM_Join), one surface per
+// texture. Any thread. A model's block is its texture coordinates (2 floats a vertex), its
 // skin (4: two bones, two weights), then each frame's positions and normals (6),
 // so a draw blends two frames by pointing two sets of attributes into it.
-static qbool QWLM_Load(qwlm_model_t* m)
+static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 {
-	int len = 0, s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
-	byte* data = FS_LoadTempFile(m->path, &len);
+	int s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
 
 	if (!data || len < 108 || QWLM_Int(data) != MD3_IDENT) {
-		Con_Printf("&cf00qwl model&r: can't read %s\n", m->path);
+		snprintf(m->error, sizeof(m->error), "can't read %s", m->path);
 		return false;
 	}
 	num_frames = QWLM_Int(data + 76);
@@ -182,23 +214,25 @@ static qbool QWLM_Load(qwlm_model_t* m)
 		if (nverts <= 0 || ntris <= 0 || nverts > 1 << 20 || ntris > 1 << 20 || QWLM_Int(surf + 72) != num_frames ||
 			!QWLM_InFile(len - ofs_surf, ofs_tris, 12 * ntris) || !QWLM_InFile(len - ofs_surf, ofs_shaders, 68) ||
 			!QWLM_InFile(len - ofs_surf, ofs_st, 8 * nverts) || !QWLM_InFile(len - ofs_surf, ofs_xyz, 8 * nverts * num_frames) || ofs_end <= 0) {
-			Con_Printf("&cf00qwl model&r: %s: surface %d is malformed\n", m->path, s);
+			snprintf(m->error, sizeof(m->error), "%s: surface %d is malformed", m->path, s);
 			return false;
 		}
 		out = &m->surfaces[m->num_surfaces++];
 		strlcpy(out->texture, (const char*)surf + ofs_shaders, min(sizeof(out->texture), 64));
+		strlcpy(out->name, (const char*)surf + 4, sizeof(out->name));
 		COM_StripExtension(out->texture, out->texture, sizeof(out->texture));
 		out->vert_base = nv;
 		out->idx_count = 3 * ntris;
+		out->skin_tex = -1;
 		nv += nverts;
 		ofs_surf += ofs_end;
 	}
 
-	m->vbase = qwlm_num_floats;
 	m->num_verts = nv;
 	m->num_frames = num_frames;
 	uv_floats = (2 + 4) * nv;   // texture coords, then the skin (bone, bone, weight, weight)
-	qwlm_verts = Q_realloc(qwlm_verts, sizeof(float) * (qwlm_num_floats + uv_floats + num_frames * nv * QWLM_FRAME_FLOATS));
+	m->num_floats = uv_floats + num_frames * nv * QWLM_FRAME_FLOATS;
+	m->verts = Q_malloc(sizeof(float) * m->num_floats);
 	VectorSet(m->mins, 9999, 9999, 9999);
 	VectorSet(m->maxs, -9999, -9999, -9999);
 	m->radius = 0;
@@ -212,9 +246,9 @@ static qbool QWLM_Load(qwlm_model_t* m)
 		const byte* st = surf + QWLM_Int(surf + 96);
 		const byte* xyz = surf + QWLM_Int(surf + 100);
 		const byte* tris = surf + QWLM_Int(surf + 88);
-		float* uv = qwlm_verts + m->vbase + 2 * out->vert_base;
+		float* uv = m->verts + 2 * out->vert_base;
 
-		float* skin = qwlm_verts + m->vbase + 2 * nv + 4 * out->vert_base;
+		float* skin = m->verts + 2 * nv + 4 * out->vert_base;
 
 		for (i = 0; i < nverts; ++i) {
 			uv[2 * i] = QWLM_Float(st + 8 * i);
@@ -223,7 +257,7 @@ static qbool QWLM_Load(qwlm_model_t* m)
 			skin[4 * i + 2] = 1; skin[4 * i + 3] = 0;
 		}
 		for (f = 0; f < num_frames; ++f) {
-			float* v = qwlm_verts + m->vbase + uv_floats + (f * nv + out->vert_base) * QWLM_FRAME_FLOATS;
+			float* v = m->verts + uv_floats + (f * nv + out->vert_base) * QWLM_FRAME_FLOATS;
 			for (i = 0; i < nverts; ++i, v += QWLM_FRAME_FLOATS) {
 				const byte* x = xyz + 8 * (f * nverts + i);
 				unsigned short n = (unsigned short)QWLM_Short(x + 6);
@@ -241,44 +275,282 @@ static qbool QWLM_Load(qwlm_model_t* m)
 				m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
 			}
 		}
-		out->idx_first = qwlm_num_index;
-		qwlm_index = Q_realloc(qwlm_index, sizeof(unsigned int) * (qwlm_num_index + out->idx_count));
+		out->idx_first = m->num_index;   // within the model's own, until joined
+		m->index = Q_realloc(m->index, sizeof(unsigned int) * (m->num_index + out->idx_count));
 		for (t = 0; t < ntris; ++t) {
 			for (k = 0; k < 3; ++k) {
-				qwlm_index[qwlm_num_index++] = (unsigned int)bound(0, QWLM_Int(tris + 12 * t + 4 * k), nverts - 1);
+				m->index[m->num_index++] = (unsigned int)bound(0, QWLM_Int(tris + 12 * t + 4 * k), nverts - 1);
 			}
 		}
 		ofs_surf += QWLM_Int(surf + 104);
 	}
-	qwlm_num_floats += uv_floats + num_frames * nv * QWLM_FRAME_FLOATS;
-	qwlm_uploaded = false;
-	QWLM_LoadRig(m);
 	return m->num_surfaces > 0;
+}
+
+// Whether <gamedir>/<path> is a file of its own (else it's in a pak, or nowhere).
+static qbool QWLM_LooseFile(const char* path)
+{
+	char os_path[MAX_OSPATH];
+	FILE* f;
+	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
+	if (!(f = fopen(os_path, "rb"))) return false;
+	fclose(f);
+	return true;
+}
+
+// <gamedir>/<path> whole, as an OS file (any thread; Q_free it), else NULL.
+static byte* QWLM_ReadFile(const char* path, int* len)
+{
+	char os_path[MAX_OSPATH];
+	byte* data = NULL;
+	long n;
+	FILE* f;
+
+	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
+	if (!(f = fopen(os_path, "rb"))) {
+		return NULL;
+	}
+	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n < (1 << 30) && fseek(f, 0, SEEK_SET) == 0) {
+		data = Q_malloc(n);
+		if (fread(data, 1, n, f) != (size_t)n) {
+			Q_free(data);
+			data = NULL;
+		}
+		*len = (int)n;
+	}
+	fclose(f);
+	return data;
+}
+
+// The model and its rig, parsed: from loose files (a worker), else by the
+// filesystem's search (paks; the main thread: FS_LoadTempFile isn't safe off it).
+static void QWLM_Read(qwlm_model_t* m, qbool loose)
+{
+	char rig_path[MAX_QPATH];
+	byte* data;
+	int len = 0;
+	qbool ok;
+
+	data = loose ? QWLM_ReadFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
+	ok = QWLM_Parse(m, data, len);
+	if (loose && data) Q_free(data);
+	if (ok) {
+		COM_StripExtension(m->path, rig_path, sizeof(rig_path));
+		strlcat(rig_path, ".rig", sizeof(rig_path));
+		len = 0;
+		if ((data = loose ? QWLM_ReadFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len)) != NULL) {
+			QWLM_ParseRig(m, data, len);
+			if (loose) Q_free(data);
+		}
+	}
+	if (qwlm_mx) SDL_LockMutex(qwlm_mx);
+	m->state = ok ? QWLM_PARSED : QWLM_FAILED;
+	if (qwlm_mx) SDL_UnlockMutex(qwlm_mx);
+}
+
+static int QWLM_Worker(void* unused)
+{
+	SDL_LockMutex(qwlm_mx);
+	for (;;) {
+		qwlm_model_t* m;
+		while (!qwlm_num_jobs) SDL_CondWait(qwlm_cv, qwlm_mx);
+		m = qwlm_jobs[0];
+		memmove(qwlm_jobs, qwlm_jobs + 1, --qwlm_num_jobs * sizeof(qwlm_jobs[0]));
+		SDL_UnlockMutex(qwlm_mx);
+		QWLM_Read(m, true);
+		SDL_LockMutex(qwlm_mx);
+	}
+	return 0;
+}
+
+void QWL_Model3D_Start(void)
+{
+	SDL_Thread* t;
+	if (qwlm_mx) {
+		return;
+	}
+	qwlm_mx = SDL_CreateMutex();
+	qwlm_cv = SDL_CreateCond();
+	if ((t = SDL_CreateThread(QWLM_Worker, "QWLeague models", NULL)) != NULL) {
+		SDL_DetachThread(t);
+		qwlm_worker = true;
+	}
+	else Com_Printf("qwl models: no worker thread (%s)\n", SDL_GetError());
+}
+
+// A loose model goes to the worker; one in a pak (or with no worker) is read
+// here and now.
+static void QWLM_StartReading(qwlm_model_t* m)
+{
+	qbool loose = QWLM_LooseFile(m->path);
+	QWL_Model3D_Start();
+	if (!loose || !qwlm_worker) {
+		QWLM_Read(m, loose);
+		return;
+	}
+	SDL_LockMutex(qwlm_mx);
+	qwlm_jobs[qwlm_num_jobs++] = m;   // one job a model at most: QWLM_MODELS is room enough
+	SDL_CondSignal(qwlm_cv);
+	SDL_UnlockMutex(qwlm_mx);
 }
 
 // The surface's texture: its shader name, else that name beside the model. Full
 // size and smoothly filtered whatever gl_picmip / gl_texturemode say: those are
 // for the world, and a packed atlas shrunk 2^picmip times is noise.
 #define QWLM_TEXMODE (TEX_MIPMAP | TEX_NOSCALE | TEX_NO_TEXTUREMODE)
-static texture_ref QWLM_Texture(const qwlm_model_t* m, const qwlm_surface_t* surf, const char* suffix)
+
+static void QWLM_TextureFilter(texture_ref tex)
+{
+	renderer.TextureSetFiltering(tex, texture_minification_linear_mipmap_linear, texture_magnification_linear);
+}
+
+// Asks the loader (qwl_picload.c) for a texture on its way: now (a draw
+// wants it) ahead of what's prefetched. Not queued (full): asked again on the
+// next draw.
+static void QWLM_TextureAsk(qwlm_tex_t* t, qbool now)
+{
+	char file[MAX_QPATH];
+	if (t->state != QWLM_TEX_LOADING || t->soon) return;
+	snprintf(file, sizeof(file), "%s.png", t->name);
+	if (now) t->soon = QWL_PicLoad_Request(QWL_PIC_FILE, file, t->mode);
+	else QWL_PicLoad_Prefetch(QWL_PIC_FILE, file, t->mode);
+}
+
+// Its index in qwlm_tex (-1: no room). A loose .png is asked of the loader
+// (now: wanted on screen, ahead of prefetches); anything else (a pak, another
+// format, the old gamma) is loaded here, the usual way.
+static int QWLM_Texture(const qwlm_model_t* m, const qwlm_surface_t* surf, const char* suffix, qbool data, qbool now)
 {
 	// the normal / shine maps are data: no gamma, no lossy compression
-	int mode = QWLM_TEXMODE | (*suffix ? TEX_LUMA | TEX_NOCOMPRESS : 0);
-	char path[MAX_QPATH];
-	texture_ref tex;
+	int mode = QWLM_TEXMODE | (data ? TEX_LUMA | TEX_NOCOMPRESS : 0), i, c;
+	const char* slash = strrchr(m->path, '/');
+	int dir_len = slash ? (int)(slash - m->path) : 0;
+	char path[2][MAX_QPATH];
+	qwlm_tex_t* t;
 
-	snprintf(path, sizeof(path), "%s%s", surf->texture, suffix);
-	tex = R_LoadTextureImage(path, path, 0, 0, mode);
-	if (!R_TextureReferenceIsValid(tex)) {
-		const char* slash = strrchr(m->path, '/');
-		int dir_len = slash ? (int)(slash - m->path) : 0;
-		snprintf(path, sizeof(path), "%.*s%s%s%s", dir_len, m->path, dir_len ? "/" : "", COM_SkipPath(surf->texture), suffix);
-		tex = R_LoadTextureImage(path, path, 0, 0, mode);
+	snprintf(path[0], sizeof(path[0]), "%s%s", surf->texture, suffix);
+	snprintf(path[1], sizeof(path[1]), "%.*s%s%s%s", dir_len, m->path, dir_len ? "/" : "", COM_SkipPath(surf->texture), suffix);
+	for (c = 0; c < 2; ++c) {
+		for (i = 0; i < qwlm_num_tex; ++i) {
+			if (!strcmp(qwlm_tex[i].name, path[c])) return i;
+		}
 	}
-	if (R_TextureReferenceIsValid(tex)) {
-		renderer.TextureSetFiltering(tex, texture_minification_linear_mipmap_linear, texture_magnification_linear);
+	if (qwlm_num_tex >= QWLM_TEXTURES) {
+		return -1;
 	}
-	return tex;
+	t = &qwlm_tex[qwlm_num_tex];
+	memset(t, 0, sizeof(*t));
+	t->state = QWLM_TEX_NONE;
+	strlcpy(t->name, path[0], sizeof(t->name));
+	t->mode = mode;
+	for (c = 0; c < 2; ++c) {
+		if (!R_OldGammaBehaviour() && QWLM_LooseFile(va("%s.png", path[c]))) {
+			strlcpy(t->name, path[c], sizeof(t->name));
+			t->state = QWLM_TEX_LOADING;
+			QWLM_TextureAsk(t, now);
+			return qwlm_num_tex++;
+		}
+	}
+	for (c = 0; c < 2 && t->state == QWLM_TEX_NONE; ++c) {
+		t->tex = R_LoadTextureImage(path[c], path[c], 0, 0, mode);
+		if (R_TextureReferenceIsValid(t->tex)) {
+			strlcpy(t->name, path[c], sizeof(t->name));
+			t->state = QWLM_TEX_IN;
+			QWLM_TextureFilter(t->tex);
+		}
+	}
+	return qwlm_num_tex++;
+}
+
+void QWL_Model3D_TextureIn(const char* file, texture_ref tex)
+{
+	char name[MAX_QPATH];
+	int i;
+	COM_StripExtension(file, name, sizeof(name));
+	for (i = 0; i < qwlm_num_tex; ++i) {
+		qwlm_tex_t* t = &qwlm_tex[i];
+		if (t->state == QWLM_TEX_LOADING && !strcmp(t->name, name)) {
+			t->tex = tex;
+			t->state = R_TextureReferenceIsValid(tex) ? QWLM_TEX_IN : QWLM_TEX_NONE;
+			if (t->state == QWLM_TEX_IN) QWLM_TextureFilter(tex);
+			return;
+		}
+	}
+	if (R_TextureReferenceIsValid(tex)) R_DeleteTexture(&tex);   // asked for before a vid_restart: no one's now
+}
+
+// The texture to bind for qwlm_tex index i (invalid: none).
+static texture_ref QWLM_TextureRef(int i)
+{
+	static const texture_ref none;
+	return i >= 0 && qwlm_tex[i].state == QWLM_TEX_IN ? qwlm_tex[i].tex : none;
+}
+
+// The surface's maps, asked for (now: by a draw, which also hurries any
+// prefetched); true when none is still on its way.
+static qbool QWLM_SurfaceMaps(const qwlm_model_t* m, qwlm_surface_t* surf, qbool now)
+{
+	if (!surf->maps) {
+		surf->maps = true;
+		surf->tex = QWLM_Texture(m, surf, "", false, now);
+		surf->norm = QWLM_Texture(m, surf, "_norm", true, now);
+		surf->spec = QWLM_Texture(m, surf, "_spec", true, now);
+	}
+	else if (now) {
+		if (surf->tex >= 0) QWLM_TextureAsk(&qwlm_tex[surf->tex], true);
+		if (surf->norm >= 0) QWLM_TextureAsk(&qwlm_tex[surf->norm], true);
+		if (surf->spec >= 0) QWLM_TextureAsk(&qwlm_tex[surf->spec], true);
+	}
+	return (surf->tex < 0 || qwlm_tex[surf->tex].state != QWLM_TEX_LOADING) &&
+		(surf->norm < 0 || qwlm_tex[surf->norm].state != QWLM_TEX_LOADING) &&
+		(surf->spec < 0 || qwlm_tex[surf->spec].state != QWLM_TEX_LOADING);
+}
+
+static qwlm_state_t QWLM_State(const qwlm_model_t* m)
+{
+	qwlm_state_t state;
+	if (qwlm_mx) SDL_LockMutex(qwlm_mx);
+	state = m->state;
+	if (qwlm_mx) SDL_UnlockMutex(qwlm_mx);
+	return state;
+}
+
+// A model the worker is done with, joined to the shared buffers (they're
+// uploaded again on the next draw); one prefetched has its textures asked for.
+static void QWLM_Join(qwlm_model_t* m)
+{
+	qwlm_state_t state = QWLM_State(m);
+	int s;
+
+	if (state == QWLM_READING || state == QWLM_READY) {
+		return;
+	}
+	if (m->error[0]) {
+		Con_Printf("&cf00qwl model&r: %s\n", m->error);
+		m->error[0] = 0;
+	}
+	if (state == QWLM_PARSED) {
+		m->vbase = qwlm_num_floats;
+		qwlm_verts = Q_realloc(qwlm_verts, sizeof(float) * (qwlm_num_floats + m->num_floats));
+		memcpy(qwlm_verts + qwlm_num_floats, m->verts, sizeof(float) * m->num_floats);
+		qwlm_num_floats += m->num_floats;
+		for (s = 0; s < m->num_surfaces; ++s) {
+			m->surfaces[s].idx_first += qwlm_num_index;
+		}
+		qwlm_index = Q_realloc(qwlm_index, sizeof(unsigned int) * (qwlm_num_index + m->num_index));
+		memcpy(qwlm_index + qwlm_num_index, m->index, sizeof(unsigned int) * m->num_index);
+		qwlm_num_index += m->num_index;
+		qwlm_uploaded = false;
+		m->state = QWLM_READY;   // the worker's done with it: the main thread's alone now
+		if (m->prefetched) {
+			for (s = 0; s < m->num_surfaces; ++s) {
+				QWLM_SurfaceMaps(m, &m->surfaces[s], false);
+			}
+		}
+	}
+	Q_free(m->verts);
+	Q_free(m->index);
+	m->num_floats = m->num_index = 0;
 }
 
 static qwlm_model_t* QWLM_Find(const char* path)
@@ -291,19 +563,23 @@ static qwlm_model_t* QWLM_Find(const char* path)
 		// a vid_restart dropped the buffer, the vertex array and the textures
 		qwlm_restart = vid_restart_count;
 		qwlm_uploaded = false;
+		qwlm_num_tex = 0;
 		for (i = 0; i < qwlm_num_models; ++i) {
 			int s;
+			if (QWLM_State(&qwlm_models[i]) != QWLM_READY) continue;   // a worker may have it: no maps asked yet anyway
 			for (s = 0; s < qwlm_models[i].num_surfaces; ++s) {
 				qwlm_surface_t* surf = &qwlm_models[i].surfaces[s];
-				memset(&surf->tex, 0, sizeof(surf->tex));
-				memset(&surf->norm, 0, sizeof(surf->norm));
-				memset(&surf->spec, 0, sizeof(surf->spec));
+				surf->maps = false;
+				surf->skin[0] = 0;
+				surf->skin_tex = -1;
 			}
 		}
 	}
 	for (i = 0; i < qwlm_num_models; ++i) {
 		if (!strcmp(qwlm_models[i].path, path)) {
-			return qwlm_models[i].failed ? NULL : &qwlm_models[i];
+			m = &qwlm_models[i];
+			QWLM_Join(m);
+			return m->state == QWLM_FAILED ? NULL : m;
 		}
 	}
 	if (qwlm_num_models >= QWLM_MODELS) {
@@ -312,16 +588,23 @@ static qwlm_model_t* QWLM_Find(const char* path)
 	m = &qwlm_models[qwlm_num_models++];
 	memset(m, 0, sizeof(*m));
 	strlcpy(m->path, path, sizeof(m->path));
-	m->failed = !QWLM_Load(m);
-	return m->failed ? NULL : m;
+	m->state = QWLM_READING;
+	QWLM_StartReading(m);
+	QWLM_Join(m);
+	return m->state == QWLM_FAILED ? NULL : m;
 }
 
 static qbool QWLM_Upload(void)
 {
 	if (!qwlm_uploaded || !R_BufferReferenceIsValid(r_buffer_qwl_model_vertex_data) || !R_BufferReferenceIsValid(r_buffer_qwl_model_index_data)) {
 		int vsize = sizeof(float) * qwlm_num_floats, isize = sizeof(unsigned int) * qwlm_num_index;
-		// no vertex array bound: creating an index buffer binds it into whichever is
+		// no vertex array bound: creating an index buffer binds it into whichever is.
+		// Nothing bound either: a resize deletes the buffer and makes it again, the
+		// driver handing back the same name, which the bind cache takes for still
+		// bound and skips binding, so the new storage would go to nothing
 		R_BindVertexArray(vao_none);
+		buffers.UnBind(buffertype_vertex);
+		buffers.UnBind(buffertype_index);
 		if (R_BufferReferenceIsValid(r_buffer_qwl_model_vertex_data)) {
 			buffers.Resize(r_buffer_qwl_model_vertex_data, vsize, qwlm_verts);
 		}
@@ -336,8 +619,16 @@ static qbool QWLM_Upload(void)
 		}
 		qwlm_uploaded = R_BufferReferenceIsValid(r_buffer_qwl_model_vertex_data) && R_BufferReferenceIsValid(r_buffer_qwl_model_index_data);
 	}
-	if (qwlm_uploaded && !R_VertexArrayCreated(vao_qwl_model)) {
+	else if (R_VertexArrayCreated(vao_qwl_model)) {
+		return true;
+	}
+	// a resize makes new GL buffers (another model loaded): the vertex array still
+	// holds the old index buffer while the bind cache, by buffer id, takes the new
+	// one for bound. So a fresh vertex array, its record of an index buffer
+	// cleared, for QWLM_PointAttributes to bind the new one into for real
+	if (qwlm_uploaded) {
 		R_GenVertexArray(vao_qwl_model);
+		R_BindVertexArrayElementBuffer(r_buffer_none);
 		R_BindVertexArray(vao_none);
 	}
 	return qwlm_uploaded && R_VertexArrayCreated(vao_qwl_model);
@@ -358,6 +649,23 @@ static void QWLM_PointAttributes(const qwlm_model_t* m, int f0, int f1)
 	GLM_ConfigureVertexAttribPointer(vao_qwl_model, r_buffer_qwl_model_vertex_data, 4, 3, GL_FLOAT, GL_FALSE, stride, (void*)(b + sizeof(float) * 3), 0);
 	GLM_ConfigureVertexAttribPointer(vao_qwl_model, r_buffer_qwl_model_vertex_data, 5, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (void*)skin, 0);
 	buffers.Bind(r_buffer_qwl_model_index_data);   // bound with the vertex array bound: it keeps it
+}
+
+// Whether surface `name` is drawn: a part (part-<slot>-<item>) only if `wear`
+// (comma separated) lists its <slot>-<item>; anything else always.
+static qbool QWLM_Worn(const char* name, const char* wear)
+{
+	size_t n;
+	if (strncmp(name, "part-", 5)) return true;
+	name += 5;
+	n = strlen(name);
+	while (wear && *wear) {
+		const char* end = strchr(wear, ',');
+		size_t len = end ? (size_t)(end - wear) : strlen(wear);
+		if (len == n && !strncmp(wear, name, n)) return true;
+		wear = end ? end + 1 : NULL;
+	}
+	return false;
 }
 
 // Column-major 4x4: out = a * b
@@ -415,23 +723,61 @@ static int QWLM_PoseBones(const qwlm_model_t* m, const qwl_model_pose_t* pose, f
 	return m->num_bones;
 }
 
+void QWL_Model3D_Prefetch(const char* path)
+{
+	qwlm_model_t* m;
+	int s;
+	if (!R_UseModernOpenGL() || !(m = QWLM_Find(path))) {
+		return;
+	}
+	m->prefetched = true;   // read by the worker still: its textures are asked for as it's joined
+	if (QWLM_State(m) == QWLM_READY) {
+		for (s = 0; s < m->num_surfaces; ++s) {
+			QWLM_SurfaceMaps(m, &m->surfaces[s], false);
+		}
+	}
+}
+
+void QWL_Model3D_Pump(void)
+{
+	int i;
+	for (i = 0; i < qwlm_num_models; ++i) {
+		QWLM_Join(&qwlm_models[i]);
+	}
+}
+
+// A perspective projection's matrix (R_Frustum's), into proj.
+static void QWLM_Frustum(float* proj, float left, float right, float bottom, float top, float znear, float zfar)
+{
+	float saved[16];
+	R_PushProjectionMatrix(saved);
+	R_IdentityProjectionView();
+	R_Frustum(left, right, bottom, top, znear, zfar);
+	memcpy(proj, R_ProjectionMatrix(), 16 * sizeof(float));
+	R_PopProjectionMatrix(saved);
+}
+
 qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_view_t* view, mpic_t* pic, float* foot)
 {
 	qwlm_model_t* m = QWLM_Find(path);
-	float proj[16], saved[16], turn[16], mv[16], mvp[16], t[16], half_w, half_h, dist, zoom, centre;
+	const char* wear = view->pose ? view->pose->wear : NULL;
+	float proj[16], turn[16], mv[16], mvp[16], t[16], half_w, half_h, dist, zoom, centre;
 	float foot_clip[4], foot_pt[4];
 	float rim[4] = { view->light[0], view->light[1], view->light[2], bound(0, view->lit, 1) };
 	unsigned int previous;
 	int viewport[4], x, y, s;
 
-	if (!R_UseModernOpenGL() || !m || width <= 0 || height <= 0 || !GLM_CompileQWLModelProgram() || !QWLM_Upload()) {
+	if (!R_UseModernOpenGL() || !m || QWLM_State(m) != QWLM_READY || width <= 0 || height <= 0 || !GLM_CompileQWLModelProgram() || !QWLM_Upload()) {
 		return false;
 	}
-	for (s = 0; s < m->num_surfaces; ++s) {
-		if (!R_TextureReferenceIsValid(m->surfaces[s].tex)) {
-			m->surfaces[s].tex = QWLM_Texture(m, &m->surfaces[s], "");
-			m->surfaces[s].norm = QWLM_Texture(m, &m->surfaces[s], "_norm");
-			m->surfaces[s].spec = QWLM_Texture(m, &m->surfaces[s], "_spec");
+	{
+		// not until every map of what it wears is in: no grey model, no look popping on
+		qbool ready = true;
+		for (s = 0; s < m->num_surfaces; ++s) {
+			if (!QWLM_SurfaceMaps(m, &m->surfaces[s], true) && QWLM_Worn(m->surfaces[s].name, wear)) ready = false;
+		}
+		if (!ready) {
+			return false;
 		}
 	}
 
@@ -480,11 +826,7 @@ qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_
 	half_h = max((m->maxs[2] - m->mins[2]) / 2, m->radius * height / (float)width) * 1.08f;
 	half_w = half_h * width / (float)height;
 	dist = 4 * max(half_h, m->radius);
-	R_PushProjectionMatrix(saved);
-	R_IdentityProjectionView();
-	R_Frustum(-half_w / zoom / 4, half_w / zoom / 4, -half_h / zoom / 4, half_h / zoom / 4, dist / 4, dist * 4);
-	memcpy(proj, R_ProjectionMatrix(), sizeof(proj));
-	R_PopProjectionMatrix(saved);
+	QWLM_Frustum(proj, -half_w / zoom / 4, half_w / zoom / 4, -half_h / zoom / 4, half_h / zoom / 4, dist / 4, dist * 4);
 
 	// turn = pitch * (quake z-up -> gl y-up) * yaw; mv = back off * turn * centre the model
 	QWLM_Rotation(turn, view->pitch, 0);
@@ -497,6 +839,20 @@ qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_
 	QWLM_Translation(t, 0, 0, -centre);
 	QWLM_Mul(mv, t, mv);
 	QWLM_Mul(proj, mv, mvp);
+	if (view->mirror) {
+		// the reflection: the same camera, the window moved down to start where the
+		// foot lands (so the picture continues the model's own), the model mirrored
+		// through the floor at its foot (z -> 2 mins - z)
+		float fn = half_h / zoom / 4, ftop;
+		foot_pt[0] = foot_pt[1] = 0; foot_pt[2] = m->mins[2]; foot_pt[3] = 1;
+		R_MultiplyVector(mvp, foot_pt, foot_clip);
+		ftop = foot_clip[3] > 0 ? foot_clip[1] / foot_clip[3] : -1;   // the foot, -1..1 down the picture
+		QWLM_Frustum(proj, -half_w / zoom / 4, half_w / zoom / 4, (ftop - 2) * fn, ftop * fn, dist / 4, dist * 4);
+		R_SetIdentityMatrix(t);
+		t[10] = -1; t[14] = 2 * m->mins[2];
+		QWLM_Mul(mv, t, mv);
+		QWLM_Mul(proj, mv, mvp);
+	}
 
 	// samplers set each draw: a recompile (vid_restart, r_program changes) resets them
 	R_ProgramUse(r_program_qwl_model);
@@ -518,12 +874,24 @@ qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_
 		if (nb > 0) R_ProgramUniformMatrix4fv(r_program_uniform_qwl_model_bones, bones);
 	}
 	for (s = 0; s < m->num_surfaces; ++s) {
-		const qwlm_surface_t* surf = &m->surfaces[s];
-		qbool norm = R_TextureReferenceIsValid(surf->norm), spec = R_TextureReferenceIsValid(surf->spec);
-		renderer.TextureUnitBind(0, surf->tex);
-		renderer.TextureUnitBind(1, norm ? surf->norm : surf->tex);
-		renderer.TextureUnitBind(2, spec ? surf->spec : surf->tex);
-		R_ProgramUniform1i(r_program_uniform_qwl_model_maps, (norm ? 1 : 0) | (spec ? 2 : 0));
+		qwlm_surface_t* surf = &m->surfaces[s];
+		texture_ref colour = QWLM_TextureRef(surf->tex), normal = QWLM_TextureRef(surf->norm), shine = QWLM_TextureRef(surf->spec), look;
+		qbool norm = R_TextureReferenceIsValid(normal), spec = R_TextureReferenceIsValid(shine);
+		const char* skin = view->pose && view->pose->skin ? view->pose->skin : "";
+		if (!QWLM_Worn(surf->name, wear)) continue;
+		if (strcmp(surf->skin, skin)) {
+			// a new look asked for: its colour once (a surface without one keeps its own)
+			strlcpy(surf->skin, skin, sizeof(surf->skin));
+			surf->skin_tex = *skin ? QWLM_Texture(m, surf, skin, false, true) : -1;
+		}
+		else if (surf->skin_tex >= 0) {
+			QWLM_TextureAsk(&qwlm_tex[surf->skin_tex], true);   // still on its way (or not yet queued)
+		}
+		look = QWLM_TextureRef(surf->skin_tex);   // its own colour until the skin's is in
+		renderer.TextureUnitBind(0, R_TextureReferenceIsValid(look) ? look : colour);
+		renderer.TextureUnitBind(1, norm ? normal : colour);
+		renderer.TextureUnitBind(2, spec ? shine : colour);
+		R_ProgramUniform1i(r_program_uniform_qwl_model_maps, (norm ? 1 : 0) | (spec ? 2 : 0) | (m->num_bones ? 4 : 0));   // 4: a character, lit as a figure
 		GL_DrawElementsBaseVertex(GL_TRIANGLES, surf->idx_count, GL_UNSIGNED_INT, (GLvoid*)(sizeof(unsigned int) * surf->idx_first), surf->vert_base);
 	}
 
@@ -545,12 +913,28 @@ qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_
 	foot_pt[3] = 1;
 	R_MultiplyVector(mvp, foot_pt, foot_clip);
 	if (foot) {
-		*foot = foot_clip[3] > 0 ? (1 - foot_clip[1] / foot_clip[3]) / 2 : 1;
+		*foot = view->mirror ? 0 : foot_clip[3] > 0 ? (1 - foot_clip[1] / foot_clip[3]) / 2 : 1;   // a reflection starts at it
 	}
 	return true;
 }
 
 #else // classic renderer only: there's no 3D picture, the caller draws its fallback
+
+void QWL_Model3D_Prefetch(const char* path)
+{
+}
+
+void QWL_Model3D_Pump(void)
+{
+}
+
+void QWL_Model3D_Start(void)
+{
+}
+
+void QWL_Model3D_TextureIn(const char* file, texture_ref tex)
+{
+}
 
 qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_view_t* view, mpic_t* pic, float* foot)
 {

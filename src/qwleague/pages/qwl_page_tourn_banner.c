@@ -76,7 +76,7 @@ float Draw_TourLockup(float x, float y, float w, const char *name, qbool center,
 
 float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, float e, qbool big)
 {
-	float h = WP(560), top = y - WP(26), cx = x0 + w / 2, ly, t = (float)min(curtime - tour_t0, (double)PageClock() + 1);
+	float h = WP(560), top = y - WP(26), cx = x0 + w / 2, ly, t = (float)min(UI_Now() - tour_t0, (double)PageClock() + 1);
 	qbool live = !strcmp(T->status, "active"), signup = !strcmp(T->status, "signup");
 	color_t hue = TourHue(T->slug, 255);
 	float old = PushAlpha(e);
@@ -92,7 +92,7 @@ float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, fl
 		k.track = 0.6f; sub.track = 0.35f;
 		UI_TextBox(Rect(x0, ly, w, 0), k, HA_CENTER, VA_TOP, live ? "LIVE NOW  -  QWLEAGUE PRESENTS" : signup ? "SIGNUP OPEN  -  QWLEAGUE PRESENTS" : "QWLEAGUE PRESENTS");
 		ly += WP(40);
-		ly = Draw_TourLockup(x0, ly, w, T->name, true, (float)min(curtime - tour_t0, (double)PageClock() + 1), WP(84), T->slug) + WP(28);
+		ly = Draw_TourLockup(x0, ly, w, T->name, true, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(84), T->slug) + WP(28);
 		UI_TextBox(Rect(x0, ly, w, 0), sub, HA_CENTER, VA_TOP,
 		           va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(T->mode), TourRegionName(T->region), T->team_count, max(1, T->bestof_group), max(1, T->bestof_playoff)));
 		ly += WP(30);

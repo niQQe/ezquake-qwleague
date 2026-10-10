@@ -58,7 +58,7 @@ const qwl_item_t *Customization_Preview(void)
 
 void Customization_Enter(void)
 {
-	cu_t0 = curtime;
+	cu_t0 = UI_Now();
 	cu_sel = -1;
 	QWL_API_ActionClear();
 }
@@ -199,7 +199,7 @@ void Draw_CustomizationBar(void)
 qbool Customization_Click(int id)
 {
 	if (id >= HIT_CUKIND0 && id <= HIT_CUKIND2) {
-		if (cu_kind != id - HIT_CUKIND0) { cu_kind = id - HIT_CUKIND0; cu_sel = -1; cu_t0 = curtime; QWL_API_ActionClear(); }
+		if (cu_kind != id - HIT_CUKIND0) { cu_kind = id - HIT_CUKIND0; cu_sel = -1; cu_t0 = UI_Now(); QWL_API_ActionClear(); }
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id >= HIT_CUTILE0 && id <= HIT_CUTILE_LAST) {

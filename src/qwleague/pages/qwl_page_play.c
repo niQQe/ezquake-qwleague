@@ -12,11 +12,14 @@ name, tier and how your season stands. The queue's state along the foot.
 
 #include "qwl_menu.h"
 
+#define PL_HELMETS 2       // the hero's helmets (helmets[])
+
 enum {
 	HIT_TILE0 = QWL_HITS_PLAY, HIT_TILE4 = HIT_TILE0 + 4,   // the modes, across the top
 	HIT_CARD0, HIT_CARD2 = HIT_CARD0 + 2,                // the picked mode's queues: ranked solo, premade, unranked
 	HIT_PRIMARY,                                         // cancel / ready
-	HIT_MAPS, HIT_SERVER
+	HIT_MAPS, HIT_SERVER,
+	HIT_HELMET0, HIT_HELMET_LAST = HIT_HELMET0 + PL_HELMETS - 1   // the hero's helmets
 };
 
 #define PL_BASES      5          // modes across the top: the solo ones (qwl_mock_modes 0..4)
@@ -112,6 +115,13 @@ static color_t ModeColor(int base, int a)
 {
 	static const unsigned hex[PL_BASES] = { QWL_HEX_ACCENT, PL_HEX_AIM, PL_HEX_2ON2, PL_HEX_4ON4, PL_HEX_4ON4X };
 	return QWL_RGB(hex[bound(0, base, PL_BASES - 1)], a);
+}
+
+// The picked mode's colour: the room's coloured facets take it (the shell's
+// Draw_PlayGround).
+color_t Play_Accent(void)
+{
+	return ModeColor(BaseOf(mode_sel), 255);
 }
 
 // Element i of the page arriving: 0..1.
@@ -238,25 +248,88 @@ static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const cha
 	UI_TextBox(Rect(r.x, r.y + UI_CapHeight(v) + WP(10), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// Where Overwatch stands your hero: the soldier, live in 3D, rigged (his
-// .rig) and alive — breathing, now and then looking round — standing on the
-// floor above the queue bar in the mode's light (progs/characters, made by
+// Where Overwatch stands your hero: the warrior, live in 3D, rigged (his
+// .rig, his helmet a part of it on the head bone) and alive — breathing, now
+// and then looking round, his eyes on the pointer — standing on the floor
+// above the queue bar in the mode's light (progs/characters, made by
 // tools/qwl_model3d.py). False when he can't be drawn: the card stands there.
-#define PL_HERO_MODEL "progs/characters/soldier.md3"
+#define PL_HERO_MODEL "progs/characters/warrior.md3"
+#define PL_HERO_ARMS  14.0f    // degrees his arms come down from the A-pose he was made in
 #define PL_HERO_H     WP(560)   // his box: he stands about this tall
-static qbool Draw_StageHero(float cx, float e)
+
+// His helmets: parts of his model (part-helmet-<name>, placed on his head in
+// Blender), each also on its own for its card here
+// (warrior_part-helmet-<name>.md3).
+static const struct { const char *part, *preview, *label; } helmets[PL_HELMETS] = {
+	{ "helmet-combat", "progs/characters/warrior_part-helmet-combat.md3", "COMBAT" },
+	{ "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
+};
+static int helmet;           // the one he wears
+static qwl_gaze_t hero_look;  // his eyes on the pointer
+
+// The helmets on cards beside him, each turning slowly, live: click one to
+// wear it. The worn one's card is lit and edged in the mode's colour.
+static void Draw_HelmetPick(float x, float y, int base, float e)
+{
+	qwl_text_t t = TLabel(WP(11), COL_FG_DIM), tl = TLabel(WP(10), COL_FG_DIM);
+	float old = PushAlpha(e), sz = WP(96), gap = WP(12);
+	int i;
+	t.track = 0.3f; tl.track = 0.25f;
+	UI_TextAt(x, y, t, "HELMET");
+	y += UI_CapHeight(t) + WP(12);
+	for (i = 0; i < PL_HELMETS; i++) {
+		qwl_rect_t r = Rect(x, y + i * (sz + gap), sz, sz);
+		float k = UI_HoverK(HIT_HELMET0 + i), on = i == helmet ? 1.0f : 0.0f;
+		UI_Region(HIT_HELMET0 + i, r);
+		UI_GrowBegin(HIT_HELMET0 + i, r);
+		UI_Card(r, QWL_RGB(PL_HEX_PLATE, (int)(200 + 40 * max(k, on))));
+		UI_Model(r.x + r.w / 2, r.y + r.h - WP(26), r.h - WP(36), helmets[i].preview, (float)curtime * 25 + i * 90, 8, 1.45f,
+		         ModeColor(base, 255), 0.55f + 0.45f * max(k, on), NULL, 1);
+		tl.color = on > 0 ? COL_WHITE : COL_FG_DIM;
+		UI_TextBox(Rect(r.x, r.y + r.h - WP(18), r.w, 0), tl, HA_CENTER, VA_TOP, helmets[i].label);
+		if (on > 0) UI_Fill(Rect(r.x, r.y, WP(3), r.h), ModeColor(base, 255));   // worn: the mode's colour down its side
+		UI_GrowEnd();
+	}
+	PopAlpha(old);
+}
+
+// The floor the hero stands on: polished black from `horizon` down, the room's
+// facets stopping at it, a soft line of light where it meets them, a sheen
+// near it and seams running to the middle for depth.
+static void Draw_Floor(float cx, float horizon, float e)
+{
+	float old = PushAlpha(e), y = horizon, h = CH - horizon;
+	int i;
+	UI_Fill(Rect(0, y + WP(18), CW, h), COL_BG);
+	UI_PicTint(Rect(0, y - WP(10), CW, WP(28)), "ramp", COL_BG, 1.0f);   // the facets dimming into it
+	for (i = -8; i <= 8; i++) {   // seams to the middle, faint
+		UI_Line(cx + i * WP(90), y + WP(18), cx + i * WP(260), CH, 1, QWL_RGB(QWL_HEX_FG, 9));
+	}
+	UI_BlendAdd();
+	UI_PicTint(Rect(cx - CW * 0.45f, y + WP(4), CW * 0.9f, WP(70)), "glow-white", COL_WHITE, 0.09f);   // the sheen
+	UI_PicTint(Rect(0, y + WP(16), CW, WP(4)), "line-fade", COL_WHITE, 0.22f);                     // the line where it meets the wall
+	UI_BlendNormal();
+	PopAlpha(old);
+}
+
+static qbool Draw_StageHero(float cx, float e, float dt)
 {
 	int base = BaseOf(mode_sel);
 	qwl_model_pose_t idle;
 	float foot = PAGE_BOTTOM - WP(108) + WP(14) * (1 - e);
 	qbool drawn;
 
+	Draw_Floor(cx, foot - WP(80), e);
 	UI_BlendAdd();
 	UI_PicTint(RCentered(Rect(cx, foot - PL_HERO_H * 0.45f, 0, 0), PL_HERO_H * 1.3f, PL_HERO_H * 1.2f), "glow-white", ModeColor(base, 255), 0.14f * e);
 	UI_PicTint(RCentered(Rect(cx, foot, 0, 0), PL_HERO_H * 0.7f, WP(60)), "glow-white", ModeColor(base, 255), 0.35f * e);
 	UI_BlendNormal();
-	UI_CharacterIdle(curtime, 1, &idle);   // breathing, now and then a look round
+	UI_CharacterLookAt(&hero_look, cx, foot - PL_HERO_H * 0.82f, PL_HERO_H * 0.9f, dt);
+	UI_CharacterIdle(curtime, 1, PL_HERO_ARMS, &hero_look, &idle);   // breathing, looking round, following the pointer
+	idle.wear = helmets[helmet].part;
+	UI_ModelReflect(0.45f);   // standing on the polished floor
 	drawn = UI_Model(cx, foot, PL_HERO_H, PL_HERO_MODEL, 0, 4, 1, ModeColor(base, 255), 1, &idle, e);
+	if (drawn) Draw_HelmetPick(cx + PL_HERO_H * 0.3f, foot - PL_HERO_H * 0.62f, base, e);
 	return drawn;
 }
 
@@ -340,7 +413,6 @@ static void Draw_Play(float dt)
 	float tw = (x1 - x0 - (PL_BASES - 1) * gap) / PL_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
 	int i;
 
-	(void)dt;
 	if (login_pass.text[0]) {
 		// never keep a password around once we're in
 		memset(login_pass.text, 0, sizeof(login_pass.text));
@@ -352,7 +424,7 @@ static void Draw_Play(float dt)
 		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
 		PopAlpha(old);
 	}
-	if (!Draw_StageHero(CW / 2, In(0.35f, 0.6f))) Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
+	if (!Draw_StageHero(CW / 2, In(0.35f, 0.6f), dt)) Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
 	Draw_Left(x0, top, In(0.2f, 0.45f));
 	Draw_Group(x1, top, In(0.28f, 0.45f));
 	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
@@ -380,6 +452,9 @@ static qbool Play_Click(int id)
 	}
 	else if (id == HIT_PRIMARY) Queue_Primary();
 	else if (id == HIT_MAPS || id == HIT_SERVER) { /* one server, the season's maps: nothing to pick yet */ }
+	else if (id >= HIT_HELMET0 && id <= HIT_HELMET_LAST) {
+		if (helmet != id - HIT_HELMET0) { helmet = id - HIT_HELMET0; UI_Sound(QWL_SND_TICK); }
+	}
 	else return false;
 	return true;
 }
@@ -420,12 +495,23 @@ static qbool Play_Command(const char *name)
 	return true;
 }
 
+// Ahead of the first visit: him and his helmets read and their textures
+// loading, so the page arrives with him on it, not a stall.
+static void Play_Prefetch(void)
+{
+	int i;
+	UI_PreloadModel(PL_HERO_MODEL);
+	for (i = 0; i < PL_HELMETS; i++) UI_PreloadModel(helmets[i].preview);
+}
+
 static void Play_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mode_sel);
 	PERSIST(p, unranked);
 	PERSIST(p, qstate);
 	PERSIST(p, qstamp);
+	PERSIST(p, helmet);
 }
 
-const qwl_page_t page_play = { .draw = Draw_Play, .click = Play_Click, .key = Play_Key, .command = Play_Command, .persist = Play_Persist };
+const qwl_page_t page_play = { .draw = Draw_Play, .click = Play_Click, .key = Play_Key, .command = Play_Command, .prefetch = Play_Prefetch,
+                               .persist = Play_Persist };

@@ -58,7 +58,7 @@ void Page_Go(qwl_tab_t t)
 		return;
 	}
 	tab = t;
-	page_t0 = curtime;
+	page_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 	UI_Sound(QWL_SND_WHOOSH);
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
@@ -68,7 +68,7 @@ static float PageTime(void)
 {
 	if (qwl_page_time.value >= 0) return qwl_page_time.value;
 	if (qwl_autoshot.integer) return 10;   // screenshots: settled pages, whatever the frame rate
-	return (float)(curtime - page_t0);
+	return (float)(UI_Now() - page_t0);
 }
 
 float PageClock(void) { return PageTime() - PG_IN_AT; }
@@ -225,7 +225,8 @@ static void Hover_Tick(void)
 	int h = UI_Hover();
 	if (h == last) return;
 	last = h;
-	if (h == HIT_NONE || qwl_ui.hover_backdrop || curtime - at < 0.045 || curtime - page_t0 < 0.25) return;
+	if (h == HIT_NONE || qwl_ui.hover_backdrop || UI_Now() - page_t0 < 0.25) return;
+	if (curtime - at < 0.045) return;
 	at = curtime;
 	UI_Sound(QWL_SND_HOVER);
 }
@@ -456,6 +457,7 @@ static void Persist_All(qwl_persist_t *p)
 	int i;
 	PERSIST(p, tab);
 	PERSIST(p, page_t0);
+	PERSIST(p, qwl_ui.now);   // every entrance clock is on it
 	PERSIST(p, font_tried);
 	Signin_Persist(p);
 	for (i = 0; i < TAB_COUNT; i++) if (Page(i)->persist) Page(i)->persist(p);

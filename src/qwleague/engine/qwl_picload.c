@@ -1,115 +1,286 @@
 /*
-QWLeague UI pictures decoded off the main thread — see qwl_picload.h.
+QWLeague pictures and model textures loaded off the main thread — see
+qwl_picload.h.
 
-The screens' big art (hero layers, posters, banners, covers, map thumbnails)
-used to be read and decoded the first time it was drawn, on the main thread:
-a page opening for the first time stalled for the frames that took. Now
-qwl_ui.c asks for it here; one worker decodes the PNGs (R_DecodeUIPic: an OS
-file, no search paths) and the UI uploads a few finished ones per frame, so
-nothing waits on a disk or a decoder.
+The screens' art and the 3D models' textures used to be read, decoded and
+uploaded the first time they were drawn, on the main thread: a page opening
+for the first time stalled for as long as that took (the play page's
+character, some 700 ms; a 4K animated cover, 120 ms of upload alone). Now
+two workers decode the PNGs (R_DecodeUIPic / R_DecodeImageFile: OS files, no
+search paths), what's wanted on screen ahead of what's only prefetched, and
+the main thread streams each into its texture a band of rows at a time within
+a per-frame budget (R_StreamTextureBegin / End), so no frame waits on a disk,
+a decoder or a whole upload.
 */
 
 #include "quakedef.h"
 #include "r_texture.h"
+#include "r_renderer.h"
 #include "qwl_picload.h"
+#include "qwl_model3d.h"
 
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 
-#define PL_QUEUE 512
+#define PL_QUEUE    512
+#define PL_WORKERS  2
+#define PL_BACKLOG  ((size_t)384 << 20)   // decoded bytes waiting for the GPU at most: past it the workers wait
+#define PL_BAND     (1 << 20)             // pixels handed to the driver at a time (4 MB, about a millisecond)
 
-typedef struct { char name[64]; byte *data; int w, h; qbool alpha; } pl_done_t;
+typedef struct { qwl_pic_kind_t kind; int mode; char name[MAX_QPATH]; } pl_item_t;
+typedef struct { pl_item_t item; byte *data; int w, h; qbool alpha; } pl_decoded_t;
+typedef struct { char name[MAX_QPATH]; mpic_t pic; int restart; } pl_done_t;
 
-static SDL_mutex *mx;
-static SDL_cond  *cv;
-static char       queue[PL_QUEUE][64];      // waiting, oldest first
-static int        q_head, q_count;
-static char       busy_name[64];            // being decoded now
-static pl_done_t  done[PL_QUEUE];
-static int        d_head, d_count;
-static qbool      started;
+// shared with the workers, under mx
+static SDL_mutex   *mx;
+static SDL_cond    *cv;                        // work queued, or room in the backlog
+static pl_item_t    soon[PL_QUEUE], later[PL_QUEUE];   // waiting: wanted now, prefetched
+static int          n_soon, n_later;
+static pl_item_t    busy[PL_WORKERS];          // being decoded (name "" when idle)
+static pl_decoded_t decoded[PL_QUEUE];         // waiting for the GPU, oldest first
+static int          d_head, d_count;
+static size_t       d_bytes;
+static qbool        started;
 
-static qbool Known(const char *name)
+// the main thread's
+static struct { pl_decoded_t pic; texture_ref tex; int y, restart; qbool on; } up;   // being uploaded
+static pl_done_t    done[PL_QUEUE];            // UI pictures in, for QWL_PicLoad_Take
+static int          f_head, f_count;
+
+extern int vid_restart_count;
+
+static qbool Same(const pl_item_t *a, qwl_pic_kind_t kind, const char *name)
+{
+	return a->kind == kind && !strcmp(a->name, name);
+}
+
+static int Find(const pl_item_t *list, int n, qwl_pic_kind_t kind, const char *name)
 {
 	int i;
-	if (!strcmp(busy_name, name)) return true;
-	for (i = 0; i < q_count; i++) if (!strcmp(queue[(q_head + i) % PL_QUEUE], name)) return true;
-	for (i = 0; i < d_count; i++) if (!strcmp(done[(d_head + i) % PL_QUEUE].name, name)) return true;
+	for (i = 0; i < n; i++) if (Same(&list[i], kind, name)) return i;
+	return -1;
+}
+
+// On its way (under mx): queued, decoding, decoded, uploading or in and not
+// yet taken (unless a vid_restart dropped it since).
+static qbool Known(qwl_pic_kind_t kind, const char *name)
+{
+	int i;
+	if (Find(soon, n_soon, kind, name) >= 0 || Find(later, n_later, kind, name) >= 0) return true;
+	if (Find(busy, PL_WORKERS, kind, name) >= 0) return true;
+	for (i = 0; i < d_count; i++) if (Same(&decoded[(d_head + i) % PL_QUEUE].item, kind, name)) return true;
+	if (up.on && Same(&up.pic.item, kind, name)) return true;
+	for (i = 0; i < f_count; i++) {
+		const pl_done_t *d = &done[(f_head + i) % PL_QUEUE];
+		if (kind == QWL_PIC_UI && d->restart == vid_restart_count && !strcmp(d->name, name)) return true;
+	}
 	return false;
 }
 
-static int Worker(void *unused)
+static int Worker(void *arg)
 {
-	(void)unused;
+	pl_item_t *mine = arg;
 	SDL_LockMutex(mx);
 	for (;;) {
-		char name[64];
 		byte *data;
 		int w = 0, h = 0;
 		qbool alpha = false;
-		while (!q_count) SDL_CondWait(cv, mx);
-		strlcpy(name, queue[q_head], sizeof(name));
-		q_head = (q_head + 1) % PL_QUEUE;
-		q_count--;
-		strlcpy(busy_name, name, sizeof(busy_name));
+		while ((!n_soon && !n_later) || d_bytes > PL_BACKLOG || d_count >= PL_QUEUE) SDL_CondWait(cv, mx);
+		if (n_soon) { *mine = soon[0]; memmove(soon, soon + 1, --n_soon * sizeof(soon[0])); }
+		else        { *mine = later[0]; memmove(later, later + 1, --n_later * sizeof(later[0])); }
 		SDL_UnlockMutex(mx);
 
-		data = R_DecodeUIPic(name, &w, &h, &alpha);
+		data = mine->kind == QWL_PIC_UI ? R_DecodeUIPic(mine->name, &w, &h, &alpha) : R_DecodeImageFile(mine->name, &w, &h, &alpha);
 
 		SDL_LockMutex(mx);
-		busy_name[0] = '\0';
-		if (d_count < PL_QUEUE) {
-			pl_done_t *d = &done[(d_head + d_count) % PL_QUEUE];
-			strlcpy(d->name, name, sizeof(d->name));
+		while (d_count >= PL_QUEUE) SDL_CondWait(cv, mx);   // the other worker filled it meanwhile
+		{
+			pl_decoded_t *d = &decoded[(d_head + d_count++) % PL_QUEUE];
+			d->item = *mine;
 			d->data = data; d->w = w; d->h = h; d->alpha = alpha;
-			d_count++;
+			if (data) d_bytes += (size_t)w * h * 4;
 		}
-		else if (data) Q_free(data);
+		mine->name[0] = '\0';
 	}
 	return 0;
 }
 
-void QWL_PicLoad_Request(const char *name)
+void QWL_PicLoad_Start(void)
 {
-	if (!started) {
-		SDL_Thread *t;
-		mx = SDL_CreateMutex();
-		cv = SDL_CreateCond();
-		started = true;
-		if ((t = SDL_CreateThread(Worker, "QWLeague pictures", NULL)) != NULL) SDL_DetachThread(t);
+	int i;
+	if (started) return;
+	mx = SDL_CreateMutex();
+	cv = SDL_CreateCond();
+	started = true;
+	for (i = 0; i < PL_WORKERS; i++) {
+		SDL_Thread *t = SDL_CreateThread(Worker, "QWLeague pictures", &busy[i]);
+		if (t) SDL_DetachThread(t);
+		else Com_Printf("qwl pictures: no worker thread (%s)\n", SDL_GetError());
 	}
-	SDL_LockMutex(mx);
-	if (q_count < PL_QUEUE && !Known(name)) {
-		strlcpy(queue[(q_head + q_count) % PL_QUEUE], name, sizeof(queue[0]));
-		q_count++;
-		SDL_CondSignal(cv);
-	}
-	SDL_UnlockMutex(mx);
 }
 
-qbool QWL_PicLoad_Take(char *name, size_t n, byte **data, int *w, int *h, qbool *alpha)
+static qbool Enqueue(qwl_pic_kind_t kind, const char *name, int mode, qbool now)
 {
-	qbool got = false;
-	if (!started) return false;
+	pl_item_t *list = now ? soon : later;
+	int *n = now ? &n_soon : &n_later, i;
+	qbool queued = true;
+	QWL_PicLoad_Start();
 	SDL_LockMutex(mx);
-	if (d_count) {
-		pl_done_t *d = &done[d_head];
-		strlcpy(name, d->name, n);
-		*data = d->data; *w = d->w; *h = d->h; *alpha = d->alpha;
-		d_head = (d_head + 1) % PL_QUEUE;
-		d_count--;
-		got = true;
+	if (now && (i = Find(later, n_later, kind, name)) >= 0) {
+		// prefetched, still waiting: wanted now, so to the front
+		memmove(later + i, later + i + 1, (--n_later - i) * sizeof(later[0]));
 	}
+	else if (Known(kind, name)) {
+		SDL_UnlockMutex(mx);
+		return true;
+	}
+	if (*n < PL_QUEUE) {
+		list[*n].kind = kind;
+		list[*n].mode = mode;
+		strlcpy(list[*n].name, name, sizeof(list[*n].name));
+		(*n)++;
+		SDL_CondSignal(cv);
+	}
+	else queued = false;
 	SDL_UnlockMutex(mx);
-	return got;
+	return queued;
+}
+
+qbool QWL_PicLoad_Request(qwl_pic_kind_t kind, const char *name, int mode)  { return Enqueue(kind, name, mode, true); }
+qbool QWL_PicLoad_Prefetch(qwl_pic_kind_t kind, const char *name, int mode) { return Enqueue(kind, name, mode, false); }
+
+// A picture in (pic->texnum invalid: it couldn't be read): a model texture
+// goes home, a UI picture waits to be taken (Upload_Next keeps room for it).
+static void Deliver(const pl_item_t *item, const mpic_t *pic)
+{
+	if (item->kind == QWL_PIC_FILE) {
+		QWL_Model3D_TextureIn(item->name, pic->texnum);
+	}
+	else {
+		pl_done_t *d = &done[(f_head + f_count++) % PL_QUEUE];
+		strlcpy(d->name, item->name, sizeof(d->name));
+		d->pic = *pic;
+		d->restart = vid_restart_count;
+	}
+}
+
+// Done with what was uploading: its pixels freed, nothing on the way.
+static void Upload_Clear(void)
+{
+	Q_free(up.pic.data);
+	memset(&up, 0, sizeof(up));
+}
+
+// up.tex: storage for what's uploading, to stream into; false when it can't
+// be streamed (R_StreamTextureBegin).
+static qbool Upload_Storage(void)
+{
+	const pl_decoded_t *p = &up.pic;
+	up.restart = vid_restart_count;
+	up.y = 0;
+	up.tex = p->item.kind == QWL_PIC_UI ? R_StreamUIPicBegin(p->item.name, p->w, p->h, p->alpha)
+	                                    : R_StreamTextureBegin(p->item.name, p->w, p->h, p->item.mode);
+	return R_TextureReferenceIsValid(up.tex);
+}
+
+// The next decoded picture: storage to stream it into, a band a frame; if it
+// can't be streamed, uploaded whole now; if it couldn't be read, delivered as
+// such. False when there's nothing to start (or no room for its result).
+static qbool Upload_Next(void)
+{
+	const pl_decoded_t *p = &up.pic;
+	mpic_t pic;
+
+	if (f_count >= PL_QUEUE) return false;   // the UI hasn't taken what's in: room first
+	SDL_LockMutex(mx);
+	if (!d_count) {
+		SDL_UnlockMutex(mx);
+		return false;
+	}
+	up.pic = decoded[d_head];
+	d_head = (d_head + 1) % PL_QUEUE;
+	d_count--;
+	if (up.pic.data) d_bytes -= (size_t)up.pic.w * up.pic.h * 4;
+	SDL_CondBroadcast(cv);   // room for the workers
+	SDL_UnlockMutex(mx);
+
+	if (p->data && Upload_Storage()) {
+		up.on = true;
+		return true;
+	}
+	memset(&pic, 0, sizeof(pic));
+	if (p->data && p->item.kind == QWL_PIC_UI) {
+		const mpic_t *whole = R_UploadUIPicPixels(p->item.name, p->data, p->w, p->h, p->alpha);
+		if (whole) pic = *whole;
+	}
+	else if (p->data) {
+		pic.texnum = R_LoadTexturePixels(p->data, p->item.name, p->w, p->h, p->item.mode);
+	}
+	Deliver(&p->item, &pic);
+	Upload_Clear();
+	return true;
+}
+
+// A band of rows; the last finishes the texture and delivers it.
+static void Upload_Band(void)
+{
+	const pl_decoded_t *p = &up.pic;
+	int n;
+	mpic_t pic;
+
+	if (up.restart != vid_restart_count && !Upload_Storage()) {   // a vid_restart dropped it: over again
+		memset(&pic, 0, sizeof(pic));
+		Deliver(&p->item, &pic);
+		Upload_Clear();
+		return;
+	}
+	n = min(max(1, PL_BAND / p->w), p->h - up.y);
+	renderer.TextureReplaceSubImageRGBA(up.tex, 0, up.y, p->w, n, p->data + (size_t)up.y * p->w * 4);
+	if ((up.y += n) < p->h) return;
+
+	if (p->item.kind == QWL_PIC_UI) R_StreamUIPicEnd(up.tex);
+	else R_StreamTextureEnd(up.tex, p->item.mode);
+	memset(&pic, 0, sizeof(pic));
+	pic.texnum = up.tex;
+	pic.width = p->w;
+	pic.height = p->h;
+	pic.sh = pic.th = 1;
+	Deliver(&p->item, &pic);
+	Upload_Clear();
+}
+
+void QWL_PicLoad_Pump(double budget)
+{
+	double until = Sys_DoubleTime() + budget;
+	if (!started) return;
+	do {
+		if (up.on) Upload_Band();
+		else if (!Upload_Next()) return;
+	} while (Sys_DoubleTime() < until);
+}
+
+qbool QWL_PicLoad_Take(char *name, size_t n, mpic_t *pic)
+{
+	while (f_count) {
+		pl_done_t *d = &done[f_head];
+		f_head = (f_head + 1) % PL_QUEUE;
+		f_count--;
+		if (d->restart != vid_restart_count) continue;   // a vid_restart dropped its texture: asked for again
+		strlcpy(name, d->name, n);
+		*pic = d->pic;
+		return true;
+	}
+	return false;
 }
 
 qbool QWL_PicLoad_Idle(void)
 {
 	qbool idle;
+	int i;
 	if (!started) return true;
 	SDL_LockMutex(mx);
-	idle = !q_count && !busy_name[0] && !d_count;
+	idle = !n_soon && !n_later && !d_count;
+	for (i = 0; i < PL_WORKERS; i++) if (busy[i].name[0]) idle = false;
 	SDL_UnlockMutex(mx);
-	return idle;
+	return idle && !up.on && !f_count;
 }

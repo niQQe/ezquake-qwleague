@@ -1,23 +1,31 @@
 /*
-QWLeague UI 3D models: a static .md3 drawn live into a picture the 2D layer
-draws (the trophy room's relics). The menu's draws are queued and flushed once
-a frame, so each model is rendered when asked, into an offscreen atlas, and
-its rect handed back as an mpic_t to queue like any picture. Models are read
-straight from their file (every frame), outside the engine's model cache: no map,
-no shared alias-model buffer, no world lighting needed. See qwl_model3d.c;
-the UI's entry point is UI_Model() (qwl_ui.c). Modern renderer only.
+QWLeague UI 3D models: an .md3 drawn live into a picture the 2D layer draws
+(PLAY's hero, the trophy room's relics). The menu's draws are queued and
+flushed once a frame, so each model is rendered when asked, into an offscreen
+atlas, and its rect handed back as an mpic_t to queue like any picture. Models
+are read straight from their file (all its frames) by a worker, outside the
+engine's model cache: no map, no shared alias-model buffer, no world lighting
+needed; their textures load in the background too (qwl_picload.c). See
+qwl_model3d.c; the UI's entry points are UI_Model() and UI_PreloadModel()
+(qwl_ui_draw.c). Modern renderer only.
+
+A character's swappable parts (helmets...) are surfaces of its model named
+part-<slot>-<item>, each drawn only while the pose wears it
+(qwl_model_pose_t.wear); every other surface is always drawn.
 
 A model can move two ways: by frames (the caller picks one; the two around
 it are blended on the GPU) or, a character, by its skeleton (<name>.rig):
 the caller turns its bones each frame and the GPU deforms the mesh, each
 vertex by its two strongest bones.
 
-A model is three files beside each other on the Quake filesystem, made from a
+A model is a few files beside each other on the Quake filesystem, made from a
 Meshy export by tools/qwl_model3d.py:
   progs/<dir>/<name>.md3        the mesh; its surface's shader names the texture
   progs/<dir>/<name>.png        colour (the look: paint, wear, the glows)
   progs/<dir>/<name>_norm.png   optional: object-space normals (rgb = xyz * 0.5 + 0.5)
   progs/<dir>/<name>_spec.png   optional: r = metal, g = roughness
+  progs/<dir>/<name><skin>.png  optional: another look for a surface, its colour only
+                                (the pose's skin, e.g. warrior_helmet_red.png)
   progs/<dir>/<name>.rig        optional: a character's skeleton and its
                                 vertices' weights (tools/blender/qwl_md3.py);
                                 the caller poses its bones (qwl_model_pose_t)
@@ -32,11 +40,14 @@ typedef struct {
 	float rot[3];
 } qwl_bone_pose_t;
 
-// How an animated model stands this frame.
+// How an animated model stands, and looks, this frame.
 typedef struct {
 	float frame;                    // its frames (if it has them): wraps round them, blending between
 	const qwl_bone_pose_t *bones;   // a rigged model's bones turned (the rest stay at rest)
 	int bone_count;
+	const char *skin;               // a look: each surface with a <texture><skin>.png ("_red") wears it, the rest their own; NULL: their own
+	const char *wear;               // its parts worn: of its surfaces named part-<slot>-<item>, only those whose <slot>-<item>
+	                                // ("helmet-viking") is listed here (comma separated) are drawn; NULL: none of them
 } qwl_model_pose_t;
 
 typedef struct {
@@ -45,6 +56,8 @@ typedef struct {
 	float light[3];     // the room's light colour (0..1), for a faint rim
 	float lit;          // 0..1: how lit (0 dims it right down)
 	const qwl_model_pose_t *pose;   // NULL: at rest, frame 0
+	qbool mirror;       // its reflection in a floor at its foot instead: the model mirrored through that floor, seen by
+	                    // the same camera, the picture the one just under the model's own from the foot down
 } qwl_model_view_t;
 
 // Draws the model at `path` (an .md3 on the Quake filesystem) into a picture
@@ -52,7 +65,23 @@ typedef struct {
 // and fills `pic` to draw it, valid for this frame. *foot: where the model's
 // foot lands, as a fraction of the picture from its top. False when it can't
 // be drawn (classic renderer, no framebuffers, no such file): draw something
-// else.
+// else. With view->mirror the picture is its reflection, its top at the foot.
 qbool QWL_Model3D_Draw(const char *path, int width, int height, const qwl_model_view_t *view, mpic_t *pic, float *foot);
+
+// Ahead of time (a page's prefetch): the model read by a worker and its
+// textures on their way (qwl_picload.c), so its first draw is instant. Until
+// they're in, QWL_Model3D_Draw draws nothing.
+void  QWL_Model3D_Prefetch(const char *path);
+
+// Once a frame: models read in the background joined in (their textures then
+// asked for, if prefetched).
+void  QWL_Model3D_Pump(void);
+
+// Its worker (QWL_Host_Init; else on the first model read).
+void  QWL_Model3D_Start(void);
+
+// qwl_picload.c: the texture file `file` (a model's .png) is in; tex is
+// invalid when it couldn't be read.
+void  QWL_Model3D_TextureIn(const char *file, texture_ref tex);
 
 #endif

@@ -84,12 +84,12 @@ float TourHeadIn(int i, float step, float dur)
 static void Tour_Open(const char *slug)
 {
 	tour_view_prev = tour_view;
-	tour_switch_t0 = curtime;
+	tour_switch_t0 = UI_Now();
 	strlcpy(tour_slug, slug, sizeof(tour_slug));
 	tour_view = 1;
 	tour_tab = 0;
 	tour_div = 0;
-	tour_t0 = tour_tab_t0 = curtime;
+	tour_t0 = tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
 	UI_Sound(QWL_SND_TICK);
 }
@@ -97,9 +97,9 @@ static void Tour_Open(const char *slug)
 static void Tour_Back(void)
 {
 	tour_view_prev = tour_view;
-	tour_switch_t0 = curtime;
+	tour_switch_t0 = UI_Now();
 	tour_view = 0;
-	tour_t0 = tour_tab_t0 = curtime;
+	tour_t0 = tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
 	UI_Sound(QWL_SND_TICK);
 }
@@ -108,7 +108,7 @@ static void Tour_Tab(int t)
 {
 	if (t == tour_tab) return;
 	tour_tab = t;
-	tour_tab_t0 = curtime;
+	tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
 	UI_Sound(QWL_SND_TICK);
 }
@@ -155,7 +155,7 @@ int TourName(const char *who)
 static void Draw_Tournaments(float dt)
 {
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, bottom;
-	float u = EaseInOutCubic(Clamp01((float)(curtime - tour_switch_t0) / 0.6f));
+	float u = EaseInOutCubic(Clamp01((float)(UI_Now() - tour_switch_t0) / 0.6f));
 	int dir = tour_view > tour_view_prev ? 1 : -1;
 	tour_name_n = 0;
 	UI_ScrollStep(&tour_scroll, dt);
@@ -167,7 +167,7 @@ static void Draw_Tournaments(float dt)
 		// fades and slides away
 		double t0 = tour_t0, tt0 = tour_tab_t0;
 		float old = PushAlpha(1 - u), ox = qwl_ui.ox;
-		tour_t0 = tour_tab_t0 = curtime - 10;
+		tour_t0 = tour_tab_t0 = UI_Now() - 10;
 		qwl_ui.inert = true;
 		qwl_ui.ox = ox - dir * WP(80) * u;
 		if (tour_view_prev) Draw_TourDetail(x0, BAR_H + WP(26), w, dt); else Draw_TourList(x0, SUBNAV_BOTTOM + WP(22), w, dt);
@@ -222,7 +222,7 @@ static void Tour_Enter(void)
 	tour_view = tour_view_prev = 0;
 	tour_tab = 0;
 	UI_ScrollReset(&tour_scroll);
-	tour_t0 = tour_tab_t0 = curtime;
+	tour_t0 = tour_tab_t0 = UI_Now();
 }
 
 // TOURNAMENTS in the nav while in one: back to the circuit.
@@ -237,7 +237,7 @@ static void Tour_SetFilter(int *v, int to)
 {
 	if (*v == to) return;
 	*v = to;
-	tour_tab_t0 = curtime;
+	tour_tab_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 }
 

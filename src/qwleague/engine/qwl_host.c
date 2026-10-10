@@ -8,6 +8,10 @@ See qwl_host.h.
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_host.h"
+#include "r_texture.h"
+#include "qwl_model3d.h"
+#include "qwl_picload.h"
+#include "qwl_stream.h"
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
 cvar_t qwl_font         = { "qwl_font", "qwleague" };
@@ -120,4 +124,10 @@ void QWL_Host_Init(void)
 		Cmd_AddCommand((char *)commands[i], Command_f);
 	}
 	QWL_API_Init(); // launcher env / saved session -> who am I
+	// the background workers (pictures, models, animation streams) now: one
+	// made mid-session, with the GPU driver's frames queued, held the driver
+	// up ~100 ms (a ladder's first animated cover)
+	QWL_PicLoad_Start();
+	QWL_Model3D_Start();
+	QWL_Stream_Start();
 }

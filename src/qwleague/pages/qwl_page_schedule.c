@@ -596,7 +596,7 @@ static void Sc_PickDay(int day)
 	sc_picked = true;
 	if (day == sc_day) return;
 	sc_day = day;
-	sc_t0 = curtime;
+	sc_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 }
 
@@ -687,7 +687,7 @@ static void Draw_Schedule(float dt)
 
 static void Schedule_Enter(void)
 {
-	sc_t0 = curtime;
+	sc_t0 = UI_Now();
 	UI_ScrollReset(&sc_scroll);
 }
 
@@ -773,7 +773,7 @@ static void Schedule_Kind(int i)
 	if (i == sc_kind) return;
 	sc_kind = i;
 	sc_picked = false;   // the strip goes back to the first day with any of this kind
-	sc_t0 = curtime;
+	sc_t0 = UI_Now();
 	UI_ScrollReset(&sc_scroll);
 	UI_Sound(QWL_SND_TICK);
 }

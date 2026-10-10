@@ -15,7 +15,7 @@ static void Stat_Mode(int m, const qwl_profile_t *P)
 	if (m < 0 || m > QWL_PROFILE_MODES || m == stat_mode) return;
 	if (m > 0 && !P->modes[m - 1].played) return;
 	stat_mode = m;
-	stat_t0 = curtime;
+	stat_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 }
 

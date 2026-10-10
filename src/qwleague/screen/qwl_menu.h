@@ -140,7 +140,7 @@ typedef struct {
 	qbool (*key)(int key, wchar unichar);       // a key, before the screen's own: true = used
 	qwl_scroll_t *scroll;                       // its scrolled view: wheel / arrows / page keys move it
 	void  (*hover)(int id);                     // a region under the pointer: fetch what it opens
-	void  (*prefetch)(void);                    // its nav item is under the pointer / sign-in: fetch its data
+	void  (*prefetch)(void);                    // its nav item is under the pointer / sign-in: fetch its data, warm its models
 	qbool (*command)(const char *name);         // a console command (Cmd_Argv has the args): true = handled
 	void  (*mouse)(const mouse_state_t *ms);    // raw pointer events (drags)
 	void  (*persist)(qwl_persist_t *p);         // what survives a live reload (PERSIST each)
@@ -346,6 +346,7 @@ typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
 // avatar: on black inside the frame, its head over the frame's top.
 void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id);
 void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
+color_t Play_Accent(void);   // PLAY's picked mode's colour (its room's facets take it)
 const char *FmtThousands(int n);
 int TierByElo(int elo);
 float Clamp01(float v);

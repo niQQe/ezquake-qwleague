@@ -129,6 +129,8 @@ typedef struct {
 	float mx, my;      // mouse in canvas units, -1 when unknown
 	qbool inert;       // drawing something on its way out: register no regions
 	int   px_w, px_h;  // the render size in pixels (the UI draws in real pixels)
+	double now;        // the UI's clock (UI_Now)
+	double real;       // ...and curtime when it last moved
 } qwl_ui_t;
 
 extern qwl_ui_t qwl_ui;
@@ -141,6 +143,13 @@ void  UI_FinishFrame(void);   // after drawing: hand the engine its 2D projectio
 void  UI_SetMouse(float vid_x, float vid_y); // window pixels -> canvas
 int   UI_Hover(void);
 float UI_Ease(float cur, float target, float dt, float speed);
+// The UI's clock, in seconds: real time, except that a frame that stalled
+// (a driver, the OS, a disk) counts as UI_STALL at most. Time every entrance
+// on it (a page's, a tab's: t0 = UI_Now(), then UI_Now() - t0), never on
+// curtime, and no hitch can eat one: the animation waits it out. Moved on by
+// UI_BeginFrame.
+#define UI_STALL 0.1
+double UI_Now(void);
 
 // ---------------------------------------------------------------------------
 // rects + layout
@@ -190,7 +199,11 @@ qbool UI_PicExists(const char *name);
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha);   // a live .md3, foot at (fx, fy)
-void  UI_CharacterIdle(double t, unsigned seed, qwl_model_pose_t *pose);   // a standing character's idle at time t (qwl_ui_idle.c)   // a live .md3, foot at (fx, fy)
+void  UI_ModelReflect(float a);   // the next UI_Model is mirrored in a polished floor under its foot, at most a strong, fading down
+// A character following the pointer with its eyes (UI_CharacterLookAt eases it there).
+typedef struct { float yaw, pitch, weight; float mx, my; double moved; } qwl_gaze_t;
+void  UI_CharacterLookAt(qwl_gaze_t *look, float head_x, float head_y, float depth, float dt);   // the pointer, seen from the head at (head_x, head_y), depth canvas units away
+void  UI_CharacterIdle(double t, unsigned seed, float arms, const qwl_gaze_t *look, qwl_model_pose_t *pose);  // a standing character's idle at time t, its arms lowered arms degrees from the model's rest (an A-pose), looking where look says (NULL: its own glances)
 // Tinted and turned `radians` about r's centre (particles, streaks); not
 // trimmed to a clip: drawn whole while its centre is inside it.
 void  UI_PicSpin(qwl_rect_t r, const char *name, float radians, color_t tint, float alpha);
@@ -302,7 +315,8 @@ const char *UI_QwlrTier(float r);
 void    UI_QwlrChip(qwl_rect_t chip, float rating, float px);
 float   UI_QwlrBadge(float x, float cy, float h, float rating);   // QWLR's emblem and the figure, QWLR under it; returns its width
 void    UI_Warm(const char *pic, const char *stream);
-void    UI_Preload(const char *name);                         // start loading a picture now (background)
+void    UI_Preload(const char *name);                         // start loading a picture now (background, behind what's on screen)
+void    UI_PreloadModel(const char *path);                    // a live .md3 (UI_Model) read and its textures loading, ahead of its first draw
 // Colours pre-darkened for the player's gamma / contrast applied after (0 = off).
 void    UI_SetGammaComp(float gamma, float contrast);          // preload: in before it's drawn
 

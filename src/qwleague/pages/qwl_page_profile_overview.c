@@ -16,7 +16,7 @@ static void Profile_Mode(int m)
 	prof_drop = PDROP_NONE;
 	if (m != prof_mode) {
 		prof_mode = m;
-		mode_t0 = curtime;
+		mode_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 	}
 }
@@ -265,7 +265,7 @@ qbool ProfOverview_Click(int id, int was_open)
 	else if (id > HIT_POMODE && id <= HIT_POMODE + QWL_MODES) Profile_Mode(id - HIT_POMODE - 1);
 	else if (id == HIT_POMET) { prof_drop = was_open == PDROP_OV_METRIC ? PDROP_NONE : PDROP_OV_METRIC; UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_POMET + 1 || id == HIT_POMET + 2) {
-		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; maps_t0 = curtime; }
+		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; maps_t0 = UI_Now(); }
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST) { /* outside an open dropdown: the page closed it */ }

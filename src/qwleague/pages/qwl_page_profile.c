@@ -38,7 +38,7 @@ static void Profile_Tab(int t)
 	prof_tab = t;
 	if (t == PROF_CUSTOM) Customization_Enter();
 	if (t == PROF_RELICS) Relics_Enter();
-	prof_tab_t0 = curtime;
+	prof_tab_t0 = UI_Now();
 	UI_ScrollReset(&prof_scroll);
 	UI_Sound(QWL_SND_TICK);
 }
@@ -53,10 +53,10 @@ static void Profile_Show(const char *who, int ptab)
 {
 	strlcpy(prof_user, who, sizeof(prof_user));
 	prof_tab = ptab;
-	prof_tab_t0 = curtime;
+	prof_tab_t0 = UI_Now();
 	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
-		page_t0 = curtime;
+		page_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 		UI_Sound(QWL_SND_WHOOSH);
 	}
@@ -505,8 +505,13 @@ static int Profile_TabNow(void)
 	return prof_tab;
 }
 
+static void Profile_Prefetch(void)
+{
+	Relics_Prefetch();
+}
+
 static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };
 
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
-                                  .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .persist = Profile_Persist,
+                                  .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
                                   .topnav = &profile_topnav, .back = Profile_Back };

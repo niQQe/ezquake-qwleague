@@ -462,19 +462,6 @@ def avatar_ring(color, stroke=0.045):
     im = Image.new('RGBA', (n, n), color + (255,)); im.putalpha(big.resize((n, n), Image.LANCZOS))
     return im
 
-def season_banner(src, size=(986, 280), r=12):
-    """The profile's season card art (web: season-banner, object-cover
-    object-right), cropped from the right to the card's shape, corners round.
-    size/r in web px; baked at the source's own resolution."""
-    im = Image.open(src).convert('RGB')
-    iw, ih = im.size; want = size[0] / size[1]
-    cw = min(iw, int(ih * want)); im = im.crop((iw - cw, 0, iw, ih))
-    w, h = im.size
-    m = Image.new('L', (w * 2, h * 2))
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), int(w * 2 * r / size[0]), fill=255)
-    im = im.convert('RGBA'); im.putalpha(m.resize((w, h), Image.LANCZOS))
-    return im
-
 def caret_down():
     """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
     twice as wide as tall. White, for tinting."""
@@ -740,32 +727,15 @@ def trophy_dais_rim():
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
-# The PLAY page's own ground (src/qwleague/pages/qwl_page_play.c, the shell's
-# Draw_Backdrop): after Overwatch's play screen, a room of its own so you can
-# tell you're somewhere else — our near-black, lit warm in the middle, with
-# large faint triangular facets.
-def play_ground():
-    import numpy as np
-    W, H = 1280, 720
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
-    k = np.exp(-(X / 0.42) ** 2 - ((Y + 0.05) / 0.5) ** 2)
-    rgb = np.array((9, 9, 12), dtype=float) + np.array((24, 15, 14), dtype=float) * k[..., None]   # our near-black, lit warm by the accent
-    # large faint triangular facets: a triangle grid, each facet a shade of its own
-    s = 0.34                                                     # a facet's side, in heights
-    Xs = X * W / H
-    u = Xs / s - Y / (s * 1.732); v = Y / (s * 0.866)
-    iu, iv = np.floor(u), np.floor(v)
-    up = ((u - iu) + (v - iv)) < 1
-    rng = np.random.default_rng(31)
-    tab = rng.uniform(-1, 1, (64, 64, 2))
-    shade = tab[(iu.astype(int) % 64), (iv.astype(int) % 64), up.astype(int)]
-    rgb = rgb * (1 + 0.06 * shade * (0.4 + 0.6 * k))[..., None]
-    # their edges, barely there
-    fu, fv, fw = u - iu, v - iv, 1 - (u - iu) - (v - iv)
-    edge = np.exp(-(np.minimum(np.minimum(fu, fv), np.abs(fw)) / 0.012) ** 2)
-    rgb = rgb + np.array((48, 30, 26), dtype=float) * (edge * 0.22 * k)[..., None]
-    rgb = rgb * np.clip(1.12 - (X ** 2 * 1.3 + Y ** 2 * 1.6), 0.35, 1)[..., None]   # dark toward the corners
-    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+# The PLAY page's ground (the shell's Draw_PlayGround,
+# src/qwleague/screen/qwl_menu_shell.c): after Overwatch's play screen, a room
+# of its own — flat triangles, each one tinted a tone of its own at run time.
+def facet(w=384):
+    """One of PLAY's ground facets, white to tint: an equilateral triangle
+    filling its rect, apex up (flipped for the ones pointing down)."""
+    h = round(w * 0.866)
+    m = poly_mask((w, h), [(w / 2, 0), (w, h), (0, h)])
+    return Image.merge('RGBA', (*[Image.new('L', (w, h), 255)] * 3, m))
 
 def diamond(outline=False, size=64):
     """A tier pip (MasteryCard): a rotated square, filled or as a 2px outline,
@@ -2504,7 +2474,6 @@ def manifest(st):
     for f in sorted(os.listdir(f'{st}/covers')):
         if f.endswith('.avif') and not f.endswith('-grid.avif'):
             m[f'stream/cover-{f[:-5]}'] = (lambda f=f: stream(f'{st}/covers/{f}', (600, 800), 'jpg', 16 / 300))
-    m['season-banner'] = lambda: season_banner(f'{st}/season-banner.webp')
     m['icon-chevron-down'] = chevron_down
     m['icon-caret-down'] = caret_down
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
@@ -2564,6 +2533,8 @@ def manifest(st):
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
+    m['facet-up'] = facet
+    m['facet-down'] = lambda: facet().transpose(Image.FLIP_TOP_BOTTOM)
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
     m['tourn/head'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 480), focus_y=0.7)
     m['tourn/stage-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (1920, 760))
@@ -2576,7 +2547,6 @@ def manifest(st):
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)
     for kind in ('cloth', 'trim', 'folds', 'sheen', 'shadow', 'bar', 'pat0', 'pat1', 'pat2', 'pat3'):
         m[f'banner/{kind}'] = (lambda kind=kind: banner_layer(kind))
-    m['clips-bg'] = lambda: cover(Image.open(f'{st}/clips-bg.avif').convert('RGB'), (1600, 900)).convert('RGBA')
     # profile tabs: feat emblems, mastery tracks, item / weapon renders, relics
     for f in sorted(os.listdir(f'{st}/achievements')):
         if f.endswith('.webp'):
@@ -2602,7 +2572,6 @@ def manifest(st):
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
     m['relic-beam'] = relic_beam
     m['trophy-chamber'] = trophy_chamber
-    m['play-ground'] = play_ground
     m['relic-shaft'] = relic_shaft
     m['trophy-dais-rim'] = trophy_dais_rim
     return m

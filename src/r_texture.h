@@ -97,10 +97,15 @@ void R_TextureAnisotropyChanged(texture_ref tex, qbool mipmap, qbool viewmodel);
 
 mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int matchheight, int mode);
 mpic_t* R_LoadUIPicImage(const char *filename);
-// The same in two halves, for loading off the main thread (qwl_ui.c):
-// decode on any thread, upload on the main one.
+// QWLeague: loading off the main thread (qwl_picload.c) — decode on any
+// thread, upload on the main one, whole or a band of rows a frame.
+byte   *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha);
 byte   *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha);
 mpic_t *R_UploadUIPicPixels(const char *name, byte *data, int w, int h, qbool alpha);
+texture_ref R_StreamTextureBegin(const char *identifier, int width, int height, int mode);
+void    R_StreamTextureEnd(texture_ref tex, int mode);
+texture_ref R_StreamUIPicBegin(const char *name, int w, int h, qbool alpha);
+void    R_StreamUIPicEnd(texture_ref tex);
 void R_TextureSetTrilinear(texture_ref tex);
 byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, int mode, int *real_width, int *real_height);
 qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t* pic);

@@ -40,6 +40,15 @@ static void R_LoadTextureData(gltexture_t* glt, int width, int height, byte *dat
 #define CHARSET_CHAR_HEIGHT		(CHARSET_HEIGHT / CHARSET_CHARS_PER_ROW)
 
 static const texture_ref invalid_texture_reference = { 0 };
+
+// QWLeague UI pictures (gfx/qwl/<name>.png): stretched and minified, so
+// mipmapped and full size whatever gl_picmip / gl_texturemode say; one
+// identifier however they're loaded (R_LoadUIPicImage, or off the main thread).
+#define UI_PIC_MODE (TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP)
+static void UIPicIdentifier(char *out, size_t n, const char *name)
+{
+	snprintf(out, n, "pic:ui:gfx/qwl/%s.png", name);
+}
 static qbool r_texture_support_non_power_of_two;
 
 #define Block24BitTextures (COM_CheckParm(cmdline_param_client_no24bittextures) || gl_no24bit.integer)
@@ -126,7 +135,7 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 // caller keeps the returned copy and drops it on vid_restart.
 mpic_t* R_LoadUIPicImage(const char *filename)
 {
-	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, true);
+	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | UI_PIC_MODE, true);
 }
 
 static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped)
@@ -240,24 +249,59 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 	*out = pic;
 }
 
-// The UI's pictures off the main thread (qwl_ui.c): decode
-// <gamedir>/gfx/qwl/<name>.png — an OS file, no search paths, so safe on a
-// worker — and premultiply it there; R_UploadUIPicPixels uploads it after.
-byte *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha)
+// QWLeague: images decoded off the main thread (qwl_picload.c). The file
+// <gamedir>/<path> — an OS file, no search paths, so safe on a worker — as it
+// is; *alpha: whether any pixel is see-through.
+byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 {
-	char path[MAX_OSPATH];
+	char os_path[MAX_OSPATH];
 	vfsfile_t *f;
 	byte *data;
 	int i;
-	snprintf(path, sizeof(path), "%s/gfx/qwl/%s.png", com_gamedir, name);
-	if (!(f = VFSOS_Open(path, "rb"))) return NULL;
-	if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
+	if (!(f = VFSOS_Open(os_path, "rb"))) return NULL;
+	if (!(data = Image_LoadPNG(f, os_path, 0, 0, w, h))) return NULL;   // the decoder closes the file
 	*alpha = false;
 	for (i = 0; i < *w * *h; i++) {
 		if (data[i * 4 + 3] < 255) { *alpha = true; break; }
 	}
-	if (*alpha) R_ImagePreMultiplyAlpha(data, *w, *h, false);
 	return data;
+}
+
+// The UI's pictures: gfx/qwl/<name>.png, premultiplied there too;
+// R_UploadUIPicPixels uploads it after.
+byte *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha)
+{
+	char path[MAX_QPATH];
+	byte *data;
+	snprintf(path, sizeof(path), "gfx/qwl/%s.png", name);   // not va(): this runs on a worker
+	data = R_DecodeImageFile(path, w, h, alpha);
+	if (data && *alpha) R_ImagePreMultiplyAlpha(data, *w, *h, false);
+	return data;
+}
+
+// QWLeague: a texture filled over several frames (qwl_picload.c), so no frame
+// waits on a whole upload: its storage now, then a band of rows at a time
+// (renderer.TextureReplaceSubImageRGBA), then R_StreamTextureEnd. Invalid
+// when it can't be made exactly width x height (no non-power-of-two
+// textures, over the size limit): load it the usual way then.
+texture_ref R_StreamTextureBegin(const char *identifier, int width, int height, int mode)
+{
+	int w, h;
+	R_TextureUtil_ImageDimensionsToTexture(width, height, &w, &h, mode);
+	if (w != width || h != height || !(R_UseModernOpenGL() || R_UseImmediateOpenGL())) {
+		return invalid_texture_reference;
+	}
+	return R_LoadTexture(identifier, width, height, NULL, mode, 4);
+}
+
+// Every row in: its mipmaps and filtering, as R_LoadTexture gives a texture.
+void R_StreamTextureEnd(texture_ref tex, int mode)
+{
+	if (mode & TEX_MIPMAP) {
+		renderer.TextureMipmapGenerate(tex);
+	}
+	R_TextureUtil_SetFiltering(tex);
 }
 
 // Main thread: the decoded picture into a texture, exactly as
@@ -266,9 +310,26 @@ mpic_t *R_UploadUIPicPixels(const char *name, byte *data, int w, int h, qbool al
 {
 	static mpic_t pic;
 	char identifier[MAX_QPATH];
-	snprintf(identifier, sizeof(identifier), "pic:ui:gfx/qwl/%s.png", name);
-	R_UploadPicPixels(&pic, data, w, h, identifier, (alpha ? TEX_ALPHA : 0) | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, true, true);
+	UIPicIdentifier(identifier, sizeof(identifier), name);
+	R_UploadPicPixels(&pic, data, w, h, identifier, (alpha ? TEX_ALPHA : 0) | UI_PIC_MODE, true, true);
 	return R_TextureReferenceIsValid(pic.texnum) ? &pic : NULL;
+}
+
+// The same streamed (qwl_picload.c): R_StreamTextureBegin's storage under the
+// UI picture's identifier, then, every row in, finished as above (mipmapped,
+// trilinear, clamped). Invalid as R_StreamTextureBegin: upload it whole then.
+texture_ref R_StreamUIPicBegin(const char *name, int w, int h, qbool alpha)
+{
+	char identifier[MAX_QPATH];
+	UIPicIdentifier(identifier, sizeof(identifier), name);
+	return R_StreamTextureBegin(identifier, w, h, (alpha ? TEX_ALPHA : 0) | UI_PIC_MODE);
+}
+
+void R_StreamUIPicEnd(texture_ref tex)
+{
+	R_StreamTextureEnd(tex, UI_PIC_MODE);
+	R_TextureSetTrilinear(tex);
+	renderer.TextureWrapModeClamp(tex);
 }
 
 qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t* pic)

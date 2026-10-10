@@ -451,7 +451,7 @@ static void Draw_Active(float dt)
 
 static void Active_Enter(void)
 {
-	ac_t0 = curtime;
+	ac_t0 = UI_Now();
 	UI_ScrollReset(&ac_scroll);
 }
 

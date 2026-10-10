@@ -31,7 +31,7 @@ static const char *ClanModeId(void) { return clan_mode ? "2on2" : "4on4"; }
 static float ClanClock(double t0)
 {
 	if (qwl_page_time.value >= 0) return qwl_page_time.value;   // dev: freeze a reveal for a screenshot
-	return qwl_autoshot.integer ? 10.0f : (float)(curtime - t0);
+	return qwl_autoshot.integer ? 10.0f : (float)(UI_Now() - t0);
 }
 
 static void Clans_Mode(int m)
@@ -41,7 +41,7 @@ static void Clans_Mode(int m)
 	clan_mode = m;
 	clan_region[0] = '\0';
 	UI_ScrollReset(&clan_scroll);
-	clan_list_t0 = curtime;
+	clan_list_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 }
 
@@ -51,7 +51,7 @@ static void Clans_Open(int idx, qwl_rect_t from)
 	clan_open = clan_list_cache.clans[idx];
 	clan_from = from;
 	clan_view = 1;
-	clan_open_t0 = curtime;
+	clan_open_t0 = UI_Now();
 	UI_ScrollReset(&clan_scroll);
 	UI_Sound(QWL_SND_CONFIRM);
 }
@@ -59,7 +59,7 @@ static void Clans_Open(int idx, qwl_rect_t from)
 static void Clans_Back(void)
 {
 	clan_view = 0;
-	clan_list_t0 = curtime;
+	clan_list_t0 = UI_Now();
 	UI_ScrollReset(&clan_scroll);
 	UI_Sound(QWL_SND_BACK);
 }
@@ -496,7 +496,7 @@ static qbool Clans_Click(int id)
 		int k = id - HIT_CREGION0 - 1;
 		strlcpy(clan_region, k < 0 ? "" : clan_list_cache.country[k], sizeof(clan_region));
 		UI_ScrollReset(&clan_scroll);
-		clan_list_t0 = curtime;
+		clan_list_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 	}
 	else if (id >= HIT_CTAB0 && id <= HIT_CTAB4) { QWL_API_OpenSite(va("/clans/%s/%s", clan_open.mode, clan_open.slug)); UI_Sound(QWL_SND_TICK); }
@@ -555,7 +555,7 @@ static void Clans_Pick(int i)
 {
 	if (clan_view) {
 		clan_view = 0;
-		clan_list_t0 = curtime;
+		clan_list_t0 = UI_Now();
 		UI_ScrollReset(&clan_scroll);
 		if (i == clan_mode) UI_Sound(QWL_SND_TICK);
 	}

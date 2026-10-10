@@ -53,6 +53,11 @@ static qwl_region_t regions[256];
 static int          region_count;
 
 
+double UI_Now(void)
+{
+	return qwl_ui.now;
+}
+
 void UI_BeginFrame(void)
 {
 	// a vid_restart (fullscreen <-> windowed, resolution, renderer) frees every
@@ -63,6 +68,9 @@ void UI_BeginFrame(void)
 		if (seen_restart >= 0) QWLUI_ForgetPics();
 		seen_restart = vid_restart_count;
 	}
+	// the UI's clock: on with real time, a stalled frame counting as UI_STALL
+	if (qwl_ui.real > 0) qwl_ui.now += bound(0, curtime - qwl_ui.real, UI_STALL);
+	qwl_ui.real = curtime;
 	QWLUI_EvictIdlePics();
 	QWLUI_PumpPics();
 	QWL_Stream_Tick();

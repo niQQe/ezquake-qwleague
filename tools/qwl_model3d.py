@@ -70,9 +70,11 @@ def build(fbx, out, name, shader, tris, size, blender):
 def install(out, name, rel, game):
     for dest in (os.path.join(game, "qw", rel), os.path.join(REPO, "dist", "qwleague", "qw", rel)):
         os.makedirs(dest, exist_ok=True)
-        for sfx in SUFFIXES:
-            src = os.path.join(out, name + sfx)
-            if os.path.exists(src):
+        # the model and its maps, and each further surface's (<name>_<part>.png ...,
+        # and a part on its own, <name>_<part>.md3)
+        for src in sorted(glob.glob(os.path.join(out, name + "*"))):
+            part = os.path.basename(src)[len(name):]
+            if part in SUFFIXES or (part.startswith("_") and any(part.endswith(sfx) for sfx in SUFFIXES[:4])):
                 shutil.copy2(src, dest)
         print("installed -> %s" % dest)
 
