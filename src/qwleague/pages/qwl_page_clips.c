@@ -282,7 +282,7 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	float k, old = PushAlpha(e), aw;
 	qwl_rect_t art;
 	clip_hit[0] = *c;
-	k = UI_EaseKQuick(HIT_CLPLAY, hot);
+	k = (hot ? 1.0f : 0.0f);
 	r = ROffset(r, 0, WP(14) * (1 - e));
 	UI_GrowBeginK(r, k);   // hot under either of its regions: all of it grows a little
 	aw = (r.h - WP(28)) * 16 / 9;

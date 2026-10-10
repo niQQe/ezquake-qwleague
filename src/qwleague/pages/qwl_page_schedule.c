@@ -386,7 +386,7 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid), cx = r.x + SC_STRIP_W + (r.w - SC_STRIP_W - SC_CELL_W) / 2, cy = r.y + r.h / 2;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 4), o = PushAlpha(played ? 0.6f : 1.0f);
 	qwl_rect_t cell = Rect(r.x + r.w - SC_CELL_W, r.y, SC_CELL_W, r.h);
-	UI_GrowBeginK(r, UI_EaseKQuick(UI_GROW_KEY(id), UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid));   // under the pointer all of it grows a little
+	UI_GrowBeginK(r, UI_Hover() == id || UI_Hover() == wid || UI_Hover() == tid ? 1.0f : 0.0f);   // under the pointer all of it grows a little
 	sc_row_qtv[slot][0] = sc_row_twitch[slot][0] = '\0';
 	UI_Region(id, r);
 

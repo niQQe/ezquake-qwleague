@@ -284,15 +284,13 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
 void    UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha);   // ...cut on slants (each edge sl / sr further right at the top), left corners rl
 float   UI_HoverK(int id);                                   // eased hover weight of a region
-float   UI_HoverKQuick(int id);                              // ...quicker (about 0.05 s)
-float   UI_EaseKQuick(int key, qbool on);                    // ...for a key hot by more than its own region
+float   UI_HoverKQuick(int id);                              // ...instant: 0 or 1 (what grows under the pointer snaps)
 void    UI_ScaleBegin(float cx, float cy, float fx, float fy);   // everything drawn till UI_ScaleEnd scaled about (cx, cy): fx across, fy down (text and art by fy)
 void    UI_ScaleEnd(void);
 qwl_rect_t UI_ToBase(qwl_rect_t r);                          // r as the frame's own canvas has it (under any offset and scale)
 void    UI_GrowBegin(int id, qwl_rect_t r);                  // a press-able under the pointer: drawn grown a little about r's centre ...
 void    UI_GrowBeginK(qwl_rect_t r, float k);                // ...by a hover weight of its own
 void    UI_GrowEnd(void);                                    // ...till here
-#define UI_GROW_KEY(id) ((id) | 0x40000000)                  // a grow's own ease key (UI_EaseKQuick), apart from the id's hover weight
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);

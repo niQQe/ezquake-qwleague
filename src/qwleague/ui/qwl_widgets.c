@@ -237,7 +237,7 @@ void UI_Card(qwl_rect_t r, color_t c)
 // chevron, growing a little under the pointer; open, a panel under it with
 // the options, the one picked (or under the pointer) a light pill
 
-#define DROP_GROW 0.04f   // under the pointer, this much bigger (quickly: UI_HoverKQuick)
+#define DROP_GROW 0.04f   // under the pointer, this much bigger (at once: UI_HoverKQuick)
 
 // The box at `box` (id), and while `open` its options under it (id + 1 + i)
 // and the rest of the screen a backdrop (id + 1 + n), so a click outside

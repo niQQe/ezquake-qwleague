@@ -414,7 +414,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid), tx = r.x + WP(76), y = r.y + WP(16);
 	qwl_text_t tt = TS(F_DISPLAY, WP(15.5f), 0.01f, fresh ? COL_WHITE : COL_FG), mt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *body = Nt_Body(n);
-	UI_GrowBeginK(r, UI_EaseKQuick(UI_GROW_KEY(id), UI_Hover() == id || UI_Hover() == xid));   // under the pointer all of it grows a little
+	UI_GrowBeginK(r, UI_Hover() == id || UI_Hover() == xid ? 1.0f : 0.0f);   // under the pointer all of it grows a little
 	mt.track = 0.25f;
 	nt_row[slot] = *n;
 	UI_Region(id, r);

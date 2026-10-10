@@ -405,7 +405,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	qbool t = m->tournament;
 	qwl_rect_t board;
 	const char *mode = m->mode;
-	UI_GrowBeginK(r, UI_EaseKQuick(UI_GROW_KEY(id), on));   // ...and all of it grows a little
+	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
 	rc_card_id[slot] = m->id;
 	rc_row_names[slot][0] = rc_name_n;
 	UI_Region(id, r);   // first: what's drawn on it (names) wins over it

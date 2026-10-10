@@ -266,16 +266,11 @@ float UI_HoverK(int id)
 	return UI_EaseK(id, qwl_ui.hover == id);
 }
 
-// ...quick: there in about 0.05 s (a control that grows under the pointer).
+// ...instant: 0 or 1, no ease (what grows under the pointer — buttons, cards,
+// rows, dropdowns — snaps to its size at once).
 float UI_HoverKQuick(int id)
 {
-	return EaseKAt(id, qwl_ui.hover == id, 60.0f);
-}
-
-// ...for a key hot by more than its own region.
-float UI_EaseKQuick(int key, qbool on)
-{
-	return EaseKAt(key, on, 60.0f);
+	return qwl_ui.hover == id ? 1.0f : 0.0f;
 }
 
 // A scale for what's drawn next, about a point: the projection's unit and
