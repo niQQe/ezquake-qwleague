@@ -16,14 +16,14 @@ enum {
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
-static int      set_binding = -1;  // waiting for a key for this bind row
-static int      set_editing = -1;  // string row being typed into
-static CEditBox set_edit;
+TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row
+TRANSIENT static int      set_editing = -1;  // string row being typed into
+TRANSIENT static CEditBox set_edit;
 static qwl_scroll_t set_scroll;
-static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
+TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
-static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
-static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
+TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
 
 static settings_page *SetPage(int t, const char **name)
 {
@@ -530,6 +530,8 @@ static void Settings_Persist(qwl_persist_t *p)
 	PERSIST(p, set_tab);
 	PERSIST(p, set_group);
 	PERSIST(p, set_return);
+	PERSIST(p, set_sel);
+	PERSIST(p, set_scroll);
 }
 
 // Its categories, in the top bar: settings is a place stepped into, like a

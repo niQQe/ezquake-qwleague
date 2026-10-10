@@ -106,6 +106,17 @@ void QWL_Ambience_Frame(void)
 	if (ch) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
 }
 
+void QWL_TableFull(const char *table, int size)
+{
+	static const char *said[32];
+	int i;
+	for (i = 0; i < (int)(sizeof(said) / sizeof(said[0])) && said[i]; i++) {
+		if (!strcmp(said[i], table)) return;
+	}
+	if (i < (int)(sizeof(said) / sizeof(said[0]))) said[i] = table;
+	Com_Printf("&cf00qwl&r: %s is full (%d): raise it\n", table, size);
+}
+
 void QWL_Host_Init(void)
 {
 	static qbool done = false;

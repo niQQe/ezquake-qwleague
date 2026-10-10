@@ -27,14 +27,14 @@ static const char *rc_modes[8][2] = {
 static const char *rc_regions[5][2] = { { "", "ALL" }, { "eu", "EU" }, { "na", "NA" }, { "oce", "OCE" }, { "sa", "SA" } };
 
 static int          rc_mode, rc_region, rc_offset;
-static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
+TRANSIENT static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
 static qwl_scroll_t rc_scroll;
-static qwl_glide_t  rc_region_glide;
-static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
-static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
-static char         rc_names[RC_NAMES][40];
+TRANSIENT static qwl_glide_t  rc_region_glide;
+TRANSIENT static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
+TRANSIENT static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
+TRANSIENT static char         rc_names[RC_NAMES][40];
 static qbool        rc_mock;                     // qwl_mock_feed: example matches on top (dev)
-static int          rc_name_n;
+TRANSIENT static int          rc_name_n;
 
 // Team colours where no clan kit says otherwise (the web's matchmaking red / blue).
 static const unsigned rc_side_bright[3] = { 0x8a8a8a, 0xff5a5a, 0x6f6fff };
@@ -782,6 +782,7 @@ static void Recent_Persist(qwl_persist_t *p)
 	PERSIST(p, rc_region);
 	PERSIST(p, rc_offset);
 	PERSIST(p, rc_mock);
+	PERSIST(p, rc_scroll);
 }
 
 // Its modes, on the sub-bar.

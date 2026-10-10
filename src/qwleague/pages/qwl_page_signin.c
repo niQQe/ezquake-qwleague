@@ -12,9 +12,9 @@ enum {
 // ---------------------------------------------------------------------------
 // sign-in card — shown on PLAY while signed out (qwl_api_auth.c does the work)
 
-CEditBox login_email, login_pass;
+TRANSIENT CEditBox login_email, login_pass;
 static int      login_focus = 0;      // 0 email, 1 password
-static char     login_hint[128];      // local validation message
+TRANSIENT static char     login_hint[128];      // local validation message
 
 static void Login_Submit(void)
 {

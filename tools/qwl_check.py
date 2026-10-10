@@ -20,6 +20,9 @@ Fails on:
               file or image loaded in a page / the screen / the UI layer
               outside the loaders; a thread made anywhere but the workers
               QWL_Host_Init starts (and the few that predate the rule)
+  persist     a variable a page or the screen keeps at file scope that's
+              neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
+              reload would silently drop it (qwl_menu.h)
 
 Warns on:
   art         an asset the baker makes (tools/qwl_assets.py) that no string in
@@ -156,6 +159,35 @@ def check_smooth():
                 out.append('smooth: %s:%d: a thread — one made mid-session stalls the GPU driver: use a worker QWL_Host_Init starts' % (rel(src), n))
     return out
 
+# a file-scope variable: not const / typedef / extern, no parentheses or braces
+DECL = re.compile(r'^(?!TRANSIENT\b)(?!(?:static\s+)?(?:const|typedef|extern|return|else|goto|case)\b)(?:static\s+)?(?:unsigned\s+)?'
+                  r'[A-Za-z_]\w*[\s*]+[A-Za-z_]\w*[^;(){}]*;', re.M)
+PERSISTED = re.compile(r'PERSIST\(\s*\w+\s*,\s*([A-Za-z_][\w.]*)')
+
+def decl_names(decl):
+    """The names a declaration declares: its type dropped, initialisers and
+    array sizes skipped."""
+    body = re.sub(r'^(static\s+)?(unsigned\s+)?[A-Za-z_]\w*', '', decl.strip(), count=1).rstrip(';')
+    depth, out = 0, ''
+    for ch in body:
+        if ch in '{[(': depth += 1
+        if depth == 0: out += ch
+        if ch in '}])': depth -= 1
+    return [m.group(0) for m in (re.search(r'[A-Za-z_]\w*', part.split('=')[0]) for part in out.split(',')) if m]
+
+def check_persist():
+    files = sorted(glob.glob(os.path.join(QWL, 'pages', 'qwl_*.c')) + glob.glob(os.path.join(QWL, 'screen', 'qwl_*.c')))
+    code = {f: strip_c(read(f)) for f in files}
+    listed = set(n for c in code.values() for n in PERSISTED.findall(c))
+    out = []
+    for f, c in code.items():
+        for m in DECL.finditer(c):
+            names = decl_names(m.group(0))
+            if names and not any(n in listed for n in names):
+                out.append('persist: %s:%d: %s — PERSIST it in its page\'s persist hook, or mark it TRANSIENT' %
+                           (rel(f), c.count('\n', 0, m.start()) + 1, ', '.join(names)))
+    return out
+
 def check_art():
     code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
@@ -169,7 +201,7 @@ def check_art():
 
 def main():
     everything = '--all' in sys.argv[1:]
-    fails = check_strict() + check_strings() + check_exports() + check_colours(everything) + check_smooth()
+    fails = check_strict() + check_strings() + check_exports() + check_colours(everything) + check_smooth() + check_persist()
     warns = check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

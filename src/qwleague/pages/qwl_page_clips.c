@@ -17,10 +17,10 @@ enum {
 };
 
 // The picker, open on one card's add button: which clip, where its button was.
-static int        rx_open;                  // the clip's id, 0 closed
-static qwl_rect_t rx_anchor;
+TRANSIENT static int        rx_open;                  // the clip's id, 0 closed
+TRANSIENT static qwl_rect_t rx_anchor;
 
-static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
+TRANSIENT static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
 
 
 // The map's art for a clip; round = every corner rounded (else the top two).
@@ -246,9 +246,9 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 
 static int    clips_sort = 0;           // newest, most watched, most reactions
 static int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids index
-static double clips_t0 = -10;           // the list re-enters from here
+TRANSIENT static double clips_t0 = -10;           // the list re-enters from here
 static qwl_scroll_t clips_scroll;
-static qwl_glide_t csort_glide;
+TRANSIENT static qwl_glide_t csort_glide;
 static const char *clips_sort_ids[3] = { "new", "top", "reactions" };
 static const char *clips_sort_labels[3] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
 
@@ -564,6 +564,7 @@ static void Clips_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, clips_sort);
 	PERSIST(p, clips_mode);
+	PERSIST(p, clips_scroll);
 }
 
 // Its modes, on the sub-bar.

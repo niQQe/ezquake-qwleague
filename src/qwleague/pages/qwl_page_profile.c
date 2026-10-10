@@ -11,7 +11,7 @@ profile and which tab, the header, the page; each tab in a file of its own
 
 #define FX_PROFILE_HEX QWL_HITS_PROFILE   // FX emitter ids (qwl_fx.h) have their own space: two from here
 
-int          prof_drop;          // the dropdown open (PDROP_*): one across the page
+TRANSIENT int          prof_drop;          // the dropdown open (PDROP_*): one across the page
 qwl_scroll_t prof_scroll;
 
 // ---- whose profile, which tab --------------------------------------------
@@ -25,8 +25,8 @@ enum { PROF_OVERVIEW, PROF_MATCHES, PROF_STATS, PROF_MASTERY, PROF_ACHIEVEMENTS,
 static const char *prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS", "CUSTOMIZATION" };
 char   prof_user[40];            // "" = the signed-in player
 static int    prof_tab = 0;
-double prof_tab_t0 = -10;               // the tab's content enters from here
-static qwl_clips_t prof_clips;          // the player's clips: the CLIPS tab's count
+TRANSIENT double prof_tab_t0 = -10;               // the tab's content enters from here
+TRANSIENT static qwl_clips_t prof_clips;          // the player's clips: the CLIPS tab's count
 static qwl_prof_back_t prof_hist[PROF_HIST];
 static int    prof_hist_n = 0;
 
@@ -142,7 +142,7 @@ static int ProfileMainMode(const qwl_profile_t *P)
 // directory has its kit. Looked up once a clan (not every frame); one the
 // directory doesn't hold keeps the default kit.
 typedef struct { char slug[48]; int top, bottom; qbool known; } qwl_clan_look_t;
-static qwl_clan_look_t clan_looks[2];   // [0] their 4on4 clan, [1] their 2on2
+TRANSIENT static qwl_clan_look_t clan_looks[2];   // [0] their 4on4 clan, [1] their 2on2
 
 static const qwl_clan_look_t *ClanLook(int k, const char *slug)
 {
@@ -488,6 +488,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	ProfStats_Persist(p);
 	ProfAch_Persist(p);
 	Customization_Persist(p);
+	PERSIST(p, prof_scroll);
 }
 
 // Its tabs, in the top bar: a profile is a place stepped into (Overwatch's).

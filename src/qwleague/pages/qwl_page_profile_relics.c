@@ -33,15 +33,15 @@ static const qwl_relic_def_t relic_defs[] = {
 
 #define RL_IDLE_TURN 4.0       // seconds after a drag before it turns by itself again
 
-static float  rl_yaw, rl_pitch = 8;   // the middle relic, as the pointer left it
-static qbool  rl_drag;
-static double rl_touched = -100, rl_click_t;       // last drag; last press (double-click)
-static qwl_rect_t rl_dais;                         // where the middle relic hangs, as last drawn
+TRANSIENT static float  rl_yaw, rl_pitch = 8;   // the middle relic, as the pointer left it
+TRANSIENT static qbool  rl_drag;
+TRANSIENT static double rl_touched = -100, rl_click_t;       // last drag; last press (double-click)
+TRANSIENT static qwl_rect_t rl_dais;                         // where the middle relic hangs, as last drawn
 
-static int    rl_sel;          // the relic on the dais (index into the player's relics)
-static double rl_t0 = -10;     // the room's lights coming up: the tab, a relic picked
-static int    rl_side[TR_SIDES];   // side column -> relic index, -1 locked
-static int    rl_count;        // the player's relics, as last drawn
+TRANSIENT static int    rl_sel;          // the relic on the dais (index into the player's relics)
+TRANSIENT static double rl_t0 = -10;     // the room's lights coming up: the tab, a relic picked
+TRANSIENT static int    rl_side[TR_SIDES];   // side column -> relic index, -1 locked
+TRANSIENT static int    rl_count;        // the player's relics, as last drawn
 
 static const qwl_relic_def_t *RelicDef(const char *id)
 {

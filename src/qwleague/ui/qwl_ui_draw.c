@@ -231,7 +231,10 @@ static qwl_pic_t *PicEntry(const char *name, qbool create)
 	}
 	if (!create) return NULL;
 	e = tomb ? tomb : (n < PIC_SLOTS ? &pics[i] : NULL);
-	if (!e) return NULL;   // table full (raise PIC_SLOTS)
+	if (!e) {
+		QWL_TableFull("pictures (PIC_SLOTS)", PIC_SLOTS);
+		return NULL;
+	}
 	memset(e, 0, sizeof(*e));
 	e->name = strdup(name); // callers pass va() buffers
 	e->hash = h;

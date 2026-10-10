@@ -9,12 +9,12 @@ Here: the page and what its files share; the hero and the maps beside it
 
 // shared with the page's files (qwl_page_match.h)
 qwl_tab_t  mr_return = TAB_PROFILE;          // where BACK goes
-qwl_clip_t mr_watch[QWL_MR_MAPS];            // a map's demo, as a clip
-char       mr_hub[QWL_MR_MAPS][200];         // a map's page on the demo hub
+TRANSIENT qwl_clip_t mr_watch[QWL_MR_MAPS];            // a map's demo, as a clip
+TRANSIENT char       mr_hub[QWL_MR_MAPS][200];         // a map's page on the demo hub
 
 static int          mr_id = 0;
 static qwl_scroll_t mr_scroll;
-static char         mr_names[MR_NAMES][40];   // pressable names -> who
+TRANSIENT static char         mr_names[MR_NAMES][40];   // pressable names -> who
 
 const unsigned mr_team_glow[3] = { 0x8a8f9a, 0xe0342a, 0x4b5cff };   // light per team (1 red, 2 blue)
 const unsigned mr_team_chip[3] = { 0x45454f, 0x600000, 0x363692 };   // the scoreboard's swatches
@@ -38,8 +38,8 @@ static void MatchReport_Back(void)
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
 }
 
-static int mr_name_n;   // reset each frame: the same name gets the same slot
-int mr_row_n;    // scoreboard rows, numbered across every table
+TRANSIENT static int mr_name_n;   // reset each frame: the same name gets the same slot
+TRANSIENT int mr_row_n;    // scoreboard rows, numbered across every table
 
 int MrName(const char *who)
 {
@@ -162,6 +162,7 @@ static void Match_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mr_id);
 	PERSIST(p, mr_return);
+	PERSIST(p, mr_scroll);
 }
 
 const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = Match_Click, .key = Match_Key, .scroll = &mr_scroll,

@@ -15,6 +15,7 @@ qwl_screen.h.
 #include "qwl_font.h"
 #include "qwl_api.h"
 #include "qwl_picload.h"
+#include "qwl_stream.h"
 #include "qwl_ui.h"
 #include "qwl_fx.h"
 #include "qwl_host.h"
@@ -157,6 +158,11 @@ extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profi
 struct qwl_persist_s { unsigned char *buf; size_t cap, n; unsigned sig; int pass; qbool save; };
 void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size);
 #define PERSIST(p, v) Persist_Var((p), #v, &(v), sizeof(v))
+// Every variable a page or the screen keeps at file scope is one or the
+// other: listed in its persist hook (PERSIST), or marked TRANSIENT — rebuilt
+// by drawing (hit tables, caches, entrance clocks, hover weights) or not worth
+// keeping across a live reload. qwl_check fails on one that's neither.
+#define TRANSIENT
 
 // Widgets that appear on several pages handle their own clicks and hovers.
 qbool Clips_Click(int id);          // clip cards, the replay hand-off modal

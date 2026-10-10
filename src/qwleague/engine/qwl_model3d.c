@@ -18,6 +18,7 @@ the framebuffer (gl_framebuffer.c/.h).
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "qwl_model3d.h"
 
 #ifdef RENDERER_OPTION_MODERN_OPENGL
@@ -436,6 +437,7 @@ static int QWLM_Texture(const qwlm_model_t* m, const qwlm_surface_t* surf, const
 		}
 	}
 	if (qwlm_num_tex >= QWLM_TEXTURES) {
+		QWL_TableFull("model textures (QWLM_TEXTURES)", QWLM_TEXTURES);
 		return -1;
 	}
 	t = &qwlm_tex[qwlm_num_tex];
@@ -583,6 +585,7 @@ static qwlm_model_t* QWLM_Find(const char* path)
 		}
 	}
 	if (qwlm_num_models >= QWLM_MODELS) {
+		QWL_TableFull("models (QWLM_MODELS)", QWLM_MODELS);
 		return NULL;
 	}
 	m = &qwlm_models[qwlm_num_models++];

@@ -15,7 +15,7 @@ const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HO
 
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
-static double       last_frame = 0;
+TRANSIENT static double       last_frame = 0;
 static qbool        font_tried = false;
 
 
@@ -105,7 +105,7 @@ void Menu_QWLeague_Enter(void)
 	TryLoadFont();
 }
 
-static float quiet = 0;   // dimming over the page ground, eased
+TRANSIENT static float quiet = 0;   // dimming over the page ground, eased
 
 static void Draw_Page(qwl_tab_t t, float dt)
 {
@@ -128,8 +128,9 @@ static void Prefetch_Hovered(void)
 // ---------------------------------------------------------------------------
 // the screenshot pass (qwl_autoshot 1, tools/qwl_dev.sh shot): every screen,
 // each shot taken once its page has settled and nothing is loading — data
-// in, pictures decoded and uploaded — so before / after runs compare
-// pixel for pixel. Ends by quitting.
+// in, pictures decoded and uploaded, every animated cover on its first frame
+// (streams hold it while qwl_autoshot is on) — so runs compare pixel for
+// pixel (tools/qwl_shotcheck.py). Ends by quitting.
 
 typedef struct { const char *cmd, *shot; } qwl_shot_t;
 static const qwl_shot_t autoshots[] = {
@@ -191,7 +192,7 @@ static void Autoshot_Step(void)
 	static int step = -1;
 	static double since, quiet_since;
 	int n = (int)(sizeof(autoshots) / sizeof(autoshots[0]));
-	qbool idle = QWL_API_Idle() && QWL_PicLoad_Idle();
+	qbool idle = QWL_API_Idle() && QWL_PicLoad_Idle() && QWL_Stream_Idle();
 	if (step < 0) {
 		if (!QWL_API_SignedIn()) return;    // wait for /api/me
 		step = Autoshot_Next(0);

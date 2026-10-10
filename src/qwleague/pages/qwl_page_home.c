@@ -38,7 +38,7 @@ const qwl_promo_t promos[] = {
 
 static int    promo_sel = 0;
 static double promo_t0 = 0;        // when the current slide came up
-static float  pip_w[8];            // eased carousel-pip widths
+TRANSIENT static float  pip_w[8];            // eased carousel-pip widths
 static int    promo_prev = 0;
 
 static void Promo_Select(int i)

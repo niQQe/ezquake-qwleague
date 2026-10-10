@@ -21,8 +21,8 @@ static const char *const cu_kind_names[3] = { "PORTRAITS", "COVERS", "FRAMES" };
 
 static int    cu_kind = 1;               // index into cu_kinds
 static int    cu_sel = -1;               // catalog index picked (tried on in the header), -1 none
-static int    cu_tile[CU_TILES];         // region slot -> catalog index
-static double cu_t0 = -10;               // the grid's entrance: the tab, a kind
+TRANSIENT static int    cu_tile[CU_TILES];         // region slot -> catalog index
+TRANSIENT static double cu_t0 = -10;               // the grid's entrance: the tab, a kind
 
 // A kind's groups, as the Shop sorts them (a tier, or the beta-era covers).
 typedef struct { const char *label, *tier; int legacy; } qwl_cu_group_t;
@@ -222,4 +222,5 @@ qbool Customization_Click(int id)
 void Customization_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, cu_kind);
+	PERSIST(p, cu_sel);
 }

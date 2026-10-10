@@ -14,6 +14,7 @@ a decoder or a whole upload.
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "r_texture.h"
 #include "r_renderer.h"
 #include "qwl_picload.h"
@@ -143,6 +144,7 @@ static qbool Enqueue(qwl_pic_kind_t kind, const char *name, int mode, qbool now)
 	}
 	else queued = false;
 	SDL_UnlockMutex(mx);
+	if (!queued) QWL_TableFull(now ? "picture requests (PL_QUEUE)" : "picture prefetches (PL_QUEUE)", PL_QUEUE);
 	return queued;
 }
 

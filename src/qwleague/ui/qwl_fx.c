@@ -12,6 +12,7 @@ Light is drawn additively (UI_BlendAdd): it brightens what's below and
 overlapping particles bloom; solid ones (qwl_fx_t.solid) cover. Sprites turn with UI_PicSpin.
 */
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "qwl_ui.h"
 #include "qwl_fx.h"
 
@@ -75,7 +76,10 @@ static fx_emitter_t *EmitterFor(int id, int *slot)
 		}
 		if (idle < 0 && (!emitters[i].used || curtime - emitters[i].seen > EMIT_IDLE)) idle = i;
 	}
-	if (idle < 0) return NULL;
+	if (idle < 0) {
+		QWL_TableFull("effect emitters (EMIT_MAX)", EMIT_MAX);
+		return NULL;
+	}
 	emitters[idle].id = id;
 	emitters[idle].gen++;          // the old owner's particles are now strays
 	emitters[idle].used = true;

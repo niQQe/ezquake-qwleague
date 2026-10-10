@@ -23,11 +23,11 @@ static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "m
 
 static int    shop_tab = 0;
 static int    shop_sel = -1;            // catalog index in the try-on panel
-static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
+TRANSIENT static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
 static qwl_scroll_t shop_scroll;
-static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
-static float  shop_hover_k[QWL_CATALOG_COUNT];
-static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
+TRANSIENT static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
+TRANSIENT static float  shop_hover_k[QWL_CATALOG_COUNT];
+TRANSIENT static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
 
 
 static const char *ItemKindLabel(const qwl_item_t *it)
@@ -355,6 +355,7 @@ static void Shop_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, shop_tab);
 	PERSIST(p, shop_sel);
+	PERSIST(p, shop_scroll);
 }
 
 static int Shop_TabNow(void)

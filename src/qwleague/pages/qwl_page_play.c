@@ -265,7 +265,7 @@ static const struct { const char *part, *preview, *label; } helmets[PL_HELMETS] 
 	{ "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
 };
 static int helmet;           // the one he wears
-static qwl_gaze_t hero_look;  // his eyes on the pointer
+TRANSIENT static qwl_gaze_t hero_look;  // his eyes on the pointer
 
 // The helmets on cards beside him, each turning slowly, live: click one to
 // wear it. The worn one's card is lit and edged in the mode's colour.

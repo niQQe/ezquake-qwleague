@@ -23,21 +23,21 @@ int         tour_tab = 0;                       // INFORMATION STANDINGS FIXTURE
 int         tour_list_tab = 0;                  // 0 upcoming & live, 1 completed
 int         tour_region = 0;                    // 0 all, then eu na oce sa
 int         tour_div = 0;                       // division index on standings / fixtures / playoffs
-double      tour_t0 = -10;                      // the view arrived
-qbool       tour_has_po;                        // the one open has playoffs to show (its PLAYOFFS tab)
-char        tour_card_slug[QWL_TOURN_MAX][64];  // a card's tournament (its region's slot)
-int         tour_fix_match[QWL_TFIX_MAX];       // a fixture's match report
+TRANSIENT double      tour_t0 = -10;                      // the view arrived
+TRANSIENT qbool       tour_has_po;                        // the one open has playoffs to show (its PLAYOFFS tab)
+TRANSIENT char        tour_card_slug[QWL_TOURN_MAX][64];  // a card's tournament (its region's slot)
+TRANSIENT int         tour_fix_match[QWL_TFIX_MAX];       // a fixture's match report
 const char *tour_regions[5] = { "", "eu", "na", "oce", "sa" };
 
 static int    tour_view = 0;              // 0 the list, 1 a tournament
-static double tour_tab_t0 = -10;
+TRANSIENT static double tour_tab_t0 = -10;
 static qwl_scroll_t tour_scroll;
-static char   tour_names[64][40];
-static int    tour_name_n;
+TRANSIENT static char   tour_names[64][40];
+TRANSIENT static int    tour_name_n;
 static const char *tour_region_labels[5] = { "ALL REGIONS", "EUROPE", "NORTH AMERICA", "OCEANIA", "SOUTH AMERICA" };
 static const char *tour_tab_names[5] = { "INFORMATION", "STANDINGS", "FIXTURES", "PLAYOFFS", "TEAMS" };
-static int    tour_view_prev = 0;         // the view being wiped away
-static double tour_switch_t0 = -10;       // when list <-> tournament last changed
+TRANSIENT static int    tour_view_prev = 0;         // the view being wiped away
+TRANSIENT static double tour_switch_t0 = -10;       // when list <-> tournament last changed
 
 // Each event's own light: a hue picked from its slug, so no two read alike
 // (ember, frost, venom, royal, gold, crimson) — the key art is lit in it.
@@ -293,6 +293,7 @@ static void Tour_Persist(qwl_persist_t *p)
 	PERSIST(p, tour_list_tab);
 	PERSIST(p, tour_region);
 	PERSIST(p, tour_div);
+	PERSIST(p, tour_scroll);
 }
 
 // Its tabs: on the list, upcoming / completed on the sub-bar; in a tournament,

@@ -6,9 +6,9 @@ QWLeague screen — PROFILE: OVERVIEW (qwl_page_profile.h).
 
 static int         prof_mode;      // the mode looked at: index into qwl_mock_modes / qwl_profile_mode_ids
 static int         map_metric;     // the maps compared by: 0 win rate, 1 games
-static double      mode_t0 = -10;  // the mode picked last: what's of it comes in anew from here
-static double      maps_t0 = -10;  // ...the maps' metric picked last: the maps alone come in anew
-static qwl_glide_t mode_glide;     // the picked mode's highlight, easing to it (x: its row's top)
+TRANSIENT static double      mode_t0 = -10;  // the mode picked last: what's of it comes in anew from here
+TRANSIENT static double      maps_t0 = -10;  // ...the maps' metric picked last: the maps alone come in anew
+TRANSIENT static qwl_glide_t mode_glide;     // the picked mode's highlight, easing to it (x: its row's top)
 
 static void Profile_Mode(int m)
 {

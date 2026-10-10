@@ -37,6 +37,11 @@ void  QWL_Host_SetReplayNeutral(float n);
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 
+// One of our fixed-size tables ran out of room (`table` names it and its
+// limit, `size` its size): said once per table, so a limit to raise shows in
+// the console instead of things quietly not appearing. Main thread.
+void QWL_TableFull(const char *table, int size);
+
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): UI_Sound's kinds one each from it, the ambience at
 // QWL_SND_CHAN_AMBIENCE.

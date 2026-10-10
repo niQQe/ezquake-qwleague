@@ -82,22 +82,22 @@ typedef struct {
 	float       h[NT_ROWS];                // each row's height in the panel (its detail wraps)
 } nt_feed_t;
 
-static qbool        nt_open;
-static float        nt_k;                  // the slide's timeline: 0 shut .. 1 open, linear (eased where it's drawn)
-static double       nt_t0 = -10;           // when it last opened (its content's entrance runs from it)
-static qwl_scroll_t nt_scroll;
-static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
-static int          nt_fresh_n;
-static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification, as drawn (the feed may rebuild before the click)
+TRANSIENT static qbool        nt_open;
+TRANSIENT static float        nt_k;                  // the slide's timeline: 0 shut .. 1 open, linear (eased where it's drawn)
+TRANSIENT static double       nt_t0 = -10;           // when it last opened (its content's entrance runs from it)
+TRANSIENT static qwl_scroll_t nt_scroll;
+TRANSIENT static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
+TRANSIENT static int          nt_fresh_n;
+TRANSIENT static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification, as drawn (the feed may rebuild before the click)
 #ifdef QWL_HOT
-static qbool        nt_mock = true;        // qwl_mock_notes: example notifications in (the dev client shows them)
+TRANSIENT static qbool        nt_mock = true;        // qwl_mock_notes: example notifications in (the dev client shows them)
 #else
-static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev)
+TRANSIENT static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev)
 #endif
-static qwl_notif_t  nt_mocks[NT_MOCK_N];
-static int          nt_mock_n = -1;        // -1: not made yet
-static int          nt_mock_gen;           // bumped when an example changes
-static int          nt_known = -1;         // the newest id seen (-1: the feed's not in yet): newer ones toast
+TRANSIENT static qwl_notif_t  nt_mocks[NT_MOCK_N];
+TRANSIENT static int          nt_mock_n = -1;        // -1: not made yet
+TRANSIENT static int          nt_mock_gen;           // bumped when an example changes
+TRANSIENT static int          nt_known = -1;         // the newest id seen (-1: the feed's not in yet): newer ones toast
 
 // A toast: the notification, when it came, how far in it is.
 static struct { qwl_notif_t n; double t0; float k; qbool live; } nt_toasts[NT_TOASTS];

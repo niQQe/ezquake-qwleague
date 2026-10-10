@@ -24,6 +24,7 @@ its baked charsets.
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "r_texture.h"
 #include "qwl_text.h"
 #include "r_renderer.h"
@@ -110,7 +111,10 @@ static qbool Place(int w, int h, qt_page_t **page, int *x, int *y)
 		p->shelf_x = p->shelf_h = 0;
 	}
 	if (!p || p->shelf_y + h > QT_PAGE) {               // the page is: a new page
-		if (num_pages >= QT_PAGES) return false;
+		if (num_pages >= QT_PAGES) {
+			QWL_TableFull("glyph pages (QT_PAGES)", QT_PAGES);
+			return false;
+		}
 		p = &pages[num_pages];
 		memset(p, 0, sizeof(*p));
 		p->tex = R_LoadTexture(va("qwltext:page%d", num_pages), QT_PAGE, QT_PAGE, NULL, TEX_ALPHA | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
@@ -191,7 +195,10 @@ qbool QWL_Text_Glyph(int font, int px, unsigned char ch, qwl_glyph_t *out)
 			return !e->failed;
 		}
 	}
-	if (n >= QT_GLYPHS) return false;   // full (raise QT_GLYPHS)
+	if (n >= QT_GLYPHS) {
+		QWL_TableFull("glyphs (QT_GLYPHS)", QT_GLYPHS);
+		return false;
+	}
 
 	// new: within this frame's budget, else the charset draws it this frame
 	if (budget_frame != curtime) {

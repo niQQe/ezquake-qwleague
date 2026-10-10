@@ -17,10 +17,10 @@ enum {
 
 static int    ladder_mode = 0;          // index into qwl_mock_modes
 static int    ladder_region = 0;        // index into ladder_regions
-static qbool  region_open;              // its dropdown is open
+TRANSIENT static qbool  region_open;              // its dropdown is open
 static double ladder_t0 = 0;            // rows' entrance clock: page enter or mode change
 static qwl_scroll_t ladder_scroll;   // rows scrolled off the top
-static char   lrow_names[24][40];       // who the row regions point at
+TRANSIENT static char   lrow_names[24][40];       // who the row regions point at
 
 // The continents a ladder is kept on (the API's), as the dropdown names them.
 static const char *const ladder_region_ids[] = { "eu", "na", "oce", "sa" };
@@ -439,6 +439,7 @@ static void Ladder_Persist(qwl_persist_t *p)
 	PERSIST(p, ladder_mode);
 	PERSIST(p, ladder_region);
 	PERSIST(p, ladder_t0);
+	PERSIST(p, ladder_scroll);
 }
 
 // Its modes, on the sub-bar.

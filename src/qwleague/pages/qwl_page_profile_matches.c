@@ -5,8 +5,8 @@ QWLeague screen — PROFILE: MATCHES, the match history; and the match row the o
 #include "qwl_page_profile.h"
 
 static int  hist_mode;                                // the history's filter: 0 every mode, else 1 + qwl_profile_mode_ids index
-static int  prof_match_ids[QWL_PROFILE_MATCHES];      // a row's match (its region's slot)
-static char prof_opp[QWL_PROFILE_MATCHES][40];        // single-opponent rows: who the name points at
+TRANSIENT static int  prof_match_ids[QWL_PROFILE_MATCHES];      // a row's match (its region's slot)
+TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][40];        // single-opponent rows: who the name points at
 
 #define PM_ROW_H   WP(92)    // the history's rows: as tall as the achievements' cards (the overview's are compact)
 #define PM_ROW_GAP WP(10)

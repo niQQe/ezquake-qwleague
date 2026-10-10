@@ -25,15 +25,15 @@ enum {
 #define AC_PLAYER  WP(28)
 
 static qwl_scroll_t ac_scroll;
-static double       ac_t0 = -10;
+TRANSIENT static double       ac_t0 = -10;
 #ifdef QWL_HOT
 static qbool        ac_mock = true;                // qwl_mock_live: example games on top (the dev client shows them from the start)
 #else
 static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev)
 #endif
-static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
-static char         ac_names[AC_NAMES][40];
-static int          ac_name_n;
+TRANSIENT static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
+TRANSIENT static char         ac_names[AC_NAMES][40];
+TRANSIENT static int          ac_name_n;
 
 static const unsigned ac_side_bright[3] = { 0x8a8a8a, 0xff5a5a, 0x6f6fff };
 static const unsigned ac_side_fill[3]   = { 0x45454f, 0x600000, 0x363692 };
@@ -493,6 +493,7 @@ static qbool Active_Command(const char *name)
 static void Active_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, ac_mock);
+	PERSIST(p, ac_scroll);
 }
 
 const qwl_page_t page_active = { .draw = Draw_Active, .enter = Active_Enter, .click = Active_Click, .scroll = &ac_scroll,

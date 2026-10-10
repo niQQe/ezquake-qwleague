@@ -95,7 +95,16 @@ src/qwleague/
   three.
 - **Checks.** `tools/qwl_dev.sh check` before a commit: our sources under
   stricter warnings, no unbounded string calls, no unused exports, no new
-  colour literals, nothing that stalls a frame (*smooth*).
+  colour literals, nothing that stalls a frame (*smooth*), no page state
+  that's neither persisted nor `TRANSIENT` (*persist*). After a change to
+  what's on screen, `tools/qwl_dev.sh shotcheck` (*Screenshots*).
+- **Live-reload state.** Every variable a page or the screen keeps at file
+  scope is `PERSIST`ed in its persist hook (where you are: a scroll, a
+  selection, the open clan) or marked `TRANSIENT` (what drawing rebuilds:
+  hit tables, caches, entrance clocks). Never a password.
+- **Fixed tables say when they're full.** A table of ours that runs out of
+  room calls `QWL_TableFull("what (ITS_LIMIT)", size)`: one console line,
+  once, instead of things quietly not appearing.
 
 ## UI framework (`src/qwleague/ui/`, `qwl_ui.h`)
 
@@ -379,10 +388,21 @@ squares drawn as nine-slices, cards carry their own corners and fade.
 ## Screenshots
 
 `qwl_autoshot 1` walks the `autoshots[]` table in `qwl_screen.c` (every
-page and sub-page), waiting on each until the API and the picture decoder
-are idle, writes one PNG per screen and quits; `tools/qwl_dev.sh shot`
-collects them. Diff a run against the last to check a refactor changed
-nothing on screen. On WSLg the GL read-back only works with
+page and sub-page), waiting on each until the API, the picture decoder and
+the animated covers are settled (covers hold their first frame in this
+mode), writes one PNG per screen and quits; `tools/qwl_dev.sh shot`
+collects them.
+
+The screens are checked like the code (`tools/qwl_shotcheck.py`):
+
+- `tools/qwl_dev.sh approve` takes two passes; the first becomes the
+  approved look (`QWL_APPROVED`, default `<game folder>/qwl-shots-approved`,
+  outside the repo: it's tens of megabytes), and what differs between the
+  two (embers, effects, live models) is masked out of every later check.
+- `tools/qwl_dev.sh shotcheck` takes a pass and fails a screen on which more
+  than 0.25% of the unmasked pixels changed, writing the new shot with the
+  change in magenta to `$QWL_SHOTS/diff/`. Look at the diffs; if the change
+  is meant, approve again. `QWL_SHOT_ONLY` narrows both. On WSLg the GL read-back only works with
 `LIBGL_ALWAYS_SOFTWARE=1`.
 
 ## Next

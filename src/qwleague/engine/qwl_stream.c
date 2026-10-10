@@ -15,6 +15,7 @@ premultiplied, like the engine's own 2D textures.
 */
 
 #include "quakedef.h"
+#include "qwl_host.h"
 #include "image.h"
 #include "vfs.h"
 #include "r_texture.h"
@@ -28,6 +29,7 @@ premultiplied, like the engine's own 2D textures.
 #define QS_AHEAD    5       // decoded frames buffered per stream
 #define QS_WORKERS  3
 #define QS_IDLE     2.0     // seconds undrawn before a stream closes
+#define QS_MASKS    8       // rounded-corner masks kept: one per (size, radius)
 
 typedef enum { SLOT_EMPTY, SLOT_DECODING, SLOT_READY } qs_slot_state_t;
 
@@ -196,7 +198,7 @@ static void Close(qs_stream_t *s, qbool delete_texture)
 // it when its stream closes, and there are only a handful of sizes.
 static const byte *RoundMask(int w, int h, float radius_frac)
 {
-	static struct { int w, h; float r; byte *m; } cache[8];
+	static struct { int w, h; float r; byte *m; } cache[QS_MASKS];
 	static int n;
 	byte *m;
 	int x, y, i;
@@ -214,7 +216,8 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 			m[y * w + x] = (byte)(d >= 0.5f ? 0 : d <= -0.5f ? 255 : (0.5f - d) * 255);
 		}
 	}
-	if (n < 8) { cache[n].w = w; cache[n].h = h; cache[n].r = r; cache[n].m = m; n++; }
+	if (n < QS_MASKS) { cache[n].w = w; cache[n].h = h; cache[n].r = r; cache[n].m = m; n++; }
+	else QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // past it each open makes (and keeps) its own
 	return m;
 }
 
@@ -288,7 +291,7 @@ mpic_t *QWL_Stream_Frame(const char *name)
 		s->shown = -1;
 		s->restart_seen = vid_restart_count;
 	}
-	cur = (int)((curtime - s->t0) * s->fps) % s->frames;
+	cur = qwl_autoshot.integer ? 0 : (int)((curtime - s->t0) * s->fps) % s->frames;   // screenshots: the same frame each run
 	if (s->shown < 0) SDL_CondBroadcast(cv);   // a stream waiting on its first frame
 	if (cur != s->want) {
 		s->want = cur;
@@ -334,6 +337,19 @@ qbool QWL_Stream_Available(const char *name)
 	ok = s->used;
 	SDL_UnlockMutex(mx);
 	return ok;
+}
+
+qbool QWL_Stream_Idle(void)
+{
+	qbool idle = true;
+	int i;
+	if (!started) return true;
+	SDL_LockMutex(mx);
+	for (i = 0; i < QS_MAX; i++) {
+		if (streams[i].used && !streams[i].failed && streams[i].shown < 0) idle = false;
+	}
+	SDL_UnlockMutex(mx);
+	return idle;
 }
 
 void QWL_Stream_Tick(void)

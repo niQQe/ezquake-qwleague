@@ -5,7 +5,7 @@ QWLeague screen — PROFILE: STATISTICS (qwl_page_profile.h).
 #include "qwl_page_profile.h"
 
 static int    stat_mode;       // 0 overall, else 1 + qwl_profile_mode_ids index
-static double stat_t0 = -10;   // the mode picked last: its figures come in anew from here
+TRANSIENT static double stat_t0 = -10;   // the mode picked last: its figures come in anew from here
 
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
 static const char *StatModeLabel(int i) { return i == 0 ? "OVERALL" : UI_Upper(qwl_mock_modes[i - 1].label); }

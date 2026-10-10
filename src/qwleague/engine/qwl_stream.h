@@ -14,6 +14,7 @@ mpic_t *QWL_Stream_Frame(const char *name);
 qbool   QWL_Stream_Available(const char *name);
 // Once a frame, before drawing: closes streams nobody has drawn lately.
 void    QWL_Stream_Tick(void);
-void    QWL_Stream_Start(void);   // its workers (QWL_Host_Init; else on first use)
+void    QWL_Stream_Start(void);
+qbool   QWL_Stream_Idle(void);    // every open stream is showing (the screenshot pass waits for it)   // its workers (QWL_Host_Init; else on first use)
 
 #endif

@@ -14,6 +14,10 @@
 #   check    the review checks before a commit (tools/qwl_check.py: strict warnings,
 #            unbounded strings, unused exports, new colour literals; --all via QWL_CHECK_ALL=1)
 #   shot     run the client with qwl_autoshot (windowed; QWL_SHOT_ONLY=<name part> for some screens) and copy its screenshots to $QWL_SHOTS
+#   shotcheck  shot, then every screen against its approved look (tools/qwl_shotcheck.py): fails on one
+#            that moved, a highlighted diff of it in $QWL_SHOTS/diff
+#   approve  two shot passes; the first becomes the approved look ($QWL_APPROVED), what differs
+#            between them (what moves on its own) is masked out of later checks
 #   hot      build the live-reload dev client (ezquake-hot.exe + qwl_ui.dll),
 #            install both into the game folder and start it
 #   watch    rebuild qwl_ui.dll whenever the UI sources change; the running
@@ -22,13 +26,15 @@
 # Env: QWL_WEB (web app checkout, default ~/qwleague), QWL_GAME (game folder,
 # default /mnt/d/qwl-ezquake), QWL_SHOTS (default /tmp/qwl-shots), QWL_API /
 # QWL_SESSION / QWL_CSRF (passed to the client for `shot`), QWL_SCALE (asset
-# bake scale, default 3).
+# bake scale, default 3), QWL_APPROVED (the approved screens, default
+# <game folder>/qwl-shots-approved: outside the repo, they're big).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 WEB="${QWL_WEB:-$HOME/qwleague}"
 GAME="${QWL_GAME:-/mnt/d/qwl-ezquake}"
 SHOTS="${QWL_SHOTS:-/tmp/qwl-shots}"
+APPROVED="${QWL_APPROVED:-$GAME/qwl-shots-approved}"
 PY="${QWL_PY:-$(command -v python3)}"
 EXE=build-mingw64-x64-cross/Release/ezquake.exe
 # ~/.local/bin/zip is a stub on this box; keep vcpkg away from it.
@@ -134,6 +140,15 @@ step_shot() {
 	sleep 1
 	# a player config may point sshot_dir elsewhere (matchinfo/screenshots)
 	mv "$GAME"/qw/qwl_*.png "$GAME"/qw/matchinfo/screenshots/qwl_*.png "$SHOTS"/ 2>/dev/null || true; ls "$SHOTS"/qwl_zz_end.png >/dev/null 2>&1 && echo "screenshots -> $SHOTS ($(ls "$SHOTS"/qwl_*.png | wc -l))" || echo "!! no screenshots"
+}
+
+step_shotcheck() { step_shot; "$PY" tools/qwl_shotcheck.py check "$SHOTS" "$APPROVED"; }
+step_approve() {
+	local run="$SHOTS"
+	SHOTS="$run/approve-a"; step_shot
+	SHOTS="$run/approve-b"; step_shot
+	SHOTS="$run"
+	"$PY" tools/qwl_shotcheck.py approve "$run/approve-a" "$run/approve-b" "$APPROVED"
 }
 
 steps=("$@"); [ ${#steps[@]} -eq 0 ] && steps=(build install)

@@ -34,8 +34,8 @@ const qwl_mock_lrow_t qwl_mock_ladder[] = {
 
 
 
-qwl_seed_t seeds[SEEDS];
-static int seed_next;
+TRANSIENT qwl_seed_t seeds[SEEDS];
+TRANSIENT static int seed_next;
 int Seed_Find(const char *name)
 {
 	int i;

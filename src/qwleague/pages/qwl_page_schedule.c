@@ -30,8 +30,8 @@ static int          sc_kind;
 static int          sc_day;                      // the day picked on the strip (0 today .. SC_DAYS - 1 later)
 static qbool        sc_picked;                   // picked by hand; until then the first day with games
 static qwl_scroll_t sc_scroll;
-static qwl_glide_t  sc_day_glide;
-static double       sc_t0 = -10;
+TRANSIENT static qwl_glide_t  sc_day_glide;
+TRANSIENT static double       sc_t0 = -10;
 #ifdef QWL_HOT
 static qbool        sc_mock = true;              // qwl_mock_schedule: example games in (the dev client shows them)
 #else
@@ -157,8 +157,8 @@ static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
 	return NULL;
 }
 
-static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
-static char sc_twitch[48];  // ...its caster's Twitch channel, "" = none
+TRANSIENT static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
+TRANSIENT static char sc_twitch[48];  // ...its caster's Twitch channel, "" = none
 static int  sc_hero_day;    // the banner's game's day on the strip
 
 // A banner's button: a pill in `c` (lighter under the pointer, a glow
@@ -351,8 +351,8 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 // ---------------------------------------------------------------------------
 // a game, as a row (after the Overwatch League's schedule)
 
-static char sc_row_qtv[QWL_UP_MAX][96];      // row slot -> its stream (a game on now), "" = none
-static char sc_row_twitch[QWL_UP_MAX][48];   // ...its caster's Twitch channel, "" = none
+TRANSIENT static char sc_row_qtv[QWL_UP_MAX][96];      // row slot -> its stream (a game on now), "" = none
+TRANSIENT static char sc_row_twitch[QWL_UP_MAX][48];   // ...its caster's Twitch channel, "" = none
 
 // A button filling `b` of a row's cell: tinted in `c` with a lit edge,
 // solid under the pointer; its icon and label (a kicker over it, if any)
@@ -755,6 +755,8 @@ static void Schedule_Persist(qwl_persist_t *p)
 	PERSIST(p, sc_day);
 	PERSIST(p, sc_picked);
 	PERSIST(p, sc_mock);
+	PERSIST(p, sc_scroll);
+	PERSIST(p, sc_hero_day);
 }
 
 // Its kinds, on the sub-bar.

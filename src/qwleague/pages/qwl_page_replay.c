@@ -19,16 +19,16 @@ enum {
 // the pointer rests, and come back on any move. The end holds the last frame
 // and offers it again.
 
-static double rp_input_t = 0;     // last pointer move / key: the controls show
-float  rp_vis = 1;         // their eased opacity
-static float  rp_last_mx = -1, rp_last_my = -1;
-static qbool  rp_hidden = false;  // H: the viewer hid them
-static qbool  rp_pick = false;    // the player list is open
-static float  rp_scrub = -1;      // seconds under the pointer on the timeline (-1 = not over it)
-static qwl_rect_t rp_track;       // where the timeline was drawn (clicks map onto it)
+TRANSIENT static double rp_input_t = 0;     // last pointer move / key: the controls show
+TRANSIENT float  rp_vis = 1;         // their eased opacity
+TRANSIENT static float  rp_last_mx = -1, rp_last_my = -1;
+TRANSIENT static qbool  rp_hidden = false;  // H: the viewer hid them
+TRANSIENT static qbool  rp_pick = false;    // the player list is open
+TRANSIENT static float  rp_scrub = -1;      // seconds under the pointer on the timeline (-1 = not over it)
+TRANSIENT static qwl_rect_t rp_track;       // where the timeline was drawn (clicks map onto it)
 static const float rp_speeds[] = { 0.25f, 0.5f, 1, 2, 4 };
 
-static double rp_hidden_t = -10;  // when they were hidden (the show tab is bright a while after)
+TRANSIENT static double rp_hidden_t = -10;  // when they were hidden (the show tab is bright a while after)
 
 static void Replay_Wake(void) { rp_input_t = curtime; }
 

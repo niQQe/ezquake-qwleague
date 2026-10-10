@@ -16,15 +16,15 @@ static int    clan_mode = 0;             // 0 4on4, 1 2on2
 static char   clan_region[4] = "";       // country filter, "" = all
 int    clan_view = 0;             // 0 directory, 1 a clan
 static qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
-double clan_open_t0 = -10, clan_list_t0 = -10;
-static qwl_rect_t clan_from;             // the opened card's banner, for the flight
+TRANSIENT double clan_open_t0 = -10, clan_list_t0 = -10;
+TRANSIENT static qwl_rect_t clan_from;             // the opened card's banner, for the flight
 static qwl_scroll_t clan_scroll;
-static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
-static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
-static float  clan_hover_k[QWL_CLANS_MAX];
-static qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's banner was drawn (the flight starts there)
-static qwl_rect_t clan_mine_tag;
-static qwl_clans_t clan_list_cache;      // last directory snapshot (for clicks)
+TRANSIENT static int    clan_hit[CLAN_HITS];       // region slot -> index into the directory
+TRANSIENT static char   clan_member_hit[QWL_CLAN_MEMBERS][40];
+TRANSIENT static float  clan_hover_k[QWL_CLANS_MAX];
+TRANSIENT static qwl_rect_t clan_hit_tag[CLAN_HITS]; // where each card's banner was drawn (the flight starts there)
+TRANSIENT static qwl_rect_t clan_mine_tag;
+TRANSIENT static qwl_clans_t clan_list_cache;      // last directory snapshot (for clicks)
 
 static const char *ClanModeId(void) { return clan_mode ? "2on2" : "4on4"; }
 
@@ -535,6 +535,10 @@ static qbool Clans_Command(const char *name)
 static void Clans_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, clan_mode);
+	PERSIST(p, clan_region);
+	PERSIST(p, clan_view);
+	PERSIST(p, clan_open);
+	PERSIST(p, clan_scroll);
 }
 
 // Its modes, on the sub-bar. On a clan, its own mode is the one lit, and
