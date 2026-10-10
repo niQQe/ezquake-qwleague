@@ -4,7 +4,7 @@ QWLeague clips, played in the engine — see qwl_api.h.
 The website plays a saved clip in its WebGL demo player; the client has the
 real thing. Playing one:
 
-  1. resolve (worker thread): GET /api/matches/<id> for the map's demo
+  1. resolve (a job, qwl_pool.c): GET /api/matches/<id> for the map's demo
      (hub_demo_download_url) and its pregame offset; the session's
      highlights carry a better offset (and a local demo_url) when analysed.
   2. download the .mvd(.gz) into <gamedir>/demos/qwl/, unless it's there.
@@ -25,10 +25,10 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 #include "menu.h"
 #include "qwl_api.h"
 #include "vfs.h"
+#include "qwl_pool.h"
 
 #include <jansson.h>
 #include <SDL_mutex.h>
-#include <SDL_thread.h>
 #include <curl/curl.h>
 
 extern double demostarttime;
@@ -158,7 +158,7 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 	return true;
 }
 
-static int Resolve_Thread(void *p)
+static int Resolve_Job(void *p)
 {
 	int gen = (int)(intptr_t)p;
 	char *buf = (char *)Q_malloc(CLIP_BUF), err[160], url[512] = "", path[256], file[MAX_OSPATH], dir[MAX_OSPATH];
@@ -254,7 +254,7 @@ static int Resolve_Thread(void *p)
 
 // Fetches fetch_list[] into <gamedir>/: models from the asset CDN, the map
 // from the map CDN. Anything that fails is left to the engine (it plays on).
-static int Assets_Thread(void *p)
+static int Assets_Job(void *p)
 {
 	int gen = (int)(intptr_t)p, i;
 	char err[160], url[256], path[MAX_OSPATH], dir[MAX_OSPATH];
@@ -277,7 +277,7 @@ static int Assets_Thread(void *p)
 	return 0;
 }
 
-static int View_Thread(void *p)
+static int View_Job(void *p)
 {
 	char buf[1024], err[128], path[64];
 	snprintf(path, sizeof(path), "/api/clips/%d/view", (int)(intptr_t)p);
@@ -287,7 +287,6 @@ static int View_Thread(void *p)
 
 void QWL_Clip_Play(const qwl_clip_t *clip)
 {
-	SDL_Thread *t;
 	QWL_Clip_Cancel();
 	Lock();
 	memset(&st, 0, sizeof(st));
@@ -297,9 +296,7 @@ void QWL_Clip_Play(const qwl_clip_t *clip)
 	Unlock();
 	launched = jumped = viewed = false;
 	assets_checked = false;
-	t = SDL_CreateThread(Resolve_Thread, "QWLeague clip", (void *)(intptr_t)worker_gen);
-	if (t) SDL_DetachThread(t);
-	else Fail(worker_gen, "could not start the download");
+	if (!QWL_Jobs_Run(Resolve_Job, (void *)(intptr_t)worker_gen)) Fail(worker_gen, "could not start the download");
 }
 
 void QWL_Clip_Cancel(void)
@@ -437,16 +434,13 @@ void QWL_Clip_Frame(void)
 		}
 		if (!fetch_count) { assets_checked = true; }
 		else {
-			SDL_Thread *t;
 			Lock();
 			st.state = QWL_CLIP_DOWNLOADING;
 			st.progress = 0;
 			st.assets = true;
 			Unlock();
 			Com_Printf("qwl clip: fetching %d game asset%s for the replay\n", fetch_count, fetch_count == 1 ? "" : "s");
-			t = SDL_CreateThread(Assets_Thread, "QWLeague assets", (void *)(intptr_t)cancel_gen);
-			if (t) SDL_DetachThread(t);
-			else assets_checked = true;
+			if (!QWL_Jobs_Run(Assets_Job, (void *)(intptr_t)cancel_gen)) assets_checked = true;   // plays without them
 			return;
 		}
 	}
@@ -501,8 +495,7 @@ void QWL_Clip_Frame(void)
 		st.state = QWL_CLIP_PLAYING;
 		Unlock();
 		if (!viewed && st.clip.id) {
-			SDL_Thread *t = SDL_CreateThread(View_Thread, "QWLeague clip view", (void *)(intptr_t)st.clip.id);
-			if (t) SDL_DetachThread(t);
+			QWL_Jobs_Run(View_Job, (void *)(intptr_t)st.clip.id);   // counted or not, it plays
 			viewed = true;
 		}
 		return;

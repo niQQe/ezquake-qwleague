@@ -24,6 +24,7 @@ client writes game state.
 #include "net.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_pool.h"
 
 #include <jansson.h>
 #include <SDL_mutex.h>
@@ -210,74 +211,28 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 }
 
 // ---------------------------------------------------------------------------
-// workers: a few threads that run the requests queued for them, instead of a
-// thread per request. Only sign-in (which waits on the browser) has its own.
+// workers: a few threads that run the requests queued for them (qwl_pool.c),
+// instead of a thread per request.
 
 #define NET_WORKERS 4
-#define NET_QUEUE   64
 
-typedef struct { SDL_ThreadFunction fn; void *arg; } net_job_t;
-
-static net_job_t  net_q[NET_QUEUE];
-static int        net_head, net_n;
-static int        net_pending;      // queued + running, for QWL_API_Idle
-static SDL_mutex *net_lock;
-static SDL_cond  *net_wake;
-
-static int Net_Worker(void *unused)
-{
-	net_job_t job;
-	(void)unused;
-	for (;;) {
-		SDL_LockMutex(net_lock);
-		while (!net_n) SDL_CondWait(net_wake, net_lock);
-		job = net_q[net_head];
-		net_head = (net_head + 1) % NET_QUEUE;
-		net_n--;
-		SDL_UnlockMutex(net_lock);
-		job.fn(job.arg);
-		SDL_LockMutex(net_lock);
-		net_pending--;
-		SDL_UnlockMutex(net_lock);
-	}
-	return 0;
-}
+static qwl_pool_t net;
 
 static void Net_Init(void)
 {
-	int i;
-	net_lock = SDL_CreateMutex();
-	net_wake = SDL_CreateCond();
-	for (i = 0; i < NET_WORKERS; i++) {
-		SDL_Thread *t = SDL_CreateThread(Net_Worker, "QWLeague net", NULL);
-		if (t) SDL_DetachThread(t);
-	}
+	QWL_Pool_Start(&net, "QWLeague net", NET_WORKERS);
 }
 
 // Queue fn(arg) for a worker. False when the queue is full: the caller still
 // owns arg and should treat the request as not started (it retries later).
 qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg)
 {
-	SDL_LockMutex(net_lock);
-	if (net_n == NET_QUEUE) {
-		SDL_UnlockMutex(net_lock);
-		return false;
-	}
-	net_q[(net_head + net_n) % NET_QUEUE].fn = fn;
-	net_q[(net_head + net_n) % NET_QUEUE].arg = arg;
-	net_n++;
-	net_pending++;
-	SDL_CondSignal(net_wake);
-	SDL_UnlockMutex(net_lock);
-	return true;
+	return QWL_Pool_Submit(&net, fn, arg);
 }
 
 qbool QWL_API_Idle(void)
 {
-	qbool idle;
-	SDL_LockMutex(net_lock);
-	idle = net_pending == 0;
-	SDL_UnlockMutex(net_lock);
+	qbool idle = QWL_Pool_Idle(&net);
 	SDL_LockMutex(qwla_mutex);
 	idle = idle && in_flight == 0;
 	SDL_UnlockMutex(qwla_mutex);

@@ -139,9 +139,8 @@ SYNC_LOAD = re.compile(r'\b(R_Load\w*Image|R_LoadTexture\w*|FS_LoadTempFile|FS_L
 SYNC_LOAD_OK = ('ui/qwl_ui_draw.c',   # a picture in a pak (no loose file for the loader), once
                 'ui/qwl_ui_text.c')   # the baked charsets, the fallback font
 THREAD = re.compile(r'\bSDL_CreateThread\s*\(')
-THREAD_OK = ('engine/qwl_picload.c', 'engine/qwl_model3d.c', 'engine/qwl_stream.c',   # QWL_Host_Init's workers
-             'engine/api/qwl_api.c',                                                  # the network worker (QWLA_Submit)
-             'engine/qwl_clip.c', 'engine/api/qwl_api_auth.c')                        # predate the rule
+THREAD_OK = ('engine/qwl_pool.c',                                                     # the pools: anything else submits a job
+             'engine/qwl_picload.c', 'engine/qwl_model3d.c', 'engine/qwl_stream.c')  # loaders with queues of their own
 
 def check_smooth():
     out = []

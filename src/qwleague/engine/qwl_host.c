@@ -11,6 +11,7 @@ See qwl_host.h.
 #include "r_texture.h"
 #include "qwl_model3d.h"
 #include "qwl_picload.h"
+#include "qwl_pool.h"
 #include "qwl_stream.h"
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
@@ -123,10 +124,11 @@ void QWL_Host_Init(void)
 	for (i = 0; i < (int)(sizeof(commands) / sizeof(commands[0])); i++) {
 		Cmd_AddCommand((char *)commands[i], Command_f);
 	}
+	// every background thread now (qwl_pool.h): one made mid-session, with the
+	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
+	// animated cover). The API starts its own pool in QWL_API_Init.
+	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
-	// the background workers (pictures, models, animation streams) now: one
-	// made mid-session, with the GPU driver's frames queued, held the driver
-	// up ~100 ms (a ladder's first animated cover)
 	QWL_PicLoad_Start();
 	QWL_Model3D_Start();
 	QWL_Stream_Start();

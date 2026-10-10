@@ -54,6 +54,7 @@ src/qwleague/
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
 | `qwl_clip.c` | Clip / demo replays: download, missing-asset fetch, playback. |
+| `qwl_pool.c` | Worker pools made at start-up: the API's requests, long jobs (a replay's download, sign-in). Nothing makes a thread mid-session. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*). |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
@@ -88,9 +89,10 @@ src/qwleague/
   `UI_Pic` & co and models through `UI_Model` (they load in the background;
   a page warms its models from its `prefetch` hook); entrances timed on
   `UI_Now()`, never `curtime` (`t0 = UI_Now()`, then `ViewClock(t0)` or
-  `UI_Now() - t0`); background work on a worker `QWL_Host_Init` starts (or
-  `QWLA_Submit`), never a new thread made mid-session. The check enforces
-  all three.
+  `UI_Now() - t0`); background work as a job on a pool `QWL_Host_Init`
+  starts (`QWLA_Submit` for a request, `QWL_Jobs_Run` for anything long;
+  `qwl_pool.h`), never a thread made mid-session. The check enforces all
+  three.
 - **Checks.** `tools/qwl_dev.sh check` before a commit: our sources under
   stricter warnings, no unbounded string calls, no unused exports, no new
   colour literals, nothing that stalls a frame (*smooth*).

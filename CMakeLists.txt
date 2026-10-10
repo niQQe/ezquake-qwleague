@@ -709,6 +709,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_picload.c
+        ${QWL_DIR}/engine/qwl_pool.c
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_text.c
 )

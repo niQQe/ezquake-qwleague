@@ -8,6 +8,7 @@ the shared machinery: qwl_api_internal.h.
 #include "net.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_pool.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -153,7 +154,7 @@ void QWL_API_Refresh(void)
 
 typedef struct { char identifier[256]; char password[256]; } login_args_t;
 
-static int Login_Thread(void *p)
+static int Login_Job(void *p)
 {
 	login_args_t *a = (login_args_t *)p;
 	static char buf[QWLA_RESP_MAX];
@@ -183,8 +184,6 @@ static int Login_Thread(void *p)
 void QWL_API_Login(const char *identifier, const char *password)
 {
 	login_args_t *a;
-	SDL_Thread *thread;
-
 	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
 		return;
 	}
@@ -192,13 +191,11 @@ void QWL_API_Login(const char *identifier, const char *password)
 	strlcpy(a->identifier, identifier, sizeof(a->identifier));
 	strlcpy(a->password, password, sizeof(a->password));
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
-	thread = SDL_CreateThread(Login_Thread, "QWLeague login", a);
-	if (!thread) {
+	if (!QWL_Jobs_Run(Login_Job, a)) {
+		memset(a, 0, sizeof(*a));   // never leave a password lying in freed memory
 		free(a);
-		SetAuth(QWL_AUTH_IDLE, NULL, SDL_GetError());
-		return;
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is busy, try again");
 	}
-	SDL_DetachThread(thread);
 }
 
 // ---------------------------------------------------------------------------
@@ -361,7 +358,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, char *code, 
 	}
 }
 
-static int OAuth_Thread(void *p)
+static int OAuth_Job(void *p)
 {
 	char provider[16];
 	static char buf[QWLA_RESP_MAX];
@@ -420,7 +417,6 @@ static int OAuth_Thread(void *p)
 
 void QWL_API_OAuth(const char *provider)
 {
-	SDL_Thread *thread;
 	char *arg;
 
 	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
@@ -431,13 +427,10 @@ void QWL_API_OAuth(const char *provider)
 	}
 	arg = strdup(provider);
 	SetAuth(QWL_AUTH_BUSY, provider, NULL);
-	thread = SDL_CreateThread(OAuth_Thread, "QWLeague oauth", arg);
-	if (!thread) {
+	if (!QWL_Jobs_Run(OAuth_Job, arg)) {
 		free(arg);
-		SetAuth(QWL_AUTH_IDLE, NULL, SDL_GetError());
-		return;
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is busy, try again");
 	}
-	SDL_DetachThread(thread);
 }
 
 void QWL_API_OpenSite(const char *path)
