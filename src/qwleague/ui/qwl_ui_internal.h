@@ -23,6 +23,8 @@ The QWLeague UI framework's insides, shared by its files and no one else
 // fill and glyph is trimmed before it's queued (qwl_ui_draw.c).
 extern qbool qwlui_clip_on;
 extern float qwlui_clip_x0, qwlui_clip_y0, qwlui_clip_x1, qwlui_clip_y1;
+void  QWLUI_ClipReset(void);   // a new frame: no clip (one left open last frame ends with it)
+void  QWLUI_HitReset(void);    // ...nor hit bounds
 
 // A colour as it must be drawn so it shows as meant under the player's gamma /
 // contrast (qwl_ui_draw.c).

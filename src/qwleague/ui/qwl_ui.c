@@ -34,7 +34,6 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 
 // the scale stack (UI_ScaleBegin)
 #define SCALE_DEPTH 4
-#define WP_GROW 12.0f  // the most a press-able grows across, canvas units: a long row's few pixels
 static struct { float s, ox, oy, k, xs; } scale_stack[SCALE_DEPTH];
 static int scale_n;
 
@@ -56,6 +55,13 @@ static int          region_count;
 double UI_Now(void)
 {
 	return qwl_ui.now;
+}
+
+#define UI_SHOT_MOMENT 12.5   // the moment screenshots show what loops
+
+double UI_AnimTime(void)
+{
+	return qwl_autoshot.integer ? UI_SHOT_MOMENT : curtime;
 }
 
 void UI_BeginFrame(void)
@@ -86,7 +92,9 @@ void UI_BeginFrame(void)
 	qwl_ui.k = qwl_ui.xs = 1;
 	qwl_ui.cw = qwl_ui.px_w / qwl_ui.s;
 	qwl_ui.ox = qwl_ui.oy = 0;
-	scale_n = 0;   // a scale left open last frame (it shouldn't be) ends with it
+	scale_n = 0;   // a scale left open last frame (it shouldn't be) ends with it; a clip, hit bounds too
+	QWLUI_ClipReset();
+	QWLUI_HitReset();
 	Draw_SetAdditive(false);
 	region_count = 0;
 }
@@ -130,9 +138,13 @@ int UI_Hover(void)
 
 // Hit bounds (UI_HitBounds, and every UI_ClipBegin): regions are trimmed to
 // them, so what is half scrolled out answers for the half still showing and
-// the hidden half can't take a click meant for a bar above or below.
+// the hidden half can't take a click meant for a bar above or below. They
+// nest as clips do: inside another, only where both are.
+#define HIT_DEPTH 8
 static qbool      hit_on;
 static qwl_rect_t hit_r;   // translated, as regions are
+static struct { qbool on; qwl_rect_t r; } hit_stack[HIT_DEPTH];
+static int        hit_n;
 
 // r as the frame's own canvas has it: the offset, then the scale (a region
 // is matched to the pointer there).
@@ -144,12 +156,28 @@ qwl_rect_t UI_ToBase(qwl_rect_t r)
 
 void UI_HitBounds(qwl_rect_t r)
 {
-	hit_r = UI_ToBase(r);
+	qwl_rect_t b = UI_ToBase(r);
+	if (hit_n == HIT_DEPTH) Com_DPrintf("UI_HitBounds: nested past %d: the innermost stays until they unwind\n", HIT_DEPTH);
+	if (hit_n < HIT_DEPTH) { hit_stack[hit_n].on = hit_on; hit_stack[hit_n].r = hit_r; }
+	hit_n++;
+	if (hit_on) {   // inside another
+		float x0 = max(b.x, hit_r.x), y0 = max(b.y, hit_r.y);
+		float x1 = min(b.x + b.w, hit_r.x + hit_r.w), y1 = min(b.y + b.h, hit_r.y + hit_r.h);
+		b = Rect(x0, y0, max(0.0f, x1 - x0), max(0.0f, y1 - y0));
+	}
+	hit_r = b;
 	hit_on = true;
 }
 
 void UI_HitBoundsEnd(void)
 {
+	if (hit_n <= 0) return;
+	if (--hit_n < HIT_DEPTH) { hit_on = hit_stack[hit_n].on; hit_r = hit_stack[hit_n].r; }
+}
+
+void QWLUI_HitReset(void)
+{
+	hit_n = 0;
 	hit_on = false;
 }
 

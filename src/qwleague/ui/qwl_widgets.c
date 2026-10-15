@@ -8,6 +8,7 @@ click to the page.
 
 #include "quakedef.h"
 #include "qwl_ui.h"
+#include "Ctrl_EditBox.h"
 
 // ---------------------------------------------------------------------------
 // glide: an indicator easing to where the selection is (snaps the first time)
@@ -245,18 +246,26 @@ void UI_Card(qwl_rect_t r, color_t c)
 // last region takes the pointer. The page keeps whether it's open, toggles it
 // on the box, takes an option and closes it, and closes it on the backdrop
 // or ESC.
+const qwl_drop_look_t ui_drop_dark = { HEX_DROP, HEX_DROP_HOT, HEX_WHITE };
+const qwl_drop_look_t ui_drop_light = { HEX_DROP_PILL, HEX_WHITE, HEX_DROP_INK };
+
 void UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open)
+{
+	UI_DropdownLook(box, id, labels, n, sel, open, &ui_drop_dark);
+}
+
+void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open, const qwl_drop_look_t *look)
 {
 	float k = UI_HoverKQuick(id), s = 1 + DROP_GROW * k, h = box.h * s, w = box.w * s, rad = QWL_RADIUS_SOFT;
 	qwl_rect_t b = Rect(box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
-	qwl_text_t t = THead(h * 0.46f, COL_WHITE);   // its caps a third of the box, as Overwatch's
+	qwl_text_t t = THead(h * 0.46f, QWL_RGB(look->ink, 255));   // its caps a third of the box, as Overwatch's
 	int i, lit = -1;
 	t.track = 0.02f;
 	if (open) UI_Backdrop(id + 1 + n, Rect(0, 0, CW, CH));
-	UI_NineSliceTint(b, rad, "rr-white", k > 0.5f || open ? COL_DROP_HOT : COL_DROP, 1.0f);
+	UI_NineSliceTint(b, rad, "rr-white", QWL_RGB(k > 0.5f || open ? look->box_hot : look->box, 255), 1.0f);
 	UI_TextBox(Rect(b.x + h * 0.42f, b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, sel >= 0 && sel < n ? labels[sel] : "");
 	UI_PicTint(Rect(b.x + b.w - h * 0.42f - h * 0.44f, b.y + h * 0.39f, h * 0.44f, h * 0.22f),
-	           open ? "icon-caret-up" : "icon-caret-down", COL_WHITE, 1.0f);
+	           open ? "icon-caret-up" : "icon-caret-down", QWL_RGB(look->ink, 255), 1.0f);
 	UI_Region(id, box);
 	if (!open) return;
 	{
@@ -363,4 +372,31 @@ void UI_ScrollBy(qwl_scroll_t *s, float units)
 void UI_ScrollReset(qwl_scroll_t *s)
 {
 	s->pos = s->to = 0;
+}
+
+// ---------------------------------------------------------------------------
+// text field
+
+void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret)
+{
+	char shown[MAX_EDITTEXT + 1];
+	qwl_text_t t = TBody(14, COL_FG);
+	qwl_rect_t in = Rect(r.x + 14, r.y, r.w - 28, r.h);
+	int i, len = (int)strlen(e->text);
+	UI_NineSlice(r, 10, "rr-surface-2", 1.0f);
+	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
+	if (secret) {
+		for (i = 0; i < len; i++) shown[i] = '*';
+		shown[len] = '\0';
+	}
+	else strlcpy(shown, e->text, sizeof(shown));
+	if (!len && placeholder) UI_TextBox(in, TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
+	else UI_TextBox(in, t, HA_LEFT, VA_MIDDLE, shown);
+	if (focused && (((int)(curtime * 2)) & 1)) {   // the caret, after what's before it
+		char head[MAX_EDITTEXT + 1];
+		strlcpy(head, shown, sizeof(head));
+		head[min((int)e->pos, len)] = '\0';
+		UI_Fill(Rect(in.x + UI_TextWidth(t, head) + 1, r.y + 9, 1.5f, r.h - 18), COL_ACCENT);
+	}
+	UI_Region(id, r);
 }

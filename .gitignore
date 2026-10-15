@@ -31,5 +31,5 @@ vcpkg_installed/
 # QWLeague: generated art and packages (tools/qwl_dev.sh assets / package)
 dist/qwleague-client-win64/
 dist/qwleague-client-win64.zip
-tools/__pycache__/
+__pycache__/
 dist/qwleague/

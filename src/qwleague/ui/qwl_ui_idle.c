@@ -15,6 +15,7 @@ at different times.
 
 #include "quakedef.h"
 #include "qwl_ui.h"
+#include "qwl_host.h"
 
 #define IDLE_BREATH   4.6     // seconds a breath takes, in and out and the pause
 #define IDLE_SWAY     9.2     // ...the weight going over and back
@@ -68,7 +69,7 @@ static void Look(double t, unsigned seed, float *yaw, float *pitch)
 void UI_CharacterLookAt(qwl_gaze_t *look, float head_x, float head_y, float depth, float dt)
 {
 	float mx = qwl_ui.mx, my = qwl_ui.my, ty = 0, tp = 0, tw = 0;
-	if (mx >= 0) {
+	if (mx >= 0 && !qwl_autoshot.integer) {   // screenshots: the pointer's wherever the desk left it
 		if (fabs(mx - look->mx) + fabs(my - look->my) > 0.5f) look->moved = curtime;
 		look->mx = mx; look->my = my;
 		if (curtime - look->moved < LOOK_FOR) {

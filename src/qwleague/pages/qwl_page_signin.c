@@ -59,30 +59,11 @@ qbool Login_Key(int key, wchar unichar)
 	}
 }
 
+// A field with its label over it.
 static void Draw_Field(int id, float x, float y, float w, const char *label, CEditBox *e, qbool focused, qbool secret)
 {
-	char shown[MAX_EDITTEXT + 1];
-	float h = 36, tx = x + 14;
-	int i, len = (int)strlen(e->text);
-
 	Display(x, y - 15, 10, 0.3f, label, COL_FG_DIM, text_align_left, 0);
-	NineSlice(x, y, w, h, 10, "rr-surface-2", 1.0f);
-	if (focused) NineSlice(x - 1, y - 1, w + 2, h + 2, 11, "rim-accent", 1.0f);
-	if (secret) {
-		for (i = 0; i < len; i++) shown[i] = '*';
-		shown[len] = '\0';
-	}
-	else {
-		strlcpy(shown, e->text, sizeof(shown));
-	}
-	Text(tx, y + 10, 14, shown, COL_FG, text_align_left, 0);
-	if (focused && (((int)(curtime * 2)) & 1)) {
-		char head[MAX_EDITTEXT + 1];
-		strlcpy(head, shown, sizeof(head));
-		head[min((int)e->pos, len)] = '\0';
-		Fill(tx + TextWidth(14, head) + 1, y + 9, 1.5f, h - 18, COL_ACCENT);
-	}
-	Region(id, x, y, w, h);
+	UI_TextField(id, Rect(x, y, w, 36), e, NULL, focused, secret);
 }
 
 #define LOGIN_W 420

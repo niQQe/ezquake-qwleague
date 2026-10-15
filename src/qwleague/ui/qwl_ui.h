@@ -39,7 +39,8 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_WIN           QWL_RGB(QWL_HEX_WIN, 255)
 #define COL_LOSS          QWL_RGB(QWL_HEX_LOSS, 255)
 #define COL_GOLD          QWL_RGB(QWL_HEX_WARN, 255)
-#define COL_WHITE         QWL_RGB(0xffffff, 255)
+#define HEX_WHITE         0xffffff
+#define COL_WHITE         QWL_RGB(HEX_WHITE, 255)
 #define COL_INK           QWL_RGB(0x1f1f1f, 255)  // text on white (Google button)
 #define COL_BLACK         QWL_RGB(0x000000, 255)
 #define COL_RIM_LIFT      QWL_RGB(0x464654, 255)  // a rim lifted a step off the strong border (glass controls)
@@ -83,19 +84,27 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
 #define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
 #define COL_BAND          QWL_RGB(QWL_HEX_BAND, 255)
-// list rows: square and flat (the ladder's)
-#define COL_ROW           QWL_RGB(0x1d1f28, 255)
-#define COL_ROW_HOT       QWL_RGB(0x262833, 255)
-#define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // one of the top three
-#define COL_ROW_ME        QWL_RGB(0x321817, 255)   // yours
+// rows and cards: flat plates (a list's rows, a card's ground)
+#define HEX_ROW           0x1d1f28
+#define COL_ROW           QWL_RGB(HEX_ROW, 255)
+#define COL_ROW_HOT       QWL_RGB(0x262833, 255)   // ...under the pointer
+#define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // ...a step lighter: a heading band, a raised card
+#define COL_ROW_ME        QWL_RGB(0x321817, 255)   // ...yours
+// art tints
+#define COL_SUBDUED       QWL_RGB(0x8c8c8c, 255)  // multiplied over art: its colour toned down, still opaque
+#define COL_IMPACT        QWL_RGB(0xe11d2a, 255)  // a hit landing: the red flash over a figure
 #define QWL_RADIUS_SOFT   4.0f   // a card's corner (rows, dropdowns): soft, barely rounded
 // a dropdown (UI_Dropdown): a dark box, its list a darker panel, the one
 // picked or under the pointer a light pill with dark caps (Overwatch's)
-#define COL_DROP          QWL_RGB(0x272833, 255)
-#define COL_DROP_HOT      QWL_RGB(0x31323f, 255)
+#define HEX_DROP          0x272833
+#define HEX_DROP_HOT      0x31323f
+#define HEX_DROP_PILL     0xe9e9ef
+#define HEX_DROP_INK      0x14151b
+#define COL_DROP          QWL_RGB(HEX_DROP, 255)
+#define COL_DROP_HOT      QWL_RGB(HEX_DROP_HOT, 255)
 #define COL_DROP_MENU     QWL_RGB(0x18191f, 255)
-#define COL_DROP_PILL     QWL_RGB(0xe9e9ef, 255)
-#define COL_DROP_INK      QWL_RGB(0x14151b, 255)
+#define COL_DROP_PILL     QWL_RGB(HEX_DROP_PILL, 255)
+#define COL_DROP_INK      QWL_RGB(HEX_DROP_INK, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
 
@@ -150,6 +159,10 @@ float UI_Ease(float cur, float target, float dt, float speed);
 // UI_BeginFrame.
 #define UI_STALL 0.1
 double UI_Now(void);
+// What loops on its own (a model turning, a character breathing) runs on
+// this: curtime, but one fixed moment while qwl_autoshot is on, so every
+// screenshot pass catches it the same (tools/qwl_shotcheck.py).
+double UI_AnimTime(void);
 
 // ---------------------------------------------------------------------------
 // rects + layout
@@ -170,6 +183,15 @@ qwl_rect_t ROffset(qwl_rect_t r, float dx, float dy);
 
 void UI_Region(int id, qwl_rect_t r);
 void UI_Backdrop(int id, qwl_rect_t r);   // takes clicks, gives no hover feedback
+// Layout on the screen's pixels (in the transform now): an x / y / box moved
+// to the nearest pixel edges, so fills and nine-slices laid on them meet
+// exactly and straight edges stay sharp. Snap inside a grow, not before it.
+float      UI_SnapX(float x);
+float      UI_SnapY(float y);
+qwl_rect_t UI_SnapRect(qwl_rect_t r);
+
+#define WP_GROW 12.0f   // the most a press-able grows across under the pointer (UI_GrowBegin), canvas units: a clip round a row leaves it this
+
 // Regions registered until UI_HitBoundsEnd are trimmed to r (UI_ClipBegin
 // sets this too): a row half under a bar is pressable only where it shows.
 void  UI_HitBounds(qwl_rect_t r);
@@ -212,6 +234,7 @@ void  UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha);
 // A baked plate whose PNG carries a shadow margin of 1/12 of its height on
 // every side (see tools/qwl_assets.py `plate`): drawn so the plate fills r.
 void  UI_Plate(qwl_rect_t r, const char *name, float alpha);
+void  UI_PlateTint(qwl_rect_t r, const char *name, color_t tint, float alpha);   // ...its colour times tint
 void  UI_ReloadPics(void);
 // A web avatar id ("avatar-14", "default-2", NULL = default) from the round
 // avatar atlas (gfx/qwl/avatar-atlas.png, src/qwleague/generated/qwl_avatars.h).
@@ -295,6 +318,8 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 // ---- shared components (qwl_ui.c, end)
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.
 void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
+void    UI_PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, float radius, float alpha);   // ...the picture at art, cut to r
+void    UI_PicRoundedTintAt(qwl_rect_t r, qwl_rect_t art, const char *name, color_t tint, float radius, float alpha);   // ...and tinted
 void    UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha);   // ...cut on slants (each edge sl / sr further right at the top), left corners rl
 float   UI_HoverK(int id);                                   // eased hover weight of a region
 float   UI_HoverKQuick(int id);                              // ...instant: 0 or 1 (what grows under the pointer snaps)
@@ -341,6 +366,16 @@ float UI_Chips(float x, float y, float h, float px, const char *const *labels, i
 // Back to where a detail view was opened from ("ALL TOURNAMENTS"): returns its width.
 void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card, its corners soft
 void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i, id + 1 + n (outside)
+// ...its box in a look of its own (the menu it opens is the same): the dark
+// one is UI_Dropdown's; the light one stands off a bright ground (LADDER's).
+typedef struct { unsigned box, box_hot, ink; } qwl_drop_look_t;   // hex (QWL_RGB isn't constant)
+extern const qwl_drop_look_t ui_drop_dark, ui_drop_light;
+void    UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open, const qwl_drop_look_t *look);
+// A one-line text field (sign-in, the ladder's search) on the edit box `e`:
+// the text, or `placeholder` dim while it's empty; while it has the keys
+// (focused) edged in the accent, its caret blinking. secret: shown as stars.
+struct CEditBox_s;
+void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret);
 float   UI_BackLink(int id, float x, float y, float h, const char *label);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);

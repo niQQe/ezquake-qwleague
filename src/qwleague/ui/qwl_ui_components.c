@@ -119,22 +119,40 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 // to be matched (as a corner mask would have to be).
 void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha)
 {
-	qwl_rect_t art;
-	float px = 1.0f / qwl_ui.s, y;   // a screen pixel, in canvas units
 	if (r.w <= 0 || r.h <= 0) return;
-	art = r.w / r.h > aspect ? Rect(r.x, r.y + (r.h - r.w / aspect) / 2, r.w, r.w / aspect)
-	                         : Rect(r.x + (r.w - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	UI_PicRoundedAt(r, r.w / r.h > aspect ? Rect(r.x, r.y + (r.h - r.w / aspect) / 2, r.w, r.w / aspect)
+	                                      : Rect(r.x + (r.w - r.h * aspect) / 2, r.y, r.h * aspect, r.h), name, radius, alpha);
+}
+
+// The same with the picture wherever `art` puts it (moving, growing), cut to
+// r with its corners rounded; tint: its colour times that (NULL: as it is).
+static void PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, const color_t *tint, float radius, float alpha)
+{
+	float px = 1.0f / qwl_ui.s, y;   // a screen pixel, in canvas units
+	int pass;
+	if (r.w <= 0 || r.h <= 0) return;
 	radius = min(radius, min(r.w, r.h) / 2);
 	for (y = 0; y < radius; y += px) {
 		float dy = radius - (y + px / 2), dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
-		UI_ClipBegin(Rect(r.x + dx, r.y + y, r.w - 2 * dx, px + 0.01f));
-		UI_Pic(art, name, alpha);
-		UI_ClipBegin(Rect(r.x + dx, r.y + r.h - y - px, r.w - 2 * dx, px + 0.01f));
-		UI_Pic(art, name, alpha);
+		for (pass = 0; pass < 2; pass++) {   // the top row's strip, then the bottom's
+			UI_ClipBegin(Rect(r.x + dx, pass ? r.y + r.h - y - px : r.y + y, r.w - 2 * dx, px + 0.01f));
+			if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
+			UI_ClipEnd();
+		}
 	}
 	UI_ClipBegin(Rect(r.x, r.y + radius, r.w, r.h - 2 * radius));
-	UI_Pic(art, name, alpha);
+	if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
 	UI_ClipEnd();
+}
+
+void UI_PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, float radius, float alpha)
+{
+	PicRoundedAt(r, art, name, NULL, radius, alpha);
+}
+
+void UI_PicRoundedTintAt(qwl_rect_t r, qwl_rect_t art, const char *name, color_t tint, float radius, float alpha)
+{
+	PicRoundedAt(r, art, name, &tint, radius, alpha);
 }
 
 // A picture of the given aspect covering r, cut to a slanted shape: its left
@@ -155,8 +173,8 @@ void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float
 		if (dy > 0) x0 += rl - (float)sqrt(max(0.0f, rl * rl - dy * dy));
 		UI_ClipBegin(Rect(x0, r.y + y, x1 - x0, px + 0.01f));
 		UI_Pic(art, name, alpha);
+		UI_ClipEnd();
 	}
-	UI_ClipEnd();
 }
 
 // A round chevron button (dir -1 left, +1 right).

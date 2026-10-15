@@ -22,6 +22,7 @@
 #            install both into the game folder and start it
 #   watch    rebuild qwl_ui.dll whenever the UI sources change; the running
 #            dev client swaps it in within a second (Ctrl-C to stop)
+#   ui       rebuild qwl_ui.dll once (as watch does on a save): the running dev client swaps it in
 #
 # Env: QWL_WEB (web app checkout, default ~/qwleague), QWL_GAME (game folder,
 # default /mnt/d/qwl-ezquake), QWL_SHOTS (default /tmp/qwl-shots), QWL_API /
@@ -71,7 +72,7 @@ MIRROR="${QWL_HOT_MIRROR:-$HOME/.cache/qwl-hot}"
 hot_prepare() {
 	local root="$PWD" inc="$HOT_DIR/vcpkg_installed/x64-mingw-static/include"
 	mkdir -p "$MIRROR/obj"
-	rsync -a --include='*/' --include='*.h' --include='*.c' --exclude='*' src/ "$MIRROR/src/"
+	rsync -a --delete --include='*/' --include='*.h' --include='*.c' --exclude='*' src/ "$MIRROR/src/"
 	rsync -a "$inc/" "$MIRROR/inc/"
 	cp "$HOT_DIR/Release/libezquake-hot.dll.a" "$MIRROR/"
 	ninja -C "$HOT_DIR" -f build-Release.ninja -t commands qwl_ui | grep -E "qwl_ui.dir/|qwl_ui.dll" | sed \
@@ -84,7 +85,7 @@ hot_ui() {
 	local ok=0
 	# again when the exe was rebuilt, or the build's source list changed (a new file)
 	[ -s "$MIRROR/cmds" ] && [ "$MIRROR/cmds" -nt "$HOT_DIR/Release/libezquake-hot.dll.a" ] && [ "$MIRROR/cmds" -nt CMakeLists.txt ] || hot_prepare
-	rsync -a --include='*/' --include='*.[ch]' --exclude='*' "$QWL_SRC/" "$MIRROR/$QWL_SRC/"
+	rsync -a --delete --include='*/' --include='*.[ch]' --exclude='*' "$QWL_SRC/" "$MIRROR/$QWL_SRC/"   # --delete: a file moved or removed here can't shadow the new one there
 	(
 		cd "$MIRROR"
 		while IFS= read -r c; do
@@ -99,6 +100,7 @@ hot_ui() {
 	# rename into place: the client never sees a half-written DLL
 	cp "$MIRROR/qwl_ui.dll" "$GAME/qwl_ui.dll.tmp" && mv -f "$GAME/qwl_ui.dll.tmp" "$GAME/qwl_ui.dll"
 }
+step_ui() { hot_ui && echo "qwl_ui.dll rebuilt: the running dev client swaps it in"; }
 step_hot() {
 	cmake --build --preset mingw64-x64-cross-release --target ezquake-hot qwl_ui 2>&1 | grep -E "error|undefined|FAILED" || true
 	if powershell.exe -NoProfile -Command "if (Get-Process ezquake-hot -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then

@@ -25,20 +25,51 @@ models, clipping, colour compensation. See qwl_ui.c.
 qbool qwlui_clip_on;
 float qwlui_clip_x0, qwlui_clip_y0, qwlui_clip_x1, qwlui_clip_y1;
 
+// Clips nest: a clip inside another lets through only what both do, and its
+// end puts the outer one back (a list's window, then a picture in a row of it
+// cutting itself to shape).
+#define CLIP_DEPTH 8
+static struct { qbool on; float x0, y0, x1, y1; } clip_stack[CLIP_DEPTH];
+static int clip_n;
+
 void UI_ClipBegin(qwl_rect_t r)
 {
 	// on whole pixels, as a scissor is: an edge partway through a pixel left
 	// that row half drawn over what was there (a seam where a band repaints)
-	qwlui_clip_x0 = floorf(SX(r.x) + 0.5f); qwlui_clip_y0 = floorf(SY(r.y) + 0.5f);
-	qwlui_clip_x1 = floorf(SX(r.x + r.w) + 0.5f); qwlui_clip_y1 = floorf(SY(r.y + r.h) + 0.5f);
+	float x0 = floorf(SX(r.x) + 0.5f), y0 = floorf(SY(r.y) + 0.5f);
+	float x1 = floorf(SX(r.x + r.w) + 0.5f), y1 = floorf(SY(r.y + r.h) + 0.5f);
+	if (clip_n == CLIP_DEPTH) Com_DPrintf("UI_ClipBegin: clips nested past %d: the innermost stays until they unwind\n", CLIP_DEPTH);
+	if (clip_n < CLIP_DEPTH) {
+		clip_stack[clip_n].on = qwlui_clip_on;
+		clip_stack[clip_n].x0 = qwlui_clip_x0; clip_stack[clip_n].y0 = qwlui_clip_y0;
+		clip_stack[clip_n].x1 = qwlui_clip_x1; clip_stack[clip_n].y1 = qwlui_clip_y1;
+	}
+	clip_n++;
+	if (qwlui_clip_on) {   // inside another
+		x0 = max(x0, qwlui_clip_x0); y0 = max(y0, qwlui_clip_y0);
+		x1 = min(x1, qwlui_clip_x1); y1 = min(y1, qwlui_clip_y1);
+	}
+	qwlui_clip_x0 = x0; qwlui_clip_y0 = y0;
+	qwlui_clip_x1 = max(x0, x1); qwlui_clip_y1 = max(y0, y1);   // nothing in common: an empty clip
 	qwlui_clip_on = true;
 	UI_HitBounds(r);   // what's clipped away can't be pressed either
 }
 
 void UI_ClipEnd(void)
 {
-	qwlui_clip_on = false;
+	if (clip_n <= 0) return;
+	if (--clip_n < CLIP_DEPTH) {
+		qwlui_clip_on = clip_stack[clip_n].on;
+		qwlui_clip_x0 = clip_stack[clip_n].x0; qwlui_clip_y0 = clip_stack[clip_n].y0;
+		qwlui_clip_x1 = clip_stack[clip_n].x1; qwlui_clip_y1 = clip_stack[clip_n].y1;
+	}
 	UI_HitBoundsEnd();
+}
+
+void QWLUI_ClipReset(void)
+{
+	clip_n = 0;
+	qwlui_clip_on = false;
 }
 
 void UI_BlendAdd(void)
@@ -157,6 +188,27 @@ static void FillPx(float x, float y, float w, float h, color_t c)
 static qbool ClipHides(float x, float y)
 {
 	return qwlui_clip_on && (x < qwlui_clip_x0 || x > qwlui_clip_x1 || y < qwlui_clip_y0 || y > qwlui_clip_y1);
+}
+
+// Where canvas x / y falls nearest a screen pixel's edge (in the transform
+// now: a grow or a scale counts), as a canvas x / y again. What's laid out
+// on these meets exactly: a fill (rasterised hard) and a nine-slice (drawn
+// smooth at whatever fraction it's given) agree to the pixel, and a straight
+// edge of a nine-slice is sharp.
+float UI_SnapX(float x)
+{
+	return (float)floor(SX(x) + 0.5) / (qwl_ui.s * qwl_ui.xs) - qwl_ui.ox;
+}
+
+float UI_SnapY(float y)
+{
+	return (float)floor(SY(y) + 0.5) / qwl_ui.s - qwl_ui.oy;
+}
+
+qwl_rect_t UI_SnapRect(qwl_rect_t r)
+{
+	float x0 = UI_SnapX(r.x), y0 = UI_SnapY(r.y);
+	return Rect(x0, y0, UI_SnapX(r.x + r.w) - x0, UI_SnapY(r.y + r.h) - y0);
 }
 
 void UI_Fill(qwl_rect_t r, color_t c)
@@ -498,17 +550,32 @@ void UI_Pic(qwl_rect_t r, const char *name, float alpha)
 	}
 }
 
-void UI_Plate(qwl_rect_t r, const char *name, float alpha)
+// A plate's picture is the shape plus a baked margin for its shadow
+// (qwl_assets.py plate()): the rect the whole picture takes for the shape at r.
+static qbool PlateRect(qwl_rect_t r, const char *name, qwl_rect_t *out)
 {
 	mpic_t *p = PicFor(name);
 	float m, sx, sy;
 	if (!p) {
-		return;
+		return false;
 	}
-	m = p->height / 12.0f;                 // baked margin, see qwl_assets.py plate()
+	m = p->height / 12.0f;
 	sx = r.w / (p->width - 2 * m);
 	sy = r.h / (p->height - 2 * m);
-	UI_Pic(Rect(r.x - m * sx, r.y - m * sy, p->width * sx, p->height * sy), name, alpha);
+	*out = Rect(r.x - m * sx, r.y - m * sy, p->width * sx, p->height * sy);
+	return true;
+}
+
+void UI_Plate(qwl_rect_t r, const char *name, float alpha)
+{
+	qwl_rect_t at;
+	if (PlateRect(r, name, &at)) UI_Pic(at, name, alpha);
+}
+
+void UI_PlateTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
+{
+	qwl_rect_t at;
+	if (PlateRect(r, name, &at)) UI_PicTint(at, name, tint, alpha);
 }
 
 void UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, float alpha)
