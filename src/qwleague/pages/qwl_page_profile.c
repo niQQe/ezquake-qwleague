@@ -405,7 +405,7 @@ static void Draw_Profile(float dt)
 		bottom = Draw_ClipsTab(x0, cy, w, who, dt);
 		break;
 	default:
-		bottom = own ? Draw_Customization(x0, cy, w) : cy;
+		bottom = own ? Draw_Customization(x0, cy, w, dt) : cy;
 		break;
 	}
 
@@ -509,6 +509,7 @@ static int Profile_TabNow(void)
 static void Profile_Prefetch(void)
 {
 	Relics_Prefetch();
+	Customization_Prefetch();
 }
 
 static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };

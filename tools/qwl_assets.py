@@ -264,17 +264,21 @@ def keyed_icon(path, size=256, key=(255, 0, 255)):
     sq.paste(out, ((side - out.width) // 2, (side - out.height) // 2))
     return sq.resize((size, size), Image.LANCZOS)
 
-def keyed_cutout(path, key=(252, 2, 252)):
-    """A figure painted on a flat key colour (magenta), cut out: only the
-    key that's connected to the picture's edges goes (so magenta-ish paint
-    inside the figure stays), its edge softened by how much key a pixel
-    holds and the key's spill taken back out of it."""
+def keyed_cutout(path, key=(252, 2, 252), near_d=110, soft_from=40, soft_over=140, holes=0, seam=15):
+    """A figure painted on a flat key colour (magenta, or black), cut out:
+    only the key that's connected to the picture's edges goes (so key-ish
+    paint inside the figure stays), its edge softened by how much key a pixel
+    holds and the key's spill taken back out of it. near_d: how close to the
+    key a pixel counts as background; soft_from / soft_over: the edge's ramp
+    (tighter for black, where dark paint sits close to it). holes: an
+    enclosed patch of key at least this many pixels is background too (the
+    gap between two figures), smaller ones, or thinner than `seam`, are paint."""
     import numpy as np
     src = Image.open(path).convert('RGB')
     a_ = np.asarray(src).astype(np.float64)
     k = np.array(key, dtype=np.float64)
     dist = np.sqrt(((a_ - k) ** 2).sum(axis=2))
-    near = Image.fromarray(((dist < 110) * 255).astype(np.uint8), 'L').copy()   # its own buffer: floodfill writes it
+    near = Image.fromarray(((dist < near_d) * 255).astype(np.uint8), 'L').copy()   # its own buffer: floodfill writes it
     W, H = near.size
     for x in range(0, W, 16):                                  # flood from the edges: the background
         for y in (0, H - 1):
@@ -283,16 +287,116 @@ def keyed_cutout(path, key=(252, 2, 252)):
         for x in (0, W - 1):
             if near.getpixel((x, y)) == 255: ImageDraw.floodfill(near, (x, y), 128)
     bg = np.array(near) == 128
+    if holes:   # open the enclosed key first (thin seams in the paint don't survive it), then keep the big patches
+        left = Image.fromarray(((np.array(near) == 255) * 255).astype(np.uint8))
+        opened = left.filter(ImageFilter.MinFilter(seam)).filter(ImageFilter.MaxFilter(seam))
+        for y in range(0, H, 8):
+            for x in range(0, W, 8):
+                if opened.getpixel((x, y)) == 255:
+                    ImageDraw.floodfill(opened, (x, y), 64)
+                    patch = np.array(opened) == 64
+                    if patch.sum() >= holes: bg |= patch
+                    ImageDraw.floodfill(opened, (x, y), 128)
     # the edge: a few pixels round the background take a soft alpha from
     # their distance to the key
     ring = np.asarray(Image.fromarray((bg * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
     alpha = np.where(bg, 0.0, 1.0)
-    soft = np.clip((dist - 40) / 140, 0, 1)
+    soft = np.clip((dist - soft_from) / soft_over, 0, 1)
     alpha = np.where(ring & ~bg, np.minimum(alpha, soft), alpha)
     with np.errstate(divide='ignore', invalid='ignore'):
         rgb = (a_ - (1 - alpha[..., None]) * k) / alpha[..., None]
     rgb = np.clip(np.nan_to_num(rgb), 0, 255)
     return np.dstack([rgb, alpha * 255]).astype(np.uint8)
+
+def play_mode_art(name, size=(512, 768), holes=0, seam=15):
+    """A mode's art on PLAY's mode tiles (qwl_page_play.c), cut out of its
+    black ground (tools/art/<name>.png) and brought down to `size`: a figure
+    is never drawn taller than ~420 px, even at 4K."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', name + '.png')
+    return Image.fromarray(keyed_cutout(path, key=(0, 0, 0), near_d=24, soft_from=8, soft_over=40, holes=holes, seam=seam), 'RGBA').resize(size, Image.LANCZOS)
+
+def play_mode_mask(name, size=(512, 768), holes=0, seam=15):
+    """The same art's silhouette, white to tint: its cutout's shape filled
+    (a flash over it, qwl_page_play.c)."""
+    return _white(play_mode_art(name, size, holes, seam).getchannel('A'))
+
+def play_mode_mono(name, size=(512, 768), holes=0, seam=15):
+    """The same art in grey, its shading kept (light where it's light), to
+    tint: a tile's figure recoloured in its plate's colour while it's not
+    picked (qwl_page_play.c)."""
+    import numpy as np
+    im = np.asarray(play_mode_art(name, size, holes, seam)).astype(np.float64)
+    lum = (0.299 * im[..., 0] + 0.587 * im[..., 1] + 0.114 * im[..., 2]) / 255
+    lum = np.clip(lum / max(np.percentile(lum[im[..., 3] > 128], 98), 1e-3), 0, 1) * 255   # its brightest to white
+    return Image.fromarray(np.dstack([lum, lum, lum, im[..., 3]]).astype(np.uint8), 'RGBA')
+
+PAINT_FRAMES = 14   # a stroke laid down over this many frames (qwl_page_play.c's PL_PAINT_FRAMES)
+
+def paint_stroke(frame, a, b, width, seed, dry=1.0, taper=0.35, W=512, H=208):
+    """A brush stroke of paint behind a mode tile's art (qwl_page_play.c),
+    white to tint, `frame` of PAINT_FRAMES of it being laid down: from a to
+    b (fractions of the canvas, which is the art box's shape), straight,
+    `width` of the canvas's height thick. Its bristles streak
+    along it, bristle-sized however broad it is, and run dry toward its end
+    and at its sides (by `dry`: 0 is a solid fill, only its sides ragged); it
+    thins by `taper` toward its end. The wet head is ragged, bristle by
+    bristle. Grey in places, so the tint shades."""
+    import numpy as np
+    k = 2; Wk, Hk = W * k, H * k
+    X, Y = np.meshgrid((np.arange(Wk) + 0.5) / k, (np.arange(Hk) + 0.5) / k)
+    ax, ay, bx, by = a[0] * W, a[1] * H, b[0] * W, b[1] * H
+    L = math.hypot(bx - ax, by - ay); ux, uy = (bx - ax) / L, (by - ay) / L
+    s = ((X - ax) * ux + (Y - ay) * uy) / L                       # along: 0 at a, 1 at b
+    d = (-(X - ax) * uy + (Y - ay) * ux) / (width * H / 2)        # across: -1..1 inside
+    def smooth(v):
+        v = np.clip(v, 0, 1); return v * v * (3 - 2 * v)
+    across = np.mod((d + 4) / 8, 1)
+    bristle = np.mod(d * width * H / 2 / 1024 + 0.5, 1)           # across in canvas pixels: a bristle the same size on any stroke
+    n = lambda nx, ny, sd: _pnoise(np.mod(s, 1), across, 0, nx, ny, 1, seed + sd)
+    rag = min(1.0, 0.6 / width)   # ragged, soft sides: as on a narrow stroke on a broad one too
+    edge = 1 - rag * (0.14 * (n(7, 1, 1) - 0.5) * 2 + 0.05 * n(23, 1, 2))
+    girth = smooth(s / 0.06) * (1 - taper * smooth((s - 0.55) / 0.45))   # loads on, thins as it runs out
+    body = smooth((edge * girth - np.abs(d)) / (0.08 * rag))
+    streak = _pnoise(np.mod(s * 0.5, 1), bristle, 0, 3, 170, 1, seed + 3)   # bristles: long along, fine across
+    gaps = dry * (0.18 + 0.45 * smooth((s - 0.6) / 0.4) + 0.3 * smooth((np.abs(d) - 0.55) / 0.45)) - (1 - dry) * 0.2
+    body *= smooth((streak - gaps) / 0.12 + 0.5)
+    p = (frame + 1) / PAINT_FRAMES
+    lag = _pnoise(np.zeros_like(s), bristle, 0, 1, 110, 1, seed + 4) * 0.07   # the head: some bristles behind the rest
+    head = smooth((p * 1.08 - s - lag) / 0.03) * (s > -0.02)
+    alpha = np.clip(body * head * (s < 1.02), 0, 1)
+    rgb = np.clip(255 * (0.82 + 0.18 * n(5, 30, 5)), 0, 255)
+    im = np.dstack([rgb, rgb, rgb, alpha * 255]).astype(np.uint8)
+    return Image.fromarray(im, 'RGBA').resize((W, H), Image.LANCZOS)
+
+def paint_rise(W=512, H=208, over=92):
+    """The orange behind a mode tile's art (qwl_page_play.c), white to tint:
+    finished, it slides up into the box from below its foot (cut to it). A
+    solid body leaning up to the right with a tall /\\ wedge cut out of it,
+    and at its left slivers at their own angles,
+    every corner sharp. The canvas is the box (W x H) with `over` more above
+    it, where the tips lie: the box is full once it's risen, and they sweep
+    through it as it rises. Shapes are (x, height above the foot) points."""
+    k = SS; Ht = H + over
+    lean = 1 / math.tan(math.radians(60))                # the body's lean: x per unit of height
+    def at(x, up): return (x * k, (Ht - up) * k)
+    body = [(196, 0), (196 + Ht * lean, Ht), (W + 20, Ht), (W + 20, 0)]
+    wedge = [(312, -4), (376, -4), (432, 180)]           # the /\\ cut out of it, from its foot
+    tips = [(196 + 236 * lean, 236), (330, Ht + 4), (380, 262), (420, Ht + 4), (470, 238), (W + 20, 286),
+            (W + 20, Ht + 4), (0, Ht + 4)]                              # the body's top, cut in facets (above the box)
+    shards = [
+        [(144, 0), (174, 0), (174 + 228 * lean, 228), (144 + 196 * lean, 210)],   # a broad sliver, its tip cut steep
+        [(118, 0), (132, 0), (132 + 150 * lean, 150), (120 + 132 * lean, 140)],   # a thin one, shorter
+        [(186, 0), (190, 0), (190 + 270 * lean, 270), (188 + 262 * lean, 266)],   # a splinter between it and the body
+    ]
+    shade = [255, 226, 255]                                 # the slivers a shade apart, the body full
+    big = Image.new('RGBA', (W * k, Ht * k))
+    d = ImageDraw.Draw(big)
+    d.polygon([at(*q) for q in body], fill=(255, 255, 255, 255))
+    d.polygon([at(*q) for q in tips], fill=(0, 0, 0, 0))
+    d.polygon([at(*q) for q in wedge], fill=(0, 0, 0, 0))
+    for sh, v in zip(shards, shade):
+        d.polygon([at(*q) for q in sh], fill=(v, v, v, 255))
+    return big.resize((W, Ht), Image.LANCZOS)
 
 def hex_badge(rim=False, size=128):
     """A pointy-top hexagon, filled or as a rim: an emblem's ground. White, for tinting."""
@@ -312,9 +416,9 @@ def drop_soft():
     m = m.resize((96, 96), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9))
     return Image.merge('RGBA', (*[Image.new('L', (96, 96), 0)] * 3, m))
 
-def nine_rim(color):
+def nine_rim(color, width=4):
     k = SS; im = Image.new('RGBA', (96 * k, 96 * k))
-    ImageDraw.Draw(im).rounded_rectangle((0, 0, 96 * k - 1, 96 * k - 1), 32 * k, outline=color + (255,), width=4 * k)
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, 96 * k - 1, 96 * k - 1), 32 * k, outline=color + (255,), width=width * k)
     return im.resize((96, 96), Image.LANCZOS)
 
 def mode_tile(src, size=(144, 74), r=12):
@@ -461,6 +565,40 @@ def avatar_ring(color, stroke=0.045):
     d.ellipse((w, w, n * k - 1 - w, n * k - 1 - w), fill=0)
     im = Image.new('RGBA', (n, n), color + (255,)); im.putalpha(big.resize((n, n), Image.LANCZOS))
     return im
+
+def light_band():
+    """A band of PLAY's arrival light (qwl_page_play.c, after Overwatch's),
+    white to tint and add: a soft tapered streak — fading in from its top and
+    out toward its foot, narrowing toward both ends, soft at its sides — so
+    no band ends square."""
+    import numpy as np
+    W, H = 64, 256
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H)
+    def smooth(v):
+        v = np.clip(v, 0, 1); return v * v * (3 - 2 * v)
+    down = smooth(Y / 0.3) * smooth((1 - Y) / 0.45)        # in from the top, out toward the foot
+    width = 0.12 + 0.2 * np.sqrt(np.sin(np.pi * Y))        # narrowing toward both ends
+    across = np.exp(-(X / width) ** 2)
+    return _white(Image.fromarray((np.clip(across * down, 0, 1) * 255).astype(np.uint8), 'L'))
+
+def spin_part(stroke, arc=None, n=256):
+    """PLAY's queue spinner (qwl_menu_shell.c), white to tint: a ring
+    (spin-ring), or an arc of `arc` degrees with round ends from 12 o'clock
+    clockwise (spin-arc, turned as it spins). Both in the same box, their
+    stroke centred on the same circle, so one lies on the other. stroke is a
+    fraction of the box."""
+    k = 4; N = n * k; w = N * stroke
+    big = Image.new('L', (N, N)); d = ImageDraw.Draw(big)
+    c, r = N / 2, N / 2 - N * max(stroke, 0.11) / 2   # the circle both strokes centre on (the arc is the thicker)
+    if arc is None:
+        d.ellipse((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), fill=255)
+        d.ellipse((c - r + w / 2, c - r + w / 2, c + r - w / 2, c + r - w / 2), fill=0)
+    else:
+        d.arc((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), -90, -90 + arc, fill=255, width=int(w))
+        for t in (-90, -90 + arc):   # the round ends
+            x, y = c + r * math.cos(math.radians(t)), c + r * math.sin(math.radians(t))
+            d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=255)
+    return _white(big.resize((n, n), Image.LANCZOS))
 
 def caret_down():
     """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
@@ -1143,6 +1281,19 @@ def topbar_play_aura():
     big = big.point(lambda v: min(255, v * 2))
     im = Image.new('RGBA', big.size, (255, 92, 40, 255)); im.putalpha(big)
     return im
+
+def topbar_play_edge():
+    """The PLAY tab's outline, crisp and white to tint, on the aura's margin
+    (so it scales from the tab's centre the same way): while you're in a
+    queue copies of it go out from the tab and fade, a shockwave of its own
+    shape (qwl_menu_shell.c)."""
+    tw, th, margin = 260, 72, 46
+    W, H, M = px(tw), px(th), px(margin)
+    inset, cx_, cy_ = px(26), px(7.1), px(8)
+    big = Image.new('L', (W + 2 * M, H + 2 * M))
+    pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
+    ImageDraw.Draw(big).polygon([(x + M, y + M) for x, y in pts], outline=255, width=px(2.5))
+    return _white(big)
 
 def topbar_shadow():
     im = Image.new('RGBA', (16, 64)); p = im.load()
@@ -2403,7 +2554,7 @@ def manifest(st):
         'topbar-band': topbar_band, 'topbar-cap-l': ss(topbar_cap_left), 'topbar-cap-r': ss(topbar_cap_right),
         'topbar-home': ss(topbar_home), 'topbar-home-hot': ss(lambda: topbar_home(True)),
         'topbar-play': ss(topbar_play), 'topbar-play-hot': ss(lambda: topbar_play(True)),
-        'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura,
+        'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura, 'topbar-play-edge': ss(topbar_play_edge),
         # aura (Diamond and up) + demo animations from the web's AVIFs
         'glint': glint,
         # particle art (src/qwleague/ui/qwl_fx.c)
@@ -2465,6 +2616,7 @@ def manifest(st):
     m['ui-cursor'] = ui_cursor
     # white art for UI_*Tint (clan colours): a rim, and a wash rising from the bottom
     m['rim-white'] = lambda: nine_rim((255, 255, 255))
+    m['rim-white-thick'] = lambda: nine_rim((255, 255, 255), 12)   # a hovered mode tile's edge, tinted its colour
     m['card-wash'] = card_wash
     m['hero-glow'] = hero_glow
     m['hero-shards'] = hero_shards
@@ -2534,6 +2686,28 @@ def manifest(st):
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
     m['facet-up'] = facet
+    m['light-band'] = light_band
+    # PLAY's mode tiles (qwl_page_play.c's pl_art_t): each mode's two poses, cut
+    # out of tools/art/<name>.png; the second also as a silhouette (its flash)
+    # and in grey (still, not picked). holes / seam: keyed_cutout's, where
+    # figures stand close (the gaps between them go); flip: the first pose
+    # mirrored (to face the second's way)
+    for first, then, size, holes, seam, flip in (
+            ('warrior-leap', 'warrior-punch', (512, 768), 0, 15, False),        # 1ON1 (and the default)
+            ('warrior-stand', 'warrior-aim', (512, 768), 0, 15, True),          # AIM
+            ('buddies-back', 'buddies-front', (512, 768), 3000, 15, False),     # 2ON2: the two of them
+            ('squad-line', 'squad-salute', (768, 576), 600, 9, False)):         # 4ON4, 4ON4 X: four, landscape
+        cut = dict(size=size, holes=holes, seam=seam)
+        m[f'play/{first}'] = (lambda n=first, c=cut: play_mode_art(n, **c).transpose(Image.FLIP_LEFT_RIGHT)) if flip \
+            else (lambda n=first, c=cut: play_mode_art(n, **c))
+        m[f'play/{then}'] = lambda n=then, c=cut: play_mode_art(n, **c)
+        m[f'play/{then}-mask'] = lambda n=then, c=cut: play_mode_mask(n, **c)
+        m[f'play/{then}-mono'] = lambda n=then, c=cut: play_mode_mono(n, **c)
+    m['play/paint-rise'] = paint_rise   # behind the art as it plays: bands rising into the box (tinted the mode's colour)...
+    for f in range(PAINT_FRAMES):
+        m[f'play/paint-white-{f:02d}'] = lambda f=f: paint_stroke(f, (1.0, -0.35), (0.6, 1.35), 0.75, 23, dry=0.9, taper=0.15)   # ...then a broad white strip painted down its right
+    m['spin-ring'] = lambda: spin_part(0.05)
+    m['spin-arc'] = lambda: spin_part(0.11, arc=95)
     m['facet-down'] = lambda: facet().transpose(Image.FLIP_TOP_BOTTOM)
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
     m['tourn/head'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 480), focus_y=0.7)

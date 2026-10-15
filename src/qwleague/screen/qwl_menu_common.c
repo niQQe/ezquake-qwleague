@@ -9,13 +9,13 @@ QWLeague screen — shared helpers: easing, alpha, formatting, tiers, flags, pan
 #define COL_TIER_PLAT     QWL_RGB(QWL_HEX_TIER_PLATINUM, 255)
 
 const qwl_mode_t qwl_mock_modes[] = {
-	{ "1on1",   "1on1",      "The classic duel - Bo3",                 "tile-1on1",   1, false, 1834, 12, 0 },
-	{ "aim",    "Aim",       "dmm4 duel - 3-minute maps - Bo3",        "tile-aim",    1, false, 1790, 21, 0 },
-	{ "2on2",   "2on2",      "Auto-filled duos - Bo3",                 "tile-2on2",   2, false, 1710, 40, 0 },
-	{ "4on4",   "4on4",      "Auto-filled teams - Bo3",                "tile-4on4",   4, false, 1655, 77, 0 },
-	{ "4on4x",  "4on4 X",    "Auto-filled teams - custom maps - Bo3",  "tile-4on4x",  4, false, 1640, 80, 0 },
-	{ "2on2at", "2on2 Team", "Arranged team duos - Bo3",               "tile-2on2at", 2, true,  1690, 31, 0 },
-	{ "4on4at", "4on4 Team", "Arranged team warfare - Bo3",            "tile-4on4at", 4, true,  1702, 18, 0 },
+	{ "1on1",   "1on1",      "The classic duel - Bo3",                 1, false, 1834, 12, 0 },
+	{ "aim",    "Aim",       "dmm4 duel - 3-minute maps - Bo3",        1, false, 1790, 21, 0 },
+	{ "2on2",   "2on2",      "Auto-filled duos - Bo3",                 2, false, 1710, 40, 0 },
+	{ "4on4",   "4on4",      "Auto-filled teams - Bo3",                4, false, 1655, 77, 0 },
+	{ "4on4x",  "4on4 X",    "Auto-filled teams - custom maps - Bo3",  4, false, 1640, 80, 0 },
+	{ "2on2at", "2on2 Team", "Arranged team duos - Bo3",               2, true,  1690, 31, 0 },
+	{ "4on4at", "4on4 Team", "Arranged team warfare - Bo3",            4, true,  1702, 18, 0 },
 };
 
 const qwl_mock_lrow_t qwl_mock_ladder[] = {
@@ -77,7 +77,6 @@ void Text(float x, float y, float px, const char *str, color_t c, text_alignment
 {
 	TextF(F_BODY, x, y, px, 0, str, c, align, right_x);
 }
-float TextWidth(float px, const char *str) { return UI_TextWidth(TBody(px, 0), str); }
 void Display(float x, float y, float px, float track, const char *str, color_t c, text_alignment_t align, float right_x)
 {
 	TextF(F_DISPLAY, x, y, px, track, str, c, align, right_x);
@@ -194,6 +193,26 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 		float m = sz * (0.11f - 0.05f * u);
 		UI_Pic(Rect(x - m / 2, y - m / 2, m, m), va("mote-%s", name), 0.6f * (float)sin(u * M_PI));
 	}
+	UI_BlendNormal();
+}
+
+#define HERO_ARMS 14.0f   // degrees his arms come down from the A-pose he was made in
+
+qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, const char *wear, float dt, float alpha)
+{
+	qwl_model_pose_t idle;
+	UI_CharacterLookAt(look, cx, foot - h * 0.82f, h * 0.9f, dt);
+	UI_CharacterIdle(UI_AnimTime(), 1, HERO_ARMS, look, &idle);   // breathing, looking round, following the pointer
+	idle.wear = wear;
+	UI_ModelReflect(0.45f);
+	return UI_Model(cx, foot, h, QWL_HERO_MODEL, 0, 4, 1, light, 1, &idle, alpha);
+}
+
+void Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha)
+{
+	UI_BlendAdd();
+	UI_PicTint(RCentered(Rect(cx, foot - h * 0.45f, 0, 0), h * 1.3f, h * 1.2f), "glow-white", c, 0.14f * alpha);
+	UI_PicTint(RCentered(Rect(cx, foot, 0, 0), h * 0.7f, WP(60)), "glow-white", c, 0.35f * alpha);
 	UI_BlendNormal();
 }
 

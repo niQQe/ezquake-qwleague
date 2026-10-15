@@ -53,10 +53,11 @@ static void Draw_Embers(void)
 	}
 }
 
-// PLAY's room (Overwatch's), built as you arrive: a ground of flat
+// A room of facets (Overwatch's), built as you arrive: a ground of flat
 // triangles, sharp-edged and borderless, each one of a few tones picked at
-// random — mostly black and dark greys, some the mode's colour and a deeper
-// shade of it, all quiet — landing one by one from the middle outward. A
+// random, landing one by one from the middle outward. PLAY's is mostly black
+// and dark greys, some the mode's colour and a deeper shade of it, all quiet;
+// LADDER's slate greys only, lighter than its rows so they stand off it. A
 // facet is a picture (facet-*, white, tinted; tools/qwl_assets.py), shrunk
 // about its centre as it flies in.
 #define PG_SIDE    0.34f   // a facet's side, in screen heights
@@ -71,6 +72,15 @@ static void Draw_Embers(void)
 #define PG_GREY       0.56f      // ...the dark grey (up to here), the darker, then black
 #define PG_GREYER     0.80f
 #define PG_CLEAR      0.14f      // no colour this near the middle (behind the hero)
+#define PG_HEX_SLATE   0x3b3e4a  // LADDER's greys: lighter than its rows (COL_ROW), so they stand off the ground...
+#define PG_HEX_SLATER  0x30333d
+#define PG_HEX_SLATEST 0x262830  // ...the darkest still over them
+
+// A room's look. tinted: some facets in the mode's colour (Play_Accent); its
+// three greys, lightest first, and how far from the black a grey facet goes.
+typedef struct { qbool tinted; unsigned grey[3]; float greys_k; } pg_look_t;
+static const pg_look_t pg_play = { true, { PG_HEX_DARK, PG_HEX_DARKER, PG_HEX_BLACK }, 0.45f };
+static const pg_look_t pg_ladder = { false, { PG_HEX_SLATE, PG_HEX_SLATER, PG_HEX_SLATEST }, 1.0f };
 
 static float PG_Hash(int i, int j, int k)
 {
@@ -80,29 +90,29 @@ static float PG_Hash(int i, int j, int k)
 }
 
 // A facet's tone, from its own random number and how near the middle it is
-// (`d`, 0 there): mostly black and dark greys; some the mode's colour or a
-// deeper shade of it (Play_Accent), never right behind the hero. Each is
+// (`d`, 0 there): mostly black and dark greys; tinted, some the mode's colour
+// or a deeper shade of it (Play_Accent), never right behind the hero. Each is
 // laid quietly over the black — mixed with it here and drawn opaque, so where
 // neighbours overlap a hair at their seams it can't show.
-static color_t PG_Tone(float r, float d, color_t accent)
+static color_t PG_Tone(float r, float d, const pg_look_t *look, color_t accent)
 {
 	byte b[4], m[4], o[4];
 	color_t c;
 	float shade = 1, k;
 	int i;
-	if (r < PG_DEEP && d < PG_CLEAR) r = 0.5f + r * 0.5f;   // right behind the hero: a grey instead
+	if (r < PG_DEEP && (d < PG_CLEAR || !look->tinted)) r = 0.5f + r * 0.5f;   // right behind the hero (or untinted): a grey instead
 	if (r < PG_ACCENT)    { c = accent; k = 0.14f; }
 	else if (r < PG_DEEP) { c = accent; shade = 0.6f; k = 0.17f; }
-	else                  { c = QWL_RGB(r < PG_GREY ? PG_HEX_DARK : r < PG_GREYER ? PG_HEX_DARKER : PG_HEX_BLACK, 255); k = 0.45f; }
+	else                  { c = QWL_RGB(look->grey[r < PG_GREY ? 0 : r < PG_GREYER ? 1 : 2], 255); k = look->greys_k; }
 	COLOR_TO_RGBA(QWL_RGB(PG_HEX_BLACK, 255), b);
 	COLOR_TO_RGBA(c, m);
 	for (i = 0; i < 3; i++) o[i] = (byte)(b[i] + (m[i] * shade - b[i]) * k);   // k of the way from the black to it
 	return RGBA_TO_COLOR(o[0], o[1], o[2], 255);
 }
 
-// t: seconds since PLAY opened; k: how much of PLAY's room shows (it fades
+// t: seconds since its page opened; k: how much of the room shows (it fades
 // with the page).
-static void Draw_PlayGround(float k, float t)
+static void Draw_FacetGround(const pg_look_t *look, float k, float t)
 {
 	float side = CH * PG_SIDE, h = side * 0.866f, cx = CW / 2, cy = CH * 0.45f;
 	float reach = (float)sqrt(CW * CW / 4 + CH * CH / 4);
@@ -122,10 +132,27 @@ static void Draw_PlayGround(float k, float t)
 				// flies in, overshooting a touch; landed, a hair over its size so neighbours meet without a seam
 				sc = 0.55f + 0.457f * EaseOutCubic(p) + 0.06f * (float)sin(p * M_PI);
 				at = Rect(gx - (gx - r.x) * sc, gy - (gy - r.y) * sc, r.w * sc, r.h * sc);
-				UI_PicTint(at, up ? "facet-up" : "facet-down", PG_Tone(PG_Hash(i, j, up + 5), d, accent), k);
+				UI_PicTint(at, up ? "facet-up" : "facet-down", PG_Tone(PG_Hash(i, j, up + 5), d, look, accent), k);
 			}
 		}
 	}
+}
+
+// A page's room: how much of it shows (k, eased in as its page opens, out as
+// it's left) and since when it's been building.
+typedef struct { qwl_tab_t tab; const pg_look_t *look; float k; double last, opened; qbool in; } pg_room_t;
+TRANSIENT static pg_room_t play_room = { TAB_PLAY, &pg_play }, ladder_room = { TAB_LADDER, &pg_ladder };
+
+static void Draw_Room(pg_room_t *room)
+{
+	if (curtime != room->last) {
+		float dt = (float)bound(0, curtime - room->last, 0.1);
+		if (tab == room->tab && !room->in) room->opened = UI_Now();
+		room->in = tab == room->tab;
+		room->k += ((room->in ? 1.0f : 0.0f) - room->k) * min(1.0f, dt * (room->in ? 12 : 5));
+		room->last = curtime;
+	}
+	if (room->k > 0.005f) Draw_FacetGround(room->look, EaseOutCubic(room->k), (float)(UI_Now() - room->opened));
 }
 
 #define BG_DIM         0.24f   // darkening over the whole ground
@@ -147,21 +174,10 @@ void Draw_Backdrop(void)
 	UI_Pic(Rect(0, BAR_H, CW, CH * BG_GLOW_REACH - BAR_H), "shade-top", BG_GLOW_DIM);   // smoothstep falloff
 	Draw_Embers();
 	UI_Pic(all, "vignette", 0.45f);
-	// PLAY has a room of its own (Overwatch's play screen): built as you
+	// PLAY and LADDER have rooms of their own (Overwatch's): built as you
 	// arrive, fading out as you leave
-	{
-		static float k;
-		static double last, opened;
-		static qbool in_play;
-		if (curtime != last) {
-			float dt = (float)bound(0, curtime - last, 0.1);
-			if (tab == TAB_PLAY && !in_play) opened = UI_Now();
-			in_play = tab == TAB_PLAY;
-			k += ((in_play ? 1.0f : 0.0f) - k) * min(1.0f, dt * (in_play ? 12 : 5));
-			last = curtime;
-		}
-		if (k > 0.005f) Draw_PlayGround(EaseOutCubic(k), (float)(UI_Now() - opened));
-	}
+	Draw_Room(&play_room);
+	Draw_Room(&ladder_room);
 }
 
 // The backdrop again within `band` only (the ground under the top bar and the
@@ -284,6 +300,20 @@ static float Draw_Account(void)
 	return r.x;
 }
 
+// PLAY while you're in a queue: a spinner — a solid thin ring, a curved
+// orange bar travelling round it (spin-ring, spin-arc: baked in one box,
+// tools/qwl_assets.py, as the engine's outlines are a pixel whatever width).
+#define SPIN_TURN  0.9    // seconds a turn
+static void Draw_QueueSpinner(float cx, float cy, float r)
+{
+	qwl_rect_t box = RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r);
+	UI_Pic(box, "spin-ring", 0.9f);
+	UI_PicSpin(box, "spin-arc", (float)(fmod(curtime / SPIN_TURN, 1.0) * 2 * M_PI), COL_ACCENT_HOT, 1.0f);
+}
+
+#define QWAVES        3      // searching: PLAY's outlines going out at once...
+#define QWAVE_PERIOD  1.5    // ...each taking this long
+
 /*
 Top bar, after Overwatch's: a flat dark band whose two wings end in slants
 running parallel to the PLAY tab, which hangs below the band. Home block at
@@ -302,6 +332,7 @@ static void Draw_MainBar(float in)
 	float wing_r = cx + TB_TAB_W / 2 + TB_GAP_X;            // right wing body starts here, cap before
 	qbool home_hot = (UI_Hover() == HIT_HOME) || tab == TAB_HOME;
 	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
+	qbool queued = Play_QueueState() != Q_IDLE;   // in a queue: PLAY works, on every page
 	float cluster_x, old;
 	int nav_split;   // the nav items the left wing holds; the rest go right
 
@@ -332,7 +363,7 @@ static void Draw_MainBar(float in)
 	// radiance: the tab emits light from its whole outline. Copies of its
 	// blurred outline grow outward from the centre and fade; each is softer
 	// than the spacing between them, so it reads as one continuous outflow.
-	if (tab != TAB_PLAY) {   // on PLAY it's where you are: no call to come
+	if (tab != TAB_PLAY && !queued) {   // the call to come: not on PLAY (where you are), nor while it's searching
 		const int copies = 6;
 		const double period = 2.6;          // seconds for light to travel out
 		const float aw = TB_TAB_W + 2 * 46, ah = TB_TAB_H + 2 * 46;   // sprite incl. margin
@@ -348,8 +379,19 @@ static void Draw_MainBar(float in)
 		// a steady core so the edge never goes dark between copies
 		UI_Pic(Rect(tcx - aw / 2, tcy - ah / 2, aw, ah), "topbar-play-aura", play_hot ? 0.7f : 0.5f);
 	}
-	if (tab != TAB_PLAY) UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent", 0.2f + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
-	UI_Plate(tabr, play_hot && tab != TAB_PLAY ? "topbar-play-hot" : "topbar-play", tab == TAB_PLAY ? 0.55f : 1.0f);
+	if (tab != TAB_PLAY && !queued) UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent", 0.2f + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
+	if (queued) {   // searching: no glow — its own shape going out from it again and again, a sharp shockwave
+		const float aw = TB_TAB_W + 2 * 46, ah = TB_TAB_H + 2 * 46;   // the outline's picture: the tab and its margin
+		float tcx = tabr.x + tabr.w / 2, tcy = tabr.y + tabr.h / 2;
+		int k;
+		for (k = 0; k < QWAVES; k++) {
+			float u = (float)fmod(curtime / QWAVE_PERIOD + (double)k / QWAVES, 1.0), sc = 1.0f + 0.55f * EaseOutCubic(u);
+			UI_PicTint(Rect(tcx - aw * sc / 2, tcy - ah * sc / 2, aw * sc, ah * sc), "topbar-play-edge", COL_ACCENT_HOT, (1 - u) * (1 - u));
+		}
+		UI_Plate(tabr, "topbar-play-hot", 1.0f);
+	}
+	else if (tab == TAB_PLAY) UI_PlateTint(tabr, "topbar-play", COL_SUBDUED, 1.0f);   // where you are: its colour quieter, still solid
+	else UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
 	if (tab == TAB_PLAY) {
 		// arriving: a flare runs out along the band from the tab, both ways, and fades
 		float u = Clamp01(PageClock() / 0.7f), w = CW * (0.15f + 0.85f * EaseOutCubic(u)), a = (1 - u) * (1 - u);
@@ -360,7 +402,8 @@ static void Draw_MainBar(float in)
 			UI_BlendNormal();
 		}
 	}
-	{
+	if (queued) Draw_QueueSpinner(tabr.x + tabr.w / 2, tabr.y + (tabr.h - 4) / 2, 17);   // searching: the spinner in PLAY's place
+	else {
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
 		UI_TextBox(Rect(tabr.x, tabr.y, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
@@ -408,6 +451,74 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
 	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected(), HIT_TOPNAV0, in);
+}
+
+// The queue, while you're in one, on every page: a box at the foot of the
+// screen, in the middle (on PLAY where its hint sat). On top how long you've
+// waited and what's happening, and its button: CANCEL; once a match is found,
+// READY and the time left to press it. Under that every queue you're in, a
+// row each, in its mode's colour: the box grows up as you add one. It rises
+// in as you queue and sinks away as you leave.
+#define QB_W     400
+#define QB_HEAD  60    // the time, the state, the button
+#define QB_ROW   30    // a queue
+#define QB_GAP   22    // above the footer
+TRANSIENT static struct {
+	float k;               // how far in
+	double last;           // drawn then (UI_Now)
+	qwl_qstate_t shown;    // what it says (kept while it sinks away)...
+	double clock;          // ...the time it shows...
+	int rows;              // ...and how many queues it lists
+} qbox = { 0, 0, Q_IDLE };
+
+void Draw_QueueBox(void)
+{
+	double now = UI_Now();
+	qwl_qstate_t s = Play_QueueState();
+	int n = Play_QueueCount(), i;
+	float e, old, cap, h;
+	qwl_rect_t r;
+	color_t accent = Play_QueueColor(0);
+	qwl_text_t tt = THead(30, COL_WHITE), kt = TLabel(10, accent), nt = TLabel(11, COL_WHITE);
+
+	qbox.k = UI_Ease(qbox.k, s != Q_IDLE ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
+	qbox.last = now;
+	if (s != Q_IDLE) { qbox.shown = s; qbox.clock = Play_QueueClock(); qbox.rows = n; }
+	if (qbox.k < 0.01f || qbox.shown == Q_IDLE) return;
+	e = EaseOutCubic(qbox.k);
+	h = QB_HEAD + qbox.rows * QB_ROW + (qbox.rows ? 10 : 0);
+	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + 14 * (1 - e), QB_W, h);
+	old = PushAlpha(e);
+	UI_Drop(r, 18, 0.7f);
+	UI_Card(r, COL_ROW);
+
+	// the head: the time (found: left to ready up), what's happening, the button
+	kt.track = 0.3f;
+	nt.track = 0.25f;
+	UI_TextBox(Rect(r.x + 20, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
+	{
+		float x = r.x + 20 + UI_TextWidth(tt, "00:00") + 16, o;
+		cap = UI_CapHeight(kt);
+		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(curtime * 4.2)) : 1.0f);
+		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, 3.5f, accent);   // live
+		PopAlpha(o);
+		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
+		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : "CONNECTING");
+	}
+	if (s == Q_SEARCHING || s == Q_FOUND) {
+		qwl_rect_t b = Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36);
+		if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, b, BTN_MUTED, "CANCEL", 0);
+		else UI_Button(HIT_QUEUE_ACT, b, BTN_PRIMARY, "READY", 0.5f + 0.3f * (float)sin(curtime * 5));
+	}
+
+	// the queues, a row each: its mode's colour, its whole name
+	if (qbox.rows) UI_HLine(r.x + 20, r.y + QB_HEAD, r.w - 40, COL_RULE_FAINT);
+	for (i = 0; i < qbox.rows && i < n; i++) {
+		float y = r.y + QB_HEAD + 5 + i * QB_ROW;
+		UI_Card(Rect(r.x + 20, y + QB_ROW / 2 - 7, 4, 14), Play_QueueColor(i));
+		UI_TextBox(Rect(r.x + 34, y, r.w - 54, QB_ROW), nt, HA_LEFT, VA_MIDDLE, Play_QueueName(i));
+	}
+	PopAlpha(old);
 }
 
 // The top bar: the nav, or the open page's own tabs in its place (topnav).

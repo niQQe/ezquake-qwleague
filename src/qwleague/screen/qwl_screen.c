@@ -283,6 +283,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints();
+		Draw_QueueBox();
 		Notify_Draw(dt);
 		Draw_ClipModal();
 		if (qwl_fxlab.integer) Draw_FxLab();
@@ -291,7 +292,7 @@ void Menu_QWLeague_Draw(void)
 	// our own pointer, last and in real pixels (the engine's is hidden while
 	// this screen is up: cl_screen.c SCR_DrawCursor)
 	{
-		if (IN_QuakeMouseCursorRequired()) {
+		if (IN_QuakeMouseCursorRequired() && !qwl_autoshot.integer) {   // screenshots: no pointer
 			float cx = scr_pointer_state.x / (float)vid.width * CW, cy = scr_pointer_state.y / (float)vid.height * CH;
 			float sz = 22;
 			UI_Pic(Rect(cx - sz * 0.06f, cy - sz * 0.04f, sz, sz), "ui-cursor", 1.0f);
@@ -337,6 +338,7 @@ static void Activate(int id)
 	}
 	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
+	else if (id == HIT_QUEUE_ACT)  Play_QueueAct();
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }

@@ -47,9 +47,9 @@ extern int menuwidth, menuheight;
 // ---------------------------------------------------------------------------
 // mock data
 
-// Mirrors GAME_MODES in frontend/src/lib/tokens/modes.ts; art = gfx/qwl/tile-*.png
+// Mirrors GAME_MODES in frontend/src/lib/tokens/modes.ts.
 typedef struct {
-	const char *id, *label, *desc, *art;
+	const char *id, *label, *desc;
 	int team_size;
 	qbool arranged;
 	int pts, rank, queued;
@@ -93,6 +93,7 @@ enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_QUEUE_ACT,                                      // the queue box's button (cancel / ready)
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
@@ -335,7 +336,6 @@ void HLine(float x, float y, float w, color_t c);
 void DrawPic(float x, float y, float w, float h, const char *name, float alpha);
 void NineSlice(float x, float y, float w, float h, float r, const char *name, float alpha);
 void Text(float x, float y, float px, const char *str, color_t c, text_alignment_t align, float right_x);
-float TextWidth(float px, const char *str);
 void Display(float x, float y, float px, float track, const char *str, color_t c, text_alignment_t align, float right_x);
 float DisplayWidth(float px, float track, const char *str);
 const char *FmtDelta(int d);
@@ -345,6 +345,16 @@ int TierFor(int elo);
 const qwl_look_t *LookFor(const char *tier);
 float Hash01(int n);
 void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);
+// The warrior: PLAY's hero, his look picked in PROFILE > CUSTOMIZATION. Live
+// in 3D, rigged (his .rig, a helmet a part of it on the head bone) and alive —
+// breathing, now and then looking round, his eyes on the pointer (`look`,
+// the caller's) — foot at (cx, foot), about h tall, in `light`, wearing the
+// helmet part `wear`, standing on a polished floor (his reflection under
+// him). False when he can't be drawn (yet).
+#define QWL_HERO_MODEL "progs/characters/warrior.md3"
+qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, const char *wear, float dt, float alpha);
+void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);   // the light he stands in: a pool round him, a brighter one at his feet
+const char *Customization_HeroWear(void);   // the helmet part he wears (picked in CUSTOMIZATION)
 // Animated hex portrait frames (qwl_frames.c): `r` is the frame's box, the
 // portrait drawn inside; `id` the base of the two FX emitter ids it uses.
 typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
@@ -353,6 +363,12 @@ typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
 void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id);
 void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
 color_t Play_Accent(void);   // PLAY's picked mode's colour (its room's facets take it)
+qwl_qstate_t Play_QueueState(void);            // PLAY's queue (the box under the PLAY tab): where it stands
+double       Play_QueueClock(void);           // ...the time its box shows: waited, or (a match found) left to ready up
+int          Play_QueueCount(void);             // ...how many queues you're in (0 idle)
+const char  *Play_QueueName(int i);             // ...each one's name ("RANKED 1ON1")
+color_t      Play_QueueColor(int i);            // ...and its mode's colour
+void         Play_QueueAct(void);                // ...its button: cancel the search, or ready up
 const char *FmtThousands(int n);
 int TierByElo(int elo);
 float Clamp01(float v);
@@ -396,6 +412,7 @@ void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it d
 void Draw_TopBar(const qwl_navtabs_t *own);
 qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)   // the nav, or a page's own tabs in its place
 void Draw_FooterHints(void);
+void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 
 // ---- signin (qwl_page_signin.c)
 extern CEditBox login_email;

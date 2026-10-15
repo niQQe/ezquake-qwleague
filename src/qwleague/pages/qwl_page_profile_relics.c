@@ -60,14 +60,14 @@ static float RoomIn(float delay, float dur)
 // either way; `lit` 0 is a locked silhouette. The one place a relic is drawn.
 static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, float h, float lit, float alpha, int seed)
 {
-	float turn = 0.5f * (float)sin(curtime * 0.45 + seed);   // radians either way: a slow turntable
-	float w = h * d->aspect, sw = w * (float)fabs(cos(turn)), bob = (float)sin(curtime * 0.9 + seed) * h * 0.03f;
+	float turn = 0.5f * (float)sin(UI_AnimTime() * 0.45 + seed);   // radians either way: a slow turntable
+	float w = h * d->aspect, sw = w * (float)fabs(cos(turn)), bob = (float)sin(UI_AnimTime() * 0.9 + seed) * h * 0.03f;
 	qwl_rect_t art = Rect(bx - sw / 2, base - h + bob, sw, h);
 
 	if (d->model) {
 		// the middle relic (seed 3) as the pointer turned it; the rest turn by themselves
 		qbool mid = seed == 3;
-		float yaw = (float)(curtime * 22 + seed * 40), pitch = 8;
+		float yaw = (float)(UI_AnimTime() * 22 + seed * 40), pitch = 8;
 		if (mid) {
 			yaw = rl_yaw; pitch = rl_pitch;
 			rl_dais = Rect(bx - h / 2, base - h, h, h);
@@ -170,8 +170,8 @@ void Relics_Draw(const char *who, const char *display)
 	// left alone, the middle relic turns by itself
 	{
 		static double last;
-		if (!rl_drag && curtime - rl_touched > RL_IDLE_TURN) rl_yaw += 18 * (float)bound(0, curtime - last, 0.1);
-		last = curtime;
+		if (!rl_drag && curtime - rl_touched > RL_IDLE_TURN) rl_yaw += 18 * (float)bound(0, UI_AnimTime() - last, 0.1);
+		last = UI_AnimTime();
 	}
 	rl_count = R.state == QWL_LADDER_READY ? R.count : 0;
 	if (rl_count) {

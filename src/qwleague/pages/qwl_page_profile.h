@@ -85,10 +85,11 @@ qbool Relics_Click(int id);
 void  Relics_Mouse(const mouse_state_t *ms);
 
 // CUSTOMIZATION: your own profile's tab
-float Draw_Customization(float x0, float y0, float w);   // returns its bottom
+float Draw_Customization(float x0, float y0, float w, float dt);   // returns its bottom
 void  Draw_CustomizationBar(void);                      // the bar along the foot, after the page
 const qwl_item_t *Customization_Preview(void);          // the item picked, tried on in the header
 void  Customization_Enter(void);
+void  Customization_Prefetch(void);                     // the warrior and his helmets, read ahead
 qbool Customization_Click(int id);
 void  Customization_Persist(qwl_persist_t *p);
 

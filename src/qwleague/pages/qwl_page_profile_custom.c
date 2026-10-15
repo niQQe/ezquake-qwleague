@@ -3,21 +3,50 @@ QWLeague screen — PROFILE: CUSTOMIZATION, your own profile's last tab: your
 collection. After Overwatch's: the kinds of things you wear down the left
 (portraits, covers, frames), how many you have of each; the kind picked as
 groups of tiles, only what you own; pick one to try it on in the header, and
-EQUIP it from the bar along the foot. (The rest is the Shop's to show.)
+EQUIP it from the bar along the foot. (The rest is the Shop's to show.) Last,
+your CHARACTER: the warrior PLAY stands in its middle, live, and the helmets
+he can wear beside him — click one and he wears it.
 */
 
 #include "qwl_page_profile.h"
 
+#define CU_KINDS    4       // down the left: the catalog's three, then your character
+#define CU_CHARACTER 3
+#define CU_HELMETS  2       // the warrior's helmets (cu_helmets[])
+
 enum {
-	HIT_CUKIND0 = QWL_HITS_CUSTOM, HIT_CUKIND2 = HIT_CUKIND0 + 2,   // the kinds, down the left
+	HIT_CUKIND0 = QWL_HITS_CUSTOM, HIT_CUKIND_LAST = HIT_CUKIND0 + CU_KINDS - 1,   // the kinds, down the left
 	HIT_CUTILE0, HIT_CUTILE_LAST = HIT_CUTILE0 + 127,           // tiles on screen
-	HIT_CUEQUIP, HIT_CUSHOP
+	HIT_CUEQUIP, HIT_CUSHOP,
+	HIT_CUHELMET0, HIT_CUHELMET_LAST = HIT_CUHELMET0 + CU_HELMETS - 1   // CHARACTER: his helmets
 };
 
 #define CU_TILES 128
 
-static const qwl_kind_t cu_kinds[3] = { QWL_KIND_AVATAR, QWL_KIND_COVER, QWL_KIND_FRAME };
-static const char *const cu_kind_names[3] = { "PORTRAITS", "COVERS", "FRAMES" };
+static const qwl_kind_t cu_kinds[CU_CHARACTER] = { QWL_KIND_AVATAR, QWL_KIND_COVER, QWL_KIND_FRAME };
+static const char *const cu_kind_names[CU_KINDS] = { "PORTRAITS", "COVERS", "FRAMES", "CHARACTER" };
+
+// The warrior's helmets: parts of his model (part-helmet-<name>, placed on
+// his head in Blender), each also on its own for its card here
+// (warrior_part-helmet-<name>.md3).
+static const struct { const char *part, *preview, *label; } cu_helmets[CU_HELMETS] = {
+	{ "helmet-combat", "progs/characters/warrior_part-helmet-combat.md3", "COMBAT" },
+	{ "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
+};
+static int cu_helmet;                              // the one he wears
+TRANSIENT static qwl_gaze_t cu_look;               // his eyes on the pointer, here
+
+const char *Customization_HeroWear(void)
+{
+	return cu_helmets[bound(0, cu_helmet, CU_HELMETS - 1)].part;
+}
+
+void Customization_Prefetch(void)
+{
+	int i;
+	UI_PreloadModel(QWL_HERO_MODEL);
+	for (i = 0; i < CU_HELMETS; i++) UI_PreloadModel(cu_helmets[i].preview);
+}
 
 static int    cu_kind = 1;               // index into cu_kinds
 static int    cu_sel = -1;               // catalog index picked (tried on in the header), -1 none
@@ -42,7 +71,7 @@ static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 // In the collection: of the kind picked, and yours.
 static qbool CuShown(const qwl_item_t *it)
 {
-	return it->kind == cu_kinds[cu_kind] && QWL_API_Owns(it->id);
+	return cu_kind < CU_CHARACTER && it->kind == cu_kinds[cu_kind] && QWL_API_Owns(it->id);
 }
 
 static float CuIn(int i)
@@ -70,7 +99,8 @@ static void Draw_CuKind(qwl_rect_t r, int i)
 	qbool sel = i == cu_kind, hot = UI_Hover() == HIT_CUKIND0 + i;
 	qwl_text_t t = THead(WP(17), COL_WHITE), n = TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2);
 	UI_GrowBegin(HIT_CUKIND0 + i, r);   // under the pointer all of it grows a little
-	for (k = 0; k < QWL_CATALOG_COUNT; k++) {
+	if (i == CU_CHARACTER) owned = CU_HELMETS;
+	else for (k = 0; k < QWL_CATALOG_COUNT; k++) {
 		if (qwl_catalog[k].kind == cu_kinds[i]) owned += QWL_API_Owns(qwl_catalog[k].id);
 	}
 	UI_Card(r, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
@@ -104,45 +134,53 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 	UI_GrowEnd();
 }
 
-// The tab, from (x0, y0), w wide; returns its bottom. Its foot bar (EQUIP)
-// stays put at the foot of the page: Draw_CustomizationBar, after the page.
-float Draw_Customization(float x0, float y0, float w)
+// CHARACTER, from (x, y), w wide: the warrior on his stage, live, and his
+// helmets on cards beside him, each turning slowly; the one he wears lit and
+// edged in the accent. Returns its bottom.
+static float Draw_CuCharacter(float x, float y, float w, float dt)
 {
-	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, bottom = y0;
+	qwl_rect_t stage = Rect(x, y, w, WP(600));
+	float hero_h = WP(520), foot = stage.y + stage.h - WP(40), cx = stage.x + stage.w * 0.4f;
+	float sz = WP(120), gap = WP(12), hx = stage.x + stage.w * 0.68f, hy = stage.y + WP(70);
+	qwl_text_t t = TLabel(WP(11), COL_FG_DIM), tl = TLabel(WP(10), COL_FG_DIM);
+	int i;
+	t.track = 0.3f; tl.track = 0.25f;
+	UI_Card(stage, COL_ROW);
+	Draw_HeroGlow(cx, foot, hero_h, COL_ACCENT, 1.0f);
+	UI_TextAt(hx, hy, t, "HELMET");
+	hy += UI_CapHeight(t) + WP(14);
+	for (i = 0; i < CU_HELMETS; i++) {
+		qwl_rect_t r = Rect(hx, hy + i * (sz + gap), sz, sz);
+		float k = UI_HoverK(HIT_CUHELMET0 + i), on = i == cu_helmet ? 1.0f : 0.0f;
+		UI_Region(HIT_CUHELMET0 + i, r);
+		UI_GrowBegin(HIT_CUHELMET0 + i, r);
+		UI_Card(r, k > 0.5f ? COL_ROW_HOT : COL_ROW_TOP);
+		UI_Model(r.x + r.w / 2, r.y + r.h - WP(30), r.h - WP(42), cu_helmets[i].preview, (float)UI_AnimTime() * 25 + i * 90, 8, 1.45f,
+		         COL_ACCENT, 0.55f + 0.45f * max(k, on), NULL, 1);
+		tl.color = on > 0 ? COL_WHITE : COL_FG_DIM;
+		UI_TextBox(Rect(r.x, r.y + r.h - WP(20), r.w, 0), tl, HA_CENTER, VA_TOP, cu_helmets[i].label);
+		if (on > 0) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 1.0f);   // worn
+		UI_GrowEnd();
+	}
+	Draw_Hero(cx, foot, hero_h, COL_ACCENT, &cu_look, Customization_HeroWear(), dt, TabIn(1, 0.1f, 0.5f));
+	return stage.y + stage.h;
+}
+
+// A catalog kind's collection, from (x, y), w wide: a band a group (its name,
+// how many), then its tiles; only what you own. Returns its bottom.
+static float Draw_CuGrid(float x, float y, float w)
+{
 	qwl_kind_t kind = cu_kinds[cu_kind];
 	float tw = kind == QWL_KIND_COVER ? WP(120) : WP(104), th = kind == QWL_KIND_COVER ? tw * 4 / 3 : tw, tgap = WP(10);
-	int cols = max(1, (int)((gw + tgap) / (tw + tgap))), i, g, slot = 0, n = 0;
+	int cols = max(1, (int)((w + tgap) / (tw + tgap))), i, g, slot = 0, n = 0;
 
-	// the kinds
-	{
-		qwl_text_t h = TLabel(WP(13), COL_WHITE);
-		h.track = 0.12f;
-		UI_TextAt(x0, y0 + WP(14), h, "COLLECTION");
-		for (i = 0; i < 3; i++) {
-			float e = TabIn(1 + i, 0.04f, 0.5f), old = PushAlpha(e);
-			Draw_CuKind(Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52)), i);
-			PopAlpha(old);
-		}
-		bottom = y0 + WP(52) + 3 * WP(60);
-	}
-
-	// what this kind is, the way to the Shop for more
-	{
-		qwl_text_t h = THead(WP(24), COL_WHITE);
-		h.track = 0.02f;
-		UI_TextBox(Rect(gx, y, gw, WP(42)), h, HA_LEFT, VA_MIDDLE, cu_kind_names[cu_kind]);
-	}
-	UI_Button(HIT_CUSHOP, Rect(gx + gw - WP(220), y, WP(220), WP(42)), BTN_MUTED, "GET MORE IN THE SHOP", 0);
-	y += WP(42) + WP(18);
-
-	// the groups: a band with its name and how many, then its tiles
 	for (g = 0; g < cu_group_n[cu_kind]; g++) {
 		const qwl_cu_group_t *grp = &cu_groups[cu_kind][g];
 		int count = 0, col = 0;
 		for (i = 0; i < QWL_CATALOG_COUNT; i++) count += CuShown(&qwl_catalog[i]) && CuInGroup(&qwl_catalog[i], grp);
 		if (!count) continue;
 		{
-			qwl_rect_t band = Rect(gx, y, gw, WP(38));
+			qwl_rect_t band = Rect(x, y, w, WP(38));
 			qwl_text_t t = TLabel(WP(11), COL_WHITE), c = TS(F_DISPLAY, WP(12), 0.02f, COL_FG_2);
 			t.track = 0.25f;
 			UI_Card(band, COL_ROW_TOP);
@@ -154,7 +192,7 @@ float Draw_Customization(float x0, float y0, float w)
 			const qwl_item_t *it = &qwl_catalog[i];
 			qwl_rect_t r;
 			if (!CuShown(it) || !CuInGroup(it, grp)) continue;
-			r = Rect(gx + col * (tw + tgap), y, tw, th);
+			r = Rect(x + col * (tw + tgap), y, tw, th);
 			if (r.y + r.h >= BAR_H && r.y <= PAGE_BOTTOM) Draw_CuTile(r, i, slot < CU_TILES ? slot++ : -1, CuIn(n));
 			n++;
 			if (++col == cols) { col = 0; y += th + tgap; }
@@ -165,12 +203,43 @@ float Draw_Customization(float x0, float y0, float w)
 	if (!n) {
 		qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 		t.track = 0.25f;
-		UI_Card(Rect(gx, y, gw, WP(90)), COL_ROW);
-		UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, "NONE OF THESE YET  -  THE SHOP HAS THEM");
+		UI_Card(Rect(x, y, w, WP(90)), COL_ROW);
+		UI_TextBox(Rect(x, y, w, WP(90)), t, HA_CENTER, VA_MIDDLE, "NONE OF THESE YET  -  THE SHOP HAS THEM");
 		y += WP(90);
 	}
-	bottom = max(bottom, y + WP(90));   // and air for the bar along the foot
-	return bottom;
+	return y + WP(90);   // and air for the bar along the foot
+}
+
+// The tab, from (x0, y0), w wide; returns its bottom. Its foot bar (EQUIP)
+// stays put at the foot of the page: Draw_CustomizationBar, after the page.
+float Draw_Customization(float x0, float y0, float w, float dt)
+{
+	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, bottom, kinds;
+	int i;
+
+	// the kinds
+	{
+		qwl_text_t h = TLabel(WP(13), COL_WHITE);
+		h.track = 0.12f;
+		UI_TextAt(x0, y0 + WP(14), h, "COLLECTION");
+		for (i = 0; i < CU_KINDS; i++) {
+			float e = TabIn(1 + i, 0.04f, 0.5f), old = PushAlpha(e);
+			Draw_CuKind(Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52)), i);
+			PopAlpha(old);
+		}
+		kinds = y0 + WP(52) + CU_KINDS * WP(60);
+	}
+
+	// what this kind is (a catalog's: the way to the Shop for more), then it
+	{
+		qwl_text_t h = THead(WP(24), COL_WHITE);
+		h.track = 0.02f;
+		UI_TextBox(Rect(gx, y, gw, WP(42)), h, HA_LEFT, VA_MIDDLE, cu_kind_names[cu_kind]);
+	}
+	if (cu_kind != CU_CHARACTER) UI_Button(HIT_CUSHOP, Rect(gx + gw - WP(220), y, WP(220), WP(42)), BTN_MUTED, "GET MORE IN THE SHOP", 0);
+	y += WP(42) + WP(18);
+	bottom = cu_kind == CU_CHARACTER ? Draw_CuCharacter(gx, y, gw, dt) : Draw_CuGrid(gx, y, gw);
+	return max(kinds, bottom);
 }
 
 // The bar along the foot: the item picked and what you can do with it.
@@ -198,7 +267,7 @@ void Draw_CustomizationBar(void)
 
 qbool Customization_Click(int id)
 {
-	if (id >= HIT_CUKIND0 && id <= HIT_CUKIND2) {
+	if (id >= HIT_CUKIND0 && id <= HIT_CUKIND_LAST) {
 		if (cu_kind != id - HIT_CUKIND0) { cu_kind = id - HIT_CUKIND0; cu_sel = -1; cu_t0 = UI_Now(); QWL_API_ActionClear(); }
 		UI_Sound(QWL_SND_TICK);
 	}
@@ -215,6 +284,9 @@ qbool Customization_Click(int id)
 		UI_Sound(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_CUSHOP) Page_Go(TAB_SHOP);
+	else if (id >= HIT_CUHELMET0 && id <= HIT_CUHELMET_LAST) {
+		if (cu_helmet != id - HIT_CUHELMET0) { cu_helmet = id - HIT_CUHELMET0; UI_Sound(QWL_SND_TICK); }
+	}
 	else return false;
 	return true;
 }
@@ -223,4 +295,5 @@ void Customization_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, cu_kind);
 	PERSIST(p, cu_sel);
+	PERSIST(p, cu_helmet);
 }
