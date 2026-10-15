@@ -8,19 +8,19 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
 
-// one cached snapshot per mode, so flipping between modes is instant once seen
+// one cached snapshot per ladder (mode, continent, season), so flipping between them is instant once seen
 #define LADDER_SLOTS 8
 static qwl_ladder_t ladders[LADDER_SLOTS];   // guarded by mutex
 static double       ladder_at[LADDER_SLOTS]; // when each was fetched
 static qbool        ladder_busy[LADDER_SLOTS];
 
-typedef struct { char mode[16], region[8]; } qwl_ladder_key_t;
+typedef struct { char mode[16], region[8]; int season; } qwl_ladder_key_t;
 
 static int Ladder_Job(void *p)
 {
 	qwl_ladder_key_t want = *(qwl_ladder_key_t *)p;
 	char path[256];
-	static char buf[QWLA_RESP_MAX * 4];   // one fetch at a time (see QWL_API_Ladder)
+	static char buf[QWLA_RESP_MAX * 4];   // one fetch at a time: QWL_API_Ladder starts none while one runs, nor reuses its slot
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	char err[160];
 	json_error_t jerr;
@@ -34,7 +34,11 @@ static int Ladder_Job(void *p)
 	memset(&got, 0, sizeof(got));
 	strlcpy(got.mode, want.mode, sizeof(got.mode));
 	strlcpy(got.region, want.region, sizeof(got.region));
-	status = QWLA_Request("GET", QWLA_Va(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&limit=%d", want.mode, want.region, QWL_LADDER_MAX), NULL, false, &out, NULL, err, sizeof(err));
+	got.season = want.season;
+	status = QWLA_Request("GET", want.season > 0
+	                      ? QWLA_Va(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&season_id=%d&limit=%d", want.mode, want.region, want.season, QWL_LADDER_MAX)
+	                      : QWLA_Va(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&limit=%d", want.mode, want.region, QWL_LADDER_MAX),
+	                      NULL, false, &out, NULL, err, sizeof(err));
 	if (status == 200) root = json_loads(buf, 0, &jerr);
 	items = root ? json_object_get(root, "items") : NULL;
 	if (!json_is_array(items)) {
@@ -68,7 +72,7 @@ static int Ladder_Job(void *p)
 	if (root) json_decref(root);
 	SDL_LockMutex(qwla_mutex);
 	for (slot = 0; slot < LADDER_SLOTS; slot++) {
-		if (!strcmp(ladders[slot].mode, want.mode) && !strcmp(ladders[slot].region, want.region)) {
+		if (!strcmp(ladders[slot].mode, want.mode) && !strcmp(ladders[slot].region, want.region) && ladders[slot].season == want.season) {
 			// a failed refresh keeps the rows we already had
 			if (got.state == QWL_LADDER_READY || ladders[slot].state != QWL_LADDER_READY) ladders[slot] = got;
 			ladder_at[slot] = Sys_DoubleTime();
@@ -80,22 +84,31 @@ static int Ladder_Job(void *p)
 	return 0;
 }
 
-// A mode's ladder on a continent (eu, na, oce, sa; anything else: eu).
-void QWL_API_Ladder(const char *mode, const char *region, qwl_ladder_t *out)
+// A mode's ladder on a continent (eu, na, oce, sa; anything else: eu), in a
+// season (its id; 0, or below: the one on now).
+void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out)
 {
 	static const char *const continents[] = { "eu", "na", "oce", "sa" };
 	int slot, any_busy = 0, i;
 	for (i = 0; i < 4 && strcmp(region, continents[i]); i++) {}
 	region = continents[i < 4 ? i : 0];
+	season = max(0, season);
 	SDL_LockMutex(qwla_mutex);
 	for (slot = 0; slot < LADDER_SLOTS; slot++) any_busy |= ladder_busy[slot];
-	for (slot = 0; slot < LADDER_SLOTS && (strcmp(ladders[slot].mode, mode) || strcmp(ladders[slot].region, region)); slot++) {}
+	for (slot = 0; slot < LADDER_SLOTS && (strcmp(ladders[slot].mode, mode) || strcmp(ladders[slot].region, region) || ladders[slot].season != season); slot++) {}
 	if (slot == LADDER_SLOTS) {
-		for (slot = 0; slot < LADDER_SLOTS && ladders[slot].mode[0]; slot++) {}
-		if (slot == LADDER_SLOTS) slot = 0;   // more modes than slots: recycle
+		// a free slot, else the longest unfetched one that isn't being fetched: a
+		// slot whose fetch is in flight is never reused, so only one Ladder_Job
+		// ever runs (its buffers are static)
+		int oldest = -1;
+		for (slot = 0; slot < LADDER_SLOTS && ladders[slot].mode[0]; slot++) {
+			if (!ladder_busy[slot] && (oldest < 0 || ladder_at[slot] < ladder_at[oldest])) oldest = slot;
+		}
+		if (slot == LADDER_SLOTS) slot = oldest >= 0 ? oldest : 0;   // all busy can't be: at most one fetch runs
 		memset(&ladders[slot], 0, sizeof(ladders[slot]));
 		strlcpy(ladders[slot].mode, mode, sizeof(ladders[slot].mode));
 		strlcpy(ladders[slot].region, region, sizeof(ladders[slot].region));
+		ladders[slot].season = season;
 		ladders[slot].state = QWL_LADDER_LOADING;
 		ladder_at[slot] = -1000;
 		ladder_busy[slot] = false;
@@ -105,6 +118,7 @@ void QWL_API_Ladder(const char *mode, const char *region, qwl_ladder_t *out)
 		if (arg) {
 			strlcpy(arg->mode, mode, sizeof(arg->mode));
 			strlcpy(arg->region, region, sizeof(arg->region));
+			arg->season = season;
 			if (QWLA_Submit(Ladder_Job, arg)) ladder_busy[slot] = true;
 			else free(arg);
 		}

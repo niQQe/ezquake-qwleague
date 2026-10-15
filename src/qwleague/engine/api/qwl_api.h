@@ -54,7 +54,8 @@ typedef enum { QWL_LADDER_EMPTY, QWL_LADDER_LOADING, QWL_LADDER_READY, QWL_LADDE
 #define QWL_LADDER_MAX 50
 typedef struct {
 	qwl_ladder_state_t state;
-	char mode[16], region[8];   // which ladder: a mode on a continent (eu, na, oce, sa)
+	char mode[16], region[8];   // which ladder: a mode on a continent (eu, na, oce, sa)...
+	int  season;                // ...in a season (its id; 0: the one on now, live)
 	int  total, count;
 	qwl_lrow_t rows[QWL_LADDER_MAX];
 	char error[96];
@@ -70,6 +71,18 @@ typedef struct {
 	double starts_at, ends_at;  // unix seconds; ends_at 0: no end set yet
 	char   error[96];
 } qwl_season_t;
+
+// Every season, newest first (GET /api/seasons): the ladder's season picker.
+#define QWL_SEASONS_MAX 24
+typedef struct { int id, number; qbool active; } qwl_season_item_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  count;
+	qwl_season_item_t items[QWL_SEASONS_MAX];
+	char error[96];
+} qwl_seasons_t;
 
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
 // ladder standing) + /api/user/<name>/matches (recent series).
@@ -570,8 +583,9 @@ qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, si
 // Public ladder (GET /api/leaderboard?mode=&region=eu). Copies the cached
 // snapshot for `mode` into out (state LOADING while it is fetched); refetches
 // when the mode changes or the copy is older than a minute.
-void QWL_API_Ladder(const char *mode, const char *region, qwl_ladder_t *out);
+void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out);   // season: its id, 0 the live one
 void QWL_API_Season(qwl_season_t *out);
+void QWL_API_Seasons(qwl_seasons_t *out);
 // A request on the API (the session's), its answer into buf; the HTTP status,
 // else 0 with err set. Blocking: for worker threads (the clip player's).
 long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn);

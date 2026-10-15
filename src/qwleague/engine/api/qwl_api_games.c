@@ -261,6 +261,30 @@ void QWL_API_Season(qwl_season_t *out)
 	QWLA_CacheGet(&kc_season, "now", "/api/season", out);
 }
 
+// Every season, newest first; a number out of range can't be one.
+static void Parse_Seasons(json_t *r, void *out)
+{
+	qwl_seasons_t *S = (qwl_seasons_t *)out;
+	json_t *items = json_object_get(r, "items");
+	size_t i;
+	for (i = 0; json_is_array(items) && i < json_array_size(items) && S->count < QWL_SEASONS_MAX; i++) {
+		json_t *e = json_array_get(items, i);
+		qwl_season_item_t *it = &S->items[S->count];
+		it->id = QWLA_JInt(e, "id");
+		it->number = QWLA_JInt(e, "number");
+		if (it->id <= 0 || it->number <= 0) continue;
+		it->active = json_is_true(json_object_get(e, "active"));
+		S->count++;
+	}
+}
+
+static qwla_cache_t kc_seasons = QWLA_CACHE_LIVE(qwl_seasons_t, Parse_Seasons, 600);
+
+void QWL_API_Seasons(qwl_seasons_t *out)
+{
+	QWLA_CacheGet(&kc_seasons, "all", "/api/seasons", out);
+}
+
 void QWL_API_ActiveGames(qwl_lives_t *out)
 {
 	QWLA_CacheGet(&kc_lives, "live", "/api/active-games", out);
