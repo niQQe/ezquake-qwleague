@@ -29,6 +29,7 @@ static const char *commands[] = {
 	"menu_qwleague",  // open the screen
 	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
 	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)

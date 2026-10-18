@@ -74,6 +74,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "demo_spawnwarn.h"
 #include "qwl_api.h"
 #include "qwl_host.h"
+#include "qwl_screen.h"
 
 extern qbool ActiveApp, Minimized;
 
@@ -2581,6 +2582,7 @@ void CL_Frame(double time)
 
 	QWL_Clip_Frame();   // a clip replay's start / camera / end (qwl_clip.c)
 	QWL_Ambience_Frame();   // the QWLeague screen's ambience (qwl_host.c)
+	Menu_QWLeague_Frame();  // ...and what it does with or without being up (matchmaking)
 	extratime += time;
 	minframetime = CL_MinFrameTime();
 	CL_MultiviewFrameStart ();

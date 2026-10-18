@@ -65,7 +65,7 @@ typedef struct { int rank; const char *name; int pts; int delta; } qwl_mock_lrow
 // TAB_SETTINGS is the cog's page, outside the TAB cycle.
 typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_COUNT } qwl_tab_t;
 
-typedef enum { Q_IDLE, Q_SEARCHING, Q_FOUND, Q_READY, Q_CONNECTING } qwl_qstate_t;
+typedef enum { Q_IDLE, Q_SEARCHING, Q_FOUND, Q_READY, Q_CONNECTING, Q_LOBBY, Q_INGAME } qwl_qstate_t;   // ...CONNECTING: entering the lobby; LOBBY: its map vote; INGAME: its server joined
 
 // Players' looks as the screen has met them (ladder rows, rosters, reports):
 // a profile opens dressed in these while its own data is on the way, never
@@ -81,7 +81,8 @@ typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
 
 #define MOCK_OPP_WAIT      2.5
 
-#define MOCK_CONNECT_SECS  3.0
+#define MOCK_CONNECT_SECS  1.4                  // entering the lobby
+#define MOCK_LOBBY_SECS    (LOBBY_VOTE_AT + LOBBY_VOTE_SECS + LOBBY_PICKED_SECS)   // the lobby: its vote, the map picked
 
 // ---------------------------------------------------------------------------
 // hit ids (qwl_ui regions)
@@ -93,7 +94,11 @@ enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
-	HIT_QUEUE_ACT,                                      // the queue box's button (cancel / ready)
+	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
+	HIT_READY, HIT_READY_BACK,                          // the ready modal's button, and its backdrop (takes every other click)
+	HIT_LOBBY_PICK0, HIT_LOBBY_PICK_LAST = HIT_LOBBY_PICK0 + 11,   // the lobby's map vote (qwl_lobby.c): a map's pick...
+	HIT_LOBBY_BAN0, HIT_LOBBY_BAN_LAST = HIT_LOBBY_BAN0 + 11,      // ...its ban (QWL_POOL_MAPS of each)...
+	HIT_LOBBY_CARD0, HIT_LOBBY_CARD_LAST = HIT_LOBBY_CARD0 + 11,   // ...and the card round them (lit under the pointer)
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
@@ -222,14 +227,16 @@ typedef struct { const char *tier; int motes; float sheen_gap, sheen_alpha, rays
 
 // Top bar geometry (canvas units) — shared with the baked art, see
 // tools/qwl_assets.py "top bar".
-#define TB_Y      4                       // black strip above the band
+#define TB_Y      14                      // the black strip above the band
 
-#define TB_H      64                      // band height (Overwatch's, measured: its nav caps a quarter of it)
+#define TB_H      56                      // band height
 
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
-#define TB_TAB_W  260                     // PLAY tab, top width
-#define TB_TAB_H  72                      // its height from y 2: it hangs a little below the bar (6, Overwatch's ~10% of the band)
-#define PLAY_FOOT (2 + TB_TAB_H)          // where the PLAY tab ends: centred content docked under the bar starts here
+#define TB_TAB_W    260                   // PLAY tab (tools/qwl_assets.py's TB_TAB_*; its corners a card's)...
+#define TB_TAB_OVER 13                    // ...over the band and under it by this
+#define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
+#define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
+#define PLAY_FOOT (TB_TAB_Y + TB_TAB_H)   // where the PLAY tab ends: centred content docked under the bar starts here
 #define FOOT_H    37                      // the footer strip (key hints, resume)
 #define PAGE_BOTTOM (CH - FOOT_H)         // where page content must end
 
@@ -368,7 +375,40 @@ double       Play_QueueClock(void);           // ...the time its box shows: wait
 int          Play_QueueCount(void);             // ...how many queues you're in (0 idle)
 const char  *Play_QueueName(int i);             // ...each one's name ("RANKED 1ON1")
 color_t      Play_QueueColor(int i);            // ...and its mode's colour
-void         Play_QueueAct(void);                // ...its button: cancel the search, or ready up
+const char  *Play_FoundGlyph(void);             // the match found: its mode as a glyph ("1V1")...
+const char  *Play_FoundSub(void);               // ...what it is ("SOLO  -  BEST OF 3")...
+float        Play_ReadyLeft(void);              // ...seconds left to ready up, of...
+float        Play_ReadyWindow(void);            // ...the window...
+int          Play_FoundPlayers(int *ready);     // ...its players, both sides, and how many are ready
+void         Play_DrawFoundArt(qwl_rect_t clip, qwl_rect_t box, float t);   // ...its mode's art, at moment t of its sequence
+void         Draw_ReadyModal(void);             // the match found, to ready up for (on every page; qwl_menu_shell.c)
+qbool        ReadyModal_Key(int key);           // ...its keys while it's up (ENTER: ready)
+int          Play_FoundMode(void);              // the match found's mode (qwl_mock_modes)
+const qwl_mm_t *Play_Match(void);              // the server's match, while the lobby's on (NULL: the mock's)
+qbool        Play_InGame(void);                 // in the match and on its server now
+float        Play_RejoinLeft(void);             // ...off it: seconds left before the map's forfeited (-1: on it)
+typedef enum { KTX_NONE, KTX_WARMUP, KTX_COUNTDOWN, KTX_LIVE } qwl_ktx_t;
+qwl_ktx_t    Play_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game as KTX has it (warmup, countdown, live: minutes left, the frags)
+#define INTRO_OUT_AT 6.0f   // the way into the game (Lobby_DrawIntro): it goes from here...
+#define INTRO_SECS   7.0f   // ...and is gone by this
+qbool        Play_GameIntro(float *t);          // the way into the game, while it runs (*t into it: the screen draws only it)
+qbool        Play_GameIntroKey(int key);        // ...a key while it runs (skips it)
+void         Lobby_DrawIntro(float t);          // ...drawn, t into it (over the game)
+
+// The lobby (qwl_lobby.c), after the ready modal: the map vote, your side and
+// theirs either side of it. Drawn by the modal (Draw_ReadyModal) over its
+// ground, `t` seconds into Q_LOBBY.
+#define LOBBY_VOTE_AT     0.45f   // the vote opens as the lobby's in...
+#define LOBBY_VOTE_SECS   25.0f   // ...runs this long (the web's 45: shorter, mock)...
+#define LOBBY_PICKED_SECS 30.0f   // ...then the maps drawn, one by one (qwl_lobby.c's Lb_Reveal), this long
+void  Lobby_Draw(float t);
+qbool Lobby_Click(int id);
+void  Lobby_Close(void);   // the queue's over: the next lobby opens fresh
+void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius (qwl_menu_shell.c)
+void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band
+void         Play_QueueAct(void);                // ...its button: cancel the search, ready up, or (in the match) back to it
+void         Play_QueueDecline(void);            // ...the match found, declined
+void         Play_JoinServer(void);              // ...its server joined, with its token (the lobby, once it's up)
 const char *FmtThousands(int n);
 int TierByElo(int elo);
 float Clamp01(float v);
@@ -424,7 +464,7 @@ void Draw_SignInScreen(void);
 extern const qwl_promo_t promos[];
 
 // ---- play (qwl_page_play.c)
-void Queue_Think(void);
+qbool Queue_Think(void);   // every frame: true the moment a match is found
 
 // ---- profile (qwl_page_profile.c)
 extern char prof_user[40];

@@ -659,6 +659,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_menu_shell.c
         ${QWL_DIR}/screen/qwl_menu_common.c
         ${QWL_DIR}/screen/qwl_notify.c
+        ${QWL_DIR}/screen/qwl_lobby.c
         ${QWL_DIR}/screen/qwl_frames.c
         ${QWL_DIR}/ui/qwl_ui.c
         ${QWL_DIR}/ui/qwl_ui_components.c

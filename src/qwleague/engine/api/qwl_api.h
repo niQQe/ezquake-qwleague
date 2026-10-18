@@ -84,6 +84,20 @@ typedef struct {
 	char error[96];
 } qwl_seasons_t;
 
+// The maps each solo mode plays this season (GET /api/season/maps: the pool
+// the lobby's vote draws from; a premade team mode plays its solo mode's).
+#define QWL_POOL_MAPS  12
+#define QWL_POOL_MODES 8
+typedef struct { char mode[16]; int count; char maps[QWL_POOL_MAPS][24]; } qwl_mode_pool_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  count;
+	qwl_mode_pool_t modes[QWL_POOL_MODES];
+	char error[96];
+} qwl_season_maps_t;
+
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
 // ladder standing) + /api/user/<name>/matches (recent series).
 #define QWL_PROFILE_MODES   7     // in qwl_profile_mode_ids order
@@ -586,6 +600,51 @@ qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, si
 void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out);   // season: its id, 0 the live one
 void QWL_API_Season(qwl_season_t *out);
 void QWL_API_Seasons(qwl_seasons_t *out);
+void QWL_API_SeasonMaps(qwl_season_maps_t *out);
+// Matchmaking, as the website does it: the queue (POST /api/queue/join |
+// leave | heartbeat) and the match it finds (GET /api/session/<id>, POST
+// .../ready | decline | vote), polled — the heartbeat every few seconds (it
+// also finds a search started on the website), the match every second while
+// it's forming. A snapshot, cheap to read every frame; it drives the polling.
+typedef enum { QWL_MM_OFF, QWL_MM_QUEUED, QWL_MM_MATCH } qwl_mm_phase_t;
+typedef enum { QWL_SS_NONE, QWL_SS_READY_CHECK, QWL_SS_BANNING, QWL_SS_SPAWNING, QWL_SS_ACTIVE, QWL_SS_FINISHED, QWL_SS_ABORTED } qwl_ss_t;
+#define QWL_MM_MODES   8
+#define QWL_MM_PLAYERS 16
+#define QWL_MM_SERIES  5
+typedef struct {
+	int   user_id;          // < 0 while hidden (the ready check masks everyone but you)
+	char  name[40], avatar[64], cover[48], country[4];   // cover: the equipped cover ("" none)
+	int   elo, team;        // elo 0: hidden
+	qbool ready, connected, masked, me;
+} qwl_mm_player_t;
+typedef struct { char map[24]; int picks, bans; signed char mine; } qwl_mm_map_t;   // mine: +1 your pick, -1 your ban
+typedef struct {
+	qwl_mm_phase_t phase;
+	int    gen;                              // bumped on every change
+	char   modes[QWL_MM_MODES][16];          // the search the server holds
+	int    n_modes, queue_size;
+	double searching_since;                  // Sys_DoubleTime clock (as are the deadlines below; 0: none)
+	int    session_id;
+	qwl_ss_t status;
+	char   mode[16];
+	double ready_deadline, vote_deadline, connect_deadline;
+	int    n_players, my_team;
+	qwl_mm_player_t players[QWL_MM_PLAYERS];
+	int    n_pool, picks_per_player, bans_per_player, votes_cast, votes_expected;
+	qwl_mm_map_t pool[QWL_POOL_MAPS];
+	int    n_series;
+	char   series[QWL_MM_SERIES][24];       // the drawn maps, in play order (from spawning on)
+	char   server[64];                      // host:port, once active...
+	char   token[48];                       // ...and your join token for it
+	char   error[128];                      // the last action's failure ("" none)
+} qwl_mm_t;
+void QWL_API_Matchmaking(qwl_mm_t *out);
+void QWL_API_QueueJoin(const char *const *modes, int n);   // start, or change, the search
+void QWL_API_QueueLeave(void);
+void QWL_API_MatchReady(void);
+void QWL_API_MatchDecline(void);
+void QWL_API_MatchVote(const char *map, qbool pick);     // the same again takes it back
+
 // A request on the API (the session's), its answer into buf; the HTTP status,
 // else 0 with err set. Blocking: for worker threads (the clip player's).
 long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn);

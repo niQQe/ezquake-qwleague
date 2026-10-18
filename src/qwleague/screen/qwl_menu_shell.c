@@ -4,8 +4,7 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 
 #include "qwl_menu.h"
 
-#define TB_CAP    42                      // slanted wing end (slant 23, parallel to the tab sides)
-#define TB_GAP_X  30                      // tab edge -> wing slant, at the top
+#define TB_GAP_X  10                      // tab edge -> wing end (black between)
 #define TB_HOME_W 68                      // the home block
 #define NAV_PX    19                      // the nav's type
 
@@ -81,6 +80,7 @@ static void Draw_Embers(void)
 typedef struct { qbool tinted; unsigned grey[3]; float greys_k; } pg_look_t;
 static const pg_look_t pg_play = { true, { PG_HEX_DARK, PG_HEX_DARKER, PG_HEX_BLACK }, 0.45f };
 static const pg_look_t pg_ladder = { false, { PG_HEX_SLATE, PG_HEX_SLATER, PG_HEX_SLATEST }, 1.0f };
+static const pg_look_t pg_lobby = { false, { PG_HEX_DARK, PG_HEX_DARKER, PG_HEX_BLACK }, 0.55f };   // entering a lobby: under the ready modal, very dark
 
 static float PG_Hash(int i, int j, int k)
 {
@@ -300,47 +300,135 @@ static float Draw_Account(void)
 	return r.x;
 }
 
-// PLAY while you're in a queue: a spinner — a solid thin ring, a curved
-// orange bar travelling round it (spin-ring, spin-arc: baked in one box,
-// tools/qwl_assets.py, as the engine's outlines are a pixel whatever width).
-#define SPIN_TURN  0.9    // seconds a turn
-static void Draw_QueueSpinner(float cx, float cy, float r)
+// PLAY while you're in a queue: a spinner in its middle (three blades round a
+// triangle turning the other way, breathing), its light going out across the
+// tab in soft rings, one after another, cut to the tab. Over its drifting
+// facets. (How long you've waited is the queue box's to say.)
+#define SPIN_R       17      // the spinner's radius
+#define SPIN_TURN    1.1     // seconds the blades take round...
+#define SPIN_TRI     2.6     // ...the triangle, the other way
+#define SPIN_RINGS   3       // its light: rings going out at once...
+#define SPIN_RING_T  1.8     // ...each taking this long to cross the tab...
+#define SPIN_RING_A  0.22f   // ...this bright as it sets off
+// The spinner (three blades round a triangle turning the other way,
+// breathing), r its radius, centred at (cx, cy).
+void Draw_Spinner(float cx, float cy, float r)
 {
-	qwl_rect_t box = RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r);
-	UI_Pic(box, "spin-ring", 0.9f);
-	UI_PicSpin(box, "spin-arc", (float)(fmod(curtime / SPIN_TURN, 1.0) * 2 * M_PI), COL_ACCENT_HOT, 1.0f);
+	float breathe = 0.86f + 0.14f * (float)sin(curtime * 3.1);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(curtime / SPIN_TURN, 1.0) * 2 * M_PI), COL_WHITE, 1.0f);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(curtime / SPIN_TRI, 1.0) * 2 * M_PI), COL_WHITE, 0.9f);
 }
 
-#define QWAVES        3      // searching: PLAY's outlines going out at once...
-#define QWAVE_PERIOD  1.5    // ...each taking this long
+// What's being entered (ENTERING LOBBY, ENTERING GAME), the spinner beside
+// it, centred in band (cut to it), dx off its middle: the ready modal's and
+// the lobby's.
+void Draw_Entering(qwl_rect_t band, const char *what, float dx)
+{
+	qwl_text_t m = THead(30, COL_WHITE);
+	float tw, x;
+	m.track = 0.06f;
+	tw = UI_TextWidth(m, what);
+	x = CW / 2 - (tw + 22 + 2 * SPIN_R) / 2 + dx;
+	UI_ClipBegin(band);
+	UI_TextBox(Rect(x, band.y, tw, band.h), m, HA_LEFT, VA_MIDDLE, what);
+	Draw_Spinner(x + tw + 22 + SPIN_R, band.y + band.h / 2, SPIN_R);
+	UI_ClipEnd();
+}
+
+static void Draw_PlayQueueing(qwl_rect_t plate)
+{
+	float cx = plate.x + plate.w / 2, cy = plate.y + plate.h / 2, reach = plate.w * 1.1f;
+	int i;
+
+	// the light going out
+	UI_ClipBegin(plate);
+	UI_BlendAdd();
+	for (i = 0; i < SPIN_RINGS; i++) {
+		float u = (float)fmod(curtime / SPIN_RING_T + (double)i / SPIN_RINGS, 1.0), d = SPIN_R * 2 + reach * EaseOutCubic(u);
+		float a = Clamp01(u / 0.2f) * (1 - u) * (1 - u);   // in from nothing, out to nothing: no ring starts or ends with a blink
+		UI_Pic(RCentered(Rect(cx, cy, 0, 0), d, d), "ring-soft", SPIN_RING_A * a);
+	}
+	UI_BlendNormal();
+	UI_ClipEnd();
+
+	Draw_Spinner(cx, cy, SPIN_R);
+}
+
+// The band's rows, on the screen's pixels: the black strip over it, the black
+// between its wings and the wings themselves meet it exactly (a fill is
+// pixel-snapped, a picture drawn where it falls: laid at a fraction they leave
+// a row of the ground between them).
+static qwl_rect_t BarBand(void)
+{
+	return UI_SnapRect(Rect(0, TB_Y, CW, TB_H));
+}
+
+// The room's facets drifting up through `r` (cut to it): a lattice of
+// triangles `rows` to its height, rising `rise` units a second without end,
+// each faintly lit (`base`) and now and then flaring (to `flare`) and fading
+// on its own time (shuffled: none in step, nothing travelling round it).
+// White light, added over what's there: PLAY's while you're in a queue.
+static void Draw_FacetDrift(qwl_rect_t r, float rows, float rise_v, float base, float flare)
+{
+	float rh = r.h / rows, side = rh / 0.866f;   // a row's height, a triangle's side
+	float rise = (float)fmod(curtime * rise_v, (double)rh);
+	int row0 = (int)floor(curtime * rise_v / rh);   // rows risen so far: a row's own number is j - row0, kept as it goes up
+	int cols = (int)(r.w / side) + 3, j, i, up;
+	UI_ClipBegin(r);
+	UI_BlendAdd();
+	for (j = -1; j <= (int)rows + 1; j++) {
+		float y = r.y + r.h - (j + 1) * rh - rise;   // from the foot up
+		int jw = j - row0;
+		for (i = -1; i < cols; i++) {
+			for (up = 0; up < 2; up++) {
+				float x = r.x + i * side + (up ? 0 : side * 0.5f) - ((jw & 1) ? side * 0.5f : 0);
+				float ph = Hash01(jw * 977 + i * 31 + up), period = 2.0f + 2.5f * Hash01(jw * 131 + i * 7 + up + 5000);
+				float wave = (float)sin(2 * M_PI * (curtime / period + ph));
+				float k = base + flare * (float)pow(max(0.0f, wave), 6.0);   // a brief flare, then nothing a while
+				UI_PicTint(Rect(x, y, side, rh), up ? "facet-up" : "facet-down", COL_WHITE, k);
+			}
+		}
+	}
+	UI_BlendNormal();
+	UI_ClipEnd();
+}
+
+#define SEARCH_ROWS   2.4f    // PLAY's while you're in a queue: the triangles' rows to its height...
+#define SEARCH_RISE   9.0f    // ...drifting up this many units a second...
+#define SEARCH_BASE   0.04f   // ...every triangle this faint...
+#define SEARCH_FLARE  0.30f   // ...and at its flare this bright
+
 
 /*
-Top bar, after Overwatch's: a flat dark band whose two wings end in slants
-running parallel to the PLAY tab, which hangs below the band. Home block at
-the far left, nav in the left wing, account cluster in the right wing with
-the avatar and settings in darker square cells flush to the edge. The slants
-and the tab are baked (tools/qwl_assets.py "top bar"); their geometry —
-band 52, slant 11, tab 250/220 x 72 — is mirrored by the TB_* constants.
-`in`: seconds since the nav came (back) up; it fades in.
+Top bar, after Overwatch's: a black strip, then a flat dark band in two
+wings, ending square and sharp either side of the black the PLAY tab stands
+in, the tab over and under the band (its corners a card's). Home block at the
+far left, nav in the left wing, account cluster in the right wing with the
+avatar and settings in darker square cells flush to the edge. The tab is
+baked (tools/qwl_assets.py "top bar"); its size is mirrored by the TB_*
+constants. `in`: seconds since the nav came (back) up; it fades in.
 */
 static void Draw_MainBar(float in)
 {
 	float cx = CW / 2;
 	float pulse = 0.5f + 0.5f * (float)sin(curtime * 1.8);
-	qwl_rect_t tabr = Rect(cx - TB_TAB_W / 2, 2, TB_TAB_W, TB_TAB_H);
-	float wing_l = cx - TB_TAB_W / 2 - TB_GAP_X;            // left wing body ends here, cap follows
-	float wing_r = cx + TB_TAB_W / 2 + TB_GAP_X;            // right wing body starts here, cap before
+	qwl_rect_t tabr = Rect(cx - TB_TAB_W / 2, TB_TAB_Y, TB_TAB_W, TB_TAB_H);
+	float wing_l = UI_SnapX(cx - TB_TAB_W / 2 - TB_GAP_X);   // the left wing ends here...
+	float wing_r = UI_SnapX(cx + TB_TAB_W / 2 + TB_GAP_X);   // ...the right one starts here (on pixels: they meet the black exactly)
 	qbool home_hot = (UI_Hover() == HIT_HOME) || tab == TAB_HOME;
 	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
 	qbool queued = Play_QueueState() != Q_IDLE;   // in a queue: PLAY works, on every page
 	float cluster_x, old;
 	int nav_split;   // the nav items the left wing holds; the rest go right
 
-	// band: two wings
-	UI_Pic(Rect(0, TB_Y, wing_l, TB_H), "topbar-band", 1.0f);
-	UI_Pic(Rect(wing_l, TB_Y, TB_CAP, TB_H), "topbar-cap-l", 1.0f);
-	UI_Pic(Rect(wing_r - TB_CAP, TB_Y, TB_CAP, TB_H), "topbar-cap-r", 1.0f);
-	UI_Pic(Rect(wing_r, TB_Y, CW - wing_r, TB_H), "topbar-band", 1.0f);
+	// band: two flat wings, ending square and sharp either side of the black the
+	// tab stands in (that black under the wings' ends: nothing shows between)
+	{
+		qwl_rect_t band = BarBand();
+		UI_Fill(Rect(wing_l - 1, band.y, wing_r - wing_l + 2, band.h), COL_BLACK);
+		UI_Pic(Rect(0, band.y, wing_l, band.h), "topbar-band", 1.0f);
+		UI_Pic(Rect(wing_r, band.y, CW - wing_r, band.h), "topbar-band", 1.0f);
+	}
 
 	// home block
 	UI_Pic(Rect(0, TB_Y, TB_HOME_W, TB_H), home_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
@@ -380,15 +468,9 @@ static void Draw_MainBar(float in)
 		UI_Pic(Rect(tcx - aw / 2, tcy - ah / 2, aw, ah), "topbar-play-aura", play_hot ? 0.7f : 0.5f);
 	}
 	if (tab != TAB_PLAY && !queued) UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent", 0.2f + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
-	if (queued) {   // searching: no glow — its own shape going out from it again and again, a sharp shockwave
-		const float aw = TB_TAB_W + 2 * 46, ah = TB_TAB_H + 2 * 46;   // the outline's picture: the tab and its margin
-		float tcx = tabr.x + tabr.w / 2, tcy = tabr.y + tabr.h / 2;
-		int k;
-		for (k = 0; k < QWAVES; k++) {
-			float u = (float)fmod(curtime / QWAVE_PERIOD + (double)k / QWAVES, 1.0), sc = 1.0f + 0.55f * EaseOutCubic(u);
-			UI_PicTint(Rect(tcx - aw * sc / 2, tcy - ah * sc / 2, aw * sc, ah * sc), "topbar-play-edge", COL_ACCENT_HOT, (1 - u) * (1 - u));
-		}
+	if (queued) {   // searching: lit, the room's facets drifting up inside it (nothing leaves it)
 		UI_Plate(tabr, "topbar-play-hot", 1.0f);
+		Draw_FacetDrift(tabr, SEARCH_ROWS, SEARCH_RISE, SEARCH_BASE, SEARCH_FLARE);
 	}
 	else if (tab == TAB_PLAY) UI_PlateTint(tabr, "topbar-play", COL_SUBDUED, 1.0f);   // where you are: its colour quieter, still solid
 	else UI_Plate(tabr, play_hot ? "topbar-play-hot" : "topbar-play", 1.0f);
@@ -402,7 +484,7 @@ static void Draw_MainBar(float in)
 			UI_BlendNormal();
 		}
 	}
-	if (queued) Draw_QueueSpinner(tabr.x + tabr.w / 2, tabr.y + (tabr.h - 4) / 2, 17);   // searching: the spinner in PLAY's place
+	if (queued) Draw_PlayQueueing(tabr);   // searching: what's happening and the time, in PLAY's place
 	else {
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
@@ -445,7 +527,7 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
 	int n = NavTabsGather(own, labels, icons);
 
-	UI_Pic(Rect(0, TB_Y, CW, TB_H), "topbar-band", 1.0f);
+	UI_Pic(BarBand(), "topbar-band", 1.0f);
 	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
 	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), 22, 22), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
@@ -455,8 +537,8 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 
 // The queue, while you're in one, on every page: a box at the foot of the
 // screen, in the middle (on PLAY where its hint sat). On top how long you've
-// waited and what's happening, and its button: CANCEL; once a match is found,
-// READY and the time left to press it. Under that every queue you're in, a
+// waited and what's happening, and while searching its button: CANCEL (a
+// match found is the ready modal's, Draw_ReadyModal). Under that every queue you're in, a
 // row each, in its mode's colour: the box grows up as you add one. It rises
 // in as you queue and sinks away as you leave.
 #define QB_W     400
@@ -471,6 +553,15 @@ TRANSIENT static struct {
 	int rows;              // ...and how many queues it lists
 } qbox = { 0, 0, Q_IDLE };
 
+// In the match, what the box says: off its server, to rejoin; on it, its game as KTX has it.
+static const char *Qb_InGame(void)
+{
+	int mn, a, b;
+	qwl_ktx_t ph = Play_GamePhase(&mn, &a, &b);
+	if (Play_RejoinLeft() >= 0) return "LEFT  -  REJOIN";
+	return ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "COUNTDOWN" : ph == KTX_LIVE ? va("LIVE  -  %d MIN LEFT  -  %d : %d", mn, a, b) : "IN MATCH";
+}
+
 void Draw_QueueBox(void)
 {
 	double now = UI_Now();
@@ -483,7 +574,7 @@ void Draw_QueueBox(void)
 
 	qbox.k = UI_Ease(qbox.k, s != Q_IDLE ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
-	if (s != Q_IDLE) { qbox.shown = s; qbox.clock = Play_QueueClock(); qbox.rows = n; }
+	if (s != Q_IDLE) { qbox.shown = s; qbox.clock = Play_RejoinLeft() >= 0 ? Play_RejoinLeft() : Play_QueueClock(); qbox.rows = n; }
 	if (qbox.k < 0.01f || qbox.shown == Q_IDLE) return;
 	e = EaseOutCubic(qbox.k);
 	h = QB_HEAD + qbox.rows * QB_ROW + (qbox.rows ? 10 : 0);
@@ -495,6 +586,7 @@ void Draw_QueueBox(void)
 	// the head: the time (found: left to ready up), what's happening, the button
 	kt.track = 0.3f;
 	nt.track = 0.25f;
+	if (s == Q_INGAME && Play_RejoinLeft() >= 0) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
 	UI_TextBox(Rect(r.x + 20, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
 	{
 		float x = r.x + 20 + UI_TextWidth(tt, "00:00") + 16, o;
@@ -503,12 +595,13 @@ void Draw_QueueBox(void)
 		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, 3.5f, accent);   // live
 		PopAlpha(o);
 		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
-		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : "CONNECTING");
+		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : qbox.shown == Q_INGAME ? Qb_InGame() : "CONNECTING");
 	}
-	if (s == Q_SEARCHING || s == Q_FOUND) {
-		qwl_rect_t b = Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36);
-		if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, b, BTN_MUTED, "CANCEL", 0);
-		else UI_Button(HIT_QUEUE_ACT, b, BTN_PRIMARY, "READY", 0.5f + 0.3f * (float)sin(curtime * 5));
+	if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36), BTN_MUTED, "CANCEL", 0);   // found: the ready modal's
+	if (s == Q_INGAME) {   // back to it: rejoin; in its warmup, ready; else resume
+		int mn, a, b;
+		qwl_ktx_t ph = Play_GamePhase(&mn, &a, &b);
+		UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36), BTN_PRIMARY, !Play_InGame() ? "REJOIN" : ph == KTX_WARMUP ? "READY" : "RESUME", 0);
 	}
 
 	// the queues, a row each: its mode's colour, its whole name
@@ -528,7 +621,7 @@ void Draw_TopBar(const qwl_navtabs_t *own)
 	static double since;                 // since when
 	if (!NavTabs_Shown(own)) own = NULL;   // none for the view it's on: the nav
 	if (own != shown || since == 0) { shown = own; since = curtime; }
-	UI_Fill(Rect(0, 0, CW, TB_Y), QWL_RGB(0x000000, 230));   // the black strip over it
+	UI_Fill(Rect(0, 0, CW, BarBand().y), COL_BLACK);   // the black strip over it, to the band's top exactly
 	UI_Pic(Rect(0, BAR_H, CW, 16), "topbar-shadow", 1.0f);    // under PLAY, which hangs past the band
 	if (own) Draw_OwnBar(own, (float)(curtime - since));
 	else Draw_MainBar((float)(curtime - since));
@@ -607,4 +700,295 @@ void Draw_FooterHints(void)
 		t.color = COL_FG_FAINT;
 		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", me.username, QWL_API_Host()));
 	}
+}
+
+// ---------------------------------------------------------------------------
+// The ready modal (Overwatch's dialog, timed off a recording of it): a match
+// found, on every page. The page darkens behind it; a band the screen's width,
+// already in place, grows to its height from nothing (quick, then easing);
+// once it's there what's in it comes in, sliding a little left to right, the
+// button last. On the band (flat, dark) the queue in
+// its mode's colour over MATCH FOUND; three cards, alive: the mode, its art
+// playing over its paint (the mode tile's); the seconds left in big figures
+// in a ring of dots going dark as the time runs (ticking each second, red
+// and harder at the end); the players, a slot each (yours your portrait),
+// popping in the mode's colour as each readies up. The time running out
+// along the band's foot. Under it a darker strip with the one button, READY,
+// white and plain (ENTER too). Readied: YOU'RE READY, waiting for the rest.
+// Everyone in: the menu behind it gives way to a ground of polygons, very
+// dark (landing from the middle out), what's in it goes, the band slims, and
+// ENTERING LOBBY with the spinner beside it slides in from the left; then it
+// goes.
+#define RM_HEX_BAND   0x20222c   // the band, lighter than what's on it (Overwatch's)...
+#define RM_GROUND_T   0.40f      // everyone in: the polygons' ground coming in under it over this
+#define RM_HEX_STRIP  0x16171e   // ...the strip under it, a step darker
+#define RM_HEX_CARD   0x101117   // ...a card on the band, sunk into it
+#define RM_DIM        0.90f      // the page under it darkened this much (near black: the band stands out)...
+#define RM_DIM_T      0.45f      // ...over this
+#define RM_GROW_T     0.16f      // the band grows to its height from nothing over this...
+#define RM_IN_AT      0.20f      // ...what's in it coming in from this, over...
+#define RM_IN_T       0.13f
+#define RM_SLIDE      23         // ...from this far left
+#define RM_BTN_AT     0.32f      // ...the button last
+#define RM_BTN_SLIDE  8
+#define RM_ART_AT     0.35f      // the mode's art sets off this long after it opens
+#define RM_BAND_H     400
+#define RM_STRIP_H    84
+#define RM_CARD_W     320
+#define RM_CLOCK_W    230
+#define RM_CARD_H     190
+#define RM_DOTS       40         // the clock's ring: dots round it...
+#define RM_DOTS_R     64         // ...this far out
+#define RM_LAST       5          // the last seconds: red, ticking harder
+#define RM_SLOTS      16         // players at most (4v4: 8)
+#define RM_OUT_T      0.15f      // everyone in: what's in it goes over this...
+#define RM_SLIM_AT    0.10f      // ...the band slimming from this...
+#define RM_SLIM_T     0.28f      // ...over this...
+#define RM_SLIM_H     180        // ...to this...
+#define RM_MSG_AT     0.30f      // ...and ENTERING LOBBY coming in from this, over...
+#define RM_MSG_T      0.30f
+#define RM_MSG_SLIDE  40         // ...from this far left
+#define RM_OPEN_T     0.45f      // in the lobby: the band opening to the screen over this (the words going on to the right)...
+#define RM_FADE_T     0.30f      // ...then fading, the lobby under it
+#define RM_POP        0.35f      // a slot readying up pops over this
+
+TRANSIENT static struct {
+	float k;             // how far in (out as it goes)
+	double last;         // drawn then (UI_Now)
+	double opened;       // when it opened
+	double entering;     // when everyone was in (0: not yet)
+	qbool open;
+	double ready_at[RM_SLOTS];   // when each slot readied up (0: not yet)
+} rmod;
+
+static qbool ReadyModal_Up(qwl_qstate_t s)
+{
+	return s == Q_FOUND || s == Q_READY || s == Q_CONNECTING || s == Q_LOBBY;
+}
+
+// A card on the band, its middle at (cx, y), w wide.
+static qwl_rect_t Rm_Card(float cx, float y, float w)
+{
+	qwl_rect_t r = Rect(cx - w / 2, y, w, RM_CARD_H);
+	UI_Card(r, QWL_RGB(RM_HEX_CARD, 255));
+	return r;
+}
+
+// A player's slot: a round portrait (yours; the others anonymous) in a thick
+// ring, quiet grey until they ready up, then the mode's colour with a tick,
+// popping as it happens (bigger, a round flash).
+#define RM_RING 0.06f   // the ring's width, of the slot (avatar-ring-thick's)
+static void Draw_RmSlot(qwl_rect_t r, int slot, qbool you, qbool ready, color_t c)
+{
+	double now = UI_Now();
+	qwl_me_t me = QWL_API_Me();
+	float pop, sc;
+	qwl_rect_t face;
+	if (ready && !rmod.ready_at[slot]) rmod.ready_at[slot] = now;
+	pop = ready ? 1 - Clamp01((float)(now - rmod.ready_at[slot]) / RM_POP) : 0;
+	sc = 1 + 0.18f * pop * pop;
+	r = RCentered(r, r.w * sc, r.h * sc);
+	face = RInset(r, r.w * RM_RING * 0.8f);   // the portrait inside the ring, a hair under it
+	if (you) UI_Avatar(face, me.avatar_id, 1.0f);
+	else UI_Pic(face, "avatar-anon", 1.0f);
+	if (pop > 0) UI_Circle(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, QWL_RGB(HEX_WHITE, (int)(200 * pop * pop)));   // the flash as it readies
+	UI_PicTint(r, "avatar-ring-thick", ready ? c : COL_SURFACE_3, 1.0f);
+	if (ready) {
+		float cs = r.w * 0.36f;
+		UI_Circle(r.x + r.w - cs * 0.35f, r.y + r.h - cs * 0.35f, cs / 2, c);
+		UI_PicTint(RCentered(Rect(r.x + r.w - cs * 0.35f, r.y + r.h - cs * 0.35f, 0, 0), cs * 0.6f, cs * 0.6f), "icon-check", COL_WHITE, 1.0f);
+	}
+}
+
+// The players: your side over theirs (1v1: you and them side by side, VS
+// between), a slot each, how many are ready under them.
+static void Draw_RmPlayers(qwl_rect_t r, color_t c)
+{
+	int ready, total = min(Play_FoundPlayers(&ready), RM_SLOTS), side = total / 2, i;
+	qbool you_ready = Play_QueueState() != Q_FOUND;
+	int others = ready - you_ready;   // the others ready, in order after you
+	qwl_text_t l = TLabel(10, COL_FG_DIM), n = THead(18, COL_WHITE);
+	float sz = side <= 1 ? 66 : side == 2 ? 50 : 38, gap = side <= 1 ? 52 : 10, mid = r.y + r.h / 2 - 2;
+	l.track = 0.3f;
+	UI_TextBox(Rect(r.x, r.y + 20, r.w, 0), l, HA_CENTER, VA_TOP, "PLAYERS READY");
+	for (i = 0; i < total; i++) {
+		int row = side <= 1 ? 0 : i / side, col = side <= 1 ? i : i % side, per = side <= 1 ? total : side;
+		float rw = per * sz + (per - 1) * gap, y = side <= 1 ? mid - sz / 2 : mid - sz - 4 + row * (sz + 8);
+		qbool on = i == 0 ? you_ready : i <= others;
+		Draw_RmSlot(Rect(r.x + (r.w - rw) / 2 + col * (sz + gap), y, sz, sz), i, i == 0, on, c);
+	}
+	if (side <= 1) {   // 1v1: VS between you
+		qwl_text_t vs = THead(16, COL_FG_DIM);
+		UI_TextBox(Rect(r.x, mid - 10, r.w, 20), vs, HA_CENTER, VA_MIDDLE, "VS");
+	}
+	UI_TextBox(Rect(r.x, r.y + r.h - 36, r.w, 0), n, HA_CENTER, VA_TOP, va("%d / %d", ready, total));
+}
+
+// The clock: the seconds left in big figures, a ring of dots round them
+// going dark as the time runs, the figures ticking each second (in the last
+// ones red, harder).
+static void Draw_RmClock(qwl_rect_t r, qwl_qstate_t s, color_t c)
+{
+	qwl_text_t l = TLabel(10, COL_FG_DIM);
+	float cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 10, left = Play_ReadyLeft(), frac = Clamp01(left / Play_ReadyWindow());
+	int i, lit = (int)ceil(frac * RM_DOTS);
+	qbool last = left <= RM_LAST;
+	l.track = 0.3f;
+	for (i = 0; i < RM_DOTS; i++) {   // from 12 o'clock round: the first to go dark the last lit
+		float a = (float)(2 * M_PI * i / RM_DOTS - M_PI / 2);
+		UI_Circle(cx + RM_DOTS_R * (float)cos(a), cy + RM_DOTS_R * (float)sin(a), 2.6f, i < lit ? (last ? COL_ACCENT : c) : COL_SURFACE_3);
+	}
+	{   // the figures, ticking: a bump at each new second, fading through it
+		float ph = left - (float)floor(left), bump = (last ? 0.22f : 0.08f) * (float)pow(ph, 8.0);
+		qwl_text_t big = THead(58 * (1 + bump), last ? COL_ACCENT : COL_WHITE);
+		UI_TextBox(Rect(r.x, cy - UI_CapHeight(big) / 2, r.w, 0), big, HA_CENTER, VA_TOP, va("%d", (int)ceil(left)));
+	}
+	UI_TextBox(Rect(r.x, r.y + r.h - 30, r.w, 0), l, HA_CENTER, VA_TOP, s == Q_READY ? "WAITING FOR PLAYERS" : "SECONDS TO READY UP");
+}
+
+// The mode: its art playing over its paint, filling the card (the mode tile's,
+// from RM_ART_AT after it opens); its glyph at the top, its name at the foot
+// on a flat scrim.
+static void Draw_RmMode(qwl_rect_t r, float t)
+{
+	qwl_text_t n = THead(18, COL_WHITE), sub = TLabel(9, COL_FG_2);
+	sub.track = 0.25f;
+	Play_DrawFoundArt(r, Rect(r.x + r.w * 0.25f, r.y, r.w * 0.75f, r.h), t - RM_ART_AT);
+	UI_PicRoundedTintAt(r, Rect(r.x, r.y + r.h - 62, r.w, 62), "solid-white", QWL_RGB(RM_HEX_CARD, 255), QWL_RADIUS_SOFT, 0.88f);   // a flat scrim under the words
+	UI_TextAt(r.x + 18, r.y + r.h - 42, n, Play_QueueName(0));
+	UI_TextAt(r.x + 18, r.y + r.h - 20, sub, Play_FoundSub());
+	UI_TextAt(r.x + 18, r.y + 18, THead(30, COL_WHITE), Play_FoundGlyph());
+}
+
+// The strip's button: READY (white, plain, growing a little under the pointer);
+// readied, YOU'RE READY, quiet.
+static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
+{
+	qwl_rect_t b = ROffset(RCentered(strip, 260, 52), -RM_BTN_SLIDE * (1 - in), 0);   // in from a little to the left
+	float old;
+	if (in <= 0) return;
+	old = PushAlpha(in);
+	if (s == Q_FOUND) {
+		UI_GrowBegin(HIT_READY, b);
+		UI_Card(b, UI_Hover() == HIT_READY ? COL_WHITE : COL_FG);
+		UI_TextBox(b, THead(22, COL_INK), HA_CENTER, VA_MIDDLE, "READY");
+		UI_Region(HIT_READY, b);
+		UI_GrowEnd();
+	}
+	else {
+		qwl_text_t t = THead(18, COL_FG_2);
+		float tw = UI_TextWidth(t, "YOU'RE READY"), ic = 16;
+		UI_Card(b, COL_SURFACE_3);
+		UI_PicTint(Rect(b.x + (b.w - tw - ic - 10) / 2, b.y + (b.h - ic) / 2, ic, ic), "icon-check", COL_WIN, 1.0f);
+		UI_TextBox(Rect(b.x + (b.w - tw - ic - 10) / 2 + ic + 10, b.y, tw, b.h), t, HA_LEFT, VA_MIDDLE, "YOU'RE READY");
+	}
+	PopAlpha(old);
+}
+
+// Keys while it's up: ENTER readies you; the rest are its (the page under it
+// takes none). Clicks go on to its regions.
+qbool ReadyModal_Key(int key)
+{
+	qwl_qstate_t s = Play_QueueState();
+	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;
+	if ((key == K_ENTER || key == KP_ENTER) && s == Q_FOUND) Play_QueueAct();
+	if (key == K_BACKSPACE && s == Q_FOUND) Play_QueueDecline();
+	if (key == K_ESCAPE && s == Q_LOBBY && !Play_Match()) Cbuf_AddText("qwl_mock idle\n");   // the mock's lobby: out of it (a real one runs its course)
+	return true;
+}
+
+void Draw_ReadyModal(void)
+{
+	qwl_qstate_t s = Play_QueueState(), shown;
+	double now = UI_Now();
+	float t, ec, dim, grow, in, btn, out, slim, h, strip_h, old, cy = CH * 0.46f;
+	qwl_rect_t band, strip;
+	color_t c = Play_QueueColor(0);
+
+	if (ReadyModal_Up(s) && !rmod.open) {   // opening: no one ready yet
+		rmod.opened = now;
+		rmod.entering = 0;
+		memset(rmod.ready_at, 0, sizeof(rmod.ready_at));
+	}
+	if ((s == Q_CONNECTING || s == Q_LOBBY) && !rmod.entering) rmod.entering = now;
+	if (s != Q_LOBBY) Lobby_Close();
+	rmod.open = ReadyModal_Up(s);
+	rmod.k = UI_Ease(rmod.k, rmod.open ? 1.0f : 0.0f, (float)bound(0, now - rmod.last, 0.1), rmod.open ? 30.0f : 9.0f);
+	rmod.last = now;
+	if (rmod.k < 0.01f) return;
+	t = (float)(now - rmod.opened);
+	ec = rmod.entering ? (float)(now - rmod.entering) : -1;   // since everyone was in
+	shown = rmod.entering ? Q_READY : s;   // what's in it, going, as it was
+	dim = RM_DIM * EaseOutCubic(Clamp01(t / RM_DIM_T));
+	grow = EaseOutCubic(Clamp01(t / RM_GROW_T));
+	out = ec >= 0 ? 1 - Clamp01(ec / RM_OUT_T) : 1;
+	slim = ec >= 0 ? EaseInOutCubic(Clamp01((ec - RM_SLIM_AT) / RM_SLIM_T)) : 0;
+	in = EaseOutCubic(Clamp01((t - RM_IN_AT) / RM_IN_T)) * out;
+	btn = EaseOutCubic(Clamp01((t - RM_BTN_AT) / RM_IN_T)) * out;
+	old = PushAlpha(rmod.k);
+
+	UI_Backdrop(HIT_READY_BACK, Rect(0, 0, CW, CH));   // nothing under it takes a click
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(255 * dim)));
+	if (ec >= 0) Draw_FacetGround(&pg_lobby, EaseOutCubic(Clamp01(ec / RM_GROUND_T)), ec);   // everyone in: the menu goes, a ground of polygons in its place
+	if (s == Q_LOBBY) {   // the lobby, under the band opening to the screen and fading
+		float lt = (float)Play_QueueClock(), open = EaseInOutCubic(Clamp01(lt / RM_OPEN_T)), fade = 1 - Clamp01((lt - RM_OPEN_T) / RM_FADE_T);
+		Lobby_Draw(lt);
+		if (fade > 0) {
+			float o = PushAlpha(fade), bh = RM_SLIM_H + (CH - RM_SLIM_H) * open, gone = Clamp01(lt / 0.25f);
+			qwl_rect_t b = UI_SnapRect(Rect(0, cy - RM_SLIM_H / 2 - (cy - RM_SLIM_H / 2) * open, CW, bh));
+			UI_Fill(b, QWL_RGB(RM_HEX_BAND, 255));
+			if (gone < 1) {   // ENTERING LOBBY going on to the right
+				float o2 = PushAlpha(1 - gone);
+				Draw_Entering(Rect(0, cy - 30, CW, 60), "ENTERING LOBBY", RM_MSG_SLIDE * EaseInOutCubic(gone));
+				PopAlpha(o2);
+			}
+			PopAlpha(o);
+		}
+		PopAlpha(old);
+		return;
+	}
+	// the band and the strip under it as one, growing from their middle; everyone
+	// in, slimming to a line, the strip folding into it
+	h = (RM_BAND_H + RM_STRIP_H) * grow;
+	h += (RM_SLIM_H - h) * slim;
+	strip_h = RM_STRIP_H * grow * (1 - slim);
+	if (h < 1) { PopAlpha(old); return; }
+	band = UI_SnapRect(Rect(0, cy - h / 2, CW, h - strip_h));
+	strip = UI_SnapRect(Rect(0, band.y + band.h, CW, strip_h));
+	if (strip.h > 0) UI_Fill(Rect(strip.x, strip.y - 2, strip.w, strip.h + 2), QWL_RGB(RM_HEX_STRIP, 255));   // the strip first, on up under the band: no row between them
+	UI_Fill(band, QWL_RGB(RM_HEX_BAND, 255));
+	if (out > 0) {   // the time running out, from both ends to the middle, along the band's foot
+		float left = Play_ReadyLeft() / Play_ReadyWindow(), w = CW * Clamp01(left);
+		float o = PushAlpha(out);
+		UI_Fill(Rect(CW / 2 - w / 2, band.y + band.h - 4, w, 4), c);
+		PopAlpha(o);
+	}
+
+	if (in > 0) {
+		float o = PushAlpha(in), top = cy - (RM_BAND_H + RM_STRIP_H) / 2, dx = -RM_SLIDE * (1 - EaseOutCubic(Clamp01((t - RM_IN_AT) / RM_IN_T))), x0 = CW / 2 + dx;
+		qwl_text_t k = TLabel(12, c), title = THead(48, COL_WHITE);
+		k.track = 0.35f; title.track = 0.02f;
+		UI_ClipBegin(band);   // as it grows (or slims), what's in it shows only inside it
+		UI_TextBox(Rect(dx, top + 36, CW, 0), k, HA_CENTER, VA_TOP, Play_QueueName(0));
+		UI_TextBox(Rect(dx, top + 60, CW, 0), title, HA_CENTER, VA_TOP, "MATCH FOUND");
+		{
+			float y = top + 60 + UI_CapHeight(title) + 34;
+			Draw_RmMode(Rm_Card(x0 - RM_CLOCK_W / 2 - 14 - RM_CARD_W / 2, y, RM_CARD_W), t);
+			Draw_RmClock(Rm_Card(x0, y, RM_CLOCK_W), shown, c);
+			Draw_RmPlayers(Rm_Card(x0 + RM_CLOCK_W / 2 + 14 + RM_CARD_W / 2, y, RM_CARD_W), c);
+		}
+		UI_ClipEnd();
+		PopAlpha(o);
+	}
+	if (strip.h > 0) Draw_RmButton(strip, shown, btn);
+
+	if (ec >= 0) {   // everyone in: ENTERING LOBBY, the spinner beside it, sliding in from the left
+		float e = EaseOutCubic(Clamp01((ec - RM_MSG_AT) / RM_MSG_T));
+		if (e > 0) {
+			float o = PushAlpha(e);
+			Draw_Entering(band, "ENTERING LOBBY", -RM_MSG_SLIDE * (1 - e));
+			PopAlpha(o);
+		}
+	}
+	PopAlpha(old);
 }

@@ -33,7 +33,7 @@ typedef size_t (*persist_fn)(void *buf, size_t cap, qbool save);
 static struct {
 	HMODULE    dll;
 	init_fn    init, enter;
-	draw_fn    draw, overlay;
+	draw_fn    draw, overlay, frame;
 	key_fn     key;
 	mouse_fn   mouse;
 	command_fn command;
@@ -115,6 +115,7 @@ static qbool Load(void)
 	ui.enter   = (init_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Enter");
 	ui.draw    = (draw_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Draw");
 	ui.overlay = (draw_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_DrawOverlay");
+	ui.frame   = (draw_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Frame");
 	ui.key     = (key_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Key");
 	ui.mouse   = (mouse_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Mouse_Event");
 	ui.command = (command_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Command");
@@ -176,6 +177,11 @@ void Menu_QWLeague_Draw(void)
 {
 	CheckReload();
 	if (ui.draw) ui.draw();
+}
+
+void Menu_QWLeague_Frame(void)
+{
+	if (ui.frame) ui.frame();
 }
 
 void Menu_QWLeague_DrawOverlay(void)

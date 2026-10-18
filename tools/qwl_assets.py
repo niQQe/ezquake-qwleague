@@ -26,6 +26,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
 ACCENT = (255, 59, 31)
+ACCENT_HOT = (255, 90, 60)   # qwl_theme.h's QWL_HEX_ACCENT_HOT
 BG = (8, 8, 10)
 TIERS = {'grandmaster': 0xee1133, 'master': 0xa855f7, 'diamond': 0x5c8cff, 'platinum': 0x58e5d4,
          'gold': 0xf5b400, 'silver': 0xc8cbd0, 'bronze': 0xc1763d}
@@ -566,6 +567,48 @@ def avatar_ring(color, stroke=0.045):
     im = Image.new('RGBA', (n, n), color + (255,)); im.putalpha(big.resize((n, n), Image.LANCZOS))
     return im
 
+def avatar_anon(n=256):
+    """Someone not known yet, as a portrait (the ready modal's opponents):
+    round, a grey disc and a lighter head and shoulders on it, cut to the
+    circle as a portrait is."""
+    k = 4; N = n * k
+    disc = Image.new('L', (N, N)); ImageDraw.Draw(disc).ellipse((0, 0, N - 1, N - 1), fill=255)
+    fig = Image.new('L', (N, N)); d = ImageDraw.Draw(fig)
+    d.ellipse((N * 0.34, N * 0.20, N * 0.66, N * 0.52), fill=255)                  # the head
+    d.ellipse((N * 0.16, N * 0.58, N * 0.84, N * 1.20), fill=255)                  # the shoulders
+    fig = ImageChops.multiply(fig, disc)
+    im = Image.new('RGBA', (N, N), (48, 50, 60, 255))                             # the disc
+    im.paste((92, 96, 110, 255), (0, 0), fig)                                      # the figure, lighter
+    im.putalpha(disc)
+    return im.resize((n, n), Image.LANCZOS)
+
+# The lobby's map card frame (qwl_lobby.c), after Overwatch's, from the outside
+# in (canvas units): bare room (LBF_LINE + LBF_GAP), the band in the card's
+# colour, a dark line hugging the shot, the shot (its corners LBF_R round).
+# Two layers: `band` white to tint, `dark` baked.
+LBF_LINE, LBF_GAP, LBF_BAND, LBF_DARK, LBF_R = 1.25, 2, 3.75, 2.5, 6.5
+LBF_IN = LBF_LINE + LBF_GAP + LBF_BAND + LBF_DARK      # the shot this far in (9.5)
+LBF_CELL = LBF_IN + LBF_R                              # a corner's cell (16: qwl_lobby.c's LB_FRAME_CELL)
+LBF_DARK_RGB = (14, 15, 21)
+
+def lobby_frame(layer):
+    """The frame as a nine-slice (UI_NineSlice: a corner cell each third of
+    it): its rings, each a rounded rectangle less the next one in, all their
+    corners about the same centre so they run parallel."""
+    k = SS; C = px(LBF_CELL) * k; N = 3 * C
+    o = [0, LBF_LINE, LBF_LINE + LBF_GAP, LBF_LINE + LBF_GAP + LBF_BAND, LBF_IN]   # the rings' edges, from outside
+    rings = {'band': [(2, 3)], 'dark': [(3, 4)]}[layer]
+    m = Image.new('L', (N, N))
+    for a_, b_ in rings:
+        ra, rb = px(o[a_]) * k, px(o[b_]) * k
+        ring = Image.new('L', (N, N)); d = ImageDraw.Draw(ring)
+        d.rounded_rectangle((ra, ra, N - 1 - ra, N - 1 - ra), C - ra, fill=255)
+        d.rounded_rectangle((rb, rb, N - 1 - rb, N - 1 - rb), C - rb, fill=0)
+        m = ImageChops.lighter(m, ring)
+    m = m.resize((N // k, N // k), Image.LANCZOS)
+    im = Image.new('RGBA', m.size, LBF_DARK_RGB + (255,) if layer == 'dark' else (255, 255, 255, 255)); im.putalpha(m)
+    return im
+
 def light_band():
     """A band of PLAY's arrival light (qwl_page_play.c, after Overwatch's),
     white to tint and add: a soft tapered streak — fading in from its top and
@@ -581,24 +624,41 @@ def light_band():
     across = np.exp(-(X / width) ** 2)
     return _white(Image.fromarray((np.clip(across * down, 0, 1) * 255).astype(np.uint8), 'L'))
 
-def spin_part(stroke, arc=None, n=256):
-    """PLAY's queue spinner (qwl_menu_shell.c), white to tint: a ring
-    (spin-ring), or an arc of `arc` degrees with round ends from 12 o'clock
-    clockwise (spin-arc, turned as it spins). Both in the same box, their
-    stroke centred on the same circle, so one lies on the other. stroke is a
-    fraction of the box."""
+def spin_blades(n=256, blades=3, arc=70, stroke=0.13):
+    """PLAY's queue spinner, its outer part (qwl_menu_shell.c), white to tint:
+    `blades` thick arcs of `arc` degrees spaced evenly round a circle, their
+    ends round; turned as it spins."""
     k = 4; N = n * k; w = N * stroke
     big = Image.new('L', (N, N)); d = ImageDraw.Draw(big)
-    c, r = N / 2, N / 2 - N * max(stroke, 0.11) / 2   # the circle both strokes centre on (the arc is the thicker)
-    if arc is None:
-        d.ellipse((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), fill=255)
-        d.ellipse((c - r + w / 2, c - r + w / 2, c + r - w / 2, c + r - w / 2), fill=0)
-    else:
-        d.arc((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), -90, -90 + arc, fill=255, width=int(w))
-        for t in (-90, -90 + arc):   # the round ends
+    c, r = N / 2, N / 2 - w / 2 - k
+    for i in range(blades):
+        a0 = -90 + i * 360 / blades
+        d.arc((c - r - w / 2, c - r - w / 2, c + r + w / 2, c + r + w / 2), a0, a0 + arc, fill=255, width=int(w))
+        for t in (a0, a0 + arc):   # the round ends
             x, y = c + r * math.cos(math.radians(t)), c + r * math.sin(math.radians(t))
             d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=255)
     return _white(big.resize((n, n), Image.LANCZOS))
+
+def spin_tri(n=256, stroke=0.09):
+    """...its inner part: an upright triangle's outline (the room's facet),
+    centred on the box, its corners softened; turned the other way."""
+    k = 4; N = n * k; w = N * stroke
+    big = Image.new('L', (N, N)); d = ImageDraw.Draw(big)
+    c, r = N / 2, N * 0.36
+    pts = [(c + r * math.cos(math.radians(-90 + 120 * i)), c + r * math.sin(math.radians(-90 + 120 * i))) for i in range(3)]
+    d.line(pts + [pts[0]], fill=255, width=int(w), joint='curve')
+    for x, y in pts:
+        d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=255)
+    return _white(big.resize((n, n), Image.LANCZOS))
+
+def ring_soft(n=256, radius=0.42, width=0.035):
+    """A soft ring (a circle's edge of light, blurred both ways), white to
+    add: the spinner's light going out across PLAY (qwl_menu_shell.c)."""
+    import numpy as np
+    X, Y = np.meshgrid((np.arange(n) + 0.5) / n - 0.5, (np.arange(n) + 0.5) / n - 0.5)
+    rr = np.sqrt(X * X + Y * Y)
+    a = np.exp(-((rr - radius) / width) ** 2)
+    return _white(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), 'L'))
 
 def caret_down():
     """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
@@ -665,6 +725,63 @@ def _rounded(im, rad_frac):
 
 def _white(alpha):
     im = Image.new('RGBA', alpha.size, (255, 255, 255, 0)); im.putalpha(alpha); return im
+
+def edge_glare():
+    """A screen edge's glare (the lobby's sides, in their team's colour), white
+    to tint and add, as at the left edge: a thin bright line along the edge,
+    light pooling off it and falling away inward, strongest about the
+    middle, dying toward the top and foot."""
+    import numpy as np
+    W, H = 128, 256
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
+    down = np.exp(-((Y - 0.5) / 0.32) ** 2)                      # strongest about the middle
+    pool = 0.55 * np.exp(-X / 0.22) + 0.35 * np.exp(-X / 0.05)   # falling away inward, a hot band at the edge
+    line = np.exp(-(X / 0.012) ** 2)                              # the line itself
+    v = np.clip((pool + line) * (0.25 + 0.75 * down), 0, 1)
+    return _white(Image.fromarray((v * 255).astype(np.uint8), 'L'))
+
+def edge_beam():
+    """One of the beams reaching in off a screen edge (the lobby's sides,
+    after the hex frames' pillars), white to tint and add, as off the left
+    edge: hot where it leaves the edge, thinning and fading as it reaches in,
+    soft above and below."""
+    import numpy as np
+    W, H = 256, 48
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H - 0.5)
+    width = 0.6 * (1 - 0.3 * X)                                   # thinning a little as it reaches in (its end rounded, not a point)
+    v = np.exp(-(Y / (width * 0.6)) ** 2) * (1 - X) ** 1.6 * (0.7 + 0.3 * np.exp(-X / 0.08))
+    return _white(Image.fromarray((np.clip(v, 0, 1) * 255).astype(np.uint8), 'L'))
+
+def vs_mark():
+    """VS, in the screen's own style (the lobby's title: SAIRA, its numbers in
+    the accent): the display face, upright, flat in the accent — no shading,
+    no outline. The light round it is added on the screen. Coloured as it is."""
+    from PIL import ImageFont
+    font = ImageFont.truetype(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts', 'SairaCondensed-ExtraBold.ttf'), 380)
+    W, H, k = 640, 420, SS
+    m = Image.new('L', (W * k, H * k))
+    f = ImageFont.truetype(font.path, 380 * k)
+    ImageDraw.Draw(m).text((W * k / 2, H * k / 2), 'VS', font=f, fill=255, anchor='mm')
+    m = m.resize((W, H), Image.LANCZOS)
+    im = Image.new('RGBA', (W, H), ACCENT + (255,)); im.putalpha(m)
+    return im
+
+def fuse_flare():
+    """A fuse's burning end, white to tint and add: a hot core, a soft halo,
+    rays — two long ones along the bar, a few short ones across."""
+    import numpy as np
+    N = 192
+    X, Y = np.meshgrid(np.arange(N) + 0.5 - N / 2, np.arange(N) + 0.5 - N / 2)
+    r = np.hypot(X, Y) / (N / 2); a = np.arctan2(Y, X)
+    core = np.exp(-(r / 0.07) ** 2)
+    halo = 0.45 * np.exp(-(r / 0.28) ** 2)
+    rays = np.zeros_like(r)
+    for ang, length, width in ((0, 1.0, 0.025), (np.pi, 1.0, 0.025), (np.pi / 2, 0.55, 0.02), (-np.pi / 2, 0.55, 0.02),
+                               (0.7, 0.4, 0.015), (2.4, 0.4, 0.015), (-0.8, 0.35, 0.015), (-2.3, 0.45, 0.015)):
+        along = r * np.cos(a - ang); across = np.abs(r * np.sin(a - ang))
+        rays += np.where(along > 0, np.exp(-(across / width) ** 2) * np.clip(1 - along / length, 0, 1) ** 1.5, 0)
+    v = np.clip(core + halo + 0.8 * rays, 0, 1)
+    return _white(Image.fromarray((v * 255).astype(np.uint8), 'L'))
 
 def card_wash():
     """A clan card's colour wash rising from the foot, card-shaped (12 of 420)."""
@@ -1184,52 +1301,36 @@ def hex_cell(size=(128, 128)):
 
 
 # ---------------------------------------------------------------- top bar
-# Overwatch-style: a flat dark band whose two wings end in slants parallel to
-# the PLAY tab hanging below it. Geometry (canvas units) is shared with
-# Draw_TopBar in src/qwleague/screen/qwl_screen.c: band 52 tall, slant 11 over the band,
-# PLAY tab 250 wide at the top, 220 at the bottom, 72 tall.
-TB_H, TB_SLANT, TB_CAP, TB_HOME_W = 64, 23, 42, 68   # slant matches the PLAY tab's sides (26 over 72)
+# Overwatch-style: a flat dark band, its two wings ending straight either side
+# of the PLAY tab, which stands over the band and under it by TB_TAB_OVER.
+# Geometry (canvas units) is shared with Draw_TopBar (qwl_menu_shell.c) through
+# qwl_menu.h's TB_* (the band TB_H tall, the tab TB_TAB_W wide, TB_TAB_H tall).
+TB_H, TB_HOME_W = 56, 68   # qwl_menu.h's TB_H, the shell's TB_HOME_W
+RADIUS_SOFT = 4   # qwl_ui.h's QWL_RADIUS_SOFT: a card's corner, everywhere
+TB_TAB_W, TB_TAB_OVER = 260, 13   # the PLAY tab (qwl_menu.h's TB_TAB_*): over the band and under it by this
+TB_TAB_H = TB_H + 2 * TB_TAB_OVER
 TB_BAND = [(0, (32, 32, 40)), (1, (32, 32, 40))]   # flat, no gradient (QWL_HEX_NAVBAR in qwl_ui.h)
 
 def topbar_band():
     return vgrad(16, px(TB_H), TB_BAND)
 
-def topbar_cap_left():
-    """Right end of the left wing: band fill up to a '\\' slant, a faint rim
-    along the slant (flat: no sheen)."""
-    W, H, s = px(TB_CAP), px(TB_H), px(TB_SLANT)
-    im = vgrad(W, H, TB_BAND)
-    m = poly_mask((W, H), [(0, 0), (W - s, 0), (W, H), (0, H)])
-    hl = Image.new('RGBA', (W, H))
-    ImageDraw.Draw(hl).line([(W - s, 0), (W, H)], fill=(255, 150, 100, 110), width=max(1, int(SCALE)))
-    im = Image.alpha_composite(im, hl)
-    im.putalpha(m)
-    return im
-
-def topbar_cap_right():
-    return topbar_cap_left().transpose(Image.FLIP_LEFT_RIGHT)
-
 def topbar_home(hot=False):
-    """Accent block at the far left, its right edge straight."""
+    """Accent block at the far left, its right edge straight: flat, the
+    accent (under the pointer, or home: the accent's hot shade)."""
     W, H = px(TB_HOME_W), px(TB_H)
-    top, bot = ((255, 104, 70), (201, 42, 20)) if not hot else ((255, 124, 92), (224, 50, 24))
-    return vgrad(W, H, [(0, top), (1, bot)])   # no light along its foot: the nav's open item is the one with a foot
+    return Image.new('RGBA', (W, H), (ACCENT_HOT if hot else ACCENT) + (255,))
 
 def topbar_play(hot=False):
-    """The PLAY tab, measured off Overwatch's (Skarmbild 2026-10-03 214211):
-      - shape: the sides are ONE diagonal from the chamfered top corners to the
-        bottom (bottom = 79% of the top width), bottom corners slightly rounded
+    """The PLAY tab:
+      - shape: square, its corners a card's (RADIUS_SOFT)
       - fill: lit from below (near-black accent at the top, hot accent at the
         bottom), and over it a honeycomb rising from the foot, fading and
         breaking up as it climbs, and a glow just inside the bottom rim
       - rim: even all round (a heavier foot and broken sides read as a
         bevel, the face sunk in)
       - a subtle glow radiating out from the edges"""
-    tw, th = 260, 72
-    W, H = px(tw), px(th)
-    inset, cx_, cy_ = px(26), px(7.1), px(8)   # its slant kept with the wings' (26 over 72)
-    outer_pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
-    outer = poly_mask((W, H), outer_pts)
+    W, H = px(TB_TAB_W), px(TB_TAB_H)
+    outer = rounded_mask((W, H), px(RADIUS_SOFT))
     pad = px(6)
     def erode(mask, k):
         big = Image.new('L', (W + 2 * pad, H + 2 * pad)); big.paste(mask, (pad, pad))
@@ -1271,29 +1372,14 @@ def topbar_play_aura():
     margin so Draw_TopBar can scale copies outward from the tab's centre. Each
     copy is softer than the spacing between copies, so together they read as
     one continuous outflow of light, not pulses."""
-    tw, th, margin = 260, 72, 46
-    W, H, M = px(tw), px(th), px(margin)
-    inset, cx_, cy_ = px(26), px(7.1), px(8)   # its slant kept with the wings' (26 over 72)
+    margin = 46
+    W, H, M = px(TB_TAB_W), px(TB_TAB_H), px(margin)
     big = Image.new('L', (W + 2 * M, H + 2 * M))
-    pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
-    ImageDraw.Draw(big).polygon([(x + M, y + M) for x, y in pts], outline=255, width=px(5))
+    ImageDraw.Draw(big).rounded_rectangle((M, M, M + W - 1, M + H - 1), px(RADIUS_SOFT), outline=255, width=px(5))
     big = big.filter(ImageFilter.GaussianBlur(px(11)))
     big = big.point(lambda v: min(255, v * 2))
     im = Image.new('RGBA', big.size, (255, 92, 40, 255)); im.putalpha(big)
     return im
-
-def topbar_play_edge():
-    """The PLAY tab's outline, crisp and white to tint, on the aura's margin
-    (so it scales from the tab's centre the same way): while you're in a
-    queue copies of it go out from the tab and fade, a shockwave of its own
-    shape (qwl_menu_shell.c)."""
-    tw, th, margin = 260, 72, 46
-    W, H, M = px(tw), px(th), px(margin)
-    inset, cx_, cy_ = px(26), px(7.1), px(8)
-    big = Image.new('L', (W + 2 * M, H + 2 * M))
-    pts = [(cx_, 0), (W - cx_, 0), (W, cy_), (W - inset, H), (inset, H), (0, cy_)]
-    ImageDraw.Draw(big).polygon([(x + M, y + M) for x, y in pts], outline=255, width=px(2.5))
-    return _white(big)
 
 def topbar_shadow():
     im = Image.new('RGBA', (16, 64)); p = im.load()
@@ -2493,10 +2579,17 @@ def avatar_ids(st):
     key = lambda n: (0, int(re.sub(r'\D', '', n))) if re.fullmatch(r'avatar-\d+', n) else (1, n)
     return sorted(ids, key=key)
 
-def avatar_atlas(st):
+AVATAR_SQ_R = 0.07   # avatar-atlas-sq's corners, of its side (qwl_ui_draw.c's UI_AvatarSquare)
+
+def avatar_atlas(st, square=False):
+    """Every avatar in a sheet, cut round (square: to a square, its corners soft)."""
     ids = avatar_ids(st); cols = 16; rows = (len(ids) + cols - 1) // cols
     sheet = Image.new('RGBA', (cols * AVATAR_CELL, rows * AVATAR_CELL))
     m = ellipse_mask((AVATAR_CELL - 4, AVATAR_CELL - 4))
+    if square:
+        k = SS; c = (AVATAR_CELL - 4) * k
+        m = Image.new('L', (c, c)); ImageDraw.Draw(m).rounded_rectangle((0, 0, c - 1, c - 1), c * AVATAR_SQ_R, fill=255)
+        m = m.resize((AVATAR_CELL - 4, AVATAR_CELL - 4), Image.LANCZOS)
     for i, n in enumerate(ids):
         a = cover(Image.open(f'{st}/avatars/{n}.webp').convert('RGBA'), (AVATAR_CELL - 4, AVATAR_CELL - 4))
         a.putalpha(ImageChops.multiply(a.getchannel('A'), m))
@@ -2551,10 +2644,10 @@ def manifest(st):
         'coin': lambda: copy(f'{st}/misc/coin.webp'),
         'icon-play': play_icon,
         # top bar (Overwatch-style)
-        'topbar-band': topbar_band, 'topbar-cap-l': ss(topbar_cap_left), 'topbar-cap-r': ss(topbar_cap_right),
+        'topbar-band': topbar_band,
         'topbar-home': ss(topbar_home), 'topbar-home-hot': ss(lambda: topbar_home(True)),
         'topbar-play': ss(topbar_play), 'topbar-play-hot': ss(lambda: topbar_play(True)),
-        'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura, 'topbar-play-edge': ss(topbar_play_edge),
+        'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura, 'spin-blades': spin_blades, 'spin-tri': spin_tri, 'ring-soft': ring_soft,
         # aura (Diamond and up) + demo animations from the web's AVIFs
         'glint': glint,
         # particle art (src/qwleague/ui/qwl_fx.c)
@@ -2631,6 +2724,10 @@ def manifest(st):
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
     m['avatar-ring'] = lambda: avatar_ring((58, 60, 70))
     m['avatar-ring-white'] = lambda: avatar_ring((255, 255, 255))   # for UI_Portrait to tint any colour
+    m['avatar-ring-thick'] = lambda: avatar_ring((255, 255, 255), 0.06)   # ...thicker: the ready modal's players, tinted
+    m['avatar-anon'] = avatar_anon
+    m['lb-frame-band'] = lambda: lobby_frame('band')   # the lobby's map card frame
+    m['lb-frame-dark'] = lambda: lobby_frame('dark')
     for name, rgb in (('gold', (245, 180, 0)), ('silver', (212, 216, 222)), ('bronze', (208, 138, 82))):
         m[f'avatar-ring-{name}'] = (lambda rgb=rgb: avatar_ring(rgb, 0.05))
     covers = {}
@@ -2655,6 +2752,8 @@ def manifest(st):
         m[f'rr-r-{name}'] = (lambda rgb=rgb: nine_fill(rgb))
         m[f'shop-tint-r-{name}'] = (lambda rgb=rgb: shop_tint(rgb))
     m['avatar-atlas'] = lambda: avatar_atlas(st)
+    m['avatar-atlas-sq'] = lambda: avatar_atlas(st, True)
+    m['rim-white-6'] = lambda: nine_rim((255, 255, 255), 6)   # a square avatar's thin frame (the lobby's), tinted
     m['tier-challenger'] = lambda: copy(f'{st}/rank-tiers/challenger.webp')
     m['tier-unranked'] = lambda: copy(f'{st}/rank-tiers/unranked.webp')
     # clips: map thumbnails for the cards, the page's art
@@ -2706,8 +2805,6 @@ def manifest(st):
     m['play/paint-rise'] = paint_rise   # behind the art as it plays: bands rising into the box (tinted the mode's colour)...
     for f in range(PAINT_FRAMES):
         m[f'play/paint-white-{f:02d}'] = lambda f=f: paint_stroke(f, (1.0, -0.35), (0.6, 1.35), 0.75, 23, dry=0.9, taper=0.15)   # ...then a broad white strip painted down its right
-    m['spin-ring'] = lambda: spin_part(0.05)
-    m['spin-arc'] = lambda: spin_part(0.11, arc=95)
     m['facet-down'] = lambda: facet().transpose(Image.FLIP_TOP_BOTTOM)
     m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
     m['tourn/head'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 480), focus_y=0.7)
@@ -2739,6 +2836,13 @@ def manifest(st):
     # every UI_Circle: a smooth white disc, tinted (the engine's fill is aliased)
     m['disc'] = lambda: Image.merge('RGBA', (*[Image.new('L', (256, 256), 255)] * 3, ellipse_mask((256, 256))))
     m['glow-white'] = lambda: radial((256, 160), (255, 255, 255), 150, 2.0)
+    m['edge-glare'] = edge_glare   # the lobby's sides: their colour's glare at the screen's edges
+    m['edge-glare-r'] = lambda: edge_glare().transpose(Image.FLIP_LEFT_RIGHT)
+    m['edge-beam'] = edge_beam   # ...and the beams reaching in off them
+    m['edge-beam-r'] = lambda: edge_beam().transpose(Image.FLIP_LEFT_RIGHT)
+    m['vs-mark'] = vs_mark   # the way into a game: VS
+    m['vs-mark-white'] = lambda: _white(vs_mark().getchannel('A'))   # ...white-hot, as the blast gives birth to it
+    m['fuse-flare'] = fuse_flare   # the lobby's countdown: its bars' burning ends
     # a smooth vertical ramp, transparent at the top to solid at the foot (white, tinted)
     m['ramp'] = lambda: vramp(8, 512, lambda t: 255 * t * t * (3 - 2 * t), (255, 255, 255))
     # left to right: full at the left edge easing out (a result's colour across a row)

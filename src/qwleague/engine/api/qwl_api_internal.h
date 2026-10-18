@@ -11,7 +11,8 @@ The public interface is qwl_api.h.
                      achievements, relics) and clips
   qwl_api_clans.c    the clan directory and a clan
   qwl_api_shop.c     runes, ownership, buying and equipping
-  qwl_api_games.c    recent, active and scheduled games, the season, a match report
+  qwl_api_games.c    recent, active and scheduled games, the season, a match report,
+                     matchmaking (the queue, the match it finds)
   qwl_api_notify.c   notifications
   qwl_api_tourn.c    tournaments
 

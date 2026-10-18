@@ -635,11 +635,11 @@ qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha
 	return true;
 }
 
-void UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha)
+// An avatar's cell in the atlases (avatar-atlas, avatar-atlas-sq): the default's if it's none of them.
+static int AvatarCell(const char *avatar_id)
 {
 	char want[48];
 	int i;
-	if (RCulled(r)) return;
 	if (!avatar_id || !avatar_id[0]) avatar_id = "default-1";
 	if (!strncmp(avatar_id, "default-", 8)) snprintf(want, sizeof(want), "avatar-%s", avatar_id);
 	else strlcpy(want, avatar_id, sizeof(want));
@@ -650,7 +650,20 @@ void UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha)
 		for (i = 0; i < QWL_AVATAR_COUNT && strcmp(qwl_avatar_ids[i], "avatar-default-1"); i++) {}
 		if (i == QWL_AVATAR_COUNT) i = 0;
 	}
-	UI_Sprite(r, "avatar-atlas", i, QWL_AVATAR_COLS, QWL_AVATAR_COUNT, alpha);
+	return i;
+}
+
+void UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha)
+{
+	if (RCulled(r)) return;
+	UI_Sprite(r, "avatar-atlas", AvatarCell(avatar_id), QWL_AVATAR_COLS, QWL_AVATAR_COUNT, alpha);
+}
+
+// ...square, its corners soft (QWL_AVATAR_SQ_R of its side round).
+void UI_AvatarSquare(qwl_rect_t r, const char *avatar_id, float alpha)
+{
+	if (RCulled(r)) return;
+	UI_Sprite(r, "avatar-atlas-sq", AvatarCell(avatar_id), QWL_AVATAR_COLS, QWL_AVATAR_COUNT, alpha);
 }
 
 qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)

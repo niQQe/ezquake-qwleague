@@ -239,6 +239,8 @@ void  UI_ReloadPics(void);
 // A web avatar id ("avatar-14", "default-2", NULL = default) from the round
 // avatar atlas (gfx/qwl/avatar-atlas.png, src/qwleague/generated/qwl_avatars.h).
 void  UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha);
+void  UI_AvatarSquare(qwl_rect_t r, const char *avatar_id, float alpha);   // ...square, corners soft
+#define QWL_AVATAR_SQ_R 0.07f   // ...this much of its side round (qwl_assets.py's AVATAR_SQ_R)
 // Sprite sheets (tools/qwl_assets.py animations, listed in qwl_anims.h).
 // UI_Sprite draws one frame; UI_Anim plays the sheet on the clock, starting
 // at `t0` (pass 0 to loop forever from boot). Returns false if `name` is not

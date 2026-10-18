@@ -232,6 +232,15 @@ static void Hover_Tick(void)
 	UI_Sound(QWL_SND_HOVER);
 }
 
+// Every client frame (the screen up or not): the queue's flow — its heartbeat
+// can't wait for the screen, and a match found brings the screen up for its
+// ready check, wherever you are.
+void Menu_QWLeague_Frame(void)
+{
+	if (!QWL_API_SignedIn()) return;
+	if (Queue_Think() && !(key_dest == key_menu && m_state == m_qwleague)) M_EnterMenu(m_qwleague);
+}
+
 void Menu_QWLeague_Draw(void)
 {
 	float dt;
@@ -253,7 +262,15 @@ void Menu_QWLeague_Draw(void)
 		return;
 	}
 
-	Queue_Think();
+	{   // into the game: only the way in, over it (the screen's left at its end)
+		float it;
+		if (Play_GameIntro(&it)) {
+			Lobby_DrawIntro(it);
+			UI_EndFrame();
+			UI_FinishFrame();
+			return;
+		}
+	}
 
 	Draw_Backdrop();
 
@@ -284,6 +301,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints();
 		Draw_QueueBox();
+		Draw_ReadyModal();
 		Notify_Draw(dt);
 		Draw_ClipModal();
 		if (qwl_fxlab.integer) Draw_FxLab();
@@ -338,7 +356,9 @@ static void Activate(int id)
 	}
 	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
-	else if (id == HIT_QUEUE_ACT)  Play_QueueAct();
+	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Play_QueueAct();
+	else if (id == HIT_READY_BACK) { /* the ready modal's backdrop: nothing under it */ }
+	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
@@ -357,6 +377,8 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	if (Clips_ModalKey(key)) return;
+	if (!console_key && Play_GameIntroKey(key)) return;   // the way into the game: a key skips it
+	if (!console_key && ReadyModal_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	// the page first (its back, its arrows, the settings editor)
 	if (!console_key && QWL_API_SignedIn() && pg->key && pg->key(key, unichar)) return;
