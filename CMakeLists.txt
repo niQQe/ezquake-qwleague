@@ -125,6 +125,7 @@ find_package(Threads REQUIRED)
 check_dependency(Expat    "expat"      "EXPAT"              "expat::expat"                 REQUIRED CONFIG)
 check_dependency(FreeType "freetype2"  "Freetype"           "Freetype::Freetype"           OPTIONAL)
 check_dependency(JPEG     "libjpeg"    "JPEG"               "JPEG::JPEG"                   REQUIRED)
+check_dependency(AVIF     "libavif"    "libavif"            "avif"                         OPTIONAL CONFIG)   # QWLeague: animated covers / frames (qwl_stream.c)
 check_dependency(Jansson  "jansson"    "jansson"            "jansson::jansson"             REQUIRED)
 check_dependency(MiniZip  "minizip"    "unofficial-minizip" "unofficial::minizip::minizip" REQUIRED)
 check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-static"        REQUIRED)
@@ -967,6 +968,7 @@ target_compile_definitions(ezquake PRIVATE
 
         $<$<BOOL:${HAVE_FREETYPE}>:EZ_FREETYPE_SUPPORT>
         $<$<BOOL:${HAVE_FREETYPE}>:EZ_FREETYPE_SUPPORT_STATIC>
+        $<$<BOOL:${HAVE_AVIF}>:QWL_HAVE_AVIF>
 
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:WITH_SPEEX>
 
@@ -1001,6 +1003,7 @@ target_link_libraries(ezquake PRIVATE
         Dep::MiniZip
 
         $<$<BOOL:${HAVE_FREETYPE}>:Dep::FreeType>
+        $<$<BOOL:${HAVE_AVIF}>:Dep::AVIF>
 
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:Dep::Speex>
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:Dep::SpeexDSP>

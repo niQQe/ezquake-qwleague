@@ -172,7 +172,10 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
   `End`); it fades in when it lands. A model's `.md3` is parsed by a worker of
   `qwl_model3d.c` and its textures go the same way; a page warms its models
   from its `prefetch` hook (`UI_PreloadModel`), and `UI_Model` draws nothing
-  until they're in. Glyphs are rasterised one by one as first drawn, within a
+  until they're in. Animated covers and frames play from the website's own
+  AVIFs (`gfx/qwl/stream/<name>.avif`, their shapes in `streams.txt`):
+  `qwl_stream.c` gives each its own AV1 decoder (libavif over dav1d), a
+  worker decoding a few frames ahead into one texture per stream. Glyphs are rasterised one by one as first drawn, within a
   budget a frame (`qwl_text.c`). The workers all start at `QWL_Host_Init`: a
   thread made mid-session, with the driver's frames queued, held the GPU up
   ~100 ms. Should a frame stall anyway, the UI's clock (`UI_Now()`, which
@@ -396,7 +399,8 @@ cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=OFF && ninja
 ```
 
 Windows, cross-compiled from Linux with the repo's vcpkg preset (static, no
-DLLs):
+DLLs). Needs the mingw-w64 toolchain and NASM (`sudo apt-get install nasm`:
+dav1d's x64 decoding is written in it):
 
 ```sh
 cmake --preset mingw64-x64-cross

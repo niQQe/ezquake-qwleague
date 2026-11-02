@@ -272,7 +272,7 @@ qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha
 // Looping, with each frame cross-faded into the next: smooth motion from few
 // frames (slow turns and drifts). Returns false if `name` is unknown.
 qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha);
-// A streamed animation (qwl_stream.c: gfx/qwl/stream/<name>/) at its native
+// A streamed animation (qwl_stream.c: gfx/qwl/stream/<name>.avif) at its native
 // rate and resolution. False while its first frame decodes or when it isn't
 // streamed — draw the still then. Streams nobody draws close by themselves.
 qbool UI_Stream(qwl_rect_t r, const char *name, float alpha);

@@ -13,6 +13,7 @@
     { "name": "curl", "default-features": false, "features": ["mbedtls"], "platform": "linux, osx" },
     { "name": "libpng", "default-features": false },
     { "name": "libjpeg-turbo", "default-features": false },
+    { "name": "libavif", "default-features": false, "features": ["dav1d"] },
     { "name": "freetype", "default-features": false, "features": ["zlib"] },
     { "name": "libsndfile", "default-features": false, "features": ["external-libs"] },
     { "name": "alsa", "default-features": false, "platform": "linux" },

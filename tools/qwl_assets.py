@@ -21,7 +21,7 @@ Icons (icon-*.png) and the nav logo (logo-mark.png) come from SVG and are
 rendered by tools/qwl_icons.mjs through a headless browser; run that first if
 they change. Everything here is deterministic: same inputs, same pixels.
 """
-import argparse, json, math, os, random, sys, time
+import argparse, json, math, os, random, shutil, sys, time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
@@ -693,19 +693,12 @@ def frame_still(src, size=256):
     im = Image.open(src).convert('RGBA')
     return im if im.size == (size, size) else im.resize((size, size), Image.LANCZOS)
 
-def stream(src, size, fmt, radius_frac=0.0, quality=86):
-    """An animation for qwl_stream.c: every frame of the source at its native
-    rate, cover-fit to `size` px, as single files (main() writes
-    stream/<name>/NNN.<fmt> + info.txt). JPEG for opaque art — corners are
-    rounded at decode time from radius_frac — PNG where the art has alpha."""
-    frames, fps = avif_timing(src)
-    im = Image.open(src)
-    out = []
-    for f in range(frames):
-        im.seek(f)
-        fr = cover(im.convert('RGBA'), size)
-        out.append(fr.convert('RGB') if fmt == 'jpg' else fr)
-    return ('stream', out, {'frames': frames, 'fps': fps, 'w': size[0], 'h': size[1], 'radius': radius_frac, 'fmt': fmt, 'quality': quality})
+def stream(src, aspect, radius_frac=0.0):
+    """An animation for qwl_stream.c: the website's own AVIF, as it is (the
+    client decodes it, AV1 over dav1d), with the shape it's shown in — cut
+    to `aspect` (w / h) from the middle, its corners rounded by radius_frac
+    of its width — for streams.txt (main() writes both)."""
+    return ('stream', src, {'aspect': aspect, 'radius': radius_frac})
 
 def ui_cursor():
     """The QWLeague screen's own pointer (drawn by the UI in real pixels; the
@@ -2306,7 +2299,7 @@ def manifest(st):
     # every living / premium cover streamed at full size and native rate
     for f in sorted(os.listdir(f'{st}/covers')):
         if f.endswith('.avif') and not f.endswith('-grid.avif'):
-            m[f'stream/cover-{f[:-5]}'] = (lambda f=f: stream(f'{st}/covers/{f}', (600, 800), 'jpg', 16 / 300))
+            m[f'stream/cover-{f[:-5]}'] = (lambda f=f: stream(f'{st}/covers/{f}', 600 / 800, 16 / 300))
     m['icon-chevron-down'] = chevron_down
     m['icon-caret-down'] = caret_down
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
@@ -2329,7 +2322,7 @@ def manifest(st):
     for f in sorted(os.listdir(f'{st}/frames')):
         n = f[:-5]
         if f.endswith('.avif') and avif_timing(f'{st}/frames/{f}')[0] > 1:
-            m[f'stream/frame-{n}'] = (lambda f=f: stream(f'{st}/frames/{f}', (256, 256), 'png'))
+            m[f'stream/frame-{n}'] = (lambda f=f: stream(f'{st}/frames/{f}', 1.0))
     for f in sorted(os.listdir(f'{st}/frames')):
         if f.endswith('-poster.webp'):
             m[f'frames/frame-{f[:-12]}'] = (lambda f=f: frame_still(f'{st}/frames/{f}'))
@@ -2459,6 +2452,12 @@ def main():
     jobs = manifest(a.static.rstrip('/'))
     done = 0
     metas = {}
+    index = os.path.join(out, 'stream', 'streams.txt')   # every stream's shape (qwl_stream.c): kept across partial bakes
+    streams = {}
+    if only and os.path.exists(index):
+        for line in open(index):
+            n, a, r = line.split()
+            streams[n] = {'aspect': float(a), 'radius': float(r)}
     hdr = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'qwleague', 'generated', 'qwl_anims.h')
     for name, build in sorted(jobs.items()):
         res = None
@@ -2468,15 +2467,11 @@ def main():
         elif name.startswith(('anim-', 'aura-rays-', 'aura-sheen-')):
             continue                          # not rebuilt: keep its old header row below
         if isinstance(res, tuple) and res and res[0] == 'stream':
-            _, frames, meta = res
-            d = os.path.join(out, name)
-            os.makedirs(d, exist_ok=True)
-            for old in os.listdir(d): os.remove(os.path.join(d, old))
-            for i, fr in enumerate(frames):
-                if meta['fmt'] == 'jpg': fr.save(os.path.join(d, '%03d.jpg' % i), quality=meta['quality'], optimize=True)
-                else: fr.save(os.path.join(d, '%03d.png' % i), optimize=True)
-            with open(os.path.join(d, 'info.txt'), 'w') as f:
-                f.write('%d %.4f %d %d %.5f %s\n' % (meta['frames'], meta['fps'], meta['w'], meta['h'], meta['radius'], meta['fmt']))
+            _, src, meta = res
+            os.makedirs(os.path.join(out, 'stream'), exist_ok=True)
+            shutil.copyfile(src, os.path.join(out, name + '.avif'))
+            if os.path.isdir(os.path.join(out, name)): shutil.rmtree(os.path.join(out, name))   # the old bake's frames, a file each
+            streams[name[len('stream/'):]] = meta
             continue
         if isinstance(res, tuple):
             res, metas[name] = res
@@ -2487,6 +2482,9 @@ def main():
         if res is not None:
             os.makedirs(os.path.dirname(os.path.join(out, name)), exist_ok=True)
             res.save(os.path.join(out, name + '.png'), optimize=name.startswith('covers/'))
+    if streams:
+        with open(index, 'w') as f:
+            for n in sorted(streams): f.write('%s %.5f %.5f\n' % (n, streams[n]['aspect'], streams[n]['radius']))
     if not only:
         write_anim_header(metas, hdr)
     elif metas:
