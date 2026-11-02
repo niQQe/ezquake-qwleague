@@ -3,8 +3,10 @@
 A fork of [ezQuake](https://github.com/QW-Group/ezquake-source) that opens on a
 QWLeague start screen instead of the stock main menu: the website's pages
 (home, play, ladder, shop, profile, clans, clips, tournaments, match reports)
-drawn in the engine, on live data from the QWLeague API. Matchmaking itself
-(the PLAY queue) is still mocked.
+drawn in the engine, on live data from the QWLeague API — matchmaking too:
+the queue, the ready check, the map vote, the match's server joined with its
+token, and what follows each map, alongside the website (both read the same
+API).
 
 ## What is in the fork
 
@@ -17,6 +19,7 @@ renderer registrations marked `QWLeague 3D models` (*3D models* below).
 src/qwleague/
 ├─ screen/      the screen: what the engine calls, routing, the shell, what pages share
 ├─ pages/       one page per file (a page with tabs: a file per tab, a private header)
+├─ match/       the matchmaking flow: a view per file, in the order a player meets them
 ├─ ui/          the UI framework: canvas, drawing, text, components, widgets, particles
 ├─ engine/      always in the exe: API client, cvars and commands, live reload,
 │  └─ api/      clips, picture / stream / text loading, 3D models
@@ -28,15 +31,31 @@ src/qwleague/
 | **screen/** | |
 | `qwl_screen.c` / `.h` | The screen's core and its interface to the engine (`m_qwleague`: `menu.c`, `cl_screen.c`, `console.c`): page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `qwl_menu.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and `qwl_menu_common.c` offer. |
-| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer. |
-| `qwl_menu_common.c` | Helpers the pages share: panels, clocks, tiers, flags, colours, players' seeds. |
+| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer, the spinner and ENTERING ... |
+| `qwl_menu_common.c` | Helpers the pages share: panels, clocks, tiers, flags, colours, players' seeds; a match's sides (`SideLight` / `SideSwatch`, a clan's kit in place of red / blue); the map shot (`Draw_MapShot` + `Draw_ShotBoard`: a map's screenshot with its scoreboard on it, RECENT GAMES' and the MATCH REPORT's). |
+| `qwl_ground.c` | The ground every page stands on: flat triangles in greys, built in from the sides as a page arrives, a page's own colour in a scattering of them; PLAY's lit stage. |
+| `qwl_splash.c` | The splash the client opens on: the logo out of a bloom, ENTERING GAME while your account loads. |
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
+| `qwl_friends.c` | Friends: their side panel (search, requests, who's on) beside the bell. |
 | `qwl_frames.c` | The animated hex portrait frames (Overload, Molten), layers baked by `tools/qwl_assets.py` composed back to front, and the FX lab (`qwl_fxlab 1`; `qwl_hexframe 1` puts Overload on your own profile). |
+| **match/** | |
+| `qwl_match.h` | The matchmaking flow, as the rest of the client calls it, with the order its views come in: the ready check, the lobby, the way into the game, VS, and what follows a map. |
+| `qwl_match_internal.h` | Private to the flow's files: side colours and sizes, the roster, a map's result, the views after a map, the join modal, the shared light. |
+| `qwl_match_state.c` | 0. The match's state: the queue and the match it finds, the server's (with a session) or the mock's; joining its server with the token once the draw's been shown (and the token out of your userinfo once it's over), KTX's warmup / countdown / live, the rejoin clock, a map's result (the server's word on the series), the intro; `qwl_mock`, `qwl_intro`. Every frame, whatever page is up; it asks the screen to come up or go, and draws nothing. |
+| `qwl_match_ready.c` | 1. The ready check: the match found, the modal over any page. |
+| `qwl_match_lobby.c` | 2. The lobby: the map vote (the web's weighted draw, worked out exactly) and the draw revealed. |
+| `qwl_match_join.c` | 3. ENTERING GAME, and SWITCHING MAP between a series' maps. |
+| `qwl_match_intro.c` | 4. VS: the map, the blast giving birth to VS, the sides, then the game. |
+| `qwl_match_after.c` | 5. After a map: the views that follow it, in order, on their own time (the state shows, updates and closes them). |
+| `qwl_match_scoreboard.c`, `qwl_match_series.c` | 5a. The scoreboard; 5b. the series going on: its score. |
+| `qwl_match_victory.c` | 6. The series over: VICTORY / DEFEAT, your side's characters. |
+| `qwl_match_progress.c` | 7. The progression: rating, feats, career (placeholders till the client is sent them). |
+| `qwl_match_roster.c`, `qwl_match_modes.c`, `qwl_match_fx.c` | Who's in the match (the server's, or the mock's, its faces the match's own); the modes' colours and living art (PLAY's tiles, the ready modal's card); the light the views share (the blast, the side edges, the map's ground). |
 | **pages/** | |
 | `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `qwl_page_profile.c` / `.h`, `qwl_page_profile_<tab>.c` | PROFILE: whose and which tab, the header and the page in `qwl_page_profile.c`; each tab (overview, matches, stats, mastery, achievements, relics, custom) in a file of its own behind the private `qwl_page_profile.h`. RELICS is a trophy room: the relic on the dais drawn live in 3D (drag to turn / tilt, wheel to zoom, double-click resets). |
 | `qwl_page_tourn.c` / `.h`, `qwl_page_tourn_<part>.c` | TOURNAMENTS: the page, its state and hooks in `qwl_page_tourn.c`; the banner, the list, one tournament and its INFORMATION tab in files of their own behind `qwl_page_tourn.h`. |
-| `qwl_page_match.c` / `.h`, `qwl_page_match_<part>.c` | MATCH REPORT: the page in `qwl_page_match.c`; the hero (lineups, scorebug, awards) and the maps (head, MVP, scoreboard) beside it, behind `qwl_page_match.h`. |
+| `qwl_page_match.c` / `.h`, `qwl_page_match_<part>.c` | MATCH REPORT, a place stepped into (its tabs in the top bar): the page, its names and the series added up in `qwl_page_match.c`; the head (verdict, score), SUMMARY (the players and their ranks, the maps), MAP BY MAP (each map's card and table) and OVERALL (the player of the match, the sides compared, everyone's totals) in files of their own behind `qwl_page_match.h`. |
 | **ui/** | |
 | `qwl_ui.h` | The UI framework's interface (below). |
 | `qwl_ui.c` | The canvas (frame, scale, units), hit regions, rects, easing and hover weights, scaling what's drawn. |
@@ -49,7 +68,7 @@ src/qwleague/
 | **engine/** | |
 | `api/qwl_api.h` | The API client's interface: sign-in, the session, and every read the pages show, as snapshots the screen polls. |
 | `api/qwl_api.c` | Its core: the session file, HTTP over one shared curl connection cache, four worker threads, the keyed snapshot cache, `QWL_API_Init`. |
-| `api/qwl_api_<area>.c` | An area each: auth (who am I, password, the Google / Discord browser hand-off, logout), players (ladder, profiles, a profile's tabs, clips), clans, shop, games (recent / active / scheduled, the season, match reports), notify, tourn. |
+| `api/qwl_api_<area>.c` | An area each: auth (who am I, password, the Google / Discord browser hand-off, logout), players (ladder, profiles, a profile's tabs, clips), clans, shop, games (recent / active / scheduled, the season, match reports), matchmaking (the queue polled as the website does: heartbeat, the session while it forms, ready / vote / decline in order, who's searching), notify, friends (the list, requests, finding a player, asking one), tourn. |
 | `api/qwl_api_internal.h` | Private to the API's files: the session state and its lock, requests, the workers, the cache, JSON helpers. |
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
@@ -65,10 +84,14 @@ src/qwleague/
 
 ## Code conventions
 
-- **Layers.** `pages/` and `screen/` use `ui/` and `engine/`; `ui/` uses
+- **Layers.** `pages/`, `match/` and `screen/` use `ui/` and `engine/`; `ui/` uses
   `engine/` only (never a page or the screen); `engine/` uses neither,
-  except `qwl_hot.c`, whose job is loading the screen. The UI side
-  (`QWL_UI_SOURCES`: screen, pages, ui) builds into `qwl_ui.dll` in the dev
+  except `qwl_hot.c`, whose job is loading the screen. `match/` draws the
+  state `qwl_match_state.c` keeps (fed by `engine/api/qwl_api_matchmaking.c`)
+  and the shell's spinner; PLAY, the shell and the screen read and press it
+  through `qwl_match.h`. Data flows one way: the API fetches, the state
+  decides, the views and PLAY draw. The UI side
+  (`QWL_UI_SOURCES`: screen, match, pages, ui) builds into `qwl_ui.dll` in the dev
   client and must reach the engine only through functions the exe exports.
 - **Interfaces and insides.** A unit split across files has one public
   header and one private `*_internal.h` (or the page's own `.h`) for what its
@@ -119,7 +142,7 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
 - **Tokens.** `qwl_theme.h` is generated from the web app's `@theme` block
   (`tools/qwl_theme.py`), so `COL_*` are the website's colours. Spacing `SP_*`
   and type `TS_*` scales live in `qwl_ui.h`.
-- **Layout.** `qwl_rect_t` plus `RInset`, `RCentered`, `RCutLeft/Right/Top/Bottom`
+- **Layout.** `qwl_rect_t` plus `RInset`, `RCentered`, `RCutLeft/Right/Top`
   (take a slice, keep the rest), `RCol`, `RCell`. A row is three cuts, not
   arithmetic.
 - **Text.** `UI_TextBox(rect, style, halign, valign, str)` places text by real
@@ -132,7 +155,11 @@ A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
 - **Shared widgets** (`qwl_widgets.c`): a page's tabs are never its own
   (they're the shell's: `subnav` / `topnav`), `UI_Chips` (a wash that glides), `qwl_glide_t` for any other moving
   indicator, `qwl_scroll_t` for scrolled views, `UI_ProgressSweep`,
-  `UI_LivePulse`. Rules over dark surfaces come in three weights:
+  `UI_LivePulse`, `UI_Tooltip`. `UI_Box` is every box (a row, a card, a
+  panel: `COL_ROW` and its kin, edged in `COL_BOX_RIM`); `UI_Card` a flat
+  fill in a colour of its own (a badge, a bar, a picked tile). A player on a
+  dark slip is `UI_PlayerSlip`, the player of the match's badge `UI_MvpBadge`,
+  a game on now `UI_LiveBadge`. Rules over dark surfaces come in three weights:
   `COL_RULE_FAINT`, `COL_RULE`, `COL_RULE_STRONG`. Reach for these before
   drawing a tab bar or a hairline by hand.
 - **Pictures.** `UI_Pic` (stretched), `UI_NineSlice` (rounded panels from a
@@ -292,7 +319,7 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 ```
 
 - `ezquake-hot.exe` is the client without the UI side (`QWL_UI_SOURCES` in
-  `CMakeLists.txt`: `screen/`, `pages/`, `ui/`); that builds into `qwl_ui.dll`
+  `CMakeLists.txt`: `screen/`, `match/`, `pages/`, `ui/`); that builds into `qwl_ui.dll`
   beside it. `engine/qwl_hot.c` checks the DLL
   twice a second and, on a new build, saves the screen's state, swaps the
   DLL and restores it (`Menu_QWLeague_Persist` gathers each page's
@@ -324,7 +351,9 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_match <id>` | | A match report. |
 | `qwl_clan <n>` | | The clan directory's n-th clan. |
 | `qwl_tour <slug> [tab]` | | A tournament, optionally a tab of it (0-4). |
-| `qwl_mock idle\|search\|found\|ready\|connecting` | | Force a queue state (scripting). |
+| `qwl_mock idle\|search\|found\|ready\|connecting\|lobby [mode]` | | Force a queue state (scripting; the lobby held till the next). |
+| `qwl_mock score\|final\|victory\|defeat [mode]` | | What follows a map, made up: mid-series (board, series score, SWITCHING MAP), the series' last (board, victory, progression), or straight to its end, won or lost. |
+| `qwl_intro [mode] [shots]` | | The VS intro on its own. |
 | `qwl_debug` | | Print the dimensions the layout is derived from. |
 | `qwl_ui_scale` | `0.78` | UI size; smaller values shrink everything and open the layout up. |
 | `qwl_reload` | | Re-read `gfx/qwl` pictures after a re-bake. |
@@ -407,6 +436,8 @@ The screens are checked like the code (`tools/qwl_shotcheck.py`):
 
 ## Next
 
-Matchmaking: replace the mocked PLAY queue with `/api/queue/join` and session
-state over SSE, then `connect` on match found with the signed-in player's
-token.
+Matchmaking: the map's stats beyond frags (the board's other columns), the
+match's rating change, feats and career counts (the progression's
+placeholders) from the API; a pushed stream (SSE) over the polling, which the
+snapshot would take unchanged; unranked and premade-team queues on the
+server.

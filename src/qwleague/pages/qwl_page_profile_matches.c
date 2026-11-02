@@ -41,14 +41,14 @@ void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mod
 		snprintf(t, sizeof(t), "%s  -  %s", ClipModeLabel(m->mode), maps);
 		strlcpy(maps, t, sizeof(maps));
 	}
-	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
+	UI_Box(r, hot ? COL_ROW_HOT : COL_ROW);
 	{   // every map of the series: its art side by side, square, cut apart on a slant
 		int n = max(1, min(m->map_count, 3)), j;
 		float sl = r.h * 0.32f, g = WP(3), sw = (th - (n - 1) * g - sl) / n;   // the slant: across per its height
 		UI_Card(Rect(r.x, r.y, th, r.h), COL_BAND);   // its own dark behind the cuts: the row's hover doesn't show through them
 		for (j = 0; j < n; j++) {
-			const char *map = m->map_count ? m->maps[j] : m->map, *pic = va("mapshot/%s", map[0] ? map : "_none");
-			UI_PicSlanted(Rect(r.x + j * (sw + g), r.y, sw + (j == n - 1 ? sl : 0), r.h), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f,
+			const char *map = m->map_count ? m->maps[j] : m->map;
+			UI_PicSlanted(Rect(r.x + j * (sw + g), r.y, sw + (j == n - 1 ? sl : 0), r.h), MapShot(map), SHOT_ASPECT,
 			              j ? sl : 0, j < n - 1 ? sl : 0, j ? 0 : QWL_RADIUS_SOFT, 1.0f);   // the first's left corners: the row's
 		}
 	}
@@ -99,7 +99,7 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 		UI_TextBox(Rect(x0 + tw + WP(20), y0, 0, OV_TITLE), c, HA_LEFT, VA_MIDDLE, rows == 1 ? "1 MATCH" : va("%d MATCHES", rows));
 	}
 	if (!rows) {
-		UI_Card(Rect(x0, y, w, WP(100)), COL_ROW);
+		UI_Box(Rect(x0, y, w, WP(100)), COL_ROW);
 		UI_TextBox(Rect(x0, y, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE,
 		           P->state != QWL_LADDER_READY ? "Loading..." : hist_mode ? "No matches in this mode yet." : "No matches yet.");
 		return y + WP(100) - y0;
@@ -145,7 +145,7 @@ void ProfMatches_Dropdowns(float x0, float y0, float w)
 	float e, old;
 	int i;
 	hl[0] = "ALL MODES";
-	for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = qwl_mock_modes[i].label;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = qwl_modes[i].label;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	UI_Dropdown(Rect(x0 + w - WP(240), y0, WP(240), OV_DROP), HIT_HMODE, hl, QWL_PROFILE_MODES + 1, hist_mode, prof_drop == PDROP_HIST_MODE);
 	PopAlpha(old);

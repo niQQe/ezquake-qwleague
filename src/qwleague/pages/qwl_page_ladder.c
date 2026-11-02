@@ -4,9 +4,9 @@ the top bar holding BACK and the modes (ladder_topnav). The title on the left
 (the season and region over it, how many are ranked under it), the season's
 clock on the right; a row of filters (the search, the season, the region,
 the statistics); then the list from #1 down in its own window, a row a player:
-the place on a light plate, the tier and the points on a dark block, the
-portrait, the name on the player's own cover, and along the rest how many
-games, W-L, the win rate and the last five. Under it the ways through it
+the place on a light plate, the tier and the points, the portrait, the name
+and the tier's name, and along the rest how many games, W-L, the win rate
+and the last five. Under it the ways through it
 (GO TO ME, the top, a page up / down, the bottom). Everything arrives
 staggered: the title, the filters, the rows top down.
 */
@@ -35,7 +35,7 @@ enum {
 	HIT_LGOME, HIT_LFIRST, HIT_LPREV, HIT_LNEXT, HIT_LLAST          // under the list
 };
 
-static int    ladder_mode = 0;          // index into qwl_mock_modes
+static int    ladder_mode = 0;          // index into qwl_modes
 static int    ladder_region = 0;        // index into ladder_regions
 static int    ladder_season = 0;        // the season's id; 0: the one on now (live)
 enum { LDROP_NONE, LDROP_REGION, LDROP_SEASON };
@@ -85,6 +85,12 @@ static void Ladder_Mode(int m)
 		Ladder_Restart();
 		UI_Sound(QWL_SND_TICK);
 	}
+}
+
+void Ladder_Open(int mode)
+{
+	ladder_mode = (mode + QWL_MODES) % QWL_MODES;
+	Page_Go(TAB_LADDER);
 }
 
 static float LadderClock(void)
@@ -200,13 +206,12 @@ static void Draw_NameLine(float x, float y, qwl_text_t t, const char *name, cons
 	if (me) Draw_YouTag(x + w + 6, cy);
 }
 
-// A row, one solid shape (Overwatch's, without its gaps), laid on the
-// screen's pixels, left to right: the place on a light plate (the top
-// three's in their colour; rounded where it ends the row, square where it
-// meets the rest), the tier's emblem and the points on a dark block, the
-// portrait, the name on the player's cover (the cover fading into the
-// block), then the row's own plate the rest of the way: games, W-L and win
-// rate, the last five at its end. Yours edged in the accent.
+// A row, one box (Overwatch's, without its gaps), laid on the screen's
+// pixels, left to right: the place on a light plate (the top three's in
+// their colour; rounded where it ends the row, square where it meets the
+// rest), the tier's emblem and the points, the portrait, the name and the
+// tier's name, then games, W-L and win rate, the last five at its end. Yours
+// edged in the accent.
 #define LR_H      58
 #define LR_GAP    6
 #define LR_RANK_W 66
@@ -222,7 +227,7 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 {
 	qbool hot = UI_Hover() == id;
 	int ti = TierByElo(p->elo);
-	color_t pc = rank <= 3 ? RankColor(rank, COL_FG) : COL_FG;
+	color_t pc = rank <= 3 ? RankColor(rank, COL_FG) : COL_FG, plate = me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW;
 	float cy, x1, x2, x3, x4;
 	qwl_rect_t place, pts, face, name, rest;
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
@@ -242,13 +247,11 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	name = Rect(x3, row.y, x4 - x3, row.h);
 	rest = Rect(x4, row.y, row.x + row.w - x4, row.h);
 
-	// the row's card: its outline, rounded at both ends; the rest of the way is its plate
-	UI_Card(row, me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW);
+	// the row's box: rounded at both ends, one grey all along (hot, yours)
+	UI_Box(row, plate);
 	// the place: the card's left end in its colour (rounded there), square where the band starts
 	UI_Card(place, pc);
 	UI_Fill(Rect(UI_SnapX(place.x + QWL_RADIUS_SOFT), row.y, x1 - UI_SnapX(place.x + QWL_RADIUS_SOFT), row.h), pc);
-	// one dark band under the points, the portrait and the name
-	UI_Fill(Rect(x1, row.y, x4 - x1, row.h), COL_SURFACE);
 
 	UI_TextBox(place, THead(rank >= 100 ? 22 : 28, COL_INK), HA_CENTER, VA_MIDDLE, va("%d", rank));
 
@@ -256,14 +259,12 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	Draw_TierBadge(Rect(pts.x + 14, cy - 18, 36, 36), ti, false);
 	UI_TextBox(Rect(pts.x + 60, row.y, pts.w - 74, row.h), THead(21, COL_WHITE), HA_RIGHT, VA_MIDDLE, FmtThousands(p->elo));
 
-	// the portrait, the name on their cover
+	// the portrait, the name
 	if (me && qwl_hexframe.integer) {   // qwl_hexframe 1 (dev, this machine only): yours in the Overload hex frame
 		float hs = face.h * 1.5f;
 		Draw_HexFrame(RCentered(face, hs, hs), HFRAME_OVERLOAD, p->avatar, "hooded", FX_LADDER_HEX + (id - HIT_LROW0) * 2);
 	}
 	else UI_Avatar(face, p->avatar, 1.0f);
-	UI_PicRoundedAt(name, Rect(name.x, cy - name.w * 2 / 3.0f, name.w, name.w * 4 / 3.0f), va("covers/%s", p->cover[0] ? p->cover : "cover-2"), 0, 1.0f);
-	UI_PicTint(Rect(name.x, name.y, name.w * 0.75f, name.h), "hwash", COL_SURFACE, 1.0f);   // the cover fading in behind the name
 	{
 		qwl_text_t nm = TS(F_DISPLAY, 17, 0.02f, COL_WHITE), tl = TLabel(9, QWL_RGB(tiers[ti].hex, 255));
 		float top = cy - (UI_CapHeight(nm) + 9 + UI_CapHeight(tl)) / 2;
@@ -296,17 +297,16 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 }
 
 // Placeholder row while the ladder loads: its shape (snapped, as a row's),
-// a sheen along it.
+// the place's plate, two bars where the name goes, a sheen along it.
 static void Draw_LadderSkeleton(qwl_rect_t row, int i)
 {
 	float ph = (float)fmod(curtime * 0.8 - i * 0.08, 1.4), x1, x2;
 	row = UI_SnapRect(row);
 	x1 = UI_SnapX(row.x + LR_RANK_W);
 	x2 = UI_SnapX(x1 + LR_PTS_W);
-	UI_Card(row, COL_ROW);
+	UI_Box(row, COL_ROW);
 	UI_Card(Rect(row.x, row.y, x1 - row.x, row.h), COL_SURFACE_3);
 	UI_Fill(Rect(UI_SnapX(row.x + QWL_RADIUS_SOFT), row.y, x1 - UI_SnapX(row.x + QWL_RADIUS_SOFT), row.h), COL_SURFACE_3);
-	UI_Fill(Rect(x1, row.y, x2 - x1, row.h), COL_SURFACE);
 	UI_NineSlice(Rect(x2 + row.h + 16, row.y + row.h / 2 - 12, 150, 10), 4, "rr-surface-3", 1.0f);
 	UI_NineSlice(Rect(x2 + row.h + 16, row.y + row.h / 2 + 4, 90, 8), 3, "rr-surface-3", 1.0f);
 	if (ph < 1.0f) UI_Pic(Rect(row.x - 200 + (row.w + 400) * ph, row.y, 200, row.h), "glow-line", 0.12f);
@@ -317,7 +317,7 @@ static void Draw_LadderNote(qwl_rect_t r, const char *head, const char *line)
 {
 	float e = LadderIn(0, 0, 0.6f), old = PushAlpha(e);
 	qwl_rect_t box = Rect(r.x, r.y + 20 * (1 - e), r.w, 120);
-	UI_Card(box, COL_ROW);
+	UI_Box(box, COL_ROW);
 	UI_TextBox(Rect(box.x, box.y + 36, box.w, 0), THead(16, COL_FG), HA_CENTER, VA_TOP, head);
 	UI_TextBox(Rect(box.x, box.y + 64, box.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP, line);
 	PopAlpha(old);
@@ -345,7 +345,7 @@ static float Draw_LadderList(qwl_rect_t win, const qwl_ladder_t *L, const char *
 	}
 	if (!L->count) {
 		if (ladder_season) Draw_LadderNote(win, "NO ONE FINISHED THIS SEASON HERE", "No one was ranked on this ladder when the season ended.");
-		else Draw_LadderNote(win, "NO ONE ON THIS LADDER YET", va("Play %s to claim a spot.", qwl_mock_modes[ladder_mode].label));
+		else Draw_LadderNote(win, "NO ONE ON THIS LADDER YET", va("Play %s to claim a spot.", qwl_modes[ladder_mode].label));
 		return 120;
 	}
 	UI_ClipBegin(Rect(win.x - WP_GROW, win.y, win.w + 2 * WP_GROW, win.h));   // room across for a row growing under the pointer
@@ -392,10 +392,10 @@ static void Draw_LadderPager(float cx, float y)
 #define LADDER_TOP (BAR_H + 26)   // the title's top
 static void Draw_Ladder(float dt)
 {
-	float m = max(48.0f, CW * 0.05f), w = CW - 2 * m, y = LADDER_TOP, e, old, list;
+	float m = PageMargin(), w = CW - 2 * m, y = LADDER_TOP, e, old, list;
 	qwl_ladder_t L;
 	qwl_me_t me = QWL_API_Me();
-	const qwl_mode_t *mode = &qwl_mock_modes[ladder_mode];
+	const qwl_mode_t *mode = &qwl_modes[ladder_mode];
 	qwl_season_t S;
 	qwl_rect_t region_box, season_box, win;
 	int ss;
@@ -493,7 +493,7 @@ static qbool Ladder_Click(int id)
 	}
 	else if (id == HIT_LREGION_OUT || id == HIT_LSEARCH) { /* closed above; the search took the keys */ }
 	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
-	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_mock_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LGOME) {   // you, in the middle of the window (not on it: nothing to go to)
 		if (me_at < 0) return true;
 		ladder_scroll.to = bound(0, me_at - list_h / 2 + LR_H / 2, ladder_scroll.max);
@@ -537,7 +537,7 @@ static void Ladder_Hover(int id)
 static void Ladder_Prefetch(void)
 {
 	static qwl_ladder_t l;
-	QWL_API_Ladder(qwl_mock_modes[ladder_mode].id, ladder_region_ids[ladder_region], ladder_season, &l);
+	QWL_API_Ladder(qwl_modes[ladder_mode].id, ladder_region_ids[ladder_region], ladder_season, &l);
 }
 
 static void Ladder_Persist(qwl_persist_t *p)
@@ -563,7 +563,7 @@ static int Ladder_ModeNow(void)
 
 static const char *Ladder_ModeLabel(int i)
 {
-	return qwl_mock_modes[i].label;
+	return qwl_modes[i].label;
 }
 
 static const qwl_navtabs_t ladder_topnav = { Ladder_ModeLabel, QWL_MODES, Ladder_ModeNow, Ladder_Mode };

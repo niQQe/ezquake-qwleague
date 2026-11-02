@@ -229,7 +229,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 			// the line to the next round's match
 			if (rd + 1 < B.rounds) {
 				float nslot = h / max(1, B.per_round[rd + 1]), ny = top + nslot * (i / 2) + nslot / 2, my = by + boxh / 2, mx = bx + boxw + (colw - boxw) / 2;
-				color_t lc = fin ? TourHue(tour_slug, 220) : QWL_RGB(0xffffff, 40);
+				color_t lc = fin ? TourHue(tour_slug, 220) : QWL_RGB(HEX_WHITE, 40);
 				float lt = fin ? 2.5f : 1.5f;
 				UI_Fill(Rect(bx + boxw, my, mx - bx - boxw, lt), lc);
 				UI_Fill(Rect(mx, min(my, ny), lt, fabs(ny - my)), lc);
@@ -350,7 +350,7 @@ static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfi
 		else if (i == 2) { say = po ? va("%d of %d played", po_done, po) : "After the groups"; fill = po ? po_done / (float)po : 0; }
 		else say = done ? "Crowned" : D->t.ends_at > 0 ? FmtDate(D->t.ends_at, "%b %d") : "TBD";
 
-		UI_Card(p, now ? COL_ROW_HOT : COL_ROW);
+		UI_Box(p, now ? COL_ROW_HOT : COL_ROW);
 		if (now) {   // lit: its progress filling it, an accent foot
 			if (fill > 0) UI_Card(Rect(p.x, p.y, max(WP(8), p.w * fill), p.h), QWL_RGB(QWL_HEX_ACCENT, 46));
 			UI_Fill(Rect(p.x, p.y + p.h - WP(3), p.w, WP(3)), COL_ACCENT);

@@ -41,37 +41,6 @@ void QWL_API_Notifs(qwl_notifs_t *out)
 	QWLA_CacheGet(&kc_notifs, "me", "/api/notifications", out);
 }
 
-// A change sent to the server whose answer nothing waits for; once it's in,
-// the snapshot it changed (kc / key, when given) is fetched again.
-typedef struct { char method[8], path[128], key[32]; qwla_cache_t *kc; } fire_t;
-
-static int Fire_Job(void *p)
-{
-	fire_t *f = (fire_t *)p;
-	char buf[512], err[160];
-	qwla_buf_t out = { buf, 0, sizeof(buf) };
-	qwla_slot_t *s;
-	QWLA_Request(f->method, f->path, strcmp(f->method, "POST") ? NULL : "{}", true, &out, NULL, err, sizeof(err));
-	if (f->kc) {
-		SDL_LockMutex(qwla_mutex);
-		if ((s = QWLA_CacheFind(f->kc, f->key)) != NULL) QWLA_CacheEdited(s, true);
-		SDL_UnlockMutex(qwla_mutex);
-	}
-	free(f);
-	return 0;
-}
-
-static void Fire(const char *method, const char *path, qwla_cache_t *kc, const char *key)
-{
-	fire_t *f = (fire_t *)calloc(1, sizeof(*f));
-	if (!f) return;
-	strlcpy(f->method, method, sizeof(f->method));
-	strlcpy(f->path, path, sizeof(f->path));
-	if (kc) strlcpy(f->key, key, sizeof(f->key));
-	f->kc = kc;
-	if (!QWLA_Submit(Fire_Job, f)) free(f);
-}
-
 // The bell's snapshot, changed in place: `edit` applied to it (when it's in),
 // then the change sent. Under mutex: the edit.
 static void Notifs_Change(void (*edit)(qwl_notifs_t *N, int id), int id, const char *method, const char *path)
@@ -83,7 +52,7 @@ static void Notifs_Change(void (*edit)(qwl_notifs_t *N, int id), int id, const c
 		QWLA_CacheEdited(s, false);
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	Fire(method, path, &kc_notifs, "me");
+	QWLA_Fire(method, path, NULL, &kc_notifs, "me");
 }
 
 static void Notifs_ReadAll(qwl_notifs_t *N, int id)

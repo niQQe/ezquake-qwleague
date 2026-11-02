@@ -4,7 +4,7 @@ QWLeague screen — PROFILE: OVERVIEW (qwl_page_profile.h).
 
 #include "qwl_page_profile.h"
 
-static int         prof_mode;      // the mode looked at: index into qwl_mock_modes / qwl_profile_mode_ids
+static int         prof_mode;      // the mode looked at: index into qwl_modes / qwl_profile_mode_ids
 static int         map_metric;     // the maps compared by: 0 win rate, 1 games
 TRANSIENT static double      mode_t0 = -10;  // the mode picked last: what's of it comes in anew from here
 TRANSIENT static double      maps_t0 = -10;  // ...the maps' metric picked last: the maps alone come in anew
@@ -62,7 +62,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {   // the rows' ground
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_GrowBegin(HIT_POROW0 + i, Rect(lx, y + i * WP(66), lw, WP(60)));
-			UI_Card(Rect(lx, y + i * WP(66), lw, WP(60)), UI_Hover() == HIT_POROW0 + i ? COL_ROW_HOT : COL_ROW);
+			UI_Box(Rect(lx, y + i * WP(66), lw, WP(60)), UI_Hover() == HIT_POROW0 + i ? COL_ROW_HOT : COL_ROW);
 			UI_GrowEnd();
 			PopAlpha(old);
 		}
@@ -71,7 +71,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 		{   // grown as its row is
 			qwl_rect_t hl = Rect(lx, mode_glide.x, lw, WP(60));
 			UI_GrowBegin(HIT_POROW0 + prof_mode, hl);
-			UI_Card(hl, COL_ROW_TOP);
+			UI_Box(hl, COL_ROW_TOP);
 			UI_Fill(Rect(hl.x, hl.y, WP(3), hl.h), COL_ACCENT);
 			UI_GrowEnd();
 		}
@@ -84,7 +84,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_GrowBegin(HIT_POROW0 + i, row);   // ...its contents with it
 			UI_PicRounded(Rect(row.x + WP(10), row.y + (row.h - th) / 2, th, th), va("tile-%s", qwl_profile_mode_ids[i]), 432.0f / 222.0f, QWL_RADIUS_SOFT, games[i] ? 1.0f : 0.35f);
-			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(qwl_mock_modes[i].label));
+			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(qwl_modes[i].label));
 			UI_TextBox(Rect(row.x, row.y + WP(14), row.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, games[i] == 1 ? "1 MATCH" : va("%d MATCHES", games[i]));
 			bar = Rect(row.x + WP(10) + th + WP(14), row.y + row.h - WP(17), row.w - th - WP(38), WP(6));
 			UI_NineSliceTint(bar, WP(3), "rr-white", COL_SURFACE_3, 1.0f);
@@ -136,7 +136,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 				e = ModeIn(1 + i, 0.06f, 0.6f); old = PushAlpha(e);
 				t = Rect(mx + i * (tw + tg) + WP(16) * (1 - e), box.y, tw, box.h);
 				st = Rect(t.x, t.y, t.w, WP(104));
-				UI_Card(t, COL_ROW);
+				UI_Box(t, COL_ROW);
 				UI_Card(st, COL_BAND);
 				UI_Fill(Rect(st.x, st.y + st.h - 2 * QWL_RADIUS_SOFT, st.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
 				UI_ClipBegin(st);
@@ -169,10 +169,10 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			h.track = 0.02f; hc.track = 0.3f;
 			e = ModeIn(4, 0.06f, 0.5f); old = PushAlpha(e);
 			UI_TextAt(mx, y, h, n == 1 ? "LAST MATCH" : n ? va("LAST %d MATCHES", n) : "LAST MATCHES");
-			UI_TextBox(Rect(mx, y + UI_CapHeight(h) - UI_CapHeight(hc), mw, 0), hc, HA_RIGHT, VA_TOP, UI_Upper(qwl_mock_modes[prof_mode].label));
+			UI_TextBox(Rect(mx, y + UI_CapHeight(h) - UI_CapHeight(hc), mw, 0), hc, HA_RIGHT, VA_TOP, UI_Upper(qwl_modes[prof_mode].label));
 			y += UI_CapHeight(h) + WP(14);
 			if (!n) {
-				UI_Card(Rect(mx, y, mw, WP(70)), COL_ROW);
+				UI_Box(Rect(mx, y, mw, WP(70)), COL_ROW);
 				UI_TextBox(Rect(mx, y, mw, WP(70)), hc, HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "NO MATCHES IN THIS MODE YET" : "LOADING...");
 				y += WP(70);
 			}
@@ -215,12 +215,12 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 		if (!n) {
 			qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 			t.track = 0.25f;
-			UI_Card(Rect(rx, y, rw, WP(90)), COL_ROW);
+			UI_Box(Rect(rx, y, rw, WP(90)), COL_ROW);
 			UI_TextBox(Rect(rx, y, rw, WP(90)), t, HA_CENTER, VA_MIDDLE, C.state == QWL_LADDER_READY || C.state == QWL_LADDER_FAILED ? "NO MAPS PLAYED IN THIS MODE YET" : "LOADING...");
 			y += WP(90);
 		}
 		for (k = 0; k < n; k++) {
-			const char *map = C.maps[order[k]].map, *pic = va("mapshot/%s", map);
+			const char *map = C.maps[order[k]].map;
 			int g = C.maps[order[k]].wins + C.maps[order[k]].losses;
 			float v = map_metric ? (float)g : (float)C.maps[order[k]].winrate, rh = WP(54);
 			qwl_rect_t row = Rect(rx, y, rw, rh), bar = Rect(rx + rh, y, rw - rh, rh);
@@ -230,10 +230,11 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			bar = ROffset(bar, WP(16) * (1 - e), 0);
 			// one piece: the map's art runs on under the bar (its rounded right end hidden there); the bar's
 			// left end square against it, its right end soft
-			UI_PicRounded(Rect(row.x, row.y, rh + 2 * QWL_RADIUS_SOFT, rh), UI_PicExists(pic) ? pic : "mapshot/_none", 16.0f / 9.0f, QWL_RADIUS_SOFT, 1.0f);
-			UI_Card(bar, COL_ROW);
+			UI_PicRounded(Rect(row.x, row.y, rh + 2 * QWL_RADIUS_SOFT, rh), MapShot(map), SHOT_ASPECT, QWL_RADIUS_SOFT, 1.0f);
+			UI_Box(bar, COL_ROW);
 			UI_Fill(Rect(bar.x, bar.y, 2 * QWL_RADIUS_SOFT, bar.h), COL_ROW);
-			UI_Card(Rect(bar.x, bar.y, fw, bar.h), k == 0 ? COL_ACCENT : COL_ROW_ME);
+			if (k == 0) UI_Card(Rect(bar.x, bar.y, fw, bar.h), COL_ACCENT);
+			else UI_Box(Rect(bar.x, bar.y, fw, bar.h), COL_ROW_ME);
 			UI_Fill(Rect(bar.x, bar.y, min(fw, 2 * QWL_RADIUS_SOFT), bar.h), k == 0 ? COL_ACCENT : COL_ROW_ME);
 			UI_TextBox(Rect(bar.x + WP(16), bar.y, bar.w, bar.h), THead(WP(16), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(map));
 			UI_TextBox(Rect(bar.x, bar.y, bar.w - WP(16), bar.h), THead(WP(16), COL_WHITE), HA_RIGHT, VA_MIDDLE,
@@ -251,7 +252,7 @@ void ProfOverview_Dropdowns(qwl_rect_t mode_box, qwl_rect_t metric_box)
 	const char *ml[QWL_MODES];
 	float e, old;
 	int i;
-	for (i = 0; i < QWL_MODES; i++) ml[i] = qwl_mock_modes[i].label;
+	for (i = 0; i < QWL_MODES; i++) ml[i] = qwl_modes[i].label;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	UI_Dropdown(metric_box, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);
 	UI_Dropdown(mode_box, HIT_POMODE, ml, QWL_MODES, prof_mode, prof_drop == PDROP_OV_MODE);

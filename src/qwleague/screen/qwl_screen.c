@@ -8,7 +8,7 @@ Drawn on a virtual canvas 720 units tall (width follows the aspect ratio) on
 the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 */
 
-#include "qwl_menu.h"
+#include "qwl_match.h"
 #include "vid.h"
 
 const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE" };
@@ -78,9 +78,9 @@ float PageClock(void) { return PageTime() - PG_IN_AT; }
 static void Preload_Startup(void)
 {
 	static qbool done;
-	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono", "tourn/hero", "tourn/head",
+	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono",
 	                             "banner/cloth", "banner/trim", "banner/folds", "banner/sheen", "banner/shadow", "banner/bar", "banner/pat0", "banner/pat1", "banner/pat2", "banner/pat3",
-	                             "hero-glow", "hero-grid", "hero-shards", "hero-streaks", "flank-plate", "flank-plate-r", "flank-hex", "flank-hex-r", "ring-arc", "relic-beam", "trophy-chamber", "relic-shaft", "trophy-dais-rim" };
+	                             "flank-plate", "flank-plate-r", "ring-arc", "relic-beam", "trophy-chamber", "relic-shaft", "trophy-dais-rim" };
 	int i;
 	if (done || !QWL_API_SignedIn()) return;
 	done = true;
@@ -104,8 +104,6 @@ void Menu_QWLeague_Enter(void)
 {
 	TryLoadFont();
 }
-
-TRANSIENT static float quiet = 0;   // dimming over the page ground, eased
 
 static void Draw_Page(qwl_tab_t t, float dt)
 {
@@ -171,6 +169,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_scroll 400",                    "qwl_match_team_docked" },
 	{ "qwl_tab settings",                  "qwl_settings" },
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
+	{ "qwl_settings_tab 7",                "qwl_settings_vfxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
 	{ "qwl_fxlab 0; qwl_hexframe 1; qwl_profile \"\" 0", "qwl_profile_hexframe" },
@@ -232,24 +231,42 @@ static void Hover_Tick(void)
 	UI_Sound(QWL_SND_HOVER);
 }
 
-// Every client frame (the screen up or not): the queue's flow — its heartbeat
-// can't wait for the screen, and a match found brings the screen up for its
-// ready check, wherever you are.
+// Every client frame (the screen up or not): the match's state, and what it
+// asks of the screen — up for a map's result, over everything for a match
+// found (a replay stopped, what follows a map closed: the ready check can't
+// wait), or gone for the game. What follows a map goes with the screen.
 void Menu_QWLeague_Frame(void)
 {
-	if (!QWL_API_SignedIn()) return;
-	if (Queue_Think() && !(key_dest == key_menu && m_state == m_qwleague)) M_EnterMenu(m_qwleague);
+	qbool up = key_dest == key_menu && m_state == m_qwleague;
+	switch (Match_Think()) {
+		case MATCH_WANT_FOUND:
+			if (QWL_Clip_Active()) QWL_Clip_Cancel();
+			After_Close();
+			if (!up) M_EnterMenu(m_qwleague);
+			break;
+		case MATCH_WANT_SCREEN:
+			if (!up) M_EnterMenu(m_qwleague);
+			break;
+		case MATCH_WANT_GAME:
+			if (up) M_LeaveMenus();
+			break;
+		default:
+			if (m_state != m_qwleague) After_Close();   // (the console over it is fine)
+			break;
+	}
 }
 
-void Menu_QWLeague_Draw(void)
+// What takes the whole screen, nothing else drawn: the splash still all there
+// is; over a replay its controls (and the pointer while they show); after a
+// map its scoreboard and what follows; the way into a game. True: it drew
+// the frame.
+static qbool Draw_WholeScreen(float splash, float dt)
 {
-	float dt;
-
-	UI_BeginFrame();
-	dt = (float)(last_frame ? min(0.1, curtime - last_frame) : 0.016);
-	last_frame = curtime;
-
-	// over a replay the screen is only its controls (and the pointer while they show)
+	float it;
+	if (splash >= 1) {
+		Splash_Draw(1);
+		return true;
+	}
 	if (QWL_Clip_Active()) {
 		Draw_Replay(dt);
 		UI_SetGammaComp(0, 1);
@@ -257,21 +274,37 @@ void Menu_QWLeague_Draw(void)
 			float cx = scr_pointer_state.x / (float)vid.width * CW, cy = scr_pointer_state.y / (float)vid.height * CH;
 			UI_Pic(Rect(cx - 22 * 0.06f, cy - 22 * 0.04f, 22, 22), "ui-cursor", rp_vis);
 		}
+		return true;
+	}
+	if (After_Draw()) return true;
+	if (Match_Intro(&it)) {
+		Intro_Draw(it);
+		return true;
+	}
+	return false;
+}
+
+void Menu_QWLeague_Draw(void)
+{
+	float dt, splash;
+	qbool splash_going;
+
+	UI_BeginFrame();
+	dt = (float)(last_frame ? min(0.1, curtime - last_frame) : 0.016);
+	last_frame = curtime;
+
+	// the start's splash: all there is till it goes, then over the screen as it
+	// goes (the page arriving under it)
+	splash = Splash_Cover(&splash_going);
+	if (splash_going) page_t0 = UI_Now();
+	if (Draw_WholeScreen(splash, dt)) {
+		if (QWL_API_SignedIn()) Preload_Startup();   // (the splash's wait: the heavy art decoding meanwhile)
 		UI_EndFrame();
 		UI_FinishFrame();
 		return;
 	}
 
-	{   // into the game: only the way in, over it (the screen's left at its end)
-		float it;
-		if (Play_GameIntro(&it)) {
-			Lobby_DrawIntro(it);
-			UI_EndFrame();
-			UI_FinishFrame();
-			return;
-		}
-	}
-
+	Ground_Update(tab, Page(tab)->ground ? Page(tab)->ground() : 0, Page(tab)->stage ? Page(tab)->stage() : 0);
 	Draw_Backdrop();
 
 	if (!QWL_API_SignedIn()) {
@@ -279,9 +312,6 @@ void Menu_QWLeague_Draw(void)
 	}
 	else {
 		float pt = PageTime();
-		// the older list pages want a quieter ground; it cross-fades with them
-		quiet = UI_Ease(quiet, 0.0f, dt, 10.0f);
-		if (quiet > 0.01f) Fill(0, BAR_H, CW, CH - BAR_H, QWL_RGB(QWL_HEX_BG, (int)(170 * quiet)));
 		{
 			float e = EaseOutCubic(Clamp01(pt / PG_IN));
 			if (e > 0.003f) {
@@ -301,11 +331,16 @@ void Menu_QWLeague_Draw(void)
 		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints();
 		Draw_QueueBox();
-		Draw_ReadyModal();
+		if (Page(tab)->overlay) Page(tab)->overlay(dt);
+		Ready_Draw();
 		Notify_Draw(dt);
+		Friends_Draw(dt);
 		Draw_ClipModal();
 		if (qwl_fxlab.integer) Draw_FxLab();
 	}
+
+	if (splash > 0) Splash_Draw(splash);
+	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
 
 	// our own pointer, last and in real pixels (the engine's is hidden while
 	// this screen is up: cl_screen.c SCR_DrawCursor)
@@ -340,6 +375,7 @@ static void Activate(int id)
 	}
 	if (Clips_Click(id)) return;
 	if (Notify_Click(id)) return;
+	if (Friends_Click(id)) return;
 	if (id >= HIT_TAB0 && id <= HIT_TAB_LAST) {
 		qwl_tab_t t = (qwl_tab_t)(id - HIT_TAB0);
 		if (Page(t)->nav && Page(t)->nav()) return;   // the page decides (back to its start, your own profile)
@@ -356,8 +392,9 @@ static void Activate(int id)
 	}
 	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
-	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Play_QueueAct();
-	else if (id == HIT_READY_BACK) { /* the ready modal's backdrop: nothing under it */ }
+	else if (id == HIT_FRIENDS)    Friends_Toggle();
+	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
+	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
@@ -371,15 +408,18 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 {
 	const qwl_page_t *pg = Page(tab);
 	qbool console_key = key == '`' || key == '~';
+	if (!console_key && Splash_Up()) return;   // the splash: nothing under it yet
 	// a replay's controls, then the replay hand-off, own the keyboard
 	if (QWL_Clip_Active() && !console_key) {
 		if (key != K_MOUSE1 && key != K_MOUSE2) Replay_Key(key);
 		return;
 	}
 	if (Clips_ModalKey(key)) return;
-	if (!console_key && Play_GameIntroKey(key)) return;   // the way into the game: a key skips it
-	if (!console_key && ReadyModal_Key(key)) return;
+	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it)
+	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
+	if (!console_key && Ready_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
+	if (QWL_API_SignedIn() && Friends_Key(key, unichar)) return;
 	// the page first (its back, its arrows, the settings editor)
 	if (!console_key && QWL_API_SignedIn() && pg->key && pg->key(key, unichar)) return;
 	// a place stepped into (its tabs hold the top bar): ESC is its way back
@@ -464,6 +504,9 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
 	else if (Notify_Command(name)) return;
+	else if (Friends_Command(name)) return;
+	else if (Match_Command(name)) return;
+	else if (Splash_Command(name)) return;
 	else if (!strcmp(name, "qwl_scroll")) {
 		// dev: jump (no easing) so a screenshot catches the page scrolled
 		qwl_scroll_t *s = Page(tab)->scroll;
@@ -485,6 +528,8 @@ static void Persist_All(qwl_persist_t *p)
 	PERSIST(p, qwl_ui.now);   // every entrance clock is on it
 	PERSIST(p, font_tried);
 	Signin_Persist(p);
+	Splash_Persist(p);
+	Match_Persist(p);
 	for (i = 0; i < TAB_COUNT; i++) if (Page(i)->persist) Page(i)->persist(p);
 }
 

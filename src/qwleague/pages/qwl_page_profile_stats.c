@@ -8,7 +8,7 @@ static int    stat_mode;       // 0 overall, else 1 + qwl_profile_mode_ids index
 TRANSIENT static double stat_t0 = -10;   // the mode picked last: its figures come in anew from here
 
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
-static const char *StatModeLabel(int i) { return i == 0 ? "OVERALL" : UI_Upper(qwl_mock_modes[i - 1].label); }
+static const char *StatModeLabel(int i) { return i == 0 ? "OVERALL" : UI_Upper(qwl_modes[i - 1].label); }
 
 static void Stat_Mode(int m, const qwl_profile_t *P)
 {
@@ -38,7 +38,7 @@ static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, co
 	qwl_text_t v = THead(vpx, c), l = TLabel(WP(9.5f), COL_FG_2);
 	float top;
 	l.track = 0.25f;
-	UI_Card(r, COL_ROW);
+	UI_Box(r, COL_ROW);
 	top = r.y + (r.h - (UI_CapHeight(v) + WP(14) + 1 + WP(12) + UI_CapHeight(l))) / 2;
 	UI_TextBox(Rect(r.x, top, r.w, 0), v, HA_CENTER, VA_TOP, value);
 	UI_Fill(Rect(r.x + WP(18), top + UI_CapHeight(v) + WP(14), r.w - WP(36), 1), COL_RULE);
@@ -75,7 +75,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 	if (!C.matches) {
 		qwl_rect_t r = Rect(x0, y, w, WP(150));
 		e = StatIn(1, 0, 0.6f); old = PushAlpha(e);
-		UI_Card(r, COL_ROW);
+		UI_Box(r, COL_ROW);
 		UI_TextBox(Rect(r.x, r.y + WP(52), r.w, 0), TLabel(WP(13), COL_FG_2), HA_CENTER, VA_TOP, va("NO %s MATCHES YET", StatModeLabel(stat_mode)));
 		UI_TextBox(Rect(r.x, r.y + WP(80), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP,
 		           va("Stats appear here once %s plays ranked games.", P->username));
@@ -94,7 +94,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 		e = StatIn(1, 0, 0.7f); old = PushAlpha(e);
 		by = Draw_StatHead(x0, y, c1, "WIN RATE", NULL);
 		g = Rect(x0, by + WP(12) * (1 - e), c1, rowh);
-		UI_Card(g, COL_ROW);
+		UI_Box(g, COL_ROW);
 		cx = g.x + g.w / 2; cy = g.y + WP(20) + rad / 0.40f * 0.5f;
 		sweep = (wr >= 0 ? wr / 100.0f : 0) * EaseOutQuint(StatIn(2, 0, 1.1f));
 		UI_PicTint(RCentered(Rect(cx, cy, 0, 0), rad * 3.2f, rad * 3.2f), "glow-white", COL_ACCENT, 0.12f);
@@ -157,7 +157,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			qwl_text_t v = THead(WP(32), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
 			float top;
 			l.track = 0.25f;
-			UI_Card(t, COL_ROW);
+			UI_Box(t, COL_ROW);
 			{   // its emblem: the icon in a hexagon of the award's colour, a light behind it
 				float hs = WP(84), hx = t.x + (t.w - hs) / 2;
 				float hy = t.y + (t.h - (hs + WP(18) + UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2;   // the whole of it centred
@@ -195,7 +195,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			{   // the item lit from below in its colour on a darker stage, a bar of the colour, the figures under it
 				color_t gc = QWL_RGB(glow[i], 255);
 				qwl_rect_t stage = Rect(t.x, t.y, t.w, WP(92));
-				UI_Card(t, COL_ROW);
+				UI_Box(t, COL_ROW);
 				UI_Card(stage, COL_BAND);
 				UI_Fill(Rect(stage.x, stage.y + stage.h - 2 * QWL_RADIUS_SOFT, stage.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
 				UI_PicTint(Rect(stage.x, stage.y + stage.h * 0.25f, stage.w, stage.h * 0.75f), "vwash", gc, 0.28f);
@@ -219,7 +219,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			qwl_rect_t p = Rect(wx, by + i * (th + WP(10)), c3, th), wb = Rect(p.x, p.y, WP(96), p.h);
 			float ei = StatIn(8 + i, 0.05f, 0.5f), o2 = PushAlpha(ei), cw = (p.w - wb.w - WP(8)) / 4;
 			int j;
-			UI_Card(p, COL_ROW);
+			UI_Box(p, COL_ROW);
 			UI_Card(wb, COL_BAND);
 			UI_Fill(Rect(wb.x + wb.w - 2 * QWL_RADIUS_SOFT, wb.y, 2 * QWL_RADIUS_SOFT, wb.h), COL_BAND);   // square where it meets the figures
 			UI_Pic(Rect(wb.x + wb.w / 2 - WP(30) * aspect[i] / 2, wb.y + wb.h / 2 - WP(20), WP(30) * aspect[i], WP(30)), va("items/%s", wk[i]), 1.0f);
@@ -269,7 +269,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			l.track = 0.2f;
 			if (i < n) {   // combat
 				qwl_rect_t r = Rect(a.x, ry, a.w, ST_ROW);
-				UI_Card(r, COL_ROW);
+				UI_Box(r, COL_ROW);
 				UI_TextBox(Rect(r.x + WP(16), r.y, r.w, r.h), l, HA_LEFT, VA_MIDDLE, rows[i].l);
 				UI_TextBox(Rect(r.x, r.y, r.w - WP(16), r.h), v, HA_RIGHT, VA_MIDDLE, rows[i].v);
 			}
@@ -278,7 +278,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 				int acc = C.weapons[i].accuracy;
 				float o3 = PushAlpha(acc < 0 && !C.weapons[i].kills ? 0.4f : 1.0f), bx = r.x + WP(64), bw = r.w - WP(64) - WP(150);
 				float fill = acc > 0 ? acc / 100.0f * EaseOutQuint(StatIn(11 + i, 0.04f, 0.9f)) : 0;
-				UI_Card(r, COL_ROW);
+				UI_Box(r, COL_ROW);
 				UI_TextBox(Rect(r.x + WP(16), r.y, r.w, r.h), l, HA_LEFT, VA_MIDDLE, UI_Upper(qwl_weapon_ids[i]));
 				UI_NineSliceTint(Rect(bx, r.y + r.h / 2 - WP(3), bw, WP(6)), WP(3), "rr-white", COL_BAND, 1.0f);
 				if (fill > 0) UI_NineSliceTint(Rect(bx, r.y + r.h / 2 - WP(3), max(WP(6), bw * fill), WP(6)), WP(3), "rr-white", COL_ACCENT, 1.0f);
@@ -292,7 +292,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 				int mwr = C.maps[i].winrate;
 				color_t c = mwr >= 50 ? COL_WIN : COL_LOSS;
 				float bx = r.x + WP(124), bw = r.w - WP(124) - WP(170), grow = EaseOutQuint(StatIn(11 + i, 0.03f, 0.9f));
-				UI_Card(r, COL_ROW);
+				UI_Box(r, COL_ROW);
 				UI_TextFit(r.x + WP(16), r.y + (r.h - UI_CapHeight(l)) / 2, l, WP(104), UI_Upper(C.maps[i].map));
 				UI_NineSliceTint(Rect(bx, r.y + r.h / 2 - WP(3), bw, WP(6)), WP(3), "rr-white", COL_BAND, 1.0f);
 				UI_NineSliceTint(Rect(bx, r.y + r.h / 2 - WP(3), max(WP(6), bw * max(2, mwr) / 100.0f * grow), WP(6)), WP(3), "rr-white", c, 1.0f);
@@ -314,7 +314,7 @@ void ProfStats_Dropdowns(float x0, float y0)
 	float e, old;
 	int i;
 	sl[0] = "OVERALL";
-	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = qwl_mock_modes[i].label;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = qwl_modes[i].label;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	UI_Dropdown(Rect(x0, y0, WP(280), WP(42)), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
 	PopAlpha(old);

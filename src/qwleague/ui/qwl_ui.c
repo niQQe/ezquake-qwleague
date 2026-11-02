@@ -54,7 +54,7 @@ static int          region_count;
 
 double UI_Now(void)
 {
-	return qwl_ui.now;
+	return qwl_ui.now + 1;   // (from 1: a stamp of it is never 0, the "none" every clock here takes 0 for)
 }
 
 #define UI_SHOT_MOMENT 12.5   // the moment screenshots show what loops
@@ -248,13 +248,6 @@ qwl_rect_t RCutTop(qwl_rect_t *r, float h, float gap)
 {
 	qwl_rect_t out = Rect(r->x, r->y, r->w, h);
 	r->y += h + gap; r->h -= h + gap;
-	return out;
-}
-
-qwl_rect_t RCutBottom(qwl_rect_t *r, float h, float gap)
-{
-	qwl_rect_t out = Rect(r->x, r->y + r->h - h, r->w, h);
-	r->h -= h + gap;
 	return out;
 }
 

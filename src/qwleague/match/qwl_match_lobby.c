@@ -1,6 +1,6 @@
 /*
-QWLeague screen — the lobby, after the ready modal (Overwatch's map vote, the
-web's ballot): on the polygons' ground the modal laid, VOTE FOR MAPS and the
+QWLeague match — 2. the lobby, after the ready modal (Overwatch's map vote, the
+web's ballot): on the ground's greys the modal laid, VOTE FOR YOUR MAPS and the
 seconds left, its bars either side shrinking as they run; every map in the
 mode's season pool (/api/season/maps) as a card — its shot, its name, its
 chance of being played, a pick and a ban; your side down the left, theirs
@@ -10,29 +10,17 @@ The vote is the web's (backend config.py, frontend mapVote.ts): each player
 picks and bans a few maps (2 + 2, fewer on a small pool), each on a distinct
 map; a map weighs the mode's multiplier to the power of its picks less its
 bans, and the best of 3's maps are drawn by weight without replacement — the
-chance on a card is that draw's, worked out exactly. The time out, the three
-are drawn: they're numbered, the rest sink, and the title says them. What
-arrives does so in turn: the title, the sides, the maps one by one. (Mock:
-the others vote as the time runs.)
+chance on a card is that draw's, worked out exactly. What arrives does so in
+turn under VOTE FOR YOUR MAPS (a phase's band, Overwatch's), dimmed till it goes:
+the title, the sides, the maps one by one. The last seconds tick, their figures
+flashing. The time out, VOTE CLOSED (the band in red) and, as it goes, the
+maps drawn revealed (qwl_match_reveal.c), then ENTERING GAME. (Mock: the
+others vote as the time runs.)
 */
 
-#include "qwl_menu.h"
+#include "qwl_match_internal.h"
 
-#define LB_HEX_US     0x4aa8ff   // your side...
-#define LB_HEX_THEM   0xff5a4a   // ...theirs; a glare of each at its edge of the screen, this wide, this strong
-#define LB_GLARE_W    130
-#define LB_GLARE_A    0.05f
-#define LB_EDGE_REACH 95         // ...and off it a light reaching in this far at most...
-#define LB_EDGE_A     0.018f     // ...each slice of it this strong (they add up)...
-#define LB_EDGE_SLICE 48         // ...each this tall...
-#define LB_EDGE_STEP  8          // ...one every this far down; over it beams, spread down it...
-#define LB_EDGE_BEAMS 14
-#define LB_EDGE_BEAM_H 210       // ...each about this tall...
-#define LB_EDGE_BEAM_REACH 105   // ...reaching in this far at most...
-#define LB_EDGE_BEAM_A 0.1f      // ...this strong at most...
-#define LB_EDGE_DRIFT 70         // ...drifting up and down this far
-#define LB_HEX_CARD   0x15161d   // a map's card: inside its frame...
-#define LB_HEX_BEZEL  0x3a3f52   // ...its frame's band...
+#define LB_HEX_BEZEL  0x3a3f52   // a map's card: its frame's band (picked, white; drawn, green)...
 #define LB_HEX_BEZEL_HOT 0x5c6380 // ...lighter under the pointer...
 #define LB_HEX_BANNED 0x7a2a32   // ...yours banned
 #define LB_FRAME_CELL 16         // the frame (qwl_assets.py's lobby_frame): a corner's cell...
@@ -45,65 +33,28 @@ the others vote as the time runs.)
 #define LB_CHANCE_POP  0.14f     // ...as it moves it pops this long...
 #define LB_CHANCE_GROW 0.3f      // ...growing this much at most
 #define LB_MAPS       QWL_POOL_MAPS
-#define LB_DRAWN      3          // the best of 3's maps
-#define LB_VOTE_WINDOW 45.0f     // (live) the vote's window (config.py's MAP_VOTE_TIMEOUT_SEC)
-#define LB_JOIN_CONNECT_AT 1.0f  // (live) the server joined this long into ENTERING GAME
-#define LB_DRAW_LEAD  0.9f       // the draw revealed (Lb_Reveal, the web's numbers): a lead-in...
-#define LB_DRAW_LAPS  3          // ...the highlight round the maps left this often before it lands...
-#define LB_DRAW_STEP  0.07f      // ...a step this long at first, LB_DRAW_EASE longer by the end...
-#define LB_DRAW_EASE  0.42f
-#define LB_DRAW_HOLD  1.0f       // ...holding on each landed...
-#define LB_DRAW_SETTLE 0.8f      // ...settling...
-#define LB_DRAW_FADE  0.52f      // ...the rest fading out, each this long, one after another...
-#define LB_DRAW_STAGGER 0.09f
-#define LB_DRAW_GATHER 0.56f     // ...the drawn gathering...
-#define LB_DRAW_HANDOVER 0.9f    // ...a while, then the modal (the ready check's timing: Draw_LbJoin)
-#define LB_JOIN_DIM   1.0f       // the modal: all under it going to black over...
-#define LB_JOIN_DIM_T 0.45f
-#define LB_JOIN_GROW_T 0.16f     // ...the band growing from its middle over this...
-#define LB_JOIN_IN_AT 0.20f      // ...ENTERING GAME coming in from this, over...
-#define LB_JOIN_IN_T  0.13f
-#define LB_JOIN_SLIDE 23         // ...from this far left
-#define LB_JOIN_BAND_H 240
-#define LB_JOIN_STRIP_H 84
-#define LB_INTRO_MAP_AT 0.3f     // the way into the game (Lobby_DrawIntro): ENTERING GAME going, then the map cut in...
-#define LB_INTRO_PUSH 0.06f      // ...drawing in this much over it all...
-#define LB_INTRO_SHADE 0.25f     // ...a shade on it till the sides come...
-#define LB_HEX_JET    0xffcf80   // ...gold...
-#define LB_I_JET_T    0.32f      // ...the blast going up, its jet off the screen in this...
-#define LB_I_SPARKS   40         // ...sparks flung up with it...
-#define LB_I_VS       0.11f      // ...VS born of the blast this long after the map, over...
-#define LB_I_VS_T     0.3f
-#define LB_I_VS_COOL  0.3f       // ...white-hot, cooling to its colours from here, over...
-#define LB_I_VS_COOL_T 0.45f
-#define LB_I_VS_IN    0.95f      // ...drawing in from here, over...
-#define LB_I_VS_IN_T  0.4f
-#define LB_I_SIDES    1.12f      // ...the sides coming in half way through it, over...
-#define LB_I_SIDES_T  0.35f
-#define LB_INTRO_SIDE_W 0.31f    // a side: this much of the screen's width...
-#define LB_INTRO_SIDE_GAP 0.075f // ...this far either side of the middle (VS's room)...
-#define LB_INTRO_SLIDE 40        // ...sliding in from this far out
-#define LB_INTRO_ROW  0.078f     // a row this much of the screen's height (2 or fewer a side: _BIG)...
-#define LB_INTRO_ROW_BIG 0.1f
-#define LB_INTRO_ROW_GAP 4
-#define LB_INTRO_BAR  0.035f     // ...its colour's edge this much of its width
-#define LB_HEX_INTRO_TILE 0x15161d
-#define LB_HEX_JOIN_BAND 0x20222c   // the band (the ready check's)...
-#define LB_HEX_JOIN_STRIP 0x16171e  // ...the strip under it
-#define LB_WAIT_DIM   110        // a map waiting in the draw: the ground laid over it this much
-#define LB_PLAYERS    16
-#define LB_CARD_W     640        // the maps stacked, one a row, down the middle: this wide...
-#define LB_CARD_H     110        // ...this tall at most (less, should they not all fit)
+#define LB_JOIN_CONNECT_AT 1.0f  // (live) the server joined this long into ENTERING GAME (Lobby_JoinAt)
+#define LB_CLOCK_LAST 5          // the vote's last seconds: each ticks (QWL_SND_CLOCK), its figures flashing white...
+#define LB_HIT_AT     0.25f    // the hit under it: this long after its band lands...
+#define LB_VOICE_AT   0.9f     // ...the announcer saying VOTE FOR YOUR MAPS once the words have slid in (PB_TEXT_AT + PB_TEXT_T)
+#define LB_BAND_SECS  3.1f     // ...its band up this long: the announcer done (~2.4 s in) before what it says fades
+#define LB_CLOCK_T    0.35f      // ...back to the accent over this
+#define LB_REVEAL_AT  (PHASE_SECS - 0.3f)   // the draw: VOTE CLOSED, the maps drawn revealed under it as it goes
+#define LB_WAIT_DIM   110        // a map once the vote's closed: the ground laid over it this much
+#define LB_ONE_COL    4          // the maps a row each, stacked between the sides: in one column up to this many, else two (the first the longer)...
+#define LB_GRID_W     1080       // ...in this much of the width at most, kept this far off the sides' names...
+#define LB_GRID_CLEAR 48
+#define LB_COL_W      400        // ...a column at most this wide...
+#define LB_COL_GAP    16
+#define LB_CARD_H     76         // ...a row this tall at most (less, should they not all fit)
 #define LB_GAP        8
-#define LB_HEAD_H     6          // the title, from the bar down: the maps kept clear of it (as far from the foot, the ballot there)...
-#define LB_BALLOT_Y   40         // ...the ballot (what's left of yours) this far up from the screen's foot
-#define LB_SIDE_W     420        // a side's column (portrait and name), from the screen's edge
-#define LB_SIDE_X     150        // a side this far in from the screen's edge
+#define LB_HEAD_H     150        // the title and its frame above the maps, the ballot and its below: this much room kept for each (from the bar, from the foot)
+#define LB_SIDE_X     110        // a side this far in from the screen's edge
 #define LB_FACE_LINE  0.025f     // a portrait's frame, in the side's colour: this thin (of the slot)...
 #define LB_FACE_GAP   0.05f      // ...this far off the portrait
 #define LB_SIDE_ELO   0.62f      // a player's elo under their name, this much its size
 #define LB_SIDE_ROW_GAP 20       // a player down a side: their portrait (lb_side_face: the fewer a side, the larger), this under it
-#define LB_BAR_W      420        // the title's bars (fuses), each, at the start...
+#define LB_BAR_W      160        // the title's bars (fuses), each, at the start...
 #define LB_FUSE_H     9          // ...this thick...
 #define LB_FUSE_BURNT 0.82f      // ...what's burnt of them toned this far toward the ground...
 #define LB_FUSE_HEAT  44         // ...hotter this far up to where they burn, cooling this far behind it...
@@ -115,9 +66,21 @@ the others vote as the time runs.)
 #define LB_FUSE_EMBERS 6         // ...embers drifting up...
 #define LB_FUSE_BURST 0.85f      // ...flaring up once every this long
 #define LB_IN_T       0.35f      // what arrives takes this
+#define LB_HEX_FRAME  0x2d4f86   // the title's frame (Draw_LbFrame, measured off Overwatch's): a thin line this colour...
+#define LB_HDR_LINE   2          // ...this thick...
+#define LB_HDR_UP     17         // ...over the fuses this far above their middle...
+#define LB_HDR_DOWN   41         // ...out at the screen's edges this far below it, stepping between at 45 degrees...
+#define LB_HDR_PAST   14         // ...just past the fuses' outer ends; running in to this far short of their inner ends...
+#define LB_HDR_SHORT  10
+#define LB_HDR_R      10         // ...its corners this round; its edge-most run this far off the maps (above them, the title's; below, the ballot's mirrored)
+#define LB_HDR_CLEAR  64
+#define LB_HDR_TAB_W  94         // a lighter tab on it at the screen's edge, this long...
+#define LB_HDR_TAB_H  9          // ...this thick, its inner end cut at 45 degrees...
+#define LB_HDR_TAB_A  0.55f      // ...this strong
+#define LB_GROUND_LIGHT 0.32f    // the ground lit (Overwatch's lobby is lit blue, not black): a deep cyan light this strong
+#define LB_BTN        30         // a pick / ban button: this tall...
 #define LB_HEX_BTN    0xdcdde3   // ...white (whiter under the pointer)...
 #define LB_HEX_BTN_OFF 0x6c6f7b  // ...grey when you've none left
-#define LB_BTN        30         // a pick / ban button
 
 // A pool to fall back on, offline (the backend's MODE_MAPS seeds).
 static const struct { const char *mode; int n; const char *maps[7]; } lb_seed[] = {
@@ -127,32 +90,29 @@ static const struct { const char *mode; int n; const char *maps[7]; } lb_seed[] 
 	{ "4on4",  7, { "dm3", "dm2", "e1m2", "schloss", "phantombase", "qube", "steam" } },
 	{ "4on4x", 2, { "ztndm3", "povdmm4b" } },
 };
-static const char *const lb_names[] = { "bps", "Milton", "ParadokS", "Peppe", "reppie", "LocKtar", "Blaze", "Xantom",
-                                        "Gnosis", "Trick", "Rikoll", "Sniffen", "Dirtbox", "Ake", "Nigve" };   // the others (mock)
-#define LB_NAMES ((int)(sizeof(lb_names) / sizeof(lb_names[0])))
 
-// The lobby's vote: the pool, who picked and banned what. Set up as it opens.
-TRANSIENT static struct {
+// The lobby's vote: the pool, who picked and banned what. Set up as it opens,
+// for its match (Match_Id: the next one opens fresh); it survives a reload.
+static struct {
 	qbool open;
+	int  for_id;                      // its match
 	int  n;                           // maps in the pool
-	char maps[LB_MAPS][24];
-	signed char vote[LB_PLAYERS][LB_MAPS];   // (mock) a player's on a map: +1 a pick, -1 a ban, 0 none (you first, your side, theirs)
+	char maps[LB_MAPS][QWL_MAP_NAME];
+	signed char vote[MATCH_PLAYERS][LB_MAPS];   // (mock) a player's on a map: +1 a pick, -1 a ban, 0 none (you first, your side, theirs)
 	int  picks[LB_MAPS], bans[LB_MAPS];      // a map's picks and bans, everyone's...
 	signed char mine[LB_MAPS];               // ...and yours (+1 a pick, -1 a ban)
 	int  budget_picks, budget_bans;          // what you may cast (live: the server's)
-	struct { char name[40], avatar[64], cover[48]; int elo; qbool me; } who[LB_PLAYERS];   // the players: you first, your side, then theirs
-	int  n_who, n_us;
-	int  drawn[LB_DRAWN], n_drawn;    // the maps drawn, once the time's out (n_drawn 0 before)
-	double drawn_at;                  // (live) when they came in: the reveal runs from here (0: not yet)
-	float  window;                    // the vote's seconds in all
-	qbool  joined;                    // (live) the server's been joined
+	int  drawn[QWL_MM_SERIES], n_drawn;    // the maps drawn, once the time's out (n_drawn 0 before)
+	float  weight[LB_MAPS];           // (live) each map's weight in the draw, the server's
 	float  chance[LB_MAPS];           // the maps' chances as last worked out (Lb_Chances)...
 	unsigned chance_key;              // ...for these votes...
 	int    chance_n;                  // ...on a pool this big
 	unsigned seed;                    // this lobby's shuffle
 	int  pct_was[LB_MAPS];            // a map's chance as last shown (%, + 1: 0 not yet)...
 	double pct_at[LB_MAPS];           // ...when it last moved
-	int  rv_step, rv_landed;          // the draw's reveal as last drawn: its step, how many landed (a tick, a lock each new one)
+	float heard_t, heard_rt;          // the lobby's clock and the draw's as last heard (their sounds: MatchFx_Cue)...
+	int   clock_was;                  // ...the seconds left as last shown (each of the last ticks)...
+	double clock_at;                  // ...when the last ticked (its figures flashing)
 } lb;
 
 static unsigned Lb_Hash(unsigned n)
@@ -169,10 +129,7 @@ static float Lb_Rand(unsigned n)   // 0..1
 // The mode's solo mode (a premade team's: "2on2at" plays 2on2's pool, weighs as it).
 static void Lb_SoloMode(char *out, size_t size)
 {
-	const char *id = qwl_mock_modes[Play_FoundMode()].id;
-	size_t n = strlen(id);
-	strlcpy(out, id, size);
-	if (n > 2 && !strcmp(id + n - 2, "at")) out[n - 2] = '\0';
+	Match_PoolOf(Match_FoundMode(), out, size);
 }
 
 // Its pool: this season's, else the seed's.
@@ -195,14 +152,17 @@ static void Lobby_Pool(void)
 	}
 }
 
-// What a player may cast (config.py's _map_vote_budget / picks / bans): 2 + 2,
-// capped at a map short of the pool (a ballot on every map says nothing).
-static int Lb_MockPicks(void) { int b = min(4, max(1, lb.n - 1)); return min(2, b - b / 2); }
-static int Lb_MockBans(void)  { int b = min(4, max(1, lb.n - 1)); return min(2, b - Lb_MockPicks()); }
-static int Lb_Picks(void) { return lb.budget_picks; }
-static int Lb_Bans(void)  { return lb.budget_bans; }
+// What a player may cast, the mock's (config.py's _map_vote_budget / picks /
+// bans): 2 + 2, capped at a map short of the pool (a ballot on every map says
+// nothing).
+static void Lb_MockBudget(int *picks, int *bans)
+{
+	int b = min(4, max(1, lb.n - 1));
+	*picks = min(2, b - b / 2);
+	*bans = min(2, b - *picks);
+}
 
-static float Lb_Multiplier(void)   // config.py's MAP_VOTE_MULTIPLIER
+static float Lb_MockMultiplier(void)   // (mock) config.py's MAP_VOTE_MULTIPLIER (the server's own weights it sends)
 {
 	char mode[16];
 	Lb_SoloMode(mode, sizeof(mode));
@@ -227,15 +187,24 @@ static void Lobby_Open(void)
 {
 	memset(&lb, 0, sizeof(lb));
 	lb.open = true;
+	lb.for_id = Match_Id();
 	lb.seed = Lb_Hash((unsigned)(curtime * 1000));
+	lb.heard_t = lb.heard_rt = MATCH_CUE_NONE;
 	Lobby_Pool();
+}
+
+// Open for the match shown (a new match: fresh).
+static void Lobby_Ensure(void)
+{
+	if (!lb.open || lb.for_id != Match_Id()) Lobby_Open();
 }
 
 // The others vote as the time runs (mock): each at its own moments, its picks
 // then its bans, on distinct maps.
 static void Lobby_MockVotes(int total, float vt)
 {
-	int p, k, picks = Lb_MockPicks(), bans = Lb_MockBans();
+	int p, k, picks, bans;
+	Lb_MockBudget(&picks, &bans);
 	for (p = 1; p < total; p++) {
 		for (k = 0; k < picks + bans; k++) {
 			float at = 1.0f + Lb_Rand(p * 131 + k * 17) * (LOBBY_VOTE_SECS - 4);
@@ -250,8 +219,9 @@ static void Lobby_MockVotes(int total, float vt)
 // A map's weight: the multiplier to the power of its picks less its bans.
 static void Lb_Weights(float *w)
 {
+	qbool live = Match_Session() != NULL;
 	int m;
-	for (m = 0; m < lb.n; m++) w[m] = (float)pow(Lb_Multiplier(), lb.picks[m] - lb.bans[m]);
+	for (m = 0; m < lb.n; m++) w[m] = live && lb.weight[m] > 0 ? lb.weight[m] : (float)pow(Lb_MockMultiplier(), lb.picks[m] - lb.bans[m]);
 }
 
 // P(map t isn't drawn in the next `left` draws from what's not skipped, of
@@ -276,30 +246,31 @@ static void Lb_Chances(float *chance)
 {
 	float w[LB_MAPS], sum = 0;
 	qbool skip[LB_MAPS] = { false };
-	int m;
-	unsigned key = 2166136261u ^ (unsigned)lb.n;
+	int m, draws = Match_SeriesMaps();
+	unsigned key = (2166136261u ^ (unsigned)lb.n) * 16777619u ^ (unsigned)draws;
 	for (m = 0; m < lb.n; m++) key = (key ^ (unsigned)(lb.picks[m] * 31 + lb.bans[m])) * 16777619u;
-	key ^= (unsigned)(Lb_Multiplier() * 1000);
+	key ^= (unsigned)(Lb_MockMultiplier() * 1000);
+	for (m = 0; m < lb.n; m++) key = (key ^ (unsigned)(lb.weight[m] * 1000)) * 16777619u;
 	if (lb.chance_key == key && lb.chance_n == lb.n) {
 		memcpy(chance, lb.chance, sizeof(lb.chance[0]) * lb.n);
 		return;
 	}
 	Lb_Weights(w);
 	for (m = 0; m < lb.n; m++) sum += w[m];
-	for (m = 0; m < lb.n; m++) chance[m] = lb.n <= LB_DRAWN ? 1.0f : 1 - Lb_Miss(w, skip, m, LB_DRAWN, sum);
+	for (m = 0; m < lb.n; m++) chance[m] = lb.n <= draws ? 1.0f : 1 - Lb_Miss(w, skip, m, draws, sum);
 	memcpy(lb.chance, chance, sizeof(lb.chance[0]) * lb.n);
 	lb.chance_key = key;
 	lb.chance_n = lb.n;
 }
 
-// The time out: the best of 3's maps, drawn by weight without replacement.
-static void Lobby_Draw3(void)
+// The time out (the mock's): the series' maps, drawn by weight without replacement.
+static void Lobby_DrawSeries(void)
 {
 	float w[LB_MAPS], sum = 0;
 	int m, k;
 	Lb_Weights(w);
 	for (m = 0; m < lb.n; m++) sum += w[m];
-	for (k = 0; k < LB_DRAWN && k < lb.n; k++) {
+	for (k = 0; k < Match_SeriesMaps() && k < lb.n; k++) {
 		float r = Lb_Rand(4242 + k) * sum;
 		for (m = 0; m < lb.n - 1 && (w[m] == 0 || (r -= w[m]) > 0); m++) {}
 		while (w[m] == 0) m = (m + 1) % lb.n;   // past the end on rounding: the next still in
@@ -310,64 +281,16 @@ static void Lobby_Draw3(void)
 	lb.n_drawn = k;
 }
 
-// The draw, revealed (after the web's LobbyStage runDraw): a lead-in; then
-// for each map drawn in turn a highlight running down the maps not yet
-// landed, LB_DRAW_LAPS times round and on to it, each step slower (fast at
-// first, slowing hard at the end), landing on it and holding; a settle; the
-// maps not drawn fading out one after another; the drawn gathering; a hold;
-// then the modal over it all (Draw_LbJoin) as the game's entered.
-typedef struct {
-	int   cursor;   // the map lit (-1 none)...
-	int   step;     // ...which step that is (each new one ticks)
-	int   landed;   // how many of the drawn have landed
-	float fade;     // seconds into the fading out of the maps not drawn (-1: not yet)
-	float gather;   // the drawn gathering, 0..1
-	float join;     // seconds the modal's been up (-1: not yet)
-} lb_reveal_t;
-
-static qbool Lb_LandedBefore(int m, int k)
-{
-	int j;
-	for (j = 0; j < k; j++) if (lb.drawn[j] == m) return true;
-	return false;
-}
-
-static lb_reveal_t Lb_Reveal(float t)
-{
-	lb_reveal_t rv = { -1, -1, 0, -1, 0, -1 };
-	int k, i, n, at, steps, rest[LB_MAPS];
-	if ((t -= LB_DRAW_LEAD) < 0) return rv;
-	for (k = 0; k < lb.n_drawn; k++) {
-		for (n = at = i = 0; i < lb.n; i++) {
-			if (Lb_LandedBefore(i, k)) continue;
-			if (i == lb.drawn[k]) at = n;
-			rest[n++] = i;
-		}
-		steps = n * LB_DRAW_LAPS + at + 1;
-		for (i = 0; i < steps; i++) {
-			float d = LB_DRAW_STEP + LB_DRAW_EASE * (float)pow((float)i / steps, 2.2);
-			if (t < d) { rv.cursor = rest[i % n]; rv.step = k * 1000 + i; return rv; }
-			t -= d;
-		}
-		rv.landed = k + 1;
-		if (t < LB_DRAW_HOLD) return rv;
-		t -= LB_DRAW_HOLD;
-	}
-	if ((t -= LB_DRAW_SETTLE) < 0) return rv;
-	rv.fade = t;
-	if ((t -= LB_DRAW_FADE + max(0, lb.n - lb.n_drawn - 1) * LB_DRAW_STAGGER) < 0) return rv;
-	rv.gather = EaseInOutCubic(Clamp01(t / LB_DRAW_GATHER));
-	if ((t -= LB_DRAW_GATHER + LB_DRAW_HANDOVER) >= 0) rv.join = t;
-	return rv;
-}
-
 // The seconds as tabular figures: each digit centred in the widest's room,
 // so the title beside them holds still as they count down.
 static float Lb_DigitW(qwl_text_t t)
 {
 	float w = 0;
 	char d[2] = "0";
-	for (; d[0] <= '9'; d[0]++) w = max(w, UI_TextWidth(t, d));
+	for (; d[0] <= '9'; d[0]++) {
+		float dw = UI_TextWidth(t, d);
+		w = max(w, dw);
+	}
 	return w;
 }
 
@@ -379,14 +302,6 @@ static void Lb_Digits(float x, float y, qwl_text_t t, const char *s)
 		d[0] = *s;
 		UI_TextAt(x + (dw - UI_TextWidth(t, d)) / 2, y, t, d);
 	}
-}
-
-static color_t Lb_Mix(color_t a, color_t b, float k)
-{
-	byte x[4], y[4];
-	COLOR_TO_RGBA(a, x);
-	COLOR_TO_RGBA(b, y);
-	return RGBA_TO_COLOR((byte)(x[0] + (y[0] - x[0]) * k), (byte)(x[1] + (y[1] - x[1]) * k), (byte)(x[2] + (y[2] - x[2]) * k), 255);
 }
 
 // A countdown bar, as a fuse: from x0 out (dir -1 left, +1 right) what's left
@@ -401,16 +316,16 @@ static void Draw_LbFuse(float x0, float y, int dir, float left)
 	float bp = (float)fmod(now / LB_FUSE_BURST + (dir > 0 ? 0.37f : 0), 1.0), burst = bp < 0.18f ? (float)sin(M_PI * bp / 0.18f) : 0;   // now and then it flares up
 	float fl = LB_FUSE_FLARE * (flick + 0.6f * burst);
 	int i;
-	UI_Fill(Rect(dir < 0 ? x0 - LB_BAR_W : x0, y - h / 2, LB_BAR_W, h), Lb_Mix(COL_ACCENT, QWL_RGB(QWL_HEX_BG, 255), LB_FUSE_BURNT));   // what's burnt: the same, faint
+	UI_Fill(Rect(dir < 0 ? x0 - LB_BAR_W : x0, y - h / 2, LB_BAR_W, h), ColorMix(COL_ACCENT, QWL_RGB(QWL_HEX_BG, 255), LB_FUSE_BURNT));   // what's burnt: the same, faint
 	UI_Fill(Rect(dir < 0 ? tip : x0, y - h / 2, bw, h), COL_ACCENT);
 	for (i = 0; i < LB_FUSE_SLICES; i++) {   // no edge where it burns: hotter toward it, then cooling off behind it into the burnt
 		float u = (i + 0.5f) / LB_FUSE_SLICES, w = LB_FUSE_HEAT / LB_FUSE_SLICES;
 		float hx = tip - dir * LB_FUSE_HEAT * (1 - u), cx2 = tip + dir * LB_FUSE_COOL * u, cw = LB_FUSE_COOL / LB_FUSE_SLICES;
 		if (LB_FUSE_HEAT * (1 - u) < bw)
-			UI_Fill(Rect(dir < 0 ? hx : hx - w, y - h / 2, w + 0.5f, h), Lb_Mix(COL_ACCENT, COL_ACCENT_HOT, u * u * (3 - 2 * u)));
+			UI_Fill(Rect(dir < 0 ? hx : hx - w, y - h / 2, w + 0.5f, h), ColorMix(COL_ACCENT, COL_ACCENT_HOT, u * u * (3 - 2 * u)));
 		if (LB_FUSE_COOL * u < LB_BAR_W - bw)
 			UI_Fill(Rect(dir < 0 ? cx2 - cw : cx2, y - h / 2, cw + 0.5f, h),
-			        Lb_Mix(COL_ACCENT_HOT, Lb_Mix(COL_ACCENT, QWL_RGB(QWL_HEX_BG, 255), LB_FUSE_BURNT), u * u * (3 - 2 * u)));
+			        ColorMix(COL_ACCENT_HOT, ColorMix(COL_ACCENT, QWL_RGB(QWL_HEX_BG, 255), LB_FUSE_BURNT), u * u * (3 - 2 * u)));
 	}
 	UI_BlendAdd();   // the burning trails out over what it has burnt (the way it came)
 	UI_PicTint(RCentered(Rect(tip + dir * 22, y, 0, 0), 70, 20), "glow-white", COL_ACCENT_HOT, 0.5f * flick);   // its heat trailing out behind it
@@ -435,55 +350,60 @@ static void Draw_LbFuse(float x0, float y, int dir, float left)
 	UI_BlendNormal();
 }
 
-static float Lb_In(float t, float at)
+// A path of straight runs through n points, its corners rounded (r at
+// most; a short run's less), thick, in c.
+static void Lb_RoundedPath(const float *x, const float *y, int n, float r, float thick, color_t c)
 {
-	return EaseOutCubic(Clamp01((t - at) / LB_IN_T));
+	float ax = x[0], ay = y[0];   // where it's got to
+	int i, k;
+	for (i = 1; i < n - 1; i++) {
+		float d1x = x[i] - x[i - 1], d1y = y[i] - y[i - 1], d2x = x[i + 1] - x[i], d2y = y[i + 1] - y[i];
+		float l1 = (float)sqrt(d1x * d1x + d1y * d1y), l2 = (float)sqrt(d2x * d2x + d2y * d2y), cut = min(r, min(l1, l2) / 2);
+		float bx1 = x[i] - d1x / l1 * cut, by1 = y[i] - d1y / l1 * cut, bx2 = x[i] + d2x / l2 * cut, by2 = y[i] + d2y / l2 * cut;
+		UI_Line(ax, ay, bx1, by1, thick, c);
+		ax = bx1; ay = by1;
+		for (k = 1; k <= 6; k++) {   // the corner: a curve from the one run into the next (its point the control)
+			float u = k / 6.0f, v = 1 - u;
+			float qx = v * v * bx1 + 2 * u * v * x[i] + u * u * bx2, qy = v * v * by1 + 2 * u * v * y[i] + u * u * by2;
+			UI_Line(ax, ay, qx, qy, thick, c);
+			ax = qx; ay = qy;
+		}
+	}
+	UI_Line(ax, ay, x[n - 1], y[n - 1], thick, c);
 }
 
-// Another player's portrait (mock): one of the atlas's each.
-static const char *Lb_MockAvatar(int player)
+// The title's frame, after Overwatch's: either side a thin line in from the
+// screen's edge, low, stepping up at 45 degrees (its corners rounded) to run
+// over the fuse to just short of the title; on it at the edge a lighter tab,
+// its inner end cut. by: the fuses' middle; gap: their inner ends from cx.
+// below: the same upside down (the ballot's, under the maps). k: how far
+// in (the lines ignore the overall alpha: k carries it).
+static void Draw_LbFrame(float cx, float by, float gap, qbool below, float k)
 {
-	return va("avatar-%d", 1 + (int)(Lb_Hash(lb.seed + player * 53) % 60));
+	color_t c = QWL_RGB(LB_HEX_FRAME, 255), line = QWL_RGB(LB_HEX_FRAME, (int)(255 * k));
+	float f = below ? -1 : 1, yu = by - f * LB_HDR_UP, yl = by + f * LB_HDR_DOWN, ty = below ? yl : yl - LB_HDR_TAB_H, o;
+	int s, i;
+	for (s = -1; s <= 1; s += 2) {   // the left, then the right
+		float xt = cx + s * (gap + LB_BAR_W + LB_HDR_PAST), edge = s < 0 ? 0 : CW;
+		float px[4] = { edge, xt + s * (LB_HDR_UP + LB_HDR_DOWN), xt, cx + s * (gap - LB_HDR_SHORT) }, py[4] = { yl, yl, yu, yu };   // the step out from xt at 45 degrees, either way up
+		Lb_RoundedPath(px, py, 4, LB_HDR_R, LB_HDR_LINE, line);
+		o = PushAlpha(LB_HDR_TAB_A);
+		UI_Fill(Rect(s < 0 ? 0 : CW - (LB_HDR_TAB_W - LB_HDR_TAB_H), ty, LB_HDR_TAB_W - LB_HDR_TAB_H, LB_HDR_TAB_H), c);
+		for (i = 0; i < LB_HDR_TAB_H; i++) {   // its end cut at 45 degrees, a pixel a row (upside down below)
+			float w = LB_HDR_TAB_H - i;
+			UI_Fill(Rect(s < 0 ? LB_HDR_TAB_W - LB_HDR_TAB_H : CW - LB_HDR_TAB_W + i, below ? ty + LB_HDR_TAB_H - 1 - i : ty + i, w, 1), c);
+		}
+		PopAlpha(o);
+	}
 }
 
 // A side's player, by how many it has (1on1's alone: largest; 4on4's four the
 // least): their portrait, their name's size.
-static const struct { float face, name; } lb_side_face[] = { { 144, 42 }, { 112, 34 }, { 88, 30 }, { 76, 28 } };
+static const struct { float face, name; } lb_side_face[] = { { 104, 32 }, { 92, 30 }, { 80, 28 }, { 72, 26 } };
 
 static int Lb_SideSize(int n)
 {
 	return min(max(n, 1), (int)(sizeof(lb_side_face) / sizeof(lb_side_face[0]))) - 1;
-}
-
-// A screen edge's light, in its side's colour (theirs: the right), after the
-// hex frames' pillars: a faint glare along the edge; off it a soft light
-// reaching in, its reach a smooth wave along the edge that rolls slowly (thin
-// slices of a beam close enough to blend); over that, beams drifting slowly
-// up and down, each growing and dying back on its own slow beat, tall enough
-// to run into their neighbours, so it moves but is never jagged.
-static void Draw_LbEdge(qbool right, float e)
-{
-	color_t c = QWL_RGB(right ? LB_HEX_THEM : LB_HEX_US, 255);
-	float now = (float)curtime, ph = right ? 2.1f : 0, y;
-	int i, sd = right ? 101 : 0;
-	UI_BlendAdd();
-	UI_PicTint(Rect(right ? CW - LB_GLARE_W : 0, 0, LB_GLARE_W, CH), right ? "edge-glare-r" : "edge-glare", c, LB_GLARE_A * e);
-	for (y = -LB_EDGE_SLICE; y < CH + LB_EDGE_SLICE; y += LB_EDGE_STEP) {
-		float w = 0.5f * (float)sin(y * 0.0045f + now * 0.21f + ph) + 0.3f * (float)sin(y * 0.0110f - now * 0.13f + ph * 2)
-		        + 0.2f * (float)sin(y * 0.0190f + now * 0.29f + ph * 3);   // -1..1
-		float reach = LB_EDGE_REACH * (0.68f + 0.32f * w);
-		UI_PicTint(Rect(right ? CW - reach : 0, y - LB_EDGE_SLICE / 2, reach, LB_EDGE_SLICE), right ? "edge-beam-r" : "edge-beam", c,
-		           LB_EDGE_A * (0.8f + 0.2f * w) * e);
-	}
-	for (i = 0; i < LB_EDGE_BEAMS; i++) {
-		float drift = LB_EDGE_DRIFT * (float)sin(now * (0.14f + 0.18f * Hash01(sd + i * 41)) + 6.28f * Hash01(sd + i * 43));
-		float by = CH * (i + 0.5f + 0.6f * (Hash01(sd + i * 3) - 0.5f)) / LB_EDGE_BEAMS + drift, hgt = LB_EDGE_BEAM_H * (0.8f + 0.4f * Hash01(sd + i * 5));
-		float f1 = 0.3f + 0.5f * Hash01(sd + i * 11), f2 = 0.7f + 1.1f * Hash01(sd + i * 13), bph = 6.28f * Hash01(sd + i * 17);
-		float on = 0.5f + 0.5f * (float)sin(now * f1 + bph) * (float)sin(now * f2 * 0.37f + bph * 2);
-		float reach = LB_EDGE_BEAM_REACH * (0.65f + 0.35f * Hash01(sd + i * 19)) * (0.62f + 0.38f * on);   // each its own length, swelling and ebbing
-		UI_PicTint(Rect(right ? CW - reach : 0, by - hgt / 2, reach, hgt), right ? "edge-beam-r" : "edge-beam", c, LB_EDGE_BEAM_A * (0.35f + 0.65f * on) * e);
-	}
-	UI_BlendNormal();
 }
 
 // A side's height: its players' rows.
@@ -493,18 +413,26 @@ static float Lb_SideH(int n)
 	return n < 1 ? 0 : face + (n - 1) * (face + LB_SIDE_ROW_GAP);
 }
 
-// Another player's elo (mock): somewhere 900..2400.
-static int Lb_MockElo(int player)
+// How far in from its edge of the screen a side reaches: its portraits and
+// the widest of its names and elos (as Draw_LbSide sets them).
+static float Lb_SideReach(const qwl_roster_t *ro, int first, int n)
 {
-	return 900 + (int)(Lb_Hash(lb.seed + player * 97) % 1500);
+	float fs = lb_side_face[Lb_SideSize(n)].face, ns = lb_side_face[Lb_SideSize(n)].name, w = 0;
+	qwl_text_t nt = THead(ns, COL_WHITE), et = THead(ns * LB_SIDE_ELO, COL_WHITE);
+	int i;
+	for (i = first; i < first + n; i++) {
+		float nw = min(300.0f, UI_TextWidth(nt, ro->p[i].name)), ew = UI_TextWidth(et, FmtThousands(ro->p[i].elo)) + 6 + UI_TextWidth(et, "ELO");
+		w = max(w, max(nw, ew));
+	}
+	return n > 0 ? LB_SIDE_X + fs + 20 + w : 0;
 }
 
 // A side: a player a row, a square portrait framed in the side's colour and
 // their name, their elo under it in their tier's colour; yours on the left (portrait first), theirs on the right (name
 // first), evenly down it.
-static void Draw_LbSide(float x, float y, qbool right, int first, int n, float e)
+static void Draw_LbSide(const qwl_roster_t *ro, float x, float y, qbool right, int first, int n, float e)
 {
-	color_t c = QWL_RGB(right ? LB_HEX_THEM : LB_HEX_US, 255);
+	color_t c = QWL_RGB(right ? MATCH_HEX_THEM : MATCH_HEX_US, 255);
 	float fs = lb_side_face[Lb_SideSize(n)].face, row = fs + LB_SIDE_ROW_GAP;
 	float ns = lb_side_face[Lb_SideSize(n)].name;
 	qwl_text_t nt = THead(ns, COL_WHITE), et = THead(ns * LB_SIDE_ELO, COL_WHITE);
@@ -514,13 +442,13 @@ static void Draw_LbSide(float x, float y, qbool right, int first, int n, float e
 		int p = first + i;
 		float ry = y + i * row, dx = (right ? 40 : -40) * (1 - e);
 		qwl_rect_t face = Rect(right ? x - fs + dx : x + dx, ry, fs, fs);
-		const char *name = lb.who[p].name;
-		int elo = lb.who[p].elo;
+		const char *name = ro->p[p].name;
+		int elo = ro->p[p].elo;
 		qwl_rect_t pic = RInset(face, fs * (LB_FACE_LINE + LB_FACE_GAP));
 		float ty = ry + (fs - nh - gap - eh) / 2, tx = right ? face.x - 20 - 300 : face.x + face.w + 20;
-		UI_AvatarSquare(pic, lb.who[p].avatar, 1.0f);
+		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
 		UI_NineSliceTint(face, pic.w * QWL_AVATAR_SQ_R + fs * (LB_FACE_LINE + LB_FACE_GAP), "rim-white-6", c, 1.0f);   // its frame, a gap off it, the corners parallel
-		et.color = QWL_RGB(tiers[lb.who[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo, in its tier's colour
+		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo, in its tier's colour
 		UI_TextBox(Rect(tx, ty, 300, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, name);
 		{   // the number, "ELO" after it in grey
 			const char *num = FmtThousands(elo);
@@ -551,7 +479,7 @@ static void Draw_LbButton(int id, qwl_rect_t b, qbool pick, int n, qbool mine, q
 // pool), well over it green, well under it red, about it plain.
 static color_t Lb_ChanceColor(float chance)
 {
-	float even = (float)LB_DRAWN / max(1, lb.n);
+	float even = (float)Match_SeriesMaps() / max(1, lb.n);
 	return chance >= even * LB_CHANCE_HIGH ? COL_WIN : chance <= even * LB_CHANCE_LOW ? COL_LOSS : COL_WHITE;
 }
 
@@ -565,9 +493,9 @@ static void Draw_LbChance(int m, float x, float y, qwl_text_t t, float chance)
 	if (!lb.pct_was[m]) lb.pct_was[m] = p + 1;   // first shown: as it is
 	else if (lb.pct_was[m] != p + 1) {
 		lb.pct_was[m] = p + 1;
-		lb.pct_at[m] = curtime;
+		lb.pct_at[m] = UI_Now();
 	}
-	u = lb.pct_at[m] ? Clamp01((float)(curtime - lb.pct_at[m]) / LB_CHANCE_POP) : 1;
+	u = lb.pct_at[m] ? Clamp01((float)(UI_Now() - lb.pct_at[m]) / LB_CHANCE_POP) : 1;
 	k = 1 + LB_CHANCE_GROW * (float)sin(M_PI * u);   // out and back...
 	k = (float)floor(k * 10 + 0.5f) / 10;             // ...in a few steps: each size is new glyphs (qwl_text.c), so not a new one every frame
 	UI_ScaleBegin(x - w / 2, y, k, k);
@@ -575,238 +503,46 @@ static void Draw_LbChance(int m, float x, float y, qwl_text_t t, float chance)
 	UI_ScaleEnd();
 }
 
-// A map's card, a row of the stack, after Overwatch's: a frame round it (a
+// A map's card, a row of its column, after Overwatch's: a frame round it (a
 // band, a dark line hugging the shot), the shot across it, on it its name,
 // its chance, and a pick and a ban with how many cast each. The band slate;
 // under the pointer (it or its buttons, which grow) the shot clears and the
-// band lightens; yours picked (or drawn) white, banned dim red. Drawn, it's
-// numbered; not, it sinks.
-static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e, const lb_reveal_t *rv)
+// band lightens; yours picked white, banned dim red. The vote closed, it sinks.
+static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e)
 {
-	int picks, bans, p, as = 0, li = 0, k;
-	qbool drawn = false;
+	int picks, bans;
 	qbool open = lb.n_drawn == 0, mine_p = lb.mine[m] > 0, mine_b = lb.mine[m] < 0;
 	int h = UI_Hover();
 	float hk = UI_EaseK(HIT_LOBBY_CARD0 + m, open && (h == HIT_LOBBY_CARD0 + m || h == HIT_LOBBY_PICK0 + m || h == HIT_LOBBY_BAN0 + m));   // under the pointer, it or its buttons: one weight, no dip between them
-	qbool lit = rv->cursor == m;
-	qwl_text_t nm = THead(24, COL_WHITE), pc;
-	const char *shot = va("mapshot/%s", lb.maps[m]);
-	color_t bezel;
-	float old, sc = lit ? 1.02f : 1.0f, gone = 0;
+	qwl_text_t nm = THead(22, COL_WHITE), pc = THead(26, Lb_ChanceColor(chance));
+	color_t bezel = !open ? QWL_RGB(LB_HEX_BEZEL, 255) : mine_p ? COL_WHITE : mine_b ? QWL_RGB(LB_HEX_BANNED, 255)
+	              : ColorMix(QWL_RGB(LB_HEX_BEZEL, 255), QWL_RGB(LB_HEX_BEZEL_HOT, 255), hk);
+	float old;
 	qwl_rect_t in;
-	for (p = 0; p < rv->landed; p++) if (lb.drawn[p] == m) as = p + 1;   // landed: its place
-	for (k = 0; k < lb.n_drawn; k++) drawn |= lb.drawn[k] == m;
-	if (!drawn && rv->fade >= 0) {   // not drawn: fading out after the rest above it
-		for (p = 0; p < m; p++)
-			for (li++, k = 0; k < lb.n_drawn; k++) if (lb.drawn[k] == p) { li--; break; }
-		gone = EaseOutCubic(Clamp01((rv->fade - li * LB_DRAW_STAGGER) / LB_DRAW_FADE));
-		if (gone >= 1) return;
-		sc *= 1 - 0.1f * gone;
-	}
-	bezel = as ? COL_WIN : lit ? COL_ACCENT : !open ? QWL_RGB(LB_HEX_BEZEL, 255)
-	      : mine_p ? COL_WHITE : mine_b ? QWL_RGB(LB_HEX_BANNED, 255) : Lb_Mix(QWL_RGB(LB_HEX_BEZEL, 255), QWL_RGB(LB_HEX_BEZEL_HOT, 255), hk);
-	pc = THead(28, as ? COL_WIN : lit ? COL_ACCENT : Lb_ChanceColor(chance));
 	picks = lb.picks[m];
 	bans = lb.bans[m];
-	r = RCentered(ROffset(r, 0, 26 * (1 - e)), r.w * sc, r.h * sc);
-	old = PushAlpha(e * (1 - gone));   // (only as it leaves)
+	r = ROffset(r, 0, 26 * (1 - e));
+	old = PushAlpha(e);
 
 	// the shot (dimmed under what's on it), then the frame over it: the band, a
-	// dark line hugging the shot (LB_FRAME_IN in all, its outer LBF_LINE + LBF_GAP bare)
+	// dark line hugging the shot (LB_FRAME_IN in all: qwl_assets.py's lobby_frame)
 	in = RInset(r, LB_FRAME_IN);
-	UI_Card(in, QWL_RGB(LB_HEX_CARD, 255));
-	UI_PicRounded(in, UI_PicExists(shot) ? shot : "mapshot/_none", 16.0f / 9.0f, LB_FRAME_R, 1.0f);   // cut to the card's shape: its middle
-	UI_PicRoundedTintAt(in, in, "solid-white", QWL_RGB(LB_HEX_CARD, 255), LB_FRAME_R, LB_SHOT_DIM + (LB_SHOT_DIM_HOT - LB_SHOT_DIM) * (lit || as ? 1 : hk));
+	UI_Card(in, QWL_RGB(MATCH_HEX_PANEL, 255));
+	UI_PicRounded(in, MapShot(lb.maps[m]), SHOT_ASPECT, LB_FRAME_R, 1.0f);   // cut to the card's shape: its middle
+	UI_PicRoundedTintAt(in, in, "solid-white", QWL_RGB(MATCH_HEX_PANEL, 255), LB_FRAME_R, LB_SHOT_DIM + (LB_SHOT_DIM_HOT - LB_SHOT_DIM) * hk);
 	UI_NineSlice(r, LB_FRAME_CELL, "lb-frame-dark", 1.0f);
 	UI_NineSliceTint(r, LB_FRAME_CELL, "lb-frame-band", bezel, 1.0f);
 
-	// across the shot: its place once drawn, its name; its chance, the pick and the ban at its end
+	// across the shot: its name; its chance, the pick and the ban at its end
 	if (open) UI_Region(HIT_LOBBY_CARD0 + m, r);   // under its buttons (theirs drawn after)
 	{
-		float my = in.y + in.h / 2, bw = 58, bx = in.x + in.w - 18 - 2 * bw - 8, nx = in.x + 22;
-		if (as) {   // drawn: its place
-			qwl_rect_t badge = Rect(nx, my - 12, 64, 24);
-			UI_Card(badge, COL_WIN);
-			UI_TextBox(badge, TLabel(11, COL_WHITE), HA_CENTER, VA_MIDDLE, va("MAP %d", as));
-			nx += 64 + 14;
-		}
-		UI_TextBox(Rect(nx, in.y, bx - nx - 110, in.h), nm, HA_LEFT, VA_MIDDLE, UI_Upper(lb.maps[m]));
-		Draw_LbChance(m, bx - 20, my, pc, chance);
-		Draw_LbButton(HIT_LOBBY_PICK0 + m, Rect(bx, my - LB_BTN / 2, bw, LB_BTN), true, picks, mine_p, open && (mine_p || (!mine_b && Lb_Mine(1) < Lb_Picks())));
-		Draw_LbButton(HIT_LOBBY_BAN0 + m, Rect(bx + bw + 8, my - LB_BTN / 2, bw, LB_BTN), false, bans, mine_b, open && (mine_b || (!mine_p && Lb_Mine(-1) < Lb_Bans())));
+		float my = in.y + in.h / 2, bw = 52, bx = in.x + in.w - 12 - 2 * bw - 6, nx = in.x + 18;
+		UI_TextBox(Rect(nx, in.y, bx - nx - 80, in.h), nm, HA_LEFT, VA_MIDDLE, UI_Upper(lb.maps[m]));
+		Draw_LbChance(m, bx - 14, my, pc, chance);
+		Draw_LbButton(HIT_LOBBY_PICK0 + m, Rect(bx, my - LB_BTN / 2, bw, LB_BTN), true, picks, mine_p, open && (mine_p || (!mine_b && Lb_Mine(1) < lb.budget_picks)));
+		Draw_LbButton(HIT_LOBBY_BAN0 + m, Rect(bx + bw + 6, my - LB_BTN / 2, bw, LB_BTN), false, bans, mine_b, open && (mine_b || (!mine_p && Lb_Mine(-1) < lb.budget_bans)));
 	}
-	if (!open && !as && !lit) UI_Card(r, QWL_RGB(QWL_HEX_BG, LB_WAIT_DIM));   // waiting in the draw: sunk a little
-	PopAlpha(old);
-}
-
-// The draw done: a modal as the ready check's (all under it going to
-// black, a band growing from its middle, the strip under it, empty);
-// in the band ENTERING GAME, the spinner beside it, sliding in from the left.
-// t: seconds it's been up.
-static void Draw_LbJoin(float t)
-{
-	float dim = LB_JOIN_DIM * EaseOutCubic(Clamp01(t / LB_JOIN_DIM_T)), grow = EaseOutCubic(Clamp01(t / LB_JOIN_GROW_T));
-	float cy = CH / 2, h = (LB_JOIN_BAND_H + LB_JOIN_STRIP_H) * grow, strip_h = LB_JOIN_STRIP_H * grow;
-	float e = EaseOutCubic(Clamp01((t - LB_JOIN_IN_AT) / LB_JOIN_IN_T)), o;
-	qwl_rect_t band, strip;
-	UI_Backdrop(HIT_READY_BACK, Rect(0, 0, CW, CH));   // nothing under it takes a click
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(0x000000, (int)(255 * dim)));
-	if (h < 1) return;
-	band = UI_SnapRect(Rect(0, cy - h / 2, CW, h - strip_h));
-	strip = UI_SnapRect(Rect(0, band.y + band.h, CW, strip_h));
-	UI_Fill(Rect(strip.x, strip.y - 2, strip.w, strip.h + 2), QWL_RGB(LB_HEX_JOIN_STRIP, 255));   // the strip first, on up under the band: no row between them
-	UI_Fill(band, QWL_RGB(LB_HEX_JOIN_BAND, 255));
-	if (e <= 0) return;
-	o = PushAlpha(e);
-	Draw_Entering(band, "ENTERING GAME", -LB_JOIN_SLIDE * (1 - e));
-	PopAlpha(o);
-}
-
-static void Lobby_Live(const qwl_mm_t *mt, float *left, float *rt);
-static void Lobby_Mock(float vt, float *left, float *rt);
-
-// A side in the way into the game, after Overwatch's: a row a player — their
-// cover across it, a tile with their portrait, their name over a shade from
-// it, their tier's badge at its end, the side's colour along the edge toward
-// VS.
-static void Draw_IntroSide(qwl_rect_t box, qbool right, int first, int n, float e)
-{
-	color_t c = QWL_RGB(right ? LB_HEX_THEM : LB_HEX_US, 255);
-	float rh = CH * (n <= 2 ? LB_INTRO_ROW_BIG : LB_INTRO_ROW);
-	float h = n * rh + (n - 1) * LB_INTRO_ROW_GAP, y = box.y + (box.h - h) / 2, bar = box.w * LB_INTRO_BAR;
-	float old = PushAlpha(e), x = box.x + (right ? 1 : -1) * LB_INTRO_SLIDE * (1 - e);
-	int i;
-	for (i = 0; i < n; i++, y += rh + LB_INTRO_ROW_GAP) {
-		int p = first + i;
-		qwl_rect_t r = Rect(x, y, box.w, rh), tile = Rect(right ? x + bar : x, y, rh, rh);
-		qwl_text_t nt = THead(rh * 0.34f, COL_WHITE);
-		float tx = tile.x + tile.w + 18;
-		UI_PicRoundedAt(r, Rect(r.x, r.y + r.h / 2 - r.w * 2 / 3.0f, r.w, r.w * 4 / 3.0f), va("covers/%s", lb.who[p].cover[0] ? lb.who[p].cover : "cover-2"), 0, 1.0f);
-		UI_PicTint(Rect(tile.x + tile.w, r.y, r.w * 0.55f, r.h), "hwash", QWL_RGB(LB_HEX_INTRO_TILE, 255), 1.0f);   // a shade from the tile under the name
-		UI_Card(tile, QWL_RGB(LB_HEX_INTRO_TILE, 255));
-		UI_AvatarSquare(RInset(tile, rh * 0.1f), lb.who[p].avatar, 1.0f);
-		UI_Fill(Rect(right ? r.x : r.x + r.w - bar, r.y, bar, r.h), c);   // the side's colour, toward VS
-		UI_TextBox(Rect(tx, r.y, r.w * 0.6f, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(lb.who[p].name));
-		{   // at its end, their tier's badge
-			float bs = rh * 0.7f, bx = right ? r.x + r.w - bs - rh * 0.15f : r.x + r.w - bar - bs - rh * 0.15f;
-			Draw_TierBadge(Rect(bx, r.y + (rh - bs) / 2, bs, bs), lb.who[p].me ? TierFor(lb.who[p].elo) : TierByElo(lb.who[p].elo), false);
-		}
-	}
-	PopAlpha(old);
-}
-
-// 0..1 eased out past its end and back (an overshoot that settles).
-static float Lb_EaseOutBack(float u)
-{
-	float c = 1.70158f;
-	return 1 + (c + 1) * (u - 1) * (u - 1) * (u - 1) + c * (u - 1) * (u - 1);
-}
-
-// Light added over the screen, its colour, this strong (UI_BlendAdd's).
-static void Lb_Light(float x, float y, float w, float h, const char *pic, unsigned hex, float a)
-{
-	if (a > 0.003f) UI_PicTint(RCentered(Rect(x, y, 0, 0), w, h), pic, QWL_RGB(hex, 255), min(a, 1.0f));
-}
-
-// The way into the game (Play_GameIntro), after Overwatch's (measured off a
-// recording, frame by frame; m: seconds since the map came up): ENTERING GAME
-// going to black; the map cut in; a point of light in the middle (+0.05)
-// erupting (+0.1): a white-gold flash, rays and a ring of light going out, the
-// blast going up — a jet of light shooting up off the screen, sparks flung up
-// with it — and gone, VS born of it (+0.11), white-hot, cooling to its
-// colours; then
-// (+0.63) VS drawing in as the sides come in either side, the map's name
-// bottom right (+0.37); a hold; all of it going to the game (your view). t: seconds into it; a preview (qwl_intro) without
-// a match: the mock's players.
-void Lobby_DrawIntro(float t)
-{
-	const qwl_mm_t *mt = Play_Match();
-	float out = 1 - EaseInOutCubic(Clamp01((t - INTRO_OUT_AT) / (INTRO_SECS - INTRO_OUT_AT)));
-	float m = t - LB_INTRO_MAP_AT, cx = CW / 2, cy = CH * 0.5f, old, l, r;
-	float sides = EaseOutCubic(Clamp01((m - LB_I_SIDES) / LB_I_SIDES_T));   // (half way through VS drawing in)
-	const char *map;
-	int i;
-	if (!lb.open) Lobby_Open();
-	if (mt) Lobby_Live(mt, &l, &r);   // the players (lb.who), as the lobby had them
-	else Lobby_Mock(0, &l, &r);
-	map = mt && mt->n_series ? mt->series[0] : lb.n ? lb.maps[0] : "";
-	old = PushAlpha(out);
-
-	{   // the ground: black, then the map cut in, drawing in slowly, a shade on it till the sides come
-		float z = 1.0f + LB_INTRO_PUSH * Clamp01(t / INTRO_SECS), w = CW * z, h = w * 9 / 16;
-		const char *shot = va("mapshot/%s", map);
-		if (h < CH * z) { h = CH * z; w = h * 16 / 9; }
-		UI_Fill(Rect(0, 0, CW, CH), COL_BLACK);
-		UI_Pic(Rect(cx - w / 2, cy - h / 2, w, h), UI_PicExists(shot) ? shot : "mapshot/_none", Clamp01(m / 0.06f));
-		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(0x000000, (int)(255 * LB_INTRO_SHADE * (1 - sides))));
-	}
-	if (t < LB_INTRO_MAP_AT) {   // ENTERING GAME going
-		float o = PushAlpha(1 - EaseOutCubic(t / LB_INTRO_MAP_AT));
-		Draw_LbJoin(10.0f);
-		PopAlpha(o);
-	}
-
-	UI_BlendAdd();
-	if (m > 0) {
-		// the point, erupting: a flash, rays, a ring of light going out; the blast going up —
-		// a jet of light shooting up off the screen, its tail after it, sparks flung up with it
-		float pt = Clamp01((m - 0.05f) / 0.06f) * (1 - Clamp01((m - 0.12f) / 0.05f));
-		float burst = m < 0.1f ? 0 : m < 0.17f ? EaseOutCubic((m - 0.1f) / 0.07f) : 1 - EaseInOutCubic(Clamp01((m - 0.17f) / 0.3f));
-		float ring = Clamp01((m - 0.1f) / 0.5f), rd = CH * 2.1f * EaseOutCubic(ring);
-		float head = cy - (cy + CH * 0.25f) * EaseOutCubic(Clamp01((m - 0.1f) / LB_I_JET_T));      // the jet's top, off the screen...
-		float tail = cy - (cy + CH * 0.25f) * EaseInCubic(Clamp01((m - 0.16f) / LB_I_JET_T));      // ...and its foot after it
-		float jet = Clamp01((m - 0.1f) / 0.03f) * (1 - Clamp01((m - 0.16f - LB_I_JET_T * 0.6f) / (LB_I_JET_T * 0.4f)));
-		Lb_Light(cx, cy, 90, 90, "glow-white", 0xffffff, pt);
-		Lb_Light(cx, cy, CH * 1.15f, CH * 1.05f, "glow-white", 0xfff1d0, burst * 1.2f);
-		Lb_Light(cx, cy, CH * 0.55f, CH * 0.5f, "glow-white", 0xffffff, burst);
-		Lb_Light(cx, cy, CH * 1.9f, CH * 1.3f, "fuse-flare", 0xffd9a0, burst * 0.95f);
-		if (ring > 0 && ring < 1) Lb_Light(cx, cy, rd, rd, "ring-soft", 0xffe0b0, (1 - ring) * (1 - ring) * 0.7f);
-		if (tail - head > 2) {
-			float h = tail - head;
-			UI_PicTint(Rect(cx - 45 * (1 + burst), head, 90 * (1 + burst), h), "light-band", QWL_RGB(LB_HEX_JET, 255), min(1.0f, jet * 0.8f));
-			UI_PicTint(Rect(cx - 9, head, 18, h), "light-band", COL_WHITE, min(1.0f, jet));
-		}
-		for (i = 0; i < LB_I_SPARKS; i++) {   // flung up with it, slowing, falling back a little, going out
-			float born = 0.1f + 0.08f * Hash01(i * 3), life = 0.45f + 0.35f * Hash01(i * 5), u = (m - born) / life;
-			float vx = (Hash01(i * 7) - 0.5f) * CW * 0.35f, vy = -CH * (0.7f + 1.0f * Hash01(i * 11)), tt = u * life;
-			float sx = cx + vx * tt, sy = cy + vy * tt + 0.5f * CH * 1.6f * tt * tt, sz = 4 + 8 * Hash01(i * 13);
-			if (u <= 0 || u >= 1) continue;
-			Lb_Light(sx, sy, sz, sz * 3, "glow-white", u < 0.3f ? 0xffffff : 0xffc070, (1 - u) * 0.95f);
-		}
-	}
-	UI_BlendNormal();
-	{   // VS, born of the blast: out of its light, white-hot, swelling past its size and
-		// settling, cooling to its colours; holding; then drawing in to make room as the
-		// sides come (they set off half way through it); its light behind it, breathing
-		// (pictures: scaled freely, no glyphs to rasterise)
-		float born = Clamp01((m - LB_I_VS) / LB_I_VS_T), land = 0.3f + 0.7f * Lb_EaseOutBack(born);
-		float shrink = EaseInOutCubic(Clamp01((m - LB_I_VS_IN) / LB_I_VS_IN_T)), k = land * (1 - 0.55f * shrink);
-		float hot = 1 - EaseInOutCubic(Clamp01((m - LB_I_VS_COOL) / LB_I_VS_COOL_T));
-		float w = CH * 0.42f * k, h = w * 420 / 640, a = Clamp01(born * 3);
-		if (born > 0) {
-			qwl_rect_t vr = Rect(cx - w / 2, cy - h / 2, w, h);
-			UI_BlendAdd();
-			Lb_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", QWL_HEX_ACCENT, a * (0.3f + 0.08f * (float)sin(curtime * 2.4)));   // the accent's light round it...
-			Lb_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", 0xffffff, a * 0.6f * hot);                                    // ...white while it's hot
-			UI_BlendNormal();
-			UI_Pic(vr, "vs-mark", a);
-			if (hot > 0) UI_Pic(vr, "vs-mark-white", a * hot);   // white-hot over it, cooling off
-		}
-	}
-	if (sides > 0) {   // the sides, either side of it
-		float pw = CW * LB_INTRO_SIDE_W, gap = CW * LB_INTRO_SIDE_GAP;
-		Draw_IntroSide(Rect(cx - gap - pw, 0, pw, CH), false, 0, lb.n_us, sides);
-		Draw_IntroSide(Rect(cx + gap, 0, pw, CH), true, lb.n_us, lb.n_who - lb.n_us, sides);
-	}
-	{   // bottom right: what it is, and the map
-		float e = EaseOutCubic(Clamp01((m - 0.37f) / 0.25f)), o = PushAlpha(e);
-		qwl_text_t k = TLabel(14, COL_ACCENT), mp = THead(CH * 0.075f, COL_WHITE);
-		k.track = 0.35f;
-		UI_TextBox(Rect(CW * 0.5f + 30 * (1 - e), CH * 0.85f - 26, CW * 0.47f, 22), k, HA_RIGHT, VA_MIDDLE,
-		           va("%s  -  MAP 1 OF %d", Play_QueueName(0), mt && mt->n_series ? mt->n_series : LB_DRAWN));
-		UI_TextBox(Rect(CW * 0.5f + 30 * (1 - e), CH * 0.85f, CW * 0.47f, CH * 0.09f), mp, HA_RIGHT, VA_MIDDLE, UI_Upper(map));
-		PopAlpha(o);
-	}
+	if (!open) UI_NineSliceTint(r, LB_FRAME_CELL, "rr-white", QWL_RGB(QWL_HEX_BG, 255), LB_WAIT_DIM / 255.0f);   // the vote closed: sunk a little (the frame's own corners)
 	PopAlpha(old);
 }
 
@@ -815,159 +551,159 @@ void Lobby_DrawIntro(float t)
 // run, *rt into the reveal.
 static void Lobby_Mock(float vt, float *left, float *rt)
 {
-	qwl_me_t me = QWL_API_Me();
-	int ready, total = min(Play_FoundPlayers(&ready), LB_PLAYERS), p, m;
+	int total = Match_Roster()->n, p, m;
 	if (!lb.n_drawn) {
 		if (vt < 1) Lobby_Pool();   // the season's pool may come in as it opens
 		Lobby_MockVotes(total, vt);
 	}
-	lb.budget_picks = Lb_MockPicks();
-	lb.budget_bans = Lb_MockBans();
+	Lb_MockBudget(&lb.budget_picks, &lb.budget_bans);
 	for (m = 0; m < lb.n; m++) {
 		lb.picks[m] = lb.bans[m] = 0;
 		for (p = 0; p < total; p++) { lb.picks[m] += lb.vote[p][m] > 0; lb.bans[m] += lb.vote[p][m] < 0; }
 		lb.mine[m] = lb.vote[0][m];
 	}
-	if (!lb.n_drawn && vt >= LOBBY_VOTE_SECS) Lobby_Draw3();
-	for (p = 0; p < total; p++) {
-		strlcpy(lb.who[p].name, p == 0 ? me.username : lb_names[(p - 1) % LB_NAMES], sizeof(lb.who[p].name));
-		strlcpy(lb.who[p].avatar, p == 0 ? me.avatar_id : Lb_MockAvatar(p), sizeof(lb.who[p].avatar));
-		strlcpy(lb.who[p].cover, p == 0 ? me.cover_id : va("cover-%d", 1 + (int)(Lb_Hash(lb.seed + p * 31) % 40)), sizeof(lb.who[p].cover));
-		lb.who[p].elo = p == 0 ? me.elo : Lb_MockElo(p);
-		lb.who[p].me = p == 0;
-	}
-	lb.n_who = total;
-	lb.n_us = max(1, total / 2);
-	lb.window = LOBBY_VOTE_SECS;
+	if (!lb.n_drawn && vt >= LOBBY_VOTE_SECS) Lobby_DrawSeries();
 	*left = Clamp01(1 - vt / LOBBY_VOTE_SECS);
 	*rt = vt - LOBBY_VOTE_SECS;
 }
 
-// The lobby as the server has it (Play_Match): its pool, everyone's picks and
+// The lobby as the server has it (Match_Session): its pool, everyone's picks and
 // bans as counts, yours, the players (yours first, then your side, then
 // theirs), the time left, the maps drawn once they are (the reveal from when
 // they came in).
 static void Lobby_Live(const qwl_mm_t *mt, float *left, float *rt)
 {
-	int m, p, k, side;
+	int m, k;
 	lb.n = min(mt->n_pool, LB_MAPS);
 	for (m = 0; m < lb.n; m++) {
 		strlcpy(lb.maps[m], mt->pool[m].map, sizeof(lb.maps[0]));
 		lb.picks[m] = mt->pool[m].picks;
 		lb.bans[m] = mt->pool[m].bans;
 		lb.mine[m] = mt->pool[m].mine;
+		lb.weight[m] = mt->pool[m].weight;
 	}
 	lb.budget_picks = mt->picks_per_player;
 	lb.budget_bans = mt->bans_per_player;
-	lb.n_who = lb.n_us = 0;
-	for (side = 0; side < 2; side++) {   // yours, you first; then theirs
-		for (k = 0; k < 2; k++) {
-			for (p = 0; p < mt->n_players && lb.n_who < LB_PLAYERS; p++) {
-				const qwl_mm_player_t *pl = &mt->players[p];
-				if ((pl->team == mt->my_team) != (side == 0) || (side == 0 && pl->me != (k == 0)) || (side == 1 && k)) continue;
-				strlcpy(lb.who[lb.n_who].name, pl->name, sizeof(lb.who[0].name));
-				strlcpy(lb.who[lb.n_who].avatar, pl->avatar, sizeof(lb.who[0].avatar));
-				strlcpy(lb.who[lb.n_who].cover, pl->cover, sizeof(lb.who[0].cover));
-				lb.who[lb.n_who].elo = pl->elo;
-				lb.who[lb.n_who].me = pl->me;
-				lb.n_who++;
-				lb.n_us += side == 0;
-			}
-		}
-	}
 	for (k = 0; k < mt->n_series; k++) {   // a drawn map the pool doesn't list (past its cap, or none sent): on the end of it, so it can be revealed
-		for (m = 0; m < lb.n && strcmp(lb.maps[m], mt->series[k]); m++) {}
-		if (m == lb.n && lb.n < LB_MAPS) strlcpy(lb.maps[lb.n++], mt->series[k], sizeof(lb.maps[0]));
+		for (m = 0; m < lb.n && strcmp(lb.maps[m], mt->series[k].map); m++) {}
+		if (m == lb.n && lb.n < LB_MAPS) strlcpy(lb.maps[lb.n++], mt->series[k].map, sizeof(lb.maps[0]));
 	}
-	if (!lb.drawn_at && mt->status >= QWL_SS_SPAWNING) {   // drawn: in play order (none at all: no reveal, straight on to joining)
-		for (k = 0; k < mt->n_series && lb.n_drawn < LB_DRAWN; k++)
-			for (m = 0; m < lb.n; m++) if (!strcmp(lb.maps[m], mt->series[k])) { lb.drawn[lb.n_drawn++] = m; break; }
-		lb.drawn_at = curtime;
+	if (!lb.n_drawn && Match_DrawnAt()) {   // drawn (the state's word: when it came in, the reveal from then): in play order
+		for (k = 0; k < mt->n_series && lb.n_drawn < QWL_MM_SERIES; k++)
+			for (m = 0; m < lb.n; m++) if (!strcmp(lb.maps[m], mt->series[k].map)) { lb.drawn[lb.n_drawn++] = m; break; }
 	}
-	lb.window = LB_VOTE_WINDOW;
-	*left = mt->vote_deadline ? Clamp01((float)(mt->vote_deadline - Sys_DoubleTime()) / LB_VOTE_WINDOW) : 1;
-	*rt = lb.drawn_at ? (float)(curtime - lb.drawn_at) : 0;
+	*left = Match_VoteLeft();
+	*rt = Match_DrawnAt() ? (float)(UI_Now() - Match_DrawnAt()) : 0;
 }
 
 void Lobby_Draw(float t)
 {
-	const qwl_mm_t *mt = Play_Match();
+	const qwl_mm_t *mt = Match_Session();
+	const qwl_roster_t *ro = Match_Roster();
 	int total, side, i;
 	float vt = t - LOBBY_VOTE_AT, left, rt, cx = CW / 2, chance[LB_MAPS];
-	float top = BAR_H + 10, gy, cw, ch, gy3;
-	lb_reveal_t rv;
-	if (!lb.open) Lobby_Open();
+	float top = BAR_H + 10, gy, gh, cw, ch, gw, avail, heard_t, heard_rt;
+	int rows, cols;
+	Lobby_Ensure();
 	if (mt) Lobby_Live(mt, &left, &rt);
 	else Lobby_Mock(vt, &left, &rt);
-	total = lb.n_who;
-	side = lb.n_us;
-	rv = lb.n_drawn || (mt && lb.drawn_at) ? Lb_Reveal(rt) : (lb_reveal_t){ -1, -1, 0, -1, 0, -1 };
-	if (mt && rv.join >= LB_JOIN_CONNECT_AT && mt->status == QWL_SS_ACTIVE && mt->server[0] && mt->token[0] && !lb.joined) {
-		Play_JoinServer();   // the server's up and the reveal's done: in, with this match's token
-		lb.joined = true;
-	}
+	total = ro->n;
+	side = ro->n_us;
+	heard_t = MatchFx_Heard(lb.heard_t, t);
+	heard_rt = MatchFx_Heard(lb.heard_rt, rt);
 	Lb_Chances(chance);
-	cw = min((float)LB_CARD_W, CW - 2 * LB_SIDE_W);   // the room between the sides
-	// the maps (and the sides on them) centred on the screen, whatever the title above:
-	// as tall as keeps them clear of it, the same room left below
-	ch = min((float)LB_CARD_H, (CH - 2 * (top + LB_HEAD_H) - (lb.n - 1) * LB_GAP) / max(1, lb.n));
-	gy = (CH - (lb.n * ch + (lb.n - 1) * LB_GAP)) / 2;
+	// the maps a row each, stacked in one column or two (and the sides on them), centred
+	// on the screen whatever the title above: as wide as fits between the sides' names,
+	// as tall as keeps them clear of the title (the same room left below)
+	gw = min((float)LB_GRID_W, CW - 2 * (max(Lb_SideReach(ro, 0, side), Lb_SideReach(ro, side, total - side)) + LB_GRID_CLEAR));
+	avail = CH - 2 * (top + LB_HEAD_H);
+	cols = lb.n > LB_ONE_COL ? 2 : 1;
+	rows = max(1, (lb.n + cols - 1) / cols);
+	cw = min((float)LB_COL_W, (gw - (cols - 1) * LB_COL_GAP) / cols);
+	ch = min((float)LB_CARD_H, (avail - (rows - 1) * LB_GAP) / rows);
+	gh = rows * ch + (rows - 1) * LB_GAP;
+	gy = (CH - gh) / 2;
 
-	// the title, the seconds left, its bars either side shrinking as they run;
-	// at the foot the ballot (what's left of yours), once drawn what comes next
+	// the ground lit, a deep cyan light over it
+	UI_BlendAdd();
+	MatchFx_Light(cx, CH * 0.45f, CW * 1.5f, CH * 1.4f, "glow-white", MATCH_HEX_PHASE, LB_GROUND_LIGHT * ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
+	UI_BlendNormal();
+
+	// over the maps the title, the seconds left (the last ticking, flashing white), its
+	// bars either side shrinking as they run, its frame; under them, the frame upside
+	// down, the ballot (what's left of yours) in it
 	{
-		float e = Lb_In(t, LOBBY_VOTE_AT), old = PushAlpha(e), y = top - 50 - 20 * (1 - e);
-		qwl_text_t tt = THead(50, COL_WHITE), num = THead(50, COL_ACCENT), sub = TLabel(12, COL_FG_2);
-		const char *title = "VOTE FOR MAPS";
-		const char *secs = lb.n_drawn ? "" : va("%d", (int)ceil(left * lb.window));
-		float tw, nw, x, by;
+		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), y, byb = gy + gh + LB_HDR_DOWN + LB_HDR_CLEAR + 20 * (1 - e);
+		int left_s = (int)ceil(left * (mt ? Match_VoteWindow() : LOBBY_VOTE_SECS));
+		qwl_text_t tt = THead(50, COL_WHITE), num, sub = TLabel(16, COL_FG_2);
+		const char *title = "VOTE FOR YOUR MAPS";
+		const char *secs = lb.n_drawn ? "" : va("%d", left_s);
+		float tw, nw, x, by, gap;
+		if (!lb.n_drawn && left_s != lb.clock_was) {
+			if (lb.clock_was && left_s >= 1 && left_s <= LB_CLOCK_LAST) { UI_Sound(QWL_SND_CLOCK); lb.clock_at = UI_Now(); }
+			lb.clock_was = left_s;
+		}
+		num = THead(50, lb.clock_at ? ColorMix(COL_WHITE, COL_ACCENT, Clamp01((float)(UI_Now() - lb.clock_at) / LB_CLOCK_T)) : COL_ACCENT);
 		tt.track = 0.02f; sub.track = 0.3f;
 		tw = UI_TextWidth(tt, title);
 		nw = secs[0] ? Lb_DigitW(num) * 2 + 18 : 0;   // room for two, so 9 after 10 holds still too
 		x = cx - (tw + nw) / 2;
-		by = y + UI_CapHeight(tt) / 2;
+		by = gy - LB_HDR_DOWN - LB_HDR_CLEAR - 20 * (1 - e);
+		y = by - UI_CapHeight(tt) / 2;
+		gap = (tw + nw) / 2 + 30;
+		Draw_LbFrame(cx, by, gap, false, e);
+		Draw_LbFrame(cx, byb, gap, true, e);
 		UI_TextAt(x, y, tt, title);
 		if (secs[0]) Lb_Digits(x + tw + 18, y, num, secs);
 		if (!lb.n_drawn) {
-			float gap = (tw + nw) / 2 + 30;
 			Draw_LbFuse(cx - gap, by, -1, left);
 			Draw_LbFuse(cx + gap, by, 1, left);
 		}
-		UI_TextBox(Rect(0, CH - LB_BALLOT_Y + 20 * (1 - e), CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
-		           ? (lb.rv_landed < lb.n_drawn ? va("DRAWING MAP %d OF %d", lb.rv_landed + 1, lb.n_drawn) : "THE BEST OF 3 IS DRAWN  -  LOADING THE SERVER")
-		           : va("PICK %d  -  BAN %d  -  THREE ARE DRAWN, THE MORE PICKED THE LIKELIER  -  YOU HAVE %d + %d LEFT",
-		                Lb_Picks(), Lb_Bans(), Lb_Picks() - Lb_Mine(1), Lb_Bans() - Lb_Mine(-1)));
+		UI_TextBox(Rect(0, byb, CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
+		           ? "THE VOTE IS CLOSED"
+		           : va("PICKS LEFT %d  -  BANS LEFT %d", lb.budget_picks - Lb_Mine(1), lb.budget_bans - Lb_Mine(-1)));   // short: in the frame's gap, as the title is in its
 		PopAlpha(old);
 	}
 
 	// at the screen's edges, each side's light (after the hex frames' pillars)
-	Draw_LbEdge(false, Lb_In(t, LOBBY_VOTE_AT));
-	Draw_LbEdge(true, Lb_In(t, LOBBY_VOTE_AT));
+	MatchFx_SideEdge(false, ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
+	MatchFx_SideEdge(true, ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
 
 	// the sides: yours on the left, theirs on the right, centred on the maps
 	{
-		float stack_h = lb.n * ch + (lb.n - 1) * LB_GAP;
-		float e = Lb_In(t, LOBBY_VOTE_AT + 0.10f), old = PushAlpha(e), y = gy;
-		Draw_LbSide(LB_SIDE_X, y + (stack_h - Lb_SideH(side)) / 2, false, 0, side, e);
-		Draw_LbSide(CW - LB_SIDE_X, y + (stack_h - Lb_SideH(total - side)) / 2, true, side, total - side, e);
+		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), y = gy;
+		Draw_LbSide(ro, LB_SIDE_X, y + (gh - Lb_SideH(side)) / 2, false, 0, side, e);
+		Draw_LbSide(ro, CW - LB_SIDE_X, y + (gh - Lb_SideH(total - side)) / 2, true, side, total - side, e);
 		PopAlpha(old);
 	}
 
-	// the maps, stacked down the middle, one after another; once drawn, revealed
-	// (a tick each step, a lock as each lands), then the three in a modal over it all
-	{
-		if (rv.step >= 0 && rv.step != lb.rv_step) UI_Sound(QWL_SND_TICK);
-		if (rv.landed > lb.rv_landed) UI_Sound(QWL_SND_CONFIRM);
-		lb.rv_step = rv.step; lb.rv_landed = rv.landed;
-		gy3 = (CH - (lb.n_drawn * ch + (lb.n_drawn - 1) * LB_GAP)) / 2;   // the drawn gathered, in their order, about the middle
-		for (i = 0; i < lb.n; i++) {
-			float y = gy + i * (ch + LB_GAP);
-			int k;
-			for (k = 0; k < lb.n_drawn; k++) if (lb.drawn[k] == i) y += (gy3 + k * (ch + LB_GAP) - y) * rv.gather;
-			Draw_LbCard(Rect(cx - cw / 2, y, cw, ch), i, chance[i], Lb_In(t, LOBBY_VOTE_AT + 0.15f + 0.05f * i), &rv);
-		}
+	// the maps, down the first column then the second, all coming in with the rest
+	for (i = 0; i < lb.n; i++) {
+		float gx = cx - (cols * cw + (cols - 1) * LB_COL_GAP) / 2 + (i / rows) * (cw + LB_COL_GAP);
+		Draw_LbCard(Rect(gx, gy + (i % rows) * (ch + LB_GAP), cw, ch), i, chance[i], ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
 	}
-	if (rv.join >= 0) Draw_LbJoin(rv.join);
+
+	// as it comes in, VOTE FOR YOUR MAPS over it (the announcer saying it); once drawn, VOTE CLOSED in red,
+	// the maps drawn revealed under it as it goes, then ENTERING GAME (its
+	// server's joined by the state, Lobby_JoinAt in)
+	Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, "VOTE FOR YOUR MAPS", MATCH_HEX_PHASE);
+	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
+	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_HIT_AT, QWL_SND_VOTE_HIT);
+	if (lb.n_drawn) {
+		char maps[QWL_MM_SERIES][QWL_MAP_NAME];
+		float ju = rt - LB_REVEAL_AT - Reveal_JoinAt(lb.n_drawn);
+		for (i = 0; i < lb.n_drawn; i++) strlcpy(maps[i], lb.maps[lb.drawn[i]], sizeof(maps[0]));
+		Reveal_Draw(rt - LB_REVEAL_AT, heard_rt - LB_REVEAL_AT, maps, lb.n_drawn);
+		Match_PhaseBand(rt, PHASE_SECS, "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
+		if (ju >= 0) Join_Draw(ju, "ENTERING GAME");
+		lb.heard_rt = rt;
+	}
+	lb.heard_t = t;
+}
+
+void Lobby_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, lb);
 }
 
 // A pick or a ban (again: taken back), while the time runs and you have one left.
@@ -979,15 +715,28 @@ qbool Lobby_Click(int id)
 	if (id >= HIT_LOBBY_CARD0 && id <= HIT_LOBBY_CARD_LAST) return true;   // the card: only lit under the pointer
 	if (m < 0) return false;
 	if (lb.n_drawn || m >= lb.n) return true;
-	if (lb.mine[m] != kind && (lb.mine[m] || Lb_Mine(kind) >= (kind > 0 ? Lb_Picks() : Lb_Bans()))) return true;   // neither yours to take back nor one left to cast
-	if (Play_Match()) QWL_API_MatchVote(lb.maps[m], kind > 0);   // the server's (cast, or taken back)
+	if (lb.mine[m] != kind && (lb.mine[m] || Lb_Mine(kind) >= (kind > 0 ? lb.budget_picks : lb.budget_bans))) return true;   // neither yours to take back nor one left to cast
+	if (Match_Session()) QWL_API_MatchVote(lb.maps[m], kind > 0);   // the server's (cast, or taken back)
 	else lb.vote[0][m] = lb.vote[0][m] == kind ? 0 : kind;
 	UI_Sound(QWL_SND_TICK);
 	return true;
 }
 
-// The lobby gone (the queue's over): the next opens fresh.
-void Lobby_Close(void)
+// The series' first map: the server's; the mock's, drawn; else the pool's
+// first (the lobby opened for the match, if it isn't yet: a preview's).
+const char *Lobby_FirstMap(void)
 {
-	lb.open = false;
+	const qwl_mm_t *mt = Match_Session();
+	if (mt && mt->n_series) return mt->series[0].map;
+	Lobby_Ensure();
+	return lb.n_drawn ? lb.maps[lb.drawn[0]] : lb.n ? lb.maps[0] : "";
+}
+
+// Seconds from the draw to its server joined: VOTE CLOSED, the reveal
+// (Reveal_JoinAt; not open for this match: none) and a moment of ENTERING
+// GAME.
+float Lobby_JoinAt(void)
+{
+	if (!lb.open || lb.for_id != Match_Id() || !lb.n_drawn) return 0;
+	return LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn) + LB_JOIN_CONNECT_AT;
 }

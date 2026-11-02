@@ -18,7 +18,7 @@ enum {
 // panel stays put.
 
 #define SHOP_TABS      5
-static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };
+static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (qwl_shop_tab_t's order)
 static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "mythic" };
 
 static int    shop_tab = 0;
@@ -264,7 +264,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 
 static void Draw_Shop(float dt)
 {
-	float w = min(CW - 2 * max(48.0f, CW * 0.05f), 1560.0f), x0 = (CW - w) / 2;
+	float w = PageContentW(1560), x0 = (CW - w) / 2;
 	float panel_w = 340, gw = w - panel_w - 28, y, e, old;
 	int slot = 0, i;
 	float gy0 = SUBNAV_BOTTOM + 22;   // under the sub-bar (the shell draws it: shop_subnav)

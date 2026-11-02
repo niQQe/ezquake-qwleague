@@ -106,6 +106,51 @@ static qbool LoadSession(char *base, size_t bn, char *sess, size_t sn, char *cs,
 }
 
 // ---------------------------------------------------------------------------
+// preferences file: <basedir>/qwleague_prefs.json, the client's own choices
+// kept across runs (string values by key; the main thread's only). Read once
+// at start (QWL_API_Init), not from a frame.
+
+#define QWL_PREFS_FILE "qwleague_prefs.json"
+static json_t *prefs;
+
+static void PrefsPath(char *out, size_t n)
+{
+	snprintf(out, n, "%s/%s", com_basedir, QWL_PREFS_FILE);
+}
+
+static void PrefsLoad(void)
+{
+	char path[MAX_OSPATH];
+	json_error_t err;
+	PrefsPath(path, sizeof(path));
+	if (!(prefs = json_load_file(path, 0, &err)) || !json_is_object(prefs)) {
+		json_decref(prefs);
+		prefs = json_object();
+	}
+}
+
+const char *QWL_API_PrefGet(const char *key)
+{
+	json_t *v = prefs ? json_object_get(prefs, key) : NULL;
+	return json_is_string(v) ? json_string_value(v) : "";
+}
+
+void QWL_API_PrefSet(const char *key, const char *value)
+{
+	char path[MAX_OSPATH], *text;
+	FILE *f;
+	if (!prefs || !strcmp(QWL_API_PrefGet(key), value)) return;
+	json_object_set_new(prefs, key, json_string(value));
+	PrefsPath(path, sizeof(path));
+	text = json_dumps(prefs, JSON_INDENT(2));
+	if (text && (f = fopen(path, "wb"))) {
+		fwrite(text, 1, strlen(text), f);
+		fclose(f);
+	}
+	free(text);
+}
+
+// ---------------------------------------------------------------------------
 // http
 
 static size_t WriteCb(void *chunk, size_t size, size_t nmemb, void *user_data)
@@ -389,6 +434,28 @@ qwl_auth_t QWL_API_Auth(void)
 	return snap;
 }
 
+// JSON helpers every area's parser uses: a string into a fixed buffer ("" when
+// it's missing or not a string), an integer (0), a number (`none`).
+void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
+{
+	json_t *v = json_object_get(obj, key);
+	if (json_is_string(v)) strlcpy(dst, json_string_value(v), n);
+	else dst[0] = '\0';
+}
+
+int QWLA_JInt(json_t *o, const char *k)
+{
+	return (int)json_integer_value(json_object_get(o, k));
+}
+
+// A side (a team, a winner): 1 or 2; anything else — none, a draw, a value
+// out of range — is 0. What indexes the sides' arrays reads it through here.
+int QWLA_JSide(json_t *o, const char *k)
+{
+	int t = QWLA_JInt(o, k);
+	return t == 1 || t == 2 ? t : 0;
+}
+
 float QWLA_JNum(json_t *o, const char *k, float none)
 {
 	json_t *v = json_object_get(o, k);
@@ -511,6 +578,38 @@ void QWLA_CacheEdited(qwla_slot_t *s, qbool refetch)
 }
 
 
+// A change sent to the server whose answer nothing waits for; once it's in,
+// the snapshot it changed (kc / key, when given) is fetched again.
+typedef struct { char method[8], path[128], body[160], key[96]; qwla_cache_t *kc; } fire_t;
+
+static int Fire_Job(void *p)
+{
+	fire_t *f = (fire_t *)p;
+	char buf[512], err[160];
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	qwla_slot_t *s;
+	QWLA_Request(f->method, f->path, strcmp(f->method, "POST") ? NULL : f->body, true, &out, NULL, err, sizeof(err));
+	if (f->kc) {
+		SDL_LockMutex(qwla_mutex);
+		if ((s = QWLA_CacheFind(f->kc, f->key)) != NULL) QWLA_CacheEdited(s, true);
+		SDL_UnlockMutex(qwla_mutex);
+	}
+	free(f);
+	return 0;
+}
+
+void QWLA_Fire(const char *method, const char *path, const char *body, qwla_cache_t *kc, const char *key)
+{
+	fire_t *f = (fire_t *)calloc(1, sizeof(*f));
+	if (!f) return;
+	strlcpy(f->method, method, sizeof(f->method));
+	strlcpy(f->path, path, sizeof(f->path));
+	strlcpy(f->body, body ? body : "{}", sizeof(f->body));
+	if (kc) strlcpy(f->key, key, sizeof(f->key));
+	f->kc = kc;
+	if (!QWLA_Submit(Fire_Job, f)) free(f);
+}
+
 // For qwl_clip.c: one GET (with the session) into buf, and a file download.
 long QWL_API_Get(const char *path, char *buf, size_t cap, char *err, size_t errn)
 {
@@ -532,6 +631,7 @@ void QWL_API_Init(void)
 	qwla_mutex = SDL_CreateMutex();
 	ShareInit();
 	Net_Init();
+	PrefsLoad();
 
 	if ((env = getenv("QWL_API")) && env[0]) {
 		strlcpy(qwla_base, env, sizeof(qwla_base));

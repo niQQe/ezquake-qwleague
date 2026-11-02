@@ -8,7 +8,7 @@ QWLeague screen — shared helpers: easing, alpha, formatting, tiers, flags, pan
 #define COL_TIER_SILVER   QWL_RGB(QWL_HEX_TIER_SILVER, 255)
 #define COL_TIER_PLAT     QWL_RGB(QWL_HEX_TIER_PLATINUM, 255)
 
-const qwl_mode_t qwl_mock_modes[] = {
+const qwl_mode_t qwl_modes[] = {
 	{ "1on1",   "1on1",      "The classic duel - Bo3",                 1, false, 1834, 12, 0 },
 	{ "aim",    "Aim",       "dmm4 duel - 3-minute maps - Bo3",        1, false, 1790, 21, 0 },
 	{ "2on2",   "2on2",      "Auto-filled duos - Bo3",                 2, false, 1710, 40, 0 },
@@ -198,11 +198,11 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 
 #define HERO_ARMS 14.0f   // degrees his arms come down from the A-pose he was made in
 
-qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, const char *wear, float dt, float alpha)
+qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha)
 {
 	qwl_model_pose_t idle;
 	UI_CharacterLookAt(look, cx, foot - h * 0.82f, h * 0.9f, dt);
-	UI_CharacterIdle(UI_AnimTime(), 1, HERO_ARMS, look, &idle);   // breathing, looking round, following the pointer
+	UI_CharacterIdle(UI_AnimTime(), seed, HERO_ARMS, look, &idle);   // breathing, looking round (seed: its own moments), following the pointer
 	idle.wear = wear;
 	UI_ModelReflect(0.45f);
 	return UI_Model(cx, foot, h, QWL_HERO_MODEL, 0, 4, 1, light, 1, &idle, alpha);
@@ -238,6 +238,25 @@ float EaseInCubic(float t) { return t * t * t; }
 float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
 float EaseOutCubic(float t) { float u = 1 - t; return 1 - u * u * u; }
 float EaseInOutCubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float)pow(-2 * t + 2, 3) / 2; }
+// Eased out past its end and back: an overshoot that settles.
+float EaseOutBack(float u)
+{
+	float c = 1.70158f;
+	return 1 + (c + 1) * (u - 1) * (u - 1) * (u - 1) + c * (u - 1) * (u - 1);
+}
+// Colour a toward colour b by k (0..1), channel by channel, opaque.
+color_t ColorMix(color_t a, color_t b, float k)
+{
+	byte x[4], y[4];
+	COLOR_TO_RGBA(a, x);
+	COLOR_TO_RGBA(b, y);
+	return RGBA_TO_COLOR((byte)(x[0] + (y[0] - x[0]) * k), (byte)(x[1] + (y[1] - x[1]) * k), (byte)(x[2] + (y[2] - x[2]) * k), 255);
+}
+// Hex a toward hex b by k (0..1), channel by channel, opaque.
+color_t HexMix(unsigned a, unsigned b, float k)
+{
+	return ColorMix(QWL_RGB(a, 255), QWL_RGB(b, 255), k);
+}
 // The same for the page's frame (header, mode tabs): it runs off the page's
 // arrival only, so switching modes leaves it standing still.
 // "3 DAYS AGO": how long since `when`, to the day; older, its date.
@@ -270,15 +289,37 @@ float ViewClock(double t0)
 	return (float)min(UI_Now() - t0, (double)PageClock());
 }
 
+float ArriveIn(float t, float at, float dur)
+{
+	return EaseOutCubic(Clamp01((t - at) / dur));
+}
+
+float PageMargin(void)
+{
+	return max(48.0f, CW * 0.05f);
+}
+
+float PageContentW(float most)
+{
+	float w = CW - 2 * PageMargin();
+	return min(w, most);
+}
+
 float HeaderIn(int i, float step, float dur)
 {
 	return Stagger(PageClock(), i, step, dur);
 }
 float PushAlpha(float a) { return Draw_MultiplyOverallAlpha(a); }
 void  PopAlpha(float old) { Draw_SetOverallAlpha(old); }
-static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie" };
+static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie", "gb", "us", "au", "br", "pt" };
 // A small flag (or the country code when we have no art); returns its width.
 float Draw_Flag(float x, float cy, const char *cc)
+{
+	return Draw_FlagH(x, cy, 11, cc);
+}
+
+// ...`h` tall (8:5).
+float Draw_FlagH(float x, float cy, float h, const char *cc)
 {
 	char lc[4] = { 0 };
 	int i;
@@ -286,15 +327,15 @@ float Draw_Flag(float x, float cy, const char *cc)
 	for (i = 0; i < 2 && cc[i]; i++) lc[i] = (char)tolower((unsigned char)cc[i]);
 	for (i = 0; i < (int)(sizeof(known_flags) / sizeof(known_flags[0])); i++) {
 		if (!strcmp(lc, known_flags[i])) {
-			UI_Pic(Rect(x, cy - 5.5f, 17.6f, 11), va("flag-%s", lc), 1.0f);
-			return 17.6f;
+			UI_Pic(Rect(x, cy - h / 2, h * 1.6f, h), va("flag-%s", lc), 1.0f);
+			return h * 1.6f;
 		}
 	}
 	{
-		qwl_text_t t = TLabel(7, COL_FG_DIM);
-		float w = UI_TextWidth(t, UI_Upper(cc)) + 8;
-		UI_NineSlice(Rect(x, cy - 6, w, 12), 3, "rr-surface-3", 1.0f);
-		UI_TextBox(Rect(x, cy - 6, w, 12), t, HA_CENTER, VA_MIDDLE, UI_Upper(cc));
+		qwl_text_t t = TLabel(h * 0.64f, COL_FG_DIM);
+		float w = UI_TextWidth(t, UI_Upper(cc)) + h * 0.73f;
+		UI_NineSlice(Rect(x, cy - h * 0.55f, w, h * 1.1f), 3, "rr-surface-3", 1.0f);
+		UI_TextBox(Rect(x, cy - h * 0.55f, w, h * 1.1f), t, HA_CENTER, VA_MIDDLE, UI_Upper(cc));
 		return w;
 	}
 }
@@ -371,6 +412,55 @@ color_t QwlrColor(float r) { return UI_QwlrColor(r); }
 // A heading set inside a panel: accent tick, title, a hint on the right, a rule.
 // A section's title, free above its card (the profile's, Overwatch's): the
 // title on the left, a hint on the right, in a row `h` tall.
+float SideClock(double t0)
+{
+	return ViewClock(t0) - SIDE_CONTENT_AT;
+}
+
+void Draw_Cross(qwl_rect_t x, int id, float k)
+{
+	float cx = x.x + x.w / 2, cy = x.y + x.h / 2, d = x.w * 0.2f;
+	color_t c = QWL_RGB(UI_Hover() == id ? 0xffffff : QWL_HEX_FG_DIM, (int)(255 * k));
+	if (UI_Hover() == id) UI_NineSlice(x, WP(6), "rr-surface-hi", 1.0f);
+	UI_Line(cx - d, cy - d, cx + d, cy + d, WP(1.6f), c);   // (UI_Line ignores the overall alpha: k carries it)
+	UI_Line(cx - d, cy + d, cx + d, cy - d, WP(1.6f), c);
+	UI_Region(id, x);
+}
+
+qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
+{
+	qwl_rect_t p = Rect(CW - SIDE_W * EaseInOutCubic(k), 0, SIDE_W, CH);
+	float fade = min(1.0f, k * 2), e = Stagger(SideClock(t0), 0, 0.04f, 0.4f), o;
+
+	// everything behind it dims, the bars too; anywhere on it shuts the panel
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * k)));   // (linear: the dim just fades)
+	UI_Backdrop(S->scrim, Rect(0, 0, CW, CH));
+
+	UI_Drop(p, WP(40), 0.9f);
+	UI_Backdrop(S->panel, p);
+	UI_Fill(p, COL_SURFACE);
+	UI_ClipBegin(p);
+	UI_PicTint(Rect(p.x - WP(160), p.y - WP(200), WP(520), WP(400)), "glow-white", COL_ACCENT, 0.12f);
+	UI_ClipEnd();
+	UI_Fill(Rect(p.x, p.y, 1, p.h), COL_BORDER_STRONG);
+	UI_Fill(Rect(p.x, p.y, WP(3), SIDE_HEAD_H), COL_ACCENT);
+
+	// its head: the kicker, the title, the line under it; its close
+	o = PushAlpha(e);
+	{
+		qwl_text_t kt = TLabel(WP(9), COL_ACCENT_HOT), tt = THead(WP(28), COL_WHITE), st = TLabel(WP(9), COL_FG_DIM);
+		float x = p.x + WP(26) + WP(24) * (1 - e);
+		kt.track = 0.45f; tt.track = 0.04f; st.track = 0.28f;
+		UI_TextAt(x, p.y + WP(20), kt, S->kicker);
+		UI_TextAt(x, p.y + WP(42), tt, S->title);
+		if (S->sub && S->sub[0]) UI_TextAt(x, p.y + WP(42) + UI_CapHeight(tt) + WP(12), st, S->sub);
+		Draw_Cross(Rect(x - WP(26) + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), S->close, e * fade);
+		UI_Fill(Rect(x - WP(26) + WP(20), p.y + SIDE_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);
+	}
+	PopAlpha(o);
+	return Rect(p.x, p.y + SIDE_HEAD_H, p.w, p.h - SIDE_HEAD_H);
+}
+
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint)
 {
 	qwl_text_t t = THead(WP(24), COL_WHITE);
@@ -389,10 +479,15 @@ color_t RankColor(int rank, color_t rest)
 }
 
 // Item rarity (common, rare, epic, legendary, mythic), as the web's palette.
-color_t RarityColor(int rarity, int a)
+unsigned RarityHex(int rarity)
 {
 	static const unsigned hex[5] = { 0x8b929c, 0x3b9dff, 0xb06bff, 0xf5b21a, 0xff4133 };
-	return QWL_RGB(hex[bound(0, rarity, 4)], a);
+	return hex[bound(0, rarity, 4)];
+}
+
+color_t RarityColor(int rarity, int a)
+{
+	return QWL_RGB(RarityHex(rarity), a);
 }
 
 // A panel: the surface and its head.
@@ -401,7 +496,7 @@ color_t RarityColor(int rarity, int a)
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint)
 {
 	Draw_SectionTitle(r.x, r.y, r.w, PANEL_TITLE_H, title, hint);
-	UI_Card(Rect(r.x, r.y + PANEL_TITLE_H + PANEL_GAP, r.w, r.h - PANEL_TITLE_H - PANEL_GAP), COL_ROW);
+	UI_Box(Rect(r.x, r.y + PANEL_TITLE_H + PANEL_GAP, r.w, r.h - PANEL_TITLE_H - PANEL_GAP), COL_ROW);
 }
 // A group heading between card grids: diamond, label, a rule fading out.
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count)
@@ -439,6 +534,119 @@ color_t QwSwatch(int c, int a) { return QWL_RGB(qw_swatch[bound(0, c, 16)], a); 
 // A kit colour as a side's light: QwBright, but 16 (no colour) a grey that
 // still reads as lit.
 color_t QwLight(int c, int a) { return c == 16 ? QWL_RGB(QWL_HEX_KIT_NONE, a) : QwBright(c, a); }
+// ---------------------------------------------------------------------------
+// a match's sides
+
+qbool SideKits(int top1, int top2)
+{
+	return top1 >= 0 && top2 >= 0 && top1 != top2;
+}
+
+color_t SideLight(int team, int kit, int a)
+{
+	static const unsigned hex[3] = { QWL_HEX_SIDE_NONE, QWL_HEX_SIDE1, QWL_HEX_SIDE2 };
+	if (team < 1 || team > 2) return QWL_RGB(hex[0], a);
+	return kit >= 0 ? QwLight(kit, a) : QWL_RGB(hex[team], a);
+}
+
+color_t SideSwatch(int team, int kit, int a)
+{
+	static const unsigned hex[3] = { QWL_HEX_SWATCH_NONE, QWL_HEX_SWATCH1, QWL_HEX_SWATCH2 };
+	if (team < 1 || team > 2) return QWL_RGB(hex[0], a);
+	return kit >= 0 ? QwSwatch(kit, a) : QWL_RGB(hex[team], a);
+}
+
+// ---------------------------------------------------------------------------
+// the map shot: a map's screenshot with its scoreboard on it, the web's look
+
+#define SHOT_DARK  (90 / 255.0f)   // the darkening over the art: the board reads over any map
+#define SHOT_LOST  0.65f           // a side that lost the map: its swatches this strong
+
+const char *MapShot(const char *map)
+{
+	const char *pic = va("mapshot/%s", map);
+	return UI_PicExists(pic) ? pic : "mapshot/_none";
+}
+
+float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s)
+{
+	qwl_text_t sh = t;
+	sh.color = QWL_RGB(HEX_BLACK, 200);
+	UI_TextFit(x + 1, y + 1, sh, room, s);
+	UI_TextFit(x, y, t, room, s);
+	return min(UI_TextWidth(t, s), room);
+}
+
+void Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a)
+{
+	float o = PushAlpha(a);
+	UI_NineSliceTint(b, WP(3), "rr-white", swatch, 1.0f);
+	UI_TextBox(b, TS(F_DISPLAY, b.h * 0.7f, 0.02f, COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", frags));
+	PopAlpha(o);
+}
+
+static qwl_text_t ShotName(void)
+{
+	qwl_text_t t = TLabel(WP(10), QWL_RGB(HEX_WHITE, 230));
+	t.track = 0.3f;
+	return t;
+}
+
+void Draw_MapShot(qwl_rect_t c, const char *map, const char *name)
+{
+	UI_PicRounded(c, MapShot(map), SHOT_ASPECT, WP(8), 1.0f);
+	UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, SHOT_DARK);
+	if (name) Draw_ShadowText(c.x + WP(14), c.y + WP(12), ShotName(), c.w - WP(44), name);
+}
+
+float ShotBoardH(const qwl_shotboard_t *b)
+{
+	return (b->sides ? 2 * SHOT_ROW + WP(14) : 0) + b->n * SHOT_ROW;
+}
+
+// The board: the sides' totals in their swatches (the bigger first) and a
+// rule, a team game; then every player by frags, a side that lost the map
+// dimmed; names open profiles. Under the shot's name, in the middle of what's
+// left of it; from the left, or centred as wide as its longest line.
+void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
+{
+	qwl_text_t nt = TBody(WP(11.5f), COL_WHITE), st = TLabel(WP(9), QWL_RGB(HEX_WHITE, 215));
+	int order[SHOT_LINES], n = min(b->n, SHOT_LINES), k, j;
+	float room = c.w - WP(70), bw = c.w - WP(28), x, y, w;
+	if (b->winner) UI_Circle(c.x + c.w - WP(16), c.y + WP(12) + UI_CapHeight(ShotName()) / 2, WP(3.5f), b->light[b->winner]);
+	if (centred) {   // as wide as its longest line
+		bw = 0;
+		for (k = 0; k < n; k++) { w = UI_TextWidth(nt, b->lines[k].who); bw = max(bw, WP(38) + min(w, room)); }
+		if (b->sides) for (k = 0; k < 2; k++) if (b->side_name[k]) { w = UI_TextWidth(st, b->side_name[k]); bw = max(bw, WP(42) + min(w, room)); }
+	}
+	x = centred ? c.x + (c.w - bw) / 2 : c.x + WP(14);
+	y = c.y + SHOT_TOP + max(0.0f, (c.h - SHOT_TOP - WP(12) - ShotBoardH(b)) / 2);
+	if (b->sides) {
+		int first = b->frags[1] > b->frags[0] ? 2 : 1;
+		for (k = 0; k < 2; k++) {
+			int t = k ? 3 - first : first;
+			Draw_FragBox(Rect(x, y + WP(2), WP(34), WP(17)), b->frags[t - 1], b->swatch[t], b->winner && b->winner != t ? SHOT_LOST : 1.0f);
+			if (b->side_name[t - 1]) Draw_ShadowText(x + WP(42), y + WP(10) - UI_CapHeight(st) / 2, st, room, b->side_name[t - 1]);
+			y += SHOT_ROW;
+		}
+		UI_Pic(Rect(x, y + WP(6), bw, 1), "line-fade", 0.7f);
+		y += WP(14);
+	}
+	for (k = 0; k < n; k++) {   // by frags
+		for (j = k; j > 0 && b->lines[order[j - 1]].frags < b->lines[k].frags; j--) order[j] = order[j - 1];
+		order[j] = k;
+	}
+	for (k = 0; k < n; k++) {
+		const qwl_shotline_t *p = &b->lines[order[k]];
+		int hit = b->hit && p->username[0] ? b->hit(p->username) : -1;
+		nt.color = hit >= 0 && UI_Hover() == hit ? COL_ACCENT_HOT : COL_WHITE;
+		Draw_FragBox(Rect(x, y + WP(2), WP(30), WP(17)), p->frags, b->swatch[p->team], b->winner && b->winner != p->team ? SHOT_LOST : 1.0f);
+		w = Draw_ShadowText(x + WP(38), y + WP(10) - UI_CapHeight(nt) / 2, nt, room, p->who);
+		if (hit >= 0) UI_Region(hit, Rect(x + WP(34), y, w + WP(8), SHOT_ROW));
+		y += SHOT_ROW;
+	}
+}
+
 // A team tag in QW text (colour brackets, numbers, the red half of the
 // charset, UTF-8 escapes of it) as plain ASCII for our fonts.
 const char *QwPlain(const char *raw)
@@ -476,16 +684,35 @@ const char *CountryName(const char *cc)
 // Each kind of UI sound on its own channel of the local player (from
 // QWL_SND_CHAN, above the game's), so one only ever cuts itself short: S_LocalSound puts every
 // sound on the one channel, and the whoosh of a page arriving silenced the
-// click that brought it.
+// click that brought it. A map drawn landing rings on under the next: on a
+// free channel (0: one that never cuts another).
+#define SND_QUEUE_GAIN    4.0f   // the search's sound played this much louder than its file (+12 dB: it's at full scale already; the mixer's 16-bit path takes it unclamped)...
+#define SND_VOTE_HIT_GAIN 2.0f   // ...the vote's hit (+6 dB)...
+#define SND_REVEAL_GAIN   2.6f   // ...a map drawn landing (+8 dB: its sub takes the file's peak)...
+#define SND_REVEAL_LAST_GAIN 3.6f   // ...the last (+11 dB)...
+#define SND_HEADROOM      0.9f   // ...at most what keeps its own peak this far under full scale at the player's volume (never under its file's)
+
 void UI_Sound(qwl_snd_t s)
 {
 	static const char *const names[QWL_SND_COUNT] = {
 		[QWL_SND_HOVER] = "qwl/hover.wav", [QWL_SND_TICK] = "qwl/tick.wav", [QWL_SND_CONFIRM] = "qwl/confirm.wav",
 		[QWL_SND_BACK] = "qwl/back.wav", [QWL_SND_NOTIFY] = "qwl/notify.wav", [QWL_SND_WHOOSH] = "qwl/whoosh.wav",
+		[QWL_SND_CLOCK] = "qwl/clock.wav", [QWL_SND_RISE] = "qwl/rise.wav", [QWL_SND_REVEAL] = "qwl/reveal.wav",
+		[QWL_SND_REVEAL_LAST] = "qwl/reveal_last.wav", [QWL_SND_VS] = "qwl/vs.wav",
+		[QWL_SND_VS_SIDES] = "qwl/vs_sides.wav", [QWL_SND_QUEUE] = "qwl/queue.wav",
+		[QWL_SND_VOICE_VOTE] = "qwl/voice_vote.wav", [QWL_SND_VOTE_HIT] = "qwl/vote_hit.wav",
+		[QWL_SND_READY] = "qwl/ready.wav",
+	};
+	static const float gain[QWL_SND_COUNT] = {   // (0: as its file)
+		[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
+		[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN,
 	};
 	sfx_t *sfx;
+	float vol = 1;
 	if (!snd_initialized || !snd_started || s < 0 || s >= QWL_SND_COUNT) return;
-	if ((sfx = S_PrecacheSound((char *)names[s])) != NULL) S_StartSound(cl.playernum + 1, QWL_SND_CHAN + s, sfx, vec3_origin, 1, 0);
+	if (gain[s] > 0)   // louder than their files can be, never past full scale
+		vol = max(1.0f, min(gain[s], SND_HEADROOM / max(Cvar_Value("volume"), 0.01f)));
+	if ((sfx = S_PrecacheSound((char *)names[s])) != NULL) S_StartSound(cl.playernum + 1, s == QWL_SND_REVEAL ? 0 : QWL_SND_CHAN + s, sfx, vec3_origin, vol, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -520,7 +747,7 @@ void Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int b
 	t = TS(F_DISPLAY, r.w * (k > 2 ? 0.32f : 0.4f), 0.02f, COL_WHITE);
 	if (UI_TextWidth(t, tg) > r.w * 0.66f) t.px *= r.w * 0.66f / UI_TextWidth(t, tg);   // inside the trim
 	if (t.px < 9) return;   // too small to read (the font has a floor): the banner alone, its name is beside it
-	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, QWL_RGB(0x000000, 170)), HA_CENTER, VA_MIDDLE, tg);
+	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f + 1, r.w, r.h * 0.4f), TS(F_DISPLAY, t.px, 0.02f, QWL_RGB(HEX_BLACK, 170)), HA_CENTER, VA_MIDDLE, tg);
 	UI_TextBox(Rect(r.x, r.y + r.h * 0.2f, r.w, r.h * 0.4f), t, HA_CENTER, VA_MIDDLE, tg);
 }
 
@@ -558,7 +785,7 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 		if (u < 1) UI_TextBox(ROffset(face, 0, face.h * u), d, HA_CENTER, VA_MIDDLE, va("%02d", prev[set][i]));
 		UI_TextBox(ROffset(face, 0, -face.h * (1 - u)), d, HA_CENTER, VA_MIDDLE, va("%02d", v[i]));
 		UI_ClipEnd();
-		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), QWL_RGB(0x000000, 110));   // the flap's seam
+		UI_Fill(Rect(t.x + th * 0.14f, t.y + t.h * 0.42f, t.w - th * 0.28f, 1), QWL_RGB(HEX_BLACK, 110));   // the flap's seam
 		UI_TextBox(Rect(t.x, t.y + t.h - th * 0.27f, t.w, 0), l, HA_CENTER, VA_TOP, lab);
 		if (i < 3) UI_TextBox(Rect(t.x + t.w, t.y + th * 0.06f, gap, t.h * 0.7f), TS(F_DISPLAY, th * 0.34f, 0, COL_FG_FAINT), HA_CENTER, VA_MIDDLE, ":");
 	}

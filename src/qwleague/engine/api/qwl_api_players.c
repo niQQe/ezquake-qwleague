@@ -139,8 +139,6 @@ static qwl_profile_t profiles[PROFILE_SLOTS];   // guarded by mutex
 static double        profile_at[PROFILE_SLOTS], profile_used[PROFILE_SLOTS];
 static qbool         profile_busy[PROFILE_SLOTS];
 
-int QWLA_JInt(json_t *o, const char *k) { return (int)json_integer_value(json_object_get(o, k)); }
-
 static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 {
 	json_t *players = json_object_get(m, "players"), *series = json_object_get(m, "series"), *p;

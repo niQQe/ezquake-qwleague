@@ -2582,7 +2582,6 @@ void CL_Frame(double time)
 
 	QWL_Clip_Frame();   // a clip replay's start / camera / end (qwl_clip.c)
 	QWL_Ambience_Frame();   // the QWLeague screen's ambience (qwl_host.c)
-	Menu_QWLeague_Frame();  // ...and what it does with or without being up (matchmaking)
 	extratime += time;
 	minframetime = CL_MinFrameTime();
 	CL_MultiviewFrameStart ();
@@ -2623,6 +2622,8 @@ void CL_Frame(double time)
 
 	cls.trueframetime = extratime - 0.001;
 	cls.trueframetime = max(cls.trueframetime, minframetime);
+	QWL_API_Frame();        // QWLeague: what's due fetched (matchmaking's polling), a frame at a time...
+	Menu_QWLeague_Frame();  // ...and what the screen does with it, up or not (the match's state)
 	extratime -= cls.trueframetime;
 
 	if (Movie_IsCapturing()) {

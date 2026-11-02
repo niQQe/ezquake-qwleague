@@ -48,7 +48,7 @@ client_running() {
 winpath() { wslpath -w "$1"; }
 
 step_theme()   { python3 tools/qwl_theme.py "$WEB/frontend/src/app.css"; }
-step_icons()   { node tools/qwl_icons.mjs "$WEB/frontend" "$GAME/qw"; cp "$GAME"/qw/gfx/qwl/icon-*.png "$GAME/qw/gfx/qwl/_logo-mark-raw.png" dist/qwleague/qw/gfx/qwl/; }
+step_icons()   { node tools/qwl_icons.mjs "$WEB/frontend" "$GAME/qw"; cp "$GAME"/qw/gfx/qwl/icon-*.png "$GAME/qw/gfx/qwl/_logo-mark-raw.png" "$GAME/qw/gfx/qwl/_logo-splash-raw.png" dist/qwleague/qw/gfx/qwl/; }
 step_assets()  {
 	for d in "$GAME/qw" dist/qwleague/qw; do
 		"$PY" tools/qwl_assets.py "$WEB/frontend/static" "$d" --scale "${QWL_SCALE:-3}"

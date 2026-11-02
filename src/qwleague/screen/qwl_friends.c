@@ -1,0 +1,639 @@
+/*
+QWLeague screen — friends, the web's drawer as a side panel (Draw_SidePanel):
+the button right of the bell opens it, over whatever page is up.
+
+At the top a search: a name (two letters or more) finds players, each with a
+way to their profile and a + to ask them (a tick when they're a friend
+already); how the asking went shows under it a few seconds. Under it, in the
+scroll: who asks to be your friend (REQUESTS: accept, decline), then your
+friends, ONLINE then OFFLINE in the server's order (in a game, queueing, on,
+then by name) — each one's portrait with their presence on its corner, their
+name, what they're doing. A row opens their profile; its cross, under the
+pointer, asks to remove them (pressed again: gone).
+
+A request that arrives while you're elsewhere toasts (qwl_notify.c), its
+button opening this.
+
+qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (the dev client
+shows them from the start). Examples are only ever changed here: none of
+them is sent to the server.
+*/
+
+#include "qwl_menu.h"
+#include "qwl_match.h"
+
+#define FR_ROWS    (QWL_FRIENDS_MAX + FR_MOCK_N)
+#define FR_REQS    (QWL_FREQ_MAX + FR_MOCK_REQ_N)
+#define FR_FIND_N  6       // results shown
+#define FR_MOCK_N  6
+#define FR_MOCK_REQ_N 1
+
+enum {
+	HIT_FR_SCRIM = QWL_HITS_FRIENDS, HIT_FR_PANEL, HIT_FR_CLOSE, HIT_FR_SEARCH,
+	HIT_FR_FIND0, HIT_FR_FIND_LAST = HIT_FR_FIND0 + FR_FIND_N - 1,         // a result: its profile
+	HIT_FR_ADD0, HIT_FR_ADD_LAST = HIT_FR_ADD0 + FR_FIND_N - 1,            // ...asking them
+	HIT_FR_OK0, HIT_FR_OK_LAST = HIT_FR_OK0 + FR_REQS - 1,                 // a request: accept...
+	HIT_FR_NO0, HIT_FR_NO_LAST = HIT_FR_NO0 + FR_REQS - 1,                 // ...decline
+	HIT_FR_ROW0, HIT_FR_ROW_LAST = HIT_FR_ROW0 + FR_ROWS - 1,              // a friend: their profile...
+	HIT_FR_X0, HIT_FR_X_LAST = HIT_FR_X0 + FR_ROWS - 1                     // ...removing them
+};
+
+#define FR_FIELD_H  WP(42)
+#define FR_TOP_H    (FR_FIELD_H + WP(34))   // the search, the line under it
+#define FR_SEC_H    WP(34)
+#define FR_ROW_H    WP(64)
+#define FR_FIND_H   WP(44)
+#define FR_AV       WP(44)
+#define FR_BTN      WP(30)
+#define FR_EMPTY_H  WP(220)
+#define FR_DEBOUNCE 0.25    // seconds the search waits for the typing to stop
+#define FR_SAID_S   3.5     // ...how long what came of asking someone stays
+
+TRANSIENT static qbool        fr_open;
+TRANSIENT static float        fr_k;                 // the slide's timeline (as the bell's)
+TRANSIENT static double       fr_t0 = -10;
+TRANSIENT static qwl_scroll_t fr_scroll;
+TRANSIENT static CEditBox     fr_search;
+TRANSIENT static qbool        fr_typing;            // the search has the keys
+TRANSIENT static char         fr_query[40];         // what it asks for (the typing settled)
+TRANSIENT static char         fr_typed[40];         // ...what was typed, and when it last changed
+TRANSIENT static double       fr_typed_at;
+TRANSIENT static int          fr_arm;               // a friend whose cross was pressed once (0: none): pressed again, they go
+TRANSIENT static int          fr_said_gen = -1;     // the asking's answer shown (its gen), and since when
+TRANSIENT static double       fr_said_at = -100;
+TRANSIENT static int          fr_req_known = -1;    // the newest request seen (-1: not in yet): newer ones toast
+TRANSIENT static qwl_friend_t fr_row[FR_ROWS];      // row slot -> its friend, as drawn
+TRANSIENT static qwl_freq_t   fr_req[FR_REQS];      // ...its request
+TRANSIENT static char         fr_find[FR_FIND_N][40];
+#ifdef QWL_HOT
+TRANSIENT static qbool        fr_mock = true;       // qwl_mock_friends: examples in (the dev client shows them)
+#else
+TRANSIENT static qbool        fr_mock;
+#endif
+TRANSIENT static qwl_friend_t fr_mocks[FR_MOCK_N];
+TRANSIENT static int          fr_mock_n = -1;       // -1: not made yet
+TRANSIENT static qwl_freq_t   fr_mock_reqs[FR_MOCK_REQ_N];
+TRANSIENT static int          fr_mock_req_n;
+TRANSIENT static int          fr_mock_gen;
+
+// ---------------------------------------------------------------------------
+// the lists
+
+static void Fr_MockMake(void)
+{
+	static const struct { const char *name, *avatar, *mode, *kind, *queue; qbool online, away; } ex[FR_MOCK_N] = {
+		{ "Milton",    "avatar-14", "4on4at", "tournament", "",          true,  false },
+		{ "ParadokS",  "avatar-3",  "1on1",   "queue",      "",          true,  false },
+		{ "Grisling",  "avatar-22", "",       "",           "1on1,2on2", true,  false },
+		{ "wimpeeh",   "avatar-9",  "",       "",           "",          true,  true  },
+		{ "bernkaoch", "avatar-31", "",       "",           "",          false, false },
+		{ "Zero",      "default-2", "",       "",           "",          false, false },
+	};
+	int i;
+	for (i = 0; i < FR_MOCK_N; i++) {
+		qwl_friend_t *f = &fr_mocks[i];
+		memset(f, 0, sizeof(*f));
+		f->user_id = -1 - i;   // examples: negative ids, never sent to the server
+		strlcpy(f->username, ex[i].name, sizeof(f->username));
+		strlcpy(f->avatar, ex[i].avatar, sizeof(f->avatar));
+		f->in_game = ex[i].mode[0] != 0;
+		f->queueing = ex[i].queue[0] != 0;
+		f->online = ex[i].online;
+		f->away = ex[i].away;
+		strlcpy(f->game_mode, ex[i].mode, sizeof(f->game_mode));
+		strlcpy(f->game_kind, ex[i].kind, sizeof(f->game_kind));
+		strlcpy(f->queue_modes, ex[i].queue, sizeof(f->queue_modes));
+	}
+	fr_mock_n = FR_MOCK_N;
+	memset(fr_mock_reqs, 0, sizeof(fr_mock_reqs));
+	fr_mock_reqs[0].id = -1;
+	fr_mock_reqs[0].created_at = (double)time(NULL) - 40 * 60;
+	strlcpy(fr_mock_reqs[0].username, "Javve", sizeof(fr_mock_reqs[0].username));
+	strlcpy(fr_mock_reqs[0].avatar, "avatar-7", sizeof(fr_mock_reqs[0].avatar));
+	fr_mock_req_n = FR_MOCK_REQ_N;
+	fr_mock_gen++;
+}
+
+// Your friends as the panel shows them: the server's, the examples after
+// (when they're in), each side's online first. Rebuilt only when either changes.
+typedef struct { qwl_ladder_state_t state; char error[96]; int count, online; qwl_friend_t items[FR_ROWS]; } fr_list_t;
+
+static const fr_list_t *Fr_List(void)
+{
+	static qwl_friends_t snap;
+	static fr_list_t all;
+	static int gen = -1, mock_gen = -1;
+	int i, pass;
+	QWL_API_Friends(&snap);
+	if (fr_mock && fr_mock_n < 0) Fr_MockMake();
+	if (snap.gen == gen && (fr_mock ? fr_mock_gen : -1) == mock_gen) return &all;
+	gen = snap.gen;
+	mock_gen = fr_mock ? fr_mock_gen : -1;
+	all.state = snap.state;
+	strlcpy(all.error, snap.error, sizeof(all.error));
+	all.count = all.online = 0;
+	for (pass = 0; pass < 2; pass++) {   // online, then not
+		for (i = 0; i < snap.count; i++) if (snap.items[i].online == !pass) all.items[all.count++] = snap.items[i];
+		if (fr_mock) for (i = 0; i < fr_mock_n; i++) if (fr_mocks[i].online == !pass) all.items[all.count++] = fr_mocks[i];
+		if (!pass) all.online = all.count;
+	}
+	return &all;
+}
+
+// The requests to you: the examples first, then the server's, newest first.
+// One newer than any seen before toasts (not while this is open).
+typedef struct { int count; qwl_freq_t items[FR_REQS]; } fr_reqs_t;
+
+static const fr_reqs_t *Fr_Reqs(void)
+{
+	static qwl_freqs_t snap;
+	static fr_reqs_t all;
+	static int gen = -1, mock_gen = -1;
+	int i, top = 0;
+	QWL_API_FriendRequests(&snap);
+	if (fr_mock && fr_mock_n < 0) Fr_MockMake();
+	if (snap.gen == gen && (fr_mock ? fr_mock_gen : -1) == mock_gen) return &all;
+	gen = snap.gen;
+	mock_gen = fr_mock ? fr_mock_gen : -1;
+	if (snap.state == QWL_LADDER_READY) {
+		for (i = 0; i < snap.count; i++) {
+			const qwl_freq_t *r = &snap.items[i];
+			top = max(top, r->id);
+			if (fr_req_known >= 0 && r->id > fr_req_known && !fr_open) Notify_FriendRequest(r->username);
+		}
+		fr_req_known = max(fr_req_known, top);
+	}
+	all.count = 0;
+	if (fr_mock) for (i = 0; i < fr_mock_req_n; i++) all.items[all.count++] = fr_mock_reqs[i];
+	for (i = 0; i < snap.count; i++) all.items[all.count++] = snap.items[i];
+	return &all;
+}
+
+int Friends_Online(void)
+{
+	return Fr_List()->online;
+}
+
+int Friends_Asking(void)
+{
+	return Fr_Reqs()->count;
+}
+
+static qbool Fr_IsFriend(const char *name)
+{
+	const fr_list_t *L = Fr_List();
+	int i;
+	for (i = 0; i < L->count; i++) if (!strcasecmp(L->items[i].username, name)) return true;
+	return false;
+}
+
+// What the search found: the settled query's (two letters or more), you left out.
+static int Fr_Found(char out[FR_FIND_N][40])
+{
+	static qwl_find_t snap;
+	qwl_me_t me = QWL_API_Me();
+	int i, n = 0;
+	if (strlen(fr_query) < 2) return 0;
+	QWL_API_FindPlayers(fr_query, &snap);
+	if (snap.state != QWL_LADDER_READY || strcasecmp(snap.key, fr_query)) return -1;   // (another query's: still looking)
+	for (i = 0; i < snap.count && n < FR_FIND_N; i++) if (strcasecmp(snap.names[i], me.username)) strlcpy(out[n++], snap.names[i], sizeof(out[0]));
+	return n;
+}
+
+// ---------------------------------------------------------------------------
+// what they're doing
+
+// A mode as a status names it: its label (PLAY's), a practice's or a
+// tournament's by its size ("4on4 Practice").
+static const char *Fr_Mode(const char *id, const char *kind)
+{
+	static char buf[2][48];
+	static int which;
+	char base[16];
+	char *o = buf[which ^= 1];
+	int i;
+	qbool event = !strcmp(kind, "prac") || !strcmp(kind, "tournament");
+	strlcpy(base, id, sizeof(base));
+	if (event && strlen(base) > 2 && !strcasecmp(base + strlen(base) - 2, "at")) base[strlen(base) - 2] = '\0';
+	i = Match_ModeIndex(base);
+	strlcpy(o, i >= 0 ? qwl_modes[i].label : base, sizeof(buf[0]));
+	if (event) strlcat(o, !strcmp(kind, "prac") ? " Practice" : " Tournament", sizeof(buf[0]));
+	return o;
+}
+
+// The line under a friend's name, and its colour: in a game (its mode),
+// queueing (each mode), else on, away, off.
+static const char *Fr_Status(const qwl_friend_t *f, color_t *c)
+{
+	static char buf[96];
+	if (f->in_game) {
+		*c = COL_ACCENT_HOT;
+		snprintf(buf, sizeof(buf), "IN GAME  -  %s", UI_Upper(Fr_Mode(f->game_mode, f->game_kind)));
+		return buf;
+	}
+	if (f->queueing) {
+		char modes[64], *m;
+		*c = COL_ACCENT_HOT;
+		strlcpy(buf, "IN QUEUE", sizeof(buf));
+		strlcpy(modes, f->queue_modes, sizeof(modes));
+		for (m = strtok(modes, ","); m; m = strtok(NULL, ",")) {
+			strlcat(buf, "  -  ", sizeof(buf));
+			strlcat(buf, UI_Upper(Fr_Mode(m, "queue")), sizeof(buf));
+		}
+		return buf;
+	}
+	*c = !f->online ? COL_FG_FAINT : f->away ? QWL_RGB(QWL_HEX_WARN, 255) : COL_WIN;
+	return !f->online ? "OFFLINE" : f->away ? "AWAY" : "ONLINE";
+}
+
+// A portrait, presence on its corner: a dot ringed in the panel's ground.
+static void Fr_Avatar(qwl_rect_t r, const char *avatar, int presence)   // presence: -1 none, 0 off, 1 on, 2 away
+{
+	float d = WP(13);
+	qwl_rect_t dot = Rect(r.x + r.w - d + WP(3), r.y + r.h - d + WP(3), d, d);
+	UI_Avatar(r, avatar[0] ? avatar : NULL, presence == 0 ? 0.55f : 1.0f);
+	if (presence < 0) return;
+	UI_NineSliceTint(RInset(dot, -WP(2.5f)), d / 2 + WP(2.5f), "rr-white", COL_SURFACE, 1.0f);
+	UI_NineSliceTint(dot, d / 2, "rr-white", presence == 1 ? COL_WIN : presence == 2 ? QWL_RGB(QWL_HEX_WARN, 255) : COL_FG_FAINT, 1.0f);
+}
+
+// A round button with a glyph (NULL: a cross, drawn), in a tone (hex): its
+// wash, brighter under the pointer; id -1: shown, not pressed. a: its glyph's
+// presence (a drawn cross carries the row's entrance itself: UI_Line ignores
+// the overall alpha).
+static void Fr_Button(qwl_rect_t b, int id, const char *icon, unsigned tone, float a)
+{
+	qbool hot = id >= 0 && UI_Hover() == id;
+	unsigned ink = hot ? 0xffffff : tone;
+	UI_NineSliceTint(b, b.w / 2, "rr-white", QWL_RGB(tone, 255), hot ? 0.32f : 0.14f);
+	UI_NineSliceTint(b, b.w / 2, "rim-white", QWL_RGB(tone, 255), hot ? 0.7f : 0.35f);
+	if (icon) UI_PicTint(RCentered(b, b.w * 0.5f, b.w * 0.5f), icon, QWL_RGB(ink, 255), a);
+	else {
+		float cx = b.x + b.w / 2, cy = b.y + b.h / 2, d = b.w * 0.17f;
+		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(1.8f), QWL_RGB(ink, (int)(255 * a)));
+		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(1.8f), QWL_RGB(ink, (int)(255 * a)));
+	}
+	if (id >= 0) UI_Region(id, b);
+}
+
+// ---------------------------------------------------------------------------
+// drawing
+
+static float Fr_Section(float x, float y, const char *label, int n, color_t c, float e)
+{
+	qwl_text_t t = TLabel(WP(9), c), k = TLabel(WP(9), COL_FG_FAINT);
+	float o = PushAlpha(e), w;
+	t.track = k.track = 0.32f;
+	w = UI_TextAt(x + WP(24) * (1 - e), y + WP(14), t, label);
+	UI_TextAt(x + WP(24) * (1 - e) + w + WP(8), y + WP(14), k, va("%d", n));
+	PopAlpha(o);
+	return y + FR_SEC_H;
+}
+
+// A request: their portrait, their name, when they asked; accept, decline.
+static void Fr_ReqRow(qwl_rect_t r, const qwl_freq_t *q, int slot, float a)
+{
+	qwl_text_t nt = THead(WP(16), COL_WHITE), mt = TLabel(WP(8.5f), COL_ACCENT_HOT);
+	float tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, bw = 2 * FR_BTN + WP(10);
+	fr_req[slot] = *q;
+	mt.track = 0.25f;
+	UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
+	UI_NineSliceTint(Rect(r.x, r.y + WP(14), WP(3), r.h - WP(28)), WP(1.5f), "rr-white", COL_ACCENT, 1.0f);
+	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), q->avatar, -1);
+	UI_TextFit(tx, cy - WP(12) - UI_CapHeight(nt) / 2, nt, r.x + r.w - WP(20) - bw - WP(12) - tx, UI_Upper(q->username));
+	UI_TextFit(tx, cy + WP(10) - UI_CapHeight(mt) / 2, mt, r.x + r.w - WP(20) - bw - WP(12) - tx,
+	           q->created_at > 0 ? va("WANTS TO BE FRIENDS  -  %s", FmtAgo(q->created_at)) : "WANTS TO BE FRIENDS");
+	Fr_Button(Rect(r.x + r.w - WP(20) - bw, cy - FR_BTN / 2, FR_BTN, FR_BTN), HIT_FR_OK0 + slot, "icon-check", QWL_HEX_WIN, 1.0f);
+	Fr_Button(Rect(r.x + r.w - WP(20) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), HIT_FR_NO0 + slot, NULL, QWL_HEX_LOSS, a);
+}
+
+// A friend: their portrait and presence, their name, what they're doing;
+// pressed, their profile. Under the pointer the row lifts and its cross
+// comes in; pressed once it asks (REMOVE, in red), pressed again they go.
+static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot, float a)
+{
+	int id = HIT_FR_ROW0 + slot, xid = HIT_FR_X0 + slot;
+	qbool on = UI_Hover() == id || UI_Hover() == xid, armed = fr_arm == f->user_id;
+	float k = UI_EaseK(id, on), tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, tw;
+	color_t sc;
+	const char *status = Fr_Status(f, &sc);
+	qwl_text_t nt = THead(WP(16), f->online ? COL_WHITE : COL_FG_2), st = TLabel(WP(8.5f), sc);
+	st.track = 0.25f;
+	if (armed && UI_Hover() != xid) {   // the pointer left REMOVE: it asks again next time
+		armed = false;
+		fr_arm = 0;
+	}
+	fr_row[slot] = *f;
+	UI_GrowBeginK(r, on ? 1.0f : 0.0f);
+	UI_Region(id, r);
+	UI_NineSlice(r, WP(10), "rr-surface-row-hot", 0.85f * k);
+	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), f->avatar, !f->online ? 0 : f->away ? 2 : 1);
+	tw = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(12) - tx;
+	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(f->username));
+	UI_TextFit(tx, cy + WP(11) - UI_CapHeight(st) / 2, st, tw, status);
+	if (armed) {   // asking: the cross became REMOVE
+		qwl_rect_t b = Rect(r.x + r.w - WP(20) - WP(96), cy - FR_BTN / 2, WP(96), FR_BTN);
+		qwl_text_t bt = TLabel(WP(9), COL_WHITE);
+		bt.track = 0.28f;
+		UI_NineSliceTint(b, WP(6), "rr-white", COL_LOSS, UI_Hover() == xid ? 1.0f : 0.8f);
+		UI_TextBox(b, bt, HA_CENTER, VA_MIDDLE, "REMOVE");
+		UI_Region(xid, b);
+	}
+	else Draw_Cross(Rect(r.x + r.w - WP(20) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), xid, k * a);
+	UI_GrowEnd();
+}
+
+// A player the search found: their name; their profile, then a + to ask
+// them (a tick: a friend already; the asking under way: dim).
+static void Fr_FindRow(qwl_rect_t r, const char *name, int slot)
+{
+	qbool friend_ = Fr_IsFriend(name), hot = UI_Hover() == HIT_FR_FIND0 + slot;
+	qwl_fadd_t A = QWL_API_FriendAddResult();
+	qbool busy = A.state == QWL_FADD_BUSY && !strcasecmp(A.username, name);
+	qwl_text_t nt = THead(WP(15), hot ? COL_ACCENT_HOT : COL_WHITE);
+	float cy = r.y + r.h / 2, bx = r.x + r.w - WP(12) - FR_BTN;
+	strlcpy(fr_find[slot], name, sizeof(fr_find[0]));
+	UI_NineSlice(r, WP(8), "rr-surface-row", 0.7f);
+	if (hot) UI_NineSlice(r, WP(8), "rr-surface-row-hot", 0.8f);
+	UI_TextFit(r.x + WP(16), cy - UI_CapHeight(nt) / 2, nt, bx - 2 * FR_BTN - r.x - WP(16), UI_Upper(name));
+	if (friend_) Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-check", QWL_HEX_WIN, 1.0f);
+	else Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), busy ? -1 : HIT_FR_ADD0 + slot, "icon-plus", QWL_HEX_ACCENT, busy ? 0.4f : 1.0f);
+	Fr_Button(Rect(bx - FR_BTN - WP(8), cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-profile", QWL_HEX_FG_DIM, 1.0f);
+	UI_Region(HIT_FR_FIND0 + slot, Rect(r.x, r.y, bx - WP(8) - r.x, r.h));   // the name and the profile button: their profile
+}
+
+// The search, fixed under the head: the field, then the line under it —
+// what came of asking someone (a few seconds), or what the search is doing.
+static void Fr_SearchBar(qwl_rect_t b, int found)
+{
+	qwl_fadd_t A = QWL_API_FriendAddResult();
+	qwl_text_t lt = TLabel(WP(8.5f), COL_FG_DIM);
+	const char *line = "";
+	lt.track = 0.25f;
+	UI_TextField(HIT_FR_SEARCH, Rect(b.x, b.y, b.w, FR_FIELD_H), &fr_search, "FIND A PLAYER", fr_typing, false);
+	if (A.gen != fr_said_gen && A.state != QWL_FADD_BUSY && A.state != QWL_FADD_IDLE) { fr_said_gen = A.gen; fr_said_at = curtime; }
+	if (A.state == QWL_FADD_BUSY) line = va("ASKING %s...", UI_Upper(A.username));
+	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_SENT) {
+		lt.color = COL_WIN;
+		line = A.befriended ? va("YOU'RE NOW FRIENDS WITH %s", UI_Upper(A.username)) : va("REQUEST SENT TO %s", UI_Upper(A.username));
+	}
+	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_FAILED) { lt.color = COL_LOSS; line = UI_Upper(A.error); }
+	else if (strlen(fr_typed) == 1) line = "ONE MORE LETTER";
+	else if (strlen(fr_typed) >= 2 && (found < 0 || strcmp(fr_typed, fr_query))) line = "LOOKING...";
+	else if (strlen(fr_typed) >= 2 && found == 0) line = "NO ONE BY THAT NAME";
+	UI_TextFit(b.x + WP(4), b.y + FR_FIELD_H + WP(17) - UI_CapHeight(lt) / 2, lt, b.w - WP(8), line);
+}
+
+static void Fr_Empty(qwl_rect_t r, const fr_list_t *L)
+{
+	qwl_text_t h = THead(WP(18), COL_FG_2), b = TBody(WP(12.5f), COL_FG_DIM);
+	qbool failed = L->state == QWL_LADDER_FAILED, loading = L->state != QWL_LADDER_READY && !failed;
+	UI_PicTint(RCentered(Rect(r.x, r.y + WP(24), r.w, WP(56)), WP(34), WP(34)), "icon-friends", COL_FG_FAINT, 1.0f);
+	UI_TextBox(Rect(r.x, r.y + WP(98), r.w, 0), h, HA_CENTER, VA_TOP, failed ? "COULDN'T LOAD THEM" : loading ? "LOADING..." : "NO FRIENDS YET");
+	UI_TextBox(Rect(r.x + WP(50), r.y + WP(98) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
+	           failed ? L->error : "Find a player above and add them: they'll show up here, with what they're playing.");
+}
+
+static void Fr_Panel(float dt)
+{
+	const fr_list_t *L = Fr_List();
+	const fr_reqs_t *R = Fr_Reqs();
+	char found[FR_FIND_N][40];
+	int nf = Fr_Found(found), i, slot = 0, sec;
+	qwl_side_t side = { "SOCIAL", "FRIENDS", NULL, HIT_FR_SCRIM, HIT_FR_PANEL, HIT_FR_CLOSE };
+	qwl_rect_t body, list;
+	float t = SideClock(fr_t0), fade = min(1.0f, fr_k * 2), y, content, e, o, x, w;
+
+	side.sub = va("%d ONLINE  -  %d IN ALL", L->online, L->count);
+	body = Draw_SidePanel(fr_k, fr_t0, &side);
+	x = body.x + WP(12);
+	w = body.w - WP(24);
+
+	e = Stagger(t, 1, 0.04f, 0.4f);
+	o = PushAlpha(e);
+	Fr_SearchBar(Rect(body.x + WP(24) + WP(24) * (1 - e), body.y + WP(18), body.w - WP(48), FR_FIELD_H), nf);
+	PopAlpha(o);
+
+	list = Rect(body.x, body.y + WP(18) + FR_TOP_H, body.w, body.h - WP(18) - FR_TOP_H);
+	content = (nf > 0 ? nf * (FR_FIND_H + WP(6)) + WP(18) : 0) + (R->count ? FR_SEC_H + R->count * (FR_ROW_H + WP(6)) : 0)
+	        + (L->count ? (L->online ? FR_SEC_H : 0) + (L->count > L->online ? FR_SEC_H : 0) + L->count * FR_ROW_H : FR_EMPTY_H) + WP(24);
+	fr_scroll.max = max(0.0f, content - list.h);
+	UI_ScrollStep(&fr_scroll, dt);
+	UI_ClipBegin(list);
+	y = list.y - fr_scroll.pos;
+
+	// what the search found
+	for (i = 0; i < nf; i++) {
+		e = Stagger(ViewClock(fr_typed_at) - (float)FR_DEBOUNCE, i, 0.03f, 0.3f);
+		o = PushAlpha(e * fade);
+		Fr_FindRow(Rect(body.x + WP(24), y + WP(8) * (1 - e), body.w - WP(48), FR_FIND_H), found[i], i);
+		PopAlpha(o);
+		y += FR_FIND_H + WP(6);
+	}
+	if (nf > 0) {
+		UI_Fill(Rect(body.x + WP(24), y + WP(6), body.w - WP(48), 1), COL_RULE_FAINT);
+		y += WP(18);
+	}
+
+	// who asks
+	if (R->count) {
+		y = Fr_Section(body.x + WP(26), y, "REQUESTS", R->count, COL_ACCENT_HOT, Stagger(t, 2, 0.04f, 0.4f));
+		for (i = 0; i < R->count; i++) {
+			e = Stagger(t, min(slot, 10) + 3, 0.04f, 0.4f);
+			o = PushAlpha(e);
+			Fr_ReqRow(Rect(x + WP(24) * (1 - e), y, w, FR_ROW_H), &R->items[i], i, e * fade);
+			PopAlpha(o);
+			slot++;
+			y += FR_ROW_H + WP(6);
+		}
+	}
+
+	// your friends: on, then off
+	if (!L->count) Fr_Empty(Rect(list.x, y, list.w, FR_EMPTY_H), L);
+	for (sec = 0, i = 0; sec < 2; sec++) {
+		int n = sec == 0 ? L->online : L->count - L->online, end = i + n;
+		if (!n) continue;
+		y = Fr_Section(body.x + WP(26), y, sec == 0 ? "ONLINE" : "OFFLINE", n, sec == 0 ? COL_WIN : COL_FG_DIM, Stagger(t, min(slot, 10) + 3, 0.04f, 0.4f));
+		for (; i < end; i++) {
+			if (y + FR_ROW_H > list.y && y < list.y + list.h) {
+				e = Stagger(t, min(slot, 10) + 4, 0.04f, 0.4f);
+				o = PushAlpha(e);
+				Fr_Row(Rect(x + WP(24) * (1 - e), y, w, FR_ROW_H - WP(4)), &L->items[i], i, e * fade);
+				PopAlpha(o);
+			}
+			slot++;
+			y += FR_ROW_H;
+		}
+	}
+	UI_ClipEnd();
+	if (fr_scroll.pos < fr_scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
+}
+
+// ---------------------------------------------------------------------------
+// opening, closing
+
+static void Fr_Open(void)
+{
+	Notify_Close();   // one side panel at a time
+	fr_open = true;
+	fr_t0 = UI_Now();
+	fr_typing = false;
+	fr_arm = 0;
+	fr_query[0] = fr_typed[0] = '\0';
+	CEditBox_Init(&fr_search, 40, 32);   // a fresh search each time
+	UI_ScrollReset(&fr_scroll);
+}
+
+qbool Friends_IsOpen(void)
+{
+	return fr_open;
+}
+
+void Friends_Close(void)
+{
+	fr_open = fr_typing = false;
+}
+
+void Friends_Toggle(void)
+{
+	if (fr_open) Friends_Close();
+	else Fr_Open();
+	UI_Sound(QWL_SND_TICK);
+}
+
+void Friends_Draw(float dt)
+{
+	// what was typed becomes the search once the typing settles
+	if (strcmp(fr_search.text, fr_typed)) {
+		strlcpy(fr_typed, fr_search.text, sizeof(fr_typed));
+		fr_typed_at = UI_Now();
+	}
+	if (strcmp(fr_typed, fr_query) && ViewClock(fr_typed_at) >= FR_DEBOUNCE) {
+		strlcpy(fr_query, fr_typed, sizeof(fr_query));
+		UI_ScrollReset(&fr_scroll);
+	}
+	fr_k = fr_open ? min(1.0f, fr_k + dt / SIDE_OPEN_S) : max(0.0f, fr_k - dt / SIDE_SHUT_S);
+	if (fr_k > 0) {
+		float o = PushAlpha(min(1.0f, fr_k * 2));
+		Fr_Panel(dt);
+		PopAlpha(o);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// input
+
+// An example changed here (a request answered, a friend removed): out of its list.
+static void Fr_MockDropReq(int id)
+{
+	int i;
+	for (i = 0; i < fr_mock_req_n && fr_mock_reqs[i].id != id; i++) {}
+	if (i == fr_mock_req_n) return;
+	memmove(&fr_mock_reqs[i], &fr_mock_reqs[i + 1], (fr_mock_req_n - i - 1) * sizeof(fr_mock_reqs[0]));
+	fr_mock_req_n--;
+	fr_mock_gen++;
+}
+
+static void Fr_MockDropFriend(int user_id)
+{
+	int i;
+	for (i = 0; i < fr_mock_n && fr_mocks[i].user_id != user_id; i++) {}
+	if (i == fr_mock_n) return;
+	memmove(&fr_mocks[i], &fr_mocks[i + 1], (fr_mock_n - i - 1) * sizeof(fr_mocks[0]));
+	fr_mock_n--;
+	fr_mock_gen++;
+}
+
+static void Fr_Profile(const char *name)
+{
+	Friends_Close();
+	Profile_Open(name);
+	UI_Sound(QWL_SND_TICK);
+}
+
+// The panel open, it takes every click (outside it: shut).
+qbool Friends_Click(int id)
+{
+	if (!fr_open) return false;
+	if (id != HIT_FR_SEARCH && !(id >= HIT_FR_ADD0 && id <= HIT_FR_ADD_LAST)) fr_typing = false;   // asking someone keeps the keys in the search
+	if (id == HIT_FR_SEARCH) fr_typing = true;
+	else if (id >= HIT_FR_FIND0 && id <= HIT_FR_FIND_LAST) Fr_Profile(fr_find[id - HIT_FR_FIND0]);
+	else if (id >= HIT_FR_ADD0 && id <= HIT_FR_ADD_LAST) {
+		QWL_API_FriendAdd(fr_find[id - HIT_FR_ADD0]);
+		UI_Sound(QWL_SND_CONFIRM);
+	}
+	else if (id >= HIT_FR_OK0 && id <= HIT_FR_OK_LAST) {
+		const qwl_freq_t *q = &fr_req[id - HIT_FR_OK0];
+		if (q->id > 0) QWL_API_FriendAccept(q->id);
+		else Fr_MockDropReq(q->id);
+		UI_Sound(QWL_SND_CONFIRM);
+	}
+	else if (id >= HIT_FR_NO0 && id <= HIT_FR_NO_LAST) {
+		const qwl_freq_t *q = &fr_req[id - HIT_FR_NO0];
+		if (q->id > 0) QWL_API_FriendDecline(q->id);
+		else Fr_MockDropReq(q->id);
+		UI_Sound(QWL_SND_BACK);
+	}
+	else if (id >= HIT_FR_X0 && id <= HIT_FR_X_LAST) {
+		const qwl_friend_t *f = &fr_row[id - HIT_FR_X0];
+		if (fr_arm != f->user_id) {   // first press: it asks
+			fr_arm = f->user_id;
+			UI_Sound(QWL_SND_TICK);
+		}
+		else {
+			if (f->user_id > 0) QWL_API_FriendRemove(f->user_id);
+			else Fr_MockDropFriend(f->user_id);
+			fr_arm = 0;
+			UI_Sound(QWL_SND_BACK);
+		}
+	}
+	else if (id >= HIT_FR_ROW0 && id <= HIT_FR_ROW_LAST) Fr_Profile(fr_row[id - HIT_FR_ROW0].username);
+	else if (id == HIT_FR_CLOSE) Friends_Toggle();
+	else if (id != HIT_FR_PANEL) Friends_Close();   // the scrim, or anything under it
+	return true;
+}
+
+// The panel open, it owns the keyboard: the search (typing anywhere starts
+// it; ESC / ENTER give the keys back), the wheel and arrows scroll, ESC shuts.
+qbool Friends_Key(int key, wchar unichar)
+{
+	if (!fr_open) return false;
+	switch (key) {
+		case K_MOUSE1:
+		case K_MOUSE2:
+		case '`':
+		case '~':           return false;   // clicks come through Friends_Click; the console stays reachable
+		case K_MWHEELUP:    UI_ScrollBy(&fr_scroll, -120); return true;
+		case K_MWHEELDOWN:  UI_ScrollBy(&fr_scroll, 120); return true;
+		case K_UPARROW:     UI_ScrollBy(&fr_scroll, -60); return true;
+		case K_DOWNARROW:   UI_ScrollBy(&fr_scroll, 60); return true;
+		default:            break;
+	}
+	if (fr_typing) {
+		if (key == K_ESCAPE || key == K_ENTER || key == KP_ENTER) fr_typing = false;
+		else CEditBox_Key(&fr_search, key, unichar);
+	}
+	else if (key == K_ESCAPE) Friends_Close();
+	else if (key == K_BACKSPACE && !fr_search.text[0]) Friends_Close();
+	else if (key == K_BACKSPACE || unichar > 32) {   // typing: into the search
+		fr_typing = true;
+		CEditBox_Key(&fr_search, key, unichar);
+	}
+	return true;
+}
+
+// qwl_friends [0|1]: the panel; qwl_mock_friends [0|1]: examples in (dev: screenshots)
+qbool Friends_Command(const char *name)
+{
+	if (!strcmp(name, "qwl_friends")) {
+		qbool on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !fr_open;
+		if (on && !fr_open) Fr_Open();
+		else if (!on) Friends_Close();
+	}
+	else if (!strcmp(name, "qwl_mock_friends")) {
+		fr_mock = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !fr_mock;
+		fr_mock_n = -1;   // made afresh when next shown
+	}
+	else return false;
+	return true;
+}

@@ -29,8 +29,45 @@ the menu's music):
            shimmer of inharmonic partials gliding down a little
   back     cancel, a way back: the tick, lower and duller, twice
   notify   a notification arriving: a soft two-note chime over a tick
+
+The match flow's (measured off a recording of Overwatch's lobby, 60 fps, its
+audio's onsets and spectrum lined up with the frames; voice chat over it, so
+what's measured is where the hits land and what band they sit in):
+  - a phase's band (VOTE FOR A MAP) lands with a low swell and a bright
+    swish, the screen dimming under it; the ban's (red) is darker and heavier
+  - the vote's last five seconds tick once a second, very high (~15 kHz)
+  - the bans revealed: a low drone swells from the empty slots on; each ban
+    lands on a bright burst (6-14 kHz) over a punch, about every half second
+    and quickening (0.53, 0.27, 0.26 s); the drone drops out and, after a
+    beat, the last lands on a heavier hit, a sub boom under it
+  - VS: a swell out of the black into a bright crack and a long low tail,
+    the sides sweeping in after it
+
+  clock    one of the vote's last five seconds: a very high clock tick
+  rise     the draw's slots up: a sub drone and a noise riser swelling, the
+           drone's pulse quickening, cut off at its height (the last map
+           lands after it)
+  reveal   a map drawn landing: a boom (reveal-source.wav)
+  reveal_last  ...the last: the same boom, louder
+  vs       VS: a riser out of the black into a slam (crack, sub drop,
+           burst, shimmer, a low power chord), a long tail
+  vs_sides the sides sweeping in either side of VS: two swishes and a thud
+  queue    the search started (a mode pressed): not synthesized — a
+           cinematic swell (ElevenLabs, tools/sounds/queue-source.wav), its
+           tail ended before the click at its end
+  voice_vote  the announcer, as the lobby's band lands: "vote for your maps"
+           (ElevenLabs, tools/sounds/vote-source.wav: its take sped up 15%,
+           its pitch kept — ffmpeg's rubberband=tempo=1.15:pitch=1), its
+           silence either side cut
+  vote_hit under it, in the background: a cinematic hit (ElevenLabs,
+           tools/sounds/vote-music-source.wav), its slow swell in cut (it
+           starts on the hit), drawn out in a big dark hall and an echo
+  ready    a match found, the ready check up: the web's ready-check sound
+           (Quad, tools/sounds/ready-source.wav, from the frontend's
+           static/sounds/ready-check-sound.mp3), as it is
 """
 
+import functools
 import os
 import struct
 import sys
@@ -156,8 +193,254 @@ def snd_notify():
         at(out, note, 0.012 + i * 0.09, 0.32)
     return out
 
+# ---------------------------------------------------------------------------
+# the match flow's
+
+def sweep(dur, f0, f1, q=0.6, seed=0, curve=1.0):
+    """Noise through a band-pass whose centre glides f0 -> f1 Hz over dur
+    (exponentially; `curve` > 1 lingers low, then rushes up)."""
+    rng = np.random.default_rng(seed)
+    n = int(dur * SR)
+    x = rng.standard_normal(n)
+    u = np.linspace(0, 1, n) ** curve
+    fc = f0 * (f1 / f0) ** u
+    f = 2 * np.sin(np.pi * np.minimum(fc, 8000) / SR)
+    out = np.empty(n)
+    low = bp = 0.0
+    for i in range(n):              # a state-variable filter, its cutoff moving every sample
+        low += f[i] * bp
+        hp = x[i] - low - q * bp
+        bp += f[i] * hp
+        out[i] = bp
+    return out / (np.abs(out).max() + 1e-9)
+
+def ending(dur):
+    """1, easing to 0 over the last fifth of dur: what's still sounding when
+    a part's length runs out goes, rather than stopping (a click)."""
+    u = np.linspace(0, 1, int(dur * SR))
+    return np.clip((1 - u) / 0.2, 0, 1) ** 2
+
+def env(dur, attack, tau):
+    """Up over `attack` (eased), then dying away with tau, gone by dur."""
+    t = t_(dur)
+    return np.minimum(1, t / max(attack, 1e-4)) ** 2 * np.exp(-np.maximum(0, t - attack) / tau) * ending(dur)
+
+def ring(freq, tau, dur, glide=0.0):
+    """A tone (tone()) gone by its end."""
+    return tone(freq, tau, dur, glide) * ending(dur)
+
+def swell(dur, power=2.5):
+    """Rising from nothing to full over dur, slowly at first."""
+    return np.linspace(0, 1, int(dur * SR)) ** power
+
+def boom(f0, f1, tau, dur):
+    """A sub's drop: a sine gliding f0 -> f1 Hz, its edge eased (no click)."""
+    t = t_(dur)
+    f = f0 * (f1 / f0) ** np.minimum(1, t / (dur * 0.6))
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / tau) * np.minimum(1, t / 0.004) * ending(dur)
+
+def saw(freq, dur, top=12):
+    """A saw, its harmonics only up to `top` (a brass-like stab's body)."""
+    t = t_(dur)
+    return sum(np.sin(2 * np.pi * freq * k * t) / k for k in range(1, top + 1))
+
+def snd_clock():
+    """A very high clock tick: a click up top (7-16 kHz), a little pitched
+    tock under it, a soft echo."""
+    out = np.zeros(int(0.12 * SR))
+    at(out, transient(7000, 16000, 0.0012, 81), 0.0, 1.0)
+    at(out, ring(3200, 0.007, 0.04), 0.0, 0.25)
+    at(out, transient(8000, 16000, 0.0010, 82), 0.024, 0.22)
+    return out
+
+RISE_SECS = 2.4   # (the client's DR_RISE_T)
+
+def snd_rise():
+    """The draw's slots up, swelling to the last map: a sub drone (45 Hz and
+    its octave) under a noise riser (300 Hz -> 5 kHz), both from nothing,
+    the drone pulsing ever faster (4 -> 13 a second), a slow glide (110 ->
+    220 Hz) climbing in it; cut off at its height (40 ms) for what lands."""
+    t = t_(RISE_SECS)
+    pulse_hz = 4 + 9 * (t / RISE_SECS) ** 2
+    pulse = 0.65 + 0.35 * np.sin(2 * np.pi * np.cumsum(pulse_hz) / SR)
+    drone = (np.sin(2 * np.pi * 45 * t) + 0.45 * np.sin(2 * np.pi * 90 * t)) * pulse * swell(RISE_SECS, 1.6)
+    riser = sweep(RISE_SECS, 300, 5000, seed=91, curve=1.6) * swell(RISE_SECS, 3.0)
+    glide = np.sin(2 * np.pi * np.cumsum(110 * 2 ** (t / RISE_SECS)) / SR) * swell(RISE_SECS, 2.0)
+    out = drone + 0.55 * riser + 0.12 * glide
+    out[-int(0.04 * SR):] *= np.linspace(1, 0, int(0.04 * SR))
+    return np.tanh(1.3 * out / np.abs(out).max())
+
+# The reveal's boom, after Overwatch's BAN RESULTS hits (the reference video,
+# 1:43-1:45): heavy, dense, deep, a hall faint behind it. Its crunch eased (the
+# low-mids a few dB down), its sub well up...
+REVEAL_EQ = ((30, 7), (60, 8), (110, 5), (175, 0), (350, -4), (700, -5), (1400, -6), (2800, -4), (5600, -2), (11000, 0))
+REVEAL_DRIVE = 2.0   # ...driven (tanh) for weight...
+REVEAL_HOLD = 0.12   # ...full this long, then dying...
+REVEAL_DIE = 0.5     # ...20 dB over this, gone by...
+REVEAL_SECS = 1.0
+REVEAL_HALL = (1.6, 2.0, 0.35)  # ...in a hall, subtle (reverb's secs, dark_secs, wet)...
+REVEAL_TAIL = 2.2    # ...cut at this. The client plays it up (qwl_menu_common.c's SND_REVEAL_GAIN)
+
+def eq(x, pts):
+    """x through a curve of (Hz, dB) points, straight between them on a log
+    scale (flat past its ends)."""
+    lf = np.log(np.maximum(np.fft.rfftfreq(len(x), 1 / SR), 1))
+    g = np.interp(lf, [np.log(f) for f, _ in pts], [d for _, d in pts])
+    return np.fft.irfft(np.fft.rfft(x) * 10 ** (g / 20), len(x))
+
+@functools.lru_cache(maxsize=None)
+def _reveal():
+    x = eq(source('reveal-source.wav'), REVEAL_EQ)
+    x = np.tanh(REVEAL_DRIVE * x / np.abs(x).max())
+    t = np.arange(len(x)) / SR
+    x = (x * np.where(t < REVEAL_HOLD, 1, 10 ** (-(t - REVEAL_HOLD) / REVEAL_DIE)))[:int(REVEAL_SECS * SR)]
+    x[-int(0.15 * SR):] *= np.linspace(1, 0, int(0.15 * SR)) ** 2
+    y = reverb(x, *REVEAL_HALL)[:int(REVEAL_TAIL * SR)]
+    y[-int(0.6 * SR):] *= np.linspace(1, 0, int(0.6 * SR)) ** 2
+    y.flags.writeable = False   # (shared: reveal and reveal_last)
+    return y
+
+def snd_reveal():
+    """A map drawn landing: the boom (tools/sounds/reveal-source.wav: ElevenLabs'
+    massive cartoon boom, pitched down a third without slowing it — ffmpeg's
+    rubberband=pitch=0.8) through REVEAL_EQ, driven, cut short (REVEAL_HOLD,
+    _DIE, _SECS), then in a hall (REVEAL_HALL) to REVEAL_TAIL."""
+    return _reveal().copy()
+
+LAST_HIT = 0.14   # (the client's DR_LAST_LEAD)
+
+def snd_reveal_last():
+    """The last map: the same boom (the client plays it louder), LAST_HIT in
+    (it cues it that long before it lands)."""
+    return np.concatenate([np.zeros(int(LAST_HIT * SR)), snd_reveal()])
+
+VS_HIT = 0.33   # (the client's IN_SND_LEAD)
+
+def snd_vs():
+    """VS: a riser out of the black (noise 500 Hz -> 8 kHz and a reverse swell
+    under it, 0.33 s), then the slam — a crack, a sub drop (70 -> 28 Hz,
+    driven), a burst, a shimmer (inharmonic, 3-9 kHz), a low power chord (A1
+    E2 A2) — and a long tail."""
+    out = np.zeros(int(3.0 * SR))
+    rng = np.random.default_rng(121)
+    at(out, sweep(VS_HIT, 500, 8000, seed=122, curve=2.2) * swell(VS_HIT, 3.0), 0.0, 0.55)
+    at(out, band(rng.standard_normal(int(VS_HIT * SR)), 40, 400) * swell(VS_HIT, 4.0), 0.0, 0.5)
+    at(out, transient(1500, 15000, 0.007, 123), VS_HIT, 1.0)
+    at(out, np.tanh(2.0 * boom(70, 28, 0.6, 2.2)), VS_HIT, 1.0)
+    at(out, band(rng.standard_normal(int(1.2 * SR)), 1500, 11000) * env(1.2, 0.006, 0.3), VS_HIT, 0.8)
+    shimmer = sum(ring(f, 0.8 - 0.08 * i, 2.0, -0.015) * g for i, (f, g) in enumerate(((3170, 0.2), (4410, 0.16), (5730, 0.13), (7390, 0.1), (8920, 0.07))))
+    at(out, shimmer, VS_HIT + 0.004, 1.0)
+    chord = band(saw(55.0, 2.4) + saw(82.4, 2.4) + 0.8 * saw(110.0, 2.4), 35, 1200) * env(2.4, 0.01, 0.75)
+    at(out, chord, VS_HIT, 0.22)
+    at(out, band(rng.standard_normal(int(2.6 * SR)), 25, 260) * env(2.6, 0.05, 0.8), VS_HIT, 0.5)
+    return np.tanh(1.8 * out / np.abs(out).max())
+
+def snd_vs_sides():
+    """The sides sweeping in: two swishes (5 kHz -> 700 Hz, falling past),
+    60 ms apart, a soft thud as they land."""
+    out = np.zeros(int(0.7 * SR))
+    for i, s in enumerate((131, 132)):
+        x = sweep(0.26, 5000, 700, seed=s, curve=0.7) * np.sin(np.pi * np.linspace(0, 1, int(0.26 * SR))) ** 2
+        at(out, x, i * 0.06, 0.7 - 0.2 * i)
+    at(out, boom(90, 60, 0.07, 0.3), 0.25, 0.5)
+    return out
+
+def highpass(x, fc, order=2):
+    """x with what's under fc Hz rolled off (a Butterworth's slope)."""
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    return np.fft.irfft(np.fft.rfft(x) / np.sqrt(1 + (fc / np.maximum(f, 1e-3)) ** (2 * order)), len(x))
+
+def loudness(x):
+    """How loud x is heard: A-weighted, its loudest 0.4 s (all of it if
+    shorter), in dBFS."""
+    f2 = np.fft.rfftfreq(len(x), 1 / SR) ** 2
+    a = 12194 ** 2 * f2 ** 2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2) + 1e-30)
+    y = np.fft.irfft(np.fft.rfft(x) * a * 10 ** (2 / 20), len(x)) ** 2
+    win = int(0.4 * SR)
+    ms = y.mean() if len(y) <= win else np.convolve(y, np.ones(win) / win, 'valid').max()
+    return 10 * np.log10(ms + 1e-20)
+
+def limit(x, ceiling_db, look=0.003, release=0.08):
+    """x with its peaks held under ceiling_db by turning it down just ahead
+    of them (look) and back up after (release): no clipping."""
+    c, n = 10 ** (ceiling_db / 20), int(look * SR)
+    need = np.minimum(1, c / np.maximum(np.abs(x), 1e-9))
+    g = np.lib.stride_tricks.sliding_window_view(np.concatenate([need, np.ones(n)]), n + 1).min(axis=1)[:len(x)]
+    k, out, s = np.exp(-1 / (release * SR)), np.empty_like(g), 1.0
+    for i, v in enumerate(g):
+        s = v if v < s else v + (s - v) * k
+        out[i] = s
+    out = np.minimum(out, np.convolve(out, np.ones(n) / n)[:len(x)])   # eased down over the look-ahead
+    y = x * out
+    return y * min(1, c / (np.abs(y).max() + 1e-9))
+
+PEAK_DB = -0.3      # queue's peak (the limiter's ceiling)
+QUEUE_LOUD = -15.0  # queue: as loud as it's heard (A-weighted, its loudest 0.4 s), about a rocket's
+
+def snd_queue():
+    """The source to 4.6 s (where its tail's all but gone; eased out over the
+    last 0.4 s: the source ends on a click), clean: what's under 45 Hz
+    eased off (headroom the ear never hears), brought up to QUEUE_LOUD and
+    its peaks limited (no clipping) to fit."""
+    x = source('queue-source.wav')[:int(4.6 * SR)].copy()
+    x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
+    x = highpass(x, 45)
+    return limit(x * 10 ** ((QUEUE_LOUD - loudness(x)) / 20), PEAK_DB)
+
+def snd_voice_vote():
+    """The source from 0.08 s (the voice comes in at 0.1) to 2.35 s (it's
+    done by 2.23; eased out over the last 0.1 s)."""
+    x = source('vote-source.wav')[int(0.08 * SR):int(2.35 * SR)].copy()
+    x[-int(0.1 * SR):] *= np.linspace(1, 0, int(0.1 * SR))
+    return x
+
+def snd_ready():
+    """The web's ready check (Quad), as it is."""
+    return source('ready-source.wav').copy()
+
+def reverb(x, secs, dark_secs, wet, seed=7):
+    """x in a hall: a tail of noise dying away over secs (to -60 dB) and,
+    under it, a darker one (lowpassed) lasting dark_secs, 20 ms behind x;
+    wet: the tail's level against x. Lengthened for the tail to ring out."""
+    rng = np.random.default_rng(seed)
+    n = int(max(secs, dark_secs) * SR)
+    t = np.arange(n) / SR
+    ir = rng.standard_normal(n) * np.exp(-6.9 * t / secs) + band(rng.standard_normal(n), 20, 1800) * 1.6 * np.exp(-6.9 * t / dark_secs)
+    ir *= np.minimum(1, t / 0.03)                         # its first reflections building
+    ir = np.concatenate([np.zeros(int(0.02 * SR)), ir])
+    y = np.concatenate([x, np.zeros(len(ir))])
+    tail = np.fft.irfft(np.fft.rfft(y) * np.fft.rfft(ir, len(y)), len(y))
+    return y + wet * tail * np.sqrt(np.mean(x ** 2) / (np.mean(tail[:len(x)] ** 2) + 1e-20))
+
+def echo(x, gap, fb, n):
+    """x and n echoes of it, gap apart, each fb of the last (and duller)."""
+    y = np.concatenate([x, np.zeros(int(gap * n * SR))])
+    e = x
+    for k in range(1, n + 1):
+        e = band(e, 60, 6000) * fb
+        at(y, e, gap * k, 1.0)
+    return y
+
+def snd_vote_hit():
+    """The source from 0.31 s (its swell in cut: on the hit, eased in over
+    5 ms) to 3.4 s (it's gone by 3.1), echoed twice 0.38 s apart, then in a
+    big dark hall (3.5 s, its low end 5 s), the hall as loud as the hit:
+    drawn out to some 6 s."""
+    x = source('vote-music-source.wav')[int(0.31 * SR):int(3.4 * SR)].copy()
+    x[:int(0.005 * SR)] *= np.linspace(0, 1, int(0.005 * SR))
+    x[-int(0.3 * SR):] *= np.linspace(1, 0, int(0.3 * SR))
+    y = reverb(echo(x, 0.38, 0.35, 2), 3.5, 5.0, 1.4)
+    y = y[:int(6.5 * SR)]
+    y[-int(0.5 * SR):] *= np.linspace(1, 0, int(0.5 * SR)) ** 2
+    return y
+
 SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
-          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0)}   # name: (builder, peak in dBFS)
+          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0),
+          'clock': (snd_clock, -21.0), 'rise': (snd_rise, -15.0), 'reveal': (snd_reveal, PEAK_DB),
+          'reveal_last': (snd_reveal_last, PEAK_DB),
+          'vs': (snd_vs, -7.0), 'vs_sides': (snd_vs_sides, -15.0), 'queue': (snd_queue, PEAK_DB),
+          'voice_vote': (snd_voice_vote, -6.0), 'ready': (snd_ready, -1.0),
+          'vote_hit': (snd_vote_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
@@ -188,13 +471,14 @@ def write_loop(path, x, rms_db):
 def main():
     if len(sys.argv) < 2:
         print(__doc__.split('\n\n')[1]); return 1
+    built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every gamedir
     for game in sys.argv[1:]:
         d = os.path.join(game, 'sound', 'qwl')
         os.makedirs(d, exist_ok=True)
-        for name, (build, peak) in SOUNDS.items():
-            write(os.path.join(d, name + '.wav'), build(), peak)
-        for name, (build, rms) in LOOPS.items():
-            write_loop(os.path.join(d, name + '.wav'), build(), rms)
+        for name, (_, peak) in SOUNDS.items():
+            write(os.path.join(d, name + '.wav'), built[name].copy(), peak)
+        for name, (_, rms) in LOOPS.items():
+            write_loop(os.path.join(d, name + '.wav'), built[name].copy(), rms)
         print('wrote %d sounds into %s' % (len(SOUNDS) + len(LOOPS), d))
     return 0
 

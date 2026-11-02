@@ -39,6 +39,7 @@ its baked charsets.
 #define QT_PAGES    16
 #define QT_GLYPHS   8192     // glyphs kept (a power of two: the hash table)
 #define QT_BUDGET   0.003    // seconds a frame rasterising new glyphs
+#define QT_MAX_PX   960      // the largest glyph (a headline digit at 4K: well under a page)
 #define QT_GAMMA    0.78f    // coverage^gamma: a touch heavier, like browsers on dark ground
 
 typedef struct {
@@ -184,7 +185,7 @@ qbool QWL_Text_Glyph(int font, int px, unsigned char ch, qwl_glyph_t *out)
 	qt_glyph_t *e;
 	double t0;
 
-	if (font < 0 || font > 1 || px < 4 || px > 480 || ch < QT_FIRST || ch >= QT_FIRST + QT_COUNT) return false;
+	if (font < 0 || font > 1 || px < 4 || px > QT_MAX_PX || ch < QT_FIRST || ch >= QT_FIRST + QT_COUNT) return false;
 	if (!Init() || !faces[font]) return false;
 	if (restart_seen != vid_restart_count) Forget();
 	for (n = 0, i = h = Hash(font, px, ch); n < QT_GLYPHS; n++, i = (i + 1) & (QT_GLYPHS - 1)) {

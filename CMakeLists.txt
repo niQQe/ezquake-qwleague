@@ -657,9 +657,26 @@ set(QWL_DIR ${SOURCE_DIR}/qwleague)
 set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_screen.c
         ${QWL_DIR}/screen/qwl_menu_shell.c
+        ${QWL_DIR}/screen/qwl_ground.c
         ${QWL_DIR}/screen/qwl_menu_common.c
         ${QWL_DIR}/screen/qwl_notify.c
-        ${QWL_DIR}/screen/qwl_lobby.c
+        ${QWL_DIR}/screen/qwl_friends.c
+        ${QWL_DIR}/screen/qwl_splash.c
+        ${QWL_DIR}/match/qwl_match_state.c
+        ${QWL_DIR}/match/qwl_match_modes.c
+        ${QWL_DIR}/match/qwl_match_servers.c
+        ${QWL_DIR}/match/qwl_match_roster.c
+        ${QWL_DIR}/match/qwl_match_fx.c
+        ${QWL_DIR}/match/qwl_match_ready.c
+        ${QWL_DIR}/match/qwl_match_lobby.c
+        ${QWL_DIR}/match/qwl_match_reveal.c
+        ${QWL_DIR}/match/qwl_match_join.c
+        ${QWL_DIR}/match/qwl_match_intro.c
+        ${QWL_DIR}/match/qwl_match_after.c
+        ${QWL_DIR}/match/qwl_match_scoreboard.c
+        ${QWL_DIR}/match/qwl_match_series.c
+        ${QWL_DIR}/match/qwl_match_victory.c
+        ${QWL_DIR}/match/qwl_match_progress.c
         ${QWL_DIR}/screen/qwl_frames.c
         ${QWL_DIR}/ui/qwl_ui.c
         ${QWL_DIR}/ui/qwl_ui_components.c
@@ -676,6 +693,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_match.c
         ${QWL_DIR}/pages/qwl_page_match_hero.c
         ${QWL_DIR}/pages/qwl_page_match_maps.c
+        ${QWL_DIR}/pages/qwl_page_match_stats.c
+        ${QWL_DIR}/pages/qwl_page_match_summary.c
         ${QWL_DIR}/pages/qwl_page_play.c
         ${QWL_DIR}/pages/qwl_page_profile.c
         ${QWL_DIR}/pages/qwl_page_profile_achievements.c
@@ -689,6 +708,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_replay.c
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
+        ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
         ${QWL_DIR}/pages/qwl_page_shop.c
         ${QWL_DIR}/pages/qwl_page_signin.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
@@ -702,7 +722,9 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_auth.c
         ${QWL_DIR}/engine/api/qwl_api_clans.c
         ${QWL_DIR}/engine/api/qwl_api_games.c
+        ${QWL_DIR}/engine/api/qwl_api_matchmaking.c
         ${QWL_DIR}/engine/api/qwl_api_notify.c
+        ${QWL_DIR}/engine/api/qwl_api_friends.c
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
@@ -714,7 +736,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_text.c
 )
-set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/engine/api ${QWL_DIR}/generated)
+set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/match ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/engine/api ${QWL_DIR}/generated)
 
 set(client
         ${QWL_UI_SOURCES}

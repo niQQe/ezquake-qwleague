@@ -1,28 +1,33 @@
 /*
-QWLeague screen — MATCH REPORT: versus hero, awards, maps and scoreboards.
-Here: the page and what its files share; the hero and the maps beside it
+QWLeague screen — MATCH REPORT: a place stepped into, its tabs in the top bar
+(Overwatch's way) — SUMMARY (the players and their ranks as it left them,
+the maps with their scoreboards), MAP BY MAP (each map's card and its table;
+a single map has none), OVERALL (the whole game: the player of the match,
+the sides set against each other, everyone's totals) — under one head: the
+verdict and the score. Here: the page and what its files share
 (qwl_page_match.h).
 */
 
 #include "qwl_page_match.h"
 
-
-// shared with the page's files (qwl_page_match.h)
-qwl_tab_t  mr_return = TAB_PROFILE;          // where BACK goes
-TRANSIENT qwl_clip_t mr_watch[QWL_MR_MAPS];            // a map's demo, as a clip
-TRANSIENT char       mr_hub[QWL_MR_MAPS][200];         // a map's page on the demo hub
-
 static int          mr_id = 0;
+static qwl_tab_t    mr_return = TAB_PROFILE;   // where back goes
+static int          mr_tab = MR_SUMMARY;
 static qwl_scroll_t mr_scroll;
-TRANSIENT static char         mr_names[MR_NAMES][40];   // pressable names -> who
-
-const unsigned mr_team_glow[3] = { 0x8a8f9a, 0xe0342a, 0x4b5cff };   // light per team (1 red, 2 blue)
-const unsigned mr_team_chip[3] = { 0x45454f, 0x600000, 0x363692 };   // the scoreboard's swatches
+TRANSIENT static qwl_matchrep_t mr_snap;       // the open report (QWL_API_MatchReport copies into it when it changes)
+TRANSIENT static double mr_tab_t0;             // the open tab's arrival
+TRANSIENT static int    mr_maps = 2;           // the open report's maps (one: no MAP BY MAP)
+TRANSIENT static char   mr_me[40];             // who's signed in, this frame (MrIsMe)
+TRANSIENT static char   mr_names[MR_NAMES][40];   // pressable names -> who (numbered afresh each frame)
+TRANSIENT static int    mr_name_n, mr_row_n;      // ...and this frame's counts, names and table rows
+static const char *mr_tab_names[MR_TABS] = { "SUMMARY", "MAP BY MAP", "OVERALL" };
 
 void MatchReport_Open(int id)
 {
 	if (id <= 0) return;
 	mr_id = id;
+	mr_tab = MR_SUMMARY;
+	mr_tab_t0 = UI_Now();
 	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
@@ -33,43 +38,65 @@ void MatchReport_Open(int id)
 	else Page_Go(TAB_MATCH);
 }
 
-static void MatchReport_Back(void)
+static void MatchRep_Back(void)
 {
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
 }
 
-TRANSIENT static int mr_name_n;   // reset each frame: the same name gets the same slot
-TRANSIENT int mr_row_n;    // scoreboard rows, numbered across every table
-
-int MrName(const char *who)
+static void MatchRep_Tab(int t)
 {
-	int n = mr_name_n;
-	mr_name_n = (mr_name_n + 1) % MR_NAMES;
-	strlcpy(mr_names[n], who, sizeof(mr_names[0]));
-	return n;
+	t = bound(0, t, MR_TABS - 1);
+	if (t == mr_tab) return;
+	mr_tab = t;
+	mr_tab_t0 = UI_Now();
+	UI_ScrollReset(&mr_scroll);
+	UI_Sound(QWL_SND_TICK);
 }
 
-// A name that opens its player's profile (when it belongs to an account).
-float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w, qbool center)
+float MrIn(int i, float step, float dur)
+{
+	return Stagger(ViewClock(mr_tab_t0), i, step, dur);
+}
+
+// ---------------------------------------------------------------------------
+// names and rows
+
+int MrNameHit(const char *username)
+{
+	if (!username[0] || mr_name_n >= MR_NAMES) return -1;
+	strlcpy(mr_names[mr_name_n], username, sizeof(mr_names[0]));
+	return HIT_MRNAME0 + mr_name_n++;
+}
+
+int MrRowHit(void)
+{
+	return mr_row_n < MR_ROWS ? HIT_MRROW0 + mr_row_n++ : -1;
+}
+
+// A name that opens its player's profile (when it belongs to an account):
+// the accent under the pointer, a line under it.
+float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w)
 {
 	float w = min(UI_TextWidth(t, label), max_w);
-	if (center) x -= w / 2;
-	if (username && username[0]) {
-		int slot = MrName(username);
-		qbool hot = UI_Hover() == HIT_MRNAME0 + slot;
+	int hit = MrNameHit(username);
+	if (hit >= 0) {
+		qbool hot = UI_Hover() == hit;
 		if (hot) t.color = COL_ACCENT_HOT;
-		UI_Region(HIT_MRNAME0 + slot, Rect(x - 4, y - 4, w + 8, UI_CapHeight(t) + 8));
+		UI_Region(hit, Rect(x - 4, y - 4, w + 8, UI_CapHeight(t) + 8));
 		if (hot) UI_Fill(Rect(x, y + UI_CapHeight(t) + 3, w, 1), COL_ACCENT_HOT);
 	}
 	UI_TextFit(x, y, t, max_w, label);
 	return w;
 }
 
-
 qbool MrIsMe(const qwl_mr_player_t *p)
 {
-	qwl_me_t me = QWL_API_Me();
-	return p->username[0] && !strcasecmp(p->username, me.username);
+	return p->username[0] && !strcasecmp(p->username, mr_me);
+}
+
+const char *MrWho(const qwl_mr_player_t *p)
+{
+	return p->username[0] ? p->username : p->name;
 }
 
 const char *MrTeamLabel(const qwl_matchrep_t *M, int t)
@@ -81,89 +108,295 @@ const char *MrTeamLabel(const qwl_matchrep_t *M, int t)
 	return o;
 }
 
-// One side's lineup, Overwatch's end-of-match way: the players as tall cards
-// (cover, frame, portrait, name) in a row facing the middle, their team's
-// name and light over them, each card's points moved under it; the winners'
-// cards edged in gold, the losers' a little dimmed. It slides in from its edge.
-static void Draw_MatchReport(float dt)
+// A section's title (the profile's: Draw_SectionTitle), a hint at its right;
+// returns where what it heads starts.
+float MrHeading(float x, float y, float w, const char *title, const char *hint)
 {
-	static qwl_matchrep_t snap;
-	qwl_matchrep_t *M = &snap;
-	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y;
+	Draw_SectionTitle(x, y, w, MR_TITLE_H - WP(10), title, hint);
+	return y + MR_TITLE_H;
+}
+
+const char *MrSideLabel(const qwl_matchrep_t *M, int t)
+{
 	int i;
+	if (!M->team_mode) for (i = 0; i < M->player_count; i++) if (M->players[i].team == t) return UI_Upper(MrWho(&M->players[i]));
+	return MrTeamLabel(M, t);
+}
 
-	mr_name_n = mr_row_n = 0;
-	QWL_API_MatchReport(mr_id, M);
-	UI_ScrollStep(&mr_scroll, dt);
-	y0 = BAR_H + WP(22) - mr_scroll.pos;
+// ---------------------------------------------------------------------------
+// figures
 
-	if (M->state != QWL_LADDER_READY) {
-		qwl_text_t t = TLabel(WP(12), M->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_BackLink(HIT_MRBACK, x0, y0 - WP(6), WP(30), va("BACK TO %s", mr_return == TAB_PROFILE && prof_user[0] ? prof_user : qwl_tab_name[mr_return]));
-		y = y0 + WP(40);
-		UI_NineSlice(Rect(x0, y, w, WP(300)), WP(14), "rr-surface-grad", 1.0f);
-		UI_TextBox(Rect(x0, y, w, WP(300)), t, HA_CENTER, VA_MIDDLE, M->state == QWL_LADDER_FAILED ? va("MATCH REPORT UNAVAILABLE  -  %s", M->error) : "LOADING MATCH REPORT...");
-		mr_scroll.max = 0;
-		return;
+float MrStat(const qwl_mr_player_t *p, int c)
+{
+	switch (c) {
+		case MC_QWLR: return p->rating;
+		case MC_EFF:  return p->frags + p->deaths > 0 ? 100.0f * p->frags / (p->frags + p->deaths) : 0;
+		case MC_F:    return (float)p->frags;
+		case MC_D:    return (float)p->deaths;
+		case MC_S:    return (float)p->suicides;
+		case MC_TK:   return (float)p->tk;
+		case MC_GVN:  return (float)p->given;
+		case MC_TKN:  return (float)p->taken;
+		case MC_EW:   return (float)p->ew;
+		case MC_YA:   return (float)p->ya;
+		case MC_RA:   return (float)p->ra;
+		case MC_MH:   return (float)p->mh;
+		case MC_SG:   return p->sg_a ? 100.0f * p->sg_h / p->sg_a : 0;
+		case MC_LG:   return p->lg_a ? 100.0f * p->lg_h / p->lg_a : 0;
+		case MC_RLT:  return (float)p->rl_t;
+		case MC_RLK:  return (float)p->rl_k;
+		case MC_RLD:  return (float)p->rl_d;
+		case MC_Q:    return (float)p->quad;
+		case MC_P:    return (float)p->pent;
+		default:      return (float)p->ring;
 	}
+}
 
-	// the report scrolls on under the hero, which is drawn over it
-	y = BAR_H + MR_HERO_H + WP(24) - mr_scroll.pos;
-	y = Draw_MrStrip(x0, y, w, M) + WP(20);
-	if (M->team_mode && M->potm_count) y = Draw_MrAward(x0, y, w, M) + WP(36);   // team games only: a duel's winner is its MVP
-	else y += WP(16);
+const char *MrFmt(const qwl_mr_player_t *p, int c)
+{
+	float v = MrStat(p, c);
+	switch (c) {
+		case MC_QWLR: return p->rating >= 0 ? va("%.2f", v) : "-";
+		case MC_EFF: return va("%.1f%%", v);
+		case MC_GVN: case MC_TKN: case MC_EW: return FmtK((int)v);
+		case MC_SG: return p->sg_a ? va("%d%%", (int)(v + 0.5f)) : "-";
+		case MC_LG: return p->lg_a ? va("%d%%", (int)(v + 0.5f)) : "-";
+		default: return va("%d", (int)v);
+	}
+}
+
+void MrAddLine(qwl_mr_player_t *o, const qwl_mr_player_t *p)
+{
+	o->frags += p->frags; o->deaths += p->deaths; o->suicides += p->suicides; o->tk += p->tk;
+	o->given += p->given; o->taken += p->taken; o->ew += p->ew;
+	o->ya += p->ya; o->ra += p->ra; o->mh += p->mh;
+	o->sg_h += p->sg_h; o->sg_a += p->sg_a; o->lg_h += p->lg_h; o->lg_a += p->lg_a;
+	o->rl_t += p->rl_t; o->rl_k += p->rl_k; o->rl_d += p->rl_d;
+	o->quad += p->quad; o->pent += p->pent; o->ring += p->ring;
+}
+
+// The series as one map: everyone who played any of it on the side they
+// played (the report's own list is its last map's, a bot there sideless),
+// their lines added up, their rating the mean of their maps' (the brain's rule
+// for the series' awards), their points from the report's list; and each
+// side's lines added up. Built once a snapshot (its id and gen), not a frame.
+const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
+{
+	TRANSIENT static qwl_mr_series_t cache;
+	TRANSIENT static int cache_id = -1, cache_gen = -1;
+	qwl_mr_map_t *s = &cache.all;
+	float rs[QWL_MR_PLAYERS];
+	int rn[QWL_MR_PLAYERS], i, k, j;
+	if (M->id == cache_id && M->gen == cache_gen) return &cache;
+	cache_id = M->id;
+	cache_gen = M->gen;
+	memset(&cache, 0, sizeof(cache));
 	for (i = 0; i < M->map_count; i++) {
-		float e = HeaderIn(3 + i * 2, 0.08f, 0.7f);
-		if (y > CH + WP(40)) { y += WP(40) + MrMapHeadH(M, &M->maps[i]) + WP(14) + WP(52) + (M->maps[i].player_count + (M->team_mode ? 2 : 0)) * WP(36) + WP(6) + WP(40); continue; }
-		y = Draw_MrMap(x0, y, w, M, i, e) + WP(14);
-		y = Draw_MrTable(x0, y, w, &M->maps[i], M->team_mode, M, HeaderIn(4 + i * 2, 0.08f, 0.7f)) + WP(40);
+		const qwl_mr_map_t *m = &M->maps[i];
+		s->duration += m->duration;
+		for (k = 0; k < m->player_count; k++) {
+			const qwl_mr_player_t *p = &m->players[k];
+			MrAddLine(&cache.side[p->team], p);   // (0..2: the parser's QWLA_JSide)
+			for (j = 0; j < s->player_count && strcasecmp(MrWho(&s->players[j]), MrWho(p)); j++) ;
+			if (j == s->player_count) {   // first seen: who they are, their figures from nothing
+				qwl_mr_player_t *q = &s->players[j];
+				if (j >= QWL_MR_PLAYERS) continue;
+				strlcpy(q->name, p->name, sizeof(q->name));
+				strlcpy(q->username, p->username, sizeof(q->username));
+				strlcpy(q->avatar, p->avatar, sizeof(q->avatar));
+				strlcpy(q->frame, p->frame, sizeof(q->frame));
+				strlcpy(q->cover, p->cover, sizeof(q->cover));
+				q->team = p->team;
+				rs[j] = 0;
+				rn[j] = 0;
+				s->player_count++;
+			}
+			MrAddLine(&s->players[j], p);
+			if (p->rating >= 0) { rs[j] += p->rating; rn[j]++; }
+		}
 	}
-	Draw_MrHero(x0, w, M, mr_scroll.pos);
-	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);
-	Draw_ScrollShade(&mr_scroll, 0, CW);
+	for (j = 0; j < s->player_count; j++) {
+		qwl_mr_player_t *q = &s->players[j];
+		q->rating = rn[j] ? rs[j] / rn[j] : -1;
+		for (i = 0; i < M->player_count; i++) {
+			const qwl_mr_player_t *p = &M->players[i];
+			if (strcasecmp(MrWho(p), MrWho(q))) continue;
+			q->elo_before = p->elo_before;
+			q->elo_after = p->elo_after;
+			if (!q->avatar[0]) strlcpy(q->avatar, p->avatar, sizeof(q->avatar));
+		}
+	}
+	return &cache;
+}
+
+// A map's shot with its board on it (Draw_MapShot, Draw_ShotBoard): the sides'
+// totals over the players in a team game, the board centred; its name along
+// the top unless what it's on names the map.
+static void MrBoard(const qwl_matchrep_t *M, const qwl_mr_map_t *m, qwl_shotboard_t *b, qwl_shotline_t *lines)
+{
+	int k;
+	memset(b, 0, sizeof(*b));
+	for (k = 0; k < m->player_count; k++) {
+		lines[k].who = MrWho(&m->players[k]);
+		lines[k].username = m->players[k].username;
+		lines[k].frags = m->players[k].frags;
+		lines[k].team = m->players[k].team;
+	}
+	b->lines = lines;
+	b->n = m->player_count;
+	b->frags[0] = m->t1;
+	b->frags[1] = m->t2;
+	b->winner = m->winner_team;
+	b->sides = M->team_mode;
+	b->side_name[0] = MrTeamLabel(M, 1);
+	b->side_name[1] = MrTeamLabel(M, 2);
+	for (k = 0; k < 3; k++) {
+		b->swatch[k] = SideSwatch(k, -1, 255);
+		b->light[k] = SideLight(k, -1, 255);
+	}
+	b->hit = MrNameHit;
+}
+
+float MrShotH(const qwl_matchrep_t *M, const qwl_mr_map_t *m, float w)
+{
+	qwl_shotline_t lines[QWL_MR_PLAYERS];
+	qwl_shotboard_t b;
+	float board;
+	MrBoard(M, m, &b, lines);
+	board = SHOT_TOP + ShotBoardH(&b) + WP(24);
+	return max(w / SHOT_ASPECT, board);
+}
+
+void Draw_MrShot(qwl_rect_t c, const qwl_matchrep_t *M, const qwl_mr_map_t *m, qbool named)
+{
+	qwl_shotline_t lines[QWL_MR_PLAYERS];
+	qwl_shotboard_t b;
+	MrBoard(M, m, &b, lines);
+	Draw_MapShot(c, m->map, named ? UI_Upper(m->map) : NULL);
+	Draw_ShotBoard(c, &b, true);
 }
 
 // ---------------------------------------------------------------------------
 // the page
 
-static qbool Match_Click(int id)
+// The report: the head, then the open tab's content under it.
+static void Draw_MatchReport(float dt)
+{
+	const qwl_matchrep_t *M = &mr_snap;
+	qwl_me_t me = QWL_API_Me();   // (once a frame: MrIsMe reads its name)
+	float w = WP(PROF_W), x0 = (CW - w) / 2, y;
+	int i;
+
+	mr_name_n = mr_row_n = 0;
+	strlcpy(mr_me, me.username, sizeof(mr_me));
+	QWL_API_MatchReport(mr_id, &mr_snap);
+	UI_ScrollStep(&mr_scroll, dt);
+
+	if (M->state != QWL_LADDER_READY) {
+		qwl_text_t t = TLabel(WP(12), M->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
+		qwl_rect_t r = Rect(x0, BAR_H + WP(42) - mr_scroll.pos, w, WP(300));
+		t.track = 0.3f;
+		UI_Box(r, COL_ROW);
+		UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, M->state == QWL_LADDER_FAILED ? va("MATCH REPORT UNAVAILABLE  -  %s", M->error) : "LOADING MATCH REPORT...");
+		mr_scroll.max = 0;
+		return;
+	}
+	mr_maps = M->map_count;
+
+	y = Draw_MrHero(x0, w, M, BAR_H - mr_scroll.pos) + WP(28);
+	if (mr_tab == MR_SUMMARY) y = Draw_MrSummary(x0, y, w, M);
+	else if (mr_tab == MR_OVERALL || M->map_count < 2) y = Draw_MrStats(x0, y, w, M);
+	else for (i = 0; i < M->map_count; i++) {   // MAP BY MAP: below the screen, only measured
+		if (y > CH + WP(40)) y += MrMapH(M, i);
+		else y = Draw_MrMap(x0, y, w, M, i, MrIn(i * 2, 0.08f, 0.7f));
+		y += WP(40);
+	}
+	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);
+	Draw_ScrollShade(&mr_scroll, 0, CW);
+}
+
+// A map's replay, watched here: the whole map, through your own eyes when you
+// played it, else its MVP's.
+static void MatchRep_Watch(int mi)
+{
+	const qwl_mr_map_t *m = &mr_snap.maps[mi];
+	qwl_clip_t c;
+	int k, pov = -1;
+	if (mi >= mr_snap.map_count || !m->has_demo) return;
+	memset(&c, 0, sizeof(c));
+	c.match_id = m->match_id;
+	c.end_s = m->duration > 0 ? m->duration : 600;
+	c.has_demo = true;
+	strlcpy(c.map, m->map, sizeof(c.map));
+	strlcpy(c.mode, mr_snap.mode, sizeof(c.mode));
+	snprintf(c.title, sizeof(c.title), "%s  -  game %d", m->map, mi + 1);
+	for (k = 0; k < m->player_count && pov < 0; k++) if (MrIsMe(&m->players[k])) pov = k;
+	for (k = 0; k < m->player_count && pov < 0; k++) if (m->mvp[0] && !strcasecmp(MrWho(&m->players[k]), m->mvp)) pov = k;
+	strlcpy(c.perspective, m->players[max(pov, 0)].name, sizeof(c.perspective));
+	QWL_Clip_Play(&c);
+	UI_Sound(QWL_SND_CONFIRM);
+}
+
+static qbool MatchRep_Click(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
-	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH4) { QWL_Clip_Play(&mr_watch[id - HIT_MRWATCH0]); UI_Sound(QWL_SND_CONFIRM); }
-	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB4) { if (mr_hub[id - HIT_MRHUB0][0]) QWL_API_OpenURL(mr_hub[id - HIT_MRHUB0]); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_MRBACK) MatchReport_Back();
+	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH_LAST) MatchRep_Watch(id - HIT_MRWATCH0);
+	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB_LAST) {
+		const char *url = mr_snap.maps[id - HIT_MRHUB0].hub_url;
+		if (url[0]) QWL_API_OpenURL(url);
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) MatchRep_Tab(MR_BYMAP);
 	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_MRBAND) { /* the hero's ground: nothing under it */ }
 	else return false;
 	return true;
 }
 
-static qbool Match_Key(int key, wchar unichar)
-{
-	if (key == K_ESCAPE || key == K_BACKSPACE) { MatchReport_Back(); return true; }
-	return false;
-}
-
-static void Match_Hover(int id)
+static void MatchRep_Hover(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Prefetch_Player(mr_names[id - HIT_MRNAME0]);
 }
 
 // qwl_match <id>: a match report
-static qbool Match_Command(const char *name)
+static qbool MatchRep_Command(const char *name)
 {
 	if (strcmp(name, "qwl_match")) return false;
 	if (Cmd_Argc() > 1) MatchReport_Open(atoi(Cmd_Argv(1)));
 	return true;
 }
 
-static void Match_Persist(qwl_persist_t *p)
+static void MatchRep_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mr_id);
 	PERSIST(p, mr_return);
+	PERSIST(p, mr_tab);
 	PERSIST(p, mr_scroll);
 }
 
-const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = Match_Click, .key = Match_Key, .scroll = &mr_scroll,
-                                .hover = Match_Hover, .command = Match_Command, .persist = Match_Persist };
+// Its tabs, in the top bar. A single map has no MAP BY MAP: OVERALL moves up
+// into its place.
+static int MatchRep_TabAt(int i)
+{
+	return mr_maps < 2 && i >= MR_BYMAP ? i + 1 : i;
+}
+
+static const char *MatchRep_TabLabel(int i)
+{
+	return MatchRep_TabAt(i) < MR_TABS ? mr_tab_names[MatchRep_TabAt(i)] : NULL;
+}
+
+static int MatchRep_TabNow(void)
+{
+	return mr_maps < 2 && mr_tab >= MR_BYMAP ? MR_BYMAP : mr_tab;
+}
+
+static void MatchRep_TabPick(int i)
+{
+	MatchRep_Tab(MatchRep_TabAt(i));
+}
+
+static const qwl_navtabs_t match_topnav = { MatchRep_TabLabel, MR_TABS, MatchRep_TabNow, MatchRep_TabPick };
+
+const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = MatchRep_Click, .scroll = &mr_scroll,
+                                .hover = MatchRep_Hover, .command = MatchRep_Command, .persist = MatchRep_Persist,
+                                .topnav = &match_topnav, .back = MatchRep_Back };

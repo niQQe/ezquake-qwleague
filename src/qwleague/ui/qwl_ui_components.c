@@ -181,7 +181,7 @@ void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float
 void UI_ChevronButton(int id, qwl_rect_t r, int dir)
 {
 	float k = UI_HoverK(id), cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = min(r.w, r.h) / 2;
-	UI_Circle(cx, cy, rad, QWL_RGB(0xffffff, (int)(10 + 24 * k)));
+	UI_Circle(cx, cy, rad, QWL_RGB(HEX_WHITE, (int)(10 + 24 * k)));
 	UI_PicTint(Rect(cx - rad * 0.62f + dir * rad * 0.1f * k, cy - rad * 0.62f, rad * 1.24f, rad * 1.24f),
 	           dir < 0 ? "icon-chevron-left" : "icon-chevron", k > 0.5f ? COL_ACCENT_HOT : COL_FG_2, 1.0f);
 	UI_Region(id, r);
@@ -198,18 +198,6 @@ float UI_Badge(float x, float y, float h, const char *str, color_t fg, const cha
 	UI_NineSlice(Rect(x, y, w, h), h * 0.22f, rim, 0.8f);
 	UI_TextBox(Rect(x, y, w, h), t, HA_CENTER, VA_MIDDLE, str);
 	return w;
-}
-
-// Points moved: +22 on green, -22 on red, an arrow before it.
-void UI_DeltaPill(float cx, float y, int d, float px)
-{
-	qwl_text_t t = TS(F_DISPLAY, px, 0.02f, d >= 0 ? COL_WIN : COL_LOSS);
-	const char *s = d > 0 ? va("+%d", d) : va("%d", d);
-	float h = px * 1.7f, w = UI_TextWidth(t, s) + px * 1.6f;
-	qwl_rect_t b = Rect(cx - w / 2, y, w, h);
-	UI_NineSlice(b, h * 0.3f, d >= 0 ? "rr-win-dim" : "rr-loss-dim", 1.0f);
-	UI_NineSlice(b, h * 0.3f, d >= 0 ? "rim-win-soft" : "rim-loss-soft", 0.5f);
-	UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, s);
 }
 
 // A portrait: the avatar, its frame (streamed, else its still) or a ring in
@@ -248,11 +236,66 @@ const char *UI_QwlrTier(float r)
 	return r >= 2 ? "EXCEPTIONAL" : r >= 1.7f ? "GREAT" : r >= 1.3f ? "GOOD" : r >= 0.9f ? "AVERAGE" : "POOR";
 }
 
-// A rating on a tinted chip with a bar along its foot.
+// LIVE on the accent, its dot breathing: from (x, y), h tall. Returns its width.
+float UI_LiveBadge(float x, float y, float h)
+{
+	float pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * 4.0);
+	qwl_text_t t = TLabel(h * 0.48f, COL_WHITE);
+	qwl_rect_t b;
+	t.track = 0.25f;
+	b = Rect(x, y, UI_TextWidth(t, "LIVE") + h * 1.45f, h);
+	UI_NineSlice(b, h * 0.25f, "rr-accent", 1.0f);
+	UI_Circle(b.x + h * 0.5f, y + h / 2, h * 0.16f, QWL_RGB(HEX_WHITE, (int)(140 + 115 * pulse)));
+	UI_TextBox(Rect(b.x + h * 0.9f, y, b.w - h * 0.9f, h), t, HA_LEFT, VA_MIDDLE, "LIVE");
+	return b.w;
+}
+
+// The player of the match's badge, h tall: a gold plate, a star and MVP in
+// ink, from x, centred on cy. Returns its width.
+static qwl_text_t MvpText(float h)
+{
+	qwl_text_t t = TLabel(h * 0.45f, COL_INK);
+	t.track = 0.2f;
+	return t;
+}
+
+float UI_MvpBadgeW(float h)
+{
+	return h * 1.6f + UI_TextWidth(MvpText(h), "MVP");
+}
+
+float UI_MvpBadge(float x, float cy, float h)
+{
+	qwl_text_t t = MvpText(h);
+	float star = h * 0.6f;
+	qwl_rect_t b = Rect(x, cy - h / 2, UI_MvpBadgeW(h), h);
+	UI_Card(b, COL_GOLD);
+	UI_PicTint(Rect(b.x + h * 0.35f, cy - star / 2, star, star), "icon-star", COL_INK, 1.0f);
+	UI_TextAt(b.x + h * 1.2f, cy - UI_CapHeight(t) / 2, t, "MVP");
+	return b.w;
+}
+
+// A player's slip: a dark well in a box; the player of the match's lit gold
+// from its left, edged gold.
+void UI_PlayerSlip(qwl_rect_t r, qbool mvp)
+{
+	UI_Card(r, COL_WELL);
+	if (!mvp) return;
+	UI_WashLeft(r, QWL_RADIUS_SOFT, COL_GOLD, 0.18f, r.w * 0.6f);
+	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", COL_GOLD, 0.6f);
+}
+
+// A rating on a tinted chip with a bar along its foot; 2.00 and up gold all
+// over (the web's gold pill: a warm gold wash, the figure and bar gold).
 void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 {
 	color_t c = UI_QwlrColor(rating);
-	UI_NineSlice(chip, chip.h * 0.25f, rating >= 1.3f ? "rr-win-dim" : rating >= 0.9f ? "rr-surface-3" : "rr-loss-dim", 1.0f);
+	if (rating >= 2) {
+		UI_NineSlice(chip, chip.h * 0.25f, "rr-surface-3", 1.0f);
+		UI_NineSliceTint(chip, chip.h * 0.25f, "rr-white", COL_QWLR_GOLD, 0.16f);
+		UI_NineSliceTint(chip, chip.h * 0.25f, "rr-white", COL_QWLR_GOLD_HI, 0.10f);
+	}
+	else UI_NineSlice(chip, chip.h * 0.25f, rating >= 1.3f ? "rr-win-dim" : rating >= 0.9f ? "rr-surface-3" : "rr-loss-dim", 1.0f);
 	UI_TextBox(Rect(chip.x, chip.y - chip.h * 0.08f, chip.w, chip.h), TS(F_DISPLAY, px, 0.02f, c), HA_CENTER, VA_MIDDLE, va("%.2f", rating));
 	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
 }

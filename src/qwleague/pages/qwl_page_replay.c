@@ -137,7 +137,7 @@ static void Draw_RpButton(int id, float cx, float cy, float r, const char *icon,
 		UI_Pic(Rect(cx - r * 2.4f, cy - r * 1.6f, r * 4.8f, r * 3.2f), "glow-accent", 0.25f + 0.3f * k);
 		UI_Circle(cx, cy, r * (1 + 0.06f * k), COL_ACCENT);
 	}
-	else UI_Circle(cx, cy, r, QWL_RGB(0xffffff, (int)(18 + 30 * k)));
+	else UI_Circle(cx, cy, r, QWL_RGB(HEX_WHITE, (int)(18 + 30 * k)));
 	UI_PicTint(Rect(cx - r * 0.5f, cy - r * 0.5f, r, r), icon, big || k > 0.5f ? COL_WHITE : COL_FG, 1.0f);
 	UI_Region(id, Rect(cx - r - 4, cy - r - 4, 2 * r + 8, 2 * r + 8));
 }
@@ -200,7 +200,7 @@ void Draw_Replay(float dt)
 	}
 
 	// even hidden, a hairline of progress along the very foot
-	UI_Fill(Rect(0, CH - 2, CW, 2), QWL_RGB(0xffffff, (int)(26 * (1 - v))));
+	UI_Fill(Rect(0, CH - 2, CW, 2), QWL_RGB(HEX_WHITE, (int)(26 * (1 - v))));
 	UI_Fill(Rect(0, CH - 2, CW * t / len, 2), QWL_RGB(QWL_HEX_ACCENT, (int)(200 * (1 - v))));
 	// hidden by the viewer: a tab at the foot says how to bring them back —
 	// bright for a moment after hiding or a move, then a quiet ghost
@@ -267,8 +267,8 @@ void Draw_Replay(float dt)
 			rp_track = Rect(x0, ty - 12, x1 - x0, 24);
 			UI_Region(HIT_RP_TRACK, rp_track);
 			rp_scrub = hot ? bound(0.0f, (qwl_ui.mx - x0) / (x1 - x0), 1.0f) * len : -1;
-			UI_Fill(tr, QWL_RGB(0xffffff, 40));
-			if (rp_scrub >= 0) UI_Fill(Rect(x0, tr.y, (x1 - x0) * rp_scrub / len, th), QWL_RGB(0xffffff, 50));
+			UI_Fill(tr, QWL_RGB(HEX_WHITE, 40));
+			if (rp_scrub >= 0) UI_Fill(Rect(x0, tr.y, (x1 - x0) * rp_scrub / len, th), QWL_RGB(HEX_WHITE, 50));
 			UI_Fill(Rect(x0, tr.y, (x1 - x0) * fill, th), COL_ACCENT);
 			UI_PicTint(Rect(x0 + (x1 - x0) * fill - 60, ty - 14, 120, 28), "glow-white", COL_ACCENT, 0.5f);
 			UI_Circle(x0 + (x1 - x0) * fill, ty, hot || held ? 8 : 6, COL_WHITE);

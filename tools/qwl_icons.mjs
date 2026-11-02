@@ -7,8 +7,8 @@
 // LeftNav.svelte (so nav icons stay identical to the site), the EXTRA icons
 // below, and static/qwl-logo-anim.svg (the nav logo). Writes
 // <gamedir>/gfx/qwl/icon-<name>.png (96px, white on transparent — the UI
-// tints by alpha) and _logo-mark-raw.png, which qwl_assets.py trims into
-// logo-mark.png.
+// tints by alpha), _logo-mark-raw.png and _logo-splash-raw.png, which
+// qwl_assets.py trims into logo-mark.png and logo-splash.png.
 //
 // Needs a Chrome with remote debugging. From WSL, if none is listening this
 // starts the Windows one headless:
@@ -127,6 +127,13 @@ async function main() {
   await new Promise((r) => setTimeout(r, 2500));
   const logo = await send('Page.captureScreenshot', { format: 'png', fromSurface: true });
   fs.writeFileSync(path.join(out, '_logo-mark-raw.png'), Buffer.from(logo.result.data, 'base64'));
+  // ...and large, for the splash the client opens on (its 4K size: no scaling up)
+  const bigHtml = logoHtml.replace('width:180px;height:198px;margin:11px 10px', 'width:520px;height:572px;margin:24px 20px');
+  await send('Emulation.setDeviceMetricsOverride', { width: 560, height: 620, deviceScaleFactor: 2, mobile: false });
+  await send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(bigHtml).toString('base64') });
+  await new Promise((r) => setTimeout(r, 2500));
+  const big = await send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  fs.writeFileSync(path.join(out, '_logo-splash-raw.png'), Buffer.from(big.result.data, 'base64'));
   await close();
   console.log(`rendered ${names.length} icons + logo into ${out}`);
 }

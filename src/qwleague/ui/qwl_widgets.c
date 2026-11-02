@@ -196,14 +196,32 @@ void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, c
 // chips: caps labels, the selected one in an accent wash that glides. Padding,
 // gap and corner follow the height (the web's 34px chip: 32 / 6 / 6).
 
+#define CHIP_PAD (32.0f / 34.0f)   // a chip's label this much of its height in from its ends (both told)...
+#define CHIP_GAP (6.0f / 34.0f)    // ...the chips this much of it apart
+
+static qwl_text_t ChipText(float px)
+{
+	qwl_text_t t = TLabel(px, COL_FG_2);
+	t.track = 0.2f;
+	return t;
+}
+
+float UI_ChipsWidth(float h, float px, const char *const *labels, int n)
+{
+	qwl_text_t t = ChipText(px);
+	float w = 0;
+	int i;
+	for (i = 0; i < n; i++) w += UI_TextWidth(t, labels[i]) + h * CHIP_PAD + (i ? h * CHIP_GAP : 0);
+	return w;
+}
+
 float UI_Chips(float x0, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt)
 {
-	qwl_text_t t = TLabel(px, COL_FG_2);
-	float pad = h * (32.0f / 34.0f), gap = h * (6.0f / 34.0f);
+	qwl_text_t t = ChipText(px);
+	float pad = h * CHIP_PAD, gap = h * CHIP_GAP;
 	float x = x0, sx = 0, sw = 0;
 	int i;
-	t.track = 0.2f;
 	for (i = 0; i < n; i++) {
 		float w = UI_TextWidth(t, labels[i]) + pad;
 		if (i == sel) { sx = x; sw = w; }
@@ -224,12 +242,64 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 }
 
 // ---------------------------------------------------------------------------
-// card: a flat fill, its corners soft (QWL_RADIUS_SOFT) — every card, row and
-// panel the same
+// card and box: a flat fill, its corners soft (QWL_RADIUS_SOFT) — every card,
+// row and panel the same. A card is a colour of its own (a badge, a bar, a
+// picked tile); a box (COL_ROW and its kin) is edged in COL_BOX_RIM, crisp on
+// the dark ground.
 
 void UI_Card(qwl_rect_t r, color_t c)
 {
 	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rr-white", c, 1.0f);
+}
+
+void UI_Box(qwl_rect_t r, color_t c)
+{
+	UI_Card(r, c);
+	UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", COL_BOX_RIM, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// tooltip: what's under the pointer named, by a page, each frame it's there
+// (UI_Tooltip); held on it a moment, it shows by the pointer over everything
+// (UI_DrawTooltip, the screen's, last): a dark label, its edge in the box's
+// line, kept on the screen
+
+#define TIP_DELAY 0.35f   // on it this long first...
+#define TIP_FADE  0.10f   // ...then in over this
+#define TIP_H     26
+#define TIP_PAD     11      // its text this far in from either end
+#define TIP_BY      14      // ...it this far right of the pointer...
+#define TIP_UNDER   22      // ...and this far under it (over it, TIP_OVER, when there's no room under)
+#define TIP_OVER    10
+#define TIP_MARGIN  8       // ...kept this far in from the screen's edges
+
+static char tip_ask[128], tip_on[128];   // asked for this frame; and the one being held on
+static double tip_since;
+
+void UI_Tooltip(const char *text)
+{
+	strlcpy(tip_ask, text, sizeof(tip_ask));
+}
+
+void UI_DrawTooltip(void)
+{
+	qwl_text_t t = TLabel(10, COL_WHITE);
+	float a, w, x, y, old;
+	if (strcmp(tip_ask, tip_on)) {   // another thing (or nothing): held on it from now
+		strlcpy(tip_on, tip_ask, sizeof(tip_on));
+		tip_since = UI_Now();
+	}
+	tip_ask[0] = '\0';   // (asked for again next frame, or gone)
+	a = bound(0.0f, (float)(UI_Now() - tip_since - TIP_DELAY) / TIP_FADE, 1.0f);
+	if (!tip_on[0] || a <= 0 || qwl_ui.mx < 0) return;
+	t.track = 0.15f;
+	w = UI_TextWidth(t, tip_on) + 2 * TIP_PAD;
+	x = min(qwl_ui.mx + TIP_BY, CW - w - TIP_MARGIN);
+	y = qwl_ui.my + TIP_UNDER + TIP_H > CH - TIP_MARGIN ? qwl_ui.my - TIP_H - TIP_OVER : qwl_ui.my + TIP_UNDER;   // under the pointer, else over it
+	old = Draw_MultiplyOverallAlpha(a);
+	UI_Box(Rect(x, y, w, TIP_H), QWL_RGB(QWL_HEX_SHADE, 255));
+	UI_TextBox(Rect(x, y, w, TIP_H), t, HA_CENTER, VA_MIDDLE, tip_on);
+	Draw_SetOverallAlpha(old);
 }
 
 // ---------------------------------------------------------------------------
@@ -288,30 +358,6 @@ void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, i
 }
 
 // ---------------------------------------------------------------------------
-// back: out of a detail view to the list it was opened from
-
-// A glass pill `h` tall at (x, y): a chevron and where it goes, in caps. On
-// hover the rim takes the accent and the chevron nudges back. Returns its width.
-float UI_BackLink(int id, float x, float y, float h, const char *label)
-{
-	float k = UI_HoverK(id), ic = h * 0.34f, tw, w;
-	qwl_text_t t = TLabel(h * 0.32f, k > 0.5f ? COL_WHITE : COL_FG_2);
-	qwl_rect_t r;
-	t.track = 0.3f;
-	tw = UI_TextWidth(t, label);
-	w = h * 0.42f + ic + h * 0.3f + tw + h * 0.5f;
-	r = Rect(x, y, w, h);
-	UI_PicTint(Rect(x - h * 0.6f, y - h * 0.8f, h * 2.4f, h * 2.6f), "glow-white", COL_ACCENT, 0.18f * k);
-	UI_NineSlice(r, h / 2, "rr-ink", 0.8f);
-	UI_NineSlice(r, h / 2, "rim-strong", 1.0f - k);
-	UI_NineSlice(r, h / 2, "rim-accent", 0.9f * k);
-	UI_PicTint(Rect(x + h * 0.42f - h * 0.08f * k, y + (h - ic) / 2, ic, ic), "icon-chevron-left", k > 0.5f ? COL_ACCENT_HOT : COL_FG_2, 1.0f);
-	UI_TextBox(Rect(x + h * 0.42f + ic + h * 0.3f, y, tw, h), t, HA_LEFT, VA_MIDDLE, label);
-	UI_Region(id, r);
-	return w;
-}
-
-// ---------------------------------------------------------------------------
 // wash: a colour fading in from a rounded box's left edge
 
 // `c` at `a` from r's left edge, easing out over `len`, keeping r's rounded
@@ -325,6 +371,28 @@ void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
 	UI_ClipEnd();
 	UI_ClipBegin(Rect(r.x + radius, r.y, r.w - radius, r.h));
 	UI_PicTint(Rect(r.x + radius, r.y, len, r.h), "hwash", c, a);
+	UI_ClipEnd();
+}
+
+// ...the same from r's right edge, rising in toward it over `len` (ramp-x).
+void UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len)
+{
+	UI_ClipBegin(Rect(r.x + r.w - radius, r.y, radius, r.h));
+	UI_NineSliceTint(Rect(r.x + r.w - 2 * radius, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
+	UI_ClipEnd();
+	UI_ClipBegin(Rect(r.x + r.w - radius - len, r.y, len, r.h));
+	UI_PicTint(Rect(r.x + r.w - radius - len, r.y, len, r.h), "ramp-x", c, a);
+	UI_ClipEnd();
+}
+
+// The part of a rounded bar from f0 to f1 (0..1 along it): the whole bar's
+// shape, cut to the part — round where the bar ends, flat where it meets the
+// next part.
+void UI_BarPart(qwl_rect_t bar, float radius, float f0, float f1, color_t c, float a)
+{
+	if (f1 <= f0) return;
+	UI_ClipBegin(Rect(bar.x + bar.w * f0, bar.y, bar.w * (f1 - f0), bar.h));
+	UI_NineSliceTint(bar, radius, "rr-white", c, a);
 	UI_ClipEnd();
 }
 

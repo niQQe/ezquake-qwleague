@@ -2,49 +2,60 @@
 The MATCH REPORT page's insides, shared by its files and no one else (the
 screen sees page_match and MatchReport_Open, qwl_menu.h):
 
-  qwl_page_match.c       the page: which report, names, teams, the hooks
-  qwl_page_match_hero.c  the hero: lineups, the scorebug strip, the awards
-  qwl_page_match_maps.c  each map: its head, its MVP, its scoreboard
+  qwl_page_match.c          the page: which report, its tabs, names, the series added up, the hooks
+  qwl_page_match_hero.c     the head: the verdict and the score, every tab's
+  qwl_page_match_summary.c  SUMMARY: the players and their ranks, the maps
+  qwl_page_match_maps.c     MAP BY MAP: each map's card, its top three, its table (the table OVERALL's too)
+  qwl_page_match_stats.c    OVERALL: the player of the match, the sides compared, everyone's totals
 */
 #ifndef QWL_PAGE_MATCH_H
 #define QWL_PAGE_MATCH_H
 
 #include "qwl_menu.h"
 
+#define MR_NAMES 128   // pressable names a frame (a best of five 4on4's MAP BY MAP shows ~95)
+#define MR_ROWS  64    // scoreboard rows a frame (hover)
+
 // regions: one id space for the page
 enum {
-	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + 63,   // pressable names
-	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + 63,                     // scoreboard rows (hover)
-	HIT_MRWATCH0, HIT_MRWATCH4 = HIT_MRWATCH0 + 4, HIT_MRHUB0, HIT_MRHUB4 = HIT_MRHUB0 + 4,
-	HIT_MRBACK, HIT_MRWEB,
-	HIT_MRBAND                                                        // the pinned hero: swallows what's under it
+	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + MR_NAMES - 1,   // pressable names (MrNameHit)
+	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + MR_ROWS - 1,                       // scoreboard rows (MrRowHit)
+	HIT_MRWATCH0, HIT_MRWATCH_LAST = HIT_MRWATCH0 + QWL_MR_MAPS - 1,             // a map's replay...
+	HIT_MRHUB0, HIT_MRHUB_LAST = HIT_MRHUB0 + QWL_MR_MAPS - 1,                   // ...its page on the demo hub
+	HIT_MRMAP0, HIT_MRMAP_LAST = HIT_MRMAP0 + QWL_MR_MAPS - 1,                   // SUMMARY's maps: to MAP BY MAP
+	HIT_MRWEB
 };
 
-// The hero is a stage pinned under the top bar: full height at the top of
-// the report, it gives up height as the page scrolls until only the
-// scorebug is left, docked, and the report slides on under it.
-#define MR_BUG_H    WP(86)
-#define MR_DOCK_CY  ((PLAY_FOOT + BAR_H + MR_BUG_H) / 2)   // docked: the middle of what shows under the PLAY tab
-#define MR_HERO_H   WP(500)
+enum { MR_SUMMARY, MR_BYMAP, MR_OVERALL, MR_TABS };   // its tabs (the top bar's)
 
-// the page's state (qwl_page_match.c)
-extern char       mr_hub[QWL_MR_MAPS][200];
-extern qwl_tab_t  mr_return;
-extern int mr_row_n;
-extern qwl_clip_t mr_watch[QWL_MR_MAPS];
-extern const unsigned mr_team_chip[3];
-extern const unsigned mr_team_glow[3];
+// A player's figures: the table's columns (OVERALL's comparison reads them too).
+enum { MC_QWLR, MC_EFF, MC_F, MC_D, MC_S, MC_TK, MC_GVN, MC_TKN, MC_EW, MC_YA, MC_RA, MC_MH,
+       MC_SG, MC_LG, MC_RLT, MC_RLK, MC_RLD, MC_Q, MC_P, MC_R, MC_COLS };
+float       MrStat(const qwl_mr_player_t *p, int c);   // as a number (percentages 0..100)
+const char *MrFmt(const qwl_mr_player_t *p, int c);    // as shown
 
-// shared drawing
-float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w, qbool center);
-qbool MrIsMe(const qwl_mr_player_t *p);
-int MrName(const char *who);
+// the page (qwl_page_match.c)
+float       MrIn(int i, float step, float dur);   // the open tab's i-th element's entrance
+int         MrNameHit(const char *username);      // a pressable name's region this frame; -1: none (no account, or the frame's full)
+int         MrRowHit(void);                       // a scoreboard row's region this frame; -1: the frame's full
+qbool       MrIsMe(const qwl_mr_player_t *p);
+const char *MrWho(const qwl_mr_player_t *p);      // their account's name, else their name in the game
 const char *MrTeamLabel(const qwl_matchrep_t *M, int t);
-float Draw_MrAward(float x0, float y, float w, const qwl_matchrep_t *M);
-void Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float pos);
-float Draw_MrStrip(float x0, float y, float w, const qwl_matchrep_t *M);
-float Draw_MrMap(float x0, float y0, float w, const qwl_matchrep_t *M, int mi, float e);
-float Draw_MrTable(float x0, float y0, float w, const qwl_mr_map_t *m, qbool team_mode, const qwl_matchrep_t *M, float e);
-float MrMapHeadH(const qwl_matchrep_t *M, const qwl_mr_map_t *m);
+const char *MrSideLabel(const qwl_matchrep_t *M, int t);   // a team game's team; a duel's player
+#define MR_TITLE_H WP(40)   // a section's title (the profile's), over what it heads
+float       MrHeading(float x, float y, float w, const char *title, const char *hint);   // ...drawn; where what it heads starts
+float       Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w);
+void        MrAddLine(qwl_mr_player_t *o, const qwl_mr_player_t *p);
+typedef struct { qwl_mr_map_t all; qwl_mr_player_t side[3]; } qwl_mr_series_t;   // the series added up: everyone, each side
+const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M);
+void        Draw_MrShot(qwl_rect_t c, const qwl_matchrep_t *M, const qwl_mr_map_t *m, qbool named);   // a map's shot, its board on it
+float       MrShotH(const qwl_matchrep_t *M, const qwl_mr_map_t *m, float w);                      // ...how tall, w wide
+
+float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y);   // qwl_page_match_hero.c
+float Draw_MrSummary(float x0, float y, float w, const qwl_matchrep_t *M);   // qwl_page_match_summary.c
+float MrMapH(const qwl_matchrep_t *M, int mi);                           // qwl_page_match_maps.c: a map's title, card and table...
+float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, float e);   // ...drawn; returns its foot
+float Draw_MrTable(float x0, float y, float w, const qwl_mr_map_t *m, qbool team_mode, const qwl_matchrep_t *M, float e);   // a table in a box of its own
+float Draw_MrStats(float x0, float y, float w, const qwl_matchrep_t *M);    // qwl_page_match_stats.c
 
 #endif

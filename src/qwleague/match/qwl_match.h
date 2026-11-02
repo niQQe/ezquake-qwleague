@@ -1,0 +1,115 @@
+/*
+QWLeague match — the matchmaking flow's views: everything a player sees from
+a match found to the series over, while they play. One file a view, in the
+order they come:
+
+	0. qwl_match_state.c       where you stand: the queue, the match, its game (draws nothing)
+	1. qwl_match_ready.c       the ready check (the match found, on any page)
+	2. qwl_match_lobby.c       the map vote, then the draw
+	3. qwl_match_join.c        ENTERING GAME (and, between maps, SWITCHING MAP)
+	4. qwl_match_intro.c       VS: the sides, the map, then the game
+	   ... the map played ...
+	5. qwl_match_after.c       a map ended: what comes after it —
+	   qwl_match_scoreboard.c    a. the scoreboard
+	   qwl_match_series.c        b. the series going on: its score, then 3 again
+	6. qwl_match_victory.c     the series over: VICTORY / DEFEAT, your side's characters
+	7. qwl_match_progress.c    progression: the match's rating, feats, career (placeholders)
+
+The match's state (0) is what the views draw: fed by the
+API's matchmaking (engine/api/qwl_api_matchmaking.c), it decides where you
+stand and asks the screen to come up or go. The data goes one way: the API
+fetches, the state decides, the views and PLAY draw it. Shared by the views:
+who's in the match (qwl_match_roster.c), the modes' colours and art
+(qwl_match_modes.c), the light they're lit with (qwl_match_fx.c) — declared
+in qwl_match_internal.h; this header is what the rest of the client calls.
+Each view has a mock (qwl_mock ..., qwl_intro) so it can be seen without a
+match.
+*/
+
+#ifndef QWL_MATCH_H
+#define QWL_MATCH_H
+
+#include "qwl_menu.h"
+
+// 0. The match's state (qwl_match_state.c): where you stand, the server's
+// (signed in) or the mock's. Every frame, whatever page is up.
+typedef enum { Q_IDLE, Q_SEARCHING, Q_FOUND, Q_READY, Q_CONNECTING, Q_LOBBY, Q_INGAME } qwl_qstate_t;   // CONNECTING: entering the lobby; LOBBY: its map vote; INGAME: its server joined
+typedef enum { KTX_NONE, KTX_WARMUP, KTX_COUNTDOWN, KTX_LIVE } qwl_ktx_t;                           // a game as KTX has it
+#define MATCH_BASES    5       // the modes PLAY shows across the top: the solo ones (qwl_modes 0..4)
+#define MATCH_UNRANKED 0x100   // a queue code: its mode (qwl_modes), this set for the mode's unranked queue
+#define MATCH_MODE_AIM 1       // (qwl_modes: AIM, its glyph its name)
+typedef enum { MATCH_WANT_NONE, MATCH_WANT_GAME, MATCH_WANT_SCREEN, MATCH_WANT_FOUND } qwl_match_want_t;   // what the screen's asked to do: go (to the game), come up, come up over everything (a match found)
+qwl_match_want_t Match_Think(void);              // every frame: what the screen should do
+qbool        Match_Command(const char *name);    // qwl_mock, qwl_intro, qwl_abort
+void         Match_Persist(qwl_persist_t *p);
+// the queue: where it stands, the time to show (waited; a match found: left
+// to ready up), the queues you're in, why the server said no
+qwl_qstate_t Match_QueueState(void);
+double       Match_QueueClock(void);
+#define MATCH_FOUND_HOLD 0.7f   // a match found: PLAY lit green this long before the ready modal comes up
+float        Match_FoundAge(void);             // seconds since a match was found, while it waits on your ready (-1: none)
+int          Match_QueueCount(void);             // (0 idle)
+const char  *Match_QueueName(int i);             // ...its name ("RANKED 1ON1")
+const char  *Match_Error(void);                  // idle: why the server said no to the last search, ready or vote ("": nothing)
+void         Match_Pick(int code);               // the queue PLAY has picked: a search from nothing starts there...
+int          Match_Picked(void);                 // ...(1on1, ranked, till one is)
+void         Match_QueueToggle(int code);        // start a search in it, add it to yours, or leave it
+void         Match_QueuePrimary(void);           // idle: search the picked one; searching: out of all; found: ready
+void         Match_QueueAct(void);               // the box's button: cancel the search, ready up, or (in the match) back to it
+void         Match_QueueDecline(void);           // the match found, declined
+int          Match_QueueIndex(int code);         // where queue `code` is among yours (-1: not)
+qbool        Match_QueueFits(int code);          // ...whether it can join them (solo with solo, premade with premade)
+// the modes and their queues
+int          Match_BaseOf(int mode);             // the mode across the top a queue belongs to (a premade team to its own)
+void         Match_PoolOf(int mode, char *out, size_t size);   // the season's map pool mode `mode` plays: its solo mode's id ("2on2at" -> "2on2")
+const char  *Match_ModeName(int code);           // a queue's name, by its code ("UNRANKED 2ON2"; -1: "")...
+const char  *Match_QueueGlyph(int code);         // ...its mode as a glyph ("1V1", "AIM")...
+const char  *Match_QueueSub(int code);           // ...and what it is ("SOLO  -  BEST OF 3")
+void         Match_WatchWaiting(void);           // who's searching: fetched while something shows it, each frame...
+int          Match_Waiting(int code);            // ...for a queue (the server's)...
+int          Match_ModeWaiting(int base);        // ...a mode across the top all told...
+qbool        Match_WaitingKnown(void);           // ...whether there's a count to show
+// the servers you queue on (qwl_match_servers.c): one continent, any of its servers
+typedef struct { char id[16]; const char *city, *flag; qbool on, available, offline; int waiting; } match_server_t;   // waiting: the picked mode's, on it
+typedef struct { char id[8]; const char *name; qbool available, offline; int waiting; } match_continent_t;
+qbool        Match_ServersKnown(void);
+const char  *Match_ServerContinent(void);        // the continent in use ("eu")...
+int          Match_ServerContinents(match_continent_t *out, int max);   // ...those with servers, in order
+int          Match_Servers(match_server_t *out, int max);               // ...its servers, the busiest first, the down ones last
+void         Match_PickContinent(const char *id);                       // (idle only) another continent, its own picks back
+void         Match_ToggleServer(const char *id);                        // (idle only) a server in or out (never the last)
+// the modes as the flow shows them (qwl_match_modes.c)
+unsigned     Match_ModeHex(int base);            // a mode across the top, its colour...
+color_t      Match_ModeColor(int base, int a);
+int          Match_ModeIndex(const char *id);    // a mode by its server id (any case): its place in qwl_modes, -1 unknown...
+color_t      Match_ModeColorOf(const char *id);  // ...its colour (a premade team its base mode's)
+color_t      Match_PickedColor(void);            // ...the picked queue's mode's (PLAY's ground takes it)...
+color_t      Match_QueueColor(int i);            // ...queue i you're in's (none: the picked one's)
+void         Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle);   // its living art, t into its sequence, cut to clip (idle: still and grey)
+void         Match_PrefetchModeArt(void);
+// in the game
+qbool        Match_OnServer(void);               // in the match and on its server now...
+float        Match_RejoinLeft(void);             // ...off it: seconds left before KTX calls it (-1: on it)...
+qbool        Match_RejoinNoShow(void);           // ...called off as a no-show (left before its game started), else the map forfeited
+qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game (live: minutes left), the frags
+qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)
+qbool        Match_IntroKey(int key);            // ...a key while it runs (skips it)
+
+// 1. The ready check: a match found, the modal over any page.
+void  Ready_Draw(void);
+qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
+
+
+// 2. The lobby's map vote: a click on it (the screen routes it).
+qbool Lobby_Click(int id);
+
+// 4. VS, the way into the game: t seconds into it, over the game.
+void  Intro_Draw(float t);
+
+// 5-7. After a map: the board, then the series' score (going on) or the
+// victory and progression (over), while it's up all the screen draws.
+qbool After_Draw(void);
+qbool After_Key(int key);
+void  After_Close(void);
+
+#endif

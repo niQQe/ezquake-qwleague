@@ -103,7 +103,8 @@ static void Draw_CuKind(qwl_rect_t r, int i)
 	else for (k = 0; k < QWL_CATALOG_COUNT; k++) {
 		if (qwl_catalog[k].kind == cu_kinds[i]) owned += QWL_API_Owns(qwl_catalog[k].id);
 	}
-	UI_Card(r, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
+	if (sel) UI_Card(r, COL_ACCENT);
+	else UI_Box(r, hot ? COL_ROW_HOT : COL_ROW);
 	UI_TextBox(Rect(r.x + WP(18), r.y, r.w, r.h), t, HA_LEFT, VA_MIDDLE, cu_kind_names[i]);
 	UI_TextBox(Rect(r.x, r.y, r.w - WP(18), r.h), n, HA_RIGHT, VA_MIDDLE, va("%d", owned));
 	UI_Region(HIT_CUKIND0 + i, r);
@@ -117,7 +118,7 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 	qbool worn = Item_Equipped(it), hot = UI_Hover() == HIT_CUTILE0 + slot;
 	float old = PushAlpha(e);
 	UI_GrowBeginK(r, slot >= 0 ? UI_HoverKQuick(HIT_CUTILE0 + slot) : 0);   // under the pointer all of it grows a little
-	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
+	UI_Box(r, hot ? COL_ROW_HOT : COL_ROW);
 	Draw_ItemArt(it->kind == QWL_KIND_COVER ? r : RInset(r, r.w * 0.06f), it, 1.0f, hot);
 	if (worn) {
 		float cs = r.w * 0.22f;
@@ -145,7 +146,7 @@ static float Draw_CuCharacter(float x, float y, float w, float dt)
 	qwl_text_t t = TLabel(WP(11), COL_FG_DIM), tl = TLabel(WP(10), COL_FG_DIM);
 	int i;
 	t.track = 0.3f; tl.track = 0.25f;
-	UI_Card(stage, COL_ROW);
+	UI_Box(stage, COL_ROW);
 	Draw_HeroGlow(cx, foot, hero_h, COL_ACCENT, 1.0f);
 	UI_TextAt(hx, hy, t, "HELMET");
 	hy += UI_CapHeight(t) + WP(14);
@@ -154,7 +155,7 @@ static float Draw_CuCharacter(float x, float y, float w, float dt)
 		float k = UI_HoverK(HIT_CUHELMET0 + i), on = i == cu_helmet ? 1.0f : 0.0f;
 		UI_Region(HIT_CUHELMET0 + i, r);
 		UI_GrowBegin(HIT_CUHELMET0 + i, r);
-		UI_Card(r, k > 0.5f ? COL_ROW_HOT : COL_ROW_TOP);
+		UI_Box(r, k > 0.5f ? COL_ROW_HOT : COL_ROW_TOP);
 		UI_Model(r.x + r.w / 2, r.y + r.h - WP(30), r.h - WP(42), cu_helmets[i].preview, (float)UI_AnimTime() * 25 + i * 90, 8, 1.45f,
 		         COL_ACCENT, 0.55f + 0.45f * max(k, on), NULL, 1);
 		tl.color = on > 0 ? COL_WHITE : COL_FG_DIM;
@@ -162,7 +163,7 @@ static float Draw_CuCharacter(float x, float y, float w, float dt)
 		if (on > 0) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 1.0f);   // worn
 		UI_GrowEnd();
 	}
-	Draw_Hero(cx, foot, hero_h, COL_ACCENT, &cu_look, Customization_HeroWear(), dt, TabIn(1, 0.1f, 0.5f));
+	Draw_Hero(cx, foot, hero_h, COL_ACCENT, &cu_look, 1, Customization_HeroWear(), dt, TabIn(1, 0.1f, 0.5f));
 	return stage.y + stage.h;
 }
 
@@ -183,7 +184,7 @@ static float Draw_CuGrid(float x, float y, float w)
 			qwl_rect_t band = Rect(x, y, w, WP(38));
 			qwl_text_t t = TLabel(WP(11), COL_WHITE), c = TS(F_DISPLAY, WP(12), 0.02f, COL_FG_2);
 			t.track = 0.25f;
-			UI_Card(band, COL_ROW_TOP);
+			UI_Box(band, COL_ROW_TOP);
 			UI_TextBox(Rect(band.x + WP(16), band.y, band.w, band.h), t, HA_LEFT, VA_MIDDLE, grp->label);
 			UI_TextBox(Rect(band.x, band.y, band.w - WP(16), band.h), c, HA_RIGHT, VA_MIDDLE, count == 1 ? "1 ITEM" : va("%d ITEMS", count));
 			y += band.h + WP(10);
@@ -203,7 +204,7 @@ static float Draw_CuGrid(float x, float y, float w)
 	if (!n) {
 		qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 		t.track = 0.25f;
-		UI_Card(Rect(x, y, w, WP(90)), COL_ROW);
+		UI_Box(Rect(x, y, w, WP(90)), COL_ROW);
 		UI_TextBox(Rect(x, y, w, WP(90)), t, HA_CENTER, VA_MIDDLE, "NONE OF THESE YET  -  THE SHOP HAS THEM");
 		y += WP(90);
 	}

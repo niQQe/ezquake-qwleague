@@ -33,17 +33,12 @@ enum {
 	HIT_NT_TX0, HIT_NT_TX_LAST = HIT_NT_TX0 + NT_TOASTS - 1
 };
 
-#define NT_W       WP(500)
-#define NT_HEAD_H  WP(104)
 #define NT_SEC_H   WP(34)
 #define NT_EMPTY_H WP(200)
-#define NT_TEXT_W  (NT_W - WP(24) - WP(76) - WP(40))   // a row's text column: the panel less its margins, the tile, the cross
+#define NT_TEXT_W  (SIDE_W - WP(24) - WP(76) - WP(40))   // a row's text column: the panel less its margins, the tile, the cross
 #define NT_BODY_LH WP(17)
 #define NT_TOAST_W WP(390)
 #define NT_TOAST_S 7.0                                 // a toast's seconds on screen (one that asks: twice)
-#define NT_OPEN_S  0.34f                               // the panel's slide in: eased in and out, unhurried
-#define NT_SHUT_S  0.24f                               // ...and out, a little quicker
-#define NT_CONTENT_AT 0.12f                            // its content follows the panel in this late, row by row
 
 enum { TONE_ACCENT, TONE_WIN, TONE_LOSS, TONE_GOLD, TONE_NEUTRAL };
 
@@ -71,6 +66,7 @@ static const struct { const char *kind, *icon; int tone; qbool asks; } nt_faces[
 	{ "socd_warning",                  "icon-flame",    TONE_LOSS,    false },
 	{ "socd_flagged",                  "icon-flame",    TONE_LOSS,    false },
 	{ "signup_needs_mapping",          "icon-profile",  TONE_NEUTRAL, false },
+	{ "friend_request",                "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
 };
 
 // The feed as the panel shows it: the API's, the examples among it.
@@ -167,12 +163,13 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_WEB } nt_dest_t;
+typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_WEB } nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "match_invalidated")) return n->match_id > 0 ? NT_REPORT : NT_NOWHERE;
 	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
+	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
 	if (strstr(n->kind, "_match_ready")) return NT_WEB;   // the lobby: joining happens on the web
 	if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
 		return n->tslug[0] ? NT_WEB : NT_NOWHERE;   // decided in the tournament's Manage
@@ -188,6 +185,7 @@ static void Nt_Follow(const qwl_notif_t *n)
 		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
 		case NT_TOURNAMENT: Tournament_Open(n->tslug, TOUR_TAB_FIXTURES); break;
 		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
+		case NT_FRIENDS:    if (!Friends_IsOpen()) Friends_Toggle(); break;
 		case NT_WEB:
 			if (strstr(n->kind, "_match_ready")) QWL_API_OpenSite(n->session_id > 0 ? va("/match/%d", n->session_id) : "/play");
 			else QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug));
@@ -251,6 +249,19 @@ static void Nt_Toast(const qwl_notif_t *n)
 	nt_toasts[0].k = 0;
 	nt_toasts[0].live = true;
 	UI_Sound(QWL_SND_NOTIFY);
+}
+
+// Someone asks to be your friend (qwl_friends.c sees it): a toast of its
+// own, its button opening the friends.
+void Notify_FriendRequest(const char *username)
+{
+	qwl_notif_t n;
+	memset(&n, 0, sizeof(n));   // id 0: not the server's, never read or dismissed there
+	strlcpy(n.kind, "friend_request", sizeof(n.kind));
+	strlcpy(n.title, "Friend request", sizeof(n.title));
+	snprintf(n.body, sizeof(n.body), "%s wants to be your friend.", username);
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
 }
 
 static double Nt_ToastLife(const qwl_notif_t *n)
@@ -325,10 +336,23 @@ static void Nt_Open(void)
 	UI_ScrollReset(&nt_scroll);
 }
 
+qbool Notify_IsOpen(void)
+{
+	return nt_open;
+}
+
+void Notify_Close(void)
+{
+	nt_open = false;
+}
+
 void Notify_Toggle(void)
 {
 	if (nt_open) nt_open = false;
-	else Nt_Open();
+	else {
+		Friends_Close();   // one side panel at a time
+		Nt_Open();
+	}
 	UI_Sound(QWL_SND_TICK);
 }
 
@@ -354,6 +378,7 @@ static void Nt_Read(int id)
 		QWL_API_NotifRead(id);
 		return;
 	}
+	if (!id) return;   // the client's own (a friend request's toast)
 	for (i = 0; i < nt_mock_n; i++) if (nt_mocks[i].id == id) nt_mocks[i].read = true;
 	nt_mock_gen++;
 }
@@ -376,18 +401,6 @@ static void Nt_Tile(qwl_rect_t tile, const qwl_notif_t *n, float a)
 		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2), c);
 		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2), c);
 	}
-}
-
-// A cross to close or dismiss with, `k` how present (it fades in under the
-// pointer), lit when it's the one under it.
-static void Nt_Cross(qwl_rect_t x, int id, float k)
-{
-	float cx = x.x + x.w / 2, cy = x.y + x.h / 2, d = x.w * 0.2f;
-	color_t c = QWL_RGB(UI_Hover() == id ? 0xffffff : QWL_HEX_FG_DIM, (int)(255 * k));
-	if (UI_Hover() == id) UI_NineSlice(x, WP(6), "rr-surface-hi", 1.0f);
-	UI_Line(cx - d, cy - d, cx + d, cy + d, WP(1.6f), c);
-	UI_Line(cx - d, cy + d, cx + d, cy - d, WP(1.6f), c);
-	UI_Region(id, x);
 }
 
 // A button that asks: the accent (and, with `hint`, where it happens).
@@ -429,7 +442,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 	if (body[0]) y += UI_Paragraph(tx, y, Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
 	UI_TextFit(tx, y + WP(4), mt, NT_TEXT_W, Nt_Meta(n));
 	if (Nt_HasButton(n)) Nt_Button(tx, y + WP(26), n, k, true);
-	Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * a);
+	Draw_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * a);
 	UI_GrowEnd();
 }
 
@@ -443,49 +456,22 @@ static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 	           failed ? F->error : "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
 }
 
-// The panel: in from the right edge, the window's full height, over the
-// bars; its head and rows follow it in, one after another.
+// The panel (Draw_SidePanel): how many are new in its head; its rows follow
+// it in, one after another.
 static void Nt_Panel(const nt_feed_t *F, float dt)
 {
-	qwl_rect_t p = Rect(CW - NT_W * EaseInOutCubic(nt_k), 0, NT_W, CH), list;
-	float content, y, t = ViewClock(nt_t0) - NT_CONTENT_AT, fade = min(1.0f, nt_k * 2), e, o;
+	qwl_side_t side = { "INBOX", "NOTIFICATIONS", NULL, HIT_NT_SCRIM, HIT_NT_PANEL, HIT_NT_CLOSE };
+	qwl_rect_t list;
+	float content, y, t = SideClock(nt_t0), fade = min(1.0f, nt_k * 2), e, o;
 	int asks = 0, sec, i, slot = 0;
 	for (i = 0; i < F->count; i++) asks += Nt_Asks(&F->items[i]);
 	content = F->count ? (asks ? NT_SEC_H : 0) + (F->count > asks ? NT_SEC_H : 0) + WP(12) : NT_EMPTY_H;
 	for (i = 0; i < F->count; i++) content += F->h[i];
 
-	// everything behind it dims, the bars too; anywhere on it shuts the panel
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(170 * nt_k)));   // (linear: the dim just fades)
-	UI_Backdrop(HIT_NT_SCRIM, Rect(0, 0, CW, CH));
-
-	UI_Drop(p, WP(40), 0.9f);
-	UI_Backdrop(HIT_NT_PANEL, p);
-	UI_Fill(p, COL_SURFACE);
-	UI_ClipBegin(p);
-	UI_PicTint(Rect(p.x - WP(160), p.y - WP(200), WP(520), WP(400)), "glow-white", COL_ACCENT, 0.12f);
-	UI_ClipEnd();
-	UI_Fill(Rect(p.x, p.y, 1, p.h), COL_BORDER_STRONG);
-	UI_Fill(Rect(p.x, p.y, WP(3), NT_HEAD_H), COL_ACCENT);
-
-	// its head: what it is, how many are new; its close
-	e = Stagger(t, 0, 0.04f, 0.4f);
-	o = PushAlpha(e);
-	p.x += WP(24) * (1 - e);
-	{
-		qwl_text_t k = TLabel(WP(9), COL_ACCENT_HOT), title = THead(WP(28), COL_WHITE), sub = TLabel(WP(9), COL_FG_DIM);
-		k.track = 0.45f; title.track = 0.04f; sub.track = 0.28f;
-		UI_TextAt(p.x + WP(26), p.y + WP(20), k, "INBOX");
-		UI_TextAt(p.x + WP(26), p.y + WP(42), title, "NOTIFICATIONS");
-		UI_TextAt(p.x + WP(26), p.y + WP(42) + UI_CapHeight(title) + WP(12), sub,
-		          nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count));
-		Nt_Cross(Rect(p.x + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), HIT_NT_CLOSE, e * fade);
-		UI_Fill(Rect(p.x + WP(20), p.y + NT_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);
-	}
-	p.x -= WP(24) * (1 - e);
-	PopAlpha(o);
+	side.sub = nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count);
+	list = Draw_SidePanel(nt_k, nt_t0, &side);
 
 	// the list: what asks something of you, then the rest
-	list = Rect(p.x, p.y + NT_HEAD_H, p.w, p.h - NT_HEAD_H);
 	nt_scroll.max = max(0.0f, content - list.h);
 	UI_ScrollStep(&nt_scroll, dt);
 	UI_ClipBegin(list);
@@ -498,7 +484,7 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 		sl.track = 0.32f;
 		e = Stagger(t, min(slot, 10) + 1, 0.04f, 0.4f);
 		o = PushAlpha(e);
-		UI_TextAt(p.x + WP(26) + WP(24) * (1 - e), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
+		UI_TextAt(list.x + WP(26) + WP(24) * (1 - e), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
 		PopAlpha(o);
 		y += NT_SEC_H;
 		for (i = 0; i < F->count; i++) {
@@ -506,7 +492,7 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 			if (y + F->h[i] > list.y && y < list.y + list.h) {
 				e = Stagger(t, min(slot, 10) + 2, 0.04f, 0.4f);
 				o = PushAlpha(e);
-				Nt_Row(Rect(p.x + WP(12) + WP(24) * (1 - e), y, p.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot, e * fade);
+				Nt_Row(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot, e * fade);
 				PopAlpha(o);
 			}
 			slot++;
@@ -514,7 +500,7 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 		}
 	}
 	UI_ClipEnd();
-	if (nt_scroll.pos < nt_scroll.max - 1) UI_Pic(Rect(p.x, list.y + list.h - WP(48), p.w, WP(48)), "shade-bottom", 0.9f);
+	if (nt_scroll.pos < nt_scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
 }
 
 // The toasts: at the top right under the bar, newest on top, each sliding
@@ -558,7 +544,7 @@ static void Nt_Toasts(float dt)
 		}
 		// its time, running down along its foot
 		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 2, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));
-		Nt_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(22), WP(22)), xid, (0.4f + 0.6f * k) * e);
+		Draw_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(22), WP(22)), xid, (0.4f + 0.6f * k) * e);
 		PopAlpha(o);
 		y += (r.h + WP(10)) * e;
 	}
@@ -569,7 +555,7 @@ void Notify_Draw(float dt)
 	const nt_feed_t *F = Nt_Feed();   // kept fresh on every page: the toasts come from it
 	// the slide's timeline runs at a steady rate either way (a reversal
 	// mid-slide carries on from where it is); the easing is in the drawing
-	nt_k = nt_open ? min(1.0f, nt_k + dt / NT_OPEN_S) : max(0.0f, nt_k - dt / NT_SHUT_S);
+	nt_k = nt_open ? min(1.0f, nt_k + dt / SIDE_OPEN_S) : max(0.0f, nt_k - dt / SIDE_SHUT_S);
 	if (nt_k > 0) {
 		float o = PushAlpha(min(1.0f, nt_k * 2));
 		Nt_Panel(F, dt);

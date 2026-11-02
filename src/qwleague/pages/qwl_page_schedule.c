@@ -23,7 +23,6 @@ enum {
 };
 
 static const char *sc_kinds[3] = { "ALL", "TOURNAMENTS", "PRACTICE" };
-static const unsigned sc_side_bright[2] = { 0xff5a5a, 0x6f6fff };   // the sides when no kit says otherwise
 static const int      sc_side_kit[2]    = { 4, 13 };                // ...and their banners: red, blue
 
 static int          sc_kind;
@@ -51,13 +50,12 @@ static qbool        sc_mock;                     // qwl_mock_schedule: example g
 
 static qbool Sc_Kits(const qwl_up_t *m)
 {
-	return m->side[0].topcolor >= 0 && m->side[1].topcolor >= 0 && m->side[0].topcolor != m->side[1].topcolor;
+	return SideKits(m->side[0].topcolor, m->side[1].topcolor);
 }
 
 color_t Up_Bright(const qwl_up_t *m, int s)
 {
-	if (Sc_Kits(m)) return QwLight(m->side[s].topcolor, 255);
-	return QWL_RGB(sc_side_bright[s], 255);
+	return SideLight(s + 1, Sc_Kits(m) ? m->side[s].topcolor : -1, 255);
 }
 
 // "OVERDUE", "STARTING", "IN 45M", "IN 2H 14M", "IN 3D 4H".
@@ -314,7 +312,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 		UI_Drop(t, WP(12), 0.5f);
 		UI_NineSlice(t, WP(10), "rr-surface-2", 1.0f);
 		UI_NineSlice(t, WP(10), "rr-surface-row-hot", 0.7f * k);
-		UI_Fill(Rect(t.x + WP(10), t.y, t.w - WP(20), 1), QWL_RGB(0xffffff, 26 + (int)(30 * k)));   // the lit top edge
+		UI_Fill(Rect(t.x + WP(10), t.y, t.w - WP(20), 1), QWL_RGB(HEX_WHITE, 26 + (int)(30 * k)));   // the lit top edge
 		UI_NineSlice(t, WP(10), "rim-border", 0.7f);
 		if (gold[i]) UI_Fill(Rect(t.x + WP(16), t.y + t.h - 2, t.w - WP(32), 2), QWL_RGB(QWL_HEX_WARN, 200));
 		UI_Region(HIT_SC_DAY0 + i, t);
@@ -326,7 +324,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	UI_Drop(g, WP(16), 0.7f);
 	UI_NineSlice(g, WP(12), "rr-accent", 1.0f);
 	UI_NineSlice(g, WP(12), "rim-accent-light", 0.8f);
-	UI_Fill(Rect(g.x + WP(12), g.y, g.w - WP(24), 2), QWL_RGB(0xffffff, 120));
+	UI_Fill(Rect(g.x + WP(12), g.y, g.w - WP(24), 2), QWL_RGB(HEX_WHITE, 120));
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		qbool sel = i == sc_day, hot = UI_Hover() == HIT_SC_DAY0 + i;
@@ -339,7 +337,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 		strftime(wd, sizeof(wd), "%a", localtime(&d));
 		strftime(dd, sizeof(dd), "%d", localtime(&d));
 		lb.track = 0.32f; dn.track = 0.02f; ct.track = 0.28f;
-		if (sel) ct.color = QWL_RGB(0xffffff, live[i] ? (int)(160 + 95 * pulse) : 220);
+		if (sel) ct.color = QWL_RGB(HEX_WHITE, live[i] ? (int)(160 + 95 * pulse) : 220);
 		UI_TextBox(Rect(t.x, t.y + WP(12), t.w, 0), lb, HA_CENTER, VA_TOP, i == 0 ? "TODAY" : i == SC_DAYS - 1 ? "LATER" : UI_Upper(wd));
 		UI_TextBox(Rect(t.x, t.y + WP(28), t.w, 0), dn, HA_CENTER, VA_TOP, va(i == SC_DAYS - 1 ? "%d+" : "%d", atoi(dd)));
 		UI_TextBox(Rect(t.x, t.y + t.h - WP(19), t.w, 0), ct, HA_CENTER, VA_TOP,
@@ -393,8 +391,8 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 	// the row: flat, its cell a shade darker, the strip
 	UI_Drop(r, WP(14), 0.45f);
 	UI_Fill(r, COL_SURFACE);
-	UI_Fill(r, QWL_RGB(0xffffff, (int)(10 * k)));
-	UI_Fill(cell, QWL_RGB(0x000000, 80));
+	UI_Fill(r, QWL_RGB(HEX_WHITE, (int)(10 * k)));
+	UI_Fill(cell, QWL_RGB(HEX_BLACK, 80));
 	UI_Fill(Rect(r.x, r.y, SC_STRIP_W, r.h), tourn ? COL_GOLD : COL_ACCENT);
 
 	// when, and its state

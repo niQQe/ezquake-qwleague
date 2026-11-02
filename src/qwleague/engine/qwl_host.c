@@ -21,7 +21,6 @@ cvar_t qwl_autoshot_only = { "qwl_autoshot_only", "" };
 cvar_t qwl_tier_preview = { "qwl_tier_preview", "" };
 cvar_t qwl_fxlab = { "qwl_fxlab", "0" };
 cvar_t qwl_hexframe = { "qwl_hexframe", "0" };
-cvar_t qwl_promo_time   = { "qwl_promo_time", "-1" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
 cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
 
@@ -29,7 +28,9 @@ static const char *commands[] = {
 	"menu_qwleague",  // open the screen
 	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
 	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
 	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
+	"qwl_splash",     // the start's splash again (to record it)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
@@ -41,6 +42,8 @@ static const char *commands[] = {
 	"qwl_notify",        // qwl_notify [0|1] - the bell's side panel (dev: screenshots)
 	"qwl_mock_notes",    // qwl_mock_notes [0|1] - example notifications in the bell (dev)
 	"qwl_toast",         // qwl_toast <n> - toast the n-th example notification (dev: screenshots)
+	"qwl_friends",       // qwl_friends [0|1] - the friends' side panel (dev: screenshots)
+	"qwl_mock_friends",  // qwl_mock_friends [0|1] - example friends and a request in it (dev)
 	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
 	"qwl_mock_live",  // qwl_mock_live [0|1] - example live games atop ACTIVE GAMES (dev)
@@ -121,7 +124,7 @@ void QWL_TableFull(const char *table, int size)
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_promo_time, &qwl_page_time, &qwl_ui_scale };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_page_time, &qwl_ui_scale };
 	int i;
 
 	if (done) {

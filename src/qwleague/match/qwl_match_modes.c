@@ -1,0 +1,182 @@
+/*
+QWLeague match — the modes, as the flow shows them: each one's colour, and its
+living art (PLAY's tiles, the ready modal's card). The modes themselves are the
+screen's table (qwl_modes, qwl_menu.h); their queues, the match's state's.
+*/
+
+#include "qwl_match_internal.h"
+
+#define MO_HEX_AIM    0x2fb8e0   // the modes' colours (1on1's: the accent)
+#define MO_HEX_2ON2   0x3fbf6a
+#define MO_HEX_4ON4   0x8a6cf5
+#define MO_HEX_4ON4X  0xe8a530
+
+unsigned Match_ModeHex(int base)
+{
+	static const unsigned hex[MATCH_BASES] = { QWL_HEX_ACCENT, MO_HEX_AIM, MO_HEX_2ON2, MO_HEX_4ON4, MO_HEX_4ON4X };
+	return hex[bound(0, base, MATCH_BASES - 1)];
+}
+
+color_t Match_ModeColor(int base, int a)
+{
+	return QWL_RGB(Match_ModeHex(base), a);
+}
+
+// A mode by its id as the server names it ("2on2at", any case): its place in
+// qwl_modes, -1 one we don't know...
+int Match_ModeIndex(const char *id)
+{
+	int i;
+	for (i = 0; i < QWL_MODES; i++) if (!strcasecmp(qwl_modes[i].id, id)) return i;
+	return -1;
+}
+
+// ...and its colour, PLAY's (a premade team its base mode's; one we don't
+// know the accent).
+color_t Match_ModeColorOf(const char *id)
+{
+	int i = Match_ModeIndex(id);
+	return i >= 0 ? Match_ModeColor(Match_BaseOf(i), 255) : COL_ACCENT;
+}
+
+// The picked queue's mode's colour: PLAY's ground's coloured facets take it
+// (qwl_ground.c, through PLAY's ground hook).
+color_t Match_PickedColor(void)
+{
+	return Match_ModeColor(Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED), 255);
+}
+
+// Queue i you're in, its mode's colour (none: the picked one's).
+color_t Match_QueueColor(int i)
+{
+	int code = Match_QueueCode(i);
+	return code >= 0 ? Match_ModeColor(Match_BaseOf(code & ~MATCH_UNRANKED), 255) : Match_PickedColor();
+}
+
+// A mode's living art (the warrior, tools/art, cut out of its black, over
+// paint in the mode's colour): two poses. Played (PLAY's tile under the
+// pointer, the ready modal's card) the first glides in, then the second takes
+// its place where it ended, growing and coming down at you. Otherwise the
+// second, still and grey.
+#define MO_ART_GLIDE  0.34f   // the first gliding in (eased in and out)...
+#define MO_ART_HOLD   0.10f   // ...held this long
+#define MO_ART_SWAP   0.28f   // ...the second taking over, growing
+#define MO_ART_TALL   1.9f    // the figure this many times the tile's height (its upper body shows)
+#define MO_HEX_IDLE   0x50586e   // not picked and still, the figure in this (its plate's slate), its shading kept
+#define MO_ART_FLASH  0.42f   // the second's red flash as it lands, fading this fast
+#define MO_RISE         0.30f // behind it as it plays: bands in the mode's colour rising into its box from below as the first glides in, this long...
+#define MO_RISE_OVER    (92 / 208.0f)   // ...their tips this much of the box's height above it once risen (tools/qwl_assets.py's paint_rise)
+#define MO_PAINT_FRAMES 14    // ...then a broad white strip painted back down its right (tools/qwl_assets.py's PAINT_FRAMES)...
+#define MO_PAINT_WHITE  0.22f // ...with the punch (the second taking over), this long
+typedef struct {
+	const char *first, *then, *then_mask, *then_mono;   // the second, its silhouette, and in grey (not picked, still)
+	float aspect;             // the pictures' width over height
+	float at_x;               // the figure centred this far across the box
+	float first_k;            // the first this much bigger than the figure...
+	float first_y;            // ...ending this far lower (tile heights)...
+	float from_x, from_y;     // ...gliding in from this far right and down of there
+	float then_k0, then_k1;   // the second growing from this size to this...
+	float then_y;             // ...ending this far lower (tile heights)...
+	float then_drop;          // ...having come down this far
+	qbool cut;                // the second replacing the first at once, where it ends (none of that)
+	float modal_k;            // in the ready modal's card (Match_DrawFoundArt), this size of the tile's
+} mo_art_t;
+#define MO_PORTRAIT (1024 / 1536.0f)
+static const mo_art_t art_punch = {   // leaping in from the bottom right, then the punch coming at you
+	"play/warrior-leap", "play/warrior-punch", "play/warrior-punch-mask", "play/warrior-punch-mono", MO_PORTRAIT, 0.62f, 1.3f, 0.0f, 0.6f, 0.6f, 0.85f, 1.10f, 0.3f, 0.3f, false, 1.0f
+};
+static const mo_art_t art_aim = {     // AIM: standing, sliding in from the right, then aiming down the launcher at you
+	"play/warrior-stand", "play/warrior-aim", "play/warrior-aim-mask", "play/warrior-aim-mono", MO_PORTRAIT, 0.62f, 1.15f, 0.22f, 1.6f, 0.0f, 1.0f, 1.18f, 0.2f, 0.2f, false, 1.0f
+};
+static const mo_art_t art_duo = {     // 2ON2: the two of them from behind, rising from below, then turned to you, arm in arm
+	"play/buddies-back", "play/buddies-front", "play/buddies-front-mask", "play/buddies-front-mono", MO_PORTRAIT, 0.62f, 1.0f, 0.08f, 0.0f, 0.9f, 1.0f, 1.18f, 0.2f, 0.2f, false, 0.9f
+};
+static const mo_art_t art_squad = {   // 4ON4 and 4ON4 X: the four of them in a line, rising from below, then cut to them saluting you
+	"play/squad-line", "play/squad-salute", "play/squad-salute-mask", "play/squad-salute-mono", 4 / 3.0f, 0.52f, 1.15f, 0.15f, 0.0f, 0.9f, 1.35f, 1.35f, 0.55f, 0.0f, true, 0.62f
+};
+static const mo_art_t *const arts[] = { &art_punch, &art_aim, &art_duo, &art_squad };   // by mode; 4ON4 X has the last (4ON4's)
+
+// The white stroke `p` (0..1) of the way laid down, in `box` (cut to the
+// tile's rounded corners): the frame it's on, and the next coming in over it
+// (each lays down more than the last).
+static void Draw_WhiteStroke(qwl_rect_t tile, qwl_rect_t box, float p)
+{
+	float f = Clamp01(p) * (MO_PAINT_FRAMES - 1);
+	int i = (int)f;
+	if (p <= 0) return;
+	UI_PicRoundedTintAt(tile, box, va("play/paint-white-%02d", i), COL_WHITE, QWL_RADIUS_SOFT, 1.0f);
+	if (i + 1 < MO_PAINT_FRAMES && f > i) UI_PicRoundedTintAt(tile, box, va("play/paint-white-%02d", i + 1), COL_WHITE, QWL_RADIUS_SOFT, f - i);
+}
+
+// Mode `base`'s two poses (4ON4 X has 4ON4's: the last).
+static const mo_art_t *ArtOf(int base)
+{
+	return arts[bound(0, base, (int)(sizeof(arts) / sizeof(arts[0])) - 1)];
+}
+
+// Mode `base`'s art at moment `t` of its sequence (seconds since it set off),
+// laid out in `box` and cut to `clip`'s rounded corners, `k` the size of a
+// tile's (its offsets too, so it's the tile's composition, smaller): the first pose gliding in, the second taking over (or cutting in)
+// with a flash, over its paint; idle, the second still and grey, no paint.
+static void Draw_Art(const mo_art_t *art, int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle, float k)
+{
+	float glide, swap, h = box.h * MO_ART_TALL * k, w = h * art->aspect, x = box.x + box.w * art->at_x - w / 2, y = box.y - h * 0.06f;
+	if (idle) t = 99;   // its end, still
+	glide = EaseInOutCubic(Clamp01(t / MO_ART_GLIDE));
+	swap = art->cut ? (t >= MO_ART_GLIDE + MO_ART_HOLD ? 1.0f : 0.0f) : ArriveIn(t, MO_ART_GLIDE + MO_ART_HOLD, MO_ART_SWAP);
+	if (!idle) {   // the paint behind it
+		float hh = box.h * (1 + MO_RISE_OVER);   // the bands, from below its foot to its top
+		UI_PicRoundedTintAt(clip, Rect(box.x, box.y + box.h - hh * EaseOutCubic(Clamp01(t / MO_RISE)), box.w, hh), "play/paint-rise", Match_ModeColor(base, 255), QWL_RADIUS_SOFT, 1.0f);
+		Draw_WhiteStroke(clip, box, ArriveIn(t, MO_ART_GLIDE + MO_ART_HOLD, MO_PAINT_WHITE));
+	}
+	if (!idle && swap < 1) {
+		float dx = box.h * k * art->from_x * (1 - glide), dy = box.h * k * (art->first_y + art->from_y * (1 - glide)), w1 = w * art->first_k, h1 = h * art->first_k;
+		UI_PicRoundedAt(clip, Rect(x + w / 2 - w1 / 2 + dx, y + dy, w1, h1), art->first, QWL_RADIUS_SOFT, Clamp01(t / (MO_ART_GLIDE * 0.5f)) * (1 - swap));
+	}
+	if (swap > 0) {
+		float sc = art->then_k0 + (art->then_k1 - art->then_k0) * swap, down = box.h * k * (art->then_y - art->then_drop * (1 - swap));
+		qwl_rect_t at = RCentered(Rect(x + w / 2, y + h / 2 + down, 0, 0), w * sc, h * sc);
+		float flash = 1 - Clamp01((t - MO_ART_GLIDE - MO_ART_HOLD) / MO_ART_FLASH);
+		if (idle) UI_PicRoundedTintAt(clip, at, art->then_mono, QWL_RGB(MO_HEX_IDLE, 255), QWL_RADIUS_SOFT, 1.0f);
+		else UI_PicRoundedAt(clip, at, art->then, QWL_RADIUS_SOFT, swap);
+		if (flash > 0) UI_PicRoundedTintAt(clip, at, art->then_mask, COL_IMPACT, QWL_RADIUS_SOFT, flash * flash);   // landing: filled red, fading fast
+	}
+}
+
+// Mode `base`'s art at moment `t` of its sequence (seconds since it set off),
+// in `box`, cut to `clip`'s rounded corners; `idle`: still and grey.
+void Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle)
+{
+	Draw_Art(ArtOf(base), base, clip, box, t, idle, 1.0f);
+}
+
+// The match found's mode art (the ready modal's), at moment `t` of its sequence.
+void Match_DrawFoundArt(qwl_rect_t clip, qwl_rect_t box, float t)
+{
+	int base = Match_BaseOf(Match_FoundMode());
+	const mo_art_t *art = ArtOf(base);
+	if (Match_QueueCode(0) >= 0) Draw_Art(art, base, clip, box, t, false, art->modal_k);
+}
+
+// The art read and loading ahead of its first showing (PLAY's prefetch).
+void Match_PrefetchModeArt(void)
+{
+	int i;
+	for (i = 0; i < (int)(sizeof(arts) / sizeof(arts[0])); i++) {   // the modes' art, and the paint behind it
+		UI_Preload(arts[i]->first);
+		UI_Preload(arts[i]->then);
+		UI_Preload(arts[i]->then_mask);
+		UI_Preload(arts[i]->then_mono);
+	}
+	UI_Preload("play/paint-rise");
+	for (i = 0; i < MO_PAINT_FRAMES; i++) UI_Preload(va("play/paint-white-%02d", i));
+}
+
+// A premade team plays its solo mode's pool: "2on2at" -> "2on2".
+void Match_PoolOf(int mode, char *out, size_t size)
+{
+	size_t n;
+	strlcpy(out, qwl_modes[mode].id, size);
+	n = strlen(out);
+	if (n > 2 && !strcmp(out + n - 2, "at")) out[n - 2] = '\0';
+}

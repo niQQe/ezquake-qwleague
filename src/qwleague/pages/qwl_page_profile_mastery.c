@@ -22,7 +22,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 	id = tier > 0 ? RarityColor(A->fams[f].tiers[tier - 1].rarity, 255) : COL_LOCKED_LIT;
 
 	r = ROffset(r, 0, WP(10) * (1 - e));
-	UI_Card(r, COL_ROW);   // flat, as every card: no rim, no line along its top
+	UI_Box(r, COL_ROW);   // flat, as every card: no rim, no line along its top
 
 	// header: art, name + tier, the count
 	{
@@ -67,7 +67,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 			// a sheen sweeping along the fill
 			if (sh < 1.0f) {
 				UI_ClipBegin(fill);
-				UI_Fill(Rect(fill.x - fill.w * 0.35f + sh * fill.w * 1.7f, fill.y, fill.w * 0.25f, fill.h), QWL_RGB(0xffffff, 70));
+				UI_Fill(Rect(fill.x - fill.w * 0.35f + sh * fill.w * 1.7f, fill.y, fill.w * 0.25f, fill.h), QWL_RGB(HEX_WHITE, 70));
 				UI_ClipEnd();
 			}
 		}

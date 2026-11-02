@@ -1,0 +1,536 @@
+/*
+QWLeague API client: matchmaking — the queue and the match it finds (qwl_api.h's
+qwl_mm_t), and who's searching (qwl_qstats_t). The match's state
+(src/qwleague/match/qwl_match_state.c) reads the snapshot every frame and
+decides what it means; this only fetches and sends. The client's shape and
+the shared machinery: qwl_api_internal.h.
+*/
+
+#include "quakedef.h"
+#include "qwl_api.h"
+#include "qwl_api_internal.h"
+#include "qwl_host.h"
+
+// Polled as the website does (frontend matchmaking.svelte.ts): the heartbeat
+// keeps a search alive (the server drops one unheard for 90 s) and says when
+// it's matched; the match itself is fetched every second while it forms.
+// QWL_API_Frame schedules both, whatever the screen is doing. A write answers
+// with what it changed and the snapshot takes that at once; a fetch begun
+// before a write (or before the account changed) is dropped (mm_edits), none
+// begins while one is on its way, and the next is due once it's answered. Times the server sends are read against the
+// PC's clock; the windows they close come from the match's own times (its making, its round's start).
+
+#define MM_BEAT_SEARCHING  3.0   // the heartbeat while searching or in a match...
+#define MM_BEAT_IDLE       8.0   // ...and idle (it finds a search begun on the website)
+#define MM_SESSION_FORMING 1.0   // the match while it forms...
+#define MM_SESSION_ACTIVE  3.0   // ...and once it's on...
+#define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it
+#define MM_DUE             -1000.0   // (a fetch's last time: due now)
+
+// All of it under qwla_mutex.
+static qwl_mm_t mm;
+static double   mm_beat_at = MM_DUE, mm_session_at = MM_DUE;   // when each was last fetched
+static qbool    mm_beat_busy, mm_session_busy;                 // ...one of each at a time
+static int      mm_edits;                 // writes made (and account changes): a fetch begun before one is stale
+static int      mm_my_id;                 // who you are, as the match's GET says
+static int      mm_declined;              // the match you declined: the heartbeat lagging on it isn't heard
+static unsigned mm_owner;                 // the session (a hash of its cookie) the snapshot is for
+static const char *mm_full;               // a table that filled (its name; NULL none) and its size: said once, from the frame
+static int      mm_full_n;
+
+// A server time (Unix seconds, key k of o; 0: not sent) and how long one is
+// from another: a double, as a float can't hold a Unix time to the second.
+static double MM_Time(json_t *o, const char *k)
+{
+	json_t *v = json_object_get(o, k);
+	return json_is_number(v) && json_number_value(v) > 0 ? json_number_value(v) : 0;
+}
+
+// A server time (key k of o) as Sys_DoubleTime's clock: how far it is from
+// the PC's clock (the server's, as near as Windows keeps it) at the answer
+// (`got`). 0 stays 0.
+static double MM_Local(json_t *o, const char *k, double got)
+{
+	double v = MM_Time(o, k);
+	return v ? got + (v - (double)time(NULL)) : 0;
+}
+
+static qwl_ss_t MM_Status(const char *s)
+{
+	static const char *names[] = { "", "ready_check", "banning", "spawning", "active", "finished", "aborted" };
+	int i;
+	for (i = 1; i < (int)(sizeof(names) / sizeof(names[0])); i++) if (!strcmp(s, names[i])) return (qwl_ss_t)i;
+	return QWL_SS_NONE;
+}
+
+static unsigned MM_Owner(void)
+{
+	unsigned h = 2166136261u;
+	const char *c;
+	for (c = qwla_session; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+	return h;
+}
+
+// GET /api/session/<id> (and what /ready, /vote and /decline answer) into
+// mm, `got` when it came.
+static void MM_ParseSession(json_t *r, double got)
+{
+	json_t *v, *e, *counts = json_object_get(r, "vote_counts"), *weights = json_object_get(r, "vote_weights");
+	size_t i;
+	char st[24];
+	int me;
+	if (json_is_integer(json_object_get(r, "my_user_id"))) mm_my_id = QWLA_JInt(r, "my_user_id");   // only the GET says who you are: kept for the writes' answers
+	me = mm_my_id;
+	QWLA_CopyStr(r, "status", st, sizeof(st));
+	mm.session_id = QWLA_JInt(r, "id");
+	mm.status = MM_Status(st);
+	QWLA_CopyStr(r, "mode", mm.mode, sizeof(mm.mode));
+	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
+	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
+	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
+	mm.connect_deadline = MM_Local(r, "connect_deadline", got);
+	{   // the windows those close: the ready check's from the match's making, the vote's from its round's start (else the making)
+		double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at");
+		if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
+		if ((ban || made) && MM_Time(r, "vote_deadline") > (ban ? ban : made)) mm.vote_window = (float)(MM_Time(r, "vote_deadline") - (ban ? ban : made));
+	}
+	if (json_is_integer(json_object_get(r, "my_team"))) mm.my_team = QWLA_JInt(r, "my_team");
+	mm.n_players = 0;
+	json_array_foreach(json_object_get(r, "players"), i, e) {
+		qwl_mm_player_t *p;
+		if (mm.n_players >= QWL_MM_PLAYERS) { mm_full = "matchmaking players (QWL_MM_PLAYERS)"; mm_full_n = QWL_MM_PLAYERS; break; }
+		p = &mm.players[mm.n_players++];
+		memset(p, 0, sizeof(*p));
+		p->user_id = QWLA_JInt(e, "user_id");
+		QWLA_CopyStr(e, "username", p->name, sizeof(p->name));
+		QWLA_CopyStr(e, "avatar_id", p->avatar, sizeof(p->avatar));
+		QWLA_CopyStr(e, "cover_id", p->cover, sizeof(p->cover));
+		QWLA_CopyStr(e, "country", p->country, sizeof(p->country));
+		p->elo = QWLA_JInt(e, "elo");
+		p->team = QWLA_JSide(e, "team");
+		p->ready = json_is_true(json_object_get(e, "ready"));
+		p->connected = json_is_number(json_object_get(e, "connected_at"));
+		p->masked = json_is_true(json_object_get(e, "masked"));
+		p->me = me && p->user_id == me;
+	}
+	mm.n_pool = 0;
+	json_array_foreach(json_object_get(r, "pool"), i, v) {
+		qwl_mm_map_t *m;
+		if (!json_is_string(v)) continue;
+		if (mm.n_pool >= QWL_POOL_MAPS) { mm_full = "the map pool (QWL_POOL_MAPS)"; mm_full_n = QWL_POOL_MAPS; break; }
+		m = &mm.pool[mm.n_pool++];
+		memset(m, 0, sizeof(*m));
+		strlcpy(m->map, json_string_value(v), sizeof(m->map));
+		e = json_object_get(counts, m->map);
+		m->picks = QWLA_JInt(e, "picks");
+		m->bans = QWLA_JInt(e, "bans");
+		m->weight = QWLA_JNum(weights, m->map, 0);
+	}
+	if ((v = json_object_get(r, "my_votes")) && json_is_array(v)) {   // only on the GET and /vote's answer
+		int k;
+		for (k = 0; k < mm.n_pool; k++) mm.pool[k].mine = 0;
+		json_array_foreach(v, i, e) {
+			char map[QWL_MAP_NAME], kind[8];
+			QWLA_CopyStr(e, "map", map, sizeof(map));
+			QWLA_CopyStr(e, "kind", kind, sizeof(kind));
+			for (k = 0; k < mm.n_pool; k++) if (!strcmp(mm.pool[k].map, map)) mm.pool[k].mine = strcmp(kind, "ban") ? 1 : -1;
+		}
+	}
+	mm.picks_per_player = QWLA_JInt(r, "picks_per_player");
+	mm.bans_per_player = QWLA_JInt(r, "bans_per_player");
+	mm.votes_cast = QWLA_JInt(r, "votes_cast");
+	mm.votes_expected = QWLA_JInt(r, "votes_expected");
+	mm.n_series = 0;
+	memset(mm.series, 0, sizeof(mm.series));   // (filled by index: a gap mustn't keep the last answer's)
+	json_array_foreach(json_object_get(r, "series_maps"), i, e) {
+		int at = QWLA_JInt(e, "map_index");
+		if (at < 0) continue;
+		if (at >= QWL_MM_SERIES) { mm_full = "a series' maps (QWL_MM_SERIES)"; mm_full_n = QWL_MM_SERIES; continue; }
+		QWLA_CopyStr(e, "map", mm.series[at].map, sizeof(mm.series[0].map));
+		mm.series[at].winner = QWLA_JSide(e, "winner_team");
+		mm.n_series = max(mm.n_series, at + 1);
+	}
+	if (json_is_string(json_object_get(r, "server_host")) && json_is_integer(json_object_get(r, "server_port")))
+		snprintf(mm.server, sizeof(mm.server), "%s:%d", json_string_value(json_object_get(r, "server_host")), QWLA_JInt(r, "server_port"));
+	else mm.server[0] = '\0';
+	if (json_is_string(json_object_get(r, "my_match_token"))) QWLA_CopyStr(r, "my_match_token", mm.token, sizeof(mm.token));
+	if (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED) mm.phase = QWL_MM_OFF;   // over (the heartbeat says if you're searching again)
+	mm.gen = ++qwla_snap_gen;
+}
+
+static int MM_Beat_Job(void *p)
+{
+	static char buf[QWLA_RESP_MAX];   // (one beat at a time: mm_beat_busy)
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	char err[160], st[16];
+	json_error_t jerr;
+	json_t *root = NULL, *v;
+	int edits = (int)(intptr_t)p;
+	size_t i;
+	long status = QWLA_Request("POST", "/api/queue/heartbeat", "{}", true, &out, NULL, err, sizeof(err));
+	double got = Sys_DoubleTime();
+	if (status == 200) root = json_loads(buf, 0, &jerr);
+	SDL_LockMutex(qwla_mutex);
+	if (root && edits == mm_edits) {
+		int sid = QWLA_JInt(root, "session_id");
+		qbool over = sid == mm_declined || (sid == mm.session_id && (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED));   // that one's done (the heartbeat may lag)
+		QWLA_CopyStr(root, "status", st, sizeof(st));
+		mm.queue_size = QWLA_JInt(root, "queue_size");
+		mm.n_modes = 0;
+		json_array_foreach(json_object_get(root, "modes"), i, v) {
+			if (!json_is_string(v)) continue;
+			if (mm.n_modes >= QWL_MM_MODES) { mm_full = "the queue's modes (QWL_MM_MODES)"; mm_full_n = QWL_MM_MODES; break; }
+			strlcpy(mm.modes[mm.n_modes++], json_string_value(v), sizeof(mm.modes[0]));
+		}
+		if (!strcmp(st, "matched") && sid > 0 && !over) {
+			if (mm.phase != QWL_MM_MATCH || mm.session_id != sid) {   // found: fetch it now
+				mm.phase = QWL_MM_MATCH;
+				mm.session_id = sid;
+				mm.status = QWL_SS_NONE;
+				mm.server[0] = mm.token[0] = '\0';   // the last one's: never joined by mistake
+				mm.n_series = mm.n_players = mm.n_pool = 0;
+				mm_session_at = MM_DUE;
+			}
+		}
+		else if (!strcmp(st, "waiting")) {
+			mm.phase = QWL_MM_QUEUED;
+			mm.searching_since = MM_Local(root, "joined_at", got);
+		}
+		else mm.phase = QWL_MM_OFF;
+		mm.gen = ++qwla_snap_gen;
+		mm_beat_at = got;
+	}
+	else mm_beat_at = root ? MM_DUE : got;   // stale: again now; failed: at the usual pace
+	mm_beat_busy = false;
+	SDL_UnlockMutex(qwla_mutex);
+	if (root) json_decref(root);
+	return 0;
+}
+
+static int MM_Session_Job(void *p)
+{
+	static char buf[QWLA_RESP_MAX * 2];   // (one at a time: mm_session_busy)
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	char err[160], path[64];
+	json_error_t jerr;
+	json_t *root = NULL;
+	int id, edits;
+	long status;
+	double got;
+	SDL_LockMutex(qwla_mutex);
+	id = mm.session_id;
+	edits = mm_edits;
+	SDL_UnlockMutex(qwla_mutex);
+	(void)p;
+	snprintf(path, sizeof(path), "/api/session/%d", id);
+	status = QWLA_Request("GET", path, NULL, true, &out, NULL, err, sizeof(err));
+	got = Sys_DoubleTime();
+	if (status == 200) root = json_loads(buf, 0, &jerr);
+	SDL_LockMutex(qwla_mutex);
+	if (edits != mm_edits || id != mm.session_id) mm_session_at = MM_DUE;   // stale: again now
+	else {
+		if (root) MM_ParseSession(root, got);
+		else if (status == 404) mm.phase = QWL_MM_OFF;   // not ours (any more)
+		mm_session_at = got;
+	}
+	mm_session_busy = false;
+	SDL_UnlockMutex(qwla_mutex);
+	if (root) json_decref(root);
+	return 0;
+}
+
+// The writes (join, leave, ready, decline, vote): queued and sent one at a
+// time, in the order made — a leave right after a join must reach the server
+// after it — by one job at a time (mm_act_running), so the one response
+// buffer is only ever its. A full queue refuses the newest, and says so.
+#define MM_ACTS 8
+typedef struct { char path[64]; char *body; } mm_act_t;   // body: malloc'd (json_dumps), freed once sent
+static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the three below
+static int      mm_act_head, mm_act_n;
+static qbool    mm_act_running;
+
+static int MM_Act_Job(void *p)
+{
+	static char buf[QWLA_RESP_MAX * 2];
+	(void)p;
+	for (;;) {
+		qwla_buf_t out = { buf, 0, sizeof(buf) };
+		mm_act_t a;
+		char err[160];
+		json_error_t jerr;
+		json_t *root = NULL;
+		long status;
+		double got;
+		unsigned owner;
+		SDL_LockMutex(qwla_mutex);
+		if (!mm_act_n) { mm_act_running = false; SDL_UnlockMutex(qwla_mutex); return 0; }
+		a = mm_acts[mm_act_head];
+		mm_act_head = (mm_act_head + 1) % MM_ACTS;
+		mm_act_n--;
+		owner = mm_owner;
+		SDL_UnlockMutex(qwla_mutex);
+		status = QWLA_Request("POST", a.path, a.body ? a.body : "{}", true, &out, NULL, err, sizeof(err));
+		got = Sys_DoubleTime();
+		if (status == 200) root = json_loads(buf, 0, &jerr);
+		SDL_LockMutex(qwla_mutex);
+		if (owner == mm_owner) {   // (an account since gone: none of it is this one's)
+			mm_edits++;   // what was being fetched is from before this
+			if (status != 200) {
+				if (status > 0) QWLA_Error(status, buf, mm.error, sizeof(mm.error)); else strlcpy(mm.error, err, sizeof(mm.error));
+			}
+			else if (root && json_object_get(root, "players")) MM_ParseSession(root, got);   // /ready, /vote, /decline: the match as it now is
+			mm_beat_at = mm_session_at = MM_DUE;   // and everything again, now
+			mm.gen = ++qwla_snap_gen;
+		}
+		SDL_UnlockMutex(qwla_mutex);
+		if (root) json_decref(root);
+		free(a.body);
+	}
+}
+
+// A write queued (body: malloc'd, or NULL; taken over). Under qwla_mutex.
+static void MM_ActLocked(const char *path, char *body)
+{
+	if (mm_act_n == MM_ACTS) {
+		strlcpy(mm.error, "Too many requests at once - try again", sizeof(mm.error));
+		mm.gen = ++qwla_snap_gen;
+		free(body);
+		return;
+	}
+	mm.error[0] = '\0';
+	strlcpy(mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].path, path, sizeof(mm_acts[0].path));
+	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].body = body;
+	mm_act_n++;
+	if (mm_act_running) return;
+	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
+	else {   // no worker free: refused (the snapshot's own guesses are set right by the next fetch)
+		mm_act_n--;
+		free(body);
+		strlcpy(mm.error, "Busy - try again", sizeof(mm.error));
+		mm.gen = ++qwla_snap_gen;
+	}
+}
+
+// Another account (or none): nothing of the last one's kept — its snapshot,
+// who it was, its queued writes; what's in flight for it is stale.
+static void MM_Reset(void)
+{
+	while (mm_act_n) {   // its writes, unsent
+		free(mm_acts[mm_act_head].body);
+		mm_act_head = (mm_act_head + 1) % MM_ACTS;
+		mm_act_n--;
+	}
+	memset(&mm, 0, sizeof(mm));
+	mm.gen = ++qwla_snap_gen;
+	mm_my_id = mm_declined = 0;
+	mm_edits++;
+	mm_beat_at = mm_session_at = MM_DUE;
+	mm_owner = MM_Owner();
+}
+
+void QWL_API_Frame(void)
+{
+	double now = Sys_DoubleTime();
+	const char *full;
+	int full_n;
+	qbool due;
+	SDL_LockMutex(qwla_mutex);
+	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE;   // (the draw any moment)
+	if (MM_Owner() != mm_owner) MM_Reset();   // signed in, out, or as someone else
+	if (qwla_session[0] && !mm_act_running && !mm_act_n) {   // (a write on its way: no fetch till its answer, which re-arms them — one begun before it would still read the old)
+		if (!mm_beat_busy && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)
+		    && QWLA_Submit(MM_Beat_Job, (void *)(intptr_t)mm_edits))
+			mm_beat_busy = true;
+		if (mm.phase == QWL_MM_MATCH && !mm_session_busy
+		    && now - mm_session_at > (due ? MM_SESSION_DUE : mm.status == QWL_SS_ACTIVE ? MM_SESSION_ACTIVE : MM_SESSION_FORMING)
+		    && QWLA_Submit(MM_Session_Job, NULL))
+			mm_session_busy = true;
+	}
+	full = mm_full;
+	full_n = mm_full_n;
+	mm_full = NULL;
+	SDL_UnlockMutex(qwla_mutex);
+	if (full) QWL_TableFull(full, full_n);
+}
+
+// The queue and the match as they stand, into the caller's copy — only when
+// it changed (gen: every snapshot's own, so a copy from before a reset can't
+// pass for current).
+void QWL_API_Matchmaking(qwl_mm_t *out)
+{
+	SDL_LockMutex(qwla_mutex);
+	if (out->gen != mm.gen) *out = mm;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_QueueJoin(const char *const *modes, int n, const char *const *regions, int n_regions)
+{
+	json_t *o = json_object(), *a = json_array(), *r = n_regions ? json_array() : NULL;
+	char *body = NULL;
+	int i;
+	if (o && a && (r || !n_regions)) {
+		for (i = 0; i < n; i++) json_array_append_new(a, json_string(modes[i]));
+		json_object_set_new(o, "modes", a);
+		a = NULL;   // (o's now)
+		if (r) {
+			for (i = 0; i < n_regions; i++) json_array_append_new(r, json_string(regions[i]));
+			json_object_set_new(o, "regions", r);
+			r = NULL;
+		}
+		body = json_dumps(o, JSON_COMPACT);
+	}
+	if (a) json_decref(a);
+	if (r) json_decref(r);
+	if (o) json_decref(o);
+	if (!body) return;   // (out of memory: no search, none guessed at)
+	SDL_LockMutex(qwla_mutex);   // searching at once (the server agrees, or the next heartbeat says not)
+	if (mm.phase == QWL_MM_OFF) { mm.phase = QWL_MM_QUEUED; mm.searching_since = Sys_DoubleTime(); }
+	for (mm.n_modes = 0; mm.n_modes < n && mm.n_modes < QWL_MM_MODES; mm.n_modes++) strlcpy(mm.modes[mm.n_modes], modes[mm.n_modes], sizeof(mm.modes[0]));
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	MM_ActLocked("/api/queue/join", body);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_QueueLeave(void)
+{
+	SDL_LockMutex(qwla_mutex);
+	if (mm.phase == QWL_MM_QUEUED) { mm.phase = QWL_MM_OFF; mm.n_modes = 0; }
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	MM_ActLocked("/api/queue/leave", NULL);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// A write on the match (/ready, /decline, /vote). Under qwla_mutex.
+static void MM_SessionActLocked(const char *what, char *body)
+{
+	char path[64];
+	if (mm.session_id <= 0) { free(body); return; }
+	snprintf(path, sizeof(path), "/api/session/%d/%s", mm.session_id, what);
+	MM_ActLocked(path, body);
+}
+
+void QWL_API_MatchReady(void)
+{
+	int i;
+	SDL_LockMutex(qwla_mutex);   // ready at once
+	for (i = 0; i < mm.n_players; i++) if (mm.players[i].me) mm.players[i].ready = true;
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	MM_SessionActLocked("ready", NULL);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_MatchDecline(void)
+{
+	SDL_LockMutex(qwla_mutex);   // out of it at once (the heartbeat may still say matched a while: not heard)
+	MM_SessionActLocked("decline", NULL);
+	mm_declined = mm.session_id;
+	mm.phase = QWL_MM_OFF;
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_MatchAbort(void)
+{
+	char path[64];
+	SDL_LockMutex(qwla_mutex);   // out of it at once, as declining is (the heartbeat may still say matched a while: not heard)
+	if (mm.session_id > 0) {
+		snprintf(path, sizeof(path), "/api/admin/sessions/%d/abort", mm.session_id);
+		MM_ActLocked(path, NULL);
+		mm_declined = mm.session_id;
+	}
+	MM_ActLocked("/api/queue/leave", NULL);   // (after it: the abort puts everyone back in the queue)
+	mm.phase = QWL_MM_OFF;
+	mm.n_modes = 0;
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_MatchVote(const char *map, qbool pick)
+{
+	json_t *o = json_pack("{ss ss}", "map", map, "kind", pick ? "pick" : "ban");
+	char *body = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	int k;
+	if (o) json_decref(o);
+	if (!body) return;
+	SDL_LockMutex(qwla_mutex);   // cast (or taken back) at once
+	for (k = 0; k < mm.n_pool; k++) {
+		qwl_mm_map_t *m = &mm.pool[k];
+		if (strcmp(m->map, map)) continue;
+		if (m->mine == (pick ? 1 : -1)) { m->mine = 0; if (pick) m->picks--; else m->bans--; }
+		else if (!m->mine) { m->mine = pick ? 1 : -1; if (pick) m->picks++; else m->bans++; }
+	}
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	MM_SessionActLocked("vote", body);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// ---------------------------------------------------------------------------
+// who's searching (qwl_api.h's qwl_qstats_t)
+
+// A mode's {place: waiting} into `out` (at most `max`); returns how many.
+static int QStats_Places(json_t *places, qwl_qcount_t *out, int max)
+{
+	const char *place;
+	json_t *n;
+	int k = 0;
+	json_object_foreach(places, place, n) {
+		if (k >= max) break;
+		strlcpy(out[k].id, place, sizeof(out[0].id));
+		out[k++].waiting = (int)json_integer_value(n);
+	}
+	return k;
+}
+
+static void Parse_QStats(json_t *root, void *o)
+{
+	qwl_qstats_t *q = (qwl_qstats_t *)o;
+	json_t *by = json_object_get(root, "by_mode_continent"), *by_region = json_object_get(root, "by_mode_region"), *conts;
+	const char *mode;
+	q->count = 0;
+	json_object_foreach(by, mode, conts) {
+		if (q->count >= QWL_QSTATS_MODES) break;   // (more modes than the PLAY page has tiles for: the rest aren't shown)
+		strlcpy(q->modes[q->count].mode, mode, sizeof(q->modes[0].mode));
+		q->modes[q->count].n_continents = QStats_Places(conts, q->modes[q->count].continents, QWL_QSTATS_CONTINENTS);
+		q->modes[q->count].n_regions = QStats_Places(json_object_get(by_region, mode), q->modes[q->count].regions, QWL_QSTATS_PLACES);
+		q->count++;
+	}
+}
+
+static qwla_cache_t kc_qstats = QWLA_CACHE_LIVE(qwl_qstats_t, Parse_QStats, 5);
+
+void QWL_API_QueueStats(qwl_qstats_t *out)
+{
+	QWLA_CacheGet(&kc_qstats, "queue", "/api/queue/stats", out);
+}
+
+// the game servers (qwl_api.h's qwl_regions_t)
+static void Parse_Regions(json_t *root, void *o)
+{
+	qwl_regions_t *r = (qwl_regions_t *)o;
+	json_t *l;
+	size_t i;
+	r->count = 0;
+	json_array_foreach(json_object_get(root, "locations"), i, l) {
+		if (r->count >= QWL_REGIONS) break;
+		QWLA_CopyStr(l, "region", r->items[r->count].id, sizeof(r->items[0].id));
+		QWLA_CopyStr(l, "continent", r->items[r->count].continent, sizeof(r->items[0].continent));
+		QWLA_CopyStr(l, "city", r->items[r->count].city, sizeof(r->items[0].city));
+		QWLA_CopyStr(l, "country", r->items[r->count].country, sizeof(r->items[0].country));
+		r->items[r->count].available = json_is_true(json_object_get(l, "available"));
+		r->items[r->count].offline = json_is_true(json_object_get(l, "offline"));
+		if (r->items[r->count].id[0]) r->count++;
+	}
+}
+
+static qwla_cache_t kc_regions = QWLA_CACHE_LIVE(qwl_regions_t, Parse_Regions, 30);
+
+void QWL_API_Regions(qwl_regions_t *out)
+{
+	QWLA_CacheGet(&kc_regions, "regions", "/api/regions", out);
+}

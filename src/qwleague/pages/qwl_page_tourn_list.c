@@ -80,7 +80,7 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		else {
 			float vs = EaseOutQuint(Clamp01((float)(UI_Now() - tour_t0 - 0.6) / 0.5f));
 			UI_PicTint(Rect(cx - WP(90), cy - WP(50), WP(180), WP(100)), "glow-white", TourHue(T->slug, 255), 0.2f * vs);
-			UI_TextBox(Rect(cx - WP(80), cy - WP(34) - WP(12) * (1 - vs), WP(160), WP(68)), THead(WP(40), QWL_RGB(0xffffff, (int)(255 * vs))), HA_CENTER, VA_MIDDLE, "VS");
+			UI_TextBox(Rect(cx - WP(80), cy - WP(34) - WP(12) * (1 - vs), WP(160), WP(68)), THead(WP(40), QWL_RGB(HEX_WHITE, (int)(255 * vs))), HA_CENTER, VA_MIDDLE, "VS");
 		}
 		UI_TextBox(Rect(x0, y + h - WP(34), w, 0), sub, HA_CENTER, VA_TOP,
 		           va("ROUND %d%s", f->round, f->deadline > 0 && !live ? va("   -   PLAY BY %s", FmtDate(f->deadline, "%b %d")) : ""));

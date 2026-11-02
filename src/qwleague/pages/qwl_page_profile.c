@@ -228,7 +228,7 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 				rw = UI_TextWidth(rk, rs) + WP(10);
 				UI_TextAt(pl.x + pl.w - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
 			}
-			UI_TextAt(tx, ty, md, UI_Upper(qwl_mock_modes[order[i]].label));
+			UI_TextAt(tx, ty, md, UI_Upper(qwl_modes[order[i]].label));
 			tn.color = COL_WHITE;
 			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(8), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
 		}
@@ -342,7 +342,7 @@ static void Draw_Profile(float dt)
 	qwl_profile_t *P = &snap;
 	const char *who = ProfileWho();
 	qbool own = !prof_user[0];
-	float m = max(48.0f, CW * 0.05f), x0 = m, w = CW - 2 * m, y0, cy, e, old, bottom;
+	float m = PageMargin(), x0 = m, w = CW - 2 * m, y0, cy, e, old, bottom;
 	qwl_rect_t mode_box = Rect(0, 0, 0, 0), metric_box = Rect(0, 0, 0, 0);
 
 	QWL_API_Profile(who, P);

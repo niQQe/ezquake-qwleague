@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build-mingw64-x64-cross')
 QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What is in the fork")
 OURS = sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.c'), recursive=True))
-HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h']
+HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'match/qwl_match.h', 'match/qwl_match_internal.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h']
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
@@ -149,7 +149,7 @@ def check_smooth():
     out = []
     for src in OURS:
         r = rel(src)[len('src/qwleague/'):]
-        front = r.startswith(('pages/', 'screen/', 'ui/'))
+        front = r.startswith(('pages/', 'screen/', 'match/', 'ui/'))
         for n, l in enumerate(strip_c(read(src)).splitlines(), 1):
             if front and CLOCK.search(l):
                 out.append('smooth: %s:%d: an entrance on curtime — time it on UI_Now(), which a stalled frame can\'t jump' % (rel(src), n))
@@ -176,7 +176,7 @@ def decl_names(decl):
     return [m.group(0) for m in (re.search(r'[A-Za-z_]\w*', part.split('=')[0]) for part in out.split(',')) if m]
 
 def check_persist():
-    files = sorted(glob.glob(os.path.join(QWL, 'pages', 'qwl_*.c')) + glob.glob(os.path.join(QWL, 'screen', 'qwl_*.c')))
+    files = sorted(glob.glob(os.path.join(QWL, 'pages', 'qwl_*.c')) + glob.glob(os.path.join(QWL, 'screen', 'qwl_*.c')) + glob.glob(os.path.join(QWL, 'match', 'qwl_*.c')))
     code = {f: strip_c(read(f)) for f in files}
     listed = set(n for c in code.values() for n in PERSISTED.findall(c))
     out = []

@@ -5,548 +5,105 @@ flare running out along the bar as you arrive). The modes across the top as
 tiles, each with its own living art (the one picked in its colour, over its
 paint); under them on the left the mode's title and its queues (ranked, the
 premade team where there is one, unranked) — click one to join it, more to
-join several that fit together; on the right your group, a slot for each
-player the mode puts on a side; in the middle the warrior, live, as you've
-dressed him (PROFILE > CUSTOMIZATION), arriving in a column of light — or,
-where he can't be drawn, you on a card. The queues you're in are the
-shell's box at the foot (Draw_QueueBox), on every page.
+join several that fit together; beside them your showcase (Draw_Showcase):
+the warrior, live, as you've dressed him (PROFILE > CUSTOMIZATION), arriving
+in a column of light, and you as your profile shows you, with how the mode's
+going for you. The queues you're in are the shell's box at the foot
+(Draw_QueueBox), on every page.
 */
 
-#include "qwl_menu.h"
+#include "qwl_match.h"
+
+#define PL_QUEUES     3          // a mode's queues at most: ranked solo, its premade team, unranked
+#define PL_CONTINENTS 8          // the servers' bar: the continents at most
 
 enum {
-	HIT_TILE0 = QWL_HITS_PLAY, HIT_TILE4 = HIT_TILE0 + 4,   // the modes, across the top
-	HIT_CARD0, HIT_CARD2 = HIT_CARD0 + 2,                // the picked mode's queues: ranked solo, premade, unranked
-	HIT_MAPS, HIT_SERVER
+	HIT_TILE0 = QWL_HITS_PLAY, HIT_TILE_LAST = HIT_TILE0 + MATCH_BASES - 1,   // the modes, across the top
+	HIT_CARD0, HIT_CARD_LAST = HIT_CARD0 + PL_QUEUES - 1,                    // the picked mode's queues
+	HIT_SV_CONT0, HIT_SV_CONT_LAST = HIT_SV_CONT0 + PL_CONTINENTS - 1,       // the servers' bar along the foot: the continents...
+	HIT_SV_ROW0, HIT_SV_ROW_LAST = HIT_SV_ROW0 + QWL_REGIONS - 1,            // ...and the continent's servers
+	HIT_PL_CARD,                                                              // your card: your profile...
+	HIT_PL_GAME0, HIT_PL_GAME_LAST = HIT_PL_GAME0 + 4,                        // ...your latest games (SC_GAMES): their reports
+	HIT_PL_MAPS, HIT_PL_LADDER,                                               // the square buttons under the queues: the season's maps, the mode's ladder
+	HIT_PM_OUT, HIT_PM_CLOSE,                                                 // SEASON MAPS (the modal): outside it, CLOSE...
+	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1           // ...its queues' tabs
 };
 
-#define PL_BASES      5          // modes across the top: the solo ones (qwl_mock_modes 0..4)
 
-#define FX_PLAY_HEX   QWL_HITS_PLAY   // FX emitter ids (qwl_fx.h) have their own space: two from here
-
-#define PL_HEX_AIM    0x2fb8e0
-#define PL_HEX_2ON2   0x3fbf6a
-#define PL_HEX_4ON4   0x8a6cf5
-#define PL_HEX_4ON4X  0xe8a530
+#define PL_LEFT_W     WP(470)    // the left column (the mode, its queues) across...
+#define PL_LEFT_HEAD  WP(150)    // ...its head (the mode's name, SELECT A QUEUE) over its queues...
+#define PL_TOOL       WP(48)     // ...the square buttons under them (the season's maps, the mode's ladder), right-aligned
 #define PL_LOCKED     0.65f      // a queue that can't join the ones you're in: this much of the ground laid over it
-#define PL_UNRANKED   0x100      // a queue: its mode (qwl_mock_modes), this set for the mode's unranked one
-#define PL_QMAX       16         // queues you can be in at once
-#define PL_WAIT_SECS  300.0      // ...before its game started: KTX's k_match_join_deadline (the agent's 300; a per-map budget it doesn't renew)
-#define PL_FORFEIT_SECS 90.0     // left the match's server: KTX's k_match_forfeit_deadline (its default; the agent sets none)
-#define PL_READY_WINDOW 30.0f    // (the server's) the ready check's window: config.py's READY_CHECK_TIMEOUT_SEC
+#define PL_HEX_PILL   0x101117   // who's searching: its pill, dark on the tiles and cards
+#define PL_BADGE_H    40         // the rejoin badge under the modes: this tall
 
-static int          mode_sel = 0;           // qwl_mock_modes: the queue picked (a base mode, or its premade team)
-static qbool        unranked;               // ...and whether it's the mode's unranked queue
-static int          q_list[PL_QMAX];        // the queues you're in (while qstate isn't idle): several solo ones,
-static int          q_n;                    // or several premade-team ones, never the two kinds together
-static qwl_qstate_t qstate = Q_IDLE;
-static double       qstamp = 0;             // when the current queue state began
-static double       found_at = 0;           // ...when the match was found (its ready window runs from here)
-static qbool        lobby_held;             // `qwl_mock lobby`: the lobby stays up till the next qwl_mock
-static qbool        mocking;                // a qwl_mock state on show (till `qwl_mock idle`): the queue is the mock's, not the server's
-static int          ingame_session;         // the match whose server you've been in (the screen left for it once)...
-static double       ingame_at;              // ...since when (the way into the game fades from here)...
-static double       left_at;                // ...when you last left its server (0: you're on it)...
-static qbool        left_before_start;      // ...and whether its game hadn't started yet then (KTX's waiting budget, not the forfeit)...
-static qwl_ktx_t    ingame_seen;            // ...its game as last seen from on its server...
-static int          intro_done_for;         // ...the match the way into it has been shown for (the screen left once)
-TRANSIENT static double intro_preview_at;   // qwl_intro: the way into a game, on its own (dev), since when...
-TRANSIENT static int    intro_shots = -1;   // ...the screenshots taken through it (-1: none wanted)...
-TRANSIENT static int    intro_mode = -1;    // ...as a match of this mode (qwl_mock_modes; -1: the picked one)
-TRANSIENT static qwl_mm_t mm;               // the server's queue and match (QWL_API_Matchmaking), this frame
+#define PL_ART_AT     0.06f      // a tile's art plays this long after the pointer's on it
+#define PL_PICKED_TONE 0.5f      // a picked tile's plate: its mode's colour toned this far toward a plate's (the paint behind its art shows)
+#define PL_DOCK_PAD   11         // the servers' bar all along the foot (on it, edge to edge): this padding round what's in it (its height theirs: PL_DOCK_H)...
+#define PL_DOCK_REGION 320       // ...the continents its left this wide, the region's servers the rest, one row
+#define PL_SV_CHIP_MAX 200       // a server's chip (flag, city, count): at most this wide (as wide as its name needs, what's left shared)...
+#define PL_SV_CHIP_H  34         // ...this tall...
+#define PL_SV_ON      0.40f      // ...yours the accent as though this opaque over the bar (mixed: solid, as every card)
+#define PL_DOCK_H     (PL_SV_CHIP_H + 2 * PL_DOCK_PAD)   // (the bar: its chips and its padding)
+TRANSIENT static int    art_hover = -1;   // the tile whose art is playing (the pointer on it), since when (UI_Now)
+TRANSIENT static double art_t0 = -10;
+TRANSIENT static float badge_k, badge_left; // the rejoin badge: how far in, what it last said (Draw_RejoinBadge)
+TRANSIENT static char  pl_cont_drawn[PL_CONTINENTS][8], pl_sv_drawn[QWL_REGIONS][16];   // what the bar's regions were drawn as (a click takes that, not a list re-sorted since)
 
-// ---------------------------------------------------------------------------
-// queue flow: the server's (signed in), else the mock's (qwl_mock)
-
-static void Queue_Set(qwl_qstate_t s)
+// The queue picked (the match's state keeps it: a search from nothing starts
+// there) — a mode across the top, its premade team, or its unranked queue —
+// and the mode it shows (a premade team: the mode across the top it's under).
+static int Play_Picked(void)
 {
-	if (s == qstate) return;
-	qstate = s;
-	qstamp = curtime;
+	return Match_Picked() & ~MATCH_UNRANKED;
 }
 
-static qbool Queue_Live(void)
+static int Play_Base(void)
 {
-	return !mocking && QWL_API_SignedIn();
+	return Match_BaseOf(Play_Picked());
 }
-
-// A queue code (qwl_mock_modes) for a server mode id ("2on2"), -1 for none.
-static int Queue_Code(const char *id)
-{
-	int i;
-	for (i = 0; i < QWL_MODES; i++) if (!qwl_mock_modes[i].arranged && !strcmp(qwl_mock_modes[i].id, id)) return i;
-	return -1;
-}
-
-// Whether the client is on the match's server (not some other one it was on before).
-static qbool Play_OnMatchServer(void)
-{
-	return cls.state >= ca_connected && mm.server[0] && !strcmp(cls.servername, mm.server);
-}
-
-// Join the match's server: this match's token in the userinfo KTX checks
-// (its CanConnect), as a player. Both come from the API: only what a token
-// and an address can be made of goes into the command.
-static void Play_JoinMatch(void)
-{
-	const char *c;
-	for (c = mm.token; *c; c++) if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') return;
-	for (c = mm.server; *c; c++) if (!isalnum((unsigned char)*c) && *c != '.' && *c != ':' && *c != '-') return;
-	if (!mm.token[0] || !mm.server[0]) return;
-	Cbuf_AddText(va("setinfo qwleague_token \"%s\"; spectator 0; connect %s\n", mm.token, mm.server));
-}
-
-// The screen's queue from the server's: searching in its modes; a match found
-// (ready check) until you're ready, then waiting on the others; the vote on,
-// a moment of ENTERING LOBBY then the lobby (the game's joined from it); on
-// its server, in the match — the screen gone for the game the first time,
-// back to the match from then on (rejoined if you left it); over, idle.
-// True the moment a match is found.
-static qbool Queue_FromServer(void)
-{
-	int i, me_ready = 0, code;
-	qbool found = false;
-	QWL_API_Matchmaking(&mm);
-	if (mm.phase == QWL_MM_OFF) { q_n = 0; Queue_Set(Q_IDLE); return false; }
-	if (mm.phase == QWL_MM_QUEUED) {
-		for (q_n = i = 0; i < mm.n_modes; i++) if ((code = Queue_Code(mm.modes[i])) >= 0) q_list[q_n++] = code;
-		Queue_Set(Q_SEARCHING);
-		return false;
-	}
-	if ((code = Queue_Code(mm.mode)) >= 0) { q_list[0] = code; q_n = 1; }
-	for (i = 0; i < mm.n_players; i++) if (mm.players[i].me) me_ready = mm.players[i].ready;
-	switch (mm.status) {
-		case QWL_SS_READY_CHECK:
-			if (!me_ready && qstate != Q_FOUND) {   // found: its sound, wherever you are
-				found = true;
-				S_LocalSound("misc/secret.wav");
-			}
-			Queue_Set(me_ready ? Q_READY : Q_FOUND);
-			break;
-		case QWL_SS_ACTIVE:
-			if (cls.state == ca_active && Play_OnMatchServer() && ingame_session != mm.session_id) {   // in its game (loaded): the screen fades away to it (Play_EnterFade)
-				ingame_session = mm.session_id;
-				ingame_at = curtime;
-			}
-			if (ingame_session == mm.session_id) {
-				qbool on = Play_OnMatchServer();
-				if (on) { int mn, a, b; ingame_seen = Play_GamePhase(&mn, &a, &b); left_at = 0; }
-				if (!on && !left_at) { left_at = curtime; left_before_start = ingame_seen != KTX_LIVE; }   // left it: KTX's clock on you runs from now
-				Queue_Set(Q_INGAME);
-				break;
-			}
-			// fall through: not in yet — the lobby joins it, ENTERING GAME over the connecting
-		case QWL_SS_BANNING: case QWL_SS_SPAWNING:
-			if (qstate < Q_CONNECTING) Queue_Set(Q_CONNECTING);
-			else if (qstate == Q_CONNECTING && curtime - qstamp > MOCK_CONNECT_SECS) Queue_Set(Q_LOBBY);
-			break;
-		default: break;   // not fetched yet: as it was
-	}
-	return found;
-}
-
-// The match as the server has it, while the lobby's on (NULL: the mock's).
-const qwl_mm_t *Play_Match(void)
-{
-	return Queue_Live() && mm.phase == QWL_MM_MATCH ? &mm : NULL;
-}
-
-// Every frame (Menu_QWLeague_Frame). True the moment a match is found (the
-// screen comes up for it).
-qbool Queue_Think(void)
-{
-	double el = curtime - qstamp;
-	if (Queue_Live()) return Queue_FromServer();
-	if (!mocking && qstate != Q_IDLE) { q_n = 0; Queue_Set(Q_IDLE); }   // signed out
-	switch (qstate) {
-		case Q_SEARCHING:
-			if (el > MOCK_SEARCH_SECS) {
-				Queue_Set(Q_FOUND);
-				found_at = curtime;
-				S_LocalSound("misc/secret.wav");
-				return true;
-			}
-			break;
-		case Q_FOUND:
-			if (el > MOCK_READY_SECS) {
-				Queue_Set(Q_IDLE); // missed the ready window
-			}
-			break;
-		case Q_READY:
-			if (el > MOCK_OPP_WAIT) {
-				Queue_Set(Q_CONNECTING);
-			}
-			break;
-		case Q_CONNECTING:
-			if (el > MOCK_CONNECT_SECS) {
-				Queue_Set(Q_LOBBY);
-			}
-			break;
-		case Q_LOBBY:
-			if (el > MOCK_LOBBY_SECS && !lobby_held) {
-				Queue_Set(Q_IDLE);
-			}
-			break;
-		default:
-			break;
-	}
-	return false;
-}
-
-// Where queue `code` is among the ones you're in (-1: not).
-static int Queue_Index(int code)
-{
-	int i;
-	for (i = 0; i < q_n; i++) if (q_list[i] == code) return i;
-	return -1;
-}
-
-// Whether queue `code` can join the ones you're in: solo queues go together,
-// premade-team ones go together, the two kinds don't.
-static qbool Queue_Fits(int code)
-{
-	return q_n == 0 || qwl_mock_modes[code & ~PL_UNRANKED].arranged == qwl_mock_modes[q_list[0] & ~PL_UNRANKED].arranged;
-}
-
-// A queue pressed: idle, it starts the search; searching, it joins it (one
-// that fits) or leaves it (one you're in; leaving the last ends the search).
-// The server told the queues you're in now (each its mode: solo ranked ones
-// only, the server's; Queue_Toggle keeps the others out).
-static void Queue_Send(void)
-{
-	const char *ids[PL_QMAX];
-	int i, n = 0;
-	for (i = 0; i < q_n; i++) if (!(q_list[i] & PL_UNRANKED) && !qwl_mock_modes[q_list[i]].arranged) ids[n++] = qwl_mock_modes[q_list[i]].id;
-	if (n) QWL_API_QueueJoin(ids, n);
-	else QWL_API_QueueLeave();
-}
-
-static void Queue_Toggle(int code)
-{
-	int i;
-	if (Queue_Live() && ((code & PL_UNRANKED) || qwl_mock_modes[code & ~PL_UNRANKED].arranged)) return;   // unranked and premade teams: not the server's yet
-	if (qstate == Q_IDLE) {
-		q_list[0] = code;
-		q_n = 1;
-		Queue_Set(Q_SEARCHING);
-		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_CONFIRM);
-	}
-	else if (qstate != Q_SEARCHING) return;
-	else if ((i = Queue_Index(code)) >= 0) {
-		memmove(q_list + i, q_list + i + 1, (--q_n - i) * sizeof(q_list[0]));
-		if (q_n == 0) Queue_Set(Q_IDLE);   // the search's clock runs on while there's one left
-		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_BACK);
-	}
-	else if (Queue_Fits(code) && q_n < PL_QMAX) {
-		q_list[q_n++] = code;
-		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_CONFIRM);
-	}
-}
-
-static void Queue_Primary(void)
-{
-	switch (qstate) {
-		case Q_IDLE:      Queue_Toggle(mode_sel | (unranked ? PL_UNRANKED : 0)); break;
-		case Q_SEARCHING: q_n = 0; Queue_Set(Q_IDLE); if (Queue_Live()) QWL_API_QueueLeave(); UI_Sound(QWL_SND_BACK); break;   // out of all of them
-		case Q_FOUND:     Queue_Set(Q_READY); if (Queue_Live()) QWL_API_MatchReady(); UI_Sound(QWL_SND_CONFIRM); break;
-		default: break;
-	}
-}
-
-// The queue for the screen's box under the PLAY tab (qwl_menu_shell.c), on
-// every page: where it stands, the time to show, which queue, and its button.
-qwl_qstate_t Play_QueueState(void)
-{
-	return qstate;
-}
-
-double Play_QueueClock(void)
-{
-	double t = curtime - qstamp;   // the queue's own clock: real time
-	if (Queue_Live() && qstate == Q_SEARCHING && mm.searching_since) return Sys_DoubleTime() - mm.searching_since;   // since the server's search began (on the website too)
-	if (Queue_Live() && qstate == Q_FOUND) return Play_ReadyLeft();
-	return qstate == Q_FOUND ? MOCK_READY_SECS - t : t;
-}
-
-// A queue's name: "RANKED 1ON1", "UNRANKED 2ON2", "PREMADE 4ON4".
-static const char *Queue_Name(int code)
-{
-	const qwl_mode_t *m = &qwl_mock_modes[code & ~PL_UNRANKED];
-	if (code & PL_UNRANKED) return va("UNRANKED %s", UI_Upper(m->label));
-	return va("%s %s", m->arranged ? "PREMADE" : "RANKED", UI_Upper(m->label));
-}
-
-int Play_QueueCount(void)
-{
-	return qstate == Q_IDLE ? 0 : q_n;
-}
-
-const char *Play_QueueName(int i)
-{
-	if (intro_preview_at && intro_mode >= 0) return i == 0 ? Queue_Name(intro_mode) : "";   // qwl_intro's match
-	return i >= 0 && i < q_n ? Queue_Name(q_list[i]) : "";
-}
-
-void Play_QueueAct(void)
-{
-	if (qstate == Q_SEARCHING || qstate == Q_FOUND) Queue_Primary();   // cancel the search, or ready up
-	else if (Play_InGame()) {   // back to the game (in its warmup: ready, too)
-		int mn, a, b;
-		if (Play_GamePhase(&mn, &a, &b) == KTX_WARMUP) Cbuf_AddText("ready\n");
-		M_LeaveMenus();
-	}
-	else if (qstate == Q_INGAME) Play_JoinMatch();   // left it: in again
-}
-
-// Into the game (ENTERING GAME held over the connecting and the loading, the
-// console never showing): once in, the intro (the lobby's Lobby_DrawIntro: the
-// teams, VS, over the game) and from it the game; the screen left at its end.
-// True while it runs, *t seconds into it.
-qbool Play_GameIntro(float *t)
-{
-	if (intro_preview_at) {   // qwl_intro: on its own (screenshots through it with "shots")
-		static const float shot_at[] = { 0.37f, 0.43f, 0.5f, 0.58f, 0.7f, 0.83f, 1.0f, 1.6f, 6.5f };
-		if (intro_preview_at < 0) intro_preview_at = curtime + 2;   // asked for on the command line: from the screen's first frames, once it's settled
-		*t = (float)(curtime - intro_preview_at);
-		if (*t < 0) return false;
-		if (intro_shots >= 0 && intro_shots < (int)(sizeof(shot_at) / sizeof(shot_at[0])) && *t >= shot_at[intro_shots]) {
-			Cbuf_AddText(va("screenshot qwl_intro_%d.png\n", intro_shots));
-			intro_shots++;
-		}
-		if (*t < INTRO_SECS) return true;
-		intro_preview_at = 0;
-	}
-	*t = (float)(curtime - ingame_at);
-	if (qstate != Q_INGAME || ingame_session == intro_done_for) return false;
-	if (*t >= INTRO_SECS) {
-		intro_done_for = ingame_session;
-		M_LeaveMenus();
-		return false;
-	}
-	return true;
-}
-
-// A key while it runs: on to its end (it goes now).
-qbool Play_GameIntroKey(int key)
-{
-	float t;
-	if (!Play_GameIntro(&t)) return false;
-	if ((key == K_ESCAPE || key == K_SPACE || key == K_ENTER || key == K_MOUSE1) && t < INTRO_OUT_AT) ingame_at = curtime - INTRO_OUT_AT;
-	return true;
-}
-
-// Out of the match's server while it's on: seconds left before KTX forfeits
-// the map for your team (its k_match_forfeit_deadline, from when you left; a
-// teammate's "extend" adds time we don't see), -1 when you're on it.
-float Play_RejoinLeft(void)
-{
-	if (qstate != Q_INGAME || !left_at) return -1;
-	return (float)max(0.0, (left_before_start ? PL_WAIT_SECS : PL_FORFEIT_SECS) - (curtime - left_at));
-}
-
-// The match's game as its server has it (KTX's serverinfo "status": Standby,
-// Forcestart, Countdown, "N min left"), on its server only; the frags, yours
-// (your team's) and theirs.
-qwl_ktx_t Play_GamePhase(int *mins_left, int *ours, int *theirs)
-{
-	const char *st;
-	char my_team[MAX_INFO_KEY];   // a copy: Info_ValueForKey hands back a few rotating buffers, the loop below would reuse it
-	int i;
-	*mins_left = *ours = *theirs = 0;
-	if (qstate != Q_INGAME || !Play_OnMatchServer() || cls.state != ca_active) return KTX_NONE;
-	strlcpy(my_team, Info_ValueForKey(cl.players[cl.playernum].userinfo, "team"), sizeof(my_team));
-	for (i = 0; i < MAX_CLIENTS; i++) {
-		player_info_t *p = &cl.players[i];
-		if (!p->name[0] || p->spectator) continue;
-		if (i == cl.playernum || (my_team[0] && !strcmp(Info_ValueForKey(p->userinfo, "team"), my_team))) *ours += p->frags;
-		else *theirs += p->frags;
-	}
-	st = Info_ValueForKey(cl.serverinfo, "status");
-	if (!strcmp(st, "Countdown")) return KTX_COUNTDOWN;
-	if (strstr(st, "min left")) { *mins_left = atoi(st); return KTX_LIVE; }
-	return KTX_WARMUP;   // Standby, Forcestart, or nothing yet
-}
-
-// The match found, declined (its modal's BACKSPACE): the server's, else the mock's.
-void Play_QueueDecline(void)
-{
-	if (qstate != Q_FOUND) return;
-	if (Queue_Live()) QWL_API_MatchDecline();
-	Queue_Set(Q_IDLE);
-	UI_Sound(QWL_SND_BACK);
-}
-
-// Join the match's server again (the lobby, once the server's up): Play_JoinMatch.
-void Play_JoinServer(void)
-{
-	if (Queue_Live()) Play_JoinMatch();
-}
-
-// In the match, whether you're on its server now (the box's button: back to it, or rejoin).
-qbool Play_InGame(void)
-{
-	return qstate == Q_INGAME && Play_OnMatchServer();
-}
-
 // ---------------------------------------------------------------------------
 // drawing
 
-// The mode across the top a queue belongs to (the premade teams to theirs).
-static int BaseOf(int mi)
-{
-	int i;
-	if (!qwl_mock_modes[mi].arranged) return mi;
-	for (i = 0; i < PL_BASES; i++) if (qwl_mock_modes[i].team_size == qwl_mock_modes[mi].team_size) return i;
-	return 0;
-}
 
-// A base mode's queues: ranked solo, its premade team if it has one, and
-// unranked (the mode's index with PL_UNRANKED set). Returns how many.
+// A base mode's queues (PL_QUEUES at most): ranked solo, its premade team if
+// it has one (Aim has none), and unranked (the mode's index with
+// MATCH_UNRANKED set). Returns how many.
 static int Queues(int base, int *out)
 {
 	int n = 0, i;
 	out[n++] = base;
-	for (i = PL_BASES; i < QWL_MODES; i++)
-		if (qwl_mock_modes[i].arranged && qwl_mock_modes[i].team_size == qwl_mock_modes[base].team_size && base != 1) out[n++] = i;
-	out[n++] = base | PL_UNRANKED;
+	if (base != MATCH_MODE_AIM)
+		for (i = MATCH_BASES; i < QWL_MODES && n < PL_QUEUES - 1; i++)
+			if (qwl_modes[i].arranged && qwl_modes[i].team_size == qwl_modes[base].team_size) out[n++] = i;
+	out[n++] = base | MATCH_UNRANKED;
 	return n;
 }
 
-static unsigned ModeHex(int base)
-{
-	static const unsigned hex[PL_BASES] = { QWL_HEX_ACCENT, PL_HEX_AIM, PL_HEX_2ON2, PL_HEX_4ON4, PL_HEX_4ON4X };
-	return hex[bound(0, base, PL_BASES - 1)];
-}
-
-static color_t ModeColor(int base, int a)
-{
-	return QWL_RGB(ModeHex(base), a);
-}
-
-// A picked mode tile's plate: its colour toned PL_PICKED_TONE % toward a
-// plate's, so the paint behind its art (the full colour) shows on it.
-#define PL_PICKED_TONE 50
-static color_t PickedPlate(int base)
-{
-	unsigned c = ModeHex(base), out = 0;
-	int sh;
-	for (sh = 0; sh <= 16; sh += 8)
-		out |= (unsigned)((((c >> sh) & 0xff) * (100 - PL_PICKED_TONE) + ((HEX_ROW >> sh) & 0xff) * PL_PICKED_TONE) / 100) << sh;
-	return QWL_RGB(out, 255);
-}
-
-// The picked mode's colour: the room's coloured facets take it (the shell's
-// Draw_PlayGround).
-color_t Play_Accent(void)
-{
-	return ModeColor(BaseOf(mode_sel), 255);
-}
-
-color_t Play_QueueColor(int i)
-{
-	return ModeColor(BaseOf(i >= 0 && i < q_n ? q_list[i] & ~PL_UNRANKED : mode_sel), 255);
-}
-
-// Element i of the page arriving: 0..1.
+// An element's entrance, `delay` into the page's, over `dur`: 0..1.
 static float In(float delay, float dur)
 {
-	return EaseOutCubic(Clamp01((PageClock() - delay) / dur));
+	return ArriveIn(PageClock(), delay, dur);
 }
 
-// A mode tile's living art (the warrior, tools/art, cut out of its black,
-// over paint in the mode's colour) in place of its picture: two poses.
-// Under the pointer (and not picked) it plays: the first glides in, then the
-// second takes its place where it ended, growing and coming down at you.
-// Otherwise it's the second, still.
-#define PL_ART_AT     0.06f   // the pointer on it: after this...
-#define PL_ART_GLIDE  0.34f   // ...the first gliding in (eased in and out)
-#define PL_ART_HOLD   0.10f   // ...held this long
-#define PL_ART_SWAP   0.28f   // ...the second taking over, growing
-#define PL_ART_TALL   1.9f    // the figure this many times the tile's height (its upper body shows)
-#define PL_HEX_IDLE   0x50586e   // not picked and still, the figure in this (its plate's slate), its shading kept
-#define PL_ART_FLASH  0.42f   // the second's red flash as it lands, fading this fast
-#define PL_RISE         0.30f // behind it as it plays: bands in the mode's colour rising into its box from below as the first glides in, this long...
-#define PL_RISE_OVER    (92 / 208.0f)   // ...their tips this much of the box's height above it once risen (tools/qwl_assets.py's paint_rise)
-#define PL_PAINT_FRAMES 14    // ...then a broad white strip painted back down its right (tools/qwl_assets.py's PAINT_FRAMES)...
-#define PL_PAINT_WHITE  0.22f // ...with the punch (the second taking over), this long
-typedef struct {
-	const char *first, *then, *then_mask, *then_mono;   // the second, its silhouette, and in grey (not picked, still)
-	float aspect;             // the pictures' width over height
-	float at_x;               // the figure centred this far across the box
-	float first_k;            // the first this much bigger than the figure...
-	float first_y;            // ...ending this far lower (tile heights)...
-	float from_x, from_y;     // ...gliding in from this far right and down of there
-	float then_k0, then_k1;   // the second growing from this size to this...
-	float then_y;             // ...ending this far lower (tile heights)...
-	float then_drop;          // ...having come down this far
-	qbool cut;                // the second replacing the first at once, where it ends (none of that)
-	float modal_k;            // in the ready modal's card (Play_DrawFoundArt), this size of the tile's
-} pl_art_t;
-#define PL_PORTRAIT (1024 / 1536.0f)
-static const pl_art_t art_punch = {   // leaping in from the bottom right, then the punch coming at you
-	"play/warrior-leap", "play/warrior-punch", "play/warrior-punch-mask", "play/warrior-punch-mono", PL_PORTRAIT, 0.62f, 1.3f, 0.0f, 0.6f, 0.6f, 0.85f, 1.10f, 0.3f, 0.3f, false, 1.0f
-};
-static const pl_art_t art_aim = {     // AIM: standing, sliding in from the right, then aiming down the launcher at you
-	"play/warrior-stand", "play/warrior-aim", "play/warrior-aim-mask", "play/warrior-aim-mono", PL_PORTRAIT, 0.62f, 1.15f, 0.22f, 1.6f, 0.0f, 1.0f, 1.18f, 0.2f, 0.2f, false, 1.0f
-};
-static const pl_art_t art_duo = {     // 2ON2: the two of them from behind, rising from below, then turned to you, arm in arm
-	"play/buddies-back", "play/buddies-front", "play/buddies-front-mask", "play/buddies-front-mono", PL_PORTRAIT, 0.62f, 1.0f, 0.08f, 0.0f, 0.9f, 1.0f, 1.18f, 0.2f, 0.2f, false, 0.9f
-};
-static const pl_art_t art_squad = {   // 4ON4 and 4ON4 X: the four of them in a line, rising from below, then cut to them saluting you
-	"play/squad-line", "play/squad-salute", "play/squad-salute-mask", "play/squad-salute-mono", 4 / 3.0f, 0.52f, 1.15f, 0.15f, 0.0f, 0.9f, 1.35f, 1.35f, 0.55f, 0.0f, true, 0.62f
-};
-static const pl_art_t *const arts[] = { &art_punch, &art_aim, &art_duo, &art_squad };   // by mode; 4ON4 X has the last (4ON4's)
-TRANSIENT static int    art_hover = -1;   // the tile whose art is playing (the pointer on it), since when (UI_Now)
-TRANSIENT static double art_t0 = -10;
-
-// The white stroke `p` (0..1) of the way laid down, in `box` (cut to the
-// tile's rounded corners): the frame it's on, and the next coming in over it
-// (each lays down more than the last).
-static void Draw_WhiteStroke(qwl_rect_t tile, qwl_rect_t box, float p)
+// Your name on the page: your account's, "YOU" till it's in.
+static const char *Pl_Me(const qwl_me_t *me)
 {
-	float f = Clamp01(p) * (PL_PAINT_FRAMES - 1);
-	int i = (int)f;
-	if (p <= 0) return;
-	UI_PicRoundedTintAt(tile, box, va("play/paint-white-%02d", i), COL_WHITE, QWL_RADIUS_SOFT, 1.0f);
-	if (i + 1 < PL_PAINT_FRAMES && f > i) UI_PicRoundedTintAt(tile, box, va("play/paint-white-%02d", i + 1), COL_WHITE, QWL_RADIUS_SOFT, f - i);
+	return UI_Upper(me->state == QWL_ME_READY ? me->username : "YOU");
 }
 
-// Mode `base`'s two poses (4ON4 X has 4ON4's: the last).
-static const pl_art_t *ModeArtOf(int base)
+// Who's searching, as the website's mode cards show it: the players glyph and
+// the count on a dark pill, its right edge at x; the win green when anyone's
+// in, quiet when none.
+static void Draw_Waiting(float x, float y, int n)
 {
-	return arts[bound(0, base, (int)(sizeof(arts) / sizeof(arts[0])) - 1)];
-}
-
-// Mode `base`'s art at moment `t` of its sequence (seconds since it set off),
-// laid out in `box` and cut to `clip`'s rounded corners, `k` the size of a
-// tile's (its offsets too, so it's the tile's composition, smaller): the first pose gliding in, the second taking over (or cutting in)
-// with a flash, over its paint; idle, the second still and grey, no paint.
-static void Draw_ModeArt(const pl_art_t *art, int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle, float k)
-{
-	float glide, swap, h = box.h * PL_ART_TALL * k, w = h * art->aspect, x = box.x + box.w * art->at_x - w / 2, y = box.y - h * 0.06f;
-	if (idle) t = 99;   // its end, still
-	glide = EaseInOutCubic(Clamp01(t / PL_ART_GLIDE));
-	swap = art->cut ? (t >= PL_ART_GLIDE + PL_ART_HOLD ? 1.0f : 0.0f) : EaseOutCubic(Clamp01((t - PL_ART_GLIDE - PL_ART_HOLD) / PL_ART_SWAP));
-	if (!idle) {   // the paint behind it
-		float hh = box.h * (1 + PL_RISE_OVER);   // the bands, from below its foot to its top
-		UI_PicRoundedTintAt(clip, Rect(box.x, box.y + box.h - hh * EaseOutCubic(Clamp01(t / PL_RISE)), box.w, hh), "play/paint-rise", ModeColor(base, 255), QWL_RADIUS_SOFT, 1.0f);
-		Draw_WhiteStroke(clip, box, EaseOutCubic(Clamp01((t - PL_ART_GLIDE - PL_ART_HOLD) / PL_PAINT_WHITE)));
-	}
-	if (!idle && swap < 1) {
-		float dx = box.h * k * art->from_x * (1 - glide), dy = box.h * k * (art->first_y + art->from_y * (1 - glide)), w1 = w * art->first_k, h1 = h * art->first_k;
-		UI_PicRoundedAt(clip, Rect(x + w / 2 - w1 / 2 + dx, y + dy, w1, h1), art->first, QWL_RADIUS_SOFT, Clamp01(t / (PL_ART_GLIDE * 0.5f)) * (1 - swap));
-	}
-	if (swap > 0) {
-		float sc = art->then_k0 + (art->then_k1 - art->then_k0) * swap, down = box.h * k * (art->then_y - art->then_drop * (1 - swap));
-		qwl_rect_t at = RCentered(Rect(x + w / 2, y + h / 2 + down, 0, 0), w * sc, h * sc);
-		float flash = 1 - Clamp01((t - PL_ART_GLIDE - PL_ART_HOLD) / PL_ART_FLASH);
-		if (idle) UI_PicRoundedTintAt(clip, at, art->then_mono, QWL_RGB(PL_HEX_IDLE, 255), QWL_RADIUS_SOFT, 1.0f);
-		else UI_PicRoundedAt(clip, at, art->then, QWL_RADIUS_SOFT, swap);
-		if (flash > 0) UI_PicRoundedTintAt(clip, at, art->then_mask, COL_IMPACT, QWL_RADIUS_SOFT, flash * flash);   // landing: filled red, fading fast
-	}
+	qwl_text_t t = THead(WP(16), n > 0 ? COL_WIN : COL_FG_DIM);
+	const char *s = va("%d", n);
+	float ic = WP(14), w = WP(10) + ic + WP(6) + UI_TextWidth(t, s) + WP(10), h = WP(26);
+	qwl_rect_t r = Rect(x - w, y, w, h);
+	UI_Card(r, QWL_RGB(PL_HEX_PILL, 255));
+	UI_PicTint(Rect(r.x + WP(10), r.y + (h - ic) / 2, ic, ic), "icon-users", n > 0 ? COL_WIN : COL_FG_DIM, 1.0f);
+	UI_TextBox(Rect(r.x + WP(10) + ic + WP(6), r.y, w, h), t, HA_LEFT, VA_MIDDLE, s);
 }
 
 // A mode tile's art, in `box` (the tile's right part), cut to the whole
@@ -554,84 +111,37 @@ static void Draw_ModeArt(const pl_art_t *art, int base, qwl_rect_t clip, qwl_rec
 // picked) it plays; picked, its end over its paint; else still and grey.
 static void Draw_TileArt(int base, qwl_rect_t tile, qwl_rect_t box)
 {
-	qbool picked = BaseOf(mode_sel) == base, play = UI_Hover() == HIT_TILE0 + base && !picked;   // under the pointer, not picked
+	qbool picked = Play_Base() == base, play = UI_Hover() == HIT_TILE0 + base && !picked;   // under the pointer, not picked
 	float t;
 	if (play && art_hover != base) { art_hover = base; art_t0 = UI_Now(); }
 	else if (!play && art_hover == base) art_hover = -1;
 	t = play ? (float)(UI_Now() - art_t0) - PL_ART_AT : 99;   // not playing: its end
-	Draw_ModeArt(ModeArtOf(base), base, tile, box, t, !picked && (!play || t <= 0), 1.0f);   // still and grey: not picked, nor yet playing
-}
-
-// The match found's mode art (the ready modal's), at moment `t` of its sequence.
-void Play_DrawFoundArt(qwl_rect_t clip, qwl_rect_t box, float t)
-{
-	int base = q_n ? BaseOf(q_list[0] & ~PL_UNRANKED) : 0;
-	if (q_n) Draw_ModeArt(ModeArtOf(base), base, clip, box, t, false, ModeArtOf(base)->modal_k);
+	Match_DrawModeArt(base, tile, box, t, !picked && (!play || t <= 0));   // still and grey: not picked, nor yet playing
 }
 
 static void Draw_ModeTile(int i, qwl_rect_t r)
 {
-	const qwl_mode_t *m = &qwl_mock_modes[i];
-	qbool sel = BaseOf(mode_sel) == i;
+	const qwl_mode_t *m = &qwl_modes[i];
+	qbool sel = Play_Base() == i;
 	float k = UI_HoverK(HIT_TILE0 + i);
-	color_t plate = sel ? PickedPlate(i) : COL_ROW;
 	float rim = sel ? 1.0f : k;
 	qwl_rect_t art = Rect(r.x + r.w * 0.42f, r.y, r.w * 0.58f, r.h);
 
 	UI_Region(HIT_TILE0 + i, r);
 	UI_GrowBegin(HIT_TILE0 + i, r);
-	UI_Card(r, plate);
+	if (sel) UI_Card(r, HexMix(Match_ModeHex(i), QWL_HEX_BOX, PL_PICKED_TONE));   // picked: its mode's colour
+	else UI_Box(r, COL_ROW);
 	Draw_TileArt(i, r, art);
-	UI_TextBox(Rect(r.x + WP(24), r.y, r.w * 0.5f, r.h), THead(WP(26), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(m->label));
-	if (rim > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white-thick", ModeColor(i, 255), rim);   // picked or under the pointer: edged thick in its colour
+	{   // its name, and under it who's searching it (all its queues told), clear of the art
+		int n = Match_ModeWaiting(i);
+		qwl_text_t nt = THead(WP(26), COL_WHITE), wt = TLabel(WP(11), n > 0 ? COL_WIN : COL_FG_DIM);
+		float nh = UI_CapHeight(nt), wh = UI_CapHeight(wt), gap = WP(9), y = r.y + (Match_WaitingKnown() ? r.h - nh - gap - wh : r.h - nh) / 2;
+		wt.track = 0.25f;
+		UI_TextAt(r.x + WP(24), y, nt, UI_Upper(m->label));
+		if (Match_WaitingKnown()) UI_TextAt(r.x + WP(24), y + nh + gap, wt, va("%d SEARCHING", n));
+	}
+	if (rim > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white-thick", Match_ModeColor(i, 255), rim);   // picked or under the pointer: edged thick in its colour
 	UI_GrowEnd();
-}
-
-// A queue's mode as a glyph ("1V1", "AIM"), and what it is ("SOLO  -  BEST OF 3").
-static const char *Queue_Glyph(int code)
-{
-	const qwl_mode_t *m = &qwl_mock_modes[code & ~PL_UNRANKED];
-	return BaseOf(code & ~PL_UNRANKED) == 1 ? "AIM" : va("%dV%d", m->team_size, m->team_size);
-}
-
-static const char *Queue_Sub(int code)
-{
-	const qwl_mode_t *m = &qwl_mock_modes[code & ~PL_UNRANKED];
-	if (code & PL_UNRANKED) return m->team_size > 1 ? "AUTO-FILLED  -  NO POINTS AT STAKE" : "SOLO  -  NO POINTS AT STAKE";
-	return m->arranged ? "YOUR TEAM  -  BEST OF 3" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED  -  BEST OF 3" : "SOLO  -  BEST OF 3";
-}
-
-// The match found (the ready modal, qwl_menu_shell.c): its queue, the first
-// you were in; seconds left of the window to ready up in, and the window.
-const char *Play_FoundGlyph(void) { return q_n ? Queue_Glyph(q_list[0]) : ""; }
-int Play_FoundMode(void)          { return intro_preview_at && intro_mode >= 0 ? intro_mode : q_n ? q_list[0] & ~PL_UNRANKED : 0; }
-const char *Play_FoundSub(void)   { return q_n ? Queue_Sub(q_list[0]) : ""; }
-float Play_ReadyWindow(void)      { return Queue_Live() ? PL_READY_WINDOW : (float)MOCK_READY_SECS; }
-
-float Play_ReadyLeft(void)
-{
-	if (qstate != Q_FOUND && qstate != Q_READY) return 0.0f;
-	if (Queue_Live()) return mm.ready_deadline ? (float)max(0.0, mm.ready_deadline - Sys_DoubleTime()) : PL_READY_WINDOW;
-	return (float)max(0.0, MOCK_READY_SECS - (curtime - found_at));
-}
-
-// Its players (both sides), and how many of them are ready: you once you've
-// readied up; the others (mock) one by one as the window runs.
-int Play_FoundPlayers(int *ready)
-{
-	int total = q_n ? 2 * qwl_mock_modes[q_list[0] & ~PL_UNRANKED].team_size : 0, others;
-	if (intro_preview_at) {   // qwl_intro's match: its mode's (else the picked one's) both sides, all in
-		*ready = total = 2 * qwl_mock_modes[intro_mode >= 0 ? intro_mode : mode_sel].team_size;
-		return total;
-	}
-	if (Queue_Live()) {   // the server's: who's ready of them
-		int i;
-		for (*ready = i = 0; i < mm.n_players; i++) *ready += mm.players[i].ready;
-		return mm.n_players ? mm.n_players : total;
-	}
-	others = min(total - 1, (int)((curtime - found_at) / 1.2));
-	*ready = qstate == Q_CONNECTING || qstate == Q_LOBBY ? total : max(0, others) + (qstate == Q_READY);
-	return total;
 }
 
 // A queue: the mode's colour on a block at its left with who's on a side,
@@ -640,15 +150,16 @@ int Play_FoundPlayers(int *ready)
 // searching (it says so and counts).
 static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: the mode tile it's shown under (its colour)
 {
-	qbool un = (q & PL_UNRANKED) != 0, mine = qstate != Q_IDLE && Queue_Index(q) >= 0;
+	qwl_qstate_t qstate = Match_QueueState();
+	qbool un = (q & MATCH_UNRANKED) != 0, mine = qstate != Q_IDLE && Match_QueueIndex(q) >= 0;
 	// searching, a queue that can't join yours is locked (solo and premade
 	// don't mix); once a match is found, all of them are
-	qbool locked = qstate == Q_SEARCHING ? !mine && !Queue_Fits(q) : qstate != Q_IDLE;
+	qbool locked = qstate == Q_SEARCHING ? !mine && !Match_QueueFits(q) : qstate != Q_IDLE;
 	const char *does = qstate == Q_IDLE ? "PLAY" : mine ? "LEAVE" : "ADD";   // what a press does
 	float k = locked ? 0.0f : UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f, lit = mine ? 1.0f : k;   // lit: how white
 	qbool ink = lit > 0.5f;   // dark text once it's more white than not
-	qwl_text_t nt = THead(WP(26), ink ? COL_INK : COL_WHITE), st = TLabel(WP(12), mine ? ModeColor(base, 255) : ink ? COL_INK : COL_FG_2);
-	const char *glyph = Queue_Glyph(q), *sub = Queue_Sub(q);
+	qwl_text_t nt = THead(WP(26), ink ? COL_INK : COL_WHITE), st = TLabel(WP(12), mine ? Match_ModeColor(base, 255) : ink ? COL_INK : COL_FG_2);
+	const char *glyph = Match_QueueGlyph(q), *sub = Match_QueueSub(q);
 
 	st.track = 0.2f;
 	if (mine) sub = qstate == Q_SEARCHING ? "IN QUEUE" : "MATCH FOUND";   // the time's in the box at the foot
@@ -659,7 +170,7 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	// colour; unranked, quieter) left of it. One outline: no corner rounds at
 	// the cut, and nothing under the block's edge to show through it
 	UI_ClipBegin(Rect(r.x + bw, r.y, r.w - bw, r.h));
-	UI_Card(r, COL_ROW);
+	UI_Box(r, COL_ROW);
 	if (lit > 0.01f) {
 		float o = PushAlpha(lit);
 		UI_Card(r, COL_WHITE);
@@ -667,12 +178,14 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	}
 	UI_ClipEnd();
 	UI_ClipBegin(Rect(r.x, r.y, bw, r.h));
-	UI_Card(r, COL_ROW);
-	UI_Card(r, un ? COL_ROW_HOT : ModeColor(base, 255));
+	UI_Box(r, COL_ROW);
+	if (un) UI_Box(r, COL_ROW_HOT);
+	else UI_Card(r, Match_ModeColor(base, 255));
 	UI_ClipEnd();
-	if (mine) UI_PicTint(Rect(r.x + r.w - WP(36), r.y + WP(14), WP(20), WP(20)), "icon-check", ModeColor(base, 255), 1.0f);   // yours: ticked
-	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), un ? ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
-	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, Queue_Name(q));
+	if (mine) UI_PicTint(Rect(r.x + r.w - WP(36), r.y + WP(14), WP(20), WP(20)), "icon-check", Match_ModeColor(base, 255), 1.0f);   // yours: ticked
+	if (Match_WaitingKnown()) Draw_Waiting(r.x + r.w - (mine ? WP(48) : WP(16)), r.y + WP(11), Match_Waiting(q));   // who's searching it
+	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), un ? Match_ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, Match_ModeName(q));
 	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, sub);
 	if (!locked && k > 0.01f) {   // what a press does (PLAY, ADD, LEAVE), the arrow nudging on
 		qwl_text_t pt = TLabel(WP(13), COL_INK);
@@ -697,36 +210,41 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 TRANSIENT static int    left_base = -1, left_prev = -1;   // the mode the left column shows, and the one going out (-1: none)
 TRANSIENT static double left_t0 = -10;                     // when it last changed (UI_Now)
 
-// The left column for mode `base`: its name, its queues, where and on what.
-static void Draw_LeftContent(int base, float x, float y)
+// A square button under the queues: its icon, named under the pointer.
+static void Draw_ToolButton(int id, qwl_rect_t r, const char *icon, const char *name)
 {
-	int q[3], n = Queues(base, q), i;
-	float w = WP(470), ch = WP(104);
-	qwl_text_t k = TLabel(WP(15), ModeColor(base, 255));
-	k.track = 0.3f;
-	UI_TextAt(x, y, THead(WP(84), COL_WHITE), UI_Upper(qwl_mock_modes[base].label));
-	UI_TextAt(x, y + WP(98), k, "SELECT A QUEUE");
-	y += WP(150);
-	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], base, Rect(x, y + i * (ch + WP(12)), w, ch));
-	y += n * (ch + WP(12)) + WP(16);
-	{   // where it'll be played, and on what
-		qwl_text_t t = TLabel(WP(11), COL_FG_2);
-		qwl_rect_t a = Rect(x, y, WP(258), WP(44)), b = Rect(x + WP(270), y, WP(200), WP(44));   // as wide as the queues
-		t.track = 0.2f;
-		UI_Card(a, COL_ROW);
-		UI_Pic(Rect(a.x + WP(14), a.y + a.h / 2 - WP(5), WP(16), WP(10)), "flag-se", 1.0f);
-		UI_TextBox(Rect(a.x + WP(40), a.y, a.w, a.h), t, HA_LEFT, VA_MIDDLE, "EUROPE  -  STOCKHOLM");
-		UI_Region(HIT_SERVER, a);
-		UI_Card(b, COL_ROW);
-		UI_Pic(Rect(b.x + WP(14), b.y + b.h / 2 - WP(7), WP(14), WP(14)), "icon-map", 1.0f);
-		UI_TextBox(Rect(b.x + WP(38), b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, "SEASON MAPS");
-		UI_Region(HIT_MAPS, b);
-	}
+	float ic = WP(20);
+	UI_GrowBegin(id, r);
+	UI_Box(r, COL_ROW);
+	UI_Pic(RCentered(r, ic, ic), icon, 1.0f);
+	UI_Region(id, r);
+	UI_GrowEnd();
+	if (UI_Hover() == id) UI_Tooltip(name);
 }
 
-static void Draw_Left(float x, float y, float e)
+// The left column for mode `base`: its name, its queues, where and on what.
+// A mode's column, its foot at `bottom` (the showcase's): its name, SELECT A
+// QUEUE, its queues, its square buttons under the last of them (to the
+// right, spaced as the queues are). Laid out for the most queues a
+// mode has, so the name stands at one height whichever mode it is.
+static void Draw_LeftContent(int base, float x, float bottom)
 {
-	int base = BaseOf(mode_sel);
+	int q[PL_QUEUES], n = Queues(base, q), i;
+	float w = PL_LEFT_W, ch = WP(104), gap = WP(12), y = bottom - (PL_LEFT_HEAD + PL_QUEUES * (ch + gap) + PL_TOOL);
+	qwl_text_t k = TLabel(WP(15), Match_ModeColor(base, 255));
+	k.track = 0.3f;
+	UI_TextAt(x, y, THead(WP(84), COL_WHITE), UI_Upper(qwl_modes[base].label));
+	UI_TextAt(x, y + WP(98), k, "SELECT A QUEUE");
+	y += PL_LEFT_HEAD;
+	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], base, Rect(x, y + i * (ch + gap), w, ch));
+	y += n * (ch + gap);
+	Draw_ToolButton(HIT_PL_MAPS, Rect(x + w - 2 * PL_TOOL - gap, y, PL_TOOL, PL_TOOL), "icon-map", "SEASON MAPS");
+	Draw_ToolButton(HIT_PL_LADDER, Rect(x + w - PL_TOOL, y, PL_TOOL, PL_TOOL), "icon-ladder", va("%s LADDER", UI_Upper(qwl_modes[base].label)));
+}
+
+static void Draw_Left(float x, float bottom, float e)   // bottom: its foot
+{
+	int base = Play_Base();
 	float old = PushAlpha(e), t, out, in, fade, o;
 	if (base != left_base) {
 		left_prev = left_base;   // -1 the first time: nothing to slide out
@@ -742,86 +260,21 @@ static void Draw_Left(float x, float y, float e)
 		qbool inert = qwl_ui.inert;
 		qwl_ui.inert = true;   // on its way out: not to be pressed
 		o = PushAlpha((1 - out) * (1 - out));   // mostly gone before the new one shows
-		Draw_LeftContent(left_prev, x - WP(70) * out * out, y);
+		Draw_LeftContent(left_prev, x - WP(70) * out * out, bottom);
 		PopAlpha(o);
 		qwl_ui.inert = inert;
 	}
 	o = PushAlpha(fade);
-	Draw_LeftContent(base, x - WP(50) * (1 - in), y);
+	Draw_LeftContent(base, x - WP(50) * (1 - in), bottom);
 	PopAlpha(o);
 	PopAlpha(old);
 }
 
-// Your group: a slot for each player the mode puts on a side — yours, then
-// the rest (to invite for a premade team, filled for you on a solo queue).
-static void Draw_Group(float right, float y, float e)
-{
-	const qwl_mode_t *m = &qwl_mock_modes[mode_sel];
-	qwl_me_t me = QWL_API_Me();
-	int ti = TierFor(me.elo), i;
-	float old = PushAlpha(e), w = WP(480), x;
-	qwl_text_t k = TLabel(WP(14), COL_FG_2);
-	k.track = 0.25f;
-	right += WP(40) * (1 - e);
-	x = right - w;
-	UI_TextBox(Rect(x, y, w, 0), THead(WP(84), COL_WHITE), HA_RIGHT, VA_TOP, "GROUP");
-	UI_TextBox(Rect(x, y + WP(98), w, 0), k, HA_RIGHT, VA_TOP, va("GROUP MEMBERS  %d / %d", 1, m->team_size));
-	y += WP(150);
-	{
-		qwl_rect_t me_r = Rect(x, y, w, WP(88));
-		qwl_text_t nt = THead(WP(24), COL_WHITE), tt = TLabel(WP(12), QWL_RGB(tiers[ti].hex, 255));
-		const char *name = UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU");
-		float tier = WP(30), nx = me_r.x + WP(96), ncy = me_r.y + WP(22) + UI_CapHeight(nt) / 2;
-		tt.track = 0.25f;
-		UI_Card(me_r, COL_ROW);
-		UI_Avatar(Rect(me_r.x + WP(18), me_r.y + WP(14), WP(60), WP(60)), me.avatar_id, 1.0f);
-		UI_TextAt(nx, me_r.y + WP(22), nt, name);
-		Draw_TierBadge(Rect(nx + UI_TextWidth(nt, name) + WP(10), ncy - tier / 2, tier, tier), ti, false);   // your tier's emblem beside your name
-		UI_TextAt(me_r.x + WP(96), me_r.y + WP(54), tt, va("%s  -  %s", UI_Upper(tiers[ti].label), FmtThousands(me.elo)));
-		y += me_r.h + WP(10);
-	}
-	for (i = 1; i < m->team_size; i++, y += WP(70) + WP(10)) {
-		qwl_rect_t r = Rect(x, y, w, WP(70));
-		UI_Card(r, COL_ROW);
-		if (m->arranged) UI_TextBox(r, THead(WP(32), COL_FG_DIM), HA_CENTER, VA_MIDDLE, "+");
-		else UI_TextBox(r, TLabel(WP(12), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "FILLED FOR YOU");
-	}
-	PopAlpha(old);
-}
-
-// One figure on the stage card: big, its name under it, centred in r.
-static void Draw_StageStat(qwl_rect_t r, const char *value, color_t c, const char *label)
-{
-	qwl_text_t v = THead(WP(28), c), l = TLabel(WP(10), COL_FG_DIM);
-	l.track = 0.3f;
-	UI_TextBox(Rect(r.x, r.y, r.w, 0), v, HA_CENTER, VA_TOP, value);
-	UI_TextBox(Rect(r.x, r.y + UI_CapHeight(v) + WP(10), r.w, 0), l, HA_CENTER, VA_TOP, label);
-}
-
-// Where Overwatch stands your hero: the warrior (Draw_Hero), standing on the
-// floor above the queue bar in the mode's light, as you've dressed him in
-// PROFILE > CUSTOMIZATION. False when he can't be drawn: the card stands there.
-#define PL_HERO_H     WP(560)   // his box: he stands about this tall
+// Where Overwatch stands your hero: the warrior (Draw_Hero), standing in your
+// showcase (Draw_Showcase) in the mode's light, as you've dressed him in
+// PROFILE > CUSTOMIZATION.
+#define PL_HERO_H     WP(540)   // his box: he stands about this tall (less where the page is short)
 TRANSIENT static qwl_gaze_t hero_look;  // his eyes on the pointer
-
-// The floor the hero stands on: polished black from `horizon` down, the room's
-// facets stopping at it, a soft line of light where it meets them, a sheen
-// near it and seams running to the middle for depth.
-static void Draw_Floor(float cx, float horizon, float e)
-{
-	float old = PushAlpha(e), y = horizon, h = CH - horizon;
-	int i;
-	UI_Fill(Rect(0, y + WP(18), CW, h), COL_BG);
-	UI_PicTint(Rect(0, y - WP(10), CW, WP(28)), "ramp", COL_BG, 1.0f);   // the facets dimming into it
-	for (i = -8; i <= 8; i++) {   // seams to the middle, faint
-		UI_Line(cx + i * WP(90), y + WP(18), cx + i * WP(260), CH, 1, QWL_RGB(QWL_HEX_FG, 9));
-	}
-	UI_BlendAdd();
-	UI_PicTint(Rect(cx - CW * 0.45f, y + WP(4), CW * 0.9f, WP(70)), "glow-white", COL_WHITE, 0.09f);   // the sheen
-	UI_PicTint(Rect(0, y + WP(16), CW, WP(4)), "line-fade", COL_WHITE, 0.22f);                     // the line where it meets the wall
-	UI_BlendNormal();
-	PopAlpha(old);
-}
 
 // As PLAY opens (Overwatch's) the light comes
 // up quick, white whatever the mode, from over his head to the floor: soft
@@ -830,18 +283,19 @@ static void Draw_Floor(float cx, float horizon, float e)
 // faint streaks sliding down them; small upright cards of light rising
 // through it, soft white, some outlined, some faintly filled. Up, it fades at
 // once, and he's there behind it, fading in. On the page clock: a stall can't
-// eat it. As Overwatch's does: a beat, the light stretched out up and down
-// almost at once; he comes inside it, washed in it, as it fades fast.
-#define PL_LIGHT_AT    0.35f   // a beat after PLAY opens, the light is there...
+// eat it. As Overwatch's does: the room built, a beat, then the light, stretched
+// out up and down at once; he comes inside it, washed in it, as it fades fast.
+#define PL_LIGHT_AT    0.28f   // the room's cells built (qwl_ground.c), a beat on, the light is there...
 #define PL_LIGHT_IN    0.10f   // ...stretched out up and down from its middle at once
-#define PL_HERO_AT     0.51f   // then he comes, inside it...
+#define PL_HERO_AT     0.36f   // then he comes, inside it...
 #define PL_HERO_IN     0.72f   // ...over this
-#define PL_LIGHT_OUT   1.20f   // ...fading from then on, over this
+#define PL_LIGHT_OUT   1.20f   // ...fading from then on, over this (to a quarter by halfway: the rest its tail)
+#define PL_LIGHT_MAIN  (PL_LIGHT_IN + PL_LIGHT_OUT * 0.5f)   // (the light itself, from coming on to a quarter: its tail and the cards after it aren't)
 #define PL_LINGER_OUT  2.10f   // its streaks and cards stay on a little after him, fading over this
 #define PL_LIGHT_TALL  1.25f   // the light from a little over his head (this of his height above his feet)...
 #define PL_LIGHT_BELOW WP(40)  // ...to this far under his feet
-#define PL_LIGHT_W     PL_HERO_H * 0.38f   // the middle band across...
-#define PL_LIGHT_SPAN  PL_HERO_H * 0.65f   // ...and the rest of it spread over this, round him
+#define PL_LIGHT_W     (PL_HERO_H * 0.38f)   // the middle band across...
+#define PL_LIGHT_SPAN  (PL_HERO_H * 0.65f)   // ...and the rest of it spread over this, round him
 #define PL_BANDS       5       // the middle one and four smaller either side of it
 #define PL_STREAKS     14
 #define PL_MOTES       18      // the cards rising
@@ -916,100 +370,672 @@ static void Draw_ArrivalLight(float cx, float foot, float t)
 	UI_BlendNormal();
 }
 
-static qbool Draw_StageHero(float cx, float e, float dt)
-{
-	int base = BaseOf(mode_sel);
-	float foot = PAGE_BOTTOM - WP(108), t = PageClock(), he = EaseOutCubic(Clamp01((t - PL_HERO_AT) / PL_HERO_IN));
-	qbool drawn;
+// ---------------------------------------------------------------------------
+// your showcase (Overwatch's hero gallery and player card in one): a box
+// from the queues to the right edge, in three columns. Its left your
+// warrior's stage — him, live, as you've dressed him, in the mode's light,
+// arriving in his column of it, his head and shoulders over the box's top.
+// It stands in the middle of the room; the box runs from it to the right edge. Its middle you, as your profile shows you (your
+// card, name and flag, tier, points, ladder place: pressed, your profile) over
+// how the picked queue's mode is going for you — win rate, record, the
+// streak you're on, your rating, your last ten. Its right your latest games
+// (pressed: their reports).
 
-	Draw_Floor(cx, foot - WP(80), e);
-	Draw_HeroGlow(cx, foot, PL_HERO_H, ModeColor(base, 255), e);
-	drawn = Draw_Hero(cx, foot, PL_HERO_H, ModeColor(base, 255), &hero_look, Customization_HeroWear(), dt, he);
-	Draw_ArrivalLight(cx, foot, t);   // over him: he's there behind it as it fades
-	return drawn;
+#define SC_H        WP(360)    // the box: this tall
+#define SC_STAGE_W  WP(300)    // the stage across (the room's middle)
+#define SC_GAMES_W  WP(270)    // the latest games' column across
+#define SC_PAD      WP(24)     // the columns' margins
+#define SC_CARD     WP(100)    // your card's width (3:4)
+#define SC_FORM     10         // results in the form strip
+#define SC_GAMES    5          // latest games listed
+#define SC_GAME_GAP WP(5)      // between the latest games (they share the column's height)
+TRANSIENT static int pl_game_id[SC_GAMES];   // a latest game's row -> its match, as drawn
+
+// Another mode picked, Overwatch's: what showed goes (left, fading, quick);
+// the new comes in from the right a piece at a time — you, the figures one
+// after another, the last ten's squares popping in down the row, the games
+// down their column.
+#define SC_SWAP_OUT  0.14f    // the old going
+#define SC_SWAP_AT   0.08f    // the new's first piece setting off...
+#define SC_SWAP_IN   0.34f    // ...each piece's way in...
+#define SC_SWAP_STEP 0.035f   // ...one after another...
+#define SC_SWAP_SQ   0.02f    // ...the squares quicker
+#define SC_SLIDE     WP(36)   // ...from this far right
+TRANSIENT static int    sc_mode = -1, sc_prev = -1;   // the mode shown, the one going (-1: none)
+TRANSIENT static double sc_t0;
+
+// A piece's way in, `at` seconds after the first's: 0..1. t < 0: in (the old one, going).
+static float Sc_In(float t, float at)
+{
+	return t < 0 ? 1 : EaseOutCubic(Clamp01((t - SC_SWAP_AT - at) / SC_SWAP_IN));
 }
 
-// ...else you, on a card — your portrait as you wear it (with qwl_hexframe 1
-// the animated Overload hex frame and its hero), your name, your tier, and
-// how your season stands in the mode.
-static void Draw_Stage(float cx, float y, float e)
+// Draw a piece at its way in: faded, a way to the right. Returns the overall alpha to pop.
+static float Sc_Piece(float e, float *x)
 {
-	qwl_me_t me = QWL_API_Me();
-	int ti = TierFor(me.elo), base = BaseOf(mode_sel);
-	float old = PushAlpha(e), w = WP(340), h = WP(420), pz = WP(150);
-	qwl_rect_t card = Rect(cx - w / 2, y + WP(14) * (1 - e), w, h);
-	qwl_text_t nt = THead(WP(34), COL_WHITE), tn = TLabel(WP(12), QWL_RGB(tiers[ti].hex, 255));
-	float py = card.y + WP(34), ny = py + pz + WP(22), sy;
-	tn.track = 0.3f;
+	*x += SC_SLIDE * (1 - e);
+	return PushAlpha(e);
+}
 
+// How the picked mode's going lately (your profile's last matches in it):
+// the last SC_FORM, newest first; the streak (+ won, - lost in a row).
+typedef struct { int n, streak; const qwl_pmatch_t *m[SC_FORM]; } sc_form_t;
+
+static void Sc_Form(const qwl_profile_t *P, const char *mode, sc_form_t *f)
+{
+	int i;
+	memset(f, 0, sizeof(*f));
+	for (i = 0; i < P->match_count && f->n < SC_FORM; i++) {
+		const qwl_pmatch_t *m = &P->matches[i];
+		if (strcasecmp(m->mode, mode)) continue;
+		if (abs(f->streak) == f->n && (f->streak == 0 || (f->streak > 0) == m->won)) f->streak += m->won ? 1 : -1;   // unbroken so far: it grows
+		f->m[f->n++] = m;
+	}
+}
+
+// A section's label, small caps over what it heads; returns where that starts.
+static float Sc_Label(float x, float y, const char *label)
+{
+	qwl_text_t t = TLabel(WP(9), COL_FG_2);
+	t.track = 0.32f;
+	UI_TextAt(x, y, t, label);
+	return y + UI_CapHeight(t) + WP(14);
+}
+
+// One figure: big over its name, from x.
+static void Sc_Figure(float x, float y, const char *value, color_t c, const char *label)
+{
+	qwl_text_t v = THead(WP(28), c), l = TLabel(WP(8), COL_FG_DIM);
+	l.track = 0.3f;
+	UI_TextAt(x, y, v, value);
+	UI_TextAt(x, y + UI_CapHeight(v) + WP(12), l, label);
+}
+
+// The stage: the mode's light behind him and pooled at his feet, the floor's
+// line of light under him, him (in his arrival's light, over the box's top).
+static void Sc_Stage(qwl_rect_t st, float top, float e, float dt)   // top: the highest his head may go
+{
+	color_t mc = Match_ModeColor(Play_Base(), 255);
+	float cx = st.x + st.w / 2, foot = st.y + st.h - WP(30), hh = min(PL_HERO_H, foot - top);
+	float t = PageClock(), he = EaseOutCubic(Clamp01((t - PL_HERO_AT) / PL_HERO_IN));
+	UI_ClipBegin(st);
 	UI_BlendAdd();
-	UI_PicTint(RCentered(Rect(cx, card.y + h * 0.4f, 0, 0), w * 2.2f, h * 1.6f), "glow-white", ModeColor(base, 255), 0.1f * e);
+	UI_PicTint(RCentered(Rect(cx, st.y + st.h * 0.45f, 0, 0), st.w * 1.5f, st.h * 1.2f), "glow-white", mc, 0.16f * e);
+	UI_PicTint(Rect(st.x, foot - WP(2), st.w, WP(4)), "line-fade", COL_WHITE, 0.18f * e);   // the floor's line under him
 	UI_BlendNormal();
-	UI_Drop(card, 26, 1.0f);
-	UI_Card(card, COL_ROW);
-	UI_Fill(Rect(card.x, card.y, card.w, WP(3)), ModeColor(base, 255));   // the mode's colour along its top
-	if (qwl_hexframe.integer) {   // kept to the card: its column of light stops at the card's top
-		UI_ClipBegin(card);
-		Draw_HexFrame(RCentered(Rect(cx, py + pz / 2, 0, 0), pz * 1.25f, pz * 1.25f), HFRAME_OVERLOAD, me.avatar_id, "hooded", FX_PLAY_HEX);
-		UI_ClipEnd();
+	Draw_HeroGlow(cx, foot, hh, mc, e);
+	UI_ClipEnd();
+	UI_ClipBegin(Rect(0, 0, CW, st.y + st.h));   // over the box's top, but his reflection kept to its floor
+	Draw_Hero(cx, foot, hh, mc, &hero_look, 1, Customization_HeroWear(), dt, he);
+	Draw_ArrivalLight(cx, foot, t);   // over him: he's there behind it as it fades
+	UI_ClipEnd();
+}
+
+// You, as your profile shows you: your card (the cover, your portrait in its
+// frame), your name and flag beside it — the same whatever the mode (still
+// as modes change: Sc_Standing is the mode's). Returns its foot.
+#define SC_NAME_PX WP(30)
+#define SC_TIER_H  WP(44)   // the tier's line: its badge this tall (its aura spills past it)
+#define SC_TIER_PX WP(15)   // the tier's name
+#define SC_PTS_PX  WP(20)   // the points and ladder place under it: figures this big
+
+// Where the lines beside the card go (it at x, y): the name's top, the
+// tier's, the points'; and their left.
+static void Sc_Lines(float x, float y, float *nx, float *top, float *ty, float *py)
+{
+	float ch = SC_CARD * 4 / 3, nc = UI_CapHeight(THead(SC_NAME_PX, 0)), pc = UI_CapHeight(THead(SC_PTS_PX, 0));
+	*nx = x + SC_CARD + WP(20);
+	*top = y + (ch - (nc + WP(12) + SC_TIER_H + WP(10) + pc)) / 2;
+	*ty = *top + nc + WP(12);
+	*py = *ty + SC_TIER_H + WP(10);
+}
+
+static float Sc_Identity(float x, float y, float w, const qwl_me_t *me)
+{
+	qwl_rect_t card = Rect(x, y, SC_CARD, SC_CARD * 4 / 3);
+	color_t tc = QWL_RGB(tiers[TierByElo(me->elo)].hex, 255);
+	qwl_text_t nt = THead(SC_NAME_PX, COL_WHITE);
+	float nx, top, ty, py, nw;
+	qwl_card_t c;
+	memset(&c, 0, sizeof(c));
+	c.name = "";
+	c.avatar = me->avatar_id[0] ? me->avatar_id : NULL;
+	c.cover = me->cover_id[0] ? me->cover_id : NULL;
+	c.frame = me->frame_id[0] ? me->frame_id : NULL;
+	UI_PicTint(RInset(card, -card.w * 0.5f), "glow-white", tc, 0.22f);
+	UI_Drop(card, 18, 1.0f);
+	UI_ProfileCard(card, &c);
+	Sc_Lines(x, y, &nx, &top, &ty, &py);
+	nw = min(UI_TextWidth(nt, Pl_Me(me)), x + w - WP(30) - nx);
+	UI_TextFit(nx, top, nt, nw, Pl_Me(me));
+	Draw_Flag(nx + nw + WP(10), top + UI_CapHeight(nt) / 2, me->country);
+	return card.y + card.h;
+}
+
+// A figure on the standing's line: big, its name small after it on its
+// foot. Returns its width.
+static float Sc_Stat(float x, float y, const char *value, color_t c, const char *label)
+{
+	qwl_text_t v = THead(SC_PTS_PX, c), l = TLabel(WP(9), COL_FG_DIM);
+	float vw;
+	l.track = 0.3f;
+	vw = UI_TextAt(x, y, v, value) + WP(8);
+	return vw + UI_TextAt(x + vw, y + UI_CapHeight(v) - UI_CapHeight(l), l, label);
+}
+
+// Where you stand in mode mi, under your name: your tier, then your points
+// and your place on its ladder (in the place's colour), a rule between.
+// Not played in it: the unranked badge, and said so.
+static void Sc_Standing(float x, float y, const qwl_pmode_t *pm, int mi, float t)
+{
+	qwl_text_t tn = TLabel(SC_TIER_PX, COL_FG_2), un = TLabel(WP(11), COL_FG_2);
+	float nx, top, ty, py, o, pc = UI_CapHeight(THead(SC_PTS_PX, 0));
+	qwl_rect_t badge;
+	tn.track = un.track = 0.25f;
+	Sc_Lines(x, y, &nx, &top, &ty, &py);
+	o = Sc_Piece(Sc_In(t, 0), &nx);
+	badge = Rect(nx - WP(4), ty, SC_TIER_H, SC_TIER_H);
+	if (!pm) {
+		UI_Pic(badge, "tier-unranked", 1.0f);
+		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, "UNRANKED");
+		UI_TextAt(nx, py + pc / 2 - UI_CapHeight(un) / 2, un, "NO RANKED GAMES IN THIS MODE YET");
 	}
-	else UI_Portrait(RCentered(Rect(cx, py + pz / 2, 0, 0), pz * 0.62f, pz * 0.62f), me.avatar_id, me.frame_id, QWL_RGB(tiers[ti].hex, 255), 0.25f);
-	UI_TextBox(Rect(card.x, ny, card.w, 0), nt, HA_CENTER, VA_TOP, UI_Upper(me.state == QWL_ME_READY ? me.username : "YOU"));
-	{   // the tier: its sigil and its name, centred
-		float bs = WP(26), tw = bs + WP(8) + UI_TextWidth(tn, UI_Upper(tiers[ti].label)), tx = cx - tw / 2, ty = ny + UI_CapHeight(nt) + WP(16);
-		Draw_TierBadge(Rect(tx, ty + UI_CapHeight(tn) / 2 - bs / 2, bs, bs), ti, false);
-		UI_TextAt(tx + bs + WP(8), ty, tn, UI_Upper(tiers[ti].label));
-		sy = ty + UI_CapHeight(tn) + WP(28);
+	else {
+		int ti = TierByElo(pm->elo);
+		float rx;
+		tn.color = QWL_RGB(tiers[ti].hex, 255);
+		Draw_TierBadge(badge, ti, true);   // alive: its aura, sheen and sparks (Diamond and up)
+		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, UI_Upper(tiers[ti].label));
+		rx = nx + Sc_Stat(nx, py, FmtThousands(pm->elo), COL_WHITE, "POINTS") + WP(16);
+		if (pm->rank > 0) {
+			UI_Fill(Rect(rx, py - WP(3), 1, pc + WP(6)), COL_RULE_STRONG);
+			Sc_Stat(rx + WP(16), py, va("#%d", pm->rank), RankColor(pm->rank, COL_WHITE), va("%s LADDER", UI_Upper(qwl_modes[mi].label)));
+		}
 	}
-	// the season in the mode: two rows of two (mock until the stats hook-up)
-	UI_Fill(Rect(card.x + WP(24), sy - WP(14), card.w - WP(48), 1), COL_RULE);
-	{
-		float cw = (card.w - WP(48)) / 2, rh = WP(64);
-		qwl_rect_t c = Rect(card.x + WP(24), sy, cw, rh);
-		Draw_StageStat(c, FmtThousands(me.elo), COL_WHITE, "POINTS");
-		Draw_StageStat(ROffset(c, cw, 0), "#3", COL_WHITE, va("%s LADDER", UI_Upper(qwl_mock_modes[base].label)));
-		Draw_StageStat(ROffset(c, 0, rh), "63%", COL_WIN, "WIN RATE");
-		Draw_StageStat(ROffset(c, cw, rh), "24-14", COL_WHITE, "RECORD");
+	PopAlpha(o);
+}
+
+// The mode in four figures across w; your last ten under them, under their
+// title (a square each, oldest to newest: green won, red lost, an outline not
+// played yet; none played: a dash). Returns its foot.
+static float Sc_Season(float x, float y, float w, const sc_form_t *F, const qwl_pmode_t *pm, int mi, float t)
+{
+	qwl_text_t lt = TLabel(WP(9), COL_FG_2);
+	int games = pm ? pm->wins + pm->losses : 0, i;
+	float cw = w / 4, sq = WP(16), gap = WP(6), px, o;
+	const char *value[4];
+	color_t vc[4];
+	static const char *const label[4] = { "WIN RATE", "RECORD", "STREAK", "QWLR" };
+	lt.track = 0.32f;
+	value[0] = games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
+	value[1] = pm ? va("%d-%d", pm->wins, pm->losses) : "-";
+	value[2] = F->streak ? va("%c%d", F->streak > 0 ? 'W' : 'L', abs(F->streak)) : "-";
+	value[3] = pm && pm->qwlr >= 0 ? va("%.2f", pm->qwlr) : "-";
+	vc[0] = vc[1] = COL_WHITE;
+	vc[2] = F->streak > 0 ? COL_WIN : F->streak < 0 ? COL_LOSS : COL_WHITE;
+	vc[3] = pm && pm->qwlr >= 0 ? UI_QwlrColor(pm->qwlr) : COL_WHITE;
+
+	px = x;
+	o = Sc_Piece(Sc_In(t, SC_SWAP_STEP), &px);
+	y = Sc_Label(px, y, va("YOUR %s", UI_Upper(qwl_modes[mi].label)));
+	PopAlpha(o);
+	for (i = 0; i < 4; i++) {   // the figures, one after another
+		px = x + i * cw;
+		o = Sc_Piece(Sc_In(t, (2 + i) * SC_SWAP_STEP), &px);
+		Sc_Figure(px, y, value[i], vc[i], label[i]);
+		PopAlpha(o);
 	}
+	y += WP(60);
+	px = x;
+	o = Sc_Piece(Sc_In(t, 6 * SC_SWAP_STEP), &px);
+	UI_TextAt(px, y, lt, "LAST 10");
+	PopAlpha(o);
+	y += UI_CapHeight(lt) + WP(10);
+	if (!F->n) {   // none played in it: a dash, as the figures say
+		px = x;
+		o = Sc_Piece(Sc_In(t, 7 * SC_SWAP_STEP), &px);
+		UI_TextAt(px, y + sq / 2 - UI_CapHeight(THead(WP(20), 0)) / 2, THead(WP(20), COL_WHITE), "-");
+		PopAlpha(o);
+		return y + sq;
+	}
+	for (i = SC_FORM - 1; i >= 0; i--) {   // the squares, oldest to newest, popping in down the row
+		float e = Sc_In(t, 6 * SC_SWAP_STEP + (SC_FORM - 1 - i) * SC_SWAP_SQ), k = 0.6f + 0.4f * e;
+		qwl_rect_t b = RCentered(Rect(x + (SC_FORM - 1 - i) * (sq + gap) + sq / 2, y + sq / 2, 0, 0), sq * k, sq * k);
+		o = PushAlpha(e);
+		if (i >= F->n) UI_NineSliceTint(b, WP(2), "rim-white", COL_FG_FAINT, 0.6f);
+		else UI_NineSliceTint(b, WP(2), "rr-white", F->m[i]->won ? COL_WIN : COL_LOSS, F->m[i]->won ? 0.9f : 0.75f);
+		PopAlpha(o);
+	}
+	return y + sq;
+}
+
+// Your latest games in the mode, a slip each (pressed: its report), SC_GAMES
+// of them filling the column down to `bottom`: the result (in its colour) and
+// score over the maps, the points it moved over how long ago. None yet: said so.
+static void Sc_Games(float x, float y, float w, float bottom, const sc_form_t *F, qbool loaded, float t)
+{
+	qwl_text_t rt = THead(WP(15), COL_WHITE), mt = TLabel(WP(8), COL_FG_DIM);
+	int i;
+	float px = x, o = Sc_Piece(Sc_In(t, 2 * SC_SWAP_STEP), &px), gh;
+	mt.track = 0.25f;
+	y = Sc_Label(px, y, "LATEST GAMES");
+	if (!F->n) UI_TextAt(px, y + WP(4), mt, loaded ? "NO GAMES IN THIS MODE YET" : "LOADING...");
+	PopAlpha(o);
+	gh = (bottom - y - (SC_GAMES - 1) * SC_GAME_GAP) / SC_GAMES;
+	for (i = 0; i < F->n && i < SC_GAMES; i++, y += gh + SC_GAME_GAP) {   // down the column, one after another
+		const qwl_pmatch_t *m = F->m[i];
+		int id = HIT_PL_GAME0 + i, d = m->elo_before && m->elo_after ? m->elo_after - m->elo_before : 0, k;
+		char maps[64] = "";
+		const char *ago = UI_Upper(FmtAgo(m->when));
+		float l1 = y + gh / 2 - WP(8), l2 = y + gh / 2 + WP(10), tx, rx, lw;
+		qwl_rect_t r;
+		px = x;
+		o = Sc_Piece(Sc_In(t, (3 + i) * SC_SWAP_STEP), &px);
+		r = Rect(px, y, w, gh);
+		tx = r.x + WP(18);
+		rx = r.x + r.w - WP(14);
+		for (k = 0; k < m->map_count && k < 3; k++) { if (k) strlcat(maps, "  -  ", sizeof(maps)); strlcat(maps, UI_Upper(m->maps[k]), sizeof(maps)); }
+		if (!maps[0]) strlcpy(maps, UI_Upper(m->map), sizeof(maps));
+		UI_GrowBegin(id, r);   // under the pointer all of it grows a little
+		UI_PlayerSlip(r, false);
+		// the result and score; the points it moved at the right
+		rt.color = m->won ? COL_WIN : COL_LOSS;
+		lw = UI_TextAt(tx, l1 - UI_CapHeight(rt) / 2, rt, m->won ? "WON" : "LOST");
+		rt.color = COL_WHITE;
+		UI_TextAt(tx + lw + WP(10), l1 - UI_CapHeight(rt) / 2, rt, va("%d-%d", m->score_us, m->score_them));
+		if (d) {
+			qwl_text_t dt = THead(WP(14), d > 0 ? COL_WIN : COL_LOSS);
+			const char *ds = va("%+d", d);
+			UI_TextAt(rx - UI_TextWidth(dt, ds), l1 - UI_CapHeight(dt) / 2, dt, ds);
+		}
+		// the maps; how long ago at the right
+		UI_TextAt(rx - UI_TextWidth(mt, ago), l2 - UI_CapHeight(mt) / 2, mt, ago);
+		UI_TextFit(tx, l2 - UI_CapHeight(mt) / 2, mt, rx - UI_TextWidth(mt, ago) - WP(14) - tx, maps);
+		pl_game_id[i] = m->id;
+		if (m->id > 0) UI_Region(id, r);
+		UI_GrowEnd();
+		PopAlpha(o);
+	}
+}
+
+// What's mode mi's in the box, `t` into its way in (< 0: in): where you
+// stand in it, how it's going (from y), your latest games.
+static void Sc_Content(float x, float y, float w, float gx, qwl_rect_t box, const qwl_profile_t *P, int mi, float t)
+{
+	qbool loaded = P->state == QWL_LADDER_READY;
+	const qwl_pmode_t *pm = loaded && P->modes[mi].played ? &P->modes[mi] : NULL;
+	sc_form_t F;
+	Sc_Form(P, qwl_modes[mi].id, &F);
+	if (loaded) Sc_Standing(x, box.y + WP(26), pm, mi, t);   // (till then: no standing to show, not "unranked")
+	Sc_Season(x, y, w, &F, pm, mi, t);
+	Sc_Games(gx, box.y + WP(26), SC_GAMES_W, box.y + box.h - WP(26), &F, loaded, t);
+}
+
+static void Draw_Showcase(qwl_rect_t box, float top, float e, float dt)   // top: the highest his head may go
+{
+	static qwl_profile_t P;
+	qwl_me_t me = QWL_API_Me();
+	int mi = Play_Picked();
+	float x, w, gx, y, t, old = PushAlpha(e);
+	box.y += WP(14) * (1 - e);
+	x = box.x + SC_STAGE_W + SC_PAD;
+	gx = box.x + box.w - SC_PAD - SC_GAMES_W;
+	w = gx - SC_PAD - x;
+	if (me.username[0]) QWL_API_Profile(me.username, &P);
+
+	UI_Box(box, COL_ROW);
+	UI_Fill(Rect(box.x + SC_STAGE_W, box.y + WP(24), 1, box.h - WP(48)), COL_RULE);   // the columns' edges
+	UI_Fill(Rect(gx - SC_PAD, box.y + WP(24), 1, box.h - WP(48)), COL_RULE);
+	Sc_Stage(Rect(box.x, box.y, SC_STAGE_W, box.h), top, e, dt);
+
+	// another mode: what showed goes, the new comes in (the first time: it comes in with the page)
+	if (mi != sc_mode) {
+		sc_prev = sc_mode;
+		sc_mode = mi;
+		sc_t0 = UI_Now();
+	}
+	t = (float)(UI_Now() - sc_t0);
+	// you (the same whatever the mode: still), the line under you
+	y = Sc_Identity(x, box.y + WP(26), w, &me);
+	UI_Region(HIT_PL_CARD, Rect(x, box.y, w, y - box.y + WP(10)));   // you: your profile
+	y += WP(22);
+	UI_Fill(Rect(x, y, w, 1), COL_RULE);
+	y += WP(22);
+	UI_ClipBegin(Rect(box.x + SC_STAGE_W + 1, box.y, box.w - SC_STAGE_W - 1, box.h));   // the pieces slide within the box
+	if (sc_prev >= 0 && t < SC_SWAP_OUT) {
+		qbool inert = qwl_ui.inert;
+		float out = t / SC_SWAP_OUT, o = PushAlpha((1 - out) * (1 - out)), dx = -WP(40) * out * out;
+		qwl_ui.inert = true;   // on its way out: not to be pressed
+		Sc_Content(x + dx, y, w, gx + dx, box, &P, sc_prev, -1);
+		qwl_ui.inert = inert;
+		PopAlpha(o);
+	}
+	Sc_Content(x, y, w, gx, box, &P, mi, t);
+	UI_ClipEnd();
 	PopAlpha(old);
 }
 
-// The foot of the page: a hint while you're not in a queue.
+// Out of your match's server while it's on: a red badge under the modes —
+// what's at stake and the time left (KTX's: its join budget before the game
+// started, the forfeit after). Rejoining is the box's (under PLAY).
+static void Draw_RejoinBadge(float cx, float y, float dt)
+{
+	float left = Match_RejoinLeft(), e, old, tw;
+	qwl_text_t t = TLabel(WP(13), COL_WHITE);
+	const char *what;
+	qwl_rect_t r;
+	if (left >= 0) badge_left = left;   // (going: what it last said, as it fades)
+	badge_k = UI_Ease(badge_k, left >= 0 ? 1.0f : 0.0f, dt, 10.0f);
+	if (badge_k < 0.01f) return;
+	e = EaseOutCubic(badge_k);
+	left = badge_left;
+	t.track = 0.2f;
+	what = left > 0 ? va("YOU LEFT YOUR MATCH  -  REJOIN WITHIN %s OR %s", FmtClock(left),
+	                     Match_RejoinNoShow() ? "IT'S CALLED OFF AS A NO-SHOW" : "YOUR TEAM FORFEITS THE MAP")
+	                : "TIME'S UP  -  YOUR TEAM MAY HAVE FORFEITED THE MAP";
+	tw = UI_TextWidth(t, what) + WP(48);
+	r = Rect(cx - tw / 2, y - WP(10) * (1 - e), tw, WP(PL_BADGE_H));
+	old = PushAlpha(e);
+	UI_Drop(r, 14, 0.6f);
+	UI_Card(r, COL_LOSS);
+	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, what);
+	PopAlpha(old);
+}
+
+// Over the servers' bar: why the last search was refused; else, not in a
+// queue, a hint; in your match on its server, the game as KTX has it. (Left
+// it: the badge under the modes says what's at stake, the box under PLAY
+// rejoins.)
 static void Draw_QueueBar(float cx, float y)
 {
+	qwl_qstate_t qstate = Match_QueueState();
 	qwl_text_t t = TLabel(WP(13), COL_FG_DIM);
 	t.track = 0.3f;
-	if (qstate == Q_IDLE && Queue_Live() && mm.error[0]) {   // the server said no to the last search (or ready, or vote): why
+	if (Match_Error()[0]) {   // the server said no to the last search (or ready, or vote): why
 		qwl_text_t w = TLabel(WP(13), COL_LOSS);
 		w.track = 0.2f;
-		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), w, HA_CENTER, VA_MIDDLE, UI_Upper(mm.error));
+		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), w, HA_CENTER, VA_MIDDLE, UI_Upper(Match_Error()));
 	}
 	else if (qstate == Q_IDLE) UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
-	else if (qstate == Q_INGAME && Play_RejoinLeft() < 0) {   // on its server: its game as KTX has it
+	else if (qstate == Q_INGAME && Match_RejoinLeft() < 0) {   // on its server: its game as KTX has it
 		int mn, a, b;
-		qwl_ktx_t ph = Play_GamePhase(&mn, &a, &b);
+		qwl_ktx_t ph = Match_GamePhase(&mn, &a, &b);
 		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), t, HA_CENTER, VA_MIDDLE,
 		           ph == KTX_WARMUP ? "WARMUP  -  PRESS READY (OR TYPE READY IN THE GAME) WHEN YOU'RE SET"
 		           : ph == KTX_COUNTDOWN ? "THE MATCH IS STARTING"
 		           : ph == KTX_LIVE ? va("MATCH ON  -  %d MIN LEFT  -  %d : %d", mn, a, b)
 		           : "YOUR MATCH IS ON  -  FINISH IT TO QUEUE AGAIN");
 	}
-	else if (qstate == Q_INGAME) {   // left it: what's at stake
-		qwl_text_t w = TLabel(WP(13), COL_LOSS);
-		w.track = 0.3f;
-		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), w, HA_CENTER, VA_MIDDLE, Play_RejoinLeft() > 0
-		           ? (left_before_start ? "REJOIN BEFORE THE TIME RUNS OUT  -  OR THE MATCH IS CALLED OFF AND COUNTS AS A NO-SHOW"
-		                                : "REJOIN BEFORE THE TIME RUNS OUT  -  OR YOUR TEAM FORFEITS THE MAP")
-		           : "THE TIME'S UP  -  YOUR TEAM MAY HAVE FORFEITED THE MAP  -  REJOIN NOW");
+}
+
+// ---------------------------------------------------------------------------
+// the servers' bar along the foot (the website's queue dock: Match_Servers):
+// where you're matched is the whole search's, not a mode's, so it's the
+// page's own, fixed under everything. Its left the world's regions, one at a
+// time (the others say who's searching the picked mode there); the rest the
+// region's servers, every one in a row, to take in or out — the busiest
+// first, the down ones last (a server's city and how it stands in its
+// tooltip). Searching, it shows but can't change.
+
+// A chip's count: how many accept it, of the `need` a match of the picked
+// mode takes ("2/4"); returns its width (drawn at `x` from the right when `draw`).
+static float ServerChip_Count(float rx, float y, float h, const match_server_t *sv, int need, float px, qbool draw)
+{
+	qwl_text_t k = THead(px + WP(1), sv->waiting ? COL_WIN : COL_FG_DIM), kn = THead(px, COL_FG_2);
+	const char *a = va("%d", sv->waiting), *b = va("/%d", need);
+	float aw = UI_TextWidth(k, a), bw = UI_TextWidth(kn, b);
+	if (draw) {
+		float ky = y + (h - UI_CapHeight(k)) / 2;
+		UI_TextAt(rx - bw, ky + UI_CapHeight(k) - UI_CapHeight(kn), kn, b);
+		UI_TextAt(rx - bw - aw, ky, k, a);
 	}
-	// in one, it's all in the box under PLAY (the shell's, on every page)
+	return aw + bw;
+}
+
+// A chip's own width for its city at `px` (its flag, the name, its count).
+static float ServerChip_Width(const match_server_t *sv, int need, float px)
+{
+	float right = sv->offline ? WP(16) : ServerChip_Count(0, 0, 0, sv, need, px, false) + WP(8);
+	qwl_text_t t = THead(px, COL_FG);
+	t.track = 0.06f;
+	return WP(39) + UI_TextWidth(t, UI_Upper(sv->city)) + right + WP(10);
+}
+
+// A server's chip: its flag, its city (smaller should the row be full; whole
+// in its tooltip), how many of those a match needs already accept it (a meter
+// along its foot: "2/4", the picked mode's), or a red mark when it's down
+// (faded). Yours the accent, softened into the bar (PL_SV_ON), its city
+// white; the rest a step off it. `id` its region (none: locked); `tip`, its hover's.
+static void Draw_ServerChip(qwl_rect_t c, const match_server_t *sv, int need, int id, int tip, float px)
+{
+	qwl_text_t t = THead(px, sv->offline ? COL_FG_FAINT : sv->on ? COL_WHITE : COL_FG);
+	float hk = UI_HoverK(tip), right_x = c.x + c.w - WP(8), nx = c.x + WP(39);
+	t.track = 0.06f;
+	UI_NineSliceTint(c, QWL_RADIUS_SOFT, "rr-white", sv->on ? ColorMix(COL_ROW, COL_ACCENT, PL_SV_ON + 0.1f * hk) : ColorMix(COL_ROW_TOP, COL_ROW_HOT, hk), 1.0f);
+	{
+		float old = PushAlpha(sv->offline ? 0.3f : 1.0f);   // (down: faded)
+		Draw_FlagH(c.x + WP(9), c.y + c.h / 2, WP(12), sv->flag);
+		PopAlpha(old);
+	}
+	if (sv->offline) {   // down: a red mark where the count goes
+		UI_Fill(Rect(right_x - WP(10), c.y + c.h / 2 - WP(1), WP(10), WP(2)), COL_LOSS);
+		right_x -= WP(16);
+	}
+	else {
+		right_x -= ServerChip_Count(right_x, c.y, c.h, sv, need, px, true) + WP(8);
+		if (sv->waiting) UI_Fill(Rect(c.x + WP(4), c.y + c.h - WP(2), (c.w - WP(8)) * Clamp01((float)sv->waiting / max(1, need)), WP(2)), sv->waiting >= need ? COL_WIN : COL_ACCENT);   // how close a game is there
+	}
+	UI_TextFit(nx, c.y + (c.h - UI_CapHeight(t)) / 2, t, right_x - nx, UI_Upper(sv->city));
+	if (UI_Hover() == tip)   // its city, and how it stands
+		UI_Tooltip(va("%s  -  %s", UI_Upper(sv->city), sv->offline ? "DOWN" : sv->waiting ? va("%d OF %d SEARCHING%s", sv->waiting, need, sv->on ? "" : "  -  NOT PICKED") : sv->on ? "NOBODY SEARCHING YET" : "NOT PICKED"));
+	if (id) UI_Region(id, c);
+	else UI_Backdrop(tip, c);   // (locked, or down: not to press, still named on hover)
+}
+
+// `bar`: all along the foot, edge to edge; `x0`, `x1`: the page's content,
+// what's in it kept to them.
+static void Draw_ServerDock(qwl_rect_t bar, float x0, float x1, float e)
+{
+	match_continent_t cs[PL_CONTINENTS];
+	match_server_t sv[QWL_REGIONS];
+	int nc = Match_ServerContinents(cs, PL_CONTINENTS), n = Match_Servers(sv, QWL_REGIONS), i, need = 2 * qwl_modes[Play_Base()].team_size;
+	qbool locked = Match_QueueState() != Q_IDLE;
+	qwl_rect_t left = Rect(x0, bar.y, WP(PL_DOCK_REGION), bar.h), mid = Rect(left.x + left.w, bar.y, x1 - left.x - left.w, bar.h);
+	float old = PushAlpha(e), x, cw = 0;
+
+	UI_Fill(bar, COL_ROW);
+	UI_Fill(Rect(bar.x, bar.y, bar.w, 1), COL_BOX_RIM);   // its top edge, crisp on the ground
+	UI_Fill(Rect(mid.x, bar.y + WP(PL_DOCK_PAD), 1, bar.h - 2 * WP(PL_DOCK_PAD)), COL_BOX_RIM);
+
+	// the regions
+	for (i = 0, x = left.x; i < nc; i++) {
+		qbool on = !strcmp(cs[i].id, Match_ServerContinent());
+		qwl_text_t t = THead(WP(14), on ? COL_WHITE : !cs[i].available ? COL_FG_FAINT : UI_HoverK(HIT_SV_CONT0 + i) > 0.5f ? COL_FG : COL_FG_DIM);
+		const char *name = cs[i].name;
+		float w = UI_TextWidth(t, name), ty = bar.y + (bar.h - UI_CapHeight(t)) / 2, extra = cs[i].waiting && !on ? WP(18) : 0;
+		t.track = 0.04f;
+		UI_TextAt(x, ty, t, name);
+		if (cs[i].waiting && !on) UI_TextAt(x + w + WP(5), ty, THead(WP(13), COL_WIN), va("%d", cs[i].waiting));
+		if (on) UI_Fill(Rect(x, ty + UI_CapHeight(t) + WP(5), w, WP(2)), COL_ACCENT);
+		if (cs[i].available && !on && !locked) UI_Region(HIT_SV_CONT0 + i, Rect(x - WP(6), bar.y, w + extra + WP(12), bar.h));
+		strlcpy(pl_cont_drawn[i], cs[i].id, sizeof(pl_cont_drawn[0]));
+		x += w + extra + WP(16);
+	}
+
+	// its servers, all of them in a row, the busiest first: each as wide as
+	// its name needs, what's left shared out (to PL_SV_CHIP_MAX); too many to
+	// fit, the names a size smaller till they do (never cut)
+	{
+		float room = mid.w - 2 * WP(PL_DOCK_PAD) - (n - 1) * WP(6), px = WP(12), need_w = 0, share;
+		for (; px >= WP(9); px -= WP(0.5f)) {
+			for (need_w = 0, i = 0; i < n; i++) need_w += ServerChip_Width(&sv[i], need, px);
+			if (need_w <= room) break;
+		}
+		px = max(px, WP(9));
+		share = n ? max(0, room - need_w) / n : 0;
+		for (i = 0, x = mid.x + WP(PL_DOCK_PAD); i < n; i++, x += cw + WP(6)) {
+			cw = ServerChip_Width(&sv[i], need, px) + share;
+			cw = min(WP(PL_SV_CHIP_MAX), cw);
+			strlcpy(pl_sv_drawn[i], sv[i].id, sizeof(pl_sv_drawn[0]));
+			Draw_ServerChip(Rect(x, bar.y + WP(PL_DOCK_PAD), cw, WP(PL_SV_CHIP_H)), &sv[i], need, sv[i].offline || locked ? 0 : HIT_SV_ROW0 + i, HIT_SV_ROW0 + i, px);
+		}
+	}
+	if (!n) UI_TextBox(mid, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Match_ServersKnown() ? "NO SERVERS IN THIS REGION RIGHT NOW" : "FINDING THE SERVERS...");
+	PopAlpha(old);
+}
+
+// ---------------------------------------------------------------------------
+// SEASON MAPS (the square button under the queues), the website's modal: a
+// tab per queue (opening on the one picked) and its maps this season as
+// tiles. A premade team plays its solo mode's pool (Match_PoolOf): no tab of
+// its own, the solo one says so. The pools are the lobby vote's.
+
+#define PM_W     WP(1040)   // the modal across...
+#define PM_PAD   WP(36)     // ...its margins
+#define PM_COLS  4          // the maps, this many a row...
+#define PM_GAP   WP(14)     // ...this far apart
+#define PM_TAB_H WP(34)     // the queues' tabs
+TRANSIENT static qbool pm_open;              // up (it eases in and out: pm_k)
+TRANSIENT static float pm_k;
+TRANSIENT static int   pm_tab = -1;          // the pool shown (an index into pm_maps); -1: the picked queue's, once they're in
+TRANSIENT static qwl_glide_t pm_glide;       // the tabs' wash
+TRANSIENT static qwl_season_maps_t pm_maps;  // a snapshot: QWLA_CacheGet copies only what's newer
+
+static void Pm_Open(void)
+{
+	pm_open = true;
+	pm_tab = -1;
+	pm_glide.live = false;
+	UI_Sound(QWL_SND_CONFIRM);
+}
+
+static void Pm_Close(void)
+{
+	pm_open = false;
+	UI_Sound(QWL_SND_BACK);
+}
+
+// A mode's label by its id, else the id.
+static const char *Pm_Label(const char *id)
+{
+	int i;
+	for (i = 0; i < QWL_MODES; i++) if (!strcmp(qwl_modes[i].id, id)) return qwl_modes[i].label;
+	return id;
+}
+
+// The premade team playing pool `id` too, else NULL.
+static const char *Pm_Team(const char *id)
+{
+	char pool[16];
+	int i;
+	for (i = 0; i < QWL_MODES; i++) {
+		Match_PoolOf(i, pool, sizeof(pool));
+		if (strcmp(qwl_modes[i].id, id) && !strcmp(pool, id)) return qwl_modes[i].label;
+	}
+	return NULL;
+}
+
+// A map: its screenshot, its place in the pool top left, its name along the foot.
+static void Pm_Tile(qwl_rect_t r, const char *map, int i)
+{
+	qwl_text_t nt = THead(WP(20), COL_WHITE), num = TLabel(WP(9), COL_WHITE);
+	qwl_rect_t chip = Rect(r.x + WP(10), r.y + WP(10), WP(28), WP(18));
+	Draw_MapShot(r, map, NULL);
+	UI_NineSliceTint(chip, WP(4), "rr-white", COL_BLACK, 0.6f);
+	UI_TextBox(chip, num, HA_CENTER, VA_MIDDLE, va("%02d", i + 1));
+	Draw_ShadowText(r.x + WP(14), r.y + r.h - WP(14) - UI_CapHeight(nt), nt, r.w - WP(28), UI_Upper(map));
+}
+
+// One line in the middle of the maps' room (none, failed).
+static void Pm_Note(qwl_rect_t room, const char *line)
+{
+	UI_TextBox(room, TLabel(WP(11), COL_FG_DIM), HA_CENTER, VA_MIDDLE, line);
+}
+
+static void Draw_SeasonMaps(float dt)
+{
+	static qwl_season_t season;
+	const char *tabs[QWL_POOL_MODES], *team, *title;
+	qwl_text_t eb = TLabel(WP(10), COL_ACCENT), tt = THead(WP(34), COL_WHITE), ds = TBody(WP(13), COL_FG_2), it = TLabel(WP(10), COL_FG_2);
+	float tw = (PM_W - 2 * PM_PAD - (PM_COLS - 1) * PM_GAP) / PM_COLS, th = tw / SHOT_ASPECT, gh, h, x, y, a;
+	int n = 0, rows = 2, i;
+	qwl_rect_t card;
+	pm_k = UI_Ease(pm_k, pm_open ? 1.0f : 0.0f, dt, 12.0f);
+	if (pm_k < 0.01f) return;
+	QWL_API_SeasonMaps(&pm_maps);
+	QWL_API_Season(&season);
+	if (pm_maps.state == QWL_LADDER_READY) n = min(pm_maps.count, QWL_POOL_MODES);
+	if (pm_tab < 0 && n) {   // in: open on the picked queue's pool, else the first
+		char want[16];
+		Match_PoolOf(Play_Picked(), want, sizeof(want));
+		for (pm_tab = 0, i = 0; i < n; i++) if (!strcmp(pm_maps.modes[i].mode, want)) pm_tab = i;
+	}
+	if (pm_tab >= n) pm_tab = n ? 0 : -1;
+	for (i = 0; i < n; i++) rows = max(rows, (pm_maps.modes[i].count + PM_COLS - 1) / PM_COLS);   // as tall as the biggest pool: a tab never changes it
+	gh = rows * th + (rows - 1) * PM_GAP;
+	eb.track = it.track = 0.32f;
+	h = PM_PAD + UI_CapHeight(eb) + WP(14) + UI_CapHeight(tt) + WP(16) + UI_CapHeight(ds) + WP(26) + PM_TAB_H + WP(22)
+	  + UI_CapHeight(it) + WP(16) + gh + WP(28) + WP(38) + PM_PAD;
+
+	a = PushAlpha(pm_k);
+	UI_Fill(Rect(-qwl_ui.ox, 0, CW + 2 * qwl_ui.ox, CH), QWL_RGB(QWL_HEX_SHADE, 200));
+	UI_Backdrop(HIT_PM_OUT, Rect(-qwl_ui.ox, 0, CW + 2 * qwl_ui.ox, CH));   // outside it: closes it
+	card = ROffset(RCentered(Rect(0, 0, CW, CH), PM_W, h), 0, WP(16) * (1 - pm_k));
+	UI_Drop(card, 30, 1.0f);
+	UI_Box(card, COL_ROW);
+	UI_Backdrop(HIT_MODAL, card);   // on it: nothing under it
+
+	x = card.x + PM_PAD;
+	y = card.y + PM_PAD;
+	UI_TextAt(x, y, eb, "SEASON MAPS");
+	y += UI_CapHeight(eb) + WP(14);
+	title = season.number <= 0 ? "THIS SEASON" : season.name[0] ? UI_Upper(season.name) : va("SEASON %d", season.number);
+	UI_TextFit(x, y, tt, card.w - 2 * PM_PAD, title);
+	y += UI_CapHeight(tt) + WP(16);
+	UI_TextAt(x, y, ds, "The maps each queue plays. Every match's map vote is drawn from its queue's pool.");
+	y += UI_CapHeight(ds) + WP(26);
+	for (i = 0; i < n; i++) tabs[i] = Pm_Label(pm_maps.modes[i].mode);
+	if (n > 1) UI_Chips(x, y, PM_TAB_H, WP(12), tabs, n, pm_tab, HIT_PM_TAB0, 0, &pm_glide, dt);
+	y += PM_TAB_H + WP(22);
+
+	if (pm_tab >= 0) {   // the pool: how many, who else plays it; its maps
+		const qwl_mode_pool_t *P = &pm_maps.modes[pm_tab];
+		float w = UI_TextAt(x, y, it, va("%d %s IN ROTATION", P->count, P->count == 1 ? "MAP" : "MAPS"));
+		if ((team = Pm_Team(P->mode)) != NULL) UI_TextAt(x + w + WP(12), y, TLabel(WP(10), COL_FG_DIM), va("-  %s PLAYS THIS POOL TOO", UI_Upper(team)));
+		y += UI_CapHeight(it) + WP(16);
+		for (i = 0; i < P->count; i++) Pm_Tile(Rect(x + (i % PM_COLS) * (tw + PM_GAP), y + (i / PM_COLS) * (th + PM_GAP), tw, th), P->maps[i], i);
+		if (!P->count) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
+	}
+	else {
+		y += UI_CapHeight(it) + WP(16);
+		if (pm_maps.state == QWL_LADDER_FAILED) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "COULDN'T LOAD THE MAP POOLS  -  TRY AGAIN IN A MOMENT");
+		else if (pm_maps.state == QWL_LADDER_READY) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
+		else for (i = 0; i < 2 * PM_COLS; i++) UI_Card(Rect(x + (i % PM_COLS) * (tw + PM_GAP), y + (i / PM_COLS) * (th + PM_GAP), tw, th), COL_ROW_HOT);   // coming: their places
+	}
+	UI_Button(HIT_PM_CLOSE, Rect(card.x + card.w - PM_PAD - WP(120), card.y + card.h - PM_PAD - WP(38), WP(120), WP(38)), BTN_MUTED, "CLOSE", 0);
+	PopAlpha(a);
+}
+
+// Up, it has the keys: ESC closes it, the arrows step through its tabs.
+static qbool Pm_Key(int key)
+{
+	int n = pm_maps.state == QWL_LADDER_READY ? min(pm_maps.count, QWL_POOL_MODES) : 0;
+	if (key == K_ESCAPE || key == K_BACKSPACE) Pm_Close();
+	else if ((key == K_LEFTARROW || key == K_RIGHTARROW) && n > 1 && pm_tab >= 0) {
+		pm_tab = (pm_tab + (key == K_RIGHTARROW ? 1 : n - 1)) % n;
+		UI_Sound(QWL_SND_TICK);
+	}
+	return true;
 }
 
 static void Draw_Play(float dt)
 {
-	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14);
-	float tw = (x1 - x0 - (PL_BASES - 1) * gap) / PL_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
+	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14), cx = CW / 2;
+	float tw = (x1 - x0 - (MATCH_BASES - 1) * gap) / MATCH_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
+	float bar = PAGE_BOTTOM - WP(PL_DOCK_H) - WP(64);   // what the search is doing, over the servers' bar
 	int i;
+
+	Match_WatchWaiting();   // who's searching (the tiles and cards say)
 
 	if (login_pass.text[0]) {
 		// never keep a password around once we're in
@@ -1017,15 +1043,18 @@ static void Draw_Play(float dt)
 		login_pass.pos = 0;
 	}
 	// the modes drop in, one after another
-	for (i = 0; i < PL_BASES; i++) {
+	for (i = 0; i < MATCH_BASES; i++) {
 		float e = In(0.05f + 0.05f * i, 0.35f), old = PushAlpha(e);
 		Draw_ModeTile(i, Rect(x0 + i * (tw + gap), ty - WP(16) * (1 - e), tw, th));
 		PopAlpha(old);
 	}
-	if (!Draw_StageHero(CW / 2, In(0.35f, 0.6f), dt)) Draw_Stage(CW / 2, top, In(0.35f, 0.6f));
-	Draw_Left(x0, top, In(0.2f, 0.45f));
-	Draw_Group(x1, top, In(0.28f, 0.45f));
-	Draw_QueueBar(CW / 2, PAGE_BOTTOM - WP(84));
+	// low in the room: the showcase a little over what the search is doing, the mode's column
+	// down to it; his head up as far as the modes allow
+	Draw_Showcase(Rect(cx - SC_STAGE_W / 2, bar - WP(64) - SC_H, x1 - (cx - SC_STAGE_W / 2), SC_H), top, In(PL_LIGHT_AT, 0.6f), dt);   // (with his light): he stands in the room's middle
+	Draw_Left(x0, bar - WP(64), In(0.2f, 0.45f));   // its foot on the showcase's
+	Draw_QueueBar(cx, bar);   // the servers' bar all along the foot, what the search is doing over it
+	Draw_ServerDock(Rect(-qwl_ui.ox, PAGE_BOTTOM - WP(PL_DOCK_H), CW + 2 * qwl_ui.ox, WP(PL_DOCK_H)), x0, x1, In(0.32f, 0.45f));
+	Draw_RejoinBadge(cx, ty + th + WP(12), dt);
 }
 
 // ---------------------------------------------------------------------------
@@ -1033,126 +1062,89 @@ static void Draw_Play(float dt)
 
 static qbool Play_Click(int id)
 {
-	if (id >= HIT_TILE0 && id <= HIT_TILE4) {
-		if (BaseOf(mode_sel) != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are q_list)
-			mode_sel = id - HIT_TILE0;
-			unranked = false;
+	if (id >= HIT_TILE0 && id <= HIT_TILE_LAST) {
+		if (Play_Base() != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are the match's state's)
+			Match_Pick(id - HIT_TILE0);
 			UI_Sound(QWL_SND_TICK);
 		}
 	}
-	else if (id >= HIT_CARD0 && id <= HIT_CARD2) {
-		int q[3], n = Queues(BaseOf(mode_sel), q), pick = id - HIT_CARD0, mi;
-		qbool un;
+	else if (id >= HIT_CARD0 && id <= HIT_CARD_LAST) {
+		int q[PL_QUEUES], n = Queues(Play_Base(), q), pick = id - HIT_CARD0;
 		if (pick >= n) return true;
-		mi = q[pick] & ~PL_UNRANKED; un = (q[pick] & PL_UNRANKED) != 0;
-		if (qstate == Q_IDLE) { mode_sel = mi; unranked = un; }
-		Queue_Toggle(q[pick]);   // start, join or leave (one that doesn't fit does nothing)
+		if (Match_QueueState() == Q_IDLE) Match_Pick(q[pick]);
+		Match_QueueToggle(q[pick]);   // start, join or leave (one that doesn't fit does nothing)
 	}
-	else if (id == HIT_MAPS || id == HIT_SERVER) { /* one server, the season's maps: nothing to pick yet */ }
+	else if (id >= HIT_SV_CONT0 && id <= HIT_SV_CONT_LAST) {
+		Match_PickContinent(pl_cont_drawn[id - HIT_SV_CONT0]);
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_SV_ROW0 && id <= HIT_SV_ROW_LAST) {
+		Match_ToggleServer(pl_sv_drawn[id - HIT_SV_ROW0]);
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id == HIT_PL_CARD) Profile_Open(NULL);
+	else if (id == HIT_PL_LADDER) Ladder_Open(Play_Base());
+	else if (id == HIT_PL_MAPS) Pm_Open();
+	else if (id == HIT_PM_OUT || id == HIT_PM_CLOSE) Pm_Close();
+	else if (id >= HIT_PM_TAB0 && id <= HIT_PM_TAB_LAST) {
+		pm_tab = id - HIT_PM_TAB0;
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_PL_GAME0 && id <= HIT_PL_GAME_LAST) {
+		if (pl_game_id[id - HIT_PL_GAME0] > 0) MatchReport_Open(pl_game_id[id - HIT_PL_GAME0]);
+	}
 	else return false;
 	return true;
 }
 
 static qbool Play_Key(int key, wchar unichar)
 {
+	if (pm_open) return Pm_Key(key);
 	switch (key) {
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
-			mode_sel = (BaseOf(mode_sel) + (key == K_RIGHTARROW ? 1 : PL_BASES - 1)) % PL_BASES;
-			unranked = false;
+			Match_Pick((Play_Base() + (key == K_RIGHTARROW ? 1 : MATCH_BASES - 1)) % MATCH_BASES);
 			return true;
-		case '1': case '2': case '3': case '4': case '5':
-			mode_sel = key - '1';
-			unranked = false;
+		case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': case '9':
+			if (key - '1' >= MATCH_BASES) return false;
+			Match_Pick(key - '1');   // a mode across the top, by its place
 			return true;
 		case K_ENTER:
 		case K_SPACE:
-			Queue_Primary();
+			Match_QueuePrimary();
 			return true;
-		case K_BACKSPACE:   // out of the search (a match found is declined in its modal: Play_QueueDecline)
-			if (Queue_Live() && qstate == Q_SEARCHING) QWL_API_QueueLeave();
-			if (qstate == Q_SEARCHING) Queue_Set(Q_IDLE);
+		case K_BACKSPACE:   // out of the search (a match found is declined in its modal: Match_QueueDecline)
+			if (Match_QueueState() == Q_SEARCHING) Match_QueuePrimary();
 			return true;
 		default:
 			return false;
 	}
 }
 
-// qwl_mock idle|search|found|ready|connecting|lobby — force a queue state (the
-// lobby held till the next qwl_mock); the server's queue set aside till
-// `qwl_mock idle`
-static qbool Play_Command(const char *name)
-{
-	const char *a = Cmd_Argc() > 1 ? Cmd_Argv(1) : "", *mode = Cmd_Argc() > 2 ? Cmd_Argv(2) : "";
-	int i;
-	if (!strcmp(name, "qwl_intro")) {
-		int k;
-		intro_preview_at = cls.state == ca_disconnected && !QWL_API_SignedIn() ? -1 : curtime;
-		intro_shots = -1;
-		intro_mode = -1;
-		for (i = 1; i < Cmd_Argc(); i++) {   // qwl_intro [mode] [shots]
-			if (!strcmp(Cmd_Argv(i), "shots")) intro_shots = 0;
-			for (k = 0; k < QWL_MODES; k++) if (!strcasecmp(Cmd_Argv(i), qwl_mock_modes[k].id)) intro_mode = k;
-		}
-		Lobby_Close();   // its players afresh
-		return true;
-	}
-	if (strcmp(name, "qwl_mock")) return false;
-	if (strcmp(a, "idle") && strcmp(a, "search") && strcmp(a, "found") && strcmp(a, "ready") && strcmp(a, "connecting") && strcmp(a, "lobby")) {
-		Com_Printf("qwl_mock <idle|search|found|ready|connecting|lobby> [mode: 1on1 aim 2on2 4on4 4on4x 2on2at 4on4at]\n");
-		return true;
-	}
-	lobby_held = !strcmp(a, "lobby");
-	mocking = strcmp(a, "idle") != 0;   // idle: back to the server's queue
-	if (lobby_held) Lobby_Close();   // again: a fresh one
-	if (!strcmp(a, "idle")) { Queue_Set(Q_IDLE); return true; }
-	for (i = 0; i < QWL_MODES && strcasecmp(mode, qwl_mock_modes[i].id); i++) {}
-	if (i < QWL_MODES) { q_list[0] = i; q_n = 1; }   // that mode's queue, alone
-	else if (mode[0]) { Com_Printf("qwl_mock: no mode \"%s\"\n", mode); return true; }
-	else if (!q_n) { q_list[0] = mode_sel | (unranked ? PL_UNRANKED : 0); q_n = 1; }   // the picked queue, if in none yet
-	if (!strcmp(a, "search")) Queue_Set(Q_SEARCHING);
-	else if (!strcmp(a, "found")) { Queue_Set(Q_FOUND); found_at = curtime; }   // the ready window from now
-	else if (!strcmp(a, "ready")) { if (qstate != Q_FOUND) found_at = curtime; Queue_Set(Q_READY); }
-	else if (!strcmp(a, "connecting")) Queue_Set(Q_CONNECTING);
-	else Queue_Set(Q_LOBBY);
-	return true;
-}
 
 // Ahead of the first visit: him read and his textures
 // loading, so the page arrives with him on it, not a stall.
 static void Play_Prefetch(void)
 {
-	int i;
 	UI_PreloadModel(QWL_HERO_MODEL);
 	UI_Preload("light-band");   // the light he arrives in
-	for (i = 0; i < (int)(sizeof(arts) / sizeof(arts[0])); i++) {   // the modes' art, and the paint behind it
-		UI_Preload(arts[i]->first);
-		UI_Preload(arts[i]->then);
-		UI_Preload(arts[i]->then_mask);
-		UI_Preload(arts[i]->then_mono);
-	}
-	UI_Preload("play/paint-rise");
-	for (i = 0; i < PL_PAINT_FRAMES; i++) UI_Preload(va("play/paint-white-%02d", i));
+	Match_PrefetchModeArt();   // the modes' art, and the paint behind it
+	QWL_API_SeasonMaps(&pm_maps);   // SEASON MAPS: its pools there when it opens
 }
 
-static void Play_Persist(qwl_persist_t *p)
+// The ground's colour: the picked mode's.
+static color_t Play_Ground(void)
 {
-	PERSIST(p, mode_sel);
-	PERSIST(p, unranked);
-	PERSIST(p, qstate);
-	PERSIST(p, qstamp);
-	PERSIST(p, found_at);
-	PERSIST(p, lobby_held);
-	PERSIST(p, mocking);
-	PERSIST(p, ingame_session);
-	PERSIST(p, ingame_at);
-	PERSIST(p, left_at);
-	PERSIST(p, left_before_start);
-	PERSIST(p, ingame_seen);
-	PERSIST(p, intro_done_for);
-	PERSIST(p, q_list);
-	PERSIST(p, q_n);
+	return Match_PickedColor();
 }
 
-const qwl_page_t page_play = { .draw = Draw_Play, .click = Play_Click, .key = Play_Key, .command = Play_Command, .prefetch = Play_Prefetch,
-                               .persist = Play_Persist };
+// The ground turning into his lit stage (after Overwatch's: smaller cells,
+// soft, fading into a haze) over his arrival's light itself: from its coming on
+// till it's down to its tail (PL_LIGHT_MAIN), most of it while it's brightest.
+static float Play_Stage(void)
+{
+	return EaseOutCubic(Clamp01((PageClock() - PL_LIGHT_AT) / PL_LIGHT_MAIN));
+}
+
+const qwl_page_t page_play = { .draw = Draw_Play, .click = Play_Click, .key = Play_Key, .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage,
+                               .overlay = Draw_SeasonMaps };

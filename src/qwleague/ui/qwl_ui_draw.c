@@ -221,11 +221,6 @@ void UI_HLine(float x, float y, float w, color_t c)
 	FillPx(SX(x), SY(y), SW(w), max(1.0f, qwl_ui.s), c);
 }
 
-void UI_VLine(float x, float y, float h, color_t c)
-{
-	FillPx(SX(x), SY(y), max(1.0f, qwl_ui.s), h * qwl_ui.s, c);
-}
-
 static mpic_t *PicFor(const char *name);
 
 void UI_Circle(float cx, float cy, float r, color_t c)
@@ -242,12 +237,6 @@ void UI_Circle(float cx, float cy, float r, color_t c)
 	}
 	if (ClipHides(SX(cx), SY(cy))) return;
 	Draw_AlphaCircleFillRGB(SX(cx), SY(cy), r * qwl_ui.s, c);
-}
-
-void UI_Ring(float cx, float cy, float r, float thick, color_t c)
-{
-	if (ClipHides(SX(cx), SY(cy)) || Culled(SX(cx - r - thick), SY(cy - r - thick), 2 * (r + thick) * qwl_ui.s, 2 * (r + thick) * qwl_ui.s)) return;
-	Draw_AlphaCircleOutlineRGB(SX(cx), SY(cy), r * qwl_ui.s, max(1.0f, thick * qwl_ui.s), c);
 }
 
 // Our own copies, mipmapped (qwl_picload.c; one in a pak: R_LoadUIPicImage),
@@ -434,10 +423,20 @@ void UI_PreloadModel(const char *path)
 }
 
 static float model_reflect;   // UI_ModelReflect: the next UI_Model's mirror in the floor
+#define MODEL_SAMPLE 2.0f     // a model drawn at this many times the screen's pixels (smooth edges)...
+static float model_sample = MODEL_SAMPLE;   // ...the next one's (UI_ModelSample)
 
 void UI_ModelReflect(float a)
 {
 	model_reflect = a;
+}
+
+// The next UI_Model at k times the screen's pixels, not MODEL_SAMPLE's: a
+// screen of several (they share one offscreen atlas a frame) at 1, each sharp
+// and all of them fitting.
+void UI_ModelSample(float k)
+{
+	model_sample = k;
 }
 
 // A model drawn live (qwl_model3d.h): standing with its foot at (fx, fy),
@@ -445,19 +444,22 @@ void UI_ModelReflect(float a)
 // stops at the screen's height and the camera narrows instead), turned yaw /
 // pitch degrees; lit 0..1 is its light in colour `light` (0: a silhouette in
 // `light`); pose how an animated model stands (NULL: at rest; a character's
-// idle: UI_CharacterIdle). Drawn at twice the screen's pixels, for smooth
-// edges. False when it can't be drawn, or isn't loaded yet (UI_PreloadModel).
+// idle: UI_CharacterIdle). Drawn at MODEL_SAMPLE times the screen's pixels
+// (UI_ModelSample: the next call's otherwise), for smooth edges. False when it
+// can't be drawn, or isn't loaded yet (UI_PreloadModel).
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha)
 {
-	float reflect = model_reflect;
+	float reflect = model_reflect, sample = model_sample;
 	float full = h * max(1, zoom), px, foot = 1, top, k;
 	qwl_model_view_t view;
 	qwl_rect_t r;
 	mpic_t pic;
 	byte rgba[4];
 
+	model_sample = MODEL_SAMPLE;   // one call's, both (even one culled)
+	model_reflect = 0;
 	h = min(full, qwl_ui.ch);
-	px = h * qwl_ui.s * 2;
+	px = h * qwl_ui.s * sample;
 	if (px < 4) return true;
 	r = Rect(fx - h / 2, fy - h, h, h);
 	if (RCulled(Rect(r.x - h, r.y - h, h * 3, h * 3))) return true;
@@ -469,7 +471,6 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 	view.lit = lit;
 	view.pose = pose;
 	view.mirror = false;
-	model_reflect = 0;   // one call's
 	if (reflect > 0 && lit > 0) {
 		// its mirror in a polished floor (the model mirrored through the floor,
 		// the same camera: QWL_Model3D_Draw's mirror), from the foot down, fading
@@ -619,6 +620,13 @@ static const qwl_anim_def_t *AnimDef(const char *name)
 	return NULL;
 }
 
+qbool UI_AnimFrame(qwl_rect_t r, const char *name, int frame, float alpha)
+{
+	const qwl_anim_def_t *d = AnimDef(name);
+	if (!d) return false;
+	AnimFrame(r, name, d, frame, alpha);
+	return true;
+}
 
 qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha)
 {

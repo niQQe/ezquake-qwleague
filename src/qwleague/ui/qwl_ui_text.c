@@ -261,37 +261,44 @@ void UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str)
 	UI_TextAt(x, y, t, buf);
 }
 
-// Word-wrapped text at (x, y), drawn when `draw` (else only measured).
-static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str, qbool draw)
+// One of a paragraph's lines, at (x, y) across max_w: left-aligned, or centred
+// in a row line_h tall.
+static void ParagraphLine(float x, float y, qwl_text_t t, float max_w, float line_h, qbool centred, const char *line)
 {
-	char line[512], word[128];
+	if (centred) UI_TextBox(Rect(x, y, max_w, line_h), t, HA_CENTER, VA_MIDDLE, line);
+	else UI_TextAt(x, y, t, line);
+}
+
+// Word-wrapped text from (x, y) across max_w, drawn when `draw` (else only
+// measured): each line left-aligned or centred; at most `lines` of them (0:
+// all), the last ending in "..." when the text goes on. Returns its height.
+static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str, qbool centred, int lines, qbool draw)
+{
+	char line[512], word[128], test[512];
 	float y0 = y;
+	int n = 0;
 	const char *p = str;
 	line[0] = '\0';
 	while (*p) {
-		int n = 0;
+		int wl = 0;
 		while (*p == ' ') p++;
-		while (*p && *p != ' ' && n < (int)sizeof(word) - 1) word[n++] = *p++;
-		word[n] = '\0';
-		if (!n) break;
-		if (line[0]) {
-			char test[512];
-			snprintf(test, sizeof(test), "%s %s", line, word);
-			if (UI_TextWidth(t, test) > max_w) {
-				if (draw) UI_TextAt(x, y, t, line);
-				y += line_h;
-				strlcpy(line, word, sizeof(line));
-			}
-			else {
-				strlcpy(line, test, sizeof(line));
-			}
+		while (*p && *p != ' ' && wl < (int)sizeof(word) - 1) word[wl++] = *p++;
+		word[wl] = '\0';
+		if (!wl) break;
+		if (!line[0]) { strlcpy(line, word, sizeof(line)); continue; }
+		snprintf(test, sizeof(test), "%s %s", line, word);
+		if (UI_TextWidth(t, test) <= max_w) { strlcpy(line, test, sizeof(line)); continue; }
+		if (lines && n == lines - 1) {   // the last there's room for, and more to come: cut
+			strlcat(line, "...", sizeof(line));
+			break;
 		}
-		else {
-			strlcpy(line, word, sizeof(line));
-		}
+		if (draw) ParagraphLine(x, y, t, max_w, line_h, centred, line);
+		y += line_h;
+		n++;
+		strlcpy(line, word, sizeof(line));
 	}
 	if (line[0]) {
-		if (draw) UI_TextAt(x, y, t, line);
+		if (draw) ParagraphLine(x, y, t, max_w, line_h, centred, line);
 		y += line_h;
 	}
 	return y - y0;
@@ -299,10 +306,15 @@ static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h
 
 float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str)
 {
-	return Paragraph(x, y, t, max_w, line_h, str, true);
+	return Paragraph(x, y, t, max_w, line_h, str, false, 0, true);
 }
 
 float UI_ParagraphHeight(qwl_text_t t, float max_w, float line_h, const char *str)
 {
-	return Paragraph(0, 0, t, max_w, line_h, str, false);
+	return Paragraph(0, 0, t, max_w, line_h, str, false, 0, false);
+}
+
+float UI_ParagraphCentred(float cx, float y, qwl_text_t t, float max_w, float line_h, int lines, const char *str)
+{
+	return Paragraph(cx - max_w / 2, y, t, max_w, line_h, str, true, lines, true);
 }

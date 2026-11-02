@@ -19,13 +19,6 @@ the shared machinery: qwl_api_internal.h.
 
 static volatile int oauth_cancel;
 
-void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
-{
-	json_t *v = json_object_get(obj, key);
-	if (json_is_string(v)) strlcpy(dst, json_string_value(v), n);
-	else dst[0] = '\0';
-}
-
 // The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 {

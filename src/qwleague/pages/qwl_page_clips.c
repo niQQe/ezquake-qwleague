@@ -33,7 +33,7 @@ static const char *ClipThumb(const char *map, qbool round)
 const char *ClipModeLabel(const char *id)
 {
 	int i;
-	for (i = 0; i < QWL_PROFILE_MODES; i++) if (!strcmp(qwl_profile_mode_ids[i], id)) return UI_Upper(qwl_mock_modes[i].label);
+	for (i = 0; i < QWL_PROFILE_MODES; i++) if (!strcmp(qwl_profile_mode_ids[i], id)) return UI_Upper(qwl_modes[i].label);
 	return UI_Upper(id);
 }
 
@@ -124,7 +124,7 @@ static void Draw_ReactPicker(void)
 	for (r = 0; r < QWL_REACTIONS; r++) {
 		qwl_rect_t cell = Rect(t.x + pad + r * s, t.y + pad, s, s);
 		float k = UI_HoverKQuick(HIT_RXPICK0 + r), d = s * (0.7f + 0.2f * k);
-		if (r == mine) UI_Card(RInset(cell, WP(2)), COL_ROW_ME);
+		if (r == mine) UI_Box(RInset(cell, WP(2)), COL_ROW_ME);
 		UI_Pic(RCentered(cell, d, d), va("react/%s", qwl_reaction_ids[r]), 1.0f);
 		UI_Region(HIT_RXPICK0 + r, cell);
 	}
@@ -149,7 +149,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 
 	// a flat card, its corners soft; the map's shot fills its top to the corners (rounded with them,
 	// square where it meets the text below)
-	UI_Card(r, hot ? COL_ROW_HOT : COL_ROW);
+	UI_Box(r, hot ? COL_ROW_HOT : COL_ROW);
 	{   // baked with its top corners rounded, anti-aliased (mapcard: a clip can't round a corner this small)
 		const char *pic = va("mapcard/%s", c->map[0] ? c->map : "_none");
 		UI_Pic(art, UI_PicExists(pic) ? pic : "mapcard/_none", 1.0f);
@@ -265,7 +265,7 @@ static void Clips_Filter(int sort, int mode)
 // A mode's label, as the sub-bar shows it: 0 all, else 1 + qwl_profile_mode_ids index.
 static const char *Clips_ModeLabel(int i)
 {
-	return i ? qwl_mock_modes[i - 1].label : "ALL MODES";
+	return i ? qwl_modes[i - 1].label : "ALL MODES";
 }
 
 static float ClipsIn(int i)
@@ -396,7 +396,7 @@ static void Draw_Clips(float dt)
 				PopAlpha(o2);
 			}
 			UI_TextBox(Rect(x0, y + WP(150), w, 0), t, HA_CENTER, VA_TOP,
-			           L->state == QWL_LADDER_FAILED ? "CLIPS UNAVAILABLE" : clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_mock_modes[clips_mode - 1].label)) : "NO CLIPS YET");
+			           L->state == QWL_LADDER_FAILED ? "CLIPS UNAVAILABLE" : clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET");
 			UI_TextBox(Rect(x0, y + WP(186), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
 			           L->state == QWL_LADDER_FAILED ? L->error : "Clips are cut from match demos. Open any finished match on the website and hit Make a clip.");
 			if (L->state != QWL_LADDER_FAILED) UI_Button(HIT_CLFIND, Rect(x0 + w / 2 - WP(110), y + WP(226), WP(220), WP(42)), BTN_PRIMARY, "FIND A MATCH TO CLIP", 0);

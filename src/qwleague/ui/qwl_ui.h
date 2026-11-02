@@ -37,9 +37,11 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ACCENT_HOT    QWL_RGB(QWL_HEX_ACCENT_HOT, 255)
 #define COL_ACCENT_DEEP   QWL_RGB(QWL_HEX_ACCENT_DEEP, 255)
 #define COL_WIN           QWL_RGB(QWL_HEX_WIN, 255)
+#define COL_WIN_DEEP      QWL_RGB(0x1f9e55, 255)  // the win green deep enough for white on it (a count's pill)
 #define COL_LOSS          QWL_RGB(QWL_HEX_LOSS, 255)
 #define COL_GOLD          QWL_RGB(QWL_HEX_WARN, 255)
 #define HEX_WHITE         0xffffff
+#define HEX_BLACK         0x000000
 #define COL_WHITE         QWL_RGB(HEX_WHITE, 255)
 #define COL_INK           QWL_RGB(0x1f1f1f, 255)  // text on white (Google button)
 #define COL_BLACK         QWL_RGB(0x000000, 255)
@@ -61,7 +63,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 // several alphas, colours for the rest.
 #define QWL_HEX_SHADE     0x040406   // the darkest: a modal's backdrop, a key cap's side
 #define QWL_HEX_BAND      0x0b0b0e   // the dark band behind a header or the footer
-#define QWL_HEX_NAVBAR    0x202028   // the top bar's band and the sub-bar (flat; topbar-* art matches it)
+#define QWL_HEX_NAVBAR    0x09090a   // the top bar's band and the sub-bar: near black (flat; topbar-* art matches it)
 #define QWL_HEX_HOLE      0x0a0a0c   // a well behind a portrait or a card
 #define QWL_HEX_SCRIM     0x06060a   // laid over art to set text on it
 #define QWL_HEX_KIT_NONE  0x8a8a8a   // QW colour 16 (no colour) as a side's light
@@ -84,12 +86,32 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
 #define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
 #define COL_BAND          QWL_RGB(QWL_HEX_BAND, 255)
-// rows and cards: flat plates (a list's rows, a card's ground)
-#define HEX_ROW           0x1d1f28
-#define COL_ROW           QWL_RGB(HEX_ROW, 255)
-#define COL_ROW_HOT       QWL_RGB(0x262833, 255)   // ...under the pointer
-#define COL_ROW_TOP       QWL_RGB(0x242631, 255)   // ...a step lighter: a heading band, a raised card
-#define COL_ROW_ME        QWL_RGB(0x321817, 255)   // ...yours
+// The box: every box's ground — a card, a panel, a list's rows, a tile — a
+// step over the page's near-black ground (qwl_ground.c), edged in a lighter
+// line so it reads crisp against it. The baked boxes
+// (tools/qwl_assets.py's BOX: rr-surface-grad, rr-surface-row*) match it.
+#define QWL_HEX_BOX       0x202127                 // over the near-black ground (~1.5x its brightest: the lit top, the light at the sides), its edge (QWL_HEX_BOX_RIM) crisp on it
+#define QWL_HEX_BOX_RIM   0x36373e                 // ...its 1px edge (UI_Box; the baked boxes too)
+#define QWL_HEX_BOX_HOT   0x2e2f36                 // ...under the pointer
+#define QWL_HEX_BOX_TOP   0x27282e                 // ...a step lighter: a heading band, a raised card
+#define COL_ROW           QWL_RGB(QWL_HEX_BOX, 255)
+#define COL_ROW_HOT       QWL_RGB(QWL_HEX_BOX_HOT, 255)
+#define COL_ROW_TOP       QWL_RGB(QWL_HEX_BOX_TOP, 255)
+#define COL_ROW_ME        QWL_RGB(0x2e1a17, 255)   // ...yours (warm: the accent's)
+#define COL_BOX_RIM       QWL_RGB(QWL_HEX_BOX_RIM, 255)
+#define COL_WELL          QWL_RGB(0x141519, 255)   // a well in a box, darker than it: a player's slip, a bar's groove
+#define COL_GROOVE        QWL_RGB(0x2a2b31, 255)   // a bar's groove on a well
+#define COL_QWLR_GOLD     QWL_RGB(0xf0a92c, 255)   // a 2.00+ rating's pill: its warm wash...
+#define COL_QWLR_GOLD_HI  QWL_RGB(0xffd65c, 255)   // ...and the bright gold over it
+// A match's two sides where no clan kit says otherwise (the web's matchmaking
+// red / blue; 0: no side): their light — text, dots, bars — and their swatch,
+// a scoreboard's frag box (qwl_menu_common.c's SideLight / SideSwatch).
+#define QWL_HEX_SIDE_NONE   0x8a8a8a
+#define QWL_HEX_SIDE1       0xff5a5a
+#define QWL_HEX_SIDE2       0x6f6fff
+#define QWL_HEX_SWATCH_NONE 0x45454f
+#define QWL_HEX_SWATCH1     0x600000
+#define QWL_HEX_SWATCH2     0x363692
 // art tints
 #define COL_SUBDUED       QWL_RGB(0x8c8c8c, 255)  // multiplied over art: its colour toned down, still opaque
 #define COL_IMPACT        QWL_RGB(0xe11d2a, 255)  // a hit landing: the red flash over a figure
@@ -176,7 +198,6 @@ qwl_rect_t RCentered(qwl_rect_t in, float w, float h);
 qwl_rect_t RCutLeft(qwl_rect_t *r, float w, float gap);   // take w off the left, leave the rest
 qwl_rect_t RCutRight(qwl_rect_t *r, float w, float gap);
 qwl_rect_t RCutTop(qwl_rect_t *r, float h, float gap);
-qwl_rect_t RCutBottom(qwl_rect_t *r, float h, float gap);
 qwl_rect_t RCol(qwl_rect_t r, int n, float gap, int i);   // i-th of n equal columns
 qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i);
 qwl_rect_t ROffset(qwl_rect_t r, float dx, float dy);
@@ -212,16 +233,15 @@ void UI_BlendNormal(void);
 
 void  UI_Fill(qwl_rect_t r, color_t c);
 void  UI_HLine(float x, float y, float w, color_t c);
-void  UI_VLine(float x, float y, float h, color_t c);
 void  UI_Circle(float cx, float cy, float r, color_t c);
 void  UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c);
-void  UI_Ring(float cx, float cy, float r, float thick, color_t c);
 void  UI_Pic(qwl_rect_t r, const char *name, float alpha);          // gfx/qwl/<name>.png
 qbool UI_PicExists(const char *name);
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha);   // a live .md3, foot at (fx, fy)
 void  UI_ModelReflect(float a);   // the next UI_Model is mirrored in a polished floor under its foot, at most a strong, fading down
+void  UI_ModelSample(float k);    // ...drawn at k times the screen's pixels (2 else: several on a screen at 1, so they all fit the frame's atlas)
 // A character following the pointer with its eyes (UI_CharacterLookAt eases it there).
 typedef struct { float yaw, pitch, weight; float mx, my; double moved; } qwl_gaze_t;
 void  UI_CharacterLookAt(qwl_gaze_t *look, float head_x, float head_y, float depth, float dt);   // the pointer, seen from the head at (head_x, head_y), depth canvas units away
@@ -242,10 +262,12 @@ void  UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha);
 void  UI_AvatarSquare(qwl_rect_t r, const char *avatar_id, float alpha);   // ...square, corners soft
 #define QWL_AVATAR_SQ_R 0.07f   // ...this much of its side round (qwl_assets.py's AVATAR_SQ_R)
 // Sprite sheets (tools/qwl_assets.py animations, listed in qwl_anims.h).
-// UI_Sprite draws one frame; UI_Anim plays the sheet on the clock, starting
-// at `t0` (pass 0 to loop forever from boot). Returns false if `name` is not
-// a known animation.
+// UI_Sprite draws one frame of a sheet; UI_AnimFrame one of an animation's
+// (its sheets, however many); UI_Anim plays it on the clock, starting at `t0`
+// (pass 0 to loop forever from boot). False if `name` is not a known
+// animation.
 void  UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, float alpha);
+qbool UI_AnimFrame(qwl_rect_t r, const char *name, int frame, float alpha);
 qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha);
 // Looping, with each frame cross-faded into the next: smooth motion from few
 // frames (slow turns and drifts). Returns false if `name` is unknown.
@@ -289,6 +311,7 @@ const char *UI_Upper(const char *str);
 // Word-wrapped text from (x, cap line y) within max_w; returns the height used.
 float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str);
 float UI_ParagraphHeight(qwl_text_t t, float max_w, float line_h, const char *str);   // what UI_Paragraph would take
+float UI_ParagraphCentred(float cx, float y, qwl_text_t t, float max_w, float line_h, int lines, const char *str);   // ...each line centred on cx, `lines` at most (the last cut with ...); its height
 
 // ---------------------------------------------------------------------------
 // widgets
@@ -334,7 +357,6 @@ void    UI_GrowEnd(void);                                    // ...till here
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);
-void    UI_DeltaPill(float cx, float y, int d, float px);
 void    UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ring, float glow);
 void    UI_PlayDisc(float cx, float cy, float r, float k, qbool busy);
 color_t UI_QwlrColor(float r);
@@ -352,8 +374,6 @@ void    UI_SetGammaComp(float gamma, float contrast);          // preload: in be
 // An indicator easing to the selection (x, w); snaps there the first time.
 typedef struct { float x, w; qbool live; } qwl_glide_t;
 void  UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed);
-// Tabs over a fading rule, the accent underline gliding to `sel`. Regions
-// id0 + i; bit i of `hidden` leaves tab i out (the rest close up, ids kept).
 // Nav cells (the top bar's, a page's sub-bar): hover wash, the open one filled and bordered.
 void  UI_NavCell(qwl_rect_t cell, int id, qbool on, float k);
 void  UI_Flash(int id);   // a press: its nav cell flashes white
@@ -364,9 +384,16 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
+float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // how wide UI_Chips would draw them
 
-// Back to where a detail view was opened from ("ALL TOURNAMENTS"): returns its width.
-void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card, its corners soft
+void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card in its own colour, its corners soft
+void    UI_Box(qwl_rect_t r, color_t c);                   // ...a box (c: COL_ROW and its kin), edged in COL_BOX_RIM
+float   UI_LiveBadge(float x, float y, float h);            // LIVE on the accent, its dot breathing, h tall; its width
+float   UI_MvpBadge(float x, float cy, float h);           // the player of the match's gold badge, h tall, from x, on cy; its width...
+float   UI_MvpBadgeW(float h);                             // ...its width, to make room for it
+void    UI_PlayerSlip(qwl_rect_t r, qbool mvp);            // a player's dark slip in a box; the player of the match's lit gold
+void    UI_Tooltip(const char *text);                      // what's under the pointer, named while it is (each frame): shown by it after a moment...
+void    UI_DrawTooltip(void);                              // ...over everything (the screen's, last)
 void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i, id + 1 + n (outside)
 // ...its box in a look of its own (the menu it opens is the same): the dark
 // one is UI_Dropdown's; the light one stands off a bright ground (LADDER's).
@@ -378,9 +405,10 @@ void    UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n
 // (focused) edged in the accent, its caret blinking. secret: shown as stars.
 struct CEditBox_s;
 void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret);
-float   UI_BackLink(int id, float x, float y, float h, const char *label);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);
+void    UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len);   // ...from its right edge
+void    UI_BarPart(qwl_rect_t bar, float radius, float f0, float f1, color_t c, float a);   // f0..f1 of a rounded bar: round only at its ends
 void    UI_Drop(qwl_rect_t r, float spread, float a);         // a soft shadow under a box
 void    UI_ProgressSweep(qwl_rect_t bar, float radius);   // indeterminate progress
 color_t UI_LivePulse(void);                              // a live dot's colour, breathing

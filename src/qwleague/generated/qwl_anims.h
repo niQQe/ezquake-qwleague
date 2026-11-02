@@ -8,9 +8,6 @@
 typedef struct { const char *name; int frames, cols; float fps; int per_page; } qwl_anim_def_t;
 
 static const qwl_anim_def_t qwl_anim_defs[] = {
-	{ "anim-cover-s1-39-hero", 96, 12, 12.048f, 0 },
-	{ "anim-cover-s1-59", 141, 15, 29.412f, 0 },
-	{ "anim-frame-blackhole", 120, 11, 30.303f, 0 },
 	{ "aura-rays-challenger", 72, 8, 9.000f, 0 },
 	{ "aura-rays-diamond", 72, 8, 9.000f, 0 },
 	{ "aura-rays-grandmaster", 72, 8, 9.000f, 0 },
@@ -19,6 +16,14 @@ static const qwl_anim_def_t qwl_anim_defs[] = {
 	{ "aura-sheen-diamond", 16, 8, 24.000f, 0 },
 	{ "aura-sheen-grandmaster", 16, 8, 24.000f, 0 },
 	{ "aura-sheen-master", 16, 8, 24.000f, 0 },
+	{ "edgelive-them-beams", 48, 8, 12.000f, 0 },
+	{ "edgelive-them-beams-r", 48, 8, 12.000f, 0 },
+	{ "edgelive-them-shine", 70, 10, 10.000f, 0 },
+	{ "edgelive-them-shine-r", 70, 10, 10.000f, 0 },
+	{ "edgelive-us-beams", 48, 8, 12.000f, 0 },
+	{ "edgelive-us-beams-r", 48, 8, 12.000f, 0 },
+	{ "edgelive-us-shine", 70, 10, 10.000f, 0 },
+	{ "edgelive-us-shine-r", 70, 10, 10.000f, 0 },
 	{ "hexlive-molten-aura", 48, 8, 12.000f, 0 },
 	{ "hexlive-molten-band", 60, 10, 10.000f, 0 },
 	{ "hexlive-molten-pillar", 48, 8, 12.000f, 0 },
@@ -27,6 +32,11 @@ static const qwl_anim_def_t qwl_anim_defs[] = {
 	{ "hexlive-overload-band", 60, 10, 10.000f, 0 },
 	{ "hexlive-overload-pillar", 48, 8, 12.000f, 0 },
 	{ "hexlive-overload-shine", 70, 10, 10.000f, 0 },
+	{ "vfx-explosion", 80, 10, 30.000f, 0 },
+	{ "vfx-lightning", 66, 10, 30.000f, 0 },
+	{ "vfx-rankup", 60, 8, 30.000f, 0 },
+	{ "vfx-rankup-unity", 60, 8, 30.000f, 0 },
+	{ "vfx-strike", 90, 10, 30.000f, 0 },
 	{ NULL, 0, 0, 0, 0 }
 };
 

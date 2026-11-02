@@ -21,7 +21,7 @@ Icons (icon-*.png) and the nav logo (logo-mark.png) come from SVG and are
 rendered by tools/qwl_icons.mjs through a headless browser; run that first if
 they change. Everything here is deterministic: same inputs, same pixels.
 """
-import argparse, math, os, random, time
+import argparse, json, math, os, random, time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
@@ -112,24 +112,17 @@ def radial(size, color, peak, power):
             p[x, y] = color + (int(peak * max(0.0, 1 - d) ** power),)
     return im
 
-def with_margin(plate, radius, shadow=(0, 0, 0, 150)):
-    """Put a plate on a canvas with the UI_Plate margin (1/12 of the total
-    height = 1/10 of the plate's) and a soft drop shadow in it."""
-    pw, ph = plate.size; m = ph // 10
-    W, H = pw + 2 * m, ph + 2 * m
-    out = Image.new('RGBA', (W, H))
-    sh = Image.new('RGBA', (W, H))
-    ImageDraw.Draw(sh).rounded_rectangle((m, m + m // 2, m + pw, m + ph + m // 2), radius, fill=shadow)
-    out = Image.alpha_composite(out, sh.filter(ImageFilter.GaussianBlur(m * 0.7)))
-    out.alpha_composite(plate, (m, m))
-    return out
 
 # ---------------------------------------------------------------- recipes
 
-def nine_fill(color, top=None, hi=0):
-    """96px rounded square for UI_NineSlice; optional vertical gradient and a
-    top highlight that fades out by mid-height."""
-    return _nine_fill(color, top, hi, 96 * SS, 32 * SS).resize((96, 96), Image.LANCZOS)
+def nine_fill(color, top=None, hi=0, rim=None):
+    """96px rounded square for UI_NineSlice; optional vertical gradient, a
+    top highlight that fades out by mid-height, and a 1px edge (`rim`)."""
+    im = _nine_fill(color, top, hi, 96 * SS, 32 * SS)
+    if rim:
+        line = Image.new('RGBA', im.size); ImageDraw.Draw(line).rounded_rectangle((0, 0, 96 * SS - 1, 96 * SS - 1), 32 * SS, outline=rim + (255,), width=SS)
+        im = Image.alpha_composite(im, line)
+    return im.resize((96, 96), Image.LANCZOS)
 
 def _nine_fill(color, top, hi, s, r):
     im = vgrad(s, s, [(0, top or color), (1, color)])
@@ -436,22 +429,6 @@ def mode_tile(src, size=(144, 74), r=12):
     art.putalpha(rounded_mask((W, H), px(r)))
     return art
 
-def round_avatar(src, d):
-    im = cover(Image.open(src).convert('RGBA'), (d, d))
-    im.putalpha(ellipse_mask((d, d)))
-    return im
-
-def square_avatar(src, d=192, r=44):
-    im = cover(Image.open(src).convert('RGBA'), (d, d)); im.putalpha(rounded_mask((d, d), r))
-    return im
-
-def vignette(size=(640, 360)):
-    W, H = size; im = Image.new('RGBA', size); p = im.load()
-    for y in range(H):
-        for x in range(W):
-            d = math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2))
-            p[x, y] = BG + (int(max(0.0, min(1.0, (d - 0.55) / 0.75)) ** 1.6 * 235),)
-    return im
 
 def line_fade(color=(0x3a, 0x3a, 0x45)):
     im = Image.new('RGBA', (1024, 4)); p = im.load()
@@ -476,11 +453,6 @@ def glow(size=(768, 384), alpha=0.55):
     im = Image.new('RGBA', size, ACCENT + (0,)); im.putalpha(a.filter(ImageFilter.GaussianBlur(40)))
     return im
 
-def flag_se():
-    im = Image.new('RGBA', (32, 20), (0, 106, 167, 255)); d = ImageDraw.Draw(im)
-    d.rectangle((10, 0, 15, 19), fill=(254, 204, 0, 255)); d.rectangle((0, 7, 31, 12), fill=(254, 204, 0, 255))
-    im.putalpha(rounded_mask((32, 20), 3))
-    return im
 
 # Ladder rows show a small flag per player: Nordic crosses and the common
 # tricolours/bicolours; anything else falls back to a country-code chip.
@@ -503,11 +475,54 @@ FLAGS = {
     'it': ('v', (0, 146, 70), (255, 255, 255), (206, 43, 55)),
     'be': ('v', (0, 0, 0), (253, 218, 36), (239, 51, 64)),
     'ie': ('v', (22, 155, 98), (255, 255, 255), (255, 136, 62)),
+    # the game servers' countries beyond Europe's (qwl_match_servers.c), drawn
+    # as each reads at a flag's size
+    'gb': ('gb',), 'us': ('us',), 'au': ('au',), 'br': ('br',), 'pt': ('pt',),
 }
+
+def _union(d, x0, y0, w, h, k=1):
+    """The Union Jack in (x0, y0, w, h): saltires, then the cross over them."""
+    blue, red, white = (1, 33, 105), (200, 16, 46), (255, 255, 255)
+    d.rectangle((x0, y0, x0 + w - 1, y0 + h - 1), fill=blue + (255,))
+    for a, b in (((x0, y0), (x0 + w, y0 + h)), ((x0, y0 + h), (x0 + w, y0))):
+        d.line((a, b), fill=white + (255,), width=round(4 * k)); d.line((a, b), fill=red + (255,), width=max(1, round(1.5 * k)))
+    d.rectangle((x0 + w / 2 - 3 * k, y0, x0 + w / 2 + 3 * k, y0 + h), fill=white + (255,)); d.rectangle((x0, y0 + h / 2 - 3 * k, x0 + w, y0 + h / 2 + 3 * k), fill=white + (255,))
+    d.rectangle((x0 + w / 2 - 1.6 * k, y0, x0 + w / 2 + 1.6 * k, y0 + h), fill=red + (255,)); d.rectangle((x0, y0 + h / 2 - 1.6 * k, x0 + w, y0 + h / 2 + 1.6 * k), fill=red + (255,))
+
+def _flag_drawn(kind, w, h):
+    """The flags that aren't stripes or a cross, at w x h."""
+    im = Image.new('RGBA', (w, h)); d = ImageDraw.Draw(im)
+    if kind == 'gb':
+        _union(d, 0, 0, w, h, w / 32)
+    elif kind == 'us':
+        for i in range(13):
+            d.rectangle((0, round(i * h / 13), w - 1, round((i + 1) * h / 13) - 1), fill=((178, 34, 52) if i % 2 == 0 else (255, 255, 255)) + (255,))
+        d.rectangle((0, 0, round(w * 0.4) - 1, round(h * 7 / 13) - 1), fill=(60, 59, 110, 255))
+        for r in range(3):
+            for c in range(4):
+                cx, cy = (c + 0.6) * w * 0.4 / 4.2, (r + 0.6) * h * 7 / 13 / 3.2
+                d.ellipse((cx - w * 0.012, cy - w * 0.012, cx + w * 0.012, cy + w * 0.012), fill=(255, 255, 255, 255))
+    elif kind == 'au':
+        d.rectangle((0, 0, w - 1, h - 1), fill=(1, 33, 105, 255))
+        _union(d, 0, 0, w // 2, h // 2, w / 64)
+        for cx, cy, r in ((0.25, 0.75, 0.07), (0.75, 0.25, 0.035), (0.68, 0.55, 0.035), (0.83, 0.47, 0.035), (0.75, 0.82, 0.04)):
+            d.ellipse(((cx - r) * w, cy * h - r * w, (cx + r) * w, cy * h + r * w), fill=(255, 255, 255, 255))
+    elif kind == 'br':
+        d.rectangle((0, 0, w - 1, h - 1), fill=(0, 155, 58, 255))
+        d.polygon([(w * 0.08, h / 2), (w / 2, h * 0.1), (w * 0.92, h / 2), (w / 2, h * 0.9)], fill=(254, 223, 0, 255))
+        d.ellipse((w / 2 - h * 0.22, h * 0.28, w / 2 + h * 0.22, h * 0.72), fill=(0, 39, 118, 255))
+    elif kind == 'pt':
+        d.rectangle((0, 0, round(w * 0.4) - 1, h - 1), fill=(4, 106, 56, 255)); d.rectangle((round(w * 0.4), 0, w - 1, h - 1), fill=(218, 41, 28, 255))
+        d.ellipse((w * 0.4 - h * 0.2, h * 0.3, w * 0.4 + h * 0.2, h * 0.7), fill=(255, 204, 0, 255))
+    return im
 
 def flag(spec):
     w, h = 32, 20
     kind, cols = spec[0], spec[1:]
+    if len(spec) == 1:   # one of _flag_drawn's (no colours: drawn at 4x, as the rest are rounded)
+        im = _flag_drawn(kind, w * 4, h * 4)
+        im.putalpha(ImageChops.multiply(im.getchannel('A'), rounded_mask((w * 4, h * 4), 10)))
+        return im.resize((w * 2, h * 2), Image.LANCZOS)
     im = Image.new('RGBA', (w, h), cols[0] + (255,)); d = ImageDraw.Draw(im)
     if kind == 'cross':
         d.rectangle((9, 0, 15, h - 1), fill=cols[1] + (255,)); d.rectangle((0, 7, w - 1, 12), fill=cols[1] + (255,))
@@ -582,13 +597,13 @@ def avatar_anon(n=256):
     im.putalpha(disc)
     return im.resize((n, n), Image.LANCZOS)
 
-# The lobby's map card frame (qwl_lobby.c), after Overwatch's, from the outside
+# The lobby's map card frame (qwl_match_lobby.c), after Overwatch's, from the outside
 # in (canvas units): bare room (LBF_LINE + LBF_GAP), the band in the card's
 # colour, a dark line hugging the shot, the shot (its corners LBF_R round).
 # Two layers: `band` white to tint, `dark` baked.
 LBF_LINE, LBF_GAP, LBF_BAND, LBF_DARK, LBF_R = 1.25, 2, 3.75, 2.5, 6.5
 LBF_IN = LBF_LINE + LBF_GAP + LBF_BAND + LBF_DARK      # the shot this far in (9.5)
-LBF_CELL = LBF_IN + LBF_R                              # a corner's cell (16: qwl_lobby.c's LB_FRAME_CELL)
+LBF_CELL = LBF_IN + LBF_R                              # a corner's cell (16: qwl_match_lobby.c's LB_FRAME_CELL)
 LBF_DARK_RGB = (14, 15, 21)
 
 def lobby_frame(layer):
@@ -716,12 +731,6 @@ def ui_cursor():
 # nothing pokes out past the frame. Clan hero: 1500 x 290 canvas units, 16 radius.
 HERO = (1500, 290)
 
-def _rounded(im, rad_frac):
-    w, h = im.size
-    m = Image.new('L', (w * 2, h * 2))
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), int(w * 2 * rad_frac), fill=255)
-    im.putalpha(ImageChops.multiply(im.getchannel('A'), m.resize((w, h), Image.LANCZOS)))
-    return im
 
 def _white(alpha):
     im = Image.new('RGBA', alpha.size, (255, 255, 255, 0)); im.putalpha(alpha); return im
@@ -783,81 +792,6 @@ def fuse_flare():
     v = np.clip(core + halo + 0.8 * rays, 0, 1)
     return _white(Image.fromarray((v * 255).astype(np.uint8), 'L'))
 
-def card_wash():
-    """A clan card's colour wash rising from the foot, card-shaped (12 of 420)."""
-    W, H = 840, 504; a = Image.new('L', (W, H)); p = a.load()
-    for y in range(H):
-        v = int(255 * max(0.0, (y / (H - 1) - 0.4) / 0.6) ** 1.5)
-        for x in range(W): p[x, y] = v
-    return _rounded(_white(a), 12 / 420)
-
-def _hero_px():
-    return int(HERO[0] * 1.5), int(HERO[1] * 1.5)
-
-def hero_glow():
-    """Light pooled behind the emblem (left) fading across the banner."""
-    W, H = _hero_px(); a = Image.new('L', (W, H)); p = a.load()
-    cx, cy = W * 0.10, H * 0.5
-    for y in range(H):
-        for x in range(W):
-            d = math.hypot((x - cx) / (H * 1.6), (y - cy) / (H * 0.9))
-            p[x, y] = int(255 * max(0.0, 1 - d) ** 1.8 * 0.9 + 255 * 0.12 * max(0.0, 1 - x / W) ** 2)
-    return _rounded(_white(a), 16 / HERO[0])
-
-def hero_shards():
-    """Big faceted shards raking in from the right — the Blizzard banner look."""
-    W, H = _hero_px(); k = 2; a = Image.new('L', (W * k, H * k)); d = ImageDraw.Draw(a)
-    rnd = random.Random(29)
-    for i in range(14):
-        x0 = W * k * (0.30 + 0.75 * rnd.random()); w0 = W * k * (0.05 + 0.12 * rnd.random())
-        slant = H * k * (0.35 + 0.6 * rnd.random())
-        tone = 70 + 110 * rnd.random() * (0.4 + 0.6 * x0 / (W * k))
-        # each facet lit from the top, its leading edge a bright line
-        facet = Image.new('L', (W * k, H * k)); fd = ImageDraw.Draw(facet)
-        fd.polygon([(x0, 0), (x0 + w0, 0), (x0 + w0 - slant, H * k), (x0 - slant, H * k)], fill=255)
-        ramp = Image.linear_gradient('L').resize((W * k, H * k)).point(lambda v, t=tone: int(t * (1 - 0.65 * v / 255)))
-        a = ImageChops.lighter(a, ImageChops.multiply(facet, ramp))
-        d = ImageDraw.Draw(a)
-        d.line([(x0, 0), (x0 - slant, H * k)], fill=int(min(255, tone * 1.6)), width=k)
-    a = a.filter(ImageFilter.GaussianBlur(k * 0.8)).resize((W, H), Image.LANCZOS)
-    fade = Image.new('L', (W, H)); fp = fade.load()
-    for x in range(W):
-        v = int(255 * min(1.0, max(0.0, (x / W - 0.18) / 0.35)))
-        for y in range(H): fp[x, y] = v
-    return _rounded(_white(ImageChops.multiply(a, fade)), 16 / HERO[0])
-
-def hero_streaks():
-    """A few thin bright lines along the shards' angle."""
-    W, H = _hero_px(); k = 2; a = Image.new('L', (W * k, H * k)); d = ImageDraw.Draw(a)
-    rnd = random.Random(7)
-    for i in range(9):
-        x0 = W * k * (0.35 + 0.7 * rnd.random()); slant = H * k * 0.75
-        d.line([(x0, 0), (x0 - slant, H * k)], fill=int(120 + 135 * rnd.random()), width=max(1, int(k * (1 + 2 * rnd.random()))))
-    a = a.filter(ImageFilter.GaussianBlur(k * 0.6)).resize((W, H), Image.LANCZOS)
-    v = Image.new('L', (W, H)); vp = v.load()
-    for y in range(H):
-        f = math.sin(math.pi * y / (H - 1)) ** 0.8
-        for x in range(W): vp[x, y] = int(255 * f * min(1.0, max(0.0, (x / W - 0.25) / 0.3)))
-    return _rounded(_white(ImageChops.multiply(a, v)), 16 / HERO[0])
-
-def hero_grid():
-    """A faint hex lattice, strongest behind the emblem, gone by mid-banner."""
-    W, H = _hero_px(); k = 2; a = Image.new('L', (W * k, H * k)); d = ImageDraw.Draw(a)
-    r = 22 * k; dx = r * math.sqrt(3); dy = r * 1.5
-    row = 0; y = 0
-    while y < H * k + r:
-        x = (dx / 2 if row % 2 else 0)
-        while x < W * k + r:
-            pts = [(x + r * math.cos(math.radians(60 * i + 30)), y + r * math.sin(math.radians(60 * i + 30))) for i in range(6)]
-            d.line(pts + [pts[0]], fill=255, width=k)
-            x += dx
-        y += dy; row += 1
-    a = a.resize((W, H), Image.LANCZOS)
-    f = Image.new('L', (W, H)); fp = f.load()
-    for yy in range(H):
-        for xx in range(W):
-            fp[xx, yy] = int(255 * 0.9 * max(0.0, 1 - math.hypot((xx - W * 0.1) / (W * 0.45), (yy - H * 0.5) / (H * 1.2))) ** 1.4)
-    return _rounded(_white(ImageChops.multiply(a, f)), 16 / HERO[0])
 
 def play_icon():
     im = Image.new('RGBA', (64, 64))
@@ -885,16 +819,6 @@ def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
     mask = rounded_mask((w, h), r) if all_corners else rounded_mask((w, h + r * 2), r).crop((0, 0, w, h))
     base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
     return base
-
-def nine_hole():
-    """The inverse of a rounded square: opaque only outside its corners. Drawn
-    as a nine-slice in what's around a picture, it rounds the picture's
-    corners to match the frame on it (a picture can't be clipped round)."""
-    k = SS
-    inner = Image.new('L', (96 * k, 96 * k))
-    ImageDraw.Draw(inner).rounded_rectangle((0, 0, 96 * k - 1, 96 * k - 1), 32 * k, fill=255)
-    a = ImageChops.invert(inner).resize((96, 96), Image.LANCZOS)
-    return Image.merge('RGBA', (*[Image.new('L', (96, 96), 255)] * 3, a))
 
 
 def map_shot(src, size=(1280, 720)):
@@ -982,15 +906,29 @@ def trophy_dais_rim():
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
-# The PLAY page's ground (the shell's Draw_PlayGround,
-# src/qwleague/screen/qwl_menu_shell.c): after Overwatch's play screen, a room
-# of its own — flat triangles, each one tinted a tone of its own at run time.
-def facet(w=384):
-    """One of PLAY's ground facets, white to tint: an equilateral triangle
-    filling its rect, apex up (flipped for the ones pointing down)."""
+# The ground's cells (src/qwleague/screen/qwl_ground.c): after Overwatch's
+# menu room, flat triangles, each one tinted a tone of its own at run time.
+def facet(w=1024):
+    """One of the ground's cells (qwl_ground.c) and PLAY's searching facets
+    (qwl_menu_shell.c), white to tint: an equilateral triangle filling its
+    rect, apex up (flipped for the ones pointing down). Large: a ground cell is
+    half a screen's height across, and stretched its edges would blur."""
     h = round(w * 0.866)
     m = poly_mask((w, h), [(w / 2, 0), (w, h), (0, h)])
     return Image.merge('RGBA', (*[Image.new('L', (w, h), 255)] * 3, m))
+
+# PLAY's lit stage (qwl_ground.c Draw_Stage): its small cells' edges soft, as
+# though seen through haze. The triangle a FACET_SOFT_PAD of its width in
+# from each side of the picture (the blur needs room), drawn that much larger.
+FACET_SOFT_PAD = 0.12
+
+def facet_soft(w=512):
+    """One of the stage's cells, white to tint: an equilateral triangle, apex
+    up (flipped for the ones pointing down), its edges blurred."""
+    h = round(w * 0.866); p = round(w * FACET_SOFT_PAD)
+    W, H = w + 2 * p, h + 2 * p
+    m = poly_mask((W, H), [(p + w / 2, p), (p + w, p + h), (p, p + h)]).filter(ImageFilter.GaussianBlur(w * 0.045))
+    return Image.merge('RGBA', (*[Image.new('L', (W, H), 255)] * 3, m))
 
 def diamond(outline=False, size=64):
     """A tier pip (MasteryCard): a rotated square, filled or as a 2px outline,
@@ -1050,26 +988,6 @@ def ring_arc(cell=192, frames=101, cols=11):
         sheet.alpha_composite(im.resize((cell, cell), Image.LANCZOS), ((i % cols) * cell, (i // cols) * cell))
     return sheet
 
-def tourn_hero(src, size, r=18, focus_y=0.5):
-    """A tournament stage: the abstract key art (tournament-bg) filling a
-    rounded panel, a little lifted, a vignette pulling the edges in."""
-    w, h = size
-    im = Image.open(src).convert('RGB')
-    s_ = max(w / im.width, h / im.height)
-    im = im.resize((round(im.width * s_), round(im.height * s_)), Image.LANCZOS)
-    x = (im.width - w) // 2; y = int((im.height - h) * focus_y)
-    im = im.crop((x, y, x + w, y + h)).convert('RGBA')
-    vig = radial((w // 4, h // 4), (0, 0, 0), 0, 1.0)
-    edge = Image.new('L', (w // 4, h // 4))
-    ep = edge.load()
-    for yy in range(h // 4):
-        for xx in range(w // 4):
-            d = math.hypot((xx - w / 8) / (w / 8), (yy - h / 8) / (h / 8))
-            ep[xx, yy] = int(255 * min(1.0, max(0.0, (d - 0.55) / 0.6)) ** 1.3 * 0.75)
-    dark = Image.new('RGBA', (w, h), BG + (255,)); dark.putalpha(edge.resize((w, h), Image.LANCZOS))
-    im.alpha_composite(dark)
-    im.putalpha(rounded_mask((w, h), r))
-    return im
 
 def mono_stage(src, size, fade_top=0.18, fade_bottom=0.42, r=0):
     """Key art as greyscale light (white where it glows), for UI_PicTint: each
@@ -1188,14 +1106,10 @@ def color_stage(src, size, dim=0.42, center_dim=0.55, fade_top=0.16, fade_bottom
     return im
 
 
-# A team's flank on the match report hero: its colour, strongest at the
-# outer edge and fading out toward the middle, under a honeycomb that thins
-# and breaks up as it goes. No edge: it dies away. White, for
-# tinting; drawn for the left side (the right is the mirror). FLANK_HEX is the
-# grid's hex radius in the picture's pixels, shared with the code that lights
-# single cells over it (qwl_page_match.c).
+# A team's flank on the match report's head: its colour, strongest at the
+# outer edge and fading out toward the middle. No edge: it dies away. White,
+# for tinting; drawn for the left side (the right is the mirror).
 FLANK_SIZE = (1024, 1024)
-FLANK_HEX = 30
 
 
 def flank_edge(y, w, h):
@@ -1260,20 +1174,6 @@ def banner_hex():
     a = honeycomb((w, h), px(30), 13, field, line=1.4 * SCALE)
     return Image.merge('RGBA', (*[Image.new('L', (w, h), 255)] * 3, a))
 
-def flank_hex(size=FLANK_SIZE, r=FLANK_HEX, seed=7):
-    """The honeycomb over the plate: thinning out and dropping away toward
-    the middle."""
-    w, h = size
-    def field(x, y):
-        e = flank_edge(y, w, h)
-        u = x / e if e > 0 else 2
-        drop = None if u < 0.55 else (u - 0.55) / 0.45 * 1.1
-        if u >= 1.0:
-            return (None, drop)
-        return ((1 - u) ** 0.8 * min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18)), drop)
-    a = honeycomb(size, r, seed, field)
-    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
-
 
 # The slanted ends of a tab (the schedule rows' tab rising from their foot):
 # the end of a plate cut on a slant, white for tinting. slant_cap is the
@@ -1287,18 +1187,6 @@ def slant_cap(size=SLANT_SIZE):
     im.putalpha(poly_mask(size, [(0, 0), (w, 0), (0, h)]))
     return im
 
-def hex_cell(size=(128, 128)):
-    """One lit honeycomb cell: a filled flat-top hex with a soft glow round it."""
-    w, h = size
-    k = 4
-    big = Image.new('L', (w * k, h * k))
-    r = w * 0.30
-    pts = [((w / 2 + r * math.cos(math.radians(60 * i))) * k, (h / 2 + r * math.sin(math.radians(60 * i))) * k) for i in range(6)]
-    ImageDraw.Draw(big).polygon(pts, fill=255)
-    core = big.resize(size, Image.LANCZOS)
-    glow = core.filter(ImageFilter.GaussianBlur(10)).point(lambda v: int(v * 0.8))
-    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, ImageChops.lighter(core.point(lambda v: int(v * 0.85)), glow)))
-
 
 # ---------------------------------------------------------------- top bar
 # Overwatch-style: a flat dark band, its two wings ending straight either side
@@ -1309,7 +1197,11 @@ TB_H, TB_HOME_W = 56, 68   # qwl_menu.h's TB_H, the shell's TB_HOME_W
 RADIUS_SOFT = 4   # qwl_ui.h's QWL_RADIUS_SOFT: a card's corner, everywhere
 TB_TAB_W, TB_TAB_OVER = 260, 13   # the PLAY tab (qwl_menu.h's TB_TAB_*): over the band and under it by this
 TB_TAB_H = TB_H + 2 * TB_TAB_OVER
-TB_BAND = [(0, (32, 32, 40)), (1, (32, 32, 40))]   # flat, no gradient (QWL_HEX_NAVBAR in qwl_ui.h)
+# The box: every box's ground (QWL_HEX_BOX in qwl_ui.h, and its steps: COL_ROW_TOP,
+# COL_ROW_HOT, and its edge QWL_HEX_BOX_RIM): a step over the near-black ground, edged.
+BOX, BOX_TOP, BOX_HOT, BOX_RIM = (32, 33, 39), (39, 40, 46), (46, 47, 54), (54, 55, 62)
+
+TB_BAND = [(0, (9, 9, 10)), (1, (9, 9, 10))]   # flat, no gradient: near black (QWL_HEX_NAVBAR in qwl_ui.h)
 
 def topbar_band():
     return vgrad(16, px(TB_H), TB_BAND)
@@ -1320,8 +1212,9 @@ def topbar_home(hot=False):
     W, H = px(TB_HOME_W), px(TB_H)
     return Image.new('RGBA', (W, H), (ACCENT_HOT if hot else ACCENT) + (255,))
 
-def topbar_play(hot=False):
-    """The PLAY tab:
+def topbar_play(hot=False, found=False):
+    """The PLAY tab (found: lit, in the win's green, while a match found is
+    on its way — the ready check, the lobby):
       - shape: square, its corners a card's (RADIUS_SOFT)
       - fill: lit from below (near-black accent at the top, hot accent at the
         bottom), and over it a honeycomb rising from the foot, fading and
@@ -1338,7 +1231,8 @@ def topbar_play(hot=False):
     in_mid = erode(outer, max(2, int(px(1.6))))
     rim_a = ImageChops.subtract(outer, in_mid)           # one even rim all round: no break, no heavier foot (they read as a bevel, the face sunk in)
 
-    stops = ([(0, (52, 8, 6)), (0.5, (196, 44, 18)), (0.88, (255, 104, 46)), (1, (255, 140, 70))] if not hot else
+    stops = ([(0, (6, 44, 22)), (0.5, (22, 168, 84)), (0.88, (70, 236, 136)), (1, (118, 248, 172))] if found else
+             [(0, (52, 8, 6)), (0.5, (196, 44, 18)), (0.88, (255, 104, 46)), (1, (255, 140, 70))] if not hot else
              [(0, (70, 12, 8)), (0.5, (220, 58, 24)), (0.88, (255, 126, 64)), (1, (255, 166, 96))])
     body = vgrad(W, H, stops)
     # the honeycomb rising from the foot: strongest along the bottom, fading
@@ -1350,17 +1244,17 @@ def topbar_play(hot=False):
         return (min(1.0, v) ** 1.4, None if v > 0.55 else (0.55 - v) / 0.55 * 1.1)
     rays = ImageChops.multiply(honeycomb((W, H), px(5.5), 11, rising, line=px(0.55)), Image.new('L', (W, H), 200))
     glow_b = vramp(W, H, lambda t: 255 * max(0.0, (t - 0.82) / 0.18) ** 2 * 0.55, (0, 0, 0)).getchannel('A')   # lit just inside the bottom rim
-    light = Image.new('RGBA', (W, H), (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))   # the streaks, the glow under them
+    light = Image.new('RGBA', (W, H), (196, 255, 220, 255) if found else (255, 214, 190, 255)); light.putalpha(ImageChops.lighter(rays, glow_b))   # the streaks, the glow under them
     body = Image.alpha_composite(body, light); body.putalpha(outer)   # under the whole shape, the rim over it: no seam where they meet
 
-    rim_c = (255, 200, 130) if not hot else (255, 226, 176)
+    rim_c = (176, 255, 206) if found else (255, 200, 130) if not hot else (255, 226, 176)
     rim = Image.new('RGBA', (W, H), rim_c + (255,)); rim.putalpha(rim_a)
     m = int(round(H * 0.1))                              # UI_Plate margin: 1/12 of the total height
     out = Image.new('RGBA', (W + 2 * m, H + 2 * m))
     # subtle radiance: the rim's light and the fill's colour bleeding outward
     halo = Image.new('RGBA', out.size); halo.alpha_composite(rim, (m, m))
     halo = halo.filter(ImageFilter.GaussianBlur(px(3.5)))
-    aura = Image.new('RGBA', out.size); fillc = Image.new('RGBA', (W, H), (255, 80, 30, 110)); fillc.putalpha(ImageChops.multiply(outer, Image.new('L', (W, H), 110)))
+    aura = Image.new('RGBA', out.size); fillc = Image.new('RGBA', (W, H), (40, 220, 110, 110) if found else (255, 80, 30, 110)); fillc.putalpha(ImageChops.multiply(outer, Image.new('L', (W, H), 110)))
     aura.alpha_composite(fillc, (m, m)); aura = aura.filter(ImageFilter.GaussianBlur(px(6)))
     out = Image.alpha_composite(out, aura)
     out = Image.alpha_composite(out, halo)
@@ -1379,12 +1273,6 @@ def topbar_play_aura():
     big = big.filter(ImageFilter.GaussianBlur(px(11)))
     big = big.point(lambda v: min(255, v * 2))
     im = Image.new('RGBA', big.size, (255, 92, 40, 255)); im.putalpha(big)
-    return im
-
-def topbar_shadow():
-    im = Image.new('RGBA', (16, 64)); p = im.load()
-    for y in range(64):
-        for x in range(16): p[x, y] = (0, 0, 0, int(150 * (1 - y / 63) ** 2))
     return im
 
 def whiten(path):
@@ -1436,32 +1324,22 @@ def avif_timing(path):
         total += c; dur += c * d
     return total, (ts * total / dur) if dur else 1.0
 
-def anim_sheet(src, cell, max_frames=192, max_fps=60.0, radius=0, cell_px=None):
-    """Decode every frame, keep at most max_fps / max_frames, cover-fit each
-    into `cell` (canvas units), grid them under ATLAS_MAX."""
-    frames, fps = avif_timing(src) if src.endswith('.avif') else (1, 1.0)
-    step = 1
-    while fps / step > max_fps or frames / step > max_frames:
-        step += 1
-    W, H = cell_px if cell_px else (px(cell[0]), px(cell[1]))
-    keep = list(range(0, frames, step))
-    cols = max(1, min(len(keep), ATLAS_MAX // W))
-    while (len(keep) + cols - 1) // cols * H > ATLAS_MAX:   # shrink cells if too tall
-        W, H = int(W * 0.9), int(H * 0.9); cols = max(1, min(len(keep), ATLAS_MAX // W))
-    rows = (len(keep) + cols - 1) // cols
-    sheet = Image.new('RGBA', (cols * W, rows * H))
-    im = Image.open(src)
-    mask = rounded_mask((W, H), int(radius * W / cell[0])) if radius else None
-    for i, f in enumerate(keep):
-        im.seek(f)
-        fr = cover(im.convert('RGBA'), (W, H))
-        if mask: fr.putalpha(ImageChops.multiply(fr.getchannel('A'), mask))
-        sheet.paste(fr, ((i % cols) * W, (i // cols) * H))
-    return sheet, {'frames': len(keep), 'cols': cols, 'fps': round(fps / step, 3)}
+VFX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'vfx')
+
+def vfx_names():
+    """The effects tools/qwl_vfx.py has rendered (tools/art/vfx/<name>.png + .json)."""
+    return sorted(f[:-5] for f in os.listdir(VFX_DIR) if f.endswith('.json')) if os.path.isdir(VFX_DIR) else []
+
+def vfx_sheet(name):
+    """A rendered effect's sheet as it is: light on black, played added (UI_BlendAdd)."""
+    with open(os.path.join(VFX_DIR, name + '.json')) as f:
+        meta = json.load(f)
+    return Image.open(os.path.join(VFX_DIR, name + '.png')).convert('RGBA'), {'frames': meta['frames'], 'cols': meta['cols'], 'fps': meta['fps']}
 
 def anim_pages(src, cell, fps_cap=12.0, pages=2, radius=0):
-    """Like anim_sheet, for animations too big for one texture (a profile
-    card's living cover): frames spread over up to `pages` sheets, saved as
+    """An animation as sprite sheets (a profile card's living cover): every
+    frame decoded, cover-fit into `cell` (canvas units), spread over up to
+    `pages` sheets of ATLAS_MAX, saved as
     <name>, <name>-p1, ... UI_Anim/UI_AnimBlend pick the page. Covers keep
     their native frame rate: halving it reads as choppy even blended."""
     frames, fps = avif_timing(src)
@@ -2112,14 +1990,90 @@ def _hexhero(name, part):
     inside = np.clip(g['hole'], 0, 1)
     return _rgba_from(fa[..., :3] * 255, fa[..., 3] * (1 - inside) * above)
 
-def land_card_collage(st):
-    W, H = px(220), px(124)
-    c = collage([f'{st}/avatars/avatar-{n}.webp' for n in (5, 9, 14, 19, 23, 28, 33, 39, 44, 50)], 5, px(40), px(4), px(6))
-    im = vgrad(W, H, [(0, (26, 24, 32)), (1, (12, 12, 16))])
-    im.alpha_composite(c, ((W - c.width) // 2, (H - c.height) // 2 - px(10)))
-    im = Image.alpha_composite(im, vramp(W, H, lambda t: 235 * max(0.0, (t - 0.35) / 0.65) ** 1.3, BG))
-    im.putalpha(rounded_mask((W, H), px(12)))
-    return im
+
+EDGELIVE = {'us': dict(c=0x4aa8ff, seed=11), 'them': dict(c=0xff5a4a, seed=23)}   # (qwl_match.h's MATCH_HEX_US / _THEM)
+EL_ALONG, EL_REACH = 288, 200
+
+def edgelive(side, kind):
+    """A side's light standing on its edge of the screen (the series' score),
+    the hex frames' column laid along it: beams standing on the edge, reaching
+    in, the side's colour at the edge paling to white as they reach — kind
+    'beams' (a 4 s loop): wide soft ones always lit, now and then one
+    swelling; broad ones lighting and dimming on uneven beats, reaching
+    further as they brighten; short hot ones; kind 'shine' (7 s, so the two
+    repeat together only every 28 s): thin white beams coming and going on
+    their own, soft washes welling up off the edge at uneven moments. As off
+    the left edge (the reach left to right); -r flipped."""
+    import numpy as np
+    rnd = random.Random(EDGELIVE[side]['seed'] + (0 if kind == 'beams' else 1))
+    U, V = np.meshgrid((np.arange(EL_ALONG) + 0.5) / EL_ALONG, (np.arange(EL_REACH) + 0.5) / EL_REACH, indexing='ij')   # U along the edge (rows), V off it (columns)
+    c = np.array(hexrgb(EDGELIVE[side]['c']), dtype=float)
+    def colour(light, hot):
+        up = np.clip(V / 0.7, 0, 1) ** 1.4
+        pale = c + (255 - c) * (0.35 + 0.5 * up)[..., None]
+        k = light + hot + 1e-6
+        rgb = (c * light[..., None] + pale * hot[..., None]) / k[..., None]
+        return _rgba_from(rgb, np.clip(k, 0, 1))
+    frames = []
+    if kind == 'beams':
+        n = 48
+        wide = [(rnd.uniform(0, 1), rnd.uniform(0.05, 0.09), rnd.uniform(0.6, 0.9), rnd.uniform(0, 1)) for _ in range(12)]
+        broad = [(rnd.uniform(0, 1), rnd.uniform(0.025, 0.05), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+                  rnd.uniform(0.45, 0.9), rnd.uniform(0.45, 0.95), rnd.uniform(1.2, 3.0)) for _ in range(34)]
+        short = [(rnd.uniform(0, 1), rnd.uniform(0.012, 0.025), rnd.choice((1, 2, 3)), rnd.uniform(0, 1),
+                  rnd.uniform(0.45, 0.7), rnd.uniform(0.2, 0.4), rnd.uniform(2.0, 3.5)) for _ in range(16)]
+        for f in range(n):
+            t = f / n
+            light = np.zeros_like(U); hot = np.zeros_like(U)
+            for x0, hw, reach, ph in wide:
+                sw = _blip((t - ph) % 1.0, 0.28, 0.3)
+                beam = _beam(U, V, x0, hw, reach * (1 + 0.12 * sw), 0.5)
+                light = light + beam * 0.35; hot = hot + beam * sw * 1.1
+            for x0, hw, k_, ph, b, reach0, sharp in broad:
+                on = _loop(t, k_, ph) ** sharp
+                light = light + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * (0.2 + 0.8 * on)
+            for x0, hw, k_, ph, b, reach0, sharp in short:
+                on = _loop(t, k_, ph) ** sharp
+                hot = hot + _beam(U, V, x0, hw, reach0 * (0.45 + 0.55 * on)) * b * on
+            frames.append(colour(np.clip(light, 0, 1.2) * 0.5, np.clip(hot, 0, 1.6) * 0.45))
+        fps = 12.0
+    else:
+        n = 70
+        thin = []
+        for _ in range(44):
+            r = rnd.random()
+            hw, b = (rnd.uniform(0.004, 0.009), rnd.uniform(0.6, 1.0)) if r < 0.35 else (rnd.uniform(0.014, 0.03), rnd.uniform(0.15, 0.35))
+            thin.append((rnd.uniform(0, 1), hw, rnd.choice((1, 1, 2)), rnd.uniform(0, 1), rnd.uniform(0.25, 0.55), b, rnd.uniform(0.35, 0.85)))
+        washes = []; t0 = rnd.uniform(0, 1)
+        for _ in range(8):
+            washes.append((rnd.uniform(0.05, 0.95), t0 % 1.0, rnd.uniform(0.1, 0.16), rnd.uniform(0.08, 0.14)))
+            t0 += rnd.uniform(0.09, 0.17)
+        for f in range(n):
+            t = f / n
+            shine = np.zeros_like(U); wash = np.zeros_like(U)
+            for x0, hw, k_, ph, dur, b, reach in thin:
+                on = _blip((t * k_ + ph) % 1.0, dur, 0.2)
+                if on <= 0: continue
+                core = _beam(U, V, x0, hw, reach * (0.7 + 0.3 * on), 0.4)
+                glow = np.exp(-((U - x0) / (hw * 3)) ** 2) * np.clip(1 - V / reach, 0, 1) ** 1.3 * 0.2
+                shine = shine + (core + glow) * b * on
+            for x0, ph, dur, wd in washes:
+                p_ = (t - ph) % 1.0
+                k = _blip(p_, dur)
+                if k <= 0: continue
+                wash = wash + 0.45 * k * np.exp(-((U - x0) / wd) ** 2 - (V / (0.25 + 0.15 * p_ / dur)) ** 2)
+            frames.append(colour(np.clip(wash, 0, 1), np.clip(shine, 0, 1) * 0.8))
+        fps = 10.0
+    return _sheet(frames, cols=8 if n == 48 else 10, fps=fps)
+
+def edgelive_r(side, kind):
+    sheet, meta = edgelive(side, kind)
+    w = EL_REACH; cols = meta['cols']
+    out = Image.new('RGBA', sheet.size)
+    for i in range(meta['frames']):   # each frame flipped in its own cell
+        box = ((i % cols) * w, (i // cols) * EL_ALONG, (i % cols + 1) * w, (i // cols + 1) * EL_ALONG)
+        out.paste(sheet.crop(box).transpose(Image.FLIP_LEFT_RIGHT), box[:2])
+    return out, meta
 
 def write_anim_header(metas, path):
     with open(path, 'w') as f:
@@ -2143,21 +2097,6 @@ def write_anim_header(metas, path):
 # and full-screen, so 1.5x is plenty and saves ~25 MB of texture each.
 LAND_BG = (1280, 720)
 
-def land_backdrop(src, focus=0.5):
-    """Cover-fit, darkened, with a left-to-right scrim so the copy on the left
-    reads, and a fade into the page ground at the bottom."""
-    W, H = int(LAND_BG[0] * 1.5), int(LAND_BG[1] * 1.5)
-    im = cover(Image.open(src).convert('RGBA'), (W, H)).filter(ImageFilter.GaussianBlur(1.2))
-    im = Image.blend(im, Image.new('RGBA', (W, H), BG + (255,)), 0.35)
-    scrim = Image.new('L', (W, 1))
-    for x in range(W):
-        t = x / (W - 1)
-        scrim.putpixel((x, 0), int(255 * (0.92 * max(0.0, 1 - t / 0.62) ** 1.3)))
-    dark = Image.new('RGBA', (W, H), BG + (255,)); dark.putalpha(scrim.resize((W, H)))
-    im = Image.alpha_composite(im, dark)
-    im = Image.alpha_composite(im, vramp(W, H, lambda t: 255 * max(0.0, (t - 0.55) / 0.45) ** 1.6, BG))
-    im = Image.alpha_composite(im, vramp(W, H, lambda t: 140 * max(0.0, 1 - t / 0.18) ** 2, BG))
-    return im
 
 HERO_ASPECT = 2.1   # the featured panel's width / height on a 16:9 screen (Draw_Home)
 
@@ -2202,29 +2141,6 @@ def land_card(src, size=(220, 124), r=12, focus_y=0.35, frame=None):
     im.putalpha(ImageChops.multiply(im.getchannel('A'), rounded_mask((W, H), px(r))))
     return im
 
-def collage(srcs, cols, cell, gap=6, r=10, bg=(14, 14, 18), outer_r=0):
-    """Grid of portraits (the avatar collection card / hero)."""
-    rows = (len(srcs) + cols - 1) // cols
-    W = cols * cell + (cols - 1) * gap; H = rows * cell + (rows - 1) * gap
-    out = Image.new('RGBA', (W, H), bg + (255,))
-    m = rounded_mask((cell, cell), r)
-    for i, sp in enumerate(srcs):
-        a = cover(Image.open(sp).convert('RGBA'), (cell, cell)); a.putalpha(m)
-        out.alpha_composite(a, ((i % cols) * (cell + gap), (i // cols) * (cell + gap)))
-    if outer_r:
-        out.putalpha(ImageChops.multiply(out.getchannel('A'), rounded_mask(out.size, outer_r)))
-    return out
-
-def framed_on_dark(src, size=(220, 124), r=12):
-    """A frame's still centred on a dark card (frames are transparent rings)."""
-    W, H = px(size[0]), px(size[1])
-    im = vgrad(W, H, [(0, (34, 30, 44)), (1, (12, 12, 16))])
-    im = Image.alpha_composite(im, radial((W, H), (160, 120, 255), 70, 1.6))
-    f = Image.open(src).convert('RGBA'); d = int(H * 1.05)
-    f = f.resize((d, d), Image.LANCZOS); im.alpha_composite(f, ((W - d) // 2, (H - d) // 2))
-    im.putalpha(rounded_mask((W, H), px(r)))
-    return im
-
 
 # ---------------------------------------------------------------- abstract hero backgrounds
 # One per carousel slide, made to fit its purpose instead of borrowing a page
@@ -2232,309 +2148,6 @@ def framed_on_dark(src, size=(220, 124), r=12):
 # `screen` so overlapping light adds up like light does. 2000 x 952 (2x the
 # featured panel); land_hero_from() then adds the scrim and rounds it.
 
-def _layer(): return Image.new('RGB', (2000, 952), (0, 0, 0))
-def _screen(a, b): return ImageChops.screen(a, b)
-def _glow(im, r): return im.filter(ImageFilter.GaussianBlur(r))
-def _ground(c=(11, 11, 15)):
-    return vgrad(2000, 952, [(0, tuple(min(255, v + 6) for v in c)), (1, c)]).convert('RGB')
-
-def _beziers(d, pts, width, fill):
-    """Thick smooth stroke through a quadratic curve (p0, ctrl, p1)."""
-    (x0, y0), (cx, cy), (x1, y1) = pts
-    prev = (x0, y0)
-    for i in range(1, 61):
-        t = i / 60
-        x = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1
-        y = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1
-        w = max(1, int(width * (0.35 + 0.65 * math.sin(t * math.pi))))
-        d.line([prev, (x, y)], fill=fill, width=w); prev = (x, y)
-
-def bg_premium():
-    """Blood moon: a molten disc high on the right, crimson brush sweeps."""
-    im = _ground((12, 8, 10))
-    moon = _layer(); d = ImageDraw.Draw(moon)
-    d.ellipse((1380, 70, 1780, 470), fill=(150, 28, 18))
-    moon = _screen(_glow(moon, 70), _glow(moon, 8))
-    sweeps = _layer(); d = ImageDraw.Draw(sweeps); rnd = random.Random(59)
-    for i in range(7):
-        y = 200 + i * 95 + rnd.randint(-30, 30)
-        _beziers(d, [(700 + rnd.randint(0, 200), y + 300), (1300, y - 120), (2050, y + rnd.randint(-80, 80))],
-                 rnd.randint(18, 46), (110 + rnd.randint(0, 60), 14, 10))
-    sweeps = _screen(_glow(sweeps, 22), _glow(sweeps, 3).point(lambda v: v // 2))
-    return _screen(_screen(im, moon), sweeps)
-
-def bg_living():
-    """Flowing light ribbons in amber and ember — something alive moving."""
-    im = _ground((12, 9, 8))
-    rib = _layer(); d = ImageDraw.Draw(rib)
-    for k, (amp, ph, col, w) in enumerate([(120, 0.0, (180, 70, 20), 10), (90, 1.3, (220, 110, 30), 5),
-                                           (150, 2.4, (140, 40, 18), 16), (70, 3.6, (255, 150, 60), 3)]):
-        prev = None
-        for x in range(700, 2010, 6):
-            y = 520 + amp * math.sin(x / 210 + ph) + 60 * math.sin(x / 90 + ph * 2) - (x - 700) * 0.18
-            if prev: d.line([prev, (x, y)], fill=col, width=w)
-            prev = (x, y)
-    rib = _screen(_glow(rib, 26), _glow(rib, 2))
-    motes = _layer(); d = ImageDraw.Draw(motes); rnd = random.Random(39)
-    for _ in range(140):
-        x, y, r = rnd.randint(800, 2000), rnd.randint(80, 900), rnd.choice((1, 1, 2, 3))
-        d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 160, 80))
-    return _screen(_screen(im, rib), _glow(motes, 1.2))
-
-def bg_frames():
-    """Electric: concentric rings and broken arcs around where the frame sits."""
-    im = _ground((8, 9, 14))
-    cx, cy = 1480, 476
-    rings = _layer(); d = ImageDraw.Draw(rings); rnd = random.Random(12)
-    for r in range(120, 900, 46):
-        a0 = rnd.randint(0, 360); span = rnd.randint(60, 250)
-        col = (40, 80, 200) if r % 92 else (90, 150, 255)
-        d.arc((cx - r, cy - r, cx + r, cy + r), a0, a0 + span, fill=col, width=3 if r < 400 else 2)
-    core = _layer(); ImageDraw.Draw(core).ellipse((cx - 260, cy - 260, cx + 260, cy + 260), fill=(30, 60, 170))
-    bolts = _layer(); d = ImageDraw.Draw(bolts)
-    for k in range(5):
-        ang = rnd.uniform(0, 2 * math.pi); x, y = cx + math.cos(ang) * 330, cy + math.sin(ang) * 330; pts = [(x, y)]
-        for _ in range(9):
-            ang += rnd.uniform(-0.6, 0.6); x += math.cos(ang) * 45; y += math.sin(ang) * 45; pts.append((x, y))
-        d.line(pts, fill=(150, 200, 255), width=2)
-    out = _screen(im, _glow(core, 140))
-    out = _screen(out, _screen(_glow(rings, 10), rings.point(lambda v: v * 3 // 4)))
-    return _screen(out, _screen(_glow(bolts, 6), bolts))
-
-def bg_avatars():
-    """Gold mosaic: a tilted grid of rounded tiles fading in from the right."""
-    im = _ground((12, 11, 9))
-    tiles = Image.new('RGBA', (3000, 2200)); d = ImageDraw.Draw(tiles); rnd = random.Random(114)
-    for gy in range(0, 2200, 120):
-        for gx in range(0, 3000, 120):
-            v = rnd.random()
-            if v < 0.55: continue
-            c = (int(120 + 100 * v), int(84 + 70 * v), 20, int(40 + 140 * (v - 0.55) / 0.45))
-            d.rounded_rectangle((gx + 8, gy + 8, gx + 112, gy + 112), 18, outline=c, width=3)
-            if v > 0.93: d.rounded_rectangle((gx + 8, gy + 8, gx + 112, gy + 112), 18, fill=c[:3] + (60,))
-    tiles = tiles.rotate(18, resample=Image.BICUBIC).crop((500, 600, 2500, 1552))
-    fade = Image.new('L', (2000, 1))
-    for x in range(2000): fade.putpixel((x, 0), int(255 * max(0.0, (x - 600) / 1400) ** 1.2))
-    a = ImageChops.multiply(tiles.getchannel('A'), fade.resize((2000, 952)))
-    tiles.putalpha(a)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1150, 150, 1850, 850), fill=(120, 80, 10))
-    out = _screen(im, _glow(glow, 160)).convert('RGBA')
-    out.alpha_composite(tiles)
-    out.alpha_composite(_glow(tiles, 8))
-    return out.convert('RGB')
-
-def bg_ladder():
-    """The climb: light columns rising left to right, like a chart going up,
-    under a red horizon line."""
-    im = _ground((11, 9, 12))
-    cols = _layer(); d = ImageDraw.Draw(cols); rnd = random.Random(1850)
-    n = 22
-    for i in range(n):
-        x = 820 + i * 56
-        h = 140 + (i / (n - 1)) ** 1.6 * 640 + rnd.randint(-30, 30)
-        top = 952 - h
-        hot = i >= n - 3
-        col = (220, 50, 30) if hot else (90 + i * 4, 22, 22)
-        d.rectangle((x, top, x + 30, 952), fill=tuple(c // 3 for c in col))
-        d.rectangle((x, top, x + 30, top + 4), fill=col)
-    beams = _glow(cols, 18)
-    line = _layer(); d = ImageDraw.Draw(line)
-    d.line([(700, 800), (2000, 120)], fill=(255, 70, 40), width=3)
-    out = _screen(_screen(im, beams), cols)
-    return _screen(out, _screen(_glow(line, 14), line))
-
-def bg_tournament():
-    """A bracket: rounds of matchups converging on a lit final, spotlights
-    falling from the top."""
-    im = _ground((10, 9, 12))
-    br = _layer(); d = ImageDraw.Draw(br)
-    rounds, x0, w, top, bot = 4, 1060, 215, 110, 850   # starts right of the copy
-    for r in range(rounds):
-        n = 2 ** (rounds - r)
-        ys = [top + (bot - top) * (i + 0.5) / n for i in range(n)]
-        x = x0 + r * w
-        col = (60 + r * 30, 30 + r * 8, 26)
-        for i in range(0, n, 2):
-            y1, y2 = ys[i], ys[i + 1]; ym = (y1 + y2) / 2
-            d.line([(x, y1), (x + w * 0.55, y1), (x + w * 0.55, y2), (x, y2)], fill=col, width=3)
-            d.line([(x + w * 0.55, ym), (x + w, ym)], fill=col, width=3)
-            for y in (y1, y2): d.rounded_rectangle((x - 70, y - 13, x - 4, y + 13), 6, outline=col, width=2)
-    fx, fy = x0 + rounds * w, (top + bot) / 2
-    final = _layer(); ImageDraw.Draw(final).ellipse((fx - 120, fy - 120, fx + 120, fy + 120), fill=(200, 120, 30))
-    spots = _layer(); d = ImageDraw.Draw(spots)
-    for sx, tilt in ((1150, 140), (1650, -120), (1900, -260)):
-        d.polygon([(sx - 30, 0), (sx + 30, 0), (sx + tilt + 220, 952), (sx + tilt - 220, 952)], fill=(40, 30, 28))
-    out = _screen(im, _glow(spots, 40))
-    out = _screen(out, _glow(final, 90))
-    return _screen(out, _screen(_glow(br, 8), br))
-
-
-def _tilted_field(cells, angle, fade_from=600):
-    """Shared by the category backgrounds: draw onto a big RGBA sheet via
-    `cells(draw, rnd)`, tilt it, crop to the panel, fade it in from the right."""
-    sheet = Image.new('RGBA', (3000, 2200)); d = ImageDraw.Draw(sheet)
-    cells(d, random.Random(angle * 7 + 3), sheet)
-    sheet = sheet.rotate(angle, resample=Image.BICUBIC).crop((500, 600, 2500, 1552))
-    fade = Image.new('L', (2000, 1))
-    for x in range(2000): fade.putpixel((x, 0), int(255 * max(0.0, (x - fade_from) / (2000 - fade_from)) ** 1.2))
-    sheet.putalpha(ImageChops.multiply(sheet.getchannel('A'), fade.resize((2000, 952))))
-    return sheet
-
-def bg_cover_wall():
-    """Premium covers: a tilted wall of portrait cover cards, crimson, a few lit
-    from inside like the featured ones on the shop shelf."""
-    im = _ground((12, 9, 11))
-    def cells(d, rnd, sheet):
-        cw, ch, gap = 150, 200, 26
-        for gy in range(0, 2200, ch + gap):
-            off = (gy // (ch + gap)) % 2 * (cw + gap) // 2
-            for gx in range(-cw, 3000, cw + gap):
-                v = rnd.random()
-                if v < 0.35: continue
-                x, y = gx + off, gy
-                c = (int(110 + 120 * v), int(16 + 20 * v), int(14 + 14 * v))
-                a = int(50 + 150 * (v - 0.35) / 0.65)
-                d.rounded_rectangle((x, y, x + cw, y + ch), 16, outline=c + (a,), width=3)
-                if v > 0.86:   # lit card: a crimson inner glow
-                    d.rounded_rectangle((x + 6, y + 6, x + cw - 6, y + ch - 6), 12, fill=c + (70,))
-    wall = _tilted_field(cells, -12)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1100, 50, 1900, 850), fill=(120, 18, 14))
-    out = _screen(im, _glow(glow, 170)).convert('RGBA')
-    out.alpha_composite(wall); out.alpha_composite(_glow(wall, 10))
-    return out.convert('RGB')
-
-def bg_cover_motion():
-    """Living covers: cover cards in motion — each trails fading copies of
-    itself like the frames of an animation, all drifting up to the right."""
-    im = _ground((12, 10, 9))
-    def cells(d, rnd, sheet):
-        cw, ch = 130, 174
-        for gy in range(80, 2200, 250):
-            for gx in range(rnd.randint(-100, 60), 3000, 260):
-                v = rnd.random()
-                if v < 0.45: continue
-                x, y = gx + rnd.randint(-20, 20), gy + rnd.randint(-20, 20)
-                base = (int(200 + 50 * v), int(100 + 60 * v), 30)
-                for k in range(4, -1, -1):          # trail: oldest first, faintest
-                    tx, ty = x - k * 34, y + k * 14
-                    a = int((40 + 160 * (v - 0.45) / 0.55) * (1 - k / 5) ** 1.5)
-                    d.rounded_rectangle((tx, ty, tx + cw, ty + ch), 14, outline=base + (a,), width=3 if k == 0 else 2)
-                if v > 0.85:
-                    d.polygon([(x + cw / 2 - 14, y + ch / 2 - 18), (x + cw / 2 - 14, y + ch / 2 + 18), (x + cw / 2 + 18, y + ch / 2)],
-                              fill=base + (150,))   # a play mark on the liveliest
-    wall = _tilted_field(cells, 14)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1150, 120, 1850, 820), fill=(140, 70, 16))
-    out = _screen(im, _glow(glow, 160)).convert('RGBA')
-    out.alpha_composite(wall); out.alpha_composite(_glow(wall, 9))
-    return out.convert('RGB')
-
-def bg_frame_case():
-    """Signature frames: a display case of avatar rings in different styles —
-    solid, dashed, double, notched, glowing — like the frames shelf."""
-    im = _ground((11, 9, 13))
-    def cells(d, rnd, sheet):
-        step, r = 170, 62
-        for gy in range(60, 2200, step):
-            for gx in range(60 + (gy // step) % 2 * step // 2, 3000, step):
-                v = rnd.random()
-                if v < 0.4: continue
-                cx, cy = gx, gy
-                warm = rnd.random() < 0.5
-                c = (int(200 + 50 * v), int(120 + 60 * v), 40) if warm else (int(150 + 60 * v), 90, int(200 + 50 * v))
-                a = int(50 + 170 * (v - 0.4) / 0.6)
-                box = (cx - r, cy - r, cx + r, cy + r)
-                style = rnd.randint(0, 4)
-                if style == 0:
-                    d.ellipse(box, outline=c + (a,), width=4)
-                elif style == 1:            # dashed
-                    for s in range(0, 360, 30): d.arc(box, s, s + 18, fill=c + (a,), width=4)
-                elif style == 2:            # double
-                    d.ellipse(box, outline=c + (a,), width=3)
-                    d.ellipse((cx - r + 9, cy - r + 9, cx + r - 9, cy + r - 9), outline=c + (a // 2,), width=2)
-                elif style == 3:            # notched
-                    for s in (0, 90, 180, 270): d.arc(box, s + 12, s + 78, fill=c + (a,), width=5)
-                else:                       # thick, lit
-                    d.ellipse(box, outline=c + (a,), width=8)
-                    d.ellipse((cx - r + 14, cy - r + 14, cx + r - 14, cy + r - 14), fill=c + (a // 5,))
-    wall = _tilted_field(cells, 10)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1150, 100, 1850, 800), fill=(120, 70, 30))
-    out = _screen(im, _glow(glow, 170)).convert('RGBA')
-    out.alpha_composite(wall); out.alpha_composite(_glow(wall, 8))
-    return out.convert('RGB')
-
-
-def bg_ladder_rows():
-    """Ladder: a tilted wall of leaderboard rows — a rank disc, a name bar and a
-    score stub — red, the top rows lit like a podium."""
-    im = _ground((12, 9, 11))
-    def cells(d, rnd, sheet):
-        rw, rh, gap = 520, 58, 22
-        for gy in range(40, 2200, rh + gap):
-            for gx in range(-200 + (gy // (rh + gap)) % 3 * 140, 3000, rw + 70):
-                v = rnd.random()
-                if v < 0.3: continue
-                lit = v > 0.88
-                c = (int(150 + 100 * v), int(26 + 30 * v), 20) if not lit else (255, 120, 50)
-                a = int(40 + 150 * (v - 0.3) / 0.7)
-                x, y = gx, gy
-                d.rounded_rectangle((x, y, x + rw, y + rh), 14, outline=c + (a,), width=3)
-                d.ellipse((x + 12, y + 11, x + 48, y + 47), outline=c + (a,), width=3)      # rank disc
-                d.rounded_rectangle((x + 66, y + 22, x + 66 + rnd.randint(140, 260), y + 36), 7, fill=c + (a // 2,))  # name
-                d.rounded_rectangle((x + rw - 96, y + 20, x + rw - 18, y + 38), 8, fill=c + (a // 2 + 20,))         # score
-                if lit: d.rounded_rectangle((x + 4, y + 4, x + rw - 4, y + rh - 4), 11, fill=c + (40,))
-    wall = _tilted_field(cells, -14)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1150, 60, 1850, 760), fill=(130, 20, 16))
-    out = _screen(im, _glow(glow, 170)).convert('RGBA')
-    out.alpha_composite(wall); out.alpha_composite(_glow(wall, 9))
-    return out.convert('RGB')
-
-def bg_bracket_field():
-    """Tournament: a tilted field of bracket matchups — two team slots joined
-    by a connector that runs on to the next round — gold, a few decided."""
-    im = _ground((12, 11, 9))
-    def cells(d, rnd, sheet):
-        sw, sh, vgap = 230, 44, 18
-        for gy in range(30, 2200, 2 * sh + vgap + 70):
-            for gx in range(-150 + (gy // 200) % 2 * 160, 3000, sw + 190):
-                v = rnd.random()
-                if v < 0.3: continue
-                won = v > 0.8
-                c = (int(200 + 55 * v), int(140 + 60 * v), 40)
-                a = int(40 + 160 * (v - 0.3) / 0.7)
-                x, y1, y2 = gx, gy, gy + sh + vgap
-                for k, y in enumerate((y1, y2)):
-                    d.rounded_rectangle((x, y, x + sw, y + sh), 10, outline=c + (a,), width=3)
-                    d.rounded_rectangle((x + 14, y + 16, x + 14 + rnd.randint(70, 140), y + 28), 6, fill=c + (a // 2,))
-                    if won and k == 0: d.rounded_rectangle((x + 4, y + 4, x + sw - 4, y + sh - 4), 8, fill=c + (45,))
-                mx = x + sw + 40; my = (y1 + y2 + sh) / 2
-                d.line([(x + sw, y1 + sh / 2), (mx, y1 + sh / 2), (mx, y2 + sh / 2), (x + sw, y2 + sh / 2)], fill=c + (a,), width=3)
-                d.line([(mx, my), (mx + 110, my)], fill=c + (a,), width=3)
-                d.ellipse((mx + 104, my - 6, mx + 116, my + 6), fill=c + (a,))
-    field = _tilted_field(cells, 12)
-    glow = _layer(); ImageDraw.Draw(glow).ellipse((1150, 100, 1850, 800), fill=(130, 90, 20))
-    out = _screen(im, _glow(glow, 170)).convert('RGBA')
-    out.alpha_composite(field); out.alpha_composite(_glow(field, 9))
-    return out.convert('RGB')
-
-
-def bg_slate():
-    """Page background, option 1: calm cool slate, faint large angular planes
-    for structure, and ONE warm light — under the PLAY tab. Panels are lifted
-    a tone above it (rr-surface-*), so contrast comes from the panels, and the
-    accent stays reserved for what matters."""
-    W, H = 2400, 1350
-    out = vgrad(W, H, [(0, (24, 26, 34)), (0.55, (19, 21, 28)), (1, (15, 16, 22))]).convert('RGB')
-    # large angular planes, barely lighter than the ground
-    pl = Image.new('RGB', (W, H)); d = ImageDraw.Draw(pl)
-    d.polygon([(0, 260), (900, 0), (1350, 0), (0, 820)], fill=(9, 10, 13))
-    d.polygon([(1500, H), (2400, 520), (2400, 900), (2050, H)], fill=(8, 9, 12))
-    d.polygon([(600, H), (1500, 380), (1640, 380), (820, H)], fill=(5, 6, 8))
-    out = ImageChops.add(out, pl.filter(ImageFilter.GaussianBlur(6)))
-    # the one warm light: a low, wide glow hanging under PLAY
-    glow = Image.new('RGB', (W, H)); ImageDraw.Draw(glow).ellipse((700, -420, 1700, 300), fill=(110, 38, 16))
-    out = ImageChops.screen(out, glow.filter(ImageFilter.GaussianBlur(170)))
-    out = Image.alpha_composite(out.convert('RGBA'), noise(W, H, 5, 41))
-    return out
 
 def land_hero_from(img):
     """Scrim + bottom vignette + rounding, as land_hero() does for photos."""
@@ -2611,17 +2224,13 @@ def manifest(st):
     """name -> zero-arg builder. st = the web app's static/ dir."""
     m = {
         # ground + light
-        'bg-page': bg_slate, 'vignette': vignette,
-        'bloom-accent': lambda: radial((512, 512), (255, 70, 36), 150, 2.3),
         'glow-accent': glow, 'glow-line': glow_line, 'line-fade': line_fade,
-        'ember': lambda: radial((32, 32), (255, 120, 60), 255, 2.0),
         # plates (UI_Plate): sizes in canvas units
         # nine-slices (resolution independent)
         'rr-surface': lambda: nine_fill((20, 20, 26)), 'rr-surface-hi': lambda: nine_fill((27, 27, 34)),
         'rr-surface-2': lambda: nine_fill((29, 29, 36)), 'rr-surface-3': lambda: nine_fill((48, 50, 63)),
-        'rr-surface-grad': lambda: nine_fill((29, 31, 40), (35, 37, 47)),
-        'rr-surface-2-grad': lambda: nine_fill((38, 40, 51), (44, 46, 58)),
-        'rr-panel': lambda: nine_fill((11, 11, 14)), 'drop-soft': drop_soft, 'icon-twitch': twitch_glyph,
+        'rr-surface-grad': lambda: nine_fill(BOX, BOX_TOP, rim=BOX_RIM),
+        'drop-soft': drop_soft, 'icon-twitch': twitch_glyph,
         'icon-shop-featured': lambda: shop_glyph('featured'), 'icon-shop-covers': lambda: shop_glyph('covers'),
         'icon-shop-frames': lambda: shop_glyph('frames'), 'icon-shop-avatars': lambda: shop_glyph('avatars'),
         'icon-shop-legacy': lambda: shop_glyph('legacy'),
@@ -2630,16 +2239,14 @@ def manifest(st):
         'icon-qwlr': lambda: keyed_icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'qwlr-icon.png')),   # QWLR's emblem, full colour
         'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
-        'rr-accent-dim': lambda: nine_fill((44, 18, 16)), 'rr-accent-deep': lambda: nine_fill((163, 39, 26)),
+        'rr-accent-dim': lambda: nine_fill((44, 18, 16)),
         'rr-white': lambda: nine_fill((255, 255, 255)), 'rr-discord': lambda: nine_fill((88, 101, 242)),
         'rim-accent': lambda: nine_rim(ACCENT), 'rim-strong': lambda: nine_rim((58, 58, 69)),
-        'rim-win': lambda: nine_rim((52, 217, 119)), 'rim-border': lambda: nine_rim((42, 42, 51)),
+        'rim-border': lambda: nine_rim((42, 42, 51)),
         'rim-dim': lambda: nine_rim((60, 60, 72)),
         'rim-accent-light': lambda: nine_rim((255, 150, 120)),
         'rr-button-dark': lambda: nine_fill((44, 46, 58)), 'rr-button-dark-hot': lambda: nine_fill((56, 58, 72)),
         # art from the web app
-        'avatar': lambda: square_avatar(f'{st}/avatars/avatar-default-1.webp'),
-        'avatar-round': lambda: round_avatar(f'{st}/avatars/avatar-default-1.webp', px(64)),
         'logo-symbol': lambda: copy(f'{st}/logo-symbol.webp'),
         'coin': lambda: copy(f'{st}/misc/coin.webp'),
         'icon-play': play_icon,
@@ -2647,37 +2254,23 @@ def manifest(st):
         'topbar-band': topbar_band,
         'topbar-home': ss(topbar_home), 'topbar-home-hot': ss(lambda: topbar_home(True)),
         'topbar-play': ss(topbar_play), 'topbar-play-hot': ss(lambda: topbar_play(True)),
-        'topbar-shadow': topbar_shadow, 'topbar-play-aura': topbar_play_aura, 'spin-blades': spin_blades, 'spin-tri': spin_tri, 'ring-soft': ring_soft,
+        'topbar-play-found': ss(lambda: topbar_play(True, True)),
+        'topbar-play-aura': topbar_play_aura, 'spin-blades': spin_blades, 'spin-tri': spin_tri, 'ring-soft': ring_soft,
         # aura (Diamond and up) + demo animations from the web's AVIFs
         'glint': glint,
         # particle art (src/qwleague/ui/qwl_fx.c)
         'fx-tri': fx_tri,
+        # rendered effects (tools/qwl_vfx.py, the VFX Lab)
+        **{f'vfx-{n}': (lambda n=n: vfx_sheet(n)) for n in vfx_names()},
         # hex frames (src/qwleague/screen/qwl_frames.c)
         **{f'hexframe-{st_}{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('', hexframe_body), ('-column', hexframe_column))},
         **{f'hexhero-{n_}-{part}': (lambda n_=n_, part=part: _hexhero(n_, part)) for n_ in HEROES for part in ('inner', 'over')},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
-        # landing page
-        'land-logo': lambda: copy(f'{st}/logo.webp'),
-        # carousel backgrounds: abstract, one per slide's purpose
-        'land-hero-0': lambda: land_hero_from(bg_cover_wall()),
-        'land-hero-1': lambda: land_hero_from(bg_cover_motion()),
-        'land-hero-2': lambda: land_hero_from(bg_frame_case()),
-        'land-hero-3': lambda: land_hero_from(bg_avatars()),
-        'land-hero-4': lambda: land_hero_from(bg_ladder_rows()),
-        'land-hero-5': lambda: land_hero_from(bg_bracket_field()),
+        # HOME: its ground (tools/art), a tournament's tile
         'land-feature-tournament': lambda: land_card(f'{st}/tournament-banner.webp', (360, 150), r=12, focus_y=0.0),
-        'land-card-0': lambda: land_card(f'{st}/covers/s1-59-poster.webp', focus_y=0.12),
-        'land-card-1': lambda: land_card(f'{st}/covers/s1-39.avif', focus_y=0.2, frame=48),
-        'land-card-2': lambda: framed_on_dark(f'{st}/frames/blackhole-poster.webp'),
-        'land-card-3': lambda: land_card_collage(st),
-        # outer radius matches the rim UI draws around it (14 units of 316)
-        'land-feature-avatars': lambda: collage([f'{st}/avatars/avatar-{n}.webp' for n in (3, 8, 12, 17, 21, 26, 30, 34, 41, 47, 52, 58)], 4, px(70), px(6), px(10),
-                                                outer_r=int((4 * px(70) + 3 * px(6)) / 316 * 14)),
-        'anim-cover-s1-59': lambda: anim_sheet(f'{st}/covers/s1-59.avif', (230, 311), radius=14),
-        'anim-cover-s1-39-hero': lambda: anim_sheet(f'{st}/covers/s1-39.avif', (230, 311), radius=14),
-        'anim-frame-blackhole': lambda: anim_sheet(f'{st}/frames/blackhole.avif', (300, 300)),
+        'home-bg': lambda: copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
         # full source rate and the card's real size: the web plays these as-is
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6
         # living profile-card covers (UI_ProfileCard), 270 wide, corners as the stills
@@ -2701,8 +2294,8 @@ def manifest(st):
     # ladder: last-5 pips, win/loss tinted
     m['rr-win-dim'] = lambda: nine_fill((19, 52, 36)); m['rim-win-soft'] = lambda: nine_rim((40, 160, 92))
     m['rr-loss-dim'] = lambda: nine_fill((60, 18, 26)); m['rim-loss-soft'] = lambda: nine_rim((190, 40, 62))
-    m['rr-surface-row'] = lambda: nine_fill((29, 31, 40))       # rows: flat, no gradient
-    m['rr-surface-row-hot'] = lambda: nine_fill((38, 40, 51))
+    m['rr-surface-row'] = lambda: nine_fill(BOX, rim=BOX_RIM)                # rows: flat, no gradient
+    m['rr-surface-row-hot'] = lambda: nine_fill(BOX_HOT, rim=BOX_RIM)
 
     m['shade-top'] = shade_top
     m['shade-bottom'] = shade_bottom
@@ -2710,11 +2303,6 @@ def manifest(st):
     # white art for UI_*Tint (clan colours): a rim, and a wash rising from the bottom
     m['rim-white'] = lambda: nine_rim((255, 255, 255))
     m['rim-white-thick'] = lambda: nine_rim((255, 255, 255), 12)   # a hovered mode tile's edge, tinted its colour
-    m['card-wash'] = card_wash
-    m['hero-glow'] = hero_glow
-    m['hero-shards'] = hero_shards
-    m['hero-streaks'] = hero_streaks
-    m['hero-grid'] = hero_grid
     # every living / premium cover streamed at full size and native rate
     for f in sorted(os.listdir(f'{st}/covers')):
         if f.endswith('.avif') and not f.endswith('-grid.avif'):
@@ -2772,19 +2360,17 @@ def manifest(st):
         if f.endswith('.webp'):
             m[f'mapcard/{f[:-5]}'] = (lambda f=f: map_card(f'{maps_dir}/{f}'))
     m['mapcard/_none'] = lambda: map_card(None)
-    m['rr-hole'] = nine_hole
     m['ring-arc'] = ring_arc
     m['flank-plate'] = flank_plate
     m['flank-plate-r'] = lambda: flank_plate().transpose(Image.FLIP_LEFT_RIGHT)
-    m['flank-hex'] = flank_hex
-    m['flank-hex-r'] = lambda: flank_hex().transpose(Image.FLIP_LEFT_RIGHT)
-    m['hex-cell'] = hex_cell
     m['banner-hex'] = banner_hex
     m['slant-cap'] = slant_cap                                                # (the top-left triangle; a point's lower half)
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))
     m['facet-up'] = facet
+    m['facet-soft-up'] = facet_soft
+    m['facet-soft-down'] = lambda: facet_soft().transpose(Image.FLIP_TOP_BOTTOM)
     m['light-band'] = light_band
     # PLAY's mode tiles (qwl_page_play.c's pl_art_t): each mode's two poses, cut
     # out of tools/art/<name>.png; the second also as a silhouette (its flash)
@@ -2806,8 +2392,6 @@ def manifest(st):
     for f in range(PAINT_FRAMES):
         m[f'play/paint-white-{f:02d}'] = lambda f=f: paint_stroke(f, (1.0, -0.35), (0.6, 1.35), 0.75, 23, dry=0.9, taper=0.15)   # ...then a broad white strip painted down its right
     m['facet-down'] = lambda: facet().transpose(Image.FLIP_TOP_BOTTOM)
-    m['tourn/hero'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 620))
-    m['tourn/head'] = lambda: tourn_hero(f'{st}/tournament-bg.webp', (1600, 480), focus_y=0.7)
     m['tourn/stage-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (1920, 760))
     art = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art')
     m['tourn/stage-color'] = lambda: color_stage(f'{art}/tournament-stage.png', (1920, 860))
@@ -2840,11 +2424,19 @@ def manifest(st):
     m['edge-glare-r'] = lambda: edge_glare().transpose(Image.FLIP_LEFT_RIGHT)
     m['edge-beam'] = edge_beam   # ...and the beams reaching in off them
     m['edge-beam-r'] = lambda: edge_beam().transpose(Image.FLIP_LEFT_RIGHT)
+    m['beam-up'] = lambda: edge_beam().transpose(Image.ROTATE_90)     # ...stood up: a map drawn landing, its column's beams shooting up off it...
+    m['beam-down'] = lambda: edge_beam().transpose(Image.ROTATE_270)  # ...and down
+    for sd_ in EDGELIVE:   # the series' score: each side's light standing on its edge of the screen (the right's flipped)
+        for kd_ in ('beams', 'shine'):
+            m[f'edgelive-{sd_}-{kd_}'] = (lambda sd_=sd_, kd_=kd_: edgelive(sd_, kd_))
+            m[f'edgelive-{sd_}-{kd_}-r'] = (lambda sd_=sd_, kd_=kd_: edgelive_r(sd_, kd_))
     m['vs-mark'] = vs_mark   # the way into a game: VS
     m['vs-mark-white'] = lambda: _white(vs_mark().getchannel('A'))   # ...white-hot, as the blast gives birth to it
     m['fuse-flare'] = fuse_flare   # the lobby's countdown: its bars' burning ends
     # a smooth vertical ramp, transparent at the top to solid at the foot (white, tinted)
     m['ramp'] = lambda: vramp(8, 512, lambda t: 255 * t * t * (3 - 2 * t), (255, 255, 255))
+    m['ramp-x'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2.2, (255, 255, 255)).transpose(Image.ROTATE_90)   # nothing at its left, white at its right, rising late...
+    m['ramp-x-r'] = lambda: m['ramp-x']().transpose(Image.FLIP_LEFT_RIGHT)                                      # ...and the other way
     # left to right: full at the left edge easing out (a result's colour across a row)
     m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
@@ -2914,6 +2506,14 @@ def main():
         im.save(os.path.join(out, '_tmp.png')); whiten(os.path.join(out, '_tmp.png')).save(os.path.join(out, 'logo-mark-white.png'))
         os.remove(os.path.join(out, '_tmp.png'))
         done += 2
+    raw = os.path.join(out, '_logo-splash-raw.png')   # ...and the splash's, large, trimmed and centred
+    if os.path.exists(raw) and (not only or 'logo-splash' in only):   # in a square (qwl_splash.c draws it so: no size to keep in step)
+        im = Image.open(raw).convert('RGBA')
+        im = im.crop(im.getbbox())
+        sq = Image.new('RGBA', (max(im.size),) * 2, (0, 0, 0, 0))
+        sq.paste(im, ((sq.width - im.width) // 2, (sq.height - im.height) // 2))
+        sq.save(os.path.join(out, 'logo-splash.png'))
+        done += 1
     # the dev client (qwl_hot.c) re-reads gfx/qwl when this changes
     with open(os.path.join(out, 'baked.stamp'), 'w') as f: f.write('%f\n' % time.time())
     print('baked %d assets into %s at %gx' % (done, out, SCALE))

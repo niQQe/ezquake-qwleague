@@ -12,7 +12,9 @@ enum {
 	HIT_SADV, HIT_SRESET
 };
 
-#define SET_TABS     7
+#define SET_TABS     7                  // ezQuake's option pages...
+#define SET_DEV      SET_TABS           // ...then DEV, the VFX Lab
+#define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
@@ -87,15 +89,19 @@ static float SetRowHeight(setting *s)
 static void Settings_Tab(int t)
 {
 	settings_page *p;
-	t = (t + SET_TABS) % SET_TABS;
+	t = (t + SET_TAB_COUNT) % SET_TAB_COUNT;
 	if (t == set_tab) return;
 	set_tab = t;
 	set_group = 0;
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
+	UI_Sound(QWL_SND_TICK);
+	if (t == SET_DEV) {
+		VfxLab_Enter();
+		return;
+	}
 	p = SetPage(t, NULL);
 	SetFocusFirst(p);
-	UI_Sound(QWL_SND_TICK);
 }
 
 static void Settings_Group(int g)
@@ -172,6 +178,8 @@ static qbool QSet_Key(int key, wchar unichar)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s = (set_sel >= 0 && set_sel < p->count) ? &p->settings[set_sel] : NULL;
+
+	if (set_tab == SET_DEV) return VfxLab_Key(key);
 
 	if (set_binding >= 0) {
 		if (key != K_ESCAPE && set_binding < p->count) Settings_BindTo(&p->settings[set_binding], key);
@@ -311,7 +319,7 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 				w = max(44.0f, UI_TextWidth(t, name) + 22);
 				x -= w;
 				UI_NineSlice(Rect(x, ctl.y, w, ctl.h), 6, "rr-surface-3", 1.0f);
-				UI_Fill(Rect(x + 4, ctl.y + ctl.h - 3, w - 8, 2), QWL_RGB(0x000000, 90));   // keycap lip
+				UI_Fill(Rect(x + 4, ctl.y + ctl.h - 3, w - 8, 2), QWL_RGB(HEX_BLACK, 90));   // keycap lip
 				UI_TextBox(Rect(x, ctl.y, w, ctl.h - 2), t, HA_CENTER, VA_MIDDLE, name);
 				x -= 6;
 			}
@@ -393,13 +401,20 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 
 static void Draw_Settings(float dt)
 {
-	float m = max(48.0f, CW * 0.05f), e, old;
-	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22));
-	qwl_rect_t help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24), list = page;
-	qwl_rect_t head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
-	settings_page *p = SetPage(set_tab, NULL);
+	float m = PageMargin(), e, old;
+	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head;
+	settings_page *p;
 	setting *focus = NULL;
 	int i, slot = 0;
+
+	if (set_tab == SET_DEV) {   // the VFX Lab: all of the page its own
+		VfxLab_Draw(page, dt);
+		return;
+	}
+	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);
+	list = page;
+	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
+	p = SetPage(set_tab, NULL);
 
 	{   // the group picked may be gone (ADVANCED off hides some): back to the first
 		int groups = 0;
@@ -487,6 +502,7 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
+	if (set_tab == SET_DEV) return VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
 		int idx = set_row_idx[id - HIT_SROW0];
 		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
@@ -532,6 +548,7 @@ static void Settings_Persist(qwl_persist_t *p)
 	PERSIST(p, set_return);
 	PERSIST(p, set_sel);
 	PERSIST(p, set_scroll);
+	VfxLab_Persist(p);
 }
 
 // Its categories, in the top bar: settings is a place stepped into, like a
@@ -539,6 +556,7 @@ static void Settings_Persist(qwl_persist_t *p)
 static const char *Settings_TabLabel(int i)
 {
 	const char *name;
+	if (i == SET_DEV) return "DEV";
 	SetPage(i, &name);
 	return name;
 }
@@ -548,13 +566,14 @@ static int Settings_TabNow(void)
 	return set_tab;
 }
 
-static const qwl_navtabs_t settings_topnav = { Settings_TabLabel, SET_TABS, Settings_TabNow, Settings_Tab };
+static const qwl_navtabs_t settings_topnav = { Settings_TabLabel, SET_TAB_COUNT, Settings_TabNow, Settings_Tab };
 
 // The category's groups, on the sub-bar: its separators (those shown).
 static const char *Settings_GroupLabel(int i)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	int j, g = -1;
+	if (set_tab == SET_DEV) return i == 0 ? "VFX LAB" : NULL;
 	for (j = 0; j < p->count; j++) {
 		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j]) && ++g == i) return p->settings[j].label;
 	}

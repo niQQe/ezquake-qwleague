@@ -22,7 +22,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	qwl_rect_t em;
 	r = ROffset(r, 0, WP(8) * (1 - e));
 	em = Rect(r.x, r.y, r.h, r.h);
-	UI_Card(r, COL_ROW);
+	UI_Box(r, COL_ROW);
 	UI_Card(em, COL_BAND);
 	UI_Fill(Rect(em.x + em.w - 2 * QWL_RADIUS_SOFT, em.y, 2 * QWL_RADIUS_SOFT, em.h), COL_BAND);   // square where it meets the text
 	if (UI_PicExists(va("ach/%s", id))) UI_Pic(RInset(em, r.h * 0.14f), va("ach/%s", id), earned ? 1.0f : 0.3f);
@@ -70,7 +70,8 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who)
 		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
 		qbool sel = i == ach_cat, hot = UI_Hover() == HIT_ACAT0 + i;
 		UI_GrowBegin(HIT_ACAT0 + i, row);   // under the pointer all of it grows a little
-		UI_Card(row, sel ? COL_ACCENT : hot ? COL_ROW_HOT : COL_ROW);
+		if (sel) UI_Card(row, COL_ACCENT);
+		else UI_Box(row, hot ? COL_ROW_HOT : COL_ROW);
 		if (i && !sel) UI_Fill(Rect(row.x, row.y + WP(14), WP(3), row.h - WP(28)), RarityColor(i - 1, 255));
 		UI_TextBox(Rect(row.x + WP(18), row.y, row.w, row.h), THead(WP(17), COL_WHITE), HA_LEFT, VA_MIDDLE, ach_cats[i]);
 		UI_TextBox(Rect(row.x, row.y, row.w - WP(18), row.h), TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2), HA_RIGHT, VA_MIDDLE, va("%d/%d", got[i], all[i]));
@@ -96,7 +97,7 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who)
 		if (!k) {
 			qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 			t.track = 0.25f;
-			UI_Card(Rect(gx, y, gw, WP(90)), COL_ROW);
+			UI_Box(Rect(gx, y, gw, WP(90)), COL_ROW);
 			UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, ach_filter == 1 ? "NONE EARNED HERE YET" : "NOTHING HERE");
 			k = 2;
 			ch = WP(90) - WP(12);

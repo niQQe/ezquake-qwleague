@@ -11,9 +11,10 @@ The public interface is qwl_api.h.
                      achievements, relics) and clips
   qwl_api_clans.c    the clan directory and a clan
   qwl_api_shop.c     runes, ownership, buying and equipping
-  qwl_api_games.c    recent, active and scheduled games, the season, a match report,
-                     matchmaking (the queue, the match it finds)
+  qwl_api_games.c    recent, active and scheduled games, the season, a match report
+  qwl_api_matchmaking.c  the queue, the match it finds, who's searching
   qwl_api_notify.c   notifications
+  qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_tourn.c    tournaments
 
 Threading: every request runs on a worker (QWLA_Submit) and the screen polls
@@ -58,13 +59,14 @@ qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg);
 // FastAPI's {"detail": "..."} when there is one, else the status line.
 void  QWLA_Error(long status, const char *body, char *err, size_t errn);
 
-// ---- helpers (qwl_api.c, qwl_api_auth.c, qwl_api_players.c)
+// ---- helpers (qwl_api.c, qwl_api_auth.c)
 
 const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...);      // va() for worker threads
 const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as a URL path segment
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
 void  QWLA_OpenURL(const char *url);                                  // in the browser (qwl_api_auth.c)
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer (qwl_api_auth.c)
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ... (qwl_api_auth.c)
@@ -112,5 +114,10 @@ qwla_slot_t *QWLA_CacheFind(qwla_cache_t *kc, const char *key);
 // already under way would bring back the old, so it's dropped; with refetch
 // (the server has the change now) it's asked for again. Under qwla_mutex.
 void         QWLA_CacheEdited(qwla_slot_t *s, qbool refetch);
+
+// A change sent to the server whose answer nothing waits for (a POST's body:
+// `body`, NULL for {}); once it's in, the snapshot kc / key (when given) is
+// fetched again.
+void         QWLA_Fire(const char *method, const char *path, const char *body, qwla_cache_t *kc, const char *key);
 
 #endif
