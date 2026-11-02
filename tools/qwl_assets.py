@@ -21,7 +21,7 @@ Icons (icon-*.png) and the nav logo (logo-mark.png) come from SVG and are
 rendered by tools/qwl_icons.mjs through a headless browser; run that first if
 they change. Everything here is deterministic: same inputs, same pixels.
 """
-import argparse, json, math, os, random, time
+import argparse, json, math, os, random, sys, time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
@@ -2498,7 +2498,12 @@ def main():
                 rows[n] = {'frames': int(fr), 'cols': int(co), 'fps': float(fp), 'per_page': int(pp or 0)}
         rows.update(metas)
         write_anim_header(rows, hdr)
-    # logo-mark: trim the raw render qwl_icons.mjs leaves behind
+    # logo-mark: trim the raw render qwl_icons.mjs leaves behind (none: the
+    # icons step hasn't run into this folder — the bar's logo and the splash
+    # would be missing, so say so rather than bake without them)
+    for raw in ('_logo-mark-raw.png', '_logo-splash-raw.png'):
+        if not os.path.exists(os.path.join(out, raw)) and (not only or raw[1:-8] in only):
+            print(f'!! no {raw} in {out}: run the icons step first (tools/qwl_dev.sh icons: node + a headless Chrome)', file=sys.stderr)
     raw = os.path.join(out, '_logo-mark-raw.png')
     if os.path.exists(raw) and (not only or 'logo-mark' in only):
         im = Image.open(raw).convert('RGBA')
