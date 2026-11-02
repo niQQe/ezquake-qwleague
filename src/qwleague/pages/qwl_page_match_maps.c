@@ -14,6 +14,7 @@ OVERALL's too (qwl_page_match.h).
 #define MR_NAME_W    WP(200)   // the table: its names' column
 #define MR_ROW_H     WP(36)    // ...a line
 #define MR_HEAD_H    WP(52)    // ...its heads
+#define MR_SKIP_H    (MR_SHOT_W / SHOT_ASPECT + WP(16))   // a map the series never needed: its card, as tall as its shot
 
 typedef struct { const char *label; unsigned color; int group; qbool star; } qwl_mr_col_t;
 static const qwl_mr_col_t mr_cols[MC_COLS] = {
@@ -333,7 +334,7 @@ float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, fl
 	float old = PushAlpha(e), x, rx;
 	int n, k;
 
-	MrHeading(x0, y, w, va("GAME %d OF %d", mi + 1, M->map_count), va("%s PLAYED", FmtClock(m->duration)));
+	MrHeading(x0, y, w, va("GAME %d OF %d", mi + 1, M->map_count + M->unplayed_count), va("%s PLAYED", FmtClock(m->duration)));
 	art = Rect(r.x + WP(8), r.y + WP(8), MR_SHOT_W, r.h - WP(16));
 	x = art.x + art.w + WP(30);
 	rx = r.x + r.w - WP(24);
@@ -358,4 +359,35 @@ float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, fl
 	y = MrTable(r.x, r.y + r.h, r.w, m, M->team_mode, M);
 	PopAlpha(old);
 	return y;
+}
+
+float MrUnplayedH(void)
+{
+	return MR_TITLE_H + MR_SKIP_H;
+}
+
+// A map the vote drew that the series never needed (k: its place among
+// them): its title (GAME n OF m, NOT PLAYED beside), then a card as a played
+// map's, quieter — its shot, its name, why it wasn't played; no score, no table.
+float Draw_MrUnplayed(float x0, float y, float w, const qwl_matchrep_t *M, int k, float e)
+{
+	const char *map = M->unplayed[k];
+	qwl_rect_t r = Rect(x0, y + MR_TITLE_H + WP(14) * (1 - e), w, MR_SKIP_H), art;
+	qwl_text_t why = TLabel(WP(11), COL_FG_DIM);
+	float old = PushAlpha(e), x;
+
+	MrHeading(x0, y, w, va("GAME %d OF %d", M->map_count + k + 1, M->map_count + M->unplayed_count), "NOT PLAYED");
+	art = Rect(r.x + WP(8), r.y + WP(8), MR_SHOT_W, r.h - WP(16));
+	x = art.x + art.w + WP(30);
+	UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
+	UI_NineSlice(r, WP(12), "rim-border", 0.8f);
+	UI_ClipBegin(RInset(r, 1));
+	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), COL_RULE_FAINT), HA_RIGHT, VA_TOP, map);
+	UI_ClipEnd();
+	Draw_MapShot(art, map, NULL);
+	UI_TextAt(x, r.y + WP(28), THead(WP(34), COL_FG_2), map);
+	why.track = 0.3f;
+	UI_TextAt(x, r.y + WP(28) + WP(34) + WP(14), why, va("THE SERIES WAS DECIDED %d-%d BEFORE IT", max(M->score[0], M->score[1]), min(M->score[0], M->score[1])));
+	PopAlpha(old);
+	return r.y + r.h;
 }

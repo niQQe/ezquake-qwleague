@@ -306,9 +306,10 @@ static void Draw_MatchReport(float dt)
 	y = Draw_MrHero(x0, w, M, BAR_H - mr_scroll.pos) + WP(28);
 	if (mr_tab == MR_SUMMARY) y = Draw_MrSummary(x0, y, w, M);
 	else if (mr_tab == MR_OVERALL || M->map_count < 2) y = Draw_MrStats(x0, y, w, M);
-	else for (i = 0; i < M->map_count; i++) {   // MAP BY MAP: below the screen, only measured
-		if (y > CH + WP(40)) y += MrMapH(M, i);
-		else y = Draw_MrMap(x0, y, w, M, i, MrIn(i * 2, 0.08f, 0.7f));
+	else for (i = 0; i < M->map_count + M->unplayed_count; i++) {   // MAP BY MAP, the maps never needed after: below the screen, only measured
+		qbool played = i < M->map_count;
+		if (y > CH + WP(40)) y += played ? MrMapH(M, i) : MrUnplayedH();
+		else y = played ? Draw_MrMap(x0, y, w, M, i, MrIn(i * 2, 0.08f, 0.7f)) : Draw_MrUnplayed(x0, y, w, M, i - M->map_count, MrIn(i * 2, 0.08f, 0.7f));
 		y += WP(40);
 	}
 	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);

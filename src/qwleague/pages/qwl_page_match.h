@@ -55,6 +55,8 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y);   // qwl
 float Draw_MrSummary(float x0, float y, float w, const qwl_matchrep_t *M);   // qwl_page_match_summary.c
 float MrMapH(const qwl_matchrep_t *M, int mi);                           // qwl_page_match_maps.c: a map's title, card and table...
 float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, float e);   // ...drawn; returns its foot
+float MrUnplayedH(void);                                                  // ...a map the series never needed: its title and card...
+float Draw_MrUnplayed(float x0, float y, float w, const qwl_matchrep_t *M, int k, float e);   // ...drawn (k: its place among them); where it ends
 float Draw_MrTable(float x0, float y, float w, const qwl_mr_map_t *m, qbool team_mode, const qwl_matchrep_t *M, float e);   // a table in a box of its own
 float Draw_MrStats(float x0, float y, float w, const qwl_matchrep_t *M);    // qwl_page_match_stats.c
 

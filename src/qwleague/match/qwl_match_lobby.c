@@ -50,6 +50,9 @@ others vote as the time runs.)
 #define LB_GAP        8
 #define LB_HEAD_H     150        // the title and its frame above the maps, the ballot and its below: this much room kept for each (from the bar, from the foot)
 #define LB_SIDE_X     110        // a side this far in from the screen's edge
+#define LB_MODE_H     54         // the mode (Overwatch's ROLE QUEUE) at the top left, over your side: this tall...
+#define LB_MODE_Y     24         // ...this far under the bar, what it is under it
+#define LB_MODE_SLIDE 30         // ...sliding in from this far left
 #define LB_FACE_LINE  0.025f     // a portrait's frame, in the side's colour: this thin (of the slot)...
 #define LB_FACE_GAP   0.05f      // ...this far off the portrait
 #define LB_SIDE_ELO   0.62f      // a player's elo under their name, this much its size
@@ -662,6 +665,16 @@ void Lobby_Draw(float t)
 		UI_TextBox(Rect(0, byb, CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
 		           ? "THE VOTE IS CLOSED"
 		           : va("PICKS LEFT %d  -  BANS LEFT %d", lb.budget_picks - Lb_Mine(1), lb.budget_bans - Lb_Mine(-1)));   // short: in the frame's gap, as the title is in its
+		PopAlpha(old);
+	}
+
+	// the mode at the top left (RANKED 1ON1), what it is under it (SOLO - BEST OF 3)
+	{
+		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), x = LB_SIDE_X - LB_MODE_SLIDE * (1 - e), y = BAR_H + LB_MODE_Y;
+		qwl_text_t md = THead(LB_MODE_H, COL_FG), st = TLabel(14, COL_FG_2);
+		md.track = 0.02f; st.track = 0.3f;
+		UI_TextAt(x, y, md, Match_QueueName(0));
+		UI_TextAt(x + 3, y + UI_CapHeight(md) + 16, st, Match_FoundSub());
 		PopAlpha(old);
 	}
 

@@ -11,6 +11,7 @@ what this game moved), then the maps, each one's shot with its board on it
 #define MS_SLIP_GAP WP(8)
 #define MS_BOX_HEAD WP(58)    // a side's box: its name over its slips
 #define MS_RANK_W   WP(330)   // a slip's rank: the badge, the points, the bar, the change
+#define MS_UNPLAYED_DARK 0.5f  // a map the series never needed: its shot shaded this much more
 
 // A player's rank as the game left them, in w from x: the tier's badge; its
 // name and the points on top (PROMOTED / DEMOTED beside when it changed
@@ -111,18 +112,30 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 }
 
 // The maps, three to a row: each one's shot with its board on it
-// (Draw_MrShot), all of a row as tall as its biggest board needs. Pressed:
-// MAP BY MAP, where each is told in full.
+// (Draw_MrShot), all of a row as tall as its biggest board needs; after them
+// the maps the series never needed (a sweep's decider), their shots shaded
+// further, NOT PLAYED on them. Pressed (a played one): MAP BY MAP, where each
+// is told in full.
 static float Ms_Maps(float x0, float y, float w, const qwl_matchrep_t *M)
 {
 	const float gap = WP(12), tw = (w - 2 * gap) / 3;
-	int i, k;
-	for (i = 0; i < M->map_count; i += 3) {
-		float h = 0, mh;
+	int i, k, n = M->map_count + M->unplayed_count;
+	qwl_text_t np = TLabel(WP(12), COL_FG_2);
+	np.track = 0.3f;
+	for (i = 0; i < n; i += 3) {
+		float h = tw / SHOT_ASPECT, mh;
 		for (k = i; k < i + 3 && k < M->map_count; k++) { mh = MrShotH(M, &M->maps[k], tw); h = max(h, mh); }
-		for (k = i; k < i + 3 && k < M->map_count; k++) {
+		for (k = i; k < i + 3 && k < n; k++) {
 			float e = MrIn(9 + k, 0.06f, 0.5f), o = PushAlpha(e);
 			qwl_rect_t c = Rect(x0 + (k - i) * (tw + gap), y + WP(10) * (1 - e), tw, h);
+			if (k >= M->map_count) {   // never needed
+				const char *map = M->unplayed[k - M->map_count];
+				Draw_MapShot(c, map, UI_Upper(map));
+				UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, MS_UNPLAYED_DARK);
+				UI_TextBox(c, np, HA_CENTER, VA_MIDDLE, "NOT PLAYED");
+				PopAlpha(o);
+				continue;
+			}
 			if (M->map_count > 1) UI_Region(HIT_MRMAP0 + k, c);   // first: the names on it win over it
 			Draw_MrShot(c, M, &M->maps[k], true);
 			if (UI_Hover() == HIT_MRMAP0 + k) UI_NineSliceTint(c, WP(8), "rim-white", COL_WHITE, 0.5f);

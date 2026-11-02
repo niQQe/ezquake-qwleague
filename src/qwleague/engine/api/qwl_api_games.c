@@ -533,6 +533,10 @@ static void Parse_MatchRep(json_t *r, void *out)
 				if (!o->mvp[0]) QWLA_CopyStr(mv, "name", o->mvp, sizeof(o->mvp));
 			}
 		}
+		json_array_foreach(json_object_get(series, "unplayed"), i, e) {
+			if (m->unplayed_count >= QWL_MR_MAPS || !json_is_string(e)) break;
+			strlcpy(m->unplayed[m->unplayed_count++], json_string_value(e), sizeof(m->unplayed[0]));
+		}
 		json_array_foreach(json_object_get(series, "player_of_match"), i, e) {
 			int q;
 			if (m->potm_count >= 4) break;

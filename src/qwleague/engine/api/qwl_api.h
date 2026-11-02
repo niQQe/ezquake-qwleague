@@ -538,6 +538,8 @@ typedef struct {
 	struct { char name[40], username[40], avatar[32], cover[32], frame[32]; int team, frags, deaths, maps, damage, rl_kills, ra, leads; float rating, eff, lg; } potm[4];
 	// potm[].leads: bits of what they led the lobby in (QWL_LEAD_*)
 	char  error[96];
+	int   unplayed_count;                           // the maps the vote drew that the series never needed (a sweep's decider), in play order
+	char  unplayed[QWL_MR_MAPS][QWL_MAP_NAME];
 } qwl_matchrep_t;
 enum { QWL_LEAD_FRAGS = 1, QWL_LEAD_KD = 2, QWL_LEAD_EFF = 4, QWL_LEAD_DMG = 8, QWL_LEAD_LG = 16, QWL_LEAD_RL = 32, QWL_LEAD_RA = 64 };
 void QWL_API_MatchReport(int id, qwl_matchrep_t *out);
