@@ -52,7 +52,9 @@ src/qwleague/
 | `qwl_match_progress.c` | 7. The progression: rating, feats, career (placeholders till the client is sent them). |
 | `qwl_match_roster.c`, `qwl_match_modes.c`, `qwl_match_fx.c` | Who's in the match (the server's, or the mock's, its faces the match's own); the modes' colours and living art (PLAY's tiles, the ready modal's card); the light the views share (the blast, the side edges, the map's ground). |
 | **pages/** | |
-| `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
+| `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings, setup): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
+| `qwl_page_setup.c` | SET UP MY QUAKE, from SETTINGS: a wizard in four steps (who you are, how it looks, HUD and crosshair, controls), its steps the top bar's tabs. Each step a preset to pick and a few things to tune, applied as they're picked; back / ESC puts every setting it touches (`wiz_cvars`) back as it found them, SAVE keeps them (`cfg_save`). The presets are data at the top of the file. WHO YOU ARE's teammates / enemies cards show the game's own `progs/player.mdl` dressed as the game dresses a player (skin, forced colours, tint: `qwl_model3d.c`). |
+| `qwl_page_setup_glyphs.c`, `qwl_page_setup.h` | SET UP MY QUAKE's glyph picker: the in-game name and team tag built from the player's own charset (`UI_QuakeText`, `gl_consolefont`), with the website's byte rules (`quakeCharsets.ts`). The name is the account's `ingame_nick`, saved at once (`QWL_API_SetNick`, which reads the rest of the profile fresh and sends it back: the save takes every field). |
 | `qwl_page_profile.c` / `.h`, `qwl_page_profile_<tab>.c` | PROFILE: whose and which tab, the header and the page in `qwl_page_profile.c`; each tab (overview, matches, stats, mastery, achievements, relics, custom) in a file of its own behind the private `qwl_page_profile.h`. RELICS is a trophy room: the relic on the dais drawn live in 3D (drag to turn / tilt, wheel to zoom, double-click resets). |
 | `qwl_page_tourn.c` / `.h`, `qwl_page_tourn_<part>.c` | TOURNAMENTS: the page, its state and hooks in `qwl_page_tourn.c`; the banner, the list, one tournament and its INFORMATION tab in files of their own behind `qwl_page_tourn.h`. |
 | `qwl_page_match.c` / `.h`, `qwl_page_match_<part>.c` | MATCH REPORT, a place stepped into (its tabs in the top bar): the page, its names and the series added up in `qwl_page_match.c`; the head (verdict, score), SUMMARY (the players and their ranks, the maps), MAP BY MAP (each map's card and table) and OVERALL (the player of the match, the sides compared, everyone's totals) in files of their own behind `qwl_page_match.h`. |
@@ -71,6 +73,7 @@ src/qwleague/
 | `api/qwl_api_<area>.c` | An area each: auth (who am I, password, the Google / Discord browser hand-off, logout), players (ladder, profiles, a profile's tabs, clips), clans, shop, games (recent / active / scheduled, the season, match reports), matchmaking (the queue polled as the website does: heartbeat, the session while it forms, ready / vote / decline in order, who's searching), notify, friends (the list, requests, finding a player, asking one), tourn. |
 | `api/qwl_api_internal.h` | Private to the API's files: the session state and its lock, requests, the workers, the cache, JSON helpers. |
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
+| `qwl_config.c` / `.h` | Config backups, the safety net under SET UP MY QUAKE: `config.cfg` copied into `configs/backups/config-<date>.cfg` before the wizard writes it (no backup, no write), the newest 10 kept; SETTINGS' RESTORE A PREVIOUS CONFIG puts one back (the current one backed up first, then `cfg_load`). |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
 | `qwl_clip.c` | Clip / demo replays: download, missing-asset fetch, playback. |
 | `qwl_pool.c` | Worker pools made at start-up: the API's requests, long jobs (a replay's download, sign-in). Nothing makes a thread mid-session. |
@@ -350,7 +353,7 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_font` | `qwleague` | Charset image (`textures/charsets/<name>.png`) switched to when the screen first opens. Also becomes the console font. |
 | `qwl_autoshot` | `0` | Dev: walk every screen, write `qwl_*.png` screenshots into the gamedir, quit. |
 | `menu_qwleague` | | Open the screen. |
-| `qwl_tab <page>` | | Switch page: `home play ladder shop profile clans clips tournaments settings` (scripting). |
+| `qwl_tab <page>` | | Switch page: `home play ladder shop profile clans clips tournaments settings setup` (scripting). |
 | `qwl_profile [name [tab]]` | | A player's profile (yours without a name), optionally a tab of it (0-6). |
 | `qwl_match <id>` | | A match report. |
 | `qwl_clan <n>` | | The clan directory's n-th clan. |

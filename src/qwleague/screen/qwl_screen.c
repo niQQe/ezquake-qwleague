@@ -11,7 +11,7 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 #include "qwl_match.h"
 #include "vid.h"
 
-const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE" };
+const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP" };
 
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
@@ -39,11 +39,12 @@ static qbool        font_tried = false;
 double    page_t0 = -10;
 
 // Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH and the
-// cog's SETTINGS sit outside the nav.)
+// cog's SETTINGS and SETUP sit outside the nav.)
 static const qwl_page_t *const pages[TAB_COUNT] = {
 	[TAB_PLAY] = &page_play, [TAB_LADDER] = &page_ladder, [TAB_SHOP] = &page_shop, [TAB_PROFILE] = &page_profile,
 	[TAB_HOME] = &page_home, [TAB_CLANS] = &page_clans, [TAB_CLIPS] = &page_clips, [TAB_SETTINGS] = &page_settings,
 	[TAB_MATCH] = &page_match, [TAB_TOURN] = &page_tourn, [TAB_RECENT] = &page_recent, [TAB_ACTIVE] = &page_active, [TAB_SCHEDULE] = &page_schedule,
+	[TAB_SETUP] = &page_setup,
 };
 
 static const qwl_page_t *Page(int t)
@@ -396,7 +397,7 @@ static void Activate(int id)
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
-	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else Settings_Open(); }
+	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else if (tab == TAB_SETUP) Page(tab)->back(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
 	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); UI_Sound(QWL_SND_BACK); }

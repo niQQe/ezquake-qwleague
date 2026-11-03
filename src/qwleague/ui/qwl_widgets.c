@@ -254,7 +254,8 @@ void UI_Box(qwl_rect_t r, color_t c)
 // tooltip: what's under the pointer named, by a page, each frame it's there
 // (UI_Tooltip); held on it a moment, it shows by the pointer over everything
 // (UI_DrawTooltip, the screen's, last): a dark label, its edge in the box's
-// line, kept on the screen
+// line, kept on the screen. One too long for a label (an explanation) is a
+// short paragraph instead, wrapped at TIP_WRAP.
 
 #define TIP_DELAY 0.35f   // on it this long first...
 #define TIP_FADE  0.10f   // ...then in over this
@@ -264,8 +265,10 @@ void UI_Box(qwl_rect_t r, color_t c)
 #define TIP_UNDER   22      // ...and this far under it (over it, TIP_OVER, when there's no room under)
 #define TIP_OVER    10
 #define TIP_MARGIN  8       // ...kept this far in from the screen's edges
+#define TIP_WRAP    300     // a label wider than this is wrapped, its text this wide at most
+#define TIP_LINE    18      // ...its lines this far apart
 
-static char tip_ask[128], tip_on[128];   // asked for this frame; and the one being held on
+static char tip_ask[320], tip_on[320];   // asked for this frame; and the one being held on
 static double tip_since;
 
 void UI_Tooltip(const char *text)
@@ -275,8 +278,9 @@ void UI_Tooltip(const char *text)
 
 void UI_DrawTooltip(void)
 {
-	qwl_text_t t = TLabel(10, COL_WHITE);
-	float a, w, x, y, old;
+	qwl_text_t t = TLabel(10, COL_WHITE), p = TBody(12, COL_WHITE);
+	float a, w, h = TIP_H, x, y, old;
+	qbool wrap;
 	if (strcmp(tip_ask, tip_on)) {   // another thing (or nothing): held on it from now
 		strlcpy(tip_on, tip_ask, sizeof(tip_on));
 		tip_since = UI_Now();
@@ -285,12 +289,19 @@ void UI_DrawTooltip(void)
 	a = bound(0.0f, (float)(UI_Now() - tip_since - TIP_DELAY) / TIP_FADE, 1.0f);
 	if (!tip_on[0] || a <= 0 || qwl_ui.mx < 0) return;
 	t.track = 0.15f;
-	w = UI_TextWidth(t, tip_on) + 2 * TIP_PAD;
+	w = UI_TextWidth(t, tip_on);
+	wrap = w > TIP_WRAP;
+	if (wrap) {
+		w = min(UI_TextWidth(p, tip_on), (float)TIP_WRAP);
+		h = UI_ParagraphHeight(p, w, TIP_LINE, tip_on) + 2 * TIP_PAD - (TIP_LINE - UI_CapHeight(p));   // the last line's leading isn't room
+	}
+	w += 2 * TIP_PAD;
 	x = min(qwl_ui.mx + TIP_BY, CW - w - TIP_MARGIN);
-	y = qwl_ui.my + TIP_UNDER + TIP_H > CH - TIP_MARGIN ? qwl_ui.my - TIP_H - TIP_OVER : qwl_ui.my + TIP_UNDER;   // under the pointer, else over it
+	y = qwl_ui.my + TIP_UNDER + h > CH - TIP_MARGIN ? qwl_ui.my - h - TIP_OVER : qwl_ui.my + TIP_UNDER;   // under the pointer, else over it
 	old = Draw_MultiplyOverallAlpha(a);
-	UI_Box(Rect(x, y, w, TIP_H), QWL_RGB(QWL_HEX_SHADE, 255));
-	UI_TextBox(Rect(x, y, w, TIP_H), t, HA_CENTER, VA_MIDDLE, tip_on);
+	UI_Box(Rect(x, y, w, h), QWL_RGB(QWL_HEX_SHADE, 255));
+	if (wrap) UI_Paragraph(x + TIP_PAD, y + TIP_PAD, p, w - 2 * TIP_PAD, TIP_LINE, tip_on);
+	else UI_TextBox(Rect(x, y, w, TIP_H), t, HA_CENTER, VA_MIDDLE, tip_on);
 	Draw_SetOverallAlpha(old);
 }
 

@@ -29,6 +29,11 @@ Meshy export by tools/qwl_model3d.py:
   progs/<dir>/<name>.rig        optional: a character's skeleton and its
                                 vertices' weights (tools/blender/qwl_md3.py);
                                 the caller poses its bones (qwl_model_pose_t)
+
+Or a Quake alias model (.mdl), from the player's own paks: the player
+(progs/player.mdl) in the colours a pose gives it, its skin's shirt and
+pants rows recoloured as the game does (R_TranslatePlayerSkin, 0-16): SET UP MY
+QUAKE shows you, and your teammates and enemies, as a match will.
 */
 #ifndef QWL_MODEL3D_H
 #define QWL_MODEL3D_H
@@ -48,6 +53,14 @@ typedef struct {
 	const char *skin;               // a look: each surface with a <texture><skin>.png ("_red") wears it, the rest their own; NULL: their own
 	const char *wear;               // its parts worn: of its surfaces named part-<slot>-<item>, only those whose <slot>-<item>
 	                                // ("helmet-viking") is listed here (comma separated) are drawn; NULL: none of them
+	// An .mdl (the player), dressed as the game dresses a player (skin.c):
+	const char *player_skin;        // its skin, skins/<name> (teamskin / enemyskin), found as the game finds it: a
+	                                // 32-bit picture first, else a classic .pcx; NULL: "base", else the model's own
+	qbool colours;                  // its shirt and pants in these player colours (0-16, as `color` takes them),
+	int top, bottom;                // a classic .pcx skin's only (a 32-bit one keeps its own); else the skin's own
+	qbool tint;                     // then tinted (r_teamskincolor / r_enemyskincolor) in tint_rgb,
+	byte tint_rgb[3];               // tint_mode the way (r_skincolormode: 0 solid, 2 blend, 4 add,
+	int tint_mode;                  // 1 and 3 none, else multiplied)
 } qwl_model_pose_t;
 
 typedef struct {

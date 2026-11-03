@@ -712,6 +712,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
+        ${QWL_DIR}/pages/qwl_page_setup.c
+        ${QWL_DIR}/pages/qwl_page_setup_glyphs.c
         ${QWL_DIR}/pages/qwl_page_shop.c
         ${QWL_DIR}/pages/qwl_page_signin.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
@@ -732,6 +734,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_shop.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
         ${QWL_DIR}/engine/qwl_clip.c
+        ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_picload.c

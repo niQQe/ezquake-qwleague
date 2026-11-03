@@ -52,6 +52,14 @@ void  QWL_Host_DrawLandFade(void);                // ...over everything 2D: the 
 qbool QWL_Host_Landing(void);                     // ...it's on its way in: no HUD, no crosshair till it's there
 void  QWL_Host_WorldGamma(void);                  // after the 3D view: the flyover in the player's gamma (the menu's neutral over it)
 
+// The player skins there are (<gamedir>/skins: .png, .tga, .jpg, .pcx), by
+// name, each once, in order; how many (max at most). SET UP MY QUAKE's skins.
+#define QWL_SKIN_NAME 32
+int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
+// Skin `name` is a 32-bit picture (.png, .tga, .jpg): the game wears it as it
+// is, forced colours don't show on it (they do on a classic .pcx).
+qbool QWL_Host_SkinIs32(const char *name);
+
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 

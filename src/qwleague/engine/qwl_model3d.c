@@ -34,6 +34,7 @@ the framebuffer (gl_framebuffer.c/.h).
 #include "r_renderer.h"
 #include "r_state.h"
 #include "r_texture.h"
+#include "image.h"
 #include "qwl_picload.h"
 
 #include <SDL_mutex.h>
@@ -55,6 +56,8 @@ typedef struct {
 	int tex, norm, spec;       // colour; <texture>_norm, <texture>_spec if there (qwlm_tex, -1: none)
 	char skin[16];             // the last skin asked for, and its colour (-1: none, its own)
 	int skin_tex;
+	byte* skin8;               // an .mdl's: its skin's palette pixels, coloured as asked (QWLM_PlayerSkin); NULL: an .md3's
+	int skin_w, skin_h;
 } qwlm_surface_t;
 
 // A model is read and parsed by a worker (the file can be megabytes of
@@ -108,6 +111,29 @@ typedef struct {
 } qwlm_tex_t;
 static qwlm_tex_t qwlm_tex[QWLM_TEXTURES];
 static int qwlm_num_tex;
+
+// An .mdl's skin as a pose dresses it (which skin, its colours, a tint), made
+// when first asked for: a few kept (a teammate and an enemy on one screen, the
+// last few looks picked), the least lately drawn making way.
+#define QWLM_PLAYER_SKINS 8
+typedef struct {
+	const qwlm_surface_t* surf;
+	char skin[32];
+	int top, bottom;
+	qbool tint;
+	byte rgb[3];
+	int mode;
+	texture_ref tex;
+	double used;
+} qwlm_pskin_t;
+static qwlm_pskin_t qwlm_pskins[QWLM_PLAYER_SKINS];
+
+// The .mdl format (modelgen.h): the header's ident and version, and the
+// vertex normals its vertices index (r_aliasmodel.c).
+#define QWLM_MDL_IDENT   (('O' << 24) + ('P' << 16) + ('D' << 8) + 'I')
+#define QWLM_MDL_VERSION 6
+#define QWLM_MDL_NORMALS 162
+extern float r_avertexnormals[QWLM_MDL_NORMALS][3];
 
 static double qwlm_frame = -1; // the atlas is refilled each frame: shelves packed from the bottom
 static int qwlm_shelf_x, qwlm_shelf_y, qwlm_shelf_h;
@@ -181,10 +207,152 @@ static void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 // texture. Any thread. A model's block is its texture coordinates (2 floats a vertex), its
 // skin (4: two bones, two weights), then each frame's positions and normals (6),
 // so a draw blends two frames by pointing two sets of attributes into it.
+// One .mdl frame's vertices (trivertx_t: x y z normal, a byte each) into frame
+// f of the block, each vertex twice (see QWLM_ParseMDL).
+static void QWLM_MDLFrame(qwlm_model_t* m, int f, int uv_floats, const byte* tv, int nv, const float* scale, const float* origin)
+{
+	int i, k, c;
+	for (i = 0; i < nv; ++i, tv += 4) {
+		const float* n = r_avertexnormals[min(tv[3], QWLM_MDL_NORMALS - 1)];
+		for (c = 0; c < 2; ++c) {
+			float* v = m->verts + uv_floats + (f * 2 * nv + c * nv + i) * QWLM_FRAME_FLOATS;
+			for (k = 0; k < 3; ++k) {
+				v[k] = tv[k] * scale[k] + origin[k];
+				v[3 + k] = n[k];
+				m->mins[k] = min(m->mins[k], v[k]);
+				m->maxs[k] = max(m->maxs[k], v[k]);
+			}
+			m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
+		}
+	}
+}
+
+// A Quake alias model (.mdl, version 6: modelgen.h): one surface, its first
+// skin's palette pixels kept to colour as asked (QWLM_PlayerSkin), every frame
+// (a group's each). Each vertex is there twice, the second's texture coords
+// half the skin over: the back of the triangles on the skin's seam takes it.
+static qbool QWLM_ParseMDL(qwlm_model_t* m, const byte* data, int len)
+{
+	int w, h, nv, nt, nf, numskins, frames = 0, ofs = 84, o, i, k, f, uv_floats;
+	const byte *skin = NULL, *st, *tris;
+	float scale[3], origin[3];
+	qwlm_surface_t* surf;
+
+	if (len < 84 || QWLM_Int(data + 4) != QWLM_MDL_VERSION) goto bad;
+	numskins = QWLM_Int(data + 48);
+	w = QWLM_Int(data + 52);
+	h = QWLM_Int(data + 56);
+	nv = QWLM_Int(data + 60);
+	nt = QWLM_Int(data + 64);
+	nf = QWLM_Int(data + 68);
+	if (numskins < 1 || w <= 0 || h <= 0 || w > 1024 || h > 1024 || nv <= 0 || nv > 1 << 16 || nt <= 0 || nt > 1 << 17 || nf < 1 || nf > 1024) goto bad;
+	for (k = 0; k < 3; ++k) {
+		scale[k] = QWLM_Float(data + 8 + 4 * k);
+		origin[k] = QWLM_Float(data + 20 + 4 * k);
+	}
+
+	// the skins (the first one's kept), then the texture coords and triangles
+	for (i = 0; i < numskins; ++i) {
+		int n = 1;
+		if (!QWLM_InFile(len, ofs, 8)) goto bad;
+		if (QWLM_Int(data + ofs)) {   // a group: n of them, their intervals first
+			n = QWLM_Int(data + ofs + 4);
+			if (n < 1 || n > 256) goto bad;
+			ofs += 4 + 4 * n;
+		}
+		if (!QWLM_InFile(len, ofs + 4, n * w * h)) goto bad;
+		if (!skin) skin = data + ofs + 4;
+		ofs += 4 + n * w * h;
+	}
+	if (!QWLM_InFile(len, ofs, 12 * nv + 16 * nt)) goto bad;
+	st = data + ofs;
+	tris = st + 12 * nv;
+	ofs += 12 * nv + 16 * nt;
+
+	// the frames, counted (a group's each) and checked before they're read
+	for (o = ofs, f = 0; f < nf; ++f) {
+		int n;
+		if (!QWLM_InFile(len, o, 8)) goto bad;
+		if (!QWLM_Int(data + o)) {
+			o += 4 + 24 + 4 * nv;
+			frames++;
+			continue;
+		}
+		n = QWLM_Int(data + o + 4);
+		if (n < 1 || n > 256) goto bad;
+		o += 4 + 12 + 4 * n + n * (24 + 4 * nv);
+		frames += n;
+	}
+	if (o > len || frames > 1024) goto bad;
+
+	m->num_verts = 2 * nv;
+	m->num_frames = frames;
+	uv_floats = (2 + 4) * m->num_verts;   // as an .md3's: texture coords, then the skin (no rig)
+	m->num_floats = uv_floats + frames * m->num_verts * QWLM_FRAME_FLOATS;
+	m->verts = Q_malloc(sizeof(float) * m->num_floats);
+	VectorSet(m->mins, 9999, 9999, 9999);
+	VectorSet(m->maxs, -9999, -9999, -9999);
+	m->radius = 0;
+	for (i = 0; i < nv; ++i) {
+		const byte* sv = st + 12 * i;
+		float s = (float)QWLM_Int(sv + 4), t = (QWLM_Int(sv + 8) + 0.5f) / h;
+		float* uv = m->verts + 2 * i;
+		float* rig = m->verts + 2 * m->num_verts + 4 * i;
+		uv[0] = (s + 0.5f) / w;
+		uv[1] = t;
+		uv[2 * nv] = (s + w / 2 + 0.5f) / w;
+		uv[2 * nv + 1] = t;
+		rig[0] = rig[1] = rig[3] = rig[4 * nv] = rig[4 * nv + 1] = rig[4 * nv + 3] = 0;
+		rig[2] = rig[4 * nv + 2] = 1;
+	}
+	for (o = ofs, f = 0, k = 0; k < nf; ++k) {
+		if (!QWLM_Int(data + o)) {
+			QWLM_MDLFrame(m, f++, uv_floats, data + o + 4 + 24, nv, scale, origin);
+			o += 4 + 24 + 4 * nv;
+		}
+		else {
+			int n = QWLM_Int(data + o + 4), j;
+			o += 4 + 12 + 4 * n;
+			for (j = 0; j < n; ++j, o += 24 + 4 * nv) QWLM_MDLFrame(m, f++, uv_floats, data + o + 24, nv, scale, origin);
+		}
+	}
+
+	m->num_index = 3 * nt;
+	m->index = Q_malloc(sizeof(unsigned int) * m->num_index);
+	for (i = 0; i < nt; ++i) {
+		const byte* tri = tris + 16 * i;
+		qbool front = QWLM_Int(tri) != 0;
+		for (k = 0; k < 3; ++k) {
+			int v = bound(0, QWLM_Int(tri + 4 + 4 * k), nv - 1);
+			m->index[3 * i + k] = (unsigned int)(v + (!front && QWLM_Int(st + 12 * v) ? nv : 0));
+		}
+	}
+
+	surf = &m->surfaces[m->num_surfaces++];
+	strlcpy(surf->name, "mdl", sizeof(surf->name));
+	COM_StripExtension(m->path, surf->texture, sizeof(surf->texture));
+	surf->vert_base = 0;
+	surf->idx_first = 0;
+	surf->idx_count = m->num_index;
+	surf->skin_tex = -1;
+	surf->skin_w = w;
+	surf->skin_h = h;
+	surf->skin8 = Q_malloc(w * h);
+	memcpy(surf->skin8, skin, w * h);
+	return true;
+
+bad:
+	snprintf(m->error, sizeof(m->error), "%s: not an .mdl this can read", m->path);
+	return false;
+}
+
 static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 {
 	int s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
 
+	if (data && len >= 4 && QWLM_Int(data) == QWLM_MDL_IDENT) {
+		return QWLM_ParseMDL(m, data, len);
+	}
 	if (!data || len < 108 || QWLM_Int(data) != MD3_IDENT) {
 		snprintf(m->error, sizeof(m->error), "can't read %s", m->path);
 		return false;
@@ -488,10 +656,130 @@ static texture_ref QWLM_TextureRef(int i)
 	return i >= 0 && qwlm_tex[i].state == QWLM_TEX_IN ? qwlm_tex[i].tex : none;
 }
 
+// Shade i (0-15) of player colour c's palette row, as R_TranslatePlayerSkin
+// swaps it in: the rows from 8 on run backwards, as their art does. 16 has no
+// row of its own (black on the scoreboard): the darkest greys.
+static byte QWLM_ColourShade(int c, int i)
+{
+	if (c >= 16) return (byte)(i / 4);
+	return (byte)(c < 8 ? 16 * c + i : 16 * c + 15 - i);
+}
+
+// The skin's pixels, RGBA, *w x *h, as the game finds skins/<name> (skin.c
+// Skin_PixelsLoad): a 32-bit picture first, kept as it is; else a classic
+// .pcx, else the model's own, their shirt (palette 16-31) and pants (96-111)
+// rows swapped for colours top / bottom (R_TranslatePlayerSkin), on the
+// model's skin size (a .pcx is 320 x 200, its top left the model's). Q_free it.
+static byte* QWLM_SkinPixels(const qwlm_surface_t* surf, const char* name, int top, int bottom, int* w, int* h)
+{
+	extern cvar_t gl_no24bit;
+	byte translate[256], *rgba, *pcx = NULL;
+	const byte* src;
+	int i, x, y, sw, sh;
+
+	if (!gl_no24bit.integer && (rgba = R_LoadImagePixels(va("skins/%s", name), 0, 0, TEX_NO_PCX, w, h)) != NULL) {
+		return rgba;
+	}
+	if ((pcx = Image_LoadPCX(NULL, va("skins/%s.pcx", name), 0, 0, &sw, &sh)) != NULL) {
+		src = pcx;
+	}
+	else {
+		src = surf->skin8;
+		sw = surf->skin_w;
+		sh = surf->skin_h;
+	}
+	for (i = 0; i < 256; ++i) translate[i] = (byte)i;
+	for (i = 0; i < 16; ++i) {
+		translate[16 + i] = QWLM_ColourShade(top, i);
+		translate[96 + i] = QWLM_ColourShade(bottom, i);
+	}
+	*w = surf->skin_w;
+	*h = surf->skin_h;
+	rgba = Q_malloc(4 * *w * *h);
+	for (y = 0; y < *h; ++y) {
+		for (x = 0; x < *w; ++x) {
+			const byte* c = host_basepal + 3 * translate[x < sw && y < sh ? src[y * sw + x] : 0];
+			byte* out = rgba + 4 * (y * *w + x);
+			out[0] = c[0];
+			out[1] = c[1];
+			out[2] = c[2];
+			out[3] = 255;
+		}
+	}
+	if (pcx) Q_free(pcx);
+	return rgba;
+}
+
+// The skin tinted in rgb, mode the way (r_skincolormode), as Skin_ApplyRGBColor does.
+static void QWLM_Tint(byte* rgba, int n, const byte* rgb, int mode)
+{
+	int i, k;
+	for (i = 0; i < n; ++i, rgba += 4) {
+		for (k = 0; k < 3; ++k) {
+			switch (mode) {
+				case 0: rgba[k] = rgb[k]; break;                                   // solid
+				case 1: case 3: break;                                             // none
+				case 2: rgba[k] = (byte)(rgb[k] * (255 - rgba[k]) / 255); break;   // blend
+				case 4: rgba[k] = (byte)min(255, rgba[k] + rgb[k]); break;         // add
+				default: rgba[k] = (byte)(rgb[k] * rgba[k] / 255); break;          // multiplied
+			}
+		}
+	}
+}
+
+// An .mdl surface's skin as the pose dresses it (qwl_model_pose_t: which skin,
+// its colours, a tint), as the game dresses a player. Made on the first ask,
+// then kept (qwlm_pskins).
+static texture_ref QWLM_PlayerSkin(const qwlm_model_t* m, const qwlm_surface_t* surf, const qwl_model_pose_t* pose)
+{
+	static const byte none[3];
+	qwlm_pskin_t* p = &qwlm_pskins[0];
+	const char* name = pose && pose->player_skin && pose->player_skin[0] ? pose->player_skin : "base";
+	int top = pose && pose->colours ? bound(0, pose->top, 16) : 1, bottom = pose && pose->colours ? bound(0, pose->bottom, 16) : 6;   // 1 and 6: as it is
+	qbool tint = pose && pose->tint;
+	const byte* rgb = tint ? pose->tint_rgb : none;
+	int mode = tint ? pose->tint_mode : 0, i, w, h;
+	byte* rgba;
+
+	for (i = 0; i < QWLM_PLAYER_SKINS; ++i) {
+		qwlm_pskin_t* q = &qwlm_pskins[i];
+		if (q->surf == surf && !strcmp(q->skin, name) && q->top == top && q->bottom == bottom && q->tint == tint &&
+			!memcmp(q->rgb, rgb, 3) && q->mode == mode && R_TextureReferenceIsValid(q->tex)) {
+			q->used = curtime;
+			return q->tex;
+		}
+	}
+	for (i = 0; i < QWLM_PLAYER_SKINS && R_TextureReferenceIsValid(p->tex); ++i) {   // an empty slot, else the least lately drawn
+		qwlm_pskin_t* q = &qwlm_pskins[i];
+		if (!R_TextureReferenceIsValid(q->tex) || q->used < p->used) p = q;
+	}
+	if (R_TextureReferenceIsValid(p->tex)) R_DeleteTexture(&p->tex);
+
+	rgba = QWLM_SkinPixels(surf, name, top, bottom, &w, &h);
+	if (tint) QWLM_Tint(rgba, w * h, rgb, mode);
+	p->surf = surf;
+	strlcpy(p->skin, name, sizeof(p->skin));
+	p->top = top;
+	p->bottom = bottom;
+	p->tint = tint;
+	memcpy(p->rgb, rgb, 3);
+	p->mode = mode;
+	p->used = curtime;
+	p->tex = R_LoadTexture(va("qwl:%s:%d", m->path, (int)(p - qwlm_pskins)), w, h, rgba, QWLM_TEXMODE, 4);   // its slot's: one texture each
+	Q_free(rgba);
+	if (R_TextureReferenceIsValid(p->tex)) QWLM_TextureFilter(p->tex);
+	return p->tex;
+}
+
 // The surface's maps, asked for (now: by a draw, which also hurries any
 // prefetched); true when none is still on its way.
 static qbool QWLM_SurfaceMaps(const qwlm_model_t* m, qwlm_surface_t* surf, qbool now)
 {
+	if (surf->skin8) {   // an .mdl's: its skin is coloured when drawn (QWLM_PlayerSkin), it has no maps
+		surf->maps = true;
+		surf->tex = surf->norm = surf->spec = -1;
+		return true;
+	}
 	if (!surf->maps) {
 		surf->maps = true;
 		surf->tex = QWLM_Texture(m, surf, "", false, now);
@@ -566,6 +854,7 @@ static qwlm_model_t* QWLM_Find(const char* path)
 		qwlm_restart = vid_restart_count;
 		qwlm_uploaded = false;
 		qwlm_num_tex = 0;
+		memset(qwlm_pskins, 0, sizeof(qwlm_pskins));
 		for (i = 0; i < qwlm_num_models; ++i) {
 			int s;
 			if (QWLM_State(&qwlm_models[i]) != QWLM_READY) continue;   // a worker may have it: no maps asked yet anyway
@@ -891,10 +1180,14 @@ qbool QWL_Model3D_Draw(const char* path, int width, int height, const qwl_model_
 			QWLM_TextureAsk(&qwlm_tex[surf->skin_tex], true);   // still on its way (or not yet queued)
 		}
 		look = QWLM_TextureRef(surf->skin_tex);   // its own colour until the skin's is in
+		if (surf->skin8) {   // an .mdl: its skin as the pose dresses it
+			look = QWLM_PlayerSkin(m, surf, view->pose);
+			colour = look;
+		}
 		renderer.TextureUnitBind(0, R_TextureReferenceIsValid(look) ? look : colour);
 		renderer.TextureUnitBind(1, norm ? normal : colour);
 		renderer.TextureUnitBind(2, spec ? shine : colour);
-		R_ProgramUniform1i(r_program_uniform_qwl_model_maps, (norm ? 1 : 0) | (spec ? 2 : 0) | (m->num_bones ? 4 : 0));   // 4: a character, lit as a figure
+		R_ProgramUniform1i(r_program_uniform_qwl_model_maps, (norm ? 1 : 0) | (spec ? 2 : 0) | (m->num_bones || surf->skin8 ? 4 : 0));   // 4: a character, lit as a figure
 		GL_DrawElementsBaseVertex(GL_TRIANGLES, surf->idx_count, GL_UNSIGNED_INT, (GLvoid*)(sizeof(unsigned int) * surf->idx_first), surf->vert_base);
 	}
 

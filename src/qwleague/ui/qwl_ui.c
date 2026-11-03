@@ -183,7 +183,11 @@ void QWLUI_HitReset(void)
 
 static void Region(int id, qwl_rect_t r, qbool backdrop)
 {
-	if (qwl_ui.inert || region_count >= (int)(sizeof(regions) / sizeof(regions[0]))) return;
+	if (qwl_ui.inert) return;
+	if (region_count >= (int)(sizeof(regions) / sizeof(regions[0]))) {   // the rest of the frame can't be pressed: say so
+		QWL_TableFull("pressable regions a frame (qwl_ui.c regions)", (int)(sizeof(regions) / sizeof(regions[0])));
+		return;
+	}
 	r = UI_ToBase(r);
 	if (hit_on) {
 		float x0 = max(r.x, hit_r.x), y0 = max(r.y, hit_r.y);

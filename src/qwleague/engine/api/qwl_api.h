@@ -22,6 +22,9 @@ typedef struct {
 	char title_id[48];
 	int career_wins;
 	qbool is_admin;
+	// The in-game name (ingame_nick): raw Quake charset bytes, 1-255, one char
+	// each (the website's glyph picker's); "" when unset (the username stands).
+	char nick[40];
 	char error[128];
 } qwl_me_t;
 
@@ -132,7 +135,7 @@ typedef struct {
 	int   gen;                     // bumped whenever the snapshot changes
 	char  username[40], country[4], avatar[32], cover[32], frame[32], clan[24];
 	char  twitch[48], qw_wiki[48];
-	struct { char name[24], team[16], slug[48]; } clans[2];   // [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text)
+	struct { char name[24], team[24], slug[48]; } clans[2];   // [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text, UTF-8: 10 bytes, each up to 2)
 	qbool is_admin;
 	int   ach_total, ach_earned;
 	char  ach_names[4][40], ach_rarity[4][12];   // first earned ones
@@ -789,6 +792,19 @@ qbool QWL_API_SignedIn(void);
 // Snapshots; cheap, safe to call every frame.
 qwl_me_t   QWL_API_Me(void);
 qwl_auth_t QWL_API_Auth(void);
+
+// The account's in-game name set (raw charset bytes as qwl_me_t.nick, "" to
+// clear: the username stands). The profile save takes every field, one left
+// out cleared: the rest is read fresh from the server and sent back as it is.
+// Its answer as QWL_API_NickResult: saved (and QWL_API_Me's nick with it), or
+// failed with the server's reason (taken, a byte it won't have...).
+typedef enum { QWL_NICK_IDLE, QWL_NICK_BUSY, QWL_NICK_SAVED, QWL_NICK_FAILED } qwl_nick_state_t;
+typedef struct {
+	qwl_nick_state_t state;
+	char  error[96];
+} qwl_nick_t;
+void       QWL_API_SetNick(const char *nick);
+qwl_nick_t QWL_API_NickResult(void);
 // Re-fetch /api/me.
 void QWL_API_Refresh(void);
 // Sign in with email (or legacy nickname) + password — POST /api/login.

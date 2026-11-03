@@ -62,8 +62,9 @@ typedef struct { int rank; const char *name; int pts; int delta; } qwl_mock_lrow
 // ---------------------------------------------------------------------------
 // state
 
-// TAB_SETTINGS is the cog's page, outside the TAB cycle.
-typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_COUNT } qwl_tab_t;
+// TAB_SETTINGS is the cog's page, outside the TAB cycle; TAB_SETUP, its
+// SET UP MY QUAKE wizard, too.
+typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_SETUP, TAB_COUNT } qwl_tab_t;
 
 // Players' looks as the screen has met them (ladder rows, rosters, reports):
 // a profile opens dressed in these while its own data is on the way, never
@@ -101,7 +102,7 @@ enum {
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
 	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000, QWL_HITS_VFXLAB = 19000,
-	QWL_HITS_FRIENDS = 20000
+	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000
 };
 
 // ---- pages
@@ -150,7 +151,7 @@ typedef struct {
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
-                        page_match, page_clans, page_tourn, page_settings, page_recent, page_active, page_schedule;
+                        page_match, page_clans, page_tourn, page_settings, page_recent, page_active, page_schedule, page_setup;
 
 // Live-reload state (qwl_hot.c): a signature pass over the names and sizes,
 // then the copy — so a changed list starts fresh instead of misreading.
@@ -519,6 +520,8 @@ void Draw_Replay(float dt);
 // ---- settings (qwl_page_settings.c)
 void Settings_Open(void);
 void Settings_Close(void);
+// ...its SET UP MY QUAKE wizard (qwl_page_setup.c)
+void Setup_Open(void);
 // ...its DEV tab, the VFX Lab (qwl_page_settings_vfxlab.c)
 void  VfxLab_Enter(void);
 void  VfxLab_Draw(qwl_rect_t page, float dt);

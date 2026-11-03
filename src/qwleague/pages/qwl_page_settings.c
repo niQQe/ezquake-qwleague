@@ -3,13 +3,15 @@ QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
 */
 
 #include "qwl_menu.h"
+#include "qwl_config.h"
 
 enum {
 	HIT_SROW0 = QWL_HITS_SETTINGS, HIT_SROW_LAST = HIT_SROW0 + 47,                 // rows on screen
 	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + 47,                 // their "previous" arrows
 	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + 47,                 // "next" arrows, switches, RUN
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + 47,           // slider tracks
-	HIT_SADV, HIT_SRESET
+	HIT_SADV, HIT_SRESET, HIT_SSETUP, HIT_SRESTORE,
+	HIT_SBACKUP0, HIT_SBACKUP_LAST = HIT_SBACKUP0 + QWL_CFG_BACKUPS - 1   // the config backups listed
 };
 
 #define SET_TABS     7                  // ezQuake's option pages...
@@ -25,6 +27,10 @@ static qwl_scroll_t set_scroll;
 TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
 TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+TRANSIENT static qbool    set_restore = false;        // the config backups in the help's place...
+TRANSIENT static char     set_backups[QWL_CFG_BACKUPS][QWL_CFG_NAME];   // ...newest first (read as it opens)
+TRANSIENT static int      set_nbackups = 0;
+TRANSIENT static int      set_armed = -1;             // the one clicked once: a second click puts it back
 TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
 
 static settings_page *SetPage(int t, const char **name)
@@ -401,10 +407,43 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 	}
 }
 
+// A backup's name as when it was made: config-2026-11-03_211843.cfg.
+static void BackupWhen(const char *name, char *out, size_t size)
+{
+	const char *d = name + 7;   // past "config-"
+	if (strlen(name) >= 7 + 17 && d[10] == '_') snprintf(out, size, "%.10s   %.2s:%.2s:%.2s", d, d + 11, d + 13, d + 15);
+	else strlcpy(out, name, size);
+}
+
+// The config backups (qwl_config.h), in the help's place: one click picks
+// one, a second puts it back.
+static void Draw_Backups(qwl_rect_t r)
+{
+	qwl_rect_t in = RInset(r, 20);
+	char when[48];
+	int i;
+	UI_Box(r, COL_ROW);
+	UI_TextAt(in.x, in.y, THead(16, COL_WHITE), "CONFIG BACKUPS");
+	in.y += 30;
+	in.y += UI_Paragraph(in.x, in.y, TBody(12, COL_FG_2), in.w, 19,
+	                     "Your config as it was each time SET UP MY QUAKE saved over it. Loading one backs up the config you have now first.") + 16;
+	if (!set_nbackups) UI_TextAt(in.x, in.y, TBody(13, COL_FG_DIM), "No backups yet.");
+	for (i = 0; i < set_nbackups && in.y + 40 <= r.y + r.h - 12; i++, in.y += 44) {
+		qwl_rect_t row = Rect(in.x, in.y, in.w, 40);
+		qbool armed = i == set_armed;
+		BackupWhen(set_backups[i], when, sizeof(when));
+		UI_NineSlice(row, 8, armed ? "rr-accent" : UI_Hover() == HIT_SBACKUP0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
+		UI_TextBox(Rect(row.x + 14, row.y, row.w - 28, row.h), TBody(13, COL_WHITE), HA_LEFT, VA_MIDDLE, when);
+		UI_TextBox(Rect(row.x + 14, row.y, row.w - 28, row.h), TLabel(8, armed ? COL_WHITE : COL_FG_DIM), HA_RIGHT, VA_MIDDLE,
+		           armed ? "CLICK AGAIN TO LOAD" : i == 0 ? "NEWEST" : "");
+		UI_Region(HIT_SBACKUP0 + i, row);
+	}
+}
+
 static void Draw_Settings(float dt)
 {
 	float m = PageMargin(), e, old;
-	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head;
+	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head, setup, restore;
 	settings_page *p;
 	setting *focus = NULL;
 	int i, slot = 0;
@@ -415,7 +454,9 @@ static void Draw_Settings(float dt)
 	}
 	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);
 	list = page;
-	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
+	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch...
+	setup = RCutTop(&help, 40, 8);   // ...the way into SET UP MY QUAKE...
+	restore = RCutTop(&help, 34, 14);   // ...and back to a config it saved over
 	p = SetPage(set_tab, NULL);
 
 	{   // the group picked may be gone (ADVANCED off hides some): back to the first
@@ -438,6 +479,8 @@ static void Draw_Settings(float dt)
 		UI_Circle(adv ? sw.x + sw.w - 22 : sw.x + sw.w - 50, sw.y + 17, 7, COL_WHITE);
 		UI_Region(HIT_SADV, sw);
 	}
+	UI_Button(HIT_SSETUP, setup, BTN_PRIMARY, "SET UP MY QUAKE", 0);
+	UI_Button(HIT_SRESTORE, restore, BTN_MUTED, set_restore ? "HIDE CONFIG BACKUPS" : "RESTORE A PREVIOUS CONFIG", 0);
 	PopAlpha(old);
 
 	// rows: laid out top to bottom, scrolled, faded at the edges
@@ -493,7 +536,8 @@ static void Draw_Settings(float dt)
 		if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
 		else if (set_sel >= 0) focus = &p->settings[set_sel];
 		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
-		Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
+		if (set_restore) Draw_Backups(ROffset(help, 20 * (1 - e), 0));
+		else Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
 		PopAlpha(old);
 	}
 }
@@ -520,6 +564,26 @@ static qbool Settings_Click(int id)
 	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
 	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_SSETUP) { set_binding = set_editing = -1; Setup_Open(); }
+	else if (id == HIT_SRESTORE) {
+		set_restore = !set_restore;
+		set_armed = -1;
+		if (set_restore) set_nbackups = QWL_Config_Backups(set_backups, QWL_CFG_BACKUPS);
+		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id >= HIT_SBACKUP0 && id <= HIT_SBACKUP_LAST) {
+		int i = id - HIT_SBACKUP0;
+		if (i != set_armed) {
+			set_armed = i;
+			UI_Sound(QWL_SND_TICK);
+		}
+		else {
+			qbool ok = i < set_nbackups && QWL_Config_Restore(set_backups[i]);
+			set_armed = -1;
+			set_nbackups = QWL_Config_Backups(set_backups, QWL_CFG_BACKUPS);   // the config replaced is one now
+			UI_Sound(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
+		}
+	}
 	else return false;
 	return true;
 }

@@ -222,6 +222,17 @@ next_glyph:
 	Draw_SetOverallAlpha(old_alpha);
 }
 
+float UI_QuakeText(float x, float y, float h, float max_w, const char *bytes)
+{
+	float scale = h * qwl_ui.s / 8, w = 0;   // the engine's cell: 8 * scale pixels
+	for (; *bytes && w + h <= max_w + 0.01f; bytes++, w += h) {
+		float px = (float)floor(SX(x + w) + 0.5f), py = (float)floor(SY(y) + 0.5f);
+		if (qwlui_clip_on && (px + 8 * scale <= qwlui_clip_x0 || px >= qwlui_clip_x1 || py + 8 * scale <= qwlui_clip_y0 || py >= qwlui_clip_y1)) continue;
+		Draw_SCharacter(px, py, (unsigned char)*bytes, scale);   // slot 0: the player's charset
+	}
+	return w;
+}
+
 float UI_TextAt(float x, float y, qwl_text_t t, const char *str)
 {
 	if (t.upper) str = UI_Upper(str);

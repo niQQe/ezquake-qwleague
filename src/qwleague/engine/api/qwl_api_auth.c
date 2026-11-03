@@ -19,6 +19,39 @@ the shared machinery: qwl_api_internal.h.
 
 static volatile int oauth_cancel;
 
+// A string of raw Quake charset bytes (ingame_nick: each a code point 0-255,
+// so UTF-8 on the wire) back to the bytes; anything past 255 dropped.
+static void QWLA_CopyBytes(json_t *root, const char *key, char *dst, size_t n)
+{
+	const unsigned char *s = (const unsigned char *)json_string_value(json_object_get(root, key));
+	size_t i = 0;
+	while (s && *s && i + 1 < n) {
+		unsigned int c = *s++;
+		if (c >= 0xc0 && c < 0xe0 && (*s & 0xc0) == 0x80) c = ((c & 0x1f) << 6) | (*s++ & 0x3f);
+		else if (c >= 0x80) {   // longer, or stray: not one of the 256
+			while ((*s & 0xc0) == 0x80) s++;
+			continue;
+		}
+		if (c > 0 && c < 256) dst[i++] = (char)c;
+	}
+	dst[i] = '\0';
+}
+
+// ...and the bytes as that string, UTF-8, for json_string.
+static void QWLA_BytesUTF8(const char *bytes, char *dst, size_t n)
+{
+	size_t i = 0;
+	for (; *bytes && i + 2 < n; bytes++) {
+		unsigned char c = (unsigned char)*bytes;
+		if (c < 0x80) dst[i++] = (char)c;
+		else {
+			dst[i++] = (char)(0xc0 | (c >> 6));
+			dst[i++] = (char)(0x80 | (c & 0x3f));
+		}
+	}
+	dst[i] = '\0';
+}
+
 // The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 {
@@ -35,12 +68,95 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	QWLA_CopyStr(root, "cover_id", out->cover_id, sizeof(out->cover_id));
 	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
 	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
+	QWLA_CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
 	out->elo = (int)json_integer_value(json_object_get(root, "elo"));
 	out->career_wins = (int)json_integer_value(json_object_get(root, "career_wins"));
 	out->is_admin = json_is_true(json_object_get(root, "is_admin"));
 	out->state = QWL_ME_READY;
 	json_decref(root);
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// the in-game name: set like the website's settings page does
+
+static qwl_nick_t nick_result;   // qwla_mutex
+
+static int SetNick_Job(void *p)
+{
+	static const char *const keep[] = { "country", "bio", "twitch", "qw_wiki" };   // the profile's other fields
+	static char buf[QWLA_RESP_MAX];   // one save at a time (QWL_NICK_BUSY)
+	char *nick = (char *)p, *text = NULL, err[160], utf[96];
+	qwla_buf_t got = { buf, 0, sizeof(buf) }, saved = { buf, 0, sizeof(buf) };
+	long status = QWLA_Request("GET", "/api/me", NULL, true, &got, NULL, err, sizeof(err));
+	json_t *me = status == 200 ? json_loads(buf, 0, NULL) : NULL, *body;
+	qwl_me_t parsed;
+	qbool ok = false;
+	int i;
+
+	if (me) {   // the rest as the server has it now, exactly: a copy kept here could be stale, or cut short
+		body = json_object();
+		for (i = 0; i < (int)(sizeof(keep) / sizeof(*keep)); i++) {
+			json_t *v = json_object_get(me, keep[i]);
+			json_object_set_new(body, keep[i], v ? json_incref(v) : json_null());
+		}
+		QWLA_BytesUTF8(nick, utf, sizeof(utf));
+		json_object_set_new(body, "ingame_nick", utf[0] ? json_string(utf) : json_null());
+		text = json_dumps(body, JSON_COMPACT);
+		json_decref(body);
+		json_decref(me);
+	}
+	if (text) {
+		status = QWLA_Request("POST", "/api/me/profile", text, true, &saved, NULL, err, sizeof(err));
+		ok = status == 200 && QWLA_ParseMe(buf, &parsed);
+	}
+	SDL_LockMutex(qwla_mutex);
+	if (ok) {
+		nick_result.state = QWL_NICK_SAVED;
+		nick_result.error[0] = '\0';
+		strlcpy(qwla_me.nick, parsed.nick, sizeof(qwla_me.nick));   // the rest of what's held stands (the answer has less of it)
+	}
+	else {
+		nick_result.state = QWL_NICK_FAILED;
+		if (status > 0 && status != 200) QWLA_Error(status, buf, nick_result.error, sizeof(nick_result.error));
+		else strlcpy(nick_result.error, status > 0 ? "bad response from the server" : err, sizeof(nick_result.error));
+	}
+	SDL_UnlockMutex(qwla_mutex);
+	free(text);
+	free(nick);
+	return 0;
+}
+
+void QWL_API_SetNick(const char *nick)
+{
+	size_t len = strlen(nick) + 1;
+	char *arg = malloc(len);
+	SDL_LockMutex(qwla_mutex);
+	if (!arg || nick_result.state == QWL_NICK_BUSY) {
+		SDL_UnlockMutex(qwla_mutex);
+		free(arg);
+		return;
+	}
+	nick_result.state = QWL_NICK_BUSY;
+	nick_result.error[0] = '\0';
+	SDL_UnlockMutex(qwla_mutex);
+	memcpy(arg, nick, len);
+	if (!QWLA_Submit(SetNick_Job, arg)) {
+		free(arg);
+		SDL_LockMutex(qwla_mutex);
+		nick_result.state = QWL_NICK_FAILED;
+		strlcpy(nick_result.error, "Busy - try again.", sizeof(nick_result.error));
+		SDL_UnlockMutex(qwla_mutex);
+	}
+}
+
+qwl_nick_t QWL_API_NickResult(void)
+{
+	qwl_nick_t r;
+	SDL_LockMutex(qwla_mutex);
+	r = nick_result;
+	SDL_UnlockMutex(qwla_mutex);
+	return r;
 }
 
 static void SetAuth(qwl_auth_state_t state, const char *provider, const char *error)

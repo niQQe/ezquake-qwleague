@@ -63,6 +63,36 @@ qbool QWL_UI_NeutralGamma(void)
 	return key_dest == key_menu && m_state == m_qwleague;
 }
 
+int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max)
+{
+	dir_t d = Sys_listdir(va("%s/skins", com_gamedir), "\\.(png|tga|jpg|pcx)$", SORT_BY_NAME);
+	int i, n = 0;
+	for (i = 0; i < d.numfiles && n < max; i++) {
+		char name[QWL_SKIN_NAME];
+		if (d.files[i].isdir) continue;
+		COM_StripExtension(d.files[i].name, name, sizeof(name));
+		if (n && !strcasecmp(names[n - 1], name)) continue;   // the same skin as another picture
+		strlcpy(names[n++], name, QWL_SKIN_NAME);
+	}
+	return n;
+}
+
+qbool QWL_Host_SkinIs32(const char *name)
+{
+	static const char *const ext[] = { "png", "tga", "jpg" };
+	extern cvar_t gl_no24bit;
+	int i;
+	if (gl_no24bit.integer) return false;   // the game wears the .pcx then
+	for (i = 0; i < (int)(sizeof(ext) / sizeof(*ext)); i++) {
+		FILE *f = fopen(va("%s/skins/%s.%s", com_gamedir, name, ext[i]), "rb");
+		if (f) {
+			fclose(f);
+			return true;
+		}
+	}
+	return false;
+}
+
 static int text_focus_frame = -10;
 
 void QWL_Host_TextFocus(void)

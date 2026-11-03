@@ -315,6 +315,10 @@ void  UI_TextBox(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, qwl_valign_t va, c
 float UI_TextAt(float x, float y, qwl_text_t t, const char *str);
 // Like UI_TextAt but ellipsised to max_w.
 void  UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str);
+// Raw Quake charset bytes (a name, a team tag: 1-255 each) in the player's
+// own charset (gl_consolefont: as their console and scoreboard draw them),
+// each a square cell h across from (x, y), at most max_w wide; their width.
+float UI_QuakeText(float x, float y, float h, float max_w, const char *bytes);
 const char *UI_Upper(const char *str);
 // Word-wrapped text from (x, cap line y) within max_w; returns the height used.
 float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str);

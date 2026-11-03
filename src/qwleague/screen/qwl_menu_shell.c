@@ -152,7 +152,7 @@ static float Draw_Account(void)
 	qbool on;
 	int n;
 
-	on = tab == TAB_SETTINGS;
+	on = tab == TAB_SETTINGS || tab == TAB_SETUP;
 	UI_NavCell(gear, HIT_SETTINGS, on, UI_HoverK(HIT_SETTINGS));
 	UI_Pic(RCentered(gear, 22, 22), "icon-gear", on || UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
 	UI_Region(HIT_SETTINGS, gear);
@@ -617,6 +617,8 @@ void Draw_FooterHints(void)
 	           ? (clan_view ? "ESC  all clans      WHEEL  scroll" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      ESC  back")
 	           : tab == TAB_SETTINGS
 	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back"
+	           : tab == TAB_SETUP
+	           ? "ENTER  next      TAB  next field      ESC  cancel"
 	           : tab == TAB_PROFILE
 	           ? "LEFT / RIGHT  mode      ESC  back"
 	           : tab == TAB_LADDER
