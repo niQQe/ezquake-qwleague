@@ -2162,15 +2162,34 @@ def land_hero_from(img):
 # tint rises from the bottom of the tile, strongest under the item's name.
 SHOP_TINTS = {'gold': (245, 178, 26), 'violet': (176, 107, 255), 'blue': (59, 157, 255), 'teal': (88, 229, 212)}
 
-def shop_tint(rgb):
-    """A rounded tile-shaped gradient of the category colour, transparent at
-    the top, ~35% at the bottom, with a soft glow pooled in the lower third."""
-    W, H, r = px(280), px(210), px(14)
-    im = vramp(W, H, lambda t: 92 * max(0.0, (t - 0.35) / 0.65) ** 1.4, rgb)
-    pool = radial((W, int(H * 0.9)), rgb, 50, 1.6)
-    im.alpha_composite(pool, (0, int(H * 0.55)))
-    im.putalpha(ImageChops.multiply(im.getchannel('A'), rounded_mask((W, H), r)))
+def nine_ramp(rgb, fn, pool=0):
+    """A box's foot, darkened or lit right to its edge: a 96px rounded square
+    for UI_NineSlice whose alpha rises with fn(u) (u 0..1) down its middle
+    band, the one stretched to any height, and holds fn(1) in its bottom
+    band, its corners the box's own at any size. The top band is clear, so
+    only the bottom corners show. `pool`: a soft glow of the colour in the
+    middle column (it stretches across with the box), rising over the lower
+    half of the middle band (so it scales with the box's height) to its peak
+    at the band's foot, held through the bottom band (the corners' height)."""
+    S = 96; c = S // 3
+    im = vramp(S, S, lambda t: 0 if t * (S - 1) < c else fn(min(1.0, (t * (S - 1) - c) / (c - 1))), rgb)
+    if pool:
+        g = Image.new('RGBA', (c, S - c)); gp = g.load()
+        foot, ry = c - 1, c * 0.5                            # the middle band's last row (of g); the glow's reach up
+        for y in range(S - c):
+            dy = max(0, foot - y) / ry
+            for x in range(c):
+                d = math.hypot((x + 0.5 - c / 2) / (c / 2), dy)
+                gp[x, y] = rgb + (int(pool * max(0.0, 1 - d) ** 1.6),)
+        im.alpha_composite(g, (c, c))
+    im.putalpha(ImageChops.multiply(im.getchannel('A'), rounded_mask((S, S), c)))
     return im
+
+def shop_tint(rgb):
+    """A shop tile's (or its detail panel's) rarity light from below: clear at
+    the top, ~35% at the foot, with a soft glow pooled in the lower part
+    (UI_NineSlice: the tile's own rounded corners whatever its size)."""
+    return nine_ramp(rgb, lambda u: 92 * max(0.0, (u - 0.3) / 0.7) ** 1.4, pool=50)
 
 
 # ---------------------------------------------------------------- avatar atlas
@@ -2292,6 +2311,7 @@ def manifest(st):
 
     m['shade-top'] = shade_top
     m['shade-bottom'] = shade_bottom
+    m['rr-shade-bottom'] = lambda: nine_ramp((0, 0, 0), lambda u: 255 * u * u * (3 - 2 * u))   # shade-bottom with a box's rounded foot (UI_NineSlice)
     m['ui-cursor'] = ui_cursor
     # white art for UI_*Tint (clan colours): a rim, and a wash rising from the bottom
     m['rim-white'] = lambda: nine_rim((255, 255, 255))

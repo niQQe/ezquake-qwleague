@@ -58,7 +58,8 @@ static void Shop_Select(int i)
 }
 
 // One tile: art on its rarity's light, name, kind, and the price (or OWNED /
-// EQUIPPED). Hover lifts it and lights its rim; the selected one keeps the rim.
+// EQUIPPED). Hover lifts it and brightens its light; the selected one is
+// edged in its rarity.
 static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 {
 	const qwl_item_t *it = &qwl_catalog[ci];
@@ -77,12 +78,13 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 	UI_NineSlice(r, 10, "rr-surface-grad", 1.0f);
 	if (it->kind != QWL_KIND_COVER) {
 		// a stage for frames and portraits: the rarity's light from below
-		UI_Pic(Rect(r.x, r.y, r.w, r.h), va("shop-tint-r-%s", rn), 0.35f + 0.25f * k);
+		UI_NineSlice(r, 10, va("shop-tint-r-%s", rn), 0.35f + 0.25f * k);
 	}
 	Draw_ItemArt(it->kind == QWL_KIND_COVER ? Rect(art.x, art.y, art.w, art.w * 4 / 3) : RInset(art, 8), it, owned ? 0.85f : 1.0f, hot);
 	if (it->kind == QWL_KIND_COVER) {
-		// covers fill the tile; the strip sits on a shade over the art's foot
-		UI_Pic(Rect(r.x, strip.y - 40, r.w, 40 + info), "shade-bottom", 0.9f);
+		// covers fill the tile; the strip sits on a shade over the art's foot,
+		// down to the tile's own rounded corners
+		UI_NineSlice(Rect(r.x, strip.y - 50, r.w, 50 + info), 10, "rr-shade-bottom", 0.9f);
 	}
 	UI_Fill(Rect(r.x + 8, strip.y, r.w - 16, 1), RarityColor(it->rarity, 120));
 
@@ -116,7 +118,7 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 			UI_Pic(Rect(r.x + r.w - 10 - w - 15, y - 2, 12, 12), "coin", 1.0f);
 		}
 	}
-	if (k > 0.01f) UI_NineSlice(r, 10, va("rim-r-%s", rn), (sel ? 0.95f : 0.6f) * k);
+	if (sel) UI_NineSlice(r, 10, va("rim-r-%s", rn), 0.95f * k);
 	if (slot >= 0) UI_Region(HIT_SHITEM0 + slot, r);
 	UI_GrowEnd();
 }
@@ -188,7 +190,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 		UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, "PICK AN ITEM TO TRY IT ON");
 		return;
 	}
-	UI_Pic(r, va("shop-tint-r-%s", rarity_names[bound(0, it->rarity, 4)]), 0.35f);
+	UI_NineSlice(r, 14, va("shop-tint-r-%s", rarity_names[bound(0, it->rarity, 4)]), 0.35f);
 	{
 		qwl_text_t k = TLabel(8.5f, RarityColor(it->rarity, 255)), nm = THead(26, COL_WHITE);
 		k.track = 0.3f; nm.track = 0.02f;
