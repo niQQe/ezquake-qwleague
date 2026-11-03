@@ -18,7 +18,7 @@ your clans' tags are there to take at a click.
 enum {
 	HIT_GBACKDROP = QWL_HITS_GLYPHS,
 	HIT_GGRID,   // the 256 as one region (a frame holds 256 at most: one each would leave none for the rest)
-	HIT_GSPACE, HIT_GBACK, HIT_GCLEAR, HIT_GCANCEL, HIT_GOK, HIT_GNO,
+	HIT_GSPACE, HIT_GBACK, HIT_GCLEAR, HIT_GCANCEL, HIT_GOK,
 	HIT_GCLAN0, HIT_GCLAN_LAST = HIT_GCLAN0 + 1
 };
 
@@ -35,7 +35,6 @@ static const byte team_out[] = { 0x00, 0x20, 0x22, 0x5c };
 static qbool         gl_open;
 static glyphs_kind_t gl_kind;
 static char          gl_bytes[GLYPHS_MAX];
-static qbool         gl_asking;            // a name: "set this as your in-game name?" up
 TRANSIENT static qbool gl_saving;          // ...its save on the way (QWL_API_NickResult)
 TRANSIENT static char  gl_note[120];       // why the last didn't go (a rule, the server's answer)
 TRANSIENT static qwl_rect_t gl_grid;       // where the 256 were drawn...
@@ -89,7 +88,7 @@ void Glyphs_Open(glyphs_kind_t kind, const char *bytes)
 {
 	gl_open = true;
 	gl_kind = kind;
-	gl_asking = gl_saving = false;
+	gl_saving = false;
 	gl_note[0] = '\0';
 	strlcpy(gl_bytes, bytes, min((int)sizeof(gl_bytes), Glyphs_Max() + 1));
 	UI_Sound(QWL_SND_TICK);
@@ -102,21 +101,21 @@ qbool Glyphs_IsOpen(void)
 
 static void Glyphs_Close(void)
 {
-	gl_open = gl_asking = gl_saving = false;
+	gl_open = gl_saving = false;
 }
 
 static void Glyphs_Add(int b)
 {
 	int len = (int)strlen(gl_bytes);
 	gl_note[0] = '\0';
-	gl_asking = false;
 	if (len >= Glyphs_Max() || !Glyphs_Allowed(b, len)) return;
 	gl_bytes[len] = (char)b;
 	gl_bytes[len + 1] = '\0';
 	UI_Sound(QWL_SND_TICK);
 }
 
-// OK: a tag into `team`; a name asked about first, then saved to the account.
+// OK: a tag into `team`; a name saved to the account (the card says what that
+// means, fakenicking and all: no second ask).
 static void Glyphs_Ok(void)
 {
 	int len = (int)strlen(gl_bytes);
@@ -131,12 +130,6 @@ static void Glyphs_Ok(void)
 		Glyphs_Close();
 		return;
 	}
-	if (len && !gl_asking) {   // setting one is a promise (clearing it isn't): the website asks too
-		gl_asking = true;
-		UI_Sound(QWL_SND_TICK);
-		return;
-	}
-	gl_asking = false;
 	gl_saving = true;
 	gl_note[0] = '\0';
 	QWL_API_SetNick(gl_bytes);
@@ -213,8 +206,11 @@ void Glyphs_Draw(float dt)
 	// your clans' tags, to take at a click
 	if (gl_kind == GLYPHS_TEAM && me.state == QWL_ME_READY) {
 		static qwl_profile_t prof;   // the API's cached copy, copied in (big: not on the stack)
-		float x = in.x;
+		float x = in.x, cw;
+		int n = 0;
 		QWL_API_Profile(me.username, &prof);
+		for (i = 0; i < 2; i++) n += prof.clans[i].name[0] && prof.clans[i].team[0];
+		cw = n ? (in.w - 8 * (n - 1)) / n : 0;   // the field's width between them: its edges theirs
 		for (i = 0; i < 2; i++) {
 			char tag[16];
 			qwl_rect_t c;
@@ -223,10 +219,11 @@ void Glyphs_Draw(float dt)
 			{   // a button that takes your clan's tag (a copy: the clan's own is the clan's, on the website)
 				qwl_text_t lt = TLabel(8, COL_FG_2), ut = TLabel(8, COL_ACCENT);
 				const char *label = i ? "YOUR 2ON2 CLAN:" : "YOUR 4ON4 CLAN:";
-				float lw, tw = 16 * (float)strlen(tag);
+				float lw, tw;
 				lt.track = ut.track = 0.2f;
 				lw = UI_TextWidth(lt, label);
-				c = Rect(x, y, 12 + lw + 10 + tw + 14 + UI_TextWidth(ut, "USE") + 12, 34);
+				c = Rect(x, y, cw, 34);
+				tw = c.w - (12 + lw + 10) - (UI_TextWidth(ut, "USE") + 12 + 10);   // the tag: what's left between
 				UI_NineSlice(c, 8, UI_Hover() == HIT_GCLAN0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
 				UI_TextBox(Rect(c.x + 12, c.y, lw, c.h), lt, HA_LEFT, VA_MIDDLE, label);
 				UI_QuakeText(c.x + 12 + lw + 10, c.y + 9, 16, tw, tag);
@@ -274,16 +271,9 @@ void Glyphs_Draw(float dt)
 
 	// out: as it was, or this
 	y = foot_y;
-	if (gl_asking) {
-		UI_Paragraph(in.x, note_y - 18, TBody(12, COL_WHITE), in.w, 17, "Set this as your in-game name? Fakenicking is strictly prohibited and can lead to a ban.");
-		UI_Button(HIT_GNO, Rect(in.x, y, 140, 44), BTN_MUTED, "NO", 0);
-		UI_Button(HIT_GOK, Rect(in.x + in.w - 200, y, 200, 44), BTN_PRIMARY, "YES, SAVE", 0);
-	}
-	else {
-		UI_Button(HIT_GCANCEL, Rect(in.x, y, 140, 44), BTN_MUTED, "CANCEL", 0);
-		UI_Button(HIT_GOK, Rect(in.x + in.w - 200, y, 200, 44), BTN_PRIMARY,
-		          gl_saving ? "SAVING..." : gl_kind == GLYPHS_NAME ? "SAVE NAME" : "USE TAG", 0);
-	}
+	UI_Button(HIT_GCANCEL, Rect(in.x, y, 140, 44), BTN_MUTED, "CANCEL", 0);
+	UI_Button(HIT_GOK, Rect(in.x + in.w - 200, y, 200, 44), BTN_PRIMARY,
+	          gl_saving ? "SAVING..." : gl_kind == GLYPHS_NAME ? "SAVE NAME" : "USE TAG", 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -298,8 +288,8 @@ qbool Glyphs_Click(int id)
 		if (b > 0) Glyphs_Add(b);
 	}
 	else if (id == HIT_GSPACE) Glyphs_Add(' ');
-	else if (id == HIT_GBACK && gl_bytes[0]) { gl_bytes[strlen(gl_bytes) - 1] = '\0'; gl_asking = false; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_GCLEAR) { gl_bytes[0] = '\0'; gl_asking = false; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_GBACK && gl_bytes[0]) { gl_bytes[strlen(gl_bytes) - 1] = '\0'; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_GCLEAR) { gl_bytes[0] = '\0'; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
 	else if (id >= HIT_GCLAN0 && id <= HIT_GCLAN_LAST) {
 		static qwl_profile_t prof;
 		qwl_me_t me = QWL_API_Me();
@@ -311,7 +301,6 @@ qbool Glyphs_Click(int id)
 		for (i = 0; tag[i]; i++) Glyphs_Add((unsigned char)tag[i]);   // through the same rules as a click: what won't do is left out
 	}
 	else if (id == HIT_GOK) Glyphs_Ok();
-	else if (id == HIT_GNO) { gl_asking = false; UI_Sound(QWL_SND_BACK); }
 	else if (id == HIT_GCANCEL) { Glyphs_Close(); UI_Sound(QWL_SND_BACK); }
 	return true;   // the backdrop too: nothing under it
 }
@@ -322,8 +311,7 @@ qbool Glyphs_Key(int key, wchar unichar)
 	if (gl_saving) return true;
 	switch (key) {
 		case K_ESCAPE:
-			if (gl_asking) gl_asking = false;
-			else Glyphs_Close();
+			Glyphs_Close();
 			UI_Sound(QWL_SND_BACK);
 			break;
 		case K_ENTER: case KP_ENTER:
@@ -344,5 +332,4 @@ void Glyphs_Persist(qwl_persist_t *p)
 	PERSIST(p, gl_open);
 	PERSIST(p, gl_kind);
 	PERSIST(p, gl_bytes);
-	PERSIST(p, gl_asking);
 }

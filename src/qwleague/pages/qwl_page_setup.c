@@ -624,7 +624,7 @@ static void Draw_Who(qwl_rect_t r, float dt)
 		qwl_rect_t sides = Rect(right.x, right.y + 18, right.w, right.h - 18 - 48), team = RCutLeft(&sides, (sides.w - 16) / 2, 16);
 		Draw_Side(team, 0, e, dt);
 		Draw_Side(sides, 1, e, dt);
-		Draw_Switch(Rect(right.x, right.y + right.h - 36, min(right.w, 420.0f), 36), HIT_WFULLBRIGHT, "FULLBRIGHT SKINS",
+		Draw_Switch(Rect(team.x, right.y + right.h - 36, team.w, 36), HIT_WFULLBRIGHT, "FULLBRIGHT SKINS",   // under the teammates' card, its edges
 		            atof(Wiz_Get("r_fullbrightSkins")) > 0);
 	}
 	PopAlpha(old);
