@@ -62,6 +62,19 @@ qbool QWL_UI_NeutralGamma(void)
 	return key_dest == key_menu && m_state == m_qwleague;
 }
 
+static int text_focus_frame = -10;
+
+void QWL_Host_TextFocus(void)
+{
+	text_focus_frame = cls.framecount;
+}
+
+qbool QWL_Host_WantsText(void)
+{
+	// said while drawing: this frame's keys go to what the last one drew
+	return key_dest == key_menu && m_state == m_qwleague && cls.framecount - text_focus_frame <= 2;
+}
+
 static float replay_neutral = 1;
 
 void QWL_Host_SetReplayNeutral(float n)

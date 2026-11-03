@@ -336,7 +336,10 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 			qwl_text_t t = TS(F_BODY, 12, 0, COL_WHITE);
 			qbool edit = (set_editing == idx);
 			UI_NineSlice(f, 8, "rr-surface", 1.0f);
-			if (edit) UI_NineSlice(f, 8, "rim-accent", 0.9f);
+			if (edit) {
+				UI_NineSlice(f, 8, "rim-accent", 0.9f);
+				QWL_Host_TextFocus();   // typing comes in the player's keyboard layout
+			}
 			UI_TextFit(f.x + 12, f.y + f.h / 2 - UI_CapHeight(t) / 2, t, f.w - 24, edit ? set_edit.text : Settings_ValueText(s));
 			if (edit && fmod(curtime, 1.0) < 0.55) {
 				float cx = f.x + 12 + min(f.w - 26, UI_TextWidth(t, set_edit.text)) + 1;

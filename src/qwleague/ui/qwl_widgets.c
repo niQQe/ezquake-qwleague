@@ -9,6 +9,7 @@ click to the page.
 #include "quakedef.h"
 #include "qwl_ui.h"
 #include "Ctrl_EditBox.h"
+#include "qwl_host.h"
 
 // ---------------------------------------------------------------------------
 // glide: an indicator easing to where the selection is (snaps the first time)
@@ -452,7 +453,10 @@ void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *
 	qwl_rect_t in = Rect(r.x + 14, r.y, r.w - 28, r.h);
 	int i, len = (int)strlen(e->text);
 	UI_NineSlice(r, 10, "rr-surface-2", 1.0f);
-	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
+	if (focused) {
+		UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
+		QWL_Host_TextFocus();   // typing comes in the player's keyboard layout
+	}
 	if (secret) {
 		for (i = 0; i < len; i++) shown[i] = '*';
 		shown[len] = '\0';

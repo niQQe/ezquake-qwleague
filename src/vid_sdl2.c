@@ -709,8 +709,8 @@ static void keyb_textinputevent(char* text)
 	int len = 0;
 	wchar unichar = 0;
 
-	// Only process text input messages here
-	if (key_dest != key_console && key_dest != key_message)
+	// Only process text input messages here (and the menus': a QWLeague text field's, see Key_Event_TextInput)
+	if (key_dest != key_console && key_dest != key_message && key_dest != key_menu)
 		return;
 
 	if (!*text)

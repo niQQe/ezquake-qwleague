@@ -41,6 +41,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "irc.h"
 #include "qtv.h"
 #include "utils.h"
+#include "qwl_host.h"
 
 extern cvar_t sys_disable_alt_enter;
 
@@ -2097,6 +2098,23 @@ static qbool Key_ConsoleKey(int key)
 }
 
 // Called by the system between frames for both key up and key down events Should NOT be called during an interrupt!
+// A QWLeague text field has the focus: what's typed into it comes from SDL's
+// text input in the player's own keyboard layout, as the console's does
+// (Key_Event_TextInput), not from the built-in US map.
+static qbool Key_MenuText(void)
+{
+	return !in_builtinkeymap.value && QWL_Host_WantsText();
+}
+
+// A key down whose character waits for that text input instead. Not the
+// console toggle, nor Ctrl or left Alt held: those type nothing, they're
+// shortcuts (Ctrl+V pastes). AltGr is Ctrl and right Alt on Windows: it types.
+static qbool Key_MenuTextLater(int key, wchar unichar)
+{
+	return unichar >= 32 && unichar < 127 && Key_MenuText() && !Key_IsConsoleToggle(key)   // 127: K_BACKSPACE
+		&& (!keydown[K_CTRL] || keydown[K_RALT]) && !keydown[K_LALT];
+}
+
 void Key_EventEx (int key, wchar unichar, qbool down)
 {
 	char *kb, cmd[1024];
@@ -2303,6 +2321,8 @@ void Key_EventEx (int key, wchar unichar, qbool down)
 			break;
 
 		case key_menu:
+			if (Key_MenuTextLater(key, unichar))
+				break;   // typed by the text input that follows
 			M_Keydown (key, unichar);
 			break;
 
@@ -2337,7 +2357,7 @@ void Key_EventEx (int key, wchar unichar, qbool down)
 
 void Key_Event (int key, qbool down)
 {
-	qbool processTextInput = (key_dest == key_console || key_dest == key_message);
+	qbool processTextInput = (key_dest == key_console || key_dest == key_message || Key_MenuText());
 	qbool consoleToggle = (key == '`' || key == '~') && !con_tilde_mode.integer;
 	wchar unichar = 0;
 
@@ -2394,6 +2414,13 @@ void Key_Event_TextInput(wchar unichar)
 		if (lastKeyGeneratedCharacter)
 			Key_Console_Backspace();
 		Key_Console(lastKeyDown, unichar);
+	}
+	else if (key_dest == key_menu && Key_MenuText())
+	{
+		// the character as the key: the edit box types what's in its range;
+		// the charset is ASCII, so nothing else
+		if (unichar >= 32 && unichar < 127)
+			M_Keydown (unichar, unichar);
 	}
 }
 

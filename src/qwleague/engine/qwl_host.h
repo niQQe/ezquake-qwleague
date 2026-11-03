@@ -33,6 +33,14 @@ float QWL_UI_GammaNeutral(void);
 float QWL_UI_Neutralize(float v);          // v eased towards 1 by that much
 void  QWL_Host_SetReplayNeutral(float n);
 
+// A text field of the screen has the focus: the UI says so each frame it
+// draws one (UI_TextField). While it does, what's typed reaches the screen
+// from SDL's text input, in the player's own keyboard layout (AltGr+2 is @
+// on a Swedish one), the way the console's does, not from the engine's
+// built-in US map (keys.c; in_builtinkeymap 1 keeps that).
+void  QWL_Host_TextFocus(void);
+qbool QWL_Host_WantsText(void);
+
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 
