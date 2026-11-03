@@ -8,7 +8,7 @@ enum {
 	HIT_CLIP0 = QWL_HITS_CLIPS, HIT_CLIP_LAST = HIT_CLIP0 + 23,   // clip cards (play)
 	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23,           // ... who cut it
 	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
-	HIT_CLPLAY, HIT_CLSORT0, HIT_CLSORT2 = HIT_CLSORT0 + 2,
+	HIT_CLPLAY, HIT_CLSORT, HIT_CLSORT_LAST = HIT_CLSORT + 4,      // the sort's dropdown (box, its three, outside)
 	HIT_CLFIND,
 	HIT_CLIPCANCEL,
 	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * 8 - 1,   // a card's reaction bar: slot * 8 + a reaction, + 7 its add button
@@ -23,11 +23,12 @@ TRANSIENT static qwl_rect_t rx_anchor;
 TRANSIENT static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
 
 
-// The map's art for a clip; round = every corner rounded (else the top two).
-static const char *ClipThumb(const char *map, qbool round)
+// The map's art for a clip: its top corners rounded (a card's top), or flat:
+// square, rounded where it's drawn.
+static const char *ClipThumb(const char *map, qbool flat)
 {
-	const char *n = va("%s/%s", round ? "clipround" : "clipthumb", map[0] ? map : "_none");
-	return map[0] && UI_PicExists(n) ? n : round ? "clipround/_none" : "clipthumb/_none";
+	const char *n = va("%s/%s", flat ? "clipflat" : "clipthumb", map[0] ? map : "_none");
+	return map[0] && UI_PicExists(n) ? n : flat ? "clipflat/_none" : "clipthumb/_none";
 }
 
 const char *ClipModeLabel(const char *id)
@@ -248,7 +249,7 @@ static int    clips_sort = 0;           // newest, most watched, most reactions
 static int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids index
 TRANSIENT static double clips_t0 = -10;           // the list re-enters from here
 static qwl_scroll_t clips_scroll;
-TRANSIENT static qwl_glide_t csort_glide;
+TRANSIENT static qbool clips_drop;       // the sort's dropdown open
 static const char *clips_sort_ids[3] = { "new", "top", "reactions" };
 static const char *clips_sort_labels[3] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
 
@@ -273,6 +274,9 @@ static float ClipsIn(int i)
 	return Stagger(ViewClock(clips_t0) - 0.12f, min(i, 12), 0.05f, 0.6f);
 }
 
+#define CL_HERO_ART_R WP(8)    // the first clip's art: its corners inside its card's (WP(14), the art WP(14) in)
+#define CL_DROP_W     WP(240)  // the sort's dropdown (the profile's)
+
 // The first clip, large: art on the left, what it is on the right.
 static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 {
@@ -289,8 +293,8 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	art = Rect(r.x + WP(14), r.y + WP(14), aw, r.h - WP(28));
 	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
 	UI_Pic(Rect(r.x + aw * 0.6f, r.y - r.h * 0.6f, r.w - aw * 0.4f, r.h * 2.0f), "glow-accent", 0.16f + 0.12f * k);
-	UI_Pic(art, ClipThumb(c->map, true), 1.0f);
-	UI_NineSlice(art, WP(10), "rim-strong", 0.8f);
+	UI_PicRounded(art, ClipThumb(c->map, true), 16.0f / 9, CL_HERO_ART_R, 1.0f);
+	UI_NineSlice(art, CL_HERO_ART_R, "rim-strong", 0.8f);
 	UI_NineSlice(r, WP(14), "rim-border", 1.0f);
 	UI_Region(HIT_CLIP0, art);
 	if (c->has_demo) Draw_PlayDisc(art.x + art.w / 2, art.y + art.h / 2, WP(34), k, busy);
@@ -340,42 +344,24 @@ static void Draw_Clips(float dt)
 {
 	static qwl_clips_t snap;
 	qwl_clips_t *L = &snap;
-	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
+	float w = PageContentW(CW), x0 = (CW - w) / 2, y0, y, e, old;   // the page's whole width
+	qwl_rect_t sort_box;
 	int i;
 
 	UI_ScrollStep(&clips_scroll, dt);
 	y0 = SUBNAV_BOTTOM + WP(22) - clips_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says CLIPS)
 	QWL_API_Clips(NULL, clips_sort_ids[clips_sort], clips_mode ? qwl_profile_mode_ids[clips_mode - 1] : "", L);
 
-	// what's shown, and the sort on its right: a segmented control with a gliding wash
+	// what's shown, as every section's title, and the sort's dropdown on its
+	// right (drawn last, its list over the page)
+	sort_box = Rect(x0 + w - CL_DROP_W, y0, CL_DROP_W, SECTION_TITLE_H);
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t st = TLabel(WP(11), COL_FG_DIM), k = TLabel(WP(9), COL_FG_DIM);
-		float bw[3], total = WP(8), x, tx = 0, tw = 0;
-		qwl_rect_t box;
-		st.track = 0.15f;
-		k.track = 0.3f;
-		for (i = 0; i < 3; i++) { bw[i] = UI_TextWidth(st, clips_sort_labels[i]) + WP(28); total += bw[i]; }
-		box = Rect(x0 + w - total, y0, total, WP(44));
-		UI_TextBox(Rect(x0, y0, w - total, box.h), k, HA_LEFT, VA_MIDDLE, L->state != QWL_LADDER_READY ? "LOADING..."
-		           : va("%s  -  %d CLIPS  -  CUT FROM MATCH DEMOS", Clips_ModeLabel(clips_mode), L->total));
-		UI_NineSlice(box, WP(8), "rr-surface", 0.9f);
-		UI_NineSlice(box, WP(8), "rim-strong", 1.0f);
-		x = box.x + WP(4);
-		for (i = 0; i < 3; i++) { if (i == clips_sort) { tx = x; tw = bw[i]; } x += bw[i]; }
-		UI_Glide(&csort_glide, tx, tw, dt, 16.0f);
-		UI_NineSlice(Rect(csort_glide.x, box.y + WP(4), csort_glide.w, box.h - WP(8)), WP(6), "rr-accent-dim", 1.0f);
-		x = box.x + WP(4);
-		for (i = 0; i < 3; i++) {
-			st.color = i == clips_sort ? COL_ACCENT_HOT : UI_Hover() == HIT_CLSORT0 + i ? COL_WHITE : COL_FG_DIM;
-			UI_TextBox(Rect(x, box.y, bw[i], box.h), st, HA_CENTER, VA_MIDDLE, clips_sort_labels[i]);
-			UI_Region(HIT_CLSORT0 + i, Rect(x, box.y, bw[i], box.h));
-			x += bw[i];
-		}
-	}
+	Draw_SectionTitle(x0, y0, w - CL_DROP_W - WP(24), SECTION_TITLE_H,
+	                  clips_mode ? va("%s CLIPS", UI_Upper(Clips_ModeLabel(clips_mode))) : "ALL CLIPS",
+	                  L->state != QWL_LADDER_READY ? "LOADING..." : va("%d  -  CUT FROM MATCH DEMOS", L->total));
 	PopAlpha(old);
 
-	y = y0 + WP(74);
+	y = y0 + SECTION_TITLE_H + WP(20);
 	if (!L->count) {
 		// nothing yet: three empty frames and how a clip gets made
 		qwl_text_t t = THead(WP(24), COL_FG);
@@ -409,13 +395,17 @@ static void Draw_Clips(float dt)
 		y += WP(330) + WP(34);
 		if (L->count > 1) {
 			e = ClipsIn(1); old = PushAlpha(e);
-			Draw_GroupHead(x0, y, w, "MORE CLIPS", COL_ACCENT, va("%d", L->total - 1));
+			Draw_SectionTitle(x0, y, w, SECTION_TITLE_H, "MORE CLIPS", va("%d", L->total - 1));
 			PopAlpha(old);
-			y = Draw_ClipGrid(x0, y + WP(30), w, 4, L, 1, 1, true, ClipsIn, dt);
+			y = Draw_ClipGrid(x0, y + SECTION_TITLE_H + WP(10), w, 4, L, 1, 1, true, ClipsIn, dt);
 		}
 	}
 	clips_scroll.max = max(0.0f, y + clips_scroll.pos + WP(40) - PAGE_BOTTOM);
 	Draw_ScrollShade(&clips_scroll, 0, CW);
+
+	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
+	UI_Dropdown(sort_box, HIT_CLSORT, clips_sort_labels, 3, clips_sort, clips_drop);
+	PopAlpha(old);
 }
 
 // ---- the hand-off: fetching the demo, or why it can't play ------------------
@@ -539,7 +529,9 @@ static void Clips_Enter(void)
 
 static qbool Clips_PageClick(int id)
 {
-	if (id >= HIT_CLSORT0 && id <= HIT_CLSORT2) Clips_Filter(id - HIT_CLSORT0, clips_mode);
+	if (id == HIT_CLSORT) { clips_drop = !clips_drop; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_CLSORT && id < HIT_CLSORT_LAST) { clips_drop = false; Clips_Filter(id - HIT_CLSORT - 1, clips_mode); }
+	else if (id == HIT_CLSORT_LAST) clips_drop = false;   // outside it
 	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); UI_Sound(QWL_SND_TICK); }
 	else return false;
 	return true;
@@ -547,6 +539,7 @@ static qbool Clips_PageClick(int id)
 
 static qbool Clips_Key(int key, wchar unichar)
 {
+	if (clips_drop && key == K_ESCAPE) { clips_drop = false; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
 		Clips_Filter(clips_sort, (clips_mode + (key == K_RIGHTARROW ? 1 : QWL_PROFILE_MODES)) % (QWL_PROFILE_MODES + 1));
 		return true;

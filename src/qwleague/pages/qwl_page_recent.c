@@ -16,22 +16,23 @@ on top (dev): a duel, a sweep, a decider, an Aim duel, a final.
 #include "qwl_match.h"
 
 #define RC_NAMES 160   // pressable player names on screen
-#define RC_REGIONS 5   // the regions' filter: all, then each (rc_regions)
+#define RC_REGIONS 5   // the regions' filter: all, then each (rc_regions), a dropdown
+#define RC_DROP_W  WP(240)   // ...its box (the clips' sort's)
 #define RC_MODES (QWL_MODES + 1)   // the modes' filter (the sub-bar): all, then each
 
 enum {
 	HIT_RC_CARD0 = QWL_HITS_RECENT, HIT_RC_CARD_LAST = HIT_RC_CARD0 + QWL_FEED_MAX - 1,
 	HIT_RC_NAME0, HIT_RC_NAME_LAST = HIT_RC_NAME0 + RC_NAMES - 1,
-	HIT_RC_REGION0, HIT_RC_REGION_LAST = HIT_RC_REGION0 + RC_REGIONS - 1,
+	HIT_RC_REGION, HIT_RC_REGION_LAST = HIT_RC_REGION + RC_REGIONS + 1,   // the regions' dropdown (box, each, outside)
 	HIT_RC_PREV, HIT_RC_NEXT
 };
 
-static const char *rc_regions[RC_REGIONS][2] = { { "", "ALL" }, { "eu", "EU" }, { "na", "NA" }, { "oce", "OCE" }, { "sa", "SA" } };
+static const char *rc_regions[RC_REGIONS][2] = { { "", "ALL REGIONS" }, { "eu", "EU" }, { "na", "NA" }, { "oce", "OCE" }, { "sa", "SA" } };
 
 static int          rc_mode, rc_region, rc_offset;   // rc_mode: 0 all, else qwl_modes[rc_mode - 1]
 TRANSIENT static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
 static qwl_scroll_t rc_scroll;
-TRANSIENT static qwl_glide_t  rc_region_glide;
+TRANSIENT static qbool        rc_drop;                    // the regions' dropdown open
 TRANSIENT static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
 TRANSIENT static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
 TRANSIENT static char         rc_names[RC_NAMES][40];
@@ -134,7 +135,7 @@ static void Rc_Board(const qwl_feed_item_t *m, const qwl_feed_map_t *mp, qwl_sho
 	b->frags[1] = mp->t2;
 	b->winner = mp->winner_team;
 	b->sides = mp->player_count > 2;
-	if (m->clans) for (k = 0; k < 2; k++) b->side_name[k] = QwPlain(m->clan[k].tag);
+	if (m->clans) for (k = 0; k < 2; k++) b->side_name[k] = m->clan[k].tag;   // raw: Draw_ShotBoard reads it plain
 	for (k = 0; k < 3; k++) {
 		b->swatch[k] = SideSwatch(k, Rc_Kit(m, k), 255);
 		b->light[k] = Rc_Bright(m, k);
@@ -218,7 +219,7 @@ static void Rc_Players(qwl_rect_t r, const qwl_feed_item_t *m)
 		UI_TextAt(x + cw - WP(16) - rw, cy - UI_CapHeight(rt) / 2, rt, rs);
 		nw = UI_TextWidth(nt, who);
 		nw = min(nw, x + cw - WP(16) - nx - rw - (mvp ? UI_MvpBadgeW(WP(22)) + WP(24) : WP(16)));
-		UI_TextFit(nx, cy - UI_CapHeight(nt) / 2, nt, nw, who);
+		UI_TextFit(nx, cy - UI_CapHeight(nt) / 2, nt, nw, QwPlain(who));
 		if (mvp) UI_MvpBadge(nx + nw + WP(12), cy, WP(22));
 		if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(nx - WP(4), cy - av / 2, nw + WP(8), av));
 	}
@@ -410,11 +411,23 @@ static const char *Rc_DayLabel(double when)
 	return FmtDate(when, "%A");
 }
 
+// The regions' dropdown at box, drawn last (its list over the page).
+static void Rc_RegionDrop(qwl_rect_t box)
+{
+	const char *rl[RC_REGIONS];
+	float old = PushAlpha(HeaderIn(0, 0, 0.6f));
+	int i;
+	for (i = 0; i < RC_REGIONS; i++) rl[i] = rc_regions[i][1];
+	UI_Dropdown(box, HIT_RC_REGION, rl, RC_REGIONS, rc_region, rc_drop);
+	PopAlpha(old);
+}
+
 static void Draw_Recent(float dt)
 {
 	static qwl_feed_t snap;
 	qwl_feed_t *F = &snap;
 	float x0 = WP(70), w = CW - 2 * x0, y0, y, e, old;   // (the whole width)
+	qwl_rect_t drop;
 	int i;
 	char day[16] = "";
 
@@ -437,18 +450,14 @@ static void Draw_Recent(float dt)
 	y0 = SUBNAV_BOTTOM + WP(22) - rc_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says RECENT)
 	rc_name_n = 0;
 
-	// what's shown, and the regions on its right
+	// what's shown, and the regions' dropdown on its right
+	drop = Rect(x0 + w - RC_DROP_W, y0, RC_DROP_W, WP(34));
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		const char *rl[RC_REGIONS];
 		qwl_text_t k = TLabel(WP(9), COL_FG_DIM);
-		float rw;
 		k.track = 0.3f;
-		for (i = 0; i < RC_REGIONS; i++) rl[i] = rc_regions[i][1];
-		rw = UI_ChipsWidth(WP(34), WP(11.5f), rl, RC_REGIONS);
-		UI_TextBox(Rect(x0, y0, w - rw, WP(34)), k, HA_LEFT, VA_MIDDLE, F->state != QWL_LADDER_READY ? "LOADING..."
+		UI_TextBox(Rect(x0, y0, w - RC_DROP_W - WP(24), WP(34)), k, HA_LEFT, VA_MIDDLE, F->state != QWL_LADDER_READY ? "LOADING..."
 		           : va("%s  -  %d MATCHES  -  NEWEST FIRST", Rc_FilterName(rc_mode), F->total));
-		UI_Chips(x0 + w - rw, y0, WP(34), WP(11.5f), rl, RC_REGIONS, rc_region, HIT_RC_REGION0, 0, &rc_region_glide, dt);
 	}
 	PopAlpha(old);
 	y = y0 + WP(66);
@@ -458,6 +467,7 @@ static void Draw_Recent(float dt)
 		t.track = 0.3f;
 		UI_TextBox(Rect(x0, y + WP(60), w, 0), t, HA_CENTER, VA_TOP, F->state == QWL_LADDER_FAILED ? va("RECENT GAMES UNAVAILABLE  -  %s", F->error) : "LOADING MATCHES...");
 		rc_scroll.max = 0;
+		Rc_RegionDrop(drop);
 		return;
 	}
 	if (!F->count) {
@@ -465,6 +475,7 @@ static void Draw_Recent(float dt)
 		UI_TextBox(Rect(x0, y + WP(70), w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP,
 		           rc_mode || rc_region ? "Nothing for these filters yet." : "No matches yet. Play one and it lands here.");
 		rc_scroll.max = 0;
+		Rc_RegionDrop(drop);
 		return;
 	}
 
@@ -526,6 +537,7 @@ static void Draw_Recent(float dt)
 
 	rc_scroll.max = max(0.0f, y + rc_scroll.pos - PAGE_BOTTOM);
 	Draw_ScrollShade(&rc_scroll, 0, CW);
+	Rc_RegionDrop(drop);
 }
 
 static void Recent_Enter(void)
@@ -538,7 +550,9 @@ static qbool Recent_Click(int id)
 {
 	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);   // an example has none of its own: the newest real one
 	else if (id >= HIT_RC_NAME0 && id <= HIT_RC_NAME_LAST) Profile_Open(rc_names[id - HIT_RC_NAME0]);
-	else if (id >= HIT_RC_REGION0 && id <= HIT_RC_REGION_LAST) Rc_Filter(rc_mode, id - HIT_RC_REGION0, 0);
+	else if (id == HIT_RC_REGION) { rc_drop = !rc_drop; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) { rc_drop = false; Rc_Filter(rc_mode, id - HIT_RC_REGION - 1, 0); }
+	else if (id == HIT_RC_REGION_LAST) rc_drop = false;   // outside it
 	else if (id == HIT_RC_PREV) Rc_Filter(rc_mode, rc_region, rc_offset - QWL_FEED_MAX);
 	else if (id == HIT_RC_NEXT) Rc_Filter(rc_mode, rc_region, rc_offset + QWL_FEED_MAX);
 	else return false;
@@ -547,6 +561,7 @@ static qbool Recent_Click(int id)
 
 static qbool Recent_Key(int key, wchar unichar)
 {
+	if (rc_drop && key == K_ESCAPE) { rc_drop = false; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
 		Rc_Filter((rc_mode + (key == K_RIGHTARROW ? 1 : 7)) % 8, rc_region, 0);
 		return true;

@@ -84,7 +84,7 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 	UI_TextBox(tag, pt, HA_CENTER, VA_MIDDLE, va("%d", place));
 	UI_Fill(face, HexMix(side, QWL_HEX_BG, 0.8f));
 	UI_AvatarSquare(RInset(face, r.h * 0.08f), p->avatar, 1.0f);
-	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(p->name));
+	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(p->name)));
 	for (c = 0; c < RC_COUNT; c++) {
 		int v = (int)(p->stat[c] * count + 0.5f);
 		if (p->stat[c] < 0) {   // not known (the game's board: the client isn't sent it)

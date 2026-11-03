@@ -42,6 +42,9 @@ qbool       MrIsMe(const qwl_mr_player_t *p);
 const char *MrWho(const qwl_mr_player_t *p);      // their account's name, else their name in the game
 const char *MrTeamLabel(const qwl_matchrep_t *M, int t);
 const char *MrSideLabel(const qwl_matchrep_t *M, int t);   // a team game's team; a duel's player
+int         MrKit(const qwl_matchrep_t *M, int t);         // a side's kit (its clan's top colour), -1: red / blue
+color_t     MrLight(const qwl_matchrep_t *M, int t, int a);    // a side's colour on dark UI (SideLight)
+color_t     MrSwatch(const qwl_matchrep_t *M, int t, int a);   // ...its scoreboard box's (SideSwatch)
 #define MR_TITLE_H WP(40)   // a section's title (the profile's), over what it heads
 float       MrHeading(float x, float y, float w, const char *title, const char *hint);   // ...drawn; where what it heads starts
 float       Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w);

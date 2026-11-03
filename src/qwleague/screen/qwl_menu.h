@@ -414,7 +414,12 @@ qbool Item_Equipped(const qwl_item_t *it);                                     /
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
 #define PANEL_TITLE_H WP(36)   // a panel's title row, above its card
 #define PANEL_GAP     WP(8)    // between the title and the card
+#define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint);
+// A list's picked row (rows h tall, the picked one's top at y): the accent
+// card, easing from row to row (g), grown with the row (grow_id: its region).
+// Drawn between the rows' grounds and their contents.
+void Draw_PickedRow(qwl_glide_t *g, float x, float w, float y, float h, int grow_id, float dt);
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);
 unsigned RarityHex(int rarity);   // (0 common .. 4 mythic)
@@ -439,7 +444,7 @@ color_t SideSwatch(int team, int kit, int a);
 #define SHOT_TOP    WP(36)   // its name along the top, the board under it
 #define SHOT_ROW    WP(20)   // a line of the board
 #define SHOT_LINES  16       // ...the most it has (team indexes: 0..2, as the parsers give them)
-typedef struct { const char *who, *username; int frags, team; } qwl_shotline_t;   // a player on the board
+typedef struct { const char *who, *username; int frags, team; } qwl_shotline_t;   // a player on the board (`who` raw: the board reads QW names plain)
 typedef struct {
 	const qwl_shotline_t *lines; int n;   // its players, in any order
 	int frags[2], winner;                 // the sides' frags; who won it (0: no one yet)

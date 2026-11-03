@@ -77,8 +77,10 @@ int MrRowHit(void)
 // the accent under the pointer, a line under it.
 float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char *username, float max_w)
 {
-	float w = min(UI_TextWidth(t, label), max_w);
 	int hit = MrNameHit(username);
+	float w;
+	label = QwPlain(label);   // a nick dressed in QW characters, readable in our font
+	w = min(UI_TextWidth(t, label), max_w);
 	if (hit >= 0) {
 		qbool hot = UI_Hover() == hit;
 		if (hot) t.color = COL_ACCENT_HOT;
@@ -103,7 +105,8 @@ const char *MrTeamLabel(const qwl_matchrep_t *M, int t)
 {
 	static char buf[2][24];
 	char *o = buf[t == 2];
-	if (M->team_name[t - 1][0]) strlcpy(o, UI_Upper(M->team_name[t - 1]), sizeof(buf[0]));
+	if (M->clans && M->clan[t - 1].tag[0]) strlcpy(o, UI_Upper(QwPlain(M->clan[t - 1].tag)), sizeof(buf[0]));
+	else if (M->team_name[t - 1][0]) strlcpy(o, UI_Upper(QwPlain(M->team_name[t - 1])), sizeof(buf[0]));
 	else snprintf(o, sizeof(buf[0]), "TEAM %d", t);
 	return o;
 }
@@ -119,8 +122,26 @@ float MrHeading(float x, float y, float w, const char *title, const char *hint)
 const char *MrSideLabel(const qwl_matchrep_t *M, int t)
 {
 	int i;
-	if (!M->team_mode) for (i = 0; i < M->player_count; i++) if (M->players[i].team == t) return UI_Upper(MrWho(&M->players[i]));
+	if (!M->team_mode) for (i = 0; i < M->player_count; i++) if (M->players[i].team == t) return UI_Upper(QwPlain(MrWho(&M->players[i])));
 	return MrTeamLabel(M, t);
+}
+
+// A side's kit: its clan's top colour when it's a prac's or a fixture's and
+// both clans have one that differ (SideKits), else -1 (red / blue) — as
+// RECENT GAMES reads it (Rc_Kit) and the web's report does.
+int MrKit(const qwl_matchrep_t *M, int t)
+{
+	return M->clans && t >= 1 && t <= 2 && SideKits(M->clan[0].topcolor, M->clan[1].topcolor) ? M->clan[t - 1].topcolor : -1;
+}
+
+color_t MrLight(const qwl_matchrep_t *M, int t, int a)
+{
+	return SideLight(t, MrKit(M, t), a);
+}
+
+color_t MrSwatch(const qwl_matchrep_t *M, int t, int a)
+{
+	return SideSwatch(t, MrKit(M, t), a);
 }
 
 // ---------------------------------------------------------------------------
@@ -251,8 +272,8 @@ static void MrBoard(const qwl_matchrep_t *M, const qwl_mr_map_t *m, qwl_shotboar
 	b->side_name[0] = MrTeamLabel(M, 1);
 	b->side_name[1] = MrTeamLabel(M, 2);
 	for (k = 0; k < 3; k++) {
-		b->swatch[k] = SideSwatch(k, -1, 255);
-		b->light[k] = SideLight(k, -1, 255);
+		b->swatch[k] = MrSwatch(M, k, 255);
+		b->light[k] = MrLight(M, k, 255);
 	}
 	b->hit = MrNameHit;
 }

@@ -37,6 +37,14 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ACCENT_HOT    QWL_RGB(QWL_HEX_ACCENT_HOT, 255)
 #define COL_ACCENT_DEEP   QWL_RGB(QWL_HEX_ACCENT_DEEP, 255)
 #define COL_WIN           QWL_RGB(QWL_HEX_WIN, 255)
+#define COL_PLATE         QWL_RGB(0x202027, 255)  // a card with no cover: the plain plate a frame or a portrait is sold on
+#define COL_BRASS         QWL_RGB(0xc9a227, 255)  // the shop's premium tiles: their brass edge and hairlines
+#define COL_PCARD         QWL_RGB(0x1a1918, 255)  // ...their warm plate
+#define COL_EMBER_CORE    QWL_RGB(0xffedd2, 255)  // the rune's embers (web runeReward: CORE...
+#define COL_EMBER_AMBER   QWL_RGB(0xffbe73, 255)  // ...to AMBER)
+#define COL_EMBER_HALO    QWL_RGB(0xe68c46, 255)  // ...and the halo they rise out of
+#define COL_CREAM         QWL_RGB(0xf7f0dd, 255)  // a Rune balance
+#define COL_PSTAGE        QWL_RGB(0x191820, 255)  // ...and the stage the card stands on
 #define COL_WIN_DEEP      QWL_RGB(0x1f9e55, 255)  // the win green deep enough for white on it (a count's pill)
 #define COL_LOSS          QWL_RGB(QWL_HEX_LOSS, 255)
 #define COL_GOLD          QWL_RGB(QWL_HEX_WARN, 255)
@@ -339,6 +347,11 @@ typedef struct {
 	qbool       online;
 } qwl_card_t;
 void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
+// The same card with no player on it (web ProfileCardThumb, nameless): the
+// portrait slot where a named card has it, a stand-in figure in it unless
+// `avatar` is given, no name. `cover` NULL: a plain plate, for a card selling
+// a frame or a portrait (a cover behind it would compete). r: 308:416.
+void UI_CardThumb(qwl_rect_t r, const char *cover, const char *frame, const char *avatar);
 
 // ---- shared components (qwl_ui.c, end)
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.
@@ -384,7 +397,6 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
-float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // how wide UI_Chips would draw them
 
 void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card in its own colour, its corners soft
 void    UI_Box(qwl_rect_t r, color_t c);                   // ...a box (c: COL_ROW and its kin), edged in COL_BOX_RIM

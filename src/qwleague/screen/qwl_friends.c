@@ -14,8 +14,8 @@ pointer, asks to remove them (pressed again: gone).
 A request that arrives while you're elsewhere toasts (qwl_notify.c), its
 button opening this.
 
-qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (the dev client
-shows them from the start). Examples are only ever changed here: none of
+qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (off by
+default, the dev client too). Examples are only ever changed here: none of
 them is sent to the server.
 */
 
@@ -65,11 +65,7 @@ TRANSIENT static int          fr_req_known = -1;    // the newest request seen (
 TRANSIENT static qwl_friend_t fr_row[FR_ROWS];      // row slot -> its friend, as drawn
 TRANSIENT static qwl_freq_t   fr_req[FR_REQS];      // ...its request
 TRANSIENT static char         fr_find[FR_FIND_N][40];
-#ifdef QWL_HOT
-TRANSIENT static qbool        fr_mock = true;       // qwl_mock_friends: examples in (the dev client shows them)
-#else
-TRANSIENT static qbool        fr_mock;
-#endif
+TRANSIENT static qbool        fr_mock;              // qwl_mock_friends: examples in (dev: off, the account's real ones show)
 TRANSIENT static qwl_friend_t fr_mocks[FR_MOCK_N];
 TRANSIENT static int          fr_mock_n = -1;       // -1: not made yet
 TRANSIENT static qwl_freq_t   fr_mock_reqs[FR_MOCK_REQ_N];
@@ -298,9 +294,8 @@ static void Fr_ReqRow(qwl_rect_t r, const qwl_freq_t *q, int slot, float a)
 	fr_req[slot] = *q;
 	mt.track = 0.25f;
 	UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
-	UI_NineSliceTint(Rect(r.x, r.y + WP(14), WP(3), r.h - WP(28)), WP(1.5f), "rr-white", COL_ACCENT, 1.0f);
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), q->avatar, -1);
-	UI_TextFit(tx, cy - WP(12) - UI_CapHeight(nt) / 2, nt, r.x + r.w - WP(20) - bw - WP(12) - tx, UI_Upper(q->username));
+	UI_TextFit(tx, cy - WP(12) - UI_CapHeight(nt) / 2, nt, r.x + r.w - WP(20) - bw - WP(12) - tx, UI_Upper(QwPlain(q->username)));
 	UI_TextFit(tx, cy + WP(10) - UI_CapHeight(mt) / 2, mt, r.x + r.w - WP(20) - bw - WP(12) - tx,
 	           q->created_at > 0 ? va("WANTS TO BE FRIENDS  -  %s", FmtAgo(q->created_at)) : "WANTS TO BE FRIENDS");
 	Fr_Button(Rect(r.x + r.w - WP(20) - bw, cy - FR_BTN / 2, FR_BTN, FR_BTN), HIT_FR_OK0 + slot, "icon-check", QWL_HEX_WIN, 1.0f);
@@ -329,7 +324,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot, float a)
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", 0.85f * k);
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), f->avatar, !f->online ? 0 : f->away ? 2 : 1);
 	tw = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(12) - tx;
-	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(f->username));
+	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(QwPlain(f->username)));
 	UI_TextFit(tx, cy + WP(11) - UI_CapHeight(st) / 2, st, tw, status);
 	if (armed) {   // asking: the cross became REMOVE
 		qwl_rect_t b = Rect(r.x + r.w - WP(20) - WP(96), cy - FR_BTN / 2, WP(96), FR_BTN);
@@ -355,7 +350,7 @@ static void Fr_FindRow(qwl_rect_t r, const char *name, int slot)
 	strlcpy(fr_find[slot], name, sizeof(fr_find[0]));
 	UI_NineSlice(r, WP(8), "rr-surface-row", 0.7f);
 	if (hot) UI_NineSlice(r, WP(8), "rr-surface-row-hot", 0.8f);
-	UI_TextFit(r.x + WP(16), cy - UI_CapHeight(nt) / 2, nt, bx - 2 * FR_BTN - r.x - WP(16), UI_Upper(name));
+	UI_TextFit(r.x + WP(16), cy - UI_CapHeight(nt) / 2, nt, bx - 2 * FR_BTN - r.x - WP(16), UI_Upper(QwPlain(name)));
 	if (friend_) Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-check", QWL_HEX_WIN, 1.0f);
 	else Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), busy ? -1 : HIT_FR_ADD0 + slot, "icon-plus", QWL_HEX_ACCENT, busy ? 0.4f : 1.0f);
 	Fr_Button(Rect(bx - FR_BTN - WP(8), cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-profile", QWL_HEX_FG_DIM, 1.0f);

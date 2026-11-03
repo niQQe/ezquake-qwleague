@@ -799,7 +799,8 @@ def copy(path):
 
 def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
     """A clip card's top: the map's art lifted out of the dark under the web's
-    accent glow (ProfileClips.svelte), top corners rounded to the card's."""
+    accent glow (ProfileClips.svelte), top corners rounded to the card's
+    (all_corners: every one; r=0: none)."""
     w, h = size
     base = Image.new('RGBA', size, (15, 16, 21, 255))
     if src:
@@ -2260,7 +2261,7 @@ def manifest(st):
         'rr-button-dark': lambda: nine_fill((44, 46, 58)), 'rr-button-dark-hot': lambda: nine_fill((56, 58, 72)),
         # art from the web app
         'logo-symbol': lambda: copy(f'{st}/logo-symbol.webp'),
-        'coin': lambda: copy(f'{st}/misc/coin.webp'),
+        'rune': lambda: copy(f'{st}/rune.png'),
         'icon-play': play_icon,
         # top bar (Overwatch-style)
         'topbar-band': topbar_band,
@@ -2363,8 +2364,10 @@ def manifest(st):
         if f.endswith('.webp'):
             m[f'clipthumb/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}'))
             m[f'clipround/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', all_corners=True))
+            m[f'clipflat/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', r=0, all_corners=True))   # square: rounded where drawn (UI_PicRounded)
     m['clipthumb/_none'] = lambda: clip_thumb(None)
     m['clipround/_none'] = lambda: clip_thumb(None, all_corners=True)
+    m['clipflat/_none'] = lambda: clip_thumb(None, r=0, all_corners=True)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))

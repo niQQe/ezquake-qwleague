@@ -251,7 +251,6 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 	qwl_text_t lab = TBody(13, focus ? COL_WHITE : COL_FG);
 
 	UI_NineSlice(row, 8, focus ? "rr-surface-row-hot" : hot ? "rr-surface-row" : "rr-surface", focus || hot ? 1.0f : 0.55f);
-	if (focus) UI_Fill(Rect(row.x, row.y + 8, 3, row.h - 16), COL_ACCENT);
 	UI_TextFit(row.x + 18, row.y + row.h / 2 - UI_CapHeight(lab) / 2, lab, ctl.x - row.x - 30, s->label);
 	UI_Region(HIT_SROW0 + slot, row);
 

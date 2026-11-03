@@ -8,7 +8,7 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
 
-static void Parse_FeedClan(json_t *c, qwl_feed_clan_t *o)
+void QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o)
 {
 	json_t *v;
 	QWLA_CopyStr(c, "name", o->name, sizeof(o->name));
@@ -158,8 +158,8 @@ static void Parse_Feed(json_t *r, void *out)
 				}
 			}
 			if (json_is_object(c1) && json_is_object(c2)) {
-				Parse_FeedClan(c1, &o->clan[0]);
-				Parse_FeedClan(c2, &o->clan[1]);
+				QWLA_ParseClan(c1, &o->clan[0]);
+				QWLA_ParseClan(c2, &o->clan[1]);
 				o->clans = true;
 			}
 		}
@@ -244,8 +244,8 @@ static void Parse_Lives(json_t *r, void *out)
 			json_t *c1 = json_object_get(link, "clan1"), *c2 = json_object_get(link, "clan2");
 			if (o->tournament) QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
 			if (json_is_object(c1) && json_is_object(c2)) {
-				Parse_FeedClan(c1, &o->clan[0]);
-				Parse_FeedClan(c2, &o->clan[1]);
+				QWLA_ParseClan(c1, &o->clan[0]);
+				QWLA_ParseClan(c2, &o->clan[1]);
 				o->clans = true;
 			}
 		}
@@ -487,6 +487,17 @@ static void Parse_MatchRep(json_t *r, void *out)
 	m->test_match = QWLA_JInt(r, "test_match") != 0;
 	m->received_at = (double)json_integer_value(json_object_get(r, "received_at"));
 	QWLA_CopyStr(r, "mode", m->mode, sizeof(m->mode));
+	{
+		// a prac's or tournament fixture's sides are clans, wearing their kits
+		json_t *link = json_object_get(r, "tournament"), *c1, *c2;
+		if (!json_is_object(link)) link = json_object_get(r, "prac");
+		c1 = json_object_get(link, "clan1"); c2 = json_object_get(link, "clan2");
+		if (json_is_object(c1) && json_is_object(c2)) {
+			QWLA_ParseClan(c1, &m->clan[0]);
+			QWLA_ParseClan(c2, &m->clan[1]);
+			m->clans = true;
+		}
+	}
 	json_array_foreach(players, i, e) {
 		if (m->player_count >= QWL_MR_PLAYERS) break;
 		ParseMrPlayer(e, json_array_get(json_object_get(raw, "players"), i), &m->players[m->player_count++]);

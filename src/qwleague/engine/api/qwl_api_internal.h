@@ -66,6 +66,7 @@ const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+void  QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o);                 // a clan brief: name, tag, kit (-1: unset)
 int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
 void  QWLA_OpenURL(const char *url);                                  // in the browser (qwl_api_auth.c)
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer (qwl_api_auth.c)

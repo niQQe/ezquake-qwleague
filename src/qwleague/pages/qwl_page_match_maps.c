@@ -89,9 +89,9 @@ static void MrTableSide(qwl_rect_t rr, float cw, const qwl_mr_map_t *m, const qw
 	qwl_text_t nt = THead(WP(13), COL_WHITE);
 	int c;
 	MrTeamLine(m, t, &tl);
-	UI_Fill(rr, SideSwatch(t, -1, 70));
-	UI_Fill(Rect(rr.x, rr.y, WP(3), rr.h), SideLight(t, -1, 255));
-	UI_Fill(Rect(rr.x + WP(17), rr.y + rr.h / 2 - WP(5), WP(10), WP(10)), SideLight(t, -1, 255));
+	UI_Fill(rr, MrSwatch(M, t, 70));
+	UI_Fill(Rect(rr.x, rr.y, WP(3), rr.h), MrLight(M, t, 255));
+	UI_Fill(Rect(rr.x + WP(17), rr.y + rr.h / 2 - WP(5), WP(10), WP(10)), MrLight(M, t, 255));
 	UI_TextAt(rr.x + WP(35), rr.y + rr.h / 2 - UI_CapHeight(nt) / 2, nt, MrTeamLabel(M, t));
 	for (c = 0; c < MC_COLS; c++) {
 		qwl_text_t vt = TS(F_DISPLAY, WP(12), 0.02f, c == MC_QWLR && tl.rating >= 0 ? UI_QwlrColor(tl.rating) : COL_FG);
@@ -104,12 +104,12 @@ static void MrTableSide(qwl_rect_t rr, float cw, const qwl_mr_map_t *m, const qw
 // edge when it's you, their name (to their profile), their figures — the
 // rating on its chip, the frags on their side's swatch, each figure that led
 // the lobby starred.
-static void MrTablePlayer(qwl_rect_t rr, float cw, const qwl_mr_player_t *p, qbool team_mode, const float *best, const qbool *tie_all, int n)
+static void MrTablePlayer(qwl_rect_t rr, float cw, const qwl_matchrep_t *M, const qwl_mr_player_t *p, qbool team_mode, const float *best, const qbool *tie_all, int n)
 {
 	int hit = MrRowHit(), c;
 	float cy = rr.y + rr.h / 2;
 	qwl_text_t nt = TBody(WP(13), MrIsMe(p) ? COL_ACCENT : COL_WHITE);
-	if (p->team) UI_Fill(rr, SideLight(p->team, -1, 14));
+	if (p->team) UI_Fill(rr, MrLight(M, p->team, 14));
 	if (hit >= 0) {
 		if (UI_Hover() == hit) UI_Fill(rr, COL_RULE_FAINT);
 		UI_Region(hit, rr);
@@ -128,7 +128,7 @@ static void MrTablePlayer(qwl_rect_t rr, float cw, const qwl_mr_player_t *p, qbo
 		}
 		else if (c == MC_F) {
 			qwl_rect_t chip = Rect(cx - WP(15), cy - WP(11), WP(30), WP(22));
-			Draw_FragBox(chip, p->frags, SideSwatch(p->team, -1, 255), 1.0f);
+			Draw_FragBox(chip, p->frags, MrSwatch(M, p->team, 255), 1.0f);
 			if (lead) MrStar(chip.x + chip.w + WP(3), cy);
 		}
 		else {
@@ -179,7 +179,7 @@ static float MrTable(float x0, float y, float w, const qwl_mr_map_t *m, qbool te
 			float o;
 			if (team_mode && p->team != j + 1) continue;
 			o = PushAlpha(MrIn(8 + row++, 0.03f, 0.5f));
-			MrTablePlayer(Rect(r.x + 1, y, r.w - 2, MR_ROW_H), cw, p, team_mode, best, tie_all, n);
+			MrTablePlayer(Rect(r.x + 1, y, r.w - 2, MR_ROW_H), cw, M, p, team_mode, best, tie_all, n);
 			PopAlpha(o);
 			y += MR_ROW_H;
 		}
@@ -228,7 +228,7 @@ static void Draw_MrTopRow(qwl_rect_t r, const qwl_mr_player_t *p, int place)
 	UI_Portrait(Rect(r.x + WP(16), cy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, NULL, pc, 0);
 	x = r.x + WP(16) + av + WP(14);
 	UI_TextAt(x, cy - WP(15), kick, place == 1 ? "MAP MVP" : place == 2 ? "2ND" : "3RD");
-	UI_TextFit(x, cy - WP(1), name, WP(220), MrWho(p));
+	UI_TextFit(x, cy - WP(1), name, WP(220), QwPlain(MrWho(p)));
 	// the strip, right-aligned: each figure over its label, hairlines between
 	for (k = 0; k < n; k++) {
 		wv = UI_TextWidth(val, v[k]);
@@ -345,7 +345,7 @@ float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, fl
 		UI_NineSlice(box, WP(12), "rim-border", 0.8f);
 	}
 	UI_ClipBegin(RInset(r, 1));
-	UI_PicTint(Rect(r.x + r.w * 0.55f, r.y - r.h * 0.6f, r.w * 0.6f, r.h * 2.2f), "glow-white", SideLight(m->winner_team, -1, 255), 0.10f);
+	UI_PicTint(Rect(r.x + r.w * 0.55f, r.y - r.h * 0.6f, r.w * 0.6f, r.h * 2.2f), "glow-white", MrLight(M, m->winner_team, 255), 0.10f);
 	UI_TextBox(Rect(r.x, r.y + r.h - WP(96), r.w - WP(10), 0), THead(WP(110), COL_RULE_FAINT), HA_RIGHT, VA_TOP, m->map);
 	UI_ClipEnd();
 	UI_Fill(Rect(r.x + 1, r.y + r.h - 1, r.w - 2, 1), COL_RULE);   // the card from its table

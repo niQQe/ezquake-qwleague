@@ -66,15 +66,8 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			UI_GrowEnd();
 			PopAlpha(old);
 		}
-		UI_Glide(&mode_glide, y + prof_mode * WP(66), WP(60), dt, 18.0f);   // the highlight, easing to the mode picked
 		e = TabIn(1 + prof_mode, 0.04f, 0.5f); old = PushAlpha(e);
-		{   // grown as its row is
-			qwl_rect_t hl = Rect(lx, mode_glide.x, lw, WP(60));
-			UI_GrowBegin(HIT_POROW0 + prof_mode, hl);
-			UI_Box(hl, COL_ROW_TOP);
-			UI_Fill(Rect(hl.x, hl.y, WP(3), hl.h), COL_ACCENT);
-			UI_GrowEnd();
-		}
+		Draw_PickedRow(&mode_glide, lx, lw, y + prof_mode * WP(66), WP(60), HIT_POROW0 + prof_mode, dt);   // the highlight, easing to the mode picked
 		PopAlpha(old);
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {
 			qwl_rect_t row = Rect(lx, y, lw, WP(60)), bar;
@@ -87,8 +80,8 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(qwl_modes[i].label));
 			UI_TextBox(Rect(row.x, row.y + WP(14), row.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, games[i] == 1 ? "1 MATCH" : va("%d MATCHES", games[i]));
 			bar = Rect(row.x + WP(10) + th + WP(14), row.y + row.h - WP(17), row.w - th - WP(38), WP(6));
-			UI_NineSliceTint(bar, WP(3), "rr-white", COL_SURFACE_3, 1.0f);
-			if (games[i]) UI_NineSliceTint(Rect(bar.x, bar.y, max(WP(6), bar.w * games[i] / most), bar.h), WP(3), "rr-white", sel ? COL_ACCENT : COL_FG_DIM, 1.0f);
+			UI_NineSliceTint(bar, WP(3), "rr-white", sel ? COL_ACCENT_DEEP : COL_SURFACE_3, 1.0f);   // on the accent: its deep, its fill white
+			if (games[i]) UI_NineSliceTint(Rect(bar.x, bar.y, max(WP(6), bar.w * games[i] / most), bar.h), WP(3), "rr-white", sel ? COL_WHITE : COL_FG_DIM, 1.0f);
 			UI_Region(HIT_POROW0 + i, row);
 			UI_GrowEnd();
 			PopAlpha(old);

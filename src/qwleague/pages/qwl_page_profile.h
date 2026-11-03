@@ -38,7 +38,7 @@ enum {
 // the dropdown open (prof_drop): one at a time across the page
 enum { PDROP_NONE, PDROP_OV_MODE, PDROP_OV_METRIC, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE };
 
-#define OV_TITLE WP(42)      // a section's title row: the title, its figure or its dropdown
+#define OV_TITLE SECTION_TITLE_H   // a section's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)      // ...a dropdown's height on it
 
 extern int          prof_drop;     // PDROP_*
@@ -73,7 +73,7 @@ void  ProfStats_Persist(qwl_persist_t *p);
 float ProfMastery_Draw(float x0, float y0, float w, const char *who);
 
 // ACHIEVEMENTS
-float ProfAch_Draw(float x0, float y0, float w, const char *who);
+float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt);
 qbool ProfAch_Click(int id, int was_open);
 void  ProfAch_Persist(qwl_persist_t *p);
 

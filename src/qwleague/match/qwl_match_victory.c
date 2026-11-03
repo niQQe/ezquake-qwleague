@@ -84,7 +84,7 @@ static void Draw_ViPlayer(const qwl_result_player_t *p, int i, int n, float cx, 
 		yt.track = 0.3f;
 		UI_TextBox(Rect(plate.x, plate.y + 5, plate.w, 14), yt, HA_CENTER, VA_MIDDLE, "YOU");
 	}
-	UI_TextBox(Rect(plate.x + 10, plate.y + (p->me ? 8 : 0), plate.w - 20, plate.h), nt, HA_CENTER, VA_MIDDLE, UI_Upper(p->name));
+	UI_TextBox(Rect(plate.x + 10, plate.y + (p->me ? 8 : 0), plate.w - 20, plate.h), nt, HA_CENTER, VA_MIDDLE, UI_Upper(QwPlain(p->name)));
 	PopAlpha(o);
 }
 

@@ -14,7 +14,7 @@ A toast drops in at the top right for each new one: its tile, title and
 detail, its button when it asks something; it goes after a few seconds
 (the pointer on it holds it), a line along its foot running down the time.
 
-qwl_mock_notes puts examples in (the dev client shows them from the start);
+qwl_mock_notes puts examples in (off by default, the dev client too);
 qwl_toast <n> toasts the n-th example.
 */
 
@@ -85,11 +85,7 @@ TRANSIENT static qwl_scroll_t nt_scroll;
 TRANSIENT static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
 TRANSIENT static int          nt_fresh_n;
 TRANSIENT static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification, as drawn (the feed may rebuild before the click)
-#ifdef QWL_HOT
-TRANSIENT static qbool        nt_mock = true;        // qwl_mock_notes: example notifications in (the dev client shows them)
-#else
-TRANSIENT static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev)
-#endif
+TRANSIENT static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev: off, the account's real ones show)
 TRANSIENT static qwl_notif_t  nt_mocks[NT_MOCK_N];
 TRANSIENT static int          nt_mock_n = -1;        // -1: not made yet
 TRANSIENT static int          nt_mock_gen;           // bumped when an example changes
@@ -434,7 +430,6 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 
 	if (fresh) UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", (leads ? 0.85f : 0.4f) * k);
-	if (fresh) UI_NineSliceTint(Rect(r.x, r.y + WP(16), WP(3), r.h - WP(32)), WP(1.5f), "rr-white", COL_ACCENT, 1.0f);
 	Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(44), WP(44)), n, a);
 
 	UI_TextFit(tx, y, tt, NT_TEXT_W, n->title);

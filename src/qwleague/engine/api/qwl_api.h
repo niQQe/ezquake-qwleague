@@ -531,6 +531,8 @@ typedef struct {
 	int   id, session_id, bestof, score[2], winner_team, map_count, player_count;
 	qbool forfeit, test_match, official, team_mode;
 	char  mode[12], team_name[2][16];
+	qbool clans;                                // a prac's or fixture's two clans (team 1 = clan[0]): their kits
+	qwl_feed_clan_t clan[2];
 	double received_at;
 	qwl_mr_player_t players[QWL_MR_PLAYERS];   // the series: points moved, avatars
 	qwl_mr_map_t maps[QWL_MR_MAPS];
@@ -706,6 +708,9 @@ typedef struct {
 	double ready_deadline, vote_deadline, connect_deadline;
 	float  ready_window, vote_window;        // the windows those deadlines close (seconds)
 	int    n_players, my_team;
+	qbool  clans;                            // a prac's or fixture's two clans (team 1 = clan[0]): their kits
+	qwl_feed_clan_t clan[2];
+	char   team_name[2][40];                 // a prac's or fixture's sides by name (a clan's; a solo entry's player), "" none
 	qwl_mm_player_t players[QWL_MM_PLAYERS];
 	int    n_pool, picks_per_player, bans_per_player, votes_cast, votes_expected;
 	qwl_mm_map_t pool[QWL_POOL_MAPS];

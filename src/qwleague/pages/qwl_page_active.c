@@ -118,7 +118,7 @@ static void Ac_Board(const qwl_live_t *g, int mi, qwl_shotboard_t *b, qwl_shotli
 	b->frags[1] = live ? Ac_Frags(g, 2, &k2) : g->map_score[mi][1];
 	b->winner = live ? 0 : g->map_winner[mi];
 	b->sides = g->player_count > 2;
-	if (g->clans) for (k = 0; k < 2; k++) b->side_name[k] = QwPlain(g->clan[k].tag);
+	if (g->clans) for (k = 0; k < 2; k++) b->side_name[k] = g->clan[k].tag;   // raw: Draw_ShotBoard reads it plain
 	for (k = 0; k < 3; k++) {
 		b->swatch[k] = Ac_Fill(g, k);
 		b->light[k] = Ac_Bright(g, k);
@@ -168,7 +168,7 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 		UI_TextBox(tile, TLabel(WP(9), COL_WHITE), HA_CENTER, VA_MIDDLE, QwPlain(g->clan[team - 1].tag));
 		x += WP(50);
 	}
-	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, UI_Upper(name));
+	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, UI_Upper(QwPlain(name)));
 
 	for (k = 0; k < g->player_count; k++) {   // its players, the most points first
 		const qwl_live_player_t *p = &g->players[k];
@@ -192,7 +192,7 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 		if (p->elo) Draw_TierBadge(Rect(slip.x + slip.w - WP(12) - ew - WP(8) - bs, scy - bs / 2, bs, bs), ti, false);
 		nw = UI_TextWidth(pn, p->username);
 		nw = min(nw, slip.x + slip.w - WP(12) - ew - WP(16) - bs - nx);
-		UI_TextFit(nx, scy - UI_CapHeight(pn) / 2, pn, nw, p->username);
+		UI_TextFit(nx, scy - UI_CapHeight(pn) / 2, pn, nw, QwPlain(p->username));
 		if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), slip.y, nw + WP(8), slip.h));
 	}
 	return Ac_SideH(g, team);

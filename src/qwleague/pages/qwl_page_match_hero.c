@@ -8,6 +8,15 @@ score (qwl_page_match.h).
 #define MR_HERO_H   WP(150)   // one band, scrolling away with the report
 #define MR_SIDE_W   WP(220)   // a side's name beside the score, at most
 
+// A side's series score: its colour, dimmed when the other side won — the
+// red / blue pair's own tokens, a clan kit's light taken toward the ground.
+static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
+{
+	qbool lost = M->winner_team == 3 - t;
+	if (MrKit(M, t) < 0) return t == 1 ? (lost ? COL_TEAM1_DIM : COL_TEAM1) : (lost ? COL_TEAM2_DIM : COL_TEAM2);
+	return lost ? ColorMix(MrLight(M, t, 255), COL_BG, 0.45f) : MrLight(M, t, 255);
+}
+
 // The head, Overwatch's end-of-match way: one band, full bleed, on the first
 // map's art (darkened, each side's colour coming in from its edge) — the
 // verdict big on the left over a line of what it was (yours: VICTORY or
@@ -24,7 +33,7 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	for (i = 0; i < M->map_count; i++) tot += M->maps[i].duration;
 	if (!M->winner_team) { v = "DRAW"; vt.color = COL_FG_2; }
 	else if (my_team) { v = M->winner_team == my_team ? "VICTORY" : "DEFEAT"; vt.color = M->winner_team == my_team ? COL_WIN : COL_LOSS; }
-	else { v = va("%s WINS", MrSideLabel(M, M->winner_team)); vt.color = SideLight(M->winner_team, -1, 255); vt.px = WP(46); }
+	else { v = va("%s WINS", MrSideLabel(M, M->winner_team)); vt.color = MrLight(M, M->winner_team, 255); vt.px = WP(46); }
 	what = va("%s%s   -   %s   -   %s%s", UI_Upper(M->mode), M->bestof > 1 ? va("   -   BEST OF %d", M->bestof) : "",
 	          FmtClock(tot), FmtDate(M->received_at, "%b %d  %H:%M"), M->test_match ? "   -   TEST MATCH" : M->forfeit ? "   -   FORFEIT" : "");
 	mt.track = 0.25f;
@@ -41,7 +50,7 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	for (i = 1; i <= 2; i++) {
 		float fw = CW * 0.42f;
 		UI_PicTint(Rect(i == 1 ? band.x : band.x + CW - fw, y, fw, MR_HERO_H), i == 1 ? "flank-plate" : "flank-plate-r",
-		           SideLight(i, -1, 255), M->winner_team == i ? 0.42f : 0.28f);
+		           MrLight(M, i, 255), M->winner_team == i ? 0.42f : 0.28f);
 	}
 	UI_PicTint(Rect(band.x, y + MR_HERO_H - WP(50), CW, WP(50)), "ramp", COL_BG, 0.85f);   // its foot into the page
 	UI_ClipEnd();
@@ -62,20 +71,20 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 		snprintf(b, sizeof(b), "%d", M->score[1]);
 		wa = UI_TextWidth(st, a); wb = UI_TextWidth(st, b);
 		tn.track = 0.15f;
-		tn.color = SideLight(2, -1, 255);
+		tn.color = MrLight(M, 2, 255);
 		wn = UI_TextWidth(tn, MrSideLabel(M, 2));
 		x -= min(wn, MR_SIDE_W);
 		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 2));
 		x -= WP(22) + wb;
-		st.color = M->winner_team == 1 ? COL_TEAM2_DIM : COL_TEAM2;
+		st.color = Mr_ScoreColor(M, 2);
 		UI_TextAt(x, mid - cap / 2, st, b);
 		x -= gap;
 		UI_TextAt(x - UI_TextWidth(dash, ":") / 2, mid - UI_CapHeight(dash) / 2, dash, ":");
 		x -= gap + wa;
-		st.color = M->winner_team == 2 ? COL_TEAM1_DIM : COL_TEAM1;
+		st.color = Mr_ScoreColor(M, 1);
 		UI_TextAt(x, mid - cap / 2, st, a);
 		x -= WP(22);
-		tn.color = SideLight(1, -1, 255);
+		tn.color = MrLight(M, 1, 255);
 		UI_TextBox(Rect(x - MR_SIDE_W, mid - WP(20), MR_SIDE_W, WP(40)), tn, HA_RIGHT, VA_MIDDLE, MrSideLabel(M, 1));
 		PopAlpha(o);
 		Draw_PanelLink(x0 + w, y + WP(20), "OPEN ON THE WEB", HIT_MRWEB);

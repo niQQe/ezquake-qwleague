@@ -207,15 +207,6 @@ static qwl_text_t ChipText(float px)
 	return t;
 }
 
-float UI_ChipsWidth(float h, float px, const char *const *labels, int n)
-{
-	qwl_text_t t = ChipText(px);
-	float w = 0;
-	int i;
-	for (i = 0; i < n; i++) w += UI_TextWidth(t, labels[i]) + h * CHIP_PAD + (i ? h * CHIP_GAP : 0);
-	return w;
-}
-
 float UI_Chips(float x0, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt)
 {

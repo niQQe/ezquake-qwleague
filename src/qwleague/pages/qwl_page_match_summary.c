@@ -62,7 +62,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		const char *side = MrSideLabel(M, t);
 		int n = 0;
 		qwl_rect_t box;
-		qwl_text_t hd = THead(WP(18), SideLight(t, -1, 255));
+		qwl_text_t hd = THead(WP(18), MrLight(M, t, 255));
 		float sy;
 		for (i = 0; i < series->player_count; i++) {
 			const qwl_mr_player_t *p = &series->players[i];
@@ -74,7 +74,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		hd.track = 0.12f;
 		UI_Box(box, COL_ROW);
 		if (M->winner_team == t) {
-			UI_WashLeft(box, QWL_RADIUS_SOFT, SideLight(t, -1, 255), 0.10f, box.w * 0.6f);
+			UI_WashLeft(box, QWL_RADIUS_SOFT, MrLight(M, t, 255), 0.10f, box.w * 0.6f);
 			UI_Badge(box.x + WP(24) + UI_TextWidth(hd, side) + WP(12), box.y + WP(22) + UI_CapHeight(hd) / 2 - WP(10), WP(20), "WINNER", COL_WIN, "rim-win-soft");
 		}
 		UI_TextAt(box.x + WP(24), box.y + WP(22), hd, side);

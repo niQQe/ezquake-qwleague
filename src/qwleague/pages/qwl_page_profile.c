@@ -399,7 +399,7 @@ static void Draw_Profile(float dt)
 		bottom = ProfMastery_Draw(x0, cy, w, who);
 		break;
 	case PROF_ACHIEVEMENTS:
-		bottom = ProfAch_Draw(x0, cy, w, who);
+		bottom = ProfAch_Draw(x0, cy, w, who, dt);
 		break;
 	case PROF_CLIPS:
 		bottom = Draw_ClipsTab(x0, cy, w, who, dt);

@@ -19,6 +19,7 @@ enum {
 
 #define SHOP_TABS      5
 static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (qwl_shop_tab_t's order)
+#define RUNE_ASPECT    (99.0f / 128.0f)   // the rune's art (web /rune.png), w / h
 static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "mythic" };
 
 static int    shop_tab = 0;
@@ -57,95 +58,105 @@ static void Shop_Select(int i)
 	UI_Sound(QWL_SND_TICK);
 }
 
-// One tile: art on its rarity's light, name, kind, and the price (or OWNED /
-// EQUIPPED). Hover lifts it and brightens its light; the selected one is
-// edged in its rarity.
+// One tile, the web shop's: the product as a card standing on a stage (a
+// cover on the card itself, a frame or a portrait on a plain plate), then
+// its name, what it is, and the price, or IN YOUR COLLECTION. Owned ones are
+// tagged on the card. The season's premium covers are the web's brass tiles:
+// a warm plate, a brass edge, a brass hairline along the top. Sizes are the
+// web's at its 229 wide tile (SHOP_TILE_W), scaled to this one. The selected
+// one (in the try-on panel) is edged in the accent.
+#define SHOP_TILE_W   229.0f
+#define SHOP_STAGE_H  350.0f
+#define SHOP_META_H   100.0f
+
 static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 {
 	const qwl_item_t *it = &qwl_catalog[ci];
 	qbool hot = slot >= 0 && UI_Hover() == HIT_SHITEM0 + slot, sel = (ci == shop_sel);
-	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it);
-	float k, info = it->kind == QWL_KIND_AVATAR ? 38 : 50;
-	qwl_rect_t art, strip;
-	const char *rn = rarity_names[bound(0, it->rarity, 4)];
+	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it), premium = it->featured >= 0;
+	float s = r.w / SHOP_TILE_W, k, cw = 160 * s, ch = cw * 416 / 308, rad = 12 * s;
+	qwl_rect_t stage = Rect(r.x, r.y, r.w, SHOP_STAGE_H * s), card;
 
-	shop_hover_k[ci] = UI_Ease(shop_hover_k[ci], hot || sel ? 1.0f : 0.0f, dt, 14.0f);
+	shop_hover_k[ci] = UI_Ease(shop_hover_k[ci], hot ? 1.0f : 0.0f, dt, 14.0f);
 	k = shop_hover_k[ci];
 	UI_GrowBeginK(r, slot >= 0 ? UI_HoverKQuick(HIT_SHITEM0 + slot) : 0);   // under the pointer all of it grows a little
-	art = Rect(r.x, r.y, r.w, r.h - info);
-	strip = Rect(r.x, r.y + r.h - info, r.w, info);
 
-	UI_NineSlice(r, 10, "rr-surface-grad", 1.0f);
-	if (it->kind != QWL_KIND_COVER) {
-		// a stage for frames and portraits: the rarity's light from below
-		UI_NineSlice(r, 10, va("shop-tint-r-%s", rn), 0.35f + 0.25f * k);
-	}
-	Draw_ItemArt(it->kind == QWL_KIND_COVER ? Rect(art.x, art.y, art.w, art.w * 4 / 3) : RInset(art, 8), it, owned ? 0.85f : 1.0f, hot);
-	if (it->kind == QWL_KIND_COVER) {
-		// covers fill the tile; the strip sits on a shade over the art's foot,
-		// down to the tile's own rounded corners
-		UI_NineSlice(Rect(r.x, strip.y - 50, r.w, 50 + info), 10, "rr-shade-bottom", 0.9f);
-	}
-	UI_Fill(Rect(r.x + 8, strip.y, r.w - 16, 1), RarityColor(it->rarity, 120));
+	// the tile, and the stage across its top (the tile's own corners, cut off at the stage's foot)
+	UI_NineSliceTint(r, rad, "rr-white", premium ? COL_PCARD : COL_SURFACE, 1.0f);
+	UI_ClipBegin(stage);
+	UI_NineSliceTint(r, rad, "rr-white", premium ? COL_PSTAGE : COL_SURFACE_2, premium ? 1.0f : 0.4f);
+	if (premium) UI_PicTint(Rect(r.x - r.w * 0.1f, r.y - stage.h * 0.78f, r.w * 1.2f, stage.h * 1.56f), "glow-white", COL_WHITE, 0.06f);
+	UI_ClipEnd();
 
+	// the product: the card, standing in the stage's middle
+	card = Rect(r.x + (r.w - cw) / 2, stage.y + (stage.h - ch) / 2, cw, ch);
+	UI_CardThumb(card, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL,
+	             it->kind == QWL_KIND_AVATAR ? it->id : NULL);
+	if (owned) {
+		// the tag on the art: EQUIPPED filled green, OWNED green on black
+		qwl_text_t t = TLabel(8.5f * s, worn ? COL_BG : COL_WIN);
+		qwl_rect_t tag;
+		t.track = 0.14f;
+		tag = Rect(card.x + 6 * s, card.y + 6 * s, UI_TextWidth(t, worn ? "EQUIPPED" : "OWNED") + 26 * s, 20 * s);
+		UI_NineSliceTint(tag, 6 * s, "rr-white", worn ? COL_WIN : COL_BG, worn ? 1.0f : 0.7f);
+		UI_PicTint(Rect(tag.x + 6 * s, tag.y + 5 * s, 10 * s, 10 * s), "icon-check", worn ? COL_BG : COL_WIN, 1.0f);
+		UI_TextAt(tag.x + 20 * s, tag.y + tag.h / 2 - UI_CapHeight(t) / 2, t, worn ? "EQUIPPED" : "OWNED");
+	}
+
+	// the wording: name, what it is, the price
 	{
-		qwl_text_t nm = TLabel(9.5f, COL_WHITE), kd = TLabel(7, RarityColor(it->rarity, 255));
-		qwl_text_t pr = TS(F_DISPLAY, 12, 0.02f, COL_GOLD);
-		float y = strip.y + (it->kind == QWL_KIND_AVATAR ? 9 : 10);
-		nm.track = 0.08f; kd.track = 0.25f;
-		UI_TextFit(r.x + 10, y, nm, r.w - 20, it->name);
-		if (it->kind == QWL_KIND_AVATAR) {
-			y += 15;
+		float x = r.x + 16 * s, w = r.w - 32 * s, y = stage.y + stage.h + 16 * s;
+		qwl_text_t nm = premium ? TS(F_DISPLAY, 12.5f * s, 0.1f, COL_WHITE) : TS(F_DISPLAY, 14 * s, 0.01f, COL_FG);
+		qwl_text_t sub = TBody(12 * s, COL_FG_DIM), pr = TS(F_DISPLAY, 16 * s, 0.01f, COL_FG);
+		static const char *const kinds[3] = { "Profile covers", "Avatar frames", "Avatars" };
+		const char *kind = kinds[it->kind == QWL_KIND_FRAME ? 1 : it->kind == QWL_KIND_AVATAR ? 2 : 0];
+
+		if (premium) UI_PicTint(Rect(x, stage.y + stage.h, w, 1), "glow-line", COL_BRASS, 0.3f);   // a hairline, not a rule edge to edge
+		else UI_Fill(Rect(r.x, stage.y + stage.h, r.w, 1), QWL_RGB(QWL_HEX_BORDER, 128));
+		UI_TextFit(x, y, nm, w, premium ? UI_Upper(it->name) : it->name);
+		y += 22 * s;
+		UI_TextFit(x, y, sub, w, va("%s  -  %s", kind, it->legacy ? "Legacy" : "Season 1"));
+		y += 26 * s;
+		if (owned) {
+			qwl_text_t o = TS(F_DISPLAY, 14 * s, 0.01f, COL_WIN);
+			UI_TextAt(x, y, o, "In your collection");
 		}
 		else {
-			UI_TextAt(r.x + 10, y + 15, kd, ItemKindLabel(it));
-			y += 15;
-		}
-		if (worn) {
-			qwl_text_t e = TLabel(7.5f, COL_ACCENT_HOT);
-			e.track = 0.25f;
-			UI_TextBox(Rect(r.x, y, r.w - 10, 0), e, HA_RIGHT, VA_TOP, "EQUIPPED");
-		}
-		else if (owned) {
-			qwl_text_t o = TLabel(7.5f, COL_WIN);
-			o.track = 0.25f;
-			UI_TextBox(Rect(r.x, y, r.w - 10, 0), o, HA_RIGHT, VA_TOP, "OWNED");
-		}
-		else {
-			const char *p = FmtThousands(it->price);
-			float w = UI_TextWidth(pr, p);
-			UI_TextAt(r.x + r.w - 10 - w, y - 1, pr, p);
-			UI_Pic(Rect(r.x + r.w - 10 - w - 15, y - 2, 12, 12), "coin", 1.0f);
+			UI_Pic(Rect(x + 2 * s, y - 2 * s, 16 * s * RUNE_ASPECT, 16 * s), "rune", 1.0f);
+			UI_TextAt(x + 22 * s, y, pr, FmtThousands(it->price));
 		}
 	}
-	if (sel) UI_NineSlice(r, 10, va("rim-r-%s", rn), 0.95f * k);
+
+	if (premium) {
+		UI_NineSliceTint(r, rad, "rim-white", COL_BRASS, 0.42f + 0.2f * k);
+		UI_PicTint(Rect(r.x + rad, r.y, r.w - 2 * rad, 1), "glow-line", COL_BRASS, 0.8f);
+	}
+	else UI_NineSliceTint(r, rad, "rim-white", COL_BORDER, 0.6f);
+	if (sel) UI_NineSlice(r, rad, "rim-accent", 0.95f);
 	if (slot >= 0) UI_Region(HIT_SHITEM0 + slot, r);
 	UI_GrowEnd();
 }
 
-// A section of the grid: a title, then tiles for every catalog item that
-// passes `want`, wrapped into rows. Returns the height used.
+// A section of the grid: its title (the profile's, `hint` on the right), then
+// tiles for every catalog item that passes `want`, wrapped into rows. Returns
+// the height used.
 typedef qbool (*shop_filter_t)(const qwl_item_t *it);
-static float Draw_ShopSection(float x, float y, float w, const char *title, shop_filter_t want, qwl_kind_t kind, int *slot, int max_items, float dt)
+static float Draw_ShopSection(float x, float y, float w, const char *title, const char *hint, shop_filter_t want, int *slot, int max_items, float dt)
 {
-	float tw = kind == QWL_KIND_AVATAR ? 112 : 168, gap = 14;
-	float th = kind == QWL_KIND_COVER ? tw * 4 / 3 + 50 : kind == QWL_KIND_FRAME ? tw + 50 : tw + 38;
+	float tw = 168, gap = 12, th;                                   // every kind the same tile, as on the web
 	int cols = max(1, (int)((w + gap) / (tw + gap))), n = 0, i;
 	float y0 = y;
 	tw = (w - gap * (cols - 1)) / cols;                             // fill the row exactly
-	th = kind == QWL_KIND_COVER ? tw * 4 / 3 + 50 : kind == QWL_KIND_FRAME ? tw + 50 : tw + 38;
+	th = tw * (SHOP_STAGE_H + SHOP_META_H) / SHOP_TILE_W;
 
 	for (i = 0; i < QWL_CATALOG_COUNT; i++) {
 		const qwl_item_t *it = &qwl_catalog[i];
 		if (!want(it)) continue;
 		if (n == 0 && title) {
-			qwl_text_t t = TLabel(11, COL_WHITE);
-			float a = Clamp01((y - shop_clip + 10) / 20), old = PushAlpha(a);
-			t.track = 0.3f;
-			UI_Fill(Rect(x, y - 1, 3, UI_CapHeight(t) + 2), COL_ACCENT);
-			UI_TextAt(x + 12, y, t, title);
+			float a = Clamp01((y + SECTION_TITLE_H - shop_clip) / 20), old = PushAlpha(a);   // rising under the sub-bar: fading out
+			Draw_SectionTitle(x, y, w, SECTION_TITLE_H, title, hint);
 			PopAlpha(old);
-			y += 30;
+			y += SECTION_TITLE_H + 6;
 		}
 		if (max_items && n >= max_items) break;
 		{
@@ -225,7 +236,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 			const char *p = FmtThousands(it->price);
 			float w = UI_TextWidth(pv, p) + 34;
 			pl.track = 0.3f;
-			UI_Pic(Rect(in.x + (in.w - w) / 2, in.y - 2, 26, 26), "coin", 1.0f);
+			UI_Pic(Rect(in.x + (in.w - w) / 2 + 3, in.y - 2, 26 * RUNE_ASPECT, 26), "rune", 1.0f);
 			UI_TextAt(in.x + (in.w - w) / 2 + 34, in.y, pv, p);
 			UI_TextBox(Rect(in.x, in.y + UI_CapHeight(pv) + 10, in.w, 0), pl, HA_CENTER, VA_TOP,
 			           runes >= 0 ? va("YOU HAVE %s RUNES", FmtThousands(runes)) : "RUNES");
@@ -264,6 +275,50 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	}
 }
 
+// Your Runes: a dark chip, the rune in the web's ember treatment (RuneEmber,
+// the account menu's): a halo breathing round it, spilling past the chip, and
+// embers trickling up off it; its warm light inside the chip, which carries a
+// faint amber edge; the balance in cream. Each ember slot lives its own
+// length on its own offset and starts somewhere new every time round, so
+// nothing moves in step and no loop shows. Right-aligned at (right, y);
+// returns the height used.
+#define WALLET_H     48
+#define WALLET_RUNE  30.0f   // the rune's height (the web's is 20: its motion scaled by this / 20)
+#define WALLET_EMBERS 6
+static float Draw_ShopWallet(float right, float y)
+{
+	int runes = QWL_API_Runes(), i;
+	double t = UI_Now();
+	qwl_text_t num = TS(F_DISPLAY, 20, 0.01f, runes >= 0 ? COL_CREAM : COL_FG_DIM);
+	const char *bal = runes >= 0 ? FmtThousands(runes) : "-";
+	float rw = WALLET_RUNE * RUNE_ASPECT, w = 16 + rw + 12 + UI_TextWidth(num, bal) + 20, sc = WALLET_RUNE / 20;
+	qwl_rect_t r = Rect(right - w, y, w, WALLET_H);
+	float cx = r.x + 16 + rw / 2, cy = r.y + WALLET_H / 2, breath = (float)sin(t * 2.1), hs = WALLET_RUNE * 3.4f * (1 + 0.04f * breath);
+
+	UI_NineSlice(r, 10, "rr-button-dark", 1.0f);
+	UI_ClipBegin(r);   // the rune's light inside the chip, from its left
+	UI_PicTint(Rect(cx - 80, r.y - 30, 160, r.h + 60), "glow-white", COL_EMBER_HALO, 0.2f + 0.04f * breath);
+	UI_ClipEnd();
+	UI_NineSliceTint(r, 10, "rim-white", COL_EMBER_AMBER, 0.2f);
+	UI_PicTint(Rect(cx - hs / 2, cy - hs / 2, hs, hs), "glow-white", COL_EMBER_HALO, 0.24f + 0.05f * breath);
+	for (i = 0; i < WALLET_EMBERS; i++) {
+		float life = 1.0f + 0.8f * Hash01(i * 7 + 1);
+		double u = (t + 5.0f * Hash01(i * 13 + 5)) / life;
+		int n = (int)floor(u), seed = i * 977 + n * 131;
+		float k = (float)(u - n), age = k * life;
+		float ex = cx + (Hash01(seed) - 0.5f) * 0.7f * WALLET_RUNE + (Hash01(seed + 2) - 0.5f) * 6 * sc * age
+		         + 0.6f * sc * (float)sin(age * 4 + 6.28f * Hash01(seed + 6));   // a lazy sway
+		float ey = cy + (Hash01(seed + 1) * 0.65f - 0.2f) * WALLET_RUNE - (7 + 9 * Hash01(seed + 3)) * sc * age;
+		float sz = (1.0f + 1.4f * Hash01(seed + 4)) * sc, al = (float)pow(1 - k, 1.5) * 0.6f;
+		color_t c = ColorMix(COL_EMBER_CORE, COL_EMBER_AMBER, Hash01(seed + 5));
+		UI_PicTint(Rect(ex - 3 * sz, ey - 3 * sz, 6 * sz, 6 * sz), "glow-white", c, al);
+		UI_PicTint(Rect(ex - sz, ey - sz, 2 * sz, 2 * sz), "glow-white", COL_EMBER_CORE, al);
+	}
+	UI_Pic(Rect(cx - rw / 2, cy - WALLET_RUNE / 2, rw, WALLET_RUNE), "rune", 1.0f);
+	UI_TextAt(r.x + 16 + rw + 12, cy - UI_CapHeight(num) / 2, num, bal);
+	return WALLET_H + 16;
+}
+
 static void Draw_Shop(float dt)
 {
 	float w = PageContentW(1560), x0 = (CW - w) / 2;
@@ -286,25 +341,25 @@ static void Draw_Shop(float dt)
 		UI_ClipBegin(Rect(x0 - 12, gy0 - 8, gw + 24, PAGE_BOTTOM - (gy0 - 8)));
 		switch (shop_tab) {
 			case 0:
-				h += Draw_ShopSection(x0, y + h, gw, "PREMIUM COLLECTION  -  SEASON 1 ONLY", F_Premium, QWL_KIND_COVER, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "SIGNATURE FRAMES", F_Signature, QWL_KIND_FRAME, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "LIVING COVERS", F_Living, QWL_KIND_COVER, &slot, 12, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "PREMIUM COLLECTION", "SEASON 1 ONLY", F_Premium, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "SIGNATURE FRAMES", NULL, F_Signature, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "LIVING COVERS", NULL, F_Living, &slot, 12, dt);
 				break;
 			case 1:
-				h += Draw_ShopSection(x0, y + h, gw, "PREMIUM", F_Premium, QWL_KIND_COVER, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "LIVING", F_Living, QWL_KIND_COVER, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "STATIC", F_Static, QWL_KIND_COVER, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "PREMIUM", NULL, F_Premium, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "LIVING", NULL, F_Living, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "STATIC", NULL, F_Static, &slot, 0, dt);
 				break;
 			case 2:
-				h += Draw_ShopSection(x0, y + h, gw, "SIGNATURE", F_Signature, QWL_KIND_FRAME, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "STANDARD", F_StdFrame, QWL_KIND_FRAME, &slot, 0, dt);
-				h += Draw_ShopSection(x0, y + h, gw, "BASIC", F_Basic, QWL_KIND_FRAME, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "SIGNATURE", NULL, F_Signature, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "STANDARD", NULL, F_StdFrame, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "BASIC", NULL, F_Basic, &slot, 0, dt);
 				break;
 			case 3:
-				h += Draw_ShopSection(x0, y + h, gw, "PORTRAITS", F_Avatar, QWL_KIND_AVATAR, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "PORTRAITS", NULL, F_Avatar, &slot, 0, dt);
 				break;
 			default:
-				h += Draw_ShopSection(x0, y + h, gw, "LEGACY COVERS", F_Legacy, QWL_KIND_COVER, &slot, 0, dt);
+				h += Draw_ShopSection(x0, y + h, gw, "LEGACY COVERS", NULL, F_Legacy, &slot, 0, dt);
 				break;
 		}
 		if (h == 0) {
@@ -318,9 +373,12 @@ static void Draw_Shop(float dt)
 		Draw_ScrollShade(&shop_scroll, 0, x0 + gw + 14);
 	}
 
-	// try-on panel (fixed) ---------------------------------------------------
+	// your Runes, then the try-on panel (both fixed) --------------------------
 	e = HeaderIn(2, 0.06f, 0.6f); old = PushAlpha(e);
-	Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), gy0, panel_w, PAGE_BOTTOM - 22 - gy0));
+	{
+		float wy = Draw_ShopWallet(x0 + w + 20 * (1 - e), gy0);
+		Draw_ShopPanel(Rect(x0 + w - panel_w + 20 * (1 - e), gy0 + wy, panel_w, PAGE_BOTTOM - 22 - gy0 - wy));
+	}
 	PopAlpha(old);
 }
 

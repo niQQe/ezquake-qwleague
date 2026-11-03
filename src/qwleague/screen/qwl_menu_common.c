@@ -443,7 +443,6 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 	UI_PicTint(Rect(p.x - WP(160), p.y - WP(200), WP(520), WP(400)), "glow-white", COL_ACCENT, 0.12f);
 	UI_ClipEnd();
 	UI_Fill(Rect(p.x, p.y, 1, p.h), COL_BORDER_STRONG);
-	UI_Fill(Rect(p.x, p.y, WP(3), SIDE_HEAD_H), COL_ACCENT);
 
 	// its head: the kicker, the title, the line under it; its close
 	o = PushAlpha(e);
@@ -472,6 +471,16 @@ void Draw_SectionTitle(float x, float y, float w, float h, const char *title, co
 		UI_TextBox(Rect(x, y, w, h), k, HA_RIGHT, VA_MIDDLE, hint);
 	}
 }
+void Draw_PickedRow(qwl_glide_t *g, float x, float w, float y, float h, int grow_id, float dt)
+{
+	qwl_rect_t hl;
+	UI_Glide(g, y, h, dt, 18.0f);
+	hl = Rect(x, g->x, w, h);
+	UI_GrowBegin(grow_id, hl);
+	UI_Card(hl, COL_ACCENT);
+	UI_GrowEnd();
+}
+
 // Placings: gold, silver, bronze; everyone else `rest`.
 color_t RankColor(int rank, color_t rest)
 {
@@ -616,8 +625,8 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 	if (b->winner) UI_Circle(c.x + c.w - WP(16), c.y + WP(12) + UI_CapHeight(ShotName()) / 2, WP(3.5f), b->light[b->winner]);
 	if (centred) {   // as wide as its longest line
 		bw = 0;
-		for (k = 0; k < n; k++) { w = UI_TextWidth(nt, b->lines[k].who); bw = max(bw, WP(38) + min(w, room)); }
-		if (b->sides) for (k = 0; k < 2; k++) if (b->side_name[k]) { w = UI_TextWidth(st, b->side_name[k]); bw = max(bw, WP(42) + min(w, room)); }
+		for (k = 0; k < n; k++) { w = UI_TextWidth(nt, QwPlain(b->lines[k].who)); bw = max(bw, WP(38) + min(w, room)); }
+		if (b->sides) for (k = 0; k < 2; k++) if (b->side_name[k]) { w = UI_TextWidth(st, QwPlain(b->side_name[k])); bw = max(bw, WP(42) + min(w, room)); }
 	}
 	x = centred ? c.x + (c.w - bw) / 2 : c.x + WP(14);
 	y = c.y + SHOT_TOP + max(0.0f, (c.h - SHOT_TOP - WP(12) - ShotBoardH(b)) / 2);
@@ -626,7 +635,7 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 		for (k = 0; k < 2; k++) {
 			int t = k ? 3 - first : first;
 			Draw_FragBox(Rect(x, y + WP(2), WP(34), WP(17)), b->frags[t - 1], b->swatch[t], b->winner && b->winner != t ? SHOT_LOST : 1.0f);
-			if (b->side_name[t - 1]) Draw_ShadowText(x + WP(42), y + WP(10) - UI_CapHeight(st) / 2, st, room, b->side_name[t - 1]);
+			if (b->side_name[t - 1]) Draw_ShadowText(x + WP(42), y + WP(10) - UI_CapHeight(st) / 2, st, room, QwPlain(b->side_name[t - 1]));
 			y += SHOT_ROW;
 		}
 		UI_Pic(Rect(x, y + WP(6), bw, 1), "line-fade", 0.7f);
@@ -641,7 +650,7 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 		int hit = b->hit && p->username[0] ? b->hit(p->username) : -1;
 		nt.color = hit >= 0 && UI_Hover() == hit ? COL_ACCENT_HOT : COL_WHITE;
 		Draw_FragBox(Rect(x, y + WP(2), WP(30), WP(17)), p->frags, b->swatch[p->team], b->winner && b->winner != p->team ? SHOT_LOST : 1.0f);
-		w = Draw_ShadowText(x + WP(38), y + WP(10) - UI_CapHeight(nt) / 2, nt, room, p->who);
+		w = Draw_ShadowText(x + WP(38), y + WP(10) - UI_CapHeight(nt) / 2, nt, room, QwPlain(p->who));
 		if (hit >= 0) UI_Region(hit, Rect(x + WP(34), y, w + WP(8), SHOT_ROW));
 		y += SHOT_ROW;
 	}

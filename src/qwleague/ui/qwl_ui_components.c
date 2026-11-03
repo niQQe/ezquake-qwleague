@@ -67,6 +67,28 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 // ---------------------------------------------------------------------------
 // components
 
+// A card's cover: the still, and the living cover (anim-cover-<id>) streamed
+// over it once its first frame is in. NULL: the default cover-2.
+static void Card_Cover(qwl_rect_t r, const char *cover)
+{
+	const char *cv = cover && cover[0] ? cover : "cover-2";
+	UI_Pic(r, va("covers/%s", cv), 1.0f);
+	UI_Stream(r, va("cover-%s", cv), 1.0f);
+}
+
+// A frame round the portrait pr at the web's FRAME_INNER (the portrait is 60%
+// of the frame): animated when streamed, else its still. False: none baked.
+static qbool Card_Frame(qwl_rect_t pr, const char *frame)
+{
+	qwl_rect_t fr;
+	if (!frame || strncmp(frame, "frame-", 6)) return false;
+	fr = RCentered(pr, pr.w / 0.6f, pr.w / 0.6f);
+	if (UI_Stream(fr, frame, 1.0f)) return true;
+	if (!UI_PicExists(va("frames/%s", frame))) return false;   // not streamed (or still decoding): its still
+	UI_Pic(fr, va("frames/%s", frame), 1.0f);
+	return true;
+}
+
 void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 {
 	float k = r.w / 270.0f;                                         // designed at 270 wide
@@ -79,32 +101,51 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 
 	float rad = r.w * 16 / 300;                                     // the covers' baked corner
 	UI_NineSlice(r, rad, "rr-surface-grad", 1.0f);                  // under the art while it loads
-	{
-		// a living cover when it's baked (anim-cover-<id>), else the still
-		const char *cv = c->cover && c->cover[0] ? c->cover : "cover-2";
-		// the still, and the living cover streamed over it once its first frame is in
-		UI_Pic(r, va("covers/%s", cv), 1.0f);
-		UI_Stream(r, va("cover-%s", cv), 1.0f);
-	}
+	Card_Cover(r, c->cover);
 	UI_NineSlice(r, rad, "rim-dim", 0.35f);                         // the card's faint edge
 
 	// the ring is a pic in the portrait's own box (+3 each side), drawn over
 	// its edge, so the two can't drift apart
 	UI_Avatar(pr, c->avatar, 1.0f);
-	// a frame is drawn around the portrait at the web's FRAME_INNER (the
-	// portrait is 60% of the frame); frames we haven't baked fall back to the ring
-	if (c->frame && !strncmp(c->frame, "frame-", 6)) {
-		qwl_rect_t fr = RCentered(pr, av / 0.6f, av / 0.6f);
-		framed = UI_Stream(fr, c->frame, 1.0f);
-		if (!framed && UI_PicExists(va("frames/%s", c->frame))) {       // not streamed (or still decoding): its still
-			UI_Pic(fr, va("frames/%s", c->frame), 1.0f);
-			framed = true;
-		}
-	}
+	// frames we haven't baked fall back to the ring
+	framed = Card_Frame(pr, c->frame);
 	if (!framed) UI_Pic(RInset(pr, -3 * k), "avatar-ring", 1.0f);
 	if (c->online) UI_Circle(cx + av * 0.36f, ay + av * 0.86f, 6 * k, COL_WIN);
 
 	if (named) UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
+}
+
+// Laid out as the web's card is, at its true 308 x 416: a 128 portrait over
+// the (invisible) name, the pair centred in the card above its 24 foot, so
+// the portrait's centre sits 170 down. Unframed, the portrait cuts itself out
+// of the art with a 2 pale edge, then 3 more of the page's own black.
+void UI_CardThumb(qwl_rect_t r, const char *cover, const char *frame, const char *avatar)
+{
+	float k = r.w / 308.0f, rad = r.w * 16 / 300, av = 128 * k;
+	float cx = r.x + r.w / 2, cy = r.y + 170 * k;
+	qwl_rect_t pr = Rect(cx - av / 2, cy - av / 2, av, av);
+	qbool framed = frame && !strncmp(frame, "frame-", 6);
+
+	UI_Drop(r, 22 * k, 0.7f);                                       // cast downward, off the stage
+	if (cover) {
+		UI_NineSlice(r, rad, "rr-surface-grad", 1.0f);              // under the art while it loads
+		Card_Cover(r, cover);
+	}
+	else UI_NineSliceTint(r, rad, "rr-white", COL_PLATE, 1.0f);
+	// the scrim: the foot darkens, from a third of the way down
+	UI_NineSlice(Rect(r.x + 1, r.y + r.h * 0.34f, r.w - 2, r.h * 0.66f - 1), rad, "rr-shade-bottom", 0.88f);
+
+	if (!framed) {
+		UI_Circle(cx, cy, av / 2 + 5 * k, COL_BG);
+		UI_Circle(cx, cy, av / 2 + 2 * k, QWL_RGB(HEX_WHITE, 56));
+	}
+	if (avatar) UI_Avatar(pr, avatar, 1.0f);
+	else {
+		UI_Circle(cx, cy, av / 2, cover ? QWL_RGB(QWL_HEX_BG, 204) : COL_SURFACE);
+		UI_PicTint(RCentered(pr, av / 2, av / 2), "icon-profile", COL_FG_FAINT, 0.7f);
+	}
+	if (framed) Card_Frame(pr, frame);
+	UI_NineSlice(r, rad, "rim-dim", 0.35f);                         // the card's faint edge
 }
 
 

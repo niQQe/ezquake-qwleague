@@ -149,7 +149,7 @@ static float Mt_Award(float x0, float y, float w, const qwl_matchrep_t *M)
 // figure at its end (the one ahead in its colour, bright), the bar between
 // split by their shares — each side's colour from its own end, meeting flat,
 // the one behind dimmed. Nothing on either: an even bare groove.
-static void Mt_Row(qwl_rect_t r, const qwl_mr_player_t *side, int k, float e)
+static void Mt_Row(qwl_rect_t r, const qwl_matchrep_t *M, const qwl_mr_player_t *side, int k, float e)
 {
 	int col = mt_rows[k].col;
 	float a = MrStat(&side[1], col), b = MrStat(&side[2], col), tot = a + b;
@@ -157,7 +157,7 @@ static void Mt_Row(qwl_rect_t r, const qwl_mr_player_t *side, int k, float e)
 	qwl_text_t l = TLabel(WP(9), COL_FG_2), ta = TS(F_DISPLAY, WP(20), 0.02f, COL_WHITE), tb = ta;
 	qwl_rect_t bar = Rect(r.x + MT_VAL_W, r.y + r.h - WP(18), r.w - 2 * MT_VAL_W, WP(8));
 	float split = tot > 0 ? a / tot : 0.5f, grow = EaseOutCubic(e);
-	color_t ca = SideLight(1, -1, 255), cb = SideLight(2, -1, 255);
+	color_t ca = MrLight(M, 1, 255), cb = MrLight(M, 2, 255);
 	l.track = 0.25f;
 	ta.color = tot <= 0 ? COL_FG_DIM : a >= b ? ca : COL_FG_2;
 	tb.color = tot <= 0 ? COL_FG_DIM : b >= a ? cb : COL_FG_2;
@@ -177,19 +177,19 @@ static float Mt_Compare(float x0, float y, float w, const qwl_matchrep_t *M, con
 	const int per = (MT_ROWS + 1) / 2;
 	const float pad = WP(28), gap = WP(56), cw = (w - 2 * pad - gap) / 2;
 	qwl_rect_t box = Rect(x0, y, w, WP(64) + per * MT_ROW_H + WP(20));
-	qwl_text_t hd = THead(WP(18), SideLight(1, -1, 255)), mid = TLabel(WP(10), COL_FG_DIM);
+	qwl_text_t hd = THead(WP(18), MrLight(M, 1, 255)), mid = TLabel(WP(10), COL_FG_DIM);
 	int k;
 	hd.track = 0.12f; mid.track = 0.3f;
 	UI_Box(box, COL_ROW);
 	UI_TextFit(box.x + pad, box.y + WP(26), hd, w / 3, MrSideLabel(M, 1));
-	hd.color = SideLight(2, -1, 255);
+	hd.color = MrLight(M, 2, 255);
 	UI_TextBox(Rect(box.x + w * 2 / 3, box.y + WP(26), w / 3 - pad, 0), hd, HA_RIGHT, VA_TOP, MrSideLabel(M, 2));
 	UI_TextBox(Rect(box.x, box.y + WP(28), w, 0), mid, HA_CENTER, VA_TOP, M->team_mode ? "TEAM COMPARISON" : "HEAD TO HEAD");
 	UI_Fill(Rect(box.x + pad, box.y + WP(60), w - 2 * pad, 1), COL_RULE_FAINT);
 	UI_Fill(Rect(box.x + w / 2, box.y + WP(76), 1, per * MT_ROW_H - WP(16)), COL_RULE_FAINT);
 	for (k = 0; k < MT_ROWS; k++) {
 		float e = MrIn(1 + k, 0.03f, 0.6f), o = PushAlpha(e);
-		Mt_Row(Rect(box.x + pad + (k / per) * (cw + gap), box.y + WP(64) + (k % per) * MT_ROW_H, cw, MT_ROW_H), side, k, e);
+		Mt_Row(Rect(box.x + pad + (k / per) * (cw + gap), box.y + WP(64) + (k % per) * MT_ROW_H, cw, MT_ROW_H), M, side, k, e);
 		PopAlpha(o);
 	}
 	return box.y + box.h;

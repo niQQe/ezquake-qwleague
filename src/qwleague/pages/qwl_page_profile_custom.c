@@ -52,6 +52,7 @@ static int    cu_kind = 1;               // index into cu_kinds
 static int    cu_sel = -1;               // catalog index picked (tried on in the header), -1 none
 TRANSIENT static int    cu_tile[CU_TILES];         // region slot -> catalog index
 TRANSIENT static double cu_t0 = -10;               // the grid's entrance: the tab, a kind
+TRANSIENT static qwl_glide_t cu_glide;             // the picked kind's highlight, easing to it
 
 // A kind's groups, as the Shop sorts them (a tier, or the beta-era covers).
 typedef struct { const char *label, *tier; int legacy; } qwl_cu_group_t;
@@ -92,19 +93,18 @@ void Customization_Enter(void)
 	QWL_API_ActionClear();
 }
 
-// A kind down the left: its name, how many of it you have, the one picked filled.
+// A kind down the left: its name, how many of it you have (over its ground
+// and the picked one's highlight: Draw_Customization).
 static void Draw_CuKind(qwl_rect_t r, int i)
 {
 	int k, owned = 0;
-	qbool sel = i == cu_kind, hot = UI_Hover() == HIT_CUKIND0 + i;
+	qbool sel = i == cu_kind;
 	qwl_text_t t = THead(WP(17), COL_WHITE), n = TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2);
 	UI_GrowBegin(HIT_CUKIND0 + i, r);   // under the pointer all of it grows a little
 	if (i == CU_CHARACTER) owned = CU_HELMETS;
 	else for (k = 0; k < QWL_CATALOG_COUNT; k++) {
 		if (qwl_catalog[k].kind == cu_kinds[i]) owned += QWL_API_Owns(qwl_catalog[k].id);
 	}
-	if (sel) UI_Card(r, COL_ACCENT);
-	else UI_Box(r, hot ? COL_ROW_HOT : COL_ROW);
 	UI_TextBox(Rect(r.x + WP(18), r.y, r.w, r.h), t, HA_LEFT, VA_MIDDLE, cu_kind_names[i]);
 	UI_TextBox(Rect(r.x, r.y, r.w - WP(18), r.h), n, HA_RIGHT, VA_MIDDLE, va("%d", owned));
 	UI_Region(HIT_CUKIND0 + i, r);
@@ -221,10 +221,22 @@ float Draw_Customization(float x0, float y0, float w, float dt)
 	// the kinds
 	{
 		qwl_text_t h = TLabel(WP(13), COL_WHITE);
+		float e, old;
 		h.track = 0.12f;
 		UI_TextAt(x0, y0 + WP(14), h, "COLLECTION");
+		for (i = 0; i < CU_KINDS; i++) {   // the rows' grounds, the picked one's highlight easing over them, then what's on them
+			qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
+			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
+			UI_GrowBegin(HIT_CUKIND0 + i, row);
+			UI_Box(row, UI_Hover() == HIT_CUKIND0 + i ? COL_ROW_HOT : COL_ROW);
+			UI_GrowEnd();
+			PopAlpha(old);
+		}
+		e = TabIn(1 + cu_kind, 0.04f, 0.5f); old = PushAlpha(e);
+		Draw_PickedRow(&cu_glide, x0, lw, y0 + WP(52) + cu_kind * WP(60), WP(52), HIT_CUKIND0 + cu_kind, dt);
+		PopAlpha(old);
 		for (i = 0; i < CU_KINDS; i++) {
-			float e = TabIn(1 + i, 0.04f, 0.5f), old = PushAlpha(e);
+			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			Draw_CuKind(Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52)), i);
 			PopAlpha(old);
 		}
