@@ -357,7 +357,7 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_tour <slug> [tab]` | | A tournament, optionally a tab of it (0-4). |
 | `qwl_mock idle\|search\|found\|ready\|connecting\|lobby [mode]` | | Force a queue state (scripting; the lobby held till the next). |
 | `qwl_mock score\|final\|victory\|defeat [mode]` | | What follows a map, made up: mid-series (board, series score, SWITCHING MAP), the series' last (board, victory, progression), or straight to its end, won or lost. |
-| `qwl_intro [mode] [shots]` | | The VS intro on its own. |
+| `qwl_mock intro [mode] [shots] [hold]` | | The VS intro on its own, the queue as it was (`qwl_intro` its shortcut). Typed in a game: over it, then back to the game, as a real match's way in. `hold`: it stays up once it's all in, till ESC / SPACE / ENTER / a click lets it play out. |
 | `qwl_debug` | | Print the dimensions the layout is derived from. |
 | `qwl_ui_scale` | `0.78` | UI size; smaller values shrink everything and open the layout up. |
 | `qwl_reload` | | Re-read `gfx/qwl` pictures after a re-bake. |

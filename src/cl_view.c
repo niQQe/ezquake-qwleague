@@ -1032,6 +1032,12 @@ static void V_CalcRefdef(void)
 	//VULT CAMERAS
 	CameraUpdate(view_message.flags & PF_DEAD);
 
+	// QWLeague: the match screen's flyover in the player's place, no gun
+	if (QWL_Host_Camera(r_refdef.vieworg, r_refdef.viewangles)) {
+		CL_WeaponModelForView()->current.modelindex = 0;
+		return;
+	}
+
 	// meag: really viewheight shouldn't be here, but it was incorrectly passed for years instead of bob,
 	//       and so without it the gun is rendered too far forward if e.g. viewheight -6
 	V_AddViewWeapon(bob + height_adjustment);

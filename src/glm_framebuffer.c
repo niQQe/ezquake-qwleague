@@ -225,4 +225,46 @@ void GLM_BrightenScreen(void)
 	}
 }
 
+// QWLeague: the 3D view alone through the player's gamma and contrast. The
+// menu's up over it (the match screen's VS over the flyover, QWL_Host_Camera)
+// and keeps the frame's gamma neutral so its colours come out as meant; this
+// gives the game under it the look the player has in it. The screen as drawn
+// so far (the 3D view, nothing 2D yet) copied and drawn back through the curve.
+static texture_ref qwl_world_gamma_texture;
+
+qbool GLM_CompileQWLWorldGammaProgram(void);
+qbool GLM_CompileQWLWorldGammaProgram(void)
+{
+	if (R_ProgramRecompileNeeded(r_program_qwl_world_gamma, 0)) {
+		R_ProgramCompile(r_program_qwl_world_gamma);
+	}
+	return R_ProgramReady(r_program_qwl_world_gamma) && GLM_CompilePostProcessVAO();
+}
+
+void GLM_QWL_WorldGamma(float gamma, float contrast)
+{
+	if (!GLM_CompileQWLWorldGammaProgram()) {
+		return;
+	}
+	if (!R_TextureReferenceIsValid(qwl_world_gamma_texture) || R_TextureWidth(qwl_world_gamma_texture) != glwidth || R_TextureHeight(qwl_world_gamma_texture) != glheight) {
+		if (R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
+			renderer.TextureDelete(qwl_world_gamma_texture);
+		}
+		qwl_world_gamma_texture = R_LoadTexture("qwl:worldgamma", glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
+		if (!R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
+			return;
+		}
+		renderer.TextureSetFiltering(qwl_world_gamma_texture, texture_minification_nearest, texture_magnification_nearest);
+	}
+	R_Viewport(0, 0, glwidth, glheight);
+	renderer.TextureUnitBind(0, qwl_world_gamma_texture);
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, glwidth, glheight);
+	R_ProgramUse(r_program_qwl_world_gamma);
+	R_ApplyRenderingState(r_state_default_2d);
+	R_ProgramUniform1i(r_program_uniform_qwl_world_gamma_base, 0);
+	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_gamma, gamma);
+	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_contrast, contrast);
+	GL_DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 #endif // #ifdef RENDERER_OPTION_MODERN_OPENGL

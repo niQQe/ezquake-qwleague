@@ -1344,11 +1344,12 @@ void M_Draw(void)
 	if (SCR_NEED_CONSOLE_BACKGROUND) {
 		Draw_ConsoleBackground(scr_con_current);
 	}
-	else if (!(m_state == m_qwleague && QWL_Clip_Active())) {
+	else if (!(m_state == m_qwleague && (QWL_Clip_Active() || QWL_Host_Flying()))) {
 		// if you don't like fade in ingame menu, uncomment this
 		// if (m_state != m_ingame && m_state != m_democtrl)
 		// (not over a replay: the QWLeague screen is its controls then, and
-		// the game under them must stay as bright as it plays)
+		// the game under them must stay as bright as it plays; nor over the
+		// match screen's flyover, the map behind VS)
 		Draw_FadeScreen(scr_menualpha.value);
 	}
 

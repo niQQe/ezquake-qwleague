@@ -9,6 +9,7 @@ See qwl_host.h.
 #include "qwl_api.h"
 #include "qwl_host.h"
 #include "r_texture.h"
+#include "r_local.h"
 #include "qwl_model3d.h"
 #include "qwl_picload.h"
 #include "qwl_pool.h"
@@ -73,6 +74,232 @@ qbool QWL_Host_WantsText(void)
 {
 	// said while drawing: this frame's keys go to what the last one drew
 	return key_dest == key_menu && m_state == m_qwleague && cls.framecount - text_focus_frame <= 2;
+}
+
+// ---------------------------------------------------------------------------
+// the flyover: a camera over the game in the player's place — VS, the match
+// screen's way in, with the map itself behind it, flown over slowly. From the
+// map's intermission spot (its maker's chosen view), else its first spawn
+// (a little over the eye, looking down a touch); drifting forward, turning
+// slowly, easing to a stop short of whatever's ahead.
+
+#define FLY_SPEED   14.0f    // units a second it sets off at...
+#define FLY_TURN    1.6f     // ...turning this many degrees a second
+#define FLY_REACH   140.0f   // the most it travels...
+#define FLY_WALL    48.0f    // ...stopping this short of a wall
+#define FLY_LIFT    24.0f    // a spawn's camera this far over the eye...
+#define FLY_PITCH   10.0f    // ...looking down this much
+#define LAND_SECS   2.2f     // after it (the screen gone to black), into the player's eyes over this long: high over them...
+#define LAND_FADE   0.45f    // ...out of the black over this...
+#define LAND_HIGH   150.0f   // ...this far up (short of a ceiling), looking down on them...
+#define LAND_TOP    75.0f    // ...this steeply; down behind them...
+#define LAND_SPLIT  0.5f     // ...(by this much of the way)...
+#define LAND_BACK   110.0f   // ...this far back...
+#define LAND_UP     48.0f    // ...this far up...
+#define LAND_PITCH  20.0f    // ...looking down at them this much; then pushed in
+#define COL_LAND_FADE(a) RGBA_TO_COLOR(0, 0, 0, (a))   // the black it comes out of, a deep
+#define LAND_SELF   24.0f    // their own model shown while the camera's further than this from their eyes
+
+static int    fly_frame = -10;   // the frame the screen last asked for it
+static float  fly_t;             // ...how far into it
+static char   fly_map[MAX_QPATH];
+static qbool  fly_have;          // the map has somewhere to fly from
+static vec3_t fly_org, fly_ang;
+static float  fly_room;          // how far it can travel before a wall
+static qbool  fly_live;          // it was flying last frame
+static double land_at;           // the way into the player's eyes since (curtime; 0: none)
+static qbool  fly_self;          // the camera's away from the player's eyes: their model drawn
+
+static void Fly_Pick(void)
+{
+	const char *data = CM_EntityString();
+	qbool spawn = false;
+	fly_have = false;
+	while (data && (data = COM_Parse(data)) && com_token[0] == '{') {
+		char cname[64] = "", key[64];
+		vec3_t org = { 0, 0, 0 }, ang = { 0, 0, 0 };
+		qbool has_org = false;
+		while ((data = COM_Parse(data)) && com_token[0] != '}') {
+			strlcpy(key, com_token, sizeof(key));
+			if (!(data = COM_Parse(data))) break;
+			if (!strcmp(key, "classname")) strlcpy(cname, com_token, sizeof(cname));
+			else if (!strcmp(key, "origin")) has_org = sscanf(com_token, "%f %f %f", &org[0], &org[1], &org[2]) == 3;
+			else if (!strcmp(key, "mangle")) sscanf(com_token, "%f %f %f", &ang[0], &ang[1], &ang[2]);
+			else if (!strcmp(key, "angle")) ang[YAW] = (float)atof(com_token);
+		}
+		if (!has_org) continue;
+		if (!strcmp(cname, "info_intermission")) {   // the maker's view: the one wanted
+			VectorCopy(org, fly_org);
+			VectorCopy(ang, fly_ang);
+			fly_have = true;
+			break;
+		}
+		if (!spawn && !strcmp(cname, "info_player_deathmatch")) {
+			VectorCopy(org, fly_org);
+			fly_org[2] += DEFAULT_VIEWHEIGHT + FLY_LIFT;
+			VectorSet(fly_ang, FLY_PITCH, ang[YAW], 0);
+			spawn = fly_have = true;
+		}
+	}
+	fly_room = 0;
+	if (fly_have && cl.clipmodels[1]) {   // how far ahead is clear
+		vec3_t fwd, end;
+		trace_t tr;
+		AngleVectors(fly_ang, fwd, NULL, NULL);
+		VectorMA(fly_org, FLY_REACH + FLY_WALL, fwd, end);
+		tr = CM_HullTrace(&cl.clipmodels[1]->hulls[0], fly_org, end);
+		fly_room = max(0, tr.fraction * (FLY_REACH + FLY_WALL) - FLY_WALL);
+	}
+}
+
+void QWL_Host_Flyover(float t)
+{
+	fly_frame = cls.framecount;
+	fly_t = t;
+}
+
+qbool QWL_Host_Flying(void)
+{
+	return cls.state == ca_active && cls.framecount - fly_frame <= 2;
+}
+
+static float Fly_Ease(float u)
+{
+	u = bound(0, u, 1);
+	return u < 0.5f ? 4 * u * u * u : 1 - (float)pow(-2 * u + 2, 3) / 2;   // in and out (cubic)
+}
+
+static float Fly_LerpAngle(float a, float b, float k)
+{
+	float d = (float)fmod(b - a + 540.0, 360.0) - 180;   // the short way round
+	return a + d * k;
+}
+
+static void Fly_Lerp(const vec3_t ao, const vec3_t aa, const vec3_t bo, const vec3_t ba, float k, vec3_t org, vec3_t ang)
+{
+	int i;
+	for (i = 0; i < 3; i++) {
+		org[i] = ao[i] + (bo[i] - ao[i]) * k;
+		ang[i] = Fly_LerpAngle(aa[i], ba[i], k);
+	}
+}
+
+// A point off the player's eyes, short of whatever's between (never through
+// a wall): where the camera can be in the space they're in.
+static void Fly_Off(const vec3_t eye, const vec3_t want, vec3_t out)
+{
+	vec3_t d;
+	VectorSubtract(want, eye, d);
+	if (cl.clipmodels[1]) {
+		trace_t tr = CM_HullTrace(&cl.clipmodels[1]->hulls[0], (float *)eye, (float *)want);
+		VectorMA(eye, max(0, tr.fraction - 12 / max(1.0f, VectorLength(d))), d, out);
+	}
+	else VectorCopy(want, out);
+}
+
+// The way in, once the flyover's let go and the screen's gone to black: out
+// of the black high over the player looking down on them (their model
+// shown), down behind them, then pushed into their eyes. Every point is off
+// their eyes in the space they're in, so it never crosses a wall. eye /
+// eye_ang: their own view this frame (they may be moving).
+static qbool Fly_Land(vec3_t eye, vec3_t eye_ang)
+{
+	float u = (float)((curtime - land_at) / LAND_SECS);
+	vec3_t top, top_ang, chase, chase_ang, fwd, out_org, out_ang, flat, want;
+	if (u >= 1) { land_at = 0; return false; }
+	VectorSet(flat, 0, eye_ang[YAW], 0);
+	AngleVectors(flat, fwd, NULL, NULL);
+	VectorCopy(eye, want);
+	want[2] += LAND_HIGH;
+	Fly_Off(eye, want, top);
+	VectorSet(top_ang, LAND_TOP, eye_ang[YAW], 0);
+	VectorMA(eye, -LAND_BACK, fwd, want);
+	want[2] += LAND_UP;
+	Fly_Off(eye, want, chase);
+	VectorSet(chase_ang, LAND_PITCH, eye_ang[YAW], 0);
+	if (u < LAND_SPLIT) Fly_Lerp(top, top_ang, chase, chase_ang, Fly_Ease(u / LAND_SPLIT), out_org, out_ang);
+	else Fly_Lerp(chase, chase_ang, eye, eye_ang, Fly_Ease((u - LAND_SPLIT) / (1 - LAND_SPLIT)), out_org, out_ang);
+	{
+		vec3_t d;
+		VectorSubtract(out_org, eye, d);
+		fly_self = VectorLength(d) > LAND_SELF;
+	}
+	VectorCopy(out_org, eye);
+	VectorCopy(out_ang, eye_ang);
+	return true;
+}
+
+// Over everything 2D, last: black from the frame the screen lets the flyover
+// go (it went to black as it ended) till the way in starts, then out of it.
+void QWL_Host_DrawLandFade(void)
+{
+	float a = 0;
+	if (cls.state != ca_active) return;
+	if (fly_live && cls.framecount != fly_frame) a = 1;   // let go this frame: black till the camera's over the player
+	else if (land_at) a = 1 - (float)((curtime - land_at) / LAND_FADE);
+	if (a > 0) Draw_AlphaFillRGB(0, 0, vid.width, vid.height, COL_LAND_FADE((byte)(255 * min(a, 1))));
+}
+
+qbool QWL_Host_Landing(void)
+{
+	return cls.state == ca_active && (land_at || (fly_live && cls.framecount != fly_frame));
+}
+
+qbool QWL_Host_ShowSelf(void)
+{
+	return cls.state == ca_active && fly_self && (land_at || QWL_Host_Flying());
+}
+
+qbool QWL_Host_Camera(vec3_t org, vec3_t ang)
+{
+	vec3_t fwd;
+	float d;
+	if (cls.state != ca_active || !cl.model_name[1][0]) { fly_live = false; land_at = 0; fly_self = false; return false; }
+	if (cls.framecount - fly_frame > 1) {   // not asked for: the way in once it's let go
+		if (fly_live) { fly_live = false; land_at = curtime; }
+		if (land_at && Fly_Land(org, ang)) return true;
+		fly_self = false;
+		return false;
+	}
+	if (strcmp(fly_map, cl.model_name[1])) {   // a map of its own: its spot found once
+		strlcpy(fly_map, cl.model_name[1], sizeof(fly_map));
+		Fly_Pick();
+	}
+	if (!fly_have) return false;
+	// off at FLY_SPEED, easing to a stop at the room it has (never through a wall)
+	d = fly_room > 1 ? fly_room * (1 - (float)exp(-FLY_SPEED * fly_t / fly_room)) : 0;
+	AngleVectors(fly_ang, fwd, NULL, NULL);
+	VectorMA(fly_org, d, fwd, org);
+	VectorCopy(fly_ang, ang);
+	ang[YAW] += FLY_TURN * fly_t;
+	fly_live = true;
+	land_at = 0;
+	fly_self = true;
+	return true;
+}
+
+// The flyover in the player's gamma: the menu over it keeps the frame's gamma
+// neutral (its colours as meant), so the 3D view alone goes through the
+// player's curve — the hardware ramp's (V_UpdatePalette) — before anything 2D
+// is drawn on it. The modern renderer's (GLM_QWL_WorldGamma); the classic one
+// shows the flyover at neutral gamma.
+void QWL_Host_WorldGamma(void)
+{
+#ifdef RENDERER_OPTION_MODERN_OPENGL
+	extern void GLM_QWL_WorldGamma(float gamma, float contrast);
+	extern float vid_gamma;
+	float g, k;
+	if (!QWL_Host_Flying() || !R_UseModernOpenGL()) return;
+	if (QWL_UI_GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
+	g = bound(0.3f, v_gamma.value, 3);
+	k = bound(1, v_contrast.value, 3);
+	if (R_OldGammaBehaviour() && vid_gamma != 1.0f) {
+		k = (float)pow(k, vid_gamma);
+		g = g / vid_gamma;
+	}
+	if (fabs(g - 1) < 0.01f && k < 1.01f) return;
+	GLM_QWL_WorldGamma(g, k);
+#endif
 }
 
 static float replay_neutral = 1;

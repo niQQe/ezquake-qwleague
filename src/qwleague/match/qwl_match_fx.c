@@ -80,7 +80,7 @@ void MatchFx_Blast(float cx, float cy, float m, float sz)
 // to run into their neighbours, so it moves but is never jagged.
 void MatchFx_SideEdge(qbool right, float e)
 {
-	color_t c = QWL_RGB(right ? MATCH_HEX_THEM : MATCH_HEX_US, 255);
+	color_t c = Match_SideColor(right);
 	float now = (float)curtime, ph = right ? 2.1f : 0, y;
 	int i, sd = right ? 101 : 0;
 	UI_BlendAdd();
@@ -116,7 +116,7 @@ void MatchFx_EdgeLight(qbool right, float reach, float k)
 	qwl_rect_t box = Rect(right ? CW - w : 0, 0, w, CH);
 	UI_BlendAdd();
 	UI_PicTint(Rect(right ? CW - w * 0.5f : 0, 0, w * 0.5f, CH), right ? "edge-glare-r" : "edge-glare",
-	           QWL_RGB(right ? MATCH_HEX_THEM : MATCH_HEX_US, 255), FX_EDGE_GLARE * k);
+	           Match_SideColor(right), FX_EDGE_GLARE * k);
 	UI_AnimBlend(box, va("edgelive-%s-beams%s", sd, r), FX_BEAMS_A * k);
 	UI_AnimBlend(box, va("edgelive-%s-shine%s", sd, r), FX_SHINE_A * k);
 	UI_BlendNormal();
@@ -145,3 +145,18 @@ void MatchFx_MapGround(const char *map, float zoom, float e, float dim)
 	UI_Pic(Rect((CW - w) / 2, (CH - h) / 2, w, h), MapShot(map), e);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * dim)));
 }
+
+// A portrait's frame in its side's kit (the lobby's, VS's): the shirt's colour
+// over the pants', split across the middle as the game's scoreboard box is;
+// one colour, one frame.
+void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd)
+{
+	if (sd->top == sd->pants) { UI_NineSliceTint(slot, radius, "rim-white-6", sd->top, 1.0f); return; }
+	UI_ClipBegin(Rect(slot.x, slot.y, slot.w, slot.h / 2));
+	UI_NineSliceTint(slot, radius, "rim-white-6", sd->top, 1.0f);
+	UI_ClipEnd();
+	UI_ClipBegin(Rect(slot.x, slot.y + slot.h / 2, slot.w, slot.h - slot.h / 2));
+	UI_NineSliceTint(slot, radius, "rim-white-6", sd->pants, 1.0f);
+	UI_ClipEnd();
+}
+

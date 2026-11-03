@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "rulesets.h"
 #include "teamplay.h"
 #include "cl_tent.h"
+#include "qwl_host.h"
 
 static int MVD_TranslateFlags(int src);
 void TP_ParsePlayerInfo(player_state_t *, player_state_t *, player_info_t *info);	
@@ -2161,7 +2162,7 @@ static void CL_LinkPlayers(void)
 			if (cameratype != C_NORMAL && !cl.spectator) {
 				ent.alpha = -1;
 			}
-			else {
+			else if (!(QWL_Host_ShowSelf() && !cl.spectator)) {   // (QWLeague: the match screen's camera away from them, their model seen)
 				continue;
 			}
 		}

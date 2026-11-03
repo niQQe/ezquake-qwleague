@@ -33,6 +33,7 @@ typedef enum {
 	r_program_simple,
 	r_program_simple3d,
 	r_program_qwl_model,         // QWLeague 3D models (qwl_model3d.c)
+	r_program_qwl_world_gamma,   // QWLeague: the 3D view alone through the player's gamma (GLM_QWL_WorldGamma)
 
 	r_program_count
 } r_program_id;
@@ -157,6 +158,9 @@ typedef enum {
 	r_program_uniform_qwl_model_norm,
 	r_program_uniform_qwl_model_spec,
 	r_program_uniform_qwl_model_maps,
+	r_program_uniform_qwl_world_gamma_base,
+	r_program_uniform_qwl_world_gamma_gamma,
+	r_program_uniform_qwl_world_gamma_contrast,
 	r_program_uniform_count
 } r_program_uniform_id;
 

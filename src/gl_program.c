@@ -420,6 +420,12 @@ static r_program_uniform_t program_uniforms[] = {
 	{ r_program_qwl_model, "modelSpec", 1, false },
 	// r_program_uniform_qwl_model_maps
 	{ r_program_qwl_model, "modelMaps", 1, false },
+	// r_program_uniform_qwl_world_gamma_base
+	{ r_program_qwl_world_gamma, "base", 1, false },
+	// r_program_uniform_qwl_world_gamma_gamma
+	{ r_program_qwl_world_gamma, "worldGamma", 1, false },
+	// r_program_uniform_qwl_world_gamma_contrast
+	{ r_program_qwl_world_gamma, "worldContrast", 1, false },
 };
 
 #ifdef C_ASSERT
@@ -1671,6 +1677,8 @@ static void GL_BuildCoreDefinitions(void)
 	GL_DefineProgram_VF(r_program_simple3d, "simple3d", false, simple3d, renderer_modern, GLM_CompileSimple3dProgram, STDOPTIONS_NONE);
 	// QWLeague 3D models (qwl_model3d.c)
 	GL_DefineProgram_VF(r_program_qwl_model, "qwl-model", false, qwl_model, renderer_modern, GLM_CompileQWLModelProgram, STDOPTIONS_NONE);
+	// QWLeague: the 3D view alone through the player's gamma (glm_framebuffer.c)
+	GL_DefineProgram_VF(r_program_qwl_world_gamma, "qwl-world-gamma", false, qwl_world_gamma, renderer_modern, GLM_CompileQWLWorldGammaProgram, STDOPTIONS_NONE);
 #endif
 
 #ifdef RENDERER_OPTION_CLASSIC_OPENGL

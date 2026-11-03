@@ -95,6 +95,14 @@ static void MM_ParseSession(json_t *r, double got)
 		if ((ban || made) && MM_Time(r, "vote_deadline") > (ban ? ban : made)) mm.vote_window = (float)(MM_Time(r, "vote_deadline") - (ban ? ban : made));
 	}
 	if (json_is_integer(json_object_get(r, "my_team"))) mm.my_team = QWLA_JInt(r, "my_team");
+	{   // a prac's or fixture's sides: its clans, in their kits
+		json_t *c1 = json_object_get(r, "team1_clan"), *c2 = json_object_get(r, "team2_clan");
+		memset(mm.clan, 0, sizeof(mm.clan));
+		mm.clans = json_is_object(c1) && json_is_object(c2);
+		if (mm.clans) { QWLA_ParseClan(c1, &mm.clan[0]); QWLA_ParseClan(c2, &mm.clan[1]); }
+		QWLA_CopyStr(r, "team1_name", mm.team_name[0], sizeof(mm.team_name[0]));
+		QWLA_CopyStr(r, "team2_name", mm.team_name[1], sizeof(mm.team_name[1]));
+	}
 	mm.n_players = 0;
 	json_array_foreach(json_object_get(r, "players"), i, e) {
 		qwl_mm_player_t *p;

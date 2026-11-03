@@ -14,6 +14,8 @@ the match, a map's result, the views after a map, the join modal, the light.
 #define MATCH_HEX_PANEL QWL_HEX_BOX   // a card, a tile, a plate on the dark
 #define MATCH_HEX_BAND  0x20222c   // a modal's band (Overwatch's), lighter than what's on it...
 #define MATCH_HEX_STRIP 0x16171e   // ...the strip under it, a step darker
+#define MATCH_FACE_LINE 0.025f     // a portrait's frame, in its side's colour (the lobby's, VS's): this thin (of its slot)...
+#define MATCH_FACE_GAP  0.05f      // ...this far off the portrait
 #define MATCH_PLAYERS   QWL_MM_PLAYERS
 #define MATCH_BEST_OF   3          // (mock) a series' maps (the server's: Match_SeriesMaps)
 int   Match_SeriesMaps(void);      // the series' maps: the server's best-of, else the mock's
@@ -65,6 +67,10 @@ typedef struct {
 	qwl_match_player_t p[MATCH_PLAYERS];
 	int n, n_us;
 } qwl_roster_t;
+typedef struct { char name[40]; color_t top, pants; } qwl_match_side_t;   // a side's name ("" none) and kit: shirt over pants
+qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name and kit, a ladder team's TEAM RED / BLUE
+void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd);   // a portrait's frame: the side's shirt over its pants
+color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
 const qwl_roster_t *Match_Roster(void);         // the server's (Match_Session), else the mock's (the match found's size)
 const qwl_roster_t *Match_RosterMock(int n);    // ...the mock's, n of them (its faces the match's: Match_Id)
 const char *Lobby_FirstMap(void);               // the series' first map (drawn, else the pool's first)

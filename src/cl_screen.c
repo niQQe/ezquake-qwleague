@@ -712,8 +712,8 @@ void SCR_DrawMultiviewIndividualElements(void)
 		SCR_DrawDamageIndicators();
 	}
 
-	// Crosshair
-	if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
+	// Crosshair (QWLeague: none while the match screen's camera is on its way into the player's eyes)
+	if ((key_dest != key_menu || QWL_Clip_Active()) && !QWL_Host_Landing() && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
 		if (!CL_MultiviewInsetView() || cl_mvinsetcrosshair.integer) {
 			Draw_Crosshair();
 		}
@@ -749,7 +749,8 @@ static void SCR_DrawElements(void)
 	{
 		SCR_UpdateCursor();
 
-		if( !(!scr_menudrawhud.integer && (m_state != m_none)) || (!scr_menudrawhud.integer && (m_state == m_proxy)) || QWL_Clip_Active() )
+		// (QWLeague: no HUD while the match screen's camera is on its way into the player's eyes)
+		if ((!(!scr_menudrawhud.integer && (m_state != m_none)) || (!scr_menudrawhud.integer && (m_state == m_proxy)) || QWL_Clip_Active()) && !QWL_Host_Landing())
 		{
 			if (cl.intermission == 1) {
 				Sbar_IntermissionOverlay();
@@ -834,6 +835,8 @@ static void SCR_DrawElements(void)
 			SCR_DrawConsole();
 
 			M_Draw();
+
+			QWL_Host_DrawLandFade();   // QWLeague: the match screen's way into the game, out of black
 		}
 
 		SCR_DrawCursor();
@@ -938,6 +941,8 @@ void SCR_UpdateScreenPlayerView(int flags)
 			if (flags & UPDATESCREEN_POSTPROCESS) {
 				R_PostProcessScene();
 			}
+
+			QWL_Host_WorldGamma();   // QWLeague: the flyover under the menu in the player's gamma
 		}
 	}
 

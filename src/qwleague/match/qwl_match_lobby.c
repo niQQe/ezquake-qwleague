@@ -53,8 +53,6 @@ others vote as the time runs.)
 #define LB_MODE_H     54         // the mode (Overwatch's ROLE QUEUE) at the top left, over your side: this tall...
 #define LB_MODE_Y     24         // ...this far under the bar, what it is under it
 #define LB_MODE_SLIDE 30         // ...sliding in from this far left
-#define LB_FACE_LINE  0.025f     // a portrait's frame, in the side's colour: this thin (of the slot)...
-#define LB_FACE_GAP   0.05f      // ...this far off the portrait
 #define LB_SIDE_ELO   0.62f      // a player's elo under their name, this much its size
 #define LB_SIDE_ROW_GAP 20       // a player down a side: their portrait (lb_side_face: the fewer a side, the larger), this under it
 #define LB_BAR_W      160        // the title's bars (fuses), each, at the start...
@@ -424,7 +422,7 @@ static float Lb_SideReach(const qwl_roster_t *ro, int first, int n)
 	qwl_text_t nt = THead(ns, COL_WHITE), et = THead(ns * LB_SIDE_ELO, COL_WHITE);
 	int i;
 	for (i = first; i < first + n; i++) {
-		float nw = min(300.0f, UI_TextWidth(nt, ro->p[i].name)), ew = UI_TextWidth(et, FmtThousands(ro->p[i].elo)) + 6 + UI_TextWidth(et, "ELO");
+		float nw = min(300.0f, UI_TextWidth(nt, QwPlain(ro->p[i].name))), ew = UI_TextWidth(et, FmtThousands(ro->p[i].elo)) + 6 + UI_TextWidth(et, "ELO");
 		w = max(w, max(nw, ew));
 	}
 	return n > 0 ? LB_SIDE_X + fs + 20 + w : 0;
@@ -435,7 +433,7 @@ static float Lb_SideReach(const qwl_roster_t *ro, int first, int n)
 // first), evenly down it.
 static void Draw_LbSide(const qwl_roster_t *ro, float x, float y, qbool right, int first, int n, float e)
 {
-	color_t c = QWL_RGB(right ? MATCH_HEX_THEM : MATCH_HEX_US, 255);
+	qwl_match_side_t sd = Match_Side(right);
 	float fs = lb_side_face[Lb_SideSize(n)].face, row = fs + LB_SIDE_ROW_GAP;
 	float ns = lb_side_face[Lb_SideSize(n)].name;
 	qwl_text_t nt = THead(ns, COL_WHITE), et = THead(ns * LB_SIDE_ELO, COL_WHITE);
@@ -445,12 +443,12 @@ static void Draw_LbSide(const qwl_roster_t *ro, float x, float y, qbool right, i
 		int p = first + i;
 		float ry = y + i * row, dx = (right ? 40 : -40) * (1 - e);
 		qwl_rect_t face = Rect(right ? x - fs + dx : x + dx, ry, fs, fs);
-		const char *name = ro->p[p].name;
+		const char *name = QwPlain(ro->p[p].name);
 		int elo = ro->p[p].elo;
-		qwl_rect_t pic = RInset(face, fs * (LB_FACE_LINE + LB_FACE_GAP));
+		qwl_rect_t pic = RInset(face, fs * (MATCH_FACE_LINE + MATCH_FACE_GAP));
 		float ty = ry + (fs - nh - gap - eh) / 2, tx = right ? face.x - 20 - 300 : face.x + face.w + 20;
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
-		UI_NineSliceTint(face, pic.w * QWL_AVATAR_SQ_R + fs * (LB_FACE_LINE + LB_FACE_GAP), "rim-white-6", c, 1.0f);   // its frame, a gap off it, the corners parallel
+		MatchFx_KitFrame(face, pic.w * QWL_AVATAR_SQ_R + fs * (MATCH_FACE_LINE + MATCH_FACE_GAP), &sd);   // its frame, a gap off it, the corners parallel
 		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo, in its tier's colour
 		UI_TextBox(Rect(tx, ty, 300, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, name);
 		{   // the number, "ELO" after it in grey

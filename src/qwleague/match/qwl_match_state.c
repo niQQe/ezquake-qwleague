@@ -32,6 +32,13 @@ flow's views read it.
 #define MS_MOCK_DRAW     3.5      // `qwl_mock draw`: the lobby this long before its vote's out (its last seconds, then the draw)
 #define MS_MOCK_READY_EACH 1.2    // (mock) the others readying up one every this long
 #define MS_INTRO_SETTLE  2.0      // qwl_intro from the command line: run once the screen's been up this long
+#define MS_MOCK_KIT_US   12       // qwl_mock ... clan: your clan's shirt and pants (QW colours: yellow over green)...
+#define MS_MOCK_PANTS_US 3
+#define MS_MOCK_KIT_THEM 8        // ...theirs (purple over white): neither red nor blue
+#define MS_MOCK_PANTS_THEM 0
+#define MS_KIT_RED       4        // a ladder team's kit in the game (KTX: team 1 "red", team 2 "blue")
+#define MS_KIT_BLUE      13
+#define MS_INTRO_HOLD    (INTRO_OUT_AT - 0.01f)   // qwl_mock intro hold: its clock held here, all of it in, till a key lets it go
 
 static int          picked;                 // the queue PLAY has picked (Match_Pick): a search from nothing starts there
 static int          q_list[MS_QUEUES];      // the queues you're in (while qstate isn't idle): several solo ones,
@@ -60,7 +67,10 @@ static int          intro_done_for;         // ...the match the way into it has 
 static double       intro_preview_at;       // qwl_intro: the way into a game, on its own (dev), since when (UI_Now; 0: none)...
 static qbool        intro_pending;          // ...asked for before the screen was up: from its first frames
 static int          intro_shots = -1;       // ...the screenshots taken through it (-1: none wanted)...
-static int          intro_mode = -1;        // ...as a match of this mode (qwl_modes; -1: the picked one)
+static int          intro_mode = -1;        // ...as a match of this mode (qwl_modes; -1: the picked one)...
+static qbool        intro_over_game;        // ...asked for in a game: the screen up over it for the way in, the game back after, a real match's way
+static qbool        mock_kits;              // qwl_mock ... clan: the mock's a clan match, its sides in kits (MS_MOCK_KIT_*)
+static qbool        intro_hold;             // ...held once it's all in (its light still breathing) till a key lets it go
 static qwl_mm_t     mm_played;              // the match last played in, as it last stood (its last map's result comes as it ends)
 static qwl_result_t result;                 // the last map's result (after.c's views draw it)...
 static char         result_map[MAX_QPATH];  // ...the map it's for (once a map)
@@ -494,7 +504,9 @@ static void Intro_Think(void)
 			Cbuf_AddText(va("screenshot qwl_intro_%d.png\n", intro_shots));
 			intro_shots++;
 		}
-		if (t >= INTRO_SECS) intro_preview_at = 0;
+		if (intro_hold) t = min(t, MS_INTRO_HOLD);
+		if (intro_over_game) Want(t >= INTRO_SECS ? MATCH_WANT_GAME : MATCH_WANT_SCREEN);
+		if (t >= INTRO_SECS) { intro_preview_at = 0; intro_over_game = false; }
 		return;
 	}
 	if (qstate == Q_INGAME && ingame_session != intro_done_for && UI_Now() - ingame_at >= INTRO_SECS) {
@@ -802,12 +814,60 @@ qwl_ktx_t Match_GamePhase(int *mins_left, int *ours, int *theirs)
 	return ph;
 }
 
+// A side as the match screens show it: its name and the kit it wears in the
+// game. A clan match (a prac, a fixture): the clan's name and its shirt over
+// its pants, when both clans have a shirt and they differ (SideKits). A
+// ladder team game: TEAM RED or TEAM BLUE, as KTX names and dresses its teams. A duel:
+// no name, yours blue and theirs red. The mock's: a team game's sides red and
+// blue (you blue), with `clan` among its words two clans in made-up kits.
+qwl_match_side_t Match_Side(qbool them)
+{
+	static const char *mock_clan[2] = { "Black Book", "Slackers" };
+	const qwl_roster_t *ro = Match_Roster();
+	qwl_match_side_t s;
+	int team = 0, top = -1, pants = -1;
+	qbool teams = ro->n_us > 1 || ro->n - ro->n_us > 1;
+	memset(&s, 0, sizeof(s));
+	if (intro_preview_at || mocking) {
+		if (mock_kits) {
+			strlcpy(s.name, mock_clan[them], sizeof(s.name));
+			top = them ? MS_MOCK_KIT_THEM : MS_MOCK_KIT_US;
+			pants = them ? MS_MOCK_PANTS_THEM : MS_MOCK_PANTS_US;
+		}
+		else if (teams) team = them ? 1 : 2;
+	}
+	else if (mm.my_team == 1 || mm.my_team == 2) {   // (the sides index the clans)
+		team = them ? 3 - mm.my_team : mm.my_team;
+		if (mm.clans || mm.team_name[team - 1][0]) {
+			const qwl_feed_clan_t *clan = &mm.clan[team - 1];
+			if (mm.team_name[team - 1][0] && (teams || mm.clans)) strlcpy(s.name, mm.team_name[team - 1], sizeof(s.name));
+			else if (mm.clans) strlcpy(s.name, clan->name[0] ? clan->name : clan->tag, sizeof(s.name));
+			if (mm.clans && SideKits(mm.clan[0].topcolor, mm.clan[1].topcolor)) { top = clan->topcolor; pants = clan->bottomcolor; }
+		}
+		else if (teams) strlcpy(s.name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s.name));
+	}
+	if (top < 0 && team && teams) top = pants = team == 1 ? MS_KIT_RED : MS_KIT_BLUE;   // a ladder team's (and a clan match's without kits)
+	if (top >= 0) {
+		s.top = QwLight(top, 255);
+		s.pants = QwLight(pants >= 0 ? pants : top, 255);
+	}
+	else s.top = s.pants = QWL_RGB(them ? MATCH_HEX_THEM : MATCH_HEX_US, 255);
+	if (!s.name[0] && teams && (intro_preview_at || mocking)) strlcpy(s.name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s.name));
+	return s;
+}
+
+color_t Match_SideColor(qbool them)
+{
+	return Match_Side(them).top;
+}
+
 // The way into the game while it runs, *t seconds into it (the screen draws
 // only it: Intro_Draw); qwl_intro's own too.
 qbool Match_Intro(float *t)
 {
 	if (intro_preview_at) {
 		*t = (float)(UI_Now() - intro_preview_at);
+		if (intro_hold) *t = min(*t, MS_INTRO_HOLD);
 		return *t >= 0 && *t < INTRO_SECS;
 	}
 	*t = (float)(UI_Now() - ingame_at);
@@ -820,7 +880,7 @@ qbool Match_IntroKey(int key)
 	float t;
 	if (!Match_Intro(&t)) return false;
 	if ((key == K_ESCAPE || key == K_SPACE || key == K_ENTER || key == K_MOUSE1) && t < INTRO_OUT_AT) {
-		if (intro_preview_at) intro_preview_at = UI_Now() - INTRO_OUT_AT;
+		if (intro_preview_at) { intro_preview_at = UI_Now() - INTRO_OUT_AT; intro_hold = false; }   // (held: let go)
 		else ingame_at = UI_Now() - INTRO_OUT_AT;
 	}
 	return true;
@@ -905,7 +965,35 @@ static int Mock_Mode(const char *id)
 	return -1;
 }
 
-// qwl_intro [mode] [shots]: the way into a game, on its own. qwl_mock
+// The way into a game on its own (in a game: over it, the game back after),
+// its options from argument `from` on: [mode] [shots] [hold]. The queue as it was.
+static void Mock_Intro(int from)
+{
+	int i;
+	// typed into the console over the screen or a game: the console out of the
+	// way, the intro now
+	if (key_dest == key_console && (m_state == m_qwleague || cls.state == ca_active)) Con_ToggleConsole_f();
+	// in a game: over it now, then back to it; asked for on the command line
+	// (nothing loaded yet): once the screen's up
+	intro_over_game = cls.state == ca_active && !(key_dest == key_menu && m_state == m_qwleague);
+	intro_pending = !intro_over_game && key_dest != key_menu;
+	intro_preview_at = intro_pending ? 0 : UI_Now();
+	intro_shots = -1;
+	intro_mode = -1;
+	intro_hold = false;
+	mock_kits = false;
+	for (i = from; i < Cmd_Argc(); i++) {
+		int m = Mock_Mode(Cmd_Argv(i));
+		if (!strcmp(Cmd_Argv(i), "clan")) mock_kits = true;
+		if (!strcmp(Cmd_Argv(i), "shots")) intro_shots = 0;
+		if (!strcmp(Cmd_Argv(i), "hold")) intro_hold = true;
+		if (m >= 0) intro_mode = m;
+	}
+	mock_id--;   // its players afresh
+	Want(MATCH_WANT_SCREEN);
+}
+
+// qwl_mock intro [mode] [shots] [hold] (qwl_intro its shortcut): Mock_Intro. qwl_mock
 // idle|search|found|ready|connecting|lobby|draw [mode]: a queue state forced (the
 // lobby held till the next qwl_mock; draw: it at its vote's last seconds, the
 // maps drawn and revealed after them); the server's queue set aside till
@@ -916,20 +1004,7 @@ qbool Match_Command(const char *name)
 {
 	const char *a = Cmd_Argc() > 1 ? Cmd_Argv(1) : "", *mode = Cmd_Argc() > 2 ? Cmd_Argv(2) : "";
 	int i;
-	if (!strcmp(name, "qwl_intro")) {
-		intro_pending = key_dest != key_menu;   // (asked for on the command line: once the screen's up)
-		intro_preview_at = intro_pending ? 0 : UI_Now();
-		intro_shots = -1;
-		intro_mode = -1;
-		for (i = 1; i < Cmd_Argc(); i++) {
-			int m = Mock_Mode(Cmd_Argv(i));
-			if (!strcmp(Cmd_Argv(i), "shots")) intro_shots = 0;
-			if (m >= 0) intro_mode = m;
-		}
-		mock_id--;   // its players afresh
-		Want(MATCH_WANT_SCREEN);
-		return true;
-	}
+	if (!strcmp(name, "qwl_intro")) { Mock_Intro(1); return true; }
 	if (!strcmp(name, "qwl_abort")) {   // (dev) out of the match wherever it's got to: off the server, the match called off, out of the queue
 		if (cls.state >= ca_connected) Cbuf_AddText("disconnect\n");
 		if (mocking) Match_MockIdle();
@@ -937,6 +1012,8 @@ qbool Match_Command(const char *name)
 		return true;
 	}
 	if (strcmp(name, "qwl_mock")) return false;
+	for (i = 2, mock_kits = false; i < Cmd_Argc(); i++) if (!strcmp(Cmd_Argv(i), "clan")) mock_kits = true;
+	if (!strcmp(a, "intro")) { Mock_Intro(2); return true; }
 	if (!strcmp(a, "servers")) { Match_MockServers(); return true; }
 	if (!strcmp(a, "queuesound")) { UI_Sound(QWL_SND_QUEUE); return true; }   // the search's sound alone (play's barred while connected)
 	if (!strcmp(a, "score") || !strcmp(a, "final") || !strcmp(a, "victory") || !strcmp(a, "defeat")) {
@@ -948,7 +1025,7 @@ qbool Match_Command(const char *name)
 		return true;
 	}
 	if (strcmp(a, "idle") && strcmp(a, "search") && strcmp(a, "found") && strcmp(a, "ready") && strcmp(a, "connecting") && strcmp(a, "lobby") && strcmp(a, "draw")) {
-		Com_Printf("qwl_mock <idle|search|found|ready|connecting|lobby|draw|score|final|victory|defeat|servers> [mode: 1on1 aim 2on2 4on4 4on4x 2on2at 4on4at]\n");
+		Com_Printf("qwl_mock <idle|search|found|ready|connecting|lobby|draw|intro|score|final|victory|defeat|servers> [mode: 1on1 aim 2on2 4on4 4on4x 2on2at 4on4at]\n");
 		return true;
 	}
 	if (!strcmp(a, "idle")) { Match_MockIdle(); return true; }
@@ -1001,6 +1078,9 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, intro_pending);
 	PERSIST(p, intro_shots);
 	PERSIST(p, intro_mode);
+	PERSIST(p, intro_over_game);
+	PERSIST(p, intro_hold);
+	PERSIST(p, mock_kits);
 	PERSIST(p, mm);
 	PERSIST(p, mm_played);
 	PERSIST(p, result);

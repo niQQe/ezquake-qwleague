@@ -41,6 +41,17 @@ void  QWL_Host_SetReplayNeutral(float n);
 void  QWL_Host_TextFocus(void);
 qbool QWL_Host_WantsText(void);
 
+// A camera over the game in the player's place: the UI asks for it each frame
+// it wants it (VS, the way into a match: the map flown over behind it), t
+// seconds in; the view code takes its place and angles from it, no gun drawn.
+void  QWL_Host_Flyover(float t);
+qbool QWL_Host_Flying(void);                      // ...asked for (the menu's fade kept off the game under it)
+qbool QWL_Host_Camera(vec3_t org, vec3_t ang);   // the view's, when asked, and the way into the player's eyes after (else false)
+qbool QWL_Host_ShowSelf(void);                    // ...the camera's away from the player: their own model drawn
+void  QWL_Host_DrawLandFade(void);                // ...over everything 2D: the black it comes out of
+qbool QWL_Host_Landing(void);                     // ...it's on its way in: no HUD, no crosshair till it's there
+void  QWL_Host_WorldGamma(void);                  // after the 3D view: the flyover in the player's gamma (the menu's neutral over it)
+
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 

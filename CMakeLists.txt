@@ -309,6 +309,8 @@ if(RENDERER_MODERN_OPENGL)
             ${MODERN_GLSL_DIR}/post_process_screen.vertex.glsl
             ${MODERN_GLSL_DIR}/qwl_model.fragment.glsl
             ${MODERN_GLSL_DIR}/qwl_model.vertex.glsl
+            ${MODERN_GLSL_DIR}/qwl_world_gamma.fragment.glsl
+            ${MODERN_GLSL_DIR}/qwl_world_gamma.vertex.glsl
             ${MODERN_GLSL_DIR}/simple.fragment.glsl
             ${MODERN_GLSL_DIR}/simple.vertex.glsl
             ${MODERN_GLSL_DIR}/simple3d.fragment.glsl
