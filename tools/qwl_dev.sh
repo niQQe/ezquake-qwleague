@@ -5,8 +5,10 @@
 #
 # Steps (default: build install):
 #   theme    regenerate src/qwleague/generated/qwl_theme.h from the web app's app.css
-#   icons    render SVG icons + logo through headless Chrome (tools/qwl_icons.mjs)
-#   assets   bake gfx/qwl into the game folder and dist/ (tools/qwl_assets.py)
+#   icons    render SVG icons + logo through headless Chrome (tools/qwl_icons.mjs) into
+#            assets/qw (tracked, so nobody else needs Chrome for them), then the game folder and dist/
+#   assets   copy assets/qw (rendered icons, 3D models) and bake gfx/qwl (tools/qwl_assets.py)
+#            into the game folder and dist/
 #   sounds   synthesize the UI sounds (sound/qwl) into the game folder and dist/ (tools/qwl_sounds.py)
 #   build    cross-compile the Windows exe
 #   install  copy the exe into the game folder (skipped while the client runs)
@@ -48,9 +50,16 @@ client_running() {
 winpath() { wslpath -w "$1"; }
 
 step_theme()   { python3 tools/qwl_theme.py "$WEB/frontend/src/app.css"; }
-step_icons()   { node tools/qwl_icons.mjs "$WEB/frontend" "$GAME/qw"; cp "$GAME"/qw/gfx/qwl/icon-*.png "$GAME/qw/gfx/qwl/_logo-mark-raw.png" "$GAME/qw/gfx/qwl/_logo-splash-raw.png" dist/qwleague/qw/gfx/qwl/; }
+# assets/qw is the tracked half of the game folder: what can't be baked from
+# the web app alone (Chrome-rendered icons, Blender-built models). Copied in
+# before the bake, which trims _logo-*-raw.png into the logos.
+step_icons()   {
+	node tools/qwl_icons.mjs "$WEB/frontend" assets/qw
+	for d in "$GAME/qw" dist/qwleague/qw; do mkdir -p "$d/gfx/qwl" && cp assets/qw/gfx/qwl/*.png "$d/gfx/qwl/"; done
+}
 step_assets()  {
 	for d in "$GAME/qw" dist/qwleague/qw; do
+		mkdir -p "$d" && cp -r assets/qw/. "$d/"
 		"$PY" tools/qwl_assets.py "$WEB/frontend/static" "$d" --scale "${QWL_SCALE:-3}"
 	done
 }

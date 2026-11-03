@@ -8,8 +8,10 @@ texture / metallic / roughness / normal PNGs). Its files are unpacked into
 <work>/source/<dir>/<name>/; Blender (headless, tools/blender/qwl_model3d_build.py)
 cuts the mesh to --tris triangles, bakes the full mesh's detail into a normal
 map and writes <name>.md3 + <name>.png, _norm.png, _spec.png into
-<work>/export/progs/<dir>/; those are copied into <game>/qw/progs/<dir>/ and
-dist/qwleague/qw/progs/<dir>/ (what the client package ships). The UI draws it
+<work>/export/progs/<dir>/; those are copied into assets/qw/progs/<dir>/ (tracked:
+`tools/qwl_dev.sh assets` installs them on any checkout), <game>/qw/progs/<dir>/
+and dist/qwleague/qw/progs/<dir>/ (what the client package ships). Commit the
+assets/ copy. The UI draws it
 with UI_Model(..., "progs/<dir>/<name>.md3", ...).
 
   tools/qwl_model3d.py --install <name> [--dir relics]
@@ -68,7 +70,8 @@ def build(fbx, out, name, shader, tris, size, blender):
 
 
 def install(out, name, rel, game):
-    for dest in (os.path.join(game, "qw", rel), os.path.join(REPO, "dist", "qwleague", "qw", rel)):
+    for dest in (os.path.join(REPO, "assets", "qw", rel), os.path.join(game, "qw", rel),
+                 os.path.join(REPO, "dist", "qwleague", "qw", rel)):
         os.makedirs(dest, exist_ok=True)
         # the model and its maps, and each further surface's (<name>_<part>.png ...,
         # and a part on its own, <name>_<part>.md3)

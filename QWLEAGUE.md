@@ -249,7 +249,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_assets.py` | The single manifest of every `gfx/qwl` picture: plates, nine-slices, blooms, ground, mode tiles, tier badges. `--scale 2` (default) is sharp to 1440p, `3` at 4K. ~3 s for all. |
 | animations | The web's living covers/frames are AVIF sequences. `anim_sheet()` in qwl_assets.py decodes them (PIL), keeps ≤20 fps / ≤96 frames, packs a sprite sheet ≤2048 px and records frames/cols/fps in `src/qwleague/generated/qwl_anims.h`; `UI_Anim()` plays it. WebP stills are plain `copy()`. |
 | tier aura | Diamond and up, after the web's rankAura.ts: hollow halo, ray fan (baked rotation frames), sheen masked to the medallion (baked frames), glints, motes. `Draw_TierBadge()`. |
-| `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome. |
+| `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qw/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <gamedir>` re-measures existing charsets. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
@@ -292,8 +292,9 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   `<name>.md3` (64 Quake units tall, foot at the origin), `<name>.png`
   (colour), `<name>_norm.png` (object-space normals) and `<name>_spec.png`
   (r metal, g roughness); the last two are optional. They're new files in a
-  folder of their own: no game model is replaced. They ship in
-  `dist/qwleague/qw/progs/`.
+  folder of their own: no game model is replaced. They're tracked in
+  `assets/qw/progs/` (so any checkout gets them with `tools/qwl_dev.sh assets`)
+  and ship in `dist/qwleague/qw/progs/`.
 - **Adding one.** Generate it in Meshy, download the textured FBX zip, then
 
   ```sh
@@ -303,8 +304,8 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   Headless Blender (`tools/blender/qwl_model3d_build.py`) cuts the mesh to
   `--tris` triangles, bakes the full mesh's detail into the normal map, writes
   the maps and the MD3 (`tools/blender/qwl_md3.py`) into
-  `D:\qwl-models\export\progs\<dir>\` and installs them into the game folder
-  and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
+  `D:\qwl-models\export\progs\<dir>\` and installs them into `assets/qw/`
+  (commit those), the game folder and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
   ~15 s with a GPU. A relic then needs `model = true` in `relic_defs`
   (`qwl_page_profile_relics.c`); any other page calls `UI_Model`.
 - **The look** comes from the colour texture; the shader adds a studio's
