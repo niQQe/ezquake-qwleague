@@ -1,6 +1,6 @@
 /*
 QWLeague screen — SET UP MY QUAKE: a wizard through a player's own setup, in
-four steps (who you are, how the game looks, HUD and crosshair, controls),
+four steps (who you are, controls, how the game looks, HUD and crosshair),
 each a preset to pick and a few things to tune. Opened from SETTINGS.
 
 What it changes applies as it's picked. Leaving it (back, ESC, the cog) puts
@@ -46,15 +46,15 @@ enum {
 	HIT_WFULLBRIGHT                                                  // fullbright skins, both cards'
 };
 
-enum { WIZ_WHO, WIZ_LOOK, WIZ_HUD, WIZ_CONTROLS, WIZ_STEPS };
+enum { WIZ_WHO, WIZ_CONTROLS, WIZ_LOOK, WIZ_HUD, WIZ_STEPS };
 
-static const char *const wiz_tab[WIZ_STEPS] = { "1  WHO YOU ARE", "2  HOW IT LOOKS", "3  HUD & CROSSHAIR", "4  CONTROLS" };
-static const char *const wiz_title[WIZ_STEPS] = { "WHO YOU ARE", "HOW IT LOOKS", "HUD & CROSSHAIR", "CONTROLS" };
+static const char *const wiz_tab[WIZ_STEPS] = { "1  WHO YOU ARE", "2  CONTROLS", "3  HOW IT LOOKS", "4  HUD & CROSSHAIR" };
+static const char *const wiz_title[WIZ_STEPS] = { "WHO YOU ARE", "CONTROLS", "HOW IT LOOKS", "HUD & CROSSHAIR" };
 static const char *const wiz_sub[WIZ_STEPS] = {
 	"Your name and team, your colours, and how you see teammates and enemies.",
+	"Movement, weapons and the binds you'll want, and how fast your mouse turns you.",
 	"How the game looks: a preset to start from, then field of view, brightness and effects.",
 	"What's on your screen while you play: the HUD, its size and font, and your crosshair.",
-	"Movement, weapons and the binds you'll want, and how fast your mouse turns you.",
 };
 
 // Every setting the wizard may change: what it found them at goes back when
@@ -63,6 +63,7 @@ static const char *const wiz_cvars[] = {
 	"name", "team", "topcolor", "bottomcolor",
 	"r_teamskincolor", "r_enemyskincolor", "r_skincolormode", "teamskin", "enemyskin",
 	"teamtopcolor", "teambottomcolor", "enemytopcolor", "enemybottomcolor", "r_fullbrightSkins",
+	"sensitivity", "m_pitch", "cl_weaponhide", "cl_weaponhide_axe", "in_raw",   // CONTROLS (its binds: Controls_Snapshot)
 };
 #define WIZ_CVARS ((int)(sizeof(wiz_cvars) / sizeof(*wiz_cvars)))
 
@@ -277,8 +278,12 @@ static void Setup_Enter(void)
 	// left last time another way than back or SAVE (the logo, a tab, a match
 	// coming up): that's leaving without saving too, so what it changed goes
 	// back first, then it starts over from what's set
-	if (wiz_live) for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
+	if (wiz_live) {
+		for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
+		Controls_Restore();
+	}
 	for (i = 0; i < WIZ_CVARS; i++) strlcpy(wiz_found[i], Wiz_Get(wiz_cvars[i]), sizeof(wiz_found[i]));
+	Controls_Snapshot();
 	UI_PreloadModel(WIZ_PLAYER);
 	wiz_live = true;
 	wiz_step = WIZ_WHO;
@@ -294,24 +299,38 @@ static void Setup_Enter(void)
 	}
 }
 
-// Back, ESC, the cog: every setting as it was found, and SETTINGS again.
-static void Setup_Back(void)
+// Left without saving, whichever way (back, another page, the game): every
+// setting and bind as it was found. Only SAVE keeps what was picked.
+static void Setup_Leave(void)
 {
 	int i;
-	if (wiz_live) for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
+	Controls_Blur();
+	if (wiz_live) {
+		for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
+		Controls_Restore();
+	}
 	wiz_live = false;
+}
+
+// Back, ESC, the cog: left (Setup_Leave), and SETTINGS again.
+static void Setup_Back(void)
+{
+	Setup_Leave();
 	UI_Sound(QWL_SND_BACK);
 	Page_Go(TAB_SETTINGS);
 }
 
 static void Setup_Save(void)
 {
+	Controls_Blur();          // a sensitivity half typed counts
+	Wiz_Set("in_raw", "1");   // always, never asked: nobody plays without it now
 	if (!QWL_Config_Backup()) {   // no backup, no write: what's there may be all a player has
 		wiz_unsaved = true;
 		UI_Sound(QWL_SND_BACK);
 		return;
 	}
 	Cbuf_AddText("cfg_save\n");
+	Controls_Forget();   // the binds as they are now are the player's
 	wiz_unsaved = false;
 	wiz_live = false;
 	UI_Sound(QWL_SND_CONFIRM);
@@ -322,6 +341,7 @@ static void Setup_Step(int s)
 {
 	s = bound(0, s, WIZ_STEPS - 1);
 	if (s == wiz_step) return;
+	Controls_Blur();
 	wiz_step = s;
 	UI_Sound(QWL_SND_TICK);
 }
@@ -669,6 +689,7 @@ static void Draw_Setup(float dt)
 
 	body = Rect(m, y + 112, CW - 2 * m, foot.y - 24 - (y + 112));
 	if (wiz_step == WIZ_WHO) Draw_Who(body, dt);
+	else if (wiz_step == WIZ_CONTROLS) Controls_Draw(body, dt);
 	else Draw_Later(body);
 
 	// back and on
@@ -714,6 +735,7 @@ static void Setup_Mouse(const mouse_state_t *ms)
 		wiz_drag = wiz_pick = -1;
 		return;
 	}
+	if (wiz_step == WIZ_CONTROLS && Controls_Mouse(ms)) return;
 	if (ms->button_down == 1) {
 		for (s = 0; s < 2; s++) {
 			if (Wiz_In(wiz_sv[s])) wiz_pick = 2 * s;
@@ -730,6 +752,7 @@ static qbool Setup_Click(int id)
 {
 	qwl_me_t me;
 	if (Glyphs_Click(id)) return true;   // the glyph picker, while it's up: all of it
+	if (wiz_step == WIZ_CONTROLS && Controls_Click(id)) return true;
 	me = QWL_API_Me();
 	if (id == HIT_WNAME) Glyphs_Open(GLYPHS_NAME, me.nick[0] ? me.nick : me.username);   // what you're shown: to edit from
 	else if (id == HIT_WTEAM) Glyphs_Open(GLYPHS_TEAM, Wiz_Get("team"));
@@ -774,6 +797,7 @@ static qbool Setup_Click(int id)
 static qbool Setup_Key(int key, wchar unichar)
 {
 	if (Glyphs_Key(key, unichar)) return true;
+	if (wiz_step == WIZ_CONTROLS && Controls_Key(key, unichar)) return true;
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {   // over a card's skins: they scroll
 		int s;
 		for (s = 0; s < 2; s++) {
@@ -800,6 +824,7 @@ static void Setup_Persist(qwl_persist_t *p)
 	PERSIST(p, wiz_hsv);
 	PERSIST(p, wiz_skin_scroll);
 	Glyphs_Persist(p);
+	Controls_Persist(p);
 }
 
 // The steps, in the top bar.
@@ -822,4 +847,4 @@ static void Setup_Prefetch(void)
 
 const qwl_page_t page_setup = { .draw = Draw_Setup, .enter = Setup_Enter, .click = Setup_Click, .key = Setup_Key, .mouse = Setup_Mouse,
                                 .prefetch = Setup_Prefetch, .persist = Setup_Persist, .overlay = Glyphs_Draw,
-                                .topnav = &setup_topnav, .back = Setup_Back };
+                                .topnav = &setup_topnav, .back = Setup_Back, .leave = Setup_Leave };

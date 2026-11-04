@@ -145,6 +145,7 @@ typedef struct {
 	const qwl_navtabs_t *subnav;                // its own tabs on the sub-bar, if it has any
 	const qwl_navtabs_t *topnav;                // ...or in the top bar, in place of the nav (needs back)
 	void  (*back)(void);                        // out of it: the top bar's back, ESC
+	void  (*leave)(void);                       // left another way (another page; the game, for SETUP): what it holds unsaved lets go
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
 	void  (*overlay)(float dt);                 // over the bars and the queue box (its modal), under the screen's own (the ready check...)

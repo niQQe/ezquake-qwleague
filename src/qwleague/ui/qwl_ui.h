@@ -409,6 +409,7 @@ float   UI_MvpBadge(float x, float cy, float h);           // the player of the 
 float   UI_MvpBadgeW(float h);                             // ...its width, to make room for it
 void    UI_PlayerSlip(qwl_rect_t r, qbool mvp);            // a player's dark slip in a box; the player of the match's lit gold
 void    UI_Tooltip(const char *text);                      // what's under the pointer, named while it is (each frame): shown by it after a moment...
+void    UI_TooltipAt(const char *text, qwl_rect_t over);   // ...or shown just over `over` (centred), not by the pointer: a small thing named right where it is
 void    UI_DrawTooltip(void);                              // ...over everything (the screen's, last)
 void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open);   // ids id, id + 1 + i, id + 1 + n (outside)
 // ...its box in a look of its own (the menu it opens is the same): the dark

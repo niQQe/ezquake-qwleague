@@ -58,6 +58,7 @@ void Page_Go(qwl_tab_t t)
 	if (t == tab) {
 		return;
 	}
+	if (Page(tab)->leave) Page(tab)->leave();   // the page left: what it holds unsaved lets go
 	tab = t;
 	page_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
@@ -239,6 +240,15 @@ static void Hover_Tick(void)
 void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
+	// the wizard left for the game (resume, a match starting): not saved, so
+	// nothing it changed plays; it's SETTINGS the screen comes back to (the
+	// console over it is fine: a look at a bind isn't leaving)
+	if (tab == TAB_SETUP && key_dest == key_game) {
+		if (Page(tab)->leave) Page(tab)->leave();
+		tab = TAB_SETTINGS;
+		page_t0 = UI_Now();
+		if (Page(tab)->enter) Page(tab)->enter();
+	}
 	switch (Match_Think()) {
 		case MATCH_WANT_FOUND:
 			if (QWL_Clip_Active()) QWL_Clip_Cancel();

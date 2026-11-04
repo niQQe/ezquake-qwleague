@@ -58,6 +58,7 @@ const EXTRA = {
   lock: S('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>', 'stroke-width="1.5"'),
   smile: S('<circle cx="8" cy="8" r="5.8"/><path d="M5.6 9.4c.6.9 1.4 1.4 2.4 1.4s1.8-.5 2.4-1.4"/><circle cx="6" cy="6.6" r=".7" fill="currentColor"/><circle cx="10" cy="6.6" r=".7" fill="currentColor"/>', 'stroke-width="1.3"'),
   film: S('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12M2 10h12M5 3v3M8 3v3M11 3v3M5 10v3M8 10v3M11 10v3"/>', 'stroke-width="1.2"'),
+  trash: S('<path d="M2.8 4.5h10.4M6.2 4.5V3h3.6v1.5M4.3 4.5l.7 8.5h6l.7-8.5M6.8 7v3.8M9.2 7v3.8"/>', 'stroke-width="1.4"'),
 };
 
 function navIcons() {

@@ -270,10 +270,20 @@ void UI_Box(qwl_rect_t r, color_t c)
 
 static char tip_ask[320], tip_on[320];   // asked for this frame; and the one being held on
 static double tip_since;
+static qbool tip_anchored;      // asked for over a thing (UI_TooltipAt), not by the pointer...
+static qwl_rect_t tip_anchor;   // ...that thing
 
 void UI_Tooltip(const char *text)
 {
 	strlcpy(tip_ask, text, sizeof(tip_ask));
+	tip_anchored = false;
+}
+
+void UI_TooltipAt(const char *text, qwl_rect_t over)
+{
+	strlcpy(tip_ask, text, sizeof(tip_ask));
+	tip_anchored = true;
+	tip_anchor = over;
 }
 
 void UI_DrawTooltip(void)
@@ -296,8 +306,14 @@ void UI_DrawTooltip(void)
 		h = UI_ParagraphHeight(p, w, TIP_LINE, tip_on) + 2 * TIP_PAD - (TIP_LINE - UI_CapHeight(p));   // the last line's leading isn't room
 	}
 	w += 2 * TIP_PAD;
-	x = min(qwl_ui.mx + TIP_BY, CW - w - TIP_MARGIN);
-	y = qwl_ui.my + TIP_UNDER + h > CH - TIP_MARGIN ? qwl_ui.my - h - TIP_OVER : qwl_ui.my + TIP_UNDER;   // under the pointer, else over it
+	if (tip_anchored) {   // centred just over the thing it names, else just under it (no room over)
+		x = bound((float)TIP_MARGIN, tip_anchor.x + (tip_anchor.w - w) / 2, CW - w - TIP_MARGIN);
+		y = tip_anchor.y - h - 6 >= TIP_MARGIN ? tip_anchor.y - h - 6 : tip_anchor.y + tip_anchor.h + 6;
+	}
+	else {
+		x = min(qwl_ui.mx + TIP_BY, CW - w - TIP_MARGIN);
+		y = qwl_ui.my + TIP_UNDER + h > CH - TIP_MARGIN ? qwl_ui.my - h - TIP_OVER : qwl_ui.my + TIP_UNDER;   // under the pointer, else over it
+	}
 	old = Draw_MultiplyOverallAlpha(a);
 	UI_Box(Rect(x, y, w, h), QWL_RGB(QWL_HEX_SHADE, 255));
 	if (wrap) UI_Paragraph(x + TIP_PAD, y + TIP_PAD, p, w - 2 * TIP_PAD, TIP_LINE, tip_on);

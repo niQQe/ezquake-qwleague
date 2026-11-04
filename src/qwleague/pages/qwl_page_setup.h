@@ -21,6 +21,19 @@ qbool Glyphs_Click(int id);                 // while open: every click is its (t
 qbool Glyphs_Key(int key, wchar unichar);   // ...and every key
 void  Glyphs_Persist(qwl_persist_t *p);
 
+// The CONTROLS step (qwl_page_setup_controls.c): movement and mouse, shooting,
+// team messages, all of it binds made as they're picked.
+#define QWL_HITS_CONTROLS (QWL_HITS_SETUP + 300)   // its regions' ids, from here
+void  Controls_Snapshot(void);   // every bind as it is now, to put back...
+void  Controls_Restore(void);    // ...put back (leaving without saving)
+void  Controls_Forget(void);     // ...or let go (saved)
+void  Controls_Blur(void);       // the step left (another step, out): a field typed in stands, a wait for a key lets go
+void  Controls_Draw(qwl_rect_t r, float dt);
+qbool Controls_Click(int id);    // true: its (a click elsewhere returns false, and lets go of a wait)
+qbool Controls_Key(int key, wchar unichar);   // true: taken (a key being bound, a field typed into)
+qbool Controls_Mouse(const mouse_state_t *ms);   // true: taken (a mouse button being bound, the slider)
+void  Controls_Persist(qwl_persist_t *p);
+
 // Setting `cvar` kept as it is now when the wizard's left without saving (the
 // name, once the account has it: the account's change isn't the wizard's to undo).
 void  Setup_Keep(const char *cvar);

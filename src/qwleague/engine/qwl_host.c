@@ -24,6 +24,7 @@ cvar_t qwl_fxlab = { "qwl_fxlab", "0" };
 cvar_t qwl_hexframe = { "qwl_hexframe", "0" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
 cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
+cvar_t qwl_mouse_dpi    = { "qwl_mouse_dpi", "800" };   // the mouse's DPI as the player gave it (no API can read it): SET UP MY QUAKE's cm/360
 
 static const char *commands[] = {
 	"menu_qwleague",  // open the screen
@@ -394,7 +395,7 @@ void QWL_TableFull(const char *table, int size)
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_page_time, &qwl_ui_scale };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_page_time, &qwl_ui_scale, &qwl_mouse_dpi };
 	int i;
 
 	if (done) {
