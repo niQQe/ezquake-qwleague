@@ -67,7 +67,7 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_TextAt(r.x + WP(24), r.y + WP(72), h, "#");
 		UI_TextAt(r.x + WP(64), r.y + WP(72), h, "CLAN");
 		for (i = 0; i < 6; i++) UI_TextBox(Rect(r.x + r.w * cx[i] - WP(40), r.y + WP(72), WP(80), 0), h, HA_CENTER, VA_TOP, cols[i]);
-		if (S.state != QWL_LADDER_READY && !S.count) UI_TextBox(Rect(r.x, r.y + head, r.w, rh), TLabel(WP(10), COL_FG_DIM), HA_CENTER, VA_MIDDLE, "LOADING...");
+		if (S.state != QWL_LADDER_READY && !S.count) Draw_Fetch(Rect(r.x, r.y + head, r.w, rh), S.state, "STANDINGS", S.error);
 		for (i = 0; i < S.count; i++) {
 			qwl_rect_t row = Rect(r.x + 1, r.y + head + i * rh, r.w - 2, rh);
 			float re = TourIn(2 + min(i, 12), 0.04f, 0.5f), o2 = PushAlpha(re), cy = row.y + rh / 2;
@@ -158,8 +158,8 @@ static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, 
 	div_id = D->div_count ? D->divs[tour_div].id : 0;
 	for (i = 0; i < F->count; i++) if (!strcmp(F->items[i].stage, "group")) maxr = max(maxr, F->items[i].round);
 	if (F->state != QWL_LADDER_READY && !F->count) {
-		UI_TextBox(Rect(x0, y + WP(30), w, 0), TLabel(WP(10), COL_FG_DIM), HA_CENTER, VA_TOP, "LOADING FIXTURES...");
-		return y + WP(80);
+		Draw_Fetch(Rect(x0, y, w, WP(240)), F->state, "FIXTURES", F->error);
+		return y + WP(240);
 	}
 	for (round = 1; round <= maxr; round++) {
 		int n = 0, k = 0;
@@ -199,8 +199,11 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 	if (!B.rounds) {
 		qwl_rect_t r = Rect(x0, y, w, WP(160));
 		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		UI_TextBox(Rect(r.x, r.y + WP(56), r.w, 0), THead(WP(18), COL_FG_2), HA_CENTER, VA_TOP, B.state == QWL_LADDER_READY ? "NO PLAYOFFS YET" : "LOADING...");
-		UI_TextBox(Rect(r.x, r.y + WP(88), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "The bracket appears once the group stage is done.");
+		if (B.state != QWL_LADDER_READY) Draw_Fetch(r, B.state, "THE BRACKET", B.error);
+		else {
+			UI_TextBox(Rect(r.x, r.y + WP(56), r.w, 0), THead(WP(18), COL_FG_2), HA_CENTER, VA_TOP, "NO PLAYOFFS YET");
+			UI_TextBox(Rect(r.x, r.y + WP(88), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "The bracket appears once the group stage is done.");
+		}
 		return r.y + r.h;
 	}
 	colw = (w - WP(260)) / B.rounds;
@@ -285,8 +288,8 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 	float gap = WP(16), cw = (w - 2 * gap) / 3, ch = WP(196);
 	QWL_API_TTeams(tour_slug, &T);
 	if (T.state != QWL_LADDER_READY && !T.count) {
-		UI_TextBox(Rect(x0, y + WP(30), w, 0), TLabel(WP(10), COL_FG_DIM), HA_CENTER, VA_TOP, "LOADING TEAMS...");
-		return y + WP(80);
+		Draw_Fetch(Rect(x0, y, w, WP(240)), T.state, "TEAMS", T.error);
+		return y + WP(240);
 	}
 	for (i = 0; i < T.count; i++) {
 		qwl_rect_t r = Rect(x0 + (n % 3) * (cw + gap), y + (n / 3) * (ch + gap), cw, ch);
@@ -374,9 +377,8 @@ float Draw_TourDetail(float x0, float y, float w, float dt)
 	QWL_API_TFixtures(tour_slug, &F);
 	if (D.state != QWL_LADDER_READY) {
 		Draw_TourBand(y - WP(26), WP(430), tour_slug, 0.4f, "tourn/stage-mono");
-		UI_TextBox(Rect(x0, y + WP(120), w, 0), TLabel(WP(11), D.state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM), HA_CENTER, VA_TOP,
-		           D.state == QWL_LADDER_FAILED ? va("TOURNAMENT UNAVAILABLE  -  %s", D.error) : "LOADING TOURNAMENT...");
-		return y + WP(200);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), D.state, "THE TOURNAMENT", D.error);
+		return y + FETCH_PANEL_H;
 	}
 	// the head: the event's key art full bleed, its lockup on the left, the
 	// countdown on the right, the phase track along the foot. Full on

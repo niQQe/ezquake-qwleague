@@ -56,8 +56,13 @@ long  QWLA_Request(const char *method, const char *path, const char *json_body, 
 // Queue fn(arg) for a worker. False when the queue is full: the caller still
 // owns arg and treats the request as not started (it retries later).
 qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg);
-// FastAPI's {"detail": "..."} when there is one, else the status line.
+// FastAPI's {"detail": "..."} when there is one, else QWL_API_FailText's.
 void  QWLA_Error(long status, const char *body, char *err, size_t errn);
+// A snapshot fetched at `at` is due again: once `fresh` seconds old (0: a
+// minute) while it holds data, else QWLA_RETRY after a failure, or at once
+// after QWL_API_RetryNow. Under qwla_mutex.
+#define QWLA_RETRY 10.0
+qbool QWLA_Due(double at, qbool ready, float fresh);
 
 // ---- helpers (qwl_api.c, qwl_api_auth.c)
 
@@ -98,7 +103,7 @@ typedef struct {
 struct qwla_cache_s {
 	size_t        size;
 	qwla_parse_fn parse;
-	size_t        err_off;   // offsetof its char error[96]
+	size_t        err_off;   // offsetof its char error[QWL_ERROR_LEN]
 	float         fresh;     // seconds a snapshot stays fresh (0: a minute)
 	qwla_slot_t   slot[QWLA_CACHE_SLOTS];
 };

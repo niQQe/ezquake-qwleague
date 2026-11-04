@@ -112,7 +112,7 @@ static void Fr_MockMake(void)
 
 // Your friends as the panel shows them: the server's, the examples after
 // (when they're in), each side's online first. Rebuilt only when either changes.
-typedef struct { qwl_ladder_state_t state; char error[96]; int count, online; qwl_friend_t items[FR_ROWS]; } fr_list_t;
+typedef struct { qwl_ladder_state_t state; char error[QWL_ERROR_LEN]; int count, online; qwl_friend_t items[FR_ROWS]; } fr_list_t;
 
 static const fr_list_t *Fr_List(void)
 {
@@ -183,7 +183,11 @@ static qbool Fr_IsFriend(const char *name)
 	return false;
 }
 
-// What the search found: the settled query's (two letters or more), you left out.
+// What the search found: the settled query's (two letters or more), you left
+// out; FR_LOOKING while it's on its way, FR_FIND_FAILED when it failed (it's
+// asked again at the retry pace).
+#define FR_LOOKING     -1
+#define FR_FIND_FAILED -2
 static int Fr_Found(char out[FR_FIND_N][40])
 {
 	static qwl_find_t snap;
@@ -191,7 +195,9 @@ static int Fr_Found(char out[FR_FIND_N][40])
 	int i, n = 0;
 	if (strlen(fr_query) < 2) return 0;
 	QWL_API_FindPlayers(fr_query, &snap);
-	if (snap.state != QWL_LADDER_READY || strcasecmp(snap.key, fr_query)) return -1;   // (another query's: still looking)
+	if (strcasecmp(snap.key, fr_query)) return FR_LOOKING;   // (another query's)
+	if (snap.state == QWL_LADDER_FAILED) return FR_FIND_FAILED;
+	if (snap.state != QWL_LADDER_READY) return FR_LOOKING;
 	for (i = 0; i < snap.count && n < FR_FIND_N; i++) if (strcasecmp(snap.names[i], me.username)) strlcpy(out[n++], snap.names[i], sizeof(out[0]));
 	return n;
 }
@@ -374,6 +380,7 @@ static void Fr_SearchBar(qwl_rect_t b, int found)
 	}
 	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_FAILED) { lt.color = COL_LOSS; line = UI_Upper(A.error); }
 	else if (strlen(fr_typed) == 1) line = "ONE MORE LETTER";
+	else if (strlen(fr_typed) >= 2 && !strcmp(fr_typed, fr_query) && found == FR_FIND_FAILED) { lt.color = COL_LOSS; line = "COULDN'T SEARCH  -  TRYING AGAIN SHORTLY"; }
 	else if (strlen(fr_typed) >= 2 && (found < 0 || strcmp(fr_typed, fr_query))) line = "LOOKING...";
 	else if (strlen(fr_typed) >= 2 && found == 0) line = "NO ONE BY THAT NAME";
 	UI_TextFit(b.x + WP(4), b.y + FR_FIELD_H + WP(17) - UI_CapHeight(lt) / 2, lt, b.w - WP(8), line);
@@ -382,11 +389,14 @@ static void Fr_SearchBar(qwl_rect_t b, int found)
 static void Fr_Empty(qwl_rect_t r, const fr_list_t *L)
 {
 	qwl_text_t h = THead(WP(18), COL_FG_2), b = TBody(WP(12.5f), COL_FG_DIM);
-	qbool failed = L->state == QWL_LADDER_FAILED, loading = L->state != QWL_LADDER_READY && !failed;
+	if (L->state != QWL_LADDER_READY) {
+		Draw_Fetch(r, L->state, "FRIENDS", L->error);
+		return;
+	}
 	UI_PicTint(RCentered(Rect(r.x, r.y + WP(24), r.w, WP(56)), WP(34), WP(34)), "icon-friends", COL_FG_FAINT, 1.0f);
-	UI_TextBox(Rect(r.x, r.y + WP(98), r.w, 0), h, HA_CENTER, VA_TOP, failed ? "COULDN'T LOAD THEM" : loading ? "LOADING..." : "NO FRIENDS YET");
+	UI_TextBox(Rect(r.x, r.y + WP(98), r.w, 0), h, HA_CENTER, VA_TOP, "NO FRIENDS YET");
 	UI_TextBox(Rect(r.x + WP(50), r.y + WP(98) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
-	           failed ? L->error : "Find a player above and add them: they'll show up here, with what they're playing.");
+	           "Find a player above and add them: they'll show up here, with what they're playing.");
 }
 
 static void Fr_Panel(float dt)

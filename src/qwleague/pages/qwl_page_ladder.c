@@ -14,7 +14,6 @@ staggered: the title, the filters, the rows top down.
 #include "qwl_menu.h"
 
 #define LADDER_ROWS       24    // rows drawn in the list's window at most
-#define LADDER_SEASONS    10    // the season dropdown's options at most (the newest): what fits under it
 #define LF_H              40    // the filters' row: its height...
 #define LF_GAP            12    // ...between them
 #define LF_SEARCH_W       340   // ...the search's width, the season's, the region's, the statistics'
@@ -31,7 +30,7 @@ enum {
 	HIT_LSTATS, HIT_LSEARCH,
 	HIT_LREGION, HIT_LREGION_OPT0, HIT_LREGION_OPT3 = HIT_LREGION_OPT0 + 3, HIT_LREGION_OUT,   // the region dropdown, its options, outside it
 	// ...the season's: its options, then outside it (UI_DropdownLook's id + 1 + n, n options: anywhere in here past them)
-	HIT_LSEASON, HIT_LSEASON_OPT0, HIT_LSEASON_LAST = HIT_LSEASON_OPT0 + LADDER_SEASONS,
+	HIT_LSEASON, HIT_LSEASON_OPT0, HIT_LSEASON_LAST = HIT_LSEASON_OPT0 + SEASON_OPTS,
 	HIT_LGOME, HIT_LFIRST, HIT_LPREV, HIT_LNEXT, HIT_LLAST          // under the list
 };
 
@@ -40,14 +39,7 @@ static int    ladder_region = 0;        // index into ladder_regions
 static int    ladder_season = 0;        // the season's id; 0: the one on now (live)
 enum { LDROP_NONE, LDROP_REGION, LDROP_SEASON };
 TRANSIENT static int    ladder_drop;              // the dropdown open (one at a time)
-// The season dropdown's options, rebuilt when the seasons (or the one on now) change.
-TRANSIENT static struct {
-	int  gen, now;                       // what they were built from: the list's gen, the number of the one on now
-	int  n, ids[LADDER_SEASONS];          // ...their ids (0: the live ladder)...
-	char labels[LADDER_SEASONS][24];      // ...and names
-	const char *shown[LADDER_SEASONS];    // the names, as the dropdown takes them
-	qbool listed;                         // the list is in (else one option: the season on now)
-} sopt = { -1, -1 };
+TRANSIENT static qwl_season_opts_t sopt = SEASON_OPTS_INIT;   // the season dropdown's options
 static double ladder_t0 = 0;            // rows' entrance clock: page enter, a mode or a region
 static qwl_scroll_t ladder_scroll;      // the list scrolled in its window
 TRANSIENT static char   lrow_names[LADDER_ROWS][40];   // who the row regions point at
@@ -122,45 +114,6 @@ static qbool SearchShows(const qwl_lrow_t *p)
 	Q_strlwr(a);
 	Q_strlwr(b);
 	return strstr(a, b) != NULL;
-}
-
-// The season dropdown's options (sopt), newest first: the one on now is the
-// live ladder (id 0); between seasons, with none on, CURRENT leads them. Before
-// the list's in: the one on now alone. Rebuilt only when what they come from changes.
-static void SeasonOptions(const qwl_season_t *now)
-{
-	static qwl_seasons_t all;   // a snapshot: QWLA_CacheGet copies only what's newer
-	int i, n = 0;
-	qbool any_on = false;
-	QWL_API_Seasons(&all);
-	if (all.gen == sopt.gen && now->number == sopt.now && sopt.n) return;
-	sopt.gen = all.gen;
-	sopt.now = now->number;
-	for (i = 0; i < all.count; i++) any_on |= all.items[i].active;
-	if (all.count && !any_on) {
-		sopt.ids[n] = 0;
-		strlcpy(sopt.labels[n++], "CURRENT", sizeof(sopt.labels[0]));
-	}
-	for (i = 0; i < all.count && n < LADDER_SEASONS; i++, n++) {
-		sopt.ids[n] = all.items[i].active ? 0 : all.items[i].id;
-		snprintf(sopt.labels[n], sizeof(sopt.labels[n]), "SEASON %d", all.items[i].number);
-	}
-	sopt.listed = n > 0;
-	if (!n) {
-		sopt.ids[0] = 0;
-		snprintf(sopt.labels[0], sizeof(sopt.labels[0]), now->number > 0 ? "SEASON %d" : "SEASON", now->number);
-		n = 1;
-	}
-	for (i = 0; i < n; i++) sopt.shown[i] = sopt.labels[i];
-	sopt.n = n;
-}
-
-// The option shown picked: ladder_season's, or -1 (not listed).
-static int SeasonPicked(void)
-{
-	int i;
-	for (i = 0; i < sopt.n; i++) if (sopt.ids[i] == ladder_season) return i;
-	return -1;
 }
 
 // Last results, oldest first, as tinted W / L chips.
@@ -340,8 +293,8 @@ static float Draw_LadderList(qwl_rect_t win, const qwl_ladder_t *L, const char *
 		return 6 * (LR_H + LR_GAP);
 	}
 	if (L->state == QWL_LADDER_FAILED) {
-		Draw_LadderNote(win, "COULDN'T LOAD THE LADDER", va("%s  -  retrying shortly", L->error));
-		return 120;
+		Draw_Fetch(Rect(win.x, win.y, win.w, FETCH_PANEL_H), L->state, "THE LADDER", L->error);
+		return FETCH_PANEL_H;
 	}
 	if (!L->count) {
 		if (ladder_season) Draw_LadderNote(win, "NO ONE FINISHED THIS SEASON HERE", "No one was ranked on this ladder when the season ended.");
@@ -396,16 +349,14 @@ static void Draw_Ladder(float dt)
 	qwl_ladder_t L;
 	qwl_me_t me = QWL_API_Me();
 	const qwl_mode_t *mode = &qwl_modes[ladder_mode];
-	qwl_season_t S;
+	static qwl_season_t S;   // a snapshot: QWLA_CacheGet copies only what's newer
 	qwl_rect_t region_box, season_box, win;
 	int ss;
 
 	QWL_API_Season(&S);
-	SeasonOptions(&S);
-	if ((ss = SeasonPicked()) < 0 && sopt.listed) {   // a season no longer listed: the live ladder
-		ladder_season = 0;
-		ss = SeasonPicked();
-	}
+	Season_Options(&sopt, &S);
+	Season_Keep(&sopt, &ladder_season);
+	ss = Season_Index(&sopt, ladder_season);
 	QWL_API_Ladder(mode->id, ladder_region_ids[ladder_region], ladder_season, &L);
 
 	// the title: the season and region over it, how many are ranked under it; the season's clock on the right
@@ -418,7 +369,7 @@ static void Draw_Ladder(float dt)
 		UI_TextAt(m, y, k, va("%s  -  %s", season, ladder_regions[ladder_region]));
 		ty = y + UI_CapHeight(k) + 14;
 		UI_TextAt(m, ty, t, va("%s LADDER", UI_Upper(mode->label)));
-		UI_TextAt(m, ty + UI_CapHeight(t) + 14, sub, L.state == QWL_LADDER_LOADING ? "LOADING..."
+		UI_TextAt(m, ty + UI_CapHeight(t) + 14, sub, L.state == QWL_LADDER_FAILED ? "STANDINGS UNAVAILABLE" : L.state != QWL_LADDER_READY ? "LOADING..."
 		          : va("TOP %d  -  %s RANKED%s", L.count, FmtThousands(L.total), ladder_season ? "  -  FINAL STANDINGS" : ""));
 		if (S.ends_at > 0 && !ladder_season) {   // the clock: the live season's only
 			double now = (double)time(NULL), left = S.ends_at - now;
@@ -452,7 +403,7 @@ static void Draw_Ladder(float dt)
 	UI_HitBoundsEnd();
 	ladder_scroll.max = max(0.0f, list - LR_GAP - win.h);
 	e = LadderIn(4, 0.05f, 0.6f); old = PushAlpha(e);
-	Draw_LadderPager(m + w / 2, PAGE_BOTTOM - LADDER_PAGER_BAND + (LADDER_PAGER_BAND - LADDER_PAGER_H) / 2);
+	if (L.count) Draw_LadderPager(m + w / 2, PAGE_BOTTOM - LADDER_PAGER_BAND + (LADDER_PAGER_BAND - LADDER_PAGER_H) / 2);   // (no rows: nothing to page through)
 	PopAlpha(old);
 
 	// the dropdowns last: open, a list lies over the rows (light boxes: they stand off the room)

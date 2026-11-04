@@ -462,7 +462,12 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint)
 {
-	qwl_text_t t = THead(WP(24), COL_WHITE);
+	Draw_SectionTitleTint(x, y, w, h, title, hint, COL_WHITE);
+}
+
+void Draw_SectionTitleTint(float x, float y, float w, float h, const char *title, const char *hint, color_t c)
+{
+	qwl_text_t t = THead(WP(24), c);
 	t.track = 0.02f;
 	UI_TextBox(Rect(x, y, w, h), t, HA_LEFT, VA_MIDDLE, title);
 	if (hint && hint[0]) {
@@ -471,11 +476,21 @@ void Draw_SectionTitle(float x, float y, float w, float h, const char *title, co
 		UI_TextBox(Rect(x, y, w, h), k, HA_RIGHT, VA_MIDDLE, hint);
 	}
 }
-void Draw_PickedRow(qwl_glide_t *g, float x, float w, float y, float h, int grow_id, float dt)
+float Draw_DayHeading(float x, float y, double when)
+{
+	qwl_text_t t = THead(WP(20), COL_WHITE);
+	float ty;
+	t.track = 0.08f;
+	ty = y + (DAY_H - UI_CapHeight(t)) / 2;
+	UI_TextAt(x + WP(2), ty, t, FmtDate(when, "%A, %B %d"));
+	return ty;
+}
+
+void Draw_PickedRow(qwl_glide_t *g, float x, float w, float top, float at, float h, int grow_id, float dt)
 {
 	qwl_rect_t hl;
-	UI_Glide(g, y, h, dt, 18.0f);
-	hl = Rect(x, g->x, w, h);
+	UI_Glide(g, at, h, dt, 18.0f);   // along the list, not the screen: scrolling moves it with the list
+	hl = Rect(x, top + g->x, w, h);
 	UI_GrowBegin(grow_id, hl);
 	UI_Card(hl, COL_ACCENT);
 	UI_GrowEnd();
@@ -699,6 +714,7 @@ const char *CountryName(const char *cc)
 #define SND_VOTE_HIT_GAIN 2.0f   // ...the vote's hit (+6 dB)...
 #define SND_REVEAL_GAIN   2.6f   // ...a map drawn landing (+8 dB: its sub takes the file's peak)...
 #define SND_REVEAL_LAST_GAIN 3.6f   // ...the last (+11 dB)...
+#define SND_ENTER_GAIN    2.0f   // ...ENTERING GAME's hit (+6 dB: an ambient one, its body well under its peak)...
 #define SND_HEADROOM      0.9f   // ...at most what keeps its own peak this far under full scale at the player's volume (never under its file's)
 
 void UI_Sound(qwl_snd_t s)
@@ -710,11 +726,11 @@ void UI_Sound(qwl_snd_t s)
 		[QWL_SND_REVEAL_LAST] = "qwl/reveal_last.wav", [QWL_SND_VS] = "qwl/vs.wav",
 		[QWL_SND_VS_SIDES] = "qwl/vs_sides.wav", [QWL_SND_QUEUE] = "qwl/queue.wav",
 		[QWL_SND_VOICE_VOTE] = "qwl/voice_vote.wav", [QWL_SND_VOTE_HIT] = "qwl/vote_hit.wav",
-		[QWL_SND_READY] = "qwl/ready.wav",
+		[QWL_SND_READY] = "qwl/ready.wav", [QWL_SND_ENTER] = "qwl/enter.wav",
 	};
 	static const float gain[QWL_SND_COUNT] = {   // (0: as its file)
 		[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
-		[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN,
+		[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN,
 	};
 	sfx_t *sfx;
 	float vol = 1;
@@ -842,4 +858,150 @@ void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size)
 		else memcpy(v, p->buf + p->n, size);
 	}
 	p->n += size;
+}
+
+// ---------------------------------------------------------------------------
+// a season picker's options
+
+void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now)
+{
+	static qwl_seasons_t all;   // a snapshot: QWLA_CacheGet copies only what's newer
+	int i, n = 0;
+	qbool any_on = false;
+	QWL_API_Seasons(&all);
+	if (all.gen == o->gen && now->number == o->now && o->n) return;
+	o->gen = all.gen;
+	o->now = now->number;
+	o->live = 0;
+	for (i = 0; i < all.count; i++) {
+		any_on |= all.items[i].active;
+		if (all.items[i].active && !o->live) o->live = all.items[i].id;
+	}
+	if (all.count && !any_on) {
+		o->ids[n] = 0;
+		strlcpy(o->labels[n++], "CURRENT", sizeof(o->labels[0]));
+	}
+	for (i = 0; i < all.count && n < SEASON_OPTS; i++, n++) {
+		o->ids[n] = all.items[i].active ? 0 : all.items[i].id;
+		snprintf(o->labels[n], sizeof(o->labels[n]), "SEASON %d", all.items[i].number);
+	}
+	o->listed = n > 0;
+	if (!n) {
+		o->ids[0] = 0;
+		snprintf(o->labels[0], sizeof(o->labels[0]), now->number > 0 ? "SEASON %d" : "SEASON", now->number);
+		n = 1;
+	}
+	for (i = 0; i < n; i++) o->shown[i] = o->labels[i];
+	o->n = n;
+}
+
+int Season_Index(const qwl_season_opts_t *o, int id)
+{
+	int i;
+	for (i = 0; i < o->n; i++) if (o->ids[i] == id) return i;
+	return -1;
+}
+
+void Season_Keep(const qwl_season_opts_t *o, int *id)
+{
+	if (o->listed && Season_Index(o, *id) < 0) *id = 0;
+}
+
+// ---------------------------------------------------------------------------
+// a fetch not in yet: on its way, or failed
+
+#define FETCH_SHOW   0.15   // a loader shows only once a fetch has taken this long (a quick answer never flashes one)...
+#define FETCH_IN     0.25   // ...fading in over this...
+#define FETCH_SLOW   5.0    // ...and says the server's slow once it's taken this long
+#define FETCH_GAP    0.5    // not drawn for this long: a wait drawn again is a new one
+#define FETCH_CLOCKS 8
+#define FETCH_FULL   WP(190)   // a box this tall takes the full panel; a smaller one, a line or two
+#define FETCH_ICON   WP(36)    // the full panel's emblem: its disc's radius
+
+TRANSIENT static struct { char what[40]; double since, seen; } fetch_clock[FETCH_CLOCKS];
+
+// How long what's been on its way, as drawn: since it was first drawn
+// loading without a break.
+static double Fetch_Waited(const char *what)
+{
+	double now = UI_Now();
+	int i, pick = 0;
+	for (i = 0; i < FETCH_CLOCKS; i++) {
+		if (!strcmp(fetch_clock[i].what, what)) { pick = i; break; }
+		if (fetch_clock[i].seen < fetch_clock[pick].seen) pick = i;
+	}
+	if (i == FETCH_CLOCKS || now - fetch_clock[pick].seen > FETCH_GAP) {
+		strlcpy(fetch_clock[pick].what, what, sizeof(fetch_clock[0].what));
+		fetch_clock[pick].since = now;
+	}
+	fetch_clock[pick].seen = now;
+	return now - fetch_clock[pick].since;
+}
+
+static void Fetch_Loading(qwl_rect_t r, const char *what)
+{
+	double waited = Fetch_Waited(what);
+	float a = Clamp01((float)((waited - FETCH_SHOW) / FETCH_IN)), old, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+	qbool slow = waited > FETCH_SLOW;
+	qwl_text_t t = TLabel(WP(11), COL_FG_DIM), s = TBody(WP(12.5f), COL_FG_DIM);
+	if (a <= 0) return;
+	old = PushAlpha(a);
+	t.track = 0.3f;
+	if (r.h >= FETCH_FULL / 2) {   // the spinner over what's coming; slow, that the server is
+		float top = cy - WP(slow ? 44 : 32);
+		Draw_Spinner(cx, top + WP(16), WP(16));
+		UI_TextBox(Rect(r.x, top + WP(46), r.w, 0), t, HA_CENTER, VA_TOP, va("LOADING %s", what));
+		if (slow) UI_TextBox(Rect(r.x, top + WP(68), r.w, 0), s, HA_CENTER, VA_TOP, "The server is slow to answer. Still trying...");
+	}
+	else {   // a line: the spinner beside it
+		const char *say = slow ? "STILL LOADING  -  THE SERVER IS SLOW" : va("LOADING %s", what);
+		float tw = UI_TextWidth(t, say), x = cx - (tw + WP(30)) / 2;
+		Draw_Spinner(x + WP(10), cy, WP(10));
+		UI_TextBox(Rect(x + WP(30), r.y, tw, r.h), t, HA_LEFT, VA_MIDDLE, say);
+	}
+	PopAlpha(old);
+}
+
+static void Fetch_Failed(qwl_rect_t r, const char *what, const char *error)
+{
+	qbool off = QWL_API_Offline();
+	const char *title = off ? "CAN'T REACH QWLEAGUE" : va("COULDN'T LOAD %s", what), *icon = off ? "icon-offline" : "icon-alert";
+	float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+	qwl_text_t k = TLabel(WP(11), COL_LOSS);
+	k.track = 0.25f;
+	if (r.h >= FETCH_FULL) {   // the emblem, what failed, why, and the way to try again
+		qwl_text_t h = THead(WP(24), COL_WHITE), b = TBody(WP(14), COL_FG_2), n = TLabel(WP(9), COL_FG_DIM);
+		float y = cy - WP(104), ic = y + FETCH_ICON;
+		h.track = 0.06f;
+		n.track = 0.3f;
+		UI_PicTint(RCentered(Rect(cx, ic, 0, 0), FETCH_ICON * 5, FETCH_ICON * 5), "glow-white", COL_LOSS, 0.18f);
+		UI_Circle(cx, ic, FETCH_ICON, HexMix(QWL_HEX_LOSS, QWL_HEX_BG, 0.82f));
+		UI_PicTint(RCentered(Rect(cx, ic, 0, 0), FETCH_ICON, FETCH_ICON), icon, COL_LOSS, 1.0f);
+		y = ic + FETCH_ICON + WP(18);
+		UI_TextBox(Rect(r.x, y, r.w, 0), h, HA_CENTER, VA_TOP, title);
+		y += WP(36);
+		y += UI_ParagraphCentred(cx, y, b, min(r.w - WP(40), WP(460)), WP(19), 2, error[0] ? error : "Something went wrong on the way.");
+		UI_Button(HIT_RETRY, Rect(cx - WP(80), y + WP(14), WP(160), WP(38)), BTN_MUTED, "TRY AGAIN", 0);
+		UI_TextBox(Rect(r.x, y + WP(62), r.w, 0), n, HA_CENTER, VA_TOP, "OR WAIT: IT TRIES AGAIN BY ITSELF");
+	}
+	else {   // a line (a second for why, when there's room): the emblem, what failed, TRY AGAIN beside it
+		qwl_text_t link = TLabel(WP(11), UI_Hover() == HIT_RETRY ? COL_WHITE : COL_ACCENT);
+		const char *again = "TRY AGAIN";
+		qbool two = r.h >= WP(64) && error[0];
+		float tw = UI_TextWidth(k, title), lw, x, ly = two ? cy - WP(12) : cy;
+		link.track = 0.25f;
+		lw = UI_TextWidth(link, again);
+		x = cx - (WP(24) + tw + WP(18) + lw) / 2;
+		UI_PicTint(RCentered(Rect(x + WP(8), ly, 0, 0), WP(16), WP(16)), icon, COL_LOSS, 1.0f);
+		UI_TextBox(Rect(x + WP(24), ly - WP(10), tw, WP(20)), k, HA_LEFT, VA_MIDDLE, title);
+		UI_TextBox(Rect(x + WP(24) + tw + WP(18), ly - WP(10), lw, WP(20)), link, HA_LEFT, VA_MIDDLE, again);
+		UI_Region(HIT_RETRY, Rect(x + WP(24) + tw + WP(10), ly - WP(14), lw + WP(16), WP(28)));
+		if (two) UI_ParagraphCentred(cx, ly + WP(16), TBody(WP(12), COL_FG_DIM), r.w - WP(24), WP(16), 1, error);
+	}
+}
+
+void Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error)
+{
+	if (state == QWL_LADDER_FAILED) Fetch_Failed(r, what, error);
+	else if (state != QWL_LADDER_READY) Fetch_Loading(r, what);
 }

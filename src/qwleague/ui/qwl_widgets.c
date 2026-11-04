@@ -393,6 +393,15 @@ void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
 	UI_ClipEnd();
 }
 
+qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c)
+{
+	qwl_rect_t p = Rect(box.x + 1, box.y + 1, w - 1, box.h - 2);
+	UI_ClipBegin(p);   // one shape: its card runs on past its right edge, cut there (a fill over a card would draw its strip twice in a fade)
+	UI_NineSliceTint(Rect(p.x, p.y, p.w + 2 * QWL_RADIUS_SOFT, p.h), QWL_RADIUS_SOFT - 1, "rr-white", c, 1.0f);
+	UI_ClipEnd();
+	return p;
+}
+
 // ...the same from r's right edge, rising in toward it over `len` (ramp-x).
 void UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len)
 {

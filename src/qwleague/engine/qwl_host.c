@@ -323,15 +323,13 @@ qbool QWL_Host_Camera(vec3_t org, vec3_t ang)
 // The flyover in the player's gamma: the menu over it keeps the frame's gamma
 // neutral (its colours as meant), so the 3D view alone goes through the
 // player's curve — the hardware ramp's (V_UpdatePalette) — before anything 2D
-// is drawn on it. The modern renderer's (GLM_QWL_WorldGamma); the classic one
-// shows the flyover at neutral gamma.
+// is drawn on it: GLM_QWL_WorldGamma in the modern renderer,
+// GLC_QWL_WorldGamma in the classic one.
 void QWL_Host_WorldGamma(void)
 {
-#ifdef RENDERER_OPTION_MODERN_OPENGL
-	extern void GLM_QWL_WorldGamma(float gamma, float contrast);
 	extern float vid_gamma;
 	float g, k;
-	if (!QWL_Host_Flying() || !R_UseModernOpenGL()) return;
+	if (!QWL_Host_Flying()) return;
 	if (QWL_UI_GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
 	g = bound(0.3f, v_gamma.value, 3);
 	k = bound(1, v_contrast.value, 3);
@@ -340,7 +338,16 @@ void QWL_Host_WorldGamma(void)
 		g = g / vid_gamma;
 	}
 	if (fabs(g - 1) < 0.01f && k < 1.01f) return;
-	GLM_QWL_WorldGamma(g, k);
+#ifdef RENDERER_OPTION_MODERN_OPENGL
+	if (R_UseModernOpenGL()) {
+		GLM_QWL_WorldGamma(g, k);
+		return;
+	}
+#endif
+#ifdef RENDERER_OPTION_CLASSIC_OPENGL
+	if (R_UseImmediateOpenGL()) {
+		GLC_QWL_WorldGamma(g, k);
+	}
 #endif
 }
 

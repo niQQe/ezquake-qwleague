@@ -98,10 +98,8 @@ float Draw_TourList(float x0, float y, float w, float dt)
 	for (i = 0; i < L.count && !feat; i++) if (!strcmp(L.items[i].status, "active")) feat = &L.items[i];
 	for (i = 0; i < L.count && !feat; i++) if (!strcmp(L.items[i].status, "signup")) feat = &L.items[i];
 	if (L.state != QWL_LADDER_READY && !L.count) {
-		qwl_text_t t = TLabel(WP(11), L.state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextBox(Rect(x0, y + WP(120), w, 0), t, HA_CENTER, VA_TOP, L.state == QWL_LADDER_FAILED ? va("TOURNAMENTS UNAVAILABLE  -  %s", L.error) : "LOADING TOURNAMENTS...");
-		return y + WP(200);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), L.state, "TOURNAMENTS", L.error);
+		return y + FETCH_PANEL_H;
 	}
 	if (feat) {
 		strlcpy(tour_card_slug[QWL_TOURN_MAX - 1], feat->slug, sizeof(tour_card_slug[0]));

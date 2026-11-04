@@ -322,10 +322,10 @@ static void Draw_MrMapScore(float rx, float cy, const qwl_matchrep_t *M, const q
 	Draw_MrDemo(left - WP(28), cy - WP(16), m, mi);
 }
 
-// A map: its title (the profile's section titles': GAME n OF m, how long it
-// ran beside), then one box — its card over its table. The card: the shot
-// with its board on it; the map's name large (faint behind it all too), the
-// score and the replay along the top, its top three under them.
+// A map: its title (the profile's section titles': GAME n OF m), then one
+// box — its card over its table. The card: the shot with its board on it;
+// the map's name large (faint behind it all too), the score and the replay
+// along the top, its top three under them.
 float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, float e)
 {
 	const qwl_mr_map_t *m = &M->maps[mi];
@@ -334,7 +334,7 @@ float Draw_MrMap(float x0, float y, float w, const qwl_matchrep_t *M, int mi, fl
 	float old = PushAlpha(e), x, rx;
 	int n, k;
 
-	MrHeading(x0, y, w, va("GAME %d OF %d", mi + 1, M->map_count + M->unplayed_count), va("%s PLAYED", FmtClock(m->duration)));
+	MrHeading(x0, y, w, va("GAME %d OF %d", mi + 1, M->map_count + M->unplayed_count), NULL);
 	art = Rect(r.x + WP(8), r.y + WP(8), MR_SHOT_W, r.h - WP(16));
 	x = art.x + art.w + WP(30);
 	rx = r.x + r.w - WP(24);

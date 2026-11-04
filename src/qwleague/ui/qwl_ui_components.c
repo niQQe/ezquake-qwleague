@@ -104,12 +104,9 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 	Card_Cover(r, c->cover);
 	UI_NineSlice(r, rad, "rim-dim", 0.35f);                         // the card's faint edge
 
-	// the ring is a pic in the portrait's own box (+3 each side), drawn over
-	// its edge, so the two can't drift apart
+	// the portrait, its frame over it (none: the avatar as it is, no ring)
 	UI_Avatar(pr, c->avatar, 1.0f);
-	// frames we haven't baked fall back to the ring
 	framed = Card_Frame(pr, c->frame);
-	if (!framed) UI_Pic(RInset(pr, -3 * k), "avatar-ring", 1.0f);
 	if (c->online) UI_Circle(cx + av * 0.36f, ay + av * 0.86f, 6 * k, COL_WIN);
 
 	if (named) UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
@@ -169,19 +166,24 @@ void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, f
 // r with its corners rounded; tint: its colour times that (NULL: as it is).
 static void PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, const color_t *tint, float radius, float alpha)
 {
-	float px = 1.0f / qwl_ui.s, y;   // a screen pixel, in canvas units
-	int pass;
+	float px = 1.0f / qwl_ui.s, edge;   // a screen pixel, in canvas units
+	int k, n, pass;
 	if (r.w <= 0 || r.h <= 0) return;
 	radius = min(radius, min(r.w, r.h) / 2);
-	for (y = 0; y < radius; y += px) {
-		float dy = radius - (y + px / 2), dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
+	// the corners' rows, a screen pixel each, edge to edge with the middle: a row
+	// drawn twice (a strip overlapping the next) would show as a line through a
+	// faint picture
+	n = (int)ceilf(radius / px);
+	for (k = 0; k < n; k++) {
+		float dy = radius - (k + 0.5f) * px, dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
 		for (pass = 0; pass < 2; pass++) {   // the top row's strip, then the bottom's
-			UI_ClipBegin(Rect(r.x + dx, pass ? r.y + r.h - y - px : r.y + y, r.w - 2 * dx, px + 0.01f));
+			UI_ClipBegin(Rect(r.x + dx, pass ? r.y + r.h - (k + 1) * px : r.y + k * px, r.w - 2 * dx, px));
 			if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
 			UI_ClipEnd();
 		}
 	}
-	UI_ClipBegin(Rect(r.x, r.y + radius, r.w, r.h - 2 * radius));
+	edge = n * px;
+	UI_ClipBegin(Rect(r.x, r.y + edge, r.w, r.h - 2 * edge));
 	if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
 	UI_ClipEnd();
 }

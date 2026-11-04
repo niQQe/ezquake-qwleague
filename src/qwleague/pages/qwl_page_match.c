@@ -314,11 +314,9 @@ static void Draw_MatchReport(float dt)
 	UI_ScrollStep(&mr_scroll, dt);
 
 	if (M->state != QWL_LADDER_READY) {
-		qwl_text_t t = TLabel(WP(12), M->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		qwl_rect_t r = Rect(x0, BAR_H + WP(42) - mr_scroll.pos, w, WP(300));
-		t.track = 0.3f;
+		qwl_rect_t r = Rect(x0, BAR_H + WP(42) - mr_scroll.pos, w, FETCH_PANEL_H);
 		UI_Box(r, COL_ROW);
-		UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, M->state == QWL_LADDER_FAILED ? va("MATCH REPORT UNAVAILABLE  -  %s", M->error) : "LOADING MATCH REPORT...");
+		Draw_Fetch(r, M->state, "THE MATCH REPORT", M->error);
 		mr_scroll.max = 0;
 		return;
 	}

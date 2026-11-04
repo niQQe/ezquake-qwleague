@@ -707,6 +707,7 @@ void Lobby_Draw(float t)
 		Reveal_Draw(rt - LB_REVEAL_AT, heard_rt - LB_REVEAL_AT, maps, lb.n_drawn);
 		Match_PhaseBand(rt, PHASE_SECS, "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
 		if (ju >= 0) Join_Draw(ju, "ENTERING GAME");
+		MatchFx_Cue(heard_rt, rt, LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn), QWL_SND_ENTER);
 		lb.heard_rt = rt;
 	}
 	lb.heard_t = t;

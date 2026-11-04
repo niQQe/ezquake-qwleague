@@ -150,6 +150,15 @@ void Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool
 	Draw_Art(ArtOf(base), base, clip, box, t, idle, 1.0f);
 }
 
+#define MO_ART_AT 0.06f   // a mode's art plays this long after the pointer's on it
+
+float Match_ModeArtTime(qwl_art_clock_t *c, int key, qbool hot)
+{
+	if (hot && c->key != key) { c->key = key; c->t0 = UI_Now(); }
+	else if (!hot && c->key == key) c->key = -1;
+	return hot ? (float)(UI_Now() - c->t0) - MO_ART_AT : 99;
+}
+
 // The match found's mode art (the ready modal's), at moment `t` of its sequence.
 void Match_DrawFoundArt(qwl_rect_t clip, qwl_rect_t box, float t)
 {

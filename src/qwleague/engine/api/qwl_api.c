@@ -207,6 +207,8 @@ One blocking request from a worker thread. Returns the HTTP status, or -1 with
 `err` filled. `out` gets the body; `set` (optional) the cookies the server set.
 */
 static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
+static qbool unreached;  // the last request finished got no answer (QWL_API_Offline), guarded by mutex
+static double retry_at = -1000;   // QWL_API_RetryNow's moment: what failed before it is due (QWLA_Due), guarded by mutex
 
 // Every request shares one connection cache, DNS cache and TLS session cache
 // (libcurl's share interface, locked per data kind): a request reuses an open
@@ -251,8 +253,46 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 	status = Request_(method, path, json_body, with_session, out, set, err, errn);
 	SDL_LockMutex(qwla_mutex);
 	in_flight--;
+	unreached = status < 0;
 	SDL_UnlockMutex(qwla_mutex);
 	return status;
+}
+
+qbool QWL_API_Offline(void)
+{
+	qbool off;
+	SDL_LockMutex(qwla_mutex);
+	off = unreached;
+	SDL_UnlockMutex(qwla_mutex);
+	return off;
+}
+
+void QWL_API_RetryNow(void)
+{
+	SDL_LockMutex(qwla_mutex);
+	retry_at = Sys_DoubleTime();
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+qbool QWLA_Due(double at, qbool ready, float fresh)
+{
+	double age = Sys_DoubleTime() - at;
+	if (ready) return age > (fresh > 0 ? fresh : 60);
+	return age > QWLA_RETRY || at < retry_at;
+}
+
+void QWL_API_FailText(long status, const char *err, char *out, size_t n)
+{
+	if (status <= 0)                       strlcpy(out, err[0] ? err : "Couldn't reach the QWLeague server.", n);
+	else if (status == 200)                strlcpy(out, "The server's answer couldn't be read. Try again in a moment.", n);
+	else if (status == 401)                strlcpy(out, "Your session has expired. Sign in again.", n);
+	else if (status == 403)                strlcpy(out, "You don't have access to this.", n);
+	else if (status == 404)                strlcpy(out, "It isn't there. It may have been removed.", n);
+	else if (status == 408 || status == 504) strlcpy(out, "The server took too long to answer.", n);
+	else if (status == 429)                strlcpy(out, "Too many requests. Wait a moment and try again.", n);
+	else if (status == 502 || status == 503) snprintf(out, n, "The QWLeague server is down right now (error %ld).", status);
+	else if (status >= 500)                snprintf(out, n, "The server ran into a problem (error %ld).", status);
+	else                                   snprintf(out, n, "The server turned the request down (error %ld).", status);
 }
 
 // ---------------------------------------------------------------------------
@@ -340,15 +380,23 @@ static long Request_(const char *method, const char *path, const char *json_body
 		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 	}
 	else if (res == CURLE_OPERATION_TIMEDOUT) {
-		strlcpy(err, "the server took too long to answer", errn);
+		strlcpy(err, "The server took too long to answer.", errn);
 		status = -1;
 	}
 	else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) {
-		strlcpy(err, "could not reach the server - are you online?", errn);
+		strlcpy(err, "Couldn't reach the QWLeague server. Check your connection.", errn);
+		status = -1;
+	}
+	else if (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE) {
+		strlcpy(err, "The connection to the server dropped.", errn);
+		status = -1;
+	}
+	else if (res == CURLE_SSL_CONNECT_ERROR || res == CURLE_PEER_FAILED_VERIFICATION) {
+		strlcpy(err, "Couldn't make a secure connection to the server.", errn);
 		status = -1;
 	}
 	else {
-		strlcpy(err, curl_easy_strerror(res), errn);
+		strlcpy(err, "Couldn't talk to the server.", errn);
 		status = -1;
 	}
 	curl_slist_free_all(headers);
@@ -382,16 +430,17 @@ const char *QWLA_UrlName(char *buf, size_t n, const char *name)
 	return buf;
 }
 
-// FastAPI's {"detail": "..."} when there is one, else the status line.
+// FastAPI's {"detail": "..."} when there is one (a 5xx's is the server's
+// insides, not for the player), else QWL_API_FailText's.
 void QWLA_Error(long status, const char *body, char *err, size_t errn)
 {
 	json_error_t jerr;
-	json_t *root = json_loads(body, 0, &jerr), *d;
+	json_t *root = status < 500 ? json_loads(body, 0, &jerr) : NULL, *d;
 	if (root && json_is_string(d = json_object_get(root, "detail"))) {
 		strlcpy(err, json_string_value(d), errn);
 	}
 	else {
-		snprintf(err, errn, "request failed (HTTP %ld)", status);
+		QWL_API_FailText(status, "", err, errn);
 	}
 	if (root) json_decref(root);
 }
@@ -415,15 +464,6 @@ qbool QWL_API_SignedIn(void)
 
 const char *QWL_API_Base(void) { return qwla_base; }
 const char *QWL_API_Host(void) { return qwla_host; }
-
-qwl_me_t QWL_API_Me(void)
-{
-	qwl_me_t snap;
-	SDL_LockMutex(qwla_mutex);
-	snap = qwla_me;
-	SDL_UnlockMutex(qwla_mutex);
-	return snap;
-}
 
 qwl_auth_t QWL_API_Auth(void)
 {
@@ -491,8 +531,7 @@ static int KCache_Job(void *p)
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
 	if (!root) {
 		gh->state = QWL_LADDER_FAILED;
-		if (status > 0) snprintf((char *)got + kc->err_off, 96, "HTTP %ld", status);
-		else strlcpy((char *)got + kc->err_off, err, 96);
+		QWL_API_FailText(status, err, (char *)got + kc->err_off, QWL_ERROR_LEN);
 	}
 	else {
 		kc->parse(root, got);
@@ -558,7 +597,7 @@ void QWLA_CacheGet(qwla_cache_t *kc, const char *key, const char *path, void *ou
 	s = KCache_Slot(kc, key);
 	h = (khead_t *)s->data;
 	s->used = now;
-	if (!s->busy && key[0] && now - s->at > (h->state == QWL_LADDER_READY ? (kc->fresh > 0 ? kc->fresh : 60) : 10)) {
+	if (!s->busy && key[0] && QWLA_Due(s->at, h->state == QWL_LADDER_READY, kc->fresh)) {
 		strlcpy(s->path, path, sizeof(s->path));
 		if (QWLA_Submit(KCache_Job, s)) s->busy = true;
 	}

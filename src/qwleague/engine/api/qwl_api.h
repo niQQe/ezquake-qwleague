@@ -4,6 +4,9 @@ QWLeague brain client — see qwl_api.c.
 #ifndef QWL_API_H
 #define QWL_API_H
 
+// Every snapshot's error: why its fetch failed, as QWL_API_FailText says it.
+#define QWL_ERROR_LEN 96
+
 typedef enum {
 	QWL_ME_NONE,     // not signed in (no session, or it has expired)
 	QWL_ME_LOADING,  // /api/me in flight
@@ -61,7 +64,7 @@ typedef struct {
 	int  season;                // ...in a season (its id; 0: the one on now, live)
 	int  total, count;
 	qwl_lrow_t rows[QWL_LADDER_MAX];
-	char error[96];
+	char error[QWL_ERROR_LEN];
 } qwl_ladder_t;
 
 // The ranked season on now (GET /api/season).
@@ -72,7 +75,7 @@ typedef struct {
 	int    number;              // 0: none on
 	char   name[48];
 	double starts_at, ends_at;  // unix seconds; ends_at 0: no end set yet
-	char   error[96];
+	char   error[QWL_ERROR_LEN];
 } qwl_season_t;
 
 // Every season, newest first (GET /api/seasons): the ladder's season picker.
@@ -84,7 +87,7 @@ typedef struct {
 	int  gen;
 	int  count;
 	qwl_season_item_t items[QWL_SEASONS_MAX];
-	char error[96];
+	char error[QWL_ERROR_LEN];
 } qwl_seasons_t;
 
 // The maps each solo mode plays this season (GET /api/season/maps: the pool
@@ -99,7 +102,7 @@ typedef struct {
 	int  gen;
 	int  count;
 	qwl_mode_pool_t modes[QWL_POOL_MODES];
-	char error[96];
+	char error[QWL_ERROR_LEN];
 } qwl_season_maps_t;
 
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
@@ -144,7 +147,7 @@ typedef struct {
 	qwl_pmode_t modes[QWL_PROFILE_MODES];
 	int   match_total, match_count;
 	qwl_pmatch_t matches[QWL_PROFILE_MATCHES];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_profile_t;
 
 // Shop: GET /api/shop/balance (runes + what this account owns), refetched
@@ -183,7 +186,7 @@ typedef struct {
 	int   country_count;
 	char  country[QWL_CLAN_COUNTRIES][4];
 	int   country_n[QWL_CLAN_COUNTRIES];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_clans_t;
 typedef struct {
 	int    user_id;
@@ -199,7 +202,7 @@ typedef struct {
 	int   captain_id, member_count;
 	qbool in_tournament;
 	qwl_member_t members[QWL_CLAN_MEMBERS];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_clan_detail_t;
 // Snapshots, fetched on first ask and refreshed after a minute.
 void QWL_API_Clans(const char *mode, qwl_clans_t *out);
@@ -229,9 +232,9 @@ typedef struct {
 	float control_avg[2][4];
 	int   map_count;
 	struct { char map[QWL_MAP_NAME]; int wins, losses, winrate, streak; } maps[QWL_CAREER_MAPS];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_career_t;
-void QWL_API_Career(const char *username, const char *mode, qwl_career_t *out);
+void QWL_API_Career(const char *username, const char *mode, int season, qwl_career_t *out);   // season: its id, 0 the live one
 
 // GET /api/user/<name>/achievements — Mastery (families) and Achievements.
 #define QWL_ACH_MAX   64
@@ -249,7 +252,7 @@ typedef struct {
 		int  current, tier_count;
 		struct { int threshold, rarity; } tiers[QWL_FAM_TIERS];
 	} fams[QWL_FAM_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_achs_t;
 void QWL_API_Achievements(const char *username, qwl_achs_t *out);
 int  QWL_RarityIndex(const char *rarity);   // common 0 .. mythic 4
@@ -262,7 +265,7 @@ typedef struct {
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   count;
 	struct { char id[32], context[96]; double earned_at; } items[QWL_RELICS_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_relics_t;
 void QWL_API_Relics(const char *username, qwl_relics_t *out);
 
@@ -286,7 +289,7 @@ typedef struct {
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   total, count;
 	qwl_clip_t items[QWL_CLIPS_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_clips_t;
 void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl_clips_t *out);
 // React to a clip (PUT /api/clips/<id>/reaction), r an index, -1 to take yours
@@ -348,7 +351,7 @@ typedef struct {
 	int   gen;
 	int   total, count;
 	qwl_feed_item_t items[QWL_FEED_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_feed_t;
 void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out);
 
@@ -383,7 +386,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_live_t items[QWL_LIVE_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_lives_t;
 void QWL_API_ActiveGames(qwl_lives_t *out);
 
@@ -415,7 +418,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_up_t items[QWL_UP_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_upcoming_t;
 void QWL_API_Upcoming(qwl_upcoming_t *out);
 
@@ -439,7 +442,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_notif_t items[QWL_NOTIF_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_notifs_t;
 void QWL_API_Notifs(qwl_notifs_t *out);
 void QWL_API_NotifsRead(void);          // POST /api/notifications/read
@@ -463,7 +466,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_friend_t items[QWL_FRIENDS_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_friends_t;
 void QWL_API_Friends(qwl_friends_t *out);
 void QWL_API_FriendRemove(int user_id);   // DELETE /api/friends/<user_id>: gone from the snapshot at once
@@ -477,7 +480,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_freq_t items[QWL_FREQ_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_freqs_t;
 void QWL_API_FriendRequests(qwl_freqs_t *out);
 void QWL_API_FriendAccept(int id);    // POST .../<id>/accept: gone from the requests at once, the friends fetched again
@@ -492,7 +495,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	char  names[QWL_FIND_MAX][40];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_find_t;
 void QWL_API_FindPlayers(const char *q, qwl_find_t *out);
 
@@ -505,7 +508,7 @@ typedef struct {
 	int   gen;
 	qbool befriended;
 	char  username[40];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_fadd_t;
 void       QWL_API_FriendAdd(const char *username);
 qwl_fadd_t QWL_API_FriendAddResult(void);
@@ -542,7 +545,7 @@ typedef struct {
 	int   potm_count;   // [0] the player of the match, then the honourable mentions
 	struct { char name[40], username[40], avatar[32], cover[32], frame[32]; int team, frags, deaths, maps, damage, rl_kills, ra, leads; float rating, eff, lg; } potm[4];
 	// potm[].leads: bits of what they led the lobby in (QWL_LEAD_*)
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 	int   unplayed_count;                           // the maps the vote drew that the series never needed (a sweep's decider), in play order
 	char  unplayed[QWL_MR_MAPS][QWL_MAP_NAME];
 } qwl_matchrep_t;
@@ -566,7 +569,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_tourn_t items[QWL_TOURN_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tourns_t;
 // A side of a fixture / a standings row: a clan (or, in 1on1, a player).
 typedef struct {
@@ -582,7 +585,7 @@ typedef struct {
 	int   map_count, div_count;
 	struct { int id, ordinal, team_count, playoff_seeds; char name[32]; } divs[QWL_TDIV_MAX];
 	char  rules[600];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tdetail_t;
 typedef struct {
 	int   id, division_id, round, bracket_slot, tree_id, winner, t1_maps, t2_maps, match_id, session_id;
@@ -596,7 +599,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	qwl_tfix_t items[QWL_TFIX_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tfixes_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -604,7 +607,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	struct { int rank, wins, losses, map_wins, map_losses, played, frags_for, frags_against; qwl_tside_t side; } rows[QWL_TTEAM_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tstand_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -614,7 +617,7 @@ typedef struct {
 	char  tree_name[32];
 	int   per_round[6];
 	qwl_tfix_t m[6][16];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tbracket_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -622,7 +625,7 @@ typedef struct {
 	int   gen;
 	int   count;
 	struct { qwl_tside_t side; int roster_n; char roster[8][40]; char avatars[8][32]; } teams[QWL_TTEAM_MAX];
-	char  error[96];
+	char  error[QWL_ERROR_LEN];
 } qwl_tteams_t;
 void QWL_API_Tournaments(qwl_tourns_t *out);
 void QWL_API_Tournament(const char *slug, qwl_tdetail_t *out);
@@ -663,6 +666,16 @@ qbool QWL_Clip_Active(void);
 
 // True while no request is running (the screenshot pass waits for it).
 qbool QWL_API_Idle(void);
+// The server can't be reached: the last request to it got no answer at all
+// (down, offline, timed out), and none has been answered since.
+qbool QWL_API_Offline(void);
+// What failed is asked for again now instead of at the usual retry pace
+// (the TRY AGAIN under a failed fetch).
+void  QWL_API_RetryNow(void);
+// Why a request failed, in words a player can act on, into out: `status` is
+// the HTTP status (200: its answer couldn't be read), or <= 0 when none came
+// back and `err` says why.
+void  QWL_API_FailText(long status, const char *err, char *out, size_t n);
 
 void QWL_API_Init(void);
 // Copies the cached profile of `username` into *out (state LOADING while it
@@ -671,6 +684,26 @@ void QWL_API_Profile(const char *username, qwl_profile_t *out);
 // Fetch `username`'s profile ahead (a name under the pointer); once it's in,
 // true with their cover / frame ids so their art can be warmed too.
 qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, size_t n);
+// A past season of theirs (`season`: its id): their standing in it, per mode
+// (GET /api/user/<name>/stats?season_id=), and its last matches (.../matches?season_id=).
+#define QWL_SEASON_MATCHES 40   // a season's points over it: its last this many (40 4on4s fit a response)
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	qwl_pmode_t modes[QWL_PROFILE_MODES];
+	char  error[QWL_ERROR_LEN];
+} qwl_pseason_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_pmatch_t items[QWL_SEASON_MATCHES];
+	char  error[QWL_ERROR_LEN];
+} qwl_pmatches_t;
+void QWL_API_ProfileSeason(const char *username, int season, qwl_pseason_t *out);
+void QWL_API_ProfileSeasonMatches(const char *username, int season, qwl_pmatches_t *out);
 // Public ladder (GET /api/leaderboard?mode=&region=eu). Copies the cached
 // snapshot for `mode` into out (state LOADING while it is fetched); refetches
 // when the mode changes or the copy is older than a minute.
@@ -744,7 +777,7 @@ typedef struct {
 		int  n_continents, n_regions;
 		qwl_qcount_t continents[QWL_QSTATS_CONTINENTS], regions[QWL_QSTATS_PLACES];
 	} modes[QWL_QSTATS_MODES];
-	char error[96];
+	char error[QWL_ERROR_LEN];
 } qwl_qstats_t;
 void QWL_API_QueueStats(qwl_qstats_t *out);
 // The game servers (GET /api/regions, half a minute fresh): each region's id,
@@ -758,7 +791,7 @@ typedef struct {
 	int  gen;
 	int  count;
 	struct { char id[16], continent[8], city[32], country[4]; qbool available, offline; } items[QWL_REGIONS];
-	char error[96];
+	char error[QWL_ERROR_LEN];
 } qwl_regions_t;
 void QWL_API_Regions(qwl_regions_t *out);
 // Start, or change, the search: its modes, and the servers (region ids) you'd

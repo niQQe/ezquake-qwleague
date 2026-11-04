@@ -433,9 +433,7 @@ static void Draw_Active(float dt)
 	y = y0 + WP(120);
 
 	if (L->state != QWL_LADDER_READY && !L->count) {
-		qwl_text_t t = TLabel(WP(11), L->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextBox(Rect(x0, y + WP(60), w, 0), t, HA_CENTER, VA_TOP, L->state == QWL_LADDER_FAILED ? va("ACTIVE GAMES UNAVAILABLE  -  %s", L->error) : "LOOKING FOR GAMES...");
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), L->state, "LIVE GAMES", L->error);
 		ac_scroll.max = 0;
 		return;
 	}

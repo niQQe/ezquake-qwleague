@@ -37,7 +37,6 @@ enum {
 #define PL_HEX_PILL   0x101117   // who's searching: its pill, dark on the tiles and cards
 #define PL_BADGE_H    40         // the rejoin badge under the modes: this tall
 
-#define PL_ART_AT     0.06f      // a tile's art plays this long after the pointer's on it
 #define PL_PICKED_TONE 0.5f      // a picked tile's plate: its mode's colour toned this far toward a plate's (the paint behind its art shows)
 #define PL_DOCK_PAD   11         // the servers' bar all along the foot (on it, edge to edge): this padding round what's in it (its height theirs: PL_DOCK_H)...
 #define PL_DOCK_REGION 320       // ...the continents its left this wide, the region's servers the rest, one row
@@ -45,8 +44,7 @@ enum {
 #define PL_SV_CHIP_H  34         // ...this tall...
 #define PL_SV_ON      0.40f      // ...yours the accent as though this opaque over the bar (mixed: solid, as every card)
 #define PL_DOCK_H     (PL_SV_CHIP_H + 2 * PL_DOCK_PAD)   // (the bar: its chips and its padding)
-TRANSIENT static int    art_hover = -1;   // the tile whose art is playing (the pointer on it), since when (UI_Now)
-TRANSIENT static double art_t0 = -10;
+TRANSIENT static qwl_art_clock_t art_clock = ART_CLOCK_INIT;   // the tile whose art is playing (the pointer on it), since when
 TRANSIENT static float badge_k, badge_left; // the rejoin badge: how far in, what it last said (Draw_RejoinBadge)
 TRANSIENT static char  pl_cont_drawn[PL_CONTINENTS][8], pl_sv_drawn[QWL_REGIONS][16];   // what the bar's regions were drawn as (a click takes that, not a list re-sorted since)
 
@@ -112,10 +110,7 @@ static void Draw_Waiting(float x, float y, int n)
 static void Draw_TileArt(int base, qwl_rect_t tile, qwl_rect_t box)
 {
 	qbool picked = Play_Base() == base, play = UI_Hover() == HIT_TILE0 + base && !picked;   // under the pointer, not picked
-	float t;
-	if (play && art_hover != base) { art_hover = base; art_t0 = UI_Now(); }
-	else if (!play && art_hover == base) art_hover = -1;
-	t = play ? (float)(UI_Now() - art_t0) - PL_ART_AT : 99;   // not playing: its end
+	float t = Match_ModeArtTime(&art_clock, base, play);
 	Match_DrawModeArt(base, tile, box, t, !picked && (!play || t <= 0));   // still and grey: not picked, nor yet playing
 }
 
@@ -611,15 +606,17 @@ static float Sc_Season(float x, float y, float w, const sc_form_t *F, const qwl_
 
 // Your latest games in the mode, a slip each (pressed: its report), SC_GAMES
 // of them filling the column down to `bottom`: the result (in its colour) and
-// score over the maps, the points it moved over how long ago. None yet: said so.
-static void Sc_Games(float x, float y, float w, float bottom, const sc_form_t *F, qbool loaded, float t)
+// score over the maps, the points it moved over how long ago. None yet (or
+// not in: `state`): said so.
+static void Sc_Games(float x, float y, float w, float bottom, const sc_form_t *F, qwl_ladder_state_t state, float t)
 {
 	qwl_text_t rt = THead(WP(15), COL_WHITE), mt = TLabel(WP(8), COL_FG_DIM);
 	int i;
 	float px = x, o = Sc_Piece(Sc_In(t, 2 * SC_SWAP_STEP), &px), gh;
 	mt.track = 0.25f;
 	y = Sc_Label(px, y, "LATEST GAMES");
-	if (!F->n) UI_TextAt(px, y + WP(4), mt, loaded ? "NO GAMES IN THIS MODE YET" : "LOADING...");
+	if (state == QWL_LADDER_FAILED) mt.color = COL_LOSS;
+	if (!F->n) UI_TextAt(px, y + WP(4), mt, state == QWL_LADDER_READY ? "NO GAMES IN THIS MODE YET" : state == QWL_LADDER_FAILED ? "COULDN'T LOAD YOUR GAMES" : "LOADING...");
 	PopAlpha(o);
 	gh = (bottom - y - (SC_GAMES - 1) * SC_GAME_GAP) / SC_GAMES;
 	for (i = 0; i < F->n && i < SC_GAMES; i++, y += gh + SC_GAME_GAP) {   // down the column, one after another
@@ -668,7 +665,7 @@ static void Sc_Content(float x, float y, float w, float gx, qwl_rect_t box, cons
 	Sc_Form(P, qwl_modes[mi].id, &F);
 	if (loaded) Sc_Standing(x, box.y + WP(26), pm, mi, t);   // (till then: no standing to show, not "unranked")
 	Sc_Season(x, y, w, &F, pm, mi, t);
-	Sc_Games(gx, box.y + WP(26), SC_GAMES_W, box.y + box.h - WP(26), &F, loaded, t);
+	Sc_Games(gx, box.y + WP(26), SC_GAMES_W, box.y + box.h - WP(26), &F, P->state, t);
 }
 
 static void Draw_Showcase(qwl_rect_t box, float top, float e, float dt)   // top: the highest his head may go
@@ -880,7 +877,8 @@ static void Draw_ServerDock(qwl_rect_t bar, float x0, float x1, float e)
 			Draw_ServerChip(Rect(x, bar.y + WP(PL_DOCK_PAD), cw, WP(PL_SV_CHIP_H)), &sv[i], need, sv[i].offline || locked ? 0 : HIT_SV_ROW0 + i, HIT_SV_ROW0 + i, px);
 		}
 	}
-	if (!n) UI_TextBox(mid, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Match_ServersKnown() ? "NO SERVERS IN THIS REGION RIGHT NOW" : "FINDING THE SERVERS...");
+	if (!n && Match_ServersFailed()) UI_TextBox(mid, TLabel(WP(10), COL_LOSS), HA_CENTER, VA_MIDDLE, "COULDN'T GET THE SERVER LIST  -  TRYING AGAIN SHORTLY");
+	else if (!n) UI_TextBox(mid, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Match_ServersKnown() ? "NO SERVERS IN THIS REGION RIGHT NOW" : "FINDING THE SERVERS...");
 	PopAlpha(old);
 }
 
@@ -1008,7 +1006,7 @@ static void Draw_SeasonMaps(float dt)
 	}
 	else {
 		y += UI_CapHeight(it) + WP(16);
-		if (pm_maps.state == QWL_LADDER_FAILED) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "COULDN'T LOAD THE MAP POOLS  -  TRY AGAIN IN A MOMENT");
+		if (pm_maps.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x, y, card.w - 2 * PM_PAD, gh), pm_maps.state, "THE MAP POOLS", pm_maps.error);
 		else if (pm_maps.state == QWL_LADDER_READY) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
 		else for (i = 0; i < 2 * PM_COLS; i++) UI_Card(Rect(x + (i % PM_COLS) * (tw + PM_GAP), y + (i / PM_COLS) * (th + PM_GAP), tw, th), COL_ROW_HOT);   // coming: their places
 	}

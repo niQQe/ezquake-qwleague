@@ -12,6 +12,8 @@ what this game moved), then the maps, each one's shot with its board on it
 #define MS_BOX_HEAD WP(58)    // a side's box: its name over its slips
 #define MS_RANK_W   WP(330)   // a slip's rank: the badge, the points, the bar, the change
 #define MS_UNPLAYED_DARK 0.5f  // a map the series never needed: its shot shaded this much more
+#define MS_WATCH_H   WP(36)   // a map's replay button, under its shot...
+#define MS_WATCH_GAP WP(10)   // ...this far below it
 
 // A player's rank as the game left them, in w from x: the tier's badge; its
 // name and the points on top (PROMOTED / DEMOTED beside when it changed
@@ -112,7 +114,8 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 }
 
 // The maps, three to a row: each one's shot with its board on it
-// (Draw_MrShot), all of a row as tall as its biggest board needs; after them
+// (Draw_MrShot), all of a row as tall as its biggest board needs, and under
+// each played one its replay to watch here (none kept: said so); after them
 // the maps the series never needed (a sweep's decider), their shots shaded
 // further, NOT PLAYED on them. Pressed (a played one): MAP BY MAP, where each
 // is told in full.
@@ -139,9 +142,17 @@ static float Ms_Maps(float x0, float y, float w, const qwl_matchrep_t *M)
 			if (M->map_count > 1) UI_Region(HIT_MRMAP0 + k, c);   // first: the names on it win over it
 			Draw_MrShot(c, M, &M->maps[k], true);
 			if (UI_Hover() == HIT_MRMAP0 + k) UI_NineSliceTint(c, WP(8), "rim-white", COL_WHITE, 0.5f);
+			{   // its replay, under it
+				qwl_rect_t b = Rect(c.x, c.y + h + MS_WATCH_GAP, tw, MS_WATCH_H);
+				if (M->maps[k].has_demo) UI_Button(HIT_MRWATCH0 + k, b, BTN_MUTED, "WATCH REPLAY", 0);
+				else {
+					UI_Box(b, COL_ROW);
+					UI_TextBox(b, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "NO DEMO KEPT");
+				}
+			}
 			PopAlpha(o);
 		}
-		y += h + gap;
+		y += h + (i < M->map_count ? MS_WATCH_GAP + MS_WATCH_H : 0) + gap;   // a row with a played map: its replays under it
 	}
 	return y - gap;
 }

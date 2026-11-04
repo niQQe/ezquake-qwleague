@@ -43,7 +43,7 @@ static int Ladder_Job(void *p)
 	items = root ? json_object_get(root, "items") : NULL;
 	if (!json_is_array(items)) {
 		got.state = QWL_LADDER_FAILED;
-		strlcpy(got.error, status > 0 ? QWLA_Va(path, sizeof(path), "HTTP %ld", status) : err, sizeof(got.error));
+		QWL_API_FailText(status, err, got.error, sizeof(got.error));
 	}
 	else {
 		got.state = QWL_LADDER_READY;
@@ -113,7 +113,7 @@ void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder
 		ladder_at[slot] = -1000;
 		ladder_busy[slot] = false;
 	}
-	if (!any_busy && Sys_DoubleTime() - ladder_at[slot] > (ladders[slot].state == QWL_LADDER_READY ? 60 : 10)) {
+	if (!any_busy && QWLA_Due(ladder_at[slot], ladders[slot].state == QWL_LADDER_READY, 0)) {
 		qwl_ladder_key_t *arg = (qwl_ladder_key_t *)malloc(sizeof(*arg));
 		if (arg) {
 			strlcpy(arg->mode, mode, sizeof(arg->mode));
@@ -196,6 +196,24 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	}
 }
 
+// The stats' "modes": each one's standing, in qwl_profile_mode_ids order.
+static void ParseModes(json_t *modes, qwl_pmode_t *out)
+{
+	int i;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) {
+		json_t *m = json_object_get(modes, qwl_profile_mode_ids[i]), *q = json_object_get(m, "qwlr");
+		qwl_pmode_t *pm = &out[i];
+		pm->elo = QWLA_JInt(m, "elo");
+		pm->wins = QWLA_JInt(m, "wins");
+		pm->losses = QWLA_JInt(m, "losses");
+		pm->peak = QWLA_JInt(m, "peak_elo");
+		pm->rank = QWLA_JInt(m, "rank");
+		pm->country_rank = QWLA_JInt(m, "country_rank");
+		pm->played = json_is_true(json_object_get(m, "played"));
+		pm->qwlr = json_is_number(q) ? (float)json_number_value(q) : -1;
+	}
+}
+
 static int Profile_Job(void *p)
 {
 	char who[40], err[160], path[256], en[128];
@@ -218,7 +236,7 @@ static int Profile_Job(void *p)
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
 	if (!root) {
 		got.state = QWL_LADDER_FAILED;
-		strlcpy(got.error, status > 0 ? QWLA_Va(path, sizeof(path), "HTTP %ld", status) : err, sizeof(got.error));
+		QWL_API_FailText(status, err, got.error, sizeof(got.error));
 	}
 	else {
 		json_t *modes = json_object_get(root, "modes"), *clans = json_object_get(root, "clans");
@@ -246,18 +264,7 @@ static int Profile_Job(void *p)
 		QWLA_CopyStr(root, "twitch", got.twitch, sizeof(got.twitch));
 		QWLA_CopyStr(root, "qw_wiki", got.qw_wiki, sizeof(got.qw_wiki));
 		got.is_admin = json_is_true(json_object_get(root, "is_admin"));
-		for (i = 0; i < QWL_PROFILE_MODES; i++) {
-			json_t *m = json_object_get(modes, qwl_profile_mode_ids[i]), *q = json_object_get(m, "qwlr");
-			qwl_pmode_t *pm = &got.modes[i];
-			pm->elo = QWLA_JInt(m, "elo");
-			pm->wins = QWLA_JInt(m, "wins");
-			pm->losses = QWLA_JInt(m, "losses");
-			pm->peak = QWLA_JInt(m, "peak_elo");
-			pm->rank = QWLA_JInt(m, "rank");
-			pm->country_rank = QWLA_JInt(m, "country_rank");
-			pm->played = json_is_true(json_object_get(m, "played"));
-			pm->qwlr = json_is_number(q) ? (float)json_number_value(q) : -1;
-		}
+		ParseModes(modes, got.modes);
 		json_decref(root);
 
 		out.len = 0;
@@ -330,7 +337,7 @@ static int Profile_Slot(const char *username)
 	}
 	profile_used[slot] = Sys_DoubleTime();
 	if (!profile_busy[slot] && !strcasecmp(profiles[slot].username, username)
-	    && Sys_DoubleTime() - profile_at[slot] > (profiles[slot].state == QWL_LADDER_READY ? 60 : 10)) {
+	    && QWLA_Due(profile_at[slot], profiles[slot].state == QWL_LADDER_READY, 0)) {
 		char *arg = strdup(username);
 		if (QWLA_Submit(Profile_Job, arg)) profile_busy[slot] = true;
 		else free(arg);
@@ -383,6 +390,26 @@ int QWL_RarityIndex(const char *r)
 	int i;
 	for (i = 0; r && i < 5; i++) if (!strcmp(r, names[i])) return i;
 	return 0;
+}
+
+// A past season's standing, per mode (the profile's own parse).
+static void Parse_PSeason(json_t *r, void *o)
+{
+	ParseModes(json_object_get(r, "modes"), ((qwl_pseason_t *)o)->modes);
+}
+
+// ...its last matches, read as theirs: whose, from the key ("name|season").
+static void Parse_PMatches(json_t *r, void *o)
+{
+	qwl_pmatches_t *M = (qwl_pmatches_t *)o;
+	json_t *items = json_object_get(r, "items"), *m;
+	char who[40];
+	size_t k;
+	strlcpy(who, M->key, sizeof(who));
+	if (strchr(who, '|')) *strchr(who, '|') = 0;
+	json_array_foreach(items, k, m) {
+		if (M->count < QWL_SEASON_MATCHES) ParseMatch(m, who, &M->items[M->count++]);
+	}
 }
 
 static void Parse_Career(json_t *r, void *o)
@@ -529,6 +556,8 @@ static void Parse_Clips(json_t *r, void *o)
 }
 
 static qwla_cache_t kc_career = QWLA_CACHE(qwl_career_t, Parse_Career);
+static qwla_cache_t kc_pseason = QWLA_CACHE(qwl_pseason_t, Parse_PSeason);
+static qwla_cache_t kc_pmatches = QWLA_CACHE(qwl_pmatches_t, Parse_PMatches);
 static qwla_cache_t kc_achs   = QWLA_CACHE(qwl_achs_t, Parse_Achs);
 static qwla_cache_t kc_relics = QWLA_CACHE(qwl_relics_t, Parse_Relics);
 static qwla_cache_t kc_clips[2] = { QWLA_CACHE(qwl_clips_t, Parse_Clips), QWLA_CACHE(qwl_clips_t, Parse_Clips) };
@@ -587,12 +616,29 @@ void QWL_API_ClipReact(int clip_id, int r)
 	if (!QWLA_Submit(React_Job, q)) free(q);
 }
 
-void QWL_API_Career(const char *username, const char *mode, qwl_career_t *out)
+void QWL_API_Career(const char *username, const char *mode, int season, qwl_career_t *out)
+{
+	char key[96], path[256], en[128], sid[24] = "";
+	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season);
+	snprintf(key, sizeof(key), "%s|%s|%d", username, mode, season);
+	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s%s", QWLA_UrlName(en, sizeof(en), username), mode, sid);
+	QWLA_CacheGet(&kc_career, key, path, out);
+}
+
+void QWL_API_ProfileSeason(const char *username, int season, qwl_pseason_t *out)
 {
 	char key[96], path[256], en[128];
-	snprintf(key, sizeof(key), "%s|%s", username, mode);
-	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s", QWLA_UrlName(en, sizeof(en), username), mode);
-	QWLA_CacheGet(&kc_career, key, path, out);
+	snprintf(key, sizeof(key), "%s|%d", username, season);
+	snprintf(path, sizeof(path), "/api/user/%s/stats?region=eu&season_id=%d", QWLA_UrlName(en, sizeof(en), username), season);
+	QWLA_CacheGet(&kc_pseason, key, path, out);
+}
+
+void QWL_API_ProfileSeasonMatches(const char *username, int season, qwl_pmatches_t *out)
+{
+	char key[96], path[256], en[128];
+	snprintf(key, sizeof(key), "%s|%d", username, season);
+	snprintf(path, sizeof(path), "/api/user/%s/matches?limit=%d&season_id=%d", QWLA_UrlName(en, sizeof(en), username), QWL_SEASON_MATCHES, season);
+	QWLA_CacheGet(&kc_pmatches, key, path, out);
 }
 
 void QWL_API_Achievements(const char *username, qwl_achs_t *out)

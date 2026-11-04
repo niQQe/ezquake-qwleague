@@ -275,6 +275,7 @@ void  UI_AvatarSquare(qwl_rect_t r, const char *avatar_id, float alpha);   // ..
 // (pass 0 to loop forever from boot). False if `name` is not a known
 // animation.
 void  UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, float alpha);
+void  UI_SpriteTint(qwl_rect_t r, const char *name, int frame, int cols, int frames, color_t tint, float alpha);   // ...tinted
 qbool UI_AnimFrame(qwl_rect_t r, const char *name, int frame, float alpha);
 qbool UI_Anim(qwl_rect_t r, const char *name, double t0, qbool loop, float alpha);
 // Looping, with each frame cross-faded into the next: smooth motion from few
@@ -424,6 +425,9 @@ struct CEditBox_s;
 void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);
+// A panel at a box's left end, w wide, inside its edge (UI_Box's rim showing round it): the
+// box's round corners on its left, square where it meets the rest (an emblem's, a weapon's)
+qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c);   // returns where it is
 void    UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len);   // ...from its right edge
 void    UI_BarPart(qwl_rect_t bar, float radius, float f0, float f1, color_t c, float a);   // f0..f1 of a rounded bar: round only at its ends
 void    UI_Drop(qwl_rect_t r, float spread, float a);         // a soft shadow under a box

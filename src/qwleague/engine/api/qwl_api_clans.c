@@ -61,7 +61,7 @@ static int Clans_Job(void *p)
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
 	if (!root) {
 		got.state = QWL_LADDER_FAILED;
-		strlcpy(got.error, status > 0 ? QWLA_Va(path, sizeof(path), "HTTP %ld", status) : err, sizeof(got.error));
+		QWL_API_FailText(status, err, got.error, sizeof(got.error));
 	}
 	else {
 		json_t *items = json_object_get(root, "items"), *tot = json_object_get(root, "totals"), *cs = json_object_get(root, "countries"), *e;
@@ -93,7 +93,7 @@ void QWL_API_Clans(const char *mode, qwl_clans_t *out)
 	int slot = !strcmp(mode, "2on2");
 	SDL_LockMutex(qwla_mutex);
 	if (clans_cache[slot].state == QWL_LADDER_EMPTY) clans_cache[slot].state = QWL_LADDER_LOADING;
-	if (!clans_busy && Sys_DoubleTime() - clans_at[slot] > (clans_cache[slot].state == QWL_LADDER_READY ? 60 : 10)) {
+	if (!clans_busy && QWLA_Due(clans_at[slot], clans_cache[slot].state == QWL_LADDER_READY, 0)) {
 		char *arg = strdup(mode);
 		if (QWLA_Submit(Clans_Job, arg)) clans_busy = true;
 		else free(arg);
@@ -127,7 +127,7 @@ static int ClanDetail_Job(void *p)
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
 	if (!root) {
 		got.state = QWL_LADDER_FAILED;
-		strlcpy(got.error, status > 0 ? QWLA_Va(path, sizeof(path), "HTTP %ld", status) : err, sizeof(got.error));
+		QWL_API_FailText(status, err, got.error, sizeof(got.error));
 	}
 	else {
 		json_t *members = json_object_get(root, "members"), *m;
@@ -174,7 +174,7 @@ void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *o
 		clan_detail.state = QWL_LADDER_LOADING;
 		clan_detail_at = -1000;
 	}
-	if (!clan_detail_busy && slug[0] && Sys_DoubleTime() - clan_detail_at > (clan_detail.state == QWL_LADDER_READY ? 60 : 10)) {
+	if (!clan_detail_busy && slug[0] && QWLA_Due(clan_detail_at, clan_detail.state == QWL_LADDER_READY, 0)) {
 		char *arg = strdup(va("%s/%s", mode, slug));
 		if (QWLA_Submit(ClanDetail_Job, arg)) clan_detail_busy = true;
 		else free(arg);

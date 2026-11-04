@@ -29,34 +29,52 @@ enum {
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
-	HIT_POMODE, HIT_POMODE_LAST = HIT_POMODE + 1 + QWL_MODES,  // ...the mode's dropdown (its box, options, outside)
+	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + QWL_PROFILE_MATCHES,   // ...a match on its points chart
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
+	HIT_PSEASON, HIT_PSEASON_LAST = HIT_PSEASON + 1 + SEASON_OPTS,   // the season's dropdown, OVERVIEW's and STATISTICS' (its box, its options, outside: past them)
 	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
 	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
 
 // the dropdown open (prof_drop): one at a time across the page
-enum { PDROP_NONE, PDROP_OV_MODE, PDROP_OV_METRIC, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE };
+enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE };
 
 #define OV_TITLE SECTION_TITLE_H   // a section's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)      // ...a dropdown's height on it
+#define PROF_SEASON_W WP(200)   // the season's dropdown: its width (OVERVIEW's, STATISTICS')
 
 extern int          prof_drop;     // PDROP_*
 extern double       prof_tab_t0;   // the tab's content enters from here (TabIn)
 extern qwl_scroll_t prof_scroll;
 
 const char *ProfileWho(void);                                   // whose profile is up
+
+// The season looked at, OVERVIEW's and STATISTICS' alike: its id, 0 the one on now.
+extern int prof_season;
+void  Prof_Season(void);                         // the seasons to pick from kept current (one no longer listed: back to the one on now)
+void  Draw_ProfSeasonDrop(qwl_rect_t box);       // its dropdown (drawn last: its menu over the rest)
+const qwl_pmode_t  *Prof_SeasonModes(const qwl_profile_t *P, const char *who);   // their standing in it, per mode
+// The season's matches, newest first, and whether they're in (why not, failed).
+typedef struct { const qwl_pmatch_t *items; int n; qwl_ladder_state_t state; const char *error; } qwl_seasonm_t;
+qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who);
+// A mode's points over the season (m: its matches, newest first): how much
+// they moved, in r (its right edge, v: its line; too few to chart, nothing),
+// and the chart in r, its line drawn in so far (reveal), in its entrance's
+// alpha (UI_Line doesn't take the overall one); too few, why not (not in
+// yet: Draw_Fetch's). Its matches answer HIT_POPT0 + k.
+void  Draw_PointsMoved(qwl_rect_t r, qwl_valign_t v, const qwl_pmatch_t *m, int n, const char *mode);
+void  Draw_PointsChart(qwl_rect_t r, const qwl_seasonm_t *M, const char *mode, float reveal, float alpha);
 void  Draw_OvTitle(float x, float y, float w, const char *title);   // a section's title
 
-// OVERVIEW; *mode_box / *metric_box: where its dropdowns go. Returns its bottom.
-float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who, qwl_rect_t *mode_box, qwl_rect_t *metric_box, float dt);
-void  ProfOverview_Dropdowns(qwl_rect_t mode_box, qwl_rect_t metric_box);
+// OVERVIEW; *drops: where its dropdowns go (the season's, the maps' metric's). Returns its bottom.
+typedef struct { qwl_rect_t season, metric; } qwl_ov_drops_t;
+float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who, qwl_ov_drops_t *drops, float dt);
+void  ProfOverview_Dropdowns(const qwl_ov_drops_t *drops);
 qbool ProfOverview_Click(int id, int was_open);
 qbool ProfOverview_Key(int key);
 void  ProfOverview_Persist(qwl_persist_t *p);
 
-// MATCHES; a match as a row (the overview's last matches, the history).
-void  Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mode);
+// MATCHES
 float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P);   // its height
 void  ProfMatches_Dropdowns(float x0, float y0, float w);
 qbool ProfMatches_Click(int id, int was_open);

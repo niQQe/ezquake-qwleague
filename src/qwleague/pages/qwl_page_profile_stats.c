@@ -10,10 +10,9 @@ TRANSIENT static double stat_t0 = -10;   // the mode picked last: its figures co
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
 static const char *StatModeLabel(int i) { return i == 0 ? "OVERALL" : UI_Upper(qwl_modes[i - 1].label); }
 
-static void Stat_Mode(int m, const qwl_profile_t *P)
+static void Stat_Mode(int m)
 {
-	if (m < 0 || m > QWL_PROFILE_MODES || m == stat_mode) return;
-	if (m > 0 && !P->modes[m - 1].played) return;
+	if (m < 0 || m > QWL_PROFILE_MODES || m == stat_mode) return;   // any mode: one not played says so
 	stat_mode = m;
 	stat_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
@@ -45,46 +44,75 @@ static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, co
 	UI_TextBox(Rect(r.x, top + UI_CapHeight(v) + WP(14) + 1 + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
+// A match award's tile (i: MATCH MVP, MAP MVPS, MVP RATE), Overwatch's: an
+// emblem on the left (its icon in a hexagon of its colour, a light behind
+// it), beside it the figure big, a rule, what it is.
+static void Draw_AwardTile(qwl_rect_t t, int i, const char *value)
+{
+	static const char *const icons[3] = { "icon-award-trophy", "icon-award-medal", "icon-award-laurel" }, *const al[3] = { "MATCH MVP", "MAP MVPS", "MVP RATE" };
+	color_t c = i == 0 ? COL_GOLD : COL_ACCENT;
+	qwl_text_t v = THead(WP(32), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
+	float hs = min(WP(84), t.h - WP(28)), hx = t.x + WP(26), hy = t.y + (t.h - hs) / 2, tx = hx + hs + WP(26), top;
+	l.track = 0.25f;
+	top = t.y + (t.h - (UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2;   // the figure, the rule, the words: centred
+	UI_Box(t, COL_ROW);
+	UI_PicTint(Rect(hx - hs * 0.6f, hy - hs * 0.6f, hs * 2.2f, hs * 2.2f), "glow-white", c, 0.16f);
+	UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", COL_BAND, 1.0f);
+	UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", c, 0.14f);
+	UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge-rim", c, 0.9f);
+	UI_PicTint(RCentered(Rect(hx, hy, hs, hs), hs * 0.58f, hs * 0.58f), icons[i], c, 1.0f);
+	UI_TextAt(tx, top, v, value);
+	UI_Fill(Rect(tx, top + UI_CapHeight(v) + WP(16), t.x + t.w - WP(26) - tx, 1), COL_RULE);
+	UI_TextAt(tx, top + UI_CapHeight(v) + WP(16) + 1 + WP(14), l, al[i]);
+}
+
 #define ST_ROW  WP(36)   // a stat table's row
+#define ST_ITEM_WASH 0.3f   // an item's tile: its colour washing down from its top this strongly
 #define ST_GAP  WP(4)
 
 float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who, float dt)
 {
 	static qwl_career_t C;   // kept between frames: refreshed only when it changes
 	const float G = WP(24);   // the grid's gap: three columns, a row of sections each
-	float y = y0, e, old, c1 = w * 0.24f, c3 = (w - c1 - 2 * G) * 0.45f, c2 = w - c1 - c3 - 2 * G, by, rowh;
+	// the first row's columns: win rate, QWLR, the career, the points chart (the rows under it: what's left of the chart's column, and it)
+	float y = y0, e, old, c1 = w * 0.17f, cq = w * 0.13f, c3 = (w - c1 - cq - 3 * G) * 0.48f, c2 = w - c1 - cq - c3 - 3 * G, by, rowh;
 	int i, wins = 0, losses = 0, games, wr;
-	qbool awards;
+	const qwl_pmode_t *modes = Prof_SeasonModes(P, who);   // the season looked at's
+	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
+	qbool awards, chart = stat_mode != 0;   // a mode's points over the season (OVERALL: no one ladder, its box says so)
+	char aw[3][12];
 
-	y += WP(42) + WP(26);   // the mode's dropdown above it (Draw_Profile draws it last: it opens over this)
+	y += WP(42) + WP(26);   // the season's and the mode's dropdowns above it (Draw_Profile draws them last: they open over this)
 
 	if (stat_mode == 0) {
-		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += P->modes[i].wins; losses += P->modes[i].losses; }
+		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += modes[i].wins; losses += modes[i].losses; }
 	}
-	else { wins = P->modes[stat_mode - 1].wins; losses = P->modes[stat_mode - 1].losses; }
+	else { wins = modes[stat_mode - 1].wins; losses = modes[stat_mode - 1].losses; }
 	games = wins + losses;
 	wr = games ? (int)(100.0f * wins / games + 0.5f) : -1;
 
-	QWL_API_Career(who, StatModeId(stat_mode), &C);
+	QWL_API_Career(who, StatModeId(stat_mode), prof_season, &C);
 	if (C.state != QWL_LADDER_READY) {
-		qwl_text_t t = TLabel(WP(11), C.state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextAt(x0 + WP(4), y + WP(30), t, C.state == QWL_LADDER_FAILED ? va("STATS UNAVAILABLE  -  %s", C.error) : "LOADING STATS...");
-		return y + WP(80);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), C.state, "STATS", C.error);
+		return y + FETCH_PANEL_H;
 	}
 	if (!C.matches) {
 		qwl_rect_t r = Rect(x0, y, w, WP(150));
 		e = StatIn(1, 0, 0.6f); old = PushAlpha(e);
 		UI_Box(r, COL_ROW);
-		UI_TextBox(Rect(r.x, r.y + WP(52), r.w, 0), TLabel(WP(13), COL_FG_2), HA_CENTER, VA_TOP, va("NO %s MATCHES YET", StatModeLabel(stat_mode)));
+		UI_TextBox(Rect(r.x, r.y + WP(52), r.w, 0), TLabel(WP(13), COL_FG_2), HA_CENTER, VA_TOP, va("NO %s MATCHES %s", StatModeLabel(stat_mode), prof_season ? "THAT SEASON" : "YET"));
 		UI_TextBox(Rect(r.x, r.y + WP(80), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP,
 		           va("Stats appear here once %s plays ranked games.", P->username));
 		PopAlpha(old);
 		return y + r.h;
 	}
 	awards = C.mvp_eligible > 0;
+	if (awards) {
+		snprintf(aw[0], 12, "%d", C.match_mvps); snprintf(aw[1], 12, "%d", C.map_mvps);
+		snprintf(aw[2], 12, "%d%%", (int)(100.0f * C.match_mvps / C.mvp_eligible + 0.5f));
+	}
 
-	// ---- the first row: win rate, the career's six figures, the match awards (team modes)
+	// ---- the first row: win rate, QWLR, the career's six figures, the points over the season; then the match awards (team series)
 	rowh = WP(252);
 	{
 		// win rate: the ring, the figure in it, wins / losses / games along the foot
@@ -122,10 +150,42 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 		PopAlpha(old);
 	}
 	{
+		// QWLR: their average rating, the season's (OVERALL: the modes' together, by games), its emblem over it
+		qwl_rect_t q;
+		float qx = x0 + c1 + G, r = -1, ic;
+		qwl_text_t v = THead(WP(36), COL_FG_FAINT), l = TLabel(WP(9.5f), COL_FG_2), sub = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
+		int n = 0;
+		l.track = 0.25f;
+		if (stat_mode) r = modes[stat_mode - 1].qwlr;
+		else {
+			float sum = 0;
+			for (i = 0; i < QWL_PROFILE_MODES; i++) {
+				int g = modes[i].wins + modes[i].losses;
+				if (modes[i].qwlr < 0 || !g) continue;
+				sum += modes[i].qwlr * g;
+				n += g;
+			}
+			r = n ? sum / n : -1;
+		}
+		e = StatIn(1, 0.05f, 0.7f); old = PushAlpha(e);
+		by = Draw_StatHead(qx, y, cq, "QWLR", NULL);
+		q = Rect(qx, by + WP(12) * (1 - e), cq, rowh);
+		UI_Box(q, COL_ROW);
+		ic = q.y + q.h * 0.34f;
+		UI_PicTint(RCentered(Rect(q.x + q.w / 2, ic, 0, 0), WP(150), WP(130)), "glow-white", r >= 0 ? QwlrColor(r) : COL_FG_FAINT, 0.14f);
+		UI_Pic(RCentered(Rect(q.x + q.w / 2, ic, 0, 0), WP(64), WP(64)), r >= 0 ? "icon-qwlr" : "icon-qwlr-mono", r >= 0 ? 1.0f : 0.35f);
+		if (r >= 0) v.color = QwlrColor(r);
+		UI_TextBox(Rect(q.x, q.y + q.h * 0.6f, q.w, 0), v, HA_CENTER, VA_TOP, r >= 0 ? va("%.2f", r) : "-");
+		UI_TextBox(Rect(q.x, q.y + q.h * 0.6f + UI_CapHeight(v) + WP(14), q.w, 0), l, HA_CENTER, VA_TOP, "AVERAGE QWLR");
+		UI_TextBox(Rect(q.x, q.y + q.h * 0.6f + UI_CapHeight(v) + WP(14) + UI_CapHeight(l) + WP(10), q.w, 0), sub, HA_CENTER, VA_TOP,
+		           r >= 0 ? UI_QwlrTier(r) : "No rated matches yet");
+		PopAlpha(old);
+	}
+	{
 		// the career: six tiles, three by two
 		const char *labels[6] = { "EFFICIENCY", "K / D", "AVG FRAGS", "MATCHES", "FRAGSTREAK", "QUAD SPREE" };
 		char b[6][16];
-		float kx = x0 + c1 + G, kw = awards ? c2 : c2 + G + c3, tg = WP(10), tw = (kw - 2 * tg) / 3, th = (rowh - tg) / 2;
+		float kx = x0 + c1 + cq + 2 * G, kw = c2, tg = WP(10), tw = (kw - 2 * tg) / 3, th = (rowh - tg) / 2;
 		snprintf(b[0], 16, "%d%%", C.efficiency); snprintf(b[1], 16, "%.2f", C.kd); snprintf(b[2], 16, "%.1f", C.avg_frags);
 		snprintf(b[3], 16, "%d", C.matches);
 		snprintf(b[4], 16, "%s", C.best_spree > 0 ? va("%d", C.best_spree) : "-");
@@ -139,50 +199,50 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			PopAlpha(o2);
 		}
 	}
-	if (awards) {
-		// the awards: three tiles, Overwatch's — an emblem (its icon in a hexagon of its colour), the figure big, a rule, what it is
-		const char *al[3] = { "MATCH MVP", "MAP MVPS", "MVP RATE" };
-		static const char *const icons[3] = { "icon-award-trophy", "icon-award-medal", "icon-award-laurel" };
-		char av[3][12];
-		float ax = x0 + c1 + c2 + 2 * G, tg = WP(10), tw = (c3 - 2 * tg) / 3;
-		snprintf(av[0], 12, "%d", C.match_mvps); snprintf(av[1], 12, "%d", C.map_mvps);
-		snprintf(av[2], 12, "%d%%", (int)(100.0f * C.match_mvps / C.mvp_eligible + 0.5f));
+	{
+		// the mode's points over the season, as tall as the rest of the row (OVERALL: the box, saying why not)
+		float cx = x0 + w - c3;
+		const char *mode = StatModeId(stat_mode);
+		qwl_rect_t cr;
 		e = StatIn(4, 0, 0.6f); old = PushAlpha(e);
-		by = Draw_StatHead(ax, y, c3, "MATCH AWARDS", va("%d TEAM SERIES", C.mvp_eligible));
-		PopAlpha(old);
-		for (i = 0; i < 3; i++) {
-			float ei = StatIn(5 + i, 0.05f, 0.5f), o2 = PushAlpha(ei);
-			qwl_rect_t t = Rect(ax + i * (tw + tg), by + WP(8) * (1 - ei), tw, rowh);
-			color_t c = i == 0 ? COL_GOLD : COL_ACCENT;
-			qwl_text_t v = THead(WP(32), i == 0 ? COL_GOLD : COL_WHITE), l = TLabel(WP(9.5f), COL_FG_2);
-			float top;
-			l.track = 0.25f;
-			UI_Box(t, COL_ROW);
-			{   // its emblem: the icon in a hexagon of the award's colour, a light behind it
-				float hs = WP(84), hx = t.x + (t.w - hs) / 2;
-				float hy = t.y + (t.h - (hs + WP(18) + UI_CapHeight(v) + WP(16) + 1 + WP(14) + UI_CapHeight(l))) / 2;   // the whole of it centred
-				UI_PicTint(Rect(hx - hs * 0.6f, hy - hs * 0.6f, hs * 2.2f, hs * 2.2f), "glow-white", c, 0.16f);
-				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", COL_BAND, 1.0f);
-				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge", c, 0.14f);
-				UI_PicTint(Rect(hx, hy, hs, hs), "hex-badge-rim", c, 0.9f);
-				UI_PicTint(RCentered(Rect(hx, hy, hs, hs), hs * 0.58f, hs * 0.58f), icons[i], c, 1.0f);
-				top = hy + hs + WP(18);
-			}
-			UI_TextBox(Rect(t.x, top, t.w, 0), v, HA_CENTER, VA_TOP, av[i]);
-			UI_Fill(Rect(t.x + WP(16), top + UI_CapHeight(v) + WP(16), t.w - WP(32), 1), COL_RULE);
-			UI_TextBox(Rect(t.x, top + UI_CapHeight(v) + WP(16) + 1 + WP(14), t.w, 0), l, HA_CENTER, VA_TOP, al[i]);
-			PopAlpha(o2);
+		by = Draw_StatHead(cx, y, c3, "POINTS OVER THE SEASON", NULL);
+		cr = Rect(cx, by + WP(12) * (1 - e), c3, rowh);
+		if (!chart) {
+			qwl_text_t t = TLabel(WP(10), COL_FG_2), b2 = TBody(WP(12), COL_FG_DIM);
+			t.track = 0.25f;
+			UI_Box(cr, COL_ROW);
+			UI_TextBox(Rect(cr.x, cr.y + cr.h / 2 - WP(18), cr.w, 0), t, HA_CENTER, VA_TOP, "POINTS ARE KEPT PER MODE");
+			UI_TextBox(Rect(cr.x, cr.y + cr.h / 2 + WP(6), cr.w, 0), b2, HA_CENTER, VA_TOP, "Pick a mode to see its points over the season.");
 		}
+		else {
+			Draw_PointsMoved(Rect(cx, y, c3, OV_TITLE), VA_MIDDLE, M.items, M.n, mode);
+			Draw_PointsChart(cr, &M, mode, EaseOutCubic(StatIn(1, 0.55f, 1.1f)), e);
+		}
+		PopAlpha(old);
 	}
 	y = by + rowh + G + WP(8);
 
-	// ---- the second row: item control (two columns' width), weapon control (the third)
+	if (awards) {
+		// the awards (team series): a row of their own, wide tiles on the tables' grid
+		float cw = (w - 2 * G) / 3, ah = WP(124);
+		e = StatIn(5, 0, 0.6f); old = PushAlpha(e);
+		by = Draw_StatHead(x0, y, w, "MATCH AWARDS", va("%d TEAM SERIES", C.mvp_eligible));
+		PopAlpha(old);
+		for (i = 0; i < 3; i++) {
+			float ei = StatIn(6 + i, 0.05f, 0.5f), o2 = PushAlpha(ei);
+			Draw_AwardTile(Rect(x0 + i * (cw + G), by + WP(8) * (1 - ei), cw, ah), i, aw[i]);
+			PopAlpha(o2);
+		}
+		y = by + ah + G + WP(8);
+	}
+
+	// ---- the second row: item control (all left of the chart's column), weapon control (under the chart)
 	rowh = WP(170);
 	{
 		static const char *art[QWL_CAREER_ITEMS] = { "red-armor", "yellow-armor", "green-armor", "mega-health", "quad", "pent", "ring" };
 		static const float aspect[QWL_CAREER_ITEMS] = { 256 / 191.0f, 256 / 191.0f, 256 / 192.0f, 256 / 251.0f, 184 / 256.0f, 244 / 256.0f, 246 / 256.0f };
 		static const unsigned glow[QWL_CAREER_ITEMS] = { 0xff2e43, 0xf5c542, 0x34d977, 0xffffff, 0x4aa3ff, 0xff2e43, 0xe6b44d };
-		float iw = c1 + G + c2, tg = WP(10), tw = (iw - (QWL_CAREER_ITEMS - 1) * tg) / QWL_CAREER_ITEMS;
+		float iw = w - c3 - G, tg = WP(10), tw = (iw - (QWL_CAREER_ITEMS - 1) * tg) / QWL_CAREER_ITEMS;
 		e = StatIn(5, 0, 0.6f); old = PushAlpha(e);
 		by = Draw_StatHead(x0, y, iw, "ITEM CONTROL", "AVG PER MAP  -  TOTAL");
 		PopAlpha(old);
@@ -192,16 +252,13 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 			float avg = C.items_avg[i] >= -1.5f ? C.items_avg[i] : C.maps_played ? C.items[i] / (float)C.maps_played : 0;
 			qwl_text_t v = THead(WP(24), COL_WHITE), l = TLabel(WP(9), COL_FG_DIM);
 			l.track = 0.2f;
-			{   // the item lit from below in its colour on a darker stage, a bar of the colour, the figures under it
+			{   // its colour washing down the tile from its top, the item lit in it, the figures under it
 				color_t gc = QWL_RGB(glow[i], 255);
 				qwl_rect_t stage = Rect(t.x, t.y, t.w, WP(92));
 				UI_Box(t, COL_ROW);
-				UI_Card(stage, COL_BAND);
-				UI_Fill(Rect(stage.x, stage.y + stage.h - 2 * QWL_RADIUS_SOFT, stage.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
-				UI_PicTint(Rect(stage.x, stage.y + stage.h * 0.25f, stage.w, stage.h * 0.75f), "vwash", gc, 0.28f);
+				UI_PicRoundedTintAt(RInset(t, 1), Rect(t.x, t.y, t.w, t.h * 0.85f), "ramp-down", gc, QWL_RADIUS_SOFT - 1, ST_ITEM_WASH);
 				UI_PicTint(Rect(t.x + t.w / 2 - WP(44), stage.y + stage.h - WP(52), WP(88), WP(64)), "glow-white", gc, 0.35f * ei);
 				UI_Pic(Rect(t.x + t.w / 2 - iwd * 0.6f, stage.y + stage.h - ih * 1.2f - WP(10) + WP(6) * (1 - ei), iwd * 1.2f, ih * 1.2f), va("items/%s", art[i]), 1.0f);
-				UI_Fill(Rect(stage.x, stage.y + stage.h, stage.w, WP(2)), gc);
 				UI_TextBox(Rect(t.x, stage.y + stage.h + WP(16), t.w, 0), v, HA_CENTER, VA_TOP, C.items_avg[i] == -1 ? "-" : va("%.1f", avg));
 				UI_TextBox(Rect(t.x, stage.y + stage.h + WP(16) + UI_CapHeight(v) + WP(11), t.w, 0), l, HA_CENTER, VA_TOP, va("%s TOTAL", FmtThousands(C.items[i])));
 			}
@@ -211,17 +268,16 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 	{
 		static const char *wk[2] = { "rl", "lg" }, *lab[4] = { "TAKEN", "DROPPED", "KILLS", "PASSED" };
 		static const float aspect[2] = { 256 / 129.0f, 256 / 142.0f };
-		float wx = x0 + c1 + c2 + 2 * G, th = (rowh - WP(10)) / 2;
+		float wx = x0 + w - c3, th = (rowh - WP(10)) / 2;
 		e = StatIn(7, 0, 0.6f); old = PushAlpha(e);
 		by = Draw_StatHead(wx, y, c3, "WEAPON CONTROL", "AVG PER MAP");
 		PopAlpha(old);
 		for (i = 0; i < 2; i++) {
-			qwl_rect_t p = Rect(wx, by + i * (th + WP(10)), c3, th), wb = Rect(p.x, p.y, WP(96), p.h);
-			float ei = StatIn(8 + i, 0.05f, 0.5f), o2 = PushAlpha(ei), cw = (p.w - wb.w - WP(8)) / 4;
+			qwl_rect_t p = Rect(wx, by + i * (th + WP(10)), c3, th), wb;
+			float ei = StatIn(8 + i, 0.05f, 0.5f), o2 = PushAlpha(ei), cw = (p.w - WP(96) - WP(8)) / 4;
 			int j;
 			UI_Box(p, COL_ROW);
-			UI_Card(wb, COL_BAND);
-			UI_Fill(Rect(wb.x + wb.w - 2 * QWL_RADIUS_SOFT, wb.y, 2 * QWL_RADIUS_SOFT, wb.h), COL_BAND);   // square where it meets the figures
+			wb = UI_PanelLeft(p, WP(96), COL_SURFACE_3);   // the weapon's panel, a shade up from the row
 			UI_Pic(Rect(wb.x + wb.w / 2 - WP(30) * aspect[i] / 2, wb.y + wb.h / 2 - WP(20), WP(30) * aspect[i], WP(30)), va("items/%s", wk[i]), 1.0f);
 			UI_TextBox(Rect(wb.x, wb.y + wb.h / 2 + WP(14), wb.w, 0), TLabel(WP(9), COL_FG_2), HA_CENTER, VA_TOP, UI_Upper(wk[i]));
 			for (j = 0; j < 4; j++) {
@@ -316,19 +372,15 @@ void ProfStats_Dropdowns(float x0, float y0)
 	sl[0] = "OVERALL";
 	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = qwl_modes[i].label;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	UI_Dropdown(Rect(x0, y0, WP(280), WP(42)), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
+	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP));   // the season, the mode beside it
+	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(10), y0, WP(280), OV_DROP), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
 	PopAlpha(old);
 }
 
 qbool ProfStats_Click(int id, int was_open)
 {
 	if (id == HIT_SMODE) { prof_drop = was_open == PDROP_STAT_MODE ? PDROP_NONE : PDROP_STAT_MODE; UI_Sound(QWL_SND_TICK); }
-	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) {
-		qwl_profile_t *P = (qwl_profile_t *)Q_calloc(1, sizeof(qwl_profile_t));
-		QWL_API_Profile(ProfileWho(), P);
-		Stat_Mode(id - HIT_SMODE - 1, P);
-		Q_free(P);
-	}
+	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) Stat_Mode(id - HIT_SMODE - 1);
 	else if (id == HIT_SMODE_LAST) { /* outside it: the page closed it */ }
 	else return false;
 	return true;

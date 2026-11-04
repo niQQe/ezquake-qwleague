@@ -67,12 +67,13 @@ static const struct { const char *kind, *icon; int tone; qbool asks; } nt_faces[
 	{ "socd_flagged",                  "icon-flame",    TONE_LOSS,    false },
 	{ "signup_needs_mapping",          "icon-profile",  TONE_NEUTRAL, false },
 	{ "friend_request",                "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
+	{ "client_problem",                "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
 };
 
 // The feed as the panel shows it: the API's, the examples among it.
 typedef struct {
 	qwl_ladder_state_t state;
-	char        error[96];
+	char        error[QWL_ERROR_LEN];
 	int         count;
 	qwl_notif_t items[NT_ROWS];
 	float       h[NT_ROWS];                // each row's height in the panel (its detail wraps)
@@ -256,6 +257,19 @@ void Notify_FriendRequest(const char *username)
 	strlcpy(n.kind, "friend_request", sizeof(n.kind));
 	strlcpy(n.title, "Friend request", sizeof(n.title));
 	snprintf(n.body, sizeof(n.body), "%s wants to be your friend.", username);
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
+}
+
+// Something the client tried failed out of sight (a search the server turned
+// down while you're elsewhere): a toast saying what and why.
+void Notify_Problem(const char *title, const char *why)
+{
+	qwl_notif_t n;
+	memset(&n, 0, sizeof(n));   // id 0: the client's own, as a friend request's
+	strlcpy(n.kind, "client_problem", sizeof(n.kind));
+	strlcpy(n.title, title, sizeof(n.title));
+	strlcpy(n.body, why, sizeof(n.body));
 	n.created_at = (double)time(NULL);
 	Nt_Toast(&n);
 }
@@ -444,11 +458,14 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 {
 	qwl_text_t h = THead(WP(18), COL_FG_2), b = TBody(WP(12.5f), COL_FG_DIM);
-	qbool failed = F->state == QWL_LADDER_FAILED, loading = F->state != QWL_LADDER_READY && !failed;
+	if (F->state != QWL_LADDER_READY) {
+		Draw_Fetch(r, F->state, "NOTIFICATIONS", F->error);
+		return;
+	}
 	UI_PicTint(RCentered(Rect(r.x, r.y + WP(30), r.w, WP(56)), WP(34), WP(34)), "icon-bell", COL_FG_FAINT, 1.0f);
-	UI_TextBox(Rect(r.x, r.y + WP(104), r.w, 0), h, HA_CENTER, VA_TOP, failed ? "COULDN'T LOAD THEM" : loading ? "LOADING..." : "ALL CAUGHT UP");
+	UI_TextBox(Rect(r.x, r.y + WP(104), r.w, 0), h, HA_CENTER, VA_TOP, "ALL CAUGHT UP");
 	UI_TextBox(Rect(r.x + WP(50), r.y + WP(104) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
-	           failed ? F->error : "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
+	           "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
 }
 
 // The panel (Draw_SidePanel): how many are new in its head; its rows follow

@@ -7,10 +7,12 @@ live now, the tournaments, the matches to come. Nothing over the art's middle.
 */
 
 #include "qwl_menu.h"
+#include "qwl_match.h"
 
 #define HM_LIVE      3        // games live now, at most...
 #define HM_MATCHES   7        // ...the matches to come, at most
 #define HM_TOURS     4        // ...the tournaments (up_tourneys)
+#define HM_NOTE_H    64       // a section's feed not in: its loader or why it failed, this tall
 
 enum {
 	HIT_LIVE_ALL = QWL_HITS_HOME, HIT_LIVE0, HIT_LIVE_LAST = HIT_LIVE0 + HM_LIVE - 1,
@@ -123,6 +125,7 @@ static void Draw_HomeCopy(float x, float y)
 }
 
 static qwl_scroll_t hm_scroll;   // the panel on the right, scrolled
+TRANSIENT static qwl_art_clock_t hm_art_clock = ART_CLOCK_INIT;   // the tile whose mode art is playing (the pointer on it), since when
 
 // ---------------------------------------------------------------------------
 // What's on (the panel on the right): tournaments, then scheduled matches.
@@ -131,17 +134,17 @@ static qwl_scroll_t hm_scroll;   // the panel on the right, scrolled
 // Times are offsets from "now" so the column always looks current.
 
 typedef struct {
-	const char *name, *format, *art;
-	float aspect;             // its art's width over its height
+	const char *name, *format, *art;   // art: a picture, or a mode's id (PLAY's living art: its tile's)
+	float aspect;             // its art's width over its height (a mode's: 0)
 	int start_min;            // minutes from now (negative = running)
 	int teams, slots;
 } qwl_up_tourney_t;
 
 static const qwl_up_tourney_t up_tourneys[] = {
 	{ "QWL CUP #3",          "4ON4  -  DOUBLE ELIM", "land-feature-tournament", 1080 / 450.0f, 6 * 24 * 60 + 300, 12, 16 },
-	{ "DUEL MASTERS WEEKLY", "1ON1  -  SINGLE ELIM", "tile-1on1",               432 / 222.0f,  -35,              32, 32 },
-	{ "2ON2 SPRING CUP",     "2ON2  -  SWISS",       "tile-2on2",               432 / 222.0f,  5 * 60 + 20,      21, 32 },
-	{ "AIM CHALLENGE #4",    "AIM  -  ROUND ROBIN",  "tile-aim",                432 / 222.0f,  2 * 24 * 60 + 90,  9, 16 },
+	{ "DUEL MASTERS WEEKLY", "1ON1  -  SINGLE ELIM", "1on1",                    0,             -35,              32, 32 },
+	{ "2ON2 SPRING CUP",     "2ON2  -  SWISS",       "2on2",                    0,             5 * 60 + 20,      21, 32 },
+	{ "AIM CHALLENGE #4",    "AIM  -  ROUND ROBIN",  "aim",                     0,             2 * 24 * 60 + 90,  9, 16 },
 };
 
 
@@ -153,18 +156,30 @@ static const char *Hm_When(double when)
 	return when - (double)time(NULL) < 6 * 3600 ? Up_Until(when) : FmtDate(when, "%a %d  %H:%M");
 }
 
+// A mode's living art on a tile (PLAY's: its tile's right part), cut to the
+// tile: under the pointer it plays, else still and grey.
+static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
+{
+	int mi = Match_ModeIndex(mode);
+	qbool play = UI_Hover() == id;
+	float t = Match_ModeArtTime(&hm_art_clock, id, play);
+	Match_DrawModeArt(mi >= 0 ? Match_BaseOf(mi) : 0, r, Rect(r.x + r.w * 0.42f, r.y, r.w * 0.58f, r.h), t, !play || t <= 0);
+}
+
 // A tile (after Overwatch's): its art filling it (cropped, never
 // stretched), dimmed till the pointer's on it, then lifting and drawing in a
-// touch; a dark fade up from its foot; a tag top left (LIVE, pulsing); over
-// the fade, its title, a line under it, and a figure at its right.
+// touch (a mode's living art: playing); a dark fade up from its foot; a tag
+// top left (LIVE, pulsing); over the fade, its title, a line under it, and a
+// figure at its right. aspect 0: art is a mode's id.
 static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *tag, qbool live, const char *title, const char *sub, const char *right, int id)
 {
-	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = max(r.w, r.h * aspect) * z, ah = aw / aspect;
+	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = aspect > 0 ? max(r.w, r.h * aspect) * z : 0, ah = aspect > 0 ? aw / aspect : 0;
 	qwl_text_t tt = THead(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
 	UI_GrowBegin(id, r);
 	UI_Region(id, r);
 	UI_Card(r, QWL_RGB(HM_HEX_ROW, 255));
-	UI_PicRoundedTintAt(r, Rect(r.x + (r.w - aw) / 2, r.y + (r.h - ah) / 2, aw, ah), art, HexMix(HM_DIM, HEX_WHITE, k), QWL_RADIUS_SOFT, 1.0f);
+	if (aspect > 0) UI_PicRoundedTintAt(r, Rect(r.x + (r.w - aw) / 2, r.y + (r.h - ah) / 2, aw, ah), art, HexMix(HM_DIM, HEX_WHITE, k), QWL_RADIUS_SOFT, 1.0f);
+	else Draw_TileModeArt(r, art, id);
 	UI_PicTint(Rect(r.x, r.y + r.h * 0.3f, r.w, r.h * 0.7f), "ramp", COL_BLACK, 0.92f);   // the fade under the words
 	if (live) UI_LiveBadge(r.x + 12, r.y + 12, 16);
 	else if (tag) {
@@ -254,6 +269,7 @@ static void Draw_HomePanel(float dt)
 	qwl_rect_t panel = Rect(CW - pw + 40 * (1 - e), BAR_H, pw, PAGE_BOTTOM - BAR_H), view = RInset(panel, HM_PAD), in, sec;
 	int i, nt = min((int)(sizeof(up_tourneys) / sizeof(up_tourneys[0])), HM_TOURS), nm = Up_Ahead(games, HM_MATCHES);
 	const qwl_lives_t *L = Live_Games();   // (ACTIVE GAMES': the examples on top with qwl_mock_live)
+	const qwl_upcoming_t *U = Up_Feed();
 	int n = min(L->count, HM_LIVE);
 	UI_ScrollStep(&hm_scroll, dt);
 	in = Rect(view.x, view.y - hm_scroll.pos, view.w, 100000);
@@ -268,7 +284,8 @@ static void Draw_HomePanel(float dt)
 		float se = Hm_In(0.2f), so = PushAlpha(se);
 		sec = RCutTop(&in, HM_HEAD_H, 0);
 		Draw_PanelHead(Rect(sec.x + 20 * (1 - se), sec.y, sec.w, sec.h), "LIVE NOW", n ? L->count : 0, "ALL GAMES", HIT_LIVE_ALL);
-		if (!n) UI_TextBox(RCutTop(&in, 40, HM_SEC_GAP), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, L->state == QWL_LADDER_LOADING ? "Looking for games..." : "No games on right now.");
+		if (!n && L->state != QWL_LADDER_READY) Draw_Fetch(RCutTop(&in, HM_NOTE_H, HM_SEC_GAP), L->state, "GAMES", L->error);
+		else if (!n) UI_TextBox(RCutTop(&in, 40, HM_SEC_GAP), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, "No games on right now.");
 		for (i = 0; i < n; i++) Draw_LiveTile(RCutTop(&in, HM_LIVE_H, i == n - 1 ? HM_SEC_GAP : 10), &L->items[i], HIT_LIVE0 + i);
 		PopAlpha(so);
 	}
@@ -283,7 +300,8 @@ static void Draw_HomePanel(float dt)
 		float se = Hm_In(0.4f), so = PushAlpha(se);
 		sec = RCutTop(&in, HM_HEAD_H, 0);
 		Draw_PanelHead(Rect(sec.x + 20 * (1 - se), sec.y, sec.w, sec.h), "UPCOMING", nm, "SCHEDULE", HIT_UPC_ALL);
-		if (!nm) UI_TextBox(RCutTop(&in, 40, 0), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, "Nothing booked yet.");
+		if (!nm && U->state != QWL_LADDER_READY) Draw_Fetch(RCutTop(&in, HM_NOTE_H, 0), U->state, "MATCHES", U->error);
+		else if (!nm) UI_TextBox(RCutTop(&in, 40, 0), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, "Nothing booked yet.");
 		for (i = 0; i < nm; i++) Draw_MatchRow(RCutTop(&in, HM_ROW_H, 6), &games[i], HIT_UPC0 + i);
 		PopAlpha(so);
 	}

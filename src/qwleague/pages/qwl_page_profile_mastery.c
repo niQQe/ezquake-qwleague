@@ -4,6 +4,12 @@ QWLeague screen — PROFILE: MASTERY (qwl_page_profile.h).
 
 #include "qwl_page_profile.h"
 
+#define MS_BAR_H      WP(7)    // a card's climb: the bar's height...
+#define MS_BAR_BODY   0.45f    // ...its fill's body this strong, brightening to its colour at the tip...
+#define MS_TIP_BREATH 1.9f     // ...the tip breathing this fast (radians a second; each card its own phase)...
+#define MS_TIP_GLOW_W WP(40)   // ...its light this wide...
+#define MS_TIP_CORE   WP(5)    // ...its white core this big
+
 static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 {
 	const char *names[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
@@ -53,22 +59,23 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 
 	// the climb
 	{
-		float bx = r.x + WP(16), bw = r.w - WP(32), by = r.y + WP(118), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f));
+		float bx = r.x + WP(16), bw = r.w - WP(32), by = r.y + WP(118), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f)), rad = MS_BAR_H / 2;
 		qwl_text_t tl = TLabel(WP(9.5f), id), pt = THead(WP(13), id);
 		tl.track = 0.15f;
 		UI_TextAt(bx, by - WP(17), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
 		UI_TextBox(Rect(bx, by - WP(18), bw, 0), pt, HA_RIGHT, VA_TOP, va("%d%%", (int)(pct * 100 + 0.5f)));
-		UI_NineSlice(Rect(bx, by, bw, WP(7)), WP(3.5f), "rr-bg", 1.0f);
+		UI_NineSlice(Rect(bx, by, bw, MS_BAR_H), rad, "rr-bg", 1.0f);
 		if (pct * grow > 0.005f) {
-			qwl_rect_t fill = Rect(bx, by, max(WP(7), bw * pct * grow), WP(7));
-			float sh = (float)fmod(curtime * 0.38 + idx * 0.12, 1.6);
-			UI_PicTint(Rect(fill.x - WP(6), fill.y - WP(8), fill.w + WP(12), WP(23)), "glow-line", id, 0.6f);
-			UI_NineSliceTint(fill, WP(3.5f), "rr-white", id, 1.0f);
-			// a sheen sweeping along the fill
-			if (sh < 1.0f) {
-				UI_ClipBegin(fill);
-				UI_Fill(Rect(fill.x - fill.w * 0.35f + sh * fill.w * 1.7f, fill.y, fill.w * 0.25f, fill.h), QWL_RGB(HEX_WHITE, 70));
-				UI_ClipEnd();
+			// the fill: its body deeper, brightening to its colour at the tip; the tip (not mastered)
+			// alive: a light in its colour round a white core, breathing slowly, each card in its own time
+			qwl_rect_t fill = Rect(bx, by, max(MS_BAR_H, bw * pct * grow), MS_BAR_H);
+			float tx = fill.x + fill.w - rad, cy = fill.y + fill.h / 2, b = 0.5f + 0.5f * (float)sin(UI_Now() * MS_TIP_BREATH + idx * 2.3);
+			UI_PicTint(Rect(fill.x - WP(6), fill.y - WP(8), fill.w + WP(12), WP(23)), "glow-line", id, 0.3f);
+			UI_NineSliceTint(fill, rad, "rr-white", id, MS_BAR_BODY);
+			UI_PicRoundedTintAt(fill, fill, "ramp-x", id, rad, 1.0f);
+			if (!maxed) {
+				UI_PicTint(RCentered(Rect(tx, cy, 0, 0), MS_TIP_GLOW_W, MS_TIP_GLOW_W * 0.6f), "glow-white", id, 0.35f + 0.35f * b);
+				UI_NineSliceTint(RCentered(Rect(tx, cy, 0, 0), MS_TIP_CORE, MS_TIP_CORE), MS_TIP_CORE / 2, "rr-white", COL_WHITE, 0.55f + 0.45f * b);
 			}
 		}
 		UI_TextBox(Rect(bx, by + WP(14), bw, 0), TLabel(WP(9), COL_FG_2), HA_RIGHT, VA_TOP, maxed ? "MAXED" : va("%s TO GO", FmtThousands(next - cur)));
@@ -104,10 +111,8 @@ float ProfMastery_Draw(float x0, float y0, float w, const char *who)
 	int g, i, k, earned = 0, total = 0;
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
-		qwl_text_t t = TLabel(WP(11), A->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextAt(x0 + WP(4), y + WP(10), t, A->state == QWL_LADDER_FAILED ? "MASTERY UNAVAILABLE" : "LOADING MASTERY...");
-		return y + WP(60);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), A->state, "MASTERY", A->error);
+		return y + FETCH_PANEL_H;
 	}
 	for (i = 0; i < A->fam_count; i++) for (k = 0; k < A->fams[i].tier_count; k++) {
 		total++;

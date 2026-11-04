@@ -10,13 +10,11 @@ TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][40];        // single-oppone
 
 #define PM_ROW_H   WP(92)    // the history's rows: as tall as the achievements' cards (the overview's are compact)
 #define PM_ROW_GAP WP(10)
-#define PM_DAY_H   WP(54)
 
-// A match as a row (the overview's last matches, the match history): every
-// map of its series in slices, the result down its edge, VICTORY / DEFEAT and
-// the score, the maps (and its mode, with_mode), who against (one player:
+// A match as a row of the history: every map of its series in slices,
+// VICTORY / DEFEAT and the score, its mode and maps, who against (one player:
 // pressable, their profile), the points it moved, when. Opens its report.
-void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mode)
+static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 {
 	int d = m->elo_after - m->elo_before;
 	qbool hot = UI_Hover() == HIT_PMATCH0 + slot;
@@ -36,7 +34,7 @@ void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mod
 		strlcat(maps, m->maps[i], sizeof(maps));
 	}
 	if (!maps[0]) strlcpy(maps, m->map, sizeof(maps));
-	if (with_mode) {   // its mode first
+	{   // its mode first
 		char t[80];
 		snprintf(t, sizeof(t), "%s  -  %s", ClipModeLabel(m->mode), maps);
 		strlcpy(maps, t, sizeof(maps));
@@ -52,7 +50,6 @@ void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot, qbool with_mod
 			              j ? sl : 0, j < n - 1 ? sl : 0, j ? 0 : QWL_RADIUS_SOFT, 1.0f);   // the first's left corners: the row's
 		}
 	}
-	UI_Fill(Rect(r.x + th, r.y, WP(3), r.h), res);
 	{   // VICTORY 2-0  MAPS; vs who
 		float w = UI_TextAt(x, ty, rt, m->won ? "VICTORY" : "DEFEAT");
 		w += WP(10) * k + UI_TextAt(x + w + WP(10) * k, ty, sc, va("%d - %d", m->score_us, m->score_them));
@@ -90,18 +87,11 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 		order[j] = i;
 		rows++;
 	}
-	{
-		qwl_text_t c = TLabel(WP(10), COL_FG_DIM);
-		float tw;
-		c.track = 0.25f;
-		Draw_OvTitle(x0, y0, w, "MATCH HISTORY");
-		tw = UI_TextWidth(THead(WP(24), 0), "MATCH HISTORY");
-		UI_TextBox(Rect(x0 + tw + WP(20), y0, 0, OV_TITLE), c, HA_LEFT, VA_MIDDLE, rows == 1 ? "1 MATCH" : va("%d MATCHES", rows));
-	}
+	Draw_OvTitle(x0, y0, w, "MATCH HISTORY");
 	if (!rows) {
 		UI_Box(Rect(x0, y, w, WP(100)), COL_ROW);
-		UI_TextBox(Rect(x0, y, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE,
-		           P->state != QWL_LADDER_READY ? "Loading..." : hist_mode ? "No matches in this mode yet." : "No matches yet.");
+		if (P->state != QWL_LADDER_READY) Draw_Fetch(Rect(x0, y, w, WP(100)), P->state, "MATCHES", P->error);
+		else UI_TextBox(Rect(x0, y, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE, hist_mode ? "No matches in this mode yet." : "No matches yet.");
 		return y + WP(100) - y0;
 	}
 	for (i = 0; i < rows; i++) {
@@ -110,29 +100,27 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
 			// a new day: its date, and how it went
 			int wn = 0, ls = 0;
-			qwl_text_t dh = THead(WP(20), COL_WHITE), rec = THead(WP(20), COL_WIN), none = THead(WP(20), COL_FG_FAINT);
+			qwl_text_t rec = THead(WP(20), COL_WIN), none = THead(WP(20), COL_FG_FAINT);
 			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
 			for (j = i; j < rows && !strcmp(day, FmtDate(P->matches[order[j]].when, "%Y%m%d")); j++) {
 				if (P->matches[order[j]].won) wn++; else ls++;
 			}
-			dh.track = 0.08f; rec.track = 0.04f;
+			rec.track = 0.04f;
 			old = PushAlpha(e);
 			if (i) y += WP(10);
-			if (y + PM_DAY_H > BAR_H && y < CH) {
-				float ty = y + (PM_DAY_H - UI_CapHeight(dh)) / 2;
-				float tw = UI_TextAt(x0 + WP(2), ty, dh, FmtDate(m->when, "%A, %B %d"));
+			if (y + DAY_H > BAR_H && y < CH) {
+				float ty = Draw_DayHeading(x0, y, m->when);
 				float lw = UI_TextWidth(rec, va("%dW", wn)) + WP(10) + UI_TextWidth(rec, va("%dL", ls));
 				none.track = 0.04f;
 				UI_TextAt(x0 + w - lw, ty, wn ? rec : none, va("%dW", wn));
 				rec.color = COL_LOSS;
 				UI_TextAt(x0 + w - UI_TextWidth(rec, va("%dL", ls)), ty, ls ? rec : none, va("%dL", ls));
-				UI_Pic(Rect(x0 + WP(2) + tw + WP(16), ty + UI_CapHeight(dh) / 2, w - tw - lw - WP(50), 1), "line-fade", 0.35f);
 			}
 			PopAlpha(old);
-			y += PM_DAY_H;
+			y += DAY_H;
 		}
 		old = PushAlpha(e);
-		if (y + PM_ROW_H > BAR_H && y < CH) Draw_MatchRow(Rect(x0, y + WP(10) * (1 - e), w, PM_ROW_H), m, i, true);
+		if (y + PM_ROW_H > BAR_H && y < CH) Draw_MatchRow(Rect(x0, y + WP(10) * (1 - e), w, PM_ROW_H), m, i);
 		PopAlpha(old);
 		y += PM_ROW_H + PM_ROW_GAP;
 	}

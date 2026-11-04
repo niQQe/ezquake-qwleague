@@ -192,6 +192,11 @@ qbool Match_ServersKnown(void)
 	return regions.state == QWL_LADDER_READY && regions.count > 0;
 }
 
+qbool Match_ServersFailed(void)
+{
+	return regions.state == QWL_LADDER_FAILED && !regions.count;
+}
+
 static const char *SV_ContinentOf(int i)
 {
 	return regions.items[i].continent[0] ? regions.items[i].continent : "eu";

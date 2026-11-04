@@ -43,6 +43,63 @@ static void Profile_Tab(int t)
 	UI_Sound(QWL_SND_TICK);
 }
 
+// ---- the season looked at, OVERVIEW's and STATISTICS' -----------------------
+//
+// The one on now unless another is picked: their standing in it, its matches
+// (the chart of their points), its career.
+
+int prof_season;                                                   // its id, 0 the one on now
+TRANSIENT static qwl_season_opts_t prof_sopt = SEASON_OPTS_INIT;   // the seasons to pick from
+
+void Prof_Season(void)
+{
+	static qwl_season_t S;   // a snapshot: QWLA_CacheGet copies only what's newer
+	QWL_API_Season(&S);
+	Season_Options(&prof_sopt, &S);
+	Season_Keep(&prof_sopt, &prof_season);
+}
+
+void Draw_ProfSeasonDrop(qwl_rect_t box)
+{
+	UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, Season_Index(&prof_sopt, prof_season), prof_drop == PDROP_SEASON);
+}
+
+const qwl_pmode_t *Prof_SeasonModes(const qwl_profile_t *P, const char *who)
+{
+	static qwl_pseason_t S;   // a past one's (the profile has the one on now's)
+	if (!prof_season) return P->modes;
+	QWL_API_ProfileSeason(who, prof_season, &S);
+	return S.modes;
+}
+
+qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
+{
+	static qwl_pmatches_t M;
+	int id = prof_season ? prof_season : prof_sopt.live;
+	qwl_seasonm_t out;
+	if (!id) {   // no season known: the profile's latest, any season
+		out.items = P->matches; out.n = P->match_count; out.state = P->state; out.error = P->error;
+		return out;
+	}
+	QWL_API_ProfileSeasonMatches(who, id, &M);
+	out.items = M.items; out.n = M.count; out.state = M.state; out.error = M.error;
+	return out;
+}
+
+// The season's dropdown: its box toggles it; an option picks it (the tab's content in anew).
+static qbool Season_Click(int id, int was_open)
+{
+	if (id == HIT_PSEASON) { prof_drop = was_open == PDROP_SEASON ? PDROP_NONE : PDROP_SEASON; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_PSEASON && id <= HIT_PSEASON_LAST) {
+		int k = id - HIT_PSEASON - 1;
+		if (k >= prof_sopt.n) return true;   // past its options: outside it (the page closed it)
+		if (prof_season != prof_sopt.ids[k]) { prof_season = prof_sopt.ids[k]; prof_tab_t0 = UI_Now(); }
+		UI_Sound(QWL_SND_TICK);
+	}
+	else return false;
+	return true;
+}
+
 // Entrance of the i-th element of the current tab's content.
 float TabIn(int i, float step, float dur)
 {
@@ -275,6 +332,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		float bw = WP(22), bh = WP(31), ny = by + (banh - UI_CapHeight(nm) - (any ? WP(18) + bh : 0)) / 2, nw, cx = x;
 		int k;
 		nm.track = 0.01f; cm.track = 0.3f;
+		nm.upper = false;   // the name as they wrote it
 		nw = UI_TextAt(x, ny, nm, P->username);
 		nw += WP(14) + Draw_Flag(x + nw + WP(14), ny + UI_CapHeight(nm) / 2, P->country);
 		for (k = 0; k < 2; k++) {
@@ -293,6 +351,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	x += WP(40);
 
 	ranked_x = x;   // the modes they're ranked in go here, once the record's place on the right is known
+	if (P->state != QWL_LADDER_READY) return;   // their record and ranks not in (or failed): none made up
 
 	// their whole record, all modes (said so over it), right-aligned; their Twitch at the end
 	{
@@ -343,9 +402,11 @@ static void Draw_Profile(float dt)
 	const char *who = ProfileWho();
 	qbool own = !prof_user[0];
 	float m = PageMargin(), x0 = m, w = CW - 2 * m, y0, cy, e, old, bottom;
-	qwl_rect_t mode_box = Rect(0, 0, 0, 0), metric_box = Rect(0, 0, 0, 0);
+	qwl_ov_drops_t drops;
 
+	memset(&drops, 0, sizeof(drops));
 	QWL_API_Profile(who, P);
+	Prof_Season();
 	if (!P->username[0]) strlcpy(P->username, who, sizeof(P->username));
 	if (own && P->state != QWL_LADDER_READY) {
 		strlcpy(P->avatar, me.avatar_id, sizeof(P->avatar));
@@ -386,8 +447,12 @@ static void Draw_Profile(float dt)
 
 	cy = y0 + PH_CARD * 4 / 3 + WP(40);
 	switch (prof_tab) {
-	case PROF_OVERVIEW:
-		bottom = ProfOverview_Draw(x0, cy, w, P, who, &mode_box, &metric_box, dt);
+	case PROF_OVERVIEW:   // all of it the profile's: not in, nothing to show but why
+		if (P->state != QWL_LADDER_READY) {
+			Draw_Fetch(Rect(x0, cy, w, FETCH_PANEL_H), P->state, "THE PROFILE", P->error);
+			bottom = cy + FETCH_PANEL_H;
+		}
+		else bottom = ProfOverview_Draw(x0, cy, w, P, who, &drops, dt);
 		break;
 	case PROF_MATCHES:
 		bottom = cy + ProfMatches_Draw(x0, cy, w, P);
@@ -413,16 +478,13 @@ static void Draw_Profile(float dt)
 	prof_scroll.max = max(0.0f, bottom + prof_scroll.pos + WP(30) - PAGE_BOTTOM);
 	// content fades out into the footer rather than being cut by it
 	Draw_ScrollShade(&prof_scroll, 0, CW);
-	if (P->state == QWL_LADDER_FAILED) {
-		qwl_text_t t = TLabel(8, COL_LOSS);
-		t.track = 0.3f;
-		UI_TextBox(Rect(0, BAR_H + 10, x0 + w, 0), t, HA_RIGHT, VA_TOP, va("PROFILE UNAVAILABLE  -  %s", P->error));
-	}
+	if (P->state == QWL_LADDER_FAILED && prof_tab != PROF_OVERVIEW && prof_tab != PROF_MATCHES)   // (those two say it in full)
+		Draw_Fetch(Rect(x0 + w / 2, BAR_H + WP(4), w / 2, WP(30)), P->state, "THE PROFILE", P->error);
 	if (own && prof_tab == PROF_CUSTOM) Draw_CustomizationBar();
 	// the tabs' dropdowns last: open, they lie over the rest
 	if (prof_tab == PROF_MATCHES) ProfMatches_Dropdowns(x0, cy, w);
 	if (prof_tab == PROF_STATS) ProfStats_Dropdowns(x0, cy);
-	if (prof_tab == PROF_OVERVIEW) ProfOverview_Dropdowns(mode_box, metric_box);
+	if (prof_tab == PROF_OVERVIEW) ProfOverview_Dropdowns(&drops);
 }
 
 // ---------------------------------------------------------------------------
@@ -447,7 +509,7 @@ static qbool Profile_Click(int id)
 		if (p.twitch[0]) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", p.twitch)); UI_Sound(QWL_SND_TICK); }
 		return true;
 	}
-	return ProfOverview_Click(id, was) || ProfMatches_Click(id, was) || ProfStats_Click(id, was) || ProfAch_Click(id, was);
+	return Season_Click(id, was) || ProfOverview_Click(id, was) || ProfMatches_Click(id, was) || ProfStats_Click(id, was) || ProfAch_Click(id, was);
 }
 
 static qbool Profile_Key(int key, wchar unichar)
@@ -483,6 +545,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_tab);
 	PERSIST(p, prof_hist);
 	PERSIST(p, prof_hist_n);
+	PERSIST(p, prof_season);
 	ProfOverview_Persist(p);
 	ProfMatches_Persist(p);
 	ProfStats_Persist(p);

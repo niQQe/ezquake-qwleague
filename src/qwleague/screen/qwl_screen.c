@@ -342,6 +342,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints();
 		Draw_QueueBox();
+		Draw_OfflineStrip(dt);
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
 		Ready_Draw();
 		Notify_Draw(dt);
@@ -380,6 +381,11 @@ static void Activate(int id)
 {
 	if (id == HIT_NONE || id == HIT_MODAL) return;
 	UI_Flash(id);   // a nav cell it lands on flashes
+	if (id == HIT_RETRY) {   // TRY AGAIN, wherever it's drawn (a page, a panel, the sign-in, the offline strip)
+		QWL_API_RetryNow();
+		UI_Sound(QWL_SND_TICK);
+		return;
+	}
 	if (!QWL_API_SignedIn()) {
 		Signin_Click(id);
 		return;

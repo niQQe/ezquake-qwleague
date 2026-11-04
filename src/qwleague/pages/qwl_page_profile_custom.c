@@ -12,7 +12,7 @@ he can wear beside him — click one and he wears it.
 
 #define CU_KINDS    4       // down the left: the catalog's three, then your character
 #define CU_CHARACTER 3
-#define CU_HELMETS  2       // the warrior's helmets (cu_helmets[])
+#define CU_HELMETS  3       // the warrior's helmets (cu_helmets[])
 
 enum {
 	HIT_CUKIND0 = QWL_HITS_CUSTOM, HIT_CUKIND_LAST = HIT_CUKIND0 + CU_KINDS - 1,   // the kinds, down the left
@@ -32,6 +32,7 @@ static const char *const cu_kind_names[CU_KINDS] = { "PORTRAITS", "COVERS", "FRA
 static const struct { const char *part, *preview, *label; } cu_helmets[CU_HELMETS] = {
 	{ "helmet-combat", "progs/characters/warrior_part-helmet-combat.md3", "COMBAT" },
 	{ "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
+	{ "helmet-hairpiece", "progs/characters/warrior_part-helmet-hairpiece.md3", "HAIRPIECE" },
 };
 static int cu_helmet;                              // the one he wears
 TRANSIENT static qwl_gaze_t cu_look;               // his eyes on the pointer, here
@@ -233,7 +234,7 @@ float Draw_Customization(float x0, float y0, float w, float dt)
 			PopAlpha(old);
 		}
 		e = TabIn(1 + cu_kind, 0.04f, 0.5f); old = PushAlpha(e);
-		Draw_PickedRow(&cu_glide, x0, lw, y0 + WP(52) + cu_kind * WP(60), WP(52), HIT_CUKIND0 + cu_kind, dt);
+		Draw_PickedRow(&cu_glide, x0, lw, y0 + WP(52), cu_kind * WP(60), WP(52), HIT_CUKIND0 + cu_kind, dt);
 		PopAlpha(old);
 		for (i = 0; i < CU_KINDS; i++) {
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
@@ -266,7 +267,7 @@ void Draw_CustomizationBar(void)
 	UI_Fill(bar, COL_SCRIM);
 	b = Rect(CW / 2 - WP(170), bar.y + WP(16), WP(160), WP(44));
 	{
-		qwl_text_t k = TLabel(WP(9), RarityColor(it->rarity, 255)), nm = THead(WP(18), COL_WHITE);
+		qwl_text_t k = TLabel(WP(9), st == QWL_ACT_FAILED ? COL_LOSS : RarityColor(it->rarity, 255)), nm = THead(WP(18), COL_WHITE);
 		k.track = 0.3f;
 		UI_TextBox(Rect(0, bar.y + WP(18), b.x - WP(28), 0), nm, HA_RIGHT, VA_TOP, it->name);
 		UI_TextBox(Rect(0, bar.y + WP(18) + UI_CapHeight(nm) + WP(10), b.x - WP(28), 0), k, HA_RIGHT, VA_TOP,

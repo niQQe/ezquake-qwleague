@@ -399,18 +399,6 @@ static int Rc_Mock(qwl_feed_item_t *out, int cap)
 // ---------------------------------------------------------------------------
 // the page
 
-// "TODAY", "YESTERDAY", else the weekday.
-static const char *Rc_DayLabel(double when)
-{
-	time_t now = time(NULL), yday_t = now - 86400;
-	char today[16], yday[16];
-	strftime(today, sizeof(today), "%Y%m%d", localtime(&now));
-	strftime(yday, sizeof(yday), "%Y%m%d", localtime(&yday_t));
-	if (!strcmp(FmtDate(when, "%Y%m%d"), today)) return "TODAY";
-	if (!strcmp(FmtDate(when, "%Y%m%d"), yday)) return "YESTERDAY";
-	return FmtDate(when, "%A");
-}
-
 // The regions' dropdown at box, drawn last (its list over the page).
 static void Rc_RegionDrop(qwl_rect_t box)
 {
@@ -426,7 +414,7 @@ static void Draw_Recent(float dt)
 {
 	static qwl_feed_t snap;
 	qwl_feed_t *F = &snap;
-	float x0 = WP(70), w = CW - 2 * x0, y0, y, e, old;   // (the whole width)
+	float x0 = SUBNAV_X, w = CW - 2 * x0, y0, y, e, old;   // (the whole width, lined up on the sub-bar)
 	qwl_rect_t drop;
 	int i;
 	char day[16] = "";
@@ -450,22 +438,26 @@ static void Draw_Recent(float dt)
 	y0 = SUBNAV_BOTTOM + WP(22) - rc_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says RECENT)
 	rc_name_n = 0;
 
-	// what's shown, and the regions' dropdown on its right
+	// what's shown (the mode big, how many matches beside it: the count in the
+	// accent, MATCHES small on its foot), and the regions' dropdown on its right
 	drop = Rect(x0 + w - RC_DROP_W, y0, RC_DROP_W, WP(34));
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qwl_text_t k = TLabel(WP(9), COL_FG_DIM);
-		k.track = 0.3f;
-		UI_TextBox(Rect(x0, y0, w - RC_DROP_W - WP(24), WP(34)), k, HA_LEFT, VA_MIDDLE, F->state != QWL_LADDER_READY ? "LOADING..."
-		           : va("%s  -  %d MATCHES  -  NEWEST FIRST", Rc_FilterName(rc_mode), F->total));
+		qwl_text_t md = THead(WP(24), COL_WHITE), nb = THead(WP(24), COL_ACCENT), k = TLabel(WP(10), COL_FG_DIM);
+		float ty = y0 + (WP(34) - UI_CapHeight(md)) / 2, foot = ty + UI_CapHeight(md) - UI_CapHeight(k), tx;
+		md.track = nb.track = 0.06f; k.track = 0.3f;
+		if (F->state != QWL_LADDER_READY) UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode));
+		else {
+			tx = x0 + UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode)) + WP(20);
+			tx += UI_TextAt(tx, ty, nb, va("%d", F->total)) + WP(8);
+			UI_TextAt(tx, foot, k, F->total == 1 ? "MATCH" : "MATCHES");
+		}
 	}
 	PopAlpha(old);
 	y = y0 + WP(66);
 
 	if (F->state != QWL_LADDER_READY && !F->count) {
-		qwl_text_t t = TLabel(WP(11), F->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextBox(Rect(x0, y + WP(60), w, 0), t, HA_CENTER, VA_TOP, F->state == QWL_LADDER_FAILED ? va("RECENT GAMES UNAVAILABLE  -  %s", F->error) : "LOADING MATCHES...");
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), F->state, "MATCHES", F->error);
 		rc_scroll.max = 0;
 		Rc_RegionDrop(drop);
 		return;
@@ -484,25 +476,21 @@ static void Draw_Recent(float dt)
 		const qwl_feed_item_t *m = &F->items[i];
 		float ce = RcIn(i);
 		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
-			// a new day: its name big, the date, a rule, how many games
+			// a new day, as the profile's history has it: its weekday and date, how many games at its right
 			int n = 0, j;
-			qwl_text_t dl = THead(WP(26), COL_WHITE), dd = TLabel(WP(9.5f), COL_FG_DIM);
-			const char *label = Rc_DayLabel(m->when), *cnt;
-			float tx, cw2;
+			qwl_text_t dc = THead(WP(20), COL_FG_2);
+			float ty;
+			const char *cnt;
 			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
 			for (j = i; j < F->count && !strcmp(day, FmtDate(F->items[j].when, "%Y%m%d")); j++) n++;
-			if (i) y += WP(18);
-			dl.track = 0.06f; dd.track = 0.25f;
-			if (strcmp(label, "TODAY")) dl.color = COL_FG;
+			if (i) y += WP(10);
+			dc.track = 0.04f;
 			old = PushAlpha(ce);
-			tx = x0 + UI_TextAt(x0, y, dl, label) + WP(16);
-			tx += UI_TextAt(tx, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, FmtDate(m->when, "%B %d")) + WP(20);
+			ty = Draw_DayHeading(x0, y, m->when);
 			cnt = va("%d %s", n, n == 1 ? "GAME" : "GAMES");
-			cw2 = UI_TextWidth(dd, cnt);
-			UI_Pic(Rect(tx, y + UI_CapHeight(dl) / 2, x0 + w - cw2 - WP(20) - tx, 1), "line-fade", 0.45f);
-			UI_TextAt(x0 + w - cw2, y + UI_CapHeight(dl) - UI_CapHeight(dd), dd, cnt);
+			UI_TextAt(x0 + w - UI_TextWidth(dc, cnt), ty, dc, cnt);
 			PopAlpha(old);
-			y += UI_CapHeight(dl) + WP(20);
+			y += DAY_H;
 		}
 		{
 			float rh = Rc_RowH(m);

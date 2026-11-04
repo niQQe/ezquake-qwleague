@@ -14,6 +14,20 @@ TRANSIENT static double ach_t0 = -10;     // the feats' entrance: the tab's, or 
 // in their rarities), each a card: its emblem in a dark block, its name and
 // what it takes, earned or not along its foot, its rarity on the right.
 
+#define AC_COLS 3          // the feats this many across...
+#define AC_GAP_X WP(14)    // ...this far apart, side by side...
+#define AC_GAP_Y WP(12)    // ...and row to row
+#define AC_WASH_A     0.09f   // an earned feat: its rarity's colour washing across the card from behind its emblem this strongly...
+#define AC_WASH_LEN   0.7f    // ...fading out over this much of its width
+#define AC_ART_PX     128.0f  // a feat's art: its pixels (the web's), never drawn bigger on screen...
+#define AC_ART_FILL   0.78f   // ...else this much of the card's left square...
+#define AC_ART_GLOW   0.3f    // ...earned: its rarity's light behind it this strong
+#define AC_DESC_LINE  WP(17)  // what it takes: its lines this far apart...
+#define AC_DESC_LINES 3       // ...this many at most...
+#define AC_DESC_GAP   WP(14)  // ...this far under the name
+#define AC_PILL_H     WP(22)  // EARNED: a green pill, this tall, in the card's top right corner...
+#define AC_PILL_TOP   WP(12)  // ...this far under its top
+
 static const char *const ach_cats[6] = { "ALL", "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
 static const char *const ach_filters[3] = { "ALL", "EARNED", "LOCKED" };
 
@@ -29,25 +43,43 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	float e = AchIn(idx), old = PushAlpha(e);
 	qwl_rect_t em;
 	r = ROffset(r, 0, WP(8) * (1 - e));
-	em = Rect(r.x, r.y, r.h, r.h);
 	UI_Box(r, COL_ROW);
-	UI_Card(em, COL_BAND);
-	UI_Fill(Rect(em.x + em.w - 2 * QWL_RADIUS_SOFT, em.y, 2 * QWL_RADIUS_SOFT, em.h), COL_BAND);   // square where it meets the text
-	if (UI_PicExists(va("ach/%s", id))) UI_Pic(RInset(em, r.h * 0.14f), va("ach/%s", id), earned ? 1.0f : 0.3f);
-	else UI_PicTint(RCentered(em, r.h * 0.3f, r.h * 0.3f), earned ? "icon-check" : "icon-lock", earned ? c : COL_FG_FAINT, 1.0f);
-	{
-		float x = em.x + em.w + WP(18), tw = r.x + r.w - x - WP(18);
-		qwl_text_t nt = THead(WP(15), earned ? COL_WHITE : COL_FG_2), rt = TLabel(WP(9), c), st = TLabel(WP(10), earned ? COL_WIN : COL_FG_FAINT);
-		rt.track = 0.25f; st.track = 0.2f;
-		UI_TextFit(x, r.y + WP(16), nt, tw - WP(110), name);
-		UI_TextBox(Rect(x, r.y + WP(17), tw, 0), rt, HA_RIGHT, VA_TOP, UI_Upper(ach_cats[1 + bound(0, rarity, 4)]));
-		if (desc && desc[0]) {
-			qwl_rect_t clip = Rect(x, r.y + WP(36), tw, r.h - WP(36) - WP(30));
-			UI_ClipBegin(clip);
-			UI_Paragraph(x, r.y + WP(40), TBody(WP(12), earned ? COL_FG_2 : COL_FG_DIM), tw, WP(17), desc);
+	// earned: its rarity's colour, quietly, washed across the card from behind its emblem, fading out
+	if (earned) UI_WashLeft(r, QWL_RADIUS_SOFT, c, AC_WASH_A, r.w * AC_WASH_LEN);
+	em = Rect(r.x, r.y, r.h, r.h);   // its emblem's place: the card's left square
+	if (UI_PicExists(va("ach/%s", id))) {
+		// its art on the card itself, never past its own pixels (AC_ART_PX: it'd blur), earned with
+		// its rarity's light behind it
+		float sz = min(em.h * AC_ART_FILL, AC_ART_PX / qwl_ui.s);
+		if (earned) UI_PicTint(RCentered(em, sz * 1.7f, sz * 1.7f), "glow-white", c, AC_ART_GLOW);
+		UI_Pic(RCentered(em, sz, sz), va("ach/%s", id), 1.0f);
+	}
+	else UI_PicTint(RCentered(em, r.h * 0.3f, r.h * 0.3f), earned ? "icon-check" : "icon-lock", earned ? c : COL_FG_DIM, 1.0f);   // none drawn: a check or a lock
+	{   // EARNED on a green pill in its top right corner (the card's mark), or a quiet LOCKED; its
+		// name and what it takes, together centred on the emblem
+		float x = em.x + em.w + WP(18), tw = r.x + r.w - x - WP(16), ic = AC_PILL_H * 0.5f, py, mw, ty, dh;
+		qwl_text_t nt = THead(WP(15), COL_WHITE), st = TLabel(WP(9.5f), earned ? COL_WHITE : COL_FG_DIM), dt = TBody(WP(12), COL_FG_2);
+		st.track = 0.2f;
+		dh = desc && desc[0] ? min(UI_ParagraphHeight(dt, tw, AC_DESC_LINE, desc), AC_DESC_LINES * AC_DESC_LINE) : 0;
+		ty = em.y + (em.h - (UI_CapHeight(nt) + (dh > 0 ? AC_DESC_GAP + dh - (AC_DESC_LINE - UI_CapHeight(dt)) : 0))) / 2;   // the name's cap line
+		py = r.y + AC_PILL_TOP;
+		mw = earned ? WP(10) + ic + WP(7) + UI_TextWidth(st, "EARNED") + WP(12) : ic + WP(7) + UI_TextWidth(st, "LOCKED");
+		if (earned) {
+			qwl_rect_t pill = Rect(x + tw - mw, py, mw, AC_PILL_H);
+			UI_NineSliceTint(pill, AC_PILL_H / 2, "rr-white", COL_WIN_DEEP, 1.0f);
+			UI_PicTint(Rect(pill.x + WP(10), pill.y + (pill.h - ic) / 2, ic, ic), "icon-check", COL_WHITE, 1.0f);
+			UI_TextBox(Rect(pill.x + WP(10) + ic + WP(7), pill.y, mw, pill.h), st, HA_LEFT, VA_MIDDLE, "EARNED");
+		}
+		else {
+			UI_PicTint(Rect(x + tw - mw, py + (AC_PILL_H - ic) / 2, ic, ic), "icon-lock", COL_FG_DIM, 1.0f);
+			UI_TextBox(Rect(x + tw - mw + ic + WP(7), py, mw, AC_PILL_H), st, HA_LEFT, VA_MIDDLE, "LOCKED");
+		}
+		UI_TextFit(x, ty, nt, tw - mw - WP(12), name);
+		if (dh > 0) {   // AC_DESC_LINES at most
+			UI_ClipBegin(Rect(x, ty + UI_CapHeight(nt), tw, AC_DESC_GAP + dh));
+			UI_Paragraph(x, ty + UI_CapHeight(nt) + AC_DESC_GAP, dt, tw, AC_DESC_LINE, desc);
 			UI_ClipEnd();
 		}
-		UI_TextAt(x, r.y + r.h - WP(24), st, earned ? "EARNED" : "LOCKED");
 	}
 	PopAlpha(old);
 }
@@ -60,10 +92,8 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 	int i, k = 0, idx = 0, got[6] = { 0 }, all[6] = { 0 };
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
-		qwl_text_t t = TLabel(WP(11), A->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextAt(x0 + WP(4), y + WP(10), t, A->state == QWL_LADDER_FAILED ? "ACHIEVEMENTS UNAVAILABLE" : "LOADING ACHIEVEMENTS...");
-		return y + WP(60);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), A->state, "ACHIEVEMENTS", A->error);
+		return y + FETCH_PANEL_H;
 	}
 	for (i = 0; i < A->count; i++) {
 		int rr = 1 + bound(0, A->items[i].rarity, 4);
@@ -80,7 +110,7 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 		UI_Box(row, UI_Hover() == HIT_ACAT0 + i ? COL_ROW_HOT : COL_ROW);
 		UI_GrowEnd();
 	}
-	Draw_PickedRow(&ach_glide, x0, lw, y0 + WP(52) + ach_cat * WP(60), WP(52), HIT_ACAT0 + ach_cat, dt);
+	Draw_PickedRow(&ach_glide, x0, lw, y0 + WP(52), ach_cat * WP(60), WP(52), HIT_ACAT0 + ach_cat, dt);
 	for (i = 0; i < 6; i++) {
 		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
 		qbool sel = i == ach_cat;
@@ -95,12 +125,12 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 	}
 	PopAlpha(old);
 
-	// the feats, two across: under ALL in their rarities, common up to
+	// the feats, AC_COLS across: under ALL in their rarities, common up to
 	// mythic, each under its title (what's earned of it on the right); in
 	// each, earned first, as the web lists them
 	y += WP(42) + WP(18);
 	{
-		float cw = (gw - WP(14)) / 2, ch = WP(118);
+		float cw = (gw - (AC_COLS - 1) * AC_GAP_X) / AC_COLS, ch = WP(118);
 		int g, g0 = ach_cat ? ach_cat - 1 : 0, g1 = ach_cat ? ach_cat - 1 : 4, shown = 0;
 		for (g = g0; g <= g1; g++) {
 			int pass;
@@ -112,16 +142,16 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 					if (A->items[i].earned != (pass == 0) || bound(0, A->items[i].rarity, 4) != g) continue;
 					if (!ach_cat && !k) {                  // the rarity's title, over its first
 						e = AchIn(idx); old = PushAlpha(e);
-						Draw_SectionTitle(gx, y, gw, SECTION_TITLE_H, ach_cats[1 + g], va("%d / %d", got[1 + g], all[1 + g]));
+						Draw_SectionTitleTint(gx, y, gw, SECTION_TITLE_H, ach_cats[1 + g], va("%d / %d", got[1 + g], all[1 + g]), RarityColor(g, 255));   // the tier's title in its colour
 						PopAlpha(old);
 						y += SECTION_TITLE_H + WP(6);
 					}
-					r = Rect(gx + (k % 2) * (cw + WP(14)), y + (k / 2) * (ch + WP(12)), cw, ch);
+					r = Rect(gx + (k % AC_COLS) * (cw + AC_GAP_X), y + (k / AC_COLS) * (ch + AC_GAP_Y), cw, ch);
 					Draw_FeatCard(r, A->items[i].id, A->items[i].name, A->items[i].desc, A->items[i].rarity, A->items[i].earned, idx++);
 					k++;
 				}
 			}
-			if (k) y += ((k + 1) / 2) * (ch + WP(12)) + (ach_cat ? 0 : WP(22));
+			if (k) y += ((k + AC_COLS - 1) / AC_COLS) * (ch + AC_GAP_Y) + (ach_cat ? 0 : WP(22));
 			shown += k;
 		}
 		if (!shown) {

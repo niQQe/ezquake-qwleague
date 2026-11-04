@@ -441,7 +441,9 @@ void UI_ModelSample(float k)
 
 // A model drawn live (qwl_model3d.h): standing with its foot at (fx, fy),
 // in a square h canvas units a side (times zoom: brought closer, the picture
-// stops at the screen's height and the camera narrows instead), turned yaw /
+// stops at the screen's height and the camera narrows instead; zoom under 1:
+// the same size, with room round it — the camera wider, the picture as much
+// bigger — for a model turned up or down, past what fits h), turned yaw /
 // pitch degrees; lit 0..1 is its light in colour `light` (0: a silhouette in
 // `light`); pose how an animated model stands (NULL: at rest; a character's
 // idle: UI_CharacterIdle). Drawn at MODEL_SAMPLE times the screen's pixels
@@ -459,6 +461,7 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 	model_sample = MODEL_SAMPLE;   // one call's, both (even one culled)
 	model_reflect = 0;
 	h = min(full, qwl_ui.ch);
+	if (zoom < 1) h = min(h / max(zoom, 0.2f), qwl_ui.ch);   // room round it: the picture bigger (the camera wider, below)
 	px = h * qwl_ui.s * sample;
 	if (px < 4) return true;
 	r = Rect(fx - h / 2, fy - h, h, h);
@@ -466,7 +469,7 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 	COLOR_TO_RGBA(light, rgba);
 	view.yaw = yaw;
 	view.pitch = pitch;
-	view.zoom = full / h;
+	view.zoom = full / h;   // (under 1: wider)
 	view.light[0] = rgba[0] / 255.0f; view.light[1] = rgba[1] / 255.0f; view.light[2] = rgba[2] / 255.0f;
 	view.lit = lit;
 	view.pose = pose;
@@ -596,6 +599,14 @@ void UI_Sprite(qwl_rect_t r, const char *name, int frame, int cols, int frames, 
 	                   SW(r.w) / cw, r.h * qwl_ui.s / ch, alpha);
 }
 
+// The same, tinted (white art in any colour).
+void UI_SpriteTint(qwl_rect_t r, const char *name, int frame, int cols, int frames, color_t tint, float alpha)
+{
+	pic_tint = tint; pic_tinted = true;
+	UI_Sprite(r, name, frame, cols, frames, alpha);
+	pic_tinted = false;
+}
+
 // Frame f of an animation, on whichever of its sheets holds it (anim_pages
 // spreads big ones over <name>, <name>-p1, ...).
 static void AnimFrame(qwl_rect_t r, const char *name, const qwl_anim_def_t *d, int f, float alpha)
@@ -690,7 +701,6 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 	AnimFrame(r, name, d, f + 1, alpha * k);
 	return true;
 }
-
 
 // Rounded panel from a 3x3 slice of a baked 96px rounded square (rr-*.png
 // solid, rim-*.png outline). radius is the displayed corner size.

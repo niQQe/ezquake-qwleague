@@ -42,6 +42,10 @@ qbool Login_Key(int key, wchar unichar)
 	if (a.state != QWL_AUTH_IDLE) {
 		return true;
 	}
+	if (QWL_API_Me().state == QWL_ME_FAILED && QWL_API_HasSession()) {   // reconnecting (no form up): ENTER tries now
+		if (key == K_ENTER || key == KP_ENTER) QWL_API_RetryNow();
+		return true;
+	}
 	switch (key) {
 		case K_TAB:
 		case K_UPARROW:
@@ -77,7 +81,7 @@ static void Draw_LoginCard(float x, float y)
 	qwl_me_t me = QWL_API_Me();
 	const char *err = login_hint[0] ? login_hint : a.error;
 
-	// a saved session that could not be checked: say so, let them sign in again
+	// a session that could not be checked and is gone: say why
 	if (!err[0] && me.state == QWL_ME_FAILED) {
 		err = me.error;
 	}
@@ -96,6 +100,18 @@ static void Draw_LoginCard(float x, float y)
 	}
 	if (a.state == QWL_AUTH_BUSY || me.state == QWL_ME_LOADING) {
 		Display(x, y + h / 2 - 12, 20, 0.1f, "SIGNING IN...", COL_FG_DIM, text_align_center, x + w);
+		Draw_Spinner(x + w / 2, y + h / 2 + 46, 14);
+		return;
+	}
+	// a saved session the server couldn't check (down, unreachable, a fault on
+	// its side): still signed in, checked again by itself; why, and TRY NOW
+	if (me.state == QWL_ME_FAILED && QWL_API_HasSession()) {
+		Display(x, y + 40, 11, 0.3f, QWL_API_Offline() ? "CAN'T REACH QWLEAGUE" : "COULDN'T CHECK YOUR SIGN-IN", COL_LOSS, text_align_center, x + w);
+		Draw_Spinner(x + w / 2, y + 96, 18);
+		Display(x, y + 130, 26, 0.04f, "RECONNECTING", COL_FG, text_align_center, x + w);
+		UI_ParagraphCentred(x + w / 2, y + 172, TBody(13, COL_FG_2), iw, 18, 2, me.error);
+		Text(x, y + 214, 12, "You're still signed in. This tries again by itself.", COL_FG_DIM, text_align_center, x + w);
+		UI_Button(HIT_RETRY, Rect(ix, y + h - 70, iw, 40), BTN_PRIMARY, "TRY NOW", 0.15f);
 		return;
 	}
 

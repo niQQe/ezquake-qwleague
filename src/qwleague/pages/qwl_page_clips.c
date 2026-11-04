@@ -10,7 +10,7 @@ enum {
 	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
 	HIT_CLPLAY, HIT_CLSORT, HIT_CLSORT_LAST = HIT_CLSORT + 4,      // the sort's dropdown (box, its three, outside)
 	HIT_CLFIND,
-	HIT_CLIPCANCEL,
+	HIT_CLIPCANCEL, HIT_CLIPRETRY,                                 // the hand-off modal: cancel (failed: close), try again
 	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * 8 - 1,   // a card's reaction bar: slot * 8 + a reaction, + 7 its add button
 	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,   // the picker's reactions
 	HIT_RXOUT                                                         // ...outside it: closes it
@@ -224,10 +224,8 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 	float y = y0;
 	QWL_API_Clips(who, "new", "", L);
 	if (L->state != QWL_LADDER_READY && !L->count) {
-		qwl_text_t t = TLabel(WP(11), L->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextAt(x0 + WP(4), y + WP(10), t, L->state == QWL_LADDER_FAILED ? va("CLIPS UNAVAILABLE  -  %s", L->error) : "LOADING CLIPS...");
-		y += WP(60);
+		Draw_Fetch(Rect(x0, y, w, WP(220)), L->state, "CLIPS", L->error);
+		y += WP(220);
 	}
 	else if (!L->count) {
 		qwl_rect_t r = Rect(x0, y, w, WP(170));
@@ -358,7 +356,7 @@ static void Draw_Clips(float dt)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	Draw_SectionTitle(x0, y0, w - CL_DROP_W - WP(24), SECTION_TITLE_H,
 	                  clips_mode ? va("%s CLIPS", UI_Upper(Clips_ModeLabel(clips_mode))) : "ALL CLIPS",
-	                  L->state != QWL_LADDER_READY ? "LOADING..." : va("%d  -  CUT FROM MATCH DEMOS", L->total));
+	                  L->state != QWL_LADDER_READY ? "" : va("%d  -  CUT FROM MATCH DEMOS", L->total));
 	PopAlpha(old);
 
 	y = y0 + SECTION_TITLE_H + WP(20);
@@ -366,11 +364,7 @@ static void Draw_Clips(float dt)
 		// nothing yet: three empty frames and how a clip gets made
 		qwl_text_t t = THead(WP(24), COL_FG);
 		e = ClipsIn(0); old = PushAlpha(e);
-		if (L->state == QWL_LADDER_LOADING || L->state == QWL_LADDER_EMPTY) {
-			qwl_text_t lt = TLabel(WP(11), COL_FG_DIM);
-			lt.track = 0.3f;
-			UI_TextBox(Rect(x0, y + WP(60), w, 0), lt, HA_CENTER, VA_TOP, "LOADING CLIPS...");
-		}
+		if (L->state != QWL_LADDER_READY) Draw_Fetch(Rect(x0, y, w, WP(280)), L->state, "CLIPS", L->error);
 		else {
 			for (i = 0; i < 3; i++) {
 				float fw = i == 1 ? WP(128) : WP(96), fh = i == 1 ? WP(72) : WP(56);
@@ -382,10 +376,10 @@ static void Draw_Clips(float dt)
 				PopAlpha(o2);
 			}
 			UI_TextBox(Rect(x0, y + WP(150), w, 0), t, HA_CENTER, VA_TOP,
-			           L->state == QWL_LADDER_FAILED ? "CLIPS UNAVAILABLE" : clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET");
+			           clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET");
 			UI_TextBox(Rect(x0, y + WP(186), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
-			           L->state == QWL_LADDER_FAILED ? L->error : "Clips are cut from match demos. Open any finished match on the website and hit Make a clip.");
-			if (L->state != QWL_LADDER_FAILED) UI_Button(HIT_CLFIND, Rect(x0 + w / 2 - WP(110), y + WP(226), WP(220), WP(42)), BTN_PRIMARY, "FIND A MATCH TO CLIP", 0);
+			           "Clips are cut from match demos. Open any finished match on the website and hit Make a clip.");
+			UI_Button(HIT_CLFIND, Rect(x0 + w / 2 - WP(110), y + WP(226), WP(220), WP(42)), BTN_PRIMARY, "FIND A MATCH TO CLIP", 0);
 		}
 		PopAlpha(old);
 		y += WP(300);
@@ -433,7 +427,7 @@ void Draw_ClipModal(void)
 	{
 		float x = card.x + WP(24), y = art.y + art.h + WP(22), bw = card.w - WP(48);
 		qwl_text_t kk = TLabel(WP(9), failed ? COL_LOSS : COL_ACCENT), t = THead(WP(18), COL_WHITE);
-		const char *what = failed ? "COULDN'T PLAY THIS CLIP"
+		const char *what = failed ? (ps.clip.id ? "COULDN'T PLAY THIS CLIP" : "COULDN'T PLAY THIS REPLAY")   // (a whole map, the match report's: no clip id)
 		                 : ps.state == QWL_CLIP_RESOLVING ? "FINDING THE DEMO"
 		                 : ps.state == QWL_CLIP_DOWNLOADING ? va(ps.assets ? "FETCHING GAME ASSETS  %d%%" : "DOWNLOADING DEMO  %d%%", (int)(ps.progress * 100))
 		                 : "STARTING REPLAY";
@@ -459,6 +453,7 @@ void Draw_ClipModal(void)
 			          va("POV %s  -  %s  -  %s", ps.clip.perspective, ps.clip.map, FmtClock(ps.clip.end_s - ps.clip.start_s)));
 		}
 		UI_Button(HIT_CLIPCANCEL, Rect(card.x + card.w - WP(24) - WP(120), card.y + card.h - WP(58), WP(120), WP(38)), BTN_MUTED, failed ? "CLOSE" : "CANCEL", 0);
+		if (failed) UI_Button(HIT_CLIPRETRY, Rect(card.x + card.w - WP(24) - WP(120) - WP(12) - WP(150), card.y + card.h - WP(58), WP(150), WP(38)), BTN_PRIMARY, "TRY AGAIN", 0.15f);
 	}
 	PopAlpha(a);
 }
@@ -500,6 +495,11 @@ qbool Clips_Click(int id)
 		else QWL_Clip_Cancel();
 		UI_Sound(QWL_SND_BACK);
 	}
+	else if (id == HIT_CLIPRETRY) {   // the same clip (or map) again, from the start
+		qwl_clip_t again = QWL_Clip_Status().clip;
+		QWL_Clip_Play(&again);
+		UI_Sound(QWL_SND_CONFIRM);
+	}
 	else return false;
 	return true;
 }
@@ -509,7 +509,8 @@ qbool Clips_ModalKey(int key)
 	qwl_clip_state_t cs = QWL_Clip_Status().state;
 	if (rx_open && key == K_ESCAPE) { rx_open = 0; return true; }   // the reaction picker first
 	if (cs != QWL_CLIP_RESOLVING && cs != QWL_CLIP_DOWNLOADING && cs != QWL_CLIP_STARTING && cs != QWL_CLIP_FAILED) return false;
-	if (key == K_ESCAPE || key == K_BACKSPACE || (cs == QWL_CLIP_FAILED && key == K_ENTER)) Clips_Click(HIT_CLIPCANCEL);
+	if (key == K_ESCAPE || key == K_BACKSPACE) Clips_Click(HIT_CLIPCANCEL);
+	else if (cs == QWL_CLIP_FAILED && key == K_ENTER) Clips_Click(HIT_CLIPRETRY);
 	return true;
 }
 

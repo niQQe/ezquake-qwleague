@@ -263,7 +263,7 @@ static void Draw_ClanDirectory(float dt)
 	{
 		qwl_text_t k = TLabel(9, COL_FG_DIM);
 		k.track = 0.3f;
-		UI_TextBox(Rect(x0, top, w, 28), k, HA_LEFT, VA_MIDDLE, L->state != QWL_LADDER_READY ? "LOADING..."
+		UI_TextBox(Rect(x0, top, w, 28), k, HA_LEFT, VA_MIDDLE, L->state != QWL_LADDER_READY ? UI_Upper(ClanModeId())
 		           : va("%s  -  %d CLANS  -  %d PLAYERS  -  %d ONLINE", UI_Upper(ClanModeId()), L->total_clans, L->total_members, L->total_online));
 	}
 	PopAlpha(old);
@@ -276,7 +276,8 @@ static void Draw_ClanDirectory(float dt)
 		ch = cw * CC_TALL;   // (tall: the art, then the words)
 		UI_ScrollStep(&clan_scroll, dt);
 		UI_ClipBegin(Rect(gx - 12, gy0 - 8, gw + 24, PAGE_BOTTOM - (gy0 - 8)));
-		if (L->state != QWL_LADDER_READY) {
+		if (L->state == QWL_LADDER_FAILED && !L->count) Draw_Fetch(Rect(gx, gy0, gw, FETCH_PANEL_H), L->state, "CLANS", L->error);
+		else if (L->state != QWL_LADDER_READY) {
 			for (i = 0; i < 6; i++) {
 				qwl_rect_t r = Rect(gx + (i % cols) * (cw + gap), gy0 + (i / cols) * (ch + gap), cw, ch);
 				UI_NineSlice(r, 12, "rr-surface-grad", 0.5f * (1 - i / 8.0f));
@@ -491,7 +492,8 @@ static void Draw_ClanPage(float dt)
 		float y = Draw_ClanHead(Rect(x0, gy, lw, 0), "MEMBERS", va("%d  -  %d ONLINE", roster, c->online_count), t, CL_MEMBERS_AT);
 		float bottom;
 		int online = 0;
-		if (D.state != QWL_LADDER_READY) {   // on its way: the rows' places
+		if (D.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x0, y, lw, WP(260)), D.state, "THE MEMBERS", D.error);
+		else if (D.state != QWL_LADDER_READY) {   // on its way: the rows' places
 			for (i = 0; i < min(6, c->member_count ? c->member_count : 4); i++) UI_Box(Rect(x0, y + i * (CL_ROW_H + CL_ROW_GAP), lw, CL_ROW_H), COL_ROW);
 		}
 		for (i = 0; i < n; i++) online += D.members[i].online;

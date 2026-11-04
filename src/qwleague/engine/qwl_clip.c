@@ -35,6 +35,8 @@ extern double demostarttime;
 
 #define CLIP_BUF      (256 * 1024)
 #define CLIP_TRACK_EVERY 0.5   // seconds between camera reasserts
+#define DL_STALL_BYTES 1L      // a download slower than this many bytes a second...
+#define DL_STALL_SECS  20L     // ...for this long has stalled: it fails, saying so
 
 #define ASSET_CDN  "https://a.quake.world/fte/id1/"
 #define MAP_CDN    "https://assets.quake.world/maps/"
@@ -125,7 +127,7 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 
 	snprintf(tmp, sizeof(tmp), "%s.part", path);
 	if (!(d.f = fopen(tmp, "wb"))) {
-		strlcpy(err, "could not write the demo to disk", errn);
+		strlcpy(err, "The demo couldn't be saved to disk. Is the drive full?", errn);
 		return false;
 	}
 	d.gen = gen;
@@ -138,6 +140,8 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);   // a public file: no session sent
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, DL_STALL_BYTES);   // a transfer gone quiet: given up, not waited on forever
+	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, DL_STALL_SECS);
 	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client");
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -145,14 +149,17 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 	fclose(d.f);
 	if (res != CURLE_OK || status != 200) {
 		remove(tmp);
-		if (res == CURLE_ABORTED_BY_CALLBACK) strlcpy(err, "cancelled", errn);
-		else if (res != CURLE_OK) strlcpy(err, curl_easy_strerror(res), errn);
-		else snprintf(err, errn, "the demo host said HTTP %ld", status);
+		if (res == CURLE_ABORTED_BY_CALLBACK) strlcpy(err, "Cancelled.", errn);
+		else if (res == CURLE_OPERATION_TIMEDOUT) strlcpy(err, "The download stalled. The demo host stopped sending.", errn);
+		else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) strlcpy(err, "Couldn't reach the demo host. Check your connection.", errn);
+		else if (res != CURLE_OK) snprintf(err, errn, "The download failed (%s).", curl_easy_strerror(res));
+		else if (status == 404) strlcpy(err, "The demo isn't on the demo host any more.", errn);
+		else QWL_API_FailText(status, "", err, errn);
 		return false;
 	}
 	remove(path);
 	if (rename(tmp, path)) {
-		strlcpy(err, "could not move the demo into place", errn);
+		strlcpy(err, "The demo couldn't be moved into place on disk.", errn);
 		return false;
 	}
 	return true;
@@ -177,8 +184,9 @@ static int Resolve_Job(void *p)
 	snprintf(path, sizeof(path), "/api/matches/%d", clip.match_id);
 	status = QWL_API_Get(path, buf, CLIP_BUF, err, sizeof(err));
 	if (status != 200 || !(root = json_loads(buf, 0, &jerr))) {
-		if (status > 0) snprintf(err, sizeof(err), "could not load the match (HTTP %ld)", status);
-		Fail(gen, err);
+		char why[160];
+		QWL_API_FailText(status, err, why, sizeof(why));
+		Fail(gen, why);
 		Q_free(buf);
 		return 0;
 	}
@@ -213,7 +221,7 @@ static int Resolve_Job(void *p)
 	}
 	Q_free(buf);
 	if (!url[0]) {
-		Fail(gen, "this match has no demo");
+		Fail(gen, "This match has no demo to play.");
 		return 0;
 	}
 
@@ -235,9 +243,7 @@ static int Resolve_Job(void *p)
 		if (gen == cancel_gen) { st.state = QWL_CLIP_DOWNLOADING; st.progress = 0; }
 		Unlock();
 		if (!Download(gen, url, file, err, sizeof(err))) {
-			char msg[200];
-			snprintf(msg, sizeof(msg), "could not download the demo: %s", err);
-			Fail(gen, msg);
+			Fail(gen, err);
 			return 0;
 		}
 	}
@@ -296,7 +302,7 @@ void QWL_Clip_Play(const qwl_clip_t *clip)
 	Unlock();
 	launched = jumped = viewed = false;
 	assets_checked = false;
-	if (!QWL_Jobs_Run(Resolve_Job, (void *)(intptr_t)worker_gen)) Fail(worker_gen, "could not start the download");
+	if (!QWL_Jobs_Run(Resolve_Job, (void *)(intptr_t)worker_gen)) Fail(worker_gen, "The download couldn't start. Try again in a moment.");
 }
 
 void QWL_Clip_Cancel(void)

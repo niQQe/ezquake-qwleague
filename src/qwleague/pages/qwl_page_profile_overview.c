@@ -3,6 +3,8 @@ QWLeague screen — PROFILE: OVERVIEW (qwl_page_profile.h).
 */
 
 #include "qwl_page_profile.h"
+#include "qwl_match.h"
+#include "qwl_facets.h"
 
 static int         prof_mode;      // the mode looked at: index into qwl_modes / qwl_profile_mode_ids
 static int         map_metric;     // the maps compared by: 0 win rate, 1 games
@@ -23,42 +25,226 @@ static void Profile_Mode(int m)
 //
 // After Overwatch's, in three columns, each under a title of its own (its
 // dropdown on the title's row). Matches played in every mode, a bar each
-// (press one to look at it); the mode looked at: its season in three figures
-// and its last three matches (the map, who against, the score, the points it
-// moved, when); and its maps compared, a filled bar each, by win rate or by
+// (press one to look at it), the season picked over them; the mode looked
+// at: its season in three figures, its points over the season (a chart); and
+// its maps compared (rows as the modes'), by win rate or by
 // games. A mode picked switches them; nothing replays.
 
 static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 
-#define OV_LAST  3        // the last matches shown: the page fits without a scroll
+#define OV_CHART_MIN WP(120)   // the mode's points over the season: the chart's height at least (else down to the modes' foot)...
+#define OV_CHART_PAD WP(16)    // ...its insides' margin...
+#define OV_CHART_AXIS WP(44)  // ...the points' names down its left, the plot right of them
+#define OV_PTS_MAX   (QWL_PROFILE_MATCHES + 1)   // ...its points at most: before the first match, then after each
+#define COL_OV_AREA  QWL_RGB(QWL_HEX_ACCENT, 70)   // under the points' line (fading down from it)
+#define OV_TIER_LINE_A 120     // a tier's threshold across the chart: its colour this strong (of 255)
+#define OV_POLY_ASPECT 1.4f   // a season tile's stage: its facets' picture, width over height (tools/qwl_assets.py's STAGE_POLY_ASPECT)...
+#define OV_POLY_A      0.16f  // ...tinted its colour this strongly
+#define OV_WAVE_A      0.4f   // the ranking tile's facets lighting in waves: added in its colour this strongly at most...
+#define OV_WAVE_EVERY  2.5f   // ...a wave setting off this often (seconds)...
+#define OV_WAVE_CROSS  4.0f   // ...taking this long across it...
+#define OV_FACET_UP    0.8f   // ...a facet it reaches easing up over this...
+#define OV_FACET_DOWN  1.6f   // ...and down over this...
+#define OV_FACET_ODDS  0.5f   // ...about this many of them (each wave its own pick)
+#define HEX_OV_UNRANKED 0x8c8c8c   // unranked in the mode: every tile's colour, a plain grey
+#define COL_OV_UNRANKED QWL_RGB(HEX_OV_UNRANKED, 255)
+#define OV_ART_W WP(84)   // a mode row's art: PLAY's tile in small (its living art), this wide...
+#define OV_ART_H WP(46)   // ...this tall
 
-// The overview; *mode_box / *metric_box: where its dropdowns go (drawn last,
-// over the rest). Returns its bottom.
+TRANSIENT static int    ov_pt_ids[OV_PTS_MAX];   // the match each of the chart's points ends (0: none, the start)
+TRANSIENT static qwl_art_clock_t ov_art_clock = ART_CLOCK_INIT;   // the row whose art is playing (under the pointer), since when
+
+// 0..1, the same for the same (a, b): which facets a wave lights, and how bright.
+static float Ov_Hash(unsigned a, unsigned b)
+{
+	unsigned h = a * 0x9e3779b1u ^ (b + 0x7f4a7c15u) * 0x85ebca77u;
+	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
+	return (h & 0xffffff) / 16777216.0f;
+}
+
+// The ranking tile's facets lighting in waves, drawn live (never a loop):
+// waves setting off from the top left every OV_WAVE_EVERY, crossing to the
+// bottom right; as one reaches a facet, the facet may light (each wave its
+// own pick and strength), easing up, then slowly down; as the pattern, fading
+// down the tile. Added in its colour over the still pattern (art), cut to clip.
+static void Draw_OvFacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c)
+{
+	double now = UI_Now();
+	int i, j, j0, back = (int)((OV_FACET_UP + OV_FACET_DOWN) / OV_WAVE_EVERY) + 1;
+	UI_ClipBegin(clip);
+	UI_BlendAdd();
+	for (i = 0; i < QWL_FACETS; i++) {
+		const qwl_facet_t *f = &qwl_facets[i];
+		double since = now - f->diag * OV_WAVE_CROSS;   // the waves reach it this much later than they set off
+		float v = 0;
+		j0 = (int)floor(since / OV_WAVE_EVERY);
+		for (j = j0 - back; j <= j0; j++) {
+			float s = (float)(since - j * OV_WAVE_EVERY), e;   // since wave j reached it
+			if (s < 0 || s >= OV_FACET_UP + OV_FACET_DOWN || Ov_Hash(i, j) >= OV_FACET_ODDS) continue;
+			e = s < OV_FACET_UP ? s / OV_FACET_UP : 1 - (s - OV_FACET_UP) / OV_FACET_DOWN;
+			v = max(v, e * e * (3 - 2 * e) * (0.45f + 0.55f * Ov_Hash(i + 7919, j)));
+		}
+		v *= f->fade;
+		if (v > 0.01f)
+			UI_SpriteTint(Rect(art.x + f->x * art.w, art.y + f->y * art.h, QWL_FACET_W * art.w, QWL_FACET_H * art.h),
+			              "stage-poly-facets", i, QWL_FACET_COLS, QWL_FACETS, c, OV_WAVE_A * v);
+	}
+	UI_BlendNormal();
+	UI_ClipEnd();
+}
+
+// Mode row i's art, PLAY's tile in small, in r: under the pointer (not the
+// mode looked at) it plays; the mode looked at, its end in colour; else still
+// and grey, as PLAY's tiles.
+static void Draw_OvModeArt(int i, qwl_rect_t r, qbool sel, qbool hot)
+{
+	int mi = Match_ModeIndex(qwl_profile_mode_ids[i]), base = mi >= 0 ? Match_BaseOf(mi) : 0;
+	qbool play = hot && !sel;
+	float t = Match_ModeArtTime(&ov_art_clock, i, play);
+	UI_Card(r, COL_BAND);
+	Match_DrawModeArt(base, r, r, t, !sel && (!play || t <= 0));
+}
+
+// The mode's ranked points over the season, oldest first, into pts: the
+// points going into its first match, then after each; idx[k] the match point
+// k ends (-1: the start). Returns how many.
+static int Ov_Points(const qwl_pmatch_t *m, int n, const char *mode, int *pts, int *idx)
+{
+	int k, c = 0;
+	for (k = n - 1; k >= 0 && c < OV_PTS_MAX - 1; k--) {
+		if (strcmp(m[k].mode, mode) || !m[k].ranked || m[k].elo_after <= 0) continue;
+		if (!c && m[k].elo_before > 0) { pts[c] = m[k].elo_before; idx[c++] = -1; }
+		pts[c] = m[k].elo_after;
+		idx[c++] = k;
+	}
+	return c;
+}
+
+// The points over the season in r, as a line drawn in from the left (e),
+// edge to edge: a few gridlines named with their points; the tiers'
+// thresholds in its range in their colours, named over them; under the line
+// its colour, fading down. Each match a ring on it (the peak white, named);
+// under the pointer, a match is named (press it for its report).
+static void Draw_Points(qwl_rect_t r, const qwl_pmatch_t *m, const int *pts, const int *idx, int n, float e, float alpha)
+{
+	qwl_rect_t in = Rect(r.x + OV_CHART_PAD + OV_CHART_AXIS, r.y + OV_CHART_PAD + WP(14), r.w - 2 * OV_CHART_PAD - OV_CHART_AXIS, r.h - 2 * OV_CHART_PAD - WP(14));
+	qwl_text_t gk = TLabel(WP(7.5f), COL_FG_DIM), tk = TLabel(WP(7.5f), COL_FG_2), pk = TLabel(WP(8), COL_WHITE);
+	int k, t, lo = pts[0], hi = pts[0], peak = 0, hot = -1, grid;
+	float span, step, reach, x, y, px, py, d;
+	gk.track = 0.15f; tk.track = 0.25f; pk.track = 0.25f;
+	for (k = 1; k < n; k++) {
+		lo = min(lo, pts[k]);
+		hi = max(hi, pts[k]);
+		if (pts[k] > pts[peak]) peak = k;
+	}
+	span = (float)max(hi - lo + 40, 80);   // a little air over and under it; a flat season isn't a cliff
+	lo = (lo + hi) / 2 - (int)(span / 2);
+	step = in.w / (n - 1);
+	reach = in.x + in.w * e;
+#define OV_Y(v) (in.y + in.h - in.h * ((v) - lo) / span)
+	UI_Box(r, COL_ROW);
+	grid = span > 400 ? 100 : span > 160 ? 50 : 25;   // gridlines on round points, three to eight of them, named left of the plot
+	for (t = (lo / grid + 1) * grid; t < lo + span; t += grid)
+		UI_TextBox(Rect(r.x + OV_CHART_PAD, OV_Y(t), OV_CHART_AXIS - WP(10), 0), gk, HA_RIGHT, VA_MIDDLE, FmtThousands(t));
+	UI_ClipBegin(Rect(in.x - WP(3), r.y, in.w + WP(6), r.h));   // the ground and the line in the plot (a hair past its edges: UI_Line drops a segment whose end the clip hides, and the newest point sits on its right edge)
+	d = 1.0f / qwl_ui.s;   // a screen pixel: the ground's columns meet edge to edge (wider ones would band)
+	for (x = floorf(in.x / d) * d; x < reach; x += d) {   // the ground under the line...
+		float u = Clamp01((x - in.x) / in.w) * (n - 1);
+		int a = min((int)u, n - 2);
+		y = OV_Y(pts[a] + (pts[a + 1] - pts[a]) * (u - a));
+		UI_Fill(Rect(x, y, d, in.y + in.h - y), COL_OV_AREA);
+	}
+	UI_PicTint(Rect(in.x - 1, in.y, in.w + 2, in.h + 1), "ramp", COL_ROW, 1.0f);   // ...fading down into the box
+	for (t = (lo / grid + 1) * grid; t < lo + span; t += grid) UI_Fill(Rect(in.x, OV_Y(t), in.w, 1), COL_RULE_STRONG);   // over it, the gridlines
+	for (t = 1; tiers[t].min > 0; t++) {   // the thresholds in its range (tiers[]: highest first, Eternal's never reached)
+		if (tiers[t].min <= lo || tiers[t].min >= lo + span) continue;
+		y = OV_Y(tiers[t].min);
+		UI_Fill(Rect(in.x, y, in.w, 1), QWL_RGB(tiers[t].hex, OV_TIER_LINE_A));
+		tk.color = QWL_RGB(tiers[t].hex, 255);
+		UI_TextBox(Rect(in.x, y - WP(4), in.w - WP(4), 0), tk, HA_RIGHT, VA_BOTTOM, tiers[t].label);
+	}
+	for (k = 0; k + 1 < n; k++) {   // the line, as far as it's come
+		float x0 = in.x + k * step, x1 = x0 + step, y0 = OV_Y(pts[k]), y1 = OV_Y(pts[k + 1]);
+		if (x0 >= reach) break;
+		if (x1 > reach) { y1 = y0 + (y1 - y0) * (reach - x0) / step; x1 = reach; }
+		UI_Line(x0, y0, x1, y1, WP(2.5f), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * alpha)));   // (UI_Line ignores the overall alpha: alpha carries it)
+	}
+	UI_ClipEnd();
+	for (k = 0; k < n; k++) {   // the matches: rings on the line
+		qwl_rect_t col = Rect(in.x + k * step - step / 2, r.y, step, r.h);
+		px = in.x + k * step; py = OV_Y(pts[k]);
+		ov_pt_ids[k] = idx[k] >= 0 ? m[idx[k]].id : 0;
+		if (idx[k] < 0 || px > reach) continue;
+		if (UI_Hover() == HIT_POPT0 + k) hot = k;
+		d = hot == k ? WP(13) : k == peak ? WP(11) : WP(9);
+		UI_NineSliceTint(RCentered(Rect(px, py, 0, 0), d, d), d / 2, "rr-white", k == peak ? COL_WHITE : COL_ACCENT, 1.0f);
+		UI_NineSliceTint(RCentered(Rect(px, py, 0, 0), d * 0.45f, d * 0.45f), d * 0.225f, "rr-white", COL_ROW, 1.0f);
+		UI_Region(HIT_POPT0 + k, col);
+	}
+	if (in.x + peak * step <= reach) {   // the peak, named over it
+		px = in.x + peak * step; py = OV_Y(pts[peak]);
+		UI_TextBox(Rect(bound(in.x, px - WP(60), in.x + in.w - WP(120)), py - WP(12), WP(120), 0), pk,
+		           px < in.x + WP(60) ? HA_LEFT : px > in.x + in.w - WP(60) ? HA_RIGHT : HA_CENTER, VA_BOTTOM, va("PEAK %s", FmtThousands(pts[peak])));
+	}
+	if (hot >= 0) {
+		const qwl_pmatch_t *h = &m[idx[hot]];
+		int moved = hot > 0 ? pts[hot] - pts[hot - 1] : h->elo_after - h->elo_before;
+		UI_Fill(Rect(in.x + hot * step, in.y, 1, in.h), COL_RULE_STRONG);
+		UI_Tooltip(va("%s  %+d  -  %s POINTS%s%s", h->won ? "WIN" : "LOSS", moved, FmtThousands(pts[hot]), h->opponents[0] ? "  -  VS " : "", h->opponents));
+	}
+#undef OV_Y
+}
+
+void Draw_PointsMoved(qwl_rect_t r, qwl_valign_t v, const qwl_pmatch_t *m, int n, const char *mode)
+{
+	static int pts[OV_PTS_MAX], idx[OV_PTS_MAX];
+	int np = Ov_Points(m, n, mode, pts, idx), moved;
+	qwl_text_t t = THead(WP(17), COL_WIN);
+	if (np < 2) return;
+	moved = pts[np - 1] - pts[0];
+	t.track = 0.02f;
+	if (moved < 0) t.color = COL_LOSS;
+	UI_TextBox(r, t, HA_RIGHT, v, va("%+d", moved));
+}
+
+void Draw_PointsChart(qwl_rect_t r, const qwl_seasonm_t *M, const char *mode, float reveal, float alpha)
+{
+	static int pts[OV_PTS_MAX], idx[OV_PTS_MAX];
+	int np = Ov_Points(M->items, M->n, mode, pts, idx);
+	qwl_text_t hc = TLabel(WP(9), COL_FG_DIM);
+	if (np >= 2) {
+		Draw_Points(r, M->items, pts, idx, np, reveal, alpha);
+		return;
+	}
+	hc.track = 0.3f;
+	UI_Box(r, COL_ROW);
+	if (M->state != QWL_LADDER_READY) Draw_Fetch(r, M->state, "MATCHES", M->error);
+	else UI_TextBox(r, hc, HA_CENTER, VA_MIDDLE, prof_season ? "NOT ENOUGH RANKED MATCHES THAT SEASON" : "NOT ENOUGH RANKED MATCHES YET");
+}
+
 // What's of the mode picked: in from the tab's arrival or the mode's, whichever was last.
 static float ModeIn(int i, float step, float dur)
 {
 	return Stagger(ViewClock(max(mode_t0, prof_tab_t0)), i, step, dur);
 }
 
-float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who, qwl_rect_t *mode_box, qwl_rect_t *metric_box, float dt)
+float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who, qwl_ov_drops_t *drops, float dt)
 {
 	float gap = WP(44), lw = w * 0.27f, rw = w * 0.33f, mw = w - lw - rw - 2 * gap;
 	float lx = x0, mx = lx + lw + gap, rx = mx + mw + gap, bottom = y0, top = y0 + OV_TITLE + WP(18);   // the columns' top, under their titles
-	int i, games[QWL_PROFILE_MODES], total = 0, most = 1;
+	int i, games[QWL_PROFILE_MODES], most = 1;
+	const qwl_pmode_t *modes = Prof_SeasonModes(P, who);   // the season looked at's
+	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
 	float e, old;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {
-		games[i] = P->modes[i].wins + P->modes[i].losses;
-		total += games[i];
+		games[i] = modes[i].wins + modes[i].losses;
 		most = max(most, games[i]);
 	}
 
-	// matches played, every mode
+	// every mode, its matches played (press one to look at it); over them, the season looked at
 	{
 		float y = top;
-		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-		Draw_OvTitle(lx, y0, lw, "MATCHES PLAYED");
-		UI_TextBox(Rect(lx, y0, lw, OV_TITLE), THead(WP(30), COL_WHITE), HA_RIGHT, VA_MIDDLE, FmtThousands(total));
-		PopAlpha(old);
+		drops->season = Rect(lx, y0, PROF_SEASON_W, OV_DROP);   // drawn last (its menu over the rest)
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {   // the rows' ground
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_GrowBegin(HIT_POROW0 + i, Rect(lx, y + i * WP(66), lw, WP(60)));
@@ -67,16 +253,16 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			PopAlpha(old);
 		}
 		e = TabIn(1 + prof_mode, 0.04f, 0.5f); old = PushAlpha(e);
-		Draw_PickedRow(&mode_glide, lx, lw, y + prof_mode * WP(66), WP(60), HIT_POROW0 + prof_mode, dt);   // the highlight, easing to the mode picked
+		Draw_PickedRow(&mode_glide, lx, lw, y, prof_mode * WP(66), WP(60), HIT_POROW0 + prof_mode, dt);   // the highlight, easing to the mode picked
 		PopAlpha(old);
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {
 			qwl_rect_t row = Rect(lx, y, lw, WP(60)), bar;
 			qbool sel = i == prof_mode, hot = UI_Hover() == HIT_POROW0 + i;
 			qwl_text_t lb = THead(WP(16), sel || hot ? COL_WHITE : COL_FG), ct = TS(F_DISPLAY, WP(13), 0.02f, sel ? COL_WHITE : COL_FG_2);
-			float th = WP(42);
+			float th = OV_ART_W;
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_GrowBegin(HIT_POROW0 + i, row);   // ...its contents with it
-			UI_PicRounded(Rect(row.x + WP(10), row.y + (row.h - th) / 2, th, th), va("tile-%s", qwl_profile_mode_ids[i]), 432.0f / 222.0f, QWL_RADIUS_SOFT, games[i] ? 1.0f : 0.35f);
+			Draw_OvModeArt(i, Rect(row.x + WP(8), row.y + (row.h - OV_ART_H) / 2, th, OV_ART_H), sel, hot);
 			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(qwl_modes[i].label));
 			UI_TextBox(Rect(row.x, row.y + WP(14), row.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, games[i] == 1 ? "1 MATCH" : va("%d MATCHES", games[i]));
 			bar = Rect(row.x + WP(10) + th + WP(14), row.y + row.h - WP(17), row.w - th - WP(38), WP(6));
@@ -90,19 +276,14 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 		bottom = max(bottom, y);
 	}
 
-	// the mode looked at: its season, its last matches
+	// the mode looked at: its season, its points over it
 	{
-		const qwl_pmode_t *pm = &P->modes[prof_mode];
-		int ti = TierByElo(pm->elo), g = games[prof_mode], n = 0, k;
+		const qwl_pmode_t *pm = &modes[prof_mode];
+		int ti = TierByElo(pm->elo), g = games[prof_mode];
 		qwl_rect_t box = Rect(mx, top, mw, WP(232));
 		float y;
-		*mode_box = Rect(mx + mw - WP(240), y0, WP(240), OV_DROP);
 		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-		{
-			qwl_season_t S;
-			QWL_API_Season(&S);
-			Draw_OvTitle(mx, y0, mw - WP(250), S.number > 0 ? va("SEASON %d", S.number) : "SEASON");
-		}
+		Draw_OvTitle(mx, y0, mw, "SEASON STATS");
 		PopAlpha(old);
 		{   // three tiles, Overwatch's: its picture, the figure big, a rule, what it is, a line under
 			qwl_text_t v = THead(WP(38), COL_WHITE), l = TLabel(WP(10.5f), COL_FG_2), sub = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
@@ -120,32 +301,36 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			strlcpy(lab[2], "WIN RATE", sizeof(lab[2]));
 			strlcpy(det[2], g ? va("%d wins  -  %d losses", pm->wins, pm->losses) : "", sizeof(det[2]));
 			for (i = 0; i < 3; i++) {
-				// two parts, Overwatch's: a stage for its emblem (the emblem's colour, a light from below,
-				// the hexes faint, a glow behind it) and a bar of that colour; under it, the figure big,
-				// what it is, a line
+				// Overwatch's: its emblem up top on faint facets of its colour (a glow behind it), fading
+				// out down the tile; under it, the figure big, what it is, a line
 				qwl_rect_t t, st;
-				color_t sc = i == 0 ? QWL_RGB(tiers[ti].hex, 255) : i == 1 ? COL_ACCENT : COL_ACCENT_HOT;
+				color_t sc = !pm->played ? COL_OV_UNRANKED : i == 0 ? QWL_RGB(tiers[ti].hex, 255) : i == 1 ? COL_ACCENT : COL_ACCENT_HOT;   // unranked: all of them grey
 				float ic, fy;
 				e = ModeIn(1 + i, 0.06f, 0.6f); old = PushAlpha(e);
 				t = Rect(mx + i * (tw + tg) + WP(16) * (1 - e), box.y, tw, box.h);
 				st = Rect(t.x, t.y, t.w, WP(104));
-				UI_Box(t, COL_ROW);
-				UI_Card(st, COL_BAND);
-				UI_Fill(Rect(st.x, st.y + st.h - 2 * QWL_RADIUS_SOFT, st.w, 2 * QWL_RADIUS_SOFT), COL_BAND);   // square at its foot
-				UI_ClipBegin(st);
-				UI_PicTint(Rect(st.x - st.w * 0.2f, st.y, WP(900) * st.h / WP(150), st.h), "banner-hex", sc, 0.12f);
-				UI_ClipEnd();
-				UI_PicTint(Rect(st.x, st.y + st.h * 0.2f, st.w, st.h * 0.8f), "vwash", sc, 0.3f);
+				UI_Box(t, COL_SURFACE);   // darker than a row: the facets and the emblem's light show on it
+				// low-poly facets in its colour, faint, fading out slowly; inside its edge. The ranking
+				// tile's light up in waves over them: single facets flaring as a wave reaches them
+				UI_PicRoundedTintAt(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / OV_POLY_ASPECT), "stage-poly", sc, QWL_RADIUS_SOFT - 1, OV_POLY_A);
+				if (i == 0) Draw_OvFacetWaves(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / OV_POLY_ASPECT), sc);
 				ic = st.y + st.h / 2;
+				UI_ClipBegin(RInset(t, 1));   // the glow behind the emblem: inside its edge too
 				UI_PicTint(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 2.4f, ih * 2.0f), "glow-white", sc, 0.22f);
-				UI_Fill(Rect(st.x, st.y + st.h, st.w, WP(2)), sc);
-				if (i == 0) {   // the tier's sigil, living
-					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
-					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), va("tier-%s", tiers[ti].name), 0.35f);
+				UI_ClipEnd();
+				if (i == 0 && pm->rank > 0) {   // their place on the ladder, in its corner
+					qwl_text_t rk = THead(WP(18), COL_WHITE);
+					rk.track = 0.02f;
+					UI_TextAt(t.x + WP(12), t.y + WP(12), rk, va("#%d", pm->rank));
 				}
-				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 0.86f, ih * 0.86f), "icon-qwlr", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem
-				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.1f, ih * 1.1f), "ring-arc", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling
+				if (i == 0) {   // the tier's sigil, living (unranked: its emblem)
+					if (pm->played) Draw_TierBadge(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), ti, true);
+					else UI_Pic(Rect(t.x + (t.w - ih) / 2, ic - ih / 2, ih, ih), "tier-unranked", 1.0f);   // unranked: its own emblem (PLAY's)
+				}
+				else if (i == 1) UI_Pic(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 0.86f, ih * 0.86f), pm->played ? "icon-qwlr" : "icon-qwlr-mono", pm->qwlr >= 0 ? 1.0f : 0.35f);   // QWLR's emblem (unranked: in grey)
+				else UI_Sprite(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 1.1f, ih * 1.1f), pm->played ? "ring-arc" : "ring-arc-mono", g ? (int)(wr * e + 0.5f) : 0, 11, 101, 1.0f);   // a ring that much full, filling (unranked: in grey)
 				v.color = i == 1 ? (pm->qwlr >= 0 ? QwlrColor(pm->qwlr) : COL_FG_FAINT) : COL_WHITE;
+				l.color = sc;   // what it is, in the tile's colour (the tier's: GRANDMASTER in its red)
 				fy = st.y + st.h + WP(2) + (t.y + t.h - (st.y + st.h + WP(2)) - (UI_CapHeight(v) + WP(14) + UI_CapHeight(l) + WP(10) + UI_CapHeight(sub))) / 2;
 				UI_TextBox(Rect(t.x, fy, t.w, 0), v, HA_CENTER, VA_TOP, fig[i]);
 				UI_TextBox(Rect(t.x, fy + UI_CapHeight(v) + WP(14), t.w, 0), l, HA_CENTER, VA_TOP, lab[i]);
@@ -154,30 +339,21 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			}
 		}
 
-		// its last five matches
+		// its points over the season
 		y = box.y + box.h + WP(28);
 		{
-			qwl_text_t h = THead(WP(17), COL_WHITE), hc = TLabel(WP(9), COL_FG_DIM);
-			for (k = 0; k < P->match_count && n < OV_LAST; k++) n += !strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode]);
-			h.track = 0.02f; hc.track = 0.3f;
+			qwl_text_t h = THead(WP(17), COL_WHITE);
+			const char *mode = qwl_profile_mode_ids[prof_mode];
+			float ch;
+			h.track = 0.02f;
 			e = ModeIn(4, 0.06f, 0.5f); old = PushAlpha(e);
-			UI_TextAt(mx, y, h, n == 1 ? "LAST MATCH" : n ? va("LAST %d MATCHES", n) : "LAST MATCHES");
-			UI_TextBox(Rect(mx, y + UI_CapHeight(h) - UI_CapHeight(hc), mw, 0), hc, HA_RIGHT, VA_TOP, UI_Upper(qwl_modes[prof_mode].label));
+			UI_TextAt(mx, y, h, "POINTS OVER THE SEASON");
+			Draw_PointsMoved(Rect(mx, y, mw, 0), VA_TOP, M.items, M.n, mode);
 			y += UI_CapHeight(h) + WP(14);
-			if (!n) {
-				UI_Box(Rect(mx, y, mw, WP(70)), COL_ROW);
-				UI_TextBox(Rect(mx, y, mw, WP(70)), hc, HA_CENTER, VA_MIDDLE, P->state == QWL_LADDER_READY ? "NO MATCHES IN THIS MODE YET" : "LOADING...");
-				y += WP(70);
-			}
+			ch = max(OV_CHART_MIN, top + QWL_PROFILE_MODES * WP(66) - WP(6) - y);   // its foot level with the modes' last row
+			Draw_PointsChart(Rect(mx + WP(16) * (1 - e), y, mw, ch), &M, mode, EaseOutCubic(ModeIn(1, 0.55f, 1.1f)), e);
 			PopAlpha(old);
-			for (n = 0, k = 0; k < P->match_count && n < OV_LAST; k++) {
-				if (strcmp(P->matches[k].mode, qwl_profile_mode_ids[prof_mode])) continue;
-				e = ModeIn(5 + n, 0.06f, 0.5f); old = PushAlpha(e);
-				Draw_MatchRow(Rect(mx + WP(16) * (1 - e), y, mw, WP(58)), &P->matches[k], n, false);
-				PopAlpha(old);
-				y += WP(58) + WP(6);
-				n++;
-			}
+			y += ch;
 			bottom = max(bottom, y);
 		}
 	}
@@ -187,8 +363,8 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 		static qwl_career_t C;
 		int order[QWL_CAREER_MAPS], k, j, n;
 		float best = 1, y = top;
-		QWL_API_Career(who, qwl_profile_mode_ids[prof_mode], &C);
-		*metric_box = Rect(rx + rw - WP(200), y0, WP(200), OV_DROP);
+		QWL_API_Career(who, qwl_profile_mode_ids[prof_mode], prof_season, &C);
+		drops->metric = Rect(rx + rw - WP(200), y0, WP(200), OV_DROP);
 		e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 		Draw_OvTitle(rx, y0, rw - WP(210), "MAP COMPARISON");
 		PopAlpha(old);
@@ -209,60 +385,56 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 			qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
 			t.track = 0.25f;
 			UI_Box(Rect(rx, y, rw, WP(90)), COL_ROW);
-			UI_TextBox(Rect(rx, y, rw, WP(90)), t, HA_CENTER, VA_MIDDLE, C.state == QWL_LADDER_READY || C.state == QWL_LADDER_FAILED ? "NO MAPS PLAYED IN THIS MODE YET" : "LOADING...");
+			if (C.state != QWL_LADDER_READY) Draw_Fetch(Rect(rx, y, rw, WP(90)), C.state, "MAPS", C.error);
+			else UI_TextBox(Rect(rx, y, rw, WP(90)), t, HA_CENTER, VA_MIDDLE, prof_season ? "NO MAPS PLAYED IN THIS MODE THAT SEASON" : "NO MAPS PLAYED IN THIS MODE YET");
 			y += WP(90);
 		}
-		for (k = 0; k < n; k++) {
+		for (k = 0; k < n; k++) {   // as the modes' rows: its art in a tile, the name, the figure, a bar under them
 			const char *map = C.maps[order[k]].map;
 			int g = C.maps[order[k]].wins + C.maps[order[k]].losses;
-			float v = map_metric ? (float)g : (float)C.maps[order[k]].winrate, rh = WP(54);
-			qwl_rect_t row = Rect(rx, y, rw, rh), bar = Rect(rx + rh, y, rw - rh, rh);
-			float fw = max(QWL_RADIUS_SOFT, bar.w * v / best);
+			float v = map_metric ? (float)g : (float)C.maps[order[k]].winrate, th = OV_ART_W;
+			float lead_v = map_metric ? (float)(C.maps[order[0]].wins + C.maps[order[0]].losses) : (float)C.maps[order[0]].winrate;
+			qbool lead = v > 0 && v >= lead_v;   // the best, every one tied for it
+			qwl_rect_t row = Rect(rx, y, rw, WP(60)), bar;
+			qwl_text_t lb = THead(WP(16), COL_FG), ct = TS(F_DISPLAY, WP(13), 0.02f, lead ? COL_ACCENT : COL_FG_2);
 			e = Stagger(ViewClock(max(max(mode_t0, maps_t0), prof_tab_t0)), 1 + k, 0.05f, 0.5f); old = PushAlpha(e);
 			row = ROffset(row, WP(16) * (1 - e), 0);
-			bar = ROffset(bar, WP(16) * (1 - e), 0);
-			// one piece: the map's art runs on under the bar (its rounded right end hidden there); the bar's
-			// left end square against it, its right end soft
-			UI_PicRounded(Rect(row.x, row.y, rh + 2 * QWL_RADIUS_SOFT, rh), MapShot(map), SHOT_ASPECT, QWL_RADIUS_SOFT, 1.0f);
-			UI_Box(bar, COL_ROW);
-			UI_Fill(Rect(bar.x, bar.y, 2 * QWL_RADIUS_SOFT, bar.h), COL_ROW);
-			if (k == 0) UI_Card(Rect(bar.x, bar.y, fw, bar.h), COL_ACCENT);
-			else UI_Box(Rect(bar.x, bar.y, fw, bar.h), COL_ROW_ME);
-			UI_Fill(Rect(bar.x, bar.y, min(fw, 2 * QWL_RADIUS_SOFT), bar.h), k == 0 ? COL_ACCENT : COL_ROW_ME);
-			UI_TextBox(Rect(bar.x + WP(16), bar.y, bar.w, bar.h), THead(WP(16), COL_WHITE), HA_LEFT, VA_MIDDLE, UI_Upper(map));
-			UI_TextBox(Rect(bar.x, bar.y, bar.w - WP(16), bar.h), THead(WP(16), COL_WHITE), HA_RIGHT, VA_MIDDLE,
-			           map_metric ? va("%d", g) : va("%d%%", C.maps[order[k]].winrate));
+			UI_Box(row, COL_ROW);
+			UI_PicRounded(Rect(row.x + WP(8), row.y + (row.h - OV_ART_H) / 2, th, OV_ART_H), MapShot(map), SHOT_ASPECT, QWL_RADIUS_SOFT, 1.0f);
+			UI_TextAt(row.x + WP(10) + th + WP(14), row.y + WP(13), lb, UI_Upper(map));
+			UI_TextBox(Rect(row.x, row.y + WP(14), row.w - WP(14), 0), ct, HA_RIGHT, VA_TOP, map_metric ? va("%d", g) : va("%d%%", C.maps[order[k]].winrate));
+			bar = Rect(row.x + WP(10) + th + WP(14), row.y + row.h - WP(17), row.w - th - WP(38), WP(6));
+			UI_NineSliceTint(bar, WP(3), "rr-white", COL_SURFACE_3, 1.0f);
+			if (v > 0) UI_NineSliceTint(Rect(bar.x, bar.y, max(WP(6), bar.w * v / best), bar.h), WP(3), "rr-white", lead ? COL_ACCENT : COL_FG_DIM, 1.0f);
 			PopAlpha(old);
-			y += rh + WP(6);
+			y += WP(60) + WP(6);
 		}
 		bottom = max(bottom, y);
 	}
 	return bottom;
 }
 
-void ProfOverview_Dropdowns(qwl_rect_t mode_box, qwl_rect_t metric_box)
+void ProfOverview_Dropdowns(const qwl_ov_drops_t *drops)
 {
-	const char *ml[QWL_MODES];
 	float e, old;
-	int i;
-	for (i = 0; i < QWL_MODES; i++) ml[i] = qwl_modes[i].label;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	UI_Dropdown(metric_box, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);
-	UI_Dropdown(mode_box, HIT_POMODE, ml, QWL_MODES, prof_mode, prof_drop == PDROP_OV_MODE);
+	UI_Dropdown(drops->metric, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);
+	Draw_ProfSeasonDrop(drops->season);
 	PopAlpha(old);
 }
 
 qbool ProfOverview_Click(int id, int was_open)
 {
 	if (id >= HIT_POROW0 && id <= HIT_POROW6) Profile_Mode(id - HIT_POROW0);
-	else if (id == HIT_POMODE) { prof_drop = was_open == PDROP_OV_MODE ? PDROP_NONE : PDROP_OV_MODE; UI_Sound(QWL_SND_TICK); }
-	else if (id > HIT_POMODE && id <= HIT_POMODE + QWL_MODES) Profile_Mode(id - HIT_POMODE - 1);
+	else if (id >= HIT_POPT0 && id <= HIT_POPT_LAST) {   // a match on the chart: its report
+		if (ov_pt_ids[id - HIT_POPT0] > 0) MatchReport_Open(ov_pt_ids[id - HIT_POPT0]);
+	}
 	else if (id == HIT_POMET) { prof_drop = was_open == PDROP_OV_METRIC ? PDROP_NONE : PDROP_OV_METRIC; UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_POMET + 1 || id == HIT_POMET + 2) {
 		if (map_metric != id - HIT_POMET - 1) { map_metric = id - HIT_POMET - 1; maps_t0 = UI_Now(); }
 		UI_Sound(QWL_SND_TICK);
 	}
-	else if (id == HIT_POMODE_LAST || id == HIT_POMET_LAST) { /* outside an open dropdown: the page closed it */ }
+	else if (id == HIT_POMET_LAST) { /* outside an open dropdown: the page closed it */ }
 	else return false;
 	return true;
 }

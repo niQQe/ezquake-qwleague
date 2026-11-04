@@ -94,6 +94,7 @@ enum {
 	HIT_BACK,                                           // ...and the way back out of it
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
+	HIT_RETRY,                                          // TRY AGAIN under a failed fetch (Draw_Fetch), the offline strip's
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
 };
 enum {
@@ -126,6 +127,7 @@ typedef struct {
 	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
 } qwl_navtabs_t;
 
+#define SUBNAV_X      68                       // the sub-bar's left edge: the top bar's HOME block's (a page full width lines up on it)
 #define SUBNAV_Y      (BAR_H + 12)
 #define SUBNAV_H      44
 #define SUBNAV_BOTTOM (SUBNAV_Y + SUBNAV_H)     // a page with a sub-bar starts its content under this
@@ -183,6 +185,7 @@ int   Notify_Unread(void);
 qbool Notify_IsOpen(void);         // its panel's open (the bell lit)
 void  Notify_Close(void);
 void  Notify_FriendRequest(const char *username);   // a toast: someone asks to be your friend
+void  Notify_Problem(const char *title, const char *why);   // a toast: something the client tried failed out of sight
 // Friends (qwl_friends.c): their side panel (who's on, requests to you,
 // finding a player), over every page; the shell draws its button.
 void  Friends_Draw(float dt);
@@ -213,6 +216,7 @@ void  Signin_Persist(qwl_persist_t *p);
 qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
 int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on now, soonest first
+const qwl_upcoming_t *Up_Feed(void);                    // ...the whole schedule as SCHEDULE shows it (its state: whether it's in)
 color_t Up_Bright(const qwl_up_t *m, int side);          // a side's light: its kit, else red / blue
 const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
@@ -224,7 +228,7 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_CLOCK, QWL_SND_RISE,                                                           // the match flow's: the vote's last seconds, the draw's swell...
                QWL_SND_REVEAL, QWL_SND_REVEAL_LAST, QWL_SND_VS, QWL_SND_VS_SIDES,                    // ...a map drawn landing (each over the one before), the last, VS...
                QWL_SND_QUEUE, QWL_SND_VOICE_VOTE, QWL_SND_VOTE_HIT,                                  // ...the search started; the announcer: VOTE FOR YOUR MAPS, a cinematic hit under it
-               QWL_SND_READY,                                                                         // ...the ready check up (the web's: Quad)
+               QWL_SND_READY, QWL_SND_ENTER,                                                          // ...the ready check up (the web's: Quad), ENTERING GAME up after the draw
                QWL_SND_COUNT } qwl_snd_t;
 void UI_Sound(qwl_snd_t s);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
@@ -386,6 +390,14 @@ void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
 #define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left
 void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius (qwl_menu_shell.c)
 void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
+// A fetch that isn't READY, in place of what it would show, centred in r
+// (qwl_menu_common.c). On its way (once it's taken a moment: a quick answer
+// never flashes it): the spinner and LOADING <what>, and that the server's
+// slow once it is. Failed: what couldn't load and why (or that the server
+// can't be reached), and TRY AGAIN (HIT_RETRY). A tall box gets the full
+// panel, a short one a line. `what` in caps ("MATCHES"); READY draws nothing.
+void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error);
+#define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
 const char *FmtThousands(int n);
 int TierByElo(int elo);
 float Clamp01(float v);
@@ -418,10 +430,32 @@ void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);
 #define PANEL_GAP     WP(8)    // between the title and the card
 #define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint);
-// A list's picked row (rows h tall, the picked one's top at y): the accent
-// card, easing from row to row (g), grown with the row (grow_id: its region).
-// Drawn between the rows' grounds and their contents.
-void Draw_PickedRow(qwl_glide_t *g, float x, float w, float y, float h, int grow_id, float dt);
+void Draw_SectionTitleTint(float x, float y, float w, float h, const char *title, const char *hint, color_t c);   // ...its title in c
+// A day's heading over its matches (the profile's history, RECENT): its weekday and date at x, in
+// a row DAY_H tall from y. Returns the cap line the row's figures share (on its right: the caller's).
+#define DAY_H WP(54)
+float Draw_DayHeading(float x, float y, double when);
+// A list's picked row (rows h tall, the list from top, the picked one at below it): the accent
+// card, easing from row to row along the list (g: scrolling carries it with the rows, never easing),
+// grown with the row (grow_id: its region). Drawn between the rows' grounds and their contents.
+void Draw_PickedRow(qwl_glide_t *g, float x, float w, float top, float at, float h, int grow_id, float dt);
+
+// A season picker's options (the ladder's, the profile's), newest first: the
+// one on now is the live one (id 0); between seasons, with none on, CURRENT
+// leads them. Before the list's in: the one on now alone.
+#define SEASON_OPTS 10   // the newest this many at most: what fits under the box
+typedef struct {
+	int  gen, now;                      // what they were built from: the list's gen, the number of the one on now
+	int  n, ids[SEASON_OPTS];           // ...their ids (0: the live one)...
+	char labels[SEASON_OPTS][24];       // ...and names
+	const char *shown[SEASON_OPTS];     // the names, as a dropdown takes them
+	qbool listed;                       // the list is in (else one option: the season on now)
+	int  live;                          // the id of the one on now (0: none, or not known yet)
+} qwl_season_opts_t;
+#define SEASON_OPTS_INIT { -1, -1 }
+void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now);   // rebuilt only when what they come from changed
+int  Season_Index(const qwl_season_opts_t *o, int id);                 // the option showing season id, -1 none
+void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id back to the live one (0) once the list's in without it
 void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);
 unsigned RarityHex(int rarity);   // (0 common .. 4 mythic)
@@ -484,6 +518,7 @@ void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it d
 void Draw_TopBar(const qwl_navtabs_t *own);
 qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)   // the nav, or a page's own tabs in its place
 void Draw_FooterHints(void);
+void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW (qwl_menu_shell.c)
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 
 // ---- signin (qwl_page_signin.c)

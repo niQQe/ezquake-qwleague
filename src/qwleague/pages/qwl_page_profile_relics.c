@@ -33,6 +33,11 @@ static const qwl_relic_def_t relic_defs[] = {
 
 #define RL_IDLE_TURN 4.0       // seconds after a drag before it turns by itself again
 
+#define RL_SHADE_W 0.5f    // the room shaded from the left edge this far across (the name plate's side)...
+#define RL_SHADE_DEEP_W 0.3f   // ...twice as far as its words reach...
+#define RL_SHADE_A 0.85f   // ...each this dark at the edge
+#define RL_NOTE_W    WP(560)  // the relics not in: why, on a card this wide
+#define RL_TURN_ROOM 0.68f   // the relic you turn: drawn with this much room round it (UI_Model's zoom), so tipped up or down it isn't cut
 TRANSIENT static float  rl_yaw, rl_pitch = 8;   // the middle relic, as the pointer left it
 TRANSIENT static qbool  rl_drag;
 TRANSIENT static double rl_touched = -100, rl_click_t;       // last drag; last press (double-click)
@@ -72,7 +77,7 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 			yaw = rl_yaw; pitch = rl_pitch;
 			rl_dais = Rect(bx - h / 2, base - h, h, h);
 		}
-		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, pitch, 1,
+		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, pitch, mid ? RL_TURN_ROOM : 1,   // the one you turn: room to tip it up and down
 		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, NULL, lit > 0 ? alpha : 0.85f * alpha))
 			return;
 	}
@@ -183,6 +188,9 @@ void Relics_Draw(const char *who, const char *display)
 	// the chamber, its middle lit faintly in the relic's colour
 	UI_Fill(Rect(0, 0, CW, CH), COL_BG);
 	UI_Pic(Rect(fx + par * WP(6), 0, fw, CH), "trophy-chamber", 0.4f + 0.6f * lights);
+	// the room darker toward the left, deepest under its words (the name plate's): a long shade, a short one over it
+	UI_PicTint(Rect(0, 0, CW * RL_SHADE_W, CH), "ramp-x-r", COL_BLACK, RL_SHADE_A);
+	UI_PicTint(Rect(0, 0, CW * RL_SHADE_DEEP_W, CH), "ramp-x-r", COL_BLACK, RL_SHADE_A);
 	UI_BlendAdd();
 	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), fw * 0.55f, CH * 0.8f), "glow-white", c, 0.1f * lights);
 	UI_BlendNormal();
@@ -229,11 +237,14 @@ void Relics_Draw(const char *who, const char *display)
 			UI_TextAt(WP(70), y + WP(64), p, va("%d RELIC%s  -  %d OF %d", R.count, R.count == 1 ? "" : "S", R.count ? rl_sel + 1 : 0, R.count));
 		PopAlpha(old);
 	}
-	if (R.state != QWL_LADDER_READY || !R.count) {
-		const char *say = R.state == QWL_LADDER_FAILED ? "RELICS UNAVAILABLE" : R.state != QWL_LADDER_READY ? "LOADING..." : "AN EMPTY ROOM";
-		UI_TextBox(Rect(0, CH * 0.42f, CW, 0), THead(WP(22), COL_FG_2), HA_CENTER, VA_TOP, say);
-		if (R.state == QWL_LADDER_READY)
-			UI_TextBox(Rect(0, CH * 0.42f + WP(34), CW, 0), TBody(WP(13), COL_FG_DIM), HA_CENTER, VA_TOP, "Relics are won: tournaments, season finishes, special awards and events.");
+	if (R.state != QWL_LADDER_READY) {   // on a card of its own: the room's lights run behind it
+		qwl_rect_t box = RCentered(Rect(0, 0, CW, CH), RL_NOTE_W, FETCH_PANEL_H);
+		if (R.state == QWL_LADDER_FAILED) UI_Box(box, COL_ROW);
+		Draw_Fetch(box, R.state, "RELICS", R.error);
+	}
+	else if (!R.count) {
+		UI_TextBox(Rect(0, CH * 0.42f, CW, 0), THead(WP(22), COL_FG_2), HA_CENTER, VA_TOP, "AN EMPTY ROOM");
+		UI_TextBox(Rect(0, CH * 0.42f + WP(34), CW, 0), TBody(WP(13), COL_FG_DIM), HA_CENTER, VA_TOP, "Relics are won: tournaments, season finishes, special awards and events.");
 	}
 	else if (R.count > 1) {   // stepping through them
 		UI_Button(HIT_RLPREV, Rect(CW / 2 - WP(150), PAGE_BOTTOM - WP(64), WP(44), WP(44)), BTN_MUTED, "<", 0);

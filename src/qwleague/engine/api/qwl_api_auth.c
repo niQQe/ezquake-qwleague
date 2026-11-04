@@ -203,6 +203,8 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 	return true;
 }
 
+static double me_at = -1000;   // /api/me last answered or failed (qwla_mutex)
+
 static int Me_Job(void *args)
 {
 	static char buf[QWLA_RESP_MAX]; // one fetch at a time (see fetching)
@@ -229,6 +231,7 @@ static int Me_Job(void *args)
 	SDL_LockMutex(qwla_mutex);
 	qwla_me = result;
 	qwla_fetching = false;
+	me_at = Sys_DoubleTime();
 	if (result.state == QWL_ME_NONE) {
 		qwla_session[0] = qwla_csrf[0] = '\0';
 	}
@@ -237,6 +240,21 @@ static int Me_Job(void *args)
 		QWLA_DeleteSession();
 	}
 	return 0;
+}
+
+// Who's signed in. A saved session the server couldn't check (down, or
+// unreachable) is checked again at the retry pace, quietly: it stays FAILED,
+// saying why, until an answer comes.
+qwl_me_t QWL_API_Me(void)
+{
+	qwl_me_t snap;
+	SDL_LockMutex(qwla_mutex);
+	if (qwla_me.state == QWL_ME_FAILED && qwla_session[0] && !qwla_fetching && QWLA_Due(me_at, false, 0)
+	    && QWLA_Submit(Me_Job, NULL))
+		qwla_fetching = true;
+	snap = qwla_me;
+	SDL_UnlockMutex(qwla_mutex);
+	return snap;
 }
 
 void QWL_API_Refresh(void)

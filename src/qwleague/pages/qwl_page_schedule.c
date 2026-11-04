@@ -550,7 +550,7 @@ static int Sc_Mock(qwl_up_t *out, int cap)
 // The schedule as the page shows it: what came back, the examples in when
 // they're on, soonest first. Rebuilt only when the snapshot changes (or,
 // with the examples in, once a second: they're timed from now).
-static const qwl_upcoming_t *Sc_Assemble(void)
+const qwl_upcoming_t *Up_Feed(void)
 {
 	static qwl_upcoming_t snap, all;
 	static int gen = -1;
@@ -579,7 +579,7 @@ static const qwl_upcoming_t *Sc_Assemble(void)
 // The games still to come or on now (for HOME's column), soonest first.
 int Up_Ahead(qwl_up_t *out, int cap)
 {
-	const qwl_upcoming_t *U = Sc_Assemble();
+	const qwl_upcoming_t *U = Up_Feed();
 	int i, n = 0;
 	for (i = 0; i < U->count && n < cap; i++) {
 		const qwl_up_t *m = &U->items[i];
@@ -600,7 +600,7 @@ static void Sc_PickDay(int day)
 
 static void Draw_Schedule(float dt)
 {
-	const qwl_upcoming_t *U = Sc_Assemble();
+	const qwl_upcoming_t *U = Up_Feed();
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
 	int i, hero = -1, slot = 0, n[SC_DAYS] = { 0 };
 	qbool gold[SC_DAYS] = { false }, live[SC_DAYS] = { false };
@@ -610,9 +610,7 @@ static void Draw_Schedule(float dt)
 	y = y0;
 
 	if (U->state != QWL_LADDER_READY && !U->count) {
-		qwl_text_t t = TLabel(WP(11), U->state == QWL_LADDER_FAILED ? COL_LOSS : COL_FG_DIM);
-		t.track = 0.3f;
-		UI_TextBox(Rect(x0, y + WP(60), w, 0), t, HA_CENTER, VA_TOP, U->state == QWL_LADDER_FAILED ? va("SCHEDULE UNAVAILABLE  -  %s", U->error) : "LOADING THE SCHEDULE...");
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), U->state, "THE SCHEDULE", U->error);
 		sc_scroll.max = 0;
 		return;
 	}

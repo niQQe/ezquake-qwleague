@@ -10,8 +10,9 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #define TB_GAP_X  10                      // tab edge -> wing end (black between)
 #define TB_WING_GLOW_W 240                // PLAY's light along each wing's end: this far out...
 #define TB_WING_GLOW   0.30f              // ...this strong at the end (breathing a little over it)
-#define TB_HOME_W 68                      // the home block
+#define TB_HOME_W SUBNAV_X                // the home block (the sub-bar starts at its edge)
 #define NAV_PX    19                      // the nav's type
+#define TB_AVATAR 40                      // your avatar on the bar, in a square cell the bar's height (even room round it)
 
 typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
 // Your profile isn't in it: the avatar opens it (Draw_Account).
@@ -147,7 +148,7 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 static float Draw_Account(void)
 {
 	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
-	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, 72, 0), pals = RCutRight(&row, 58, 0), bell = RCutRight(&row, 58, 0);
+	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, TB_H, 0), pals = RCutRight(&row, 58, 0), bell = RCutRight(&row, 58, 0);
 	qwl_me_t me = QWL_API_Me();
 	qbool on;
 	int n;
@@ -160,7 +161,7 @@ static float Draw_Account(void)
 	// the avatar: your profile (it has no place in the nav)
 	on = tab == TAB_PROFILE;
 	UI_NavCell(av, HIT_TAB0 + TAB_PROFILE, on, UI_HoverK(HIT_TAB0 + TAB_PROFILE));
-	UI_Avatar(RCentered(av, 48, 48), me.avatar_id, 1.0f);   // yours, as you wear it
+	UI_Avatar(RCentered(av, TB_AVATAR, TB_AVATAR), me.avatar_id, 1.0f);   // yours, as you wear it
 	UI_Region(HIT_TAB0 + TAB_PROFILE, av);
 
 	// friends (their panel open: the open one): how many ask to be on its
@@ -502,6 +503,17 @@ static const char *Qb_InGame(void)
 	return ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "COUNTDOWN" : ph == KTX_LIVE ? va("LIVE  -  %d MIN LEFT  -  %d : %d", mn, a, b) : "IN MATCH";
 }
 
+// A search (or ready, or vote) the server turned down while you're on
+// another page: a toast saying why (PLAY says it over its own bar).
+static void Queue_SayRefused(void)
+{
+	static char said[128];   // the refusal last seen ("": none)
+	const char *err = Match_Error();
+	if (!strcmp(err, said)) return;
+	strlcpy(said, err, sizeof(said));
+	if (err[0] && tab != TAB_PLAY) Notify_Problem("Matchmaking failed", err);
+}
+
 void Draw_QueueBox(void)
 {
 	double now = UI_Now();
@@ -511,6 +523,8 @@ void Draw_QueueBox(void)
 	qwl_rect_t r;
 	color_t accent = Match_QueueColor(0);
 	qwl_text_t tt = THead(30, COL_WHITE), kt = TLabel(10, accent), nt = TLabel(11, COL_WHITE);
+
+	Queue_SayRefused();
 
 	qbox.k = UI_Ease(qbox.k, s != Q_IDLE ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
@@ -599,6 +613,35 @@ void Draw_SubNav(const qwl_navtabs_t *sn)
 	u = EaseOutCubic(Clamp01((float)(UI_Now() - since) / SUBNAV_MORPH_S));
 	band_w = from_w + (UI_SubNavWidth(px, pad, labels, icons, n) - from_w) * u;
 	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), px, pad, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(UI_Now() - since));
+}
+
+// While the server can't be reached: a strip over the footer saying so, that
+// it's reconnecting (every fetch keeps trying at its pace) and TRY NOW; it
+// rises in and sinks away once something gets an answer.
+#define OFF_W    560    // the strip's width...
+#define OFF_H    42     // ...height...
+#define OFF_LIFT 12     // ...its gap above the footer
+void Draw_OfflineStrip(float dt)
+{
+	static float k;   // its rise, 0..1 (TRANSIENT: eased from wherever)
+	qwl_rect_t r, row;
+	qwl_text_t h = TLabel(12, COL_WHITE), b = TBody(12, COL_FG_2);
+	float old;
+	k = UI_Ease(k, QWL_API_Offline() ? 1.0f : 0.0f, dt, 8.0f);
+	if (k < 0.01f) return;
+	old = PushAlpha(k);
+	h.track = 0.2f;
+	r = Rect(CW / 2 - OFF_W / 2, PAGE_BOTTOM - OFF_LIFT - OFF_H + (1 - EaseOutCubic(k)) * (OFF_H + OFF_LIFT), OFF_W, OFF_H);
+	UI_PicTint(RInsetXY(r, -40, -24), "glow-white", COL_LOSS, 0.14f);
+	UI_Card(r, HexMix(QWL_HEX_LOSS, QWL_HEX_BG, 0.86f));
+	row = RInsetXY(r, 14, 0);
+	UI_PicTint(RCentered(Rect(row.x + 10, row.y + row.h / 2, 0, 0), 20, 20), "icon-offline", COL_LOSS, 1.0f);
+	UI_Button(HIT_RETRY, RInsetXY(RCutRight(&row, 104, 0), 0, 7), BTN_MUTED, "TRY NOW", 0);
+	row = RInsetXY(row, 32, 0);
+	UI_TextBox(row, h, HA_LEFT, VA_MIDDLE, "CAN'T REACH QWLEAGUE");
+	Draw_Spinner(row.x + UI_TextWidth(h, "CAN'T REACH QWLEAGUE") + 22, row.y + row.h / 2, 8);
+	UI_TextBox(Rect(row.x + UI_TextWidth(h, "CAN'T REACH QWLEAGUE") + 38, row.y, row.w, row.h), b, HA_LEFT, VA_MIDDLE, "Reconnecting...");
+	PopAlpha(old);
 }
 
 void Draw_FooterHints(void)

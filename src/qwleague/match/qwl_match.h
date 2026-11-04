@@ -73,6 +73,7 @@ qbool        Match_WaitingKnown(void);           // ...whether there's a count t
 typedef struct { char id[16]; const char *city, *flag; qbool on, available, offline; int waiting; } match_server_t;   // waiting: the picked mode's, on it
 typedef struct { char id[8]; const char *name; qbool available, offline; int waiting; } match_continent_t;
 qbool        Match_ServersKnown(void);
+qbool        Match_ServersFailed(void);   // ...the list couldn't be fetched (it's asked again at the retry pace)
 const char  *Match_ServerContinent(void);        // the continent in use ("eu")...
 int          Match_ServerContinents(match_continent_t *out, int max);   // ...those with servers, in order
 int          Match_Servers(match_server_t *out, int max);               // ...its servers, the busiest first, the down ones last
@@ -86,6 +87,12 @@ color_t      Match_ModeColorOf(const char *id);  // ...its colour (a premade tea
 color_t      Match_PickedColor(void);            // ...the picked queue's mode's (PLAY's ground takes it)...
 color_t      Match_QueueColor(int i);            // ...queue i you're in's (none: the picked one's)
 void         Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle);   // its living art, t into its sequence, cut to clip (idle: still and grey)
+// ...playing while the pointer's on it (PLAY's tiles, HOME's, the profile's mode rows): the
+// moment of its sequence for `key` of a list (hot: the pointer on it now; 99, its end, while it
+// isn't). c: the list's clock, the one playing and since when.
+typedef struct { int key; double t0; } qwl_art_clock_t;
+#define ART_CLOCK_INIT { -1, 0 }
+float        Match_ModeArtTime(qwl_art_clock_t *c, int key, qbool hot);
 void         Match_PrefetchModeArt(void);
 // in the game
 qbool        Match_OnServer(void);               // in the match and on its server now...
