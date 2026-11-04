@@ -61,6 +61,16 @@ int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
 // is, forced colours don't show on it (they do on a classic .pcx).
 qbool QWL_Host_SkinIs32(const char *name);
 
+// The crosshair pictures there are (<gamedir>/crosshairs: .png, .tga, .jpg),
+// by name: what `crosshairimage` takes.
+int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max);
+
+// A crosshair where SET UP MY QUAKE asks (r_draw.c): style (`crosshair`) or
+// image (`crosshairimage`, "" none), in the player's colour, centred on
+// (cx, cy) (2D, the menus' coordinates); box > 0 fills a box that wide, else
+// as big as on a screen screen_w wide at crosshairsize `size`.
+void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy, float box, float screen_w, float size);
+
 // Cvars, commands and the API session; safe to call more than once.
 void QWL_Host_Init(void);
 

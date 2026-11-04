@@ -35,6 +35,7 @@ $Id: gl_draw.c,v 1.104 2007-10-18 05:28:23 dkure Exp $
 #include "r_state.h"
 #include "r_trace.h"
 #include "r_renderer.h"
+#include "qwl_host.h"
 
 void CachePics_Init(void);
 void Draw_InitCharset(void);
@@ -715,6 +716,61 @@ void Draw_Crosshair (void)
 		}
 		Draw_SetCrosshairTextMode(false);
 	}
+}
+
+// QWLeague: a crosshair drawn where the UI asks (SET UP MY QUAKE's preview
+// and its style chips), in the player's crosshaircolor / crosshairalpha.
+// style: `crosshair` (1 the '+', or crosshair.txt; 2-7 built in), image: a
+// crosshairs/ image's name instead ("" none). Centred on (cx, cy), in the 2D
+// coordinates the menus draw in. box > 0: it fills a box that wide; else it's
+// as big as on a screen screen_w wide at crosshairsize `size`.
+void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy, float box, float screen_w, float size)
+{
+	mpic_t *pic = NULL, *img;
+	float frac, w, texel;
+	byte col[4];
+	int pixel_size = CrosshairPixelSize(), texels = 1;
+
+	if (current_crosshair_pixel_size != pixel_size) {
+		BuildBuiltinCrosshairs();
+	}
+	col[0] = crosshaircolor.color[0];
+	col[1] = crosshaircolor.color[1];
+	col[2] = crosshaircolor.color[2];
+	col[3] = bound(0, crosshairalpha.value, 1) * 255;
+	size = bound(0, size, 20);
+
+	if (image && image[0] && (img = Draw_CachePicSafe(va("crosshairs/%s", image), false, true))) {
+		pic = img;
+		texels = pic->width;
+		frac = pic->width * size / max(1, VID_RenderWidth2D());   // as big as on the screen: its own pixels
+	}
+	else if (style >= 2 && style <= NUMCROSSHAIRS + 1) {
+		pic = &crosshairs_builtin[style - 2];
+		texels = pixel_size;
+		frac = pixel_size * size / 320.0f;   // scaled with the screen (crosshairscalemethod 0)
+	}
+	else if (style == 1 && (customcrosshair_loaded & CROSSHAIR_TXT)) {
+		pic = &crosshairtexture_txt;
+		texels = pixel_size;
+		frac = pixel_size * size / 320.0f;
+	}
+	else if (style == 1) {   // the console font's '+'
+		float s = box > 0 ? box / 8 : screen_w / vid.width;
+		Draw_SetCrosshairTextMode(true);
+		Draw_SCharacter(cx - 4 * s, cy - 4 * s, '+', s);
+		Draw_SetCrosshairTextMode(false);
+		return;
+	}
+	else {
+		return;
+	}
+	// placed as Draw_Crosshair places it: (texels / 2 - 0.5) of a texel before
+	// the centre, so the shapes' middle texel (texels / 2 - 1) is on it
+	w = box > 0 ? box : screen_w * frac;
+	texel = w / max(1, texels);
+	R_DrawImage(cx - (texels * 0.5f - 0.5f) * texel, cy - (texels * 0.5f - 0.5f) * texel, w, w,
+	            pic->sl, pic->tl, pic->sh - pic->sl, pic->th - pic->tl, col, false, pic->texnum, false, true);
 }
 
 void Draw_TextBox(float x, float y, int width, int lines)

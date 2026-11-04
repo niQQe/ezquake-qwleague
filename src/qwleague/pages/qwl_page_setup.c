@@ -64,6 +64,7 @@ static const char *const wiz_cvars[] = {
 	"r_teamskincolor", "r_enemyskincolor", "r_skincolormode", "teamskin", "enemyskin",
 	"teamtopcolor", "teambottomcolor", "enemytopcolor", "enemybottomcolor", "r_fullbrightSkins",
 	"sensitivity", "m_pitch", "cl_weaponhide", "cl_weaponhide_axe", "in_raw",   // CONTROLS (its binds: Controls_Snapshot)
+	"fov", "r_drawviewmodel", "crosshair", "crosshairimage", "crosshairsize", "crosshairscale", "crosshaircolor",   // HOW IT LOOKS
 };
 #define WIZ_CVARS ((int)(sizeof(wiz_cvars) / sizeof(*wiz_cvars)))
 
@@ -163,7 +164,7 @@ static qbool Wiz_SideOn(int s, int t)
 	return forced;
 }
 
-static void Wiz_HSVToRGB(const float *hsv, byte *rgb)
+void Setup_HSVToRGB(const float *hsv, byte *rgb)
 {
 	float h = (float)fmod(hsv[0], 1.0) * 6, s = hsv[1], v = hsv[2], f = h - (int)h;
 	float c[6][3] = { { 1, f, 0 }, { 1 - f, 1, 0 }, { 0, 1, f }, { 0, 1 - f, 1 }, { f, 0, 1 }, { 1, 0, 1 - f } };
@@ -171,7 +172,7 @@ static void Wiz_HSVToRGB(const float *hsv, byte *rgb)
 	for (k = 0; k < 3; k++) rgb[k] = (byte)(255 * v * (1 - s + s * c[(int)h % 6][k]) + 0.5f);
 }
 
-static void Wiz_RGBToHSV(const byte *rgb, float *hsv)
+void Setup_RGBToHSV(const byte *rgb, float *hsv)
 {
 	float r = rgb[0] / 255.0f, g = rgb[1] / 255.0f, b = rgb[2] / 255.0f;
 	float mx = max(r, max(g, b)), mn = min(r, min(g, b)), d = mx - mn, h = 0;
@@ -189,7 +190,7 @@ static color_t Wiz_HSVColour(float h, float s, float v)
 {
 	float hsv[3] = { h, s, v };
 	byte rgb[3];
-	Wiz_HSVToRGB(hsv, rgb);
+	Setup_HSVToRGB(hsv, rgb);
 	return RGBA_TO_COLOR(rgb[0], rgb[1], rgb[2], 255);
 }
 
@@ -197,7 +198,7 @@ static color_t Wiz_HSVColour(float h, float s, float v)
 static void Wiz_TintApply(int s)
 {
 	byte rgb[3];
-	Wiz_HSVToRGB(wiz_hsv[s], rgb);
+	Setup_HSVToRGB(wiz_hsv[s], rgb);
 	Wiz_Set(wiz_sides[s].tint, va("%d %d %d", rgb[0], rgb[1], rgb[2]));
 }
 
@@ -231,7 +232,7 @@ static void Wiz_SidesLoad(void)
 	int s;
 	for (s = 0; s < 2; s++) {
 		byte rgb[3];
-		if (Wiz_SideTint(s, rgb)) Wiz_RGBToHSV(rgb, wiz_hsv[s]);
+		if (Wiz_SideTint(s, rgb)) Setup_RGBToHSV(rgb, wiz_hsv[s]);
 		else {
 			wiz_hsv[s][0] = wiz_sides[s].hue;
 			wiz_hsv[s][1] = wiz_hsv[s][2] = 1;
@@ -284,6 +285,7 @@ static void Setup_Enter(void)
 	}
 	for (i = 0; i < WIZ_CVARS; i++) strlcpy(wiz_found[i], Wiz_Get(wiz_cvars[i]), sizeof(wiz_found[i]));
 	Controls_Snapshot();
+	Looks_Enter();
 	UI_PreloadModel(WIZ_PLAYER);
 	wiz_live = true;
 	wiz_step = WIZ_WHO;
@@ -305,6 +307,7 @@ static void Setup_Leave(void)
 {
 	int i;
 	Controls_Blur();
+	Looks_Blur();
 	Glyphs_Leave();
 	if (wiz_live) {
 		for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
@@ -324,6 +327,7 @@ static void Setup_Back(void)
 static void Setup_Save(void)
 {
 	Controls_Blur();          // a sensitivity half typed counts
+	Looks_Blur();             // ...a field of view too
 	Wiz_Set("in_raw", "1");   // always, never asked: nobody plays without it now
 	if (!QWL_Config_Backup()) {   // no backup, no write: what's there may be all a player has
 		wiz_unsaved = true;
@@ -343,6 +347,7 @@ static void Setup_Step(int s)
 	s = bound(0, s, WIZ_STEPS - 1);
 	if (s == wiz_step) return;
 	Controls_Blur();
+	Looks_Blur();
 	wiz_step = s;
 	UI_Sound(QWL_SND_TICK);
 }
@@ -438,12 +443,11 @@ static void Draw_SidePlayer(int s, float cx, float foot, float h, float alpha)
 	UI_Model(cx, foot, h, WIZ_PLAYER, -60 + wiz_side_yaw[s] + (wiz_drag == s ? 0 : 12 * (float)sin(t * 0.5)), 6, 1, COL_ACCENT, 1, &pose, alpha);   // -90 faces you
 }
 
-// The tint's colour picker: a square of saturation (across) and value (down)
-// in the hue picked, the hue bar under it; dragged (Setup_Mouse).
-static void Draw_TintPicker(int s, qwl_rect_t sq, qwl_rect_t hue)
+// A colour picker: a square of saturation (across) and value (down) in the
+// hue picked, the hue bar under it (its regions the caller's).
+void Setup_DrawPicker(qwl_rect_t sq, qwl_rect_t hue, const float *hsv)
 {
 	const int cols = 24, rows = 12, hues = 36;
-	const float *hsv = wiz_hsv[s];
 	float cw = sq.w / cols, ch = sq.h / rows, hw = hue.w / hues;
 	int i, j;
 	for (j = 0; j < rows; j++) {
@@ -455,6 +459,12 @@ static void Draw_TintPicker(int s, qwl_rect_t sq, qwl_rect_t hue)
 	UI_Circle(sq.x + hsv[1] * sq.w, sq.y + (1 - hsv[2]) * sq.h, 4, Wiz_HSVColour(hsv[0], hsv[1], hsv[2]));
 	for (i = 0; i < hues; i++) UI_Fill(Rect(hue.x + i * hw, hue.y, hw + 0.5f, hue.h), Wiz_HSVColour(i / (float)hues, 1, 1));
 	UI_Fill(Rect(hue.x + hsv[0] * hue.w - 1.5f, hue.y - 3, 3, hue.h + 6), COL_WHITE);
+}
+
+// The tint's colour picker; dragged (Setup_Mouse).
+static void Draw_TintPicker(int s, qwl_rect_t sq, qwl_rect_t hue)
+{
+	Setup_DrawPicker(sq, hue, wiz_hsv[s]);
 	UI_Region(HIT_WSV0 + s, sq);
 	UI_Region(HIT_WHUE0 + s, hue);
 	wiz_sv[s] = sq;
@@ -691,6 +701,7 @@ static void Draw_Setup(float dt)
 	body = Rect(m, y + 112, CW - 2 * m, foot.y - 24 - (y + 112));
 	if (wiz_step == WIZ_WHO) Draw_Who(body, dt);
 	else if (wiz_step == WIZ_CONTROLS) Controls_Draw(body, dt);
+	else if (wiz_step == WIZ_LOOK) Looks_Draw(body, dt);
 	else Draw_Later(body);
 
 	// back and on
@@ -737,6 +748,7 @@ static void Setup_Mouse(const mouse_state_t *ms)
 		return;
 	}
 	if (wiz_step == WIZ_CONTROLS && Controls_Mouse(ms)) return;
+	if (wiz_step == WIZ_LOOK && Looks_Mouse(ms)) return;
 	if (ms->button_down == 1) {
 		for (s = 0; s < 2; s++) {
 			if (Wiz_In(wiz_sv[s])) wiz_pick = 2 * s;
@@ -754,6 +766,7 @@ static qbool Setup_Click(int id)
 	qwl_me_t me;
 	if (Glyphs_Click(id)) return true;   // the glyph picker, while it's up: all of it
 	if (wiz_step == WIZ_CONTROLS && Controls_Click(id)) return true;
+	if (wiz_step == WIZ_LOOK && Looks_Click(id)) return true;
 	me = QWL_API_Me();
 	if (id == HIT_WNAME) Glyphs_Open(GLYPHS_NAME, me.nick[0] ? me.nick : me.username);   // what you're shown: to edit from
 	else if (id == HIT_WTEAM) Glyphs_Open(GLYPHS_TEAM, Wiz_Get("team"));
@@ -799,6 +812,7 @@ static qbool Setup_Key(int key, wchar unichar)
 {
 	if (Glyphs_Key(key, unichar)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Key(key, unichar)) return true;
+	if (wiz_step == WIZ_LOOK && Looks_Key(key, unichar)) return true;
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {   // over a card's skins: they scroll
 		int s;
 		for (s = 0; s < 2; s++) {
@@ -826,6 +840,7 @@ static void Setup_Persist(qwl_persist_t *p)
 	PERSIST(p, wiz_skin_scroll);
 	Glyphs_Persist(p);
 	Controls_Persist(p);
+	Looks_Persist(p);
 }
 
 // The steps, in the top bar.

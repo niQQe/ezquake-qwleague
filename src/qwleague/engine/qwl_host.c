@@ -64,18 +64,29 @@ qbool QWL_UI_NeutralGamma(void)
 	return key_dest == key_menu && m_state == m_qwleague;
 }
 
-int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max)
+// The pictures in <gamedir>/<dir> matching `pattern`, by name, each once.
+static int QWL_Host_Pictures(const char *dir, const char *pattern, char names[][QWL_SKIN_NAME], int max)
 {
-	dir_t d = Sys_listdir(va("%s/skins", com_gamedir), "\\.(png|tga|jpg|pcx)$", SORT_BY_NAME);
+	dir_t d = Sys_listdir(va("%s/%s", com_gamedir, dir), pattern, SORT_BY_NAME);
 	int i, n = 0;
 	for (i = 0; i < d.numfiles && n < max; i++) {
 		char name[QWL_SKIN_NAME];
 		if (d.files[i].isdir) continue;
 		COM_StripExtension(d.files[i].name, name, sizeof(name));
-		if (n && !strcasecmp(names[n - 1], name)) continue;   // the same skin as another picture
+		if (n && !strcasecmp(names[n - 1], name)) continue;   // the same one as another picture
 		strlcpy(names[n++], name, QWL_SKIN_NAME);
 	}
 	return n;
+}
+
+int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max)
+{
+	return QWL_Host_Pictures("skins", "\\.(png|tga|jpg|pcx)$", names, max);
+}
+
+int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max)
+{
+	return QWL_Host_Pictures("crosshairs", "\\.(png|tga|jpg)$", names, max);
 }
 
 qbool QWL_Host_SkinIs32(const char *name)

@@ -35,6 +35,23 @@ qbool Controls_Key(int key, wchar unichar);   // true: taken (a key being bound,
 qbool Controls_Mouse(const mouse_state_t *ms);   // true: taken (a mouse button being bound, the slider)
 void  Controls_Persist(qwl_persist_t *p);
 
+// The HOW IT LOOKS step (qwl_page_setup_looks.c): field of view, the weapon
+// model, the crosshair, over a preview; settings made as they're picked.
+#define QWL_HITS_LOOKS (QWL_HITS_SETUP + 500)   // its regions' ids, from here
+void  Looks_Enter(void);         // the wizard opened: what's set, read
+void  Looks_Blur(void);          // the step left: a field typed in stands
+void  Looks_Draw(qwl_rect_t r, float dt);
+qbool Looks_Click(int id);       // true: its (a click elsewhere returns false)
+qbool Looks_Key(int key, wchar unichar);        // true: taken (a field typed into)
+qbool Looks_Mouse(const mouse_state_t *ms);     // true: taken (a slider, the colour)
+void  Looks_Persist(qwl_persist_t *p);
+
+// A colour picker (a saturation / value square in the hue, the hue bar under
+// it) drawn for hsv; the regions are the caller's. HSV (0-1) to and from RGB.
+void  Setup_DrawPicker(qwl_rect_t sq, qwl_rect_t hue, const float *hsv);
+void  Setup_HSVToRGB(const float *hsv, byte *rgb);
+void  Setup_RGBToHSV(const byte *rgb, float *hsv);
+
 // Setting `cvar` kept as it is now when the wizard's left without saving (the
 // name, once the account has it: the account's change isn't the wizard's to undo).
 void  Setup_Keep(const char *cvar);
