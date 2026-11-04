@@ -16,6 +16,7 @@ typedef enum { GLYPHS_NAME, GLYPHS_TEAM } glyphs_kind_t;
 
 void  Glyphs_Open(glyphs_kind_t kind, const char *bytes);   // to edit `bytes` (raw, as the setting holds them)
 qbool Glyphs_IsOpen(void);
+void  Glyphs_Leave(void);                 // the wizard left: closed (unless a name's save is on the way: its answer lands when it's back)
 void  Glyphs_Draw(float dt);                // the page's overlay: over the bars
 qbool Glyphs_Click(int id);                 // while open: every click is its (true)
 qbool Glyphs_Key(int key, wchar unichar);   // ...and every key

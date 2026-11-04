@@ -104,6 +104,11 @@ static void Glyphs_Close(void)
 	gl_open = gl_saving = false;
 }
 
+void Glyphs_Leave(void)
+{
+	if (!gl_saving) Glyphs_Close();
+}
+
 static void Glyphs_Add(int b)
 {
 	int len = (int)strlen(gl_bytes);

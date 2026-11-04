@@ -305,6 +305,7 @@ static void Setup_Leave(void)
 {
 	int i;
 	Controls_Blur();
+	Glyphs_Leave();
 	if (wiz_live) {
 		for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);
 		Controls_Restore();
@@ -622,11 +623,11 @@ static void Draw_Who(qwl_rect_t r, float dt)
 	// your name and team, your colours, and you on the scoreboard
 	e = HeaderIn(3, 0.05f, 0.5f); old = PushAlpha(e);
 	Draw_Label(left.x, y, "NAME");
-	Draw_Label(left.x + left.w * 0.66f + 16, y, "TEAM");
-	y += 18;
-	Draw_GlyphBox(Rect(left.x, y, left.w * 0.66f, 40), HIT_WNAME, Wiz_MyName(), "your name");
-	Draw_GlyphBox(Rect(left.x + left.w * 0.66f + 16, y, left.w * 0.34f - 16, 40), HIT_WTEAM, Wiz_Get("team"), "no tag");
+	Draw_GlyphBox(Rect(left.x, y + 18, left.w, 40), HIT_WNAME, Wiz_MyName(), "your name");
 	y += 72;
+	Draw_Label(left.x, y, "TEAM");   // under the name, as wide
+	Draw_GlyphBox(Rect(left.x, y + 18, left.w, 40), HIT_WTEAM, Wiz_Get("team"), "no tag");
+	y += 82;
 	Draw_Label(left.x, y, "TOP COLOUR");
 	Draw_Colours(left.x, y + 18, left.w, HIT_WTOP0, top);
 	y += 82;

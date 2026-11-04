@@ -25,6 +25,8 @@ qwl_page_setup.h.
 #define CTL_KEYS    ((int)(sizeof(keybindings) / sizeof(keybindings[0])))
 #define CTL_ROWS    12    // a list's rows at most
 #define CTL_WEAPONS 8
+#define CTL_ART     40    // a weapon's emblem, square...
+#define CTL_GAP     6     // ...and the room between two
 
 enum { CTL_MOVE, CTL_SHOOT, CTL_TEAM, CTL_TABS };
 
@@ -33,6 +35,7 @@ enum {
 	HIT_CACT0, HIT_CACT_LAST = HIT_CACT0 + 31,           // an action's key (movement 0-15, team messages 16-31)
 	HIT_CACTX0, HIT_CACTX_LAST = HIT_CACTX0 + 31,        // ...unbound
 	HIT_CSENS, HIT_CSENSF, HIT_CDPI, HIT_CCM, HIT_CINVERT,
+	HIT_CHELP,                                           // the ? by the hint: what the numbers are
 	HIT_CHIDE0, HIT_CHIDE_LAST = HIT_CHIDE0 + 2,          // back to the shotgun: never, always, in 4on4 (cl_weaponhide 0 1 2)
 	HIT_CADD0, HIT_CADD_LAST = HIT_CADD0 + 2,            // add a fire / switch / select key
 	HIT_CKEY0, HIT_CKEY_LAST = HIT_CKEY0 + 3 * CTL_ROWS - 1,       // a row's key (pressed: another)
@@ -360,12 +363,11 @@ static void C_Chip(qwl_rect_t r, int id, const char *label, qbool on)
 	UI_Region(id, r);
 }
 
-// Unbind: a bin, not an X (an X reads as a key among keys).
+// Unbind: a bin, not an X (an X reads as a key among keys), with no box round it.
 static void C_Bin(qwl_rect_t r, int id)
 {
 	qbool hot = UI_Hover() == id;
-	UI_NineSlice(r, 8, hot ? "rr-surface-3" : "rr-surface", 1.0f);
-	UI_Pic(Rect(r.x + (r.w - 16) / 2, r.y + (r.h - 16) / 2, 16, 16), "icon-trash", hot ? 1.0f : 0.6f);
+	UI_Pic(Rect(r.x + (r.w - 16) / 2, r.y + (r.h - 16) / 2, 16, 16), "icon-trash", hot ? 1.0f : 0.5f);   // the icon alone: no box
 	UI_Region(id, r);
 	if (hot) UI_Tooltip("Unbind");
 }
@@ -475,37 +477,64 @@ static void Draw_Move(qwl_rect_t r)
 
 static int C_StripAt(int slot);
 
-// A row's weapons: the eight, the best first (LG to the axe), the ones in its
-// list lit with their place in it.
+// A row's weapons: the eight emblems, the best first (LG to the axe), CTL_GAP
+// apart: full in its list with their place in it, faint out of it.
 static void C_Strip(qwl_rect_t r, int slot, const ctl_row_t *row, qbool single)
 {
-	float cw = r.w / CTL_WEAPONS;
+	float pitch = (r.w + CTL_GAP) / CTL_WEAPONS, a = pitch - CTL_GAP;
 	int i, j;
-	ctl_strip[slot] = r;   // first: the cells ask where the pointer is on it (C_StripAt) as they're drawn
+	ctl_strip[slot] = r;   // first: the emblems ask where the pointer is on it (C_StripAt) as they're drawn
 	for (i = 0; i < CTL_WEAPONS; i++) {
-		qwl_rect_t c = Rect(r.x + i * cw + 1, r.y, cw - 2, r.h);
-		int at = -1, wn = CTL_WEAPONS - i;   // cell i: weapon 8 - i
-		qwl_text_t t;
+		qwl_rect_t art = Rect(r.x + i * pitch, r.y + (r.h - a) / 2, a, a);
+		int at = -1, wn = CTL_WEAPONS - i;   // emblem i: weapon 8 - i
+		qbool hot = UI_Hover() == HIT_CSTRIP0 + slot && C_StripAt(slot) == wn;
+		const char *pic = va("mastery/%s", ctl_weapon_art[wn - 1]);
 		for (j = 0; j < row->n; j++) if (row->w[j] == wn) at = j;
 		if (single && at > 0) at = -1;
-		t = TLabel(8, at >= 0 ? COL_WHITE : COL_FG_DIM);
-		t.track = 0.1f;
-		UI_NineSlice(c, 6, at >= 0 ? "rr-accent" : "rr-surface", at >= 0 ? 1.0f : 0.8f);
-		{   // the weapon's art, square in the cell: full in the list, dim out of it
-			float s = min(c.w, c.h) - 6;
-			qwl_rect_t art = Rect(c.x + (c.w - s) / 2, c.y + (c.h - s) / 2, s, s);
-			const char *pic = va("mastery/%s", ctl_weapon_art[wn - 1]);
-			if (UI_PicExists(pic)) UI_Pic(art, pic, at >= 0 ? 1.0f : 0.35f);
-			else UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, ctl_weapon[wn - 1]);   // the art not baked: its name
+		if (UI_PicExists(pic)) UI_Pic(art, pic, at >= 0 ? 1.0f : hot ? 0.6f : 0.25f);
+		else {   // the art not baked: its name
+			qwl_text_t t = TLabel(8, at >= 0 ? COL_WHITE : COL_FG_DIM);
+			UI_TextBox(art, t, HA_CENTER, VA_MIDDLE, ctl_weapon[wn - 1]);
 		}
-		if (at >= 0 && !single) {   // its place in the list, a badge in the corner
-			qwl_rect_t b = Rect(c.x + c.w - 15, c.y + 2, 13, 13);
+		if (at >= 0 && !single) {   // its place in the list, a badge on the emblem's corner
+			qwl_rect_t b = Rect(art.x + art.w - 15, art.y + 2, 13, 13);
 			UI_Circle(b.x + b.w / 2, b.y + b.h / 2, 7, COL_WHITE);
 			UI_TextBox(b, TBody(9, COL_ROW), HA_CENTER, VA_MIDDLE, va("%d", at + 1));
 		}
-		if (UI_Hover() == HIT_CSTRIP0 + slot && C_StripAt(slot) == wn) UI_TooltipAt(ctl_weapon_name[wn - 1], c);
+		if (hot) UI_TooltipAt(ctl_weapon_name[wn - 1], art);
 	}
 	UI_Region(HIT_CSTRIP0 + slot, r);   // one for the eight: the weapon's worked out from where it's pressed
+}
+
+// The switch keys that set what fire key `key` fires: "C, F, Q" ("" none).
+static const char *C_SwitchesOf(int key)
+{
+	static char out[96];
+	int i;
+	out[0] = 0;
+	for (i = 0; i < ctl_nrows[LIST_SWITCH]; i++) {
+		if (ctl_rows[LIST_SWITCH][i].target != key) continue;
+		if (out[0]) strlcat(out, ", ", sizeof(out));
+		strlcat(out, C_KeyName(ctl_rows[LIST_SWITCH][i].key), sizeof(out));
+	}
+	return out;
+}
+
+// A switch's target that's something else now (bound, and not a fire key):
+// pressing the switch takes that away.
+static qbool C_TargetClash(int target)
+{
+	int i;
+	if (target < 0 || !C_Bind(target)[0]) return false;
+	for (i = 0; i < ctl_nrows[LIST_FIRE]; i++) if (ctl_rows[LIST_FIRE][i].key == target) return false;
+	return true;
+}
+
+static void C_SmallLabel(qwl_rect_t r, int ha, const char *str)
+{
+	qwl_text_t t = TLabel(8, COL_FG_2);
+	t.track = 0.2f;
+	UI_TextBox(r, t, ha, VA_MIDDLE, str);
 }
 
 static void Draw_Shoot(qwl_rect_t r, float dt)
@@ -513,23 +542,36 @@ static void Draw_Shoot(qwl_rect_t r, float dt)
 	static const char *const title[LISTS] = { "FIRE KEYS", "SWITCH KEYS", "SELECT KEYS" };
 	static const char *const say[LISTS] = {
 		"A key that fires the first weapon of its list that you have.",
-		"A key that changes what another key fires.",
+		"A key that sets what another key fires.",
 		"A key that only takes a weapon out (fire with another).",
 	};
 	static const char *const example[LISTS] = { "MOUSE2  +fire 8 3 2 1", "Q  bind MOUSE2 +fire 8 3 2 1", "MOUSE4  weapon 7" };
 	static const char *const add[LISTS] = { "+ ADD A FIRE KEY", "+ ADD A SWITCH KEY", "+ ADD A SELECT KEY" };
-	const float rh = 104;   // a row: its key(s) over a gap, then the weapons' strip (40: their art square)
+	const float rh = 8 + 28 + 8 + CTL_ART + 8;   // a row: its key(s), then the emblems under them
 	float colw = (r.w - 2 * 24) / 3;
+	float hw;
 	int l, i;
 
 	C_ReadRows();
 	C_HideRow(Rect(r.x, r.y, min(r.w, 640.0f), 36));
-	// what the numbers on the weapons are, over the keys they're on: a priority list
-	UI_TextFit(r.x, r.y + 52, TBody(12, COL_FG_2), r.w,
-	           "The numbers on the weapons are an order: firing, a key takes the first of its weapons you have, with ammo. Don't have it, it falls back to the next.");
+	// how the emblems are picked; what the numbers on them are, under the ?
+	{
+		static const char hint[] = "Click the weapons in the order a key should try them. Click one again to take it out.";
+		UI_TextFit(r.x, r.y + 52, TBody(12, COL_FG_2), r.w - 40, hint);
+		hw = min(r.w - 40, UI_TextWidth(TBody(12, COL_FG_2), hint));
+	}
+	{
+		qwl_rect_t q = Rect(r.x + hw + 10, r.y + 50, 20, 20);
+		qbool hot = UI_Hover() == HIT_CHELP;
+		UI_Circle(q.x + 10, q.y + 10, 10, hot ? COL_FG_2 : COL_FG_DIM);
+		UI_TextBox(q, TBody(11, COL_ROW), HA_CENTER, VA_MIDDLE, "?");
+		UI_Region(HIT_CHELP, q);
+		if (hot) UI_TooltipAt("The numbers are an order: firing, a key takes the first of its weapons you have, with ammo. Don't have it, it falls back to the next.", q);
+	}
 	for (l = 0; l < LISTS; l++) {
 		qwl_rect_t col = Rect(r.x + l * (colw + 24), r.y + 90, colw, r.h - 90);   // under the switch and the numbers' line
 		qwl_rect_t list = Rect(col.x, col.y + 42, col.w - 12, col.h - 42 - 36 - 8);   // the rows (room for a scrollbar), over the ADD chip
+		float sw = min(list.w - 20, CTL_WEAPONS * (CTL_ART + CTL_GAP) - CTL_GAP), bw = sw + 20;   // the emblems' width; a row's, round them
 		qwl_scroll_t *sc = &ctl_col_scroll[l];
 		float total = ctl_nrows[l] ? ctl_nrows[l] * (rh + 8) - 8 : 40, y;
 		C_Label(col.x, col.y, title[l]);
@@ -542,34 +584,50 @@ static void Draw_Shoot(qwl_rect_t r, float dt)
 		UI_HitBounds(list);   // a row scrolled half out is pressable only where it shows
 		y = list.y - sc->pos;
 		if (!ctl_nrows[l]) {   // the example, as a placeholder's
-			UI_NineSlice(Rect(list.x, y, list.w, 40), 8, "rr-surface", 0.5f);
-			UI_TextBox(Rect(list.x + 14, y, list.w - 28, 40), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, va("e.g.  %s", example[l]));
+			UI_NineSlice(Rect(list.x, y, bw, 40), 8, "rr-surface", 0.5f);
+			UI_TextBox(Rect(list.x + 14, y, bw - 28, 40), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, va("e.g.  %s", example[l]));
 		}
 		for (i = 0; i < ctl_nrows[l]; i++, y += rh + 8) {
 			const ctl_row_t *row = &ctl_rows[l][i];
 			int slot = l * CTL_ROWS + i;
-			qwl_rect_t box = Rect(list.x, y, list.w, rh);
+			qwl_rect_t box = Rect(list.x, y, bw, rh);
+			float sx = box.x + 10, ky = box.y + 8, kw = 92;
+			qwl_rect_t bin = Rect(sx + sw - (sw + CTL_GAP) / CTL_WEAPONS / 2 + CTL_GAP / 2 - 14, ky, 28, 28);   // over the last emblem (the axe)
 			if (y + rh < list.y || y > list.y + list.h) continue;   // scrolled out: nothing to draw or press
 			UI_Box(box, COL_ROW);
-			C_KeyChip(Rect(box.x + 10, box.y + 10, 110, 30), HIT_CKEY0 + slot, row->key, ctl_wait == WAIT_REKEY && ctl_wait_arg == row->key);
-			if (l == LIST_SWITCH) {
-				qwl_text_t lt = TLabel(8, COL_FG_2);
-				lt.track = 0.2f;
-				UI_TextBox(Rect(box.x + 120, box.y + 10, 76, 30), lt, HA_CENTER, VA_MIDDLE, "REBINDS");
-				C_KeyChip(Rect(box.x + 196, box.y + 10, 110, 30), HIT_CTGT0 + i, row->target, ctl_wait == WAIT_TARGET && ctl_wait_arg == row->key);
+			// the key's left edge on the first emblem's, the bin over the last
+			C_KeyChip(Rect(sx, ky, kw, 28), HIT_CKEY0 + slot, row->key, ctl_wait == WAIT_REKEY && ctl_wait_arg == row->key);
+			if (l == LIST_SWITCH) {   // "C SETS MOUSE2 TO FIRE": the key it sets, then what
+				qwl_rect_t tg = Rect(sx + kw + 48, ky, kw, 28);
+				C_SmallLabel(Rect(sx + kw, ky, 48, 28), HA_CENTER, "SETS");
+				C_KeyChip(tg, HIT_CTGT0 + i, row->target, ctl_wait == WAIT_TARGET && ctl_wait_arg == row->key);
+				C_SmallLabel(Rect(tg.x + tg.w + 8, ky, bin.x - tg.x - tg.w - 8, 28), HA_LEFT, "TO FIRE");
+				if (C_TargetClash(row->target)) {   // it's something else now: a mark on it, why under the pointer
+					UI_Circle(tg.x + tg.w - 6, tg.y + 6, 4, COL_GOLD);
+					if (UI_Hover() == HIT_CTGT0 + i) {
+						char why[160];
+						snprintf(why, sizeof(why), "%s is \"%s\" now, not a fire key: ", C_KeyName(row->target), C_Bind(row->target));
+						strlcat(why, C_KeyName(row->key), sizeof(why));
+						strlcat(why, " replaces that.", sizeof(why));
+						UI_Tooltip(why);
+					}
+				}
 			}
-			C_Bin(Rect(box.x + box.w - 10 - 30, box.y + 10, 30, 30), HIT_CDEL0 + slot);
-			C_Strip(Rect(box.x + 10, box.y + rh - 10 - 40, box.w - 20, 40), slot, row, l == LIST_SELECT);
+			else if (l == LIST_FIRE && C_SwitchesOf(row->key)[0]) {   // the switch keys that change it
+				C_SmallLabel(Rect(sx + kw + 12, ky, bin.x - sx - kw - 20, 28), HA_LEFT, va("CHANGED BY %s", C_SwitchesOf(row->key)));
+			}
+			C_Bin(bin, HIT_CDEL0 + slot);
+			C_Strip(Rect(sx, ky + 28 + 8, sw, CTL_ART), slot, row, l == LIST_SELECT);
 		}
 		UI_HitBoundsEnd();
 		UI_ClipEnd();
 		if (sc->max > 0) {
 			float th = list.h * list.h / (list.h + sc->max), ty = list.y + (list.h - th) * sc->pos / sc->max;
-			UI_NineSlice(Rect(col.x + col.w - 4, ty, 4, th), 2, "rr-white", 0.18f);
+			UI_NineSlice(Rect(col.x + bw + 6, ty, 4, th), 2, "rr-white", 0.18f);
 		}
 		{
 			qbool waiting = ctl_wait == WAIT_ADD && ctl_wait_arg == (int)l;
-			C_Chip(Rect(col.x, col.y + col.h - 36, col.w, 36), HIT_CADD0 + l, waiting ? "PRESS THE KEY FOR IT" : add[l], waiting);
+			C_Chip(Rect(col.x, col.y + col.h - 36, bw, 36), HIT_CADD0 + l, waiting ? "PRESS THE KEY FOR IT" : add[l], waiting);
 			if (waiting && UI_Hover() == HIT_CADD0 + l) UI_Tooltip("Press a key, or click here with the mouse button you want. ESC, or a click anywhere else: never mind.");
 		}
 	}
@@ -617,7 +675,7 @@ static int C_StripAt(int slot)
 {
 	qwl_rect_t r = ctl_strip[slot];
 	if (r.w <= 0) return 0;
-	return CTL_WEAPONS - bound(0, (int)((qwl_ui.mx - r.x) / (r.w / CTL_WEAPONS)), CTL_WEAPONS - 1);   // LG first (C_Strip)
+	return CTL_WEAPONS - bound(0, (int)((qwl_ui.mx - r.x) / ((r.w + CTL_GAP) / CTL_WEAPONS)), CTL_WEAPONS - 1);   // LG first (C_Strip)
 }
 
 // A key pressed while one's wanted: where it goes.
@@ -680,6 +738,7 @@ qbool Controls_Click(int id)
 		ctl_eat_click = false;
 		return true;
 	}
+	if (id == HIT_CHELP) return true;   // the ? only explains, under the pointer
 	if (id < QWL_HITS_CONTROLS || id > HIT_CDEL_LAST) {
 		Controls_Blur();
 		return false;
