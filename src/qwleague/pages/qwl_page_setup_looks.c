@@ -21,7 +21,7 @@ qwl_page_setup.c, qwl_page_setup.h.
 
 #define LK_SHOT_FOV  140.0f   // the preview's screenshots: taken at this FOV...
 #define LK_SHOT_ASP  (2560.0f / 1369.0f)   // ...this shape (the frame takes it)
-#define LK_IMAGES    24       // crosshair pictures shown at most
+#define LK_IMAGES    64       // crosshair pictures shown at most (one row, scrolled)
 #define LK_SCALES    4        // crosshairscale 0-3 offered (4, 5: bigger than anyone plays; under 0 the engine has none)
 #define LK_STYLES    7        // the chips: none, then the built-in looks (lk_style)
 
@@ -29,19 +29,22 @@ enum { LK_VIEW, LK_WORLD, LK_EFFECTS, LK_TABS };
 
 enum {
 	HIT_LTAB0 = QWL_HITS_LOOKS, HIT_LTAB_LAST = HIT_LTAB0 + LK_TABS - 1,
-	HIT_LFOV, HIT_LFOVF, HIT_LGUN, HIT_LSIZE, HIT_LSV, HIT_LHUE,
+	HIT_LFOV, HIT_LFOVF, HIT_LGUN, HIT_LSIZE, HIT_LSIZEF, HIT_LSV, HIT_LHUE,
 	HIT_LSTYLE0, HIT_LSTYLE_LAST = HIT_LSTYLE0 + LK_STYLES - 1,   // a style chip (lk_style)
 	HIT_LIMG0, HIT_LIMG_LAST = HIT_LIMG0 + LK_IMAGES - 1,          // a crosshairs/ picture
-	HIT_LSCALE0, HIT_LSCALE_LAST = HIT_LSCALE0 + LK_SCALES - 1     // crosshairscale
+	HIT_LSCALE0, HIT_LSCALE_LAST = HIT_LSCALE0 + LK_SCALES - 1,    // crosshairscale
+	HIT_LPREV, HIT_LNEXT                                           // the styles' row: back / on (no wheel needed)
 };
 
 static int lk_tab_now;
 static float lk_hsv[3];                   // the crosshair's colour, as picked
+static qwl_scroll_t lk_img_scroll;        // the styles' row, scrolled sideways (the wheel over it)
+TRANSIENT static qwl_rect_t lk_img_rect;  // ...where it was drawn
 TRANSIENT static char lk_images[LK_IMAGES][QWL_SKIN_NAME];
 TRANSIENT static int  lk_nimages = -1;    // -1: not looked for yet
 TRANSIENT static int  lk_drag;            // 0 none; the slider being dragged: HIT_LFOV / HIT_LSIZE; the picker: HIT_LSV / HIT_LHUE
 TRANSIENT static qwl_rect_t lk_fov_track, lk_size_track, lk_sv, lk_hue;
-TRANSIENT static qbool lk_focus;          // the FOV field typed into
+TRANSIENT static int  lk_focus;           // the field typed into: HIT_LFOVF, HIT_LSIZEF (0 none)
 TRANSIENT static CEditBox lk_field;
 
 // The style chips' `crosshair`: none, then each look the engine has (6 is
@@ -86,17 +89,17 @@ void Looks_Enter(void)
 {
 	lk_nimages = QWL_Host_Crosshairs(lk_images, LK_IMAGES);
 	L_ColourLoad();
-	lk_focus = false;
+	lk_focus = 0;
 	lk_drag = 0;
 }
 
+// What was typed stands: a number, in the setting's range; else as it was.
 void Looks_Blur(void)
 {
-	if (lk_focus) {
-		float v = (float)atof(lk_field.text);
-		if (v > 0) L_Set("fov", va("%g", bound(10, v, 140)));
-	}
-	lk_focus = false;
+	float v = (float)atof(lk_field.text);
+	if (lk_focus == HIT_LFOVF && v > 0) L_Set("fov", va("%g", bound(10, v, 140)));
+	else if (lk_focus == HIT_LSIZEF && v > 0) L_Set("crosshairsize", va("%g", bound(0.1f, v, 20)));
+	lk_focus = 0;
 	lk_drag = 0;
 }
 
@@ -133,6 +136,20 @@ static void L_Slider(qwl_rect_t r, int id, float u, qwl_rect_t *track)
 	*track = t;
 }
 
+// A setting's row: its slider (u: 0-1 along it) and its field (typed in when
+// focused: any value the setting takes), the same for every one.
+static void L_SliderField(float x, float y, float w, int slider_id, int field_id, float u, qwl_rect_t *track, const char *shown)
+{
+	L_Slider(Rect(x, y, w - 110, 34), slider_id, u, track);
+	if (lk_focus == field_id) UI_TextField(field_id, Rect(x + w - 90, y, 90, 34), &lk_field, NULL, true, false);
+	else {
+		CEditBox e;
+		CEditBox_Init(&e, 40, 12);
+		strlcpy(e.text, shown, sizeof(e.text));
+		UI_TextField(field_id, Rect(x + w - 90, y, 90, 34), &e, NULL, false, false);
+	}
+}
+
 // The canvas into the 2D coordinates the engine draws in (the crosshair's).
 static float L_ScreenX(float x) { return (x + qwl_ui.ox) * qwl_ui.s * qwl_ui.xs; }
 static float L_ScreenY(float y) { return (y + qwl_ui.oy) * qwl_ui.s; }
@@ -147,93 +164,121 @@ static void L_Preview(qwl_rect_t r)
 	UI_Fill(r, COL_ROW);
 	UI_PicRoundedAt(r, art, atoi(L_Get("r_drawviewmodel")) ? "preview/view-gun" : "preview/view", 10, 1);
 	QWL_Draw_CrosshairPreview(atoi(L_Get("crosshair")), L_Get("crosshairimage"), L_ScreenX(r.x + r.w / 2), L_ScreenY(r.y + r.h / 2),
-	                          0, r.w * qwl_ui.s * qwl_ui.xs, (float)atof(L_Get("crosshairsize")));
+	                          0, r.w * qwl_ui.s * qwl_ui.xs, (float)atof(L_Get("crosshairsize")), NULL);
 }
 
-// A style chip: the crosshair itself in it, in the player's colour.
-static void L_StyleChip(qwl_rect_t c, int id, int style, const char *image, qbool on)
+// A style chip: the crosshair itself in it, in the player's colour. The engine
+// draws that past the UI's clip: it's cut to `within` (the row) itself.
+static void L_StyleChip(qwl_rect_t c, qwl_rect_t within, int id, int style, const char *image, qbool on)
 {
+	float clip[4] = { L_ScreenX(within.x), L_ScreenY(within.y), within.w * qwl_ui.s * qwl_ui.xs, within.h * qwl_ui.s };
 	// the one in use: an accent rim round it
 	UI_NineSlice(c, 8, UI_Hover() == id ? "rr-surface-2" : "rr-surface", 1.0f);
 	if (on) UI_NineSlice(c, 8, "rim-accent", 1.0f);
 	if (!style && !image) UI_TextBox(c, TLabel(8, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "NONE");
-	else QWL_Draw_CrosshairPreview(style, image ? image : "", L_ScreenX(c.x + c.w / 2), L_ScreenY(c.y + c.h / 2), c.h * 0.55f * qwl_ui.s, 0, 0);
+	else QWL_Draw_CrosshairPreview(style, image ? image : "", L_ScreenX(c.x + c.w / 2), L_ScreenY(c.y + c.h / 2), c.h * 0.55f * qwl_ui.s, 0, 0, clip);
 	UI_Region(id, c);
 }
 
-static void Draw_View(qwl_rect_t r)
+static void Draw_View(qwl_rect_t r, float dt)
 {
 	qwl_rect_t left = RCutLeft(&r, min(420.0f, r.w * 0.38f), 40), right = r;
 	float y = left.y, fov = (float)atof(L_Get("fov")), size = (float)atof(L_Get("crosshairsize"));
 	const char *image = L_Get("crosshairimage");
 	int style = atoi(L_Get("crosshair")), i, n;
 
-	// field of view: a slider (70-140, where people play), the field for any (10-140)
-	L_Label(left.x, y, "FIELD OF VIEW");
+	// the weapon's switch on top, then two cards: the field of view and the
+	// crosshair (style, scale, size, colour); inside each, the same 16 of room
+	const float pad = 16, cw = 36, gap = 4;   // cw: a style chip
+	float ix = left.x + pad, iw = left.w - 2 * pad, card_h;
+	int pics = max(0, lk_nimages);
+
+	// the weapon: a switch of its own, as wide as the cards
+	L_Switch(Rect(left.x, y, left.w, 40), HIT_LGUN, "SHOW YOUR WEAPON", atoi(L_Get("r_drawviewmodel")) != 0);
+	y += 40 + 16;
+
+	// THE FIELD OF VIEW: a slider (70-140, where people play), the field for any (10-140)
+	card_h = pad + 22 + 34 + 8 + 16 + pad;
+	UI_Box(Rect(left.x, y, left.w, card_h), COL_ROW);
+	y += pad;
+	L_Label(ix, y, "FIELD OF VIEW");
 	y += 22;
-	L_Slider(Rect(left.x, y, left.w - 110, 34), HIT_LFOV, (fov - 70) / 70, &lk_fov_track);
-	if (lk_focus) UI_TextField(HIT_LFOVF, Rect(left.x + left.w - 90, y, 90, 34), &lk_field, NULL, true, false);
-	else {
-		CEditBox e;
-		CEditBox_Init(&e, 40, 12);
-		strlcpy(e.text, L_Get("fov"), sizeof(e.text));
-		UI_TextField(HIT_LFOVF, Rect(left.x + left.w - 90, y, 90, 34), &e, NULL, false, false);
-	}
-	y += 40;
-	UI_Paragraph(left.x, y, TBody(11, COL_FG_DIM), left.w, 16, "Measured on a 4:3 screen: a wide one shows more at the sides.");
-	y += 40;
+	L_SliderField(ix, y, iw, HIT_LFOV, HIT_LFOVF, (fov - 70) / 70, &lk_fov_track, L_Get("fov"));
+	y += 34 + 8;
+	UI_TextFit(ix, y, TBody(11, COL_FG_DIM), iw, "Measured on a 4:3 screen: a wide one shows more at the sides.");
+	y += 16 + pad + 16;
 
-	L_Switch(Rect(left.x, y, left.w, 36), HIT_LGUN, "SHOW YOUR WEAPON", atoi(L_Get("r_drawviewmodel")) != 0);
-	y += 58;
-
-	// the crosshair: its style (none, the built-in ones, the pictures), size, colour
-	L_Label(left.x, y, "CROSSHAIR");
-	y += 20;
-	{
-		const float cw = 44, gap = 6;
-		int per = max(1, (int)((left.w + gap) / (cw + gap))), at = 0;
+	// THE CROSSHAIR: its style (none, the built-in ones, the pictures), scale, size, colour
+	card_h = pad + 22 + cw + 10 + 8 + 30 + 14 + 22 + 34 + 14 + 20 + 72 + 10 + 12 + pad;
+	UI_Box(Rect(left.x, y, left.w, card_h), COL_ROW);
+	y += pad;
+	L_Label(ix, y, "CROSSHAIR");
+	y += 22;
+	{   // one row: none, the built-in looks, then the player's pictures; scrolled sideways
 		qbool img_on = image[0] != 0;
-		for (i = 0; i < LK_STYLES; i++, at++) {
-			L_StyleChip(Rect(left.x + (at % per) * (cw + gap), y + (at / per) * (cw + gap), cw, cw), HIT_LSTYLE0 + i, lk_style[i], NULL,
-			            !img_on && (style == lk_style[i] || (style == 6 && lk_style[i] == 7)));
+		qwl_scroll_t *sc = &lk_img_scroll;
+		qwl_rect_t row = Rect(ix, y, iw, cw);
+		n = LK_STYLES + pics;
+		if (n * (cw + gap) - gap > iw) {   // more than fit: arrows either end, the row between
+			UI_ChevronButton(HIT_LPREV, Rect(ix, y, 26, cw), -1);
+			UI_ChevronButton(HIT_LNEXT, Rect(ix + iw - 26, y, 26, cw), 1);
+			row = Rect(ix + 32, y, iw - 64, cw);
 		}
-		n = max(0, lk_nimages);
-		for (i = 0; i < n; i++, at++) {
-			L_StyleChip(Rect(left.x + (at % per) * (cw + gap), y + (at / per) * (cw + gap), cw, cw), HIT_LIMG0 + i, 0, lk_images[i],
-			            img_on && !strcasecmp(image, lk_images[i]));
-			if (UI_Hover() == HIT_LIMG0 + i) UI_Tooltip(va("crosshairs/%s", lk_images[i]));
+		sc->max = max(0.0f, n * (cw + gap) - gap - row.w);
+		sc->to = bound(0, sc->to, sc->max);
+		UI_ScrollStep(sc, dt);
+		lk_img_rect = row;
+		UI_ClipBegin(row);
+		UI_HitBounds(row);   // a chip scrolled half out is pressable only where it shows
+		for (i = 0; i < n; i++) {
+			qwl_rect_t c = Rect(row.x + i * (cw + gap) - sc->pos, y, cw, cw);
+			int k = i - LK_STYLES;
+			if (c.x + c.w < row.x || c.x > row.x + row.w) continue;
+			if (k < 0) {
+				L_StyleChip(c, row, HIT_LSTYLE0 + i, lk_style[i], NULL, !img_on && (style == lk_style[i] || (style == 6 && lk_style[i] == 7)));
+			}
+			else {
+				L_StyleChip(c, row, HIT_LIMG0 + k, 0, lk_images[k], img_on && !strcasecmp(image, lk_images[k]));
+				if (UI_Hover() == HIT_LIMG0 + k) UI_Tooltip(va("crosshairs/%s", lk_images[k]));
+			}
 		}
-		y += ((at + per - 1) / per) * (cw + gap) + 10;
+		UI_HitBoundsEnd();
+		UI_ClipEnd();
+		if (sc->max > 0) {   // how far along: a thin bar under the row
+			float tw = row.w * row.w / (row.w + sc->max), tx = row.x + (row.w - tw) * sc->pos / sc->max;
+			UI_NineSlice(Rect(tx, y + cw + 4, tw, 4), 2, "rr-white", 0.18f);
+		}
+		y += cw + 10 + 8;
 	}
 	{   // the built-in ones' grid (crosshairscale: 8, 16, 32... pixels): bigger and sharper; a picture is its own size, the '+' a letter
 		static const char *const name[LK_SCALES] = { "1X", "2X", "4X", "8X" };
 		qbool built_in = !image[0] && style >= 2;
 		int now = atoi(L_Get("crosshairscale"));
-		float w = (left.w - 110 - (LK_SCALES - 1) * 6) / LK_SCALES;
+		float w = (iw - 110 - (LK_SCALES - 1) * 6) / LK_SCALES;
 		qwl_text_t t = TLabel(9, built_in ? COL_FG_2 : COL_FG_DIM);
 		t.track = 0.2f;
-		UI_TextBox(Rect(left.x, y, 110, 30), t, HA_LEFT, VA_MIDDLE, "SCALE");
+		UI_TextBox(Rect(ix, y, 110, 30), t, HA_LEFT, VA_MIDDLE, "SCALE");
 		for (i = 0; i < LK_SCALES; i++) {
-			qwl_rect_t c = Rect(left.x + 110 + i * (w + 6), y, w, 30);
+			qwl_rect_t c = Rect(ix + 110 + i * (w + 6), y, w, 30);
 			qwl_text_t ct = TLabel(9, !built_in ? COL_FG_DIM : now == i ? COL_WHITE : COL_FG_2);
 			UI_NineSlice(c, 8, built_in && now == i ? "rr-accent" : built_in && UI_Hover() == HIT_LSCALE0 + i ? "rr-surface-3" : "rr-surface", built_in ? 1.0f : 0.5f);
 			UI_TextBox(c, ct, HA_CENTER, VA_MIDDLE, name[i]);
 			if (built_in) UI_Region(HIT_LSCALE0 + i, c);
-			else if (i == 0) UI_Region(HIT_LSCALE0, Rect(left.x + 110, y, left.w - 110, 30));   // only to say why it's off
+			else if (i == 0) UI_Region(HIT_LSCALE0, Rect(ix + 110, y, iw - 110, 30));   // only to say why it's off
 		}
 		if (UI_Hover() == HIT_LSCALE0)
 			UI_Tooltip(built_in ? "The grid a built-in crosshair is drawn on: each step twice as big, and sharper."
 			                    : "Only for the built-in crosshairs (2 and up): a picture is drawn at its own size, the + is a letter. Use SIZE.");
-		y += 42;
+		y += 30 + 14;
 	}
-	L_Label(left.x, y, va("SIZE   %.2g", size));
-	y += 16;
-	L_Slider(Rect(left.x, y, left.w, 30), HIT_LSIZE, (size - 0.25f) / 2.75f, &lk_size_track);
-	y += 40;
-	L_Label(left.x, y, "COLOUR");
-	y += 18;
-	lk_sv = Rect(left.x, y, left.w, 90);
-	lk_hue = Rect(left.x, y + 100, left.w, 12);
+	L_Label(ix, y, "SIZE");
+	y += 22;
+	L_SliderField(ix, y, iw, HIT_LSIZE, HIT_LSIZEF, (size - 0.25f) / 2.75f, &lk_size_track, va("%g", size));
+	y += 34 + 14;
+	L_Label(ix, y, "COLOUR");
+	y += 20;
+	lk_sv = Rect(ix, y, iw, 72);
+	lk_hue = Rect(ix, y + 72 + 10, iw, 12);
 	Setup_DrawPicker(lk_sv, lk_hue, lk_hsv);
 	UI_Region(HIT_LSV, lk_sv);
 	UI_Region(HIT_LHUE, lk_hue);
@@ -249,7 +294,6 @@ void Looks_Draw(qwl_rect_t r, float dt)
 {
 	float x = r.x, old = PushAlpha(HeaderIn(3, 0.05f, 0.5f));
 	int t;
-	(void)dt;
 	lk_fov_track.w = lk_size_track.w = lk_sv.w = lk_hue.w = 0;
 	if (lk_nimages < 0) Looks_Enter();   // after a live reload
 	for (t = 0; t < LK_TABS; t++) {   // the step's own tabs
@@ -263,7 +307,7 @@ void Looks_Draw(qwl_rect_t r, float dt)
 		x += w + 6;
 	}
 	r = Rect(r.x, r.y + 52, r.w, r.h - 52);
-	if (lk_tab_now == LK_VIEW) Draw_View(r);
+	if (lk_tab_now == LK_VIEW) Draw_View(r, dt);
 	else {
 		qwl_rect_t box = Rect(r.x, r.y, min(r.w, 640.0f), 100);
 		UI_Box(box, COL_ROW);
@@ -294,17 +338,17 @@ static void L_DragTo(void)
 
 qbool Looks_Click(int id)
 {
-	if (id < QWL_HITS_LOOKS || id > HIT_LSCALE_LAST) {
+	if (id < QWL_HITS_LOOKS || id > HIT_LNEXT) {
 		Looks_Blur();
 		return false;
 	}
-	if (id != HIT_LFOVF) Looks_Blur();
+	if (id != lk_focus) Looks_Blur();   // another field, or anything else: the one typed in stands
 	if (id >= HIT_LTAB0 && id <= HIT_LTAB_LAST) lk_tab_now = id - HIT_LTAB0;
-	else if (id == HIT_LFOVF) {
-		if (!lk_focus) {
-			lk_focus = true;
+	else if (id == HIT_LFOVF || id == HIT_LSIZEF) {
+		if (lk_focus != id) {
+			lk_focus = id;
 			CEditBox_Init(&lk_field, 40, 12);
-			strlcpy(lk_field.text, L_Get("fov"), sizeof(lk_field.text));
+			strlcpy(lk_field.text, id == HIT_LFOVF ? L_Get("fov") : va("%g", atof(L_Get("crosshairsize"))), sizeof(lk_field.text));
 			lk_field.pos = (unsigned)strlen(lk_field.text);
 		}
 		return true;
@@ -320,6 +364,7 @@ qbool Looks_Click(int id)
 			if (!atoi(L_Get("crosshair"))) L_Set("crosshair", "2");   // under the picture, so off isn't what's kept if it's taken away
 		}
 	}
+	else if (id == HIT_LPREV || id == HIT_LNEXT) UI_ScrollBy(&lk_img_scroll, (id == HIT_LPREV ? -3 : 3) * 40.0f);   // three chips (36 and the gap)
 	else if (id >= HIT_LSCALE0 && id <= HIT_LSCALE_LAST) {
 		if (!L_Get("crosshairimage")[0] && atoi(L_Get("crosshair")) >= 2) L_Set("crosshairscale", va("%d", id - HIT_LSCALE0));
 		else return true;   // off: the tooltip says why
@@ -331,9 +376,14 @@ qbool Looks_Click(int id)
 
 qbool Looks_Key(int key, wchar unichar)
 {
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && lk_img_rect.w > 0 && qwl_ui.mx >= lk_img_rect.x && qwl_ui.mx < lk_img_rect.x + lk_img_rect.w
+	    && qwl_ui.my >= lk_img_rect.y && qwl_ui.my < lk_img_rect.y + lk_img_rect.h) {   // over the pictures: they scroll
+		UI_ScrollBy(&lk_img_scroll, key == K_MWHEELUP ? -100 : 100);
+		return true;
+	}
 	if (!lk_focus) return false;
 	if (key == K_ENTER || key == KP_ENTER) Looks_Blur();
-	else if (key == K_ESCAPE) lk_focus = false;
+	else if (key == K_ESCAPE) lk_focus = 0;
 	else CEditBox_Key(&lk_field, key, unichar);
 	return true;
 }
@@ -354,4 +404,5 @@ void Looks_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, lk_tab_now);
 	PERSIST(p, lk_hsv);
+	PERSIST(p, lk_img_scroll);
 }

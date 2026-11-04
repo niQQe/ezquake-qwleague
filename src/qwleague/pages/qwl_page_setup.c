@@ -448,16 +448,16 @@ static void Draw_SidePlayer(int s, float cx, float foot, float h, float alpha)
 void Setup_DrawPicker(qwl_rect_t sq, qwl_rect_t hue, const float *hsv)
 {
 	const int cols = 24, rows = 12, hues = 36;
-	float cw = sq.w / cols, ch = sq.h / rows, hw = hue.w / hues;
+	float cw = sq.w / cols, ch = sq.h / rows, hw = hue.w / hues;   // each cell a unit into the next (none past the edge): no seam where they round apart
 	int i, j;
 	for (j = 0; j < rows; j++) {
 		for (i = 0; i < cols; i++) {
-			UI_Fill(Rect(sq.x + i * cw, sq.y + j * ch, cw + 0.5f, ch + 0.5f), Wiz_HSVColour(hsv[0], i / (cols - 1.0f), 1 - j / (rows - 1.0f)));
+			UI_Fill(Rect(sq.x + i * cw, sq.y + j * ch, i < cols - 1 ? cw + 1 : cw, j < rows - 1 ? ch + 1 : ch), Wiz_HSVColour(hsv[0], i / (cols - 1.0f), 1 - j / (rows - 1.0f)));
 		}
 	}
 	UI_Circle(sq.x + hsv[1] * sq.w, sq.y + (1 - hsv[2]) * sq.h, 6, COL_WHITE);
 	UI_Circle(sq.x + hsv[1] * sq.w, sq.y + (1 - hsv[2]) * sq.h, 4, Wiz_HSVColour(hsv[0], hsv[1], hsv[2]));
-	for (i = 0; i < hues; i++) UI_Fill(Rect(hue.x + i * hw, hue.y, hw + 0.5f, hue.h), Wiz_HSVColour(i / (float)hues, 1, 1));
+	for (i = 0; i < hues; i++) UI_Fill(Rect(hue.x + i * hw, hue.y, i < hues - 1 ? hw + 1 : hw, hue.h), Wiz_HSVColour(i / (float)hues, 1, 1));
 	UI_Fill(Rect(hue.x + hsv[0] * hue.w - 1.5f, hue.y - 3, 3, hue.h + 6), COL_WHITE);
 }
 

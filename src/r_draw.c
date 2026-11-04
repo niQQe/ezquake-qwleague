@@ -723,11 +723,12 @@ void Draw_Crosshair (void)
 // style: `crosshair` (1 the '+', or crosshair.txt; 2-7 built in), image: a
 // crosshairs/ image's name instead ("" none). Centred on (cx, cy), in the 2D
 // coordinates the menus draw in. box > 0: it fills a box that wide; else it's
-// as big as on a screen screen_w wide at crosshairsize `size`.
-void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy, float box, float screen_w, float size)
+// as big as on a screen screen_w wide at crosshairsize `size`. clip (x, y, w, h
+// in those coordinates; NULL none): only what's inside it is drawn.
+void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy, float box, float screen_w, float size, const float *clip)
 {
 	mpic_t *pic = NULL, *img;
-	float frac, w, texel;
+	float frac, w, texel, x0, y0, x1, y1, s0, t0, s1, t1;
 	byte col[4];
 	int pixel_size = CrosshairPixelSize(), texels = 1;
 
@@ -757,6 +758,9 @@ void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy,
 	}
 	else if (style == 1) {   // the console font's '+'
 		float s = box > 0 ? box / 8 : screen_w / vid.width;
+		if (clip && (cx - 4 * s < clip[0] || cx + 4 * s > clip[0] + clip[2] || cy - 4 * s < clip[1] || cy + 4 * s > clip[1] + clip[3])) {
+			return;   // a letter can't be cut: all of it or none
+		}
 		Draw_SetCrosshairTextMode(true);
 		Draw_SCharacter(cx - 4 * s, cy - 4 * s, '+', s);
 		Draw_SetCrosshairTextMode(false);
@@ -769,8 +773,24 @@ void QWL_Draw_CrosshairPreview(int style, const char *image, float cx, float cy,
 	// the centre, so the shapes' middle texel (texels / 2 - 1) is on it
 	w = box > 0 ? box : screen_w * frac;
 	texel = w / max(1, texels);
-	R_DrawImage(cx - (texels * 0.5f - 0.5f) * texel, cy - (texels * 0.5f - 0.5f) * texel, w, w,
-	            pic->sl, pic->tl, pic->sh - pic->sl, pic->th - pic->tl, col, false, pic->texnum, false, true);
+	x0 = cx - (texels * 0.5f - 0.5f) * texel;
+	y0 = cy - (texels * 0.5f - 0.5f) * texel;
+	x1 = x0 + w;
+	y1 = y0 + w;
+	s0 = pic->sl; s1 = pic->sh;
+	t0 = pic->tl; t1 = pic->th;
+	if (clip) {   // cut to the clip, the picture's coordinates with it
+		float cx0 = max(x0, clip[0]), cy0 = max(y0, clip[1]), cx1 = min(x1, clip[0] + clip[2]), cy1 = min(y1, clip[1] + clip[3]);
+		if (cx1 <= cx0 || cy1 <= cy0 || w <= 0) {
+			return;
+		}
+		s0 = pic->sl + (pic->sh - pic->sl) * (cx0 - x0) / w;
+		s1 = pic->sl + (pic->sh - pic->sl) * (cx1 - x0) / w;
+		t0 = pic->tl + (pic->th - pic->tl) * (cy0 - y0) / w;
+		t1 = pic->tl + (pic->th - pic->tl) * (cy1 - y0) / w;
+		x0 = cx0; y0 = cy0; x1 = cx1; y1 = cy1;
+	}
+	R_DrawImage(x0, y0, x1 - x0, y1 - y0, s0, t0, s1 - s0, t1 - t0, col, false, pic->texnum, false, true);
 }
 
 void Draw_TextBox(float x, float y, int width, int lines)
