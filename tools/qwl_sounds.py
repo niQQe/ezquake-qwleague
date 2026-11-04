@@ -65,6 +65,10 @@ what's measured is where the hits land and what band they sit in):
   ready    a match found, the ready check up: the web's ready-check sound
            (Quad, tools/sounds/ready-source.wav, from the frontend's
            static/sounds/ready-check-sound.mp3), as it is
+  enter    ENTERING GAME up after the draw: a cinematic ambient hit
+           (ElevenLabs, tools/sounds/enter-source.wav), as it is — in
+           stereo (the engine keeps sound/qwl's stereo; its width is half
+           its detail, summed to mono it went flat)
 """
 
 import functools
@@ -154,11 +158,13 @@ def snd_whoosh():
     x = np.tanh(1.8 * x / np.abs(x).max())
     return np.concatenate([np.zeros(int(0.07 * SR)), x])
 
-def source(name):
+def source(name, stereo=False):
+    """A source in tools/sounds: mono, or (stereo) its two sides as columns."""
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', name)
     with wave.open(src) as w:
-        assert w.getframerate() == SR and w.getnchannels() == 1 and w.getsampwidth() == 2
-        return np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
+        assert w.getframerate() == SR and w.getnchannels() == (2 if stereo else 1) and w.getsampwidth() == 2
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
+        return x.reshape(-1, 2) if stereo else x
 
 def snd_ambience():
     """The source as a loop: its last 3 s crossfaded (equal power) into its
@@ -398,6 +404,10 @@ def snd_ready():
     """The web's ready check (Quad), as it is."""
     return source('ready-source.wav').copy()
 
+def snd_enter():
+    """The cinematic ambient hit under ENTERING GAME, as it is (stereo)."""
+    return source('enter-source.wav', stereo=True).copy()
+
 def reverb(x, secs, dark_secs, wet, seed=7):
     """x in a hall: a tail of noise dying away over secs (to -60 dB) and,
     under it, a darker one (lowpassed) lasting dark_secs, 20 ms behind x;
@@ -440,16 +450,16 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'reveal_last': (snd_reveal_last, PEAK_DB),
           'vs': (snd_vs, -7.0), 'vs_sides': (snd_vs_sides, -15.0), 'queue': (snd_queue, PEAK_DB),
           'voice_vote': (snd_voice_vote, -6.0), 'ready': (snd_ready, -1.0),
-          'vote_hit': (snd_vote_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
+          'vote_hit': (snd_vote_hit, PEAK_DB), 'enter': (snd_enter, PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)
     fade = min(len(x), int(0.004 * SR))
-    x[-fade:] *= np.linspace(1, 0, fade)            # no click at its end
-    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2')
+    x[-fade:] *= np.linspace(1, 0, fade).reshape(-1, *([1] * (x.ndim - 1)))   # no click at its end
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2')   # (stereo: its sides interleaved)
     with wave.open(path, 'wb') as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.setnchannels(x.ndim); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes(pcm.tobytes())
 
 def write_loop(path, x, rms_db):

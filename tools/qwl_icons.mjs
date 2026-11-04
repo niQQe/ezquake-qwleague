@@ -55,6 +55,8 @@ const EXTRA = {
   star: S('<path d="M8 2.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.4l-3.2 1.7.6-3.6L2.8 6l3.6-.5z"/>'),
   eye: S('<path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.9"/>', 'stroke-width="1.4"'),
   back: S('<path d="M13 8H3.5M7.5 3.5L3 8l4.5 4.5"/>', 'stroke-width="1.8"'),
+  alert: S('<path d="M8 2.3L14.2 13H1.8z"/><path d="M8 6.4v3.1"/><circle cx="8" cy="11.3" r=".55" fill="currentColor" stroke="none"/>', 'stroke-width="1.4"'),
+  offline: S('<path d="M1.8 6.2a9 9 0 0 1 12.4 0M4 8.6a5.8 5.8 0 0 1 8 0M6.2 11a2.6 2.6 0 0 1 3.6 0"/><path d="M2.5 2.5l11 11"/>', 'stroke-width="1.4"'),
   lock: S('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>', 'stroke-width="1.5"'),
   smile: S('<circle cx="8" cy="8" r="5.8"/><path d="M5.6 9.4c.6.9 1.4 1.4 2.4 1.4s1.8-.5 2.4-1.4"/><circle cx="6" cy="6.6" r=".7" fill="currentColor"/><circle cx="10" cy="6.6" r=".7" fill="currentColor"/>', 'stroke-width="1.3"'),
   film: S('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12M2 10h12M5 3v3M8 3v3M11 3v3M5 10v3M8 10v3M11 10v3"/>', 'stroke-width="1.2"'),

@@ -235,6 +235,12 @@ def award_glyph(kind, size=128):
             star(12, 11.8, 4.4, 1.8)
     return _white(_ss_mask((size, size), draw))
 
+def greyscale(im):
+    """im in grey (its own light kept), its alpha as it was."""
+    g = im.convert('RGBA').convert('LA').convert('RGBA')
+    g.putalpha(im.getchannel('A'))
+    return g
+
 def keyed_icon(path, size=256, key=(255, 0, 255)):
     """An icon painted on a flat key colour (magenta): the key keyed out (its
     alpha from how much of the key a pixel holds, the key's spill taken back
@@ -415,21 +421,6 @@ def nine_rim(color, width=4):
     ImageDraw.Draw(im).rounded_rectangle((0, 0, 96 * k - 1, 96 * k - 1), 32 * k, outline=color + (255,), width=width * k)
     return im.resize((96, 96), Image.LANCZOS)
 
-def mode_tile(src, size=(144, 74), r=12):
-    """Landscape mode art, darkened toward the bottom-left where the label sits."""
-    W, H = px(size[0]), px(size[1])
-    art = cover(Image.open(src).convert('RGBA'), (W, H))
-    shade = Image.new('L', (W, H)); sp = shade.load()
-    for y in range(H):
-        for x in range(W):
-            fx, fy = x / W, y / H
-            sp[x, y] = int(max(0, min(1, 0.78 - 0.55 * fx * (1 - fy * 0.4) - 0.2 * (1 - fy))) * 255)
-    dark = Image.new('RGBA', (W, H), BG + (255,)); dark.putalpha(shade)
-    art = Image.alpha_composite(art, dark)
-    art.putalpha(rounded_mask((W, H), px(r)))
-    return art
-
-
 def line_fade(color=(0x3a, 0x3a, 0x45)):
     im = Image.new('RGBA', (1024, 4)); p = im.load()
     for x in range(1024):
@@ -571,7 +562,7 @@ def profile_cover(src, w=600):
     return im
 
 def avatar_ring(color, stroke=0.045):
-    """A round outline drawn in the same box as a portrait (UI_ProfileCard):
+    """A round outline drawn in the same box as a portrait (UI_Portrait):
     a pic, not UI_Circle, so it can't drift off the avatar sprite. stroke is
     a fraction of the box."""
     n = 512 * SS // 4 if SS > 1 else 512
@@ -795,6 +786,33 @@ def copy(path):
     return Image.open(path).convert('RGBA')
 
 
+def ach_badge(path, dark=28, sliver=0.012):
+    """An achievement's badge as the web has it, the black some have outside
+    a rounded frame cleared, so the panel behind shows there: from each corner
+    in, while it stays this dark (a channel at most `dark`), when that's no
+    more than a frame's corner leaves (`sliver` of the badge). A badge that
+    fills its square stops at once; one on a black ground of its own (more
+    than a sliver) is left as it is."""
+    im = copy(path)
+    px = im.load()
+    w, h = im.size
+    for corner in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        seen, todo, patch = set(), [corner], []
+        while todo and len(patch) <= sliver * w * h:
+            x, y = todo.pop()
+            if (x, y) in seen or not (0 <= x < w and 0 <= y < h):
+                continue
+            seen.add((x, y))
+            if max(px[x, y][:3]) > dark:
+                continue
+            patch.append((x, y))
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        if len(patch) <= sliver * w * h:
+            for x, y in patch:
+                px[x, y] = px[x, y][:3] + (0,)
+    return im
+
+
 # ---------------------------------------------------------------- clips, profile tabs
 
 def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
@@ -843,42 +861,14 @@ def map_card(src, size=(640, 360), r=9):
 # sci-fi chamber, Overwatch-clean and kept subtle — a corridor of soft panels
 # toward a hexed back wall, a few faint light strips — and the column of light
 # a relic hangs in. Neutral cool greys: the relic's light is laid over them.
-TR_W, TR_H = 1280, 720
 
 def trophy_chamber():
-    """The chamber: panels angling in toward a lit back wall (faint hexes on
-    it), their seams barely there, a few thin light strips along them, a
-    haze across the middle, dark at the edges."""
-    import numpy as np
-    W, H = TR_W, TR_H
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
-    # the back wall: a soft rectangle in the middle; the side panels run from it to the edges
-    bw, bh = 0.2, 0.26
-    back = np.clip(1 - np.maximum(np.abs(X) / bw, np.abs(Y) / bh), 0, 1) ** 0.4
-    t = np.clip(np.maximum(np.abs(X) / bw, np.abs(Y) / bh) - 1, 0, None)        # how far out from the back wall
-    k = np.exp(-(X / 0.34) ** 2 - (Y / 0.4) ** 2)                               # lit from the middle
-    base = np.array((11, 13, 19), dtype=float) + np.array((16, 19, 28), dtype=float) * k[..., None]
-    rgb = base.copy()
-    # panel seams: rings out from the back wall (perspective steps) and diagonals to the corners
-    ring = (np.abs(((np.log1p(t * 4)) * 3.2) % 1.0 - 0.5) > 0.485).astype(float) * (t > 0)
-    ax, ay = np.abs(X), np.abs(Y)
-    diag = np.exp(-((ax / bw - ay / bh) / 0.02) ** 2) * (t > 0)
-    seams = np.clip(ring * 0.7 + diag, 0, 1)
-    rgb += np.array((26, 30, 40), dtype=float) * (seams * (0.25 + 0.75 * k))[..., None] * 0.6
-    # faint hexes on the back wall
-    hx, hy = X * 34, Y * 34 / 0.866
-    q = np.round(hx - 0.5 * np.round(hy)); r_ = np.round(hy)
-    dx, dy = hx - (q + 0.5 * r_), (hy - r_) * 0.866
-    hexe = np.exp(-((np.maximum(np.abs(dx), np.abs(dx) * 0.5 + np.abs(dy) * 0.866) - 0.46) / 0.025) ** 2)
-    rgb += np.array((30, 36, 48), dtype=float) * (hexe * back * 0.35)[..., None]
-    # thin light strips: two along the side panels, one under the back wall
-    strip = np.exp(-((ay - 0.3) / 0.0025) ** 2) * (ax > 0.24) * np.clip(1 - (ax - 0.24) / 0.3, 0, 1)
-    strip += np.exp(-((Y - bh) / 0.0025) ** 2) * (ax < bw) * 0.7
-    rgb += np.array((120, 140, 170), dtype=float) * (strip * 0.35)[..., None]
-    # a haze across the middle, and dark at the edges
-    rgb += np.array((20, 24, 34), dtype=float) * np.exp(-(Y / 0.12) ** 2)[..., None] * 0.6
-    rgb *= np.clip(1.15 - (X ** 2 * 1.6 + Y ** 2 * 2.2), 0.25, 1)[..., None]
-    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+    """The chamber: a vault in cool steel, rendered (tools/blender/
+    qwl_trophy_vault.py, its render tools/art/trophy-vault.png): a polished
+    floor, the back wall's five niches where the relics hang (Relics_Draw's
+    places), ribbed walls and the ceiling's light strips running back to it.
+    At the screen's size: sharp."""
+    return Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'trophy-vault.png')).convert('RGBA')
 
 def relic_shaft():
     """The column a relic hangs in (white, tinted, added): a bright core in a
@@ -1155,18 +1145,89 @@ def honeycomb(size, r, seed, field, line=1.6):
         col += 1
     return big.resize(size, Image.LANCZOS)
 
-def banner_hex():
-    """The profile banner's pattern: large hexes from its left end (where the
-    card stands), fading and breaking up toward the middle. White, for tinting
-    (the accent, faintly)."""
-    w, h = px(900), px(150)
-    def field(x, y):
-        u = x / (w * 0.62)
-        if u >= 1.0:
-            return None
-        return ((1 - u) ** 1.3, None if u < 0.35 else (u - 0.35) / 0.65 * 0.9)
-    a = honeycomb((w, h), px(30), 13, field, line=1.4 * SCALE)
-    return Image.merge('RGBA', (*[Image.new('L', (w, h), 255)] * 3, a))
+STAGE_POLY_ASPECT = 1.4   # stage_poly's width over its height (qwl_page_profile_overview.c's OV_POLY_ASPECT)
+
+def _stage_poly_mesh(seed=7):
+    """The season tiles' facets: (W, H, triangles, each one's shade, its
+    fade at its height). A jittered grid, each cell cut corner to corner
+    either way; full over the top half, then a long smooth tail to nothing
+    at the foot."""
+    rnd = random.Random(seed)
+    W, H = px(300), px(215)
+    cols, rows = 9, 7
+    cw, ch = W / cols, H / rows
+    pts = {(c, r): ((c + (rnd.uniform(-0.38, 0.38) if 0 < c < cols else 0)) * cw,
+                    (r + (rnd.uniform(-0.38, 0.38) if 0 < r < rows else 0)) * ch)
+           for c in range(cols + 1) for r in range(rows + 1)}
+    def fade(y):
+        u = min(1.0, max(0.0, (y / H - 0.5) / 0.5))
+        return 1 - u * u * (3 - 2 * u)
+    tris = []
+    for c in range(cols):
+        for r in range(rows):
+            a, b, cc, dd = pts[c, r], pts[c + 1, r], pts[c + 1, r + 1], pts[c, r + 1]
+            tris += [(a, b, cc), (a, cc, dd)] if rnd.random() < 0.5 else [(a, b, dd), (b, cc, dd)]
+    shade = [rnd.uniform(0.2, 1.0) for _ in tris]
+    fades = [fade(sum(p[1] for p in t) / 3) for t in tris]
+    return W, H, tris, shade, fades
+
+def _white_on(a):
+    return Image.merge('RGBA', (*[Image.new('L', a.size, 255)] * 3, a))
+
+def stage_poly():
+    """The season tiles' stage pattern: the facets, each a shade of its
+    own, the seams a touch brighter, fading out down it (drawn past the
+    stage, into the tile). White, for tinting (a tile's colour, faintly)."""
+    W, H, tris, shade, fades = _stage_poly_mesh(); k = SS
+    big = Image.new('L', (W * k, H * k)); d = ImageDraw.Draw(big)
+    for t, sh, f in zip(tris, shade, fades):
+        d.polygon([(x * k, y * k) for x, y in t], fill=int(255 * sh * f))
+    for t, f in zip(tris, fades):   # the seams
+        d.line([(x * k, y * k) for x, y in t + (t[0],)], fill=int(255 * f), width=max(1, int(0.7 * SCALE * k)))
+    return _white_on(big.resize((W, H), Image.LANCZOS))
+
+FACET_COLS = 16   # stage_poly_facets' atlas: cells across
+
+def stage_poly_facets():
+    """The season tiles' facets one by one, for the ranking tile to light
+    each on its own in code (qwl_page_profile_overview.c, waves crossing
+    them): an atlas, a cell a facet, each cell its facet's bounding box from
+    its top left (all cells the size of the largest), the facet filled
+    white, its seams brighter, cut to the tile's rounded top corners as the
+    pattern is. Writes src/qwleague/generated/qwl_facets.h: each cell's place
+    over the pattern (fractions of it), its facet's place along the diagonal
+    the waves cross (0 at the top left), and the pattern's fade at it."""
+    W, H, tris, shade, fades = _stage_poly_mesh(); k = SS
+    boxes = [(math.floor(min(p[0] for p in t)), math.floor(min(p[1] for p in t))) for t in tris]
+    cw = max(math.ceil(max(p[0] for p in t)) - bx for t, (bx, by) in zip(tris, boxes)) + 2
+    ch = max(math.ceil(max(p[1] for p in t)) - by for t, (bx, by) in zip(tris, boxes)) + 2
+    corner = int(W * 0.025)
+    mask = rounded_mask((W, H + corner * 2), corner).crop((0, 0, W, H))
+    rows = (len(tris) + FACET_COLS - 1) // FACET_COLS
+    atlas = Image.new('L', (FACET_COLS * cw, rows * ch))
+    for n, (t, (bx, by)) in enumerate(zip(tris, boxes)):
+        big = Image.new('L', (cw * k, ch * k)); d = ImageDraw.Draw(big)
+        pts = [((x - bx) * k, (y - by) * k) for x, y in t]
+        d.polygon(pts, fill=int(255 * 0.75))
+        d.line(pts + [pts[0]], fill=255, width=max(1, int(0.7 * SCALE * k)))
+        cell = ImageChops.multiply(big.resize((cw, ch), Image.LANCZOS), mask.crop((bx, by, bx + cw, by + ch)))
+        atlas.paste(cell, ((n % FACET_COLS) * cw, (n // FACET_COLS) * ch))
+    cen = [(sum(p[0] for p in t) / 3 / W, sum(p[1] for p in t) / 3 / H) for t in tris]
+    diag = [(x * W / H + y) / (W / H + 1) for x, y in cen]
+    hdr = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'qwleague', 'generated', 'qwl_facets.h')
+    with open(hdr, 'w') as f:
+        f.write('// Generated by tools/qwl_assets.py (stage_poly_facets). Do not edit.\n'
+                '// The season tiles\' facets, one a cell of gfx/qwl/stage-poly-facets: where each\n'
+                '// cell sits over the pattern (fractions of it), its facet along the diagonal\n'
+                '// (0 the top left, 1 the bottom right), the pattern\'s fade at it.\n'
+                '#ifndef QWL_FACETS_H\n#define QWL_FACETS_H\n\n'
+                '#define QWL_FACETS     %d\n#define QWL_FACET_COLS %d\n#define QWL_FACET_W    %.5ff\n#define QWL_FACET_H    %.5ff\n\n'
+                'typedef struct { float x, y, diag, fade; } qwl_facet_t;\n\n'
+                'static const qwl_facet_t qwl_facets[QWL_FACETS] = {\n' % (len(tris), FACET_COLS, cw / W, ch / H))
+        for (bx, by), dg, fd in zip(boxes, diag, fades):
+            f.write('\t{ %.5ff, %.5ff, %.4ff, %.4ff },\n' % (bx / W, by / H, dg, fd))
+        f.write('};\n\n#endif\n')
+    return _white_on(atlas)
 
 
 # The slanted ends of a tab (the schedule rows' tab rising from their foot):
@@ -2250,6 +2311,7 @@ def manifest(st):
         'icon-award-trophy': lambda: award_glyph('trophy'), 'icon-award-medal': lambda: award_glyph('medal'),
         'icon-award-laurel': lambda: award_glyph('laurel'),
         'icon-qwlr': lambda: keyed_icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'qwlr-icon.png')),   # QWLR's emblem, full colour
+        'icon-qwlr-mono': lambda: greyscale(keyed_icon(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'qwlr-icon.png'))),   # ...in grey (unranked)
         'hex-badge': hex_badge, 'hex-badge-rim': lambda: hex_badge(True), 'rr-ink': lambda: nine_fill(BG), 'rr-bg': lambda: nine_fill(BG),
         'rr-accent': lambda: nine_fill(ACCENT), 'rr-accent-hot': lambda: nine_fill((255, 90, 60)),
         'rr-accent-dim': lambda: nine_fill((44, 18, 16)),
@@ -2288,9 +2350,6 @@ def manifest(st):
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6
         # living profile-card covers (UI_ProfileCard), 270 wide, corners as the stills
     }
-    for mode, art in [('1on1', 'mode-1on1'), ('aim', 'mode-aim'), ('2on2', 'mode-2on2'), ('4on4', 'mode-4on4'),
-                      ('4on4x', 'mode-4on4x'), ('2on2at', 'mode-clan2on2'), ('4on4at', 'mode-clan4on4')]:
-        m[f'tile-{mode}'] = (lambda a=art: mode_tile(f'{st}/modes/{a}.webp'))
     for t, h in TIERS.items():
         m[f'tier-{t}'] = (lambda t=t: copy(f'{st}/rank-tiers/{t}.webp'))
     for t, h in AURA.items():
@@ -2324,7 +2383,6 @@ def manifest(st):
     m['icon-chevron-down'] = chevron_down
     m['icon-caret-down'] = caret_down
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
-    m['avatar-ring'] = lambda: avatar_ring((58, 60, 70))
     m['avatar-ring-white'] = lambda: avatar_ring((255, 255, 255))   # for UI_Portrait to tint any colour
     m['avatar-ring-thick'] = lambda: avatar_ring((255, 255, 255), 0.06)   # ...thicker: the ready modal's players, tinted
     m['avatar-anon'] = avatar_anon
@@ -2377,9 +2435,11 @@ def manifest(st):
             m[f'mapcard/{f[:-5]}'] = (lambda f=f: map_card(f'{maps_dir}/{f}'))
     m['mapcard/_none'] = lambda: map_card(None)
     m['ring-arc'] = ring_arc
+    m['ring-arc-mono'] = lambda: greyscale(ring_arc())   # ...in grey (unranked)
     m['flank-plate'] = flank_plate
     m['flank-plate-r'] = lambda: flank_plate().transpose(Image.FLIP_LEFT_RIGHT)
-    m['banner-hex'] = banner_hex
+    m['stage-poly'] = stage_poly
+    m['stage-poly-facets'] = stage_poly_facets   # the ranking tile's: its facets one by one (and generated/qwl_facets.h)
     m['slant-cap'] = slant_cap                                                # (the top-left triangle; a point's lower half)
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
@@ -2421,7 +2481,7 @@ def manifest(st):
     # profile tabs: feat emblems, mastery tracks, item / weapon renders, relics
     for f in sorted(os.listdir(f'{st}/achievements')):
         if f.endswith('.webp'):
-            m[f'ach/{f[12:-5]}'] = (lambda f=f: copy(f'{st}/achievements/{f}'))
+            m[f'ach/{f[12:-5]}'] = (lambda f=f: ach_badge(f'{st}/achievements/{f}'))   # (the black round a rounded frame cleared)
     for f in sorted(os.listdir(f'{st}/mastery')):
         if f.endswith('.webp'):
             m[f'mastery/{f[8:-5]}'] = (lambda f=f: copy(f'{st}/mastery/{f}'))
@@ -2456,6 +2516,7 @@ def manifest(st):
     # left to right: full at the left edge easing out (a result's colour across a row)
     m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
+    m['ramp-down'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255))   # white, strongest at its top, easing out down it (a colour washing down a tile, tinted)
     m['relic-beam'] = relic_beam
     m['trophy-chamber'] = trophy_chamber
     m['relic-shaft'] = relic_shaft
