@@ -381,8 +381,8 @@ static void Activate(int id)
 {
 	if (id == HIT_NONE || id == HIT_MODAL) return;
 	UI_Flash(id);   // a nav cell it lands on flashes
-	if (id == HIT_RETRY) {   // TRY AGAIN, wherever it's drawn (a page, a panel, the sign-in, the offline strip)
-		QWL_API_RetryNow();
+	if (id >= HIT_RETRY0 && id <= HIT_RETRY_LAST) {   // TRY AGAIN, wherever it's drawn (a page, a panel, the sign-in, the offline strip)
+		Fetch_Retry();
 		UI_Sound(QWL_SND_TICK);
 		return;
 	}

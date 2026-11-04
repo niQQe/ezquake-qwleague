@@ -45,7 +45,7 @@ enum {
 #define FR_FIND_H   WP(44)
 #define FR_AV       WP(44)
 #define FR_BTN      WP(30)
-#define FR_EMPTY_H  WP(220)
+#define FR_EMPTY_H  WP(250)
 #define FR_DEBOUNCE 0.25    // seconds the search waits for the typing to stop
 #define FR_SAID_S   3.5     // ...how long what came of asking someone stays
 

@@ -28,6 +28,7 @@ typedef struct {
 	// The in-game name (ingame_nick): raw Quake charset bytes, 1-255, one char
 	// each (the website's glyph picker's); "" when unset (the username stands).
 	char nick[40];
+	qbool retrying;   // FAILED for a passing reason (no answer, the server's fault): checked again by itself
 	char error[128];
 } qwl_me_t;
 

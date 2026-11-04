@@ -158,8 +158,8 @@ static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, 
 	div_id = D->div_count ? D->divs[tour_div].id : 0;
 	for (i = 0; i < F->count; i++) if (!strcmp(F->items[i].stage, "group")) maxr = max(maxr, F->items[i].round);
 	if (F->state != QWL_LADDER_READY && !F->count) {
-		Draw_Fetch(Rect(x0, y, w, WP(240)), F->state, "FIXTURES", F->error);
-		return y + WP(240);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), F->state, "FIXTURES", F->error);
+		return y + FETCH_PANEL_H;
 	}
 	for (round = 1; round <= maxr; round++) {
 		int n = 0, k = 0;
@@ -288,8 +288,8 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 	float gap = WP(16), cw = (w - 2 * gap) / 3, ch = WP(196);
 	QWL_API_TTeams(tour_slug, &T);
 	if (T.state != QWL_LADDER_READY && !T.count) {
-		Draw_Fetch(Rect(x0, y, w, WP(240)), T.state, "TEAMS", T.error);
-		return y + WP(240);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), T.state, "TEAMS", T.error);
+		return y + FETCH_PANEL_H;
 	}
 	for (i = 0; i < T.count; i++) {
 		qwl_rect_t r = Rect(x0 + (n % 3) * (cw + gap), y + (n / 3) * (ch + gap), cw, ch);

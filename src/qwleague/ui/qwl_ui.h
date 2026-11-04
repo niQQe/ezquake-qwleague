@@ -122,6 +122,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define QWL_HEX_SWATCH2     0x363692
 // art tints
 #define COL_SUBDUED       QWL_RGB(0x8c8c8c, 255)  // multiplied over art: its colour toned down, still opaque
+#define COL_UNRANKED      QWL_RGB(0x8c8c8c, 255)  // unranked in a mode: its tiles' plain grey
 #define COL_IMPACT        QWL_RGB(0xe11d2a, 255)  // a hit landing: the red flash over a figure
 #define QWL_RADIUS_SOFT   4.0f   // a card's corner (rows, dropdowns): soft, barely rounded
 // a dropdown (UI_Dropdown): a dark box, its list a darker panel, the one

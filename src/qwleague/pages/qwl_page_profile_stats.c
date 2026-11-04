@@ -77,12 +77,17 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 	// the first row's columns: win rate, QWLR, the career, the points chart (the rows under it: what's left of the chart's column, and it)
 	float y = y0, e, old, c1 = w * 0.17f, cq = w * 0.13f, c3 = (w - c1 - cq - 3 * G) * 0.48f, c2 = w - c1 - cq - c3 - 3 * G, by, rowh;
 	int i, wins = 0, losses = 0, games, wr;
-	const qwl_pmode_t *modes = Prof_SeasonModes(P, who);   // the season looked at's
+	qwl_seasonp_t SP = Prof_SeasonModes(P, who);   // the season looked at's
+	const qwl_pmode_t *modes = SP.modes;
 	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
 	qbool awards, chart = stat_mode != 0;   // a mode's points over the season (OVERALL: no one ladder, its box says so)
 	char aw[3][12];
 
 	y += WP(42) + WP(26);   // the season's and the mode's dropdowns above it (Draw_Profile draws them last: they open over this)
+	if (SP.state != QWL_LADDER_READY) {   // the season's standings not in: no made-up record
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), SP.state, "THE SEASON", SP.error);
+		return y + FETCH_PANEL_H;
+	}
 
 	if (stat_mode == 0) {
 		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += modes[i].wins; losses += modes[i].losses; }

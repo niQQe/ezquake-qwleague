@@ -207,7 +207,8 @@ One blocking request from a worker thread. Returns the HTTP status, or -1 with
 `err` filled. `out` gets the body; `set` (optional) the cookies the server set.
 */
 static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
-static qbool unreached;  // the last request finished got no answer (QWL_API_Offline), guarded by mutex
+static qbool unreached;  // a request got no answer and none begun since has had one (QWL_API_Offline), guarded by mutex
+static double answered_at = -1000;   // when a request last got an answer, guarded by mutex
 static double retry_at = -1000;   // QWL_API_RetryNow's moment: what failed before it is due (QWLA_Due), guarded by mutex
 
 // Every request shares one connection cache, DNS cache and TLS session cache
@@ -247,13 +248,18 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
                     char *err, size_t errn)
 {
 	long status;
+	double started = Sys_DoubleTime();
 	SDL_LockMutex(qwla_mutex);
 	in_flight++;
 	SDL_UnlockMutex(qwla_mutex);
 	status = Request_(method, path, json_body, with_session, out, set, err, errn);
 	SDL_LockMutex(qwla_mutex);
 	in_flight--;
-	unreached = status < 0;
+	if (status > 0) {
+		unreached = false;
+		answered_at = Sys_DoubleTime();
+	}
+	else if (answered_at < started) unreached = true;   // (one begun before the server came back, timing out late, says nothing of now)
 	SDL_UnlockMutex(qwla_mutex);
 	return status;
 }
@@ -378,6 +384,11 @@ static long Request_(const char *method, const char *path, const char *json_body
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) {
 		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	}
+	else if (res == CURLE_WRITE_ERROR) {   // an answer bigger than `out` holds: answered, cut short (it won't parse)
+		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+		strlcpy(err, "The server's answer was too big to read.", errn);
+		if (status <= 0) status = -1;
 	}
 	else if (res == CURLE_OPERATION_TIMEDOUT) {
 		strlcpy(err, "The server took too long to answer.", errn);

@@ -3,9 +3,9 @@ The PROFILE page's insides, shared by its files and no one else (the screen
 sees page_profile and Profile_Open, qwl_menu.h):
 
   qwl_page_profile.c               whose profile, which tab, the header, the page
-  qwl_page_profile_overview.c      OVERVIEW: modes, the mode's season, its maps
-  qwl_page_profile_matches.c       MATCHES: the match history (and the match row
-                                   the overview shows too)
+  qwl_page_profile_overview.c      OVERVIEW: modes, the mode's season, its maps;
+                                   the points chart (STATISTICS' too)
+  qwl_page_profile_matches.c       MATCHES: the match history
   qwl_page_profile_stats.c         STATISTICS
   qwl_page_profile_mastery.c       MASTERY
   qwl_page_profile_achievements.c  ACHIEVEMENTS
@@ -21,6 +21,10 @@ dropdowns (drawn after the rest, so they lie over it) and live-reload state.
 
 #include "qwl_menu.h"
 
+// The points chart's points at most: before the first match, then after each
+// of the most matches any list it's drawn from holds.
+#define OV_PTS_MAX ((QWL_PROFILE_MATCHES > QWL_SEASON_MATCHES ? QWL_PROFILE_MATCHES : QWL_SEASON_MATCHES) + 1)
+
 // regions: one id space for the page, a range per tab
 enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
@@ -29,7 +33,7 @@ enum {
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
-	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + QWL_PROFILE_MATCHES,   // ...a match on its points chart
+	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + OV_PTS_MAX - 1,   // ...a match on its points chart (OVERVIEW's and STATISTICS')
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
 	HIT_PSEASON, HIT_PSEASON_LAST = HIT_PSEASON + 1 + SEASON_OPTS,   // the season's dropdown, OVERVIEW's and STATISTICS' (its box, its options, outside: past them)
 	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
@@ -53,7 +57,9 @@ const char *ProfileWho(void);                                   // whose profile
 extern int prof_season;
 void  Prof_Season(void);                         // the seasons to pick from kept current (one no longer listed: back to the one on now)
 void  Draw_ProfSeasonDrop(qwl_rect_t box);       // its dropdown (drawn last: its menu over the rest)
-const qwl_pmode_t  *Prof_SeasonModes(const qwl_profile_t *P, const char *who);   // their standing in it, per mode
+// Their standing in it, per mode, and whether it's in (why not, failed).
+typedef struct { const qwl_pmode_t *modes; qwl_ladder_state_t state; const char *error; } qwl_seasonp_t;
+qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who);
 // The season's matches, newest first, and whether they're in (why not, failed).
 typedef struct { const qwl_pmatch_t *items; int n; qwl_ladder_state_t state; const char *error; } qwl_seasonm_t;
 qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who);

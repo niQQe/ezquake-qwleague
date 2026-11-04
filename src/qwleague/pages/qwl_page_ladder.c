@@ -292,9 +292,10 @@ static float Draw_LadderList(qwl_rect_t win, const qwl_ladder_t *L, const char *
 		}
 		return 6 * (LR_H + LR_GAP);
 	}
-	if (L->state == QWL_LADDER_FAILED) {
-		Draw_Fetch(Rect(win.x, win.y, win.w, FETCH_PANEL_H), L->state, "THE LADDER", L->error);
-		return FETCH_PANEL_H;
+	if (L->state == QWL_LADDER_FAILED) {   // (in the window, all of it: a large UI scale leaves it short)
+		float h = min(win.h, FETCH_PANEL_H);
+		Draw_Fetch(Rect(win.x, win.y, win.w, h), L->state, "THE LADDER", L->error);
+		return h;
 	}
 	if (!L->count) {
 		if (ladder_season) Draw_LadderNote(win, "NO ONE FINISHED THIS SEASON HERE", "No one was ranked on this ladder when the season ended.");

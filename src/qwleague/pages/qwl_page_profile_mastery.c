@@ -129,7 +129,7 @@ float ProfMastery_Draw(float x0, float y0, float w, const char *who)
 		}
 		for (i = 0; i < A->fam_count; i++) {
 			qbool weapon = strstr(A->fams[i].id, "-kills") != NULL;
-			if (weapon != (g == 1)) continue;
+			if (weapon != (g == 1) || A->fams[i].tier_count <= 0) continue;   // (no tiers: nothing to climb, nothing to index)
 			Draw_MasteryCard(Rect(x0 + (n % cols) * (cw + WP(14)), y + (n / cols) * (ch + WP(14)), cw, ch), A, i, n + g * 4);
 			n++;
 		}

@@ -124,6 +124,7 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 	CURL *curl;
 	CURLcode res;
 	long status = 0;
+	curl_off_t got = 0;   // bytes in: none, the host never answered; some, the transfer stalled
 
 	snprintf(tmp, sizeof(tmp), "%s.part", path);
 	if (!(d.f = fopen(tmp, "wb"))) {
@@ -145,16 +146,18 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client");
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &got);
 	curl_easy_cleanup(curl);
 	fclose(d.f);
 	if (res != CURLE_OK || status != 200) {
 		remove(tmp);
 		if (res == CURLE_ABORTED_BY_CALLBACK) strlcpy(err, "Cancelled.", errn);
+		else if (res == CURLE_OPERATION_TIMEDOUT && !got) strlcpy(err, "The demo host didn't answer.", errn);
 		else if (res == CURLE_OPERATION_TIMEDOUT) strlcpy(err, "The download stalled. The demo host stopped sending.", errn);
 		else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) strlcpy(err, "Couldn't reach the demo host. Check your connection.", errn);
 		else if (res != CURLE_OK) snprintf(err, errn, "The download failed (%s).", curl_easy_strerror(res));
 		else if (status == 404) strlcpy(err, "The demo isn't on the demo host any more.", errn);
-		else QWL_API_FailText(status, "", err, errn);
+		else snprintf(err, errn, "The demo host turned the download down (error %ld).", status);   // (not the API: its words don't fit)
 		return false;
 	}
 	remove(path);

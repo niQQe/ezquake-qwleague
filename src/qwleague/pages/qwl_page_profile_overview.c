@@ -14,7 +14,7 @@ TRANSIENT static qwl_glide_t mode_glide;     // the picked mode's highlight, eas
 
 static void Profile_Mode(int m)
 {
-	m = (m + QWL_MODES) % QWL_MODES;
+	m = (m + QWL_PROFILE_MODES) % QWL_PROFILE_MODES;   // (it indexes the profile's modes)
 	prof_drop = PDROP_NONE;
 	if (m != prof_mode) {
 		prof_mode = m;
@@ -35,10 +35,8 @@ static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 #define OV_CHART_MIN WP(120)   // the mode's points over the season: the chart's height at least (else down to the modes' foot)...
 #define OV_CHART_PAD WP(16)    // ...its insides' margin...
 #define OV_CHART_AXIS WP(44)  // ...the points' names down its left, the plot right of them
-#define OV_PTS_MAX   (QWL_PROFILE_MATCHES + 1)   // ...its points at most: before the first match, then after each
 #define COL_OV_AREA  QWL_RGB(QWL_HEX_ACCENT, 70)   // under the points' line (fading down from it)
 #define OV_TIER_LINE_A 120     // a tier's threshold across the chart: its colour this strong (of 255)
-#define OV_POLY_ASPECT 1.4f   // a season tile's stage: its facets' picture, width over height (tools/qwl_assets.py's STAGE_POLY_ASPECT)...
 #define OV_POLY_A      0.16f  // ...tinted its colour this strongly
 #define OV_WAVE_A      0.4f   // the ranking tile's facets lighting in waves: added in its colour this strongly at most...
 #define OV_WAVE_EVERY  2.5f   // ...a wave setting off this often (seconds)...
@@ -46,8 +44,6 @@ static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 #define OV_FACET_UP    0.8f   // ...a facet it reaches easing up over this...
 #define OV_FACET_DOWN  1.6f   // ...and down over this...
 #define OV_FACET_ODDS  0.5f   // ...about this many of them (each wave its own pick)
-#define HEX_OV_UNRANKED 0x8c8c8c   // unranked in the mode: every tile's colour, a plain grey
-#define COL_OV_UNRANKED QWL_RGB(HEX_OV_UNRANKED, 255)
 #define OV_ART_W WP(84)   // a mode row's art: PLAY's tile in small (its living art), this wide...
 #define OV_ART_H WP(46)   // ...this tall
 
@@ -80,9 +76,11 @@ static void Draw_OvFacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c)
 		j0 = (int)floor(since / OV_WAVE_EVERY);
 		for (j = j0 - back; j <= j0; j++) {
 			float s = (float)(since - j * OV_WAVE_EVERY), e;   // since wave j reached it
+			float lit;
 			if (s < 0 || s >= OV_FACET_UP + OV_FACET_DOWN || Ov_Hash(i, j) >= OV_FACET_ODDS) continue;
 			e = s < OV_FACET_UP ? s / OV_FACET_UP : 1 - (s - OV_FACET_UP) / OV_FACET_DOWN;
-			v = max(v, e * e * (3 - 2 * e) * (0.45f + 0.55f * Ov_Hash(i + 7919, j)));
+			lit = e * e * (3 - 2 * e) * (0.45f + 0.55f * Ov_Hash(i + 7919, j));
+			v = max(v, lit);
 		}
 		v *= f->fade;
 		if (v > 0.01f)
@@ -111,7 +109,7 @@ static void Draw_OvModeArt(int i, qwl_rect_t r, qbool sel, qbool hot)
 static int Ov_Points(const qwl_pmatch_t *m, int n, const char *mode, int *pts, int *idx)
 {
 	int k, c = 0;
-	for (k = n - 1; k >= 0 && c < OV_PTS_MAX - 1; k--) {
+	for (k = n - 1; k >= 0 && c < OV_PTS_MAX; k--) {   // (the first adds two: OV_PTS_MAX >= 2)
 		if (strcmp(m[k].mode, mode) || !m[k].ranked || m[k].elo_after <= 0) continue;
 		if (!c && m[k].elo_before > 0) { pts[c] = m[k].elo_before; idx[c++] = -1; }
 		pts[c] = m[k].elo_after;
@@ -233,9 +231,15 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 	float gap = WP(44), lw = w * 0.27f, rw = w * 0.33f, mw = w - lw - rw - 2 * gap;
 	float lx = x0, mx = lx + lw + gap, rx = mx + mw + gap, bottom = y0, top = y0 + OV_TITLE + WP(18);   // the columns' top, under their titles
 	int i, games[QWL_PROFILE_MODES], most = 1;
-	const qwl_pmode_t *modes = Prof_SeasonModes(P, who);   // the season looked at's
+	qwl_seasonp_t SP = Prof_SeasonModes(P, who);   // the season looked at's
+	const qwl_pmode_t *modes = SP.modes;
 	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
 	float e, old;
+	drops->season = Rect(lx, y0, PROF_SEASON_W, OV_DROP);   // drawn last (its menu over the rest); there whatever comes back, to pick another
+	if (SP.state != QWL_LADDER_READY) {   // the season's standings not in: nothing made up
+		Draw_Fetch(Rect(x0, top, w, FETCH_PANEL_H), SP.state, "THE SEASON", SP.error);
+		return top + FETCH_PANEL_H;
+	}
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {
 		games[i] = modes[i].wins + modes[i].losses;
 		most = max(most, games[i]);
@@ -244,7 +248,6 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 	// every mode, its matches played (press one to look at it); over them, the season looked at
 	{
 		float y = top;
-		drops->season = Rect(lx, y0, PROF_SEASON_W, OV_DROP);   // drawn last (its menu over the rest)
 		for (i = 0; i < QWL_PROFILE_MODES; i++) {   // the rows' ground
 			e = TabIn(1 + i, 0.04f, 0.5f); old = PushAlpha(e);
 			UI_GrowBegin(HIT_POROW0 + i, Rect(lx, y + i * WP(66), lw, WP(60)));
@@ -304,7 +307,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 				// Overwatch's: its emblem up top on faint facets of its colour (a glow behind it), fading
 				// out down the tile; under it, the figure big, what it is, a line
 				qwl_rect_t t, st;
-				color_t sc = !pm->played ? COL_OV_UNRANKED : i == 0 ? QWL_RGB(tiers[ti].hex, 255) : i == 1 ? COL_ACCENT : COL_ACCENT_HOT;   // unranked: all of them grey
+				color_t sc = !pm->played ? COL_UNRANKED : i == 0 ? QWL_RGB(tiers[ti].hex, 255) : i == 1 ? COL_ACCENT : COL_ACCENT_HOT;   // unranked: all of them grey
 				float ic, fy;
 				e = ModeIn(1 + i, 0.06f, 0.6f); old = PushAlpha(e);
 				t = Rect(mx + i * (tw + tg) + WP(16) * (1 - e), box.y, tw, box.h);
@@ -312,8 +315,8 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 				UI_Box(t, COL_SURFACE);   // darker than a row: the facets and the emblem's light show on it
 				// low-poly facets in its colour, faint, fading out slowly; inside its edge. The ranking
 				// tile's light up in waves over them: single facets flaring as a wave reaches them
-				UI_PicRoundedTintAt(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / OV_POLY_ASPECT), "stage-poly", sc, QWL_RADIUS_SOFT - 1, OV_POLY_A);
-				if (i == 0) Draw_OvFacetWaves(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / OV_POLY_ASPECT), sc);
+				UI_PicRoundedTintAt(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / QWL_FACETS_ASPECT), "stage-poly", sc, QWL_RADIUS_SOFT - 1, OV_POLY_A);
+				if (i == 0) Draw_OvFacetWaves(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / QWL_FACETS_ASPECT), sc);
 				ic = st.y + st.h / 2;
 				UI_ClipBegin(RInset(t, 1));   // the glow behind the emblem: inside its edge too
 				UI_PicTint(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 2.4f, ih * 2.0f), "glow-white", sc, 0.22f);
@@ -418,8 +421,8 @@ void ProfOverview_Dropdowns(const qwl_ov_drops_t *drops)
 {
 	float e, old;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	UI_Dropdown(drops->metric, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);
-	Draw_ProfSeasonDrop(drops->season);
+	if (drops->metric.w > 0) UI_Dropdown(drops->metric, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);   // (laid out only when the page drew its column)
+	if (drops->season.w > 0) Draw_ProfSeasonDrop(drops->season);
 	PopAlpha(old);
 }
 

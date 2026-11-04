@@ -857,10 +857,10 @@ def map_card(src, size=(640, 360), r=9):
     return base
 
 # ---------------------------------------------------------------- trophy room
-# The profile's RELICS (src/qwleague/pages/qwl_page_profile_relics.c): a quiet
-# sci-fi chamber, Overwatch-clean and kept subtle — a corridor of soft panels
-# toward a hexed back wall, a few faint light strips — and the column of light
-# a relic hangs in. Neutral cool greys: the relic's light is laid over them.
+# The profile's RELICS (src/qwleague/pages/qwl_page_profile_relics.c): a vault
+# rendered in Blender (tools/blender/qwl_trophy_vault.py) — a polished floor, a
+# lit niche for each relic, ribbed steel walls. Cool steel: the relic's own
+# light is laid over it.
 
 def trophy_chamber():
     """The chamber: a vault in cool steel, rendered (tools/blender/
@@ -1145,8 +1145,6 @@ def honeycomb(size, r, seed, field, line=1.6):
         col += 1
     return big.resize(size, Image.LANCZOS)
 
-STAGE_POLY_ASPECT = 1.4   # stage_poly's width over its height (qwl_page_profile_overview.c's OV_POLY_ASPECT)
-
 def _stage_poly_mesh(seed=7):
     """The season tiles' facets: (W, H, triangles, each one's shade, its
     fade at its height). A jittered grid, each cell cut corner to corner
@@ -1221,9 +1219,10 @@ def stage_poly_facets():
                 '// cell sits over the pattern (fractions of it), its facet along the diagonal\n'
                 '// (0 the top left, 1 the bottom right), the pattern\'s fade at it.\n'
                 '#ifndef QWL_FACETS_H\n#define QWL_FACETS_H\n\n'
-                '#define QWL_FACETS     %d\n#define QWL_FACET_COLS %d\n#define QWL_FACET_W    %.5ff\n#define QWL_FACET_H    %.5ff\n\n'
+                '#define QWL_FACETS     %d\n#define QWL_FACET_COLS %d\n#define QWL_FACET_W    %.5ff\n#define QWL_FACET_H    %.5ff\n'
+                '#define QWL_FACETS_ASPECT %.5ff   // the pattern (stage-poly), width over height\n\n'
                 'typedef struct { float x, y, diag, fade; } qwl_facet_t;\n\n'
-                'static const qwl_facet_t qwl_facets[QWL_FACETS] = {\n' % (len(tris), FACET_COLS, cw / W, ch / H))
+                'static const qwl_facet_t qwl_facets[QWL_FACETS] = {\n' % (len(tris), FACET_COLS, cw / W, ch / H, W / H))
         for (bx, by), dg, fd in zip(boxes, diag, fades):
             f.write('\t{ %.5ff, %.5ff, %.4ff, %.4ff },\n' % (bx / W, by / H, dg, fd))
         f.write('};\n\n#endif\n')

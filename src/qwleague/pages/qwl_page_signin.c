@@ -6,7 +6,7 @@ QWLeague screen — SIGN-IN: the login card shown while signed out.
 
 enum {
 	HIT_LOGIN_GOOGLE = QWL_HITS_SIGNIN, HIT_LOGIN_DISCORD, HIT_LOGIN_EMAIL, HIT_LOGIN_PASS,
-	HIT_LOGIN_SUBMIT, HIT_LOGIN_CANCEL
+	HIT_LOGIN_SUBMIT, HIT_LOGIN_CANCEL, HIT_LOGIN_SIGNOUT
 };
 
 // ---------------------------------------------------------------------------
@@ -42,8 +42,8 @@ qbool Login_Key(int key, wchar unichar)
 	if (a.state != QWL_AUTH_IDLE) {
 		return true;
 	}
-	if (QWL_API_Me().state == QWL_ME_FAILED && QWL_API_HasSession()) {   // reconnecting (no form up): ENTER tries now
-		if (key == K_ENTER || key == KP_ENTER) QWL_API_RetryNow();
+	if (QWL_API_Me().state == QWL_ME_FAILED && QWL_API_Me().retrying && QWL_API_HasSession()) {   // reconnecting (no form up): ENTER tries now
+		if (key == K_ENTER || key == KP_ENTER) { Fetch_Retry(); UI_Sound(QWL_SND_TICK); }
 		return true;
 	}
 	switch (key) {
@@ -105,13 +105,16 @@ static void Draw_LoginCard(float x, float y)
 	}
 	// a saved session the server couldn't check (down, unreachable, a fault on
 	// its side): still signed in, checked again by itself; why, and TRY NOW
-	if (me.state == QWL_ME_FAILED && QWL_API_HasSession()) {
+	if (me.state == QWL_ME_FAILED && me.retrying && QWL_API_HasSession()) {
 		Display(x, y + 40, 11, 0.3f, QWL_API_Offline() ? "CAN'T REACH QWLEAGUE" : "COULDN'T CHECK YOUR SIGN-IN", COL_LOSS, text_align_center, x + w);
 		Draw_Spinner(x + w / 2, y + 96, 18);
 		Display(x, y + 130, 26, 0.04f, "RECONNECTING", COL_FG, text_align_center, x + w);
 		UI_ParagraphCentred(x + w / 2, y + 172, TBody(13, COL_FG_2), iw, 18, 2, me.error);
-		Text(x, y + 214, 12, "You're still signed in. This tries again by itself.", COL_FG_DIM, text_align_center, x + w);
-		UI_Button(HIT_RETRY, Rect(ix, y + h - 70, iw, 40), BTN_PRIMARY, "TRY NOW", 0.15f);
+		Text(x, y + 206, 12, "You're still signed in. This tries again by itself.", COL_FG_DIM, text_align_center, x + w);
+		UI_Button(Fetch_RetryId(), Rect(ix, y + h - 96, iw, 40), BTN_PRIMARY, "TRY NOW", 0.15f);
+		// ...or out of it: another account, or none
+		Display(ix, y + h - 41, 12, 0.2f, "SIGN OUT", UI_Hover() == HIT_LOGIN_SIGNOUT ? COL_ACCENT : COL_FG_DIM, text_align_center, ix + iw);
+		Region(HIT_LOGIN_SIGNOUT, ix, y + h - 50, iw, 32);
 		return;
 	}
 
@@ -196,6 +199,7 @@ qbool Signin_Click(int id)
 	else if (id == HIT_LOGIN_PASS) login_focus = 1;
 	else if (id == HIT_LOGIN_SUBMIT) Login_Submit();
 	else if (id == HIT_LOGIN_CANCEL) QWL_API_CancelOAuth();
+	else if (id == HIT_LOGIN_SIGNOUT) { QWL_API_Logout(); UI_Sound(QWL_SND_BACK); }
 	else return false;
 	return true;
 }

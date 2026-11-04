@@ -9,6 +9,7 @@
 #define QWL_FACET_COLS 16
 #define QWL_FACET_W    0.19222f
 #define QWL_FACET_H    0.24496f
+#define QWL_FACETS_ASPECT 1.39535f   // the pattern (stage-poly), width over height
 
 typedef struct { float x, y, diag, fade; } qwl_facet_t;
 

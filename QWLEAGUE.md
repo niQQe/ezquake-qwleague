@@ -81,7 +81,7 @@ src/qwleague/
 | `qwl_pool.c` | Worker pools made at start-up: the API's requests, long jobs (a replay's download, sign-in). Nothing makes a thread mid-session. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*). |
-| **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
+| **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
 | `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the replay overlay. |
 | `tools/qwl_*` | The asset bakers, the dev loop, the review checks, the 3D model pipeline (*Assets and the dev loop*). |
@@ -240,6 +240,16 @@ a modal's backdrop). Each page numbers its regions from its own base
 other file needs them. Clip cards and the replay hand-off modal appear on
 several pages and handle their own clicks (`Clips_Click`).
 
+A fetch that isn't in: `Draw_Fetch(rect, state, "WHAT", error)` in place of
+what it would show, never ad-hoc text. On its way, it shows the spinner once
+the fetch has taken a moment, and that the server's slow after 5 s. Failed, it
+says why (`QWL_API_FailText` words every status and transport error) and offers
+TRY AGAIN (`Fetch_RetryId`, routed by the screen to `Fetch_Retry`, which calls
+`QWL_API_RetryNow`). Failed snapshots are asked for again every `QWLA_RETRY`
+seconds anyway (`QWLA_Due`, the one staleness rule). While the server can't be
+reached at all (`QWL_API_Offline`), the shell raises a strip over the footer. A
+page shows nothing made up while its data isn't in: no zeros, no "unranked".
+
 A new page: `pages/qwl_page_<name>.c` with a `TAB_*`, a `QWL_HITS_*` base and
 a `page_<name>` table; register it in `pages[]` in `qwl_screen.c` and list
 the file in `QWL_UI_SOURCES` in `CMakeLists.txt` (that's all: the exe, the
@@ -387,6 +397,13 @@ environment (`QWL_API`, `QWL_SESSION`, `QWL_CSRF`), which wins over the file.
 `QWL_API` picks the host (default `https://qwleague.com`; `http://localhost:5173`
 for `./run-local.sh`). Google / Discord need the backend's loopback hand-off
 (`services/launcher_auth.py`) deployed on that host.
+
+A saved session the server couldn't check isn't dropped. When `/api/me` gets
+no answer, or the server's fault (5xx, 408, 429), the state is `QWL_ME_FAILED`
+with `retrying` set. The card says RECONNECTING, why, and offers TRY NOW and
+SIGN OUT, while `QWL_API_Me` asks again at the retry pace. Any other refusal
+(a 403) isn't retried, and a 401 signs out. An answer for a session that
+changed meanwhile (a sign-in or sign-out) is dropped.
 
 ## Running it
 

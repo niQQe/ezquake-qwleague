@@ -549,7 +549,7 @@ static void Nt_Toasts(float dt)
 			qwl_text_t tt = TS(F_DISPLAY, WP(15), 0.01f, COL_WHITE), kt = TLabel(WP(8), Nt_Tone(Nt_Face(n->kind), 255));
 			float tx = r.x + WP(72), tw = r.x + r.w - WP(40) - tx;
 			kt.track = 0.35f;
-			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : "NEW");
+			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : !strcmp(n->kind, "client_problem") ? "PROBLEM" : "NEW");
 			UI_TextFit(tx, r.y + WP(35), tt, tw, n->title);
 			if (body[0]) UI_TextFit(tx, r.y + WP(58), Nt_BodyText(), tw + WP(24), body);
 			if (Nt_HasButton(n)) Nt_Button(tx, r.y + WP(86), n, k, false);
@@ -591,7 +591,7 @@ qbool Notify_Click(int id)
 		nt_toasts[id - HIT_NT_TOAST0].live = false;
 		Nt_Read(n->id);
 		if (Nt_Dest(n) != NT_NOWHERE) Nt_Follow(n);
-		else Nt_Open();   // nowhere of its own: the panel, where it is
+		else if (n->id) Nt_Open();   // nowhere of its own: the panel, where it is (the client's own aren't there: just gone)
 		UI_Sound(QWL_SND_TICK);
 		return true;
 	}

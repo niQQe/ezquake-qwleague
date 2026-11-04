@@ -615,8 +615,11 @@ static void Sc_Games(float x, float y, float w, float bottom, const sc_form_t *F
 	float px = x, o = Sc_Piece(Sc_In(t, 2 * SC_SWAP_STEP), &px), gh;
 	mt.track = 0.25f;
 	y = Sc_Label(px, y, "LATEST GAMES");
-	if (state == QWL_LADDER_FAILED) mt.color = COL_LOSS;
-	if (!F->n) UI_TextAt(px, y + WP(4), mt, state == QWL_LADDER_READY ? "NO GAMES IN THIS MODE YET" : state == QWL_LADDER_FAILED ? "COULDN'T LOAD YOUR GAMES" : "LOADING...");
+	if (!F->n) {
+		qwl_text_t nt = mt;
+		if (state == QWL_LADDER_FAILED) nt.color = COL_LOSS;
+		UI_TextAt(px, y + WP(4), nt, state == QWL_LADDER_READY ? "NO GAMES IN THIS MODE YET" : state == QWL_LADDER_FAILED ? "COULDN'T LOAD YOUR GAMES" : "LOADING...");
+	}
 	PopAlpha(o);
 	gh = (bottom - y - (SC_GAMES - 1) * SC_GAME_GAP) / SC_GAMES;
 	for (i = 0; i < F->n && i < SC_GAMES; i++, y += gh + SC_GAME_GAP) {   // down the column, one after another

@@ -94,7 +94,7 @@ enum {
 	HIT_BACK,                                           // ...and the way back out of it
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
-	HIT_RETRY,                                          // TRY AGAIN under a failed fetch (Draw_Fetch), the offline strip's
+	HIT_RETRY0, HIT_RETRY_LAST = HIT_RETRY0 + 7,         // TRY AGAIN: a failed fetch's (Draw_Fetch), the offline strip's, the sign-in's (Fetch_RetryId)
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
 };
 enum {
@@ -394,10 +394,12 @@ void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING 
 // (qwl_menu_common.c). On its way (once it's taken a moment: a quick answer
 // never flashes it): the spinner and LOADING <what>, and that the server's
 // slow once it is. Failed: what couldn't load and why (or that the server
-// can't be reached), and TRY AGAIN (HIT_RETRY). A tall box gets the full
+// can't be reached), and TRY AGAIN (Fetch_RetryId). A tall box gets the full
 // panel, a short one a line. `what` in caps ("MATCHES"); READY draws nothing.
 void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error);
 #define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
+int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
+void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
 const char *FmtThousands(int n);
 int TierByElo(int elo);
 float Clamp01(float v);

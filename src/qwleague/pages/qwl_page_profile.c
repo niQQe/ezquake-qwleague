@@ -64,12 +64,17 @@ void Draw_ProfSeasonDrop(qwl_rect_t box)
 	UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, Season_Index(&prof_sopt, prof_season), prof_drop == PDROP_SEASON);
 }
 
-const qwl_pmode_t *Prof_SeasonModes(const qwl_profile_t *P, const char *who)
+qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who)
 {
 	static qwl_pseason_t S;   // a past one's (the profile has the one on now's)
-	if (!prof_season) return P->modes;
+	qwl_seasonp_t out;
+	if (!prof_season) {
+		out.modes = P->modes; out.state = P->state; out.error = P->error;
+		return out;
+	}
 	QWL_API_ProfileSeason(who, prof_season, &S);
-	return S.modes;
+	out.modes = S.modes; out.state = S.state; out.error = S.error;
+	return out;
 }
 
 qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
@@ -447,12 +452,8 @@ static void Draw_Profile(float dt)
 
 	cy = y0 + PH_CARD * 4 / 3 + WP(40);
 	switch (prof_tab) {
-	case PROF_OVERVIEW:   // all of it the profile's: not in, nothing to show but why
-		if (P->state != QWL_LADDER_READY) {
-			Draw_Fetch(Rect(x0, cy, w, FETCH_PANEL_H), P->state, "THE PROFILE", P->error);
-			bottom = cy + FETCH_PANEL_H;
-		}
-		else bottom = ProfOverview_Draw(x0, cy, w, P, who, &drops, dt);
+	case PROF_OVERVIEW:
+		bottom = ProfOverview_Draw(x0, cy, w, P, who, &drops, dt);
 		break;
 	case PROF_MATCHES:
 		bottom = cy + ProfMatches_Draw(x0, cy, w, P);

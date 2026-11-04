@@ -237,7 +237,7 @@ void Relics_Draw(const char *who, const char *display)
 			UI_TextAt(WP(70), y + WP(64), p, va("%d RELIC%s  -  %d OF %d", R.count, R.count == 1 ? "" : "S", R.count ? rl_sel + 1 : 0, R.count));
 		PopAlpha(old);
 	}
-	if (R.state != QWL_LADDER_READY) {   // on a card of its own: the room's lights run behind it
+	if (R.state != QWL_LADDER_READY) {   // failed, on a card of its own (the room's lights run behind it); on its way, the spinner alone
 		qwl_rect_t box = RCentered(Rect(0, 0, CW, CH), RL_NOTE_W, FETCH_PANEL_H);
 		if (R.state == QWL_LADDER_FAILED) UI_Box(box, COL_ROW);
 		Draw_Fetch(box, R.state, "RELICS", R.error);

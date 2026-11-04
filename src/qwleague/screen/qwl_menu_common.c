@@ -915,10 +915,26 @@ void Season_Keep(const qwl_season_opts_t *o, int *id)
 #define FETCH_SLOW   5.0    // ...and says the server's slow once it's taken this long
 #define FETCH_GAP    0.5    // not drawn for this long: a wait drawn again is a new one
 #define FETCH_CLOCKS 8
-#define FETCH_FULL   WP(190)   // a box this tall takes the full panel; a smaller one, a line or two
+#define FETCH_FULL   WP(240)   // the full failed panel's height (emblem to its note): a box this tall takes it; a smaller one, a line or two
 #define FETCH_ICON   WP(36)    // the full panel's emblem: its disc's radius
+#define FETCH_RETRIED 0.9      // TRY AGAIN pressed: the spinner this long, whatever comes back meanwhile
 
 TRANSIENT static struct { char what[40]; double since, seen; } fetch_clock[FETCH_CLOCKS];
+TRANSIENT static double fetch_retried = -1000;   // when TRY AGAIN was last pressed
+TRANSIENT static double fetch_ids_at;             // the frame Fetch_RetryId last handed ids out in...
+TRANSIENT static int    fetch_ids_n;              // ...and how many
+
+int Fetch_RetryId(void)
+{
+	if (UI_Now() != fetch_ids_at) { fetch_ids_at = UI_Now(); fetch_ids_n = 0; }
+	return HIT_RETRY0 + (fetch_ids_n < HIT_RETRY_LAST - HIT_RETRY0 ? fetch_ids_n++ : HIT_RETRY_LAST - HIT_RETRY0);
+}
+
+void Fetch_Retry(void)
+{
+	fetch_retried = UI_Now();
+	QWL_API_RetryNow();
+}
 
 // How long what's been on its way, as drawn: since it was first drawn
 // loading without a break.
@@ -940,8 +956,8 @@ static double Fetch_Waited(const char *what)
 
 static void Fetch_Loading(qwl_rect_t r, const char *what)
 {
-	double waited = Fetch_Waited(what);
-	float a = Clamp01((float)((waited - FETCH_SHOW) / FETCH_IN)), old, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+	double waited = Fetch_Waited(what), shown = UI_Now() - fetch_retried < FETCH_RETRIED ? max(waited, FETCH_SHOW + FETCH_IN) : waited;   // asked for: shown at once
+	float a = Clamp01((float)((shown - FETCH_SHOW) / FETCH_IN)), old, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	qbool slow = waited > FETCH_SLOW;
 	qwl_text_t t = TLabel(WP(11), COL_FG_DIM), s = TBody(WP(12.5f), COL_FG_DIM);
 	if (a <= 0) return;
@@ -968,10 +984,11 @@ static void Fetch_Failed(qwl_rect_t r, const char *what, const char *error)
 	const char *title = off ? "CAN'T REACH QWLEAGUE" : va("COULDN'T LOAD %s", what), *icon = off ? "icon-offline" : "icon-alert";
 	float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
 	qwl_text_t k = TLabel(WP(11), COL_LOSS);
+	int retry = Fetch_RetryId();
 	k.track = 0.25f;
 	if (r.h >= FETCH_FULL) {   // the emblem, what failed, why, and the way to try again
 		qwl_text_t h = THead(WP(24), COL_WHITE), b = TBody(WP(14), COL_FG_2), n = TLabel(WP(9), COL_FG_DIM);
-		float y = cy - WP(104), ic = y + FETCH_ICON;
+		float y = cy - FETCH_FULL / 2, ic = y + FETCH_ICON;
 		h.track = 0.06f;
 		n.track = 0.3f;
 		UI_PicTint(RCentered(Rect(cx, ic, 0, 0), FETCH_ICON * 5, FETCH_ICON * 5), "glow-white", COL_LOSS, 0.18f);
@@ -981,11 +998,11 @@ static void Fetch_Failed(qwl_rect_t r, const char *what, const char *error)
 		UI_TextBox(Rect(r.x, y, r.w, 0), h, HA_CENTER, VA_TOP, title);
 		y += WP(36);
 		y += UI_ParagraphCentred(cx, y, b, min(r.w - WP(40), WP(460)), WP(19), 2, error[0] ? error : "Something went wrong on the way.");
-		UI_Button(HIT_RETRY, Rect(cx - WP(80), y + WP(14), WP(160), WP(38)), BTN_MUTED, "TRY AGAIN", 0);
+		UI_Button(retry, Rect(cx - WP(80), y + WP(14), WP(160), WP(38)), BTN_MUTED, "TRY AGAIN", 0);
 		UI_TextBox(Rect(r.x, y + WP(62), r.w, 0), n, HA_CENTER, VA_TOP, "OR WAIT: IT TRIES AGAIN BY ITSELF");
 	}
 	else {   // a line (a second for why, when there's room): the emblem, what failed, TRY AGAIN beside it
-		qwl_text_t link = TLabel(WP(11), UI_Hover() == HIT_RETRY ? COL_WHITE : COL_ACCENT);
+		qwl_text_t link = TLabel(WP(11), UI_Hover() == retry ? COL_WHITE : COL_ACCENT);
 		const char *again = "TRY AGAIN";
 		qbool two = r.h >= WP(64) && error[0];
 		float tw = UI_TextWidth(k, title), lw, x, ly = two ? cy - WP(12) : cy;
@@ -995,13 +1012,14 @@ static void Fetch_Failed(qwl_rect_t r, const char *what, const char *error)
 		UI_PicTint(RCentered(Rect(x + WP(8), ly, 0, 0), WP(16), WP(16)), icon, COL_LOSS, 1.0f);
 		UI_TextBox(Rect(x + WP(24), ly - WP(10), tw, WP(20)), k, HA_LEFT, VA_MIDDLE, title);
 		UI_TextBox(Rect(x + WP(24) + tw + WP(18), ly - WP(10), lw, WP(20)), link, HA_LEFT, VA_MIDDLE, again);
-		UI_Region(HIT_RETRY, Rect(x + WP(24) + tw + WP(10), ly - WP(14), lw + WP(16), WP(28)));
+		UI_Region(retry, Rect(x + WP(24) + tw + WP(10), ly - WP(14), lw + WP(16), WP(28)));
 		if (two) UI_ParagraphCentred(cx, ly + WP(16), TBody(WP(12), COL_FG_DIM), r.w - WP(24), WP(16), 1, error);
 	}
 }
 
 void Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error)
 {
-	if (state == QWL_LADDER_FAILED) Fetch_Failed(r, what, error);
+	if (state == QWL_LADDER_FAILED && UI_Now() - fetch_retried < FETCH_RETRIED) Fetch_Loading(r, what);   // just asked again: it's on its way
+	else if (state == QWL_LADDER_FAILED) Fetch_Failed(r, what, error);
 	else if (state != QWL_LADDER_READY) Fetch_Loading(r, what);
 }

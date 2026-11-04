@@ -212,6 +212,7 @@ void GLC_RenderFramebuffers(void)
 // far, nothing 2D yet, copied and drawn back through the curve.
 static texture_ref qwl_world_gamma_texture;
 
+qbool GLC_CompileQWLWorldGammaProgram(void);
 qbool GLC_CompileQWLWorldGammaProgram(void)
 {
 	if (R_ProgramRecompileNeeded(r_program_qwl_world_gamma_glc, 0)) {

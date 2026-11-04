@@ -503,6 +503,19 @@ static const char *Qb_InGame(void)
 	return ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "COUNTDOWN" : ph == KTX_LIVE ? va("LIVE  -  %d MIN LEFT  -  %d : %d", mn, a, b) : "IN MATCH";
 }
 
+// While the server can't be reached: a strip over the footer saying so, that
+// it's reconnecting (every fetch keeps trying at its pace) and TRY NOW; it
+// rises in and sinks away once something gets an answer.
+#define OFF_W    560    // the strip's width...
+#define OFF_H    42     // ...height...
+#define OFF_LIFT 12     // ...its gap above the footer
+#define OFF_PAD  14     // ...inside it: its sides' margin...
+#define OFF_ICON 20     // ...the emblem's size...
+#define OFF_BTN  104    // ...TRY NOW's width...
+#define OFF_SPIN 8      // ...the spinner's radius between the words...
+#define OFF_GAP  14     // ...and the gaps round it
+TRANSIENT static float off_k;   // its rise, 0..1 (the queue box stands on it)
+
 // A search (or ready, or vote) the server turned down while you're on
 // another page: a toast saying why (PLAY says it over its own bar).
 static void Queue_SayRefused(void)
@@ -532,7 +545,7 @@ void Draw_QueueBox(void)
 	if (qbox.k < 0.01f || qbox.shown == Q_IDLE) return;
 	e = EaseOutCubic(qbox.k);
 	h = QB_HEAD + qbox.rows * QB_ROW + (qbox.rows ? 10 : 0);
-	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + 14 * (1 - e), QB_W, h);
+	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + 14 * (1 - e) - EaseOutCubic(off_k) * (OFF_H + OFF_LIFT), QB_W, h);   // (over the offline strip, while it's up)
 	old = PushAlpha(e);
 	UI_Drop(r, 18, 0.7f);
 	UI_Box(r, COL_ROW);
@@ -615,32 +628,29 @@ void Draw_SubNav(const qwl_navtabs_t *sn)
 	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), px, pad, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(UI_Now() - since));
 }
 
-// While the server can't be reached: a strip over the footer saying so, that
-// it's reconnecting (every fetch keeps trying at its pace) and TRY NOW; it
-// rises in and sinks away once something gets an answer.
-#define OFF_W    560    // the strip's width...
-#define OFF_H    42     // ...height...
-#define OFF_LIFT 12     // ...its gap above the footer
+// The offline strip (OFF_*): the emblem, CAN'T REACH QWLEAGUE, the spinner,
+// Reconnecting..., TRY NOW on the right.
 void Draw_OfflineStrip(float dt)
 {
-	static float k;   // its rise, 0..1 (TRANSIENT: eased from wherever)
+	static const char *say = "CAN'T REACH QWLEAGUE";
 	qwl_rect_t r, row;
 	qwl_text_t h = TLabel(12, COL_WHITE), b = TBody(12, COL_FG_2);
-	float old;
-	k = UI_Ease(k, QWL_API_Offline() ? 1.0f : 0.0f, dt, 8.0f);
-	if (k < 0.01f) return;
-	old = PushAlpha(k);
+	float old, sx;
+	off_k = UI_Ease(off_k, QWL_API_Offline() ? 1.0f : 0.0f, dt, 8.0f);
+	if (off_k < 0.01f) return;
+	old = PushAlpha(off_k);
 	h.track = 0.2f;
-	r = Rect(CW / 2 - OFF_W / 2, PAGE_BOTTOM - OFF_LIFT - OFF_H + (1 - EaseOutCubic(k)) * (OFF_H + OFF_LIFT), OFF_W, OFF_H);
+	r = Rect(CW / 2 - OFF_W / 2, PAGE_BOTTOM - OFF_LIFT - OFF_H + (1 - EaseOutCubic(off_k)) * (OFF_H + OFF_LIFT), OFF_W, OFF_H);
 	UI_PicTint(RInsetXY(r, -40, -24), "glow-white", COL_LOSS, 0.14f);
 	UI_Card(r, HexMix(QWL_HEX_LOSS, QWL_HEX_BG, 0.86f));
-	row = RInsetXY(r, 14, 0);
-	UI_PicTint(RCentered(Rect(row.x + 10, row.y + row.h / 2, 0, 0), 20, 20), "icon-offline", COL_LOSS, 1.0f);
-	UI_Button(HIT_RETRY, RInsetXY(RCutRight(&row, 104, 0), 0, 7), BTN_MUTED, "TRY NOW", 0);
-	row = RInsetXY(row, 32, 0);
-	UI_TextBox(row, h, HA_LEFT, VA_MIDDLE, "CAN'T REACH QWLEAGUE");
-	Draw_Spinner(row.x + UI_TextWidth(h, "CAN'T REACH QWLEAGUE") + 22, row.y + row.h / 2, 8);
-	UI_TextBox(Rect(row.x + UI_TextWidth(h, "CAN'T REACH QWLEAGUE") + 38, row.y, row.w, row.h), b, HA_LEFT, VA_MIDDLE, "Reconnecting...");
+	row = RInsetXY(r, OFF_PAD, 0);
+	UI_PicTint(RCentered(Rect(row.x + OFF_ICON / 2, row.y + row.h / 2, 0, 0), OFF_ICON, OFF_ICON), "icon-offline", COL_LOSS, 1.0f);
+	UI_Button(Fetch_RetryId(), RInsetXY(RCutRight(&row, OFF_BTN, 0), 0, 7), BTN_MUTED, "TRY NOW", 0);
+	row = RInsetXY(row, OFF_ICON + OFF_GAP, 0);
+	UI_TextBox(row, h, HA_LEFT, VA_MIDDLE, say);
+	sx = row.x + UI_TextWidth(h, say) + OFF_GAP + OFF_SPIN;
+	Draw_Spinner(sx, row.y + row.h / 2, OFF_SPIN);
+	UI_TextBox(Rect(sx + OFF_SPIN + OFF_GAP / 2, row.y, row.w, row.h), b, HA_LEFT, VA_MIDDLE, "Reconnecting...");
 	PopAlpha(old);
 }
 

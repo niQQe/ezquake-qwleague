@@ -231,6 +231,7 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 #define CL_COL_GAP   28
 #define CL_ROW_H     46      // a member's row: this tall, this far apart...
 #define CL_ROW_GAP   5
+#define CL_FAILED_H  WP(260)   // the members not in: why, in this much of the column
 #define CL_BAR_W     5       // ...its status a bar this wide
 #define CL_NOTE_BAR  40      // a card on the right: its title bar this tall, the next this far under it
 #define CL_NOTE_GAP  14
@@ -492,7 +493,7 @@ static void Draw_ClanPage(float dt)
 		float y = Draw_ClanHead(Rect(x0, gy, lw, 0), "MEMBERS", va("%d  -  %d ONLINE", roster, c->online_count), t, CL_MEMBERS_AT);
 		float bottom;
 		int online = 0;
-		if (D.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x0, y, lw, WP(260)), D.state, "THE MEMBERS", D.error);
+		if (D.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x0, y, lw, CL_FAILED_H), D.state, "THE MEMBERS", D.error);
 		else if (D.state != QWL_LADDER_READY) {   // on its way: the rows' places
 			for (i = 0; i < min(6, c->member_count ? c->member_count : 4); i++) UI_Box(Rect(x0, y + i * (CL_ROW_H + CL_ROW_GAP), lw, CL_ROW_H), COL_ROW);
 		}
@@ -504,7 +505,7 @@ static void Draw_ClanPage(float dt)
 			for (k = 0; k < i; k++) place += D.members[k].online == m->online;
 			Draw_ClanMember(Rect(x0, y + place * (CL_ROW_H + CL_ROW_GAP), lw, CL_ROW_H), m, m->user_id == D.captain_id, i, t, CL_MEMBERS_AT + 0.1f + 0.05f * place);
 		}
-		bottom = y + max(n, 1) * (CL_ROW_H + CL_ROW_GAP);
+		bottom = D.state == QWL_LADDER_FAILED ? y + CL_FAILED_H : y + max(n, 1) * (CL_ROW_H + CL_ROW_GAP);
 
 		y = Draw_ClanHead(Rect(rx, gy, rw, 0), "ABOUT", "", t, CL_ABOUT_AT);
 		y = Draw_ClanNote(Rect(rx, y, rw, 0), "THE CLAN", c->created_at ? FmtDate(c->created_at, "%b %d %Y") : "",

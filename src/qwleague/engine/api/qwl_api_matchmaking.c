@@ -306,6 +306,7 @@ static void MM_ActLocked(const char *path, char *body)
 		return;
 	}
 	mm.error[0] = '\0';
+	mm.gen = ++qwla_snap_gen;   // (seen as cleared: the same refusal again is news)
 	strlcpy(mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].path, path, sizeof(mm_acts[0].path));
 	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].body = body;
 	mm_act_n++;

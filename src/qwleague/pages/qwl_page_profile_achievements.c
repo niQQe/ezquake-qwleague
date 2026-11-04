@@ -10,9 +10,11 @@ TRANSIENT static qwl_glide_t ach_glide;   // the picked rarity's highlight, easi
 TRANSIENT static double ach_t0 = -10;     // the feats' entrance: the tab's, or a rarity / filter picked (only they come in again)
 
 // After Overwatch's: what's earned and the rarities down the left (each with
-// its gem, the one picked filled), a filter (a dropdown, on the right), and the feats two across (under ALL,
-// in their rarities), each a card: its emblem in a dark block, its name and
-// what it takes, earned or not along its foot, its rarity on the right.
+// its gem, the one picked filled), a filter (a dropdown, on the right), and the
+// feats three across (under ALL, in their rarities, each section titled in its
+// colour), each a card: its badge at its own size on the left, its name and
+// what it takes centred on it, EARNED (a green pill) or LOCKED in its top
+// right; an earned one washed in its rarity from behind the badge.
 
 #define AC_COLS 3          // the feats this many across...
 #define AC_GAP_X WP(14)    // ...this far apart, side by side...
@@ -60,7 +62,8 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 		float x = em.x + em.w + WP(18), tw = r.x + r.w - x - WP(16), ic = AC_PILL_H * 0.5f, py, mw, ty, dh;
 		qwl_text_t nt = THead(WP(15), COL_WHITE), st = TLabel(WP(9.5f), earned ? COL_WHITE : COL_FG_DIM), dt = TBody(WP(12), COL_FG_2);
 		st.track = 0.2f;
-		dh = desc && desc[0] ? min(UI_ParagraphHeight(dt, tw, AC_DESC_LINE, desc), AC_DESC_LINES * AC_DESC_LINE) : 0;
+		dh = desc && desc[0] ? UI_ParagraphHeight(dt, tw, AC_DESC_LINE, desc) : 0;
+		dh = min(dh, AC_DESC_LINES * AC_DESC_LINE);
 		ty = em.y + (em.h - (UI_CapHeight(nt) + (dh > 0 ? AC_DESC_GAP + dh - (AC_DESC_LINE - UI_CapHeight(dt)) : 0))) / 2;   // the name's cap line
 		py = r.y + AC_PILL_TOP;
 		mw = earned ? WP(10) + ic + WP(7) + UI_TextWidth(st, "EARNED") + WP(12) : ic + WP(7) + UI_TextWidth(st, "LOCKED");
@@ -168,8 +171,6 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 	PopAlpha(old);
 	return max(y, y0 + WP(52) + 6 * WP(60));
 }
-
-// Whose profile is up: the pressed player's, else the signed-in one's.
 
 // A rarity's chip, the filter.
 qbool ProfAch_Click(int id, int was_open)

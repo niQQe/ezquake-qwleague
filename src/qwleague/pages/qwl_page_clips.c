@@ -224,8 +224,8 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 	float y = y0;
 	QWL_API_Clips(who, "new", "", L);
 	if (L->state != QWL_LADDER_READY && !L->count) {
-		Draw_Fetch(Rect(x0, y, w, WP(220)), L->state, "CLIPS", L->error);
-		y += WP(220);
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), L->state, "CLIPS", L->error);
+		y += FETCH_PANEL_H;
 	}
 	else if (!L->count) {
 		qwl_rect_t r = Rect(x0, y, w, WP(170));

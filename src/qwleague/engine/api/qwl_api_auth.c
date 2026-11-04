@@ -168,9 +168,14 @@ static void SetAuth(qwl_auth_state_t state, const char *provider, const char *er
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// Bumped whenever the session changes (a sign-in, a sign-out): an /api/me
+// answer for an earlier one is dropped, never laid over the new (qwla_mutex).
+static int session_gen;
+
 static void ClearSession(void)
 {
 	SDL_LockMutex(qwla_mutex);
+	session_gen++;
 	qwla_session[0] = qwla_csrf[0] = '\0';
 	memset(&qwla_me, 0, sizeof(qwla_me));
 	SDL_UnlockMutex(qwla_mutex);
@@ -194,6 +199,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 		return false;
 	}
 	SDL_LockMutex(qwla_mutex);
+	session_gen++;
 	strlcpy(qwla_session, set->session, sizeof(qwla_session));
 	strlcpy(qwla_csrf, set->csrf, sizeof(qwla_csrf));
 	qwla_me = parsed;
@@ -205,6 +211,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 
 static double me_at = -1000;   // /api/me last answered or failed (qwla_mutex)
 
+// args: the session_gen it was asked for under.
 static int Me_Job(void *args)
 {
 	static char buf[QWLA_RESP_MAX]; // one fetch at a time (see fetching)
@@ -212,6 +219,8 @@ static int Me_Job(void *args)
 	char err[160];
 	qwl_me_t result;
 	long status;
+	int gen = (int)(intptr_t)args;
+	qbool stale;
 
 	memset(&result, 0, sizeof(result));
 	status = QWLA_Request("GET", "/api/me", NULL, true, &out, NULL, err, sizeof(err));
@@ -220,37 +229,39 @@ static int Me_Job(void *args)
 	}
 	else if (status == 401) {
 		result.state = QWL_ME_NONE;
-		strlcpy(result.error, "session expired - please sign in again", sizeof(result.error));
+		QWL_API_FailText(status, "", result.error, sizeof(result.error));
 	}
 	else {
 		result.state = QWL_ME_FAILED;
+		result.retrying = status <= 0 || status >= 500 || status == 408 || status == 429;   // passing; a 403 isn't
 		if (status > 0) QWLA_Error(status, buf, result.error, sizeof(result.error));
 		else strlcpy(result.error, err, sizeof(result.error));
 	}
 
 	SDL_LockMutex(qwla_mutex);
-	qwla_me = result;
 	qwla_fetching = false;
 	me_at = Sys_DoubleTime();
-	if (result.state == QWL_ME_NONE) {
-		qwla_session[0] = qwla_csrf[0] = '\0';
+	stale = gen != session_gen;   // signed in or out meanwhile: this answer is the old session's
+	if (!stale) {
+		qwla_me = result;
+		if (result.state == QWL_ME_NONE) qwla_session[0] = qwla_csrf[0] = '\0';
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	if (result.state == QWL_ME_NONE) {
+	if (!stale && result.state == QWL_ME_NONE) {
 		QWLA_DeleteSession();
 	}
 	return 0;
 }
 
-// Who's signed in. A saved session the server couldn't check (down, or
-// unreachable) is checked again at the retry pace, quietly: it stays FAILED,
-// saying why, until an answer comes.
+// Who's signed in. A saved session the server couldn't check for a passing
+// reason (down, unreachable: `retrying`) is checked again at the retry pace,
+// quietly: it stays FAILED, saying why, until an answer comes.
 qwl_me_t QWL_API_Me(void)
 {
 	qwl_me_t snap;
 	SDL_LockMutex(qwla_mutex);
-	if (qwla_me.state == QWL_ME_FAILED && qwla_session[0] && !qwla_fetching && QWLA_Due(me_at, false, 0)
-	    && QWLA_Submit(Me_Job, NULL))
+	if (qwla_me.state == QWL_ME_FAILED && qwla_me.retrying && qwla_session[0] && !qwla_fetching && QWLA_Due(me_at, false, 0)
+	    && QWLA_Submit(Me_Job, (void *)(intptr_t)session_gen))
 		qwla_fetching = true;
 	snap = qwla_me;
 	SDL_UnlockMutex(qwla_mutex);
@@ -264,13 +275,15 @@ void QWL_API_Refresh(void)
 	}
 	SDL_LockMutex(qwla_mutex);
 	if (!qwla_fetching) {
-		if (QWLA_Submit(Me_Job, NULL)) {
+		if (QWLA_Submit(Me_Job, (void *)(intptr_t)session_gen)) {
 			qwla_fetching = true;
 			qwla_me.state = QWL_ME_LOADING;
 		}
-		else {
+		else {   // no worker free: said so, and asked again at the retry pace
 			qwla_me.state = QWL_ME_FAILED;
-			strlcpy(qwla_me.error, SDL_GetError(), sizeof(qwla_me.error));
+			qwla_me.retrying = true;
+			strlcpy(qwla_me.error, "The client is busy. Trying again in a moment.", sizeof(qwla_me.error));
+			me_at = Sys_DoubleTime();
 		}
 	}
 	SDL_UnlockMutex(qwla_mutex);
