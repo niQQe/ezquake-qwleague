@@ -216,6 +216,20 @@ static void SND_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count)
 	ch->pos += count;
 }
 
+// QWLeague: a stereo 16-bit sound (the UI's own, sound/qwl): each side to its own side.
+static void SND_PaintChannelFrom16Stereo (channel_t *ch, sfxcache_t *sc, int count)
+{
+	int leftvol = ch->leftvol, rightvol = ch->rightvol, i;
+	signed short *sfx = (signed short *)sc->data + ch->pos * 2;
+
+	for (i = 0; i < count; i++) {
+		painttarget[i].left += (sfx[2 * i] * leftvol) >> 8;
+		painttarget[i].right += (sfx[2 * i + 1] * rightvol) >> 8;
+	}
+
+	ch->pos += count;
+}
+
 void SND_InitScaletable (void)
 {
 	int i, j;
@@ -279,6 +293,8 @@ void S_PaintChannels(int endtime)
 				if (count > 0) {
 					if (sc->format.width == 1)
 						SND_PaintChannelFrom8(ch, sc, count);
+					else if (sc->format.channels == 2)
+						SND_PaintChannelFrom16Stereo(ch, sc, count);
 					else
 						SND_PaintChannelFrom16(ch, sc, count);
 

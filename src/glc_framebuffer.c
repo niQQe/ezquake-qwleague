@@ -206,4 +206,59 @@ void GLC_RenderFramebuffers(void)
 	}
 }
 
+// QWLeague: the 3D view alone through the player's gamma and contrast — the
+// classic renderer's twin of GLM_QWL_WorldGamma (the match screen's flyover
+// under a menu that keeps the frame's gamma neutral). The screen as drawn so
+// far, nothing 2D yet, copied and drawn back through the curve.
+static texture_ref qwl_world_gamma_texture;
+
+qbool GLC_CompileQWLWorldGammaProgram(void)
+{
+	if (R_ProgramRecompileNeeded(r_program_qwl_world_gamma_glc, 0)) {
+		R_ProgramCompile(r_program_qwl_world_gamma_glc);
+	}
+	return R_ProgramReady(r_program_qwl_world_gamma_glc);
+}
+
+void GLC_QWL_WorldGamma(float gamma, float contrast)
+{
+	if (!GLC_CompileQWLWorldGammaProgram()) {
+		return;
+	}
+	if (!R_TextureReferenceIsValid(qwl_world_gamma_texture) || R_TextureWidth(qwl_world_gamma_texture) != glwidth || R_TextureHeight(qwl_world_gamma_texture) != glheight) {
+		if (R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
+			renderer.TextureDelete(qwl_world_gamma_texture);
+		}
+		qwl_world_gamma_texture = R_LoadTexture("qwl:worldgamma-glc", glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
+		if (!R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
+			return;
+		}
+		renderer.TextureSetFiltering(qwl_world_gamma_texture, texture_minification_nearest, texture_magnification_nearest);
+	}
+	R_Viewport(0, 0, glwidth, glheight);
+	R_ProgramUse(r_program_qwl_world_gamma_glc);
+	R_ProgramUniform1i(r_program_uniform_qwl_world_gamma_glc_base, 0);
+	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_glc_gamma, gamma);
+	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_glc_contrast, contrast);
+	R_ApplyRenderingState(r_state_default_2d);
+	renderer.TextureUnitBind(0, qwl_world_gamma_texture);
+	GL_BuiltinProcedure(glCopyTexSubImage2D, "mode=GL_TEXTURE_2D(%u), level=%d, xoffset=%d, yoffset=%d, x=%d, y=%d, width=%d, height=%d", GL_TEXTURE_2D, 0, 0, 0, 0, 0, glwidth, glheight);
+
+	R_IdentityModelView();
+	R_IdentityProjectionView();
+
+	GLC_Begin(GL_TRIANGLE_STRIP);
+	glTexCoord2f(0, 0);
+	GLC_Vertex2f(-1, -1);
+	glTexCoord2f(0, 1);
+	GLC_Vertex2f(-1, 1);
+	glTexCoord2f(1, 0);
+	GLC_Vertex2f(1, -1);
+	glTexCoord2f(1, 1);
+	GLC_Vertex2f(1, 1);
+	GLC_End();
+
+	R_ProgramUse(r_program_none);
+}
+
 #endif // #ifdef RENDERER_OPTION_CLASSIC_OPENGL

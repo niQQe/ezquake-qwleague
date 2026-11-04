@@ -367,6 +367,8 @@ if(RENDERER_CLASSIC_OPENGL)
             ${CLASSIC_GLSL_DIR}/glc_hud_images.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_post_process_screen.fragment.glsl
             ${CLASSIC_GLSL_DIR}/glc_post_process_screen.vertex.glsl
+            ${CLASSIC_GLSL_DIR}/glc_qwl_world_gamma.fragment.glsl
+            ${CLASSIC_GLSL_DIR}/glc_qwl_world_gamma.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_sky.fragment.glsl
             ${CLASSIC_GLSL_DIR}/glc_sky.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_turbsurface.fragment.glsl

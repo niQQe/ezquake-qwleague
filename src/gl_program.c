@@ -426,6 +426,12 @@ static r_program_uniform_t program_uniforms[] = {
 	{ r_program_qwl_world_gamma, "worldGamma", 1, false },
 	// r_program_uniform_qwl_world_gamma_contrast
 	{ r_program_qwl_world_gamma, "worldContrast", 1, false },
+	// r_program_uniform_qwl_world_gamma_glc_base
+	{ r_program_qwl_world_gamma_glc, "base", 1, false },
+	// r_program_uniform_qwl_world_gamma_glc_gamma
+	{ r_program_qwl_world_gamma_glc, "worldGamma", 1, false },
+	// r_program_uniform_qwl_world_gamma_glc_contrast
+	{ r_program_qwl_world_gamma_glc, "worldContrast", 1, false },
 };
 
 #ifdef C_ASSERT
@@ -1683,6 +1689,8 @@ static void GL_BuildCoreDefinitions(void)
 
 #ifdef RENDERER_OPTION_CLASSIC_OPENGL
 	GL_DefineProgram_VF(r_program_post_process_glc, "post-process-screen", true, glc_post_process_screen, renderer_classic, GLC_CompilePostProcessProgram, STDOPTIONS_NONE);
+	// QWLeague: the 3D view alone through the player's gamma (glc_framebuffer.c)
+	GL_DefineProgram_VF(r_program_qwl_world_gamma_glc, "qwl-world-gamma", false, glc_qwl_world_gamma, renderer_classic, GLC_CompileQWLWorldGammaProgram, STDOPTIONS_NONE);
 	GL_DefineProgram_VF(r_program_sky_glc, "sky-rendering", true, glc_sky, renderer_classic, GLC_SkyProgramCompile, STDOPTIONS_FOG);
 	GL_DefineProgram_VF(r_program_turb_glc, "turb-rendering", true, glc_turbsurface, renderer_classic, GLC_TurbSurfaceProgramCompile, STDOPTIONS_FOG);
 	GL_DefineProgram_VF(r_program_caustics_glc, "caustics-rendering", true, glc_caustics, renderer_classic, GLC_CausticsProgramCompile, STDOPTIONS_FOG);

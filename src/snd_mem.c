@@ -560,6 +560,8 @@ static void ResampleSfx (sfx_t *sfx, int inrate, int inchannels, int inwidth, in
 		outwidth = 1;
 	else
 		outwidth = inwidth;
+	if (inchannels == 2 && outwidth == 2 && !strncmp(sfx->name, "qwl/", 4))
+		outchannels = 2;   // QWLeague: the UI's own sounds (sound/qwl) keep their stereo; the game's stay mono, placed in the world
 	len = outsamps * outwidth * outchannels;
 
 	sc = sfx->buf = Q_malloc(len + sizeof(sfxcache_t));

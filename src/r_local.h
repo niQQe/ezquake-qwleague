@@ -125,4 +125,8 @@ float R_WaterAlpha(void);
 float R_FarPlaneZ(void);
 float R_NearPlaneZ(void);
 
+// QWLeague: the 3D view alone through the player's gamma (qwl_host.c's QWL_Host_WorldGamma), each renderer's
+void GLM_QWL_WorldGamma(float gamma, float contrast);
+void GLC_QWL_WorldGamma(float gamma, float contrast);
+
 #endif // EZQUAKE_R_LOCAL_HEADER
