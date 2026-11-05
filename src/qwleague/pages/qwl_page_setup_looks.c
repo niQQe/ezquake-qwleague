@@ -2,14 +2,19 @@
 QWLeague screen — SET UP MY QUAKE's HOW IT LOOKS step, in tabs, each a column
 of settings (scrolled when it's taller than the room) beside a live preview:
 
-- VIEW: the weapon model shown or not, field of view (a slider, a field), the
+- VIEW: the weapon model's opacity (0: not shown), field of view (a slider, a field), the
   crosshair (its style: the built-in ones and the pictures in crosshairs/,
   its grid, size and colour).
 - WORLD: textures (sharp to blurry: gl_picmip 0-6; the largest one may be:
   gl_max_size; smooth or pixelated: gl_texturemode), flat colours (walls, floors
   or both, shaded / tinted / bright, a colour each), a plain sky in a colour,
   flat liquids in a colour (water, lava), brightness (gamma, contrast).
-- EFFECTS: to come.
+- EFFECTS, by what's seen: explosions (their type, light and its colour) and
+  teleport splashes; rockets and grenades (trails, the rocket's light and
+  its colour); weapons (muzzle flash, the lightning beam's smoothing); glows
+  (bubbles, powerup glow, flicker); screen flashes (damage, powerups,
+  underwater, pickups); seen
+  in the preview by walking it and firing.
 
 The preview is the game itself in a frame (the player's own view: their gun,
 every setting as it plays; a private local game started for it when there's
@@ -45,13 +50,51 @@ static const char *const lk_pick_cvar[LK_PICKERS] = { "crosshaircolor", "r_wallc
 
 // The sliders, each with a field for any value the setting takes: its
 // setting, the slider's ends (where people play), the field's, how it's written.
-typedef struct { const char *cvar; float lo, hi, flo, fhi; const char *fmt; } lk_slider_t;
-enum { SL_FOV, SL_SIZE, SL_GAMMA, SL_CONTRAST, LK_SLIDERS };
+typedef struct { const char *cvar; float lo, hi, flo, fhi; const char *fmt; const char *also[3]; } lk_slider_t;
+enum { SL_GUN, SL_FOV, SL_SIZE, SL_GAMMA, SL_CONTRAST, SL_EXPLIGHT, SL_ROCKLIGHT, SL_DAMAGE, SL_POWERUP, SL_WATER, SL_FAKESHAFT, LK_SLIDERS };
 static const lk_slider_t lk_slider[LK_SLIDERS] = {
-	{ "fov",           70,    140,  10,    140, "%.0f" },
-	{ "crosshairsize", 0.05f, 3,    0.05f, 20,  "%.2f" },
-	{ "gl_gamma",      0.3f,  1.5f, 0.3f,  3,   "%.2f" },
-	{ "gl_contrast",   1,     2,    1,     3,   "%.2f" },
+	{ "r_drawviewmodel",  0,     1,    0,     1,   "%.2f" },   // the weapon's opacity (0: not shown)
+	{ "fov",              70,    140,  10,    140, "%.0f" },
+	{ "crosshairsize",    0.05f, 3,    0.05f, 20,  "%.2f" },
+	{ "gl_gamma",         0.3f,  1.5f, 0.3f,  3,   "%.2f" },
+	{ "gl_contrast",      1,     2,    1,     3,   "%.2f" },
+	{ "r_explosionLight", 0,     1,    0,     1,   "%.2f" },
+	{ "r_rocketLight",    0,     1,    0,     1,   "%.2f" },
+	{ "v_damagecshift",   0,     1,    0,     1,   "%.2f" },
+	{ "v_quadcshift",     0,     1,    0,     1,   "%.2f", { "v_pentcshift", "v_ringcshift", "v_suitcshift" } },   // the powerups: all four as one
+	{ "v_contentblend",   0,     1,    0,     1,   "%.2f" },
+	{ "cl_fakeshaft",     0,     1,    0,     1,   "%.2f" },
+};
+
+// The lights' colours (r_explosionLightColor, r_rocketLightColor): the
+// engine's own few, as swatches (8: random, a stripe of each).
+#define LK_LCOLOURS 9
+enum { LC_EXPLO, LC_ROCKET, LK_LCGROUPS };
+static const char *const lk_lc_cvar[LK_LCGROUPS] = { "r_explosionLightColor", "r_rocketLightColor" };
+static const int lk_lc_n[LK_LCGROUPS] = { 9, 8 };
+static const char *const lk_lc_name[LK_LCOLOURS] = { "normal", "red", "blue", "purple", "green", "yellow", "cyan", "white", "random" };
+static const byte lk_lc_rgb[LK_LCOLOURS][3] = {
+	{ 255, 214, 140 }, { 230, 40, 40 }, { 50, 90, 255 }, { 170, 60, 220 }, { 60, 200, 70 }, { 240, 220, 50 }, { 50, 220, 230 }, { 245, 245, 245 }, { 0, 0, 0 }
+};
+
+// A chip group: a setting, its values (as written), each one's chip and what
+// it means (the engine's help_variables.json, said shorter).
+#define LK_GMAX 6
+typedef struct { const char *cvar; int n; const char *value[LK_GMAX], *label[LK_GMAX], *say[LK_GMAX]; } lk_group_t;
+enum { G_EXPLO, G_RTRAIL, G_GTRAIL, G_BUBBLE, G_PGLOW, G_MUZZLE, LK_GROUPS };
+static const lk_group_t lk_group[LK_GROUPS] = {
+	{ "r_explosionType", 6, { "0", "1", "9", "6", "3", "10" }, { "FULL", "FIRE", "SPARKS", "BLOB", "BLOOD", "NONE" },
+	  { "fire and sparks", "fire only", "sparks only", "a blob", "a burst of blood", "none" } },
+	{ "r_rocketTrail", 5, { "0", "1", "12", "2", "7" }, { "NONE", "NORMAL", "THIN", "SMOKE", "TRACER" },
+	  { "none", "the normal rocket trail", "a white line, less smoke", "a grenade's smoke", "an orange tracer" } },
+	{ "r_grenadeTrail", 3, { "0", "1", "2" }, { "NONE", "SMOKE", "ROCKET" },
+	  { "none", "the normal grenade smoke", "a rocket's trail" } },
+	{ "gl_flashblend", 3, { "0", "1", "2" }, { "OFF", "BLASTS", "+ ROCKETS" },
+	  { "no glow bubbles", "a glow bubble on explosions and powerup / flag carriers", "...and round rockets in the air" } },
+	{ "r_powerupGlow", 3, { "0", "1", "2" }, { "OFF", "ON", "NOT MINE" },
+	  { "no glow round powerup carriers", "a glow round powerup carriers", "a glow round others, not you" } },
+	{ "cl_muzzleflash", 3, { "0", "1", "2" }, { "OFF", "ON", "NOT MINE" },
+	  { "no muzzle flashes", "muzzle flashes", "others' muzzle flashes, not yours" } },
 };
 
 enum {
@@ -60,7 +103,6 @@ enum {
 	HIT_LSF0, HIT_LSF_LAST = HIT_LSF0 + LK_SLIDERS - 1,             // ...its field
 	HIT_LSV0, HIT_LSV_LAST = HIT_LSV0 + LK_PICKERS - 1,             // a picker's square
 	HIT_LHUE0, HIT_LHUE_LAST = HIT_LHUE0 + LK_PICKERS - 1,          // ...its hue bar
-	HIT_LGUN,
 	HIT_LSTYLE0, HIT_LSTYLE_LAST = HIT_LSTYLE0 + LK_STYLES - 1,   // a style chip (lk_style)
 	HIT_LIMG0, HIT_LIMG_LAST = HIT_LIMG0 + LK_IMAGES - 1,          // a crosshairs/ picture
 	HIT_LSCALE0, HIT_LSCALE_LAST = HIT_LSCALE0 + LK_SCALES - 1,    // crosshairscale
@@ -73,7 +115,10 @@ enum {
 	HIT_LFLAT0, HIT_LFLAT_LAST = HIT_LFLAT0 + LK_FLATS - 1,
 	HIT_LFMODE0, HIT_LFMODE_LAST = HIT_LFMODE0 + LK_FMODES - 1,
 	HIT_LSKY, HIT_LTURB,
-	HIT_LLAST = HIT_LTURB
+	HIT_LGRP0, HIT_LGRP_LAST = HIT_LGRP0 + LK_GROUPS * LK_GMAX - 1,   // group g's chip i: HIT_LGRP0 + g * LK_GMAX + i
+	HIT_LLC0, HIT_LLC_LAST = HIT_LLC0 + LK_LCGROUPS * LK_LCOLOURS - 1,   // light colour group c's swatch i: HIT_LLC0 + c * LK_LCOLOURS + i
+	HIT_LFLICKER, HIT_LPOLY, HIT_LBONUS, HIT_LTELE,
+	HIT_LLAST = HIT_LTELE
 };
 
 static int lk_tab_now;
@@ -151,8 +196,12 @@ void Looks_Blur(void)
 {
 	if (lk_focus >= HIT_LSF0 && lk_focus <= HIT_LSF_LAST && lk_field.text[0]) {
 		const lk_slider_t *s = &lk_slider[lk_focus - HIT_LSF0];
-		float v = (float)atof(lk_field.text);
-		if (v > 0) L_Set(s->cvar, va("%g", bound(s->flo, v, s->fhi)));
+		float v = bound(s->flo, (float)atof(lk_field.text), s->fhi);
+		int a;
+		if (v > 0 || s->flo <= 0) {
+			L_Set(s->cvar, va("%g", v));
+			for (a = 0; a < 3 && s->also[a]; a++) L_Set(s->also[a], va("%g", v));
+		}
 	}
 	lk_focus = 0;
 	lk_drag = 0;
@@ -172,6 +221,16 @@ static void L_Tip(int id, const char *text)
 static const char *L_Is(const char *cvar)
 {
 	return va("%s %s", cvar, L_Get(cvar));
+}
+
+// A card's title: brighter and bigger than the labels in it, an accent mark
+// before it.
+static void L_Title(float x, float y, const char *str)
+{
+	qwl_text_t t = TLabel(11, COL_WHITE);
+	t.track = 0.22f;
+	UI_Fill(Rect(x, y + 1, 3, 12), COL_ACCENT);
+	UI_TextAt(x + 11, y, t, str);
 }
 
 static void L_Label(float x, float y, const char *str)
@@ -220,7 +279,7 @@ static void L_SliderRow(float x, float y, float w, int k)
 	UI_Circle(t.x + t.w * u, t.y + 3, 9, COL_WHITE);
 	UI_Region(HIT_LSL0 + k, Rect(t.x - 10, y, t.w + 20, 34));
 	lk_track[k] = t;
-	L_Tip(HIT_LSL0 + k, va("%s %g", s->cvar, v));
+	L_Tip(HIT_LSL0 + k, va("%s %g%s", s->cvar, v, s->also[0] ? va("  -  and %s, %s, %s with it", s->also[0], s->also[1], s->also[2]) : ""));
 	L_Tip(HIT_LSF0 + k, va("%s %g  -  anything from %g to %g", s->cvar, v, s->flo, s->fhi));
 	if (lk_focus == HIT_LSF0 + k) UI_TextField(HIT_LSF0 + k, Rect(x + w - 90, y, 90, 34), &lk_field, NULL, true, false);
 	else {
@@ -340,15 +399,20 @@ static float Col_View(float x, float y, float w, float dt)
 	const char *image = L_Get("crosshairimage");
 	int style = atoi(L_Get("crosshair")), pics = max(0, lk_nimages), i, n;
 
-	// the weapon: a switch of its own, as wide as the cards
-	L_Switch(Rect(x, y, w, 40), HIT_LGUN, "SHOW YOUR WEAPON", "r_drawviewmodel", atoi(L_Get("r_drawviewmodel")) != 0);
-	y += 40 + LK_GAP;
+	// THE WEAPON: how see-through (r_drawviewmodel: 0 not there, 1 solid)
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "WEAPON OPACITY");
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_GUN);
+	y += 34 + LK_PAD + LK_GAP;
 
 	// THE FIELD OF VIEW
 	y0 = y;
 	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 34 + 8 + 16 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "FIELD OF VIEW");
+	L_Title(ix, y, "FIELD OF VIEW");
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_FOV);
 	y += 34 + 8;
@@ -359,7 +423,7 @@ static float Col_View(float x, float y, float w, float dt)
 	y0 = y;
 	UI_Box(Rect(x, y0, w, LK_PAD + 22 + cw + 18 + 30 + 14 + 22 + 34 + 14 + 20 + L_PICKER_H(72) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "CROSSHAIR");
+	L_Title(ix, y, "CROSSHAIR");
 	y += 22;
 	{   // one row: none, the built-in looks, then the player's pictures; scrolled sideways
 		qbool img_on = image[0] != 0;
@@ -418,7 +482,7 @@ static float Col_View(float x, float y, float w, float dt)
 		else for (i = 0; i < LK_SCALES; i++) L_Tip(HIT_LSCALE0 + i, va("crosshairscale %d  -  a %dx%d grid: each step twice as big, and sharper", i, 8 << i, 8 << i));
 		y += 30 + 14;
 	}
-	L_Label(ix, y, "SIZE");
+	L_Label(ix, y + 10, "SIZE");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_SIZE);
 	y += 34 + 14;
@@ -450,7 +514,7 @@ static float Col_World(float x, float y, float w)
 	y0 = y;
 	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + 8 + 16 + 14 + 22 + 30 + 14 + 22 + 30 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "TEXTURES");
+	L_Title(ix, y, "TEXTURES");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LPICMIP0, picmip, LK_PICMIPS, bound(0, atoi(L_Get("gl_picmip")), LK_PICMIPS - 1));
 	for (i = 0; i < LK_PICMIPS; i++) L_Tip(HIT_LPICMIP0 + i, i ? va("gl_picmip %d  -  textures at 1/%d of their detail", i, 1 << i) : "gl_picmip 0  -  textures at full detail");
@@ -487,7 +551,7 @@ static float Col_World(float x, float y, float w)
 	y0 = y;
 	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + (df ? 12 + 30 + 14 + 18 + L_PICKER_H(56) : 0) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "FLAT COLOURS");
+	L_Title(ix, y, "FLAT COLOURS");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LFLAT0, flat, LK_FLATS, on);
 	for (i = 0; i < LK_FLATS; i++) L_Tip(HIT_LFLAT0 + i, va("r_drawflat %d  -  %s", flat_value[i], i ? va("%s in a colour", flat[i]) : "off"));
@@ -516,7 +580,7 @@ static float Col_World(float x, float y, float w)
 	y0 = y;
 	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + (sky ? 12 + L_PICKER_H(48) : 0) + 10 + 36 + (turb ? 14 + 18 + L_PICKER_H(48) : 0) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "SKY AND LIQUIDS");
+	L_Title(ix, y, "SKY AND LIQUIDS");
 	y += 22;
 	L_Switch(Rect(ix, y, iw, 36), HIT_LSKY, "PLAIN SKY", "r_fastsky", sky);
 	y += 36;
@@ -544,16 +608,162 @@ static float Col_World(float x, float y, float w)
 
 	// BRIGHTNESS: gamma (lower: brighter), contrast
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 34 + 14 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 26 + 22 + 34 + 14 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Label(ix, y, "GAMMA   (LOWER: BRIGHTER)");
+	L_Title(ix, y, "BRIGHTNESS");
+	y += 26;
+	L_Label(ix, y + 10, "GAMMA   (LOWER: BRIGHTER)");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_GAMMA);
 	y += 34 + 14;
-	L_Label(ix, y, "CONTRAST");
+	L_Label(ix, y + 10, "CONTRAST");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_CONTRAST);
 	y += 34 + LK_PAD;
+	return y;
+}
+
+// Group g's chips: the one set on (none: a value of the player's own).
+static void L_Group(int g, float x, float y, float w, float h)
+{
+	const lk_group_t *gr = &lk_group[g];
+	float now = (float)atof(L_Get(gr->cvar));
+	int i, on = -1;
+	for (i = 0; i < gr->n; i++) if (now == (float)atof(gr->value[i])) on = i;
+	L_Chips(x, y, w, h, HIT_LGRP0 + g * LK_GMAX, gr->label, gr->n, on);
+	for (i = 0; i < gr->n; i++) L_Tip(HIT_LGRP0 + g * LK_GMAX + i, va("%s %s  -  %s", gr->cvar, gr->value[i], gr->say[i]));
+}
+
+// Light colour group c's swatches in a row (random: a stripe of each colour).
+static void L_LightColours(int c, float x, float y, float w, float h)
+{
+	int n = lk_lc_n[c], now = atoi(L_Get(lk_lc_cvar[c])), i, k;
+	float sw = (w - (n - 1) * 6) / n;
+	for (i = 0; i < n; i++) {
+		qwl_rect_t s = Rect(x + i * (sw + 6), y, sw, h);
+		int id = HIT_LLC0 + c * LK_LCOLOURS + i;
+		if (i == 8) {   // random: the rest, a stripe each
+			for (k = 0; k < 8; k++) UI_Fill(Rect(s.x + 3 + k * (s.w - 6) / 8, s.y + 3, (s.w - 6) / 8 + 0.5f, s.h - 6), RGBA_TO_COLOR(lk_lc_rgb[k][0], lk_lc_rgb[k][1], lk_lc_rgb[k][2], 255));
+		}
+		else UI_Fill(Rect(s.x + 3, s.y + 3, s.w - 6, s.h - 6), RGBA_TO_COLOR(lk_lc_rgb[i][0], lk_lc_rgb[i][1], lk_lc_rgb[i][2], 255));
+		UI_NineSlice(s, 6, i == now ? "rim-white" : UI_Hover() == id ? "rim-strong" : "rim-border", 1.0f);
+		UI_Region(id, s);
+		L_Tip(id, va("%s %d  -  %s", lk_lc_cvar[c], i, lk_lc_name[i]));
+	}
+}
+
+// EFFECTS' column from y, by what's seen: explosions (and splashes), rockets
+// and grenades, the weapons, glows, the screen's flashes. Where it ends.
+static float Col_Effects(float x, float y, float w)
+{
+	float ix = x + LK_PAD, iw = w - 2 * LK_PAD, y0;
+	qbool exp_lit = atof(L_Get("r_explosionLight")) > 0, rock_lit = atof(L_Get("r_rocketLight")) > 0;
+
+	UI_TextFit(x, y, TBody(11, COL_FG_DIM), w, "To see them: WALK AROUND and fire.");
+	y += 16 + 12;
+
+	// EXPLOSIONS AND SPLASHES: the blast, its light and that light's colour; teleports'
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34 + 14) + (exp_lit ? 22 + 26 + 14 : 0) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "EXPLOSIONS AND SPLASHES");
+	y += 22;
+	L_Label(ix, y, "EXPLOSIONS");
+	y += 22;
+	L_Group(G_EXPLO, ix, y, iw, 30);
+	y += 30 + 14;
+	L_Label(ix, y + 10, "EXPLOSION LIGHT");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_EXPLIGHT);
+	y += 34 + 14;
+	if (exp_lit) {
+		L_Label(ix, y, "EXPLOSION LIGHT COLOUR");
+		y += 22;
+		L_LightColours(LC_EXPLO, ix, y, iw, 26);
+		y += 26 + 14;
+	}
+	L_Switch(Rect(ix, y, iw, 36), HIT_LTELE, "TELEPORT SPLASHES", "r_telesplash", atoi(L_Get("r_telesplash")) != 0);
+	y += 36 + LK_PAD + LK_GAP;
+
+	// ROCKETS AND GRENADES: what they leave in the air, the rocket's light
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34 + 14) + (rock_lit ? 22 + 26 + 14 : 0) + (22 + 30) + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "ROCKETS AND GRENADES");
+	y += 22;
+	L_Label(ix, y, "ROCKET TRAIL");
+	y += 22;
+	L_Group(G_RTRAIL, ix, y, iw, 30);
+	y += 30 + 14;
+	L_Label(ix, y + 10, "ROCKET LIGHT");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_ROCKLIGHT);
+	y += 34 + 14;
+	if (rock_lit) {
+		L_Label(ix, y, "ROCKET LIGHT COLOUR");
+		y += 22;
+		L_LightColours(LC_ROCKET, ix, y, iw, 26);
+		y += 26 + 14;
+	}
+	L_Label(ix, y, "GRENADE TRAIL");
+	y += 22;
+	L_Group(G_GTRAIL, ix, y, iw, 30);
+	y += 30 + LK_PAD + LK_GAP;
+
+	// WEAPONS: the flash at the muzzle, the lightning beam's smoothing (cl_fakeshaft)
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34) + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "WEAPONS");
+	y += 22;
+	L_Label(ix, y, "MUZZLE FLASH");
+	y += 22;
+	L_Group(G_MUZZLE, ix, y, iw, 30);
+	y += 30 + 14;
+	L_Label(ix, y + 10, "FAKESHAFT");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_FAKESHAFT);
+	y += 34 + LK_PAD + LK_GAP;
+
+	// GLOWS: bubbles round blasts and carriers, powerup carriers' glow, flicker
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 2 * (22 + 30 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "GLOWS");
+	y += 22;
+	L_Label(ix, y, "GLOW BUBBLES");
+	y += 22;
+	L_Group(G_BUBBLE, ix, y, iw, 30);
+	y += 30 + 14;
+	L_Label(ix, y, "POWERUP GLOW");
+	y += 22;
+	L_Group(G_PGLOW, ix, y, iw, 30);
+	y += 30 + 14;
+	L_Switch(Rect(ix, y, iw, 36), HIT_LFLICKER, "LIGHTS FLICKER", "r_lightflicker", atoi(L_Get("r_lightflicker")) != 0);
+	y += 36 + LK_PAD + LK_GAP;
+
+	// SCREEN FLASHES: the tints over the screen (gl_polyblend: all of them, off)
+	y0 = y;
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + 14 + 3 * (22 + 34 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	y += LK_PAD;
+	L_Title(ix, y, "SCREEN FLASHES");
+	y += 22;
+	L_Switch(Rect(ix, y, iw, 36), HIT_LPOLY, "FLASHES ON", "gl_polyblend", atoi(L_Get("gl_polyblend")) != 0);
+	y += 36 + 14;
+	L_Label(ix, y + 10, "TAKING DAMAGE");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_DAMAGE);
+	y += 34 + 14;
+	L_Label(ix, y + 10, "POWERUPS   (QUAD, PENT, RING, SUIT)");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_POWERUP);
+	y += 34 + 14;
+	L_Label(ix, y + 10, "UNDER WATER, SLIME, LAVA");   // (down by its slider: the track sits mid-row)
+	y += 22;
+	L_SliderRow(ix, y, iw, SL_WATER);
+	y += 34 + 14;
+	L_Switch(Rect(ix, y, iw, 36), HIT_LBONUS, "FLASH ON PICKUPS", "cl_bonusflash", atoi(L_Get("cl_bonusflash")) != 0);
+	y += 36 + LK_PAD;
 	return y;
 }
 
@@ -570,7 +780,8 @@ static void Draw_Tab(int t, qwl_rect_t r, float dt)
 	lk_col_rect = col;
 	UI_ClipBegin(col);
 	UI_HitBounds(col);   // what's scrolled out isn't pressable
-	end = t == LK_VIEW ? Col_View(left.x, left.y - sc->pos, left.w, dt) : Col_World(left.x, left.y - sc->pos, left.w);
+	end = t == LK_VIEW ? Col_View(left.x, left.y - sc->pos, left.w, dt)
+	    : t == LK_WORLD ? Col_World(left.x, left.y - sc->pos, left.w) : Col_Effects(left.x, left.y - sc->pos, left.w);
 	UI_HitBoundsEnd();
 	UI_ClipEnd();
 	lk_col_h[t] = end + sc->pos - left.y;
@@ -601,13 +812,7 @@ void Looks_Draw(qwl_rect_t r, float dt)
 		x += w + 6;
 	}
 	r = Rect(r.x, r.y + 52, r.w, r.h - 52);
-	if (lk_tab_now == LK_VIEW || lk_tab_now == LK_WORLD) Draw_Tab(lk_tab_now, r, dt);
-	else {
-		qwl_rect_t box = Rect(r.x, r.y, min(r.w, 640.0f), 100);
-		UI_Box(box, COL_ROW);
-		UI_TextAt(box.x + 22, box.y + 24, TLabel(10, COL_FG_DIM), "COMING NEXT");
-		UI_Paragraph(box.x + 22, box.y + 50, TBody(13, COL_FG_2), box.w - 44, 20, "Explosions, trails, screen flashes and lights.");
-	}
+	Draw_Tab(lk_tab_now, r, dt);
 	PopAlpha(old);
 }
 
@@ -624,7 +829,14 @@ static void L_DragTo(void)
 	if (lk_drag >= HIT_LSL0 && lk_drag <= HIT_LSL_LAST) {
 		int k = lk_drag - HIT_LSL0;
 		const lk_slider_t *s = &lk_slider[k];
-		if (lk_track[k].w > 0) L_Set(s->cvar, va(s->fmt, s->lo + (s->hi - s->lo) * Clamp01((qwl_ui.mx - lk_track[k].x) / lk_track[k].w)));
+		if (lk_track[k].w > 0) {
+			const char *v = va(s->fmt, s->lo + (s->hi - s->lo) * Clamp01((qwl_ui.mx - lk_track[k].x) / lk_track[k].w));
+			char value[32];
+			int a;
+			strlcpy(value, v, sizeof(value));
+			L_Set(s->cvar, value);
+			for (a = 0; a < 3 && s->also[a]; a++) L_Set(s->also[a], value);   // the ones it sets with it
+		}
 	}
 	else if (lk_drag >= HIT_LHUE0 && lk_drag <= HIT_LHUE_LAST) {
 		int k = lk_drag - HIT_LHUE0;
@@ -660,7 +872,6 @@ qbool Looks_Click(int id)
 		}
 		return true;
 	}
-	else if (id == HIT_LGUN) L_Set("r_drawviewmodel", atoi(L_Get("r_drawviewmodel")) ? "0" : "1");
 	else if (id >= HIT_LSTYLE0 && id <= HIT_LSTYLE_LAST) {   // a style of its own: no picture over it
 		L_Set("crosshairimage", "");
 		L_Set("crosshair", va("%d", lk_style[id - HIT_LSTYLE0]));
@@ -688,6 +899,19 @@ qbool Looks_Click(int id)
 	else if (id >= HIT_LFMODE0 && id <= HIT_LFMODE_LAST) L_Set("r_drawflat_mode", va("%d", id - HIT_LFMODE0));
 	else if (id == HIT_LSKY) L_Set("r_fastsky", atoi(L_Get("r_fastsky")) ? "0" : "1");
 	else if (id == HIT_LTURB) L_Set("r_fastturb", atoi(L_Get("r_fastturb")) ? "0" : "1");
+	else if (id >= HIT_LGRP0 && id <= HIT_LGRP_LAST) {
+		const lk_group_t *gr = &lk_group[(id - HIT_LGRP0) / LK_GMAX];
+		int i = (id - HIT_LGRP0) % LK_GMAX;
+		if (i < gr->n) L_Set(gr->cvar, gr->value[i]);
+	}
+	else if (id >= HIT_LLC0 && id <= HIT_LLC_LAST) {
+		int c = (id - HIT_LLC0) / LK_LCOLOURS, i = (id - HIT_LLC0) % LK_LCOLOURS;
+		if (i < lk_lc_n[c]) L_Set(lk_lc_cvar[c], va("%d", i));
+	}
+	else if (id == HIT_LFLICKER) L_Set("r_lightflicker", atoi(L_Get("r_lightflicker")) ? "0" : "1");
+	else if (id == HIT_LPOLY) L_Set("gl_polyblend", atoi(L_Get("gl_polyblend")) ? "0" : "1");
+	else if (id == HIT_LBONUS) L_Set("cl_bonusflash", atoi(L_Get("cl_bonusflash")) ? "0" : "1");
+	else if (id == HIT_LTELE) L_Set("r_telesplash", atoi(L_Get("r_telesplash")) ? "0" : "1");
 	else return true;   // sliders, the pickers: dragged (Looks_Mouse)
 	UI_Sound(QWL_SND_TICK);
 	return true;

@@ -360,8 +360,9 @@ void QWL_Host_WorldGamma(void)
 // rect), and for a game to show the whole time it's on: with none, a private
 // local game on the map picked (`map`; dm2 till another is), ended
 // (`disconnect`, which takes its server with it) when the wizard's left or
-// nothing's asked for a while. Its spawn markers off (KTX shows them, its
-// k_spm_show set again with every map: `cmd spawn_show` turns them off). The
+// nothing's asked for a while. KTX set up for it: spawn markers off,
+// powerups on, practice mode (set again with every map: its commands put
+// them back, PreviewFrame). The
 // player can walk it in its frame: the keys and the mouse the game's, the
 // screen still up over it, ESC giving them back. A game the player was already in is theirs: shown as it
 // is, never ended, never changed.
@@ -374,7 +375,8 @@ static qbool   pv_was;            // it was on when the 3D view's rect was last 
 static double  pv_map_asked;      // the last ask for a game to show (curtime; 0 none)
 static qbool   pv_local;          // the game up is the preview's own
 static char    pv_map[MAX_QPATH] = "dm2";   // ...its map
-static double  pv_markers_next;   // when its spawn markers are next looked at (curtime)
+static int     pv_ktx_tries;      // commands sent for KTX's settings on this map
+static double  pv_markers_next;   // when its KTX settings (spawn markers, powerups, practice) are next looked at (curtime)
 static qbool   pv_walk;           // the player's walking it, the menu away
 
 void QWL_Host_Preview(float x, float y, float w, float h)
@@ -460,16 +462,28 @@ void QWL_Host_PreviewFrame(void)
 		if (key_dest != key_game || m_state != m_qwleague || !pv_local || cls.state != ca_active) pv_walk = false;
 		else pv_map_asked = curtime;
 	}
-	// its spawn markers off, and kept off: KTX turns them on (k_spm_show) a while
-	// after the map's in, and `spawn_show` steps through its modes (off, on,
-	// match...): looked at all the time, stepped on till it's off, a step at a
-	// time (the last one's answer in first)
-	if (pv_local && cls.state == ca_active && curtime >= pv_markers_next) {
-		cvar_t *spm = Cvar_Find("k_spm_show");
+	// KTX as the preview wants it, and kept so: its map configs set it again
+	// with every map (usermodes/default.cfg), a while after the map's in, and
+	// its commands toggle (`spawn_show` steps through modes: off, on,
+	// match...). Looked at all the time; one command at a time, the last one's
+	// answer in first.
+	if (pv_local && cls.state != ca_active) pv_ktx_tries = 0;   // a map on its way: tries anew
+	if (pv_local && cls.state == ca_active && curtime >= pv_markers_next && pv_ktx_tries < 8) {   // (8 at most a map: KTX may say no)
+		static const struct { const char *cvar; qbool on; const char *cmd; } want[] = {
+			{ "k_spm_show",        false, "spawn_show" },   // no spawn markers
+			{ "k_pow",             true,  "powerups" },     // powerups (quad, pent, ring) in the map
+			{ "srv_practice_mode", true,  "practice" },     // practice mode: items as in a game, no match
+		};
+		int i;
 		pv_markers_next = curtime + 0.5;
-		if (spm && spm->value) {
-			Cbuf_AddText("cmd spawn_show\n");
-			pv_markers_next = curtime + 1.5;
+		for (i = 0; i < (int)(sizeof(want) / sizeof(*want)); i++) {
+			cvar_t *v = Cvar_Find(want[i].cvar);
+			if (v && (v->value != 0) != want[i].on) {
+				Cbuf_AddText(va("cmd %s\n", want[i].cmd));
+				pv_ktx_tries++;
+				pv_markers_next = curtime + 1.5;
+				break;
+			}
 		}
 	}
 	if (pv_local && cls.state == ca_disconnected && curtime - pv_map_asked > 2) pv_local = false;   // ended by something else
