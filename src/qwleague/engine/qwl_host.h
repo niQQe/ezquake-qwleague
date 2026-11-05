@@ -89,6 +89,21 @@ void QWL_TableFull(const char *table, int size);
 // loop) faded in while the QWLeague screen is up, out when it's left.
 void QWL_Ambience_Frame(void);
 
+// SET UP MY QUAKE's live preview (qwl_host.c): the player's own view in a frame
+// on the page. Preview: asked each frame it's drawn, the frame's rect in the
+// UI's pixels. PreviewMap: asked each frame it's shown (with no game, a private
+// local dm2 starts; it lasts while asked for); PreviewEnd: the wizard's left (that game ends).
+void  QWL_Host_Preview(float x, float y, float w, float h);
+qbool QWL_Host_Previewing(void);                  // it's on (the menu's fade kept off it)
+qbool QWL_Host_PreviewRect(vrect_t *r);           // ...the 3D view's rect for it (SCR_CalcRefdef)
+void  QWL_Host_PreviewMap(void);
+void  QWL_Host_PreviewEnd(void);
+const char *QWL_Host_PreviewMapName(void);      // the preview's own game's map (NULL: the game up isn't its own)
+void  QWL_Host_PreviewSetMap(const char *map);    // ...another (its own game only: loaded at once)
+void  QWL_Host_PreviewWalk(void);                 // the player walks it in its frame: the keys the game's, ESC back
+qbool QWL_Host_PreviewWalking(void);              // ...walking it (leaving the menu isn't leaving the wizard)
+void  QWL_Host_PreviewFrame(void);                // every frame (cl_main.c)
+
 // Implemented by the UI: run console command `name` (Cmd_Argv has its args).
 void Menu_QWLeague_Command(const char *name);
 

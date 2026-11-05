@@ -384,6 +384,12 @@ void SCR_CalcRefdef(void)
 
 	CalcFov (scr_fov.value, &r_refdef.fov_x, &r_refdef.fov_y, vid.width, vid.height, r_refdef.vrect.width, r_refdef.vrect.height, height_reduced);
 
+	// QWLeague: SET UP MY QUAKE's live preview, the view in its frame on the page,
+	// its field of view as on a screen that shape
+	if (QWL_Host_PreviewRect(&r_refdef.vrect)) {
+		CalcFov(scr_fov.value, &r_refdef.fov_x, &r_refdef.fov_y, r_refdef.vrect.width, r_refdef.vrect.height, r_refdef.vrect.width, r_refdef.vrect.height, false);
+	}
+
 	scr_vrect = r_refdef.vrect;
 }
 
@@ -712,8 +718,8 @@ void SCR_DrawMultiviewIndividualElements(void)
 		SCR_DrawDamageIndicators();
 	}
 
-	// Crosshair (QWLeague: none while the match screen's camera is on its way into the player's eyes)
-	if ((key_dest != key_menu || QWL_Clip_Active()) && !QWL_Host_Landing() && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
+	// Crosshair (QWLeague: none while the match screen's camera is on its way into the player's eyes; none over SET UP MY QUAKE's preview, which draws it in its frame)
+	if ((key_dest != key_menu || QWL_Clip_Active()) && !QWL_Host_Landing() && !QWL_Host_Previewing() && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))) {
 		if (!CL_MultiviewInsetView() || cl_mvinsetcrosshair.integer) {
 			Draw_Crosshair();
 		}

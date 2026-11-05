@@ -244,7 +244,7 @@ void Menu_QWLeague_Frame(void)
 	// the wizard left for the game (resume, a match starting): not saved, so
 	// nothing it changed plays; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
-	if (tab == TAB_SETUP && key_dest == key_game) {
+	if (tab == TAB_SETUP && key_dest == key_game && !QWL_Host_PreviewWalking()) {   // (walking the preview: ESC brings it back)
 		if (Page(tab)->leave) Page(tab)->leave();
 		tab = TAB_SETTINGS;
 		page_t0 = UI_Now();

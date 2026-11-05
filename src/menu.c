@@ -1335,8 +1335,8 @@ void M_Shutdown(void)
 
 void M_Draw(void)
 {
-	if (m_state == m_none || key_dest != key_menu || m_state == m_proxy) {
-		return;
+	if (m_state == m_none || (key_dest != key_menu && !QWL_Host_PreviewWalking()) || m_state == m_proxy) {
+		return;   // (QWLeague: up over SET UP MY QUAKE's preview while it's walked, the keys the game's)
 	}
 
 	scr_copyeverything = 1;
@@ -1344,7 +1344,7 @@ void M_Draw(void)
 	if (SCR_NEED_CONSOLE_BACKGROUND) {
 		Draw_ConsoleBackground(scr_con_current);
 	}
-	else if (!(m_state == m_qwleague && (QWL_Clip_Active() || QWL_Host_Flying()))) {
+	else if (!(m_state == m_qwleague && (QWL_Clip_Active() || QWL_Host_Flying() || QWL_Host_Previewing()))) {
 		// if you don't like fade in ingame menu, uncomment this
 		// if (m_state != m_ingame && m_state != m_democtrl)
 		// (not over a replay: the QWLeague screen is its controls then, and

@@ -2582,6 +2582,7 @@ void CL_Frame(double time)
 
 	QWL_Clip_Frame();   // a clip replay's start / camera / end (qwl_clip.c)
 	QWL_Ambience_Frame();   // the QWLeague screen's ambience (qwl_host.c)
+	QWL_Host_PreviewFrame();   // SET UP MY QUAKE's live preview: its rect, its own game (qwl_host.c)
 	extratime += time;
 	minframetime = CL_MinFrameTime();
 	CL_MultiviewFrameStart ();

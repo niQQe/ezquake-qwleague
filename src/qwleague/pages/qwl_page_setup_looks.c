@@ -3,11 +3,13 @@ QWLeague screen — SET UP MY QUAKE's HOW IT LOOKS step, in tabs:
 
 - VIEW: field of view (a slider, a field), the weapon model shown or not, the
   crosshair (its style: the built-in ones and the pictures in crosshairs/,
-  its size, its colour), all over a preview: a screenshot of dm2 taken at FOV
-  140, cropped to the FOV picked (exact: a lower FOV is the middle of a wider
-  one), with the gun the same spot's shot taken with it (the gun's in the
-  world: it crops the same), the real crosshair in the middle
-  (QWL_Draw_CrosshairPreview).
+  its grid, size and colour), all over a preview:
+  the game itself in a frame (the player's own view: their gun, every setting
+  as it plays; a private local game started for it when there's no game, on
+  dm2, dm3, e1m2 or schloss, walked in its frame if the player wants (ESC
+  back), ended with the
+  wizard: qwl_host.c), the crosshair in the middle
+  (QWL_Draw_CrosshairPreview: the engine draws none over a menu).
 - WORLD, EFFECTS: to come.
 
 Every change is the setting itself, then and there; the wizard puts them back
@@ -16,13 +18,13 @@ qwl_page_setup.c, qwl_page_setup.h.
 */
 
 #include "qwl_page_setup.h"
+#include "qwl_match.h"
 #include "qwl_host.h"
 #include "Ctrl_EditBox.h"
 
-#define LK_SHOT_FOV  140.0f   // the preview's screenshots: taken at this FOV...
-#define LK_SHOT_ASP  (2560.0f / 1369.0f)   // ...this shape (the frame takes it)
 #define LK_IMAGES    64       // crosshair pictures shown at most (one row, scrolled)
 #define LK_SCALES    4        // crosshairscale 0-3 offered (4, 5: bigger than anyone plays; under 0 the engine has none)
+#define LK_MAPS      4        // the preview's maps
 #define LK_STYLES    7        // the chips: none, then the built-in looks (lk_style)
 
 enum { LK_VIEW, LK_WORLD, LK_EFFECTS, LK_TABS };
@@ -33,7 +35,9 @@ enum {
 	HIT_LSTYLE0, HIT_LSTYLE_LAST = HIT_LSTYLE0 + LK_STYLES - 1,   // a style chip (lk_style)
 	HIT_LIMG0, HIT_LIMG_LAST = HIT_LIMG0 + LK_IMAGES - 1,          // a crosshairs/ picture
 	HIT_LSCALE0, HIT_LSCALE_LAST = HIT_LSCALE0 + LK_SCALES - 1,    // crosshairscale
-	HIT_LPREV, HIT_LNEXT                                           // the styles' row: back / on (no wheel needed)
+	HIT_LPREV, HIT_LNEXT,                                          // the styles' row: back / on (no wheel needed)
+	HIT_LMAP0, HIT_LMAP_LAST = HIT_LMAP0 + LK_MAPS - 1,            // the preview's map
+	HIT_LWALK                                                      // walk it
 };
 
 static int lk_tab_now;
@@ -50,6 +54,10 @@ TRANSIENT static CEditBox lk_field;
 // The style chips' `crosshair`: none, then each look the engine has (6 is
 // drawn as 7, the square: one chip for both).
 static const int lk_style[LK_STYLES] = { 0, 1, 2, 3, 4, 5, 7 };
+
+// The maps the preview's own game can be on: the ones everyone knows, in
+// different light.
+static const char *const lk_map[LK_MAPS] = { "dm2", "dm3", "e1m2", "schloss" };
 
 static const char *const lk_tab[LK_TABS] = { "VIEW", "WORLD", "EFFECTS" };
 
@@ -98,7 +106,7 @@ void Looks_Blur(void)
 {
 	float v = (float)atof(lk_field.text);
 	if (lk_focus == HIT_LFOVF && v > 0) L_Set("fov", va("%g", bound(10, v, 140)));
-	else if (lk_focus == HIT_LSIZEF && v > 0) L_Set("crosshairsize", va("%g", bound(0.1f, v, 20)));
+	else if (lk_focus == HIT_LSIZEF && v > 0) L_Set("crosshairsize", va("%g", bound(0.05f, v, 20)));
 	lk_focus = 0;
 	lk_drag = 0;
 }
@@ -158,11 +166,24 @@ static float L_ScreenY(float y) { return (y + qwl_ui.oy) * qwl_ui.s; }
 // tan(fov/2) / tan(70) of it), the gun over it, the crosshair in the middle.
 static void L_Preview(qwl_rect_t r)
 {
-	float fov = bound(10, (float)atof(L_Get("fov")), 140);
-	float k = (float)(tan(fov * M_PI / 360) / tan(LK_SHOT_FOV * M_PI / 360));   // how much of the shot shows
-	qwl_rect_t art = Rect(r.x + r.w / 2 - r.w / k / 2, r.y + r.h / 2 - r.h / k / 2, r.w / k, r.h / k);
-	UI_Fill(r, COL_ROW);
-	UI_PicRoundedAt(r, art, atoi(L_Get("r_drawviewmodel")) ? "preview/view-gun" : "preview/view", 10, 1);
+	if (cls.state != ca_active) {   // no game to show yet: one's asked for (not while a match is on its way)
+		qbool busy = Match_QueueState() != Q_IDLE;
+		UI_Box(r, COL_ROW);
+		if (!busy) QWL_Host_PreviewMap();
+		UI_TextBox(r, TLabel(9, COL_FG_DIM), HA_CENTER, VA_MIDDLE,
+		           busy ? "THE PREVIEW WAITS FOR YOUR MATCH" : cls.state == ca_disconnected ? "STARTING THE PREVIEW" : "LOADING THE MAP");
+		return;
+	}
+	// the game itself in the frame: the player's own view, every setting as it plays
+	// (the preview's own game kept up: asked for as long as it's shown)
+	if (Match_QueueState() == Q_IDLE) QWL_Host_PreviewMap();
+	QWL_Host_Preview(L_ScreenX(r.x), L_ScreenY(r.y), r.w * qwl_ui.s * qwl_ui.xs, r.h * qwl_ui.s);
+	Backdrop_Hole(r);
+	// its own game: the frame and WALK AROUND are one control, pressed or
+	// pointed at either the same (lit together)
+	UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 4,
+	             QWL_Host_PreviewWalking() || (QWL_Host_PreviewMapName() && UI_Hover() == HIT_LWALK) ? "rim-accent" : "rim-border", 1.0f);
+	if (QWL_Host_PreviewMapName() && !QWL_Host_PreviewWalking()) UI_Region(HIT_LWALK, r);
 	QWL_Draw_CrosshairPreview(atoi(L_Get("crosshair")), L_Get("crosshairimage"), L_ScreenX(r.x + r.w / 2), L_ScreenY(r.y + r.h / 2),
 	                          0, r.w * qwl_ui.s * qwl_ui.xs, (float)atof(L_Get("crosshairsize")), NULL);
 }
@@ -251,7 +272,7 @@ static void Draw_View(qwl_rect_t r, float dt)
 		y += cw + 10 + 8;
 	}
 	{   // the built-in ones' grid (crosshairscale: 8, 16, 32... pixels): bigger and sharper; a picture is its own size, the '+' a letter
-		static const char *const name[LK_SCALES] = { "1X", "2X", "4X", "8X" };
+		static const char *const name[LK_SCALES] = { "8X8", "16X16", "32X32", "64X64" };
 		qbool built_in = !image[0] && style >= 2;
 		int now = atoi(L_Get("crosshairscale"));
 		float w = (iw - 110 - (LK_SCALES - 1) * 6) / LK_SCALES;
@@ -267,13 +288,13 @@ static void Draw_View(qwl_rect_t r, float dt)
 			else if (i == 0) UI_Region(HIT_LSCALE0, Rect(ix + 110, y, iw - 110, 30));   // only to say why it's off
 		}
 		if (UI_Hover() == HIT_LSCALE0)
-			UI_Tooltip(built_in ? "The grid a built-in crosshair is drawn on: each step twice as big, and sharper."
+			UI_Tooltip(built_in ? "The grid a built-in crosshair is drawn on, in pixels: each step twice as big, and sharper."
 			                    : "Only for the built-in crosshairs (2 and up): a picture is drawn at its own size, the + is a letter. Use SIZE.");
 		y += 30 + 14;
 	}
 	L_Label(ix, y, "SIZE");
 	y += 22;
-	L_SliderField(ix, y, iw, HIT_LSIZE, HIT_LSIZEF, (size - 0.25f) / 2.75f, &lk_size_track, va("%g", size));
+	L_SliderField(ix, y, iw, HIT_LSIZE, HIT_LSIZEF, (size - 0.05f) / 2.95f, &lk_size_track, va("%g", size));
 	y += 34 + 14;
 	L_Label(ix, y, "COLOUR");
 	y += 20;
@@ -283,10 +304,40 @@ static void Draw_View(qwl_rect_t r, float dt)
 	UI_Region(HIT_LSV, lk_sv);
 	UI_Region(HIT_LHUE, lk_hue);
 
-	// the preview, the shots' shape, as wide as there's room for
+	// the preview, the screen's shape (its field of view as on it), as wide as
+	// there's room for over its row: the map it's on, a way to walk it
 	{
-		float w = min(right.w, right.h * LK_SHOT_ASP);
-		L_Preview(Rect(right.x, right.y, w, w / LK_SHOT_ASP));
+		float asp = qwl_ui.cw / qwl_ui.ch, w = min(right.w, (right.h - 52) * asp), ry;
+		const char *on = QWL_Host_PreviewMapName();
+		L_Preview(Rect(right.x, right.y, w, w / asp));
+		ry = right.y + w / asp + 14;
+		if (on && cls.state == ca_active) {   // its own game: the map, walking it
+			float x = right.x + w;   // the maps on the right, in order, the last at the frame's edge
+			for (i = LK_MAPS - 1; i >= 0; i--) {
+				qwl_text_t t = TLabel(9, !strcasecmp(on, lk_map[i]) ? COL_WHITE : COL_FG_2);
+				qwl_rect_t c;
+				float mw;
+				t.track = 0.2f;
+				mw = UI_TextWidth(t, UI_Upper(lk_map[i])) + 32;
+				x -= mw;
+				c = Rect(x, ry, mw, 34);
+				UI_NineSlice(c, 8, UI_Hover() == HIT_LMAP0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
+				if (!strcasecmp(on, lk_map[i])) UI_NineSlice(c, 8, "rim-accent", 1.0f);
+				UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, UI_Upper(lk_map[i]));
+				UI_Region(HIT_LMAP0 + i, c);
+				x -= 6;
+			}
+			{
+				qwl_text_t t = TLabel(9, COL_WHITE);
+				qwl_rect_t c;
+				qbool walking = QWL_Host_PreviewWalking();
+				t.track = 0.2f;
+				c = Rect(right.x, ry, 200, 34);   // on the left, the maps on the right
+				UI_NineSlice(c, 8, walking || UI_Hover() == HIT_LWALK ? "rr-accent" : "rr-surface-3", 1.0f);
+				UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, walking ? "ESC: STOP WALKING" : "WALK AROUND");
+				if (!walking) UI_Region(HIT_LWALK, c);
+			}
+		}
 	}
 }
 
@@ -324,7 +375,7 @@ void Looks_Draw(qwl_rect_t r, float dt)
 static void L_DragTo(void)
 {
 	if (lk_drag == HIT_LFOV && lk_fov_track.w > 0) L_Set("fov", va("%d", (int)(70 + 70 * Clamp01((qwl_ui.mx - lk_fov_track.x) / lk_fov_track.w) + 0.5f)));
-	else if (lk_drag == HIT_LSIZE && lk_size_track.w > 0) L_Set("crosshairsize", va("%.2f", 0.25f + 2.75f * Clamp01((qwl_ui.mx - lk_size_track.x) / lk_size_track.w)));
+	else if (lk_drag == HIT_LSIZE && lk_size_track.w > 0) L_Set("crosshairsize", va("%.2f", 0.05f + 2.95f * Clamp01((qwl_ui.mx - lk_size_track.x) / lk_size_track.w)));
 	else if (lk_drag == HIT_LHUE && lk_hue.w > 0) {
 		lk_hsv[0] = Clamp01((qwl_ui.mx - lk_hue.x) / lk_hue.w) * 0.999f;
 		L_ColourApply();
@@ -338,7 +389,7 @@ static void L_DragTo(void)
 
 qbool Looks_Click(int id)
 {
-	if (id < QWL_HITS_LOOKS || id > HIT_LNEXT) {
+	if (id < QWL_HITS_LOOKS || id > HIT_LWALK) {
 		Looks_Blur();
 		return false;
 	}
@@ -364,6 +415,8 @@ qbool Looks_Click(int id)
 			if (!atoi(L_Get("crosshair"))) L_Set("crosshair", "2");   // under the picture, so off isn't what's kept if it's taken away
 		}
 	}
+	else if (id >= HIT_LMAP0 && id <= HIT_LMAP_LAST) QWL_Host_PreviewSetMap(lk_map[id - HIT_LMAP0]);
+	else if (id == HIT_LWALK) QWL_Host_PreviewWalk();
 	else if (id == HIT_LPREV || id == HIT_LNEXT) UI_ScrollBy(&lk_img_scroll, (id == HIT_LPREV ? -3 : 3) * 40.0f);   // three chips (36 and the gap)
 	else if (id >= HIT_LSCALE0 && id <= HIT_LSCALE_LAST) {
 		if (!L_Get("crosshairimage")[0] && atoi(L_Get("crosshair")) >= 2) L_Set("crosshairscale", va("%d", id - HIT_LSCALE0));

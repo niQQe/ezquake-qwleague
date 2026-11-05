@@ -331,7 +331,7 @@ void QWL_Host_WorldGamma(void)
 {
 	extern float vid_gamma;
 	float g, k;
-	if (!QWL_Host_Flying()) return;
+	if (!QWL_Host_Flying() && !QWL_Host_Previewing()) return;
 	if (QWL_UI_GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
 	g = bound(0.3f, v_gamma.value, 3);
 	k = bound(1, v_contrast.value, 3);
@@ -353,6 +353,129 @@ void QWL_Host_WorldGamma(void)
 #endif
 }
 
+// ---------------------------------------------------------------------------
+// SET UP MY QUAKE's live preview: the game itself in a frame on the page, the
+// player's own view (their gun, every setting as it plays), the rest of the
+// screen the menu. The page asks for it each frame it's drawn (the frame's
+// rect), and for a game to show the whole time it's on: with none, a private
+// local game on the map picked (`map`; dm2 till another is), ended
+// (`disconnect`, which takes its server with it) when the wizard's left or
+// nothing's asked for a while. Its spawn markers off (KTX shows them, its
+// k_spm_show set again with every map: `cmd spawn_show` turns them off). The
+// player can walk it in its frame: the keys and the mouse the game's, the
+// screen still up over it, ESC giving them back. A game the player was already in is theirs: shown as it
+// is, never ended, never changed.
+
+#define PV_LINGER   8.0   // seconds a local game outlives the last ask (the menu closed, the console over it)
+
+static int     pv_frame = -10;    // the frame the page last asked for the preview
+static vrect_t pv_rect;           // ...where (the 3D view's units: vid)
+static qbool   pv_was;            // it was on when the 3D view's rect was last worked out
+static double  pv_map_asked;      // the last ask for a game to show (curtime; 0 none)
+static qbool   pv_local;          // the game up is the preview's own
+static char    pv_map[MAX_QPATH] = "dm2";   // ...its map
+static double  pv_markers_next;   // when its spawn markers are next looked at (curtime)
+static qbool   pv_walk;           // the player's walking it, the menu away
+
+void QWL_Host_Preview(float x, float y, float w, float h)
+{
+	float kx = (float)vid.width / max(1, VID_RenderWidth2D()), ky = (float)vid.height / max(1, VID_RenderHeight2D());
+	vrect_t r;
+	r.x = (int)(x * kx + 0.5f);
+	r.y = (int)(y * ky + 0.5f);
+	r.width = max(16, (int)(w * kx + 0.5f));
+	r.height = max(16, (int)(h * ky + 0.5f));
+	if (r.x != pv_rect.x || r.y != pv_rect.y || r.width != pv_rect.width || r.height != pv_rect.height) vid.recalc_refdef = true;
+	pv_rect = r;
+	pv_frame = cls.framecount;
+}
+
+qbool QWL_Host_Previewing(void)
+{
+	return cls.state == ca_active && (key_dest == key_menu || pv_walk) && m_state == m_qwleague && cls.framecount - pv_frame <= 2;
+}
+
+qbool QWL_Host_PreviewRect(vrect_t *r)
+{
+	if (!QWL_Host_Previewing()) return false;
+	*r = pv_rect;
+	return true;
+}
+
+void QWL_Host_PreviewMap(void)
+{
+	pv_map_asked = curtime;
+	if (cls.state == ca_disconnected && !pv_local) {
+		pv_local = true;
+		Cbuf_AddText(va("map %s\n", pv_map));
+	}
+}
+
+const char *QWL_Host_PreviewMapName(void)
+{
+	return pv_local ? pv_map : NULL;
+}
+
+void QWL_Host_PreviewSetMap(const char *map)
+{
+	if (!pv_local || !map || !map[0] || !strcasecmp(map, pv_map)) return;
+	strlcpy(pv_map, map, sizeof(pv_map));
+	pv_map_asked = curtime;
+	Cbuf_AddText(va("map %s\n", pv_map));
+}
+
+void QWL_Host_PreviewWalk(void)
+{
+	if (!pv_local || cls.state != ca_active) return;
+	pv_walk = true;
+	key_dest = key_game;   // the keys and the mouse the game's; the screen stays up over it (M_Draw), the game in its frame
+}
+
+qbool QWL_Host_PreviewWalking(void)
+{
+	return pv_walk;
+}
+
+void QWL_Host_PreviewEnd(void)
+{
+	pv_map_asked = 0;
+	pv_walk = false;
+	if (pv_local) {
+		pv_local = false;
+		if (cls.state != ca_disconnected) Cbuf_AddText("disconnect\n");
+	}
+}
+
+// Every frame: the 3D view's rect worked out again as the preview comes and
+// goes; the preview's own game kept up while it's walked, its spawn markers
+// turned off once it's in, ended once nothing's asked for it a while.
+void QWL_Host_PreviewFrame(void)
+{
+	qbool on = QWL_Host_Previewing();
+	if (on != pv_was) {
+		pv_was = on;
+		vid.recalc_refdef = true;
+	}
+	if (pv_walk) {   // ESC (the menu's own toggle) gives the page the keys back; anything else (the console, the game gone) ends it too
+		if (key_dest != key_game || m_state != m_qwleague || !pv_local || cls.state != ca_active) pv_walk = false;
+		else pv_map_asked = curtime;
+	}
+	// its spawn markers off, and kept off: KTX turns them on (k_spm_show) a while
+	// after the map's in, and `spawn_show` steps through its modes (off, on,
+	// match...): looked at all the time, stepped on till it's off, a step at a
+	// time (the last one's answer in first)
+	if (pv_local && cls.state == ca_active && curtime >= pv_markers_next) {
+		cvar_t *spm = Cvar_Find("k_spm_show");
+		pv_markers_next = curtime + 0.5;
+		if (spm && spm->value) {
+			Cbuf_AddText("cmd spawn_show\n");
+			pv_markers_next = curtime + 1.5;
+		}
+	}
+	if (pv_local && cls.state == ca_disconnected && curtime - pv_map_asked > 2) pv_local = false;   // ended by something else
+	if (pv_local && curtime - pv_map_asked > PV_LINGER) QWL_Host_PreviewEnd();
+}
+
 static float replay_neutral = 1;
 
 void QWL_Host_SetReplayNeutral(float n)
@@ -362,7 +485,7 @@ void QWL_Host_SetReplayNeutral(float n)
 
 float QWL_UI_GammaNeutral(void)
 {
-	if (!(key_dest == key_menu && m_state == m_qwleague)) return 0;
+	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
 	return QWL_Clip_Active() ? replay_neutral : 1;
 }
 

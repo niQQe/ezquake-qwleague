@@ -308,6 +308,7 @@ static void Setup_Leave(void)
 	int i;
 	Controls_Blur();
 	Looks_Blur();
+	QWL_Host_PreviewEnd();   // the live preview's own game, if it started one
 	Glyphs_Leave();
 	if (wiz_live) {
 		for (i = 0; i < WIZ_CVARS; i++) Wiz_Set(wiz_cvars[i], wiz_found[i]);

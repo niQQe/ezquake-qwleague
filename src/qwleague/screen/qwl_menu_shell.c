@@ -3,6 +3,7 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 */
 
 #include "qwl_match.h"
+#include "qwl_host.h"
 
 #define TB_HOME_WASH     0.16f   // the HOME block off its page: the accent washed over the bar this much (a nav cell's hover)...
 #define TB_HOME_WASH_HOT 0.30f   // ...under the pointer this much (an open cell's)
@@ -42,9 +43,36 @@ static int NavLeftCount(float room)
 }
 
 // The ground (qwl_ground.c), under every page.
+// A page's hole in the backdrop (SET UP MY QUAKE's live preview: the game
+// under the screen showing through), asked for each frame it's wanted: the
+// backdrop's drawn before the page, so it's last frame's.
+TRANSIENT static qwl_rect_t bd_hole;
+TRANSIENT static int bd_hole_frame = -10;
+
+void Backdrop_Hole(qwl_rect_t r)
+{
+	bd_hole = r;
+	bd_hole_frame = cls.framecount;
+}
+
 void Draw_Backdrop(void)
 {
-	Ground_Draw(false);
+	qwl_rect_t h = bd_hole, band[4];
+	int i;
+	if (cls.framecount - bd_hole_frame > 1 || h.w <= 0 || h.h <= 0) {
+		Ground_Draw(false);
+		return;
+	}
+	band[0] = Rect(0, 0, CW, h.y);                          // above it
+	band[1] = Rect(0, h.y + h.h, CW, CH - h.y - h.h);       // under it
+	band[2] = Rect(0, h.y, h.x, h.h);                       // left of it
+	band[3] = Rect(h.x + h.w, h.y, CW - h.x - h.w, h.h);    // right of it
+	for (i = 0; i < 4; i++) {
+		if (band[i].w <= 0 || band[i].h <= 0) continue;
+		UI_ClipBegin(band[i]);
+		Ground_Draw(false);
+		UI_ClipEnd();
+	}
 }
 
 // The backdrop again within `band` only (the ground under the top bar and the
@@ -52,7 +80,7 @@ void Draw_Backdrop(void)
 void Draw_BackdropBand(qwl_rect_t band)
 {
 	UI_ClipBegin(band);
-	Draw_Backdrop();
+	Ground_Draw(false);   // (the bars' bands: never the hole's)
 	UI_ClipEnd();
 }
 
@@ -659,7 +687,7 @@ void Draw_FooterHints(void)
 	qwl_me_t me = QWL_API_Me();
 	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
 	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
-	qbool ingame = cls.state >= ca_connected, said;
+	qbool ingame = cls.state >= ca_connected && !QWL_Host_PreviewMapName(), said;   // (SET UP MY QUAKE's own preview game isn't one)
 	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
 	l.track = 0.3f;
 	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
