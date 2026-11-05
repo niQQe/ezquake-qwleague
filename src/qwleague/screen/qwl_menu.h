@@ -186,6 +186,11 @@ qbool Notify_IsOpen(void);         // its panel's open (the bell lit)
 void  Notify_Close(void);
 void  Notify_FriendRequest(const char *username);   // a toast: someone asks to be your friend
 void  Notify_Problem(const char *title, const char *why);   // a toast: something the client tried failed out of sight
+// The site's broadcast (an admin's banner): the footer `band` becomes it,
+// its words from x to right, while one's up and not dismissed (true: drawn,
+// the footer's own hints give way); a new one toasts once. SysMsg_Click: its cross.
+qbool Draw_SystemMessage(qwl_rect_t band, float x, float right);
+qbool SysMsg_Click(int id);
 // Friends (qwl_friends.c): their side panel (who's on, requests to you,
 // finding a player), over every page; the shell draws its button.
 void  Friends_Draw(float dt);
@@ -528,6 +533,15 @@ extern CEditBox login_email;
 extern CEditBox login_pass;
 qbool Login_Key(int key, wchar unichar);
 void Draw_SignInScreen(void);
+
+// ---- home's news (qwl_page_home_news.c)
+void  Draw_NewsCard(float x, float y, float w, float e);   // the newest update under the season's copy, e of it in
+void  Draw_NewsReader(float dt);                           // the patch notes over HOME, while they're up
+qbool News_Click(int id);
+qbool News_Key(int key);                                   // the notes up: theirs (ESC, the scroll keys)
+qbool News_Command(const char *name);                      // qwl_news [0|1]
+void  News_Leave(void);
+void  News_Persist(qwl_persist_t *p);
 
 // ---- profile (qwl_page_profile.c)
 extern char prof_user[40];

@@ -657,12 +657,23 @@ void Draw_OfflineStrip(float dt)
 void Draw_FooterHints(void)
 {
 	qwl_me_t me = QWL_API_Me();
-	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H);
-	qwl_text_t t = TBody(11, COL_FG_DIM);
+	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
+	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
+	qbool ingame = cls.state >= ca_connected, said;
+	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
+	l.track = 0.3f;
+	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
+		dc = RCutRight(&r, 120, 8); rs = RCutRight(&r, 120, 18);
+		sw = UI_TextWidth(sv, cls.servername);
+		lw = UI_TextWidth(l, "IN GAME");
+		words = r.x + r.w - sw - 12 - lw - 9 - 3 - 24;   // the dot's left edge, then air
+	}
 	// a ground of its own: scrolling pages pass under it
-	UI_Fill(Rect(0, PAGE_BOTTOM, CW, FOOT_H), QWL_RGB(QWL_HEX_BAND, 235));
+	UI_Fill(band, QWL_RGB(QWL_HEX_BAND, 235));
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
-	UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
+	// the site's broadcast, while it's up, is the footer: all of it but the in-game block
+	said = Draw_SystemMessage(band, foot.x, words);
+	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
 	           ? "ENTER  find match      1 - 5  mode      ESC  back"
 	           : tab == TAB_HOME
 	           ? "CLICK  open      ~  console"
@@ -670,27 +681,21 @@ void Draw_FooterHints(void)
 	           ? (clan_view ? "ESC  all clans      WHEEL  scroll" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      ESC  back")
 	           : tab == TAB_SETTINGS
 	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back"
-	           : tab == TAB_SETUP
-	           ? "ENTER  next      TAB  next field      ESC  cancel"
 	           : tab == TAB_PROFILE
 	           ? "LEFT / RIGHT  mode      ESC  back"
 	           : tab == TAB_LADDER
 	           ? "LEFT / RIGHT  mode      UP / DOWN  scroll      ESC  back"
 	           : "ESC  back");
-	if (cls.state >= ca_connected) {
+	if (ingame) {
 		// in a game: this screen is the in-game menu too — say where, offer the way back
-		qwl_rect_t r = foot;
-		qwl_text_t l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
-		qwl_rect_t dc = RCutRight(&r, 120, 8), rs = RCutRight(&r, 120, 18);
-		l.track = 0.3f;
 		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
 		UI_Button(HIT_DISCONNECT, dc, BTN_MUTED, "DISCONNECT", 0);
 		UI_Button(HIT_RESUME, rs, BTN_PRIMARY, "RESUME", 0.15f);
 		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, cls.servername);
-		UI_TextBox(Rect(r.x, r.y, r.w - UI_TextWidth(sv, cls.servername) - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");
-		UI_Circle(r.x + r.w - UI_TextWidth(sv, cls.servername) - 12 - UI_TextWidth(l, "IN GAME") - 9, r.y + r.h / 2, 3, COL_WIN);
+		UI_TextBox(Rect(r.x, r.y, r.w - sw - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");
+		UI_Circle(r.x + r.w - sw - 12 - lw - 9, r.y + r.h / 2, 3, COL_WIN);
 	}
-	else {
+	else if (!said) {
 		t.color = COL_FG_FAINT;
 		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", me.username, QWL_API_Host()));
 	}

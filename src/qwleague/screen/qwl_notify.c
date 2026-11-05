@@ -14,6 +14,9 @@ A toast drops in at the top right for each new one: its tile, title and
 detail, its button when it asks something; it goes after a few seconds
 (the pointer on it holds it), a line along its foot running down the time.
 
+The site's broadcast (an admin's banner) lives here too: the footer becomes
+it while it's up, and a new one toasts (Draw_SystemMessage, at the end).
+
 qwl_mock_notes puts examples in (off by default, the dev client too);
 qwl_toast <n> toasts the n-th example.
 */
@@ -30,7 +33,8 @@ enum {
 	HIT_NT_ROW0, HIT_NT_ROW_LAST = HIT_NT_ROW0 + NT_ROWS - 1,
 	HIT_NT_X0, HIT_NT_X_LAST = HIT_NT_X0 + NT_ROWS - 1,
 	HIT_NT_TOAST0, HIT_NT_TOAST_LAST = HIT_NT_TOAST0 + NT_TOASTS - 1,
-	HIT_NT_TX0, HIT_NT_TX_LAST = HIT_NT_TX0 + NT_TOASTS - 1
+	HIT_NT_TX0, HIT_NT_TX_LAST = HIT_NT_TX0 + NT_TOASTS - 1,
+	HIT_NT_SMX, HIT_NT_SMTEXT                                  // the site's broadcast in the footer: its cross, its words (hover: all of them)
 };
 
 #define NT_SEC_H   WP(34)
@@ -68,6 +72,9 @@ static const struct { const char *kind, *icon; int tone; qbool asks; } nt_faces[
 	{ "signup_needs_mapping",          "icon-profile",  TONE_NEUTRAL, false },
 	{ "friend_request",                "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
 	{ "client_problem",                "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
+	{ "system_info",                   "icon-bell",     TONE_ACCENT,  false },   // (the site's broadcast, a new one: SysMsg_Watch)
+	{ "system_warning",                "icon-alert",    TONE_GOLD,    false },
+	{ "system_critical",               "icon-alert",    TONE_LOSS,    false },
 };
 
 // The feed as the panel shows it: the API's, the examples among it.
@@ -549,7 +556,7 @@ static void Nt_Toasts(float dt)
 			qwl_text_t tt = TS(F_DISPLAY, WP(15), 0.01f, COL_WHITE), kt = TLabel(WP(8), Nt_Tone(Nt_Face(n->kind), 255));
 			float tx = r.x + WP(72), tw = r.x + r.w - WP(40) - tx;
 			kt.track = 0.35f;
-			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : !strcmp(n->kind, "client_problem") ? "PROBLEM" : "NEW");
+			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : !strcmp(n->kind, "client_problem") ? "PROBLEM" : !strncmp(n->kind, "system_", 7) ? "FROM QWLEAGUE" : "NEW");
 			UI_TextFit(tx, r.y + WP(35), tt, tw, n->title);
 			if (body[0]) UI_TextFit(tx, r.y + WP(58), Nt_BodyText(), tw + WP(24), body);
 			if (Nt_HasButton(n)) Nt_Button(tx, r.y + WP(86), n, k, false);
@@ -655,5 +662,89 @@ qbool Notify_Command(const char *name)
 		nt_mock_n = -1;   // made afresh when next shown
 	}
 	else return false;
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// the site's broadcast (an admin's banner: the web's SystemBanner)
+//
+// The web lays it along the top; here that would cover the nav, so the footer
+// becomes it while it's up: the band in its level's colour, the level, the
+// words (all of them under the pointer), a cross. A new one toasts too, once.
+// Dismissed per message, as the web does: its id kept in the prefs, so an
+// edited one (a new id) shows again.
+
+#define SM_PREF  "sysmsg_dismissed"
+#define SM_PULSE 2.4   // a critical one's light breathing this fast (radians a second)
+#define SM_PILL_H 21   // the level on a pill of its colour this tall...
+#define SM_PILL_X 9    // ...its words this far in
+
+static const float sm_wash[] = { 0.86f, 0.82f, 0.72f };   // the band: the level's colour mixed into the ground this far off it (critical, loudest)
+
+TRANSIENT static qwl_sysmsg_t sm;        // the snapshot (refreshed only when it changes)
+TRANSIENT static int          sm_toasted;   // the message last toasted (once a run)
+
+static const char *const sm_levels[] = { "NOTICE", "WARNING", "CRITICAL" };
+
+static color_t SysMsg_Tone(qwl_sysmsg_level_t l)
+{
+	return l == QWL_SYSMSG_CRITICAL ? COL_LOSS : l == QWL_SYSMSG_WARNING ? QWL_RGB(QWL_HEX_WARN, 255) : COL_ACCENT;
+}
+
+static qbool SysMsg_Up(void)
+{
+	return sm.id > 0 && atoi(QWL_API_PrefGet(SM_PREF)) != sm.id;
+}
+
+// Each frame: the broadcast fetched; a new one (not dismissed, not yet said
+// this run) toasts, signed in (the toasts are the signed-in screen's).
+static void SysMsg_Watch(void)
+{
+	static const char *const kinds[] = { "system_info", "system_warning", "system_critical" };
+	qwl_notif_t n;
+	QWL_API_SystemMessage(&sm);
+	if (!SysMsg_Up() || sm.id == sm_toasted || !QWL_API_SignedIn()) return;
+	sm_toasted = sm.id;
+	memset(&n, 0, sizeof(n));   // id 0: the client's own, never read or dismissed on the server
+	strlcpy(n.kind, kinds[sm.level], sizeof(n.kind));
+	strlcpy(n.title, sm.level == QWL_SYSMSG_CRITICAL ? "Critical notice" : sm.level == QWL_SYSMSG_WARNING ? "Warning" : "Announcement", sizeof(n.title));
+	strlcpy(n.body, sm.text, sizeof(n.body));
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
+}
+
+qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
+{
+	color_t tone;
+	qwl_text_t lt, mt = TBody(13, COL_WHITE);
+	qwl_rect_t cross, pill;
+	float cy = band.y + band.h / 2, pulse, tx;
+	SysMsg_Watch();
+	if (!SysMsg_Up()) return false;
+	tone = SysMsg_Tone(sm.level);
+	lt = TLabel(10, sm.level == QWL_SYSMSG_WARNING ? COL_INK : COL_WHITE);
+	lt.track = 0.25f;
+	pulse = sm.level == QWL_SYSMSG_CRITICAL ? 0.5f + 0.5f * (float)sin(curtime * SM_PULSE) : 0.5f;
+	UI_Fill(band, ColorMix(tone, COL_BG, sm_wash[sm.level]));   // the band in its colour, solid
+	pill = Rect(x, cy - SM_PILL_H / 2, UI_TextWidth(lt, sm_levels[sm.level]) + 2 * SM_PILL_X, SM_PILL_H);
+	UI_BlendAdd();
+	UI_PicTint(RInsetXY(pill, -24, -14), "glow-white", tone, 0.3f * pulse);   // its light (a critical one's breathing)
+	UI_BlendNormal();
+	UI_Card(pill, tone);
+	UI_TextBox(pill, lt, HA_CENTER, VA_MIDDLE, sm_levels[sm.level]);
+	tx = pill.x + pill.w + 14;
+	cross = RCentered(Rect(right - 14, cy, 0, 0), 26, 26);
+	UI_TextFit(tx, cy - UI_CapHeight(mt) / 2, mt, cross.x - 12 - tx, sm.text);
+	UI_Region(HIT_NT_SMTEXT, Rect(tx, band.y, cross.x - 12 - tx, band.h));
+	if (UI_Hover() == HIT_NT_SMTEXT) UI_Tooltip(sm.text);
+	Draw_Cross(cross, HIT_NT_SMX, 1.0f);
+	return true;
+}
+
+qbool SysMsg_Click(int id)
+{
+	if (id != HIT_NT_SMX) return false;
+	if (sm.id > 0) QWL_API_PrefSet(SM_PREF, va("%d", sm.id));
+	UI_Sound(QWL_SND_BACK);
 	return true;
 }

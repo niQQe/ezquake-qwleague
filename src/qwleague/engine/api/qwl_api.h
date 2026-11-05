@@ -450,6 +450,52 @@ void QWL_API_NotifsRead(void);          // POST /api/notifications/read
 void QWL_API_NotifRead(int id);         // POST /api/notifications/<id>/read
 void QWL_API_NotifDismiss(int id);      // DELETE /api/notifications/<id>
 
+// The site's broadcast (an admin's banner: maintenance, an outage, news):
+// GET /api/system-message, public, refreshed every 30 s. `id` changes when
+// it's edited (a dismissed one shows again); none: id 0.
+typedef enum { QWL_SYSMSG_INFO, QWL_SYSMSG_WARNING, QWL_SYSMSG_CRITICAL } qwl_sysmsg_level_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   id;
+	qwl_sysmsg_level_t level;
+	char  text[512];
+	char  error[QWL_ERROR_LEN];
+} qwl_sysmsg_t;
+void QWL_API_SystemMessage(qwl_sysmsg_t *out);
+
+// The changelog. GET /api/changelog/all, public: every entry published,
+// newest first (the newest QWL_CHANGES_MAX here; the rest on the website).
+// GET /api/changelog, signed in: `seen`, the newest version this player has
+// acknowledged (POST /api/changelog/seen: all of them).
+#define QWL_CHANGES_MAX 16
+#define QWL_CHANGE_BODY 6144
+typedef struct {
+	int    version;
+	double published_at;                // unix, 0 = unknown
+	char   title[128];
+	char   body[QWL_CHANGE_BODY];       // as written: the web's marks ("## ", "- ", **bold**...), cut if longer
+} qwl_change_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_change_t items[QWL_CHANGES_MAX];
+	char  error[QWL_ERROR_LEN];
+} qwl_changes_t;
+void QWL_API_Changes(qwl_changes_t *out);
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   version, seen;                // the newest published; the newest this player has read
+	char  error[QWL_ERROR_LEN];
+} qwl_changes_seen_t;
+void QWL_API_ChangesSeen(qwl_changes_seen_t *out);
+void QWL_API_ChangesRead(void);         // every entry read: so here at once, then told
+
 // Friends: GET /api/friends, the server's order (in a game, queueing, online,
 // then by name), refreshed every 10 s (the client holds no event stream).
 #define QWL_FRIENDS_MAX 100
@@ -677,6 +723,13 @@ void  QWL_API_RetryNow(void);
 // the HTTP status (200: its answer couldn't be read), or <= 0 when none came
 // back and `err` says why.
 void  QWL_API_FailText(long status, const char *err, char *out, size_t n);
+// qwl_mock_loading (dev): every snapshot handed out empty and as said —
+// QWL_MOCK_LOADING on its way, QWL_MOCK_FAILED a 500, QWL_MOCK_OFFLINE the
+// server unreachable (QWL_API_Offline too) — whatever the page; QWL_MOCK_OFF
+// as it is. The real ones are copied back in once it's off.
+typedef enum { QWL_MOCK_OFF, QWL_MOCK_LOADING, QWL_MOCK_FAILED, QWL_MOCK_OFFLINE } qwl_mock_fetch_t;
+void  QWL_API_MockFetch(qwl_mock_fetch_t mode);
+qwl_mock_fetch_t QWL_API_MockFetching(void);
 
 void QWL_API_Init(void);
 // Copies the cached profile of `username` into *out (state LOADING while it

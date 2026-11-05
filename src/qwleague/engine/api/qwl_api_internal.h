@@ -13,7 +13,7 @@ The public interface is qwl_api.h.
   qwl_api_shop.c     runes, ownership, buying and equipping
   qwl_api_games.c    recent, active and scheduled games, the season, a match report
   qwl_api_matchmaking.c  the queue, the match it finds, who's searching
-  qwl_api_notify.c   notifications
+  qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_tourn.c    tournaments
 
@@ -63,6 +63,9 @@ void  QWLA_Error(long status, const char *body, char *err, size_t errn);
 // after QWL_API_RetryNow. Under qwla_mutex.
 #define QWLA_RETRY 10.0
 qbool QWLA_Due(double at, qbool ready, float fresh);
+// qwl_mock_loading on: out (size bytes, its state first, its error at
+// err_off) emptied and made what the mock says; true. Off: false, untouched.
+qbool QWLA_Mock(void *out, size_t size, size_t err_off);
 
 // ---- helpers (qwl_api.c, qwl_api_auth.c)
 

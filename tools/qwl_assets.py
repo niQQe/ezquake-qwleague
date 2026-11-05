@@ -857,18 +857,8 @@ def map_card(src, size=(640, 360), r=9):
     return base
 
 # ---------------------------------------------------------------- trophy room
-# The profile's RELICS (src/qwleague/pages/qwl_page_profile_relics.c): a vault
-# rendered in Blender (tools/blender/qwl_trophy_vault.py) — a polished floor, a
-# lit niche for each relic, ribbed steel walls. Cool steel: the relic's own
-# light is laid over it.
-
-def trophy_chamber():
-    """The chamber: a vault in cool steel, rendered (tools/blender/
-    qwl_trophy_vault.py, its render tools/art/trophy-vault.png): a polished
-    floor, the back wall's five niches where the relics hang (Relics_Draw's
-    places), ribbed walls and the ceiling's light strips running back to it.
-    At the screen's size: sharp."""
-    return Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'trophy-vault.png')).convert('RGBA')
+# The profile's RELICS (src/qwleague/pages/qwl_page_profile_relics.c): each
+# relic hung in a column of its own light over the ground.
 
 def relic_shaft():
     """The column a relic hangs in (white, tinted, added): a bright core in a
@@ -878,15 +868,6 @@ def relic_shaft():
     X, Y = np.meshgrid((np.arange(W) + 0.5) / W - 0.5, (np.arange(H) + 0.5) / H - 0.5)
     along = np.clip(1 - np.abs(Y) / 0.5, 0, 1) ** 1.2
     a = along * (np.exp(-(X / 0.08) ** 2) * 0.5 + np.exp(-(X / 0.22) ** 2) * 0.5)
-    return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
-
-def trophy_dais_rim():
-    """The dais' rim alone, white: its light (tinted, added, pulsing)."""
-    import numpy as np
-    W, H = 640, 200
-    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
-    e = np.hypot((X - 0.5) / 0.42, (Y - 0.5) / 0.42)
-    a = np.exp(-((e - 1) / 0.02) ** 2) + np.exp(-((e - 1) / 0.08) ** 2) * 0.35
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
@@ -2517,9 +2498,7 @@ def manifest(st):
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
     m['ramp-down'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255))   # white, strongest at its top, easing out down it (a colour washing down a tile, tinted)
     m['relic-beam'] = relic_beam
-    m['trophy-chamber'] = trophy_chamber
     m['relic-shaft'] = relic_shaft
-    m['trophy-dais-rim'] = trophy_dais_rim
     return m
 
 def main():

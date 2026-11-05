@@ -694,6 +694,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_clans.c
         ${QWL_DIR}/pages/qwl_page_clips.c
         ${QWL_DIR}/pages/qwl_page_home.c
+        ${QWL_DIR}/pages/qwl_page_home_news.c
         ${QWL_DIR}/pages/qwl_page_ladder.c
         ${QWL_DIR}/pages/qwl_page_match.c
         ${QWL_DIR}/pages/qwl_page_match_hero.c

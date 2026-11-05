@@ -82,7 +82,7 @@ static void Preload_Startup(void)
 	static qbool done;
 	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono",
 	                             "banner/cloth", "banner/trim", "banner/folds", "banner/sheen", "banner/shadow", "banner/bar", "banner/pat0", "banner/pat1", "banner/pat2", "banner/pat3",
-	                             "flank-plate", "flank-plate-r", "ring-arc", "relic-beam", "trophy-chamber", "relic-shaft", "trophy-dais-rim" };
+	                             "flank-plate", "flank-plate-r", "ring-arc", "relic-beam", "relic-shaft" };
 	int i;
 	if (done || !QWL_API_SignedIn()) return;
 	done = true;
@@ -135,7 +135,8 @@ static void Prefetch_Hovered(void)
 typedef struct { const char *cmd, *shot; } qwl_shot_t;
 static const qwl_shot_t autoshots[] = {
 	{ "qwl_tab home",                      "qwl_home" },
-	{ "qwl_tab play",                      "qwl_play" },
+	{ "qwl_news 1",                        "qwl_home_news" },
+	{ "qwl_news 0; qwl_tab play",          "qwl_play" },
 	{ "qwl_tab ladder",                    "qwl_ladder" },
 	{ "qwl_tab shop",                      "qwl_shop" },
 	{ "qwl_profile \"\" 0",                "qwl_profile" },
@@ -386,6 +387,7 @@ static void Activate(int id)
 		UI_Sound(QWL_SND_TICK);
 		return;
 	}
+	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
 	if (!QWL_API_SignedIn()) {
 		Signin_Click(id);
 		return;
@@ -513,6 +515,18 @@ static void Debug_f(void)
 
 // Console commands, registered by the exe (qwl_host.c) and routed here: the
 // screen's own, else the page that knows the command.
+// qwl_mock_loading [0|1|2|3] (dev): every fetch shown on its way (1), failed
+// (2) or with the server unreachable (3), whatever page is up; 0 off. Alone,
+// it flips between off and on its way.
+static void MockLoading_f(void)
+{
+	static const char *const said[] = { "off", "every fetch on its way", "every fetch failed", "the server unreachable" };
+	qwl_mock_fetch_t m = Cmd_Argc() > 1 ? (qwl_mock_fetch_t)atoi(Cmd_Argv(1))
+	                   : QWL_API_MockFetching() == QWL_MOCK_OFF ? QWL_MOCK_LOADING : QWL_MOCK_OFF;
+	QWL_API_MockFetch(m);
+	Com_Printf("qwl_mock_loading: %s\n", said[QWL_API_MockFetching()]);
+}
+
 void Menu_QWLeague_Command(const char *name)
 {
 	int i;
@@ -520,6 +534,7 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_tab")) Tab_f();
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
+	else if (!strcmp(name, "qwl_mock_loading")) MockLoading_f();
 	else if (Notify_Command(name)) return;
 	else if (Friends_Command(name)) return;
 	else if (Match_Command(name)) return;

@@ -48,8 +48,10 @@ static const char *commands[] = {
 	"qwl_mock_friends",  // qwl_mock_friends [0|1] - example friends and a request in it (dev)
 	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
+	"qwl_news",        // qwl_news [0|1] - the patch notes over HOME, up / down
 	"qwl_mock_live",  // qwl_mock_live [0|1] - example live games atop ACTIVE GAMES (dev)
 	"qwl_mock_feed",  // qwl_mock_feed [0|1] - example matches atop RECENT GAMES (dev: every format on screen)
+	"qwl_mock_loading",  // qwl_mock_loading [0|1|2|3] - every fetch on its way / failed / the server unreachable, whatever the page (dev)
 };
 
 static void Command_f(void)

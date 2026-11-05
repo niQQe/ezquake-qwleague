@@ -264,13 +264,34 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 	return status;
 }
 
+static qwl_mock_fetch_t mock_fetch;   // qwl_mock_loading (the main thread's: every getter runs on it)
+
+void QWL_API_MockFetch(qwl_mock_fetch_t mode)
+{
+	mock_fetch = mode >= QWL_MOCK_OFF && mode <= QWL_MOCK_OFFLINE ? mode : QWL_MOCK_OFF;
+}
+
+qwl_mock_fetch_t QWL_API_MockFetching(void)
+{
+	return mock_fetch;
+}
+
+qbool QWLA_Mock(void *out, size_t size, size_t err_off)
+{
+	if (mock_fetch == QWL_MOCK_OFF) return false;
+	memset(out, 0, size);   // (its key too: the real one differs, and is copied back once it's off)
+	*(qwl_ladder_state_t *)out = mock_fetch == QWL_MOCK_LOADING ? QWL_LADDER_LOADING : QWL_LADDER_FAILED;
+	if (mock_fetch != QWL_MOCK_LOADING) QWL_API_FailText(mock_fetch == QWL_MOCK_FAILED ? 500 : -1, "", (char *)out + err_off, QWL_ERROR_LEN);
+	return true;
+}
+
 qbool QWL_API_Offline(void)
 {
 	qbool off;
 	SDL_LockMutex(qwla_mutex);
 	off = unreached;
 	SDL_UnlockMutex(qwla_mutex);
-	return off;
+	return off || mock_fetch == QWL_MOCK_OFFLINE;
 }
 
 void QWL_API_RetryNow(void)
@@ -615,6 +636,7 @@ void QWLA_CacheGet(qwla_cache_t *kc, const char *key, const char *path, void *ou
 	// the caller keeps its copy between frames: refreshed only when it changed
 	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, s->data, kc->size);
 	SDL_UnlockMutex(qwla_mutex);
+	QWLA_Mock(out, kc->size, kc->err_off);
 }
 
 // The snapshot was changed here (it now says what the server will): a fetch

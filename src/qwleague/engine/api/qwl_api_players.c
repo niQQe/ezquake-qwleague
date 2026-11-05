@@ -125,6 +125,7 @@ void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder
 	}
 	*out = ladders[slot];
 	SDL_UnlockMutex(qwla_mutex);
+	QWLA_Mock(out, sizeof(*out), offsetof(qwl_ladder_t, error));
 }
 
 // ---------------------------------------------------------------------------
@@ -359,6 +360,7 @@ void QWL_API_Profile(const char *username, qwl_profile_t *out)
 		out->state = QWL_LADDER_LOADING;
 	}
 	SDL_UnlockMutex(qwla_mutex);
+	QWLA_Mock(out, sizeof(*out), offsetof(qwl_profile_t, error));
 }
 
 qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, size_t n)

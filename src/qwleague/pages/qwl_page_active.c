@@ -29,11 +29,7 @@ enum {
 
 static qwl_scroll_t ac_scroll;
 TRANSIENT static double       ac_t0 = -10;
-#ifdef QWL_HOT
-static qbool        ac_mock = true;                // qwl_mock_live: example games on top (the dev client shows them from the start)
-#else
-static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev)
-#endif
+static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev; off: the real feed alone)
 TRANSIENT static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
 TRANSIENT static int          ac_row_names[QWL_LIVE_MAX][2]; // the name slots a row drew last frame [first, end)
 TRANSIENT static char         ac_names[AC_NAMES][40];

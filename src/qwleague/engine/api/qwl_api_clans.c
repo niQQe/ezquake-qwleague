@@ -100,6 +100,7 @@ void QWL_API_Clans(const char *mode, qwl_clans_t *out)
 	}
 	*out = clans_cache[slot];
 	SDL_UnlockMutex(qwla_mutex);
+	QWLA_Mock(out, sizeof(*out), offsetof(qwl_clans_t, error));
 }
 
 static int ClanDetail_Job(void *p)
@@ -181,6 +182,7 @@ void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *o
 	}
 	*out = clan_detail;
 	SDL_UnlockMutex(qwla_mutex);
+	QWLA_Mock(out, sizeof(*out), offsetof(qwl_clan_detail_t, error));
 }
 
 // ---------------------------------------------------------------------------

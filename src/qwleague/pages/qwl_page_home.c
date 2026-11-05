@@ -3,7 +3,8 @@ QWLeague screen — HOME: the start page. The season's art over most of the
 screen, embers rising from its foot; top left, the season: a line in the
 accent, its headline, which season, a few words on it; down the right, a
 dark panel the page's height with what's on (after Overwatch's): the games
-live now, the tournaments, the matches to come. Nothing over the art's middle.
+live now, the tournaments, the matches to come; under the copy, what's new
+(qwl_page_home_news.c). Nothing over the art's middle.
 */
 
 #include "qwl_menu.h"
@@ -103,8 +104,8 @@ static float Hm_In(float at)
 }
 
 // Top left, the season: a line in the accent, its headline, which season, a
-// few words; each line in from the left after the last.
-static void Draw_HomeCopy(float x, float y)
+// few words; each line in from the left after the last. Where it ends.
+static float Draw_HomeCopy(float x, float y)
 {
 	qwl_text_t k = TLabel(13, COL_ACCENT), h = THead(HM_HEAD_PX, COL_WHITE), sn = THead(26, COL_ACCENT), b = TBody(15, COL_FG);
 	int i;
@@ -118,10 +119,11 @@ static void Draw_HomeCopy(float x, float y)
 		else if (i == 2) { UI_TextAt(lx, y, sn, hm_season); y += UI_CapHeight(sn) + 22; }
 		else {
 			UI_Fill(Rect(lx, y, 56, 3), COL_ACCENT);   // a rule under it
-			UI_Paragraph(lx, y + 18, b, min((float)HM_COPY_W, CW * 0.4f), 22, hm_blurb);
+			y += 18 + UI_Paragraph(lx, y + 18, b, min((float)HM_COPY_W, CW * 0.4f), 22, hm_blurb);
 		}
 		PopAlpha(o);
 	}
+	return y;
 }
 
 static qwl_scroll_t hm_scroll;   // the panel on the right, scrolled
@@ -314,10 +316,11 @@ static void Draw_HomePanel(float dt)
 
 static void Draw_Home(float dt)
 {
-	float m = max(48.0f, CW * 0.06f);
+	float m = max(48.0f, CW * 0.06f), y, e = Hm_In(0.15f + 4 * HM_IN_STEP);   // (e: the news after the copy's lines)
 	Draw_HomeGround(Hm_In(0));
 	Draw_HomeEmbers(Hm_In(0.1f));
-	Draw_HomeCopy(m, BAR_H + 70);
+	y = Draw_HomeCopy(m, BAR_H + 70);
+	Draw_NewsCard(m - HM_IN_SLIDE * (1 - e), y + 40, min((float)HM_COPY_W, CW * 0.4f), e);
 	Draw_HomePanel(dt);
 }
 
@@ -328,6 +331,7 @@ static void Home_Prefetch(void)
 
 static qbool Home_Click(int id)
 {
+	if (News_Click(id)) return true;
 	if (id == HIT_LIVE_ALL || (id >= HIT_LIVE0 && id <= HIT_LIVE_LAST)) Page_Go(TAB_ACTIVE);
 	else if (id == HIT_TOUR_ALL || (id >= HIT_TOUR0 && id <= HIT_TOUR_LAST)) { QWL_API_OpenSite("/tournaments"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_UPC_ALL || (id >= HIT_UPC0 && id <= HIT_UPC_LAST)) Page_Go(TAB_SCHEDULE);   // the schedule, here
@@ -335,9 +339,16 @@ static qbool Home_Click(int id)
 	return true;
 }
 
+static qbool Home_Key(int key, wchar unichar)
+{
+	return News_Key(key);
+}
+
 static void Home_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, hm_scroll);
+	News_Persist(p);
 }
 
-const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .prefetch = Home_Prefetch, .persist = Home_Persist, .scroll = &hm_scroll };
+const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .key = Home_Key, .prefetch = Home_Prefetch, .persist = Home_Persist,
+                               .scroll = &hm_scroll, .overlay = Draw_NewsReader, .command = News_Command, .leave = News_Leave };

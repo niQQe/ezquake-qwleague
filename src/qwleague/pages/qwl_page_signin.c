@@ -182,10 +182,12 @@ void Draw_SignInScreen(void)
 
 	Draw_LoginCard(cx - LOGIN_W / 2, cy);
 
-	// footer
-	HLine(0, CH - 36, CW, QWL_RGB(QWL_HEX_BORDER, 120));
-	Text(40, CH - 24, 12, "~  console", COL_FG_DIM, text_align_left, 0);
-	Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
+	// footer: the site's broadcast while one's up (an outage said before you sign in), else the console and the host
+	if (!Draw_SystemMessage(Rect(0, CH - 36, CW, 36), 40, CW - 40)) {
+		HLine(0, CH - 36, CW, QWL_RGB(QWL_HEX_BORDER, 120));
+		Text(40, CH - 24, 12, "~  console", COL_FG_DIM, text_align_left, 0);
+		Text(0, CH - 24, 12, va("QWLeague client  -  %s", QWL_API_Host()), COL_FG_FAINT, text_align_right, CW - 40);
+	}
 }
 
 // ---------------------------------------------------------------------------

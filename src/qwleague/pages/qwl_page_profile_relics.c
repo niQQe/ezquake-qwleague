@@ -1,17 +1,17 @@
 /*
 QWLeague screen — PROFILE: RELICS, a room of its own. The profile's header
-steps aside and the tab fills the screen: a quiet sci-fi chamber, the relic
-picked suspended in a column of its light between two emitter rings,
+steps aside and the tab fills the screen: the greys of the ground under it,
+the relic picked suspended in a column of its light,
 floating; the rest of the collection hanging in fainter columns to either
 side (locked ones a silhouette of what could hang there); what it is and
-when it was won to the left.
+when it was won under it.
 
 A relic with a model (progs/relics/<id>.md3) is drawn live: the one in the
-middle turns by itself until it's dragged (left / right turns it, up / down
-tilts it), a double-click puts it back. Without the model (or on the classic
+middle turns by itself until it's dragged (left / right turns it), a
+double-click puts it back. Without the model (or on the classic
 renderer) it's its picture, turning flat.
 
-Art: trophy-chamber, relic-shaft, trophy-dais-rim, relics/<id>
+Art: relic-shaft, relics/<id>
 (tools/qwl_assets.py). Models: progs/relics/<id>.md3 and its maps, made from a
 Meshy export by tools/qwl_model3d.py (QWLEAGUE.md, "3D models").
 */
@@ -33,12 +33,12 @@ static const qwl_relic_def_t relic_defs[] = {
 
 #define RL_IDLE_TURN 4.0       // seconds after a drag before it turns by itself again
 
-#define RL_SHADE_W 0.5f    // the room shaded from the left edge this far across (the name plate's side)...
-#define RL_SHADE_DEEP_W 0.3f   // ...twice as far as its words reach...
-#define RL_SHADE_A 0.85f   // ...each this dark at the edge
+#define RL_PLATE_W   WP(460)  // what the relic is: centred under it, this wide
+#define RL_CY        0.44f    // the relics hang this far down the screen (their middles)
 #define RL_NOTE_W    WP(560)  // the relics not in: why, on a card this wide
-#define RL_TURN_ROOM 0.68f   // the relic you turn: drawn with this much room round it (UI_Model's zoom), so tipped up or down it isn't cut
-TRANSIENT static float  rl_yaw, rl_pitch = 8;   // the middle relic, as the pointer left it
+#define RL_TURN_ROOM 0.68f   // the relic you turn: drawn with this much room round it (UI_Model's zoom)
+#define RL_PITCH     8.0f    // every relic seen this far from above
+TRANSIENT static float  rl_yaw;   // the middle relic, as the pointer left it
 TRANSIENT static qbool  rl_drag;
 TRANSIENT static double rl_touched = -100, rl_click_t;       // last drag; last press (double-click)
 TRANSIENT static qwl_rect_t rl_dais;                         // where the middle relic hangs, as last drawn
@@ -72,12 +72,12 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 	if (d->model) {
 		// the middle relic (seed 3) as the pointer turned it; the rest turn by themselves
 		qbool mid = seed == 3;
-		float yaw = (float)(UI_AnimTime() * 22 + seed * 40), pitch = 8;
+		float yaw = (float)(UI_AnimTime() * 22 + seed * 40);
 		if (mid) {
-			yaw = rl_yaw; pitch = rl_pitch;
+			yaw = rl_yaw;
 			rl_dais = Rect(bx - h / 2, base - h, h, h);
 		}
-		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, pitch, mid ? RL_TURN_ROOM : 1,   // the one you turn: room to tip it up and down
+		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, RL_PITCH, mid ? RL_TURN_ROOM : 1,
 		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, NULL, lit > 0 ? alpha : 0.85f * alpha))
 			return;
 	}
@@ -92,38 +92,35 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 	UI_BlendNormal();
 }
 
-// A column of light and the two emitter rings that hold it, centred on
-// (cx, cy), `h` tall — what a relic hangs in.
+// A column of light centred on (cx, cy), `h` tall — what a relic hangs in.
 static void Draw_Suspension(float cx, float cy, float h, color_t c, float k)
 {
-	float rw = h * 0.62f, pulse = 0.85f + 0.15f * (float)sin(curtime * 1.6);
 	UI_BlendAdd();
 	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), h * 0.5f, h * 2.6f), "relic-shaft", c, 0.8f * k);
 	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), h * 1.1f, h * 1.1f), "glow-white", c, 0.16f * k);
-	UI_PicTint(RCentered(Rect(cx, cy + h * 0.62f, 0, 0), rw / 0.42f * 0.5f, rw * 0.2f / 0.42f * 0.5f), "trophy-dais-rim", c, 0.7f * pulse * k);
-	UI_PicTint(RCentered(Rect(cx, cy - h * 0.62f, 0, 0), rw / 0.42f * 0.4f, rw * 0.16f / 0.42f * 0.5f), "trophy-dais-rim", c, 0.45f * pulse * k);
 	UI_BlendNormal();
 }
 
-static void Draw_Plate(float x, float y, const qwl_relic_def_t *d, const char *context, double earned, float e)
+// What the relic picked is, centred on cx under it from y down, e of it in
+// (rising into place).
+static void Draw_Plate(float cx, float y, const qwl_relic_def_t *d, const char *context, double earned, float e)
 {
 	color_t c = QWL_RGB(d->light, 255);
-	qwl_text_t kt = TLabel(WP(10), c), nt = THead(WP(44), COL_WHITE), bt = TBody(WP(14), COL_FG_2), et = TLabel(WP(9), COL_FG_DIM);
-	float old = PushAlpha(e), w = WP(380);
+	qwl_text_t kt = TLabel(WP(10), c), nt = THead(WP(40), COL_WHITE), bt = TBody(WP(14), COL_FG_2), et = TLabel(WP(9), COL_FG_DIM);
+	float old = PushAlpha(e), w = RL_PLATE_W, x = cx - w / 2;
 	kt.track = 0.35f; et.track = 0.35f;
-	x += WP(24) * (1 - e);
-	UI_Fill(Rect(x, y, WP(3), WP(150)), c);
-	UI_TextAt(x + WP(22), y + WP(4), kt, va("%s  -  %s", d->rarity, d->kind));
-	UI_TextAt(x + WP(22), y + WP(26), nt, UI_Upper(d->name));
-	UI_TextBox(Rect(x + WP(22), y + WP(82), w, 0), bt, HA_LEFT, VA_TOP, context && context[0] ? context : d->blurb);
-	UI_TextAt(x + WP(22), y + WP(136), et, va("EARNED  %s", FmtDate(earned, "%b %Y")));
+	y += WP(16) * (1 - e);
+	UI_TextBox(Rect(x, y, w, 0), kt, HA_CENTER, VA_TOP, va("%s  -  %s", d->rarity, d->kind));
+	UI_TextBox(Rect(x, y + WP(20), w, 0), nt, HA_CENTER, VA_TOP, UI_Upper(d->name));
+	UI_TextBox(Rect(x, y + WP(72), w, 0), bt, HA_CENTER, VA_TOP, context && context[0] ? context : d->blurb);
+	UI_TextBox(Rect(x, y + WP(124), w, 0), et, HA_CENTER, VA_TOP, va("EARNED  %s", FmtDate(earned, "%b %Y")));
 	PopAlpha(old);
 }
 
 // The middle relic back as it was: facing you, turning by itself.
 static void Relics_ViewReset(void)
 {
-	rl_yaw = 0; rl_pitch = 8;
+	rl_yaw = 0;
 	rl_touched = -100;
 	rl_drag = false;
 }
@@ -144,7 +141,7 @@ void Relics_Enter(void)
 	Relics_ViewReset();
 }
 
-// Dragging the middle relic turns (left / right) and tilts (up / down) it.
+// Dragging the middle relic left / right turns it.
 void Relics_Mouse(const mouse_state_t *ms)
 {
 	qbool over = qwl_ui.mx >= rl_dais.x && qwl_ui.mx <= rl_dais.x + rl_dais.w && qwl_ui.my >= rl_dais.y && qwl_ui.my <= rl_dais.y + rl_dais.h;
@@ -156,7 +153,6 @@ void Relics_Mouse(const mouse_state_t *ms)
 	if (ms->button_up == 1 || !ms->buttons[1]) rl_drag = false;
 	if (rl_drag) {
 		rl_yaw += (float)(ms->x - ms->x_old) * 0.45f;
-		rl_pitch = bound(-35, rl_pitch + (float)(ms->y - ms->y_old) * 0.3f, 70);
 		rl_touched = curtime;
 	}
 }
@@ -164,9 +160,8 @@ void Relics_Mouse(const mouse_state_t *ms)
 void Relics_Draw(const char *who, const char *display)
 {
 	static qwl_relics_t R;
-	float fw = max(CW, CH * 16 / 9.0f), fx = (CW - fw) / 2;
-	float par = qwl_ui.mx >= 0 ? (qwl_ui.mx / CW - 0.5f) : 0;   // the pointer leans the room a little
-	float lights = RoomIn(0, 1.2f), cx = CW / 2 - par * WP(10), cy = CH * 0.52f;
+	float fw = max(CW, CH * 16 / 9.0f);
+	float lights = RoomIn(0, 1.2f), cx = CW / 2, cy = CH * RL_CY;
 	const qwl_relic_def_t *d = NULL;
 	color_t c = COL_ACCENT;
 	int i;
@@ -185,12 +180,6 @@ void Relics_Draw(const char *who, const char *display)
 		if (d) c = QWL_RGB(d->light, 255);
 	}
 
-	// the chamber, its middle lit faintly in the relic's colour
-	UI_Fill(Rect(0, 0, CW, CH), COL_BG);
-	UI_Pic(Rect(fx + par * WP(6), 0, fw, CH), "trophy-chamber", 0.4f + 0.6f * lights);
-	// the room darker toward the left, deepest under its words (the name plate's): a long shade, a short one over it
-	UI_PicTint(Rect(0, 0, CW * RL_SHADE_W, CH), "ramp-x-r", COL_BLACK, RL_SHADE_A);
-	UI_PicTint(Rect(0, 0, CW * RL_SHADE_DEEP_W, CH), "ramp-x-r", COL_BLACK, RL_SHADE_A);
 	UI_BlendAdd();
 	UI_PicTint(RCentered(Rect(cx, cy, 0, 0), fw * 0.55f, CH * 0.8f), "glow-white", c, 0.1f * lights);
 	UI_BlendNormal();
@@ -223,7 +212,7 @@ void Relics_Draw(const char *who, const char *display)
 		float e = RoomIn(0.5f, 1.0f), h = CH * 0.36f;
 		Draw_Suspension(cx, cy, h, c, lights);
 		Draw_RelicObject(d, cx, cy + h / 2 + CH * 0.04f * (1 - e), h, 1, e, 3);
-		Draw_Plate(WP(70), CH * 0.34f, d, R.items[rl_sel].context, R.items[rl_sel].earned_at, RoomIn(0.8f, 0.7f));
+		Draw_Plate(cx, cy + h * 0.62f + WP(28), d, R.items[rl_sel].context, R.items[rl_sel].earned_at, RoomIn(0.8f, 0.7f));
 	}
 
 	// the room's name, whose it is, how many
