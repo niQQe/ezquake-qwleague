@@ -402,6 +402,16 @@ static qbool GLM_DuplicatePreviousRequest(model_t* model, float alpha, int num_t
 	return false;
 }
 
+// QWLeague: the r_drawflat_mode 0 flat chain's request, its own: a textured
+// request taking it over (its mappings allocated "now") drew the flat walls /
+// floors through that texture's sampler mappings (their own indexes past
+// them), so with walls or floors alone (flat and textured surfaces in one
+// frame) some of them came out textured, or stale. glm_flat_own: the next
+// request is the flat chain's (never a continuation); glm_flat_req: it, never
+// continued by another.
+static qbool glm_flat_own;
+static glm_worldmodel_req_t* glm_flat_req;
+
 static glm_worldmodel_req_t* GLM_NextBatchRequest(model_t* model, float alpha, int num_textures, int first_texture, qbool polygonOffset, qbool caustics, qbool allow_duplicate, qbool isAlphaTested)
 {
 	glm_worldmodel_req_t* req;
@@ -422,7 +432,7 @@ static glm_worldmodel_req_t* GLM_NextBatchRequest(model_t* model, float alpha, i
 	if (drawcall->type != desired_type) {
 		drawcall = GL_PrepareWorldModelBatch(desired_type);
 	}
-	else if (drawcall->batch_count && drawcall->type == opaque_world) {
+	else if (drawcall->batch_count && drawcall->type == opaque_world && !glm_flat_own && &drawcall->worldmodel_requests[drawcall->batch_count - 1] != glm_flat_req) {
 		// See if previous request has same texture & matrix, if so just continue
 		// as long as drawcall is not alpha as such requests must be drawn in the
 		// predetermined order.
@@ -489,6 +499,7 @@ static glm_worldmodel_req_t* GLM_NextBatchRequest(model_t* model, float alpha, i
 
 	drawcall->sampler_mappings += req->samplerMappingCount;
 	++drawcall->batch_count;
+	glm_flat_req = glm_flat_own ? req : NULL;
 	return req;
 }
 
@@ -809,7 +820,20 @@ void GLM_DrawBrushModel(entity_t* ent, qbool polygonOffset, qbool caustics)
 	}
 
 	if (model->drawflat_chain) {
-		req = GLM_NextBatchRequest(model, ent->alpha, 0, 0, false, false, false, false);
+		glm_flat_own = true;   // a request of its own (glm_flat_own)...
+		req = GLM_NextBatchRequest(model, ent->alpha, model->numtextures, 0, false, false, false, false);
+		glm_flat_own = false;
+		if (req) {   // ...with a sampler mapping, all zeros, for each of the model's textures: its surfaces look
+			// theirs up (flags, layer), and past a request's own the lookup ran past what was
+			// written this frame, the SSBO's end too: stray flags (alpha test, floor) made some
+			// flat walls come out textured, or not drawn (the frame before showing), by the angle
+			glm_brushmodel_drawcall_t* dc = &drawcalls[current_drawcall];
+			int t;
+			for (t = 0; t < req->samplerMappingCount; t++) {
+				int at = req->samplerMappingBase + t;
+				if (at >= 0 && at < MAX_SAMPLER_MAPPINGS) memset(&dc->mappings[at], 0, sizeof(dc->mappings[at]));
+			}
+		}
 
 		req = GLM_DrawFlatChain(req, model->drawflat_chain);
 
