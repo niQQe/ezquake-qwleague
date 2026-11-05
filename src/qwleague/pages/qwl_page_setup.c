@@ -1,6 +1,6 @@
 /*
 QWLeague screen — SET UP MY QUAKE: a wizard through a player's own setup, in
-four steps (who you are, controls, how the game looks, HUD and crosshair),
+four steps (player, controls, how the game looks, HUD and crosshair),
 each a preset to pick and a few things to tune. Opened from SETTINGS.
 
 What it changes applies as it's picked. Leaving it (back, ESC, the cog) puts
@@ -9,7 +9,7 @@ them (cfg_save), the config.cfg there before backed up first (qwl_config.h;
 SETTINGS puts a backup back). The steps are its tabs in the top bar: a place
 stepped into, like a profile.
 
-WHO YOU ARE: your name (the account's in-game name) and team tag, built in
+PLAYER: your name (the account's in-game name) and team tag, built in
 the glyph picker from your own charset (qwl_page_setup_glyphs.c), your
 colours, and how you see the others: a card for teammates and one for
 enemies, the website's clan skins side by side, each the game's own player
@@ -48,8 +48,8 @@ enum {
 
 enum { WIZ_WHO, WIZ_CONTROLS, WIZ_LOOK, WIZ_HUD, WIZ_STEPS };
 
-static const char *const wiz_tab[WIZ_STEPS] = { "1  WHO YOU ARE", "2  CONTROLS", "3  HOW IT LOOKS", "4  HUD & CROSSHAIR" };
-static const char *const wiz_title[WIZ_STEPS] = { "WHO YOU ARE", "CONTROLS", "HOW IT LOOKS", "HUD & CROSSHAIR" };
+static const char *const wiz_tab[WIZ_STEPS] = { "1  PLAYER", "2  CONTROLS", "3  HOW IT LOOKS", "4  HUD & CROSSHAIR" };
+static const char *const wiz_title[WIZ_STEPS] = { "PLAYER", "CONTROLS", "HOW IT LOOKS", "HUD & CROSSHAIR" };
 static const char *const wiz_sub[WIZ_STEPS] = {
 	"Your name and team, your colours, and how you see teammates and enemies.",
 	"Movement, weapons and the binds you'll want, and how fast your mouse turns you.",
@@ -679,7 +679,7 @@ static void Draw_Setup(float dt)
 	qwl_rect_t foot = Rect(m, PAGE_BOTTOM - 22 - 46, CW - 2 * m, 46), body;
 	char kicker[32];
 
-	// where WHO YOU ARE's pointer-driven parts are: drawn again below if that step's up
+	// where PLAYER's pointer-driven parts are: drawn again below if that step's up
 	// (else, on another step, a press where they were would still drag them)
 	memset(wiz_fig, 0, sizeof(wiz_fig));
 	memset(wiz_sv, 0, sizeof(wiz_sv));
