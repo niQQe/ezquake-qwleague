@@ -64,7 +64,8 @@ static const char *const wiz_cvars[] = {
 	"r_teamskincolor", "r_enemyskincolor", "r_skincolormode", "teamskin", "enemyskin",
 	"teamtopcolor", "teambottomcolor", "enemytopcolor", "enemybottomcolor", "r_fullbrightSkins",
 	"sensitivity", "m_pitch", "cl_weaponhide", "cl_weaponhide_axe", "in_raw",   // CONTROLS (its binds: Controls_Snapshot)
-	"fov", "r_drawviewmodel", "crosshair", "crosshairimage", "crosshairsize", "crosshairscale", "crosshaircolor",   // HOW IT LOOKS
+	"fov", "r_drawviewmodel", "crosshair", "crosshairimage", "crosshairsize", "crosshairscale", "crosshaircolor",   // HOW IT LOOKS: VIEW...
+	"gl_picmip", "gl_max_size", "gl_texturemode", "r_drawflat", "r_drawflat_mode", "r_wallcolor", "r_floorcolor", "r_fastsky", "r_skycolor", "r_fastturb", "r_watercolor", "r_lavacolor", "gl_gamma", "gl_contrast",   // ...WORLD
 };
 #define WIZ_CVARS ((int)(sizeof(wiz_cvars) / sizeof(*wiz_cvars)))
 

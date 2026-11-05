@@ -127,7 +127,9 @@ void main()
 		mix_floor = min(1, (Flags & EZQ_SURFACE_WORLD) * (Flags & EZQ_SURFACE_IS_FLOOR));
 #endif
 #ifdef DRAW_FLATWALLS
-		mix_wall = min(1, (Flags & EZQ_SURFACE_WORLD) * (1 - mix_floor));
+		// QWLeague: its own floor test (mix_floor is only there with flat floors: walls
+		// alone, this didn't compile, and the shader before it went on being used)
+		mix_wall = min(1, (Flags & EZQ_SURFACE_WORLD) * (1 - min(1, Flags & EZQ_SURFACE_IS_FLOOR)));
 #endif
 	}
 }

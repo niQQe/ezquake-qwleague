@@ -12,7 +12,7 @@ qwl_page_setup.c is the page; qwl_page_setup_glyphs.c the glyph picker.
 // the account's in-game name (saved to it, QWL_API_SetNick, and to `name`); a
 // tag is the `team` setting (the page's, put back when the wizard's left).
 typedef enum { GLYPHS_NAME, GLYPHS_TEAM } glyphs_kind_t;
-#define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 600)   // its regions' ids, from here (the page's own are under it)
+#define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 800)   // its regions' ids, from here (the page's own and its steps' are under it)
 
 void  Glyphs_Open(glyphs_kind_t kind, const char *bytes);   // to edit `bytes` (raw, as the setting holds them)
 qbool Glyphs_IsOpen(void);
@@ -37,7 +37,7 @@ void  Controls_Persist(qwl_persist_t *p);
 
 // The HOW IT LOOKS step (qwl_page_setup_looks.c): field of view, the weapon
 // model, the crosshair, over a preview; settings made as they're picked.
-#define QWL_HITS_LOOKS (QWL_HITS_SETUP + 500)   // its regions' ids, from here
+#define QWL_HITS_LOOKS (QWL_HITS_SETUP + 500)   // its regions' ids, from here (300 of them)
 void  Looks_Enter(void);         // the wizard opened: what's set, read
 void  Looks_Blur(void);          // the step left: a field typed in stands
 void  Looks_Draw(qwl_rect_t r, float dt);
