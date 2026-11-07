@@ -5,15 +5,18 @@ you're in it and delete its line; never add to the list without a reason.
 Counts are as of this file's last edit.
 
 **Tooling**
-- **Nothing automates most of c-standard.md §22.** There's no CI, no fuzzing
-  harness, no sanitizer or `cppcheck` run, no Linux sanitizer build of the
-  client, and no `qwl_dev.sh test` that runs the harnesses.
-- **The voice harness** is built with mingw and `-w`, and covers the jitter
-  buffer and mic only. The wire code (`qwl_voice_net.c`) has only a probe
-  that needs a live relay.
-- **No format checking** on `Com_Printf`, `va`, `QWLA_Va` or `AuthSay`:
-  none carries the printf attribute, so `-Werror=format` checks none of
-  their calls.
+- **What the tests can't reach yet.**
+  - The thread sanitizer covers the API's cache, not the picture, stream
+    and model loaders or voice's worker: those need the engine, and aren't
+    split from it yet.
+  - The voice wire's AES-GCM (Windows' bcrypt) is tested only against a
+    live relay.
+  - Nothing runs `gcc -fanalyzer`.
+  - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
+    is.
+- **No format checking** on `Com_Printf` and `va` (upstream's, declared
+  without the printf attribute), so `-Werror=format` checks none of their
+  calls.
 - **The check's strict pass runs syntax-only on the Release mingw
   configuration,** so warnings that need optimisation don't fire, and the
   `QWL_HOT` and Linux branches aren't compiled by it.
@@ -22,16 +25,11 @@ Counts are as of this file's last edit.
 - **Hardening is partial.** There's no `-fstack-protector-strong` or
   `_FORTIFY_SOURCE`. ASLR / DEP come only from the linker's defaults (set
   today, but not explicit). No symbols are kept for crash triage.
-- **The SHA-256 in `qwl_api_auth.c`'s** known-answer tests ran once in a
-  scratch harness; they aren't kept in `tools/`.
 
 **Structure and size**
-- **Big files:**
-  - `engine/qwl_model3d.c` (~1270 lines) mixes parsing `.md3` / `.mdl` with
-    drawing; split it into a loader and a renderer.
-  - `engine/api/qwl_api.h` (~900), `screen/qwl_menu.h` (~580) and
-    `ui/qwl_ui.h` (~550) are past the header size; split each by area
-    behind its one header.
+- **Big headers:** `engine/api/qwl_api.h` (~900 lines), `screen/qwl_menu.h`
+  (~580) and `ui/qwl_ui.h` (~550) are past the header size; split each by
+  area behind its one header.
 - **Generated headers with data:** `qwl_font.h`, `qwl_anims.h`,
   `qwl_avatars.h` and `qwl_facets.h` define static tables. `qwl_font.h`
   reaches every page through `qwl_menu.h`. Move them to the catalog's
@@ -55,10 +53,11 @@ Counts are as of this file's last edit.
     `Match_DrawModeArt`, which belongs with the helpers;
   - `qwl_menu.h` declares the shell and the helpers together, so
     `qwl_match.h`'s include of it reaches both.
-- **`qwl_model3d.c`'s style:**
-  - the star on the type (`byte* p`);
-  - static functions and variables wearing the shared `QWLM_` / `qwlm_`
-    prefix.
+- **The model unit's style:**
+  - the star on the type (`byte* p`), in `qwl_model3d.c` and
+    `qwl_model3d_parse.c`;
+  - static functions and variables in `qwl_model3d.c` wearing the shared
+    `QWLM_` / `qwlm_` prefix.
 - **Cuddled `} else`:** 16 lines across the voice files (`qwl_voice.c`,
   `qwl_voice_jitter.c`, `qwl_voice_mic.c`, `qwl_voice_worker.c`,
   `qwl_api_voice.c`, `qwl_page_settings_voicelab.c`).
@@ -81,14 +80,16 @@ Counts are as of this file's last edit.
 
 **Memory, threads, errors**
 - **`Q_malloc` / `Q_calloc` on workers:**
-  - `KCache_Job`, `SetNick_Job`, `Buy_Job` and `Equip_Job` (API);
+  - `KCache_Job` (`qwl_api_cache.c`), `SetNick_Job`, `Buy_Job` and
+    `Equip_Job` (API);
   - `Resolve_Job` (clips);
   - `DecodeFrame` (stream);
-  - the model parsers (a file buffer up to 1 GB).
+  - `QWLM_ReadFile`, a model's file buffer up to 1 GB (the parsers
+    themselves use malloc).
 - **Plain `memset` wipes** of secrets in `qwl_api.c` and `qwl_api_auth.c`.
 - **Locks:**
   - `qwl_clip.c`'s mutex is made lazily in `QWL_Clip_Play`;
-  - curl's share locks (`share_locks`, `qwl_api.c`) aren't checked;
+  - curl's share locks (`share_locks`, `qwl_api_http.c`) aren't checked;
   - the API carries on unlocked when its mutex fails.
 - **`volatile` as synchronisation:** `cancel_gen` (`qwl_clip.c`) is read by
   workers without the lock.
@@ -136,9 +137,9 @@ Counts are as of this file's last edit.
 - **The session file** lives in `<basedir>` beside the game, not under
   the user's profile, and isn't encrypted with DPAPI on Windows.
 - **Session and CSRF values** from `QWL_SESSION` / `QWL_CSRF` and the
-  session file go into the `Cookie` / `X-CSRF-Token` headers without the
-  header allowlist (`qwl_api.c`), and an over-long one is cut by
-  `strlcpy` rather than refused.
+  session file (`qwl_api.c`) go into the `Cookie` / `X-CSRF-Token` headers
+  (`qwl_api_http.c`) without the header allowlist, and an over-long one is
+  cut by `strlcpy` rather than refused.
 - **Console `atoi` / `atof` not yet audited:** about 45 calls on console
   arguments and cvars (the screen, notify, voice and the setup pages). It
   isn't checked that each result is clamped.

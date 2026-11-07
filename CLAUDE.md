@@ -46,7 +46,12 @@ for production.**
     it in.
   - `hot` / `build` rebuild the exe; only needed when engine code changed
     (`engine/`, `qwl_api.h`'s structs, an engine struct the DLL reads).
-  - `check` runs the review checks.
+  - `check` runs the review checks (`cppcheck` among them).
+  - `test` runs the tests: our engine units built natively with the
+    sanitizers, the API's cache under the thread sanitizer, fuzzing
+    (`tools/tests/`). CI runs both on every push
+    (`.github/workflows/client.yml`); a red run is fixed before the next
+    push.
   - `shotcheck` compares screens against their approved look.
 
   Do the full build (`ezquake`, `ezquake-hot`, `qwl_ui` through cmake) once
@@ -183,9 +188,9 @@ most often here, each with its section.
    - a magic number;
    - a stale comment;
    - leftovers of what the change replaced.
-3. Touched a parser, a buffer, a lock or a socket? Run `cppcheck` (and
-   `-fanalyzer`) over those files, and the harness under sanitizers if it
-   has one.
+3. `tools/qwl_dev.sh test` passes. Touched a parser? Its tests and fuzz
+   target cover the change (a new parser gets both); run `gcc -fanalyzer`
+   over it.
 4. Changed a struct both sides read? Rebuild the exe and the DLL together.
 5. Changed what's on screen? Shot-check that page.
 6. QWLEAGUE.md (file table, upstream hooks), this file and the standard

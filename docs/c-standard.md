@@ -415,7 +415,7 @@ backwards, never into a block.
   if (n && size > SIZE_MAX / n) return false;   // or __builtin_mul_overflow
   ```
 - Offsets and sizes from a file or the network are computed in `int64_t`
-  and compared with the real length before use (`QWLM_InFile`).
+  and compared with the real length before use (`InFile` in `qwl_model3d_parse.c`).
 
 **Narrowing.**
 - Converting an integer to a narrower type wraps without a word. A
@@ -615,7 +615,7 @@ environment or the console is untrusted.
     `Com_Printf(s)`. A format kept in a variable is a `static const char[]`
     literal, never assembled.
 - **File formats.** Check every offset and count against the file's length
-  before reading (`QWLM_InFile`). Do the arithmetic in 64-bit, and refuse
+  before reading (`InFile` in `qwl_model3d_parse.c`). Do the arithmetic in 64-bit, and refuse
   a file that lies.
 - **Secrets and sign-in.**
   - Compare secrets in constant time.
@@ -1033,7 +1033,8 @@ construction, not by optimisation later.
     - an `*_t0` timed on `curtime`;
     - a common synchronous load in UI code;
     - `SDL_CreateThread` outside the pool and loaders;
-    - page state neither `PERSIST`ed nor `TRANSIENT`.
+    - page state neither `PERSIST`ed nor `TRANSIENT`;
+    - a `cppcheck` finding in a `.c` file the change touches (below).
   - **It warns on** a header export only its own file uses, and on baked
     art no string names. Don't add a warning; the ones it prints today are
     debt.
@@ -1041,46 +1042,63 @@ construction, not by optimisation later.
   structure, contracts, size, integers, memory, errors, input, text, files,
   sockets, threads, duplication, comments, dead code.
 
-**Static analysis.** A change to a parser, a buffer, a lock, a socket, or
-anything sized from outside also gets `cppcheck` over the files it
-touched:
+**Static analysis.** The check runs `cppcheck` over every `.c` file of
+ours a change touches (`--all`: every one), in the build's configuration:
+win64, `_WIN32`, the modern renderer and AVIF on; warning, style,
+performance and portability checks. It needs `cppcheck` installed (`sudo
+apt install cppcheck`; a user-local one in `~/.local/bin`, or
+`$QWL_CPPCHECK`, also works).
+- Fix what it finds. When it's wrong, suppress that one finding on the line
+  before, with the reason: `// cppcheck-suppress <id> ; why`.
+- Two checks are off on purpose: `variableScope` (we declare at a block's
+  top, section 6) and `strdupCalled` (Windows' `_strdup` isn't portable).
+- Engine and parser changes also pass `gcc -fanalyzer` on the files
+  touched.
 
-```sh
-cppcheck --std=c99 --platform=win64 --enable=warning,style,performance,portability \
-    --library=windows,sdl,libcurl --inline-suppr --error-exitcode=1 \
-    -D_WIN32 -DRENDERER_OPTION_MODERN_OPENGL -DEZ_FREETYPE_SUPPORT \
-    -Isrc -Isrc/qwleague/{screen,match,ui,engine,engine/api,generated} <files>
-```
-
-Install it with `sudo apt install cppcheck`. Fix what it finds, or
-suppress one finding inline with a comment saying why it's wrong. Engine
-and parser changes also pass `gcc -fanalyzer` on the files touched.
-
-**Sanitizers.** mingw's GCC has no AddressSanitizer, so run sanitizers on
-code built natively on Linux:
+**Tests** (`tools/tests/`, run by `tools/qwl_dev.sh test` and by CI). Our
+engine-side units build natively with gcc, the project's strict warnings,
+`_GNU_SOURCE` (as on Linux) and the sanitizers, against a stub engine
+(`stub/`) and a fake network (`fake_api.c`):
 - **Memory and undefined behaviour:**
   `-fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero
   -fno-sanitize-recover=all`. The float checks aren't part of
   `undefined`.
-- **Data races:** a separate `-fsanitize=thread` build for the pools, the
-  API client, the loaders and voice.
-- **Windows-only code:** Dr. Memory.
+- **Data races:** the API client's cache with four workers fetching while
+  the main thread reads and edits, under `-fsanitize=thread` (run with
+  `setarch -R`: the thread sanitizer wants address randomisation off on
+  newer kernels).
+- **Windows-only code** (the voice wire's AES-GCM, the sign-in listener's
+  sockets) is exercised on Windows; Dr. Memory where it needs more.
 
-**Tests.**
-- **Code that can run on its own is tested on its own,** in a harness under
-  `tools/` built natively with warnings on and the sanitizers above.
-  Voice's jitter buffer and mic have `tools/voice/qwl_voice_test.c`; run it
-  when voice changes.
-- **Pure code gets known-answer tests when it's written:** a parser
-  (fixtures captured from the real API), a codec, a hash, base64, a date
-  key. A crypto primitive is checked against its standard's vectors.
-- **A parser of outside data** (JSON snapshots, `.md3` / `.mdl`, demos, the
-  loopback's request parser, voice packets) is also fed truncated,
-  oversized and garbage input. It must refuse them without reading out of
-  bounds. A fuzzing harness (libFuzzer / AFL++) runs at least 10 minutes
-  after a change to such a parser, and its corpus is committed.
+Every one of these is a rule, not an option:
+- **Code that can run on its own is tested on its own.** A unit with
+  nothing of the engine's (a parser, a codec, the cache) builds against the
+  stub engine; one that's tangled up with the renderer is split so its
+  logic can (as the model parser was).
+- **Pure code gets known-answer tests when it's written.** A JSON parser is
+  checked against the API's real answers (`fixtures/api/`, refreshed by
+  `fixtures/capture.sh`); expectations are read from the fixture itself, so
+  a recapture doesn't break them. A crypto primitive is checked against its
+  standard's vectors.
+- **A parser of outside data** (JSON snapshots, `.md3` / `.mdl` / `.rig`,
+  the loopback's request line, voice bodies) is also fed every truncation,
+  lying counts and offsets, and garbage. It must refuse them without
+  reading out of bounds and without leaving anything allocated.
+- **Every such parser has a fuzz target** (`fuzz_*.c`, libFuzzer's
+  interface) and a committed seed corpus. Locally gcc's driver
+  (`fuzz_main.c`) runs a fixed number of mutations under the sanitizers;
+  CI runs libFuzzer coverage-guided, a minute each per push and ten each
+  night. A new parser gets its target in the same change.
 - **A bug fixed gets the test that would have caught it,** wherever it can
   run on its own.
+
+**CI** (`.github/workflows/client.yml`) runs on every push:
+- **Windows:** the mingw cross-build of the exe, the dev exe and the DLL,
+  with no warning in our code, then the check over what the push changed.
+- **Linux:** the dynamic build, which catches what only its headers show.
+- **The tests**, and the fuzzing.
+
+A red run is fixed before the next push.
 
 **Dead code is deleted, not silenced.**
 - Don't `(void)x` an unused local. `(void)p` is only for a parameter a

@@ -182,6 +182,7 @@ qwl_nick_t QWL_API_NickResult(void)
 // never prints.
 static char auth_say[96];
 
+static void AuthSay(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void AuthSay(const char *fmt, ...)
 {
 	va_list ap;
