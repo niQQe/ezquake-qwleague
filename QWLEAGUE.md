@@ -132,7 +132,8 @@ src/qwleague/
 
 The rules every change meets — structure, size, names, the C itself,
 memory, errors, untrusted input, threads, clean code, the UI, the API
-client, builds and checks — are in [CLAUDE.md](CLAUDE.md). In short: `pages/`, `match/` and `screen/`
+client, builds and checks — are in [docs/c-standard.md](docs/c-standard.md),
+with the working loop and the pre-commit list in [CLAUDE.md](CLAUDE.md). In short: `pages/`, `match/` and `screen/`
 use `ui/` and `engine/`; `ui/` uses `engine/` only; `engine/` uses neither
 (`qwl_hot.c` aside). Data flows one way: the API fetches, the state decides,
 the views draw.
