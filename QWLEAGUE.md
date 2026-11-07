@@ -130,51 +130,12 @@ src/qwleague/
 
 ## Code conventions
 
-- **Layers.** `pages/`, `match/` and `screen/` use `ui/` and `engine/`; `ui/` uses
-  `engine/` only (never a page or the screen); `engine/` uses neither,
-  except `qwl_hot.c`, whose job is loading the screen. `match/` draws the
-  state `qwl_match_state.c` keeps (fed by `engine/api/qwl_api_matchmaking.c`)
-  and the shell's spinner; PLAY, the shell and the screen read and press it
-  through `qwl_match.h`. Data flows one way: the API fetches, the state
-  decides, the views and PLAY draw. The UI side
-  (`QWL_UI_SOURCES`: screen, match, pages, ui) builds into `qwl_ui.dll` in the dev
-  client and must reach the engine only through functions the exe exports.
-- **Interfaces and insides.** A unit split across files has one public
-  header and one private `*_internal.h` (or the page's own `.h`) for what its
-  files share. Anything else stays `static`.
-- **Names.** Files are `qwl_<unit>[_<part>].c`. Public calls carry the unit's
-  prefix (`UI_`, `QWL_API_`, `QWL_Model3D_`, a page's `<Page>_`); what a
-  unit's files share among themselves is prefixed so it can't collide in the
-  exe's single namespace (`QWLA_` / `qwla_` in the API, `QWLUI_` / `qwlui_` in
-  the framework, `Prof<Tab>_` in the profile).
-- **Every file opens with what it is** and, for a split unit, where its
-  siblings are.
-- **Bare includes.** The folders are on the include path
-  (`QWL_INCLUDE_DIRS`); write `#include "qwl_ui.h"`, never a path.
-- **Generated files** say so in their first line and are only written by
-  their tool.
-- **Smooth by construction.** A first visit must never stall a frame, and a
-  stall must never eat an entrance (*Loading* below). So: pictures through
-  `UI_Pic` & co and models through `UI_Model` (they load in the background;
-  a page warms its models from its `prefetch` hook); entrances timed on
-  `UI_Now()`, never `curtime` (`t0 = UI_Now()`, then `ViewClock(t0)` or
-  `UI_Now() - t0`); background work as a job on a pool `QWL_Host_Init`
-  starts (`QWLA_Submit` for a request, `QWL_Jobs_Run` for anything long;
-  `qwl_pool.h`), never a thread made mid-session. The check enforces all
-  three.
-- **Checks.** `tools/qwl_dev.sh check` before a commit: our sources under
-  stricter warnings, no unbounded string calls, no unused exports (and a
-  warning for one only its own file uses), no new colour literals (a local
-  `#define *_HEX_* 0x...` is one), nothing that stalls a frame (*smooth*), no page state
-  that's neither persisted nor `TRANSIENT` (*persist*). After a change to
-  what's on screen, `tools/qwl_dev.sh shotcheck` (*Screenshots*).
-- **Live-reload state.** Every variable a page or the screen keeps at file
-  scope is `PERSIST`ed in its persist hook (where you are: a scroll, a
-  selection, the open clan) or marked `TRANSIENT` (what drawing rebuilds:
-  hit tables, caches, entrance clocks). Never a password.
-- **Fixed tables say when they're full.** A table of ours that runs out of
-  room calls `QWL_TableFull("what (ITS_LIMIT)", size)`: one console line,
-  once, instead of things quietly not appearing.
+The rules every change meets — files and headers, names, memory, untrusted
+input, threads, the UI, the API client, builds and checks — are
+[CONVENTIONS.md](CONVENTIONS.md). In short: `pages/`, `match/` and `screen/`
+use `ui/` and `engine/`; `ui/` uses `engine/` only; `engine/` uses neither
+(`qwl_hot.c` aside). Data flows one way: the API fetches, the state decides,
+the views draw.
 
 ## UI framework (`src/qwleague/ui/`, `qwl_ui.h`)
 
