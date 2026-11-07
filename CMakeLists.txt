@@ -747,21 +747,27 @@ set(QWL_UI_SOURCES
 set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api.c
         ${QWL_DIR}/engine/api/qwl_api_auth.c
+        ${QWL_DIR}/engine/api/qwl_api_cache.c
         ${QWL_DIR}/engine/api/qwl_api_clans.c
         ${QWL_DIR}/engine/api/qwl_api_games.c
+        ${QWL_DIR}/engine/api/qwl_api_http.c
+        ${QWL_DIR}/engine/api/qwl_api_json.c
         ${QWL_DIR}/engine/api/qwl_api_matchmaking.c
         ${QWL_DIR}/engine/api/qwl_api_notify.c
         ${QWL_DIR}/engine/api/qwl_api_friends.c
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
+        ${QWL_DIR}/engine/api/qwl_api_url.c
         ${QWL_DIR}/engine/api/qwl_api_voice.c
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_model3d.c
+        ${QWL_DIR}/engine/qwl_model3d_parse.c
         ${QWL_DIR}/engine/qwl_picload.c
         ${QWL_DIR}/engine/qwl_pool.c
+        ${QWL_DIR}/engine/qwl_sha256.c
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_text.c
         ${QWL_DIR}/engine/qwl_voice.c

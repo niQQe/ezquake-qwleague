@@ -107,9 +107,12 @@ src/qwleague/
 | `qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one pool, drawn as light or solid. |
 | **engine/** | |
 | `api/qwl_api.h` | The API client's interface: sign-in, the session, and every read the pages show, as snapshots the screen polls. |
-| `api/qwl_api.c` | Its core: the session file, HTTP over one shared curl connection cache, four worker threads, the keyed snapshot cache, `QWL_API_Init`. |
+| `api/qwl_api.c` | Its core: the session and preferences files, who's signed in, `QWL_API_Init`. |
+| `api/qwl_api_http.c` | HTTP: every request through `QWLA_Request` over one shared curl connection cache, the session's cookie and CSRF token on it; the worker threads requests run on (`QWLA_Submit`); whether the server can be reached; the words for a failure. |
+| `api/qwl_api_cache.c` | The keyed snapshot cache most reads go through (`QWLA_CacheGet`): what's due (`QWLA_Due`, the one staleness rule), optimistic edits and the writes behind them (`QWLA_Fire`), the loading mock. |
+| `api/qwl_api_json.c`, `api/qwl_api_url.c` | The JSON helpers every parser uses (`QWLA_CopyStr`, `QWLA_JSide` ...); URL text: a name as a path segment, a query's values, a request line's target (what the sign-in's loopback listener reads). |
 | `api/qwl_api_<area>.c` | An area each: auth (who am I, password, the Google / Discord browser hand-off, logout), players (ladder, profiles, a profile's tabs, clips), clans, shop, games (recent / active / scheduled, the season, match reports), matchmaking (the queue polled as the website does: heartbeat, the session while it forms, ready / vote / decline in order, who's searching), notify, friends (the list, requests, finding a player, asking one), tourn. |
-| `api/qwl_api_internal.h` | Private to the API's files: the session state and its lock, requests, the workers, the cache, JSON helpers. |
+| `api/qwl_api_internal.h` | Private to the API's files: the session state and its lock, requests, the workers, the cache, the helpers, each with the file it's in. |
 | `api/qwl_api_voice.c` | Voice's ticket (`POST /api/voice/join`): a room, the relay's address and the key it expects; only the latest request's answer lands. |
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
 | `qwl_config.c` / `.h` | Config backups, the safety net under SET UP MY QUAKE: `config.cfg` copied into `configs/backups/config-<date>.cfg` before the wizard writes it (no backup, no write), the newest 10 kept; SETTINGS' RESTORE A PREVIOUS CONFIG puts one back (the current one backed up first, then `cfg_load`). |
@@ -120,12 +123,15 @@ src/qwleague/
 | `qwl_voice_internal.h`, `qwl_voice_worker.c` | What the voice files share; voice's own worker (a pool of one), the only code touching its devices, codec and socket: the relay connection, capture and playback, mixing, the status it reports. |
 | `qwl_voice_mic.c`, `qwl_voice_jitter.c`, `qwl_voice_net.c` | Voice's parts with nothing of the engine's, each built and tested on its own (`tools/voice/`): the mic (RNNoise, the automatic level, the gate, Opus), a speaker's jitter buffer, the wire (UDP, AES-GCM, the replay window). |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
-| `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*). |
+| `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*): loading, joining to the GPU's buffers, drawing. |
+| `qwl_model3d_parse.c`, `qwl_model3d_internal.h` | The model parsers (.md3, Quake's .mdl, a character's .rig) with nothing of the renderer's, so they're tested and fuzzed on their own; the model as parsed, shared by the two. |
+| `qwl_sha256.c` / `.h` | SHA-256 and base64url, for the sign-in's PKCE challenge. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
 | `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the overlay over the game (the voice HUD). |
 | `src/snd_main.c`, `src/snd_voip.c` | Upstream, wired: the game's sound opens and closes its devices under voice's audio lock (`QWL_Voice_AudioLock`). |
 | `tools/qwl_*` | The asset bakers, the dev loop, the review checks, the 3D model pipeline (*Assets and the dev loop*). |
+| `tools/tests/` | The tests (`qwl_dev.sh test`, `run.sh`): our engine-side units built natively with the sanitizers against a stub engine (`stub/`) and a fake network (`fake_api.c`); known answers, the API's cache under the thread sanitizer, fuzz targets with their corpora; `fixtures/` the API's real answers (`capture.sh` refreshes them). |
 | `.claude/skills/` | Project skills for Claude Code (`qwl-3d-model`: adding a 3D model). |
 
 ## Code conventions

@@ -60,15 +60,6 @@ static unsigned long long Get64(const unsigned char *p)
 	return v;
 }
 
-static void Nonce(unsigned char n[12], char dir, unsigned long long ctr)
-{
-	memset(n, 0, 12);
-	n[0] = 'Q';
-	n[1] = 'W';
-	n[2] = (unsigned char)dir;
-	Put64(n + 4, ctr);
-}
-
 // a 64-packet sliding window over the relay's counters
 static int Accept(qwlv_net_t *n, unsigned long long c)
 {
@@ -92,6 +83,15 @@ static int Accept(qwlv_net_t *n, unsigned long long c)
 }
 
 #ifdef _WIN32
+
+static void Nonce(unsigned char n[12], char dir, unsigned long long ctr)
+{
+	memset(n, 0, 12);
+	n[0] = 'Q';
+	n[1] = 'W';
+	n[2] = (unsigned char)dir;
+	Put64(n + 4, ctr);
+}
 
 static int Seal(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
                 const unsigned char *pt, int ptn, unsigned char *out)

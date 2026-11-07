@@ -9,6 +9,7 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
 #include "qwl_pool.h"
+#include "qwl_sha256.h"
 
 #include <SDL_atomic.h>
 
@@ -425,41 +426,6 @@ static void OpenURL(const char *url)
 #endif
 }
 
-static void PercentDecode(char *s)
-{
-	char *r = s, *w = s;
-	while (*r) {
-		if (*r == '+') { *w++ = ' '; r++; }
-		else if (*r == '%' && isxdigit((unsigned char)r[1]) && isxdigit((unsigned char)r[2])) {
-			char hex[3] = { r[1], r[2], 0 };
-			*w++ = (char)strtol(hex, NULL, 16);
-			r += 3;
-		}
-		else *w++ = *r++;
-	}
-	*w = '\0';
-}
-
-// value of `key` in a query string, decoded; false if absent.
-static qbool QueryGet(const char *query, const char *key, char *out, size_t n)
-{
-	size_t kl = strlen(key);
-	const char *p = query;
-	while (p && *p) {
-		const char *amp = strchr(p, '&');
-		size_t seg = amp ? (size_t)(amp - p) : strlen(p);
-		if (seg > kl && !strncmp(p, key, kl) && p[kl] == '=') {
-			size_t vl = min(seg - kl - 1, n - 1);
-			memcpy(out, p + kl + 1, vl);
-			out[vl] = '\0';
-			PercentDecode(out);
-			return true;
-		}
-		p = amp ? amp + 1 : NULL;
-	}
-	return false;
-}
-
 // The SPA's /auth/callback error table, in client words.
 static void DescribeOAuthError(const char *code, const char *provider, char *err, size_t n)
 {
@@ -495,80 +461,12 @@ static qbool RandomBytes(unsigned char *out, size_t n)
 #endif
 }
 
-// SHA-256 (FIPS 180-4), for the PKCE challenge only: the verifier's hash, in
-// one call. Checked against FIPS's "abc" and RFC 7636's appendix B.
-static const uint32_t sha_k[64] = {
-	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-};
-#define SHA_ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
-
-static void Sha256(const unsigned char *msg, size_t len, unsigned char out[32])
-{
-	uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-	uint64_t bits = (uint64_t)len * 8;
-	size_t blocks = (len + 9 + 63) / 64, b, i;
-
-	for (b = 0; b < blocks; b++) {
-		uint32_t w[64], v[8], t1, t2;
-		unsigned char blk[64];
-		for (i = 0; i < 64; i++) {   // the message, its 0x80, zeros, and (last) its length in bits
-			size_t at = b * 64 + i;
-			blk[i] = at < len ? msg[at] : at == len ? 0x80 : 0;
-		}
-		if (b == blocks - 1) for (i = 0; i < 8; i++) blk[56 + i] = (unsigned char)(bits >> (56 - 8 * i));
-		for (i = 0; i < 16; i++) w[i] = (uint32_t)blk[4 * i] << 24 | (uint32_t)blk[4 * i + 1] << 16 | (uint32_t)blk[4 * i + 2] << 8 | blk[4 * i + 3];
-		for (i = 16; i < 64; i++) {
-			uint32_t s0 = SHA_ROR(w[i - 15], 7) ^ SHA_ROR(w[i - 15], 18) ^ (w[i - 15] >> 3);
-			uint32_t s1 = SHA_ROR(w[i - 2], 17) ^ SHA_ROR(w[i - 2], 19) ^ (w[i - 2] >> 10);
-			w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-		}
-		memcpy(v, h, sizeof(v));
-		for (i = 0; i < 64; i++) {
-			t1 = v[7] + (SHA_ROR(v[4], 6) ^ SHA_ROR(v[4], 11) ^ SHA_ROR(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + sha_k[i] + w[i];
-			t2 = (SHA_ROR(v[0], 2) ^ SHA_ROR(v[0], 13) ^ SHA_ROR(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
-			memmove(v + 1, v, 7 * sizeof(v[0]));
-			v[4] += t1;
-			v[0] = t1 + t2;
-		}
-		for (i = 0; i < 8; i++) h[i] += v[i];
-	}
-	for (i = 0; i < 8; i++) {
-		out[4 * i] = (unsigned char)(h[i] >> 24);
-		out[4 * i + 1] = (unsigned char)(h[i] >> 16);
-		out[4 * i + 2] = (unsigned char)(h[i] >> 8);
-		out[4 * i + 3] = (unsigned char)h[i];
-	}
-}
-
-// Unpadded base64url (RFC 4648 §5) of n bytes into out (4n/3 + 1 bytes).
-static void B64Url(const unsigned char *in, size_t n, char *out)
-{
-	static const char abc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-	size_t i;
-	uint32_t acc = 0;
-	int have = 0;
-	for (i = 0; i < n; i++) {
-		acc = acc << 8 | in[i];
-		have += 8;
-		while (have >= 6) *out++ = abc[(acc >> (have -= 6)) & 63];
-	}
-	if (have) *out++ = abc[(acc << (6 - have)) & 63];
-	*out = '\0';
-}
-
 // A fresh secret, as base64url (out: at least QWL_OAUTH_SECRET * 4 / 3 + 2).
 static qbool NewSecret(char *out)
 {
 	unsigned char raw[QWL_OAUTH_SECRET];
 	qbool ok = RandomBytes(raw, sizeof(raw));
-	if (ok) B64Url(raw, sizeof(raw), out);
+	if (ok) QWL_B64Url(raw, sizeof(raw), out);
 	memset(raw, 0, sizeof(raw));
 	return ok;
 }
@@ -631,7 +529,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 {
 	double deadline = Sys_DoubleTime() + QWL_OAUTH_WAIT;
 	char req[8192], ecode[64], got[64];
-	char *path, *query, *sp;
+	char *path, *query;
 
 	err[0] = code[0] = '\0';
 	for (;;) {
@@ -655,28 +553,23 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 			if (strstr(req, "\r\n\r\n")) break;
 		}
 		req[total] = '\0';
-		// "GET /callback?code=... HTTP/1.1"
-		path = strchr(req, ' ');
-		path = path ? path + 1 : req;
-		if ((sp = strchr(path, ' '))) *sp = '\0';
-		query = strchr(path, '?');
-		if (query) *query++ = '\0';
+		QWLA_RequestTarget(req, &path, &query);
 		if (strcmp(path, "/callback")) {
 			SendPage(c, "404 Not Found", "Not found.", "");
 			closesocket(c);
 			continue;
 		}
-		if (!query || !QueryGet(query, "state", got, sizeof(got)) || !SameSecret(got, state)) {
+		if (!query || !QWLA_QueryGet(query, "state", got, sizeof(got)) || !SameSecret(got, state)) {
 			SendPage(c, "400 Bad Request", "Not this sign-in.", "This page wasn't opened by your QWLeague client's sign-in.");
 			closesocket(c);
 			continue;
 		}
-		if (QueryGet(query, "code", code, cn) && code[0]) {
+		if (QWLA_QueryGet(query, "code", code, cn) && code[0]) {
 			SendPage(c, "200 OK", "You're signed in.", "You can close this tab and head back to the game.");
 			closesocket(c);
 			return true;
 		}
-		if (!QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
+		if (!QWLA_QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
 		DescribeOAuthError(ecode, provider, err, en);
 		SendPage(c, "200 OK", "Sign-in didn't complete.", err);
 		closesocket(c);
@@ -722,8 +615,8 @@ static int OAuth_Job(void *p)
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client couldn't make the sign-in's secrets");
 		return 0;
 	}
-	Sha256((const unsigned char *)verifier, strlen(verifier), digest);
-	B64Url(digest, sizeof(digest), challenge);
+	QWL_Sha256((const unsigned char *)verifier, strlen(verifier), digest);
+	QWL_B64Url(digest, sizeof(digest), challenge);
 	snprintf(url, sizeof(url), "%s/api/auth/%s/login?client=%d&state=%s&challenge=%s",
 	         qwla_base, provider, (int)ntohs(addr.sin_port), state, challenge);
 	SetAuth(QWL_AUTH_BROWSER, provider, NULL);

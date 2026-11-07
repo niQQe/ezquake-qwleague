@@ -56,12 +56,13 @@ void QWLA_DeleteSession(void);
 // voice ticket it asked for fails. Under qwla_mutex.
 void QWLA_SessionChanged(void);
 
-// ---- requests (qwl_api.c)
+// ---- requests (qwl_api_http.c)
 
 // One blocking request, from a worker thread: the HTTP status, or -1 with
 // err filled. out gets the body; set (optional) the cookies the server set.
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
+void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
 // Queue fn(arg) for a worker. False when the queue is full: the caller still
 // owns arg and treats the request as not started (it retries later).
 qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg);
@@ -72,21 +73,36 @@ void  QWLA_Error(long status, const char *body, char *err, size_t errn);
 // once after QWL_API_RetryNow. Under qwla_mutex.
 qbool QWLA_Due(double at, qbool ready, float fresh);
 
-// ---- helpers (qwl_api.c, qwl_api_auth.c, qwl_api_games.c)
+// ---- helpers
 
-const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...);      // va() for worker threads
-void QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a sign-in / sign-out job had to say
-const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as a URL path segment (n: 3x its length + 1 holds any)
+// qwl_api_http.c
+const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...) __attribute__((format(printf, 3, 4)));   // va() for worker threads
+
+// qwl_api_url.c: a name as a URL path segment (n: 3x its length + 1 holds
+// any); a query's value of key, percent-decoded, into out (false: absent, or
+// too long for n — never cut); an HTTP request line's target split in place
+// into its path and query (NULL: none).
+const char *QWLA_UrlName(char *buf, size_t n, const char *name);
+qbool QWLA_QueryGet(const char *query, const char *key, char *out, size_t n);
+void  QWLA_RequestTarget(char *req, char **path, char **query);
+
+// qwl_api_json.c: one key of an object, anything missing or of the wrong
+// type its "none" ("", 0, `none`; a side: 0)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
+
+// qwl_api_games.c
 void  QWLA_ParseKit(json_t *c, int *top, int *bottom);              // a clan's topcolor / bottomcolor, -1 each unset
 void  QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o);                 // a clan brief: name, tag, kit (-1: unset)
-int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
-qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer (qwl_api_auth.c)
-void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ... (qwl_api_auth.c)
 
-// ---- the snapshot cache (qwl_api.c)
+// qwl_api_auth.c
+qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer
+void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ...
+void  QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a sign-in / sign-out job had to say
+
+// ---- the snapshot cache (qwl_api_cache.c)
 //
 // Keyed snapshots of GETs (a player's career, a tournament's fixtures ...):
 // a few keys per kind, so what a hover preloads sits beside what's on screen
