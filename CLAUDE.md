@@ -108,7 +108,8 @@ most often here, each with its section.
 - **Contracts** [§2](docs/c-standard.md#2-interfaces-and-contracts): one return
   convention per function; outputs last as `(dst, n)`; every pointer
   non-NULL unless commented; the declaration's comment says ownership,
-  thread and bad input.
+  thread and bad input; no flag arguments (a `qbool` that switches what a
+  function does means two functions).
 - **The exe / DLL line** [§3](docs/c-standard.md#3-the-exe--dll-line-and-live-reload): the
   exe never keeps a pointer into the DLL; persisted state is plain data;
   change a shared struct and you rebuild both.
@@ -147,7 +148,7 @@ most often here, each with its section.
   - one named lock per shared variable;
   - no `volatile` for sync, no `strtok`.
 - **Clean code** [§16](docs/c-standard.md#16-clean-code): one copy of every rule, moved to
-  its home now; early returns; no magic numbers; no flag arguments.
+  its home now; early returns; no magic numbers.
 - **The UI** [§20](docs/c-standard.md#20-the-ui-layer):
   - shared widgets before hand-rolling;
   - colours as tokens;
@@ -189,8 +190,8 @@ most often here, each with its section.
    - a stale comment;
    - leftovers of what the change replaced.
 3. `tools/qwl_dev.sh test` passes. Touched a parser? Its tests and fuzz
-   target cover the change (a new parser gets both); run `gcc -fanalyzer`
-   over it.
+   target cover the change (a new parser gets both). Touched engine code
+   or a parser? Run `gcc -fanalyzer` over the files touched.
 4. Changed a struct both sides read? Rebuild the exe and the DLL together.
 5. Changed what's on screen? Shot-check that page.
 6. QWLEAGUE.md (file table, upstream hooks), this file and the standard

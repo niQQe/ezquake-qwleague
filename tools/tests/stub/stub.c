@@ -7,6 +7,7 @@ either (va's ring is the main thread's).
 
 #include "quakedef.h"
 #include "qwl_test.h"
+#include "qwl_host.h"   // (QWL_TableFull's declaration, so this definition is checked against it)
 
 char com_basedir[MAX_OSPATH] = ".";
 char com_gamedir[MAX_OSPATH] = ".";

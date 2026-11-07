@@ -95,6 +95,9 @@ files (its implementation), and everything not in the header is
     own folder, with a comment.
   - Order: `quakedef.h` (the engine needs it first), then the unit's own
     header, then our other headers, then system and library headers.
+  - A file also built without the engine for the tests
+    (`qwl_voice_jitter.c`, `qwl_voice_mic.c`, `qwl_voice_net.c`,
+    `qwl_sha256.c`) has no `quakedef.h`; it starts with its own header.
   - Where `windows.h` comes in, `WIN32_LEAN_AND_MEAN` is defined first.
 - **No block-scope `extern`s or prototypes.** Include the header that
   declares it. When upstream has none, write one file-scope `extern` in the
@@ -1051,13 +1054,13 @@ apt install cppcheck`; a user-local one in `~/.local/bin`, or
 - Fix what it finds. When it's wrong, suppress that one finding on the line
   before, with the reason: `// cppcheck-suppress <id> ; why`.
 - Two checks are off on purpose: `variableScope` (we declare at a block's
-  top, section 6) and `strdupCalled` (Windows' `_strdup` isn't portable).
+  top, section 7) and `strdupCalled` (Windows' `_strdup` isn't portable).
 - Engine and parser changes also pass `gcc -fanalyzer` on the files
   touched.
 
 **Tests** (`tools/tests/`, run by `tools/qwl_dev.sh test` and by CI). Our
-engine-side units build natively with gcc, the project's strict warnings,
-`_GNU_SOURCE` (as on Linux) and the sanitizers, against a stub engine
+engine-side units build natively with gcc (gnu89), the check's strict
+warnings as errors, `_GNU_SOURCE` (as on Linux) and the sanitizers, against a stub engine
 (`stub/`) and a fake network (`fake_api.c`):
 - **Memory and undefined behaviour:**
   `-fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero

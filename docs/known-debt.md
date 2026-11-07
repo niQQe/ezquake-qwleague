@@ -12,6 +12,11 @@ Counts are as of this file's last edit.
   - The voice wire's AES-GCM (Windows' bcrypt) is tested only against a
     live relay.
   - Nothing runs `gcc -fanalyzer`.
+  - Parsers of outside data with no test or fuzz target: the match session
+    (`MM_ParseSession`, `qwl_api_matchmaking.c`), `/api/me`
+    (`QWLA_ParseMe`, `qwl_api_auth.c`, stubbed in `fake_api.c`), the voice
+    ticket (`qwl_api_voice.c`), the clip resolver's answer (`qwl_clip.c`),
+    and the session and prefs files (`qwl_api.c`).
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
@@ -156,11 +161,10 @@ Counts are as of this file's last edit.
 - **`WIN32_LEAN_AND_MEAN`** is defined nowhere, though `windows.h` is
   included by `qwl_hot.c`, `qwl_voice_net.c`, `qwl_api.c` and
   `qwl_api_auth.c`.
-- **Include order:** `qwl_config.c`, `qwl_voice.c`, `qwl_voice_net.c`,
-  `qwl_voice_worker.c` and `qwl_voice_hud.c` put system headers before
-  `quakedef.h`. `qwl_voice_jitter.c` and `qwl_voice_mic.c` include no
-  engine header at all, since they're also built in the test harness;
-  that's allowed.
+- **Include order:** `qwl_config.c`, `qwl_voice.c` and `qwl_voice_worker.c`
+  put a system header before `quakedef.h`; `qwl_voice_net.c` and
+  `qwl_sha256.c` (built without the engine for the tests: allowed) put
+  system headers before their own.
 - **`qwl_hot.c`:**
   - its `Log` is printf-like with no format attribute;
   - it casts a `size_t` to `unsigned long` for `%lu`;

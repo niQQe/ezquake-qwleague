@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The client's tests: our engine-side units built natively (gcc) with the
-# project's strict warnings and the sanitizers, then run. `tools/qwl_dev.sh
+# The client's tests: our engine-side units built natively (gcc, gnu89) with
+# the check's strict warnings as errors, _GNU_SOURCE (as on Linux) and the
+# sanitizers, then run. `tools/qwl_dev.sh
 # test` runs this; CI runs it on every push.
 #
 #   test_sha256      SHA-256 / base64url against their standards' vectors
@@ -26,7 +27,7 @@ cd "$HERE"
 ENG="$ROOT/src/qwleague/engine"
 API="$ENG/api"
 # _GNU_SOURCE as the Linux build has it: glibc then declares more (fadd ...), and a name of ours that clashes shows
-W="-D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wshadow -Wpointer-arith -Werror"
+W="-D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wshadow -Wdeclaration-after-statement -Wmissing-prototypes -Wpointer-arith -Werror"
 SAN="-U_FORTIFY_SOURCE -fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero -fno-sanitize-recover=all"
 INC="-I$HERE -I$HERE/stub -I$ENG -I$API $(pkg-config --cflags sdl2 jansson opus)"
 LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
@@ -38,7 +39,7 @@ failed=0
 
 build() {   # name, flags, sources...
 	local name=$1 flags=$2; shift 2
-	if ! gcc -std=gnu99 -g -O1 $W $flags $INC "$@" $LIBS -o "$OUT/$name" 2> "$OUT/$name.log"; then
+	if ! gcc -std=gnu89 -g -O1 $W $flags $INC "$@" $LIBS -o "$OUT/$name" 2> "$OUT/$name.log"; then
 		echo "BUILD FAILED: $name"; sed 's|^|  |' "$OUT/$name.log" | head -30; failed=1; return 1
 	fi
 }

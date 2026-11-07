@@ -406,7 +406,13 @@ static void Replay_Activate(int id)
 {
 	qwl_clip_play_t ps = QWL_Clip_Status();
 	Replay_Wake();
-	if (id == HIT_RP_PLAY) { if (ps.ended) { QWL_Clip_Seek(0); QWL_Clip_SetSpeed(1); } else Replay_Toggle(); }
+	if (id == HIT_RP_PLAY) {
+		if (ps.ended) {   // over: from the start, at normal speed
+			QWL_Clip_Seek(0);
+			QWL_Clip_SetSpeed(1);
+		}
+		else Replay_Toggle();
+	}
 	else if (id == HIT_RP_BACK) QWL_Clip_Seek(ps.clip_time - 10);
 	else if (id == HIT_RP_FWD) QWL_Clip_Seek(ps.clip_time + 10);
 	else if (id == HIT_RP_TRACK) { if (rp_scrub >= 0) QWL_Clip_Seek(rp_scrub); }
