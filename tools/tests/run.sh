@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# The client's tests: our engine-side units built natively (gcc) with the
+# project's strict warnings and the sanitizers, then run. `tools/qwl_dev.sh
+# test` runs this; CI runs it on every push.
+#
+#   test_sha256      SHA-256 / base64url against their standards' vectors
+#   test_url         the sign-in listener's URL text
+#   test_model       the model parsers: known files, every truncation, lies
+#   test_voice_net   voice's replay window and body readers
+#   test_api         the API client's cache and parsers against real answers
+#   test_api threads ...its cache with four workers, under the thread sanitizer
+#   voice            voice's jitter buffer and mic (tools/voice/qwl_voice_test.c)
+#   fuzz_*           each parser fed mutations of its corpus: QWL_FUZZ_RUNS
+#                    each (gcc's driver, fuzz_main.c); with QWL_FUZZ_SECONDS
+#                    and clang, libFuzzer instead, coverage-guided, that long
+#
+# Builds go to $QWL_TEST_BUILD (default ~/.cache/qwl-tests). Needs gcc,
+# pkg-config, and the dev packages of jansson, SDL2 and opus.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+OUT="${QWL_TEST_BUILD:-$HOME/.cache/qwl-tests}"
+mkdir -p "$OUT"
+cd "$HERE"
+
+ENG="$ROOT/src/qwleague/engine"
+API="$ENG/api"
+W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wshadow -Wpointer-arith -Werror"
+SAN="-U_FORTIFY_SOURCE -fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero -fno-sanitize-recover=all"
+INC="-I$HERE -I$HERE/stub -I$ENG -I$API $(pkg-config --cflags sdl2 jansson opus)"
+LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
+APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
+        $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c
+        $API/qwl_api_matchmaking.c $ENG/qwl_pool.c fake_api.c"
+COMMON="qwl_test.c stub/stub.c"
+failed=0
+
+build() {   # name, flags, sources...
+	local name=$1 flags=$2; shift 2
+	if ! gcc -std=gnu99 -g -O1 $W $flags $INC "$@" $LIBS -o "$OUT/$name" 2> "$OUT/$name.log"; then
+		echo "BUILD FAILED: $name"; sed 's|^|  |' "$OUT/$name.log" | head -30; failed=1; return 1
+	fi
+}
+run() {     # name, command...
+	local name=$1; shift
+	if "$@" > "$OUT/$name.out" 2>&1; then echo "ok    $name: $(tail -1 "$OUT/$name.out")"
+	else echo "FAIL  $name"; sed 's|^|  |' "$OUT/$name.out" | tail -40; failed=1; fi
+}
+
+# vendored rnnoise: its own warnings fenced (c-standard.md §1), built once
+if [ ! -f "$OUT/rnnoise.a" ] || [ -n "$(find "$ROOT/src/rnnoise" -newer "$OUT/rnnoise.a" -name '*.c' | head -1)" ]; then
+	rm -f "$OUT"/rnnoise_*.o
+	for f in celt_lpc denoise kiss_fft pitch rnn rnn_data; do
+		gcc -std=gnu99 -g -O1 -w $SAN -c "$ROOT/src/rnnoise/$f.c" -o "$OUT/rnnoise_$f.o" || failed=1
+	done
+	ar rcs "$OUT/rnnoise.a" "$OUT"/rnnoise_*.o
+fi
+
+build test_sha256 "$SAN" test_sha256.c qwl_test.c "$ENG/qwl_sha256.c" && run test_sha256 "$OUT/test_sha256"
+build test_url "$SAN" test_url.c $COMMON "$API/qwl_api_url.c" && run test_url "$OUT/test_url"
+build test_model "$SAN" test_model.c $COMMON "$ENG/qwl_model3d_parse.c" && run test_model "$OUT/test_model"
+build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"
+build test_api "$SAN" test_api.c $COMMON $APISRC && run test_api "$OUT/test_api"
+# the thread sanitizer wants address randomisation off on newer kernels
+build test_api_tsan "-fsanitize=thread" test_api.c $COMMON $APISRC && run test_api_threads setarch "$(uname -m)" -R "$OUT/test_api_tsan" threads
+build voice "$SAN" "$ROOT/tools/voice/qwl_voice_test.c" "$ENG/qwl_voice_jitter.c" "$ENG/qwl_voice_mic.c" "$OUT/rnnoise.a" && run voice "$OUT/voice"
+
+# fuzzing: gcc's driver for a fixed number of mutations, or libFuzzer for a time
+fuzz() {    # name, runs, corpus, sources...
+	local name=$1 runs=$2 corpus=$3; shift 3
+	if [ -n "${QWL_FUZZ_SECONDS:-}" ] && command -v clang > /dev/null; then
+		local work="$OUT/corpus_$name"; mkdir -p "$work"; cp "$corpus"/* "$work"/ 2> /dev/null
+		if clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $INC "$@" $LIBS -o "$OUT/$name.lf" 2> "$OUT/$name.log"; then
+			(cd "$OUT" && run "$name" "./$name.lf" -max_total_time="$QWL_FUZZ_SECONDS" -max_len=65536 "$work")
+		else echo "BUILD FAILED: $name (libFuzzer)"; sed 's|^|  |' "$OUT/$name.log" | head -20; failed=1; fi
+	else
+		build "$name" "$SAN" "$@" fuzz_main.c && (cd "$OUT" && QWL_FUZZ_RUNS="${QWL_FUZZ_RUNS:-$runs}" run "$name" "./$name" "$corpus")
+	fi
+}
+fuzz fuzz_url 100000 "$HERE/corpus/url" fuzz_url.c $COMMON "$API/qwl_api_url.c"
+fuzz fuzz_voice 100000 "$HERE/corpus/voice" fuzz_voice.c qwl_test.c
+fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model3d_parse.c"
+fuzz fuzz_api 1500 "$HERE/fixtures/api" fuzz_api.c $COMMON $APISRC
+
+[ $failed = 0 ] && echo "tests: all passed" || echo "tests: FAILED"
+exit $failed

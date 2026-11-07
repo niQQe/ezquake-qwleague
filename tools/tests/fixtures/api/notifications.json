@@ -1,0 +1,28 @@
+{
+ "items": [
+  {
+   "id": 77,
+   "kind": "match_ready",
+   "title": "Your match is ready",
+   "body": "Join now",
+   "read": false,
+   "created_at": 1794000000,
+   "data": {
+    "match_id": 5562,
+    "session_id": 12,
+    "tournament_name": "Cup",
+    "tournament_slug": "cup",
+    "scheduled_at": 1794003600
+   }
+  },
+  {
+   "id": 78,
+   "kind": "system",
+   "title": "Hello",
+   "body": "",
+   "read": true,
+   "created_at": 1793900000,
+   "data": null
+  }
+ ]
+}

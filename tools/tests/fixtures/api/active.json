@@ -1,0 +1,105 @@
+{
+ "items": [
+  {
+   "id": 901,
+   "mode": "2on2",
+   "region": "eu",
+   "current_map": "dm2",
+   "live_status": "live",
+   "started_at": 1794000000.5,
+   "bestof": 3,
+   "series_format": "bestof",
+   "current_map_index": 1,
+   "series_score": [
+    1,
+    0
+   ],
+   "maps": [
+    {
+     "map": "dm2",
+     "result_t1_frags": 120,
+     "result_t2_frags": 98,
+     "winner_team": 1,
+     "player_frags": {
+      "11": 61,
+      "12": 59
+     }
+    },
+    {
+     "map": "dm3",
+     "result_t1_frags": 0,
+     "result_t2_frags": 0,
+     "winner_team": 7,
+     "player_frags": {}
+    }
+   ],
+   "team1": [
+    {
+     "username": "Alpha",
+     "avatar_id": "avatar-1",
+     "user_id": 11,
+     "elo": 1600,
+     "frags": 10
+    },
+    {
+     "username": "Bravo",
+     "avatar_id": "avatar-2",
+     "user_id": 12,
+     "elo": 1550,
+     "frags": 8
+    }
+   ],
+   "team2": [
+    {
+     "username": "Charlie",
+     "avatar_id": "avatar-3",
+     "user_id": 13,
+     "elo": 1500,
+     "frags": 7
+    },
+    {
+     "username": "Delta",
+     "avatar_id": "avatar-4",
+     "user_id": 14,
+     "elo": 1450,
+     "frags": 3
+    }
+   ],
+   "qtv_stream_id": 3,
+   "qtv_host": "qtv.qwleague.com",
+   "qtv_port": 28000
+  },
+  {
+   "id": 902,
+   "mode": "4on4",
+   "region": "na",
+   "current_map": "e1m2",
+   "live_status": "warmup",
+   "started_at": 1794000100,
+   "bestof": 5,
+   "series_format": "fixed",
+   "current_map_index": 0,
+   "maps": [],
+   "team1": [],
+   "team2": [],
+   "qtv_stream_id": 4,
+   "qtv_host": "evil;quit",
+   "qtv_port": 28000,
+   "tournament": {
+    "name": "Cup",
+    "clan1": {
+     "name": "One",
+     "team": "1",
+     "topcolor": 4,
+     "bottomcolor": 4
+    },
+    "clan2": {
+     "name": "Two",
+     "team": "2",
+     "topcolor": 13,
+     "bottomcolor": 13
+    }
+   }
+  }
+ ]
+}

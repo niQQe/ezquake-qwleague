@@ -14,7 +14,9 @@
 #   install  copy the exe into the game folder (skipped while the client runs)
 #   package  rebuild dist/qwleague-client-win64(.zip)
 #   check    the review checks before a commit (tools/qwl_check.py: strict warnings,
-#            unbounded strings, unused exports, new colour literals; --all via QWL_CHECK_ALL=1)
+#            unbounded strings, unused exports, new colour literals, cppcheck; --all via QWL_CHECK_ALL=1)
+#   test     the tests (tools/tests/run.sh): our engine units built natively with the
+#            sanitizers — known answers, the API's cache under the thread sanitizer, fuzzing
 #   shot     run the client with qwl_autoshot (windowed; QWL_SHOT_ONLY=<name part> for some screens) and copy its screenshots to $QWL_SHOTS
 #   shotcheck  shot, then every screen against its approved look (tools/qwl_shotcheck.py): fails on one
 #            that moved, a highlighted diff of it in $QWL_SHOTS/diff
@@ -136,6 +138,7 @@ step_watch() {
 }
 step_sounds() { python3 tools/qwl_sounds.py "$GAME/qw" dist/qwleague/qw; }
 step_check() { python3 tools/qwl_check.py ${QWL_CHECK_ALL:+--all}; }
+step_test()  { tools/tests/run.sh; }
 step_package() { sh tools/package-win.sh | tail -1; }
 step_shot() {
 	mkdir -p "$SHOTS"; rm -f "$GAME"/qw/qwl_*.png "$SHOTS"/qwl_*.png

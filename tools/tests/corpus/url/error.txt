@@ -1,0 +1,2 @@
+GET /callback?error=access_denied&provider=google&state=s HTTP/1.1
+

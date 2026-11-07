@@ -1,0 +1,71 @@
+/*
+Fuzz target: an API answer. Every request answered with the input, and
+every read the client makes asked for once, so each area's parser takes it
+apart: through the real cache and the jobs it runs (here, where submitted).
+The stub clock jumps a day a run, so every snapshot is due again. The seed
+corpus is the real answers in fixtures/api/.
+*/
+
+#include "quakedef.h"
+#include "qwl_api.h"
+#include "qwl_api_internal.h"
+#include "qwl_test.h"
+#include "fake_api.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	static qbool started;
+	int pass;
+	static qwl_ladder_t ladder; static qwl_feed_t feed; static qwl_seasons_t seasons; static qwl_season_t season;
+	static qwl_season_maps_t smaps; static qwl_clans_t clans; static qwl_clan_detail_t clan; static qwl_clips_t clips;
+	static qwl_tourns_t tourns; static qwl_tdetail_t td; static qwl_tstand_t st; static qwl_tfixes_t fx;
+	static qwl_tbracket_t br; static qwl_tteams_t tt; static qwl_upcoming_t up; static qwl_lives_t lives;
+	static qwl_changes_t changes; static qwl_changes_seen_t seen; static qwl_regions_t regions; static qwl_qstats_t qs;
+	static qwl_sysmsg_t sys; static qwl_find_t find; static qwl_friends_t fr; static qwl_freqs_t frq;
+	static qwl_notifs_t nt; static qwl_matchrep_t rep; static qwl_profile_t prof; static qwl_career_t career;
+	static qwl_achs_t achs; static qwl_relics_t relics; static qwl_pmatches_t pm; static qwl_pseason_t ps;
+	if (!started) {
+		Fake_Start(0);
+		started = true;
+	}
+	qwl_test_clock += 86400;
+	Fake_Answer((const char *)data, size);
+	for (pass = 0; pass < 2; pass++) {   // asked for, the jobs run, read back
+		QWL_API_Ladder("1on1", "eu", 0, &ladder);
+		QWL_API_Feed("", "", 0, &feed);
+		QWL_API_Seasons(&seasons);
+		QWL_API_Season(&season);
+		QWL_API_SeasonMaps(&smaps);
+		QWL_API_Clans("4on4", &clans);
+		QWL_API_ClanDetail("4on4", "c", &clan);
+		QWL_API_Clips(NULL, "new", "", &clips);
+		QWL_API_Tournaments(&tourns);
+		QWL_API_Tournament("t", &td);
+		QWL_API_TStandings("t", 1, &st);
+		QWL_API_TFixtures("t", &fx);
+		QWL_API_TBracket("t", 1, &br);
+		QWL_API_TTeams("t", &tt);
+		QWL_API_Upcoming(&up);
+		QWL_API_ActiveGames(&lives);
+		QWL_API_Changes(&changes);
+		QWL_API_ChangesSeen(&seen);
+		QWL_API_Regions(&regions);
+		QWL_API_QueueStats(&qs);
+		QWL_API_SystemMessage(&sys);
+		QWL_API_FindPlayers("be", &find);
+		QWL_API_Friends(&fr);
+		QWL_API_FriendRequests(&frq);
+		QWL_API_Notifs(&nt);
+		QWL_API_MatchReport(1, &rep);
+		QWL_API_Profile("p", &prof);
+		QWL_API_Career("p", "1on1", 0, &career);
+		QWL_API_Achievements("p", &achs);
+		QWL_API_Relics("p", &relics);
+		QWL_API_ProfileSeasonMatches("p", 5, &pm);
+		QWL_API_ProfileSeason("p", 5, &ps);
+		QWL_API_Runes();
+		Fake_Drain();
+	}
+	Fake_Answer(NULL, 0);
+	return 0;
+}

@@ -1,0 +1,30 @@
+{
+ "items": [
+  {
+   "user_id": 11,
+   "username": "Alpha",
+   "avatar_id": "avatar-1",
+   "elo": 1600,
+   "online": true,
+   "away": false,
+   "in_game": true,
+   "queueing": false,
+   "game_mode": "2on2",
+   "game_kind": "ranked",
+   "queue_modes": ""
+  },
+  {
+   "user_id": 12,
+   "username": "Bravo",
+   "avatar_id": "avatar-2",
+   "elo": 1550,
+   "online": false,
+   "away": false,
+   "in_game": false,
+   "queueing": false,
+   "game_mode": "",
+   "game_kind": "",
+   "queue_modes": ""
+  }
+ ]
+}

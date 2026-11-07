@@ -1,0 +1,3 @@
+GET /callback?code=abc&state=def HTTP/1.1
+Host: 127.0.0.1
+
