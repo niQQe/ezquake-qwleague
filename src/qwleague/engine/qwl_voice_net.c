@@ -140,7 +140,6 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 	char portstr[16];
 	u_long nb = 1;
 	int buf = 1 << 18;
-	FILETIME ft;
 	qwlv_net_t *n;
 
 	if (!wsa) {
@@ -164,12 +163,17 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 		freeaddrinfo(res);
 		return NULL;
 	}
-	// our counter (the nonce) starts from the clock in 100 ns steps, never from
-	// 0 (like the relay's): a join that reuses a ticket (so its key) can't
-	// repeat a nonce an earlier one used, and a relay still holding that one
-	// sees ours carry on upward
-	GetSystemTimeAsFileTime(&ft);
-	n->ctr = (unsigned long long)ft.dwHighDateTime << 32 | ft.dwLowDateTime;
+	// our counter (the nonce) starts at random in the low 2^63, never from 0:
+	// a join that reuses a ticket (so its key) can't repeat a nonce an earlier
+	// one used, as a start from the clock could (set back, or the same tick),
+	// and climbing from there it never wraps
+	if (BCryptGenRandom(NULL, (PUCHAR)&n->ctr, sizeof(n->ctr), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != STATUS_SUCCESS) {
+		snprintf(err, errn, "Voice encryption isn't available on this system.");
+		freeaddrinfo(res);
+		free(n);
+		return NULL;
+	}
+	n->ctr >>= 1;
 	n->sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (n->sock == INVALID_SOCKET || connect(n->sock, res->ai_addr, (int)res->ai_addrlen) != 0) {
 		snprintf(err, errn, "Couldn't open a connection to the voice server.");

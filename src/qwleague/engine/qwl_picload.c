@@ -10,7 +10,8 @@ two workers decode the PNGs (R_DecodeUIPic / R_DecodeImageFile: OS files, no
 search paths), what's wanted on screen ahead of what's only prefetched, and
 the main thread streams each into its texture a band of rows at a time within
 a per-frame budget (R_StreamTextureBegin / End), so no frame waits on a disk,
-a decoder or a whole upload.
+a decoder or a whole upload. With no worker (none could start), the main
+thread decodes one a frame itself: slower, but the queue still drains.
 */
 
 #include "quakedef.h"
@@ -42,13 +43,12 @@ static pl_decoded_t decoded[PL_QUEUE];         // waiting for the GPU, oldest fi
 static int          d_head, d_count;
 static size_t       d_bytes;
 static qbool        started;
+static int          workers;                   // running (0: Pump decodes on the main thread)
 
 // the main thread's
 static struct { pl_decoded_t pic; texture_ref tex; int y, restart; qbool on; } up;   // being uploaded
 static pl_done_t    done[PL_QUEUE];            // UI pictures in, for QWL_PicLoad_Take
 static int          f_head, f_count;
-
-extern int vid_restart_count;
 
 static qbool Same(const pl_item_t *a, qwl_pic_kind_t kind, const char *name)
 {
@@ -78,6 +78,27 @@ static qbool Known(qwl_pic_kind_t kind, const char *name)
 	return false;
 }
 
+// The next waiting item into *it (under mx; one is waiting): wanted now first.
+static void Take_Next(pl_item_t *it)
+{
+	if (n_soon) { *it = soon[0]; memmove(soon, soon + 1, --n_soon * sizeof(soon[0])); }
+	else        { *it = later[0]; memmove(later, later + 1, --n_later * sizeof(later[0])); }
+}
+
+static byte *Decode(const pl_item_t *it, int *w, int *h, qbool *alpha)
+{
+	return it->kind == QWL_PIC_UI ? R_DecodeUIPic(it->name, w, h, alpha) : R_DecodeImageFile(it->name, w, h, alpha);
+}
+
+// Decoded, into the GPU's queue (under mx; there's room).
+static void Push_Decoded(const pl_item_t *it, byte *data, int w, int h, qbool alpha)
+{
+	pl_decoded_t *d = &decoded[(d_head + d_count++) % PL_QUEUE];
+	d->item = *it;
+	d->data = data; d->w = w; d->h = h; d->alpha = alpha;
+	if (data) d_bytes += (size_t)w * h * 4;
+}
+
 static int Worker(void *arg)
 {
 	pl_item_t *mine = arg;
@@ -87,37 +108,51 @@ static int Worker(void *arg)
 		int w = 0, h = 0;
 		qbool alpha = false;
 		while ((!n_soon && !n_later) || d_bytes > PL_BACKLOG || d_count >= PL_QUEUE) SDL_CondWait(cv, mx);
-		if (n_soon) { *mine = soon[0]; memmove(soon, soon + 1, --n_soon * sizeof(soon[0])); }
-		else        { *mine = later[0]; memmove(later, later + 1, --n_later * sizeof(later[0])); }
+		Take_Next(mine);
 		SDL_UnlockMutex(mx);
 
-		data = mine->kind == QWL_PIC_UI ? R_DecodeUIPic(mine->name, &w, &h, &alpha) : R_DecodeImageFile(mine->name, &w, &h, &alpha);
+		data = Decode(mine, &w, &h, &alpha);
 
 		SDL_LockMutex(mx);
 		while (d_count >= PL_QUEUE) SDL_CondWait(cv, mx);   // the other worker filled it meanwhile
-		{
-			pl_decoded_t *d = &decoded[(d_head + d_count++) % PL_QUEUE];
-			d->item = *mine;
-			d->data = data; d->w = w; d->h = h; d->alpha = alpha;
-			if (data) d_bytes += (size_t)w * h * 4;
-		}
+		Push_Decoded(mine, data, w, h, alpha);
 		mine->name[0] = '\0';
 	}
 	return 0;
+}
+
+// No worker: one picture decoded here (main thread, nothing else touches the
+// queues then).
+static void Decode_Here(void)
+{
+	pl_item_t it;
+	byte *data;
+	int w = 0, h = 0;
+	qbool alpha = false;
+	if ((!n_soon && !n_later) || d_count >= PL_QUEUE) return;
+	Take_Next(&it);
+	data = Decode(&it, &w, &h, &alpha);
+	Push_Decoded(&it, data, w, h, alpha);
 }
 
 void QWL_PicLoad_Start(void)
 {
 	int i;
 	if (started) return;
-	mx = SDL_CreateMutex();
-	cv = SDL_CreateCond();
 	started = true;
+	if (!(mx = SDL_CreateMutex()) || !(cv = SDL_CreateCond())) {
+		Com_Printf("qwl pictures: no worker threads (%s): decoded on the main thread\n", SDL_GetError());
+		return;
+	}
 	for (i = 0; i < PL_WORKERS; i++) {
 		SDL_Thread *t = SDL_CreateThread(Worker, "QWLeague pictures", &busy[i]);
-		if (t) SDL_DetachThread(t);
+		if (t) {
+			SDL_DetachThread(t);
+			workers++;
+		}
 		else Com_Printf("qwl pictures: no worker thread (%s)\n", SDL_GetError());
 	}
+	if (!workers) Com_Printf("qwl pictures: decoded on the main thread\n");
 }
 
 static qbool Enqueue(qwl_pic_kind_t kind, const char *name, int mode, qbool now)
@@ -255,6 +290,7 @@ void QWL_PicLoad_Pump(double budget)
 {
 	double until = Sys_DoubleTime() + budget;
 	if (!started) return;
+	if (!workers) Decode_Here();
 	do {
 		if (up.on) Upload_Band();
 		else if (!Upload_Next()) return;

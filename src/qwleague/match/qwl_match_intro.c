@@ -33,7 +33,6 @@ either side of it, then the game.
 #define IN_SND_HIT     0.12f    // its sounds: VS slamming in this far after the map (the blast at its brightest), its riser out of the black...
 #define IN_SND_LEAD    0.33f    // ...this long before it (qwl_sounds.py's VS_HIT); the sides sweeping in as they come (IN_SIDES)
 
-
 TRANSIENT static float in_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
 TRANSIENT static double in_from;                     // when it began on the UI's clock: the flyover runs on real time (held, it keeps flying)
 
@@ -122,7 +121,7 @@ void Intro_Draw(float t)
 	}
 	if (t < IN_MAP_AT) {   // ENTERING GAME going
 		float o = PushAlpha(1 - EaseOutCubic(t / IN_MAP_AT));
-		Join_Draw(JOIN_BLACK_T + 1, "ENTERING GAME");   // (all of it in)
+		Join_Draw(JOIN_BLACK_T + 1, "ENTERING GAME", NULL);   // (all of it in)
 		PopAlpha(o);
 	}
 
@@ -141,8 +140,8 @@ void Intro_Draw(float t)
 			UI_PicTint(Rect(cx - w * 1.4f, cy - h * 1.7f, w * 2.8f, h * 3.4f), "glow-white", COL_BLACK, a * IN_VS_WELL);
 			UI_PicTint(Rect(vr.x + h * 0.04f, vr.y + h * 0.06f, vr.w, vr.h), "vs-mark", COL_BLACK, a * IN_VS_SHADOW);
 			UI_BlendAdd();
-			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", QWL_HEX_ACCENT, a * (0.3f + 0.08f * (float)sin(curtime * 2.4)));   // the accent's light round it...
-			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", HEX_WHITE, a * 0.6f * hot);                                    // ...white while it's hot
+			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", COL_ACCENT, a * (0.3f + 0.08f * (float)sin(UI_AnimTime() * 2.4)));   // the accent's light round it...
+			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", COL_WHITE, a * 0.6f * hot);                                    // ...white while it's hot
 			UI_BlendNormal();
 			UI_Pic(vr, "vs-mark", a);
 			if (hot > 0) UI_Pic(vr, "vs-mark-white", a * hot);   // white-hot over it, cooling off

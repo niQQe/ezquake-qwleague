@@ -476,12 +476,12 @@ void QWL_Voice_Init(void)
 		Cvar_Register(vars[i]);
 	}
 	Cvar_ResetCurrentGroup();
-	Cmd_AddCommand((char *)"+qwl_voice", Talk_Down_f);
-	Cmd_AddCommand((char *)"-qwl_voice", Talk_Up_f);
-	Cmd_AddCommand((char *)"qwl_voice_mutetoggle", Mute_f);
-	Cmd_AddCommand((char *)"qwl_voice_deafentoggle", Deafen_f);
-	Cmd_AddCommand((char *)"qwl_voice_join", Join_f);
-	Cmd_AddCommand((char *)"qwl_voice_leave", QWL_Voice_Leave);
+	Cmd_AddCommand("+qwl_voice", Talk_Down_f);
+	Cmd_AddCommand("-qwl_voice", Talk_Up_f);
+	Cmd_AddCommand("qwl_voice_mutetoggle", Mute_f);
+	Cmd_AddCommand("qwl_voice_deafentoggle", Deafen_f);
+	Cmd_AddCommand("qwl_voice_join", Join_f);
+	Cmd_AddCommand("qwl_voice_leave", QWL_Voice_Leave);
 
 	vmain.session_id = -1;
 	Prefs_Load();

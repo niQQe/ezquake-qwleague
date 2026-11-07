@@ -90,7 +90,7 @@ static const qwl_cu_part_t cu_parts[] = {
 // ---- the card --------------------------------------------------------------
 
 enum { CU_PORTRAIT, CU_COVER, CU_FRAME, CU_KINDS };
-static const qwl_kind_t cu_kinds[CU_KINDS] = { QWL_KIND_AVATAR, QWL_KIND_COVER, QWL_KIND_FRAME };
+static const qwl_kind_t cu_kinds[CU_KINDS] = { [CU_PORTRAIT] = QWL_KIND_AVATAR, [CU_COVER] = QWL_KIND_COVER, [CU_FRAME] = QWL_KIND_FRAME };
 static const char *const cu_kind_names[CU_KINDS] = { "PORTRAITS", "COVERS", "FRAMES" };
 static const char *const cu_kind_none[CU_KINDS] = { "DEFAULT PORTRAIT", "DEFAULT COVER", "NO FRAME" };   // nothing of it worn
 
@@ -118,7 +118,7 @@ static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
 
 #define CU_TILES 128
 
-static const char *const cu_view_names[CU_VIEWS] = { "PROFILE", "HERO" };
+static const char *const cu_view_names[CU_VIEWS] = { [CU_VIEW_PROFILE] = "PROFILE", [CU_VIEW_HERO] = "HERO" };
 
 enum {
 	HIT_CUSLOT0 = QWL_HITS_CUSTOM, HIT_CUSLOT_LAST = HIT_CUSLOT0 + CU_SLOTS - 1,   // HERO: his slots down the left
@@ -127,6 +127,7 @@ enum {
 	HIT_CUTILE0, HIT_CUTILE_LAST = HIT_CUTILE0 + CU_TILES - 1,       // the open kind's tiles on screen
 	HIT_CUEQUIP_GEAR, HIT_CUEQUIP_CARD, HIT_CUSHOP
 };
+typedef char cu_hits_fit[(int)HIT_CUSHOP < (int)QWL_HITS_RELICS ? 1 : -1];   // its ids stay under the next range's
 
 #define CU_EDGE      WP(22)    // under the sub-bar, over the footer
 #define CU_COL_GAP   WP(30)    // between a view's columns
@@ -163,7 +164,7 @@ TRANSIENT static float  cu_stage;                  // the ground's lit stage, ea
 TRANSIENT static double cu_stage_at = -10;         // ...as of then
 TRANSIENT static qwl_gaze_t cu_look;               // his eyes on the pointer, here
 TRANSIENT static qwl_turn_t cu_turn = { 0, false, -100, 0, { 0, 0, 0, 0 } };   // him, as the pointer turned him (over: where he stands, as last drawn)
-TRANSIENT static qwl_me_t cu_me;                   // the signed-in player, this frame (CuRefresh)
+TRANSIENT static qwl_me_t cu_me;                   // the signed-in player as what's below was made (CuRefresh)
 TRANSIENT static int    cu_own_gen = -1;           // what's owned as of (QWL_API_OwnedGen), what's below made from...
 TRANSIENT static qbool  cu_own[CU_ITEMS];          // ...each item yours...
 TRANSIENT static int    cu_own_n[CU_KINDS];        // ...how many of each kind...
@@ -251,18 +252,18 @@ static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 	return !g->tier || !strcmp(it->tier, g->tier);
 }
 
-// Who's signed in, once a frame; what's theirs made again only when that
-// changes (what they wear, their wins) or what they own comes back: an item's
-// yours bought, a starter, a beta-era cover your wins have earned, or worn
-// (whatever the rest says).
+// What's theirs, made again only when who's signed in changes (what they
+// wear, their wins) or what they own comes back: an item's yours bought, a
+// starter, a beta-era cover your wins have earned, or worn (whatever the rest
+// says).
 static void CuRefresh(void)
 {
-	qwl_me_t me = QWL_API_Me();
+	const qwl_me_t *me = Me_Now();
 	int gen = QWL_API_OwnedGen(), i, k, g;
-	qbool same = me.career_wins == cu_me.career_wins && !strcmp(me.avatar_id, cu_me.avatar_id)
-	             && !strcmp(me.cover_id, cu_me.cover_id) && !strcmp(me.frame_id, cu_me.frame_id);
-	cu_me = me;
+	qbool same = me->career_wins == cu_me.career_wins && !strcmp(me->avatar_id, cu_me.avatar_id)
+	             && !strcmp(me->cover_id, cu_me.cover_id) && !strcmp(me->frame_id, cu_me.frame_id);
 	if (same && gen == cu_own_gen) return;
+	cu_me = *me;
 	cu_own_gen = gen;
 	memset(cu_own_n, 0, sizeof(cu_own_n));
 	memset(cu_grp_n, 0, sizeof(cu_grp_n));
@@ -593,8 +594,8 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 		cu_tile[slot] = ci;
 		UI_Region(id, r);
 	}
-	PopAlpha(old);
 	UI_GrowEnd();
+	PopAlpha(old);
 }
 
 // The open kind's tiles in `area`, scrolled by prof_scroll, its groups in
@@ -620,7 +621,10 @@ static float Draw_CuTiles(qwl_rect_t area)
 		}
 		for (end = n + count; n < end; n++) {   // (n: the kind's nth tile, cu_order's)
 			qwl_rect_t r = Rect(area.x + col * (tw + CU_TILE_GAP), y, tw, th);
-			if (r.y + r.h >= area.y - WP(20) && r.y <= area.y + area.h + WP(20)) Draw_CuTile(r, cu_order[cu_kind][n], slot < CU_TILES ? slot++ : -1, CuIn(cu_list_t0, 1 + n));
+			if (r.y + r.h >= area.y - WP(20) && r.y <= area.y + area.h + WP(20)) {
+				if (slot == CU_TILES) QWL_TableFull("customization tiles (CU_TILES)", CU_TILES);   // (drawn, not pressable)
+				Draw_CuTile(r, cu_order[cu_kind][n], slot < CU_TILES ? slot++ : -1, CuIn(cu_list_t0, 1 + n));
+			}
 			if (++col == cols) { col = 0; y += th + CU_TILE_GAP; }
 		}
 		if (col) y += th + CU_TILE_GAP;

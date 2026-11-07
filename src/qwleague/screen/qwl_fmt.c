@@ -1,0 +1,132 @@
+/*
+QWLeague screen — words and figures as the pages print them: deltas, clocks,
+thousands, dates and days, how long ago, a series' length, K/D, QW text made
+plain, countries and continents. Siblings: qwl_menu_common.c and the rest
+qwl_menu.h lists.
+*/
+
+#include "qwl_menu.h"
+
+const char *FmtDelta(int d)
+{
+	return d > 0 ? va("+%d", d) : d < 0 ? va("%d", d) : "0";
+}
+
+const char *FmtClock(double secs)
+{
+	int t = (int)secs;
+	if (t < 0) t = 0;
+	return va("%d:%02d", t / 60, t % 60);
+}
+
+// 1234567 as "1,234,567" (a rotating buffer: good for the next three calls).
+const char *FmtThousands(int n)
+{
+	static char buf[4][24];
+	static int slot;
+	char digits[16], *out = buf[slot = (slot + 1) & 3];
+	int len, i, k = 0;
+	unsigned u = n < 0 ? 0u - (unsigned)n : (unsigned)n;
+	snprintf(digits, sizeof(digits), "%u", u);
+	len = (int)strlen(digits);
+	if (n < 0) out[k++] = '-';
+	for (i = 0; i < len; i++) {
+		if (i && (len - i) % 3 == 0) out[k++] = ',';
+		out[k++] = digits[i];
+	}
+	out[k] = '\0';
+	return out;
+}
+
+const char *FmtK(int n)
+{
+	return n >= 1000000 ? va("%.1fM", n / 1e6) : n >= 10000 ? va("%.1fk", n / 1e3) : FmtThousands(n);
+}
+
+qbool LocalTm(time_t t, struct tm *out)
+{
+	struct tm *tm = localtime(&t);
+	if (!tm) {
+		memset(out, 0, sizeof(*out));
+		return false;
+	}
+	*out = *tm;
+	return true;
+}
+
+const char *FmtDate(double when, const char *fmt)
+{
+	static char buf[4][32];
+	static int slot;
+	struct tm tm;
+	char *out = buf[slot = (slot + 1) & 3];
+	if (!LocalTm((time_t)when, &tm) || !strftime(out, sizeof(buf[0]), fmt, &tm)) out[0] = '\0';
+	return UI_Upper(out);
+}
+
+int DayKey(double when)
+{
+	struct tm tm;
+	if (!LocalTm((time_t)when, &tm)) return 0;
+	return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
+}
+
+// "3 DAYS AGO": how long since `when`, to the day; older, its date.
+const char *FmtAgo(double when)
+{
+	double s = (double)time(NULL) - when;
+	if (s < 3600) return va("%d MIN AGO", max(1, (int)(s / 60)));
+	if (s < 86400) return va("%d H AGO", (int)(s / 3600));
+	if (s < 7 * 86400) return (int)(s / 86400) == 1 ? "YESTERDAY" : va("%d DAYS AGO", (int)(s / 86400));
+	return FmtDate(when, "%b %d");
+}
+
+const char *FmtSeriesLen(int bestof, qbool fixed)
+{
+	if (bestof <= 1) return "";
+	return fixed ? va("GAME OF %d", bestof) : va("BEST OF %d", bestof);
+}
+
+float KdRatio(int frags, int deaths)
+{
+	return deaths ? (float)frags / deaths : (float)frags;
+}
+
+// A team tag in QW text (colour brackets, numbers, the red half of the
+// charset, UTF-8 escapes of it) as plain ASCII for our fonts.
+const char *QwPlain(const char *raw)
+{
+	static char out[4][48];
+	static int slot;
+	char *o = out[slot = (slot + 1) & 3];
+	const unsigned char *s = (const unsigned char *)raw;
+	int n = 0;
+	while (*s && n < 46) {
+		unsigned c = *s++;
+		if ((c == 0xC2 || c == 0xC3) && (*s & 0xC0) == 0x80) c = ((c & 0x1F) << 6) | (*s++ & 0x3F);
+		if (c >= 128 && c < 256) c -= 128;
+		if (c == 16) c = '[';
+		else if (c == 17) c = ']';
+		else if (c >= 18 && c <= 27) c = '0' + (c - 18);
+		if (c >= 32 && c < 127) o[n++] = (char)c;
+	}
+	o[n] = '\0';
+	return o;
+}
+
+const char *CountryName(const char *cc)
+{
+	static const char *map[][2] = { { "SE", "Sweden" }, { "FI", "Finland" }, { "NO", "Norway" }, { "DK", "Denmark" }, { "PL", "Poland" },
+	                                { "RU", "Russia" }, { "NL", "Netherlands" }, { "DE", "Germany" }, { "EU", "Europe" }, { "FR", "France" },
+	                                { "GB", "United Kingdom" }, { "UA", "Ukraine" }, { "BE", "Belgium" }, { "IS", "Iceland" }, { "EE", "Estonia" } };
+	int i;
+	for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++) if (!strcasecmp(map[i][0], cc)) return map[i][1];
+	return cc;
+}
+
+const qwl_continent_t qwl_continents[QWL_CONTINENTS] = {
+	{ "eu",  "EU",  "EUROPE" },
+	{ "na",  "NA",  "NORTH AMERICA" },
+	{ "oce", "OCE", "OCEANIA" },
+	{ "sa",  "SA",  "SOUTH AMERICA" },
+};

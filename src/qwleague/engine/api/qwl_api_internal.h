@@ -16,6 +16,7 @@ The public interface is qwl_api.h.
   qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_tourn.c    tournaments
+  qwl_api_voice.c    a ticket for the voice relay
 
 Threading: every request runs on a worker (QWLA_Submit) and the screen polls
 snapshots. State marked "qwla_mutex" is only touched holding it.
@@ -27,7 +28,7 @@ snapshots. State marked "qwla_mutex" is only touched holding it.
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 
-#define QWLA_RESP_MAX 65536   // a response body's usual cap (the cache's GETs take 4x)
+#define QWLA_RESP_MAX 65536   // a response body's usual cap (the cache's GETs take 8x)
 
 // ---- the session (qwl_api.c)
 
@@ -43,9 +44,17 @@ extern qwl_auth_t qwla_auth;          // how signing in is going (qwla_mutex)
 extern qbool      qwla_fetching;      // /api/me in flight (qwla_mutex)
 extern SDL_mutex *qwla_mutex;
 extern int        qwla_snap_gen;      // snapshot versions: bumped on every change (qwla_mutex)
+extern int        qwla_session_gen;   // the account's: bumped by QWLA_SessionChanged (qwla_mutex)
 
 void QWLA_SaveSession(void);          // the session to <basedir>/qwleague_session.json
 void QWLA_DeleteSession(void);
+// Signed in, out, or as someone else (or the session expired). Whatever is the
+// account's is stamped with qwla_session_gen and is the last one's once it
+// moves: an answer for it is dropped, never laid over the new account; a
+// per-account snapshot (QWLA_CACHE_ME) starts over on its next read; a result
+// kept for it (the nick's, a friend asked, a shop action) reads as none, and a
+// voice ticket it asked for fails. Under qwla_mutex.
+void QWLA_SessionChanged(void);
 
 // ---- requests (qwl_api.c)
 
@@ -59,24 +68,20 @@ qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg);
 // FastAPI's {"detail": "..."} when there is one, else QWL_API_FailText's.
 void  QWLA_Error(long status, const char *body, char *err, size_t errn);
 // A snapshot fetched at `at` is due again: once `fresh` seconds old (0: a
-// minute) while it holds data, else QWLA_RETRY after a failure, or at once
-// after QWL_API_RetryNow. Under qwla_mutex.
-#define QWLA_RETRY 10.0
+// minute) while it holds data, else a few seconds after a failure, or at
+// once after QWL_API_RetryNow. Under qwla_mutex.
 qbool QWLA_Due(double at, qbool ready, float fresh);
-// qwl_mock_loading on: out (size bytes, its state first, its error at
-// err_off) emptied and made what the mock says; true. Off: false, untouched.
-qbool QWLA_Mock(void *out, size_t size, size_t err_off);
 
-// ---- helpers (qwl_api.c, qwl_api_auth.c)
+// ---- helpers (qwl_api.c, qwl_api_auth.c, qwl_api_games.c)
 
 const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...);      // va() for worker threads
-const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as a URL path segment
+const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as a URL path segment (n: 3x its length + 1 holds any)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+void  QWLA_ParseKit(json_t *c, int *top, int *bottom);              // a clan's topcolor / bottomcolor, -1 each unset
 void  QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o);                 // a clan brief: name, tag, kit (-1: unset)
 int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
-void  QWLA_OpenURL(const char *url);                                  // in the browser (qwl_api_auth.c)
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer (qwl_api_auth.c)
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ... (qwl_api_auth.c)
 
@@ -85,12 +90,20 @@ void  QWLA_AuthCommands(void);                                       // qwl_whoa
 // Keyed snapshots of GETs (a player's career, a tournament's fixtures ...):
 // a few keys per kind, so what a hover preloads sits beside what's on screen
 // instead of replacing it; the least recently asked-for is reused first.
-// Each snapshot is a struct whose first members are the qwl_ladder_state_t
-// state and char key[96] every such type starts with.
+// Each snapshot is a struct that starts as qwla_khead_t does (QWLA_CACHE
+// checks it) and has a char error[QWL_ERROR_LEN].
 
 #define QWLA_CACHE_SLOTS 6
 
+typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } qwla_khead_t;   // every snapshot's head
+
+// The answer into out (zeroed, its key set); one that isn't what it should
+// be sets out's state FAILED.
 typedef void (*qwla_parse_fn)(json_t *root, void *out);
+// The rest of a snapshot that takes more than its one GET (a profile's
+// matches...): more requests, into out (READY, its key set), on the fetching
+// worker; buf is the job's to reuse. Each part says itself whether it failed.
+typedef void (*qwla_more_fn)(void *out, qwla_buf_t *buf);
 typedef struct qwla_cache_s qwla_cache_t;
 
 typedef struct {
@@ -100,23 +113,40 @@ typedef struct {
 	double    used;      // last asked for
 	qbool     busy;      // a job is fetching it
 	int       edits;     // changes made here (QWLA_CacheEdited): a fetch begun before one is stale
+	int       pending;   // changes sent (QWLA_Fire) and not yet answered: no fetch till they are
+	int       sess;      // the qwla_session_gen it's for (a per-account kind's)
 	char      path[256];
 } qwla_slot_t;
 
 struct qwla_cache_s {
 	size_t        size;
 	qwla_parse_fn parse;
+	qwla_more_fn  more;      // NULL: the one GET is all of it
 	size_t        err_off;   // offsetof its char error[QWL_ERROR_LEN]
 	float         fresh;     // seconds a snapshot stays fresh (0: a minute)
+	qbool         mine;      // the account's (QWLA_SessionChanged starts it over)
 	qwla_slot_t   slot[QWLA_CACHE_SLOTS];
 };
 
-#define QWLA_CACHE(type, parse) { sizeof(type), parse, offsetof(type, error), 0 }
-#define QWLA_CACHE_LIVE(type, parse, sec) { sizeof(type), parse, offsetof(type, error), sec }
+// A snapshot type's head is qwla_khead_t's: a negative array size (a compile
+// error) where it isn't.
+#define QWLA_HEAD_OK(type) (offsetof(type, state) == 0 && sizeof(((type *)0)->state) == sizeof(qwl_ladder_state_t) \
+                            && offsetof(type, key) == offsetof(qwla_khead_t, key) && sizeof(((type *)0)->key) == sizeof(((qwla_khead_t *)0)->key) \
+                            && offsetof(type, gen) == offsetof(qwla_khead_t, gen))
+#define QWLA_CACHE_KIND(type, parse, more, sec, mine) \
+	{ sizeof(type) + 0 * sizeof(char[QWLA_HEAD_OK(type) ? 1 : -1]), parse, more, offsetof(type, error), sec, mine }
+#define QWLA_CACHE(type, parse)           QWLA_CACHE_KIND(type, parse, NULL, 0, false)
+#define QWLA_CACHE_LIVE(type, parse, sec) QWLA_CACHE_KIND(type, parse, NULL, sec, false)    // fresh for sec seconds
+#define QWLA_CACHE_ME(type, parse, sec)   QWLA_CACHE_KIND(type, parse, NULL, sec, true)     // ...and the account's
 
 // The snapshot for key into out (fetched from path when stale); out keeps its
-// copy between frames and is only refreshed when the snapshot changed.
+// copy between frames and is only refreshed when the snapshot changed (its
+// gen moved, or it's another key's): out must start zeroed, or hold an
+// earlier answer. An empty key fetches nothing.
 void         QWLA_CacheGet(qwla_cache_t *kc, const char *key, const char *path, void *out);
+// The slot holding key (made for it when none does), its fetch begun when
+// it's due: to read in place, no copy. Under qwla_mutex.
+qwla_slot_t *QWLA_CacheWant(qwla_cache_t *kc, const char *key, const char *path);
 // The slot holding key, NULL when none does. Under qwla_mutex.
 qwla_slot_t *QWLA_CacheFind(qwla_cache_t *kc, const char *key);
 // The snapshot was changed here (it now says what the server will): a fetch
@@ -124,9 +154,10 @@ qwla_slot_t *QWLA_CacheFind(qwla_cache_t *kc, const char *key);
 // (the server has the change now) it's asked for again. Under qwla_mutex.
 void         QWLA_CacheEdited(qwla_slot_t *s, qbool refetch);
 
-// A change sent to the server whose answer nothing waits for (a POST's body:
-// `body`, NULL for {}); once it's in, the snapshot kc / key (when given) is
-// fetched again.
-void         QWLA_Fire(const char *method, const char *path, const char *body, qwla_cache_t *kc, const char *key);
+// A change sent to the server whose answer nothing waits for (a POST's body
+// is {}); the snapshot kc / key (when given) isn't fetched while it's on its
+// way, and is fetched again once it's in. A path too long is refused, said on
+// the console.
+void         QWLA_Fire(const char *method, const char *path, qwla_cache_t *kc, const char *key);
 
 #endif

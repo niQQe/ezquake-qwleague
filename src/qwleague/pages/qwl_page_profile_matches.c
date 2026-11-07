@@ -6,7 +6,7 @@ QWLeague screen — PROFILE: MATCHES, the match history; and the match row the o
 
 static int  hist_mode;                                // the history's filter: 0 every mode, else 1 + qwl_profile_mode_ids index
 TRANSIENT static int  prof_match_ids[QWL_PROFILE_MATCHES];      // a row's match (its region's slot)
-TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][40];        // single-opponent rows: who the name points at
+TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][PROF_USER_LEN];   // single-opponent rows: who the name points at
 
 #define PM_ROW_H   WP(92)    // the history's rows: as tall as the achievements' cards (the overview's are compact)
 #define PM_ROW_GAP WP(10)
@@ -76,9 +76,8 @@ static void Draw_MatchRow(qwl_rect_t r, const qwl_pmatch_t *m, int slot)
 // big, its figure or its dropdown on the same row.
 float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 {
-	int rows = 0, order[QWL_PROFILE_MATCHES], i, j;
+	int rows = 0, order[QWL_PROFILE_MATCHES], days[QWL_PROFILE_MATCHES], day = -1, i, j;   // days: each row's (DayKey)
 	float y = y0 + OV_TITLE + WP(18);
-	char day[16] = "";
 
 	// newest first, whatever order they came in; the mode filtered for only
 	for (i = 0; i < P->match_count && i < QWL_PROFILE_MATCHES; i++) {
@@ -87,6 +86,7 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 		order[j] = i;
 		rows++;
 	}
+	for (i = 0; i < rows; i++) days[i] = DayKey(P->matches[order[i]].when);
 	Draw_OvTitle(x0, y0, w, "MATCH HISTORY");
 	if (!rows) {
 		UI_Box(Rect(x0, y, w, WP(100)), COL_ROW);
@@ -97,12 +97,12 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 	for (i = 0; i < rows; i++) {
 		const qwl_pmatch_t *m = &P->matches[order[i]];
 		float e = TabIn(1 + min(i, 14), 0.025f, 0.5f), old;
-		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
+		if (days[i] != day) {
 			// a new day: its date, and how it went
 			int wn = 0, ls = 0;
 			qwl_text_t rec = THead(WP(20), COL_WIN), none = THead(WP(20), COL_FG_FAINT);
-			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
-			for (j = i; j < rows && !strcmp(day, FmtDate(P->matches[order[j]].when, "%Y%m%d")); j++) {
+			day = days[i];
+			for (j = i; j < rows && days[j] == day; j++) {
 				if (P->matches[order[j]].won) wn++; else ls++;
 			}
 			rec.track = 0.04f;
@@ -133,7 +133,7 @@ void ProfMatches_Dropdowns(float x0, float y0, float w)
 	float e, old;
 	int i;
 	hl[0] = "ALL MODES";
-	for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = qwl_modes[i].label;
+	for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = ProfModeLabel(i);
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	UI_Dropdown(Rect(x0 + w - WP(240), y0, WP(240), OV_DROP), HIT_HMODE, hl, QWL_PROFILE_MODES + 1, hist_mode, prof_drop == PDROP_HIST_MODE);
 	PopAlpha(old);

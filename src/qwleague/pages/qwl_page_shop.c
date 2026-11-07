@@ -4,10 +4,13 @@ QWLeague screen — SHOP: covers, frames and portraits, the try-on panel.
 
 #include "qwl_menu.h"
 
+#define SHOP_HITS_MAX  120   // tiles on screen with regions
+
 enum {
-	HIT_SHITEM0 = QWL_HITS_SHOP, HIT_SHITEM_LAST = HIT_SHITEM0 + 119,          // tiles on screen
+	HIT_SHITEM0 = QWL_HITS_SHOP, HIT_SHITEM_LAST = HIT_SHITEM0 + SHOP_HITS_MAX - 1,   // tiles on screen
 	HIT_SHBUY, HIT_SHEQUIP
 };
+typedef char shop_hits_fit[(int)HIT_SHEQUIP < (int)QWL_HITS_PROFILE ? 1 : -1];   // its ids stay under the next page's
 
 // ---------------------------------------------------------------------------
 // drawing — SHOP: every cover, frame and portrait the web shop sells
@@ -18,7 +21,7 @@ enum {
 // panel stays put.
 
 #define SHOP_TABS      5
-static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (qwl_shop_tab_t's order)
+static const char *const shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (HOME's boxes open it on one by its index)
 #define RUNE_ASPECT    (99.0f / 128.0f)   // the rune's art (web /rune.png), w / h
 
 static int    shop_tab = 0;
@@ -165,6 +168,7 @@ static float Draw_ShopSection(float x, float y, float w, const char *title, cons
 				float vis = Clamp01((ty + th - shop_clip) / (th * 0.55f));
 				float e = HeaderIn(3 + min(n, 18), 0.025f, 0.5f), old = PushAlpha(e * vis * vis);
 				int s = *slot < SHOP_HITS_MAX ? (*slot)++ : -1;
+				if (s < 0) QWL_TableFull("shop tiles (SHOP_HITS_MAX)", SHOP_HITS_MAX);   // (drawn, not pressable)
 				if (s >= 0) shop_hit_item[s] = i;
 				Draw_ShopTile(Rect(tx, ty + 16 * (1 - e), tw, th), i, s, dt);
 				PopAlpha(old);
@@ -189,7 +193,7 @@ static qbool F_Avatar(const qwl_item_t *it)    { return it->kind == QWL_KIND_AVA
 static void Draw_ShopPanel(qwl_rect_t r)
 {
 	const qwl_item_t *it = (shop_sel >= 0 && shop_sel < QWL_CATALOG_COUNT) ? &qwl_catalog[shop_sel] : NULL;
-	qwl_me_t me = QWL_API_Me();
+	const qwl_me_t *me = Me_Now();
 	qwl_rect_t in = RInset(r, 22);
 	int runes = QWL_API_Runes();
 
@@ -212,7 +216,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 	{
 		float cw = min(in.w, 240.0f), ch = cw * 4 / 3;
 		qwl_card_t c;
-		c.name = me.username; c.avatar = me.avatar_id; c.cover = me.cover_id; c.frame = me.frame_id; c.online = true;
+		c.name = me->username; c.avatar = me->avatar_id; c.cover = me->cover_id; c.frame = me->frame_id; c.online = true;
 		if (it->kind == QWL_KIND_COVER) c.cover = it->id;
 		else if (it->kind == QWL_KIND_FRAME) c.frame = it->id;
 		else c.avatar = it->id;

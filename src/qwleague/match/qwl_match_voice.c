@@ -41,15 +41,15 @@ all of it, the bar a box under your side; on other pages the queue box
 
 TRANSIENT static qwl_voice_status_t mv;                        // this frame's...
 TRANSIENT static double mv_at;                                 // ...(UI_Now it was read)
-TRANSIENT static int mv_uid[MATCH_PLAYERS];                    // who each portrait is (by its roster slot)
-TRANSIENT static qwl_rect_t mv_face[MATCH_PLAYERS];
+TRANSIENT static int mv_uid[QWL_MM_PLAYERS];                    // who each portrait is (by its roster slot)
+TRANSIENT static qwl_rect_t mv_face[QWL_MM_PLAYERS];
 TRANSIENT static int mv_open = -1;                             // the portrait whose panel is up (-1 none)
 TRANSIENT static qwl_rect_t mv_track;                          // its slider
 typedef enum { MV_MOCK_OFF, MV_MOCK_IN, MV_MOCK_OUT, MV_MOCK_JOINING } mv_mock_t;
 static mv_mock_t mv_mock;                                      // qwl_mock voice (dev): your side in voice, made up, no relay (OUT: left it, the match's still on)...
 static double mv_mock_joining;                                 // ...JOINING since when (UI_Now; 0: held there), in after MV_MOCK_JOIN_S...
-static float mv_mock_vol[MATCH_PLAYERS];                       // ...each teammate's volume as you've set it, plus 1 (0: not set)...
-static qbool mv_mock_mute[MATCH_PLAYERS];                      // ...and whether you've muted them
+static float mv_mock_vol[QWL_MM_PLAYERS];                       // ...each teammate's volume as you've set it, plus 1 (0: not set)...
+static qbool mv_mock_mute[QWL_MM_PLAYERS];                      // ...and whether you've muted them
 
 // ---- who's who
 
@@ -92,7 +92,6 @@ static void MatchVoice_Fresh(void)
 	mv_at = UI_Now();
 }
 
-// In voice (or the mock's).
 // In your match's voice, or on the way in (the mock's too): the lab's
 // isn't your team's.
 static qbool MatchVoice_In(void)
@@ -266,7 +265,10 @@ void MatchVoice_Bar(qwl_rect_t r)
 
 // ---- a teammate's portrait
 
-
+// Your side's portrait in roster slot `slot`, while you're in voice: a thin
+// green ring round its frame as they talk, a badge in its corner (their voice
+// as bars, else how they stand: not in, deafened, muted, muted by you); a
+// teammate's pressed, their volume (MatchVoice_Popup).
 void MatchVoice_Face(qwl_rect_t face, int slot)
 {
 	const qwl_roster_t *ro = Match_Roster();

@@ -34,7 +34,7 @@ plate, their name.
 #define VI_PLATE_Y    18
 #define VI_FADE_T     0.4f    // it all coming in over what was before it
 
-TRANSIENT static qwl_gaze_t vi_look[MATCH_PLAYERS];   // each character's eyes, following the pointer
+TRANSIENT static qwl_gaze_t vi_look[QWL_MM_PLAYERS];   // each character's eyes, following the pointer
 TRANSIENT static double vi_last;                      // drawn last then (UI_Now): its characters' step
 
 // The word, the score under it.
@@ -42,17 +42,17 @@ static void Draw_ViTitle(const qwl_result_t *r, qbool won, float t)
 {
 	float e = ArriveIn(t, VI_TITLE_AT, VI_TITLE_T), hot = won ? 1 - EaseInOutCubic(Clamp01((t - VI_COOL_AT) / VI_COOL_T)) : 0;
 	float cy = CH * VI_TITLE_Y, se = ArriveIn(t, VI_SUB_AT, 0.35f), o;
-	unsigned hex = won ? QWL_HEX_WIN : QWL_HEX_LOSS;
+	color_t c = won ? COL_WIN : COL_LOSS;
 	qwl_text_t tt = THead(VI_TITLE_PX, COL_WHITE), st = TLabel(16, COL_FG_2);
 	int win = Result_MapWinner(r);
 	if (won && t > VI_TITLE_AT - 0.1f) MatchFx_Blast(CW / 2, cy, t - (VI_TITLE_AT - 0.1f), CH * VI_BLAST);
 	o = PushAlpha(e);
 	if (hot > 0) {   // the light it's born in, going as it cools
 		UI_BlendAdd();
-		MatchFx_Light(CW / 2, cy, VI_TITLE_PX * 7, VI_TITLE_PX * 2.4f, "glow-white", hex, 0.5f * hot);
+		MatchFx_Light(CW / 2, cy, VI_TITLE_PX * 7, VI_TITLE_PX * 2.4f, "glow-white", c, 0.5f * hot);
 		UI_BlendNormal();
 	}
-	tt.color = HexMix(hex, HEX_WHITE, hot);
+	tt.color = ColorMix(c, COL_WHITE, hot);
 	tt.track = 0.04f;
 	UI_TextBox(Rect(0, cy - VI_TITLE_PX * 0.6f + (won ? 0 : 14 * (1 - e)), CW, VI_TITLE_PX * 1.2f), tt, HA_CENTER, VA_MIDDLE, won ? "VICTORY" : "DEFEAT");
 	PopAlpha(o);
@@ -67,7 +67,7 @@ static void Draw_ViTitle(const qwl_result_t *r, qbool won, float t)
 // on a plate under it.
 static void Draw_ViPlayer(const qwl_result_player_t *p, int i, int n, float cx, float foot, float h, float light, float e, float dt)
 {
-	color_t c = QWL_RGB(MATCH_HEX_US, 255);
+	color_t c = Match_SideColor(false);
 	qwl_rect_t plate = Rect(cx - VI_PLATE_W / 2, foot + VI_PLATE_Y, VI_PLATE_W, VI_PLATE_H);
 	qwl_text_t nt = THead(22, COL_WHITE), yt = TLabel(10, COL_ACCENT);
 	float o, f = foot + VI_HERO_RISE * (1 - e);
@@ -78,7 +78,7 @@ static void Draw_ViPlayer(const qwl_result_player_t *p, int i, int n, float cx, 
 	if (n > 1) UI_ModelSample(1.0f);   // (several: each at the screen's own pixels, so they all fit the frame's atlas)
 	Draw_Hero(cx, f, h, 0, c, &vi_look[i], (unsigned)(i + 1) * 7, NULL, dt, e);
 	o = PushAlpha(e);
-	UI_Card(plate, QWL_RGB(MATCH_HEX_PANEL, 255));
+	UI_Card(plate, COL_ROW);
 	UI_Fill(Rect(plate.x, plate.y, plate.w, 3), c);   // its side's colour along its top
 	if (p->me) {
 		yt.track = 0.3f;

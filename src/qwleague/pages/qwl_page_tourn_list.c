@@ -5,6 +5,9 @@ card, upcoming & live or completed, by region (qwl_page_tourn.h).
 
 #include "qwl_page_tourn.h"
 
+TRANSIENT static qwl_tfixes_t tl_spot_fixes;   // the spotlit tournament's fixtures
+TRANSIENT static qwl_glide_t  tl_region_glide;  // the regions' chips: the picked one's wash
+
 // An event as a poster: its key art lit in its hue, its numeral huge and faint,
 // the lockup at the foot; it lifts and brightens under the pointer.
 static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
@@ -46,12 +49,12 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 // two banners facing off over the score (or VS).
 static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T, float e)
 {
-	static qwl_tfixes_t F;
+	const qwl_tfixes_t *F = &tl_spot_fixes;
 	const qwl_tfix_t *f = NULL;
 	int i;
-	QWL_API_TFixtures(T->slug, &F);
-	for (i = 0; i < F.count && !f; i++) if (!strcmp(F.items[i].status, "live")) f = &F.items[i];
-	for (i = 0; i < F.count && !f; i++) if (!strcmp(F.items[i].status, "pending") && F.items[i].t1.name[0] && F.items[i].t2.name[0]) f = &F.items[i];
+	QWL_API_TFixtures(T->slug, &tl_spot_fixes);
+	for (i = 0; i < F->count && !f; i++) if (!strcmp(F->items[i].status, "live")) f = &F->items[i];
+	for (i = 0; i < F->count && !f; i++) if (!strcmp(F->items[i].status, "pending") && F->items[i].t1.name[0] && F->items[i].t2.name[0]) f = &F->items[i];
 	if (!f) return y;
 	{
 		float h = WP(220), old = PushAlpha(e), cx = x0 + w / 2, cy = y + WP(112), slide = WP(60) * (1 - e);
@@ -72,10 +75,8 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 		Draw_Banner(Rect(cx + WP(154) + slide, cy - WP(54), WP(96), WP(108)), f->t2.name, f->t2.team, f->t2.topcolor, f->t2.bottomcolor, 0.22f);
 		UI_TextAt(cx + WP(272) + slide, cy - UI_CapHeight(nm) / 2, nm, UI_Upper(f->t2.name));
 		if (live) {
-			qwl_text_t sc = TS(F_DISPLAY, WP(52), 0.02f, COL_WHITE);
-			UI_TextBox(Rect(cx - WP(110), cy - WP(34), WP(86), WP(68)), sc, HA_RIGHT, VA_MIDDLE, va("%d", f->t1_maps));
-			UI_TextBox(Rect(cx - WP(24), cy - WP(34), WP(48), WP(68)), TS(F_DISPLAY, WP(30), 0, COL_FG_DIM), HA_CENTER, VA_MIDDLE, ":");
-			UI_TextBox(Rect(cx + WP(24), cy - WP(34), WP(86), WP(68)), sc, HA_LEFT, VA_MIDDLE, va("%d", f->t2_maps));
+			qwl_score_look_t sl = { TS(F_DISPLAY, WP(52), 0.02f, COL_WHITE), TS(F_DISPLAY, WP(30), 0, COL_FG_DIM), ":", WP(24), 0 };
+			Draw_SeriesScore(Rect(cx, cy, 0, 0), f->t1_maps, f->t2_maps, COL_WHITE, COL_WHITE, &sl);
 		}
 		else {
 			float vs = EaseOutQuint(Clamp01((float)(UI_Now() - tour_t0 - 0.6) / 0.5f));
@@ -91,14 +92,14 @@ static float Draw_TourSpotlight(float x0, float y, float w, const qwl_tourn_t *T
 
 float Draw_TourList(float x0, float y, float w, float dt)
 {
-	static qwl_tourns_t L;
+	const qwl_tourns_t *L = &tour_list;
 	const qwl_tourn_t *feat = NULL;
 	int i, n = 0;
-	QWL_API_Tournaments(&L);
-	for (i = 0; i < L.count && !feat; i++) if (!strcmp(L.items[i].status, "active")) feat = &L.items[i];
-	for (i = 0; i < L.count && !feat; i++) if (!strcmp(L.items[i].status, "signup")) feat = &L.items[i];
-	if (L.state != QWL_LADDER_READY && !L.count) {
-		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), L.state, "TOURNAMENTS", L.error);
+	QWL_API_Tournaments(&tour_list);
+	for (i = 0; i < L->count && !feat; i++) if (!strcmp(L->items[i].status, "active")) feat = &L->items[i];
+	for (i = 0; i < L->count && !feat; i++) if (!strcmp(L->items[i].status, "signup")) feat = &L->items[i];
+	if (L->state != QWL_LADDER_READY && !L->count) {
+		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), L->state, "TOURNAMENTS", L->error);
 		return y + FETCH_PANEL_H;
 	}
 	if (feat) {
@@ -107,52 +108,38 @@ float Draw_TourList(float x0, float y, float w, float dt)
 		y = Draw_TourSpotlight(x0, y, w, feat, TourHeadIn(3, 0, 0.8f)) + WP(48);
 	}
 
-	// all events: which on the left, regions on the right
+	// all events: which on the left, regions on the right (chips, laid from the right edge)
 	{
-		static const char *const labs[2] = { "UPCOMING & LIVE", "COMPLETED" };
 		qwl_text_t kk = TLabel(WP(9), COL_ACCENT);
-		float old;
+		const char *labs[TOUR_REGIONS];
+		float old, ch = WP(28), cpx = WP(8.5f);
 		kk.track = 0.5f;
 		UI_TextAt(x0, y - WP(22), kk, "THE CIRCUIT");
 		old = PushAlpha(TourHeadIn(3, 0, 0.6f));
-		UI_TextAt(x0, y + WP(6), THead(WP(17), COL_WHITE), labs[tour_list_tab]);   // which (the sub-bar picks it)
+		UI_TextAt(x0, y + WP(6), THead(WP(17), COL_WHITE), tour_list_labels[tour_list_tab]);   // which (the sub-bar picks it)
 		UI_Fill(Rect(x0, y + WP(37), w, 1), COL_RULE);
-		{
-			qwl_text_t ct = TLabel(WP(8.5f), COL_FG_DIM);
-			float rx = x0 + w;
-			ct.track = 0.15f;
-			for (i = 4; i >= 0; i--) {
-				const char *lab = i ? UI_Upper(tour_regions[i]) : "ALL";
-				float bw = UI_TextWidth(ct, lab) + WP(24);
-				qbool sel = i == tour_region, hot = UI_Hover() == HIT_TO_REGION0 + i;
-				qwl_rect_t b;
-				rx -= bw;
-				b = Rect(rx, y, bw, WP(28));
-				ct.color = sel ? COL_ACCENT_HOT : hot ? COL_WHITE : COL_FG_DIM;
-				UI_NineSlice(b, WP(14), sel ? "rr-accent-dim" : "rr-surface", sel ? 1.0f : 0.7f);
-				UI_NineSlice(b, WP(14), sel ? "rim-accent" : "rim-strong", 0.9f);
-				UI_TextBox(b, ct, HA_CENTER, VA_MIDDLE, lab);
-				UI_Region(HIT_TO_REGION0 + i, b);
-				rx -= WP(6);
-			}
-		}
+		labs[0] = "ALL";
+		for (i = 1; i < TOUR_REGIONS; i++) labs[i] = qwl_continents[i - 1].brief;
+		UI_Chips(x0 + w - UI_ChipsWidth(ch, cpx, labs, TOUR_REGIONS), y, ch, cpx, labs, TOUR_REGIONS, tour_region, HIT_TO_REGION0, 0, &tl_region_glide, dt);
 		PopAlpha(old);
 		y += WP(60);
 	}
 	{
 		float gap = WP(18), cw = (w - 3 * gap) / 4, ch = cw * 760.0f / 600.0f;
-		for (i = 0; i < L.count && n < QWL_TOURN_MAX - 1; i++) {
-			const qwl_tourn_t *T = &L.items[i];
+		for (i = 0; i < L->count && n < QWL_TOURN_MAX - 1; i++) {
+			const qwl_tourn_t *T = &L->items[i];
 			qbool done = !strcmp(T->status, "completed");
 			if (done != (tour_list_tab == 1)) continue;
-			if (tour_region && strcmp(T->region, tour_regions[tour_region])) continue;
+			if (tour_region && strcmp(T->region, qwl_continents[tour_region - 1].id)) continue;
 			Draw_TourCard(Rect(x0 + (n % 4) * (cw + gap), y + (n / 4) * (ch + gap), cw, ch), T, n, TourIn(4 + min(n, 8), 0.07f, 0.7f));
 			n++;
 		}
-		if (!n) {
-			UI_TextBox(Rect(x0, y + WP(40), w, 0), THead(WP(18), COL_FG_2), HA_CENTER, VA_TOP, tour_list_tab ? "NO COMPLETED TOURNAMENTS" : "NOTHING UPCOMING");
-			UI_TextBox(Rect(x0, y + WP(70), w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, tour_region ? "Nothing in this region yet." : "New tournaments open for signup here.");
-			y += WP(120);
+		if (!n) {   // nothing: said, and with a region picked the way out of it (every region)
+			float old = PushAlpha(TourIn(4, 0, 0.7f));
+			Draw_EmptyPanel(Rect(x0, y, w, tour_region ? EMPTY_PANEL_H : EMPTY_NOTE_H), tour_list_tab ? "NO COMPLETED TOURNAMENTS" : "NOTHING UPCOMING",
+			                tour_region ? "Nothing in this region yet." : "New tournaments open for signup here.", HIT_TO_REGION0, tour_region ? "ALL REGIONS" : NULL);
+			PopAlpha(old);
+			y += tour_region ? EMPTY_PANEL_H : EMPTY_NOTE_H;
 		}
 		else y += ((n + 3) / 4) * (ch + gap);
 	}

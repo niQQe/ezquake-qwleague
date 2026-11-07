@@ -11,9 +11,30 @@ API).
 ## What is in the fork
 
 All of the client's own code is under `src/qwleague/`, a folder per layer.
-Everything else in `src/` is upstream ezQuake; it reaches ours through three
-headers only (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`), plus one-line
-renderer registrations marked `QWLeague 3D models` (*3D models* below).
+Everything else in `src/` is upstream ezQuake. It reaches ours through four
+headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`) and a
+handful of calls, each marked `QWLeague` where it sits:
+
+- **Frame and shutdown calls:** `cl_main.c` calls `QWL_Clip_Frame`,
+  `QWL_Ambience_Frame`, `QWL_Voice_Frame`, `QWL_Host_PreviewFrame`,
+  `QWL_API_Frame` and `Menu_QWLeague_Frame`; `host.c` calls
+  `QWL_Voice_Shutdown`, and reads `qwl_startui` (as do `console.c` and
+  `menu.c`).
+- **Our calls in upstream headers:** `r_texture.h` (`R_DecodeImageFile`,
+  `R_DecodeUIPic`, `R_UploadUIPicPixels`, `R_Stream*Begin/End`,
+  `R_TextureSetTrilinear`), `r_local.h` (`GLM_/GLC_QWL_WorldGamma`) and
+  `settings_page.h` (`Settings_Step` & co, for SETTINGS' option pages).
+  `QWL_Draw_CrosshairPreview` is declared in `qwl_host.h` and defined in
+  `r_draw.c`.
+- **Engine defaults changed:** `s_khz` 44 (stock 11, `snd_main.c`),
+  `MAX_MULTI_IMAGE_BATCH` 16384 (4096, `glm_draw.h`), and `qwl/` sounds kept
+  stereo (`snd_mem.c`).
+- **Renderer registrations:** one-line entries marked `QWLeague 3D models`
+  (*3D models* below).
+
+Upstream never shuts our worker pools down: they're still running when
+`Host_Shutdown` calls `curl_global_cleanup`. Draining them first needs a
+call there, not yet made.
 
 ```
 src/qwleague/
@@ -30,9 +51,15 @@ src/qwleague/
 |---|---|
 | **screen/** | |
 | `qwl_screen.c` / `.h` | The screen's core and its interface to the engine (`m_qwleague`: `menu.c`, `cl_screen.c`, `console.c`): page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
-| `qwl_menu.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and `qwl_menu_common.c` offer. |
+| `qwl_menu.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and the files below offer (a section each). |
 | `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer, the spinner and ENTERING ... |
-| `qwl_menu_common.c` | Helpers the pages share: panels, clocks, tiers, flags, colours, players' seeds; a match's sides (`SideLight` / `SideSwatch`, a clan's kit in place of red / blue); the map shot (`Draw_MapShot` + `Draw_ShotBoard`: a map's screenshot with its scoreboard on it, RECENT GAMES' and the MATCH REPORT's). |
+| `qwl_menu_common.c` | What the pages share that has no file of its own: the modes, players' seeds, the hero, panels and their titles, flags, cosmetics, sounds, banners, countdowns, seasons, facets, the account this frame (`Me_Now`), persist. |
+| `qwl_anim.c` | Easing and clocks: `Stagger` / `ViewClock` / `ArriveIn` / `HeaderIn`, alpha, colour mixing. |
+| `qwl_fmt.c` | Text from data: `Fmt*` (dates, ago, thousands, `FmtSeriesLen`), `LocalTm`, `DayKey`, `KdRatio`, `QwPlain`, country names, the continents (`qwl_continents`). |
+| `qwl_tier.c` | Tiers, their aura and badge; rank and rarity colours. |
+| `qwl_mapshot.c` | A match's sides (`SideLightOf` / `SideSwatchOf` / `SideKitOf`: a clan's kit in place of red / blue), the QW palette, a series' score (`Draw_SeriesScore`), the map shot (`Draw_MapShot` + `Draw_ShotBoard`, filled by `ShotBoard_Init`: a map's screenshot with its scoreboard on it, RECENT GAMES', ACTIVE GAMES' and the MATCH REPORT's), pressable names (`qwl_names_t`). |
+| `qwl_fetch.c` | A fetch that isn't in (`Draw_Fetch`, TRY AGAIN), the empty panel. |
+| `qwl_side.c` | The side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'. |
 | `qwl_ground.c` | The ground every page stands on: flat triangles in greys, built in from the sides as a page arrives, a page's own colour in a scattering of them; PLAY's lit stage. |
 | `qwl_splash.c` | The splash the client opens on: the logo out of a bloom, ENTERING GAME while your account loads. |
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
@@ -42,10 +69,12 @@ src/qwleague/
 | **match/** | |
 | `qwl_match.h` | The matchmaking flow, as the rest of the client calls it, with the order its views come in: the ready check, the lobby, the way into the game, VS, and what follows a map. |
 | `qwl_match_internal.h` | Private to the flow's files: side colours and sizes, the roster, a map's result, the views after a map, the join modal, the shared light. |
-| `qwl_match_state.c` | 0. The match's state: the queue and the match it finds, the server's (with a session) or the mock's; joining its server with the token once the draw's been shown (and the token out of your userinfo once it's over), KTX's warmup / countdown / live, the rejoin clock, a map's result (the server's word on the series), the intro; `qwl_mock`, `qwl_intro`. Every frame, whatever page is up; it asks the screen to come up or go, and draws nothing. |
+| `qwl_match_state.c` | 0. The match's state: the queue and the match it finds, the server's (with a session) or the mock's; joining its server with the token once the draw's been shown (a few tries, then why not: `Match_JoinError`), the token out of your userinfo whenever you're on any other server, KTX's warmup / countdown / live, the rejoin clock, the intro. Every frame, whatever page is up; it asks the screen to come up or go, and draws nothing. |
+| `qwl_match_result.c` | A map's result as the state keeps it: from the game, the server's word on the series, or the mock's. |
+| `qwl_match_mock.c` | The mocks and the flow's console commands (`qwl_mock`, `qwl_intro`, `qwl_abort`, a table), the progression's made-up numbers. |
 | `qwl_match_ready.c` | 1. The ready check: the match found, the modal over any page. |
 | `qwl_match_lobby.c` | 2. The lobby: the map vote (the web's weighted draw, worked out exactly) and the draw revealed. |
-| `qwl_match_room.c` | The room, both phases' (the lobby's vote, the game on): the sides' light, the mode at the top left, the sides either side of a band of maps centred between the mode and the queue box, the title on its frame's middle run and a line on the mirrored frame under it (each half in its side's colour), your team's voice a box at the bottom left (`Room_Layout`, `Room_Frames`, `Room_Sides`). And 8. your match while its game's on, on PLAY in place of the queues: SERIES and its score, the series' maps (played: WON / LOST and the frags; on: LIVE and its clock after MAP n, the frags so far; to come), where the game stands under them. From `Match_Series` (the live feed's entry for your match, else its session). The screen first up on a map of it lands on PLAY (`Land_OnMatch`). |
+| `qwl_match_room.c` | The room, both phases' (the lobby's vote, the game on; the lobby uses the room, never the other way): the sides' light, the mode at the top left, the sides either side of a band of maps centred between the mode and the queue box, the title on its frame's middle run and a line on the mirrored frame under it (each half in its side's colour), your team's voice a box at the bottom left (`Room_Layout`, `Room_Frames`, `Room_Sides`). And 8. your match while its game's on, on PLAY in place of the queues: SERIES and its score, the series' maps (played: WON / LOST and the frags; on: LIVE and its clock after MAP n, the frags so far; to come), where the game stands under them. From `Match_Series` (the live feed's entry for your match, else its session). The screen first up on a map of it lands on PLAY (`Land_OnMatch`). |
 | `qwl_match_voice.c` | Your team's voice in the match's views: the bar (an emblem, TEAM VOICE and how it stands; in the room your mic, your ears and LEAVE, out of it JOIN VOICE, failed the reason and TRY AGAIN), a teammate's portrait (a thin ring while they talk, a badge: their voice as bars, muted, deafened, not in), their volume panel (pressed: their volume, MUTE FOR ME). Shown in a team match only. `qwl_mock voice` makes it up without a relay. |
 | `qwl_match_join.c` | 3. ENTERING GAME, and SWITCHING MAP between a series' maps. |
 | `qwl_match_intro.c` | 4. VS: the map, the blast giving birth to VS, the sides, then the game. |
@@ -56,6 +85,8 @@ src/qwleague/
 | `qwl_match_roster.c`, `qwl_match_modes.c`, `qwl_match_fx.c` | Who's in the match (the server's, or the mock's, its faces the match's own); the modes' colours and living art (PLAY's tiles, the ready modal's card); the light the views share (the blast, the side edges, the map's ground). |
 | **pages/** | |
 | `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings, setup): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
+| `qwl_page_play.c` / `.h`, `qwl_page_play_dock.c`, `qwl_page_play_maps.c` | PLAY: the queues and your showcase in `qwl_page_play.c`; the server dock (where you'd play, the servers by continent) and the SEASON MAPS modal in files of their own behind the private `qwl_page_play.h`. |
+| `qwl_page_mocks.c` / `.h` | The example games ACTIVE, RECENT and SCHEDULE show with their mocks on (`Mock_Live`, `Mock_Feed`, `Mock_Upcoming`), out of the pages themselves. |
 | `qwl_page_home_news.c` | HOME's news: the newest changelog entry on a card under the season's copy (NEW while unread); pressed, the patch notes over the page, every entry as the web writes it. Opening them marks them read. |
 | `qwl_page_setup.c` | SET UP MY QUAKE, from SETTINGS: a wizard in four steps (player, controls, how it looks, HUD and crosshair), its steps the top bar's tabs. Each step a preset to pick and a few things to tune, applied as they're picked; back / ESC puts every setting it touches (`wiz_cvars`) back as it found them, SAVE keeps them (`cfg_save`). The presets are data at the top of the file. PLAYER's teammates / enemies cards show the game's own `progs/player.mdl` dressed as the game dresses a player (skin, forced colours, tint: `qwl_model3d.c`). |
 | `qwl_page_settings_voicelab.c` | SETTINGS' VOICE (how you talk, the meter, the sound, the devices, the in-match keys) and DEV's VOICE LAB (join the lab, channels, echo, the room, each peer's volume and the admin's tools). |
@@ -83,14 +114,14 @@ src/qwleague/
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe). |
 | `qwl_config.c` / `.h` | Config backups, the safety net under SET UP MY QUAKE: `config.cfg` copied into `configs/backups/config-<date>.cfg` before the wizard writes it (no backup, no write), the newest 10 kept; SETTINGS' RESTORE A PREVIOUS CONFIG puts one back (the current one backed up first, then `cfg_load`). |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
-| `qwl_clip.c` | Clip / demo replays: download, missing-asset fetch, playback. |
+| `qwl_clip.c` / `.h` | Clip / demo replays: download (cached as `demos/qwl/match-<id>.<ext>`, never by the server's own file name), missing-asset fetch, playback. |
 | `qwl_pool.c` | Worker pools made at start-up: the API's requests, long jobs (a replay's download, sign-in), voice. Nothing makes a thread mid-session. |
 | `qwl_voice.c` / `.h` | In-client voice chat, the main thread's side: its cvars and commands, what the UI asks for (the Voice Lab, a match's room, leave, channel, admin), the API's ticket handed to the worker, auto-join following your match, the speakers' volumes kept across runs, the join / leave cues, the status the UI reads; the audio lock every SDL device open / close takes. The protocol and the relay: the qwleague repo's `docs/voice.md`, `backend/voice-go`. |
 | `qwl_voice_internal.h`, `qwl_voice_worker.c` | What the voice files share; voice's own worker (a pool of one), the only code touching its devices, codec and socket: the relay connection, capture and playback, mixing, the status it reports. |
 | `qwl_voice_mic.c`, `qwl_voice_jitter.c`, `qwl_voice_net.c` | Voice's parts with nothing of the engine's, each built and tested on its own (`tools/voice/`): the mic (RNNoise, the automatic level, the gate, Opus), a speaker's jitter buffer, the wire (UDP, AES-GCM, the replay window). |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*). |
-| **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
+| **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
 | `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the overlay over the game (the voice HUD). |
 | `src/snd_main.c`, `src/snd_voip.c` | Upstream, wired: the game's sound opens and closes its devices under voice's audio lock (`QWL_Voice_AudioLock`). |
@@ -132,8 +163,9 @@ src/qwleague/
   `qwl_pool.h`), never a thread made mid-session. The check enforces all
   three.
 - **Checks.** `tools/qwl_dev.sh check` before a commit: our sources under
-  stricter warnings, no unbounded string calls, no unused exports, no new
-  colour literals, nothing that stalls a frame (*smooth*), no page state
+  stricter warnings, no unbounded string calls, no unused exports (and a
+  warning for one only its own file uses), no new colour literals (a local
+  `#define *_HEX_* 0x...` is one), nothing that stalls a frame (*smooth*), no page state
   that's neither persisted nor `TRANSIENT` (*persist*). After a change to
   what's on screen, `tools/qwl_dev.sh shotcheck` (*Screenshots*).
 - **Live-reload state.** Every variable a page or the screen keeps at file
@@ -146,17 +178,16 @@ src/qwleague/
 
 ## UI framework (`src/qwleague/ui/`, `qwl_ui.h`)
 
-Everything QWLeague-styled is drawn through one small immediate-mode layer.
-A few older call shapes (`Fill`, `Text`, `NineSlice` ...) remain in
-`qwl_menu_common.c` as thin wrappers; new code calls `UI_*` directly.
+Everything QWLeague-styled is drawn through one small immediate-mode layer;
+pages call `UI_*` directly.
 
 - **Canvas.** A virtual screen `CH` units tall (`720 / qwl_ui_scale`), `CW`
   wide for the window's aspect. `UI_BeginFrame()` / `UI_EndFrame()` bracket a
   frame; widgets register hit regions with an int id while drawing and the
   frame resolves `UI_Hover()`.
 - **Tokens.** `qwl_theme.h` is generated from the web app's `@theme` block
-  (`tools/qwl_theme.py`), so `COL_*` are the website's colours. Spacing `SP_*`
-  and type `TS_*` scales live in `qwl_ui.h`.
+  (`tools/qwl_theme.py`), so `COL_*` are the website's colours; the client's
+  own (`COL_*`, `QWL_HEX_*`) are named in `qwl_ui.h`.
 - **Layout.** `qwl_rect_t` plus `RInset`, `RCentered`, `RCutLeft/Right/Top`
   (take a slice, keep the rest), `RCol`, `RCell`. A row is three cuts, not
   arithmetic.
@@ -222,6 +253,10 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `command(name)` | a console command (args in `Cmd_Argv`); true = it was this page's |
 | `mouse(ms)` | raw pointer events (settings' slider drag) |
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
+| `leave()` | left another way (another page; the game, for SETUP): what it holds unsaved lets go |
+| `ground()` / `stage()` | its ground's own colour; how much of it is a lit stage (`qwl_ground.c`) |
+| `overlay(dt)` | over the bars and the queue box (its modal), under the screen's own |
+| `hint()` | its key hints along the footer ("ESC  back" when NULL) |
 | `subnav` | not a function: its own tabs on the sub-bar, declared (`qwl_navtabs_t`: `label(i)`, count, `selected()`, `pick(i)`) |
 | `topnav` | ...or its tabs in the top bar, in place of the nav (same type); needs `back` |
 | `back()` | out of a place stepped into: the top bar's back and ESC |
@@ -353,7 +388,9 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
   beside it. `engine/qwl_hot.c` checks the DLL
   twice a second and, on a new build, saves the screen's state, swaps the
   DLL and restores it (`Menu_QWLeague_Persist` gathers each page's
-  `persist` hook; a changed list of names / sizes starts fresh instead). A build that fails to compile leaves the last good UI up.
+  `persist` hook; a changed list of names / sizes, or more state than the
+  buffer holds, starts fresh instead), then calls the old DLL's
+  `Menu_QWLeague_Unload` (its pictures and textures let go) before swapping. A build that fails to compile leaves the last good UI up.
 - Cvars and console commands belong to the exe (`engine/qwl_host.c`): the engine
   keeps pointers to them and only takes commands during startup. A new cvar
   or command goes there; its page's `command` hook handles it.

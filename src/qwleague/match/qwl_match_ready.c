@@ -22,7 +22,6 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // ENTERING LOBBY with the spinner beside it slides in from the left; then it
 // goes.
 #define RM_GROUND_T   0.40f      // everyone in: the ground's greys coming in under it over this
-#define RM_HEX_CARD   0x101117   // a card on the band (MATCH_HEX_BAND), sunk into it
 #define RM_DIM        0.95f      // the page under it darkened this much (near black: the band stands out)...
 #define RM_DIM_T      0.45f      // ...over this
 #define RM_BTN_AT     0.32f      // the band opening (MODAL_*): the button last in
@@ -54,7 +53,7 @@ TRANSIENT static struct {
 	double entering;     // when everyone was in (0: not yet)
 	qbool open;
 	qwl_qstate_t shown;  // what's in it: the state while it's up, kept as it goes
-	double ready_at[MATCH_PLAYERS];   // when each slot readied up (0: not yet)
+	double ready_at[QWL_MM_PLAYERS];   // when each slot readied up (0: not yet)
 } rmod;
 
 // Up once a match found has had its moment (MATCH_FOUND_HOLD: PLAY lit
@@ -68,7 +67,7 @@ static qbool ReadyModal_Up(qwl_qstate_t s)
 static qwl_rect_t Rm_Card(float cx, float y, float w)
 {
 	qwl_rect_t r = Rect(cx - w / 2, y, w, RM_CARD_H);
-	UI_Card(r, QWL_RGB(RM_HEX_CARD, 255));
+	UI_Card(r, COL_MODAL_CARD);   // sunk into the band
 	return r;
 }
 
@@ -106,7 +105,7 @@ static void Draw_RmPlayers(qwl_rect_t r, color_t c)
 	qbool you_ready = Match_QueueState() != Q_FOUND;
 	qwl_text_t l = TLabel(10, COL_FG_DIM), n = THead(18, COL_WHITE);
 	float sz, gap, mid = r.y + r.h / 2 - 2;
-	total = min(total, MATCH_PLAYERS);
+	total = min(total, QWL_MM_PLAYERS);
 	side = total / 2;
 	others = ready - you_ready;   // the others ready, in order after you
 	sz = side <= 1 ? 66 : side == 2 ? 50 : 38;
@@ -156,7 +155,7 @@ static void Draw_RmMode(qwl_rect_t r, float t)
 	qwl_text_t n = THead(18, COL_WHITE), sub = TLabel(9, COL_FG_2);
 	sub.track = 0.25f;
 	Match_DrawFoundArt(r, Rect(r.x + r.w * 0.25f, r.y, r.w * 0.75f, r.h), t - RM_ART_AT);
-	UI_PicRoundedTintAt(r, Rect(r.x, r.y + r.h - 62, r.w, 62), "solid-white", QWL_RGB(RM_HEX_CARD, 255), QWL_RADIUS_SOFT, 0.88f);   // a flat scrim under the words
+	UI_PicRoundedTintAt(r, Rect(r.x, r.y + r.h - 62, r.w, 62), "solid-white", COL_MODAL_CARD, QWL_RADIUS_SOFT, 0.88f);   // a flat scrim under the words
 	UI_TextAt(r.x + 18, r.y + r.h - 42, n, Match_QueueName(0));
 	UI_TextAt(r.x + 18, r.y + r.h - 20, sub, Match_FoundSub());
 	UI_TextAt(r.x + 18, r.y + 18, THead(30, COL_WHITE), Match_FoundGlyph());
@@ -187,13 +186,14 @@ static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 	PopAlpha(old);
 }
 
-// Keys while it's up: ENTER readies you; the rest are its (the page under it
+// Keys while it's up: ENTER readies you (in the lobby, its server not
+// joined and given up on: tries again); the rest are its (the page under it
 // takes none). Clicks go on to its regions.
 qbool Ready_Key(int key)
 {
 	qwl_qstate_t s = Match_QueueState();
 	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;
-	if ((key == K_ENTER || key == KP_ENTER) && s == Q_FOUND) Match_QueueAct();
+	if ((key == K_ENTER || key == KP_ENTER) && (s == Q_FOUND || (s == Q_LOBBY && Match_JoinError()[0]))) Match_QueueAct();
 	if (key == K_BACKSPACE && s == Q_FOUND) Match_QueueDecline();
 	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course)
 	return true;
@@ -215,15 +215,13 @@ static void Draw_RmHandover(float cy)
 	}
 }
 
-void Ready_Draw(void)
+// Where it stands, as the state moves: opened on a match found, no one ready
+// yet (the web's ready-check sound); up again mid-way (a restart, a reload),
+// as it stood; everyone in, from when; gone with the lobby (into the game,
+// or the mock's let go); easing in and out.
+static void ReadyModal_Track(qwl_qstate_t s, double now)
 {
-	qwl_qstate_t s = Match_QueueState(), shown;
-	double now = UI_Now();
-	float t, ec, dim, grow, in, btn, out, slim, h, strip_h, old, cy = CH / 2;   // the band's middle: the screen's (the strip hangs under it)
-	qwl_rect_t band, strip;
-	color_t c = Match_QueueColor(0);
-
-	if (ReadyModal_Up(s) && !rmod.open) {   // opening: on a match found, no one ready yet, the web's ready-check sound; up again mid-way (a restart, a reload), as it stood
+	if (ReadyModal_Up(s) && !rmod.open) {
 		qbool fresh = s == Q_FOUND;
 		rmod.opened = fresh ? now : now - RM_UP_AGAIN;
 		rmod.entering = !fresh && (s == Q_CONNECTING || s == Q_LOBBY) ? now - RM_UP_AGAIN : 0;
@@ -232,11 +230,42 @@ void Ready_Draw(void)
 		if (fresh) UI_Sound(QWL_SND_READY);
 	}
 	if ((s == Q_CONNECTING || s == Q_LOBBY) && !rmod.entering) rmod.entering = now;
-	if (!ReadyModal_Up(s) && rmod.entering) rmod.k = 0;   // the lobby left (into the game, or the mock's let go): it went with it
+	if (!ReadyModal_Up(s) && rmod.entering) rmod.k = 0;   // the lobby left: it went with it
 	rmod.open = ReadyModal_Up(s);
 	if (rmod.open) rmod.shown = s;
 	rmod.k = UI_Ease(rmod.k, rmod.open ? 1.0f : 0.0f, (float)bound(0, now - rmod.last, 0.1), rmod.open ? 30.0f : 9.0f);
 	rmod.last = now;
+}
+
+// What's on the band, `in` of the way in (t seconds open): the queue in its
+// mode's colour c over MATCH FOUND, the three cards under them — as a block
+// on the band's middle cy, shown only inside it as it grows (or slims).
+static void Draw_RmBand(qwl_rect_t band, float cy, float t, float in, qwl_qstate_t shown, color_t c)
+{
+	qwl_text_t k = TLabel(12, c), title = THead(48, COL_WHITE);
+	float o = PushAlpha(in), dx = -QWL_ENTER_SLIDE * (1 - ArriveIn(t, MODAL_IN_AT, MODAL_IN_T)), x0 = CW / 2 + dx;
+	float top = cy - (RM_TITLE_Y + UI_CapHeight(title) + RM_CARDS_GAP + RM_CARD_H) / 2, y;
+	k.track = 0.35f; title.track = 0.02f;
+	UI_ClipBegin(band);
+	UI_TextBox(Rect(dx, top, CW, 0), k, HA_CENTER, VA_TOP, Match_QueueName(0));
+	UI_TextBox(Rect(dx, top + RM_TITLE_Y, CW, 0), title, HA_CENTER, VA_TOP, "MATCH FOUND");
+	y = top + RM_TITLE_Y + UI_CapHeight(title) + RM_CARDS_GAP;
+	Draw_RmMode(Rm_Card(x0 - RM_CLOCK_W / 2 - 14 - RM_CARD_W / 2, y, RM_CARD_W), t);
+	Draw_RmClock(Rm_Card(x0, y, RM_CLOCK_W), shown, c);
+	Draw_RmPlayers(Rm_Card(x0 + RM_CLOCK_W / 2 + 14 + RM_CARD_W / 2, y, RM_CARD_W), c);
+	UI_ClipEnd();
+	PopAlpha(o);
+}
+
+void Ready_Draw(void)
+{
+	qwl_qstate_t s = Match_QueueState(), shown;
+	double now = UI_Now();
+	float t, ec, dim, grow, in, btn, out, slim, h, strip_h, old, cy = CH / 2;   // the band's middle: the screen's (the strip hangs under it)
+	qwl_rect_t band, strip;
+	color_t c = Match_QueueColor(0);
+
+	ReadyModal_Track(s, now);
 	if (rmod.k < 0.01f) return;
 	t = (float)(now - rmod.opened);
 	ec = rmod.entering ? (float)(now - rmod.entering) : -1;   // since everyone was in
@@ -272,26 +301,8 @@ void Ready_Draw(void)
 		UI_Fill(Rect(CW / 2 - w / 2, band.y + band.h - 4, w, 4), c);
 		PopAlpha(o);
 	}
-
-	if (in > 0) {
-		qwl_text_t k = TLabel(12, c), title = THead(48, COL_WHITE);
-		float o = PushAlpha(in), dx = -QWL_ENTER_SLIDE * (1 - ArriveIn(t, MODAL_IN_AT, MODAL_IN_T)), x0 = CW / 2 + dx;
-		float top = cy - (RM_TITLE_Y + UI_CapHeight(title) + RM_CARDS_GAP + RM_CARD_H) / 2;   // what's in it, as a block, on the band's middle
-		k.track = 0.35f; title.track = 0.02f;
-		UI_ClipBegin(band);   // as it grows (or slims), what's in it shows only inside it
-		UI_TextBox(Rect(dx, top, CW, 0), k, HA_CENTER, VA_TOP, Match_QueueName(0));
-		UI_TextBox(Rect(dx, top + RM_TITLE_Y, CW, 0), title, HA_CENTER, VA_TOP, "MATCH FOUND");
-		{
-			float y = top + RM_TITLE_Y + UI_CapHeight(title) + RM_CARDS_GAP;
-			Draw_RmMode(Rm_Card(x0 - RM_CLOCK_W / 2 - 14 - RM_CARD_W / 2, y, RM_CARD_W), t);
-			Draw_RmClock(Rm_Card(x0, y, RM_CLOCK_W), shown, c);
-			Draw_RmPlayers(Rm_Card(x0 + RM_CLOCK_W / 2 + 14 + RM_CARD_W / 2, y, RM_CARD_W), c);
-		}
-		UI_ClipEnd();
-		PopAlpha(o);
-	}
+	if (in > 0) Draw_RmBand(band, cy, t, in, shown, c);
 	if (strip.h > 0) Draw_RmButton(strip, shown, btn);
-
 	if (ec >= 0) {   // everyone in: ENTERING LOBBY, the spinner beside it, sliding in from the left
 		float e = EaseOutCubic(Clamp01((ec - RM_MSG_AT) / RM_MSG_T));
 		if (e > 0) {

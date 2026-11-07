@@ -30,6 +30,7 @@ static void ParseSide(json_t *e, qwl_tside_t *o)
 {
 	json_t *clan = json_object_get(e, "clan"), *pl = json_object_get(e, "player");
 	memset(o, 0, sizeof(*o));
+	QWLA_ParseKit(clan, &o->topcolor, &o->bottomcolor);   // (a player, or no side yet: none)
 	if (!e || json_is_null(e)) return;
 	o->id = QWLA_JInt(e, "id");
 	o->seed = QWLA_JInt(e, "seed");
@@ -38,8 +39,6 @@ static void ParseSide(json_t *e, qwl_tside_t *o)
 		QWLA_CopyStr(clan, "name", o->name, sizeof(o->name));
 		QWLA_CopyStr(clan, "team", o->team, sizeof(o->team));
 		QWLA_CopyStr(clan, "slug", o->slug, sizeof(o->slug));
-		o->topcolor = QWLA_JInt(clan, "topcolor");
-		o->bottomcolor = QWLA_JInt(clan, "bottomcolor");
 	}
 	if (pl && !json_is_null(pl)) {
 		QWLA_CopyStr(pl, "username", o->username, sizeof(o->username));
@@ -54,8 +53,6 @@ static void ParseFix(json_t *e, qwl_tfix_t *o)
 	o->id = QWLA_JInt(e, "id");
 	o->division_id = QWLA_JInt(e, "division_id");
 	o->round = QWLA_JInt(e, "round");
-	o->bracket_slot = QWLA_JInt(e, "bracket_slot");
-	o->tree_id = QWLA_JInt(e, "tree_id");
 	o->winner = QWLA_JInt(e, "winner_team_id");
 	o->t1_maps = QWLA_JInt(e, "t1_map_wins");
 	o->t2_maps = QWLA_JInt(e, "t2_map_wins");
@@ -172,11 +169,9 @@ static void Parse_TTeams(json_t *r, void *out)
 
 static qwla_cache_t kc_tourns = QWLA_CACHE(qwl_tourns_t, Parse_Tourns);
 static qwla_cache_t kc_tdetail = QWLA_CACHE(qwl_tdetail_t, Parse_TDetail);
-static qwla_cache_t kc_tstand[QWL_TDIV_MAX] = { QWLA_CACHE(qwl_tstand_t, Parse_TStand), QWLA_CACHE(qwl_tstand_t, Parse_TStand),
-                                            QWLA_CACHE(qwl_tstand_t, Parse_TStand), QWLA_CACHE(qwl_tstand_t, Parse_TStand) };
+static qwla_cache_t kc_tstand = QWLA_CACHE(qwl_tstand_t, Parse_TStand);       // keyed by tournament and division
 static qwla_cache_t kc_tfixes = QWLA_CACHE(qwl_tfixes_t, Parse_TFixes);
-static qwla_cache_t kc_tbracket[QWL_TDIV_MAX] = { QWLA_CACHE(qwl_tbracket_t, Parse_TBracket), QWLA_CACHE(qwl_tbracket_t, Parse_TBracket),
-                                              QWLA_CACHE(qwl_tbracket_t, Parse_TBracket), QWLA_CACHE(qwl_tbracket_t, Parse_TBracket) };
+static qwla_cache_t kc_tbracket = QWLA_CACHE(qwl_tbracket_t, Parse_TBracket);   // ...as the standings are
 static qwla_cache_t kc_tteams = QWLA_CACHE(qwl_tteams_t, Parse_TTeams);
 
 void QWL_API_Tournaments(qwl_tourns_t *out)
@@ -195,15 +190,10 @@ void QWL_API_Tournament(const char *slug, qwl_tdetail_t *out)
 
 void QWL_API_TStandings(const char *slug, int division_id, qwl_tstand_t *out)
 {
-	char key[96], path[200], en[128];
-	static int slot_div[QWL_TDIV_MAX];
-	int s, free_s = 0;
+	char key[96], path[256], en[3 * 64];
 	snprintf(key, sizeof(key), "%s|%d", slug, division_id);
-	// a slot per division, so a page of divisions needs no refetching
-	for (s = 0; s < QWL_TDIV_MAX && slot_div[s] != division_id; s++) if (!slot_div[s]) free_s = s;
-	if (s == QWL_TDIV_MAX) { s = free_s; slot_div[s] = division_id; }
 	snprintf(path, sizeof(path), "/api/tournaments/%s/divisions/%d/standings", QWLA_UrlName(en, sizeof(en), slug), division_id);
-	QWLA_CacheGet(&kc_tstand[s], key, path, out);
+	QWLA_CacheGet(&kc_tstand, key, path, out);
 }
 
 void QWL_API_TFixtures(const char *slug, qwl_tfixes_t *out)
@@ -215,14 +205,10 @@ void QWL_API_TFixtures(const char *slug, qwl_tfixes_t *out)
 
 void QWL_API_TBracket(const char *slug, int division_id, qwl_tbracket_t *out)
 {
-	char key[96], path[200], en[128];
-	static int slot_div[QWL_TDIV_MAX];
-	int s, free_s = 0;
+	char key[96], path[256], en[3 * 64];
 	snprintf(key, sizeof(key), "%s|%d", slug, division_id);
-	for (s = 0; s < QWL_TDIV_MAX && slot_div[s] != division_id; s++) if (!slot_div[s]) free_s = s;
-	if (s == QWL_TDIV_MAX) { s = free_s; slot_div[s] = division_id; }
 	snprintf(path, sizeof(path), "/api/tournaments/%s/divisions/%d/bracket", QWLA_UrlName(en, sizeof(en), slug), division_id);
-	QWLA_CacheGet(&kc_tbracket[s], key, path, out);
+	QWLA_CacheGet(&kc_tbracket, key, path, out);
 }
 
 void QWL_API_TTeams(const char *slug, qwl_tteams_t *out)

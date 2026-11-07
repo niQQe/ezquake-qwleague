@@ -252,6 +252,15 @@ void UI_SliderTrack(qwl_rect_t track, float u, qbool hot, qbool dim)
 	UI_Circle(track.x + track.w * u, track.y + track.h / 2, hot ? 8 : 7, COL_WHITE);
 }
 
+float UI_ChipsWidth(float h, float px, const char *const *labels, int n)
+{
+	qwl_text_t t = ChipText(px);
+	float pad = h * CHIP_PAD, gap = h * CHIP_GAP, w = 0;
+	int i;
+	for (i = 0; i < n; i++) w += UI_TextWidth(t, labels[i]) + pad + (i ? gap : 0);
+	return w;
+}
+
 float UI_Chips(float x0, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt)
 {
@@ -380,7 +389,7 @@ void UI_DrawTooltip(void)
 // last region takes the pointer. The page keeps whether it's open, toggles it
 // on the box, takes an option and closes it, and closes it on the backdrop
 // or ESC.
-const qwl_drop_look_t ui_drop_dark = { HEX_DROP, HEX_DROP_HOT, HEX_WHITE };
+static const qwl_drop_look_t ui_drop_dark = { HEX_DROP, HEX_DROP_HOT, HEX_WHITE };
 const qwl_drop_look_t ui_drop_light = { HEX_DROP_PILL, HEX_WHITE, HEX_DROP_INK };
 
 void UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open)
@@ -484,16 +493,28 @@ void UI_Drop(qwl_rect_t r, float spread, float a)
 // A light travelling the track, for work that can't say how far along it is.
 void UI_ProgressSweep(qwl_rect_t bar, float radius)
 {
-	float u = (float)fmod(curtime * 0.8, 1.0);
+	float u = (float)fmod(UI_AnimTime() * 0.8, 1.0);
 	UI_ClipBegin(bar);
 	UI_NineSlice(Rect(bar.x - bar.w * 0.3f + u * bar.w * 1.3f, bar.y, bar.w * 0.3f, bar.h), radius, "rr-accent", 1.0f);
 	UI_ClipEnd();
 }
 
+// The accent's pulse: 0..1 and back, on the UI's loop clock (still for the
+// screenshot pass).
+float UI_PulseK(void)
+{
+	return 0.5f + 0.5f * (float)sin(UI_AnimTime() * 4);
+}
+
+color_t UI_Pulse(unsigned hex, int lo)
+{
+	return QWL_RGB(hex, (int)(lo + (255 - lo) * UI_PulseK()));
+}
+
 // The green of something happening now, breathing.
 color_t UI_LivePulse(void)
 {
-	return QWL_RGB(QWL_HEX_WIN, (int)(150 + 105 * sin(curtime * 4)));
+	return QWL_RGB(QWL_HEX_WIN, (int)(150 + 105 * sin(UI_AnimTime() * 4)));
 }
 
 // ---------------------------------------------------------------------------
@@ -515,11 +536,21 @@ void UI_ScrollReset(qwl_scroll_t *s)
 	s->pos = s->to = 0;
 }
 
+void UI_ScrollThumb(qwl_rect_t track, const qwl_scroll_t *s)
+{
+	float th, ty;
+	if (s->max <= 0) return;
+	th = track.h * track.h / (track.h + s->max);
+	ty = track.y + (track.h - th) * s->pos / s->max;
+	UI_NineSlice(Rect(track.x, ty, track.w, th), track.w / 2, "rr-white", 0.18f);
+}
+
 // ---------------------------------------------------------------------------
 // turntable: a thing on show (a relic, the warrior) turned by dragging it
 
 #define TURN_DOUBLE 0.35    // two presses on it this close: a double-click
 #define TURN_RATE   0.45f   // degrees it turns a unit the pointer's dragged
+#define TURN_IDLE   4.0     // seconds after a drag before it's left alone (UI_TurnIdle)
 
 void UI_TurnReset(qwl_turn_t *t)
 {
@@ -545,7 +576,7 @@ void UI_TurnMouse(qwl_turn_t *t, const mouse_state_t *ms)
 
 qbool UI_TurnIdle(const qwl_turn_t *t)
 {
-	return !t->drag && curtime - t->touched > UI_TURN_IDLE;
+	return !t->drag && curtime - t->touched > TURN_IDLE;
 }
 
 // ---------------------------------------------------------------------------

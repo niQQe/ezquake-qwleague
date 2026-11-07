@@ -56,10 +56,8 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_RIM_LIFT      QWL_RGB(0x464654, 255)  // a rim lifted a step off the strong border (glass controls)
 #define COL_GILT          QWL_RGB(0xf2c87a, 255)  // gilt: a clan banner's bar and trim
 #define COL_SCRIM         QWL_RGB(QWL_HEX_SCRIM, 255)  // laid over art (a map shot) to set text on it
-#define COL_SCRIM_WARM    QWL_RGB(0x080604, 255)  // ...over warm art (the tournament stage)
 #define COL_TWITCH        QWL_RGB(0x9146ff, 255)  // Twitch's purple: a game being cast
 #define COL_TWITCH_HOT    QWL_RGB(0xbf94ff, 255)  // ...lighter, for text on the dark
-#define COL_HAIRLINE      QWL_RGB(QWL_HEX_BORDER, 200)
 
 // White rules over the dark surfaces, by weight: row separators, panel / table
 // rules, the dividers between figures.
@@ -76,7 +74,17 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define QWL_HEX_SCRIM     0x06060a   // laid over art to set text on it
 #define QWL_HEX_KIT_NONE  0x8a8a8a   // QW colour 16 (no colour) as a side's light
 #define QWL_HEX_GOLD_WEB  0xf2c14e   // the web's gold: MVPs, top ratings
-#define QWL_HEX_EMBER     0xff6e3c   // embers drifting up the tournament stage
+#define QWL_HEX_EMBER     0xff8a3c   // embers rising (Draw_Embers: HOME, the tournament stage): their glow...
+#define QWL_HEX_EMBER_HOT 0xffd8a0   // ...their spark
+// The ground every page stands on (qwl_ground.c): its cells' deepest, near
+// black (the ground recedes; the boxes, edged, carry the contrast), their
+// lightest, the grey of the light at the edges, what's under the cells (their
+// seams, as they materialize), and the haze PLAY's lit stage fades into
+#define QWL_HEX_GROUND_DEEP 0x060607
+#define QWL_HEX_GROUND_MID  0x0f0f11
+#define QWL_HEX_GROUND_GLOW 0x18181b
+#define QWL_HEX_GROUND_SEAM 0x020202
+#define QWL_HEX_GROUND_HAZE 0x0d0e10
 #define COL_WIN_SOFT      QWL_RGB(0x86efac, 255)  // winning, less so: a winrate, a rating over 1.3
 #define COL_WIN_BRIGHT    QWL_RGB(0x4ade80, 255)  // ...more so: a rating over 1.7
 #define COL_GOLD_WEB      QWL_RGB(QWL_HEX_GOLD_WEB, 255)
@@ -89,7 +97,6 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_LOCKED        QWL_RGB(0x4a4f57, 255)  // a tier not reached yet
 #define COL_LOCKED_LIT    QWL_RGB(0x5a616b, 255)  // ...its family's mark
 #define COL_LOCKED_DEEP   QWL_RGB(0x2a2e35, 255)  // ...its gem, unlit
-#define COL_ON_WIN        QWL_RGB(0x08130c, 255)  // a mark on the win green
 #define COL_KEY           QWL_RGB(0x22222a, 255)  // a replay control's key cap
 #define COL_KEY_HOT       QWL_RGB(0x34343e, 255)  // ...under the pointer
 #define COL_ACCENT_SHADE  QWL_RGB(0x2c1210, 255)  // a row picked, the accent deep in the dark
@@ -111,17 +118,69 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define QWL_HEX_DANGER_HOT 0x7c1f30                // ...lighter under the pointer
 #define COL_WELL          QWL_RGB(0x141519, 255)   // a well in a box, darker than it: a player's slip, a bar's groove
 #define COL_GROOVE        QWL_RGB(0x2a2b31, 255)   // a bar's groove on a well
+#define COL_PILL          QWL_RGB(0x101117, 255)   // a count's dark pill on a tile or a card (PLAY: who's searching)
 #define COL_QWLR_GOLD     QWL_RGB(0xf0a92c, 255)   // a 2.00+ rating's pill: its warm wash...
 #define COL_QWLR_GOLD_HI  QWL_RGB(0xffd65c, 255)   // ...and the bright gold over it
 // A match's two sides where no clan kit says otherwise (the web's matchmaking
 // red / blue; 0: no side): their light — text, dots, bars — and their swatch,
-// a scoreboard's frag box (qwl_menu_common.c's SideLight / SideSwatch).
+// a scoreboard's frag box (qwl_mapshot.c's SideLightOf / SideSwatchOf).
 #define QWL_HEX_SIDE_NONE   0x8a8a8a
 #define QWL_HEX_SIDE1       0xff5a5a
 #define QWL_HEX_SIDE2       0x6f6fff
 #define QWL_HEX_SWATCH_NONE 0x45454f
 #define QWL_HEX_SWATCH1     0x600000
 #define QWL_HEX_SWATCH2     0x363692
+// The matchmaking flow (match/). Its modals' band (Overwatch's), lighter than
+// what's on it, the strip under it a step darker, a card on the band sunk
+// into it; a phase you play's band (the vote): a deep cyan.
+#define COL_MODAL_BAND      QWL_RGB(0x20222c, 255)
+#define COL_MODAL_STRIP     QWL_RGB(0x16171e, 255)
+#define COL_MODAL_CARD      QWL_RGB(0x101117, 255)
+#define QWL_HEX_PHASE       0x1584c4
+// ...a map card's frame (the lobby's, the room's): its band as it is, under
+// the pointer, banned by you; a pick / ban button white, grey with none left
+#define COL_BEZEL           QWL_RGB(0x3a3f52, 255)
+#define COL_BEZEL_HOT       QWL_RGB(0x5c6380, 255)
+#define COL_BEZEL_BANNED    QWL_RGB(0x7a2a32, 255)
+#define COL_VOTE_BTN        QWL_RGB(0xdcdde3, 255)
+#define COL_VOTE_BTN_OFF    QWL_RGB(0x6c6f7b, 255)
+// ...the modes' colours (PLAY's tiles; 1on1's: the accent), a mode's art
+// still and grey (its plate's slate)
+#define QWL_HEX_MODE_AIM    0x2fb8e0
+#define QWL_HEX_MODE_2ON2   0x3fbf6a
+#define QWL_HEX_MODE_4ON4   0x8a6cf5
+#define QWL_HEX_MODE_4ON4X  0xe8a530
+#define COL_MODE_IDLE       QWL_RGB(0x50586e, 255)
+// ...its light: the blast (VS's, a score's) — its jet, its flash, its flare,
+// the ring going out, a spark cooling; a map drawn landing (the reveal) —
+// its broad beams' warmth, its thin ones white-hot, an ember cooling
+#define COL_BLAST_JET       QWL_RGB(0xffcf80, 255)
+#define COL_BLAST_FLASH     QWL_RGB(0xfff1d0, 255)
+#define COL_BLAST_FLARE     QWL_RGB(0xffd9a0, 255)
+#define COL_BLAST_RING      QWL_RGB(0xffe0b0, 255)
+#define COL_BLAST_SPARK     QWL_RGB(0xffc070, 255)
+#define COL_DRAWN_WARM      QWL_RGB(0xffb050, 255)
+#define COL_DRAWN_HOT       QWL_RGB(0xffe6b0, 255)
+#define COL_DRAWN_EMBER     QWL_RGB(0xffa040, 255)
+// ...a map's scoreboard: its header bar light, the columns' names dark; the
+// pickups as Quake colours them (red armour and pent, yellow armour and ring
+// the same)
+#define COL_SB_HEAD         QWL_RGB(0xdfe3ea, 255)
+#define QWL_HEX_SB_INK      0x2a2d36
+#define QWL_HEX_ITEM_RED    0xff5a4a
+#define QWL_HEX_ITEM_YELLOW 0xffd24a
+#define QWL_HEX_ITEM_GREEN  0x5ed36b
+#define QWL_HEX_ITEM_MEGA   0x7cc8ff
+#define QWL_HEX_ITEM_QUAD   0x4aa8ff
+// ...the pickups' light on PROFILE > STATISTICS' item tiles (red armour and
+// pent the same; the mega's white)
+#define QWL_HEX_ITEM_GLOW_RED    0xff2e43
+#define QWL_HEX_ITEM_GLOW_YELLOW 0xf5c542
+#define QWL_HEX_ITEM_GLOW_GREEN  0x34d977
+#define QWL_HEX_ITEM_GLOW_QUAD   0x4aa3ff
+#define QWL_HEX_ITEM_GLOW_RING   0xe6b44d
+// ...the progression's empty feat slot, its bar's groove
+#define COL_FEAT_SLOT       QWL_RGB(0x1d1f28, 255)
 // art tints
 #define COL_SUBDUED       QWL_RGB(0x8c8c8c, 255)  // multiplied over art: its colour toned down, still opaque
 #define COL_UNRANKED      QWL_RGB(0x8c8c8c, 255)  // unranked in a mode: its tiles' plain grey
@@ -133,29 +192,48 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define HEX_DROP_HOT      0x31323f
 #define HEX_DROP_PILL     0xe9e9ef
 #define HEX_DROP_INK      0x14151b
-#define COL_DROP          QWL_RGB(HEX_DROP, 255)
-#define COL_DROP_HOT      QWL_RGB(HEX_DROP_HOT, 255)
 #define COL_DROP_MENU     QWL_RGB(0x18191f, 255)
 #define COL_DROP_PILL     QWL_RGB(HEX_DROP_PILL, 255)
 #define COL_DROP_INK      QWL_RGB(HEX_DROP_INK, 255)
 #define COL_NAVBAR        QWL_RGB(QWL_HEX_NAVBAR, 255)
 #define COL_HOLE          QWL_RGB(QWL_HEX_HOLE, 255)
-
-// Spacing scale (canvas units) — the web's 4px rhythm.
-#define SP_1  4
-#define SP_2  8
-#define SP_3  12
-#define SP_4  16
-#define SP_6  24
-#define SP_8  32
-
-// Type scale: px = em size in canvas units.
-#define TS_MICRO   8   // tracked kickers inside panels
-#define TS_LABEL   9   // stat labels, pills
-#define TS_SMALL  10
-#define TS_BODY   12
-#define TS_TITLE  20
-#define TS_HERO   30
+// The animated hex frames' light (qwl_frames.c): OVERLOAD's red and the pale
+// pink its shards are born in, MOLTEN's gold and its pale gold.
+#define QWL_HEX_OVERLOAD      0xd01a28
+#define QWL_HEX_OVERLOAD_PALE 0xff9aa2
+#define QWL_HEX_MOLTEN        0xffa236
+// HOME: a tile's ground under its art, the art dimmed to this till the
+// pointer's on it.
+#define QWL_HEX_TILE          0x15171d
+#define QWL_HEX_TILE_DIM      0x9a9aa2
+// A clan's page: its band; the online share's unlit segments; a member's row
+// offline, under the pointer; their name's plate, offline; an offline bar.
+#define QWL_HEX_CLAN_BAND     0x14151c
+#define QWL_HEX_CLAN_SEG      0x3a3d48
+#define QWL_HEX_CLAN_ROW_OFF  0x101116
+#define QWL_HEX_CLAN_ROW_HOT  0x262a34
+#define QWL_HEX_CLAN_PLATE    0x1e2129
+#define QWL_HEX_CLAN_PLATE_OFF 0x16181e
+#define QWL_HEX_CLAN_BAR_OFF  0x2a2d36
+// The MATCH REPORT's table: a column's own colour (its head, a figure that led)
+#define QWL_HEX_MR_YA         0xf5c542
+#define QWL_HEX_MR_RA         0xff4d4d
+#define QWL_HEX_MR_MH         0x6aa8ff
+#define QWL_HEX_MR_RLT        0x37d6e6
+#define QWL_HEX_MR_RLK        0xe879f9
+#define QWL_HEX_MR_RLD        0xa78bfa
+#define QWL_HEX_MR_QUAD       0x4aa3ff
+#define QWL_HEX_MR_PENT       0xff2e43
+#define QWL_HEX_MR_RING       0xe6b44d
+// A tournament's own light, picked from its slug (TourHue): ember, frost,
+// venom, royal, gold, crimson
+#define QWL_HEX_TOUR_EMBER    0xff4a26
+#define QWL_HEX_TOUR_FROST    0x3ba9ff
+#define QWL_HEX_TOUR_VENOM    0x37d67a
+#define QWL_HEX_TOUR_ROYAL    0xa855f7
+#define QWL_HEX_TOUR_GOLD     0xf5b21a
+#define QWL_HEX_TOUR_CRIMSON  0xe0245e
+#define QWL_HEX_MOLTEN_PALE   0xffe0a8
 
 // ---------------------------------------------------------------------------
 // canvas state
@@ -229,8 +307,8 @@ qwl_rect_t UI_SnapRect(qwl_rect_t r);
 void  UI_HitBounds(qwl_rect_t r);
 void  UI_HitBoundsEnd(void);
 // Hard clip to r (canvas units, translated) until UI_ClipEnd: what's drawn in
-// between is cut at r's edges. Flushes the 2D batch on both ends, so keep the
-// number of clipped stretches per frame small.
+// between is cut at r's edges — in software, each picture, fill and glyph
+// trimmed as it's queued (nothing is flushed). Clips nest.
 void UI_ClipBegin(qwl_rect_t r);
 void UI_ClipEnd(void);
 // Light: what's drawn between UI_BlendAdd and UI_BlendNormal adds its colour
@@ -266,7 +344,8 @@ void  UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha);
 // every side (see tools/qwl_assets.py `plate`): drawn so the plate fills r.
 void  UI_Plate(qwl_rect_t r, const char *name, float alpha);
 void  UI_PlateTint(qwl_rect_t r, const char *name, color_t tint, float alpha);   // ...its colour times tint
-void  UI_ReloadPics(void);
+void  UI_ReloadPics(void);   // qwl_reload: every picture read again (a re-bake)
+void  UI_FreePics(void);     // the UI going (a live reload unloads it): every picture's texture and name given back
 // A web avatar id ("avatar-14", "default-2", NULL = default) from the round
 // avatar atlas (gfx/qwl/avatar-atlas.png, src/qwleague/generated/qwl_avatars.h).
 void  UI_Avatar(qwl_rect_t r, const char *avatar_id, float alpha);
@@ -359,7 +438,7 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 // a frame or a portrait (a cover behind it would compete). r: 308:416.
 void UI_CardThumb(qwl_rect_t r, const char *cover, const char *frame, const char *avatar);
 
-// ---- shared components (qwl_ui.c, end)
+// ---- shared components (qwl_ui_components.c; the hover weights and scaling, qwl_ui.c)
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.
 void    UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, float alpha);
 void    UI_PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, float radius, float alpha);   // ...the picture at art, cut to r
@@ -406,6 +485,7 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
+float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // ...the row's width, ahead (a row laid from its right)
 // An OFF | ON switch in sw, the live side lit (no region: the row it sits in has one).
 void  UI_OnOff(qwl_rect_t sw, qbool on);
 // A square button with an icon on it, in fill (lighter under the pointer), the icon in ink.
@@ -427,7 +507,7 @@ void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, in
 // ...its box in a look of its own (the menu it opens is the same): the dark
 // one is UI_Dropdown's; the light one stands off a bright ground (LADDER's).
 typedef struct { unsigned box, box_hot, ink; } qwl_drop_look_t;   // hex (QWL_RGB isn't constant)
-extern const qwl_drop_look_t ui_drop_dark, ui_drop_light;
+extern const qwl_drop_look_t ui_drop_light;
 void    UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open, const qwl_drop_look_t *look);
 // A one-line text field (sign-in, the ladder's search) on the edit box `e`:
 // the text, or `placeholder` dim while it's empty; while it has the keys
@@ -444,18 +524,23 @@ void    UI_BarPart(qwl_rect_t bar, float radius, float f0, float f1, color_t c, 
 void    UI_Drop(qwl_rect_t r, float spread, float a);         // a soft shadow under a box
 void    UI_ProgressSweep(qwl_rect_t bar, float radius);   // indeterminate progress
 color_t UI_LivePulse(void);                              // a live dot's colour, breathing
+float   UI_PulseK(void);                                 // the accent's pulse (something on now calling for a look): 0..1, twice a second or so...
+color_t UI_Pulse(unsigned hex, int lo);                  // ...hex on it, its alpha from lo up to opaque
 
 // A scrolled view: input moves `to` (kept in [0, max]), `pos` eases after it.
 typedef struct { float pos, to, max; } qwl_scroll_t;
 void  UI_ScrollStep(qwl_scroll_t *s, float dt);     // once a frame, before drawing at -pos
 void  UI_ScrollBy(qwl_scroll_t *s, float units);
 void  UI_ScrollReset(qwl_scroll_t *s);
+// Its scrollbar's thumb in `track` (the bar's x and width, the view's top and
+// height): a faint rounded bar as long, of the track, as the view is of all of
+// it, where pos has it; nothing when it all fits (max 0).
+void  UI_ScrollThumb(qwl_rect_t track, const qwl_scroll_t *s);
 
 // A turntable: a thing on show (a relic, the warrior) dragged left / right to
 // turn it, a double-click putting it back facing you. The page draws it at
 // `yaw` and keeps `over` where it's drawn.
 typedef struct { float yaw; qbool drag; double touched, click_t; qwl_rect_t over; } qwl_turn_t;
-#define UI_TURN_IDLE 4.0   // seconds after a drag before it's left alone (UI_TurnIdle)
 struct mouse_state_s;
 void  UI_TurnReset(qwl_turn_t *t);                                   // facing you, not dragged
 void  UI_TurnMouse(qwl_turn_t *t, const struct mouse_state_s *ms);   // a press on it, a drag, a double-click

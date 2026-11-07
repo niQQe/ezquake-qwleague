@@ -52,8 +52,6 @@ typedef struct {
 	char cover[32], frame[32];   // equipped cosmetics, "" = none
 	int  elo, wins, losses, matches;
 	char form[6];       // last results, oldest first: "WWWLW"
-	int  delta;         // points change over the recent form window
-	qbool has_delta;
 } qwl_lrow_t;
 
 typedef enum { QWL_LADDER_EMPTY, QWL_LADDER_LOADING, QWL_LADDER_READY, QWL_LADDER_FAILED } qwl_ladder_state_t;
@@ -61,6 +59,8 @@ typedef enum { QWL_LADDER_EMPTY, QWL_LADDER_LOADING, QWL_LADDER_READY, QWL_LADDE
 #define QWL_LADDER_MAX 50
 typedef struct {
 	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;                   // bumped whenever the snapshot changes: copy only then
 	char mode[16], region[8];   // which ladder: a mode on a continent (eu, na, oce, sa)...
 	int  season;                // ...in a season (its id; 0: the one on now, live)
 	int  total, count;
@@ -107,7 +107,8 @@ typedef struct {
 } qwl_season_maps_t;
 
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
-// ladder standing) + /api/user/<name>/matches (recent series).
+// ladder standing) + /api/user/<name>/matches (recent series) +
+// .../achievements (how many earned, the first few).
 #define QWL_PROFILE_MODES   7     // in qwl_profile_mode_ids order
 #define QWL_PROFILE_MATCHES 50   // the web profile loads 50; summaries use the last 30 per mode
 extern const char *qwl_profile_mode_ids[QWL_PROFILE_MODES];
@@ -131,21 +132,23 @@ typedef struct {
 	int    elo_before, elo_after;  // ours, 0 = unrated
 	qbool  won, ranked;            // ranked: counts toward our points trend
 	float  qwlr;                   // < 0 = none
-	int    skill_sum, skill_n;     // every player's points going in (avg skill level)
 } qwl_pmatch_t;
 
 typedef struct {
-	qwl_ladder_state_t state;      // EMPTY / LOADING / READY / FAILED
-	int   gen;                     // bumped whenever the snapshot changes
+	qwl_ladder_state_t state;      // EMPTY / LOADING / READY / FAILED (the stats: the rest says for itself)
+	char  key[96];
+	int   gen;                     // bumped whenever the snapshot changes: copy only then
 	char  username[40], country[4], avatar[32], cover[32], frame[32], clan[24];
-	char  twitch[48], qw_wiki[48];
+	char  twitch[48];
 	struct { char name[24], team[24], slug[48]; } clans[2];   // [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text, UTF-8: 10 bytes, each up to 2)
 	qbool is_admin;
+	qbool achs_failed;             // READY, but the achievements didn't come: ach_* say nothing
 	int   ach_total, ach_earned;
-	char  ach_names[4][40], ach_rarity[4][12];   // first earned ones
+	char  ach_names[4][40];        // first earned ones
 	double created_at;
 	qbool online;
 	qwl_pmode_t modes[QWL_PROFILE_MODES];
+	qbool matches_failed;          // READY, but the matches didn't come: match_* say nothing
 	int   match_total, match_count;
 	qwl_pmatch_t matches[QWL_PROFILE_MATCHES];
 	char  error[QWL_ERROR_LEN];
@@ -182,31 +185,35 @@ typedef struct {
 } qwl_clan_t;
 typedef struct {
 	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
 	char  mode[8];
 	int   count, total_clans, total_members, total_online;
 	qwl_clan_t clans[QWL_CLANS_MAX];
 	int   country_count;
 	char  country[QWL_CLAN_COUNTRIES][4];
-	int   country_n[QWL_CLAN_COUNTRIES];
 	char  error[QWL_ERROR_LEN];
 } qwl_clans_t;
 typedef struct {
 	int    user_id;
-	char   username[40], avatar[32], cover[32], frame[32], country[4], role[16];
+	char   username[40], avatar[32], cover[32], frame[32], country[4];
 	double joined_at;
 	qbool  online;
 } qwl_member_t;
 typedef struct {
 	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
 	char  mode[8], slug[48];
 	qwl_clan_t clan;
 	char  info[300];
 	int   captain_id, member_count;
-	qbool in_tournament;
 	qwl_member_t members[QWL_CLAN_MEMBERS];
 	char  error[QWL_ERROR_LEN];
 } qwl_clan_detail_t;
-// Snapshots, fetched on first ask and refreshed after a minute.
+// Snapshots, fetched on first ask and refreshed after a minute; out keeps its
+// copy between frames (zeroed to begin with) and is refreshed only when the
+// snapshot changes.
 void QWL_API_Clans(const char *mode, qwl_clans_t *out);
 void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *out);
 
@@ -257,7 +264,6 @@ typedef struct {
 	char  error[QWL_ERROR_LEN];
 } qwl_achs_t;
 void QWL_API_Achievements(const char *username, qwl_achs_t *out);
-int  QWL_RarityIndex(const char *rarity);   // common 0 .. mythic 4
 
 // GET /api/user/<name>/relics — the trophy room, in the player's order.
 #define QWL_RELICS_MAX 16
@@ -281,7 +287,7 @@ typedef struct {
 	int    rx[QWL_REACTIONS];  // each reaction's count
 	int    mine;               // the one the signed-in player picked: an index, -1 none
 	char   title[96], perspective[40], perspective_user[40], owner[40];
-	char   map[QWL_MAP_NAME], mode[12], opponents[64], top_reaction[12];
+	char   map[QWL_MAP_NAME], mode[12], opponents[64];
 	double created_at, received_at;
 	qbool  is_public, has_demo;
 } qwl_clip_t;
@@ -368,7 +374,7 @@ typedef struct {
 typedef struct {
 	int   id;
 	char  mode[16], region[8], map[QWL_MAP_NAME], status[32];   // map: the one being played; status: KTX's ("7 min left")
-	double started, live_at;                          // 0 = unknown
+	double started;                                   // 0 = unknown
 	int   bestof, score[2], map_index;                // series score in maps; the current map's index
 	qbool fixed;
 	int   map_count;
@@ -377,7 +383,7 @@ typedef struct {
 	int   map_score[QWL_FEED_MAPS][2];                // a finished map's frags, each side
 	int   player_count;
 	qwl_live_player_t players[QWL_FEED_PLAYERS];
-	char  qtv[96];                                    // what qtvplay takes ("id@host:port"), "" = none
+	char  qtv[96];                                    // what qtvplay takes ("id@host:port", the host checked: safe to put in a command), "" = none
 	qbool tournament, prac, clans;
 	qwl_feed_clan_t clan[2];
 	char  event[64];
@@ -583,7 +589,7 @@ typedef struct {
 	char  key[96];
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   id, session_id, bestof, score[2], winner_team, map_count, player_count;
-	qbool forfeit, test_match, official, team_mode;
+	qbool fixed, forfeit, test_match, team_mode;    // fixed: its series "GAME OF N", not best of
 	char  mode[12], team_name[2][16];
 	qbool clans;                                // a prac's or fixture's two clans (team 1 = clan[0]): their kits
 	qwl_feed_clan_t clan[2];
@@ -636,7 +642,7 @@ typedef struct {
 	char  error[QWL_ERROR_LEN];
 } qwl_tdetail_t;
 typedef struct {
-	int   id, division_id, round, bracket_slot, tree_id, winner, t1_maps, t2_maps, match_id, session_id;
+	int   id, division_id, round, winner, t1_maps, t2_maps, match_id, session_id;
 	char  stage[12], status[16];
 	double deadline;
 	qwl_tside_t t1, t2;
@@ -682,35 +688,7 @@ void QWL_API_TFixtures(const char *slug, qwl_tfixes_t *out);
 void QWL_API_TBracket(const char *slug, int division_id, qwl_tbracket_t *out);
 void QWL_API_TTeams(const char *slug, qwl_tteams_t *out);
 
-// Playing a clip in the engine (qwl_clip.c): resolve the match's demo, fetch it
-// into <gamedir>/demos/qwl/, play it from the clip's start through the POV
-// player's eyes, and come back to the QWLeague screen at its end.
-typedef enum { QWL_CLIP_IDLE, QWL_CLIP_RESOLVING, QWL_CLIP_DOWNLOADING, QWL_CLIP_STARTING, QWL_CLIP_PLAYING, QWL_CLIP_FAILED } qwl_clip_state_t;
-typedef struct {
-	qwl_clip_state_t state;
-	qwl_clip_t clip;
-	float progress;          // download 0..1, playback 0..1 through the clip
-	float clip_time;         // seconds into the clip while playing
-	qbool assets;            // DOWNLOADING the models / map the replay needs, not the demo
-	float length;            // the clip's seconds
-	float speed;             // 0 = paused
-	qbool ended;             // reached its end: paused there
-	qbool live;              // PLAYING and the demo is on screen (not loading / seeking)
-	char  error[128];
-} qwl_clip_play_t;
-void QWL_Clip_Play(const qwl_clip_t *clip);
-void QWL_Clip_Cancel(void);       // stop resolving / downloading / playing
-void QWL_Clip_Dismiss(void);      // forget a failure
-// Replay controls (while QWL_Clip_Active()).
-void QWL_Clip_Seek(float t);          // to t seconds into the clip
-void QWL_Clip_SetSpeed(float speed);  // 0 pauses
-void QWL_Clip_Follow(int slot);       // watch through cl.players[slot]'s eyes
-int  QWL_Clip_Following(void);        // that slot, -1 while unknown
-qwl_clip_play_t QWL_Clip_Status(void);
-// Engine side: every frame (cl_main.c), and whether a replay is up (the
-// QWLeague screen draws its controls over it then).
-void  QWL_Clip_Frame(void);
-qbool QWL_Clip_Active(void);
+#include "qwl_clip.h"   // playing a clip in the engine: declared there, reached from here by upstream
 
 // True while no request is running (the screenshot pass waits for it).
 qbool QWL_API_Idle(void);
@@ -733,8 +711,10 @@ void  QWL_API_MockFetch(qwl_mock_fetch_t mode);
 qwl_mock_fetch_t QWL_API_MockFetching(void);
 
 void QWL_API_Init(void);
-// Copies the cached profile of `username` into *out (state LOADING while it
-// is fetched); refetches when the name changes or the copy is a minute old.
+// The cached profile of `username` into *out (state LOADING while it is
+// fetched), only when it changed: out keeps its copy between frames (zeroed
+// to begin with); refetched when a minute old. Its matches and achievements
+// come with it, each saying when it didn't (matches_failed, achs_failed).
 void QWL_API_Profile(const char *username, qwl_profile_t *out);
 // Fetch `username`'s profile ahead (a name under the pointer); once it's in,
 // true with their cover / frame ids so their art can be warmed too.
@@ -759,9 +739,10 @@ typedef struct {
 } qwl_pmatches_t;
 void QWL_API_ProfileSeason(const char *username, int season, qwl_pseason_t *out);
 void QWL_API_ProfileSeasonMatches(const char *username, int season, qwl_pmatches_t *out);
-// Public ladder (GET /api/leaderboard?mode=&region=eu). Copies the cached
-// snapshot for `mode` into out (state LOADING while it is fetched); refetches
-// when the mode changes or the copy is older than a minute.
+// Public ladder (GET /api/leaderboard?mode=&region=eu). The cached snapshot
+// for mode, region and season into out (state LOADING while it is fetched),
+// only when it changed: out keeps its copy between frames (zeroed to begin
+// with); refetched when a minute old.
 void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out);   // season: its id, 0 the live one
 void QWL_API_Season(qwl_season_t *out);
 void QWL_API_Seasons(qwl_seasons_t *out);
@@ -790,20 +771,20 @@ typedef struct {
 	qwl_mm_phase_t phase;
 	int    gen;                              // bumped on every change
 	char   modes[QWL_MM_MODES][16];          // the search the server holds
-	int    n_modes, queue_size;
+	int    n_modes;
 	double searching_since;                  // Sys_DoubleTime clock (as are the deadlines below, read off the server's own clock; 0: none)
 	int    session_id;
 	qwl_ss_t status;
 	char   mode[16];
 	int    bestof;                           // the series' maps (a best of 3: 3; 0 not said)
-	double ready_deadline, vote_deadline, connect_deadline;
+	double ready_deadline, vote_deadline;
 	float  ready_window, vote_window;        // the windows those deadlines close (seconds)
 	int    n_players, my_team;
 	qbool  clans;                            // a prac's or fixture's two clans (team 1 = clan[0]): their kits
 	qwl_feed_clan_t clan[2];
 	char   team_name[2][40];                 // a prac's or fixture's sides by name (a clan's; a solo entry's player), "" none
 	qwl_mm_player_t players[QWL_MM_PLAYERS];
-	int    n_pool, picks_per_player, bans_per_player, votes_cast, votes_expected;
+	int    n_pool, picks_per_player, bans_per_player;
 	qwl_mm_map_t pool[QWL_POOL_MAPS];
 	int    n_series;
 	qwl_mm_smap_t series[QWL_MM_SERIES];    // the drawn maps (from spawning on), each one's winner as it's played

@@ -19,21 +19,16 @@ played under it all.
 #define FX_EDGE_BEAM_REACH 105        // ...reaching in this far at most...
 #define FX_EDGE_BEAM_A     0.1f       // ...this strong at most...
 #define FX_EDGE_DRIFT      70         // ...drifting up and down this far
-#define FX_HEX_JET         0xffcf80   // the blast (MatchFx_Blast): its jet gold, shooting up off the screen in this...
-#define FX_HEX_FLASH       0xfff1d0   // the blast: its flash, warm white...
-#define FX_HEX_FLARE       0xffd9a0   // ...its flare...
-#define FX_HEX_RING        0xffe0b0   // ...the ring going out...
-#define FX_HEX_SPARK       0xffc070   // ...a spark, cooling
-#define FX_JET_T           0.32f
+#define FX_JET_T           0.32f      // the blast (MatchFx_Blast; its colours COL_BLAST_*): its jet shooting up off the screen over this...
 #define FX_SPARKS          40         // ...sparks flung up with it
 #define FX_BEAMS_A         0.55f      // the hex frames' column along an edge (MatchFx_EdgeLight): its beams this strong, its shine this...
 #define FX_SHINE_A         0.45f
 #define FX_EDGE_GLARE      0.12f      // ...a glare along it this strong
 
 // Light added over the screen, its colour, this strong (UI_BlendAdd's).
-void MatchFx_Light(float x, float y, float w, float h, const char *pic, unsigned hex, float a)
+void MatchFx_Light(float x, float y, float w, float h, const char *pic, color_t c, float a)
 {
-	if (a > 0.003f) UI_PicTint(RCentered(Rect(x, y, 0, 0), w, h), pic, QWL_RGB(hex, 255), min(a, 1.0f));
+	if (a > 0.003f) UI_PicTint(RCentered(Rect(x, y, 0, 0), w, h), pic, c, min(a, 1.0f));
 }
 
 // A blast (the intro's, VS born of it), m seconds in, at x, y, sized by sz
@@ -52,14 +47,14 @@ void MatchFx_Blast(float cx, float cy, float m, float sz)
 	float jet = Clamp01((m - 0.1f) / 0.03f) * (1 - Clamp01((m - 0.16f - FX_JET_T * 0.6f) / (FX_JET_T * 0.4f)));
 	int i;
 	UI_BlendAdd();
-	MatchFx_Light(cx, cy, sz * 0.083f, sz * 0.083f, "glow-white", HEX_WHITE, pt);
-	MatchFx_Light(cx, cy, sz * 1.15f, sz * 1.05f, "glow-white", FX_HEX_FLASH, burst * 1.2f);
-	MatchFx_Light(cx, cy, sz * 0.55f, sz * 0.5f, "glow-white", HEX_WHITE, burst);
-	MatchFx_Light(cx, cy, sz * 1.9f, sz * 1.3f, "fuse-flare", FX_HEX_FLARE, burst * 0.95f);
-	if (ring > 0 && ring < 1) MatchFx_Light(cx, cy, rd, rd, "ring-soft", FX_HEX_RING, (1 - ring) * (1 - ring) * 0.7f);
+	MatchFx_Light(cx, cy, sz * 0.083f, sz * 0.083f, "glow-white", COL_WHITE, pt);
+	MatchFx_Light(cx, cy, sz * 1.15f, sz * 1.05f, "glow-white", COL_BLAST_FLASH, burst * 1.2f);
+	MatchFx_Light(cx, cy, sz * 0.55f, sz * 0.5f, "glow-white", COL_WHITE, burst);
+	MatchFx_Light(cx, cy, sz * 1.9f, sz * 1.3f, "fuse-flare", COL_BLAST_FLARE, burst * 0.95f);
+	if (ring > 0 && ring < 1) MatchFx_Light(cx, cy, rd, rd, "ring-soft", COL_BLAST_RING, (1 - ring) * (1 - ring) * 0.7f);
 	if (tail - head > 2) {
 		float h = tail - head;
-		UI_PicTint(Rect(cx - sz * 0.042f * (1 + burst), head, sz * 0.083f * (1 + burst), h), "light-band", QWL_RGB(FX_HEX_JET, 255), min(1.0f, jet * 0.8f));
+		UI_PicTint(Rect(cx - sz * 0.042f * (1 + burst), head, sz * 0.083f * (1 + burst), h), "light-band", COL_BLAST_JET, min(1.0f, jet * 0.8f));
 		UI_PicTint(Rect(cx - sz * 0.008f, head, sz * 0.017f, h), "light-band", COL_WHITE, min(1.0f, jet));
 	}
 	for (i = 0; i < FX_SPARKS; i++) {   // flung up with it, slowing, falling back a little, going out
@@ -67,7 +62,7 @@ void MatchFx_Blast(float cx, float cy, float m, float sz)
 		float vx = (Hash01(i * 7) - 0.5f) * sz * 0.62f, vy = -sz * (0.7f + 1.0f * Hash01(i * 11)), tt = u * life;
 		float sx = cx + vx * tt, sy = cy + vy * tt + 0.5f * sz * 1.6f * tt * tt, d = (4 + 8 * Hash01(i * 13)) * sz / 1080;
 		if (u <= 0 || u >= 1) continue;
-		MatchFx_Light(sx, sy, d, d * 3, "glow-white", u < 0.3f ? HEX_WHITE : FX_HEX_SPARK, (1 - u) * 0.95f);
+		MatchFx_Light(sx, sy, d, d * 3, "glow-white", u < 0.3f ? COL_WHITE : COL_BLAST_SPARK, (1 - u) * 0.95f);
 	}
 	UI_BlendNormal();
 }
@@ -81,7 +76,7 @@ void MatchFx_Blast(float cx, float cy, float m, float sz)
 void MatchFx_SideEdge(qbool right, float e)
 {
 	color_t c = Match_SideColor(right);
-	float now = (float)curtime, ph = right ? 2.1f : 0, y;
+	float now = (float)UI_AnimTime(), ph = right ? 2.1f : 0, y;
 	int i, sd = right ? 101 : 0;
 	UI_BlendAdd();
 	UI_PicTint(Rect(right ? CW - FX_GLARE_W : 0, 0, FX_GLARE_W, CH), right ? "edge-glare-r" : "edge-glare", c, FX_GLARE_A * e);

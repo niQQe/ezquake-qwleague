@@ -665,10 +665,18 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_menu_shell.c
         ${QWL_DIR}/screen/qwl_ground.c
         ${QWL_DIR}/screen/qwl_menu_common.c
+        ${QWL_DIR}/screen/qwl_anim.c
+        ${QWL_DIR}/screen/qwl_fmt.c
+        ${QWL_DIR}/screen/qwl_tier.c
+        ${QWL_DIR}/screen/qwl_mapshot.c
+        ${QWL_DIR}/screen/qwl_fetch.c
+        ${QWL_DIR}/screen/qwl_side.c
         ${QWL_DIR}/screen/qwl_notify.c
         ${QWL_DIR}/screen/qwl_friends.c
         ${QWL_DIR}/screen/qwl_splash.c
         ${QWL_DIR}/match/qwl_match_state.c
+        ${QWL_DIR}/match/qwl_match_result.c
+        ${QWL_DIR}/match/qwl_match_mock.c
         ${QWL_DIR}/match/qwl_match_modes.c
         ${QWL_DIR}/match/qwl_match_servers.c
         ${QWL_DIR}/match/qwl_match_roster.c
@@ -704,7 +712,10 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_match_maps.c
         ${QWL_DIR}/pages/qwl_page_match_stats.c
         ${QWL_DIR}/pages/qwl_page_match_summary.c
+        ${QWL_DIR}/pages/qwl_page_mocks.c
         ${QWL_DIR}/pages/qwl_page_play.c
+        ${QWL_DIR}/pages/qwl_page_play_dock.c
+        ${QWL_DIR}/pages/qwl_page_play_maps.c
         ${QWL_DIR}/pages/qwl_page_profile.c
         ${QWL_DIR}/pages/qwl_page_profile_achievements.c
         ${QWL_DIR}/pages/qwl_page_profile_mastery.c
@@ -731,6 +742,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_tourn_event.c
         ${QWL_DIR}/pages/qwl_page_tourn_info.c
         ${QWL_DIR}/pages/qwl_page_tourn_list.c
+        ${QWL_DIR}/generated/qwl_catalog.c
 )
 set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api.c

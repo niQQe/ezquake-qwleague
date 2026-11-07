@@ -19,14 +19,14 @@ OVERALL's too (qwl_page_match.h).
 #define MR_HEAD_H    WP(52)    // ...its heads
 #define MR_SKIP_H    (MR_SHOT_W / SHOT_ASPECT + WP(16))   // a map the series never needed: its card, as tall as its shot
 
-typedef struct { const char *label; unsigned color; int group; qbool star; } qwl_mr_col_t;
+typedef struct { const char *label; unsigned color; int group; qbool star; } qwl_mr_col_t;   // color: hex, 0 none
 static const qwl_mr_col_t mr_cols[MC_COLS] = {
-	{ "QWLR", 0xff5a3c, 0, false },
+	{ "QWLR", QWL_HEX_ACCENT_HOT, 0, false },
 	{ "EFF", 0, 1, true }, { "F", 0, 1, true }, { "D", 0, 1, false }, { "S", 0, 1, false }, { "TK", 0, 1, false },
 	{ "GVN", 0, 2, true }, { "TKN", 0, 2, false }, { "EW", 0, 2, true },
-	{ "YA", 0xf5c542, 3, true }, { "RA", 0xff4d4d, 3, true }, { "MH", 0x6aa8ff, 3, true },
-	{ "SG", 0, 4, true }, { "LG", 0, 4, true }, { "RL-T", 0x37d6e6, 4, true }, { "RL-K", 0xe879f9, 4, true }, { "RL-D", 0xa78bfa, 4, false },
-	{ "Q", 0x4aa3ff, 5, true }, { "P", 0xff2e43, 5, true }, { "R", 0xe6b44d, 5, true },
+	{ "YA", QWL_HEX_MR_YA, 3, true }, { "RA", QWL_HEX_MR_RA, 3, true }, { "MH", QWL_HEX_MR_MH, 3, true },
+	{ "SG", 0, 4, true }, { "LG", 0, 4, true }, { "RL-T", QWL_HEX_MR_RLT, 4, true }, { "RL-K", QWL_HEX_MR_RLK, 4, true }, { "RL-D", QWL_HEX_MR_RLD, 4, false },
+	{ "Q", QWL_HEX_MR_QUAD, 5, true }, { "P", QWL_HEX_MR_PENT, 5, true }, { "R", QWL_HEX_MR_RING, 5, true },
 };
 static const char *mr_groups[6] = { "RATING", "COMBAT", "DAMAGE", "ARMOR & HEALTH", "WEAPONS", "POWERUPS" };
 
@@ -241,7 +241,7 @@ static void Draw_MrTopRow(qwl_rect_t r, const qwl_mr_player_t *p, int place, qbo
 	kick.track = 0.3f; lab.track = 0.2f;
 	v[0] = MrFmt(p, MC_QWLR);
 	v[1] = MrFmt(p, MC_F);
-	v[2] = va("%.2f", p->deaths ? (float)p->frags / p->deaths : (float)p->frags);
+	v[2] = va("%.2f", KdRatio(p->frags, p->deaths));
 	v[3] = MrFmt(p, MC_EFF);
 	v[4] = MrFmt(p, MC_GVN);
 	v[5] = MrFmt(p, MC_LG);
@@ -302,19 +302,16 @@ float MrMapH(const qwl_matchrep_t *M, int mi)
 // a dark box, the winner's green.
 static void Draw_MrMapScore(float rx, float cy, const qwl_matchrep_t *M, const qwl_mr_map_t *m)
 {
-	qwl_text_t st = TS(F_DISPLAY, WP(24), 0.02f, COL_WHITE), nt = TBody(WP(12.5f), COL_FG_2);
-	const char *n1 = MrSideLabel(M, 1), *n2 = MrSideLabel(M, 2), *s1 = va("%d", m->t1), *s2 = va("%d", m->t2);
-	float w1 = UI_TextWidth(st, s1), w2 = UI_TextWidth(st, s2), bw = w1 + w2 + WP(46), bx = rx - UI_TextWidth(nt, n2) - WP(14) - bw;
+	qwl_score_look_t sl = { TS(F_DISPLAY, WP(24), 0.02f, COL_WHITE), TS(F_DISPLAY, WP(16), 0, COL_FG_DIM), ":", WP(14), 0 };
+	qwl_text_t nt = TBody(WP(12.5f), COL_FG_2);
+	const char *n1 = MrSideLabel(M, 1), *n2 = MrSideLabel(M, 2);
+	float w1 = UI_TextWidth(sl.fig, va("%d", m->t1)), w2 = UI_TextWidth(sl.fig, va("%d", m->t2)), bw = w1 + w2 + WP(46), bx = rx - UI_TextWidth(nt, n2) - WP(14) - bw;
 	qwl_rect_t box = Rect(bx, cy - WP(20), bw, WP(40));
 	float left = bx - WP(14) - UI_TextWidth(nt, n1);
 	UI_TextAt(rx - UI_TextWidth(nt, n2), cy - UI_CapHeight(nt) / 2, nt, n2);
 	UI_NineSlice(box, WP(8), "rr-ink", 0.8f);
 	UI_NineSlice(box, WP(8), "rim-strong", 1.0f);
-	st.color = m->winner_team == 1 ? COL_WIN : COL_FG_2;
-	UI_TextAt(bx + WP(14), cy - UI_CapHeight(st) / 2, st, s1);
-	UI_TextBox(box, TS(F_DISPLAY, WP(16), 0, COL_FG_DIM), HA_CENTER, VA_MIDDLE, ":");
-	st.color = m->winner_team == 2 ? COL_WIN : COL_FG_2;
-	UI_TextAt(bx + bw - WP(14) - w2, cy - UI_CapHeight(st) / 2, st, s2);
+	Draw_SeriesScore(box, m->t1, m->t2, m->winner_team == 1 ? COL_WIN : COL_FG_2, m->winner_team == 2 ? COL_WIN : COL_FG_2, &sl);
 	UI_TextAt(left, cy - UI_CapHeight(nt) / 2, nt, n1);
 }
 

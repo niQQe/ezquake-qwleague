@@ -18,7 +18,7 @@ models, clipping, colour compensation. See qwl_ui.c.
 #include "r_draw.h"
 #include "qwl_picload.h"
 
-// Software clipping (UI_ClipBegin / UI_ClipEnd), in menu units: every image,
+// Software clipping (UI_ClipBegin / UI_ClipEnd), in screen pixels: every image,
 // fill and glyph is trimmed before it's queued. (The engine's scissor can't be
 // used: 2D is batched and drawn at the end of the frame, and drawing the batch
 // early corrupts what's already queued.)
@@ -38,7 +38,7 @@ void UI_ClipBegin(qwl_rect_t r)
 	// that row half drawn over what was there (a seam where a band repaints)
 	float x0 = floorf(SX(r.x) + 0.5f), y0 = floorf(SY(r.y) + 0.5f);
 	float x1 = floorf(SX(r.x + r.w) + 0.5f), y1 = floorf(SY(r.y + r.h) + 0.5f);
-	if (clip_n == CLIP_DEPTH) Com_DPrintf("UI_ClipBegin: clips nested past %d: the innermost stays until they unwind\n", CLIP_DEPTH);
+	if (clip_n == CLIP_DEPTH) QWL_TableFull("nested clips (CLIP_DEPTH): the innermost stays until they unwind", CLIP_DEPTH);
 	if (clip_n < CLIP_DEPTH) {
 		clip_stack[clip_n].on = qwlui_clip_on;
 		clip_stack[clip_n].x0 = qwlui_clip_x0; clip_stack[clip_n].y0 = qwlui_clip_y0;
@@ -310,6 +310,18 @@ static mpic_t *PicFor(const char *name)
 	return PicAsk(name, true);
 }
 
+// Drops entry i; free_tex gives its texture back (not after a vid_restart,
+// which already did).
+static void PicDrop(int i, qbool free_tex)
+{
+	if (!pics[i].name) return;
+	if (free_tex && pics[i].ok) R_DeleteTexture(&pics[i].pic.texnum);
+	free(pics[i].name);
+	pics[i].name = NULL;
+	pics[i].ok = pics[i].loading = false;
+	pics[i].tomb = true;
+}
+
 // Once a frame: hand what's decoded to the GPU, within a budget (a band of
 // rows at a time, so even a 4K sheet never lands in one frame), and take
 // what's in.
@@ -344,18 +356,6 @@ void UI_Preload(const char *name)
 }
 
 
-// Drops entry i; free_tex gives its texture back (not after a vid_restart,
-// which already did).
-static void PicDrop(int i, qbool free_tex)
-{
-	if (!pics[i].name) return;
-	if (free_tex && pics[i].ok) R_DeleteTexture(&pics[i].pic.texnum);
-	free(pics[i].name);
-	pics[i].name = NULL;
-	pics[i].ok = pics[i].loading = false;
-	pics[i].tomb = true;
-}
-
 // Big pictures (animation sheets, ~8 MB of video memory and up) that nothing
 // has drawn for a while are released; they're read again on their next use.
 // Run at the start of a frame, when the previous frame's batch is drawn.
@@ -374,6 +374,9 @@ void QWLUI_EvictIdlePics(void)
 	}
 }
 
+// After a vid_restart, which freed every texture: every picture forgotten
+// without giving its texture back, those on their way too (the loader drops
+// what it had from before the restart; a draw asks again).
 void QWLUI_ForgetPics(void)
 {
 	int i;
@@ -383,7 +386,9 @@ void QWLUI_ForgetPics(void)
 	}
 }
 
-void UI_ReloadPics(void)
+// Every picture dropped, its texture given back; how many. One on its way
+// lands in an empty table, and is given back then (QWLUI_PumpPics).
+static int PicsFree(void)
 {
 	int i, n = 0;
 	for (i = 0; i < PIC_SLOTS; i++) {
@@ -392,9 +397,19 @@ void UI_ReloadPics(void)
 			free(pics[i].name);
 			n++;
 		}
-		memset(&pics[i], 0, sizeof(pics[i]));
+		memset(&pics[i], 0, sizeof(pics[i]));   // a clean table: no tombstones
 	}
-	Com_Printf("qwl_reload: %d pictures will be re-read\n", n);
+	return n;
+}
+
+void UI_ReloadPics(void)
+{
+	Com_Printf("qwl_reload: %d pictures will be re-read\n", PicsFree());
+}
+
+void UI_FreePics(void)
+{
+	PicsFree();
 }
 
 qbool UI_Stream(qwl_rect_t r, const char *name, float alpha)
@@ -460,6 +475,7 @@ qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float p
 
 	model_sample = MODEL_SAMPLE;   // one call's, both (even one culled)
 	model_reflect = 0;
+	pic_fade = 1;                  // (a picture's fade-in, not the last one found's)
 	h = min(full, qwl_ui.ch);
 	if (zoom < 1) h = min(h / max(zoom, 0.2f), qwl_ui.ch);   // room round it: the picture bigger (the camera wider, below)
 	px = h * qwl_ui.s * sample;
@@ -537,10 +553,65 @@ qbool UI_PicExists(const char *name)
 }
 
 
+// The engine's line takes neither the overall alpha nor our colour
+// compensation: both go into its colour here, as every other primitive has them.
 void UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c)
 {
+	byte v[4];
 	if (ClipHides(SX(x1), SY(y1)) || ClipHides(SX(x2), SY(y2))) return;
-	Draw_AlphaLineRGB(SX(x1), SY(y1), SX(x2), SY(y2), max(1.0f, thick * qwl_ui.s), c);
+	COLOR_TO_RGBA(QWLUI_Comp(c), v);
+	v[3] = (byte)bound(0, (int)(v[3] * Draw_MultiplyOverallAlpha(1.0f) + 0.5f), 255);   // (times 1: asks it, leaves it)
+	if (!v[3]) return;
+	Draw_AlphaLineRGB(SX(x1), SY(y1), SX(x2), SY(y2), max(1.0f, thick * qwl_ui.s), RGBA_TO_COLOR(v[0], v[1], v[2], v[3]));
+}
+
+// A picture through a run of clips, one after another (QWLUI_StripsBegin, a
+// QWLUI_Strip each, QWLUI_StripsEnd): the shape a clip can't cut square —
+// rounded corners, slanted edges — drawn as strips a screen pixel tall, each
+// cut to it at its height. Found once, placed once; each strip trimmed exactly
+// as UI_ClipBegin would trim it (on whole pixels, inside any clip already on).
+static struct { mpic_t *p; float x, y, kx, ky, fade; qbool tinted; color_t tint; } strips;
+
+qbool QWLUI_StripsBegin(qwl_rect_t art, const char *name, const color_t *tint)
+{
+	strips.p = RCulled(art) ? NULL : PicFor(name);
+	if (!strips.p) return false;
+	strips.x = SX(art.x);
+	strips.y = SY(art.y);
+	strips.kx = SW(art.w) / strips.p->width;
+	strips.ky = art.h * qwl_ui.s / strips.p->height;
+	strips.fade = pic_fade;
+	strips.tinted = tint != NULL;
+	strips.tint = tint ? *tint : 0;
+	return true;
+}
+
+void QWLUI_Strip(qwl_rect_t r, float alpha)
+{
+	qbool on = qwlui_clip_on;
+	float o0 = qwlui_clip_x0, o1 = qwlui_clip_y0, o2 = qwlui_clip_x1, o3 = qwlui_clip_y1;
+	float x0 = floorf(SX(r.x) + 0.5f), y0 = floorf(SY(r.y) + 0.5f);
+	float x1 = floorf(SX(r.x + r.w) + 0.5f), y1 = floorf(SY(r.y + r.h) + 0.5f);
+	if (!strips.p) return;
+	if (on) {
+		x0 = max(x0, o0); y0 = max(y0, o1);
+		x1 = min(x1, o2); y1 = min(y1, o3);
+	}
+	qwlui_clip_on = true;
+	qwlui_clip_x0 = x0; qwlui_clip_y0 = y0;
+	qwlui_clip_x1 = max(x0, x1); qwlui_clip_y1 = max(y0, y1);
+	pic_fade = strips.fade;
+	pic_tint = strips.tint;
+	pic_tinted = strips.tinted;
+	SubPic(strips.x, strips.y, strips.p, 0, 0, strips.p->width, strips.p->height, strips.kx, strips.ky, alpha);
+	pic_tinted = false;
+	qwlui_clip_on = on;
+	qwlui_clip_x0 = o0; qwlui_clip_y0 = o1; qwlui_clip_x1 = o2; qwlui_clip_y1 = o3;
+}
+
+void QWLUI_StripsEnd(void)
+{
+	strips.p = NULL;
 }
 
 void UI_Pic(qwl_rect_t r, const char *name, float alpha)

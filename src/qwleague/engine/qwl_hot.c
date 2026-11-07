@@ -13,7 +13,9 @@ build is free to replace qwl_ui.dll at any time (tools/qwl_dev.sh watch
 renames it into place, so a half-written file is never seen).
 
 Cvars and commands are owned by the exe (qwl_host.c) — the engine keeps
-pointers to them, which must outlive any one copy of the DLL.
+pointers to them, which must outlive any one copy of the DLL. What the DLL
+made itself (its pictures' textures) it frees in Menu_QWLeague_Unload, called
+before it goes.
 */
 
 #include "quakedef.h"
@@ -32,7 +34,7 @@ typedef size_t (*persist_fn)(void *buf, size_t cap, qbool save);
 
 static struct {
 	HMODULE    dll;
-	init_fn    init, enter;
+	init_fn    init, enter, unload;
 	draw_fn    draw, overlay, frame;
 	key_fn     key;
 	mouse_fn   mouse;
@@ -84,6 +86,11 @@ static void Unload(void)
 {
 	if (!ui.dll) return;
 	if (ui.persist) saved_len = ui.persist(saved, sizeof(saved), true);
+	if (saved_len > sizeof(saved)) {   // (persist says what it needed: past the buffer, the state's cut short)
+		Log("the screen's state is %lu bytes, more than the %lu kept: not restored", (unsigned long)saved_len, (unsigned long)sizeof(saved));
+		saved_len = 0;
+	}
+	if (ui.unload) ui.unload();   // its textures freed while its code's still there
 	FreeLibrary(ui.dll);
 	DeleteFileA(live_path);
 	memset(&ui, 0, sizeof(ui));
@@ -92,13 +99,18 @@ static void Unload(void)
 static qbool Load(void)
 {
 	char tmp[MAX_PATH];
+	DWORD n;
 	HMODULE dll;
 
 	if (!SourceTime(&src_time)) {
 		Log("%s not found", src_path);
 		return false;
 	}
-	GetTempPathA(sizeof(tmp), tmp);
+	n = GetTempPathA(sizeof(tmp), tmp);
+	if (!n || n >= sizeof(tmp)) {
+		Log("no temp folder to load the UI from (%lu)", (unsigned long)GetLastError());
+		return false;
+	}
 	snprintf(live_path, sizeof(live_path), "%sqwl_ui_live_%lu_%d.dll", tmp, (unsigned long)GetCurrentProcessId(), ++generation);
 	if (!CopyFileA(src_path, live_path, FALSE)) {
 		Log("can't copy %s (%lu)", src_path, (unsigned long)GetLastError());
@@ -120,6 +132,7 @@ static qbool Load(void)
 	ui.mouse   = (mouse_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Mouse_Event");
 	ui.command = (command_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Command");
 	ui.persist = (persist_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Persist");
+	ui.unload  = (init_fn)(void (*)(void))GetProcAddress(dll, "Menu_QWLeague_Unload");
 	if (!ui.init || !ui.enter || !ui.draw || !ui.key || !ui.mouse || !ui.command) {
 		Log("%s is missing entry points", src_path);
 		FreeLibrary(dll);
@@ -175,18 +188,20 @@ void Menu_QWLeague_Enter(void)
 
 void Menu_QWLeague_Draw(void)
 {
-	CheckReload();
 	if (ui.draw) ui.draw();
 }
 
+// Every frame, screen up or not, before anything's drawn: the one place a new
+// build swaps in (never between two draws of one frame, whose batch would
+// still hold the old one's textures).
 void Menu_QWLeague_Frame(void)
 {
+	CheckReload();
 	if (ui.frame) ui.frame();
 }
 
 void Menu_QWLeague_DrawOverlay(void)
 {
-	CheckReload();
 	if (ui.overlay) ui.overlay();
 }
 

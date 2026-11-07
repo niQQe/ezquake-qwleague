@@ -1,8 +1,10 @@
 /*
 QWLeague screen internals — shared by qwl_screen.c (entry points, routing,
-input) and the page modules (qwl_page_*.c), the shell (qwl_menu_shell.c) and
-the common helpers (qwl_menu_common.c). Not for the engine: its interface is
-qwl_screen.h.
+input) and the page modules (qwl_page_*.c), the shell (qwl_menu_shell.c), the
+match flow (match/) and the shared helpers (qwl_menu_common.c and its
+siblings: qwl_anim.c, qwl_fmt.c, qwl_tier.c, qwl_mapshot.c, qwl_fetch.c,
+qwl_side.c), sectioned below by the file each part is in. Not for the
+engine: its interface is qwl_screen.h.
 */
 #ifndef QWL_MENU_H
 #define QWL_MENU_H
@@ -33,45 +35,19 @@ extern int menuwidth, menuheight;
 // The screen's cvars and console commands live in the exe (qwl_host.c), so
 // this code can be reloaded live (qwl_hot.c).
 
-// ---------------------------------------------------------------------------
-// palette — frontend/src/app.css
-
-// Colours come from qwl_ui.h (generated from the web app's tokens); these are
-// the few the older pages still name directly.
-#define C(hex, a) QWL_RGB(hex, a)
-
-#define COL_TIER_DIAMOND  QWL_RGB(QWL_HEX_TIER_DIAMOND, 255)
-
-#define COL_TIER_MASTER   QWL_RGB(QWL_HEX_TIER_MASTER, 255)
-
-// ---------------------------------------------------------------------------
-// mock data
-
-// Mirrors GAME_MODES in frontend/src/lib/tokens/modes.ts.
+// The modes (qwl_menu_common.c's qwl_modes): ids as the server's, labels as
+// PLAY's tiles, team sizes; arranged: a premade team's queue.
 typedef struct {
-	const char *id, *label, *desc;
+	const char *id, *label;
 	int team_size;
 	qbool arranged;
-	int pts, rank, queued;
 } qwl_mode_t;
 
 #define QWL_MODES 7
 
-typedef struct { int rank; const char *name; int pts; int delta; } qwl_mock_lrow_t;
-
-// ---------------------------------------------------------------------------
-// state
-
 // TAB_SETTINGS is the cog's page, outside the TAB cycle; TAB_SETUP, its
 // SET UP MY QUAKE wizard, too.
 typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_SETUP, TAB_COUNT } qwl_tab_t;
-
-// Players' looks as the screen has met them (ladder rows, rosters, reports):
-// a profile opens dressed in these while its own data is on the way, never
-// in the defaults first.
-#define SEEDS 128
-
-typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
 
 // ---------------------------------------------------------------------------
 // hit ids (qwl_ui regions)
@@ -86,12 +62,6 @@ enum {
 	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
 	HIT_READY,                                          // the ready modal's button
 	HIT_MODAL_BACK,                                     // a modal's backdrop (the ready check's, the join's, the splash): takes every click under it
-	HIT_LOBBY_PICK0, HIT_LOBBY_PICK_LAST = HIT_LOBBY_PICK0 + QWL_POOL_MAPS - 1,   // the lobby's map vote (qwl_match_lobby.c): a map's pick...
-	HIT_LOBBY_BAN0, HIT_LOBBY_BAN_LAST = HIT_LOBBY_BAN0 + QWL_POOL_MAPS - 1,      // ...its ban...
-	HIT_LOBBY_CARD0, HIT_LOBBY_CARD_LAST = HIT_LOBBY_CARD0 + QWL_POOL_MAPS - 1,   // ...and the card round them (lit under the pointer)
-	HIT_MV_JOIN, HIT_MV_MIC, HIT_MV_EARS,               // the match's voice (qwl_match_voice.c): in / out, your mic, your ears...
-	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
-	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,  // ...its slider, mute, server mute, the panel, outside it
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
@@ -106,7 +76,8 @@ enum {
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
 	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000, QWL_HITS_VFXLAB = 19000,
-	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000, QWL_HITS_VOICE = 22000
+	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000, QWL_HITS_VOICE = 22000,
+	QWL_HITS_FLOW = 23000   // the matchmaking flow's views (qwl_match_internal.h)
 };
 
 // ---- pages
@@ -125,8 +96,8 @@ typedef struct qwl_persist_s qwl_persist_t;
 typedef struct {
 	const char *(*label)(int i);                // tab i's label, asked for as it's drawn
 	int   count;                                // up to 16; label(i) NULL ends them early (tabs that vary)
-	int  (*selected)(void);
-	void (*pick)(int i);                        // a tab was picked (the page sounds it)
+	int  (*selected)(void);                     // NULL: the first (a single tab)
+	void (*pick)(int i);                        // a tab was picked (the page sounds it); NULL: nothing to pick
 	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
 } qwl_navtabs_t;
 
@@ -154,6 +125,7 @@ typedef struct {
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
 	void  (*overlay)(float dt);                 // over the bars and the queue box (its modal), under the screen's own (the ready check...)
+	const char *(*hint)(void);                  // its key hints along the footer ("ESC  back" when NULL, or it gives NULL)
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -174,9 +146,6 @@ void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size);
 qbool Clips_Click(int id);          // clip cards, the replay hand-off modal
 qbool Clips_ModalKey(int key);      // the hand-off modal owns the keyboard while it's up
 void  Clips_Hover(int id);
-void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
-void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more below: fade the edge out above the footer
-qbool Signin_Click(int id);
 // Notifications (qwl_notify.c): the bell's side panel and the toasts, over
 // every page; the shell draws the bell.
 void  Notify_Draw(float dt);
@@ -205,33 +174,18 @@ qbool Friends_IsOpen(void);
 void  Friends_Close(void);
 int   Friends_Online(void);         // how many are on (the button's count)...
 int   Friends_Asking(void);         // ...and how many ask to be (its dot)
-
-// A side panel (qwl_menu_common.c), Overwatch's: in from the right edge over
-// everything, the window's full height, the rest dimmed behind it; its head
-// (a kicker over a title, a line under it, its close) and what it holds
-// follow it in. k: how far in (0..1, linear: eased here); its content's
-// entrance runs from t0. Returns the body, under the head.
-#define SIDE_W          WP(500)
-#define SIDE_HEAD_H     WP(104)
-#define SIDE_OPEN_S     0.34f   // its slide in: eased in and out, unhurried
-#define SIDE_SHUT_S     0.24f   // ...and out, a little quicker
-#define SIDE_CONTENT_AT 0.12f   // its content follows the panel in this late, row by row
-typedef struct { const char *kicker, *title, *sub; int scrim, panel, close; } qwl_side_t;
-qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S);
-float      SideClock(double t0);                      // the content's clock (Stagger it)
-void       Draw_Cross(qwl_rect_t x, int id, float k);   // a cross to close or dismiss with, k how present; lit under the pointer
-void  Signin_Persist(qwl_persist_t *p);
+void  Friends_Persist(qwl_persist_t *p);   // open or not, where it's scrolled
 qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
 int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on now, soonest first
 const qwl_upcoming_t *Up_Feed(void);                    // ...the whole schedule as SCHEDULE shows it (its state: whether it's in)
-color_t Up_Bright(const qwl_up_t *m, int side);          // a side's light: its kit, else red / blue
 const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
 // The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): the pointer
 // coming onto something to press, a click (a page change too), a confirm
 // (play, buy, join, watch), a cancel or a way back, a notification
-// arriving, a page arriving (with the click). UI_Sound plays one.
+// arriving, a page arriving (with the click). UI_Sound plays one
+// (qwl_menu_common.c).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
                QWL_SND_CLOCK, QWL_SND_RISE,                                                           // the match flow's: the vote's last seconds, the draw's swell...
                QWL_SND_REVEAL, QWL_SND_REVEAL_LAST, QWL_SND_VS, QWL_SND_VS_SIDES,                    // ...a map drawn landing (each over the one before), the last, VS...
@@ -239,143 +193,222 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_READY, QWL_SND_ENTER,                                                          // ...the ready check up (the web's: Quad), ENTERING GAME up after the draw
                QWL_SND_COUNT } qwl_snd_t;
 void UI_Sound(qwl_snd_t s);
-// Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES).
+// Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
 void  Draw_Banner(qwl_rect_t r, const char *name, const char *tag, int top, int bottom, float glow);   // fitted 2:3 into r
 void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float th);
 
 // ---------------------------------------------------------------------------
-// drawing — PLAY (frontend /play)
-
-typedef enum { TIER_BRONZE, TIER_SILVER, TIER_GOLD, TIER_PLATINUM, TIER_DIAMOND, TIER_MASTER, TIER_GRANDMASTER } qwl_tier_t;
-
-// colours as hex: RGBA_TO_COLOR is not a constant expression under gnu89.
-// Challenger ("Eternal") is backend-assigned, never reached by elo here.
-typedef struct { qwl_tier_t t; int min; const char *name, *label; unsigned hex; } qwl_tier_def_t;
-
-// ---------------------------------------------------------------------------
-// tier badge + aura — the web's RankBadgeAura (frontend/src/lib/fx/rankAura.ts)
-// for Diamond and up: a breathing hollow halo, a slow ray fan, a sheen sweeping
-// inside the medallion, rim glints and rising motes. Every aura tier has every
-// part; they differ only in how loud each one is (LOOKS, same numbers as web).
-
-typedef struct { const char *tier; int motes; float sheen_gap, sheen_alpha, rays, bloom, glint_gap; } qwl_look_t;
-
-// ---------------------------------------------------------------------------
-// shell — backdrop, top bar with PLAY at its centre, footer hints
-// (built on qwl_ui: rects for layout, widgets for anything interactive)
+// layout: the bars every page sits between (qwl_menu_shell.c draws them), the
+// web's pixels
 
 // Top bar geometry (canvas units) — shared with the baked art, see
-// tools/qwl_assets.py "top bar".
+// tools/qwl_assets.py "top bar" (the PLAY tab's own: qwl_menu_shell.c).
 #define TB_Y      14                      // the black strip above the band
-
 #define TB_H      56                      // band height
-
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
-#define TB_TAB_W    260                   // PLAY tab (tools/qwl_assets.py's TB_TAB_*; its corners a card's)...
-#define TB_TAB_OVER 13                    // ...over the band and under it by this
-#define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
-#define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
-#define PLAY_FOOT (TB_TAB_Y + TB_TAB_H)   // where the PLAY tab ends: centred content docked under the bar starts here
 #define FOOT_H    37                      // the footer strip (key hints, resume)
 #define PAGE_BOTTOM (CH - FOOT_H)         // where page content must end
 
-// ---------------------------------------------------------------------------
-// drawing — HOME / SHOP
-
-// The shop's tabs (qwl_page_shop.c), in its order: HOME's boxes open it on one.
-typedef enum { SHOP_FEATURED, SHOP_COVERS, SHOP_FRAMES, SHOP_AVATARS, SHOP_LEGACY } qwl_shop_tab_t;
-
 #define PG_IN_AT 0.04f   // a page's parts start arriving this long after the cut
 
-#define SHOP_HITS_MAX  120
-
-// ---------------------------------------------------------------------------
-// drawing — PROFILE: a port of the web's /p/<username> (ProfileSidebar,
-// ProfileSummary, MatchList). Laid out in the web's own pixels, measured off
-// a 1920x1080 capture, and scaled by WP() so it reads at the size the site
-// does in a 1080p browser. Like the site, the page scrolls.
-//
-//   left  (310 wide): ProfileCard, CUSTOMIZE PROFILE, facts, Recent activity
-//                     (13-week heatmap), Achievements
-//   right (986 wide): section tabs + region / season pickers, mode chips, the
-//                     season box (tier, record, QWLR gauge), Recent performance
-//                     (avg skill, points-trend chart, six tiles), Last matches
-
+// Pages laid out in the web's own pixels (the profile's, measured off a
+// 1920x1080 capture), scaled by WP() so they read at the size the site does
+// in a 1080p browser.
 #define WP(v)        ((v) * 0.855f)   // web px -> canvas units (1080p browser = default canvas)
-
-#define PROF_W       1328             // content width, web px
-
-#define PROF_RX      342              // right column x
-
-#define PROF_RW      986              // right column width
-
-#define PROF_RECENT  30               // ProfileSummary RECENT_N
-
-#define PROF_HIST    8
-
-typedef struct { qwl_tab_t tab; char user[40]; int ptab; } qwl_prof_back_t;
-
-// ---------------------------------------------------------------------------
-// clips: the card (profile CLIPS tab, the Clips page), the replay hand-off
-//
-// A clip is a cut of a match demo. Pressing one plays it here, in the engine
-// (qwl_clip.c): the demo is fetched, the replay jumps to the cut and watches
-// through the POV player's eyes, and the screen comes back at its end.
-
-#define CLIP_HITS 24
-
-// ---------------------------------------------------------------------------
-// drawing — MATCH REPORT (frontend /matchreport/<id>)
-//
-// A banner over the map with the series score between the two sides (their
-// portraits, points moved, the winner marked), a strip of series figures and
-// the player of the match, then every map: its card (art, score, MVP, watch
-// the demo here) and its full scoreboard, leaders starred.
-
-
-#define CLAN_HITS 40
-
-// ---------------------------------------------------------------------------
-// drawing — SETTINGS (the cog): ezQuake's own option pages (menu_options.c —
-// Player, Graphics, View, Controls, Misc, System, Config), read live and
-// drawn our way: category tabs, a scrolling list of rows with real controls
-// (switches, pickers, sliders, key chips, fields), and a help panel for the
-// row under the cursor with its variable, default and a reset.
-
-extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
-
-#define SET_ROWS_MAX 48            // rows on screen with regions
+#define PROF_W       1328             // a page's content width (the profile's), web px
 
 // ---- core (qwl_screen.c)
-extern const char * qwl_tab_name[TAB_COUNT];
-extern qwl_tab_t tab;
-extern double page_t0;
+extern qwl_tab_t tab;          // the page up
+extern double qwl_page_t0;     // when it arrived (UI_Now): its entrance runs from it; a page arriving again in place sets it
 void Page_Go(qwl_tab_t t);
 float PageClock(void);
 
-// ---- common (qwl_menu_common.c)
-extern const qwl_mode_t qwl_modes[];   // the modes (QWL_MODES): ids as the server's, labels, team sizes
-extern const qwl_mock_lrow_t qwl_mock_ladder[];
-extern qwl_seed_t seeds[SEEDS];
-int Seed_Find(const char *name);
-void Seed_Player(const char *name, const char *avatar, const char *cover, const char *frame);
-void Region(int id, float x, float y, float w, float h);
-void Fill(float x, float y, float w, float h, color_t c);
-void HLine(float x, float y, float w, color_t c);
-void DrawPic(float x, float y, float w, float h, const char *name, float alpha);
-void NineSlice(float x, float y, float w, float h, float r, const char *name, float alpha);
-void Text(float x, float y, float px, const char *str, color_t c, text_alignment_t align, float right_x);
-void Display(float x, float y, float px, float track, const char *str, color_t c, text_alignment_t align, float right_x);
-float DisplayWidth(float px, float track, const char *str);
-const char *FmtDelta(int d);
-const char *FmtClock(double secs);
-extern const qwl_tier_def_t tiers[];
-int TierFor(int elo);
-const qwl_look_t *LookFor(const char *tier);
-float Hash01(int n);
-void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);
+// ---- motion (qwl_anim.c)
+float Clamp01(float v);
+float EaseInCubic(float t);
+float EaseOutQuint(float t);
+float EaseOutCubic(float t);
+float EaseInOutCubic(float t);
+float EaseOutBack(float u);   // past its end and back: an overshoot that settles
+color_t HexMix(unsigned a, unsigned b, float k);   // hex a toward hex b by k, opaque
+color_t ColorMix(color_t a, color_t b, float k);   // ...colour a toward colour b
+float Hash01(int n);          // a cheap stable hash of n, 0..1
+float Stagger(float t, int i, float step, float dur);   // the i-th part's entrance on clock t, 0..1 eased
+float ViewClock(double t0);   // seconds since a view opened at t0 (UI_Now), never more than the page's own
+float HeaderIn(int i, float step, float dur);   // ...the page's frame's, on the page's clock
+float ArriveIn(float t, float at, float dur);   // an element arriving `at` into clock t, over dur as timed (not QWL_ENTER_PACE's): 0..1, cubic out
+float PushAlpha(float a);     // what's drawn till PopAlpha a times as opaque...
+void  PopAlpha(float old);
+void  Draw_Embers(qwl_rect_t r, int n, float a);   // n embers rising through r from its foot, a of them (HOME, the tournament stage)
+
+// ---- words and figures (qwl_fmt.c)
+const char *FmtDelta(int d);           // "+12", "-4", "0"
+const char *FmtClock(double secs);     // "4:07"
+const char *FmtThousands(int n);       // "1,234,567"
+const char *FmtK(int n);               // "12.3k", "1.2M"
+const char *FmtDate(double when, const char *fmt);   // strftime in your own time, caps; "" when it can't be
+const char *FmtAgo(double when);       // "3 DAYS AGO"; older, its date
+// A series' length as the pages say it: "BEST OF 3", "GAME OF 2" (fixed: every
+// map played), "" for a single map (bestof 1 or less).
+const char *FmtSeriesLen(int bestof, qbool fixed);
+// localtime, guarded: *out the time t in your own zone; false (and *out
+// zeroed) when it can't be said.
+qbool LocalTm(time_t t, struct tm *out);
+// Its calendar day in your own time, as a number (20261107): rows grouped by
+// day compare these (0: not known).
+int   DayKey(double when);
+float KdRatio(int frags, int deaths);  // frags over deaths (none: the frags)
+const char *QwPlain(const char *raw);  // QW text (colour brackets, the red charset) as plain ASCII
+const char *CountryName(const char *cc);
+// The continents a ladder (and a tournament, a feed) is kept on, as the API
+// names them; brief ("EU") and in full ("EUROPE"). A page's "all" is its own.
+#define QWL_CONTINENTS 4
+typedef struct { const char *id, *brief, *name; } qwl_continent_t;
+extern const qwl_continent_t qwl_continents[QWL_CONTINENTS];
+
+// ---- tiers, placings, rarities (qwl_tier.c)
+// colours as hex: RGBA_TO_COLOR is not a constant expression under gnu89.
+typedef struct { int min; const char *name, *label; unsigned hex; } qwl_tier_def_t;
+extern const qwl_tier_def_t tiers[];   // highest first: ETERNAL (backend-assigned) down to BRONZE
+int  TierFor(int elo);                 // the signed-in player's tier (qwl_tier_preview may show another)
+int  TierByElo(int elo);               // ...anyone's, by points alone
+void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);   // the medallion; aura: Diamond and up, alive round it
+color_t RankColor(int rank, color_t rest);   // 1st gold, 2nd silver, 3rd bronze, the rest `rest`
+color_t RarityColor(int rarity, int a);   // (0 common .. 4 mythic)
+const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
+const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
+
+// ---- a match's sides, its score, its maps (qwl_mapshot.c)
+// QW's shirt / pants colours (0-16): a scoreboard's box, the hue lifted for
+// accents, a side's light (16 lifted to a lit grey).
+color_t QwBright(int c, int a);
+color_t QwSwatch(int c, int a);
+color_t QwLight(int c, int a);
+qbool   SideKits(int top1, int top2);          // both sides have a kit, and they differ: wear them
+// A game's side's kit (team 1 or 2): its clan's top colour when it's a game
+// between clans (`clans`) whose tops (top1, top2) differ, else -1 (red /
+// blue); and its light (text, dots, bars) and swatch (a scoreboard's frag
+// box) so, 0 for no side.
+int     SideKitOf(qbool clans, int top1, int top2, int team);
+color_t SideLightOf(qbool clans, int top1, int top2, int team, int a);
+color_t SideSwatchOf(qbool clans, int top1, int top2, int team, int a);
+// A score, a : b, its caps centred on r's middle line: centred on r.x (r.w 0)
+// with each figure `gap` off it, or (r.w > 0) each `gap` in from r's ends,
+// the separator in the middle; each figure in its own colour (SeriesLead:
+// white leading or level, else dimmer; or each side's).
+typedef struct {
+	qwl_text_t fig, sep;   // the figures' type (their colours: ca, cb) and the separator's
+	const char *mark;      // the separator: ":" or "-"
+	float gap;             // see above
+	float sep_dy;          // the separator this much lower than centred (-: higher)
+} qwl_score_look_t;
+color_t SeriesLead(int mine, int theirs);
+void    Draw_SeriesScore(qwl_rect_t r, int a, int b, color_t ca, color_t cb, const qwl_score_look_t *L);
+// The map shot: a map's screenshot with its scoreboard on it, as the web
+// draws it (RECENT GAMES, ACTIVE GAMES, the MATCH REPORT).
+#define SHOT_ASPECT (16.0f / 9.0f)
+#define SHOT_TOP    WP(36)   // its name along the top, the board under it
+typedef struct { const char *who, *username; int frags, team; } qwl_shotline_t;   // a player on the board (`who` raw: the board reads QW names plain; team 0..2)
+typedef struct {
+	const qwl_shotline_t *lines; int n;   // its players, in any order
+	int frags[2], winner;                 // the sides' frags; who won it (0: no one yet)
+	qbool sides;                          // a team game: the sides' totals over the players
+	const char *side_name[2];             // ...their names (NULL: none)
+	color_t swatch[3], light[3];          // each side's (SideSwatchOf / SideLightOf, 0: none)
+	int (*hit)(const char *username);     // a name's region (its profile), -1: none
+} qwl_shotboard_t;
+// A board from a game: its lines (the caller's, n of them), the sides' frags,
+// who won, a team game or not, the names' regions; then its sides — their
+// names (NULL: none) and their kits (SideKitOf's clans, top1, top2).
+void  ShotBoard_Init(qwl_shotboard_t *b, const qwl_shotline_t *lines, int n, int f1, int f2, int winner, qbool sides, int (*hit)(const char *username));
+void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, qbool clans, int top1, int top2);
+const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
+float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
+void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a);  // the scoreboard's swatch, the frags on it
+void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);   // the screenshot darkened for a board; `name` along its top (NULL: none)
+float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
+void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);   // on a map shot: its winner's dot, the board under the name — from the left, or centred
+
+// ---- a fetch not in yet; a page with nothing to show (qwl_fetch.c)
+// A fetch that isn't READY, in place of what it would show, centred in r. On
+// its way (once it's taken a moment: a quick answer never flashes it): the
+// spinner and LOADING <what>, and that the server's slow once it is. Failed:
+// what couldn't load and why (or that the server can't be reached), and TRY
+// AGAIN (Fetch_RetryId). A tall box gets the full panel, a short one a line.
+// `what` in caps ("MATCHES"); READY draws nothing.
+void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error);
+#define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
+int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
+void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
+// A page with nothing to show (fetched, empty), in place of what it would:
+// a panel, what's missing big (title, caps), a line on why, and the button
+// (id, its label) to the way out of it (label NULL: none).
+void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int button, const char *label);
+#define EMPTY_PANEL_H WP(260)   // its height...
+#define EMPTY_NOTE_H  WP(180)   // ...with no button
+
+// ---- the side panel (qwl_side.c), Overwatch's: in from the right edge over
+// everything, the window's full height, the rest dimmed behind it; its head
+// (a kicker over a title, a line under it, its close) and what it holds
+// follow it in. k: how far in (0..1, linear: eased here); its content's
+// entrance runs from t0. Returns the body, under the head.
+#define SIDE_W          WP(500)
+#define SIDE_OPEN_S     0.34f   // its slide in: eased in and out, unhurried
+#define SIDE_SHUT_S     0.24f   // ...and out, a little quicker
+typedef struct { const char *kicker, *title, *sub; int scrim, panel, close; } qwl_side_t;
+qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S);
+float      SideClock(double t0);                      // the content's clock (Stagger it)
+void       Draw_Cross(qwl_rect_t x, int id, float k);   // a cross to close or dismiss with, k how present (the overall alpha aside); lit under the pointer
+// ...what its two users (notifications, friends) share: a panel's state —
+// open, how far in (k), its content's entrance clock, its list's scroll.
+typedef struct { qbool open; float k; double t0; qwl_scroll_t scroll; } qwl_sidepanel_t;
+void  Side_Open(qwl_sidepanel_t *s);   // open: its content in from now, at the top (the caller shuts the other one)
+// Once a frame: its slide stepped (SIDE_OPEN_S in, SIDE_SHUT_S out); while any
+// of it shows, `panel` drawn, fading in over the first half. False: shut.
+qbool Side_Draw(qwl_sidepanel_t *s, float dt, void (*panel)(float dt));
+// A key while it's open: not its (SIDE_KEY_PASS: a click, the console), its
+// list scrolled (SIDE_KEY_USED: the wheel, the arrows), or the panel's own to
+// handle (SIDE_KEY_OTHER: ESC...).
+enum { SIDE_KEY_PASS, SIDE_KEY_USED, SIDE_KEY_OTHER };
+int   Side_Key(qwl_sidepanel_t *s, int key);
+void  Side_Shade(const qwl_sidepanel_t *s, qwl_rect_t list);   // more of its list below: its foot fades out
+// Its list rebuilt only when what it's made from changed: the API snapshot's
+// gen, the examples' (mock: whether they're in). seen: the last two seen ({ -1, -1 } at first).
+qbool Side_Changed(int seen[2], int gen, qbool mock, int mock_gen);
+void  Side_MockDrop(void *items, int *n, size_t size, int i, int *gen);   // example i out of its list (n of size each), gen bumped
+
+// ---- the rest (qwl_menu_common.c)
+extern const qwl_mode_t qwl_modes[QWL_MODES];   // the modes: ids as the server's, labels, team sizes
+float PageMargin(void);             // a page's content this far in from the screen's sides
+float PageContentW(float most);     // ...its width between them, `most` at most
+// Players' looks as the screen has met them (ladder rows, rosters, reports):
+// a profile opens dressed in these while its own data is on the way, never
+// in the defaults first.
+typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
+void  Seed_Player(const char *name, const char *avatar, const char *cover, const char *frame);   // NULL: keep what's known
+const qwl_seed_t *Seed_At(const char *name);   // what's known of them, NULL: nothing
+void  Prefetch_Player(const char *who);   // a name under the pointer: their profile and its art, ahead
+// Names to press (a player's: their profile), numbered afresh each frame: the
+// page resets its table as it starts drawing; each name drawn takes the next
+// region id (from id0; -1: none — no name, or the table full, said once);
+// a click or a hover gives the name back. A row lit while the pointer's on any
+// of its names marks where they start and end (Names_Mark before and after)
+// and asks Names_Under(from, to) — last frame's numbering, which holds.
+#define QWL_NAME_LEN 40
+typedef struct {
+	const char *what;                 // its QWL_TableFull name: "pressable names (AC_NAMES)"
+	int id0, cap;                     // its first region id; how many it holds
+	char (*names)[QWL_NAME_LEN];      // ...the page's table of them, cap long
+	int n;                            // taken this frame
+} qwl_names_t;
+void        Names_Reset(qwl_names_t *T);
+int         Names_Hit(qwl_names_t *T, const char *username);
+const char *Names_Get(const qwl_names_t *T, int id);   // the name region id stands for; NULL: not one of these
+int         Names_Mark(const qwl_names_t *T);
+qbool       Names_Under(const qwl_names_t *T, int from, int to);
+const qwl_me_t *Me_Now(void);   // the signed-in player, as of this frame (one copy of QWL_API_Me a frame)
 // The warrior: PLAY's hero, his look picked in PROFILE > CUSTOMIZATION. Live
 // in 3D, rigged (his .rig, a helmet a part of it on the head bone) and alive —
 // breathing, now and then looking round, his eyes on the pointer (`look`,
@@ -387,88 +420,29 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);
 qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha);
 void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);   // the light he stands in: a pool round him, a brighter one at his feet
 const char *Customization_HeroWear(void);   // the parts he wears, comma separated (picked in CUSTOMIZATION)
-// Animated hex portrait frames (qwl_frames.c): `r` is the frame's box, the
-// portrait drawn inside; `id` the base of the two FX emitter ids it uses.
-typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
-// `hero`, when given, is a cut-out figure (hexhero-<hero>-*) in place of the
-// avatar: on black inside the frame, its head over the frame's top.
-void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id);
-void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
-
-#define QWL_SPIN_R 17         // the spinner's radius (the queue's, ENTERING ...'s)
-#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left
-void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius (qwl_menu_shell.c)
-void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
-// A fetch that isn't READY, in place of what it would show, centred in r
-// (qwl_menu_common.c). On its way (once it's taken a moment: a quick answer
-// never flashes it): the spinner and LOADING <what>, and that the server's
-// slow once it is. Failed: what couldn't load and why (or that the server
-// can't be reached), and TRY AGAIN (Fetch_RetryId). A tall box gets the full
-// panel, a short one a line. `what` in caps ("MATCHES"); READY draws nothing.
-void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error);
-#define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
-// A page with nothing to show (fetched, empty), in place of what it would:
-// a panel, what's missing big (title, caps), a line on why, and the button
-// (id, its label) to the way out of it (qwl_menu_common.c).
-void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int button, const char *label);
-// A mode's living art on a tile's or a panel's right, as PLAY's tile has it
-// (the words on its left), cut to clip: t into its sequence (idle: still and grey).
-void  Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle);
-#define EMPTY_PANEL_H WP(260)   // its height
-int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
-void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
-const char *FmtThousands(int n);
-int TierByElo(int elo);
-float Clamp01(float v);
-float EaseInCubic(float t);
-float EaseOutQuint(float t);
-float EaseOutCubic(float t);
-float EaseOutBack(float u);   // past its end and back: an overshoot that settles
-color_t HexMix(unsigned a, unsigned b, float k);   // hex a toward hex b by k, opaque
-color_t ColorMix(color_t a, color_t b, float k);   // ...colour a toward colour b
-float EaseInOutCubic(float t);
-float Stagger(float t, int i, float step, float dur);
-float ViewClock(double t0);
-float HeaderIn(int i, float step, float dur);
-float ArriveIn(float t, float at, float dur);   // an element arriving `at` into clock t, over dur as timed (not QWL_ENTER_PACE's): 0..1, cubic out
-float PageMargin(void);             // a page's content this far in from the screen's sides
-float PageContentW(float most);     // ...its width between them, `most` at most
-float PushAlpha(float a);
-void PopAlpha(float old);
-float Draw_Flag(float x, float cy, const char *cc);
+float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width
 float Draw_FlagH(float x, float cy, float h, const char *cc);   // ...h tall
-const char *FmtDate(double when, const char *fmt);
-const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
-// The facets (stage-poly, low-poly): the pattern's place laid from (x, y), w
-// wide; its facets lighting in waves in c over it, cut to clip (fade: out to
-// the right 1, the left -1, or not 0); and a band of them in r (its top
-// strip), alpha strong at one end, fading out to the other (fade), lighting
-// in waves when strong enough to show them; the pattern tile wide, repeated
-// across r (0: once, as wide as r).
-qwl_rect_t FacetArt(float x, float y, float w);
-void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade);
-void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile);
-color_t QwlrColor(float r);
-void  Item_Equip(const qwl_item_t *it);                                        // wear it
-qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it...
-qbool Item_WornBy(const qwl_me_t *me, const qwl_item_t *it);                   // ...as of a snapshot of them (many items a frame: one QWL_API_Me)
-void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
-#define PANEL_TITLE_H WP(36)   // a panel's title row, above its card
-#define PANEL_GAP     WP(8)    // between the title and the card
 #define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint);
 void Draw_SectionTitleTint(float x, float y, float w, float h, const char *title, const char *hint, color_t c);   // ...its title in c
+void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
+void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count);
 // A day's heading over its matches (the profile's history, RECENT): its weekday and date at x, in
 // a row DAY_H tall from y. Returns the cap line the row's figures share (on its right: the caller's).
 #define DAY_H WP(54)
 float Draw_DayHeading(float x, float y, double when);
+float Draw_DayHeadingText(float x, float y, const char *text);   // ...a heading of its own words in its place (SCHEDULED GAMES' LATER)
 // A list's picked row (rows h tall, the list from top, the picked one at below it): the accent
 // card, easing from row to row along the list (g: scrolling carries it with the rows, never easing),
 // grown with the row (grow_id: its region). Drawn between the rows' grounds and their contents.
 void Draw_PickedRow(qwl_glide_t *g, float x, float w, float top, float at, float h, int grow_id, float dt);
-
+void  Item_Equip(const qwl_item_t *it);                                        // wear it
+qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it...
+qbool Item_WornBy(const qwl_me_t *me, const qwl_item_t *it);                   // ...as of a snapshot of them
+void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
+void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more of a page below: its edge fades out above the footer
 // A season picker's options (the ladder's, the profile's), newest first: the
 // one on now is the live one (id 0); between seasons, with none on, CURRENT
 // leads them. Before the list's in: the one on now alone.
@@ -485,49 +459,26 @@ typedef struct {
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now);   // rebuilt only when what they come from changed
 int  Season_Index(const qwl_season_opts_t *o, int id);                 // the option showing season id, -1 none
 void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id back to the live one (0) once the list's in without it
-void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
-color_t RankColor(int rank, color_t rest);
-unsigned RarityHex(int rarity);   // (0 common .. 4 mythic)
-color_t RarityColor(int rarity, int a);
-const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
-const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
-void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count);
-const char *FmtK(int n);
-color_t QwBright(int c, int a);
-color_t QwSwatch(int c, int a);
-color_t QwLight(int c, int a);   // a side's light: QwBright, 16 lifted to a lit grey
-const char *QwPlain(const char *raw);
+// A mode's living art on a tile's or a panel's right, as PLAY's tile has it
+// (the words on its left), cut to clip: t into its sequence (idle: still and grey).
+void  Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle);
+// The facets (stage-poly, low-poly): the pattern's place laid from (x, y), w
+// wide; its facets lighting in waves in c over it, cut to clip (fade: out to
+// the right 1, the left -1, or not 0); and a band of them in r (its top
+// strip), alpha strong at one end, fading out to the other (fade), lighting
+// in waves when strong enough to show them; the pattern tile wide, repeated
+// across r (0: once, as wide as r).
+qwl_rect_t FacetArt(float x, float y, float w);
+void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade);
+void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile);
 
-// ---- a match's sides (qwl_menu_common.c): their light (text, dots, bars) and
-// swatch (a scoreboard's frag box) — a clan's kit when the side has one (`kit`:
-// its top colour; -1: none, red / blue), 0 for no side
-qbool   SideKits(int top1, int top2);          // both sides have a kit, and they differ: wear them
-color_t SideLight(int team, int kit, int a);
-color_t SideSwatch(int team, int kit, int a);
-
-// ---- the map shot (qwl_menu_common.c): a map's screenshot with its scoreboard
-// on it, as the web draws it (RECENT GAMES, the MATCH REPORT)
-#define SHOT_ASPECT (16.0f / 9.0f)
-#define SHOT_TOP    WP(36)   // its name along the top, the board under it
-#define SHOT_ROW    WP(20)   // a line of the board
-#define SHOT_LINES  16       // ...the most it has (team indexes: 0..2, as the parsers give them)
-typedef struct { const char *who, *username; int frags, team; } qwl_shotline_t;   // a player on the board (`who` raw: the board reads QW names plain)
-typedef struct {
-	const qwl_shotline_t *lines; int n;   // its players, in any order
-	int frags[2], winner;                 // the sides' frags; who won it (0: no one yet)
-	qbool sides;                          // a team game: the sides' totals over the players
-	const char *side_name[2];             // ...their names (NULL: none)
-	color_t swatch[3], light[3];          // each side's (SideSwatch / SideLight, 0: none)
-	int (*hit)(const char *username);     // a name's region (its profile), -1: none
-} qwl_shotboard_t;
-const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
-float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
-void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a);  // the scoreboard's swatch, the frags on it
-void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);   // the screenshot darkened for a board; `name` along its top (NULL: none)
-float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
-void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);   // on a map shot: its winner's dot, the board under the name — from the left, or centred
-
-const char *CountryName(const char *cc);
+// ---- hex frames (qwl_frames.c): animated portrait frames; `r` is the frame's
+// box, the portrait drawn inside; `id` the base of the two FX emitter ids it
+// uses. `hero`, when given, is a cut-out figure (hexhero-<hero>-*) in place of
+// the avatar: on black inside the frame, its head over the frame's top.
+typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN } qwl_hexframe_t;
+void Draw_HexFrame(qwl_rect_t r, qwl_hexframe_t style, const char *avatar, const char *hero, int id);
+void Draw_FxLab(void);   // qwl_fxlab 1: the frames on show (dev)
 
 // ---- splash (qwl_splash.c): the start's, over everything till it's gone
 float Splash_Cover(qbool *going);   // the frame's: how much of the screen it covers (1 all, 0 gone), going once it's ready; *going: true the frame it starts to go
@@ -548,19 +499,23 @@ void Backdrop_Hole(qwl_rect_t r);   // no backdrop in r next frame (asked each f
 void Draw_BackdropBand(qwl_rect_t band);
 void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
-void Draw_TopBar(const qwl_navtabs_t *own);
-qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)   // the nav, or a page's own tabs in its place
-void Draw_FooterHints(void);
-void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW (qwl_menu_shell.c)
+void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
+qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)
+void Draw_FooterHints(const char *hint);   // the footer: the page's key hints (NULL: ESC back), or the game's way back
+void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
 float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
+#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left
+void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius
+void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
 
-// ---- signin (qwl_page_signin.c)
-extern CEditBox login_email;
-extern CEditBox login_pass;
+// ---- signin (qwl_page_signin.c): the card shown while signed out
+void  Signin_Init(void);   // its fields, empty
 qbool Login_Key(int key, wchar unichar);
-void Draw_SignInScreen(void);
+void  Draw_SignInScreen(void);
+qbool Signin_Click(int id);
+void  Signin_Persist(qwl_persist_t *p);
 
 // ---- home's news (qwl_page_home_news.c)
 void  Draw_NewsCard(float x, float y, float w, float e);   // the newest update under the season's copy, e of it in
@@ -574,32 +529,36 @@ int   News_Unread(void);                                   // ...how many update
 void  News_Persist(qwl_persist_t *p);
 
 // ---- profile (qwl_page_profile.c)
-extern char prof_user[40];
 float TabIn(int i, float step, float dur);
 void Profile_Open(const char *name);
 
 // ---- ladder (qwl_page_ladder.c)
 void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes)
 
-// ---- clips (qwl_page_clips.c)
+// ---- clips (qwl_page_clips.c): the card (profile CLIPS tab, the Clips page),
+// the replay hand-off. A clip is a cut of a match demo. Pressing one plays it
+// here, in the engine (qwl_clip.c): the demo is fetched, the replay jumps to
+// the cut and watches through the POV player's eyes, and the screen comes back
+// at its end.
 const char *ClipModeLabel(const char *id);
 float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt);
-void Draw_ClipModal(void);
+void Draw_ClipModal(float dt);
 
-// ---- match (qwl_page_match.c)
+// ---- match report (qwl_page_match.c)
 void MatchReport_Open(int id);
-enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_TEAMS };
-void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of them
 
-// ---- clans (qwl_page_clans.c)
-extern int clan_view;
+// ---- tournaments (qwl_page_tourn.c)
+enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_TEAMS };   // a tournament's tabs, in order
+void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of them
 
 // ---- replay (qwl_page_replay.c)
 extern float rp_vis;
 qbool Replay_Key(int key);
 void Draw_Replay(float dt);
 
-// ---- settings (qwl_page_settings.c)
+// ---- settings (qwl_page_settings.c): ezQuake's own option pages
+// (menu_options.c), read live and drawn our way
+extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 void Settings_Open(void);
 void Settings_Close(void);
 // ...its SET UP MY QUAKE wizard (qwl_page_setup.c)

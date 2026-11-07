@@ -9,6 +9,7 @@ verdict and the score. Here: the page and what its files share
 */
 
 #include "qwl_page_match.h"
+#include "qwl_clip.h"
 
 static int          mr_id = 0;
 static qwl_tab_t    mr_return = TAB_PROFILE;   // where back goes
@@ -19,8 +20,9 @@ TRANSIENT static double mr_tab_t0;             // the open tab's arrival
 TRANSIENT static int    mr_maps = 2;           // the open report's maps (one: no MAP BY MAP)
 TRANSIENT static int    mr_goto = -1;          // MAP BY MAP: the map to scroll to once it's laid out (SUMMARY's map pressed), -1 none
 TRANSIENT static char   mr_me[40];             // who's signed in, this frame (MrIsMe)
-TRANSIENT static char   mr_names[MR_NAMES][40];   // pressable names -> who (numbered afresh each frame)
-TRANSIENT static int    mr_name_n, mr_row_n;      // ...and this frame's counts, names and table rows
+TRANSIENT static char   mr_name_buf[MR_NAMES][QWL_NAME_LEN];
+TRANSIENT static qwl_names_t mr_names = { "pressable names (MR_NAMES)", HIT_MRNAME0, MR_NAMES, mr_name_buf, 0 };   // pressable names -> who (numbered afresh each frame)
+TRANSIENT static int    mr_row_n;                 // this frame's table rows
 static const char *mr_tab_names[MR_TABS] = { "SUMMARY", "MAP BY MAP", "OVERALL" };
 
 void MatchReport_Open(int id)
@@ -33,7 +35,7 @@ void MatchReport_Open(int id)
 	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
-		page_t0 = UI_Now();
+		qwl_page_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 		UI_Sound(QWL_SND_WHOOSH);
 	}
@@ -66,14 +68,16 @@ float MrIn(int i, float step, float dur)
 
 int MrNameHit(const char *username)
 {
-	if (!username[0] || mr_name_n >= MR_NAMES) return -1;
-	strlcpy(mr_names[mr_name_n], username, sizeof(mr_names[0]));
-	return HIT_MRNAME0 + mr_name_n++;
+	return Names_Hit(&mr_names, username);
 }
 
 int MrRowHit(void)
 {
-	return mr_row_n < MR_ROWS ? HIT_MRROW0 + mr_row_n++ : -1;
+	if (mr_row_n >= MR_ROWS) {
+		QWL_TableFull("scoreboard rows (MR_ROWS)", MR_ROWS);
+		return -1;
+	}
+	return HIT_MRROW0 + mr_row_n++;
 }
 
 // A name that opens its player's profile (when it belongs to an account):
@@ -83,7 +87,8 @@ float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char 
 	int hit = MrNameHit(username);
 	float w;
 	label = QwPlain(label);   // a nick dressed in QW characters, readable in our font
-	w = min(UI_TextWidth(t, label), max_w);
+	w = UI_TextWidth(t, label);
+	w = min(w, max_w);
 	if (hit >= 0) {
 		qbool hot = UI_Hover() == hit;
 		if (hot) t.color = COL_ACCENT_HOT;
@@ -129,22 +134,17 @@ const char *MrSideLabel(const qwl_matchrep_t *M, int t)
 	return MrTeamLabel(M, t);
 }
 
-// A side's kit: its clan's top colour when it's a prac's or a fixture's and
-// both clans have one that differ (SideKits), else -1 (red / blue) — as
-// RECENT GAMES reads it (Rc_Kit) and the web's report does.
-int MrKit(const qwl_matchrep_t *M, int t)
-{
-	return M->clans && t >= 1 && t <= 2 && SideKits(M->clan[0].topcolor, M->clan[1].topcolor) ? M->clan[t - 1].topcolor : -1;
-}
-
+// A side's colours: its clan's kit when it's a prac's or a fixture's and both
+// clans have one that differ, else red / blue (SideLightOf / SideSwatchOf, as
+// RECENT GAMES reads them and the web's report does).
 color_t MrLight(const qwl_matchrep_t *M, int t, int a)
 {
-	return SideLight(t, MrKit(M, t), a);
+	return SideLightOf(M->clans, M->clan[0].topcolor, M->clan[1].topcolor, t, a);
 }
 
 color_t MrSwatch(const qwl_matchrep_t *M, int t, int a)
 {
-	return SideSwatch(t, MrKit(M, t), a);
+	return SideSwatchOf(M->clans, M->clan[0].topcolor, M->clan[1].topcolor, t, a);
 }
 
 // ---------------------------------------------------------------------------
@@ -258,27 +258,15 @@ const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
 // the top unless what it's on names the map.
 static void MrBoard(const qwl_matchrep_t *M, const qwl_mr_map_t *m, qwl_shotboard_t *b, qwl_shotline_t *lines)
 {
-	int k;
-	memset(b, 0, sizeof(*b));
-	for (k = 0; k < m->player_count; k++) {
+	int k, n = min(m->player_count, QWL_MR_PLAYERS);
+	for (k = 0; k < n; k++) {
 		lines[k].who = MrWho(&m->players[k]);
 		lines[k].username = m->players[k].username;
 		lines[k].frags = m->players[k].frags;
 		lines[k].team = m->players[k].team;
 	}
-	b->lines = lines;
-	b->n = m->player_count;
-	b->frags[0] = m->t1;
-	b->frags[1] = m->t2;
-	b->winner = m->winner_team;
-	b->sides = M->team_mode;
-	b->side_name[0] = MrTeamLabel(M, 1);
-	b->side_name[1] = MrTeamLabel(M, 2);
-	for (k = 0; k < 3; k++) {
-		b->swatch[k] = MrSwatch(M, k, 255);
-		b->light[k] = MrLight(M, k, 255);
-	}
-	b->hit = MrNameHit;
+	ShotBoard_Init(b, lines, n, m->t1, m->t2, m->winner_team, M->team_mode, MrNameHit);
+	ShotBoard_Sides(b, MrTeamLabel(M, 1), MrTeamLabel(M, 2), M->clans, M->clan[0].topcolor, M->clan[1].topcolor);
 }
 
 float MrShotH(const qwl_matchrep_t *M, const qwl_mr_map_t *m, float w)
@@ -307,12 +295,12 @@ void Draw_MrShot(qwl_rect_t c, const qwl_matchrep_t *M, const qwl_mr_map_t *m, q
 static void Draw_MatchReport(float dt)
 {
 	const qwl_matchrep_t *M = &mr_snap;
-	qwl_me_t me = QWL_API_Me();   // (once a frame: MrIsMe reads its name)
 	float w = WP(PROF_W), x0 = (CW - w) / 2, y, goto_at = -1;
 	int i;
 
-	mr_name_n = mr_row_n = 0;
-	strlcpy(mr_me, me.username, sizeof(mr_me));
+	Names_Reset(&mr_names);
+	mr_row_n = 0;
+	strlcpy(mr_me, Me_Now()->username, sizeof(mr_me));   // (once a frame: MrIsMe reads it)
 	QWL_API_MatchReport(mr_id, &mr_snap);
 	UI_ScrollStep(&mr_scroll, dt);
 
@@ -364,7 +352,7 @@ static void MatchRep_Watch(int mi)
 
 static qbool MatchRep_Click(int id)
 {
-	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
+	if (Names_Get(&mr_names, id)) Profile_Open(Names_Get(&mr_names, id));
 	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH_LAST) MatchRep_Watch(id - HIT_MRWATCH0);
 	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) { MatchRep_Tab(MR_BYMAP); mr_goto = id - HIT_MRMAP0; }   // ...scrolled to it
 	else return false;
@@ -373,7 +361,7 @@ static qbool MatchRep_Click(int id)
 
 static void MatchRep_Hover(int id)
 {
-	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Prefetch_Player(mr_names[id - HIT_MRNAME0]);
+	Prefetch_Player(Names_Get(&mr_names, id));   // (NULL, not a name: nothing)
 }
 
 // qwl_match <id>: a match report

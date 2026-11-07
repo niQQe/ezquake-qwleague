@@ -10,6 +10,8 @@ QWLeague screen — PROFILE: MASTERY (qwl_page_profile.h).
 #define MS_TIP_GLOW_W WP(40)   // ...its light this wide...
 #define MS_TIP_CORE   WP(5)    // ...its white core this big
 
+TRANSIENT static qwl_achs_t ms_snap;   // theirs, a snapshot: kept between frames, refreshed only when it changes
+
 static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 {
 	int cur = A->fams[f].current, n = A->fams[f].tier_count, tier = 0, i, goal;
@@ -103,8 +105,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 
 float ProfMastery_Draw(float x0, float y0, float w, const char *who)
 {
-	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
-	qwl_achs_t *A = &snap;
+	qwl_achs_t *A = &ms_snap;
 	const int cols = 4;   // four across: the page is wide (career, four; arsenal, two rows of four)
 	float y = y0, cw = (w - (cols - 1) * WP(14)) / cols, ch = WP(218);
 	int g, i, k, earned = 0, total = 0;

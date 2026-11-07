@@ -30,7 +30,7 @@ static qbool  sp_done;  // ...gone (once a start: a live reload keeps it gone)
 // Whether it's waited long enough: its moment, and (signed in) your account in.
 static qbool Splash_Ready(float t)
 {
-	qwl_me_state_t me = QWL_API_Me().state;
+	qwl_me_state_t me = Me_Now()->state;
 	if (t < SP_MIN) return false;
 	return t >= SP_MAX || !QWL_API_HasSession() || me != QWL_ME_LOADING;
 }

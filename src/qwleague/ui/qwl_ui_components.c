@@ -145,11 +145,13 @@ void UI_PicRounded(qwl_rect_t r, const char *name, float aspect, float radius, f
 
 // The same with the picture wherever `art` puts it (moving, growing), cut to
 // r with its corners rounded; tint: its colour times that (NULL: as it is).
+// The strips go through QWLUI_Strip: the picture found once, not a row.
 static void PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, const color_t *tint, float radius, float alpha)
 {
 	float px = 1.0f / qwl_ui.s, edge;   // a screen pixel, in canvas units
 	int k, n, pass;
 	if (r.w <= 0 || r.h <= 0) return;
+	if (!QWLUI_StripsBegin(art, name, tint)) return;
 	radius = min(radius, min(r.w, r.h) / 2);
 	// the corners' rows, a screen pixel each, edge to edge with the middle: a row
 	// drawn twice (a strip overlapping the next) would show as a line through a
@@ -157,16 +159,12 @@ static void PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, const c
 	n = (int)ceilf(radius / px);
 	for (k = 0; k < n; k++) {
 		float dy = radius - (k + 0.5f) * px, dx = radius - (float)sqrt(max(0.0f, radius * radius - dy * dy));
-		for (pass = 0; pass < 2; pass++) {   // the top row's strip, then the bottom's
-			UI_ClipBegin(Rect(r.x + dx, pass ? r.y + r.h - (k + 1) * px : r.y + k * px, r.w - 2 * dx, px));
-			if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
-			UI_ClipEnd();
-		}
+		for (pass = 0; pass < 2; pass++)   // the top row's strip, then the bottom's
+			QWLUI_Strip(Rect(r.x + dx, pass ? r.y + r.h - (k + 1) * px : r.y + k * px, r.w - 2 * dx, px), alpha);
 	}
 	edge = n * px;
-	UI_ClipBegin(Rect(r.x, r.y + edge, r.w, r.h - 2 * edge));
-	if (tint) UI_PicTint(art, name, *tint, alpha); else UI_Pic(art, name, alpha);
-	UI_ClipEnd();
+	QWLUI_Strip(Rect(r.x, r.y + edge, r.w, r.h - 2 * edge), alpha);
+	QWLUI_StripsEnd();
 }
 
 void UI_PicRoundedAt(qwl_rect_t r, qwl_rect_t art, const char *name, float radius, float alpha)
@@ -183,7 +181,7 @@ void UI_PicRoundedTintAt(qwl_rect_t r, qwl_rect_t art, const char *name, color_t
 // and right edges each `sl` / `sr` further right at the top than at the foot
 // (0: straight), its left corners rounded by `rl` (a straight left edge's). A
 // clip can only cut square, so it's drawn as strips a screen pixel tall, each
-// cut to the edges at its height.
+// cut to the edges at its height (QWLUI_Strip: the picture found once).
 void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float sr, float rl, float alpha)
 {
 	qwl_rect_t art;
@@ -191,14 +189,14 @@ void UI_PicSlanted(qwl_rect_t r, const char *name, float aspect, float sl, float
 	if (r.w <= 0 || r.h <= 0) return;
 	art = span / r.h > aspect ? Rect(r.x, r.y + (r.h - span / aspect) / 2, span, span / aspect)
 	                          : Rect(r.x + (span - r.h * aspect) / 2, r.y, r.h * aspect, r.h);
+	if (!QWLUI_StripsBegin(art, name, NULL)) return;
 	for (y = 0; y < r.h; y += px) {
 		float u = 1 - (y + px / 2) / r.h, x0 = r.x + sl * u, x1 = r.x + r.w + sr * u, cy = y + px / 2;
 		float dy = cy < rl ? rl - cy : cy > r.h - rl ? cy - (r.h - rl) : 0;   // into a left corner's curve
 		if (dy > 0) x0 += rl - (float)sqrt(max(0.0f, rl * rl - dy * dy));
-		UI_ClipBegin(Rect(x0, r.y + y, x1 - x0, px + 0.01f));
-		UI_Pic(art, name, alpha);
-		UI_ClipEnd();
+		QWLUI_Strip(Rect(x0, r.y + y, x1 - x0, px + 0.01f), alpha);
 	}
+	QWLUI_StripsEnd();
 }
 
 // A round chevron button (dir -1 left, +1 right).
@@ -238,7 +236,7 @@ void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame)
 // The round accent play button, swelling with hover weight k.
 void UI_PlayDisc(float cx, float cy, float r, float k, qbool busy)
 {
-	float s = r * (1 + 0.12f * k), a = busy ? 0.55f + 0.45f * (float)sin(curtime * 6) : 1.0f;
+	float s = r * (1 + 0.12f * k), a = busy ? 0.55f + 0.45f * (float)sin(UI_AnimTime() * 6) : 1.0f;
 	UI_Pic(Rect(cx - s * 2.6f, cy - s * 1.6f, s * 5.2f, s * 3.2f), "glow-accent", 0.25f + 0.35f * k);
 	UI_Circle(cx, cy, s, QWL_RGB(QWL_HEX_ACCENT, (int)(235 * a)));
 	UI_Pic(Rect(cx - s * 0.36f, cy - s * 0.42f, s * 0.84f, s * 0.84f), "icon-play", 1.0f);

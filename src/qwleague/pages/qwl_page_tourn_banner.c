@@ -5,22 +5,6 @@ name's lockup, the hero the list and a tournament open on (qwl_page_tourn.h).
 
 #include "qwl_page_tourn.h"
 
-// The banner: art (the marine breaks out above the frame), and over its
-// darkened left the tournament: kind and status, its name, four figures.
-
-// Embers drifting up through a rect (the stage's life).
-void Draw_StageEmbers(qwl_rect_t r, int n, float a)
-{
-	int i;
-	for (i = 0; i < n; i++) {
-		float u = (float)fmod(curtime * (0.05 + 0.04 * Hash01(i * 7)) + Hash01(i * 13), 1.0);
-		float x = r.x + r.w * (0.25f + 0.5f * Hash01(i * 31)) + (float)sin(curtime * 0.7 + i) * 14, y = r.y + r.h * (1 - u);
-		UI_Circle(x, y, 1.2f + 1.4f * Hash01(i * 5), QWL_RGB(QWL_HEX_EMBER, (int)(220 * a * sin(u * M_PI))));
-	}
-}
-
-// The stage: the key art, the event's lockup in the middle (status, name, what
-// it is), a countdown, the calls to act. Pressing anywhere opens it.
 // The key art in a full-bleed band, lit in the event's hue: pushed in as it
 // arrives, drifting against the pointer (parallax), melting into the page.
 void Draw_TourBand(float top, float h, const char *slug, float e, const char *pic)
@@ -74,6 +58,9 @@ float Draw_TourLockup(float x, float y, float w, const char *name, qbool center,
 	return y + cap;
 }
 
+// The stage: the key art (the band, a beam and embers rising through it), the
+// event's lockup in the middle (status, name, what it is), a countdown, the
+// calls to act (big). Pressing anywhere opens it (id; 0: not pressable).
 float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, float e, qbool big)
 {
 	float h = WP(560), top = y - WP(26), cx = x0 + w / 2, ly, t = (float)min(UI_Now() - tour_t0, (double)PageClock() + 1);
@@ -81,8 +68,8 @@ float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, fl
 	color_t hue = TourHue(T->slug, 255);
 	float old = PushAlpha(e);
 	Draw_TourBand(top, h, T->slug, e, "tourn/stage-mono");
-	UI_PicTint(Rect(cx - WP(110), top + h * 0.42f, WP(220), h * 0.5f), "relic-beam", hue, 0.35f + 0.15f * (float)sin(curtime * 1.6));
-	Draw_StageEmbers(Rect(0, top, CW, h), 34, e);
+	UI_PicTint(Rect(cx - WP(110), top + h * 0.42f, WP(220), h * 0.5f), "relic-beam", hue, 0.35f + 0.15f * (float)sin(UI_AnimTime() * 1.6));
+	Draw_Embers(Rect(0, top, CW, h), 34, e);
 	if (id) UI_Region(id, Rect(x0, top + WP(30), w, h - WP(60)));
 
 	ly = top + WP(70);

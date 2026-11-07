@@ -1,19 +1,65 @@
 /*
-QWLeague match — the modes, as the flow shows them: each one's colour, and its
-living art (PLAY's tiles, the ready modal's card). The modes themselves are the
-screen's table (qwl_modes, qwl_menu.h); their queues, the match's state's.
+QWLeague match — the modes, as the flow shows them: their queues' names and
+what they are, each one's colour, and its living art (PLAY's tiles, the ready
+modal's card). The modes themselves are the screen's table (qwl_modes,
+qwl_menu.h); their queues, the match's state's.
 */
 
 #include "qwl_match_internal.h"
 
-#define MO_HEX_AIM    0x2fb8e0   // the modes' colours (1on1's: the accent)
-#define MO_HEX_2ON2   0x3fbf6a
-#define MO_HEX_4ON4   0x8a6cf5
-#define MO_HEX_4ON4X  0xe8a530
+// ---------------------------------------------------------------------------
+// their names
+
+// The mode across the top a queue belongs to (the premade teams to theirs).
+int Match_BaseOf(int mi)
+{
+	int i;
+	if (!qwl_modes[mi].arranged) return mi;
+	for (i = 0; i < MATCH_BASES; i++) if (qwl_modes[i].team_size == qwl_modes[mi].team_size) return i;
+	return 0;
+}
+
+// A premade team plays its solo mode's pool: "2on2at" -> "2on2".
+void Match_PoolOf(int mode, char *out, size_t size)
+{
+	strlcpy(out, qwl_modes[Match_BaseOf(mode)].id, size);
+}
+
+// A queue's name: "RANKED 1ON1", "UNRANKED 2ON2", "PREMADE 4ON4".
+const char *Match_ModeName(int code)
+{
+	const qwl_mode_t *m;
+	if (code < 0) return "";
+	m = &qwl_modes[code & ~MATCH_UNRANKED];
+	if (code & MATCH_UNRANKED) return va("UNRANKED %s", UI_Upper(m->label));
+	return va("%s %s", m->arranged ? "PREMADE" : "RANKED", UI_Upper(m->label));
+}
+
+// A queue's mode as a glyph ("1V1", "AIM"), and what it is ("SOLO  -  BEST
+// OF 3": the series' maps the server's once it's your match's, else a series'
+// as a rule).
+const char *Match_QueueGlyph(int code)
+{
+	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_UNRANKED];
+	return Match_BaseOf(code & ~MATCH_UNRANKED) == MATCH_MODE_AIM ? "AIM" : va("%dV%d", m->team_size, m->team_size);
+}
+
+const char *Match_QueueSub(int code)
+{
+	const qwl_mm_t *mt = Match_Session();
+	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_UNRANKED];
+	int bo = mt && Match_ModeIndex(mt->mode) == (code & ~MATCH_UNRANKED) ? Match_SeriesMaps() : MATCH_BEST_OF;
+	const char *series = bo > 1 ? va("BEST OF %d", bo) : "ONE MAP";
+	if (code & MATCH_UNRANKED) return m->team_size > 1 ? "AUTO-FILLED  -  NO POINTS AT STAKE" : "SOLO  -  NO POINTS AT STAKE";
+	return va("%s  -  %s", m->arranged ? "YOUR TEAM" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED" : "SOLO", series);
+}
+
+// ---------------------------------------------------------------------------
+// their colours
 
 unsigned Match_ModeHex(int base)
 {
-	static const unsigned hex[MATCH_BASES] = { QWL_HEX_ACCENT, MO_HEX_AIM, MO_HEX_2ON2, MO_HEX_4ON4, MO_HEX_4ON4X };
+	static const unsigned hex[MATCH_BASES] = { QWL_HEX_ACCENT, QWL_HEX_MODE_AIM, QWL_HEX_MODE_2ON2, QWL_HEX_MODE_4ON4, QWL_HEX_MODE_4ON4X };   // (1on1's: the accent)
 	return hex[bound(0, base, MATCH_BASES - 1)];
 }
 
@@ -53,6 +99,9 @@ color_t Match_QueueColor(int i)
 	return code >= 0 ? Match_ModeColor(Match_BaseOf(code & ~MATCH_UNRANKED), 255) : Match_PickedColor();
 }
 
+// ---------------------------------------------------------------------------
+// their art
+
 // A mode's living art (the warrior, tools/art, cut out of its black, over
 // paint in the mode's colour): two poses. Played (PLAY's tile under the
 // pointer, the ready modal's card) the first glides in, then the second takes
@@ -62,7 +111,6 @@ color_t Match_QueueColor(int i)
 #define MO_ART_HOLD   0.10f   // ...held this long
 #define MO_ART_SWAP   0.28f   // ...the second taking over, growing
 #define MO_ART_TALL   1.9f    // the figure this many times the tile's height (its upper body shows)
-#define MO_HEX_IDLE   0x50586e   // not picked and still, the figure in this (its plate's slate), its shading kept
 #define MO_ART_FLASH  0.42f   // the second's red flash as it lands, fading this fast
 #define MO_RISE         0.30f // behind it as it plays: bands in the mode's colour rising into its box from below as the first glides in, this long...
 #define MO_RISE_OVER    (92 / 208.0f)   // ...their tips this much of the box's height above it once risen (tools/qwl_assets.py's paint_rise)
@@ -137,7 +185,7 @@ static void Draw_Art(const mo_art_t *art, int base, qwl_rect_t clip, qwl_rect_t 
 		float sc = art->then_k0 + (art->then_k1 - art->then_k0) * swap, down = box.h * k * (art->then_y - art->then_drop * (1 - swap));
 		qwl_rect_t at = RCentered(Rect(x + w / 2, y + h / 2 + down, 0, 0), w * sc, h * sc);
 		float flash = 1 - Clamp01((t - MO_ART_GLIDE - MO_ART_HOLD) / MO_ART_FLASH);
-		if (idle) UI_PicRoundedTintAt(clip, at, art->then_mono, QWL_RGB(MO_HEX_IDLE, 255), QWL_RADIUS_SOFT, 1.0f);
+		if (idle) UI_PicRoundedTintAt(clip, at, art->then_mono, COL_MODE_IDLE, QWL_RADIUS_SOFT, 1.0f);
 		else UI_PicRoundedAt(clip, at, art->then, QWL_RADIUS_SOFT, swap);
 		if (flash > 0) UI_PicRoundedTintAt(clip, at, art->then_mask, COL_IMPACT, QWL_RADIUS_SOFT, flash * flash);   // landing: filled red, fading fast
 	}
@@ -179,13 +227,4 @@ void Match_PrefetchModeArt(void)
 	}
 	UI_Preload("play/paint-rise");
 	for (i = 0; i < MO_PAINT_FRAMES; i++) UI_Preload(va("play/paint-white-%02d", i));
-}
-
-// A premade team plays its solo mode's pool: "2on2at" -> "2on2".
-void Match_PoolOf(int mode, char *out, size_t size)
-{
-	size_t n;
-	strlcpy(out, qwl_modes[mode].id, size);
-	n = strlen(out);
-	if (n > 2 && !strcmp(out + n - 2, "at")) out[n - 2] = '\0';
 }

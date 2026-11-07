@@ -61,8 +61,8 @@ static void Parse_Find(json_t *r, void *out)
 	}
 }
 
-static qwla_cache_t kc_friends = QWLA_CACHE_LIVE(qwl_friends_t, Parse_Friends, 10);
-static qwla_cache_t kc_freqs   = QWLA_CACHE_LIVE(qwl_freqs_t, Parse_FReqs, 15);
+static qwla_cache_t kc_friends = QWLA_CACHE_ME(qwl_friends_t, Parse_Friends, 10);
+static qwla_cache_t kc_freqs   = QWLA_CACHE_ME(qwl_freqs_t, Parse_FReqs, 15);
 static qwla_cache_t kc_find    = QWLA_CACHE_LIVE(qwl_find_t, Parse_Find, 10);
 
 void QWL_API_Friends(qwl_friends_t *out)
@@ -77,12 +77,12 @@ void QWL_API_FriendRequests(qwl_freqs_t *out)
 
 void QWL_API_FindPlayers(const char *q, qwl_find_t *out)
 {
-	char key[96], en[160];
+	char key[96], en[3 * sizeof(key)], path[sizeof(en) + 64];
 	int i;
 	for (i = 0; q[i] && i < (int)sizeof(key) - 1; i++) key[i] = tolower((unsigned char)q[i]);   // a query: its letters, any case
 	key[i] = '\0';
-	QWLA_UrlName(en, sizeof(en), key);
-	QWLA_CacheGet(&kc_find, key, va("/api/players/search?q=%s&limit=%d", en, QWL_FIND_MAX), out);
+	snprintf(path, sizeof(path), "/api/players/search?q=%s&limit=%d", QWLA_UrlName(en, sizeof(en), key), QWL_FIND_MAX);
+	QWLA_CacheGet(&kc_find, key, path, out);
 }
 
 // ---------------------------------------------------------------------------
@@ -129,66 +129,81 @@ static void FReqs_Drop(int id)
 void QWL_API_FriendRemove(int user_id)
 {
 	Friends_Drop(user_id);
-	QWLA_Fire("DELETE", va("/api/friends/%d", user_id), NULL, &kc_friends, "me");
+	QWLA_Fire("DELETE", va("/api/friends/%d", user_id), &kc_friends, "me");
 }
 
 void QWL_API_FriendAccept(int id)
 {
 	FReqs_Drop(id);
-	QWLA_Fire("POST", va("/api/friends/requests/%d/accept", id), NULL, &kc_friends, "me");
+	QWLA_Fire("POST", va("/api/friends/requests/%d/accept", id), &kc_friends, "me");
 }
 
 void QWL_API_FriendDecline(int id)
 {
 	FReqs_Drop(id);
-	QWLA_Fire("POST", va("/api/friends/requests/%d/decline", id), NULL, &kc_freqs, "me");
+	QWLA_Fire("POST", va("/api/friends/requests/%d/decline", id), &kc_freqs, "me");
 }
 
 // ---------------------------------------------------------------------------
 // asking someone: its answer is wanted (sent, befriended, or why not)
 
-static qwl_fadd_t fadd;   // qwla_mutex
+static qwl_fadd_t fadd;        // qwla_mutex...
+static int        fadd_sess;   // ...and the account it's for (qwla_session_gen)
+
+typedef struct { int sess; char *body; } fadd_args_t;   // body: malloc'd (json_dumps)
 
 static int FriendAdd_Job(void *p)
 {
-	char *body = (char *)p, buf[1024], err[160];
+	fadd_args_t *a = (fadd_args_t *)p;
+	char buf[1024], err[160];
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
-	long status = QWLA_Request("POST", "/api/friends/request", body, true, &out, NULL, err, sizeof(err));
+	long status = QWLA_Request("POST", "/api/friends/request", a->body, true, &out, NULL, err, sizeof(err));
 	json_t *root = status == 200 ? json_loads(buf, 0, NULL) : NULL;
 	qwla_slot_t *s;
 	SDL_LockMutex(qwla_mutex);
-	if (root) {
-		fadd.state = QWL_FADD_SENT;
-		fadd.befriended = json_is_true(json_object_get(root, "befriended"));
-		if (fadd.befriended && (s = QWLA_CacheFind(&kc_friends, "me")) != NULL) QWLA_CacheEdited(s, true);   // they're in the list now
+	if (a->sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
+		if (root) {
+			fadd.state = QWL_FADD_SENT;
+			fadd.befriended = json_is_true(json_object_get(root, "befriended"));
+			if (fadd.befriended && (s = QWLA_CacheFind(&kc_friends, "me")) != NULL) QWLA_CacheEdited(s, true);   // they're in the list now
+		}
+		else {
+			fadd.state = QWL_FADD_FAILED;
+			if (status > 0) QWLA_Error(status, buf, fadd.error, sizeof(fadd.error));
+			else strlcpy(fadd.error, err, sizeof(fadd.error));
+		}
+		fadd.gen = ++qwla_snap_gen;
 	}
-	else {
-		fadd.state = QWL_FADD_FAILED;
-		if (status > 0) QWLA_Error(status, buf, fadd.error, sizeof(fadd.error));
-		else strlcpy(fadd.error, err, sizeof(fadd.error));
-	}
-	fadd.gen = ++qwla_snap_gen;
 	SDL_UnlockMutex(qwla_mutex);
 	if (root) json_decref(root);
-	free(body);
+	free(a->body);
+	free(a);
 	return 0;
 }
 
 void QWL_API_FriendAdd(const char *username)
 {
 	json_t *o = json_pack("{s:s}", "username", username);
+	fadd_args_t *a = (fadd_args_t *)malloc(sizeof(*a));
 	char *body = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	if (o) json_decref(o);
-	if (!body) return;
+	if (!body || !a) {
+		free(body);
+		free(a);
+		return;
+	}
+	a->body = body;
 	SDL_LockMutex(qwla_mutex);
+	a->sess = fadd_sess = qwla_session_gen;
 	fadd.state = QWL_FADD_BUSY;
 	fadd.befriended = false;
 	fadd.error[0] = '\0';
 	strlcpy(fadd.username, username, sizeof(fadd.username));
 	fadd.gen = ++qwla_snap_gen;
 	SDL_UnlockMutex(qwla_mutex);
-	if (!QWLA_Submit(FriendAdd_Job, body)) {
+	if (!QWLA_Submit(FriendAdd_Job, a)) {
 		free(body);
+		free(a);
 		SDL_LockMutex(qwla_mutex);
 		fadd.state = QWL_FADD_FAILED;
 		strlcpy(fadd.error, "Busy - try again.", sizeof(fadd.error));
@@ -202,6 +217,10 @@ qwl_fadd_t QWL_API_FriendAddResult(void)
 	qwl_fadd_t r;
 	SDL_LockMutex(qwla_mutex);
 	r = fadd;
+	if (fadd_sess != qwla_session_gen) {   // the last account's: none (gen kept: a copy can tell it changed)
+		memset(&r, 0, sizeof(r));
+		r.gen = fadd.gen;
+	}
 	SDL_UnlockMutex(qwla_mutex);
 	return r;
 }

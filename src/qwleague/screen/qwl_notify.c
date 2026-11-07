@@ -102,21 +102,21 @@ typedef struct {
 	double      today, tomorrow;           // the day they're sorted by: its midnight, and the next (sorted again then)
 } nt_feed_t;
 
-TRANSIENT static qbool        nt_open;
-TRANSIENT static float        nt_k;                  // the slide's timeline: 0 shut .. 1 open, linear (eased where it's drawn)
-TRANSIENT static double       nt_t0 = -10;           // when it last opened (its content's entrance runs from it)
-TRANSIENT static qwl_scroll_t nt_scroll;
+TRANSIENT static qwl_sidepanel_t nt_side = { false, 0, -10 };   // the panel: open, its slide, its content's entrance, its scroll
 TRANSIENT static int          nt_fresh[NT_ROWS];     // what was unread when it opened (lit while it's open)
 TRANSIENT static int          nt_fresh_n;
-TRANSIENT static qwl_notif_t  nt_row[NT_ROWS];       // row slot -> its notification, as drawn (the feed may rebuild before the click)
+TRANSIENT static const qwl_notif_t *nt_row[NT_ROWS]; // row slot -> its notification as drawn (in the feed: rebuilt only as a frame draws, after the click)
 TRANSIENT static qbool        nt_mock;               // qwl_mock_notes: example notifications in (dev: off, the account's real ones show)
 TRANSIENT static qwl_notif_t  nt_mocks[NT_MOCK_N];
 TRANSIENT static int          nt_mock_n = -1;        // -1: not made yet
 TRANSIENT static int          nt_mock_gen;           // bumped when an example changes
 TRANSIENT static int          nt_known = -1;         // the newest id seen (-1: the feed's not in yet): newer ones toast
+TRANSIENT static qwl_notifs_t nt_snap;               // the API's feed (QWL_API_Notifs copies only what's newer)...
+TRANSIENT static nt_feed_t    nt_feed;               // ...and the panel's, built from it
+TRANSIENT static int          nt_seen[2] = { -1, -1 };   // ...as of these (Side_Changed)
 
 // A toast: the notification, when it came, how far in it is.
-static struct { qwl_notif_t n; double t0; float k; qbool live; } nt_toasts[NT_TOASTS];
+TRANSIENT static struct { qwl_notif_t n; double t0; float k; qbool live; } nt_toasts[NT_TOASTS];
 
 // ---------------------------------------------------------------------------
 // the feed
@@ -291,8 +291,8 @@ static const char *Nt_When(double when, double today)
 // The midnight `ahead` days from today's, by your calendar.
 static double Nt_Midnight(int ahead)
 {
-	time_t now = time(NULL);
-	struct tm t = *localtime(&now);
+	struct tm t;
+	LocalTm(time(NULL), &t);
 	t.tm_mday += ahead;
 	t.tm_hour = t.tm_min = t.tm_sec = 0;
 	t.tm_isdst = -1;
@@ -350,42 +350,39 @@ static double Nt_ToastLife(const qwl_notif_t *n)
 // unread) toasts, unless the panel's open.
 static const nt_feed_t *Nt_Feed(void)
 {
-	static qwl_notifs_t snap;
-	static nt_feed_t all;
-	static int gen = -1, mock_gen = -1;
+	nt_feed_t *all = &nt_feed;
+	const qwl_notifs_t *snap = &nt_snap;
 	int i, j, top = 0;
-	QWL_API_Notifs(&snap);
+	QWL_API_Notifs(&nt_snap);
 	if (nt_mock && nt_mock_n < 0) Nt_MockMake();
-	if (snap.gen == gen && (nt_mock ? nt_mock_gen : -1) == mock_gen && (double)time(NULL) < all.tomorrow) return &all;
-	gen = snap.gen;
-	mock_gen = nt_mock ? nt_mock_gen : -1;
-	if (snap.state == QWL_LADDER_READY) {
-		for (i = snap.count - 1; i >= 0; i--) {   // oldest first, so the newest ends on top
-			const qwl_notif_t *n = &snap.items[i];
+	if (!Side_Changed(nt_seen, snap->gen, nt_mock, nt_mock_gen) && (double)time(NULL) < all->tomorrow) return all;
+	if (snap->state == QWL_LADDER_READY) {
+		for (i = snap->count - 1; i >= 0; i--) {   // oldest first, so the newest ends on top
+			const qwl_notif_t *n = &snap->items[i];
 			top = max(top, n->id);
-			if (nt_known >= 0 && n->id > nt_known && !n->read && !nt_open) Nt_Toast(n);
+			if (nt_known >= 0 && n->id > nt_known && !n->read && !nt_side.open) Nt_Toast(n);
 		}
 		nt_known = max(nt_known, top);
 	}
-	all.state = snap.state;
-	strlcpy(all.error, snap.error, sizeof(all.error));
-	all.count = 0;
-	if (nt_mock) for (i = 0; i < nt_mock_n; i++) all.items[all.count++] = nt_mocks[i];
-	for (i = 0; i < snap.count; i++) all.items[all.count++] = snap.items[i];
-	for (i = 1; i < all.count; i++) {
-		qwl_notif_t t = all.items[i];
-		for (j = i; j > 0 && all.items[j - 1].created_at < t.created_at; j--) all.items[j] = all.items[j - 1];
-		all.items[j] = t;
+	all->state = snap->state;
+	strlcpy(all->error, snap->error, sizeof(all->error));
+	all->count = 0;
+	if (nt_mock) for (i = 0; i < nt_mock_n; i++) all->items[all->count++] = nt_mocks[i];
+	for (i = 0; i < snap->count; i++) all->items[all->count++] = snap->items[i];
+	for (i = 1; i < all->count; i++) {
+		qwl_notif_t t = all->items[i];
+		for (j = i; j > 0 && all->items[j - 1].created_at < t.created_at; j--) all->items[j] = all->items[j - 1];
+		all->items[j] = t;
 	}
-	memset(all.per, 0, sizeof(all.per));
-	all.today = Nt_Midnight(0);
-	all.tomorrow = Nt_Midnight(1);
-	for (i = 0; i < all.count; i++) {
-		all.h[i] = Nt_CardH(&all.items[i], true) + NT_GAP;
-		all.sec[i] = Nt_Section(&all.items[i], all.today);
-		all.per[all.sec[i]]++;
+	memset(all->per, 0, sizeof(all->per));
+	all->today = Nt_Midnight(0);
+	all->tomorrow = Nt_Midnight(1);
+	for (i = 0; i < all->count; i++) {
+		all->h[i] = Nt_CardH(&all->items[i], true) + NT_GAP;
+		all->sec[i] = Nt_Section(&all->items[i], all->today);
+		all->per[all->sec[i]]++;
 	}
-	return &all;
+	return all;
 }
 
 int Notify_Unread(void)
@@ -414,24 +411,22 @@ static void Nt_Open(void)
 	for (i = 0; i < nt_mock_n; i++) nt_mocks[i].read = true;
 	nt_mock_gen++;
 	for (i = 0; i < NT_TOASTS; i++) nt_toasts[i].live = false;   // they're all in here now
-	nt_open = true;
-	nt_t0 = UI_Now();
-	UI_ScrollReset(&nt_scroll);
+	Side_Open(&nt_side);
 }
 
 qbool Notify_IsOpen(void)
 {
-	return nt_open;
+	return nt_side.open;
 }
 
 void Notify_Close(void)
 {
-	nt_open = false;
+	nt_side.open = false;
 }
 
 void Notify_Toggle(void)
 {
-	if (nt_open) nt_open = false;
+	if (nt_side.open) nt_side.open = false;
 	else {
 		Friends_Close();   // one side panel at a time
 		Nt_Open();
@@ -447,10 +442,7 @@ static void Nt_Dismiss(int id)
 		return;
 	}
 	for (i = 0; i < nt_mock_n && nt_mocks[i].id != id; i++) {}
-	if (i == nt_mock_n) return;
-	memmove(&nt_mocks[i], &nt_mocks[i + 1], (nt_mock_n - i - 1) * sizeof(nt_mocks[0]));
-	nt_mock_n--;
-	nt_mock_gen++;
+	Side_MockDrop(nt_mocks, &nt_mock_n, sizeof(nt_mocks[0]), i, &nt_mock_gen);
 }
 
 // Read one (a toast followed), here and on the server.
@@ -469,14 +461,13 @@ static void Nt_Read(int id)
 // ---------------------------------------------------------------------------
 // drawing
 
-// The kind's mark at `m`: its icon, or (none) a cross, drawn (UI_Line
-// ignores the overall alpha: it carries `a` itself), in `hex`.
-static void Nt_Icon(qwl_rect_t m, int f, unsigned hex, float a)
+// The kind's mark at `m`: its icon, or (none) a cross, drawn, in `hex`.
+static void Nt_Icon(qwl_rect_t m, int f, unsigned hex)
 {
 	if (f >= 0 && nt_faces[f].icon) UI_PicTint(m, nt_faces[f].icon, QWL_RGB(hex, 255), 1.0f);
 	else {
 		float cx = m.x + m.w / 2, cy = m.y + m.h / 2, d = m.w * 0.3f;
-		color_t lc = QWL_RGB(hex, (int)(255 * a));
+		color_t lc = QWL_RGB(hex, 255);
 		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2.2f), lc);
 		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2.2f), lc);
 	}
@@ -486,7 +477,7 @@ static void Nt_Icon(qwl_rect_t m, int f, unsigned hex, float a)
 // round badge at the top left (lit: solid in the kind's tone, its icon
 // white; else deep, the icon in the tone); lit, the tone washed in from its
 // right end. Nothing in it moves.
-static void Nt_Card(qwl_rect_t r, color_t fill, const qwl_notif_t *n, qbool lit, float a)
+static void Nt_Card(qwl_rect_t r, color_t fill, const qwl_notif_t *n, qbool lit)
 {
 	int f = Nt_Face(n->kind);
 	color_t tone = Nt_Tone(f, 255);
@@ -494,7 +485,7 @@ static void Nt_Card(qwl_rect_t r, color_t fill, const qwl_notif_t *n, qbool lit,
 	UI_Box(r, fill);
 	if (lit) UI_WashRight(RInset(r, 1), QWL_RADIUS_SOFT, tone, NT_WASH_A, r.w * NT_WASH_W);
 	UI_Circle(cx, cy, NT_BADGE / 2, lit ? tone : ColorMix(tone, COL_ROW, 0.8f));
-	Nt_Icon(RCentered(Rect(cx, cy, 0, 0), NT_BADGE * 0.44f, NT_BADGE * 0.44f), f, lit ? HEX_WHITE : Nt_ToneHex(f), a);
+	Nt_Icon(RCentered(Rect(cx, cy, 0, 0), NT_BADGE * 0.44f, NT_BADGE * 0.44f), f, lit ? HEX_WHITE : Nt_ToneHex(f));
 }
 
 // A card's words right of its badge: what it's about in its tone, and when
@@ -542,18 +533,17 @@ static void Nt_Button(float x, float y, const qwl_notif_t *n, float k, qbool hin
 
 // A card in the panel: lit while it asks something of you or is new; a new
 // one tagged NEW at its top right, where under the pointer the cross to
-// dismiss it shows instead. `a`: how far in it is (the entrance, the fade);
-// `today`: the day its section is by.
-static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a, double today)
+// dismiss it shows instead. `today`: the day its section is by.
+static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, double today)
 {
 	int id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
 	qbool fresh = Nt_Fresh(n->id), asks = Nt_Asks(n), hot = UI_Hover() == id || UI_Hover() == xid;
 	float k = UI_EaseK(id, hot), end = r.x + r.w - NT_PAD, y, o;
 	UI_GrowBeginK(r, hot ? 1.0f : 0.0f);   // under the pointer all of it grows a little
-	nt_row[slot] = *n;
+	nt_row[slot] = n;
 	UI_Region(id, r);
 
-	Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, Nt_Dest(n) != NT_NOWHERE ? k : k * 0.5f), n, fresh || asks, a);
+	Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, Nt_Dest(n) != NT_NOWHERE ? k : k * 0.5f), n, fresh || asks);
 	if (fresh) {
 		qwl_text_t nt = TLabel(WP(8), COL_WHITE);
 		qwl_rect_t tag;
@@ -568,7 +558,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a, double
 	}
 	y = Nt_Words(r, n, Nt_About(n), Nt_When(n->created_at, today), min(end, r.x + r.w - WP(38)), true, fresh || asks);
 	if (Nt_HasButton(n)) Nt_Button(r.x + NT_TEXT_X, y, n, k, true);
-	Draw_Cross(Rect(r.x + r.w - WP(38), r.y + WP(8), WP(26), WP(26)), xid, k * a);
+	Draw_Cross(Rect(r.x + r.w - WP(38), r.y + WP(8), WP(26), WP(26)), xid, k);
 	UI_GrowEnd();
 }
 
@@ -606,22 +596,23 @@ static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 // The panel (Draw_SidePanel): how many are new in its head; its sections
 // (what needs you, then by day), their cards following them in, one after
 // another.
-static void Nt_Panel(const nt_feed_t *F, float dt)
+static void Nt_Panel(float dt)
 {
+	const nt_feed_t *F = Nt_Feed();
 	qwl_side_t side = { "INBOX", "NOTIFICATIONS", NULL, HIT_NT_SCRIM, HIT_NT_PANEL, HIT_NT_CLOSE };
 	qwl_rect_t list;
-	float content = F->count ? WP(16) : NT_EMPTY_H, y, t = SideClock(nt_t0), fade = min(1.0f, nt_k * 2), e, o;
+	float content = F->count ? WP(16) : NT_EMPTY_H, y, t = SideClock(nt_side.t0), e, o;
 	int sec, i, slot = 0, step = 0;
 	for (sec = 0; sec < NT_SECS; sec++) content += F->per[sec] ? NT_SEC_H : 0;
 	for (i = 0; i < F->count; i++) content += F->h[i];
 
 	side.sub = nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count);
-	list = Draw_SidePanel(nt_k, nt_t0, &side);
+	list = Draw_SidePanel(nt_side.k, nt_side.t0, &side);
 
-	nt_scroll.max = max(0.0f, content - list.h);
-	UI_ScrollStep(&nt_scroll, dt);
+	nt_side.scroll.max = max(0.0f, content - list.h);
+	UI_ScrollStep(&nt_side.scroll, dt);
 	UI_ClipBegin(list);
-	y = list.y + WP(4) - nt_scroll.pos;
+	y = list.y + WP(4) - nt_side.scroll.pos;
 	if (!F->count) Nt_Empty(list, F);
 	for (sec = 0; sec < NT_SECS; sec++) {
 		if (!F->per[sec]) continue;
@@ -636,7 +627,7 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 			if (y + F->h[i] > list.y && y < list.y + list.h) {
 				e = Stagger(t, min(step, 10) + 1, 0.04f, 0.4f);
 				o = PushAlpha(e);
-				Nt_Row(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), F->h[i] - NT_GAP), &F->items[i], slot, e * fade, F->today);
+				Nt_Row(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), F->h[i] - NT_GAP), &F->items[i], slot, F->today);
 				PopAlpha(o);
 			}
 			slot++;
@@ -645,7 +636,7 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 		}
 	}
 	UI_ClipEnd();
-	if (nt_scroll.pos < nt_scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
+	Side_Shade(&nt_side, list);
 }
 
 // The toasts: at the top right under the bar, newest on top, each sliding
@@ -678,12 +669,12 @@ static void Nt_Toasts(float dt)
 		o = PushAlpha(e);
 		UI_Drop(r, WP(24), 0.85f);
 		UI_Region(id, r);
-		Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, k), n, true, e);
+		Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, k), n, true);
 		UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", tone, 0.3f + 0.3f * k);
 		by = Nt_Words(r, n, Nt_Asks(n) ? "NEEDS YOU" : Nt_About(n), NULL, cross.x, false, true);
 		if (button) Nt_Button(r.x + NT_TEXT_X, by, n, k, false);
 		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 3, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));   // its time, running down
-		Draw_Cross(cross, xid, (0.4f + 0.6f * k) * e);
+		Draw_Cross(cross, xid, 0.4f + 0.6f * k);
 		PopAlpha(o);
 		y += (r.h + WP(10)) * e;
 	}
@@ -691,16 +682,8 @@ static void Nt_Toasts(float dt)
 
 void Notify_Draw(float dt)
 {
-	const nt_feed_t *F = Nt_Feed();   // kept fresh on every page: the toasts come from it
-	// the slide's timeline runs at a steady rate either way (a reversal
-	// mid-slide carries on from where it is); the easing is in the drawing
-	nt_k = nt_open ? min(1.0f, nt_k + dt / SIDE_OPEN_S) : max(0.0f, nt_k - dt / SIDE_SHUT_S);
-	if (nt_k > 0) {
-		float o = PushAlpha(min(1.0f, nt_k * 2));
-		Nt_Panel(F, dt);
-		PopAlpha(o);
-	}
-	else Nt_Toasts(dt);
+	Nt_Feed();   // kept fresh on every page: the toasts come from it
+	if (!Side_Draw(&nt_side, dt, Nt_Panel)) Nt_Toasts(dt);   // (the toasts while it's shut)
 }
 
 // ---------------------------------------------------------------------------
@@ -722,44 +705,37 @@ qbool Notify_Click(int id)
 		UI_Sound(QWL_SND_TICK);
 		return true;
 	}
-	if (!nt_open) return false;
+	if (!nt_side.open) return false;
 	if (id >= HIT_NT_X0 && id <= HIT_NT_X_LAST) {
-		Nt_Dismiss(nt_row[id - HIT_NT_X0].id);
+		if (nt_row[id - HIT_NT_X0]) Nt_Dismiss(nt_row[id - HIT_NT_X0]->id);
 		UI_Sound(QWL_SND_BACK);
 	}
 	else if (id >= HIT_NT_ROW0 && id <= HIT_NT_ROW_LAST) {
-		const qwl_notif_t *n = &nt_row[id - HIT_NT_ROW0];
-		if (Nt_Dest(n) != NT_NOWHERE) {
-			nt_open = false;
+		const qwl_notif_t *n = nt_row[id - HIT_NT_ROW0];
+		if (n && Nt_Dest(n) != NT_NOWHERE) {
+			nt_side.open = false;
 			Nt_Follow(n);
 			UI_Sound(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_NT_CLOSE) {
-		nt_open = false;
+		nt_side.open = false;
 		UI_Sound(QWL_SND_TICK);
 	}
-	else if (id != HIT_NT_PANEL) nt_open = false;   // the scrim, or anything under it
+	else if (id != HIT_NT_PANEL) nt_side.open = false;   // the scrim, or anything under it
 	return true;
 }
 
 // The panel open, it owns the keyboard: ESC shuts it, the wheel and arrows scroll it.
 qbool Notify_Key(int key)
 {
-	if (!nt_open) return false;
-	switch (key) {
-		case K_ESCAPE:
-		case K_BACKSPACE:   nt_open = false; break;
-		case K_MWHEELUP:    UI_ScrollBy(&nt_scroll, -120); break;
-		case K_MWHEELDOWN:  UI_ScrollBy(&nt_scroll, 120); break;
-		case K_UPARROW:     UI_ScrollBy(&nt_scroll, -60); break;
-		case K_DOWNARROW:   UI_ScrollBy(&nt_scroll, 60); break;
-		case K_MOUSE1:
-		case K_MOUSE2:
-		case '`':
-		case '~':           return false;   // clicks come through Notify_Click; the console stays reachable
+	if (!nt_side.open) return false;
+	switch (Side_Key(&nt_side, key)) {
+		case SIDE_KEY_PASS: return false;
+		case SIDE_KEY_USED: return true;
 		default:            break;
 	}
+	if (key == K_ESCAPE || key == K_BACKSPACE) nt_side.open = false;
 	return true;
 }
 
@@ -768,9 +744,9 @@ qbool Notify_Key(int key)
 qbool Notify_Command(const char *name)
 {
 	if (!strcmp(name, "qwl_notify")) {
-		qbool on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !nt_open;
-		if (on && !nt_open) Nt_Open();
-		else if (!on) nt_open = false;
+		qbool on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !nt_side.open;
+		if (on && !nt_side.open) Nt_Open();
+		else if (!on) nt_side.open = false;
 	}
 	else if (!strcmp(name, "qwl_toast")) {
 		int i = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) : 0;
@@ -844,7 +820,7 @@ qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
 	tone = SysMsg_Tone(sm.level);
 	lt = TLabel(10, sm.level == QWL_SYSMSG_WARNING ? COL_INK : COL_WHITE);
 	lt.track = 0.25f;
-	pulse = sm.level == QWL_SYSMSG_CRITICAL ? 0.5f + 0.5f * (float)sin(curtime * SM_PULSE) : 0.5f;
+	pulse = sm.level == QWL_SYSMSG_CRITICAL ? 0.5f + 0.5f * (float)sin(UI_AnimTime() * SM_PULSE) : 0.5f;
 	UI_Fill(band, ColorMix(tone, COL_BG, sm_wash[sm.level]));   // the band in its colour, solid
 	pill = Rect(x, cy - SM_PILL_H / 2, UI_TextWidth(lt, sm_levels[sm.level]) + 2 * SM_PILL_X, SM_PILL_H);
 	UI_BlendAdd();

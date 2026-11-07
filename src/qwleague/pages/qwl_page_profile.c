@@ -22,11 +22,14 @@ qwl_scroll_t prof_scroll;
 
 // the tabs, in order (the last, CUSTOMIZATION, on your own profile only)
 enum { PROF_OVERVIEW, PROF_MATCHES, PROF_STATS, PROF_MASTERY, PROF_ACHIEVEMENTS, PROF_RELICS, PROF_CLIPS, PROF_CUSTOM, PROF_TABS };
-static const char *prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS", "CUSTOMIZATION" };
-char   prof_user[40];            // "" = the signed-in player
+static const char *const prof_tab_names[PROF_TABS] = { "OVERVIEW", "MATCHES", "STATISTICS", "MASTERY", "ACHIEVEMENTS", "RELICS", "CLIPS", "CUSTOMIZATION" };
+static char   prof_user[PROF_USER_LEN];   // "" = the signed-in player
 static int    prof_tab = 0;
 TRANSIENT double prof_tab_t0 = -10;               // the tab's content enters from here
 TRANSIENT static qwl_clips_t prof_clips;          // the player's clips: the CLIPS tab's count
+TRANSIENT static qwl_profile_t prof_snap;         // the profile up, a snapshot: QWLA_CacheGet copies only what's newer
+#define PROF_HIST 8   // the places a profile was opened from, kept for BACK
+typedef struct { qwl_tab_t tab; char user[PROF_USER_LEN]; int ptab; } qwl_prof_back_t;
 static qwl_prof_back_t prof_hist[PROF_HIST];
 static int    prof_hist_n = 0;
 
@@ -50,12 +53,15 @@ static void Profile_Tab(int t)
 
 int prof_season;                                                   // its id, 0 the one on now
 TRANSIENT static qwl_season_opts_t prof_sopt = SEASON_OPTS_INIT;   // the seasons to pick from
+TRANSIENT static qwl_season_t     prof_season_now;   // snapshots (QWLA_CacheGet copies only what's newer): the season on now...
+TRANSIENT static qwl_pseason_t    prof_season_past;  // ...their standing in a past one (the profile has the one on now's)...
+TRANSIENT static qwl_pmatches_t   prof_season_m;     // ...and its matches
 
-void Prof_Season(void)
+// The seasons to pick from kept current (one no longer listed: back to the one on now).
+static void Prof_Season(void)
 {
-	static qwl_season_t S;   // a snapshot: QWLA_CacheGet copies only what's newer
-	QWL_API_Season(&S);
-	Season_Options(&prof_sopt, &S);
+	QWL_API_Season(&prof_season_now);
+	Season_Options(&prof_sopt, &prof_season_now);
 	Season_Keep(&prof_sopt, &prof_season);
 }
 
@@ -66,28 +72,26 @@ void Draw_ProfSeasonDrop(qwl_rect_t box)
 
 qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who)
 {
-	static qwl_pseason_t S;   // a past one's (the profile has the one on now's)
 	qwl_seasonp_t out;
 	if (!prof_season) {
 		out.modes = P->modes; out.state = P->state; out.error = P->error;
 		return out;
 	}
-	QWL_API_ProfileSeason(who, prof_season, &S);
-	out.modes = S.modes; out.state = S.state; out.error = S.error;
+	QWL_API_ProfileSeason(who, prof_season, &prof_season_past);
+	out.modes = prof_season_past.modes; out.state = prof_season_past.state; out.error = prof_season_past.error;
 	return out;
 }
 
 qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
 {
-	static qwl_pmatches_t M;
 	int id = prof_season ? prof_season : prof_sopt.live;
 	qwl_seasonm_t out;
 	if (!id) {   // no season known: the profile's latest, any season
 		out.items = P->matches; out.n = P->match_count; out.state = P->state; out.error = P->error;
 		return out;
 	}
-	QWL_API_ProfileSeasonMatches(who, id, &M);
-	out.items = M.items; out.n = M.count; out.state = M.state; out.error = M.error;
+	QWL_API_ProfileSeasonMatches(who, id, &prof_season_m);
+	out.items = prof_season_m.items; out.n = prof_season_m.count; out.state = prof_season_m.state; out.error = prof_season_m.error;
 	return out;
 }
 
@@ -118,7 +122,7 @@ static void Profile_Show(const char *who, int ptab)
 	prof_tab_t0 = UI_Now();
 	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
-		page_t0 = UI_Now();
+		qwl_page_t0 = UI_Now();
 		UI_Sound(QWL_SND_TICK);
 		UI_Sound(QWL_SND_WHOOSH);
 	}
@@ -128,8 +132,7 @@ static void Profile_Show(const char *who, int ptab)
 // Open `name`'s profile (the signed-in player's own for NULL / their name).
 void Profile_Open(const char *name)
 {
-	qwl_me_t me = QWL_API_Me();
-	const char *who = (name && name[0] && strcasecmp(name, me.username)) ? name : "";
+	const char *who = (name && name[0] && strcasecmp(name, Me_Now()->username)) ? name : "";
 	if (tab == TAB_PROFILE && !strcasecmp(prof_user, who)) return;
 	if (prof_hist_n == PROF_HIST) {
 		memmove(prof_hist, prof_hist + 1, sizeof(prof_hist[0]) * (PROF_HIST - 1));
@@ -159,17 +162,21 @@ static void Profile_Back(void)
 	}
 }
 
-
-
-
-
-const char *ProfileWho(void)
+// Whose profile is up.
+static const char *ProfileWho(void)
 {
-	static char who[64];
-	qwl_me_t me = QWL_API_Me();
-	strlcpy(who, prof_user[0] ? prof_user : me.username, sizeof(who));
-	return who;
+	return prof_user[0] ? prof_user : Me_Now()->username;
 }
+
+// Profile mode i (qwl_profile_mode_ids' order) as PLAY names it: by its id,
+// not its place.
+const char *ProfModeLabel(int i)
+{
+	int k;
+	for (k = 0; k < QWL_MODES; k++) if (!strcmp(qwl_modes[k].id, qwl_profile_mode_ids[i])) return qwl_modes[k].label;
+	return qwl_profile_mode_ids[i];
+}
+
 // A section's title (the overview's columns, mastery, statistics).
 void Draw_OvTitle(float x, float y, float w, const char *title)
 {
@@ -193,6 +200,15 @@ void Draw_OvTitle(float x, float y, float w, const char *title)
 #define PH_PLATE_WASH  0.4f            // a rank plate: its tier's colour washed in this strongly at its left...
 #define PH_PLATE_POLY  0.3f            // ...the facets over it this strongly (both fading out right)
 
+// A Twitch handle fit to put in a link: Twitch's own letters (A-Z, 0-9, _)
+// and nothing else; else no link is offered.
+static qbool TwitchHandle(const char *h)
+{
+	int n = 0;
+	for (; *h; h++, n++) if (!isalnum((unsigned char)*h) && *h != '_') return false;
+	return n > 0 && n <= 25;
+}
+
 // The mode they've played most: the header speaks for it.
 static int ProfileMainMode(const qwl_profile_t *P)
 {
@@ -209,6 +225,7 @@ static int ProfileMainMode(const qwl_profile_t *P)
 // directory doesn't hold keeps the default kit.
 typedef struct { char slug[48]; int top, bottom; qbool known; } qwl_clan_look_t;
 TRANSIENT static qwl_clan_look_t clan_looks[2];   // [0] their 4on4 clan, [1] their 2on2
+TRANSIENT static qwl_clans_t     clan_dir;        // the directory they're looked up in (a snapshot)
 
 static const qwl_clan_look_t *ClanLook(int k, const char *slug)
 {
@@ -219,16 +236,15 @@ static const qwl_clan_look_t *ClanLook(int k, const char *slug)
 		L->top = 4; L->bottom = 13;   // red over blue until it's found
 	}
 	if (!L->known && slug[0]) {
-		static qwl_clans_t dir;
 		int i;
-		QWL_API_Clans(k ? "2on2" : "4on4", &dir);
-		for (i = 0; i < dir.count; i++) {
-			if (strcmp(dir.clans[i].slug, slug)) continue;
-			L->top = dir.clans[i].topcolor;
-			L->bottom = dir.clans[i].bottomcolor;
+		QWL_API_Clans(k ? "2on2" : "4on4", &clan_dir);
+		for (i = 0; i < clan_dir.count; i++) {
+			if (strcmp(clan_dir.clans[i].slug, slug)) continue;
+			L->top = clan_dir.clans[i].topcolor;
+			L->bottom = clan_dir.clans[i].bottomcolor;
 			break;
 		}
-		L->known = i < dir.count || dir.state == QWL_LADDER_READY || dir.state == QWL_LADDER_FAILED;
+		L->known = i < clan_dir.count || clan_dir.state == QWL_LADDER_READY || clan_dir.state == QWL_LADDER_FAILED;
 	}
 	return L;
 }
@@ -276,7 +292,7 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 				rw = UI_TextWidth(rk, rs) + WP(14);
 				UI_TextAt(pl.x + pl.w - WP(4) - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
 			}
-			UI_TextAt(tx, ty, md, UI_Upper(qwl_modes[order[i]].label));
+			UI_TextAt(tx, ty, md, UI_Upper(ProfModeLabel(order[i])));
 			tn.color = COL_WHITE;
 			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
 		}
@@ -325,13 +341,14 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		nw += WP(14) + Draw_Flag(x + nw + WP(14), ny + UI_CapHeight(nm) / 2, P->country);
 		for (k = 0; k < 2; k++) {
 			const qwl_clan_look_t *L;
-			float cy = ny + UI_CapHeight(nm) + WP(18), tw;
+			float cy = ny + UI_CapHeight(nm) + WP(18), tw, cw;
 			if (!P->clans[k].name[0]) continue;
 			L = ClanLook(k, P->clans[k].slug);
 			Draw_Banner(Rect(cx, cy, bw, bh), P->clans[k].name, P->clans[k].team, L->top, L->bottom, 0.2f);
 			tw = UI_TextAt(cx + bw + WP(10), cy + WP(3), cn, P->clans[k].name);
 			UI_TextAt(cx + bw + WP(10), cy + WP(3) + UI_CapHeight(cn) + WP(7), cm, k ? "2ON2 CLAN" : "4ON4 CLAN");
-			cx += bw + WP(10) + max(tw, UI_TextWidth(cm, "4ON4 CLAN")) + WP(26);
+			cw = UI_TextWidth(cm, "4ON4 CLAN");
+			cx += bw + WP(10) + max(tw, cw) + WP(26);
 		}
 		x += max(nw, cx - x) + WP(40);
 	}
@@ -340,7 +357,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 
 	{   // their Twitch, when they have one, at the banner's right end; the modes they're ranked in up to it
 		float right = ban.x + ban.w - WP(36);
-		if (P->twitch[0]) {
+		if (TwitchHandle(P->twitch)) {
 			qwl_text_t t = TLabel(WP(10), COL_WHITE);
 			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
 			qwl_rect_t b = Rect(right - bw, by + (banh - WP(38)) / 2, bw, WP(38));
@@ -359,9 +376,8 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 
 static void Draw_Profile(float dt)
 {
-	qwl_me_t me = QWL_API_Me();
-	static qwl_profile_t snap;   // kept between frames: refreshed only when it changes
-	qwl_profile_t *P = &snap;
+	const qwl_me_t *me = Me_Now();
+	qwl_profile_t *P = &prof_snap;
 	const char *who = ProfileWho();
 	qbool own = !prof_user[0];
 	float m = PageMargin(), x0 = m, w = CW - 2 * m, y0, cy, e, old, bottom;
@@ -373,16 +389,16 @@ static void Draw_Profile(float dt)
 	Prof_Season();
 	if (!P->username[0]) strlcpy(P->username, who, sizeof(P->username));
 	if (own && P->state != QWL_LADDER_READY) {
-		strlcpy(P->avatar, me.avatar_id, sizeof(P->avatar));
-		strlcpy(P->cover, me.cover_id, sizeof(P->cover));
-		strlcpy(P->frame, me.frame_id, sizeof(P->frame));
+		strlcpy(P->avatar, me->avatar_id, sizeof(P->avatar));
+		strlcpy(P->cover, me->cover_id, sizeof(P->cover));
+		strlcpy(P->frame, me->frame_id, sizeof(P->frame));
 	}
 	else if (P->state != QWL_LADDER_READY) {
-		int sd = Seed_Find(who);
-		if (sd >= 0) {
-			strlcpy(P->avatar, seeds[sd].avatar, sizeof(P->avatar));
-			strlcpy(P->cover, seeds[sd].cover, sizeof(P->cover));
-			strlcpy(P->frame, seeds[sd].frame, sizeof(P->frame));
+		const qwl_seed_t *sd = Seed_At(who);
+		if (sd) {
+			strlcpy(P->avatar, sd->avatar, sizeof(P->avatar));
+			strlcpy(P->cover, sd->cover, sizeof(P->cover));
+			strlcpy(P->frame, sd->frame, sizeof(P->frame));
 		}
 	}
 	else Seed_Player(who, P->avatar, P->cover, P->frame);
@@ -467,10 +483,8 @@ static qbool Profile_Click(int id)
 	if (prof_tab == PROF_CUSTOM && Customization_Click(id)) return true;
 	if (prof_tab == PROF_RELICS && Relics_Click(id)) return true;
 	prof_drop = PDROP_NONE;   // any click closes an open dropdown (its box toggles it again)
-	if (id == HIT_PTWITCH) {
-		static qwl_profile_t p;   // a snapshot copy, to read the channel from
-		QWL_API_Profile(ProfileWho(), &p);
-		if (p.twitch[0]) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", p.twitch)); UI_Sound(QWL_SND_TICK); }
+	if (id == HIT_PTWITCH) {   // (the profile as drawn: the channel its button offered)
+		if (TwitchHandle(prof_snap.twitch)) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", prof_snap.twitch)); UI_Sound(QWL_SND_TICK); }
 		return true;
 	}
 	return Season_Click(id, was) || ProfOverview_Click(id, was) || ProfMatches_Click(id, was) || ProfStats_Click(id, was) || ProfAch_Click(id, was);
@@ -520,13 +534,14 @@ static void Profile_Persist(qwl_persist_t *p)
 }
 
 // Its tabs, in the top bar: a profile is a place stepped into (Overwatch's).
+TRANSIENT static char prof_clips_label[24];   // CLIPS' label, its count on it
+
 static const char *Profile_TabLabel(int i)
 {
-	static char clips[24];
 	if (i == PROF_CUSTOM && prof_user[0]) return NULL;   // someone else's: no CUSTOMIZATION
 	if (i != PROF_CLIPS || !prof_clips.total) return prof_tab_names[i];
-	snprintf(clips, sizeof(clips), "CLIPS  %d", prof_clips.total);
-	return clips;
+	snprintf(prof_clips_label, sizeof(prof_clips_label), "CLIPS  %d", prof_clips.total);
+	return prof_clips_label;
 }
 
 static int Profile_TabNow(void)
@@ -555,6 +570,11 @@ static float Profile_Stage(void)
 
 static const qwl_navtabs_t profile_subnav = { Profile_SubLabel, CU_VIEWS, Customization_View, Customization_SetView };
 
+static const char *Profile_Hint(void)
+{
+	return "LEFT / RIGHT  mode      ESC  back";
+}
+
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
                                   .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
-                                  .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage, .back = Profile_Back };
+                                  .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage, .back = Profile_Back, .hint = Profile_Hint };

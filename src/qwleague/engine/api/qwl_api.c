@@ -49,9 +49,34 @@ qwl_auth_t qwla_auth;
 qbool      qwla_fetching;
 SDL_mutex *qwla_mutex;
 int        qwla_snap_gen;
+int        qwla_session_gen;
+
+void QWLA_SessionChanged(void)
+{
+	qwla_session_gen++;
+}
 
 // ---------------------------------------------------------------------------
 // session file
+
+// text into path, whole or not at all: written beside it, then renamed over
+// it (a crash mid-write leaves the old file, never half of the new).
+static void WriteWhole(const char *path, const char *text)
+{
+	char tmp[MAX_OSPATH];
+	size_t n = strlen(text);
+	qbool ok;
+	FILE *f;
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp) || !(f = fopen(tmp, "wb"))) return;
+	ok = fwrite(text, 1, n, f) == n;
+	ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+	ok = ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+	ok = ok && rename(tmp, path) == 0;
+#endif
+	if (!ok) remove(tmp);
+}
 
 static void SessionPath(char *out, size_t n)
 {
@@ -63,7 +88,6 @@ void QWLA_SaveSession(void)
 	char path[MAX_OSPATH];
 	json_t *o;
 	char *text;
-	FILE *f;
 
 	SessionPath(path, sizeof(path));
 	SDL_LockMutex(qwla_mutex);
@@ -71,9 +95,9 @@ void QWLA_SaveSession(void)
 	SDL_UnlockMutex(qwla_mutex);
 	text = json_dumps(o, JSON_INDENT(2));
 	json_decref(o);
-	if (text && (f = fopen(path, "wb"))) {
-		fwrite(text, 1, strlen(text), f);
-		fclose(f);
+	if (text) {
+		WriteWhole(path, text);
+		memset(text, 0, strlen(text));   // (the session: not left in freed memory)
 	}
 	free(text);
 }
@@ -138,15 +162,11 @@ const char *QWL_API_PrefGet(const char *key)
 void QWL_API_PrefSet(const char *key, const char *value)
 {
 	char path[MAX_OSPATH], *text;
-	FILE *f;
 	if (!prefs || !strcmp(QWL_API_PrefGet(key), value)) return;
 	json_object_set_new(prefs, key, json_string(value));
 	PrefsPath(path, sizeof(path));
 	text = json_dumps(prefs, JSON_INDENT(2));
-	if (text && (f = fopen(path, "wb"))) {
-		fwrite(text, 1, strlen(text), f);
-		fclose(f);
-	}
+	if (text) WriteWhole(path, text);
 	free(text);
 }
 
@@ -198,14 +218,10 @@ static void SnapshotCookies(char *sess, size_t sn, char *cs, size_t cn)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
-static long Request_(const char *method, const char *path, const char *json_body,
-                     qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
-                     char *err, size_t errn);
+static long Perform(const char *method, const char *path, const char *json_body,
+                    qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
+                    char *err, size_t errn);
 
-/*
-One blocking request from a worker thread. Returns the HTTP status, or -1 with
-`err` filled. `out` gets the body; `set` (optional) the cookies the server set.
-*/
 static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
 static qbool unreached;  // a request got no answer and none begun since has had one (QWL_API_Offline), guarded by mutex
 static double answered_at = -1000;   // when a request last got an answer, guarded by mutex
@@ -252,7 +268,7 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 	SDL_LockMutex(qwla_mutex);
 	in_flight++;
 	SDL_UnlockMutex(qwla_mutex);
-	status = Request_(method, path, json_body, with_session, out, set, err, errn);
+	status = Perform(method, path, json_body, with_session, out, set, err, errn);
 	SDL_LockMutex(qwla_mutex);
 	in_flight--;
 	if (status > 0) {
@@ -276,7 +292,9 @@ qwl_mock_fetch_t QWL_API_MockFetching(void)
 	return mock_fetch;
 }
 
-qbool QWLA_Mock(void *out, size_t size, size_t err_off)
+// qwl_mock_loading on: out (size bytes, its state first, its error at
+// err_off) emptied and made what the mock says; true. Off: false, untouched.
+static qbool Mock_Out(void *out, size_t size, size_t err_off)
 {
 	if (mock_fetch == QWL_MOCK_OFF) return false;
 	memset(out, 0, size);   // (its key too: the real one differs, and is copied back once it's off)
@@ -300,6 +318,8 @@ void QWL_API_RetryNow(void)
 	retry_at = Sys_DoubleTime();
 	SDL_UnlockMutex(qwla_mutex);
 }
+
+#define QWLA_RETRY 10.0   // seconds before a failed snapshot is asked for again
 
 qbool QWLA_Due(double at, qbool ready, float fresh)
 {
@@ -351,9 +371,11 @@ qbool QWL_API_Idle(void)
 	return idle;
 }
 
-static long Request_(const char *method, const char *path, const char *json_body,
-                     qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
-                     char *err, size_t errn)
+// One blocking request (QWLA_Request's, which keeps the count): the HTTP
+// status, or -1 with err filled.
+static long Perform(const char *method, const char *path, const char *json_body,
+                    qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
+                    char *err, size_t errn)
 {
 	char url[512], ua[128], cookie[640], token[320], sess[256], cs[256];
 	struct curl_slist *headers = NULL;
@@ -534,51 +556,56 @@ float QWLA_JNum(json_t *o, const char *k, float none)
 	return json_is_number(v) ? (float)json_number_value(v) : none;
 }
 
-typedef struct { qwl_ladder_state_t state; char key[96]; int gen; } khead_t;
+#define KCACHE_RESP (QWLA_RESP_MAX * 8)   // a snapshot's answer at most (the clan directory's, a profile's 50 matches)
 
 static int KCache_Job(void *p)
 {
 	qwla_slot_t *s = (qwla_slot_t *)p;
 	qwla_cache_t *kc = s->kc;
 	char path[256], key[96], err[160];
-	char *buf = (char *)Q_malloc(QWLA_RESP_MAX * 4);
-	qwla_buf_t out = { buf, 0, QWLA_RESP_MAX * 4 };
+	char *buf = (char *)Q_malloc(KCACHE_RESP);
+	qwla_buf_t out = { buf, 0, KCACHE_RESP };
 	void *got = Q_calloc(1, kc->size);
-	khead_t *gh = (khead_t *)got;
+	qwla_khead_t *gh = (qwla_khead_t *)got;
 	json_error_t jerr;
 	json_t *root;
 	long status;
-
-	int edits;
+	int edits, sess;
 
 	SDL_LockMutex(qwla_mutex);
 	strlcpy(path, s->path, sizeof(path));
-	strlcpy(key, ((khead_t *)s->data)->key, sizeof(key));
+	strlcpy(key, ((qwla_khead_t *)s->data)->key, sizeof(key));
 	edits = s->edits;
+	sess = qwla_session_gen;
 	SDL_UnlockMutex(qwla_mutex);
 
 	strlcpy(gh->key, key, sizeof(gh->key));
 	status = QWLA_Request("GET", path, NULL, true, &out, NULL, err, sizeof(err));
 
 	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
-	if (!root) {
+	if (root) {
+		kc->parse(root, got);
+		json_decref(root);
+		strlcpy(gh->key, key, sizeof(gh->key));
+	}
+	if (!root || gh->state == QWL_LADDER_FAILED) {   // (the parse's: not what it should be)
 		gh->state = QWL_LADDER_FAILED;
 		QWL_API_FailText(status, err, (char *)got + kc->err_off, QWL_ERROR_LEN);
 	}
 	else {
-		kc->parse(root, got);
 		gh->state = QWL_LADDER_READY;
-		strlcpy(gh->key, key, sizeof(gh->key));
-		json_decref(root);
+		if (kc->more) kc->more(got, &out);
 	}
 	SDL_LockMutex(qwla_mutex);
 	// the slot may have been handed to another key meanwhile, or changed here
-	// since this began (the server may not have had the change yet): stale
-	if (s->edits != edits) s->at = -1000;   // ask again
-	else if (!strcmp(((khead_t *)s->data)->key, key)) {
-		if (gh->state == QWL_LADDER_READY || ((khead_t *)s->data)->state != QWL_LADDER_READY) {
+	// since this began (the server may not have had the change yet), or the
+	// account it was fetched for be gone: stale
+	if (s->edits != edits || (kc->mine && sess != qwla_session_gen)) s->at = -1000;   // ask again
+	else if (!strcmp(((qwla_khead_t *)s->data)->key, key)) {
+		// a failed refresh keeps what was in
+		if (gh->state == QWL_LADDER_READY || ((qwla_khead_t *)s->data)->state != QWL_LADDER_READY) {
 			memcpy(s->data, got, kc->size);
-			((khead_t *)s->data)->gen = ++qwla_snap_gen;
+			((qwla_khead_t *)s->data)->gen = ++qwla_snap_gen;
 		}
 		s->at = Sys_DoubleTime();
 	}
@@ -589,13 +616,26 @@ static int KCache_Job(void *p)
 	return 0;
 }
 
-// The slot holding `key`, NULL when none does. Under mutex.
 qwla_slot_t *QWLA_CacheFind(qwla_cache_t *kc, const char *key)
 {
 	int i;
 	for (i = 0; i < QWLA_CACHE_SLOTS; i++)
-		if (kc->slot[i].data && !strcmp(((khead_t *)kc->slot[i].data)->key, key)) return &kc->slot[i];
+		if (kc->slot[i].data && !strcmp(((qwla_khead_t *)kc->slot[i].data)->key, key)) return &kc->slot[i];
 	return NULL;
+}
+
+// A slot (re)made for key: empty, on its way, fetched at once. Under mutex.
+static void KCache_Reset(qwla_slot_t *s, const char *key)
+{
+	qwla_khead_t *h = (qwla_khead_t *)s->data;
+	memset(s->data, 0, s->kc->size);
+	strlcpy(h->key, key, sizeof(h->key));
+	h->state = QWL_LADDER_LOADING;
+	h->gen = ++qwla_snap_gen;
+	s->at = -1000;
+	s->edits++;      // what's being fetched is for what was here
+	s->pending = 0;
+	s->sess = qwla_session_gen;
 }
 
 // The slot holding `key`, else the one to reuse for it: unused first, then
@@ -612,74 +652,92 @@ static qwla_slot_t *KCache_Slot(qwla_cache_t *kc, const char *key)
 	}
 	if (!pick->data) pick->data = Q_malloc(kc->size);
 	pick->kc = kc;
-	memset(pick->data, 0, kc->size);
-	strlcpy(((khead_t *)pick->data)->key, key, sizeof(((khead_t *)pick->data)->key));
-	((khead_t *)pick->data)->state = QWL_LADDER_LOADING;
-	((khead_t *)pick->data)->gen = ++qwla_snap_gen;
-	pick->at = -1000;
+	KCache_Reset(pick, key);
 	return pick;
+}
+
+qwla_slot_t *QWLA_CacheWant(qwla_cache_t *kc, const char *key, const char *path)
+{
+	qwla_slot_t *s = KCache_Slot(kc, key);
+	if (kc->mine && s->sess != qwla_session_gen) KCache_Reset(s, key);   // another account's: not this one's to show
+	s->used = Sys_DoubleTime();
+	strlcpy(s->path, path, sizeof(s->path));   // with its key, always: a job still queued for a slot handed to this key fetches this
+	if (!s->busy && !s->pending && key[0] && QWLA_Due(s->at, ((qwla_khead_t *)s->data)->state == QWL_LADDER_READY, kc->fresh)) {
+		if (QWLA_Submit(KCache_Job, s)) s->busy = true;
+	}
+	return s;
 }
 
 void QWLA_CacheGet(qwla_cache_t *kc, const char *key, const char *path, void *out)
 {
-	qwla_slot_t *s;
-	khead_t *h;
-	double now = Sys_DoubleTime();
+	qwla_khead_t *h, *o = (qwla_khead_t *)out;
 	SDL_LockMutex(qwla_mutex);
-	s = KCache_Slot(kc, key);
-	h = (khead_t *)s->data;
-	s->used = now;
-	if (!s->busy && key[0] && QWLA_Due(s->at, h->state == QWL_LADDER_READY, kc->fresh)) {
-		strlcpy(s->path, path, sizeof(s->path));
-		if (QWLA_Submit(KCache_Job, s)) s->busy = true;
-	}
+	h = (qwla_khead_t *)QWLA_CacheWant(kc, key, path)->data;
 	// the caller keeps its copy between frames: refreshed only when it changed
-	if (((khead_t *)out)->gen != h->gen || strcmp(((khead_t *)out)->key, h->key)) memcpy(out, s->data, kc->size);
+	if (o->gen != h->gen || strcmp(o->key, h->key)) memcpy(out, h, kc->size);
 	SDL_UnlockMutex(qwla_mutex);
-	QWLA_Mock(out, kc->size, kc->err_off);
+	Mock_Out(out, kc->size, kc->err_off);
 }
 
-// The snapshot was changed here (it now says what the server will): a fetch
-// already under way would bring back the old, so it's dropped; with `refetch`
-// (the server has the change now) it's asked for again. Under mutex.
 void QWLA_CacheEdited(qwla_slot_t *s, qbool refetch)
 {
 	s->edits++;
-	((khead_t *)s->data)->gen = ++qwla_snap_gen;
+	((qwla_khead_t *)s->data)->gen = ++qwla_snap_gen;
 	if (refetch) s->at = -1000;
 }
 
-
 // A change sent to the server whose answer nothing waits for; once it's in,
 // the snapshot it changed (kc / key, when given) is fetched again.
-typedef struct { char method[8], path[128], body[160], key[96]; qwla_cache_t *kc; } fire_t;
+typedef struct { char method[8], path[128], key[96]; qwla_cache_t *kc; int sess; qbool held; } fire_t;   // held: it counts in its slot's pending
+
+// Its snapshot's count of changes on their way, one less. Under mutex.
+static void Fire_Landed(const fire_t *f, qbool refetch)
+{
+	qwla_slot_t *s;
+	if (!f->kc || f->sess != qwla_session_gen || !(s = QWLA_CacheFind(f->kc, f->key))) return;   // (another account's: its slots started over)
+	if (f->held && s->pending > 0) s->pending--;   // (one that took no count gives none back: it isn't another change's)
+	if (refetch) QWLA_CacheEdited(s, true);
+}
 
 static int Fire_Job(void *p)
 {
 	fire_t *f = (fire_t *)p;
 	char buf[512], err[160];
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
-	qwla_slot_t *s;
-	QWLA_Request(f->method, f->path, strcmp(f->method, "POST") ? NULL : f->body, true, &out, NULL, err, sizeof(err));
-	if (f->kc) {
-		SDL_LockMutex(qwla_mutex);
-		if ((s = QWLA_CacheFind(f->kc, f->key)) != NULL) QWLA_CacheEdited(s, true);
-		SDL_UnlockMutex(qwla_mutex);
-	}
+	qbool ours;
+	SDL_LockMutex(qwla_mutex);
+	ours = f->sess == qwla_session_gen;
+	SDL_UnlockMutex(qwla_mutex);
+	if (ours) QWLA_Request(f->method, f->path, strcmp(f->method, "POST") ? NULL : "{}", true, &out, NULL, err, sizeof(err));   // (the account it was made by is gone: never sent as the next one)
+	SDL_LockMutex(qwla_mutex);
+	Fire_Landed(f, true);
+	SDL_UnlockMutex(qwla_mutex);
 	free(f);
 	return 0;
 }
 
-void QWLA_Fire(const char *method, const char *path, const char *body, qwla_cache_t *kc, const char *key)
+void QWLA_Fire(const char *method, const char *path, qwla_cache_t *kc, const char *key)
 {
-	fire_t *f = (fire_t *)calloc(1, sizeof(*f));
-	if (!f) return;
+	fire_t *f;
+	qwla_slot_t *s;
+	if (strlen(path) >= sizeof(f->path)) {
+		Com_Printf("QWLeague: %s %s not sent: its path is too long\n", method, path);
+		return;
+	}
+	if (!(f = (fire_t *)calloc(1, sizeof(*f)))) return;
 	strlcpy(f->method, method, sizeof(f->method));
 	strlcpy(f->path, path, sizeof(f->path));
-	strlcpy(f->body, body ? body : "{}", sizeof(f->body));
 	if (kc) strlcpy(f->key, key, sizeof(f->key));
 	f->kc = kc;
-	if (!QWLA_Submit(Fire_Job, f)) free(f);
+	SDL_LockMutex(qwla_mutex);
+	f->sess = qwla_session_gen;
+	if (kc && (s = QWLA_CacheFind(kc, key)) != NULL) { s->pending++; f->held = true; }
+	SDL_UnlockMutex(qwla_mutex);
+	if (QWLA_Submit(Fire_Job, f)) return;
+	SDL_LockMutex(qwla_mutex);
+	Fire_Landed(f, false);
+	SDL_UnlockMutex(qwla_mutex);
+	free(f);
 }
 
 // For qwl_clip.c: one GET (with the session) into buf, and a file download.
@@ -700,7 +758,7 @@ void QWL_API_Init(void)
 	const char *env, *p;
 	char fbase[256], fsess[256], fcsrf[256];
 
-	qwla_mutex = SDL_CreateMutex();
+	if (!(qwla_mutex = SDL_CreateMutex())) Com_Printf("QWLeague: no API lock (%s): its snapshots can tear\n", SDL_GetError());
 	ShareInit();
 	Net_Init();
 	PrefsLoad();

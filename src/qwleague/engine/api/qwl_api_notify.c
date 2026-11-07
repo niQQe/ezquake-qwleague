@@ -34,7 +34,7 @@ static void Parse_Notifs(json_t *r, void *out)
 	}
 }
 
-static qwla_cache_t kc_notifs = QWLA_CACHE_LIVE(qwl_notifs_t, Parse_Notifs, 30);
+static qwla_cache_t kc_notifs = QWLA_CACHE_ME(qwl_notifs_t, Parse_Notifs, 30);
 
 void QWL_API_Notifs(qwl_notifs_t *out)
 {
@@ -52,7 +52,7 @@ static void Notifs_Change(void (*edit)(qwl_notifs_t *N, int id), int id, const c
 		QWLA_CacheEdited(s, false);
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	QWLA_Fire(method, path, NULL, &kc_notifs, "me");
+	QWLA_Fire(method, path, &kc_notifs, "me");
 }
 
 static void Notifs_ReadAll(qwl_notifs_t *N, int id)
@@ -146,7 +146,7 @@ static void Parse_ChangesSeen(json_t *r, void *out)
 	S->seen = QWLA_JInt(r, "seen");
 }
 
-static qwla_cache_t kc_changes_seen = QWLA_CACHE_LIVE(qwl_changes_seen_t, Parse_ChangesSeen, 600);
+static qwla_cache_t kc_changes_seen = QWLA_CACHE_ME(qwl_changes_seen_t, Parse_ChangesSeen, 600);
 
 void QWL_API_ChangesSeen(qwl_changes_seen_t *out)
 {
@@ -163,5 +163,5 @@ void QWL_API_ChangesRead(void)
 		QWLA_CacheEdited(s, false);
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	QWLA_Fire("POST", "/api/changelog/seen", NULL, &kc_changes_seen, "me");
+	QWLA_Fire("POST", "/api/changelog/seen", &kc_changes_seen, "me");
 }

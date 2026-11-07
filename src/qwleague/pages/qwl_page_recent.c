@@ -14,9 +14,10 @@ on top (dev): a duel, a sweep, a decider, an Aim duel, a final.
 
 #include "qwl_menu.h"
 #include "qwl_match.h"
+#include "qwl_page_mocks.h"
 
 #define RC_NAMES 160   // pressable player names on screen
-#define RC_REGIONS 5   // the regions' filter: all, then each (rc_regions), a dropdown
+#define RC_REGIONS (QWL_CONTINENTS + 1)   // the regions' filter: all, then each continent, a dropdown
 #define RC_DROP_W  WP(240)   // ...its box (the clips' sort's)
 #define RC_MODES (QWL_MODES + 1)   // the modes' filter (the sub-bar): all, then each
 
@@ -28,19 +29,24 @@ enum {
 	HIT_RC_EMPTY   // nothing here: its way out (unfiltered, a match; filtered, every match)
 };
 
-static const char *rc_regions[RC_REGIONS][2] = { { "", "ALL REGIONS" }, { "eu", "EU" }, { "na", "NA" }, { "oce", "OCE" }, { "sa", "SA" } };
-
-static int          rc_mode, rc_region, rc_offset;   // rc_mode: 0 all, else qwl_modes[rc_mode - 1]
+static int          rc_mode, rc_region, rc_offset;   // rc_mode: 0 all, else qwl_modes[rc_mode - 1]; rc_region: 0 all, else qwl_continents[rc_region - 1]
 TRANSIENT static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
 static qwl_scroll_t rc_scroll;
 TRANSIENT static qbool        rc_drop;                    // the regions' dropdown open
 TRANSIENT static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
 TRANSIENT static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
-TRANSIENT static char         rc_names[RC_NAMES][40];
+TRANSIENT static char         rc_name_buf[RC_NAMES][QWL_NAME_LEN];
+TRANSIENT static qwl_names_t  rc_names = { "pressable names (RC_NAMES)", HIT_RC_NAME0, RC_NAMES, rc_name_buf, 0 };
 static qbool        rc_mock;                     // qwl_mock_feed: example matches on top (dev)
 TRANSIENT static int rc_mock_report;             // ...the report an example opens: the newest real match's
-TRANSIENT static int          rc_name_n;
+TRANSIENT static qwl_feed_t   rc_snap;           // the API's snapshot (the prefetch's too)...
+TRANSIENT static qwl_feed_t   rc_shown;          // ...and the examples on top of it, a copy (made again only when it changes)
+TRANSIENT static char         rc_mode_names[QWL_MODES][24];   // the modes' names, each its own (the sub-bar holds them all at once, past UI_Upper's rotation)
 
+static const char *Rc_RegionId(int region)
+{
+	return region > 0 ? qwl_continents[region - 1].id : "";
+}
 
 static float RcIn(int i)
 {
@@ -58,27 +64,8 @@ static void Rc_Filter(int mode, int region, int offset)
 	UI_Sound(QWL_SND_TICK);
 }
 
-static int Rc_Name(const char *username)
-{
-	if (!username[0] || rc_name_n >= RC_NAMES) return -1;
-	strlcpy(rc_names[rc_name_n], username, sizeof(rc_names[0]));
-	return rc_name_n++;
-}
-
 // ---------------------------------------------------------------------------
 // a row
-
-// A side's kit: its clan's top colour when both clans have one and they
-// differ (SideKits), else -1 (red / blue).
-static int Rc_Kit(const qwl_feed_item_t *m, int team)
-{
-	return m->clans && team >= 1 && SideKits(m->clan[0].topcolor, m->clan[1].topcolor) ? m->clan[team - 1].topcolor : -1;
-}
-
-static color_t Rc_Bright(const qwl_feed_item_t *m, int team)
-{
-	return SideLight(team, Rc_Kit(m, team), 255);
-}
 
 #define RC_PAD      WP(16)
 #define RC_ROW_H    WP(176)  // a row (a match): this tall, every one
@@ -97,10 +84,9 @@ static const char *Rc_FilterId(int f)
 
 static const char *Rc_FilterName(int f)
 {
-	static char names[QWL_MODES][24];   // (each its own: the sub-bar holds them all at once, past UI_Upper's rotation)
 	if (f <= 0) return "ALL MODES";
-	if (!names[f - 1][0]) strlcpy(names[f - 1], UI_Upper(qwl_modes[f - 1].label), sizeof(names[0]));
-	return names[f - 1];
+	if (!rc_mode_names[f - 1][0]) strlcpy(rc_mode_names[f - 1], UI_Upper(qwl_modes[f - 1].label), sizeof(rc_mode_names[0]));
+	return rc_mode_names[f - 1];
 }
 
 // What a match came to: the series score, or a single map's as 1 - 0.
@@ -113,42 +99,46 @@ static void Rc_Score(const qwl_feed_item_t *m, int *a, int *b)
 
 static int Rc_NameHit(const char *username)
 {
-	int slot = Rc_Name(username);
-	return slot >= 0 ? HIT_RC_NAME0 + slot : -1;
+	return Names_Hit(&rc_names, username);
 }
 
 // A played map's board (Draw_ShotBoard): the sides' totals over the players
 // past a duel, the clans' tags beside them, the sides in their kits.
 static void Rc_Board(const qwl_feed_item_t *m, const qwl_feed_map_t *mp, qwl_shotboard_t *b, qwl_shotline_t *lines)
 {
-	int k;
-	memset(b, 0, sizeof(*b));
-	for (k = 0; k < mp->player_count; k++) {
+	int k, n = min(mp->player_count, QWL_FEED_PLAYERS);
+	for (k = 0; k < n; k++) {
 		const qwl_feed_line_t *p = &mp->players[k];
 		lines[k].who = p->username[0] ? p->username : p->name;
 		lines[k].username = p->username;
 		lines[k].frags = p->frags;
 		lines[k].team = p->team;
 	}
-	b->lines = lines;
-	b->n = mp->player_count;
-	b->frags[0] = mp->t1;
-	b->frags[1] = mp->t2;
-	b->winner = mp->winner_team;
-	b->sides = mp->player_count > 2;
-	if (m->clans) for (k = 0; k < 2; k++) b->side_name[k] = m->clan[k].tag;   // raw: Draw_ShotBoard reads it plain
-	for (k = 0; k < 3; k++) {
-		b->swatch[k] = SideSwatch(k, Rc_Kit(m, k), 255);
-		b->light[k] = Rc_Bright(m, k);
-	}
-	b->hit = Rc_NameHit;
+	ShotBoard_Init(b, lines, n, mp->t1, mp->t2, mp->winner_team, mp->player_count > 2, Rc_NameHit);
+	ShotBoard_Sides(b, m->clans ? m->clan[0].tag : NULL, m->clans ? m->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them plain
+	                m->clans, m->clan[0].topcolor, m->clan[1].topcolor);
+}
+
+// A row's boards, built once a frame (its height and its shots read them):
+// each played map's.
+typedef struct {
+	int n;
+	qwl_shotboard_t b[QWL_FEED_MAPS];
+	qwl_shotline_t lines[QWL_FEED_MAPS][QWL_FEED_PLAYERS];
+} rc_boards_t;
+
+static void Rc_Boards(const qwl_feed_item_t *m, rc_boards_t *B)
+{
+	int k;
+	B->n = min(m->map_count, QWL_FEED_MAPS);
+	for (k = 0; k < B->n; k++) Rc_Board(m, &m->maps[k], &B->b[k], B->lines[k]);
 }
 
 // One game of the format: a played map as a shot, its scoreboard on it
 // (Draw_MapShot, Draw_ShotBoard); one the series never needed faint, NOT
 // PLAYED over it — its map, the one the vote drew (a series from before the
 // draw never knew it: MAP n on the blank art).
-static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
+static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi, const rc_boards_t *B)
 {
 	if (gi >= m->map_count) {
 		const char *map = gi < m->map_count + m->unplayed_count ? m->unplayed[gi - m->map_count] : "";
@@ -158,25 +148,17 @@ static void Rc_MapCard(qwl_rect_t c, const qwl_feed_item_t *m, int gi)
 		UI_TextBox(c, TLabel(WP(8.5f), COL_FG_DIM), HA_CENTER, VA_MIDDLE, "NOT PLAYED");
 		return;
 	}
-	{
-		qwl_shotline_t lines[QWL_FEED_PLAYERS];
-		qwl_shotboard_t b;
-		Rc_Board(m, &m->maps[gi], &b, lines);
-		Draw_MapShot(c, m->maps[gi].map, m->maps[gi].map);
-		Draw_ShotBoard(c, &b, false);
-	}
+	Draw_MapShot(c, m->maps[gi].map, m->maps[gi].map);
+	Draw_ShotBoard(c, &B->b[gi], false);
 }
 
 // A row's height: what its biggest map's board needs, RC_ROW_H at least.
-static float Rc_RowH(const qwl_feed_item_t *m)
+static float Rc_RowH(const rc_boards_t *B)
 {
-	qwl_shotline_t lines[QWL_FEED_PLAYERS];
-	qwl_shotboard_t b;
 	float shots = 0, h;
 	int k;
-	for (k = 0; k < m->map_count; k++) {
-		Rc_Board(m, &m->maps[k], &b, lines);
-		h = ShotBoardH(&b);
+	for (k = 0; k < B->n; k++) {
+		h = ShotBoardH(&B->b[k]);
 		shots = max(shots, h);
 	}
 	return max(RC_ROW_H, 2 * RC_PAD + SHOT_TOP + shots + WP(16));
@@ -207,8 +189,8 @@ static void Rc_Players(qwl_rect_t r, const qwl_feed_item_t *m)
 		const qwl_feed_player_t *p = by[i];
 		const char *who = p->username[0] ? p->username : p->name;
 		qbool mvp = m->potm && m->potm_username[0] && !strcasecmp(m->potm_username, p->username);
-		int slot = Rc_Name(p->username);
-		qbool hot = slot >= 0 && UI_Hover() == HIT_RC_NAME0 + slot;
+		int hit = Names_Hit(&rc_names, p->username);
+		qbool hot = hit >= 0 && UI_Hover() == hit;
 		float x = r.x + (i / per) * (cw + WP(16)), y = r.y + top + (i % per) * lh, cy = y + lh / 2;
 		qwl_rect_t slip = Rect(x, y + WP(3), cw, lh - WP(6));   // each on a dark slip of its own
 		float av = slip.h - WP(8), nx = x + WP(4) + av + WP(14);   // the portrait, as big as the slip lets it
@@ -222,25 +204,25 @@ static void Rc_Players(qwl_rect_t r, const qwl_feed_item_t *m)
 		nw = min(nw, x + cw - WP(16) - nx - rw - (mvp ? UI_MvpBadgeW(WP(22)) + WP(24) : WP(16)));
 		UI_TextFit(nx, cy - UI_CapHeight(nt) / 2, nt, nw, QwPlain(who));
 		if (mvp) UI_MvpBadge(nx + nw + WP(12), cy, WP(22));
-		if (slot >= 0) UI_Region(HIT_RC_NAME0 + slot, Rect(nx - WP(4), cy - av / 2, nw + WP(8), av));
+		if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), cy - av / 2, nw + WP(8), av));
 	}
 }
 
 // A match: its mode and what it came to; a screenshot a game (the ones the
 // series never needed faint); its players by how they played. Every row's
 // columns line up.
-static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
+static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_boards_t *B)
 {
-	int id = HIT_RC_CARD0 + slot, k, hv = UI_Hover(), sa, sb, mi = Match_ModeIndex(m->mode), games = m->map_count + m->unplayed_count, slots = max(RC_SLOTS, games);
+	int id = HIT_RC_CARD0 + slot, k, sa, sb, mi = Match_ModeIndex(m->mode), games = m->map_count + m->unplayed_count, slots = max(RC_SLOTS, games);
 	// hot while the pointer is anywhere on it: itself, or one of its names
 	// (numbered the same way every frame, so last frame's range holds)
-	qbool on = hv == id || (hv >= HIT_RC_NAME0 + rc_row_names[slot][0] && hv < HIT_RC_NAME0 + rc_row_names[slot][1]);
+	qbool on = UI_Hover() == id || Names_Under(&rc_names, rc_row_names[slot][0], rc_row_names[slot][1]);
 	float kh = UI_EaseK(id, on), x, mh = r.h - 2 * RC_PAD;
 	qbool t = m->tournament;
 	const char *mode = m->mode;
 	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
 	rc_card_id[slot] = m->id;
-	rc_row_names[slot][0] = rc_name_n;
+	rc_row_names[slot][0] = Names_Mark(&rc_names);
 	UI_Region(id, r);   // first: what's drawn on it (names) wins over it
 	if (mi >= 0) mode = Rc_FilterName(mi + 1);
 
@@ -250,18 +232,15 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	// the mode, what it was, and what it came to
 	{
 		qwl_text_t md = THead(WP(20), Match_ModeColorOf(m->mode)), sub = TLabel(WP(8.5f), t ? COL_GOLD : COL_FG_DIM);
-		qwl_text_t a = TS(F_DISPLAY, WP(58), 0.0f, COL_WHITE), b = a, dash = THead(WP(30), COL_FG_DIM);
+		qwl_score_look_t sl = { TS(F_DISPLAY, WP(58), 0.0f, COL_WHITE), THead(WP(30), COL_FG_DIM), "-", WP(16), 0 };
 		float cx = r.x + RC_PAD + RC_SCORE_W / 2 - WP(8), cy = r.y + r.h / 2 + WP(20);
-		const char *what = t ? (m->stage[0] ? m->stage : m->event[0] ? m->event : "TOURNAMENT") : m->prac ? "PRACTICE" : m->bestof > 0 ? (m->fixed ? va("GAME OF %d", m->bestof) : va("BEST OF %d", m->bestof)) : "";
+		int top1 = m->clan[0].topcolor, top2 = m->clan[1].topcolor;
+		const char *what = t ? (m->stage[0] ? m->stage : m->event[0] ? m->event : "TOURNAMENT") : m->prac ? "PRACTICE" : FmtSeriesLen(m->bestof, m->fixed);
 		md.track = 0.08f; sub.track = 0.25f;
 		UI_TextAt(r.x + RC_PAD, r.y + RC_PAD + WP(6), md, mode);
 		if (what[0]) UI_TextFit(r.x + RC_PAD, r.y + RC_PAD + WP(6) + UI_CapHeight(md) + WP(9), sub, RC_SCORE_W - WP(20), m->forfeit ? va("%s  -  FORFEIT", what) : what);
 		Rc_Score(m, &sa, &sb);
-		a.color = Rc_Bright(m, 1);
-		b.color = Rc_Bright(m, 2);
-		UI_TextAt(cx - WP(16) - UI_TextWidth(a, va("%d", sa)), cy - UI_CapHeight(a) / 2, a, va("%d", sa));
-		UI_TextAt(cx - UI_TextWidth(dash, "-") / 2, cy - UI_CapHeight(dash) / 2, dash, "-");
-		UI_TextAt(cx + WP(16), cy - UI_CapHeight(b) / 2, b, va("%d", sb));
+		Draw_SeriesScore(Rect(cx, cy, 0, 0), sa, sb, SideLightOf(m->clans, top1, top2, 1, 255), SideLightOf(m->clans, top1, top2, 2, 255), &sl);
 	}
 	x = r.x + RC_PAD + RC_SCORE_W;
 	UI_Fill(Rect(x, r.y + RC_PAD, 1, mh), COL_RULE_FAINT);
@@ -269,7 +248,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 	// the games: a screenshot each (the ones never needed faint, by name)
 	x += RC_PAD;
 	for (k = 0; k < slots && k < QWL_FEED_MAPS; k++)
-		if (k < max(games, m->bestof)) Rc_MapCard(Rect(x + k * (RC_MAP_W + RC_MAP_GAP), r.y + RC_PAD, RC_MAP_W, mh), m, k);
+		if (k < max(games, m->bestof)) Rc_MapCard(Rect(x + k * (RC_MAP_W + RC_MAP_GAP), r.y + RC_PAD, RC_MAP_W, mh), m, k, B);
 	x += slots * (RC_MAP_W + RC_MAP_GAP) - RC_MAP_GAP + RC_PAD;
 	UI_Fill(Rect(x, r.y + RC_PAD, 1, mh), COL_RULE_FAINT);
 
@@ -284,117 +263,11 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot)
 		UI_TextAt(r.x + r.w - RC_PAD - UI_TextWidth(ag, s), r.y + RC_PAD + WP(2), ag, s);
 	}
 
-	rc_row_names[slot][1] = rc_name_n;
+	rc_row_names[slot][1] = Names_Mark(&rc_names);
 
 	// a fixture: edged gold, brighter under the pointer
 	if (t) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", COL_GOLD, 0.4f + 0.4f * kh);
 	UI_GrowEnd();
-}
-
-// ---------------------------------------------------------------------------
-// examples (qwl_mock_feed): one of every format, so each can be seen
-
-static void Rc_MockSide(qwl_feed_item_t *m, int k, const char *map, int t1, int t2, const char *const *names, int per_side)
-{
-	qwl_feed_map_t *mp = &m->maps[k];
-	int i;
-	strlcpy(mp->map, map, sizeof(mp->map));
-	mp->t1 = t1;
-	mp->t2 = t2;
-	mp->winner_team = t1 > t2 ? 1 : 2;
-	mp->player_count = 0;
-	for (i = 0; i < 2 * per_side; i++) {
-		qwl_feed_line_t *p = &mp->players[mp->player_count++];
-		strlcpy(p->name, names[i], sizeof(p->name));
-		strlcpy(p->username, names[i], sizeof(p->username));
-		p->team = i < per_side ? 1 : 2;
-		p->frags = (i < per_side ? t1 : t2) / per_side + (i % per_side == 0 ? 3 : -1);
-	}
-}
-
-// The series' players: their portraits, their points moved by the result,
-// how they played (QWL ratings, spread as real ones are).
-static void Rc_MockPlayers(qwl_feed_item_t *m, const char *const *names, int per_side)
-{
-	static const char *avatars[] = { "avatar-113", "avatar-7", "avatar-42", "", "avatar-88", "avatar-21", "", "avatar-64" };
-	static const float ratings[] = { 1.42f, 0.96f, 1.18f, 0.81f, 1.31f, 1.07f, 0.88f, 0.74f };
-	int i;
-	m->player_count = 0;
-	for (i = 0; i < 2 * per_side && i < QWL_FEED_PLAYERS; i++) {
-		qwl_feed_player_t *p = &m->players[m->player_count++];
-		int team = i < per_side ? 1 : 2, won = m->winner_team == team;
-		strlcpy(p->name, names[i], sizeof(p->name));
-		strlcpy(p->username, names[i], sizeof(p->username));
-		strlcpy(p->avatar, avatars[i % 8], sizeof(p->avatar));
-		p->team = team;
-		p->frags = 20 + (i * 37) % 60;
-		p->rating = ratings[i % 8] + (won ? 0.06f : -0.04f);
-		p->elo_before = 1480 + (i * 137) % 420;
-		p->elo_after = p->elo_before + (won ? 14 + i % 9 : -(12 + i % 7));
-	}
-}
-
-// One example match: its mode, how long ago, the format (0: a single map),
-// who won and the score, its players.
-static qwl_feed_item_t *Rc_MockMatch(qwl_feed_item_t *m, int id, double when, const char *mode, int bestof, int a, int b)
-{
-	memset(m, 0, sizeof(*m));
-	m->id = id; m->when = when; strlcpy(m->mode, mode, sizeof(m->mode));
-	m->bestof = bestof; m->score[0] = a; m->score[1] = b; m->winner_team = a > b ? 1 : 2;
-	return m;
-}
-
-// Examples of what the feed shows, as matches come: duels on a single map, a
-// sweep with its decider unplayed, a series to the decider, an Aim duel, a
-// tournament final between two clans.
-static int Rc_Mock(qwl_feed_item_t *out, int cap)
-{
-	static const char *duel[] = { "Milton", "ParadokS" }, *duel2[] = { "Javve", "sae" };
-	static const char *four[] = { "Javve", "Milton", "wimpeeh", "sae", "razor", "ParadokS", "Grisling", "Zero" };
-	static const char *two[] = { "Peppe", "rusti", "bps", "reppie" };
-	double now = (double)time(NULL);
-	qwl_feed_item_t *m;
-	int n = 0;
-	if (cap < 5) return 0;
-
-	// a duel, a single map
-	m = Rc_MockMatch(&out[n++], -1, now - 600, "1on1", 0, 1, 0);
-	Rc_MockSide(m, m->map_count++, "aerowalk", 23, 17, duel, 1);
-	Rc_MockPlayers(m, duel, 1);
-
-	// a 2on2 swept 2 - 0, its decider never needed
-	m = Rc_MockMatch(&out[n++], -2, now - 1800, "2on2", 3, 2, 0);
-	Rc_MockSide(m, m->map_count++, "dm6", 96, 71, two, 2);
-	Rc_MockSide(m, m->map_count++, "bravado", 88, 80, two, 2);
-	strlcpy(m->unplayed[m->unplayed_count++], "aerowalk", sizeof(m->unplayed[0]));
-	Rc_MockPlayers(m, two, 2);
-	m->potm = true; strlcpy(m->potm_username, "Peppe", sizeof(m->potm_username));
-
-	// a 4on4 to the decider
-	m = Rc_MockMatch(&out[n++], -3, now - 4200, "4on4", 3, 2, 1);
-	Rc_MockSide(m, m->map_count++, "dm3", 187, 142, four, 4);
-	Rc_MockSide(m, m->map_count++, "e1m2", 121, 166, four, 4);
-	Rc_MockSide(m, m->map_count++, "schloss", 203, 155, four, 4);
-	Rc_MockPlayers(m, four, 4);
-	m->potm = true; strlcpy(m->potm_username, "Javve", sizeof(m->potm_username));
-
-	// an Aim duel, a single map
-	m = Rc_MockMatch(&out[n++], -4, now - 7200, "aim", 0, 0, 1);
-	Rc_MockSide(m, m->map_count++, "ztndm3", 14, 20, duel2, 1);
-	Rc_MockPlayers(m, duel2, 1);
-
-	// a tournament final between two clans, swept
-	m = Rc_MockMatch(&out[n++], -5, now - 10800, "4on4", 3, 2, 0);
-	m->tournament = m->clans = m->final = true;
-	strlcpy(m->event, "QWLEAGUE SEASON 2", sizeof(m->event)); strlcpy(m->stage, "FINAL", sizeof(m->stage));
-	strlcpy(m->clan[0].name, "Black Book", sizeof(m->clan[0].name)); strlcpy(m->clan[0].tag, "BOOK", sizeof(m->clan[0].tag)); m->clan[0].topcolor = 4;
-	strlcpy(m->clan[1].name, "Slackers", sizeof(m->clan[1].name)); strlcpy(m->clan[1].tag, "SR", sizeof(m->clan[1].tag)); m->clan[1].topcolor = 13;
-	Rc_MockSide(m, m->map_count++, "dm3", 212, 188, four, 4);
-	Rc_MockSide(m, m->map_count++, "dm2", 240, 174, four, 4);
-	strlcpy(m->unplayed[m->unplayed_count++], "e1m2", sizeof(m->unplayed[0]));
-	Rc_MockPlayers(m, four, 4);
-	m->potm = true; strlcpy(m->potm_username, "razor", sizeof(m->potm_username));
-	return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -406,55 +279,99 @@ static void Rc_RegionDrop(qwl_rect_t box)
 	const char *rl[RC_REGIONS];
 	float old = PushAlpha(HeaderIn(0, 0, 0.6f));
 	int i;
-	for (i = 0; i < RC_REGIONS; i++) rl[i] = rc_regions[i][1];
+	rl[0] = "ALL REGIONS";
+	for (i = 1; i < RC_REGIONS; i++) rl[i] = qwl_continents[i - 1].brief;
 	UI_Dropdown(box, HIT_RC_REGION, rl, RC_REGIONS, rc_region, rc_drop);
 	PopAlpha(old);
 }
 
-static void Draw_Recent(float dt)
+// The feed as the page shows it: what came back, the examples on top when
+// they're on (the first page; a copy, so the snapshot stays the API's, made
+// again only when that changes).
+static const qwl_feed_t *Rc_Feed(void)
 {
-	static qwl_feed_t snap;
-	qwl_feed_t *F = &snap;
-	float x0 = SUBNAV_X, w = CW - 2 * x0, y0, y, e, old;   // (the whole width, lined up on the sub-bar)
-	qwl_rect_t drop;
-	int i;
-	char day[16] = "";
-
-	QWL_API_Feed(Rc_FilterId(rc_mode), rc_regions[rc_region][0], rc_offset, F);
-	if (rc_mock && F->state == QWL_LADDER_READY && rc_offset == 0) {
-		// examples on top of what came back: a copy, so the snapshot stays the
-		// API's (made again only when that changes)
-		static qwl_feed_t shown;
-		if (shown.gen != F->gen || strcmp(shown.key, F->key)) {
-			int n;
-			shown = *F;
-			rc_mock_report = F->count > 0 ? F->items[0].id : 0;
-			n = Rc_Mock(shown.items, QWL_FEED_MAX);
-			memcpy(shown.items + n, F->items, (QWL_FEED_MAX - n) * sizeof(F->items[0]));
-			shown.count = min(QWL_FEED_MAX, F->count + n);
-		}
-		F = &shown;
+	const qwl_feed_t *F = &rc_snap;
+	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), rc_offset, &rc_snap);
+	if (!rc_mock || F->state != QWL_LADDER_READY || rc_offset != 0) return F;
+	if (rc_shown.gen != F->gen || strcmp(rc_shown.key, F->key)) {
+		int n;
+		rc_shown = *F;
+		rc_mock_report = F->count > 0 ? F->items[0].id : 0;
+		n = Mock_Feed(rc_shown.items, QWL_FEED_MAX);
+		memcpy(rc_shown.items + n, F->items, (QWL_FEED_MAX - n) * sizeof(F->items[0]));
+		rc_shown.count = min(QWL_FEED_MAX, F->count + n);
 	}
-	UI_ScrollStep(&rc_scroll, dt);
-	y0 = SUBNAV_BOTTOM + WP(22) - rc_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says RECENT)
-	rc_name_n = 0;
+	return &rc_shown;
+}
 
-	// what's shown (the mode big, how many matches beside it: the count in the
-	// accent, MATCHES small on its foot), and the regions' dropdown on its right
-	drop = Rect(x0 + w - RC_DROP_W, y0, RC_DROP_W, WP(34));
-	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t md = THead(WP(24), COL_WHITE), nb = THead(WP(24), COL_ACCENT), k = TLabel(WP(10), COL_FG_DIM);
-		float ty = y0 + (WP(34) - UI_CapHeight(md)) / 2, foot = ty + UI_CapHeight(md) - UI_CapHeight(k), tx;
-		md.track = nb.track = 0.06f; k.track = 0.3f;
-		if (F->state != QWL_LADDER_READY) UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode));
-		else {
-			tx = x0 + UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode)) + WP(20);
-			tx += UI_TextAt(tx, ty, nb, va("%d", F->total)) + WP(8);
-			UI_TextAt(tx, foot, k, F->total == 1 ? "MATCH" : "MATCHES");
-		}
+// What's shown (the mode big, how many matches beside it: the count in the
+// accent, MATCHES small on its foot), along y0.
+static void Rc_Head(float x0, float y0, const qwl_feed_t *F)
+{
+	float old = PushAlpha(HeaderIn(0, 0, 0.6f));
+	qwl_text_t md = THead(WP(24), COL_WHITE), nb = THead(WP(24), COL_ACCENT), k = TLabel(WP(10), COL_FG_DIM);
+	float ty = y0 + (WP(34) - UI_CapHeight(md)) / 2, foot = ty + UI_CapHeight(md) - UI_CapHeight(k), tx;
+	md.track = nb.track = 0.06f; k.track = 0.3f;
+	if (F->state != QWL_LADDER_READY) UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode));
+	else {
+		tx = x0 + UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode)) + WP(20);
+		tx += UI_TextAt(tx, ty, nb, va("%d", F->total)) + WP(8);
+		UI_TextAt(tx, foot, k, F->total == 1 ? "MATCH" : "MATCHES");
 	}
 	PopAlpha(old);
+}
+
+// A new day, as the profile's history has it, at y: its weekday and date,
+// how many of the feed's games (from item i on) are its at the right.
+static void Rc_DayHead(float x0, float w, float y, const qwl_feed_t *F, const int *days, int i)
+{
+	int n = 0, j;
+	qwl_text_t dc = THead(WP(20), COL_FG_2);
+	float ty;
+	const char *cnt;
+	for (j = i; j < F->count && days[j] == days[i]; j++) n++;
+	dc.track = 0.04f;
+	ty = Draw_DayHeading(x0, y, F->items[i].when);
+	cnt = va("%d %s", n, n == 1 ? "GAME" : "GAMES");
+	UI_TextAt(x0 + w - UI_TextWidth(dc, cnt), ty, dc, cnt);
+}
+
+// The pages, under the feed at y: where these are in it, PREV and NEXT (the
+// ends shown, not pressable). Where it ends.
+static float Rc_Pager(float x0, float w, float y, const qwl_feed_t *F)
+{
+	qwl_text_t pt = TLabel(WP(8.5f), COL_FG_DIM);
+	qbool has_prev = rc_offset > 0, has_next = rc_offset + F->count < F->total;
+	float bw = WP(110), old;
+	if (F->total <= QWL_FEED_MAX && rc_offset <= 0) return y;
+	pt.track = 0.3f;
+	UI_TextAt(x0, y + WP(12), pt, va("SHOWING %d-%d OF %d MATCHES", rc_offset + 1, rc_offset + F->count, F->total));
+	old = PushAlpha(has_prev ? 1.0f : 0.3f);
+	qwl_ui.inert = !has_prev;
+	UI_Button(HIT_RC_PREV, Rect(x0 + w - 2 * bw - WP(8), y, bw, WP(36)), BTN_MUTED, "PREV", 0);
+	PopAlpha(old);
+	old = PushAlpha(has_next ? 1.0f : 0.3f);
+	qwl_ui.inert = !has_next;
+	UI_Button(HIT_RC_NEXT, Rect(x0 + w - bw, y, bw, WP(36)), BTN_MUTED, "NEXT", 0);
+	qwl_ui.inert = false;
+	PopAlpha(old);
+	return y + WP(56);
+}
+
+static void Draw_Recent(float dt)
+{
+	const qwl_feed_t *F = Rc_Feed();
+	float x0 = SUBNAV_X, w = CW - 2 * x0, y0, y, e, old;   // (the whole width, lined up on the sub-bar)
+	qwl_rect_t drop;
+	int i, days[QWL_FEED_MAX];
+
+	UI_ScrollStep(&rc_scroll, dt);
+	y0 = SUBNAV_BOTTOM + WP(22) - rc_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says RECENT)
+	Names_Reset(&rc_names);
+
+	// what's shown, and the regions' dropdown on its right
+	drop = Rect(x0 + w - RC_DROP_W, y0, RC_DROP_W, WP(34));
+	Rc_Head(x0, y0, F);
 	y = y0 + WP(66);
 
 	if (F->state != QWL_LADDER_READY && !F->count) {
@@ -477,56 +394,28 @@ static void Draw_Recent(float dt)
 	}
 
 	// day by day, a row a match
+	for (i = 0; i < F->count; i++) days[i] = DayKey(F->items[i].when);
 	for (i = 0; i < F->count; i++) {
 		const qwl_feed_item_t *m = &F->items[i];
-		float ce = RcIn(i);
-		if (strcmp(day, FmtDate(m->when, "%Y%m%d"))) {
-			// a new day, as the profile's history has it: its weekday and date, how many games at its right
-			int n = 0, j;
-			qwl_text_t dc = THead(WP(20), COL_FG_2);
-			float ty;
-			const char *cnt;
-			strlcpy(day, FmtDate(m->when, "%Y%m%d"), sizeof(day));
-			for (j = i; j < F->count && !strcmp(day, FmtDate(F->items[j].when, "%Y%m%d")); j++) n++;
+		rc_boards_t B;
+		float ce = RcIn(i), rh;
+		if (!i || days[i] != days[i - 1]) {
 			if (i) y += WP(10);
-			dc.track = 0.04f;
 			old = PushAlpha(ce);
-			ty = Draw_DayHeading(x0, y, m->when);
-			cnt = va("%d %s", n, n == 1 ? "GAME" : "GAMES");
-			UI_TextAt(x0 + w - UI_TextWidth(dc, cnt), ty, dc, cnt);
+			Rc_DayHead(x0, w, y, F, days, i);
 			PopAlpha(old);
 			y += DAY_H;
 		}
-		{
-			float rh = Rc_RowH(m);
-			if (y + rh > BAR_H && y < CH) {
-				old = PushAlpha(ce);
-				Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), m, i);
-				PopAlpha(old);
-			}
-			y += rh + WP(12);
+		Rc_Boards(m, &B);
+		rh = Rc_RowH(&B);
+		if (y + rh > BAR_H && y < CH) {
+			old = PushAlpha(ce);
+			Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), m, i, &B);
+			PopAlpha(old);
 		}
+		y += rh + WP(12);
 	}
-	y += WP(16);
-
-	// pages
-	if (F->total > QWL_FEED_MAX || rc_offset > 0) {
-		qwl_text_t pt = TLabel(WP(8.5f), COL_FG_DIM);
-		qbool has_prev = rc_offset > 0, has_next = rc_offset + F->count < F->total;
-		float bw = WP(110);
-		pt.track = 0.3f;
-		UI_TextAt(x0, y + WP(12), pt, va("SHOWING %d-%d OF %d MATCHES", rc_offset + 1, rc_offset + F->count, F->total));
-		old = PushAlpha(has_prev ? 1.0f : 0.3f);
-		qwl_ui.inert = !has_prev;   // the end of the line: shown, not pressable
-		UI_Button(HIT_RC_PREV, Rect(x0 + w - 2 * bw - WP(8), y, bw, WP(36)), BTN_MUTED, "PREV", 0);
-		PopAlpha(old);
-		old = PushAlpha(has_next ? 1.0f : 0.3f);
-		qwl_ui.inert = !has_next;
-		UI_Button(HIT_RC_NEXT, Rect(x0 + w - bw, y, bw, WP(36)), BTN_MUTED, "NEXT", 0);
-		qwl_ui.inert = false;
-		PopAlpha(old);
-		y += WP(56);
-	}
+	y = Rc_Pager(x0, w, y + WP(16), F);
 
 	rc_scroll.max = max(0.0f, y + rc_scroll.pos - PAGE_BOTTOM);
 	Draw_ScrollShade(&rc_scroll, 0, CW);
@@ -542,7 +431,7 @@ static void Recent_Enter(void)
 static qbool Recent_Click(int id)
 {
 	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);   // an example has none of its own: the newest real one
-	else if (id >= HIT_RC_NAME0 && id <= HIT_RC_NAME_LAST) Profile_Open(rc_names[id - HIT_RC_NAME0]);
+	else if (Names_Get(&rc_names, id)) Profile_Open(Names_Get(&rc_names, id));
 	else if (id == HIT_RC_REGION) { rc_drop = !rc_drop; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) { rc_drop = false; Rc_Filter(rc_mode, id - HIT_RC_REGION - 1, 0); }
 	else if (id == HIT_RC_REGION_LAST) rc_drop = false;   // outside it
@@ -558,7 +447,7 @@ static qbool Recent_Key(int key, wchar unichar)
 {
 	if (rc_drop && key == K_ESCAPE) { rc_drop = false; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
-		Rc_Filter((rc_mode + (key == K_RIGHTARROW ? 1 : 7)) % 8, rc_region, 0);
+		Rc_Filter((rc_mode + (key == K_RIGHTARROW ? 1 : RC_MODES - 1)) % RC_MODES, rc_region, 0);
 		return true;
 	}
 	return false;
@@ -566,13 +455,12 @@ static qbool Recent_Key(int key, wchar unichar)
 
 static void Recent_Hover(int id)
 {
-	if (id >= HIT_RC_NAME0 && id <= HIT_RC_NAME_LAST) Prefetch_Player(rc_names[id - HIT_RC_NAME0]);
+	Prefetch_Player(Names_Get(&rc_names, id));   // (NULL, not a name: nothing)
 }
 
 static void Recent_Prefetch(void)
 {
-	static qwl_feed_t f;
-	QWL_API_Feed(Rc_FilterId(rc_mode), rc_regions[rc_region][0], rc_offset, &f);
+	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), rc_offset, &rc_snap);
 }
 
 // qwl_mock_feed [0|1]: example matches of every format atop the feed

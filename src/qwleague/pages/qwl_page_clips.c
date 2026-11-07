@@ -3,23 +3,33 @@ QWLeague screen — CLIPS: clip cards, the Clips page, the replay hand-off modal
 */
 
 #include "qwl_menu.h"
+#include "qwl_clip.h"
+
+#define CLIP_HITS     24                    // clip cards on screen with regions
+#define CLIP_SORTS    3                     // the sort's options (clips_sort_ids)
+#define CLIP_RX_ADD   QWL_REACTIONS         // a card's reaction bar: a reaction's index, then its add button...
+#define CLIP_RX_SLOTS (QWL_REACTIONS + 1)   // ...its regions, each card's
 
 enum {
-	HIT_CLIP0 = QWL_HITS_CLIPS, HIT_CLIP_LAST = HIT_CLIP0 + 23,   // clip cards (play)
-	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23,           // ... who cut it
-	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
-	HIT_CLPLAY, HIT_CLSORT, HIT_CLSORT_LAST = HIT_CLSORT + 4,      // the sort's dropdown (box, its three, outside)
-	HIT_CLIPCANCEL, HIT_CLIPRETRY,                                 // the hand-off modal: cancel (failed: close), try again
-	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * 8 - 1,   // a card's reaction bar: slot * 8 + a reaction, + 7 its add button
-	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,   // the picker's reactions
-	HIT_RXOUT                                                         // ...outside it: closes it
+	HIT_CLIP0 = QWL_HITS_CLIPS, HIT_CLIP_LAST = HIT_CLIP0 + CLIP_HITS - 1,   // clip cards (play)
+	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + CLIP_HITS - 1,          // ... who cut it
+	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + CLIP_HITS - 1,          // ... whose eyes
+	HIT_CLPLAY, HIT_CLSORT, HIT_CLSORT_LAST = HIT_CLSORT + CLIP_SORTS + 1,  // the sort's dropdown (box, each, outside)
+	HIT_CLIPCANCEL, HIT_CLIPRETRY,                                          // the hand-off modal: cancel (failed: close), try again
+	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * CLIP_RX_SLOTS - 1,   // a card's reaction bar: slot * CLIP_RX_SLOTS + a reaction (CLIP_RX_ADD: its add button)
+	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,         // the picker's reactions
+	HIT_RXOUT,                                                              // ...outside it: closes it
+	HIT_CLEMPTY,                                                            // no clips for a mode: every mode's
+	HIT_CLIPS_END
 };
+typedef char clip_hits_fit[HIT_CLIPS_END <= QWL_HITS_CLIPS + 1000 ? 1 : -1];   // the page's region ids stay in its own thousand
 
 // The picker, open on one card's add button: which clip, where its button was.
 TRANSIENT static int        rx_open;                  // the clip's id, 0 closed
 TRANSIENT static qwl_rect_t rx_anchor;
 
 TRANSIENT static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
+TRANSIENT static float      clip_modal_k;             // the hand-off modal: how far in
 
 
 // The map's art for a clip: its top corners rounded (a card's top), or flat:
@@ -33,18 +43,15 @@ static const char *ClipThumb(const char *map, qbool flat)
 const char *ClipModeLabel(const char *id)
 {
 	int i;
-	for (i = 0; i < QWL_PROFILE_MODES; i++) if (!strcmp(qwl_profile_mode_ids[i], id)) return UI_Upper(qwl_modes[i].label);
+	for (i = 0; i < QWL_MODES; i++) if (!strcmp(qwl_modes[i].id, id)) return UI_Upper(qwl_modes[i].label);
 	return UI_Upper(id);
 }
-
-static float Draw_ClipBadge(float x, float y, const char *str, color_t fg, const char *rim) { return UI_Badge(x, y, WP(18), str, fg, rim); }
-static void Draw_PlayDisc(float cx, float cy, float r, float k, qbool busy) { UI_PlayDisc(cx, cy, r, k, busy); }
 
 // "by OWNER · POV PLAYER · 1ON1 · map · date": the names are pressable.
 static void Draw_ClipByline(float x, float y, float max_w, const qwl_clip_t *c, int slot, qbool show_owner, float px)
 {
 	qwl_text_t t = TBody(px, COL_FG_DIM), a = TBody(px, COL_ACCENT);
-	float x1 = x + max_w, h = UI_CapHeight(t);
+	float h = UI_CapHeight(t);
 	char tail[96];
 	qbool same = !strcasecmp(c->owner, c->perspective);
 	UI_ClipBegin(Rect(x, y - WP(6), max_w, h + WP(12)));
@@ -63,7 +70,6 @@ static void Draw_ClipByline(float x, float y, float max_w, const qwl_clip_t *c, 
 	snprintf(tail, sizeof(tail), "  -  %s  -  %s  -  %s", c->mode[0] ? ClipModeLabel(c->mode) : "?", c->map[0] ? c->map : "?", FmtDate(c->received_at, "%b %d, %Y"));
 	UI_TextAt(x, y, t, tail);
 	UI_ClipEnd();
-	(void)x1;
 }
 
 // A card's reaction bar (the web's ClipReactions): a chip for each reaction
@@ -78,7 +84,7 @@ static void Draw_ReactBar(float x, float y, float maxw, const qwl_clip_t *c, int
 		qwl_text_t t;
 		const char *n;
 		float w;
-		int id = HIT_CLIPRX0 + slot * 8 + r;
+		int id = HIT_CLIPRX0 + slot * CLIP_RX_SLOTS + r;
 		qbool mine = c->mine == r, hot = UI_Hover() == id;
 		if (c->rx[r] <= 0) continue;
 		t = TS(F_BODY, WP(11), 0, mine ? COL_ACCENT_HOT : hot ? COL_WHITE : COL_FG_2);
@@ -93,7 +99,7 @@ static void Draw_ReactBar(float x, float y, float maxw, const qwl_clip_t *c, int
 		x += w + g;
 	}
 	if (QWL_API_SignedIn()) {   // add a reaction: the smile and a plus
-		int id = HIT_CLIPRX0 + slot * 8 + 7;
+		int id = HIT_CLIPRX0 + slot * CLIP_RX_SLOTS + CLIP_RX_ADD;
 		qbool open = rx_open == c->id, hot = UI_Hover() == id || open;
 		qwl_rect_t b = Rect(x, y, h + WP(14), h);
 		UI_NineSlice(b, h / 2, hot ? "rr-surface-3" : "rr-surface-2", 1.0f);
@@ -140,7 +146,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	qbool busy = (ps.state == QWL_CLIP_RESOLVING || ps.state == QWL_CLIP_DOWNLOADING) && ps.clip.id == c->id;
 	float k, th = r.w * 9 / 16, old = PushAlpha(e);
 	qwl_rect_t art;
-	if (slot >= CLIP_HITS) { PopAlpha(old); return; }
+	if (slot >= CLIP_HITS) { QWL_TableFull("clip cards (CLIP_HITS)", CLIP_HITS); PopAlpha(old); return; }
 	clip_hit[slot] = *c;
 	k = UI_HoverKQuick(HIT_CLIP0 + slot);
 	r = ROffset(r, 0, WP(12) * (1 - e));
@@ -159,8 +165,8 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	// what and how long
 	{
 		float x = art.x + WP(10);
-		x += Draw_ClipBadge(x, art.y + WP(10), UI_Upper(c->map[0] ? c->map : "unknown"), COL_FG_2, "rim-dim") + WP(5);
-		if (c->mode[0]) Draw_ClipBadge(x, art.y + WP(10), ClipModeLabel(c->mode), COL_ACCENT, "rim-accent");
+		x += UI_Badge(x, art.y + WP(10), WP(18), UI_Upper(c->map[0] ? c->map : "unknown"), COL_FG_2, "rim-dim") + WP(5);
+		if (c->mode[0]) UI_Badge(x, art.y + WP(10), WP(18), ClipModeLabel(c->mode), COL_ACCENT, "rim-accent");
 		{
 			const char *d = FmtClock(c->end_s - c->start_s);
 			qwl_text_t t = TS(F_BODY, WP(10.5f), 0, COL_FG_2);
@@ -169,7 +175,7 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 			UI_TextBox(Rect(art.x + art.w - WP(10) - w, art.y + WP(10), w, WP(18)), t, HA_CENTER, VA_MIDDLE, d);
 		}
 	}
-	if (c->has_demo) Draw_PlayDisc(art.x + art.w / 2, art.y + th / 2 + WP(4), WP(21), k, busy);
+	if (c->has_demo) UI_PlayDisc(art.x + art.w / 2, art.y + th / 2 + WP(4), WP(21), k, busy);
 	else UI_TextBox(art, TLabel(WP(9), COL_FG_DIM), HA_CENTER, VA_MIDDLE, "DEMO UNAVAILABLE");
 	// views
 	{
@@ -227,14 +233,10 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 		y += FETCH_PANEL_H;
 	}
 	else if (!L->count) {
-		qwl_rect_t r = Rect(x0, y, w, WP(170));
-		float e = TabIn(1, 0, 0.6f), old = PushAlpha(e);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		UI_PicTint(Rect(r.x + r.w / 2 - WP(16), r.y + WP(34), WP(32), WP(32)), "icon-film", COL_FG_FAINT, 1.0f);
-		UI_TextBox(Rect(r.x, r.y + WP(84), r.w, 0), THead(WP(16), COL_FG_2), HA_CENTER, VA_TOP, "NO SAVED CLIPS YET");
-		UI_TextBox(Rect(r.x, r.y + WP(112), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "Clips cut from your matches show up here.");
+		float old = PushAlpha(TabIn(1, 0, 0.6f));
+		Draw_EmptyPanel(Rect(x0, y, w, EMPTY_NOTE_H), "NO SAVED CLIPS YET", "Clips cut from your matches show up here.", 0, NULL);
 		PopAlpha(old);
-		y += r.h;
+		y += EMPTY_NOTE_H;
 	}
 	else y = Draw_ClipGrid(x0, y, w, 4, L, 0, 0, false, ClipTabIn, dt);   // four across: the profile is wide
 	return y;
@@ -247,8 +249,9 @@ static int    clips_mode = 0;           // 0 all, else 1 + qwl_profile_mode_ids 
 TRANSIENT static double clips_t0 = -10;           // the list re-enters from here
 static qwl_scroll_t clips_scroll;
 TRANSIENT static qbool clips_drop;       // the sort's dropdown open
-static const char *clips_sort_ids[3] = { "new", "top", "reactions" };
-static const char *clips_sort_labels[3] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
+TRANSIENT static qwl_clips_t clips_snap;  // the clips shown (the prefetch's too)
+static const char *clips_sort_ids[CLIP_SORTS] = { "new", "top", "reactions" };
+static const char *clips_sort_labels[CLIP_SORTS] = { "NEWEST", "MOST WATCHED", "MOST REACTIONS" };
 
 static void Clips_Filter(int sort, int mode)
 {
@@ -294,11 +297,11 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	UI_NineSlice(art, CL_HERO_ART_R, "rim-strong", 0.8f);
 	UI_NineSlice(r, WP(14), "rim-border", 1.0f);
 	UI_Region(HIT_CLIP0, art);
-	if (c->has_demo) Draw_PlayDisc(art.x + art.w / 2, art.y + art.h / 2, WP(34), k, busy);
+	if (c->has_demo) UI_PlayDisc(art.x + art.w / 2, art.y + art.h / 2, WP(34), k, busy);
 	{
 		float x = art.x + WP(14);
-		x += Draw_ClipBadge(x, art.y + WP(14), UI_Upper(c->map[0] ? c->map : "unknown"), COL_FG_2, "rim-dim") + WP(5);
-		if (c->mode[0]) Draw_ClipBadge(x, art.y + WP(14), ClipModeLabel(c->mode), COL_ACCENT, "rim-accent");
+		x += UI_Badge(x, art.y + WP(14), WP(18), UI_Upper(c->map[0] ? c->map : "unknown"), COL_FG_2, "rim-dim") + WP(5);
+		if (c->mode[0]) UI_Badge(x, art.y + WP(14), WP(18), ClipModeLabel(c->mode), COL_ACCENT, "rim-accent");
 	}
 	{
 		float x = art.x + art.w + WP(32), w = r.x + r.w - x - WP(28), y = r.y + WP(40);
@@ -337,17 +340,21 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 	PopAlpha(old);
 }
 
+// The Clips page's clips: its sort, its mode (the prefetch asks for the same).
+static void Clips_Fetch(void)
+{
+	QWL_API_Clips(NULL, clips_sort_ids[clips_sort], clips_mode ? qwl_profile_mode_ids[clips_mode - 1] : "", &clips_snap);
+}
+
 static void Draw_Clips(float dt)
 {
-	static qwl_clips_t snap;
-	qwl_clips_t *L = &snap;
+	const qwl_clips_t *L = &clips_snap;
 	float w = PageContentW(CW), x0 = (CW - w) / 2, y0, y, e, old;   // the page's whole width
 	qwl_rect_t sort_box;
-	int i;
 
 	UI_ScrollStep(&clips_scroll, dt);
 	y0 = SUBNAV_BOTTOM + WP(22) - clips_scroll.pos;   // the modes are the sub-bar's; no page title (the top bar says CLIPS)
-	QWL_API_Clips(NULL, clips_sort_ids[clips_sort], clips_mode ? qwl_profile_mode_ids[clips_mode - 1] : "", L);
+	Clips_Fetch();
 
 	// what's shown, as every section's title, and the sort's dropdown on its
 	// right (drawn last, its list over the page)
@@ -360,25 +367,12 @@ static void Draw_Clips(float dt)
 
 	y = y0 + SECTION_TITLE_H + WP(20);
 	if (!L->count) {
-		// nothing yet: three empty frames and how a clip gets made
-		qwl_text_t t = THead(WP(24), COL_FG);
+		// nothing yet: why, and with a mode picked the way out of it (every mode's)
 		e = ClipsIn(0); old = PushAlpha(e);
 		if (L->state != QWL_LADDER_READY) Draw_Fetch(Rect(x0, y, w, WP(280)), L->state, "CLIPS", L->error);
-		else {
-			for (i = 0; i < 3; i++) {
-				float fw = i == 1 ? WP(128) : WP(96), fh = i == 1 ? WP(72) : WP(56);
-				qwl_rect_t f = Rect(x0 + w / 2 + (i - 1) * WP(124) - fw / 2, y + WP(40) + (WP(72) - fh), fw, fh);
-				float o2 = PushAlpha(i == 1 ? 1.0f : 0.6f);
-				UI_NineSlice(f, WP(8), "rr-surface", 1.0f);
-				UI_NineSlice(f, WP(8), "rim-strong", 1.0f);
-				UI_PicTint(RCentered(f, WP(18), WP(18)), "icon-play", COL_FG_FAINT, 1.0f);
-				PopAlpha(o2);
-			}
-			UI_TextBox(Rect(x0, y + WP(150), w, 0), t, HA_CENTER, VA_TOP,
-			           clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET");
-			UI_TextBox(Rect(x0, y + WP(186), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
-			           "Clips cut from match demos show up here.");
-		}
+		else Draw_EmptyPanel(Rect(x0, y, w, clips_mode ? EMPTY_PANEL_H : EMPTY_NOTE_H),
+		                     clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET",
+		                     "Clips cut from match demos show up here.", HIT_CLEMPTY, clips_mode ? "ALL CLIPS" : NULL);
 		PopAlpha(old);
 		y += WP(300);
 	}
@@ -396,21 +390,20 @@ static void Draw_Clips(float dt)
 	Draw_ScrollShade(&clips_scroll, 0, CW);
 
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	UI_Dropdown(sort_box, HIT_CLSORT, clips_sort_labels, 3, clips_sort, clips_drop);
+	UI_Dropdown(sort_box, HIT_CLSORT, clips_sort_labels, CLIP_SORTS, clips_sort, clips_drop);
 	PopAlpha(old);
 }
 
 // ---- the hand-off: fetching the demo, or why it can't play ------------------
 
-void Draw_ClipModal(void)
+void Draw_ClipModal(float dt)
 {
 	qwl_clip_play_t ps = QWL_Clip_Status();
-	static float k = 0;
 	qwl_rect_t card, art;
-	float a;
+	float a, k;
 	qbool failed = ps.state == QWL_CLIP_FAILED;
 	qbool show = ps.state == QWL_CLIP_RESOLVING || ps.state == QWL_CLIP_DOWNLOADING || (ps.state == QWL_CLIP_STARTING) || failed;
-	k = UI_Ease(k, show ? 1.0f : 0.0f, 0.016f, 12.0f);
+	k = clip_modal_k = UI_Ease(clip_modal_k, show ? 1.0f : 0.0f, dt, 12.0f);
 	if (k < 0.01f) return;
 	a = PushAlpha(k);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 200));
@@ -468,9 +461,9 @@ qbool Clips_Click(int id)
 	else if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Profile_Open(clip_hit[id - HIT_CLIPOWN0].owner);
 	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Profile_Open(clip_hit[id - HIT_CLIPPOV0].perspective_user);
 	else if (id >= HIT_CLIPRX0 && id <= HIT_CLIPRX_LAST) {
-		const qwl_clip_t *c = &clip_hit[(id - HIT_CLIPRX0) / 8];
-		int r = (id - HIT_CLIPRX0) % 8;
-		if (r == 7) rx_open = rx_open == c->id ? 0 : c->id;           // the add button: the picker, toggled
+		const qwl_clip_t *c = &clip_hit[(id - HIT_CLIPRX0) / CLIP_RX_SLOTS];
+		int r = (id - HIT_CLIPRX0) % CLIP_RX_SLOTS;
+		if (r == CLIP_RX_ADD) rx_open = rx_open == c->id ? 0 : c->id;           // the add button: the picker, toggled
 		else { rx_open = 0; QWL_API_ClipReact(c->id, c->mine == r ? -1 : r); }   // a chip: yours back, or this one
 		UI_Sound(QWL_SND_TICK);
 	}
@@ -525,6 +518,7 @@ static qbool Clips_PageClick(int id)
 	if (id == HIT_CLSORT) { clips_drop = !clips_drop; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_CLSORT && id < HIT_CLSORT_LAST) { clips_drop = false; Clips_Filter(id - HIT_CLSORT - 1, clips_mode); }
 	else if (id == HIT_CLSORT_LAST) clips_drop = false;   // outside it
+	else if (id == HIT_CLEMPTY) Clips_Filter(clips_sort, 0);
 	else return false;
 	return true;
 }
@@ -541,8 +535,7 @@ static qbool Clips_Key(int key, wchar unichar)
 
 static void Clips_Prefetch(void)
 {
-	static qwl_clips_t c;
-	QWL_API_Clips(NULL, "new", "", &c);
+	Clips_Fetch();
 }
 
 static void Clips_Persist(qwl_persist_t *p)

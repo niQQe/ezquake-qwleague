@@ -2,7 +2,7 @@
 QWLeague start screen — entry points (qwl_screen.h), page routing and
 transitions, input, console commands, live-reload state, the screenshot pass.
 The pages are qwl_page_*.c, the shell qwl_menu_shell.c, shared helpers
-qwl_menu_common.c; qwl_menu.h is what they share.
+qwl_menu_common.c and its siblings; qwl_menu.h is what they share.
 
 Drawn on a virtual canvas 720 units tall (width follows the aspect ratio) on
 the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
@@ -11,21 +11,15 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 #include "qwl_match.h"
 #include "vid.h"
 
-const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP" };
-
+// The pages' names as qwl_tab takes them, by tab.
+static const char *const qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP" };
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
 TRANSIENT static double       last_frame = 0;
-static qbool        font_tried = false;
 static char         landed[MAX_QPATH + 16];   // the match and map the screen last landed on PLAY for (Land_OnMatch)
-
-
-
-
-
-
-// ---------------------------------------------------------------------------
-// drawing — LADDER / SHOP / PROFILE
+TRANSIENT static qbool        preloaded;          // the start's prefetch is out (Preload_Startup)
+TRANSIENT static int          hover_last;         // the region the hover tick last sounded for, and when (Hover_Tick)
+TRANSIENT static double       hover_at;
 
 // ---------------------------------------------------------------------------
 // page transitions, after Overwatch's: a cut — the old page is gone at once,
@@ -37,7 +31,7 @@ static char         landed[MAX_QPATH + 16];   // the match and map the screen la
 
 #define PG_IN    0.12f
 
-double    page_t0 = -10;
+double    qwl_page_t0 = -10;
 
 // Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH and the
 // cog's SETTINGS and SETUP sit outside the nav.)
@@ -59,7 +53,7 @@ static void Page_Switch(qwl_tab_t t)
 {
 	if (Page(tab)->leave) Page(tab)->leave();   // the page left: what it holds unsaved lets go
 	tab = t;
-	page_t0 = UI_Now();
+	qwl_page_t0 = UI_Now();
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 
@@ -77,7 +71,7 @@ static float PageTime(void)
 {
 	if (qwl_page_time.value >= 0) return qwl_page_time.value;
 	if (qwl_autoshot.integer) return 10;   // screenshots: settled pages, whatever the frame rate
-	return (float)(UI_Now() - page_t0);
+	return (float)(UI_Now() - qwl_page_t0);
 }
 
 float PageClock(void) { return PageTime() - PG_IN_AT; }
@@ -86,28 +80,17 @@ float PageClock(void) { return PageTime() - PG_IN_AT; }
 // and the heavy art, decoding in the background.
 static void Preload_Startup(void)
 {
-	static qbool done;
 	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono",
 	                             "banner/cloth", "banner/trim", "banner/folds", "banner/sheen", "banner/shadow", "banner/bar", "banner/pat0", "banner/pat1", "banner/pat2", "banner/pat3",
 	                             "ring-arc", "relic-beam", "relic-shaft" };
 	int i;
-	if (done || !QWL_API_SignedIn()) return;
-	done = true;
+	if (preloaded || !QWL_API_SignedIn()) return;
+	preloaded = true;
 	for (i = 0; i < TAB_COUNT; i++) if (Page(i)->prefetch) Page(i)->prefetch();
 	for (i = 0; i < (int)(sizeof(art) / sizeof(art[0])); i++) UI_Preload(art[i]);
 }
 // ---------------------------------------------------------------------------
 // entry points
-
-static void TryLoadFont(void)
-{
-	if (font_tried) {
-		return;
-	}
-	font_tried = true;
-	// the UI's fonts load into their own charset slots (qwl_ui.c); the
-	// player's console font is theirs to choose
-}
 
 // In your match, the screen up for the first time on one of its maps (ESC,
 // the way into the game, the views after a map): PLAY, the match on it, with
@@ -126,7 +109,6 @@ static void Land_OnMatch(void)
 
 void Menu_QWLeague_Enter(void)
 {
-	TryLoadFont();
 	Land_OnMatch();
 }
 
@@ -218,31 +200,32 @@ static int Autoshot_Next(int i)
 	return i;
 }
 
+TRANSIENT static int    shot_step = -1;            // the screen the pass is on (-1: not started)...
+TRANSIENT static double shot_since, shot_quiet;    // ...since when, and since when nothing's loaded
+TRANSIENT static qbool  shot_ended;                // ...the last shot asked for, and the quit
+
 static void Autoshot_Step(void)
 {
-	static int step = -1;
-	static double since, quiet_since;
 	int n = (int)(sizeof(autoshots) / sizeof(autoshots[0]));
 	qbool idle = QWL_API_Idle() && QWL_PicLoad_Idle() && QWL_Stream_Idle();
-	if (step < 0) {
+	if (shot_step < 0) {
 		if (!QWL_API_SignedIn()) return;    // wait for /api/me
-		step = Autoshot_Next(0);
-		since = curtime;
-		if (step < n) Cbuf_AddText(va("%s\n", autoshots[step].cmd));
+		shot_step = Autoshot_Next(0);
+		shot_since = curtime;
+		if (shot_step < n) Cbuf_AddText(va("%s\n", autoshots[shot_step].cmd));
 		return;
 	}
-	if (step >= n) {
-		static qbool ended;
-		if (!ended) { ended = true; Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n"); }
+	if (shot_step >= n) {
+		if (!shot_ended) { shot_ended = true; Cbuf_AddText("wait\nwait\nwait\nscreenshot qwl_zz_end.png\nwait\nwait\nquit\n"); }
 		return;
 	}
-	if (!idle) quiet_since = curtime;
+	if (!idle) shot_quiet = curtime;
 	// settled: the page in a while, everything idle half a second (or a ceiling)
-	if (curtime - since > 1.6 && (curtime - quiet_since > 0.5 || curtime - since > 12)) {
-		Cbuf_AddText(va("screenshot %s.png\n", autoshots[step].shot));
-		if ((step = Autoshot_Next(step + 1)) < n) {
-			Cbuf_AddText(va("%s\n", autoshots[step].cmd));
-			since = curtime;
+	if (curtime - shot_since > 1.6 && (curtime - shot_quiet > 0.5 || curtime - shot_since > 12)) {
+		Cbuf_AddText(va("screenshot %s.png\n", autoshots[shot_step].shot));
+		if ((shot_step = Autoshot_Next(shot_step + 1)) < n) {
+			Cbuf_AddText(va("%s\n", autoshots[shot_step].cmd));
+			shot_since = curtime;
 		}
 	}
 }
@@ -252,14 +235,12 @@ static void Autoshot_Step(void)
 // arrives under a pointer that hasn't moved.
 static void Hover_Tick(void)
 {
-	static int last;
-	static double at;
 	int h = UI_Hover();
-	if (h == last) return;
-	last = h;
-	if (h == HIT_NONE || qwl_ui.hover_backdrop || UI_Now() - page_t0 < 0.25) return;
-	if (curtime - at < 0.045) return;
-	at = curtime;
+	if (h == hover_last) return;
+	hover_last = h;
+	if (h == HIT_NONE || qwl_ui.hover_backdrop || UI_Now() - qwl_page_t0 < 0.25) return;
+	if (curtime - hover_at < 0.045) return;
+	hover_at = curtime;
 	UI_Sound(QWL_SND_HOVER);
 }
 
@@ -273,12 +254,8 @@ void Menu_QWLeague_Frame(void)
 	// the wizard left for the game (resume, a match starting): not saved, so
 	// nothing it changed plays; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
-	if (tab == TAB_SETUP && key_dest == key_game && !QWL_Host_PreviewWalking()) {   // (walking the preview: ESC brings it back)
-		if (Page(tab)->leave) Page(tab)->leave();
-		tab = TAB_SETTINGS;
-		page_t0 = UI_Now();
-		if (Page(tab)->enter) Page(tab)->enter();
-	}
+	if (tab == TAB_SETUP && key_dest == key_game && !QWL_Host_PreviewWalking())   // (walking the preview: ESC brings it back)
+		Page_Switch(TAB_SETTINGS);
 	switch (Match_Think()) {
 		case MATCH_WANT_FOUND:
 			if (QWL_Clip_Active()) QWL_Clip_Cancel();
@@ -297,6 +274,17 @@ void Menu_QWLeague_Frame(void)
 	}
 }
 
+// Our own pointer, last and in real pixels (the engine's is hidden while this
+// screen is up: cl_screen.c SCR_DrawCursor), `a` of it; none for screenshots.
+static void Draw_Pointer(float a)
+{
+	float cx, cy, sz = 22;
+	if (!IN_QuakeMouseCursorRequired() || qwl_autoshot.integer) return;
+	cx = scr_pointer_state.x / (float)vid.width * CW;
+	cy = scr_pointer_state.y / (float)vid.height * CH;
+	UI_Pic(Rect(cx - sz * 0.06f, cy - sz * 0.04f, sz, sz), "ui-cursor", a);
+}
+
 // What takes the whole screen, nothing else drawn: the splash still all there
 // is; over a replay its controls (and the pointer while they show); after a
 // map its scoreboard and what follows; the way into a game. True: it drew
@@ -311,10 +299,7 @@ static qbool Draw_WholeScreen(float splash, float dt)
 	if (QWL_Clip_Active()) {
 		Draw_Replay(dt);
 		UI_SetGammaComp(0, 1);
-		if (rp_vis > 0.05f && IN_QuakeMouseCursorRequired()) {
-			float cx = scr_pointer_state.x / (float)vid.width * CW, cy = scr_pointer_state.y / (float)vid.height * CH;
-			UI_Pic(Rect(cx - 22 * 0.06f, cy - 22 * 0.04f, 22, 22), "ui-cursor", rp_vis);
-		}
+		if (rp_vis > 0.05f) Draw_Pointer(rp_vis);   // (while its controls show)
 		return true;
 	}
 	if (After_Draw()) return true;
@@ -337,7 +322,7 @@ void Menu_QWLeague_Draw(void)
 	// the start's splash: all there is till it goes, then over the screen as it
 	// goes (the page arriving under it)
 	splash = Splash_Cover(&splash_going);
-	if (splash_going) page_t0 = UI_Now();
+	if (splash_going) qwl_page_t0 = UI_Now();
 	if (Draw_WholeScreen(splash, dt)) {
 		if (QWL_API_SignedIn()) Preload_Startup();   // (the splash's wait: the heavy art decoding meanwhile)
 		UI_EndFrame();
@@ -370,7 +355,7 @@ void Menu_QWLeague_Draw(void)
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);
-		Draw_FooterHints();
+		Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
 		Draw_QueueBox();
 		Draw_OfflineStrip(dt);
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
@@ -378,22 +363,14 @@ void Menu_QWLeague_Draw(void)
 		Ready_Draw();
 		Notify_Draw(dt);
 		Friends_Draw(dt);
-		Draw_ClipModal();
+		Draw_ClipModal(dt);
 		if (qwl_fxlab.integer) Draw_FxLab();
 	}
 
 	if (splash > 0) Splash_Draw(splash);
 	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
 
-	// our own pointer, last and in real pixels (the engine's is hidden while
-	// this screen is up: cl_screen.c SCR_DrawCursor)
-	{
-		if (IN_QuakeMouseCursorRequired() && !qwl_autoshot.integer) {   // screenshots: no pointer
-			float cx = scr_pointer_state.x / (float)vid.width * CW, cy = scr_pointer_state.y / (float)vid.height * CH;
-			float sz = 22;
-			UI_Pic(Rect(cx - sz * 0.06f, cy - sz * 0.04f, sz, sz), "ui-cursor", 1.0f);
-		}
-	}
+	Draw_Pointer(1.0f);
 
 	UI_EndFrame(); // hover resolves against the regions this frame registered
 	Hover_Tick();
@@ -438,7 +415,7 @@ static void Activate(int id)
 	}
 	else if (id >= HIT_TOPNAV0 && id <= HIT_TOPNAV_LAST) {   // ...or its tabs in the top bar
 		const qwl_navtabs_t *tn = Page(tab)->topnav;
-		if (tn && id - HIT_TOPNAV0 < tn->count) tn->pick(id - HIT_TOPNAV0);
+		if (tn && tn->pick && id - HIT_TOPNAV0 < tn->count) tn->pick(id - HIT_TOPNAV0);
 	}
 	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
@@ -521,12 +498,14 @@ qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms)
 	return true;
 }
 
-// qwl_tab play|ladder|shop|profile — scripting / screenshots
+// qwl_tab <page> — scripting / screenshots: any page by its name (qwl_tab_name)
 static void Tab_f(void)
 {
 	int i;
 	if (Cmd_Argc() < 2) {
-		Com_Printf("qwl_tab <play|ladder|shop|profile>\n");
+		Com_Printf("qwl_tab <page>:");
+		for (i = 0; i < TAB_COUNT; i++) Com_Printf(" %s", qwl_tab_name[i]);
+		Com_Printf("\n");
 		return;
 	}
 	for (i = 0; i < TAB_COUNT; i++) {
@@ -591,12 +570,12 @@ static void Persist_All(qwl_persist_t *p)
 {
 	int i;
 	PERSIST(p, tab);
-	PERSIST(p, page_t0);
+	PERSIST(p, qwl_page_t0);
 	PERSIST(p, qwl_ui.now);   // every entrance clock is on it
-	PERSIST(p, font_tried);
 	PERSIST(p, landed);
 	Signin_Persist(p);
 	Splash_Persist(p);
+	Friends_Persist(p);
 	Match_Persist(p);
 	for (i = 0; i < TAB_COUNT; i++) if (Page(i)->persist) Page(i)->persist(p);
 }
@@ -621,6 +600,14 @@ size_t Menu_QWLeague_Persist(void *buf, size_t cap, qbool save)
 void Menu_QWLeague_Init(void)
 {
 	QWL_Host_Init();  // cvars, commands, session (once, in the exe)
-	CEditBox_Init(&login_email, 40, 200);
-	CEditBox_Init(&login_pass, 40, 200);
+	Signin_Init();
+}
+
+// Live reload (qwl_hot.c), just before this copy of the screen is unloaded:
+// what it holds that would outlive it let go — every picture's texture and
+// name (the new copy reads them again), the sign-in's fields wiped.
+void Menu_QWLeague_Unload(void)
+{
+	UI_FreePics();
+	Signin_Init();
 }

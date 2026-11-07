@@ -27,18 +27,27 @@ dropdowns (drawn after the rest, so they lie over it) and live-reload state.
 
 // regions: one id space for the page, a range per tab
 enum {
-	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + 49,   // match rows
-	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + 49,                 // their opponent's name
+	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + QWL_PROFILE_MATCHES - 1,   // match rows
+	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + QWL_PROFILE_MATCHES - 1,   // their opponent's name
 	HIT_PTWITCH,
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
-	HIT_POROW0, HIT_POROW6 = HIT_POROW0 + 6,                   // overview: a mode's row
+	HIT_POROW0, HIT_POROW_LAST = HIT_POROW0 + QWL_PROFILE_MODES - 1,   // overview: a mode's row
 	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + OV_PTS_MAX - 1,   // ...a match on its points chart (OVERVIEW's and STATISTICS')
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
 	HIT_PSEASON, HIT_PSEASON_LAST = HIT_PSEASON + 1 + SEASON_OPTS,   // the season's dropdown, OVERVIEW's and STATISTICS' (its box, its options, outside: past them)
 	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
 	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
 };
+typedef char prof_hits_fit[(int)HIT_AFILT_LAST < (int)QWL_HITS_CLIPS ? 1 : -1];   // its ids stay under the next range's
+
+// The profile's modes (qwl_profile_mode_ids) are PLAY's (qwl_modes), one for
+// one; looked up by id, never by place (ProfModeLabel).
+typedef char prof_modes_match[QWL_PROFILE_MODES == QWL_MODES ? 1 : -1];
+const char *ProfModeLabel(int i);   // profile mode i as PLAY names it
+
+// A username held (whose profile, an opponent's): as long as the account's.
+#define PROF_USER_LEN ((int)sizeof(((qwl_me_t *)0)->username))
 
 // the dropdown open (prof_drop): one at a time across the page
 enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE };
@@ -51,11 +60,8 @@ extern int          prof_drop;     // PDROP_*
 extern double       prof_tab_t0;   // the tab's content enters from here (TabIn)
 extern qwl_scroll_t prof_scroll;
 
-const char *ProfileWho(void);                                   // whose profile is up
-
 // The season looked at, OVERVIEW's and STATISTICS' alike: its id, 0 the one on now.
 extern int prof_season;
-void  Prof_Season(void);                         // the seasons to pick from kept current (one no longer listed: back to the one on now)
 void  Draw_ProfSeasonDrop(qwl_rect_t box);       // its dropdown (drawn last: its menu over the rest)
 // Their standing in it, per mode, and whether it's in (why not, failed).
 typedef struct { const qwl_pmode_t *modes; qwl_ladder_state_t state; const char *error; } qwl_seasonp_t;
@@ -65,11 +71,10 @@ typedef struct { const qwl_pmatch_t *items; int n; qwl_ladder_state_t state; con
 qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who);
 // A mode's points over the season (m: its matches, newest first): how much
 // they moved, in r (its right edge, v: its line; too few to chart, nothing),
-// and the chart in r, its line drawn in so far (reveal), in its entrance's
-// alpha (UI_Line doesn't take the overall one); too few, why not (not in
-// yet: Draw_Fetch's). Its matches answer HIT_POPT0 + k.
+// and the chart in r, its line drawn in so far (reveal); too few, why not
+// (not in yet: Draw_Fetch's). Its matches answer HIT_POPT0 + k.
 void  Draw_PointsMoved(qwl_rect_t r, qwl_valign_t v, const qwl_pmatch_t *m, int n, const char *mode);
-void  Draw_PointsChart(qwl_rect_t r, const qwl_seasonm_t *M, const char *mode, float reveal, float alpha);
+void  Draw_PointsChart(qwl_rect_t r, const qwl_seasonm_t *M, const char *mode, float reveal);
 void  Draw_OvTitle(float x, float y, float w, const char *title);   // a section's title
 
 // OVERVIEW; *drops: where its dropdowns go (the season's, the maps' metric's). Returns its bottom.

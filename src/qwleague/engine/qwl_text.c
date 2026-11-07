@@ -64,9 +64,7 @@ static qt_glyph_t  glyphs[QT_GLYPHS];
 static int         restart_seen = -1;
 static byte        gamma_lut[256];
 static double      budget_frame = -1, budget_used;
-static const char *files[2] = { "IBMPlexSans-Medium.ttf", "SairaCondensed-ExtraBold.ttf" };
-
-extern int vid_restart_count;
+static const char *const files[2] = { "IBMPlexSans-Medium.ttf", "SairaCondensed-ExtraBold.ttf" };
 
 static qbool Init(void)
 {

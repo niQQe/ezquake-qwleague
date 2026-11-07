@@ -2129,27 +2129,6 @@ def land_hero(src, focus_x=0.5, focus_y=0.45):
     im.putalpha(rounded_mask((W, H), r))
     return im
 
-def land_card(src, size=(220, 124), r=12, focus_y=0.35, frame=None):
-    """Promo card art: landscape crop (from portrait art too), darkened toward
-    the bottom where the title sits, rounded. `frame` picks a frame out of an
-    animated source (some loops open on an empty frame)."""
-    W, H = px(size[0]), px(size[1])
-    im = Image.open(src)
-    if frame is not None:
-        im.seek(min(frame, getattr(im, 'n_frames', 1) - 1))
-    im = im.convert('RGBA')
-    # art with transparent regions (a figure breaking out of its banner) is
-    # flattened onto a dark ground first, so the rounded card is solid all round
-    ground = vgrad(im.width, im.height, [(0, (24, 18, 20)), (1, (12, 10, 12))])
-    im = Image.alpha_composite(ground, im)
-    s = max(W / im.width, H / im.height)
-    im = im.resize((max(W, round(im.width * s)), max(H, round(im.height * s))), Image.LANCZOS)
-    y = int((im.height - H) * focus_y); x = (im.width - W) // 2
-    im = im.crop((x, y, x + W, y + H))
-    im = Image.alpha_composite(im, vramp(W, H, lambda t: 235 * max(0.0, (t - 0.25) / 0.75) ** 1.3, BG))
-    im.putalpha(ImageChops.multiply(im.getchannel('A'), rounded_mask((W, H), px(r))))
-    return im
-
 
 # ---------------------------------------------------------------- abstract hero backgrounds
 # One per carousel slide, made to fit its purpose instead of borrowing a page
@@ -2273,7 +2252,6 @@ def manifest(st):
         'rim-accent': lambda: nine_rim(ACCENT), 'rim-strong': lambda: nine_rim((58, 58, 69)),
         'rim-border': lambda: nine_rim((42, 42, 51)),
         'rim-dim': lambda: nine_rim((60, 60, 72)),
-        'rim-accent-light': lambda: nine_rim((255, 150, 120)),
         'rr-button-dark': lambda: nine_fill((44, 46, 58)), 'rr-button-dark-hot': lambda: nine_fill((56, 58, 72)),
         # art from the web app
         'logo-symbol': lambda: copy(f'{st}/logo-symbol.webp'),
@@ -2297,8 +2275,7 @@ def manifest(st):
         **{f'hexhero-{n_}-{part}': (lambda n_=n_, part=part: _hexhero(n_, part)) for n_ in HEROES for part in ('inner', 'over')},
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
-        # HOME: its ground (tools/art), a tournament's tile
-        'land-feature-tournament': lambda: land_card(f'{st}/tournament-banner.webp', (360, 150), r=12, focus_y=0.0),
+        # HOME: its ground (tools/art)
         'home-bg': lambda: copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
         # full source rate and the card's real size: the web plays these as-is
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6

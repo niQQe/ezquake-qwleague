@@ -8,6 +8,7 @@ static int ach_cat;      // 0 all, else 1 + a rarity
 static int ach_filter;   // 0 all, 1 earned, 2 locked
 TRANSIENT static qwl_glide_t ach_glide;   // the picked rarity's highlight, easing to it
 TRANSIENT static double ach_t0 = -10;     // the feats' entrance: the tab's, or a rarity / filter picked (only they come in again)
+TRANSIENT static qwl_achs_t ach_snap;   // theirs, a snapshot: kept between frames, refreshed only when it changes
 
 // After Overwatch's: what's earned and the rarities down the left (each with
 // its gem, the one picked filled), a filter (a dropdown, on the right), and the
@@ -89,8 +90,7 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 
 float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 {
-	static qwl_achs_t snap;   // kept between frames: refreshed only when it changes
-	qwl_achs_t *A = &snap;
+	qwl_achs_t *A = &ach_snap;
 	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, e, old;
 	int i, k = 0, idx = 0, got[6] = { 0 }, all[6] = { 0 };
 	QWL_API_Achievements(who, A);

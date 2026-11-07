@@ -41,8 +41,7 @@ extern int menuwidth, menuheight;
 
 qwl_ui_t qwl_ui = { 1, 1280, 720, 0, 0, 0, -1, -1 };
 
-// UI size. 1 = a 720-unit canvas filling the window; smaller values shrink
-// every element and open the layout up (~0.75 matches the web at 4K).
+static void HitReset(void);
 
 // ---------------------------------------------------------------------------
 // frame + hit regions
@@ -68,7 +67,6 @@ void UI_BeginFrame(void)
 {
 	// a vid_restart (fullscreen <-> windowed, resolution, renderer) frees every
 	// picture: the cached pointers would draw whatever reuses that memory
-	extern int vid_restart_count;
 	static int seen_restart = -1;
 	if (seen_restart != vid_restart_count) {
 		if (seen_restart >= 0) QWLUI_ForgetPics();
@@ -87,6 +85,8 @@ void UI_BeginFrame(void)
 	qwl_ui.px_w = VID_RenderWidth2D();
 	qwl_ui.px_h = VID_RenderHeight2D();
 	R_OrthographicProjection(0, qwl_ui.px_w, qwl_ui.px_h, 0, -99999, 99999);
+	// qwl_ui_scale: 1, a 720-unit canvas filling the window; smaller shrinks
+	// every element and opens the layout up (~0.75 matches the web at 4K)
 	qwl_ui.ch = 720.0f / bound(0.5f, qwl_ui_scale.value, 1.25f);
 	qwl_ui.s = qwl_ui.px_h / qwl_ui.ch;
 	qwl_ui.k = qwl_ui.xs = 1;
@@ -94,7 +94,7 @@ void UI_BeginFrame(void)
 	qwl_ui.ox = qwl_ui.oy = 0;
 	scale_n = 0;   // a scale left open last frame (it shouldn't be) ends with it; a clip, hit bounds too
 	QWLUI_ClipReset();
-	QWLUI_HitReset();
+	HitReset();
 	Draw_SetAdditive(false);
 	region_count = 0;
 }
@@ -157,7 +157,7 @@ qwl_rect_t UI_ToBase(qwl_rect_t r)
 void UI_HitBounds(qwl_rect_t r)
 {
 	qwl_rect_t b = UI_ToBase(r);
-	if (hit_n == HIT_DEPTH) Com_DPrintf("UI_HitBounds: nested past %d: the innermost stays until they unwind\n", HIT_DEPTH);
+	if (hit_n == HIT_DEPTH) QWL_TableFull("nested hit bounds (HIT_DEPTH): the innermost stays until they unwind", HIT_DEPTH);
 	if (hit_n < HIT_DEPTH) { hit_stack[hit_n].on = hit_on; hit_stack[hit_n].r = hit_r; }
 	hit_n++;
 	if (hit_on) {   // inside another
@@ -175,7 +175,7 @@ void UI_HitBoundsEnd(void)
 	if (--hit_n < HIT_DEPTH) { hit_on = hit_stack[hit_n].on; hit_r = hit_stack[hit_n].r; }
 }
 
-void QWLUI_HitReset(void)
+static void HitReset(void)
 {
 	hit_n = 0;
 	hit_on = false;
@@ -268,23 +268,31 @@ qwl_rect_t RCell(qwl_rect_t r, int cols, int rows, float gap, int i)
 }
 
 // Eased 0..1 toward `on` for `key`, at `speed` (a small table of the keys
-// lately asked; one going unasked for a while starts again from 0).
+// lately asked; one going unasked for a while starts again from 0). A key
+// asked this frame is never the one given up for a new key: with every slot
+// asked this frame, the new one isn't eased (said once: raise EASE_SLOTS).
+#define EASE_SLOTS 64
+static struct { int key; float k; double t; } ease_slots[EASE_SLOTS];
+
 static float EaseKAt(int key, qbool on, float speed)
 {
-	static struct { int key; float k; double t; } slots[64];
-	int i, free_i = -1, old_i = 0;
-	for (i = 0; i < 64; i++) {
-		if (slots[i].key == key) break;
-		if (!slots[i].key && free_i < 0) free_i = i;
-		if (slots[i].t < slots[old_i].t) old_i = i;
+	int i, free_i = -1, old_i = -1;
+	for (i = 0; i < EASE_SLOTS; i++) {
+		if (ease_slots[i].key == key) break;
+		if (!ease_slots[i].key) { if (free_i < 0) free_i = i; }
+		else if (ease_slots[i].t < curtime && (old_i < 0 || ease_slots[i].t < ease_slots[old_i].t)) old_i = i;
 	}
-	if (i == 64) {
+	if (i == EASE_SLOTS) {
 		i = free_i >= 0 ? free_i : old_i;
-		slots[i].key = key; slots[i].k = 0; slots[i].t = curtime;
+		if (i < 0) {
+			QWL_TableFull("eased weights a frame (EASE_SLOTS)", EASE_SLOTS);
+			return on ? 1.0f : 0.0f;
+		}
+		ease_slots[i].key = key; ease_slots[i].k = 0; ease_slots[i].t = curtime;
 	}
-	slots[i].k = UI_Ease(slots[i].k, on ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - slots[i].t)), speed);
-	slots[i].t = curtime;
-	return slots[i].k;
+	ease_slots[i].k = UI_Ease(ease_slots[i].k, on ? 1.0f : 0.0f, (float)min(0.1, max(0.0, curtime - ease_slots[i].t)), speed);
+	ease_slots[i].t = curtime;
+	return ease_slots[i].k;
 }
 
 // An eased 0..1 weight for `key`, toward 1 while `on`.
@@ -312,6 +320,7 @@ float UI_HoverKQuick(int id)
 
 void UI_ScaleBegin(float cx, float cy, float fx, float fy)
 {
+	if (scale_n == SCALE_DEPTH) QWL_TableFull("nested scales (SCALE_DEPTH): the innermost doesn't unwind right", SCALE_DEPTH);
 	if (scale_n < SCALE_DEPTH) {
 		scale_stack[scale_n].s = qwl_ui.s; scale_stack[scale_n].ox = qwl_ui.ox;
 		scale_stack[scale_n].oy = qwl_ui.oy; scale_stack[scale_n].k = qwl_ui.k; scale_stack[scale_n].xs = qwl_ui.xs;

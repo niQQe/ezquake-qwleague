@@ -5,6 +5,9 @@ STANDINGS, FIXTURES, PLAYOFFS and TEAMS tabs (qwl_page_tourn.h).
 
 #include "qwl_page_tourn.h"
 
+TRANSIENT static qwl_glide_t tev_div_glide;   // the divisions' chips: the picked one's wash
+TRANSIENT static float       tev_head_k = 1;   // the head: 1 full (INFORMATION), 0 folded to a strip (the other tabs), eased between
+
 // A side of a fixture: tile and name, mirrored for the right-hand team.
 void Draw_TSide(float x, float cy, float maxw, const qwl_tside_t *s, qbool right, qbool won, float px)
 {
@@ -12,7 +15,8 @@ void Draw_TSide(float x, float cy, float maxw, const qwl_tside_t *s, qbool right
 	float tile = px * 1.9f, nw;
 	const char *nm = s->name[0] ? s->name : "TBD";
 	if (!s->name[0]) t.color = COL_FG_FAINT;
-	nw = min(UI_TextWidth(t, nm), maxw - tile - px);
+	nw = UI_TextWidth(t, nm);
+	nw = min(nw, maxw - tile - px);
 	if (right) {
 		if (s->name[0]) Draw_TSideTile(Rect(x + maxw - tile, cy - tile / 2, tile, tile), s);
 		UI_TextFit(x + maxw - tile - px * 0.8f - nw, cy - UI_CapHeight(t) / 2, t, nw + 1, nm);
@@ -24,28 +28,21 @@ void Draw_TSide(float x, float cy, float maxw, const qwl_tside_t *s, qbool right
 }
 
 // Division chips (when there is more than one).
-static float Draw_TDivChips(float x, float y, const qwl_tdetail_t *D)
+static float Draw_TDivChips(float x, float y, const qwl_tdetail_t *D, float dt)
 {
-	int i;
-	qwl_text_t ct = TLabel(WP(9), COL_FG_DIM);
-	if (D->div_count < 2) return y;
-	ct.track = 0.2f;
-	for (i = 0; i < D->div_count; i++) {
-		const char *lab = UI_Upper(D->divs[i].name);
-		float bw = UI_TextWidth(ct, lab) + WP(26);
-		qbool sel = i == tour_div, hot = UI_Hover() == HIT_TO_DIV0 + i;
-		qwl_rect_t b = Rect(x, y, bw, WP(30));
-		ct.color = sel ? COL_ACCENT_HOT : hot ? COL_WHITE : COL_FG_DIM;
-		UI_NineSlice(b, WP(8), sel ? "rr-accent-dim" : "rr-surface", sel ? 1.0f : 0.8f);
-		UI_NineSlice(b, WP(8), sel ? "rim-accent" : "rim-strong", 0.9f);
-		UI_TextBox(b, ct, HA_CENTER, VA_MIDDLE, lab);
-		UI_Region(HIT_TO_DIV0 + i, b);
-		x += bw + WP(8);
+	char names[QWL_TDIV_MAX][32];
+	const char *labs[QWL_TDIV_MAX];
+	int i, n = min(D->div_count, QWL_TDIV_MAX);
+	if (n < 2) return y;
+	for (i = 0; i < n; i++) {
+		strlcpy(names[i], UI_Upper(D->divs[i].name), sizeof(names[i]));
+		labs[i] = names[i];
 	}
+	UI_Chips(x, y, WP(30), WP(9), labs, n, tour_div, HIT_TO_DIV0, 0, &tev_div_glide, dt);
 	return y + WP(46);
 }
 
-static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
+static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D, float dt)
 {
 	static qwl_tstand_t S;
 	int i, cut;
@@ -53,7 +50,7 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D)
 	qwl_rect_t r;
 	if (!D->div_count) return y;
 	tour_div = bound(0, tour_div, D->div_count - 1);
-	y = Draw_TDivChips(x0, y, D);
+	y = Draw_TDivChips(x0, y, D, dt);
 	QWL_API_TStandings(tour_slug, D->divs[tour_div].id, &S);
 	cut = D->divs[tour_div].playoff_seeds;
 	r = Rect(x0, y, w, head + max(1, S.count) * rh + WP(10));
@@ -139,22 +136,19 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 	nm.color = fin && f->winner != f->t2.id ? COL_FG_DIM : COL_WHITE;
 	UI_TextBox(Rect(cx + WP(64), cy - UI_CapHeight(nm) / 2, r.x + r.w - WP(90) - (cx + WP(64)), 0), nm, HA_RIGHT, VA_TOP, n2);
 	if (fin || live) {
-		qwl_text_t a = TS(F_DISPLAY, WP(26), 0.02f, fin && f->winner == f->t1.id ? COL_WIN : COL_FG_2), b = a;
-		b.color = fin && f->winner == f->t2.id ? COL_WIN : COL_FG_2;
-		UI_TextBox(Rect(cx - WP(58), cy - WP(20), WP(46), WP(40)), a, HA_RIGHT, VA_MIDDLE, va("%d", f->t1_maps));
-		UI_TextBox(Rect(cx - WP(12), cy - WP(20), WP(24), WP(40)), TS(F_DISPLAY, WP(16), 0, COL_FG_FAINT), HA_CENTER, VA_MIDDLE, ":");
-		UI_TextBox(Rect(cx + WP(12), cy - WP(20), WP(46), WP(40)), b, HA_LEFT, VA_MIDDLE, va("%d", f->t2_maps));
+		qwl_score_look_t sl = { TS(F_DISPLAY, WP(26), 0.02f, COL_WHITE), TS(F_DISPLAY, WP(16), 0, COL_FG_FAINT), ":", WP(12), 0 };
+		Draw_SeriesScore(Rect(cx, cy, 0, 0), f->t1_maps, f->t2_maps, fin && f->winner == f->t1.id ? COL_WIN : COL_FG_2, fin && f->winner == f->t2.id ? COL_WIN : COL_FG_2, &sl);
 	}
 	else UI_TextBox(Rect(cx - WP(40), cy - WP(20), WP(80), WP(40)), THead(WP(18), COL_ACCENT), HA_CENTER, VA_MIDDLE, "VS");
 	PopAlpha(old);
 	UI_GrowEnd();
 }
 
-static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
+static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F, float dt)
 {
 	int i, round, idx = 0, maxr = 0, div_id;
 	float gap = WP(14), cw = (w - gap) / 2, ch = WP(104);
-	if (D->div_count) { tour_div = bound(0, tour_div, D->div_count - 1); y = Draw_TDivChips(x0, y, D); }
+	if (D->div_count) { tour_div = bound(0, tour_div, D->div_count - 1); y = Draw_TDivChips(x0, y, D, dt); }
 	div_id = D->div_count ? D->divs[tour_div].id : 0;
 	for (i = 0; i < F->count; i++) if (!strcmp(F->items[i].stage, "group")) maxr = max(maxr, F->items[i].round);
 	if (F->state != QWL_LADDER_READY && !F->count) {
@@ -178,23 +172,25 @@ static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, 
 		}
 		y += ((k + 1) / 2) * (ch + gap) + WP(18);
 	}
-	if (!maxr) {
-		UI_TextBox(Rect(x0, y + WP(30), w, 0), THead(WP(16), COL_FG_2), HA_CENTER, VA_TOP, "NO FIXTURES YET");
-		y += WP(80);
+	if (!maxr) {   // none drawn yet: said, in the panel every page says it in
+		float old = PushAlpha(TourIn(1, 0, 0.55f));
+		Draw_EmptyPanel(Rect(x0, y, w, EMPTY_NOTE_H), "NO FIXTURES YET", "The group stage's fixtures appear here once they're drawn.", 0, NULL);
+		PopAlpha(old);
+		y += EMPTY_NOTE_H;
 	}
 	return y;
 }
 
 // The bracket: a column per round, matches joined to the next by lines,
 // the champion at the end.
-static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
+static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D, float dt)
 {
 	static qwl_tbracket_t B;
 	int rd, i;
 	float colw, boxw = WP(230), boxh = WP(66), top, h;
 	if (!D->div_count) return y;
 	tour_div = bound(0, tour_div, D->div_count - 1);
-	y = Draw_TDivChips(x0, y, D);
+	y = Draw_TDivChips(x0, y, D, dt);
 	QWL_API_TBracket(tour_slug, D->divs[tour_div].id, &B);
 	if (!B.rounds) {
 		qwl_rect_t r = Rect(x0, y, w, WP(160));
@@ -263,7 +259,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 		qwl_text_t k = TLabel(WP(9), gold);
 		k.track = 0.4f;
 		UI_PicTint(Rect(c.x - WP(80), c.y - WP(80), c.w + WP(160), c.h + WP(160)), "glow-white", gold, ch ? 0.2f : 0.06f);
-		if (ch) UI_PicTint(Rect(c.x + c.w / 2 - WP(70), c.y - WP(160), WP(140), WP(260)), "relic-beam", gold, 0.45f + 0.15f * (float)sin(curtime * 1.5));
+		if (ch) UI_PicTint(Rect(c.x + c.w / 2 - WP(70), c.y - WP(160), WP(140), WP(260)), "relic-beam", gold, 0.45f + 0.15f * (float)sin(UI_AnimTime() * 1.5));
 		UI_NineSlice(c, WP(14), "rr-ink", 0.85f);
 		UI_NineSliceTint(c, WP(14), "rim-white", gold, ch ? 0.6f : 0.2f);
 		UI_TextBox(Rect(c.x, c.y + WP(22), c.w, 0), k, HA_CENTER, VA_TOP, "CHAMPION");
@@ -310,11 +306,11 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 		UI_Fill(Rect(r.x + WP(18), r.y + WP(86), r.w - WP(36), 1), COL_RULE_FAINT);
 		for (k = 0; k < T.teams[i].roster_n && k < 4; k++) {
 			float px = r.x + WP(18) + (k % 2) * ((r.w - WP(36)) / 2), py = r.y + WP(100) + (k / 2) * WP(44);
-			int slot = TourName(T.teams[i].roster[k]);
-			qbool hot = UI_Hover() == HIT_TO_NAME0 + slot;
+			int hit = TourName(T.teams[i].roster[k]);
+			qbool hot = hit >= 0 && UI_Hover() == hit;
 			UI_Avatar(Rect(px, py, WP(32), WP(32)), T.teams[i].avatars[k], 1.0f);
 			UI_TextFit(px + WP(40), py + WP(16) - UI_CapHeight(TBody(WP(12), 0)) / 2, TBody(WP(12), hot ? COL_ACCENT_HOT : COL_FG), (r.w - WP(36)) / 2 - WP(46), T.teams[i].roster[k]);
-			UI_Region(HIT_TO_NAME0 + slot, Rect(px, py, (r.w - WP(36)) / 2 - WP(6), WP(32)));
+			if (hit >= 0) UI_Region(hit, Rect(px, py, (r.w - WP(36)) / 2 - WP(6), WP(32)));
 		}
 		if (T.teams[i].roster_n > 4) UI_TextBox(Rect(r.x, r.y + r.h - WP(22), r.w - WP(18), 0), TLabel(WP(7.5f), COL_FG_FAINT), HA_RIGHT, VA_TOP, va("+%d MORE", T.teams[i].roster_n - 4));
 		PopAlpha(old);
@@ -322,8 +318,6 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 	return y + ((n + 2) / 3) * (ch + gap);
 }
 
-// The phases as a lit track: REGISTRATION — GROUP STAGE — PLAYOFFS — CHAMPION,
-// filled to where the event is, the current node pulsing.
 // The event's phases as stepped plates, edge to edge (Overwatch's season
 // tracks): what's done marked done, the phase now lit with its progress
 // filling it, what's to come dimmed; each with its number, name and a line
@@ -362,10 +356,71 @@ static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfi
 		else if (past) UI_Fill(Rect(p.x, p.y + p.h - WP(3), p.w, WP(3)), QWL_RGB(QWL_HEX_ACCENT, 130));
 		UI_TextAt(p.x + WP(18), p.y + WP(14), n, va("%02d", i + 1));
 		if (past) UI_PicTint(Rect(p.x + p.w - WP(36), p.y + WP(12), WP(22), WP(22)), "icon-check", COL_ACCENT, 1.0f);
-		else if (now) UI_Circle(p.x + p.w - WP(25), p.y + WP(23), WP(5) + WP(1.5f) * (float)sin(curtime * 4), COL_ACCENT_HOT);
+		else if (now) UI_Circle(p.x + p.w - WP(25), p.y + WP(23), WP(5) + WP(1.5f) * (2 * UI_PulseK() - 1), COL_ACCENT_HOT);
 		UI_TextAt(p.x + WP(18), p.y + WP(34), t, names[i]);
 		UI_TextAt(p.x + WP(18), p.y + WP(66), sub, say);
 	}
+}
+
+// The head: the event's key art full bleed, its lockup on the left, the
+// countdown on the right, the phase track along the foot. Full on
+// INFORMATION; on the other sections it folds to a strip (Overwatch keeps
+// the big presentation for a place's landing view), so what they change
+// starts under the top bar — easing between the two as the section changes.
+// Where it ends.
+static float Draw_TourHead(float x0, float y, float w, float dt, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
+{
+	float h, top = y - WP(26), e = TourHeadIn(0, 0, 0.8f), old = PushAlpha(e), lx = x0, ly = top + WP(56), hk;
+	qbool live = !strcmp(D->t.status, "active"), signup = !strcmp(D->t.status, "signup");
+	qwl_text_t sub = TLabel(WP(9.5f), COL_FG_2);
+	tev_head_k += ((tour_tab == TOUR_TAB_INFO ? 1.0f : 0.0f) - tev_head_k) * min(1.0f, dt * 9);
+	hk = tev_head_k;
+	h = WP(232) + (WP(430) - WP(232)) * hk;
+	sub.track = 0.3f;
+	// the art runs on down behind the tabs' content (deep under a wash there),
+	// not stopping with the header
+	Draw_TourBand(top, WP(1250), D->t.slug, e, "tourn/stage-mono");
+	// a scrim so what sits on the art reads: one wash, top to the very bottom
+	// of the page — light over the header, deepening through a baked ramp
+	// (smooth: no strips, no seam) into the dark behind the content, which
+	// runs on as far as the page does; deep pools behind the lockup (left)
+	// and the countdown (right)
+	{
+		float y0w = top + h * 0.5f, y1w = top + h + WP(90), page = 20000;
+		UI_Fill(Rect(-qwl_ui.ox, top, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(110 * e)));
+		UI_PicTint(Rect(-qwl_ui.ox, y0w, CW, y1w - y0w), "ramp", COL_SCRIM, 0.72f * e);
+		UI_Fill(Rect(-qwl_ui.ox, y1w, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(184 * e)));
+	}
+	UI_PicTint(Rect(x0 - WP(260), top - WP(40), w * 0.75f + WP(260), h + WP(60)), "glow-white", COL_BLACK, 0.85f * e);
+	UI_PicTint(Rect(x0 + w - WP(380), top + WP(60), WP(520), WP(260)), "glow-white", COL_BLACK, 0.7f * e);
+	Draw_Embers(Rect(0, top, CW, h), 20, e);
+	Draw_TourStatus(lx, ly, WP(22), D->t.status);
+	ly += WP(46);
+	ly = Draw_TourLockup(lx, ly, w * 0.62f, D->t.name, false, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D->t.slug) + WP(24);
+	UI_TextAt(lx, ly, sub, va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(D->t.mode), TourRegionName(D->t.region), D->t.team_count, max(1, D->t.bestof_group), max(1, D->t.bestof_playoff)));
+	{
+		float o2 = PushAlpha(e * hk);   // the dates: the full head's
+		UI_TextAt(lx, ly + WP(22), TBody(WP(12), COL_FG_DIM), va("%s - %s", FmtDate(D->t.starts_at, "%B %d"), FmtDate(D->t.ends_at, "%B %d, %Y")));
+		PopAlpha(o2);
+	}
+	if (live || signup) {
+		double when = live ? D->t.ends_at : (D->t.signup_closes_at > 0 ? D->t.signup_closes_at : D->t.starts_at);
+		float tw = WP(48) + WP(16) * hk, cxx = x0 + w - (4 * tw + 3 * tw * 0.16f) / 2, cy0 = top + WP(80) + WP(70) * hk;
+		qwl_text_t k = TLabel(WP(7.5f), COL_FG_DIM);
+		k.track = 0.45f;
+		UI_TextBox(Rect(cxx - WP(150), cy0, WP(300), 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : "STARTS IN");
+		Draw_CountTiles(QWL_COUNT_HEAD, cxx, cy0 + WP(18), when, tw, WP(50) + WP(18) * hk);
+	}
+	if (hk > 0.5f) {   // the phase track: the full head's. It stays put while the
+		// head folds over it (cut at the head's foot), gone in the fold's first half
+		float o2 = PushAlpha(e * EaseOutCubic((hk - 0.5f) * 2));
+		UI_ClipBegin(Rect(-qwl_ui.ox, top, CW, h));
+		Draw_TPhaseTrack(Rect(x0, top + WP(430) - WP(106), w, WP(96)), D, F);
+		UI_ClipEnd();
+		PopAlpha(o2);
+	}
+	PopAlpha(old);
+	return top + h + WP(10);
 }
 
 float Draw_TourDetail(float x0, float y, float w, float dt)
@@ -380,78 +435,19 @@ float Draw_TourDetail(float x0, float y, float w, float dt)
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), D.state, "THE TOURNAMENT", D.error);
 		return y + FETCH_PANEL_H;
 	}
-	// the head: the event's key art full bleed, its lockup on the left, the
-	// countdown on the right, the phase track along the foot. Full on
-	// INFORMATION; on the other sections it folds to a strip (Overwatch keeps
-	// the big presentation for a place's landing view), so what they change
-	// starts under the top bar — easing between the two as the section changes
-	{
-		static float hk = 1;   // 1 the full head, 0 the strip
-		float h, top = y - WP(26), e = TourHeadIn(0, 0, 0.8f), old = PushAlpha(e), lx = x0, ly = top + WP(56);
-		qbool live = !strcmp(D.t.status, "active"), signup = !strcmp(D.t.status, "signup");
-		qwl_text_t sub = TLabel(WP(9.5f), COL_FG_2);
-		hk += ((tour_tab == 0 ? 1.0f : 0.0f) - hk) * min(1.0f, dt * 9);
-		h = WP(232) + (WP(430) - WP(232)) * hk;
-		sub.track = 0.3f;
-		// the art runs on down behind the tabs' content (deep under a wash there),
-		// not stopping with the header
-		Draw_TourBand(top, WP(1250), D.t.slug, e, "tourn/stage-mono");
-		// a scrim so what sits on the art reads: the whole band dimmed, deep
-		// pools behind the lockup (left) and the countdown (right), the foot
-		// darker under the phase track, the rest of the page darker still
-		{
-			// one wash, top to the very bottom of the page: light over the header,
-			// deepening through a baked ramp (smooth: no strips, no seam) into the
-			// dark behind the content, which runs on as far as the page does
-			float y0w = top + h * 0.5f, y1w = top + h + WP(90), page = 20000;
-			color_t ink = COL_SCRIM;
-			UI_Fill(Rect(-qwl_ui.ox, top, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(110 * e)));
-			UI_PicTint(Rect(-qwl_ui.ox, y0w, CW, y1w - y0w), "ramp", ink, 0.72f * e);
-			UI_Fill(Rect(-qwl_ui.ox, y1w, CW, page), QWL_RGB(QWL_HEX_SCRIM, (int)(184 * e)));
-		}
-		UI_PicTint(Rect(x0 - WP(260), top - WP(40), w * 0.75f + WP(260), h + WP(60)), "glow-white", COL_BLACK, 0.85f * e);
-		UI_PicTint(Rect(x0 + w - WP(380), top + WP(60), WP(520), WP(260)), "glow-white", COL_BLACK, 0.7f * e);
-		Draw_StageEmbers(Rect(0, top, CW, h), 20, e);
-		Draw_TourStatus(lx, ly, WP(22), D.t.status);
-		ly += WP(46);
-		ly = Draw_TourLockup(lx, ly, w * 0.62f, D.t.name, false, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D.t.slug) + WP(24);
-		UI_TextAt(lx, ly, sub, va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(D.t.mode), TourRegionName(D.t.region), D.t.team_count, max(1, D.t.bestof_group), max(1, D.t.bestof_playoff)));
-		{
-			float o2 = PushAlpha(e * hk);   // the dates: the full head's
-			UI_TextAt(lx, ly + WP(22), TBody(WP(12), COL_FG_DIM), va("%s - %s", FmtDate(D.t.starts_at, "%B %d"), FmtDate(D.t.ends_at, "%B %d, %Y")));
-			PopAlpha(o2);
-		}
-		if (live || signup) {
-			double when = live ? D.t.ends_at : (D.t.signup_closes_at > 0 ? D.t.signup_closes_at : D.t.starts_at);
-			float tw = WP(48) + WP(16) * hk, cxx = x0 + w - (4 * tw + 3 * tw * 0.16f) / 2, cy0 = top + WP(80) + WP(70) * hk;
-			qwl_text_t k = TLabel(WP(7.5f), COL_FG_DIM);
-			k.track = 0.45f;
-			UI_TextBox(Rect(cxx - WP(150), cy0, WP(300), 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : "STARTS IN");
-			Draw_CountTiles(QWL_COUNT_HEAD, cxx, cy0 + WP(18), when, tw, WP(50) + WP(18) * hk);
-		}
-		if (hk > 0.5f) {   // the phase track: the full head's. It stays put while the
-			// head folds over it (cut at the head's foot), gone in the fold's first half
-			float o2 = PushAlpha(e * EaseOutCubic((hk - 0.5f) * 2));
-			UI_ClipBegin(Rect(-qwl_ui.ox, top, CW, h));
-			Draw_TPhaseTrack(Rect(x0, top + WP(430) - WP(106), w, WP(96)), &D, &F);
-			UI_ClipEnd();
-			PopAlpha(o2);
-		}
-		PopAlpha(old);
-		y = top + h + WP(10);
-	}
+	y = Draw_TourHead(x0, y, w, dt, &D, &F);
 
 	// the sections are the top bar's (tour_topnav); PLAYOFFS once a division
 	// has a bracket, or it's done
 	tour_has_po = !strcmp(D.t.status, "completed");
 	for (i = 0; i < D.div_count; i++) tour_has_po |= D.divs[i].playoff_seeds > 0;
-	if (tour_tab == 3 && !tour_has_po) tour_tab = 0;
+	if (tour_tab == TOUR_TAB_PLAYOFFS && !tour_has_po) tour_tab = TOUR_TAB_INFO;
 	y += WP(24);
 	switch (tour_tab) {
-		case 0:  return Draw_TInfo(x0, y, w, &D, &F);
-		case 1:  return Draw_TStandings(x0, y, w, &D);
-		case 2:  return Draw_TFixtures(x0, y, w, &D, &F);
-		case 3:  return Draw_TPlayoffs(x0, y, w, &D);
-		default: return Draw_TTeams(x0, y, w, &D);
+		case TOUR_TAB_INFO:      return Draw_TInfo(x0, y, w, &D, &F);
+		case TOUR_TAB_STANDINGS: return Draw_TStandings(x0, y, w, &D, dt);
+		case TOUR_TAB_FIXTURES:  return Draw_TFixtures(x0, y, w, &D, &F, dt);
+		case TOUR_TAB_PLAYOFFS:  return Draw_TPlayoffs(x0, y, w, &D, dt);
+		default:                 return Draw_TTeams(x0, y, w, &D);
 	}
 }

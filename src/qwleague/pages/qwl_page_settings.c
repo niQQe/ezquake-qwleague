@@ -5,14 +5,17 @@ QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
 #include "qwl_menu.h"
 #include "qwl_config.h"
 
+#define SET_ROWS_MAX 48            // rows on screen with regions
+
 enum {
-	HIT_SROW0 = QWL_HITS_SETTINGS, HIT_SROW_LAST = HIT_SROW0 + 47,                 // rows on screen
-	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + 47,                 // their "previous" arrows
-	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + 47,                 // "next" arrows, switches, RUN
-	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + 47,           // slider tracks
+	HIT_SROW0 = QWL_HITS_SETTINGS, HIT_SROW_LAST = HIT_SROW0 + SET_ROWS_MAX - 1,   // rows on screen
+	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + SET_ROWS_MAX - 1,                       // their "previous" arrows
+	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + SET_ROWS_MAX - 1,                       // "next" arrows, switches, RUN
+	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + SET_ROWS_MAX - 1,                 // slider tracks
 	HIT_SADV, HIT_SRESET, HIT_SSETUP, HIT_SRESTORE,
 	HIT_SBACKUP0, HIT_SBACKUP_LAST = HIT_SBACKUP0 + QWL_CFG_BACKUPS - 1   // the config backups listed
 };
+typedef char set_hits_fit[(int)HIT_SBACKUP_LAST < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
@@ -20,6 +23,7 @@ enum {
 #define SET_DEV_VFX   0
 #define SET_DEV_VOICE 1
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
+#define SET_GROUPS_MAX (HIT_SUBNAV_LAST - HIT_SUBNAV0 + 1)   // a category's groups at most: the sub-bar's tabs (its label NULL ends them early)
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
@@ -205,7 +209,7 @@ static qbool QSet_Key(int key, wchar unichar)
 		return true;
 	}
 	if (set_editing >= 0) {
-		if (key == K_ENTER) Settings_EditCommit();
+		if (key == K_ENTER || key == KP_ENTER) Settings_EditCommit();
 		else if (key == K_ESCAPE) set_editing = -1;
 		else CEditBox_Key(&set_edit, key, unichar);
 		return true;
@@ -222,6 +226,7 @@ static qbool QSet_Key(int key, wchar unichar)
 			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); UI_Sound(QWL_SND_TICK); }
 			return true;
 		case K_ENTER:
+		case KP_ENTER:
 		case K_SPACE:
 			Settings_Activate(set_sel);
 			return true;
@@ -308,7 +313,7 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 			M_FindKeysForCommand(s->varname, keys);
 			if (set_binding == idx) {
 				qwl_text_t t = TLabel(9, COL_ACCENT_HOT);
-				float a = 0.55f + 0.45f * (float)sin(curtime * 6);
+				float a = 0.55f + 0.45f * (float)sin(UI_AnimTime() * 6);
 				t.track = 0.25f;
 				UI_NineSlice(Rect(ctl.x + ctl.w - 180, ctl.y, 180, ctl.h), 8, "rr-accent-dim", 1.0f);
 				UI_NineSlice(Rect(ctl.x + ctl.w - 180, ctl.y, 180, ctl.h), 8, "rim-accent", a);
@@ -322,7 +327,8 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 				if (keys[k] == -1) continue;
 				name = UI_Upper(Key_KeynumToString(keys[k]));
 				t.track = 0.12f;
-				w = max(44.0f, UI_TextWidth(t, name) + 22);
+				w = UI_TextWidth(t, name) + 22;
+				w = max(44.0f, w);
 				x -= w;
 				UI_NineSlice(Rect(x, ctl.y, w, ctl.h), 6, "rr-surface-3", 1.0f);
 				UI_Fill(Rect(x + 4, ctl.y + ctl.h - 3, w - 8, 2), QWL_RGB(HEX_BLACK, 90));   // keycap lip
@@ -347,8 +353,8 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 				QWL_Host_TextFocus();   // typing comes in the player's keyboard layout
 			}
 			UI_TextFit(f.x + 12, f.y + f.h / 2 - UI_CapHeight(t) / 2, t, f.w - 24, edit ? set_edit.text : Settings_ValueText(s));
-			if (edit && fmod(curtime, 1.0) < 0.55) {
-				float cx = f.x + 12 + min(f.w - 26, UI_TextWidth(t, set_edit.text)) + 1;
+			if (edit && fmod(UI_AnimTime(), 1.0) < 0.55) {
+				float tw = UI_TextWidth(t, set_edit.text), cx = f.x + 12 + min(f.w - 26, tw) + 1;
 				UI_Fill(Rect(cx, f.y + 7, 1.5f, f.h - 14), COL_WHITE);
 			}
 			break;
@@ -472,18 +478,15 @@ static void Draw_Settings(float dt)
 	}
 	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(p, set_sel)) SetFocusFirst(p);
 
-	// the show-advanced switch (the categories are the top bar's, their groups the sub-bar's)
+	// the show-advanced switch, the rows' OFF | ON (the categories are the top bar's, their groups the sub-bar's)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	{
-		qbool adv = menu_advanced.integer != 0;
-		qwl_rect_t sw = head;
 		qwl_text_t t = TLabel(9, COL_FG_2);
 		t.track = 0.2f;
-		UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
-		UI_TextBox(Rect(sw.x + 14, sw.y, 0, sw.h), t, HA_LEFT, VA_MIDDLE, "ADVANCED");
-		UI_NineSlice(Rect(sw.x + sw.w - 60, sw.y + 7, 48, 20), 10, adv ? "rr-accent" : "rr-button-dark-hot", 1.0f);
-		UI_Circle(adv ? sw.x + sw.w - 22 : sw.x + sw.w - 50, sw.y + 17, 7, COL_WHITE);
-		UI_Region(HIT_SADV, sw);
+		UI_NineSlice(head, 8, "rr-surface-3", 0.8f);
+		UI_TextBox(Rect(head.x + 14, head.y, 0, head.h), t, HA_LEFT, VA_MIDDLE, "ADVANCED");
+		UI_OnOff(Rect(head.x + head.w - 4 - 112, head.y + 4, 112, head.h - 8), menu_advanced.integer != 0);
+		UI_Region(HIT_SADV, head);
 	}
 	UI_Button(HIT_SSETUP, setup, BTN_PRIMARY, "SET UP MY QUAKE", 0);
 	UI_Button(HIT_SRESTORE, restore, BTN_MUTED, set_restore ? "HIDE CONFIG BACKUPS" : "RESTORE A PREVIOUS CONFIG", 0);
@@ -530,10 +533,7 @@ static void Draw_Settings(float dt)
 			}
 			y += h + 4;
 		}
-		if (set_scroll.max > 0) {
-			float th = list.h * list.h / (list.h + set_scroll.max), ty = list.y + (list.h - th) * set_scroll.pos / set_scroll.max;
-			UI_NineSlice(Rect(list.x + list.w + 8, ty, 4, th), 2, "rr-white", 0.18f);
-		}
+		UI_ScrollThumb(Rect(list.x + list.w + 8, list.y, 4, list.h), &set_scroll);
 	}
 
 	// help for the row under the mouse, else the focused one
@@ -664,8 +664,13 @@ static int Settings_GroupNow(void)
 	return set_group;
 }
 
-static const qwl_navtabs_t settings_subnav = { Settings_GroupLabel, 16, Settings_GroupNow, Settings_Group };
+static const qwl_navtabs_t settings_subnav = { Settings_GroupLabel, SET_GROUPS_MAX, Settings_GroupNow, Settings_Group };
+
+static const char *Settings_Hint(void)
+{
+	return "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back";
+}
 
 const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
-                                   .command = Settings_Command,
+                                   .command = Settings_Command, .hint = Settings_Hint,
                                    .topnav = &settings_topnav, .subnav = &settings_subnav, .back = Settings_Close };

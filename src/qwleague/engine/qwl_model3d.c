@@ -46,6 +46,7 @@ the framebuffer (gl_framebuffer.c/.h).
 #define QWLM_BONES      32     // a rig's bones at most (the shader's modelBones)
 #define QWLM_ATLAS_W    4096   // the offscreen atlas
 #define QWLM_ATLAS_H    2048
+#define QWLM_MAX_FLOATS (1 << 25)   // a model's block at most (128 MB): past it, it's no model of ours
 
 typedef struct {
 	int vert_base;             // its first vertex within the model's block
@@ -96,6 +97,7 @@ static SDL_mutex* qwlm_mx;
 static SDL_cond* qwlm_cv;
 static qwlm_model_t* qwlm_jobs[QWLM_MODELS];   // waiting for the worker
 static int qwlm_num_jobs;
+static qbool qwlm_started;     // QWL_Model3D_Start ran
 static qbool qwlm_worker;      // it started (else models are read on the main thread)
 // Model textures, shared (a helmet's maps are the character's part and its
 // own preview's): a loose .png is read off the main thread (qwl_picload.c),
@@ -128,12 +130,9 @@ typedef struct {
 } qwlm_pskin_t;
 static qwlm_pskin_t qwlm_pskins[QWLM_PLAYER_SKINS];
 
-// The .mdl format (modelgen.h): the header's ident and version, and the
-// vertex normals its vertices index (r_aliasmodel.c).
-#define QWLM_MDL_IDENT   (('O' << 24) + ('P' << 16) + ('D' << 8) + 'I')
-#define QWLM_MDL_VERSION 6
-#define QWLM_MDL_NORMALS 162
-extern float r_avertexnormals[QWLM_MDL_NORMALS][3];
+// The vertex normals an .mdl's vertices index (r_aliasmodel.c; no header
+// declares them).
+extern float r_avertexnormals[NUMVERTEXNORMALS][3];
 
 static double qwlm_frame = -1; // the atlas is refilled each frame: shelves packed from the bottom
 static int qwlm_shelf_x, qwlm_shelf_y, qwlm_shelf_h;
@@ -149,13 +148,25 @@ qbool GLM_CompileQWLModelProgram(void)
 	return R_ProgramReady(r_program_qwl_model);
 }
 
-static int QWLM_Int(const byte* p) { return LittleLong(*(const int*)p); }
-static float QWLM_Float(const byte* p) { return LittleFloat(*(const float*)p); }
-static short QWLM_Short(const byte* p) { return LittleShort(*(const short*)p); }
+// The file's numbers, little-endian at any offset (a file's offsets needn't be aligned).
+static int QWLM_Int(const byte* p) { int v; memcpy(&v, p, sizeof(v)); return LittleLong(v); }
+static float QWLM_Float(const byte* p) { float v; memcpy(&v, p, sizeof(v)); return LittleFloat(v); }
+static short QWLM_Short(const byte* p) { short v; memcpy(&v, p, sizeof(v)); return LittleShort(v); }
 
-static qbool QWLM_InFile(int len, int ofs, int size)
+// size bytes at ofs are inside the file (size worked out in 64 bits: a
+// crafted count can't wrap it).
+static qbool QWLM_InFile(int len, int ofs, long long size)
 {
 	return ofs >= 0 && size >= 0 && ofs <= len && size <= len - ofs;
+}
+
+// A fixed-width name field of the file (n bytes, NUL-padded, or not) into dst.
+static void QWLM_Name(char* dst, size_t dst_size, const byte* field, size_t n)
+{
+	size_t len = 0;
+	while (len < n && len + 1 < dst_size && field[len]) ++len;
+	memcpy(dst, field, len);
+	dst[len] = 0;
 }
 
 // <model>.rig, if there is one (tools/blender/qwl_md3.py writes it): the bones,
@@ -171,7 +182,7 @@ static void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 		return;
 	}
 	for (b = 0; b < nb; ++b, o += 48) {
-		strlcpy(m->bone_name[b], (const char*)data + o, min(sizeof(m->bone_name[b]), 32));
+		QWLM_Name(m->bone_name[b], sizeof(m->bone_name[b]), data + o, 32);
 		m->bone_parent[b] = bound(-1, QWLM_Int(data + o + 32), b - 1);   // parents come first
 		m->bone_head[b][0] = QWLM_Float(data + o + 36);
 		m->bone_head[b][1] = QWLM_Float(data + o + 40);
@@ -184,11 +195,16 @@ static void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 	o += 4;
 	for (s = 0; s < m->num_surfaces; ++s) {
 		const qwlm_surface_t* surf = &m->surfaces[s];
-		int nv = QWLM_Int(data + o), i, next = s + 1 < m->num_surfaces ? m->surfaces[s + 1].vert_base : m->num_verts;
+		int nv, i, next = s + 1 < m->num_surfaces ? m->surfaces[s + 1].vert_base : m->num_verts;
 		float* skin = m->verts + 2 * m->num_verts + 4 * surf->vert_base;
 
+		if (!QWLM_InFile(len, o, 4)) {
+			snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
+			return;
+		}
+		nv = QWLM_Int(data + o);
 		o += 4;
-		if (nv != next - surf->vert_base || !QWLM_InFile(len, o, 4 * nv)) {
+		if (nv != next - surf->vert_base || !QWLM_InFile(len, o, 4LL * nv)) {
 			snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
 			return;
 		}
@@ -213,7 +229,7 @@ static void QWLM_MDLFrame(qwlm_model_t* m, int f, int uv_floats, const byte* tv,
 {
 	int i, k, c;
 	for (i = 0; i < nv; ++i, tv += 4) {
-		const float* n = r_avertexnormals[min(tv[3], QWLM_MDL_NORMALS - 1)];
+		const float* n = r_avertexnormals[min(tv[3], NUMVERTEXNORMALS - 1)];
 		for (c = 0; c < 2; ++c) {
 			float* v = m->verts + uv_floats + (f * 2 * nv + c * nv + i) * QWLM_FRAME_FLOATS;
 			for (k = 0; k < 3; ++k) {
@@ -238,7 +254,7 @@ static qbool QWLM_ParseMDL(qwlm_model_t* m, const byte* data, int len)
 	float scale[3], origin[3];
 	qwlm_surface_t* surf;
 
-	if (len < 84 || QWLM_Int(data + 4) != QWLM_MDL_VERSION) goto bad;
+	if (len < 84 || QWLM_Int(data + 4) != ALIAS_VERSION) goto bad;
 	numskins = QWLM_Int(data + 48);
 	w = QWLM_Int(data + 52);
 	h = QWLM_Int(data + 56);
@@ -284,6 +300,10 @@ static qbool QWLM_ParseMDL(qwlm_model_t* m, const byte* data, int len)
 		frames += n;
 	}
 	if (o > len || frames > 1024) goto bad;
+	if ((2LL + 4 + (long long)frames * QWLM_FRAME_FLOATS) * 2 * nv > QWLM_MAX_FLOATS) {
+		snprintf(m->error, sizeof(m->error), "%s: too big a model (%d frames of %d vertices)", m->path, frames, nv);
+		return false;
+	}
 
 	m->num_verts = 2 * nv;
 	m->num_frames = frames;
@@ -350,7 +370,7 @@ static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 {
 	int s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
 
-	if (data && len >= 4 && QWLM_Int(data) == QWLM_MDL_IDENT) {
+	if (data && len >= 4 && QWLM_Int(data) == IDPOLYHEADER) {
 		return QWLM_ParseMDL(m, data, len);
 	}
 	if (!data || len < 108 || QWLM_Int(data) != MD3_IDENT) {
@@ -360,8 +380,10 @@ static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 	num_frames = QWLM_Int(data + 76);
 	num_surfaces = QWLM_Int(data + 84);
 	if (num_frames < 1 || num_frames > 256 || num_surfaces < 1) {
+		snprintf(m->error, sizeof(m->error), "%s: %d frames and %d surfaces isn't a model this reads", m->path, num_frames, num_surfaces);
 		return false;
 	}
+	if (num_surfaces > QWLM_SURFACES) QWL_TableFull("model surfaces (QWLM_SURFACES)", QWLM_SURFACES);   // the first ones drawn
 
 	// first the surfaces' sizes, to lay the block out
 	ofs_surf = QWLM_Int(data + 100);
@@ -371,6 +393,7 @@ static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 		qwlm_surface_t* out;
 
 		if (!QWLM_InFile(len, ofs_surf, 108)) {
+			snprintf(m->error, sizeof(m->error), "%s: surface %d is past its end", m->path, s);
 			return false;
 		}
 		nverts = QWLM_Int(surf + 80);
@@ -381,20 +404,25 @@ static qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
 		ofs_xyz = QWLM_Int(surf + 100);
 		ofs_end = QWLM_Int(surf + 104);
 		if (nverts <= 0 || ntris <= 0 || nverts > 1 << 20 || ntris > 1 << 20 || QWLM_Int(surf + 72) != num_frames ||
-			!QWLM_InFile(len - ofs_surf, ofs_tris, 12 * ntris) || !QWLM_InFile(len - ofs_surf, ofs_shaders, 68) ||
-			!QWLM_InFile(len - ofs_surf, ofs_st, 8 * nverts) || !QWLM_InFile(len - ofs_surf, ofs_xyz, 8 * nverts * num_frames) || ofs_end <= 0) {
+			!QWLM_InFile(len - ofs_surf, ofs_tris, 12LL * ntris) || !QWLM_InFile(len - ofs_surf, ofs_shaders, 68) ||
+			!QWLM_InFile(len - ofs_surf, ofs_st, 8LL * nverts) || !QWLM_InFile(len - ofs_surf, ofs_xyz, 8LL * nverts * num_frames) ||
+			ofs_end <= 0 || ofs_end > len - ofs_surf) {
 			snprintf(m->error, sizeof(m->error), "%s: surface %d is malformed", m->path, s);
 			return false;
 		}
 		out = &m->surfaces[m->num_surfaces++];
-		strlcpy(out->texture, (const char*)surf + ofs_shaders, min(sizeof(out->texture), 64));
-		strlcpy(out->name, (const char*)surf + 4, sizeof(out->name));
+		QWLM_Name(out->texture, sizeof(out->texture), surf + ofs_shaders, 64);
+		QWLM_Name(out->name, sizeof(out->name), surf + 4, 64);
 		COM_StripExtension(out->texture, out->texture, sizeof(out->texture));
 		out->vert_base = nv;
 		out->idx_count = 3 * ntris;
 		out->skin_tex = -1;
 		nv += nverts;
 		ofs_surf += ofs_end;
+	}
+	if ((2LL + 4 + (long long)num_frames * QWLM_FRAME_FLOATS) * nv > QWLM_MAX_FLOATS) {
+		snprintf(m->error, sizeof(m->error), "%s: too big a model (%d frames of %d vertices)", m->path, num_frames, nv);
+		return false;
 	}
 
 	m->num_verts = nv;
@@ -535,11 +563,14 @@ static int QWLM_Worker(void* unused)
 void QWL_Model3D_Start(void)
 {
 	SDL_Thread* t;
-	if (qwlm_mx) {
+	if (qwlm_started) {
 		return;
 	}
-	qwlm_mx = SDL_CreateMutex();
-	qwlm_cv = SDL_CreateCond();
+	qwlm_started = true;
+	if (!(qwlm_mx = SDL_CreateMutex()) || !(qwlm_cv = SDL_CreateCond())) {
+		Com_Printf("qwl models: no worker thread (%s)\n", SDL_GetError());   // read on the main thread then
+		return;
+	}
 	if ((t = SDL_CreateThread(QWLM_Worker, "QWLeague models", NULL)) != NULL) {
 		SDL_DetachThread(t);
 		qwlm_worker = true;
@@ -672,7 +703,6 @@ static byte QWLM_ColourShade(int c, int i)
 // model's skin size (a .pcx is 320 x 200, its top left the model's). Q_free it.
 static byte* QWLM_SkinPixels(const qwlm_surface_t* surf, const char* name, int top, int bottom, int* w, int* h)
 {
-	extern cvar_t gl_no24bit;
 	byte translate[256], *rgba, *pcx = NULL;
 	const byte* src;
 	int i, x, y, sw, sh;
@@ -845,7 +875,6 @@ static void QWLM_Join(qwlm_model_t* m)
 
 static qwlm_model_t* QWLM_Find(const char* path)
 {
-	extern int vid_restart_count;
 	qwlm_model_t* m;
 	int i;
 
@@ -870,7 +899,7 @@ static qwlm_model_t* QWLM_Find(const char* path)
 		if (!strcmp(qwlm_models[i].path, path)) {
 			m = &qwlm_models[i];
 			QWLM_Join(m);
-			return m->state == QWLM_FAILED ? NULL : m;
+			return QWLM_State(m) == QWLM_FAILED ? NULL : m;
 		}
 	}
 	if (qwlm_num_models >= QWLM_MODELS) {
@@ -883,7 +912,7 @@ static qwlm_model_t* QWLM_Find(const char* path)
 	m->state = QWLM_READING;
 	QWLM_StartReading(m);
 	QWLM_Join(m);
-	return m->state == QWLM_FAILED ? NULL : m;
+	return QWLM_State(m) == QWLM_FAILED ? NULL : m;
 }
 
 static qbool QWLM_Upload(void)

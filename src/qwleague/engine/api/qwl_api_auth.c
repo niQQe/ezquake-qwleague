@@ -10,18 +10,25 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api_internal.h"
 #include "qwl_pool.h"
 
+#include <SDL_atomic.h>
+
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include <fcntl.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #define QWL_OAUTH_WAIT 300.0   // seconds the browser gets
 
-static volatile int oauth_cancel;
+static SDL_atomic_t oauth_cancel;   // QWL_API_CancelOAuth's; cleared as a sign-in is asked for
 
 // A string of raw Quake charset bytes (ingame_nick: each a code point 0-255,
 // so UTF-8 on the wire) back to the bytes; anything past 255 dropped.
-static void QWLA_CopyBytes(json_t *root, const char *key, char *dst, size_t n)
+static void CopyBytes(json_t *root, const char *key, char *dst, size_t n)
 {
 	const unsigned char *s = (const unsigned char *)json_string_value(json_object_get(root, key));
 	size_t i = 0;
@@ -38,7 +45,7 @@ static void QWLA_CopyBytes(json_t *root, const char *key, char *dst, size_t n)
 }
 
 // ...and the bytes as that string, UTF-8, for json_string.
-static void QWLA_BytesUTF8(const char *bytes, char *dst, size_t n)
+static void BytesUTF8(const char *bytes, char *dst, size_t n)
 {
 	size_t i = 0;
 	for (; *bytes && i + 2 < n; bytes++) {
@@ -68,7 +75,7 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	QWLA_CopyStr(root, "cover_id", out->cover_id, sizeof(out->cover_id));
 	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
 	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
-	QWLA_CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
+	CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
 	out->elo = (int)json_integer_value(json_object_get(root, "elo"));
 	out->career_wins = (int)json_integer_value(json_object_get(root, "career_wins"));
 	out->is_admin = json_is_true(json_object_get(root, "is_admin"));
@@ -80,14 +87,17 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 // ---------------------------------------------------------------------------
 // the in-game name: set like the website's settings page does
 
-static qwl_nick_t nick_result;   // qwla_mutex
+static qwl_nick_t nick_result;   // qwla_mutex...
+static int        nick_sess;     // ...and the account it's for (qwla_session_gen)
+
+typedef struct { int sess; char nick[sizeof(((qwl_me_t *)0)->nick)]; } nick_args_t;
 
 static int SetNick_Job(void *p)
 {
 	static const char *const keep[] = { "country", "bio", "twitch", "qw_wiki" };   // the profile's other fields
-	static char buf[QWLA_RESP_MAX];   // one save at a time (QWL_NICK_BUSY)
-	char *nick = (char *)p, *text = NULL, err[160], utf[96];
-	qwla_buf_t got = { buf, 0, sizeof(buf) }, saved = { buf, 0, sizeof(buf) };
+	nick_args_t *a = (nick_args_t *)p;
+	char *buf = (char *)Q_malloc(QWLA_RESP_MAX), *text = NULL, err[160], utf[96];
+	qwla_buf_t got = { buf, 0, QWLA_RESP_MAX }, saved = { buf, 0, QWLA_RESP_MAX };
 	long status = QWLA_Request("GET", "/api/me", NULL, true, &got, NULL, err, sizeof(err));
 	json_t *me = status == 200 ? json_loads(buf, 0, NULL) : NULL, *body;
 	qwl_me_t parsed;
@@ -100,7 +110,7 @@ static int SetNick_Job(void *p)
 			json_t *v = json_object_get(me, keep[i]);
 			json_object_set_new(body, keep[i], v ? json_incref(v) : json_null());
 		}
-		QWLA_BytesUTF8(nick, utf, sizeof(utf));
+		BytesUTF8(a->nick, utf, sizeof(utf));
 		json_object_set_new(body, "ingame_nick", utf[0] ? json_string(utf) : json_null());
 		text = json_dumps(body, JSON_COMPACT);
 		json_decref(body);
@@ -111,38 +121,41 @@ static int SetNick_Job(void *p)
 		ok = status == 200 && QWLA_ParseMe(buf, &parsed);
 	}
 	SDL_LockMutex(qwla_mutex);
-	if (ok) {
-		nick_result.state = QWL_NICK_SAVED;
-		nick_result.error[0] = '\0';
-		strlcpy(qwla_me.nick, parsed.nick, sizeof(qwla_me.nick));   // the rest of what's held stands (the answer has less of it)
-	}
-	else {
-		nick_result.state = QWL_NICK_FAILED;
-		if (status > 0 && status != 200) QWLA_Error(status, buf, nick_result.error, sizeof(nick_result.error));
-		else strlcpy(nick_result.error, status > 0 ? "bad response from the server" : err, sizeof(nick_result.error));
+	if (a->sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
+		if (ok) {
+			nick_result.state = QWL_NICK_SAVED;
+			nick_result.error[0] = '\0';
+			strlcpy(qwla_me.nick, parsed.nick, sizeof(qwla_me.nick));   // the rest of what's held stands (the answer has less of it)
+		}
+		else {
+			nick_result.state = QWL_NICK_FAILED;
+			if (status > 0 && status != 200) QWLA_Error(status, buf, nick_result.error, sizeof(nick_result.error));
+			else strlcpy(nick_result.error, status > 0 ? "bad response from the server" : err, sizeof(nick_result.error));
+		}
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	free(text);
-	free(nick);
+	Q_free(buf);
+	free(a);
 	return 0;
 }
 
 void QWL_API_SetNick(const char *nick)
 {
-	size_t len = strlen(nick) + 1;
-	char *arg = malloc(len);
+	nick_args_t *a = (nick_args_t *)malloc(sizeof(*a));
 	SDL_LockMutex(qwla_mutex);
-	if (!arg || nick_result.state == QWL_NICK_BUSY) {
+	if (!a || (nick_result.state == QWL_NICK_BUSY && nick_sess == qwla_session_gen)) {   // (this account's save on its way)
 		SDL_UnlockMutex(qwla_mutex);
-		free(arg);
+		free(a);
 		return;
 	}
+	a->sess = nick_sess = qwla_session_gen;
 	nick_result.state = QWL_NICK_BUSY;
 	nick_result.error[0] = '\0';
 	SDL_UnlockMutex(qwla_mutex);
-	memcpy(arg, nick, len);
-	if (!QWLA_Submit(SetNick_Job, arg)) {
-		free(arg);
+	strlcpy(a->nick, nick, sizeof(a->nick));
+	if (!QWLA_Submit(SetNick_Job, a)) {
+		free(a);
 		SDL_LockMutex(qwla_mutex);
 		nick_result.state = QWL_NICK_FAILED;
 		strlcpy(nick_result.error, "Busy - try again.", sizeof(nick_result.error));
@@ -155,6 +168,7 @@ qwl_nick_t QWL_API_NickResult(void)
 	qwl_nick_t r;
 	SDL_LockMutex(qwla_mutex);
 	r = nick_result;
+	if (nick_sess != qwla_session_gen) memset(&r, 0, sizeof(r));   // the last account's: none
 	SDL_UnlockMutex(qwla_mutex);
 	return r;
 }
@@ -168,14 +182,10 @@ static void SetAuth(qwl_auth_state_t state, const char *provider, const char *er
 	SDL_UnlockMutex(qwla_mutex);
 }
 
-// Bumped whenever the session changes (a sign-in, a sign-out): an /api/me
-// answer for an earlier one is dropped, never laid over the new (qwla_mutex).
-static int session_gen;
-
 static void ClearSession(void)
 {
 	SDL_LockMutex(qwla_mutex);
-	session_gen++;
+	QWLA_SessionChanged();
 	qwla_session[0] = qwla_csrf[0] = '\0';
 	memset(&qwla_me, 0, sizeof(qwla_me));
 	SDL_UnlockMutex(qwla_mutex);
@@ -199,7 +209,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 		return false;
 	}
 	SDL_LockMutex(qwla_mutex);
-	session_gen++;
+	QWLA_SessionChanged();
 	strlcpy(qwla_session, set->session, sizeof(qwla_session));
 	strlcpy(qwla_csrf, set->csrf, sizeof(qwla_csrf));
 	qwla_me = parsed;
@@ -211,7 +221,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 
 static double me_at = -1000;   // /api/me last answered or failed (qwla_mutex)
 
-// args: the session_gen it was asked for under.
+// args: the qwla_session_gen it was asked for under.
 static int Me_Job(void *args)
 {
 	static char buf[QWLA_RESP_MAX]; // one fetch at a time (see fetching)
@@ -241,10 +251,13 @@ static int Me_Job(void *args)
 	SDL_LockMutex(qwla_mutex);
 	qwla_fetching = false;
 	me_at = Sys_DoubleTime();
-	stale = gen != session_gen;   // signed in or out meanwhile: this answer is the old session's
+	stale = gen != qwla_session_gen;   // signed in or out meanwhile: this answer is the old session's
 	if (!stale) {
 		qwla_me = result;
-		if (result.state == QWL_ME_NONE) qwla_session[0] = qwla_csrf[0] = '\0';
+		if (result.state == QWL_ME_NONE) {   // expired: no one's signed in now
+			qwla_session[0] = qwla_csrf[0] = '\0';
+			QWLA_SessionChanged();
+		}
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	if (!stale && result.state == QWL_ME_NONE) {
@@ -261,7 +274,7 @@ qwl_me_t QWL_API_Me(void)
 	qwl_me_t snap;
 	SDL_LockMutex(qwla_mutex);
 	if (qwla_me.state == QWL_ME_FAILED && qwla_me.retrying && qwla_session[0] && !qwla_fetching && QWLA_Due(me_at, false, 0)
-	    && QWLA_Submit(Me_Job, (void *)(intptr_t)session_gen))
+	    && QWLA_Submit(Me_Job, (void *)(intptr_t)qwla_session_gen))
 		qwla_fetching = true;
 	snap = qwla_me;
 	SDL_UnlockMutex(qwla_mutex);
@@ -275,7 +288,7 @@ void QWL_API_Refresh(void)
 	}
 	SDL_LockMutex(qwla_mutex);
 	if (!qwla_fetching) {
-		if (QWLA_Submit(Me_Job, (void *)(intptr_t)session_gen)) {
+		if (QWLA_Submit(Me_Job, (void *)(intptr_t)qwla_session_gen)) {
 			qwla_fetching = true;
 			qwla_me.state = QWL_ME_LOADING;
 		}
@@ -306,12 +319,21 @@ static int Login_Job(void *p)
 	long status;
 
 	o = json_pack("{ss ss}", "identifier", a->identifier, "password", a->password);
-	body = json_dumps(o, JSON_COMPACT);
-	json_decref(o);
+	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	if (o) {   // the password's copy in it wiped too (jansson's own buffer: it has no call for that)
+		json_t *pw = json_object_get(o, "password");
+		if (json_is_string(pw)) memset((char *)json_string_value(pw), 0, json_string_length(pw));
+		json_decref(o);
+	}
 	memset(a, 0, sizeof(*a));
 	free(a);
+	if (!body) {
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
+		return 0;
+	}
 
 	status = QWLA_Request("POST", "/api/login", body, false, &out, &set, err, sizeof(err));
+	memset(body, 0, strlen(body));   // never leave a password lying in freed memory
 	free(body);
 	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
 		SetAuth(QWL_AUTH_IDLE, NULL, err);
@@ -327,7 +349,10 @@ void QWL_API_Login(const char *identifier, const char *password)
 	if (QWL_API_Auth().state != QWL_AUTH_IDLE) {
 		return;
 	}
-	a = (login_args_t *)calloc(1, sizeof(*a));
+	if (!(a = (login_args_t *)calloc(1, sizeof(*a)))) {
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
+		return;
+	}
 	strlcpy(a->identifier, identifier, sizeof(a->identifier));
 	strlcpy(a->password, password, sizeof(a->password));
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
@@ -341,18 +366,34 @@ void QWL_API_Login(const char *identifier, const char *password)
 // ---------------------------------------------------------------------------
 // browser hand-off (Google / Discord)
 
-void QWLA_OpenURL(const char *url)
+// The URL comes from the server (a caster's channel...): it's handed over as
+// one argument, never through a shell that would read it as a command.
+static void OpenURL(const char *url)
 {
 #ifdef _WIN32
 	ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
 #else
-	char cmd[1024];
 #ifdef __APPLE__
-	snprintf(cmd, sizeof(cmd), "open '%s'", url);
+	const char *opener = "open";
 #else
-	snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", url);
+	const char *opener = "xdg-open";
 #endif
-	if (system(cmd)) { /* nothing to do; the UI shows the timeout */ }
+	// run by a grandchild: the child leaves at once and is reaped here, the
+	// opener is init's to reap (no zombie, no wait on the browser)
+	pid_t pid = fork();
+	if (pid == 0) {
+		if (fork() == 0) {
+			int fd = open("/dev/null", O_RDWR);
+			if (fd >= 0) {
+				dup2(fd, STDOUT_FILENO);
+				dup2(fd, STDERR_FILENO);
+			}
+			execlp(opener, opener, url, (char *)NULL);
+			_exit(127);
+		}
+		_exit(0);
+	}
+	if (pid > 0) waitpid(pid, NULL, 0);   // (it failing: nothing to do; the UI shows the timeout)
 #endif
 }
 
@@ -430,7 +471,7 @@ static void SendPage(socket_t c, const char *status, const char *title, const ch
 // Wait for a socket to become readable; false on timeout or cancel.
 static qbool WaitReadable(socket_t s, double deadline)
 {
-	while (Sys_DoubleTime() < deadline && !oauth_cancel) {
+	while (Sys_DoubleTime() < deadline && !SDL_AtomicGet(&oauth_cancel)) {
 		fd_set fds;
 		struct timeval tv = { 0, 250000 };
 		FD_ZERO(&fds);
@@ -458,7 +499,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, char *code, 
 		int n, total = 0;
 
 		if (!WaitReadable(listener, deadline)) {
-			if (!oauth_cancel) strlcpy(err, "sign-in timed out - please try again", en);
+			if (!SDL_AtomicGet(&oauth_cancel)) strlcpy(err, "sign-in timed out - please try again", en);
 			return false;
 		}
 		c = accept(listener, NULL, NULL);
@@ -514,7 +555,6 @@ static int OAuth_Job(void *p)
 
 	strlcpy(provider, (const char *)p, sizeof(provider));
 	free(p);
-	oauth_cancel = 0;
 
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	memset(&addr, 0, sizeof(addr));
@@ -532,7 +572,7 @@ static int OAuth_Job(void *p)
 
 	snprintf(url, sizeof(url), "%s/api/auth/%s/login?launcher=%d", qwla_base, provider, (int)ntohs(addr.sin_port));
 	SetAuth(QWL_AUTH_BROWSER, provider, NULL);
-	QWLA_OpenURL(url);
+	OpenURL(url);
 
 	if (!ServeCallback(listener, provider, code, sizeof(code), err, sizeof(err))) {
 		closesocket(listener);
@@ -565,8 +605,12 @@ void QWL_API_OAuth(const char *provider)
 	if (strcmp(provider, "google") && strcmp(provider, "discord")) {
 		return;
 	}
-	arg = strdup(provider);
+	if (!(arg = strdup(provider))) {
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
+		return;
+	}
 	SetAuth(QWL_AUTH_BUSY, provider, NULL);
+	SDL_AtomicSet(&oauth_cancel, 0);   // (a cancel from before this one isn't its)
 	if (!QWL_Jobs_Run(OAuth_Job, arg)) {
 		free(arg);
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is busy, try again");
@@ -575,17 +619,17 @@ void QWL_API_OAuth(const char *provider)
 
 void QWL_API_OpenSite(const char *path)
 {
-	QWLA_OpenURL(va("%s%s", qwla_base, path));
+	OpenURL(va("%s%s", qwla_base, path));
 }
 
 void QWL_API_OpenURL(const char *url)
 {
-	if (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)) QWLA_OpenURL(url);
+	if (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)) OpenURL(url);
 }
 
 void QWL_API_CancelOAuth(void)
 {
-	oauth_cancel = 1;
+	SDL_AtomicSet(&oauth_cancel, 1);
 }
 
 // ---------------------------------------------------------------------------

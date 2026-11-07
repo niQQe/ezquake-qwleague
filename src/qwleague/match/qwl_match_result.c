@@ -1,0 +1,200 @@
+/*
+QWLeague match — a map's result, as the match's state keeps it for the views
+after a map (qwl_match_after.c): from the game as the map ends (everyone on
+its server, their side and frags), the server's word on the series around it
+as it comes, or the mock's (qwl_mock score ...). Its siblings: the state
+(qwl_match_state.c) that asks for it, the mocks (qwl_match_mock.c).
+*/
+
+#include "qwl_match_internal.h"
+
+static qwl_result_t result;                 // the last map's result (after.c's views draw it)...
+static char         result_map[MAX_QPATH];  // ...the map it's for (once a map)
+
+int Result_Frags(const qwl_result_t *r, int team)
+{
+	int i, n = 0;
+	for (i = 0; i < r->n; i++) if (r->p[i].team == team) n += max(0, r->p[i].stat[RC_FRAGS]);
+	return n;
+}
+
+// The map's winner: the server's word where it has it (r->winner), else the frags.
+int Result_MapWinner(const qwl_result_t *r)
+{
+	int a = Result_Frags(r, 1), b = Result_Frags(r, 2);
+	return r->winner ? r->winner : a > b ? 1 : b > a ? 2 : 0;
+}
+
+qbool Result_SeriesOn(const qwl_result_t *r)
+{
+	int w = Result_MapWinner(r), clinch = r->maps / 2 + 1;
+	if (r->over) return false;
+	return !(r->map_no >= r->maps || r->won_us + (w == 1) >= clinch || r->won_them + (w == 2) >= clinch);
+}
+
+qbool Result_SeriesWon(const qwl_result_t *r)
+{
+	int w = Result_MapWinner(r);
+	return r->won_us + (w == 1) > r->won_them + (w == 2);
+}
+
+const qwl_result_t *Result_Last(void)
+{
+	return &result;
+}
+
+static int Result_ByFrags(const void *a, const void *b)
+{
+	return ((const qwl_result_player_t *)b)->stat[RC_FRAGS] - ((const qwl_result_player_t *)a)->stat[RC_FRAGS];
+}
+
+// Each side's players by frags (yours first, then theirs, as they stand).
+static void Result_Sort(qwl_result_t *r)
+{
+	qsort(r->p, r->n_us, sizeof(r->p[0]), Result_ByFrags);
+	qsort(r->p + r->n_us, r->n - r->n_us, sizeof(r->p[0]), Result_ByFrags);
+}
+
+// The series as the server has it around this map: where it is in it, the
+// maps each side had won before it (the series' maps played before it), and
+// this one's winner once the server has it. Our side is the session's my_team.
+static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
+{
+	int i, at = -1;
+	r->maps = max(1, mt->n_series);
+	for (i = 0; i < mt->n_series; i++) if (!strcmp(mt->series[i].map, r->map)) at = i;
+	r->map_no = at >= 0 ? at + 1 : 1;
+	r->won_us = r->won_them = r->winner = 0;
+	for (i = 0; i < mt->n_series; i++) {
+		int w = mt->series[i].winner;
+		if (!w) continue;
+		w = w == mt->my_team ? 1 : 2;
+		if (i == at) r->winner = w;
+		else if (at < 0 || i < at) { if (w == 1) r->won_us++; else r->won_them++; }
+	}
+}
+
+// A map of your match just ended (its server's intermission): its result
+// from the game — everyone on the server (bots too) with their side and
+// frags, the roster's portraits for those it has; the stats the client isn't
+// sent (KTX posts them to the brain) left out for now — and where the series
+// stands, the server's (Result_Series). Once a map: false when it's had its
+// result already.
+qbool Result_FromGame(const qwl_mm_t *mt)
+{
+	qwl_result_t *r = &result;
+	char my_team[MAX_INFO_KEY];
+	int i, k, c;
+	if (!strcmp(result_map, host_mapname.string) && r->session == mt->session_id) return false;
+	strlcpy(result_map, host_mapname.string, sizeof(result_map));
+	memset(r, 0, sizeof(*r));
+	Match_KtxTeam(my_team, sizeof(my_team));
+	for (k = 0; k < 2; k++) {   // yours, then theirs
+		for (i = 0; i < MAX_CLIENTS && r->n < QWL_MM_PLAYERS; i++) {
+			player_info_t *pi = &cl.players[i];
+			qbool ours = Match_SideOurs(mt, i, my_team);
+			const qwl_mm_player_t *sp;
+			qwl_result_player_t *p;
+			if (!pi->name[0] || pi->spectator || ours != (k == 0)) continue;
+			p = &r->p[r->n++];
+			p->team = ours ? 1 : 2;
+			p->me = i == cl.playernum;
+			strlcpy(p->name, pi->name, sizeof(p->name));
+			if ((sp = Match_SessionPlayer(mt, pi->name))) strlcpy(p->avatar, sp->avatar, sizeof(p->avatar));
+			for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;   // not sent to the client
+			p->stat[RC_FRAGS] = pi->frags;
+		}
+		if (k == 0) r->n_us = r->n;
+	}
+	Result_Sort(r);
+	for (k = 0; k < 2; k++) {   // each side's name: a team's (its players' team), a player's own (1on1)
+		const qwl_result_player_t *p = k == 0 ? &r->p[0] : &r->p[r->n_us];
+		if (k == 0 ? !r->n_us : r->n == r->n_us) continue;
+		if (max(r->n_us, r->n - r->n_us) > 1) {
+			for (i = 0; i < MAX_CLIENTS; i++) if (!strcmp(cl.players[i].name, p->name)) strlcpy(r->side[k], Info_ValueForKey(cl.players[i].userinfo, "team"), sizeof(r->side[k]));
+		}
+		if (!r->side[k][0]) strlcpy(r->side[k], p->name, sizeof(r->side[k]));
+	}
+	strlcpy(r->map, host_mapname.string, sizeof(r->map));
+	strlcpy(r->mode, Match_ModeName(Match_ModeIndex(mt->mode)), sizeof(r->mode));   // (the session's: the queue's gone by the last map)
+	Result_Series(r, mt);
+	r->session = mt->session_id;
+	r->real = true;
+	r->over = mt->status >= QWL_SS_FINISHED;
+	return true;
+}
+
+// The session moved on (a later fetch: the server's word on this map's
+// winner, or the series over — KTX reports it as the last map ends): the
+// result as it now stands, the views told. Called off with no result: gone.
+void Result_Refresh(const qwl_mm_t *mt)
+{
+	qbool over;
+	int winner, won_us, won_them;
+	if (!After_Up() || !result.real || result.session != mt->session_id) return;
+	if (mt->status == QWL_SS_ABORTED) { After_Close(); return; }
+	over = result.over;
+	winner = result.winner;
+	won_us = result.won_us;
+	won_them = result.won_them;
+	Result_Series(&result, mt);
+	result.over = result.over || mt->status >= QWL_SS_FINISHED;
+	if (result.over != over || result.winner != winner || result.won_us != won_us || result.won_them != won_them)
+		After_Update(&result);
+}
+
+// The mock's map: the mode's sides — the lobby's faces (Match_RosterMock),
+// you among yours — made-up stats a player of that kind could have, a map of
+// the mode's pool; each side by frags. A map mid-series (1 or 2 of 3: on 2,
+// the one before won by this one's loser), or the last (3 of 3, 1-1 before
+// it: yours taking it, or for a defeat theirs).
+void Result_Mock(int mode, qwl_after_mock_t kind)
+{
+	static const char *const maps[] = { "dm2", "dm3", "e1m2", "aerowalk", "ztndm3", "schloss" };
+	qwl_result_t *r = &result;
+	int side = max(1, qwl_modes[mode].team_size), i, k;
+	const qwl_roster_t *ro = Match_RosterMock(2 * side);
+	unsigned seed = (unsigned)(curtime * 1000);
+	memset(r, 0, sizeof(*r));
+	r->n = ro->n;
+	r->n_us = ro->n_us;
+	for (i = 0; i < r->n; i++) {
+		qwl_result_player_t *p = &r->p[i];
+		qbool beaten = kind == AFTER_DEFEAT ? i < r->n_us : kind != AFTER_MAP && i >= r->n_us;   // (the last: the side that loses it a little weaker)
+		float skill = 0.5f + Hash01((int)seed + i * 7) * (beaten ? 0.6f : 1.0f);
+		p->team = i < r->n_us ? 1 : 2;
+		p->me = ro->p[i].me;
+		strlcpy(p->name, ro->p[i].name, sizeof(p->name));
+		strlcpy(p->avatar, ro->p[i].avatar, sizeof(p->avatar));
+		p->stat[RC_FRAGS] = (int)(skill * (side == 1 ? 30 : 22));
+		p->stat[RC_DEATHS] = (int)((1.6f - min(skill, 1.5f)) * (side == 1 ? 24 : 18));
+		p->stat[RC_DMG] = p->stat[RC_FRAGS] * 120 + (int)(1500 * Hash01((int)seed + i * 13));
+		p->stat[RC_EWEP] = (int)(p->stat[RC_DMG] * (0.1f + 0.25f * Hash01((int)seed + i * 17)));
+		for (k = RC_RA; k <= RC_MH; k++) p->stat[k] = (int)(skill * 6 * Hash01((int)seed + i * 19 + k));
+		for (k = RC_QUAD; k <= RC_RING; k++) p->stat[k] = (int)(skill * 2.4f * Hash01((int)seed + i * 23 + k));
+	}
+	if (kind == AFTER_DEFEAT && r->n > r->n_us && Result_Frags(r, 2) <= Result_Frags(r, 1)) r->p[r->n_us].stat[RC_FRAGS] += Result_Frags(r, 1) - Result_Frags(r, 2) + 1;   // (theirs sure to take it)
+	else if (kind != AFTER_MAP && kind != AFTER_DEFEAT && r->n_us && Result_Frags(r, 1) <= Result_Frags(r, 2)) r->p[0].stat[RC_FRAGS] += Result_Frags(r, 2) - Result_Frags(r, 1) + 1;   // (yours sure to take it)
+	Result_Sort(r);
+	strlcpy(r->map, maps[seed % (sizeof(maps) / sizeof(maps[0]))], sizeof(r->map));
+	strlcpy(r->side[0], side == 1 && r->n_us ? r->p[0].name : "Clan 1", sizeof(r->side[0]));
+	strlcpy(r->side[1], side == 1 && r->n > r->n_us ? r->p[r->n_us].name : "Clan 2", sizeof(r->side[1]));
+	strlcpy(r->mode, Match_ModeName(mode), sizeof(r->mode));
+	r->maps = MATCH_BEST_OF;
+	if (kind == AFTER_MAP) {
+		r->map_no = 1 + (int)(seed % 2);
+		r->won_us = r->map_no == 2 && Result_Frags(r, 1) <= Result_Frags(r, 2);
+	}
+	else {
+		r->map_no = MATCH_BEST_OF;
+		r->won_us = 1;
+	}
+	r->won_them = r->map_no - 1 - r->won_us;
+	result_map[0] = '\0';
+}
+
+void Result_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, result);
+	PERSIST(p, result_map);
+}

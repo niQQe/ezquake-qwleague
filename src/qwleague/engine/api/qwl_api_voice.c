@@ -9,7 +9,8 @@ qwl_api_internal.h; voice itself: qwl_voice.c.
 #include "qwl_api_internal.h"
 
 static qwl_voice_ticket_t vticket;   // qwla_mutex...
-static int vticket_seq;              // ...and the latest request's number: only its answer lands
+static int vticket_seq;              // ...the latest request's number: only its answer lands...
+static int vticket_sess;             // ...and the account it's for (qwla_session_gen)
 
 static int B64Decode(const char *s, unsigned char *out, int cap)
 {
@@ -68,6 +69,12 @@ static int VoiceTicket_Job(void *p)
 	}
 	SDL_LockMutex(qwla_mutex);
 	if (req->seq == vticket_seq) {   // not overtaken by a later request (the API's workers finish in any order)
+		if (vticket_sess != qwla_session_gen) {   // asked for by an account since gone: not this one's to join with
+			memset(&t, 0, sizeof(t));
+			t.session_id = req->session_id;
+			t.state = QWL_VTICKET_FAILED;
+			strlcpy(t.error, "You signed out.", sizeof(t.error));
+		}
 		t.gen = vticket.gen + 1;
 		vticket = t;
 	}
@@ -84,6 +91,7 @@ void QWL_API_VoiceTicket(int session_id)
 	else strlcpy(req->body, "{\"room\":\"lab\"}", sizeof(req->body));
 	SDL_LockMutex(qwla_mutex);
 	req->seq = ++vticket_seq;
+	vticket_sess = qwla_session_gen;
 	vticket.state = QWL_VTICKET_BUSY;
 	vticket.session_id = session_id;
 	vticket.gen++;

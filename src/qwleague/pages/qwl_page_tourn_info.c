@@ -133,7 +133,7 @@ float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_t
 				qwl_text_t t = TLabel(WP(8), COL_FG_DIM);
 				t.track = 0.3f;
 				UI_TextBox(Rect(r.x, r.y + WP(76), r.w, 0), t, HA_CENTER, VA_TOP, pass ? "NO RESULTS YET" : "NOTHING SCHEDULED");
-				UI_TextBox(Rect(r.x, r.y + WP(96), r.w, 0), TBody(WP(10.5f), COL_FG_FAINT), HA_CENTER, VA_TOP, pass ? "Finished matches land here." : "Kickoffs appear once two clans agree one.");
+				UI_TextBox(Rect(r.x, r.y + WP(96), r.w, 0), TBody(WP(10.5f), COL_FG_FAINT), HA_CENTER, VA_TOP, pass ? "Finished matches land here." : "Kickoffs appear once two clans agree on one.");
 			}
 			for (k = 0; k < n; k++) {
 				const qwl_tfix_t *f = pick[k];

@@ -88,7 +88,6 @@ static void MM_ParseSession(json_t *r, double got)
 	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
 	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
 	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
-	mm.connect_deadline = MM_Local(r, "connect_deadline", got);
 	{   // the windows those close: the ready check's from the match's making, the vote's from its round's start (else the making)
 		double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at");
 		if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
@@ -146,8 +145,6 @@ static void MM_ParseSession(json_t *r, double got)
 	}
 	mm.picks_per_player = QWLA_JInt(r, "picks_per_player");
 	mm.bans_per_player = QWLA_JInt(r, "bans_per_player");
-	mm.votes_cast = QWLA_JInt(r, "votes_cast");
-	mm.votes_expected = QWLA_JInt(r, "votes_expected");
 	mm.n_series = 0;
 	memset(mm.series, 0, sizeof(mm.series));   // (filled by index: a gap mustn't keep the last answer's)
 	json_array_foreach(json_object_get(r, "series_maps"), i, e) {
@@ -183,7 +180,6 @@ static int MM_Beat_Job(void *p)
 		int sid = QWLA_JInt(root, "session_id");
 		qbool over = sid == mm_declined || (sid == mm.session_id && (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED));   // that one's done (the heartbeat may lag)
 		QWLA_CopyStr(root, "status", st, sizeof(st));
-		mm.queue_size = QWLA_JInt(root, "queue_size");
 		mm.n_modes = 0;
 		json_array_foreach(json_object_get(root, "modes"), i, v) {
 			if (!json_is_string(v)) continue;

@@ -28,6 +28,7 @@ enum {
 	HIT_VL_BACK0, HIT_VL_BACK_LAST = HIT_VL_BACK0 + VL_BACKS - 1,
 	HIT_VL_PLAY, HIT_VL_LOOP, HIT_VL_PAUSE, HIT_VL_STAGE
 };
+typedef char vl_hits_fit[(int)HIT_VL_STAGE < (int)QWL_HITS_FRIENDS ? 1 : -1];   // its ids stay under the next range's
 
 static int   vl_sel = 0;
 static int   vl_speed = 0;
@@ -43,8 +44,13 @@ static int VfxLab_List(const qwl_anim_def_t **out)
 {
 	const qwl_anim_def_t *d;
 	int n = 0;
-	for (d = qwl_anim_defs; d->name && n < VL_MAX; d++) {
-		if (!strncmp(d->name, "vfx-", 4)) out[n++] = d;
+	for (d = qwl_anim_defs; d->name; d++) {
+		if (strncmp(d->name, "vfx-", 4)) continue;
+		if (n == VL_MAX) {   // more than the lab lists
+			QWL_TableFull("VFX Lab effects (VL_MAX)", VL_MAX);
+			break;
+		}
+		out[n++] = d;
 	}
 	return n;
 }

@@ -32,8 +32,14 @@ qbool QWL_Pool_Start(qwl_pool_t *pool, const char *name, int threads)
 {
 	int i;
 	if (pool->lock) return pool->threads > 0;
-	pool->lock = SDL_CreateMutex();
-	pool->wake = SDL_CreateCond();
+	// no lock or no wake-up: no threads (a worker waiting on no condition would
+	// spin), so every submit is refused and its caller says it's busy
+	if (!(pool->wake = SDL_CreateCond()) || !(pool->lock = SDL_CreateMutex())) {
+		Com_Printf("%s: no workers (%s)\n", name, SDL_GetError());
+		if (pool->wake) SDL_DestroyCond(pool->wake);
+		pool->wake = NULL;
+		return false;
+	}
 	for (i = 0; i < threads; i++) {
 		SDL_Thread *t = SDL_CreateThread(Pool_Worker, name, pool);
 		if (!t) {

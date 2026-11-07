@@ -20,7 +20,7 @@ score (qwl_page_match.h).
 static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
 {
 	qbool lost = M->winner_team == 3 - t;
-	if (MrKit(M, t) < 0) return t == 1 ? (lost ? COL_TEAM1_DIM : COL_TEAM1) : (lost ? COL_TEAM2_DIM : COL_TEAM2);
+	if (SideKitOf(M->clans, M->clan[0].topcolor, M->clan[1].topcolor, t) < 0) return t == 1 ? (lost ? COL_TEAM1_DIM : COL_TEAM1) : (lost ? COL_TEAM2_DIM : COL_TEAM2);
 	return lost ? ColorMix(MrLight(M, t, 255), COL_BG, 0.45f) : MrLight(M, t, 255);
 }
 
@@ -36,13 +36,13 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	float e = HeaderIn(0, 0, 0.8f), old = PushAlpha(e), mid = y + MR_HERO_H / 2;
 	qwl_rect_t band = Rect(-qwl_ui.ox, y, CW, MR_HERO_H);
 	qwl_text_t vt = TS(F_DISPLAY, WP(60), 0.02f, COL_WHITE), mt = TLabel(WP(10), COL_FG_2);
-	const char *v, *what;
+	const char *v, *what, *len = FmtSeriesLen(M->bestof, M->fixed);
 	for (i = 0; i < M->player_count; i++) if (MrIsMe(&M->players[i])) my_team = M->players[i].team;
 	for (i = 0; i < M->map_count; i++) tot += M->maps[i].duration;
 	if (!M->winner_team) { v = "DRAW"; vt.color = COL_FG_2; }
 	else if (my_team) { v = M->winner_team == my_team ? "VICTORY" : "DEFEAT"; vt.color = M->winner_team == my_team ? COL_WIN : COL_LOSS; }
 	else { v = va("%s WINS", MrSideLabel(M, M->winner_team)); vt.color = MrLight(M, M->winner_team, 255); vt.px = WP(46); }
-	what = va("%s%s   -   %s   -   %s%s", UI_Upper(M->mode), M->bestof > 1 ? va("   -   BEST OF %d", M->bestof) : "",
+	what = va("%s%s%s   -   %s   -   %s%s", UI_Upper(M->mode), len[0] ? "   -   " : "", len,
 	          FmtClock(tot), FmtDate(M->received_at, "%b %d  %H:%M"), M->test_match ? "   -   TEST MATCH" : M->forfeit ? "   -   FORFEIT" : "");
 	mt.track = 0.25f;
 
@@ -64,16 +64,21 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 
 	// the sides and the series score in the middle (measured first: the verdict stops short of it)
 	{
-		qwl_text_t st = TS(F_DISPLAY, WP(54), 0, COL_WHITE), tn = THead(WP(18), COL_WHITE), dash = THead(WP(26), COL_FG_DIM);
-		char a[12], b[12];
-		float gap = WP(20), cap = UI_CapHeight(st), wa, wb, w1, w2, tw, x, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o;
-		snprintf(a, sizeof(a), "%d", M->score[0]);
-		snprintf(b, sizeof(b), "%d", M->score[1]);
-		wa = UI_TextWidth(st, a); wb = UI_TextWidth(st, b);
+		qwl_score_look_t sl = { TS(F_DISPLAY, WP(54), 0, COL_WHITE), THead(WP(26), COL_FG_DIM), ":", 0, 0 };
+		qwl_text_t tn = THead(WP(18), COL_WHITE);
+		const char *n1, *n2;   // (MrSideLabel's buffers rotate: each side's taken once)
+		float gap = WP(20), cap = UI_CapHeight(sl.fig), wa, wb, wc, w1, w2, tw, x, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o;
+		wa = UI_TextWidth(sl.fig, va("%d", M->score[0]));
+		wb = UI_TextWidth(sl.fig, va("%d", M->score[1]));
+		wc = UI_TextWidth(sl.sep, sl.mark);
 		tn.track = 0.15f;
-		w1 = min(UI_TextWidth(tn, MrSideLabel(M, 1)), MR_SIDE_W);
-		w2 = min(UI_TextWidth(tn, MrSideLabel(M, 2)), MR_SIDE_W);
-		tw = w1 + WP(22) + wa + gap + UI_TextWidth(dash, ":") + gap + wb + WP(22) + w2;
+		n1 = MrSideLabel(M, 1);
+		w1 = UI_TextWidth(tn, n1);
+		w1 = min(w1, MR_SIDE_W);
+		n2 = MrSideLabel(M, 2);
+		w2 = UI_TextWidth(tn, n2);
+		w2 = min(w2, MR_SIDE_W);
+		tw = w1 + WP(22) + wa + gap + wc + gap + wb + WP(22) + w2;
 		x = x0 + w / 2 - tw / 2;
 
 		{   // the verdict on the left up to the score; what it was under it, on under the score (clear of its foot)
@@ -88,18 +93,13 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 
 		o = PushAlpha(se);
 		tn.color = MrLight(M, 1, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 1));
+		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n1);
 		x += w1 + WP(22);
-		st.color = Mr_ScoreColor(M, 1);
-		UI_TextAt(x, mid - cap / 2, st, a);
-		x += wa + gap;
-		UI_TextAt(x, mid - UI_CapHeight(dash) / 2, dash, ":");
-		x += UI_TextWidth(dash, ":") + gap;
-		st.color = Mr_ScoreColor(M, 2);
-		UI_TextAt(x, mid - cap / 2, st, b);
-		x += wb + WP(22);
+		sl.gap = gap + wc / 2;   // the score about the colon's middle, each figure gap clear of it
+		Draw_SeriesScore(Rect(x + wa + gap + wc / 2, mid, 0, 0), M->score[0], M->score[1], Mr_ScoreColor(M, 1), Mr_ScoreColor(M, 2), &sl);
+		x += wa + gap + wc + gap + wb + WP(22);
 		tn.color = MrLight(M, 2, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 2));
+		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
 		PopAlpha(o);
 	}
 	PopAlpha(old);

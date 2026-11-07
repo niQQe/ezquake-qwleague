@@ -94,7 +94,7 @@ static fx_emitter_t *EmitterFor(int id, int *slot)
 static void BirthPlace(const qwl_fx_t *fx, float *x, float *y)
 {
 	switch (fx->shape) {
-	case FX_HEX: {
+	case UI_FX_HEX: {
 		// a point on one of six edges of a pointy-top hexagon of radius r0,
 		// pushed out by up to r1 - r0
 		int e = (int)(Rand01() * 6) % 6;
@@ -104,7 +104,7 @@ static void BirthPlace(const qwl_fx_t *fx, float *x, float *y)
 		*y = (sinf(a0) + (sinf(a1) - sinf(a0)) * u) * fx->r0 * out;
 		return;
 	}
-	case FX_LINE:
+	case UI_FX_LINE:
 		*x = RandPM() * fx->r1; *y = 0;
 		return;
 	default:
@@ -127,10 +127,13 @@ static void Birth(const qwl_fx_t *fx, int slot, short gen)
 			break;
 		}
 	}
-	if (!p) return;   // the pool is full: the effect thins rather than stalls
+	if (!p) {   // the pool is full: the effect thins rather than stalls, and says so once
+		QWL_TableFull("effect particles (FX_MAX)", FX_MAX);
+		return;
+	}
 
 	BirthPlace(fx, &p->x, &p->y);
-	dir = fx->dir == FX_OUTWARD ? atan2f(p->y, p->x) : fx->dir * DEG;
+	dir = fx->dir == UI_FX_OUTWARD ? atan2f(p->y, p->x) : fx->dir * DEG;
 	dir += RandPM() * fx->spread * DEG;
 	speed = fx->speed + RandPM() * fx->speed_var;
 	p->vx = cosf(dir) * speed;
@@ -143,7 +146,7 @@ static void Birth(const qwl_fx_t *fx, int slot, short gen)
 	p->gen = gen;
 }
 
-void FX_Emit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float alpha)
+void UI_FxEmit(int id, const qwl_fx_t *fx, float cx, float cy, float size, float alpha)
 {
 	int slot, i, n;
 	fx_emitter_t *e = EmitterFor(id, &slot);

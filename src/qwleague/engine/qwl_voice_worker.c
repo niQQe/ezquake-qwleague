@@ -32,6 +32,7 @@ is handed over) once a turn, under qwlv_lock.
 #define HELLO_EVERY   1.0                // seconds between HELLOs while not in
 #define STATE_EVERY   0.5                // seconds between STATEs while the relay's flags disagree with ours
 #define HELLO_TRIES   8                  // ...before a first join gives up
+#define REFUSALS      3                  // the relay's refusals in a row (one a HELLO) before one is believed
 #define QUIET_LOST    4.0                // seconds of nothing from the relay before asking again
 #define PING_EVERY    1.0
 #define DEVICE_RETRY  2.0                // seconds before a device that wouldn't open is tried again
@@ -54,6 +55,7 @@ typedef struct {
 	int sid;
 	double hello_at, rx_at, ping_at, state_at;
 	int hellos;
+	int refusals, refused_hello;     // refusals in a row, and the HELLO the last answered
 	int channel_gen, admin_gen;
 	int relay_flags;                 // ours as the relay last told us (our roster entry): self mute / deafen, server mute
 	char channel[16];
@@ -338,6 +340,8 @@ static void Ask_Again(vwork_t *w, qwl_voice_state_t state)
 	w->state = state;
 	w->hello_at = 0;
 	w->hellos = 0;
+	w->refusals = 0;
+	w->refused_hello = -1;
 }
 
 static void Roster(vwork_t *w, qwlv_r_t *r)
@@ -477,8 +481,13 @@ static void Net(vwork_t *w, const qwlv_join_t *j, const qwlv_want_t *c, double n
 	if (!w->net) return;
 
 	while ((type = QWLV_Recv(w->net, body, &len)) != 0) {
-		if (type < 0) {   // refused, in the clear: only heard while asking (once in, anyone could forge one)
+		if (type < 0) {   // refused, in the clear: only heard while asking (once in, anyone could forge one)...
 			if (w->state == QWL_VOICE_ON) continue;
+			// ...and as anyone could forge one in the way of a join, believed once
+			// it's said again: counted once a HELLO, asked again till then
+			if (w->refused_hello == w->hellos) continue;
+			w->refused_hello = w->hellos;
+			if (++w->refusals < REFUSALS) continue;
 			// keyed off the relay's own words (backend/voice-go ticket.go: "ticket
 			// expired"): its refusal carries no code, so that text is the protocol
 			if (strstr((char *)body, "expired")) {
@@ -490,6 +499,7 @@ static void Net(vwork_t *w, const qwlv_join_t *j, const qwlv_want_t *c, double n
 			return;
 		}
 		w->rx_at = now;
+		w->refusals = 0;   // a sealed answer: a refusal before it wasn't the relay's
 		w->bytes_down += len + QWLV_HDR + QWLV_TAG + QWLV_IPUDP;
 		Packet(w, c, type, body, len, now);
 		if (!w->net) return;

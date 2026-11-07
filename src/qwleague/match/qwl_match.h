@@ -4,6 +4,8 @@ a match found to the series over, while they play. One file a view, in the
 order they come:
 
 	0. qwl_match_state.c       where you stand: the queue, the match, its game (draws nothing)
+	   qwl_match_result.c        a map's result, as the state keeps it
+	   qwl_match_mock.c          the mocks and the console's commands
 	1. qwl_match_ready.c       the ready check (the match found, on any page)
 	2. qwl_match_lobby.c       the map vote, then the draw
 	3. qwl_match_join.c        ENTERING GAME (and, between maps, SWITCHING MAP)
@@ -20,11 +22,12 @@ The match's state (0) is what the views draw: fed by the
 API's matchmaking (engine/api/qwl_api_matchmaking.c), it decides where you
 stand and asks the screen to come up or go. The data goes one way: the API
 fetches, the state decides, the views and PLAY draw it. Shared by the views:
-who's in the match (qwl_match_roster.c), the modes' colours and art
-(qwl_match_modes.c), the light they're lit with (qwl_match_fx.c) — declared
-in qwl_match_internal.h; this header is what the rest of the client calls.
-Each view has a mock (qwl_mock ..., qwl_intro) so it can be seen without a
-match.
+who's in the match and its sides (qwl_match_roster.c), the modes' names,
+colours and art (qwl_match_modes.c), the light they're lit with
+(qwl_match_fx.c), the room the lobby and the game on stand in
+(qwl_match_room.c) — declared in qwl_match_internal.h; this header is what
+the rest of the client calls. Each view has a mock (qwl_mock ..., qwl_intro:
+qwl_match_mock.c) so it can be seen without a match.
 */
 
 #ifndef QWL_MATCH_H
@@ -41,13 +44,12 @@ typedef enum { KTX_NONE, KTX_WARMUP, KTX_COUNTDOWN, KTX_LIVE } qwl_ktx_t;       
 #define MATCH_MODE_AIM 1       // (qwl_modes: AIM, its glyph its name)
 typedef enum { MATCH_WANT_NONE, MATCH_WANT_GAME, MATCH_WANT_SCREEN, MATCH_WANT_FOUND } qwl_match_want_t;   // what the screen's asked to do: go (to the game), come up, come up over everything (a match found)
 qwl_match_want_t Match_Think(void);              // every frame: what the screen should do
-qbool        Match_Command(const char *name);    // qwl_mock, qwl_intro, qwl_abort
+qbool        Match_Command(const char *name);    // qwl_mock, qwl_intro, qwl_abort (qwl_match_mock.c)
 void         Match_Persist(qwl_persist_t *p);
 // the queue: where it stands, the time to show (waited; a match found: left
 // to ready up), the queues you're in, why the server said no
 qwl_qstate_t Match_QueueState(void);
 double       Match_QueueClock(void);
-#define MATCH_FOUND_HOLD 0.7f   // a match found: PLAY lit green this long before the ready modal comes up
 float        Match_FoundAge(void);             // seconds since a match was found, while it waits on your ready (-1: none)
 int          Match_QueueCount(void);             // (0 idle)
 const char  *Match_QueueName(int i);             // ...its name ("RANKED 1ON1")
@@ -71,8 +73,8 @@ int          Match_Waiting(int code);            // ...for a queue (the server's
 int          Match_ModeWaiting(int base);        // ...a mode across the top all told...
 qbool        Match_WaitingKnown(void);           // ...whether there's a count to show
 // the servers you queue on (qwl_match_servers.c): one continent, any of its servers
-typedef struct { char id[16]; const char *city, *flag; qbool on, available, offline; int waiting; } match_server_t;   // waiting: the picked mode's, on it
-typedef struct { char id[8]; const char *name; qbool available, offline; int waiting; } match_continent_t;
+typedef struct { char id[16], city[40]; const char *flag; qbool on, available, offline; int waiting; } match_server_t;   // waiting: the picked mode's, on it
+typedef struct { char id[8], name[24]; qbool available, offline; int waiting; } match_continent_t;
 qbool        Match_ServersKnown(void);
 qbool        Match_ServersFailed(void);   // ...the list couldn't be fetched (it's asked again at the retry pace)
 const char  *Match_ServerContinent(void);        // the continent in use ("eu")...
@@ -98,7 +100,6 @@ void         Match_PrefetchModeArt(void);
 // in the game
 qbool        Match_OnServer(void);               // in the match and on its server now...
 float        Match_RejoinLeft(void);             // ...off it: seconds left before KTX calls it (-1: on it)...
-const char  *Match_RejoinSay(float left);        // ...what's at stake, `left` seconds to get back
 qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game (live: minutes left), the frags
 const qwl_live_t *Match_Series(int *mine);       // ...the match as a series being played (ACTIVE GAMES'), *mine your side's team (NULL: not in one)
 qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)
@@ -107,7 +108,6 @@ qbool        Match_IntroKey(int key);            // ...a key while it runs (skip
 // 1. The ready check: a match found, the modal over any page.
 void  Ready_Draw(void);
 qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
-
 
 // 2. The lobby's map vote: a click on it (the screen routes it).
 qbool Lobby_Click(int id);

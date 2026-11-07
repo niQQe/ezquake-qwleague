@@ -22,10 +22,13 @@ enum {
 	HIT_RLSIDE0 = QWL_HITS_RELICS, HIT_RLSIDE3 = HIT_RLSIDE0 + 3,   // the side plinths, left to right
 	HIT_RLPREV, HIT_RLNEXT
 };
+typedef char rl_hits_fit[(int)HIT_RLNEXT < (int)QWL_HITS_VFXLAB ? 1 : -1];   // its ids stay under the next range's
 
 #define TR_SIDES   4       // side columns, two each side
 
-// The relic catalog (frontend tokens/relics.ts): art, name, kind, rarity.
+// The relic catalog (frontend tokens/relics.ts): art, name, kind, rarity, and
+// the light it hangs in (each relic's own colour: content, as its art is, not
+// a UI token). One the server has and this build doesn't know isn't hung.
 typedef struct { const char *id, *name, *kind, *rarity, *blurb; unsigned light; float aspect; qbool model; } qwl_relic_def_t;
 static const qwl_relic_def_t relic_defs[] = {
 	{ "beta-tester", "Beta Tester", "EVENT", "RARE", "Played 10+ games during the QWLeague beta.", 0x60a5fa, 471 / 720.0f, true },
@@ -42,6 +45,8 @@ TRANSIENT static int    rl_sel;          // the relic on the dais (index into th
 TRANSIENT static double rl_t0 = -10;     // the room's lights coming up: the tab, a relic picked
 TRANSIENT static int    rl_side[TR_SIDES];   // side column -> relic index, -1 locked
 TRANSIENT static int    rl_count;        // the player's relics, as last drawn
+TRANSIENT static double rl_idle_at;      // the middle relic's own turning: as of then (UI_AnimTime)
+TRANSIENT static qwl_relics_t rl_snap;   // a snapshot: QWLA_CacheGet copies only what's newer
 
 static const qwl_relic_def_t *RelicDef(const char *id)
 {
@@ -136,24 +141,21 @@ void Relics_Mouse(const mouse_state_t *ms)
 
 void Relics_Draw(const char *who, const char *display)
 {
-	static qwl_relics_t R;
+	const qwl_relics_t *R = &rl_snap;
 	float fw = max(CW, CH * 16 / 9.0f);
 	float lights = RoomIn(0, 1.2f), cx = CW / 2, cy = CH * RL_CY;
 	const qwl_relic_def_t *d = NULL;
 	color_t c = COL_ACCENT;
 	int i;
 
-	QWL_API_Relics(who, &R);
+	QWL_API_Relics(who, &rl_snap);
 	// left alone, the middle relic turns by itself
-	{
-		static double last;
-		if (UI_TurnIdle(&rl_turn)) rl_turn.yaw += 18 * (float)bound(0, UI_AnimTime() - last, 0.1);
-		last = UI_AnimTime();
-	}
-	rl_count = R.state == QWL_LADDER_READY ? R.count : 0;
+	if (UI_TurnIdle(&rl_turn)) rl_turn.yaw += 18 * (float)bound(0, UI_AnimTime() - rl_idle_at, 0.1);
+	rl_idle_at = UI_AnimTime();
+	rl_count = R->state == QWL_LADDER_READY ? R->count : 0;
 	if (rl_count) {
-		rl_sel = bound(0, rl_sel, R.count - 1);
-		d = RelicDef(R.items[rl_sel].id);
+		rl_sel = bound(0, rl_sel, R->count - 1);
+		d = RelicDef(R->items[rl_sel].id);
 		if (d) c = QWL_RGB(d->light, 255);
 	}
 
@@ -167,18 +169,18 @@ void Relics_Draw(const char *who, const char *display)
 		static const float sx[TR_SIDES] = { -0.3f, -0.17f, 0.17f, 0.3f }, sk[TR_SIDES] = { 0.6f, 0.75f, 0.75f, 0.6f };
 		int n = 0;
 		for (i = 0; i < TR_SIDES; i++) rl_side[i] = -1;
-		for (i = 0; i < (R.state == QWL_LADDER_READY ? R.count : 0) && n < TR_SIDES; i++) {
+		for (i = 0; i < rl_count && n < TR_SIDES; i++) {
 			static const int order[TR_SIDES] = { 1, 2, 0, 3 };   // nearest the middle first
-			if (i != rl_sel) rl_side[order[n++]] = i;
+			if (i != rl_sel && RelicDef(R->items[i].id)) rl_side[order[n++]] = i;   // (one we don't know: no art to hang)
 		}
 		for (i = 0; i < TR_SIDES; i++) {
 			float k = sk[i], px = cx + sx[i] * fw, ph = CH * 0.2f * k, py = cy - CH * 0.02f;
 			float e = RoomIn(0.3f + 0.08f * (float)fabs(sx[i]) * 10, 0.9f), old = PushAlpha(e);
-			const qwl_relic_def_t *sdf = rl_side[i] >= 0 ? RelicDef(R.items[rl_side[i]].id) : &relic_defs[0];
 			qbool has = rl_side[i] >= 0;
+			const qwl_relic_def_t *sdf = has ? RelicDef(R->items[rl_side[i]].id) : &relic_defs[0];   // (hung: known; locked: a silhouette)
 			float hk = has ? UI_HoverK(HIT_RLSIDE0 + i) : 0;
 			Draw_Suspension(px, py, ph, has ? QWL_RGB(sdf->light, 255) : COL_BORDER_STRONG, (has ? 0.45f + 0.35f * hk : 0.25f) * lights);
-			if (sdf) Draw_RelicObject(sdf, px, py + ph / 2, ph * (1 + 0.06f * hk), has ? 0.55f + 0.45f * hk : 0, 0.75f + 0.25f * hk, 11 + i * 5);
+			Draw_RelicObject(sdf, px, py + ph / 2, ph * (1 + 0.06f * hk), has ? 0.55f + 0.45f * hk : 0, 0.75f + 0.25f * hk, 11 + i * 5);
 			if (has) UI_Region(HIT_RLSIDE0 + i, Rect(px - ph * 0.45f, py - ph * 0.6f, ph * 0.9f, ph * 1.2f));
 			PopAlpha(old);
 		}
@@ -189,7 +191,7 @@ void Relics_Draw(const char *who, const char *display)
 		float e = RoomIn(0.5f, 1.0f), h = CH * 0.36f;
 		Draw_Suspension(cx, cy, h, c, lights);
 		Draw_RelicObject(d, cx, cy + h / 2 + CH * 0.04f * (1 - e), h, 1, e, 3);
-		Draw_Plate(cx, cy + h * 0.62f + WP(28), d, R.items[rl_sel].context, R.items[rl_sel].earned_at, RoomIn(0.8f, 0.7f));
+		Draw_Plate(cx, cy + h * 0.62f + WP(28), d, R->items[rl_sel].context, R->items[rl_sel].earned_at, RoomIn(0.8f, 0.7f));
 	}
 
 	// the room's name, whose it is, how many
@@ -199,22 +201,22 @@ void Relics_Draw(const char *who, const char *display)
 		k.track = 0.45f; p.track = 0.3f;
 		UI_TextAt(WP(70), y, k, "TROPHY ROOM");
 		UI_TextAt(WP(70), y + WP(20), t, va("%s'S RELICS", UI_Upper(display)));
-		if (R.state == QWL_LADDER_READY)
-			UI_TextAt(WP(70), y + WP(64), p, va("%d RELIC%s  -  %d OF %d", R.count, R.count == 1 ? "" : "S", R.count ? rl_sel + 1 : 0, R.count));
+		if (R->state == QWL_LADDER_READY)
+			UI_TextAt(WP(70), y + WP(64), p, va("%d RELIC%s  -  %d OF %d", R->count, R->count == 1 ? "" : "S", R->count ? rl_sel + 1 : 0, R->count));
 		PopAlpha(old);
 	}
-	if (R.state != QWL_LADDER_READY) {   // failed, on a card of its own (the room's lights run behind it); on its way, the spinner alone
+	if (R->state != QWL_LADDER_READY) {   // failed, on a card of its own (the room's lights run behind it); on its way, the spinner alone
 		qwl_rect_t box = RCentered(Rect(0, 0, CW, CH), RL_NOTE_W, FETCH_PANEL_H);
-		if (R.state == QWL_LADDER_FAILED) UI_Box(box, COL_ROW);
-		Draw_Fetch(box, R.state, "RELICS", R.error);
+		if (R->state == QWL_LADDER_FAILED) UI_Box(box, COL_ROW);
+		Draw_Fetch(box, R->state, "RELICS", R->error);
 	}
-	else if (!R.count) {
+	else if (!R->count) {
 		UI_TextBox(Rect(0, CH * 0.42f, CW, 0), THead(WP(22), COL_FG_2), HA_CENTER, VA_TOP, "AN EMPTY ROOM");
 		UI_TextBox(Rect(0, CH * 0.42f + WP(34), CW, 0), TBody(WP(13), COL_FG_DIM), HA_CENTER, VA_TOP, "Relics are won: tournaments, season finishes, special awards and events.");
 	}
-	else if (R.count > 1) {   // stepping through them
-		UI_Button(HIT_RLPREV, Rect(CW / 2 - WP(150), PAGE_BOTTOM - WP(64), WP(44), WP(44)), BTN_MUTED, "<", 0);
-		UI_Button(HIT_RLNEXT, Rect(CW / 2 + WP(106), PAGE_BOTTOM - WP(64), WP(44), WP(44)), BTN_MUTED, ">", 0);
+	else if (R->count > 1) {   // stepping through them
+		UI_ChevronButton(HIT_RLPREV, Rect(CW / 2 - WP(150), PAGE_BOTTOM - WP(64), WP(44), WP(44)), -1);
+		UI_ChevronButton(HIT_RLNEXT, Rect(CW / 2 + WP(106), PAGE_BOTTOM - WP(64), WP(44), WP(44)), 1);
 	}
 }
 

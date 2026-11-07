@@ -12,7 +12,7 @@ live now, the tournaments, the matches to come; under the copy, what's new
 
 #define HM_LIVE      3        // games live now, at most...
 #define HM_MATCHES   7        // ...the matches to come, at most
-#define HM_TOURS     4        // ...the tournaments (up_tourneys)
+#define HM_TOURS     4        // ...the tournaments (upcoming or on now)
 #define HM_NOTE_H    64       // a section's feed not in: its loader or why it failed, this tall
 
 enum {
@@ -25,11 +25,7 @@ enum {
 #define HM_BG_SCALE  0.78f    // the art this much of the screen, its edges fading into the ground over...
 #define HM_BG_FADE   0.12f    // ...this much of it (each edge)
 #define HM_SHADE_L   0.5f     // ...shaded toward its left (of the width), under the copy
-#define HM_EMBERS    56       // embers rising from the foot...
-#define HM_EMBER_T   7.0f     // ...each taking about this long (its own pace) to rise...
-#define HM_EMBER_UP  0.85f    // ...this far up the screen at most, fading out as it goes
-#define HM_HEX_EMBER 0xff8a3c
-#define HM_HEX_EMBER_HOT 0xffd8a0
+#define HM_EMBERS    56       // embers rising from the foot (Draw_Embers)
 #define HM_IN_T      0.55f    // the copy arriving: each line over this...
 #define HM_IN_STEP   0.08f    // ...one after another...
 #define HM_IN_SLIDE  36       // ...from this far left
@@ -39,14 +35,10 @@ enum {
 #define HM_PANEL_SHARE 0.3f
 #define HM_PANEL_FEATHER 180  // ...its edge feathered into the art over this...
 #define HM_PAD       24       // ...what's in it this far in
-#define HM_HEX_PANEL QWL_HEX_BAND
 #define HM_LIVE_H    100      // a game live now: a tile this tall (a tournament's: HM_TOUR_H)...
 #define HM_TOUR_H    88
 #define HM_HEAD_H    30       // a section's head
 #define HM_ROW_H     46       // ...a match to come: a row this tall
-#define HM_HEX_ROW   0x15171d
-#define HM_HEX_ROW_HOT 0x1f222b
-#define HM_DIM       0x9a9aa2  // a tile's art dimmed to this (the pointer on it: as it is)
 #define HM_SEC_GAP   26       // its sections this far apart
 
 // The season, as the copy says it (for now: the website has no season's copy to fetch).
@@ -72,29 +64,6 @@ static void Draw_HomeGround(float e)
 	UI_PicSpin(Rect(art.x, art.y, art.w, fy), "ramp", (float)M_PI, COL_BG, 1.0f);
 	UI_PicTint(Rect(art.x, art.y + art.h - fy, art.w, fy), "ramp", COL_BG, 1.0f);
 	UI_PicTint(Rect(0, 0, CW * HM_SHADE_L, CH), "hwash", COL_BLACK, 0.7f * e);
-}
-
-// Embers rising from the foot: each at its own pace, swaying as it goes,
-// flickering, fading out on the way up; every pass from a new place (and a
-// new pace), their passes shuffled — the whole never repeats.
-static void Draw_HomeEmbers(float e)
-{
-	float now = (float)UI_AnimTime();
-	int i;
-	UI_BlendAdd();
-	for (i = 0; i < HM_EMBERS; i++) {
-		float period = HM_EMBER_T * (0.6f + 0.8f * Hash01(i * 7 + 1)), ph = (now + period * Hash01(i * 13 + 2)) / period;
-		int pass = (int)floor(ph), h = i * 97 + pass * 31;
-		float u = ph - pass, rise = CH * HM_EMBER_UP * (0.45f + 0.55f * Hash01(h + 3));
-		float x = CW * Hash01(h + 4) + CW * 0.03f * (float)sin(now * (0.6f + 0.9f * Hash01(h + 5)) + i) * u;
-		float y = CH + 8 - rise * u, sz = 2.5f + 4.5f * Hash01(h + 6) * Hash01(h + 6);
-		float life = (float)sin(M_PI * u) * (1 - u * 0.6f), flick = 0.7f + 0.3f * (float)sin(now * (9 + 7 * Hash01(h + 7)) + i * 3);
-		float a = life * flick * e;
-		if (a <= 0.01f) continue;
-		UI_PicTint(RCentered(Rect(x, y, 0, 0), sz * 7, sz * 7), "glow-white", QWL_RGB(HM_HEX_EMBER, 255), 0.35f * a);   // its glow
-		UI_PicTint(RCentered(Rect(x, y, 0, 0), sz * 1.6f, sz * 1.6f), "glow-white", QWL_RGB(HM_HEX_EMBER_HOT, 255), 0.9f * a);   // its spark
-	}
-	UI_BlendNormal();
 }
 
 // An element's entrance, `at` seconds into the page's.
@@ -128,26 +97,13 @@ static float Draw_HomeCopy(float x, float y)
 
 static qwl_scroll_t hm_scroll;   // the panel on the right, scrolled
 TRANSIENT static qwl_art_clock_t hm_art_clock = ART_CLOCK_INIT;   // the tile whose mode art is playing (the pointer on it), since when
+TRANSIENT static qwl_tourns_t hm_tourns;                         // the tournaments (QWL_API_Tournaments; the prefetch's too)
+TRANSIENT static char hm_tour_slug[HM_TOURS][64];                // a tournament tile -> the one it opens
 
 // ---------------------------------------------------------------------------
-// What's on (the panel on the right): tournaments, then scheduled matches.
-// MOCK: the tournaments table stands in for /api/tournaments; the matches
-// are the schedule's own (Up_Ahead, qwl_page_schedule.c).
-// Times are offsets from "now" so the column always looks current.
-
-typedef struct {
-	const char *name, *format, *art;   // art: a picture, or a mode's id (PLAY's living art: its tile's)
-	float aspect;             // its art's width over its height (a mode's: 0)
-	int start_min;            // minutes from now (negative = running)
-	int teams, slots;
-} qwl_up_tourney_t;
-
-static const qwl_up_tourney_t up_tourneys[] = {
-	{ "QWL CUP #3",          "4ON4  -  DOUBLE ELIM", "land-feature-tournament", 1080 / 450.0f, 6 * 24 * 60 + 300, 12, 16 },
-	{ "DUEL MASTERS WEEKLY", "1ON1  -  SINGLE ELIM", "1on1",                    0,             -35,              32, 32 },
-	{ "2ON2 SPRING CUP",     "2ON2  -  SWISS",       "2on2",                    0,             5 * 60 + 20,      21, 32 },
-	{ "AIM CHALLENGE #4",    "AIM  -  ROUND ROBIN",  "aim",                     0,             2 * 24 * 60 + 90,  9, 16 },
-};
+// What's on (the panel on the right): the games live now (ACTIVE GAMES'),
+// the tournaments coming up or on now, then the matches to come (the
+// schedule's own: Up_Ahead, qwl_page_schedule.c).
 
 
 // When something starts, the panel's way (a match to come's, a tournament's):
@@ -177,10 +133,11 @@ static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *t
 {
 	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = aspect > 0 ? max(r.w, r.h * aspect) * z : 0, ah = aspect > 0 ? aw / aspect : 0;
 	qwl_text_t tt = THead(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
+	float rw = right ? max(64.0f, UI_TextWidth(rt, right) + 16) : 0;   // the figure's room (the title stops short of it)
 	UI_GrowBegin(id, r);
 	UI_Region(id, r);
-	UI_Card(r, QWL_RGB(HM_HEX_ROW, 255));
-	if (aspect > 0) UI_PicRoundedTintAt(r, Rect(r.x + (r.w - aw) / 2, r.y + (r.h - ah) / 2, aw, ah), art, HexMix(HM_DIM, HEX_WHITE, k), QWL_RADIUS_SOFT, 1.0f);
+	UI_Card(r, QWL_RGB(QWL_HEX_TILE, 255));
+	if (aspect > 0) UI_PicRoundedTintAt(r, Rect(r.x + (r.w - aw) / 2, r.y + (r.h - ah) / 2, aw, ah), art, HexMix(QWL_HEX_TILE_DIM, HEX_WHITE, k), QWL_RADIUS_SOFT, 1.0f);
 	else Draw_TileModeArt(r, art, id);
 	UI_PicTint(Rect(r.x, r.y + r.h * 0.3f, r.w, r.h * 0.7f), "ramp", COL_BLACK, 0.92f);   // the fade under the words
 	if (live) UI_LiveBadge(r.x + 12, r.y + 12, 16);
@@ -193,7 +150,7 @@ static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *t
 	}
 	tt.track = 0.02f;
 	st.track = 0.2f;
-	UI_TextFit(r.x + 14, r.y + r.h - 34 - UI_CapHeight(tt), tt, r.w - 28 - (right ? 64 : 0), title);
+	UI_TextFit(r.x + 14, r.y + r.h - 34 - UI_CapHeight(tt), tt, r.w - 28 - rw, title);
 	UI_TextFit(r.x + 14, r.y + r.h - 22, st, r.w - 28, sub);
 	if (right) UI_TextBox(Rect(r.x, r.y + r.h - 34 - UI_CapHeight(rt) - 2, r.w - 14, UI_CapHeight(rt) + 4), rt, HA_RIGHT, VA_MIDDLE, right);
 	UI_Fill(Rect(r.x, r.y + r.h - 3, r.w * k, 3), COL_ACCENT);   // the pointer on it: an accent edge along its foot
@@ -218,28 +175,44 @@ static void Draw_LiveTile(qwl_rect_t r, const qwl_live_t *g, int id)
 	          va("%s  -  %s%s%s", UI_Upper(g->mode), UI_Upper(g->map), g->status[0] ? "  -  " : "", UI_Upper(g->status)), va("%d - %d", g->score[0], g->score[1]), id);
 }
 
-// A tournament, as a tile: its art, its name, its format and when (or the
-// round it's in, live), how full. (Its start an offset from now, on the hour
-// or the half: the mock's.)
-static void Draw_TourTile(qwl_rect_t r, const qwl_up_tourney_t *t, int id)
+// A tournament, as a tile: its mode's living art, its name, its mode and how
+// many teams, and when (on now: IN PROGRESS; signing up: SIGN UP on it, when
+// signup closes); how many teams at its right.
+static void Draw_TourTile(qwl_rect_t r, const qwl_tourn_t *t, int id)
 {
-	qbool live = t->start_min <= 0;
-	double when = floor(((double)time(NULL) + t->start_min * 60.0) / 1800) * 1800;
-	Draw_Tile(r, t->art, t->aspect, live ? NULL : "SIGN UP", live, t->name,
-	          va("%s  -  %s", t->format, live ? "ROUND OF 16" : UI_Upper(Hm_When(when))), va("%d/%d", t->teams, t->slots), id);
+	qbool live = !strcmp(t->status, "active"), signup = !strcmp(t->status, "signup");
+	const char *when = live ? "IN PROGRESS" : signup && t->signup_closes_at > 0 ? va("SIGNUP CLOSES %s", UI_Upper(Hm_When(t->signup_closes_at)))
+	                 : t->starts_at > 0 ? va("STARTS %s", UI_Upper(Hm_When(t->starts_at))) : "COMING UP";
+	Draw_Tile(r, t->mode, 0, signup ? "SIGN UP" : NULL, live, UI_Upper(t->name), va("%s  -  %s", UI_Upper(t->mode), when),
+	          t->team_count > 0 ? va("%d TEAMS", t->team_count) : NULL, id);
 }
 
-// A match to come, as a row: the two sides, when and what under them; live, lit in the accent.
+// The tournaments the panel shows (HM_TOURS at most): the ones on now, then
+// the ones coming up, as the list orders them; *n how many.
+static void Hm_Tours(const qwl_tourn_t **out, int *n)
+{
+	int pass, i;
+	*n = 0;
+	QWL_API_Tournaments(&hm_tourns);
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < hm_tourns.count && *n < HM_TOURS; i++) {
+			const qwl_tourn_t *t = &hm_tourns.items[i];
+			qbool live = !strcmp(t->status, "active");
+			if (strcmp(t->status, "completed") && live == !pass) out[(*n)++] = t;
+		}
+}
+
+// A match to come, as a row (the box every page's rows are): the two sides,
+// when and what under them; live, washed in the accent.
 static void Draw_MatchRow(qwl_rect_t r, const qwl_up_t *m, int id)
 {
 	qbool live = m->status == QWL_UP_LIVE;
-	float k = UI_HoverK(id);
 	qwl_text_t nt = THead(13, COL_WHITE), st = TLabel(8, live ? COL_ACCENT : COL_FG_2);
 	const char *when = live ? "LIVE" : Hm_When(m->when);
 	UI_GrowBegin(id, r);
 	UI_Region(id, r);
-	UI_Card(r, HexMix(HM_HEX_ROW, HM_HEX_ROW_HOT, k));
-	UI_Fill(Rect(r.x, r.y, 3, r.h), live ? COL_ACCENT : Up_Bright(m, 0));   // its edge: a side's colour (live: the accent)
+	UI_Box(r, ColorMix(COL_ROW, COL_ROW_HOT, UI_HoverK(id)));
+	if (live) UI_WashLeft(r, QWL_RADIUS_SOFT, COL_ACCENT, 0.08f, r.w * 0.5f);
 	nt.track = 0.02f;
 	st.track = 0.2f;
 	UI_TextFit(r.x + 16, r.y + 10, nt, r.w - 32, va("%s  VS  %s", UI_Upper(m->side[0].name), UI_Upper(m->side[1].name)));
@@ -267,18 +240,20 @@ static void Draw_PanelHead(qwl_rect_t r, const char *label, int count, const cha
 static void Draw_HomePanel(float dt)
 {
 	qwl_up_t games[HM_MATCHES];
+	const qwl_tourn_t *tours[HM_TOURS];
 	float pw = min((float)HM_PANEL_W, CW * HM_PANEL_SHARE), e = Hm_In(0.1f), o, top;
 	qwl_rect_t panel = Rect(CW - pw + 40 * (1 - e), BAR_H, pw, PAGE_BOTTOM - BAR_H), view = RInset(panel, HM_PAD), in, sec;
-	int i, nt = min((int)(sizeof(up_tourneys) / sizeof(up_tourneys[0])), HM_TOURS), nm = Up_Ahead(games, HM_MATCHES);
+	int i, nt, nm = Up_Ahead(games, HM_MATCHES);
 	const qwl_lives_t *L = Live_Games();   // (ACTIVE GAMES': the examples on top with qwl_mock_live)
 	const qwl_upcoming_t *U = Up_Feed();
 	int n = min(L->count, HM_LIVE);
+	Hm_Tours(tours, &nt);
 	UI_ScrollStep(&hm_scroll, dt);
 	in = Rect(view.x, view.y - hm_scroll.pos, view.w, 100000);
 	top = in.y;
 	o = PushAlpha(e);
-	UI_PicTint(Rect(panel.x - HM_PANEL_FEATHER, panel.y, HM_PANEL_FEATHER, panel.h), "edge-glare-r", QWL_RGB(HM_HEX_PANEL, 255), 1.0f);
-	UI_Fill(panel, QWL_RGB(HM_HEX_PANEL, 255));
+	UI_PicTint(Rect(panel.x - HM_PANEL_FEATHER, panel.y, HM_PANEL_FEATHER, panel.h), "edge-glare-r", COL_BAND, 1.0f);
+	UI_Fill(panel, COL_BAND);
 	UI_Fill(Rect(panel.x, panel.y, 1, panel.h), COL_RULE);
 	UI_ClipBegin(Rect(panel.x + 1, panel.y, panel.w - 1, panel.h));
 
@@ -295,7 +270,12 @@ static void Draw_HomePanel(float dt)
 		float se = Hm_In(0.3f), so = PushAlpha(se);
 		sec = RCutTop(&in, HM_HEAD_H, 0);
 		Draw_PanelHead(Rect(sec.x + 20 * (1 - se), sec.y, sec.w, sec.h), "TOURNAMENTS", nt, "ALL", HIT_TOUR_ALL);
-		for (i = 0; i < nt; i++) Draw_TourTile(RCutTop(&in, HM_TOUR_H, i == nt - 1 ? HM_SEC_GAP : 10), &up_tourneys[i], HIT_TOUR0 + i);
+		if (!nt && hm_tourns.state != QWL_LADDER_READY) Draw_Fetch(RCutTop(&in, HM_NOTE_H, HM_SEC_GAP), hm_tourns.state, "TOURNAMENTS", hm_tourns.error);
+		else if (!nt) UI_TextBox(RCutTop(&in, 40, HM_SEC_GAP), TBody(12, COL_FG_DIM), HA_LEFT, VA_MIDDLE, "No tournaments coming up.");
+		for (i = 0; i < nt; i++) {
+			strlcpy(hm_tour_slug[i], tours[i]->slug, sizeof(hm_tour_slug[i]));
+			Draw_TourTile(RCutTop(&in, HM_TOUR_H, i == nt - 1 ? HM_SEC_GAP : 10), tours[i], HIT_TOUR0 + i);
+		}
 		PopAlpha(so);
 	}
 	{   // the matches to come
@@ -310,7 +290,7 @@ static void Draw_HomePanel(float dt)
 	UI_ClipEnd();
 	hm_scroll.max = max(0.0f, in.y - top - view.h);
 	if (hm_scroll.max - hm_scroll.pos > 1)   // more under it: its foot fading into the panel
-		UI_PicTint(Rect(panel.x + 1, panel.y + panel.h - 60, panel.w - 1, 60), "ramp", QWL_RGB(HM_HEX_PANEL, 255), 1.0f);
+		UI_PicTint(Rect(panel.x + 1, panel.y + panel.h - 60, panel.w - 1, 60), "ramp", COL_BAND, 1.0f);
 	PopAlpha(o);
 }
 
@@ -318,7 +298,7 @@ static void Draw_Home(float dt)
 {
 	float m = max(48.0f, CW * 0.06f), y, e = Hm_In(0.15f + 4 * HM_IN_STEP);   // (e: the news after the copy's lines)
 	Draw_HomeGround(Hm_In(0));
-	Draw_HomeEmbers(Hm_In(0.1f));
+	Draw_Embers(Rect(0, 0, CW, CH), HM_EMBERS, Hm_In(0.1f));
 	y = Draw_HomeCopy(m, BAR_H + 70);
 	Draw_NewsCard(m - HM_IN_SLIDE * (1 - e), y + 40, min((float)HM_COPY_W, CW * 0.4f), e);
 	Draw_HomePanel(dt);
@@ -327,12 +307,14 @@ static void Draw_Home(float dt)
 static void Home_Prefetch(void)
 {
 	UI_Preload("home-bg");
+	QWL_API_Tournaments(&hm_tourns);
 }
 
 static qbool Home_Click(int id)
 {
 	if (id == HIT_LIVE_ALL || (id >= HIT_LIVE0 && id <= HIT_LIVE_LAST)) Page_Go(TAB_ACTIVE);
-	else if (id == HIT_TOUR_ALL || (id >= HIT_TOUR0 && id <= HIT_TOUR_LAST)) Page_Go(TAB_TOURN);
+	else if (id == HIT_TOUR_ALL) Page_Go(TAB_TOURN);
+	else if (id >= HIT_TOUR0 && id <= HIT_TOUR_LAST) Tournament_Open(hm_tour_slug[id - HIT_TOUR0], TOUR_TAB_INFO);
 	else if (id == HIT_UPC_ALL || (id >= HIT_UPC0 && id <= HIT_UPC_LAST)) Page_Go(TAB_SCHEDULE);   // the schedule, here
 	else return false;
 	return true;
@@ -344,5 +326,10 @@ static void Home_Persist(qwl_persist_t *p)
 	News_Persist(p);
 }
 
+static const char *Home_Hint(void)
+{
+	return "CLICK  open      ~  console";
+}
+
 const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .prefetch = Home_Prefetch, .persist = Home_Persist,
-                               .scroll = &hm_scroll, .command = News_Command };   // (its notes: the screen's, over any page)
+                               .scroll = &hm_scroll, .command = News_Command, .hint = Home_Hint };   // (its notes: the screen's, over any page)

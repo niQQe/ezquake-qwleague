@@ -33,7 +33,7 @@ static void Mt_AwardFigures(qwl_rect_t r, const qwl_matchrep_t *M)
 	int i;
 	f[0].l = "FRAGS";        f[0].v = va("%d", M->potm[0].frags);  f[0].lead = M->potm[0].leads & QWL_LEAD_FRAGS;
 	f[1].l = "DEATHS";       f[1].v = va("%d", M->potm[0].deaths); f[1].lead = 0;
-	f[2].l = "K/D";          f[2].v = va("%.2f", M->potm[0].deaths ? M->potm[0].frags / (float)M->potm[0].deaths : (float)M->potm[0].frags); f[2].lead = M->potm[0].leads & QWL_LEAD_KD;
+	f[2].l = "K/D";          f[2].v = va("%.2f", KdRatio(M->potm[0].frags, M->potm[0].deaths)); f[2].lead = M->potm[0].leads & QWL_LEAD_KD;
 	f[3].l = "EFFICIENCY";   f[3].v = va("%d%%", (int)(M->potm[0].eff * 100 + 0.5f)); f[3].lead = M->potm[0].leads & QWL_LEAD_EFF;
 	f[4].l = "DAMAGE";       f[4].v = FmtK(M->potm[0].damage);    f[4].lead = M->potm[0].leads & QWL_LEAD_DMG;
 	f[5].l = "LG ACCURACY";  f[5].v = va("%d%%", (int)(max(0, M->potm[0].lg) * 100 + 0.5f)); f[5].lead = M->potm[0].leads & QWL_LEAD_LG;

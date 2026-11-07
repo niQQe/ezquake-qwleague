@@ -31,17 +31,18 @@ void Match_ModalBand(float cy, float h, float strip_h, qwl_rect_t *band, qwl_rec
 {
 	*band = UI_SnapRect(Rect(0, cy - h / 2, CW, h - strip_h));
 	*strip = UI_SnapRect(Rect(0, band->y + band->h, CW, strip_h));
-	if (strip->h > 0) UI_Fill(Rect(strip->x, strip->y - 2, strip->w, strip->h + 2), QWL_RGB(MATCH_HEX_STRIP, 255));
-	UI_Fill(*band, QWL_RGB(MATCH_HEX_BAND, 255));
+	if (strip->h > 0) UI_Fill(Rect(strip->x, strip->y - 2, strip->w, strip->h + 2), COL_MODAL_STRIP);
+	UI_Fill(*band, COL_MODAL_BAND);
 }
 
 // The modal on the way into a game (the lobby's ENTERING GAME, SWITCHING
 // MAP between a series' maps), as the ready check's: all under it going to
 // black, a band growing from its middle, a sliver of the strip under it (as
 // ENTERING LOBBY's: MODAL_SLIM_*; the ready check's timings: MODAL_*); in the
-// band what's happening, the spinner beside it, sliding in from the left.
-// t: seconds it's been up.
-void Join_Draw(float t, const char *what)
+// band what's happening, the spinner beside it, sliding in from the left;
+// on the strip under it, should it have gone wrong, why. t: seconds it's
+// been up.
+void Join_Draw(float t, const char *what, const char *why)
 {
 	float dim = EaseOutCubic(Clamp01(t / JOIN_BLACK_T)), grow = EaseOutCubic(Clamp01(t / MODAL_GROW_T));
 	float h = (MODAL_SLIM_H + MODAL_SLIM_STRIP) * grow, e = ArriveIn(t, MODAL_IN_AT, MODAL_IN_T), o;
@@ -53,6 +54,11 @@ void Join_Draw(float t, const char *what)
 	if (e <= 0) return;
 	o = PushAlpha(e);
 	Draw_Entering(band, what, -QWL_ENTER_SLIDE * (1 - e));
+	if (why && why[0] && strip.h > 0) {
+		qwl_text_t wt = TLabel(12, COL_LOSS);
+		wt.track = 0.3f;
+		UI_TextBox(strip, wt, HA_CENTER, VA_MIDDLE, why);
+	}
 	PopAlpha(o);
 }
 

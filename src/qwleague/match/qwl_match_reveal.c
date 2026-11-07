@@ -43,10 +43,7 @@ then the lobby's ENTERING GAME (Reveal_JoinAt).
 #define DR_FLASH_COL 0.45f    // ...its white core dying over this...
 #define DR_EMBERS    26       // ...embers drifting up off it
 #define DR_REST_BEAMS 5       // landed: a few beams staying on it, each breathing on its own...
-#define DR_REST_A    0.14f    // ...this strong at most
-#define DR_HEX_WARM  0xffb050   // the column: its broad beams' warmth...
-#define DR_HEX_HOT   0xffe6b0   // ...its thin ones, white-hot (an ember, fresh)...
-#define DR_HEX_EMBER 0xffa040   // ...an ember, cooling
+#define DR_REST_A    0.14f    // ...this strong at most (the column's colours: COL_DRAWN_*)
 #define DR_GLOW_REST 0.13f    // a landed map's light, staying
 #define DR_WARM_A    0.42f    // the ground's warmth at the swell's height...
 #define DR_WARM_REST 0.55f    // ...this much of it once all's landed
@@ -87,12 +84,12 @@ static void Dr_Beam(float x, float cy, float w, float up, float down, color_t c,
 // over what's there.
 static void Dr_LandLight(qwl_rect_t r, float a, qbool last, int seed)
 {
-	float cx = r.x + r.w / 2, cy = r.y + r.h / 2, k = last ? DR_LAST_K : 1, now = (float)curtime;
+	float cx = r.x + r.w / 2, cy = r.y + r.h / 2, k = last ? DR_LAST_K : 1, now = (float)UI_AnimTime();
 	float core = 1 - Clamp01(a / (DR_FLASH_COL * k)), d = core * core;
-	color_t warm = QWL_RGB(DR_HEX_WARM, 255), hot = QWL_RGB(DR_HEX_HOT, 255);
+	color_t warm = COL_DRAWN_WARM, hot = COL_DRAWN_HOT;
 	int i, sd = seed * 97;
 	UI_BlendAdd();
-	MatchFx_Light(cx, cy, r.w * 1.8f * k, r.h * 2.6f, "glow-white", QWL_HEX_ACCENT, 0.6f * d + DR_GLOW_REST * (0.85f + 0.15f * (float)sin(now * 1.3f + seed * 2.1f)));
+	MatchFx_Light(cx, cy, r.w * 1.8f * k, r.h * 2.6f, "glow-white", COL_ACCENT, 0.6f * d + DR_GLOW_REST * (0.85f + 0.15f * (float)sin(now * 1.3f + seed * 2.1f)));
 	for (i = 0; i < DR_REST_BEAMS; i++) {   // staying: each its own place, width, beat
 		float ph = 6.28f * Hash01(sd + i * 29), f = 0.5f + 0.7f * Hash01(sd + i * 31);
 		float on = 0.5f + 0.5f * (float)sin(now * f + ph), in = EaseOutCubic(Clamp01((a - 0.3f) / 0.6f));
@@ -117,8 +114,8 @@ static void Dr_LandLight(qwl_rect_t r, float a, qbool last, int seed)
 	}
 	if (last && a < 0.6f) {
 		float ring = EaseOutCubic(a / 0.6f), rd = r.w * 3.2f * ring;
-		MatchFx_Light(CW / 2, cy, CW * 1.6f, CH * 1.6f, "glow-white", QWL_HEX_ACCENT_HOT, 0.45f * d);
-		MatchFx_Light(cx, cy, rd, rd, "ring-soft", QWL_HEX_ACCENT_HOT, (1 - ring) * (1 - ring) * 0.7f);
+		MatchFx_Light(CW / 2, cy, CW * 1.6f, CH * 1.6f, "glow-white", COL_ACCENT_HOT, 0.45f * d);
+		MatchFx_Light(cx, cy, rd, rd, "ring-soft", COL_ACCENT_HOT, (1 - ring) * (1 - ring) * 0.7f);
 	}
 	for (i = 0; i < DR_EMBERS * k; i++) {   // drifting up off it, fluttering, cooling, going out
 		float born = 0.25f * Hash01(sd + i * 23), life = 0.7f + 0.7f * Hash01(sd + i * 43), u = (a - born) / life, tt = a - born;
@@ -126,24 +123,25 @@ static void Dr_LandLight(qwl_rect_t r, float a, qbool last, int seed)
 		float sy = cy + (Hash01(sd + i * 61) - 0.3f) * r.h * 0.6f - tt * r.h * (0.5f + 0.9f * Hash01(sd + i * 67));
 		float sz = (3 + 5 * Hash01(sd + i * 71)) * (r.w / 300);
 		if (u <= 0 || u >= 1) continue;
-		MatchFx_Light(sx, sy, sz * 1.4f, sz * 2.2f, "glow-white", u < 0.25f ? DR_HEX_HOT : DR_HEX_EMBER, (1 - u) * (u < 0.1f ? u / 0.1f : 1));
+		MatchFx_Light(sx, sy, sz * 1.4f, sz * 2.2f, "glow-white", u < 0.25f ? COL_DRAWN_HOT : COL_DRAWN_EMBER, (1 - u) * (u < 0.1f ? u / 0.1f : 1));
 	}
 	UI_BlendNormal();
 }
 
 // A slot (r), its map landed a seconds ago (< 0: not yet, an empty frame
 // coming in with e, which map it'll be in it, faint): white, clearing to its
-// shot, larger and settling, its frame white cooling to the accent, which map
-// it is on a shade at its foot; its name under it after.
-static void Dr_Card(qwl_rect_t r, const char *map, const char *tag, float a, float e, qbool last)
+// shot, larger and settling (the last: more), its frame white cooling to the
+// accent, which map it is on a shade at its foot (the decider's hot); its
+// name under it after.
+static void Dr_Card(qwl_rect_t r, const char *map, const char *tag, float a, float e, qbool last, qbool decider)
 {
-	color_t dim = ColorMix(COL_FG_2, QWL_RGB(QWL_HEX_BG, 255), 0.55f);
-	qwl_text_t tg = TLabel(13, last && strcmp(tag, "DECIDER") == 0 ? COL_ACCENT_HOT : COL_WHITE);
+	color_t dim = ColorMix(COL_FG_2, COL_BG, 0.55f);
+	qwl_text_t tg = TLabel(13, decider ? COL_ACCENT_HOT : COL_WHITE);
 	tg.track = 0.32f;
 	if (a < 0) {   // waiting: an empty frame
 		qwl_rect_t s = RCentered(r, r.w * (0.92f + 0.08f * e), r.h * (0.92f + 0.08f * e));
 		float o = PushAlpha(e);
-		UI_Card(s, QWL_RGB(MATCH_HEX_STRIP, 255));
+		UI_Card(s, COL_MODAL_STRIP);
 		UI_NineSliceTint(s, DR_CARD_R, "rim-white-6", dim, 1.0f);
 		tg.color = dim;
 		UI_TextBox(s, tg, HA_CENTER, VA_MIDDLE, tag);
@@ -156,7 +154,7 @@ static void Dr_Card(qwl_rect_t r, const char *map, const char *tag, float a, flo
 		qwl_rect_t s = RCentered(r, r.w * pop, r.h * pop);
 		qwl_text_t nm = THead(30, COL_WHITE);
 		float o;
-		UI_Card(s, QWL_RGB(MATCH_HEX_PANEL, 255));
+		UI_Card(s, COL_ROW);
 		UI_PicRounded(s, MapShot(map), SHOT_ASPECT, DR_CARD_R, 1.0f);
 		UI_PicRoundedTintAt(s, Rect(s.x, s.y + s.h * (1 - DR_TAG_H), s.w, s.h * DR_TAG_H), "ramp", COL_BLACK, DR_CARD_R, DR_TAG_A);
 		UI_TextBox(Rect(s.x, s.y + s.h - DR_TAG_FOOT - 14, s.w, 14), tg, HA_CENTER, VA_MIDDLE, tag);
@@ -192,15 +190,15 @@ void Reveal_Draw(float u, float was, const char maps[][QWL_MAP_NAME], int n)
 
 	// the dark over the lobby; its warmth swelling with the swell, from below and either side of the row
 	o = PushAlpha(in);
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, 255));
+	UI_Fill(Rect(0, 0, CW, CH), COL_BG);
 	PopAlpha(o);
 	warm = u < last_at ? (float)pow(Clamp01((u - DR_SLOTS_AT) / DR_RISE_T), 1.5) : 1 - (1 - DR_WARM_REST) * EaseOutCubic(Clamp01((u - last_at) / 0.8f));
 	warm *= DR_WARM_A;
 	UI_BlendAdd();
-	MatchFx_Light(CW / 2, CH * 0.8f, CW * 1.3f, CH * 1.1f, "glow-white", QWL_HEX_ACCENT_DEEP, warm);
+	MatchFx_Light(CW / 2, CH * 0.8f, CW * 1.3f, CH * 1.1f, "glow-white", COL_ACCENT_DEEP, warm);
 	for (k = 0; k < 2; k++) {   // a pillar of it either side of the row, each breathing on its own
 		float bx = k ? xb + cw * 0.3f : xa - cw * 0.3f, w = cw * 0.8f;
-		UI_PicTint(Rect(bx - w / 2, 0, w, CH), "light-band", COL_ACCENT_DEEP, warm * 0.55f * (0.82f + 0.18f * (float)sin(curtime * (0.7 + 0.23 * k) + k * 2.4)));
+		UI_PicTint(Rect(bx - w / 2, 0, w, CH), "light-band", COL_ACCENT_DEEP, warm * 0.55f * (0.82f + 0.18f * (float)sin(UI_AnimTime() * (0.7 + 0.23 * k) + k * 2.4)));
 	}
 	UI_BlendNormal();
 
@@ -218,8 +216,9 @@ void Reveal_Draw(float u, float was, const char maps[][QWL_MAP_NAME], int n)
 	for (k = 0; k < n; k++) {
 		qwl_rect_t r = Rect(nx[k] - cw / 2, y, cw, ch);
 		float a = u - Dr_LandAt(k, n), e = ArriveIn(u, DR_SLOTS_AT + k * DR_SLOT_STAG, DR_SLOT_T);
+		qbool decider = n > 1 && k == n - 1;
 		if (e <= 0) continue;
 		if (a >= 0) Dr_LandLight(r, a, k == n - 1, k + 1);
-		Dr_Card(r, maps[k], n > 1 && k == n - 1 ? "DECIDER" : va("MAP %d", k + 1), a, e, k == n - 1);
+		Dr_Card(r, maps[k], decider ? "DECIDER" : va("MAP %d", k + 1), a, e, k == n - 1, decider);
 	}
 }

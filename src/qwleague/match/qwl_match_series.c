@@ -39,15 +39,15 @@ void Series_Draw(const qwl_result_t *r, float t)
 	k.track = 0.35f;
 	UI_TextBox(Rect(0, cy - SE_PX * 0.6f - SE_NAME_PX - 60, CW, SE_HEAD_PX * 1.4f), k, HA_CENTER, VA_MIDDLE, va("MAP %d OF %d  -  %s", r->map_no, r->maps, UI_Upper(r->map)));
 	for (side = 0; side < 2; side++) {
-		unsigned hex = side == 0 ? MATCH_HEX_US : MATCH_HEX_THEM;
+		color_t c = Match_SideColor(side == 1);
 		int was = side == 0 ? r->won_us : r->won_them;
 		qbool won = Result_MapWinner(r) == side + 1;
 		float x = CW / 2 + (side == 0 ? -1 : 1) * (SE_DX + SE_SLIDE * (1 - e)), w = SE_DX * 1.8f;
 		qwl_rect_t box = Rect(x - w / 2, cy - SE_PX * 0.6f, w, SE_PX * 1.2f);
 		float io = PushAlpha(e);
-		st.color = QWL_RGB(hex, 255);
+		st.color = c;
 		UI_TextBox(Rect(x - CW * 0.2f, box.y - SE_NAME_PX - 6, CW * 0.4f, SE_NAME_PX), st, HA_CENTER, VA_MIDDLE, UI_Upper(r->side[side]));
-		nt.color = won || roll <= 0 ? QWL_RGB(hex, 255) : HexMix(hex, QWL_HEX_BG, 0.35f);   // (the map's loser's settling darker)
+		nt.color = won || roll <= 0 ? c : ColorMix(c, COL_BG, 0.35f);   // (the map's loser's settling darker)
 		if (!won || roll <= 0) {
 			UI_TextBox(box, nt, HA_CENTER, VA_MIDDLE, va("%d", was));
 		}
@@ -57,7 +57,7 @@ void Series_Draw(const qwl_result_t *r, float t)
 			ro = PushAlpha(1 - u);
 			UI_TextBox(Rect(box.x, box.y - d * u, box.w, box.h), nt, HA_CENTER, VA_MIDDLE, va("%d", was));
 			PopAlpha(ro);
-			nt.color = HexMix(hex, HEX_WHITE, hot);
+			nt.color = ColorMix(c, COL_WHITE, hot);
 			UI_TextBox(Rect(box.x, box.y + d * (1 - u), box.w, box.h), nt, HA_CENTER, VA_MIDDLE, va("%d", was + 1));
 			UI_ClipEnd();
 		}
@@ -66,7 +66,7 @@ void Series_Draw(const qwl_result_t *r, float t)
 			MatchFx_Blast(x, cy, t - (SE_UP_AT - 0.1f), CH * SE_BLAST);
 			if (hot > 0) {
 				UI_BlendAdd();
-				MatchFx_Light(x, cy, SE_PX * 2.4f, SE_PX * 2, "glow-white", hex, hot * 0.5f);
+				MatchFx_Light(x, cy, SE_PX * 2.4f, SE_PX * 2, "glow-white", c, hot * 0.5f);
 				UI_BlendNormal();
 			}
 		}

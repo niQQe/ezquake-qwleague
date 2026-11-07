@@ -10,6 +10,7 @@ The QWLeague UI framework's insides, shared by its files and no one else
   qwl_ui_components.c  the components every page draws alike
   qwl_ui_idle.c        a standing character's idle pose (breathing, looking round)
   qwl_widgets.c        the interactive widgets (tabs, chips, dropdowns, scroll)
+  qwl_fx.c             particle effects (qwl_fx.h)
 */
 #ifndef QWL_UI_INTERNAL_H
 #define QWL_UI_INTERNAL_H
@@ -24,11 +25,18 @@ The QWLeague UI framework's insides, shared by its files and no one else
 extern qbool qwlui_clip_on;
 extern float qwlui_clip_x0, qwlui_clip_y0, qwlui_clip_x1, qwlui_clip_y1;
 void  QWLUI_ClipReset(void);   // a new frame: no clip (one left open last frame ends with it)
-void  QWLUI_HitReset(void);    // ...nor hit bounds
 
 // A colour as it must be drawn so it shows as meant under the player's gamma /
 // contrast (qwl_ui_draw.c).
 color_t QWLUI_Comp(color_t c);
+
+// A picture through a run of strips, each its own clip (qwl_ui_draw.c): found
+// and placed once, then each strip cut as UI_ClipBegin would cut it — a shape
+// a clip can't cut square (UI_PicRounded, UI_PicSlanted). Begin false: culled
+// or not in yet (nothing to draw); tint NULL: as it is.
+qbool QWLUI_StripsBegin(qwl_rect_t art, const char *name, const color_t *tint);
+void  QWLUI_Strip(qwl_rect_t r, float alpha);
+void  QWLUI_StripsEnd(void);
 
 // The picture cache (qwl_ui_draw.c), run by the frame (qwl_ui.c).
 void QWLUI_PumpPics(void);       // pictures decoded in the background, uploaded

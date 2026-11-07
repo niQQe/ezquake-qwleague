@@ -30,8 +30,9 @@ mid-series it closes them (back to the game), over it goes to the next view.
 #define AF_END_AT        (AF_PROGRESS_AT + AF_PROGRESS_SECS)
 #define AF_END_T         0.6f    // ...then going over this, to the menu
 #define AF_GROUND_DIM    0.62f   // the map under it all darkened this much
-#define AF_NEXT_R        60      // the countdown to the next map: top right, this far in, this far down
+#define AF_NEXT_R        60      // the countdown to the next map: top right, this far in, this far down, in this much width
 #define AF_NEXT_Y        40
+#define AF_NEXT_W        400
 #define AF_IN_T          0.32f   // the countdown in over this, from AF_NEXT_AT
 #define AF_NEXT_AT       0.15f
 #define AF_GROUND_T      0.4f    // the map under it coming in over this
@@ -74,11 +75,11 @@ qbool After_Up(void)
 	return af.at != 0;
 }
 
-// Done: closed, the state told (mid-series, the game: back to it).
+// Done: closed; mid-series, the state told (the game: back to it).
 static void After_Done(qbool to_game)
 {
 	After_Close();
-	Match_AfterDone(to_game);
+	if (to_game) Match_AfterDone();
 }
 
 // Under it all: the map just played, darkened.
@@ -94,8 +95,8 @@ static void Draw_AfNext(float t)
 	float left = max(0.0f, AF_NEXT_SECS - t), o = PushAlpha(ArriveIn(t, AF_NEXT_AT, AF_IN_T));
 	qwl_text_t k = TLabel(12, COL_FG_2), n = THead(52, COL_WHITE);
 	k.track = 0.3f;
-	UI_TextBox(Rect(CW - AF_NEXT_R - 400, AF_NEXT_Y, 400, 18), k, HA_RIGHT, VA_MIDDLE, va("MAP %d OF %d IN", af.r.map_no + 1, af.r.maps));
-	UI_TextBox(Rect(CW - AF_NEXT_R - 400, AF_NEXT_Y + 22, 400, 56), n, HA_RIGHT, VA_MIDDLE, va("%d", (int)ceil(left)));
+	UI_TextBox(Rect(CW - AF_NEXT_R - AF_NEXT_W, AF_NEXT_Y, AF_NEXT_W, 18), k, HA_RIGHT, VA_MIDDLE, va("MAP %d OF %d IN", af.r.map_no + 1, af.r.maps));
+	UI_TextBox(Rect(CW - AF_NEXT_R - AF_NEXT_W, AF_NEXT_Y + 22, AF_NEXT_W, 56), n, HA_RIGHT, VA_MIDDLE, va("%d", (int)ceil(left)));
 	PopAlpha(o);
 }
 
@@ -128,7 +129,7 @@ static qbool After_SeriesOn(float t)
 	if (out <= 0) { After_Done(true); return false; }   // the next map's up: the game it is
 	{
 		float o = PushAlpha(out);
-		Join_Draw(ts, "SWITCHING MAP");
+		Join_Draw(ts, "SWITCHING MAP", NULL);
 		PopAlpha(o);
 	}
 	return true;

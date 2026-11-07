@@ -7,6 +7,7 @@ See qwl_host.h.
 #include "menu.h"
 #include "qsound.h"
 #include "qwl_api.h"
+#include "qwl_clip.h"
 #include "qwl_host.h"
 #include "r_texture.h"
 #include "r_local.h"
@@ -15,6 +16,14 @@ See qwl_host.h.
 #include "qwl_pool.h"
 #include "qwl_stream.h"
 #include "qwl_voice.h"
+
+#include <SDL_atomic.h>
+#include <SDL_thread.h>
+
+// Upstream globals no header declares: the scoreboard's up (sbar.c), the
+// hardware gamma's own (r_palette.c).
+extern qbool sb_showscores;
+extern float vid_gamma;
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
 cvar_t qwl_font         = { "qwl_font", "qwleague" };
@@ -95,7 +104,6 @@ int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max)
 qbool QWL_Host_SkinIs32(const char *name)
 {
 	static const char *const ext[] = { "png", "tga", "jpg" };
-	extern cvar_t gl_no24bit;
 	int i;
 	if (gl_no24bit.integer) return false;   // the game wears the .pcx then
 	for (i = 0; i < (int)(sizeof(ext) / sizeof(*ext)); i++) {
@@ -134,6 +142,7 @@ qbool QWL_Host_WantsText(void)
 #define FLY_WALL    48.0f    // ...stopping this short of a wall
 #define FLY_LIFT    24.0f    // a spawn's camera this far over the eye...
 #define FLY_PITCH   10.0f    // ...looking down this much
+#define FLY_HOLD    2        // an ask holds this many frames on (the 3D view's drawn before the screen asks again)
 #define LAND_SECS   2.2f     // after it (the screen gone to black), into the player's eyes over this long: high over them...
 #define LAND_FADE   0.45f    // ...out of the black over this...
 #define LAND_HIGH   150.0f   // ...this far up (short of a ceiling), looking down on them...
@@ -142,7 +151,7 @@ qbool QWL_Host_WantsText(void)
 #define LAND_BACK   110.0f   // ...this far back...
 #define LAND_UP     48.0f    // ...this far up...
 #define LAND_PITCH  20.0f    // ...looking down at them this much; then pushed in
-#define COL_LAND_FADE(a) RGBA_TO_COLOR(0, 0, 0, (a))   // the black it comes out of, a deep
+#define LAND_BLACK  0        // the black it comes out of (the palette's: the engine has no theme)
 #define LAND_SELF   24.0f    // their own model shown while the camera's further than this from their eyes
 
 static int    fly_frame = -10;   // the frame the screen last asked for it
@@ -205,7 +214,7 @@ void QWL_Host_Flyover(float t)
 
 qbool QWL_Host_Flying(void)
 {
-	return cls.state == ca_active && cls.framecount - fly_frame <= 2;
+	return cls.state == ca_active && cls.framecount - fly_frame <= FLY_HOLD;
 }
 
 static float Fly_Ease(float u)
@@ -282,7 +291,7 @@ void QWL_Host_DrawLandFade(void)
 	if (cls.state != ca_active) return;
 	if (fly_live && cls.framecount != fly_frame) a = 1;   // let go this frame: black till the camera's over the player
 	else if (land_at) a = 1 - (float)((curtime - land_at) / LAND_FADE);
-	if (a > 0) Draw_AlphaFillRGB(0, 0, vid.width, vid.height, COL_LAND_FADE((byte)(255 * min(a, 1))));
+	if (a > 0) Draw_AlphaFill(0, 0, vid.width, vid.height, LAND_BLACK, min(a, 1));
 }
 
 qbool QWL_Host_Landing(void)
@@ -300,7 +309,7 @@ qbool QWL_Host_Camera(vec3_t org, vec3_t ang)
 	vec3_t fwd;
 	float d;
 	if (cls.state != ca_active || !cl.model_name[1][0]) { fly_live = false; land_at = 0; fly_self = false; return false; }
-	if (cls.framecount - fly_frame > 1) {   // not asked for: the way in once it's let go
+	if (cls.framecount - fly_frame > FLY_HOLD) {   // not asked for: the way in once it's let go
 		if (fly_live) { fly_live = false; land_at = curtime; }
 		if (land_at && Fly_Land(org, ang)) return true;
 		fly_self = false;
@@ -328,14 +337,25 @@ qbool QWL_Host_Camera(vec3_t org, vec3_t ang)
 // player's curve — the hardware ramp's (V_UpdatePalette) — before anything 2D
 // is drawn on it: GLM_QWL_WorldGamma in the modern renderer,
 // GLC_QWL_WorldGamma in the classic one.
+static float GammaNeutral(void);
+
+void QWL_Host_PlayerGamma(float *gamma, float *contrast)
+{
+	*gamma = bound(0.3f, v_gamma.value, 3);
+	*contrast = bound(1, v_contrast.value, 3);
+}
+
+void QWL_Host_ShowScores(qbool show)
+{
+	sb_showscores = show;
+}
+
 void QWL_Host_WorldGamma(void)
 {
-	extern float vid_gamma;
 	float g, k;
 	if (!QWL_Host_Flying() && !QWL_Host_Previewing()) return;
-	if (QWL_UI_GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
-	g = bound(0.3f, v_gamma.value, 3);
-	k = bound(1, v_contrast.value, 3);
+	if (GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
+	QWL_Host_PlayerGamma(&g, &k);
 	if (R_OldGammaBehaviour() && vid_gamma != 1.0f) {
 		k = (float)pow(k, vid_gamma);
 		g = g / vid_gamma;
@@ -498,7 +518,11 @@ void QWL_Host_SetReplayNeutral(float n)
 	replay_neutral = bound(0.0f, n, 1.0f);
 }
 
-float QWL_UI_GammaNeutral(void)
+// How far gamma / contrast go to neutral now (0 the player's, 1 neutral): 1
+// on the screen's pages; over a replay, how much of its controls show (the
+// UI says each frame) — the game dims to neutral under them like a video
+// player's, and comes back to the player's look as they fade.
+static float GammaNeutral(void)
 {
 	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
 	return QWL_Clip_Active() ? replay_neutral : 1;
@@ -506,7 +530,44 @@ float QWL_UI_GammaNeutral(void)
 
 float QWL_UI_Neutralize(float v)
 {
-	return v + (1 - v) * QWL_UI_GammaNeutral();
+	return v + (1 - v) * GammaNeutral();
+}
+
+// The tables QWL_TableFull was told of: their names copied (a live-reloaded
+// UI's literals go with its DLL), each said once, in the console on the main
+// thread — a worker's note waits for its next frame (QWL_Ambience_Frame).
+#define TF_TABLES 32
+static char         tf_name[TF_TABLES][64];
+static int          tf_size[TF_TABLES];
+static int          tf_noted;   // under tf_lock; an entry below it never changes again
+static int          tf_said;    // main thread: those said so far
+static SDL_SpinLock tf_lock;
+static SDL_threadID main_thread;   // QWL_Host_Init's
+
+static void TableFull_Say(void)
+{
+	int n;
+	SDL_AtomicLock(&tf_lock);
+	n = tf_noted;
+	SDL_AtomicUnlock(&tf_lock);
+	for (; tf_said < n; tf_said++) {
+		Com_Printf("&cf00qwl&r: %s is full (%d): raise it\n", tf_name[tf_said], tf_size[tf_said]);
+	}
+}
+
+void QWL_TableFull(const char *table, int size)
+{
+	int i;
+	SDL_AtomicLock(&tf_lock);
+	for (i = 0; i < tf_noted && strncmp(tf_name[i], table, sizeof(tf_name[i]) - 1); i++) {
+	}
+	if (i == tf_noted && i < TF_TABLES) {
+		strlcpy(tf_name[i], table, sizeof(tf_name[i]));
+		tf_size[i] = size;
+		tf_noted++;
+	}
+	SDL_AtomicUnlock(&tf_lock);
+	if (main_thread && SDL_ThreadID() == main_thread) TableFull_Say();
 }
 
 // The local player's channel playing the ambience, NULL when none is (an
@@ -525,6 +586,7 @@ void QWL_Ambience_Frame(void)
 	qbool want = key_dest == key_menu && m_state == m_qwleague && !QWL_Clip_Active();
 	channel_t *ch;
 	sfx_t *sfx;
+	TableFull_Say();   // what workers found full, said here
 	if (!snd_initialized || !snd_started) return;
 	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
 	ch = Ambience_Channel();
@@ -539,17 +601,6 @@ void QWL_Ambience_Frame(void)
 	if (ch) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
 }
 
-void QWL_TableFull(const char *table, int size)
-{
-	static const char *said[32];
-	int i;
-	for (i = 0; i < (int)(sizeof(said) / sizeof(said[0])) && said[i]; i++) {
-		if (!strcmp(said[i], table)) return;
-	}
-	if (i < (int)(sizeof(said) / sizeof(said[0]))) said[i] = table;
-	Com_Printf("&cf00qwl&r: %s is full (%d): raise it\n", table, size);
-}
-
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
@@ -560,6 +611,7 @@ void QWL_Host_Init(void)
 		return;
 	}
 	done = true;
+	main_thread = SDL_ThreadID();
 	Cvar_SetCurrentGroup(CVAR_GROUP_MENU);
 	for (i = 0; i < (int)(sizeof(vars) / sizeof(vars[0])); i++) {
 		Cvar_Register(vars[i]);

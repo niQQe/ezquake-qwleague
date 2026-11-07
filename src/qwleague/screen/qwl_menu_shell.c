@@ -1,9 +1,18 @@
 /*
-QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
+QWLeague screen — the shell: backdrop, top bar with PLAY, the sub-bar, the
+queue box, the offline strip, footer hints.
 */
 
 #include "qwl_match.h"
 #include "qwl_host.h"
+
+// The PLAY tab (tools/qwl_assets.py's TB_TAB_*; its corners a card's): over
+// the band and under it by TB_TAB_OVER.
+#define TB_TAB_W    260
+#define TB_TAB_OVER 13
+#define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
+#define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
+#define QWL_SPIN_R  17                    // the spinner's radius (the queue's, ENTERING ...'s)
 
 #define TB_HOME_WASH     0.16f   // the HOME block off its page: the accent washed over the bar this much (a nav cell's hover)...
 #define TB_HOME_WASH_HOT 0.30f   // ...under the pointer this much (an open cell's)
@@ -14,6 +23,13 @@ QWLeague screen — the shell: backdrop, top bar with PLAY, footer hints.
 #define TB_HOME_W SUBNAV_X                // the home block (the sub-bar starts at its edge)
 #define NAV_PX    19                      // the nav's type
 #define TB_AVATAR 40                      // your avatar on the bar, in a square cell the bar's height (even room round it)
+#define TB_GEAR_W 62                      // the account cluster's cells: settings...
+#define TB_CELL_W 58                      // ...the patch notes, the friends, the bell
+#define TB_ICON   22                      // ...their icons (the friends' a little bigger)
+#define TB_ICON_PALS 24
+#define TB_NAV_END 30                     // the nav stops this short of PLAY's wing end and of the account cluster
+#define PILL_H    15                      // a count on a button's shoulder: its pill, this tall at least as wide...
+#define PILL_UP   19                      // ...its top this far over the cell's middle
 
 typedef struct { const char *label, *brief; int tab; } qwl_nav_t;
 // Your profile isn't in it: the avatar opens it (Draw_Account).
@@ -160,8 +176,8 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 	qwl_text_t t = TLabel(8, COL_WHITE);
 	const char *s = n > 9 ? "9+" : va("%d", n);
 	float w = UI_TextWidth(t, s) + 8;
-	qwl_rect_t b = Rect(cell.x + cell.w / 2, cell.y + cell.h / 2 - 19, max(15.0f, w), 15);
-	UI_NineSliceTint(b, 7.5f, "rr-white", c, 1.0f);
+	qwl_rect_t b = Rect(cell.x + cell.w / 2, cell.y + cell.h / 2 - PILL_UP, max((float)PILL_H, w), PILL_H);
+	UI_NineSliceTint(b, PILL_H / 2.0f, "rr-white", c, 1.0f);
 	UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, s);
 }
 
@@ -173,26 +189,25 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 static float Draw_Account(void)
 {
 	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
-	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, TB_H, 0), notes = RCutRight(&row, 58, 0), pals = RCutRight(&row, 58, 0), bell = RCutRight(&row, 58, 0);
-	qwl_me_t me = QWL_API_Me();
+	qwl_rect_t gear = RCutRight(&row, TB_GEAR_W, 0), av = RCutRight(&row, TB_H, 0), notes = RCutRight(&row, TB_CELL_W, 0), pals = RCutRight(&row, TB_CELL_W, 0), bell = RCutRight(&row, TB_CELL_W, 0);
 	qbool on;
 	int n;
 
 	on = tab == TAB_SETTINGS || tab == TAB_SETUP;
 	UI_NavCell(gear, HIT_SETTINGS, on, UI_HoverK(HIT_SETTINGS));
-	UI_Pic(RCentered(gear, 22, 22), "icon-gear", on || UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
+	UI_Pic(RCentered(gear, TB_ICON, TB_ICON), "icon-gear", on || UI_Hover() == HIT_SETTINGS ? 1.0f : 0.75f);
 	UI_Region(HIT_SETTINGS, gear);
 
 	// the avatar: your profile (it has no place in the nav)
 	on = tab == TAB_PROFILE;
 	UI_NavCell(av, HIT_TAB0 + TAB_PROFILE, on, UI_HoverK(HIT_TAB0 + TAB_PROFILE));
-	UI_Avatar(RCentered(av, TB_AVATAR, TB_AVATAR), me.avatar_id, 1.0f);   // yours, as you wear it
+	UI_Avatar(RCentered(av, TB_AVATAR, TB_AVATAR), Me_Now()->avatar_id, 1.0f);   // yours, as you wear it
 	UI_Region(HIT_TAB0 + TAB_PROFILE, av);
 
 	// the patch notes (up over any page), how many updates you haven't read on its shoulder
 	on = News_IsOpen();
 	UI_NavCell(notes, HIT_PATCHNOTES, on, UI_HoverK(HIT_PATCHNOTES));
-	UI_Pic(RCentered(notes, 22, 22), "icon-changelog", on || UI_Hover() == HIT_PATCHNOTES ? 1.0f : 0.85f);
+	UI_Pic(RCentered(notes, TB_ICON, TB_ICON), "icon-changelog", on || UI_Hover() == HIT_PATCHNOTES ? 1.0f : 0.85f);
 	if ((n = News_Unread()) > 0) Draw_CountPill(notes, n, COL_ACCENT);
 	if (UI_Hover() == HIT_PATCHNOTES) UI_Tooltip("PATCH NOTES");
 	UI_Region(HIT_PATCHNOTES, notes);
@@ -201,7 +216,7 @@ static float Draw_Account(void)
 	// shoulder in the accent, else how many are on, in green
 	on = Friends_IsOpen();
 	UI_NavCell(pals, HIT_FRIENDS, on, UI_HoverK(HIT_FRIENDS));
-	UI_Pic(RCentered(pals, 24, 24), "icon-friends", on || UI_Hover() == HIT_FRIENDS ? 1.0f : 0.85f);
+	UI_Pic(RCentered(pals, TB_ICON_PALS, TB_ICON_PALS), "icon-friends", on || UI_Hover() == HIT_FRIENDS ? 1.0f : 0.85f);
 	if ((n = Friends_Asking()) > 0) Draw_CountPill(pals, n, COL_ACCENT);
 	else if ((n = Friends_Online()) > 0) Draw_CountPill(pals, n, COL_WIN_DEEP);
 	UI_Region(HIT_FRIENDS, pals);
@@ -209,7 +224,7 @@ static float Draw_Account(void)
 	// notifications: the bell (its panel open: the open one), how many are unread on its shoulder
 	on = Notify_IsOpen();
 	UI_NavCell(bell, HIT_BELL, on, UI_HoverK(HIT_BELL));
-	UI_Pic(RCentered(bell, 22, 22), "icon-bell", on || UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
+	UI_Pic(RCentered(bell, TB_ICON, TB_ICON), "icon-bell", on || UI_Hover() == HIT_BELL ? 1.0f : 0.85f);
 	if ((n = Notify_Unread()) > 0) Draw_CountPill(bell, n, COL_ACCENT);
 	UI_Region(HIT_BELL, bell);
 	return bell.x;
@@ -238,9 +253,10 @@ void Draw_Entering(qwl_rect_t band, const char *what, float dx)
 // breathing), r its radius, centred at (cx, cy).
 void Draw_Spinner(float cx, float cy, float r)
 {
-	float breathe = 0.86f + 0.14f * (float)sin(curtime * 3.1);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(curtime / SPIN_TURN, 1.0) * 2 * M_PI), COL_WHITE, 1.0f);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(curtime / SPIN_TRI, 1.0) * 2 * M_PI), COL_WHITE, 0.9f);
+	double t = UI_AnimTime();
+	float breathe = 0.86f + 0.14f * (float)sin(t * 3.1);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(t / SPIN_TURN, 1.0) * 2 * M_PI), COL_WHITE, 1.0f);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(t / SPIN_TRI, 1.0) * 2 * M_PI), COL_WHITE, 0.9f);
 }
 
 // PLAY while you're in your match (on its server or not): not a search — IN
@@ -251,7 +267,7 @@ static void Draw_PlayInMatch(qwl_rect_t plate)
 	qbool off = Match_RejoinLeft() >= 0;
 	const char *what = off ? "REJOIN" : "IN MATCH";
 	qwl_text_t t = THead(34, COL_WHITE);
-	float pulse = 0.5f + 0.5f * (float)sin(curtime * 7.0), tw, x, cy = plate.y + plate.h / 2 - 2;
+	float pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * 7.0), tw, x, cy = plate.y + plate.h / 2 - 2;
 	color_t dot = COL_LOSS;
 	t.track = 0.06f;
 	if (!off) {
@@ -282,7 +298,7 @@ static void Draw_PlayQueueing(qwl_rect_t plate)
 	UI_ClipBegin(plate);
 	UI_BlendAdd();
 	for (i = 0; i < SPIN_RINGS; i++) {
-		float u = (float)fmod(curtime / SPIN_RING_T + (double)i / SPIN_RINGS, 1.0), d = QWL_SPIN_R * 2 + reach * EaseOutCubic(u);
+		float u = (float)fmod(UI_AnimTime() / SPIN_RING_T + (double)i / SPIN_RINGS, 1.0), d = QWL_SPIN_R * 2 + reach * EaseOutCubic(u);
 		float a = Clamp01(u / 0.2f) * (1 - u) * (1 - u);   // in from nothing, out to nothing: no ring starts or ends with a blink
 		UI_Pic(RCentered(Rect(cx, cy, 0, 0), d, d), "ring-soft", SPIN_RING_A * a);
 	}
@@ -308,9 +324,10 @@ static qwl_rect_t BarBand(void)
 // White light, added over what's there: PLAY's while you're in a queue.
 static void Draw_FacetDrift(qwl_rect_t r, float rows, float rise_v, float base, float flare)
 {
+	double now = UI_AnimTime();
 	float rh = r.h / rows, side = rh / TRI_H;   // a row's height, a triangle's side
-	float rise = (float)fmod(curtime * rise_v, (double)rh);
-	int row0 = (int)floor(curtime * rise_v / rh);   // rows risen so far: a row's own number is j - row0, kept as it goes up
+	float rise = (float)fmod(now * rise_v, (double)rh);
+	int row0 = (int)floor(now * rise_v / rh);   // rows risen so far: a row's own number is j - row0, kept as it goes up
 	int cols = (int)(r.w / side) + 3, j, i, up;
 	UI_ClipBegin(r);
 	UI_BlendAdd();
@@ -321,7 +338,7 @@ static void Draw_FacetDrift(qwl_rect_t r, float rows, float rise_v, float base, 
 			for (up = 0; up < 2; up++) {
 				float x = r.x + i * side + (up ? 0 : side * 0.5f) - ((jw & 1) ? side * 0.5f : 0);
 				float ph = Hash01(jw * 977 + i * 31 + up), period = 2.0f + 2.5f * Hash01(jw * 131 + i * 7 + up + 5000);
-				float wave = (float)sin(2 * M_PI * (curtime / period + ph));
+				float wave = (float)sin(2 * M_PI * (now / period + ph));
 				float k = base + flare * (float)pow(max(0.0f, wave), 6.0);   // a brief flare, then nothing a while
 				UI_PicTint(Rect(x, y, side, rh), up ? "facet-up" : "facet-down", COL_WHITE, k);
 			}
@@ -339,106 +356,98 @@ static void Draw_FacetDrift(qwl_rect_t r, float rows, float rise_v, float base, 
 #define SEARCH_RISE   9.0f    // ...drifting up this many units a second...
 #define SEARCH_BASE   0.04f   // ...every triangle this faint...
 #define SEARCH_FLARE  0.30f   // ...and at its flare this bright
+#define CALL_COPIES   6       // PLAY calling (not on it, not searching): copies of its outline going out...
+#define CALL_PERIOD   2.6     // ...each taking this long (seconds)...
+#define CALL_MARGIN   46      // ...the aura sprite's margin round the tab (topbar-play-aura)...
+#define CALL_GROW     0.6f    // ...growing this much as it goes...
+#define CALL_GLOW_W   520     // ...and a glow round it all, this big
+#define CALL_GLOW_H   240
+#define PULSE_W       1.8     // the bar's slow pulse (the wings' warmth, the call's glow), radians a second
+#define ARRIVE_T      0.7f    // arriving on PLAY: a flare out along the band over this
 
+// What PLAY is doing now: on its page, searching (a queue), a match found,
+// in your match; the pointer on it; the bar's slow pulse.
+typedef struct { qbool here, hot, queued, found, ingame; float pulse; } qwl_playtab_t;
 
-/*
-Top bar, after Overwatch's: a black strip, then a flat dark band in two
-wings, ending square and sharp either side of the black the PLAY tab stands
-in, the tab over and under the band (its corners a card's). Home block at the
-far left, nav in the left wing, account cluster in the right wing with the
-avatar and settings flush to the edge. The tab is
-baked (tools/qwl_assets.py "top bar"); its size is mirrored by the TB_*
-constants. `in`: seconds since the nav came (back) up; it fades in.
-*/
-static void Draw_MainBar(float in)
+// The band: two flat wings, ending square and sharp either side of the black
+// the tab stands in (that black under the wings' ends: nothing shows
+// between); the wings' ends warm with PLAY's light, the accent rising along
+// each towards it.
+static void MainBar_Band(float wing_l, float wing_r, float pulse)
 {
-	float cx = CW / 2;
-	float pulse = 0.5f + 0.5f * (float)sin(curtime * 1.8);
-	qwl_rect_t tabr = Rect(cx - TB_TAB_W / 2, TB_TAB_Y, TB_TAB_W, TB_TAB_H);
-	float wing_l = UI_SnapX(cx - TB_TAB_W / 2 - TB_GAP_X);   // the left wing ends here...
-	float wing_r = UI_SnapX(cx + TB_TAB_W / 2 + TB_GAP_X);   // ...the right one starts here (on pixels: they meet the black exactly)
-	qbool play_hot = (UI_Hover() == HIT_TAB0 + TAB_PLAY);
-	qbool queued = Match_QueueState() != Q_IDLE;   // in a queue: PLAY works, on every page
-	qbool ingame = Match_QueueState() == Q_INGAME;   // ...in your match: not searching, the spinner's not its
-	qbool found = queued && !ingame && Match_QueueState() != Q_SEARCHING;   // ...a match found, on its way to it (the ready check, the lobby): lit green
-	float cluster_x, old, left_end;
-	int nav_split;   // the nav items the left wing holds; the rest go right
+	qwl_rect_t band = BarBand();
+	UI_Fill(Rect(wing_l - 1, band.y, wing_r - wing_l + 2, band.h), COL_BLACK);
+	UI_Pic(Rect(0, band.y, wing_l, band.h), "topbar-band", 1.0f);
+	UI_Pic(Rect(wing_r, band.y, CW - wing_r, band.h), "topbar-band", 1.0f);
+	UI_PicTint(Rect(wing_l - TB_WING_GLOW_W, band.y, TB_WING_GLOW_W, band.h), "ramp-x", COL_ACCENT, TB_WING_GLOW + 0.06f * pulse);
+	UI_PicTint(Rect(wing_r, band.y, TB_WING_GLOW_W, band.h), "ramp-x-r", COL_ACCENT, TB_WING_GLOW + 0.06f * pulse);
+}
 
-	// band: two flat wings, ending square and sharp either side of the black the
-	// tab stands in (that black under the wings' ends: nothing shows between)
-	{
-		qwl_rect_t band = BarBand();
-		UI_Fill(Rect(wing_l - 1, band.y, wing_r - wing_l + 2, band.h), COL_BLACK);
-		UI_Pic(Rect(0, band.y, wing_l, band.h), "topbar-band", 1.0f);
-		UI_Pic(Rect(wing_r, band.y, CW - wing_r, band.h), "topbar-band", 1.0f);
-		// the wings' ends warm with PLAY's light: the accent rising along each towards it
-		UI_PicTint(Rect(wing_l - TB_WING_GLOW_W, band.y, TB_WING_GLOW_W, band.h), "ramp-x", COL_ACCENT, TB_WING_GLOW + 0.06f * pulse);
-		UI_PicTint(Rect(wing_r, band.y, TB_WING_GLOW_W, band.h), "ramp-x-r", COL_ACCENT, TB_WING_GLOW + 0.06f * pulse);
-	}
-
-	// home block
-	UI_Preload("topbar-play-hot");   // (the lit plate loading ahead of the first hover: it never shows black)
-	UI_Preload("topbar-play-found");
-	// HOME open: the clear accent; elsewhere the bar with a wash of it, as a
-	// nav cell under the pointer (stronger under it: an open cell's)
+// The home block: HOME open, the clear accent; elsewhere the bar with a wash
+// of it, as a nav cell under the pointer (stronger under it: an open
+// cell's); the QWL mark on it, as the way home.
+#define TB_MARK_H 32
+static void MainBar_Home(void)
+{
+	float mw = TB_MARK_H * 396.0f / 416.0f;   // (logo-mark-white's aspect)
 	if (tab == TAB_HOME) UI_Pic(Rect(0, TB_Y, TB_HOME_W, TB_H), "topbar-home", 1.0f);
 	else {
 		float k = UI_HoverK(HIT_HOME);
 		UI_Fill(Rect(0, TB_Y, TB_HOME_W, TB_H), QWL_RGB(QWL_HEX_ACCENT, (int)(255 * (TB_HOME_WASH + (TB_HOME_WASH_HOT - TB_HOME_WASH) * k))));
 	}
-	{   // the QWL mark, as the way home
-		float mh = 32, mw = mh * 396.0f / 416.0f;
-		UI_Pic(Rect(TB_HOME_W / 2 - mw / 2, TB_Y + TB_H / 2 - mh / 2, mw, mh), "logo-mark-white", 1.0f);
-	}
+	UI_Pic(Rect(TB_HOME_W / 2 - mw / 2, TB_Y + TB_H / 2 - TB_MARK_H / 2, mw, TB_MARK_H), "logo-mark-white", 1.0f);
 	UI_Region(HIT_HOME, Rect(0, TB_Y, TB_HOME_W, TB_H));
+}
 
-	cluster_x = Draw_Account();
-	old = PushAlpha(EaseOutCubic(Clamp01(in / 0.3f)));
-
-	// the nav from the home block across the left wing, as far as it goes
-	nav_split = NavLeftCount(wing_l - 30 - (TB_HOME_W + NAV_GAP / 2));
-	left_end = Draw_NavGroup(nav_items, nav_split, TB_HOME_W + NAV_GAP / 2, wing_l - 30, false);   // the first cell starts where the home block ends
-
-	// PLAY tab: its light radiates sideways along the band (like Overwatch's),
-	// then the plate, then the word centred on it (the QWL mark lives in the
-	// home block now)
-	// radiance: the tab emits light from its whole outline. Copies of its
-	// blurred outline grow outward from the centre and fade; each is softer
-	// than the spacing between them, so it reads as one continuous outflow.
-	if (tab != TAB_PLAY && !queued) {   // the call to come: not on PLAY (where you are), nor while it's searching
-		const int copies = 6;
-		const double period = 2.6;          // seconds for light to travel out
-		const float aw = TB_TAB_W + 2 * 46, ah = TB_TAB_H + 2 * 46;   // sprite incl. margin
-		float tcx = tabr.x + tabr.w / 2, tcy = tabr.y + tabr.h / 2;
-		int k;
-		for (k = 0; k < copies; k++) {
-			float u = (float)fmod(curtime / period + (double)k / copies, 1.0);
-			float sc = 1.0f + 0.6f * u;
-			float a = 0.75f * (float)pow(1.0 - u, 1.5) * (float)min(1.0, u * 4.0);
-			if (play_hot) a *= 1.35f;
-			UI_Pic(Rect(tcx - aw * sc / 2, tcy - ah * sc / 2, aw * sc, ah * sc), "topbar-play-aura", a);
-		}
-		// a steady core so the edge never goes dark between copies, and a glow round it all
-		UI_Pic(Rect(tcx - aw / 2, tcy - ah / 2, aw, ah), "topbar-play-aura", play_hot ? 0.7f : 0.5f);
-		UI_Pic(Rect(cx - 260, tabr.y + tabr.h / 2 - 120, 520, 240), "glow-accent", 0.2f + 0.15f * pulse + (play_hot ? 0.15f : 0.0f));
+// PLAY calling, while you're neither on it nor searching: its light radiating
+// sideways along the band (like Overwatch's) — copies of its blurred outline
+// growing outward from its centre and fading, each softer than the spacing
+// between them, so it reads as one continuous outflow; a steady core so the
+// edge never goes dark between copies, and a glow round it all.
+static void MainBar_Call(qwl_rect_t tabr, const qwl_playtab_t *P)
+{
+	const float aw = TB_TAB_W + 2 * CALL_MARGIN, ah = TB_TAB_H + 2 * CALL_MARGIN;   // the sprite, its margin and all
+	float tcx = tabr.x + tabr.w / 2, tcy = tabr.y + tabr.h / 2;
+	double t = UI_AnimTime();
+	int k;
+	for (k = 0; k < CALL_COPIES; k++) {
+		float u = (float)fmod(t / CALL_PERIOD + (double)k / CALL_COPIES, 1.0);
+		float sc = 1.0f + CALL_GROW * u;
+		float a = 0.75f * (float)pow(1.0 - u, 1.5) * (float)min(1.0, u * 4.0);
+		if (P->hot) a *= 1.35f;
+		UI_Pic(Rect(tcx - aw * sc / 2, tcy - ah * sc / 2, aw * sc, ah * sc), "topbar-play-aura", a);
 	}
-	if (found && Match_FoundAge() >= 0) {   // a match found: a flash of green off it as it lights, then its light breathing till the ready modal's up
+	UI_Pic(Rect(tcx - aw / 2, tcy - ah / 2, aw, ah), "topbar-play-aura", P->hot ? 0.7f : 0.5f);
+	UI_Pic(Rect(tcx - CALL_GLOW_W / 2, tcy - CALL_GLOW_H / 2, CALL_GLOW_W, CALL_GLOW_H), "glow-accent", 0.2f + 0.15f * P->pulse + (P->hot ? 0.15f : 0.0f));
+}
+
+// The tab's plate as PLAY is: a match found, a flash of green off it as it
+// lights, then its light breathing till the ready modal's up; in your match,
+// lit and still; searching, lit (a match found: green), facets drifting up
+// inside it; on its page, its colour quieter; else plain, lit under the
+// pointer. Pressed, it flashes as a nav cell does, filled white cooling to
+// the hot accent, its light flaring round it; arriving on its page, a flare
+// runs out along the band from it, both ways, and fades.
+static void MainBar_Plate(qwl_rect_t tabr, const qwl_playtab_t *P)
+{
+	float cx = tabr.x + tabr.w / 2;
+	if (P->found && Match_FoundAge() >= 0) {
 		float u = Clamp01(Match_FoundAge() / FOUND_FLASH_T), a = (1 - u) * (1 - u), k = EaseOutCubic(u);
 		UI_BlendAdd();
-		UI_PicTint(RCentered(tabr, tabr.w * (1.3f + 1.4f * k), tabr.h * (1.8f + 2.6f * k)), "glow-white", COL_WIN, FOUND_GLOW_A * a + FOUND_BREATH_A * (0.5f + 0.5f * (float)sin(curtime * 5)));
+		UI_PicTint(RCentered(tabr, tabr.w * (1.3f + 1.4f * k), tabr.h * (1.8f + 2.6f * k)), "glow-white", COL_WIN, FOUND_GLOW_A * a + FOUND_BREATH_A * (0.5f + 0.5f * (float)sin(UI_AnimTime() * 5)));
 		UI_BlendNormal();
 	}
-	if (ingame) UI_Plate(tabr, "topbar-play-hot", 1.0f);   // in your match: lit and still (Draw_PlayInMatch)
-	else if (queued) {   // searching: lit, facets drifting up inside it (nothing leaves it); a match found, in green
-		UI_Plate(tabr, found ? "topbar-play-found" : "topbar-play-hot", 1.0f);
+	if (P->ingame) UI_Plate(tabr, "topbar-play-hot", 1.0f);
+	else if (P->queued) {
+		UI_Plate(tabr, P->found ? "topbar-play-found" : "topbar-play-hot", 1.0f);
 		Draw_FacetDrift(tabr, SEARCH_ROWS, SEARCH_RISE, SEARCH_BASE, SEARCH_FLARE);
 	}
-	else if (tab == TAB_PLAY) UI_PlateTint(tabr, "topbar-play", COL_SUBDUED, 1.0f);   // where you are: its colour quieter, still solid
+	else if (P->here) UI_PlateTint(tabr, "topbar-play", COL_SUBDUED, 1.0f);   // where you are: its colour quieter, still solid
 	else {
 		UI_Plate(tabr, "topbar-play", 1.0f);
-		if (play_hot) UI_Plate(tabr, "topbar-play-hot", 1.0f);   // (lit over it: still loading, the plain one shows)
+		if (P->hot) UI_Plate(tabr, "topbar-play-hot", 1.0f);   // (lit over it: still loading, the plain one shows)
 	}
-	{   // pressed: it flashes as a nav cell does, filled white cooling to the hot accent (the word stays on it), its light flaring round it
+	{   // pressed (the word stays on it)
 		float u = Clamp01(UI_FlashSince(HIT_TAB0 + TAB_PLAY) / UI_FLASH_S);
 		if (u < 1) {
 			float e = 1 - (1 - u) * (1 - u);
@@ -449,9 +458,8 @@ static void Draw_MainBar(float in)
 			UI_NineSliceTint(tabr, QWL_RADIUS_SOFT, "rr-white", c, 1 - e);
 		}
 	}
-	if (tab == TAB_PLAY) {
-		// arriving: a flare runs out along the band from the tab, both ways, and fades
-		float u = Clamp01(PageClock() / 0.7f), w = CW * (0.15f + 0.85f * EaseOutCubic(u)), a = (1 - u) * (1 - u);
+	if (P->here) {   // arriving
+		float u = Clamp01(PageClock() / ARRIVE_T), w = CW * (0.15f + 0.85f * EaseOutCubic(u)), a = (1 - u) * (1 - u);
 		if (a > 0.01f) {
 			UI_BlendAdd();
 			UI_PicTint(Rect(cx - w / 2, TB_Y + TB_H - 14, w, 28), "glow-white", COL_ACCENT_HOT, 0.9f * a);
@@ -459,7 +467,13 @@ static void Draw_MainBar(float in)
 			UI_BlendNormal();
 		}
 	}
-	if (found && Match_FoundAge() >= 0) {   // ...white as it lights, cooling; MATCH FOUND on it
+}
+
+// What's on the tab: MATCH FOUND (white as it lights, cooling), IN MATCH /
+// REJOIN, the search's spinner, else PLAY.
+static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
+{
+	if (P->found && Match_FoundAge() >= 0) {
 		qwl_text_t t = THead(30, COL_WHITE);
 		float u = Clamp01(Match_FoundAge() / FOUND_FLASH_T);
 		UI_BlendAdd();
@@ -468,19 +482,61 @@ static void Draw_MainBar(float in)
 		t.track = 0.06f;
 		UI_TextBox(Rect(tabr.x, tabr.y, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "MATCH FOUND");
 	}
-	else if (ingame) Draw_PlayInMatch(tabr);
-	else if (queued) Draw_PlayQueueing(tabr);   // searching: what's happening and the time, in PLAY's place
+	else if (P->ingame) Draw_PlayInMatch(tabr);
+	else if (P->queued) Draw_PlayQueueing(tabr);   // searching: what's happening and the time, in PLAY's place
 	else {
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
 		UI_TextBox(Rect(tabr.x, tabr.y, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
 	}
+}
+
+/*
+Top bar, after Overwatch's: a black strip, then a flat dark band in two
+wings, ending square and sharp either side of the black the PLAY tab stands
+in, the tab over and under the band (its corners a card's). Home block at the
+far left, nav in the left wing, account cluster in the right wing with the
+avatar and settings flush to the edge. The tab is baked (tools/qwl_assets.py
+"top bar"); its size is mirrored by the TB_* constants. `in`: seconds since
+the nav came (back) up; it fades in.
+*/
+static void Draw_MainBar(float in)
+{
+	float cx = CW / 2;
+	qwl_rect_t tabr = Rect(cx - TB_TAB_W / 2, TB_TAB_Y, TB_TAB_W, TB_TAB_H);
+	float wing_l = UI_SnapX(cx - TB_TAB_W / 2 - TB_GAP_X);   // the left wing ends here...
+	float wing_r = UI_SnapX(cx + TB_TAB_W / 2 + TB_GAP_X);   // ...the right one starts here (on pixels: they meet the black exactly)
+	int navs = (int)(sizeof(nav_items) / sizeof(nav_items[0])), nav_split;   // the nav items the left wing holds; the rest go right
+	float cluster_x, old, left_end;
+	qwl_playtab_t P;
+	P.here = tab == TAB_PLAY;
+	P.hot = UI_Hover() == HIT_TAB0 + TAB_PLAY;
+	P.queued = Match_QueueState() != Q_IDLE;                                   // in a queue: PLAY works, on every page
+	P.ingame = Match_QueueState() == Q_INGAME;                                 // ...in your match: not searching, the spinner's not its
+	P.found = P.queued && !P.ingame && Match_QueueState() != Q_SEARCHING;      // ...a match found, on its way to it (the ready check, the lobby): lit green
+	P.pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * PULSE_W);
+
+	MainBar_Band(wing_l, wing_r, P.pulse);
+	UI_Preload("topbar-play-hot");   // (the lit plate loading ahead of the first hover: it never shows black)
+	UI_Preload("topbar-play-found");
+	MainBar_Home();
+	cluster_x = Draw_Account();
+	old = PushAlpha(EaseOutCubic(Clamp01(in / 0.3f)));
+
+	// the nav from the home block across the left wing, as far as it goes
+	nav_split = NavLeftCount(wing_l - TB_NAV_END - (TB_HOME_W + NAV_GAP / 2));
+	left_end = Draw_NavGroup(nav_items, nav_split, TB_HOME_W + NAV_GAP / 2, wing_l - TB_NAV_END, false);   // the first cell starts where the home block ends
+
+	// PLAY: its call, its plate, the word on it
+	if (!P.here && !P.queued) MainBar_Call(tabr, &P);
+	MainBar_Plate(tabr, &P);
+	MainBar_Word(tabr, &P);
 	UI_Region(HIT_TAB0 + TAB_PLAY, tabr);
 
 	// the rest of it after the PLAY tab, up to the account cluster: its first
 	// label as far from PLAY as the left wing's last (PLAY in the middle of them)
-	if (nav_split < (int)(sizeof(nav_items) / sizeof(nav_items[0])))
-		Draw_NavGroup(nav_items + nav_split, (int)(sizeof(nav_items) / sizeof(nav_items[0])) - nav_split, wing_r + max(30.0f, wing_l - left_end), cluster_x - 30, false);
+	if (nav_split < navs)
+		Draw_NavGroup(nav_items + nav_split, navs - nav_split, wing_r + max((float)TB_NAV_END, wing_l - left_end), cluster_x - TB_NAV_END, false);
 	PopAlpha(old);
 }
 
@@ -515,10 +571,10 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 
 	UI_Pic(BarBand(), "topbar-band", 1.0f);
 	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
-	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), 22, 22), "icon-chevron-left", COL_WHITE, 1.0f);
+	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), TB_ICON, TB_ICON), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
-	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected(), HIT_TOPNAV0, in);
+	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected ? own->selected() : 0, HIT_TOPNAV0, in);
 }
 
 // The queue, while you're in one, on every page: a box at the foot of the
@@ -532,6 +588,14 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 #define QB_ROW   30    // a queue
 #define QB_GAP   22    // above the footer
 #define QB_VOICE 64    // your team's voice under it, while you're in a match (qwl_match_voice.c)
+#define QB_PAD   20    // its content in from its sides
+#define QB_RISE  14    // it rises in from this far down
+#define QB_BTN_W 96    // its button...
+#define QB_BTN_H 36
+#define QB_BTN_R 16    // ...this far in from its right
+#define QB_DOT   3.5f  // the live dot before what's happening
+#define QB_MARK_W 4    // a queue's mark in its colour: this wide...
+#define QB_MARK_H 14   // ...this tall
 TRANSIENT static struct {
 	float k;               // how far in
 	double last;           // drawn then (UI_Now)
@@ -565,12 +629,13 @@ TRANSIENT static qwl_rect_t qbox_r;   // the queue box as last drawn (h 0: not u
 
 // A search (or ready, or vote) the server turned down while you're on
 // another page: a toast saying why (PLAY says it over its own bar).
+TRANSIENT static char qb_said[128];   // the refusal last seen ("": none)
+
 static void Queue_SayRefused(void)
 {
-	static char said[128];   // the refusal last seen ("": none)
 	const char *err = Match_Error();
-	if (!strcmp(err, said)) return;
-	strlcpy(said, err, sizeof(said));
+	if (!strcmp(err, qb_said)) return;
+	strlcpy(qb_said, err, sizeof(qb_said));
 	if (err[0] && tab != TAB_PLAY) Notify_Problem("Matchmaking failed", err);
 }
 
@@ -613,7 +678,7 @@ void Draw_QueueBox(void)
 	e = EaseOutCubic(qbox.k);
 	voice = qbox.shown == Q_INGAME && MatchVoice_Shown() && tab != TAB_PLAY;   // (PLAY in a match has it under your side)
 	h = QueueBox_H(qbox.rows, voice);
-	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + 14 * (1 - e) - EaseOutCubic(off_k) * (OFF_H + OFF_LIFT), QB_W, h);   // (over the offline strip, while it's up)
+	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + QB_RISE * (1 - e) - EaseOutCubic(off_k) * (OFF_H + OFF_LIFT), QB_W, h);   // (over the offline strip, while it's up)
 	qbox_r = r;
 	old = PushAlpha(e);
 	UI_Drop(r, 18, 0.7f);
@@ -623,44 +688,45 @@ void Draw_QueueBox(void)
 	kt.track = 0.3f;
 	nt.track = 0.25f;
 	if (s == Q_INGAME && Match_RejoinLeft() >= 0) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
-	UI_TextBox(Rect(r.x + 20, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
+	UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
 	{
-		float x = r.x + 20 + UI_TextWidth(tt, "00:00") + 16, o;
+		float x = r.x + QB_PAD + UI_TextWidth(tt, "00:00") + 16, o;
 		cap = UI_CapHeight(kt);
-		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(curtime * 4.2)) : 1.0f);
-		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, 3.5f, accent);   // live
+		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(UI_AnimTime() * 4.2)) : 1.0f);
+		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, QB_DOT, accent);   // live
 		PopAlpha(o);
 		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
 		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : qbox.shown == Q_INGAME ? Qb_InGame() : "CONNECTING");
 	}
-	if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36), BTN_MUTED, "CANCEL", 0);   // found: the ready modal's
+	if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - QB_BTN_R - QB_BTN_W, r.y + (QB_HEAD - QB_BTN_H) / 2, QB_BTN_W, QB_BTN_H), BTN_MUTED, "CANCEL", 0);   // found: the ready modal's
 	if (s == Q_INGAME) {   // back to it: rejoin; in its warmup, ready; else resume
 		int mn, a, b;
 		qwl_ktx_t ph = Match_GamePhase(&mn, &a, &b);
-		UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - 112, r.y + (QB_HEAD - 36) / 2, 96, 36), BTN_PRIMARY, !Match_OnServer() ? "REJOIN" : ph == KTX_WARMUP ? "READY" : "RESUME", 0);
+		UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - QB_BTN_R - QB_BTN_W, r.y + (QB_HEAD - QB_BTN_H) / 2, QB_BTN_W, QB_BTN_H), BTN_PRIMARY, !Match_OnServer() ? "REJOIN" : ph == KTX_WARMUP ? "READY" : "RESUME", 0);
 	}
 
 	// the queues, a row each: its mode's colour, its whole name
-	if (qbox.rows) UI_HLine(r.x + 20, r.y + QB_HEAD, r.w - 40, COL_RULE_FAINT);
+	if (qbox.rows) UI_HLine(r.x + QB_PAD, r.y + QB_HEAD, r.w - 2 * QB_PAD, COL_RULE_FAINT);
 	for (i = 0; i < qbox.rows && i < n; i++) {
 		float y = r.y + QB_HEAD + 5 + i * QB_ROW;
-		UI_Card(Rect(r.x + 20, y + QB_ROW / 2 - 7, 4, 14), Match_QueueColor(i));
-		UI_TextBox(Rect(r.x + 34, y, r.w - 54, QB_ROW), nt, HA_LEFT, VA_MIDDLE, Match_QueueName(i));
+		UI_Card(Rect(r.x + QB_PAD, y + QB_ROW / 2 - QB_MARK_H / 2, QB_MARK_W, QB_MARK_H), Match_QueueColor(i));
+		UI_TextBox(Rect(r.x + QB_PAD + 14, y, r.w - QB_PAD - 14 - QB_PAD, QB_ROW), nt, HA_LEFT, VA_MIDDLE, Match_QueueName(i));
 	}
 	if (voice) MatchVoice_Bar(Rect(r.x + 8, r.y + r.h - QB_VOICE + 2, r.w - 16, QB_VOICE - 10));
 	PopAlpha(old);
 }
 
 // The top bar: the nav, or the open page's own tabs in its place (topnav).
+TRANSIENT static const qwl_navtabs_t *tb_shown;   // whose tabs hold the bar (NULL: the nav)...
+TRANSIENT static double tb_since;                 // ...since when
+
 void Draw_TopBar(const qwl_navtabs_t *own)
 {
-	static const qwl_navtabs_t *shown;   // whose tabs hold the bar (NULL: the nav)
-	static double since;                 // since when
 	if (!NavTabs_Shown(own)) own = NULL;   // none for the view it's on: the nav
-	if (own != shown || since == 0) { shown = own; since = UI_Now(); }
+	if (own != tb_shown || tb_since == 0) { tb_shown = own; tb_since = UI_Now(); }
 	UI_Fill(Rect(0, 0, CW, BarBand().y), COL_BLACK);   // the black strip over it, to the band's top exactly
-	if (own) Draw_OwnBar(own, (float)(UI_Now() - since));
-	else Draw_MainBar((float)(UI_Now() - since));
+	if (own) Draw_OwnBar(own, (float)(UI_Now() - tb_since));
+	else Draw_MainBar((float)(UI_Now() - tb_since));
 }
 
 // The open page's own tabs (qwl_page_t.subnav) on the sub-bar: under the top
@@ -669,40 +735,41 @@ void Draw_TopBar(const qwl_navtabs_t *own)
 // theirs (growing out from its left if there was none) and they arrive one
 // after another.
 #define SUBNAV_MORPH_S 0.32f
+TRANSIENT static const qwl_navtabs_t *sn_shown;   // whose tabs the band holds
+TRANSIENT static char   sn_first[48];             // ...the first of them, and how many (a page's own can change)
+TRANSIENT static int    sn_n;
+TRANSIENT static double sn_since;                 // when they arrived
+TRANSIENT static float  sn_from_w, sn_band_w;     // the band's width then, and as last drawn
+
 void Draw_SubNav(const qwl_navtabs_t *sn)
 {
-	static const qwl_navtabs_t *shown;   // whose tabs the band holds
-	static const char *shown_first;      // ...the first of them, and how many (a page's own can change)
-	static int shown_n;
-	static double since;                // when they arrived
-	static float from_w, band_w;        // the band's width then, and as last drawn
 	const char *labels[16], *icons[16];
 	int n;
 	float u, px = 17, pad = 26, room = CW - 2 * TB_HOME_W;
 	n = sn ? NavTabsGather(sn, labels, icons) : 0;
-	if (sn != shown || n != shown_n || (n && labels[0] != shown_first)) {   // another page's tabs, or this page's changed
-		from_w = shown_n ? band_w : 0;
-		shown = sn;
-		shown_n = n;
-		shown_first = n ? labels[0] : NULL;
-		since = UI_Now();
+	if (sn != sn_shown || n != sn_n || (n && strcmp(labels[0], sn_first))) {   // another page's tabs, or this page's changed (its labels may be built afresh: by what they say)
+		sn_from_w = sn_n ? sn_band_w : 0;
+		sn_shown = sn;
+		sn_n = n;
+		strlcpy(sn_first, n ? labels[0] : "", sizeof(sn_first));
+		sn_since = UI_Now();
 	}
-	if (!n) { band_w = 0; return; }
+	if (!n) { sn_band_w = 0; return; }
 	// many tabs: tighter, then smaller, until they fit (the nav does the same)
 	while (UI_SubNavWidth(px, pad, labels, icons, n) > room && (pad > 12 || px > 13)) {
 		if (pad > 12) pad -= 2;
 		else px -= 1;
 	}
-	u = EaseOutCubic(Clamp01((float)(UI_Now() - since) / SUBNAV_MORPH_S));
-	band_w = from_w + (UI_SubNavWidth(px, pad, labels, icons, n) - from_w) * u;
-	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, band_w, SUBNAV_H), px, pad, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(UI_Now() - since));
+	u = EaseOutCubic(Clamp01((float)(UI_Now() - sn_since) / SUBNAV_MORPH_S));
+	sn_band_w = sn_from_w + (UI_SubNavWidth(px, pad, labels, icons, n) - sn_from_w) * u;
+	UI_SubNav(Rect(TB_HOME_W, SUBNAV_Y, sn_band_w, SUBNAV_H), px, pad, labels, icons, n, sn->selected(), HIT_SUBNAV0, (float)(UI_Now() - sn_since));
 }
 
 // The offline strip (OFF_*): the emblem, CAN'T REACH QWLEAGUE, the spinner,
 // Reconnecting..., TRY NOW on the right.
 void Draw_OfflineStrip(float dt)
 {
-	static const char *say = "CAN'T REACH QWLEAGUE";
+	const char *say = "CAN'T REACH QWLEAGUE";
 	qwl_rect_t r, row;
 	qwl_text_t h = TLabel(12, COL_WHITE), b = TBody(12, COL_FG_2);
 	float old, sx;
@@ -724,9 +791,8 @@ void Draw_OfflineStrip(float dt)
 	PopAlpha(old);
 }
 
-void Draw_FooterHints(void)
+void Draw_FooterHints(const char *hint)
 {
-	qwl_me_t me = QWL_API_Me();
 	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
 	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
 	qbool ingame = cls.state >= ca_connected && !QWL_Host_PreviewMapName(), said;   // (SET UP MY QUAKE's own preview game isn't one)
@@ -743,21 +809,7 @@ void Draw_FooterHints(void)
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	// the site's broadcast, while it's up, is the footer: all of it but the in-game block
 	said = Draw_SystemMessage(band, foot.x, words);
-	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY && Match_QueueState() == Q_INGAME
-	           ? "ENTER  back to the game      ESC  back"
-	           : tab == TAB_PLAY
-	           ? "ENTER  find match      1 - 5  mode      ESC  back"
-	           : tab == TAB_HOME
-	           ? "CLICK  open      ~  console"
-	           : tab == TAB_CLANS
-	           ? (clan_view ? "ESC  all clans      WHEEL  scroll" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      ESC  back")
-	           : tab == TAB_SETTINGS
-	           ? "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back"
-	           : tab == TAB_PROFILE
-	           ? "LEFT / RIGHT  mode      ESC  back"
-	           : tab == TAB_LADDER
-	           ? "LEFT / RIGHT  mode      UP / DOWN  scroll      ESC  back"
-	           : "ESC  back");
+	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, hint ? hint : "ESC  back");   // the page's keys (qwl_page_t.hint)
 	if (ingame) {
 		// in a game: this screen is the in-game menu too — say where, offer the way back
 		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
@@ -769,6 +821,6 @@ void Draw_FooterHints(void)
 	}
 	else if (!said) {
 		t.color = COL_FG_FAINT;
-		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", me.username, QWL_API_Host()));
+		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", Me_Now()->username, QWL_API_Host()));
 	}
 }

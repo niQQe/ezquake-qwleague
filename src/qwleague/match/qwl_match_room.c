@@ -1,8 +1,9 @@
 /*
 QWLeague match — the room: what the match's views stand in between the
 ready check and its end (the website's match room, which /play shows a
-player in one), both its phases: the lobby's vote (qwl_match_lobby.c) and,
-here, 8. your match while its game's on, PLAY in its place.
+player in one), both its phases: the lobby's vote (qwl_match_lobby.c, which
+builds on what's here) and, here, 8. your match while its game's on, PLAY in
+its place.
 
 The room, either phase: the sides' light at the screen's edges on the
 greys; the mode at the top left; your side down the left, theirs down the
@@ -11,7 +12,8 @@ rating, your teammates' voice on theirs (pressed: their volume, a mute); a
 band of maps between them, centred between the mode and the queue box,
 under its title on its frame's middle run and over a line on the frame
 mirrored under it, each half of a frame in its side's colour; your team's
-voice a box at the foot, at the left, level with the queue box.
+voice a box at the foot, at the left, level with the queue box. A map's card
+in a frame (its shot, a band round it).
 
 The game on: SERIES and its score, each side's figure in its colour; the
 series' maps down the middle, a card each in the lobby's frame: one played
@@ -26,7 +28,28 @@ nav's.
 
 #include "qwl_match_internal.h"
 
-#define ROOM_MODE_DY  60      // the mode at the top left this much lower than the lobby has it (PLAY's nav over it)
+#define ROOM_MODE_H   54      // the mode (Overwatch's ROLE QUEUE) at the top left, over your side: this tall...
+#define ROOM_MODE_Y   16      // ...this far under the bar (the lobby has the whole screen: on PLAY ROOM_MODE_DY lower, under its nav)...
+#define ROOM_MODE_DY  60
+#define ROOM_MODE_SUB 16      // ...what it is this far under it...
+#define ROOM_MODE_SLIDE 30    // ...sliding in from this far left
+#define ROOM_SIDE_X   110     // a side this far in from the screen's edge...
+#define ROOM_SIDE_SLIDE 40    // ...sliding in from this far out
+#define ROOM_SIDE_ELO 0.62f   // a player's elo under their name, this much its size...
+#define ROOM_ROW_GAP  20      // ...a player down a side: their portrait (room_side_face: the fewer a side, the larger), this under it...
+#define ROOM_NAME_GAP 20      // ...their name this far off it...
+#define ROOM_NAME_W   300     // ...in this much room at most...
+#define ROOM_ELO_GAP  6       // ..."ELO" this far after its number
+#define ROOM_GRID_W   1080    // the maps between the sides: in this much of the width at most, kept this far off the sides' names
+#define ROOM_GRID_CLEAR 48
+#define ROOM_FRAME_UP   17    // the title's frame (measured off Overwatch's): its run over the title this far above its middle...
+#define ROOM_FRAME_DOWN 41    // ...out at the screen's edges this far below it, stepping between at 45 degrees...
+#define ROOM_HDR_LINE   2     // ...a thin line this thick...
+#define ROOM_HDR_PAST   14    // ...from just past the fuses' outer ends; running in to this far short of their inner ends...
+#define ROOM_HDR_SHORT  10
+#define ROOM_HDR_R      10    // ...its corners this round...
+#define ROOM_HDR_TAB_W  94    // ...a tab on it at the screen's edge, as solid as it, this long...
+#define ROOM_HDR_TAB_H  9     // ...this thick, its inner end cut at 45 degrees
 #define ROOM_TITLE_AT 35      // the title's middle at least this far under the bar...
 #define ROOM_MODE_GAP 36      // ...its frame (all of it: a long title brings its bend in under the mode) at least this far under the mode
 #define ROOM_BEND_GAP 8       // ...(its bend beside the mode, this far off it at least, else under it)
@@ -34,17 +57,291 @@ nav's.
 #define ROOM_CLEAR_MAX 40
 #define ROOM_FOOT     14      // all of it ending this far over the queue box (as it rests), centred between the two
 #define ROOM_SAY_H    20      // where the game stands, under it all: about this tall
-#define ROOM_CARD_H   72      // a map's card: this tall at least, as tall as the sides allow up to...
+#define ROOM_FRAME_CELL 16    // a map card's frame (qwl_assets.py's lobby_frame): a corner's cell...
+#define ROOM_FRAME_IN   9.5f  // ...the shot this far in, its corners this round...
+#define ROOM_FRAME_R    6.5f
+#define ROOM_SINK_DIM   110   // ...sunk: the ground laid over it this much
+#define ROOM_CARD_H   72      // the game on: a map's card this tall at least, as tall as the sides allow up to...
 #define ROOM_CARD_MAX 116
 #define ROOM_GAP      8       // ...this far apart...
-#define ROOM_COL_W    600     // ...this wide at most
-#define ROOM_LIVE_H   16      // LIVE after the map being played's MAP n (at the least card's size)
+#define ROOM_COL_W    600     // ...this wide at most...
+#define ROOM_CARD_PAD 18      // ...what's on it this far in (at the least card's size)
+#define ROOM_LIVE_H   16      // LIVE after the map being played's MAP n (the same)
+#define ROOM_TITLE_CLEAR 30   // the title's frame open this far past SERIES and its score...
+#define ROOM_SCORE_GAP 26     // ...its score this far after it, the dash this far either side
+#define ROOM_DASH_GAP 18
 #define ROOM_VOICE_H  74      // your team's voice bar, a box under your side: as wide as the queue box (short of it), this tall...
 #define ROOM_VOICE_GAP 24     // ...this far off it at least
 #define ROOM_FRAME_TONE 0.45f // the frame's halves in their sides' colours, toned this far toward the ground
 #define ROOM_SLIDE    20      // the frames (and what's on them) sliding in from this far
 #define ROOM_IN_T     0.35f   // what arrives takes this...
 #define ROOM_STEP     0.06f   // ...a piece after another this far apart
+
+// A side's player, by how many it has (1on1's alone: largest; 4on4's four the
+// least): their portrait, their name's size.
+static const struct { float face, name; } room_side_face[] = { { 104, 32 }, { 92, 30 }, { 80, 28 }, { 72, 26 } };
+
+// ---------------------------------------------------------------------------
+// the room, both phases'
+
+void Room_Ground(float e)
+{
+	MatchFx_SideEdge(false, e);   // each side's light at its edge, on the greys: the sides are its colour
+	MatchFx_SideEdge(true, e);
+}
+
+// The mode at the top left (RANKED 1ON1), what it is under it (SOLO - BEST
+// OF 3), sliding in, dy lower than the lobby has it. Returns where it is at
+// rest (what's laid out round it holds still as it slides in).
+qwl_rect_t Room_Mode(float e, float dy)
+{
+	float old = PushAlpha(e), x = ROOM_SIDE_X - ROOM_MODE_SLIDE * (1 - e), y = BAR_H + ROOM_MODE_Y + dy, sy, w, sw;
+	qwl_text_t md = THead(ROOM_MODE_H, COL_FG), st = TLabel(14, COL_FG_2);
+	md.track = 0.02f; st.track = 0.3f;
+	w = UI_TextAt(x, y, md, Match_QueueName(0));
+	sy = y + UI_CapHeight(md) + ROOM_MODE_SUB;
+	sw = 3 + UI_TextAt(x + 3, sy, st, Match_FoundSub());   // (not inside max: a macro, it'd draw it twice)
+	w = max(w, sw);
+	PopAlpha(old);
+	return Rect(ROOM_SIDE_X, y, w, sy + UI_CapHeight(st) - y);
+}
+
+// A path of straight runs through n points, its corners rounded (r at
+// most; a short run's less), thick, in c.
+static void Room_RoundedPath(const float *x, const float *y, int n, float r, float thick, color_t c)
+{
+	float ax = x[0], ay = y[0];   // where it's got to
+	int i, k;
+	for (i = 1; i < n - 1; i++) {
+		float d1x = x[i] - x[i - 1], d1y = y[i] - y[i - 1], d2x = x[i + 1] - x[i], d2y = y[i + 1] - y[i];
+		float l1 = (float)sqrt(d1x * d1x + d1y * d1y), l2 = (float)sqrt(d2x * d2x + d2y * d2y), cut = min(r, min(l1, l2) / 2);
+		float bx1 = x[i] - d1x / l1 * cut, by1 = y[i] - d1y / l1 * cut, bx2 = x[i] + d2x / l2 * cut, by2 = y[i] + d2y / l2 * cut;
+		UI_Line(ax, ay, bx1, by1, thick, c);
+		ax = bx1; ay = by1;
+		for (k = 1; k <= 6; k++) {   // the corner: a curve from the one run into the next (its point the control)
+			float u = k / 6.0f, v = 1 - u;
+			float qx = v * v * bx1 + 2 * u * v * x[i] + u * u * bx2, qy = v * v * by1 + 2 * u * v * y[i] + u * u * by2;
+			UI_Line(ax, ay, qx, qy, thick, c);
+			ax = qx; ay = qy;
+		}
+	}
+	UI_Line(ax, ay, x[n - 1], y[n - 1], thick, c);
+}
+
+// How far out from the middle the title's frame's bend sets off (its top
+// end; it reaches ROOM_FRAME_UP + ROOM_FRAME_DOWN further, down to the
+// edge's run): past the gap and the fuses either side of it...
+static float Room_BendIn(float gap)
+{
+	return gap + LOBBY_BAR_W + ROOM_HDR_PAST;
+}
+
+// ...how far in from the left its bend reaches.
+static float Room_BendX(float gap)
+{
+	return CW / 2 - Room_BendIn(gap) - (ROOM_FRAME_UP + ROOM_FRAME_DOWN);
+}
+
+// The title's frame, after Overwatch's: either side a thin line in from the
+// screen's edge, low, stepping up at 45 degrees (its corners rounded) to run
+// over the fuse to just short of the title; on it at the edge a lighter tab,
+// its inner end cut. by: the fuses' middle; gap: their inner ends from cx.
+// below: the same upside down (the ballot's, under the maps). k: how far
+// in (the lines ignore the overall alpha: k carries it). Each half in its
+// colour.
+static void Room_Frame(float cx, float by, float gap, qbool below, float k, color_t left, color_t right)
+{
+	float f = below ? -1 : 1, yu = by - f * ROOM_FRAME_UP, yl = by + f * ROOM_FRAME_DOWN, ty = below ? yl : yl - ROOM_HDR_TAB_H;
+	float y0 = UI_SnapY(ty), y1 = UI_SnapY(ty + ROOM_HDR_TAB_H), row = 1.0f / qwl_ui.s, y;   // (the tab a screen pixel a row: its cut sharp)
+	int s;
+	for (s = -1; s <= 1; s += 2) {   // the left, then the right, each in its colour (its lines out of the ground as it comes in: UI_Line keeps no alpha)
+		color_t c = s < 0 ? left : right, line = ColorMix(COL_BG, c, k);
+		float xt = cx + s * Room_BendIn(gap), edge = s < 0 ? 0 : CW;
+		float px[4] = { edge, xt + s * (ROOM_FRAME_UP + ROOM_FRAME_DOWN), xt, cx + s * (gap - ROOM_HDR_SHORT) }, py[4] = { yl, yl, yu, yu };   // the step out from xt at 45 degrees, either way up
+		Room_RoundedPath(px, py, 4, ROOM_HDR_R, ROOM_HDR_LINE, line);
+		for (y = y0; y < y1 - row / 2; y += row) {   // the tab: its rows longest along the line it's on, shorter a row away (its end cut at 45 degrees)
+			float w = ROOM_HDR_TAB_W - (below ? y - y0 : y1 - y - row);
+			UI_Fill(Rect(s < 0 ? 0 : CW - w, y, w, row), c);   // (a fill keeps the alpha it's drawn under: the line's colour as it is)
+		}
+	}
+}
+
+// The title's frame at the highest: clear of the bar, and under the mode —
+// all of it, should its bend come in under the mode (a long title's), else
+// only its run at the edge, the bend beside the mode. What's under it all at
+// the lowest: over the queue box at rest (it holds still as the box grows a
+// row).
+static float Room_Top(qwl_rect_t mode, float gap)
+{
+	qbool under = mode.x + mode.w + ROOM_BEND_GAP > Room_BendX(gap);
+	return max(BAR_H + ROOM_TITLE_AT + ROOM_FRAME_UP, mode.y + mode.h + ROOM_MODE_GAP + (under ? ROOM_FRAME_UP : -ROOM_FRAME_DOWN));
+}
+
+static float Room_Bottom(void)
+{
+	return QueueBox_RestTop() - ROOM_FOOT;
+}
+
+float Room_BandMax(qwl_rect_t mode, float gap)
+{
+	return Room_Bottom() - ROOM_FRAME_UP - ROOM_SAY_H / 2 - Room_Top(mode, gap) - 2 * (ROOM_FRAME_DOWN + ROOM_CLEAR_MIN);
+}
+
+// The band centred between the title's highest and the foot, as much air
+// round it as there's room for; lifted only should the queue box as it is
+// cover it.
+void Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L)
+{
+	float top = Room_Top(mode, gap), bottom = Room_Bottom(), now = QueueBox_Rect().y - ROOM_FOOT, room, clear, slack, lift;
+	room = bottom - ROOM_FRAME_UP - ROOM_SAY_H / 2 - top - band;
+	clear = bound((float)ROOM_CLEAR_MIN, room / 2 - ROOM_FRAME_DOWN, (float)ROOM_CLEAR_MAX);
+	slack = max(0.0f, room - 2 * (ROOM_FRAME_DOWN + clear));
+	L->band = band;
+	L->by = top + slack / 2;
+	L->gy = L->by + ROOM_FRAME_DOWN + clear;
+	L->byb = L->gy + band + clear + ROOM_FRAME_DOWN;
+	lift = max(0.0f, L->gy + band + clear - now);
+	L->by -= lift; L->gy -= lift; L->byb -= lift;
+	L->said = L->byb + ROOM_FRAME_UP + ROOM_SAY_H / 2 <= now;   // (no room left under it all: the queue box and the cards say it)
+}
+
+void Room_Frames(const qwl_room_t *L, float gap, float e)
+{
+	color_t fl = ColorMix(Match_SideColor(false), COL_BG, ROOM_FRAME_TONE), fr = ColorMix(Match_SideColor(true), COL_BG, ROOM_FRAME_TONE);
+	Room_Frame(CW / 2, L->by - ROOM_SLIDE * (1 - e), gap, false, e, fl, fr);
+	Room_Frame(CW / 2, L->byb + ROOM_SLIDE * (1 - e), gap, true, e, fl, fr);   // (into the queue box, should it reach it: it's drawn over)
+}
+
+float Room_TitleY(const qwl_room_t *L, float e)
+{
+	return L->by - ROOM_FRAME_UP - ROOM_SLIDE * (1 - e);
+}
+
+float Room_SayY(const qwl_room_t *L, float e)
+{
+	return L->byb + ROOM_FRAME_UP + ROOM_SLIDE * (1 - e);
+}
+
+static int Room_SideSize(int n)
+{
+	return min(max(n, 1), (int)(sizeof(room_side_face) / sizeof(room_side_face[0]))) - 1;
+}
+
+// A side's height: its players' rows.
+float Room_SideH(int n)
+{
+	float face = room_side_face[Room_SideSize(n)].face;
+	return n < 1 ? 0 : face + (n - 1) * (face + ROOM_ROW_GAP);
+}
+
+// A side of n's player's name and, under it, their elo, as set (their sizes).
+static void Room_SideText(int n, qwl_text_t *nt, qwl_text_t *et)
+{
+	float ns = room_side_face[Room_SideSize(n)].name;
+	*nt = THead(ns, COL_WHITE);
+	*et = THead(ns * ROOM_SIDE_ELO, COL_WHITE);
+}
+
+// ...the elo's line ("1,234 ELO"): its width.
+static float Room_EloW(qwl_text_t et, int elo)
+{
+	return UI_TextWidth(et, FmtThousands(elo)) + ROOM_ELO_GAP + UI_TextWidth(et, "ELO");
+}
+
+// How far in from its edge of the screen a side reaches: its portraits and
+// the widest of its names and elos.
+static float Room_SideReach(const qwl_roster_t *ro, int first, int n)
+{
+	float fs = room_side_face[Room_SideSize(n)].face, w = 0;
+	qwl_text_t nt, et;
+	int i;
+	Room_SideText(n, &nt, &et);
+	for (i = first; i < first + n; i++) {
+		float nw = min((float)ROOM_NAME_W, UI_TextWidth(nt, QwPlain(ro->p[i].name))), ew = Room_EloW(et, ro->p[i].elo);
+		w = max(w, max(nw, ew));
+	}
+	return n > 0 ? ROOM_SIDE_X + fs + ROOM_NAME_GAP + w : 0;
+}
+
+// The maps' column at most as wide as fits between the sides' names.
+float Room_GridW(const qwl_roster_t *ro)
+{
+	float reach = max(Room_SideReach(ro, 0, ro->n_us), Room_SideReach(ro, ro->n_us, ro->n - ro->n_us));
+	return min((float)ROOM_GRID_W, CW - 2 * (reach + ROOM_GRID_CLEAR));
+}
+
+// A side: a player a row, a square portrait framed in the side's colour and
+// their name, their elo under it in their tier's colour; yours on the left
+// (portrait first), theirs on the right (name first), evenly down it.
+static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right, int first, int n, float e)
+{
+	qwl_match_side_t sd = Match_Side(right);
+	float fs = room_side_face[Room_SideSize(n)].face, row = fs + ROOM_ROW_GAP;
+	float ns = room_side_face[Room_SideSize(n)].name, nh, eh, gap = ns * 0.3f;
+	qwl_text_t nt, et, lt = THead(ns * ROOM_SIDE_ELO, COL_FG_2);
+	int i;
+	Room_SideText(n, &nt, &et);
+	nh = UI_CapHeight(nt);
+	eh = UI_CapHeight(et);
+	for (i = 0; i < n; i++) {
+		int p = first + i, elo = ro->p[p].elo;
+		float ry = y + i * row, dx = (right ? ROOM_SIDE_SLIDE : -ROOM_SIDE_SLIDE) * (1 - e);
+		qwl_rect_t face = Rect(right ? x - fs + dx : x + dx, ry, fs, fs), pic = RInset(face, fs * (MATCH_FACE_LINE + MATCH_FACE_GAP));
+		const char *num = FmtThousands(elo);
+		float ty = ry + (fs - nh - gap - eh) / 2, tx = right ? face.x - ROOM_NAME_GAP - ROOM_NAME_W : face.x + face.w + ROOM_NAME_GAP;
+		float ex = right ? face.x - ROOM_NAME_GAP - Room_EloW(et, elo) : tx;
+		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
+		MatchFx_KitFrame(face, MatchFx_KitRadius(face), &sd);   // its frame, a gap off it, the corners parallel
+		if (!right) MatchVoice_Face(face, p);   // yours: ringed as they talk, their voice's state
+		UI_TextBox(Rect(tx, ty, ROOM_NAME_W, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, QwPlain(ro->p[p].name));
+		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo in its tier's colour, "ELO" after it in grey
+		UI_TextAt(ex, ty + nh + gap, et, num);
+		UI_TextAt(ex + UI_TextWidth(et, num) + ROOM_ELO_GAP, ty + nh + gap, lt, "ELO");
+	}
+}
+
+// The sides on the band: yours on the left, theirs on the right, each
+// centred on it (your teammates' voice on their portraits); your team's
+// voice a box of its own under your side, its top level with the queue box's.
+void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
+{
+	int side = ro->n_us, total = ro->n;
+	float old = PushAlpha(e);
+	Draw_RoomSide(ro, ROOM_SIDE_X, L->gy + (L->band - Room_SideH(side)) / 2, false, 0, side, e);
+	Draw_RoomSide(ro, CW - ROOM_SIDE_X, L->gy + (L->band - Room_SideH(total - side)) / 2, true, side, total - side, e);
+	PopAlpha(old);
+	if (MatchVoice_Shown()) {
+		qwl_rect_t qb = QueueBox_Rect(), vb = Rect(ROOM_SIDE_X - ROOM_SIDE_SLIDE * (1 - e), QueueBox_RestTop(), min(qb.w, qb.x - ROOM_VOICE_GAP - ROOM_SIDE_X), ROOM_VOICE_H);
+		old = PushAlpha(e);
+		UI_Drop(vb, 18, 0.7f);
+		MatchVoice_Bar(vb);
+		PopAlpha(old);
+	}
+}
+
+// A map's card's frame: the shot across it (cut to the card's shape: its
+// middle), dimmed `dim` in a card's colour under what goes on it, then the
+// frame over it — a band in `bezel`, a dark line hugging the shot
+// (ROOM_FRAME_IN in all: qwl_assets.py's lobby_frame). Returns the shot's rect.
+qwl_rect_t Room_CardFrame(qwl_rect_t r, const char *map, color_t bezel, float dim)
+{
+	qwl_rect_t in = RInset(r, ROOM_FRAME_IN);
+	UI_Card(in, COL_ROW);
+	UI_PicRounded(in, MapShot(map), SHOT_ASPECT, ROOM_FRAME_R, 1.0f);
+	UI_PicRoundedTintAt(in, in, "solid-white", COL_ROW, ROOM_FRAME_R, dim);
+	UI_NineSlice(r, ROOM_FRAME_CELL, "lb-frame-dark", 1.0f);
+	UI_NineSliceTint(r, ROOM_FRAME_CELL, "lb-frame-band", bezel, 1.0f);
+	return in;
+}
+
+// ...sunk: the ground laid over it a little (the frame's own corners).
+void Room_CardSink(qwl_rect_t r)
+{
+	UI_NineSliceTint(r, ROOM_FRAME_CELL, "rr-white", COL_BG, ROOM_SINK_DIM / 255.0f);
+}
+
+// ---------------------------------------------------------------------------
+// the game on
 
 // The frags on the map being played, yours and theirs: off its server as
 // it plays, else the live feed's (false: none yet, or it's warming up).
@@ -80,7 +377,7 @@ static float Room_Figures(float x, float cy, float px, int ours, int theirs)
 	return x - w;
 }
 
-// A map of the series, its card (Lobby_CardFrame): MAP n and its name at its
+// A map of the series, its card (Room_CardFrame): MAP n and its name at its
 // left; at its right how it went (played), how it's going (on), or what's
 // to come.
 static void Room_Card(qwl_rect_t r, const qwl_live_t *g, int m, int mine, const int *frags, qbool frags_known, const char *clock, float e)
@@ -88,14 +385,14 @@ static void Room_Card(qwl_rect_t r, const qwl_live_t *g, int m, int mine, const 
 	int won = m < g->map_count ? g->map_winner[m] : 0, need = g->bestof / 2 + 1;
 	qbool live = !won && m == g->map_index, decided = !g->fixed && (g->score[0] >= need || g->score[1] >= need);   // (a fixed series plays all its maps)
 	const char *map = m < g->map_count && g->maps[m][0] ? UI_Upper(g->maps[m]) : "NOT DRAWN YET";
-	color_t bezel = won ? Match_SideColor(won != mine) : live ? COL_WHITE : QWL_RGB(LOBBY_HEX_BEZEL, 255);
-	float k = r.h / ROOM_CARD_H, pad = 18 * k, old, cy, ty, x;   // (what's on it grows with it)
+	color_t bezel = won ? Match_SideColor(won != mine) : live ? COL_WHITE : COL_BEZEL;
+	float k = r.h / ROOM_CARD_H, pad = ROOM_CARD_PAD * k, old, cy, ty, x;   // (what's on it grows with it)
 	qwl_text_t lt = TLabel(11 * k, live ? COL_WHITE : COL_FG_2), nt = THead(22 * k, COL_WHITE), st = TLabel(13 * k, COL_FG_2);
 	qwl_rect_t in;
 	lt.track = 0.3f; st.track = 0.25f;
-	r = ROffset(r, 0, 26 * (1 - e));
+	r = ROffset(r, 0, ROOM_CARD_SLIDE * (1 - e));
 	old = PushAlpha(e);
-	in = Lobby_CardFrame(r, m < g->map_count ? g->maps[m] : "", bezel, live ? LOBBY_SHOT_CLEAR : LOBBY_SHOT_DIM);
+	in = Room_CardFrame(r, m < g->map_count ? g->maps[m] : "", bezel, live ? ROOM_SHOT_CLEAR : ROOM_SHOT_DIM);
 	cy = in.y + in.h / 2;
 
 	// MAP n over its name; the one on, LIVE and its clock after MAP n (from the
@@ -129,89 +426,9 @@ static void Room_Card(qwl_rect_t r, const qwl_live_t *g, int m, int mine, const 
 		st.color = COL_FG_DIM;
 		UI_TextAt(x - UI_TextWidth(st, say), cy - UI_CapHeight(st) / 2, st, say);
 	}
-	if (!won && !live) Lobby_CardSink(r);   // to come: sunk, as the lobby's once its vote's closed
+	if (!won && !live) Room_CardSink(r);   // to come: sunk, as the lobby's once its vote's closed
 	PopAlpha(old);
 }
-
-// ---------------------------------------------------------------------------
-// the room, both phases'
-
-void Room_Ground(float e)
-{
-	MatchFx_SideEdge(false, e);   // each side's light at its edge, on the greys: the sides are its colour
-	MatchFx_SideEdge(true, e);
-}
-
-// The title's frame at the highest: clear of the bar, and under the mode —
-// all of it, should its bend come in under the mode (a long title's), else
-// only its run at the edge, the bend beside the mode. What's under it all at
-// the lowest: over the queue box at rest (it holds still as the box grows a
-// row).
-static float Room_Top(qwl_rect_t mode, float gap)
-{
-	qbool under = mode.x + mode.w + ROOM_BEND_GAP > Lobby_BendX(gap);
-	return max(BAR_H + ROOM_TITLE_AT + LOBBY_FRAME_UP, mode.y + mode.h + ROOM_MODE_GAP + (under ? LOBBY_FRAME_UP : -LOBBY_FRAME_DOWN));
-}
-
-static float Room_Bottom(void)
-{
-	return QueueBox_RestTop() - ROOM_FOOT;
-}
-
-float Room_BandMax(qwl_rect_t mode, float gap)
-{
-	return Room_Bottom() - LOBBY_FRAME_UP - ROOM_SAY_H / 2 - Room_Top(mode, gap) - 2 * (LOBBY_FRAME_DOWN + ROOM_CLEAR_MIN);
-}
-
-// The band centred between the title's highest and the foot, as much air
-// round it as there's room for; lifted only should the queue box as it is
-// cover it.
-void Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L)
-{
-	float top = Room_Top(mode, gap), bottom = Room_Bottom(), now = QueueBox_Rect().y - ROOM_FOOT, room, clear, slack, lift;
-	room = bottom - LOBBY_FRAME_UP - ROOM_SAY_H / 2 - top - band;
-	clear = bound((float)ROOM_CLEAR_MIN, room / 2 - LOBBY_FRAME_DOWN, (float)ROOM_CLEAR_MAX);
-	slack = max(0.0f, room - 2 * (LOBBY_FRAME_DOWN + clear));
-	L->band = band;
-	L->by = top + slack / 2;
-	L->gy = L->by + LOBBY_FRAME_DOWN + clear;
-	L->byb = L->gy + band + clear + LOBBY_FRAME_DOWN;
-	lift = max(0.0f, L->gy + band + clear - now);
-	L->by -= lift; L->gy -= lift; L->byb -= lift;
-	L->said = L->byb + LOBBY_FRAME_UP + ROOM_SAY_H / 2 <= now;   // (no room left under it all: the queue box and the cards say it)
-}
-
-void Room_Frames(const qwl_room_t *L, float gap, float e)
-{
-	color_t fl = ColorMix(Match_SideColor(false), QWL_RGB(QWL_HEX_BG, 255), ROOM_FRAME_TONE), fr = ColorMix(Match_SideColor(true), QWL_RGB(QWL_HEX_BG, 255), ROOM_FRAME_TONE);
-	Lobby_Frame(CW / 2, L->by - ROOM_SLIDE * (1 - e), gap, false, e, fl, fr);
-	Lobby_Frame(CW / 2, L->byb + ROOM_SLIDE * (1 - e), gap, true, e, fl, fr);   // (into the queue box, should it reach it: it's drawn over)
-}
-
-float Room_TitleY(const qwl_room_t *L, float e)
-{
-	return L->by - LOBBY_FRAME_UP - ROOM_SLIDE * (1 - e);
-}
-
-float Room_SayY(const qwl_room_t *L, float e)
-{
-	return L->byb + LOBBY_FRAME_UP + ROOM_SLIDE * (1 - e);
-}
-
-void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
-{
-	Lobby_Sides(ro, L->gy, L->band, e);
-	if (MatchVoice_Shown()) {   // your team's voice, a box of its own under your side, its top level with the queue box's
-		qwl_rect_t qb = QueueBox_Rect(), vb = Rect(LOBBY_SIDE_X - 40 * (1 - e), QueueBox_RestTop(), min(qb.w, qb.x - ROOM_VOICE_GAP - LOBBY_SIDE_X), ROOM_VOICE_H);
-		float old = PushAlpha(e);
-		UI_Drop(vb, 18, 0.7f);
-		MatchVoice_Bar(vb);
-		PopAlpha(old);
-	}
-}
-
-// ---------------------------------------------------------------------------
-// the game on
 
 void Room_Draw(void)
 {
@@ -229,30 +446,30 @@ void Room_Draw(void)
 	snprintf(us, sizeof(us), "%d", g->score[mine - 1]);
 	snprintf(them, sizeof(them), "%d", g->score[2 - mine]);
 	tt.track = 0.02f;
-	tw = UI_TextWidth(tt, "SERIES") + 26 + UI_TextWidth(num, us) + 18 + UI_TextWidth(dash, "-") + 18 + UI_TextWidth(num, them);   // the title: SERIES and its score...
-	gap = tw / 2 + 30;   // ...its frame open round it
+	tw = UI_TextWidth(tt, "SERIES") + ROOM_SCORE_GAP + UI_TextWidth(num, us) + ROOM_DASH_GAP + UI_TextWidth(dash, "-") + ROOM_DASH_GAP + UI_TextWidth(num, them);   // the title: SERIES and its score...
+	gap = tw / 2 + ROOM_TITLE_CLEAR;   // ...its frame open round it
 	known = Room_Frags(g, mine, ph, ours_on, theirs_on, &frags[0], &frags[1]);
 	strlcpy(clock, ph == KTX_LIVE ? va("%d MIN LEFT", mins) : ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "STARTING" : UI_Upper(g->status), sizeof(clock));
 
 	// the maps as tall as the sides allow (the frames clear them both), no taller than the room has
 	Room_Ground(ArriveIn(t, 0, ROOM_IN_T));
-	mode = Lobby_Mode(ArriveIn(t, 0, ROOM_IN_T), ROOM_MODE_DY);
+	mode = Room_Mode(ArriveIn(t, 0, ROOM_IN_T), ROOM_MODE_DY);
 	games = max(max(g->bestof, g->map_count), g->map_index + 1);   // (as ACTIVE GAMES counts them)
 	games = bound(1, games, QWL_FEED_MAPS);
-	sides = Lobby_SideH(max(ro->n_us, ro->n - ro->n_us));
+	sides = Room_SideH(max(ro->n_us, ro->n - ro->n_us));
 	ch = bound((float)ROOM_CARD_H, (sides - (games - 1) * ROOM_GAP) / games, (float)ROOM_CARD_MAX);
 	ch = min(ch, (Room_BandMax(mode, gap) - (games - 1) * ROOM_GAP) / games);
 	gh = games * ch + (games - 1) * ROOM_GAP;
 	Room_Layout(max(gh, sides), mode, gap, &L);
-	cw = min((float)ROOM_COL_W, Lobby_GridW(ro));
+	cw = min((float)ROOM_COL_W, Room_GridW(ro));
 
 	// the title: SERIES and its score, each side's figure in its colour; its frame, and the one under the maps
 	{
 		float e = ArriveIn(t, ROOM_STEP, ROOM_IN_T), old = PushAlpha(e), x = cx - tw / 2, y = Room_TitleY(&L, e) - UI_CapHeight(tt) / 2;
 		Room_Frames(&L, gap, e);
-		x += UI_TextAt(x, y, tt, "SERIES") + 26;
-		x += UI_TextAt(x, y, num, us) + 18;
-		x += UI_TextAt(x, y, dash, "-") + 18;
+		x += UI_TextAt(x, y, tt, "SERIES") + ROOM_SCORE_GAP;
+		x += UI_TextAt(x, y, num, us) + ROOM_DASH_GAP;
+		x += UI_TextAt(x, y, dash, "-") + ROOM_DASH_GAP;
 		num.color = Match_SideColor(true);
 		UI_TextAt(x, y, num, them);
 		PopAlpha(old);

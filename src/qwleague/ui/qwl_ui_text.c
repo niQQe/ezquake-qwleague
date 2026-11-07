@@ -133,8 +133,6 @@ float UI_TextWidth(qwl_text_t t, const char *str)
 	return w > 0 ? w - t.track * Px(t) : 0;
 }
 
-static float Baseline(qwl_text_t t);
-
 // Raw draw with the charset cell's top at y. Text is rasterised at its exact
 // pixel size (qwl_text.c, FreeType) and every glyph placed 1:1 on whole pixels
 // from the font's own baseline and bearings — the way a browser draws text.
@@ -235,7 +233,7 @@ float UI_QuakeText(float x, float y, float h, float max_w, const char *bytes)
 
 float UI_TextAt(float x, float y, qwl_text_t t, const char *str)
 {
-	if (t.upper) str = UI_Upper(str);
+	if (t.upper) { str = UI_Upper(str); t.upper = false; }   // (once: the width below takes it as it is)
 	DrawCells(x, y - CapTop(t), t, str);
 	return UI_TextWidth(t, str);
 }
@@ -252,23 +250,38 @@ void UI_TextBox(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, qwl_valign_t va, co
 	DrawCells(x, cap_y - CapTop(t), t, str);
 }
 
+// Whether the first n characters of buf, "..." after them, fit max_w (buf
+// cut there, the "..." left on when they do).
+static qbool FitsCut(qwl_text_t t, char *buf, size_t size, int n, float max_w)
+{
+	buf[n] = '\0';
+	strlcpy(buf + n, "...", size - n);
+	return UI_TextWidth(t, buf) <= max_w;
+}
+
+// The longest start of it that fits with "..." after it (the width only
+// grows with it: found by halves, a few measures rather than one a
+// character); none does: its first character alone.
 void UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str)
 {
 	char buf[256];
-	int n;
+	int lo = 0, hi, mid;
 	if (t.upper) { str = UI_Upper(str); t.upper = false; }
 	if (UI_TextWidth(t, str) <= max_w) {
 		UI_TextAt(x, y, t, str);
 		return;
 	}
-	strlcpy(buf, str, sizeof(buf));
-	n = (int)strlen(buf);
-	while (n > 1) {
-		buf[--n] = '\0';
-		strlcpy(buf + n, "...", sizeof(buf) - n);
-		if (UI_TextWidth(t, buf) <= max_w) break;
-		buf[n] = '\0';
+	strlcpy(buf, str, sizeof(buf) - 3);   // (room for the "..." after any start of it)
+	hi = (int)strlen(buf) - 1;            // the longest start to try: a character short
+	while (lo < hi) {                     // lo: the longest known to fit (0: none yet)
+		mid = (lo + hi + 1) / 2;
+		strlcpy(buf, str, sizeof(buf) - 3);
+		if (FitsCut(t, buf, sizeof(buf), mid, max_w)) lo = mid;
+		else hi = mid - 1;
 	}
+	strlcpy(buf, str, sizeof(buf) - 3);
+	if (lo >= 1) FitsCut(t, buf, sizeof(buf), lo, max_w);
+	else buf[1] = '\0';
 	UI_TextAt(x, y, t, buf);
 }
 
@@ -299,8 +312,13 @@ static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h
 		if (!line[0]) { strlcpy(line, word, sizeof(line)); continue; }
 		snprintf(test, sizeof(test), "%s %s", line, word);
 		if (UI_TextWidth(t, test) <= max_w) { strlcpy(line, test, sizeof(line)); continue; }
-		if (lines && n == lines - 1) {   // the last there's room for, and more to come: cut
+		if (lines && n == lines - 1) {   // the last there's room for, and more to come: cut, "..." and all inside max_w
+			int k = (int)strlen(line);
 			strlcat(line, "...", sizeof(line));
+			while (k > 1 && UI_TextWidth(t, line) > max_w) {
+				line[--k] = '\0';
+				strlcat(line, "...", sizeof(line));
+			}
 			break;
 		}
 		if (draw) ParagraphLine(x, y, t, max_w, line_h, centred, line);

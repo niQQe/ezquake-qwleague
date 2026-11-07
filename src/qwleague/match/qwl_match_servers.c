@@ -45,6 +45,9 @@ static const struct { const char *id, *continent, *city, *country; int waiting; 
 	{ "au", "oce", "Melbourne", "au", 0 }, { "br", "sa", "Sao Paulo", "br", 1 }, { "br2", "sa", "Fortaleza", "br", 0 },
 };
 TRANSIENT static char spec[SV_SPEC];      // the kept picks ("" till read)
+TRANSIENT static char sv_cont[8];         // the continent in use (Match_ServerContinent)
+TRANSIENT static char sv_kept[SV_SPEC];   // a continent's kept picks (SV_Kept)
+TRANSIENT static char sv_send[SV_SPEC];   // the picks a search goes out on, split (Match_QueueRegions: its ids point in here)
 
 // ---------------------------------------------------------------------------
 // the kept picks
@@ -61,26 +64,24 @@ static const char *SV_Spec(void)
 // The continent in use.
 const char *Match_ServerContinent(void)
 {
-	static char c[8];
 	const char *s = SV_Spec(), *bar = strchr(s, '|');
 	size_t n = bar ? (size_t)(bar - s) : strlen(s);
-	strlcpy(c, s, min(sizeof(c), n + 1));
-	return c;
+	strlcpy(sv_cont, s, min(sizeof(sv_cont), n + 1));
+	return sv_cont;
 }
 
 // Continent `cont`'s kept picks, comma separated ("" none).
 static const char *SV_Kept(const char *cont)
 {
-	static char out[SV_SPEC];
 	char key[16];
 	const char *s = SV_Spec(), *at, *end;
 	snprintf(key, sizeof(key), "|%s:", cont);
-	out[0] = '\0';
-	if (!(at = strstr(s, key))) return out;
+	sv_kept[0] = '\0';
+	if (!(at = strstr(s, key))) return sv_kept;
 	at += strlen(key);
 	end = strchr(at, '|');
-	strlcpy(out, at, min(sizeof(out), (size_t)(end ? end - at : (ptrdiff_t)strlen(at)) + 1));
-	return out;
+	strlcpy(sv_kept, at, min(sizeof(sv_kept), (size_t)(end ? end - at : (ptrdiff_t)strlen(at)) + 1));
+	return sv_kept;
 }
 
 static qbool SV_InList(const char *list, const char *id)
@@ -209,7 +210,7 @@ static int SV_AddContinent(match_continent_t *out, int n, int max, const char *i
 	for (k = 0; k < n; k++) if (!strcmp(out[k].id, id)) return n;
 	if (n >= max) return n;
 	strlcpy(out[n].id, id, sizeof(out[0].id));
-	out[n].name = SV_ContinentName(id);
+	strlcpy(out[n].name, SV_ContinentName(id), sizeof(out[0].name));   // (a copy: UI_Upper's a ring of buffers)
 	out[n].available = out[n].offline = false;
 	for (i = 0; i < regions.count; i++) {
 		if (strcmp(SV_ContinentOf(i), id)) continue;
@@ -243,7 +244,7 @@ int Match_Servers(match_server_t *out, int max)
 		if (strcmp(SV_ContinentOf(i), cont)) continue;
 		if (!regions.items[i].available && !regions.items[i].offline) continue;
 		strlcpy(s.id, regions.items[i].id, sizeof(s.id));
-		s.city = SV_City(i);
+		strlcpy(s.city, SV_City(i), sizeof(s.city));   // (a copy: UI_Upper's a ring of buffers)
 		s.flag = SV_Flag(i);
 		s.available = regions.items[i].available;
 		s.offline = !s.available;
@@ -264,11 +265,10 @@ int Match_Servers(match_server_t *out, int max)
 // host now (none known yet: as kept; none at all: 0, the server's default).
 int Match_QueueRegions(const char **ids, int max)
 {
-	static char kept[SV_SPEC];
 	char *p, *tok;
 	int n = 0;
-	strlcpy(kept, SV_Kept(Match_ServerContinent()), sizeof(kept));
-	for (p = kept; (tok = strtok(p, ",")) && n < max; p = NULL) {
+	strlcpy(sv_send, SV_Kept(Match_ServerContinent()), sizeof(sv_send));
+	for (p = sv_send; (tok = strtok(p, ",")) && n < max; p = NULL) {
 		int i = SV_Find(tok);
 		if (regions.count && (i < 0 || !regions.items[i].available)) continue;
 		ids[n++] = tok;

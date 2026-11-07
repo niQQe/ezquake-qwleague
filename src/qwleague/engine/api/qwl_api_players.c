@@ -8,137 +8,69 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
 
-// one cached snapshot per ladder (mode, continent, season), so flipping between them is instant once seen
-#define LADDER_SLOTS 8
-static qwl_ladder_t ladders[LADDER_SLOTS];   // guarded by mutex
-static double       ladder_at[LADDER_SLOTS]; // when each was fetched
-static qbool        ladder_busy[LADDER_SLOTS];
+// ---------------------------------------------------------------------------
+// the ladder: a snapshot per ladder (mode, continent, season), so flipping
+// between them is instant once seen
 
-typedef struct { char mode[16], region[8]; int season; } qwl_ladder_key_t;
-
-static int Ladder_Job(void *p)
+static void Parse_Ladder(json_t *root, void *o)
 {
-	qwl_ladder_key_t want = *(qwl_ladder_key_t *)p;
-	char path[256];
-	static char buf[QWLA_RESP_MAX * 4];   // one fetch at a time: QWL_API_Ladder starts none while one runs, nor reuses its slot
-	qwla_buf_t out = { buf, 0, sizeof(buf) };
-	char err[160];
-	json_error_t jerr;
-	json_t *root = NULL, *items;
-	static qwl_ladder_t got;
-	long status;
+	qwl_ladder_t *L = (qwl_ladder_t *)o;
+	json_t *items = json_object_get(root, "items"), *e;
 	size_t i;
-	int slot;
-
-	free(p);
-	memset(&got, 0, sizeof(got));
-	strlcpy(got.mode, want.mode, sizeof(got.mode));
-	strlcpy(got.region, want.region, sizeof(got.region));
-	got.season = want.season;
-	status = QWLA_Request("GET", want.season > 0
-	                      ? QWLA_Va(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&season_id=%d&limit=%d", want.mode, want.region, want.season, QWL_LADDER_MAX)
-	                      : QWLA_Va(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&limit=%d", want.mode, want.region, QWL_LADDER_MAX),
-	                      NULL, false, &out, NULL, err, sizeof(err));
-	if (status == 200) root = json_loads(buf, 0, &jerr);
-	items = root ? json_object_get(root, "items") : NULL;
-	if (!json_is_array(items)) {
-		got.state = QWL_LADDER_FAILED;
-		QWL_API_FailText(status, err, got.error, sizeof(got.error));
+	if (!json_is_array(items)) {   // not a ladder
+		L->state = QWL_LADDER_FAILED;
+		return;
 	}
-	else {
-		got.state = QWL_LADDER_READY;
-		got.total = (int)json_integer_value(json_object_get(root, "total"));
-		for (i = 0; i < json_array_size(items) && got.count < QWL_LADDER_MAX; i++) {
-			json_t *e = json_array_get(items, i), *form = json_object_get(e, "form"), *d = json_object_get(e, "form_delta");
-			qwl_lrow_t *r = &got.rows[got.count++];
-			size_t k;
-			QWLA_CopyStr(e, "username", r->name, sizeof(r->name));
-			QWLA_CopyStr(e, "country", r->country, sizeof(r->country));
-			QWLA_CopyStr(e, "avatar_id", r->avatar, sizeof(r->avatar));
-			QWLA_CopyStr(e, "cover_id", r->cover, sizeof(r->cover));
-			QWLA_CopyStr(e, "frame_id", r->frame, sizeof(r->frame));
-			r->elo = (int)json_integer_value(json_object_get(e, "elo"));
-			r->wins = (int)json_integer_value(json_object_get(e, "wins"));
-			r->losses = (int)json_integer_value(json_object_get(e, "losses"));
-			r->matches = (int)json_integer_value(json_object_get(e, "matches"));
-			for (k = 0; json_is_array(form) && k < json_array_size(form) && k < 5; k++) {
-				const char *f = json_string_value(json_array_get(form, k));
-				r->form[k] = f ? f[0] : '-';
-			}
-			r->has_delta = json_is_integer(d);
-			r->delta = r->has_delta ? (int)json_integer_value(d) : 0;
+	L->total = QWLA_JInt(root, "total");
+	json_array_foreach(items, i, e) {
+		json_t *form = json_object_get(e, "form");
+		qwl_lrow_t *r;
+		size_t k;
+		if (L->count >= QWL_LADDER_MAX) break;
+		r = &L->rows[L->count++];
+		QWLA_CopyStr(e, "username", r->name, sizeof(r->name));
+		QWLA_CopyStr(e, "country", r->country, sizeof(r->country));
+		QWLA_CopyStr(e, "avatar_id", r->avatar, sizeof(r->avatar));
+		QWLA_CopyStr(e, "cover_id", r->cover, sizeof(r->cover));
+		QWLA_CopyStr(e, "frame_id", r->frame, sizeof(r->frame));
+		r->elo = QWLA_JInt(e, "elo");
+		r->wins = QWLA_JInt(e, "wins");
+		r->losses = QWLA_JInt(e, "losses");
+		r->matches = QWLA_JInt(e, "matches");
+		for (k = 0; json_is_array(form) && k < json_array_size(form) && k < 5; k++) {
+			const char *f = json_string_value(json_array_get(form, k));
+			r->form[k] = f ? f[0] : '-';
 		}
 	}
-	if (root) json_decref(root);
-	SDL_LockMutex(qwla_mutex);
-	for (slot = 0; slot < LADDER_SLOTS; slot++) {
-		if (!strcmp(ladders[slot].mode, want.mode) && !strcmp(ladders[slot].region, want.region) && ladders[slot].season == want.season) {
-			// a failed refresh keeps the rows we already had
-			if (got.state == QWL_LADDER_READY || ladders[slot].state != QWL_LADDER_READY) ladders[slot] = got;
-			ladder_at[slot] = Sys_DoubleTime();
-			ladder_busy[slot] = false;
-			break;
-		}
-	}
-	SDL_UnlockMutex(qwla_mutex);
-	return 0;
 }
+
+static qwla_cache_t kc_ladder = QWLA_CACHE(qwl_ladder_t, Parse_Ladder);
 
 // A mode's ladder on a continent (eu, na, oce, sa; anything else: eu), in a
 // season (its id; 0, or below: the one on now).
 void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out)
 {
 	static const char *const continents[] = { "eu", "na", "oce", "sa" };
-	int slot, any_busy = 0, i;
+	char key[96], path[256];
+	int i;
 	for (i = 0; i < 4 && strcmp(region, continents[i]); i++) {}
 	region = continents[i < 4 ? i : 0];
 	season = max(0, season);
-	SDL_LockMutex(qwla_mutex);
-	for (slot = 0; slot < LADDER_SLOTS; slot++) any_busy |= ladder_busy[slot];
-	for (slot = 0; slot < LADDER_SLOTS && (strcmp(ladders[slot].mode, mode) || strcmp(ladders[slot].region, region) || ladders[slot].season != season); slot++) {}
-	if (slot == LADDER_SLOTS) {
-		// a free slot, else the longest unfetched one that isn't being fetched: a
-		// slot whose fetch is in flight is never reused, so only one Ladder_Job
-		// ever runs (its buffers are static)
-		int oldest = -1;
-		for (slot = 0; slot < LADDER_SLOTS && ladders[slot].mode[0]; slot++) {
-			if (!ladder_busy[slot] && (oldest < 0 || ladder_at[slot] < ladder_at[oldest])) oldest = slot;
-		}
-		if (slot == LADDER_SLOTS) slot = oldest >= 0 ? oldest : 0;   // all busy can't be: at most one fetch runs
-		memset(&ladders[slot], 0, sizeof(ladders[slot]));
-		strlcpy(ladders[slot].mode, mode, sizeof(ladders[slot].mode));
-		strlcpy(ladders[slot].region, region, sizeof(ladders[slot].region));
-		ladders[slot].season = season;
-		ladders[slot].state = QWL_LADDER_LOADING;
-		ladder_at[slot] = -1000;
-		ladder_busy[slot] = false;
-	}
-	if (!any_busy && QWLA_Due(ladder_at[slot], ladders[slot].state == QWL_LADDER_READY, 0)) {
-		qwl_ladder_key_t *arg = (qwl_ladder_key_t *)malloc(sizeof(*arg));
-		if (arg) {
-			strlcpy(arg->mode, mode, sizeof(arg->mode));
-			strlcpy(arg->region, region, sizeof(arg->region));
-			arg->season = season;
-			if (QWLA_Submit(Ladder_Job, arg)) ladder_busy[slot] = true;
-			else free(arg);
-		}
-	}
-	*out = ladders[slot];
-	SDL_UnlockMutex(qwla_mutex);
-	QWLA_Mock(out, sizeof(*out), offsetof(qwl_ladder_t, error));
+	snprintf(key, sizeof(key), "%s|%s|%d", mode, region, season);
+	if (season > 0) snprintf(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&season_id=%d&limit=%d", mode, region, season, QWL_LADDER_MAX);
+	else snprintf(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&limit=%d", mode, region, QWL_LADDER_MAX);
+	QWLA_CacheGet(&kc_ladder, key, path, out);
+	strlcpy(out->mode, mode, sizeof(out->mode));   // which ladder it is, on its way too
+	strlcpy(out->region, region, sizeof(out->region));
+	out->season = season;
 }
 
 // ---------------------------------------------------------------------------
-// profile (public)
+// profile (public): its stats, its last matches and its achievements, one
+// snapshot a player (the one up, the ones about to be: a hovered name is
+// fetched ahead, so opening it is instant)
 
 const char *qwl_profile_mode_ids[QWL_PROFILE_MODES] = { "1on1", "aim", "2on2", "4on4", "4on4x", "2on2at", "4on4at" };
-
-// A few players' profiles at once: the one up, the ones about to be (a
-// hovered name is fetched ahead, so opening it is instant).
-#define PROFILE_SLOTS 6
-static qwl_profile_t profiles[PROFILE_SLOTS];   // guarded by mutex
-static double        profile_at[PROFILE_SLOTS], profile_used[PROFILE_SLOTS];
-static qbool         profile_busy[PROFILE_SLOTS];
 
 static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 {
@@ -154,9 +86,6 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	out->qwlr = json_is_number(json_object_get(m, "qwlr")) ? (float)json_number_value(json_object_get(m, "qwlr")) : -1;
 	json_array_foreach(players, i, p) {
 		const char *u = json_string_value(json_object_get(p, "username"));
-		json_t *e = json_object_get(p, "elo_before");
-		if (!json_is_integer(e)) e = json_object_get(p, "elo_after");
-		if (json_is_integer(e)) { out->skill_sum += (int)json_integer_value(e); out->skill_n++; }
 		if (u && !strcasecmp(u, who)) {
 			out->ranked = !json_is_false(json_object_get(p, "ranked"));
 			my_team = QWLA_JInt(p, "team");
@@ -215,178 +144,128 @@ static void ParseModes(json_t *modes, qwl_pmode_t *out)
 	}
 }
 
-static int Profile_Job(void *p)
+// GET /api/user/<name>/stats: who they are, their standing per mode.
+static void Parse_Profile(json_t *root, void *o)
 {
-	char who[40], err[160], path[256], en[128];
-	char *buf = (char *)Q_malloc(QWLA_RESP_MAX * 8);     // one per fetch: hovering prefetches run side by side
-	qwla_buf_t out = { buf, 0, QWLA_RESP_MAX * 8 };
-	qwl_profile_t *gp = (qwl_profile_t *)Q_calloc(1, sizeof(qwl_profile_t));
-#define got (*gp)
-	json_error_t jerr;
-	json_t *root;
-	long status;
-	int i;
-
-	strlcpy(who, (const char *)p, sizeof(who));
-	free(p);
-	memset(&got, 0, sizeof(got));
-	strlcpy(got.username, who, sizeof(got.username));
-
-	QWLA_UrlName(en, sizeof(en), who);
-	status = QWLA_Request("GET", QWLA_Va(path, sizeof(path), "/api/user/%s/stats?region=eu", en), NULL, false, &out, NULL, err, sizeof(err));
-	root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
-	if (!root) {
-		got.state = QWL_LADDER_FAILED;
-		QWL_API_FailText(status, err, got.error, sizeof(got.error));
+	qwl_profile_t *P = (qwl_profile_t *)o;
+	json_t *clans = json_object_get(root, "clans"), *clan;
+	size_t c;
+	strlcpy(P->username, P->key, sizeof(P->username));   // the name as asked for (the server's casing may differ)
+	QWLA_CopyStr(root, "country", P->country, sizeof(P->country));
+	QWLA_CopyStr(root, "avatar_id", P->avatar, sizeof(P->avatar));
+	QWLA_CopyStr(root, "cover_id", P->cover, sizeof(P->cover));
+	QWLA_CopyStr(root, "frame_id", P->frame, sizeof(P->frame));
+	P->created_at = (double)json_integer_value(json_object_get(root, "created_at"));
+	P->online = json_is_true(json_object_get(root, "online"));
+	if (json_array_size(clans)) QWLA_CopyStr(json_array_get(clans, 0), "name", P->clan, sizeof(P->clan));
+	json_array_foreach(clans, c, clan) {
+		const char *md = json_string_value(json_object_get(clan, "mode"));
+		int k = md && !strcmp(md, "4on4") ? 0 : md && !strcmp(md, "2on2") ? 1 : -1;
+		if (k < 0) continue;
+		QWLA_CopyStr(clan, "name", P->clans[k].name, sizeof(P->clans[k].name));
+		QWLA_CopyStr(clan, "team", P->clans[k].team, sizeof(P->clans[k].team));
+		QWLA_CopyStr(clan, "slug", P->clans[k].slug, sizeof(P->clans[k].slug));
 	}
-	else {
-		json_t *modes = json_object_get(root, "modes"), *clans = json_object_get(root, "clans");
-		got.state = QWL_LADDER_READY;
-		QWLA_CopyStr(root, "username", got.username, sizeof(got.username));
-		QWLA_CopyStr(root, "country", got.country, sizeof(got.country));
-		QWLA_CopyStr(root, "avatar_id", got.avatar, sizeof(got.avatar));
-		QWLA_CopyStr(root, "cover_id", got.cover, sizeof(got.cover));
-		QWLA_CopyStr(root, "frame_id", got.frame, sizeof(got.frame));
-		got.created_at = (double)json_integer_value(json_object_get(root, "created_at"));
-		got.online = json_is_true(json_object_get(root, "online"));
-		if (json_array_size(clans)) QWLA_CopyStr(json_array_get(clans, 0), "name", got.clan, sizeof(got.clan));
-		{
-			json_t *clan;
-			size_t c;
-			json_array_foreach(clans, c, clan) {
-				const char *md = json_string_value(json_object_get(clan, "mode"));
-				int k = md && !strcmp(md, "4on4") ? 0 : md && !strcmp(md, "2on2") ? 1 : -1;
-				if (k < 0) continue;
-				QWLA_CopyStr(clan, "name", got.clans[k].name, sizeof(got.clans[k].name));
-				QWLA_CopyStr(clan, "team", got.clans[k].team, sizeof(got.clans[k].team));
-				QWLA_CopyStr(clan, "slug", got.clans[k].slug, sizeof(got.clans[k].slug));
-			}
-		}
-		QWLA_CopyStr(root, "twitch", got.twitch, sizeof(got.twitch));
-		QWLA_CopyStr(root, "qw_wiki", got.qw_wiki, sizeof(got.qw_wiki));
-		got.is_admin = json_is_true(json_object_get(root, "is_admin"));
-		ParseModes(modes, got.modes);
-		json_decref(root);
-
-		out.len = 0;
-		status = QWLA_Request("GET", QWLA_Va(path, sizeof(path), "/api/user/%s/matches?limit=%d", en, QWL_PROFILE_MATCHES), NULL, false, &out, NULL, err, sizeof(err));
-		root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
-		if (root) {
-			json_t *items = json_object_get(root, "items"), *m;
-			size_t k;
-			got.match_total = QWLA_JInt(root, "total");
-			json_array_foreach(items, k, m) {
-				if (got.match_count < QWL_PROFILE_MATCHES) ParseMatch(m, who, &got.matches[got.match_count++]);
-			}
-			json_decref(root);
-		}
-
-		out.len = 0;
-		status = QWLA_Request("GET", QWLA_Va(path, sizeof(path), "/api/user/%s/achievements", en), NULL, false, &out, NULL, err, sizeof(err));
-		root = status == 200 ? json_loads(buf, 0, &jerr) : NULL;
-		if (root) {
-			json_t *items = json_object_get(root, "items"), *a;
-			size_t k;
-			got.ach_total = (int)json_array_size(items);
-			json_array_foreach(items, k, a) {
-				if (!json_is_true(json_object_get(a, "earned"))) continue;
-				if (got.ach_earned < 4) {
-					QWLA_CopyStr(a, "name", got.ach_names[got.ach_earned], sizeof(got.ach_names[0]));
-					QWLA_CopyStr(a, "rarity", got.ach_rarity[got.ach_earned], sizeof(got.ach_rarity[0]));
-				}
-				got.ach_earned++;
-			}
-			json_decref(root);
-		}
-	}
-
-	SDL_LockMutex(qwla_mutex);
-	for (i = 0; i < PROFILE_SLOTS; i++) {
-		if (strcasecmp(profiles[i].username, who)) continue;
-		if (got.state == QWL_LADDER_READY || profiles[i].state != QWL_LADDER_READY) {
-			profiles[i] = got;
-			strlcpy(profiles[i].username, who, sizeof(profiles[i].username));   // the slot stays keyed by the asked name
-			profiles[i].gen = ++qwla_snap_gen;
-		}
-		profile_at[i] = Sys_DoubleTime();
-		profile_busy[i] = false;
-	}
-	SDL_UnlockMutex(qwla_mutex);
-#undef got
-	Q_free(gp);
-	Q_free(buf);
-	return 0;
+	QWLA_CopyStr(root, "twitch", P->twitch, sizeof(P->twitch));
+	P->is_admin = json_is_true(json_object_get(root, "is_admin"));
+	ParseModes(json_object_get(root, "modes"), P->modes);
 }
 
-// The slot holding `username`, taking the least recently used one for a new
-// name; starts a fetch when it's missing or stale. Under the mutex.
-static int Profile_Slot(const char *username)
+// One more of the profile's GETs, parsed; NULL when it failed.
+static json_t *Profile_Get(const char *path, qwla_buf_t *buf)
 {
-	int i, slot = -1, lru = 0;
-	for (i = 0; i < PROFILE_SLOTS; i++) {
-		if (!strcasecmp(profiles[i].username, username)) { slot = i; break; }
-		if (profile_used[i] < profile_used[lru]) lru = i;
+	char err[160];
+	json_error_t jerr;
+	return QWLA_Request("GET", path, NULL, true, buf, NULL, err, sizeof(err)) == 200 ? json_loads(buf->buf, 0, &jerr) : NULL;
+}
+
+// .../matches: their last series, read as theirs. False when it failed.
+static qbool Profile_Matches(qwl_profile_t *P, const char *path, qwla_buf_t *buf)
+{
+	json_t *root = Profile_Get(path, buf), *m;
+	size_t k;
+	if (!root) return false;
+	P->match_total = QWLA_JInt(root, "total");
+	json_array_foreach(json_object_get(root, "items"), k, m) {
+		if (P->match_count >= QWL_PROFILE_MATCHES) break;
+		ParseMatch(m, P->key, &P->matches[P->match_count++]);
 	}
-	if (slot < 0) {
-		slot = lru;
-		if (profile_busy[slot]) return slot;   // its fetch lands and is dropped; ask again next frame
-		memset(&profiles[slot], 0, sizeof(profiles[slot]));
-		strlcpy(profiles[slot].username, username, sizeof(profiles[slot].username));
-		profiles[slot].state = QWL_LADDER_LOADING;
-		profiles[slot].gen = ++qwla_snap_gen;
-		profile_at[slot] = -1000;
+	json_decref(root);
+	return true;
+}
+
+// .../achievements: how many there are, how many earned, the first earned
+// ones' names. False when it failed.
+static qbool Profile_Achs(qwl_profile_t *P, const char *path, qwla_buf_t *buf)
+{
+	json_t *root = Profile_Get(path, buf), *items, *a;
+	size_t k;
+	if (!root) return false;
+	items = json_object_get(root, "items");
+	P->ach_total = (int)json_array_size(items);
+	json_array_foreach(items, k, a) {
+		if (!json_is_true(json_object_get(a, "earned"))) continue;
+		if (P->ach_earned < (int)(sizeof(P->ach_names) / sizeof(P->ach_names[0])))
+			QWLA_CopyStr(a, "name", P->ach_names[P->ach_earned], sizeof(P->ach_names[0]));
+		P->ach_earned++;
 	}
-	profile_used[slot] = Sys_DoubleTime();
-	if (!profile_busy[slot] && !strcasecmp(profiles[slot].username, username)
-	    && QWLA_Due(profile_at[slot], profiles[slot].state == QWL_LADDER_READY, 0)) {
-		char *arg = strdup(username);
-		if (QWLA_Submit(Profile_Job, arg)) profile_busy[slot] = true;
-		else free(arg);
-	}
-	return slot;
+	json_decref(root);
+	return true;
+}
+
+// The stats in: the rest of the profile, each part saying when it didn't come.
+static void Profile_More(void *o, qwla_buf_t *buf)
+{
+	qwl_profile_t *P = (qwl_profile_t *)o;
+	char en[3 * 96], path[400];
+	QWLA_UrlName(en, sizeof(en), P->key);
+	P->matches_failed = !Profile_Matches(P, QWLA_Va(path, sizeof(path), "/api/user/%s/matches?limit=%d", en, QWL_PROFILE_MATCHES), buf);
+	P->achs_failed = !Profile_Achs(P, QWLA_Va(path, sizeof(path), "/api/user/%s/achievements", en), buf);
+}
+
+static qwla_cache_t kc_profile = QWLA_CACHE_KIND(qwl_profile_t, Parse_Profile, Profile_More, 0, false);
+
+// The profile's key (the name as asked for) and the path its fetch begins at.
+static void Profile_Key(const char *username, char *key, size_t kn, char *path, size_t pn)
+{
+	char en[3 * 96];
+	strlcpy(key, username, kn);
+	snprintf(path, pn, "/api/user/%s/stats?region=eu", QWLA_UrlName(en, sizeof(en), key));
 }
 
 void QWL_API_Profile(const char *username, qwl_profile_t *out)
 {
-	int slot;
-	SDL_LockMutex(qwla_mutex);
-	slot = Profile_Slot(username);
-	if (!strcasecmp(profiles[slot].username, username)) {
-		if (out->gen != profiles[slot].gen || strcasecmp(out->username, username)) *out = profiles[slot];
-	}
-	else {
-		memset(out, 0, sizeof(*out));
-		strlcpy(out->username, username, sizeof(out->username));
-		out->state = QWL_LADDER_LOADING;
-	}
-	SDL_UnlockMutex(qwla_mutex);
-	QWLA_Mock(out, sizeof(*out), offsetof(qwl_profile_t, error));
+	char key[96], path[400];
+	Profile_Key(username, key, sizeof(key), path, sizeof(path));
+	QWLA_CacheGet(&kc_profile, key, path, out);
+	if (!out->username[0]) strlcpy(out->username, username, sizeof(out->username));   // whose it is, on its way too
 }
 
 qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, size_t n)
 {
-	int slot;
-	qbool ready = false;
+	char key[96], path[400];
+	const qwl_profile_t *P;
+	qbool ready;
 	if (!username || !username[0]) return false;
+	Profile_Key(username, key, sizeof(key), path, sizeof(path));
 	SDL_LockMutex(qwla_mutex);
-	slot = Profile_Slot(username);
-	if (!strcasecmp(profiles[slot].username, username) && profiles[slot].state == QWL_LADDER_READY) {
-		if (cover) strlcpy(cover, profiles[slot].cover, n);
-		if (frame) strlcpy(frame, profiles[slot].frame, n);
-		ready = true;
+	P = (const qwl_profile_t *)QWLA_CacheWant(&kc_profile, key, path)->data;
+	if ((ready = P->state == QWL_LADDER_READY)) {
+		if (cover) strlcpy(cover, P->cover, n);
+		if (frame) strlcpy(frame, P->frame, n);
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	return ready;
 }
 
 // ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
 // profile tabs and clips: one keyed snapshot per kind
 
 const char *qwl_weapon_ids[QWL_WEAPONS] = { "lg", "rl", "gl", "sng", "ng", "ssg", "sg", "axe" };
 const char *qwl_item_ids[QWL_CAREER_ITEMS] = { "ra", "ya", "ga", "mh", "quad", "pent", "ring" };
 
-int QWL_RarityIndex(const char *r)
+// A rarity's name as its index: common 0 .. mythic 4 (unknown: common).
+static int RarityIndex(const char *r)
 {
 	static const char *names[5] = { "common", "rare", "epic", "legendary", "mythic" };
 	int i;
@@ -466,7 +345,7 @@ static void Parse_Achs(json_t *r, void *o)
 		QWLA_CopyStr(e, "achievement_id", a->items[a->count].id, sizeof(a->items[0].id));
 		QWLA_CopyStr(e, "name", a->items[a->count].name, sizeof(a->items[0].name));
 		QWLA_CopyStr(e, "desc", a->items[a->count].desc, sizeof(a->items[0].desc));
-		a->items[a->count].rarity = QWL_RarityIndex(json_string_value(json_object_get(e, "rarity")));
+		a->items[a->count].rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
 		a->items[a->count].earned = json_is_true(json_object_get(e, "earned"));
 		a->earned += a->items[a->count].earned;
 		a->count++;
@@ -481,7 +360,7 @@ static void Parse_Achs(json_t *r, void *o)
 			int n = a->fams[a->fam_count].tier_count;
 			if (n >= QWL_FAM_TIERS) break;
 			a->fams[a->fam_count].tiers[n].threshold = QWLA_JInt(t, "threshold");
-			a->fams[a->fam_count].tiers[n].rarity = QWL_RarityIndex(json_string_value(json_object_get(t, "rarity")));
+			a->fams[a->fam_count].tiers[n].rarity = RarityIndex(json_string_value(json_object_get(t, "rarity")));
 			a->fams[a->fam_count].tier_count++;
 		}
 		a->fam_count++;
@@ -539,14 +418,14 @@ static void Parse_Clips(json_t *r, void *o)
 		re = json_object_get(e, "reactions");
 		c->mine = -1;
 		{
-			int best = 0, x;
+			int x;
 			json_object_foreach(re, rk, rv) {
-				int n = max(0, (int)json_integer_value(rv));
+				int n = (int)json_integer_value(rv);
 				for (x = 0; x < QWL_REACTIONS && strcmp(rk, qwl_reaction_ids[x]); x++) {}
 				if (x == QWL_REACTIONS) continue;   // one the client doesn't know: not counted
+				n = max(0, n);
 				c->rx[x] = n;
 				c->reactions += n;
-				if (n > best) { best = n; strlcpy(c->top_reaction, rk, sizeof(c->top_reaction)); }
 			}
 			if (json_is_string(json_object_get(e, "my_reaction"))) {
 				const char *my = json_string_value(json_object_get(e, "my_reaction"));
@@ -562,7 +441,9 @@ static qwla_cache_t kc_pseason = QWLA_CACHE(qwl_pseason_t, Parse_PSeason);
 static qwla_cache_t kc_pmatches = QWLA_CACHE(qwl_pmatches_t, Parse_PMatches);
 static qwla_cache_t kc_achs   = QWLA_CACHE(qwl_achs_t, Parse_Achs);
 static qwla_cache_t kc_relics = QWLA_CACHE(qwl_relics_t, Parse_Relics);
-static qwla_cache_t kc_clips[2] = { QWLA_CACHE(qwl_clips_t, Parse_Clips), QWLA_CACHE(qwl_clips_t, Parse_Clips) };
+static qwla_cache_t kc_clips[2] = {   // the account's: each clip carries your own reaction (mine)
+	QWLA_CACHE_KIND(qwl_clips_t, Parse_Clips, NULL, 0, true), QWLA_CACHE_KIND(qwl_clips_t, Parse_Clips, NULL, 0, true)
+};
 
 const char *const qwl_reaction_ids[QWL_REACTIONS] = { "fire", "gg", "wow", "laugh", "clap", "sad", "poo" };
 

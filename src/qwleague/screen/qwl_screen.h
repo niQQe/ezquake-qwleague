@@ -24,5 +24,8 @@ void Menu_QWLeague_Key(int key, wchar unichar);
 qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms);
 // Live reload (qwl_hot.c): save (true) / restore the screen's state; returns bytes.
 size_t Menu_QWLeague_Persist(void *buf, size_t cap, qbool save);
+// ...and, just before a copy of it is unloaded, what it holds let go (its
+// pictures' textures and names; the sign-in's fields wiped).
+void Menu_QWLeague_Unload(void);
 
 #endif // QWL_SCREEN_H

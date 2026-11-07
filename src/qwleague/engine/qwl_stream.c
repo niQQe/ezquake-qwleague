@@ -21,7 +21,8 @@ still drawn) rather than putting out one that's on screen, so a busy screen
 can't have them all restarting each other. Rounded corners
 (covers) are applied as an alpha mask after decoding; everything is
 premultiplied, like the engine's own 2D textures. Built without libavif
-(QWL_HAVE_AVIF unset), nothing streams: callers draw the stills.
+(QWL_HAVE_AVIF unset), or with no worker to decode, nothing streams: callers
+draw the stills.
 */
 
 #include "quakedef.h"
@@ -47,13 +48,13 @@ premultiplied, like the engine's own 2D textures. Built without libavif
 #define QS_WORKERS  3
 #define QS_IDLE     2.0     // seconds undrawn before a stream closes
 #define QS_HELD     0.25    // drawn this recently: on screen, never put out for a new one
-#define QS_MASKS    8       // rounded-corner masks kept: one per (size, radius)
+#define QS_MASKS    8       // rounded-corner masks at once: one per (size, radius) in use
 #define QS_OK       0       // qs_stream_t.broke: nothing to say...
 #define QS_BROKE_OPEN -1    // ...its file wouldn't open (else: 1 + the frame that wouldn't decode)
 #define QS_INDEX    "gfx/qwl/stream/streams.txt"   // name, aspect (w / h), corner radius (of the width): a line each
 #define QS_INDEX_MAX 512    // names in it
 
-typedef enum { SLOT_EMPTY, SLOT_DECODING, SLOT_READY } qs_slot_state_t;
+typedef enum { SLOT_EMPTY, SLOT_DECODING, SLOT_READY, SLOT_UPLOADING } qs_slot_state_t;   // UPLOADING: the main thread has it, off the lock
 
 typedef struct {
 	int   frame;
@@ -71,11 +72,11 @@ typedef struct {
 	void *dec;                       // its decoder (avifDecoder), the busy worker's while it works
 	int   frames, w, h, src_w, src_h, x0, y0;   // w x h: what's shown, cut from the decoded src_w x src_h at x0, y0
 	float fps;
-	const byte *mask;                // rounded-corner alpha (w*h, shared, never freed), NULL = none
+	const byte *mask;                // rounded-corner alpha (w*h, shared: one of masks[], a ref held), NULL = none
 	double last_used;
 	int   want;                      // the frame shown next (the decoding goes on from it)
 	double clock;                    // frames played, counted on past the last (taken back a loop at a time)...
-	double tick;                     // ...as of this time
+	double tick;                     // ...as of this time (curtime; -1: from when the main thread first sees it parsed)
 	int   shown_n;                   // the frame in the texture, counted like clock (-1 = none yet)
 	qs_slot_t slot[QS_AHEAD];
 	texture_ref tex;
@@ -91,8 +92,13 @@ static int         qs_index_n = -1;    // -1: not read yet
 static SDL_mutex  *mx;
 static SDL_cond   *cv;
 static qbool       started;
+static qbool       working;            // the lock and a worker are there (else nothing streams)
 
-extern int vid_restart_count;
+// Rounded-corner masks, one per (size, radius), under mx: shared by the
+// streams that use one, each holding a ref, as does a worker mid-frame with
+// it; one nobody holds is freed when its room is wanted.
+static struct { int w, h; float r; byte *m; int refs; unsigned used; } masks[QS_MASKS];
+static unsigned    masks_tick;         // ...used: a count, the least lately used goes first
 
 // ---------------------------------------------------------------------------
 // worker side
@@ -111,6 +117,7 @@ static void Finish(byte *rgba, int n, const byte *mask)
 }
 
 static const byte *RoundMask(int w, int h, float radius_frac);
+static void Mask_Hold(const byte *m, int d);
 
 #ifdef QWL_HAVE_AVIF
 // Its file opened and read (a worker, off the lock): the decoder, or NULL.
@@ -229,6 +236,7 @@ static int Worker(void *unused)
 				s->slot[slot].rgba = NULL;
 			}
 			copy = *s;                        // size / crop / mask, stable while gen holds
+			Mask_Hold(copy.mask, 1);          // its stream may close meanwhile: the mask stays till we're done
 			SDL_UnlockMutex(mx);
 			if (old) Q_free(old);
 #ifdef QWL_HAVE_AVIF
@@ -236,6 +244,7 @@ static int Worker(void *unused)
 			else ok = (rgba = DecodeFrame((avifDecoder *)dec, frame, &copy)) != NULL;
 #endif
 			SDL_LockMutex(mx);
+			Mask_Hold(copy.mask, -1);
 			if (s->used && s->gen == gen) {
 				s->busy = false;
 				if (!ok) {
@@ -258,7 +267,7 @@ static int Worker(void *unused)
 					s->x0 = (s->src_w - s->w) / 2;
 					s->y0 = (s->src_h - s->h) / 2;
 					s->mask = RoundMask(s->w, s->h, s->radius);
-					s->tick = curtime;
+					s->tick = -1;                 // (curtime is the main thread's)
 					s->clock = 0;
 #endif
 				}
@@ -286,12 +295,19 @@ void QWL_Stream_Start(void)
 	int i;
 	if (started) return;
 	started = true;
-	mx = SDL_CreateMutex();
-	cv = SDL_CreateCond();
+	if (!(mx = SDL_CreateMutex()) || !(cv = SDL_CreateCond())) {
+		Com_Printf("qwl stream: no lock (%s): nothing streams\n", SDL_GetError());
+		return;
+	}
 	for (i = 0; i < QS_WORKERS; i++) {
 		SDL_Thread *t = SDL_CreateThread(Worker, "QWLeague stream", NULL);
-		if (t) SDL_DetachThread(t);
+		if (t) {
+			SDL_DetachThread(t);
+			working = true;
+		}
+		else Com_Printf("qwl stream: no worker thread (%s)\n", SDL_GetError());
 	}
+	if (!working) Com_Printf("qwl stream: no workers: nothing streams\n");
 }
 
 // Under mx, the main thread: a failed stream shows its still; why, once, to the console.
@@ -313,7 +329,8 @@ static void Close(qs_stream_t *s, qbool delete_texture)
 		s->slot[j].rgba = NULL;
 		s->slot[j].state = SLOT_EMPTY;            // a DECODING slot is dropped by the gen check
 	}
-	s->mask = NULL;                               // shared (RoundMask): workers may still read it
+	Mask_Hold(s->mask, -1);                       // (a worker mid-frame with it holds its own)
+	s->mask = NULL;
 #ifdef QWL_HAVE_AVIF
 	if (s->dec && !s->busy) avifDecoderDestroy((avifDecoder *)s->dec);   // busy: the worker has it, and frees it on seeing the gen move
 #endif
@@ -325,20 +342,45 @@ static void Close(qs_stream_t *s, qbool delete_texture)
 	s->gen++;
 }
 
-// One mask per (size, radius), kept for good: a worker can be mid-frame with
-// it when its stream closes, and there are only a handful of sizes.
+// Under mx: a ref on mask m taken (d 1) or given back (-1); NULL is none.
+static void Mask_Hold(const byte *m, int d)
+{
+	int i;
+	if (!m) return;
+	for (i = 0; i < QS_MASKS; i++) {
+		if (masks[i].m == m) {
+			masks[i].refs += d;
+			return;
+		}
+	}
+}
+
+// Under mx: the mask for (size, radius), a ref on it taken; made in a room
+// that's empty, else the least lately used one nobody holds. NULL: no
+// rounding (none asked, or every room held).
 static const byte *RoundMask(int w, int h, float radius_frac)
 {
-	static struct { int w, h; float r; byte *m; } cache[QS_MASKS];
-	static int n;
 	byte *m;
-	int x, y, i;
+	int x, y, i, k = -1;
 	float r = radius_frac * w;
 	if (r <= 0) return NULL;
-	for (i = 0; i < n; i++) {
-		if (cache[i].w == w && cache[i].h == h && cache[i].r == r) return cache[i].m;
+	for (i = 0; i < QS_MASKS; i++) {
+		if (masks[i].m && masks[i].w == w && masks[i].h == h && masks[i].r == r) {
+			masks[i].refs++;
+			masks[i].used = ++masks_tick;
+			return masks[i].m;
+		}
+		if (!masks[i].m) {
+			if (k < 0 || masks[k].m) k = i;
+		}
+		else if (!masks[i].refs && (k < 0 || (masks[k].m && masks[i].used < masks[k].used))) k = i;
 	}
-	m = (byte *)Q_malloc(w * h);
+	if (k < 0) {
+		QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // every one on a stream: this one's square
+		return NULL;
+	}
+	if (masks[k].m) Q_free(masks[k].m);
+	m = (byte *)Q_malloc((size_t)w * h);
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x++) {
 			float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r : x + 0.5f;
@@ -347,8 +389,12 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 			m[y * w + x] = (byte)(d >= 0.5f ? 0 : d <= -0.5f ? 255 : (0.5f - d) * 255);
 		}
 	}
-	if (n < QS_MASKS) { cache[n].w = w; cache[n].h = h; cache[n].r = r; cache[n].m = m; n++; }
-	else QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // past it each open makes (and keeps) its own
+	masks[k].w = w;
+	masks[k].h = h;
+	masks[k].r = r;
+	masks[k].m = m;
+	masks[k].refs = 1;
+	masks[k].used = ++masks_tick;
 	return m;
 }
 
@@ -454,6 +500,7 @@ mpic_t *QWL_Stream_Frame(const char *name)
 	int cur, j;
 
 	QWL_Stream_Start();
+	if (!working) return NULL;
 	SDL_LockMutex(mx);
 	s = Open(name);
 	if (!s->used || s->failed) {                       // not streamed, waiting for room, or broken: the still
@@ -475,6 +522,7 @@ mpic_t *QWL_Stream_Frame(const char *name)
 	// the clock: on by the time passed, but never more than a frame past the
 	// newest decoded (behind, it waits for the decoding instead of leaving it
 	// behind); screenshots: the first frame, the same each run
+	if (s->tick < 0) s->tick = curtime;
 	s->clock = qwl_autoshot.integer ? 0 : min(s->clock + (curtime - s->tick) * s->fps, (double)(s->shown_n + Ahead(s) + 1));
 	s->tick = curtime;
 	if (s->shown < 0) SDL_CondBroadcast(cv);           // a stream waiting on its first frame
@@ -488,15 +536,23 @@ mpic_t *QWL_Stream_Frame(const char *name)
 		if (R_TextureReferenceIsValid(s->tex) && cur % s->frames == s->shown) {
 			// already in the texture (a stream of one frame): nothing to upload
 		}
-		else if (!R_TextureReferenceIsValid(s->tex)) {
-			s->tex = R_LoadTexture(va("qwlstream:%s", s->name), s->w, s->h, sl->rgba,
-			                       TEX_ALPHA | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, 4);
-			if (R_TextureReferenceIsValid(s->tex)) renderer.TextureWrapModeClamp(s->tex);   // no edge bleed when stretched
-			if (R_TextureReferenceIsValid(s->tex)) R_TextureSetTrilinear(s->tex);
-		}
 		else {
-			renderer.TextureReplaceSubImageRGBA(s->tex, 0, 0, s->w, s->h, sl->rgba);
-			renderer.TextureMipmapGenerate(s->tex);
+			// uploaded off the lock, the decoders going on meanwhile: the slot
+			// marked so none of them takes it (only this thread closes a stream)
+			sl->state = SLOT_UPLOADING;
+			SDL_UnlockMutex(mx);
+			if (!R_TextureReferenceIsValid(s->tex)) {
+				s->tex = R_LoadTexture(va("qwlstream:%s", s->name), s->w, s->h, sl->rgba,
+				                       TEX_ALPHA | TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE | TEX_MIPMAP, 4);
+				if (R_TextureReferenceIsValid(s->tex)) renderer.TextureWrapModeClamp(s->tex);   // no edge bleed when stretched
+				if (R_TextureReferenceIsValid(s->tex)) R_TextureSetTrilinear(s->tex);
+			}
+			else {
+				renderer.TextureReplaceSubImageRGBA(s->tex, 0, 0, s->w, s->h, sl->rgba);
+				renderer.TextureMipmapGenerate(s->tex);
+			}
+			SDL_LockMutex(mx);
+			sl->state = SLOT_READY;
 		}
 		s->shown_n = cur;
 		s->shown = cur % s->frames;
@@ -520,23 +576,11 @@ mpic_t *QWL_Stream_Frame(const char *name)
 	return out;
 }
 
-qbool QWL_Stream_Available(const char *name)
-{
-	qs_stream_t *s;
-	qbool ok;
-	QWL_Stream_Start();
-	SDL_LockMutex(mx);
-	s = Open(name);
-	ok = s->used;
-	SDL_UnlockMutex(mx);
-	return ok;
-}
-
 qbool QWL_Stream_Idle(void)
 {
 	qbool idle = true;
 	int i;
-	if (!started) return true;
+	if (!working) return true;
 	SDL_LockMutex(mx);
 	for (i = 0; i < QS_MAX; i++) {
 		if (streams[i].used && !streams[i].failed && streams[i].shown < 0) idle = false;
@@ -548,7 +592,7 @@ qbool QWL_Stream_Idle(void)
 void QWL_Stream_Tick(void)
 {
 	int i;
-	if (!started) return;
+	if (!working) return;
 	SDL_LockMutex(mx);
 	for (i = 0; i < QS_MAX; i++) {
 		qs_stream_t *s = &streams[i];

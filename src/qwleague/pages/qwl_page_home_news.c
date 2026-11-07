@@ -151,7 +151,7 @@ static void Nw_Pill(float x, float cy, const char *label)
 	qwl_text_t t = TLabel(WP(8.5f), COL_INK);
 	qwl_rect_t pill = Rect(x, cy - WP(9), UI_TextWidth(t, label) + WP(14), WP(18));
 	t.track = 0.3f;
-	UI_PicTint(RInsetXY(pill, -WP(18), -WP(10)), "glow-white", COL_ACCENT, 0.25f + 0.15f * (float)sin(curtime * 3));
+	UI_PicTint(RInsetXY(pill, -WP(18), -WP(10)), "glow-white", COL_ACCENT, 0.25f + 0.15f * (float)sin(UI_AnimTime() * 3));
 	UI_Card(pill, COL_ACCENT);
 	UI_TextBox(pill, t, HA_CENTER, VA_MIDDLE, label);
 }

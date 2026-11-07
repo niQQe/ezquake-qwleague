@@ -4,10 +4,18 @@ names, portraits, covers, ratings), yours first, then your side, then theirs;
 without a match the mock's, as many as the match found has (Match_FoundPlayers),
 the others made up — their faces the match's own (Match_Id: a new match, new
 faces). Made again only when what it's made from changes (the server's
-snapshot, the mock's size or match).
+snapshot, the mock's size or match). Its two sides, as the views paint them
+(Match_Side), and who's on which on the match's server.
 */
 
 #include "qwl_match_internal.h"
+
+#define RO_KIT_RED      4         // a ladder team's kit in the game (KTX: team 1 "red", team 2 "blue")
+#define RO_KIT_BLUE     13
+#define RO_MOCK_KIT_US   12       // qwl_mock ... clan: your clan's shirt and pants (QW colours: yellow over green)...
+#define RO_MOCK_PANTS_US 3
+#define RO_MOCK_KIT_THEM 8        // ...theirs (purple over white): neither red nor blue
+#define RO_MOCK_PANTS_THEM 0
 
 static const char *const ro_names[] = { "bps", "Milton", "ParadokS", "Peppe", "reppie", "LocKtar", "Blaze", "Xantom",
                                         "Gnosis", "Trick", "Rikoll", "Sniffen", "Dirtbox", "Ake", "Nigve" };   // the others (mock)
@@ -17,6 +25,8 @@ TRANSIENT static qwl_roster_t ro;
 TRANSIENT static int ro_kind = -2;   // made as the server's (-1, from its snapshot ro_gen), or the mock's of this many...
 TRANSIENT static int ro_gen;
 TRANSIENT static int ro_for;         // ...for this match
+TRANSIENT static qwl_match_side_t ro_side[2];   // the sides, yours then theirs (Match_Side), made...
+TRANSIENT static double ro_side_at;             // ...this frame (UI_Now)
 
 // The server's: yours (you first), then theirs.
 static void Roster_Live(const qwl_mm_t *mt)
@@ -25,7 +35,7 @@ static void Roster_Live(const qwl_mm_t *mt)
 	ro.n = ro.n_us = 0;
 	for (side = 0; side < 2; side++) {
 		for (k = 0; k < 2; k++) {   // (your side: you, then the rest)
-			for (p = 0; p < mt->n_players && ro.n < MATCH_PLAYERS; p++) {
+			for (p = 0; p < mt->n_players && ro.n < QWL_MM_PLAYERS; p++) {
 				const qwl_mm_player_t *pl = &mt->players[p];
 				qwl_match_player_t *w = &ro.p[ro.n];
 				if ((pl->team == mt->my_team) != (side == 0) || (side == 0 && pl->me != (k == 0)) || (side == 1 && k)) continue;
@@ -48,7 +58,7 @@ static void Roster_Mock(int n)
 {
 	qwl_me_t me = QWL_API_Me();
 	int p, seed = Match_Id() * 7919;   // (its faces: this match's)
-	ro.n = bound(0, n, MATCH_PLAYERS);
+	ro.n = bound(0, n, QWL_MM_PLAYERS);
 	ro.n_us = ro.n ? max(1, ro.n / 2) : 0;
 	for (p = 0; p < ro.n; p++) {
 		qwl_match_player_t *w = &ro.p[p];
@@ -79,4 +89,92 @@ const qwl_roster_t *Match_Roster(void)
 	ro_gen = mt->gen;
 	ro_for = Match_Id();
 	return &ro;
+}
+
+// ---------------------------------------------------------------------------
+// its sides
+
+// A side as the match screens show it: its name and the kit it wears in the
+// game. A clan match (a prac, a fixture): the clan's name and its shirt over
+// its pants, when both clans have a shirt and they differ (SideKits). A
+// ladder team game: TEAM RED or TEAM BLUE, as KTX names and dresses its teams.
+// A duel: no name, yours blue and theirs red (the web's matchmaking sides).
+// The mock's: a team game's sides red and blue (you blue), with `clan` among
+// its words two clans in made-up kits.
+static void Side_Make(qbool them, qwl_match_side_t *s)
+{
+	static const char *const mock_clan[2] = { "Black Book", "Slackers" };
+	const qwl_roster_t *r = Match_Roster();
+	const qwl_mm_t *mt = Match_SideMatch();
+	int team = 0, top = -1, pants = -1;
+	qbool teams = r->n_us > 1 || r->n - r->n_us > 1, mock = Match_Previewing() || Match_Mocking();
+	memset(s, 0, sizeof(*s));
+	if (mock) {
+		if (MatchMock_Kits()) {
+			strlcpy(s->name, mock_clan[them ? 1 : 0], sizeof(s->name));
+			top = them ? RO_MOCK_KIT_THEM : RO_MOCK_KIT_US;
+			pants = them ? RO_MOCK_PANTS_THEM : RO_MOCK_PANTS_US;
+		}
+		else if (teams) team = them ? 1 : 2;
+	}
+	else if (mt->my_team == 1 || mt->my_team == 2) {   // (the sides index the clans)
+		team = them ? 3 - mt->my_team : mt->my_team;
+		if (mt->clans || mt->team_name[team - 1][0]) {
+			const qwl_feed_clan_t *clan = &mt->clan[team - 1];
+			if (mt->team_name[team - 1][0] && (teams || mt->clans)) strlcpy(s->name, mt->team_name[team - 1], sizeof(s->name));
+			else if (mt->clans) strlcpy(s->name, clan->name[0] ? clan->name : clan->tag, sizeof(s->name));
+			if (mt->clans && SideKits(mt->clan[0].topcolor, mt->clan[1].topcolor)) { top = clan->topcolor; pants = clan->bottomcolor; }
+		}
+		else if (teams) strlcpy(s->name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s->name));
+	}
+	if (top < 0 && team && teams) top = pants = team == 1 ? RO_KIT_RED : RO_KIT_BLUE;   // a ladder team's (and a clan match's without kits)
+	if (top >= 0) {
+		s->top = QwLight(top, 255);
+		s->pants = QwLight(pants >= 0 ? pants : top, 255);
+	}
+	else s->top = s->pants = QWL_RGB(them ? QWL_HEX_SIDE1 : QWL_HEX_SIDE2, 255);
+	if (!s->name[0] && teams && mock) strlcpy(s->name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s->name));
+}
+
+// Yours or theirs, made once a frame (every view asks, many times).
+qwl_match_side_t Match_Side(qbool them)
+{
+	if (ro_side_at != UI_Now()) {
+		Side_Make(false, &ro_side[0]);
+		Side_Make(true, &ro_side[1]);
+		ro_side_at = UI_Now();
+	}
+	return ro_side[them ? 1 : 0];
+}
+
+color_t Match_SideColor(qbool them)
+{
+	return Match_Side(them).top;
+}
+
+// A player of the session's by their name in the game (NULL: not on it, a bot).
+const qwl_mm_player_t *Match_SessionPlayer(const qwl_mm_t *mt, const char *name)
+{
+	int j;
+	for (j = 0; j < mt->n_players; j++) if (!strcasecmp(mt->players[j].name, name)) return &mt->players[j];
+	return NULL;
+}
+
+// Your team's name on the server (KTX's), into out.
+void Match_KtxTeam(char *out, size_t n)
+{
+	strlcpy(out, Info_ValueForKey(cl.players[cl.playernum].userinfo, "team"), n);   // (a copy: Info_ValueForKey hands back a few rotating buffers)
+}
+
+// Whether player slot i on the server is on your side: the session's roster
+// says (its team against yours); someone not on it (a bot) by KTX's team, in a
+// team game only — a duel's sides aren't teams, a clanmate opposite you may
+// wear your team's name.
+qbool Match_SideOurs(const qwl_mm_t *mt, int i, const char *my_team)
+{
+	player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
+	const qwl_mm_player_t *sp;
+	if (i == cl.playernum) return true;
+	if ((sp = Match_SessionPlayer(mt, pi->name))) return sp->team == mt->my_team;
+	return atoi(Info_ValueForKey(cl.serverinfo, "teamplay")) != 0 && my_team[0] && !strcmp(Info_ValueForKey(pi->userinfo, "team"), my_team);
 }

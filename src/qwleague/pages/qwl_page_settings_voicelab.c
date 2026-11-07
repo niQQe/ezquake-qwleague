@@ -22,15 +22,13 @@ screen/qwl_voice_hud.c.
 #include "qwl_voice.h"
 
 #define VC_CHANNELS 4
-#define VC_SLIDERS  4
-#define VC_TOGGLES  7
 #define VC_DEVS     (QWL_VOICE_DEVICES + 1)   // the system's, then each one
 #define VC_ROW      44
 #define VC_TILE_H   150
 #define VC_DEV_EVERY 1.0       // the devices' lists read this often (they change as one's plugged in or out)
 
-enum { VC_S_VAD, VC_S_GAIN, VC_S_VOL, VC_S_RATE };
-enum { VC_T_DENOISE, VC_T_AGC, VC_T_HEARSELF, VC_T_MUTE, VC_T_DEAFEN, VC_T_AUTO, VC_T_HUD };
+enum { VC_S_VAD, VC_S_GAIN, VC_S_VOL, VC_S_RATE, VC_SLIDERS };   // the sliders (VoiceLab_Slider)
+enum { VC_T_DENOISE, VC_T_AGC, VC_T_HEARSELF, VC_T_MUTE, VC_T_DEAFEN, VC_T_AUTO, VC_T_HUD, VC_TOGGLES };   // the switches (VoiceLab_Toggle)
 
 enum {
 	HIT_VC_JOIN = QWL_HITS_VOICE,
@@ -46,6 +44,7 @@ enum {
 	HIT_VC_SMUTE0, HIT_VC_SMUTE_LAST = HIT_VC_SMUTE0 + QWL_VOICE_PEERS - 1,
 	HIT_VC_KICK0, HIT_VC_KICK_LAST = HIT_VC_KICK0 + QWL_VOICE_PEERS - 1
 };
+typedef char vc_hits_fit[(int)HIT_VC_KICK_LAST < (int)QWL_HITS_VOICE + 1000 ? 1 : -1];   // its ids stay in its thousand
 
 static const char *const vc_channels[VC_CHANNELS] = { "lobby", "team1", "team2", "echo" };
 static const char *const vc_channel_labels[VC_CHANNELS] = { "LOBBY", "TEAM 1", "TEAM 2", "ECHO" };
@@ -71,10 +70,10 @@ TRANSIENT static double vc_dev_at;                  // ...read then (UI_Now; 0: 
 static const vc_slider_t *VoiceLab_Slider(int i)
 {
 	static const vc_slider_t s[VC_SLIDERS] = {
-		{ "ACTIVITY THRESHOLD", &qwl_voice_vad, 0, 1 },
-		{ "MIC GAIN", &qwl_voice_gain, -20, 30 },
-		{ "VOLUME", &qwl_voice_volume, 0, 2 },
-		{ "QUALITY", &qwl_voice_bitrate, 16, 96 },
+		[VC_S_VAD]  = { "ACTIVITY THRESHOLD", &qwl_voice_vad, 0, 1 },
+		[VC_S_GAIN] = { "MIC GAIN", &qwl_voice_gain, -20, 30 },
+		[VC_S_VOL]  = { "VOLUME", &qwl_voice_volume, 0, 2 },
+		[VC_S_RATE] = { "QUALITY", &qwl_voice_bitrate, 16, 96 },
 	};
 	return &s[i];
 }
@@ -87,13 +86,13 @@ typedef struct {
 static const vc_toggle_t *VoiceLab_Toggle(int i)
 {
 	static const vc_toggle_t t[VC_TOGGLES] = {
-		{ "NOISE SUPPRESSION", &qwl_voice_denoise },
-		{ "AUTOMATIC MIC LEVEL", &qwl_voice_agc },
-		{ "HEAR MYSELF", &qwl_voice_hearself },
-		{ "MUTE MY MIC", &qwl_voice_mute },
-		{ "DEAFEN", &qwl_voice_deafen },
-		{ "JOIN MATCH VOICE BY ITSELF", &qwl_voice_auto },
-		{ "WHO'S TALKING, IN GAME", &qwl_voice_hud },
+		[VC_T_DENOISE]  = { "NOISE SUPPRESSION", &qwl_voice_denoise },
+		[VC_T_AGC]      = { "AUTOMATIC MIC LEVEL", &qwl_voice_agc },
+		[VC_T_HEARSELF] = { "HEAR MYSELF", &qwl_voice_hearself },
+		[VC_T_MUTE]     = { "MUTE MY MIC", &qwl_voice_mute },
+		[VC_T_DEAFEN]   = { "DEAFEN", &qwl_voice_deafen },
+		[VC_T_AUTO]     = { "JOIN MATCH VOICE BY ITSELF", &qwl_voice_auto },
+		[VC_T_HUD]      = { "WHO'S TALKING, IN GAME", &qwl_voice_hud },
 	};
 	return &t[i];
 }

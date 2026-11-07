@@ -26,13 +26,18 @@ extern cvar_t qwl_mouse_dpi;    // the mouse's DPI as the player gave it (nothin
 // r_smoothimages 0 — are for the 3D world and HUD; the menu shows at neutral
 // gamma and with filtered art and type, and their values come back with the game.
 qbool QWL_UI_NeutralGamma(void);
-// How far gamma / contrast go to neutral now (0 the player's, 1 neutral): 1
-// on the screen's pages; over a replay, how much of its controls show (the
-// UI says each frame) — the game dims to neutral under them like a video
-// player's, and comes back to the player's look as they fade.
-float QWL_UI_GammaNeutral(void);
-float QWL_UI_Neutralize(float v);          // v eased towards 1 by that much
+// v (a gamma / contrast) eased towards neutral (1) as far as it goes now: all
+// the way on the screen's pages; over a replay, as far as its controls show
+// (SetReplayNeutral, said each frame) — the game dims to neutral under them
+// like a video player's, and comes back to the player's look as they fade.
+float QWL_UI_Neutralize(float v);
 void  QWL_Host_SetReplayNeutral(float n);
+// The player's own gamma and contrast (v_gamma, v_contrast), bounded as the
+// engine applies them.
+void  QWL_Host_PlayerGamma(float *gamma, float *contrast);
+
+// The game's scoreboard up or down (sbar.c's sb_showscores): a replay's TAB.
+void  QWL_Host_ShowScores(qbool show);
 
 // A text field of the screen has the focus: the UI says so each frame it
 // draws one (UI_TextField). While it does, what's typed reaches the screen
@@ -77,7 +82,8 @@ void QWL_Host_Init(void);
 
 // One of our fixed-size tables ran out of room (`table` names it and its
 // limit, `size` its size): said once per table, so a limit to raise shows in
-// the console instead of things quietly not appearing. Main thread.
+// the console instead of things quietly not appearing. Any thread (a worker's
+// is said on the main thread's next frame); the name is copied.
 void QWL_TableFull(const char *table, int size);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
@@ -86,7 +92,8 @@ void QWL_TableFull(const char *table, int size);
 #define QWL_SND_CHAN          64
 #define QWL_SND_CHAN_AMBIENCE 96
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
-// loop) faded in while the QWLeague screen is up, out when it's left.
+// loop) faded in while the QWLeague screen is up, out when it's left; and
+// the tables workers found full (QWL_TableFull) said in the console.
 void QWL_Ambience_Frame(void);
 
 // SET UP MY QUAKE's live preview (qwl_host.c): the player's own view in a frame
@@ -106,5 +113,9 @@ void  QWL_Host_PreviewFrame(void);                // every frame (cl_main.c)
 
 // Implemented by the UI: run console command `name` (Cmd_Argv has its args).
 void Menu_QWLeague_Command(const char *name);
+
+// Bumped by every vid_restart, which frees every texture (vid_sdl2.c; no
+// upstream header declares it): what we've uploaded is made again when it moves.
+extern int vid_restart_count;
 
 #endif
