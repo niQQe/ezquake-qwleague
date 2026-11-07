@@ -431,7 +431,7 @@ static void Packet(vwork_t *w, const qwlv_want_t *c, int type, const unsigned ch
 			Ask_Again(w, QWL_VOICE_LOST);   // it's coming back: keep asking
 			break;
 		}
-		if (reason == QWLV_BYE_KICKED || reason == QWLV_BYE_REPLACED) Report(&qwlv_got.final);
+		if (reason == QWLV_BYE_KICKED || reason == QWLV_BYE_REPLACED || reason == QWLV_BYE_ENDED) Report(&qwlv_got.final);   // not by ourselves again
 		Fail(w, msg[0] ? msg : "You were taken out of voice.");
 		break;
 	}

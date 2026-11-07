@@ -34,7 +34,8 @@ enum {   // a member's flags (ROSTER), yours (HELLO, STATE: the first two)
 enum { QWLV_CAP_ADMIN = 1, QWLV_CAP_ANYCHAN = 2 };   // WELCOME caps
 enum { QWLV_V_END = 1 };                             // VOICE flags: the last frame of a talk spurt
 enum {   // BYE reasons
-	QWLV_BYE_LEFT, QWLV_BYE_REPLACED, QWLV_BYE_KICKED, QWLV_BYE_TIMEOUT, QWLV_BYE_REJECTED, QWLV_BYE_SHUTDOWN
+	QWLV_BYE_LEFT, QWLV_BYE_REPLACED, QWLV_BYE_KICKED, QWLV_BYE_TIMEOUT, QWLV_BYE_REJECTED, QWLV_BYE_SHUTDOWN,
+	QWLV_BYE_ENDED   // the match is over: the API closed its room
 };
 
 #define QWLV_HDR        11     // type, sid, counter
