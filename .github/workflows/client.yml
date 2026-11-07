@@ -1,0 +1,117 @@
+# The QWLeague client's CI: what tools/qwl_dev.sh does before a push, on
+# every push. Windows (the target, cross-built as on our machines) with the
+# review checks over what the push changed; Linux, which catches what only
+# its headers show; the tests under the sanitizers; and the parsers fuzzed
+# by libFuzzer, a minute each per push and ten each night.
+name: client
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'   # the long fuzz run
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (mingw cross) + check
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'schedule'
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite
+      VCPKG_DISABLE_METRICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Tools
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends mingw-w64 ninja-build nasm pkg-config zip cppcheck
+      - name: vcpkg's version
+        run: echo "VCPKG_SHA=$(git rev-parse HEAD:vcpkg)" >> "$GITHUB_ENV"
+      - name: vcpkg's packages, from the cache when they haven't changed
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-mingw-${{ env.VCPKG_SHA }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/**') }}
+          restore-keys: vcpkg-mingw-
+      - name: Configure
+        run: |
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          cmake --preset mingw64-x64-cross
+      - name: Build (the exe, the dev exe, the UI DLL), no warning in our code
+        run: |
+          set -o pipefail
+          cmake --build --preset mingw64-x64-cross-release --target ezquake ezquake-hot qwl_ui 2>&1 | tee build.log
+          if grep -E 'src/qwleague/.*warning' build.log; then echo "warnings in our code"; exit 1; fi
+      - name: Review checks, over what the push changed
+        run: |
+          base="${{ github.event.before }}"
+          if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=HEAD~1; fi
+          QWL_CHECK_BASE="$base" python3 tools/qwl_check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwleague-client-win64
+          path: build-mingw64-x64-cross/Release/ezquake.exe
+          retention-days: 14
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    container: debian:testing
+    steps:
+      - name: Packages
+        run: |
+          apt-get -qq update
+          apt-get -qq install --no-install-recommends build-essential ca-certificates cmake curl file git ninja-build \
+            libcurl4-openssl-dev libexpat1-dev libfreetype-dev libjansson-dev libjpeg-dev libminizip-dev libpcre2-dev \
+            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev
+          git config --global --add safe.directory "$PWD"
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build
+        run: |
+          cmake --preset dynamic
+          cmake --build --preset dynamic-release
+
+  tests:
+    name: Tests (sanitizers)
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends gcc pkg-config libjansson-dev libsdl2-dev libopus-dev
+      - name: tools/tests/run.sh
+        run: tools/tests/run.sh
+
+  fuzz:
+    name: Fuzzing (libFuzzer)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends clang gcc pkg-config libjansson-dev libsdl2-dev libopus-dev
+      - name: Each parser, coverage-guided
+        env:
+          QWL_FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
+        run: tools/tests/run.sh
+      - name: What it found, if anything
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: ~/.cache/qwl-tests/crash-*
+          if-no-files-found: ignore

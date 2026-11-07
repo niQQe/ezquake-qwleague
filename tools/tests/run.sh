@@ -25,7 +25,8 @@ cd "$HERE"
 
 ENG="$ROOT/src/qwleague/engine"
 API="$ENG/api"
-W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wshadow -Wpointer-arith -Werror"
+# _GNU_SOURCE as the Linux build has it: glibc then declares more (fadd ...), and a name of ours that clashes shows
+W="-D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wshadow -Wpointer-arith -Werror"
 SAN="-U_FORTIFY_SOURCE -fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero -fno-sanitize-recover=all"
 INC="-I$HERE -I$HERE/stub -I$ENG -I$API $(pkg-config --cflags sdl2 jansson opus)"
 LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
