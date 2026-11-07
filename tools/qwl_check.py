@@ -13,8 +13,9 @@ Fails on:
   strings     an unbounded string call (strcpy, strcat, sprintf, vsprintf, gets)
   exports     a function a qwl header declares that nothing calls
   colours     a colour literal (RGBA_TO_COLOR(<number>, ...), QWL_RGB(0x...) other
-              than white or black) on a line the change adds, outside the
-              token headers — with --all, on any line
+              than white or black, or a local #define naming a hex colour)
+              on a line the change adds, outside the token headers — with
+              --all, on any line
   smooth      what stalls a frame or eats an entrance (QWLEAGUE.md, "Loading"):
               an entrance clock (a *_t0) on curtime instead of UI_Now(); a
               file or image loaded in a page / the screen / the UI layer
@@ -25,6 +26,8 @@ Fails on:
               reload would silently drop it (qwl_menu.h)
 
 Warns on:
+  static      a function a qwl header declares that only the file defining
+              it uses (and no macro of its header): it belongs static there
   art         an asset the baker makes (tools/qwl_assets.py) that no string in
               the client names; names built at run time can't always be seen,
               so check before deleting one
@@ -42,11 +45,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build-mingw64-x64-cross')
 QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What is in the fork")
 OURS = sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.c'), recursive=True))
-HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'match/qwl_match.h', 'match/qwl_match_internal.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h', 'engine/qwl_voice.h', 'engine/qwl_voice_internal.h']
+HEADERS = sorted(os.path.relpath(h, QWL) for h in glob.glob(os.path.join(QWL, '**', 'qwl_*.h'), recursive=True)
+                 if os.sep + 'generated' + os.sep not in h)   # every header of ours the tools don't write
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
-COLOUR = re.compile(r'RGBA_TO_COLOR\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*,|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b')   # a colour from data (RGBA_TO_COLOR(v[0], ...)) isn't one
+COLOUR = re.compile(r'RGBA_TO_COLOR\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*,|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b'   # a colour from data (RGBA_TO_COLOR(v[0], ...)) isn't one
+                    r'|^\s*#define\s+\w*HEX\w*\s+\(?0x[0-9a-fA-F]{6}\b')                                        # ...nor a token named anywhere but qwl_ui.h
 UNBOUNDED = re.compile(r'\b(strcpy|strcat|sprintf|vsprintf|gets)\s*\(')
 
 def rel(p):
@@ -92,18 +97,27 @@ def check_strings():
 
 def check_exports():
     """Functions a qwl header declares that appear nowhere but their
-    declaration and definition."""
+    declaration and definition (fails), or only in the file that defines
+    them (warns: it belongs static there)."""
     code = {p: strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.[ch]'), recursive=True)}
-    blob = '\n'.join(code.values())
-    out = []
+    count, users = {}, {}   # name: how often it's written; name: the .c files that write it
+    for p, c in code.items():
+        for w in re.findall(r'[A-Za-z_]\w*', c):   # (a DLL export looked up by name counts: its name is in a string)
+            count[w] = count.get(w, 0) + 1
+            if p.endswith('.c'): users.setdefault(w, set()).add(p)
+    out, warn = [], []
     for h in HEADERS:
-        for line in code[os.path.join(QWL, h)].splitlines():
+        head = code[os.path.join(QWL, h)]
+        for line in head.splitlines():
             if line.lstrip().startswith(('#', 'typedef')): continue
             m = re.match(r'^\s*(?:extern\s+)?(?:const\s+)?[A-Za-z_]\w*[\s*]+\**\s*([A-Za-z_]\w*)\s*\(', line)
             if not m or m.group(1) in ('if', 'for', 'while', 'return', 'sizeof'): continue
-            if len(re.findall(r'\b%s\b' % re.escape(m.group(1)), blob)) <= 2:
-                out.append('exports: %s declares %s, which nothing calls: remove it' % (h, m.group(1)))
-    return out
+            name = m.group(1)
+            if count.get(name, 0) <= 2:
+                out.append('exports: %s declares %s, which nothing calls: remove it' % (h, name))
+            elif len(users.get(name, ())) == 1 and len(re.findall(r'\b%s\b' % name, head)) == 1:   # (one its header's macros call has many users)
+                warn.append('static: %s declares %s, which only %s uses: make it static there' % (h, name, rel(next(iter(users[name])))))
+    return out, warn
 
 def changed_lines():
     """{file: set of line numbers the change adds}, from git diff HEAD (and
@@ -201,8 +215,9 @@ def check_art():
 
 def main():
     everything = '--all' in sys.argv[1:]
-    fails = check_strict() + check_strings() + check_exports() + check_colours(everything) + check_smooth() + check_persist()
-    warns = check_art()
+    exports, statics = check_exports()
+    fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist()
+    warns = statics + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)
     print('qwl_check: %d failure%s, %d warning%s%s' % (len(fails), '' if len(fails) == 1 else 's', len(warns),
