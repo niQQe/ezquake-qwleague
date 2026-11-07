@@ -447,7 +447,8 @@ signed in between runs. The launcher can also hand a session over in the
 environment (`QWL_API`, `QWL_SESSION`, `QWL_CSRF`), which wins over the file.
 `QWL_API` picks the host (default `https://qwleague.com`; `http://localhost:5173`
 for `./run-local.sh`). Google / Discord need the backend's loopback hand-off
-(`services/launcher_auth.py`) deployed on that host.
+(`services/client_auth.py`: the loopback with a state and PKCE, which the
+client's `OAuth_Job` sends and checks) deployed on that host.
 
 A saved session the server couldn't check isn't dropped. When `/api/me` gets
 no answer, or the server's fault (5xx, 408, 429), the state is `QWL_ME_FAILED`

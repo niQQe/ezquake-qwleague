@@ -12,9 +12,12 @@ the shared machinery: qwl_api_internal.h.
 
 #include <SDL_atomic.h>
 
+#include <stdint.h>
+
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#include <bcrypt.h>
 #else
 #include <fcntl.h>
 #include <sys/types.h>
@@ -445,6 +448,115 @@ static void DescribeOAuthError(const char *code, const char *provider, char *err
 	else                                      snprintf(err, n, "%s sign-in failed. Please try again.", p);
 }
 
+// ---------------------------------------------------------------------------
+// the sign-in's two secrets (RFC 8252's loopback, with RFC 7636's PKCE): a
+// state the callback must carry back (a code pushed at our port by anyone
+// else, for their own account, isn't taken), and a verifier whose hash the
+// login names and the exchange must show (a code read off the browser's
+// address bar is worthless without it). The API's side: the qwleague repo's
+// backend/api/app/services/client_auth.py.
+
+#define QWL_OAUTH_SECRET 32   // bytes of randomness in each: 43 base64url characters
+
+static qbool RandomBytes(unsigned char *out, size_t n)
+{
+#ifdef _WIN32
+	return BCRYPT_SUCCESS(BCryptGenRandom(NULL, out, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+#else
+	FILE *f = fopen("/dev/urandom", "rb");
+	qbool ok = f && fread(out, 1, n, f) == n;
+	if (f) fclose(f);
+	return ok;
+#endif
+}
+
+// SHA-256 (FIPS 180-4), for the PKCE challenge only: the verifier's hash, in
+// one call. Checked against FIPS's "abc" and RFC 7636's appendix B.
+static const uint32_t sha_k[64] = {
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+};
+#define SHA_ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
+
+static void Sha256(const unsigned char *msg, size_t len, unsigned char out[32])
+{
+	uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+	uint64_t bits = (uint64_t)len * 8;
+	size_t blocks = (len + 9 + 63) / 64, b, i;
+
+	for (b = 0; b < blocks; b++) {
+		uint32_t w[64], v[8], t1, t2;
+		unsigned char blk[64];
+		for (i = 0; i < 64; i++) {   // the message, its 0x80, zeros, and (last) its length in bits
+			size_t at = b * 64 + i;
+			blk[i] = at < len ? msg[at] : at == len ? 0x80 : 0;
+		}
+		if (b == blocks - 1) for (i = 0; i < 8; i++) blk[56 + i] = (unsigned char)(bits >> (56 - 8 * i));
+		for (i = 0; i < 16; i++) w[i] = (uint32_t)blk[4 * i] << 24 | (uint32_t)blk[4 * i + 1] << 16 | (uint32_t)blk[4 * i + 2] << 8 | blk[4 * i + 3];
+		for (i = 16; i < 64; i++) {
+			uint32_t s0 = SHA_ROR(w[i - 15], 7) ^ SHA_ROR(w[i - 15], 18) ^ (w[i - 15] >> 3);
+			uint32_t s1 = SHA_ROR(w[i - 2], 17) ^ SHA_ROR(w[i - 2], 19) ^ (w[i - 2] >> 10);
+			w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+		}
+		memcpy(v, h, sizeof(v));
+		for (i = 0; i < 64; i++) {
+			t1 = v[7] + (SHA_ROR(v[4], 6) ^ SHA_ROR(v[4], 11) ^ SHA_ROR(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + sha_k[i] + w[i];
+			t2 = (SHA_ROR(v[0], 2) ^ SHA_ROR(v[0], 13) ^ SHA_ROR(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
+			memmove(v + 1, v, 7 * sizeof(v[0]));
+			v[4] += t1;
+			v[0] = t1 + t2;
+		}
+		for (i = 0; i < 8; i++) h[i] += v[i];
+	}
+	for (i = 0; i < 8; i++) {
+		out[4 * i] = (unsigned char)(h[i] >> 24);
+		out[4 * i + 1] = (unsigned char)(h[i] >> 16);
+		out[4 * i + 2] = (unsigned char)(h[i] >> 8);
+		out[4 * i + 3] = (unsigned char)h[i];
+	}
+}
+
+// Unpadded base64url (RFC 4648 §5) of n bytes into out (4n/3 + 1 bytes).
+static void B64Url(const unsigned char *in, size_t n, char *out)
+{
+	static const char abc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+	size_t i;
+	uint32_t acc = 0;
+	int have = 0;
+	for (i = 0; i < n; i++) {
+		acc = acc << 8 | in[i];
+		have += 8;
+		while (have >= 6) *out++ = abc[(acc >> (have -= 6)) & 63];
+	}
+	if (have) *out++ = abc[(acc << (6 - have)) & 63];
+	*out = '\0';
+}
+
+// A fresh secret, as base64url (out: at least QWL_OAUTH_SECRET * 4 / 3 + 2).
+static qbool NewSecret(char *out)
+{
+	unsigned char raw[QWL_OAUTH_SECRET];
+	qbool ok = RandomBytes(raw, sizeof(raw));
+	if (ok) B64Url(raw, sizeof(raw), out);
+	memset(raw, 0, sizeof(raw));
+	return ok;
+}
+
+// Equal, in a time that doesn't say how much of it matched.
+static qbool SameSecret(const char *a, const char *b)
+{
+	size_t i, n = strlen(a);
+	unsigned char d = n != strlen(b);
+	for (i = 0; i < n && b[i]; i++) d |= (unsigned char)(a[i] ^ b[i]);
+	return !d;
+}
+
 static const char *PAGE_FMT =
 	"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>QWLeague</title>"
 	"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>"
@@ -484,13 +596,16 @@ static qbool WaitReadable(socket_t s, double deadline)
 }
 
 /*
-Serve the loopback listener until the browser lands on /callback. Returns
-true with `code` set, or false with `err` set (empty err = cancelled).
+Serve the loopback listener until the browser lands on /callback with our
+state. Returns true with `code` set, or false with `err` set (empty err =
+cancelled). A callback without our state isn't this sign-in's (a page
+somewhere pushing its own code at the port): it's turned away and the wait
+goes on.
 */
-static qbool ServeCallback(socket_t listener, const char *provider, char *code, size_t cn, char *err, size_t en)
+static qbool ServeCallback(socket_t listener, const char *provider, const char *state, char *code, size_t cn, char *err, size_t en)
 {
 	double deadline = Sys_DoubleTime() + QWL_OAUTH_WAIT;
-	char req[8192], ecode[64];
+	char req[8192], ecode[64], got[64];
 	char *path, *query, *sp;
 
 	err[0] = code[0] = '\0';
@@ -526,12 +641,17 @@ static qbool ServeCallback(socket_t listener, const char *provider, char *code, 
 			closesocket(c);
 			continue;
 		}
-		if (query && QueryGet(query, "code", code, cn) && code[0]) {
+		if (!query || !QueryGet(query, "state", got, sizeof(got)) || !SameSecret(got, state)) {
+			SendPage(c, "400 Bad Request", "Not this sign-in.", "This page wasn't opened by your QWLeague client's sign-in.");
+			closesocket(c);
+			continue;
+		}
+		if (QueryGet(query, "code", code, cn) && code[0]) {
 			SendPage(c, "200 OK", "You're signed in.", "You can close this tab and head back to the game.");
 			closesocket(c);
 			return true;
 		}
-		if (!query || !QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
+		if (!QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
 		DescribeOAuthError(ecode, provider, err, en);
 		SendPage(c, "200 OK", "Sign-in didn't complete.", err);
 		closesocket(c);
@@ -546,6 +666,8 @@ static int OAuth_Job(void *p)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	qwla_cookies_t set;
 	char err[160], code[128], url[512];
+	char state[QWL_OAUTH_SECRET * 2], verifier[QWL_OAUTH_SECRET * 2], challenge[QWL_OAUTH_SECRET * 2];
+	unsigned char digest[32];
 	struct sockaddr_in addr;
 	socklen_t alen = sizeof(addr);
 	socket_t listener;
@@ -570,22 +692,37 @@ static int OAuth_Job(void *p)
 		return 0;
 	}
 
-	snprintf(url, sizeof(url), "%s/api/auth/%s/login?launcher=%d", qwla_base, provider, (int)ntohs(addr.sin_port));
+	if (!NewSecret(state) || !NewSecret(verifier)) {
+		closesocket(listener);
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client couldn't make the sign-in's secrets");
+		return 0;
+	}
+	Sha256((const unsigned char *)verifier, strlen(verifier), digest);
+	B64Url(digest, sizeof(digest), challenge);
+	snprintf(url, sizeof(url), "%s/api/auth/%s/login?client=%d&state=%s&challenge=%s",
+	         qwla_base, provider, (int)ntohs(addr.sin_port), state, challenge);
 	SetAuth(QWL_AUTH_BROWSER, provider, NULL);
 	OpenURL(url);
 
-	if (!ServeCallback(listener, provider, code, sizeof(code), err, sizeof(err))) {
+	if (!ServeCallback(listener, provider, state, code, sizeof(code), err, sizeof(err))) {
 		closesocket(listener);
+		memset(verifier, 0, sizeof(verifier));
 		SetAuth(QWL_AUTH_IDLE, NULL, err[0] ? err : NULL);
 		return 0;
 	}
 	closesocket(listener);
 
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
-	o = json_pack("{ss}", "code", code);
-	body = json_dumps(o, JSON_COMPACT);
+	o = json_pack("{ssss}", "code", code, "verifier", verifier);
+	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	json_decref(o);
-	status = QWLA_Request("POST", "/api/auth/launcher/exchange", body, false, &out, &set, err, sizeof(err));
+	memset(verifier, 0, sizeof(verifier));
+	if (!body) {
+		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
+		return 0;
+	}
+	status = QWLA_Request("POST", "/api/auth/client/exchange", body, false, &out, &set, err, sizeof(err));
+	memset(body, 0, strlen(body));   // (it carries the verifier)
 	free(body);
 	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
 		SetAuth(QWL_AUTH_IDLE, NULL, err);
