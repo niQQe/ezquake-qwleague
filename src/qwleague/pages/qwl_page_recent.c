@@ -24,7 +24,8 @@ enum {
 	HIT_RC_CARD0 = QWL_HITS_RECENT, HIT_RC_CARD_LAST = HIT_RC_CARD0 + QWL_FEED_MAX - 1,
 	HIT_RC_NAME0, HIT_RC_NAME_LAST = HIT_RC_NAME0 + RC_NAMES - 1,
 	HIT_RC_REGION, HIT_RC_REGION_LAST = HIT_RC_REGION + RC_REGIONS + 1,   // the regions' dropdown (box, each, outside)
-	HIT_RC_PREV, HIT_RC_NEXT
+	HIT_RC_PREV, HIT_RC_NEXT,
+	HIT_RC_EMPTY   // nothing here: its way out (unfiltered, a match; filtered, every match)
 };
 
 static const char *rc_regions[RC_REGIONS][2] = { { "", "ALL REGIONS" }, { "eu", "EU" }, { "na", "NA" }, { "oce", "OCE" }, { "sa", "SA" } };
@@ -463,9 +464,13 @@ static void Draw_Recent(float dt)
 		return;
 	}
 	if (!F->count) {
-		UI_TextBox(Rect(x0, y + WP(40), w, 0), THead(WP(18), COL_FG_2), HA_CENTER, VA_TOP, "NO MATCHES HERE");
-		UI_TextBox(Rect(x0, y + WP(70), w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP,
-		           rc_mode || rc_region ? "Nothing for these filters yet." : "No matches yet. Play one and it lands here.");
+		// nothing here: say so, big (as LIVE GAMES does), and the way out of it
+		e = HeaderIn(1, 0, 0.6f); old = PushAlpha(e);
+		if (rc_mode || rc_region)
+			Draw_EmptyPanel(Rect(x0, y, w, EMPTY_PANEL_H), "NO MATCHES HERE", "Nothing's been played for these filters yet.", HIT_RC_EMPTY, "SHOW ALL MATCHES");
+		else
+			Draw_EmptyPanel(Rect(x0, y, w, EMPTY_PANEL_H), "NO MATCHES YET", "Nobody's finished a match yet. Queue up and yours lands here first.", HIT_RC_EMPTY, "FIND A MATCH");
+		PopAlpha(old);
 		rc_scroll.max = 0;
 		Rc_RegionDrop(drop);
 		return;
@@ -543,6 +548,8 @@ static qbool Recent_Click(int id)
 	else if (id == HIT_RC_REGION_LAST) rc_drop = false;   // outside it
 	else if (id == HIT_RC_PREV) Rc_Filter(rc_mode, rc_region, rc_offset - QWL_FEED_MAX);
 	else if (id == HIT_RC_NEXT) Rc_Filter(rc_mode, rc_region, rc_offset + QWL_FEED_MAX);
+	else if (id == HIT_RC_EMPTY && (rc_mode || rc_region)) Rc_Filter(0, 0, 0);
+	else if (id == HIT_RC_EMPTY) Page_Go(TAB_PLAY);
 	else return false;
 	return true;
 }

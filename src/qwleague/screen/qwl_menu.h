@@ -403,6 +403,11 @@ void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING 
 // panel, a short one a line. `what` in caps ("MATCHES"); READY draws nothing.
 void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const char *error);
 #define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
+// A page with nothing to show (fetched, empty), in place of what it would:
+// a panel, what's missing big (title, caps), a line on why, and the button
+// (id, its label) to the way out of it (qwl_menu_common.c).
+void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int button, const char *label);
+#define EMPTY_PANEL_H WP(260)   // its height
 int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
 void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
 const char *FmtThousands(int n);

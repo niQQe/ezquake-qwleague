@@ -1023,3 +1023,14 @@ void Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const 
 	else if (state == QWL_LADDER_FAILED) Fetch_Failed(r, what, error);
 	else if (state != QWL_LADDER_READY) Fetch_Loading(r, what);
 }
+
+void Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int button, const char *label)
+{
+	qwl_text_t h = THead(WP(30), COL_WHITE), b = TBody(WP(13), COL_FG_DIM);
+	UI_NineSlice(r, WP(14), "rr-surface-grad", 1.0f);
+	UI_PicTint(Rect(r.x + r.w * 0.2f, r.y - WP(60), r.w * 0.6f, WP(300)), "glow-white", COL_ACCENT, 0.08f);
+	UI_NineSlice(r, WP(14), "rim-border", 0.8f);
+	UI_TextBox(Rect(r.x, r.y + WP(64), r.w, 0), h, HA_CENTER, VA_TOP, title);
+	UI_TextBox(Rect(r.x, r.y + WP(64) + UI_CapHeight(h) + WP(16), r.w, 0), b, HA_CENTER, VA_TOP, line);
+	UI_Button(button, Rect(r.x + r.w / 2 - WP(100), r.y + WP(160), WP(200), WP(48)), BTN_PRIMARY, label, 0);
+}

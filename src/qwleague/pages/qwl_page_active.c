@@ -435,15 +435,8 @@ static void Draw_Active(float dt)
 	}
 	if (!L->count) {
 		// nothing live: say so, big, and the way to start one
-		qwl_rect_t panel = Rect(x0, y, w, WP(260));
-		qwl_text_t h = THead(WP(30), COL_WHITE), b = TBody(WP(13), COL_FG_DIM);
 		e = HeaderIn(1, 0, 0.6f); old = PushAlpha(e);
-		UI_NineSlice(panel, WP(14), "rr-surface-grad", 1.0f);
-		UI_PicTint(Rect(panel.x + panel.w * 0.2f, panel.y - WP(60), panel.w * 0.6f, WP(300)), "glow-white", COL_ACCENT, 0.08f);
-		UI_NineSlice(panel, WP(14), "rim-border", 0.8f);
-		UI_TextBox(Rect(panel.x, panel.y + WP(64), panel.w, 0), h, HA_CENTER, VA_TOP, "NO GAMES RUNNING");
-		UI_TextBox(Rect(panel.x, panel.y + WP(64) + UI_CapHeight(h) + WP(16), panel.w, 0), b, HA_CENTER, VA_TOP, "Nobody's mid-match right now. Queue up and be the first on the board.");
-		UI_Button(HIT_AC_PLAY, Rect(panel.x + panel.w / 2 - WP(100), panel.y + WP(160), WP(200), WP(48)), BTN_PRIMARY, "FIND A MATCH", 0);
+		Draw_EmptyPanel(Rect(x0, y, w, EMPTY_PANEL_H), "NO GAMES RUNNING", "Nobody's mid-match right now. Queue up and be the first on the board.", HIT_AC_PLAY, "FIND A MATCH");
 		PopAlpha(old);
 		ac_scroll.max = 0;
 		return;
