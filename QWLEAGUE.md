@@ -130,9 +130,9 @@ src/qwleague/
 
 ## Code conventions
 
-The rules every change meets — files and headers, names, memory, untrusted
-input, threads, the UI, the API client, builds and checks — are
-[CONVENTIONS.md](CONVENTIONS.md). In short: `pages/`, `match/` and `screen/`
+The rules every change meets — structure, size, names, the C itself,
+memory, errors, untrusted input, threads, clean code, the UI, the API
+client, builds and checks — are in [CLAUDE.md](CLAUDE.md). In short: `pages/`, `match/` and `screen/`
 use `ui/` and `engine/`; `ui/` uses `engine/` only; `engine/` uses neither
 (`qwl_hot.c` aside). Data flows one way: the API fetches, the state decides,
 the views draw.
