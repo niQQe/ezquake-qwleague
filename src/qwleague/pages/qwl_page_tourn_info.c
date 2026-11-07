@@ -18,7 +18,7 @@ float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_t
 
 	// at a glance: the big numbers
 	{
-		struct { char v[24]; const char *l; } f[4];
+		struct { char v[24]; const char *l; } f[4] = { { "", NULL } };
 		qwl_rect_t r = Rect(x0, ly, lw, WP(104));
 		float e = TourIn(1, 0, 0.6f), old = PushAlpha(e);
 		snprintf(f[0].v, 24, "%d", D->t.team_count); f[0].l = "TEAMS";

@@ -403,7 +403,7 @@ static qbool   pv_walk;           // the player's walking it, the menu away
 void QWL_Host_Preview(float x, float y, float w, float h)
 {
 	float kx = (float)vid.width / max(1, VID_RenderWidth2D()), ky = (float)vid.height / max(1, VID_RenderHeight2D());
-	vrect_t r;
+	vrect_t r = { 0 };
 	r.x = (int)(x * kx + 0.5f);
 	r.y = (int)(y * ky + 0.5f);
 	r.width = max(16, (int)(w * kx + 0.5f));

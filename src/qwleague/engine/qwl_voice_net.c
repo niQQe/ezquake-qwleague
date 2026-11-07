@@ -97,7 +97,7 @@ static int Seal(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, uns
                 const unsigned char *pt, int ptn, unsigned char *out)
 {
 	BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
-	unsigned char nonce[12], dummy[1];
+	unsigned char nonce[12], dummy[1] = { 0 };
 	ULONG got = 0;
 	Nonce(nonce, dir, ctr);
 	BCRYPT_INIT_AUTH_MODE_INFO(info);
@@ -116,9 +116,10 @@ static int OpenSealed(qwlv_net_t *n, const unsigned char *aad, int aadn, char di
                       const unsigned char *ct, int ctn, unsigned char *out)
 {
 	BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
-	unsigned char nonce[12], tag[QWLV_TAG], dummy[1];
+	unsigned char nonce[12], tag[QWLV_TAG], dummy[1] = { 0 };
 	ULONG got = 0;
 	int len = ctn - QWLV_TAG;
+	// cppcheck-suppress knownConditionTrueFalse ; the callers check today, this guards the next one
 	if (len < 0) return -1;
 	Nonce(nonce, dir, ctr);
 	memcpy(tag, ct + len, QWLV_TAG);

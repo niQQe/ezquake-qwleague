@@ -279,7 +279,7 @@ void MatchVoice_Face(qwl_rect_t face, int slot)
 	color_t fill = COL_SURFACE_3, ink = COL_WHITE;
 	qbool talking = false;
 
-	if (slot < 0 || slot >= ro->n_us || !MatchVoice_In()) return;   // your side, while you're in voice
+	if (slot < 0 || slot >= ro->n_us || slot >= QWL_MM_PLAYERS || !MatchVoice_In()) return;   // your side, while you're in voice
 	MatchVoice_Fresh();
 	p = MatchVoice_Peer(ro->p[slot].uid, ro->p[slot].me);
 	mv_uid[slot] = ro->p[slot].uid;

@@ -92,7 +92,7 @@ float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
 {
 	qwl_achs_t *A = &ach_snap;
 	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, e, old;
-	int i, k = 0, idx = 0, got[6] = { 0 }, all[6] = { 0 };
+	int i, k, idx = 0, got[6] = { 0 }, all[6] = { 0 };
 	QWL_API_Achievements(who, A);
 	if (A->state != QWL_LADDER_READY) {
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), A->state, "ACHIEVEMENTS", A->error);

@@ -250,7 +250,7 @@ qbool QWL_API_ProfilePrefetch(const char *username, char *cover, char *frame, si
 	Profile_Key(username, key, sizeof(key), path, sizeof(path));
 	SDL_LockMutex(qwla_mutex);
 	P = (const qwl_profile_t *)QWLA_CacheWant(&kc_profile, key, path)->data;
-	if ((ready = P->state == QWL_LADDER_READY)) {
+	if ((ready = (P->state == QWL_LADDER_READY))) {
 		if (cover) strlcpy(cover, P->cover, n);
 		if (frame) strlcpy(frame, P->frame, n);
 	}
@@ -452,6 +452,7 @@ const char *const qwl_reaction_ids[QWL_REACTIONS] = { "fire", "gg", "wow", "laug
 static void Clips_React(int clip_id, int r, qbool refetch)
 {
 	int k, i, j;
+	if (r < -1 || r >= QWL_REACTIONS) return;   // (-1: none)
 	for (k = 0; k < 2; k++) for (i = 0; i < QWLA_CACHE_SLOTS; i++) {
 		qwla_slot_t *s = &kc_clips[k].slot[i];
 		qwl_clips_t *L = (qwl_clips_t *)s->data;
@@ -464,6 +465,7 @@ static void Clips_React(int clip_id, int r, qbool refetch)
 			if (refetch) continue;
 			if (c->mine >= 0) { c->rx[c->mine]--; c->reactions--; }
 			c->mine = r;
+			// cppcheck-suppress arrayIndexOutOfBoundsCond ; r < QWL_REACTIONS, checked on entry
 			if (r >= 0) { c->rx[r]++; c->reactions++; }
 		}
 		if (held) QWLA_CacheEdited(s, refetch);

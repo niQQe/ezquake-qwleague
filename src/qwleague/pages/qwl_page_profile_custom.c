@@ -590,7 +590,7 @@ static void Draw_CuTile(qwl_rect_t r, int ci, int slot, float e)
 	Draw_ItemArt(it->kind == QWL_KIND_COVER ? r : RInset(r, r.w * 0.08f), it, 1.0f, hot);
 	if (it->kind == QWL_KIND_COVER) UI_NineSlice(r, QWL_RADIUS_SOFT, RarityTint(it->rarity), 0.45f);
 	Draw_CuMarks(r, Item_WornBy(&cu_me, it), ci == cu_sel, hot);
-	if (slot >= 0) {
+	if (slot >= 0 && slot < CU_TILES) {
 		cu_tile[slot] = ci;
 		UI_Region(id, r);
 	}

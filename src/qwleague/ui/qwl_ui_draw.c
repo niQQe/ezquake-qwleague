@@ -775,23 +775,23 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 
 // Rounded panel from a 3x3 slice of a baked 96px rounded square (rr-*.png
 // solid, rim-*.png outline). radius is the displayed corner size.
-void UI_NineSlice(qwl_rect_t rc, float r, const char *name, float alpha)
+void UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha)
 {
 	mpic_t *p;
 	int cs, mid;
 	// on the screen: its corners keep their shape (the scale down, s), its run across takes any stretch (sx)
-	float s = qwl_ui.s, sx = qwl_ui.s * qwl_ui.xs, x, y, w = rc.w, h = rc.h, cx, mw, mh, cr;
-	if (RCulled(rc)) return;
+	float s = qwl_ui.s, sx = qwl_ui.s * qwl_ui.xs, x, y, w = r.w, h = r.h, cx, mw, mh, cr;
+	if (RCulled(r)) return;
 	p = PicFor(name);
 	if (!p) {
 		return;
 	}
-	x = SX(rc.x);
-	y = SY(rc.y);
+	x = SX(r.x);
+	y = SY(r.y);
 	cs = p->width / 3;
 	mid = p->width - 2 * cs;
-	r = min(r, min(w, h) / 2);
-	cr = r * s;                       // a corner, on the screen
+	radius = min(radius, min(w, h) / 2);
+	cr = radius * s;                       // a corner, on the screen
 	mw = w * sx - 2 * cr;
 	mh = h * s - 2 * cr;
 	cx = cr / cs;

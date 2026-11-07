@@ -564,7 +564,8 @@ static qbool Settings_Click(int id)
 	}
 	else if ((id >= HIT_SDEC0 && id <= HIT_SDEC_LAST) || (id >= HIT_SINC0 && id <= HIT_SINC_LAST)) {
 		qbool inc = id >= HIT_SINC0;
-		set_sel = set_row_idx[id - (inc ? HIT_SINC0 : HIT_SDEC0)];
+		int row = inc ? id - HIT_SINC0 : id - HIT_SDEC0;   // 0 .. SET_ROWS_MAX - 1 by the range above
+		set_sel = set_row_idx[row];
 		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
 		UI_Sound(QWL_SND_TICK);
 	}

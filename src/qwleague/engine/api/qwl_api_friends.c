@@ -79,7 +79,7 @@ void QWL_API_FindPlayers(const char *q, qwl_find_t *out)
 {
 	char key[96], en[3 * sizeof(key)], path[sizeof(en) + 64];
 	int i;
-	for (i = 0; q[i] && i < (int)sizeof(key) - 1; i++) key[i] = tolower((unsigned char)q[i]);   // a query: its letters, any case
+	for (i = 0; i < (int)sizeof(key) - 1 && q[i]; i++) key[i] = tolower((unsigned char)q[i]);   // a query: its letters, any case
 	key[i] = '\0';
 	snprintf(path, sizeof(path), "/api/players/search?q=%s&limit=%d", QWLA_UrlName(en, sizeof(en), key), QWL_FIND_MAX);
 	QWLA_CacheGet(&kc_find, key, path, out);

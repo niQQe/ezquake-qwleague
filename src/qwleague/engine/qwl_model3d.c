@@ -530,7 +530,7 @@ static void QWLM_Read(qwlm_model_t* m, qbool loose)
 
 	data = loose ? QWLM_ReadFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
 	ok = QWLM_Parse(m, data, len);
-	if (loose && data) Q_free(data);
+	if (loose) Q_free(data);
 	if (ok) {
 		COM_StripExtension(m->path, rig_path, sizeof(rig_path));
 		strlcat(rig_path, ".rig", sizeof(rig_path));
@@ -736,7 +736,7 @@ static byte* QWLM_SkinPixels(const qwlm_surface_t* surf, const char* name, int t
 			out[3] = 255;
 		}
 	}
-	if (pcx) Q_free(pcx);
+	Q_free(pcx);
 	return rgba;
 }
 

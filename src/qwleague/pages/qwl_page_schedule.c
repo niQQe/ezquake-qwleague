@@ -423,7 +423,7 @@ static void Sc_RowMiddle(qwl_rect_t r, float cx, float cy, const qwl_up_t *m, co
 		qwl_text_t nt = THead(WP(24), COL_WHITE);
 		float bh = r.h * 0.64f, bw = bh * QWL_BANNER_ASPECT, bx = s == 0 ? cx - SC_MID_W / 2 - bw : cx + SC_MID_W / 2, room = WP(260), nw;
 		nt.track = 0.03f;
-		if (g && g->score[s ^ swap] < g->score[!s ^ swap]) nt.color = COL_FG_2;   // behind on maps
+		if (g && g->score[s ^ swap] < g->score[(1 - s) ^ swap]) nt.color = COL_FG_2;   // behind on maps
 		nw = UI_TextWidth(nt, name);
 		nw = min(nw, room);
 		Sc_Banner(Rect(bx, cy - bh / 2, bw, bh), m, s, 0.12f * k);
@@ -510,14 +510,14 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 const qwl_upcoming_t *Up_Feed(void)
 {
 	time_t now = time(NULL);
-	int n = 0, k, j, day = DayKey((double)now);
+	int k, j, day = DayKey((double)now);
 	qwl_up_t tmp;
 	QWL_API_Upcoming(&sc_snap);
 	if (sc_snap.gen == sc_all_gen && sc_mock == sc_all_mocked && day == sc_all_day && (!sc_mock || now == sc_all_at)) return &sc_all;
 	sc_all_gen = sc_snap.gen; sc_all_mocked = sc_mock; sc_all_at = now; sc_all_day = day;
 	sc_all = sc_snap;
 	if (sc_mock && sc_snap.state == QWL_LADDER_READY) {
-		n = Mock_Upcoming(sc_all.items, QWL_UP_MAX);
+		int n = Mock_Upcoming(sc_all.items, QWL_UP_MAX);
 		memcpy(sc_all.items + n, sc_snap.items, (QWL_UP_MAX - n) * sizeof(sc_snap.items[0]));
 		sc_all.count = min(QWL_UP_MAX, sc_snap.count + n);
 	}

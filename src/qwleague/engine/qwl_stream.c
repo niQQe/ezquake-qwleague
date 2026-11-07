@@ -238,7 +238,7 @@ static int Worker(void *unused)
 			copy = *s;                        // size / crop / mask, stable while gen holds
 			Mask_Hold(copy.mask, 1);          // its stream may close meanwhile: the mask stays till we're done
 			SDL_UnlockMutex(mx);
-			if (old) Q_free(old);
+			Q_free(old);
 #ifdef QWL_HAVE_AVIF
 			if (!copy.parsed) ok = (dec = OpenDecoder(copy.name)) != NULL;
 			else ok = (rgba = DecodeFrame((avifDecoder *)dec, frame, &copy)) != NULL;
@@ -277,7 +277,7 @@ static int Worker(void *unused)
 				}
 			}
 			else {                                // the stream closed meanwhile: what was its is ours to free
-				if (rgba) Q_free(rgba);
+				Q_free(rgba);
 #ifdef QWL_HAVE_AVIF
 				if (dec) avifDecoderDestroy((avifDecoder *)dec);
 #endif
@@ -325,7 +325,7 @@ static void Close(qs_stream_t *s, qbool delete_texture)
 	int j;
 	Report(s);                                    // (before its name goes to another)
 	for (j = 0; j < QS_AHEAD; j++) {
-		if (s->slot[j].state == SLOT_READY && s->slot[j].rgba) Q_free(s->slot[j].rgba);
+		if (s->slot[j].state == SLOT_READY) Q_free(s->slot[j].rgba);
 		s->slot[j].rgba = NULL;
 		s->slot[j].state = SLOT_EMPTY;            // a DECODING slot is dropped by the gen check
 	}
@@ -379,7 +379,7 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 		QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // every one on a stream: this one's square
 		return NULL;
 	}
-	if (masks[k].m) Q_free(masks[k].m);
+	Q_free(masks[k].m);
 	m = (byte *)Q_malloc((size_t)w * h);
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x++) {

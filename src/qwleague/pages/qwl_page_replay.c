@@ -153,8 +153,10 @@ static void Draw_RpPill(int id, qwl_rect_t r, const char *label, qbool primary)
 	qwl_text_t t = TLabel(r.h * 0.3f, COL_WHITE);
 	t.track = 0.2f;
 	UI_NineSliceTint(r, r.h * 0.25f, "rr-white", primary ? (k > 0.5f ? COL_ACCENT_HOT : COL_ACCENT) : COL_KEY, 0.95f);
-	if (!primary) UI_NineSliceTint(r, r.h * 0.25f, "rr-white", COL_KEY_HOT, 0.95f * k);   // lighter under the pointer
-	if (!primary) UI_NineSliceTint(r, r.h * 0.25f, "rim-white", COL_WHITE, 0.10f + 0.12f * k);
+	if (!primary) {
+		UI_NineSliceTint(r, r.h * 0.25f, "rr-white", COL_KEY_HOT, 0.95f * k);   // lighter under the pointer
+		UI_NineSliceTint(r, r.h * 0.25f, "rim-white", COL_WHITE, 0.10f + 0.12f * k);
+	}
 	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, label);
 	UI_Region(id, r);
 }

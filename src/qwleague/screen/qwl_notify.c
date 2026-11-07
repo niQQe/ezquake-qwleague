@@ -464,7 +464,7 @@ static void Nt_Read(int id)
 // The kind's mark at `m`: its icon, or (none) a cross, drawn, in `hex`.
 static void Nt_Icon(qwl_rect_t m, int f, unsigned hex)
 {
-	if (f >= 0 && nt_faces[f].icon) UI_PicTint(m, nt_faces[f].icon, QWL_RGB(hex, 255), 1.0f);
+	if (f >= 0 && f < (int)(sizeof(nt_faces) / sizeof(nt_faces[0])) && nt_faces[f].icon) UI_PicTint(m, nt_faces[f].icon, QWL_RGB(hex, 255), 1.0f);
 	else {
 		float cx = m.x + m.w / 2, cy = m.y + m.h / 2, d = m.w * 0.3f;
 		color_t lc = QWL_RGB(hex, 255);

@@ -600,6 +600,7 @@ static int KCache_Job(void *p)
 	// the slot may have been handed to another key meanwhile, or changed here
 	// since this began (the server may not have had the change yet), or the
 	// account it was fetched for be gone: stale
+	// cppcheck-suppress knownConditionTrueFalse ; another thread bumps edits while the lock was let go
 	if (s->edits != edits || (kc->mine && sess != qwla_session_gen)) s->at = -1000;   // ask again
 	else if (!strcmp(((qwla_khead_t *)s->data)->key, key)) {
 		// a failed refresh keeps what was in

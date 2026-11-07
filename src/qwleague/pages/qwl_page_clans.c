@@ -194,7 +194,7 @@ static void Draw_ClanCard(qwl_rect_t r, int idx, const qwl_clan_t *c, qbool mine
 	}
 	UI_NineSliceTint(r, CC_RADIUS, "rim-white", COL_BOX_RIM, 1.0f);   // (a box's edge, as UI_Card's)
 	if (mine) UI_NineSlice(r, CC_RADIUS, "rim-accent", 0.55f);
-	if (slot >= 0) {
+	if (slot >= 0 && slot < CLAN_HITS) {
 		clan_hit[slot] = idx;
 		UI_Region(HIT_CLAN0 + slot, r);
 	}

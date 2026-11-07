@@ -241,8 +241,10 @@ static float Nw_Entry(int e, float x, float y, float w, qbool draw)
 			y += UI_ParagraphHeight(h, w, WP(24), UI_Upper(bl->text)) + WP(12);
 		}
 		else if (bl->kind == NB_BULLET) {
-			if (draw) UI_Fill(Rect(x + WP(4), y + UI_CapHeight(b) / 2 - WP(2), WP(5), WP(5)), COL_ACCENT);
-			if (draw) UI_Paragraph(x + WP(20), y, b, w - WP(20), lh, bl->text);
+			if (draw) {
+				UI_Fill(Rect(x + WP(4), y + UI_CapHeight(b) / 2 - WP(2), WP(5), WP(5)), COL_ACCENT);
+				UI_Paragraph(x + WP(20), y, b, w - WP(20), lh, bl->text);
+			}
 			y += UI_ParagraphHeight(b, w - WP(20), lh, bl->text) + WP(8);
 		}
 		else {

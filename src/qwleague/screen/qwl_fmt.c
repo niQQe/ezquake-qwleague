@@ -22,6 +22,7 @@ const char *FmtClock(double secs)
 // 1234567 as "1,234,567" (a rotating buffer: good for the next three calls).
 const char *FmtThousands(int n)
 {
+	// cppcheck-suppress constVariable ; written through out
 	static char buf[4][24];
 	static int slot;
 	char digits[16], *out = buf[slot = (slot + 1) & 3];
@@ -96,6 +97,7 @@ float KdRatio(int frags, int deaths)
 // charset, UTF-8 escapes of it) as plain ASCII for our fonts.
 const char *QwPlain(const char *raw)
 {
+	// cppcheck-suppress constVariable ; written through o
 	static char out[4][48];
 	static int slot;
 	char *o = out[slot = (slot + 1) & 3];

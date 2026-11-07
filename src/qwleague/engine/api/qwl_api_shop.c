@@ -46,7 +46,7 @@ static const shop_t *Shop(void)
 {
 	qbool in;
 	SDL_LockMutex(qwla_mutex);
-	if ((in = qwla_session[0] != '\0')) {
+	if ((in = (qwla_session[0] != '\0'))) {
 		const shop_t *s = (const shop_t *)QWLA_CacheWant(&kc_shop, "me", "/api/shop/balance")->data;
 		if (s->gen != shop.gen) shop = *s;
 	}

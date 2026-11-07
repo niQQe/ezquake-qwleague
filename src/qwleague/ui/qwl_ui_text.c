@@ -80,6 +80,7 @@ float UI_CapHeight(qwl_text_t t)    { return Baseline(t) - CapTop(t); }
 // their accents, so a tagline reads "tourn..." rather than "tourn???".
 static const char *Plain(const char *str)
 {
+	// cppcheck-suppress constVariable ; written through o
 	static char buf[4][512];
 	static int slot;
 	const unsigned char *s = (const unsigned char *)str;
@@ -109,11 +110,12 @@ static const char *Plain(const char *str)
 
 const char *UI_Upper(const char *str)
 {
+	// cppcheck-suppress constVariable ; written through out
 	static char buf[16][256];   // rotating: a result stays good for the next 15 calls
 	static int slot;
 	char *out = buf[slot = (slot + 1) & 15];
 	int i;
-	for (i = 0; str[i] && i < 255; i++) out[i] = (char)toupper((unsigned char)str[i]);
+	for (i = 0; i < 255 && str[i]; i++) out[i] = (char)toupper((unsigned char)str[i]);
 	out[i] = '\0';
 	return out;
 }

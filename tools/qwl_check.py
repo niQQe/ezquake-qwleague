@@ -6,6 +6,9 @@ guessed at.
   python3 tools/qwl_check.py          # the change (git diff HEAD) for the diff rules
   python3 tools/qwl_check.py --all    # ...and every line, for the debt
 
+The change is the working tree against HEAD, or against $QWL_CHECK_BASE
+when it's set (CI: the commit before the push).
+
 Fails on:
   strict      our sources compiled with stricter warnings than the build's
               (-Wshadow, -Wdeclaration-after-statement, -Wmissing-prototypes,
@@ -21,6 +24,11 @@ Fails on:
               file or image loaded in a page / the screen / the UI layer
               outside the loaders; a thread made anywhere but the workers
               QWL_Host_Init starts (and the few that predate the rule)
+  cppcheck    a cppcheck finding (warning, style, performance, portability)
+              in a file the change touches — with --all, in every file of
+              ours. Its configuration is the build's (win64, _WIN32, the
+              renderer and AVIF on). Suppress a false one inline with
+              `// cppcheck-suppress <id> ; why` on the line before.
   persist     a variable a page or the screen keeps at file scope that's
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
@@ -38,6 +46,7 @@ import glob
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -50,6 +59,14 @@ HEADERS = sorted(os.path.relpath(h, QWL) for h in glob.glob(os.path.join(QWL, '*
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
+BASE = os.environ.get('QWL_CHECK_BASE') or 'HEAD'   # what "the change" is measured from
+CPPCHECK = ['--std=c99', '--platform=win64', '--enable=warning,style,performance,portability',
+            '--library=windows,sdl,libcurl', '--inline-suppr', '-q', '-j8',
+            '--template={file}:{line}: {severity}: {id}: {message}',
+            '-D_WIN32', '-DRENDERER_OPTION_MODERN_OPENGL', '-DEZ_FREETYPE_SUPPORT', '-DQWL_HAVE_AVIF',
+            '--suppress=variableScope',   # it asks for declarations in the narrowest block; we keep them at a block's top (c-standard.md §7)
+            '--suppress=strdupCalled',    # it asks for Windows' _strdup; ours is portable
+            '-Isrc'] + ['-Isrc/qwleague/' + d for d in ('screen', 'match', 'ui', 'engine', 'engine/api', 'generated')]
 COLOUR = re.compile(r'RGBA_TO_COLOR\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*,|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b'   # a colour from data (RGBA_TO_COLOR(v[0], ...)) isn't one
                     r'|^\s*#define\s+\w*HEX\w*\s+\(?0x[0-9a-fA-F]{6}\b')                                        # ...nor a token named anywhere but qwl_ui.h
 UNBOUNDED = re.compile(r'\b(strcpy|strcat|sprintf|vsprintf|gets)\s*\(')
@@ -123,7 +140,7 @@ def changed_lines():
     """{file: set of line numbers the change adds}, from git diff HEAD (and
     whole files git doesn't track yet)."""
     got = {}
-    diff = subprocess.run(['git', '-C', ROOT, 'diff', 'HEAD', '-U0', '--', 'src'], capture_output=True, text=True).stdout
+    diff = subprocess.run(['git', '-C', ROOT, 'diff', BASE, '-U0', '--', 'src'], capture_output=True, text=True).stdout
     cur = None
     for l in diff.splitlines():
         if l.startswith('+++ '):
@@ -202,6 +219,25 @@ def check_persist():
                            (rel(f), c.count('\n', 0, m.start()) + 1, ', '.join(names)))
     return out
 
+def check_cppcheck(everything):
+    """cppcheck over the change's .c files of ours (every one with --all)."""
+    if everything:
+        files = OURS
+    else:
+        files = sorted(p for p in changed_lines() if p.endswith('.c') and p.startswith(QWL + os.sep) and os.path.exists(p))
+    if not files:
+        return []
+    exe = next((c for c in (os.environ.get('QWL_CPPCHECK'), shutil.which('cppcheck'), os.path.expanduser('~/.local/bin/cppcheck'))
+                if c and os.access(c, os.X_OK)), None)   # (qwl_dev.sh takes ~/.local/bin off the PATH: a user's own install is there)
+    if not exe:
+        return ['cppcheck: not installed — sudo apt install cppcheck (or set QWL_CPPCHECK to it)']
+    try:
+        r = subprocess.run([exe] + CPPCHECK + [os.path.relpath(f, ROOT) for f in files],
+                           cwd=ROOT, capture_output=True, text=True)
+    except OSError:
+        return ['cppcheck: not installed — sudo apt install cppcheck']
+    return ['cppcheck: ' + l for l in (r.stdout + r.stderr).splitlines() if re.match(r'^src/\S+:\d+: ', l)]
+
 def check_art():
     code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
@@ -216,7 +252,7 @@ def check_art():
 def main():
     everything = '--all' in sys.argv[1:]
     exports, statics = check_exports()
-    fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist()
+    fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
     warns = statics + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

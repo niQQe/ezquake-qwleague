@@ -184,7 +184,7 @@ static SDL_AudioDeviceID Open_Device(const char *name, qbool capture, qbool *fal
 	want.freq = QWLV_RATE;
 	want.format = AUDIO_S16SYS;
 	want.channels = 1;
-	want.samples = capture ? QWLV_HALF : QWLV_FRAME / 2;
+	want.samples = QWLV_HALF;   // 10 ms either way: RNNoise's frame in, half an Opus frame out
 	QWL_Voice_AudioLock();
 	id = SDL_OpenAudioDevice(name[0] ? name : NULL, capture, &want, &have, 0);
 	*fallback = !id && name[0];
