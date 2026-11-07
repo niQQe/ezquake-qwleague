@@ -75,6 +75,7 @@ qbool QWLA_Due(double at, qbool ready, float fresh);
 // ---- helpers (qwl_api.c, qwl_api_auth.c, qwl_api_games.c)
 
 const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...);      // va() for worker threads
+void QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a sign-in / sign-out job had to say
 const char *QWLA_UrlName(char *buf, size_t n, const char *name);    // a name as a URL path segment (n: 3x its length + 1 holds any)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);

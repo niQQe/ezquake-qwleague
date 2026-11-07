@@ -176,6 +176,31 @@ qwl_nick_t QWL_API_NickResult(void)
 	return r;
 }
 
+// What a sign-in or sign-out job has to say on the console: kept (under
+// qwla_mutex) for the main thread's QWLA_AuthFrame to print, since a worker
+// never prints.
+static char auth_say[96];
+
+static void AuthSay(const char *fmt, ...)
+{
+	va_list ap;
+	SDL_LockMutex(qwla_mutex);
+	va_start(ap, fmt);
+	vsnprintf(auth_say, sizeof(auth_say), fmt, ap);
+	va_end(ap);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWLA_AuthFrame(void)
+{
+	char say[sizeof(auth_say)];
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(say, auth_say, sizeof(say));
+	auth_say[0] = '\0';
+	SDL_UnlockMutex(qwla_mutex);
+	if (say[0]) Com_Printf("%s\n", say);
+}
+
 static void SetAuth(qwl_auth_state_t state, const char *provider, const char *error)
 {
 	SDL_LockMutex(qwla_mutex);
@@ -218,7 +243,7 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 	qwla_me = parsed;
 	SDL_UnlockMutex(qwla_mutex);
 	QWLA_SaveSession();
-	Com_Printf("QWLeague: signed in as %s\n", parsed.username);
+	AuthSay("QWLeague: signed in as %s", parsed.username);
 	return true;
 }
 
@@ -781,7 +806,7 @@ static int Logout_Job(void *p)
 	QWLA_Request("POST", "/api/logout", "{}", true, &out, NULL, err, sizeof(err));
 	ClearSession();
 	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
-	Com_Printf("QWLeague: signed out\n");
+	AuthSay("QWLeague: signed out");
 	return 0;
 }
 

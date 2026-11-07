@@ -356,6 +356,7 @@ void QWL_API_Frame(void)
 	mm_full = NULL;
 	SDL_UnlockMutex(qwla_mutex);
 	if (full) QWL_TableFull(full, full_n);
+	QWLA_AuthFrame();
 }
 
 // The queue and the match as they stand, into the caller's copy — only when

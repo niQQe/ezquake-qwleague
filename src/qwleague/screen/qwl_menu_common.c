@@ -426,8 +426,8 @@ void Draw_CountTiles(int set, float cx, float y, double when, float tw, float th
 		qwl_rect_t t = Rect(x + i * (tw + gap), y, tw, th), face = Rect(t.x, t.y + th * 0.06f, t.w, t.h * 0.7f);
 		qwl_text_t d = TS(F_DISPLAY, th * 0.5f, 0.02f, i == 3 ? COL_ACCENT_HOT : COL_WHITE), l = TLabel(th * 0.12f, COL_FG_DIM);
 		float u;
-		if (v[i] != last[i]) { prev[i] = last[i] < 0 ? v[i] : last[i]; last[i] = v[i]; changed[i] = curtime; }
-		u = EaseOutQuint(Clamp01((float)(curtime - changed[i]) / 0.35f));
+		if (v[i] != last[i]) { prev[i] = last[i] < 0 ? v[i] : last[i]; last[i] = v[i]; changed[i] = UI_Now(); }
+		u = EaseOutQuint(Clamp01((float)(UI_Now() - changed[i]) / 0.35f));
 		l.track = 0.3f;
 		// the label fits its tile (text has a floor size): tighter, then short
 		if (UI_TextWidth(l, labs[i]) > tw * 0.92f) l.track = 0.12f;
