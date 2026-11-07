@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <speex/speex.h>
 #include <speex/speex_preprocess.h>
+#include "qwl_voice.h"
 
 // FTEQW type and naming compatibility
 // it's not really necessary, simple find & replace would do the job too
@@ -128,6 +129,16 @@ static qbool S_Speex_Init (void)
 	return s_speex.loaded;
 }
 
+// QWLeague: opening and closing a device go one at a time with the voice
+// chat's, which opens its own (and lists them) on another thread
+// (QWL_Voice_AudioLock, as in snd_main.c).
+static void S_CaptureDriverClose (SDL_AudioDeviceID inputdevid)
+{
+	QWL_Voice_AudioLock ();
+	SDL_CloseAudioDevice (inputdevid);
+	QWL_Voice_AudioUnlock ();
+}
+
 static int S_CaptureDriverInit (int sampleRate)
 {
 	SDL_AudioDeviceID inputdevid = 0;
@@ -150,6 +161,7 @@ static int S_CaptureDriverInit (int sampleRate)
 	desired.channels = 1;
 
 	/* Make audiodevice list start from index 1 so that 0 can be system default */
+	QWL_Voice_AudioLock ();   // QWLeague: the name too: SDL's lasts only till voice lists the devices again
 	if (s_inputdevice.integer > 0) {
 		requested_device = SDL_GetAudioDeviceName (s_inputdevice.integer - 1, 0);
 	}
@@ -159,23 +171,25 @@ static int S_CaptureDriverInit (int sampleRate)
 		if (requested_device != NULL) {
 			Com_Printf ("sound: retrying with default audio device\n");
 			if ((inputdevid = SDL_OpenAudioDevice (NULL, 1, &desired, &obtained, 0)) <= 0) {
+				QWL_Voice_AudioUnlock ();
 				Com_Printf ("sound: failure again, aborting...\n");
 				return 0;
 			}
 			Cvar_LatchedSet (&s_inputdevice, "0");
 		}
 	}
+	QWL_Voice_AudioUnlock ();
 
 	if (obtained.format != AUDIO_S16LSB) {
 		Com_Printf ("SDL audio format %d unsupported.\n", obtained.format);
-		SDL_CloseAudioDevice (inputdevid);
+		S_CaptureDriverClose (inputdevid);
 		inputdevid = 0;
 		return 0;
 	}
 
 	if (obtained.channels != 1 && obtained.channels != 2) {
 		Com_Printf ("SDL audio channels %d unsupported.\n", obtained.channels);
-		SDL_CloseAudioDevice (inputdevid);
+		S_CaptureDriverClose (inputdevid);
 		inputdevid = 0;
 		return 0;
 	}
@@ -205,7 +219,7 @@ static void S_CaptureDriverShutdown (void *ctx)
 	SDL_AudioDeviceID inputdevid = (SDL_AudioDeviceID)ctx;
 
 	if (inputdevid) {
-		SDL_CloseAudioDevice (inputdevid);
+		S_CaptureDriverClose (inputdevid);
 	}
 }
 

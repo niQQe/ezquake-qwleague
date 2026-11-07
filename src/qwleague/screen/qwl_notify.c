@@ -4,14 +4,16 @@ from the right edge over whatever page is up (the bell opens it), and toasts
 for what arrives while you're elsewhere.
 
 The panel is the feed (the web's bell drawer): what asks something of you
-first (NEEDS YOU), then the rest (ACTIVITY), newest first — a tile in the
-kind's tone, the title, its detail in full, when and what it's about.
+first (NEEDS YOU), then the rest by day (TODAY, YESTERDAY, EARLIER), newest
+first. Each is a card: a round badge in the kind's tone, what it's about
+over the title, its detail in full; one that asks or is new is lit (its
+badge solid in its tone) and a new one tagged. Nothing in a card moves.
 Opening it marks everything read (the rows that were new stay lit while
 it's open); a row opens what it's about, its cross dismisses it; outside
 it, its close or ESC shuts it.
 
-A toast drops in at the top right for each new one: its tile, title and
-detail, its button when it asks something; it goes after a few seconds
+A toast drops in at the top right for each new one: the same card, lit,
+its button when it asks something; it goes after a few seconds
 (the pointer on it holds it), a line along its foot running down the time.
 
 The site's broadcast (an admin's banner) lives here too: the footer becomes
@@ -37,44 +39,55 @@ enum {
 	HIT_NT_SMX, HIT_NT_SMTEXT                                  // the site's broadcast in the footer: its cross, its words (hover: all of them)
 };
 
-#define NT_SEC_H   WP(34)
-#define NT_EMPTY_H WP(200)
-#define NT_TEXT_W  (SIDE_W - WP(24) - WP(76) - WP(40))   // a row's text column: the panel less its margins, the tile, the cross
-#define NT_BODY_LH WP(17)
-#define NT_TOAST_W WP(390)
-#define NT_TOAST_S 7.0                                 // a toast's seconds on screen (one that asks: twice)
+#define NT_SECS     4                                    // the panel's sections: what needs you, then today, yesterday, earlier
+#define NT_SEC_H    WP(44)
+#define NT_EMPTY_H  WP(220)
+#define NT_GAP      WP(8)                                // between a section's cards
+#define NT_PAD      WP(16)                               // a card's padding
+#define NT_BADGE    WP(44)                               // ...its icon's round badge
+#define NT_TEXT_X   (NT_PAD + NT_BADGE + WP(16))          // ...its text, this far in...
+#define NT_TEXT_W   (SIDE_W - WP(24) - NT_TEXT_X - NT_PAD)   // ...this wide in the panel (its margins off)
+#define NT_KICK_H   WP(19)                               // ...the kicker's line (the time, the cross at its end)
+#define NT_TITLE_H  WP(25)                               // ...the title's
+#define NT_BODY_LH  WP(17)                               // ...the detail's lines
+#define NT_BTN_H    WP(30)                               // ...the button, under it all
+#define NT_TOAST_W  WP(410)
+#define NT_TOAST_S  7.0                                  // a toast's seconds on screen (one that asks: twice)
+#define NT_WASH_A   0.12f                                // a lit card: its tone washed in from the right this strongly...
+#define NT_WASH_W   0.5f                                 // ...across this much of it
 
 enum { TONE_ACCENT, TONE_WIN, TONE_LOSS, TONE_GOLD, TONE_NEUTRAL };
 
-// What each kind looks like (the web's NotificationsPanel FACE): its icon
-// (NULL: a cross, drawn) and tone; `asks` when it wants something of you.
-static const struct { const char *kind, *icon; int tone; qbool asks; } nt_faces[] = {
-	{ "tournament_match_ready",        "icon-play",     TONE_ACCENT,  true  },
-	{ "prac_match_ready",              "icon-play",     TONE_ACCENT,  true  },
-	{ "clan_invite_needs_approval",    "icon-clans",    TONE_ACCENT,  true  },
-	{ "tournament_sub_request",        "icon-clans",    TONE_ACCENT,  true  },
-	{ "tournament_roster_change",      "icon-clans",    TONE_ACCENT,  false },
-	{ "tournament_sub_decided",        "icon-clans",    TONE_WIN,     false },
-	{ "tournament_match_scheduled",    "icon-schedule", TONE_WIN,     false },
-	{ "prac_match_scheduled",          "icon-schedule", TONE_WIN,     false },
-	{ "tournament_match_cancelled",    NULL,            TONE_LOSS,    false },
-	{ "prac_cancelled",                NULL,            TONE_LOSS,    false },
-	{ "tournament_challenge_declined", NULL,            TONE_LOSS,    false },
-	{ "prac_challenge_declined",       NULL,            TONE_LOSS,    false },
-	{ "tournament_challenge_expired",  "icon-schedule", TONE_NEUTRAL, false },
-	{ "prac_challenge_expired",        "icon-schedule", TONE_NEUTRAL, false },
-	{ "prac_aborted",                  NULL,            TONE_LOSS,    false },
-	{ "match_invalidated",             "icon-restart",  TONE_GOLD,    false },
-	{ "achievement_granted",           "icon-star",     TONE_GOLD,    false },
-	{ "feedback",                      "icon-feedback", TONE_NEUTRAL, false },
-	{ "socd_warning",                  "icon-flame",    TONE_LOSS,    false },
-	{ "socd_flagged",                  "icon-flame",    TONE_LOSS,    false },
-	{ "signup_needs_mapping",          "icon-profile",  TONE_NEUTRAL, false },
-	{ "friend_request",                "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
-	{ "client_problem",                "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
-	{ "system_info",                   "icon-bell",     TONE_ACCENT,  false },   // (the site's broadcast, a new one: SysMsg_Watch)
-	{ "system_warning",                "icon-alert",    TONE_GOLD,    false },
-	{ "system_critical",               "icon-alert",    TONE_LOSS,    false },
+// What each kind looks like (the web's NotificationsPanel FACE): what it's
+// about (a card's kicker when no tournament names it), its icon (NULL: a
+// cross, drawn) and tone; `asks` when it wants something of you.
+static const struct { const char *kind, *label, *icon; int tone; qbool asks; } nt_faces[] = {
+	{ "tournament_match_ready",        "TOURNAMENT",    "icon-play",     TONE_ACCENT,  true  },
+	{ "prac_match_ready",              "PRACTICE",      "icon-play",     TONE_ACCENT,  true  },
+	{ "clan_invite_needs_approval",    "CLAN",          "icon-clans",    TONE_ACCENT,  true  },
+	{ "tournament_sub_request",        "TOURNAMENT",    "icon-clans",    TONE_ACCENT,  true  },
+	{ "tournament_roster_change",      "TOURNAMENT",    "icon-clans",    TONE_ACCENT,  false },
+	{ "tournament_sub_decided",        "TOURNAMENT",    "icon-clans",    TONE_WIN,     false },
+	{ "tournament_match_scheduled",    "TOURNAMENT",    "icon-schedule", TONE_WIN,     false },
+	{ "prac_match_scheduled",          "PRACTICE",      "icon-schedule", TONE_WIN,     false },
+	{ "tournament_match_cancelled",    "TOURNAMENT",    NULL,            TONE_LOSS,    false },
+	{ "prac_cancelled",                "PRACTICE",      NULL,            TONE_LOSS,    false },
+	{ "tournament_challenge_declined", "TOURNAMENT",    NULL,            TONE_LOSS,    false },
+	{ "prac_challenge_declined",       "PRACTICE",      NULL,            TONE_LOSS,    false },
+	{ "tournament_challenge_expired",  "TOURNAMENT",    "icon-schedule", TONE_NEUTRAL, false },
+	{ "prac_challenge_expired",        "PRACTICE",      "icon-schedule", TONE_NEUTRAL, false },
+	{ "prac_aborted",                  "PRACTICE",      NULL,            TONE_LOSS,    false },
+	{ "match_invalidated",             "MATCH",         "icon-restart",  TONE_GOLD,    false },
+	{ "achievement_granted",           "ACHIEVEMENT",   "icon-star",     TONE_GOLD,    false },
+	{ "feedback",                      "FEEDBACK",      "icon-feedback", TONE_NEUTRAL, false },
+	{ "socd_warning",                  "FAIR PLAY",     "icon-flame",    TONE_LOSS,    false },
+	{ "socd_flagged",                  "FAIR PLAY",     "icon-flame",    TONE_LOSS,    false },
+	{ "signup_needs_mapping",          "ADMIN",         "icon-profile",  TONE_NEUTRAL, false },
+	{ "friend_request",                "FRIENDS",       "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
+	{ "client_problem",                "PROBLEM",       "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
+	{ "system_info",                   "FROM QWLEAGUE", "icon-bell",     TONE_ACCENT,  false },   // (the site's broadcast, a new one: SysMsg_Watch)
+	{ "system_warning",                "FROM QWLEAGUE", "icon-alert",    TONE_GOLD,    false },
+	{ "system_critical",               "FROM QWLEAGUE", "icon-alert",    TONE_LOSS,    false },
 };
 
 // The feed as the panel shows it: the API's, the examples among it.
@@ -83,7 +96,10 @@ typedef struct {
 	char        error[QWL_ERROR_LEN];
 	int         count;
 	qwl_notif_t items[NT_ROWS];
-	float       h[NT_ROWS];                // each row's height in the panel (its detail wraps)
+	float       h[NT_ROWS];                // each row's height in the panel (its detail wraps; the gap under it in)
+	int         sec[NT_ROWS];              // ...its section (Nt_Section)
+	int         per[NT_SECS];              // how many in each
+	double      today, tomorrow;           // the day they're sorted by: its midnight, and the next (sorted again then)
 } nt_feed_t;
 
 TRANSIENT static qbool        nt_open;
@@ -112,15 +128,20 @@ static int Nt_Face(const char *kind)
 	return -1;
 }
 
-static color_t Nt_Tone(int face, int a)
+static unsigned Nt_ToneHex(int face)
 {
 	switch (face >= 0 ? nt_faces[face].tone : TONE_NEUTRAL) {
-		case TONE_ACCENT: return QWL_RGB(QWL_HEX_ACCENT_HOT, a);
-		case TONE_WIN:    return QWL_RGB(QWL_HEX_WIN, a);
-		case TONE_LOSS:   return QWL_RGB(QWL_HEX_LOSS, a);
-		case TONE_GOLD:   return QWL_RGB(QWL_HEX_WARN, a);
-		default:          return QWL_RGB(QWL_HEX_FG_DIM, a);
+		case TONE_ACCENT: return QWL_HEX_ACCENT_HOT;
+		case TONE_WIN:    return QWL_HEX_WIN;
+		case TONE_LOSS:   return QWL_HEX_LOSS;
+		case TONE_GOLD:   return QWL_HEX_WARN;
+		default:          return QWL_HEX_FG_DIM;
 	}
+}
+
+static color_t Nt_Tone(int face, int a)
+{
+	return QWL_RGB(Nt_ToneHex(face), a);
 }
 
 static qbool Nt_Asks(const qwl_notif_t *n)
@@ -209,7 +230,7 @@ static const char *Nt_ButtonLabel(const qwl_notif_t *n)
 	return strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
 }
 
-// What a row says under its title: a kickoff in your own time, else the body.
+// What a card says under its title: a kickoff in your own time, else the body.
 static const char *Nt_Body(const qwl_notif_t *n)
 {
 	if (n->scheduled_at > 0) return va("%s  -  your local time", FmtDate(n->scheduled_at, "%A %b %d, %H:%M"));
@@ -218,11 +239,11 @@ static const char *Nt_Body(const qwl_notif_t *n)
 	return n->body;
 }
 
-// Its meta line: when, and what it's about.
-static const char *Nt_Meta(const qwl_notif_t *n)
+// Its kicker, over the title: the tournament it's from, else what it's about.
+static const char *Nt_About(const qwl_notif_t *n)
 {
-	const char *about = n->tournament[0] ? UI_Upper(n->tournament) : !strncmp(n->kind, "prac_", 5) ? "PRACTICE" : "";
-	return va("%s%s%s", FmtAgo(n->created_at), about[0] ? "  -  " : "", about);
+	int f = Nt_Face(n->kind);
+	return n->tournament[0] ? n->tournament : f >= 0 ? nt_faces[f].label : "";
 }
 
 static qwl_text_t Nt_BodyText(void)
@@ -230,15 +251,52 @@ static qwl_text_t Nt_BodyText(void)
 	return TBody(WP(12.5f), COL_FG_2);
 }
 
-// A row's height in the panel: the title, its detail wrapped, the meta
-// line, its button.
-static float Nt_RowH(const qwl_notif_t *n)
+// A card's height: the kicker, the title, its detail (wrapped in the panel,
+// one line on a toast), its button; never shorter than its badge.
+static float Nt_CardH(const qwl_notif_t *n, qbool wrap)
 {
 	const char *body = Nt_Body(n);
-	float h = WP(16) + WP(22) + WP(20) + WP(16);   // padding, title, meta, padding
-	if (body[0]) h += UI_ParagraphHeight(Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
-	if (Nt_HasButton(n)) h += WP(42);
-	return h;
+	float h = NT_KICK_H + NT_TITLE_H;
+	if (body[0]) h += wrap ? UI_ParagraphHeight(Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) : NT_BODY_LH;
+	if (Nt_HasButton(n)) h += WP(12) + NT_BTN_H;
+	return max(h, NT_BADGE) + 2 * NT_PAD;
+}
+
+// How many days before `today` (its midnight) `when` was, by your calendar:
+// 0 today, 1 yesterday...
+static int Nt_DaysAgo(double when, double today)
+{
+	return when >= today ? 0 : (int)ceil((today - when) / 86400);
+}
+
+// Its section: what asks something of you, else when it came (today,
+// yesterday, earlier).
+static int Nt_Section(const qwl_notif_t *n, double today)
+{
+	int days = Nt_DaysAgo(n->created_at, today);
+	if (Nt_Asks(n)) return 0;
+	return 1 + min(days, 2);
+}
+
+// When it came, by the same calendar: today's how long ago, then YESTERDAY,
+// the days, after a week the date.
+static const char *Nt_When(double when, double today)
+{
+	int days = Nt_DaysAgo(when, today);
+	if (!days) return FmtAgo(when);
+	if (days == 1) return "YESTERDAY";
+	return days < 7 ? va("%d DAYS AGO", days) : FmtDate(when, "%b %d");
+}
+
+// The midnight `ahead` days from today's, by your calendar.
+static double Nt_Midnight(int ahead)
+{
+	time_t now = time(NULL);
+	struct tm t = *localtime(&now);
+	t.tm_mday += ahead;
+	t.tm_hour = t.tm_min = t.tm_sec = 0;
+	t.tm_isdst = -1;
+	return (double)mktime(&t);
 }
 
 // ---------------------------------------------------------------------------
@@ -287,8 +345,9 @@ static double Nt_ToastLife(const qwl_notif_t *n)
 }
 
 // The feed: what came back with the examples (when they're in), newest
-// first, each row measured. Rebuilt only when either changes; what's new
-// since the last look (and unread) toasts, unless the panel's open.
+// first, each row measured. Rebuilt only when either changes or the day
+// does (its sections are by day); what's new since the last look (and
+// unread) toasts, unless the panel's open.
 static const nt_feed_t *Nt_Feed(void)
 {
 	static qwl_notifs_t snap;
@@ -297,7 +356,7 @@ static const nt_feed_t *Nt_Feed(void)
 	int i, j, top = 0;
 	QWL_API_Notifs(&snap);
 	if (nt_mock && nt_mock_n < 0) Nt_MockMake();
-	if (snap.gen == gen && (nt_mock ? nt_mock_gen : -1) == mock_gen) return &all;
+	if (snap.gen == gen && (nt_mock ? nt_mock_gen : -1) == mock_gen && (double)time(NULL) < all.tomorrow) return &all;
 	gen = snap.gen;
 	mock_gen = nt_mock ? nt_mock_gen : -1;
 	if (snap.state == QWL_LADDER_READY) {
@@ -318,7 +377,14 @@ static const nt_feed_t *Nt_Feed(void)
 		for (j = i; j > 0 && all.items[j - 1].created_at < t.created_at; j--) all.items[j] = all.items[j - 1];
 		all.items[j] = t;
 	}
-	for (i = 0; i < all.count; i++) all.h[i] = Nt_RowH(&all.items[i]);
+	memset(all.per, 0, sizeof(all.per));
+	all.today = Nt_Midnight(0);
+	all.tomorrow = Nt_Midnight(1);
+	for (i = 0; i < all.count; i++) {
+		all.h[i] = Nt_CardH(&all.items[i], true) + NT_GAP;
+		all.sec[i] = Nt_Section(&all.items[i], all.today);
+		all.per[all.sec[i]]++;
+	}
 	return &all;
 }
 
@@ -403,21 +469,61 @@ static void Nt_Read(int id)
 // ---------------------------------------------------------------------------
 // drawing
 
-// A notification's tile: rounded, washed in the kind's tone, its icon (or a
-// cross, drawn: UI_Line ignores the overall alpha, so it carries `a` itself).
-static void Nt_Tile(qwl_rect_t tile, const qwl_notif_t *n, float a)
+// The kind's mark at `m`: its icon, or (none) a cross, drawn (UI_Line
+// ignores the overall alpha: it carries `a` itself), in `hex`.
+static void Nt_Icon(qwl_rect_t m, int f, unsigned hex, float a)
+{
+	if (f >= 0 && nt_faces[f].icon) UI_PicTint(m, nt_faces[f].icon, QWL_RGB(hex, 255), 1.0f);
+	else {
+		float cx = m.x + m.w / 2, cy = m.y + m.h / 2, d = m.w * 0.3f;
+		color_t lc = QWL_RGB(hex, (int)(255 * a));
+		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2.2f), lc);
+		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2.2f), lc);
+	}
+}
+
+// A card, the panel's rows' and the toasts': a solid box in `fill`; its
+// round badge at the top left (lit: solid in the kind's tone, its icon
+// white; else deep, the icon in the tone); lit, the tone washed in from its
+// right end. Nothing in it moves.
+static void Nt_Card(qwl_rect_t r, color_t fill, const qwl_notif_t *n, qbool lit, float a)
 {
 	int f = Nt_Face(n->kind);
 	color_t tone = Nt_Tone(f, 255);
-	UI_NineSliceTint(tile, tile.w * 0.22f, "rr-white", tone, 0.14f);
-	UI_NineSliceTint(tile, tile.w * 0.22f, "rim-white", tone, 0.3f);
-	if (f >= 0 && nt_faces[f].icon) UI_PicTint(RCentered(tile, tile.w * 0.45f, tile.w * 0.45f), nt_faces[f].icon, tone, 1.0f);
-	else {
-		float cx = tile.x + tile.w / 2, cy = tile.y + tile.h / 2, d = tile.w * 0.15f;
-		color_t c = Nt_Tone(f, (int)(255 * a));
-		UI_Line(cx - d, cy - d, cx + d, cy + d, WP(2), c);
-		UI_Line(cx - d, cy + d, cx + d, cy - d, WP(2), c);
+	float cx = r.x + NT_PAD + NT_BADGE / 2, cy = r.y + NT_PAD + NT_BADGE / 2;
+	UI_Box(r, fill);
+	if (lit) UI_WashRight(RInset(r, 1), QWL_RADIUS_SOFT, tone, NT_WASH_A, r.w * NT_WASH_W);
+	UI_Circle(cx, cy, NT_BADGE / 2, lit ? tone : ColorMix(tone, COL_ROW, 0.8f));
+	Nt_Icon(RCentered(Rect(cx, cy, 0, 0), NT_BADGE * 0.44f, NT_BADGE * 0.44f), f, lit ? HEX_WHITE : Nt_ToneHex(f), a);
+}
+
+// A card's words right of its badge: what it's about in its tone, and when
+// (`when`, or none) after it, short of `end` (what's at its right); the title
+// (`bright`: white); its detail (wrapped in the panel, one line on a toast).
+// Returns where its button goes.
+static float Nt_Words(qwl_rect_t r, const qwl_notif_t *n, const char *kick, const char *when, float end, qbool wrap, qbool bright)
+{
+	qwl_text_t kt = TLabel(WP(8.5f), Nt_Tone(Nt_Face(n->kind), 255)), wt = TLabel(WP(8.5f), COL_FG_DIM);
+	qwl_text_t tt = TS(F_DISPLAY, WP(17), 0.01f, bright ? COL_WHITE : COL_FG);
+	float x = r.x + NT_TEXT_X, w = r.x + r.w - NT_PAD - x, y = r.y + NT_PAD, kw;
+	const char *body = Nt_Body(n);
+	kt.track = 0.3f; wt.track = 0.25f;
+	if (when) {
+		when = va("  -  %s", when);
+		kw = min(UI_TextWidth(kt, kick), end - WP(12) - x - UI_TextWidth(wt, when));
+		UI_TextFit(x, y + WP(2), kt, kw, kick);
+		UI_TextAt(x + kw, y + WP(2), wt, when);
 	}
+	else UI_TextFit(x, y + WP(2), kt, end - WP(12) - x, kick);
+	y += NT_KICK_H;
+	UI_TextFit(x, y, tt, w, n->title);
+	y += NT_TITLE_H;
+	if (body[0] && wrap) y += UI_Paragraph(x, y, Nt_BodyText(), w, NT_BODY_LH, body);
+	else if (body[0]) {
+		UI_TextFit(x, y, Nt_BodyText(), w, body);
+		y += NT_BODY_LH;
+	}
+	return y + WP(12);
 }
 
 // A button that asks: the accent (and, with `hint`, where it happens).
@@ -427,94 +533,114 @@ static void Nt_Button(float x, float y, const qwl_notif_t *n, float k, qbool hin
 	const char *lab = Nt_ButtonLabel(n);
 	qwl_rect_t b;
 	bt.track = 0.28f; ht.track = 0.25f;
-	b = Rect(x, y, UI_TextWidth(bt, lab) + WP(40), WP(30));
+	b = Rect(x, y, UI_TextWidth(bt, lab) + WP(40), NT_BTN_H);
 	UI_NineSlice(b, WP(6), "rr-accent", 1.0f);
 	UI_NineSlice(b, WP(6), "rr-accent-hot", k);
 	UI_TextBox(b, bt, HA_CENTER, VA_MIDDLE, lab);
 	if (hint) UI_TextAt(b.x + b.w + WP(12), b.y + b.h / 2 - UI_CapHeight(ht) / 2, ht, "OPENS ON THE WEB");
 }
 
-// A row in the panel: the tile, the title, its detail in full, the meta
-// line, its button; the cross to dismiss it fades in under the pointer.
-// `a`: how far in it is (the entrance, the panel's fade).
-static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a)
+// A card in the panel: lit while it asks something of you or is new; a new
+// one tagged NEW at its top right, where under the pointer the cross to
+// dismiss it shows instead. `a`: how far in it is (the entrance, the fade);
+// `today`: the day its section is by.
+static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, float a, double today)
 {
 	int id = HIT_NT_ROW0 + slot, xid = HIT_NT_X0 + slot;
-	qbool fresh = Nt_Fresh(n->id), leads = Nt_Dest(n) != NT_NOWHERE;
-	float k = UI_EaseK(id, UI_Hover() == id || UI_Hover() == xid), tx = r.x + WP(76), y = r.y + WP(16);
-	qwl_text_t tt = TS(F_DISPLAY, WP(15.5f), 0.01f, fresh ? COL_WHITE : COL_FG), mt = TLabel(WP(8.5f), COL_FG_DIM);
-	const char *body = Nt_Body(n);
-	UI_GrowBeginK(r, UI_Hover() == id || UI_Hover() == xid ? 1.0f : 0.0f);   // under the pointer all of it grows a little
-	mt.track = 0.25f;
+	qbool fresh = Nt_Fresh(n->id), asks = Nt_Asks(n), hot = UI_Hover() == id || UI_Hover() == xid;
+	float k = UI_EaseK(id, hot), end = r.x + r.w - NT_PAD, y, o;
+	UI_GrowBeginK(r, hot ? 1.0f : 0.0f);   // under the pointer all of it grows a little
 	nt_row[slot] = *n;
 	UI_Region(id, r);
 
-	if (fresh) UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
-	UI_NineSlice(r, WP(10), "rr-surface-row-hot", (leads ? 0.85f : 0.4f) * k);
-	Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(44), WP(44)), n, a);
-
-	UI_TextFit(tx, y, tt, NT_TEXT_W, n->title);
-	y += WP(22);
-	if (body[0]) y += UI_Paragraph(tx, y, Nt_BodyText(), NT_TEXT_W, NT_BODY_LH, body) + WP(4);
-	UI_TextFit(tx, y + WP(4), mt, NT_TEXT_W, Nt_Meta(n));
-	if (Nt_HasButton(n)) Nt_Button(tx, y + WP(26), n, k, true);
-	Draw_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(24), WP(24)), xid, k * a);
+	Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, Nt_Dest(n) != NT_NOWHERE ? k : k * 0.5f), n, fresh || asks, a);
+	if (fresh) {
+		qwl_text_t nt = TLabel(WP(8), COL_WHITE);
+		qwl_rect_t tag;
+		nt.track = 0.25f;
+		tag = Rect(0, r.y + NT_PAD - WP(3), UI_TextWidth(nt, "NEW") + WP(14), WP(18));
+		tag.x = end - tag.w;
+		end = tag.x;
+		o = PushAlpha(1 - k);
+		UI_Card(tag, COL_ACCENT);
+		UI_TextBox(tag, nt, HA_CENTER, VA_MIDDLE, "NEW");
+		PopAlpha(o);
+	}
+	y = Nt_Words(r, n, Nt_About(n), Nt_When(n->created_at, today), min(end, r.x + r.w - WP(38)), true, fresh || asks);
+	if (Nt_HasButton(n)) Nt_Button(r.x + NT_TEXT_X, y, n, k, true);
+	Draw_Cross(Rect(r.x + r.w - WP(38), r.y + WP(8), WP(26), WP(26)), xid, k * a);
 	UI_GrowEnd();
+}
+
+// A section's head: its name, how many, a rule on to the panel's edge.
+static void Nt_SectionHead(qwl_rect_t r, int sec, int n)
+{
+	static const char *const names[NT_SECS] = { "NEEDS YOU", "TODAY", "YESTERDAY", "EARLIER" };
+	qwl_text_t ht = THead(WP(15), sec == 0 ? COL_ACCENT_HOT : COL_WHITE), ct = THead(WP(15), COL_FG_FAINT);
+	const char *count = va("%d", n);
+	float cy = r.y + r.h / 2 + WP(2), x = r.x + WP(2);
+	ht.track = ct.track = 0.08f;
+	UI_TextAt(x, cy - UI_CapHeight(ht) / 2, ht, names[sec]);
+	x += UI_TextWidth(ht, names[sec]) + WP(10);
+	UI_TextAt(x, cy - UI_CapHeight(ct) / 2, ct, count);
+	x += UI_TextWidth(ct, count) + WP(14);
+	UI_Fill(Rect(x, cy, r.x + r.w - x, 1), COL_RULE);
 }
 
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)
 {
-	qwl_text_t h = THead(WP(18), COL_FG_2), b = TBody(WP(12.5f), COL_FG_DIM);
+	qwl_text_t h = THead(WP(22), COL_WHITE), b = TBody(WP(12.5f), COL_FG_DIM);
+	qwl_rect_t tile = RCentered(Rect(r.x, r.y + WP(40), r.w, WP(72)), WP(72), WP(72));
 	if (F->state != QWL_LADDER_READY) {
 		Draw_Fetch(r, F->state, "NOTIFICATIONS", F->error);
 		return;
 	}
-	UI_PicTint(RCentered(Rect(r.x, r.y + WP(30), r.w, WP(56)), WP(34), WP(34)), "icon-bell", COL_FG_FAINT, 1.0f);
-	UI_TextBox(Rect(r.x, r.y + WP(104), r.w, 0), h, HA_CENTER, VA_TOP, "ALL CAUGHT UP");
-	UI_TextBox(Rect(r.x + WP(50), r.y + WP(104) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
+	UI_Box(tile, COL_ROW);
+	UI_PicTint(RCentered(tile, WP(30), WP(30)), "icon-bell", COL_FG_DIM, 1.0f);
+	h.track = 0.06f;
+	UI_TextBox(Rect(r.x, tile.y + tile.h + WP(28), r.w, 0), h, HA_CENTER, VA_TOP, "ALL CAUGHT UP");
+	UI_TextBox(Rect(r.x + WP(50), tile.y + tile.h + WP(28) + UI_CapHeight(h) + WP(16), r.w - WP(100), 0), b, HA_CENTER, VA_TOP,
 	           "Lobbies opening, matches booked, unlocks and news from your tournaments land here.");
 }
 
-// The panel (Draw_SidePanel): how many are new in its head; its rows follow
-// it in, one after another.
+// The panel (Draw_SidePanel): how many are new in its head; its sections
+// (what needs you, then by day), their cards following them in, one after
+// another.
 static void Nt_Panel(const nt_feed_t *F, float dt)
 {
 	qwl_side_t side = { "INBOX", "NOTIFICATIONS", NULL, HIT_NT_SCRIM, HIT_NT_PANEL, HIT_NT_CLOSE };
 	qwl_rect_t list;
-	float content, y, t = SideClock(nt_t0), fade = min(1.0f, nt_k * 2), e, o;
-	int asks = 0, sec, i, slot = 0;
-	for (i = 0; i < F->count; i++) asks += Nt_Asks(&F->items[i]);
-	content = F->count ? (asks ? NT_SEC_H : 0) + (F->count > asks ? NT_SEC_H : 0) + WP(12) : NT_EMPTY_H;
+	float content = F->count ? WP(16) : NT_EMPTY_H, y, t = SideClock(nt_t0), fade = min(1.0f, nt_k * 2), e, o;
+	int sec, i, slot = 0, step = 0;
+	for (sec = 0; sec < NT_SECS; sec++) content += F->per[sec] ? NT_SEC_H : 0;
 	for (i = 0; i < F->count; i++) content += F->h[i];
 
 	side.sub = nt_fresh_n ? va("%d NEW  -  %d IN ALL", nt_fresh_n, F->count) : va("%d IN ALL", F->count);
 	list = Draw_SidePanel(nt_k, nt_t0, &side);
 
-	// the list: what asks something of you, then the rest
 	nt_scroll.max = max(0.0f, content - list.h);
 	UI_ScrollStep(&nt_scroll, dt);
 	UI_ClipBegin(list);
-	y = list.y + WP(6) - nt_scroll.pos;
+	y = list.y + WP(4) - nt_scroll.pos;
 	if (!F->count) Nt_Empty(list, F);
-	for (sec = 0; sec < 2; sec++) {
-		int n = sec == 0 ? asks : F->count - asks;
-		qwl_text_t sl = TLabel(WP(9), sec == 0 ? COL_ACCENT_HOT : COL_FG_DIM);
-		if (!n) continue;
-		sl.track = 0.32f;
-		e = Stagger(t, min(slot, 10) + 1, 0.04f, 0.4f);
+	for (sec = 0; sec < NT_SECS; sec++) {
+		if (!F->per[sec]) continue;
+		e = Stagger(t, min(step, 10) + 1, 0.04f, 0.4f);
 		o = PushAlpha(e);
-		UI_TextAt(list.x + WP(26) + WP(24) * (1 - e), y + WP(14), sl, va("%s  -  %d", sec == 0 ? "NEEDS YOU" : "ACTIVITY", n));
+		Nt_SectionHead(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), NT_SEC_H), sec, F->per[sec]);
 		PopAlpha(o);
+		step++;
 		y += NT_SEC_H;
 		for (i = 0; i < F->count; i++) {
-			if (Nt_Asks(&F->items[i]) != (sec == 0)) continue;
+			if (F->sec[i] != sec) continue;
 			if (y + F->h[i] > list.y && y < list.y + list.h) {
-				e = Stagger(t, min(slot, 10) + 2, 0.04f, 0.4f);
+				e = Stagger(t, min(step, 10) + 1, 0.04f, 0.4f);
 				o = PushAlpha(e);
-				Nt_Row(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), F->h[i] - WP(6)), &F->items[i], slot, e * fade);
+				Nt_Row(Rect(list.x + WP(12) + WP(24) * (1 - e), y, list.w - WP(24), F->h[i] - NT_GAP), &F->items[i], slot, e * fade, F->today);
 				PopAlpha(o);
 			}
 			slot++;
+			step++;
 			y += F->h[i];
 		}
 	}
@@ -523,7 +649,8 @@ static void Nt_Panel(const nt_feed_t *F, float dt)
 }
 
 // The toasts: at the top right under the bar, newest on top, each sliding
-// in from the edge and out again, a line along its foot running down its time.
+// in from the edge and out again: the panel's card, lit, edged in its tone,
+// a line along its foot running down its time.
 static void Nt_Toasts(float dt)
 {
 	float y = BAR_H + WP(16);
@@ -531,10 +658,10 @@ static void Nt_Toasts(float dt)
 	for (i = 0; i < NT_TOASTS; i++) {
 		const qwl_notif_t *n = &nt_toasts[i].n;
 		int id = HIT_NT_TOAST0 + i, xid = HIT_NT_TX0 + i;
-		qbool hot = UI_Hover() == id || UI_Hover() == xid;
-		const char *body;
-		qwl_rect_t r;
-		float k, e, life, left, o;
+		qbool hot = UI_Hover() == id || UI_Hover() == xid, button;
+		color_t tone;
+		qwl_rect_t r, cross;
+		float k, e, life, left, o, h, by;
 		if (!nt_toasts[i].live && nt_toasts[i].k < 0.01f) continue;
 		life = (float)Nt_ToastLife(n);
 		if (hot) nt_toasts[i].t0 += dt;   // the pointer on it stops its clock
@@ -542,28 +669,21 @@ static void Nt_Toasts(float dt)
 		if (left <= 0) nt_toasts[i].live = false;
 		nt_toasts[i].k = UI_Ease(nt_toasts[i].k, nt_toasts[i].live ? 1.0f : 0.0f, dt, 12.0f);
 		e = EaseOutQuint(nt_toasts[i].k);
-		body = Nt_Body(n);
-		r = Rect(CW - WP(20) - NT_TOAST_W + (NT_TOAST_W + WP(40)) * (1 - e), y, NT_TOAST_W, Nt_HasButton(n) ? WP(134) : WP(94));
+		button = Nt_HasButton(n);
+		tone = Nt_Tone(Nt_Face(n->kind), 255);
+		h = Nt_CardH(n, false);
+		r = Rect(CW - WP(20) - NT_TOAST_W + (NT_TOAST_W + WP(40)) * (1 - e), y, NT_TOAST_W, h);
+		cross = Rect(r.x + r.w - WP(38), r.y + WP(8), WP(26), WP(26));
 		k = UI_EaseK(id, hot);
 		o = PushAlpha(e);
 		UI_Drop(r, WP(24), 0.85f);
 		UI_Region(id, r);
-		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
-		UI_NineSlice(r, WP(12), "rr-surface-row-hot", 0.6f * k);
-		UI_NineSliceTint(r, WP(12), "rim-white", Nt_Tone(Nt_Face(n->kind), 255), 0.35f + 0.3f * k);
-		Nt_Tile(Rect(r.x + WP(16), r.y + WP(16), WP(42), WP(42)), n, e);
-		{
-			qwl_text_t tt = TS(F_DISPLAY, WP(15), 0.01f, COL_WHITE), kt = TLabel(WP(8), Nt_Tone(Nt_Face(n->kind), 255));
-			float tx = r.x + WP(72), tw = r.x + r.w - WP(40) - tx;
-			kt.track = 0.35f;
-			UI_TextAt(tx, r.y + WP(15), kt, Nt_Asks(n) ? "NEEDS YOU" : !strcmp(n->kind, "client_problem") ? "PROBLEM" : !strncmp(n->kind, "system_", 7) ? "FROM QWLEAGUE" : "NEW");
-			UI_TextFit(tx, r.y + WP(35), tt, tw, n->title);
-			if (body[0]) UI_TextFit(tx, r.y + WP(58), Nt_BodyText(), tw + WP(24), body);
-			if (Nt_HasButton(n)) Nt_Button(tx, r.y + WP(86), n, k, false);
-		}
-		// its time, running down along its foot
-		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 2, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));
-		Draw_Cross(Rect(r.x + r.w - WP(32), r.y + WP(10), WP(22), WP(22)), xid, (0.4f + 0.6f * k) * e);
+		Nt_Card(r, ColorMix(COL_ROW, COL_ROW_HOT, k), n, true, e);
+		UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", tone, 0.3f + 0.3f * k);
+		by = Nt_Words(r, n, Nt_Asks(n) ? "NEEDS YOU" : Nt_About(n), NULL, cross.x, false, true);
+		if (button) Nt_Button(r.x + NT_TEXT_X, by, n, k, false);
+		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 3, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));   // its time, running down
+		Draw_Cross(cross, xid, (0.4f + 0.6f * k) * e);
 		PopAlpha(o);
 		y += (r.h + WP(10)) * e;
 	}

@@ -165,7 +165,7 @@ static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
 	int mi = Match_ModeIndex(mode);
 	qbool play = UI_Hover() == id;
 	float t = Match_ModeArtTime(&hm_art_clock, id, play);
-	Match_DrawModeArt(mi >= 0 ? Match_BaseOf(mi) : 0, r, Rect(r.x + r.w * 0.42f, r.y, r.w * 0.58f, r.h), t, !play || t <= 0);
+	Draw_ModeArtRight(mi >= 0 ? Match_BaseOf(mi) : 0, r, r, t, !play || t <= 0);
 }
 
 // A tile (after Overwatch's): its art filling it (cropped, never
@@ -331,17 +331,11 @@ static void Home_Prefetch(void)
 
 static qbool Home_Click(int id)
 {
-	if (News_Click(id)) return true;
 	if (id == HIT_LIVE_ALL || (id >= HIT_LIVE0 && id <= HIT_LIVE_LAST)) Page_Go(TAB_ACTIVE);
-	else if (id == HIT_TOUR_ALL || (id >= HIT_TOUR0 && id <= HIT_TOUR_LAST)) { QWL_API_OpenSite("/tournaments"); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_TOUR_ALL || (id >= HIT_TOUR0 && id <= HIT_TOUR_LAST)) Page_Go(TAB_TOURN);
 	else if (id == HIT_UPC_ALL || (id >= HIT_UPC0 && id <= HIT_UPC_LAST)) Page_Go(TAB_SCHEDULE);   // the schedule, here
 	else return false;
 	return true;
-}
-
-static qbool Home_Key(int key, wchar unichar)
-{
-	return News_Key(key);
 }
 
 static void Home_Persist(qwl_persist_t *p)
@@ -350,5 +344,5 @@ static void Home_Persist(qwl_persist_t *p)
 	News_Persist(p);
 }
 
-const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .key = Home_Key, .prefetch = Home_Prefetch, .persist = Home_Persist,
-                               .scroll = &hm_scroll, .overlay = Draw_NewsReader, .command = News_Command, .leave = News_Leave };
+const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .prefetch = Home_Prefetch, .persist = Home_Persist,
+                               .scroll = &hm_scroll, .command = News_Command };   // (its notes: the screen's, over any page)

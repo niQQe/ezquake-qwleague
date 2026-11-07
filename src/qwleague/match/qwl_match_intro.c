@@ -77,7 +77,7 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 		float tx = slot.x + slot.w + rh * 0.22f;
 		UI_Box(r, QWL_RGB(QWL_HEX_BOX, 255));   // the UI's card, edged
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
-		MatchFx_KitFrame(slot, pic.w * QWL_AVATAR_SQ_R + slot.w * (MATCH_FACE_LINE + MATCH_FACE_GAP), &sd);   // its frame, a gap off it, the corners parallel
+		MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel
 		UI_TextBox(Rect(tx, r.y, r.w * 0.6f, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(ro->p[p].name)));
 		{   // at its end, their tier's badge, alive (Diamond and up: its aura, sheen and sparks)
 			float bs = rh * 0.7f, bx = r.x + r.w - bs - rh * 0.15f;

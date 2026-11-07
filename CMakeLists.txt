@@ -128,6 +128,7 @@ check_dependency(JPEG     "libjpeg"    "JPEG"               "JPEG::JPEG"        
 check_dependency(AVIF     "libavif"    "libavif"            "avif"                         OPTIONAL CONFIG)   # QWLeague: animated covers / frames (qwl_stream.c)
 check_dependency(Jansson  "jansson"    "jansson"            "jansson::jansson"             REQUIRED)
 check_dependency(MiniZip  "minizip"    "unofficial-minizip" "unofficial::minizip::minizip" REQUIRED)
+check_dependency(Opus     "opus"       "Opus"               "Opus::opus"                   REQUIRED CONFIG)   # QWLeague: voice chat (qwl_voice.c)
 check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-static"        REQUIRED)
 check_dependency(PNG      "libpng"     "PNG"                "PNG::PNG"                     REQUIRED)
 check_dependency(SDL2     "sdl2"       "SDL2"               "SDL2::SDL2-static"            REQUIRED)
@@ -674,6 +675,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_fx.c
         ${QWL_DIR}/match/qwl_match_ready.c
         ${QWL_DIR}/match/qwl_match_lobby.c
+        ${QWL_DIR}/match/qwl_match_room.c
         ${QWL_DIR}/match/qwl_match_reveal.c
         ${QWL_DIR}/match/qwl_match_join.c
         ${QWL_DIR}/match/qwl_match_intro.c
@@ -681,6 +683,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_scoreboard.c
         ${QWL_DIR}/match/qwl_match_series.c
         ${QWL_DIR}/match/qwl_match_victory.c
+        ${QWL_DIR}/match/qwl_match_voice.c
         ${QWL_DIR}/match/qwl_match_progress.c
         ${QWL_DIR}/screen/qwl_frames.c
         ${QWL_DIR}/ui/qwl_ui.c
@@ -715,6 +718,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
+        ${QWL_DIR}/pages/qwl_page_settings_voicelab.c
+        ${QWL_DIR}/screen/qwl_voice_hud.c
         ${QWL_DIR}/pages/qwl_page_setup.c
         ${QWL_DIR}/pages/qwl_page_setup_glyphs.c
         ${QWL_DIR}/pages/qwl_page_setup_controls.c
@@ -738,6 +743,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
+        ${QWL_DIR}/engine/api/qwl_api_voice.c
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c
@@ -746,7 +752,24 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_pool.c
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_text.c
+        ${QWL_DIR}/engine/qwl_voice.c
+        ${QWL_DIR}/engine/qwl_voice_jitter.c
+        ${QWL_DIR}/engine/qwl_voice_mic.c
+        ${QWL_DIR}/engine/qwl_voice_net.c
+        ${QWL_DIR}/engine/qwl_voice_worker.c
 )
+
+# RNNoise v0.1.1, vendored unchanged (src/rnnoise/README.qwleague): the voice
+# chat's noise suppression. Its own library so its warnings stay its own.
+add_library(qwl_rnnoise STATIC
+        ${SOURCE_DIR}/rnnoise/celt_lpc.c
+        ${SOURCE_DIR}/rnnoise/denoise.c
+        ${SOURCE_DIR}/rnnoise/kiss_fft.c
+        ${SOURCE_DIR}/rnnoise/pitch.c
+        ${SOURCE_DIR}/rnnoise/rnn.c
+        ${SOURCE_DIR}/rnnoise/rnn_data.c
+)
+target_compile_options(qwl_rnnoise PRIVATE $<$<C_COMPILER_ID:GNU,Clang>:-w>)
 set(QWL_INCLUDE_DIRS ${SOURCE_DIR} ${QWL_DIR}/screen ${QWL_DIR}/match ${QWL_DIR}/ui ${QWL_DIR}/engine ${QWL_DIR}/engine/api ${QWL_DIR}/generated)
 
 set(client
@@ -1009,6 +1032,10 @@ target_link_libraries(ezquake PRIVATE
         Dep::SDL2
         Dep::Jansson
         Dep::SndFile
+        Dep::Opus
+        qwl_rnnoise
+        $<$<PLATFORM_ID:Windows>:ws2_32>
+        $<$<PLATFORM_ID:Windows>:bcrypt>
         Dep::PNG
         Dep::MiniZip
 

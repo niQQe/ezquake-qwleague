@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <SDL.h>
 #include "quakedef.h"
 #include "qsound.h"
+#include "qwl_voice.h"
 #include "utils.h"
 #include "rulesets.h"
 #include "fmod.h"
@@ -119,10 +120,12 @@ static void S_ListAudioDevicesInternal(qbool capture)
 {
 	int i = 0, numdevices;
 
+	QWL_Voice_AudioLock();   // QWLeague: the names last only till voice lists them again, on its thread
 	numdevices = SDL_GetNumAudioDevices(capture); /* arg is iscapture */
 	for (; i < numdevices; i++) {
 		Com_Printf(" %2d  %s\n", i+1, SDL_GetAudioDeviceName(i, 0));
 	}
+	QWL_Voice_AudioUnlock();
 }
 
 static void S_ListAudioDevices(void)
@@ -183,11 +186,31 @@ static void S_SDL_callback(void *userdata, Uint8 *stream, int len)
 	}
 }
 
+// QWLeague: opening and closing a device go one at a time with the voice
+// chat's, which opens its own (and lists them) on another thread
+// (QWL_Voice_AudioLock). The name is looked up under the lock too: SDL's lasts
+// only till the next listing. index -1: the system's.
+static SDL_AudioDeviceID S_SDL_OpenDevice(int index, SDL_AudioSpec *desired, SDL_AudioSpec *obtained)
+{
+	SDL_AudioDeviceID id;
+	QWL_Voice_AudioLock();
+	id = SDL_OpenAudioDevice(index >= 0 ? SDL_GetAudioDeviceName(index, 0) : NULL, 0, desired, obtained, 0);
+	QWL_Voice_AudioUnlock();
+	return id;
+}
+
+static void S_SDL_CloseDevice(SDL_AudioDeviceID id)
+{
+	QWL_Voice_AudioLock();
+	SDL_CloseAudioDevice(id);
+	QWL_Voice_AudioUnlock();
+}
+
 static void S_SDL_Shutdown(void)
 {
 	Con_Printf("Shutting down SDL audio.\n");
 
-	SDL_CloseAudioDevice(audiodevid);
+	S_SDL_CloseDevice(audiodevid);
 	audiodevid = 0;
 
 	if (SDL_WasInit(SDL_INIT_AUDIO) != 0)
@@ -209,7 +232,7 @@ static qbool S_SDL_Init(void)
 	SDL_AudioSpec desired, obtained;
 	soundhw_t *shw_tmp = NULL;
 	int ret = 0;
-	const char *requested_device = NULL;
+	int requested_device = -1;   /* the system's */
 
 	if (SDL_WasInit(SDL_INIT_AUDIO) == 0)
 		ret = SDL_InitSubSystem(SDL_INIT_AUDIO);
@@ -258,14 +281,14 @@ static qbool S_SDL_Init(void)
 
 	/* Make audiodevice list start from index 1 so that 0 can be system default */
 	if (s_audiodevice.integer > 0) {
-		requested_device = SDL_GetAudioDeviceName(s_audiodevice.integer - 1, 0);
+		requested_device = s_audiodevice.integer - 1;
 	}
 
-	if ((audiodevid = SDL_OpenAudioDevice(requested_device, 0, &desired, &obtained, 0)) <= 0) {
+	if ((audiodevid = S_SDL_OpenDevice(requested_device, &desired, &obtained)) <= 0) {
 		Com_Printf("sound: couldn't open SDL audio: %s\n", SDL_GetError());
-		if (requested_device != NULL) {
+		if (requested_device >= 0) {
 			Com_Printf("sound: retrying with default audio device\n");
-			if ((audiodevid = SDL_OpenAudioDevice(NULL, 0, &desired, &obtained, 0)) <= 0) {
+			if ((audiodevid = S_SDL_OpenDevice(-1, &desired, &obtained)) <= 0) {
 				Com_Printf("sound: failure again, aborting...\n");
 				return false;
 			}

@@ -2,8 +2,8 @@
 QWLeague screen — LADDER, after Overwatch's leaderboard: a place of its own,
 the top bar holding BACK and the modes (ladder_topnav). The title on the left
 (the season and region over it, how many are ranked under it), the season's
-clock on the right; a row of filters (the search, the season, the region,
-the statistics); then the list from #1 down in its own window, a row a player:
+clock on the right; a row of filters (the search, the season, the
+region); then the list from #1 down in its own window, a row a player:
 the place on a light plate, the tier and the points, the portrait, the name
 and the tier's name, and along the rest how many games, W-L, the win rate
 and the last five. Under it the ways through it
@@ -12,26 +12,29 @@ staggered: the title, the filters, the rows top down.
 */
 
 #include "qwl_menu.h"
+#include "qwl_match.h"
 
 #define LADDER_ROWS       24    // rows drawn in the list's window at most
 #define LF_H              40    // the filters' row: its height...
 #define LF_GAP            12    // ...between them
-#define LF_SEARCH_W       340   // ...the search's width, the season's, the region's, the statistics'
+#define LF_SEARCH_W       340   // ...the search's width, the season's, the region's
 #define LF_SEASON_W       180
 #define LF_REGION_W       220
-#define LF_STATS_W        150
 #define LADDER_PAGER_BAND 76    // under the list: the band the pager sits in...
 #define LADDER_PAGER_H    40    // ...its buttons' height (centred in it)
 #define LR_PIP            20    // a last-five chip...
 #define LR_PIP_GAP        4     // ...apart
+#define LE_H              300   // no one on the ladder: its panel this tall at most...
+#define LE_ART_A          0.32f // ...the mode's art (PLAY's tile's, grey and still) this faint on its right
 
 enum {
 	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + LADDER_ROWS - 1,   // rows on screen
-	HIT_LSTATS, HIT_LSEARCH,
+	HIT_LSEARCH,
 	HIT_LREGION, HIT_LREGION_OPT0, HIT_LREGION_OPT3 = HIT_LREGION_OPT0 + 3, HIT_LREGION_OUT,   // the region dropdown, its options, outside it
 	// ...the season's: its options, then outside it (UI_DropdownLook's id + 1 + n, n options: anywhere in here past them)
 	HIT_LSEASON, HIT_LSEASON_OPT0, HIT_LSEASON_LAST = HIT_LSEASON_OPT0 + SEASON_OPTS,
-	HIT_LGOME, HIT_LFIRST, HIT_LPREV, HIT_LNEXT, HIT_LLAST          // under the list
+	HIT_LGOME, HIT_LFIRST, HIT_LPREV, HIT_LNEXT, HIT_LLAST,         // under the list
+	HIT_LPLAY                                                       // no one on it yet: PLAY the mode
 };
 
 static int    ladder_mode = 0;          // index into qwl_modes
@@ -265,7 +268,7 @@ static void Draw_LadderSkeleton(qwl_rect_t row, int i)
 	if (ph < 1.0f) UI_Pic(Rect(row.x - 200 + (row.w + 400) * ph, row.y, 200, row.h), "glow-line", 0.12f);
 }
 
-// A word across the list's window (loading failed, nobody on it, nobody found).
+// A word across the list's window (nobody found).
 static void Draw_LadderNote(qwl_rect_t r, const char *head, const char *line)
 {
 	float e = LadderIn(0, 0, 0.6f), old = PushAlpha(e);
@@ -274,6 +277,37 @@ static void Draw_LadderNote(qwl_rect_t r, const char *head, const char *line)
 	UI_TextBox(Rect(box.x, box.y + 36, box.w, 0), THead(16, COL_FG), HA_CENTER, VA_TOP, head);
 	UI_TextBox(Rect(box.x, box.y + 64, box.w, 0), TBody(11, COL_FG_DIM), HA_CENTER, VA_TOP, line);
 	PopAlpha(old);
+}
+
+// No one on the ladder (this season's, or none finished the one looked at):
+// a panel across the window's top - on its right the mode's art from PLAY's
+// tile, grey, still and faint, cut only by the panel; on its left the mode
+// in its colour, the headline, a line, and (the season on now) PLAY it.
+// Returns its height.
+static float Draw_LadderEmpty(qwl_rect_t win)
+{
+	int base = Match_BaseOf(ladder_mode);
+	float e = LadderIn(0, 0, 0.6f), old = PushAlpha(e), x, y, a;
+	qwl_rect_t r = Rect(win.x, win.y + 20 * (1 - e), win.w, min(win.h, LE_H));
+	qwl_text_t k = TLabel(11, Match_ModeColor(base, 255)), hd = THead(34, COL_WHITE), b = TBody(13, COL_FG_2);
+	const char *mode = UI_Upper(qwl_modes[ladder_mode].label);
+	k.track = 0.35f; hd.track = 0.02f;
+	UI_Box(r, COL_ROW);
+	a = PushAlpha(LE_ART_A);
+	Draw_ModeArtRight(base, r, RInset(r, 1), 99, true);
+	PopAlpha(a);
+	x = r.x + 56;
+	y = r.y + (r.h - (UI_CapHeight(k) + 18 + UI_CapHeight(hd) + 18 + UI_CapHeight(b) + (ladder_season ? 0 : 34 + 46))) / 2;
+	UI_TextAt(x, y, k, va("%s  LADDER", mode));
+	y += UI_CapHeight(k) + 18;
+	UI_TextAt(x, y, hd, ladder_season ? "NO ONE FINISHED THIS SEASON HERE" : "NO ONE ON THIS LADDER YET");
+	y += UI_CapHeight(hd) + 18;
+	UI_TextAt(x, y, b, ladder_season ? "No one was ranked on this ladder when the season ended."
+	                                 : va("Win your first ranked %s match to take the top spot.", qwl_modes[ladder_mode].label));
+	if (!ladder_season)
+		UI_Button(HIT_LPLAY, Rect(x, y + UI_CapHeight(b) + 34, 240, 46), BTN_PRIMARY, va("PLAY %s", mode), 0.2f);
+	PopAlpha(old);
+	return r.h;
 }
 
 // The list from #1 down in its window `win` (clipped to it, scrolled in it);
@@ -297,11 +331,7 @@ static float Draw_LadderList(qwl_rect_t win, const qwl_ladder_t *L, const char *
 		Draw_Fetch(Rect(win.x, win.y, win.w, h), L->state, "THE LADDER", L->error);
 		return h;
 	}
-	if (!L->count) {
-		if (ladder_season) Draw_LadderNote(win, "NO ONE FINISHED THIS SEASON HERE", "No one was ranked on this ladder when the season ended.");
-		else Draw_LadderNote(win, "NO ONE ON THIS LADDER YET", va("Play %s to claim a spot.", qwl_modes[ladder_mode].label));
-		return 120;
-	}
+	if (!L->count) return Draw_LadderEmpty(win);
 	UI_ClipBegin(Rect(win.x - WP_GROW, win.y, win.w + 2 * WP_GROW, win.h));   // room across for a row growing under the pointer
 	for (i = 0; i < L->count; i++) {
 		qbool me = !strcasecmp(L->rows[i].name, me_name);
@@ -386,11 +416,10 @@ static void Draw_Ladder(float dt)
 	}
 	PopAlpha(old);
 
-	// the filters: the search on the left; the season, the region and the statistics on the right
+	// the filters: the search on the left; the season and the region on the right
 	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
 	UI_TextField(HIT_LSEARCH, Rect(m, y, LF_SEARCH_W, LF_H), Search(), "SEARCH A PLAYER", search_on, false);
-	UI_Button(HIT_LSTATS, Rect(m + w - LF_STATS_W, y, LF_STATS_W, LF_H), BTN_MUTED, "STATISTICS", 0);
-	region_box = Rect(m + w - LF_STATS_W - LF_GAP - LF_REGION_W, y, LF_REGION_W, LF_H);
+	region_box = Rect(m + w - LF_REGION_W, y, LF_REGION_W, LF_H);
 	season_box = Rect(region_box.x - LF_GAP - LF_SEASON_W, y, LF_SEASON_W, LF_H);
 	PopAlpha(old);
 	y += LF_H + 18;
@@ -445,11 +474,14 @@ static qbool Ladder_Click(int id)
 	}
 	else if (id == HIT_LREGION_OUT || id == HIT_LSEARCH) { /* closed above; the search took the keys */ }
 	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
-	else if (id == HIT_LSTATS) { QWL_API_OpenSite(va("/ladder/statistics?mode=%s", qwl_modes[ladder_mode].id)); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_LGOME) {   // you, in the middle of the window (not on it: nothing to go to)
 		if (me_at < 0) return true;
 		ladder_scroll.to = bound(0, me_at - list_h / 2 + LR_H / 2, ladder_scroll.max);
 		UI_Sound(QWL_SND_TICK);
+	}
+	else if (id == HIT_LPLAY) {   // PLAY, this mode picked (searching: the mode looked at, the search left as it is)
+		Match_Pick(Match_QueueState() == Q_IDLE ? ladder_mode : Match_BaseOf(ladder_mode));
+		Page_Go(TAB_PLAY);
 	}
 	else if (id == HIT_LFIRST) ladder_scroll.to = 0;
 	else if (id == HIT_LPREV) UI_ScrollBy(&ladder_scroll, -list_h);

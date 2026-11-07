@@ -1,7 +1,8 @@
 /*
 QWLeague screen — HOME's news: the changelog. Under the season's copy, a
 card with the newest update (NEW on it while this player hasn't read it);
-pressed, the patch notes open over the page: every update, newest first,
+pressed (or the top bar's PATCH NOTES, on any page), the patch notes open
+over the page, centred on the screen: every update, newest first,
 each laid out as the web writes it ("## " headings, "- " bullets, blank-line
 paragraphs; a paragraph that is a short line alone, or all bold, reads as a
 heading). Opening them marks them read (POST /api/changelog/seen).
@@ -12,7 +13,7 @@ heading). Opening them marks them read (POST /api/changelog/seen).
 enum {
 	HIT_NEWS_CARD = QWL_HITS_HOME + 500,   // the card: the notes open
 	HIT_NEWS_SHADE,                        // the shade around them: closed
-	HIT_NEWS_X, HIT_NEWS_WEB
+	HIT_NEWS_X
 };
 
 #define NW_BLOCKS     384      // the notes' blocks, all the entries' together
@@ -24,7 +25,8 @@ enum {
 #define NW_PAD        WP(40)   // ...their text this far in
 #define NW_HEAD_H     WP(104)  // ...their head this tall
 #define NW_TEXT_W     WP(680)  // ...a line this long at most (reading measure)
-#define NW_RADIUS     WP(24)   // ...their corners this round (the text stops short of the bottom ones)
+#define NW_RADIUS     WP(24)   // ...their corners this round (the text stops short of the bottom ones)...
+#define NW_MARGIN     WP(24)   // ...this far off the top bar, and as far off the screen's foot
 
 typedef enum { NB_HEAD, NB_PARA, NB_BULLET } nw_kind_t;
 typedef struct { nw_kind_t kind; int entry; const char *text; } nw_block_t;
@@ -251,7 +253,7 @@ static float Nw_Entry(int e, float x, float y, float w, qbool draw)
 	return y - y0;
 }
 
-// The notes over the page (HOME's overlay): every update, newest first.
+// The notes over the page (the screen's overlay, over any page): every update, newest first.
 void Draw_NewsReader(float dt)
 {
 	qwl_rect_t card, view;
@@ -264,19 +266,18 @@ void Draw_NewsReader(float dt)
 	a = PushAlpha(nw_k);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 210));
 	UI_Backdrop(HIT_NEWS_SHADE, Rect(0, 0, CW, CH));
-	card = RCentered(Rect(0, BAR_H, CW, CH - BAR_H), min(NW_W, CW - WP(64)), CH - BAR_H - WP(80));
+	card = RCentered(Rect(0, 0, CW, CH), min(NW_W, CW - WP(64)), CH - 2 * (BAR_H + NW_MARGIN));   // the screen's middle, clear of the bar
 	card = ROffset(card, 0, WP(16) * (1 - nw_k));
 	UI_Pic(Rect(card.x - card.w * 0.2f, card.y - WP(120), card.w * 1.4f, WP(420)), "glow-accent", 0.18f);
 	UI_NineSliceTint(card, NW_RADIUS, "rr-white", COL_SURFACE, 1.0f);
 	UI_Backdrop(HIT_MODAL, card);   // the card itself: no click through to the shade
 
-	// head: what it is, the web's full history, the way out
+	// head: what it is, the way out
 	{
 		qwl_text_t k = TLabel(WP(10), COL_ACCENT), t = THead(WP(34), COL_WHITE);
 		k.track = 0.4f;
 		UI_TextAt(card.x + NW_PAD, card.y + WP(30), k, "PATCH NOTES");
 		UI_TextAt(card.x + NW_PAD, card.y + WP(52), t, "WHAT'S NEW");
-		UI_Button(HIT_NEWS_WEB, Rect(card.x + card.w - NW_PAD - WP(44) - WP(200), card.y + WP(36), WP(200), WP(40)), BTN_MUTED, "ALL UPDATES ON THE WEB", 0);
 		Draw_Cross(Rect(card.x + card.w - NW_PAD - WP(32), card.y + WP(40), WP(32), WP(32)), HIT_NEWS_X, 1);
 		UI_Fill(Rect(card.x + NW_PAD, card.y + NW_HEAD_H, card.w - 2 * NW_PAD, 1), COL_RULE);
 	}
@@ -303,10 +304,6 @@ void Draw_NewsReader(float dt)
 		if (e < nw.count - 1) UI_Fill(Rect(x, y - WP(4), view.w - 2 * NW_PAD, 1), COL_RULE);
 		y += WP(30);
 	}
-	if (nw.count == QWL_CHANGES_MAX) {   // older ones: on the website
-		UI_TextAt(x, y, TBody(WP(13), COL_FG_DIM), "Older updates are on the website: ALL UPDATES ON THE WEB, above.");
-		y += WP(40);
-	}
 	UI_ClipEnd();
 	nw_scroll.max = max(0.0f, y + nw_scroll.pos - top - view.h + WP(34) + WP(20));
 	if (nw_scroll.max - nw_scroll.pos > 1)   // more under it: its foot fading into the card
@@ -318,7 +315,6 @@ qbool News_Click(int id)
 {
 	if (id == HIT_NEWS_CARD) Nw_Open(true);
 	else if (id == HIT_NEWS_SHADE || id == HIT_NEWS_X) Nw_Open(false);
-	else if (id == HIT_NEWS_WEB) { QWL_API_OpenSite("/changelog"); UI_Sound(QWL_SND_TICK); }
 	else return false;
 	return true;
 }
@@ -350,10 +346,25 @@ qbool News_Command(const char *name)
 	return true;
 }
 
-void News_Leave(void)
+void News_Toggle(void)
 {
-	nw_open = false;
-	nw_k = 0;
+	Nw_Open(!nw_open);
+}
+
+qbool News_IsOpen(void)
+{
+	return nw_open;
+}
+
+// What's read is fetched fresh (small); the entries counted are as HOME last
+// fetched them (not copied a frame for this): none in yet, one.
+int News_Unread(void)
+{
+	int e, n = 0;
+	QWL_API_ChangesSeen(&nw_seen);
+	if (nw_seen.state != QWL_LADDER_READY || nw_seen.seen >= nw_seen.version) return 0;
+	for (e = 0; e < nw.count; e++) n += nw.items[e].version > nw_seen.seen;
+	return max(n, 1);
 }
 
 void News_Persist(qwl_persist_t *p)

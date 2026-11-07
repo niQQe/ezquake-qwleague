@@ -1,7 +1,7 @@
 /*
 QWLeague UI widgets: the interactive pieces several pages share — tab bars and
-chip rows with a gliding selection, progress and live status, scroll state — so
-each looks and moves the same everywhere. Built on the qwl_ui primitives; a
+chip rows with a gliding selection, progress and live status, scroll state, a
+turntable's drag — so each looks and moves the same everywhere. Built on the qwl_ui primitives; a
 widget draws, registers its hit regions (first id + index) and leaves the
 click to the page.
 */
@@ -9,6 +9,7 @@ click to the page.
 #include "quakedef.h"
 #include "qwl_ui.h"
 #include "Ctrl_EditBox.h"
+#include "keys.h"
 #include "qwl_host.h"
 
 // ---------------------------------------------------------------------------
@@ -76,6 +77,18 @@ static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
 	Fill_EndsPart(r, rl, rr, c, a, r.y, r.h, r.x, r.x + r.w);
 }
 
+// Seconds since `id` was last pressed (long ago: 10)...
+float UI_FlashSince(int id)
+{
+	return id == flash_id ? (float)(curtime - flash_t) : 10;
+}
+
+// ...and its flash's colour `e` (0..1, eased) into it: white, cooling to the hot accent.
+color_t UI_FlashColor(float e)
+{
+	return QWL_RGB(MixHex(0xffffff, QWL_HEX_ACCENT_HOT, min(1.0f, e * 1.6f)), 255);
+}
+
 // A nav item's cell (region `id`), `k` its hover weight, its ends rounded by
 // rl / rr: a soft wash of the accent under the pointer; the open one filled
 // stronger, an accent border along its foot. Just pressed, it turns: solid
@@ -86,8 +99,8 @@ static void Fill_Ends(qwl_rect_t r, float rl, float rr, color_t c, float a)
 // in then too, as after a press).
 static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float rr, float arrived)
 {
-	float since = id == flash_id ? (float)(curtime - flash_t) : 10;
-	float u = bound(0.0f, since / 0.45f, 1.0f);
+	float since = UI_FlashSince(id);
+	float u = bound(0.0f, since / UI_FLASH_S, 1.0f);
 	if (on) {
 		float g = bound(0.0f, min(since, arrived) / 0.24f, 1.0f), mid = cell.x + cell.w / 2, bw;
 		g = 1 - (1 - g) * (1 - g) * (1 - g);
@@ -99,7 +112,7 @@ static void NavCell(qwl_rect_t cell, int id, qbool on, float k, float rl, float 
 	else if (k > 0.01f) Fill_Ends(cell, rl, rr, COL_ACCENT, 0.16f * k);
 	if (u < 1) {
 		float e = 1 - (1 - u) * (1 - u);   // eased out, gently
-		Fill_Ends(cell, rl, rr, QWL_RGB(MixHex(0xffffff, QWL_HEX_ACCENT_HOT, min(1.0f, e * 1.6f)), 255), 1 - e);
+		Fill_Ends(cell, rl, rr, UI_FlashColor(e), 1 - e);
 	}
 }
 
@@ -205,6 +218,38 @@ static qwl_text_t ChipText(float px)
 	qwl_text_t t = TLabel(px, COL_FG_2);
 	t.track = 0.2f;
 	return t;
+}
+
+void UI_OnOff(qwl_rect_t sw, qbool on)
+{
+	qwl_text_t t = TLabel(9, COL_FG_DIM);
+	t.track = 0.25f;
+	UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
+	UI_NineSlice(Rect(on ? sw.x + sw.w / 2 + 2 : sw.x + 3, sw.y + 3, sw.w / 2 - 5, sw.h - 6), 6, on ? "rr-accent" : "rr-button-dark-hot", 1.0f);
+	t.color = on ? COL_FG_DIM : COL_WHITE;
+	UI_TextBox(Rect(sw.x, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "OFF");
+	t.color = on ? COL_WHITE : COL_FG_DIM;
+	UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
+}
+
+void UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink)
+{
+	qbool hot = UI_Hover() == id;
+	float s = min(r.w, r.h) * 0.5f;
+	UI_GrowBegin(id, r);   // under the pointer it grows a little
+	UI_Card(r, fill);
+	if (hot) UI_Card(r, QWL_RGB(HEX_WHITE, 30));   // lighter under the pointer
+	UI_PicTint(RCentered(r, s, s), icon, ink, 1.0f);
+	UI_Region(id, r);
+	UI_GrowEnd();
+}
+
+void UI_SliderTrack(qwl_rect_t track, float u, qbool hot, qbool dim)
+{
+	u = bound(0, u, 1);
+	UI_NineSlice(track, 3, "rr-surface-3", 1.0f);
+	UI_NineSlice(Rect(track.x, track.y, max(6.0f, track.w * u), track.h), 3, dim ? "rr-surface-row-hot" : "rr-accent", 1.0f);
+	UI_Circle(track.x + track.w * u, track.y + track.h / 2, hot ? 8 : 7, COL_WHITE);
 }
 
 float UI_Chips(float x0, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
@@ -468,6 +513,39 @@ void UI_ScrollBy(qwl_scroll_t *s, float units)
 void UI_ScrollReset(qwl_scroll_t *s)
 {
 	s->pos = s->to = 0;
+}
+
+// ---------------------------------------------------------------------------
+// turntable: a thing on show (a relic, the warrior) turned by dragging it
+
+#define TURN_DOUBLE 0.35    // two presses on it this close: a double-click
+#define TURN_RATE   0.45f   // degrees it turns a unit the pointer's dragged
+
+void UI_TurnReset(qwl_turn_t *t)
+{
+	t->yaw = 0;
+	t->touched = -100;
+	t->drag = false;
+}
+
+void UI_TurnMouse(qwl_turn_t *t, const mouse_state_t *ms)
+{
+	qbool over = qwl_ui.mx >= t->over.x && qwl_ui.mx <= t->over.x + t->over.w && qwl_ui.my >= t->over.y && qwl_ui.my <= t->over.y + t->over.h;
+	if (ms->button_down == 1 && over) {
+		if (curtime - t->click_t < TURN_DOUBLE) UI_TurnReset(t);
+		else t->drag = true;
+		t->click_t = curtime;
+	}
+	if (ms->button_up == 1 || !ms->buttons[1]) t->drag = false;
+	if (t->drag) {
+		t->yaw += (float)(ms->x - ms->x_old) * TURN_RATE;
+		t->touched = curtime;
+	}
+}
+
+qbool UI_TurnIdle(const qwl_turn_t *t)
+{
+	return !t->drag && curtime - t->touched > UI_TURN_IDLE;
 }
 
 // ---------------------------------------------------------------------------

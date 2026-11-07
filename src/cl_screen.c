@@ -835,8 +835,8 @@ static void SCR_DrawElements(void)
 		}
 
 		if (!SCR_TakingAutoScreenshot()) {
-			if (QWL_Clip_Active() && key_dest != key_menu) {
-				Menu_QWLeague_DrawOverlay();   // the replay bar over a clip
+			if (key_dest != key_menu) {
+				Menu_QWLeague_DrawOverlay();   // QWLeague: over the game (qwl_voice_hud.c: who's talking in voice)
 			}
 			SCR_DrawConsole();
 

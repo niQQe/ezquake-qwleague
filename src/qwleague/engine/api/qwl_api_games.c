@@ -527,7 +527,6 @@ static void Parse_MatchRep(json_t *r, void *out)
 			if (m->map_count >= QWL_MR_MAPS) break;
 			o = &m->maps[m->map_count++];
 			QWLA_CopyStr(mp, "map", o->map, sizeof(o->map));
-			QWLA_CopyStr(mp, "hub_demo_url", o->hub_url, sizeof(o->hub_url));
 			o->has_demo = json_is_string(json_object_get(mp, "hub_demo_download_url"));
 			o->match_id = QWLA_JInt(mp, "match_id");
 			o->winner_team = QWLA_JSide(mp, "winner_team");
@@ -585,7 +584,6 @@ static void Parse_MatchRep(json_t *r, void *out)
 		m->map_count = 1;
 		m->bestof = 1;
 		QWLA_CopyStr(r, "map", o->map, sizeof(o->map));
-		QWLA_CopyStr(r, "hub_demo_url", o->hub_url, sizeof(o->hub_url));
 		o->has_demo = json_is_string(json_object_get(r, "hub_demo_download_url"));
 		o->match_id = m->id;
 		o->duration = QWLA_JInt(r, "duration");

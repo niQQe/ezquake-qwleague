@@ -562,9 +562,9 @@ def profile_cover(src, w=600):
     return im
 
 def avatar_ring(color, stroke=0.045):
-    """A round outline drawn in the same box as a portrait (UI_Portrait):
-    a pic, not UI_Circle, so it can't drift off the avatar sprite. stroke is
-    a fraction of the box."""
+    """A round outline drawn in the same box as a portrait (the ready modal's
+    avatar-ring-thick, tinted: qwl_match_ready.c): a pic, not UI_Circle, so it
+    can't drift off the avatar sprite. stroke is a fraction of the box."""
     n = 512 * SS // 4 if SS > 1 else 512
     k = 4; big = Image.new('L', (n * k, n * k)); d = ImageDraw.Draw(big)
     w = int(n * k * stroke)
@@ -1069,32 +1069,6 @@ def color_stage(src, size, dim=0.42, center_dim=0.55, fade_top=0.16, fade_bottom
     if r: a = ImageChops.multiply(a, rounded_mask(size, r))
     im.putalpha(a)
     return im
-
-
-# A team's flank on the match report's head: its colour, strongest at the
-# outer edge and fading out toward the middle. No edge: it dies away. White,
-# for tinting; drawn for the left side (the right is the mirror).
-FLANK_SIZE = (1024, 1024)
-
-
-def flank_edge(y, w, h):
-    """x where the flank has faded to nothing (the same on every row)."""
-    return w * 0.96
-
-
-def flank_plate(size=FLANK_SIZE):
-    """The plate: strongest at the outer edge, easing out to nothing toward
-    the middle; soft at the top and bottom so the band crops it cleanly."""
-    w, h = size
-    a = Image.new('L', size)
-    px = a.load()
-    for y in range(h):
-        e = flank_edge(y, w, h)
-        v = min(1.0, y / (h * 0.10), (h - 1 - y) / (h * 0.18))
-        for x in range(int(e)):
-            u = x / e
-            px[x, y] = int(255 * v * 0.8 * (1 - u) ** 1.8)
-    return Image.merge('RGBA', (*[Image.new('L', size, 255)] * 3, a))
 
 
 def honeycomb(size, r, seed, field, line=1.6):
@@ -2363,8 +2337,7 @@ def manifest(st):
     m['icon-chevron-down'] = chevron_down
     m['icon-caret-down'] = caret_down
     m['icon-caret-up'] = lambda: caret_down().transpose(Image.FLIP_TOP_BOTTOM)
-    m['avatar-ring-white'] = lambda: avatar_ring((255, 255, 255))   # for UI_Portrait to tint any colour
-    m['avatar-ring-thick'] = lambda: avatar_ring((255, 255, 255), 0.06)   # ...thicker: the ready modal's players, tinted
+    m['avatar-ring-thick'] = lambda: avatar_ring((255, 255, 255), 0.06)   # the ready modal's players: ready or not, tinted
     m['avatar-anon'] = avatar_anon
     m['lb-frame-band'] = lambda: lobby_frame('band')   # the lobby's map card frame
     m['lb-frame-dark'] = lambda: lobby_frame('dark')
@@ -2416,11 +2389,8 @@ def manifest(st):
     m['mapcard/_none'] = lambda: map_card(None)
     m['ring-arc'] = ring_arc
     m['ring-arc-mono'] = lambda: greyscale(ring_arc())   # ...in grey (unranked)
-    m['flank-plate'] = flank_plate
-    m['flank-plate-r'] = lambda: flank_plate().transpose(Image.FLIP_LEFT_RIGHT)
     m['stage-poly'] = stage_poly
     m['stage-poly-facets'] = stage_poly_facets   # the ranking tile's: its facets one by one (and generated/qwl_facets.h)
-    m['slant-cap'] = slant_cap                                                # (the top-left triangle; a point's lower half)
     m['slant-cap-r'] = lambda: slant_cap().transpose(Image.ROTATE_180)        # a tab's left end
     m['slant-cap-v'] = lambda: slant_cap().transpose(Image.FLIP_TOP_BOTTOM)   # ...and its right
     m['solid-white'] = lambda: Image.new('RGBA', (8, 8), (255, 255, 255, 255))

@@ -1,7 +1,7 @@
 /*
-QWLeague UI framework: components every page draws the same way — panels,
-buttons, pills, stats, the profile card, rounded and slanted pictures,
-chevrons, badges, portraits, the play disc, the QWLR chip. See qwl_ui.c.
+QWLeague UI framework: components every page draws the same way — buttons,
+the profile card, rounded and slanted pictures, chevrons, badges, portraits,
+the play disc, the QWLR chip. See qwl_ui.c.
 */
 
 #include "quakedef.h"
@@ -12,39 +12,19 @@ chevrons, badges, portraits, the play disc, the QWLR chip. See qwl_ui.c.
 #include "qwl_host.h"
 #include "qwl_stream.h"
 
-// Panels are borderless: surfaces are separated by tone, not outlines (the
-// modern launcher look). Raised = a slightly lighter, slightly translucent
-// surface; sunken = a darker well inside one; ghost = a faint placeholder.
-void UI_Panel(qwl_rect_t r, qwl_panel_t kind)
-{
-	switch (kind) {
-		case PANEL_RAISED:
-			UI_NineSlice(r, 14, "rr-surface-grad", 0.96f);
-			break;
-		case PANEL_SUNKEN:
-			UI_NineSlice(r, 8, "rr-ink", 0.55f);
-			break;
-		case PANEL_GHOST:
-			UI_NineSlice(r, 12, "rr-surface", 0.45f);
-			break;
-		case PANEL_INK:
-			UI_NineSlice(r, min(r.h / 2, 6), "rr-ink", 0.75f);
-			break;
-	}
-}
-
 /*
 Buttons are flat and borderless: a solid fill, drawn as a nine-slice so it
 stays sharp at any size. No gradients, no gloss, no outline. Primary: accent
 fill; hover brightens it and adds a soft halo. Muted: a dark fill that lifts
-a tone on hover, label turning white.
+a tone on hover, label turning white. Danger: a deep red fill, white label,
+lighter on hover (it reads on a lit box, where muted's dark fill doesn't).
 `glow` > 0 adds a halo regardless of hover (searching / ready pulses).
 */
 qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow)
 {
 	qbool hot = (qwl_ui.hover == id);
 	float rad = min(10.0f, r.h * 0.22f);
-	qwl_text_t t = TLabel(r.h * 0.32f, kind == BTN_PRIMARY ? COL_WHITE : COL_FG);
+	qwl_text_t t = TLabel(r.h * 0.32f, kind == BTN_MUTED ? COL_FG : COL_WHITE);
 	t.track = 0.2f;
 	UI_GrowBegin(id, r);   // under the pointer all of it grows a little
 	if (kind == BTN_PRIMARY) {
@@ -54,6 +34,7 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 		}
 		UI_NineSlice(r, rad, hot ? "rr-accent-hot" : "rr-accent", 1.0f);
 	}
+	else if (kind == BTN_DANGER) UI_NineSliceTint(r, rad, "rr-white", QWL_RGB(hot ? QWL_HEX_DANGER_HOT : QWL_HEX_DANGER, 255), 1.0f);
 	else {
 		UI_NineSlice(r, rad, hot ? "rr-button-dark-hot" : "rr-button-dark", 1.0f);
 		if (hot) t.color = COL_WHITE;
@@ -243,19 +224,15 @@ float UI_Badge(float x, float y, float h, const char *str, color_t fg, const cha
 	return w;
 }
 
-// A portrait: the avatar, its frame (streamed, else its still) or a ring in
-// `ring`, a glow of that colour behind.
-void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ring, float glow)
+// A portrait: the avatar in its frame (streamed, else its still); no frame,
+// the avatar alone (no ring round it).
+void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame)
 {
-	qbool framed = false;
-	if (glow > 0) UI_PicTint(RInset(r, -r.w * 0.6f), "glow-white", ring, glow);
 	UI_Avatar(r, avatar, 1.0f);
 	if (frame && !strncmp(frame, "frame-", 6)) {
 		qwl_rect_t fr = RCentered(r, r.w / 0.6f, r.h / 0.6f);
-		framed = UI_Stream(fr, frame, 1.0f);
-		if (!framed && UI_PicExists(va("frames/%s", frame))) { UI_Pic(fr, va("frames/%s", frame), 1.0f); framed = true; }
+		if (!UI_Stream(fr, frame, 1.0f) && UI_PicExists(va("frames/%s", frame))) UI_Pic(fr, va("frames/%s", frame), 1.0f);
 	}
-	if (!framed) UI_PicTint(r, "avatar-ring-white", ring, 1.0f);   // baked: a geometric ring is crude this small
 }
 
 // The round accent play button, swelling with hover weight k.
@@ -313,7 +290,7 @@ float UI_MvpBadge(float x, float cy, float h)
 	float star = h * 0.6f;
 	qwl_rect_t b = Rect(x, cy - h / 2, UI_MvpBadgeW(h), h);
 	UI_Card(b, COL_GOLD);
-	UI_PicTint(Rect(b.x + h * 0.35f, cy - star / 2, star, star), "icon-star", COL_INK, 1.0f);
+	UI_PicTint(Rect(b.x + h * 0.35f, cy - star / 2, star, star), "icon-star-fill", COL_INK, 1.0f);
 	UI_TextAt(b.x + h * 1.2f, cy - UI_CapHeight(t) / 2, t, "MVP");
 	return b.w;
 }

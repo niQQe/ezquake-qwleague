@@ -117,8 +117,8 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 // (Draw_MrShot), all of a row as tall as its biggest board needs, and under
 // each played one its replay to watch here (none kept: said so); after them
 // the maps the series never needed (a sweep's decider), their shots shaded
-// further, NOT PLAYED on them. Pressed (a played one): MAP BY MAP, where each
-// is told in full.
+// further, NOT PLAYED on them. Pressed (a played one): MAP BY MAP, scrolled to
+// it, where each is told in full.
 static float Ms_Maps(float x0, float y, float w, const qwl_matchrep_t *M)
 {
 	const float gap = WP(12), tw = (w - 2 * gap) / 3;
@@ -144,7 +144,7 @@ static float Ms_Maps(float x0, float y, float w, const qwl_matchrep_t *M)
 			if (UI_Hover() == HIT_MRMAP0 + k) UI_NineSliceTint(c, WP(8), "rim-white", COL_WHITE, 0.5f);
 			{   // its replay, under it
 				qwl_rect_t b = Rect(c.x, c.y + h + MS_WATCH_GAP, tw, MS_WATCH_H);
-				if (M->maps[k].has_demo) UI_Button(HIT_MRWATCH0 + k, b, BTN_MUTED, "WATCH REPLAY", 0);
+				if (M->maps[k].has_demo) UI_Button(HIT_MRWATCH0 + k, b, BTN_PRIMARY, "WATCH REPLAY", 0);
 				else {
 					UI_Box(b, COL_ROW);
 					UI_TextBox(b, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "NO DEMO KEPT");

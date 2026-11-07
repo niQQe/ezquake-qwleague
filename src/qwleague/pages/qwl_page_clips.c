@@ -9,7 +9,6 @@ enum {
 	HIT_CLIPOWN0, HIT_CLIPOWN_LAST = HIT_CLIPOWN0 + 23,           // ... who cut it
 	HIT_CLIPPOV0, HIT_CLIPPOV_LAST = HIT_CLIPPOV0 + 23,           // ... whose eyes
 	HIT_CLPLAY, HIT_CLSORT, HIT_CLSORT_LAST = HIT_CLSORT + 4,      // the sort's dropdown (box, its three, outside)
-	HIT_CLFIND,
 	HIT_CLIPCANCEL, HIT_CLIPRETRY,                                 // the hand-off modal: cancel (failed: close), try again
 	HIT_CLIPRX0, HIT_CLIPRX_LAST = HIT_CLIPRX0 + CLIP_HITS * 8 - 1,   // a card's reaction bar: slot * 8 + a reaction, + 7 its add button
 	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,   // the picker's reactions
@@ -233,7 +232,7 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 		UI_NineSlice(r, WP(12), "rr-surface-grad", 1.0f);
 		UI_PicTint(Rect(r.x + r.w / 2 - WP(16), r.y + WP(34), WP(32), WP(32)), "icon-film", COL_FG_FAINT, 1.0f);
 		UI_TextBox(Rect(r.x, r.y + WP(84), r.w, 0), THead(WP(16), COL_FG_2), HA_CENTER, VA_TOP, "NO SAVED CLIPS YET");
-		UI_TextBox(Rect(r.x, r.y + WP(112), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "Clips are cut from match demos on the website: open a match and hit Make a clip.");
+		UI_TextBox(Rect(r.x, r.y + WP(112), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP, "Clips cut from your matches show up here.");
 		PopAlpha(old);
 		y += r.h;
 	}
@@ -378,8 +377,7 @@ static void Draw_Clips(float dt)
 			UI_TextBox(Rect(x0, y + WP(150), w, 0), t, HA_CENTER, VA_TOP,
 			           clips_mode ? va("NO %s CLIPS YET", UI_Upper(qwl_modes[clips_mode - 1].label)) : "NO CLIPS YET");
 			UI_TextBox(Rect(x0, y + WP(186), w, 0), TBody(WP(12.5f), COL_FG_DIM), HA_CENTER, VA_TOP,
-			           "Clips are cut from match demos. Open any finished match on the website and hit Make a clip.");
-			UI_Button(HIT_CLFIND, Rect(x0 + w / 2 - WP(110), y + WP(226), WP(220), WP(42)), BTN_PRIMARY, "FIND A MATCH TO CLIP", 0);
+			           "Clips cut from match demos show up here.");
 		}
 		PopAlpha(old);
 		y += WP(300);
@@ -458,12 +456,6 @@ void Draw_ClipModal(void)
 	PopAlpha(a);
 }
 
-// The replay's controls are the screen itself now (Draw_Replay); kept for the
-// engine's hook (cl_screen.c), which only calls it with the screen down.
-void Menu_QWLeague_DrawOverlay(void)
-{
-}
-
 // ---------------------------------------------------------------------------
 // clip cards and the hand-off modal, on whichever page shows them
 
@@ -533,7 +525,6 @@ static qbool Clips_PageClick(int id)
 	if (id == HIT_CLSORT) { clips_drop = !clips_drop; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_CLSORT && id < HIT_CLSORT_LAST) { clips_drop = false; Clips_Filter(id - HIT_CLSORT - 1, clips_mode); }
 	else if (id == HIT_CLSORT_LAST) clips_drop = false;   // outside it
-	else if (id == HIT_CLFIND) { QWL_API_OpenSite("/recent"); UI_Sound(QWL_SND_TICK); }
 	else return false;
 	return true;
 }

@@ -108,7 +108,7 @@ void Draw_BackdropFade(float y0, float y1, float y2)
 // cells of a group meet); returns its width. Under the pointer its cell
 // fills with a soft wash of the accent; the open page's, stronger, an accent
 // border along its foot.
-static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad, qbool dot)
+static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad)
 {
 	qwl_text_t t = THead(NAV_PX, COL_FG);
 	qbool active = (it->tab >= 0 && (int)tab == it->tab);
@@ -121,9 +121,6 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	cw = w + 2 * pad;
 	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), HIT_TAB0 + it->tab, active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
-	if (dot) {
-		UI_Circle(x + w + 4, TB_Y + 13, 3, COL_ACCENT);
-	}
 	if (it->tab >= 0) {
 		UI_Region(HIT_TAB0 + it->tab, Rect(cx, TB_Y, cw, TB_H));
 	}
@@ -152,7 +149,7 @@ static float Draw_NavGroup(const qwl_nav_t *items, int n, float x0, float x1, qb
 	x = to_end ? x1 - total - gap * (n - 1) : x0;
 	for (i = 0; i < n; i++) {
 		const char *label = brief ? items[i].brief : items[i].label;
-		x += Draw_NavLabel(&items[i], label, x, gap / 2, items[i].tab == TAB_SHOP) + gap;
+		x += Draw_NavLabel(&items[i], label, x, gap / 2) + gap;
 	}
 	return x - gap;
 }
@@ -169,14 +166,14 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 }
 
 // The account cluster, laid right to left from the bar's right edge:
-// settings, the avatar, the friends, then the bell, each in a cell on the bar
-// itself. Each a nav cell like the nav's labels (the wash under the pointer,
-// the flash as it's pressed, the open one's filled, its border growing along
-// its foot). Returns where it begins.
+// settings, the avatar, the patch notes, the friends, then the bell, each in
+// a cell on the bar itself. Each a nav cell like the nav's labels (the wash
+// under the pointer, the flash as it's pressed, the open one's filled, its
+// border growing along its foot). Returns where it begins.
 static float Draw_Account(void)
 {
 	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
-	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, TB_H, 0), pals = RCutRight(&row, 58, 0), bell = RCutRight(&row, 58, 0);
+	qwl_rect_t gear = RCutRight(&row, 62, 0), av = RCutRight(&row, TB_H, 0), notes = RCutRight(&row, 58, 0), pals = RCutRight(&row, 58, 0), bell = RCutRight(&row, 58, 0);
 	qwl_me_t me = QWL_API_Me();
 	qbool on;
 	int n;
@@ -191,6 +188,14 @@ static float Draw_Account(void)
 	UI_NavCell(av, HIT_TAB0 + TAB_PROFILE, on, UI_HoverK(HIT_TAB0 + TAB_PROFILE));
 	UI_Avatar(RCentered(av, TB_AVATAR, TB_AVATAR), me.avatar_id, 1.0f);   // yours, as you wear it
 	UI_Region(HIT_TAB0 + TAB_PROFILE, av);
+
+	// the patch notes (up over any page), how many updates you haven't read on its shoulder
+	on = News_IsOpen();
+	UI_NavCell(notes, HIT_PATCHNOTES, on, UI_HoverK(HIT_PATCHNOTES));
+	UI_Pic(RCentered(notes, 22, 22), "icon-changelog", on || UI_Hover() == HIT_PATCHNOTES ? 1.0f : 0.85f);
+	if ((n = News_Unread()) > 0) Draw_CountPill(notes, n, COL_ACCENT);
+	if (UI_Hover() == HIT_PATCHNOTES) UI_Tooltip("PATCH NOTES");
+	UI_Region(HIT_PATCHNOTES, notes);
 
 	// friends (their panel open: the open one): how many ask to be on its
 	// shoulder in the accent, else how many are on, in green
@@ -326,6 +331,7 @@ static void Draw_FacetDrift(qwl_rect_t r, float rows, float rise_v, float base, 
 	UI_ClipEnd();
 }
 
+#define PRESS_GLOW_A   0.8f   // PLAY pressed: its light flaring round it this strongly (going out over UI_FLASH_S)
 #define FOUND_FLASH_T  0.9f   // PLAY as a match is found: its flash of green going out over this...
 #define FOUND_GLOW_A   0.9f   // ...this strong at first...
 #define FOUND_BREATH_A 0.25f  // ...its light breathing after, this strong at most
@@ -432,6 +438,17 @@ static void Draw_MainBar(float in)
 		UI_Plate(tabr, "topbar-play", 1.0f);
 		if (play_hot) UI_Plate(tabr, "topbar-play-hot", 1.0f);   // (lit over it: still loading, the plain one shows)
 	}
+	{   // pressed: it flashes as a nav cell does, filled white cooling to the hot accent (the word stays on it), its light flaring round it
+		float u = Clamp01(UI_FlashSince(HIT_TAB0 + TAB_PLAY) / UI_FLASH_S);
+		if (u < 1) {
+			float e = 1 - (1 - u) * (1 - u);
+			color_t c = UI_FlashColor(e);
+			UI_BlendAdd();
+			UI_PicTint(RCentered(tabr, tabr.w * (1.3f + 0.5f * e), tabr.h * (2.0f + 1.0f * e)), "glow-white", c, PRESS_GLOW_A * (1 - e));
+			UI_BlendNormal();
+			UI_NineSliceTint(tabr, QWL_RADIUS_SOFT, "rr-white", c, 1 - e);
+		}
+	}
 	if (tab == TAB_PLAY) {
 		// arriving: a flare runs out along the band from the tab, both ways, and fades
 		float u = Clamp01(PageClock() / 0.7f), w = CW * (0.15f + 0.85f * EaseOutCubic(u)), a = (1 - u) * (1 - u);
@@ -514,6 +531,7 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 #define QB_HEAD  60    // the time, the state, the button
 #define QB_ROW   30    // a queue
 #define QB_GAP   22    // above the footer
+#define QB_VOICE 64    // your team's voice under it, while you're in a match (qwl_match_voice.c)
 TRANSIENT static struct {
 	float k;               // how far in
 	double last;           // drawn then (UI_Now)
@@ -543,6 +561,7 @@ static const char *Qb_InGame(void)
 #define OFF_SPIN 8      // ...the spinner's radius between the words...
 #define OFF_GAP  14     // ...and the gaps round it
 TRANSIENT static float off_k;   // its rise, 0..1 (the queue box stands on it)
+TRANSIENT static qwl_rect_t qbox_r;   // the queue box as last drawn (h 0: not up)
 
 // A search (or ready, or vote) the server turned down while you're on
 // another page: a toast saying why (PLAY says it over its own bar).
@@ -555,11 +574,30 @@ static void Queue_SayRefused(void)
 	if (err[0] && tab != TAB_PLAY) Notify_Problem("Matchmaking failed", err);
 }
 
+// The queue box as it was last drawn (not up: none tall, at the page's foot).
+qwl_rect_t QueueBox_Rect(void)
+{
+	return qbox_r.h > 0 ? qbox_r : Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM, QB_W, 0);
+}
+
+// ...its top at rest with the queues you're in, without the voice row: what a page lays out against.
+// Its height: its head, a row a queue, the voice's row.
+static float QueueBox_H(int rows, qbool voice)
+{
+	return QB_HEAD + rows * QB_ROW + (rows ? 10 : 0) + (voice ? QB_VOICE : 0);
+}
+
+float QueueBox_RestTop(void)
+{
+	return PAGE_BOTTOM - QB_GAP - QueueBox_H(Match_QueueCount(), false);
+}
+
 void Draw_QueueBox(void)
 {
 	double now = UI_Now();
 	qwl_qstate_t s = Match_QueueState();
 	int n = Match_QueueCount(), i;
+	qbool voice;
 	float e, old, cap, h;
 	qwl_rect_t r;
 	color_t accent = Match_QueueColor(0);
@@ -570,10 +608,13 @@ void Draw_QueueBox(void)
 	qbox.k = UI_Ease(qbox.k, s != Q_IDLE ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
 	if (s != Q_IDLE) { qbox.shown = s; qbox.clock = Match_RejoinLeft() >= 0 ? Match_RejoinLeft() : Match_QueueClock(); qbox.rows = n; }
+	qbox_r.h = 0;
 	if (qbox.k < 0.01f || qbox.shown == Q_IDLE) return;
 	e = EaseOutCubic(qbox.k);
-	h = QB_HEAD + qbox.rows * QB_ROW + (qbox.rows ? 10 : 0);
+	voice = qbox.shown == Q_INGAME && MatchVoice_Shown() && tab != TAB_PLAY;   // (PLAY in a match has it under your side)
+	h = QueueBox_H(qbox.rows, voice);
 	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + 14 * (1 - e) - EaseOutCubic(off_k) * (OFF_H + OFF_LIFT), QB_W, h);   // (over the offline strip, while it's up)
+	qbox_r = r;
 	old = PushAlpha(e);
 	UI_Drop(r, 18, 0.7f);
 	UI_Box(r, COL_ROW);
@@ -606,6 +647,7 @@ void Draw_QueueBox(void)
 		UI_Card(Rect(r.x + 20, y + QB_ROW / 2 - 7, 4, 14), Match_QueueColor(i));
 		UI_TextBox(Rect(r.x + 34, y, r.w - 54, QB_ROW), nt, HA_LEFT, VA_MIDDLE, Match_QueueName(i));
 	}
+	if (voice) MatchVoice_Bar(Rect(r.x + 8, r.y + r.h - QB_VOICE + 2, r.w - 16, QB_VOICE - 10));
 	PopAlpha(old);
 }
 
@@ -701,7 +743,9 @@ void Draw_FooterHints(void)
 	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
 	// the site's broadcast, while it's up, is the footer: all of it but the in-game block
 	said = Draw_SystemMessage(band, foot.x, words);
-	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY
+	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, tab == TAB_PLAY && Match_QueueState() == Q_INGAME
+	           ? "ENTER  back to the game      ESC  back"
+	           : tab == TAB_PLAY
 	           ? "ENTER  find match      1 - 5  mode      ESC  back"
 	           : tab == TAB_HOME
 	           ? "CLICK  open      ~  console"

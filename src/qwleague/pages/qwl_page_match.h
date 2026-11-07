@@ -21,9 +21,7 @@ enum {
 	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + MR_NAMES - 1,   // pressable names (MrNameHit)
 	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + MR_ROWS - 1,                       // scoreboard rows (MrRowHit)
 	HIT_MRWATCH0, HIT_MRWATCH_LAST = HIT_MRWATCH0 + QWL_MR_MAPS - 1,             // a map's replay...
-	HIT_MRHUB0, HIT_MRHUB_LAST = HIT_MRHUB0 + QWL_MR_MAPS - 1,                   // ...its page on the demo hub
-	HIT_MRMAP0, HIT_MRMAP_LAST = HIT_MRMAP0 + QWL_MR_MAPS - 1,                   // SUMMARY's maps: to MAP BY MAP
-	HIT_MRWEB
+	HIT_MRMAP0, HIT_MRMAP_LAST = HIT_MRMAP0 + QWL_MR_MAPS - 1                    // SUMMARY's maps: to MAP BY MAP
 };
 
 enum { MR_SUMMARY, MR_BYMAP, MR_OVERALL, MR_TABS };   // its tabs (the top bar's)

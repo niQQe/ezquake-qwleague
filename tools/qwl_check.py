@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build-mingw64-x64-cross')
 QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What is in the fork")
 OURS = sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.c'), recursive=True))
-HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'match/qwl_match.h', 'match/qwl_match_internal.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h']
+HEADERS = ['screen/qwl_menu.h', 'screen/qwl_screen.h', 'match/qwl_match.h', 'match/qwl_match_internal.h', 'ui/qwl_ui.h', 'engine/api/qwl_api.h', 'engine/api/qwl_api_internal.h', 'engine/qwl_host.h', 'engine/qwl_voice.h', 'engine/qwl_voice_internal.h']
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']

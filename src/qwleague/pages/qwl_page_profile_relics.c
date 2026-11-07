@@ -31,17 +31,12 @@ static const qwl_relic_def_t relic_defs[] = {
 	{ "beta-tester", "Beta Tester", "EVENT", "RARE", "Played 10+ games during the QWLeague beta.", 0x60a5fa, 471 / 720.0f, true },
 };
 
-#define RL_IDLE_TURN 4.0       // seconds after a drag before it turns by itself again
-
 #define RL_PLATE_W   WP(460)  // what the relic is: centred under it, this wide
 #define RL_CY        0.44f    // the relics hang this far down the screen (their middles)
 #define RL_NOTE_W    WP(560)  // the relics not in: why, on a card this wide
 #define RL_TURN_ROOM 0.68f   // the relic you turn: drawn with this much room round it (UI_Model's zoom)
 #define RL_PITCH     8.0f    // every relic seen this far from above
-TRANSIENT static float  rl_yaw;   // the middle relic, as the pointer left it
-TRANSIENT static qbool  rl_drag;
-TRANSIENT static double rl_touched = -100, rl_click_t;       // last drag; last press (double-click)
-TRANSIENT static qwl_rect_t rl_dais;                         // where the middle relic hangs, as last drawn
+TRANSIENT static qwl_turn_t rl_turn = { 0, false, -100, 0, { 0, 0, 0, 0 } };   // the middle relic, as the pointer turned it (over: where it hangs, as last drawn)
 
 TRANSIENT static int    rl_sel;          // the relic on the dais (index into the player's relics)
 TRANSIENT static double rl_t0 = -10;     // the room's lights coming up: the tab, a relic picked
@@ -74,8 +69,8 @@ static void Draw_RelicObject(const qwl_relic_def_t *d, float bx, float base, flo
 		qbool mid = seed == 3;
 		float yaw = (float)(UI_AnimTime() * 22 + seed * 40);
 		if (mid) {
-			yaw = rl_yaw;
-			rl_dais = Rect(bx - h / 2, base - h, h, h);
+			yaw = rl_turn.yaw;
+			rl_turn.over = Rect(bx - h / 2, base - h, h, h);
 		}
 		if (UI_Model(bx, base + bob, h, va("progs/relics/%s.md3", d->id), yaw, RL_PITCH, mid ? RL_TURN_ROOM : 1,
 		             lit > 0 ? QWL_RGB(d->light, 255) : COL_BG, lit, NULL, lit > 0 ? alpha : 0.85f * alpha))
@@ -117,14 +112,6 @@ static void Draw_Plate(float cx, float y, const qwl_relic_def_t *d, const char *
 	PopAlpha(old);
 }
 
-// The middle relic back as it was: facing you, turning by itself.
-static void Relics_ViewReset(void)
-{
-	rl_yaw = 0;
-	rl_touched = -100;
-	rl_drag = false;
-}
-
 // The relics with a model, read and their textures loading ahead of the room.
 void Relics_Prefetch(void)
 {
@@ -138,23 +125,13 @@ void Relics_Enter(void)
 {
 	rl_sel = 0;
 	rl_t0 = UI_Now();
-	Relics_ViewReset();
+	UI_TurnReset(&rl_turn);
 }
 
 // Dragging the middle relic left / right turns it.
 void Relics_Mouse(const mouse_state_t *ms)
 {
-	qbool over = qwl_ui.mx >= rl_dais.x && qwl_ui.mx <= rl_dais.x + rl_dais.w && qwl_ui.my >= rl_dais.y && qwl_ui.my <= rl_dais.y + rl_dais.h;
-	if (ms->button_down == 1 && over) {
-		if (curtime - rl_click_t < 0.35) Relics_ViewReset();
-		else rl_drag = true;
-		rl_click_t = curtime;
-	}
-	if (ms->button_up == 1 || !ms->buttons[1]) rl_drag = false;
-	if (rl_drag) {
-		rl_yaw += (float)(ms->x - ms->x_old) * 0.45f;
-		rl_touched = curtime;
-	}
+	UI_TurnMouse(&rl_turn, ms);
 }
 
 void Relics_Draw(const char *who, const char *display)
@@ -170,7 +147,7 @@ void Relics_Draw(const char *who, const char *display)
 	// left alone, the middle relic turns by itself
 	{
 		static double last;
-		if (!rl_drag && curtime - rl_touched > RL_IDLE_TURN) rl_yaw += 18 * (float)bound(0, UI_AnimTime() - last, 0.1);
+		if (UI_TurnIdle(&rl_turn)) rl_turn.yaw += 18 * (float)bound(0, UI_AnimTime() - last, 0.1);
 		last = UI_AnimTime();
 	}
 	rl_count = R.state == QWL_LADDER_READY ? R.count : 0;
@@ -251,7 +228,7 @@ qbool Relics_Click(int id)
 	}
 	else rl_sel = (rl_sel + (id == HIT_RLNEXT ? 1 : n - 1)) % n;
 	rl_t0 = UI_Now() - 0.45;   // the new one rises onto the dais, the room stays lit
-	Relics_ViewReset();
+	UI_TurnReset(&rl_turn);
 	UI_Sound(QWL_SND_TICK);
 	return true;
 }

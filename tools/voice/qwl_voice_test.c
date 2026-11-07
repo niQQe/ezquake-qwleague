@@ -1,0 +1,292 @@
+/*
+qwl_voice_test — the client's voice audio on its own, on a simulated clock:
+a speaker's jitter buffer (src/qwleague/engine/qwl_voice_jitter.c) and the mic
+(qwl_voice_mic.c). No devices, no network, no game; every case is
+deterministic. Exits non-zero on the first failure.
+
+  B=build-mingw64-x64-cross/vcpkg_installed/x64-mingw-static
+  x86_64-w64-mingw32-gcc -O2 -w -I src/qwleague/engine -I $B/include tools/voice/qwl_voice_test.c \
+      src/qwleague/engine/qwl_voice_jitter.c src/qwleague/engine/qwl_voice_mic.c \
+      src/rnnoise/{celt_lpc,denoise,kiss_fft,pitch,rnn,rnn_data}.c $B/lib/libopus.a -o qwl_voice_test.exe
+*/
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <opus/opus.h>
+#define QWLV_STANDALONE
+#include "qwl_voice_internal.h"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+static int failures;
+
+#define CHECK(cond, ...) do { if (!(cond)) { printf("  FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
+
+static unsigned rng = 12345;
+static unsigned Rand(void) { rng = rng * 1103515245u + 12345u; return (rng >> 16) & 0x7fff; }
+static double Frand(void) { return Rand() / 32768.0; }
+
+// A talking-ish tone: 220 Hz with a slow wobble, at amp.
+static void Tone(short *pcm, int n, long *phase, float amp)
+{
+	int i;
+	for (i = 0; i < n; i++, (*phase)++) {
+		double t = *phase / (double)QWLV_RATE;
+		pcm[i] = (short)(amp * sin(2 * M_PI * 220 * t) * (0.7 + 0.3 * sin(2 * M_PI * 3 * t)));
+	}
+}
+
+typedef struct {
+	unsigned char opus[QWLV_MAX_OPUS];
+	int len;
+	unsigned short seq;
+	int flags;
+	double at;            // arrives
+} pkt_t;
+
+#define MAXPKT 2000
+
+// frames frames of tone, encoded, numbered from seq0; the last marked as the spurt's end.
+static int Encode_Spurt(pkt_t *p, int frames, unsigned short seq0)
+{
+	OpusEncoder *enc;
+	short pcm[QWLV_FRAME];
+	long phase = 0;
+	int err, i;
+	enc = opus_encoder_create(QWLV_RATE, 1, OPUS_APPLICATION_VOIP, &err);
+	opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
+	opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
+	opus_encoder_ctl(enc, OPUS_SET_BITRATE(40000));
+	for (i = 0; i < frames; i++) {
+		Tone(pcm, QWLV_FRAME, &phase, 8000);
+		p[i].len = opus_encode(enc, pcm, QWLV_FRAME, p[i].opus, QWLV_MAX_OPUS);
+		p[i].seq = (unsigned short)(seq0 + i);
+		p[i].flags = i == frames - 1 ? QWLV_V_END : 0;
+		p[i].at = 1.0 + i * 0.020;   // sent every 20 ms from t = 1 s
+	}
+	opus_encoder_destroy(enc);
+	return frames;
+}
+
+typedef struct {
+	int pulled, audible, max_buffered;
+	unsigned merges;
+	float concealed;
+} run_t;
+
+// Deliver pkts by their arrival times, pulling a frame every 20 ms like the playback device does.
+static run_t Play(qwlv_jitter_t *j, pkt_t *p, int n, double until)
+{
+	float out[QWLV_FRAME];
+	run_t r;
+	double t, next_pull = 1.0;
+	int i, b;
+	memset(&r, 0, sizeof(r));
+	for (t = 1.0; t < until; t += 0.001) {
+		for (i = 0; i < n; i++) {
+			if (p[i].at >= t - 0.001 && p[i].at < t) QWLV_Jitter_Insert(j, p[i].seq, p[i].flags, p[i].opus, p[i].len, t);
+		}
+		if (t >= next_pull) {
+			memset(out, 0, sizeof(out));
+			r.audible += QWLV_Jitter_Pull(j, out, 1, t);
+			r.pulled++;
+			next_pull += 0.020;
+			b = QWLV_Jitter_Buffered(j);
+			if (b > r.max_buffered) r.max_buffered = b;
+		}
+	}
+	r.merges = j->merges;
+	r.concealed = j->concealed;
+	return r;
+}
+
+static void Test_Clean(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 250, 100);   // 5 s
+	printf("jitter: clean stream\n");
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 7.0);
+	CHECK(r.audible >= n - 1 && r.audible <= n, "every frame played once: %d of %d", r.audible, n);
+	CHECK(r.merges == 0, "no catch-up on a clean stream (%u)", r.merges);
+	CHECK(r.concealed < 0.01f, "nothing concealed (%.3f)", r.concealed);
+	CHECK(r.max_buffered <= 3, "stays near the 40 ms target (%d frames)", r.max_buffered);
+	CHECK(!j->playing && QWLV_Jitter_Buffered(j) == 0, "the end flag ended the spurt");
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
+static void Test_Lossy(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 500, 65400), i, lost = 0;   // 10 s, wrapping the 16-bit sequence
+	printf("jitter: 5%% loss, up to 80 ms jitter, the sequence wrapping\n");
+	for (i = 0; i < n - 1; i++) {   // the last one always arrives, to end the spurt cleanly
+		if (Frand() < 0.05) { p[i].at = -1; lost++; continue; }
+		p[i].at += Frand() * 0.080;
+	}
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 13.0);
+	CHECK(r.audible >= n - 5, "played through (%d of %d, %d lost)", r.audible, n, lost);
+	CHECK(j->jitter_ms > 5 && j->jitter_ms < 80, "jitter estimated (%.1f ms)", j->jitter_ms);
+	CHECK(r.max_buffered * 20 <= 240 + 60 + 40, "the buffer stays bounded (%d ms)", r.max_buffered * 20);
+	CHECK(r.concealed < 0.2f, "concealment proportionate (%.2f)", r.concealed);
+	printf("  played %d, lost %d, jitter %.1f ms, deepest %d ms, catch-ups %u\n", r.audible, lost, j->jitter_ms, r.max_buffered * 20, r.merges);
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
+static void Test_Burst(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 300, 7), i;
+	printf("jitter: a 400 ms stall, then everything at once\n");
+	for (i = 50; i < 70; i++) p[i].at = p[70].at;   // 20 frames held back, arriving together
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 9.0);
+	CHECK(r.merges >= 5, "it caught up by merging (%u)", r.merges);
+	CHECK(QWLV_Jitter_Buffered(j) == 0, "and drained");
+	CHECK(r.audible >= n - r.merges - 25, "nothing else dropped (%d played, %u merged)", r.audible, r.merges);
+	printf("  deepest %d ms, catch-ups %u, played %d of %d\n", r.max_buffered * 20, r.merges, r.audible, n);
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
+static void Test_Junk(void)
+{
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	unsigned char junk[QWLV_MAX_OPUS];
+	float out[QWLV_FRAME];
+	int i;
+	printf("jitter: garbage packets, oversized, empty\n");
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	for (i = 0; i < (int)sizeof(junk); i++) junk[i] = (unsigned char)Rand();
+	for (i = 0; i < 200; i++) {
+		QWLV_Jitter_Insert(j, (unsigned short)Rand(), Rand() & 1, junk, 1 + Rand() % QWLV_MAX_OPUS, i * 0.02);
+		QWLV_Jitter_Insert(j, (unsigned short)i, 0, junk, QWLV_MAX_OPUS + 5, i * 0.02);   // refused
+		QWLV_Jitter_Insert(j, (unsigned short)i, 0, junk, 0, i * 0.02);                   // refused
+		memset(out, 0, sizeof(out));
+		QWLV_Jitter_Pull(j, out, 1, i * 0.02 + 0.3);
+	}
+	CHECK(QWLV_Jitter_Buffered(j) <= QWLV_JB, "the ring holds");
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
+static void Test_Jump(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 200, 1000), i;
+	printf("jitter: the sequence jumps a ring ahead mid-spurt (their client restarted)\n");
+	for (i = 100; i < n; i++) p[i].seq = (unsigned short)(p[i].seq + 5000);
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 6.0);
+	CHECK(r.audible >= n - 15, "it picks the new numbering up (%d of %d)", r.audible, n);
+	CHECK(!j->playing && QWLV_Jitter_Buffered(j) == 0, "and ends cleanly");
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
+// ---- the mic
+
+static int Feed(qwlv_mic_t *m, qwlv_mic_set_t *s, const short *pcm, int n, int chunk, double t0, qwlv_frame_t *all, int *nall)
+{
+	qwlv_frame_t out[QWLV_MIC_OUT(4 * QWLV_FRAME)];
+	int i, k, got = 0;
+	for (i = 0; i < n; i += chunk) {
+		int c = n - i < chunk ? n - i : chunk;
+		int o = QWLV_Mic_Feed(m, s, pcm + i, c, t0 + i / (double)QWLV_RATE, out);
+		for (k = 0; k < o; k++) all[(*nall)++] = out[k];
+		got += o;
+	}
+	return got;
+}
+
+static void Test_Mic_PTT(void)
+{
+	static short pcm[QWLV_RATE * 3];
+	static qwlv_frame_t all[1000];
+	qwlv_mic_t *m = calloc(1, sizeof(*m));
+	qwlv_mic_set_t s;
+	long phase = 0;
+	int n = 0, sec = QWLV_RATE, i, ends = 0;
+	printf("mic: push-to-talk, odd chunk sizes, the end marked, the preroll\n");
+	CHECK(QWLV_Mic_Init(m), "encoder and RNNoise");
+	memset(&s, 0, sizeof(s));
+	s.mode = QWLV_MODE_PTT;
+	s.denoise = s.agc = 1;
+	s.bitrate = 40000;
+	Tone(pcm, 3 * sec, &phase, 6000);
+
+	CHECK(Feed(m, &s, pcm, sec, 37, 0, all, &n) == 0, "nothing goes while the key is up");
+	s.talk = 1;
+	i = Feed(m, &s, pcm + sec, sec, 111, 1.0, all, &n);
+	CHECK(i == 50 + QWLV_PREROLL, "a second held: 50 frames, the 2 kept before it first (%d)", i);
+	s.talk = 0;
+	i = Feed(m, &s, pcm + 2 * sec, sec, 960, 2.0, all, &n);
+	CHECK(i >= 7 && i <= 9, "the 150 ms tail, then one more marked as the end (%d)", i);
+	for (i = 0; i < n; i++) ends += (all[i].flags & QWLV_V_END) != 0;
+	CHECK(ends == 1 && (all[n - 1].flags & QWLV_V_END), "exactly one end, the last frame (%d)", ends);
+	for (i = 0; i < n; i++) CHECK(all[i].len > 0 && all[i].len <= QWLV_MAX_OPUS, "frame %d a sane size (%d)", i, all[i].len);
+	QWLV_Mic_Free(m);
+	free(m);
+}
+
+static void Test_Mic_Mute_And_Clip(void)
+{
+	static short pcm[QWLV_RATE];
+	static qwlv_frame_t all[1000];
+	qwlv_mic_t *m = calloc(1, sizeof(*m));
+	qwlv_mic_set_t s;
+	long phase = 0;
+	int n = 0, i, k;
+	float peak = 0;
+	printf("mic: muted and server-muted send nothing; a hot mic never reaches full scale\n");
+	CHECK(QWLV_Mic_Init(m), "encoder and RNNoise");
+	memset(&s, 0, sizeof(s));
+	s.mode = QWLV_MODE_OPEN;
+	s.bitrate = 40000;
+	s.agc = 1;
+	s.gain_db = 12;   // a tone already near full scale, pushed 12 dB hotter
+	Tone(pcm, QWLV_RATE, &phase, 30000);
+	s.mute = 1;
+	CHECK(Feed(m, &s, pcm, QWLV_RATE / 2, 480, 0, all, &n) == 0, "self-muted: nothing");
+	s.mute = 0;
+	s.blocked = 1;
+	CHECK(Feed(m, &s, pcm, QWLV_RATE / 2, 480, 0.5, all, &n) == 0, "server-muted: nothing");
+	s.blocked = 0;
+	for (i = 0; i < QWLV_RATE; i += QWLV_FRAME) {   // a frame at a time: what went into the encoder is still in m->frame
+		Feed(m, &s, pcm + i, QWLV_FRAME, QWLV_FRAME, 1.0 + i / (double)QWLV_RATE, all, &n);
+		for (k = 0; k < QWLV_FRAME; k++) peak = fabsf(m->frame[k]) > peak ? fabsf(m->frame[k]) : peak;
+	}
+	CHECK(n >= 50, "open mic: every frame (%d)", n);
+	CHECK(peak < 29001, "the limiter holds it under -1 dBFS before the codec (peak %.0f)", peak);
+	CHECK(m->agc_db <= -9.9f, "the automatic level took it down as far as it goes (%.1f dB)", m->agc_db);
+	CHECK(m->level > 0.5f, "the meter shows it (%.2f)", m->level);
+	QWLV_Mic_Free(m);
+	free(m);
+}
+
+int main(void)
+{
+	Test_Clean();
+	Test_Lossy();
+	Test_Burst();
+	Test_Junk();
+	Test_Jump();
+	Test_Mic_PTT();
+	Test_Mic_Mute_And_Clip();
+	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
+	return failures != 0;
+}

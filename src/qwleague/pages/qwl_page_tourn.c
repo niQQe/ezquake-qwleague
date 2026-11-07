@@ -140,7 +140,7 @@ float Draw_TourStatus(float x, float y, float h, const char *status)
 // A clan's tag tile in its colours (the clans page's), or a player's portrait.
 void Draw_TSideTile(qwl_rect_t r, const qwl_tside_t *s)
 {
-	if (s->username[0] && !s->team[0]) { UI_Portrait(r, s->avatar, NULL, COL_BORDER_STRONG, 0); return; }
+	if (s->username[0] && !s->team[0]) { UI_Avatar(r, s->avatar, 1.0f); return; }
 	Draw_Banner(Rect(r.x + r.w * 0.06f, r.y, r.w * 0.88f, r.h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
 }
 

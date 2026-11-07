@@ -14,6 +14,7 @@ order they come:
 	   qwl_match_series.c        b. the series going on: its score, then 3 again
 	6. qwl_match_victory.c     the series over: VICTORY / DEFEAT, your side's characters
 	7. qwl_match_progress.c    progression: the match's rating, feats, career (placeholders)
+	8. qwl_match_room.c        your match while its game's on: PLAY shows it, the lobby's look
 
 The match's state (0) is what the views draw: fed by the
 API's matchmaking (engine/api/qwl_api_matchmaking.c), it decides where you
@@ -97,8 +98,9 @@ void         Match_PrefetchModeArt(void);
 // in the game
 qbool        Match_OnServer(void);               // in the match and on its server now...
 float        Match_RejoinLeft(void);             // ...off it: seconds left before KTX calls it (-1: on it)...
-qbool        Match_RejoinNoShow(void);           // ...called off as a no-show (left before its game started), else the map forfeited
+const char  *Match_RejoinSay(float left);        // ...what's at stake, `left` seconds to get back
 qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game (live: minutes left), the frags
+const qwl_live_t *Match_Series(int *mine);       // ...the match as a series being played (ACTIVE GAMES'), *mine your side's team (NULL: not in one)
 qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)
 qbool        Match_IntroKey(int key);            // ...a key while it runs (skips it)
 
@@ -110,6 +112,10 @@ qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
 // 2. The lobby's map vote: a click on it (the screen routes it).
 qbool Lobby_Click(int id);
 
+// 8. Your match while its game's on (qwl_match_room.c): PLAY in its place,
+// the lobby's look.
+void  Room_Draw(void);
+
 // 4. VS, the way into the game: t seconds into it, over the game.
 void  Intro_Draw(float t);
 
@@ -118,5 +124,16 @@ void  Intro_Draw(float t);
 qbool After_Draw(void);
 qbool After_Key(int key);
 void  After_Close(void);
+
+// Your team's voice in the match (qwl_match_voice.c; the voice itself:
+// engine/qwl_voice.c): the bar (in / out, your mic, your ears), the room's
+// at the foot and the queue box's on other pages; the room's portraits and
+// a teammate's volume panel (qwl_match_internal.h).
+qbool MatchVoice_Shown(void);         // the bar's to show: a team match on (a duel has no voice)
+void  MatchVoice_Bar(qwl_rect_t r);
+qbool MatchVoice_Click(int id);
+void  MatchVoice_Mouse(const mouse_state_t *ms);
+void  MatchVoice_Open(int slot);      // a teammate's volume panel up, by their roster slot (-1: none)
+float MatchVoice_Volume(float u);     // a player's volume off a slider at u (0..1): 0..2, a notch at their own, to 1%
 
 #endif

@@ -11,6 +11,7 @@ the shared machinery: qwl_api_internal.h.
 static int    shop_runes = -1;                 // guarded by mutex
 static char   shop_owned[SHOP_OWNED_MAX][40];
 static int    shop_owned_n;
+static int    shop_gen;                        // bumped whenever shop_owned comes back
 static double shop_at = -1000;
 static qbool  shop_busy;
 static qwl_act_state_t act_state;
@@ -35,6 +36,7 @@ static int Balance_Job(void *p)
 		json_array_foreach(owned, i, v) {
 			if (shop_owned_n < SHOP_OWNED_MAX && json_is_string(v)) strlcpy(shop_owned[shop_owned_n++], json_string_value(v), sizeof(shop_owned[0]));
 		}
+		shop_gen++;
 	}
 	shop_at = Sys_DoubleTime();
 	shop_busy = false;
@@ -73,6 +75,16 @@ qbool QWL_API_Owns(const char *id)
 	for (i = 0; i < shop_owned_n && !yes; i++) yes = !strcmp(shop_owned[i], id);
 	SDL_UnlockMutex(qwla_mutex);
 	return yes;
+}
+
+int QWL_API_OwnedGen(void)
+{
+	int g;
+	Balance_Fetch(false);
+	SDL_LockMutex(qwla_mutex);
+	g = shop_gen;
+	SDL_UnlockMutex(qwla_mutex);
+	return g;
 }
 
 static void Act_Done(qwl_act_state_t st, const char *msg)

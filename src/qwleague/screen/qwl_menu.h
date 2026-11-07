@@ -82,13 +82,16 @@ typedef struct { char name[40], avatar[32], cover[32], frame[32]; } qwl_seed_t;
 enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
-	HIT_BELL, HIT_FRIENDS, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_BELL, HIT_FRIENDS, HIT_PATCHNOTES, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
 	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
 	HIT_READY,                                          // the ready modal's button
 	HIT_MODAL_BACK,                                     // a modal's backdrop (the ready check's, the join's, the splash): takes every click under it
 	HIT_LOBBY_PICK0, HIT_LOBBY_PICK_LAST = HIT_LOBBY_PICK0 + QWL_POOL_MAPS - 1,   // the lobby's map vote (qwl_match_lobby.c): a map's pick...
 	HIT_LOBBY_BAN0, HIT_LOBBY_BAN_LAST = HIT_LOBBY_BAN0 + QWL_POOL_MAPS - 1,      // ...its ban...
 	HIT_LOBBY_CARD0, HIT_LOBBY_CARD_LAST = HIT_LOBBY_CARD0 + QWL_POOL_MAPS - 1,   // ...and the card round them (lit under the pointer)
+	HIT_MV_JOIN, HIT_MV_MIC, HIT_MV_EARS,               // the match's voice (qwl_match_voice.c): in / out, your mic, your ears...
+	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
+	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,  // ...its slider, mute, server mute, the panel, outside it
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
@@ -103,7 +106,7 @@ enum {
 	QWL_HITS_CLANS = 9000, QWL_HITS_REPLAY = 10000, QWL_HITS_TOURN = 11000, QWL_HITS_SETTINGS = 12000,
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
 	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000, QWL_HITS_VFXLAB = 19000,
-	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000
+	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000, QWL_HITS_VOICE = 22000
 };
 
 // ---- pages
@@ -376,13 +379,14 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);
 // The warrior: PLAY's hero, his look picked in PROFILE > CUSTOMIZATION. Live
 // in 3D, rigged (his .rig, a helmet a part of it on the head bone) and alive —
 // breathing, now and then looking round, his eyes on the pointer (`look`,
-// the caller's) — foot at (cx, foot), about h tall, in `light`, wearing the
-// helmet part `wear`, standing on a polished floor (his reflection under
-// him). False when he can't be drawn (yet).
+// the caller's) — foot at (cx, foot), about h tall, turned yaw degrees from
+// facing you, in `light`, wearing the parts `wear` (comma separated), standing
+// on a polished floor (his reflection under him). False when he can't be
+// drawn (yet).
 #define QWL_HERO_MODEL "progs/characters/warrior.md3"
-qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha);
+qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha);
 void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);   // the light he stands in: a pool round him, a brighter one at his feet
-const char *Customization_HeroWear(void);   // the helmet part he wears (picked in CUSTOMIZATION)
+const char *Customization_HeroWear(void);   // the parts he wears, comma separated (picked in CUSTOMIZATION)
 // Animated hex portrait frames (qwl_frames.c): `r` is the frame's box, the
 // portrait drawn inside; `id` the base of the two FX emitter ids it uses.
 typedef enum { HFRAME_OVERLOAD, HFRAME_MOLTEN, HFRAME_COUNT } qwl_hexframe_t;
@@ -407,6 +411,9 @@ void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const
 // a panel, what's missing big (title, caps), a line on why, and the button
 // (id, its label) to the way out of it (qwl_menu_common.c).
 void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int button, const char *label);
+// A mode's living art on a tile's or a panel's right, as PLAY's tile has it
+// (the words on its left), cut to clip: t into its sequence (idle: still and grey).
+void  Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle);
 #define EMPTY_PANEL_H WP(260)   // its height
 int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
 void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
@@ -434,9 +441,19 @@ const char *FmtDate(double when, const char *fmt);
 const char *FmtAgo(double when);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
+// The facets (stage-poly, low-poly): the pattern's place laid from (x, y), w
+// wide; its facets lighting in waves in c over it, cut to clip (fade: out to
+// the right 1, the left -1, or not 0); and a band of them in r (its top
+// strip), alpha strong at one end, fading out to the other (fade), lighting
+// in waves when strong enough to show them; the pattern tile wide, repeated
+// across r (0: once, as wide as r).
+qwl_rect_t FacetArt(float x, float y, float w);
+void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade);
+void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile);
 color_t QwlrColor(float r);
 void  Item_Equip(const qwl_item_t *it);                                        // wear it
-qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it
+qbool Item_Equipped(const qwl_item_t *it);                                     // the signed-in player wears it...
+qbool Item_WornBy(const qwl_me_t *me, const qwl_item_t *it);                   // ...as of a snapshot of them (many items a frame: one QWL_API_Me)
 void  Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live);   // a cover, a frame round your portrait, a portrait
 #define PANEL_TITLE_H WP(36)   // a panel's title row, above its card
 #define PANEL_GAP     WP(8)    // between the title and the card
@@ -472,6 +489,8 @@ void Draw_Panel(qwl_rect_t r, const char *title, const char *hint);
 color_t RankColor(int rank, color_t rest);
 unsigned RarityHex(int rarity);   // (0 common .. 4 mythic)
 color_t RarityColor(int rarity, int a);
+const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
+const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
 void Draw_GroupHead(float x, float y, float w, const char *label, color_t c, const char *count);
 const char *FmtK(int n);
 color_t QwBright(int c, int a);
@@ -507,6 +526,7 @@ void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a);  // the sc
 void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);   // the screenshot darkened for a board; `name` along its top (NULL: none)
 float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
 void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);   // on a map shot: its winner's dot, the board under the name — from the left, or centred
+
 const char *CountryName(const char *cc);
 
 // ---- splash (qwl_splash.c): the start's, over everything till it's gone
@@ -533,6 +553,8 @@ qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it 
 void Draw_FooterHints(void);
 void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW (qwl_menu_shell.c)
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
+qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
+float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
 
 // ---- signin (qwl_page_signin.c)
 extern CEditBox login_email;
@@ -542,11 +564,13 @@ void Draw_SignInScreen(void);
 
 // ---- home's news (qwl_page_home_news.c)
 void  Draw_NewsCard(float x, float y, float w, float e);   // the newest update under the season's copy, e of it in
-void  Draw_NewsReader(float dt);                           // the patch notes over HOME, while they're up
+void  Draw_NewsReader(float dt);                           // the patch notes over any page, while they're up
 qbool News_Click(int id);
 qbool News_Key(int key);                                   // the notes up: theirs (ESC, the scroll keys)
 qbool News_Command(const char *name);                      // qwl_news [0|1]
-void  News_Leave(void);
+void  News_Toggle(void);                                   // the top bar's PATCH NOTES: the notes up over the page (up: down)...
+qbool News_IsOpen(void);                                   // ...whether they're up...
+int   News_Unread(void);                                   // ...how many updates you haven't read
 void  News_Persist(qwl_persist_t *p);
 
 // ---- profile (qwl_page_profile.c)
@@ -586,5 +610,13 @@ void  VfxLab_Draw(qwl_rect_t page, float dt);
 qbool VfxLab_Click(int id);
 qbool VfxLab_Key(int key);
 void  VfxLab_Persist(qwl_persist_t *p);
+// ...its VOICE tab, and the DEV tab's Voice Lab (qwl_page_settings_voicelab.c;
+// the two share their clicks, keys and drags)
+void  VoiceSettings_Draw(qwl_rect_t page, float dt);
+void  VoiceLab_Enter(void);
+void  VoiceLab_Draw(qwl_rect_t page, float dt);
+qbool VoiceLab_Click(int id);
+qbool VoiceLab_Key(int key);
+void  VoiceLab_Mouse(const mouse_state_t *ms);
 
 #endif

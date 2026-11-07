@@ -14,6 +14,7 @@ See qwl_host.h.
 #include "qwl_picload.h"
 #include "qwl_pool.h"
 #include "qwl_stream.h"
+#include "qwl_voice.h"
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
 cvar_t qwl_font         = { "qwl_font", "qwleague" };
@@ -575,4 +576,5 @@ void QWL_Host_Init(void)
 	QWL_PicLoad_Start();
 	QWL_Model3D_Start();
 	QWL_Stream_Start();
+	QWL_Voice_Init();
 }

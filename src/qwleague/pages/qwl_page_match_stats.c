@@ -49,14 +49,14 @@ static void Mt_AwardFigures(qwl_rect_t r, const qwl_matchrep_t *M)
 		if (f[i].lead) UI_NineSliceTint(t, WP(6), "rim-white", COL_GOLD, 0.55f);
 		else UI_NineSlice(t, WP(6), "rim-border", 0.7f);
 		UI_TextAt(t.x + WP(10), t.y + WP(11), l, f[i].l);
-		if (f[i].lead) UI_PicTint(Rect(t.x + t.w - WP(19), t.y + WP(8), WP(10), WP(10)), "icon-star", COL_GOLD, 1.0f);
+		if (f[i].lead) UI_PicTint(Rect(t.x + t.w - WP(19), t.y + WP(8), WP(10), WP(10)), "icon-star-fill", COL_GOLD, 1.0f);
 		UI_TextAt(t.x + WP(10), t.y + WP(27), v, f[i].v);
 		PopAlpha(o);
 	}
 	if (M->potm[0].leads) {
 		qwl_text_t l = TLabel(WP(6.5f), COL_FG_FAINT);
 		l.track = 0.22f;
-		UI_PicTint(Rect(r.x, r.y + r.h + WP(4), WP(9), WP(9)), "icon-star", COL_GOLD, 1.0f);
+		UI_PicTint(Rect(r.x, r.y + r.h + WP(4), WP(9), WP(9)), "icon-star-fill", COL_GOLD, 1.0f);
 		UI_TextAt(r.x + WP(13), r.y + r.h + WP(6), l, "BEST IN THE LOBBY");
 	}
 }
@@ -78,7 +78,7 @@ static void Mt_AwardMentions(qwl_rect_t r, const qwl_matchrep_t *M)
 		c = ROffset(c, WP(10) * (1 - ce), 0);
 		UI_NineSlice(c, WP(10), "rr-surface-grad", 1.0f);
 		UI_NineSlice(c, WP(10), "rim-border", 0.9f);
-		UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame, COL_BORDER_STRONG, 0);
+		UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame);
 		nx = c.x + WP(66);
 		nx += UI_TextAt(nx, cy - WP(14), rk, va("#%d", i + 1)) + WP(7);
 		Draw_MrName(nx, cy - WP(14), nt, M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name, M->potm[i].username, c.x + c.w - nx - WP(64));

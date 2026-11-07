@@ -1,24 +1,18 @@
 /*
 QWLeague screen — CLANS: the directory (its modes on the sub-bar), and a
-clan: a place stepped into, its tabs holding the top bar with a way back
-(ROSTER, SKINS, SCHEDULED GAMES, PAST GAMES, ACHIEVEMENTS; the client is sent
-the roster only for now — the rest are on the website, a tab saying so).
+clan: a place stepped into, its ROSTER holding the top bar with a way back
+(the client is sent the roster only, so that's its one tab).
 */
 
 #include "qwl_menu.h"
 
 enum {
 	HIT_CLAN0 = QWL_HITS_CLANS, HIT_CLAN_LAST = HIT_CLAN0 + CLAN_HITS - 1,   // clan cards on screen
-	HIT_CWEB,
 	HIT_CMEMBER0, HIT_CMEMBER_LAST = HIT_CMEMBER0 + QWL_CLAN_MEMBERS - 1
 };
 
-typedef enum { CLAN_ROSTER, CLAN_SKINS, CLAN_SCHEDULED, CLAN_PAST, CLAN_ACHIEVEMENTS, CLAN_TABS } qwl_clan_tab_t;
-static const char *const clan_tab_names[CLAN_TABS] = { "ROSTER", "SKINS", "SCHEDULED GAMES", "PAST GAMES", "ACHIEVEMENTS" };
-
 static int    clan_mode = 0;             // 0 4on4, 1 2on2
 int    clan_view = 0;             // 0 directory, 1 a clan...
-static int    clan_tab = 0;              // ...its tab (clan_tab_names)
 static qwl_clan_t clan_open;             // the clan shown (from the directory, until its detail lands)
 TRANSIENT double clan_open_t0 = -10, clan_list_t0 = -10;
 static qwl_scroll_t clan_scroll;
@@ -57,7 +51,6 @@ static void Clans_Open(int idx)
 	if (idx < 0 || idx >= clan_list_cache.count) return;
 	clan_open = clan_list_cache.clans[idx];
 	clan_view = 1;
-	clan_tab = CLAN_ROSTER;
 	clan_open_t0 = UI_Now();
 	UI_ScrollReset(&clan_scroll);
 	UI_Sound(QWL_SND_CONFIRM);
@@ -472,20 +465,6 @@ static void Draw_ClanPage(float dt)
 		}
 	}
 
-	if (clan_tab != CLAN_ROSTER) {   // a tab the client isn't sent yet: where it is
-		float te = Cl_In(t, 0.6f, 0.5f), to = PushAlpha(te);
-		qwl_rect_t box = Rect(x0, hero.y + hero.h + 30 + 14 * (1 - te), w, 150);
-		qwl_text_t h = THead(22, COL_WHITE), b = TBody(13, COL_FG_2);
-		h.track = 0.04f;
-		UI_Panel(box, PANEL_RAISED);
-		UI_TextAt(box.x + 28, box.y + 30, h, clan_tab_names[clan_tab]);
-		UI_TextAt(box.x + 28, box.y + 30 + UI_CapHeight(h) + 14, b, "On qwleague.com for now: the client isn't sent these yet.");
-		UI_Button(HIT_CWEB, Rect(box.x + 28, box.y + box.h - 28 - 40, 230, 40), BTN_PRIMARY, "OPEN ON QWLEAGUE.COM", 0.1f);
-		clan_scroll.max = 0;
-		PopAlpha(to);
-		return;
-	}
-
 	// under the band (after Overwatch's guild page): the members down the
 	// left, a row each; the clan in words down the right
 	{
@@ -550,7 +529,6 @@ static qbool Clans_Nav(void)
 static qbool Clans_Click(int id)
 {
 	if (id >= HIT_CLAN0 && id <= HIT_CLAN_LAST) Clans_Open(clan_hit[id - HIT_CLAN0]);
-	else if (id == HIT_CWEB) { QWL_API_OpenSite(va("/clans/%s/%s", clan_open.mode, clan_open.slug)); UI_Sound(QWL_SND_CONFIRM); }
 	else if (id >= HIT_CMEMBER0 && id <= HIT_CMEMBER_LAST) Profile_Open(clan_member_hit[id - HIT_CMEMBER0]);
 	else return false;
 	return true;
@@ -587,7 +565,6 @@ static void Clans_Persist(qwl_persist_t *p)
 	PERSIST(p, clan_mode);
 	PERSIST(p, clan_view);
 	PERSIST(p, clan_open);
-	PERSIST(p, clan_tab);
 	PERSIST(p, clan_scroll);
 }
 
@@ -622,23 +599,20 @@ static color_t Clans_Ground(void)
 	return clan_view ? QwBright(clan_open.topcolor, 255) : 0;
 }
 
-// On a clan: its tabs, in the top bar (none on the directory: the nav).
+// On a clan: its one tab, in the top bar (none on the directory: the nav).
 static const char *Clans_TabLabel(int i)
 {
-	return clan_view ? clan_tab_names[i] : NULL;
+	return clan_view ? "ROSTER" : NULL;
 }
 
 static int Clans_TabNow(void)
 {
-	return clan_tab;
+	return 0;
 }
 
+// Its one tab: nothing to pick (but the screen calls a topnav's pick unguarded).
 static void Clans_Tab(int i)
 {
-	if (i == clan_tab) return;
-	clan_tab = i;
-	UI_ScrollReset(&clan_scroll);
-	UI_Sound(QWL_SND_TICK);
 }
 
 // Its way back (BACK in the top bar, ESC): a clan to the directory; the
@@ -649,7 +623,7 @@ static void Clans_BackOut(void)
 	else Page_Go(TAB_HOME);
 }
 
-static const qwl_navtabs_t clans_topnav = { Clans_TabLabel, CLAN_TABS, Clans_TabNow, Clans_Tab };
+static const qwl_navtabs_t clans_topnav = { Clans_TabLabel, 1, Clans_TabNow, Clans_Tab };
 
 const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
                                 .scroll = &clan_scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,

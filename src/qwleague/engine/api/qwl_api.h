@@ -155,6 +155,7 @@ typedef struct {
 // when stale or after a purchase. Runes < 0 while unknown.
 int   QWL_API_Runes(void);
 qbool QWL_API_Owns(const char *cosmetic_id);
+int   QWL_API_OwnedGen(void);   // bumped whenever what's owned comes back: redo what's made from QWL_API_Owns only then
 // Buy (POST /api/shop/spend) / equip (POST /api/me/cosmetics, which takes all
 // four ids: pass NULL to keep what's on). One action at a time; its outcome:
 typedef enum { QWL_ACT_IDLE, QWL_ACT_BUSY, QWL_ACT_OK, QWL_ACT_FAILED } qwl_act_state_t;
@@ -572,7 +573,7 @@ typedef struct {
 	int   elo_before, elo_after;   // 0 = unrated
 } qwl_mr_player_t;
 typedef struct {
-	char  map[QWL_MAP_NAME], hub_url[200], mvp[40];
+	char  map[QWL_MAP_NAME], mvp[40];
 	int   match_id, winner_team, t1, t2, duration, player_count;
 	qbool has_demo;
 	qwl_mr_player_t players[QWL_MR_PLAYERS];
@@ -902,5 +903,22 @@ void QWL_API_OAuth(const char *provider);
 void QWL_API_CancelOAuth(void);
 // Revoke server-side and forget locally.
 void QWL_API_Logout(void);
+
+// ---- voice (qwl_api_voice.c; voice itself: qwl_voice.h)
+
+typedef enum { QWL_VTICKET_NONE, QWL_VTICKET_BUSY, QWL_VTICKET_READY, QWL_VTICKET_FAILED } qwl_vticket_state_t;
+typedef struct {
+	qwl_vticket_state_t state;
+	int gen;                    // bumped on every change
+	int session_id;             // what was asked for: 0 the lab
+	char host[128];             // host, ticket, key: qwlv_join_t's sizes (qwl_voice_internal.h; asserted in qwl_voice.c)
+	int port;
+	char ticket[1024 + 1];      // QWLV_TICKET_MAX + 1
+	unsigned char key[16];
+	char error[128];
+} qwl_voice_ticket_t;
+// A ticket for the lab (0) or a match; its answer as QWL_API_VoiceTicketResult.
+void QWL_API_VoiceTicket(int session_id);
+qwl_voice_ticket_t QWL_API_VoiceTicketResult(void);
 
 #endif

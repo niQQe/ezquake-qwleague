@@ -108,13 +108,19 @@ void  Relics_Draw(const char *who, const char *display);
 qbool Relics_Click(int id);
 void  Relics_Mouse(const mouse_state_t *ms);
 
-// CUSTOMIZATION: your own profile's tab
-float Draw_Customization(float x0, float y0, float w, float dt);   // returns its bottom
-void  Draw_CustomizationBar(void);                      // the bar along the foot, after the page
-const qwl_item_t *Customization_Preview(void);          // the item picked, tried on in the header
+// CUSTOMIZATION: your own profile's tab, a gallery filling the screen; its
+// views, on the sub-bar
+enum { CU_VIEW_PROFILE, CU_VIEW_HERO, CU_VIEWS };
+void  Draw_Customization(const qwl_card_t *wear, float dt);   // wear: the card, the item picked on it
+const qwl_item_t *Customization_Preview(void);          // the item picked, tried on the card
 void  Customization_Enter(void);
+void  Customization_Mouse(const mouse_state_t *ms);     // dragging the warrior turns him
 void  Customization_Prefetch(void);                     // the warrior and his helmets, read ahead
 qbool Customization_Click(int id);
 void  Customization_Persist(qwl_persist_t *p);
+const char *Customization_ViewLabel(int i);             // its views, on the sub-bar: PROFILE, HERO
+int   Customization_View(void);
+void  Customization_SetView(int v);
+float Customization_Stage(qbool here);                  // how much of the ground is his lit stage, easing (once a frame; here: this tab is up)
 
 #endif

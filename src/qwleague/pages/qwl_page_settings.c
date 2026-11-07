@@ -15,7 +15,10 @@ enum {
 };
 
 #define SET_TABS     7                  // ezQuake's option pages...
-#define SET_DEV      SET_TABS           // ...then DEV, the VFX Lab
+#define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
+#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups)
+#define SET_DEV_VFX   0
+#define SET_DEV_VOICE 1
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
@@ -102,8 +105,9 @@ static void Settings_Tab(int t)
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
 	UI_Sound(QWL_SND_TICK);
-	if (t == SET_DEV) {
-		VfxLab_Enter();
+	if (t == SET_VOICE || t == SET_DEV) {   // pages of their own
+		if (t == SET_VOICE) VoiceLab_Enter();
+		else VfxLab_Enter();
 		return;
 	}
 	p = SetPage(t, NULL);
@@ -116,6 +120,12 @@ static void Settings_Group(int g)
 	set_group = g;
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
+	if (set_tab == SET_DEV) {
+		if (g == SET_DEV_VOICE) VoiceLab_Enter();
+		else VfxLab_Enter();
+		UI_Sound(QWL_SND_TICK);
+		return;
+	}
 	SetFocusFirst(SetPage(set_tab, NULL));
 	UI_Sound(QWL_SND_TICK);
 }
@@ -185,7 +195,8 @@ static qbool QSet_Key(int key, wchar unichar)
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s = (set_sel >= 0 && set_sel < p->count) ? &p->settings[set_sel] : NULL;
 
-	if (set_tab == SET_DEV) return VfxLab_Key(key);
+	if (set_tab == SET_VOICE) return VoiceLab_Key(key);
+	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Key(key) : VfxLab_Key(key);
 
 	if (set_binding >= 0) {
 		if (key != K_ESCAPE && set_binding < p->count) Settings_BindTo(&p->settings[set_binding], key);
@@ -263,16 +274,8 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 	switch (s->type) {
 		case stt_bool: {
 			// a two-way switch: OFF | ON, the live side lit
-			qbool on = s->cvar && Settings_NumValue(s) != 0;
 			qwl_rect_t sw = Rect(ctl.x + ctl.w - 132, ctl.y, 132, ctl.h);
-			qwl_text_t t = TLabel(9, COL_FG_DIM);
-			t.track = 0.25f;
-			UI_NineSlice(sw, 8, "rr-surface-3", 0.8f);
-			UI_NineSlice(Rect(on ? sw.x + sw.w / 2 + 2 : sw.x + 3, sw.y + 3, sw.w / 2 - 5, sw.h - 6), 6, on ? "rr-accent" : "rr-button-dark-hot", 1.0f);
-			t.color = on ? COL_FG_DIM : COL_WHITE;
-			UI_TextBox(Rect(sw.x, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "OFF");
-			t.color = on ? COL_WHITE : COL_FG_DIM;
-			UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
+			UI_OnOff(sw, s->cvar && Settings_NumValue(s) != 0);
 			UI_Region(HIT_SINC0 + slot, sw);
 			break;
 		}
@@ -281,9 +284,7 @@ static void Draw_SetRow(qwl_rect_t row, int slot, int idx, setting *s)
 			float v = Settings_NumValue(s), u = s->max > s->min ? Clamp01((v - s->min) / (s->max - s->min)) : 0;
 			qwl_rect_t tr = Rect(ctl.x, ctl.y + ctl.h / 2 - 3, ctl.w - 70, 6);
 			const char *txt = (s->step >= 1 || s->type == stt_intnum) ? va("%d", (int)floor(v + 0.5f)) : va("%.2f", v);
-			UI_NineSlice(tr, 3, "rr-surface-3", 1.0f);
-			UI_NineSlice(Rect(tr.x, tr.y, max(6.0f, tr.w * u), tr.h), 3, "rr-accent", 1.0f);
-			UI_Circle(tr.x + tr.w * u, tr.y + tr.h / 2, focus ? 8 : 7, COL_WHITE);
+			UI_SliderTrack(tr, u, focus, false);
 			UI_TextBox(Rect(ctl.x, ctl.y, ctl.w, ctl.h), TS(F_DISPLAY, 13, 0.02f, COL_WHITE), HA_RIGHT, VA_MIDDLE, txt);
 			set_track[slot] = tr;
 			UI_Region(HIT_SSLIDE0 + slot, Rect(tr.x - 8, row.y, tr.w + 16, row.h));
@@ -448,8 +449,13 @@ static void Draw_Settings(float dt)
 	setting *focus = NULL;
 	int i, slot = 0;
 
-	if (set_tab == SET_DEV) {   // the VFX Lab: all of the page its own
-		VfxLab_Draw(page, dt);
+	if (set_tab == SET_VOICE) {   // voice: all of the page its own
+		VoiceSettings_Draw(page, dt);
+		return;
+	}
+	if (set_tab == SET_DEV) {   // the labs: all of the page their own
+		if (set_group == SET_DEV_VOICE) VoiceLab_Draw(page, dt);
+		else VfxLab_Draw(page, dt);
 		return;
 	}
 	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);
@@ -548,7 +554,8 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
-	if (set_tab == SET_DEV) return VfxLab_Click(id);
+	if (set_tab == SET_VOICE) return VoiceLab_Click(id);
+	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Click(id) : VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
 		int idx = set_row_idx[id - HIT_SROW0];
 		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
@@ -591,6 +598,10 @@ static qbool Settings_Click(int id)
 // sliders follow the pointer while the button is held
 static void Settings_Mouse(const mouse_state_t *ms)
 {
+	if (set_tab == SET_VOICE || set_tab == SET_DEV) {
+		if (set_tab == SET_VOICE || set_group == SET_DEV_VOICE) VoiceLab_Mouse(ms);
+		return;
+	}
 	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) {
 		set_sel = set_row_idx[UI_Hover() - HIT_SSLIDE0];
 		Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
@@ -622,6 +633,7 @@ static void Settings_Persist(qwl_persist_t *p)
 static const char *Settings_TabLabel(int i)
 {
 	const char *name;
+	if (i == SET_VOICE) return "VOICE";
 	if (i == SET_DEV) return "DEV";
 	SetPage(i, &name);
 	return name;
@@ -639,7 +651,8 @@ static const char *Settings_GroupLabel(int i)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	int j, g = -1;
-	if (set_tab == SET_DEV) return i == 0 ? "VFX LAB" : NULL;
+	if (set_tab == SET_VOICE) return NULL;
+	if (set_tab == SET_DEV) return i == SET_DEV_VFX ? "VFX LAB" : i == SET_DEV_VOICE ? "VOICE LAB" : NULL;
 	for (j = 0; j < p->count; j++) {
 		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j]) && ++g == i) return p->settings[j].label;
 	}

@@ -20,7 +20,6 @@ enum {
 #define SHOP_TABS      5
 static const char *shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (qwl_shop_tab_t's order)
 #define RUNE_ASPECT    (99.0f / 128.0f)   // the rune's art (web /rune.png), w / h
-static const char *rarity_names[5] = { "common", "rare", "epic", "legendary", "mythic" };
 
 static int    shop_tab = 0;
 static int    shop_sel = -1;            // catalog index in the try-on panel
@@ -201,11 +200,11 @@ static void Draw_ShopPanel(qwl_rect_t r)
 		UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, "PICK AN ITEM TO TRY IT ON");
 		return;
 	}
-	UI_NineSlice(r, 14, va("shop-tint-r-%s", rarity_names[bound(0, it->rarity, 4)]), 0.35f);
+	UI_NineSlice(r, 14, RarityTint(it->rarity), 0.35f);
 	{
 		qwl_text_t k = TLabel(8.5f, RarityColor(it->rarity, 255)), nm = THead(26, COL_WHITE);
 		k.track = 0.3f; nm.track = 0.02f;
-		UI_TextAt(in.x, in.y, k, va("%s  -  %s", UI_Upper(rarity_names[bound(0, it->rarity, 4)]), ItemKindLabel(it)));
+		UI_TextAt(in.x, in.y, k, va("%s  -  %s", RarityName(it->rarity), ItemKindLabel(it)));
 		UI_TextFit(in.x, in.y + 18, nm, in.w, it->name);
 		in.y += 18 + UI_CapHeight(nm) + 22;
 	}

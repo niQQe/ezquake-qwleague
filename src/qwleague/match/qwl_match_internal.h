@@ -61,15 +61,61 @@ float Lobby_JoinAt(void);   // seconds from the draw to joining its server: its 
 typedef struct {
 	char  name[40], avatar[64], cover[48];
 	int   elo;
+	int   uid;    // their account (0: hidden; the mock's made up, < 0: in voice only as qwl_mock voice has them)
 	qbool me;
 } qwl_match_player_t;
 typedef struct {
 	qwl_match_player_t p[MATCH_PLAYERS];
 	int n, n_us;
 } qwl_roster_t;
+
+// Your team's voice on the room's portraits (qwl_match_voice.c): a teammate's
+// badge and ring (slot: their place in the roster, your side first), their
+// volume panel over it all; the mock's (qwl_mock voice: no relay).
+void  MatchVoice_Face(qwl_rect_t face, int slot);
+void  MatchVoice_Popup(void);
+void  MatchVoice_Mock(qbool on);
+void  MatchVoice_MockJoining(void);   // ...held joining (its spinner)
+void  MatchVoice_Persist(qwl_persist_t *p);
+
+// The lobby's pieces, the in-match view's too (qwl_match_room.c): the mode at the top left (its foot),
+// the sides either side of the band gy..gy + gh, the maps' width between them, a map card's frame, the title's frame
+#define LOBBY_SIDE_X     110      // a side this far in from the screen's edge
+#define LOBBY_HEX_BEZEL  0x3a3f52   // a map card's frame's band, as it is (picked, white; drawn, green)
+#define LOBBY_SHOT_DIM   0.55f   // a card's shot under what's on it: dimmed in the card's colour this much...
+#define LOBBY_SHOT_CLEAR 0.12f   // ...hardly at all, under the pointer or the one being played
+qwl_rect_t Lobby_Mode(float e, float dy);   // dy: lower than the lobby has it (PLAY's, under its nav); where it is
+void  Lobby_Sides(const qwl_roster_t *ro, float gy, float gh, float e);
+float Lobby_SideH(int n);   // a side of n players: its height
+float Lobby_GridW(const qwl_roster_t *ro);
+qwl_rect_t Lobby_CardFrame(qwl_rect_t r, const char *map, color_t bezel, float dim);   // the shot's rect: what goes on it
+void  Lobby_CardSink(qwl_rect_t r);
+void  Lobby_Frame(float cx, float by, float gap, qbool below, float k, color_t left, color_t right);   // about by, open over gap either side of cx (below: upside down), each half in its colour
+float Lobby_BendX(float gap);   // ...how far in from the left its bend reaches
+#define LOBBY_FRAME_UP   17      // ...its run over the title this far above by (qwl_match_lobby.c: measured off Overwatch's)...
+#define LOBBY_FRAME_DOWN 41      // ...out at the screen's edges this far below it, stepping between at 45 degrees
+
+// The room (qwl_match_room.c), both the match's views' between the ready
+// check and its end (the lobby's vote, the game on): the sides' light at the
+// edges; the band (the maps, the sides either side of it) centred under the
+// mode, between its title's frame and the frame mirrored under it, each half
+// in its side's colour; your team's voice a box at the foot, at the left.
+typedef struct {
+	float by, byb;   // the title's frame, the one under the band (Lobby_Frame's by)...
+	float gy, band;  // ...the band: its top, its height
+	qbool said;      // ...room for a line under it all (Room_SayY)
+} qwl_room_t;
+void  Room_Ground(float e);
+float Room_BandMax(qwl_rect_t mode, float gap);                // the tallest band there's room for (the mode where it is, the title's frame open gap either side)
+void  Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L);   // a band this tall: where it all goes
+void  Room_Frames(const qwl_room_t *L, float gap, float e);    // both frames, open gap either side of the middle (the title's)
+float Room_TitleY(const qwl_room_t *L, float e);               // the title's middle, on its frame's middle run...
+float Room_SayY(const qwl_room_t *L, float e);                 // ...and the line under it all's, on the mirror's
+void  Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e);   // the sides on the band, your team's voice at the foot
 typedef struct { char name[40]; color_t top, pants; } qwl_match_side_t;   // a side's name ("" none) and kit: shirt over pants
 qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name and kit, a ladder team's TEAM RED / BLUE
 void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd);   // a portrait's frame: the side's shirt over its pants
+float MatchFx_KitRadius(qwl_rect_t slot);   // ...its corners' radius (a talker's ring follows it)
 color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
 const qwl_roster_t *Match_Roster(void);         // the server's (Match_Session), else the mock's (the match found's size)
 const qwl_roster_t *Match_RosterMock(int n);    // ...the mock's, n of them (its faces the match's: Match_Id)

@@ -146,6 +146,14 @@ void MatchFx_MapGround(const char *map, float zoom, float e, float dim)
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * dim)));
 }
 
+// A portrait's frame's corner radius in its slot: the portrait's own, a gap
+// off it (MATCH_FACE_*), the corners parallel.
+float MatchFx_KitRadius(qwl_rect_t slot)
+{
+	float in = slot.w * (MATCH_FACE_LINE + MATCH_FACE_GAP);
+	return (slot.w - 2 * in) * QWL_AVATAR_SQ_R + in;
+}
+
 // A portrait's frame in its side's kit (the lobby's, VS's): the shirt's colour
 // over the pants', split across the middle as the game's scoreboard box is;
 // one colour, one frame.

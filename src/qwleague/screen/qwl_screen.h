@@ -18,7 +18,7 @@ void Menu_QWLeague_Draw(void);
 // Every client frame, the screen up or not: what must not wait for it to be
 // drawn (matchmaking: the queue's heartbeat, a match found popping it up).
 void Menu_QWLeague_Frame(void);
-// Over the game while a clip replays (qwl_clip.c): title, POV, progress.
+// Over the game, the screen down, while in voice: who's talking (qwl_voice_hud.c).
 void Menu_QWLeague_DrawOverlay(void);
 void Menu_QWLeague_Key(int key, wchar unichar);
 qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms);

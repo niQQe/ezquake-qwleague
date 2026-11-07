@@ -76,7 +76,7 @@ static void Draw_ViPlayer(const qwl_result_player_t *p, int i, int n, float cx, 
 	UI_BlendNormal();
 	Draw_HeroGlow(cx, f, h, c, light * e);
 	if (n > 1) UI_ModelSample(1.0f);   // (several: each at the screen's own pixels, so they all fit the frame's atlas)
-	Draw_Hero(cx, f, h, c, &vi_look[i], (unsigned)(i + 1) * 7, NULL, dt, e);
+	Draw_Hero(cx, f, h, 0, c, &vi_look[i], (unsigned)(i + 1) * 7, NULL, dt, e);
 	o = PushAlpha(e);
 	UI_Card(plate, QWL_RGB(MATCH_HEX_PANEL, 255));
 	UI_Fill(Rect(plate.x, plate.y, plate.w, 3), c);   // its side's colour along its top

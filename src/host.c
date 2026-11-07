@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #include <SDL.h>
 #include "quakedef.h"
+#include "qwl_voice.h"
 #include "EX_browser.h"
 #include "fs.h"
 #include "gl_model.h"
@@ -879,6 +880,7 @@ void Host_Shutdown (void)
 #endif
 
 	Central_Shutdown();
+	QWL_Voice_Shutdown();   // QWLeague voice: say goodbye to the relay, close the devices
 	CL_Shutdown ();
 	NET_Shutdown ();
 	Con_Shutdown();

@@ -1179,6 +1179,9 @@ setting settbinds_arr[] = {
 	ADDSET_SEPARATOR("Chat settings"),
 	ADDSET_BIND	("Chat", "messagemode"),
 	ADDSET_BIND	("Teamchat", "messagemode2"),
+	ADDSET_BIND	("Push to talk", "+qwl_voice"),
+	ADDSET_BIND	("Voice: mute mic", "qwl_voice_mutetoggle"),
+	ADDSET_BIND	("Voice: deafen", "qwl_voice_deafentoggle"),
 
 	ADDSET_SEPARATOR("Miscellaneous"),
 	ADDSET_BIND("Show Scores", "+showscores"),

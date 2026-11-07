@@ -107,6 +107,8 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_ROW_TOP       QWL_RGB(QWL_HEX_BOX_TOP, 255)
 #define COL_ROW_ME        QWL_RGB(0x2e1a17, 255)   // ...yours (warm: the accent's)
 #define COL_BOX_RIM       QWL_RGB(QWL_HEX_BOX_RIM, 255)
+#define QWL_HEX_DANGER    0x5a1824                 // a danger button's fill (BTN_DANGER): the loss red deep in the dark, on any box...
+#define QWL_HEX_DANGER_HOT 0x7c1f30                // ...lighter under the pointer
 #define COL_WELL          QWL_RGB(0x141519, 255)   // a well in a box, darker than it: a player's slip, a bar's groove
 #define COL_GROOVE        QWL_RGB(0x2a2b31, 255)   // a bar's groove on a well
 #define COL_QWLR_GOLD     QWL_RGB(0xf0a92c, 255)   // a 2.00+ rating's pill: its warm wash...
@@ -330,10 +332,8 @@ float UI_ParagraphCentred(float cx, float y, qwl_text_t t, float max_w, float li
 // ---------------------------------------------------------------------------
 // widgets
 
-typedef enum { PANEL_RAISED, PANEL_SUNKEN, PANEL_GHOST, PANEL_INK } qwl_panel_t;
-typedef enum { BTN_PRIMARY, BTN_MUTED } qwl_button_t;
+typedef enum { BTN_PRIMARY, BTN_MUTED, BTN_DANGER } qwl_button_t;   // DANGER: what cuts someone off (a mute, a kick), deep red
 
-void  UI_Panel(qwl_rect_t r, qwl_panel_t kind);
 // Rounded gradient plate + glow, centred caps label; registers id. Returns
 // true when hovered (for sounds / tooltips).
 qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow);
@@ -376,7 +376,7 @@ void    UI_GrowEnd(void);                                    // ...till here
 float   UI_EaseK(int key, qbool on);                      // eased 0..1 toward `on` (a card hot while anything on it is)
 void    UI_ChevronButton(int id, qwl_rect_t r, int dir);     // dir -1 left, +1 right
 float   UI_Badge(float x, float y, float h, const char *str, color_t fg, const char *rim);
-void    UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame, color_t ring, float glow);
+void    UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame);   // the avatar in its frame (none: alone)
 void    UI_PlayDisc(float cx, float cy, float r, float k, qbool busy);
 color_t UI_QwlrColor(float r);
 const char *UI_QwlrTier(float r);
@@ -395,7 +395,10 @@ typedef struct { float x, w; qbool live; } qwl_glide_t;
 void  UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed);
 // Nav cells (the top bar's, a page's sub-bar): hover wash, the open one filled and bordered.
 void  UI_NavCell(qwl_rect_t cell, int id, qbool on, float k);
-void  UI_Flash(int id);   // a press: its nav cell flashes white
+void  UI_Flash(int id);   // a press: its nav cell flashes white...
+#define UI_FLASH_S 0.45f    // ...going out over this long
+float   UI_FlashSince(int id);     // seconds since id was pressed (long ago: 10)
+color_t UI_FlashColor(float e);    // the flash's colour e (0..1, eased) into it
 float UI_SubNavWidth(float px, float pad, const char *const *labels, const char *const *icons, int n);
 void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in);
 void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in);
@@ -403,6 +406,13 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 // of `inert` dims chip i and leaves it unclickable. Returns the row's width.
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
+// An OFF | ON switch in sw, the live side lit (no region: the row it sits in has one).
+void  UI_OnOff(qwl_rect_t sw, qbool on);
+// A square button with an icon on it, in fill (lighter under the pointer), the icon in ink.
+void  UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink);
+// A slider's track: filled to u (0..1), the knob there, bigger while hot;
+// dim fills it muted (a muted speaker's volume).
+void  UI_SliderTrack(qwl_rect_t track, float u, qbool hot, qbool dim);
 
 void    UI_Card(qwl_rect_t r, color_t c);                  // a flat card in its own colour, its corners soft
 void    UI_Box(qwl_rect_t r, color_t c);                   // ...a box (c: COL_ROW and its kin), edged in COL_BOX_RIM
@@ -440,5 +450,15 @@ typedef struct { float pos, to, max; } qwl_scroll_t;
 void  UI_ScrollStep(qwl_scroll_t *s, float dt);     // once a frame, before drawing at -pos
 void  UI_ScrollBy(qwl_scroll_t *s, float units);
 void  UI_ScrollReset(qwl_scroll_t *s);
+
+// A turntable: a thing on show (a relic, the warrior) dragged left / right to
+// turn it, a double-click putting it back facing you. The page draws it at
+// `yaw` and keeps `over` where it's drawn.
+typedef struct { float yaw; qbool drag; double touched, click_t; qwl_rect_t over; } qwl_turn_t;
+#define UI_TURN_IDLE 4.0   // seconds after a drag before it's left alone (UI_TurnIdle)
+struct mouse_state_s;
+void  UI_TurnReset(qwl_turn_t *t);                                   // facing you, not dragged
+void  UI_TurnMouse(qwl_turn_t *t, const struct mouse_state_s *ms);   // a press on it, a drag, a double-click
+qbool UI_TurnIdle(const qwl_turn_t *t);                              // let go of a while (the page's own idle motion: easing back, turning by itself)
 
 #endif

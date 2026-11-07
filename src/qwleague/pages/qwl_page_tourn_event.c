@@ -270,7 +270,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D)
 		if (ch) {
 			Draw_Banner(Rect(c.x + c.w / 2 - WP(40), c.y + WP(46), WP(80), WP(90)), ch->name, ch->team, ch->topcolor, ch->bottomcolor, 0.3f);
 			UI_TextBox(Rect(c.x + WP(10), c.y + WP(150), c.w - WP(20), 0), THead(WP(20), COL_WHITE), HA_CENTER, VA_TOP, ch->name);
-			UI_PicTint(Rect(c.x + c.w / 2 - WP(8), c.y + WP(186), WP(16), WP(16)), "icon-star", gold, 1.0f);
+			UI_PicTint(Rect(c.x + c.w / 2 - WP(8), c.y + WP(186), WP(16), WP(16)), "icon-star-fill", gold, 1.0f);
 		}
 		else {
 			UI_TextBox(Rect(c.x, c.y + WP(96), c.w, 0), THead(WP(26), COL_FG_FAINT), HA_CENTER, VA_TOP, "?");

@@ -15,6 +15,7 @@
     { "name": "libjpeg-turbo", "default-features": false },
     { "name": "libavif", "default-features": false, "features": ["dav1d"] },
     { "name": "freetype", "default-features": false, "features": ["zlib"] },
+    { "name": "opus", "default-features": false },
     { "name": "libsndfile", "default-features": false, "features": ["external-libs"] },
     { "name": "alsa", "default-features": false, "platform": "linux" },
     { "name": "sdl2", "default-features": false, "platform": "windows, osx" },

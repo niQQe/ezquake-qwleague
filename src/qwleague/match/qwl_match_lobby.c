@@ -4,7 +4,8 @@ web's ballot): on the ground's greys the modal laid, VOTE FOR YOUR MAPS and the
 seconds left, its bars either side shrinking as they run; every map in the
 mode's season pool (/api/season/maps) as a card — its shot, its name, its
 chance of being played, a pick and a ban; your side down the left, theirs
-down the right, a portrait and a name each in its side's colour.
+down the right, a portrait and a name each in its side's colour; under
+yours, your team's voice (qwl_match_voice.c), each of you ringed as you talk.
 
 The vote is the web's (backend config.py, frontend mapVote.ts): each player
 picks and bans a few maps (2 + 2, fewer on a small pool), each on a distinct
@@ -20,14 +21,11 @@ others vote as the time runs.)
 
 #include "qwl_match_internal.h"
 
-#define LB_HEX_BEZEL  0x3a3f52   // a map's card: its frame's band (picked, white; drawn, green)...
-#define LB_HEX_BEZEL_HOT 0x5c6380 // ...lighter under the pointer...
+#define LB_HEX_BEZEL_HOT 0x5c6380 // a map card's band (LOBBY_HEX_BEZEL) lighter under the pointer...
 #define LB_HEX_BANNED 0x7a2a32   // ...yours banned
 #define LB_FRAME_CELL 16         // the frame (qwl_assets.py's lobby_frame): a corner's cell...
 #define LB_FRAME_IN   9.5f       // ...the shot this far in, its corners this round...
 #define LB_FRAME_R    6.5f
-#define LB_SHOT_DIM   0.55f      // the shot under a card's name, chance and votes: dimmed in the card's colour this much...
-#define LB_SHOT_DIM_HOT 0.12f    // ...hardly at all under the pointer, the band lighter, the line white
 #define LB_CHANCE_HIGH 1.25f     // a map's chance this much over an even share green, this much under red...
 #define LB_CHANCE_LOW  0.75f
 #define LB_CHANCE_POP  0.14f     // ...as it moves it pops this long...
@@ -48,15 +46,14 @@ others vote as the time runs.)
 #define LB_COL_GAP    16
 #define LB_CARD_H     76         // ...a row this tall at most (less, should they not all fit)
 #define LB_GAP        8
-#define LB_HEAD_H     150        // the title and its frame above the maps, the ballot and its below: this much room kept for each (from the bar, from the foot)
-#define LB_SIDE_X     110        // a side this far in from the screen's edge
 #define LB_MODE_H     54         // the mode (Overwatch's ROLE QUEUE) at the top left, over your side: this tall...
-#define LB_MODE_Y     24         // ...this far under the bar, what it is under it
+#define LB_MODE_Y     16         // ...this far under the bar (the lobby has the whole screen: on PLAY lower, under its nav), what it is under it
 #define LB_MODE_SLIDE 30         // ...sliding in from this far left
 #define LB_SIDE_ELO   0.62f      // a player's elo under their name, this much its size
 #define LB_SIDE_ROW_GAP 20       // a player down a side: their portrait (lb_side_face: the fewer a side, the larger), this under it
 #define LB_BAR_W      160        // the title's bars (fuses), each, at the start...
-#define LB_FUSE_H     9          // ...this thick...
+#define LB_FUSE_H     9          // ...this thick, this far under the title's middle (its frame's run)...
+#define LB_FUSE_DROP  11
 #define LB_FUSE_BURNT 0.82f      // ...what's burnt of them toned this far toward the ground...
 #define LB_FUSE_HEAT  44         // ...hotter this far up to where they burn, cooling this far behind it...
 #define LB_FUSE_COOL  70
@@ -67,18 +64,13 @@ others vote as the time runs.)
 #define LB_FUSE_EMBERS 6         // ...embers drifting up...
 #define LB_FUSE_BURST 0.85f      // ...flaring up once every this long
 #define LB_IN_T       0.35f      // what arrives takes this
-#define LB_HEX_FRAME  0x2d4f86   // the title's frame (Draw_LbFrame, measured off Overwatch's): a thin line this colour...
-#define LB_HDR_LINE   2          // ...this thick...
-#define LB_HDR_UP     17         // ...over the fuses this far above their middle...
-#define LB_HDR_DOWN   41         // ...out at the screen's edges this far below it, stepping between at 45 degrees...
+#define LB_TITLE      "VOTE FOR YOUR MAPS"
+#define LB_HDR_LINE   2          // the title's frame (Lobby_Frame, measured off Overwatch's: LOBBY_FRAME_*): a thin line this thick...
 #define LB_HDR_PAST   14         // ...just past the fuses' outer ends; running in to this far short of their inner ends...
 #define LB_HDR_SHORT  10
-#define LB_HDR_R      10         // ...its corners this round; its edge-most run this far off the maps (above them, the title's; below, the ballot's mirrored)
-#define LB_HDR_CLEAR  64
-#define LB_HDR_TAB_W  94         // a lighter tab on it at the screen's edge, this long...
-#define LB_HDR_TAB_H  9          // ...this thick, its inner end cut at 45 degrees...
-#define LB_HDR_TAB_A  0.55f      // ...this strong
-#define LB_GROUND_LIGHT 0.32f    // the ground lit (Overwatch's lobby is lit blue, not black): a deep cyan light this strong
+#define LB_HDR_R      10         // ...its corners this round
+#define LB_HDR_TAB_W  94         // a tab on it at the screen's edge, as solid as it, this long...
+#define LB_HDR_TAB_H  9          // ...this thick, its inner end cut at 45 degrees
 #define LB_BTN        30         // a pick / ban button: this tall...
 #define LB_HEX_BTN    0xdcdde3   // ...white (whiter under the pointer)...
 #define LB_HEX_BTN_OFF 0x6c6f7b  // ...grey when you've none left
@@ -379,22 +371,28 @@ static void Lb_RoundedPath(const float *x, const float *y, int n, float r, float
 // its inner end cut. by: the fuses' middle; gap: their inner ends from cx.
 // below: the same upside down (the ballot's, under the maps). k: how far
 // in (the lines ignore the overall alpha: k carries it).
-static void Draw_LbFrame(float cx, float by, float gap, qbool below, float k)
+// How far out from the middle the title's frame's bend sets off (its top
+// end; it reaches LOBBY_FRAME_UP + LOBBY_FRAME_DOWN further, down to the
+// edge's run): past the gap and the fuses either side of it.
+static float Lb_BendIn(float gap)
 {
-	color_t c = QWL_RGB(LB_HEX_FRAME, 255), line = QWL_RGB(LB_HEX_FRAME, (int)(255 * k));
-	float f = below ? -1 : 1, yu = by - f * LB_HDR_UP, yl = by + f * LB_HDR_DOWN, ty = below ? yl : yl - LB_HDR_TAB_H, o;
-	int s, i;
-	for (s = -1; s <= 1; s += 2) {   // the left, then the right
-		float xt = cx + s * (gap + LB_BAR_W + LB_HDR_PAST), edge = s < 0 ? 0 : CW;
-		float px[4] = { edge, xt + s * (LB_HDR_UP + LB_HDR_DOWN), xt, cx + s * (gap - LB_HDR_SHORT) }, py[4] = { yl, yl, yu, yu };   // the step out from xt at 45 degrees, either way up
+	return gap + LB_BAR_W + LB_HDR_PAST;
+}
+
+void Lobby_Frame(float cx, float by, float gap, qbool below, float k, color_t left, color_t right)
+{
+	float f = below ? -1 : 1, yu = by - f * LOBBY_FRAME_UP, yl = by + f * LOBBY_FRAME_DOWN, ty = below ? yl : yl - LB_HDR_TAB_H;
+	float y0 = UI_SnapY(ty), y1 = UI_SnapY(ty + LB_HDR_TAB_H), row = 1.0f / qwl_ui.s, y;   // (the tab a screen pixel a row: its cut sharp)
+	int s;
+	for (s = -1; s <= 1; s += 2) {   // the left, then the right, each in its colour (its lines out of the ground as it comes in: UI_Line keeps no alpha)
+		color_t c = s < 0 ? left : right, line = ColorMix(QWL_RGB(QWL_HEX_BG, 255), c, k);
+		float xt = cx + s * Lb_BendIn(gap), edge = s < 0 ? 0 : CW;
+		float px[4] = { edge, xt + s * (LOBBY_FRAME_UP + LOBBY_FRAME_DOWN), xt, cx + s * (gap - LB_HDR_SHORT) }, py[4] = { yl, yl, yu, yu };   // the step out from xt at 45 degrees, either way up
 		Lb_RoundedPath(px, py, 4, LB_HDR_R, LB_HDR_LINE, line);
-		o = PushAlpha(LB_HDR_TAB_A);
-		UI_Fill(Rect(s < 0 ? 0 : CW - (LB_HDR_TAB_W - LB_HDR_TAB_H), ty, LB_HDR_TAB_W - LB_HDR_TAB_H, LB_HDR_TAB_H), c);
-		for (i = 0; i < LB_HDR_TAB_H; i++) {   // its end cut at 45 degrees, a pixel a row (upside down below)
-			float w = LB_HDR_TAB_H - i;
-			UI_Fill(Rect(s < 0 ? LB_HDR_TAB_W - LB_HDR_TAB_H : CW - LB_HDR_TAB_W + i, below ? ty + LB_HDR_TAB_H - 1 - i : ty + i, w, 1), c);
+		for (y = y0; y < y1 - row / 2; y += row) {   // the tab: its rows longest along the line it's on, shorter a row away (its end cut at 45 degrees)
+			float w = LB_HDR_TAB_W - (below ? y - y0 : y1 - y - row);
+			UI_Fill(Rect(s < 0 ? 0 : CW - w, y, w, row), c);   // (a fill keeps the alpha it's drawn under: the line's colour as it is)
 		}
-		PopAlpha(o);
 	}
 }
 
@@ -408,7 +406,7 @@ static int Lb_SideSize(int n)
 }
 
 // A side's height: its players' rows.
-static float Lb_SideH(int n)
+float Lobby_SideH(int n)
 {
 	float face = lb_side_face[Lb_SideSize(n)].face;
 	return n < 1 ? 0 : face + (n - 1) * (face + LB_SIDE_ROW_GAP);
@@ -425,7 +423,7 @@ static float Lb_SideReach(const qwl_roster_t *ro, int first, int n)
 		float nw = min(300.0f, UI_TextWidth(nt, QwPlain(ro->p[i].name))), ew = UI_TextWidth(et, FmtThousands(ro->p[i].elo)) + 6 + UI_TextWidth(et, "ELO");
 		w = max(w, max(nw, ew));
 	}
-	return n > 0 ? LB_SIDE_X + fs + 20 + w : 0;
+	return n > 0 ? LOBBY_SIDE_X + fs + 20 + w : 0;
 }
 
 // A side: a player a row, a square portrait framed in the side's colour and
@@ -448,7 +446,8 @@ static void Draw_LbSide(const qwl_roster_t *ro, float x, float y, qbool right, i
 		qwl_rect_t pic = RInset(face, fs * (MATCH_FACE_LINE + MATCH_FACE_GAP));
 		float ty = ry + (fs - nh - gap - eh) / 2, tx = right ? face.x - 20 - 300 : face.x + face.w + 20;
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
-		MatchFx_KitFrame(face, pic.w * QWL_AVATAR_SQ_R + fs * (MATCH_FACE_LINE + MATCH_FACE_GAP), &sd);   // its frame, a gap off it, the corners parallel
+		MatchFx_KitFrame(face, MatchFx_KitRadius(face), &sd);   // its frame, a gap off it, the corners parallel
+		if (!right) MatchVoice_Face(face, p);   // yours: ringed as they talk, their voice's state
 		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo, in its tier's colour
 		UI_TextBox(Rect(tx, ty, 300, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, name);
 		{   // the number, "ELO" after it in grey
@@ -504,6 +503,27 @@ static void Draw_LbChance(int m, float x, float y, qwl_text_t t, float chance)
 	UI_ScaleEnd();
 }
 
+// A map's card's frame: the shot across it (cut to the card's shape: its
+// middle), dimmed `dim` in a card's colour under what goes on it, then the
+// frame over it — a band in `bezel`, a dark line hugging the shot (LB_FRAME_IN
+// in all: qwl_assets.py's lobby_frame). Returns the shot's rect.
+qwl_rect_t Lobby_CardFrame(qwl_rect_t r, const char *map, color_t bezel, float dim)
+{
+	qwl_rect_t in = RInset(r, LB_FRAME_IN);
+	UI_Card(in, QWL_RGB(MATCH_HEX_PANEL, 255));
+	UI_PicRounded(in, MapShot(map), SHOT_ASPECT, LB_FRAME_R, 1.0f);
+	UI_PicRoundedTintAt(in, in, "solid-white", QWL_RGB(MATCH_HEX_PANEL, 255), LB_FRAME_R, dim);
+	UI_NineSlice(r, LB_FRAME_CELL, "lb-frame-dark", 1.0f);
+	UI_NineSliceTint(r, LB_FRAME_CELL, "lb-frame-band", bezel, 1.0f);
+	return in;
+}
+
+// ...sunk: the ground laid over it a little (the frame's own corners).
+void Lobby_CardSink(qwl_rect_t r)
+{
+	UI_NineSliceTint(r, LB_FRAME_CELL, "rr-white", QWL_RGB(QWL_HEX_BG, 255), LB_WAIT_DIM / 255.0f);
+}
+
 // A map's card, a row of its column, after Overwatch's: a frame round it (a
 // band, a dark line hugging the shot), the shot across it, on it its name,
 // its chance, and a pick and a ban with how many cast each. The band slate;
@@ -516,8 +536,8 @@ static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e)
 	int h = UI_Hover();
 	float hk = UI_EaseK(HIT_LOBBY_CARD0 + m, open && (h == HIT_LOBBY_CARD0 + m || h == HIT_LOBBY_PICK0 + m || h == HIT_LOBBY_BAN0 + m));   // under the pointer, it or its buttons: one weight, no dip between them
 	qwl_text_t nm = THead(22, COL_WHITE), pc = THead(26, Lb_ChanceColor(chance));
-	color_t bezel = !open ? QWL_RGB(LB_HEX_BEZEL, 255) : mine_p ? COL_WHITE : mine_b ? QWL_RGB(LB_HEX_BANNED, 255)
-	              : ColorMix(QWL_RGB(LB_HEX_BEZEL, 255), QWL_RGB(LB_HEX_BEZEL_HOT, 255), hk);
+	color_t bezel = !open ? QWL_RGB(LOBBY_HEX_BEZEL, 255) : mine_p ? COL_WHITE : mine_b ? QWL_RGB(LB_HEX_BANNED, 255)
+	              : ColorMix(QWL_RGB(LOBBY_HEX_BEZEL, 255), QWL_RGB(LB_HEX_BEZEL_HOT, 255), hk);
 	float old;
 	qwl_rect_t in;
 	picks = lb.picks[m];
@@ -525,14 +545,7 @@ static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e)
 	r = ROffset(r, 0, 26 * (1 - e));
 	old = PushAlpha(e);
 
-	// the shot (dimmed under what's on it), then the frame over it: the band, a
-	// dark line hugging the shot (LB_FRAME_IN in all: qwl_assets.py's lobby_frame)
-	in = RInset(r, LB_FRAME_IN);
-	UI_Card(in, QWL_RGB(MATCH_HEX_PANEL, 255));
-	UI_PicRounded(in, MapShot(lb.maps[m]), SHOT_ASPECT, LB_FRAME_R, 1.0f);   // cut to the card's shape: its middle
-	UI_PicRoundedTintAt(in, in, "solid-white", QWL_RGB(MATCH_HEX_PANEL, 255), LB_FRAME_R, LB_SHOT_DIM + (LB_SHOT_DIM_HOT - LB_SHOT_DIM) * hk);
-	UI_NineSlice(r, LB_FRAME_CELL, "lb-frame-dark", 1.0f);
-	UI_NineSliceTint(r, LB_FRAME_CELL, "lb-frame-band", bezel, 1.0f);
+	in = Lobby_CardFrame(r, lb.maps[m], bezel, LOBBY_SHOT_DIM + (LOBBY_SHOT_CLEAR - LOBBY_SHOT_DIM) * hk);
 
 	// across the shot: its name; its chance, the pick and the ban at its end
 	if (open) UI_Region(HIT_LOBBY_CARD0 + m, r);   // under its buttons (theirs drawn after)
@@ -543,7 +556,46 @@ static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e)
 		Draw_LbButton(HIT_LOBBY_PICK0 + m, Rect(bx, my - LB_BTN / 2, bw, LB_BTN), true, picks, mine_p, open && (mine_p || (!mine_b && Lb_Mine(1) < lb.budget_picks)));
 		Draw_LbButton(HIT_LOBBY_BAN0 + m, Rect(bx + bw + 6, my - LB_BTN / 2, bw, LB_BTN), false, bans, mine_b, open && (mine_b || (!mine_p && Lb_Mine(-1) < lb.budget_bans)));
 	}
-	if (!open) UI_NineSliceTint(r, LB_FRAME_CELL, "rr-white", QWL_RGB(QWL_HEX_BG, 255), LB_WAIT_DIM / 255.0f);   // the vote closed: sunk a little (the frame's own corners)
+	if (!open) Lobby_CardSink(r);   // the vote closed: sunk a little
+	PopAlpha(old);
+}
+
+// The maps' column at most as wide as fits between the sides' names.
+float Lobby_GridW(const qwl_roster_t *ro)
+{
+	return min((float)LB_GRID_W, CW - 2 * (max(Lb_SideReach(ro, 0, ro->n_us), Lb_SideReach(ro, ro->n_us, ro->n - ro->n_us)) + LB_GRID_CLEAR));
+}
+
+// The mode at the top left (RANKED 1ON1), what it is under it (SOLO - BEST
+// OF 3), sliding in, dy lower than the lobby has it. Returns where it is at
+// rest (what's laid out round it holds still as it slides in).
+qwl_rect_t Lobby_Mode(float e, float dy)
+{
+	float old = PushAlpha(e), x = LOBBY_SIDE_X - LB_MODE_SLIDE * (1 - e), y = BAR_H + LB_MODE_Y + dy, sy, w, sw;
+	qwl_text_t md = THead(LB_MODE_H, COL_FG), st = TLabel(14, COL_FG_2);
+	md.track = 0.02f; st.track = 0.3f;
+	w = UI_TextAt(x, y, md, Match_QueueName(0));
+	sy = y + UI_CapHeight(md) + 16;
+	sw = 3 + UI_TextAt(x + 3, sy, st, Match_FoundSub());   // (not inside max: a macro, it'd draw it twice)
+	w = max(w, sw);
+	PopAlpha(old);
+	return Rect(LOBBY_SIDE_X, y, w, sy + UI_CapHeight(st) - y);
+}
+
+// How far in from the left the title's frame's bend reaches, open gap either side of the middle (Lobby_Frame).
+float Lobby_BendX(float gap)
+{
+	return CW / 2 - Lb_BendIn(gap) - (LOBBY_FRAME_UP + LOBBY_FRAME_DOWN);
+}
+
+// The sides: yours on the left, theirs on the right, each centred on the band
+// gy..gy + gh (your teammates' voice on their portraits).
+void Lobby_Sides(const qwl_roster_t *ro, float gy, float gh, float e)
+{
+	int side = ro->n_us, total = ro->n;
+	float old = PushAlpha(e);
+	Draw_LbSide(ro, LOBBY_SIDE_X, gy + (gh - Lobby_SideH(side)) / 2, false, 0, side, e);
+	Draw_LbSide(ro, CW - LOBBY_SIDE_X, gy + (gh - Lobby_SideH(total - side)) / 2, true, side, total - side, e);
 	PopAlpha(old);
 }
 
@@ -601,103 +653,82 @@ void Lobby_Draw(float t)
 {
 	const qwl_mm_t *mt = Match_Session();
 	const qwl_roster_t *ro = Match_Roster();
-	int total, side, i;
-	float vt = t - LOBBY_VOTE_AT, left, rt, cx = CW / 2, chance[LB_MAPS];
-	float top = BAR_H + 10, gy, gh, cw, ch, gw, avail, heard_t, heard_rt;
+	int i;
+	float vt = t - LOBBY_VOTE_AT, left, rt, cx = CW / 2, chance[LB_MAPS], e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T);
+	float gy, gh, cw, ch, gw, lgap, heard_t, heard_rt;
 	int rows, cols;
+	qwl_rect_t mode;
+	qwl_room_t L;
 	Lobby_Ensure();
 	if (mt) Lobby_Live(mt, &left, &rt);
 	else Lobby_Mock(vt, &left, &rt);
-	total = ro->n;
-	side = ro->n_us;
 	heard_t = MatchFx_Heard(lb.heard_t, t);
 	heard_rt = MatchFx_Heard(lb.heard_rt, rt);
 	Lb_Chances(chance);
-	// the maps a row each, stacked in one column or two (and the sides on them), centred
-	// on the screen whatever the title above: as wide as fits between the sides' names,
-	// as tall as keeps them clear of the title (the same room left below)
-	gw = min((float)LB_GRID_W, CW - 2 * (max(Lb_SideReach(ro, 0, side), Lb_SideReach(ro, side, total - side)) + LB_GRID_CLEAR));
-	avail = CH - 2 * (top + LB_HEAD_H);
+	// the room (qwl_match_room.c, the game on's too): its ground, the mode at the top
+	// left; the maps a row each, stacked in one column or two between the sides, as
+	// wide as fits between the sides' names, as tall as the room has under its title
+	Room_Ground(e);
+	mode = Lobby_Mode(e, 0);
+	{   // the title's frame open as wide as the title and its seconds need (kept as they go: the room holds still)
+		qwl_text_t tt = THead(50, COL_WHITE), num = THead(50, COL_ACCENT);
+		tt.track = 0.02f;
+		lgap = (UI_TextWidth(tt, LB_TITLE) + Lb_DigitW(num) * 2 + 18) / 2 + 30;
+	}
+	gw = Lobby_GridW(ro);
 	cols = lb.n > LB_ONE_COL ? 2 : 1;
 	rows = max(1, (lb.n + cols - 1) / cols);
 	cw = min((float)LB_COL_W, (gw - (cols - 1) * LB_COL_GAP) / cols);
-	ch = min((float)LB_CARD_H, (avail - (rows - 1) * LB_GAP) / rows);
+	ch = min((float)LB_CARD_H, (Room_BandMax(mode, lgap) - (rows - 1) * LB_GAP) / rows);
 	gh = rows * ch + (rows - 1) * LB_GAP;
-	gy = (CH - gh) / 2;
-
-	// the ground lit, a deep cyan light over it
-	UI_BlendAdd();
-	MatchFx_Light(cx, CH * 0.45f, CW * 1.5f, CH * 1.4f, "glow-white", MATCH_HEX_PHASE, LB_GROUND_LIGHT * ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
-	UI_BlendNormal();
+	Room_Layout(max(gh, Lobby_SideH(max(ro->n_us, ro->n - ro->n_us))), mode, lgap, &L);
+	gy = L.gy + (L.band - gh) / 2;
 
 	// over the maps the title, the seconds left (the last ticking, flashing white), its
 	// bars either side shrinking as they run, its frame; under them, the frame upside
 	// down, the ballot (what's left of yours) in it
 	{
-		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), y, byb = gy + gh + LB_HDR_DOWN + LB_HDR_CLEAR + 20 * (1 - e);
+		float old = PushAlpha(e), y, ty = Room_TitleY(&L, e);
 		int left_s = (int)ceil(left * (mt ? Match_VoteWindow() : LOBBY_VOTE_SECS));
 		qwl_text_t tt = THead(50, COL_WHITE), num, sub = TLabel(16, COL_FG_2);
-		const char *title = "VOTE FOR YOUR MAPS";
 		const char *secs = lb.n_drawn ? "" : va("%d", left_s);
-		float tw, nw, x, by, gap;
+		float tw, nw, x;
 		if (!lb.n_drawn && left_s != lb.clock_was) {
 			if (lb.clock_was && left_s >= 1 && left_s <= LB_CLOCK_LAST) { UI_Sound(QWL_SND_CLOCK); lb.clock_at = UI_Now(); }
 			lb.clock_was = left_s;
 		}
 		num = THead(50, lb.clock_at ? ColorMix(COL_WHITE, COL_ACCENT, Clamp01((float)(UI_Now() - lb.clock_at) / LB_CLOCK_T)) : COL_ACCENT);
 		tt.track = 0.02f; sub.track = 0.3f;
-		tw = UI_TextWidth(tt, title);
+		tw = UI_TextWidth(tt, LB_TITLE);
 		nw = secs[0] ? Lb_DigitW(num) * 2 + 18 : 0;   // room for two, so 9 after 10 holds still too
 		x = cx - (tw + nw) / 2;
-		by = gy - LB_HDR_DOWN - LB_HDR_CLEAR - 20 * (1 - e);
-		y = by - UI_CapHeight(tt) / 2;
-		gap = (tw + nw) / 2 + 30;
-		Draw_LbFrame(cx, by, gap, false, e);
-		Draw_LbFrame(cx, byb, gap, true, e);
-		UI_TextAt(x, y, tt, title);
+		y = ty - UI_CapHeight(tt) / 2;
+		Room_Frames(&L, lgap, e);
+		UI_TextAt(x, y, tt, LB_TITLE);
 		if (secs[0]) Lb_Digits(x + tw + 18, y, num, secs);
 		if (!lb.n_drawn) {
-			Draw_LbFuse(cx - gap, by, -1, left);
-			Draw_LbFuse(cx + gap, by, 1, left);
+			Draw_LbFuse(cx - lgap, ty + LB_FUSE_DROP, -1, left);   // (just under the frame's run the title's on)
+			Draw_LbFuse(cx + lgap, ty + LB_FUSE_DROP, 1, left);
 		}
-		UI_TextBox(Rect(0, byb, CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
-		           ? "THE VOTE IS CLOSED"
-		           : va("PICKS LEFT %d  -  BANS LEFT %d", lb.budget_picks - Lb_Mine(1), lb.budget_bans - Lb_Mine(-1)));   // short: in the frame's gap, as the title is in its
+		if (L.said)
+			UI_TextBox(Rect(0, Room_SayY(&L, e), CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
+			           ? "THE VOTE IS CLOSED"
+			           : va("PICKS LEFT %d  -  BANS LEFT %d", lb.budget_picks - Lb_Mine(1), lb.budget_bans - Lb_Mine(-1)));   // short: in the frame's gap, as the title is in its
 		PopAlpha(old);
 	}
 
-	// the mode at the top left (RANKED 1ON1), what it is under it (SOLO - BEST OF 3)
-	{
-		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), x = LB_SIDE_X - LB_MODE_SLIDE * (1 - e), y = BAR_H + LB_MODE_Y;
-		qwl_text_t md = THead(LB_MODE_H, COL_FG), st = TLabel(14, COL_FG_2);
-		md.track = 0.02f; st.track = 0.3f;
-		UI_TextAt(x, y, md, Match_QueueName(0));
-		UI_TextAt(x + 3, y + UI_CapHeight(md) + 16, st, Match_FoundSub());
-		PopAlpha(old);
-	}
-
-	// at the screen's edges, each side's light (after the hex frames' pillars)
-	MatchFx_SideEdge(false, ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
-	MatchFx_SideEdge(true, ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
-
-	// the sides: yours on the left, theirs on the right, centred on the maps
-	{
-		float e = ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T), old = PushAlpha(e), y = gy;
-		Draw_LbSide(ro, LB_SIDE_X, y + (gh - Lb_SideH(side)) / 2, false, 0, side, e);
-		Draw_LbSide(ro, CW - LB_SIDE_X, y + (gh - Lb_SideH(total - side)) / 2, true, side, total - side, e);
-		PopAlpha(old);
-	}
+	Room_Sides(ro, &L, e);
 
 	// the maps, down the first column then the second, all coming in with the rest
 	for (i = 0; i < lb.n; i++) {
 		float gx = cx - (cols * cw + (cols - 1) * LB_COL_GAP) / 2 + (i / rows) * (cw + LB_COL_GAP);
-		Draw_LbCard(Rect(gx, gy + (i % rows) * (ch + LB_GAP), cw, ch), i, chance[i], ArriveIn(t, LOBBY_VOTE_AT, LB_IN_T));
+		Draw_LbCard(Rect(gx, gy + (i % rows) * (ch + LB_GAP), cw, ch), i, chance[i], e);
 	}
 
 	// as it comes in, VOTE FOR YOUR MAPS over it (the announcer saying it); once drawn, VOTE CLOSED in red,
 	// the maps drawn revealed under it as it goes, then ENTERING GAME (its
 	// server's joined by the state, Lobby_JoinAt in)
-	Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, "VOTE FOR YOUR MAPS", MATCH_HEX_PHASE);
+	Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, LB_TITLE, MATCH_HEX_PHASE);
 	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
 	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_HIT_AT, QWL_SND_VOTE_HIT);
 	if (lb.n_drawn) {
@@ -710,6 +741,7 @@ void Lobby_Draw(float t)
 		MatchFx_Cue(heard_rt, rt, LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn), QWL_SND_ENTER);
 		lb.heard_rt = rt;
 	}
+	MatchVoice_Popup();   // a teammate's volume, over all of it
 	lb.heard_t = t;
 }
 

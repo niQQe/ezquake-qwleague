@@ -4,7 +4,6 @@ QWLeague screen — PROFILE: OVERVIEW (qwl_page_profile.h).
 
 #include "qwl_page_profile.h"
 #include "qwl_match.h"
-#include "qwl_facets.h"
 
 static int         prof_mode;      // the mode looked at: index into qwl_modes / qwl_profile_mode_ids
 static int         map_metric;     // the maps compared by: 0 win rate, 1 games
@@ -37,59 +36,12 @@ static const char *const map_metric_labels[2] = { "WIN RATE", "GAMES" };
 #define OV_CHART_AXIS WP(44)  // ...the points' names down its left, the plot right of them
 #define COL_OV_AREA  QWL_RGB(QWL_HEX_ACCENT, 70)   // under the points' line (fading down from it)
 #define OV_TIER_LINE_A 120     // a tier's threshold across the chart: its colour this strong (of 255)
-#define OV_POLY_A      0.16f  // ...tinted its colour this strongly
-#define OV_WAVE_A      0.4f   // the ranking tile's facets lighting in waves: added in its colour this strongly at most...
-#define OV_WAVE_EVERY  2.5f   // ...a wave setting off this often (seconds)...
-#define OV_WAVE_CROSS  4.0f   // ...taking this long across it...
-#define OV_FACET_UP    0.8f   // ...a facet it reaches easing up over this...
-#define OV_FACET_DOWN  1.6f   // ...and down over this...
-#define OV_FACET_ODDS  0.5f   // ...about this many of them (each wave its own pick)
+#define OV_POLY_A      0.16f  // the season tiles' facets (stage-poly): tinted their colour this strongly
 #define OV_ART_W WP(84)   // a mode row's art: PLAY's tile in small (its living art), this wide...
 #define OV_ART_H WP(46)   // ...this tall
 
 TRANSIENT static int    ov_pt_ids[OV_PTS_MAX];   // the match each of the chart's points ends (0: none, the start)
 TRANSIENT static qwl_art_clock_t ov_art_clock = ART_CLOCK_INIT;   // the row whose art is playing (under the pointer), since when
-
-// 0..1, the same for the same (a, b): which facets a wave lights, and how bright.
-static float Ov_Hash(unsigned a, unsigned b)
-{
-	unsigned h = a * 0x9e3779b1u ^ (b + 0x7f4a7c15u) * 0x85ebca77u;
-	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
-	return (h & 0xffffff) / 16777216.0f;
-}
-
-// The ranking tile's facets lighting in waves, drawn live (never a loop):
-// waves setting off from the top left every OV_WAVE_EVERY, crossing to the
-// bottom right; as one reaches a facet, the facet may light (each wave its
-// own pick and strength), easing up, then slowly down; as the pattern, fading
-// down the tile. Added in its colour over the still pattern (art), cut to clip.
-static void Draw_OvFacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c)
-{
-	double now = UI_Now();
-	int i, j, j0, back = (int)((OV_FACET_UP + OV_FACET_DOWN) / OV_WAVE_EVERY) + 1;
-	UI_ClipBegin(clip);
-	UI_BlendAdd();
-	for (i = 0; i < QWL_FACETS; i++) {
-		const qwl_facet_t *f = &qwl_facets[i];
-		double since = now - f->diag * OV_WAVE_CROSS;   // the waves reach it this much later than they set off
-		float v = 0;
-		j0 = (int)floor(since / OV_WAVE_EVERY);
-		for (j = j0 - back; j <= j0; j++) {
-			float s = (float)(since - j * OV_WAVE_EVERY), e;   // since wave j reached it
-			float lit;
-			if (s < 0 || s >= OV_FACET_UP + OV_FACET_DOWN || Ov_Hash(i, j) >= OV_FACET_ODDS) continue;
-			e = s < OV_FACET_UP ? s / OV_FACET_UP : 1 - (s - OV_FACET_UP) / OV_FACET_DOWN;
-			lit = e * e * (3 - 2 * e) * (0.45f + 0.55f * Ov_Hash(i + 7919, j));
-			v = max(v, lit);
-		}
-		v *= f->fade;
-		if (v > 0.01f)
-			UI_SpriteTint(Rect(art.x + f->x * art.w, art.y + f->y * art.h, QWL_FACET_W * art.w, QWL_FACET_H * art.h),
-			              "stage-poly-facets", i, QWL_FACET_COLS, QWL_FACETS, c, OV_WAVE_A * v);
-	}
-	UI_BlendNormal();
-	UI_ClipEnd();
-}
 
 // Mode row i's art, PLAY's tile in small, in r: under the pointer (not the
 // mode looked at) it plays; the mode looked at, its end in colour; else still
@@ -315,8 +267,8 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 				UI_Box(t, COL_SURFACE);   // darker than a row: the facets and the emblem's light show on it
 				// low-poly facets in its colour, faint, fading out slowly; inside its edge. The ranking
 				// tile's light up in waves over them: single facets flaring as a wave reaches them
-				UI_PicRoundedTintAt(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / QWL_FACETS_ASPECT), "stage-poly", sc, QWL_RADIUS_SOFT - 1, OV_POLY_A);
-				if (i == 0) Draw_OvFacetWaves(RInset(t, 1), Rect(st.x, st.y, st.w, st.w / QWL_FACETS_ASPECT), sc);
+				UI_PicRoundedTintAt(RInset(t, 1), FacetArt(st.x, st.y, st.w), "stage-poly", sc, QWL_RADIUS_SOFT - 1, OV_POLY_A);
+				if (i == 0) Draw_FacetWaves(RInset(t, 1), FacetArt(st.x, st.y, st.w), sc, 0);
 				ic = st.y + st.h / 2;
 				UI_ClipBegin(RInset(t, 1));   // the glow behind the emblem: inside its edge too
 				UI_PicTint(RCentered(Rect(t.x + t.w / 2, ic, 0, 0), ih * 2.4f, ih * 2.0f), "glow-white", sc, 0.22f);

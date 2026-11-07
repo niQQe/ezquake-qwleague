@@ -3,10 +3,8 @@ QWLeague screen — shared helpers: easing, alpha, formatting, tiers, flags, pan
 */
 
 #include "qwl_menu.h"
-
-#define COL_SURFACE_HI    QWL_RGB(0x1b1b22, 255)
-#define COL_TIER_SILVER   QWL_RGB(QWL_HEX_TIER_SILVER, 255)
-#define COL_TIER_PLAT     QWL_RGB(QWL_HEX_TIER_PLATINUM, 255)
+#include "qwl_match.h"
+#include "qwl_facets.h"
 
 const qwl_mode_t qwl_modes[] = {
 	{ "1on1",   "1on1",      "The classic duel - Bo3",                 1, false, 1834, 12, 0 },
@@ -29,8 +27,6 @@ const qwl_mock_lrow_t qwl_mock_ladder[] = {
 	{ 22, "tango",    1721,  +7 }, { 23, "orbit",    1708,  -3 }, { 24, "flux",     1699,  +2 },
 	{ 25, "tarn",     1688,  -6 },
 };
-#define QWL_LADDER 25
-#define QWL_ME_RANK 12
 
 
 
@@ -198,14 +194,14 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 
 #define HERO_ARMS 14.0f   // degrees his arms come down from the A-pose he was made in
 
-qbool Draw_Hero(float cx, float foot, float h, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha)
+qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaze_t *look, unsigned seed, const char *wear, float dt, float alpha)
 {
 	qwl_model_pose_t idle;
 	UI_CharacterLookAt(look, cx, foot - h * 0.82f, h * 0.9f, dt);
 	UI_CharacterIdle(UI_AnimTime(), seed, HERO_ARMS, look, &idle);   // breathing, looking round (seed: its own moments), following the pointer
 	idle.wear = wear;
 	UI_ModelReflect(0.45f);
-	return UI_Model(cx, foot, h, QWL_HERO_MODEL, 0, 4, 1, light, 1, &idle, alpha);
+	return UI_Model(cx, foot, h, QWL_HERO_MODEL, yaw, 4, 1, light, 1, &idle, alpha);
 }
 
 void Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha)
@@ -376,12 +372,18 @@ void Item_Equip(const qwl_item_t *it)
 	QWL_API_Equip(it->kind == QWL_KIND_AVATAR ? it->id : NULL, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL);
 }
 
-// Whether the signed-in player wears the item now.
+// Whether the player in a snapshot of them (QWL_API_Me) wears the item.
+qbool Item_WornBy(const qwl_me_t *me, const qwl_item_t *it)
+{
+	const char *cur = it->kind == QWL_KIND_COVER ? me->cover_id : it->kind == QWL_KIND_FRAME ? me->frame_id : me->avatar_id;
+	return cur[0] && !strcmp(cur, it->id);
+}
+
+// ...the signed-in player, now.
 qbool Item_Equipped(const qwl_item_t *it)
 {
 	qwl_me_t me = QWL_API_Me();
-	const char *cur = it->kind == QWL_KIND_COVER ? me.cover_id : it->kind == QWL_KIND_FRAME ? me.frame_id : me.avatar_id;
-	return cur[0] && !strcmp(cur, it->id);
+	return Item_WornBy(&me, it);
 }
 
 // The art of one item in r: a cover full-bleed, a frame round your own
@@ -512,6 +514,17 @@ unsigned RarityHex(int rarity)
 color_t RarityColor(int rarity, int a)
 {
 	return QWL_RGB(RarityHex(rarity), a);
+}
+const char *RarityName(int rarity)
+{
+	static const char *const names[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
+	return names[bound(0, rarity, 4)];
+}
+// Its light from below a tile or a panel (a nine-slice: UI_NineSlice).
+const char *RarityTint(int rarity)
+{
+	static const char *const art[5] = { "shop-tint-r-common", "shop-tint-r-rare", "shop-tint-r-epic", "shop-tint-r-legendary", "shop-tint-r-mythic" };
+	return art[bound(0, rarity, 4)];
 }
 
 // A panel: the surface and its head.
@@ -1033,4 +1046,95 @@ void Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int butt
 	UI_TextBox(Rect(r.x, r.y + WP(64), r.w, 0), h, HA_CENTER, VA_TOP, title);
 	UI_TextBox(Rect(r.x, r.y + WP(64) + UI_CapHeight(h) + WP(16), r.w, 0), b, HA_CENTER, VA_TOP, line);
 	UI_Button(button, Rect(r.x + r.w / 2 - WP(100), r.y + WP(160), WP(200), WP(48)), BTN_PRIMARY, label, 0);
+}
+
+#define MODE_ART_X 0.42f   // a mode's art on a tile: from this far across it to its right edge
+
+void Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle)
+{
+	Match_DrawModeArt(base, clip, Rect(r.x + r.w * MODE_ART_X, r.y, r.w * (1 - MODE_ART_X), r.h), t, idle);
+}
+
+// ---------------------------------------------------------------------------
+// the facets: the low-poly pattern (stage-poly) the profile's ranking tile and
+// rank plates and the match report's head lie on, its facets lighting in waves
+
+#define FACET_WAVE_A      0.4f   // a facet lit: added in its colour this strongly at most...
+#define FACET_WAVE_EVERY  2.5f   // ...a wave setting off this often (seconds)...
+#define FACET_WAVE_CROSS  4.0f   // ...taking this long across it...
+#define FACET_UP          0.8f   // ...a facet it reaches easing up over this...
+#define FACET_DOWN        1.6f   // ...and down over this...
+#define FACET_ODDS        0.5f   // ...about this many of them (each wave its own pick)
+
+qwl_rect_t FacetArt(float x, float y, float w)
+{
+	return Rect(x, y, w, w / QWL_FACETS_ASPECT);
+}
+
+// The ranking tile's facets lighting in waves, drawn live (never a loop):
+// waves setting off from the top left every FACET_WAVE_EVERY, crossing to the
+// bottom right; as one reaches a facet, the facet may light (each wave its
+// own pick and strength), easing up, then slowly down; as the pattern, fading
+// down the tile (fade: out to the right, 1, or the left, -1, as well). Added in
+// its colour over the still pattern (art), cut to clip.
+void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade)
+{
+	double now = UI_Now();
+	int i, j, j0, back = (int)((FACET_UP + FACET_DOWN) / FACET_WAVE_EVERY) + 1;
+	UI_ClipBegin(clip);
+	UI_BlendAdd();
+	for (i = 0; i < QWL_FACETS; i++) {
+		const qwl_facet_t *f = &qwl_facets[i];
+		double since = now - f->diag * FACET_WAVE_CROSS;   // the waves reach it this much later than they set off
+		float v = 0;
+		j0 = (int)floor(since / FACET_WAVE_EVERY);
+		for (j = j0 - back; j <= j0; j++) {
+			float s = (float)(since - j * FACET_WAVE_EVERY), e;   // since wave j reached it
+			float lit;
+			int k = 2 * j * QWL_FACETS + i;   // wave j's two picks for facet i: whether it lights, how bright
+			if (s < 0 || s >= FACET_UP + FACET_DOWN || Hash01(k) >= FACET_ODDS) continue;
+			e = s < FACET_UP ? s / FACET_UP : 1 - (s - FACET_UP) / FACET_DOWN;
+			lit = e * e * (3 - 2 * e) * (0.45f + 0.55f * Hash01(k + QWL_FACETS));
+			v = max(v, lit);
+		}
+		v *= f->fade;
+		if (fade) {   // how far across the clip it sits: out toward the fading side
+			float at = (art.x + (f->x + QWL_FACET_W / 2) * art.w - clip.x) / clip.w;
+			v *= max(0.0f, fade > 0 ? 1 - at : at);
+		}
+		if (v > 0.01f)
+			UI_SpriteTint(Rect(art.x + f->x * art.w, art.y + f->y * art.h, QWL_FACET_W * art.w, QWL_FACET_H * art.h),
+			              "stage-poly-facets", i, QWL_FACET_COLS, QWL_FACETS, c, FACET_WAVE_A * v);
+	}
+	UI_BlendNormal();
+	UI_ClipEnd();
+}
+
+#define FACET_BAND_STEP  0.01f     // a facet band fades out in strips, each this much fainter...
+#define FACET_BAND_STRIPS 24       // ...this many at most...
+#define FACET_BAND_WAVES 0.15f     // ...its waves only from this alpha (fainter, they'd hardly show for their cost)...
+#define FACET_BAND_REF   0.3f      // ...and at full strength from this one
+
+// (The pattern tile wide, side by side from the strong end; 0: as wide as r.)
+static qwl_rect_t FacetTile(qwl_rect_t r, float tw, int fade, int k)
+{
+	return FacetArt(fade < 0 ? r.x + r.w - (k + 1) * tw : r.x + k * tw, r.y, tw);
+}
+
+// Each strip (counted from the strong end) draws only the tiles it crosses.
+void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile)
+{
+	float tw = tile > 0 ? tile : r.w, sw, o;
+	int s, k, n = (int)ceil(r.w / tw - 0.001f), strips = fade ? bound(2, (int)ceil(alpha / FACET_BAND_STEP), FACET_BAND_STRIPS) : 1;
+	sw = r.w / strips;
+	for (s = 0; s < strips; s++) {
+		float a = fade ? alpha * (1 - (s + 0.5f) / strips) : alpha;
+		UI_ClipBegin(Rect(fade < 0 ? r.x + r.w - (s + 1) * sw : r.x + s * sw, r.y, sw, r.h));
+		for (k = (int)(s * sw / tw); k < n && k * tw < (s + 1) * sw; k++) UI_PicTint(FacetTile(r, tw, fade, k), "stage-poly", c, a);
+		UI_ClipEnd();
+	}
+	if (alpha < FACET_BAND_WAVES) return;
+	o = PushAlpha(min(1.0f, alpha / FACET_BAND_REF));
+	for (k = 0; k < n; k++) Draw_FacetWaves(r, FacetTile(r, tw, fade, k), c, fade);
+	PopAlpha(o);
 }

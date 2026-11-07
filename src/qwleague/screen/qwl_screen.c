@@ -17,6 +17,7 @@ const char *qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HO
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
 TRANSIENT static double       last_frame = 0;
 static qbool        font_tried = false;
+static char         landed[MAX_QPATH + 16];   // the match and map the screen last landed on PLAY for (Land_OnMatch)
 
 
 
@@ -53,17 +54,23 @@ static const qwl_page_t *Page(int t)
 	return t >= 0 && t < TAB_COUNT && pages[t] ? pages[t] : &none;
 }
 
+// To page t: the one left lets go, t starts over (its entrance from now).
+static void Page_Switch(qwl_tab_t t)
+{
+	if (Page(tab)->leave) Page(tab)->leave();   // the page left: what it holds unsaved lets go
+	tab = t;
+	page_t0 = UI_Now();
+	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
+}
+
 void Page_Go(qwl_tab_t t)
 {
 	if (t == tab) {
 		return;
 	}
-	if (Page(tab)->leave) Page(tab)->leave();   // the page left: what it holds unsaved lets go
-	tab = t;
-	page_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
 	UI_Sound(QWL_SND_WHOOSH);
-	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
+	Page_Switch(t);
 }
 
 static float PageTime(void)
@@ -82,7 +89,7 @@ static void Preload_Startup(void)
 	static qbool done;
 	static const char *art[] = { "tourn/stage-color", "tourn/stage-mono", "tourn/poster-mono",
 	                             "banner/cloth", "banner/trim", "banner/folds", "banner/sheen", "banner/shadow", "banner/bar", "banner/pat0", "banner/pat1", "banner/pat2", "banner/pat3",
-	                             "flank-plate", "flank-plate-r", "ring-arc", "relic-beam", "relic-shaft" };
+	                             "ring-arc", "relic-beam", "relic-shaft" };
 	int i;
 	if (done || !QWL_API_SignedIn()) return;
 	done = true;
@@ -102,9 +109,25 @@ static void TryLoadFont(void)
 	// player's console font is theirs to choose
 }
 
+// In your match, the screen up for the first time on one of its maps (ESC,
+// the way into the game, the views after a map): PLAY, the match on it, with
+// no sound over the game's. Up again on that map, it's where you left it.
+static void Land_OnMatch(void)
+{
+	int mine;
+	const qwl_live_t *g = Match_Series(&mine);
+	const char *key;
+	if (!g) return;
+	key = va("%d %s", g->id, host_mapname.string);
+	if (!strcmp(landed, key)) return;
+	strlcpy(landed, key, sizeof(landed));
+	if (tab != TAB_PLAY) Page_Switch(TAB_PLAY);
+}
+
 void Menu_QWLeague_Enter(void)
 {
 	TryLoadFont();
+	Land_OnMatch();
 }
 
 static void Draw_Page(qwl_tab_t t, float dt)
@@ -172,12 +195,18 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_scroll 400",                    "qwl_match_team_docked" },
 	{ "qwl_tab settings",                  "qwl_settings" },
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
-	{ "qwl_settings_tab 7",                "qwl_settings_vfxlab" },
+	{ "qwl_settings_tab 7",                "qwl_settings_voice" },
+	{ "qwl_mock lobby 4on4",               "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
+	{ "qwl_settings_tab 8",                "qwl_settings_vfxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
 	{ "qwl_fxlab 0; qwl_hexframe 1; qwl_profile \"\" 0", "qwl_profile_hexframe" },
 	{ "qwl_tab ladder",                    "qwl_ladder_hexframe" },
 	{ "qwl_hexframe 1; qwl_tab play",      "qwl_play_hexframe" },
+	{ "qwl_hexframe 0; qwl_mock ingame 4on4; qwl_tab play", "qwl_inmatch" },   // PLAY in a match (made up)
+	{ "qwl_mock ingame 4on4; qwl_tab play; qwl_mock voice", "qwl_inmatch_voice" },   // ...with your team's voice (made up: one talking, one muted, one deafened)
+	{ "qwl_mock voice 2",                  "qwl_inmatch_voice_panel" },   // ...a teammate's volume
+	{ "qwl_mock voice 3",                  "qwl_inmatch_voice_out" },     // ...left the room: JOIN VOICE
 };
 
 // The next screen from `i` on that the pass takes (qwl_autoshot_only: those
@@ -345,6 +374,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_QueueBox();
 		Draw_OfflineStrip(dt);
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
+		Draw_NewsReader(dt);   // the patch notes, over any page
 		Ready_Draw();
 		Notify_Draw(dt);
 		Friends_Draw(dt);
@@ -393,6 +423,7 @@ static void Activate(int id)
 		return;
 	}
 	if (Clips_Click(id)) return;
+	if (News_Click(id)) return;   // the patch notes (and HOME's card that opens them)
 	if (Notify_Click(id)) return;
 	if (Friends_Click(id)) return;
 	if (id >= HIT_TAB0 && id <= HIT_TAB_LAST) {
@@ -412,9 +443,11 @@ static void Activate(int id)
 	else if (id == HIT_BACK)       { if (Page(tab)->back) Page(tab)->back(); }
 	else if (id == HIT_BELL)       Notify_Toggle();
 	else if (id == HIT_FRIENDS)    Friends_Toggle();
+	else if (id == HIT_PATCHNOTES) News_Toggle();
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
+	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else if (tab == TAB_SETUP) Page(tab)->back(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
@@ -437,6 +470,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it)
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
 	if (!console_key && Ready_Key(key)) return;
+	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	if (QWL_API_SignedIn() && Friends_Key(key, unichar)) return;
 	// the page first (its back, its arrows, the settings editor)
@@ -481,6 +515,7 @@ qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms)
 {
 	UI_SetMouse((float)ms->x, (float)ms->y);
 	if (QWL_Clip_Active()) return Replay_Mouse(ms);
+	MatchVoice_Mouse(ms);   // a teammate's volume, dragged
 	if (Page(tab)->mouse) Page(tab)->mouse(ms);
 	if (ms->button_up == 1 && UI_Hover() != HIT_NONE) Activate(UI_Hover());
 	return true;
@@ -559,6 +594,7 @@ static void Persist_All(qwl_persist_t *p)
 	PERSIST(p, page_t0);
 	PERSIST(p, qwl_ui.now);   // every entrance clock is on it
 	PERSIST(p, font_tried);
+	PERSIST(p, landed);
 	Signin_Persist(p);
 	Splash_Persist(p);
 	Match_Persist(p);

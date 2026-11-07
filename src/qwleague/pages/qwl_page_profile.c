@@ -180,14 +180,18 @@ void Draw_OvTitle(float x, float y, float w, const char *title)
 //
 // Overwatch's layout, our own card: the player's profile card (their living
 // cover, their portrait in its frame) stands on the left; across it, at its
-// middle, a banner — cut on a slant at its end, large hexes in the accent
+// middle, a banner — straight, its corners rounded, large hexes in the accent
 // fading out from behind the card. On it: the name big, the clans under it
-// on their own banners; the main mode, said plainly, its tier's sigil
-// living; and their whole record, all modes, said so.
+// on their own banners; then every mode they're ranked in, its tier's sigil
+// living; their Twitch (when they have one) at its end.
 
 #define PH_CARD WP(180)                // the card's width (3:4): the header's height is its
 #define PH_BAN  WP(150)                // the banner's height, centred on the card
-#define PH_SLANT (96.0f / 256.0f)       // the banner's end: across per down (slant-cap)
+#define PH_HEAD_PX WP(11)              // the ranks' heading: this big...
+#define PH_HEAD_Y  WP(18)              // ...this far down the banner; the ranks centred under it, to this far from its foot
+#define PH_LABEL_PX WP(10.5f)          // the labels: the modes over their tiers, the clans'
+#define PH_PLATE_WASH  0.4f            // a rank plate: its tier's colour washed in this strongly at its left...
+#define PH_PLATE_POLY  0.3f            // ...the facets over it this strongly (both fading out right)
 
 // The mode they've played most: the header speaks for it.
 static int ProfileMainMode(const qwl_profile_t *P)
@@ -229,28 +233,17 @@ static const qwl_clan_look_t *ClanLook(int k, const char *slug)
 	return L;
 }
 
-// A figure over its label, left at x, as wide as the wider; returns that width.
-static float Draw_HeadFigure(float x, float top, const char *value, const char *label, color_t c)
-{
-	qwl_text_t v = THead(WP(24), c), l = TLabel(WP(8.5f), COL_FG_DIM);
-	float w;
-	l.track = 0.3f;
-	w = max(UI_TextWidth(v, value), UI_TextWidth(l, label));
-	UI_TextBox(Rect(x, top, w, 0), v, HA_CENTER, VA_TOP, value);
-	UI_TextBox(Rect(x, top + UI_CapHeight(v) + WP(11), w, 0), l, HA_CENTER, VA_TOP, label);
-	return w;
-}
-
 // Every mode they're ranked in, best first, as many as fit in r, under a
-// COMPETITIVE head, as Overwatch's rank plates: a plate washed in the tier's
-// colour from its left, its right end pointed (a pennant laid down); the emblem
-// (living) larger than the plate, over its left end; the mode over the tier;
-// its place on the ladder at its end.
+// COMPETITIVE head, as rank plates: out from under the emblem (living, larger
+// than the plate) a band in the tier's colour, the overview's ranking tile's
+// facets on it lighting in waves, all fading out to the right; the mode over
+// the tier; its place on the ladder at its end.
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
-	qwl_text_t hd = TLabel(WP(9), COL_FG_DIM), md = TLabel(WP(8.5f), COL_WHITE), tn = THead(WP(14), COL_WHITE);
-	float ph = WP(44), em = WP(70), tw = WP(236), tg = WP(10), slant = ph * 0.42f, x = r.x, top, cy;   // slant: the point's length
+	qwl_text_t hd = TLabel(PH_HEAD_PX, COL_FG_DIM), md = TLabel(PH_LABEL_PX, COL_FG_2), tn = THead(WP(19), COL_WHITE);
+	float head = r.y + PH_HEAD_Y, cy = (head + UI_CapHeight(hd) + WP(10) + r.y + r.h - PH_HEAD_Y) / 2;   // the plates centred under the heading
+	float em = min(WP(78), 2 * (cy - head - UI_CapHeight(hd)) - WP(4)), ph = em * 0.66f, tw = WP(268), tg = WP(14), x = r.x;
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
@@ -258,41 +251,34 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 		order[j] = i;
 		n++;
 	}
-	top = r.y + (r.h - (UI_CapHeight(hd) + WP(8) + em)) / 2;
-	UI_TextAt(x, top, hd, n ? "COMPETITIVE" : "NOT RANKED YET");
-	cy = top + UI_CapHeight(hd) + WP(8) + em / 2;
+	UI_TextAt(x, head, hd, n ? "COMPETITIVE" : "NOT RANKED YET");
 	for (i = 0; i < n; i++) {
 		int ti = TierByElo(P->modes[order[i]].elo);
 		color_t tc = QWL_RGB(tiers[ti].hex, 255);
-		qwl_rect_t pl = Rect(x + em * 0.4f, cy - ph / 2, tw - em * 0.4f - slant, ph);
-		float tx = x + em + WP(8), ty = cy - (UI_CapHeight(md) + WP(8) + UI_CapHeight(tn)) / 2;
+		qwl_rect_t pl = Rect(x + em / 2, cy - ph / 2, tw - em / 2, ph);   // from the emblem's middle
+		float tx = x + em + WP(10), ty = cy - (UI_CapHeight(md) + WP(9) + UI_CapHeight(tn)) / 2;
 		if (x + tw > r.x + r.w) {   // no room for this one: how many more
-			UI_TextBox(Rect(x, cy - ph / 2, 0, ph), THead(WP(18), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
+			UI_TextBox(Rect(x, cy - ph / 2, 0, ph), THead(WP(22), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
 			break;
 		}
-		// the plate: its body and its point (two triangles, its upper and lower half), the tier's colour washed in from the left
-		UI_Fill(pl, COL_ROW_HOT);
-		{   // a pixel into the body: the triangles' soft edge would leave a seam
-			float px = 1.0f / qwl_ui.s;
-			UI_PicTint(Rect(pl.x + pl.w - px, pl.y, slant + px, ph / 2), "slant-cap-v", COL_ROW_HOT, 1.0f);
-			UI_PicTint(Rect(pl.x + pl.w - px, pl.y + ph / 2, slant + px, ph / 2), "slant-cap", COL_ROW_HOT, 1.0f);
-		}
-		UI_PicTint(Rect(pl.x, pl.y, pl.w * 0.85f, ph), "hwash", tc, 0.32f);
-		UI_Fill(Rect(pl.x, pl.y, WP(3), ph), tc);
+		// the band: the tier's colour washed out to the right; the facets over it, as faint, fading
+		// out the same way (in thin strips, each fainter), lighting in waves
+		UI_PicTint(pl, "hwash", tc, PH_PLATE_WASH);
+		Draw_FacetBand(pl, tc, PH_PLATE_POLY, 1, 0);
 		// the emblem over its left end, larger than it
 		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
 		{   // its place on the ladder at the plate's end, in the place's colour
 			const qwl_pmode_t *pm = &P->modes[order[i]];
-			qwl_text_t rk = THead(WP(22), RankColor(pm->rank, COL_WHITE));
+			qwl_text_t rk = THead(WP(26), RankColor(pm->rank, COL_WHITE));
 			float rw = 0;
 			if (pm->rank > 0) {
 				const char *rs = va("#%d", pm->rank);
-				rw = UI_TextWidth(rk, rs) + WP(10);
-				UI_TextAt(pl.x + pl.w - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
+				rw = UI_TextWidth(rk, rs) + WP(14);
+				UI_TextAt(pl.x + pl.w - WP(4) - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
 			}
 			UI_TextAt(tx, ty, md, UI_Upper(qwl_modes[order[i]].label));
 			tn.color = COL_WHITE;
-			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(8), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
+			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
 		}
 		x += tw + tg;
 	}
@@ -305,16 +291,13 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	// band, the frame larger and breaking out over its top and foot
 	qbool hexed = own && qwl_hexframe.integer;
 	float banh = hexed ? WP(112) : PH_BAN;
-	float slant = banh * PH_SLANT, by = card.y + (card.h - banh) / 2, x, ranked_x;
-	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2 - slant, banh);   // from behind the card's middle; its slanted end after
+	float by = card.y + (card.h - banh) / 2, x;
+	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2, banh);   // from behind the card's middle to the right edge
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
 	color_t tier = QWL_RGB(tiers[ti].hex, 255);   // their main mode's: the card's light
 
-	// the banner: its body and slanted end, the hexes out from behind the card, an accent line along its top and foot
-	UI_Fill(ban, COL_ROW);
-	UI_PicTint(Rect(ban.x + ban.w, ban.y, slant, ban.h), "slant-cap-v", COL_ROW, 1.0f);
-	UI_PicTint(Rect(ban.x, ban.y, ban.w * 0.7f, WP(2)), "hwash", COL_ACCENT, 0.9f);
-	UI_PicTint(Rect(ban.x, ban.y + ban.h - WP(2), ban.w * 0.4f, WP(2)), "hwash", COL_ACCENT, 0.5f);
+	// the banner: its body, rounded, out from behind the card
+	UI_Card(ban, COL_ROW);
 
 	// the card: the tier's light behind it, a shadow under it, then the card itself (no name: it's on the banner);
 	// qwl_hexframe 1 (dev, this machine only): your own shows the animated hex frame and its hero instead
@@ -332,7 +315,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	x = card.x + card.w + WP(36);
 	// the name and flag; their clans under them, each on its banner
 	{
-		qwl_text_t nm = THead(WP(46), COL_WHITE), cn = TS(F_DISPLAY, WP(14), 0.02f, COL_WHITE), cm = TLabel(WP(8), COL_FG_DIM);
+		qwl_text_t nm = THead(WP(46), COL_WHITE), cn = TS(F_DISPLAY, WP(15), 0.02f, COL_WHITE), cm = TLabel(PH_LABEL_PX, COL_FG_DIM);
 		qbool any = P->clans[0].name[0] || P->clans[1].name[0];
 		float bw = WP(22), bh = WP(31), ny = by + (banh - UI_CapHeight(nm) - (any ? WP(18) + bh : 0)) / 2, nw, cx = x;
 		int k;
@@ -352,22 +335,11 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 		}
 		x += max(nw, cx - x) + WP(40);
 	}
-	UI_Fill(Rect(x, by + WP(30), 1, banh - WP(60)), COL_RULE_STRONG);
+	UI_Fill(Rect(x, by + WP(24), 1, banh - WP(48)), COL_RULE_STRONG);
 	x += WP(40);
 
-	ranked_x = x;   // the modes they're ranked in go here, once the record's place on the right is known
-	if (P->state != QWL_LADDER_READY) return;   // their record and ranks not in (or failed): none made up
-
-	// their whole record, all modes (said so over it), right-aligned; their Twitch at the end
-	{
-		qwl_text_t hd = TLabel(WP(9), COL_FG_DIM);
-		float right = ban.x + ban.w - WP(10), top, fx, gw = 0;
-		int i, wins = 0, games = 0;
-		char m[16], wr[16];
-		hd.track = 0.3f;
-		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += P->modes[i].wins; games += P->modes[i].wins + P->modes[i].losses; }
-		strlcpy(m, FmtThousands(games), sizeof(m));
-		snprintf(wr, sizeof(wr), games ? "%d%%" : "-", games ? (int)(100.0f * wins / games + 0.5f) : 0);
+	{   // their Twitch, when they have one, at the banner's right end; the modes they're ranked in up to it
+		float right = ban.x + ban.w - WP(36);
 		if (P->twitch[0]) {
 			qwl_text_t t = TLabel(WP(10), COL_WHITE);
 			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
@@ -377,25 +349,11 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 			UI_Pic(Rect(b.x + WP(12), b.y + b.h / 2 - WP(8), WP(16), WP(16)), "icon-twitch", 1.0f);
 			UI_TextBox(Rect(b.x + WP(34), b.y, b.w, b.h), t, HA_LEFT, VA_MIDDLE, "TWITCH");
 			UI_Region(HIT_PTWITCH, b);
+			if (UI_Hover() == HIT_PTWITCH) UI_Tooltip(va("WATCH %s ON TWITCH", UI_Upper(P->twitch)));
 			right = b.x - WP(36);
 		}
-		{   // their widths first, to right-align them as a group
-			qwl_text_t v = THead(WP(24), 0), l = TLabel(WP(8.5f), 0);
-			l.track = 0.3f;
-			gw = max(UI_TextWidth(v, m), UI_TextWidth(l, "MATCHES")) + max(UI_TextWidth(v, wr), UI_TextWidth(l, "WIN RATE")) + WP(30);
-			top = by + (banh - (UI_CapHeight(hd) + WP(16) + UI_CapHeight(v) + WP(11) + UI_CapHeight(l))) / 2;
-		}
-		fx = right - gw;
-		if (fx < ranked_x + WP(200)) fx = right;   // no room for the record: the modes first
-		else {
-			UI_Fill(Rect(fx - WP(40), by + WP(30), 1, banh - WP(60)), COL_RULE_STRONG);
-			UI_TextAt(fx, top, hd, "ALL MODES");
-		top += UI_CapHeight(hd) + WP(16);
-			fx += Draw_HeadFigure(fx, top, m, "MATCHES", COL_WHITE) + WP(30);
-			Draw_HeadFigure(fx, top, wr, "WIN RATE", COL_WHITE);
-			fx = right - gw - WP(56);
-		}
-		Draw_RankedModes(Rect(ranked_x, by, fx - ranked_x, banh), P);
+		if (P->state != QWL_LADDER_READY) return;   // their ranks not in (or failed): none made up
+		Draw_RankedModes(Rect(x, by, right - x, banh), P);
 	}
 }
 
@@ -408,6 +366,7 @@ static void Draw_Profile(float dt)
 	qbool own = !prof_user[0];
 	float m = PageMargin(), x0 = m, w = CW - 2 * m, y0, cy, e, old, bottom;
 	qwl_ov_drops_t drops;
+	qwl_card_t wear;
 
 	memset(&drops, 0, sizeof(drops));
 	QWL_API_Profile(who, P);
@@ -429,9 +388,22 @@ static void Draw_Profile(float dt)
 	else Seed_Player(who, P->avatar, P->cover, P->frame);
 	QWL_API_Clips(who, "new", "", &prof_clips);   // the CLIPS tab's count (the top bar's)
 
-	// RELICS is a room of its own: the whole screen, no header, no scroll
+	// what they wear; on CUSTOMIZATION, the item picked tried on (the snapshot left as it is)
+	wear.name = P->username; wear.avatar = P->avatar; wear.cover = P->cover; wear.frame = P->frame; wear.online = P->online;
+	if (own && prof_tab == PROF_CUSTOM) {
+		const qwl_item_t *it = Customization_Preview();
+		if (it && it->kind == QWL_KIND_AVATAR) wear.avatar = it->id;
+		else if (it && it->kind == QWL_KIND_COVER) wear.cover = it->id;
+		else if (it) wear.frame = it->id;
+	}
+
+	// RELICS and CUSTOMIZATION are rooms of their own: the whole screen, no header
 	if (prof_tab == PROF_RELICS) {
 		Relics_Draw(who, P->username);
+		return;
+	}
+	if (prof_tab == PROF_CUSTOM) {
+		if (own) Draw_Customization(&wear, dt);
 		return;
 	}
 
@@ -439,15 +411,7 @@ static void Draw_Profile(float dt)
 	UI_ScrollStep(&prof_scroll, dt);
 	y0 = BAR_H + WP(30) - prof_scroll.pos;
 	e = HeaderIn(0, 0, 0.7f); old = PushAlpha(e);
-	{   // what they wear; on CUSTOMIZATION, the item picked tried on (the snapshot left as it is)
-		const qwl_item_t *it = own && prof_tab == PROF_CUSTOM ? Customization_Preview() : NULL;
-		qwl_card_t wear;
-		wear.name = P->username; wear.avatar = P->avatar; wear.cover = P->cover; wear.frame = P->frame; wear.online = P->online;
-		if (it && it->kind == QWL_KIND_AVATAR) wear.avatar = it->id;
-		else if (it && it->kind == QWL_KIND_COVER) wear.cover = it->id;
-		else if (it) wear.frame = it->id;
-		Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_CARD * 4 / 3), P, &wear, own);
-	}
+	Draw_ProfileHeader(Rect(x0, y0 + WP(18) * (1 - e), w, PH_CARD * 4 / 3), P, &wear, own);
 	PopAlpha(old);
 
 	cy = y0 + PH_CARD * 4 / 3 + WP(40);
@@ -470,8 +434,8 @@ static void Draw_Profile(float dt)
 	case PROF_CLIPS:
 		bottom = Draw_ClipsTab(x0, cy, w, who, dt);
 		break;
-	default:
-		bottom = own ? Draw_Customization(x0, cy, w, dt) : cy;
+	default:   // (RELICS and CUSTOMIZATION draw the whole screen: above)
+		bottom = cy;
 		break;
 	}
 
@@ -481,7 +445,6 @@ static void Draw_Profile(float dt)
 	Draw_ScrollShade(&prof_scroll, 0, CW);
 	if (P->state == QWL_LADDER_FAILED && prof_tab != PROF_OVERVIEW && prof_tab != PROF_MATCHES)   // (those two say it in full)
 		Draw_Fetch(Rect(x0 + w / 2, BAR_H + WP(4), w / 2, WP(30)), P->state, "THE PROFILE", P->error);
-	if (own && prof_tab == PROF_CUSTOM) Draw_CustomizationBar();
 	// the tabs' dropdowns last: open, they lie over the rest
 	if (prof_tab == PROF_MATCHES) ProfMatches_Dropdowns(x0, cy, w);
 	if (prof_tab == PROF_STATS) ProfStats_Dropdowns(x0, cy);
@@ -523,6 +486,7 @@ static qbool Profile_Key(int key, wchar unichar)
 static void Profile_Mouse(const mouse_state_t *ms)
 {
 	if (prof_tab == PROF_RELICS) Relics_Mouse(ms);
+	if (prof_tab == PROF_CUSTOM) Customization_Mouse(ms);
 }
 
 static void Profile_Hover(int id)
@@ -578,6 +542,19 @@ static void Profile_Prefetch(void)
 
 static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };
 
+// CUSTOMIZATION's views on the sub-bar (yours alone), and HERO's lit stage
+static const char *Profile_SubLabel(int i)
+{
+	return prof_tab == PROF_CUSTOM && !prof_user[0] ? Customization_ViewLabel(i) : NULL;
+}
+
+static float Profile_Stage(void)
+{
+	return Customization_Stage(prof_tab == PROF_CUSTOM && !prof_user[0]);   // (easing off on the other tabs)
+}
+
+static const qwl_navtabs_t profile_subnav = { Profile_SubLabel, CU_VIEWS, Customization_View, Customization_SetView };
+
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
                                   .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
-                                  .topnav = &profile_topnav, .back = Profile_Back };
+                                  .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage, .back = Profile_Back };

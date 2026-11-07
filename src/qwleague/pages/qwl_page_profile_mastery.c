@@ -12,7 +12,6 @@ QWLeague screen — PROFILE: MASTERY (qwl_page_profile.h).
 
 static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 {
-	const char *names[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
 	int cur = A->fams[f].current, n = A->fams[f].tier_count, tier = 0, i, goal;
 	qbool maxed;
 	float pct, e = TabIn(1 + idx, 0.045f, 0.6f), old = PushAlpha(e);
@@ -49,7 +48,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 			if (tier > 0) {
 				qwl_text_t tt = st;
 				tt.color = id;
-				sx += UI_TextAt(sx, art.y + WP(42), tt, names[A->fams[f].tiers[tier - 1].rarity]);
+				sx += UI_TextAt(sx, art.y + WP(42), tt, RarityName(A->fams[f].tiers[tier - 1].rarity));
 				sx += UI_TextAt(sx, art.y + WP(42), st, "  -  ");
 			}
 			UI_TextFit(sx, art.y + WP(42), st, r.x + r.w - WP(16) - sx, UI_Upper(A->fams[f].unit));
@@ -62,7 +61,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 		float bx = r.x + WP(16), bw = r.w - WP(32), by = r.y + WP(118), grow = EaseOutQuint(TabIn(2 + idx, 0.05f, 1.1f)), rad = MS_BAR_H / 2;
 		qwl_text_t tl = TLabel(WP(9.5f), id), pt = THead(WP(13), id);
 		tl.track = 0.15f;
-		UI_TextAt(bx, by - WP(17), tl, maxed ? "MASTERED" : va("TO %s", names[A->fams[f].tiers[goal].rarity]));
+		UI_TextAt(bx, by - WP(17), tl, maxed ? "MASTERED" : va("TO %s", RarityName(A->fams[f].tiers[goal].rarity)));
 		UI_TextBox(Rect(bx, by - WP(18), bw, 0), pt, HA_RIGHT, VA_TOP, va("%d%%", (int)(pct * 100 + 0.5f)));
 		UI_NineSlice(Rect(bx, by, bw, MS_BAR_H), rad, "rr-bg", 1.0f);
 		if (pct * grow > 0.005f) {
@@ -92,7 +91,7 @@ static void Draw_MasteryCard(qwl_rect_t r, const qwl_achs_t *A, int f, int idx)
 			color_t c = done || act ? RarityColor(rr, 255) : COL_LOCKED;
 			qwl_text_t nl = TLabel(WP(8.5f), c);
 			nl.track = 0.06f;
-			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, names[rr]);
+			UI_TextBox(Rect(cx - cw / 2, ly, cw, 0), nl, HA_CENTER, VA_TOP, RarityName(rr));
 			if (done) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond", c, 1.0f);
 			else if (act) UI_PicTint(Rect(cx - WP(9), ly + WP(10), WP(18), WP(18)), "diamond-ring", c, 0.6f + 0.4f * (float)sin(curtime * 3.9));
 			else UI_PicTint(Rect(cx - WP(7), ly + WP(12), WP(14), WP(14)), "diamond-ring", COL_LOCKED_DEEP, 1.0f);

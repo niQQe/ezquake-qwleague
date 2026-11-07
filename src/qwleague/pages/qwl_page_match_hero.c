@@ -4,9 +4,16 @@ score (qwl_page_match.h).
 */
 
 #include "qwl_page_match.h"
+#include "qwl_match.h"
 
 #define MR_HERO_H   WP(150)   // one band, scrolling away with the report
 #define MR_SIDE_W   WP(220)   // a side's name beside the score, at most
+#define MR_VERDICT_MIN 0.6f   // the verdict shrunk to fit beside the score this far at most (a long clan's WINS), then cut
+#define MR_HERO_ART_A 0.35f   // the mode's art on its right (PLAY's tile's, grey and still): this faint...
+#define MR_HERO_ART_K 2.6f    // ...its box this many bands tall (the band shows a slice of it)
+#define MR_HERO_POLY_W 0.45f  // each side's facets: from its edge this much of the band across...
+#define MR_HERO_POLY_A 0.06f  // ...this strong at the edge (grey: subtle)...
+#define MR_HERO_POLY_TILE WP(220)   // ...the pattern this wide, repeated (small facets)
 
 // A side's series score: its colour, dimmed when the other side won — the
 // red / blue pair's own tokens, a clan kit's light taken toward the ground.
@@ -17,11 +24,12 @@ static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
 	return lost ? ColorMix(MrLight(M, t, 255), COL_BG, 0.45f) : MrLight(M, t, 255);
 }
 
-// The head, Overwatch's end-of-match way: one band, full bleed, on the first
-// map's art (darkened, each side's colour coming in from its edge) — the
-// verdict big on the left over a line of what it was (yours: VICTORY or
-// DEFEAT; someone else's: who won it); the sides and the series score on the
-// right. Every tab's; it scrolls away with the report. Returns its foot.
+// The head, Overwatch's end-of-match way: one band, full bleed (faint grey
+// facets coming in from each edge; the mode's art from PLAY's tile on its
+// right, large, grey, still and faint, as an empty ladder's) — the verdict
+// big on the left over a line of what it was (yours: VICTORY or DEFEAT;
+// someone else's: who won it); the sides and the series score in its middle.
+// Every tab's; it scrolls away with the report. Returns its foot.
 float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 {
 	int my_team = 0, i, tot = 0;
@@ -38,56 +46,61 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	          FmtClock(tot), FmtDate(M->received_at, "%b %d  %H:%M"), M->test_match ? "   -   TEST MATCH" : M->forfeit ? "   -   FORFEIT" : "");
 	mt.track = 0.25f;
 
-	// the ground: the first map's art, dark, the sides' colours at the edges
+	// the ground: the sides' colours at the edges, the mode's art on the right
 	UI_Fill(band, COL_BAND);
 	UI_ClipBegin(band);
-	if (M->map_count) {
-		const char *pic = va("mapshot/%s", M->maps[0].map);   // (no art: the plain band, not the blank shot)
-		float ah = CW / SHOT_ASPECT;
-		if (UI_PicExists(pic)) UI_PicRoundedAt(band, Rect(band.x, mid - ah / 2, CW, ah), pic, 0, 0.45f);
+	for (i = 1; i <= 2; i++) {   // facets from each edge, grey and faint, fading out toward the middle
+		float fw = CW * MR_HERO_POLY_W;
+		Draw_FacetBand(Rect(i == 1 ? band.x : band.x + CW - fw, y, fw, MR_HERO_H), COL_FG_2, MR_HERO_POLY_A, i == 1 ? 1 : -1, MR_HERO_POLY_TILE);
 	}
-	UI_Fill(band, QWL_RGB(QWL_HEX_BAND, 140));   // ...dark enough to read on
-	for (i = 1; i <= 2; i++) {
-		float fw = CW * 0.42f;
-		UI_PicTint(Rect(i == 1 ? band.x : band.x + CW - fw, y, fw, MR_HERO_H), i == 1 ? "flank-plate" : "flank-plate-r",
-		           MrLight(M, i, 255), M->winner_team == i ? 0.42f : 0.28f);
+	{
+		int mode = Match_ModeIndex(M->mode);
+		float a = PushAlpha(MR_HERO_ART_A);
+		if (mode >= 0) Match_DrawModeArt(Match_BaseOf(mode), band, Rect(x0 + w * 0.5f, y - MR_HERO_H * 0.55f, w * 0.5f, MR_HERO_H * MR_HERO_ART_K), 99, true);   // large: a slice of it
+		PopAlpha(a);
 	}
 	UI_PicTint(Rect(band.x, y + MR_HERO_H - WP(50), CW, WP(50)), "ramp", COL_BG, 0.85f);   // its foot into the page
 	UI_ClipEnd();
 
-	// the verdict, and what it was under it
-	{
-		float vh = UI_CapHeight(vt), top = mid - (vh + WP(16) + UI_CapHeight(mt)) / 2, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
-		UI_TextFit(x0 - slide, top, vt, w * 0.5f, v);
-		UI_TextAt(x0 - slide, top + vh + WP(16), mt, what);
-	}
-
-	// the sides and the series score, on the right; the web over them
+	// the sides and the series score in the middle (measured first: the verdict stops short of it)
 	{
 		qwl_text_t st = TS(F_DISPLAY, WP(54), 0, COL_WHITE), tn = THead(WP(18), COL_WHITE), dash = THead(WP(26), COL_FG_DIM);
 		char a[12], b[12];
-		float gap = WP(20), cap = UI_CapHeight(st), wa, wb, wn, x = x0 + w, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o = PushAlpha(se);
+		float gap = WP(20), cap = UI_CapHeight(st), wa, wb, w1, w2, tw, x, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o;
 		snprintf(a, sizeof(a), "%d", M->score[0]);
 		snprintf(b, sizeof(b), "%d", M->score[1]);
 		wa = UI_TextWidth(st, a); wb = UI_TextWidth(st, b);
 		tn.track = 0.15f;
-		tn.color = MrLight(M, 2, 255);
-		wn = UI_TextWidth(tn, MrSideLabel(M, 2));
-		x -= min(wn, MR_SIDE_W);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 2));
-		x -= WP(22) + wb;
-		st.color = Mr_ScoreColor(M, 2);
-		UI_TextAt(x, mid - cap / 2, st, b);
-		x -= gap;
-		UI_TextAt(x - UI_TextWidth(dash, ":") / 2, mid - UI_CapHeight(dash) / 2, dash, ":");
-		x -= gap + wa;
+		w1 = min(UI_TextWidth(tn, MrSideLabel(M, 1)), MR_SIDE_W);
+		w2 = min(UI_TextWidth(tn, MrSideLabel(M, 2)), MR_SIDE_W);
+		tw = w1 + WP(22) + wa + gap + UI_TextWidth(dash, ":") + gap + wb + WP(22) + w2;
+		x = x0 + w / 2 - tw / 2;
+
+		{   // the verdict on the left up to the score; what it was under it, on under the score (clear of its foot)
+			float room = x - WP(40) - x0, vw = UI_TextWidth(vt, v), vh, top, my, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
+			if (vw > room) vt.px *= max(MR_VERDICT_MIN, room / vw);
+			vh = UI_CapHeight(vt);
+			top = mid - (vh + WP(16) + UI_CapHeight(mt)) / 2;
+			my = max(top + vh + WP(16), mid + cap / 2 + WP(6));
+			UI_TextFit(x0 - slide, top, vt, room, v);
+			UI_TextFit(x0 - slide, my, mt, w, what);
+		}
+
+		o = PushAlpha(se);
+		tn.color = MrLight(M, 1, 255);
+		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 1));
+		x += w1 + WP(22);
 		st.color = Mr_ScoreColor(M, 1);
 		UI_TextAt(x, mid - cap / 2, st, a);
-		x -= WP(22);
-		tn.color = MrLight(M, 1, 255);
-		UI_TextBox(Rect(x - MR_SIDE_W, mid - WP(20), MR_SIDE_W, WP(40)), tn, HA_RIGHT, VA_MIDDLE, MrSideLabel(M, 1));
+		x += wa + gap;
+		UI_TextAt(x, mid - UI_CapHeight(dash) / 2, dash, ":");
+		x += UI_TextWidth(dash, ":") + gap;
+		st.color = Mr_ScoreColor(M, 2);
+		UI_TextAt(x, mid - cap / 2, st, b);
+		x += wb + WP(22);
+		tn.color = MrLight(M, 2, 255);
+		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, MrSideLabel(M, 2));
 		PopAlpha(o);
-		Draw_PanelLink(x0 + w, y + WP(20), "OPEN ON THE WEB", HIT_MRWEB);
 	}
 	PopAlpha(old);
 	return y + MR_HERO_H;

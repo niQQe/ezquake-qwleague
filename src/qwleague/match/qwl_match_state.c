@@ -478,13 +478,15 @@ static void Queue_Mock(void)
 			if (el > MS_MOCK_READY) Queue_Set(Q_IDLE);   // missed the ready window
 			break;
 		case Q_READY:
-			if (el > MS_MOCK_OPP_WAIT) Queue_Set(Q_CONNECTING);
+			if (el <= MS_MOCK_OPP_WAIT) break;
+			Queue_Set(Q_CONNECTING);
+			MatchVoice_Mock(true);   // everyone ready: in your team's voice, as a match joins it
 			break;
 		case Q_CONNECTING:
 			if (el > MS_CONNECT_HOLD) Queue_Set(Q_LOBBY);
 			break;
 		case Q_LOBBY:
-			if (el > MS_MOCK_LOBBY && !lobby_held) Queue_Set(Q_IDLE);
+			if (el > MS_MOCK_LOBBY && !lobby_held) { Queue_Set(Q_IDLE); MatchVoice_Mock(false); }
 			break;
 		default:
 			break;
@@ -644,6 +646,7 @@ void Match_MockIdle(void)
 {
 	mocking = lobby_held = false;
 	Queue_Set(Q_IDLE);
+	MatchVoice_Mock(false);
 }
 
 qwl_qstate_t Match_QueueState(void)
@@ -788,9 +791,13 @@ float Match_RejoinLeft(void)
 	return (float)max(0.0, (left_before_start ? MS_WAIT_SECS : MS_FORFEIT_SECS) - (curtime - left_at));
 }
 
-qbool Match_RejoinNoShow(void)
+// Off its server, `left` seconds to get back (Match_RejoinLeft, or what it
+// last said as it goes): what's at stake.
+const char *Match_RejoinSay(float left)
 {
-	return left_before_start;
+	return left > 0 ? va("YOU LEFT YOUR MATCH  -  REJOIN WITHIN %s OR %s", FmtClock(left),
+	                     left_before_start ? "IT'S CALLED OFF AS A NO-SHOW" : "YOUR TEAM FORFEITS THE MAP")
+	                : "TIME'S UP  -  YOUR TEAM MAY HAVE FORFEITED THE MAP";
 }
 
 // The match's game as its server has it (KTX's serverinfo "status": Standby,
@@ -812,6 +819,112 @@ qwl_ktx_t Match_GamePhase(int *mins_left, int *ours, int *theirs)
 	}
 	if (ph == KTX_LIVE) *mins_left = atoi(Info_ValueForKey(cl.serverinfo, "status"));
 	return ph;
+}
+
+// ---------------------------------------------------------------------------
+// your match as a series being played (PLAY draws it while you're in it)
+
+// From its session, till the live feed has it: its players and their
+// ratings, the maps drawn, who took each; the map on the first not taken.
+// Nobody's frags (the feed's).
+static void Ser_FromSession(qwl_live_t *g, const qwl_mm_t *mt)
+{
+	int i, k;
+	memset(g, 0, sizeof(*g));
+	g->id = mt->session_id;
+	strlcpy(g->mode, mt->mode, sizeof(g->mode));
+	g->bestof = mt->bestof;
+	g->map_count = min(mt->n_series, QWL_FEED_MAPS);
+	g->map_index = -1;
+	for (k = 0; k < g->map_count; k++) {
+		strlcpy(g->maps[k], mt->series[k].map, sizeof(g->maps[k]));
+		g->map_winner[k] = mt->series[k].winner == 1 || mt->series[k].winner == 2 ? mt->series[k].winner : 0;
+		if (g->map_winner[k]) g->score[g->map_winner[k] - 1]++;
+		else if (g->map_index < 0) g->map_index = k;
+	}
+	if (g->map_index < 0) g->map_index = max(0, g->map_count - 1);
+	if (g->map_count) strlcpy(g->map, g->maps[g->map_index], sizeof(g->map));
+	g->clans = mt->clans;
+	for (k = 0; k < 2; k++) g->clan[k] = mt->clan[k];
+	for (i = 0; i < mt->n_players && g->player_count < QWL_FEED_PLAYERS; i++) {
+		const qwl_mm_player_t *pl = &mt->players[i];
+		qwl_live_player_t *p = &g->players[g->player_count];
+		if (pl->team != 1 && pl->team != 2) continue;
+		strlcpy(p->username, pl->name, sizeof(p->username));
+		strlcpy(p->avatar, pl->avatar, sizeof(p->avatar));
+		p->team = pl->team;
+		p->elo = pl->elo;
+		p->frags = -1;
+		for (k = 0; k < QWL_FEED_MAPS; k++) p->map_frags[k] = -1;
+		g->player_count++;
+	}
+}
+
+// The mock's: the roster's sides (you first, on team 1), the first map
+// yours, the second on, its frags drifting.
+static void Ser_Mock(qwl_live_t *g)
+{
+	static const char *maps[] = { "dm3", "dm2", "e1m2" };
+	const qwl_roster_t *ro = Match_Roster();
+	int i, k;
+	memset(g, 0, sizeof(*g));
+	g->id = -1;
+	strlcpy(g->mode, qwl_modes[Match_FoundMode()].id, sizeof(g->mode));
+	strlcpy(g->region, "eu", sizeof(g->region));
+	g->started = (double)time(NULL) - 14 * 60;
+	g->bestof = MATCH_BEST_OF;
+	g->map_count = MATCH_BEST_OF;
+	g->map_index = 1;
+	for (k = 0; k < g->map_count; k++) strlcpy(g->maps[k], maps[k], sizeof(g->maps[k]));
+	strlcpy(g->map, maps[1], sizeof(g->map));
+	strlcpy(g->status, "7 min left", sizeof(g->status));
+	g->map_winner[0] = 1;
+	g->score[0] = 1;
+	for (i = 0; i < ro->n && g->player_count < QWL_FEED_PLAYERS; i++) {
+		qwl_live_player_t *p = &g->players[g->player_count++];
+		int team = i < ro->n_us ? 1 : 2, base = team == 1 ? 24 : 21;
+		strlcpy(p->username, ro->p[i].name, sizeof(p->username));
+		strlcpy(p->avatar, ro->p[i].avatar, sizeof(p->avatar));
+		p->team = team;
+		p->elo = ro->p[i].elo;
+		p->frags = base - i % 4 * 3 + (int)(4 * sin(curtime * 0.3 + i));
+		for (k = 0; k < QWL_FEED_MAPS; k++) p->map_frags[k] = -1;
+		p->map_frags[0] = base + (team == 1 ? 6 : 0) - i % 4 * 3;
+		g->map_score[0][team - 1] += p->map_frags[0];
+	}
+}
+
+// Your match, as ACTIVE GAMES has a series: the live feed's entry for it once
+// it's there (the maps' scores, everyone's frags, the server's clock), else
+// made from its session; the mock's made up (each frame: its frags drift).
+// Made again only when what it's made from changes. NULL: not in a match.
+const qwl_live_t *Match_Series(int *mine)
+{
+	static qwl_live_t ser;
+	static qwl_lives_t feed;   // (the API's snapshot: copied only when it's moved on)
+	static int ser_feed = -1, ser_mm = -1, ser_for;
+	const qwl_mm_t *mt = Match_Session();
+	int i;
+	if (qstate != Q_INGAME) return NULL;
+	if (!mt) {
+		Ser_Mock(&ser);
+		ser_feed = -1;   // (the server's made again after it)
+		*mine = 1;
+		return &ser;
+	}
+	*mine = mt->my_team == 2 ? 2 : 1;
+	QWL_API_ActiveGames(&feed);
+	if (feed.gen == ser_feed && mt->gen == ser_mm && mt->session_id == ser_for) return &ser;
+	ser_feed = feed.gen;
+	ser_mm = mt->gen;
+	ser_for = mt->session_id;
+	for (i = 0; i < feed.count; i++)
+		if (feed.items[i].id == mt->session_id) {
+			ser = feed.items[i];
+			return &ser;
+		}
+	Ser_FromSession(&ser, mt);
+	return &ser;
 }
 
 // A side as the match screens show it: its name and the kit it wears in the
@@ -994,7 +1107,7 @@ static void Mock_Intro(int from)
 }
 
 // qwl_mock intro [mode] [shots] [hold] (qwl_intro its shortcut): Mock_Intro. qwl_mock
-// idle|search|found|ready|connecting|lobby|draw [mode]: a queue state forced (the
+// idle|search|found|ready|connecting|lobby|draw|ingame [mode]: a queue state forced (the
 // lobby held till the next qwl_mock; draw: it at its vote's last seconds, the
 // maps drawn and revealed after them); the server's queue set aside till
 // `qwl_mock idle`. qwl_mock score|final|victory|defeat [mode]: what comes
@@ -1015,6 +1128,14 @@ qbool Match_Command(const char *name)
 	for (i = 2, mock_kits = false; i < Cmd_Argc(); i++) if (!strcmp(Cmd_Argv(i), "clan")) mock_kits = true;
 	if (!strcmp(a, "intro")) { Mock_Intro(2); return true; }
 	if (!strcmp(a, "servers")) { Match_MockServers(); return true; }
+	if (!strcmp(a, "voice")) {   // your side in voice, made up: 0 off, 1 on, 2 on with a teammate's panel up, 3 left (its bar's JOIN), 4 joining
+		i = Cmd_Argc() > 2 ? atoi(Cmd_Argv(2)) : 1;
+		MatchVoice_Mock(i != 0);
+		MatchVoice_Open(i == 2 ? 1 : -1);
+		if (i == 3) MatchVoice_Click(HIT_MV_JOIN);   // (out of it, as its LEAVE does)
+		if (i == 4) MatchVoice_MockJoining();
+		return true;
+	}
 	if (!strcmp(a, "queuesound")) { UI_Sound(QWL_SND_QUEUE); return true; }   // the search's sound alone (play's barred while connected)
 	if (!strcmp(a, "score") || !strcmp(a, "final") || !strcmp(a, "victory") || !strcmp(a, "defeat")) {
 		qwl_after_mock_t kind = !strcmp(a, "score") ? AFTER_MAP : !strcmp(a, "final") ? AFTER_FINAL : !strcmp(a, "defeat") ? AFTER_DEFEAT : AFTER_VICTORY;
@@ -1024,8 +1145,8 @@ qbool Match_Command(const char *name)
 		Want(MATCH_WANT_SCREEN);
 		return true;
 	}
-	if (strcmp(a, "idle") && strcmp(a, "search") && strcmp(a, "found") && strcmp(a, "ready") && strcmp(a, "connecting") && strcmp(a, "lobby") && strcmp(a, "draw")) {
-		Com_Printf("qwl_mock <idle|search|found|ready|connecting|lobby|draw|intro|score|final|victory|defeat|servers> [mode: 1on1 aim 2on2 4on4 4on4x 2on2at 4on4at]\n");
+	if (strcmp(a, "idle") && strcmp(a, "search") && strcmp(a, "found") && strcmp(a, "ready") && strcmp(a, "connecting") && strcmp(a, "lobby") && strcmp(a, "draw") && strcmp(a, "ingame")) {
+		Com_Printf("qwl_mock <idle|search|found|ready|connecting|lobby|draw|ingame|intro|score|final|victory|defeat|servers|voice> [mode: 1on1 aim 2on2 4on4 4on4x 2on2at 4on4at]\n");
 		return true;
 	}
 	if (!strcmp(a, "idle")) { Match_MockIdle(); return true; }
@@ -1039,7 +1160,9 @@ qbool Match_Command(const char *name)
 	else if (!strcmp(a, "found")) { Queue_Set(Q_FOUND); found_at = curtime; }   // the ready window from now
 	else if (!strcmp(a, "ready")) { if (qstate != Q_FOUND) found_at = curtime; Queue_Set(Q_READY); }
 	else if (!strcmp(a, "connecting")) Queue_Set(Q_CONNECTING);
+	else if (!strcmp(a, "ingame")) Queue_Set(Q_INGAME);   // in the match (PLAY's view of it), its game not joined
 	else Queue_Set(Q_LOBBY);
+	if (qstate >= Q_CONNECTING) MatchVoice_Mock(true);   // past the ready check: in your team's voice, as a match joins it
 	if (!strcmp(a, "draw")) {   // the lobby as if it had been up till its vote's last seconds
 		qstamp = curtime - (LOBBY_VOTE_AT + LOBBY_VOTE_SECS - MS_MOCK_DRAW);
 		qstamp_ui = UI_Now() - (LOBBY_VOTE_AT + LOBBY_VOTE_SECS - MS_MOCK_DRAW);
@@ -1087,5 +1210,6 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, result_map);
 	PERSIST(p, want);
 	Lobby_Persist(p);   // (the views': what they show survives with it)
+	MatchVoice_Persist(p);
 	After_Persist(p);
 }

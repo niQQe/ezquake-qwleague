@@ -1,0 +1,4 @@
+RNNoise v0.1.1 (https://github.com/xiph/rnnoise, tag v0.1.1, BSD-3-Clause — COPYING),
+vendored unchanged for the in-client voice chat (src/qwleague/engine/qwl_voice.c):
+noise suppression and a speech probability per 10 ms frame. rnn_reader.c
+(models from a file) is left out; the built-in model is the one we use.

@@ -17,6 +17,7 @@ static qwl_scroll_t mr_scroll;
 TRANSIENT static qwl_matchrep_t mr_snap;       // the open report (QWL_API_MatchReport copies into it when it changes)
 TRANSIENT static double mr_tab_t0;             // the open tab's arrival
 TRANSIENT static int    mr_maps = 2;           // the open report's maps (one: no MAP BY MAP)
+TRANSIENT static int    mr_goto = -1;          // MAP BY MAP: the map to scroll to once it's laid out (SUMMARY's map pressed), -1 none
 TRANSIENT static char   mr_me[40];             // who's signed in, this frame (MrIsMe)
 TRANSIENT static char   mr_names[MR_NAMES][40];   // pressable names -> who (numbered afresh each frame)
 TRANSIENT static int    mr_name_n, mr_row_n;      // ...and this frame's counts, names and table rows
@@ -28,6 +29,7 @@ void MatchReport_Open(int id)
 	mr_id = id;
 	mr_tab = MR_SUMMARY;
 	mr_tab_t0 = UI_Now();
+	mr_goto = -1;
 	UI_ScrollReset(&mr_scroll);
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
@@ -46,6 +48,7 @@ static void MatchRep_Back(void)
 static void MatchRep_Tab(int t)
 {
 	t = bound(0, t, MR_TABS - 1);
+	mr_goto = -1;   // (a map pressed sets it after)
 	if (t == mr_tab) return;
 	mr_tab = t;
 	mr_tab_t0 = UI_Now();
@@ -305,7 +308,7 @@ static void Draw_MatchReport(float dt)
 {
 	const qwl_matchrep_t *M = &mr_snap;
 	qwl_me_t me = QWL_API_Me();   // (once a frame: MrIsMe reads its name)
-	float w = WP(PROF_W), x0 = (CW - w) / 2, y;
+	float w = WP(PROF_W), x0 = (CW - w) / 2, y, goto_at = -1;
 	int i;
 
 	mr_name_n = mr_row_n = 0;
@@ -327,11 +330,13 @@ static void Draw_MatchReport(float dt)
 	else if (mr_tab == MR_OVERALL || M->map_count < 2) y = Draw_MrStats(x0, y, w, M);
 	else for (i = 0; i < M->map_count + M->unplayed_count; i++) {   // MAP BY MAP, the maps never needed after: below the screen, only measured
 		qbool played = i < M->map_count;
+		if (i == mr_goto) goto_at = mr_scroll.pos + y - (BAR_H + WP(16));   // where it's at the top, just under the bar
 		if (y > CH + WP(40)) y += played ? MrMapH(M, i) : MrUnplayedH();
 		else y = played ? Draw_MrMap(x0, y, w, M, i, MrIn(i * 2, 0.08f, 0.7f)) : Draw_MrUnplayed(x0, y, w, M, i - M->map_count, MrIn(i * 2, 0.08f, 0.7f));
 		y += WP(40);
 	}
 	mr_scroll.max = max(0.0f, y + mr_scroll.pos + WP(10) - PAGE_BOTTOM);
+	if (goto_at >= 0) { mr_scroll.to = bound(0, goto_at, mr_scroll.max); mr_goto = -1; }   // (eased there)
 	Draw_ScrollShade(&mr_scroll, 0, CW);
 }
 
@@ -361,13 +366,7 @@ static qbool MatchRep_Click(int id)
 {
 	if (id >= HIT_MRNAME0 && id <= HIT_MRNAME_LAST) Profile_Open(mr_names[id - HIT_MRNAME0]);
 	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH_LAST) MatchRep_Watch(id - HIT_MRWATCH0);
-	else if (id >= HIT_MRHUB0 && id <= HIT_MRHUB_LAST) {
-		const char *url = mr_snap.maps[id - HIT_MRHUB0].hub_url;
-		if (url[0]) QWL_API_OpenURL(url);
-		UI_Sound(QWL_SND_TICK);
-	}
-	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) MatchRep_Tab(MR_BYMAP);
-	else if (id == HIT_MRWEB) { QWL_API_OpenSite(va("/matchreport/%d", mr_id)); UI_Sound(QWL_SND_TICK); }
+	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) { MatchRep_Tab(MR_BYMAP); mr_goto = id - HIT_MRMAP0; }   // ...scrolled to it
 	else return false;
 	return true;
 }
