@@ -17,6 +17,7 @@ order they come:
 	6. qwl_match_victory.c     the series over: VICTORY / DEFEAT, your side's characters
 	7. qwl_match_progress.c    progression: the match's rating, feats, career (placeholders)
 	8. qwl_match_room.c        your match while its game's on: PLAY shows it, the lobby's look
+	9. qwl_match_outcome.c     a match called off (or gone), told: the verdict, or a notice
 
 The match's state (0) is what the views draw: fed by the
 API's matchmaking (engine/api/qwl_api_matchmaking.c), it decides where you
@@ -59,6 +60,7 @@ int          Match_Picked(void);                 // ...(1on1, ranked, till one i
 void         Match_QueueToggle(int code);        // start a search in it, add it to yours, or leave it
 void         Match_QueuePrimary(void);           // idle: search the picked one; searching: out of all; found: ready
 void         Match_QueueAct(void);               // the box's button: cancel the search, ready up, or (in the match) back to it
+qbool        Match_SteppedAway(void);            // out of a stalled way into the match (its modal down): the box's button brings it back
 void         Match_QueueDecline(void);           // the match found, declined
 int          Match_QueueIndex(int code);         // where queue `code` is among yours (-1: not)
 qbool        Match_QueueFits(int code);          // ...whether it can join them (solo with solo, premade with premade)
@@ -123,13 +125,24 @@ void  Intro_Draw(float t);
 // victory and progression (over), while it's up all the screen draws.
 qbool After_Draw(void);
 qbool After_Key(int key);
+qbool After_Up(void);   // ...up (drawn or not: the console over them keeps them)
 void  After_Close(void);
+
+// 9. A match called off (or gone), told: the verdict over every page till
+// it's read (OK, ENTER / SPACE / ESC), or a notice pinned over the queue
+// box (DISMISS).
+void  Outcome_Draw(void);
+void  Outcome_DrawNotice(qwl_rect_t over);   // ...pinned over `over` (the queue box, or where it rests)
+qbool Outcome_Up(void);                      // ...the verdict up (the screen stays up for it)
+qbool Outcome_Key(int key);
+qbool Outcome_Click(int id);
 
 // Your team's voice in the match (qwl_match_voice.c; the voice itself:
 // engine/qwl_voice.c): the bar (in / out, your mic, your ears), the room's
 // at the foot and the queue box's on other pages; the room's portraits and
 // a teammate's volume panel (qwl_match_internal.h).
-qbool MatchVoice_Shown(void);         // the bar's to show: a team match on (a duel has no voice)
+qbool MatchVoice_Shown(void);         // the bar's to show: a team match on (a duel has no voice), or its minute after while you're in it
+float MatchVoice_Grace(void);         // ...that minute: seconds of it left while you're in it (-1: none)
 void  MatchVoice_Bar(qwl_rect_t r);
 qbool MatchVoice_Click(int id);
 void  MatchVoice_Mouse(const mouse_state_t *ms);

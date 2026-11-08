@@ -162,6 +162,13 @@ static int Lb_MockCount(int player, int kind)
 	return n;
 }
 
+// The ballot open: nothing drawn yet and (the server's) its time not out —
+// a vote cast past it is refused.
+static qbool Lb_Open(void)
+{
+	return !lb.n_drawn && (!Match_Session() || Match_VoteLeft() > 0);
+}
+
 static int Lb_Mine(int kind)   // your picks (1) or bans (-1) cast
 {
 	int m, n = 0;
@@ -396,7 +403,7 @@ static void Draw_LbChance(int m, float x, float y, qwl_text_t t, float chance)
 static void Draw_LbCard(qwl_rect_t r, int m, float chance, float e)
 {
 	int picks, bans;
-	qbool open = lb.n_drawn == 0, mine_p = lb.mine[m] > 0, mine_b = lb.mine[m] < 0;
+	qbool open = Lb_Open(), mine_p = lb.mine[m] > 0, mine_b = lb.mine[m] < 0;
 	int h = UI_Hover();
 	float hk = UI_EaseK(HIT_LOBBY_CARD0 + m, open && (h == HIT_LOBBY_CARD0 + m || h == HIT_LOBBY_PICK0 + m || h == HIT_LOBBY_BAN0 + m));   // under the pointer, it or its buttons: one weight, no dip between them
 	qwl_text_t nm = THead(22, COL_WHITE), pc = THead(26, Lb_ChanceColor(chance));
@@ -490,7 +497,7 @@ static void Lobby_Title(const qwl_room_t *L, float lgap, float left, float e)
 	float old = PushAlpha(e), cx = CW / 2, y, ty = Room_TitleY(L, e), tw, nw, x;
 	int left_s = (int)ceil(left * (Match_Session() ? Match_VoteWindow() : LOBBY_VOTE_SECS));
 	qwl_text_t tt = THead(LB_TITLE_PX, COL_WHITE), num, sub = TLabel(16, COL_FG_2);
-	const char *secs = lb.n_drawn ? "" : va("%d", left_s);
+	const char *secs = lb.n_drawn ? "" : va("%d", left_s), *alert = Match_Refused();
 	if (!lb.n_drawn && left_s != lb.clock_was) {
 		if (lb.clock_was && left_s >= 1 && left_s <= LB_CLOCK_LAST) { UI_Sound(QWL_SND_CLOCK); lb.clock_at = UI_Now(); }
 		lb.clock_was = left_s;
@@ -508,8 +515,10 @@ static void Lobby_Title(const qwl_room_t *L, float lgap, float left, float e)
 		Draw_LbFuse(cx - lgap, ty + LB_FUSE_DROP, -1, left);   // (just under the frame's run the title's on)
 		Draw_LbFuse(cx + lgap, ty + LB_FUSE_DROP, 1, left);
 	}
+	if (!alert[0] && !lb.n_drawn) alert = Match_Stalled();   // (drawn, ENTERING GAME says it)
+	if (alert[0]) sub.color = COL_LOSS;   // the server said no to your vote, or the draw's stalled: why, here (not later, elsewhere)
 	if (L->said)
-		UI_TextBox(Rect(0, Room_SayY(L, e), CW, 0), sub, HA_CENTER, VA_MIDDLE, lb.n_drawn
+		UI_TextBox(Rect(0, Room_SayY(L, e), CW, 0), sub, HA_CENTER, VA_MIDDLE, alert[0] ? UI_Upper(alert) : !Lb_Open()
 		           ? "THE VOTE IS CLOSED"
 		           : va("PICKS LEFT %d  -  BANS LEFT %d", lb.budget_picks - Lb_Mine(1), lb.budget_bans - Lb_Mine(-1)));   // short: in the frame's gap, as the title is in its
 	PopAlpha(old);
@@ -529,7 +538,7 @@ static void Lobby_Phases(float t, float rt, float heard_t, float heard_rt)
 		float ju = rt - LB_REVEAL_AT - Reveal_JoinAt(lb.n_drawn);
 		Reveal_Draw(rt - LB_REVEAL_AT, heard_rt - LB_REVEAL_AT, lb.drawn, lb.n_drawn);
 		Match_PhaseBand(rt, PHASE_SECS, "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
-		if (ju >= 0) Join_Draw(ju, "ENTERING GAME", Match_JoinError());
+		if (ju >= 0) Join_Draw(ju, "ENTERING GAME", Match_Stalled());
 		MatchFx_Cue(heard_rt, rt, LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn), QWL_SND_ENTER);
 		lb.heard_rt = rt;
 	}
@@ -594,7 +603,7 @@ qbool Lobby_Click(int id)
 	signed char kind = id <= HIT_LOBBY_PICK_LAST ? 1 : -1;
 	if (id >= HIT_LOBBY_CARD0 && id <= HIT_LOBBY_CARD_LAST) return true;   // the card: only lit under the pointer
 	if (m < 0) return false;
-	if (lb.n_drawn || m >= lb.n) return true;
+	if (!Lb_Open() || m >= lb.n) return true;
 	if (lb.mine[m] != kind && (lb.mine[m] || Lb_Mine(kind) >= (kind > 0 ? lb.budget_picks : lb.budget_bans))) return true;   // neither yours to take back nor one left to cast
 	if (Match_Session()) {   // the server's (cast, or taken back)
 		if (lb.sent) return true;

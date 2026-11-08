@@ -25,11 +25,14 @@ int Result_MapWinner(const qwl_result_t *r)
 	return r->winner ? r->winner : a > b ? 1 : b > a ? 2 : 0;
 }
 
+// Over: the server says so, a side has clinched it, or its last map's had a
+// winner. The last map level (KTX plays overtime, so hardly ever) leaves it
+// on till the server's word: neither side's VICTORY till then.
 qbool Result_SeriesOn(const qwl_result_t *r)
 {
 	int w = Result_MapWinner(r), clinch = r->maps / 2 + 1;
-	if (r->over) return false;
-	return !(r->map_no >= r->maps || r->won_us + (w == 1) >= clinch || r->won_them + (w == 2) >= clinch);
+	if (r->over || r->won_us + (w == 1) >= clinch || r->won_them + (w == 2) >= clinch) return false;
+	return !(r->map_no >= r->maps && w);
 }
 
 qbool Result_SeriesWon(const qwl_result_t *r)
@@ -57,7 +60,9 @@ static void Result_Sort(qwl_result_t *r)
 
 // The series as the server has it around this map: where it is in it, the
 // maps each side had won before it (the series' maps played before it), and
-// this one's winner once the server has it. Our side is the session's my_team.
+// this one's winner once the server has it (by forfeit or not); over, how
+// (the server's words, a forfeit's) and your rating's move. Our side is the
+// session's my_team.
 static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 {
 	int i, at = -1;
@@ -71,6 +76,13 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 		w = w == mt->my_team ? 1 : 2;
 		if (i == at) r->winner = w;
 		else if (at < 0 || i < at) { if (w == 1) r->won_us++; else r->won_them++; }
+	}
+	r->map_forfeit = at >= 0 && mt->series[at].forfeit;
+	if (mt->status == QWL_SS_FINISHED) {   // over: how, if not played out, and what it did to your rating
+		strlcpy(r->end_title, mt->end_title, sizeof(r->end_title));
+		strlcpy(r->end_body, mt->end_body, sizeof(r->end_body));
+		r->elo_delta = mt->elo_delta;
+		r->elo_known = mt->elo_known;
 	}
 }
 
@@ -124,22 +136,60 @@ qbool Result_FromGame(const qwl_mm_t *mt)
 	return true;
 }
 
+// The series over by the server's word alone, no map's end seen here (a
+// forfeit, its server gone): its last map played (else its first), the sides
+// from the session — your side first, no one's frags (the client isn't sent
+// them) — where the series stood, over. Its map's end, should it still come,
+// isn't shown again.
+void Result_FromSession(const qwl_mm_t *mt)
+{
+	qwl_result_t *r = &result;
+	int i, k, last = 0;
+	memset(r, 0, sizeof(*r));
+	for (k = 0; k < 2; k++) {   // yours, then theirs
+		for (i = 0; i < mt->n_players && r->n < QWL_MM_PLAYERS; i++) {
+			const qwl_mm_player_t *sp = &mt->players[i];
+			qwl_result_player_t *p;
+			int c;
+			if ((sp->team != 1 && sp->team != 2) || (sp->team == mt->my_team) != (k == 0)) continue;
+			p = &r->p[r->n++];
+			p->team = k + 1;
+			p->me = sp->me;
+			strlcpy(p->name, sp->name, sizeof(p->name));
+			strlcpy(p->avatar, sp->avatar, sizeof(p->avatar));
+			for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;   // not sent to the client
+		}
+		if (k == 0) r->n_us = r->n;
+	}
+	for (k = 0; k < 2; k++) {   // each side's name: a team's, a player's own (1on1)
+		qwl_match_side_t sd = Match_Side(k == 1);
+		const qwl_result_player_t *p = k == 0 ? &r->p[0] : &r->p[r->n_us];
+		qbool any = k == 0 ? r->n_us > 0 : r->n > r->n_us;
+		strlcpy(r->side[k], sd.name[0] ? sd.name : any ? p->name : "", sizeof(r->side[k]));
+	}
+	for (i = 0; i < mt->n_series; i++) if (mt->series[i].winner) last = i;
+	strlcpy(r->map, mt->n_series ? mt->series[last].map : "", sizeof(r->map));
+	strlcpy(r->mode, Match_ModeName(Match_ModeIndex(mt->mode)), sizeof(r->mode));
+	Result_Series(r, mt);
+	r->session = mt->session_id;
+	r->real = true;
+	r->over = true;
+	strlcpy(result_map, host_mapname.string, sizeof(result_map));
+}
+
 // The session moved on (a later fetch: the server's word on this map's
 // winner, or the series over — KTX reports it as the last map ends): the
 // result as it now stands, the views told. Called off with no result: gone.
 void Result_Refresh(const qwl_mm_t *mt)
 {
-	qbool over;
-	int winner, won_us, won_them;
+	qwl_result_t was;
 	if (!After_Up() || !result.real || result.session != mt->session_id) return;
 	if (mt->status == QWL_SS_ABORTED) { After_Close(); return; }
-	over = result.over;
-	winner = result.winner;
-	won_us = result.won_us;
-	won_them = result.won_them;
+	was = result;
 	Result_Series(&result, mt);
 	result.over = result.over || mt->status >= QWL_SS_FINISHED;
-	if (result.over != over || result.winner != winner || result.won_us != won_us || result.won_them != won_them)
+	if (result.over != was.over || result.winner != was.winner || result.won_us != was.won_us || result.won_them != was.won_them
+	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title))
 		After_Update(&result);
 }
 
@@ -190,6 +240,13 @@ void Result_Mock(int mode, qwl_after_mock_t kind)
 		r->won_us = 1;
 	}
 	r->won_them = r->map_no - 1 - r->won_us;
+	if (kind == AFTER_FORFEIT) {   // the other side gone mid-series: the rest awarded, how said as the server says it
+		strlcpy(r->end_title, "Won by forfeit", sizeof(r->end_title));
+		strlcpy(r->end_body, "The other side left and didn't come back in time.", sizeof(r->end_body));
+		r->map_forfeit = true;
+	}
+	r->elo_delta = kind == AFTER_DEFEAT ? -14 : 18;   // (made up)
+	r->elo_known = kind != AFTER_MAP;
 	result_map[0] = '\0';
 }
 

@@ -84,8 +84,10 @@ void QWL_Voice_Shutdown(void);
 
 void QWL_Voice_JoinLab(void);
 void QWL_Voice_JoinSession(int session_id);
-// The match you're in whose voice is open (the map vote on), 0 none; team: a team mode.
+// The match you're in whose voice is open (the map vote on, and the minute
+// after its series), 0 none; team: a team mode...
 int  QWL_Voice_Match(qbool *team);
+float QWL_Voice_GraceLeft(void);   // ...its series over: seconds left of that minute (-1: still on, or none)
 void QWL_Voice_Leave(void);
 void QWL_Voice_SetChannel(const char *channel);   // lab only
 void QWL_Voice_Admin(int sid, qwl_voice_admin_t op);

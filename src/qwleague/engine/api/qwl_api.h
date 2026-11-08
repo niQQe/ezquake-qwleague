@@ -766,7 +766,8 @@ typedef struct {
 	qbool ready, connected, masked, me;
 } qwl_mm_player_t;
 typedef struct { char map[QWL_MAP_NAME]; int picks, bans; float weight; signed char mine; } qwl_mm_map_t;   // weight: the draw's (the server's); mine: +1 your pick, -1 your ban
-typedef struct { char map[QWL_MAP_NAME]; int winner; } qwl_mm_smap_t;   // a series' map, in play order; winner: its team (1, 2), 0 not played yet
+// a series' map, in play order; winner: its team (1, 2), 0 not played yet; forfeit: won that way, not played out
+typedef struct { char map[QWL_MAP_NAME]; int winner; qbool forfeit; } qwl_mm_smap_t;
 typedef struct {
 	qwl_mm_phase_t phase;
 	int    gen;                              // bumped on every change
@@ -778,6 +779,7 @@ typedef struct {
 	char   mode[16];
 	int    bestof;                           // the series' maps (a best of 3: 3; 0 not said)
 	double ready_deadline, vote_deadline;
+	double connect_deadline;                 // its server joined by then, or it's called off as a no-show (0: none yet)
 	float  ready_window, vote_window;        // the windows those deadlines close (seconds)
 	int    n_players, my_team;
 	qbool  clans;                            // a prac's or fixture's two clans (team 1 = clan[0]): their kits
@@ -790,7 +792,17 @@ typedef struct {
 	qwl_mm_smap_t series[QWL_MM_SERIES];    // the drawn maps (from spawning on), each one's winner as it's played
 	char   server[64];                      // host:port, once active...
 	char   token[48];                       // ...and your join token for it
-	char   error[128];                      // the last action's failure ("" none)
+	char   error[128];                      // the last action's failure ("" none)...
+	int    error_for;                       // ...the match it was about (0: the queue)
+	// how it ended, when that wasn't its series played out (the server's words: a
+	// match called off, a forfeit), for you; "" none
+	char   end_reason[16];                  // ("declined", "no_show", "forfeit" ...: the API's END_REASONS)
+	char   end_title[48], end_body[128];    // what you're told: "Match called off", why
+	int    end_fault;                       // whose doing it was: 0 no one's (or not said), 1 yours, 2 a teammate's, 3 an opponent's
+	double cooldown_until, queue_ban_until; // your queue penalty, if you're under one (Sys_DoubleTime clock; 0 none)
+	int    elo_delta;                       // a finished ladder series: your rating's move...
+	qbool  elo_known;                       // ...if it's said
+	qbool  gone;                            // the match asked for isn't there (any more), or isn't yours: 404
 } qwl_mm_t;
 void QWL_API_Frame(void);                   // every frame (the exe's): what's due fetched
 void QWL_API_Matchmaking(qwl_mm_t *out);

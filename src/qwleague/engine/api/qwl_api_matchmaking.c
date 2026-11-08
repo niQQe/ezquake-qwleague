@@ -18,7 +18,8 @@ the shared machinery: qwl_api_internal.h.
 // with what it changed and the snapshot takes that at once; a fetch begun
 // before a write (or before the account changed) is dropped (mm_edits), none
 // begins while one is on its way, and the next is due once it's answered. Times the server sends are read against the
-// PC's clock; the windows they close come from the match's own times (its making, its round's start).
+// server's own clock as it answered (its "now"), never the PC's; the windows they close come from the match's own
+// times (its making, its round's start).
 
 #define MM_BEAT_SEARCHING  3.0   // the heartbeat while searching or in a match...
 #define MM_BEAT_IDLE       8.0   // ...and idle (it finds a search begun on the website)
@@ -47,12 +48,13 @@ static double MM_Time(json_t *o, const char *k)
 }
 
 // A server time (key k of o) as Sys_DoubleTime's clock: how far it is from
-// the PC's clock (the server's, as near as Windows keeps it) at the answer
-// (`got`). 0 stays 0.
+// the server's own clock as it answered (o's "now"; an answer without one,
+// the PC's) at the answer (`got`). A PC clock that's off doesn't move a
+// deadline. 0 stays 0.
 static double MM_Local(json_t *o, const char *k, double got)
 {
-	double v = MM_Time(o, k);
-	return v ? got + (v - (double)time(NULL)) : 0;
+	double v = MM_Time(o, k), now = MM_Time(o, "now");
+	return v ? got + (v - (now ? now : (double)time(NULL))) : 0;
 }
 
 static qwl_ss_t MM_Status(const char *s)
@@ -88,6 +90,7 @@ static void MM_ParseSession(json_t *r, double got)
 	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
 	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
 	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
+	mm.connect_deadline = MM_Local(r, "connect_deadline", got);
 	{   // the windows those close: the ready check's from the match's making, the vote's from its round's start (else the making)
 		double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at");
 		if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
@@ -153,13 +156,31 @@ static void MM_ParseSession(json_t *r, double got)
 		if (at >= QWL_MM_SERIES) { mm_full = "a series' maps (QWL_MM_SERIES)"; mm_full_n = QWL_MM_SERIES; continue; }
 		QWLA_CopyStr(e, "map", mm.series[at].map, sizeof(mm.series[0].map));
 		mm.series[at].winner = QWLA_JSide(e, "winner_team");
+		mm.series[at].forfeit = json_is_true(json_object_get(e, "forfeit"));
 		mm.n_series = max(mm.n_series, at + 1);
 	}
 	if (json_is_string(json_object_get(r, "server_host")) && json_is_integer(json_object_get(r, "server_port")))
 		snprintf(mm.server, sizeof(mm.server), "%s:%d", json_string_value(json_object_get(r, "server_host")), QWLA_JInt(r, "server_port"));
 	else mm.server[0] = '\0';
 	if (json_is_string(json_object_get(r, "my_match_token"))) QWLA_CopyStr(r, "my_match_token", mm.token, sizeof(mm.token));
-	if (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED) mm.phase = QWL_MM_OFF;   // over (the heartbeat says if you're searching again)
+	{   // how it ended, for you (the GET and the writes' answers both carry it)
+		static const char *const faults[] = { "", "you", "team", "opponent" };
+		char f[12];
+		int k;
+		QWLA_CopyStr(r, "end_reason", mm.end_reason, sizeof(mm.end_reason));
+		QWLA_CopyStr(r, "my_end_title", mm.end_title, sizeof(mm.end_title));
+		QWLA_CopyStr(r, "my_end_body", mm.end_body, sizeof(mm.end_body));
+		QWLA_CopyStr(r, "my_end_fault", f, sizeof(f));
+		for (mm.end_fault = 0, k = 1; k < (int)(sizeof(faults) / sizeof(faults[0])); k++) if (!strcmp(f, faults[k])) mm.end_fault = k;
+		mm.cooldown_until = MM_Local(r, "my_cooldown_until", got);
+		mm.queue_ban_until = MM_Local(r, "my_queue_ban_until", got);
+		mm.elo_known = json_is_integer(json_object_get(r, "my_elo_delta"));
+		mm.elo_delta = mm.elo_known ? bound(-1000, QWLA_JInt(r, "my_elo_delta"), 1000) : 0;
+	}
+	// ended: what's become of you (searching again, or not) is the heartbeat's, now. Over, off;
+	// called off, it stays the snapshot's match till that word (no idle between it and the search it put you back in)
+	if (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED) mm_beat_at = MM_DUE;
+	if (mm.status == QWL_SS_FINISHED) mm.phase = QWL_MM_OFF;
 	mm.gen = ++qwla_snap_gen;
 }
 
@@ -178,7 +199,8 @@ static int MM_Beat_Job(void *p)
 	SDL_LockMutex(qwla_mutex);
 	if (root && edits == mm_edits) {
 		int sid = QWLA_JInt(root, "session_id");
-		qbool over = sid == mm_declined || (sid == mm.session_id && (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED));   // that one's done (the heartbeat may lag)
+		qbool ended = mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED;
+		qbool over = sid == mm_declined || (sid == mm.session_id && ended);   // that one's done (the heartbeat may lag)
 		QWLA_CopyStr(root, "status", st, sizeof(st));
 		mm.n_modes = 0;
 		json_array_foreach(json_object_get(root, "modes"), i, v) {
@@ -191,11 +213,21 @@ static int MM_Beat_Job(void *p)
 				mm.phase = QWL_MM_MATCH;
 				mm.session_id = sid;
 				mm.status = QWL_SS_NONE;
-				mm.server[0] = mm.token[0] = '\0';   // the last one's: never joined by mistake
-				mm.n_series = mm.n_players = mm.n_pool = 0;
+				mm.mode[0] = mm.server[0] = mm.token[0] = '\0';   // the last one's: never joined by mistake
+				mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;   // (nor its sides painted)
+				mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
+				mm.ready_window = mm.vote_window = 0;
+				mm.clans = mm.gone = mm.elo_known = false;
+				memset(mm.team_name, 0, sizeof(mm.team_name));
+				mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
+				mm.end_fault = mm.elo_delta = 0;
+				mm.cooldown_until = mm.queue_ban_until = 0;
+				if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; }   // the last match's refusals went with it
 				mm_session_at = MM_DUE;
 			}
 		}
+		else if (mm.phase == QWL_MM_MATCH && !ended && mm.session_id != mm_declined)   // the match held isn't the heartbeat's any more,
+			mm_session_at = MM_DUE;   // its end not read: the match first (what became of it), this word after it
 		else if (!strcmp(st, "waiting")) {
 			mm.phase = QWL_MM_QUEUED;
 			mm.searching_since = MM_Local(root, "joined_at", got);
@@ -234,7 +266,7 @@ static int MM_Session_Job(void *p)
 	if (edits != mm_edits || id != mm.session_id) mm_session_at = MM_DUE;   // stale: again now
 	else {
 		if (root) MM_ParseSession(root, got);
-		else if (status == 404) mm.phase = QWL_MM_OFF;   // not ours (any more)
+		else if (status == 404) { mm.phase = QWL_MM_OFF; mm.gone = true; }   // not ours (any more)
 		mm_session_at = got;
 	}
 	mm_session_busy = false;
@@ -248,7 +280,7 @@ static int MM_Session_Job(void *p)
 // after it — by one job at a time (mm_act_running), so the one response
 // buffer is only ever its. A full queue refuses the newest, and says so.
 #define MM_ACTS 8
-typedef struct { char path[64]; char *body; } mm_act_t;   // body: malloc'd (json_dumps), freed once sent
+typedef struct { char path[64]; char *body; int about; } mm_act_t;   // body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue)
 static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the three below
 static int      mm_act_head, mm_act_n;
 static qbool    mm_act_running;
@@ -281,6 +313,7 @@ static int MM_Act_Job(void *p)
 			mm_edits++;   // what was being fetched is from before this
 			if (status != 200) {
 				if (status > 0) QWLA_Error(status, buf, mm.error, sizeof(mm.error)); else strlcpy(mm.error, err, sizeof(mm.error));
+				mm.error_for = a.about;
 			}
 			else if (root && json_object_get(root, "players")) MM_ParseSession(root, got);   // /ready, /vote, /decline: the match as it now is
 			mm_beat_at = mm_session_at = MM_DUE;   // and everything again, now
@@ -292,9 +325,11 @@ static int MM_Act_Job(void *p)
 	}
 }
 
-// A write queued (body: malloc'd, or NULL; taken over). Under qwla_mutex.
-static void MM_ActLocked(const char *path, char *body)
+// A write queued (body: malloc'd, or NULL; taken over), about match `about`
+// (0: the queue): a refusal is said where that's shown. Under qwla_mutex.
+static void MM_ActLocked(const char *path, char *body, int about)
 {
+	mm.error_for = about;
 	if (mm_act_n == MM_ACTS) {
 		strlcpy(mm.error, "Too many requests at once - try again", sizeof(mm.error));
 		mm.gen = ++qwla_snap_gen;
@@ -305,6 +340,7 @@ static void MM_ActLocked(const char *path, char *body)
 	mm.gen = ++qwla_snap_gen;   // (seen as cleared: the same refusal again is news)
 	strlcpy(mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].path, path, sizeof(mm_acts[0].path));
 	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].body = body;
+	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].about = about;
 	mm_act_n++;
 	if (mm_act_running) return;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
@@ -394,7 +430,7 @@ void QWL_API_QueueJoin(const char *const *modes, int n, const char *const *regio
 	for (mm.n_modes = 0; mm.n_modes < n && mm.n_modes < QWL_MM_MODES; mm.n_modes++) strlcpy(mm.modes[mm.n_modes], modes[mm.n_modes], sizeof(mm.modes[0]));
 	mm_edits++;
 	mm.gen = ++qwla_snap_gen;
-	MM_ActLocked("/api/queue/join", body);
+	MM_ActLocked("/api/queue/join", body, 0);
 	SDL_UnlockMutex(qwla_mutex);
 }
 
@@ -404,7 +440,7 @@ void QWL_API_QueueLeave(void)
 	if (mm.phase == QWL_MM_QUEUED) { mm.phase = QWL_MM_OFF; mm.n_modes = 0; }
 	mm_edits++;
 	mm.gen = ++qwla_snap_gen;
-	MM_ActLocked("/api/queue/leave", NULL);
+	MM_ActLocked("/api/queue/leave", NULL, 0);
 	SDL_UnlockMutex(qwla_mutex);
 }
 
@@ -414,7 +450,7 @@ static void MM_SessionActLocked(const char *what, char *body)
 	char path[64];
 	if (mm.session_id <= 0) { free(body); return; }
 	snprintf(path, sizeof(path), "/api/session/%d/%s", mm.session_id, what);
-	MM_ActLocked(path, body);
+	MM_ActLocked(path, body, mm.session_id);
 }
 
 void QWL_API_MatchReady(void)
@@ -445,10 +481,10 @@ void QWL_API_MatchAbort(void)
 	SDL_LockMutex(qwla_mutex);   // out of it at once, as declining is (the heartbeat may still say matched a while: not heard)
 	if (mm.session_id > 0) {
 		snprintf(path, sizeof(path), "/api/admin/sessions/%d/abort", mm.session_id);
-		MM_ActLocked(path, NULL);
+		MM_ActLocked(path, NULL, mm.session_id);
 		mm_declined = mm.session_id;
 	}
-	MM_ActLocked("/api/queue/leave", NULL);   // (after it: the abort puts everyone back in the queue)
+	MM_ActLocked("/api/queue/leave", NULL, 0);   // (after it: the abort puts everyone back in the queue)
 	mm.phase = QWL_MM_OFF;
 	mm.n_modes = 0;
 	mm_edits++;

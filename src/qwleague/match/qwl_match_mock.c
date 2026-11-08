@@ -117,7 +117,34 @@ static void Mock_After(int kind)
 	const char *other;
 	int mode = Mock_ModeArg(2, &other);
 	Result_Mock(mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED), (qwl_after_mock_t)kind);
-	After_Show(Result_Last(), kind == AFTER_VICTORY || kind == AFTER_DEFEAT);
+	After_Show(Result_Last(), kind == AFTER_VICTORY || kind == AFTER_DEFEAT || kind == AFTER_FORFEIT);
+	Match_Want(MATCH_WANT_SCREEN);
+}
+
+// A match called off, told, made up: in its game (the verdict), your doing
+// with a cooldown (the verdict, its penalty), or before it started at no
+// cost to you (the notice); [mode]'s (else the picked one's). A new one each
+// time (the same match is never told twice).
+typedef enum { MK_OFF_INGAME, MK_OFF_PENALTY, MK_OFF_NOTICE } mk_off_t;
+#define MK_COOLDOWN 180.0   // (the penalty's: made up)
+static void Mock_CalledOff(int kind)
+{
+	static qwl_mm_t mt;   // (large: not on the stack)
+	static int id = -1000;
+	const char *other;
+	int mode = Mock_ModeArg(2, &other), k;
+	memset(&mt, 0, sizeof(mt));
+	mt.session_id = --id;
+	strlcpy(mt.mode, qwl_modes[mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED)].id, sizeof(mt.mode));
+	mt.n_series = MATCH_BEST_OF;
+	for (k = 0; k < mt.n_series; k++) strlcpy(mt.series[k].map, k ? "dm2" : "dm3", sizeof(mt.series[k].map));
+	mt.series[0].winner = 1;
+	strlcpy(mt.end_title, "Match called off", sizeof(mt.end_title));
+	strlcpy(mt.end_body, kind == MK_OFF_INGAME ? "Its server stopped responding." : kind == MK_OFF_PENALTY
+	        ? "You didn't ready up in time." : "A player declined the ready check.", sizeof(mt.end_body));
+	mt.end_fault = kind == MK_OFF_PENALTY ? 1 : kind == MK_OFF_NOTICE ? 3 : 0;
+	if (kind == MK_OFF_PENALTY) mt.cooldown_until = Sys_DoubleTime() + MK_COOLDOWN;
+	Outcome_Show(&mt, kind == MK_OFF_INGAME);
 	Match_Want(MATCH_WANT_SCREEN);
 }
 
@@ -154,6 +181,8 @@ static const struct {
 	{ "draw", Mock_Draw, 0, true }, { "ingame", Mock_Queue, Q_INGAME, true }, { "intro", Mock_Intro, 2, true },
 	{ "score", Mock_After, AFTER_MAP, true }, { "final", Mock_After, AFTER_FINAL, true },
 	{ "victory", Mock_After, AFTER_VICTORY, true }, { "defeat", Mock_After, AFTER_DEFEAT, true },
+	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },
+	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
 };
 #define MOCK_CMDS ((int)(sizeof(mock_cmds) / sizeof(mock_cmds[0])))

@@ -8,9 +8,10 @@ Following the match: from the matchmaking snapshot (the match the client is
 in, QWL_API_Matchmaking). Once the ready check has passed (the map vote) your
 team's voice is joined by itself — a team mode's (qwl_voice_auto 1), or any
 match's (2) — and kept through the series; when it's over (finished), a
-minute more for the GGs, then out; called off (aborted), out at once. Leave
-by hand, or be put out (kicked, replaced), and it leaves that match be. Siblings and the unit's shape:
-qwl_voice_internal.h; the public calls: qwl_voice.h.
+minute more for the GGs, then out; called off (aborted), or signed out, out
+at once. Leave by hand, or be put out (kicked, replaced), and it leaves that
+match be. Siblings and the unit's shape: qwl_voice_internal.h; the public
+calls: qwl_voice.h.
 
 The main thread never touches the devices, the codec or the socket: it writes
 what it wants under qwlv_lock (QWL_Voice_Frame copies the cvars once a frame)
@@ -335,6 +336,12 @@ static void Follow_Match(void)
 	qbool live, team = false;
 	int i, on_mine = 0;
 
+	if (!QWL_API_HasSession()) {   // signed out: the match's voice was the account's, out of it now (no minute after)
+		if (vmain.match && vmain.session_id == vmain.match) Leave();
+		vmain.match = 0;
+		vmain.match_over_at = 0;
+		return;
+	}
 	QWL_API_Matchmaking(&mm);
 	live = mm.phase == QWL_MM_MATCH && mm.session_id > 0
 	    && (mm.status == QWL_SS_BANNING || mm.status == QWL_SS_SPAWNING || mm.status == QWL_SS_ACTIVE);
@@ -362,7 +369,12 @@ static void Follow_Match(void)
 int QWL_Voice_Match(qbool *team)
 {
 	if (team) *team = vmain.match_team;
-	return vmain.match_over_at ? 0 : vmain.match;
+	return vmain.match;
+}
+
+float QWL_Voice_GraceLeft(void)
+{
+	return vmain.match && vmain.match_over_at ? (float)max(0.0, MATCH_GRACE - (curtime - vmain.match_over_at)) : -1;
 }
 
 // Someone joining or leaving the channel you hear, you arriving, a mute toggled: a sound.

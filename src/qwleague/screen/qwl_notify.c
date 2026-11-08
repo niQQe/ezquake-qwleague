@@ -78,6 +78,8 @@ static const struct { const char *kind, *label, *icon; int tone; qbool asks; } n
 	{ "prac_challenge_expired",        "PRACTICE",      "icon-schedule", TONE_NEUTRAL, false },
 	{ "prac_aborted",                  "PRACTICE",      NULL,            TONE_LOSS,    false },
 	{ "match_invalidated",             "MATCH",         "icon-restart",  TONE_GOLD,    false },
+	{ "match_called_off",              "MATCH",         "icon-alert",    TONE_LOSS,    false },   // (told as it happens: no toast, Nt_Told)
+	{ "match_forfeit",                 "MATCH",         "icon-alert",    TONE_GOLD,    false },
 	{ "achievement_granted",           "ACHIEVEMENT",   "icon-star",     TONE_GOLD,    false },
 	{ "feedback",                      "FEEDBACK",      "icon-feedback", TONE_NEUTRAL, false },
 	{ "socd_warning",                  "FAIR PLAY",     "icon-flame",    TONE_LOSS,    false },
@@ -302,6 +304,14 @@ static double Nt_Midnight(int ahead)
 // ---------------------------------------------------------------------------
 // toasts
 
+// A notification the client tells as it happens on a screen of its own (a
+// match called off, a forfeit: qwl_match_outcome.c, VICTORY / DEFEAT): in
+// the bell, never toasted over it.
+static qbool Nt_Told(const qwl_notif_t *n)
+{
+	return !strcmp(n->kind, "match_called_off") || !strcmp(n->kind, "match_forfeit");
+}
+
 static void Nt_Toast(const qwl_notif_t *n)
 {
 	int i;
@@ -360,7 +370,7 @@ static const nt_feed_t *Nt_Feed(void)
 		for (i = snap->count - 1; i >= 0; i--) {   // oldest first, so the newest ends on top
 			const qwl_notif_t *n = &snap->items[i];
 			top = max(top, n->id);
-			if (nt_known >= 0 && n->id > nt_known && !n->read && !nt_side.open) Nt_Toast(n);
+			if (nt_known >= 0 && n->id > nt_known && !n->read && !nt_side.open && !Nt_Told(n)) Nt_Toast(n);
 		}
 		nt_known = max(nt_known, top);
 	}

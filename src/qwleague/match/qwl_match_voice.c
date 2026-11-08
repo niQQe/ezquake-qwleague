@@ -110,12 +110,19 @@ static qbool MatchVoice_Failed(void)
 	return mv.state == QWL_VOICE_FAILED && mv.session_id == QWL_Voice_Match(NULL);
 }
 
-// A team match is on (voice is a team's: a duel has none), or the mock's.
+// A team match is on (voice is a team's: a duel has none, unless you're in
+// it, qwl_voice_auto 2), or its series' minute after while you're still in
+// it (your mic's live: the bar says so, and has LEAVE); the mock's.
 qbool MatchVoice_Shown(void)
 {
 	qbool team;
 	if (mv_mock != MV_MOCK_OFF) return true;
-	return QWL_Voice_Match(&team) > 0 && team;
+	return QWL_Voice_Match(&team) > 0 && ((team && QWL_Voice_GraceLeft() < 0) || MatchVoice_In());
+}
+
+float MatchVoice_Grace(void)
+{
+	return mv_mock == MV_MOCK_OFF && MatchVoice_In() ? QWL_Voice_GraceLeft() : -1;
 }
 
 float MatchVoice_Volume(float u)

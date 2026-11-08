@@ -34,6 +34,11 @@ flow's views read it.
 #define MS_MOCK_READY_EACH 1.2    // (mock) the others readying up one every this long
 #define MS_INTRO_SETTLE  2.0      // qwl_intro from the command line: run once the screen's been up this long
 #define MS_INTRO_HOLD    (INTRO_OUT_AT - 0.01f)   // qwl_mock intro hold: its clock held here, all of it in, till a key lets it go
+#define MS_ABORT_HOLD    2.0      // a match called off: where you stood held this long for the heartbeat's word (searching again, or not)
+#define MS_READY_STALL   10.0     // the way in stalled (ESC steps out of it): the ready check this long past its time, still on...
+#define MS_DRAW_STALL    15.0     // ...the vote this long past its time, no draw...
+#define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up
+#define MS_END_WAIT      5.0      // the series over (the server's word) with no map's end seen here: VICTORY / DEFEAT from its word after this
 
 static int          picked;                 // the queue PLAY has picked (Match_Pick): a search from nothing starts there
 static int          q_list[MS_QUEUES];      // the queues you're in (while qstate isn't idle): several solo ones,
@@ -60,7 +65,14 @@ static double       ingame_at;              // ...since when (UI_Now: the way in
 static double       left_at;                // ...when you last left its server (curtime; 0: you're on it)...
 static qbool        left_before_start;      // ...and whether its game hadn't started yet then (KTX's waiting budget, not the forfeit)...
 static qwl_ktx_t    ingame_seen;            // ...its game as last seen from on its server...
-static int          intro_done_for;         // ...the match the way into it has been shown for (the screen left once)
+static int          intro_done_for;         // ...the match the way into it has been shown for (the screen left once)...
+static double       wait_used;              // ...KTX's waiting budget spent off it before its game started, this map...
+static char         wait_map[MAX_QPATH];    // ...(the map it's for)
+static int          away_for;               // the match whose way in you stepped out of (ESC, stalled): the box's RETURN, back
+static int          called_off_for;         // the match last seen called off (said once)...
+static double       called_off_at;          // ...since (curtime)
+static int          ended_for;              // the series last seen over with its views after it shown (from the game, or its word)...
+static double       ended_at;               // ...over since (curtime; 0: not yet)
 static double       intro_preview_at;       // qwl_intro: the way into a game, on its own (dev), since when (UI_Now; 0: none)...
 static qbool        intro_pending;          // ...asked for before the screen was up: from its first frames
 static int          intro_shots = -1;       // ...the screenshots taken through it (-1: none wanted)...
@@ -192,6 +204,44 @@ const char *Match_JoinError(void)
 	return Match_Session() ? join_error : "";
 }
 
+// The match's server: seconds left to join it before it's called off as a
+// no-show (-1: not said).
+static float Server_JoinLeft(void)
+{
+	return mm.connect_deadline ? (float)max(0.0, mm.connect_deadline - Sys_DoubleTime()) : -1;
+}
+
+// The way in (the ready check waited out, the lobby, ENTERING GAME) stalled:
+// why, for its modal to say, ESC stepping out of it ("": going as it should).
+// Never a way out of the match itself: the server's still holding you to it.
+const char *Match_Stalled(void)
+{
+	const char *why = NULL;
+	double now = Sys_DoubleTime();
+	float left;
+	if (!Match_Session() || qstate < Q_READY || qstate > Q_LOBBY) return "";
+	if (QWL_API_Offline()) why = "CAN'T REACH QWLEAGUE";
+	else if (join_error[0]) why = join_error;
+	else if (qstate == Q_READY && mm.ready_deadline && now - mm.ready_deadline > MS_READY_STALL) why = "STILL WAITING ON THE SERVER";
+	else if (mm.status == QWL_SS_BANNING && mm.vote_deadline && now - mm.vote_deadline > MS_DRAW_STALL) why = "STILL WAITING FOR THE DRAW";
+	else if (drawn_real && mm.status != QWL_SS_ACTIVE && curtime - drawn_real > MS_SPAWN_STALL) why = "ITS SERVER IS TAKING A WHILE";
+	if (!why) return "";
+	left = mm.status == QWL_SS_ACTIVE ? Server_JoinLeft() : -1;
+	return left >= 0 ? va("%s  -  JOIN WITHIN %s  -  ESC TO WAIT IN THE MENU", why, FmtClock(left)) : va("%s  -  ESC TO WAIT IN THE MENU", why);
+}
+
+// Out of the stalled way in (its modal down, the menu as it was; the state
+// goes on: its server's joined when it's up), and back to it.
+void Match_StepAway(void)
+{
+	if (Match_Stalled()[0]) away_for = mm.session_id;
+}
+
+qbool Match_SteppedAway(void)
+{
+	return Match_Session() && away_for == mm.session_id && qstate >= Q_READY && qstate <= Q_LOBBY;
+}
+
 // The views after a map are done with (after.c) mid-series: back to the game.
 void Match_AfterDone(void)
 {
@@ -216,6 +266,28 @@ static void Queue_Drawn(void)
 	drawn_real = curtime;
 }
 
+// The series you played in over, as the server has it, with no map's end
+// seen here to show it (forfeited, your side away; its server gone; the last
+// map's end missed): VICTORY / DEFEAT from its word, once a few seconds have
+// gone without one (the game's own, its board first, comes as the map ends).
+static void Queue_SeriesEnded(void)
+{
+	const qwl_result_t *r = Result_Last();
+	if (!ingame_session || mm.session_id != ingame_session || mm.status != QWL_SS_FINISHED || ended_for == ingame_session) return;
+	if (!ended_at) ended_at = curtime;
+	if (After_Up() || (r->real && r->session == ingame_session && !Result_SeriesOn(r))) {   // shown
+		ended_for = ingame_session;
+		ended_at = 0;
+		return;
+	}
+	if (curtime - ended_at < MS_END_WAIT || (cl.intermission && Queue_OnServer(&mm_played))) return;
+	ended_for = ingame_session;
+	ended_at = 0;
+	Result_FromSession(&mm);
+	After_Show(Result_Last(), true);
+	Match_Want(MATCH_WANT_SCREEN);
+}
+
 // The match you've played in, kept as it last stood: the server's newer word
 // on its map (the series over too: its session finished); a map of it ended
 // (its server's intermission), its result, the screen up for it — the last
@@ -233,6 +305,7 @@ static void Queue_Played(void)
 		After_Show(Result_Last(), false);
 		Match_Want(MATCH_WANT_SCREEN);
 	}
+	Queue_SeriesEnded();
 }
 
 // Its game on: on its server, in the match — the screen gone for the game
@@ -245,15 +318,43 @@ static qbool Queue_InGame(void)
 	if (cls.state == ca_active && on && ingame_session != mm.session_id) {   // in its game (loaded)
 		ingame_session = mm.session_id;
 		ingame_at = UI_Now();
+		wait_map[0] = '\0';
+		ended_at = 0;   // (a wait on the last match's end isn't this one's)
 		join_tries = 0;
 		join_error[0] = '\0';
 		if (!(key_dest == key_menu && m_state == m_qwleague)) intro_done_for = mm.session_id;
 	}
 	if (ingame_session != mm.session_id) return false;
-	if (on) { ingame_seen = Game_Ktx(); left_at = 0; }
+	if (on && cls.state == ca_active && strcmp(wait_map, host_mapname.string)) {   // a map of it: KTX's budget whole again
+		strlcpy(wait_map, host_mapname.string, sizeof(wait_map));
+		wait_used = 0;
+	}
+	if (on) {
+		if (left_at && left_before_start) wait_used += curtime - left_at;   // back before the game: what it cost of the budget
+		ingame_seen = Game_Ktx();
+		left_at = 0;
+	}
 	if (!on && !left_at) { left_at = curtime; left_before_start = ingame_seen != KTX_LIVE; }   // left it: KTX's clock on you runs from now
 	Queue_Set(Q_INGAME);
 	return true;
+}
+
+// The match you were in called off (a ready check missed, its server not
+// started or not joined, its game ended early), or gone from under you:
+// told once, in the server's words (qwl_match_outcome.c weighs it: a
+// verdict, or a notice), and on the console (in a game, the screen's down
+// till the verdict brings it up). Out of it already — you declined — you're
+// told only of what it cost you. The queue box shows the search it put you
+// back in, if it did.
+static void Queue_CalledOff(void)
+{
+	if (called_off_for == mm.session_id) return;
+	called_off_for = mm.session_id;
+	called_off_at = curtime;
+	if (mm.session_id != seen_session) return;   // (not one you'd been in: nothing to say)
+	if (qstate < Q_FOUND && !(mm.end_fault == 1 && (mm.cooldown_until || mm.queue_ban_until))) return;
+	Outcome_Show(&mm, qstate == Q_INGAME || ingame_session == mm.session_id);
+	Com_Printf("QWLeague: %s. %s\n", mm.gone ? "Match no longer available" : mm.end_title[0] ? mm.end_title : "Match called off", mm.end_body);
 }
 
 // The match found, as the server has it: a ready check until you're ready,
@@ -269,9 +370,15 @@ static void Queue_Match(void)
 		saw_vote = false;
 		join_tries = 0;
 		join_error[0] = '\0';
+		away_for = 0;
+		Outcome_Yield(mm.session_id);   // (what was said of the last match goes: this one's on)
 	}
 	for (i = 0; i < mm.n_players; i++) if (mm.players[i].me) me_ready = mm.players[i].ready;
 	switch (mm.status) {
+		case QWL_SS_ABORTED:   // called off: said, where you stood held a moment for the heartbeat's word, then idle
+			Queue_CalledOff();
+			if (curtime - called_off_at > MS_ABORT_HOLD) { q_n = 0; Queue_Set(Q_IDLE); }
+			break;
 		case QWL_SS_READY_CHECK:
 			if (!me_ready && qstate != Q_FOUND) Match_Want(MATCH_WANT_FOUND);   // found: the screen up for it, wherever you are
 			Queue_Set(me_ready ? Q_READY : Q_FOUND);
@@ -298,7 +405,12 @@ static void Queue_FromServer(void)
 	int i, code;
 	QWL_API_Matchmaking(&mm);
 	Queue_Played();
-	if (mm.phase == QWL_MM_OFF) { q_n = 0; Queue_Set(Q_IDLE); return; }
+	if (mm.phase == QWL_MM_OFF) {
+		if (mm.session_id && (mm.status == QWL_SS_ABORTED || mm.gone)) Queue_CalledOff();   // (declined, called off; gone: a 404)
+		q_n = 0;
+		Queue_Set(Q_IDLE);
+		return;
+	}
 	if (mm.phase == QWL_MM_QUEUED) {
 		for (q_n = i = 0; i < mm.n_modes && q_n < MS_QUEUES; i++) if ((code = Queue_Code(mm.modes[i])) >= 0) q_list[q_n++] = code;
 		Queue_Set(Q_SEARCHING);
@@ -368,6 +480,10 @@ qwl_match_want_t Match_Think(void)
 	const qwl_result_t *r = Result_Last();
 	qwl_match_want_t w;
 	Server_Forget();   // (first: a join this frame queues its connect after it)
+	if (mocking && QWL_API_HasSession()) {   // a real match found while a mock's on show: the mock goes (its ready check can't wait)
+		QWL_API_Matchmaking(&mm);
+		if (mm.phase == QWL_MM_MATCH && mm.status == QWL_SS_READY_CHECK) Match_MockIdle();
+	}
 	if (Queue_Live()) Queue_FromServer();
 	else if (mocking) Queue_Mock();
 	else if (qstate != Q_IDLE) { q_n = 0; Queue_Set(Q_IDLE); }   // signed out
@@ -482,6 +598,10 @@ void Match_QueuePrimary(void)
 // in and given up on) in again, its tries afresh.
 void Match_QueueAct(void)
 {
+	if (Match_SteppedAway()) {   // back to the way in (and, its server given up on, in again)
+		away_for = 0;
+		Match_Want(MATCH_WANT_SCREEN);
+	}
 	if (qstate == Q_SEARCHING || qstate == Q_FOUND) Match_QueuePrimary();
 	else if (Match_OnServer()) {
 		if (Game_Ktx() == KTX_WARMUP) Cbuf_AddText("ready\n");
@@ -556,7 +676,15 @@ int Match_Picked(void)
 // Why the server said no to the last search (or ready, or vote), while idle ("": nothing).
 const char *Match_Error(void)
 {
-	return qstate == Q_IDLE && Queue_Live() ? mm.error : "";
+	return qstate == Q_IDLE && Queue_Live() && !mm.error_for ? mm.error : "";
+}
+
+// Why the server said no to something you did in the match shown (a vote
+// cast too late ...), while it's on ("": nothing).
+const char *Match_Refused(void)
+{
+	const qwl_mm_t *mt = Match_Session();
+	return mt && mt->error_for == mt->session_id ? mt->error : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -632,7 +760,7 @@ qbool Match_OnServer(void)
 float Match_RejoinLeft(void)
 {
 	if (qstate != Q_INGAME || !left_at) return -1;
-	return (float)max(0.0, (left_before_start ? MS_WAIT_SECS : MS_FORFEIT_SECS) - (curtime - left_at));
+	return (float)max(0.0, (left_before_start ? MS_WAIT_SECS - wait_used : MS_FORFEIT_SECS) - (curtime - left_at));
 }
 
 // Off its server, `left` seconds to get back (Match_RejoinLeft, or what it
@@ -923,6 +1051,13 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, left_before_start);
 	PERSIST(p, ingame_seen);
 	PERSIST(p, intro_done_for);
+	PERSIST(p, wait_used);
+	PERSIST(p, wait_map);
+	PERSIST(p, away_for);
+	PERSIST(p, called_off_for);
+	PERSIST(p, called_off_at);
+	PERSIST(p, ended_for);
+	PERSIST(p, ended_at);
 	PERSIST(p, intro_preview_at);
 	PERSIST(p, intro_pending);
 	PERSIST(p, intro_shots);
@@ -933,6 +1068,8 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, mm_played);
 	PERSIST(p, want);
 	Result_Persist(p);   // (the views' and the mock's: what they show survives with it)
+	Ready_Persist(p);
+	Outcome_Persist(p);
 	MatchMock_Persist(p);
 	Lobby_Persist(p);
 	MatchVoice_Persist(p);

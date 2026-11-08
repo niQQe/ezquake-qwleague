@@ -266,10 +266,10 @@ void Menu_QWLeague_Frame(void)
 			if (!up) M_EnterMenu(m_qwleague);
 			break;
 		case MATCH_WANT_GAME:
-			if (up) M_LeaveMenus();
+			if (up && !Outcome_Up()) M_LeaveMenus();   // (a match called off, told: the screen stays till it's read)
 			break;
 		default:
-			if (m_state != m_qwleague) After_Close();   // (the console over it is fine)
+			if (m_state != m_qwleague) After_Close();   // (the console over it is fine: it keeps m_state)
 			break;
 	}
 }
@@ -357,10 +357,12 @@ void Menu_QWLeague_Draw(void)
 		Draw_TopBar(Page(tab)->topnav);
 		Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
 		Draw_QueueBox();
+		Outcome_DrawNotice(QueueBox_Rect());   // a match that fell through, told over the box
 		Draw_OfflineStrip(dt);
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
 		Draw_NewsReader(dt);   // the patch notes, over any page
 		Ready_Draw();
+		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
 		Notify_Draw(dt);
 		Friends_Draw(dt);
 		Draw_ClipModal(dt);
@@ -423,12 +425,16 @@ static void Activate(int id)
 	else if (id == HIT_PATCHNOTES) News_Toggle();
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
+	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else if (tab == TAB_SETUP) Page(tab)->back(); else Settings_Open(); }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
-	else if (id == HIT_DISCONNECT) { Cbuf_AddText("disconnect\n"); UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_DISCONNECT) {
+		if (Footer_Disconnect()) Cbuf_AddText("disconnect\n");
+		UI_Sound(QWL_SND_BACK);
+	}
 	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); UI_Sound(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }
@@ -446,6 +452,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (Clips_ModalKey(key)) return;
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it)
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
+	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
 	if (!console_key && Ready_Key(key)) return;
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
@@ -467,6 +474,10 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	if (console_key) {
+		if (After_Up()) {   // after a map: the console over its views, the screen kept (the console's own toggle back to them)
+			Cbuf_AddText("toggleconsole\n");
+			return;
+		}
 		key_dest = key_console;
 		m_state = m_none;
 		return;

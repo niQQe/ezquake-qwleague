@@ -37,7 +37,14 @@ plate, their name.
 TRANSIENT static qwl_gaze_t vi_look[QWL_MM_PLAYERS];   // each character's eyes, following the pointer
 TRANSIENT static double vi_last;                      // drawn last then (UI_Now): its characters' step
 
-// The word, the score under it.
+// The series' score, its mode, and your rating's move once the server's said it.
+static const char *Vi_Score(const qwl_result_t *r, int win)
+{
+	const char *s = va("SERIES  %d - %d   -   %s", r->won_us + (win == 1), r->won_them + (win == 2), r->mode);
+	return r->elo_known && r->elo_delta ? va("%s   -   RATING %+d", s, r->elo_delta) : s;
+}
+
+// The word, the score under it (not played out: how, first, and why, after).
 static void Draw_ViTitle(const qwl_result_t *r, qbool won, float t)
 {
 	float e = ArriveIn(t, VI_TITLE_AT, VI_TITLE_T), hot = won ? 1 - EaseInOutCubic(Clamp01((t - VI_COOL_AT) / VI_COOL_T)) : 0;
@@ -58,8 +65,14 @@ static void Draw_ViTitle(const qwl_result_t *r, qbool won, float t)
 	PopAlpha(o);
 	o = PushAlpha(se);
 	st.track = 0.35f;
-	UI_TextBox(Rect(0, cy + VI_TITLE_PX * 0.62f + 8 * (1 - se), CW, 24), st, HA_CENTER, VA_MIDDLE,
-	           va("SERIES  %d - %d   -   %s", r->won_us + (win == 1), r->won_them + (win == 2), r->mode));
+	if (r->end_title[0]) {   // not played out (a forfeit): how, the server's words, in the word's colour, why under it all
+		qwl_text_t ht = TLabel(18, c), bt = TBody(15, COL_FG);
+		ht.track = 0.3f;
+		UI_TextBox(Rect(0, cy + VI_TITLE_PX * 0.62f + 8 * (1 - se), CW, 24), ht, HA_CENTER, VA_MIDDLE, UI_Upper(r->end_title));
+		UI_TextBox(Rect(0, cy + VI_TITLE_PX * 0.62f + 30 + 8 * (1 - se), CW, 24), st, HA_CENTER, VA_MIDDLE, Vi_Score(r, win));
+		UI_TextBox(Rect(0, cy + VI_TITLE_PX * 0.62f + 58 + 8 * (1 - se), CW, 24), bt, HA_CENTER, VA_MIDDLE, r->end_body);
+	}
+	else UI_TextBox(Rect(0, cy + VI_TITLE_PX * 0.62f + 8 * (1 - se), CW, 24), st, HA_CENTER, VA_MIDDLE, Vi_Score(r, win));
 	PopAlpha(o);
 }
 

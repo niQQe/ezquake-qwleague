@@ -527,6 +527,7 @@ void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it d
 void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
 qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)
 void Draw_FooterHints(const char *hint);   // the footer: the page's key hints (NULL: ESC back), or the game's way back
+qbool Footer_Disconnect(void);   // its DISCONNECT pressed: true, leave now; false, asked first (on your match's server)
 void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)

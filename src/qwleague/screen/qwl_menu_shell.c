@@ -585,9 +585,11 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 // The queue, while you're in one, on every page: a box at the foot of the
 // screen, in the middle (on PLAY where its hint sat). On top how long you've
 // waited and what's happening, and while searching its button: CANCEL (a
-// match found is the ready modal's, Ready_Draw). Under that every queue you're in, a
-// row each, in its mode's colour: the box grows up as you add one. It rises
-// in as you queue and sinks away as you leave.
+// match found is the ready modal's, Ready_Draw; out of its stalled way in,
+// RETURN to it). Under that every queue you're in, a row each, in its mode's
+// colour: the box grows up as you add one. It rises in as you queue and
+// sinks away as you leave. A series over with you still in its voice, the
+// box stays for that minute: its time left and the voice's bar (LEAVE).
 #define QB_W     400
 #define QB_HEAD  60    // the time, the state, the button
 #define QB_ROW   30    // a queue
@@ -607,7 +609,8 @@ TRANSIENT static struct {
 	qwl_qstate_t shown;    // what it says (kept while it sinks away)...
 	double clock;          // ...the time it shows...
 	int rows;              // ...and how many queues it lists
-} qbox = { 0, 0, Q_IDLE };
+	qbool gg;              // ...or (idle) the series over, its voice's minute after
+} qbox = { 0, 0, Q_IDLE, 0, 0, false };
 
 // In the match, what the box says: off its server, to rejoin; on it, its game as KTX has it.
 static const char *Qb_InGame(void)
@@ -668,20 +671,21 @@ void Draw_QueueBox(void)
 	qwl_qstate_t s = Match_QueueState();
 	int n = Match_QueueCount(), i;
 	qbool voice;
-	float e, old, cap, h;
+	float e, old, cap, h, gg = MatchVoice_Grace();   // (the series over, still in its voice: the minute left)
 	qwl_rect_t r;
 	color_t accent = Match_QueueColor(0);
 	qwl_text_t tt = THead(30, COL_WHITE), kt = TLabel(10, accent), nt = TLabel(11, COL_WHITE);
 
 	Queue_SayRefused();
 
-	qbox.k = UI_Ease(qbox.k, s != Q_IDLE ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
+	qbox.k = UI_Ease(qbox.k, s != Q_IDLE || gg >= 0 ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
-	if (s != Q_IDLE) { qbox.shown = s; qbox.clock = Match_RejoinLeft() >= 0 ? Match_RejoinLeft() : Match_QueueClock(); qbox.rows = n; }
+	if (s != Q_IDLE) { qbox.shown = s; qbox.gg = false; qbox.clock = Match_RejoinLeft() >= 0 ? Match_RejoinLeft() : Match_QueueClock(); qbox.rows = n; }
+	else if (gg >= 0) { qbox.shown = Q_IDLE; qbox.gg = true; qbox.clock = gg; qbox.rows = 0; }
 	qbox_r.h = 0;
-	if (qbox.k < 0.01f || qbox.shown == Q_IDLE) return;
+	if (qbox.k < 0.01f || (qbox.shown == Q_IDLE && !qbox.gg)) return;
 	e = EaseOutCubic(qbox.k);
-	voice = qbox.shown == Q_INGAME && MatchVoice_Shown() && tab != TAB_PLAY;   // (PLAY in a match has it under your side)
+	voice = MatchVoice_Shown() && (gg >= 0 || (qbox.shown == Q_INGAME && tab != TAB_PLAY));   // (PLAY in a match has it under your side)
 	h = QueueBox_H(qbox.rows, voice);
 	r = Rect(CW / 2 - QB_W / 2, PAGE_BOTTOM - QB_GAP - h + QB_RISE * (1 - e) - EaseOutCubic(off_k) * (OFF_H + OFF_LIFT), QB_W, h);   // (over the offline strip, while it's up)
 	qbox_r = r;
@@ -701,8 +705,10 @@ void Draw_QueueBox(void)
 		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, QB_DOT, accent);   // live
 		PopAlpha(o);
 		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
-		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : qbox.shown == Q_INGAME ? Qb_InGame() : "CONNECTING");
+		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : qbox.shown == Q_INGAME ? Qb_InGame()
+		          : qbox.shown == Q_IDLE ? "SERIES OVER" : "CONNECTING");
 	}
+	if (Match_SteppedAway()) UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - QB_BTN_R - QB_BTN_W, r.y + (QB_HEAD - QB_BTN_H) / 2, QB_BTN_W, QB_BTN_H), BTN_PRIMARY, "RETURN", 0);   // back to the way in
 	if (s == Q_SEARCHING) UI_Button(HIT_QUEUE_ACT, Rect(r.x + r.w - QB_BTN_R - QB_BTN_W, r.y + (QB_HEAD - QB_BTN_H) / 2, QB_BTN_W, QB_BTN_H), BTN_MUTED, "CANCEL", 0);   // found: the ready modal's
 	if (s == Q_INGAME) {   // back to it: rejoin; in its warmup, ready; else resume
 		int mn, a, b;
@@ -796,6 +802,24 @@ void Draw_OfflineStrip(float dt)
 	PopAlpha(old);
 }
 
+// DISCONNECT while on your match's server: a first press asks (LEAVE
+// MATCH?), a second within DC_SURE_S leaves — one stray click mid-match isn't
+// a forfeit. Anywhere else, at once.
+#define DC_SURE_S 3.0
+TRANSIENT static double dc_asked;   // asked since (UI_Now; 0: not)
+
+static qbool Footer_Asking(void)
+{
+	return dc_asked && UI_Now() - dc_asked < DC_SURE_S && Match_OnServer();
+}
+
+qbool Footer_Disconnect(void)
+{
+	if (!Match_OnServer() || Footer_Asking()) { dc_asked = 0; return true; }
+	dc_asked = UI_Now();
+	return false;
+}
+
 void Draw_FooterHints(const char *hint)
 {
 	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
@@ -818,7 +842,7 @@ void Draw_FooterHints(const char *hint)
 	if (ingame) {
 		// in a game: this screen is the in-game menu too — say where, offer the way back
 		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
-		UI_Button(HIT_DISCONNECT, dc, BTN_MUTED, "DISCONNECT", 0);
+		UI_Button(HIT_DISCONNECT, dc, Footer_Asking() ? BTN_DANGER : BTN_MUTED, Footer_Asking() ? "LEAVE MATCH?" : "DISCONNECT", 0);
 		UI_Button(HIT_RESUME, rs, BTN_PRIMARY, "RESUME", 0.15f);
 		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, cls.servername);
 		UI_TextBox(Rect(r.x, r.y, r.w - sw - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");

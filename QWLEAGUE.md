@@ -80,7 +80,8 @@ src/qwleague/
 | `qwl_match_intro.c` | 4. VS: the map, the blast giving birth to VS, the sides, then the game. |
 | `qwl_match_after.c` | 5. After a map: the views that follow it, in order, on their own time (the state shows, updates and closes them). |
 | `qwl_match_scoreboard.c`, `qwl_match_series.c` | 5a. The scoreboard; 5b. the series going on: its score. |
-| `qwl_match_victory.c` | 6. The series over: VICTORY / DEFEAT, your side's characters. |
+| `qwl_match_victory.c` | 6. The series over: VICTORY / DEFEAT, your side's characters; not played out (a forfeit), how and why in the server's words, and your rating's move. |
+| `qwl_match_outcome.c` | 9. A match that didn't end as a series played out, told in the server's words (the API's `end_notice`): the verdict — the dialog, lit in the loss red, MATCH CALLED OFF, why, a line saying you're back in the queue (if you are), a row for your penalty only if it cost you one (counting down), OK; over every page till read, the screen up for it from a game — for an end once the game was on, one that cost you, or a match gone; else a notice pinned over the queue box (DISMISS) for one that fell through before it started. |
 | `qwl_match_progress.c` | 7. The progression: rating, feats, career (placeholders till the client is sent them). |
 | `qwl_match_roster.c`, `qwl_match_modes.c`, `qwl_match_fx.c` | Who's in the match (the server's, or the mock's, its faces the match's own); the modes' colours and living art (PLAY's tiles, the ready modal's card); the light the views share (the blast, the side edges, the map's ground). |
 | **pages/** | |
@@ -389,7 +390,8 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_tour <slug> [tab]` | | A tournament, optionally a tab of it (0-4). |
 | `qwl_mock idle\|search\|found\|ready\|connecting\|lobby\|ingame [mode]` | | Force a queue state (scripting; the lobby held till the next; `ingame`: in the match, PLAY showing it, its series made up, in your team's voice as `qwl_mock voice`). |
 | `qwl_mock voice [0\|1\|2\|3\|4]` | | Your team's voice made up, no relay (dev): off, in (one talking, one muted, one deafened), in with a teammate's volume panel up, left (JOIN VOICE), joining (held). Its bar's buttons act on it. |
-| `qwl_mock score\|final\|victory\|defeat [mode]` | | What follows a map, made up: mid-series (board, series score, SWITCHING MAP), the series' last (board, victory, progression), or straight to its end, won or lost. |
+| `qwl_mock score\|final\|victory\|defeat\|forfeit [mode]` | | What follows a map, made up: mid-series (board, series score, SWITCHING MAP), the series' last (board, victory, progression), or straight to its end, won, lost, or won by forfeit. |
+| `qwl_mock calledoff\|penalty\|notice [mode]` | | A match called off, told, made up: in its game (the verdict), your doing with a cooldown (the verdict and its penalty), or before it started at no cost to you (the notice over the queue box). |
 | `qwl_mock intro [mode] [shots] [hold]` | | The VS intro on its own, the queue as it was (`qwl_intro` its shortcut). Typed in a game: over it, then back to the game, as a real match's way in. `hold`: it stays up once it's all in, till ESC / SPACE / ENTER / a click lets it play out. |
 | `qwl_news [0\|1]` | | HOME's patch notes up / down (alone: toggles). |
 | `qwl_mock_loading [0\|1\|2\|3]` | | Dev: every fetch shown on its way (1), failed (2) or with the server unreachable (3), whatever page is up; 0 off (alone: off / on its way). |

@@ -96,6 +96,18 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 // all of it going to the game, your view (INTRO_OUT_AT). Its sounds: a riser
 // out of the black into VS slamming in, the sides sweeping in. t: seconds into
 // it; a preview (qwl_intro) without a match: the mock's players.
+
+// Which of the series' maps `map` is (1 on): the first of them not played
+// yet by that name (a client back mid-series comes in on its second, third);
+// not one of them (a preview), the first.
+static int In_MapNo(const char *map)
+{
+	const qwl_mm_t *mt = Match_Session();
+	int i;
+	if (mt) for (i = 0; i < mt->n_series; i++) if (!mt->series[i].winner && !strcmp(mt->series[i].map, map)) return i + 1;
+	return 1;
+}
+
 void Intro_Draw(float t)
 {
 	const qwl_roster_t *ro = Match_Roster();
@@ -158,7 +170,7 @@ void Intro_Draw(float t)
 		qwl_text_t k = TLabel(14, COL_ACCENT), mp = THead(CH * 0.075f, COL_WHITE);
 		k.track = 0.35f;
 		UI_Pic(Rect(0, 0, CW, CH * IN_TOP_SHADE_H), "shade-top", IN_TOP_SHADE);
-		In_ShadowCentred(CH * IN_TITLE_Y + dy, 22, k, va("%s  -  MAP 1 OF %d", Match_QueueName(0), Match_SeriesMaps()));
+		In_ShadowCentred(CH * IN_TITLE_Y + dy, 22, k, va("%s  -  MAP %d OF %d", Match_QueueName(0), In_MapNo(map), Match_SeriesMaps()));
 		In_ShadowCentred(CH * IN_TITLE_Y + 26 + dy, CH * 0.09f, mp, UI_Upper(map));
 		PopAlpha(o);
 	}

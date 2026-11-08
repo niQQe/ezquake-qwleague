@@ -37,7 +37,8 @@ void Series_Draw(const qwl_result_t *r, float t)
 		MatchFx_EdgeLight(side == 1, SE_REACH, e * up);
 	}
 	k.track = 0.35f;
-	UI_TextBox(Rect(0, cy - SE_PX * 0.6f - SE_NAME_PX - 60, CW, SE_HEAD_PX * 1.4f), k, HA_CENTER, VA_MIDDLE, va("MAP %d OF %d  -  %s", r->map_no, r->maps, UI_Upper(r->map)));
+	UI_TextBox(Rect(0, cy - SE_PX * 0.6f - SE_NAME_PX - 60, CW, SE_HEAD_PX * 1.4f), k, HA_CENTER, VA_MIDDLE,
+	           va("MAP %d OF %d  -  %s%s", r->map_no, r->maps, UI_Upper(r->map), r->map_forfeit ? "  -  BY FORFEIT" : ""));
 	for (side = 0; side < 2; side++) {
 		color_t c = Match_SideColor(side == 1);
 		int was = side == 0 ? r->won_us : r->won_them;

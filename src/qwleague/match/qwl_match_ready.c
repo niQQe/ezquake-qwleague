@@ -45,22 +45,27 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 #define RM_FADE_T     0.30f      // in the lobby: it all fading out over this, the lobby coming in after (LOBBY_BAND_AT)
 #define RM_POP        0.35f      // a slot readying up pops over this
 #define RM_UP_AGAIN   10.0f      // up again mid-way: as if this long open (its opening's played out)
+// a match found: ENTER readies once READY's in (one meant for a chat line doesn't)
+#define RM_KEYS_AT    (MATCH_FOUND_HOLD + RM_BTN_AT + MODAL_IN_T)
+#define RM_STALL_Y    22         // the way in stalled: why, this far under the strip
 
-TRANSIENT static struct {
+static struct {
 	float k;             // how far in (out as it goes)
 	double last;         // drawn then (UI_Now)
 	double opened;       // when it opened
 	double entering;     // when everyone was in (0: not yet)
 	qbool open;
 	qwl_qstate_t shown;  // what's in it: the state while it's up, kept as it goes
+	int for_id;          // the match it opened for (another found: it opens afresh)
 	double ready_at[QWL_MM_PLAYERS];   // when each slot readied up (0: not yet)
-} rmod;
+} rmod;   // (kept over a reload: its entrance isn't played again, nor its sound)
 
 // Up once a match found has had its moment (MATCH_FOUND_HOLD: PLAY lit
 // green), till the lobby's done.
+// Stepped out of (Match_StepAway, the way in stalled), down till the box's BACK.
 static qbool ReadyModal_Up(qwl_qstate_t s)
 {
-	return (s == Q_FOUND && Match_FoundAge() >= MATCH_FOUND_HOLD) || s == Q_READY || s == Q_CONNECTING || s == Q_LOBBY;
+	return (s == Q_FOUND && Match_FoundAge() >= MATCH_FOUND_HOLD) || ((s == Q_READY || s == Q_CONNECTING || s == Q_LOBBY) && !Match_SteppedAway());
 }
 
 // A card on the band, its middle at (cx, y), w wide.
@@ -192,10 +197,16 @@ static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 qbool Ready_Key(int key)
 {
 	qwl_qstate_t s = Match_QueueState();
+	if (s == Q_FOUND && Match_FoundAge() < RM_KEYS_AT)   // just found: its keys held back till READY's in
+		return key == K_ENTER || key == KP_ENTER || key == K_SPACE || key == K_BACKSPACE;
 	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;
 	if ((key == K_ENTER || key == KP_ENTER) && (s == Q_FOUND || (s == Q_LOBBY && Match_JoinError()[0]))) Match_QueueAct();
 	if (key == K_BACKSPACE && s == Q_FOUND) Match_QueueDecline();
-	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course)
+	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course...)
+	else if (key == K_ESCAPE && Match_Stalled()[0]) {   // (...unless it's stalled: the menu meanwhile)
+		Match_StepAway();
+		UI_Sound(QWL_SND_BACK);
+	}
 	return true;
 }
 
@@ -221,8 +232,10 @@ static void Draw_RmHandover(float cy)
 // or the mock's let go); easing in and out.
 static void ReadyModal_Track(qwl_qstate_t s, double now)
 {
+	if (rmod.open && rmod.for_id != Match_Id() && s == Q_FOUND) rmod.open = false;   // another match found straight after: afresh
 	if (ReadyModal_Up(s) && !rmod.open) {
 		qbool fresh = s == Q_FOUND;
+		rmod.for_id = Match_Id();
 		rmod.opened = fresh ? now : now - RM_UP_AGAIN;
 		rmod.entering = !fresh && (s == Q_CONNECTING || s == Q_LOBBY) ? now - RM_UP_AGAIN : 0;
 		rmod.k = fresh ? rmod.k : 1;
@@ -311,5 +324,15 @@ void Ready_Draw(void)
 			PopAlpha(o);
 		}
 	}
+	if (s == Q_READY && Match_Stalled()[0] && strip.h > 0) {   // waited out and still on: why, and ESC
+		qwl_text_t wt = TLabel(11, COL_LOSS);
+		wt.track = 0.3f;
+		UI_TextBox(Rect(0, strip.y + strip.h + RM_STALL_Y, CW, 0), wt, HA_CENTER, VA_MIDDLE, Match_Stalled());
+	}
 	PopAlpha(old);
+}
+
+void Ready_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, rmod);
 }

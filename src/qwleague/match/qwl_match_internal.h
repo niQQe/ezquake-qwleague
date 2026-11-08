@@ -19,7 +19,8 @@ enum {
 	HIT_LOBBY_CARD0, HIT_LOBBY_CARD_LAST = HIT_LOBBY_CARD0 + QWL_POOL_MAPS - 1,   // ...and the card round them (lit under the pointer)
 	HIT_MV_JOIN, HIT_MV_MIC, HIT_MV_EARS,               // your team's voice (qwl_match_voice.c): in / out, your mic, your ears...
 	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
-	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK    // ...its slider, mute, server mute, the panel, outside it
+	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,   // ...its slider, mute, server mute, the panel, outside it
+	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS                 // a match called off, told (qwl_match_outcome.c): the verdict's OK, the notice's DISMISS
 };
 
 #define MATCH_FACE_LINE 0.025f     // a portrait's frame, in its side's colour (the lobby's, VS's): this thin (of its slot)...
@@ -38,6 +39,9 @@ void         Match_Want(qwl_match_want_t w);   // the screen asked to do w on th
 int          Match_PlaceWaiting(int code, const char *place, qbool continent);   // a queue's searching on a server (region id) or a continent
 const char  *Match_RejoinSay(float left);      // off the match's server, `left` seconds to get back (Match_RejoinLeft): what's at stake
 const char  *Match_JoinError(void);            // why the match's server couldn't be joined ("": nothing wrong)
+const char  *Match_Stalled(void);              // the way in stalled: why, ESC stepping out of it ("": going as it should)...
+void         Match_StepAway(void);             // ...out of it, its modal down (the queue box's RETURN: Match_QueueAct)
+const char  *Match_Refused(void);              // why the server said no to something done in the match shown ("": nothing)
 void         Match_AfterDone(void);            // the views after a map done with mid-series: back to the game
 qbool        Match_NextMapUp(const char *played);   // the map after `played` is up
 // the match found: its mode, what it is, the ready check's time, the vote's, its players
@@ -73,6 +77,15 @@ typedef struct {
 	int matches, wins, frags, damage;   // the career's counts before it
 } qwl_progress_mock_t;
 extern const qwl_progress_mock_t progress_mock;
+
+// 1. The ready modal: what survives a reload (where it stood, its entrance played).
+void  Ready_Persist(qwl_persist_t *p);
+
+// 9. A match that didn't end as a series played out, told (qwl_match_outcome.c):
+// shown by the state, once a match; a newer match found, gone.
+void  Outcome_Show(const qwl_mm_t *mt, qbool in_game);   // mt ended (called off, gone); in_game: its game was on
+void  Outcome_Yield(int match_id);                         // match match_id found: what was said of another goes
+void  Outcome_Persist(qwl_persist_t *p);
 
 // 2. The lobby, after the ready modal: the map vote, your side and theirs
 // either side of it. Drawn by the modal over its ground, `t` seconds into
@@ -170,15 +183,21 @@ typedef struct {
 	int   session;                // (the game's) its match
 	qbool real;                   // from the game (else the mock's)
 	int   winner;                 // the map's winner (1 yours, 2 theirs) as the server has it; 0: not yet (the frags say)
+	qbool map_forfeit;            // ...won by forfeit, not played out
 	qbool over;                   // the series is over after it (the server's word, else the count's)
+	char  end_title[48], end_body[128];   // the series over not played out (a forfeit): the server's words for it ("" none)
+	int   elo_delta;              // the series over: your rating's move...
+	qbool elo_known;              // ...if the server's said it
 } qwl_result_t;
-typedef enum { AFTER_MAP, AFTER_FINAL, AFTER_VICTORY, AFTER_DEFEAT } qwl_after_mock_t;   // (qwl_mock) a map mid-series; the last; straight to its end, won or lost
+// (qwl_mock) a map mid-series; the last; straight to its end, won or lost, or won by forfeit
+typedef enum { AFTER_MAP, AFTER_FINAL, AFTER_VICTORY, AFTER_DEFEAT, AFTER_FORFEIT } qwl_after_mock_t;
 int   Result_Frags(const qwl_result_t *r, int team);
 qbool Result_SeriesOn(const qwl_result_t *r);   // the series goes on after this map
 qbool Result_SeriesWon(const qwl_result_t *r);  // ...over: your side took it
 int   Result_MapWinner(const qwl_result_t *r);  // the map's winner: 1 yours, 2 theirs, 0 a draw
 const qwl_result_t *Result_Last(void);          // the last map's
 qbool Result_FromGame(const qwl_mm_t *mt);      // a map of match mt just ended (its server's intermission): its result (false: it's had it)
+void  Result_FromSession(const qwl_mm_t *mt);   // ...its series over by the server's word alone (no map's end seen): its result
 void  Result_Refresh(const qwl_mm_t *mt);       // ...the session moved on: the views told
 void  Result_Mock(int mode, qwl_after_mock_t kind);   // ...made up (qwl_mock score ...)
 void  Result_Persist(qwl_persist_t *p);
@@ -186,7 +205,6 @@ void  Result_Persist(qwl_persist_t *p);
 // The views after a map (qwl_match_after.c), as the state runs them: it
 // shows them (After_Show), keeps them told (After_Update); they tell it when
 // they're done (Match_AfterDone).
-qbool After_Up(void);
 void  After_Show(const qwl_result_t *r, qbool at_victory);   // a map's result: its views from the board (or, the mock's, the victory)
 void  After_Update(const qwl_result_t *r);                   // ...the server's newer word on it
 void  After_Persist(qwl_persist_t *p);
