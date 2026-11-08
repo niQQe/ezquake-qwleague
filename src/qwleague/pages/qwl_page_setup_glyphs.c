@@ -68,7 +68,9 @@ static qbool Glyphs_Allowed(int b, int at)
 	return ok && !(b == ' ' && at == 0);   // a space only between others: never first (nor last: at saving)
 }
 
-void Glyphs_FromUTF8(const char *utf8, char *dst, size_t n)
+// Raw charset bytes from a string the API gives them as (each a code point
+// 0-255, UTF-8): a clan's tag, into dst (n bytes).
+static void Glyphs_FromUTF8(const char *utf8, char *dst, size_t n)
 {
 	const unsigned char *s = (const unsigned char *)utf8;
 	size_t i = 0;

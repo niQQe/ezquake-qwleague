@@ -56,8 +56,4 @@ void  Setup_RGBToHSV(const byte *rgb, float *hsv);
 // name, once the account has it: the account's change isn't the wizard's to undo).
 void  Setup_Keep(const char *cvar);
 
-// Raw charset bytes from a string the API gives them as (each a code point
-// 0-255, UTF-8): a clan's tag.
-void  Glyphs_FromUTF8(const char *utf8, char *dst, size_t n);
-
 #endif
