@@ -66,7 +66,13 @@ step_assets()  {
 	done
 }
 step_build()   { cmake --build --preset mingw64-x64-cross-release 2>&1 | grep -E "error|warning: .*qwl|FAILED|Linking" || true; [ -f "$EXE" ]; }
+# The art committed in assets/qw (icons, models ...) into the game folder,
+# only what's newer there: a pull that brought new art shows it without a
+# full bake (art already on screen that changed reloads with qwl_reload).
+sync_art() { mkdir -p "$GAME/qw" && cp -ru assets/qw/. "$GAME/qw/"; }
+
 step_install() {
+	sync_art
 	if client_running; then echo "!! client is running — close it to install ($EXE)"; return 0; fi
 	cp "$EXE" "$GAME/ezquake-qwleague.exe" && echo "installed $(date +%H:%M)"
 }
@@ -111,8 +117,9 @@ hot_ui() {
 	# rename into place: the client never sees a half-written DLL
 	cp "$MIRROR/qwl_ui.dll" "$GAME/qwl_ui.dll.tmp" && mv -f "$GAME/qwl_ui.dll.tmp" "$GAME/qwl_ui.dll"
 }
-step_ui() { hot_ui && echo "qwl_ui.dll rebuilt: the running dev client swaps it in"; }
+step_ui() { sync_art; hot_ui && echo "qwl_ui.dll rebuilt: the running dev client swaps it in"; }
 step_hot() {
+	sync_art
 	cmake --build --preset mingw64-x64-cross-release --target ezquake-hot qwl_ui 2>&1 | grep -E "error|undefined|FAILED" || true
 	if powershell.exe -NoProfile -Command "if (Get-Process ezquake-hot -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
 		echo "dev client already running"
@@ -125,6 +132,7 @@ step_hot() {
 }
 step_watch() {
 	local last="" now
+	sync_art
 	hot_prepare
 	echo "watching the UI sources — save to reload (Ctrl-C to stop)"
 	while true; do

@@ -43,7 +43,9 @@ for production.**
   few dozen lines. The engine and the OS come first.
 - **The dev loop** (`tools/qwl_dev.sh`):
   - `ui` rebuilds `qwl_ui.dll` in seconds, and the running dev client swaps
-    it in.
+    it in. It, `hot`, `watch` and `install` also copy the committed art
+    (`assets/qw`) into the game folder, so art a pull brought shows up
+    (`qwl_reload` for art already on screen).
   - `hot` / `build` rebuild the exe; only needed when engine code changed
     (`engine/`, `qwl_api.h`'s structs, an engine struct the DLL reads).
   - `check` runs the review checks (`cppcheck` among them).
