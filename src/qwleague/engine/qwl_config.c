@@ -352,16 +352,6 @@ qbool QWL_Config_Load(const qwl_cfg_entry_t *e)
 	return true;
 }
 
-qbool QWL_Config_Lock(const qwl_cfg_entry_t *e, const char *name)
-{
-	char label[QWL_CFG_LABEL + 1], from[MAX_OSPATH];
-	if (!e || e->kind != QWL_CFG_OLD || !QWLC_Plain(e->file) || !QWLC_Label(name, label)) return false;
-	QWLC_Path(e, from, sizeof(from));
-	if (!QWLC_NameAs(from, label)) return false;
-	remove(from);   // out of the history: kept for good now
-	return true;
-}
-
 qbool QWL_Config_SaveAs(const char *name)
 {
 	char label[QWL_CFG_LABEL + 1], from[MAX_OSPATH];

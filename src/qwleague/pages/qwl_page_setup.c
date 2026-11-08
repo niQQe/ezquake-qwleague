@@ -16,9 +16,8 @@ what isn't saved goes with the game.
 CONFIGS: config.cfg, the configs in the configs folder (the ones named here
 among them) and the setups saved over (the newest 10), newest first. LOAD
 puts one on at once, in memory (ezQuake's cfg_load: config.cfg untouched,
-SAVE makes it config.cfg; never asked, as ezQuake's isn't);
-LOCK keeps a backup for good in the configs folder under a name given
-then; RENAME renames a config there. config.cfg: LOAD only.
+SAVE makes it config.cfg; never asked, as ezQuake's isn't); RENAME renames
+a config there. Two columns: the configs, the backups. config.cfg: LOAD only.
 
 PLAYER: your name and team tag (the `name` and `team` settings: servers
 outside QWLeague; QWLeague's matches set both for you), built in
@@ -43,7 +42,7 @@ enum {
 	HIT_WSAVE = QWL_HITS_SETUP, HIT_WBACK, HIT_WSAVEAS,
 	HIT_WPBACKDROP, HIT_WPSAVE, HIT_WPOTHER,   // the prompt: over the page, SAVE / SAVE AS NEW, TRY IT OUT IN GAME / CANCEL
 	HIT_WHLOAD0, HIT_WHLOAD_LAST = HIT_WHLOAD0 + QWL_CFG_LIST - 1,   // CONFIGS: an entry's LOAD...
-	HIT_WHNAME0, HIT_WHNAME_LAST = HIT_WHNAME0 + QWL_CFG_LIST - 1,   // ...LOCK (a backup), RENAME (a config)
+	HIT_WHNAME0, HIT_WHNAME_LAST = HIT_WHNAME0 + QWL_CFG_LIST - 1,   // ...RENAME (a config)
 	HIT_WHFIELD, HIT_WHOK,                                           // ...the name typed, and OK
 	HIT_WNAME, HIT_WTEAM,
 	HIT_WTOP0, HIT_WTOP_LAST = HIT_WTOP0 + WIZ_COLOURS - 1,   // your colours
@@ -140,9 +139,15 @@ TRANSIENT static qwl_cfg_entry_t wiz_hist[QWL_CFG_LIST];   // CONFIGS: config.cf
 TRANSIENT static int      wiz_nhist = -1;        // ...how many (-1: to read)
 TRANSIENT static int      wiz_naming = -1;       // ...the one being named (-1 none)...
 TRANSIENT static CEditBox wiz_name;              // ...its name, typed
-TRANSIENT static char     wiz_hnote[120];        // ...what the last LOAD / LOCK / RENAME did
-TRANSIENT static qwl_scroll_t wiz_hscroll;       // ...scrolled (the wheel over it)
-TRANSIENT static qwl_rect_t wiz_hlist;           // ...where it was drawn
+TRANSIENT static char     wiz_hnote[120];        // ...what the last LOAD / RENAME did
+TRANSIENT static qwl_scroll_t wiz_hscroll[2];    // ...each column scrolled (the wheel over it): the configs, the backups...
+TRANSIENT static qwl_rect_t wiz_hlist[2];        // ...where each was drawn
+TRANSIENT static int      wiz_loading = -1;      // ...the entry LOAD was pressed on, LOADING up till it's on (-1 none)...
+TRANSIENT static int      wiz_load_frames;       // ...frames LOADING's been drawn (the load's queued once it's been seen)...
+TRANSIENT static char     wiz_load_title[QWL_CFG_LABEL + 1];   // ...what it's loading (the list's read again under it)...
+TRANSIENT static double   wiz_load_t0, wiz_load_last;   // ...real time it came up, and of its last frame...
+TRANSIENT static int      wiz_load_smooth;       // ...quick frames in a row since the load (the game settled again)...
+TRANSIENT static double   wiz_load_done;         // ...real time it settled: fading out from then, the page free (0 none)
 TRANSIENT static char     wiz_loaded[QWL_CFG_LABEL + 1];   // a config loaded since the last save (not config.cfg): its name, a change till saved
 TRANSIENT static char     wiz_skins[WIZ_SKINS][QWL_SKIN_NAME];   // the skins there are (QWL_Host_Skins)...
 TRANSIENT static int      wiz_num_skins = -1;                    // ...-1: not read yet
@@ -346,6 +351,8 @@ static void Setup_Leave(void)
 	Glyphs_Leave();
 	wiz_prompt = PROMPT_NONE;
 	wiz_naming = -1;
+	wiz_loading = -1;   // a LOAD not queued yet: dropped
+	wiz_load_done = 0;
 }
 
 // The leave prompt up: changes not saved.
@@ -588,9 +595,10 @@ static void Draw_SideTab(int s, int t, qwl_rect_t r, float dt)
 {
 	const wiz_side_t *d = &wiz_sides[s];
 	if (t == SIDE_TINT) {
-		qwl_rect_t pick = RCutLeft(&r, r.w * 0.56f, 16), sq = Rect(pick.x, pick.y, pick.w, pick.h - 22), side = r;
+		qwl_rect_t pick = RCutLeft(&r, r.w * 0.56f, 16), sq = Rect(pick.x, pick.y + 16, pick.w, pick.h - 22 - 16), side = r;
 		byte rgb[3];
 		int mode = atoi(Wiz_Get("r_skincolormode")), i;
+		Draw_Label(pick.x, pick.y, "TINT");
 		Draw_TintPicker(s, sq, Rect(pick.x, sq.y + sq.h + 8, pick.w, 12));
 		Wiz_SideTint(s, rgb);
 		UI_Card(Rect(side.x, side.y, 40, 40), RGBA_TO_COLOR(rgb[0], rgb[1], rgb[2], 255));
@@ -609,12 +617,13 @@ static void Draw_SideTab(int s, int t, qwl_rect_t r, float dt)
 	else if (t == SIDE_SKIN) {
 		// every skin, row after row, scrolled by the wheel when there are more than fit
 		qwl_scroll_t *sc = &wiz_skin_scroll[s];
-		qwl_rect_t list = Rect(r.x, r.y, r.w - 12, r.h);   // room for the scrollbar
+		qwl_rect_t list = Rect(r.x, r.y + 16, r.w - 12, r.h - 16);   // under its label, room for the scrollbar
 		float total, worn;
 		if (wiz_num_skins <= 0) {
 			UI_Paragraph(r.x, r.y, TBody(12, COL_FG_DIM), r.w, 18, "You have no skins: put some in your qw/skins folder, or use a tint.");
 			return;
 		}
+		Draw_Label(r.x, r.y, "SKIN");
 		total = Wiz_SkinChips(s, list, false, &worn);
 		sc->max = max(0.0f, total - list.h);
 		if (wiz_skin_follow[s] && worn >= 0) {
@@ -765,19 +774,32 @@ static void Draw_Prompt(void)
 	UI_Button(HIT_WPSAVE, Rect(in.x + in.w - 220, y, 220, 46), BTN_PRIMARY, "SAVE", 0);
 }
 
-// When a setup was made, as people say it: TODAY 13:45, YESTERDAY 23:31,
-// NOV 4  23:31 (another year: NOV 4 2025).
+// When a setup was made, as people say it: Today 13:45, Yesterday 23:31,
+// Nov 4 23:31 (another year: Nov 4 2025).
 static void Wiz_When(time_t t, char *out, size_t size)
 {
-	static const char *const mon[12] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
+	static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 	time_t now = time(NULL);
 	struct tm a, b;
 	a = *localtime(&t);
 	b = *localtime(&now);
 	if (a.tm_year != b.tm_year) snprintf(out, size, "%s %d %d", mon[a.tm_mon], a.tm_mday, 1900 + a.tm_year);
-	else if (a.tm_yday == b.tm_yday) snprintf(out, size, "TODAY %02d:%02d", a.tm_hour, a.tm_min);
-	else if (a.tm_yday == b.tm_yday - 1) snprintf(out, size, "YESTERDAY %02d:%02d", a.tm_hour, a.tm_min);
-	else snprintf(out, size, "%s %d  %02d:%02d", mon[a.tm_mon], a.tm_mday, a.tm_hour, a.tm_min);
+	else if (a.tm_yday == b.tm_yday) snprintf(out, size, "Today %02d:%02d", a.tm_hour, a.tm_min);
+	else if (a.tm_yday == b.tm_yday - 1) snprintf(out, size, "Yesterday %02d:%02d", a.tm_hour, a.tm_min);
+	else snprintf(out, size, "%s %d %02d:%02d", mon[a.tm_mon], a.tm_mday, a.tm_hour, a.tm_min);
+}
+
+// An entry's title, as CONFIGS lists it: config, a config's name, a backup's
+// "Backup - " and when (Backup - Today 14:11).
+static void Wiz_Title(const qwl_cfg_entry_t *e, char *out, size_t size)
+{
+	char when[48];
+	if (e->kind == QWL_CFG_MAIN) strlcpy(out, "config", size);
+	else if (e->kind == QWL_CFG_NAMED) strlcpy(out, e->name, size);
+	else {
+		Wiz_When(e->t, when, sizeof(when));
+		snprintf(out, size, "Backup - %s", when);
+	}
 }
 
 // A CONFIGS button, small, on a row.
@@ -790,28 +812,24 @@ static void Wiz_RowButton(qwl_rect_t r, int id, const char *label, qbool hot)
 	UI_Region(id, r);
 }
 
-// A CONFIGS row (entry k): its name and when (a lock on the configs kept for
-// good), or the field its name's typed into, and its buttons: LOAD, and
-// LOCK on a backup, RENAME on a config (config.cfg: LOAD only).
+// A CONFIGS row (entry k): its name and when, or the field its name's typed
+// into, and its buttons: LOAD, and RENAME on a config (config.cfg, a
+// backup: LOAD only).
 static void Wiz_HistRow(qwl_rect_t row, int k)
 {
 	const qwl_cfg_entry_t *e = &wiz_hist[k];
 	char when[48], title[64];
 	qbool now = e->kind == QWL_CFG_MAIN, changed = now && Setup_Changes() > 0;
-	float bx = row.x + row.w - 10 - 110, tx = row.x + 16;
+	float bx = row.x + row.w - 10 - 110;
 	UI_NineSlice(row, 8, now ? "rr-surface-2" : "rr-surface", 1.0f);
 	if (wiz_naming == k) {   // its name being typed: the field, OK
 		UI_TextField(HIT_WHFIELD, Rect(row.x + 10, row.y + 7, row.w - 20 - 110 - 10, row.h - 14), &wiz_name, "LAN, TOURNAMENT...", true, false);
-		Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHOK, e->kind == QWL_CFG_OLD ? "LOCK" : "OK", true);
+		Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHOK, "OK", true);
 		return;
 	}
-	if (e->kind == QWL_CFG_NAMED) {   // kept for good: the lock before its name
-		UI_PicTint(Rect(tx, row.y + 9, 16, 16), "icon-lock", COL_FG_2, 1.0f);
-		tx += 24;
-	}
 	Wiz_When(e->t, when, sizeof(when));
-	strlcpy(title, e->kind == QWL_CFG_OLD ? when : e->name, sizeof(title));
-	UI_TextBox(Rect(tx, row.y, row.w * 0.45f, row.h * 0.62f), TBody(14, COL_WHITE), HA_LEFT, VA_MIDDLE, title);
+	Wiz_Title(e, title, sizeof(title));
+	UI_TextBox(Rect(row.x + 16, row.y, row.w * 0.5f, row.h * 0.62f), TBody(14, COL_WHITE), HA_LEFT, VA_MIDDLE, title);
 	UI_TextBox(Rect(row.x + 16, row.y + row.h * 0.42f, row.w * 0.5f, row.h * 0.5f), TBody(11, COL_FG_DIM), HA_LEFT, VA_MIDDLE,
 	           now ? (changed ? "What the game starts with. What's on now isn't in it: LOAD gets it back."
 	                          : va("%s  -  config.cfg  -  what the game starts with", when))
@@ -819,48 +837,57 @@ static void Wiz_HistRow(qwl_rect_t row, int k)
 	           : "");
 	Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHLOAD0 + k, "LOAD", false);
 	bx -= 110 + 8;
-	if (!now) Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHNAME0 + k, e->kind == QWL_CFG_OLD ? "LOCK" : "RENAME", false);
+	if (e->kind == QWL_CFG_NAMED) Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHNAME0 + k, "RENAME", false);
 }
 
-// CONFIGS: config.cfg, then the configs, the ones saved over (scrolled
-// when they're more than fit); what it all is on the right.
-static void Draw_Configs(qwl_rect_t r, float dt)
+// A CONFIGS column (c: 0 the configs, 1 the backups): its heading, then
+// entries from..to-1 (scrolled when they're more than fit).
+static void Wiz_Column(int c, qwl_rect_t col, int from, int to, const char *head, float dt)
 {
 	const float rh = 52, gap = 8;
-	qwl_rect_t list = RCutLeft(&r, min(760.0f, r.w * 0.56f), 48), side = r;
-	float y, old = PushAlpha(HeaderIn(3, 0.05f, 0.5f)), sw = min(side.w, 520.0f), sy = side.y;
+	float y;
+	qwl_rect_t list = Rect(col.x, col.y + 40, col.w, col.h - 40);
+	qwl_scroll_t *sc = &wiz_hscroll[c];
 	int i;
-	if (wiz_nhist < 0) wiz_nhist = QWL_Config_List(wiz_hist, QWL_CFG_LIST);
-	if (wiz_hnote[0]) {   // what the last LOAD / LOCK / RENAME did, over the list
-		UI_TextFit(list.x, list.y, TBody(12, COL_ACCENT), list.w, wiz_hnote);
-		list.y += 26;
-		list.h -= 26;
-	}
-	wiz_hlist = list;
-	wiz_hscroll.max = max(0.0f, wiz_nhist * (rh + gap) - gap - list.h);
-	wiz_hscroll.to = bound(0, wiz_hscroll.to, wiz_hscroll.max);
-	UI_ScrollStep(&wiz_hscroll, dt);
+	UI_TextAt(col.x, col.y, THead(18, COL_WHITE), head);
+	wiz_hlist[c] = list;
+	sc->max = max(0.0f, (to - from) * (rh + gap) - gap - list.h);
+	sc->to = bound(0, sc->to, sc->max);
+	UI_ScrollStep(sc, dt);
 	UI_ClipBegin(list);
 	UI_HitBounds(list);   // a row scrolled half out is pressable only where it shows
-	y = list.y - wiz_hscroll.pos;
-	for (i = 0; i < wiz_nhist; i++, y += rh + gap) {
+	y = list.y - sc->pos;
+	for (i = from; i < to; i++, y += rh + gap) {
 		if (y + rh > list.y && y < list.y + list.h) Wiz_HistRow(Rect(list.x, y, list.w, rh), i);
 	}
 	UI_HitBoundsEnd();
 	UI_ClipEnd();
-	if (wiz_hscroll.max > 0) {
-		float th = list.h * list.h / (list.h + wiz_hscroll.max), ty = list.y + (list.h - th) * wiz_hscroll.pos / wiz_hscroll.max;
+	if (to == from) UI_TextAt(list.x, list.y + 4, TBody(13, COL_FG_DIM), "None yet.");
+	if (sc->max > 0) {
+		float th = list.h * list.h / (list.h + sc->max), ty = list.y + (list.h - th) * sc->pos / sc->max;
 		UI_NineSlice(Rect(list.x + list.w + 8, ty, 4, th), 2, "rr-white", 0.18f);
 	}
-	sy += UI_Paragraph(side.x, sy, TBody(13, COL_FG_2), sw, 20,
-	                   "LOAD puts a config on at once, to play with. Your config.cfg stays as it is until you SAVE, "
-	                   "so LOAD on config always gets yours back.") + 16;
-	sy += UI_Paragraph(side.x, sy, TBody(13, COL_FG_2), sw, 20,
-	                   "Every time you save, the setup you had is kept here, so saving never loses anything. The newest 10 stay. "
-	                   "The first time, the setup you had is kept for good as Before QWLeague.") + 16;
-	UI_Paragraph(side.x, sy, TBody(13, COL_FG_2), sw, 20,
-	             "LOCK keeps a backup for good in your configs folder under a name you give it: LAN, TOURNAMENT, anything. "
-	             "RENAME renames any config there. cfg_load works with them in the console too.");
+}
+
+// CONFIGS: two columns. The configs (config.cfg, then the ones kept for good)
+// on the left, the backups SAVE made on the right.
+static void Draw_Configs(qwl_rect_t r, float dt)
+{
+	const float gap = 48;
+	float old = PushAlpha(HeaderIn(3, 0.05f, 0.5f)), cw;
+	int split;
+	if (wiz_nhist < 0) wiz_nhist = QWL_Config_List(wiz_hist, QWL_CFG_LIST);
+	UI_Preload("spin-blades");   // LOADING's spinner ready before a LOAD: pictures load in the background,
+	UI_Preload("spin-tri");      // ...and LOADING's up two frames before the load holds everything
+	if (wiz_hnote[0]) {   // what the last LOAD / RENAME did, over both
+		UI_TextFit(r.x, r.y, TBody(12, COL_ACCENT), r.w, wiz_hnote);
+		r.y += 26;
+		r.h -= 26;
+	}
+	for (split = 0; split < wiz_nhist && wiz_hist[split].kind != QWL_CFG_OLD; split++) {}   // (listed configs first, then backups)
+	cw = (min(r.w, 1500.0f) - gap) / 2;
+	Wiz_Column(0, Rect(r.x, r.y, cw, r.h), 0, split, "CONFIGS", dt);
+	Wiz_Column(1, Rect(r.x + cw + gap, r.y, cw, r.h), split, wiz_nhist, "BACKUPS", dt);
 	PopAlpha(old);
 }
 
@@ -891,16 +918,72 @@ static void Draw_SaveAs(void)
 	UI_Button(HIT_WPSAVE, Rect(in.x + in.w - 240, y, 240, 46), BTN_PRIMARY, "SAVE AS NEW", 0);
 }
 
+static void Wiz_LoadNow(int k);
+
+// LOADING, over the page, while a LOAD's on its way: drawn twice (so it's on
+// screen, whatever's buffered), then the load queued: no time added for show.
+// cfg_load's own frame isn't all of it: what it restarts (textures, the HUD,
+// sounds...) holds the game frames after. So it stays till frames come quick
+// again, LOAD_SETTLED in a row, then fades out over LOAD_FADE: the page under
+// it free at once, nothing held for the fade.
+#define LOAD_MAX      15.0   // seconds at most, whatever the frames do
+#define LOAD_QUICK    0.1    // a frame this quick: the game's not held
+#define LOAD_SETTLED  3      // ...this many in a row: settled
+#define LOAD_FADE     0.45   // seconds it fades out after
+static void Draw_LoadingBox(void)
+{
+	float w = 420, h = 150;
+	qwl_rect_t p = Rect((CW - w) / 2, (CH - h) / 2, w, h);
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 200));
+	UI_Box(p, COL_ROW);
+	Draw_SpinnerTint(p.x + w / 2, p.y + 46, 16, COL_ACCENT);
+	UI_TextBox(Rect(p.x, p.y + 76, w, 28), THead(18, COL_WHITE), HA_CENTER, VA_MIDDLE, "LOADING");
+	UI_TextBox(Rect(p.x + 20, p.y + 106, w - 40, 20), TBody(12, COL_FG_2), HA_CENTER, VA_MIDDLE, wiz_load_title);
+}
+
+static void Draw_Loading(void)
+{
+	double now = qwl_ui.real;   // real time: UI_Now() counts a held frame as a short one
+	if (wiz_loading < 0) {   // done: fading out, over a page that takes presses again
+		if (wiz_load_done > 0 && now - wiz_load_done < LOAD_FADE) {
+			float old = PushAlpha(1.0f - (float)((now - wiz_load_done) / LOAD_FADE));
+			Draw_LoadingBox();
+			PopAlpha(old);
+		}
+		return;
+	}
+	if (wiz_load_frames >= 3) {   // queued: how the frames come since
+		wiz_load_smooth = now - wiz_load_last < LOAD_QUICK ? wiz_load_smooth + 1 : 0;
+		if (wiz_load_smooth >= LOAD_SETTLED || now - wiz_load_t0 > LOAD_MAX) {
+			wiz_loading = -1;
+			wiz_load_done = now;
+			Draw_LoadingBox();   // (this frame's the fade's first)
+			return;
+		}
+	}
+	if (wiz_load_frames == 0) wiz_load_t0 = now;
+	wiz_load_last = now;
+	Draw_LoadingBox();
+	UI_Region(HIT_WPBACKDROP, Rect(0, 0, CW, CH));   // the page under it takes nothing
+	if (wiz_load_frames < 2) wiz_load_frames++;
+	if (wiz_load_frames == 2) {
+		wiz_load_frames = 3;
+		Wiz_LoadNow(wiz_loading);
+		wiz_load_smooth = 0;
+	}
+}
+
 static void Setup_Overlay(float dt)
 {
 	Glyphs_Draw(dt);
+	Draw_Loading();
 	if (wiz_prompt == PROMPT_LEAVING) Draw_Prompt();
 	else if (wiz_prompt == PROMPT_SAVEAS) Draw_SaveAs();
 }
 
 static void Draw_Setup(float dt)
 {
-	float m = PageMargin(), e, old, y = BAR_H + 34;
+	float m = PageMargin(), e, old, y = wiz_step == WIZ_CONTROLS ? SUBNAV_BOTTOM + 22 : BAR_H + 34;   // under the sub-bar, when the tab has one
 	qwl_rect_t foot = Rect(m, PAGE_BOTTOM - 22 - 46, CW - 2 * m, 46), body;
 
 	// where PLAYER's pointer-driven parts are: drawn again below if that step's up
@@ -974,7 +1057,7 @@ static void Wiz_PickAt(int pick)
 static void Setup_Mouse(const mouse_state_t *ms)
 {
 	int s;
-	if (Glyphs_IsOpen() || wiz_prompt != PROMPT_NONE) {   // over the page: nothing under it moves
+	if (Glyphs_IsOpen() || wiz_prompt != PROMPT_NONE || wiz_loading >= 0) {   // over the page: nothing under it moves
 		wiz_drag = wiz_pick = -1;
 		return;
 	}
@@ -992,22 +1075,18 @@ static void Setup_Mouse(const mouse_state_t *ms)
 	if (wiz_pick >= 0 && wiz_sv[wiz_pick / 2].w > 0) Wiz_PickAt(wiz_pick);
 }
 
-// CONFIGS' LOAD pressed on entry k: on at once, in memory, never asked (as
+// CONFIGS' LOAD on entry k, done: on at once, in memory, never asked (as
 // ezQuake's cfg_load isn't). config.cfg stays as it is; another config loaded
 // counts as a change till it's saved.
-static void Wiz_Load(int k)
+static void Wiz_LoadNow(int k)
 {
 	const qwl_cfg_entry_t *e;
-	char when[48];
 	qbool ok;
 	if (k >= wiz_nhist) return;
 	e = &wiz_hist[k];
 	ok = QWL_Config_Load(e);
 	if (ok && e->kind == QWL_CFG_MAIN) wiz_loaded[0] = '\0';   // back to config.cfg: nothing loaded over it
-	else if (ok) {
-		Wiz_When(e->t, when, sizeof(when));
-		strlcpy(wiz_loaded, e->kind == QWL_CFG_OLD ? when : e->name, sizeof(wiz_loaded));
-	}
+	else if (ok) Wiz_Title(e, wiz_loaded, sizeof(wiz_loaded));
 	strlcpy(wiz_hnote, !ok ? "Couldn't load it. The console says why."
 	                   : e->kind == QWL_CFG_MAIN ? "config.cfg is on again."
 	                   : va("%s is on. SAVE makes it your config.cfg; LOAD config gets yours back.", wiz_loaded), sizeof(wiz_hnote));
@@ -1015,14 +1094,25 @@ static void Wiz_Load(int k)
 	UI_Sound(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
 }
 
-// The name typed in CONFIGS: a backup locked under it, or a config renamed.
+// CONFIGS' LOAD pressed on entry k: LOADING up first. cfg_load holds the game
+// till it's done (a second or more, with what it restarts), and a press is
+// read before the frame's commands run: queued from here it would freeze the
+// page with nothing said. So LOADING is drawn, and the load queued from it.
+static void Wiz_Load(int k)
+{
+	if (k < 0 || k >= wiz_nhist || k >= QWL_CFG_LIST) return;
+	wiz_loading = k;
+	wiz_load_frames = 0;
+	wiz_load_done = 0;
+	Wiz_Title(&wiz_hist[k], wiz_load_title, sizeof(wiz_load_title));
+	UI_Sound(QWL_SND_TICK);
+}
+
+// The name typed in CONFIGS: the config renamed.
 static void Wiz_NameDone(void)
 {
-	qbool lock = wiz_naming >= 0 && wiz_naming < wiz_nhist && wiz_hist[wiz_naming].kind == QWL_CFG_OLD;
-	qbool ok = wiz_naming >= 0 && wiz_naming < wiz_nhist
-	        && (lock ? QWL_Config_Lock(&wiz_hist[wiz_naming], wiz_name.text) : QWL_Config_Rename(&wiz_hist[wiz_naming], wiz_name.text));
+	qbool ok = wiz_naming >= 0 && wiz_naming < wiz_nhist && QWL_Config_Rename(&wiz_hist[wiz_naming], wiz_name.text);
 	strlcpy(wiz_hnote, !ok ? "Couldn't do it: give it a name with a letter or a number in it."
-	                   : lock ? va("Locked as %s: kept for good in your configs folder.", wiz_name.text)
 	                   : va("Renamed %s.", wiz_name.text), sizeof(wiz_hnote));
 	if (ok) wiz_naming = -1;
 	wiz_nhist = -1;
@@ -1031,6 +1121,7 @@ static void Wiz_NameDone(void)
 
 static qbool Setup_Click(int id)
 {
+	if (wiz_loading >= 0) return true;   // LOADING up: nothing till it's on
 	if (wiz_prompt == PROMPT_LEAVING) {   // the leave prompt, while it's up: all of it
 		if (id == HIT_WPSAVE) Setup_Save();
 		else if (id == HIT_WPOTHER) Setup_Out(true);
@@ -1053,10 +1144,8 @@ static qbool Setup_Click(int id)
 	else if (id >= HIT_WHNAME0 && id <= HIT_WHNAME_LAST) {   // a name to type, in the row
 		wiz_naming = id - HIT_WHNAME0;
 		CEditBox_Init(&wiz_name, 40, QWL_CFG_LABEL);
-		if (wiz_naming < wiz_nhist) {   // to start from: a backup's date (2026-11-08 1345), a config's own name
-			const qwl_cfg_entry_t *e = &wiz_hist[wiz_naming];
-			if (e->kind == QWL_CFG_OLD) strftime(wiz_name.text, sizeof(wiz_name.text), "%Y-%m-%d %H%M", localtime(&e->t));
-			else strlcpy(wiz_name.text, e->name, sizeof(wiz_name.text));
+		if (wiz_naming < wiz_nhist) {   // to start from: the config's own name
+			strlcpy(wiz_name.text, wiz_hist[wiz_naming].name, sizeof(wiz_name.text));
 			wiz_name.pos = (unsigned)strlen(wiz_name.text);
 		}
 		strlcpy(wiz_hnote, "Allowed characters: letters, numbers, spaces, - and _", sizeof(wiz_hnote));
@@ -1113,6 +1202,7 @@ static void Wiz_NameKey(int key, wchar unichar)
 
 static qbool Setup_Key(int key, wchar unichar)
 {
+	if (wiz_loading >= 0) return true;   // LOADING up: nothing till it's on
 	if (wiz_prompt == PROMPT_LEAVING) {   // the leave prompt: ENTER saves, ESC tries it out
 		if (key == K_ENTER || key == KP_ENTER) Setup_Save();
 		else if (key == K_ESCAPE) Setup_Out(true);
@@ -1133,8 +1223,8 @@ static qbool Setup_Key(int key, wchar unichar)
 	if (Glyphs_Key(key, unichar)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Key(key, unichar)) return true;
 	if (WIZ_LOOKS(wiz_step) && Looks_Key(key, unichar)) return true;
-	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && wiz_step == WIZ_CONFIGS && Wiz_In(wiz_hlist)) {   // CONFIGS's list scrolls
-		UI_ScrollBy(&wiz_hscroll, key == K_MWHEELUP ? -64 : 64);
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && wiz_step == WIZ_CONFIGS && (Wiz_In(wiz_hlist[0]) || Wiz_In(wiz_hlist[1]))) {   // CONFIGS's columns scroll
+		UI_ScrollBy(&wiz_hscroll[Wiz_In(wiz_hlist[1])], key == K_MWHEELUP ? -64 : 64);
 		return true;
 	}
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {   // over a card's skins: they scroll
@@ -1176,6 +1266,25 @@ static int Setup_TabNow(void)
 
 static const qwl_navtabs_t setup_topnav = { Setup_TabLabel, WIZ_STEPS, Setup_TabNow, Setup_Step };
 
+// A tab's own tabs, on the sub-bar (as SETTINGS' groups are): CONTROLS' today.
+static const char *Setup_SubLabel(int i)
+{
+	return wiz_step == WIZ_CONTROLS ? Controls_TabLabel(i) : NULL;
+}
+
+static int Setup_SubNow(void)
+{
+	return wiz_step == WIZ_CONTROLS ? Controls_TabNow() : 0;
+}
+
+static void Setup_Sub(int i)
+{
+	if (wiz_loading >= 0 || wiz_prompt != PROMPT_NONE || Glyphs_IsOpen()) return;   // something over the page: it has the say
+	if (wiz_step == WIZ_CONTROLS) Controls_Tab(i);
+}
+
+static const qwl_navtabs_t setup_subnav = { Setup_SubLabel, 8, Setup_SubNow, Setup_Sub };
+
 static void Setup_Prefetch(void)
 {
 	UI_PreloadModel(WIZ_PLAYER);
@@ -1183,4 +1292,4 @@ static void Setup_Prefetch(void)
 
 const qwl_page_t page_setup = { .draw = Draw_Setup, .enter = Setup_Enter, .click = Setup_Click, .key = Setup_Key, .mouse = Setup_Mouse,
                                 .prefetch = Setup_Prefetch, .persist = Setup_Persist, .overlay = Setup_Overlay,
-                                .topnav = &setup_topnav, .back = Setup_Back, .leave = Setup_Leave };
+                                .topnav = &setup_topnav, .subnav = &setup_subnav, .back = Setup_Back, .leave = Setup_Leave };

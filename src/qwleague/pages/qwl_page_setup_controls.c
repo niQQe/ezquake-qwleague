@@ -31,8 +31,7 @@ qwl_page_setup.h.
 enum { CTL_MOVE, CTL_SHOOT, CTL_TEAM, CTL_TABS };
 
 enum {
-	HIT_CTAB0 = QWL_HITS_CONTROLS, HIT_CTAB_LAST = HIT_CTAB0 + CTL_TABS - 1,
-	HIT_CACT0, HIT_CACT_LAST = HIT_CACT0 + 31,           // an action's key (movement 0-15, team messages 16-31)
+	HIT_CACT0 = QWL_HITS_CONTROLS, HIT_CACT_LAST = HIT_CACT0 + 31,           // an action's key (movement 0-15, team messages 16-31)
 	HIT_CACTX0, HIT_CACTX_LAST = HIT_CACTX0 + 31,        // ...unbound
 	HIT_CSENS, HIT_CSENSF, HIT_CDPI, HIT_CCM, HIT_CINVERT,
 	HIT_CHELP,                                           // the ? by the hint: what the numbers are
@@ -641,25 +640,34 @@ static void Draw_Team(qwl_rect_t r)
 	for (a = 0; a < (int)(sizeof(ctl_team) / sizeof(*ctl_team)); a++, y += 52) C_ActionRow(Rect(r.x, y, w, 46), 16 + a, &ctl_team[a]);
 }
 
+// The step's own tabs, on the shell's sub-bar (as SETTINGS' groups are).
+const char *Controls_TabLabel(int i)
+{
+	return i >= 0 && i < CTL_TABS ? ctl_tab[i] : NULL;
+}
+
+int Controls_TabNow(void)
+{
+	return ctl_tab_now;
+}
+
+void Controls_Tab(int i)
+{
+	if (i < 0 || i >= CTL_TABS || i == ctl_tab_now) return;
+	if (ctl_focus) C_FieldCommit();   // what was typed stands first
+	ctl_tab_now = i;
+	ctl_wait = WAIT_NONE;
+	UI_Sound(QWL_SND_TICK);
+}
+
 void Controls_Draw(qwl_rect_t r, float dt)
 {
-	float x = r.x, old = PushAlpha(HeaderIn(3, 0.05f, 0.5f));
-	int t;
+	float old = PushAlpha(HeaderIn(3, 0.05f, 0.5f));
 	memset(ctl_strip, 0, sizeof(ctl_strip));
 	memset(ctl_list_rect, 0, sizeof(ctl_list_rect));
 	ctl_slider.w = 0;
-	for (t = 0; t < CTL_TABS; t++) {   // the step's own tabs
-		qwl_text_t lt = TLabel(9, t == ctl_tab_now ? COL_ACCENT : COL_FG_2);
-		float w;
-		lt.track = 0.2f;
-		w = UI_TextWidth(lt, ctl_tab[t]) + 36;
-		UI_NineSlice(Rect(x, r.y, w, 32), 8, t == ctl_tab_now ? "rr-surface-3" : UI_Hover() == HIT_CTAB0 + t ? "rr-surface-2" : "rr-surface", 1.0f);
-		UI_TextBox(Rect(x, r.y, w, 32), lt, HA_CENTER, VA_MIDDLE, ctl_tab[t]);
-		UI_Region(HIT_CTAB0 + t, Rect(x, r.y, w, 32));
-		x += w + 6;
-	}
-	if (ctl_note[0]) UI_TextFit(x + 16, r.y + 10, TBody(12, COL_FG_DIM), r.x + r.w - x - 16, ctl_note);
-	r = Rect(r.x, r.y + 52, r.w, r.h - 52);
+	if (ctl_note[0]) UI_TextFit(r.x, r.y, TBody(12, COL_FG_DIM), r.w, ctl_note);   // (its line kept, so nothing moves when it shows)
+	r = Rect(r.x, r.y + 28, r.w, r.h - 28);
 	if (ctl_tab_now == CTL_MOVE) Draw_Move(r);
 	else if (ctl_tab_now == CTL_SHOOT) Draw_Shoot(r, dt);
 	else Draw_Team(r);
@@ -743,8 +751,7 @@ qbool Controls_Click(int id)
 		return false;
 	}
 	if (ctl_focus && id != field_id[ctl_focus]) C_FieldCommit();   // another field too: what was typed stands first
-	if (id >= HIT_CTAB0 && id <= HIT_CTAB_LAST) { ctl_tab_now = id - HIT_CTAB0; ctl_wait = WAIT_NONE; }
-	else if (id >= HIT_CACT0 && id <= HIT_CACT_LAST) C_Wait(WAIT_ACTION, id - HIT_CACT0, id);
+	if (id >= HIT_CACT0 && id <= HIT_CACT_LAST) C_Wait(WAIT_ACTION, id - HIT_CACT0, id);
 	else if (id >= HIT_CACTX0 && id <= HIT_CACTX_LAST) {
 		int a = id - HIT_CACTX0, k;
 		if (a >= 16 ? a - 16 < (int)(sizeof(ctl_team) / sizeof(*ctl_team)) : a < (int)(sizeof(ctl_move) / sizeof(*ctl_move))) {   // (the range has room for more than there are)

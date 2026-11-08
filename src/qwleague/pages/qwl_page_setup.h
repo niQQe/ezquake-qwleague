@@ -28,6 +28,9 @@ void  Controls_Snapshot(void);   // every bind as it is now: as the config has t
 int   Controls_Changes(void);    // ...how many binds and aliases differ from it now
 void  Controls_Blur(void);       // the tab left (another tab, out): a field typed in stands, a wait for a key lets go
 void  Controls_Draw(qwl_rect_t r, float dt);
+const char *Controls_TabLabel(int i);   // its own tabs, on the sub-bar: tab i's label (NULL past them)...
+int   Controls_TabNow(void);     // ...the one open...
+void  Controls_Tab(int i);       // ...picked (sounded)
 qbool Controls_Click(int id);    // true: its (a click elsewhere returns false, and lets go of a wait)
 qbool Controls_Key(int key, wchar unichar);   // true: taken (a key being bound, a field typed into)
 qbool Controls_Mouse(const mouse_state_t *ms);   // true: taken (a mouse button being bound, the slider)

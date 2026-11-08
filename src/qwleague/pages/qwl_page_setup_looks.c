@@ -408,18 +408,22 @@ static float Col_View(float x, float y, float w, float dt)
 
 	// THE WEAPON: how see-through (r_drawviewmodel: 0 not there, 1 solid)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
-	L_Title(ix, y, "WEAPON OPACITY");
+	L_Title(ix, y, "WEAPON");
+	y += 22;
+	L_Label(ix, y + 10, "OPACITY");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_GUN);
 	y += 34 + LK_PAD + LK_GAP;
 
 	// THE FIELD OF VIEW
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 34 + 8 + 16 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 34 + 8 + 16 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "FIELD OF VIEW");
+	y += 22;
+	L_Label(ix, y + 10, "DEGREES");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_FOV);
 	y += 34 + 8;
@@ -428,9 +432,11 @@ static float Col_View(float x, float y, float w, float dt)
 
 	// THE CROSSHAIR: its style (none, the built-in ones, the pictures), grid, size, colour
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + cw + 18 + 30 + 14 + 22 + 34 + 14 + 20 + L_PICKER_H(72) + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + cw + 18 + 30 + 14 + 22 + 34 + 14 + 20 + L_PICKER_H(72) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "CROSSHAIR");
+	y += 22;
+	L_Label(ix, y, "STYLE");
 	y += 22;
 	{   // one row: none, the built-in looks, then the player's pictures; scrolled sideways
 		qbool img_on = image[0] != 0;
@@ -519,9 +525,11 @@ static float Col_World(float x, float y, float w)
 
 	// TEXTURES: how much detail (gl_picmip: each step half as sharp)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + 8 + 16 + 14 + 2 * (22 + 30 + 14) - 14 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 32 + 8 + 16 + 14 + 2 * (22 + 30 + 14) - 14 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "TEXTURES");
+	y += 22;
+	L_Label(ix, y, "DETAIL");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LPICMIP0, picmip, LK_PICMIPS, bound(0, atoi(L_Get("gl_picmip")), LK_PICMIPS - 1));
 	for (i = 0; i < LK_PICMIPS; i++) L_Tip(HIT_LPICMIP0 + i, i ? va("gl_picmip %d  -  textures at 1/%d of their detail", i, 1 << i) : "gl_picmip 0  -  textures at full detail");
@@ -548,9 +556,11 @@ static float Col_World(float x, float y, float w)
 	// FLAT COLOURS: walls, floors or both in a colour of their own
 	for (i = 0; i < LK_FLATS; i++) if (df == flat_value[i]) on = i;
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + (df ? 12 + 30 + 14 + 18 + L_PICKER_H(56) : 0) + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 32 + (df ? 14 + 22 + 30 + 14 + 18 + L_PICKER_H(56) : 0) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "FLAT COLOURS");
+	y += 22;
+	L_Label(ix, y, "SURFACES");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LFLAT0, flat, LK_FLATS, on);
 	for (i = 0; i < LK_FLATS; i++) L_Tip(HIT_LFLAT0 + i, va("r_drawflat %d  -  %s", flat_value[i], i ? va("%s in a colour", flat[i]) : "off"));
@@ -558,7 +568,9 @@ static float Col_World(float x, float y, float w)
 	if (df) {
 		int mode = bound(0, atoi(L_Get("r_drawflat_mode")), LK_FMODES - 1);
 		float pw = (iw - 16) / 2;
-		y += 12;
+		y += 14;
+		L_Label(ix, y, "LOOK");
+		y += 22;
 		L_Chips(ix, y, iw, 30, HIT_LFMODE0, fmode, LK_FMODES, mode);
 		for (i = 0; i < LK_FMODES; i++) L_Tip(HIT_LFMODE0 + i, va("r_drawflat_mode %d  -  %s", i, fmode_tip[i]));
 		y += 30 + 14;
@@ -577,14 +589,16 @@ static float Col_World(float x, float y, float w)
 
 	// SKY AND LIQUIDS: a plain sky in a colour, water / lava / slime flat
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + (sky ? 12 + L_PICKER_H(48) : 0) + 10 + 36 + (turb ? 14 + 18 + L_PICKER_H(48) : 0) + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + (sky ? 14 + 18 + L_PICKER_H(48) : 0) + 10 + 36 + (turb ? 14 + 18 + L_PICKER_H(48) : 0) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "SKY AND LIQUIDS");
 	y += 22;
 	L_Switch(Rect(ix, y, iw, 36), HIT_LSKY, "PLAIN SKY", "r_fastsky", sky);
 	y += 36;
 	if (sky) {
-		y += 12;
+		y += 14;
+		L_Label(ix, y, "SKY COLOUR");
+		y += 18;
 		L_Picker(PK_SKY, ix, y, iw, 48, true);
 		y += L_PICKER_H(48);
 	}

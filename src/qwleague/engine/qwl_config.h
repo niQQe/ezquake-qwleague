@@ -7,10 +7,10 @@ setups a player names. Nothing here asks the player for a file name.
   QWL_CFG_HISTORY are kept.
 - The configs in configs/: every whole one there (cfg_save's, its banner on
   top: not the partial ones, tp_binds.cfg and such, that would wipe the rest
-  if loaded as a config), and the backups the player locks (LOCK, a name
-  given: LAN is configs/lan.cfg, so `cfg_load lan` works too, its first line
-  saying it's one of ours and its name as typed). Never pruned; any renamed
-  (RENAME: its file too). The first time it saves, the setup found is kept
+  if loaded as a config), and the ones SAVE AS NEW makes (a name given: LAN
+  is configs/lan.cfg, so `cfg_load lan` works too, its first line saying it's
+  one of ours and its name as typed). Never pruned; any renamed (RENAME: its
+  file too). The first time it saves, the setup found is kept
   this way, as "Before QWLeague".
 - Loading any of them is ezQuake's cfg_load: on at once, in memory, config.cfg
   untouched (SAVE is what makes it config.cfg). Loading config.cfg itself gets
@@ -48,17 +48,13 @@ int QWL_Config_List(qwl_cfg_entry_t *out, int max);
 // config.cfg untouched. False when it couldn't be.
 qbool QWL_Config_Load(const qwl_cfg_entry_t *e);
 
-// Backup e locked as the config `name`: moved into configs/, kept for good,
-// its file made from the name (letters, digits, - and _; never one there
-// already). False when it couldn't be.
-qbool QWL_Config_Lock(const qwl_cfg_entry_t *e, const char *name);
-
 // What's on now kept as the config `name` in configs/ (cfg_save, run now),
-// for good, as LOCK keeps one; config.cfg untouched. False when it couldn't be.
+// for good, its file made from the name (letters, digits, - and _; never one
+// there already); config.cfg untouched. False when it couldn't be.
 qbool QWL_Config_SaveAs(const char *name);
 
 // Config e (one in configs/) renamed `name`: its file too, made from the
-// name as LOCK makes it (it may keep its own). False when it couldn't be.
+// name as SAVE AS NEW makes it (it may keep its own). False when it couldn't be.
 qbool QWL_Config_Rename(const qwl_cfg_entry_t *e, const char *name);
 
 #endif

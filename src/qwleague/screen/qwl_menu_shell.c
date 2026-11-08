@@ -253,10 +253,15 @@ void Draw_Entering(qwl_rect_t band, const char *what, float dx)
 // breathing), r its radius, centred at (cx, cy).
 void Draw_Spinner(float cx, float cy, float r)
 {
+	Draw_SpinnerTint(cx, cy, r, COL_WHITE);
+}
+
+void Draw_SpinnerTint(float cx, float cy, float r, color_t tint)
+{
 	double t = UI_AnimTime();
 	float breathe = 0.86f + 0.14f * (float)sin(t * 3.1);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(t / SPIN_TURN, 1.0) * 2 * M_PI), COL_WHITE, 1.0f);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(t / SPIN_TRI, 1.0) * 2 * M_PI), COL_WHITE, 0.9f);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(t / SPIN_TURN, 1.0) * 2 * M_PI), tint, 1.0f);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(t / SPIN_TRI, 1.0) * 2 * M_PI), tint, 0.9f);
 }
 
 // PLAY while you're in your match (on its server or not): not a search — IN

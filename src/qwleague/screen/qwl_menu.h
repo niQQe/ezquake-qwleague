@@ -508,6 +508,7 @@ qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not
 float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
 #define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left
 void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius
+void  Draw_SpinnerTint(float cx, float cy, float r, color_t tint);   // ...in another colour
 void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
 
 // ---- signin (qwl_page_signin.c): the card shown while signed out
