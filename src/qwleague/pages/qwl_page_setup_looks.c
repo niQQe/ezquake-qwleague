@@ -5,8 +5,8 @@ of settings (scrolled when it's taller than the room) beside a live preview:
 - VIEW: the weapon model's opacity (0: not shown), field of view (a slider, a field), the
   crosshair (its style: the built-in ones and the pictures in crosshairs/,
   its grid, size and colour).
-- WORLD: textures (sharp to blurry: gl_picmip 0-6; the largest one may be:
-  gl_max_size; smooth or pixelated: gl_texturemode), flat colours (walls, floors
+- WORLD: textures (sharp to blurry: gl_picmip 0-6; the map's own a level
+  down: gl_miptexLevel; smooth or pixelated: gl_texturemode), flat colours (walls, floors
   or both, shaded / tinted / bright, a colour each), a plain sky in a colour,
   flat liquids in a colour (water, lava), brightness (gamma, contrast).
 - EFFECTS, by what's seen: explosions (their type, light and its colour) and
@@ -37,7 +37,6 @@ qwl_page_setup.c, qwl_page_setup.h.
 #define LK_MAPS      4        // the preview's maps
 #define LK_STYLES    7        // the chips: none, then the built-in looks (lk_style)
 #define LK_PICMIPS   7        // gl_picmip 0-6
-#define LK_MAXSIZES  6        // gl_max_size offered
 #define LK_TMODES    2        // gl_texturemode: smooth, pixelated
 #define LK_FLATS     4        // r_drawflat: off, walls, floors, both
 #define LK_FMODES    3        // r_drawflat_mode: shaded, tinted, bright
@@ -81,7 +80,7 @@ static const byte lk_lc_rgb[LK_LCOLOURS][3] = {
 // it means (the engine's help_variables.json, said shorter).
 #define LK_GMAX 6
 typedef struct { const char *cvar; int n; const char *value[LK_GMAX], *label[LK_GMAX], *say[LK_GMAX]; } lk_group_t;
-enum { G_EXPLO, G_RTRAIL, G_GTRAIL, G_BUBBLE, G_PGLOW, G_MUZZLE, LK_GROUPS };
+enum { G_EXPLO, G_RTRAIL, G_GTRAIL, G_BUBBLE, G_PGLOW, G_MUZZLE, G_MIPTEX, LK_GROUPS };
 static const lk_group_t lk_group[LK_GROUPS] = {
 	{ "r_explosionType", 6, { "0", "1", "9", "6", "3", "10" }, { "FULL", "FIRE", "SPARKS", "BLOB", "BLOOD", "NONE" },
 	  { "fire and sparks", "fire only", "sparks only", "a blob", "a burst of blood", "none" } },
@@ -95,6 +94,9 @@ static const lk_group_t lk_group[LK_GROUPS] = {
 	  { "no glow round powerup carriers", "a glow round powerup carriers", "a glow round others, not you" } },
 	{ "cl_muzzleflash", 3, { "0", "1", "2" }, { "OFF", "ON", "NOT MINE" },
 	  { "no muzzle flashes", "muzzle flashes", "others' muzzle flashes, not yours" } },
+	{ "gl_miptexLevel", 4, { "0", "1", "2", "3" }, { "0", "1", "2", "3" },
+	  { "the map's textures at full detail", "the map's textures a level down (as software Quake's d_mipcap)",
+	    "...two levels down", "...three levels down (no effect on external 24-bit textures)" } },
 };
 
 enum {
@@ -110,7 +112,6 @@ enum {
 	HIT_LMAP0, HIT_LMAP_LAST = HIT_LMAP0 + LK_MAPS - 1,            // the preview's map
 	HIT_LWALK,                                                     // walk it
 	HIT_LPICMIP0, HIT_LPICMIP_LAST = HIT_LPICMIP0 + LK_PICMIPS - 1,
-	HIT_LMAXSZ0, HIT_LMAXSZ_LAST = HIT_LMAXSZ0 + LK_MAXSIZES - 1,
 	HIT_LTMODE0, HIT_LTMODE_LAST = HIT_LTMODE0 + LK_TMODES - 1,
 	HIT_LFLAT0, HIT_LFLAT_LAST = HIT_LFLAT0 + LK_FLATS - 1,
 	HIT_LFMODE0, HIT_LFMODE_LAST = HIT_LFMODE0 + LK_FMODES - 1,
@@ -142,10 +143,7 @@ static const int lk_style[LK_STYLES] = { 0, 1, 2, 3, 4, 5, 7 };
 // different light.
 static const char *const lk_map[LK_MAPS] = { "dm2", "dm3", "e1m2", "schloss" };
 
-// TEXTURES' other two: the most any texture may be (gl_max_size: under it,
-// all of them blurred more, beyond what gl_picmip does) and how they're
-// filtered (gl_texturemode: smooth, or pixelated up close).
-static const int lk_maxsize[LK_MAXSIZES] = { 2048, 512, 256, 128, 64, 32 };
+// How TEXTURES are filtered (gl_texturemode: smooth, or pixelated up close).
 static const char *const lk_tmode[LK_TMODES] = { "GL_LINEAR_MIPMAP_LINEAR", "GL_NEAREST_MIPMAP_NEAREST" };
 
 static const char *const lk_tab[LK_TABS] = { "VIEW", "WORLD", "EFFECTS" };
@@ -265,6 +263,17 @@ static void L_Chips(float x, float y, float w, float h, int base, const char *co
 		UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, label[i]);
 		UI_Region(base + i, c);
 	}
+}
+
+// Group g's chips: the one set on (none: a value of the player's own).
+static void L_Group(int g, float x, float y, float w, float h)
+{
+	const lk_group_t *gr = &lk_group[g];
+	float now = (float)atof(L_Get(gr->cvar));
+	int i, on = -1;
+	for (i = 0; i < gr->n; i++) if (now == (float)atof(gr->value[i])) on = i;
+	L_Chips(x, y, w, h, HIT_LGRP0 + g * LK_GMAX, gr->label, gr->n, on);
+	for (i = 0; i < gr->n; i++) L_Tip(HIT_LGRP0 + g * LK_GMAX + i, va("%s %s  -  %s", gr->cvar, gr->value[i], gr->say[i]));
 }
 
 // Slider k's row: its track (where people play) and its field (any value the
@@ -512,7 +521,7 @@ static float Col_World(float x, float y, float w)
 
 	// TEXTURES: how much detail (gl_picmip: each step half as sharp)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + 8 + 16 + 14 + 22 + 30 + 14 + 22 + 30 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 32 + 8 + 16 + 14 + 2 * (22 + 30 + 14) - 14 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "TEXTURES");
 	y += 22;
@@ -521,18 +530,10 @@ static float Col_World(float x, float y, float w)
 	y += 32 + 8;
 	UI_TextFit(ix, y, TBody(11, COL_FG_DIM), iw, "Blurrier walls make the players stand out from them.");
 	y += 16 + 14;
-	{   // the largest a texture may be
-		static const char *const name[LK_MAXSIZES] = { "ANY", "512", "256", "128", "64", "32" };
-		int now = atoi(L_Get("gl_max_size")), on_size = -1;
-		for (i = 0; i < LK_MAXSIZES; i++) if (now == lk_maxsize[i] || (i == 0 && now > lk_maxsize[1])) on_size = i;
-		L_Label(ix, y, "LARGEST TEXTURE");
-		y += 22;
-		L_Chips(ix, y, iw, 30, HIT_LMAXSZ0, name, LK_MAXSIZES, on_size);
-		for (i = 0; i < LK_MAXSIZES; i++)
-			L_Tip(HIT_LMAXSZ0 + i, i ? va("gl_max_size %d  -  no texture bigger than %dx%d: smaller, blurrier", lk_maxsize[i], lk_maxsize[i], lk_maxsize[i])
-			                         : va("gl_max_size %d  -  textures as big as they come", lk_maxsize[0]));
-		y += 30 + 14;
-	}
+	L_Label(ix, y, "MIPTEX LEVEL");   // the map's own textures a level or more down (gl_miptexLevel)
+	y += 22;
+	L_Group(G_MIPTEX, ix, y, iw, 30);
+	y += 30 + 14;
 	{   // their filtering
 		static const char *const name[LK_TMODES] = { "SMOOTH", "PIXELATED" };
 		static const char *const say[LK_TMODES] = { "smooth up close and far off", "every texel a square up close" };
@@ -621,17 +622,6 @@ static float Col_World(float x, float y, float w)
 	L_SliderRow(ix, y, iw, SL_CONTRAST);
 	y += 34 + LK_PAD;
 	return y;
-}
-
-// Group g's chips: the one set on (none: a value of the player's own).
-static void L_Group(int g, float x, float y, float w, float h)
-{
-	const lk_group_t *gr = &lk_group[g];
-	float now = (float)atof(L_Get(gr->cvar));
-	int i, on = -1;
-	for (i = 0; i < gr->n; i++) if (now == (float)atof(gr->value[i])) on = i;
-	L_Chips(x, y, w, h, HIT_LGRP0 + g * LK_GMAX, gr->label, gr->n, on);
-	for (i = 0; i < gr->n; i++) L_Tip(HIT_LGRP0 + g * LK_GMAX + i, va("%s %s  -  %s", gr->cvar, gr->value[i], gr->say[i]));
 }
 
 // Light colour group c's swatches in a row (random: a stripe of each colour).
@@ -890,7 +880,6 @@ qbool Looks_Click(int id)
 		else return true;   // off: the tooltip says why
 	}
 	else if (id >= HIT_LPICMIP0 && id <= HIT_LPICMIP_LAST) L_Set("gl_picmip", va("%d", id - HIT_LPICMIP0));
-	else if (id >= HIT_LMAXSZ0 && id <= HIT_LMAXSZ_LAST) L_Set("gl_max_size", va("%d", lk_maxsize[id - HIT_LMAXSZ0]));
 	else if (id >= HIT_LTMODE0 && id <= HIT_LTMODE_LAST) L_Set("gl_texturemode", lk_tmode[id - HIT_LTMODE0]);
 	else if (id >= HIT_LFLAT0 && id <= HIT_LFLAT_LAST) {
 		static const int flat_value[LK_FLATS] = { 0, 3, 2, 1 };
