@@ -469,8 +469,8 @@ static void Draw_Settings(float dt)
 		Draw_Choose(dt);
 		return;
 	}
-	if (set_tab == SET_VOICE) {   // voice: all of the page its own
-		VoiceSettings_Draw(page, dt);
+	if (set_tab == SET_VOICE) {   // voice: all of the page its own, from where a sub-bar would be (it has none)
+		VoiceSettings_Draw(Rect(page.x, SUBNAV_Y, page.w, page.y + page.h - SUBNAV_Y));
 		return;
 	}
 	if (set_tab == SET_DEV) {   // the labs: all of the page their own

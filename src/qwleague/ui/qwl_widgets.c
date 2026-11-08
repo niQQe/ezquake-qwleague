@@ -232,6 +232,24 @@ void UI_OnOff(qwl_rect_t sw, qbool on)
 	UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
 }
 
+void UI_KeyChip(qwl_rect_t r, int id, int key, qbool waiting)
+{
+	qwl_text_t t = TLabel(9, waiting || key >= 0 ? COL_WHITE : COL_FG_DIM);
+	t.track = 0.15f;
+	UI_NineSlice(r, 8, waiting ? "rr-accent" : UI_Hover() == id ? "rr-surface-3" : "rr-surface-2", 1.0f);
+	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, waiting ? "PRESS A KEY" : key >= 0 ? UI_Upper(Key_KeynumToString(key)) : "UNBOUND");
+	UI_Region(id, r);
+	if (waiting && UI_Hover() == id) UI_Tooltip("Press a key, or click here with the mouse button you want. ESC, or a click anywhere else: never mind.");
+}
+
+void UI_UnbindButton(qwl_rect_t r, int id)
+{
+	qbool hot = UI_Hover() == id;
+	UI_Pic(Rect(r.x + (r.w - 16) / 2, r.y + (r.h - 16) / 2, 16, 16), "icon-trash", hot ? 1.0f : 0.5f);   // the icon alone: no box
+	UI_Region(id, r);
+	if (hot) UI_Tooltip("Unbind");
+}
+
 void UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink)
 {
 	qbool hot = UI_Hover() == id;

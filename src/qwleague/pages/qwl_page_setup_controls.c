@@ -362,26 +362,6 @@ static void C_Chip(qwl_rect_t r, int id, const char *label, qbool on)
 	UI_Region(id, r);
 }
 
-// Unbind: a bin, not an X (an X reads as a key among keys), with no box round it.
-static void C_Bin(qwl_rect_t r, int id)
-{
-	qbool hot = UI_Hover() == id;
-	UI_Pic(Rect(r.x + (r.w - 16) / 2, r.y + (r.h - 16) / 2, 16, 16), "icon-trash", hot ? 1.0f : 0.5f);   // the icon alone: no box
-	UI_Region(id, r);
-	if (hot) UI_Tooltip("Unbind");
-}
-
-// A key: its name, "unbound" dim, or PRESS A KEY while it waits for one.
-static void C_KeyChip(qwl_rect_t r, int id, int key, qbool waiting)
-{
-	qwl_text_t t = TLabel(9, waiting ? COL_WHITE : key >= 0 ? COL_WHITE : COL_FG_DIM);
-	t.track = 0.15f;
-	UI_NineSlice(r, 8, waiting ? "rr-accent" : UI_Hover() == id ? "rr-surface-3" : "rr-surface-2", 1.0f);
-	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, waiting ? "PRESS A KEY" : key >= 0 ? C_KeyName(key) : "UNBOUND");
-	UI_Region(id, r);
-	if (waiting && UI_Hover() == id) UI_Tooltip("Press a key, or click here with the mouse button you want. ESC, or a click anywhere else: never mind.");
-}
-
 static void C_Switch(qwl_rect_t r, int id, const char *label, qbool on)
 {
 	qwl_text_t t = TLabel(9, COL_FG_2);
@@ -434,9 +414,9 @@ static void C_ActionRow(qwl_rect_t r, int a, const ctl_action_t *act)
 	qbool waiting = ctl_wait == WAIT_ACTION && ctl_wait_arg == a;
 	UI_Box(r, COL_ROW);
 	UI_TextBox(Rect(r.x + 16, r.y, r.w, r.h), TLabel(10, COL_WHITE), HA_LEFT, VA_MIDDLE, act->label);
-	C_KeyChip(Rect(r.x + r.w - 16 - 34 - 8 - 150, r.y + 6, 150, r.h - 12), HIT_CACT0 + a, key, waiting);
+	UI_KeyChip(Rect(r.x + r.w - 16 - 34 - 8 - 150, r.y + 6, 150, r.h - 12), HIT_CACT0 + a, key, waiting);
 	if (more) UI_TextBox(Rect(r.x, r.y, r.w - 16 - 34 - 8 - 150 - 10, r.h), TBody(11, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, va("+%d more", more));
-	if (key >= 0) C_Bin(Rect(r.x + r.w - 16 - 34, r.y + 6, 34, r.h - 12), HIT_CACTX0 + a);
+	if (key >= 0) UI_UnbindButton(Rect(r.x + r.w - 16 - 34, r.y + 6, 34, r.h - 12), HIT_CACTX0 + a);
 }
 
 static void Draw_Move(qwl_rect_t r)
@@ -595,11 +575,11 @@ static void Draw_Shoot(qwl_rect_t r, float dt)
 			if (y + rh < list.y || y > list.y + list.h) continue;   // scrolled out: nothing to draw or press
 			UI_Box(box, COL_ROW);
 			// the key's left edge on the first emblem's, the bin over the last
-			C_KeyChip(Rect(sx, ky, kw, 28), HIT_CKEY0 + slot, row->key, ctl_wait == WAIT_REKEY && ctl_wait_arg == row->key);
+			UI_KeyChip(Rect(sx, ky, kw, 28), HIT_CKEY0 + slot, row->key, ctl_wait == WAIT_REKEY && ctl_wait_arg == row->key);
 			if (l == LIST_SWITCH) {   // "C SETS MOUSE2 TO FIRE": the key it sets, then what
 				qwl_rect_t tg = Rect(sx + kw + 48, ky, kw, 28);
 				C_SmallLabel(Rect(sx + kw, ky, 48, 28), HA_CENTER, "SETS");
-				C_KeyChip(tg, HIT_CTGT0 + i, row->target, ctl_wait == WAIT_TARGET && ctl_wait_arg == row->key);
+				UI_KeyChip(tg, HIT_CTGT0 + i, row->target, ctl_wait == WAIT_TARGET && ctl_wait_arg == row->key);
 				C_SmallLabel(Rect(tg.x + tg.w + 8, ky, bin.x - tg.x - tg.w - 8, 28), HA_LEFT, "TO FIRE");
 				if (C_TargetClash(row->target)) {   // it's something else now: a mark on it, why under the pointer
 					UI_Circle(tg.x + tg.w - 6, tg.y + 6, 4, COL_GOLD);
@@ -615,7 +595,7 @@ static void Draw_Shoot(qwl_rect_t r, float dt)
 			else if (l == LIST_FIRE && C_SwitchesOf(row->key)[0]) {   // the switch keys that change it
 				C_SmallLabel(Rect(sx + kw + 12, ky, bin.x - sx - kw - 20, 28), HA_LEFT, va("CHANGED BY %s", C_SwitchesOf(row->key)));
 			}
-			C_Bin(bin, HIT_CDEL0 + slot);
+			UI_UnbindButton(bin, HIT_CDEL0 + slot);
 			C_Strip(Rect(sx, ky + 28 + 8, sw, CTL_ART), slot, row, l == LIST_SELECT);
 		}
 		UI_HitBoundsEnd();

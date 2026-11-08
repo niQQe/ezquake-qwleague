@@ -572,7 +572,7 @@ qbool VfxLab_Key(int key);
 void  VfxLab_Persist(qwl_persist_t *p);
 // ...its VOICE tab, and the DEV tab's Voice Lab (qwl_page_settings_voicelab.c;
 // the two share their clicks, keys and drags)
-void  VoiceSettings_Draw(qwl_rect_t page, float dt);
+void  VoiceSettings_Draw(qwl_rect_t page);
 void  VoiceLab_Enter(void);
 void  VoiceLab_Draw(qwl_rect_t page, float dt);
 qbool VoiceLab_Click(int id);

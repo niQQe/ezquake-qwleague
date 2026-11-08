@@ -490,6 +490,10 @@ float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // .
 void  UI_OnOff(qwl_rect_t sw, qbool on);
 // A square button with an icon on it, in fill (lighter under the pointer), the icon in ink.
 void  UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink);
+// A key's chip (the controls' rows): its name, UNBOUND dim (key -1), or PRESS A KEY lit while it waits for one.
+void  UI_KeyChip(qwl_rect_t r, int id, int key, qbool waiting);
+// Unbind: a bin, not an X (an X reads as a key among keys), with no box round it.
+void  UI_UnbindButton(qwl_rect_t r, int id);
 // A slider's track: filled to u (0..1), the knob there, bigger while hot;
 // dim fills it muted (a muted speaker's volume).
 void  UI_SliderTrack(qwl_rect_t track, float u, qbool hot, qbool dim);

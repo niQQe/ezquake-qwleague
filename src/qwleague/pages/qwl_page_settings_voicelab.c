@@ -1,9 +1,12 @@
 /*
 QWLeague screen — SETTINGS' VOICE, and DEV's Voice Lab.
 
-VOICE is voice for everyone: how you talk, the mic's meter, how you sound,
-the devices, what happens in a match and its keys. The Voice Lab, below,
-is that and the rest, for us:
+VOICE is voice for everyone, in three cards: YOUR MIC (how you talk, its
+meter with the activity threshold on it, a try of it, the clean-up and the
+quality), DEVICES (what you talk into and hear on, each with its level) and
+IN A MATCH (auto join, who's talking over the game, the keys, bound
+right there); muting and deafening by the page's name. The Voice Lab, below,
+is the bench, for us:
 
 Everything the in-client voice chat does, on one page, to try it before it
 goes anywhere near a match: join the lab room (anyone signed in, the channel
@@ -24,8 +27,12 @@ screen/qwl_voice_hud.c.
 #define VC_CHANNELS 4
 #define VC_DEVS     (QWL_VOICE_DEVICES + 1)   // the system's, then each one
 #define VC_ROW      44
+#define VC_ROW_IN   6          // a row's switch (a key's chip) this far in from its edges
+#define VC_SWITCH_W 104        // ...the switch
+#define VC_SWITCH_H (VC_ROW - 2 * VC_ROW_IN)
 #define VC_TILE_H   150
 #define VC_DEV_EVERY 1.0       // the devices' lists read this often (they change as one's plugged in or out)
+#define VS_KEYS     3          // VOICE's keys (vs_key_cmds)
 
 enum { VC_S_VAD, VC_S_GAIN, VC_S_VOL, VC_S_RATE, VC_SLIDERS };   // the sliders (VoiceLab_Slider)
 enum { VC_T_DENOISE, VC_T_AGC, VC_T_HEARSELF, VC_T_MUTE, VC_T_DEAFEN, VC_T_AUTO, VC_T_HUD, VC_TOGGLES };   // the switches (VoiceLab_Toggle)
@@ -42,9 +49,11 @@ enum {
 	HIT_VC_PVOL0, HIT_VC_PVOL_LAST = HIT_VC_PVOL0 + QWL_VOICE_PEERS - 1,
 	HIT_VC_PMUTE0, HIT_VC_PMUTE_LAST = HIT_VC_PMUTE0 + QWL_VOICE_PEERS - 1,
 	HIT_VC_SMUTE0, HIT_VC_SMUTE_LAST = HIT_VC_SMUTE0 + QWL_VOICE_PEERS - 1,
-	HIT_VC_KICK0, HIT_VC_KICK_LAST = HIT_VC_KICK0 + QWL_VOICE_PEERS - 1
+	HIT_VC_KICK0, HIT_VC_KICK_LAST = HIT_VC_KICK0 + QWL_VOICE_PEERS - 1,
+	HIT_VS_KEY0, HIT_VS_KEY_LAST = HIT_VS_KEY0 + VS_KEYS - 1,             // VOICE: a key's chip
+	HIT_VS_UNBIND0, HIT_VS_UNBIND_LAST = HIT_VS_UNBIND0 + VS_KEYS - 1     // ...and its bin
 };
-typedef char vc_hits_fit[(int)HIT_VC_KICK_LAST < (int)QWL_HITS_VOICE + 1000 ? 1 : -1];   // its ids stay in its thousand
+typedef char vc_hits_fit[(int)HIT_VS_UNBIND_LAST < (int)QWL_HITS_VOICE + 1000 ? 1 : -1];   // its ids stay in its thousand
 
 static const char *const vc_channels[VC_CHANNELS] = { "lobby", "team1", "team2", "echo" };
 static const char *const vc_channel_labels[VC_CHANNELS] = { "LOBBY", "TEAM 1", "TEAM 2", "ECHO" };
@@ -66,6 +75,8 @@ TRANSIENT static qbool vc_held;                    // the mouse button, as the l
 TRANSIENT static char vc_dev_names[2][VC_DEVS][64];
 TRANSIENT static int vc_ndevs[2];
 TRANSIENT static double vc_dev_at;                  // ...read then (UI_Now; 0: not yet)
+TRANSIENT static int vs_binding = -1;               // VOICE: the key row waiting for a key (-1: none)
+TRANSIENT static char vs_note[128];                 // ...what the last bind took a key from ("" none)
 
 static const vc_slider_t *VoiceLab_Slider(int i)
 {
@@ -91,7 +102,7 @@ static const vc_toggle_t *VoiceLab_Toggle(int i)
 		[VC_T_HEARSELF] = { "HEAR MYSELF", &qwl_voice_hearself },
 		[VC_T_MUTE]     = { "MUTE MY MIC", &qwl_voice_mute },
 		[VC_T_DEAFEN]   = { "DEAFEN", &qwl_voice_deafen },
-		[VC_T_AUTO]     = { "JOIN MATCH VOICE BY ITSELF", &qwl_voice_auto },
+		[VC_T_AUTO]     = { "AUTO JOIN", &qwl_voice_auto },   // (on: team games; 2, every match, is left to the console)
 		[VC_T_HUD]      = { "WHO'S TALKING, IN GAME", &qwl_voice_hud },
 	};
 	return &t[i];
@@ -100,6 +111,8 @@ static const vc_toggle_t *VoiceLab_Toggle(int i)
 void VoiceLab_Enter(void)
 {
 	vc_in_open = vc_out_open = false;
+	vs_binding = -1;
+	vs_note[0] = '\0';
 }
 
 static color_t VoiceLab_StateColor(qwl_voice_state_t s)
@@ -138,19 +151,32 @@ static void VoiceLab_DrawSlider(qwl_rect_t r, int i)
 	UI_Region(HIT_VC_SLIDE0 + i, Rect(tr.x - 10, r.y + 14, tr.w + 20, 30));
 }
 
-// A row with an OFF | ON switch at its right.
-static void VoiceLab_DrawToggle(qwl_rect_t r, int i)
+// Switch i's OFF | ON at the right of its row r, centred down it, the whole
+// row its region; where the switch starts.
+static float VoiceLab_DrawSwitch(qwl_rect_t r, int i)
+{
+	qwl_rect_t sw = Rect(r.x + r.w - VC_ROW_IN - VC_SWITCH_W, r.y + (r.h - VC_SWITCH_H) / 2, VC_SWITCH_W, VC_SWITCH_H);
+	UI_OnOff(sw, VoiceLab_Toggle(i)->cvar->integer != 0);
+	UI_Region(HIT_VC_TOG0 + i, r);
+	return sw.x;
+}
+
+// A switch's row's inside: its name, the switch at its right.
+static void VoiceLab_DrawToggleIn(qwl_rect_t r, int i)
 {
 	const vc_toggle_t *tg = VoiceLab_Toggle(i);
-	qbool on = tg->cvar->integer != 0, hot = UI_Hover() == HIT_VC_TOG0 + i;
-	qwl_rect_t sw = Rect(r.x + r.w - 104, r.y + 6, 104, r.h - 12);
-	qbool alarm = on && (i == VC_T_MUTE || i == VC_T_DEAFEN);
+	qbool alarm = tg->cvar->integer && (i == VC_T_MUTE || i == VC_T_DEAFEN);
 	qwl_text_t t = TBody(13, alarm ? COL_LOSS : COL_FG);
+	float sx = VoiceLab_DrawSwitch(r, i);
 
-	UI_NineSlice(r, 8, hot ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
-	UI_TextFit(r.x + 16, r.y + r.h / 2 - UI_CapHeight(t) / 2, t, sw.x - r.x - 28, tg->label);
-	UI_OnOff(sw, on);
-	UI_Region(HIT_VC_TOG0 + i, r);
+	UI_TextFit(r.x + 16, r.y + r.h / 2 - UI_CapHeight(t) / 2, t, sx - r.x - 28, tg->label);
+}
+
+// ...on the page: a row of its own
+static void VoiceLab_DrawToggle(qwl_rect_t r, int i)
+{
+	UI_NineSlice(r, 8, UI_Hover() == HIT_VC_TOG0 + i ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
+	VoiceLab_DrawToggleIn(r, i);
 }
 
 // The mic: its level as it is now, the activity threshold over it (in voice
@@ -191,8 +217,22 @@ static const char *VoiceLab_TalkKey(void)
 	return keys[0] >= 0 ? UI_Upper(Key_KeynumToString(keys[0])) : NULL;
 }
 
+// HOLD TO TALK's plate in b: talks while the pointer holds it (VoiceLab_Mouse),
+// glowing with the mic while it's going out. Its words are the caller's.
+static void VoiceLab_DrawTalkPlate(qwl_rect_t b)
+{
+	qbool tx = vc.transmitting;
+	UI_NineSlice(b, 8, tx ? "rr-accent" : UI_Hover() == HIT_VC_TALK ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
+	if (tx) {
+		UI_BlendAdd();
+		UI_PicTint(RCentered(b, b.w * 1.2f, b.h * 2.4f), "glow-white", COL_ACCENT_HOT, 0.25f + 0.5f * vc.mic_level);
+		UI_BlendNormal();
+	}
+	UI_Region(HIT_VC_TALK, b);
+}
+
 // How you talk (push-to-talk, voice activity, open mic), your mic's meter, a
-// button to talk on (and the key); from y down col. Both pages'.
+// button to talk on (and the key); from y down col.
 static void VoiceLab_DrawTalk(qwl_rect_t col, float y, float dt)
 {
 	const char *key = VoiceLab_TalkKey();
@@ -206,16 +246,10 @@ static void VoiceLab_DrawTalk(qwl_rect_t col, float y, float dt)
 	y += 112;
 
 	b = Rect(col.x, y, col.w, 64);
-	UI_NineSlice(b, 8, tx ? "rr-accent" : UI_Hover() == HIT_VC_TALK ? "rr-surface-row-hot" : "rr-surface-row", 1.0f);
-	if (tx) {
-		UI_BlendAdd();
-		UI_PicTint(RCentered(b, b.w * 1.2f, b.h * 2.4f), "glow-white", COL_ACCENT_HOT, 0.25f + 0.5f * vc.mic_level);
-		UI_BlendNormal();
-	}
+	VoiceLab_DrawTalkPlate(b);
 	UI_TextBox(Rect(b.x, b.y + 4, b.w, b.h / 2), TS(F_DISPLAY, 16, 0.06f, COL_WHITE), HA_CENTER, VA_MIDDLE, tx ? "TALKING" : "HOLD TO TALK");
 	UI_TextBox(Rect(b.x, b.y + b.h / 2, b.w, b.h / 2 - 6), TLabel(9, tx ? COL_WHITE : COL_FG_DIM), HA_CENTER, VA_MIDDLE,
 	           key ? va("OR HOLD %s, IN GAME TOO", key) : "NO KEY BOUND FOR IT YET");
-	UI_Region(HIT_VC_TALK, b);
 }
 
 // A page's head: its name, what it is; y under it.
@@ -263,13 +297,38 @@ static void VoiceLab_DrawLeft(qwl_rect_t col, float dt)
 	VoiceLab_DrawTalk(col, y, dt);
 }
 
+// The devices' dropdowns in box[0] (the microphone) and box[1] (what it plays
+// through), each list read again every VC_DEV_EVERY; drawn after what's under
+// them, the open one last.
+static void VoiceLab_DrawDevices(const qwl_rect_t box[2])
+{
+	const char *labels[2][VC_DEVS];
+	int sel[2] = { 0, 0 }, i, c;
+
+	if (!vc_dev_at || UI_Now() - vc_dev_at >= VC_DEV_EVERY) {
+		vc_ndevs[0] = QWL_Voice_Devices(true, vc_dev_names[0] + 1);
+		vc_ndevs[1] = QWL_Voice_Devices(false, vc_dev_names[1] + 1);
+		vc_dev_at = UI_Now();
+	}
+	for (c = 0; c < 2; c++) {
+		const char *want = c == 0 ? qwl_voice_input.string : qwl_voice_output.string;
+		labels[c][0] = "SYSTEM DEFAULT";
+		for (i = 0; i < vc_ndevs[c]; i++) {
+			labels[c][i + 1] = vc_dev_names[c][i + 1];
+			if (want[0] && !strcmp(want, vc_dev_names[c][i + 1])) sel[c] = i + 1;
+		}
+	}
+	c = vc_in_open ? 1 : 0;   // the open one last: its list over what's under it
+	UI_Dropdown(box[c], c ? HIT_VC_OUT : HIT_VC_IN, labels[c], vc_ndevs[c] + 1, sel[c], c ? vc_out_open : vc_in_open);
+	c = !c;
+	UI_Dropdown(box[c], c ? HIT_VC_OUT : HIT_VC_IN, labels[c], vc_ndevs[c] + 1, sel[c], c ? vc_out_open : vc_in_open);
+}
+
 // middle: the sound itself, the devices
 static void VoiceLab_DrawMiddle(qwl_rect_t col)
 {
 	float y = col.y + 4;
 	int i, c;
-	const char *labels[2][VC_DEVS];
-	int sel[2] = { 0, 0 };
 	qwl_rect_t box[2];
 
 	UI_TextAt(col.x, y + 22, THead(18, COL_WHITE), "SOUND");
@@ -289,28 +348,12 @@ static void VoiceLab_DrawMiddle(qwl_rect_t col)
 		y += VC_ROW + 6;
 	}
 	y += 14;
-
-	if (!vc_dev_at || UI_Now() - vc_dev_at >= VC_DEV_EVERY) {
-		vc_ndevs[0] = QWL_Voice_Devices(true, vc_dev_names[0] + 1);
-		vc_ndevs[1] = QWL_Voice_Devices(false, vc_dev_names[1] + 1);
-		vc_dev_at = UI_Now();
-	}
 	for (c = 0; c < 2; c++) {
-		const char *want = c == 0 ? qwl_voice_input.string : qwl_voice_output.string;
-		labels[c][0] = "SYSTEM DEFAULT";
-		for (i = 0; i < vc_ndevs[c]; i++) {
-			labels[c][i + 1] = vc_dev_names[c][i + 1];
-			if (want[0] && !strcmp(want, vc_dev_names[c][i + 1])) sel[c] = i + 1;
-		}
 		UI_TextAt(col.x, y + 9, TLabel(9, COL_FG_2), c == 0 ? "MICROPHONE" : "PLAYS THROUGH");
 		box[c] = Rect(col.x, y + 24, col.w, 38);
 		y += 76;
 	}
-	// the open one last: its list over what's under it
-	c = vc_in_open ? 1 : 0;
-	UI_Dropdown(box[c], c ? HIT_VC_OUT : HIT_VC_IN, labels[c], vc_ndevs[c] + 1, sel[c], c ? vc_out_open : vc_in_open);
-	c = !c;
-	UI_Dropdown(box[c], c ? HIT_VC_OUT : HIT_VC_IN, labels[c], vc_ndevs[c] + 1, sel[c], c ? vc_out_open : vc_in_open);
+	VoiceLab_DrawDevices(box);
 }
 
 static int VoiceLab_ChannelRank(const char *ch)
@@ -415,18 +458,10 @@ static void VoiceLab_DrawRoom(qwl_rect_t col)
 	}
 }
 
-// The columns both pages share: how you talk (the chips' room), the sound.
-#define VC_LEFT_W(page) min(440.0f, (page).w * 0.34f)
-#define VC_MID_W(page)  min(400.0f, (page).w * 0.3f)
-
 // Either page's start: the voice as it stands this frame, the mic open for
-// the meter while the page is up, the talk button; its three columns.
-static void VoiceLab_Begin(qwl_rect_t page, qwl_rect_t *left, qwl_rect_t *middle, qwl_rect_t *right)
+// the meter while the page is up, the talk button held or not.
+static void VoiceLab_Live(void)
 {
-	float lw = VC_LEFT_W(page), mw = VC_MID_W(page);   // (both off the whole page, before either is cut)
-	*left = RCutLeft(&page, lw, 36);
-	*middle = RCutLeft(&page, mw, 36);
-	*right = page;
 	QWL_Voice_Status(&vc);
 	QWL_Voice_Monitor();
 	QWL_Voice_Talk(vc_held && UI_Hover() == HIT_VC_TALK);
@@ -434,10 +469,10 @@ static void VoiceLab_Begin(qwl_rect_t page, qwl_rect_t *left, qwl_rect_t *middle
 
 void VoiceLab_Draw(qwl_rect_t page, float dt)
 {
-	float old;
-	qwl_rect_t left, middle, right;
+	float old, lw = min(440.0f, page.w * 0.34f), mw = min(400.0f, page.w * 0.3f);   // (both off the whole page, before either is cut)
+	qwl_rect_t left = RCutLeft(&page, lw, 36), middle = RCutLeft(&page, mw, 36), right = page;
 
-	VoiceLab_Begin(page, &left, &middle, &right);
+	VoiceLab_Live();
 
 	old = PushAlpha(HeaderIn(0, 0, 0.6f));
 	VoiceLab_DrawLeft(left, dt);
@@ -450,48 +485,313 @@ void VoiceLab_Draw(qwl_rect_t page, float dt)
 	PopAlpha(old);
 }
 
-// SETTINGS' VOICE: how you talk, the sound, the devices; and what happens in
-// a match (the room joined by itself, the keys), with the lab for a try out.
-static void VoiceSettings_DrawMatch(qwl_rect_t col)
-{
-	static const char *const keys[][2] = { { "+qwl_voice", "PUSH TO TALK" }, { "qwl_voice_mutetoggle", "MUTE YOUR MIC" }, { "qwl_voice_deafentoggle", "DEAFEN" } };
-	float y = col.y + 4;
-	int i, k[2];
+// ---- SETTINGS' VOICE: three cards under the page's name — YOUR MIC (left),
+// DEVICES and IN A MATCH (right) — with muting and deafening by the name.
 
-	UI_TextAt(col.x, y + 22, THead(18, COL_WHITE), "IN A MATCH");
-	y += 44;
-	y += UI_Paragraph(col.x, y + 12, TBody(13, COL_FG_DIM), col.w, 19,
-	                  "Once everyone's ready, you're in your team's voice by yourself - through the map vote and every map of the series, "
-	                  "a minute after it for the GGs. Leave it, mute and deafen from the match screen or the box at the bottom. "
-	                  "Press a teammate's portrait for their volume.") + 24;
-	for (i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++) {   // the keys, as bound (Settings > Controls)
-		qwl_rect_t row = Rect(col.x, y, col.w, VC_ROW);
-		M_FindKeysForCommand(keys[i][0], k);
-		UI_NineSlice(row, 8, "rr-surface-row", 1.0f);
-		UI_TextFit(row.x + 16, row.y + row.h / 2 - UI_CapHeight(TBody(13, COL_FG)) / 2, TBody(13, COL_FG), row.w - 150, keys[i][1]);
-		UI_TextBox(Rect(row.x, row.y, row.w - 16, row.h), TLabel(10, k[0] >= 0 ? COL_WHITE : COL_FG_FAINT), HA_RIGHT, VA_MIDDLE,
-		           k[0] >= 0 ? UI_Upper(Key_KeynumToString(k[0])) : "NOT BOUND");
-		y += VC_ROW + 6;
-	}
-	UI_Paragraph(col.x, y + 18, TLabel(9, COL_FG_FAINT), col.w, 18, "BIND THEM IN SETTINGS > CONTROLS. TRY IT ALL OUT IN SETTINGS > DEV > VOICE LAB.");
+#define VS_HEAD_H   76     // the page's name, its line, the status and the quick switches
+#define VS_PAD      24     // a card's inside, in from its edge...
+#define VS_TITLE_H  60     // ...under its name
+#define VS_GAP      20     // between cards
+#define VS_LABEL_H  20     // a section's label over what it names
+#define VS_ROW_H    44     // a switch's row, a key's
+#define VS_ABOUT_H  76     // ...a switch's with what it does under its name
+#define VS_TILE_H   122    // a way of talking's tile
+#define VS_METER_H  54     // the mic's meter...
+#define VS_METER_IN 6      // ...its segments this far in
+#define VS_SEGS     44     // ...how many
+#define VS_SEG_GAP  3
+#define VS_DEVS_H   200    // DEVICES' card
+#define VS_CHIP_W   150    // a key's chip
+#define VS_BIN_W    34     // ...the bin by it
+#define VS_NBINDS   ((int)(sizeof(keybindings) / sizeof(keybindings[0])))   // keys a bind can be on
+#define VS_PICKS    3      // a pick's cells (the ways of talking)
+
+static const char *const vs_key_cmds[VS_KEYS] = { "+qwl_voice", "qwl_voice_mutetoggle", "qwl_voice_deafentoggle" };
+static const char *const vs_key_labels[VS_KEYS] = { "PUSH TO TALK", "MUTE / UNMUTE MY MIC", "DEAFEN / UNDEAFEN" };
+
+TRANSIENT static qbool vs_eat_click;   // a mouse button just bound: its release isn't a click
+
+// A card in r, its name at its top; where its inside goes, under the name.
+static qwl_rect_t VoiceSettings_Card(qwl_rect_t r, const char *title)
+{
+	UI_Box(r, COL_ROW);
+	UI_TextAt(r.x + VS_PAD, r.y + VS_PAD, THead(18, COL_WHITE), title);
+	return Rect(r.x + VS_PAD, r.y + VS_TITLE_H, r.w - 2 * VS_PAD, r.h - VS_TITLE_H - VS_PAD);
 }
 
-void VoiceSettings_Draw(qwl_rect_t page, float dt)
+static void VoiceSettings_Label(float x, float y, const char *label)
 {
+	UI_TextAt(x, y, TLabel(9, COL_FG_2), label);
+}
+
+// A row on a card: a well, lighter under the pointer (hot: its region's id).
+static void VoiceSettings_Well(qwl_rect_t r, int hot)
+{
+	UI_Card(r, hot >= 0 && UI_Hover() == hot ? COL_ROW_HOT : COL_WELL);
+}
+
+// ...a switch's
+static void VoiceSettings_DrawToggle(qwl_rect_t r, int i)
+{
+	VoiceSettings_Well(r, HIT_VC_TOG0 + i);
+	VoiceLab_DrawToggleIn(r, i);
+}
+
+// ...a switch's with what it does under its name (two lines at most)
+static void VoiceSettings_DrawToggleAbout(qwl_rect_t r, int i, const char *about)
+{
+	float sx;
+	VoiceSettings_Well(r, HIT_VC_TOG0 + i);
+	sx = VoiceLab_DrawSwitch(r, i);
+	UI_TextAt(r.x + 16, r.y + 18, TS(F_DISPLAY, 15, 0.04f, COL_WHITE), VoiceLab_Toggle(i)->label);
+	UI_Paragraph(r.x + 16, r.y + 40, TBody(12, COL_FG_DIM), sx - r.x - 40, 17, about);
+}
+
+// A way of talking's tile: its icon over its name, its line under it.
+typedef struct {
+	const char *label, *sub, *icon;
+} vs_cell_t;
+
+// A tile: the icon at its top left, the name, the line; lit when picked.
+static void VoiceSettings_DrawTile(qwl_rect_t c, const vs_cell_t *cell, qbool on)
+{
+	UI_PicTint(Rect(c.x + 18, c.y + 18, 34, 34), cell->icon, on ? COL_WHITE : COL_ACCENT_HOT, 1.0f);
+	UI_TextAt(c.x + 20, c.y + 70, TS(F_DISPLAY, 18, 0.04f, COL_WHITE), cell->label);
+	UI_TextFit(c.x + 20, c.y + 96, TBody(13, on ? COL_WHITE : COL_FG_DIM), c.w - 40, cell->sub);
+}
+
+// VS_PICKS cells across r, the picked one lit; ids id0 on.
+static void VoiceSettings_DrawPick(qwl_rect_t r, const vs_cell_t *cells, int sel, int id0)
+{
+	float cw = (r.w - (VS_PICKS - 1) * 10) / VS_PICKS;
+	int i;
+
+	for (i = 0; i < VS_PICKS; i++) {
+		qwl_rect_t c = Rect(r.x + i * (cw + 10), r.y, cw, r.h);
+		qbool on = i == sel;
+		if (on) UI_NineSlice(c, 8, "rr-accent", 1.0f);
+		else VoiceSettings_Well(c, id0 + i);
+		VoiceSettings_DrawTile(c, &cells[i], on);
+		UI_Region(id0 + i, c);
+	}
+}
+
+// Muting or deafening (VC_T_MUTE / VC_T_DEAFEN) in b: what pressing it does,
+// or, while it's on, that it is, in red.
+static void VoiceSettings_DrawQuick(qwl_rect_t b, int tog)
+{
+	qbool on = VoiceLab_Toggle(tog)->cvar->integer != 0, mute = tog == VC_T_MUTE;
+	color_t ink = on ? COL_WHITE : COL_FG;
+	const char *icon = mute ? (on ? "icon-mic-off" : "icon-mic") : (on ? "icon-headset-off" : "icon-headset");
+	const char *label = mute ? (on ? "MIC MUTED" : "MUTE MIC") : (on ? "DEAFENED" : "DEAFEN");
+
+	UI_NineSlice(b, 8, on ? "rr-loss-dim" : UI_Hover() == HIT_VC_TOG0 + tog ? "rr-surface-3" : "rr-surface-2", 1.0f);
+	UI_PicTint(Rect(b.x + 16, b.y + (b.h - 18) / 2, 18, 18), icon, ink, 1.0f);
+	UI_TextBox(Rect(b.x + 46, b.y, b.w - 56, b.h), TLabel(10, ink), HA_LEFT, VA_MIDDLE, label);
+	UI_Region(HIT_VC_TOG0 + tog, b);
+}
+
+// The page's name and line; at its right, mute and deafen, the voice's state before them.
+static void VoiceSettings_DrawHead(qwl_rect_t r)
+{
+	qwl_text_t st = TLabel(10, COL_FG_2);
+	const char *state = VoiceLab_StateText(&vc);
+	qwl_rect_t deaf = Rect(r.x + r.w - 156, r.y + 6, 156, 44), mute = Rect(deaf.x - 10 - 156, deaf.y, 156, deaf.h);
+	float sx = mute.x - 28 - UI_TextWidth(st, state);
+
+	UI_TextAt(r.x, r.y + 10, THead(28, COL_WHITE), "VOICE");
+	UI_TextAt(r.x, r.y + 52, TBody(14, COL_FG_DIM), "Talk to your team without leaving the game.");
+	UI_Circle(sx - 14, mute.y + mute.h / 2, 5, VoiceLab_StateColor(vc.state));
+	UI_TextBox(Rect(sx, mute.y, mute.x - sx, mute.h), st, HA_LEFT, VA_MIDDLE, state);
+	VoiceSettings_DrawQuick(mute, VC_T_MUTE);
+	VoiceSettings_DrawQuick(deaf, VC_T_DEAFEN);
+}
+
+// How you talk: a tile for each way across r, the one picked lit.
+static void VoiceSettings_DrawModes(qwl_rect_t r, const char *key)
+{
+	const vs_cell_t modes[VS_PICKS] = {
+		{ vc_mode_labels[QWL_VOICE_PTT], key ? va("Heard while you hold %s.", key) : "Heard while you hold a key.", "icon-push-to-talk" },
+		{ vc_mode_labels[QWL_VOICE_VAD], "Heard when you speak.", "icon-wave" },
+		{ vc_mode_labels[QWL_VOICE_OPEN], "Heard all the time.", "icon-open-mic" },
+	};
+	VoiceSettings_DrawPick(r, modes, (int)bound(QWL_VOICE_PTT, qwl_voice_mode.integer, QWL_VOICE_OPEN), HIT_VC_MODE0);
+}
+
+// The mic's meter in bar: its level in segments, green while it's going out.
+// In voice activity the threshold's line is on it (dragged: VC_S_VAD's
+// slider), what's under it darker: the quiet.
+static void VoiceSettings_DrawMeter(qwl_rect_t bar)
+{
+	qbool vad = qwl_voice_mode.integer == QWL_VOICE_VAD;
+	qwl_rect_t in = Rect(bar.x + VS_METER_IN, bar.y + VS_METER_IN, bar.w - 2 * VS_METER_IN, bar.h - 2 * VS_METER_IN);
+	float thr = qwl_voice_vad.value, sw = (in.w - (VS_SEGS - 1) * VS_SEG_GAP) / VS_SEGS;
+	color_t lit = vc.transmitting ? COL_WIN : COL_FG_2;
+	int i;
+
+	UI_Card(bar, COL_WELL);
+	for (i = 0; i < VS_SEGS; i++) {
+		float u = (i + 0.5f) / VS_SEGS;
+		qbool quiet = vad && u < thr;
+		color_t c = u <= vc.mic_level ? (quiet ? COL_FG_FAINT : lit) : quiet ? COL_PILL : COL_GROOVE;
+		UI_Fill(Rect(in.x + i * (sw + VS_SEG_GAP), in.y, sw, in.h), c);
+	}
+	if (vad) {
+		qbool hot = UI_Hover() == HIT_VC_SLIDE0 + VC_S_VAD;
+		float x = in.x + in.w * thr;
+		UI_Fill(Rect(x - 1.5f, bar.y - 6, 3, bar.h + 12), COL_WHITE);
+		UI_Circle(x, bar.y - 6, hot ? 9 : 7, COL_WHITE);
+		vc_track[VC_S_VAD] = in;
+		UI_Region(HIT_VC_SLIDE0 + VC_S_VAD, Rect(bar.x, bar.y - 16, bar.w, bar.h + 24));
+	}
+}
+
+// What the meter says over its right end: whether you're heard, and if not, why.
+static void VoiceSettings_DrawMeterState(qwl_rect_t r, const char *key)
+{
+	const char *txt = "QUIET";
+	color_t c = COL_FG_DIM;
+
+	if (!vc.mic_open) { txt = "WAITING FOR THE MIC"; c = COL_GOLD; }
+	else if (vc.transmitting) { txt = "YOU'RE HEARD"; c = COL_WIN; }
+	else if (qwl_voice_mode.integer == QWL_VOICE_PTT) txt = key ? va("HOLD %s TO BE HEARD", key) : "NO PUSH-TO-TALK KEY YET";
+	UI_TextBox(r, TLabel(9, c), HA_RIGHT, VA_MIDDLE, txt);
+}
+
+// YOUR MIC: how you talk, the meter and what it means, trying it, the clean-up, the quality.
+static void VoiceSettings_DrawMic(qwl_rect_t card)
+{
+	static const char *const hint[3] = {
+		"Only what you say while you hold your push-to-talk key goes out. Bind the key under IN A MATCH; hold the button below to try it.",
+		"Drag the white line: anything under it stays quiet. Set it just above your room's noise, then talk - the bar turns green while you're heard.",
+		"Everything your mic picks up goes out while you're in voice. Keep noise suppression on.",
+	};
+	qwl_rect_t in = VoiceSettings_Card(card, "YOUR MIC"), test;
+	const char *key = VoiceLab_TalkKey();
+	int mode = (int)bound(QWL_VOICE_PTT, qwl_voice_mode.integer, QWL_VOICE_OPEN);
+	float y = in.y, half = (in.w - 12) / 2;
+
+	VoiceSettings_Label(in.x, y, "HOW YOU TALK");
+	VoiceSettings_DrawModes(Rect(in.x, y + VS_LABEL_H, in.w, VS_TILE_H), key);
+	y += VS_LABEL_H + VS_TILE_H + 36;
+
+	VoiceSettings_Label(in.x, y, "MIC LEVEL");
+	VoiceSettings_DrawMeterState(Rect(in.x, y - 4, in.w, 15), key);
+	VoiceSettings_DrawMeter(Rect(in.x, y + VS_LABEL_H + 4, in.w, VS_METER_H));
+	y += VS_LABEL_H + 4 + VS_METER_H + 24;
+	UI_Paragraph(in.x, y, TBody(13, COL_FG_DIM), in.w, 19, hint[mode]);
+	y += 2 * 19 + 24;   // two lines' room whichever it is: what's under it stays put
+
+	VoiceSettings_Label(in.x, y, "TRY IT");
+	test = Rect(in.x, y + VS_LABEL_H, in.w, VS_ROW_H);
+	if (mode == QWL_VOICE_PTT) {   // in push-to-talk the mic's only heard (and HEAR MYSELF only plays it) while held
+		qwl_rect_t b = RCutRight(&test, 210, 12);
+		VoiceLab_DrawTalkPlate(b);
+		UI_TextBox(b, TS(F_DISPLAY, 15, 0.06f, COL_WHITE), HA_CENTER, VA_MIDDLE, vc.transmitting ? "TALKING" : "HOLD TO TALK");
+	}
+	VoiceSettings_DrawToggle(test, VC_T_HEARSELF);
+	y += VS_LABEL_H + VS_ROW_H + 36;
+
+	VoiceSettings_Label(in.x, y, "CLEAN-UP");
+	VoiceSettings_DrawToggle(Rect(in.x, y + VS_LABEL_H, half, VS_ROW_H), VC_T_DENOISE);
+	VoiceSettings_DrawToggle(Rect(in.x + half + 12, y + VS_LABEL_H, half, VS_ROW_H), VC_T_AGC);
+	y += VS_LABEL_H + VS_ROW_H + 30;
+	VoiceLab_DrawSlider(Rect(in.x, y, in.w, 50), VC_S_RATE);
+	UI_Paragraph(in.x, y + 60, TBody(13, COL_FG_DIM), in.w, 19, "Higher sounds clearer and uses more of your upload.");
+}
+
+// IN A MATCH: joining your team's by itself, who's talking over the game, the keys.
+static void VoiceSettings_DrawMatch(qwl_rect_t card)
+{
+	qwl_rect_t in = VoiceSettings_Card(card, "IN A MATCH");
+	float y = in.y;
+	int i;
+
+	VoiceSettings_DrawToggleAbout(Rect(in.x, y, in.w, VS_ABOUT_H), VC_T_AUTO,
+	                              "Join your team's voice once everyone's ready in a team game. It stays through every map, and a minute after for the GGs.");
+	y += VS_ABOUT_H + 10;
+	VoiceSettings_DrawToggleAbout(Rect(in.x, y, in.w, VS_ABOUT_H), VC_T_HUD, "Show who's talking over the game while you play.");
+	y += VS_ABOUT_H + 30;
+
+	VoiceSettings_Label(in.x, y, "KEYS");
+	y += VS_LABEL_H;
+	for (i = 0; i < VS_KEYS; i++, y += VS_ROW_H + 8) {
+		qwl_rect_t row = Rect(in.x, y, in.w, VS_ROW_H);
+		qwl_rect_t chip = Rect(row.x + row.w - VC_ROW_IN - VS_CHIP_W, row.y + VC_ROW_IN, VS_CHIP_W, row.h - 2 * VC_ROW_IN);
+		qwl_text_t t = TBody(13, COL_FG);
+		int k[2];
+		M_FindKeysForCommand(vs_key_cmds[i], k);
+		VoiceSettings_Well(row, -1);
+		UI_TextFit(row.x + 16, row.y + row.h / 2 - UI_CapHeight(t) / 2, t, chip.x - row.x - 32 - VS_BIN_W, vs_key_labels[i]);
+		UI_KeyChip(chip, HIT_VS_KEY0 + i, k[0], vs_binding == i);
+		if (k[0] >= 0) UI_UnbindButton(Rect(chip.x - 4 - VS_BIN_W, chip.y, VS_BIN_W, chip.h), HIT_VS_UNBIND0 + i);   // the bin before it
+	}
+	if (vs_note[0]) UI_TextFit(in.x, y + 8, TBody(12, COL_GOLD), in.w, vs_note);
+}
+
+// DEVICES: what you talk into and its gain, what you hear on and its volume.
+// Last on the page: the lists open over the rest.
+static void VoiceSettings_DrawDevices(qwl_rect_t card)
+{
+	qwl_rect_t in = VoiceSettings_Card(card, "DEVICES"), box[2];
+	float half = (in.w - 24) / 2;
+	int c;
+
+	for (c = 0; c < 2; c++) {
+		float x = in.x + c * (half + 24);
+		VoiceSettings_Label(x, in.y, c == 0 ? "MICROPHONE" : "PLAYS THROUGH");
+		box[c] = Rect(x, in.y + VS_LABEL_H - 4, half, 38);
+		VoiceLab_DrawSlider(Rect(x, in.y + VS_LABEL_H + 52, half, 50), c == 0 ? VC_S_GAIN : VC_S_VOL);
+	}
+	VoiceLab_DrawDevices(box);
+}
+
+void VoiceSettings_Draw(qwl_rect_t page)
+{
+	qwl_rect_t head = RCutTop(&page, VS_HEAD_H, 12), left = RCutLeft(&page, (page.w - VS_GAP) * 0.54f, VS_GAP), right = page;
+	qwl_rect_t devs = RCutTop(&right, VS_DEVS_H, VS_GAP);
 	float old;
-	qwl_rect_t left, middle, right;
 
-	VoiceLab_Begin(page, &left, &middle, &right);
-
+	VoiceLab_Live();
 	old = PushAlpha(HeaderIn(0, 0, 0.6f));
-	VoiceLab_DrawTalk(left, VoiceLab_DrawHead(left, "VOICE", "Your team's voice, in the game: how you talk, how you sound, what you hear it on."), dt);
+	VoiceSettings_DrawHead(head);
+	VoiceSettings_DrawMic(left);
 	PopAlpha(old);
 	old = PushAlpha(HeaderIn(1, 0.05f, 0.6f));
 	VoiceSettings_DrawMatch(right);
+	VoiceSettings_DrawDevices(devs);   // last: its lists over the rest
 	PopAlpha(old);
-	old = PushAlpha(HeaderIn(2, 0.05f, 0.6f));
-	VoiceLab_DrawMiddle(middle);   // last: its device lists over the rest
-	PopAlpha(old);
+}
+
+// What key is bound to ("" nothing, or not a key).
+static const char *VoiceSettings_BoundTo(int key)
+{
+	return key >= 0 && key < VS_NBINDS && keybindings[key] ? keybindings[key] : "";
+}
+
+// The key row `row`'s command moved onto key (from the key it had), what the
+// key held before said in the note.
+static void VoiceSettings_Bind(int row, int key)
+{
+	const char *cmd = vs_key_cmds[row], *was = VoiceSettings_BoundTo(key);
+	int k[2];
+
+	vs_binding = -1;
+	vs_note[0] = '\0';
+	if (key < 0) return;   // (not a key: nothing to bind)
+	if (was[0] && strcasecmp(was, cmd))
+		snprintf(vs_note, sizeof(vs_note), "%s was \"%s\": now %s.", UI_Upper(Key_KeynumToString(key)), was, vs_key_labels[row]);
+	M_FindKeysForCommand(cmd, k);
+	if (k[0] >= 0 && k[0] != key) Key_Unbind(k[0]);
+	Key_SetBinding(key, cmd);
+}
+
+static void VoiceSettings_Unbind(int row)
+{
+	int k[2];
+	M_FindKeysForCommand(vs_key_cmds[row], k);
+	if (k[0] >= 0) Key_Unbind(k[0]);
+	vs_note[0] = '\0';
 }
 
 static void VoiceLab_SlideTo(int i)
@@ -524,6 +824,15 @@ static void VoiceLab_PickDevice(qbool capture, int i)
 qbool VoiceLab_Click(int id)
 {
 	const qwl_voice_peer_t *p;
+	if (vs_eat_click) {   // the mouse button just taken as a key
+		vs_eat_click = false;
+		return true;
+	}
+	if (vs_binding >= 0) {   // a click while a key's wanted: never mind it (on its chip, that's all it does)
+		qbool own = id == HIT_VS_KEY0 + vs_binding;
+		vs_binding = -1;
+		if (own) { UI_Sound(QWL_SND_TICK); return true; }
+	}
 	if (vc_in_open || vc_out_open) {   // an open list takes the click, wherever it lands
 		qbool in = vc_in_open;
 		int base = in ? HIT_VC_IN : HIT_VC_OUT, pick = id - base - 1;
@@ -557,16 +866,25 @@ qbool VoiceLab_Click(int id)
 	else if (id >= HIT_VC_KICK0 && id <= HIT_VC_KICK_LAST) {
 		if ((p = VoiceLab_Peer(id - HIT_VC_KICK0)) != NULL) QWL_Voice_Admin(p->sid, QWL_VOICE_ADMIN_KICK);
 	}
+	else if (id >= HIT_VS_KEY0 && id <= HIT_VS_KEY_LAST) { vs_binding = id - HIT_VS_KEY0; vs_note[0] = '\0'; }
+	else if (id >= HIT_VS_UNBIND0 && id <= HIT_VS_UNBIND_LAST) VoiceSettings_Unbind(id - HIT_VS_UNBIND0);
 	else if (id == HIT_VC_TALK) return true;   // held, not clicked: VoiceLab_Mouse
 	else return false;
 	UI_Sound(QWL_SND_TICK);
 	return true;
 }
 
-// sliders follow the pointer while the button's down; HOLD TO TALK talks while it is
+// sliders follow the pointer while the button's down; HOLD TO TALK talks while it
+// is; a key's chip waiting takes the button pressed on it as its key
 void VoiceLab_Mouse(const mouse_state_t *ms)
 {
 	int h = UI_Hover();
+	if (ms->button_down >= 1) vs_eat_click = false;   // a new press: an older one's release is past
+	if (vs_binding >= 0 && ms->button_down >= 1 && ms->button_down <= 8 && h == HIT_VS_KEY0 + vs_binding) {
+		VoiceSettings_Bind(vs_binding, K_MOUSE1 + ms->button_down - 1);
+		vs_eat_click = ms->button_down == 1;   // only the left one's release would be a click
+		UI_Sound(QWL_SND_TICK);
+	}
 	vc_held = ms->buttons[1];
 	if (!vc_held) return;
 	if (h >= HIT_VC_SLIDE0 && h <= HIT_VC_SLIDE_LAST) VoiceLab_SlideTo(h - HIT_VC_SLIDE0);
@@ -575,6 +893,12 @@ void VoiceLab_Mouse(const mouse_state_t *ms)
 
 qbool VoiceLab_Key(int key)
 {
+	if (vs_binding >= 0) {   // a key's wanted: this one (ESC: never mind)
+		if (key != K_ESCAPE) VoiceSettings_Bind(vs_binding, key);
+		vs_binding = -1;
+		UI_Sound(QWL_SND_TICK);
+		return true;
+	}
 	if (key == K_ESCAPE && (vc_in_open || vc_out_open)) {
 		vc_in_open = vc_out_open = false;
 		return true;
