@@ -68,6 +68,10 @@ const EXTRA = {
   'mic-off': S('<rect x="6" y="1.8" width="4" height="7.6" rx="2"/><path d="M3.6 7.4a4.4 4.4 0 0 0 8.8 0M8 11.8v2.4M5.8 14.2h4.4"/><path d="M2.2 2.2l11.6 11.6"/>'),
   headset: S('<path d="M2.8 10V8a5.2 5.2 0 0 1 10.4 0v2"/><rect x="2" y="9" width="3" height="4.6" rx="1"/><rect x="11" y="9" width="3" height="4.6" rx="1"/>'),
   'headset-off': S('<path d="M2.8 10V8a5.2 5.2 0 0 1 10.4 0v2"/><rect x="2" y="9" width="3" height="4.6" rx="1"/><rect x="11" y="9" width="3" height="4.6" rx="1"/><path d="M2.2 2.2l11.6 11.6"/>'),
+  // Settings > VOICE's ways of talking: a button pressed, the voice heard, the mic always sounding
+  'push-to-talk': S('<path d="M8 1.2v2.4M4 2.6l1.4 1.8M12 2.6l-1.4 1.8"/><path d="M5 9.4V8.2a3 1.2 0 0 1 6 0v1.2"/><ellipse cx="8" cy="8.2" rx="3" ry="1.2" fill="currentColor"/><path d="M1.8 10.6c0-1 2.8-1.6 6.2-1.6s6.2.6 6.2 1.6v1.6c0 1-2.8 1.8-6.2 1.8s-6.2-.8-6.2-1.8z"/>'),
+  wave: S('<path d="M2 7v2M4.8 5v6M7.6 2.5v11M10.4 4.5v7M13.2 6.5v3"/>'),
+  'open-mic': S('<rect x="6.2" y="1.8" width="3.6" height="7" rx="1.8"/><path d="M4.4 7.4a3.6 3.6 0 0 0 7.2 0M8 11v2.8M6.2 13.8h3.6"/><path d="M2.6 4a5.8 5.8 0 0 0 0 6.4M13.4 4a5.8 5.8 0 0 1 0 6.4"/>'),
   'voice-leave': S('<path d="M1.6 9.6c3.6-3.2 9.2-3.2 12.8 0l-1.5 2.1-2.4-.9V9.1a6.4 6.4 0 0 0-5 0v1.7l-2.4.9z"/>', 'fill="currentColor" stroke="none"'),
   lock: S('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>'),
   smile: S('<circle cx="8" cy="8" r="5.8"/><path d="M5.6 9.4c.6.9 1.4 1.4 2.4 1.4s1.8-.5 2.4-1.4"/><circle cx="6" cy="6.6" r=".7" fill="currentColor"/><circle cx="10" cy="6.6" r=".7" fill="currentColor"/>'),
