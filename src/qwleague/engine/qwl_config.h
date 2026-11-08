@@ -22,7 +22,8 @@ setups a player names. Nothing here asks the player for a file name.
 #include <time.h>
 
 #define QWL_CFG_HISTORY  10   // the backups kept
-#define QWL_CFG_LIST     24   // entries listed at most: the configs, then the history
+#define QWL_CFG_CONFIGS  50   // configs listed at most (config.cfg among them)...
+#define QWL_CFG_LIST     (QWL_CFG_CONFIGS + QWL_CFG_HISTORY)   // ...and the backups, room kept for all of them: entries listed at most
 #define QWL_CFG_FILE     48   // an entry's file name (config-2026-11-03_211843.cfg, lan.cfg)
 #define QWL_CFG_LABEL    32   // a setup's name, as the player types it, at most
 
@@ -41,7 +42,8 @@ typedef struct {
 qbool QWL_Config_Backup(void);
 
 // What there is to load: config.cfg, the configs (newest first), then the
-// history (newest first); how many (max at most).
+// history (newest first); how many (max at most, the last QWL_CFG_HISTORY of
+// it kept for the history whatever the configs).
 int QWL_Config_List(qwl_cfg_entry_t *out, int max);
 
 // Entry e loaded (cfg_load, from the command buffer): on in memory,

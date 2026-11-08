@@ -42,6 +42,7 @@ enum {
 	HIT_CSTRIP0, HIT_CSTRIP_LAST = HIT_CSTRIP0 + 3 * CTL_ROWS - 1, // a row's weapons
 	HIT_CDEL0, HIT_CDEL_LAST = HIT_CDEL0 + 3 * CTL_ROWS - 1        // a row's key unbound
 };
+typedef char ctl_hits_fit[(int)HIT_CDEL_LAST < (int)QWL_HITS_LOOKS ? 1 : -1];   // its ids stay under LOOKS' (qwl_page_setup.h)
 
 typedef enum { LIST_FIRE, LIST_SWITCH, LIST_SELECT, LISTS } ctl_list_t;
 

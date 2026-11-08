@@ -314,9 +314,9 @@ int QWL_Config_List(qwl_cfg_entry_t *out, int max)
 {
 	qwl_cfg_entry_t list[SCAN];
 	char cfg[MAX_OSPATH];
-	int i, k, n = 0;
+	int i, k, n = 0, configs = max - QWL_CFG_HISTORY;   // the backups' room kept: many configs never push them out
 	Cfg_GetConfigPath(cfg, sizeof(cfg), MAIN_CONFIG_FILENAME);
-	if (n < max && QWLC_Exists(cfg)) {   // config.cfg first: what the game starts with
+	if (n < configs && QWLC_Exists(cfg)) {   // config.cfg first: what the game starts with
 		memset(&out[n], 0, sizeof(out[n]));
 		out[n].kind = QWL_CFG_MAIN;
 		strlcpy(out[n].file, MAIN_CONFIG_FILENAME, sizeof(out[n].file));
@@ -325,7 +325,7 @@ int QWL_Config_List(qwl_cfg_entry_t *out, int max)
 		n++;
 	}
 	k = QWLC_Named(list, SCAN);
-	for (i = 0; i < k && n < max; i++) out[n++] = list[i];
+	for (i = 0; i < k && n < configs; i++) out[n++] = list[i];
 	k = QWLC_History(list, SCAN);
 	for (i = 0; i < k && n < max; i++) out[n++] = list[i];
 	return n;

@@ -120,6 +120,7 @@ enum {
 	HIT_LFLICKER, HIT_LPOLY, HIT_LBONUS, HIT_LTELE,
 	HIT_LLAST = HIT_LTELE
 };
+typedef char lk_hits_fit[(int)HIT_LLAST < (int)QWL_HITS_GLYPHS ? 1 : -1];   // its ids stay under the glyph picker's (qwl_page_setup.h)
 
 static int lk_tab_now;
 static float lk_pick_hsv[LK_PICKERS][3];  // each picker's colour, as picked

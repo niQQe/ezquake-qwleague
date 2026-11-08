@@ -11,7 +11,7 @@ qwl_page_setup.c is the page; qwl_page_setup_glyphs.c the glyph picker.
 // (the website's QuakeCharPicker, its rules too), over the page: into the
 // `name` or `team` setting (servers outside QWLeague: its matches set both).
 typedef enum { GLYPHS_NAME, GLYPHS_TEAM } glyphs_kind_t;
-#define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 800)   // its regions' ids, from here (the page's own and its steps' are under it)
+#define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 900)   // its regions' ids, from here (the page's own and its steps' are under it)
 
 void  Glyphs_Open(glyphs_kind_t kind, const char *bytes);   // to edit `bytes` (raw, as the setting holds them)
 qbool Glyphs_IsOpen(void);
@@ -23,7 +23,7 @@ void  Glyphs_Persist(qwl_persist_t *p);
 
 // The CONTROLS tab (qwl_page_setup_controls.c): movement and mouse, shooting,
 // team messages, all of it binds made as they're picked.
-#define QWL_HITS_CONTROLS (QWL_HITS_SETUP + 300)   // its regions' ids, from here
+#define QWL_HITS_CONTROLS (QWL_HITS_SETUP + 400)   // its regions' ids, from here (200 of them)
 void  Controls_Snapshot(void);   // every bind as it is now: as the config has them...
 int   Controls_Changes(void);    // ...how many binds and aliases differ from it now
 void  Controls_Blur(void);       // the tab left (another tab, out): a field typed in stands, a wait for a key lets go
@@ -38,7 +38,7 @@ void  Controls_Persist(qwl_persist_t *p);
 
 // The VIEW, WORLD and EFFECTS tabs (qwl_page_setup_looks.c): over a live
 // preview; settings made as they're picked.
-#define QWL_HITS_LOOKS (QWL_HITS_SETUP + 500)   // its regions' ids, from here (300 of them)
+#define QWL_HITS_LOOKS (QWL_HITS_SETUP + 600)   // its regions' ids, from here (300 of them)
 void  Looks_Enter(void);         // the page opened: what's set, read
 void  Looks_Blur(void);          // the tab left: a field typed in stands
 void  Looks_Draw(qwl_rect_t r, int t, float dt);   // t: 0 VIEW, 1 WORLD, 2 EFFECTS

@@ -42,7 +42,7 @@ enum {
 	HIT_WSAVE = QWL_HITS_SETUP, HIT_WBACK, HIT_WSAVEAS,
 	HIT_WPBACKDROP, HIT_WPSAVE, HIT_WPOTHER,   // the prompt: over the page, SAVE / SAVE AS NEW, TRY IT OUT IN GAME / CANCEL
 	HIT_WHLOAD0, HIT_WHLOAD_LAST = HIT_WHLOAD0 + QWL_CFG_LIST - 1,   // CONFIGS: an entry's LOAD...
-	HIT_WHNAME0, HIT_WHNAME_LAST = HIT_WHNAME0 + QWL_CFG_LIST - 1,   // ...RENAME (a config)
+	HIT_WHNAME0, HIT_WHNAME_LAST = HIT_WHNAME0 + QWL_CFG_CONFIGS - 1,   // ...RENAME (a config: listed first, so within these)
 	HIT_WHFIELD, HIT_WHOK,                                           // ...the name typed, and OK
 	HIT_WNAME, HIT_WTEAM,
 	HIT_WTOP0, HIT_WTOP_LAST = HIT_WTOP0 + WIZ_COLOURS - 1,   // your colours
