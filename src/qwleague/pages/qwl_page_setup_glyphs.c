@@ -1,16 +1,14 @@
 /*
-QWLeague screen — SET UP MY QUAKE's glyph picker: a name or a team tag built
+QWLeague screen — SET UP YOUR QUAKE's glyph picker: a name or a team tag built
 from Quake's own 256 characters, drawn in the player's own charset (what
 their scoreboard shows), as the website's QuakeCharPicker builds them, with
 its rules (frontend/src/lib/tokens/quakeCharsets.ts): a click adds a glyph at
 the end, BACK takes the last off. The page and the rest: qwl_page_setup.c,
 qwl_page_setup.h.
 
-A name is the account's in-game name: every QWLeague match (matchmaking, clan
-matches, tournaments, pracs, the ladder) locks you to it, so
-it's saved to the account (QWL_API_SetNick) as soon as it's confirmed,
-not with the wizard's SAVE, and `name` with it. A tag is the `team` setting;
-your clans' tags are there to take at a click.
+A name is the `name` setting, a tag the `team` setting: what servers outside
+QWLeague show (QWLeague's matches set both, from the account). Saved
+with the rest, by SAVE. Your clans' tags are there to take at a click.
 */
 
 #include "qwl_page_setup.h"
@@ -35,7 +33,6 @@ static const byte team_out[] = { 0x00, 0x20, 0x22, 0x5c };
 static qbool         gl_open;
 static glyphs_kind_t gl_kind;
 static char          gl_bytes[GLYPHS_MAX];
-TRANSIENT static qbool gl_saving;          // ...its save on the way (QWL_API_NickResult)
 TRANSIENT static char  gl_note[120];       // why the last didn't go (a rule, the server's answer)
 TRANSIENT static qwl_rect_t gl_grid;       // where the 256 were drawn...
 TRANSIENT static float gl_cell, gl_gap;    // ...each cell this big, this far apart
@@ -90,7 +87,6 @@ void Glyphs_Open(glyphs_kind_t kind, const char *bytes)
 {
 	gl_open = true;
 	gl_kind = kind;
-	gl_saving = false;
 	gl_note[0] = '\0';
 	strlcpy(gl_bytes, bytes, min((int)sizeof(gl_bytes), Glyphs_Max() + 1));
 	UI_Sound(QWL_SND_TICK);
@@ -103,12 +99,12 @@ qbool Glyphs_IsOpen(void)
 
 static void Glyphs_Close(void)
 {
-	gl_open = gl_saving = false;
+	gl_open = false;
 }
 
 void Glyphs_Leave(void)
 {
-	if (!gl_saving) Glyphs_Close();
+	Glyphs_Close();
 }
 
 static void Glyphs_Add(int b)
@@ -121,25 +117,18 @@ static void Glyphs_Add(int b)
 	UI_Sound(QWL_SND_TICK);
 }
 
-// OK: a tag into `team`; a name saved to the account (the card says what that
-// means, fakenicking and all: no second ask).
+// OK: into `name` or `team`.
 static void Glyphs_Ok(void)
 {
 	int len = (int)strlen(gl_bytes);
+	cvar_t *v;
 	if (len && gl_bytes[len - 1] == ' ') {
 		strlcpy(gl_note, gl_kind == GLYPHS_NAME ? "A name can't end with a space." : "A tag can't end with a space.", sizeof(gl_note));
 		return;
 	}
-	if (gl_kind == GLYPHS_TEAM) {
-		cvar_t *v = Cvar_Find("team");
-		if (v) Cvar_Set(v, gl_bytes);
-		UI_Sound(QWL_SND_CONFIRM);
-		Glyphs_Close();
-		return;
-	}
-	gl_saving = true;
-	gl_note[0] = '\0';
-	QWL_API_SetNick(gl_bytes);
+	if ((v = Cvar_Find(gl_kind == GLYPHS_NAME ? "name" : "team"))) Cvar_Set(v, gl_bytes);
+	UI_Sound(QWL_SND_CONFIRM);
+	Glyphs_Close();
 }
 
 // ---------------------------------------------------------------------------
@@ -157,30 +146,16 @@ static void Glyphs_Button(qwl_rect_t r, int id, const char *label)
 void Glyphs_Draw(float dt)
 {
 	qwl_me_t me = QWL_API_Me();
-	qwl_nick_t nick = QWL_API_NickResult();
 	float w = 16 * GLYPHS_CELL + 15 * GLYPHS_GAP + 2 * 28 + 80, h = min(CH - 40.0f, 880.0f), cell, y, foot_y, note_y, tools_y;   // the grid's width and a little
 	qwl_rect_t p = Rect((CW - w) / 2, (CH - h) / 2, w, h), in = RInset(p, 28), box, grid;
 	int len = (int)strlen(gl_bytes), i;
 	(void)dt;
 	if (!gl_open) return;
 
-	if (gl_saving && nick.state == QWL_NICK_SAVED) {   // in: the account has it, and `name` with it
-		cvar_t *v = Cvar_Find("name");
-		if (v && gl_bytes[0]) Cvar_Set(v, gl_bytes);
-		Setup_Keep("name");   // the account has it: leaving the wizard doesn't take it back
-		UI_Sound(QWL_SND_CONFIRM);
-		Glyphs_Close();
-		return;
-	}
-	if (gl_saving && nick.state == QWL_NICK_FAILED) {
-		gl_saving = false;
-		strlcpy(gl_note, nick.error[0] ? nick.error : "Couldn't save it.", sizeof(gl_note));
-	}
-
 	{   // the card as tall as what's in it (the screen allowing): its parts measured first
 		static qwl_profile_t prof;   // the API's cached copy, copied in (big: not on the stack)
 		const char *say = gl_kind == GLYPHS_NAME
-			? "Built from your own charset, as your scoreboard shows it. Saved to your QWLeague account: QWLeague matches lock your name to it. Fakenicking is strictly prohibited and can lead to a ban."
+			? "Your name on servers outside QWLeague, from your own charset, as your scoreboard shows it. QWLeague matches use your league name. Fakenicking is strictly prohibited and can lead to a ban."
 			: "Your team tag where a server doesn't set one for you, from your own charset. Up to 10 characters.";
 		float clans = 0;
 		if (gl_kind == GLYPHS_TEAM && me.state == QWL_ME_READY) {
@@ -206,7 +181,7 @@ void Glyphs_Draw(float dt)
 	UI_NineSlice(box, 8, "rr-surface-2", 1.0f);
 	if (len) UI_QuakeText(box.x + 14, box.y + 12, 28, box.w - 90, gl_bytes);
 	else UI_TextBox(Rect(box.x + 14, box.y, box.w - 90, box.h), TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE,
-	                gl_kind == GLYPHS_NAME ? va("%s (your username)", me.username) : "no tag");
+	                gl_kind == GLYPHS_NAME ? "no name" : "no tag");
 	UI_TextBox(Rect(box.x, box.y, box.w - 14, box.h), TBody(11, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, va("%d/%d", len, Glyphs_Max()));
 	y += 52 + 12;
 
@@ -274,13 +249,12 @@ void Glyphs_Draw(float dt)
 	}
 
 	if (gl_note[0]) UI_TextFit(in.x, note_y, TBody(13, COL_ACCENT), in.w, gl_note);   // why the last didn't go
-	else if (gl_saving) UI_TextFit(in.x, note_y, TBody(13, COL_FG_2), in.w, "Saving to your account...");
 
 	// out: as it was, or this
 	y = foot_y;
 	UI_Button(HIT_GCANCEL, Rect(in.x, y, 140, 44), BTN_MUTED, "CANCEL", 0);
 	UI_Button(HIT_GOK, Rect(in.x + in.w - 200, y, 200, 44), BTN_PRIMARY,
-	          gl_saving ? "SAVING..." : gl_kind == GLYPHS_NAME ? "SAVE NAME" : "USE TAG", 0);
+	          gl_kind == GLYPHS_NAME ? "USE NAME" : "USE TAG", 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,7 +263,6 @@ void Glyphs_Draw(float dt)
 qbool Glyphs_Click(int id)
 {
 	if (!gl_open) return false;
-	if (gl_saving) return true;   // its answer first
 	if (id == HIT_GGRID) {   // the glyph the pointer's on, if it may go in
 		int b = Glyphs_Under();
 		if (b > 0) Glyphs_Add(b);
@@ -315,7 +288,6 @@ qbool Glyphs_Click(int id)
 qbool Glyphs_Key(int key, wchar unichar)
 {
 	if (!gl_open) return false;
-	if (gl_saving) return true;
 	switch (key) {
 		case K_ESCAPE:
 			Glyphs_Close();

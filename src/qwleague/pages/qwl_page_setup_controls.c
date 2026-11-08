@@ -1,5 +1,5 @@
 /*
-QWLeague screen — SET UP MY QUAKE's CONTROLS step, in three tabs:
+QWLeague screen — SET UP YOUR QUAKE's CONTROLS tab, in three tabs of its own:
 
 - MOVEMENT & MOUSE: forward / back / left / right / jump / rocket jump on
   their keys, sensitivity (a slider, a field), a cm/360 helper from the
@@ -12,9 +12,9 @@ QWLeague screen — SET UP MY QUAKE's CONTROLS step, in three tabs:
 
 Everything is read off the binds as they are (a friend's config, nQuake's,
 the player's own): a bind it doesn't know stays as it is. A change is a bind
-made then and there; the wizard's back / ESC puts every bind back as it was
-(Controls_Snapshot / Controls_Restore), SAVE keeps them. in_raw is set on
-when saved, never asked about. The page and the rest: qwl_page_setup.c,
+made then and there, kept in memory until SAVE writes it; every bind
+as the config has it is held (Controls_Snapshot) to count what's changed
+(Controls_Changes). in_raw is set on when saved, never asked about. The page and the rest: qwl_page_setup.c,
 qwl_page_setup.h.
 */
 
@@ -80,9 +80,9 @@ static const char *const ctl_tab[CTL_TABS] = { "MOVEMENT & MOUSE", "SHOOTING", "
 // What a pressed key goes to: an action's, a new row's, a row's own or its target.
 typedef enum { WAIT_NONE, WAIT_ACTION, WAIT_ADD, WAIT_REKEY, WAIT_TARGET } ctl_wait_t;
 
-static char *ctl_saved[CTL_KEYS];   // every bind as the wizard found it (Q_strdup'd; NULL unbound)...
+static char *ctl_saved[CTL_KEYS];   // every bind as the config has it (Q_strdup'd; NULL unbound)...
 static qbool ctl_snapped;           // ...while it's held
-static qbool ctl_touched[CTL_KEYS]; // ...the keys this step changed since: only they go back (others the player bound elsewhere stay)
+static qbool ctl_touched[CTL_KEYS]; // ...the keys this tab changed since: only they count (others the player bound elsewhere don't)
 static ctl_alias_t ctl_aliases[CTL_ALIASES];   // ...and the aliases changed since (value Q_strdup'd)
 static int   ctl_naliases;
 static int   ctl_tab_now;
@@ -129,11 +129,12 @@ static const char *C_KeyName(int k)
 	return k >= 0 ? UI_Upper(Key_KeynumToString(k)) : "";
 }
 
-// Every bind this step makes or takes away goes through these: the key's
-// marked, to be put back if the wizard's left without saving.
+// Every bind this tab makes or takes away goes through these: the key's
+// marked, counted as a change until it's saved.
 static void C_SetKey(int k, const char *cmd)
 {
 	if (k < 0 || k >= CTL_KEYS) return;
+	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: CTL_KEYS is keybindings' size, which cppcheck can't see
 	ctl_touched[k] = true;
 	Key_SetBinding(k, cmd);
 }
@@ -141,6 +142,7 @@ static void C_SetKey(int k, const char *cmd)
 static void C_UnbindKey(int k)
 {
 	if (k < 0 || k >= CTL_KEYS) return;
+	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: CTL_KEYS is keybindings' size, which cppcheck can't see
 	ctl_touched[k] = true;
 	Key_Unbind(k);
 }
@@ -162,6 +164,8 @@ static qbool C_Nameable(int k)
 	return n && n[0] && n[0] != '<' && !strpbrk(n, " ;\"");
 }
 
+static void Controls_Forget(void);
+
 void Controls_Snapshot(void)
 {
 	int k;
@@ -175,26 +179,21 @@ void Controls_Snapshot(void)
 	ctl_note[0] = '\0';
 }
 
-void Controls_Restore(void)
+static const char *C_Alias(const char *name);
+
+int Controls_Changes(void)
 {
-	int k;
-	if (!ctl_snapped) return;
-	for (k = 0; k < CTL_KEYS; k++) {
-		if (!ctl_touched[k] || !strcmp(C_Bind(k), ctl_saved[k] ? ctl_saved[k] : "")) continue;
-		if (ctl_saved[k]) Key_SetBinding(k, ctl_saved[k]);
-		else Key_Unbind(k);
-	}
-	for (k = 0; k < ctl_naliases; k++) Cbuf_AddText(va("alias %s \"%s\"\n", ctl_aliases[k].name, ctl_aliases[k].value));
-	Controls_Forget();
+	int k, n = 0;
+	if (!ctl_snapped) return 0;
+	for (k = 0; k < CTL_KEYS; k++) n += strcmp(C_Bind(k), ctl_saved[k] ? ctl_saved[k] : "") != 0;   // every key: a config loaded rebinds them all
+	for (k = 0; k < ctl_naliases; k++) n += strcmp(C_Alias(ctl_aliases[k].name), ctl_aliases[k].value) != 0;
+	return n;
 }
 
-void Controls_Forget(void)
+static void Controls_Forget(void)
 {
 	int k;
-	for (k = 0; k < CTL_KEYS; k++) {
-		if (ctl_saved[k]) Q_free(ctl_saved[k]);
-		ctl_saved[k] = NULL;
-	}
+	for (k = 0; k < CTL_KEYS; k++) Q_free(ctl_saved[k]);   // (NULL after: Q_free's)
 	for (k = 0; k < ctl_naliases; k++) Q_free(ctl_aliases[k].value);
 	ctl_naliases = 0;
 	ctl_snapped = false;
@@ -214,7 +213,7 @@ static void C_SetAlias(const char *name, const char *value)
 	for (i = 0; i < ctl_naliases && strcasecmp(ctl_aliases[i].name, name); i++) {}
 	if (i == ctl_naliases) {
 		if (ctl_naliases >= CTL_ALIASES) {   // no room to keep what it held: left as it is, not changed beyond putting back
-			QWL_TableFull("aliases SET UP MY QUAKE can put back (CTL_ALIASES)", CTL_ALIASES);
+			QWL_TableFull("aliases SET UP YOUR QUAKE can count (CTL_ALIASES)", CTL_ALIASES);
 			return;
 		}
 		strlcpy(ctl_aliases[i].name, name, sizeof(ctl_aliases[i].name));
@@ -747,8 +746,11 @@ qbool Controls_Click(int id)
 	if (id >= HIT_CTAB0 && id <= HIT_CTAB_LAST) { ctl_tab_now = id - HIT_CTAB0; ctl_wait = WAIT_NONE; }
 	else if (id >= HIT_CACT0 && id <= HIT_CACT_LAST) C_Wait(WAIT_ACTION, id - HIT_CACT0, id);
 	else if (id >= HIT_CACTX0 && id <= HIT_CACTX_LAST) {
-		int a = id - HIT_CACTX0, k = C_KeyFor(a >= 16 ? ctl_team[a - 16].cmd : ctl_move[a].cmd, NULL);
-		if (k >= 0) C_UnbindKey(k);
+		int a = id - HIT_CACTX0, k;
+		if (a >= 16 ? a - 16 < (int)(sizeof(ctl_team) / sizeof(*ctl_team)) : a < (int)(sizeof(ctl_move) / sizeof(*ctl_move))) {   // (the range has room for more than there are)
+			k = C_KeyFor(a >= 16 ? ctl_team[a - 16].cmd : ctl_move[a].cmd, NULL);
+			if (k >= 0) C_UnbindKey(k);
+		}
 	}
 	else if (id == HIT_CSENS) ctl_sliding = true;
 	else if (id == HIT_CSENSF) C_FieldOpen(1);
@@ -760,8 +762,8 @@ qbool Controls_Click(int id)
 		C_Set("cl_weaponhide_axe", "0");   // the shotgun, not the axe
 	}
 	else if (id >= HIT_CADD0 && id <= HIT_CADD_LAST) C_Wait(WAIT_ADD, id - HIT_CADD0, id);
-	else if ((id >= HIT_CKEY0 && id <= HIT_CKEY_LAST) || (id >= HIT_CDEL0 && id <= HIT_CDEL_LAST) || (id >= HIT_CSTRIP0 && id <= HIT_CSTRIP_LAST)) {
-		int base = id >= HIT_CSTRIP0 && id <= HIT_CSTRIP_LAST ? HIT_CSTRIP0 : id >= HIT_CDEL0 ? HIT_CDEL0 : HIT_CKEY0;
+	else if ((id >= HIT_CKEY0 && id <= HIT_CKEY_LAST) || id >= HIT_CSTRIP0) {   // a row's key, weapons or bin (the strips, then the bins: the last ids)
+		int base = id >= HIT_CDEL0 ? HIT_CDEL0 : id >= HIT_CSTRIP0 ? HIT_CSTRIP0 : HIT_CKEY0;
 		int slot = id - base, l = slot / CTL_ROWS, i = slot % CTL_ROWS;
 		ctl_row_t row;
 		C_ReadRows();
@@ -779,7 +781,7 @@ qbool Controls_Click(int id)
 			C_Write((ctl_list_t)l, &row);
 		}
 	}
-	else if (id >= HIT_CTGT0 && id <= HIT_CTGT_LAST) {
+	else if (id >= HIT_CTGT0) {   // a switch row's target (what's past it: the rows' own, above)
 		C_ReadRows();
 		if (id - HIT_CTGT0 < ctl_nrows[LIST_SWITCH]) C_Wait(WAIT_TARGET, ctl_rows[LIST_SWITCH][id - HIT_CTGT0].key, id);
 	}

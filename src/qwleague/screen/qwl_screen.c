@@ -251,8 +251,8 @@ static void Hover_Tick(void)
 void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
-	// the wizard left for the game (resume, a match starting): not saved, so
-	// nothing it changed plays; it's SETTINGS the screen comes back to (the
+	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
+	// changed stays on, unsaved; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
 	if (tab == TAB_SETUP && key_dest == key_game && !QWL_Host_PreviewWalking())   // (walking the preview: ESC brings it back)
 		Page_Switch(TAB_SETTINGS);

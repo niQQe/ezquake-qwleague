@@ -48,21 +48,6 @@ static void CopyBytes(json_t *root, const char *key, char *dst, size_t n)
 	dst[i] = '\0';
 }
 
-// ...and the bytes as that string, UTF-8, for json_string.
-static void BytesUTF8(const char *bytes, char *dst, size_t n)
-{
-	size_t i = 0;
-	for (; *bytes && i + 2 < n; bytes++) {
-		unsigned char c = (unsigned char)*bytes;
-		if (c < 0x80) dst[i++] = (char)c;
-		else {
-			dst[i++] = (char)(0xc0 | (c >> 6));
-			dst[i++] = (char)(0x80 | (c & 0x3f));
-		}
-	}
-	dst[i] = '\0';
-}
-
 // The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 {
@@ -86,95 +71,6 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	out->state = QWL_ME_READY;
 	json_decref(root);
 	return true;
-}
-
-// ---------------------------------------------------------------------------
-// the in-game name: set like the website's settings page does
-
-static qwl_nick_t nick_result;   // qwla_mutex...
-static int        nick_sess;     // ...and the account it's for (qwla_session_gen)
-
-typedef struct { int sess; char nick[sizeof(((qwl_me_t *)0)->nick)]; } nick_args_t;
-
-static int SetNick_Job(void *p)
-{
-	static const char *const keep[] = { "country", "bio", "twitch", "qw_wiki" };   // the profile's other fields
-	nick_args_t *a = (nick_args_t *)p;
-	char *buf = (char *)Q_malloc(QWLA_RESP_MAX), *text = NULL, err[160], utf[96];
-	qwla_buf_t got = { buf, 0, QWLA_RESP_MAX }, saved = { buf, 0, QWLA_RESP_MAX };
-	long status = QWLA_Request("GET", "/api/me", NULL, true, &got, NULL, err, sizeof(err));
-	json_t *me = status == 200 ? json_loads(buf, 0, NULL) : NULL, *body;
-	qwl_me_t parsed;
-	qbool ok = false;
-	int i;
-
-	if (me) {   // the rest as the server has it now, exactly: a copy kept here could be stale, or cut short
-		body = json_object();
-		for (i = 0; i < (int)(sizeof(keep) / sizeof(*keep)); i++) {
-			json_t *v = json_object_get(me, keep[i]);
-			json_object_set_new(body, keep[i], v ? json_incref(v) : json_null());
-		}
-		BytesUTF8(a->nick, utf, sizeof(utf));
-		json_object_set_new(body, "ingame_nick", utf[0] ? json_string(utf) : json_null());
-		text = json_dumps(body, JSON_COMPACT);
-		json_decref(body);
-		json_decref(me);
-	}
-	if (text) {
-		status = QWLA_Request("POST", "/api/me/profile", text, true, &saved, NULL, err, sizeof(err));
-		ok = status == 200 && QWLA_ParseMe(buf, &parsed);
-	}
-	SDL_LockMutex(qwla_mutex);
-	if (a->sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
-		if (ok) {
-			nick_result.state = QWL_NICK_SAVED;
-			nick_result.error[0] = '\0';
-			strlcpy(qwla_me.nick, parsed.nick, sizeof(qwla_me.nick));   // the rest of what's held stands (the answer has less of it)
-		}
-		else {
-			nick_result.state = QWL_NICK_FAILED;
-			if (status > 0 && status != 200) QWLA_Error(status, buf, nick_result.error, sizeof(nick_result.error));
-			else strlcpy(nick_result.error, status > 0 ? "bad response from the server" : err, sizeof(nick_result.error));
-		}
-	}
-	SDL_UnlockMutex(qwla_mutex);
-	free(text);
-	Q_free(buf);
-	free(a);
-	return 0;
-}
-
-void QWL_API_SetNick(const char *nick)
-{
-	nick_args_t *a = (nick_args_t *)malloc(sizeof(*a));
-	SDL_LockMutex(qwla_mutex);
-	if (!a || (nick_result.state == QWL_NICK_BUSY && nick_sess == qwla_session_gen)) {   // (this account's save on its way)
-		SDL_UnlockMutex(qwla_mutex);
-		free(a);
-		return;
-	}
-	a->sess = nick_sess = qwla_session_gen;
-	nick_result.state = QWL_NICK_BUSY;
-	nick_result.error[0] = '\0';
-	SDL_UnlockMutex(qwla_mutex);
-	strlcpy(a->nick, nick, sizeof(a->nick));
-	if (!QWLA_Submit(SetNick_Job, a)) {
-		free(a);
-		SDL_LockMutex(qwla_mutex);
-		nick_result.state = QWL_NICK_FAILED;
-		strlcpy(nick_result.error, "Busy - try again.", sizeof(nick_result.error));
-		SDL_UnlockMutex(qwla_mutex);
-	}
-}
-
-qwl_nick_t QWL_API_NickResult(void)
-{
-	qwl_nick_t r;
-	SDL_LockMutex(qwla_mutex);
-	r = nick_result;
-	if (nick_sess != qwla_session_gen) memset(&r, 0, sizeof(r));   // the last account's: none
-	SDL_UnlockMutex(qwla_mutex);
-	return r;
 }
 
 // What a sign-in or sign-out job has to say on the console: kept (under

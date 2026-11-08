@@ -1,9 +1,10 @@
 /*
-QWLeague screen — SETTINGS: the cog page over ezQuake's option pages.
+QWLeague screen — SETTINGS: the cog page. It opens on two cards, every time:
+SET UP YOUR QUAKE (QWLeague's own: qwl_page_setup.c) or the full experience,
+ezQuake's option pages as they are (with their ADVANCED switch).
 */
 
 #include "qwl_menu.h"
-#include "qwl_config.h"
 
 #define SET_ROWS_MAX 48            // rows on screen with regions
 
@@ -12,10 +13,10 @@ enum {
 	HIT_SDEC0, HIT_SDEC_LAST = HIT_SDEC0 + SET_ROWS_MAX - 1,                       // their "previous" arrows
 	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + SET_ROWS_MAX - 1,                       // "next" arrows, switches, RUN
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + SET_ROWS_MAX - 1,                 // slider tracks
-	HIT_SADV, HIT_SRESET, HIT_SSETUP, HIT_SRESTORE,
-	HIT_SBACKUP0, HIT_SBACKUP_LAST = HIT_SBACKUP0 + QWL_CFG_BACKUPS - 1   // the config backups listed
+	HIT_SADV, HIT_SRESET,
+	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1   // the two cards: QWLeague's setup, the full experience
 };
-typedef char set_hits_fit[(int)HIT_SBACKUP_LAST < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
+typedef char set_hits_fit[(int)HIT_SCHOOSE_LAST < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
@@ -24,6 +25,7 @@ typedef char set_hits_fit[(int)HIT_SBACKUP_LAST < (int)QWL_HITS_RECENT ? 1 : -1]
 #define SET_DEV_VOICE 1
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
 #define SET_GROUPS_MAX (HIT_SUBNAV_LAST - HIT_SUBNAV0 + 1)   // a category's groups at most: the sub-bar's tabs (its label NULL ends them early)
+static qbool    set_choose = true; // the two cards up (each time it's opened), not the options
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
@@ -34,11 +36,8 @@ static qwl_scroll_t set_scroll;
 TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
 TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
-TRANSIENT static qbool    set_restore = false;        // the config backups in the help's place...
-TRANSIENT static char     set_backups[QWL_CFG_BACKUPS][QWL_CFG_NAME];   // ...newest first (read as it opens)
-TRANSIENT static int      set_nbackups = 0;
-TRANSIENT static int      set_armed = -1;             // the one clicked once: a second click puts it back
 TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
+TRANSIENT static qwl_gaze_t set_look;                 // the warrior on the first card: his eyes on the pointer
 
 static settings_page *SetPage(int t, const char **name)
 {
@@ -140,6 +139,13 @@ void Settings_Open(void)
 	Page_Go(TAB_SETTINGS);
 }
 
+// Arriving (the cog, back from SET UP YOUR QUAKE): the two cards first.
+static void Settings_Enter(void)
+{
+	set_choose = true;
+	UI_PreloadModel(QWL_HERO_MODEL);   // the first card's warrior
+}
+
 void Settings_Close(void)
 {
 	set_binding = set_editing = -1;
@@ -199,6 +205,7 @@ static qbool QSet_Key(int key, wchar unichar)
 	settings_page *p = SetPage(set_tab, NULL);
 	setting *s = (set_sel >= 0 && set_sel < p->count) ? &p->settings[set_sel] : NULL;
 
+	if (set_choose) return false;   // the cards: no row's under the keys (ESC: back, the screen's)
 	if (set_tab == SET_VOICE) return VoiceLab_Key(key);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Key(key) : VfxLab_Key(key);
 
@@ -414,47 +421,54 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 	}
 }
 
-// A backup's name as when it was made: config-2026-11-03_211843.cfg.
-static void BackupWhen(const char *name, char *out, size_t size)
+// The two cards, centred: QWLeague's own setup (PLAY's warrior on it, in
+// what he wears, his eyes on the pointer), or every option ezQuake has.
+static void Draw_Choose(float dt)
 {
-	const char *d = name + 7;   // past "config-"
-	if (strlen(name) >= 7 + 17 && d[10] == '_') snprintf(out, size, "%.10s   %.2s:%.2s:%.2s", d, d + 11, d + 13, d + 15);
-	else strlcpy(out, name, size);
-}
-
-// The config backups (qwl_config.h), in the help's place: one click picks
-// one, a second puts it back.
-static void Draw_Backups(qwl_rect_t r)
-{
-	qwl_rect_t in = RInset(r, 20);
-	char when[48];
+	static const char *const kicker[2] = { "RECOMMENDED", "EVERYTHING EZQUAKE HAS" };
+	static const char *const line1[2] = { "SET UP YOUR QUAKE", "NO, TAKE ME TO" };
+	static const char *const line2[2] = { "QWLEAGUE STYLE!", "THE FULL EXPERIENCE" };
+	static const char *const say[2] = {
+		"Your player, your controls and how the game looks, the settings that matter, with a live preview of the game as you change them. Nothing is written to your config until you save.",
+		"Every setting ezQuake has, as ezQuake has them, the advanced ones too.",
+	};
+	const float gap = 32, h = 360;
+	float w = min(600.0f, (CW - 2 * PageMargin() - gap) / 2), x = (CW - 2 * w - gap) / 2, y = BAR_H + (PAGE_BOTTOM - BAR_H - h) / 2;
 	int i;
-	UI_Box(r, COL_ROW);
-	UI_TextAt(in.x, in.y, THead(16, COL_WHITE), "CONFIG BACKUPS");
-	in.y += 30;
-	in.y += UI_Paragraph(in.x, in.y, TBody(12, COL_FG_2), in.w, 19,
-	                     "Your config as it was each time SET UP MY QUAKE saved over it. Loading one backs up the config you have now first.") + 16;
-	if (!set_nbackups) UI_TextAt(in.x, in.y, TBody(13, COL_FG_DIM), "No backups yet.");
-	for (i = 0; i < set_nbackups && in.y + 40 <= r.y + r.h - 12; i++, in.y += 44) {
-		qwl_rect_t row = Rect(in.x, in.y, in.w, 40);
-		qbool armed = i == set_armed;
-		BackupWhen(set_backups[i], when, sizeof(when));
-		UI_NineSlice(row, 8, armed ? "rr-accent" : UI_Hover() == HIT_SBACKUP0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
-		UI_TextBox(Rect(row.x + 14, row.y, row.w - 28, row.h), TBody(13, COL_WHITE), HA_LEFT, VA_MIDDLE, when);
-		UI_TextBox(Rect(row.x + 14, row.y, row.w - 28, row.h), TLabel(8, armed ? COL_WHITE : COL_FG_DIM), HA_RIGHT, VA_MIDDLE,
-		           armed ? "CLICK AGAIN TO LOAD" : i == 0 ? "NEWEST" : "");
-		UI_Region(HIT_SBACKUP0 + i, row);
+	for (i = 0; i < 2; i++) {
+		qwl_rect_t c = Rect(x + i * (w + gap), y, w, h), in = RInset(c, 36);
+		qbool hot = UI_Hover() == HIT_SCHOOSE0 + i;
+		qwl_text_t k = TLabel(9, i ? COL_FG_2 : COL_ACCENT);
+		float old = PushAlpha(HeaderIn(1 + i, 0.06f, 0.5f));
+		k.track = 0.25f;
+		UI_NineSlice(c, 10, hot ? "rr-surface-3" : "rr-surface-2", 1.0f);
+		if (!i) UI_NineSlice(RInset(c, -3), 10, "rim-accent", hot ? 1.0f : 0.55f);
+		UI_TextAt(in.x, in.y, k, kicker[i]);
+		UI_TextAt(in.x, in.y + 30, THead(34, COL_WHITE), line1[i]);
+		UI_TextAt(in.x, in.y + 76, THead(34, i ? COL_WHITE : COL_ACCENT), line2[i]);
+		UI_Paragraph(in.x, in.y + 140, TBody(14, COL_FG_2), i ? in.w : in.w * 0.6f, 22, say[i]);
+		UI_Region(HIT_SCHOOSE0 + i, c);
+		if (!i) {   // the warrior, on the card's right, his feet near its foot
+			float cx = c.x + c.w * 0.8f, foot = c.y + c.h - 18, hh = c.h - 30;
+			Draw_HeroGlow(cx, foot, hh, COL_ACCENT, hot ? 1.0f : 0.7f);
+			Draw_Hero(cx, foot, hh, 0, COL_ACCENT, &set_look, 1, Customization_HeroWear(), dt, HeaderIn(1, 0.06f, 0.5f));
+		}
+		PopAlpha(old);
 	}
 }
 
 static void Draw_Settings(float dt)
 {
 	float m = PageMargin(), e, old;
-	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head, setup, restore;
+	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head;
 	settings_page *p;
 	setting *focus = NULL;
 	int i, slot = 0;
 
+	if (set_choose) {   // the way in first
+		Draw_Choose(dt);
+		return;
+	}
 	if (set_tab == SET_VOICE) {   // voice: all of the page its own
 		VoiceSettings_Draw(page, dt);
 		return;
@@ -466,9 +480,7 @@ static void Draw_Settings(float dt)
 	}
 	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);
 	list = page;
-	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch...
-	setup = RCutTop(&help, 40, 8);   // ...the way into SET UP MY QUAKE...
-	restore = RCutTop(&help, 34, 14);   // ...and back to a config it saved over
+	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
 	p = SetPage(set_tab, NULL);
 
 	{   // the group picked may be gone (ADVANCED off hides some): back to the first
@@ -488,8 +500,6 @@ static void Draw_Settings(float dt)
 		UI_OnOff(Rect(head.x + head.w - 4 - 112, head.y + 4, 112, head.h - 8), menu_advanced.integer != 0);
 		UI_Region(HIT_SADV, head);
 	}
-	UI_Button(HIT_SSETUP, setup, BTN_PRIMARY, "SET UP MY QUAKE", 0);
-	UI_Button(HIT_SRESTORE, restore, BTN_MUTED, set_restore ? "HIDE CONFIG BACKUPS" : "RESTORE A PREVIOUS CONFIG", 0);
 	PopAlpha(old);
 
 	// rows: laid out top to bottom, scrolled, faded at the edges
@@ -542,8 +552,7 @@ static void Draw_Settings(float dt)
 		if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
 		else if (set_sel >= 0) focus = &p->settings[set_sel];
 		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
-		if (set_restore) Draw_Backups(ROffset(help, 20 * (1 - e), 0));
-		else Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
+		Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
 		PopAlpha(old);
 	}
 }
@@ -554,6 +563,12 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
+	if (set_choose) {
+		if (id == HIT_SCHOOSE0) Setup_Open();
+		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; UI_Sound(QWL_SND_TICK); UI_Sound(QWL_SND_WHOOSH); }
+		else return false;
+		return true;
+	}
 	if (set_tab == SET_VOICE) return VoiceLab_Click(id);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Click(id) : VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
@@ -572,26 +587,6 @@ static qbool Settings_Click(int id)
 	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
 	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); UI_Sound(QWL_SND_TICK); }
 	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_SSETUP) { set_binding = set_editing = -1; Setup_Open(); }
-	else if (id == HIT_SRESTORE) {
-		set_restore = !set_restore;
-		set_armed = -1;
-		if (set_restore) set_nbackups = QWL_Config_Backups(set_backups, QWL_CFG_BACKUPS);
-		UI_Sound(QWL_SND_TICK);
-	}
-	else if (id >= HIT_SBACKUP0 && id <= HIT_SBACKUP_LAST) {
-		int i = id - HIT_SBACKUP0;
-		if (i != set_armed) {
-			set_armed = i;
-			UI_Sound(QWL_SND_TICK);
-		}
-		else {
-			qbool ok = i < set_nbackups && QWL_Config_Restore(set_backups[i]);
-			set_armed = -1;
-			set_nbackups = QWL_Config_Backups(set_backups, QWL_CFG_BACKUPS);   // the config replaced is one now
-			UI_Sound(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
-		}
-	}
 	else return false;
 	return true;
 }
@@ -614,6 +609,7 @@ static qbool Settings_Command(const char *name)
 {
 	if (strcmp(name, "qwl_settings_tab")) return false;
 	if (tab != TAB_SETTINGS) Settings_Open();
+	set_choose = false;   // straight to the options asked for
 	Settings_Tab(atoi(Cmd_Argv(1)));
 	if (Cmd_Argc() > 2) Settings_Group(atoi(Cmd_Argv(2)));
 	return true;
@@ -621,6 +617,7 @@ static qbool Settings_Command(const char *name)
 
 static void Settings_Persist(qwl_persist_t *p)
 {
+	PERSIST(p, set_choose);
 	PERSIST(p, set_tab);
 	PERSIST(p, set_group);
 	PERSIST(p, set_return);
@@ -634,6 +631,7 @@ static void Settings_Persist(qwl_persist_t *p)
 static const char *Settings_TabLabel(int i)
 {
 	const char *name;
+	if (set_choose) return NULL;   // the cards: the nav as it is
 	if (i == SET_VOICE) return "VOICE";
 	if (i == SET_DEV) return "DEV";
 	SetPage(i, &name);
@@ -652,7 +650,7 @@ static const char *Settings_GroupLabel(int i)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	int j, g = -1;
-	if (set_tab == SET_VOICE) return NULL;
+	if (set_choose || set_tab == SET_VOICE) return NULL;
 	if (set_tab == SET_DEV) return i == SET_DEV_VFX ? "VFX LAB" : i == SET_DEV_VOICE ? "VOICE LAB" : NULL;
 	for (j = 0; j < p->count; j++) {
 		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j]) && ++g == i) return p->settings[j].label;
@@ -669,9 +667,10 @@ static const qwl_navtabs_t settings_subnav = { Settings_GroupLabel, SET_GROUPS_M
 
 static const char *Settings_Hint(void)
 {
+	if (set_choose) return "ESC  back";
 	return "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back";
 }
 
-const qwl_page_t page_settings = { .draw = Draw_Settings, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
+const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
                                    .command = Settings_Command, .hint = Settings_Hint,
                                    .topnav = &settings_topnav, .subnav = &settings_subnav, .back = Settings_Close };

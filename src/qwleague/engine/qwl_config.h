@@ -1,26 +1,64 @@
 /*
-QWLeague config backups — the safety net under SET UP MY QUAKE. Before the
-wizard writes config.cfg (cfg_save rewrites all of it), the one there is
-copied aside into configs/backups/ as config-<date>.cfg; the newest
-QWL_CFG_BACKUPS are kept, and SETTINGS can put any of them back.
+QWLeague config history — the safety net under SET UP YOUR QUAKE, and the
+setups a player names. Nothing here asks the player for a file name.
+
+- Before config.cfg is written (cfg_save rewrites all of it), the one there
+  is kept in configs/backups/ (config-<date>.cfg): the history. The newest
+  QWL_CFG_HISTORY are kept.
+- The configs in configs/: every whole one there (cfg_save's, its banner on
+  top: not the partial ones, tp_binds.cfg and such, that would wipe the rest
+  if loaded as a config), and the backups the player locks (LOCK, a name
+  given: LAN is configs/lan.cfg, so `cfg_load lan` works too, its first line
+  saying it's one of ours and its name as typed). Never pruned; any renamed
+  (RENAME: its file too). The first time it saves, the setup found is kept
+  this way, as "Before QWLeague".
+- Loading any of them is ezQuake's cfg_load: on at once, in memory, config.cfg
+  untouched (SAVE is what makes it config.cfg). Loading config.cfg itself gets
+  it back, whatever was loaded or changed since.
 */
 #ifndef QWL_CONFIG_H
 #define QWL_CONFIG_H
 
-#define QWL_CFG_BACKUPS 10
-#define QWL_CFG_NAME    48   // a backup's file name: config-2026-11-03_211843.cfg
+#include <time.h>
 
-// config.cfg copied aside now, unless a backup holds it already (none there
-// yet is fine too: nothing to lose). False when it couldn't be: then don't
-// write config.cfg.
+#define QWL_CFG_HISTORY  10   // the backups kept
+#define QWL_CFG_LIST     24   // entries listed at most: the configs, then the history
+#define QWL_CFG_FILE     48   // an entry's file name (config-2026-11-03_211843.cfg, lan.cfg)
+#define QWL_CFG_LABEL    32   // a setup's name, as the player types it, at most
+
+typedef enum { QWL_CFG_MAIN, QWL_CFG_NAMED, QWL_CFG_OLD } qwl_cfg_kind_t;   // config.cfg, a config in configs/ (named here, or there already), a backup
+
+typedef struct {
+	qwl_cfg_kind_t kind;
+	char   file[QWL_CFG_FILE];        // its file: in configs/ (named) or configs/backups/
+	char   name[QWL_CFG_LABEL + 1];   // a config's name: as typed here, else its file's ("" a backup)
+	time_t t;                         // when it was made (its file's time)
+} qwl_cfg_entry_t;
+
+// config.cfg kept in the history now (unless it's there already, or there's
+// none yet: nothing to lose). False when it couldn't be: then don't write
+// config.cfg.
 qbool QWL_Config_Backup(void);
 
-// The backups' file names, newest first; how many (max at most).
-int QWL_Config_Backups(char names[][QWL_CFG_NAME], int max);
+// What there is to load: config.cfg, the configs (newest first), then the
+// history (newest first); how many (max at most).
+int QWL_Config_List(qwl_cfg_entry_t *out, int max);
 
-// Backup `name` put back: the config there now backed up first (so this can
-// be undone too), that one copied over config.cfg and loaded. False when it
-// couldn't be (config.cfg as it was).
-qbool QWL_Config_Restore(const char *name);
+// Entry e loaded (cfg_load, from the command buffer): on in memory,
+// config.cfg untouched. False when it couldn't be.
+qbool QWL_Config_Load(const qwl_cfg_entry_t *e);
+
+// Backup e locked as the config `name`: moved into configs/, kept for good,
+// its file made from the name (letters, digits, - and _; never one there
+// already). False when it couldn't be.
+qbool QWL_Config_Lock(const qwl_cfg_entry_t *e, const char *name);
+
+// What's on now kept as the config `name` in configs/ (cfg_save, run now),
+// for good, as LOCK keeps one; config.cfg untouched. False when it couldn't be.
+qbool QWL_Config_SaveAs(const char *name);
+
+// Config e (one in configs/) renamed `name`: its file too, made from the
+// name as LOCK makes it (it may keep its own). False when it couldn't be.
+qbool QWL_Config_Rename(const qwl_cfg_entry_t *e, const char *name);
 
 #endif

@@ -1,5 +1,5 @@
 /*
-QWLeague screen — SET UP MY QUAKE's HOW IT LOOKS step, in tabs, each a column
+QWLeague screen — SET UP YOUR QUAKE's VIEW, WORLD and EFFECTS tabs, each a column
 of settings (scrolled when it's taller than the room) beside a live preview:
 
 - VIEW: the weapon model's opacity (0: not shown), field of view (a slider, a field), the
@@ -18,12 +18,12 @@ of settings (scrolled when it's taller than the room) beside a live preview:
 
 The preview is the game itself in a frame (the player's own view: their gun,
 every setting as it plays; a private local game started for it when there's
-no game, on dm2, dm3, e1m2 or schloss, walked in its frame if the player
-wants (ESC back), ended with the wizard: qwl_host.c), the crosshair in the
+no game, on dm2, dm3, dm4, e1m2 or schloss, walked in its frame if the player
+wants (ESC back), ended when the page is left: qwl_host.c), the crosshair in the
 middle (QWL_Draw_CrosshairPreview: the engine draws none over a menu).
 
-Every change is the setting itself, then and there; the wizard puts them back
-when it's left without saving (its wiz_cvars). The page and the rest:
+Every change is the setting itself, then and there, in memory until SAVE
+writes it (qwl_page_setup.c). The page and the rest:
 qwl_page_setup.c, qwl_page_setup.h.
 */
 
@@ -34,7 +34,7 @@ qwl_page_setup.c, qwl_page_setup.h.
 
 #define LK_IMAGES    64       // crosshair pictures shown at most (one row, scrolled)
 #define LK_SCALES    4        // crosshairscale 0-3 offered (4, 5: bigger than anyone plays; under 0 the engine has none)
-#define LK_MAPS      4        // the preview's maps
+#define LK_MAPS      5        // the preview's maps
 #define LK_STYLES    7        // the chips: none, then the built-in looks (lk_style)
 #define LK_PICMIPS   7        // gl_picmip 0-6
 #define LK_TMODES    2        // gl_texturemode: smooth, pixelated
@@ -100,8 +100,7 @@ static const lk_group_t lk_group[LK_GROUPS] = {
 };
 
 enum {
-	HIT_LTAB0 = QWL_HITS_LOOKS, HIT_LTAB_LAST = HIT_LTAB0 + LK_TABS - 1,
-	HIT_LSL0, HIT_LSL_LAST = HIT_LSL0 + LK_SLIDERS - 1,             // a slider
+	HIT_LSL0 = QWL_HITS_LOOKS, HIT_LSL_LAST = HIT_LSL0 + LK_SLIDERS - 1,             // a slider
 	HIT_LSF0, HIT_LSF_LAST = HIT_LSF0 + LK_SLIDERS - 1,             // ...its field
 	HIT_LSV0, HIT_LSV_LAST = HIT_LSV0 + LK_PICKERS - 1,             // a picker's square
 	HIT_LHUE0, HIT_LHUE_LAST = HIT_LHUE0 + LK_PICKERS - 1,          // ...its hue bar
@@ -141,12 +140,11 @@ static const int lk_style[LK_STYLES] = { 0, 1, 2, 3, 4, 5, 7 };
 
 // The maps the preview's own game can be on: the ones everyone knows, in
 // different light.
-static const char *const lk_map[LK_MAPS] = { "dm2", "dm3", "e1m2", "schloss" };
+static const char *const lk_map[LK_MAPS] = { "dm2", "dm3", "dm4", "e1m2", "schloss" };
 
 // How TEXTURES are filtered (gl_texturemode: smooth, or pixelated up close).
 static const char *const lk_tmode[LK_TMODES] = { "GL_LINEAR_MIPMAP_LINEAR", "GL_NEAREST_MIPMAP_NEAREST" };
 
-static const char *const lk_tab[LK_TABS] = { "VIEW", "WORLD", "EFFECTS" };
 
 static const char *L_Get(const char *name)
 {
@@ -782,26 +780,15 @@ static void Draw_Tab(int t, qwl_rect_t r, float dt)
 	L_PreviewColumn(right);
 }
 
-void Looks_Draw(qwl_rect_t r, float dt)
+void Looks_Draw(qwl_rect_t r, int t, float dt)
 {
-	float x = r.x, old = PushAlpha(HeaderIn(3, 0.05f, 0.5f));
-	int t;
+	float old = PushAlpha(HeaderIn(3, 0.05f, 0.5f));
 	memset(lk_track, 0, sizeof(lk_track));
 	memset(lk_sv, 0, sizeof(lk_sv));
 	memset(lk_hue, 0, sizeof(lk_hue));
 	lk_img_rect.w = lk_col_rect.w = 0;
 	if (lk_nimages < 0) Looks_Enter();   // after a live reload
-	for (t = 0; t < LK_TABS; t++) {   // the step's own tabs
-		qwl_text_t lt = TLabel(9, t == lk_tab_now ? COL_ACCENT : COL_FG_2);
-		float w;
-		lt.track = 0.2f;
-		w = UI_TextWidth(lt, lk_tab[t]) + 36;
-		UI_NineSlice(Rect(x, r.y, w, 32), 8, t == lk_tab_now ? "rr-surface-3" : UI_Hover() == HIT_LTAB0 + t ? "rr-surface-2" : "rr-surface", 1.0f);
-		UI_TextBox(Rect(x, r.y, w, 32), lt, HA_CENTER, VA_MIDDLE, lk_tab[t]);
-		UI_Region(HIT_LTAB0 + t, Rect(x, r.y, w, 32));
-		x += w + 6;
-	}
-	r = Rect(r.x, r.y + 52, r.w, r.h - 52);
+	lk_tab_now = bound(0, t, LK_TABS - 1);
 	Draw_Tab(lk_tab_now, r, dt);
 	PopAlpha(old);
 }
@@ -852,8 +839,7 @@ qbool Looks_Click(int id)
 		return false;
 	}
 	if (id != lk_focus) Looks_Blur();   // another field, or anything else: the one typed in stands
-	if (id >= HIT_LTAB0 && id <= HIT_LTAB_LAST) lk_tab_now = id - HIT_LTAB0;
-	else if (id >= HIT_LSF0 && id <= HIT_LSF_LAST) {
+	if (id >= HIT_LSF0 && id <= HIT_LSF_LAST) {
 		if (lk_focus != id) {
 			lk_focus = id;
 			CEditBox_Init(&lk_field, 40, 12);

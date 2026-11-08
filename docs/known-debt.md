@@ -85,8 +85,7 @@ Counts are as of this file's last edit.
 
 **Memory, threads, errors**
 - **`Q_malloc` / `Q_calloc` on workers:**
-  - `KCache_Job` (`qwl_api_cache.c`), `SetNick_Job`, `Buy_Job` and
-    `Equip_Job` (API);
+  - `KCache_Job` (`qwl_api_cache.c`), `Buy_Job` and `Equip_Job` (API);
   - `Resolve_Job` (clips);
   - `DecodeFrame` (stream);
   - `QWLM_ReadFile`, a model's file buffer up to 1 GB (the parsers

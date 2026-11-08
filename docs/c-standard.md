@@ -667,8 +667,8 @@ in.**
     back up to the start of a character.
 - **Quake text is raw bytes 0–255:** an in-game nick, a team tag, a
   server's strings. The high half is the coloured charset.
-  - It travels in JSON as one code point per byte (`CopyBytes` /
-    `BytesUTF8` in `qwl_api_auth.c`).
+  - It travels in JSON as one code point per byte (`CopyBytes` in
+    `qwl_api_auth.c`).
   - It's drawn with `UI_QuakeText` in the player's own charset.
   - It's shown as plain ASCII with `QwPlain`.
   - Never pass Quake bytes to a UTF-8 drawer or the reverse.

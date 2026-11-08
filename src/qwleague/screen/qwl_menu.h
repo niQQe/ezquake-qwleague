@@ -561,7 +561,7 @@ void Draw_Replay(float dt);
 extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 void Settings_Open(void);
 void Settings_Close(void);
-// ...its SET UP MY QUAKE wizard (qwl_page_setup.c)
+// ...its SET UP YOUR QUAKE, QWLeague style (qwl_page_setup.c)
 void Setup_Open(void);
 // ...its DEV tab, the VFX Lab (qwl_page_settings_vfxlab.c)
 void  VfxLab_Enter(void);

@@ -862,18 +862,6 @@ qbool QWL_API_SignedIn(void);
 qwl_me_t   QWL_API_Me(void);
 qwl_auth_t QWL_API_Auth(void);
 
-// The account's in-game name set (raw charset bytes as qwl_me_t.nick, "" to
-// clear: the username stands). The profile save takes every field, one left
-// out cleared: the rest is read fresh from the server and sent back as it is.
-// Its answer as QWL_API_NickResult: saved (and QWL_API_Me's nick with it), or
-// failed with the server's reason (taken, a byte it won't have...).
-typedef enum { QWL_NICK_IDLE, QWL_NICK_BUSY, QWL_NICK_SAVED, QWL_NICK_FAILED } qwl_nick_state_t;
-typedef struct {
-	qwl_nick_state_t state;
-	char  error[96];
-} qwl_nick_t;
-void       QWL_API_SetNick(const char *nick);
-qwl_nick_t QWL_API_NickResult(void);
 // Re-fetch /api/me.
 void QWL_API_Refresh(void);
 // Sign in with email (or legacy nickname) + password — POST /api/login.
