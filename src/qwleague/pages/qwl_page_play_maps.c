@@ -8,8 +8,7 @@ lobby vote's. (The rest of PLAY: qwl_page_play.c, qwl_page_play.h.)
 
 #include "qwl_page_play.h"
 
-#define PM_W     WP(1040)   // the modal across...
-#define PM_PAD   WP(36)     // ...its margins
+#define PM_W     WP(1040)   // the dialog across
 #define PM_COLS  4          // the maps, this many a row...
 #define PM_GAP   WP(14)     // ...this far apart
 #define PM_TAB_H WP(34)     // the queues' tabs
@@ -73,11 +72,13 @@ static void Pm_Note(qwl_rect_t room, const char *line)
 
 void PlayMaps_Draw(float dt)
 {
-	const char *tabs[QWL_POOL_MODES], *team, *title;
-	qwl_text_t eb = TLabel(WP(10), COL_ACCENT), tt = THead(WP(34), COL_WHITE), ds = TBody(WP(13), COL_FG_2), it = TLabel(WP(10), COL_FG_2);
-	float tw = (PM_W - 2 * PM_PAD - (PM_COLS - 1) * PM_GAP) / PM_COLS, th = tw / SHOT_ASPECT, gh, h, x, y, a;
+	static const qwl_dialog_btn_t close[] = { { HIT_PM_CLOSE, "CLOSE", BTN_MUTED } };
+	const char *tabs[QWL_POOL_MODES], *team;
+	qwl_text_t ds = TBody(WP(13), COL_FG_2), it = TLabel(WP(10), COL_FG_2);
+	float tw = (PM_W - 2 * DIALOG_PAD - (PM_COLS - 1) * PM_GAP) / PM_COLS, th = tw / SHOT_ASPECT, gh, x, y;
 	int n = 0, rows = 2, i;
-	qwl_rect_t card;
+	qwl_dialog_t d;
+	qwl_rect_t room;
 	pm_k = UI_Ease(pm_k, pm_open ? 1.0f : 0.0f, dt, 12.0f);
 	if (pm_k < 0.01f) return;
 	QWL_API_SeasonMaps(&pm_maps);
@@ -91,25 +92,19 @@ void PlayMaps_Draw(float dt)
 	if (pm_tab >= n) pm_tab = n ? 0 : -1;
 	for (i = 0; i < n; i++) rows = max(rows, (pm_maps.modes[i].count + PM_COLS - 1) / PM_COLS);   // as tall as the biggest pool: a tab never changes it
 	gh = rows * th + (rows - 1) * PM_GAP;
-	eb.track = it.track = 0.32f;
-	h = PM_PAD + UI_CapHeight(eb) + WP(14) + UI_CapHeight(tt) + WP(16) + UI_CapHeight(ds) + WP(26) + PM_TAB_H + WP(22)
-	  + UI_CapHeight(it) + WP(16) + gh + WP(28) + WP(38) + PM_PAD;
-
-	a = PushAlpha(pm_k);
-	UI_Fill(Rect(-qwl_ui.ox, 0, CW + 2 * qwl_ui.ox, CH), QWL_RGB(QWL_HEX_SHADE, 200));
-	UI_Backdrop(HIT_PM_OUT, Rect(-qwl_ui.ox, 0, CW + 2 * qwl_ui.ox, CH));   // outside it: closes it
-	card = ROffset(RCentered(Rect(0, 0, CW, CH), PM_W, h), 0, WP(16) * (1 - pm_k));
-	UI_Drop(card, 30, 1.0f);
-	UI_Box(card, COL_ROW);
-	UI_Backdrop(HIT_MODAL, card);   // on it: nothing under it
-
-	x = card.x + PM_PAD;
-	y = card.y + PM_PAD;
-	UI_TextAt(x, y, eb, "SEASON MAPS");
-	y += UI_CapHeight(eb) + WP(14);
-	title = pm_season.number <= 0 ? "THIS SEASON" : pm_season.name[0] ? UI_Upper(pm_season.name) : va("SEASON %d", pm_season.number);
-	UI_TextFit(x, y, tt, card.w - 2 * PM_PAD, title);
-	y += UI_CapHeight(tt) + WP(16);
+	it.track = 0.32f;
+	memset(&d, 0, sizeof(d));
+	d.w = PM_W;
+	d.h = UI_CapHeight(ds) + WP(26) + PM_TAB_H + WP(22) + UI_CapHeight(it) + WP(16) + gh;
+	d.kicker = "SEASON MAPS";
+	d.title = pm_season.number <= 0 ? "THIS SEASON" : pm_season.name[0] ? UI_Upper(pm_season.name) : va("SEASON %d", pm_season.number);
+	d.tone = COL_ACCENT;
+	d.shade = HIT_PM_OUT;   // outside it: closes it
+	d.btn = close;
+	d.n_btn = 1;
+	room = Dialog_Begin(&d, pm_k);
+	x = room.x;
+	y = room.y;
 	UI_TextAt(x, y, ds, "The maps each queue plays. Every match's map vote is drawn from its queue's pool.");
 	y += UI_CapHeight(ds) + WP(26);
 	for (i = 0; i < n; i++) tabs[i] = Pm_Label(pm_maps.modes[i].mode);
@@ -122,16 +117,15 @@ void PlayMaps_Draw(float dt)
 		if ((team = Pm_Team(P->mode)) != NULL) UI_TextAt(x + w + WP(12), y, TLabel(WP(10), COL_FG_DIM), va("-  %s PLAYS THIS POOL TOO", UI_Upper(team)));
 		y += UI_CapHeight(it) + WP(16);
 		for (i = 0; i < P->count; i++) Pm_Tile(Rect(x + (i % PM_COLS) * (tw + PM_GAP), y + (i / PM_COLS) * (th + PM_GAP), tw, th), P->maps[i], i);
-		if (!P->count) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
+		if (!P->count) Pm_Note(Rect(x, y, room.w, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
 	}
 	else {
 		y += UI_CapHeight(it) + WP(16);
-		if (pm_maps.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x, y, card.w - 2 * PM_PAD, gh), pm_maps.state, "THE MAP POOLS", pm_maps.error);
-		else if (pm_maps.state == QWL_LADDER_READY) Pm_Note(Rect(x, y, card.w - 2 * PM_PAD, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
+		if (pm_maps.state == QWL_LADDER_FAILED) Draw_Fetch(Rect(x, y, room.w, gh), pm_maps.state, "THE MAP POOLS", pm_maps.error);
+		else if (pm_maps.state == QWL_LADDER_READY) Pm_Note(Rect(x, y, room.w, gh), "NO MAPS HAVE BEEN CHOSEN FOR THIS SEASON YET");
 		else for (i = 0; i < 2 * PM_COLS; i++) UI_Card(Rect(x + (i % PM_COLS) * (tw + PM_GAP), y + (i / PM_COLS) * (th + PM_GAP), tw, th), COL_ROW_HOT);   // coming: their places
 	}
-	UI_Button(HIT_PM_CLOSE, Rect(card.x + card.w - PM_PAD - WP(120), card.y + card.h - PM_PAD - WP(38), WP(120), WP(38)), BTN_MUTED, "CLOSE", 0);
-	PopAlpha(a);
+	Dialog_End();
 }
 
 // Up, it has the keys: ESC closes it, the arrows step through its tabs.

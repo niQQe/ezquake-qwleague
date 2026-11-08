@@ -59,7 +59,7 @@ src/qwleague/
 | `qwl_tier.c` | Tiers, their aura and badge; rank and rarity colours. |
 | `qwl_mapshot.c` | A match's sides (`SideLightOf` / `SideSwatchOf` / `SideKitOf`: a clan's kit in place of red / blue), the QW palette, a series' score (`Draw_SeriesScore`), the map shot (`Draw_MapShot` + `Draw_ShotBoard`, filled by `ShotBoard_Init`: a map's screenshot with its scoreboard on it, RECENT GAMES', ACTIVE GAMES' and the MATCH REPORT's), pressable names (`qwl_names_t`). |
 | `qwl_fetch.c` | A fetch that isn't in (`Draw_Fetch`, TRY AGAIN), the empty panel. |
-| `qwl_side.c` | The side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'. |
+| `qwl_side.c` | What's laid over a page: the side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'; and the dialog (`Dialog_Begin` / `Dialog_End`, `qwl_dialog_t`), every modal the client has — the page shaded, a card on the screen's middle, the side panel's head (kicker, title, cross), its buttons along its foot. SEASON MAPS, the patch notes, a replay's hand-off and a match called off use it; the matchmaking flow's full-width bands don't (they say the match is moving on). |
 | `qwl_ground.c` | The ground every page stands on: flat triangles in greys, built in from the sides as a page arrives, a page's own colour in a scattering of them; PLAY's lit stage. |
 | `qwl_splash.c` | The splash the client opens on: the logo out of a bloom, ENTERING GAME while your account loads. |
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |

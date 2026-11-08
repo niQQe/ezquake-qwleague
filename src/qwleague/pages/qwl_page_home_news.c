@@ -22,10 +22,7 @@ enum {
 #define NW_CARD_H     150      // the card on HOME this tall (its width: the copy's)...
 #define NW_CARD_R     14       // ...its corners this round
 #define NW_W          WP(860)  // the notes this wide at most...
-#define NW_PAD        WP(40)   // ...their text this far in
-#define NW_HEAD_H     WP(104)  // ...their head this tall
-#define NW_TEXT_W     WP(680)  // ...a line this long at most (reading measure)
-#define NW_RADIUS     WP(24)   // ...their corners this round (the text stops short of the bottom ones)...
+#define NW_TEXT_W     WP(680)  // ...a line this long at most (reading measure)...
 #define NW_MARGIN     WP(24)   // ...this far off the top bar, and as far off the screen's foot
 
 typedef enum { NB_HEAD, NB_PARA, NB_BULLET } nw_kind_t;
@@ -258,39 +255,29 @@ static float Nw_Entry(int e, float x, float y, float w, qbool draw)
 // The notes over the page (the screen's overlay, over any page): every update, newest first.
 void Draw_NewsReader(float dt)
 {
-	qwl_rect_t card, view;
-	float a, x, y, w, top;
+	qwl_rect_t view;
+	qwl_dialog_t d;
+	float x, y, w, top;
 	int e;
 	nw_k = UI_Ease(nw_k, nw_open ? 1.0f : 0.0f, dt, 12.0f);
 	if (nw_k < 0.01f) return;
 	Nw_Fetch();
 	UI_ScrollStep(&nw_scroll, dt);
-	a = PushAlpha(nw_k);
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 210));
-	UI_Backdrop(HIT_NEWS_SHADE, Rect(0, 0, CW, CH));
-	card = RCentered(Rect(0, 0, CW, CH), min(NW_W, CW - WP(64)), CH - 2 * (BAR_H + NW_MARGIN));   // the screen's middle, clear of the bar
-	card = ROffset(card, 0, WP(16) * (1 - nw_k));
-	UI_Pic(Rect(card.x - card.w * 0.2f, card.y - WP(120), card.w * 1.4f, WP(420)), "glow-accent", 0.18f);
-	UI_NineSliceTint(card, NW_RADIUS, "rr-white", COL_SURFACE, 1.0f);
-	UI_Backdrop(HIT_MODAL, card);   // the card itself: no click through to the shade
-
-	// head: what it is, the way out
-	{
-		qwl_text_t k = TLabel(WP(10), COL_ACCENT), t = THead(WP(34), COL_WHITE);
-		k.track = 0.4f;
-		UI_TextAt(card.x + NW_PAD, card.y + WP(30), k, "PATCH NOTES");
-		UI_TextAt(card.x + NW_PAD, card.y + WP(52), t, "WHAT'S NEW");
-		Draw_Cross(Rect(card.x + card.w - NW_PAD - WP(32), card.y + WP(40), WP(32), WP(32)), HIT_NEWS_X, 1);
-		UI_Fill(Rect(card.x + NW_PAD, card.y + NW_HEAD_H, card.w - 2 * NW_PAD, 1), COL_RULE);
-	}
-
-	view = Rect(card.x, card.y + NW_HEAD_H + 1, card.w, card.h - NW_HEAD_H - 1 - NW_RADIUS);
-	w = min(NW_TEXT_W, view.w - 2 * NW_PAD);
-	x = card.x + NW_PAD;
+	memset(&d, 0, sizeof(d));   // the client's dialog, as tall as the screen allows clear of the bar: the notes scroll in it
+	d.w = min(NW_W, CW - WP(64));
+	d.kicker = "PATCH NOTES";
+	d.title = "WHAT'S NEW";
+	d.tone = COL_ACCENT;
+	d.shade = HIT_NEWS_SHADE;
+	d.close = HIT_NEWS_X;
+	d.h = CH - 2 * (BAR_H + NW_MARGIN) - Dialog_Chrome(&d);
+	view = Dialog_Begin(&d, nw_k);
+	w = min(NW_TEXT_W, view.w);
+	x = view.x;
 	if (nw.state != QWL_LADDER_READY && !nw.count) {
-		Draw_Fetch(RInset(view, NW_PAD), nw.state, "PATCH NOTES", nw.error);
+		Draw_Fetch(view, nw.state, "PATCH NOTES", nw.error);
 		nw_scroll.max = 0;
-		PopAlpha(a);
+		Dialog_End();
 		return;
 	}
 	if (w != nw_h_w || qwl_ui.s != nw_h_s) {   // the entries measured: once a layout, a width, a scale
@@ -298,19 +285,19 @@ void Draw_NewsReader(float dt)
 		nw_h_w = w; nw_h_s = qwl_ui.s;
 	}
 	UI_ClipBegin(view);
-	top = y = view.y + WP(34) - nw_scroll.pos;
+	top = y = view.y - nw_scroll.pos;
 	for (e = 0; e < nw.count; e++) {
 		float h = nw_h[e];
 		if (y + h > view.y && y < view.y + view.h) Nw_Entry(e, x, y, w, true);   // only what shows drawn
 		y += h + WP(26);
-		if (e < nw.count - 1) UI_Fill(Rect(x, y - WP(4), view.w - 2 * NW_PAD, 1), COL_RULE);
+		if (e < nw.count - 1) UI_Fill(Rect(x, y - WP(4), view.w, 1), COL_RULE);
 		y += WP(30);
 	}
 	UI_ClipEnd();
-	nw_scroll.max = max(0.0f, y + nw_scroll.pos - top - view.h + WP(34) + WP(20));
+	nw_scroll.max = max(0.0f, y + nw_scroll.pos - top - view.h + WP(20));
 	if (nw_scroll.max - nw_scroll.pos > 1)   // more under it: its foot fading into the card
 		UI_PicTint(Rect(view.x, view.y + view.h - WP(70), view.w, WP(70)), "ramp", COL_SURFACE, 1.0f);
-	PopAlpha(a);
+	Dialog_End();
 }
 
 qbool News_Click(int id)

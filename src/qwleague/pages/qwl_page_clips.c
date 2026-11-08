@@ -399,24 +399,30 @@ static void Draw_Clips(float dt)
 void Draw_ClipModal(float dt)
 {
 	qwl_clip_play_t ps = QWL_Clip_Status();
-	qwl_rect_t card, art;
-	float a, k;
+	qwl_dialog_btn_t btn[2];
+	qwl_dialog_t d;
+	qwl_rect_t card, art, room;
+	float k;
 	qbool failed = ps.state == QWL_CLIP_FAILED;
 	qbool show = ps.state == QWL_CLIP_RESOLVING || ps.state == QWL_CLIP_DOWNLOADING || (ps.state == QWL_CLIP_STARTING) || failed;
 	k = clip_modal_k = UI_Ease(clip_modal_k, show ? 1.0f : 0.0f, dt, 12.0f);
 	if (k < 0.01f) return;
-	a = PushAlpha(k);
-	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 200));
-	UI_Backdrop(HIT_MODAL, Rect(0, 0, CW, CH));
-	card = RCentered(Rect(0, 0, CW, CH), WP(520), WP(470));
-	card = ROffset(card, 0, WP(16) * (1 - k));
+	btn[0].id = HIT_CLIPCANCEL; btn[0].label = failed ? "CLOSE" : "CANCEL"; btn[0].kind = BTN_MUTED;
+	btn[1].id = HIT_CLIPRETRY;  btn[1].label = "TRY AGAIN";                 btn[1].kind = BTN_PRIMARY;
+	memset(&d, 0, sizeof(d));   // the client's dialog, headless: the clip's shot across its top, what's happening under it
+	d.w = WP(520);
+	d.tone = failed ? COL_LOSS : COL_ACCENT;
+	d.shade = HIT_MODAL;   // (a click outside: nothing; CANCEL's the way out)
+	d.btn = btn;
+	d.n_btn = failed ? 2 : 1;
+	d.h = WP(470) - Dialog_Chrome(&d);
+	room = Dialog_Begin(&d, k);
+	card = Dialog_Card();
 	art = Rect(card.x, card.y, card.w, card.w * 9 / 16);
-	UI_Pic(Rect(card.x - card.w * 0.3f, card.y - card.h * 0.4f, card.w * 1.6f, card.h * 1.2f), "glow-accent", 0.25f);
-	UI_NineSlice(card, WP(14), "rr-surface-grad", 1.0f);
-	UI_Pic(art, ClipThumb(ps.clip.map, false), 1.0f);
-	UI_NineSlice(card, WP(14), failed ? "rim-loss-soft" : "rim-accent", 0.6f);
+	UI_PicRoundedTintAt(card, art, ClipThumb(ps.clip.map, false), COL_WHITE, DIALOG_RADIUS, 1.0f);   // (cut to the card's corners)
+	if (failed) UI_NineSlice(card, DIALOG_RADIUS, "rim-loss-soft", 0.6f);   // failed: its state, round it
 	{
-		float x = card.x + WP(24), y = art.y + art.h + WP(22), bw = card.w - WP(48);
+		float x = room.x, y = art.y + art.h + WP(22), bw = room.w;
 		qwl_text_t kk = TLabel(WP(9), failed ? COL_LOSS : COL_ACCENT), t = THead(WP(18), COL_WHITE);
 		const char *what = failed ? (ps.clip.id ? "COULDN'T PLAY THIS CLIP" : "COULDN'T PLAY THIS REPLAY")   // (a whole map, the match report's: no clip id)
 		                 : ps.state == QWL_CLIP_RESOLVING ? "FINDING THE DEMO"
@@ -443,10 +449,8 @@ void Draw_ClipModal(float dt)
 			UI_TextAt(x, y + WP(76), TBody(WP(11), COL_FG_DIM),
 			          va("POV %s  -  %s  -  %s", ps.clip.perspective, ps.clip.map, FmtClock(ps.clip.end_s - ps.clip.start_s)));
 		}
-		UI_Button(HIT_CLIPCANCEL, Rect(card.x + card.w - WP(24) - WP(120), card.y + card.h - WP(58), WP(120), WP(38)), BTN_MUTED, failed ? "CLOSE" : "CANCEL", 0);
-		if (failed) UI_Button(HIT_CLIPRETRY, Rect(card.x + card.w - WP(24) - WP(120) - WP(12) - WP(150), card.y + card.h - WP(58), WP(150), WP(38)), BTN_PRIMARY, "TRY AGAIN", 0.15f);
 	}
-	PopAlpha(a);
+	Dialog_End();
 }
 
 // ---------------------------------------------------------------------------

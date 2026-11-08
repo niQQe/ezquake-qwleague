@@ -361,6 +361,31 @@ typedef struct { const char *kicker, *title, *sub; int scrim, panel, close; } qw
 qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S);
 float      SideClock(double t0);                      // the content's clock (Stagger it)
 void       Draw_Cross(qwl_rect_t x, int id, float k);   // a cross to close or dismiss with, k how present (the overall alpha aside); lit under the pointer
+// The dialog (qwl_side.c): every modal the client has, over the page — the
+// page shaded (a click on the shade: `shade`'s, HIT_MODAL to take none), a
+// card on the screen's middle rising a little as it comes (k: how far in, the
+// caller's ease), the side panel's head (`kicker` in `tone` over `title`, a
+// line under them; no title: no head, the card the caller's from its top) and
+// its cross (`close`, 0 none), its buttons along its foot from the right (the
+// first the rightmost; the primary one lit). Between head and foot the caller
+// draws its content, `w` wide (the card, padding and all) and `h` tall (the
+// content alone): Dialog_Begin returns where, Dialog_End closes it. The keys
+// (ESC ...) stay the caller's. Not the matchmaking flow's bands.
+#define DIALOG_PAD    WP(30)   // its content in from the card's edges (a card sized to its content: twice this wider)...
+#define DIALOG_RADIUS WP(14)   // ...its corners (art across its top: cut to them)
+typedef struct { int id; const char *label; qwl_button_t kind; } qwl_dialog_btn_t;
+typedef struct {
+	float w, h;                   // the card's width; its content's height
+	const char *kicker, *title;   // its head (title NULL: none)
+	color_t tone;                 // the kicker's colour, the card's light (COL_ACCENT; COL_LOSS: something's gone wrong)
+	int shade, close;             // a click on the shade's id; the cross's (0: none)
+	const qwl_dialog_btn_t *btn;  // its buttons (NULL, 0: none)
+	int n_btn;
+} qwl_dialog_t;
+qwl_rect_t Dialog_Begin(const qwl_dialog_t *d, float k);
+void       Dialog_End(void);
+qwl_rect_t Dialog_Card(void);                       // the card Dialog_Begin drew (a head of the caller's own: its art)
+float      Dialog_Chrome(const qwl_dialog_t *d);    // the card's height but its content's (a dialog sized to the screen)
 // ...what its two users (notifications, friends) share: a panel's state —
 // open, how far in (k), its content's entrance clock, its list's scroll.
 typedef struct { qbool open; float k; double t0; qwl_scroll_t scroll; } qwl_sidepanel_t;
