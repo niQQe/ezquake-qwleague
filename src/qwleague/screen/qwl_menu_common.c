@@ -584,8 +584,7 @@ void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade)
 
 #define FACET_BAND_STEP  0.01f     // a facet band fades out in strips, each this much fainter...
 #define FACET_BAND_STRIPS 24       // ...this many at most...
-#define FACET_BAND_WAVES 0.15f     // ...its waves only from this alpha (fainter, they'd hardly show for their cost)...
-#define FACET_BAND_REF   0.3f      // ...and at full strength from this one
+#define FACET_BAND_REF   0.3f      // ...its waves at full strength from this alpha (fainter, as faint)
 
 // (The pattern tile wide, side by side from the strong end; 0: as wide as r.)
 static qwl_rect_t FacetTile(qwl_rect_t r, float tw, int fade, int k)
@@ -605,7 +604,6 @@ void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile)
 		for (k = (int)(s * sw / tw); k < n && k * tw < (s + 1) * sw; k++) UI_PicTint(FacetTile(r, tw, fade, k), "stage-poly", c, a);
 		UI_ClipEnd();
 	}
-	if (alpha < FACET_BAND_WAVES) return;
 	o = PushAlpha(min(1.0f, alpha / FACET_BAND_REF));
 	for (k = 0; k < n; k++) Draw_FacetWaves(r, FacetTile(r, tw, fade, k), c, fade);
 	PopAlpha(o);

@@ -491,7 +491,7 @@ void  Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool 
 // wide; its facets lighting in waves in c over it, cut to clip (fade: out to
 // the right 1, the left -1, or not 0); and a band of them in r (its top
 // strip), alpha strong at one end, fading out to the other (fade), lighting
-// in waves when strong enough to show them; the pattern tile wide, repeated
+// in waves however faint; the pattern tile wide, repeated
 // across r (0: once, as wide as r).
 qwl_rect_t FacetArt(float x, float y, float w);
 void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade);
