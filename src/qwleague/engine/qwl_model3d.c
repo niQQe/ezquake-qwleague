@@ -45,7 +45,7 @@ the framebuffer (gl_framebuffer.c/.h).
 typedef char qwlm_formats_match[(QWLM_MDL_IDENT == IDPOLYHEADER && QWLM_MDL_VERSION == ALIAS_VERSION
                                  && QWLM_MD3_IDENT == MD3_IDENT && QWLM_NORMALS == NUMVERTEXNORMALS) ? 1 : -1];
 
-#define QWLM_MODELS     8
+#define QWLM_MODELS     32     // loaded at once (SHOOTING's eight weapons, the players)
 #define QWLM_ATLAS_W    4096   // the offscreen atlas
 #define QWLM_ATLAS_H    2048
 

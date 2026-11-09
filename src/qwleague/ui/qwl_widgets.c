@@ -600,13 +600,21 @@ qbool UI_TurnIdle(const qwl_turn_t *t)
 // ---------------------------------------------------------------------------
 // text field
 
+static const char *field_fill = "rr-surface-2";   // the next UI_TextField's plate (UI_TextFieldFill)
+
+void UI_TextFieldFill(const char *nine)
+{
+	field_fill = nine;
+}
+
 void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret)
 {
 	char shown[MAX_EDITTEXT + 1];
 	qwl_text_t t = TBody(14, COL_FG);
 	qwl_rect_t in = Rect(r.x + 14, r.y, r.w - 28, r.h);
 	int i, len = (int)strlen(e->text);
-	UI_NineSlice(r, 10, "rr-surface-2", 1.0f);
+	UI_NineSlice(r, 10, field_fill, 1.0f);
+	field_fill = "rr-surface-2";   // one call's
 	if (focused) {
 		UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
 		QWL_Host_TextFocus();   // typing comes in the player's keyboard layout

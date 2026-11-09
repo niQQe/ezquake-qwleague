@@ -518,6 +518,9 @@ void    UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n
 // (focused) edged in the accent, its caret blinking. secret: shown as stars.
 struct CEditBox_s;
 void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret);
+// The next UI_TextField on another plate: nine, a nine-slice's name, kept till
+// then (a string literal); a darker one in a card. That one call's only.
+void    UI_TextFieldFill(const char *nine);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);
 // A panel at a box's left end, w wide, inside its edge (UI_Box's rim showing round it): the

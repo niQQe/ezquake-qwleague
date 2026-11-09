@@ -48,12 +48,13 @@ enum { PK_CROSS, PK_WALL, PK_FLOOR, PK_SKY, PK_WATER, PK_LAVA, LK_PICKERS };
 static const char *const lk_pick_cvar[LK_PICKERS] = { "crosshaircolor", "r_wallcolor", "r_floorcolor", "r_skycolor", "r_watercolor", "r_lavacolor" };
 
 // The sliders, each with a field for any value the setting takes: its
-// setting, the slider's ends (where people play), the field's, how it's written.
-typedef struct { const char *cvar; float lo, hi, flo, fhi; const char *fmt; const char *also[3]; } lk_slider_t;
+// setting, the slider's ends (where people play), the field's, how it's written,
+// the settings moved with it, a note for its tooltip.
+typedef struct { const char *cvar; float lo, hi, flo, fhi; const char *fmt; const char *also[3]; const char *note; } lk_slider_t;
 enum { SL_GUN, SL_FOV, SL_SIZE, SL_GAMMA, SL_CONTRAST, SL_EXPLIGHT, SL_ROCKLIGHT, SL_DAMAGE, SL_POWERUP, SL_WATER, SL_FAKESHAFT, LK_SLIDERS };
 static const lk_slider_t lk_slider[LK_SLIDERS] = {
 	{ "r_drawviewmodel",  0,     1,    0,     1,   "%.2f" },   // the weapon's opacity (0: not shown)
-	{ "fov",              70,    140,  10,    140, "%.0f" },
+	{ "fov",              70,    140,  10,    140, "%.0f", { NULL }, "measured on a 4:3 screen: a wide one shows more at the sides" },
 	{ "crosshairsize",    0.05f, 3,    0.05f, 20,  "%.2f" },
 	{ "gl_gamma",         0.3f,  1.5f, 0.3f,  3,   "%.2f" },
 	{ "gl_contrast",      1,     2,    1,     3,   "%.2f" },
@@ -107,7 +108,6 @@ enum {
 	HIT_LSTYLE0, HIT_LSTYLE_LAST = HIT_LSTYLE0 + LK_STYLES - 1,   // a style chip (lk_style)
 	HIT_LIMG0, HIT_LIMG_LAST = HIT_LIMG0 + LK_IMAGES - 1,          // a crosshairs/ picture
 	HIT_LSCALE0, HIT_LSCALE_LAST = HIT_LSCALE0 + LK_SCALES - 1,    // crosshairscale
-	HIT_LPREV, HIT_LNEXT,                                          // the styles' row: back / on (no wheel needed)
 	HIT_LMAP0, HIT_LMAP_LAST = HIT_LMAP0 + LK_MAPS - 1,            // the preview's map
 	HIT_LWALK,                                                     // walk it
 	HIT_LPICMIP0, HIT_LPICMIP_LAST = HIT_LPICMIP0 + LK_PICMIPS - 1,
@@ -124,7 +124,7 @@ typedef char lk_hits_fit[(int)HIT_LLAST < (int)QWL_HITS_GLYPHS ? 1 : -1];   // i
 
 static int lk_tab_now;
 static float lk_pick_hsv[LK_PICKERS][3];  // each picker's colour, as picked
-static qwl_scroll_t lk_img_scroll;        // the styles' row, scrolled sideways (the wheel over it)
+static qwl_scroll_t lk_img_scroll;        // the styles' grid, scrolled (the wheel over it)
 static qwl_scroll_t lk_col_scroll[LK_TABS];   // each tab's column, scrolled (the wheel over it)
 TRANSIENT static float lk_col_h[LK_TABS];     // ...how tall it was last drawn
 TRANSIENT static qwl_rect_t lk_img_rect, lk_col_rect;   // where they were drawn
@@ -220,14 +220,23 @@ static const char *L_Is(const char *cvar)
 	return va("%s %s", cvar, L_Get(cvar));
 }
 
-// A card's title: brighter and bigger than the labels in it, an accent mark
-// before it.
+#define LK_PAD  18   // the room inside a card
+#define LK_GAP  16   // ...and between two
+#define LK_HEAD 36   // a card's title, and the room under it
+#define LK_LBL  70   // a row's label, on its left
+
+// A card's title, as PLAYER's are.
 static void L_Title(float x, float y, const char *str)
 {
-	qwl_text_t t = TLabel(11, COL_WHITE);
-	t.track = 0.22f;
-	UI_Fill(Rect(x, y + 1, 3, 12), COL_ACCENT);
-	UI_TextAt(x + 11, y, t, str);
+	UI_TextAt(x, y, THead(18, COL_WHITE), str);
+}
+
+// A row's label on its left, mid-row (h: the row's height).
+static void L_RowLabel(float x, float y, float h, const char *str)
+{
+	qwl_text_t t = TLabel(9, COL_FG_2);
+	t.track = 0.2f;
+	UI_TextBox(Rect(x, y, LK_LBL, h), t, HA_LEFT, VA_MIDDLE, str);
 }
 
 static void L_Label(float x, float y, const char *str)
@@ -249,6 +258,19 @@ static void L_Switch(qwl_rect_t r, int id, const char *label, const char *cvar, 
 	UI_Region(id, r);
 }
 
+// A chip's label in cw: as the others are, else tracked tighter, else smaller.
+static qwl_text_t L_ChipText(const char *label, float cw, color_t c)
+{
+	qwl_text_t t = TLabel(9, c);
+	t.track = 0.2f;
+	if (UI_TextWidth(t, label) <= cw - 8) return t;
+	t.track = 0.04f;
+	if (UI_TextWidth(t, label) <= cw - 8) return t;
+	t = TLabel(7, c);
+	t.track = 0.04f;
+	return t;
+}
+
 // A row of chips as wide as w between them, one of them on (-1: none).
 static void L_Chips(float x, float y, float w, float h, int base, const char *const *label, int n, int on)
 {
@@ -256,8 +278,7 @@ static void L_Chips(float x, float y, float w, float h, int base, const char *co
 	int i;
 	for (i = 0; i < n; i++) {
 		qwl_rect_t c = Rect(x + i * (cw + 6), y, cw, h);
-		qwl_text_t t = TLabel(9, i == on ? COL_WHITE : COL_FG_2);
-		t.track = 0.2f;
+		qwl_text_t t = L_ChipText(label[i], cw, i == on ? COL_WHITE : COL_FG_2);
 		UI_NineSlice(c, 8, i == on ? "rr-accent" : UI_Hover() == base + i ? "rr-surface-3" : "rr-surface", 1.0f);
 		UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, label[i]);
 		UI_Region(base + i, c);
@@ -281,20 +302,21 @@ static void L_SliderRow(float x, float y, float w, int k)
 {
 	const lk_slider_t *s = &lk_slider[k];
 	float v = (float)atof(L_Get(s->cvar)), u = Clamp01((v - s->lo) / (s->hi - s->lo));
-	qwl_rect_t t = Rect(x, y + 14, w - 110, 6);
+	qwl_rect_t t = Rect(x, y + 14, w - 80, 6);
 	UI_NineSlice(t, 3, "rr-surface-3", 1.0f);
 	UI_NineSlice(Rect(t.x, t.y, max(6.0f, t.w * u), t.h), 3, "rr-accent", 1.0f);
 	UI_Circle(t.x + t.w * u, t.y + 3, 9, COL_WHITE);
 	UI_Region(HIT_LSL0 + k, Rect(t.x - 10, y, t.w + 20, 34));
 	lk_track[k] = t;
-	L_Tip(HIT_LSL0 + k, va("%s %g%s", s->cvar, v, s->also[0] ? va("  -  and %s, %s, %s with it", s->also[0], s->also[1], s->also[2]) : ""));
+	L_Tip(HIT_LSL0 + k, va("%s %g%s%s", s->cvar, v, s->also[0] ? va("  -  and %s, %s, %s with it", s->also[0], s->also[1], s->also[2]) : "",
+	                       s->note ? va("  -  %s", s->note) : ""));
 	L_Tip(HIT_LSF0 + k, va("%s %g  -  anything from %g to %g", s->cvar, v, s->flo, s->fhi));
-	if (lk_focus == HIT_LSF0 + k) UI_TextField(HIT_LSF0 + k, Rect(x + w - 90, y, 90, 34), &lk_field, NULL, true, false);
+	if (lk_focus == HIT_LSF0 + k) UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &lk_field, NULL, true, false);
 	else {
 		CEditBox e;
 		CEditBox_Init(&e, 40, 12);
 		strlcpy(e.text, va("%g", v), sizeof(e.text));
-		UI_TextField(HIT_LSF0 + k, Rect(x + w - 90, y, 90, 34), &e, NULL, false, false);
+		UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &e, NULL, false, false);
 	}
 }
 
@@ -315,6 +337,8 @@ static void L_Picker(int k, float x, float y, float w, float h, qbool on)
 }
 #define L_PICKER_H(h) ((h) + 10 + 12)   // a picker h tall, its hue bar with it
 
+#define LK_MAPROW 52   // under the preview: WALK AROUND, the maps
+
 // The canvas into the 2D coordinates the engine draws in (the crosshair's).
 static float L_ScreenX(float x) { return (x + qwl_ui.ox) * qwl_ui.s * qwl_ui.xs; }
 static float L_ScreenY(float y) { return (y + qwl_ui.oy) * qwl_ui.s; }
@@ -333,12 +357,21 @@ static void L_Preview(qwl_rect_t r)
 	// the game itself in the frame: the player's own view, every setting as it plays
 	// (the preview's own game kept up: asked for as long as it's shown)
 	if (Match_QueueState() == Q_IDLE) QWL_Host_PreviewMap();
-	QWL_Host_Preview(L_ScreenX(r.x), L_ScreenY(r.y), r.w * qwl_ui.s * qwl_ui.xs, r.h * qwl_ui.s);
-	Backdrop_Hole(r);
-	// its own game: the frame and WALK AROUND are one control, pressed or
-	// pointed at either the same (lit together)
-	UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 4,
-	             QWL_Host_PreviewWalking() || (QWL_Host_PreviewMapName() && UI_Hover() == HIT_LWALK) ? "rim-accent" : "rim-border", 1.0f);
+	{   // a solid border round the game, inside r: lit when it's walked or
+		// pointed at (its own game: the frame and WALK AROUND are one control)
+		// (the game a unit in, under the border's inner edge, and the sides the
+		// full height: whole pixels either way, nothing shows between them)
+		const float bw = 2;
+		qwl_rect_t g = RInset(r, 1);
+		color_t edge = QWL_Host_PreviewWalking() || (QWL_Host_PreviewMapName() && UI_Hover() == HIT_LWALK) ? COL_ACCENT : COL_BORDER_STRONG;
+		QWL_Host_Preview(L_ScreenX(g.x), L_ScreenY(g.y), g.w * qwl_ui.s * qwl_ui.xs, g.h * qwl_ui.s);
+		Backdrop_Hole(g);
+		UI_Fill(Rect(r.x, r.y, r.w, bw), edge);
+		UI_Fill(Rect(r.x, r.y + r.h - bw, r.w, bw), edge);
+		UI_Fill(Rect(r.x, r.y, bw, r.h), edge);
+		UI_Fill(Rect(r.x + r.w - bw, r.y, bw, r.h), edge);
+		r = RInset(r, bw);
+	}
 	if (QWL_Host_PreviewMapName() && !QWL_Host_PreviewWalking()) UI_Region(HIT_LWALK, r);
 	QWL_Draw_CrosshairPreview(atoi(L_Get("crosshair")), L_Get("crosshairimage"), L_ScreenX(r.x + r.w / 2), L_ScreenY(r.y + r.h / 2),
 	                          0, r.w * qwl_ui.s * qwl_ui.xs, (float)atof(L_Get("crosshairsize")), NULL);
@@ -348,7 +381,7 @@ static void L_Preview(qwl_rect_t r)
 // as there's room for over its row: walk it, the map it's on.
 static void L_PreviewColumn(qwl_rect_t right)
 {
-	float asp = qwl_ui.cw / qwl_ui.ch, w = min(right.w, (right.h - 52) * asp), ry;
+	float asp = qwl_ui.cw / qwl_ui.ch, w = min(right.w, (right.h - LK_MAPROW) * asp), ry;
 	const char *on = QWL_Host_PreviewMapName();
 	int i;
 	L_Preview(Rect(right.x, right.y, w, w / asp));
@@ -391,119 +424,126 @@ static void L_StyleChip(qwl_rect_t c, qwl_rect_t within, int id, int style, cons
 	UI_NineSlice(c, 8, UI_Hover() == id ? "rr-surface-2" : "rr-surface", 1.0f);
 	if (on) UI_NineSlice(c, 8, "rim-accent", 1.0f);
 	if (!style && !image) UI_TextBox(c, TLabel(8, COL_FG_DIM), HA_CENTER, VA_MIDDLE, "NONE");
-	else QWL_Draw_CrosshairPreview(style, image ? image : "", L_ScreenX(c.x + c.w / 2), L_ScreenY(c.y + c.h / 2), c.h * 0.55f * qwl_ui.s, 0, 0, clip);
+	else QWL_Draw_CrosshairPreview(style, image ? image : "", L_ScreenX(c.x + c.w / 2), L_ScreenY(c.y + c.h / 2),
+	                               c.h * 0.36f * qwl_ui.s, 0, 0, clip);
 	UI_Region(id, c);
 }
 
-#define LK_PAD 16   // the room inside a card
-#define LK_GAP 16   // ...and between two
+#define LK_CHIP   50   // a crosshair style's chip, square...
+#define LK_CHIPS  6    // ...and the room between two
+#define LK_XPICK  72   // the crosshair's colour picker
 
-// VIEW's column from y (x, w: the column): the weapon, the field of view, the
-// crosshair. Where it ends.
-static float Col_View(float x, float y, float w, float dt)
+// The crosshair's styles in grid, a chip each, as many to a row as fit: none,
+// the built-in looks, then the player's pictures; scrolled by the wheel when
+// they don't all fit, a thin bar beside it saying where.
+static void L_StyleGrid(qwl_rect_t grid, float dt)
 {
-	const float cw = 36, gap = 4;   // cw: a style chip
-	float ix = x + LK_PAD, iw = w - 2 * LK_PAD, y0;
 	const char *image = L_Get("crosshairimage");
-	int style = atoi(L_Get("crosshair")), pics = max(0, lk_nimages), i, n;
+	qbool img_on = image[0] != 0;
+	qwl_scroll_t *sc = &lk_img_scroll;
+	const float pitch = LK_CHIP + LK_CHIPS;   // a chip and the room after it
+	int style = atoi(L_Get("crosshair")), n = LK_STYLES + max(0, lk_nimages), i;
+	int cols = max(1, (int)((grid.w + LK_CHIPS) / pitch));
+	sc->max = max(0.0f, ((n + cols - 1) / cols) * pitch - LK_CHIPS - grid.h);
+	sc->to = bound(0, sc->to, sc->max);
+	UI_ScrollStep(sc, dt);
+	lk_img_rect = grid;
+	UI_ClipBegin(grid);
+	UI_HitBounds(grid);   // a chip scrolled half out is pressable only where it shows
+	for (i = 0; i < n; i++) {
+		qwl_rect_t c = Rect(grid.x + (i % cols) * pitch, grid.y + (i / cols) * pitch - sc->pos, LK_CHIP, LK_CHIP);
+		int k = i - LK_STYLES;
+		if (c.y + c.h < grid.y || c.y > grid.y + grid.h) continue;
+		if (k < 0) {
+			L_StyleChip(c, grid, HIT_LSTYLE0 + i, lk_style[i], NULL, !img_on && (style == lk_style[i] || (style == 6 && lk_style[i] == 7)));
+			L_Tip(HIT_LSTYLE0 + i, lk_style[i] ? va("crosshair %d", lk_style[i]) : "crosshair 0  -  none");
+		}
+		else {
+			L_StyleChip(c, grid, HIT_LIMG0 + k, 0, lk_images[k], img_on && !strcasecmp(image, lk_images[k]));
+			L_Tip(HIT_LIMG0 + k, va("crosshairimage %s  -  crosshairs/%s", lk_images[k], lk_images[k]));
+		}
+	}
+	UI_HitBoundsEnd();
+	UI_ClipEnd();
+	if (sc->max > 0) {   // how far down: a thin bar beside the grid
+		float th = grid.h * grid.h / (grid.h + sc->max), ty = grid.y + (grid.h - th) * sc->pos / sc->max;
+		UI_NineSlice(Rect(grid.x + grid.w + 6, ty, 4, th), 2, "rr-white", 0.18f);
+	}
+}
+
+// SCALE's row at y (x, w: the card's inside), the built-in crosshairs' grid
+// (crosshairscale: 8, 16, 32... pixels): bigger and sharper; off for a
+// picture (its own size) and the '+' (a letter), the tooltip saying why.
+static void L_ScaleRow(float x, float y, float w)
+{
+	static const char *const name[LK_SCALES] = { "8X8", "16X16", "32X32", "64X64" };
+	const char *image = L_Get("crosshairimage");
+	qbool built_in = !image[0] && atoi(L_Get("crosshair")) >= 2;
+	int now = atoi(L_Get("crosshairscale")), i;
+	float rx = x + LK_LBL, rw = w - LK_LBL, sw = (rw - (LK_SCALES - 1) * 6) / LK_SCALES;
+	L_RowLabel(x, y, 30, "SCALE");
+	for (i = 0; i < LK_SCALES; i++) {
+		qwl_rect_t c = Rect(rx + i * (sw + 6), y, sw, 30);
+		qwl_text_t ct = TLabel(9, !built_in ? COL_FG_DIM : now == i ? COL_WHITE : COL_FG_2);
+		UI_NineSlice(c, 8, built_in && now == i ? "rr-accent" : built_in && UI_Hover() == HIT_LSCALE0 + i ? "rr-surface-3" : "rr-surface",
+		             built_in ? 1.0f : 0.5f);
+		UI_TextBox(c, ct, HA_CENTER, VA_MIDDLE, name[i]);
+		if (built_in) UI_Region(HIT_LSCALE0 + i, c);
+		else if (i == 0) UI_Region(HIT_LSCALE0, Rect(rx, y, rw, 30));   // only to say why it's off
+	}
+	if (!built_in) {
+		L_Tip(HIT_LSCALE0, "crosshairscale: only for the built-in crosshairs (2 and up): "
+		                   "a picture is drawn at its own size, the + is a letter. Use SIZE.");
+		return;
+	}
+	for (i = 0; i < LK_SCALES; i++)
+		L_Tip(HIT_LSCALE0 + i, va("crosshairscale %d  -  a %dx%d grid: each step twice as big, and sharper", i, 8 << i, 8 << i));
+}
+
+// VIEW's column from y to foot (x, w: the column): the weapon, the field of
+// view, the crosshair, each a card, its rows labelled on the left; the
+// crosshair's down to the foot, its styles a grid in all it has. Where it ends.
+static float Col_View(float x, float y, float w, float foot, float dt)
+{
+	const float row = 34;
+	const float under = 30 + 16 + row + 16 + L_PICKER_H(LK_XPICK) + LK_PAD;   // SCALE, SIZE and COLOUR, at the card's foot
+	float ix = x + LK_PAD, iw = w - 2 * LK_PAD, rx = ix + LK_LBL, rw = iw - LK_LBL;
 
 	// THE WEAPON: how see-through (r_drawviewmodel: 0 not there, 1 solid)
-	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y, w, LK_PAD + LK_HEAD + row + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "WEAPON");
-	y += 22;
-	L_Label(ix, y + 10, "OPACITY");   // (down by its slider: the track sits mid-row)
-	y += 22;
-	L_SliderRow(ix, y, iw, SL_GUN);
-	y += 34 + LK_PAD + LK_GAP;
+	y += LK_HEAD;
+	L_RowLabel(ix, y, row, "OPACITY");
+	L_SliderRow(rx, y, rw, SL_GUN);
+	y += row + LK_PAD + LK_GAP;
 
-	// THE FIELD OF VIEW
-	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 34 + 8 + 16 + LK_PAD), COL_ROW);   // under what's in it
+	// THE FIELD OF VIEW (in degrees, measured on 4:3)
+	UI_Box(Rect(x, y, w, LK_PAD + LK_HEAD + row + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "FIELD OF VIEW");
-	y += 22;
-	L_Label(ix, y + 10, "DEGREES");   // (down by its slider: the track sits mid-row)
-	y += 22;
-	L_SliderRow(ix, y, iw, SL_FOV);
-	y += 34 + 8;
-	UI_TextFit(ix, y, TBody(11, COL_FG_DIM), iw, "Measured on a 4:3 screen: a wide one shows more at the sides.");
-	y += 16 + LK_PAD + LK_GAP;
+	y += LK_HEAD;
+	L_RowLabel(ix, y, row, "DEGREES");
+	L_SliderRow(rx, y, rw, SL_FOV);
+	y += row + LK_PAD + LK_GAP;
 
 	// THE CROSSHAIR: its style (none, the built-in ones, the pictures), grid, size, colour
-	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + cw + 18 + 30 + 14 + 22 + 34 + 14 + 20 + L_PICKER_H(72) + LK_PAD), COL_ROW);   // under what's in it
+	foot = max(foot, y + LK_PAD + LK_HEAD + LK_CHIP + 16 + under);   // a style row at least
+	UI_Box(Rect(x, y, w, foot - y), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "CROSSHAIR");
-	y += 22;
-	L_Label(ix, y, "STYLE");
-	y += 22;
-	{   // one row: none, the built-in looks, then the player's pictures; scrolled sideways
-		qbool img_on = image[0] != 0;
-		qwl_scroll_t *sc = &lk_img_scroll;
-		qwl_rect_t row = Rect(ix, y, iw, cw);
-		n = LK_STYLES + pics;
-		if (n * (cw + gap) - gap > iw) {   // more than fit: arrows either end, the row between
-			UI_ChevronButton(HIT_LPREV, Rect(ix, y, 26, cw), -1);
-			UI_ChevronButton(HIT_LNEXT, Rect(ix + iw - 26, y, 26, cw), 1);
-			row = Rect(ix + 32, y, iw - 64, cw);
-		}
-		sc->max = max(0.0f, n * (cw + gap) - gap - row.w);
-		sc->to = bound(0, sc->to, sc->max);
-		UI_ScrollStep(sc, dt);
-		lk_img_rect = row;
-		UI_ClipBegin(row);
-		UI_HitBounds(row);   // a chip scrolled half out is pressable only where it shows
-		for (i = 0; i < n; i++) {
-			qwl_rect_t c = Rect(row.x + i * (cw + gap) - sc->pos, y, cw, cw);
-			int k = i - LK_STYLES;
-			if (c.x + c.w < row.x || c.x > row.x + row.w) continue;
-			if (k < 0) {
-				L_StyleChip(c, row, HIT_LSTYLE0 + i, lk_style[i], NULL, !img_on && (style == lk_style[i] || (style == 6 && lk_style[i] == 7)));
-				L_Tip(HIT_LSTYLE0 + i, lk_style[i] ? va("crosshair %d", lk_style[i]) : "crosshair 0  -  none");
-			}
-			else {
-				L_StyleChip(c, row, HIT_LIMG0 + k, 0, lk_images[k], img_on && !strcasecmp(image, lk_images[k]));
-				L_Tip(HIT_LIMG0 + k, va("crosshairimage %s  -  crosshairs/%s", lk_images[k], lk_images[k]));
-			}
-		}
-		UI_HitBoundsEnd();
-		UI_ClipEnd();
-		if (sc->max > 0) {   // how far along: a thin bar under the row
-			float tw = row.w * row.w / (row.w + sc->max), tx = row.x + (row.w - tw) * sc->pos / sc->max;
-			UI_NineSlice(Rect(tx, y + cw + 4, tw, 4), 2, "rr-white", 0.18f);
-		}
-		y += cw + 18;
-	}
-	{   // the built-in ones' grid (crosshairscale: 8, 16, 32... pixels): bigger and sharper; a picture is its own size, the '+' a letter
-		static const char *const name[LK_SCALES] = { "8X8", "16X16", "32X32", "64X64" };
-		qbool built_in = !image[0] && style >= 2;
-		int now = atoi(L_Get("crosshairscale"));
-		float sw = (iw - 110 - (LK_SCALES - 1) * 6) / LK_SCALES;
-		qwl_text_t t = TLabel(9, built_in ? COL_FG_2 : COL_FG_DIM);
-		t.track = 0.2f;
-		UI_TextBox(Rect(ix, y, 110, 30), t, HA_LEFT, VA_MIDDLE, "SCALE");
-		for (i = 0; i < LK_SCALES; i++) {
-			qwl_rect_t c = Rect(ix + 110 + i * (sw + 6), y, sw, 30);
-			qwl_text_t ct = TLabel(9, !built_in ? COL_FG_DIM : now == i ? COL_WHITE : COL_FG_2);
-			UI_NineSlice(c, 8, built_in && now == i ? "rr-accent" : built_in && UI_Hover() == HIT_LSCALE0 + i ? "rr-surface-3" : "rr-surface", built_in ? 1.0f : 0.5f);
-			UI_TextBox(c, ct, HA_CENTER, VA_MIDDLE, name[i]);
-			if (built_in) UI_Region(HIT_LSCALE0 + i, c);
-			else if (i == 0) UI_Region(HIT_LSCALE0, Rect(ix + 110, y, iw - 110, 30));   // only to say why it's off
-		}
-		if (!built_in) L_Tip(HIT_LSCALE0, "crosshairscale: only for the built-in crosshairs (2 and up): a picture is drawn at its own size, the + is a letter. Use SIZE.");
-		else for (i = 0; i < LK_SCALES; i++) L_Tip(HIT_LSCALE0 + i, va("crosshairscale %d  -  a %dx%d grid: each step twice as big, and sharper", i, 8 << i, 8 << i));
-		y += 30 + 14;
-	}
-	L_Label(ix, y + 10, "SIZE");   // (down by its slider: the track sits mid-row)
-	y += 22;
-	L_SliderRow(ix, y, iw, SL_SIZE);
-	y += 34 + 14;
-	L_Label(ix, y, "COLOUR");
-	y += 20;
-	L_Picker(PK_CROSS, ix, y, iw, 72, true);
-	y += L_PICKER_H(72) + LK_PAD;
+	y += LK_HEAD;
+	L_RowLabel(ix, y, 20, "STYLE");
+	L_StyleGrid(Rect(rx, y, rw, foot - under - 16 - y), dt);
+	y = foot - under;
+	L_ScaleRow(ix, y, iw);
+	y += 30 + 16;
+	L_RowLabel(ix, y, row, "SIZE");
+	L_SliderRow(rx, y, rw, SL_SIZE);
+	y += row + 16;
+	L_RowLabel(ix, y, 30, "COLOUR");
+	L_Picker(PK_CROSS, rx, y, rw, LK_XPICK, true);
+	y += L_PICKER_H(LK_XPICK) + LK_PAD;
 	return y;
 }
 
@@ -526,10 +566,10 @@ static float Col_World(float x, float y, float w)
 
 	// TEXTURES: how much detail (gl_picmip: each step half as sharp)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 32 + 8 + 16 + 14 + 2 * (22 + 30 + 14) - 14 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 22 + 32 + 8 + 16 + 14 + 2 * (22 + 30 + 14) - 14 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "TEXTURES");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "DETAIL");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LPICMIP0, picmip, LK_PICMIPS, bound(0, atoi(L_Get("gl_picmip")), LK_PICMIPS - 1));
@@ -557,10 +597,11 @@ static float Col_World(float x, float y, float w)
 	// FLAT COLOURS: walls, floors or both in a colour of their own
 	for (i = 0; i < LK_FLATS; i++) if (df == flat_value[i]) on = i;
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 22 + 32 + (df ? 14 + 22 + 30 + 14 + 18 + L_PICKER_H(56) : 0) + LK_PAD), COL_ROW);   // under what's in it
+	// under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 22 + 32 + (df ? 14 + 22 + 30 + 14 + 18 + L_PICKER_H(56) : 0) + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "FLAT COLOURS");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "SURFACES");
 	y += 22;
 	L_Chips(ix, y, iw, 32, HIT_LFLAT0, flat, LK_FLATS, on);
@@ -590,10 +631,12 @@ static float Col_World(float x, float y, float w)
 
 	// SKY AND LIQUIDS: a plain sky in a colour, water / lava / slime flat
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + (sky ? 14 + 18 + L_PICKER_H(48) : 0) + 10 + 36 + (turb ? 14 + 18 + L_PICKER_H(48) : 0) + LK_PAD), COL_ROW);   // under what's in it
+	// under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 36 + (sky ? 14 + 18 + L_PICKER_H(48) : 0) + 10 + 36
+	                      + (turb ? 14 + 18 + L_PICKER_H(48) : 0) + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "SKY AND LIQUIDS");
-	y += 22;
+	y += LK_HEAD;
 	L_Switch(Rect(ix, y, iw, 36), HIT_LSKY, "PLAIN SKY", "r_fastsky", sky);
 	y += 36;
 	if (sky) {
@@ -622,10 +665,10 @@ static float Col_World(float x, float y, float w)
 
 	// BRIGHTNESS: gamma (lower: brighter), contrast
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 26 + 22 + 34 + 14 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 22 + 34 + 14 + 22 + 34 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "BRIGHTNESS");
-	y += 26;
+	y += LK_HEAD;
 	L_Label(ix, y + 10, "GAMMA   (LOWER: BRIGHTER)");   // (down by its slider: the track sits mid-row)
 	y += 22;
 	L_SliderRow(ix, y, iw, SL_GAMMA);
@@ -667,10 +710,11 @@ static float Col_Effects(float x, float y, float w)
 
 	// EXPLOSIONS AND SPLASHES: the blast, its light and that light's colour; teleports'
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34 + 14) + (exp_lit ? 22 + 26 + 14 : 0) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	// under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + (22 + 30 + 14) + (22 + 34 + 14) + (exp_lit ? 22 + 26 + 14 : 0) + 36 + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "EXPLOSIONS AND SPLASHES");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "EXPLOSIONS");
 	y += 22;
 	L_Group(G_EXPLO, ix, y, iw, 30);
@@ -690,10 +734,12 @@ static float Col_Effects(float x, float y, float w)
 
 	// ROCKETS AND GRENADES: what they leave in the air, the rocket's light
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34 + 14) + (rock_lit ? 22 + 26 + 14 : 0) + (22 + 30) + LK_PAD), COL_ROW);   // under what's in it
+	// under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + (22 + 30 + 14) + (22 + 34 + 14) + (rock_lit ? 22 + 26 + 14 : 0)
+	                      + (22 + 30) + LK_PAD), COL_ROW);
 	y += LK_PAD;
 	L_Title(ix, y, "ROCKETS AND GRENADES");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "ROCKET TRAIL");
 	y += 22;
 	L_Group(G_RTRAIL, ix, y, iw, 30);
@@ -715,10 +761,10 @@ static float Col_Effects(float x, float y, float w)
 
 	// WEAPONS: the flash at the muzzle, the lightning beam's smoothing (cl_fakeshaft)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + (22 + 30 + 14) + (22 + 34) + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + (22 + 30 + 14) + (22 + 34) + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "WEAPONS");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "MUZZLE FLASH");
 	y += 22;
 	L_Group(G_MUZZLE, ix, y, iw, 30);
@@ -730,10 +776,10 @@ static float Col_Effects(float x, float y, float w)
 
 	// GLOWS: bubbles round blasts and carriers, powerup carriers' glow, flicker
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 2 * (22 + 30 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 2 * (22 + 30 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "GLOWS");
-	y += 22;
+	y += LK_HEAD;
 	L_Label(ix, y, "GLOW BUBBLES");
 	y += 22;
 	L_Group(G_BUBBLE, ix, y, iw, 30);
@@ -747,10 +793,10 @@ static float Col_Effects(float x, float y, float w)
 
 	// SCREEN FLASHES: the tints over the screen (gl_polyblend: all of them, off)
 	y0 = y;
-	UI_Box(Rect(x, y0, w, LK_PAD + 22 + 36 + 14 + 3 * (22 + 34 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
+	UI_Box(Rect(x, y0, w, LK_PAD + LK_HEAD + 36 + 14 + 3 * (22 + 34 + 14) + 36 + LK_PAD), COL_ROW);   // under what's in it
 	y += LK_PAD;
 	L_Title(ix, y, "SCREEN FLASHES");
-	y += 22;
+	y += LK_HEAD;
 	L_Switch(Rect(ix, y, iw, 36), HIT_LPOLY, "FLASHES ON", "gl_polyblend", atoi(L_Get("gl_polyblend")) != 0);
 	y += 36 + 14;
 	L_Label(ix, y + 10, "TAKING DAMAGE");   // (down by its slider: the track sits mid-row)
@@ -770,11 +816,14 @@ static float Col_Effects(float x, float y, float w)
 	return y;
 }
 
-// Tab t: its column on the left (scrolled by the wheel when it's taller than
-// the room, a thin bar saying where), the preview on the right.
+// Tab t: the preview on the right, the page's full height (the screen's
+// shape: as wide as that makes it); its column on the left in what's left
+// (scrolled by the wheel when it's taller than the room, a thin bar saying where).
 static void Draw_Tab(int t, qwl_rect_t r, float dt)
 {
-	qwl_rect_t left = RCutLeft(&r, min(420.0f, r.w * 0.38f), 40), right = r, col = Rect(left.x, left.y, left.w + 14, left.h);
+	const float gap = 24, least = 300;   // least: the column's width at the narrowest (the preview gives way)
+	float pw = (r.h - LK_MAPROW) * qwl_ui.cw / qwl_ui.ch;
+	qwl_rect_t left = RCutLeft(&r, max(least, r.w - gap - pw), gap), right = r, col = Rect(left.x, left.y, left.w + 14, left.h);
 	qwl_scroll_t *sc = &lk_col_scroll[t];
 	float end;
 	sc->max = max(0.0f, lk_col_h[t] - left.h);
@@ -783,7 +832,7 @@ static void Draw_Tab(int t, qwl_rect_t r, float dt)
 	lk_col_rect = col;
 	UI_ClipBegin(col);
 	UI_HitBounds(col);   // what's scrolled out isn't pressable
-	end = t == LK_VIEW ? Col_View(left.x, left.y - sc->pos, left.w, dt)
+	end = t == LK_VIEW ? Col_View(left.x, left.y - sc->pos, left.w, left.y + left.h - sc->pos, dt)
 	    : t == LK_WORLD ? Col_World(left.x, left.y - sc->pos, left.w) : Col_Effects(left.x, left.y - sc->pos, left.w);
 	UI_HitBoundsEnd();
 	UI_ClipEnd();
@@ -875,7 +924,6 @@ qbool Looks_Click(int id)
 	}
 	else if (id >= HIT_LMAP0 && id <= HIT_LMAP_LAST) QWL_Host_PreviewSetMap(lk_map[id - HIT_LMAP0]);
 	else if (id == HIT_LWALK) QWL_Host_PreviewWalk();
-	else if (id == HIT_LPREV || id == HIT_LNEXT) UI_ScrollBy(&lk_img_scroll, (id == HIT_LPREV ? -3 : 3) * 40.0f);   // three chips (36 and the gap)
 	else if (id >= HIT_LSCALE0 && id <= HIT_LSCALE_LAST) {
 		if (!L_Get("crosshairimage")[0] && atoi(L_Get("crosshair")) >= 2) L_Set("crosshairscale", va("%d", id - HIT_LSCALE0));
 		else return true;   // off: the tooltip says why
@@ -911,7 +959,7 @@ qbool Looks_Key(int key, wchar unichar)
 {
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
 		int d = key == K_MWHEELUP ? -1 : 1;
-		if (L_Over(lk_img_rect)) {   // over the styles' row: it scrolls sideways
+		if (L_Over(lk_img_rect)) {   // over the styles' grid: it scrolls
 			UI_ScrollBy(&lk_img_scroll, d * 100.0f);
 			return true;
 		}

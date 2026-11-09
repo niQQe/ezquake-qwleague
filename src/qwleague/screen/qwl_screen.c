@@ -179,6 +179,7 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
 	{ "qwl_settings_tab 7",                "qwl_settings_voice" },
 	{ "qwl_mock lobby 4on4",               "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
+	{ "qwl_tab setup",                     "qwl_setup" },           // SET UP YOUR QUAKE, on PLAYER
 	{ "qwl_settings_tab 8",                "qwl_settings_vfxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },

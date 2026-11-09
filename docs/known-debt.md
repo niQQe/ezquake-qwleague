@@ -35,6 +35,15 @@ Counts are as of this file's last edit.
 - **Big headers:** `engine/api/qwl_api.h` (~900 lines), `screen/qwl_menu.h`
   (~580) and `ui/qwl_ui.h` (~550) are past the header size; split each by
   area behind its one header.
+- **Big files**, each to split with the next batch of `CMakeLists.txt`
+  changes:
+  - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
+    and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
+    drags) is the seam: move it to `qwl_page_setup_player.c`.
+  - `pages/qwl_page_setup_controls.c` (~1050) holds CONTROLS' three tabs.
+    SHOOTING (`Draw_Shoot` and what it calls: YOUR KEYS, the picked key, its
+    weapons' grid; their clicks) is the seam: move it to
+    `qwl_page_setup_shoot.c`.
 - **Generated headers with data:** `qwl_font.h`, `qwl_anims.h`,
   `qwl_avatars.h` and `qwl_facets.h` define static tables. `qwl_font.h`
   reaches every page through `qwl_menu.h`. Move them to the catalog's
