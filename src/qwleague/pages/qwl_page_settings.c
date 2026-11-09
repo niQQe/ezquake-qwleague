@@ -37,7 +37,6 @@ TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
 TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
 TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
-TRANSIENT static qwl_gaze_t set_look;                 // the warrior on the first card: his eyes on the pointer
 
 static settings_page *SetPage(int t, const char **name)
 {
@@ -143,7 +142,6 @@ void Settings_Open(void)
 static void Settings_Enter(void)
 {
 	set_choose = true;
-	UI_PreloadModel(QWL_HERO_MODEL);   // the first card's warrior
 }
 
 void Settings_Close(void)
@@ -421,9 +419,83 @@ static void Draw_SetHelp(qwl_rect_t r, setting *s)
 	}
 }
 
-// The two cards, centred: QWLeague's own setup (PLAY's warrior on it, in
-// what he wears, his eyes on the pointer), or every option ezQuake has.
-static void Draw_Choose(float dt)
+// The cards' art, faint: colour k of the way from the card to c.
+#define CHOOSE_FAINT(c, k) ColorMix(COL_SURFACE_2, (c), (k))
+
+// A bar from x, w long, round-ended, its middle on y.
+static void Choose_Bar(float x, float y, float w, float thick, color_t c)
+{
+	float r = thick / 2;
+	if (w < thick) w = thick;
+	UI_Fill(Rect(x + r, y - r, w - thick, thick), c);
+	UI_Circle(x + r, y, r, c);
+	UI_Circle(x + w - r, y, r, c);
+}
+
+// QWLeague's card's art: the few controls that matter, big and clean, faint
+// and grey on its right and cut by its edge, the logo mark fainter behind them.
+static void Choose_Easy(qwl_rect_t c)
+{
+	const float k = 0.13f, x = c.x + c.w * 0.64f, w = c.w * 0.44f;
+	// a slider's track and knob; a switch's, and what's beside it
+	const float bar = 12, knob_r = 16, sw = 76, sh = 36, sw_r = 13, gap = 20;
+	float mh = c.h * 1.1f, mw = mh * 396.0f / 416.0f, y;   // (logo-mark-white's aspect)
+	color_t track = CHOOSE_FAINT(COL_SURFACE_3, 0.6f), lit = CHOOSE_FAINT(COL_FG_DIM, k), knob = CHOOSE_FAINT(COL_WHITE, k);
+	UI_ClipBegin(RInset(c, 2));
+	UI_PicTint(Rect(c.x + c.w - mw * 0.55f, c.y + (c.h - mh) / 2, mw, mh), "logo-mark-white", CHOOSE_FAINT(COL_ACCENT, 0.05f), 1.0f);
+	y = c.y + c.h * 0.24f;   // a slider
+	Choose_Bar(x, y, w, bar, track);
+	Choose_Bar(x, y, w * 0.62f, bar, lit);
+	UI_Circle(x + w * 0.62f, y, knob_r, knob);
+	y += c.h * 0.17f;        // a switch, on
+	Choose_Bar(x, y, sw, sh, lit);
+	UI_Circle(x + sw - sh / 2, y, sw_r, knob);
+	Choose_Bar(x + sw + gap, y, w - sw - gap, bar, track);
+	y += c.h * 0.17f;        // a switch, off
+	Choose_Bar(x, y, sw, sh, track);
+	UI_Circle(x + sh / 2, y, sw_r, knob);
+	Choose_Bar(x + sw + gap, y, w * 0.7f - sw - gap, bar, track);
+	y += c.h * 0.17f;        // another slider
+	Choose_Bar(x, y, w, bar, track);
+	Choose_Bar(x, y, w * 0.3f, bar, lit);
+	UI_Circle(x + w * 0.3f, y, knob_r, knob);
+	UI_ClipEnd();
+}
+
+// The full experience's art: ezQuake's own options as its pages list them,
+// row on row (headings, names, values), faint on its right and cut by its edges.
+static void Choose_Raw(qwl_rect_t c)
+{
+	settings_page *p = SetPage(0, NULL);
+	const float lh = 34, x = c.x + c.w * 0.56f, w = c.w * 0.62f, k = 0.2f;
+	qwl_text_t head = TLabel(11, CHOOSE_FAINT(COL_FG_2, k)), name = TBody(18, CHOOSE_FAINT(COL_FG_2, k));
+	qwl_text_t value = TBody(18, CHOOSE_FAINT(COL_WHITE, k));
+	float y = c.y + 18;
+	int i, row = 0;
+	head.track = 0.2f;
+	UI_ClipBegin(RInset(c, 2));
+	for (i = 0; p && i < p->count && y < c.y + c.h; i++) {
+		setting *s = &p->settings[i];
+		const char *v = "";
+		if (!SetVisible(s)) continue;
+		if (s->type == stt_separator) {
+			y += row ? 10 : 0;
+			UI_TextBox(Rect(x, y, w, lh), head, HA_LEFT, VA_MIDDLE, UI_Upper(s->label));
+			y += lh;
+			continue;
+		}
+		if (s->cvar) v = s->type == stt_bool ? (s->cvar->value ? "on" : "off") : s->cvar->string;
+		if (row++ % 2 == 0) UI_Fill(Rect(x - 10, y, w + 10, lh), CHOOSE_FAINT(COL_SURFACE_3, 0.25f));
+		UI_TextBox(Rect(x, y, w, lh), name, HA_LEFT, VA_MIDDLE, s->label);
+		UI_TextBox(Rect(x, y, w - 12, lh), value, HA_RIGHT, VA_MIDDLE, v);
+		y += lh;
+	}
+	UI_ClipEnd();
+}
+
+// The two cards, centred: QWLeague's own setup (a few clean controls on it),
+// or every option ezQuake has (its option rows on it).
+static void Draw_Choose(void)
 {
 	static const char *const kicker[2] = { "RECOMMENDED", "EVERYTHING EZQUAKE HAS" };
 	static const char *const line1[2] = { "SET UP YOUR QUAKE", "NO, TAKE ME TO" };
@@ -437,22 +509,19 @@ static void Draw_Choose(float dt)
 	int i;
 	for (i = 0; i < 2; i++) {
 		qwl_rect_t c = Rect(x + i * (w + gap), y, w, h), in = RInset(c, 36);
-		qbool hot = UI_Hover() == HIT_SCHOOSE0 + i;
 		qwl_text_t k = TLabel(9, i ? COL_FG_2 : COL_ACCENT);
 		float old = PushAlpha(HeaderIn(1 + i, 0.06f, 0.5f));
 		k.track = 0.25f;
-		UI_NineSlice(c, 10, hot ? "rr-surface-3" : "rr-surface-2", 1.0f);
-		if (!i) UI_NineSlice(RInset(c, -3), 10, "rim-accent", hot ? 1.0f : 0.55f);
+		UI_GrowBegin(HIT_SCHOOSE0 + i, c);   // pressable: it grows under the pointer
+		UI_NineSlice(c, 10, "rr-surface-2", 1.0f);
+		if (!i) Choose_Easy(c);
+		else Choose_Raw(c);
 		UI_TextAt(in.x, in.y, k, kicker[i]);
 		UI_TextAt(in.x, in.y + 30, THead(34, COL_WHITE), line1[i]);
 		UI_TextAt(in.x, in.y + 76, THead(34, i ? COL_WHITE : COL_ACCENT), line2[i]);
-		UI_Paragraph(in.x, in.y + 140, TBody(14, COL_FG_2), i ? in.w : in.w * 0.6f, 22, say[i]);
+		UI_Paragraph(in.x, in.y + 140, TBody(14, COL_FG_2), in.w * 0.6f, 22, say[i]);
+		UI_GrowEnd();
 		UI_Region(HIT_SCHOOSE0 + i, c);
-		if (!i) {   // the warrior, on the card's right, his feet near its foot
-			float cx = c.x + c.w * 0.8f, foot = c.y + c.h - 18, hh = c.h - 30;
-			Draw_HeroGlow(cx, foot, hh, COL_ACCENT, hot ? 1.0f : 0.7f);
-			Draw_Hero(cx, foot, hh, 0, COL_ACCENT, &set_look, 1, Customization_HeroWear(), dt, HeaderIn(1, 0.06f, 0.5f));
-		}
 		PopAlpha(old);
 	}
 }
@@ -466,7 +535,7 @@ static void Draw_Settings(float dt)
 	int i, slot = 0;
 
 	if (set_choose) {   // the way in first
-		Draw_Choose(dt);
+		Draw_Choose();
 		return;
 	}
 	if (set_tab == SET_VOICE) {   // voice: all of the page its own, from where a sub-bar would be (it has none)
