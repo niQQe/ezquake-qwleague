@@ -834,14 +834,15 @@ def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
 
 
 def map_shot(src, size=(1280, 720)):
-    """A map as a "screenshot" on a Recent games row: its art at 16:9, square
-    cornered (the code cover-crops it to any tile), dimmed a little toward
-    the bottom and left where the drawn scoreboard sits."""
+    """A map as a "screenshot": its art at 16:9, square cornered (the code
+    cover-crops it to any tile), full bright at the top, a light shade toward
+    its foot. A scoreboard drawn over it darkens it for itself (Draw_MapShot):
+    darkened here too, every other use of it went near black."""
     w, h = size
     base = Image.new('RGBA', size, (11, 12, 15, 255))
     if src:
         base.alpha_composite(cover(Image.open(src).convert('RGB'), size).convert('RGBA'))
-    base.alpha_composite(vramp(w, h, lambda t: 255 * (0.30 + 0.35 * t * t), (0, 0, 0)))
+    base.alpha_composite(vramp(w, h, lambda t: 255 * 0.3 * t * t, (0, 0, 0)))
     return base
 
 
