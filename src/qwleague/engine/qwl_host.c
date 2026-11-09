@@ -96,9 +96,44 @@ int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max)
 	return QWL_Host_Pictures("skins", "\\.(png|tga|jpg|pcx)$", names, max);
 }
 
+// The crosshair pictures found so far (QWL_Host_Crosshairs).
+typedef struct { char (*names)[QWL_SKIN_NAME]; int max, n; } host_found_t;
+
+// A crosshairs/ picture on the search path: its name kept once (a .png and a
+// .tga of one name, or the same one in two places, are one). A name too long
+// to keep whole is skipped: cut, it would name no picture.
+static int Host_CrosshairFound(char *path, int size, void *parm)
+{
+	host_found_t *f = parm;
+	const char *base = COM_SkipPath(path), *dot = strrchr(base, '.');
+	size_t len = dot ? (size_t)(dot - base) : strlen(base);
+	int i;
+	(void)size;
+	if (!len || len >= QWL_SKIN_NAME) return 1;
+	for (i = 0; i < f->n; i++)
+		if (!strncasecmp(f->names[i], base, len) && !f->names[i][len]) return 1;
+	if (f->n >= f->max) {
+		QWL_TableFull("crosshair pictures (the caller's max)", f->max);
+		return 0;
+	}
+	memcpy(f->names[f->n], base, len);
+	f->names[f->n++][len] = '\0';
+	return 1;
+}
+
+static int Host_NameCmp(const void *a, const void *b)
+{
+	return strcasecmp(a, b);
+}
+
 int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max)
 {
-	return QWL_Host_Pictures("crosshairs", "\\.(png|tga|jpg)$", names, max);
+	static char *const match[] = { "crosshairs/*.png", "crosshairs/*.tga", "crosshairs/*.jpg" };
+	host_found_t f = { names, max, 0 };
+	int i;
+	for (i = 0; i < (int)(sizeof(match) / sizeof(*match)); i++) FS_EnumerateFiles(match[i], Host_CrosshairFound, &f);
+	if (f.n > 1) qsort(names, f.n, QWL_SKIN_NAME, Host_NameCmp);
+	return f.n;
 }
 
 qbool QWL_Host_SkinIs32(const char *name)

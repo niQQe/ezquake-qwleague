@@ -66,8 +66,11 @@ int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
 // is, forced colours don't show on it (they do on a classic .pcx).
 qbool QWL_Host_SkinIs32(const char *name);
 
-// The crosshair pictures there are (<gamedir>/crosshairs: .png, .tga, .jpg),
-// by name: what `crosshairimage` takes.
+// The crosshair pictures there are, by name (what `crosshairimage` takes),
+// sorted, each once: crosshairs/ .png, .tga, .jpg anywhere the game finds
+// one (ezquake/, the game's folder, paks and pk3s). At most max, a console
+// line once when there are more. Main thread (it walks the search path:
+// asked for once on arriving, not each frame).
 int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max);
 
 // A crosshair where SET UP MY QUAKE asks (r_draw.c): style (`crosshair`) or

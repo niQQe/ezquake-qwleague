@@ -89,6 +89,9 @@ qbool			VFS_COPYPROTECTED(struct vfsfile_s *vf);
 
 // some general function to open VFS file, except TCP
 vfsfile_t *FS_OpenVFS(const char *filename, char *mode,relativeto_t relativeto);
+// QWLeague (qwl_host.c's crosshairs): declared here, was file-local in fs.c. Every file matching match
+// ("dir/*.ext") on the search path, paks and pk3s too: func(name, size, parm) each, 1 to go on.
+void FS_EnumerateFiles (char *match, int (*func)(char *, int, void *), void *parm);
 
 // TCP VFS file
 vfsfile_t *FS_OpenTCP(char *name);

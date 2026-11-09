@@ -25,7 +25,8 @@ handful of calls, each marked `QWLeague` where it sits:
   `R_TextureSetTrilinear`), `r_local.h` (`GLM_/GLC_QWL_WorldGamma`) and
   `settings_page.h` (`Settings_Step` & co, for SETTINGS' option pages).
   `QWL_Draw_CrosshairPreview` is declared in `qwl_host.h` and defined in
-  `r_draw.c`.
+  `r_draw.c`. `fs.h` declares upstream's `FS_EnumerateFiles` (file-local in
+  `fs.c` before) for `QWL_Host_Crosshairs`.
 - **Engine defaults changed:** `s_khz` 44 (stock 11, `snd_main.c`),
   `MAX_MULTI_IMAGE_BATCH` 16384 (4096, `glm_draw.h`), and `qwl/` sounds kept
   stereo (`snd_mem.c`).
