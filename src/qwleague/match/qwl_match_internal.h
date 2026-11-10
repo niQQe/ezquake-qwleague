@@ -20,7 +20,8 @@ enum {
 	HIT_MV_JOIN, HIT_MV_MIC, HIT_MV_EARS,               // your team's voice (qwl_match_voice.c): in / out, your mic, your ears...
 	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
 	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,   // ...its slider, mute, server mute, the panel, outside it
-	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS                 // a match called off, told (qwl_match_outcome.c): the verdict's OK, the notice's DISMISS
+	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS,                // a match called off, told (qwl_match_outcome.c): its OK, its DISMISS
+	HIT_AFTER_NEXT, HIT_AFTER_REQUEUE                   // the series over: its summary's NEXT (the progression), REQUEUE (qwl_match_after.c)
 };
 
 #define MATCH_FACE_LINE 0.025f     // a portrait's frame, in its side's colour (the lobby's, VS's): this thin (of its slot)...
@@ -70,11 +71,13 @@ void         Match_MockServers(void);          // qwl_mock servers: production's
 // clan), what survives a reload; the progression's made-up numbers.
 qbool MatchMock_Kits(void);
 void  MatchMock_Persist(qwl_persist_t *p);
+void  MatchMock_EndThink(void);   // every frame: qwl_mock slowmo's and end's runs (the screen asked up or down)
 #define PROGRESS_FEATS 3   // the progression's feat slots
 typedef struct {
 	int delta;   // the match's rating's move
 	struct { const char *name, *desc; int rarity; } feat[PROGRESS_FEATS];   // the feats it unlocked (rarity: RarityHex's)
 	int matches, wins, frags, damage;   // the career's counts before it
+	int elo;                            // your Elo after it (the series over's summary, the progression: in place of your account's)
 } qwl_progress_mock_t;
 extern const qwl_progress_mock_t progress_mock;
 
@@ -171,6 +174,7 @@ typedef enum { RC_FRAGS, RC_DEATHS, RC_DMG, RC_EWEP, RC_RA, RC_YA, RC_GA, RC_MH,
 typedef struct {
 	char  name[40], avatar[64];
 	int   team, stat[RC_COUNT];   // team: 1 yours, 2 theirs; a stat -1: not known (the client isn't sent it)
+	int   top, bottom;            // their shirt and pants as the game has them (0-13; -1: not known)
 	qbool me;
 } qwl_result_player_t;
 typedef struct {
@@ -179,6 +183,8 @@ typedef struct {
 	char  map[MAX_QPATH], side[2][40];   // the map; each side's name (1on1: the player's)
 	int   map_no, maps;           // its place in the series, of...
 	int   won_us, won_them;       // ...the maps each side had won before it
+	char  series_map[QWL_MM_SERIES][QWL_MAP_NAME];   // the series' maps in order (`maps` of them)...
+	int   series_won[QWL_MM_SERIES];                  // ...each one's winner (1 yours, 2 theirs; 0 not played)
 	char  mode[32];               // ("RANKED 1ON1")
 	int   session;                // (the game's) its match
 	qbool real;                   // from the game (else the mock's)
@@ -188,9 +194,10 @@ typedef struct {
 	char  end_title[48], end_body[128];   // the series over not played out (a forfeit): the server's words for it ("" none)
 	int   elo_delta;              // the series over: your rating's move...
 	qbool elo_known;              // ...if the server's said it
+	float qwlr;                   // the series over: your QWLR over it (< 0: not known; the demos' analysis brings it)
 } qwl_result_t;
-// (qwl_mock) a map mid-series; the last; straight to its end, won or lost, or won by forfeit
-typedef enum { AFTER_MAP, AFTER_FINAL, AFTER_VICTORY, AFTER_DEFEAT, AFTER_FORFEIT } qwl_after_mock_t;
+// (qwl_mock) a map mid-series; the series over, won, lost, or won by forfeit
+typedef enum { AFTER_MAP, AFTER_VICTORY, AFTER_DEFEAT, AFTER_FORFEIT } qwl_after_mock_t;
 int   Result_Frags(const qwl_result_t *r, int team);
 qbool Result_SeriesOn(const qwl_result_t *r);   // the series goes on after this map
 qbool Result_SeriesWon(const qwl_result_t *r);  // ...over: your side took it
@@ -200,19 +207,33 @@ qbool Result_FromGame(const qwl_mm_t *mt);      // a map of match mt just ended 
 void  Result_FromSession(const qwl_mm_t *mt);   // ...its series over by the server's word alone (no map's end seen): its result
 void  Result_Refresh(const qwl_mm_t *mt);       // ...the session moved on: the views told
 void  Result_Mock(int mode, qwl_after_mock_t kind);   // ...made up (qwl_mock score ...)
+void  Result_MockDemo(int mode, qbool won);    // ...made up around a demo at its intermission (qwl_mock end; mode -1: its sides' size's)
 void  Result_Persist(qwl_persist_t *p);
 
 // The views after a map (qwl_match_after.c), as the state runs them: it
 // shows them (After_Show), keeps them told (After_Update); they tell it when
 // they're done (Match_AfterDone).
-void  After_Show(const qwl_result_t *r, qbool at_victory);   // a map's result: its views from the board (or, the mock's, the victory)
-void  After_Update(const qwl_result_t *r);                   // ...the server's newer word on it
+// A map's result: its views from the first (the series over: VICTORY /
+// DEFEAT held till its NEXT, then the progression).
+void  After_Show(const qwl_result_t *r);
+void  After_ShowSummary(const qwl_result_t *r);   // ...the series over, its sting seen already: from its summary
+void  After_Update(const qwl_result_t *r);        // ...the server's newer word on it
 void  After_Persist(qwl_persist_t *p);
 
 // The views after a map, t seconds into each.
 void  Scoreboard_Draw(const qwl_result_t *r, float t);
 void  Series_Draw(const qwl_result_t *r, float t);
-void  Victory_Draw(const qwl_result_t *r, float t);
+void  Victory_Draw(const qwl_result_t *r, float t);   // the series over: VICTORY / DEFEAT, then its summary (all of the screen)
+void  Victory_Summary(const qwl_result_t *r, float t);   // ...its summary on its own, out of black (its sting seen already)
+// ...before it (for now only the mocks': qwl_mock slowmo, end): the sting
+// over the game's end, the game going on under it (the screen down); both
+// sides lined up (all of the screen); the play of the game over its replay
+// through p's eyes (the screen down), LINEUP_SECS / POTG_SECS long.
+#define POTG_SECS   12.0f
+#define LINEUP_SECS 9.0f
+void  Victory_Overlay(qbool won, float t);
+void  Potg_Draw(const qwl_result_player_t *p, float t);
+void  Lineup_Draw(const qwl_result_t *r, float t);
 void  Progress_Draw(const qwl_result_t *r, float t);
 
 // The flow's modals (Overwatch's): a band across the screen, the strip under
@@ -249,6 +270,7 @@ float Reveal_JoinAt(int n);   // seconds into it the modal comes up (all landed,
 #define MATCH_CUE_NONE  -1e9f   // ...a clock not heard yet...
 #define MATCH_CUE_FRESH 0.3f    // ...first heard this soon after its start: from just before it (what's at 0 plays)
 void  MatchFx_Cue(float was, float t, float at, qwl_snd_t s);
+void  MatchFx_CueMap(float was, float t, float at, const char *map);   // ...the announcer saying map's name (UI_SoundMap)
 float MatchFx_Heard(float heard, float t);   // where it was: as last heard; not yet (or gone back: a new run), from now (or its start)
 
 // The flow's light (qwl_match_fx.c).

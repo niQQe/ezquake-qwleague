@@ -37,6 +37,10 @@ Counts are as of this file's last edit.
   area behind its one header.
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
   changes:
+  - `match/qwl_match_state.c` (~1090 lines) holds the queue, the match and
+    the way into it. The intro and its preview (`Intro_Think`,
+    `Match_Intro*`, `Match_IntroPreview`) are the seam: move them to
+    `qwl_match_state_intro.c`.
   - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
     and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
     drags) is the seam: move it to `qwl_page_setup_player.c`.
@@ -127,9 +131,9 @@ Counts are as of this file's last edit.
   - A finished clip download is moved into place with
     `remove(path); rename(tmp, path)` (`qwl_clip.c`), which isn't atomic.
 - **`Q_calloc(bw * bh, 4)`** in `qwl_text.c` multiplies in `int`.
-- **Sounds load on first play:** `UI_Sound` calls `S_PrecacheSound`
-  as it plays, not at start, so the first play of each can stall a
-  frame.
+- **Sounds load on first play:** `UI_Sound` and `UI_SoundMap` call
+  `S_PrecacheSound` as they play, not at start, so the first play of each
+  can stall a frame.
 
 **Input, text, numbers**
 - **Integer narrowing:** `QWLA_JInt` narrows `json_int_t` to `int`
@@ -180,7 +184,9 @@ Counts are as of this file's last edit.
 - **`PAGE_FMT`** (the OAuth loopback page, `qwl_api_auth.c`) is a format
   string held in a `const char *`, so `-Wformat` can't see it.
 - **`curtime` driving motion:** a `sin(curtime)` in `qwl_match_state.c`
-  and in the mocks, and the replay controls' fade (`qwl_page_replay.c`).
+  and in the mocks, the replay controls' fade (`qwl_page_replay.c`), and
+  `qwl_mock slowmo`'s sting over the game (its clock runs on `curtime`: the
+  UI's stands still while nothing of it draws).
 - **Ring-buffer functions** (`FmtThousands`, `FmtDate`, `Fr_Mode`,
   `MrTeamLabel` and others) don't say "main thread" in their comments.
 - **A problem line under the player's prefix:** "QWLeague: no API lock"

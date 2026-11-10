@@ -948,7 +948,7 @@ void SCR_UpdateScreenPlayerView(int flags)
 				R_PostProcessScene();
 			}
 
-			QWL_Host_WorldGamma();   // QWLeague: the flyover under the menu in the player's gamma
+			QWL_Host_WorldGamma();   // QWLeague: the flyover under the menu (the game under its end views) in the player's gamma
 		}
 	}
 

@@ -30,8 +30,9 @@ either side of it, then the game.
 #define IN_TITLE_Y     0.1f     // what it is and the map, top centre, this far down...
 #define IN_TOP_SHADE   0.8f     // what it is and the map, top centre: over a shade this dark at the top...
 #define IN_TOP_SHADE_H 0.32f    // ...falling off over this much of the screen
-#define IN_SND_HIT     0.12f    // its sounds: VS slamming in this far after the map (the blast at its brightest), its riser out of the black...
-#define IN_SND_LEAD    0.33f    // ...this long before it (qwl_sounds.py's VS_HIT); the sides sweeping in as they come (IN_SIDES)
+// Its sounds: VS's hit as it's born (IN_VS) and a sub-bass hit under it, the
+// announcer saying the map...
+#define IN_SND_MAP     1.35f    // ...this far after it
 
 TRANSIENT static float in_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
 TRANSIENT static double in_from;                     // when it began on the UI's clock: the flyover runs on real time (held, it keeps flying)
@@ -93,8 +94,9 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 // screen, sparks flung up with it (MatchFx_Blast) — and gone, VS born of it
 // (IN_VS) white-hot, cooling to its colours; VS drawing in (IN_VS_IN) as the
 // sides come in either side (IN_SIDES), the map's name top centre; a hold;
-// all of it going to the game, your view (INTRO_OUT_AT). Its sounds: a riser
-// out of the black into VS slamming in, the sides sweeping in. t: seconds into
+// all of it going to the game, your view (INTRO_OUT_AT). Its sounds: a
+// cinematic hit as VS is born over a sub-bass one, then the announcer
+// saying the map (one it has a word for). t: seconds into
 // it; a preview (qwl_intro) without a match: the mock's players.
 
 // Which of the series' maps `map` is (1 on): the first of them not played
@@ -117,8 +119,9 @@ void Intro_Draw(float t)
 	float out = 1 - EaseInOutCubic(Clamp01((t - INTRO_OUT_AT) / (INTRO_SECS - INTRO_OUT_AT)));
 	float m = t - IN_MAP_AT, cx = CW / 2, cy = CH * 0.5f, old, was = MatchFx_Heard(in_heard, t);
 	float sides = EaseOutCubic(Clamp01((m - IN_SIDES) / IN_SIDES_T));   // (half way through VS drawing in)
-	MatchFx_Cue(was, t, IN_MAP_AT + IN_SND_HIT - IN_SND_LEAD, QWL_SND_VS);
-	MatchFx_Cue(was, t, IN_MAP_AT + IN_SIDES, QWL_SND_VS_SIDES);
+	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_INTRO);
+	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);
+	MatchFx_CueMap(was, t, IN_MAP_AT + IN_SND_MAP, map);
 	if (t < in_heard || in_heard == MATCH_CUE_NONE) in_from = UI_Now() - t;   // begun (again)
 	in_heard = t;
 	old = PushAlpha(out);

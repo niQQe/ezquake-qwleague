@@ -4,8 +4,9 @@ another over the map just played:
 
 	the series going on    the scoreboard, the series' score, then black and
 	                       SWITCHING MAP till the next map's up (the game)
-	the series over        the scoreboard, VICTORY / DEFEAT, the progression,
-	                       then the menu
+	the series over        once its game's been left: VICTORY / DEFEAT, then
+	                       its summary, held till its NEXT (or REQUEUE), then
+	                       the progression and its feats, then the menu
 
 The result is the match's state's (qwl_match_state.c: the game's, the
 server's word on the series, or the mock's): it shows them (After_Show),
@@ -24,10 +25,7 @@ mid-series it closes them (back to the game), over it goes to the next view.
 #define AF_SWITCH_HOLD   0.4f    // ...black at least this long...
 #define AF_SWITCH_OUT    0.6f    // ...then going over this...
 #define AF_SWITCH_MAX    45.0    // ...the next map not up in this (curtime): given up on
-#define AF_VICTORY_SECS  6.0f    // the series over: VICTORY this long...
-#define AF_PROGRESS_AT   (AF_BOARD_SECS + AF_VICTORY_SECS)
-#define AF_PROGRESS_SECS 9.0f    // ...the progression this long (or till ESC)...
-#define AF_END_AT        (AF_PROGRESS_AT + AF_PROGRESS_SECS)
+#define AF_PROGRESS_SECS 9.0f    // the series over, past VICTORY / DEFEAT (its NEXT): the progression this long (or till ESC)...
 #define AF_END_T         0.6f    // ...then going over this, to the menu
 #define AF_GROUND_DIM    0.62f   // the map under it all darkened this much
 #define AF_NEXT_R        60      // the countdown to the next map: top right, this far in, this far down, in this much width
@@ -42,27 +40,32 @@ static struct {
 	qwl_result_t r;            // what it shows (the state's, as last told)
 	double switch_at, done_at; // the series going on, the switch to the next map: begun (UI_Now; 0: not yet), the next map up (0: not yet)
 	double switch_real;        // ...begun then (curtime: what it waits on runs on the engine's clock)
+	double next_at;            // the series over: VICTORY / DEFEAT's NEXT pressed then, the progression from then (UI_Now; 0: not yet)
+	qbool  summary;            // ...its sting seen already (over the game's end): its summary on its own
 } af;
 
-void After_Show(const qwl_result_t *r, qbool at_victory)
+void After_Show(const qwl_result_t *r)
 {
 	memset(&af, 0, sizeof(af));
 	af.r = *r;
-	af.at = UI_Now() - (at_victory ? AF_BOARD_SECS : 0);
+	af.at = UI_Now();
+}
+
+void After_ShowSummary(const qwl_result_t *r)
+{
+	After_Show(r);
+	af.summary = true;
 }
 
 // The state's newer word on the map (its winner, the series over): the
 // views take it; the series over while switching to a next map that won't
-// come: on to the victory.
+// come: closed (the state shows the series' end once its game's left).
 void After_Update(const qwl_result_t *r)
 {
 	qbool was_on = Result_SeriesOn(&af.r);
 	if (!af.at) return;
 	af.r = *r;
-	if (was_on && !Result_SeriesOn(&af.r) && af.switch_at) {
-		af.at = UI_Now() - AF_BOARD_SECS;
-		af.switch_at = af.done_at = af.switch_real = 0;
-	}
+	if (was_on && !Result_SeriesOn(&af.r) && af.switch_at) After_Close();
 }
 
 void After_Close(void)
@@ -135,27 +138,34 @@ static qbool After_SeriesOn(float t)
 	return true;
 }
 
-// The series over: the board, VICTORY (or DEFEAT), the progression, each
-// going over into the next; then all of it going, to the menu (the server's
-// closing).
+// VICTORY / DEFEAT and its summary, t seconds in; its summary alone once its
+// sting's been seen.
+static void Af_Victory(float t)
+{
+	if (af.summary) Victory_Summary(&af.r, t);
+	else Victory_Draw(&af.r, t);
+}
+
+// The series over (its game left): VICTORY / DEFEAT, then its summary,
+// held till its NEXT; then going over into the progression; then all of it
+// going, to the menu.
 static qbool After_SeriesOver(float t)
 {
-	float bo = 1 - Clamp01((t - AF_BOARD_SECS) / AF_OUT_T), vo = 1 - Clamp01((t - AF_PROGRESS_AT) / AF_OUT_T);
-	float out = 1 - EaseInOutCubic(Clamp01((t - AF_END_AT) / AF_END_T)), o;
+	float tp = af.next_at ? (float)(UI_Now() - af.next_at) : -1, so = 1 - Clamp01(tp / AF_OUT_T);
+	float out = 1 - EaseInOutCubic(Clamp01((tp - AF_PROGRESS_SECS) / AF_END_T)), o;
+	if (tp < 0) {   // (all of the screen, till its NEXT)
+		Af_Victory(t);
+		return true;
+	}
 	if (out <= 0) { After_Done(false); return false; }
 	o = PushAlpha(out);
-	Af_Ground(t);
-	if (bo > 0) {
-		float bo2 = PushAlpha(bo);
-		Scoreboard_Draw(&af.r, t);
-		PopAlpha(bo2);
+	Af_Ground(tp);
+	Progress_Draw(&af.r, tp);
+	if (so > 0) {   // VICTORY / DEFEAT going over the progression
+		float so2 = PushAlpha(so);
+		Af_Victory(t);
+		PopAlpha(so2);
 	}
-	if (t >= AF_BOARD_SECS && vo > 0) {
-		float vo2 = PushAlpha(vo);
-		Victory_Draw(&af.r, t - AF_BOARD_SECS);
-		PopAlpha(vo2);
-	}
-	if (t >= AF_PROGRESS_AT) Progress_Draw(&af.r, t - AF_PROGRESS_AT);
 	PopAlpha(o);
 	return true;
 }
@@ -169,16 +179,31 @@ qbool After_Draw(void)
 }
 
 // ESC (a click, ENTER, SPACE): mid-series, closes it (the game, its own board,
-// under it); the series over, on to the next view (the last: out).
+// under it). The series over: on VICTORY / DEFEAT, its NEXT (a click on it,
+// ENTER, SPACE) on to the progression, its REQUEUE (a click on it) out and
+// searching again (the queue's own press, PLAY's), ESC out to the menu; on
+// the progression, any of them on to its end.
 qbool After_Key(int key)
 {
-	float t;
 	if (!af.at) return false;
 	if (key != K_ESCAPE && key != K_MOUSE1 && key != K_ENTER && key != K_SPACE) return true;
 	if (Result_SeriesOn(&af.r)) { After_Done(true); return true; }
-	t = (float)(UI_Now() - af.at);
-	af.at = UI_Now() - (t < AF_BOARD_SECS ? AF_BOARD_SECS : t < AF_PROGRESS_AT ? AF_PROGRESS_AT : AF_END_AT);
+	if (af.next_at) af.next_at = min(af.next_at, UI_Now() - AF_PROGRESS_SECS);
+	else if (key == K_ESCAPE) After_Done(false);
+	else if (key == K_MOUSE1 && UI_Hover() == HIT_AFTER_REQUEUE) {
+		After_Done(false);
+		if (!Match_QueueCount()) Match_QueuePrimary();   // (the picked queue, as PLAY's press)
+	}
+	else if (key != K_MOUSE1 || UI_Hover() == HIT_AFTER_NEXT) {
+		af.next_at = UI_Now();
+		UI_Sound(QWL_SND_CONFIRM);
+	}
 	return true;
+}
+
+qbool After_Pointer(void)
+{
+	return af.at && !af.next_at && !Result_SeriesOn(&af.r);
 }
 
 void After_Persist(qwl_persist_t *p)

@@ -1,8 +1,8 @@
 /*
 QWLeague screen — over the game: who's talking in voice.
 
-The engine's overlay hook (cl_screen.c) calls Menu_QWLeague_DrawOverlay while
-the screen is down; with voice on (and qwl_voice_hud) it draws, down the left,
+Over the game, the screen down (the engine's overlay hook: qwl_screen.c's
+Menu_QWLeague_DrawOverlay), with voice on (and qwl_voice_hud): down the left,
 a pill for everyone in your channel who's talking right now — you among them
 while you're going out — and a standing line when you're muted, deafened or
 voice is reconnecting, so a silent mic is never a mystery mid-fight.
@@ -40,15 +40,18 @@ static float VoiceHud_Line(float x, float y, const char *text, color_t c)
 	return y + VH_LINE_H + VH_GAP;
 }
 
-void Menu_QWLeague_DrawOverlay(void)
+qbool VoiceHud_Up(void)
+{
+	return QWL_Voice_Active() && qwl_voice_hud.integer;
+}
+
+void VoiceHud_Draw(void)
 {
 	qwl_voice_status_t st;
 	float x, y;
 	int i;
 
-	if (!QWL_Voice_Active() || !qwl_voice_hud.integer) return;
 	QWL_Voice_Status(&st);
-	UI_BeginFrame();
 	x = 24;
 	y = CH * 0.34f;
 	if (st.state == QWL_VOICE_LOST || st.state == QWL_VOICE_CONNECTING || st.state == QWL_VOICE_TICKET) y = VoiceHud_Line(x, y, "VOICE  -  CONNECTING", COL_GOLD);
@@ -61,6 +64,4 @@ void Menu_QWLeague_DrawOverlay(void)
 		VoiceHud_Pill(x, y, p->name, p->level, p->me);
 		y += VH_PILL_H + VH_GAP;
 	}
-	UI_EndFrame();
-	UI_FinishFrame();
 }

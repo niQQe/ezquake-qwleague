@@ -440,6 +440,7 @@ void UI_PreloadModel(const char *path)
 static float model_reflect;   // UI_ModelReflect: the next UI_Model's mirror in the floor
 #define MODEL_SAMPLE 2.0f     // a model drawn at this many times the screen's pixels (smooth edges)...
 static float model_sample = MODEL_SAMPLE;   // ...the next one's (UI_ModelSample)
+static float model_lit = 1;   // UI_ModelLit: the next UI_Model's light, times its own
 
 void UI_ModelReflect(float a)
 {
@@ -454,6 +455,11 @@ void UI_ModelSample(float k)
 	model_sample = k;
 }
 
+void UI_ModelLit(float k)
+{
+	model_lit = k;
+}
+
 // A model drawn live (qwl_model3d.h): standing with its foot at (fx, fy),
 // in a square h canvas units a side (times zoom: brought closer, the picture
 // stops at the screen's height and the camera narrows instead; zoom under 1:
@@ -466,15 +472,17 @@ void UI_ModelSample(float k)
 // can't be drawn, or isn't loaded yet (UI_PreloadModel).
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha)
 {
-	float reflect = model_reflect, sample = model_sample;
+	float reflect = model_reflect, sample = model_sample, lit_k = model_lit;
 	float full = h * max(1, zoom), px, foot = 1, top, k;
 	qwl_model_view_t view;
 	qwl_rect_t r;
 	mpic_t pic;
 	byte rgba[4];
 
-	model_sample = MODEL_SAMPLE;   // one call's, both (even one culled)
+	model_sample = MODEL_SAMPLE;   // one call's, all of them (even one culled)
 	model_reflect = 0;
+	model_lit = 1;
+	lit *= lit_k;
 	pic_fade = 1;                  // (a picture's fade-in, not the last one found's)
 	h = min(full, qwl_ui.ch);
 	if (zoom < 1) h = min(h / max(zoom, 0.2f), qwl_ui.ch);   // room round it: the picture bigger (the camera wider, below)

@@ -1,6 +1,6 @@
 /*
 QWLeague match — 2. the lobby, after the ready modal (Overwatch's map vote, the
-web's ballot): on the ground's greys the modal laid, VOTE FOR YOUR MAPS and the
+web's ballot): on the match's backdrop the modal laid, VOTE FOR YOUR MAPS and the
 seconds left, its bars either side shrinking as they run; every map in the
 mode's season pool (/api/season/maps) as a card — its shot, its name, its
 chance of being played, a pick and a ban; your side down the left, theirs

@@ -36,8 +36,10 @@ void  QWL_Host_SetReplayNeutral(float n);
 // engine applies them.
 void  QWL_Host_PlayerGamma(float *gamma, float *contrast);
 
-// The game's scoreboard up or down (sbar.c's sb_showscores): a replay's TAB.
+// The game's scoreboard up or down (sbar.c's sb_showscores): a replay's TAB;
+// whether it's up (the player's TAB too, either board).
 void  QWL_Host_ShowScores(qbool show);
+qbool QWL_Host_ScoresUp(void);
 
 // A text field of the screen has the focus: the UI says so each frame it
 // draws one (UI_TextField). While it does, what's typed reaches the screen
@@ -46,6 +48,18 @@ void  QWL_Host_ShowScores(qbool show);
 // built-in US map (keys.c; in_builtinkeymap 1 keeps that).
 void  QWL_Host_TextFocus(void);
 qbool QWL_Host_WantsText(void);
+
+// The match's end in slow motion, faked: the mouse turning k times as fast
+// (clamped to 0.05-1) while the UI asks for it each frame (in_sdl2.c takes
+// MouseScale; 1 once it's not asked for); the local game's players (none: nothing) moving at
+// this top speed, the server's and this client's prediction alike (0: the
+// game's own again). The screen's views over the game at its end: the frame
+// in neutral gamma while they ask for it each frame, the 3D view under them
+// still in the player's (as the flyover's).
+void  QWL_Host_SlowMouse(float k);
+float QWL_Host_MouseScale(void);
+void  QWL_Host_LocalSpeed(float maxspeed);
+void  QWL_Host_OverlayNeutral(void);
 
 // A camera over the game in the player's place: the UI asks for it each frame
 // it wants it (VS, the way into a match: the map flown over behind it), t
@@ -56,7 +70,7 @@ qbool QWL_Host_Camera(vec3_t org, vec3_t ang);   // the view's, when asked, and 
 qbool QWL_Host_ShowSelf(void);                    // ...the camera's away from the player: their own model drawn
 void  QWL_Host_DrawLandFade(void);                // ...over everything 2D: the black it comes out of
 qbool QWL_Host_Landing(void);                     // ...it's on its way in: no HUD, no crosshair till it's there
-void  QWL_Host_WorldGamma(void);                  // after the 3D view: the flyover in the player's gamma (the menu's neutral over it)
+void  QWL_Host_WorldGamma(void);                  // after the 3D view: the flyover / the game under the end's views in the player's gamma
 
 // The player skins there are (<gamedir>/skins: .png, .tga, .jpg, .pcx), by
 // name, each once, in order; how many (max at most). SET UP MY QUAKE's skins.

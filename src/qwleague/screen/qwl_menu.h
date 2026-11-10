@@ -184,15 +184,26 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): the pointer
 // coming onto something to press, a click (a page change too), a confirm
 // (play, buy, join, watch), a cancel or a way back, a notification
-// arriving, a page arriving (with the click). UI_Sound plays one
-// (qwl_menu_common.c).
+// arriving, a page arriving (with the click). Then the match flow's: the
+// vote's last seconds, the draw's swell; a map drawn landing (each over the
+// one before), the last, VS; the search started; the announcer's VOTE FOR
+// YOUR MAPS, a cinematic hit under it; the ready check up (the web's: Quad),
+// ENTERING GAME up after the draw; VS born of the blast (the way into the
+// game), a sub-bass hit under it; the series over: VICTORY's hit, DEFEAT's,
+// the sub-bass hit under either (louder).
+// UI_Sound plays one (qwl_menu_common.c).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
-               QWL_SND_CLOCK, QWL_SND_RISE,                                                           // the match flow's: the vote's last seconds, the draw's swell...
-               QWL_SND_REVEAL, QWL_SND_REVEAL_LAST, QWL_SND_VS, QWL_SND_VS_SIDES,                    // ...a map drawn landing (each over the one before), the last, VS...
-               QWL_SND_QUEUE, QWL_SND_VOICE_VOTE, QWL_SND_VOTE_HIT,                                  // ...the search started; the announcer: VOTE FOR YOUR MAPS, a cinematic hit under it
-               QWL_SND_READY, QWL_SND_ENTER,                                                          // ...the ready check up (the web's: Quad), ENTERING GAME up after the draw
+               QWL_SND_CLOCK, QWL_SND_RISE,
+               QWL_SND_REVEAL, QWL_SND_REVEAL_LAST, QWL_SND_VS,
+               QWL_SND_QUEUE, QWL_SND_VOICE_VOTE, QWL_SND_VOTE_HIT,
+               QWL_SND_READY, QWL_SND_ENTER,
+               QWL_SND_INTRO, QWL_SND_VS_BASS,
+               QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
                QWL_SND_COUNT } qwl_snd_t;
 void UI_Sound(qwl_snd_t s);
+// The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
+// not a plain name: silent.
+void UI_SoundMap(const char *map);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
@@ -516,11 +527,15 @@ qbool Splash_Command(const char *name);   // qwl_splash: it again
 #define TRI_H 0.8660254f   // an equilateral triangle's height, of its side (the ground's cells, the queue's facets)
 void Ground_Update(int scene, color_t hue, float stage);   // once a frame: the page it's under (its tab), its own colour (0: none), how much of it is a lit stage; a change, and it arrives again
 void Ground_Draw(qbool over);                    // all of it (Draw_Backdrop); over: laid faded over content, nothing under its cells
-void Ground_DrawDim(float k, float t);           // the greys alone, dimmed (under the ready modal as everyone's in), k of it, t into it
+// The ground's greys alone, as a page's ground has them, under no page
+// (VICTORY / DEFEAT): k of it, t into its arrival.
+void Ground_DrawGreys(float k, float t);
 
 // ---- shell (qwl_menu_shell.c)
 void Draw_Backdrop(void);
 void Backdrop_Hole(qwl_rect_t r);   // no backdrop in r next frame (asked each frame): the game under the screen shows there
+void Backdrop_Match(void);           // the match's backdrop in place of the ground next frame (asked each frame: the lobby, a match's room)
+void Draw_MatchBackdrop(float k);    // ...it, k of it (its mark settling in as k comes up): the series over's summary draws it itself
 void Draw_BackdropBand(qwl_rect_t band);
 void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
@@ -604,5 +619,9 @@ void  VoiceLab_Draw(qwl_rect_t page, float dt);
 qbool VoiceLab_Click(int id);
 qbool VoiceLab_Key(int key);
 void  VoiceLab_Mouse(const mouse_state_t *ms);
+// Over the game (qwl_voice_hud.c): whether it draws (voice on, qwl_voice_hud),
+// and that, inside the caller's UI frame.
+qbool VoiceHud_Up(void);
+void  VoiceHud_Draw(void);
 
 #endif

@@ -1285,6 +1285,80 @@ def topbar_play_aura():
     im = Image.new('RGBA', big.size, (255, 92, 40, 255)); im.putalpha(big)
     return im
 
+def summary_ground():
+    """The series' summary's ground, after Overwatch's rank screen (measured
+    off a screenshot): near black at the top, lighter down to the middle and
+    on; the sides glowing in, brightest about the middle height, the middle
+    left dark. Its colours ours: black and greys, not their blue. Smooth:
+    drawn stretched to the screen."""
+    import numpy as np
+    W, H = 512, 288
+    X, Y = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
+    top, mid, side = np.array([4, 4, 5]), np.array([11, 11, 12]), np.array([30, 30, 33])
+    down = np.clip(Y / 0.55, 0, 1); down = down * down * (3 - 2 * down)        # dark at the top, lighter to the middle
+    base = top + (mid - top) * down[..., None]
+    out = np.abs(X - 0.5) * 2                                                  # 0 the middle, 1 a side
+    g = out ** 2.2 * (0.55 + 0.45 * np.exp(-((Y - 0.55) / 0.42) ** 2))          # the sides' glow, brightest about the middle height
+    im = base + (side - base) * g[..., None]
+    return Image.fromarray(np.clip(im, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
+
+LOGO_BIG_H = 2048   # the logo's mark as a background, this tall: drawn far past the screen's height, still crisp
+LOGO_PATHS = ('path4', 'path5', 'path6', 'path7', 'path8', 'path9')   # the mark: its arrows, cap, pillars, spike (not its glows)
+
+def _svg_path_polys(d):
+    """The polygons of an SVG path made only of straight lines (M L H V Z,
+    absolute and relative): each subpath its points."""
+    import re
+    toks = re.findall(r'[MLHVZmlhvz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?', d)
+    polys, cur, x, y, cmd, i = [], [], 0.0, 0.0, 'M', 0
+    def num():
+        nonlocal i
+        i += 1
+        return float(toks[i - 1])
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd = toks[i]; i += 1
+            if cmd in 'Zz':
+                if cur: polys.append(cur)
+                cur = []
+                continue
+        rel = cmd.islower()
+        c = cmd.upper()
+        if c in 'ML':
+            nx, ny = num(), num()
+            x, y = (x + nx, y + ny) if rel else (nx, ny)
+            if c == 'M' and cur: polys.append(cur); cur = []
+            cur.append((x, y))
+            if c == 'M': cmd = 'l' if rel else 'L'   # (more pairs after M are lines)
+        elif c == 'H':
+            v = num(); x = x + v if rel else v; cur.append((x, y))
+        elif c == 'V':
+            v = num(); y = y + v if rel else v; cur.append((x, y))
+        else:
+            raise ValueError('logo path: %s is not a straight line' % cmd)
+    if cur: polys.append(cur)
+    return polys
+
+def logo_big(st):
+    """The QWL mark (the site's static/qwl-logo-still.svg: its arrows, cap,
+    pillars and spike), white on clear, LOGO_BIG_H tall: drawn huge behind
+    the series' end, tinted, cut by the screen's edges."""
+    import re
+    svg = open(os.path.join(st, 'qwl-logo-still.svg')).read()
+    k = LOGO_BIG_H / 58.0                               # (its viewBox: 52 x 58)
+    W = int(round(52 * k))
+    shapes = []
+    for pid in LOGO_PATHS:
+        m = re.search(r'id="qwl-logo-s-%s" d="([^"]+)"' % pid, svg)
+        if not m: raise ValueError('logo: no %s in qwl-logo-still.svg' % pid)
+        shapes += _svg_path_polys(m.group(1))
+    def draw(d, s):
+        for poly in shapes:
+            d.polygon([(px_ * k * s, py_ * k * s) for px_, py_ in poly], fill=255)
+    big = Image.new('L', (W * 2, LOGO_BIG_H * 2), 0)   # (2x, not SS: it's huge already)
+    draw(ImageDraw.Draw(big), 2)
+    return _white(big.resize((W, LOGO_BIG_H), Image.LANCZOS))
+
 def whiten(path):
     """White silhouette of a logo. The source render carries a soft glow, so
     alpha is re-ramped: the halo drops out, the solid shapes stay crisp."""
@@ -2233,6 +2307,8 @@ def manifest(st):
     m = {
         # ground + light
         'glow-accent': glow, 'glow-line': glow_line, 'line-fade': line_fade,
+        'logo-big': lambda: logo_big(st),   # the series' end: the mark huge behind it...
+        'summary-ground': summary_ground,   # ...its summary's ground
         # plates (UI_Plate): sizes in canvas units
         # nine-slices (resolution independent)
         'rr-surface': lambda: nine_fill((20, 20, 26)), 'rr-surface-hi': lambda: nine_fill((27, 27, 34)),

@@ -49,7 +49,6 @@ small cells over the top of it, their edges soft as though seen through it
 #define GR_BREATH_2  2.37f         // ...settled: its breath two waves, the second this much quicker...
 #define GR_BREATH_MIX 0.65f        // ...the first this much of it
 #define GR_CY        0.45f         // the lattice centred this far down the screen
-#define GR_LOBBY_K   0.65f         // under the ready modal: this bright (it's a scrim behind the vote)
 #define GR_STAGE_SIDE 0.13f        // the lit stage: its cells' side, in screen heights (small: many of them), fading into its haze (QWL_HEX_GROUND_HAZE)...
 #define GR_STAGE_VAR 0.42f         // ...a cell up to this much lighter or darker than the haze (at the top)...
 #define GR_STAGE_TOP 0.25f         // ...all of them this much lighter, the higher up...
@@ -158,22 +157,22 @@ static color_t GR_Cell(float v, color_t hue, float k)
 typedef struct { qwl_rect_t r; color_t c; qbool up; } gr_cell_t;
 typedef struct {
 	qbool  valid;
-	float  t, bright, s, cw, ch;   // what they were worked out for...
+	float  t, s, cw, ch;           // what they were worked out for...
 	double now;
 	color_t hue, was;
 	int    n;                      // ...and them, in the order they're drawn
 	gr_cell_t cells[GR_CACHE];
 } gr_cells_t;
-TRANSIENT static gr_cells_t gr_room[2];   // the ground's (a still, dim one apart: both can be up in a frame)
+TRANSIENT static gr_cells_t gr_room;      // the ground's
 TRANSIENT static gr_cells_t gr_stage;     // the lit stage's
 
 // Whether C holds what's asked for; if not, it's emptied to take it.
-static qbool GR_Cached(gr_cells_t *C, float t, color_t hue, color_t was, float bright, double now)
+static qbool GR_Cached(gr_cells_t *C, float t, color_t hue, color_t was, double now)
 {
-	if (C->valid && C->t == t && C->hue == hue && C->was == was && C->bright == bright && C->now == now
+	if (C->valid && C->t == t && C->hue == hue && C->was == was && C->now == now
 	    && C->s == qwl_ui.s && C->cw == CW && C->ch == CH) return true;
 	C->valid = true;
-	C->t = t; C->hue = hue; C->was = was; C->bright = bright; C->now = now;
+	C->t = t; C->hue = hue; C->was = was; C->now = now;
 	C->s = qwl_ui.s; C->cw = CW; C->ch = CH;
 	C->n = 0;
 	return false;
@@ -191,20 +190,20 @@ static void GR_Keep(gr_cells_t *C, qwl_rect_t r, color_t c, qbool up)
 	C->n++;
 }
 
-// The room's cells, `bright` as bright: `t` seconds since it arrived, each
-// cell materializing at its own moment out of the dark of the look it's
-// leaving (`was`) into `hue`'s (either 0: no colour of its own, the greys
-// only); settled, breathing (unless `dim`).
-static void GR_Room(gr_cells_t *C, float t, color_t hue, color_t was, float bright, qbool dim)
+// The room's cells: `t` seconds since it arrived, each cell materializing at
+// its own moment out of the dark of the look it's leaving (`was`) into
+// `hue`'s (either 0: no colour of its own, the greys only); settled,
+// breathing.
+static void GR_Room(gr_cells_t *C, float t, color_t hue, color_t was)
 {
 	int above[2 * GR_MAX_COLS + 1], row[2 * GR_MAX_COLS + 1];   // the last row's ▲ tones, this row's
 	float side = CH * GR_SIDE, h = side * TRI_H, cx = CW / 2, cy = CH * GR_CY;
 	float sc = 1 + 3.0f / (qwl_ui.s * side);   // a cell a screen pixel or so past each edge, so neighbours meet without a gap
-	double anim = dim ? 0 : UI_AnimTime();   // (a still one doesn't breathe: the clock's no part of it)
+	double anim = UI_AnimTime();
 	float now = (float)anim;
 	int rows = (int)(CH / h / 2) + 2, cols = min(GR_MAX_COLS, (int)(CW / side / 2) + rows + 2), i, j, up;
 
-	if (GR_Cached(C, t, hue, was, bright, anim)) return;
+	if (GR_Cached(C, t, hue, was, anim)) return;
 	for (i = 0; i <= 2 * cols; i++) above[i] = -1;
 	for (j = -rows; j <= rows; j++) {
 		int left = -1;
@@ -225,12 +224,12 @@ static void GR_Room(gr_cells_t *C, float t, color_t hue, color_t was, float brig
 				coloured = (hue || was) && GR_Coloured(i, j, up);
 				v = (GR_TONE_K * gr_step[tone] + GR_TOP_K * Clamp01(1 - gy / CH)) * (1 - GR_EDGE_LIFT + GR_EDGE_LIFT * out);   // lighter towards the top, a touch brighter out at the sides
 				lift = GR_MAT_DARK + (1 - GR_MAT_DARK) * e;   // materializing: dark, coming up into its tone
-				if (!dim) {   // its own slow breath, never in step with a neighbour's
+				{   // its own slow breath, never in step with a neighbour's
 					float a = GR_Hash(i, j, up, GR_SEED_BREATH_A), b = GR_Hash(i, j, up, GR_SEED_BREATH_B), pace = GR_BREATH_W * (0.5f + a);
 					lift += e * GR_BREATH * (GR_BREATH_MIX * (float)sin(now * pace + b * 6.283f) + (1 - GR_BREATH_MIX) * (float)sin(now * pace * GR_BREATH_2 + a * 6.283f));
 				}
-				c = GR_Cell(v, coloured ? hue : 0, bright * lift);
-				if (e < 1) c = ColorMix(GR_Cell(v, coloured ? was : 0, bright * lift), c, e);
+				c = GR_Cell(v, coloured ? hue : 0, lift);
+				if (e < 1) c = ColorMix(GR_Cell(v, coloured ? was : 0, lift), c, e);
 				g = sc * (GR_BUILD_SC + (1 - GR_BUILD_SC) * e);   // arriving: built, grown from its centre to its size
 				GR_Keep(C, Rect(gx - side * g / 2, gy - (gy - r.y) * g, side * g, h * g), c, up);
 			}
@@ -243,16 +242,16 @@ static void GR_Room(gr_cells_t *C, float t, color_t hue, color_t was, float brig
 // clip lets it show: UI_PicTint culls the rest at once), then the light at the
 // sides. The black under the cells first (what shows at their seams), unless
 // it's laid `over` content, where it would only darken it.
-static void Draw_Cells(float k, float t, color_t hue, color_t was, float bright, qbool dim, qbool over)
+static void Draw_Cells(float k, float t, color_t hue, color_t was, qbool over)
 {
-	gr_cells_t *C = &gr_room[dim ? 1 : 0];
+	gr_cells_t *C = &gr_room;
 	int i;
 	if (!over) UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_GROUND_SEAM, (int)(255 * k)));
-	GR_Room(C, t, hue, was, bright, dim);
+	GR_Room(C, t, hue, was);
 	for (i = 0; i < C->n; i++) UI_PicTint(C->cells[i].r, C->cells[i].up ? "facet-up" : "facet-down", C->cells[i].c, k);
 	// the light: the lighter grey glowing in from either side, over the cells' seams
-	UI_PicTint(Rect(0, 0, CW * GR_GLOW_W, CH), "ramp-x-r", QWL_RGB(QWL_HEX_GROUND_GLOW, 255), k * bright * GR_GLOW);
-	UI_PicTint(Rect(CW * (1 - GR_GLOW_W), 0, CW * GR_GLOW_W, CH), "ramp-x", QWL_RGB(QWL_HEX_GROUND_GLOW, 255), k * bright * GR_GLOW);
+	UI_PicTint(Rect(0, 0, CW * GR_GLOW_W, CH), "ramp-x-r", QWL_RGB(QWL_HEX_GROUND_GLOW, 255), k * GR_GLOW);
+	UI_PicTint(Rect(CW * (1 - GR_GLOW_W), 0, CW * GR_GLOW_W, CH), "ramp-x", QWL_RGB(QWL_HEX_GROUND_GLOW, 255), k * GR_GLOW);
 }
 
 // The lit stage's small soft cells along the top, each fading into the haze
@@ -264,7 +263,7 @@ static void GR_Stage(gr_cells_t *C)
 	int rows = (int)(fade_y / h) + 2, cols = (int)(CW / side / 2) + rows + 2, i, j, up;
 	float z[3];
 	byte hz[4];
-	if (GR_Cached(C, 0, 0, 0, 0, 0)) return;
+	if (GR_Cached(C, 0, 0, 0, 0)) return;
 	COLOR_TO_RGBA(QWL_RGB(QWL_HEX_GROUND_HAZE, 255), hz);
 	for (i = 0; i < 3; i++) z[i] = hz[i];
 	for (j = -1; j <= rows; j++) {   // (only the rows over where it's faded out: the haze is all there is below)
@@ -328,13 +327,14 @@ void Ground_Update(int scene, color_t hue, float stage)
 // laid faded over content (no black under its cells).
 void Ground_Draw(qbool over)
 {
-	Draw_Cells(1.0f, (float)(UI_Now() - ground.arrived), ground.hue, ground.was, 1.0f, false, over);
+	Draw_Cells(1.0f, (float)(UI_Now() - ground.arrived), ground.hue, ground.was, over);
 	Draw_Stage(ground.stage);
 }
 
-// The greys alone, dimmed and still (under the ready modal as everyone's in,
-// qwl_match_ready.c: a scrim behind the vote), k of it, t into it.
-void Ground_DrawDim(float k, float t)
+// The greys alone, as a page's ground has them (no colour of its own),
+// under no page (VICTORY / DEFEAT's sting), k of it, t seconds into its
+// arrival: built in from the sides, then breathing.
+void Ground_DrawGreys(float k, float t)
 {
-	Draw_Cells(k, t, 0, 0, GR_LOBBY_K, true, false);
+	Draw_Cells(k, t, 0, 0, false);
 }

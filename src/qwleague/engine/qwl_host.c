@@ -13,6 +13,9 @@ See qwl_host.h.
 #include "r_local.h"
 #include "qwl_model3d.h"
 #include "qwl_picload.h"
+#ifndef CLIENTONLY
+#include "server.h"
+#endif
 #include "qwl_pool.h"
 #include "qwl_stream.h"
 #include "qwl_voice.h"
@@ -20,9 +23,9 @@ See qwl_host.h.
 #include <SDL_atomic.h>
 #include <SDL_thread.h>
 
-// Upstream globals no header declares: the scoreboard's up (sbar.c), the
+// Upstream globals no header declares: the scoreboards up (sbar.c), the
 // hardware gamma's own (r_palette.c).
-extern qbool sb_showscores;
+extern qbool sb_showscores, sb_showteamscores;
 extern float vid_gamma;
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
@@ -202,7 +205,7 @@ static qbool  fly_self;          // the camera's away from the player's eyes: th
 static void Fly_Pick(void)
 {
 	const char *data = CM_EntityString();
-	qbool spawn = false;
+	qbool have_spawn = false;
 	fly_have = false;
 	while (data && (data = COM_Parse(data)) && com_token[0] == '{') {
 		char cname[64] = "", key[64];
@@ -223,11 +226,11 @@ static void Fly_Pick(void)
 			fly_have = true;
 			break;
 		}
-		if (!spawn && !strcmp(cname, "info_player_deathmatch")) {
+		if (!have_spawn && !strcmp(cname, "info_player_deathmatch")) {
 			VectorCopy(org, fly_org);
 			fly_org[2] += DEFAULT_VIEWHEIGHT + FLY_LIFT;
 			VectorSet(fly_ang, FLY_PITCH, ang[YAW], 0);
-			spawn = fly_have = true;
+			have_spawn = fly_have = true;
 		}
 	}
 	fly_room = 0;
@@ -240,6 +243,51 @@ static void Fly_Pick(void)
 		fly_room = max(0, tr.fraction * (FLY_REACH + FLY_WALL) - FLY_WALL);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// The match's end in slow motion, faked: the mouse turning k times as fast
+// while the UI asks for it each frame; the local game's players moving slower
+// (qwl_mock slowmo: a real match's are KTX's, sent as svc_maxspeed). And the
+// screen's views over the game at its end: the frame in neutral gamma while
+// they ask for it, the 3D view under them in the player's (QWL_Host_WorldGamma).
+
+static int   slow_frame = -1000;     // the frame it was last asked for
+static float slow_mouse = 1;
+static int   neutral_frame = -1000;  // ...and the overlay's neutral gamma
+
+void QWL_Host_OverlayNeutral(void)
+{
+	neutral_frame = cls.framecount;
+}
+
+static qbool OverlayNeutral(void)
+{
+	return cls.state == ca_active && cls.framecount - neutral_frame <= FLY_HOLD;
+}
+
+void QWL_Host_SlowMouse(float k)
+{
+	slow_frame = cls.framecount;
+	slow_mouse = bound(0.05f, k, 1.0f);
+}
+
+float QWL_Host_MouseScale(void)
+{
+	return cls.framecount - slow_frame <= FLY_HOLD ? slow_mouse : 1;
+}
+
+void QWL_Host_LocalSpeed(float maxspeed)
+{
+#ifndef CLIENTONLY
+	float speed = maxspeed > 0 ? maxspeed : sv_maxspeed.value;
+	int i;
+	if (sv.state != ss_active) return;
+	for (i = 0; i < MAX_CLIENTS; i++) if (svs.clients[i].state >= cs_spawned) svs.clients[i].maxspeed = speed;
+	cl.maxspeed = speed;   // (the same process: its prediction told at once, as svc_maxspeed would)
+#endif
+}
+
+// ---------------------------------------------------------------------------
 
 void QWL_Host_Flyover(float t)
 {
@@ -385,10 +433,15 @@ void QWL_Host_ShowScores(qbool show)
 	sb_showscores = show;
 }
 
+qbool QWL_Host_ScoresUp(void)
+{
+	return sb_showscores || sb_showteamscores;
+}
+
 void QWL_Host_WorldGamma(void)
 {
 	float g, k;
-	if (!QWL_Host_Flying() && !QWL_Host_Previewing()) return;
+	if (!QWL_Host_Flying() && !QWL_Host_Previewing() && !OverlayNeutral()) return;
 	if (GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
 	QWL_Host_PlayerGamma(&g, &k);
 	if (R_OldGammaBehaviour() && vid_gamma != 1.0f) {
@@ -559,6 +612,7 @@ void QWL_Host_SetReplayNeutral(float n)
 // player's, and comes back to the player's look as they fade.
 static float GammaNeutral(void)
 {
+	if (OverlayNeutral()) return 1;
 	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
 	return QWL_Clip_Active() ? replay_neutral : 1;
 }

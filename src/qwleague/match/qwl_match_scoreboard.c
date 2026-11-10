@@ -1,11 +1,12 @@
 /*
 QWLeague match — 5a. a map's scoreboard, as it's won (after Overwatch's, its
 stats Quake's), over the map just played: the map and how it went for you on
-top; a header bar naming the columns; your side's rows (in its colour, you
-lit), VS between the sides with each one's frags, then theirs. A row: the
-side's colour on a tag with the player's place, their portrait, their name,
-then their frags, deaths, damage and enemy-weapon damage, the armours they
-took (red, yellow, green) and megas, the powerups (quad, pent, ring).
+top; a header bar naming the columns; your side's rows (you edged), VS
+between the sides with each one's frags, then theirs. A row, the UI's dark
+card as the way into the game's are: a tag with the player's place, their
+portrait framed in their side's kit, their name, then their frags, deaths,
+damage and enemy-weapon damage, the armours they took (red, yellow, green)
+and megas, the powerups (quad, pent, ring).
 
 It arrives as Overwatch's does: the header dropping in, your side's rows in
 from the left one after another, theirs from the right, VS opening between
@@ -14,9 +15,8 @@ them, the numbers counting up.
 
 #include "qwl_match_internal.h"
 
-#define SB_SIDE_TONE    0.62f      // a row: its side's colour toned this far toward the ground (yours this far: SB_ME_TONE)...
-#define SB_ME_TONE      0.25f
-#define SB_BAND_TONE    0.12f      // ...the pickups' band a shade darker again
+#define SB_BAND_DARK    0.3f       // a row: its tag and the pickups' band its card darkened this much, its portrait's frame this far in
+#define SB_FACE_IN      0.1f
 #define SB_W            1180       // the board: this wide at most...
 #define SB_W_SHARE      0.7f       // ...this much of the screen
 #define SB_HEAD_H       44         // its header bar
@@ -62,24 +62,24 @@ static float Sb_Columns(qwl_rect_t board, float *cx)
 	return x;
 }
 
-// A player's row: the tag (their side's colour, their place), the portrait,
+// A player's row: the tag (their place), the portrait in their side's kit,
 // the name, the stats (the pickups on a band of their own).
 static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, const float *cx, float name_end, float count)
 {
-	color_t side = Match_SideColor(p->team != 1);
-	color_t plate = ColorMix(side, COL_BG, p->me ? SB_ME_TONE : SB_SIDE_TONE);
-	color_t band = ColorMix(side, COL_BG, (p->me ? SB_ME_TONE : SB_SIDE_TONE) + SB_BAND_TONE);
+	qwl_match_side_t sd = Match_Side(p->team != 1);
+	color_t band = ColorMix(COL_ROW, COL_BLACK, SB_BAND_DARK);
 	qwl_rect_t tag = Rect(r.x, r.y, SB_TAG_W, r.h), face = Rect(tag.x + tag.w, r.y, r.h, r.h);
+	qwl_rect_t slot = RInset(face, r.h * SB_FACE_IN), pic = RInset(slot, slot.w * (MATCH_FACE_LINE + MATCH_FACE_GAP));
 	qwl_text_t nt = THead(r.h * 0.36f, COL_WHITE), vt = THead(r.h * 0.3f, COL_WHITE), pt = THead(r.h * 0.3f, COL_WHITE);
 	float x0 = 1e9f, x1 = -1e9f;
 	int c;
-	UI_Fill(r, plate);
+	UI_Box(r, COL_ROW);   // the UI's card, edged
 	for (c = 0; c < RC_COUNT; c++) if (sb_cols[c].group == 1) { x0 = min(x0, cx[c] - sb_cols[c].w / 2); x1 = max(x1, cx[c] + sb_cols[c].w / 2); }
-	UI_Fill(Rect(x0 - 7, r.y, x1 - x0 + 14, r.h), band);   // the pickups' band
-	UI_Fill(tag, side);
+	UI_Fill(Rect(x0 - 7, r.y + 1, x1 - x0 + 14, r.h - 2), band);   // the pickups' band (inside the card's edge)
+	UI_Fill(Rect(tag.x + 1, tag.y + 1, tag.w - 1, tag.h - 2), band);
 	UI_TextBox(tag, pt, HA_CENTER, VA_MIDDLE, va("%d", place));
-	UI_Fill(face, ColorMix(side, COL_BG, 0.8f));
-	UI_AvatarSquare(RInset(face, r.h * 0.08f), p->avatar, 1.0f);
+	UI_AvatarSquare(pic, p->avatar, 1.0f);
+	MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel (the lobby's, VS's)
 	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(p->name)));
 	for (c = 0; c < RC_COUNT; c++) {
 		int v = (int)(p->stat[c] * count + 0.5f);

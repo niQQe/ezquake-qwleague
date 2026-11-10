@@ -86,7 +86,8 @@ static const struct { float face, name; } room_side_face[] = { { 104, 32 }, { 92
 
 void Room_Ground(float e)
 {
-	MatchFx_SideEdge(false, e);   // each side's light at its edge, on the greys: the sides are its colour
+	Backdrop_Match();             // the match's backdrop under it (the series over's summary's), in place of the ground
+	MatchFx_SideEdge(false, e);   // each side's light at its edge: the sides are its colour
 	MatchFx_SideEdge(true, e);
 }
 

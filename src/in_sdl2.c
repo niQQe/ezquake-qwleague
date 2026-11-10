@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "input.h"
 #include "keys.h"
 #include "movie.h"
+#include "qwl_host.h"   // QWLeague: the match's end in slow motion
 
 #ifndef _WIN32
 #include <sys/time.h>
@@ -125,6 +126,8 @@ void IN_MouseMove (usercmd_t *cmd)
 			mouse_x *= sensitivity.value;
 			mouse_y *= sensitivity.value;
 		}
+		mouse_x *= QWL_Host_MouseScale();   // QWLeague: the match's end in slow motion, the mouse with it
+		mouse_y *= QWL_Host_MouseScale();
 
 		// add mouse X/Y movement to cmd
 		if ((in_strafe.state & 1) || (lookstrafe.value && mlook_active))

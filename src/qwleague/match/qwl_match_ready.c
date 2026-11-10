@@ -17,11 +17,11 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // popping in the mode's colour as each readies up. The time running out
 // along the band's foot. Under it a darker strip with the one button, READY,
 // white and plain (ENTER too). Readied: YOU'RE READY, waiting for the rest.
-// Everyone in: the menu behind it gives way to the ground's greys, very
-// dark (landing from the middle out), what's in it goes, the band slims, and
-// ENTERING LOBBY with the spinner beside it slides in from the left; then it
-// goes.
-#define RM_GROUND_T   0.40f      // everyone in: the ground's greys coming in under it over this
+// Everyone in: the menu behind it gives way to the match's backdrop (the
+// series over's summary's: its gradient, the QWL mark), what's in it goes,
+// the band slims, and ENTERING LOBBY with the spinner beside it slides in
+// from the left; then it goes.
+#define RM_GROUND_T   0.40f      // everyone in: the match's backdrop coming in under it over this (Draw_MatchBackdrop: the lobby's)
 #define RM_DIM        0.95f      // the page under it darkened this much (near black: the band stands out)...
 #define RM_DIM_T      0.45f      // ...over this
 #define RM_BTN_AT     0.32f      // the band opening (MODAL_*): the button last in
@@ -293,7 +293,7 @@ void Ready_Draw(void)
 
 	UI_Backdrop(HIT_MODAL_BACK, Rect(0, 0, CW, CH));   // nothing under it takes a click
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_BG, (int)(255 * dim)));
-	if (ec >= 0) Ground_DrawDim(EaseOutCubic(Clamp01(ec / RM_GROUND_T)), ec);   // everyone in: the menu goes, the ground's greys in its place
+	if (ec >= 0) Draw_MatchBackdrop(EaseOutCubic(Clamp01(ec / RM_GROUND_T)));   // everyone in: the match's backdrop, the menu gone
 	if (s == Q_LOBBY) {
 		Draw_RmHandover(cy);
 		PopAlpha(old);

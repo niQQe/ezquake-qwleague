@@ -40,14 +40,15 @@ static void Draw_PrPanel(qwl_rect_t r, const char *label)
 	UI_TextBox(Rect(r.x + 18, r.y + 12, r.w - 36, 16), k, HA_LEFT, VA_MIDDLE, label);
 }
 
-// This match: your tier's badge, your rating (the mock's: how it moved,
-// counting up), the way to the next tier.
+// This match: your tier's badge, your rating (the mock's: progress_mock's,
+// how it moved counting up), the way to the next tier.
 static void Draw_PrMatch(qwl_rect_t r, qbool mock, float t)
 {
 	qwl_me_t me = QWL_API_Me();
-	int ti = TierFor(me.elo), next = ti - 1, delta = mock ? progress_mock.delta : 0;   // (tiers[]: the highest first, Eternal's never reached)
+	int elo = mock ? progress_mock.elo : me.elo, delta = mock ? progress_mock.delta : 0;
+	int ti = TierFor(elo), next = ti - 1;   // (tiers[]: the highest first, Eternal's never reached)
 	float count = ArriveIn(t, PR_MATCH_AT + 0.2f, PR_COUNT_T), k;
-	int shown = me.elo - delta + (int)(delta * count + 0.5f);
+	int shown = elo - delta + (int)(delta * count + 0.5f);
 	qwl_text_t nt = THead(40, COL_WHITE), lt = THead(16, QWL_RGB(tiers[ti].hex, 255)), dt = THead(22, COL_WIN), st = TLabel(11, COL_FG_2);
 	qwl_rect_t badge = Rect(r.x + 18, r.y + 44, 96, 96), bar;
 	float tx = badge.x + badge.w + 18;

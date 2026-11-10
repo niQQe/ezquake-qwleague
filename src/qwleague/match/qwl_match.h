@@ -106,6 +106,15 @@ qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on
 const qwl_live_t *Match_Series(int *mine);       // ...the match as a series being played (ACTIVE GAMES'), *mine your side's team (NULL: not in one)
 qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)
 qbool        Match_IntroKey(int key);            // ...a key while it runs (skips it)
+// qwl_mock slowmo / end (qwl_match_mock.c): the match's end faked in a game
+// (VICTORY / DEFEAT over it, slowed), then over a demo its play of the game
+// (the line-up first, asked for), then the summary. While they run, what they
+// draw with the screen up (true: all of it), a key then (true: taken); and
+// over the game, the screen down: whether they draw there, and that.
+qbool        Match_EndDraw(void);
+qbool        Match_EndKey(int key);
+qbool        Match_EndOverlayUp(void);
+void         Match_EndOverlay(void);
 
 // 1. The ready check: a match found, the modal over any page.
 void  Ready_Draw(void);
@@ -126,6 +135,7 @@ void  Intro_Draw(float t);
 qbool After_Draw(void);
 qbool After_Key(int key);
 qbool After_Up(void);   // ...up (drawn or not: the console over them keeps them)
+qbool After_Pointer(void);   // ...one with a button on it up (VICTORY / DEFEAT's NEXT): the pointer drawn over it
 void  After_Close(void);
 
 // 9. A match called off (or gone), told: the verdict over every page till

@@ -122,6 +122,11 @@ void MatchFx_Cue(float was, float t, float at, qwl_snd_t s)
 	if (was < at && t >= at) UI_Sound(s);
 }
 
+void MatchFx_CueMap(float was, float t, float at, const char *map)
+{
+	if (was < at && t >= at) UI_SoundMap(map);
+}
+
 // A clock first heard (a view opening, the client back mid-way, a reload) or
 // gone back: none of what it has passed plays — unless it has only just
 // started, when what's at its start does.

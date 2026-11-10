@@ -39,6 +39,9 @@ flow's views read it.
 #define MS_DRAW_STALL    15.0     // ...the vote this long past its time, no draw...
 #define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up
 #define MS_END_WAIT      5.0      // the series over (the server's word) with no map's end seen here: VICTORY / DEFEAT from its word after this
+// The series' end seen in its game: the game's own end (KTX's board) this
+// long, then its server left for VICTORY / DEFEAT.
+#define MS_OVER_LINGER   6.0
 
 static int          picked;                 // the queue PLAY has picked (Match_Pick): a search from nothing starts there
 static int          q_list[MS_QUEUES];      // the queues you're in (while qstate isn't idle): several solo ones,
@@ -73,6 +76,8 @@ static int          called_off_for;         // the match last seen called off (s
 static double       called_off_at;          // ...since (curtime)
 static int          ended_for;              // the series last seen over with its views after it shown (from the game, or its word)...
 static double       ended_at;               // ...over since (curtime; 0: not yet)
+static int          over_for;               // the series whose end was seen in its game (its last map's intermission)...
+static double       over_at;                // ...then (curtime)
 static double       intro_preview_at;       // qwl_intro: the way into a game, on its own (dev), since when (UI_Now; 0: none)...
 static qbool        intro_pending;          // ...asked for before the screen was up: from its first frames
 static int          intro_shots = -1;       // ...the screenshots taken through it (-1: none wanted)...
@@ -266,33 +271,37 @@ static void Queue_Drawn(void)
 	drawn_real = curtime;
 }
 
-// The series you played in over, as the server has it, with no map's end
-// seen here to show it (forfeited, your side away; its server gone; the last
-// map's end missed): VICTORY / DEFEAT from its word, once a few seconds have
-// gone without one (the game's own, its board first, comes as the map ends).
+// The series you played in over: its views (VICTORY / DEFEAT first) on the
+// screen once its game's been left — the client's, never over the game. Its
+// end seen in its game (the last map's intermission, the result the game's):
+// the game's own end MS_OVER_LINGER, then its server left. By the server's
+// word alone (forfeited, your side away; its server gone; the last map's end
+// missed): once MS_END_WAIT has gone without one, from its word, its server
+// left if you're still on it.
 static void Queue_SeriesEnded(void)
 {
-	const qwl_result_t *r = Result_Last();
-	if (!ingame_session || mm.session_id != ingame_session || mm.status != QWL_SS_FINISHED || ended_for == ingame_session) return;
-	if (!ended_at) ended_at = curtime;
-	if (After_Up() || (r->real && r->session == ingame_session && !Result_SeriesOn(r))) {   // shown
-		ended_for = ingame_session;
-		ended_at = 0;
-		return;
+	if (!ingame_session || ended_for == ingame_session) return;
+	if (over_for == ingame_session) {
+		if (Queue_OnServer(&mm_played) && curtime - over_at < MS_OVER_LINGER) return;
 	}
-	if (curtime - ended_at < MS_END_WAIT || (cl.intermission && Queue_OnServer(&mm_played))) return;
+	else {
+		if (mm.session_id != ingame_session || mm.status != QWL_SS_FINISHED) return;
+		if (!ended_at) ended_at = curtime;
+		if (curtime - ended_at < MS_END_WAIT || (cl.intermission && Queue_OnServer(&mm_played))) return;
+		Result_FromSession(&mm);
+	}
 	ended_for = ingame_session;
 	ended_at = 0;
-	Result_FromSession(&mm);
-	After_Show(Result_Last(), true);
+	if (Queue_OnServer(&mm_played)) Cbuf_AddText("disconnect\n");   // (the game's over: what follows is the client's)
+	After_Show(Result_Last());
 	Match_Want(MATCH_WANT_SCREEN);
 }
 
 // The match you've played in, kept as it last stood: the server's newer word
 // on its map (the series over too: its session finished); a map of it ended
-// (its server's intermission), its result, the screen up for it — the last
-// map's too, though the session's over by then (KTX reports the series as it
-// ends).
+// (its server's intermission), its result — mid-series the screen up for it
+// there and then; the last map's (the series over by it: KTX reports the
+// series as it ends) kept for once the game's been left (Queue_SeriesEnded).
 static void Queue_Played(void)
 {
 	if (mm.phase == QWL_MM_MATCH && ingame_session && mm.session_id == ingame_session) {
@@ -302,8 +311,11 @@ static void Queue_Played(void)
 	else if (ingame_session && mm.session_id == ingame_session && mm.status >= QWL_SS_FINISHED) Result_Refresh(&mm);   // its session over: the series' end
 	if (ingame_session && mm_played.session_id == ingame_session && cl.intermission && cls.state == ca_active
 	    && Queue_OnServer(&mm_played) && Result_FromGame(&mm_played)) {
-		After_Show(Result_Last(), false);
-		Match_Want(MATCH_WANT_SCREEN);
+		if (!Result_SeriesOn(Result_Last())) { over_for = ingame_session; over_at = curtime; }
+		else {
+			After_Show(Result_Last());
+			Match_Want(MATCH_WANT_SCREEN);
+		}
 	}
 	Queue_SeriesEnded();
 }
@@ -488,6 +500,7 @@ qwl_match_want_t Match_Think(void)
 	else if (mocking) Queue_Mock();
 	else if (qstate != Q_IDLE) { q_n = 0; Queue_Set(Q_IDLE); }   // signed out
 	Intro_Think();
+	MatchMock_EndThink();
 	if (After_Up() && r->real && Result_SeriesOn(r) && cls.state == ca_disconnected) After_Close();   // the server gone mid-series: the switch would wait on it for ever
 	w = want;
 	want = MATCH_WANT_NONE;
@@ -1058,6 +1071,8 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, called_off_at);
 	PERSIST(p, ended_for);
 	PERSIST(p, ended_at);
+	PERSIST(p, over_for);
+	PERSIST(p, over_at);
 	PERSIST(p, intro_preview_at);
 	PERSIST(p, intro_pending);
 	PERSIST(p, intro_shots);

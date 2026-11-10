@@ -71,12 +71,48 @@ void Backdrop_Hole(qwl_rect_t r)
 	bd_hole_frame = cls.framecount;
 }
 
+// The match's backdrop: after Overwatch's rank screen, a gradient dark at the
+// top, lighter down, its sides lit (summary-ground), and the QWL mark huge
+// and faint over it, cut by the screen's edges, settling in from a little
+// bigger. In place of the ground while a view asks for it (Backdrop_Match).
+#define BD_LOGO_H     2.6f    // the mark this tall (of the height), its middle this far down, this strong...
+#define BD_LOGO_Y     0.5f
+#define BD_LOGO_A     0.015f
+#define BD_LOGO_FROM  1.12f   // ...settling in from this much bigger
+#define BD_LOGO_ASPECT (52.0f / 58.0f)   // (logo-big: the mark's width over its height, tools/qwl_assets.py)
+#define BD_MATCH_T    0.6f    // asked for, it comes in over the ground over this
+
+TRANSIENT static int    bd_match_frame = -10;   // the frame a view last asked for the match's backdrop...
+TRANSIENT static double bd_match_since;         // ...asking since (UI_Now)
+
+void Draw_MatchBackdrop(float k)
+{
+	float e = EaseOutCubic(k), h = CH * BD_LOGO_H * (BD_LOGO_FROM + (1 - BD_LOGO_FROM) * e), w = h * BD_LOGO_ASPECT;
+	if (k <= 0) return;
+	UI_Pic(Rect(0, 0, CW, CH), "summary-ground", k);
+	UI_PicTint(Rect((CW - w) / 2, CH * BD_LOGO_Y - h / 2, w, h), "logo-big", COL_FG, BD_LOGO_A * k);
+}
+
+void Backdrop_Match(void)
+{
+	if (cls.framecount - bd_match_frame > 1) bd_match_since = UI_Now();
+	bd_match_frame = cls.framecount;
+}
+
+// How much of the match's backdrop is over the ground: asked for last frame,
+// coming in since it was first asked; not, none (the ground straight back).
+static float BD_MatchK(void)
+{
+	return cls.framecount - bd_match_frame > 1 ? 0 : ArriveIn((float)(UI_Now() - bd_match_since), 0, BD_MATCH_T);
+}
+
 void Draw_Backdrop(void)
 {
 	qwl_rect_t h = bd_hole, band[4];
 	int i;
 	if (cls.framecount - bd_hole_frame > 1 || h.w <= 0 || h.h <= 0) {
 		Ground_Draw(false);
+		Draw_MatchBackdrop(BD_MatchK());
 		return;
 	}
 	band[0] = Rect(0, 0, CW, h.y);                          // above it
@@ -97,6 +133,7 @@ void Draw_BackdropBand(qwl_rect_t band)
 {
 	UI_ClipBegin(band);
 	Ground_Draw(false);   // (the bars' bands: never the hole's)
+	Draw_MatchBackdrop(BD_MatchK());
 	UI_ClipEnd();
 }
 

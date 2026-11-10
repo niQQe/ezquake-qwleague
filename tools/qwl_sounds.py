@@ -51,7 +51,12 @@ what's measured is where the hits land and what band they sit in):
   reveal_last  ...the last: the same boom, louder
   vs       VS: a riser out of the black into a slam (crack, sub drop,
            burst, shimmer, a low power chord), a long tail
-  vs_sides the sides sweeping in either side of VS: two swishes and a thud
+  intro    VS born of the blast: not synthesized — a cinematic hit
+           (ElevenLabs, tools/sounds/intro-source.wav), its silent start
+           cut (it comes in as VS does), its tail eased out — in stereo
+  vs_bass  under it, in the background: a cinematic sub-bass hit (ElevenLabs,
+           tools/sounds/vs-bass-source.wav), its tail eased out — in stereo,
+           well under the intro
   queue    the search started (a mode pressed): not synthesized — a
            cinematic swell (ElevenLabs, tools/sounds/queue-source.wav), its
            tail ended before the click at its end
@@ -69,6 +74,17 @@ what's measured is where the hits land and what band they sit in):
            (ElevenLabs, tools/sounds/enter-source.wav), as it is — in
            stereo (the engine keeps sound/qwl's stereo; its width is half
            its detail, summed to mono it went flat)
+  victory  the series won, VICTORY born of its burst of light: a cinematic
+           hit (ElevenLabs, tools/sounds/victory-source.wav), its silent
+           start cut (it comes in as the light is born), its tail eased
+           out — in stereo, as loud as the intro
+  defeat   ...lost, DEFEAT: the same, its own (defeat-source.wav)
+  sting_bass  under either: vs_bass, brought up as loud as them
+
+The announcer saying the map's name after VS, one a map: map/<map>.wav
+(ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
+comes in as it's played), its hall's tail eased out; a map without one is
+silent (UI_SoundMap).
 """
 
 import functools
@@ -341,16 +357,6 @@ def snd_vs():
     at(out, band(rng.standard_normal(int(2.6 * SR)), 25, 260) * env(2.6, 0.05, 0.8), VS_HIT, 0.5)
     return np.tanh(1.8 * out / np.abs(out).max())
 
-def snd_vs_sides():
-    """The sides sweeping in: two swishes (5 kHz -> 700 Hz, falling past),
-    60 ms apart, a soft thud as they land."""
-    out = np.zeros(int(0.7 * SR))
-    for i, s in enumerate((131, 132)):
-        x = sweep(0.26, 5000, 700, seed=s, curve=0.7) * np.sin(np.pi * np.linspace(0, 1, int(0.26 * SR))) ** 2
-        at(out, x, i * 0.06, 0.7 - 0.2 * i)
-    at(out, boom(90, 60, 0.07, 0.3), 0.25, 0.5)
-    return out
-
 def highpass(x, fc, order=2):
     """x with what's under fc Hz rolled off (a Butterworth's slope)."""
     f = np.fft.rfftfreq(len(x), 1 / SR)
@@ -408,6 +414,68 @@ def snd_enter():
     """The cinematic ambient hit under ENTERING GAME, as it is (stereo)."""
     return source('enter-source.wav', stereo=True).copy()
 
+INTRO_LOUD = -14.0     # intro: as loud as it's heard (as queue's QUEUE_LOUD), its peaks limited to fit...
+ANNOUNCE_LOUD = -14.0  # ...and every map's announcer, alike whatever its take's level
+
+def loud_limited(x, target_db, passes=4):
+    """x brought up to target_db (loudness) and its peaks limited to
+    PEAK_DB, again till it holds (the limiter takes some back); stereo: both
+    sides by the same gain."""
+    for _ in range(passes):
+        x = x * 10 ** ((target_db - loudness(x.mean(axis=1) if x.ndim > 1 else x)) / 20)
+        if x.ndim == 1: x = limit(x, PEAK_DB)
+        else:
+            env = np.abs(x).max(axis=1)   # (the louder side's gain, both sides)
+            x = x * (limit(env, PEAK_DB) / np.maximum(env, 1e-9)).reshape(-1, 1)
+    return x
+
+def snd_intro():
+    """The source from 0.1 s (it comes in there) to 2.6 s (its tail's down
+    some 50 dB by 2.4; eased out over the last 0.4 s), stereo, brought up to
+    INTRO_LOUD."""
+    x = source('intro-source.wav', stereo=True)[int(0.1 * SR):int(2.6 * SR)].copy()
+    x[-int(0.4 * SR):] *= (np.linspace(1, 0, int(0.4 * SR)) ** 2).reshape(-1, 1)
+    return loud_limited(x, INTRO_LOUD)
+
+def snd_vs_bass():
+    """The source to 5 s (its tail's down some 55 dB by 4.5; eased out over
+    the last 0.8 s), what's under 25 Hz eased off (headroom the ear never
+    hears), stereo."""
+    x = source('vs-bass-source.wav', stereo=True)[:int(5.0 * SR)].copy()
+    x[-int(0.8 * SR):] *= (np.linspace(1, 0, int(0.8 * SR)) ** 2).reshape(-1, 1)
+    return np.stack([highpass(x[:, 0], 25), highpass(x[:, 1], 25)], axis=1)
+
+ANNOUNCE_ON = -36.0   # an announcer's voice in from where it first gets this far under its peak (dB)...
+ANNOUNCE_LEAD = 0.01  # ...this long before it (s)...
+ANNOUNCE_END = 3.0    # ...to here (its hall's tail all but gone), eased out over the last 0.4 s
+
+def announcer(path):
+    """A map's announcer: its silent start cut, its tail eased out, brought
+    up to ANNOUNCE_LOUD."""
+    x = source(path)
+    on = int(np.argmax(np.abs(x) > np.abs(x).max() * 10 ** (ANNOUNCE_ON / 20)))
+    x = x[max(0, on - int(ANNOUNCE_LEAD * SR)):][:int(ANNOUNCE_END * SR)].copy()
+    x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
+    return loud_limited(x, ANNOUNCE_LOUD)
+
+STING_ON = -36.0   # the series' sting in from where it first gets this far under its peak (dB)...
+STING_END = 2.6    # ...to here (its tail's down some 60 dB by 2.3), eased out over the last 0.4 s
+
+def sting(name):
+    """VICTORY's or DEFEAT's hit: its silent start cut, its tail eased out,
+    stereo, brought up to INTRO_LOUD."""
+    x = source(name, stereo=True)
+    env = np.abs(x).max(axis=1)
+    on = int(np.argmax(env > env.max() * 10 ** (STING_ON / 20)))
+    x = x[on:][:int(STING_END * SR)].copy()
+    x[-int(0.4 * SR):] *= (np.linspace(1, 0, int(0.4 * SR)) ** 2).reshape(-1, 1)
+    return loud_limited(x, INTRO_LOUD)
+
+def snd_sting_bass():
+    """vs_bass brought up to INTRO_LOUD (under VS it's well under the
+    intro; under VICTORY / DEFEAT, as loud as their hit)."""
+    return loud_limited(snd_vs_bass(), INTRO_LOUD)
+
 def reverb(x, secs, dark_secs, wet, seed=7):
     """x in a hall: a tail of noise dying away over secs (to -60 dB) and,
     under it, a darker one (lowpassed) lasting dark_secs, 20 ms behind x;
@@ -448,9 +516,13 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0),
           'clock': (snd_clock, -21.0), 'rise': (snd_rise, -15.0), 'reveal': (snd_reveal, PEAK_DB),
           'reveal_last': (snd_reveal_last, PEAK_DB),
-          'vs': (snd_vs, -7.0), 'vs_sides': (snd_vs_sides, -15.0), 'queue': (snd_queue, PEAK_DB),
+          'vs': (snd_vs, -7.0), 'queue': (snd_queue, PEAK_DB),
           'voice_vote': (snd_voice_vote, -6.0), 'ready': (snd_ready, -1.0),
-          'vote_hit': (snd_vote_hit, PEAK_DB), 'enter': (snd_enter, PEAK_DB)}   # name: (builder, peak in dBFS)
+          'vote_hit': (snd_vote_hit, PEAK_DB), 'enter': (snd_enter, PEAK_DB),
+          'intro': (snd_intro, PEAK_DB), 'vs_bass': (snd_vs_bass, -6.0),
+          'victory': (functools.partial(sting, 'victory-source.wav'), PEAK_DB),
+          'defeat': (functools.partial(sting, 'defeat-source.wav'), PEAK_DB),
+          'sting_bass': (snd_sting_bass, PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
@@ -482,6 +554,8 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__.split('\n\n')[1]); return 1
     built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every gamedir
+    maps_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'maps')
+    maps = {f[:-4]: announcer(os.path.join('maps', f)) for f in sorted(os.listdir(maps_dir)) if f.endswith('.wav')}
     for game in sys.argv[1:]:
         d = os.path.join(game, 'sound', 'qwl')
         os.makedirs(d, exist_ok=True)
@@ -489,7 +563,10 @@ def main():
             write(os.path.join(d, name + '.wav'), built[name].copy(), peak)
         for name, (_, rms) in LOOPS.items():
             write_loop(os.path.join(d, name + '.wav'), built[name].copy(), rms)
-        print('wrote %d sounds into %s' % (len(SOUNDS) + len(LOOPS), d))
+        os.makedirs(os.path.join(d, 'map'), exist_ok=True)
+        for name, x in maps.items():
+            write(os.path.join(d, 'map', name + '.wav'), x.copy(), PEAK_DB)
+        print('wrote %d sounds and %d maps\' announcers into %s' % (len(SOUNDS) + len(LOOPS), len(maps), d))
     return 0
 
 if __name__ == '__main__':

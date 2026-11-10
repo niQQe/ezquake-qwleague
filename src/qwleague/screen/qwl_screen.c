@@ -287,9 +287,9 @@ static void Draw_Pointer(float a)
 }
 
 // What takes the whole screen, nothing else drawn: the splash still all there
-// is; over a replay its controls (and the pointer while they show); after a
-// map its scoreboard and what follows; the way into a game. True: it drew
-// the frame.
+// is; over a replay its controls (and the pointer while they show); qwl_mock
+// end's run; after a map its scoreboard and what follows; the way into a
+// game. True: it drew the frame.
 static qbool Draw_WholeScreen(float splash, float dt)
 {
 	float it;
@@ -303,12 +303,34 @@ static qbool Draw_WholeScreen(float splash, float dt)
 		if (rp_vis > 0.05f) Draw_Pointer(rp_vis);   // (while its controls show)
 		return true;
 	}
-	if (After_Draw()) return true;
+	if (Match_EndDraw()) return true;
+	if (After_Draw()) {
+		if (After_Pointer()) Draw_Pointer(1);   // (its button to press)
+		return true;
+	}
 	if (Match_Intro(&it)) {
 		Intro_Draw(it);
 		return true;
 	}
 	return false;
+}
+
+// Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
+// slowmo's and end's views (the match's end, its play of the game), who's
+// talking in voice (qwl_voice_hud.c). A frame of the UI's only when one of
+// them draws.
+void Menu_QWLeague_DrawOverlay(void)
+{
+	qbool end = Match_EndOverlayUp(), voice = VoiceHud_Up();
+	if (!end && !voice) return;
+	UI_BeginFrame();
+	if (end) {
+		QWL_Host_OverlayNeutral();   // (its colours as the screen's, not washed by the player's gamma)
+		Match_EndOverlay();
+	}
+	if (voice) VoiceHud_Draw();
+	UI_EndFrame();
+	UI_FinishFrame();
 }
 
 void Menu_QWLeague_Draw(void)
@@ -451,6 +473,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	if (Clips_ModalKey(key)) return;
+	if (!console_key && Match_EndKey(key)) return;       // qwl_mock end's run: ESC out while it loads, on past the line-up
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it)
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it

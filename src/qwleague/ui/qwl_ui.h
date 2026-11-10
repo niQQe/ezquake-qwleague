@@ -116,6 +116,7 @@ Colours come from the web app's tokens (qwl_theme.h, generated from app.css).
 #define COL_BOX_RIM       QWL_RGB(QWL_HEX_BOX_RIM, 255)
 #define QWL_HEX_DANGER    0x5a1824                 // a danger button's fill (BTN_DANGER): the loss red deep in the dark, on any box...
 #define QWL_HEX_DANGER_HOT 0x7c1f30                // ...lighter under the pointer
+#define COL_LOSS_DEEP     QWL_RGB(QWL_HEX_DANGER_HOT, 255)   // the loss red deep enough for white on it (COL_WIN_DEEP's kin)
 #define COL_WELL          QWL_RGB(0x141519, 255)   // a well in a box, darker than it: a player's slip, a bar's groove
 #define COL_GROOVE        QWL_RGB(0x2a2b31, 255)   // a bar's groove on a well
 #define COL_PILL          QWL_RGB(0x101117, 255)   // a count's dark pill on a tile or a card (PLAY: who's searching)
@@ -331,6 +332,7 @@ void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha);   // a live .md3, foot at (fx, fy)
 void  UI_ModelReflect(float a);   // the next UI_Model is mirrored in a polished floor under its foot, at most a strong, fading down
 void  UI_ModelSample(float k);    // ...drawn at k times the screen's pixels (2 else: several on a screen at 1, so they all fit the frame's atlas)
+void  UI_ModelLit(float k);       // ...lit k times what it asks for (a caller that doesn't say how lit: dimmed)
 // A character following the pointer with its eyes (UI_CharacterLookAt eases it there).
 typedef struct { float yaw, pitch, weight; float mx, my; double moved; } qwl_gaze_t;
 void  UI_CharacterLookAt(qwl_gaze_t *look, float head_x, float head_y, float depth, float dt);   // the pointer, seen from the head at (head_x, head_y), depth canvas units away
