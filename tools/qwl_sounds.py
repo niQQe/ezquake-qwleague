@@ -80,6 +80,15 @@ what's measured is where the hits land and what band they sit in):
            out — in stereo, as loud as the intro
   defeat   ...lost, DEFEAT: the same, its own (defeat-source.wav)
   sting_bass  under either: vs_bass, brought up as loud as them
+  potg     the announcer as PLAY OF THE GAME comes in: "play of the game"
+           (ElevenLabs, tools/sounds/potg-source.wav), as a map's announcer
+           (below); vs_bass under it
+  rankup_rise  a promotion's wind-up, the light drawn in to the emblem: the
+           web's (frontend/static/sfx/rank-up-start.mp3, as
+           tools/sounds/rankup-rise-source.wav), as it is — in stereo, as loud
+           as the intro
+  rankup   ...its blast, the new tier landing: the web's rank-up.mp3
+           (rankup-source.wav), the same way
 
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
@@ -471,6 +480,14 @@ def sting(name):
     x[-int(0.4 * SR):] *= (np.linspace(1, 0, int(0.4 * SR)) ** 2).reshape(-1, 1)
     return loud_limited(x, INTRO_LOUD)
 
+def web_sfx(name):
+    """One of the web's sound effects as it is (its own run-up kept: the
+    client cues it as the web does), stereo, its last 0.4 s eased out,
+    brought up to INTRO_LOUD."""
+    x = source(name, stereo=True).copy()
+    x[-int(0.4 * SR):] *= (np.linspace(1, 0, int(0.4 * SR)) ** 2).reshape(-1, 1)
+    return loud_limited(x, INTRO_LOUD)
+
 def snd_sting_bass():
     """vs_bass brought up to INTRO_LOUD (under VS it's well under the
     intro; under VICTORY / DEFEAT, as loud as their hit)."""
@@ -522,7 +539,10 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'intro': (snd_intro, PEAK_DB), 'vs_bass': (snd_vs_bass, -6.0),
           'victory': (functools.partial(sting, 'victory-source.wav'), PEAK_DB),
           'defeat': (functools.partial(sting, 'defeat-source.wav'), PEAK_DB),
-          'sting_bass': (snd_sting_bass, PEAK_DB)}   # name: (builder, peak in dBFS)
+          'sting_bass': (snd_sting_bass, PEAK_DB),
+          'potg': (functools.partial(announcer, 'potg-source.wav'), PEAK_DB),
+          'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
+          'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
