@@ -4,7 +4,7 @@ QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
 flare running out along the bar as you arrive). The modes across the top as
 tiles, each with its own living art (the one picked in its colour, over its
 paint); under them on the left the mode's title and its queues (ranked, the
-premade team where there is one, unranked) — click one to join it, more to
+premade team where there is one, Quick Play) — click one to join it, more to
 join several that fit together; beside them your showcase (Draw_Showcase):
 the warrior, live, as you've dressed him (PROFILE > CUSTOMIZATION), arriving
 in a column of light, and you as your profile shows you, with how the mode's
@@ -24,14 +24,15 @@ and SEASON MAPS are files of their own (qwl_page_play.h).
 TRANSIENT static qwl_art_clock_t art_clock = ART_CLOCK_INIT;   // the tile whose art is playing (the pointer on it), since when
 
 // The queue picked (the match's state keeps it: a search from nothing starts
-// there) — a mode across the top, its premade team, or its unranked queue —
+// there) — a mode across the top, its premade team, or its Quick Play queue —
 // and the mode it shows (a premade team: the mode across the top it's under).
 int Play_Picked(void)
 {
-	return Match_Picked() & ~MATCH_UNRANKED;
+	return Match_Picked() & ~MATCH_QUICK;
 }
 
-int Play_Base(void)
+// ...the mode across the top it's under.
+static int Play_Base(void)
 {
 	return Match_BaseOf(Play_Picked());
 }
@@ -40,8 +41,8 @@ int Play_Base(void)
 
 
 // A base mode's queues (PL_QUEUES at most): ranked solo, its premade team if
-// it has one (Aim has none), and unranked (the mode's index with
-// MATCH_UNRANKED set). Returns how many.
+// it has one (Aim has none), and Quick Play if it has it (the mode's index
+// with MATCH_QUICK set). Returns how many.
 static int Queues(int base, int *out)
 {
 	int n = 0, i;
@@ -49,7 +50,7 @@ static int Queues(int base, int *out)
 	if (base != MATCH_MODE_AIM)
 		for (i = MATCH_BASES; i < QWL_MODES && n < PL_QUEUES - 1; i++)
 			if (qwl_modes[i].arranged && qwl_modes[i].team_size == qwl_modes[base].team_size) out[n++] = i;
-	out[n++] = base | MATCH_UNRANKED;
+	if (qwl_modes[base].quick_play) out[n++] = base | MATCH_QUICK;
 	return n;
 }
 
@@ -120,7 +121,7 @@ static void Draw_ModeTile(int i, qwl_rect_t r)
 static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: the mode tile it's shown under (its colour)
 {
 	qwl_qstate_t qstate = Match_QueueState();
-	qbool un = (q & MATCH_UNRANKED) != 0, mine = qstate != Q_IDLE && Match_QueueIndex(q) >= 0;
+	qbool quick = (q & MATCH_QUICK) != 0, mine = qstate != Q_IDLE && Match_QueueIndex(q) >= 0;
 	// searching, a queue that can't join yours is locked (solo and premade
 	// don't mix); once a match is found, all of them are
 	qbool locked = qstate == Q_SEARCHING ? !mine && !Match_QueueFits(q) : qstate != Q_IDLE;
@@ -136,7 +137,7 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	UI_GrowBegin(HIT_CARD0 + slot, r);
 	// the card's one rounded shape, cut in two where the block meets the plate:
 	// the plate (white as it lights) right of the cut, the block (the mode's
-	// colour; unranked, quieter) left of it. One outline: no corner rounds at
+	// colour; Quick Play's, quieter) left of it. One outline: no corner rounds at
 	// the cut, and nothing under the block's edge to show through it
 	UI_ClipBegin(Rect(r.x + bw, r.y, r.w - bw, r.h));
 	UI_Box(r, COL_ROW);
@@ -148,12 +149,12 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	UI_ClipEnd();
 	UI_ClipBegin(Rect(r.x, r.y, bw, r.h));
 	UI_Box(r, COL_ROW);
-	if (un) UI_Box(r, COL_ROW_HOT);
+	if (quick) UI_Box(r, COL_ROW_HOT);
 	else UI_Card(r, Match_ModeColor(base, 255));
 	UI_ClipEnd();
 	if (mine) UI_PicTint(Rect(r.x + r.w - WP(36), r.y + WP(14), WP(20), WP(20)), "icon-check", Match_ModeColor(base, 255), 1.0f);   // yours: ticked
 	if (Match_WaitingKnown()) Draw_Waiting(r.x + r.w - (mine ? WP(48) : WP(16)), r.y + WP(11), Match_Waiting(q));   // who's searching it
-	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), un ? Match_ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
+	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), quick ? Match_ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
 	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, Match_ModeName(q));
 	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, sub);
 	if (!locked && k > 0.01f) {   // what a press does (PLAY, ADD, LEAVE), the arrow nudging on
@@ -722,7 +723,7 @@ static void Draw_Play(float dt)
 {
 	float x0 = WP(70), x1 = CW - WP(70), th = WP(84), gap = WP(14), cx = CW / 2;
 	float tw = (x1 - x0 - (MATCH_BASES - 1) * gap) / MATCH_BASES, ty = BAR_H + WP(28), top = ty + th + WP(46);
-	float bar = PAGE_BOTTOM - WP(PL_DOCK_H) - WP(64);   // what the search is doing, over the servers' bar
+	float bar = PAGE_BOTTOM - WP(PL_DOCK_H) - WP(64);   // what the search is doing, over the bar along the foot
 	int i;
 
 	Match_WatchWaiting();   // who's searching (the tiles and cards say)
@@ -839,5 +840,5 @@ static const char *Play_Hint(void)
 	return Match_QueueState() == Q_INGAME ? "ENTER  back to the game      ESC  back" : "ENTER  find match      1 - 5  mode      ESC  back";
 }
 
-const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage,
-                               .overlay = PlayMaps_Draw, .hint = Play_Hint };
+const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = PlayDock_Mouse,
+                               .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = PlayMaps_Draw, .hint = Play_Hint };

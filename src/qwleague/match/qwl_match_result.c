@@ -73,6 +73,8 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 		r->series_won[i] = !mt->series[i].winner ? 0 : mt->series[i].winner == mt->my_team ? 1 : 2;
 	}
 	r->map_no = at >= 0 ? at + 1 : 1;
+	r->report = mt->report_id;
+	r->quick_play = mt->quick_play;
 	r->won_us = r->won_them = r->winner = 0;
 	for (i = 0; i < mt->n_series; i++) {
 		int w = mt->series[i].winner;
@@ -135,7 +137,7 @@ qbool Result_FromGame(const qwl_mm_t *mt)
 		if (!r->side[k][0]) strlcpy(r->side[k], p->name, sizeof(r->side[k]));
 	}
 	strlcpy(r->map, host_mapname.string, sizeof(r->map));
-	strlcpy(r->mode, Match_ModeName(Match_ModeIndex(mt->mode)), sizeof(r->mode));   // (the session's: the queue's gone by the last map)
+	strlcpy(r->mode, Match_ModeName(Match_SessionCode(mt)), sizeof(r->mode));   // (the session's: the queue's gone by the last map)
 	Result_Series(r, mt);
 	r->session = mt->session_id;
 	r->real = true;
@@ -178,7 +180,7 @@ void Result_FromSession(const qwl_mm_t *mt)
 	}
 	for (i = 0; i < mt->n_series; i++) if (mt->series[i].winner) last = i;
 	strlcpy(r->map, mt->n_series ? mt->series[last].map : "", sizeof(r->map));
-	strlcpy(r->mode, Match_ModeName(Match_ModeIndex(mt->mode)), sizeof(r->mode));
+	strlcpy(r->mode, Match_ModeName(Match_SessionCode(mt)), sizeof(r->mode));
 	Result_Series(r, mt);
 	r->session = mt->session_id;
 	r->real = true;
@@ -192,13 +194,14 @@ void Result_FromSession(const qwl_mm_t *mt)
 void Result_Refresh(const qwl_mm_t *mt)
 {
 	qwl_result_t was;
-	if (!After_Up() || !result.real || result.session != mt->session_id) return;
+	if ((!After_Up() && !After_EndUp()) || !result.real || result.session != mt->session_id) return;
 	if (mt->status == QWL_SS_ABORTED) { After_Close(); return; }
 	was = result;
 	Result_Series(&result, mt);
 	result.over = result.over || mt->status >= QWL_SS_FINISHED;
 	if (result.over != was.over || result.winner != was.winner || result.won_us != was.won_us || result.won_them != was.won_them
-	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title))
+	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title)
+	    || result.report != was.report)
 		After_Update(&result);
 }
 
@@ -278,78 +281,126 @@ void Result_Mock(int mode, qwl_after_mock_t kind)
 	result_map[0] = '\0';
 }
 
-// The demo's players on its two sides (into side[], by slot: 0, 1, -1 on
-// neither): two players each on their own, else by their team, the first two
-// teams seen; each side's team (NULL: none), its frags and its size.
-typedef struct { int side[MAX_CLIENTS], frags[2], size[2]; const char *team[2]; } rs_demo_t;
-static void Rs_DemoSides(rs_demo_t *d)
+// Two names the same player's: the same once plain (QwPlain: colour bytes
+// off, the game's Quake bytes and the API's UTF-8 alike), case aside.
+qbool Result_SameName(const char *a, const char *b)
 {
-	int i, n = 0, k = 0;
-	memset(d, 0, sizeof(*d));
-	for (i = 0; i < MAX_CLIENTS; i++) if (cl.players[i].name[0] && !cl.players[i].spectator) n++;
-	for (i = 0; i < MAX_CLIENTS; i++) {
-		const player_info_t *pi = &cl.players[i];
-		int s = -1;
-		if (pi->name[0] && !pi->spectator) {
-			if (n == 2) s = k++;
-			else if (!d->team[0] || !strcmp(pi->team, d->team[0])) s = 0;
-			else if (!d->team[1] || !strcmp(pi->team, d->team[1])) s = 1;
+	char pa[48];
+	strlcpy(pa, QwPlain(a), sizeof(pa));
+	return pa[0] && !strcasecmp(pa, QwPlain(b));
+}
+
+// A report player's numbers into a result row (the report has no green
+// armour: that one stays as it was).
+static void Rs_ReportStats(qwl_result_player_t *p, const qwl_mr_player_t *m)
+{
+	p->stat[RC_FRAGS] = m->frags;
+	p->stat[RC_DEATHS] = m->deaths;
+	p->stat[RC_DMG] = m->given;
+	p->stat[RC_EWEP] = m->ew;
+	p->stat[RC_RA] = m->ra;
+	p->stat[RC_YA] = m->ya;
+	p->stat[RC_MH] = m->mh;
+	p->stat[RC_QUAD] = m->quad;
+	p->stat[RC_PENT] = m->pent;
+	p->stat[RC_RING] = m->ring;
+}
+
+// The report's map called `map`: its last (a series plays none twice); NULL none.
+static const qwl_mr_map_t *Rs_ReportMap(const qwl_matchrep_t *mr, const char *map)
+{
+	int i;
+	for (i = mr->map_count - 1; i >= 0; i--) if (!strcasecmp(mr->maps[i].map, map)) return &mr->maps[i];
+	return NULL;
+}
+
+// What the report says of you (the result row `me`, by name): your QWLR for
+// the series and, the server not having said it, your rating's move.
+static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const char *me)
+{
+	int k;
+	for (k = 0; k < mr->player_count; k++) {
+		const qwl_mr_player_t *m = &mr->players[k];
+		if (!Result_SameName(m->name, me)) continue;
+		if (m->rating >= 0 && isfinite(m->rating)) r->qwlr = m->rating;
+		if (!r->elo_known && m->elo_before > 0 && m->elo_after > 0) {
+			r->elo_delta = m->elo_after - m->elo_before;
+			r->elo_known = true;
 		}
-		d->side[i] = s;
-		if (s < 0) continue;
-		if (n != 2) d->team[s] = pi->team;
-		d->frags[s] += pi->frags;
-		d->size[s]++;
+		return;
 	}
 }
 
-// The mock's end over a demo (qwl_mock end), as its intermission has it:
-// Result_Mock's series round its map and players — everyone in it with their
-// colours and frags, the mock's faces and the rest of its stats on them (the
-// demo's board has frags alone) — your side the one that took it when
-// `won`, else the other, you its top player (your own face). mode < 0: the
-// mode its sides' size plays.
-void Result_MockDemo(int mode, qbool won)
+qbool Result_ApplyReport(const qwl_matchrep_t *mr)
 {
 	qwl_result_t *r = &result;
-	rs_demo_t d;
-	char face[QWL_MM_PLAYERS][sizeof(r->p[0].avatar)], mine[sizeof(r->p[0].avatar)] = "";
-	int stat[QWL_MM_PLAYERS][RC_COUNT], us, i, k, c, nf = 0, ns;
-	Rs_DemoSides(&d);
-	us = (d.frags[1] > d.frags[0]) == won ? 1 : 0;   // (the side that took it, yours when won)
-	if (mode < 0) mode = max(0, Match_ModeIndex(va("%don%d", max(d.size[0], d.size[1]), max(d.size[0], d.size[1]))));
-	Result_Mock(mode, won ? AFTER_VICTORY : AFTER_DEFEAT);
-	for (i = 0; i < r->n; i++) strlcpy(r->p[i].me ? mine : face[nf++], r->p[i].avatar, sizeof(mine));   // (the mock's faces, yours apart)
-	for (ns = 0; ns < r->n; ns++) memcpy(stat[ns], r->p[ns].stat, sizeof(stat[ns]));
-	r->n = r->n_us = 0;
-	for (k = 0; k < 2; k++) {   // yours, then theirs
-		for (i = 0; i < MAX_CLIENTS && r->n < QWL_MM_PLAYERS; i++) {
-			const player_info_t *pi = &cl.players[i];
-			qwl_result_player_t *p;
-			if (d.side[i] != (k == 0 ? us : 1 - us)) continue;
-			p = &r->p[r->n++];
-			memset(p, 0, sizeof(*p));
-			p->team = k + 1;
-			strlcpy(p->name, pi->name, sizeof(p->name));
-			for (c = 0; c < RC_COUNT; c++) p->stat[c] = ns ? stat[(r->n - 1) % ns][c] : -1;
-			p->stat[RC_FRAGS] = pi->frags;
-			p->top = pi->topcolor;
-			p->bottom = pi->bottomcolor;
-		}
-		if (k == 0) r->n_us = r->n;
+	const qwl_mr_map_t *m;
+	int i, k;
+	if (mr->state != QWL_LADDER_READY || r->report <= 0 || mr->id != r->report) return false;
+	m = Rs_ReportMap(mr, r->map);
+	for (i = 0; i < r->n; i++) {
+		for (k = 0; m && k < m->player_count; k++)
+			if (Result_SameName(m->players[k].name, r->p[i].name)) Rs_ReportStats(&r->p[i], &m->players[k]);
+		if (r->p[i].me) Rs_ReportMine(r, mr, r->p[i].name);
 	}
+	return true;
+}
+
+// A side of the mock's series off its report: its players on the report's
+// last map (else the series'), team t of the report, each its numbers and face.
+static void Rs_MockSide(qwl_result_t *r, const qwl_matchrep_t *mr, int t, int as)
+{
+	const qwl_mr_map_t *last = mr->map_count ? &mr->maps[mr->map_count - 1] : NULL;
+	const qwl_mr_player_t *src = last && last->player_count ? last->players : mr->players;
+	int n = last && last->player_count ? last->player_count : mr->player_count, k, j, c;
+	for (k = 0; k < n && r->n < QWL_MM_PLAYERS; k++) {
+		qwl_result_player_t *p;
+		if (src[k].team != t) continue;
+		p = &r->p[r->n++];
+		p->team = as;
+		p->top = p->bottom = -1;
+		strlcpy(p->name, src[k].name, sizeof(p->name));
+		for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;
+		Rs_ReportStats(p, &src[k]);
+		for (j = 0; j < mr->player_count; j++)
+			if (Result_SameName(mr->players[j].name, p->name)) strlcpy(p->avatar, mr->players[j].avatar, sizeof(p->avatar));
+	}
+}
+
+void Result_MockReport(const qwl_matchrep_t *mr, qbool won)
+{
+	qwl_result_t *r = &result;
+	const qwl_mr_map_t *last = mr->map_count ? &mr->maps[mr->map_count - 1] : NULL;
+	int winner = mr->winner_team ? mr->winner_team : last && last->winner_team ? last->winner_team : 1;
+	int us = won ? winner : 3 - winner, i, k;
+	memset(r, 0, sizeof(*r));
+	r->qwlr = -1;
+	Rs_MockSide(r, mr, us, 1);
+	r->n_us = r->n;
+	Rs_MockSide(r, mr, 3 - us, 2);
 	Result_Sort(r);
 	if (r->n_us) r->p[0].me = true;
-	for (i = 0, k = 0; i < r->n; i++) strlcpy(r->p[i].avatar, r->p[i].me ? mine : nf ? face[k++ % nf] : "", sizeof(r->p[i].avatar));
-	for (k = 0; k < 2; k++) {   // each side's name: its team's, else its player's (1on1)
-		const char *team = d.team[k == 0 ? us : 1 - us];
+	for (k = 0; k < 2; k++) {   // each side's name: its team's (a team game), else its player's
+		const char *team = mr->team_mode ? mr->team_name[(k == 0 ? us : 3 - us) - 1] : "";
 		const qwl_result_player_t *p = k == 0 ? &r->p[0] : &r->p[r->n_us];
 		qbool any = k == 0 ? r->n_us > 0 : r->n > r->n_us;
-		strlcpy(r->side[k], team && team[0] ? team : any ? p->name : "", sizeof(r->side[k]));
+		strlcpy(r->side[k], team[0] ? team : any ? p->name : "", sizeof(r->side[k]));
 	}
-	strlcpy(r->map, host_mapname.string, sizeof(r->map));
-	strlcpy(r->series_map[r->map_no - 1], r->map, sizeof(r->series_map[0]));   // (this map the series' last)
-	r->series_won[r->map_no - 1] = Result_MapWinner(r);
+	strlcpy(r->map, last ? last->map : "", sizeof(r->map));
+	strlcpy(r->mode, Match_ModeName(max(0, Match_ModeIndex(mr->mode))), sizeof(r->mode));
+	r->maps = r->map_no = max(1, min(mr->map_count, QWL_MM_SERIES));
+	for (i = 0; i < r->maps && i < mr->map_count; i++) {   // the series' maps in order, each one's winner as yours or theirs
+		strlcpy(r->series_map[i], mr->maps[i].map, sizeof(r->series_map[i]));
+		r->series_won[i] = !mr->maps[i].winner_team ? 0 : mr->maps[i].winner_team == us ? 1 : 2;
+		if (i < r->map_no - 1) { r->won_us += r->series_won[i] == 1; r->won_them += r->series_won[i] == 2; }
+	}
+	r->winner = r->series_won[r->map_no - 1];
+	r->over = true;
+	r->session = mr->session_id;
+	r->report = mr->id;
+	r->quick_play = mr->quick_play;
+	if (r->n_us) Rs_ReportMine(r, mr, r->p[0].name);
+	result_map[0] = '\0';
 }
 
 void Result_Persist(qwl_persist_t *p)

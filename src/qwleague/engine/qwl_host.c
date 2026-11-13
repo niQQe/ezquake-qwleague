@@ -247,22 +247,23 @@ static void Fly_Pick(void)
 // ---------------------------------------------------------------------------
 // The match's end in slow motion, faked: the mouse turning k times as fast
 // while the UI asks for it each frame; the local game's players moving slower
-// (qwl_mock slowmo: a real match's are KTX's, sent as svc_maxspeed). And the
-// screen's views over the game at its end: the frame in neutral gamma while
-// they ask for it, the 3D view under them in the player's (QWL_Host_WorldGamma).
+// (qwl_mock end: a real match's are KTX's, sent as svc_maxspeed). And the
+// screen's views over the game at its end, while they ask for it: the frame
+// in neutral gamma, the 3D view under them in the player's
+// (QWL_Host_WorldGamma); the game's own scoreboard not drawn (theirs over it).
 
 static int   slow_frame = -1000;     // the frame it was last asked for
 static float slow_mouse = 1;
-static int   neutral_frame = -1000;  // ...and the overlay's neutral gamma
+static int   end_frame = -1000;      // ...and the end's views
 
-void QWL_Host_OverlayNeutral(void)
+void QWL_Host_EndOverlay(void)
 {
-	neutral_frame = cls.framecount;
+	end_frame = cls.framecount;
 }
 
-static qbool OverlayNeutral(void)
+qbool QWL_Host_EndOverlayUp(void)
 {
-	return cls.state == ca_active && cls.framecount - neutral_frame <= FLY_HOLD;
+	return cls.state == ca_active && cls.framecount - end_frame <= FLY_HOLD;
 }
 
 void QWL_Host_SlowMouse(float k)
@@ -441,7 +442,7 @@ qbool QWL_Host_ScoresUp(void)
 void QWL_Host_WorldGamma(void)
 {
 	float g, k;
-	if (!QWL_Host_Flying() && !QWL_Host_Previewing() && !OverlayNeutral()) return;
+	if (!QWL_Host_Flying() && !QWL_Host_Previewing() && !QWL_Host_EndOverlayUp()) return;
 	if (GammaNeutral() < 1) return;   // the frame's in the player's gamma anyway
 	QWL_Host_PlayerGamma(&g, &k);
 	if (R_OldGammaBehaviour() && vid_gamma != 1.0f) {
@@ -612,7 +613,7 @@ void QWL_Host_SetReplayNeutral(float n)
 // player's, and comes back to the player's look as they fade.
 static float GammaNeutral(void)
 {
-	if (OverlayNeutral()) return 1;
+	if (QWL_Host_EndOverlayUp()) return 1;
 	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
 	return QWL_Clip_Active() ? replay_neutral : 1;
 }
@@ -712,6 +713,7 @@ void QWL_Host_Init(void)
 	// every background thread now (qwl_pool.h): one made mid-session, with the
 	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
 	// animated cover). The API starts its own pool in QWL_API_Init.
+	QWL_Clip_Init();   // (its lock, before any job of its)
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
 	QWL_PicLoad_Start();

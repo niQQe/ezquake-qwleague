@@ -85,8 +85,10 @@ static void MM_ParseSession(json_t *r, double got)
 	me = mm_my_id;
 	QWLA_CopyStr(r, "status", st, sizeof(st));
 	mm.session_id = QWLA_JInt(r, "id");
+	mm.report_id = max(0, QWLA_JInt(r, "recorded_match_id"));   // (null till the series is reported)
 	mm.status = MM_Status(st);
 	QWLA_CopyStr(r, "mode", mm.mode, sizeof(mm.mode));
+	mm.quick_play = QWLA_JFlag(r, "quick_play");
 	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
 	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
 	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
@@ -208,6 +210,7 @@ static int MM_Beat_Job(void *p)
 			if (mm.n_modes >= QWL_MM_MODES) { mm_full = "the queue's modes (QWL_MM_MODES)"; mm_full_n = QWL_MM_MODES; break; }
 			strlcpy(mm.modes[mm.n_modes++], json_string_value(v), sizeof(mm.modes[0]));
 		}
+		mm.search_quick_play = QWLA_JFlag(root, "quick_play");
 		if (!strcmp(st, "matched") && sid > 0 && !over) {
 			if (mm.phase != QWL_MM_MATCH || mm.session_id != sid) {   // found: fetch it now
 				mm.phase = QWL_MM_MATCH;
@@ -217,7 +220,7 @@ static int MM_Beat_Job(void *p)
 				mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;   // (nor its sides painted)
 				mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
 				mm.ready_window = mm.vote_window = 0;
-				mm.clans = mm.gone = mm.elo_known = false;
+				mm.clans = mm.gone = mm.elo_known = mm.quick_play = false;
 				memset(mm.team_name, 0, sizeof(mm.team_name));
 				mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
 				mm.end_fault = mm.elo_delta = 0;
@@ -275,15 +278,98 @@ static int MM_Session_Job(void *p)
 	return 0;
 }
 
-// The writes (join, leave, ready, decline, vote): queued and sent one at a
-// time, in the order made — a leave right after a join must reach the server
-// after it — by one job at a time (mm_act_running), so the one response
-// buffer is only ever its. A full queue refuses the newest, and says so.
+// The writes (your home continent, join, leave, ready, decline, vote): queued
+// and sent one at a time, in the order made — a leave right after a join must
+// reach the server after it, a join after the continent it's on — by one job
+// at a time (mm_act_running), so the one response buffer is only ever its. A
+// full queue refuses the newest, and says so. A join pings the servers first
+// when it must (MM_JoinReady), and is dropped when a join or a leave made
+// meanwhile is queued behind it.
 #define MM_ACTS 8
-typedef struct { char path[64]; char *body; int about; } mm_act_t;   // body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue)
-static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the three below
+#define MM_JOIN "/api/queue/join"
+#define MM_LEAVE "/api/queue/leave"
+#define MM_HOME "/api/me/matchmaking"
+// body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "")
+typedef struct { char path[64]; char *body; int about; char continent[8]; } mm_act_t;
+static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the five below
 static int      mm_act_head, mm_act_n;
 static qbool    mm_act_running;
+static qbool    mm_home_failed;     // your continent's write refused: the join queued behind it isn't sent (it'd search the old one)...
+static qbool    mm_me_stale;        // ...and who you are fetched again, its continent and cap the server's (QWL_API_Frame)
+
+// Whether a write to `path` is queued (behind the one being sent). Under qwla_mutex.
+static qbool MM_QueuedLocked(const char *path)
+{
+	int i;
+	for (i = 0; i < mm_act_n; i++) if (!strcmp(mm_acts[(mm_act_head + i) % MM_ACTS].path, path)) return true;
+	return false;
+}
+
+// Whether a join or a leave is queued. Under qwla_mutex.
+static qbool MM_SearchQueuedLocked(void)
+{
+	return MM_QueuedLocked(MM_JOIN) || MM_QueuedLocked(MM_LEAVE);
+}
+
+static qbool MM_SearchQueued(void)
+{
+	qbool q;
+	SDL_LockMutex(qwla_mutex);
+	q = MM_SearchQueuedLocked();
+	SDL_UnlockMutex(qwla_mutex);
+	return q;
+}
+
+// A join's way ready: the continent it's on set (its write not refused) and
+// your pings to it fresh (a sweep, when not). False with err set when they
+// can't be; false with err "" when a later join or a leave has taken its
+// place (before the sweep, or during it).
+static qbool MM_JoinReady(const char *continent, char *err, size_t errn)
+{
+	qbool home_failed;
+	err[0] = '\0';
+	SDL_LockMutex(qwla_mutex);
+	home_failed = mm_home_failed;
+	mm_home_failed = false;
+	SDL_UnlockMutex(qwla_mutex);
+	if (home_failed) { strlcpy(err, "Couldn't change your continent - try again", errn); return false; }
+	if (MM_SearchQueued()) return false;
+	return QWLA_PingsEnsure(continent, err, errn) && !MM_SearchQueued();
+}
+
+// A join not sent: why (err; "" a later write took its place, nothing to say)
+// is the queue's error, and the search guessed at is off. Under qwla_mutex,
+// for the account it was made for (owner).
+static void MM_JoinDroppedLocked(unsigned owner, const char *err)
+{
+	if (owner != mm_owner || !err[0]) return;
+	strlcpy(mm.error, err, sizeof(mm.error));
+	mm.error_for = 0;
+	if (mm.phase == QWL_MM_QUEUED && !MM_SearchQueuedLocked()) { mm.phase = QWL_MM_OFF; mm.n_modes = 0; }
+	mm_edits++;
+	mm_beat_at = MM_DUE;
+	mm.gen = ++qwla_snap_gen;
+}
+
+// Your continent's write answered: body the session it answered with (NULL:
+// refused, or no answer). Taken, its continent and cap are yours; refused,
+// the join behind it isn't sent and who you are is fetched again.
+static void MM_HomeDone(const char *body)
+{
+	qwl_me_t me;
+	qbool ok = body && QWLA_ParseMe(body, &me);
+	SDL_LockMutex(qwla_mutex);
+	if (ok) {
+		strlcpy(qwla_me.continent, me.continent, sizeof(qwla_me.continent));
+		strlcpy(qwla_me.suggested_continent, me.suggested_continent, sizeof(qwla_me.suggested_continent));
+		qwla_me.ping_cap_ms = me.ping_cap_ms;
+	}
+	else {
+		mm_home_failed = MM_QueuedLocked(MM_JOIN);
+		mm_me_stale = true;
+	}
+	SDL_UnlockMutex(qwla_mutex);
+}
 
 static int MM_Act_Job(void *p)
 {
@@ -301,13 +387,22 @@ static int MM_Act_Job(void *p)
 		SDL_LockMutex(qwla_mutex);
 		if (!mm_act_n) { mm_act_running = false; SDL_UnlockMutex(qwla_mutex); return 0; }
 		a = mm_acts[mm_act_head];
+		mm_acts[mm_act_head].body = NULL;   // (the job's now: freed below, never through the slot)
 		mm_act_head = (mm_act_head + 1) % MM_ACTS;
 		mm_act_n--;
 		owner = mm_owner;
 		SDL_UnlockMutex(qwla_mutex);
+		if (!strcmp(a.path, MM_JOIN) && !MM_JoinReady(a.continent, err, sizeof(err))) {
+			SDL_LockMutex(qwla_mutex);
+			MM_JoinDroppedLocked(owner, err);
+			SDL_UnlockMutex(qwla_mutex);
+			free(a.body);
+			continue;
+		}
 		status = QWLA_Request("POST", a.path, a.body ? a.body : "{}", true, &out, NULL, err, sizeof(err));
 		got = Sys_DoubleTime();
-		if (status == 200) root = json_loads(buf, 0, &jerr);
+		if (!strcmp(a.path, MM_HOME)) MM_HomeDone(status == 200 ? buf : NULL);   // (its answer's your session, not the match's)
+		else if (status == 200) root = json_loads(buf, 0, &jerr);
 		SDL_LockMutex(qwla_mutex);
 		if (owner == mm_owner) {   // (an account since gone: none of it is this one's)
 			mm_edits++;   // what was being fetched is from before this
@@ -326,9 +421,11 @@ static int MM_Act_Job(void *p)
 }
 
 // A write queued (body: malloc'd, or NULL; taken over), about match `about`
-// (0: the queue): a refusal is said where that's shown. Under qwla_mutex.
-static void MM_ActLocked(const char *path, char *body, int about)
+// (0: the queue), a join's on `continent` (any other write: ""): a refusal is
+// said where that's shown. Under qwla_mutex.
+static void MM_ActLocked(const char *path, char *body, int about, const char *continent)
 {
+	mm_act_t *a;
 	mm.error_for = about;
 	if (mm_act_n == MM_ACTS) {
 		strlcpy(mm.error, "Too many requests at once - try again", sizeof(mm.error));
@@ -338,9 +435,11 @@ static void MM_ActLocked(const char *path, char *body, int about)
 	}
 	mm.error[0] = '\0';
 	mm.gen = ++qwla_snap_gen;   // (seen as cleared: the same refusal again is news)
-	strlcpy(mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].path, path, sizeof(mm_acts[0].path));
-	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].body = body;
-	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS].about = about;
+	a = &mm_acts[(mm_act_head + mm_act_n) % MM_ACTS];
+	strlcpy(a->path, path, sizeof(a->path));
+	a->body = body;
+	a->about = about;
+	strlcpy(a->continent, continent, sizeof(a->continent));
 	mm_act_n++;
 	if (mm_act_running) return;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
@@ -358,6 +457,7 @@ static void MM_Reset(void)
 {
 	while (mm_act_n) {   // its writes, unsent
 		free(mm_acts[mm_act_head].body);
+		mm_acts[mm_act_head].body = NULL;
 		mm_act_head = (mm_act_head + 1) % MM_ACTS;
 		mm_act_n--;
 	}
@@ -374,7 +474,7 @@ void QWL_API_Frame(void)
 	double now = Sys_DoubleTime();
 	const char *full;
 	int full_n;
-	qbool due;
+	qbool due, me_stale;
 	SDL_LockMutex(qwla_mutex);
 	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE;   // (the draw any moment)
 	if (MM_Owner() != mm_owner) MM_Reset();   // signed in, out, or as someone else
@@ -390,8 +490,11 @@ void QWL_API_Frame(void)
 	full = mm_full;
 	full_n = mm_full_n;
 	mm_full = NULL;
+	me_stale = mm_me_stale;
+	mm_me_stale = false;
 	SDL_UnlockMutex(qwla_mutex);
 	if (full) QWL_TableFull(full, full_n);
+	if (me_stale) QWL_API_Refresh();   // (your continent's write refused: what you are on is the server's again)
 	QWLA_AuthFrame();
 }
 
@@ -405,32 +508,48 @@ void QWL_API_Matchmaking(qwl_mm_t *out)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
-void QWL_API_QueueJoin(const char *const *modes, int n, const char *const *regions, int n_regions)
+void QWL_API_QueueJoin(const qwl_queue_join_t *j)
 {
-	json_t *o = json_object(), *a = json_array(), *r = n_regions ? json_array() : NULL;
+	json_t *o = json_object(), *a = json_array();
 	char *body = NULL;
 	int i;
-	if (o && a && (r || !n_regions)) {
-		for (i = 0; i < n; i++) json_array_append_new(a, json_string(modes[i]));
+	if (o && a) {
+		for (i = 0; i < j->n; i++) json_array_append_new(a, json_string(j->modes[i]));
 		json_object_set_new(o, "modes", a);
 		a = NULL;   // (o's now)
-		if (r) {
-			for (i = 0; i < n_regions; i++) json_array_append_new(r, json_string(regions[i]));
-			json_object_set_new(o, "regions", r);
-			r = NULL;
-		}
+		json_object_set_new(o, "quick_play", json_boolean(j->quick_play));
 		body = json_dumps(o, JSON_COMPACT);
 	}
 	if (a) json_decref(a);
-	if (r) json_decref(r);
 	if (o) json_decref(o);
 	if (!body) return;   // (out of memory: no search, none guessed at)
 	SDL_LockMutex(qwla_mutex);   // searching at once (the server agrees, or the next heartbeat says not)
 	if (mm.phase == QWL_MM_OFF) { mm.phase = QWL_MM_QUEUED; mm.searching_since = Sys_DoubleTime(); }
-	for (mm.n_modes = 0; mm.n_modes < n && mm.n_modes < QWL_MM_MODES; mm.n_modes++) strlcpy(mm.modes[mm.n_modes], modes[mm.n_modes], sizeof(mm.modes[0]));
+	for (mm.n_modes = 0; mm.n_modes < j->n && mm.n_modes < QWL_MM_MODES; mm.n_modes++)
+		strlcpy(mm.modes[mm.n_modes], j->modes[mm.n_modes], sizeof(mm.modes[0]));
+	mm.search_quick_play = j->quick_play;
 	mm_edits++;
 	mm.gen = ++qwla_snap_gen;
-	MM_ActLocked("/api/queue/join", body, 0);
+	MM_ActLocked(MM_JOIN, body, 0, j->continent);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_SetMatchmaking(const char *continent, int ping_cap_ms)
+{
+	json_t *o;
+	char *body = NULL;
+	if (!QWLA_Continent(continent) || ping_cap_ms < QWL_PING_CAP_MIN || ping_cap_ms > QWL_PING_CAP_MAX) return;
+	if ((o = json_object())) {
+		json_object_set_new(o, "continent", json_string(continent));
+		json_object_set_new(o, "ping_cap_ms", json_integer(ping_cap_ms));
+		body = json_dumps(o, JSON_COMPACT);
+		json_decref(o);
+	}
+	if (!body) return;
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(qwla_me.continent, continent, sizeof(qwla_me.continent));   // (at once: the server's agreeing is in order behind it)
+	qwla_me.ping_cap_ms = ping_cap_ms;
+	MM_ActLocked(MM_HOME, body, 0, "");
 	SDL_UnlockMutex(qwla_mutex);
 }
 
@@ -440,7 +559,7 @@ void QWL_API_QueueLeave(void)
 	if (mm.phase == QWL_MM_QUEUED) { mm.phase = QWL_MM_OFF; mm.n_modes = 0; }
 	mm_edits++;
 	mm.gen = ++qwla_snap_gen;
-	MM_ActLocked("/api/queue/leave", NULL, 0);
+	MM_ActLocked(MM_LEAVE, NULL, 0, "");
 	SDL_UnlockMutex(qwla_mutex);
 }
 
@@ -450,7 +569,7 @@ static void MM_SessionActLocked(const char *what, char *body)
 	char path[64];
 	if (mm.session_id <= 0) { free(body); return; }
 	snprintf(path, sizeof(path), "/api/session/%d/%s", mm.session_id, what);
-	MM_ActLocked(path, body, mm.session_id);
+	MM_ActLocked(path, body, mm.session_id, "");
 }
 
 void QWL_API_MatchReady(void)
@@ -481,10 +600,10 @@ void QWL_API_MatchAbort(void)
 	SDL_LockMutex(qwla_mutex);   // out of it at once, as declining is (the heartbeat may still say matched a while: not heard)
 	if (mm.session_id > 0) {
 		snprintf(path, sizeof(path), "/api/admin/sessions/%d/abort", mm.session_id);
-		MM_ActLocked(path, NULL, mm.session_id);
+		MM_ActLocked(path, NULL, mm.session_id, "");
 		mm_declined = mm.session_id;
 	}
-	MM_ActLocked("/api/queue/leave", NULL, 0);   // (after it: the abort puts everyone back in the queue)
+	MM_ActLocked(MM_LEAVE, NULL, 0, "");   // (after it: the abort puts everyone back in the queue)
 	mm.phase = QWL_MM_OFF;
 	mm.n_modes = 0;
 	mm_edits++;
@@ -529,19 +648,28 @@ static int QStats_Places(json_t *places, qwl_qcount_t *out, int max)
 	return k;
 }
 
-static void Parse_QStats(json_t *root, void *o)
+// A pool's modes (the ladder's: the answer's top; Quick Play's: its
+// quick_play block, the same shape) onto q's.
+static void QStats_Pool(json_t *pool, qbool quick_play, qwl_qstats_t *q)
 {
-	qwl_qstats_t *q = (qwl_qstats_t *)o;
-	json_t *by = json_object_get(root, "by_mode_continent"), *by_region = json_object_get(root, "by_mode_region"), *conts;
+	json_t *by = json_object_get(pool, "by_mode_continent"), *by_region = json_object_get(pool, "by_mode_region"), *conts;
 	const char *mode;
-	q->count = 0;
 	json_object_foreach(by, mode, conts) {
-		if (q->count >= QWL_QSTATS_MODES) break;   // (more modes than the PLAY page has tiles for: the rest aren't shown)
+		if (q->count >= QWL_QSTATS_MODES) break;   // (more modes than the PLAY page has queues for: the rest aren't shown)
 		strlcpy(q->modes[q->count].mode, mode, sizeof(q->modes[0].mode));
+		q->modes[q->count].quick_play = quick_play;
 		q->modes[q->count].n_continents = QStats_Places(conts, q->modes[q->count].continents, QWL_QSTATS_CONTINENTS);
 		q->modes[q->count].n_regions = QStats_Places(json_object_get(by_region, mode), q->modes[q->count].regions, QWL_QSTATS_PLACES);
 		q->count++;
 	}
+}
+
+static void Parse_QStats(json_t *root, void *o)
+{
+	qwl_qstats_t *q = (qwl_qstats_t *)o;
+	q->count = 0;
+	QStats_Pool(root, false, q);
+	QStats_Pool(json_object_get(root, "quick_play"), true, q);
 }
 
 static qwla_cache_t kc_qstats = QWLA_CACHE_LIVE(qwl_qstats_t, Parse_QStats, 5);

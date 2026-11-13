@@ -28,6 +28,12 @@ typedef struct {
 	// The in-game name (ingame_nick): raw Quake charset bytes, 1-255, one char
 	// each (the website's glyph picker's); "" when unset (the username stands).
 	char nick[40];
+	// Where you're matched (ping-based server selection): your home continent
+	// ("eu", "na", "oce", "sa"; "" not picked yet, and no queueing till it is),
+	// the one the server suggests till then (your last match's), and the most
+	// ping you'll play on (ms).
+	char continent[8], suggested_continent[8];
+	int  ping_cap_ms;
 	qbool retrying;   // FAILED for a passing reason (no answer, the server's fault): checked again by itself
 	char error[128];
 } qwl_me_t;
@@ -106,6 +112,14 @@ typedef struct {
 	char error[QWL_ERROR_LEN];
 } qwl_season_maps_t;
 
+// A game's type, as the site tells them apart (its gameType()): the solo
+// ladder's, the premade-team ladder's (2on2at, 4on4at), Quick Play's (one
+// map, no rating), a tournament fixture; a clan practice is none of those.
+// QWL_GAME_TYPES: the four a feed filters by, their ids in qwl_gtype_ids.
+typedef enum { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_PRAC } qwl_gtype_t;
+#define QWL_GAME_TYPES 4
+extern const char *const qwl_gtype_ids[QWL_GAME_TYPES];   // (solo, team, qp, tourney)
+
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
 // ladder standing) + /api/user/<name>/matches (recent series) +
 // .../achievements (how many earned, the first few).
@@ -132,6 +146,7 @@ typedef struct {
 	int    elo_before, elo_after;  // ours, 0 = unrated
 	qbool  won, ranked;            // ranked: counts toward our points trend
 	float  qwlr;                   // < 0 = none
+	qwl_gtype_t type;
 } qwl_pmatch_t;
 
 typedef struct {
@@ -220,7 +235,8 @@ void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *o
 // Profile tabs, each a snapshot of one GET kept per key (player, mode, page),
 // fetched on first ask and refreshed after a minute; state LOADING meanwhile.
 
-// GET /api/user/<name>/career?mode= — the Statistics tab.
+// GET /api/user/<name>/career?mode=&type= — the Statistics tab: one game
+// type's (a qwl_gtype_t of the four), or every type's together (-1).
 #define QWL_WEAPONS     8      // lg rl gl sng ng ssg sg axe (strongest first)
 #define QWL_CAREER_ITEMS 7     // ra ya ga mh quad pent ring
 #define QWL_CAREER_MAPS 16
@@ -243,7 +259,7 @@ typedef struct {
 	struct { char map[QWL_MAP_NAME]; int wins, losses, winrate, streak; } maps[QWL_CAREER_MAPS];
 	char  error[QWL_ERROR_LEN];
 } qwl_career_t;
-void QWL_API_Career(const char *username, const char *mode, int season, qwl_career_t *out);   // season: its id, 0 the live one
+void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out);   // season: its id, 0 the live one
 
 // GET /api/user/<name>/achievements — Mastery (families) and Achievements.
 #define QWL_ACH_MAX   64
@@ -343,6 +359,7 @@ typedef struct {
 	int   unplayed_count;                              // the maps the vote drew that the series never needed, in play order
 	char  unplayed[QWL_FEED_MAPS][QWL_MAP_NAME];
 	qbool prac, tournament, clans;                     // clans: clan[] filled (team 1, team 2)
+	qwl_gtype_t type;
 	qwl_feed_clan_t clan[2];
 	char  event[64];                                   // the tournament's name
 	char  stage[48];                                   // FINAL, SEMIFINAL, GROUP - ROUND 2 ...
@@ -361,7 +378,7 @@ typedef struct {
 	qwl_feed_item_t items[QWL_FEED_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_feed_t;
-void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out);
+void QWL_API_Feed(const char *mode, const char *region, int type, int offset, qwl_feed_t *out);   // type: a qwl_gtype_t of the four, -1 any
 
 // Active games: GET /api/active-games — the series being played right now,
 // refreshed every few seconds (the live scoreboard moves).
@@ -385,6 +402,7 @@ typedef struct {
 	qwl_live_player_t players[QWL_FEED_PLAYERS];
 	char  qtv[96];                                    // what qtvplay takes ("id@host:port", the host checked: safe to put in a command), "" = none
 	qbool tournament, prac, clans;
+	qwl_gtype_t type;
 	qwl_feed_clan_t clan[2];
 	char  event[64];
 } qwl_live_t;
@@ -590,6 +608,7 @@ typedef struct {
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   id, session_id, bestof, score[2], winner_team, map_count, player_count;
 	qbool fixed, forfeit, test_match, team_mode;    // fixed: its series "GAME OF N", not best of
+	qbool quick_play;                               // a Quick Play game: one map, no rating at stake
 	char  mode[12], team_name[2][16];
 	qbool clans;                                // a prac's or fixture's two clans (team 1 = clan[0]): their kits
 	qwl_feed_clan_t clan[2];
@@ -605,6 +624,28 @@ typedef struct {
 } qwl_matchrep_t;
 enum { QWL_LEAD_FRAGS = 1, QWL_LEAD_KD = 2, QWL_LEAD_EFF = 4, QWL_LEAD_DMG = 8, QWL_LEAD_LG = 16, QWL_LEAD_RL = 32, QWL_LEAD_RA = 64 };
 void QWL_API_MatchReport(int id, qwl_matchrep_t *out);
+
+// A session's Play of the Game: GET /api/sessions/<id>/highlights — the
+// moment picked across all its maps, and whether that pick is final (every
+// map analysed, the series over: it won't change). Refetched every
+// QWL_HL_POLL seconds while asked for (the caller stops asking once final);
+// session_id <= 0: nothing asked (EMPTY).
+#define QWL_HL_POLL    2
+#define QWL_HL_SPAN    30.0f   // a moment longer than this isn't one (the parser refuses it: no Play of the Game)
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	qbool final;
+	qbool potg;                // there is one (else: nothing worth showing, or not analysed yet)
+	int   match_id;            // its map's match (its demo)
+	char  demo_url[256];       // its demo: the API's own path ("/api/matches/<id>/demo"), "" none to fetch
+	float demo_offset;         // seconds into the demo the match's clock starts
+	float start, end;          // the moment, seconds into the match (end > start, within QWL_HL_SPAN)
+	char  player[40];          // whose (plain text: the demo's name, normalized)
+	char  error[QWL_ERROR_LEN];
+} qwl_highlights_t;
+void QWL_API_SessionHighlights(int session_id, qwl_highlights_t *out);
 
 // Tournaments (public): the list, one tournament, its divisions' standings,
 // fixtures (every stage), playoff brackets and teams. Keyed snapshots as above.
@@ -771,12 +812,15 @@ typedef struct { char map[QWL_MAP_NAME]; int winner; qbool forfeit; } qwl_mm_sma
 typedef struct {
 	qwl_mm_phase_t phase;
 	int    gen;                              // bumped on every change
-	char   modes[QWL_MM_MODES][16];          // the search the server holds
+	char   modes[QWL_MM_MODES][16];          // the search the server holds...
 	int    n_modes;
+	qbool  search_quick_play;                // ...in Quick Play's pool (else the ladder's)
 	double searching_since;                  // Sys_DoubleTime clock (as are the deadlines below, read off the server's own clock; 0: none)
 	int    session_id;
+	int    report_id;                        // a finished series' match report (recorded_match_id; 0: none yet)
 	qwl_ss_t status;
 	char   mode[16];
+	qbool  quick_play;                       // a Quick Play game: one map, no rating at stake (docs/adr/0010)
 	int    bestof;                           // the series' maps (a best of 3: 3; 0 not said)
 	double ready_deadline, vote_deadline;
 	double connect_deadline;                 // its server joined by then, or it's called off as a no-show (0: none yet)
@@ -810,7 +854,8 @@ void QWL_API_Matchmaking(qwl_mm_t *out);
 // players waiting per mode id ("1on1", "2on2at") on each continent (each
 // counted once: matchmaking never pairs across continents) and on each server
 // (region) they'd accept — a match forms on one server, so its count is how
-// close a game there is. Only places with anyone on them are listed.
+// close a game there is. Only places with anyone on them are listed. The
+// ladder's and Quick Play's pools each their own (quick_play).
 #define QWL_QSTATS_MODES    12
 #define QWL_QSTATS_CONTINENTS 8
 #define QWL_QSTATS_PLACES   24
@@ -821,8 +866,9 @@ typedef struct {
 	int  gen;
 	int  count;
 	struct {
-		char mode[16];
-		int  n_continents, n_regions;
+		char  mode[16];
+		qbool quick_play;
+		int   n_continents, n_regions;
 		qwl_qcount_t continents[QWL_QSTATS_CONTINENTS], regions[QWL_QSTATS_PLACES];
 	} modes[QWL_QSTATS_MODES];
 	char error[QWL_ERROR_LEN];
@@ -842,9 +888,45 @@ typedef struct {
 	char error[QWL_ERROR_LEN];
 } qwl_regions_t;
 void QWL_API_Regions(qwl_regions_t *out);
-// Start, or change, the search: its modes, and the servers (region ids) you'd
-// play on (none: the server's default).
-void QWL_API_QueueJoin(const char *const *modes, int n, const char *const *regions, int n_regions);
+// Start, or change, the search: its modes, its pool (Quick Play's, else the
+// ladder's; switching pools restarts its clock, the server's), and the
+// continent it's on: your home one (QWL_API_SetMatchmaking first, if it
+// isn't). The server picks the lobby's server by everyone's measured ping, so
+// the join sweeps first when yours to that continent aren't fresh (a second
+// or two: QWL_API_Pings shows it); a sweep that fails is the search's error,
+// and no search. Main thread; the arrays borrowed for the call.
+typedef struct {
+	const char *const *modes;
+	int   n;
+	const char *continent;   // one of the API's ("": none, and the join refused, saying so)
+	qbool quick_play;
+} qwl_queue_join_t;
+void QWL_API_QueueJoin(const qwl_queue_join_t *j);
+// Your home continent and ping cap (POST /api/me/matchmaking): QWL_API_Me's
+// at once, the server's in order with the queue's writes (a join after it is
+// on the new continent). A continent the API doesn't have, or a cap out of
+// QWL_PING_CAP_MIN..MAX, is ignored. Main thread.
+#define QWL_PING_CAP_MIN     10    // (the API's PING_CAP_MIN_MS...)
+#define QWL_PING_CAP_MAX     250
+#define QWL_PING_CAP_DEFAULT 38
+void QWL_API_SetMatchmaking(const char *continent, int ping_cap_ms);
+// Measuring your ping to each game server of a continent, as the matchmaker
+// reads it: the API's servers to ping there, each STUN-pinged on qwfwd
+// (qwl_stun.h), the result stored on the server (it's the server's to use:
+// none of it is shown). state EMPTY none yet, LOADING a sweep on (done of
+// total rounds), READY (stored), FAILED (error).
+#define QWL_PINGS 32   // the servers a sweep pings at most
+typedef struct {
+	qwl_ladder_state_t state;
+	int   gen;
+	char  continent[8];   // the sweep's (on, or the last)
+	int   done, total;
+	char  error[QWL_ERROR_LEN];
+} qwl_pings_t;
+void QWL_API_Pings(qwl_pings_t *out);         // into out when it changed (gen); main thread
+// Sweep `continent` now (PLAY, showing them), unless it's fresh, a sweep's
+// on, or one failed moments ago. Main thread.
+void QWL_API_PingSweep(const char *continent);
 void QWL_API_QueueLeave(void);
 void QWL_API_MatchReady(void);
 void QWL_API_MatchDecline(void);

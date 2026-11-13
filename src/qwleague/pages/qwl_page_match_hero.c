@@ -42,7 +42,7 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	if (!M->winner_team) { v = "DRAW"; vt.color = COL_FG_2; }
 	else if (my_team) { v = M->winner_team == my_team ? "VICTORY" : "DEFEAT"; vt.color = M->winner_team == my_team ? COL_WIN : COL_LOSS; }
 	else { v = va("%s WINS", MrSideLabel(M, M->winner_team)); vt.color = MrLight(M, M->winner_team, 255); vt.px = WP(46); }
-	what = va("%s%s%s   -   %s   -   %s%s", UI_Upper(M->mode), len[0] ? "   -   " : "", len,
+	what = va("%s%s%s%s   -   %s   -   %s%s", M->quick_play ? "QUICK PLAY " : "", UI_Upper(M->mode), len[0] ? "   -   " : "", len,
 	          FmtClock(tot), FmtDate(M->received_at, "%b %d  %H:%M"), M->test_match ? "   -   TEST MATCH" : M->forfeit ? "   -   FORFEIT" : "");
 	mt.track = 0.25f;
 

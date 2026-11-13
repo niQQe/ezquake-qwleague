@@ -16,6 +16,7 @@ read as none, a cut answer refused).
 #include "qwl_api_internal.h"
 #include "qwl_test.h"
 #include "fake_api.h"
+#include "../../src/qwleague/engine/api/qwl_api_pings.c"   // (its parser is static: reached from here; run.sh's APISRC leaves it out)
 
 #include <SDL_timer.h>
 
@@ -68,7 +69,7 @@ static void Lists(void)
 	CHECK(ladder.count == Len("leaderboard", "items", QWL_LADDER_MAX) && ladder.count > 0);
 	CHECK_STR(ladder.rows[0].name, First("leaderboard", "items", "username"));
 
-	GET(QWL_API_Feed("", "", 0, &feed));
+	GET(QWL_API_Feed("", "", -1, 0, &feed));
 	READY(feed);
 	CHECK(feed.count == Len("matches", "items", QWL_FEED_MAX) && feed.count > 0);
 
@@ -117,7 +118,7 @@ static void Player(void)
 	GET(QWL_API_Profile(who, &prof));
 	READY(prof);
 	CHECK_STR(prof.username, who);
-	GET(QWL_API_Career(who, "1on1", 0, &career));
+	GET(QWL_API_Career(who, "1on1", 0, QWL_GT_SOLO, &career));
 	READY(career);
 	GET(QWL_API_Achievements(who, &achs));
 	READY(achs);
@@ -128,6 +129,101 @@ static void Player(void)
 	GET(QWL_API_ProfileSeasonMatches(who, 5, &pm));
 	READY(pm);
 	CHECK(pm.count == Len("user_matches", "items", QWL_SEASON_MATCHES));
+}
+
+// A pick that can't be played (json, served for session id) parsed as none:
+// final, no Play of the Game.
+static void Highlights_Refused(int id, const char *json)
+{
+	static qwl_highlights_t hl;
+	Fake_Answer(json, strlen(json));
+	GET(QWL_API_SessionHighlights(id, &hl));
+	Fake_Answer(NULL, 0);
+	READY(hl);
+	CHECK(hl.final && !hl.potg);
+}
+
+// A session's Play of the Game against its fixture: the pick parsed whole
+// (its map, its demo, its window, its player), final as the fixture says.
+static void Highlights(void)
+{
+	static qwl_highlights_t hl;
+	json_t *r = Fixture("highlights"), *p = json_object_get(r, "potg"), *h = json_object_get(p, "highlight");
+	GET(QWL_API_SessionHighlights(3111, &hl));
+	READY(hl);
+	CHECK(hl.final == json_is_true(json_object_get(r, "final")));
+	CHECK(hl.potg == json_is_object(p));
+	if (hl.potg) {
+		CHECK(hl.match_id == (int)json_integer_value(json_object_get(p, "match_id")));
+		CHECK(!strcmp(hl.demo_url, json_string_value(json_object_get(p, "demo_url"))));
+		CHECK(!strcmp(hl.player, json_string_value(json_object_get(h, "player"))));
+		CHECK(fabs(hl.start - json_number_value(json_object_get(h, "start_seconds"))) < 0.01);
+		CHECK(hl.end > hl.start && hl.end - hl.start <= QWL_HL_SPAN);
+	}
+	json_decref(r);
+	Highlights_Refused(9001, "{\"final\":true,\"potg\":{\"match_id\":7,\"demo_url\":\"/api/matches/7/demo\",\"demo_offset_seconds\":10,"
+	                         "\"highlight\":{\"player\":\"x\",\"start_seconds\":50,\"end_seconds\":40}}}");   // a window ending before it starts
+	Highlights_Refused(9002, "{\"final\":true,\"potg\":{\"match_id\":7,\"demo_url\":null,\"demo_offset_seconds\":10,"
+	                         "\"highlight\":{\"player\":\"x\",\"start_seconds\":40,\"end_seconds\":45}}}");   // a demo only the hub has
+}
+
+// A Quick Play game's report against its fixture (dev's, as it came): one
+// map, its series null — the map read from the report itself, both players'
+// numbers from its KTX report, the score theirs.
+static void MatchQuick(void)
+{
+	static qwl_matchrep_t m;
+	json_t *r = Fixture("match_quick");
+	char *s = json_dumps(r, JSON_COMPACT);
+	if (!s) { CHECK(false); json_decref(r); return; }
+	Fake_Answer(s, strlen(s));
+	GET(QWL_API_MatchReport((int)json_integer_value(json_object_get(r, "id")), &m));
+	Fake_Answer(NULL, 0);
+	free(s);
+	READY(m);
+	CHECK(m.quick_play && m.bestof == 1 && m.map_count == 1 && m.player_count == 2);
+	CHECK(!strcmp(m.maps[0].map, json_string_value(json_object_get(r, "map"))));
+	CHECK(m.maps[0].t1 == 73 && m.maps[0].t2 == 9 && m.winner_team == 1);
+	CHECK(m.players[0].given > 0 && m.maps[0].players[1].frags == 9);
+	json_decref(r);
+}
+
+// A game's type, as the site's gameType() tells it: its own `type` first, a
+// fixture over everything, then a practice, Quick Play (true or 1), the team
+// ladder's modes; the rest the solo ladder's.
+static void GameTypes(void)
+{
+	static qwl_feed_t f;
+	static const char json[] = "{\"total\":7,\"items\":["
+		"{\"id\":1,\"mode\":\"1on1\",\"type\":\"qp\"},{\"id\":2,\"mode\":\"1on1\",\"quick_play\":1},"
+		"{\"id\":3,\"mode\":\"2on2\",\"quick_play\":true},{\"id\":4,\"mode\":\"4on4at\"},"
+		"{\"id\":5,\"mode\":\"4on4at\",\"tournament_fixture_id\":9,\"quick_play\":0},{\"id\":6,\"mode\":\"4on4\",\"prac_id\":3},"
+		"{\"id\":7,\"mode\":\"aim\",\"quick_play\":false}]}";
+	Fake_Answer(json, strlen(json));
+	GET(QWL_API_Feed("", "", QWL_GT_QP, 0, &f));
+	Fake_Answer(NULL, 0);
+	READY(f);
+	CHECK(f.count == 7);
+	CHECK(f.items[0].type == QWL_GT_QP && f.items[1].type == QWL_GT_QP && f.items[2].type == QWL_GT_QP);
+	CHECK(f.items[3].type == QWL_GT_TEAM && f.items[4].type == QWL_GT_TOURNEY && f.items[5].type == QWL_GT_PRAC);
+	CHECK(f.items[6].type == QWL_GT_SOLO);
+}
+
+// Who's searching: each pool's own — the ladder's 4on4 (5 on its continent),
+// Quick Play's 1on1 (2, on the two servers it'd take) — the same mode id in
+// either kept apart.
+static void QueueStats(const qwl_qstats_t *q)
+{
+	int i, ladder4 = -1, quick1 = -1, ladder1 = -1;
+	for (i = 0; i < q->count; i++) {
+		if (!strcmp(q->modes[i].mode, "4on4") && !q->modes[i].quick_play) ladder4 = i;
+		if (!strcmp(q->modes[i].mode, "1on1")) { if (q->modes[i].quick_play) quick1 = i; else ladder1 = i; }
+	}
+	CHECK(q->count == 10);   // (seven ladder modes, Quick Play's three)
+	CHECK(ladder4 >= 0 && q->modes[ladder4].n_continents == 1 && q->modes[ladder4].continents[0].waiting == 5);
+	CHECK(ladder1 >= 0 && q->modes[ladder1].n_continents == 0);
+	CHECK(quick1 >= 0 && q->modes[quick1].n_continents == 1 && !strcmp(q->modes[quick1].continents[0].id, "eu")
+	      && q->modes[quick1].continents[0].waiting == 2 && q->modes[quick1].n_regions == 2);
 }
 
 static void Events(void)
@@ -147,6 +243,9 @@ static void Events(void)
 	GET(QWL_API_MatchReport(5562, &rep));
 	READY(rep);
 	CHECK(rep.winner_team >= 0 && rep.winner_team <= 2);
+	MatchQuick();
+	GameTypes();
+	Highlights();
 	GET(QWL_API_Tournament("t", &td));
 	READY(td);
 	CHECK(td.div_count == Len("tournament", "divisions", QWL_TDIV_MAX));
@@ -169,6 +268,7 @@ static void Events(void)
 	READY(smaps);
 	GET(QWL_API_QueueStats(&qs));
 	READY(qs);
+	QueueStats(&qs);
 	GET(QWL_API_SystemMessage(&sys));
 	READY(sys);
 	CHECK(sys.text[0] == '\0');   // (none up: the fixture's message is null)
@@ -216,9 +316,78 @@ static void Rules(void)
 		static const char cut[] = "{\"items\":[{\"id\":1,\"mode\":\"1o";
 		Fake_Answer(cut, sizeof(cut) - 1);
 	}
-	GET(QWL_API_Feed("1on1", "", 0, &feed));
+	GET(QWL_API_Feed("1on1", "", -1, 0, &feed));
 	CHECK(feed.state == QWL_LADDER_FAILED);
 	Fake_Answer(NULL, 0);
+}
+
+// The servers to ping (GET /api/pings/targets): what the API lists, and what
+// can't be dropped before it reaches a socket — a host, a region or a port
+// that isn't one, or wouldn't fit whole; a list too long for the table
+// said, the rest left. And
+// the continents a query and the prefs take.
+static void PingTargets(void)
+{
+	static const char bad[] = "{\"targets\":[{\"region\":\"se\",\"host\":\"a;b\",\"port\":30000},"
+		"{\"region\":\"se x\",\"host\":\"ok.example\",\"port\":1},{\"region\":\"nl\",\"host\":\"ok.example\",\"port\":0},"
+		"{\"region\":\"nl\",\"host\":\"ok.example\",\"port\":65536},{\"region\":\"nl\",\"host\":\"\",\"port\":5},"
+		"{\"region\":\"uk\",\"host\":\"london.qwleague.com\",\"port\":\"30000\"},{\"region\":\"pt\",\"host\":\"1.2.3.4\",\"port\":30000},"
+		"{\"region\":\"pl\",\"host\":\"warsaw.qwleague.com:30000\",\"port\":30000},"
+		"{\"region\":\"fi\",\"host\":\"a-host-name-far-too-long-for-the-table-that-cut-would-be-another-host.example\",\"port\":30000},"
+		"{\"region\":\"a-region-too-long-to-fit\",\"host\":\"ok.example\",\"port\":30000}]}";
+	static qwla_ping_target_t t[QWL_PINGS];
+	json_t *r = Fixture("ping_targets"), *many;
+	int n, i, full = qwl_test_table_full;
+	n = Parse_Targets(r, t, QWL_PINGS);
+	CHECK(n > 0 && n == Len("ping_targets", "targets", QWL_PINGS));
+	CHECK_STR(t[0].region, First("ping_targets", "targets", "region"));
+	CHECK_STR(t[0].to.host, First("ping_targets", "targets", "host"));
+	CHECK(t[0].to.port == 30000);
+	json_decref(r);
+
+	r = json_loads(bad, 0, NULL);
+	n = Parse_Targets(r, t, QWL_PINGS);
+	CHECK(n == 1);
+	CHECK_STR(t[0].region, "pt");
+	CHECK_STR(t[0].to.host, "1.2.3.4");
+	json_decref(r);
+
+	many = json_pack("{s:[]}", "targets");
+	for (i = 0; i < QWL_PINGS + 3; i++) json_array_append_new(json_object_get(many, "targets"), json_pack("{s:s, s:s, s:i}", "region", "r", "host", "h.example", "port", 30000));
+	CHECK(Parse_Targets(many, t, QWL_PINGS) == QWL_PINGS && qwl_test_table_full == full + 1);
+	json_decref(many);
+
+	CHECK_STR(QWLA_Continent("oce"), "oce");
+	CHECK(!QWLA_Continent("EU") && !QWLA_Continent("") && !QWLA_Continent("eu&x=1"));
+}
+
+// Who you are (the UserSession payload): its fields, where you're matched,
+// and the rules — a continent the client doesn't know is none, a cap out of
+// range the default, a count that doesn't fit an int 0, an answer that isn't
+// a session refused (out untouched).
+static void Me(void)
+{
+	static const char odd[] = "{\"username\":\"p\",\"pref_continent\":\"mars\",\"suggested_continent\":\"na\","
+		"\"ping_cap_ms\":9999,\"elo\":99999999999,\"career_wins\":-3}";
+	static qwl_me_t me;
+	json_t *r = Fixture("me");
+	char *body = json_dumps(r, 0);
+	CHECK(body && QWLA_ParseMe(body, &me));
+	CHECK(me.state == QWL_ME_READY);
+	CHECK_STR(me.username, json_string_value(json_object_get(r, "username")));
+	CHECK_STR(me.continent, json_string_value(json_object_get(r, "pref_continent")));
+	CHECK(me.ping_cap_ms == json_integer_value(json_object_get(r, "ping_cap_ms")));
+	CHECK(me.elo == json_integer_value(json_object_get(r, "elo")));
+	CHECK((unsigned char)me.nick[6] == 0xa0);   // (a Quake byte past 127, one code point on the wire)
+	free(body);
+	json_decref(r);
+
+	CHECK(QWLA_ParseMe(odd, &me));
+	CHECK_STR(me.continent, "");
+	CHECK_STR(me.suggested_continent, "na");
+	CHECK(me.ping_cap_ms == QWL_PING_CAP_DEFAULT && me.elo == 0 && me.career_wins == -3);
+	CHECK(!QWLA_ParseMe("{\"detail\":\"Not authenticated\"}", &me) && me.career_wins == -3);
+	CHECK(!QWLA_ParseMe("{\"username\":", &me));
 }
 
 // Four workers fetching while the main thread reads every snapshot over
@@ -233,7 +402,7 @@ static void Threads(void)
 	int frames = 0;
 	while (Sys_DoubleTime() < until) {
 		QWL_API_Ladder(frames & 1 ? "1on1" : "2on2", "eu", 0, &a);
-		QWL_API_Feed("", "", 0, &b);
+		QWL_API_Feed("", "", -1, 0, &b);
 		QWL_API_Notifs(&c);
 		QWL_API_Tournaments(&d);
 		if (frames % 50 == 0) QWL_API_NotifRead(c.count ? c.items[0].id : 1);
@@ -256,6 +425,8 @@ int main(int argc, char **argv)
 		Player();
 		Events();
 		Rules();
+		PingTargets();
+		Me();
 	}
 	return QWL_TEST_END();
 }

@@ -1,21 +1,23 @@
 /*
-QWLeague match — 6. the series over. Still in its game (for now only the
-mocks': qwl_mock slowmo, end): its sting over the game going on slowed
-under it, both sides lined up as PLAY's hero, its play of the game over the
-replay. Then, its game left, a view on its own, after Overwatch's. First
-its sting (measured off a recording, frame by frame): VICTORY (green) or
-DEFEAT (red) born of a burst of light along the screen's middle, then going
-(seen already over the game: the summary on its own, out of black). Then
-its summary, after Overwatch's rank
-screen: your tier's emblem in the middle, lit from above, its name under it
-on a bracket; the mode huge and faint at the top left, the word over it,
-the series (its score, each map and who took it) under; your Elo at the top
-right, what it gained or lost beside it; your QWLR on the right; the way to
-the next tier across the foot, this series' part of it in the word's colour;
+QWLeague match — 6. the series over. Still in its game (the end's run,
+qwl_match_after.c): its sting over the game going on under it, both sides
+lined up as PLAY's hero, its play of the game over the replay. Then, its
+game left, a view on its own, after Overwatch's. First its sting (measured
+off a recording, frame by frame): VICTORY (green) or DEFEAT (red) born of a
+burst of light along the screen's middle, then going (seen already over the
+game: the summary on its own, out of black). Then its summary, after
+Overwatch's rank screen: your tier's emblem in the middle, lit from above,
+its name under it on a bracket; the mode huge and faint at the top left,
+the word over it, the series (its score, each map and who took it) under;
+your Elo at the top right, what it gained or lost beside it; your QWLR on
+the right; the way to the next tier across the foot (each tier's badge at
+its ends, your Elo under its head, this series' part in the word's colour);
 REQUEUE and NEXT under it all, the UI's buttons (qwl_match_after.c takes
-the presses). Behind the sting the menu's ground in its greys, its sides
-lit in the word's colour, going with it; behind the summary its own
-gradient and the QWL mark, huge and faint, cut by the screen's edges.
+the presses). Its count crossing into a higher tier: the web's promotion on
+the emblem (qwl_match_rankup.c; its way on held back till it's landed). Behind the sting the
+menu's ground in its greys, its sides lit in the word's colour, going with
+it; behind the summary its own gradient and the QWL mark, huge and faint,
+cut by the screen's edges.
 */
 
 #include "qwl_match_internal.h"
@@ -76,10 +78,8 @@ gradient and the QWL mark, huge and faint, cut by the screen's edges.
 #define SU_SHOT_H     54
 #define SU_SHOT_GAP   8
 #define SU_CHIP       18
-#define SU_EMBLEM     210     // the middle: your tier's emblem this big, its middle this far down (of the height)...
-#define SU_EMBLEM_Y   0.39f
-#define SU_TIER_PX    40      // ...its name under it this big
-#define SU_BRK_W      330     // ...a bracket under the name: out this far either side, its dip in this far, this deep
+// the middle (SU_EMBLEM: qwl_match_internal.h): a bracket under the tier's name, out this far either side, its dip in this far, this deep
+#define SU_BRK_W      330
 #define SU_BRK_IN     210
 #define SU_BRK_DIP    26
 #define SU_ELO_PX     64      // top right: your Elo this big, what it gained or lost on a pill this tall beside it
@@ -89,13 +89,7 @@ gradient and the QWL mark, huge and faint, cut by the screen's edges.
 #define SU_BAR_W      0.46f   // the foot: the way to the next tier this wide (of the width), this thick, this far down...
 #define SU_BAR_H      12
 #define SU_BAR_Y      0.79f
-#define SU_BAR_BADGE  62      // ...a tier's badge at either end this big...
-#define SU_COUNT_AT   0.7f    // ...this series' part of it counting in from here, over this
-#define SU_COUNT_T    1.3f
-#define SU_BTN_W      200     // the buttons at the foot: this big, this far apart, this far up
-#define SU_BTN_H      46
-#define SU_BTN_GAP    12
-#define SU_BTN_UP     66
+#define SU_BAR_BADGE  62      // ...a tier's badge at either end this big (its count: SU_COUNT_AT)
 
 // The sting's hit (VICTORY's or DEFEAT's) played as its light is born, VS's
 // sub-bass hit under it (as loud as it): its loudest lands with the flash and the word.
@@ -243,22 +237,16 @@ static void Vi_Backdrop(color_t c, float t, float g, float sting)
 // ---------------------------------------------------------------------------
 // the summary
 
-// Your Elo as it moves: where it was, what it moved by (the server not having
-// said: nothing), where it's got to k (0..1) of the way. Its end your
-// account's (the mock's: progress_mock's).
-typedef struct {
-	int before, delta, shown;
-	qbool known;
-} vi_elo_t;
-
-static vi_elo_t Vi_Elo(const qwl_result_t *r, float k)
+victory_elo_t Victory_Elo(const qwl_result_t *r, float k)
 {
 	qwl_me_t me = QWL_API_Me();
-	vi_elo_t v;
+	victory_elo_t v;
 	v.known = r->elo_known;
+	v.quick_play = r->quick_play;
 	v.delta = r->elo_known ? r->elo_delta : 0;
-	v.before = (r->real ? me.elo : progress_mock.elo) - v.delta;
+	v.before = (r->real ? me.elo : MatchMock_Elo()) - v.delta;
 	v.shown = v.before + (int)(v.delta * k + (v.delta < 0 ? -0.5f : 0.5f));
+	v.pos = v.before + v.delta * k;
 	return v;
 }
 
@@ -269,19 +257,29 @@ static void Su_Chip(qwl_rect_t r, color_t fill, const char *s)
 	UI_TextBox(r, THead(r.h * 0.62f, COL_WHITE), HA_CENTER, VA_MIDDLE, s);
 }
 
-// Top left: the mode huge and faint, the word over it; the series under it —
-// its score, each map a shot, who took it on a chip (yours W, theirs L), a
-// map not played dimmed; not played out (a forfeit), how and why under that.
+// Top left: the mode huge and faint, the word over it.
+static void Su_Word(const qwl_result_t *r, qbool won, color_t c, float e)
+{
+	float x = SU_MARGIN - SU_RISE * (1 - e), o = PushAlpha(e), m;
+	qwl_text_t mt = THead(SU_MODE_PX, COL_WHITE), wt = THead(SU_WORD_PX, c);
+	m = PushAlpha(SU_MODE_A);
+	UI_TextAt(x, SU_TOP, mt, UI_Upper(r->mode));
+	PopAlpha(m);
+	UI_TextAt(x, SU_TOP + SU_MODE_PX * 0.55f, wt, won ? "VICTORY" : "DEFEAT");
+	PopAlpha(o);
+}
+
+// ...and the series under it — its score, each map a shot, who took it on a
+// chip (yours W, theirs L), a map not played dimmed; not played out (a
+// forfeit), how and why under that.
 static void Su_Title(const qwl_result_t *r, qbool won, color_t c, float e)
 {
 	int win = Result_MapWinner(r), us = r->won_us + (win == 1), them = r->won_them + (win == 2);
 	int n = max(1, min(r->maps, QWL_MM_SERIES)), i;
-	float x = SU_MARGIN - SU_RISE * (1 - e), y = SU_TOP, sy = y + SU_MODE_PX * 0.55f + SU_WORD_PX + 14, o = PushAlpha(e);
-	qwl_text_t mt = THead(SU_MODE_PX, COL_WHITE), wt = THead(SU_WORD_PX, c), st = TLabel(14, COL_FG_2), nt = TLabel(10, COL_WHITE);
-	float m = PushAlpha(SU_MODE_A);
-	UI_TextAt(x, y, mt, UI_Upper(r->mode));
-	PopAlpha(m);
-	UI_TextAt(x, y + SU_MODE_PX * 0.55f, wt, won ? "VICTORY" : "DEFEAT");
+	float x = SU_MARGIN - SU_RISE * (1 - e), y = SU_TOP, sy = y + SU_MODE_PX * 0.55f + SU_WORD_PX + 14, o;
+	qwl_text_t st = TLabel(14, COL_FG_2), nt = TLabel(10, COL_WHITE);
+	Su_Word(r, won, c, e);
+	o = PushAlpha(e);
 	st.track = nt.track = 0.25f;
 	UI_TextAt(x, sy, st, va("SERIES   %d - %d", us, them));
 	for (i = 0; i < n; i++) {
@@ -303,20 +301,37 @@ static void Su_Title(const qwl_result_t *r, qbool won, color_t c, float e)
 	PopAlpha(o);
 }
 
-// The middle: your tier's emblem lit from above, its name under it on a
-// bracket — the emblem first (e1), then the name (e2), then the bracket
-// drawn out from the middle (e3).
-static void Su_Emblem(int ti, float e1, float e2, float e3)
+void Victory_Word(const qwl_result_t *r, float e)
 {
+	qbool won = Result_SeriesWon(r);
+	Su_Word(r, won, won ? COL_WIN : COL_LOSS, e);
+}
+
+// The middle: your tier's emblem lit from above, its name under it on a
+// bracket — the emblem first (e1), then the name (e2; 0 while a promotion
+// slams its own in), then the bracket drawn out from the middle (e3). A
+// promotion's: the emblem this much bigger (landing), this far aside (the
+// wind-up's tremble), this much darkened (its light drawn off it).
+typedef struct {
+	int   ti;
+	float e1, e2, e3;
+	float scale, dx, dim;
+} su_emblem_t;
+
+static void Su_Emblem(const su_emblem_t *em)
+{
+	int ti = em->ti;
+	float e1 = em->e1, e2 = em->e2, e3 = em->e3;
 	color_t tc = QWL_RGB(tiers[ti].hex, 255);
-	float cx = CW / 2, cy = CH * SU_EMBLEM_Y, sz = SU_EMBLEM * (0.85f + 0.15f * EaseOutBack(e1)), ny = cy + SU_EMBLEM / 2 + 12;
+	float cx = CW / 2 + em->dx, cy = CH * SU_EMBLEM_Y, sz = SU_EMBLEM * (0.85f + 0.15f * EaseOutBack(e1)) * em->scale;
+	float ny = cy + SU_EMBLEM / 2 + 12;
 	float by = ny + SU_TIER_PX + 14, half = SU_BRK_W * EaseOutCubic(e3), o;
 	qwl_text_t nt = THead(SU_TIER_PX, COL_WHITE);
 	color_t lc = QWL_RGB(QWL_HEX_FG_DIM, 255);
 	if (e1 > 0) {
 		UI_BlendAdd();   // the light from above, a pool round it
 		UI_PicTint(Rect(cx - SU_EMBLEM * 0.55f, 0, SU_EMBLEM * 1.1f, cy), "light-band", COL_WHITE, 0.16f * e1);
-		MatchFx_Light(cx, cy, SU_EMBLEM * 2.6f, SU_EMBLEM * 2.2f, "glow-white", tc, 0.28f * e1);
+		MatchFx_Light(cx, cy, SU_EMBLEM * 2.6f, SU_EMBLEM * 2.2f, "glow-white", tc, 0.28f * e1 * (1 - em->dim));
 		UI_BlendNormal();
 		o = PushAlpha(e1);
 		Draw_TierBadge(Rect(cx - sz / 2, cy - sz / 2, sz, sz), ti, true);
@@ -324,7 +339,7 @@ static void Su_Emblem(int ti, float e1, float e2, float e3)
 	}
 	if (e2 > 0) {
 		o = PushAlpha(e2);
-		UI_TextBox(Rect(0, ny + 8 * (1 - e2), CW, SU_TIER_PX), nt, HA_CENTER, VA_MIDDLE, tiers[ti].label);
+		UI_TextBox(Rect(0, ny + 8 * (1 - e2), CW, SU_TIER_PX), nt, HA_CENTER, VA_MIDDLE, tiers[ti].label);   // (still: the art trembles)
 		PopAlpha(o);
 	}
 	if (e3 > 0) {   // the bracket: out from the middle, dipping under the name
@@ -344,7 +359,7 @@ static void Su_Emblem(int ti, float e1, float e2, float e3)
 
 // Top right: your Elo, counting; what it gained or lost on a pill beside it,
 // in the word's colour (the server not having said yet: PENDING).
-static void Su_Elo(qbool won, const vi_elo_t *v, float e)
+static void Su_Elo(qbool won, const victory_elo_t *v, float e)
 {
 	float right = CW - SU_MARGIN + SU_RISE * (1 - e), y = SU_TOP + 16, o = PushAlpha(e), pw;
 	qwl_text_t lt = TLabel(12, COL_FG_2), nt = THead(SU_ELO_PX, COL_WHITE), pt = THead(17, COL_WHITE);
@@ -353,7 +368,8 @@ static void Su_Elo(qbool won, const vi_elo_t *v, float e)
 	lt.track = 0.3f;
 	UI_TextBox(Rect(right - 400, y, 400, 14), lt, HA_RIGHT, VA_MIDDLE, "ELO");
 	UI_TextBox(Rect(right - 400, y + 16, 400, SU_ELO_PX), nt, HA_RIGHT, VA_MIDDLE, num);
-	pill = v->known && v->delta ? va("%s   %+d", won ? "VICTORY" : "DEFEAT", v->shown - v->before) : v->known ? "NO CHANGE" : "PENDING";
+	pill = v->known && v->delta ? va("%s   %+d", won ? "VICTORY" : "DEFEAT", v->shown - v->before) : v->known ? "NO CHANGE"
+	     : v->quick_play ? "QUICK PLAY  -  NO RATING" : "PENDING";
 	pw = UI_TextWidth(pt, pill) + 28;
 	pr = Rect(right - UI_TextWidth(nt, num) - 18 - pw, y + 16 + (SU_ELO_PX - SU_PILL_H) / 2, pw, SU_PILL_H);
 	UI_Fill(pr, v->known && v->delta ? (v->delta > 0 ? COL_WIN_DEEP : COL_LOSS_DEEP) : COL_ROW);
@@ -380,53 +396,169 @@ static void Su_Qwlr(const qwl_result_t *r, float e, float k)
 }
 
 // A tier's place on the way from tier ti to the next (0..1).
-static float Su_TierK(int ti, int v)
+static float Su_TierK(int ti, float v)
 {
 	int next = ti - 1;
-	return next >= 1 ? Clamp01((float)(v - tiers[ti].min) / (tiers[next].min - tiers[ti].min)) : 1;
+	return next >= 1 ? Clamp01((v - tiers[ti].min) / (tiers[next].min - tiers[ti].min)) : 1;
 }
 
 // The foot: the way to the next tier, your tier's badge at its left and the
-// next's at its right; how far along it is over it, how far to go; the bar
-// white up to where you were, this series' part of it in the word's colour
-// (counted in with the Elo); the result under its right end.
-static void Su_Bar(qbool won, color_t c, const vi_elo_t *v, float e)
+// next's at its right, each one's first point under it; how far along it is
+// over it, how far to go. The bar rounded, its groove dark, filled to where
+// you were in your tier's colour and this series' part of it in the word's
+// (counted in with the Elo), lit along its length; a light sweeping it now and
+// then; its head marked, your Elo under the mark, the head lit — brighter,
+// throwing sparks, while it counts. A promotion's blast flashes it.
+#define SB_H        14      // the bar this thick (its ends round)...
+#define SB_MARK     7       // ...its head's mark out this far either side of it, this wide
+#define SB_MARK_W   2
+#define SB_SWEEP_A  2.3     // ...a light along it every this many seconds and every this many (two, out of step: no beat to it)
+#define SB_SWEEP_B  3.7
+#define SB_SWEEP_W  70      // ...its light this wide
+#define SB_SPARKS   6       // ...a counting head's sparks, flying back off it this far, over this
+#define SB_SPARK_D  26
+#define SB_SPARK_T  0.6f
+#define SB_LABEL    6       // ...the Elos under the badges and the mark this far under them, in this much either side
+#define SB_LABEL_W  40
+#define SB_BADGE_GAP 16     // ...the badges this far off its ends, its headline this far over it
+#define SB_HEAD_UP  26
+#define SB_BREATH   1.9f    // ...its head breathing this fast once it's still (radians a second)
+
+typedef struct {   // the bar laid out
+	qwl_rect_t bar;
+	int   ti;              // the tier it's in (tiers[]), the next's ti - 1
+	float lo, hi, at;      // where you were, where this series took you, where the count is (0..1 of the tier)
+	qbool counting;
+	color_t c, tc;         // the word's colour (this series' part), the tier's (where you were)
+} sb_t;
+
+// Its ends: each tier's badge, its first point under it; over it, how far
+// along, how far to go.
+static void Sb_Ends(const sb_t *b, const victory_elo_t *v)
 {
-	int ti = TierFor(v->shown), next = ti - 1;
-	float w = CW * SU_BAR_W, x = (CW - w) / 2, y = CH * SU_BAR_Y + SU_RISE * (1 - e), o = PushAlpha(e);
-	float lo = Su_TierK(ti, min(v->before, v->shown)), hi = Su_TierK(ti, max(v->before, v->shown));
-	qwl_text_t lt = TLabel(14, COL_WHITE), at = TLabel(14, c), rt = TLabel(12, COL_FG_2), dt = TLabel(12, COL_WHITE);
+	qwl_rect_t bar = b->bar;
+	int next = b->ti - 1;
+	float cy = bar.y + SB_H / 2, by = cy + SU_BAR_BADGE / 2 + SB_LABEL, hy = bar.y - SB_HEAD_UP;
+	qwl_text_t lt = TLabel(14, COL_WHITE), pt = TLabel(14, b->c), rt = TLabel(12, COL_FG_2), et = THead(15, COL_FG_2);
 	const char *head = "RANK PROGRESS:  ";
-	lt.track = at.track = rt.track = dt.track = 0.2f;
-	Draw_TierBadge(Rect(x - SU_BAR_BADGE - 16, y + SU_BAR_H / 2 - SU_BAR_BADGE / 2, SU_BAR_BADGE, SU_BAR_BADGE), ti, false);
-	if (next >= 1) Draw_TierBadge(Rect(x + w + 16, y + SU_BAR_H / 2 - SU_BAR_BADGE / 2, SU_BAR_BADGE, SU_BAR_BADGE), next, false);
-	UI_TextAt(x, y - 26, lt, head);
-	UI_TextAt(x + UI_TextWidth(lt, head), y - 26, at, va("%d%%", (int)(Su_TierK(ti, v->shown) * 100 + 0.5f)));
-	UI_TextBox(Rect(x, y - 26, w, UI_CapHeight(rt)), rt, HA_RIGHT, VA_TOP,
+	lt.track = pt.track = rt.track = 0.2f;
+	et.track = 0.04f;
+	Draw_TierBadge(Rect(bar.x - SU_BAR_BADGE - SB_BADGE_GAP, cy - SU_BAR_BADGE / 2, SU_BAR_BADGE, SU_BAR_BADGE), b->ti, false);
+	UI_TextBox(Rect(bar.x - SU_BAR_BADGE - SB_BADGE_GAP - SB_LABEL_W, by, SU_BAR_BADGE + 2 * SB_LABEL_W, 16), et, HA_CENTER, VA_TOP,
+	           FmtThousands(tiers[b->ti].min));
+	if (next >= 1) {
+		Draw_TierBadge(Rect(bar.x + bar.w + SB_BADGE_GAP, cy - SU_BAR_BADGE / 2, SU_BAR_BADGE, SU_BAR_BADGE), next, false);
+		UI_TextBox(Rect(bar.x + bar.w + SB_BADGE_GAP - SB_LABEL_W, by, SU_BAR_BADGE + 2 * SB_LABEL_W, 16), et, HA_CENTER, VA_TOP,
+		           FmtThousands(tiers[next].min));
+	}
+	UI_TextAt(bar.x, hy, lt, head);
+	UI_TextAt(bar.x + UI_TextWidth(lt, head), hy, pt, va("%d%%", (int)(b->at * 100 + 0.5f)));
+	UI_TextBox(Rect(bar.x, hy, bar.w, UI_CapHeight(rt)), rt, HA_RIGHT, VA_TOP,
 	           next >= 1 ? va("%d TO %s", max(0, tiers[next].min - v->shown), tiers[next].label) : "THE TOP TIER");
-	UI_Fill(Rect(x, y, w, SU_BAR_H), COL_PILL);
-	UI_Fill(Rect(x, y, w * lo, SU_BAR_H), COL_WHITE);
-	UI_Fill(Rect(x + w * lo, y, w * (hi - lo), SU_BAR_H), c);
-	UI_Fill(Rect(x + w - 150, y + SU_BAR_H + 14, 12, 12), c);   // the result under its right end
-	UI_TextAt(x + w - 132, y + SU_BAR_H + 14, dt, won ? "VICTORY" : "DEFEAT");
+}
+
+// Its fill: the groove, where you were (the tier's colour), this series' part
+// (the word's), lit along it — round at its start, cut square at its head
+// (each run drawn round past the cut, cut there); a light sweeping it now and
+// then; a promotion's blast flashing it.
+static void Sb_Fill(const sb_t *b, float flash)
+{
+	qwl_rect_t bar = b->bar, fill = Rect(bar.x, bar.y, bar.w * b->hi, SB_H), lit = Rect(bar.x, bar.y, fill.w + SB_H, SB_H);
+	float rad = SB_H / 2.0f, x = bar.x, y = bar.y, w = bar.w;
+	int i;
+	UI_NineSlice(bar, rad, "rr-bg", 1.0f);
+	if (b->hi <= 0.001f) return;
+	UI_PicTint(Rect(fill.x - 8, fill.y - 9, fill.w + 16, SB_H + 18), "glow-line", b->c, b->counting ? 0.6f : 0.35f);
+	UI_ClipBegin(fill);
+	if (b->lo > 0.001f) UI_NineSliceTint(Rect(x, y, w * b->lo + SB_H, SB_H), rad, "rr-white", b->tc, 0.85f);
+	if (b->hi > b->lo) {   // (round at the bar's start when it's the first of it, cut where it meets the rest)
+		float gx = b->lo > 0.001f ? x + w * b->lo - SB_H : x;
+		UI_ClipBegin(Rect(x + w * b->lo, y, w * (b->hi - b->lo), SB_H));
+		UI_NineSliceTint(Rect(gx, y, x + w * b->hi + SB_H - gx, SB_H), rad, "rr-white", b->c, 0.95f);
+		UI_ClipEnd();
+	}
+	UI_PicRoundedTintAt(lit, lit, "ramp-x", COL_WHITE, rad, 0.25f);   // (its length lit, brighter toward the head)
+	UI_BlendAdd();
+	for (i = 0; i < 2; i++) {
+		double per = i ? SB_SWEEP_B : SB_SWEEP_A, u = fmod(UI_AnimTime() / per + i * 0.43, 1.0) * 1.6 - 0.3;
+		if (u <= 0 || u >= 1) continue;
+		MatchFx_Light(fill.x + fill.w * (float)u, y + SB_H / 2, SB_SWEEP_W, SB_H * 3, "glow-white", COL_WHITE,
+		              0.55f * (float)sin(M_PI * u));
+	}
+	if (flash > 0) UI_Fill(fill, QWL_RGB(0xffffff, (int)(220 * flash)));   // a promotion's blast
+	UI_BlendNormal();
+	UI_ClipEnd();
+}
+
+// Its head: lit (breathing once it's still; counting, brighter, sparks flying
+// back off it), marked, your Elo under the mark (kept over the bar).
+static void Sb_Head(const sb_t *b, const victory_elo_t *v)
+{
+	qwl_rect_t bar = b->bar;
+	float hx = bar.x + bar.w * b->at, cy = bar.y + SB_H / 2, k = b->counting ? 1 : 0.5f + 0.5f * (float)sin(UI_AnimTime() * SB_BREATH), mw;
+	qwl_text_t mt = THead(17, COL_WHITE);
+	const char *mine = FmtThousands(v->shown);
+	int i;
+	mt.track = 0.04f;
+	UI_BlendAdd();
+	MatchFx_Light(hx, cy, b->counting ? 90 : 60, SB_H * (b->counting ? 4.0f : 3.0f), "glow-white", b->c, 0.35f + 0.45f * k);
+	for (i = 0; b->counting && i < SB_SPARKS; i++) {
+		float ph = (float)fmod(UI_AnimTime() / SB_SPARK_T + i * 0.618, 1.0);
+		float sx = hx - SB_SPARK_D * ph, sy = cy + (float)sin(i * 2.1 + ph * 4) * SB_H * ph;
+		UI_PicTint(RCentered(Rect(sx, sy, 0, 0), 5, 5), "mote-diamond", i % 2 ? COL_WHITE : b->c, 1 - ph);
+	}
+	UI_BlendNormal();
+	UI_Fill(Rect(hx - SB_MARK_W / 2.0f, bar.y - SB_MARK, SB_MARK_W, SB_H + 2 * SB_MARK), COL_WHITE);
+	mw = UI_TextWidth(mt, mine) / 2;
+	hx = bound(bar.x + mw, hx, bar.x + bar.w - mw);
+	UI_TextBox(Rect(hx - 100, bar.y + SB_H + SB_MARK + SB_LABEL, 200, 18), mt, HA_CENTER, VA_TOP, mine);
+}
+
+static void Su_Bar(color_t c, const victory_elo_t *v, float e, float flash)
+{
+	sb_t b;
+	float w = CW * SU_BAR_W, o = PushAlpha(e);
+	b.bar = Rect((CW - w) / 2, CH * SU_BAR_Y + SU_RISE * (1 - e), w, SB_H);
+	b.ti = TierFor((int)floorf(v->pos));
+	b.lo = Su_TierK(b.ti, min((float)v->before, v->pos));
+	b.hi = Su_TierK(b.ti, max((float)v->before, v->pos));
+	b.at = Su_TierK(b.ti, v->pos);
+	b.counting = v->shown != v->before + v->delta && v->delta;
+	b.c = c;
+	b.tc = QWL_RGB(tiers[b.ti].hex, 255);
+	Sb_Ends(&b, v);
+	Sb_Fill(&b, flash);
+	Sb_Head(&b, v);
 	PopAlpha(o);
 }
 
-// The summary, s seconds since it began: each part coming in after the last.
+
+// The summary, s seconds since it began: each part coming in after the last;
+// a promotion's beats round its emblem as its count crosses the line
+// (qwl_match_rankup.c).
 static void Su_Draw(const qwl_result_t *r, qbool won, color_t c, float s)
 {
-	vi_elo_t v = Vi_Elo(r, ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));
-	float bw = 2 * SU_BTN_W + SU_BTN_GAP, bx = (CW - bw) / 2, eb = ArriveIn(s, 0.9f, SU_IN_T), by = CH - SU_BTN_UP + SU_RISE * (1 - eb), o;
-	Su_Emblem(TierFor(v.shown), ArriveIn(s, 0, SU_IN_T), ArriveIn(s, 0.15f, SU_IN_T), ArriveIn(s, 0.25f, 0.6f));
+	rankup_t ru;
+	rankup_look_t look;
+	victory_elo_t v = Rankup_Count(r, s, &ru);
+	su_emblem_t em;
+	static const match_button_t buttons[] = { { HIT_AFTER_REQUEUE, BTN_MUTED, "REQUEUE" }, { HIT_AFTER_NEXT, BTN_PRIMARY, "NEXT" } };
+	Rankup_Look(&ru, s, &look);
+	Rankup_Under(&ru, s);
+	em.ti = TierFor(v.shown);
+	em.e1 = ArriveIn(s, 0, SU_IN_T);
+	em.e2 = look.slams_name ? 0 : ArriveIn(s, 0.15f, SU_IN_T);   // (the new tier's name: Rankup_Over slams its own in)
+	em.e3 = ArriveIn(s, 0.25f, 0.6f);
+	em.scale = look.scale;
+	em.dx = look.dx;
+	em.dim = look.dim;
+	Su_Emblem(&em);
+	Rankup_Over(&ru, s);
 	Su_Title(r, won, c, ArriveIn(s, 0.1f, SU_IN_T));
 	Su_Elo(won, &v, ArriveIn(s, 0.3f, SU_IN_T));
 	Su_Qwlr(r, ArriveIn(s, 0.4f, SU_IN_T), ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));
-	Su_Bar(won, c, &v, ArriveIn(s, 0.5f, SU_IN_T));
-	if (eb <= 0) return;
-	o = PushAlpha(eb);
-	UI_Button(HIT_AFTER_REQUEUE, Rect(bx, by, SU_BTN_W, SU_BTN_H), BTN_MUTED, "REQUEUE", 0);
-	UI_Button(HIT_AFTER_NEXT, Rect(bx + SU_BTN_W + SU_BTN_GAP, by, SU_BTN_W, SU_BTN_H), BTN_PRIMARY, "NEXT", 0);
-	PopAlpha(o);
+	Su_Bar(c, &v, ArriveIn(s, 0.5f, SU_IN_T), look.flash);
+	MatchFx_FootButtons(buttons, 2, ArriveIn(s, ru.on ? look.way_on : 0.9f, SU_IN_T));   // (a rank-up's once it's landed)
 }
 
 // ---------------------------------------------------------------------------
@@ -455,25 +587,34 @@ void Victory_Overlay(qbool won, float t)
 
 // The title: in from the left on a band of the accent's colour (a light
 // sweeping across it), the player under it on black, then off to the right.
-#define PT_X          0.07f   // this far in (of the width), the band's middle this far down...
-#define PT_Y          0.44f
+#define PT_X          0.07f   // this far in (of the width), the band's middle this far down (clear of the play in the middle)...
+#define PT_Y          0.27f
 #define PT_IN_AT      0.25f   // ...in from here over this, sliding this far...
 #define PT_IN_T       0.45f
 #define PT_SLIDE      90
 #define PT_OFF_AT     2.8f    // ...off from here, over PT_IN_T
-#define PT_TITLE_PX   80
-#define PT_NAME_PX    36
-#define PT_PAD        22      // the band this much round its words; the name's strip this far under it
+#define PT_TITLE_PX   64
+#define PT_NAME_PX    30
+#define PT_PAD        18      // the band this much round its words; the name's strip this far under it
 #define PT_NAME_GAP   8
 #define PT_SWEEP_AT   0.5f    // the light across it from here, over this
 #define PT_SWEEP_T    0.8f
-// Round it: the screen letterboxed (its bars this tall, of the height, in
-// over PT_BAR_T); the tag in the foot's bar from PT_TAG_AT; all of it going
-// over the last PT_OUT_T. Its hit as the title lands.
+// Round it: a bar across the top (this tall, of the height, in over
+// PT_BAR_T; none at the foot, where the game's HUD is). In it, at its left, a
+// recording's red dot pulsing and REPLAY, the tag after them from PT_TAG_AT;
+// at its right ESC's way out, a keycap this tall. All of it going over the
+// last PT_OUT_T. The announcer saying "play of the game" as the title comes
+// in, VS's sub-bass under it.
 #define PT_BAR_H      0.085f
 #define PT_BAR_T      0.4f
+#define PT_DOT_R      7       // the dot's radius, its glow this many times it; REPLAY this big, this far after it...
+#define PT_DOT_GLOW   4.0f
+#define PT_REC_PX     18
+#define PT_REC_GAP    12
+#define PT_TAG_GAP    34      // ...the tag this far after REPLAY
 #define PT_TAG_AT     3.1f
 #define PT_TAG_PX     14
+#define PT_KEY_H      38
 #define PT_OUT_T      0.5f
 
 TRANSIENT static float pt_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
@@ -508,22 +649,35 @@ static void Pt_Title(const char *name, float t)
 	PopAlpha(o);
 }
 
-void Potg_Draw(const qwl_result_player_t *p, float t)
+void Potg_Draw(const char *who, float t, float secs)
 {
-	float bars = EaseOutCubic(Clamp01(t / PT_BAR_T)) * (1 - EaseInOutCubic(Clamp01((t - (POTG_SECS - PT_OUT_T)) / PT_OUT_T)));
-	float bh = CH * PT_BAR_H * bars, tag = ArriveIn(t, PT_TAG_AT, PT_IN_T) * bars, o;
-	const char *name = UI_Upper(QwPlain(p->name));
-	qwl_text_t kt = TLabel(PT_TAG_PX, COL_ACCENT), nt = THead(PT_TAG_PX + 8, COL_WHITE);
-	MatchFx_Cue(MatchFx_Heard(pt_heard, t), t, PT_IN_AT, QWL_SND_INTRO);
+	float bars = EaseOutCubic(Clamp01(t / PT_BAR_T)) * (1 - EaseInOutCubic(Clamp01((t - (secs - PT_OUT_T)) / PT_OUT_T)));
+	float bh = CH * PT_BAR_H * bars, tag = ArriveIn(t, PT_TAG_AT, PT_IN_T) * bars, x = CW * PT_X + PT_DOT_R, o, was;
+	const char *name = UI_Upper(QwPlain(who));
+	qwl_text_t kt = TLabel(PT_TAG_PX, COL_ACCENT), nt = THead(PT_TAG_PX + 8, COL_WHITE), rt = THead(PT_REC_PX, COL_WHITE);
+	was = MatchFx_Heard(pt_heard, t);
+	MatchFx_Cue(was, t, PT_IN_AT, QWL_SND_POTG);
+	MatchFx_Cue(was, t, PT_IN_AT, QWL_SND_VS_BASS);
 	pt_heard = t;
 	UI_Fill(Rect(0, 0, CW, bh), COL_BLACK);
-	UI_Fill(Rect(0, CH - bh, CW, bh), COL_BLACK);
 	Pt_Title(name, t);
+	if (bars <= 0) return;
+	o = PushAlpha(bars);
+	UI_BlendAdd();
+	MatchFx_Light(x, bh / 2, PT_DOT_R * PT_DOT_GLOW, PT_DOT_R * PT_DOT_GLOW, "glow-white", COL_LOSS, 0.6f * UI_PulseK());   // its glow
+	UI_BlendNormal();
+	UI_Circle(x, bh / 2, PT_DOT_R, UI_Pulse(QWL_HEX_LOSS, 90));
+	rt.track = 0.12f;
+	x += PT_DOT_R + PT_REC_GAP;
+	UI_TextBox(Rect(x, 0, CW, bh), rt, HA_LEFT, VA_MIDDLE, "REPLAY");
+	x += UI_TextWidth(rt, "REPLAY") + PT_TAG_GAP;
+	UI_Keycap(CW * (1 - PT_X) - UI_KeycapWidth(PT_KEY_H, "ESC", "SKIP"), bh / 2, PT_KEY_H, "ESC", "SKIP");
+	PopAlpha(o);
 	if (tag <= 0) return;
 	kt.track = 0.3f;
 	o = PushAlpha(tag);
-	UI_TextBox(Rect(CW * PT_X, CH - bh, CW, bh), kt, HA_LEFT, VA_MIDDLE, "PLAY OF THE GAME");
-	UI_TextBox(Rect(CW * PT_X + UI_TextWidth(kt, "PLAY OF THE GAME") + 16, CH - bh, CW, bh), nt, HA_LEFT, VA_MIDDLE, name);
+	UI_TextBox(Rect(x, 0, CW, bh), kt, HA_LEFT, VA_MIDDLE, "PLAY OF THE GAME");
+	UI_TextBox(Rect(x + UI_TextWidth(kt, "PLAY OF THE GAME") + 16, 0, CW, bh), nt, HA_LEFT, VA_MIDDLE, name);
 	PopAlpha(o);
 }
 
@@ -637,6 +791,16 @@ void Lineup_Draw(const qwl_result_t *r, float t)
 #define SO_PARTS_AT  0.45f
 
 TRANSIENT static float so_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
+
+qbool Victory_Holds(const qwl_result_t *r, float t)
+{
+	return Rankup_Holds(r, t - ST_BIRTH - ST_SUM_AT);
+}
+
+qbool Victory_SummaryHolds(const qwl_result_t *r, float t)
+{
+	return Rankup_Holds(r, t - SO_PARTS_AT);
+}
 
 void Victory_Summary(const qwl_result_t *r, float t)
 {

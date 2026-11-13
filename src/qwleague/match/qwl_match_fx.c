@@ -122,6 +122,29 @@ void MatchFx_Cue(float was, float t, float at, qwl_snd_t s)
 	if (was < at && t >= at) UI_Sound(s);
 }
 
+#define FB_W     200   // a foot button this big, the next this far along, the row this far up, rising in from this far down
+#define FB_H     46
+#define FB_GAP   12
+#define FB_UP    66
+#define FB_RISE  18
+
+void MatchFx_FootButtons(const match_button_t *b, int n, float e)
+{
+	int i, shown = 0;
+	float x, y = CH - FB_UP + FB_RISE * (1 - e), o;
+	if (e <= 0) return;
+	for (i = 0; i < n && i < MATCH_BUTTONS; i++) if (b[i].label) shown++;
+	x = (CW - shown * FB_W - (shown - 1) * FB_GAP) / 2;
+	o = PushAlpha(e);
+	for (i = 0; i < n && i < MATCH_BUTTONS; i++) {
+		if (!b[i].label) continue;
+		if (b[i].off) UI_ButtonOff(Rect(x, y, FB_W, FB_H), b[i].label);
+		else UI_Button(b[i].id, Rect(x, y, FB_W, FB_H), b[i].kind, b[i].label, 0);
+		x += FB_W + FB_GAP;
+	}
+	PopAlpha(o);
+}
+
 void MatchFx_CueMap(float was, float t, float at, const char *map)
 {
 	if (was < at && t >= at) UI_SoundMap(map);

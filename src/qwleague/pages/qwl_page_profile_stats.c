@@ -5,6 +5,7 @@ QWLeague screen — PROFILE: STATISTICS (qwl_page_profile.h).
 #include "qwl_page_profile.h"
 
 static int    stat_mode;       // 0 overall, else 1 + qwl_profile_mode_ids index
+static int    stat_type = 1 + QWL_GT_SOLO;   // 0 every game type together, else 1 + qwl_gtype_t (the solo ladder's: the API's default)
 TRANSIENT static double stat_t0 = -10;   // the mode picked last: its figures come in anew from here
 
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
@@ -16,6 +17,22 @@ static void Stat_Mode(int m)
 	stat_mode = m;
 	stat_t0 = UI_Now();
 	UI_Sound(QWL_SND_TICK);
+}
+
+static void Stat_Type(int t)
+{
+	if (t < 0 || t >= PROF_TYPES || t == stat_type) return;
+	stat_type = t;
+	stat_t0 = UI_Now();
+	UI_Sound(QWL_SND_TICK);
+}
+
+// The type picked as the career's asked (-1: all of them), and as said in a
+// line ("QUICK PLAY "; the solo ladder's, the rule, unsaid).
+static int StatKind(void) { return stat_type - 1; }
+static const char *StatTypeWord(void)
+{
+	return stat_type > 0 && stat_type - 1 != QWL_GT_SOLO ? va("%s ", GameTypeName((qwl_gtype_t)(stat_type - 1))) : "";
 }
 
 static float StatIn(int i, float step, float dur)
@@ -183,7 +200,15 @@ static float St_Chart(float x, float y, float w, float rowh, const qwl_seasonm_t
 	float by, e = StatIn(4, 0, 0.6f), old = PushAlpha(e);
 	by = Draw_StatHead(x, y, w, "POINTS OVER THE SEASON", NULL);
 	cr = Rect(x, by + WP(12) * (1 - e), w, rowh);
-	if (!stat_mode) {   // a mode's points over the season (OVERALL: no one ladder)
+	if (stat_type - 1 == QWL_GT_QP || stat_type - 1 == QWL_GT_TOURNEY) {   // no points at stake in them: no chart
+		qwl_text_t t = TLabel(WP(10), COL_FG_2), b2 = TBody(WP(12), COL_FG_DIM);
+		t.track = 0.25f;
+		UI_Box(cr, COL_ROW);
+		UI_TextBox(Rect(cr.x, cr.y + cr.h / 2 - WP(18), cr.w, 0), t, HA_CENTER, VA_TOP,
+		           va("%s MOVES NO POINTS", GameTypeName((qwl_gtype_t)(stat_type - 1))));
+		UI_TextBox(Rect(cr.x, cr.y + cr.h / 2 + WP(6), cr.w, 0), b2, HA_CENTER, VA_TOP, "Pick a ladder to see its points over the season.");
+	}
+	else if (!stat_mode) {   // a mode's points over the season (OVERALL: no one ladder)
 		qwl_text_t t = TLabel(WP(10), COL_FG_2), b2 = TBody(WP(12), COL_FG_DIM);
 		t.track = 0.25f;
 		UI_Box(cr, COL_ROW);
@@ -374,12 +399,16 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 		return y + FETCH_PANEL_H;
 	}
 
-	if (stat_mode == 0) {
-		for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += modes[i].wins; losses += modes[i].losses; }
+	QWL_API_Career(who, StatModeId(stat_mode), prof_season, StatKind(), &st_career);
+	if (stat_type - 1 == QWL_GT_SOLO) {   // the ladder's record, as its standings have it
+		if (stat_mode == 0) {
+			for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += modes[i].wins; losses += modes[i].losses; }
+		}
+		else { wins = modes[stat_mode - 1].wins; losses = modes[stat_mode - 1].losses; }
 	}
-	else { wins = modes[stat_mode - 1].wins; losses = modes[stat_mode - 1].losses; }
-
-	QWL_API_Career(who, StatModeId(stat_mode), prof_season, &st_career);
+	else {   // (another type's: its maps', the career's; a Quick Play game is one)
+		for (i = 0; i < st_career.map_count; i++) { wins += st_career.maps[i].wins; losses += st_career.maps[i].losses; }
+	}
 	if (st_career.state != QWL_LADDER_READY) {
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), st_career.state, "STATS", st_career.error);
 		return y + FETCH_PANEL_H;
@@ -388,9 +417,10 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 		qwl_rect_t r = Rect(x0, y, w, WP(150));
 		e = StatIn(1, 0, 0.6f); old = PushAlpha(e);
 		UI_Box(r, COL_ROW);
-		UI_TextBox(Rect(r.x, r.y + WP(52), r.w, 0), TLabel(WP(13), COL_FG_2), HA_CENTER, VA_TOP, va("NO %s MATCHES %s", StatModeLabel(stat_mode), prof_season ? "THAT SEASON" : "YET"));
+		UI_TextBox(Rect(r.x, r.y + WP(52), r.w, 0), TLabel(WP(13), COL_FG_2), HA_CENTER, VA_TOP,
+		           va("NO %s%s MATCHES %s", StatTypeWord(), StatModeLabel(stat_mode), prof_season ? "THAT SEASON" : "YET"));
 		UI_TextBox(Rect(r.x, r.y + WP(80), r.w, 0), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_TOP,
-		           va("Stats appear here once %s plays ranked games.", P->username));
+		           va("Stats appear here once %s plays %s games.", P->username, stat_type - 1 == QWL_GT_QP ? "Quick Play" : "these"));
 		PopAlpha(old);
 		return y + r.h;
 	}
@@ -420,8 +450,10 @@ void ProfStats_Dropdowns(float x0, float y0)
 	sl[0] = "OVERALL";
 	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = ProfModeLabel(i);
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP));   // the season, the mode beside it
+	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP));   // the season, the mode beside it, the game type beside that
 	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(10), y0, WP(280), OV_DROP), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
+	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(300), y0, WP(240), OV_DROP), HIT_STYPE, prof_type_names, PROF_TYPES, stat_type,
+	            prof_drop == PDROP_STAT_TYPE);
 	PopAlpha(old);
 }
 
@@ -430,6 +462,9 @@ qbool ProfStats_Click(int id, int was_open)
 	if (id == HIT_SMODE) { prof_drop = was_open == PDROP_STAT_MODE ? PDROP_NONE : PDROP_STAT_MODE; UI_Sound(QWL_SND_TICK); }
 	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) Stat_Mode(id - HIT_SMODE - 1);
 	else if (id == HIT_SMODE_LAST) { /* outside it: the page closed it */ }
+	else if (id == HIT_STYPE) { prof_drop = was_open == PDROP_STAT_TYPE ? PDROP_NONE : PDROP_STAT_TYPE; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_STYPE && id < HIT_STYPE_LAST) Stat_Type(id - HIT_STYPE - 1);
+	else if (id == HIT_STYPE_LAST) { /* outside it: the page closed it */ }
 	else return false;
 	return true;
 }
@@ -437,4 +472,5 @@ qbool ProfStats_Click(int id, int was_open)
 void ProfStats_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, stat_mode);
+	PERSIST(p, stat_type);
 }

@@ -70,8 +70,8 @@ void Outcome_Show(const qwl_mm_t *mt, qbool in_game)
 	oc.cooldown_until = mt->cooldown_until;
 	oc.ban_until = mt->queue_ban_until;
 	for (i = 0; in_game && i < mt->n_series; i++) if (!mt->series[i].winner) { map_no = i + 1; break; }
-	strlcpy(oc.kick, map_no ? va("%s  -  MAP %d OF %d", Match_ModeName(Match_ModeIndex(mt->mode)), map_no, mt->n_series)
-	                        : Match_ModeName(Match_ModeIndex(mt->mode)), sizeof(oc.kick));
+	strlcpy(oc.kick, map_no ? va("%s  -  MAP %d OF %d", Match_ModeName(Match_SessionCode(mt)), map_no, mt->n_series)
+	                        : Match_ModeName(Match_SessionCode(mt)), sizeof(oc.kick));
 	oc.kind = in_game || mt->gone || oc.yours || oc.cooldown_until || oc.ban_until ? OC_VERDICT : OC_NOTICE;
 	oc.at = UI_Now();
 	if (oc.kind == OC_VERDICT) Match_Want(MATCH_WANT_SCREEN);   // (in a game: the screen up for it)

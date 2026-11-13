@@ -9,6 +9,9 @@ static const float rp_speeds[] = { 0.25f, 0.5f, 1, 2, 4 };
 static const char *const rp_speed_labels[] = { ".25X", ".5X", "1X", "2X", "4X" };
 #define RP_SPEEDS  ((int)(sizeof(rp_speeds) / sizeof(rp_speeds[0])))   // the speeds offered...
 #define RP_NORMAL  2                                                   // ...the one at its own pace (1X)
+#define RP_KEY_H     20      // a keycap this tall; the keys along the foot this far apart, this strong
+#define RP_KEYS_GAP  22
+#define RP_KEYS_A    0.75f
 typedef char rp_speeds_said[sizeof(rp_speed_labels) / sizeof(rp_speed_labels[0]) == sizeof(rp_speeds) / sizeof(rp_speeds[0]) ? 1 : -1];   // a label each
 
 enum {
@@ -43,23 +46,6 @@ static void Replay_Hide(qbool hide)
 	rp_hidden_t = curtime;
 	Replay_Wake();
 	UI_Sound(QWL_SND_TICK);
-}
-
-// A keycap: a little raised key with its label, the caption after it.
-static float Draw_Keycap(float x, float cy, const char *key, const char *caption, float a)
-{
-	qwl_text_t kt = TLabel(8, COL_WHITE), ct = TLabel(7.5f, COL_FG_DIM);
-	float kw = max(20.0f, UI_TextWidth(kt, key) + 12), cw;
-	qwl_rect_t k = Rect(x, cy - 10, kw, 20);
-	float o = PushAlpha(a);
-	kt.track = 0.1f; ct.track = 0.25f;
-	UI_NineSliceTint(ROffset(k, 0, 2), 5, "rr-white", QWL_RGB(QWL_HEX_SHADE, 255), 0.9f);      // the key's side
-	UI_NineSliceTint(k, 5, "rr-white", COL_BORDER, 1.0f);
-	UI_NineSliceTint(k, 5, "rim-white", COL_WHITE, 0.16f);
-	UI_TextBox(k, kt, HA_CENTER, VA_MIDDLE, key);
-	cw = caption ? UI_TextAt(x + kw + 7, cy - UI_CapHeight(ct) / 2, ct, caption) : 0;
-	PopAlpha(o);
-	return kw + (caption ? 7 + cw : 0);
 }
 
 static int Replay_Players(int *slots)
@@ -196,9 +182,9 @@ static void Draw_RpShowTab(float v)
 	UI_PicTint(Rect(x, pill.y + 9 - 2 * k, 14, 14), "icon-chevron-up", COL_WHITE, 1.0f);
 	x += 20;
 	UI_TextAt(x, pill.y + 16 - UI_CapHeight(tt) / 2, tt, "CONTROLS");
-	PopAlpha(o);
 	x += UI_TextWidth(tt, "CONTROLS") + 12;
-	Draw_Keycap(x, pill.y + 15, "H", NULL, a);
+	UI_Keycap(x, pill.y + 15, RP_KEY_H, "H", NULL);
+	PopAlpha(o);
 	UI_Region(HIT_RP_SHOW, pill);
 }
 
@@ -298,7 +284,7 @@ static void Draw_RpRight(const qwl_clip_play_t *ps, float x1, float cy)
 		ht.track = 0.25f;
 		UI_NineSliceTint(Rect(x - 76, cy - 54, 120, 24), 6, "rr-white", COL_HOLE, 0.92f);
 		UI_TextAt(x - 68, cy - 42 - UI_CapHeight(ht) / 2, ht, "HIDE CONTROLS");
-		Draw_Keycap(x + 14, cy - 42, "H", NULL, 1);
+		UI_Keycap(x + 14, cy - 42, RP_KEY_H, "H", NULL);
 	}
 	x -= 32 + 14;
 	sx = x - RP_SPEEDS * bw - 8;
@@ -319,13 +305,13 @@ static void Draw_RpRight(const qwl_clip_play_t *ps, float x1, float cy)
 static void Draw_RpKeys(void)
 {
 	static const char *keys[6][2] = { { "SPACE", "NEXT PLAYER" }, { "TAB", "SCORES" }, { "< >", "SEEK" }, { "^ v", "SPEED" }, { "H", "HIDE" }, { "ESC", "LEAVE" } };
-	float total = 0, kx;
+	float total = 0, kx, o;
 	int i;
-	qwl_text_t kt = TLabel(8, 0), ct = TLabel(7.5f, 0);
-	kt.track = 0.1f; ct.track = 0.25f;
-	for (i = 0; i < 6; i++) total += max(20.0f, UI_TextWidth(kt, keys[i][0]) + 12) + 7 + UI_TextWidth(ct, keys[i][1]) + (i < 5 ? 22 : 0);
+	for (i = 0; i < 6; i++) total += UI_KeycapWidth(RP_KEY_H, keys[i][0], keys[i][1]) + (i < 5 ? RP_KEYS_GAP : 0);
 	kx = CW / 2 - total / 2;
-	for (i = 0; i < 6; i++) kx += Draw_Keycap(kx, CH - 16, keys[i][0], keys[i][1], 0.75f) + 22;
+	o = PushAlpha(RP_KEYS_A);
+	for (i = 0; i < 6; i++) kx += UI_Keycap(kx, CH - 16, RP_KEY_H, keys[i][0], keys[i][1]) + RP_KEYS_GAP;
+	PopAlpha(o);
 }
 
 // The end: hold the frame, offer it again.

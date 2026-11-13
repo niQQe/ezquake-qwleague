@@ -32,6 +32,14 @@ int QWLA_JSide(json_t *o, const char *k)
 	return t == 1 || t == 2 ? t : 0;
 }
 
+// A flag the API sends as true or as 1 (the brain's columns are 0 / 1): set
+// for either; anything else (false, 0, null, missing, a string) unset.
+qbool QWLA_JFlag(json_t *o, const char *k)
+{
+	json_t *v = json_object_get(o, k);
+	return json_is_true(v) || (json_is_integer(v) && json_integer_value(v) != 0);
+}
+
 float QWLA_JNum(json_t *o, const char *k, float none)
 {
 	json_t *v = json_object_get(o, k);

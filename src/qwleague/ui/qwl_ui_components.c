@@ -45,6 +45,16 @@ qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, floa
 	return hot;
 }
 
+// A button that can't be pressed yet: solid (a muted one's fill), its label
+// faint, no region and no growing under the pointer.
+void UI_ButtonOff(qwl_rect_t r, const char *label)
+{
+	qwl_text_t t = TLabel(r.h * 0.32f, COL_FG_FAINT);
+	t.track = 0.2f;
+	UI_NineSlice(r, min(10.0f, r.h * 0.22f), "rr-button-dark", 1.0f);
+	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, label);
+}
+
 // ---------------------------------------------------------------------------
 // components
 
@@ -91,6 +101,53 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c)
 	if (c->online) UI_Circle(cx + av * 0.36f, ay + av * 0.86f, 6 * k, COL_WIN);
 
 	if (named) UI_TextBox(Rect(r.x, ay + av + (framed ? 40 : 22) * k, r.w, 0), TS(F_DISPLAY, 34 * k, 0.01f, COL_WHITE), HA_CENTER, VA_TOP, c->name);
+}
+
+// A keycap h tall: its label and caption sized to it (KC_KEY_PX and
+// KC_CAP_PX at KC_H, the replay's), its key at least as wide as tall, its
+// label KC_PAD (of h) in either side, the caption KC_GAP (of h) after it.
+#define KC_H       20.0f
+#define KC_KEY_PX  8.0f
+#define KC_CAP_PX  7.5f
+#define KC_PAD     0.3f
+#define KC_GAP     0.35f
+#define KC_R       0.25f   // (its corners, of h; its side under it KC_SIDE of h)
+#define KC_SIDE    0.1f
+static void Kc_Styles(float h, qwl_text_t *kt, qwl_text_t *ct)
+{
+	*kt = TLabel(KC_KEY_PX * h / KC_H, COL_WHITE);
+	*ct = TLabel(KC_CAP_PX * h / KC_H, COL_FG_DIM);
+	kt->track = 0.1f;
+	ct->track = 0.25f;
+}
+
+static float Kc_KeyW(float h, qwl_text_t kt, const char *key)
+{
+	float w = UI_TextWidth(kt, key) + 2 * KC_PAD * h;
+	return max(h, w);
+}
+
+float UI_KeycapWidth(float h, const char *key, const char *caption)
+{
+	qwl_text_t kt, ct;
+	Kc_Styles(h, &kt, &ct);
+	return Kc_KeyW(h, kt, key) + (caption ? KC_GAP * h + UI_TextWidth(ct, caption) : 0);
+}
+
+float UI_Keycap(float x, float cy, float h, const char *key, const char *caption)
+{
+	qwl_text_t kt, ct;
+	float kw, cw = 0;
+	qwl_rect_t k;
+	Kc_Styles(h, &kt, &ct);
+	kw = Kc_KeyW(h, kt, key);
+	k = Rect(x, cy - h / 2, kw, h);
+	UI_NineSliceTint(ROffset(k, 0, KC_SIDE * h), KC_R * h, "rr-white", QWL_RGB(QWL_HEX_SHADE, 255), 0.9f);   // the key's side
+	UI_NineSliceTint(k, KC_R * h, "rr-white", COL_BORDER, 1.0f);
+	UI_NineSliceTint(k, KC_R * h, "rim-white", COL_WHITE, 0.16f);
+	UI_TextBox(k, kt, HA_CENTER, VA_MIDDLE, key);
+	if (caption) cw = UI_TextAt(x + kw + KC_GAP * h, cy - UI_CapHeight(ct) / 2, ct, caption);
+	return kw + (caption ? KC_GAP * h + cw : 0);
 }
 
 // Laid out as the web's card is, at its true 308 x 416: a 128 portrait over

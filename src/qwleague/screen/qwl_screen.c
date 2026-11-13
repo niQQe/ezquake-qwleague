@@ -257,6 +257,11 @@ void Menu_QWLeague_Frame(void)
 	// console over it is fine: a look at a bind isn't leaving)
 	if (tab == TAB_SETUP && key_dest == key_game && !QWL_Host_PreviewWalking())   // (walking the preview: ESC brings it back)
 		Page_Switch(TAB_SETTINGS);
+	// The game with the keys and the screen not up, whatever m_state says (a
+	// map loaded from the console opened over the screen, which keeps it): no
+	// menu's state, or the engine draws no HUD and no crosshair (cl_screen.c).
+	// Walking the preview keeps the screen up over the game on purpose.
+	if (key_dest == key_game && m_state == m_qwleague && !QWL_Host_PreviewWalking()) m_state = m_none;
 	switch (Match_Think()) {
 		case MATCH_WANT_FOUND:
 			if (QWL_Clip_Active()) QWL_Clip_Cancel();
@@ -316,7 +321,7 @@ static qbool Draw_WholeScreen(float splash, float dt)
 }
 
 // Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
-// slowmo's and end's views (the match's end, its play of the game), who's
+// end's and potg's views (the match's end, its play of the game), who's
 // talking in voice (qwl_voice_hud.c). A frame of the UI's only when one of
 // them draws.
 void Menu_QWLeague_DrawOverlay(void)
@@ -325,7 +330,7 @@ void Menu_QWLeague_DrawOverlay(void)
 	if (!end && !voice) return;
 	UI_BeginFrame();
 	if (end) {
-		QWL_Host_OverlayNeutral();   // (its colours as the screen's, not washed by the player's gamma)
+		QWL_Host_EndOverlay();   // (its colours as the screen's, not washed by the player's gamma; its own board, not the game's)
 		Match_EndOverlay();
 	}
 	if (voice) VoiceHud_Draw();
@@ -420,6 +425,13 @@ static void Activate(int id)
 		return;
 	}
 	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
+	{   // the series over's NEXT, REQUEUE, MATCH REPORT (its views take the whole screen)
+		int report;
+		if (After_Click(id, &report)) {
+			if (report > 0) MatchReport_Open(report);
+			return;
+		}
+	}
 	if (!QWL_API_SignedIn()) {
 		Signin_Click(id);
 		return;
@@ -473,8 +485,8 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	if (Clips_ModalKey(key)) return;
-	if (!console_key && Match_EndKey(key)) return;       // qwl_mock end's run: ESC out while it loads, on past the line-up
-	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it)
+	if (!console_key && Match_EndKey(key)) return;       // the series' end's run: on past its board, ESC out while its replay loads
+	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it); its buttons are Activate's
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
 	if (!console_key && Ready_Key(key)) return;

@@ -736,12 +736,14 @@ void Draw_QueueBox(void)
 	if (s == Q_INGAME && Match_RejoinLeft() >= 0) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
 	UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
 	{
-		float x = r.x + QB_PAD + UI_TextWidth(tt, "00:00") + 16, o;
+		float x = r.x + QB_PAD + UI_TextWidth(tt, "00:00") + 16, o, pk;
+		qbool pinging = qbox.shown == Q_SEARCHING && Match_Pinging(&pk);   // (the search's first second or two: your ping to the servers)
 		cap = UI_CapHeight(kt);
 		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(UI_AnimTime() * 4.2)) : 1.0f);
 		UI_Circle(x + 3, r.y + QB_HEAD / 2 - cap / 2, QB_DOT, accent);   // live
 		PopAlpha(o);
-		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
+		UI_TextAt(x + 13, r.y + QB_HEAD / 2 - cap, kt, pinging ? "CHECKING PING"
+		          : qbox.shown == Q_SEARCHING ? "SEARCHING" : qbox.shown == Q_FOUND ? "MATCH FOUND"
 		          : qbox.shown == Q_READY ? "WAITING FOR OPPONENT" : qbox.shown == Q_INGAME ? Qb_InGame()
 		          : qbox.shown == Q_IDLE ? "SERIES OVER" : "CONNECTING");
 	}

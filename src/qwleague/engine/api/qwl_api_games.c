@@ -15,6 +15,23 @@ void QWLA_ParseKit(json_t *c, int *top, int *bottom)
 	v = json_object_get(c, "bottomcolor"); *bottom = json_is_integer(v) ? (int)json_integer_value(v) : -1;
 }
 
+const char *const qwl_gtype_ids[QWL_GAME_TYPES] = { "solo", "team", "qp", "tourney" };
+
+// As the site's gameType(): its own `type` when it says; else a tournament
+// fixture first (its mode may wear the team suffix), a practice, Quick Play,
+// the team ladder's modes; the rest the solo ladder's.
+qwl_gtype_t QWLA_GameType(json_t *e)
+{
+	const char *t = json_string_value(json_object_get(e, "type")), *mode = json_string_value(json_object_get(e, "mode"));
+	int i;
+	for (i = 0; t && i < QWL_GAME_TYPES; i++) if (!strcmp(t, qwl_gtype_ids[i])) return (qwl_gtype_t)i;
+	if (QWLA_JInt(e, "tournament_fixture_id") > 0 || json_is_object(json_object_get(e, "tournament"))) return QWL_GT_TOURNEY;
+	if (QWLA_JInt(e, "prac_id") > 0 || json_is_object(json_object_get(e, "prac"))) return QWL_GT_PRAC;
+	if (QWLA_JFlag(e, "quick_play")) return QWL_GT_QP;
+	if (mode && (!strcmp(mode, "2on2at") || !strcmp(mode, "4on4at"))) return QWL_GT_TEAM;
+	return QWL_GT_SOLO;
+}
+
 void QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o)
 {
 	QWLA_CopyStr(c, "name", o->name, sizeof(o->name));
@@ -68,6 +85,7 @@ static void Parse_Feed(json_t *r, void *out)
 		QWLA_CopyStr(e, "mode", o->mode, sizeof(o->mode));
 		QWLA_CopyStr(e, "map", o->map, sizeof(o->map));
 		o->duration = QWLA_JInt(e, "duration");
+		o->type = QWLA_GameType(e);
 		json_array_foreach(json_object_get(e, "players"), j, p) {
 			qwl_feed_player_t *q;
 			if (o->player_count >= QWL_FEED_PLAYERS) break;
@@ -187,12 +205,13 @@ static void Parse_Feed(json_t *r, void *out)
 
 static qwla_cache_t kc_feed = QWLA_CACHE(qwl_feed_t, Parse_Feed);
 
-void QWL_API_Feed(const char *mode, const char *region, int offset, qwl_feed_t *out)
+void QWL_API_Feed(const char *mode, const char *region, int type, int offset, qwl_feed_t *out)
 {
 	char key[96], path[256];
-	snprintf(key, sizeof(key), "%s|%s|%d", mode, region, offset);
-	snprintf(path, sizeof(path), "/api/matches?limit=%d&offset=%d%s%s%s%s", QWL_FEED_MAX, offset,
-	         mode[0] ? "&mode=" : "", mode, region[0] ? "&region=" : "", region);
+	const char *kind = type >= 0 && type < QWL_GAME_TYPES ? qwl_gtype_ids[type] : "";
+	snprintf(key, sizeof(key), "%s|%s|%s|%d", mode, region, kind, offset);
+	snprintf(path, sizeof(path), "/api/matches?limit=%d&offset=%d%s%s%s%s%s%s", QWL_FEED_MAX, offset,
+	         mode[0] ? "&mode=" : "", mode, region[0] ? "&region=" : "", region, kind[0] ? "&kind=" : "", kind);
 	QWLA_CacheGet(&kc_feed, key, path, out);
 }
 
@@ -227,6 +246,7 @@ static void Parse_Lives(json_t *r, void *out)
 		o = &L->items[L->count++];
 		o->id = QWLA_JInt(e, "id");
 		QWLA_CopyStr(e, "mode", o->mode, sizeof(o->mode));
+		o->type = QWLA_GameType(e);
 		QWLA_CopyStr(e, "region", o->region, sizeof(o->region));
 		QWLA_CopyStr(e, "current_map", o->map, sizeof(o->map));
 		QWLA_CopyStr(e, "live_status", o->status, sizeof(o->status));
@@ -504,7 +524,9 @@ static void Parse_MatchRep(json_t *r, void *out)
 	json_t *series = json_object_get(r, "series"), *players = json_object_get(r, "players"), *raw = json_object_get(r, "raw"), *e;
 	size_t i;
 	int k;
+	if (!json_is_object(series)) series = NULL;   // (a single map's is null: Quick Play's one map, a legacy match)
 	m->id = QWLA_JInt(r, "id");
+	m->quick_play = QWLA_JFlag(r, "quick_play");
 	m->session_id = QWLA_JInt(r, "session_id");
 	m->test_match = QWLA_JInt(r, "test_match") != 0;
 	m->received_at = (double)json_integer_value(json_object_get(r, "received_at"));
@@ -628,4 +650,44 @@ void QWL_API_MatchReport(int id, qwl_matchrep_t *out)
 	snprintf(key, sizeof(key), "match|%d", id);
 	snprintf(path, sizeof(path), "/api/matches/%d", id);
 	QWLA_CacheGet(&kc_match, id > 0 ? key : "", path, out);
+}
+
+#define HL_OFFSET_MAX 3600.0   // a demo's match clock starts within this many seconds of it...
+#define HL_TIME_MAX   7200.0   // ...a moment comes within this many of the match's start
+
+// The session's pick: final, and the moment (potg) if there is one with
+// everything it takes to play — its map's match, a demo the API serves itself
+// (a hub-only one isn't fetched), numbers that are numbers, a window of a
+// sane length. Anything less: no Play of the Game (potg false), not a broken one.
+static void Parse_Highlights(json_t *r, void *out)
+{
+	qwl_highlights_t *h = (qwl_highlights_t *)out;
+	json_t *p = json_object_get(r, "potg"), *hl = json_object_get(p, "highlight");
+	double off = json_number_value(json_object_get(p, "demo_offset_seconds"));
+	double from = json_number_value(json_object_get(hl, "start_seconds")), to = json_number_value(json_object_get(hl, "end_seconds"));
+	h->final = json_is_true(json_object_get(r, "final"));
+	if (!json_is_object(p) || !json_is_object(hl)) return;
+	h->match_id = QWLA_JInt(p, "match_id");
+	QWLA_CopyStr(p, "demo_url", h->demo_url, sizeof(h->demo_url));
+	QWLA_CopyStr(hl, "player", h->player, sizeof(h->player));
+	if (!json_is_number(json_object_get(p, "demo_offset_seconds")) || !json_is_number(json_object_get(hl, "start_seconds"))
+	    || !json_is_number(json_object_get(hl, "end_seconds")))
+		return;
+	if (!isfinite(off) || !isfinite(from) || !isfinite(to)) return;
+	if (off < 0 || off > HL_OFFSET_MAX || from < 0 || from > HL_TIME_MAX || to <= from || to - from > QWL_HL_SPAN) return;
+	if (h->match_id <= 0 || h->demo_url[0] != '/' || !h->player[0]) return;
+	h->demo_offset = (float)off;
+	h->start = (float)from;
+	h->end = (float)to;
+	h->potg = true;
+}
+
+static qwla_cache_t kc_highlights = QWLA_CACHE_LIVE(qwl_highlights_t, Parse_Highlights, QWL_HL_POLL);
+
+void QWL_API_SessionHighlights(int session_id, qwl_highlights_t *out)
+{
+	char key[96], path[64];
+	snprintf(key, sizeof(key), "highlights|%d", session_id);
+	snprintf(path, sizeof(path), "/api/sessions/%d/highlights", session_id);
+	QWLA_CacheGet(&kc_highlights, session_id > 0 ? key : "", path, out);   // empty key = fetch nothing
 }

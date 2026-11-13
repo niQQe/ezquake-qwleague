@@ -97,7 +97,8 @@ files (its implementation), and everything not in the header is
     header, then our other headers, then system and library headers.
   - A file also built without the engine for the tests
     (`qwl_voice_jitter.c`, `qwl_voice_mic.c`, `qwl_voice_net.c`,
-    `qwl_sha256.c`) has no `quakedef.h`; it starts with its own header.
+    `qwl_sha256.c`, `qwl_stun.c`) has no `quakedef.h`; it starts with its
+    own header.
   - Where `windows.h` comes in, `WIN32_LEAN_AND_MEAN` is defined first.
 - **No block-scope `extern`s or prototypes.** Include the header that
   declares it. When upstream has none, write one file-scope `extern` in the

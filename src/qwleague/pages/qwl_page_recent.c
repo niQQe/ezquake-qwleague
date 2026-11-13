@@ -8,7 +8,9 @@ never needed there too, faint (the map the vote drew), NOT PLAYED; the
 players by their QWL rating for it, the best first, the player of the match
 in gold, the rest of the width theirs (the row opens the report).
 Tournament fixtures wear gold.
-Filtered by mode and region, a page at a time. qwl_mock_feed puts examples
+Filtered by game type (the site's: SOLO, TEAM, QUICK PLAY, TOURNAMENTS;
+each row says its own in its colour), by mode (a format: 2on2 takes in the
+team ladder's, the type says which) and by region, a page at a time. qwl_mock_feed puts examples
 on top (dev): a duel, a sweep, a decider, an Aim duel, a final.
 */
 
@@ -19,20 +21,24 @@ on top (dev): a duel, a sweep, a decider, an Aim duel, a final.
 #define RC_NAMES 160   // pressable player names on screen
 #define RC_REGIONS (QWL_CONTINENTS + 1)   // the regions' filter: all, then each continent, a dropdown
 #define RC_DROP_W  WP(240)   // ...its box (the clips' sort's)
-#define RC_MODES (QWL_MODES + 1)   // the modes' filter (the sub-bar): all, then each
+#define RC_MODES (MATCH_BASES + 1)   // the modes' filter (the sub-bar): all, then each format (PLAY's tiles)
+#define RC_TYPES (QWL_GAME_TYPES + 1)   // the types' filter: all, then each, a dropdown beside the regions'
 
 enum {
 	HIT_RC_CARD0 = QWL_HITS_RECENT, HIT_RC_CARD_LAST = HIT_RC_CARD0 + QWL_FEED_MAX - 1,
 	HIT_RC_NAME0, HIT_RC_NAME_LAST = HIT_RC_NAME0 + RC_NAMES - 1,
 	HIT_RC_REGION, HIT_RC_REGION_LAST = HIT_RC_REGION + RC_REGIONS + 1,   // the regions' dropdown (box, each, outside)
+	HIT_RC_TYPE, HIT_RC_TYPE_LAST = HIT_RC_TYPE + RC_TYPES + 1,           // the types' (the same)
 	HIT_RC_PREV, HIT_RC_NEXT,
 	HIT_RC_EMPTY   // nothing here: its way out (unfiltered, a match; filtered, every match)
 };
 
 static int          rc_mode, rc_region, rc_offset;   // rc_mode: 0 all, else qwl_modes[rc_mode - 1]; rc_region: 0 all, else qwl_continents[rc_region - 1]
+static int          rc_type;                     // 0 all, else qwl_gtype_t rc_type - 1
 TRANSIENT static double       rc_t0 = -10;                 // the feed's entrance clock: page enter, a filter, a page turn
 static qwl_scroll_t rc_scroll;
-TRANSIENT static qbool        rc_drop;                    // the regions' dropdown open
+typedef enum { RC_DROP_NONE, RC_DROP_REGION, RC_DROP_TYPE } rc_drop_t;
+TRANSIENT static rc_drop_t    rc_drop;                    // the dropdown open
 TRANSIENT static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
 TRANSIENT static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
 TRANSIENT static char         rc_name_buf[RC_NAMES][QWL_NAME_LEN];
@@ -53,9 +59,29 @@ static float RcIn(int i)
 	return Stagger(ViewClock(rc_t0), min(i, 10), 0.05f, 0.55f);
 }
 
-static void Rc_Filter(int mode, int region, int offset)
+// Whether a type's games are ever played in a mode (0: any): Quick Play's
+// in its modes, the team ladder's in 2on2 and 4on4, tournaments' in the plain
+// team sizes; the solo ladder in all of them.
+static qbool Rc_TypeHas(int type, int mode)
 {
-	if (mode == rc_mode && region == rc_region && offset == rc_offset) return;
+	const qwl_mode_t *m = mode > 0 ? &qwl_modes[mode - 1] : NULL;
+	if (!m || type <= 0) return true;
+	switch ((qwl_gtype_t)(type - 1)) {
+		case QWL_GT_QP:      return m->quick_play;
+		case QWL_GT_TEAM:    return !strcmp(m->id, "2on2") || !strcmp(m->id, "4on4");
+		case QWL_GT_TOURNEY: return !strcmp(m->id, "1on1") || !strcmp(m->id, "2on2") || !strcmp(m->id, "4on4");
+		case QWL_GT_SOLO: case QWL_GT_PRAC: return true;
+	}
+	return true;
+}
+
+// The feed filtered anew: a mode the type's never played in (or a type its
+// mode isn't) drops out — the one not just picked going to all.
+static void Rc_Filter(int type, int mode, int region, int offset)
+{
+	if (!Rc_TypeHas(type, mode)) { if (type != rc_type) mode = 0; else type = 0; }
+	if (type == rc_type && mode == rc_mode && region == rc_region && offset == rc_offset) return;
+	rc_type = type;
 	rc_mode = mode;
 	rc_region = region;
 	rc_offset = max(0, offset);
@@ -79,7 +105,15 @@ static void Rc_Filter(int mode, int region, int offset)
 // The modes' filter: 0 all, else a mode (its id to ask the feed for, its name).
 static const char *Rc_FilterId(int f)
 {
-	return f > 0 ? qwl_modes[f - 1].id : "";
+	return f > 0 && f < RC_MODES ? qwl_modes[f - 1].id : "";
+}
+
+// The types' filter's names, and the type the feed's asked for (-1 any).
+static const char *const rc_type_names[RC_TYPES] = { "ALL GAME TYPES", "SOLO LADDER", "TEAM LADDER", "QUICK PLAY", "TOURNAMENTS" };
+
+static int Rc_Kind(void)
+{
+	return rc_type > 0 && rc_type < RC_TYPES ? rc_type - 1 : -1;
 }
 
 static const char *Rc_FilterName(int f)
@@ -224,18 +258,22 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 	rc_card_id[slot] = m->id;
 	rc_row_names[slot][0] = Names_Mark(&rc_names);
 	UI_Region(id, r);   // first: what's drawn on it (names) wins over it
-	if (mi >= 0) mode = Rc_FilterName(mi + 1);
+	if (mi >= 0) mode = Rc_FilterName(Match_BaseOf(mi) + 1);   // (its format: a team ladder's 2on2 is 2on2, TEAM under it)
 
 	UI_Box(r, COL_ROW);   // the box every page's rows are
 	if (t) UI_WashLeft(r, QWL_RADIUS_SOFT, COL_GOLD, 0.08f + 0.05f * kh, r.w * 0.5f);
 
 	// the mode, what it was, and what it came to
 	{
-		qwl_text_t md = THead(WP(20), Match_ModeColorOf(m->mode)), sub = TLabel(WP(8.5f), t ? COL_GOLD : COL_FG_DIM);
+		qbool typed = m->type == QWL_GT_QP || m->type == QWL_GT_TEAM;   // (said in its colour: the solo ladder's is the rule)
+		qwl_text_t md = THead(WP(20), Match_ModeColorOf(m->mode));
+		qwl_text_t sub = TLabel(WP(8.5f), t ? COL_GOLD : typed ? GameTypeColor(m->type, 255) : COL_FG_DIM);
 		qwl_score_look_t sl = { TS(F_DISPLAY, WP(58), 0.0f, COL_WHITE), THead(WP(30), COL_FG_DIM), "-", WP(16), 0 };
 		float cx = r.x + RC_PAD + RC_SCORE_W / 2 - WP(8), cy = r.y + r.h / 2 + WP(20);
 		int top1 = m->clan[0].topcolor, top2 = m->clan[1].topcolor;
-		const char *what = t ? (m->stage[0] ? m->stage : m->event[0] ? m->event : "TOURNAMENT") : m->prac ? "PRACTICE" : FmtSeriesLen(m->bestof, m->fixed);
+		const char *len = FmtSeriesLen(m->bestof, m->fixed);
+		const char *what = t ? (m->stage[0] ? m->stage : m->event[0] ? m->event : "TOURNAMENT") : m->prac ? "PRACTICE"
+		                 : m->type == QWL_GT_QP ? "QUICK PLAY" : typed ? va("TEAM  -  %s", len) : len;
 		md.track = 0.08f; sub.track = 0.25f;
 		UI_TextAt(r.x + RC_PAD, r.y + RC_PAD + WP(6), md, mode);
 		if (what[0]) UI_TextFit(r.x + RC_PAD, r.y + RC_PAD + WP(6) + UI_CapHeight(md) + WP(9), sub, RC_SCORE_W - WP(20), m->forfeit ? va("%s  -  FORFEIT", what) : what);
@@ -273,15 +311,19 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 // ---------------------------------------------------------------------------
 // the page
 
-// The regions' dropdown at box, drawn last (its list over the page).
-static void Rc_RegionDrop(qwl_rect_t box)
+// The dropdowns, the regions' at box and the types' left of it, drawn last
+// (an open one's list over the page; the open one after the other).
+static void Rc_Drops(qwl_rect_t box)
 {
 	const char *rl[RC_REGIONS];
+	qwl_rect_t tb = ROffset(box, -(RC_DROP_W + WP(12)), 0);
 	float old = PushAlpha(HeaderIn(0, 0, 0.6f));
 	int i;
 	rl[0] = "ALL REGIONS";
 	for (i = 1; i < RC_REGIONS; i++) rl[i] = qwl_continents[i - 1].brief;
-	UI_Dropdown(box, HIT_RC_REGION, rl, RC_REGIONS, rc_region, rc_drop);
+	if (rc_drop != RC_DROP_TYPE) UI_Dropdown(tb, HIT_RC_TYPE, rc_type_names, RC_TYPES, rc_type, false);
+	UI_Dropdown(box, HIT_RC_REGION, rl, RC_REGIONS, rc_region, rc_drop == RC_DROP_REGION);
+	if (rc_drop == RC_DROP_TYPE) UI_Dropdown(tb, HIT_RC_TYPE, rc_type_names, RC_TYPES, rc_type, true);
 	PopAlpha(old);
 }
 
@@ -291,7 +333,7 @@ static void Rc_RegionDrop(qwl_rect_t box)
 static const qwl_feed_t *Rc_Feed(void)
 {
 	const qwl_feed_t *F = &rc_snap;
-	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), rc_offset, &rc_snap);
+	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), Rc_Kind(), rc_offset, &rc_snap);
 	if (!rc_mock || F->state != QWL_LADDER_READY || rc_offset != 0) return F;
 	if (rc_shown.gen != F->gen || strcmp(rc_shown.key, F->key)) {
 		int n;
@@ -312,9 +354,15 @@ static void Rc_Head(float x0, float y0, const qwl_feed_t *F)
 	qwl_text_t md = THead(WP(24), COL_WHITE), nb = THead(WP(24), COL_ACCENT), k = TLabel(WP(10), COL_FG_DIM);
 	float ty = y0 + (WP(34) - UI_CapHeight(md)) / 2, foot = ty + UI_CapHeight(md) - UI_CapHeight(k), tx;
 	md.track = nb.track = 0.06f; k.track = 0.3f;
-	if (F->state != QWL_LADDER_READY) UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode));
+	tx = x0;
+	if (rc_type > 0) {   // the type picked, in its colour, before the mode
+		qwl_text_t tt = md;
+		tt.color = GameTypeColor((qwl_gtype_t)(rc_type - 1), 255);
+		tx += UI_TextAt(tx, ty, tt, GameTypeName((qwl_gtype_t)(rc_type - 1))) + WP(12);
+	}
+	if (F->state != QWL_LADDER_READY) UI_TextAt(tx, ty, md, Rc_FilterName(rc_mode));
 	else {
-		tx = x0 + UI_TextAt(x0, ty, md, Rc_FilterName(rc_mode)) + WP(20);
+		tx += UI_TextAt(tx, ty, md, Rc_FilterName(rc_mode)) + WP(20);
 		tx += UI_TextAt(tx, ty, nb, va("%d", F->total)) + WP(8);
 		UI_TextAt(tx, foot, k, F->total == 1 ? "MATCH" : "MATCHES");
 	}
@@ -377,19 +425,19 @@ static void Draw_Recent(float dt)
 	if (F->state != QWL_LADDER_READY && !F->count) {
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), F->state, "MATCHES", F->error);
 		rc_scroll.max = 0;
-		Rc_RegionDrop(drop);
+		Rc_Drops(drop);
 		return;
 	}
 	if (!F->count) {
 		// nothing here: say so, big (as LIVE GAMES does), and the way out of it
 		e = HeaderIn(1, 0, 0.6f); old = PushAlpha(e);
-		if (rc_mode || rc_region)
+		if (rc_type || rc_mode || rc_region)
 			Draw_EmptyPanel(Rect(x0, y, w, EMPTY_PANEL_H), "NO MATCHES HERE", "Nothing's been played for these filters yet.", HIT_RC_EMPTY, "SHOW ALL MATCHES");
 		else
 			Draw_EmptyPanel(Rect(x0, y, w, EMPTY_PANEL_H), "NO MATCHES YET", "Nobody's finished a match yet. Queue up and yours lands here first.", HIT_RC_EMPTY, "FIND A MATCH");
 		PopAlpha(old);
 		rc_scroll.max = 0;
-		Rc_RegionDrop(drop);
+		Rc_Drops(drop);
 		return;
 	}
 
@@ -419,11 +467,12 @@ static void Draw_Recent(float dt)
 
 	rc_scroll.max = max(0.0f, y + rc_scroll.pos - PAGE_BOTTOM);
 	Draw_ScrollShade(&rc_scroll, 0, CW);
-	Rc_RegionDrop(drop);
+	Rc_Drops(drop);
 }
 
 static void Recent_Enter(void)
 {
+	if (rc_mode >= RC_MODES) rc_mode = 0;   // (a team ladder's mode, kept from when the bar listed them: the type says that now)
 	rc_t0 = UI_Now();
 	UI_ScrollReset(&rc_scroll);
 }
@@ -432,12 +481,17 @@ static qbool Recent_Click(int id)
 {
 	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);   // an example has none of its own: the newest real one
 	else if (Names_Get(&rc_names, id)) Profile_Open(Names_Get(&rc_names, id));
-	else if (id == HIT_RC_REGION) { rc_drop = !rc_drop; UI_Sound(QWL_SND_TICK); }
-	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) { rc_drop = false; Rc_Filter(rc_mode, id - HIT_RC_REGION - 1, 0); }
-	else if (id == HIT_RC_REGION_LAST) rc_drop = false;   // outside it
-	else if (id == HIT_RC_PREV) Rc_Filter(rc_mode, rc_region, rc_offset - QWL_FEED_MAX);
-	else if (id == HIT_RC_NEXT) Rc_Filter(rc_mode, rc_region, rc_offset + QWL_FEED_MAX);
-	else if (id == HIT_RC_EMPTY && (rc_mode || rc_region)) Rc_Filter(0, 0, 0);
+	else if (id == HIT_RC_REGION) { rc_drop = rc_drop == RC_DROP_REGION ? RC_DROP_NONE : RC_DROP_REGION; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) {
+		rc_drop = RC_DROP_NONE;
+		Rc_Filter(rc_type, rc_mode, id - HIT_RC_REGION - 1, 0);
+	}
+	else if (id == HIT_RC_TYPE) { rc_drop = rc_drop == RC_DROP_TYPE ? RC_DROP_NONE : RC_DROP_TYPE; UI_Sound(QWL_SND_TICK); }
+	else if (id > HIT_RC_TYPE && id < HIT_RC_TYPE_LAST) { rc_drop = RC_DROP_NONE; Rc_Filter(id - HIT_RC_TYPE - 1, rc_mode, rc_region, 0); }
+	else if (id == HIT_RC_REGION_LAST || id == HIT_RC_TYPE_LAST) rc_drop = RC_DROP_NONE;   // outside it
+	else if (id == HIT_RC_PREV) Rc_Filter(rc_type, rc_mode, rc_region, rc_offset - QWL_FEED_MAX);
+	else if (id == HIT_RC_NEXT) Rc_Filter(rc_type, rc_mode, rc_region, rc_offset + QWL_FEED_MAX);
+	else if (id == HIT_RC_EMPTY && (rc_type || rc_mode || rc_region)) Rc_Filter(0, 0, 0, 0);
 	else if (id == HIT_RC_EMPTY) Page_Go(TAB_PLAY);
 	else return false;
 	return true;
@@ -445,9 +499,9 @@ static qbool Recent_Click(int id)
 
 static qbool Recent_Key(int key, wchar unichar)
 {
-	if (rc_drop && key == K_ESCAPE) { rc_drop = false; return true; }
+	if (rc_drop && key == K_ESCAPE) { rc_drop = RC_DROP_NONE; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
-		Rc_Filter((rc_mode + (key == K_RIGHTARROW ? 1 : RC_MODES - 1)) % RC_MODES, rc_region, 0);
+		Rc_Filter(rc_type, (rc_mode + (key == K_RIGHTARROW ? 1 : RC_MODES - 1)) % RC_MODES, rc_region, 0);
 		return true;
 	}
 	return false;
@@ -460,7 +514,7 @@ static void Recent_Hover(int id)
 
 static void Recent_Prefetch(void)
 {
-	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), rc_offset, &rc_snap);
+	QWL_API_Feed(Rc_FilterId(rc_mode), Rc_RegionId(rc_region), Rc_Kind(), rc_offset, &rc_snap);
 }
 
 // qwl_mock_feed [0|1]: example matches of every format atop the feed
@@ -474,6 +528,7 @@ static qbool Recent_Command(const char *name)
 static void Recent_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, rc_mode);
+	PERSIST(p, rc_type);
 	PERSIST(p, rc_region);
 	PERSIST(p, rc_offset);
 	PERSIST(p, rc_mock);
@@ -493,7 +548,7 @@ static int Recent_ModeNow(void)
 
 static void Recent_Mode(int i)
 {
-	Rc_Filter(i, rc_region, 0);
+	Rc_Filter(rc_type, i, rc_region, 0);
 }
 
 static const qwl_navtabs_t recent_subnav = { Recent_ModeLabel, RC_MODES, Recent_ModeNow, Recent_Mode };

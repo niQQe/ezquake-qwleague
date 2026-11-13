@@ -38,6 +38,8 @@ enc() { python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1
 u=$(enc "$user")
 
 get "/api/matches/$match" match
+session=$(pick match "d.get('session_id') or 0")
+get "/api/sessions/$session/highlights" highlights
 get "/api/clans/4on4/$clan" clan
 get "/api/user/$u/stats?region=eu" user_stats
 get "/api/user/$u/career?mode=1on1" career

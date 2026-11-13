@@ -46,15 +46,20 @@ static void Parse_Ladder(json_t *root, void *o)
 
 static qwla_cache_t kc_ladder = QWLA_CACHE(qwl_ladder_t, Parse_Ladder);
 
+const char *QWLA_Continent(const char *c)
+{
+	static const char *const continents[] = { "eu", "na", "oce", "sa" };   // (the API's CONTINENTS)
+	int i;
+	for (i = 0; i < (int)(sizeof(continents) / sizeof(continents[0])); i++) if (!strcmp(c, continents[i])) return continents[i];
+	return NULL;
+}
+
 // A mode's ladder on a continent (eu, na, oce, sa; anything else: eu), in a
 // season (its id; 0, or below: the one on now).
 void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder_t *out)
 {
-	static const char *const continents[] = { "eu", "na", "oce", "sa" };
 	char key[96], path[256];
-	int i;
-	for (i = 0; i < 4 && strcmp(region, continents[i]); i++) {}
-	region = continents[i < 4 ? i : 0];
+	region = QWLA_Continent(region) ? QWLA_Continent(region) : "eu";
 	season = max(0, season);
 	snprintf(key, sizeof(key), "%s|%s|%d", mode, region, season);
 	if (season > 0) snprintf(path, sizeof(path), "/api/leaderboard?mode=%s&region=%s&season_id=%d&limit=%d", mode, region, season, QWL_LADDER_MAX);
@@ -83,6 +88,7 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	out->when = (double)json_integer_value(json_object_get(m, "received_at"));
 	QWLA_CopyStr(m, "mode", out->mode, sizeof(out->mode));
 	QWLA_CopyStr(m, "map", out->map, sizeof(out->map));
+	out->type = QWLA_GameType(m);
 	out->qwlr = json_is_number(json_object_get(m, "qwlr")) ? (float)json_number_value(json_object_get(m, "qwlr")) : -1;
 	json_array_foreach(players, i, p) {
 		const char *u = json_string_value(json_object_get(p, "username"));
@@ -501,12 +507,13 @@ void QWL_API_ClipReact(int clip_id, int r)
 	if (!QWLA_Submit(React_Job, q)) free(q);
 }
 
-void QWL_API_Career(const char *username, const char *mode, int season, qwl_career_t *out)
+void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out)
 {
 	char key[96], path[256], en[128], sid[24] = "";
+	const char *kind = type >= 0 && type < QWL_GAME_TYPES ? qwl_gtype_ids[type] : "all";
 	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season);
-	snprintf(key, sizeof(key), "%s|%s|%d", username, mode, season);
-	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s%s", QWLA_UrlName(en, sizeof(en), username), mode, sid);
+	snprintf(key, sizeof(key), "%s|%s|%d|%s", username, mode, season, kind);
+	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s&type=%s%s", QWLA_UrlName(en, sizeof(en), username), mode, kind, sid);
 	QWLA_CacheGet(&kc_career, key, path, out);
 }
 

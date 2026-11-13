@@ -13,8 +13,7 @@ Counts are as of this file's last edit.
     live relay.
   - Nothing runs `gcc -fanalyzer`.
   - Parsers of outside data with no test or fuzz target: the match session
-    (`MM_ParseSession`, `qwl_api_matchmaking.c`), `/api/me`
-    (`QWLA_ParseMe`, `qwl_api_auth.c`, stubbed in `fake_api.c`), the voice
+    (`MM_ParseSession`, `qwl_api_matchmaking.c`), the voice
     ticket (`qwl_api_voice.c`), the clip resolver's answer (`qwl_clip.c`),
     and the session and prefs files (`qwl_api.c`).
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
@@ -37,10 +36,6 @@ Counts are as of this file's last edit.
   area behind its one header.
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
   changes:
-  - `match/qwl_match_state.c` (~1090 lines) holds the queue, the match and
-    the way into it. The intro and its preview (`Intro_Think`,
-    `Match_Intro*`, `Match_IntroPreview`) are the seam: move them to
-    `qwl_match_state_intro.c`.
   - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
     and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
     drags) is the seam: move it to `qwl_page_setup_player.c`.
@@ -105,11 +100,8 @@ Counts are as of this file's last edit.
     themselves use malloc).
 - **Plain `memset` wipes** of secrets in `qwl_api.c` and `qwl_api_auth.c`.
 - **Locks:**
-  - `qwl_clip.c`'s mutex is made lazily in `QWL_Clip_Play`;
   - curl's share locks (`share_locks`, `qwl_api_http.c`) aren't checked;
   - the API carries on unlocked when its mutex fails.
-- **`volatile` as synchronisation:** `cancel_gen` (`qwl_clip.c`) is read by
-  workers without the lock.
 - **Single-flight static buffers** in the API's jobs: the auth jobs and the
   matchmaking beat, session and act jobs. They aren't each named against
   their busy flag.
@@ -133,7 +125,8 @@ Counts are as of this file's last edit.
 - **`Q_calloc(bw * bh, 4)`** in `qwl_text.c` multiplies in `int`.
 - **Sounds load on first play:** `UI_Sound` and `UI_SoundMap` call
   `S_PrecacheSound` as they play, not at start, so the first play of each
-  can stall a frame.
+  can stall a frame. `UI_SoundPreload` loads one ahead; only the
+  progression uses it yet.
 
 **Input, text, numbers**
 - **Integer narrowing:** `QWLA_JInt` narrows `json_int_t` to `int`
@@ -162,7 +155,7 @@ Counts are as of this file's last edit.
   isn't checked that each result is clamped.
 - **`streams.txt` parsing** (`qwl_stream.c`) opens the file in text mode
   and reads its lines with `sscanf`.
-- **`strtok`** in `qwl_match_servers.c` and `qwl_page_tourn.c`.
+- **`strtok`** in `qwl_page_tourn.c`.
 - **Calendar days** computed as `time(NULL) + i * 86400` in
   `qwl_page_schedule.c`.
 - **Clip downloads' User-Agent** (`QWLeague-Client`, `qwl_clip.c`) carries
@@ -185,8 +178,8 @@ Counts are as of this file's last edit.
   string held in a `const char *`, so `-Wformat` can't see it.
 - **`curtime` driving motion:** a `sin(curtime)` in `qwl_match_state.c`
   and in the mocks, the replay controls' fade (`qwl_page_replay.c`), and
-  `qwl_mock slowmo`'s sting over the game (its clock runs on `curtime`: the
-  UI's stands still while nothing of it draws).
+  the series' end's run (`qwl_match_after.c`: its clock runs on `curtime`,
+  the UI's standing still while nothing of it draws).
 - **Ring-buffer functions** (`FmtThousands`, `FmtDate`, `Fr_Mode`,
   `MrTeamLabel` and others) don't say "main thread" in their comments.
 - **A problem line under the player's prefix:** "QWLeague: no API lock"

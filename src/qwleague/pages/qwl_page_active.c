@@ -252,7 +252,8 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 	UI_WashLeft(r, QWL_RADIUS_SOFT, COL_ACCENT, 0.06f, r.w * 0.4f);   // live: the accent, faintly
 
 	// what it is: MODE - BEST OF n - how long it's been going - where, the
-	// event in gold for a fixture
+	// event in gold for a fixture, QUICK PLAY / TEAM before it in its type's
+	// colour (the solo ladder's the rule, unsaid)
 	{
 		int mi = Match_ModeIndex(mode);
 		qwl_text_t md = THead(WP(19), Match_ModeColorOf(mode)), dim = TLabel(WP(8.5f), COL_FG_DIM), ev = TLabel(WP(9), COL_GOLD);
@@ -262,6 +263,11 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 		const char *name = mi >= 0 ? UI_Upper(qwl_modes[mi].label) : UI_Upper(mode);
 		md.track = 0.08f; dim.track = 0.25f; ev.track = 0.3f;
 		if (g->tournament) mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, g->event[0] ? g->event : "TOURNAMENT") + WP(12);
+		else if (g->type == QWL_GT_QP || g->type == QWL_GT_TEAM) {
+			ev.color = GameTypeColor(g->type, 255);
+			mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, GameTypeName(g->type)) + WP(12);
+			if (mi >= 0) name = UI_Upper(qwl_modes[Match_BaseOf(mi)].label);   // (its format: TEAM said already)
+		}
 		mx += UI_TextAt(mx, ml - UI_CapHeight(md) / 2, md, g->prac ? va("%s PRACTICE", name) : name) + WP(12);
 		UI_TextAt(mx, ml - UI_CapHeight(dim) / 2, dim, va("%s%s%s%s", len, len[0] ? "  -  " : "", mins >= 0 ? va("%d MIN  -  ", mins) : "", UI_Upper(g->region)));
 	}

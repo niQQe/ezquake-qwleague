@@ -759,7 +759,8 @@ static void SCR_DrawElements(void)
 		if ((!(!scr_menudrawhud.integer && (m_state != m_none)) || (!scr_menudrawhud.integer && (m_state == m_proxy)) || QWL_Clip_Active()) && !QWL_Host_Landing())
 		{
 			if (cl.intermission == 1) {
-				Sbar_IntermissionOverlay();
+				if (!QWL_Host_EndOverlayUp())   // QWLeague: the match's end over the game draws its own board
+					Sbar_IntermissionOverlay();
 				if (!scr_notifyalways.integer) {
 					Con_ClearNotify();
 				}

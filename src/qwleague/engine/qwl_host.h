@@ -53,13 +53,15 @@ qbool QWL_Host_WantsText(void);
 // (clamped to 0.05-1) while the UI asks for it each frame (in_sdl2.c takes
 // MouseScale; 1 once it's not asked for); the local game's players (none: nothing) moving at
 // this top speed, the server's and this client's prediction alike (0: the
-// game's own again). The screen's views over the game at its end: the frame
-// in neutral gamma while they ask for it each frame, the 3D view under them
-// still in the player's (as the flyover's).
+// game's own again). The screen's views over the game at its end, while they
+// ask for it each frame: the frame in neutral gamma, the 3D view under them
+// still in the player's (as the flyover's); the game's own scoreboard not
+// drawn (sbar.c: theirs over it). EndOverlayUp: asked for this frame or the last.
 void  QWL_Host_SlowMouse(float k);
 float QWL_Host_MouseScale(void);
 void  QWL_Host_LocalSpeed(float maxspeed);
-void  QWL_Host_OverlayNeutral(void);
+void  QWL_Host_EndOverlay(void);
+qbool QWL_Host_EndOverlayUp(void);
 
 // A camera over the game in the player's place: the UI asks for it each frame
 // it wants it (VS, the way into a match: the map flown over behind it), t

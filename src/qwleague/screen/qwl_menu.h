@@ -36,11 +36,12 @@ extern int menuwidth, menuheight;
 // this code can be reloaded live (qwl_hot.c).
 
 // The modes (qwl_menu_common.c's qwl_modes): ids as the server's, labels as
-// PLAY's tiles, team sizes; arranged: a premade team's queue.
+// PLAY's tiles, team sizes; arranged: a premade team's queue; quick_play: it
+// has a Quick Play queue too (the server's QUICK_PLAY_MODES).
 typedef struct {
 	const char *id, *label;
 	int team_size;
-	qbool arranged;
+	qbool arranged, quick_play;
 } qwl_mode_t;
 
 #define QWL_MODES 7
@@ -190,7 +191,9 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // YOUR MAPS, a cinematic hit under it; the ready check up (the web's: Quad),
 // ENTERING GAME up after the draw; VS born of the blast (the way into the
 // game), a sub-bass hit under it; the series over: VICTORY's hit, DEFEAT's,
-// the sub-bass hit under either (louder).
+// the sub-bass hit under either (louder); the announcer saying "play of the
+// game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
+// and its blast (the web's).
 // UI_Sound plays one (qwl_menu_common.c).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
                QWL_SND_CLOCK, QWL_SND_RISE,
@@ -199,8 +202,11 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_READY, QWL_SND_ENTER,
                QWL_SND_INTRO, QWL_SND_VS_BASS,
                QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
+               QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
                QWL_SND_COUNT } qwl_snd_t;
 void UI_Sound(qwl_snd_t s);
+void UI_SoundLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
+void UI_SoundPreload(qwl_snd_t s);   // ...its file loaded now, not as it first plays (a view about to play a run of them)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
 // not a plain name: silent.
 void UI_SoundMap(const char *map);
@@ -290,6 +296,10 @@ color_t RankColor(int rank, color_t rest);   // 1st gold, 2nd silver, 3rd bronze
 color_t RarityColor(int rarity, int a);   // (0 common .. 4 mythic)
 const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
 const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
+// A game's type (qwl_gtype_t), as the site labels and colours it: Quick Play
+// in rare blue, the solo and team ladders in epic purple, tournaments in gold.
+const char *GameTypeName(qwl_gtype_t t);   // "SOLO", "TEAM", "QUICK PLAY", "TOURNAMENT", "PRACTICE"
+color_t     GameTypeColor(qwl_gtype_t t, int a);
 
 // ---- a match's sides, its score, its maps (qwl_mapshot.c)
 // QW's shirt / pants colours (0-16): a scoreboard's box, the hue lifted for
@@ -457,7 +467,6 @@ qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaz
 void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);   // the light he stands in: a pool round him, a brighter one at his feet
 const char *Customization_HeroWear(void);   // the parts he wears, comma separated (picked in CUSTOMIZATION)
 float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width
-float Draw_FlagH(float x, float cy, float h, const char *cc);   // ...h tall
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 #define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's

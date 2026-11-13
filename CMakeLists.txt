@@ -675,6 +675,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_friends.c
         ${QWL_DIR}/screen/qwl_splash.c
         ${QWL_DIR}/match/qwl_match_state.c
+        ${QWL_DIR}/match/qwl_match_state_intro.c
         ${QWL_DIR}/match/qwl_match_result.c
         ${QWL_DIR}/match/qwl_match_mock.c
         ${QWL_DIR}/match/qwl_match_modes.c
@@ -692,6 +693,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_scoreboard.c
         ${QWL_DIR}/match/qwl_match_series.c
         ${QWL_DIR}/match/qwl_match_victory.c
+        ${QWL_DIR}/match/qwl_match_rankup.c
         ${QWL_DIR}/match/qwl_match_voice.c
         ${QWL_DIR}/match/qwl_match_progress.c
         ${QWL_DIR}/screen/qwl_frames.c
@@ -754,7 +756,9 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_http.c
         ${QWL_DIR}/engine/api/qwl_api_json.c
         ${QWL_DIR}/engine/api/qwl_api_matchmaking.c
+        ${QWL_DIR}/engine/api/qwl_api_me.c
         ${QWL_DIR}/engine/api/qwl_api_notify.c
+        ${QWL_DIR}/engine/api/qwl_api_pings.c
         ${QWL_DIR}/engine/api/qwl_api_friends.c
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
@@ -770,6 +774,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_pool.c
         ${QWL_DIR}/engine/qwl_sha256.c
         ${QWL_DIR}/engine/qwl_stream.c
+        ${QWL_DIR}/engine/qwl_stun.c
         ${QWL_DIR}/engine/qwl_text.c
         ${QWL_DIR}/engine/qwl_voice.c
         ${QWL_DIR}/engine/qwl_voice_jitter.c

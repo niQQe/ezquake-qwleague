@@ -102,7 +102,8 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			UI_TextAt(nx + lw + WP(10), cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
 			UI_Fill(Rect(rx - WP(20), s.y + WP(14), 1, s.h - WP(28)), COL_RULE_FAINT);
 			if (p->elo_before && p->elo_after) Ms_Rank(rx, cy, MS_RANK_W, p);
-			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "UNRANKED GAME");
+			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE,
+			                M->quick_play ? "QUICK PLAY" : "UNRANKED GAME");
 			if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), s.y, nw + WP(8), s.h / 2));
 			PopAlpha(o);
 			sy += MS_SLIP_H + MS_SLIP_GAP;

@@ -1,16 +1,17 @@
 /*
 QWLeague match — 5a. a map's scoreboard, as it's won (after Overwatch's, its
 stats Quake's), over the map just played: the map and how it went for you on
-top; a header bar naming the columns; your side's rows (you edged), VS
-between the sides with each one's frags, then theirs. A row, the UI's dark
-card as the way into the game's are: a tag with the player's place, their
-portrait framed in their side's kit, their name, then their frags, deaths,
-damage and enemy-weapon damage, the armours they took (red, yellow, green)
-and megas, the powerups (quad, pent, ring).
+top; a header bar naming the columns; each side under a strip in its
+colour (its name, its frags all told), yours first, then theirs. A row, the
+UI's dark card as the way into the game's are: a tag with the player's
+place, their portrait framed in their side's kit, their name, then their
+frags, deaths, damage and enemy-weapon damage, the armours they took (red,
+yellow, green) and megas, the powerups (quad, pent, ring).
 
 It arrives as Overwatch's does: the header dropping in, your side's rows in
-from the left one after another, theirs from the right, VS opening between
-them, the numbers counting up.
+from the left one after another, theirs from the right, the numbers counting
+up. Held still (Scoreboard_DrawStill: TAB over the game's end), it's all
+there at once.
 */
 
 #include "qwl_match_internal.h"
@@ -19,13 +20,15 @@ them, the numbers counting up.
 #define SB_FACE_IN      0.1f
 #define SB_W            1180       // the board: this wide at most...
 #define SB_W_SHARE      0.7f       // ...this much of the screen
-#define SB_HEAD_H       44         // its header bar
-#define SB_ROW_H        66         // a row (a side of one: SB_ROW_H1)...
-#define SB_ROW_H1       92
+#define SB_HEAD_H       36         // its header bar
+#define SB_ROW_H        54         // a row (a side of one: SB_ROW_H1)...
+#define SB_ROW_H1       72
 #define SB_ROW_GAP      3
-#define SB_ROW_MIN      34         // ...no less, however many (sized to the room, its title kept clear above)...
+#define SB_ROW_MIN      30         // ...no less, however many (sized to the room, its title kept clear above)...
 #define SB_TITLE_ROOM   112        // ...the title's room over it
-#define SB_VS_H         84         // VS between the sides
+#define SB_SIDE_H       36         // a side's strip, its colour darkened this much; the sides this far apart
+#define SB_SIDE_DARK    0.3f
+#define SB_SIDE_GAP     14
 #define SB_TAG_W        44         // the tag
 #define SB_IN_T         0.32f      // each thing arriving takes this...
 #define SB_HEAD_AT      0.15f      // ...the header from here...
@@ -33,13 +36,8 @@ them, the numbers counting up.
 #define SB_THEM_AT      0.55f      // ...theirs from here...
 #define SB_STAGGER      0.045f
 #define SB_SLIDE        70         // ...each from this far out
-#define SB_VS_AT        0.45f      // VS opening from here
 #define SB_COUNT_T      0.6f       // the numbers counting up over this
-#define SB_FRAGS_PX     52         // each side's frags either side of VS: this big, this far off its middle, in a box this big...
-#define SB_FRAGS_DX     80
-#define SB_FRAGS_W      160
-#define SB_FRAGS_H      80
-#define SB_VS_CLEAR     150        // ...VS's lines this far off the middle
+#define SB_STILL_T      5.0f       // (past every arrival and count: held still)
 #define SB_KICKER_UP    104        // over it: the map this far above it, how it went this far
 #define SB_WORD_UP      82
 
@@ -91,47 +89,49 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 		vt.color = c >= RC_RA && v > 0 ? QWL_RGB(sb_cols[c].hex, 255) : v > 0 || c < RC_RA ? COL_WHITE : COL_FG_DIM;
 		UI_TextBox(Rect(cx[c] - sb_cols[c].w / 2, r.y, sb_cols[c].w, r.h), vt, HA_CENTER, VA_MIDDLE, c == RC_DMG || c == RC_EWEP ? FmtThousands(v) : va("%d", v));
 	}
-	if (p->me) UI_NineSliceTint(r, 8, "rim-white-6", COL_WHITE, 0.9f);   // you, edged
 }
 
-// Either side of VS: each side's frags this map, counting up.
-static void Draw_SbFrags(const qwl_result_t *res, float cx, float cy, float t)
+// A side's strip over its rows, in its colour: its name, its frags all told
+// (team 1 yours, 2 theirs), counted `count` of the way up.
+static void Draw_SbSide(qwl_rect_t r, const qwl_result_t *res, int team, const float *cx, float count)
 {
-	int a = Result_Frags(res, 1), b = Result_Frags(res, 2), side;
-	qwl_text_t ft = THead(SB_FRAGS_PX, COL_WHITE);
-	float count = ArriveIn(t, SB_VS_AT, SB_COUNT_T);
-	for (side = 1; side <= 2; side++) {
-		ft.color = Match_SideColor(side == 2);
-		UI_TextBox(Rect(side == 1 ? cx - SB_FRAGS_DX - SB_FRAGS_W : cx + SB_FRAGS_DX, cy - SB_FRAGS_H / 2, SB_FRAGS_W, SB_FRAGS_H), ft, side == 1 ? HA_RIGHT : HA_LEFT, VA_MIDDLE,
-		           va("%d", (int)((side == 1 ? a : b) * count + 0.5f)));
-	}
+	qwl_text_t nt = THead(r.h * 0.5f, COL_WHITE), ft = THead(r.h * 0.5f, COL_WHITE);
+	nt.track = 0.08f;
+	UI_Card(r, ColorMix(Match_SideColor(team == 2), COL_BLACK, SB_SIDE_DARK));
+	UI_TextBox(Rect(r.x + SB_TAG_W, r.y, cx[RC_FRAGS] - r.x - SB_TAG_W, r.h), nt, HA_LEFT, VA_MIDDLE,
+	           UI_Upper(QwPlain(res->side[team - 1])));
+	UI_TextBox(Rect(cx[RC_FRAGS] - sb_cols[RC_FRAGS].w / 2, r.y, sb_cols[RC_FRAGS].w, r.h), ft, HA_CENTER, VA_MIDDLE,
+	           va("%d", (int)(Result_Frags(res, team) * count + 0.5f)));
 }
 
 void Scoreboard_Draw(const qwl_result_t *res, float t)
 {
 	float rh, bw, y, cx[RC_COUNT], name_end;
 	qwl_rect_t board;
-	int i, them_n = res->n - res->n_us;
+	int i, k, them_n = res->n - res->n_us, sides = (res->n_us > 0) + (them_n > 0);
 	rh = max(res->n_us, them_n) <= 1 ? SB_ROW_H1 : SB_ROW_H;
-	rh = max((float)SB_ROW_MIN, min(rh, (CH - 2 * SB_TITLE_ROOM - SB_HEAD_H - SB_VS_H) / max(1, res->n) - SB_ROW_GAP));   // a full house: the rows shrink to fit
+	rh = max((float)SB_ROW_MIN, min(rh, (CH - 2 * SB_TITLE_ROOM - SB_HEAD_H - sides * (SB_SIDE_H + SB_ROW_GAP) - SB_SIDE_GAP)
+	         / max(1, res->n) - SB_ROW_GAP));   // a full house: the rows shrink to fit
 	bw = min((float)SB_W, CW * SB_W_SHARE);
-	board = Rect((CW - bw) / 2, 0, bw, SB_HEAD_H + res->n * (rh + SB_ROW_GAP) + SB_VS_H);
+	board = Rect((CW - bw) / 2, 0, bw, SB_HEAD_H + res->n * (rh + SB_ROW_GAP) + sides * (SB_SIDE_H + SB_ROW_GAP) + SB_SIDE_GAP);
 	board.y = max((float)SB_TITLE_ROOM, (CH - board.h) / 2 + 30);
 	name_end = Sb_Columns(board, cx);
 
 	{   // above it: the map, and how it went for you
 		float e = ArriveIn(t, 0.05f, SB_IN_T), o = PushAlpha(e);
 		int win = Result_MapWinner(res);
-		qwl_text_t k = TLabel(13, COL_FG_2), w = THead(44, win == 1 ? COL_WIN : win == 2 ? COL_LOSS : COL_FG);
-		k.track = 0.35f;
-		UI_TextBox(Rect(board.x, board.y - SB_KICKER_UP - 16 * (1 - e), board.w, 20), k, HA_LEFT, VA_MIDDLE, va("MAP %d OF %d  -  %s", res->map_no, res->maps, UI_Upper(res->map)));
-		UI_TextBox(Rect(board.x, board.y - SB_WORD_UP - 16 * (1 - e), board.w, 56), w, HA_LEFT, VA_MIDDLE, win == 1 ? "VICTORY" : win == 2 ? "DEFEAT" : "DRAW");
+		qwl_text_t kt = TLabel(13, COL_FG_2), w = THead(44, win == 1 ? COL_WIN : win == 2 ? COL_LOSS : COL_FG);
+		kt.track = 0.35f;
+		UI_TextBox(Rect(board.x, board.y - SB_KICKER_UP - 16 * (1 - e), board.w, 20), kt, HA_LEFT, VA_MIDDLE,
+		           va("MAP %d OF %d  -  %s", res->map_no, res->maps, UI_Upper(res->map)));
+		UI_TextBox(Rect(board.x, board.y - SB_WORD_UP - 16 * (1 - e), board.w, 56), w, HA_LEFT, VA_MIDDLE,
+		           win == 1 ? "VICTORY" : win == 2 ? "DEFEAT" : "DRAW");
 		PopAlpha(o);
 	}
 	{   // the header bar: the columns' names
 		float e = ArriveIn(t, SB_HEAD_AT, SB_IN_T), o = PushAlpha(e);
 		qwl_rect_t h = Rect(board.x, board.y - 18 * (1 - e), board.w, SB_HEAD_H);
-		qwl_text_t ht = THead(17, QWL_RGB(QWL_HEX_SB_INK, 255));
+		qwl_text_t ht = THead(15, QWL_RGB(QWL_HEX_SB_INK, 255));
 		int c;
 		UI_Fill(h, COL_SB_HEAD);
 		for (c = 0; c < RC_COUNT; c++) {
@@ -141,25 +141,29 @@ void Scoreboard_Draw(const qwl_result_t *res, float t)
 		PopAlpha(o);
 	}
 	y = board.y + SB_HEAD_H + SB_ROW_GAP;
-	for (i = 0; i < res->n; i++) {   // the rows: yours in from the left, then theirs from the right, one after another
-		qbool theirs = i >= res->n_us;
-		float at = theirs ? SB_THEM_AT + (i - res->n_us) * SB_STAGGER : SB_ROWS_AT + i * SB_STAGGER, e = ArriveIn(t, at, SB_IN_T), o;
-		float count = ArriveIn(t, at, SB_COUNT_T);
-		if (i == res->n_us) {   // between the sides: VS, its lines opening out, each side's frags either side
-			float ve = ArriveIn(t, SB_VS_AT, 0.4f), vy = y + SB_VS_H / 2, lw = (board.w / 2 - SB_VS_CLEAR) * ve;
-			float vo = PushAlpha(ve), mw = 120, mh = mw * MATCH_VS_ASPECT;
-			UI_Fill(Rect(board.x + board.w / 2 - SB_VS_CLEAR - lw, vy - 1, lw, 2), COL_RULE);
-			UI_Fill(Rect(board.x + board.w / 2 + SB_VS_CLEAR, vy - 1, lw, 2), COL_RULE);
-			UI_Pic(Rect(board.x + board.w / 2 - mw / 2, vy - mh / 2, mw, mh), "vs-mark", 1.0f);
-			Draw_SbFrags(res, board.x + board.w / 2, vy, t);
-			PopAlpha(vo);
-			y += SB_VS_H;
+	for (k = 0; k < 2; k++) {   // each side: its strip, then its rows, yours in from the left, theirs from the right, one after another
+		int from = k == 0 ? 0 : res->n_us, to = k == 0 ? res->n_us : res->n;
+		float at0 = k == 0 ? SB_ROWS_AT : SB_THEM_AT, e = ArriveIn(t, at0, SB_IN_T), o;
+		if (from >= to) continue;
+		o = PushAlpha(e);
+		Draw_SbSide(Rect(board.x + (k ? 1 : -1) * SB_SLIDE * (1 - e), y, board.w, SB_SIDE_H), res, k + 1, cx, ArriveIn(t, at0, SB_COUNT_T));
+		PopAlpha(o);
+		y += SB_SIDE_H + SB_ROW_GAP;
+		for (i = from; i < to; i++) {
+			float at = at0 + (i - from + 1) * SB_STAGGER, ei = ArriveIn(t, at, SB_IN_T);
+			if (ei > 0) {
+				o = PushAlpha(ei);
+				Draw_SbRow(Rect(board.x + (k ? 1 : -1) * SB_SLIDE * (1 - ei), y, board.w, rh), &res->p[i], i - from + 1, cx, name_end,
+				           ArriveIn(t, at, SB_COUNT_T));
+				PopAlpha(o);
+			}
+			y += rh + SB_ROW_GAP;
 		}
-		if (e > 0) {
-			o = PushAlpha(e);
-			Draw_SbRow(Rect(board.x + (theirs ? 1 : -1) * SB_SLIDE * (1 - e), y, board.w, rh), &res->p[i], theirs ? i - res->n_us + 1 : i + 1, cx, name_end, count);
-			PopAlpha(o);
-		}
-		y += rh + SB_ROW_GAP;
+		y += SB_SIDE_GAP;
 	}
+}
+
+void Scoreboard_DrawStill(const qwl_result_t *res)
+{
+	Scoreboard_Draw(res, SB_STILL_T);
 }

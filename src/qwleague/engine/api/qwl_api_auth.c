@@ -30,49 +30,6 @@ the shared machinery: qwl_api_internal.h.
 
 static SDL_atomic_t oauth_cancel;   // QWL_API_CancelOAuth's; cleared as a sign-in is asked for
 
-// A string of raw Quake charset bytes (ingame_nick: each a code point 0-255,
-// so UTF-8 on the wire) back to the bytes; anything past 255 dropped.
-static void CopyBytes(json_t *root, const char *key, char *dst, size_t n)
-{
-	const unsigned char *s = (const unsigned char *)json_string_value(json_object_get(root, key));
-	size_t i = 0;
-	while (s && *s && i + 1 < n) {
-		unsigned int c = *s++;
-		if (c >= 0xc0 && c < 0xe0 && (*s & 0xc0) == 0x80) c = ((c & 0x1f) << 6) | (*s++ & 0x3f);
-		else if (c >= 0x80) {   // longer, or stray: not one of the 256
-			while ((*s & 0xc0) == 0x80) s++;
-			continue;
-		}
-		if (c > 0 && c < 256) dst[i++] = (char)c;
-	}
-	dst[i] = '\0';
-}
-
-// The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
-qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
-{
-	json_error_t jerr;
-	json_t *root = json_loads(body, 0, &jerr);
-	if (!root || !json_is_string(json_object_get(root, "username"))) {
-		if (root) json_decref(root);
-		return false;
-	}
-	memset(out, 0, sizeof(*out));
-	QWLA_CopyStr(root, "username", out->username, sizeof(out->username));
-	QWLA_CopyStr(root, "country", out->country, sizeof(out->country));
-	QWLA_CopyStr(root, "avatar_id", out->avatar_id, sizeof(out->avatar_id));
-	QWLA_CopyStr(root, "cover_id", out->cover_id, sizeof(out->cover_id));
-	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
-	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
-	CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
-	out->elo = (int)json_integer_value(json_object_get(root, "elo"));
-	out->career_wins = (int)json_integer_value(json_object_get(root, "career_wins"));
-	out->is_admin = json_is_true(json_object_get(root, "is_admin"));
-	out->state = QWL_ME_READY;
-	json_decref(root);
-	return true;
-}
-
 // What a sign-in or sign-out job has to say on the console: kept (under
 // qwla_mutex) for the main thread's QWLA_AuthFrame to print, since a worker
 // never prints.

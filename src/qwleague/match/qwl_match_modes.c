@@ -25,14 +25,21 @@ void Match_PoolOf(int mode, char *out, size_t size)
 	strlcpy(out, qwl_modes[Match_BaseOf(mode)].id, size);
 }
 
-// A queue's name: "RANKED 1ON1", "UNRANKED 2ON2", "PREMADE 4ON4".
+// A queue's name: "RANKED 1ON1", "QUICK PLAY 2ON2", "PREMADE 4ON4".
 const char *Match_ModeName(int code)
 {
 	const qwl_mode_t *m;
 	if (code < 0) return "";
-	m = &qwl_modes[code & ~MATCH_UNRANKED];
-	if (code & MATCH_UNRANKED) return va("UNRANKED %s", UI_Upper(m->label));
+	m = &qwl_modes[code & ~MATCH_QUICK];
+	if (code & MATCH_QUICK) return va("QUICK PLAY %s", UI_Upper(m->label));
 	return va("%s %s", m->arranged ? "PREMADE" : "RANKED", UI_Upper(m->label));
+}
+
+// A match's queue, by its session: its mode, Quick Play's or the ladder's.
+int Match_SessionCode(const qwl_mm_t *mt)
+{
+	int i = Match_ModeIndex(mt->mode);
+	return i >= 0 && mt->quick_play ? i | MATCH_QUICK : i;
 }
 
 // A queue's mode as a glyph ("1V1", "AIM"), and what it is ("SOLO  -  BEST
@@ -40,17 +47,17 @@ const char *Match_ModeName(int code)
 // as a rule).
 const char *Match_QueueGlyph(int code)
 {
-	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_UNRANKED];
-	return Match_BaseOf(code & ~MATCH_UNRANKED) == MATCH_MODE_AIM ? "AIM" : va("%dV%d", m->team_size, m->team_size);
+	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_QUICK];
+	return Match_BaseOf(code & ~MATCH_QUICK) == MATCH_MODE_AIM ? "AIM" : va("%dV%d", m->team_size, m->team_size);
 }
 
 const char *Match_QueueSub(int code)
 {
 	const qwl_mm_t *mt = Match_Session();
-	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_UNRANKED];
-	int bo = mt && Match_ModeIndex(mt->mode) == (code & ~MATCH_UNRANKED) ? Match_SeriesMaps() : MATCH_BEST_OF;
+	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_QUICK];
+	int bo = mt && Match_ModeIndex(mt->mode) == (code & ~MATCH_QUICK) ? Match_SeriesMaps() : MATCH_BEST_OF;
 	const char *series = bo > 1 ? va("BEST OF %d", bo) : "ONE MAP";
-	if (code & MATCH_UNRANKED) return m->team_size > 1 ? "AUTO-FILLED  -  NO POINTS AT STAKE" : "SOLO  -  NO POINTS AT STAKE";
+	if (code & MATCH_QUICK) return m->team_size > 1 ? "AUTO-FILLED  -  ONE MAP  -  NO POINTS" : "SOLO  -  ONE MAP  -  NO POINTS";
 	return va("%s  -  %s", m->arranged ? "YOUR TEAM" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED" : "SOLO", series);
 }
 
@@ -89,14 +96,14 @@ color_t Match_ModeColorOf(const char *id)
 // (qwl_ground.c, through PLAY's ground hook).
 color_t Match_PickedColor(void)
 {
-	return Match_ModeColor(Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED), 255);
+	return Match_ModeColor(Match_BaseOf(Match_Picked() & ~MATCH_QUICK), 255);
 }
 
 // Queue i you're in, its mode's colour (none: the picked one's).
 color_t Match_QueueColor(int i)
 {
 	int code = Match_QueueCode(i);
-	return code >= 0 ? Match_ModeColor(Match_BaseOf(code & ~MATCH_UNRANKED), 255) : Match_PickedColor();
+	return code >= 0 ? Match_ModeColor(Match_BaseOf(code & ~MATCH_QUICK), 255) : Match_PickedColor();
 }
 
 // ---------------------------------------------------------------------------

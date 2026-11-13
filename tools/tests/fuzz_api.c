@@ -2,8 +2,9 @@
 Fuzz target: an API answer. Every request answered with the input, and
 every read the client makes asked for once, so each area's parser takes it
 apart: through the real cache and the jobs it runs (here, where submitted).
-The stub clock jumps a day a run, so every snapshot is due again. The seed
-corpus is the real answers in fixtures/api/.
+The stub clock jumps a day a run, so every snapshot is due again. The servers
+to ping are parsed straight off the input (their sweep would ping what it
+read), and who you are (what signing in reads). The seed corpus is the real answers in fixtures/api/.
 */
 
 #include "quakedef.h"
@@ -11,6 +12,7 @@ corpus is the real answers in fixtures/api/.
 #include "qwl_api_internal.h"
 #include "qwl_test.h"
 #include "fake_api.h"
+#include "../../src/qwleague/engine/api/qwl_api_pings.c"   // (its parser is static: reached from here; run.sh's APISRC leaves it out)
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
@@ -24,6 +26,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_sysmsg_t sys; static qwl_find_t find; static qwl_friends_t fr; static qwl_freqs_t frq;
 	static qwl_notifs_t nt; static qwl_matchrep_t rep; static qwl_profile_t prof; static qwl_career_t career;
 	static qwl_achs_t achs; static qwl_relics_t relics; static qwl_pmatches_t pm; static qwl_pseason_t ps;
+	static qwl_highlights_t hl;
 	if (!started) {
 		Fake_Start(0);
 		started = true;
@@ -32,7 +35,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	Fake_Answer((const char *)data, size);
 	for (pass = 0; pass < 2; pass++) {   // asked for, the jobs run, read back
 		QWL_API_Ladder("1on1", "eu", 0, &ladder);
-		QWL_API_Feed("", "", 0, &feed);
+		QWL_API_Feed("", "", -1, 0, &feed);
 		QWL_API_Seasons(&seasons);
 		QWL_API_Season(&season);
 		QWL_API_SeasonMaps(&smaps);
@@ -57,8 +60,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_FriendRequests(&frq);
 		QWL_API_Notifs(&nt);
 		QWL_API_MatchReport(1, &rep);
+		QWL_API_SessionHighlights(1, &hl);
 		QWL_API_Profile("p", &prof);
-		QWL_API_Career("p", "1on1", 0, &career);
+		QWL_API_Career("p", "1on1", 0, QWL_GT_QP, &career);
 		QWL_API_Achievements("p", &achs);
 		QWL_API_Relics("p", &relics);
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
@@ -67,5 +71,20 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		Fake_Drain();
 	}
 	Fake_Answer(NULL, 0);
+	{
+		static qwla_ping_target_t pt[QWL_PINGS];
+		static char body[65536];
+		qwl_me_t me;
+		json_t *root = json_loadb((const char *)data, size, 0, NULL);
+		if (size < sizeof(body)) {   // (who you are: a string, as the request's buffer hands it over)
+			memcpy(body, data, size);
+			body[size] = '\0';
+			QWLA_ParseMe(body, &me);
+		}
+		if (root) {
+			Parse_Targets(root, pt, QWL_PINGS);
+			json_decref(root);
+		}
+	}
 	return 0;
 }

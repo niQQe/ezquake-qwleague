@@ -24,6 +24,7 @@ typedef struct {
 	qbool live;              // PLAYING and the demo is on screen (not loading / seeking)
 	char  error[128];
 } qwl_clip_play_t;
+void QWL_Clip_Init(void);   // once, on the main thread before any of the rest (QWL_Host_Init); a failure said, the rest then doing nothing
 void QWL_Clip_Play(const qwl_clip_t *clip);
 void QWL_Clip_Cancel(void);       // stop resolving / downloading / playing
 void QWL_Clip_Dismiss(void);      // forget a failure
@@ -33,6 +34,25 @@ void QWL_Clip_SetSpeed(float speed);  // 0 pauses
 void QWL_Clip_Follow(int slot);       // watch through cl.players[slot]'s eyes
 int  QWL_Clip_Following(void);        // that slot, -1 while unknown
 qwl_clip_play_t QWL_Clip_Status(void);
+// A match's demo fetched on its own, nothing played (the match's end: its play
+// of the game): into the clips' cache, <gamedir>/demos/qwl/match-<id>.<ext>
+// (READY at once when it's there). url: http(s), or the API's own path
+// ("/api/matches/<id>/demo"). Asked again for the same match while it's on
+// its way or there: nothing; no match, no url, or a url too long: nothing.
+// The cache is pruned to its newest matches as a fetch starts. Main thread;
+// the status a copy (IDLE before any fetch).
+typedef enum { QWL_DEMO_IDLE, QWL_DEMO_FETCHING, QWL_DEMO_READY, QWL_DEMO_FAILED } qwl_demo_state_t;
+typedef struct {
+	qwl_demo_state_t state;
+	int   match_id;
+	float progress;          // FETCHING: 0..1
+	char  path[MAX_OSPATH];  // READY: the file, for playdemo
+	char  error[128];        // FAILED: why, for the player
+} qwl_demo_fetch_t;
+void QWL_Demo_Fetch(int match_id, const char *url);
+void QWL_Demo_FetchCancel(void);
+qwl_demo_fetch_t QWL_Demo_FetchStatus(void);
+
 // Engine side: every frame (cl_main.c), and whether a replay is up (the
 // QWLeague screen draws its controls over it then).
 void  QWL_Clip_Frame(void);

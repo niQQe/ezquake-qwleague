@@ -418,6 +418,7 @@ typedef enum { BTN_PRIMARY, BTN_MUTED, BTN_DANGER } qwl_button_t;   // DANGER: w
 // Rounded gradient plate + glow, centred caps label; registers id. Returns
 // true when hovered (for sounds / tooltips).
 qbool UI_Button(int id, qwl_rect_t r, qwl_button_t kind, const char *label, float glow);
+void  UI_ButtonOff(qwl_rect_t r, const char *label);   // ...one that can't be pressed yet: solid, its label faint, no region
 
 // ---------------------------------------------------------------------------
 // components — whole pieces of the web app's UI, drawn from data
@@ -439,6 +440,11 @@ void UI_ProfileCard(qwl_rect_t r, const qwl_card_t *c);
 // `avatar` is given, no name. `cover` NULL: a plain plate, for a card selling
 // a frame or a portrait (a cover behind it would compete). r: 308:416.
 void UI_CardThumb(qwl_rect_t r, const char *cover, const char *frame, const char *avatar);
+// A keycap: a little raised key h tall (20: the replay's) with its label, the
+// caption after it (NULL: none), its left edge at x, its middle at cy; its
+// width, the caption's with it. UI_KeycapWidth: that width, nothing drawn.
+float UI_Keycap(float x, float cy, float h, const char *key, const char *caption);
+float UI_KeycapWidth(float h, const char *key, const char *caption);
 
 // ---- shared components (qwl_ui_components.c; the hover weights and scaling, qwl_ui.c)
 // A picture (aspect w / h) covering r, cropped to it, its corners rounded.

@@ -201,7 +201,7 @@ static int Fr_Found(char out[FR_FIND_N][40])
 // what they're doing
 
 // A mode as a status names it: its label (PLAY's), a practice's or a
-// tournament's by its size ("4on4 Practice").
+// tournament's by its size ("4on4 Practice"), Quick Play's ("1on1 Quick Play").
 static const char *Fr_Mode(const char *id, const char *kind)
 {
 	static char buf[2][48];
@@ -215,6 +215,7 @@ static const char *Fr_Mode(const char *id, const char *kind)
 	i = Match_ModeIndex(base);
 	strlcpy(o, i >= 0 ? qwl_modes[i].label : base, sizeof(buf[0]));
 	if (event) strlcat(o, !strcmp(kind, "prac") ? " Practice" : " Tournament", sizeof(buf[0]));
+	else if (!strcmp(kind, "quick")) strlcat(o, " Quick Play", sizeof(buf[0]));   // (not the ladder: friends mustn't read it as one)
 	return o;
 }
 

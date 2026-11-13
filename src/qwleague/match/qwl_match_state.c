@@ -32,16 +32,11 @@ flow's views read it.
 #define MS_CONNECT_HOLD  1.4      // ...entering the lobby: ENTERING LOBBY held this long (the server's too)...
 #define MS_MOCK_LOBBY    (LOBBY_BAND_AT + LOBBY_VOTE_SECS + LOBBY_PICKED_SECS)   // ...the lobby: its vote, the maps drawn
 #define MS_MOCK_READY_EACH 1.2    // (mock) the others readying up one every this long
-#define MS_INTRO_SETTLE  2.0      // qwl_intro from the command line: run once the screen's been up this long
-#define MS_INTRO_HOLD    (INTRO_OUT_AT - 0.01f)   // qwl_mock intro hold: its clock held here, all of it in, till a key lets it go
 #define MS_ABORT_HOLD    2.0      // a match called off: where you stood held this long for the heartbeat's word (searching again, or not)
 #define MS_READY_STALL   10.0     // the way in stalled (ESC steps out of it): the ready check this long past its time, still on...
 #define MS_DRAW_STALL    15.0     // ...the vote this long past its time, no draw...
 #define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up
 #define MS_END_WAIT      5.0      // the series over (the server's word) with no map's end seen here: VICTORY / DEFEAT from its word after this
-// The series' end seen in its game: the game's own end (KTX's board) this
-// long, then its server left for VICTORY / DEFEAT.
-#define MS_OVER_LINGER   6.0
 
 static int          picked;                 // the queue PLAY has picked (Match_Pick): a search from nothing starts there
 static int          q_list[MS_QUEUES];      // the queues you're in (while qstate isn't idle): several solo ones,
@@ -64,26 +59,17 @@ static char         join_error[64];         // ...why it can't be ("": nothing w
 static int          token_for;              // the match whose token is in your userinfo (taken out once it's over)...
 static char         spectator_was[8];       // ...and your own `spectator`, put back with it
 static int          ingame_session;         // the match whose server you've been in (the screen left for it once)...
-static double       ingame_at;              // ...since when (UI_Now: the way into the game runs from here)...
 static double       left_at;                // ...when you last left its server (curtime; 0: you're on it)...
 static qbool        left_before_start;      // ...and whether its game hadn't started yet then (KTX's waiting budget, not the forfeit)...
 static qwl_ktx_t    ingame_seen;            // ...its game as last seen from on its server...
-static int          intro_done_for;         // ...the match the way into it has been shown for (the screen left once)...
 static double       wait_used;              // ...KTX's waiting budget spent off it before its game started, this map...
 static char         wait_map[MAX_QPATH];    // ...(the map it's for)
 static int          away_for;               // the match whose way in you stepped out of (ESC, stalled): the box's RETURN, back
 static int          called_off_for;         // the match last seen called off (said once)...
 static double       called_off_at;          // ...since (curtime)
-static int          ended_for;              // the series last seen over with its views after it shown (from the game, or its word)...
+static int          ended_for;              // the series last seen over with its end's run off (from the game, or its word)...
 static double       ended_at;               // ...over since (curtime; 0: not yet)
-static int          over_for;               // the series whose end was seen in its game (its last map's intermission)...
-static double       over_at;                // ...then (curtime)
-static double       intro_preview_at;       // qwl_intro: the way into a game, on its own (dev), since when (UI_Now; 0: none)...
-static qbool        intro_pending;          // ...asked for before the screen was up: from its first frames
-static int          intro_shots = -1;       // ...the screenshots taken through it (-1: none wanted)...
-static int          intro_mode = -1;        // ...as a match of this mode (qwl_modes; -1: the picked one)...
-static qbool        intro_over_game;        // ...asked for in a game: the screen up over it for the way in, the game back after, a real match's way
-static qbool        intro_hold;             // ...held once it's all in (its light still breathing) till a key lets it go
+static int          over_for;               // the series whose end was seen in its game (its last map's intermission)
 static qwl_mm_t     mm_played;              // the match last played in, as it last stood (its last map's result comes as it ends)
 static qwl_match_want_t want;               // what the screen's been asked to do, on the next frame
 static qwl_mm_t     mm;                     // the server's queue and match (QWL_API_Matchmaking), this frame (kept over a reload: the frame after it draws before the next fetch)
@@ -271,20 +257,18 @@ static void Queue_Drawn(void)
 	drawn_real = curtime;
 }
 
-// The series you played in over: its views (VICTORY / DEFEAT first) on the
-// screen once its game's been left — the client's, never over the game. Its
-// end seen in its game (the last map's intermission, the result the game's):
-// the game's own end MS_OVER_LINGER, then its server left. By the server's
-// word alone (forfeited, your side away; its server gone; the last map's end
-// missed): once MS_END_WAIT has gone without one, from its word, its server
-// left if you're still on it.
+// The series you played in over: its end's run (After_End: VICTORY / DEFEAT,
+// its board, its play of the game, then its views). Its end seen in its game
+// (the last map's intermission, the result the game's): from there and then,
+// over the game, its server kept for the board's flight over its map. By the
+// server's word alone (forfeited, your side away; its server gone; the last
+// map's end missed): once MS_END_WAIT has gone without one, from its word, its
+// server left if you're still on it.
 static void Queue_SeriesEnded(void)
 {
+	after_end_t how;
 	if (!ingame_session || ended_for == ingame_session) return;
-	if (over_for == ingame_session) {
-		if (Queue_OnServer(&mm_played) && curtime - over_at < MS_OVER_LINGER) return;
-	}
-	else {
+	if (over_for != ingame_session) {
 		if (mm.session_id != ingame_session || mm.status != QWL_SS_FINISHED) return;
 		if (!ended_at) ended_at = curtime;
 		if (curtime - ended_at < MS_END_WAIT || (cl.intermission && Queue_OnServer(&mm_played))) return;
@@ -292,9 +276,10 @@ static void Queue_SeriesEnded(void)
 	}
 	ended_for = ingame_session;
 	ended_at = 0;
-	if (Queue_OnServer(&mm_played)) Cbuf_AddText("disconnect\n");   // (the game's over: what follows is the client's)
-	After_Show(Result_Last());
-	Match_Want(MATCH_WANT_SCREEN);
+	how.session = ingame_session;
+	how.in_game = over_for == ingame_session && Queue_OnServer(&mm_played);
+	how.slow = how.lineup = false;
+	After_End(&how);
 }
 
 // The match you've played in, kept as it last stood: the server's newer word
@@ -311,7 +296,7 @@ static void Queue_Played(void)
 	else if (ingame_session && mm.session_id == ingame_session && mm.status >= QWL_SS_FINISHED) Result_Refresh(&mm);   // its session over: the series' end
 	if (ingame_session && mm_played.session_id == ingame_session && cl.intermission && cls.state == ca_active
 	    && Queue_OnServer(&mm_played) && Result_FromGame(&mm_played)) {
-		if (!Result_SeriesOn(Result_Last())) { over_for = ingame_session; over_at = curtime; }
+		if (!Result_SeriesOn(Result_Last())) over_for = ingame_session;
 		else {
 			After_Show(Result_Last());
 			Match_Want(MATCH_WANT_SCREEN);
@@ -329,12 +314,11 @@ static qbool Queue_InGame(void)
 	qbool on = Queue_OnServer(&mm);
 	if (cls.state == ca_active && on && ingame_session != mm.session_id) {   // in its game (loaded)
 		ingame_session = mm.session_id;
-		ingame_at = UI_Now();
 		wait_map[0] = '\0';
 		ended_at = 0;   // (a wait on the last match's end isn't this one's)
 		join_tries = 0;
 		join_error[0] = '\0';
-		if (!(key_dest == key_menu && m_state == m_qwleague)) intro_done_for = mm.session_id;
+		Match_IntroBegin(mm.session_id, !(key_dest == key_menu && m_state == m_qwleague));   // (the screen not up: no way in to show)
 	}
 	if (ingame_session != mm.session_id) return false;
 	if (on && cls.state == ca_active && strcmp(wait_map, host_mapname.string)) {   // a map of it: KTX's budget whole again
@@ -424,7 +408,9 @@ static void Queue_FromServer(void)
 		return;
 	}
 	if (mm.phase == QWL_MM_QUEUED) {
-		for (q_n = i = 0; i < mm.n_modes && q_n < MS_QUEUES; i++) if ((code = Queue_Code(mm.modes[i])) >= 0) q_list[q_n++] = code;
+		for (q_n = i = 0; i < mm.n_modes && q_n < MS_QUEUES; i++)   // (in Quick Play's pool: those queues)
+			if ((code = Queue_Code(mm.modes[i])) >= 0 && (!mm.search_quick_play || qwl_modes[code].quick_play))
+				q_list[q_n++] = mm.search_quick_play ? code | MATCH_QUICK : code;
 		Queue_Set(Q_SEARCHING);
 		return;
 	}
@@ -463,30 +449,6 @@ static void Queue_Mock(void)
 	}
 }
 
-// The way into the game, and qwl_intro's own: started once the screen's up,
-// screenshots through it ("shots"), done (the screen gone, once a match).
-static void Intro_Think(void)
-{
-	static const float shot_at[] = { 0.37f, 0.43f, 0.5f, 0.58f, 0.7f, 0.83f, 1.0f, 1.6f, 6.5f };
-	float t;
-	if (intro_pending && key_dest == key_menu) { intro_pending = false; intro_preview_at = UI_Now() + MS_INTRO_SETTLE; }   // asked for on the command line: once the screen's settled
-	if (intro_preview_at) {
-		t = (float)(UI_Now() - intro_preview_at);
-		if (intro_shots >= 0 && intro_shots < (int)(sizeof(shot_at) / sizeof(shot_at[0])) && t >= shot_at[intro_shots]) {
-			Cbuf_AddText(va("screenshot qwl_intro_%d.png\n", intro_shots));
-			intro_shots++;
-		}
-		if (intro_hold) t = min(t, MS_INTRO_HOLD);
-		if (intro_over_game) Match_Want(t >= INTRO_SECS ? MATCH_WANT_GAME : MATCH_WANT_SCREEN);
-		if (t >= INTRO_SECS) { intro_preview_at = 0; intro_over_game = false; }
-		return;
-	}
-	if (qstate == Q_INGAME && ingame_session != intro_done_for && UI_Now() - ingame_at >= INTRO_SECS) {
-		intro_done_for = ingame_session;
-		Match_Want(MATCH_WANT_GAME);
-	}
-}
-
 qwl_match_want_t Match_Think(void)
 {
 	const qwl_result_t *r = Result_Last();
@@ -499,8 +461,9 @@ qwl_match_want_t Match_Think(void)
 	if (Queue_Live()) Queue_FromServer();
 	else if (mocking) Queue_Mock();
 	else if (qstate != Q_IDLE) { q_n = 0; Queue_Set(Q_IDLE); }   // signed out
-	Intro_Think();
+	Match_IntroThink();
 	MatchMock_EndThink();
+	After_EndThink();
 	if (After_Up() && r->real && Result_SeriesOn(r) && cls.state == ca_disconnected) After_Close();   // the server gone mid-series: the switch would wait on it for ever
 	w = want;
 	want = MATCH_WANT_NONE;
@@ -519,7 +482,8 @@ const qwl_mm_t *Match_Session(void)
 const qwl_mm_t *Match_SideMatch(void)
 {
 	const qwl_result_t *r = Result_Last();
-	if (mm.my_team != 1 && mm.my_team != 2 && After_Up() && r->real && r->session == mm_played.session_id) return &mm_played;
+	if (mm.my_team != 1 && mm.my_team != 2 && (After_Up() || After_EndUp()) && r->real && r->session == mm_played.session_id)
+		return &mm_played;
 	return &mm;
 }
 
@@ -551,22 +515,31 @@ int Match_QueueIndex(int code)
 }
 
 // Whether queue `code` can join the ones you're in: solo queues go together,
-// premade-team ones go together, the two kinds don't.
+// premade-team ones go together, Quick Play's together (a search is in one
+// pool, the ladder's or Quick Play's); the kinds don't mix.
 qbool Match_QueueFits(int code)
 {
-	return q_n == 0 || qwl_modes[code & ~MATCH_UNRANKED].arranged == qwl_modes[q_list[0] & ~MATCH_UNRANKED].arranged;
+	return q_n == 0 || (qwl_modes[code & ~MATCH_QUICK].arranged == qwl_modes[q_list[0] & ~MATCH_QUICK].arranged
+	                    && (code & MATCH_QUICK) == (q_list[0] & MATCH_QUICK));
 }
 
-// The server told the queues you're in now (each its mode: solo ranked ones
-// only, the server's; Match_QueueToggle keeps the others out), on the servers
-// you've picked.
+// The server told the queues you're in now (each its mode: solo ones only, the
+// ladder's or Quick Play's, the server's; Match_QueueToggle keeps premade
+// teams out), on the continent in use: made your home first when you have
+// none (the one PLAY shows, the server's suggestion).
 static void Queue_Send(void)
 {
-	const char *ids[MS_QUEUES], *where[QWL_REGIONS];
-	int i, n = 0, nw = Match_QueueRegions(where, QWL_REGIONS);   // (the servers picked: qwl_match_servers.c)
-	for (i = 0; i < q_n; i++) if (!(q_list[i] & MATCH_UNRANKED) && !qwl_modes[q_list[i]].arranged) ids[n++] = qwl_modes[q_list[i]].id;
-	if (n) QWL_API_QueueJoin(ids, n, where, nw);
-	else QWL_API_QueueLeave();
+	const char *ids[MS_QUEUES];
+	qwl_queue_join_t j;
+	int i, n = 0;
+	for (i = 0; i < q_n; i++) if (!qwl_modes[q_list[i] & ~MATCH_QUICK].arranged) ids[n++] = qwl_modes[q_list[i] & ~MATCH_QUICK].id;
+	if (!n) { QWL_API_QueueLeave(); return; }
+	if (!Match_HomeSet()) QWL_API_SetMatchmaking(Match_ServerContinent(), Match_PingCap());
+	j.modes = ids;
+	j.n = n;
+	j.continent = Match_ServerContinent();
+	j.quick_play = (q_list[0] & MATCH_QUICK) != 0;          // (Match_QueueFits: all of them one pool's)
+	QWL_API_QueueJoin(&j);
 }
 
 // A queue pressed: idle, it starts the search; searching, it joins it (one
@@ -574,7 +547,8 @@ static void Queue_Send(void)
 void Match_QueueToggle(int code)
 {
 	int i;
-	if (Queue_Live() && ((code & MATCH_UNRANKED) || qwl_modes[code & ~MATCH_UNRANKED].arranged)) return;   // unranked and premade teams: not the server's yet
+	if (Queue_Live() && qwl_modes[code & ~MATCH_QUICK].arranged) return;   // premade teams: not the server's yet
+	if ((code & MATCH_QUICK) && !qwl_modes[code & ~MATCH_QUICK].quick_play) return;   // (a mode without Quick Play)
 	if (qstate == Q_IDLE) {
 		q_list[0] = code;
 		q_n = 1;
@@ -672,7 +646,7 @@ int Match_QueueCode(int i)
 
 const char *Match_QueueName(int i)
 {
-	if (intro_preview_at && intro_mode >= 0) return i == 0 ? Match_ModeName(intro_mode) : "";   // qwl_intro's match
+	if (Match_IntroMode() >= 0) return i == 0 ? Match_ModeName(Match_IntroMode()) : "";   // qwl_intro's match
 	return Match_ModeName(Match_QueueCode(i));
 }
 
@@ -708,7 +682,7 @@ const char *Match_FoundSub(void)   { return q_n ? Match_QueueSub(q_list[0]) : ""
 
 int Match_FoundMode(void)
 {
-	return intro_preview_at && intro_mode >= 0 ? intro_mode : q_n ? q_list[0] & ~MATCH_UNRANKED : 0;
+	return Match_IntroMode() >= 0 ? Match_IntroMode() : q_n ? q_list[0] & ~MATCH_QUICK : 0;
 }
 
 // The ready check's window and the seconds left of it (the server's, read off
@@ -744,9 +718,9 @@ float Match_VoteLeft(void)
 // readied up; the others (mock) one by one as the window runs.
 int Match_FoundPlayers(int *ready)
 {
-	int total = q_n ? 2 * qwl_modes[q_list[0] & ~MATCH_UNRANKED].team_size : 0, others;
-	if (intro_preview_at) {   // qwl_intro's match: its mode's (else the picked one's) both sides, all in
-		*ready = total = 2 * qwl_modes[intro_mode >= 0 ? intro_mode : picked & ~MATCH_UNRANKED].team_size;
+	int total = q_n ? 2 * qwl_modes[q_list[0] & ~MATCH_QUICK].team_size : 0, others;
+	if (Match_Previewing()) {   // qwl_intro's match: its mode's (else the picked one's) both sides, all in
+		*ready = total = 2 * qwl_modes[Match_IntroMode() >= 0 ? Match_IntroMode() : picked & ~MATCH_QUICK].team_size;
 		return total;
 	}
 	if (Queue_Live()) {   // the server's: who's ready of them
@@ -909,60 +883,34 @@ const qwl_live_t *Match_Series(int *mine)
 	return &ser;
 }
 
-// The way into the game while it runs, *t seconds into it (the screen draws
-// only it: Intro_Draw); qwl_intro's own too.
-qbool Match_Intro(float *t)
-{
-	if (intro_preview_at) {
-		*t = (float)(UI_Now() - intro_preview_at);
-		if (intro_hold) *t = min(*t, MS_INTRO_HOLD);
-		return *t >= 0 && *t < INTRO_SECS;
-	}
-	*t = (float)(UI_Now() - ingame_at);
-	return qstate == Q_INGAME && ingame_session != intro_done_for && *t < INTRO_SECS;
-}
-
-// A key while it runs: on to its end (it goes now).
-qbool Match_IntroKey(int key)
-{
-	float t;
-	if (!Match_Intro(&t)) return false;
-	if ((key == K_ESCAPE || key == K_SPACE || key == K_ENTER || key == K_MOUSE1) && t < INTRO_OUT_AT) {
-		if (intro_preview_at) { intro_preview_at = UI_Now() - INTRO_OUT_AT; intro_hold = false; }   // (held: let go)
-		else ingame_at = UI_Now() - INTRO_OUT_AT;
-	}
-	return true;
-}
-
 // ---------------------------------------------------------------------------
 // who's searching
 
-// Players searching queue `code` on a server (region id) or a continent (the
-// server's queues; its unranked ones aren't yet: none).
-int Match_PlaceWaiting(int code, const char *place, qbool continent)
+// Players searching queue `code` on a continent (its pool's: the ladder's,
+// or Quick Play's).
+int Match_ContinentWaiting(int code, const char *continent)
 {
 	int i, k;
-	if (code & MATCH_UNRANKED) return 0;   // (not the server's yet: no one's in one)
+	qbool quick = (code & MATCH_QUICK) != 0;
 	for (i = 0; i < qstats.count; i++) {
-		if (strcmp(qstats.modes[i].mode, qwl_modes[code].id)) continue;
-		if (continent) { for (k = 0; k < qstats.modes[i].n_continents; k++) if (!strcmp(qstats.modes[i].continents[k].id, place)) return qstats.modes[i].continents[k].waiting; }
-		else { for (k = 0; k < qstats.modes[i].n_regions; k++) if (!strcmp(qstats.modes[i].regions[k].id, place)) return qstats.modes[i].regions[k].waiting; }
+		if (qstats.modes[i].quick_play != quick || strcmp(qstats.modes[i].mode, qwl_modes[code & ~MATCH_QUICK].id)) continue;
+		for (k = 0; k < qstats.modes[i].n_continents; k++) if (!strcmp(qstats.modes[i].continents[k].id, continent)) return qstats.modes[i].continents[k].waiting;
 	}
 	return 0;
 }
 
 // Players searching queue `code` on the continent you queue on (matchmaking
-// never pairs across them), and the mode tile i all told (its ranked,
-// unranked and premade queues).
+// never pairs across them), and the mode tile i all told (its ranked, Quick
+// Play and premade queues).
 int Match_Waiting(int code)
 {
-	return Match_PlaceWaiting(code, Match_ServerContinent(), true);
+	return Match_ContinentWaiting(code, Match_ServerContinent());
 }
 
 int Match_ModeWaiting(int base)
 {
 	int i, n = 0;
-	for (i = 0; i < QWL_MODES; i++) if (Match_BaseOf(i) == base) n += Match_Waiting(i) + Match_Waiting(i | MATCH_UNRANKED);
+	for (i = 0; i < QWL_MODES; i++) if (Match_BaseOf(i) == base) n += Match_Waiting(i) + Match_Waiting(i | MATCH_QUICK);
 	return n;
 }
 
@@ -987,11 +935,6 @@ qbool Match_Mocking(void)
 	return mocking;
 }
 
-qbool Match_Previewing(void)
-{
-	return intro_preview_at != 0;
-}
-
 // A queue state forced, the server's queue set aside till Match_MockIdle:
 // that mode's queue alone (else as it is, the picked one if none), a match of
 // its own past searching (new faces, a fresh lobby), the lobby held till the
@@ -1002,7 +945,7 @@ void Match_MockQueue(qwl_qstate_t s, int mode, float into)
 	else if (!q_n) { q_list[0] = picked; q_n = 1; }
 	mocking = true;
 	lobby_held = s == Q_LOBBY;
-	if (s != Q_SEARCHING) mock_id--;
+	if (s != Q_SEARCHING) Match_NewMockMatch();
 	if (s == Q_FOUND || (s == Q_READY && qstate != Q_FOUND)) found_at = curtime;   // the ready window from now
 	Queue_Set(s);
 	if (qstate >= Q_CONNECTING) MatchVoice_Mock(true);   // past the ready check: in your team's voice, as a match joins it
@@ -1021,19 +964,10 @@ void Match_MockIdle(void)
 	MatchVoice_Mock(false);
 }
 
-// The way into a game on its own (in a game: over it, the game back after;
-// asked for on the command line, nothing loaded yet: once the screen's up).
-// The queue as it was.
-void Match_IntroPreview(int mode, qbool shots, qbool hold)
+// (mock) a match of its own: new faces, a fresh lobby.
+void Match_NewMockMatch(void)
 {
-	intro_over_game = cls.state == ca_active && !(key_dest == key_menu && m_state == m_qwleague);
-	intro_pending = !intro_over_game && key_dest != key_menu;
-	intro_preview_at = intro_pending ? 0 : UI_Now();
-	intro_shots = shots ? 0 : -1;
-	intro_mode = mode;
-	intro_hold = hold;
-	mock_id--;   // its players afresh
-	Match_Want(MATCH_WANT_SCREEN);
+	mock_id--;
 }
 
 void Match_Persist(qwl_persist_t *p)
@@ -1059,11 +993,9 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, token_for);
 	PERSIST(p, spectator_was);
 	PERSIST(p, ingame_session);
-	PERSIST(p, ingame_at);
 	PERSIST(p, left_at);
 	PERSIST(p, left_before_start);
 	PERSIST(p, ingame_seen);
-	PERSIST(p, intro_done_for);
 	PERSIST(p, wait_used);
 	PERSIST(p, wait_map);
 	PERSIST(p, away_for);
@@ -1072,16 +1004,10 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, ended_for);
 	PERSIST(p, ended_at);
 	PERSIST(p, over_for);
-	PERSIST(p, over_at);
-	PERSIST(p, intro_preview_at);
-	PERSIST(p, intro_pending);
-	PERSIST(p, intro_shots);
-	PERSIST(p, intro_mode);
-	PERSIST(p, intro_over_game);
-	PERSIST(p, intro_hold);
 	PERSIST(p, mm);
 	PERSIST(p, mm_played);
 	PERSIST(p, want);
+	Match_IntroPersist(p);
 	Result_Persist(p);   // (the views' and the mock's: what they show survives with it)
 	Ready_Persist(p);
 	Outcome_Persist(p);

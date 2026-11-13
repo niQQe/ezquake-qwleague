@@ -7,6 +7,7 @@ The public interface is qwl_api.h.
                      the snapshots everyone reads, QWL_API_Init
   qwl_api_auth.c     who am I, password sign-in, the browser hand-off, logout,
                      the qwl_* sign-in console commands
+  qwl_api_me.c       the UserSession payload's parser
   qwl_api_players.c  the ladder, profiles, a profile's tabs (career,
                      achievements, relics) and clips
   qwl_api_clans.c    the clan directory and a clan
@@ -17,6 +18,7 @@ The public interface is qwl_api.h.
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_tourn.c    tournaments
   qwl_api_voice.c    a ticket for the voice relay
+  qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
 
 Threading: every request runs on a worker (QWLA_Submit) and the screen polls
 snapshots. State marked "qwla_mutex" is only touched holding it.
@@ -27,6 +29,7 @@ snapshots. State marked "qwla_mutex" is only touched holding it.
 #include <jansson.h>
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
+#include "qwl_stun.h"
 
 #define QWLA_RESP_MAX 65536   // a response body's usual cap (the cache's GETs take 8x)
 
@@ -42,7 +45,7 @@ extern char       qwla_csrf[256];     // its qwl_csrf twin (qwla_mutex)
 extern qwl_me_t   qwla_me;            // who's signed in (qwla_mutex)
 extern qwl_auth_t qwla_auth;          // how signing in is going (qwla_mutex)
 extern qbool      qwla_fetching;      // /api/me in flight (qwla_mutex)
-extern SDL_mutex *qwla_mutex;
+extern SDL_mutex *qwla_mutex;         // (taken inside qwl_api_pings.c's sweep lock, never round it)
 extern int        qwla_snap_gen;      // snapshot versions: bumped on every change (qwla_mutex)
 extern int        qwla_session_gen;   // the account's: bumped by QWLA_SessionChanged (qwla_mutex)
 
@@ -92,15 +95,34 @@ void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
 int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
+qbool QWLA_JFlag(json_t *o, const char *k);                           // true or nonzero, else false
 
 // qwl_api_games.c
 void  QWLA_ParseKit(json_t *c, int *top, int *bottom);              // a clan's topcolor / bottomcolor, -1 each unset
 void  QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o);                 // a clan brief: name, tag, kit (-1: unset)
+// A match's, a live game's, a history row's type: its own `type`, else told from it.
+qwl_gtype_t QWLA_GameType(json_t *e);
+
+// qwl_api_me.c: the UserSession payload (/api/me's, sign-in's, the
+// continent's write's) into out (zeroed first; false, out untouched, when it
+// isn't one)
+qbool QWLA_ParseMe(const char *body, qwl_me_t *out);
 
 // qwl_api_auth.c
-qbool QWLA_ParseMe(const char *body, qwl_me_t *out);                  // /api/me's answer
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ...
 void  QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a sign-in / sign-out job had to say
+
+// qwl_api_players.c: c as one of the API's continents ("eu", "na", "oce",
+// "sa"; their own static strings), NULL when it isn't one
+const char *QWLA_Continent(const char *c);
+
+// qwl_api_pings.c
+typedef struct { char region[16]; qwl_stun_target_t to; } qwla_ping_target_t;   // a server to ping
+void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
+// Your pings to `continent` fresh, a sweep first when they aren't (and
+// waiting out one already on). Blocking, a worker's (the join's write);
+// false with err set when they can't be.
+qbool QWLA_PingsEnsure(const char *continent, char *err, size_t errn);
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //

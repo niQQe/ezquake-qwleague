@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "common_draw.h"
 
 #include "qsound.h"
+#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard
 
 int CL_LoginImageId(const char* name);
 static int JSON_readint(json_t* json);
@@ -2468,7 +2469,9 @@ void Sbar_Draw(void) {
 
 	// main screen deathmatch rankings
 	// if we're dead show team scores in team games
-	if (cl.stats[STAT_HEALTH] <= 0 && !cl.spectator) {
+	if (QWL_Host_EndOverlayUp()) {
+		// QWLeague: the match's end over the game draws its own board
+	} else if (cl.stats[STAT_HEALTH] <= 0 && !cl.spectator) {
 		if (cl.teamplay && !sb_showscores)
 			Sbar_TeamOverlay();
 		else

@@ -1,10 +1,9 @@
 /*
 QWLeague match — the mocks and the console's commands: every view of the
 flow on show without a match (qwl_mock ...), the way into a game on its own
-(qwl_intro), out of a match wherever it's got to (qwl_abort); the match's
-end faked in a game (qwl_mock slowmo) and what follows it over a demo
-(qwl_mock end), each its own run, here; and the progression's made-up
-numbers (progress_mock). What they set, the match's state keeps
+(qwl_intro), out of a match wherever it's got to (qwl_abort); the series'
+end's run on a past match (qwl_mock end in a game, qwl_mock potg straight
+to its board); and the progression's made-up numbers (progress_mock). What they set, the match's state keeps
 (qwl_match_state.c); the made-up map's result is qwl_match_result.c's.
 */
 
@@ -14,67 +13,99 @@ numbers (progress_mock). What they set, the match's state keeps
 
 static qbool mock_kits;   // qwl_mock ... clan: the mock's a clan match, its sides in made-up kits (Match_Side)
 
-// qwl_mock end: what follows the match's end, over a demo of ours (demos/qwl/;
-// the word after it, else this one) found to its match's end (its
-// intermission: the result made of it) under black, then on to its play of
-// the game, this long before its end — with `lineup`, both sides lined up
-// first (LINEUP_SECS, the demo waiting there meanwhile), going to black over
-// the last MK_END_FADE — then that play of the game (POTG_SECS, the screen
-// down; TAB the match's own final board over it, not the replay's moment)
-// through the eyes of the side that took it's best; then the summary as the
-// demo's sides have it (yours the side that took it, `defeat`: the other; its
-// sting seen already, over the game's end). The demo not playing in
-// MK_END_STALL, or with no match's end: given up on.
-#define MK_END_DEMO    "match-1222.mvd.gz"
-#define MK_END_FADE    0.4f
-#define MK_POTG_BACK   75.0
-#define MK_END_STALL   15.0
-#define MK_END_FAR     99999.0  // (a seek's goal past any end: it stops at the intermission)
-#define MK_TRACK_EVERY 0.5      // the eyes it's through reasserted this often (a seek can drop them)
-typedef enum { MK_END_OFF, MK_END_LOAD, MK_END_FIND, MK_END_LINEUP, MK_END_POTG } mk_end_phase_t;
+// qwl_mock end / potg: the series' end's run (After_End, qwl_match_after.c)
+// on a past match of ours: its report (the word after it, MK_END_MATCH else)
+// the result — yours the side that took it (`defeat`: the other) — and its
+// session's play of the game the run's. `end`: in a game (a local one on
+// MK_END_MAP if there's none), MK_END_LEAD of it as it plays, then its end:
+// the sting over it, the game going on under it slowed (the players' top
+// speed cut, the mouse turning slower; gravity stays the game's: cut alone, a
+// jump goes higher, not slower — a slow jump needs its speed cut too, which
+// only the server's game, KTX, can). `potg`: straight to its board (with
+// `lineup`, both sides lined up after it). Its report not got (a match of
+// another API's): on all the same with a made-up result, no play of the game.
+#define MK_END_MATCH 1222   // (dev's: its play of the game final, its demo in the clips' cache)
+#define MK_END_MAP   "dm4"
+#define MK_END_LEAD  2.0f
+#define MK_END_WAIT  8.0   // its report not in by this (curtime, from its game or its asking): on with a made-up result
+#define MK_END_STALL 20.0  // its local game not up in this: given up on
+// REPORT: potg's, its report coming; LOAD, PLAY: end's game.
+typedef enum { MK_END_OFF, MK_END_REPORT, MK_END_LOAD, MK_END_PLAY } mk_end_phase_t;
 static struct {
 	mk_end_phase_t phase;
-	double since, settled;   // the phase began, its seek done (UI_Now; 0: not yet)
-	double tracked;          // the eyes last asked for (curtime)
-	int    mode, star;       // the mode asked for (-1: the demo's), the result's player it's through the eyes of
-	qbool  won, lineup;      // yours the side that took it; the line-up before the play of the game
-	qbool  down;             // the screen gone down in this phase (up again: the player's ESC, on)
+	double since;            // its game up (curtime)
+	int    report;           // the match asked for
+	qbool  won, lineup;
 } mk_end;
-TRANSIENT static double mk_board_at;   // TAB held over the match's end or its play of the game since (UI_Now; 0: not held)
+TRANSIENT static qwl_matchrep_t mk_rep;   // (a snapshot: fetched again after a reload)
 
-// qwl_mock slowmo: the match's end, faked, in a game (a local one on MK_SLOW_MAP
-// if there's none): MK_SLOW_LEAD of it as it plays, then its end — the sting
-// over it, the game going on under it slowed (the players' top speed cut, the
-// mouse turning slower; TAB the match's board over it, made up, not the
-// game's own) for MK_SLOW_SECS, going to black over its last MK_END_FADE —
-// then what follows it (qwl_mock end's). Gravity stays the game's: cut
-// alone, a jump goes higher, not slower (a slow jump needs its speed cut
-// too, which only the server's game — KTX — can).
-#define MK_SLOW_MAP    "dm4"
-#define MK_SLOW_LEAD   2.0f
-#define MK_SLOW_SECS   6.0f
-#define MK_SLOW_SPEED  100.0f   // (KTX's top speed 320)
-#define MK_SLOW_MOUSE  0.3f
-typedef enum { MK_SLOW_OFF, MK_SLOW_LOAD, MK_SLOW_PLAY, MK_SLOW_END } mk_slow_phase_t;
-static struct {
-	mk_slow_phase_t phase;
-	double since;            // the phase began (curtime: the UI's clock stands still while nothing of it draws)
-	int    mode;
-	qbool  won;
-} mk_slow;
-
-// The progression's numbers, made up: what the client isn't sent yet (the
-// match's rating change, its feats, the career's counts).
+// The summary's numbers, made up: the match's rating change, your Elo after it.
 const qwl_progress_mock_t progress_mock = {
 	18,
-	{
-		{ "QUAD RUNNER", "Three quads in one map", 1 },          // (RarityHex's rare...
-		{ "UNBROKEN", "Won a map without a death streak", 2 },   // ...epic...
-		{ "THE CLOSER", "Took the deciding map", 3 },            // ...legendary)
-	},
-	411, 237, 18240, 2604100,
 	1712,   // (in Diamond)
 };
+#define MK_RANKUP_ELO 1758   // qwl_mock victory rankup's: its +18 from 1740 (Diamond) over Master's line
+static qbool mock_rankup;   // ...asked for
+
+int MatchMock_Elo(void)
+{
+	return mock_rankup ? MK_RANKUP_ELO : progress_mock.elo;
+}
+
+// The progression's, made up: the mastery families as the API has them (their
+// tiers the registry's), each where it stood before the match and what it
+// added — three of them over a tier by it (MATCHES to epic, FRAGS to
+// legendary, the lightning gun to mythic), FRAGS the arsenal's sum; WINS'
+// gain only a won series'. Then the achievements it unlocked, as many as
+// qwl_mock progress asked (MK_PR_ACHS else), from the registry.
+#define MK_PR_ACHS 2
+static const struct {
+	const char *id, *name;
+	int before, gained;
+	int tiers[5];   // (common .. mythic)
+} mk_fams[] = {
+	{ "matches", "Matches", 299, 1, { 20, 75, 300, 800, 1400 } },
+	{ "wins", "Wins", 232, 1, { 15, 50, 200, 400, 600 } },
+	{ "frags", "Frags", 17460, 50, { 500, 4000, 10000, 17500, 40000 } },
+	{ "damage", "Damage", 4550140, 12400, { 50000, 300000, 1000000, 2500000, 7000000 } },
+	{ "rl-kills", "Rocketeer", 10436, 21, { 300, 1500, 6000, 12000, 30000 } },
+	{ "lg-kills", "Shaftmaster", 7489, 14, { 100, 500, 1250, 3000, 7500 } },
+	{ "gl-kills", "Grenadier", 567, 3, { 25, 150, 500, 1000, 2000 } },
+	{ "ssg-kills", "Gunslinger", 430, 4, { 50, 300, 750, 2000, 4000 } },
+	{ "sg-kills", "Boomstick", 1238, 5, { 100, 750, 1500, 3500, 8000 } },
+	{ "sng-kills", "Perforator", 120, 2, { 25, 100, 400, 1000, 2000 } },
+	{ "ng-kills", "Nailer", 9, 0, { 5, 10, 30, 75, 150 } },
+	{ "axe-kills", "Lumberjack", 6, 1, { 5, 30, 75, 150, 300 } },
+};
+#define MK_FAMS ((int)(sizeof(mk_fams) / sizeof(mk_fams[0])))
+static const struct { const char *id, *name, *desc; int rarity; } mk_achs[PROGRESS_ACHS] = {
+	{ "quad-runner", "Quad Runner", "Hold quad for 40% of all quad time in a 4on4 game", 3 },
+	{ "rocket-surgeon", "Rocket Surgeon", "Land 15+ direct RL hits in a single match", 1 },
+	{ "first-blood", "First Blood", "Get the match's first frag", 0 },
+};
+static int mock_achs = MK_PR_ACHS;   // qwl_mock progress's achievements
+
+void MatchMock_Progress(qwl_progress_t *p, qbool won)
+{
+	int i, k;
+	memset(p, 0, sizeof(*p));
+	for (i = 0; i < MK_FAMS && i < QWL_FAM_MAX; i++) {
+		qwl_progress_fam_t *f = &p->fam[p->n_fams++];
+		strlcpy(f->id, mk_fams[i].id, sizeof(f->id));
+		strlcpy(f->name, mk_fams[i].name, sizeof(f->name));
+		f->before = mk_fams[i].before;
+		f->gained = !strcmp(f->id, "wins") && !won ? 0 : mk_fams[i].gained;
+		f->tier_count = 5;
+		for (k = 0; k < f->tier_count; k++) { f->tiers[k].threshold = mk_fams[i].tiers[k]; f->tiers[k].rarity = k; }
+	}
+	for (i = 0; i < mock_achs && i < PROGRESS_ACHS; i++) {
+		strlcpy(p->ach[i].id, mk_achs[i].id, sizeof(p->ach[i].id));
+		strlcpy(p->ach[i].name, mk_achs[i].name, sizeof(p->ach[i].name));
+		strlcpy(p->ach[i].desc, mk_achs[i].desc, sizeof(p->ach[i].desc));
+		p->ach[i].rarity = mk_achs[i].rarity;
+	}
+	p->n_achs = i;
+}
 
 qbool MatchMock_Kits(void)
 {
@@ -85,266 +116,55 @@ void MatchMock_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, mock_kits);
 	PERSIST(p, mk_end);
-	PERSIST(p, mk_slow);
+	PERSIST(p, mock_achs);
+	PERSIST(p, mock_rankup);
 }
 
 // ---------------------------------------------------------------------------
-// what follows the match's end, over a demo (qwl_mock end)
+// the series' end on a past match (qwl_mock end, potg)
 
-static void End_Enter(mk_end_phase_t ph)
-{
-	mk_end.phase = ph;
-	mk_end.since = UI_Now();
-	mk_end.settled = 0;
-	mk_end.down = false;
-	mk_end.tracked = -10;
-}
-
-// Off with demos/qwl/<demo> (a plain file name: it reaches a path), as a
-// match of mode (-1: the demo's) your side won or lost, the line-up first or
-// not. False: no such demo.
-static qbool End_Start(const char *demo, int mode, qbool won, qbool lineup)
-{
-	char path[MAX_OSPATH];
-	const char *c;
-	for (c = demo; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-' && *c != '.') break;
-	if (*c || !demo[0] || strstr(demo, "..")) { Com_Printf("qwl_mock end: not a demo's name \"%s\"\n", demo); return false; }
-	if (snprintf(path, sizeof(path), "%s/demos/qwl/%s", com_gamedir, demo) >= (int)sizeof(path) || !COM_FileExists(path)) {
-		Com_Printf("qwl_mock end: no demos/qwl/%s\n", demo);
-		return false;
-	}
-	memset(&mk_end, 0, sizeof(mk_end));
-	mk_end.mode = mode;
-	mk_end.won = won;
-	mk_end.lineup = lineup;
-	End_Enter(MK_END_LOAD);
-	After_Close();
-	UI_PreloadModel(QWL_HERO_MODEL);
-	Cbuf_AddText(va("disconnect\nplaydemo \"%s\"\n", path));
-	Match_Want(MATCH_WANT_SCREEN);
-	return true;
-}
-
-// Out of it, its demo with it.
 static void End_Stop(void)
 {
 	mk_end.phase = MK_END_OFF;
-	Cvar_SetValue(&cl_demospeed, 1);
-	if (cls.demoplayback) Cbuf_AddText("disconnect\n");
 }
 
-// Through to the summary.
-static void End_Finish(void)
-{
-	End_Stop();
-	After_ShowSummary(Result_Last());
-	Match_Want(MATCH_WANT_SCREEN);
-}
-
-// Through the star's eyes (the demo's player by that name).
-static void End_Track(void)
-{
-	const char *name = Result_Last()->p[mk_end.star].name;
-	int i;
-	if (curtime - mk_end.tracked < MK_TRACK_EVERY) return;
-	mk_end.tracked = curtime;
-	for (i = 0; i < MAX_CLIENTS; i++) {
-		if (cl.players[i].spectator || strcmp(cl.players[i].name, name)) continue;
-		if (!cl.spec_locked || cl.spec_track != i) Cbuf_AddText(va("track %d\n", cl.players[i].userid));
-		return;
-	}
-}
-
-// The demo up: on to its match's end. Its intermission found: the result made
-// of it, the star its winners' best; on to its play of the game (waiting
-// there under the line-up, with one).
-static void End_Load(void)
-{
-	const qwl_result_t *r = Result_Last();
-	double end_t;
-	if (mk_end.phase == MK_END_LOAD) {
-		if (cls.demoplayback && cls.state >= ca_active && demostarttime >= 0 && !cls.demoseeking) {
-			CL_Demo_Jump(MK_END_FAR, 0, DST_SEEKING_END);   // (held at its intermission)
-			End_Enter(MK_END_FIND);
-		}
-		else if (UI_Now() - mk_end.since > MK_END_STALL) { Com_Printf("qwl_mock end: the demo would not play\n"); End_Stop(); }
-		return;
-	}
-	if (cls.demoseeking) return;
-	if (!cl.intermission) { Com_Printf("qwl_mock end: the demo has no match's end\n"); End_Stop(); return; }
-	end_t = cls.demotime - demostarttime;
-	Result_MockDemo(mk_end.mode, mk_end.won);
-	mk_end.star = Result_MapWinner(r) == 2 ? r->n_us : 0;
-	CL_Demo_Jump(max(0.0, end_t - MK_POTG_BACK), 0, DST_SEEKING_NORMAL);
-	Cvar_SetValue(&cl_demospeed, 1);   // (seeking: held there under the line-up, else played once it's there)
-	End_Enter(mk_end.lineup ? MK_END_LINEUP : MK_END_POTG);
-}
-
-// The play of the game's: its start (once a phase), and whether the player
-// brought the screen up over it once it had gone down (their ESC: on).
-static qbool End_Skipped(void)
-{
-	if (!mk_end.settled) mk_end.settled = UI_Now();
-	if (key_dest != key_menu) mk_end.down = true;
-	return mk_end.down && key_dest == key_menu && m_state == m_qwleague;
-}
-
-static void End_Think(void)
-{
-	double now = UI_Now();
-	if (mk_end.phase >= MK_END_FIND && !cls.demoplayback) {   // the demo gone
-		if (mk_end.phase == MK_END_FIND) { Com_Printf("qwl_mock end: the demo has no match's end\n"); End_Stop(); return; }
-		if (mk_end.phase == MK_END_POTG) { End_Finish(); return; }
-	}
-	switch (mk_end.phase) {
-		case MK_END_LOAD: case MK_END_FIND:
-			Match_Want(MATCH_WANT_SCREEN);
-			End_Load();
-			break;
-		case MK_END_LINEUP:
-			Match_Want(MATCH_WANT_SCREEN);
-			if (cls.demoseeking) break;
-			if (!mk_end.settled) {   // there: held till its play
-				mk_end.settled = now;
-				Cvar_SetValue(&cl_demospeed, 0);
-			}
-			if (now - mk_end.since >= LINEUP_SECS) {
-				Cvar_SetValue(&cl_demospeed, 1);
-				End_Enter(MK_END_POTG);
-			}
-			break;
-		case MK_END_POTG:
-			if (cls.demoseeking) { Match_Want(MATCH_WANT_GAME); break; }
-			if (End_Skipped() || now - mk_end.settled >= POTG_SECS) {   // over (in black): the screen up first, black, then out of the demo
-				Match_Want(MATCH_WANT_SCREEN);
-				if (key_dest == key_menu && m_state == m_qwleague) End_Finish();
-				break;
-			}
-			Match_Want(MATCH_WANT_GAME);
-			End_Track();
-			break;
-		case MK_END_OFF:
-			break;
-	}
-}
-
-// ---------------------------------------------------------------------------
-// the match's end, faked, in a game (qwl_mock slowmo)
-
-static void Slow_Enter(mk_slow_phase_t ph)
-{
-	mk_slow.phase = ph;
-	mk_slow.since = curtime;
-}
-
-// Out of it: the game's own pace again.
-static void Slow_Stop(void)
-{
-	if (mk_slow.phase == MK_SLOW_END) QWL_Host_LocalSpeed(0);
-	mk_slow.phase = MK_SLOW_OFF;
-}
-
-static void Slow_Think(void)
-{
-	double t = curtime - mk_slow.since;
-	if (mk_slow.phase != MK_SLOW_LOAD && cls.state != ca_active) { Slow_Stop(); return; }   // the game gone
-	Match_Want(MATCH_WANT_GAME);
-	switch (mk_slow.phase) {
-		case MK_SLOW_LOAD:
-			if (cls.state == ca_active) Slow_Enter(MK_SLOW_PLAY);
-			break;
-		case MK_SLOW_PLAY:
-			if (t < MK_SLOW_LEAD) break;
-			QWL_Host_LocalSpeed(MK_SLOW_SPEED);
-			Slow_Enter(MK_SLOW_END);
-			break;
-		case MK_SLOW_END:
-			QWL_Host_SlowMouse(MK_SLOW_MOUSE);
-			if (t < MK_SLOW_SECS) break;
-			Slow_Stop();
-			End_Start(MK_END_DEMO, mk_slow.mode, mk_slow.won, false);
-			break;
-		case MK_SLOW_OFF:
-			break;
-	}
-}
-
+// Its game up (end's), MK_END_LEAD of it played; its report in: the result
+// made of it, and the run off.
 void MatchMock_EndThink(void)
 {
-	if (mk_slow.phase) Slow_Think();
-	if (mk_end.phase) End_Think();
-}
-
-// Black over it, a cover coming or going.
-static void End_Cover(float k)
-{
-	if (k > 0) UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * min(k, 1.0f))));
-}
-
-qbool Match_EndDraw(void)
-{
-	float t = (float)(UI_Now() - mk_end.since);
-	switch (mk_end.phase) {
-		case MK_END_LOAD: case MK_END_FIND: case MK_END_POTG:   // (its seeks; the play of the game a frame before the screen goes)
-			End_Cover(1);
-			return true;
-		case MK_END_LINEUP:
-			Lineup_Draw(Result_Last(), t);
-			End_Cover(max(1 - t / MK_END_FADE, (t - (LINEUP_SECS - MK_END_FADE)) / MK_END_FADE));   // (out of black, back into it)
-			return true;
-		case MK_END_OFF:
-			break;
+	after_end_t how;
+	qbool in_game = mk_end.phase != MK_END_REPORT, ready;
+	if (!mk_end.phase) return;
+	Match_Want(in_game ? MATCH_WANT_GAME : MATCH_WANT_SCREEN);
+	if (mk_end.phase == MK_END_LOAD) {
+		if (cls.state == ca_active) { mk_end.phase = MK_END_PLAY; mk_end.since = curtime; }
+		else if (curtime - mk_end.since > MK_END_STALL) { Com_Printf("qwl_mock: its game (" MK_END_MAP ") didn't come up\n"); End_Stop(); }
+		return;
 	}
-	return false;
-}
-
-qbool Match_EndKey(int key)
-{
-	qbool on = key == K_ESCAPE || key == K_MOUSE1 || key == K_ENTER || key == K_SPACE;
-	if (!mk_end.phase) return false;
-	if (key == K_ESCAPE && mk_end.phase <= MK_END_FIND) End_Stop();
-	else if (on && mk_end.phase == MK_END_LINEUP) mk_end.since = min(mk_end.since, UI_Now() - (LINEUP_SECS - MK_END_FADE));
-	return true;
-}
-
-qbool Match_EndOverlayUp(void)
-{
-	return mk_slow.phase == MK_SLOW_END || mk_end.phase == MK_END_POTG;
-}
-
-// TAB held: the match's board over all of it (the game's own under it: the
-// replay's moment, the local game's), arriving anew each time.
-static void End_Board(void)
-{
-	if (!QWL_Host_ScoresUp()) { mk_board_at = 0; return; }
-	if (!mk_board_at) mk_board_at = UI_Now();
-	End_Cover(1);
-	Scoreboard_Draw(Result_Last(), (float)(UI_Now() - mk_board_at));
-}
-
-// The match's end, faked: its sting over the game, into black at its end. The
-// play of the game: out of black, back into it at its end. TAB over either.
-void Match_EndOverlay(void)
-{
-	float t;
-	if (mk_slow.phase == MK_SLOW_END) {
-		t = (float)(curtime - mk_slow.since);
-		Victory_Overlay(mk_slow.won, t);
-		End_Cover((t - (MK_SLOW_SECS - MK_END_FADE)) / MK_END_FADE);
+	if (in_game && cls.state != ca_active) { End_Stop(); return; }   // the game gone
+	QWL_API_MatchReport(mk_end.report, &mk_rep);
+	ready = mk_rep.state == QWL_LADDER_READY && mk_rep.id == mk_end.report;
+	if (!ready && mk_rep.state != QWL_LADDER_FAILED && curtime - mk_end.since < MK_END_WAIT) return;
+	if (in_game && curtime - mk_end.since < MK_END_LEAD) return;
+	if (ready) {
+		Result_MockReport(&mk_rep, mk_end.won);
+		how.session = mk_rep.session_id;
 	}
-	else if (!mk_end.settled) { End_Cover(1); return; }
-	else {
-		t = (float)(UI_Now() - mk_end.settled);
-		Potg_Draw(&Result_Last()->p[mk_end.star], t);
-		End_Cover(max(1 - t / MK_END_FADE, (t - (POTG_SECS - MK_END_FADE)) / MK_END_FADE));
+	else {   // (not on this API: the flow all the same, made up, without a play of the game)
+		Com_Printf("qwl_mock: no report for match %d here: a made-up result, no play of the game\n", mk_end.report);
+		Result_Mock(Match_BaseOf(Match_Picked() & ~MATCH_QUICK), mk_end.won ? AFTER_VICTORY : AFTER_DEFEAT);
+		how.session = 0;
 	}
-	End_Board();
+	how.in_game = how.slow = in_game;
+	how.lineup = mk_end.lineup;
+	End_Stop();
+	After_End(&how);
 }
 
 // ---------------------------------------------------------------------------
 // the command's words
 
-static const char *const mock_flags[] = { "clan", "shots", "hold", "defeat", "lineup" };   // the words that aren't a mode
+static const char *const mock_flags[] = { "clan", "shots", "hold", "defeat", "lineup", "rankup" };   // the words that aren't a mode
 #define MOCK_FLAGS ((int)(sizeof(mock_flags) / sizeof(mock_flags[0])))
 
 // Whether `word` is among the command's words from `from` on.
@@ -417,12 +237,14 @@ static void Mock_Idle(int unused)
 }
 
 // What comes after a map, made up: mid-series, or the series over, won, lost
-// or won by forfeit; [mode]'s (else the picked one's).
+// or won by forfeit; [mode]'s (else the picked one's); `rankup`: its Elo
+// crossing into a higher tier (the promotion's beats on the summary).
 static void Mock_After(int kind)
 {
 	const char *other;
 	int mode = Mock_ModeArg(2, &other);
-	Result_Mock(mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED), (qwl_after_mock_t)kind);
+	mock_rankup = Mock_Has(2, "rankup");
+	Result_Mock(mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK), (qwl_after_mock_t)kind);
 	After_Show(Result_Last());
 	Match_Want(MATCH_WANT_SCREEN);
 }
@@ -441,7 +263,7 @@ static void Mock_CalledOff(int kind)
 	int mode = Mock_ModeArg(2, &other), k;
 	memset(&mt, 0, sizeof(mt));
 	mt.session_id = --id;
-	strlcpy(mt.mode, qwl_modes[mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED)].id, sizeof(mt.mode));
+	strlcpy(mt.mode, qwl_modes[mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK)].id, sizeof(mt.mode));
 	mt.n_series = MATCH_BEST_OF;
 	for (k = 0; k < mt.n_series; k++) strlcpy(mt.series[k].map, k ? "dm2" : "dm3", sizeof(mt.series[k].map));
 	mt.series[0].winner = 1;
@@ -470,30 +292,54 @@ static void Mock_Voice(int unused)
 	if (v == 4) MatchVoice_MockJoining();
 }
 
-// What follows the match's end, over a demo of ours (above): [mode] [demo]
-// [defeat] [lineup] — the demo a file in demos/qwl/ (MK_END_DEMO else).
-static void Mock_End(int unused)
+// The series' end on a past match (above), in a game (`end`) or straight to
+// its board (`potg`): [match] [defeat] (potg: [lineup]).
+static void Mock_EndRun(int in_game)
 {
-	const char *demo;
-	int mode = Mock_ModeArg(2, &demo);
-	End_Start(demo[0] ? demo : MK_END_DEMO, mode, !Mock_Has(2, "defeat"), Mock_Has(2, "lineup"));
+	const char *word;
+	char *end = NULL;
+	long id = MK_END_MATCH;
+	Mock_ModeArg(2, &word);
+	if (word[0]) {
+		errno = 0;
+		id = strtol(word, &end, 10);
+		if (errno || end == word || *end || id <= 0 || id > INT_MAX) { Com_Printf("qwl_mock: not a match \"%s\"\n", word); return; }
+	}
+	memset(&mk_end, 0, sizeof(mk_end));
+	mk_end.report = (int)id;
+	mk_end.won = !Mock_Has(2, "defeat");
+	mk_end.lineup = Mock_Has(2, "lineup");
+	After_Close();
+	if (key_dest == key_console) Con_ToggleConsole_f();
+	mk_end.since = curtime;
+	if (!in_game) {
+		mk_end.phase = MK_END_REPORT;
+		Match_Want(MATCH_WANT_SCREEN);
+		return;
+	}
+	mk_end.phase = cls.state == ca_active && !cls.demoplayback ? MK_END_PLAY : MK_END_LOAD;
+	if (mk_end.phase == MK_END_LOAD) Cbuf_AddText("disconnect\nmap " MK_END_MAP "\n");
+	Match_Want(MATCH_WANT_GAME);
 }
 
-// The match's end, faked, in a game (above), then what follows it: [mode]
-// [defeat].
-static void Mock_SlowMo(int unused)
+// The progression on its own, made up (its sting and summary seen): [mode]
+// [defeat] [0-3] — the achievements it unlocked (MK_PR_ACHS else).
+static void Mock_Progress(int unused)
 {
-	const char *other;
-	memset(&mk_slow, 0, sizeof(mk_slow));
-	mk_slow.mode = Mock_ModeArg(2, &other);
-	mk_slow.won = !Mock_Has(2, "defeat");
-	Result_Mock(mk_slow.mode >= 0 ? mk_slow.mode : Match_BaseOf(Match_Picked() & ~MATCH_UNRANKED),
-	            mk_slow.won ? AFTER_VICTORY : AFTER_DEFEAT);   // (TAB's board meanwhile)
-	After_Close();
-	Slow_Enter(cls.state == ca_active ? MK_SLOW_PLAY : MK_SLOW_LOAD);
-	if (cls.state != ca_active) Cbuf_AddText("map " MK_SLOW_MAP "\n");
+	const char *word;
+	int mode = Mock_ModeArg(2, &word);
+	mock_achs = MK_PR_ACHS;
+	if (word[0]) {
+		if (strlen(word) != 1 || word[0] < '0' || word[0] > '0' + PROGRESS_ACHS) {
+			Com_Printf("qwl_mock progress: 0-%d achievements, not \"%s\"\n", PROGRESS_ACHS, word);
+			return;
+		}
+		mock_achs = word[0] - '0';
+	}
+	Result_Mock(mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK), Mock_Has(2, "defeat") ? AFTER_DEFEAT : AFTER_VICTORY);
+	After_ShowProgress(Result_Last());
 	if (key_dest == key_console) Con_ToggleConsole_f();
-	Match_Want(MATCH_WANT_GAME);
+	Match_Want(MATCH_WANT_SCREEN);
 }
 
 // The search's sound alone (PLAY's is barred while connected).
@@ -511,8 +357,8 @@ static const struct {
 	{ "idle", Mock_Idle, 0, true }, { "search", Mock_Queue, Q_SEARCHING, true }, { "found", Mock_Queue, Q_FOUND, true },
 	{ "ready", Mock_Queue, Q_READY, true }, { "connecting", Mock_Queue, Q_CONNECTING, true }, { "lobby", Mock_Queue, Q_LOBBY, true },
 	{ "draw", Mock_Draw, 0, true }, { "ingame", Mock_Queue, Q_INGAME, true }, { "intro", Mock_Intro, 2, true },
-	{ "score", Mock_After, AFTER_MAP, true }, { "end", Mock_End, 0, true }, { "slowmo", Mock_SlowMo, 0, true },
-	{ "victory", Mock_After, AFTER_VICTORY, true }, { "defeat", Mock_After, AFTER_DEFEAT, true },
+	{ "score", Mock_After, AFTER_MAP, true }, { "end", Mock_EndRun, 1, true }, { "potg", Mock_EndRun, 0, true },
+	{ "progress", Mock_Progress, 0, true }, { "victory", Mock_After, AFTER_VICTORY, true }, { "defeat", Mock_After, AFTER_DEFEAT, true },
 	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },
 	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
@@ -533,7 +379,7 @@ static void Mock_Usage(void)
 		strlcat(s, " ", sizeof(s));
 		strlcat(s, qwl_modes[i].id, sizeof(s));
 	}
-	strlcat(s, "] [clan] (end: [demo] [defeat] [lineup]; slowmo: [defeat])\n", sizeof(s));
+	strlcat(s, "] [clan] (victory: [rankup]; end, potg: [match] [defeat]; potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
 	Com_Printf("%s", s);
 }
 
@@ -545,9 +391,9 @@ qbool Match_Command(const char *name)
 {
 	const char *a = Cmd_Argc() > 1 ? Cmd_Argv(1) : "";
 	int i;
-	if (!strcmp(name, "qwl_intro") || !strcmp(name, "qwl_abort") || !strcmp(name, "qwl_mock")) {   // (qwl_mock slowmo's, end's run over)
-		if (mk_slow.phase) Slow_Stop();
-		if (mk_end.phase) End_Stop();
+	if (!strcmp(name, "qwl_intro") || !strcmp(name, "qwl_abort") || !strcmp(name, "qwl_mock")) {   // (the series' end's run over)
+		End_Stop();
+		After_EndStop();
 	}
 	if (!strcmp(name, "qwl_intro")) {
 		mock_kits = Mock_Has(1, "clan");

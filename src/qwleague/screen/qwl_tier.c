@@ -140,6 +140,29 @@ color_t RarityColor(int rarity, int a)
 	return QWL_RGB(RarityHex(rarity), a);
 }
 
+const char *GameTypeName(qwl_gtype_t t)
+{
+	switch (t) {
+		case QWL_GT_SOLO:    return "SOLO";
+		case QWL_GT_TEAM:    return "TEAM";
+		case QWL_GT_QP:      return "QUICK PLAY";
+		case QWL_GT_TOURNEY: return "TOURNAMENT";
+		case QWL_GT_PRAC:    return "PRACTICE";
+	}
+	return "";
+}
+
+color_t GameTypeColor(qwl_gtype_t t, int a)
+{
+	switch (t) {
+		case QWL_GT_QP:      return RarityColor(1, a);   // (rare's)
+		case QWL_GT_TOURNEY: return QWL_RGB(QWL_HEX_WARN, a);   // (COL_GOLD's: the fixtures' rows wear it)
+		case QWL_GT_PRAC:    return QWL_RGB(QWL_HEX_FG_DIM, a);
+		case QWL_GT_SOLO: case QWL_GT_TEAM: return RarityColor(2, a);   // (epic's)
+	}
+	return RarityColor(2, a);
+}
+
 const char *RarityName(int rarity)
 {
 	static const char *const names[5] = { "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };

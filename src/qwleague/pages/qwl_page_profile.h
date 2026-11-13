@@ -31,7 +31,9 @@ enum {
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + QWL_PROFILE_MATCHES - 1,   // their opponent's name
 	HIT_PTWITCH,
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
+	HIT_HTYPE, HIT_HTYPE_LAST = HIT_HTYPE + 2 + QWL_GAME_TYPES,      // ...its game type's (box, all + types, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
+	HIT_STYPE, HIT_STYPE_LAST = HIT_STYPE + 2 + QWL_GAME_TYPES,      // ...the game type's (box, all + types, outside)
 	HIT_POROW0, HIT_POROW_LAST = HIT_POROW0 + QWL_PROFILE_MODES - 1,   // overview: a mode's row
 	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + OV_PTS_MAX - 1,   // ...a match on its points chart (OVERVIEW's and STATISTICS')
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
@@ -49,8 +51,13 @@ const char *ProfModeLabel(int i);   // profile mode i as PLAY names it
 // A username held (whose profile, an opponent's): as long as the account's.
 #define PROF_USER_LEN ((int)sizeof(((qwl_me_t *)0)->username))
 
+// The game types' filter (STATISTICS, MATCHES): every type, then each
+// (qwl_gtype_t + 1), as the site's.
+#define PROF_TYPES (QWL_GAME_TYPES + 1)
+extern const char *const prof_type_names[PROF_TYPES];
+
 // the dropdown open (prof_drop): one at a time across the page
-enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE };
+enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE, PDROP_HIST_TYPE, PDROP_STAT_TYPE };
 
 #define OV_TITLE SECTION_TITLE_H   // a section's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)      // ...a dropdown's height on it

@@ -19,13 +19,13 @@ countdowns, season pickers, the facets; live-reload state's copy. Its siblings
 
 // Mirrors GAME_MODES in frontend/src/lib/tokens/modes.ts.
 const qwl_mode_t qwl_modes[QWL_MODES] = {
-	{ "1on1",   "1on1",      1, false },
-	{ "aim",    "Aim",       1, false },
-	{ "2on2",   "2on2",      2, false },
-	{ "4on4",   "4on4",      4, false },
-	{ "4on4x",  "4on4 X",    4, false },
-	{ "2on2at", "2on2 Team", 2, true  },
-	{ "4on4at", "4on4 Team", 4, true  },
+	{ "1on1",   "1on1",      1, false, true  },
+	{ "aim",    "Aim",       1, false, false },
+	{ "2on2",   "2on2",      2, false, true  },
+	{ "4on4",   "4on4",      4, false, true  },
+	{ "4on4x",  "4on4 X",    4, false, false },
+	{ "2on2at", "2on2 Team", 2, true,  false },
+	{ "4on4at", "4on4 Team", 4, true,  false },
 };
 
 float PageMargin(void)
@@ -173,14 +173,8 @@ void Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha)
 
 // The flags we have art for.
 static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie", "gb", "us", "au", "br", "pt" };
-// A small flag (or the country code when we have no art); returns its width.
-float Draw_Flag(float x, float cy, const char *cc)
-{
-	return Draw_FlagH(x, cy, 11, cc);
-}
-
-// ...`h` tall (8:5).
-float Draw_FlagH(float x, float cy, float h, const char *cc)
+// A flag `h` tall (8:5), or the country code when we have no art; returns its width.
+static float Draw_FlagH(float x, float cy, float h, const char *cc)
 {
 	char lc[4] = { 0 };
 	int i;
@@ -199,6 +193,12 @@ float Draw_FlagH(float x, float cy, float h, const char *cc)
 		UI_TextBox(Rect(x, cy - h * 0.55f, w, h * 1.1f), t, HA_CENTER, VA_MIDDLE, UI_Upper(cc));
 		return w;
 	}
+}
+
+// A small one.
+float Draw_Flag(float x, float cy, const char *cc)
+{
+	return Draw_FlagH(x, cy, 11, cc);
 }
 
 // A heading with the accent tick before it (the web's Panel / SectionTitle).
@@ -343,7 +343,7 @@ void Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live)
 #define SND_REVEAL_GAIN   2.6f   // ...a map drawn landing (+8 dB: its sub takes the file's peak)...
 #define SND_REVEAL_LAST_GAIN 3.6f   // ...the last (+11 dB)...
 #define SND_ENTER_GAIN    2.0f   // ...ENTERING GAME's hit (+6 dB: an ambient one, its body well under its peak)...
-#define SND_INTRO_GAIN    2.0f   // ...VS's hit (+6 dB), the announcer saying the map, VICTORY's and DEFEAT's hits and their bass...
+#define SND_INTRO_GAIN    2.0f   // ...VS's hit (+6 dB), the announcers, VICTORY's and DEFEAT's hits and their bass, the rank-up's...
 #define SND_HEADROOM      0.9f   // ...at most what keeps its own peak this far under full scale at the player's volume (never under its file's)
 
 // A sound's volume played `gain` times its file (0: as its file): louder
@@ -354,28 +354,51 @@ static float Snd_Volume(float gain)
 	return max(1.0f, min(gain, SND_HEADROOM / max(Cvar_Value("volume"), 0.01f)));
 }
 
+static const char *const snd_names[QWL_SND_COUNT] = {
+	[QWL_SND_HOVER] = "qwl/hover.wav", [QWL_SND_TICK] = "qwl/tick.wav", [QWL_SND_CONFIRM] = "qwl/confirm.wav",
+	[QWL_SND_BACK] = "qwl/back.wav", [QWL_SND_NOTIFY] = "qwl/notify.wav", [QWL_SND_WHOOSH] = "qwl/whoosh.wav",
+	[QWL_SND_CLOCK] = "qwl/clock.wav", [QWL_SND_RISE] = "qwl/rise.wav", [QWL_SND_REVEAL] = "qwl/reveal.wav",
+	[QWL_SND_REVEAL_LAST] = "qwl/reveal_last.wav", [QWL_SND_VS] = "qwl/vs.wav",
+	[QWL_SND_QUEUE] = "qwl/queue.wav",
+	[QWL_SND_VOICE_VOTE] = "qwl/voice_vote.wav", [QWL_SND_VOTE_HIT] = "qwl/vote_hit.wav",
+	[QWL_SND_READY] = "qwl/ready.wav", [QWL_SND_ENTER] = "qwl/enter.wav", [QWL_SND_INTRO] = "qwl/intro.wav",
+	[QWL_SND_VS_BASS] = "qwl/vs_bass.wav", [QWL_SND_VICTORY] = "qwl/victory.wav", [QWL_SND_DEFEAT] = "qwl/defeat.wav",
+	[QWL_SND_STING_BASS] = "qwl/sting_bass.wav", [QWL_SND_POTG] = "qwl/potg.wav",
+	[QWL_SND_RANKUP_RISE] = "qwl/rankup_rise.wav", [QWL_SND_RANKUP] = "qwl/rankup.wav",
+};
+static const float snd_gain[QWL_SND_COUNT] = {   // (0: as its file)
+	[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
+	[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN, [QWL_SND_INTRO] = SND_INTRO_GAIN,
+	[QWL_SND_VICTORY] = SND_INTRO_GAIN, [QWL_SND_DEFEAT] = SND_INTRO_GAIN, [QWL_SND_STING_BASS] = SND_INTRO_GAIN,
+	[QWL_SND_POTG] = SND_INTRO_GAIN, [QWL_SND_RANKUP_RISE] = SND_INTRO_GAIN, [QWL_SND_RANKUP] = SND_INTRO_GAIN,
+};
+
+// Its file, loaded (NULL: none, no sound: a kind added without its file is silent).
+static sfx_t *Snd_Of(qwl_snd_t s)
+{
+	if (!snd_initialized || !snd_started || s < 0 || s >= QWL_SND_COUNT || !snd_names[s]) return NULL;
+	return S_PrecacheSound((char *)snd_names[s]);
+}
+
+static void Snd_Play(qwl_snd_t s, int chan)
+{
+	sfx_t *sfx = Snd_Of(s);
+	if (sfx) S_StartSound(cl.playernum + 1, chan, sfx, vec3_origin, Snd_Volume(snd_gain[s]), 0);
+}
+
 void UI_Sound(qwl_snd_t s)
 {
-	static const char *const names[QWL_SND_COUNT] = {
-		[QWL_SND_HOVER] = "qwl/hover.wav", [QWL_SND_TICK] = "qwl/tick.wav", [QWL_SND_CONFIRM] = "qwl/confirm.wav",
-		[QWL_SND_BACK] = "qwl/back.wav", [QWL_SND_NOTIFY] = "qwl/notify.wav", [QWL_SND_WHOOSH] = "qwl/whoosh.wav",
-		[QWL_SND_CLOCK] = "qwl/clock.wav", [QWL_SND_RISE] = "qwl/rise.wav", [QWL_SND_REVEAL] = "qwl/reveal.wav",
-		[QWL_SND_REVEAL_LAST] = "qwl/reveal_last.wav", [QWL_SND_VS] = "qwl/vs.wav",
-		[QWL_SND_QUEUE] = "qwl/queue.wav",
-		[QWL_SND_VOICE_VOTE] = "qwl/voice_vote.wav", [QWL_SND_VOTE_HIT] = "qwl/vote_hit.wav",
-		[QWL_SND_READY] = "qwl/ready.wav", [QWL_SND_ENTER] = "qwl/enter.wav", [QWL_SND_INTRO] = "qwl/intro.wav",
-		[QWL_SND_VS_BASS] = "qwl/vs_bass.wav", [QWL_SND_VICTORY] = "qwl/victory.wav", [QWL_SND_DEFEAT] = "qwl/defeat.wav",
-		[QWL_SND_STING_BASS] = "qwl/sting_bass.wav",
-	};
-	static const float gain[QWL_SND_COUNT] = {   // (0: as its file)
-		[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
-		[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN, [QWL_SND_INTRO] = SND_INTRO_GAIN,
-		[QWL_SND_VICTORY] = SND_INTRO_GAIN, [QWL_SND_DEFEAT] = SND_INTRO_GAIN, [QWL_SND_STING_BASS] = SND_INTRO_GAIN,
-	};
-	sfx_t *sfx;
-	if (!snd_initialized || !snd_started || s < 0 || s >= QWL_SND_COUNT || !names[s]) return;   // (a kind added without its file: silent)
-	if ((sfx = S_PrecacheSound((char *)names[s])) != NULL)
-		S_StartSound(cl.playernum + 1, s == QWL_SND_REVEAL ? 0 : QWL_SND_CHAN + s, sfx, vec3_origin, Snd_Volume(gain[s]), 0);
+	Snd_Play(s, s == QWL_SND_REVEAL ? 0 : QWL_SND_CHAN + s);
+}
+
+void UI_SoundLayered(qwl_snd_t s)
+{
+	Snd_Play(s, 0);
+}
+
+void UI_SoundPreload(qwl_snd_t s)
+{
+	Snd_Of(s);
 }
 
 // The announcer saying a map's name, on a channel of its own past the UI's.

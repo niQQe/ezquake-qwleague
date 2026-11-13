@@ -58,21 +58,23 @@ static const char *demo_assets[] = {
 	"progs/end1.mdl", "progs/end2.mdl", "progs/end3.mdl", "progs/end4.mdl",
 };
 #define MAX_FETCH 64
-// What one Assets_Job fetches: its own copy (Q_free'd by it), so a cancelled
-// job still running never reads what the next one is handed.
+// What one Assets_Job fetches: its own copy (malloc'd by Assets_Fetch, freed
+// by the job), so a cancelled job still running never reads what the next one
+// is handed.
 typedef struct {
 	int  gen, count;
 	char list[MAX_FETCH][64];   // game paths
 } fetch_t;
 
-// Made by the first QWL_Clip_Play (the main thread), before any job of ours
-// can run; until then nothing has started and st stays idle.
+// Made by QWL_Clip_Init (QWL_Host_Init, the main thread) before any job of
+// ours can run; NULL when it couldn't be (said then): nothing of ours starts.
 static SDL_mutex      *mutex;
 static qwl_clip_play_t st;           // guarded by mutex
 static qbool           assets_checked;   // guarded by mutex
 static char            demo_path[MAX_OSPATH];
 static double          demo_offset;  // pregame seconds before the match clock's 0:00
-static volatile int    cancel_gen;   // bumped by Cancel: a stale worker drops its result
+static int             cancel_gen;   // guarded by mutex: bumped by Cancel, a stale worker drops its result
+static char            demos_dir[MAX_OSPATH];   // guarded by mutex: <gamedir>/demos/qwl, made on the main thread for the job asked for
 static int             worker_gen;
 
 // main-thread playback bookkeeping
@@ -90,6 +92,16 @@ static qbool FileExists(const char *path)
 
 static void Lock(void)   { if (mutex) SDL_LockMutex(mutex); }
 static void Unlock(void) { if (mutex) SDL_UnlockMutex(mutex); }
+
+// The jobs' generation now. Any thread.
+static int Gen(void)
+{
+	int g;
+	Lock();
+	g = cancel_gen;
+	Unlock();
+	return g;
+}
 
 // A name fit for a path: letters, digits, _ and - (a map's, from the API).
 static qbool SafeName(const char *s)
@@ -111,7 +123,11 @@ static void Fail(int gen, const char *msg)
 	Unlock();
 }
 
-typedef struct { FILE *f; int gen; } dl_t;
+// Who a download is for: its job's generation, the counter that cancels it
+// (moved on: stale, aborted) and where its progress goes (0..1; may be NULL),
+// both read and written under the mutex.
+typedef struct { int gen; const int *cancel; float *progress; } dl_owner_t;
+typedef struct { FILE *f; const dl_owner_t *who; } dl_t;
 
 static size_t Dl_Write(void *chunk, size_t size, size_t nmemb, void *p)
 {
@@ -120,19 +136,18 @@ static size_t Dl_Write(void *chunk, size_t size, size_t nmemb, void *p)
 
 static int Dl_Progress(void *p, curl_off_t total, curl_off_t now, curl_off_t ut, curl_off_t un)
 {
-	dl_t *d = (dl_t *)p;
-	if (d->gen != cancel_gen) return 1;   // aborts the transfer
-	if (total > 0) {
-		Lock();
-		st.progress = (float)((double)now / (double)total);
-		Unlock();
-	}
-	return 0;
+	const dl_owner_t *who = ((dl_t *)p)->who;
+	qbool stale;
+	Lock();
+	stale = who->gen != *who->cancel;
+	if (!stale && who->progress && total > 0) *who->progress = (float)((double)now / (double)total);
+	Unlock();
+	return stale ? 1 : 0;   // (1 aborts the transfer)
 }
 
 // url into path, through <path>.part: only a whole, non-empty answer is put in
-// place (FileExists skips a cached file for good after).
-static qbool Download(int gen, const char *url, const char *path, char *err, size_t errn)
+// place (FileExists skips a cached file for good after). On a worker.
+static qbool Download(const dl_owner_t *who, const char *url, const char *path, char *err, size_t errn)
 {
 	char tmp[MAX_OSPATH];
 	dl_t d;
@@ -147,7 +162,7 @@ static qbool Download(int gen, const char *url, const char *path, char *err, siz
 		strlcpy(err, "The demo couldn't be saved to disk. Is the drive full?", errn);
 		return false;
 	}
-	d.gen = gen;
+	d.who = who;
 	if (!(curl = curl_easy_init())) {
 		fclose(d.f);
 		remove(tmp);
@@ -218,6 +233,16 @@ static void DemoFile(const char *url, int match_id, const char *dir, char *file,
 	snprintf(file, filen, "%s/match-%d%s", dir, match_id, ext);
 }
 
+// The demos' folder (<gamedir>/demos/qwl), made if it isn't there. Main
+// thread (the engine's gamedir; a job gets it in demos_dir, or its own copy).
+static void DemoDir(char *dir, size_t n)
+{
+	snprintf(dir, n, "%s/demos", com_gamedir);
+	Sys_mkdir(dir);
+	strlcat(dir, "/qwl", n);
+	Sys_mkdir(dir);
+}
+
 static int Resolve_Job(void *p)
 {
 	int gen = (int)(intptr_t)p;
@@ -228,9 +253,11 @@ static int Resolve_Job(void *p)
 	json_t *root;
 	long status;
 	int session_id;
+	dl_owner_t who;
 
 	Lock();
 	clip = st.clip;
+	strlcpy(dir, demos_dir, sizeof(dir));
 	Unlock();
 
 	snprintf(path, sizeof(path), "/api/matches/%d", clip.match_id);
@@ -278,16 +305,15 @@ static int Resolve_Job(void *p)
 	}
 
 	// cached by match
-	snprintf(dir, sizeof(dir), "%s/demos", com_gamedir);
-	Sys_mkdir(dir);
-	strlcat(dir, "/qwl", sizeof(dir));
-	Sys_mkdir(dir);
 	DemoFile(url, clip.match_id, dir, file, sizeof(file));
 	if (!FileExists(file)) {
 		Lock();
 		if (gen == cancel_gen) { st.state = QWL_CLIP_DOWNLOADING; st.progress = 0; }
 		Unlock();
-		if (!Download(gen, url, file, err, sizeof(err))) {
+		who.gen = gen;
+		who.cancel = &cancel_gen;
+		who.progress = &st.progress;
+		if (!Download(&who, url, file, err, sizeof(err))) {
 			Fail(gen, err);
 			return 0;
 		}
@@ -311,7 +337,11 @@ static int Assets_Job(void *p)
 	fetch_t *job = (fetch_t *)p;
 	int gen = job->gen, i;
 	char err[160], url[256], path[MAX_OSPATH], dir[MAX_OSPATH];
-	for (i = 0; i < job->count && gen == cancel_gen; i++) {
+	dl_owner_t who;   // (the list's own progress, not each file's)
+	who.gen = gen;
+	who.cancel = &cancel_gen;
+	who.progress = NULL;
+	for (i = 0; i < job->count && gen == Gen(); i++) {
 		const char *name = job->list[i];
 		if (!strncmp(name, "maps/", 5)) snprintf(url, sizeof(url), MAP_CDN "%s", name + 5);
 		else snprintf(url, sizeof(url), ASSET_CDN "%s", name);
@@ -322,12 +352,12 @@ static int Assets_Job(void *p)
 		Lock();
 		if (gen == cancel_gen) st.progress = (float)i / job->count;
 		Unlock();
-		Download(gen, url, path, err, sizeof(err));
+		Download(&who, url, path, err, sizeof(err));
 	}
 	Lock();
 	if (gen == cancel_gen) { st.state = QWL_CLIP_STARTING; st.progress = 1; assets_checked = true; }
 	Unlock();
-	Q_free(job);
+	free(job);
 	return 0;
 }
 
@@ -339,15 +369,21 @@ static int View_Job(void *p)
 	return 0;
 }
 
+void QWL_Clip_Init(void)
+{
+	if (mutex) return;
+	if (!(mutex = SDL_CreateMutex())) Com_Printf("&cf00qwl&r: no clips or match demos: no mutex (%s)\n", SDL_GetError());
+}
+
 void QWL_Clip_Play(const qwl_clip_t *clip)
 {
-	if (!mutex && !(mutex = SDL_CreateMutex())) {
-		Com_Printf("qwl clip: no mutex (%s)\n", SDL_GetError());
-		return;
-	}
+	char dir[MAX_OSPATH];
+	if (!mutex) return;   // (said at init)
 	QWL_Clip_Cancel();
+	DemoDir(dir, sizeof(dir));
 	Lock();
 	memset(&st, 0, sizeof(st));
+	strlcpy(demos_dir, dir, sizeof(demos_dir));
 	st.clip = *clip;
 	st.state = QWL_CLIP_RESOLVING;
 	worker_gen = ++cancel_gen;
@@ -470,6 +506,47 @@ static void Finish(void)
 	Cbuf_AddText("menu_qwleague\n");
 }
 
+// What the game folder lacks for the clip (paks searched too), fetched by a
+// job before it plays. True when that job's on its way (wait for it); false
+// when there's nothing to fetch, or no job could take it (played without).
+// Main thread.
+static qbool Assets_Fetch(void)
+{
+	fetch_t *job = (fetch_t *)malloc(sizeof(fetch_t));   // (the job's: freed by it, or here when it isn't run)
+	flocation_t loc;
+	int i;
+	if (!job) { Lock(); assets_checked = true; Unlock(); return false; }   // (no room for one: played without them)
+	job->gen = Gen();
+	job->count = 0;
+	if (st.clip.map[0] && !SafeName(st.clip.map)) Com_Printf("qwl clip: the map's name isn't one: not fetched\n");
+	else if (st.clip.map[0]) {
+		char m[64];
+		snprintf(m, sizeof(m), "maps/%s.bsp", st.clip.map);
+		if (FS_FLocateFile(m, FSLFRT_LENGTH, &loc) < 0) strlcpy(job->list[job->count++], m, sizeof(job->list[0]));
+	}
+	for (i = 0; i < (int)(sizeof(demo_assets) / sizeof(demo_assets[0])) && job->count < MAX_FETCH; i++) {
+		if (FS_FLocateFile(demo_assets[i], FSLFRT_LENGTH, &loc) < 0) strlcpy(job->list[job->count++], demo_assets[i], sizeof(job->list[0]));
+	}
+	Lock();
+	if (!job->count) assets_checked = true;
+	else {
+		st.state = QWL_CLIP_DOWNLOADING;
+		st.progress = 0;
+		st.assets = true;
+	}
+	Unlock();
+	if (!job->count) { free(job); return false; }
+	Com_Printf("qwl clip: fetching %d game asset%s for the replay\n", job->count, job->count == 1 ? "" : "s");
+	if (!QWL_Jobs_Run(Assets_Job, job)) {   // plays without them
+		free(job);
+		Lock();
+		assets_checked = true;
+		if (st.state == QWL_CLIP_DOWNLOADING) st.state = QWL_CLIP_STARTING;
+		Unlock();
+	}
+	return true;
+}
+
 void QWL_Clip_Frame(void)
 {
 	qwl_clip_state_t s;
@@ -482,45 +559,7 @@ void QWL_Clip_Frame(void)
 	checked = assets_checked;
 	Unlock();
 
-	if (s == QWL_CLIP_STARTING && !launched && !checked) {
-		// what the game folder lacks (paks searched too), fetched before playing
-		fetch_t *job = (fetch_t *)Q_malloc(sizeof(fetch_t));
-		flocation_t loc;
-		int i;
-		job->gen = cancel_gen;
-		job->count = 0;
-		if (st.clip.map[0] && !SafeName(st.clip.map)) Com_Printf("qwl clip: the map's name isn't one: not fetched\n");
-		else if (st.clip.map[0]) {
-			char m[64];
-			snprintf(m, sizeof(m), "maps/%s.bsp", st.clip.map);
-			if (FS_FLocateFile(m, FSLFRT_LENGTH, &loc) < 0) strlcpy(job->list[job->count++], m, sizeof(job->list[0]));
-		}
-		for (i = 0; i < (int)(sizeof(demo_assets) / sizeof(demo_assets[0])) && job->count < MAX_FETCH; i++) {
-			if (FS_FLocateFile(demo_assets[i], FSLFRT_LENGTH, &loc) < 0) strlcpy(job->list[job->count++], demo_assets[i], sizeof(job->list[0]));
-		}
-		Lock();
-		if (!job->count) assets_checked = true;
-		else {
-			st.state = QWL_CLIP_DOWNLOADING;
-			st.progress = 0;
-			st.assets = true;
-		}
-		Unlock();
-		if (!job->count) {
-			Q_free(job);
-		}
-		else {
-			Com_Printf("qwl clip: fetching %d game asset%s for the replay\n", job->count, job->count == 1 ? "" : "s");
-			if (!QWL_Jobs_Run(Assets_Job, job)) {   // plays without them
-				Q_free(job);
-				Lock();
-				assets_checked = true;
-				if (st.state == QWL_CLIP_DOWNLOADING) st.state = QWL_CLIP_STARTING;
-				Unlock();
-			}
-			return;
-		}
-	}
+	if (s == QWL_CLIP_STARTING && !launched && !checked && Assets_Fetch()) return;   // (its job on its way: played once it's done)
 	if (s == QWL_CLIP_STARTING && !launched) {
 		// leave the menu for the replay; the demo takes over the screen
 		Cbuf_AddText(va("playdemo \"%s\"\n", demo_path));
@@ -555,7 +594,7 @@ void QWL_Clip_Frame(void)
 		if (curtime - launched_at > 8 || s == QWL_CLIP_PLAYING) {
 			if (s == QWL_CLIP_STARTING) {
 				launched = false;
-				Fail(cancel_gen, "the demo would not play");
+				Fail(Gen(), "the demo would not play");
 				Cbuf_AddText("menu_qwleague\n");
 			}
 			else Finish();
@@ -605,4 +644,145 @@ void QWL_Clip_Frame(void)
 		speed = 0;
 		Cvar_SetValue(&cl_demospeed, 0);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// a match's demo fetched on its own (the match's end: its play of the game),
+// into the clips' cache, nothing played
+
+#define DEMO_KEEP 24   // the cache keeps the demos of this many matches, the newest (the highest match ids)
+
+static qwl_demo_fetch_t fst;         // guarded by mutex
+static int              fetch_gen;   // guarded by mutex: bumped by a new fetch or a cancel
+
+// What one Fetch_Job fetches: its own copy (malloc'd by QWL_Demo_Fetch, freed
+// by the job; by the asker when it couldn't start), its file named on the
+// main thread.
+typedef struct { int gen; char url[512], file[MAX_OSPATH]; } fetch_job_t;
+
+static void Fetch_Set(int gen, qwl_demo_state_t state, const char *path, const char *err)
+{
+	Lock();
+	if (gen == fetch_gen) {
+		fst.state = state;
+		if (path) strlcpy(fst.path, path, sizeof(fst.path));
+		if (err) strlcpy(fst.error, err, sizeof(fst.error));
+	}
+	Unlock();
+}
+
+// The job: the demo's file in the cache, there already or downloaded. On a worker.
+static int Fetch_Job(void *p)
+{
+	fetch_job_t *job = (fetch_job_t *)p;
+	char err[160];
+	dl_owner_t who;
+	who.gen = job->gen;
+	who.cancel = &fetch_gen;
+	who.progress = &fst.progress;
+	if (FileExists(job->file) || Download(&who, job->url, job->file, err, sizeof(err)))
+		Fetch_Set(job->gen, QWL_DEMO_READY, job->file, NULL);
+	else Fetch_Set(job->gen, QWL_DEMO_FAILED, NULL, err);
+	free(job);
+	return 0;
+}
+
+static int Int_Descending(const void *a, const void *b)
+{
+	int x = *(const int *)a, y = *(const int *)b;
+	return (y > x) - (y < x);
+}
+
+// The match a cached demo's file is of (match-<id>.<ext>), 0 for any other.
+static int CachedMatch(const char *name)
+{
+	char *end;
+	long id;
+	if (strncmp(name, "match-", 6)) return 0;
+	errno = 0;
+	id = strtol(name + 6, &end, 10);
+	return errno || end == name + 6 || *end != '.' || id <= 0 || id > INT_MAX ? 0 : (int)id;
+}
+
+// The cache down to its DEMO_KEEP newest matches, sparing `keep` (the one
+// about to be fetched) and the clip on show. Main thread (Sys_listdir's
+// table is static).
+static void Fetch_Prune(int keep)
+{
+	static int ids[MAX_DIRFILES];   // (main thread: too big for the stack)
+	char dir[MAX_OSPATH], path[MAX_OSPATH];
+	int n = 0, i, cut;
+	dir_t d;
+	DemoDir(dir, sizeof(dir));
+	d = Sys_listdir(dir, "^match-[0-9]+\\.(mvd|qwd)(\\.gz)?$", SORT_NO);
+	for (i = 0; i < d.numfiles && n < MAX_DIRFILES; i++) {
+		int id = d.files[i].isdir ? 0 : CachedMatch(d.files[i].name);
+		if (id) ids[n++] = id;
+	}
+	if (n <= DEMO_KEEP) return;
+	qsort(ids, n, sizeof(ids[0]), Int_Descending);
+	cut = ids[DEMO_KEEP - 1];   // (older than the DEMO_KEEP-th newest: gone)
+	for (i = 0; i < d.numfiles; i++) {
+		int id = d.files[i].isdir ? 0 : CachedMatch(d.files[i].name);
+		if (!id || id >= cut || id == keep) continue;
+		if (snprintf(path, sizeof(path), "%s/%s", dir, d.files[i].name) >= (int)sizeof(path)) continue;
+		if (demo_path[0] && !strcmp(path, demo_path)) continue;
+		if (remove(path)) Com_DPrintf("qwl clip: couldn't prune %s\n", path);
+	}
+}
+
+// Is the same match's fetch on its way or done? (Under the mutex.)
+static qbool Fetch_Asked(int match_id)
+{
+	return fst.match_id == match_id && (fst.state == QWL_DEMO_FETCHING || fst.state == QWL_DEMO_READY);
+}
+
+void QWL_Demo_Fetch(int match_id, const char *url)
+{
+	fetch_job_t *job;
+	char dir[MAX_OSPATH];
+	qbool asked;
+	int gen, n;
+	if (match_id <= 0 || !url[0] || !mutex) return;
+	Lock();
+	asked = Fetch_Asked(match_id);
+	Unlock();
+	if (asked) return;   // (asked again: as it is)
+	if (!(job = (fetch_job_t *)malloc(sizeof(*job)))) return;
+	if (url[0] == '/') n = snprintf(job->url, sizeof(job->url), "%s%s", QWL_API_Base(), url);   // (the brain's own copy: on the API's host)
+	else n = snprintf(job->url, sizeof(job->url), "%s", url);
+	if (n < 0 || n >= (int)sizeof(job->url)) { free(job); return; }   // (cut short: not the URL)
+	DemoDir(dir, sizeof(dir));
+	DemoFile(job->url, match_id, dir, job->file, sizeof(job->file));
+	Lock();
+	memset(&fst, 0, sizeof(fst));
+	fst.match_id = match_id;
+	fst.state = QWL_DEMO_FETCHING;
+	gen = job->gen = ++fetch_gen;
+	Unlock();
+	Fetch_Prune(match_id);
+	if (!QWL_Jobs_Run(Fetch_Job, job)) {
+		free(job);
+		Fetch_Set(gen, QWL_DEMO_FAILED, NULL, "The download couldn't start.");
+	}
+}
+
+void QWL_Demo_FetchCancel(void)
+{
+	if (!mutex) return;
+	Lock();
+	fetch_gen++;
+	memset(&fst, 0, sizeof(fst));
+	Unlock();
+}
+
+qwl_demo_fetch_t QWL_Demo_FetchStatus(void)
+{
+	qwl_demo_fetch_t s;
+	memset(&s, 0, sizeof(s));
+	if (!mutex) return s;
+	Lock();
+	s = fst;
+	Unlock();
+	return s;
 }

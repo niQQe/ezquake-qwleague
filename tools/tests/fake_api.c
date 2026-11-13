@@ -44,6 +44,7 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/friends", "friends" },                { "/api/notifications", "notifications" },
 	{ "/api/shop/balance", "shop" },
 	{ "/api/tournaments/", "tournament" },        { "/api/tournaments", "tournaments" },
+	{ "/api/sessions/", "highlights" },
 };
 
 // A tournament's and a player's answers by what follows their name.
@@ -164,5 +165,5 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...)
 	return buf;
 }
 
-qbool QWLA_ParseMe(const char *body, qwl_me_t *out) { return false; }
 void QWLA_AuthFrame(void) {}
+void QWL_API_Refresh(void) {}

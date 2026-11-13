@@ -4,15 +4,20 @@ another over the map just played:
 
 	the series going on    the scoreboard, the series' score, then black and
 	                       SWITCHING MAP till the next map's up (the game)
-	the series over        once its game's been left: VICTORY / DEFEAT, then
-	                       its summary, held till its NEXT (or REQUEUE), then
-	                       the progression and its feats, then the menu
+	the series over        its end's run (After_End, below): VICTORY / DEFEAT
+	                       over its game, its final board over its map, its
+	                       play of the game over its demo; then its summary,
+	                       held till its NEXT (or REQUEUE), then the
+	                       progression and its feats, held till you go on:
+	                       REQUEUE, its MATCH REPORT, its PLAY OF THE GAME
+	                       (come in late), or ESC to the menu
 
 The result is the match's state's (qwl_match_state.c: the game's, the
 server's word on the series, or the mock's): it shows them (After_Show),
 keeps them told (After_Update) and closes them when they're no longer wanted;
-these only run their own time and draw. ESC (a click, ENTER) moves on:
-mid-series it closes them (back to the game), over it goes to the next view.
+these only run their own time and draw. ESC (ENTER, SPACE) moves on:
+mid-series it closes them (back to the game), over it goes to the next view;
+the series over's buttons (NEXT, REQUEUE) are pressed (After_Click).
 */
 
 #include "qwl_match_internal.h"
@@ -25,8 +30,6 @@ mid-series it closes them (back to the game), over it goes to the next view.
 #define AF_SWITCH_HOLD   0.4f    // ...black at least this long...
 #define AF_SWITCH_OUT    0.6f    // ...then going over this...
 #define AF_SWITCH_MAX    45.0    // ...the next map not up in this (curtime): given up on
-#define AF_PROGRESS_SECS 9.0f    // the series over, past VICTORY / DEFEAT (its NEXT): the progression this long (or till ESC)...
-#define AF_END_T         0.6f    // ...then going over this, to the menu
 #define AF_GROUND_DIM    0.62f   // the map under it all darkened this much
 #define AF_NEXT_R        60      // the countdown to the next map: top right, this far in, this far down, in this much width
 #define AF_NEXT_Y        40
@@ -34,6 +37,8 @@ mid-series it closes them (back to the game), over it goes to the next view.
 #define AF_IN_T          0.32f   // the countdown in over this, from AF_NEXT_AT
 #define AF_NEXT_AT       0.15f
 #define AF_GROUND_T      0.4f    // the map under it coming in over this
+
+static void En_Late(void);
 
 static struct {
 	double at;                 // up since (UI_Now; 0: not up)
@@ -51,10 +56,18 @@ void After_Show(const qwl_result_t *r)
 	af.at = UI_Now();
 }
 
-void After_ShowSummary(const qwl_result_t *r)
+// ...from its summary, its sting seen already (over the game's end).
+static void After_ShowSummary(const qwl_result_t *r)
 {
 	After_Show(r);
 	af.summary = true;
+}
+
+// ...straight to the progression (back from its late play of the game; the mock's).
+void After_ShowProgress(const qwl_result_t *r)
+{
+	After_ShowSummary(r);
+	af.next_at = af.at - AF_OUT_T;
 }
 
 // The state's newer word on the map (its winner, the series over): the
@@ -85,7 +98,15 @@ static void After_Done(qbool to_game)
 	if (to_game) Match_AfterDone();
 }
 
-// Under it all: the map just played, darkened.
+// Under the series over's views past VICTORY / DEFEAT (the progression): the
+// summary's own backdrop (Draw_MatchBackdrop), so NEXT goes over without a seam.
+static void Af_MatchGround(void)
+{
+	UI_Fill(Rect(0, 0, CW, CH), COL_WELL);
+	Draw_MatchBackdrop(1);
+}
+
+// Under the series going on's views: the map just played, darkened.
 static void Af_Ground(float t)
 {
 	float e = ArriveIn(t, 0, AF_GROUND_T);
@@ -147,26 +168,22 @@ static void Af_Victory(float t)
 }
 
 // The series over (its game left): VICTORY / DEFEAT, then its summary,
-// held till its NEXT; then going over into the progression; then all of it
-// going, to the menu.
+// held till its NEXT; then going over into the progression, held till you go
+// on (After_Key, After_Click).
 static qbool After_SeriesOver(float t)
 {
-	float tp = af.next_at ? (float)(UI_Now() - af.next_at) : -1, so = 1 - Clamp01(tp / AF_OUT_T);
-	float out = 1 - EaseInOutCubic(Clamp01((tp - AF_PROGRESS_SECS) / AF_END_T)), o;
+	float tp = af.next_at ? (float)(UI_Now() - af.next_at) : -1, so = 1 - Clamp01(tp / AF_OUT_T), o;
 	if (tp < 0) {   // (all of the screen, till its NEXT)
 		Af_Victory(t);
 		return true;
 	}
-	if (out <= 0) { After_Done(false); return false; }
-	o = PushAlpha(out);
-	Af_Ground(tp);
+	Af_MatchGround();
 	Progress_Draw(&af.r, tp);
 	if (so > 0) {   // VICTORY / DEFEAT going over the progression
-		float so2 = PushAlpha(so);
+		o = PushAlpha(so);
 		Af_Victory(t);
-		PopAlpha(so2);
+		PopAlpha(o);
 	}
-	PopAlpha(o);
 	return true;
 }
 
@@ -178,35 +195,436 @@ qbool After_Draw(void)
 	return Result_SeriesOn(&af.r) ? After_SeriesOn(t) : After_SeriesOver(t);
 }
 
-// ESC (a click, ENTER, SPACE): mid-series, closes it (the game, its own board,
-// under it). The series over: on VICTORY / DEFEAT, its NEXT (a click on it,
-// ENTER, SPACE) on to the progression, its REQUEUE (a click on it) out and
-// searching again (the queue's own press, PLAY's), ESC out to the menu; on
-// the progression, any of them on to its end.
+// The series over: on to the progression (its NEXT).
+static void After_Next(void)
+{
+	af.next_at = UI_Now();
+	UI_Sound(QWL_SND_CONFIRM);
+}
+
+// ESC (ENTER, SPACE): mid-series, closes it (the game, its own board, under
+// it). The series over: ESC out to the menu; on VICTORY / DEFEAT, ENTER or
+// SPACE its NEXT, on the progression its show played out at once — none of it
+// while a promotion on the summary is still landing (seen before it's left).
+// (A click is After_Click's: the mouse never reaches the keys here; the
+// summary's buttons aren't there till it's landed.)
 qbool After_Key(int key)
 {
 	if (!af.at) return false;
-	if (key != K_ESCAPE && key != K_MOUSE1 && key != K_ENTER && key != K_SPACE) return true;
+	if (key != K_ESCAPE && key != K_ENTER && key != K_SPACE) return true;
 	if (Result_SeriesOn(&af.r)) { After_Done(true); return true; }
-	if (af.next_at) af.next_at = min(af.next_at, UI_Now() - AF_PROGRESS_SECS);
-	else if (key == K_ESCAPE) After_Done(false);
-	else if (key == K_MOUSE1 && UI_Hover() == HIT_AFTER_REQUEUE) {
+	if (!af.next_at && (af.summary ? Victory_SummaryHolds : Victory_Holds)(&af.r, (float)(UI_Now() - af.at)))
+		return true;   // (a rank-up still landing: seen first)
+	if (key == K_ESCAPE) After_Done(false);
+	else if (!af.next_at) After_Next();
+	else af.next_at = min(af.next_at, UI_Now() - AF_OUT_T - PROGRESS_SHOW_T);   // (the progression: all of it there at once)
+	return true;
+}
+
+qbool After_Click(int id, int *report)
+{
+	*report = 0;
+	if (!af.at || Result_SeriesOn(&af.r)) return false;
+	if (id == HIT_AFTER_NEXT && !af.next_at) After_Next();
+	else if (id == HIT_AFTER_REPORT && af.next_at && af.r.report > 0) {
+		*report = af.r.report;
 		After_Done(false);
+	}
+	else if (id == HIT_AFTER_POTG && af.next_at && After_PotgLate()) {
+		After_Close();
+		En_Late();
+	}
+	else if (id == HIT_AFTER_REQUEUE) {
+		After_Done(false);
+		if (Match_Mocking()) Match_MockIdle();           // (a mock's queue set aside: the search is a real one)
 		if (!Match_QueueCount()) Match_QueuePrimary();   // (the picked queue, as PLAY's press)
 	}
-	else if (key != K_MOUSE1 || UI_Hover() == HIT_AFTER_NEXT) {
-		af.next_at = UI_Now();
-		UI_Sound(QWL_SND_CONFIRM);
-	}
+	else return false;
 	return true;
 }
 
 qbool After_Pointer(void)
 {
-	return af.at && !af.next_at && !Result_SeriesOn(&af.r);
+	return af.at && !Result_SeriesOn(&af.r);
+}
+
+// ---------------------------------------------------------------------------
+// the series over, from its end: its run (After_End)
+//
+// Its end seen in its game (its last map's intermission): VICTORY / DEFEAT
+// over it, the screen down (TAB the match's board over it, not the game's),
+// EN_OVER_SECS. Then its final board on a screen of its own over its map —
+// flown over as the intro flies it while the game's still there, else its
+// shot — EN_BOARD_SECS, never cut short for what's next; held on past them
+// while its play of the game's still coming (the demo's analysis, then the
+// demo: QWL_API_SessionHighlights, QWL_Demo_Fetch), till EN_WAIT_MAX into
+// the run. Then that play of the game over its demo (the game left for it),
+// through its player's eyes, from EN_LEAD before its moment to EN_TAIL after
+// (the screen down; ESC skips it, TAB the match's board); then the summary.
+// None (a forfeit, nothing picked, the demo not got): straight on; not in by
+// EN_WAIT_MAX: on without it, the progression's button for it once it is.
+// The series' report, once the server has it, fills the board's numbers and
+// your QWLR (Result_ApplyReport). A match found meanwhile: the run's over.
+// Each screen goes into black over its last EN_FADE, out of it over its
+// first. The run's clock is curtime: the UI's stands still while nothing of
+// it draws, and the game's moments are the engine's.
+#define EN_OVER_SECS   6.0f
+#define EN_BOARD_SECS  8.0f
+#define EN_WAIT_MAX    25.0
+#define EN_FADE        0.4f
+#define EN_LEAD        2.0f
+#define EN_TAIL        1.5f
+#define EN_STALL       15.0    // its demo not live in this: given up on
+#define EN_TRACK_EVERY 0.5     // the eyes it's through reasserted this often (a seek can drop them)
+#define EN_BOARD_SHADE 0.55f   // (the map flown over behind the board, as the intro's: shaded this much)
+#define EN_BOARD_DIM   0.7f    // (TAB's board over the game: the game dimmed under it this much)
+#define EN_HINT_H      30      // (the board's way on: a keycap this tall, this far in from the corner)
+#define EN_HINT_IN     40
+#define EN_SLOW_SPEED  100.0f  // the mock's game slowed under the sting: its top speed (KTX's 320)...
+#define EN_SLOW_MOUSE  0.3f    // ...the mouse turning this much slower
+typedef enum { EN_OFF, EN_OVER, EN_BOARD, EN_LINEUP, EN_LOAD, EN_POTG } en_phase_t;
+typedef enum { POTG_COMING, POTG_READY, POTG_NONE } en_potg_t;
+static struct {
+	en_phase_t  phase;
+	after_end_t how;
+	double began, since;     // the run, its phase began (curtime)
+	double leave_at;         // a held screen going into black since (curtime; 0: not yet)
+	double settled;          // the play of the game: its demo there, playing (curtime; 0: not yet)
+	double tracked;          // the eyes last asked for (curtime)
+	qbool  skip;             // a held screen's ESC: on as soon as it may
+	qbool  seeking;          // its demo's seek to the moment asked
+	qbool  down;             // the screen gone down in this phase (up again: the player's ESC, on)
+	qbool  seen;             // the sting seen (over the game): its views from the summary
+	qbool  watched;          // its play of the game played (no late button for it)
+	qbool  late;             // the late one, from the progression: back there after
+	en_potg_t potg;          // its play of the game, as last looked
+	float  from, to;         // ...its window in its demo (seconds from the demo's start)
+	char   player[40];       // ...whose eyes
+	int    applied;          // the report's snapshot last applied (its gen)
+} en;
+TRANSIENT static qwl_highlights_t en_hl;   // (snapshots: fetched again after a reload)
+TRANSIENT static qwl_matchrep_t   en_rep;
+
+static void En_Enter(en_phase_t ph)
+{
+	en.phase = ph;
+	en.since = curtime;
+	en.leave_at = en.settled = 0;
+	en.skip = en.seeking = en.down = false;
+	en.tracked = -10;
+}
+
+qbool After_EndUp(void)
+{
+	return en.phase != EN_OFF;
+}
+
+// Its play of the game, as it stands: the session's pick asked after till
+// it's final (it won't change: no more asking), its demo fetched once picked.
+static en_potg_t En_Potg(void)
+{
+	qwl_demo_fetch_t d;
+	if (!en.how.session) return POTG_NONE;
+	if (en_hl.state != QWL_LADDER_READY || !en_hl.final) QWL_API_SessionHighlights(en.how.session, &en_hl);
+	if (en_hl.state == QWL_LADDER_FAILED) return POTG_NONE;
+	if (en_hl.state != QWL_LADDER_READY || !en_hl.final) return POTG_COMING;
+	if (!en_hl.potg) return POTG_NONE;
+	QWL_Demo_Fetch(en_hl.match_id, en_hl.demo_url);
+	d = QWL_Demo_FetchStatus();
+	if (d.match_id != en_hl.match_id || d.state == QWL_DEMO_FETCHING || d.state == QWL_DEMO_IDLE) return POTG_COMING;
+	return d.state == QWL_DEMO_READY ? POTG_READY : POTG_NONE;
+}
+
+// The series' report onto the result once it's in (and again if it's newer),
+// the views up told.
+static void En_Report(void)
+{
+	int id = Result_Last()->report;
+	if (id <= 0) return;
+	QWL_API_MatchReport(id, &en_rep);
+	if (en_rep.gen == en.applied || !Result_ApplyReport(&en_rep)) return;
+	en.applied = en_rep.gen;
+	After_Update(Result_Last());
+}
+
+void After_End(const after_end_t *how)
+{
+	const qwl_result_t *r = Result_Last();
+	memset(&en, 0, sizeof(en));
+	memset(&en_hl, 0, sizeof(en_hl));   // (a session before's)
+	en.how = *how;
+	en.began = curtime;
+	After_Close();
+	QWL_Host_ShowScores(false);
+	UI_PreloadModel(QWL_HERO_MODEL);
+	if (r->end_title[0]) {   // not played out (a forfeit): nothing to look back on, its views at once
+		if (cls.state >= ca_connected) Cbuf_AddText("disconnect\n");
+		After_Show(r);
+		Match_Want(MATCH_WANT_SCREEN);
+		return;
+	}
+	if (!how->in_game && cls.state >= ca_connected && !cls.demoplayback)
+		Cbuf_AddText("disconnect\n");   // (its end not seen there: what follows is the client's)
+	En_Enter(how->in_game && cls.state == ca_active ? EN_OVER : EN_BOARD);
+	en.seen = en.phase == EN_OVER;
+	if (en.seen && how->slow) QWL_Host_LocalSpeed(EN_SLOW_SPEED);
+	Match_Want(en.phase == EN_OVER ? MATCH_WANT_GAME : MATCH_WANT_SCREEN);
+}
+
+// Out of it: the game's own pace again, its board down (TAB let go under the
+// screen never reaches the game: held as it came up, the board would stay up
+// after, the crosshair hidden with it), its demo or its game left.
+void After_EndStop(void)
+{
+	if (!en.phase) return;
+	if (en.how.slow) QWL_Host_LocalSpeed(0);
+	en.phase = EN_OFF;
+	QWL_Host_ShowScores(false);
+	Cvar_SetValue(&cl_demospeed, 1);
+	if (cls.state >= ca_connected) Cbuf_AddText("disconnect\n");   // (the game's over: what follows is the client's)
+}
+
+// Through to the views: the summary (the sting seen), else from VICTORY /
+// DEFEAT; the late one's back to the progression.
+static void En_Finish(void)
+{
+	const qwl_result_t *r = Result_Last();
+	qbool late = en.late, seen = en.seen;
+	After_EndStop();
+	if (late) After_ShowProgress(r);
+	else if (seen) After_ShowSummary(r);
+	else After_Show(r);
+	Match_Want(MATCH_WANT_SCREEN);
+}
+
+// On to its play of the game: its demo up, the game left for it. Its demo
+// not there after all (cancelled, a newer fetch): on without it.
+static void En_Play(void)
+{
+	qwl_demo_fetch_t d = QWL_Demo_FetchStatus();
+	if (d.state != QWL_DEMO_READY || d.match_id != en_hl.match_id) { En_Finish(); return; }
+	if (en.how.slow) QWL_Host_LocalSpeed(0);
+	En_Enter(EN_LOAD);
+	en.watched = true;
+	en.from = max(0.0f, en_hl.demo_offset + en_hl.start - EN_LEAD);
+	en.to = en_hl.demo_offset + en_hl.end + EN_TAIL;
+	strlcpy(en.player, en_hl.player, sizeof(en.player));
+	QWL_Host_ShowScores(false);
+	Cbuf_AddText(va("disconnect\nplaydemo \"%s\"\n", d.path));
+	Match_Want(MATCH_WANT_SCREEN);
+}
+
+qbool After_PotgLate(void)
+{
+	return !en.phase && !en.watched && en.potg == POTG_READY && af.r.session == en.how.session;
+}
+
+// The progression's PLAY OF THE GAME: the run again, its play of the game alone.
+static void En_Late(void)
+{
+	en.late = true;
+	En_Play();
+}
+
+// The play of the game's: whether the player brought the screen up over it
+// once it had gone down (their ESC: on).
+static qbool En_Skipped(void)
+{
+	if (key_dest != key_menu) en.down = true;
+	return en.down && key_dest == key_menu && m_state == m_qwleague;
+}
+
+// A held screen's (the board, the line-up) way on once it's had its time (or
+// its ESC): into black, then the line-up (asked for), its play of the game if
+// it's there, else the views — held on while it's still coming, while the
+// run's young enough.
+static void En_Hold(float secs)
+{
+	Match_Want(MATCH_WANT_SCREEN);
+	if (en.leave_at) {
+		if (curtime - en.leave_at < EN_FADE) return;
+		if (en.phase == EN_BOARD && en.how.lineup) En_Enter(EN_LINEUP);
+		else if (en.potg == POTG_READY) En_Play();
+		else En_Finish();
+		return;
+	}
+	if (curtime - en.since < secs && !en.skip) return;
+	if (en.potg == POTG_COMING && !en.skip && curtime - en.began < EN_WAIT_MAX && !(en.phase == EN_BOARD && en.how.lineup)) return;
+	en.leave_at = curtime;
+}
+
+// Its demo up: on to the moment, then its play.
+static void En_Load(void)
+{
+	if (en.seeking) {
+		if (!cls.demoseeking) En_Enter(EN_POTG);
+	}
+	else if (cls.demoplayback && cls.state >= ca_active && demostarttime >= 0 && !cls.demoseeking) {
+		CL_Demo_Jump(en.from, 0, DST_SEEKING_NORMAL);
+		Cvar_SetValue(&cl_demospeed, 1);
+		en.seeking = true;
+	}
+	else if (curtime - en.since > EN_STALL) {
+		Com_Printf("QWLeague: the play of the game's demo would not play\n");
+		En_Finish();
+	}
+}
+
+// Through its player's eyes (the demo's player by that name).
+static void En_Track(void)
+{
+	int i;
+	if (curtime - en.tracked < EN_TRACK_EVERY) return;
+	en.tracked = curtime;
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		if (cl.players[i].spectator || !Result_SameName(cl.players[i].name, en.player)) continue;
+		if (!cl.spec_locked || cl.spec_track != i) Cbuf_AddText(va("track %d\n", cl.players[i].userid));
+		return;
+	}
+}
+
+// The play of the game, the screen down; over (its time, its ESC, its demo
+// gone): the screen up first, black, then on.
+static void En_Replay(void)
+{
+	if (!cls.demoplayback) { En_Finish(); return; }
+	if (cls.demoseeking) { Match_Want(MATCH_WANT_GAME); return; }
+	if (!en.settled) en.settled = curtime;
+	if (En_Skipped() || curtime - en.settled >= en.to - en.from) {
+		Match_Want(MATCH_WANT_SCREEN);
+		if (key_dest == key_menu && m_state == m_qwleague) En_Finish();
+		return;
+	}
+	Match_Want(MATCH_WANT_GAME);
+	En_Track();
+}
+
+// The sting over the game: its time, its ESC, or the game gone, and on.
+static void En_Over(void)
+{
+	Match_Want(MATCH_WANT_GAME);
+	if (en.how.slow) QWL_Host_SlowMouse(EN_SLOW_MOUSE);
+	if (curtime - en.since >= EN_OVER_SECS || En_Skipped() || cls.state != ca_active) {
+		if (en.how.slow) QWL_Host_LocalSpeed(0);
+		QWL_Host_ShowScores(false);
+		En_Enter(EN_BOARD);
+	}
+}
+
+void After_EndThink(void)
+{
+	qwl_qstate_t q = Match_QueueState();
+	if (en.phase || (af.at && !Result_SeriesOn(&af.r))) En_Report();
+	if ((en.phase || (af.at && !Result_SeriesOn(&af.r))) && !en.watched) en.potg = En_Potg();
+	if (!en.phase) return;
+	if ((q == Q_FOUND || q == Q_READY) && Match_Id() != en.how.session && !Match_Mocking()) {   // a match found: it's what's next
+		After_EndStop();
+		QWL_Demo_FetchCancel();   // (its demo off the line: the next game's)
+		en.watched = true;        // (nor asked after)
+		return;
+	}
+	switch (en.phase) {
+		case EN_OVER:   En_Over(); break;
+		case EN_BOARD:  En_Hold(EN_BOARD_SECS); break;
+		case EN_LINEUP: En_Hold(LINEUP_SECS); break;
+		case EN_LOAD:   Match_Want(MATCH_WANT_SCREEN); En_Load(); break;
+		case EN_POTG:   En_Replay(); break;
+		case EN_OFF:    break;
+	}
+}
+
+// Black over it, a cover coming or going.
+static void En_Cover(float k)
+{
+	if (k > 0) UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * min(k, 1.0f))));
+}
+
+// A held screen's covers: out of black over its first EN_FADE, into it once leaving.
+static void En_HoldCover(float t)
+{
+	En_Cover(max(1 - t / EN_FADE, en.leave_at ? (float)(curtime - en.leave_at) / EN_FADE : 0));
+}
+
+// The match's final board on its own over its map — flown over (the intro's
+// camera) while the game's there, else its shot — the way on in the corner.
+static void En_Board(float t)
+{
+	const qwl_result_t *r = Result_Last();
+	if (cls.state == ca_active && !cls.demoplayback) {
+		QWL_Host_Flyover(t);
+		En_Cover(EN_BOARD_SHADE);
+	}
+	else MatchFx_MapGround(r->map, 1, 1, AF_GROUND_DIM);
+	Scoreboard_Draw(r, t);
+	UI_Keycap(CW - EN_HINT_IN - UI_KeycapWidth(EN_HINT_H, "ESC", "CONTINUE"), CH - EN_HINT_IN, EN_HINT_H, "ESC", "CONTINUE");
+	En_HoldCover(t);
+}
+
+qbool Match_EndDraw(void)
+{
+	float t = (float)(curtime - en.since);
+	switch (en.phase) {
+		case EN_LOAD: case EN_POTG:   // (its seeks; the play of the game a frame before the screen goes)
+			En_Cover(1);
+			return true;
+		case EN_BOARD:
+			En_Board(t);
+			return true;
+		case EN_LINEUP:
+			Lineup_Draw(Result_Last(), t);
+			En_HoldCover(t);
+			return true;
+		case EN_OVER: case EN_OFF:
+			break;
+	}
+	return false;
+}
+
+qbool Match_EndKey(int key)
+{
+	qbool on = key == K_ESCAPE || key == K_MOUSE1 || key == K_ENTER || key == K_SPACE;
+	if (!en.phase) return false;
+	if (on && (en.phase == EN_BOARD || en.phase == EN_LINEUP)) en.skip = true;
+	else if (key == K_ESCAPE && en.phase == EN_LOAD) En_Finish();
+	return true;
+}
+
+qbool Match_EndOverlayUp(void)
+{
+	return en.phase == EN_OVER || en.phase == EN_POTG;
+}
+
+// TAB held: the match's board over all of it, at once, the game dimmed under
+// it (the game's own board, the replay's moment or the game's intermission,
+// isn't drawn while the end's views are up: QWL_Host_EndOverlay).
+static void En_TabBoard(void)
+{
+	if (!QWL_Host_ScoresUp()) return;
+	En_Cover(EN_BOARD_DIM);
+	Scoreboard_DrawStill(Result_Last());
+}
+
+// The sting over the game, into black at its end. The play of the game: out
+// of black, back into it at its end. TAB over either.
+void Match_EndOverlay(void)
+{
+	float t = (float)(curtime - en.since), secs = en.to - en.from;
+	if (en.phase == EN_OVER) {
+		Victory_Overlay(Result_SeriesWon(Result_Last()), t);
+		En_Cover((t - (EN_OVER_SECS - EN_FADE)) / EN_FADE);
+	}
+	else if (!en.settled) { En_Cover(1); return; }
+	else {
+		t = (float)(curtime - en.settled);
+		Con_ClearNotify();   // (the replay's console chatter: drawn over the bar, it would garble the tag)
+		Potg_Draw(en.player, t, secs);
+		En_Cover(max(1 - t / EN_FADE, (t - (secs - EN_FADE)) / EN_FADE));
+	}
+	En_TabBoard();
 }
 
 void After_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, af);
+	PERSIST(p, en);
 }

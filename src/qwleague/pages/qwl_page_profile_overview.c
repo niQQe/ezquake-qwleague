@@ -305,7 +305,7 @@ static float Ov_Maps(float rx, float rw, float y0, float top, const char *who, q
 {
 	int order[QWL_CAREER_MAPS], k, j, n;
 	float best = 1, y = top, e, old;
-	QWL_API_Career(who, qwl_profile_mode_ids[prof_mode], prof_season, &ov_career);
+	QWL_API_Career(who, qwl_profile_mode_ids[prof_mode], prof_season, QWL_GT_SOLO, &ov_career);
 	*metric = Rect(rx + rw - WP(200), y0, WP(200), OV_DROP);
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	Draw_OvTitle(rx, y0, rw - WP(210), "MAP COMPARISON");

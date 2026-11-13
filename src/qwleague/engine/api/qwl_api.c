@@ -207,6 +207,7 @@ void QWL_API_Init(void)
 
 	if (!(qwla_mutex = SDL_CreateMutex())) Com_Printf("QWLeague: no API lock (%s): its snapshots can tear\n", SDL_GetError());
 	QWLA_HttpInit();
+	QWLA_PingsInit();
 	PrefsLoad();
 
 	if ((env = getenv("QWL_API")) && env[0]) {
