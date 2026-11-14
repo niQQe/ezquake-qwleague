@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qsound.h"
 #include "qmb_particles.h"
 #include "cl_tent.h"
+#include "qwl_orb.h"
 
 extern cvar_t gl_no24bit;
 #ifdef EZQ_FAKEPROJ
@@ -776,6 +777,9 @@ static void CL_Parse_TE_EXPLOSION(vec3_t pos)
 
 static void CL_Parse_TE_TAREXPLOSION(vec3_t pos)
 {
+	if (QWL_Orb_Burst(pos))   // QWLeague: orb mode's burst, drawn and sounded as electricity (qwl_orb.c)
+		return;
+
 	if (amf_part_blobexplosion.value) {
 		VXBlobExplosion(pos);
 	}

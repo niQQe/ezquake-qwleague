@@ -35,6 +35,11 @@ handful of calls, each marked `QWLeague` where it sits:
 - **Engine defaults changed:** `s_khz` 44 (stock 11, `snd_main.c`),
   `MAX_MULTI_IMAGE_BATCH` 16384 (4096, `glm_draw.h`), and `qwl/` sounds kept
   stereo (`snd_mem.c`).
+- **Orb mode:** `cl_ents.c` hands KTX's orb (`k_orb`) to `QWL_Orb_Link`
+  instead of the trail code, and skips its sprite when that drew it in QMB;
+  `snd_main.c` adds `S_SetEntityOrigin` (declared in `qsound.h`) so the orb's
+  hum moves with it; `cl_tent.c` hands a blob explosion (`TE_TAREXPLOSION`)
+  to `QWL_Orb_Burst` first, which draws an orb's burst as electricity.
 - **Renderer registrations:** one-line entries marked `QWLeague 3D models`
   (*3D models* below).
 
@@ -139,6 +144,7 @@ src/qwleague/
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*): loading, joining to the GPU's buffers, drawing. |
 | `qwl_model3d_parse.c`, `qwl_model3d_internal.h` | The model parsers (.md3, Quake's .mdl, a character's .rig) with nothing of the renderer's, so they're tested and fuzzed on their own; the model as parsed, shared by the two. |
+| `qwl_orb.c` / `.h` | Orb mode's orb (KTX `k_orb`, sent as `progs/s_light.spr` with all three colour effects): a crackling white charge in QMB particles (a white sphere, thin arcs spinning round it on tilted orbits, redrawn on the orb each frame, bolts that strike nearby surfaces and spark), a flickering white rocket-sized light (`r_rocketlight`, `gl_rl_globe`), no trail, its hum kept on it; its burst when it runs out stuck (flash, shockwaves, bolts to the walls, sparks). |
 | `qwl_sha256.c` / `.h` | SHA-256 and base64url, for the sign-in's PKCE challenge. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |

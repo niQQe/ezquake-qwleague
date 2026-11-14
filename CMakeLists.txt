@@ -770,6 +770,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_model3d_parse.c
+        ${QWL_DIR}/engine/qwl_orb.c
         ${QWL_DIR}/engine/qwl_picload.c
         ${QWL_DIR}/engine/qwl_pool.c
         ${QWL_DIR}/engine/qwl_sha256.c

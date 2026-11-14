@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "teamplay.h"
 #include "cl_tent.h"
 #include "qwl_host.h"
+#include "qwl_orb.h"
 
 static int MVD_TranslateFlags(int src);
 void TP_ParsePlayerInfo(player_state_t *, player_state_t *, player_info_t *info);	
@@ -1354,7 +1355,11 @@ void CL_LinkPacketEntities(void)
 
 		// Add trails
 		VectorCopy(ent.origin, cent->lerp_origin);
-		if ((model->flags & ~EF_ROTATE) || model->modhint) {
+		if (QWL_Orb_Is(state)) {   // QWLeague: orb mode's orb, drawn as charge instead of its sprite (qwl_orb.c)
+			if (QWL_Orb_Link(state, ent.origin))
+				continue;
+		}
+		else if ((model->flags & ~EF_ROTATE) || model->modhint) {
 			CL_AddParticleTrail(&ent, cent, &cst_lt, state);
 		}
 

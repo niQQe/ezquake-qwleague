@@ -745,6 +745,19 @@ void S_StopSound (int entnum, int entchannel)
 	S_UnlockMixer();
 }
 
+// QWLeague: move every sound entnum is playing to origin (qwl_orb.c: the orb's hum)
+void S_SetEntityOrigin (int entnum, const vec3_t origin)
+{
+	unsigned int i;
+
+	S_LockMixer();
+	for (i = NUM_AMBIENTS; i < NUM_AMBIENTS + MAX_DYNAMIC_CHANNELS; i++) {
+		if (channels[i].sfx && channels[i].entnum == entnum)
+			VectorCopy(origin, channels[i].origin);
+	}
+	S_UnlockMixer();
+}
+
 static void S_StopSoundScript_f(void) {
 	S_StopSound(SELF_SOUND_ENTITY, 0);
 }
