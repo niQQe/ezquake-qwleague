@@ -42,7 +42,7 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/clans/", "clan" },                    { "/api/clans", "clans" },
 	{ "/api/players/search", "find" },            { "/api/friends/requests", "friend_requests" },
 	{ "/api/friends", "friends" },                { "/api/notifications", "notifications" },
-	{ "/api/shop/balance", "shop" },
+	{ "/api/shop/balance", "shop" },             { "/api/shop/reward/", "reward" },
 	{ "/api/tournaments/", "tournament" },        { "/api/tournaments", "tournaments" },
 	{ "/api/sessions/", "highlights" },
 };

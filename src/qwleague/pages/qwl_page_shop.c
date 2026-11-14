@@ -22,7 +22,6 @@ typedef char shop_hits_fit[(int)HIT_SHEQUIP < (int)QWL_HITS_PROFILE ? 1 : -1];  
 
 #define SHOP_TABS      5
 static const char *const shop_tab_names[SHOP_TABS] = { "FEATURED", "COVERS", "FRAMES", "AVATARS", "LEGACY" };   // (HOME's boxes open it on one by its index)
-#define RUNE_ASPECT    (99.0f / 128.0f)   // the rune's art (web /rune.png), w / h
 
 static int    shop_tab = 0;
 static int    shop_sel = -1;            // catalog index in the try-on panel
@@ -124,7 +123,7 @@ static void Draw_ShopTile(qwl_rect_t r, int ci, int slot, float dt)
 			UI_TextAt(x, y, o, "In your collection");
 		}
 		else {
-			UI_Pic(Rect(x + 2 * s, y - 2 * s, 16 * s * RUNE_ASPECT, 16 * s), "rune", 1.0f);
+			UI_Pic(Rect(x + 2 * s, y - 2 * s, 16 * s * QWL_RUNE_ASPECT, 16 * s), "rune", 1.0f);
 			UI_TextAt(x + 22 * s, y, pr, FmtThousands(it->price));
 		}
 	}
@@ -239,7 +238,7 @@ static void Draw_ShopPanel(qwl_rect_t r)
 			const char *p = FmtThousands(it->price);
 			float w = UI_TextWidth(pv, p) + 34;
 			pl.track = 0.3f;
-			UI_Pic(Rect(in.x + (in.w - w) / 2 + 3, in.y - 2, 26 * RUNE_ASPECT, 26), "rune", 1.0f);
+			UI_Pic(Rect(in.x + (in.w - w) / 2 + 3, in.y - 2, 26 * QWL_RUNE_ASPECT, 26), "rune", 1.0f);
 			UI_TextAt(in.x + (in.w - w) / 2 + 34, in.y, pv, p);
 			UI_TextBox(Rect(in.x, in.y + UI_CapHeight(pv) + 10, in.w, 0), pl, HA_CENTER, VA_TOP,
 			           runes >= 0 ? va("YOU HAVE %s RUNES", FmtThousands(runes)) : "RUNES");
@@ -294,7 +293,7 @@ static float Draw_ShopWallet(float right, float y)
 	double t = UI_Now();
 	qwl_text_t num = TS(F_DISPLAY, 20, 0.01f, runes >= 0 ? COL_CREAM : COL_FG_DIM);
 	const char *bal = runes >= 0 ? FmtThousands(runes) : "-";
-	float rw = WALLET_RUNE * RUNE_ASPECT, w = 16 + rw + 12 + UI_TextWidth(num, bal) + 20, sc = WALLET_RUNE / 20;
+	float rw = WALLET_RUNE * QWL_RUNE_ASPECT, w = 16 + rw + 12 + UI_TextWidth(num, bal) + 20, sc = WALLET_RUNE / 20;
 	qwl_rect_t r = Rect(right - w, y, w, WALLET_H);
 	float cx = r.x + 16 + rw / 2, cy = r.y + WALLET_H / 2, breath = (float)sin(t * 2.1), hs = WALLET_RUNE * 3.4f * (1 + 0.04f * breath);
 

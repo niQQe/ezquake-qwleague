@@ -274,6 +274,38 @@ static void Events(void)
 	CHECK(sys.text[0] == '\0');   // (none up: the fixture's message is null)
 }
 
+// A match's payout (GET /api/shop/reward/<id>) against its fixture; what isn't
+// one refused: nothing paid (null, out of range), a boost without its name or
+// with a multiplier that isn't one dropped, a balance that isn't one unsaid.
+static void Reward_Is(int id, const char *json, int runes, int balance, qbool event)
+{
+	static qwl_reward_t rw;
+	Fake_Answer(json, strlen(json));
+	GET(QWL_API_MatchReward(id, &rw));
+	Fake_Answer(NULL, 0);
+	READY(rw);
+	CHECK(rw.runes == runes && rw.balance == balance && (rw.event[0] != '\0') == event && (rw.multiplier > 0) == event);
+}
+
+static void Reward(void)
+{
+	static qwl_reward_t rw, none;
+	json_t *r = Fixture("reward"), *ev = json_object_get(r, "event");
+	GET(QWL_API_MatchReward(5562, &rw));
+	READY(rw);
+	CHECK(rw.runes == (int)json_integer_value(json_object_get(r, "runes")));
+	CHECK(rw.balance == (int)json_integer_value(json_object_get(r, "balance")));
+	CHECK_STR(rw.event, json_string_value(json_object_get(ev, "name")));
+	CHECK(fabs(rw.multiplier - json_number_value(json_object_get(ev, "multiplier"))) < 0.01);
+	json_decref(r);
+	GET(QWL_API_MatchReward(0, &none));
+	CHECK(none.state == QWL_LADDER_EMPTY);
+	Reward_Is(9101, "{\"runes\":null,\"won\":null,\"balance\":40,\"event\":null}", 0, 40, false);
+	Reward_Is(9102, "{\"runes\":-5,\"balance\":-1,\"event\":{\"name\":\"X\",\"multiplier\":1e9}}", 0, -1, false);
+	Reward_Is(9103, "{\"runes\":25,\"balance\":\"lots\",\"event\":{\"multiplier\":2}}", 25, -1, false);
+	Reward_Is(9104, "{\"runes\":2000000,\"balance\":10,\"event\":{\"name\":\"Double\",\"multiplier\":2}}", 0, 10, true);
+}
+
 // The hand-written answers (fixtures a session would get) and the rules the
 // parsers enforce on what they read.
 static void Rules(void)
@@ -310,6 +342,7 @@ static void Rules(void)
 	GET(QWL_API_Runes());
 	CHECK(QWL_API_Runes() == 350);
 	CHECK(QWL_API_Owns("cover-7") && !QWL_API_Owns("cover-8"));
+	Reward();
 
 	// a cut answer: refused (FAILED), never half a snapshot
 	{

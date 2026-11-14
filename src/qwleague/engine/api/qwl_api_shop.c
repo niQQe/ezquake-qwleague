@@ -8,6 +8,8 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api_internal.h"
 #include "qwl_host.h"
 
+#include <limits.h>
+
 // GET /api/shop/balance: the account's runes and what it owns, a snapshot
 // fresh for 30 s, fetched again after a purchase.
 #define SHOP_OWNED_MAX 512
@@ -52,6 +54,43 @@ static const shop_t *Shop(void)
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	return in && shop.state == QWL_LADDER_READY ? &shop : NULL;
+}
+
+// GET /api/shop/reward/<id>: a match's payout to this account. A count out of
+// range isn't one (nothing paid, the balance not said); an event's boost is
+// kept only with its name and a sane multiplier.
+#define REWARD_MAX      1000000      // a match's runes: more than this isn't one
+#define REWARD_MULT_MAX 100.0        // an event's boost: more than this isn't one
+
+static void Parse_Reward(json_t *root, void *out)
+{
+	qwl_reward_t *R = (qwl_reward_t *)out;
+	json_t *ev = json_object_get(root, "event"), *bal = json_object_get(root, "balance");
+	json_int_t runes = json_integer_value(json_object_get(root, "runes")), b = json_integer_value(bal);
+	double mult = json_number_value(json_object_get(ev, "multiplier"));   // (0 when it isn't a number)
+	R->runes = runes > 0 && runes <= REWARD_MAX ? (int)runes : 0;
+	R->balance = json_is_integer(bal) && b >= 0 && b <= INT_MAX ? (int)b : -1;
+	QWLA_CopyStr(ev, "name", R->event, sizeof(R->event));
+	R->multiplier = R->event[0] && isfinite(mult) && mult > 0 && mult <= REWARD_MULT_MAX ? (float)mult : 0;   // (in range: then narrowed)
+	if (R->multiplier <= 0) R->event[0] = '\0';
+}
+
+static qwla_cache_t kc_reward = QWLA_CACHE_ME(qwl_reward_t, Parse_Reward, QWL_REWARD_POLL);
+
+void QWL_API_MatchReward(int match_id, qwl_reward_t *out)
+{
+	char key[96], path[64];
+	qbool in;
+	SDL_LockMutex(qwla_mutex);
+	in = qwla_session[0] != '\0';
+	SDL_UnlockMutex(qwla_mutex);
+	if (match_id <= 0 || !in) {   // nothing to ask (no slot's leftover handed back)
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	snprintf(key, sizeof(key), "reward|%d", match_id);
+	snprintf(path, sizeof(path), "/api/shop/reward/%d", match_id);
+	QWLA_CacheGet(&kc_reward, key, path, out);
 }
 
 int QWL_API_Runes(void)

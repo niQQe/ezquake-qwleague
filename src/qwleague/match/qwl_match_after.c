@@ -280,7 +280,7 @@ qbool After_Pointer(void)
 #define EN_BOARD_DIM   0.7f    // (TAB's board over the game: the game dimmed under it this much)
 #define EN_HINT_H      30      // (the board's way on: a keycap this tall, this far in from the corner)
 #define EN_HINT_IN     40
-#define EN_SLOW_SPEED  100.0f  // the mock's game slowed under the sting: its top speed (KTX's 320)...
+#define EN_SLOW_SPEED  100.0f  // a local game slowed under the sting (the mock's): its top speed (KTX's 320; its epilogue the same)...
 #define EN_SLOW_MOUSE  0.3f    // ...the mouse turning this much slower
 typedef enum { EN_OFF, EN_OVER, EN_BOARD, EN_LINEUP, EN_LOAD, EN_POTG } en_phase_t;
 typedef enum { POTG_COMING, POTG_READY, POTG_NONE } en_potg_t;

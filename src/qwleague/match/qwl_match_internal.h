@@ -231,7 +231,7 @@ const qwl_result_t *Result_Last(void);          // the last map's
 qbool Result_FromGame(const qwl_mm_t *mt);      // a map of match mt just ended (its server's intermission): its result (false: it's had it)
 void  Result_FromSession(const qwl_mm_t *mt);   // ...its series over by the server's word alone (no map's end seen): its result
 void  Result_Refresh(const qwl_mm_t *mt);       // ...the session moved on: the views told
-void  Result_Mock(int mode, qwl_after_mock_t kind);   // ...made up (qwl_mock score ...)
+void  Result_Mock(int code, qwl_after_mock_t kind);   // ...made up (qwl_mock score ...)
 void  Result_MockReport(const qwl_matchrep_t *mr, qbool won);   // ...a past series as its report has it (the mocks; won: yours its winners)
 qbool Result_SameName(const char *a, const char *b);   // two players' names the same, colours and case aside
 qbool Result_ApplyReport(const qwl_matchrep_t *mr);   // ...its series' report onto it: the map's numbers, your QWLR (false: not its)
@@ -246,7 +246,8 @@ void  After_Show(const qwl_result_t *r);
 void  After_Update(const qwl_result_t *r);        // ...the server's newer word on it
 void  After_ShowProgress(const qwl_result_t *r);  // ...the series over, straight to its progression (its summary seen)
 // The series over, from its end on (the end's run): the sting over its game
-// (in_game: its end seen there; slow: the mock's game slowed under it), its
+// (in_game: its end seen there; slow: the game slowed under it — the mock's
+// local one by the client, a real one by KTX's epilogue — the mouse too), its
 // final board on a screen of its own, the line-up (lineup), its play of the
 // game, then its views (from its summary, the sting seen). session: its
 // match (its play of the game's).
@@ -283,7 +284,7 @@ qbool Victory_SummaryHolds(const qwl_result_t *r, float t);
 typedef struct {
 	int before, delta, shown;
 	float pos;                 // ...where it's got to, between points (the bar glides on it: the count ticks)
-	qbool known, quick_play;   // quick_play: none at stake (nothing to wait for)
+	qbool known;
 } victory_elo_t;
 victory_elo_t Victory_Elo(const qwl_result_t *r, float k);
 typedef struct {

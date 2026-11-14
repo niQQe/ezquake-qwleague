@@ -181,6 +181,24 @@ void  QWL_API_Buy(const char *cosmetic_id);
 void  QWL_API_Equip(const char *avatar_id, const char *cover_id, const char *frame_id);
 qwl_act_state_t QWL_API_Action(char *msg, size_t n);   // message for OK / FAILED
 void  QWL_API_ActionClear(void);
+// What this account earned for a finished match: GET /api/shop/reward/<id>
+// (id: the series' recorded match, its report's) — the ledger's own row, so
+// the amount credited. runes 0: nothing (not paid — capped for the day, a
+// forfeit, a test match, a fixture — or not landed yet: asked again every
+// QWL_REWARD_POLL seconds while asked for). id <= 0, or no one signed in:
+// nothing asked (*out zeroed: EMPTY). The account's (another account's
+// answer dropped). Main thread.
+#define QWL_REWARD_POLL 3
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   runes, balance;     // balance: the account's after it (-1: not said)
+	char  event[40];          // the event that boosted it ("": none)...
+	float multiplier;         // ...this many times (0: none)
+	char  error[QWL_ERROR_LEN];
+} qwl_reward_t;
+void  QWL_API_MatchReward(int match_id, qwl_reward_t *out);
 
 // Clans: GET /api/clans?mode= (the directory) and /api/clans/<mode>/<slug>.
 #define QWL_CLANS_MAX     40

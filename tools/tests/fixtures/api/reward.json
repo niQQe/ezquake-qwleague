@@ -1,0 +1,10 @@
+{
+ "runes": 300,
+ "won": true,
+ "balance": 1537,
+ "event": {
+  "name": "Halloween",
+  "recurring_key": "halloween",
+  "multiplier": 3
+ }
+}

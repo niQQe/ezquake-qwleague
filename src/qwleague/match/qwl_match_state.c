@@ -36,6 +36,7 @@ flow's views read it.
 #define MS_READY_STALL   10.0     // the way in stalled (ESC steps out of it): the ready check this long past its time, still on...
 #define MS_DRAW_STALL    15.0     // ...the vote this long past its time, no draw...
 #define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up
+#define MS_KTX_PROTO     1        // userinfo `qwl` on its server: this client, as KTX knows it (its epilogue; 1: the first)
 #define MS_END_WAIT      5.0      // the series over (the server's word) with no map's end seen here: VICTORY / DEFEAT from its word after this
 
 static int          picked;                 // the queue PLAY has picked (Match_Pick): a search from nothing starts there
@@ -123,6 +124,14 @@ static qwl_ktx_t Game_Ktx(void)
 	return KTX_WARMUP;   // Standby, Forcestart, or nothing yet
 }
 
+// KTX's epilogue on: the series over, its game going on a few seconds more,
+// slowed, before the intermission, for the players on this client (serverinfo
+// qwl_epilogue: its seconds; those on any other are in KTX's intermission at once).
+static qbool Game_Epilogue(void)
+{
+	return cls.state == ca_active && Info_ValueForKey(cl.serverinfo, "qwl_epilogue")[0];
+}
+
 // ---------------------------------------------------------------------------
 // its server
 
@@ -134,7 +143,8 @@ static qbool Server_Clean(const char *s, const char *also)
 }
 
 // Join the match's server: this match's token in the userinfo KTX checks
-// (its CanConnect), as a player. Both come from the API: only what a token
+// (its CanConnect), and `qwl` saying it's this client (KTX's epilogue: for
+// those on it only), as a player. Both come from the API: only what a token
 // and an address can be made of goes into the command (anything else: why it
 // can't be joined). Your own `spectator` is kept, to put back once the match
 // is over (Server_Forget).
@@ -150,11 +160,11 @@ static void Server_Join(void)
 	joined_for = mm.session_id;
 	joined_real = curtime;
 	join_tries++;
-	Cbuf_AddText(va("setinfo qwleague_token \"%s\"; spectator 0; connect %s\n", mm.token, mm.server));
+	Cbuf_AddText(va("setinfo qwleague_token \"%s\"; setinfo qwl %d; spectator 0; connect %s\n", mm.token, MS_KTX_PROTO, mm.server));
 }
 
-// The token out of your userinfo (your `spectator` as it was) whenever it
-// could reach a server that isn't its match's: on any other server, even
+// The token and `qwl` out of your userinfo (your `spectator` as it was)
+// whenever it could reach a server that isn't its match's: on any other server, even
 // mid-series (Server_Join puts it back on the way in again); between servers
 // once the match is over. Every frame, before anything's joined (a join's
 // connect is queued after the setinfo this queues).
@@ -166,7 +176,7 @@ static void Server_Forget(void)
 	if (!token_for) return;
 	if (cls.state >= ca_connected ? Queue_OnServer(&mm_played) || (on && Queue_OnServer(&mm)) : on && !elsewhere) return;
 	for (c = spectator_was; *c; c++) if (!isalnum((unsigned char)*c)) { spectator_was[0] = '\0'; break; }   // (only what a setting can be)
-	Cbuf_AddText(va("setinfo qwleague_token \"\"; spectator \"%s\"\n", spectator_was));
+	Cbuf_AddText(va("setinfo qwleague_token \"\"; setinfo qwl \"\"; spectator \"%s\"\n", spectator_was));
 	token_for = 0;
 }
 
@@ -278,14 +288,15 @@ static void Queue_SeriesEnded(void)
 	ended_at = 0;
 	how.session = ingame_session;
 	how.in_game = over_for == ingame_session && Queue_OnServer(&mm_played);
-	how.slow = how.lineup = false;
+	how.slow = how.in_game && Game_Epilogue();   // (its mouse slowed with the game: KTX slows the players)
+	how.lineup = false;
 	After_End(&how);
 }
 
 // The match you've played in, kept as it last stood: the server's newer word
 // on its map (the series over too: its session finished); a map of it ended
-// (its server's intermission), its result — mid-series the screen up for it
-// there and then; the last map's (the series over by it: KTX reports the
+// (its server's intermission; the series' last, its epilogue), its result —
+// mid-series the screen up for it there and then; the last map's (the series over by it: KTX reports the
 // series as it ends) kept for once the game's been left (Queue_SeriesEnded).
 static void Queue_Played(void)
 {
@@ -294,7 +305,7 @@ static void Queue_Played(void)
 		Result_Refresh(&mm);
 	}
 	else if (ingame_session && mm.session_id == ingame_session && mm.status >= QWL_SS_FINISHED) Result_Refresh(&mm);   // its session over: the series' end
-	if (ingame_session && mm_played.session_id == ingame_session && cl.intermission && cls.state == ca_active
+	if (ingame_session && mm_played.session_id == ingame_session && (cl.intermission || Game_Epilogue()) && cls.state == ca_active
 	    && Queue_OnServer(&mm_played) && Result_FromGame(&mm_played)) {
 		if (!Result_SeriesOn(Result_Last())) over_for = ingame_session;
 		else {

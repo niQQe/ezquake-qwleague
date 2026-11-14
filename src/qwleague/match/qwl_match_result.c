@@ -226,11 +226,12 @@ static void Result_MockSeries(qwl_result_t *r, unsigned seed)
 // you among yours — made-up stats a player of that kind could have, a map of
 // the mode's pool; each side by frags. A map mid-series (1 or 2 of 3: on 2,
 // the one before won by this one's loser), or the last (3 of 3, 1-1 before
-// it: yours taking it, or for a defeat theirs).
-void Result_Mock(int mode, qwl_after_mock_t kind)
+// it: yours taking it, or for a defeat theirs). `code`: the mode's, with
+// MATCH_QUICK a Quick Play game (its one map, no rating).
+void Result_Mock(int code, qwl_after_mock_t kind)
 {
 	qwl_result_t *r = &result;
-	int side = max(1, qwl_modes[mode].team_size), i, k;
+	int mode = code & ~MATCH_QUICK, side = max(1, qwl_modes[mode].team_size), i, k;
 	const qwl_roster_t *ro = Match_RosterMock(2 * side);
 	unsigned seed = (unsigned)(curtime * 1000);
 	memset(r, 0, sizeof(*r));
@@ -259,14 +260,15 @@ void Result_Mock(int mode, qwl_after_mock_t kind)
 	strlcpy(r->side[0], side == 1 && r->n_us ? r->p[0].name : "Clan 1", sizeof(r->side[0]));
 	strlcpy(r->side[1], side == 1 && r->n > r->n_us ? r->p[r->n_us].name : "Clan 2", sizeof(r->side[1]));
 	strlcpy(r->mode, Match_ModeName(mode), sizeof(r->mode));
-	r->maps = MATCH_BEST_OF;
-	if (kind == AFTER_MAP) {
+	r->quick_play = (code & MATCH_QUICK) != 0;
+	r->maps = r->quick_play ? 1 : MATCH_BEST_OF;
+	if (kind == AFTER_MAP && !r->quick_play) {
 		r->map_no = 1 + (int)(seed % 2);
 		r->won_us = r->map_no == 2 && Result_Frags(r, 1) <= Result_Frags(r, 2);
 	}
 	else {
-		r->map_no = MATCH_BEST_OF;
-		r->won_us = 1;
+		r->map_no = r->maps;
+		r->won_us = r->maps / 2;   // (level before the last)
 	}
 	r->won_them = r->map_no - 1 - r->won_us;
 	Result_MockSeries(r, seed);
@@ -275,8 +277,8 @@ void Result_Mock(int mode, qwl_after_mock_t kind)
 		strlcpy(r->end_body, "The other side left and didn't come back in time.", sizeof(r->end_body));
 		r->map_forfeit = true;
 	}
-	r->elo_delta = kind == AFTER_DEFEAT ? -14 : 18;   // (made up)
-	r->elo_known = kind != AFTER_MAP;
+	r->elo_delta = r->quick_play ? 0 : kind == AFTER_DEFEAT ? -14 : 18;   // (made up)
+	r->elo_known = kind != AFTER_MAP && !r->quick_play;
 	r->qwlr = kind == AFTER_MAP ? -1 : kind == AFTER_DEFEAT ? 0.7f + 0.4f * Hash01((int)seed) : 1.2f + 0.9f * Hash01((int)seed);
 	result_map[0] = '\0';
 }

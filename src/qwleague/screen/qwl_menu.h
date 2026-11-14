@@ -259,6 +259,7 @@ float ArriveIn(float t, float at, float dur);   // an element arriving `at` into
 float PushAlpha(float a);     // what's drawn till PopAlpha a times as opaque...
 void  PopAlpha(float old);
 void  Draw_Embers(qwl_rect_t r, int n, float a);   // n embers rising through r from its foot, a of them (HOME, the tournament stage)
+#define QWL_RUNE_ASPECT (99.0f / 128.0f)   // the Runes' art ("rune", the web's /rune.png): its width over its height
 
 // ---- words and figures (qwl_fmt.c)
 const char *FmtDelta(int d);           // "+12", "-4", "0"

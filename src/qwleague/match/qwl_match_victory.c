@@ -242,7 +242,6 @@ victory_elo_t Victory_Elo(const qwl_result_t *r, float k)
 	qwl_me_t me = QWL_API_Me();
 	victory_elo_t v;
 	v.known = r->elo_known;
-	v.quick_play = r->quick_play;
 	v.delta = r->elo_known ? r->elo_delta : 0;
 	v.before = (r->real ? me.elo : MatchMock_Elo()) - v.delta;
 	v.shown = v.before + (int)(v.delta * k + (v.delta < 0 ? -0.5f : 0.5f));
@@ -368,8 +367,7 @@ static void Su_Elo(qbool won, const victory_elo_t *v, float e)
 	lt.track = 0.3f;
 	UI_TextBox(Rect(right - 400, y, 400, 14), lt, HA_RIGHT, VA_MIDDLE, "ELO");
 	UI_TextBox(Rect(right - 400, y + 16, 400, SU_ELO_PX), nt, HA_RIGHT, VA_MIDDLE, num);
-	pill = v->known && v->delta ? va("%s   %+d", won ? "VICTORY" : "DEFEAT", v->shown - v->before) : v->known ? "NO CHANGE"
-	     : v->quick_play ? "QUICK PLAY  -  NO RATING" : "PENDING";
+	pill = v->known && v->delta ? va("%s   %+d", won ? "VICTORY" : "DEFEAT", v->shown - v->before) : v->known ? "NO CHANGE" : "PENDING";
 	pw = UI_TextWidth(pt, pill) + 28;
 	pr = Rect(right - UI_TextWidth(nt, num) - 18 - pw, y + 16 + (SU_ELO_PX - SU_PILL_H) / 2, pw, SU_PILL_H);
 	UI_Fill(pr, v->known && v->delta ? (v->delta > 0 ? COL_WIN_DEEP : COL_LOSS_DEEP) : COL_ROW);
@@ -392,6 +390,113 @@ static void Su_Qwlr(const qwl_result_t *r, float e, float k)
 	UI_TextBox(Rect(tr - 400, cy - 44, 400, 14), lt, HA_RIGHT, VA_MIDDLE, "QWLR - THIS SERIES");
 	UI_TextBox(Rect(tr - 400, cy - 28, 400, 50), nt, HA_RIGHT, VA_MIDDLE, known ? va("%.2f", q) : "-");
 	UI_TextBox(Rect(tr - 400, cy + 26, 400, 14), bt, HA_RIGHT, VA_MIDDLE, known ? UI_QwlrTier(r->qwlr) : "PENDING");
+	PopAlpha(o);
+}
+
+// The left (QWLR's mirror): the Runes this match earned you — the rune, its
+// count, the event that boosted it, your balance after — revealed as the web
+// does it once the Elo's counted (or when the payout comes in, if later): a
+// charge of light at the rune, its landing (a flash, a ring going out, embers
+// flung up), the count running up; then the rune's light breathing. The
+// payout's the server's own (QWL_API_MatchReward: the ledger's row, asked
+// after till it's in); nothing paid, nothing shown. Made up for a mock's
+// result (the web's preview amounts: a win's, a loss's).
+#define SR_AT        (SU_COUNT_AT + SU_COUNT_T + 0.45f)   // in from here (the summary's seconds)...
+#define SR_CHARGE    0.3f    // ...its light drawn in this long, then it lands...
+#define SR_COUNT_AT  0.45f   // ...the count running from here over this
+#define SR_COUNT_T   1.0f
+#define SR_FLASH_T   0.35f   // its landing's flash going over this; the rune popping to its size over this
+#define SR_POP_T     0.3f
+#define SR_BREATH    1.7     // its light breathing this fast after (radians a second)
+#define SR_RUNE_H    84      // the rune this tall, its text this far right of it
+#define SR_GAP       18
+#define SR_EMBERS    16      // embers flung off it at the landing: this many, living up to this long
+#define SR_EMBER_T   1.1f
+#define SR_RING_T    0.55f   // the ring out to this many times the rune over this
+#define SR_RING_R    2.6f
+#define SR_MOCK_WIN  100     // (mock) a win's payout, a loss's, the balance before it
+#define SR_MOCK_LOSS 25
+#define SR_MOCK_BAL  1237
+
+typedef struct { int runes, balance; char event[48]; float at; } su_pay_t;
+
+TRANSIENT static qwl_reward_t su_rw;          // the match's payout as the server has it...
+TRANSIENT static int          su_rw_for = -1; // ...for this report...
+TRANSIENT static float        su_rw_at = -1;  // ...in since this second of the summary (-1: not yet)
+
+// The payout (false: none, or not in yet): the server's, asked after till it's
+// in, or the mock's made up.
+static qbool Su_Payout(const qwl_result_t *r, qbool won, float s, su_pay_t *p)
+{
+	memset(p, 0, sizeof(*p));
+	if (!r->real) {
+		p->runes = won ? SR_MOCK_WIN : SR_MOCK_LOSS;
+		p->balance = SR_MOCK_BAL + p->runes;
+		return true;
+	}
+	if (su_rw_for != r->report || s < su_rw_at) {   // another match's, or its summary over again
+		memset(&su_rw, 0, sizeof(su_rw));
+		su_rw_for = r->report;
+		su_rw_at = -1;
+	}
+	if (su_rw.runes <= 0 && r->report > 0) QWL_API_MatchReward(r->report, &su_rw);
+	if (su_rw.runes <= 0) return false;
+	if (su_rw_at < 0) su_rw_at = s;
+	p->runes = su_rw.runes;
+	p->balance = su_rw.balance;
+	p->at = su_rw_at;
+	if (su_rw.event[0]) snprintf(p->event, sizeof(p->event), "%gX %s", su_rw.multiplier, UI_Upper(su_rw.event));
+	return true;
+}
+
+// The rune's light at (cx, cy), t seconds into the reveal: drawn in, the
+// landing's flash, ring and embers, then breathing.
+static void Su_RuneLight(float cx, float cy, float t)
+{
+	float ch = Clamp01(t / SR_CHARGE), land = t - SR_CHARGE, ring = Clamp01(land / SR_RING_T);
+	float flash = land < 0 ? 0 : 1 - Clamp01(land / SR_FLASH_T), rd = SR_RUNE_H * SR_RING_R * EaseOutCubic(ring);
+	float breath = 0.5f + 0.5f * (float)sin(UI_AnimTime() * SR_BREATH);
+	int i;
+	UI_BlendAdd();
+	MatchFx_Light(cx, cy, SR_RUNE_H * 2.2f, SR_RUNE_H * 2.2f, "glow-white", COL_EMBER_HALO,
+	              land < 0 ? 0.5f * ch * ch : 0.3f + 0.08f * breath + 0.4f * flash);
+	MatchFx_Light(cx, cy, SR_RUNE_H * 1.1f, SR_RUNE_H * 1.1f, "glow-white", COL_EMBER_CORE, 0.9f * flash);
+	if (ring > 0 && ring < 1) MatchFx_Light(cx, cy, rd, rd, "ring-soft", COL_EMBER_AMBER, (1 - ring) * (1 - ring) * 0.8f);
+	for (i = 0; i < SR_EMBERS; i++) {   // flung out and up, slowing, going out
+		float life = SR_EMBER_T * (0.55f + 0.45f * Hash01(i * 5)), u = land / life, a = (float)M_PI * (0.15f + 0.7f * Hash01(i * 3));
+		float v = SR_RUNE_H * (1.2f + 1.6f * Hash01(i * 7)), tt = EaseOutCubic(Clamp01(u)) * life, d = 3 + 4 * Hash01(i * 11);
+		if (u <= 0 || u >= 1) continue;
+		MatchFx_Light(cx + (float)cos(a) * v * tt * (i % 2 ? 1 : -1), cy - (float)sin(a) * v * tt, d, d * 2.5f, "glow-white",
+		              ColorMix(COL_EMBER_CORE, COL_EMBER_AMBER, Hash01(i * 13)), (1 - u) * 0.95f);
+	}
+	UI_BlendNormal();
+}
+
+// The payout, s seconds into the summary: the rune in its light, beside it
+// RUNES EARNED over the count, the event's boost and your balance under it
+// (laid out as QWLR is, mirrored).
+static void Su_Runes(const qwl_result_t *r, qbool won, float s)
+{
+	su_pay_t p;
+	float t, k, rh, rw, x = SU_MARGIN, cy = CH * SU_QWLR_Y, tx, o;
+	qwl_text_t lt = TLabel(12, COL_FG_2), nt = THead(48, COL_CREAM), et = TLabel(12, COL_WIN);
+	qwl_text_t bt = TLabel(12, COL_FG_DIM);
+	if (!Su_Payout(r, won, s, &p) || (t = s - max(SR_AT, p.at)) <= 0) return;
+	k = EaseOutCubic(Clamp01((t - SR_COUNT_AT) / SR_COUNT_T));
+	rh = SR_RUNE_H * (t < SR_CHARGE ? 0.7f + 0.15f * (t / SR_CHARGE) : 0.85f + 0.15f * EaseOutBack(Clamp01((t - SR_CHARGE) / SR_POP_T)));
+	rw = rh * QWL_RUNE_ASPECT;
+	tx = x + SR_RUNE_H * QWL_RUNE_ASPECT + SR_GAP;
+	Su_RuneLight(x + SR_RUNE_H * QWL_RUNE_ASPECT / 2, cy, t);
+	o = PushAlpha(ArriveIn(t, 0, SR_CHARGE));
+	UI_Pic(Rect(x + (SR_RUNE_H * QWL_RUNE_ASPECT - rw) / 2, cy - rh / 2, rw, rh), "rune", 1.0f);
+	PopAlpha(o);
+	o = PushAlpha(ArriveIn(t, SR_CHARGE, SU_IN_T));
+	lt.track = et.track = bt.track = 0.3f;
+	UI_TextBox(Rect(tx, cy - 44, 400, 14), lt, HA_LEFT, VA_MIDDLE, "RUNES EARNED");
+	UI_TextBox(Rect(tx, cy - 28, 400, 50), nt, HA_LEFT, VA_MIDDLE, va("+%d", (int)(p.runes * k + 0.5f)));
+	if (p.event[0]) UI_TextBox(Rect(tx, cy + 26, 400, 14), et, HA_LEFT, VA_MIDDLE, p.event);
+	if (p.balance >= 0)
+		UI_TextBox(Rect(tx, cy + (p.event[0] ? 46 : 26), 400, 14), bt, HA_LEFT, VA_MIDDLE, va("%s TOTAL", FmtThousands(p.balance)));
 	PopAlpha(o);
 }
 
@@ -533,16 +638,43 @@ static void Su_Bar(color_t c, const victory_elo_t *v, float e, float flash)
 }
 
 
-// The summary, s seconds since it began: each part coming in after the last;
-// a promotion's beats round its emblem as its count crosses the line
-// (qwl_match_rankup.c).
-static void Su_Draw(const qwl_result_t *r, qbool won, color_t c, float s)
+// The middle, a Quick Play game's (no rating at stake: no tier, no Elo, no
+// way to the next): what it was, lit from above as the emblem is, then what
+// that means under it (the website's words).
+#define SU_QP_PX      72      // what it was this big; what it means this big, this far under it
+#define SU_QP_BODY_PX 18
+#define SU_QP_GAP     22
+
+static void Su_Unrated(float e1, float e2)
+{
+	float cx = CW / 2, cy = CH * SU_EMBLEM_Y, o;
+	qwl_text_t tt = THead(SU_QP_PX, COL_WHITE), bt = TBody(SU_QP_BODY_PX, COL_FG_DIM);
+	tt.track = 0.04f;
+	if (e1 > 0) {
+		UI_BlendAdd();   // the light from above
+		UI_PicTint(Rect(cx - SU_EMBLEM * 0.55f, 0, SU_EMBLEM * 1.1f, cy), "light-band", COL_WHITE, 0.16f * e1);
+		UI_BlendNormal();
+		o = PushAlpha(e1);
+		UI_TextBox(Rect(0, cy - SU_QP_PX / 2 + SU_RISE * (1 - e1), CW, SU_QP_PX), tt, HA_CENTER, VA_MIDDLE, "QUICK PLAY");
+		PopAlpha(o);
+	}
+	if (e2 > 0) {
+		o = PushAlpha(e2);
+		UI_TextBox(Rect(0, cy + SU_QP_PX / 2 + SU_QP_GAP, CW, SU_QP_BODY_PX + 4), bt, HA_CENTER, VA_MIDDLE,
+		           "This match doesn't move your ladder rating.");
+		PopAlpha(o);
+	}
+}
+
+// A rated game's parts: your tier's emblem, your Elo, the way to the next
+// tier, a promotion's beats round the emblem as the count crosses the line
+// (qwl_match_rankup.c). When the way on comes in (the summary's seconds).
+static float Su_Rated(const qwl_result_t *r, qbool won, color_t c, float s)
 {
 	rankup_t ru;
 	rankup_look_t look;
 	victory_elo_t v = Rankup_Count(r, s, &ru);
 	su_emblem_t em;
-	static const match_button_t buttons[] = { { HIT_AFTER_REQUEUE, BTN_MUTED, "REQUEUE" }, { HIT_AFTER_NEXT, BTN_PRIMARY, "NEXT" } };
 	Rankup_Look(&ru, s, &look);
 	Rankup_Under(&ru, s);
 	em.ti = TierFor(v.shown);
@@ -554,11 +686,22 @@ static void Su_Draw(const qwl_result_t *r, qbool won, color_t c, float s)
 	em.dim = look.dim;
 	Su_Emblem(&em);
 	Rankup_Over(&ru, s);
-	Su_Title(r, won, c, ArriveIn(s, 0.1f, SU_IN_T));
 	Su_Elo(won, &v, ArriveIn(s, 0.3f, SU_IN_T));
-	Su_Qwlr(r, ArriveIn(s, 0.4f, SU_IN_T), ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));
 	Su_Bar(c, &v, ArriveIn(s, 0.5f, SU_IN_T), look.flash);
-	MatchFx_FootButtons(buttons, 2, ArriveIn(s, ru.on ? look.way_on : 0.9f, SU_IN_T));   // (a rank-up's once it's landed)
+	return ru.on ? look.way_on : 0.9f;   // (a rank-up's once it's landed)
+}
+
+// The summary, s seconds since it began: each part coming in after the last.
+static void Su_Draw(const qwl_result_t *r, qbool won, color_t c, float s)
+{
+	static const match_button_t buttons[] = { { HIT_AFTER_REQUEUE, BTN_MUTED, "REQUEUE" }, { HIT_AFTER_NEXT, BTN_PRIMARY, "NEXT" } };
+	float way_on = 0.9f;
+	if (r->quick_play) Su_Unrated(ArriveIn(s, 0, SU_IN_T), ArriveIn(s, 0.15f, SU_IN_T));
+	else way_on = Su_Rated(r, won, c, s);
+	Su_Title(r, won, c, ArriveIn(s, 0.1f, SU_IN_T));
+	Su_Qwlr(r, ArriveIn(s, 0.4f, SU_IN_T), ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));
+	Su_Runes(r, won, s);
+	MatchFx_FootButtons(buttons, 2, ArriveIn(s, way_on, SU_IN_T));
 }
 
 // ---------------------------------------------------------------------------

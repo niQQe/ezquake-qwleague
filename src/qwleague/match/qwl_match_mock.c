@@ -164,7 +164,8 @@ void MatchMock_EndThink(void)
 // ---------------------------------------------------------------------------
 // the command's words
 
-static const char *const mock_flags[] = { "clan", "shots", "hold", "defeat", "lineup", "rankup" };   // the words that aren't a mode
+// The words that aren't a mode.
+static const char *const mock_flags[] = { "clan", "shots", "hold", "defeat", "lineup", "rankup", "quick" };
 #define MOCK_FLAGS ((int)(sizeof(mock_flags) / sizeof(mock_flags[0])))
 
 // Whether `word` is among the command's words from `from` on.
@@ -238,13 +239,15 @@ static void Mock_Idle(int unused)
 
 // What comes after a map, made up: mid-series, or the series over, won, lost
 // or won by forfeit; [mode]'s (else the picked one's); `rankup`: its Elo
-// crossing into a higher tier (the promotion's beats on the summary).
+// crossing into a higher tier (the promotion's beats on the summary);
+// `quick`: a Quick Play game (one map, no rating).
 static void Mock_After(int kind)
 {
 	const char *other;
 	int mode = Mock_ModeArg(2, &other);
 	mock_rankup = Mock_Has(2, "rankup");
-	Result_Mock(mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK), (qwl_after_mock_t)kind);
+	mode = mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK);
+	Result_Mock(Mock_Has(2, "quick") ? mode | MATCH_QUICK : mode, (qwl_after_mock_t)kind);
 	After_Show(Result_Last());
 	Match_Want(MATCH_WANT_SCREEN);
 }
@@ -379,7 +382,7 @@ static void Mock_Usage(void)
 		strlcat(s, " ", sizeof(s));
 		strlcat(s, qwl_modes[i].id, sizeof(s));
 	}
-	strlcat(s, "] [clan] (victory: [rankup]; end, potg: [match] [defeat]; potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
+	strlcat(s, "] [clan] (victory: [rankup] [quick]; end, potg: [match] [defeat]; potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
 	Com_Printf("%s", s);
 }
 
