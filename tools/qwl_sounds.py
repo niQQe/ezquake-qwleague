@@ -94,6 +94,21 @@ The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
 comes in as it's played), its hall's tail eased out; a map without one is
 silent (UI_SoundMap).
+
+The game's, for orb mode (KTX's orb.c): the server names the first two (a
+server with orb mode on as the map loads), the client plays the third; no
+other client has them:
+  orb_launch  orb mode's orb thrown (KTX orb.c): an eerie bass swell, a nod
+           to the Vore's (ElevenLabs, tools/sounds/orb-launch-source.wav), its
+           long quiet tail cut short and eased out
+  orb_hum     ...the orb itself, while it's out (KTX loops it on the orb, the
+           client keeping it on the orb as it flies): a soft sci-fi electric
+           bass (ElevenLabs, tools/sounds/orb-hum-source.wav) made a seamless
+           loop, as the ambience is
+  orb_burst   ...a stuck orb run out, bursting (the client plays it, for the
+           blob explosion KTX sends): a deep electric bass hit (ElevenLabs,
+           tools/sounds/orb-burst-source.wav), its tail cut short and eased
+           out
 """
 
 import functools
@@ -191,16 +206,43 @@ def source(name, stereo=False):
         x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64) / 32768
         return x.reshape(-1, 2) if stereo else x
 
-def snd_ambience():
-    """The source as a loop: its last 3 s crossfaded (equal power) into its
-    first 3, the loop starting after them — so its end runs on into its
+def seamless_loop(x, overlap):
+    """x as a loop: its last `overlap` seconds crossfaded (equal power) into
+    its first, the loop starting after them - so its end runs on into its
     start without a seam."""
-    x = source('ambience-source.wav')
-    f = int(3.0 * SR)
+    f = int(overlap * SR)
     a = np.linspace(0, np.pi / 2, f)
     loop = x[f:].copy()
     loop[-f:] = x[-f:] * np.cos(a) + x[:f] * np.sin(a)
     return loop
+
+def driven_hit(name, end, tail, drive):
+    """A hit that starts on its first sample: the source to `end` seconds
+    (eased in over 2 ms so it doesn't click), its last `tail` seconds eased
+    out (squared: it dies away rather than stopping), driven by `drive` into
+    saturation - its body brought up near its peaks."""
+    x = source(name)[:int(end * SR)].copy()
+    x[:int(0.002 * SR)] *= np.linspace(0, 1, int(0.002 * SR))
+    x[-int(tail * SR):] *= np.linspace(1, 0, int(tail * SR)) ** 2
+    return np.tanh(drive * x / np.abs(x).max())
+
+def snd_orb_launch():
+    """To 2.4 s, where its tail is down some 50 dB; driven so it carries in a
+    fight."""
+    return driven_hit('orb-launch-source.wav', 2.4, 0.9, 2.2)
+
+def snd_orb_burst():
+    """To 1.3 s, where it's down some 55 dB; driven as loud as an explosion
+    should be."""
+    return driven_hit('orb-burst-source.wav', 1.3, 0.4, 1.8)
+
+def snd_orb_hum():
+    """The source as a loop over its last 0.5 s: some 1.4 s."""
+    return seamless_loop(source('orb-hum-source.wav'), 0.5)
+
+def snd_ambience():
+    """The source as a loop over its last 3 s."""
+    return seamless_loop(source('ambience-source.wav'), 3.0)
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -542,8 +584,9 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'sting_bass': (snd_sting_bass, PEAK_DB),
           'potg': (functools.partial(announcer, 'potg-source.wav'), PEAK_DB),
           'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
-          'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB)}   # name: (builder, peak in dBFS)
-LOOPS = {'ambience': (snd_ambience, -28.0)}   # name: (builder, average (rms) in dBFS)
+          'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
+          'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0)}   # name: (builder, peak in dBFS)
+LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)
