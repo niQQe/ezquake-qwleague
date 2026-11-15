@@ -88,7 +88,8 @@ int MatchMock_Elo(void);   // the mock's Elo after the match (progress_mock's; q
 // The progression's numbers (qwl_match_progress.c draws them): your mastery
 // families — the career's, then the arsenal's (a weapon's kills) — as each
 // stood before the match and what it added, and the achievements it unlocked
-// (achs_pending: its demos still being read, more may come).
+// (achs_pending: its demos still being read, more may come); error: why what
+// it's read from didn't come ("" it did, or is still coming).
 #define PROGRESS_ACHS 3
 typedef struct {
 	char id[24], name[32];
@@ -101,6 +102,7 @@ typedef struct {
 	int   n_achs;
 	struct { char id[32], name[40], desc[112]; int rarity; } ach[PROGRESS_ACHS];
 	qbool achs_pending;
+	char  error[QWL_ERROR_LEN];
 } qwl_progress_t;
 void  MatchMock_Progress(qwl_progress_t *p, qbool won);   // the mock's: made up (qwl_mock progress's achievements, as many as it asked)
 

@@ -57,6 +57,7 @@ static const char *Fixture(const char *path)
 		if (strstr(path, "/fixtures")) return "fixtures";
 		if (strstr(path, "/teams")) return "teams";
 	}
+	if (!strncmp(path, "/api/session/", 13) && strstr(path, "/achievements")) return "session_achievements";
 	if (!strncmp(path, "/api/user/", 10)) {
 		if (strstr(path, "/career")) return "career";
 		if (strstr(path, "/matches")) return "user_matches";

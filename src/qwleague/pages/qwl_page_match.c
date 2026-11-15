@@ -168,7 +168,7 @@ float MrStat(const qwl_mr_player_t *p, int c)
 		case MC_SG:   return p->sg_a ? 100.0f * p->sg_h / p->sg_a : 0;
 		case MC_LG:   return p->lg_a ? 100.0f * p->lg_h / p->lg_a : 0;
 		case MC_RLT:  return (float)p->rl_t;
-		case MC_RLK:  return (float)p->rl_k;
+		case MC_RLK:  return (float)p->kills[QWL_WEAPON_RL];
 		case MC_RLD:  return (float)p->rl_d;
 		case MC_Q:    return (float)p->quad;
 		case MC_P:    return (float)p->pent;
@@ -191,11 +191,13 @@ const char *MrFmt(const qwl_mr_player_t *p, int c)
 
 void MrAddLine(qwl_mr_player_t *o, const qwl_mr_player_t *p)
 {
+	int k;
 	o->frags += p->frags; o->deaths += p->deaths; o->suicides += p->suicides; o->tk += p->tk;
 	o->given += p->given; o->taken += p->taken; o->ew += p->ew;
 	o->ya += p->ya; o->ra += p->ra; o->mh += p->mh;
 	o->sg_h += p->sg_h; o->sg_a += p->sg_a; o->lg_h += p->lg_h; o->lg_a += p->lg_a;
-	o->rl_t += p->rl_t; o->rl_k += p->rl_k; o->rl_d += p->rl_d;
+	o->rl_t += p->rl_t; o->rl_d += p->rl_d;
+	for (k = 0; k < QWL_WEAPONS; k++) o->kills[k] += p->kills[k];
 	o->quad += p->quad; o->pent += p->pent; o->ring += p->ring;
 }
 

@@ -1,0 +1,65 @@
+{
+ "items": [
+  {
+   "achievement_id": "deadeye",
+   "name": "Deadeye",
+   "desc": "Finish a match with 45%+ SG accuracy over 50+ shots",
+   "rarity": "epic"
+  },
+  {
+   "achievement_id": "glutton",
+   "name": "Glutton",
+   "desc": "Take 8 megahealths in a 1on1 game, 4 in a 2on2 or 6 in a 4on4",
+   "rarity": "common"
+  },
+  {
+   "achievement_id": "killing-spree",
+   "name": "Killing Spree",
+   "desc": "Get a 10-frag spree in a single life",
+   "rarity": "common"
+  },
+  {
+   "achievement_id": "killstreak",
+   "name": "Killstreak",
+   "desc": "Get a 5-frag spree in a single life",
+   "rarity": "common"
+  },
+  {
+   "achievement_id": "overwhelm",
+   "name": "Overwhelm",
+   "desc": "Deal 2x the damage you take in a match (5,000+ dealt)",
+   "rarity": "epic"
+  },
+  {
+   "achievement_id": "rampage",
+   "name": "Rampage",
+   "desc": "Get a 15-frag spree in a single life",
+   "rarity": "rare"
+  },
+  {
+   "achievement_id": "rocket-surgeon",
+   "name": "Rocket Surgeon",
+   "desc": "Land 15+ direct RL hits in a single match",
+   "rarity": "rare"
+  },
+  {
+   "achievement_id": "yellow-fever",
+   "name": "Yellow Fever",
+   "desc": "Take 10 yellow armors in a 1on1 game, 8 in a 2on2 or 10 in a 4on4",
+   "rarity": "common"
+  },
+  {
+   "achievement_id": "grave-robber",
+   "name": "Grave Robber",
+   "desc": "Take an enemy's dropped weapon and get 4+ kills with it before dying (8 in 4on4)",
+   "rarity": "rare"
+  },
+  {
+   "achievement_id": "opening-statement",
+   "name": "Opening Statement",
+   "desc": "Win the race to the first rocket launcher",
+   "rarity": "common"
+  }
+ ],
+ "pending": true
+}

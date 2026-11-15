@@ -229,6 +229,7 @@ static void QueueStats(const qwl_qstats_t *q)
 static void Events(void)
 {
 	static qwl_matchrep_t rep;
+	static qwl_sachs_t sachs;
 	static qwl_tdetail_t td;
 	static qwl_tstand_t st;
 	static qwl_tfixes_t fx;
@@ -243,6 +244,24 @@ static void Events(void)
 	GET(QWL_API_MatchReport(5562, &rep));
 	READY(rep);
 	CHECK(rep.winner_team >= 0 && rep.winner_team <= 2);
+	{   // a map's line: each weapon's kills, its total (the server's sum)
+		json_t *r = Fixture("match");
+		json_t *map0 = json_array_get(json_object_get(json_object_get(r, "series"), "maps"), 0);
+		json_t *w = json_object_get(json_object_get(json_array_get(json_object_get(map0, "players"), 0), "raw"), "weapons");
+		int k;
+		CHECK(rep.map_count > 0 && rep.maps[0].player_count > 0);
+		for (k = 0; k < QWL_WEAPONS; k++) {
+			json_t *kills = json_object_get(json_object_get(w, qwl_weapon_ids[k]), "kills");
+			CHECK(rep.maps[0].players[0].kills[k] == (int)json_integer_value(json_object_get(kills, "total")));
+		}
+		CHECK(!rep.prac);
+		json_decref(r);
+	}
+	GET(QWL_API_SessionAchievements(823, &sachs));
+	READY(sachs);
+	CHECK(sachs.count == Len("session_achievements", "items", QWL_SACH_MAX));
+	CHECK(sachs.pending);
+	CHECK_STR(sachs.items[0].id, First("session_achievements", "items", "achievement_id"));
 	MatchQuick();
 	GameTypes();
 	Highlights();

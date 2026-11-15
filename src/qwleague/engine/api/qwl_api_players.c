@@ -7,6 +7,7 @@ the shared machinery: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 
 // ---------------------------------------------------------------------------
 // the ladder: a snapshot per ladder (mode, continent, season), so flipping
@@ -373,6 +374,22 @@ static void Parse_Achs(json_t *r, void *o)
 	}
 }
 
+static void Parse_SessAchs(json_t *r, void *o)
+{
+	qwl_sachs_t *a = (qwl_sachs_t *)o;
+	json_t *e;
+	size_t i;
+	a->pending = json_is_true(json_object_get(r, "pending"));
+	json_array_foreach(json_object_get(r, "items"), i, e) {
+		if (a->count >= QWL_SACH_MAX) { QWL_TableFull("a session's achievements (QWL_SACH_MAX)", QWL_SACH_MAX); break; }
+		QWLA_CopyStr(e, "achievement_id", a->items[a->count].id, sizeof(a->items[0].id));
+		QWLA_CopyStr(e, "name", a->items[a->count].name, sizeof(a->items[0].name));
+		QWLA_CopyStr(e, "desc", a->items[a->count].desc, sizeof(a->items[0].desc));
+		a->items[a->count].rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
+		a->count++;
+	}
+}
+
 static void Parse_Relics(json_t *r, void *o)
 {
 	qwl_relics_t *a = (qwl_relics_t *)o;
@@ -446,6 +463,7 @@ static qwla_cache_t kc_career = QWLA_CACHE(qwl_career_t, Parse_Career);
 static qwla_cache_t kc_pseason = QWLA_CACHE(qwl_pseason_t, Parse_PSeason);
 static qwla_cache_t kc_pmatches = QWLA_CACHE(qwl_pmatches_t, Parse_PMatches);
 static qwla_cache_t kc_achs   = QWLA_CACHE(qwl_achs_t, Parse_Achs);
+static qwla_cache_t kc_sachs  = QWLA_CACHE_ME(qwl_sachs_t, Parse_SessAchs, 5);   // (its demos read meanwhile: asked again soon)
 static qwla_cache_t kc_relics = QWLA_CACHE(qwl_relics_t, Parse_Relics);
 static qwla_cache_t kc_clips[2] = {   // the account's: each clip carries your own reaction (mine)
 	QWLA_CACHE_KIND(qwl_clips_t, Parse_Clips, NULL, 0, true), QWLA_CACHE_KIND(qwl_clips_t, Parse_Clips, NULL, 0, true)
@@ -538,6 +556,22 @@ void QWL_API_Achievements(const char *username, qwl_achs_t *out)
 	char path[256], en[128];
 	snprintf(path, sizeof(path), "/api/user/%s/achievements", QWLA_UrlName(en, sizeof(en), username));
 	QWLA_CacheGet(&kc_achs, username, path, out);
+}
+
+void QWL_API_AchievementsAfter(const char *username, int match_id, qwl_achs_t *out)
+{
+	char key[96], path[256], en[128];
+	snprintf(key, sizeof(key), "%s|match|%d", username, match_id);
+	snprintf(path, sizeof(path), "/api/user/%s/achievements", QWLA_UrlName(en, sizeof(en), username));
+	QWLA_CacheGet(&kc_achs, match_id > 0 ? key : "", path, out);
+}
+
+void QWL_API_SessionAchievements(int session_id, qwl_sachs_t *out)
+{
+	char key[32], path[64];
+	snprintf(key, sizeof(key), "session|%d", session_id);
+	snprintf(path, sizeof(path), "/api/session/%d/achievements", session_id);
+	QWLA_CacheGet(&kc_sachs, session_id > 0 ? key : "", path, out);
 }
 
 void QWL_API_Relics(const char *username, qwl_relics_t *out)

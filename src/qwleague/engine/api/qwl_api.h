@@ -256,6 +256,7 @@ void QWL_API_ClanDetail(const char *mode, const char *slug, qwl_clan_detail_t *o
 // GET /api/user/<name>/career?mode=&type= — the Statistics tab: one game
 // type's (a qwl_gtype_t of the four), or every type's together (-1).
 #define QWL_WEAPONS     8      // lg rl gl sng ng ssg sg axe (strongest first)
+#define QWL_WEAPON_RL   1      // rl's place in them
 #define QWL_CAREER_ITEMS 7     // ra ya ga mh quad pent ring
 #define QWL_CAREER_MAPS 16
 extern const char *qwl_weapon_ids[QWL_WEAPONS];
@@ -298,6 +299,25 @@ typedef struct {
 	char  error[QWL_ERROR_LEN];
 } qwl_achs_t;
 void QWL_API_Achievements(const char *username, qwl_achs_t *out);
+// ...yours as they stand with match `match_id` counted: a snapshot of its own,
+// first fetched once that match is recorded (match_id > 0; else none).
+void QWL_API_AchievementsAfter(const char *username, int match_id, qwl_achs_t *out);
+
+// GET /api/session/<id>/achievements — the achievements you unlocked in a
+// session's games (a mastery tier isn't one: its family shows it), and
+// whether any of its demos are still being read (more may come). Yours: a
+// session you weren't in is a 404. Fresh for a few seconds.
+#define QWL_SACH_MAX 16
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;            // bumped whenever the snapshot changes: copy only then
+	int   count;
+	qbool pending;
+	struct { char id[32], name[40], desc[112]; int rarity; } items[QWL_SACH_MAX];
+	char  error[QWL_ERROR_LEN];
+} qwl_sachs_t;
+void QWL_API_SessionAchievements(int session_id, qwl_sachs_t *out);   // session_id <= 0: none
 
 // GET /api/user/<name>/relics — the trophy room, in the player's order.
 #define QWL_RELICS_MAX 16
@@ -610,7 +630,8 @@ qwl_fadd_t QWL_API_FriendAddResult(void);
 typedef struct {
 	char  name[40], username[40], avatar[32], frame[32], cover[32];
 	int   team, frags, deaths, suicides, tk, given, taken, ew;
-	int   ya, ra, mh, sg_h, sg_a, lg_h, lg_a, rl_t, rl_k, rl_d, quad, pent, ring;
+	int   ya, ra, mh, sg_h, sg_a, lg_h, lg_a, rl_t, rl_d, quad, pent, ring;
+	int   kills[QWL_WEAPONS];  // each weapon's kills (qwl_weapon_ids' order)
 	float rating;                  // < 0 = none
 	int   elo_before, elo_after;   // 0 = unrated
 } qwl_mr_player_t;
@@ -627,6 +648,7 @@ typedef struct {
 	int   id, session_id, bestof, score[2], winner_team, map_count, player_count;
 	qbool fixed, forfeit, test_match, team_mode;    // fixed: its series "GAME OF N", not best of
 	qbool quick_play;                               // a Quick Play game: one map, no rating at stake
+	qbool prac;                                     // a practice match: counts toward no mastery
 	char  mode[12], team_name[2][16];
 	qbool clans;                                // a prac's or fixture's two clans (team 1 = clan[0]): their kits
 	qwl_feed_clan_t clan[2];

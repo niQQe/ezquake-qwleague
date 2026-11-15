@@ -13,11 +13,13 @@ rarity named beside its name a while. Under both, the achievements the match
 unlocked, sliding in one after another in their rarity's light. All of it
 played out by PROGRESS_SHOW_T.
 
-The numbers: the mock's made up (MatchMock_Progress). A real match's
-families are your account's (/api/user/<you>/achievements), the match's part
-of them only what the client knows of it (a match played, a series won: its
-frags, damage and each weapon's kills aren't sent to it yet), its
-achievements not asked for yet (/api/session/<id>/achievements).
+The numbers: the mock's made up (MatchMock_Progress). A real match's, once
+the server's recorded it: your families with it counted
+(/api/user/<you>/achievements, asked after), what it added from its report
+(/api/matches/<id>: a match played, a series won, and your lines on each of
+its maps: frags, damage given, each weapon's kills, as the server sums them),
+the achievements it unlocked (/api/session/<id>/achievements, asked again
+while its demos are being read).
 */
 
 #include "qwl_match_internal.h"
@@ -95,7 +97,9 @@ typedef struct {   // a family where its climb is at
 } pr_at_t;
 
 TRANSIENT static qwl_progress_t pr_model;   // (made each frame: the mock's, or the API's snapshot's)
-TRANSIENT static qwl_achs_t     pr_achs;    // (a snapshot: QWL_API_Achievements copies only what's newer)
+TRANSIENT static qwl_achs_t     pr_achs;    // your families with the match counted...
+TRANSIENT static qwl_matchrep_t pr_rep;     // ...its report (what it added)...
+TRANSIENT static qwl_sachs_t    pr_sachs;   // ...the achievements it unlocked (snapshots: each copied only when newer)
 TRANSIENT static float pr_heard = MATCH_CUE_NONE;   // its clock as last heard...
 TRANSIENT static float pr_was, pr_t;                // ...this frame: from where, to where...
 TRANSIENT static qbool pr_cues;                     // ...and whether its cues play (not a jump)
@@ -114,16 +118,85 @@ static void Pr_Cue(float at, qwl_snd_t s)
 	if (pr_cues && pr_was < at && pr_t >= at) UI_SoundLayered(s);
 }
 
-// A real match's: your account's families, the match's part of them what the
-// client knows (a match played, a series won).
+// What the families count of your lines in the match's report, its maps'
+// added together (none of yours: nothing).
+static qwl_mr_player_t Pr_Mine(const qwl_matchrep_t *m, const char *username)
+{
+	qwl_mr_player_t sum;
+	int i, k, w;
+	memset(&sum, 0, sizeof(sum));
+	for (i = 0; i < m->map_count; i++) for (k = 0; k < m->maps[i].player_count; k++) {
+		const qwl_mr_player_t *p = &m->maps[i].players[k];
+		if (strcmp(p->username, username)) continue;
+		sum.frags += p->frags;
+		sum.given += p->given;
+		for (w = 0; w < QWL_WEAPONS; w++) sum.kills[w] += p->kills[w];
+	}
+	return sum;
+}
+
+// What the match added to family `id`, as the server counts it: a match
+// played, a ladder series won (Quick Play's wins aren't counted), frags,
+// damage given, a weapon's kills; a practice match nothing.
+static int Pr_Gained(const char *id, const qwl_matchrep_t *m, const qwl_mr_player_t *mine, qbool won)
+{
+	int k;
+	if (m->prac) return 0;
+	if (!strcmp(id, "matches")) return 1;
+	if (!strcmp(id, "wins")) return won && !m->quick_play;
+	if (!strcmp(id, "frags")) return max(0, mine->frags);
+	if (!strcmp(id, "damage")) return max(0, mine->given);
+	for (k = 0; k < QWL_WEAPONS; k++) {   // "<weapon>-kills"
+		size_t n = strlen(qwl_weapon_ids[k]);
+		if (!strncmp(id, qwl_weapon_ids[k], n) && !strcmp(id + n, "-kills")) return max(0, mine->kills[k]);
+	}
+	return 0;
+}
+
+// Why a snapshot the progression is read from didn't come, into p ("" it did,
+// or is still coming).
+static void Pr_NoteFailure(qwl_progress_t *p, qwl_ladder_state_t state, const char *error)
+{
+	if (state == QWL_LADDER_FAILED && !p->error[0]) strlcpy(p->error, error, sizeof(p->error));
+}
+
+// The achievements the match unlocked, as many as are shown; its demos still
+// being read, more to come.
+static void Pr_Unlocked(const qwl_result_t *r, qwl_progress_t *p)
+{
+	int i;
+	QWL_API_SessionAchievements(r->session, &pr_sachs);
+	Pr_NoteFailure(p, pr_sachs.state, pr_sachs.error);
+	p->achs_pending = pr_sachs.state == QWL_LADDER_READY ? pr_sachs.pending : !p->error[0];
+	if (pr_sachs.state != QWL_LADDER_READY) return;
+	for (i = 0; i < pr_sachs.count && p->n_achs < PROGRESS_ACHS; i++, p->n_achs++) {
+		strlcpy(p->ach[p->n_achs].id, pr_sachs.items[i].id, sizeof(p->ach[0].id));
+		strlcpy(p->ach[p->n_achs].name, pr_sachs.items[i].name, sizeof(p->ach[0].name));
+		strlcpy(p->ach[p->n_achs].desc, pr_sachs.items[i].desc, sizeof(p->ach[0].desc));
+		p->ach[p->n_achs].rarity = pr_sachs.items[i].rarity;
+	}
+}
+
+// A real match's, once it's recorded (till then nothing, its achievements to
+// come): your families with it counted, each from where it stood before it
+// by what its report says it added; the achievements it unlocked. What didn't
+// come is said (p->error), never left waiting.
 static void Pr_Real(const qwl_result_t *r, qwl_progress_t *p)
 {
 	qwl_me_t me = QWL_API_Me();
+	qwl_mr_player_t mine;
+	qbool won = Result_SeriesWon(r);
 	int i, j, k;
 	memset(p, 0, sizeof(*p));
-	if (me.state != QWL_ME_READY) return;
-	QWL_API_Achievements(me.username, &pr_achs);
-	if (pr_achs.state != QWL_LADDER_READY) return;
+	p->achs_pending = true;
+	if (me.state != QWL_ME_READY || r->report <= 0) return;
+	QWL_API_AchievementsAfter(me.username, r->report, &pr_achs);
+	QWL_API_MatchReport(r->report, &pr_rep);
+	Pr_NoteFailure(p, pr_achs.state, pr_achs.error);
+	Pr_NoteFailure(p, pr_rep.state, pr_rep.error);
+	if (p->error[0]) p->achs_pending = false;
+	if (pr_achs.state != QWL_LADDER_READY || pr_rep.state != QWL_LADDER_READY) return;
+	mine = Pr_Mine(&pr_rep, me.username);
 	for (j = 0; j < PR_ORDER; j++) {
 		for (i = 0; i < pr_achs.fam_count && p->n_fams < QWL_FAM_MAX; i++) {
 			qwl_progress_fam_t *f;
@@ -131,8 +204,8 @@ static void Pr_Real(const qwl_result_t *r, qwl_progress_t *p)
 			f = &p->fam[p->n_fams++];
 			strlcpy(f->id, pr_achs.fams[i].id, sizeof(f->id));
 			strlcpy(f->name, pr_achs.fams[i].name, sizeof(f->name));
-			f->gained = !strcmp(f->id, "matches") || (!strcmp(f->id, "wins") && Result_SeriesWon(r)) ? 1 : 0;
-			f->before = max(0, pr_achs.fams[i].current - f->gained);
+			f->gained = min(Pr_Gained(f->id, &pr_rep, &mine, won), pr_achs.fams[i].current);   // (never from below nothing)
+			f->before = pr_achs.fams[i].current - f->gained;
 			f->tier_count = min(pr_achs.fams[i].tier_count, QWL_FAM_TIERS);
 			for (k = 0; k < f->tier_count; k++) {
 				f->tiers[k].threshold = pr_achs.fams[i].tiers[k].threshold;
@@ -140,6 +213,7 @@ static void Pr_Real(const qwl_result_t *r, qwl_progress_t *p)
 			}
 		}
 	}
+	Pr_Unlocked(r, p);
 }
 
 // When a climb passes v (the inverse of its ease).
@@ -393,9 +467,9 @@ static void Pr_Ach(qwl_rect_t r, const qwl_progress_t *p, int i, float s)
 }
 
 // The achievements under the sections, side by side: each sliding in after
-// the last from `at`; none, a line saying why (the demos still being read; a
-// real match's not asked for yet).
-static void Pr_Achs(const qwl_progress_t *p, qbool real, qwl_rect_t b, float t, float at)
+// the last from `at`; none, a line saying why (the demos still being read,
+// what it's read from not come).
+static void Pr_Achs(const qwl_progress_t *p, qwl_rect_t b, float t, float at)
 {
 	int i, n = p->n_achs;
 	float w = (b.w - 2 * PR_PAD) / max(1, min(n, PROGRESS_ACHS)), o = PushAlpha(ArriveIn(t, PR_CAREER_IN, PR_IN_T));
@@ -404,7 +478,7 @@ static void Pr_Achs(const qwl_progress_t *p, qbool real, qwl_rect_t b, float t, 
 	if (!n) {
 		st.track = 0.25f;
 		UI_TextBox(Rect(b.x + PR_PAD, b.y, b.w, b.h), st, HA_LEFT, VA_MIDDLE,
-		           p->achs_pending ? "READING THE DEMO" : real ? "ACHIEVEMENTS: SOON" : "NONE THIS MATCH");
+		           p->error[0] ? UI_Upper(p->error) : p->achs_pending ? "READING THE DEMO" : "NONE THIS MATCH");
 	}
 	PopAlpha(o);
 	for (i = 0; i < n; i++) {
@@ -495,6 +569,6 @@ void Progress_Draw(const qwl_result_t *r, float t)
 		Pr_Item(&it, t, i);
 		PopAlpha(o);
 	}
-	Pr_Achs(p, r->real, Rect(x, y + h + PR_ACH_GAP + PR_HEAD, w, PR_ACH_H), t, last + PR_ACH_AFTER);
+	Pr_Achs(p, Rect(x, y + h + PR_ACH_GAP + PR_HEAD, w, PR_ACH_H), t, last + PR_ACH_AFTER);
 	Pr_Foot(r, t);
 }

@@ -480,6 +480,7 @@ static int WeaponKills(json_t *w)
 static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 {
 	json_t *st, *dmg, *items, *w, *v;
+	int k;
 	memset(o, 0, sizeof(*o));
 	QWLA_CopyStr(p, "name", o->name, sizeof(o->name));
 	QWLA_CopyStr(p, "username", o->username, sizeof(o->username));
@@ -514,7 +515,7 @@ static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 	o->lg_h = QWLA_JInt(json_object_get(json_object_get(w, "lg"), "acc"), "hits");
 	o->lg_a = QWLA_JInt(json_object_get(json_object_get(w, "lg"), "acc"), "attacks");
 	o->rl_t = QWLA_JInt(json_object_get(json_object_get(w, "rl"), "pickups"), "taken");
-	o->rl_k = WeaponKills(json_object_get(w, "rl"));
+	for (k = 0; k < QWL_WEAPONS; k++) o->kills[k] = WeaponKills(json_object_get(w, qwl_weapon_ids[k]));
 	o->rl_d = QWLA_JInt(json_object_get(w, "rl"), "deaths");
 }
 
@@ -527,6 +528,7 @@ static void Parse_MatchRep(json_t *r, void *out)
 	if (!json_is_object(series)) series = NULL;   // (a single map's is null: Quick Play's one map, a legacy match)
 	m->id = QWLA_JInt(r, "id");
 	m->quick_play = QWLA_JFlag(r, "quick_play");
+	m->prac = json_is_object(json_object_get(r, "prac"));
 	m->session_id = QWLA_JInt(r, "session_id");
 	m->test_match = QWLA_JInt(r, "test_match") != 0;
 	m->received_at = (double)json_integer_value(json_object_get(r, "received_at"));

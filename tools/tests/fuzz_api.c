@@ -28,6 +28,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_achs_t achs; static qwl_relics_t relics; static qwl_pmatches_t pm; static qwl_pseason_t ps;
 	static qwl_highlights_t hl;
 	static qwl_reward_t rw;
+	static qwl_sachs_t sachs;
 	if (!started) {
 		Fake_Start(0);
 		started = true;
@@ -65,6 +66,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_Profile("p", &prof);
 		QWL_API_Career("p", "1on1", 0, QWL_GT_QP, &career);
 		QWL_API_Achievements("p", &achs);
+		QWL_API_SessionAchievements(1, &sachs);
 		QWL_API_Relics("p", &relics);
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
 		QWL_API_ProfileSeason("p", 5, &ps);
