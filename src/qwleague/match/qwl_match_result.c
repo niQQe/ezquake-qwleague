@@ -389,7 +389,7 @@ void Result_MockReport(const qwl_matchrep_t *mr, qbool won)
 		strlcpy(r->side[k], team[0] ? team : any ? p->name : "", sizeof(r->side[k]));
 	}
 	strlcpy(r->map, last ? last->map : "", sizeof(r->map));
-	strlcpy(r->mode, Match_ModeName(max(0, Match_ModeIndex(mr->mode))), sizeof(r->mode));
+	strlcpy(r->mode, Match_ModeName(max(0, Match_ModeIndex(mr->mode)) | (mr->quick_play ? MATCH_QUICK : 0)), sizeof(r->mode));
 	r->maps = r->map_no = max(1, min(mr->map_count, QWL_MM_SERIES));
 	for (i = 0; i < r->maps && i < mr->map_count; i++) {   // the series' maps in order, each one's winner as yours or theirs
 		strlcpy(r->series_map[i], mr->maps[i].map, sizeof(r->series_map[i]));

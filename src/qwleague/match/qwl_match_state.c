@@ -370,7 +370,10 @@ static void Queue_CalledOff(void)
 static void Queue_Match(void)
 {
 	int i, me_ready = 0, code;
-	if ((code = Queue_Code(mm.mode)) >= 0) { q_list[0] = code; q_n = 1; }
+	if ((code = Queue_Code(mm.mode)) >= 0) {   // (Quick Play's named as it)
+		q_list[0] = mm.quick_play ? code | MATCH_QUICK : code;
+		q_n = 1;
+	}
 	if (mm.session_id != seen_session) {   // a match not seen before: its draw and vote to come
 		seen_session = mm.session_id;
 		drawn_at = 0;

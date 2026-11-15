@@ -91,9 +91,9 @@ void Room_Ground(float e)
 	MatchFx_SideEdge(true, e);
 }
 
-// The mode at the top left (RANKED 1ON1), what it is under it (SOLO - BEST
-// OF 3), sliding in, dy lower than the lobby has it. Returns where it is at
-// rest (what's laid out round it holds still as it slides in).
+// The mode at the top left (RANKED 1ON1), what it is under it (BEST OF 3),
+// sliding in, dy lower than the lobby has it. Returns where it is at rest
+// (what's laid out round it holds still as it slides in).
 qwl_rect_t Room_Mode(float e, float dy)
 {
 	float old = PushAlpha(e), x = ROOM_SIDE_X - ROOM_MODE_SLIDE * (1 - e), y = BAR_H + ROOM_MODE_Y + dy, sy, w, sw;

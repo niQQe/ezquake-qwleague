@@ -42,9 +42,10 @@ int Match_SessionCode(const qwl_mm_t *mt)
 	return i >= 0 && mt->quick_play ? i | MATCH_QUICK : i;
 }
 
-// A queue's mode as a glyph ("1V1", "AIM"), and what it is ("SOLO  -  BEST
-// OF 3": the series' maps the server's once it's your match's, else a series'
-// as a rule).
+// A queue's mode as a glyph ("1V1", "AIM"), and what it is ("BEST OF 3",
+// "SOLO  -  AUTO-FILLED  -  BEST OF 3": the series' maps the server's once it's
+// your match's, else a series' as a rule). A one-a-side mode is never said to
+// be solo: it can't be anything else.
 const char *Match_QueueGlyph(int code)
 {
 	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_QUICK];
@@ -57,8 +58,9 @@ const char *Match_QueueSub(int code)
 	const qwl_mode_t *m = &qwl_modes[code & ~MATCH_QUICK];
 	int bo = mt && Match_ModeIndex(mt->mode) == (code & ~MATCH_QUICK) ? Match_SeriesMaps() : MATCH_BEST_OF;
 	const char *series = bo > 1 ? va("BEST OF %d", bo) : "ONE MAP";
-	if (code & MATCH_QUICK) return m->team_size > 1 ? "AUTO-FILLED  -  ONE MAP  -  NO POINTS" : "SOLO  -  ONE MAP  -  NO POINTS";
-	return va("%s  -  %s", m->arranged ? "YOUR TEAM" : m->team_size > 1 ? "SOLO  -  AUTO-FILLED" : "SOLO", series);
+	if (code & MATCH_QUICK) return m->team_size > 1 ? "AUTO-FILLED  -  ONE MAP  -  NO POINTS" : "ONE MAP  -  NO POINTS";
+	if (m->arranged) return va("YOUR TEAM  -  %s", series);
+	return m->team_size > 1 ? va("SOLO  -  AUTO-FILLED  -  %s", series) : series;
 }
 
 // ---------------------------------------------------------------------------
