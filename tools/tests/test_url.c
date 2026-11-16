@@ -68,5 +68,30 @@ int main(void)
 	CHECK_STR(QWLA_UrlName(seg, sizeof(seg), "\xe5"), "%E5");
 	CHECK(strlen(QWLA_UrlName(seg, 5, "abcdefgh")) < 5);   // never past its buffer
 
+	CHECK(QWLA_TokenOk("aB3_-.~x", 16));
+	CHECK(!QWLA_TokenOk("", 16));                       // none isn't a session
+	CHECK(!QWLA_TokenOk("abc\r\nX-Evil: 1", 64));      // a header split
+	CHECK(!QWLA_TokenOk("a;b", 16));
+	CHECK(!QWLA_TokenOk("a b", 16));
+	CHECK(!QWLA_TokenOk("\xe5", 16));
+	CHECK(QWLA_TokenOk("abcdefg", 8));                  // fits, its NUL too
+	CHECK(!QWLA_TokenOk("abcdefgh", 8));                // too long: refused, never cut
+
+	CHECK(QWLA_BaseOk("https://qwleague.com"));
+	CHECK(QWLA_BaseOk("https://dev.qwleague.com/"));
+	CHECK(QWLA_BaseOk("https://qwleague.com:8443"));
+	CHECK(QWLA_BaseOk("http://localhost:8000"));
+	CHECK(QWLA_BaseOk("http://127.0.0.1"));
+	CHECK(!QWLA_BaseOk("http://qwleague.com"));          // plain http off the dev box
+	CHECK(!QWLA_BaseOk("http://localhost.evil.example"));
+	CHECK(!QWLA_BaseOk("http://127.0.0.1@evil.example"));
+	CHECK(!QWLA_BaseOk("https://user@qwleague.com"));
+	CHECK(!QWLA_BaseOk("https://qwleague.com/api"));     // no path
+	CHECK(!QWLA_BaseOk("https://"));
+	CHECK(!QWLA_BaseOk("https://qwleague.com:"));
+	CHECK(!QWLA_BaseOk("https://qwleague.com:123456"));
+	CHECK(!QWLA_BaseOk("ftp://qwleague.com"));
+	CHECK(!QWLA_BaseOk(""));
+
 	return QWL_TEST_END();
 }

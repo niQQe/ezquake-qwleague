@@ -2,7 +2,8 @@
 Fuzz target: what reaches the sign-in's loopback port. The bytes as an HTTP
 request: its target split, then its query's code, state and error read, as
 the listener does (qwl_api_auth.c's ServeCallback); and as a name made a path
-segment, into a buffer just big enough or too small.
+segment, into a buffer just big enough or too small; and as a session value
+and an API base, through their allowlists.
 */
 
 #include "quakedef.h"
@@ -25,5 +26,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWLA_QueryGet(query, "error", value, 1);
 	}
 	QWLA_QueryGet(path, "x", value, sizeof(value));   // (the path as a query, too)
+	QWLA_TokenOk(path, sizeof(value));
+	QWLA_BaseOk(path);
 	return 0;
 }

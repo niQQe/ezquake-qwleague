@@ -102,10 +102,7 @@ Counts are as of this file's last edit.
   - `DecodeFrame` (stream);
   - `QWLM_ReadFile`, a model's file buffer up to 1 GB (the parsers
     themselves use malloc).
-- **Plain `memset` wipes** of secrets in `qwl_api.c` and `qwl_api_auth.c`.
 - **Locks:**
-  - curl's share locks (`share_locks`, `qwl_api_http.c`) aren't checked;
-  - the API carries on unlocked when its mutex fails;
   - `Local_Channel` (`qwl_host.c`: the ambience, `QWL_Host_LocalSoundPlaying`)
     reads and writes the mixer's `channels` without its lock, which the audio
     thread holds while it mixes: `S_LockMixer` is `static` in `snd_main.c`,
@@ -115,19 +112,10 @@ Counts are as of this file's last edit.
   their busy flag.
 - **Unchecked returns:**
   - `strdup` in `qwl_ui_draw.c`'s picture cache;
-  - `send` in the OAuth loopback (no partial-send loop, no `MSG_NOSIGNAL`);
   - `localtime` in `qwl_config.c`.
-
-  `WriteWhole` (`qwl_api.c`) fails silently.
-- **Linux signals:** no `SIGPIPE` handling and no `CURLOPT_NOSIGNAL` on
-  worker curl handles.
-- **`select`** in `WaitReadable` (the OAuth loopback).
-- **Child process:** `OpenURL` on POSIX forks from a worker and calls
-  `execlp`, without close-on-exec descriptors.
+- **Linux signals:** no `SIGPIPE` handling, and no `CURLOPT_NOSIGNAL` on the
+  curl handles outside the API (clips, streams).
 - **Atomic replace:**
-  - The session and prefs files are replaced without a flush or `fsync`,
-    and on Windows with `MoveFileExA(REPLACE_EXISTING)` but no
-    `WRITE_THROUGH`.
   - A finished clip download is moved into place with
     `remove(path); rename(tmp, path)` (`qwl_clip.c`), which isn't atomic.
 - **`Q_calloc(bw * bh, 4)`** in `qwl_text.c` multiplies in `int`.
@@ -148,16 +136,10 @@ Counts are as of this file's last edit.
   - `teamplay` (`qwl_match_roster.c`);
   - entity strings (`qwl_host.c`);
   - saved voice volumes (`qwl_voice.c`).
-- **Environment:** `QWL_SESSION` / `QWL_CSRF` stay in the environment after
-  they're read.
-- **The API host is accepted unvalidated** from `QWL_API` and from the
-  session file's `base` (`qwl_api.c`).
 - **The session file** lives in `<basedir>` beside the game, not under
-  the user's profile, and isn't encrypted with DPAPI on Windows.
-- **Session and CSRF values** from `QWL_SESSION` / `QWL_CSRF` and the
-  session file (`qwl_api.c`) go into the `Cookie` / `X-CSRF-Token` headers
-  (`qwl_api_http.c`) without the header allowlist, and an over-long one is
-  cut by `strlcpy` rather than refused.
+  the user's profile, and isn't encrypted with DPAPI on Windows: DPAPI
+  needs `crypt32` linked (a `CMakeLists.txt` change), and moving the file
+  needs the dev tools that read it (`qwl_dev.sh shot`) moved with it.
 - **Console `atoi` / `atof` not yet audited:** about 45 calls on console
   arguments and cvars (the screen, notify, voice and the setup pages). It
   isn't checked that each result is clamped.
@@ -168,12 +150,10 @@ Counts are as of this file's last edit.
   `qwl_page_schedule.c`.
 - **Clip downloads' User-Agent** (`QWLeague-Client`, `qwl_clip.c`) carries
   no version. The API's does.
-- **The session file** isn't created owner-only on POSIX.
 
 **Style, headers, logging**
-- **`WIN32_LEAN_AND_MEAN`** is defined nowhere, though `windows.h` is
-  included by `qwl_hot.c`, `qwl_voice_net.c`, `qwl_api.c` and
-  `qwl_api_auth.c`.
+- **`WIN32_LEAN_AND_MEAN`** isn't defined before `windows.h` in `qwl_hot.c`
+  and `qwl_voice_net.c`.
 - **Include order:** `qwl_config.c`, `qwl_voice.c` and `qwl_voice_worker.c`
   put a system header before `quakedef.h`; `qwl_voice_net.c` and
   `qwl_sha256.c` (built without the engine for the tests: allowed) put
@@ -182,15 +162,11 @@ Counts are as of this file's last edit.
   - its `Log` is printf-like with no format attribute;
   - it casts a `size_t` to `unsigned long` for `%lu`;
   - it opens its log in text mode.
-- **`PAGE_FMT`** (the OAuth loopback page, `qwl_api_auth.c`) is a format
-  string held in a `const char *`, so `-Wformat` can't see it.
 - **`curtime` driving motion:** a `sin(curtime)` in `qwl_match_state.c`
   and in the mocks, the replay controls' fade (`qwl_page_replay.c`), and
   the series' end's run (`qwl_match_after.c`: its clock runs on `curtime`,
   the UI's standing still while nothing of it draws).
 - **Ring-buffer functions** (`FmtThousands`, `FmtDate`, `Fr_Mode`,
   `MrTeamLabel` and others) don't say "main thread" in their comments.
-- **A problem line under the player's prefix:** "QWLeague: no API lock"
-  (`qwl_api.c`).
 - **`UI_Sound`** wears the framework's `UI_` prefix but lives in
   `screen/qwl_menu_common.c`.

@@ -31,7 +31,8 @@ static size_t WriteCb(void *chunk, size_t size, size_t nmemb, void *user_data)
 	return n;
 }
 
-// Picks qwl_session / qwl_csrf out of Set-Cookie headers.
+// Picks qwl_session / qwl_csrf out of Set-Cookie headers: kept only when
+// header-safe and whole (QWLA_TokenOk); anything else isn't a session.
 static size_t HeaderCb(char *line, size_t size, size_t nitems, void *user_data)
 {
 	qwla_cookies_t *c = (qwla_cookies_t *)user_data;
@@ -50,8 +51,8 @@ static size_t HeaderCb(char *line, size_t size, size_t nitems, void *user_data)
 		return n;
 	}
 	*eq = '\0';
-	if (!strcmp(p, "qwl_session"))   strlcpy(c->session, eq + 1, sizeof(c->session));
-	else if (!strcmp(p, "qwl_csrf")) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
+	if (!strcmp(p, "qwl_session") && QWLA_TokenOk(eq + 1, sizeof(c->session)))   strlcpy(c->session, eq + 1, sizeof(c->session));
+	else if (!strcmp(p, "qwl_csrf") && QWLA_TokenOk(eq + 1, sizeof(c->csrf))) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
 	return n;
 }
 
@@ -90,17 +91,19 @@ static void ShareUnlock(CURL *h, curl_lock_data data, void *u)
 	SDL_UnlockMutex(share_locks[data]);
 }
 
+// The share, each kind of data in it only once its lock is made (one whose
+// lock couldn't be isn't shared: each request keeps its own); none at all
+// when curl can't make one. Main thread, at init.
 static void ShareInit(void)
 {
-	int i;
-	if (share) return;
-	for (i = 0; i < CURL_LOCK_DATA_LAST; i++) share_locks[i] = SDL_CreateMutex();
-	share = curl_share_init();
+	static const curl_lock_data kinds[] = { CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_SSL_SESSION };
+	size_t i;
+	if (share || !(share = curl_share_init())) return;
 	curl_share_setopt(share, CURLSHOPT_LOCKFUNC, ShareLock);
 	curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, ShareUnlock);
-	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
-	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-	curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+	for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+		if ((share_locks[kinds[i]] = SDL_CreateMutex()) != NULL) curl_share_setopt(share, CURLSHOPT_SHARE, kinds[i]);
+	}
 }
 
 long QWLA_Request(const char *method, const char *path, const char *json_body,
@@ -109,6 +112,10 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 {
 	long status;
 	double started = Sys_DoubleTime();
+	if (!qwla_mutex) {   // (QWL_API_Init couldn't make its lock: the API is off)
+		strlcpy(err, "The client couldn't start its connection to the server.", errn);
+		return -1;
+	}
 	SDL_LockMutex(qwla_mutex);
 	in_flight++;
 	SDL_UnlockMutex(qwla_mutex);
@@ -228,6 +235,7 @@ static long Perform(const char *method, const char *path, const char *json_body,
 	curl_easy_setopt(curl, CURLOPT_SHARE, share);
 	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L); // never carry the cookie elsewhere
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);       // (its alarm-based DNS timeout isn't thread-safe: c-standard §14)
 
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) {

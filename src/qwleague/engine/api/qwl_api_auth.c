@@ -16,14 +16,19 @@ the shared machinery: qwl_api_internal.h.
 #include <stdint.h>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
 #include <bcrypt.h>
 #else
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+extern char **environ;   // (posix_spawnp's: the opener gets ours; no header declares it)
 #endif
 
 #define QWL_OAUTH_WAIT 300.0   // seconds the browser gets
@@ -97,8 +102,8 @@ static qbool AdoptSignIn(long status, const char *body, const qwla_cookies_t *se
 	strlcpy(qwla_csrf, set->csrf, sizeof(qwla_csrf));
 	qwla_me = parsed;
 	SDL_UnlockMutex(qwla_mutex);
-	QWLA_SaveSession();
-	AuthSay("QWLeague: signed in as %s", parsed.username);
+	if (QWLA_SaveSession()) AuthSay("QWLeague: signed in as %s", parsed.username);
+	else AuthSay("&cf00qwl&r: signed in as %s, but the session couldn't be saved: you'll sign in again next start", parsed.username);
 	return true;
 }
 
@@ -205,10 +210,10 @@ static int Login_Job(void *p)
 	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	if (o) {   // the password's copy in it wiped too (jansson's own buffer: it has no call for that)
 		json_t *pw = json_object_get(o, "password");
-		if (json_is_string(pw)) memset((char *)json_string_value(pw), 0, json_string_length(pw));
+		if (json_is_string(pw)) QWLA_Wipe((char *)json_string_value(pw), json_string_length(pw));
 		json_decref(o);
 	}
-	memset(a, 0, sizeof(*a));
+	QWLA_Wipe(a, sizeof(*a));
 	free(a);
 	if (!body) {
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
@@ -216,7 +221,7 @@ static int Login_Job(void *p)
 	}
 
 	status = QWLA_Request("POST", "/api/login", body, false, &out, &set, err, sizeof(err));
-	memset(body, 0, strlen(body));   // never leave a password lying in freed memory
+	QWLA_Wipe(body, strlen(body));   // never leave a password lying in freed memory
 	free(body);
 	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
 		SetAuth(QWL_AUTH_IDLE, NULL, err);
@@ -240,7 +245,7 @@ void QWL_API_Login(const char *identifier, const char *password)
 	strlcpy(a->password, password, sizeof(a->password));
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
 	if (!QWL_Jobs_Run(Login_Job, a)) {
-		memset(a, 0, sizeof(*a));   // never leave a password lying in freed memory
+		QWLA_Wipe(a, sizeof(*a));   // never leave a password lying in freed memory
 		free(a);
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is busy, try again");
 	}
@@ -261,22 +266,20 @@ static void OpenURL(const char *url)
 #else
 	const char *opener = "xdg-open";
 #endif
-	// run by a grandchild: the child leaves at once and is reaped here, the
-	// opener is init's to reap (no zombie, no wait on the browser)
-	pid_t pid = fork();
-	if (pid == 0) {
-		if (fork() == 0) {
-			int fd = open("/dev/null", O_RDWR);
-			if (fd >= 0) {
-				dup2(fd, STDOUT_FILENO);
-				dup2(fd, STDERR_FILENO);
-			}
-			execlp(opener, opener, url, (char *)NULL);
-			_exit(127);
-		}
-		_exit(0);
-	}
-	if (pid > 0) waitpid(pid, NULL, 0);   // (it failing: nothing to do; the UI shows the timeout)
+	// spawned, not forked (we're on a worker: c-standard §14), its output to
+	// /dev/null; the opener hands the URL to the browser and leaves, reaped
+	// here. Our own descriptors are close-on-exec (the listener's set so).
+	char *argv[3];
+	posix_spawn_file_actions_t fa;
+	pid_t pid;
+	argv[0] = (char *)opener;
+	argv[1] = (char *)url;   // (posix_spawnp's argv isn't const; it isn't written)
+	argv[2] = NULL;
+	if (posix_spawn_file_actions_init(&fa) != 0) return;
+	posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	if (posix_spawnp(&pid, opener, &fa, NULL, argv, environ) == 0) waitpid(pid, NULL, 0);   // (it failing: nothing to do; the UI shows the timeout)
+	posix_spawn_file_actions_destroy(&fa);
 #endif
 }
 
@@ -321,7 +324,7 @@ static qbool NewSecret(char *out)
 	unsigned char raw[QWL_OAUTH_SECRET];
 	qbool ok = RandomBytes(raw, sizeof(raw));
 	if (ok) QWL_B64Url(raw, sizeof(raw), out);
-	memset(raw, 0, sizeof(raw));
+	QWLA_Wipe(raw, sizeof(raw));
 	return ok;
 }
 
@@ -334,7 +337,7 @@ static qbool SameSecret(const char *a, const char *b)
 	return !d;
 }
 
-static const char *PAGE_FMT =
+static const char PAGE_FMT[] =
 	"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>QWLeague</title>"
 	"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>"
 	"html,body{height:100%%;margin:0;background:#08080a;color:#ededee;font:15px/1.5 \"IBM Plex Sans\",system-ui,sans-serif}"
@@ -346,28 +349,65 @@ static const char *PAGE_FMT =
 	"p{color:#858590;margin:0}</style></head><body><main>"
 	"<p class=\"k\">QWLeague client</p><h1>%s</h1><p>%s</p></main></body></html>";
 
+// All n bytes of p down socket c, however many sends it takes (c-standard
+// §14); false when the browser went (what it was told doesn't matter then).
+static qbool SendAll(socket_t c, const char *p, int n)
+{
+#ifdef _WIN32
+	const int flags = 0;
+#else
+	const int flags = MSG_NOSIGNAL;   // (a browser gone: no SIGPIPE)
+#endif
+	while (n > 0) {
+		int sent = send(c, p, n, flags);
+		if (sent <= 0) {
+#ifdef _WIN32
+			if (sent < 0 && WSAGetLastError() == WSAEINTR) continue;
+#else
+			if (sent < 0 && errno == EINTR) continue;
+#endif
+			return false;
+		}
+		p += sent;
+		n -= sent;
+	}
+	return true;
+}
+
+// A page the browser's left on: its head, then the page (the server's
+// words, cut to fit). Either failing: the browser went; nothing to do.
 static void SendPage(socket_t c, const char *status, const char *title, const char *text)
 {
 	char body[2048], head[256];
-	int blen = snprintf(body, sizeof(body), PAGE_FMT, title, text);
-	int hlen = snprintf(head, sizeof(head),
-	                    "HTTP/1.1 %s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
-	                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n", status, blen);
-	send(c, head, hlen, 0);
-	send(c, body, blen, 0);
+	int blen = snprintf(body, sizeof(body), PAGE_FMT, title, text), hlen;
+	blen = blen < 0 ? 0 : min(blen, (int)sizeof(body) - 1);
+	hlen = snprintf(head, sizeof(head),
+	                "HTTP/1.1 %s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+	                "Cache-Control: no-store\r\nConnection: close\r\n\r\n", status, blen);
+	if (hlen <= 0 || hlen >= (int)sizeof(head)) return;
+	if (SendAll(c, head, hlen)) SendAll(c, body, blen);
 }
 
-// Wait for a socket to become readable; false on timeout or cancel.
+#define WAIT_SLICE_MS 250   // the wait looks at the deadline and a cancel this often
+
+// Wait for a socket to become readable; false on timeout or cancel. (poll
+// on POSIX: select can't take a descriptor past FD_SETSIZE.)
 static qbool WaitReadable(socket_t s, double deadline)
 {
 	while (Sys_DoubleTime() < deadline && !SDL_AtomicGet(&oauth_cancel)) {
+#ifdef _WIN32
 		fd_set fds;
-		struct timeval tv = { 0, 250000 };
+		struct timeval tv = { 0, WAIT_SLICE_MS * 1000 };
 		FD_ZERO(&fds);
 		FD_SET(s, &fds);
-		if (select((int)s + 1, &fds, NULL, NULL, &tv) > 0) {
-			return true;
-		}
+		if (select((int)s + 1, &fds, NULL, NULL, &tv) > 0) return true;
+#else
+		struct pollfd pfd;
+		pfd.fd = s;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		if (poll(&pfd, 1, WAIT_SLICE_MS) > 0) return true;
+#endif
 	}
 	return false;
 }
@@ -451,6 +491,9 @@ static int OAuth_Job(void *p)
 	free(p);
 
 	listener = socket(AF_INET, SOCK_STREAM, 0);
+#ifndef _WIN32
+	if (listener != INVALID_SOCKET) fcntl(listener, F_SETFD, FD_CLOEXEC);   // (never the browser opener's: OpenURL)
+#endif
 	memset(&addr, 0, sizeof(addr));
 	addr.sin_family = AF_INET;
 	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -478,7 +521,7 @@ static int OAuth_Job(void *p)
 
 	if (!ServeCallback(listener, provider, state, code, sizeof(code), err, sizeof(err))) {
 		closesocket(listener);
-		memset(verifier, 0, sizeof(verifier));
+		QWLA_Wipe(verifier, sizeof(verifier));
 		SetAuth(QWL_AUTH_IDLE, NULL, err[0] ? err : NULL);
 		return 0;
 	}
@@ -488,13 +531,13 @@ static int OAuth_Job(void *p)
 	o = json_pack("{ssss}", "code", code, "verifier", verifier);
 	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	json_decref(o);
-	memset(verifier, 0, sizeof(verifier));
+	QWLA_Wipe(verifier, sizeof(verifier));
 	if (!body) {
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
 		return 0;
 	}
 	status = QWLA_Request("POST", "/api/auth/client/exchange", body, false, &out, &set, err, sizeof(err));
-	memset(body, 0, strlen(body));   // (it carries the verifier)
+	QWLA_Wipe(body, strlen(body));   // (it carries the verifier)
 	free(body);
 	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
 		SetAuth(QWL_AUTH_IDLE, NULL, err);

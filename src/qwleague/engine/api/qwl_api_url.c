@@ -1,9 +1,11 @@
 /*
-QWLeague API client: text in URLs. A name as a path segment, a query
-string's values, and the target of an HTTP request line: what the sign-in's
-loopback listener reads (qwl_api_auth.c) from whatever the browser, or any
-page in it, sends to our port. Nothing here touches the network or the
-engine; tools/tests/test_url.c tests it, and fuzzes it.
+QWLeague API client: text in URLs and headers. A name as a path segment, a
+query string's values, and the target of an HTTP request line: what the
+sign-in's loopback listener reads (qwl_api_auth.c) from whatever the
+browser, or any page in it, sends to our port. And the allowlists for what
+the session reaches: a value a header may carry, an API base it may be sent
+to. Nothing here touches the network or the engine; tools/tests/test_url.c
+tests it, and fuzzes it.
 */
 
 #include "quakedef.h"
@@ -74,4 +76,41 @@ void QWLA_RequestTarget(char *req, char **path, char **query)
 	*query = strchr(p, '?');
 	if (*query) *(*query)++ = '\0';
 	*path = p;
+}
+
+// A value that may go into a Cookie or X-CSRF-Token header: 1..n-1 bytes of
+// [A-Za-z0-9._~-] (c-standard §12): no CR, LF, ';' or space to break a
+// header with, and never cut short to fit.
+qbool QWLA_TokenOk(const char *s, size_t n)
+{
+	size_t i;
+	for (i = 0; s[i]; i++) {
+		char c = s[i];
+		if (i + 1 >= n) return false;
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-'))
+			return false;
+	}
+	return i > 0;
+}
+
+// An API base the session may be sent to (c-standard §12): https:// and a
+// host of [A-Za-z0-9.-], or http:// to exactly localhost or 127.0.0.1 (a dev
+// box); then at most a port and a closing '/'. No userinfo ('@'), no path.
+qbool QWLA_BaseOk(const char *b)
+{
+	qbool tls = !strncmp(b, "https://", 8);
+	const char *h, *p, *port;
+	size_t n;
+	if (!tls && strncmp(b, "http://", 7)) return false;
+	h = b + (tls ? 8 : 7);
+	for (p = h; (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '.' || *p == '-'; p++) ;
+	n = (size_t)(p - h);
+	if (!n) return false;
+	if (*p == ':') {
+		for (port = ++p; *p >= '0' && *p <= '9'; p++) ;
+		if (p == port || p - port > 5) return false;
+	}
+	if (*p == '/') p++;
+	if (*p) return false;
+	return tls || (n == 9 && (!strncmp(h, "localhost", 9) || !strncmp(h, "127.0.0.1", 9)));
 }

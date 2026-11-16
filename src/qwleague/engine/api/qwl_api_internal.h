@@ -49,8 +49,12 @@ extern SDL_mutex *qwla_mutex;         // (taken inside qwl_api_pings.c's sweep l
 extern int        qwla_snap_gen;      // snapshot versions: bumped on every change (qwla_mutex)
 extern int        qwla_session_gen;   // the account's: bumped by QWLA_SessionChanged (qwla_mutex)
 
-void QWLA_SaveSession(void);          // the session to <basedir>/qwleague_session.json
-void QWLA_DeleteSession(void);
+qbool QWLA_SaveSession(void);         // the session to <basedir>/qwleague_session.json (false: it couldn't be; any thread)
+void  QWLA_DeleteSession(void);
+// p's n bytes zeroed where the compiler can't drop it as a dead store (a
+// secret wiped before its memory is freed or left). Any thread.
+void  QWLA_Wipe(void *p, size_t n);
+
 // Signed in, out, or as someone else (or the session expired). Whatever is the
 // account's is stamped with qwla_session_gen and is the last one's once it
 // moves: an answer for it is dropped, never laid over the new account; a
@@ -88,6 +92,14 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...) __attribute__((fo
 const char *QWLA_UrlName(char *buf, size_t n, const char *name);
 qbool QWLA_QueryGet(const char *query, const char *key, char *out, size_t n);
 void  QWLA_RequestTarget(char *req, char **path, char **query);
+// ...s fits a Cookie / X-CSRF-Token header: 1..n-1 bytes of [A-Za-z0-9._~-].
+// What reads a session value (the environment, the session file, Set-Cookie)
+// checks it here once; nothing past it does...
+qbool QWLA_TokenOk(const char *s, size_t n);
+// ...and b is an API base the session may be sent to: https:// and a host of
+// [A-Za-z0-9.-], or http:// to exactly localhost or 127.0.0.1; at most a
+// port and a closing '/' after it. All of them any thread.
+qbool QWLA_BaseOk(const char *b);
 
 // qwl_api_json.c: one key of an object, anything missing or of the wrong
 // type its "none" ("", 0, `none`; a side: 0)
