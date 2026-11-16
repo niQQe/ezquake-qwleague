@@ -144,7 +144,11 @@ step_watch() {
 		sleep 0.4
 	done
 }
-step_sounds() { python3 tools/qwl_sounds.py "$GAME/qw" dist/qwleague/qw; }
+step_sounds() {
+	python3 tools/qwl_sounds.py "$GAME/qw" dist/qwleague/qw
+	# the engine keeps a sound it has played: a running client plays the old one till it's told
+	echo "a running client: snd_restart in its console to hear the new ones"
+}
 step_check() { python3 tools/qwl_check.py ${QWL_CHECK_ALL:+--all}; }
 step_test()  { tools/tests/run.sh; }
 step_package() { sh tools/package-win.sh | tail -1; }
