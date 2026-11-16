@@ -607,26 +607,53 @@ void UI_TextFieldFill(const char *nine)
 	field_fill = nine;
 }
 
+// Where a text wider than its field is shown from: the first byte that
+// keeps the caret (at pos) in view, found by halving (a few measures, not one
+// per byte). Main thread (a static buffer).
+static int Field_From(qwl_text_t t, const char *shown, int pos, float w)
+{
+	static char part[MAX_EDITTEXT + 1];
+	int lo = 0, hi = pos;
+	while (lo < hi) {   // the least `from` with [from, pos) inside w
+		int mid = (lo + hi) / 2;
+		strlcpy(part, shown + mid, sizeof(part));
+		part[pos - mid] = '\0';
+		if (UI_TextWidth(t, part) <= w) hi = mid;
+		else lo = mid + 1;
+	}
+	return lo;
+}
+
 // A field's text in `in` (its height the field's): what's typed (as `kind`
 // shows it), else the placeholder (NULL: none); focused, the caret after
-// what's before it, typing coming in the player's keyboard layout.
+// what's before it, typing coming in the player's keyboard layout. A text
+// wider than the field shows the part round the caret, clipped to it.
 static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	char shown[MAX_EDITTEXT + 1];
 	qwl_text_t t = TBody(14, COL_FG);
-	int i, len = (int)strlen(e->text);
+	int i, len = (int)strlen(e->text), pos = min((int)e->pos, len), from;
 	if (focused) QWL_Host_TextFocus();
 	if (kind == FIELD_SECRET) {
 		for (i = 0; i < len; i++) shown[i] = '*';
 		shown[len] = '\0';
 	}
 	else strlcpy(shown, e->text, sizeof(shown));
-	if (!len && placeholder) UI_TextBox(in, TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
-	else UI_TextBox(in, t, HA_LEFT, VA_MIDDLE, shown);
+	if (!len && placeholder) {
+		UI_TextBox(in, TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
+		from = 0;
+	}
+	else {
+		qbool wide = UI_TextWidth(t, shown) > in.w - 4;
+		from = wide ? Field_From(t, shown, pos, in.w - 4) : 0;
+		if (wide) UI_ClipBegin(in);
+		UI_TextBox(in, t, HA_LEFT, VA_MIDDLE, shown + from);
+		if (wide) UI_ClipEnd();
+	}
 	if (focused && (((int)(curtime * 2)) & 1)) {   // the caret, after what's before it
 		char head[MAX_EDITTEXT + 1];
-		strlcpy(head, shown, sizeof(head));
-		head[min((int)e->pos, len)] = '\0';
+		strlcpy(head, shown + from, sizeof(head));
+		head[pos - from] = '\0';
 		UI_Fill(Rect(in.x + UI_TextWidth(t, head) + 1, in.y + 9, 1.5f, in.h - 18), COL_ACCENT);
 	}
 }
