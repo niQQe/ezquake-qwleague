@@ -277,7 +277,7 @@ static qwl_pic_t *PicEntry(const char *name, qbool create)
 		return NULL;
 	}
 	memset(e, 0, sizeof(*e));
-	e->name = strdup(name); // callers pass va() buffers
+	if (!(e->name = strdup(name))) return NULL;   // (callers pass va() buffers; no memory: no picture, the slot left unused)
 	e->hash = h;
 	return e;
 }

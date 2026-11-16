@@ -26,6 +26,18 @@ See qwl_host.h.
 #include <errno.h>
 #include <float.h>
 #include <math.h>
+#include <signal.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+#define HOST_REPLACE_TRIES    5    // a file being replaced while something reads it (a virus scanner): tried this often...
+#define HOST_REPLACE_RETRY_MS 20   // ...this far apart
 
 // Upstream globals no header declares: the scoreboards up (sbar.c), the
 // hardware gamma's own (r_palette.c).
@@ -665,6 +677,42 @@ void QWL_TableFull(const char *table, int size)
 }
 
 // ---------------------------------------------------------------------------
+// files
+
+qbool QWL_Host_FlushFile(FILE *f)
+{
+	if (fflush(f) != 0) return false;
+#ifdef _WIN32
+	return _commit(_fileno(f)) == 0;
+#else
+	return fsync(fileno(f)) == 0;
+#endif
+}
+
+qbool QWL_Host_ReplaceFile(const char *from, const char *to)
+{
+#ifdef _WIN32
+	int tries;
+	for (tries = 1; !MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); tries++) {
+		if (GetLastError() != ERROR_SHARING_VIOLATION || tries >= HOST_REPLACE_TRIES) return false;
+		Sleep(HOST_REPLACE_RETRY_MS);
+	}
+	return true;
+#else
+	char dir[MAX_OSPATH], *slash;
+	int fd;
+	qbool ok;
+	if (rename(from, to) != 0) return false;
+	strlcpy(dir, to, sizeof(dir));
+	if (!(slash = strrchr(dir, '/'))) return true;
+	*slash = '\0';
+	if ((fd = open(dir[0] ? dir : "/", O_RDONLY)) < 0) return false;   // the folder's entry for it made to last too
+	ok = fsync(fd) == 0;
+	return close(fd) == 0 && ok;
+#endif
+}
+
+// ---------------------------------------------------------------------------
 // numbers from outside text
 
 qbool QWL_ParseInt(const char *s, int lo, int hi, int *out)
@@ -747,6 +795,9 @@ void QWL_Host_Init(void)
 	}
 	done = true;
 	main_thread = SDL_ThreadID();
+#ifndef _WIN32
+	signal(SIGPIPE, SIG_IGN);   // a socket closed under a write: an error to handle, not the client's end (c-standard §14). Before any thread.
+#endif
 	Cvar_SetCurrentGroup(CVAR_GROUP_MENU);
 	for (i = 0; i < (int)(sizeof(vars) / sizeof(vars[0])); i++) {
 		Cvar_Register(vars[i]);

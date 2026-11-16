@@ -26,6 +26,7 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 #include "menu.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
+#include "qwl_host.h"
 #include "vfs.h"
 #include "qwl_pool.h"
 
@@ -184,11 +185,13 @@ static qbool Download(const dl_owner_t *who, const char *url, const char *path, 
 	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, DL_STALL_BYTES);   // a transfer gone quiet: given up, not waited on forever
 	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, DL_STALL_SECS);
 	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client/" VERSION_NUMBER);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);   // (its alarm-based DNS timeout isn't thread-safe: c-standard §14)
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 	curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &got);
 	curl_easy_cleanup(curl);
-	written = fclose(d.f) == 0;
+	written = QWL_Host_FlushFile(d.f);
+	written = fclose(d.f) == 0 && written;
 	if (res != CURLE_OK || status != 200 || !written || got < DL_MIN_BYTES) {
 		remove(tmp);
 		if (res == CURLE_ABORTED_BY_CALLBACK) strlcpy(err, "Cancelled.", errn);
@@ -203,8 +206,8 @@ static qbool Download(const dl_owner_t *who, const char *url, const char *path, 
 		else snprintf(err, errn, "The demo host turned the download down (error %ld).", status);   // (not the API: its words don't fit)
 		return false;
 	}
-	remove(path);
-	if (rename(tmp, path)) {
+	if (!QWL_Host_ReplaceFile(tmp, path)) {
+		remove(tmp);
 		strlcpy(err, "The demo couldn't be moved into place on disk.", errn);
 		return false;
 	}

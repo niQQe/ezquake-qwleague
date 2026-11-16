@@ -112,7 +112,7 @@ static double me_at = -1000;   // /api/me last answered or failed (qwla_mutex)
 // args: the qwla_session_gen it was asked for under.
 static int Me_Job(void *args)
 {
-	static char buf[QWLA_RESP_MAX]; // one fetch at a time (see fetching)
+	static char buf[QWLA_RESP_MAX];   // (one at a time: qwla_fetching)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	char err[160];
 	qwl_me_t result;
@@ -198,7 +198,7 @@ typedef struct { char identifier[256]; char password[256]; } login_args_t;
 static int Login_Job(void *p)
 {
 	login_args_t *a = (login_args_t *)p;
-	static char buf[QWLA_RESP_MAX];
+	static char buf[QWLA_RESP_MAX];   // (one sign-in job at a time: qwla_auth.state, not IDLE while one runs)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	qwla_cookies_t set;
 	char err[160];
@@ -474,7 +474,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 static int OAuth_Job(void *p)
 {
 	char provider[16];
-	static char buf[QWLA_RESP_MAX];
+	static char buf[QWLA_RESP_MAX];   // (one sign-in job at a time: qwla_auth.state, not IDLE while one runs)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	qwla_cookies_t set;
 	char err[160], code[128], url[512];
@@ -589,7 +589,7 @@ void QWL_API_CancelOAuth(void)
 
 static int Logout_Job(void *p)
 {
-	static char buf[QWLA_RESP_MAX];
+	static char buf[QWLA_RESP_MAX];   // (one sign-in job at a time: qwla_auth.state, not IDLE while one runs)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	char err[160];
 

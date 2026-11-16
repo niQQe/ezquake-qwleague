@@ -105,6 +105,16 @@ void QWL_Host_Init(void);
 // is said on the main thread's next frame); the name is copied.
 void QWL_TableFull(const char *table, int size);
 
+// Files written whole (c-standard §14). QWL_Host_FlushFile: what f has
+// written, flushed and on the disk (before it's closed and moved into
+// place); false when it couldn't be. QWL_Host_ReplaceFile: `from` (a .tmp
+// beside it, written and closed) moved over `to`, atomically, never leaving
+// half of either: on Windows written through, retried a moment while
+// something has `to` open; on POSIX its folder synced after. False when it
+// couldn't be (`from` is left: the caller removes it). Any thread.
+qbool QWL_Host_FlushFile(FILE *f);
+qbool QWL_Host_ReplaceFile(const char *from, const char *to);
+
 // Numbers from outside text (a server's info keys, a map's entities, our
 // files: c-standard §13), with strtol / strtod, never atoi / sscanf. Any
 // thread. QWL_ParseInt: the integer s starts with (after spaces; what

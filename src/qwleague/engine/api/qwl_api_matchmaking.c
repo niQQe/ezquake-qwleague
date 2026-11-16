@@ -373,7 +373,7 @@ static void MM_HomeDone(const char *body)
 
 static int MM_Act_Job(void *p)
 {
-	static char buf[QWLA_RESP_MAX * 2];
+	static char buf[QWLA_RESP_MAX * 2];   // (one at a time: mm_act_running)
 	(void)p;
 	for (;;) {
 		qwla_buf_t out = { buf, 0, sizeof(buf) };

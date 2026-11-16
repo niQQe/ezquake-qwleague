@@ -868,8 +868,10 @@ static void Wiz_When(time_t t, char *out, size_t size)
 	static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 	time_t now = time(NULL);
 	struct tm a, b;
-	a = *localtime(&t);
-	b = *localtime(&now);
+	if (!LocalTm(t, &a) || !LocalTm(now, &b)) {
+		out[0] = '\0';
+		return;
+	}
 	if (a.tm_year != b.tm_year) snprintf(out, size, "%s %d %d", mon[a.tm_mon], a.tm_mday, 1900 + a.tm_year);
 	else if (a.tm_yday == b.tm_yday) snprintf(out, size, "Today %02d:%02d", a.tm_hour, a.tm_min);
 	else if (a.tm_yday == b.tm_yday - 1) snprintf(out, size, "Yesterday %02d:%02d", a.tm_hour, a.tm_min);

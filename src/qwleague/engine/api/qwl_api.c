@@ -25,6 +25,7 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #include "net.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 #include "qwl_pool.h"
 
 #include <jansson.h>
@@ -36,7 +37,6 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
-#include <io.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -44,8 +44,6 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 
 #define QWL_API_DEFAULT  "https://qwleague.com"
 #define QWL_SESSION_FILE "qwleague_session.json"
-#define WRITE_TRIES      5    // a file being replaced while something reads it (a virus scanner): tried this often...
-#define WRITE_RETRY_MS   20   // ...this far apart
 
 char qwla_base[256] = QWL_API_DEFAULT;
 char qwla_host[256];
@@ -76,23 +74,6 @@ void QWLA_Wipe(void *p, size_t n)
 // ---------------------------------------------------------------------------
 // session file
 
-#ifndef _WIN32
-// The folder holding path, its entries flushed to the disk (a rename into it
-// made to last).
-static qbool SyncDir(const char *path)
-{
-	char dir[MAX_OSPATH], *slash;
-	int fd;
-	qbool ok;
-	strlcpy(dir, path, sizeof(dir));
-	if (!(slash = strrchr(dir, '/'))) return true;
-	*slash = '\0';
-	if ((fd = open(dir[0] ? dir : "/", O_RDONLY)) < 0) return false;
-	ok = fsync(fd) == 0;
-	return close(fd) == 0 && ok;
-}
-#endif
-
 // path made for writing, owner-only on POSIX (it may hold the session); NULL
 // when it can't be.
 static FILE *OpenPrivate(const char *path)
@@ -118,23 +99,10 @@ static qbool WriteWhole(const char *path, const char *text)
 	size_t n = strlen(text);
 	qbool ok;
 	FILE *f;
-#ifdef _WIN32
-	int tries;
-#endif
 	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp) || !(f = OpenPrivate(tmp))) return false;
-	ok = fwrite(text, 1, n, f) == n && fflush(f) == 0;
-#ifdef _WIN32
-	ok = ok && _commit(_fileno(f)) == 0;
+	ok = fwrite(text, 1, n, f) == n && QWL_Host_FlushFile(f);
 	ok = fclose(f) == 0 && ok;
-	for (tries = 1; ok && !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); tries++) {
-		if (GetLastError() != ERROR_SHARING_VIOLATION || tries >= WRITE_TRIES) ok = false;
-		else Sleep(WRITE_RETRY_MS);
-	}
-#else
-	ok = ok && fsync(fileno(f)) == 0;
-	ok = fclose(f) == 0 && ok;
-	ok = ok && rename(tmp, path) == 0 && SyncDir(path);
-#endif
+	ok = ok && QWL_Host_ReplaceFile(tmp, path);
 	if (!ok) remove(tmp);
 	return ok;
 }

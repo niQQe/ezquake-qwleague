@@ -96,17 +96,6 @@ Counts are as of this file's last edit.
   - `keybindings` (the setup pages).
 
 **Memory, threads, errors**
-- **Single-flight static buffers** in the API's jobs: the auth jobs and the
-  matchmaking beat, session and act jobs. They aren't each named against
-  their busy flag.
-- **Unchecked returns:**
-  - `strdup` in `qwl_ui_draw.c`'s picture cache;
-  - `localtime` in `qwl_config.c`.
-- **Linux signals:** no `SIGPIPE` handling, and no `CURLOPT_NOSIGNAL` on the
-  curl handles outside the API (clips, streams).
-- **Atomic replace:**
-  - A finished clip download is moved into place with
-    `remove(path); rename(tmp, path)` (`qwl_clip.c`), which isn't atomic.
 - **`Q_calloc(bw * bh, 4)`** in `qwl_text.c` multiplies in `int`.
 - **Sounds load on first play:** `UI_Sound` and `UI_SoundMap` call
   `S_PrecacheSound` as they play, not at start, so the first play of each
@@ -114,9 +103,11 @@ Counts are as of this file's last edit.
   progression uses it yet.
 
 **Input, text, numbers**
-- **`QWL_ParseInt` / `QWL_ParseFloats`** (`qwl_host.c`) have no tests of
-  their own: the host unit needs the engine. They belong in a unit of their
-  own, built for the tests, with the next batch of `CMakeLists.txt` changes.
+- **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**
+  (`QWL_Host_FlushFile` / `QWL_Host_ReplaceFile`, `qwl_host.c`) have no tests
+  of their own: the host unit needs the engine. They belong in a unit of
+  their own, built for the tests, with the next batch of `CMakeLists.txt`
+  changes.
 - **The session file** lives in `<basedir>` beside the game, not under
   the user's profile, and isn't encrypted with DPAPI on Windows: DPAPI
   needs `crypt32` linked (a `CMakeLists.txt` change), and moving the file

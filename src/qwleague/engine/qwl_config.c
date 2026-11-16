@@ -9,6 +9,7 @@ player names here among them), any of them loaded. See qwl_config.h.
 #include "quakedef.h"
 #include "config_manager.h"
 #include "qwl_config.h"
+#include "qwl_host.h"
 
 #define BACKUP_DIR   "backups"
 #define BACKUP_MATCH "^config-.*\\.cfg$"
@@ -281,6 +282,7 @@ static qbool QWLC_Backup(qbool prune)
 {
 	char cfg[MAX_OSPATH], dir[MAX_OSPATH], to[MAX_OSPATH], stamp[32];
 	time_t now = time(NULL);
+	struct tm *tm;
 	qbool done;
 	int n;
 
@@ -294,7 +296,10 @@ static qbool QWLC_Backup(qbool prune)
 		return false;
 	}
 	if (done) return true;
-	strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H%M%S", localtime(&now));
+	if (!(tm = localtime(&now)) || !strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H%M%S", tm)) {   // (main thread: localtime's buffer is the engine's)
+		Con_Printf("Couldn't name a backup for this time\n");
+		return false;
+	}
 	snprintf(to, sizeof(to), "%s/config-%s.cfg", dir, stamp);
 	for (n = 2; QWLC_Exists(to) && n < 10; n++) snprintf(to, sizeof(to), "%s/config-%s_%d.cfg", dir, stamp, n);   // twice in a second
 	if (QWLC_Exists(to) || !QWLC_Copy(cfg, to, NULL)) {
@@ -381,7 +386,8 @@ qbool QWL_Config_Rename(const qwl_cfg_entry_t *e, const char *name)
 	// its own file kept: written beside it, then in its place (a copy can't read and write one file)
 	snprintf(tmp, sizeof(tmp), "%s.tmp", from);
 	if (!QWLC_Copy(from, tmp, label)) return false;
-	if (remove(from) || rename(tmp, from)) {
+	if (!QWL_Host_ReplaceFile(tmp, from)) {
+		remove(tmp);
 		Con_Printf("Couldn't rename %s\n", from);
 		return false;
 	}
