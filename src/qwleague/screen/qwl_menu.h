@@ -275,6 +275,9 @@ const char *FmtSeriesLen(int bestof, qbool fixed);
 // localtime, guarded: *out the time t in your own zone; false (and *out
 // zeroed) when it can't be said.
 qbool LocalTm(time_t t, struct tm *out);
+// ...the same for a time from outside (a JSON number): one that isn't finite,
+// is before 1970 or past the year 9999 can't be said either.
+qbool LocalTmAt(double when, struct tm *out);
 // Its calendar day in your own time, as a number (20261107): rows grouped by
 // day compare these (0: not known).
 int   DayKey(double when);

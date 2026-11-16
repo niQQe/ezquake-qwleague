@@ -44,7 +44,7 @@ static int      mm_full_n;
 static double MM_Time(json_t *o, const char *k)
 {
 	json_t *v = json_object_get(o, k);
-	return json_is_number(v) && json_number_value(v) > 0 ? json_number_value(v) : 0;
+	return json_is_number(v) && isfinite(json_number_value(v)) && json_number_value(v) > 0 ? json_number_value(v) : 0;
 }
 
 // A server time (key k of o) as Sys_DoubleTime's clock: how far it is from

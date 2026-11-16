@@ -22,6 +22,7 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 */
 
 #include "quakedef.h"
+#include "version.h"
 #include "menu.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
@@ -182,7 +183,7 @@ static qbool Download(const dl_owner_t *who, const char *url, const char *path, 
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
 	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, DL_STALL_BYTES);   // a transfer gone quiet: given up, not waited on forever
 	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, DL_STALL_SECS);
-	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client");
+	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client/" VERSION_NUMBER);
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 	curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &got);

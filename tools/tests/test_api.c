@@ -327,6 +327,29 @@ static void Reward(void)
 
 // The hand-written answers (fixtures a session would get) and the rules the
 // parsers enforce on what they read.
+// The JSON readers' own rules: an integer past int's range is none (never
+// wrapped), so is a number past a float's; a string cut to fit its buffer is
+// cut where a character starts.
+static void JsonRules(void)
+{
+	json_t *o = json_loads("{\"big\": 4294967297, \"neg\": -2147483648, \"ok\": 7, \"huge\": 1e39, \"f\": 2.5,"
+	                       " \"s\": \"ab\\u00e5\\u00e5\"}", 0, NULL);
+	char out[5];
+	CHECK(o != NULL);
+	if (!o) return;
+	CHECK(QWLA_JInt(o, "big") == 0);
+	CHECK(QWLA_JSide(o, "big") == 0);
+	CHECK(QWLA_JInt(o, "neg") == -2147483647 - 1);
+	CHECK(QWLA_JInt(o, "ok") == 7);
+	CHECK(QWLA_JNum(o, "huge", -1) == -1);
+	CHECK(QWLA_JNum(o, "f", -1) == 2.5f);
+	QWLA_CopyStr(o, "s", out, sizeof(out));   // "ab" + two 2-byte characters: the second doesn't fit, the first whole
+	CHECK_STR(out, "ab\xc3\xa5");
+	QWLA_CopyStr(o, "s", out, 4);             // ...nor does the first: never half of it
+	CHECK_STR(out, "ab");
+	json_decref(o);
+}
+
 static void Rules(void)
 {
 	static qwl_lives_t lives;
@@ -477,6 +500,7 @@ int main(int argc, char **argv)
 		Player();
 		Events();
 		Rules();
+		JsonRules();
 		PingTargets();
 		Me();
 	}

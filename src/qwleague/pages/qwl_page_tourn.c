@@ -54,15 +54,23 @@ color_t TourHue(const char *slug, int a)
 }
 
 
+#define TOUR_LOCKUP_WORDS   12    // a name's words at most (past them: dropped)
+#define TOUR_LOCKUP_NUM_MAX 999   // a trailing number shown at most this big
+
 // A name split for a lockup: everything but the last two words small above,
 // the last two large ("QWLEAGUE" / "SEASON 2"); `num` gets a trailing number.
 void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
 {
-	const char *w[12];
-	int nw = 0, i, cut;
-	char buf[96], *tok;
+	const char *w[TOUR_LOCKUP_WORDS];
+	int nw = 0, i, cut, v;
+	char buf[96], *p;
 	strlcpy(buf, UI_Upper(name), sizeof(buf));
-	for (tok = strtok(buf, " "); tok && nw < 12; tok = strtok(NULL, " ")) w[nw++] = tok;
+	for (p = buf; *p && nw < TOUR_LOCKUP_WORDS; ) {   // its words, split in place at the spaces
+		while (*p == ' ') *p++ = '\0';
+		if (!*p) break;
+		w[nw++] = p;
+		while (*p && *p != ' ') p++;
+	}
 	l1[0] = l2[0] = num[0] = '\0';
 	cut = nw >= 3 ? nw - 2 : nw == 2 ? 1 : 0;
 	for (i = 0; i < nw; i++) {
@@ -70,7 +78,7 @@ void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
 		if (dst[0]) strlcat(dst, " ", n);
 		strlcat(dst, w[i], n);
 	}
-	if (nw && isdigit((unsigned char)w[nw - 1][0])) snprintf(num, n, "%02d", atoi(w[nw - 1]));
+	if (nw && isdigit((unsigned char)w[nw - 1][0]) && QWL_ParseInt(w[nw - 1], 0, TOUR_LOCKUP_NUM_MAX, &v)) snprintf(num, n, "%02d", v);
 }
 
 float TourIn(int i, float step, float dur)

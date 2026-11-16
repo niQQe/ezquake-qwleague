@@ -773,6 +773,8 @@ const char *Match_RejoinSay(float left)
 	                : "TIME'S UP  -  YOUR TEAM MAY HAVE FORFEITED THE MAP";
 }
 
+#define KTX_MINS_MAX 999   // "N min left" read at most this big (KTX's timelimit is far under)
+
 // The match's game as its server has it (KTX's serverinfo "status": Standby,
 // Forcestart, Countdown, "N min left"), on its server only; the frags, yours
 // (your team's) and theirs.
@@ -790,7 +792,7 @@ qwl_ktx_t Match_GamePhase(int *mins_left, int *ours, int *theirs)
 		if (Match_SideOurs(&mm, i, my_team)) *ours += p->frags;
 		else *theirs += p->frags;
 	}
-	if (ph == KTX_LIVE) *mins_left = atoi(Info_ValueForKey(cl.serverinfo, "status"));
+	if (ph == KTX_LIVE && !QWL_ParseInt(Info_ValueForKey(cl.serverinfo, "status"), 0, KTX_MINS_MAX, mins_left)) *mins_left = 0;   // ("15 min left")
 	return ph;
 }
 

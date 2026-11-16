@@ -105,6 +105,16 @@ void QWL_Host_Init(void);
 // is said on the main thread's next frame); the name is copied.
 void QWL_TableFull(const char *table, int size);
 
+// Numbers from outside text (a server's info keys, a map's entities, our
+// files: c-standard §13), with strtol / strtod, never atoi / sscanf. Any
+// thread. QWL_ParseInt: the integer s starts with (after spaces; what
+// follows it ignored, "15 min left" reads 15) into *out, when there is one
+// within lo..hi; else false, *out untouched.
+qbool QWL_ParseInt(const char *s, int lo, int hi, int *out);
+// QWL_ParseFloats: up to n finite numbers from s, one after another ("1 -2.5
+// 3"), into out: how many it read (the first that isn't one ends it).
+int   QWL_ParseFloats(const char *s, float *out, int n);
+
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): UI_Sound's kinds one each from it, the ambience at
 // QWL_SND_CHAN_AMBIENCE.

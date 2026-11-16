@@ -87,7 +87,8 @@ typedef struct {
 
 static qs_stream_t streams[QS_MAX];
 static qs_stream_t none;               // what Open gives for a name that doesn't stream (now): unused, its still drawn
-static struct { char name[64]; float aspect, radius; } qs_index[QS_INDEX_MAX];
+typedef struct { char name[64]; float aspect, radius; } qs_entry_t;
+static qs_entry_t qs_index[QS_INDEX_MAX];
 static int         qs_index_n = -1;    // -1: not read yet
 static SDL_mutex  *mx;
 static SDL_cond   *cv;
@@ -418,13 +419,21 @@ static void IndexLoad(void)
 	if (qs_index_n >= 0 && st.st_mtime == mtime) return;
 	mtime = st.st_mtime;
 	qs_index_n = 0;
-	if (!(f = fopen(path, "r"))) return;
-	while (fgets(line, sizeof(line), f)) {
+	if (!(f = fopen(path, "rb"))) return;
+	while (fgets(line, sizeof(line), f)) {   // "<name> <aspect> <radius>" each (\r\n or \n)
+		qs_entry_t *e = &qs_index[qs_index_n];
+		size_t len = strcspn(line, " \t\r\n");
+		float v[2];
 		if (qs_index_n == QS_INDEX_MAX) {
 			QWL_TableFull("streamed art (QS_INDEX_MAX)", QS_INDEX_MAX);
 			break;
 		}
-		if (sscanf(line, "%63s %f %f", qs_index[qs_index_n].name, &qs_index[qs_index_n].aspect, &qs_index[qs_index_n].radius) == 3) qs_index_n++;
+		if (!len || len >= sizeof(e->name) || QWL_ParseFloats(line + len, v, 2) != 2) continue;
+		memcpy(e->name, line, len);
+		e->name[len] = '\0';
+		e->aspect = v[0];
+		e->radius = v[1];
+		qs_index_n++;
 	}
 	fclose(f);
 }

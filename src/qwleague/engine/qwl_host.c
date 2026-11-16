@@ -23,6 +23,10 @@ See qwl_host.h.
 #include <SDL_atomic.h>
 #include <SDL_thread.h>
 
+#include <errno.h>
+#include <float.h>
+#include <math.h>
+
 // Upstream globals no header declares: the scoreboards up (sbar.c), the
 // hardware gamma's own (r_palette.c).
 extern qbool sb_showscores, sb_showteamscores;
@@ -215,9 +219,9 @@ static void Fly_Pick(void)
 			strlcpy(key, com_token, sizeof(key));
 			if (!(data = COM_Parse(data))) break;
 			if (!strcmp(key, "classname")) strlcpy(cname, com_token, sizeof(cname));
-			else if (!strcmp(key, "origin")) has_org = sscanf(com_token, "%f %f %f", &org[0], &org[1], &org[2]) == 3;
-			else if (!strcmp(key, "mangle")) sscanf(com_token, "%f %f %f", &ang[0], &ang[1], &ang[2]);
-			else if (!strcmp(key, "angle")) ang[YAW] = (float)atof(com_token);
+			else if (!strcmp(key, "origin")) has_org = QWL_ParseFloats(com_token, org, 3) == 3;
+			else if (!strcmp(key, "mangle")) QWL_ParseFloats(com_token, ang, 3);
+			else if (!strcmp(key, "angle")) QWL_ParseFloats(com_token, &ang[YAW], 1);
 		}
 		if (!has_org) continue;
 		if (!strcmp(cname, "info_intermission")) {   // the maker's view: the one wanted
@@ -659,6 +663,38 @@ void QWL_TableFull(const char *table, int size)
 	SDL_AtomicUnlock(&tf_lock);
 	if (main_thread && SDL_ThreadID() == main_thread) TableFull_Say();
 }
+
+// ---------------------------------------------------------------------------
+// numbers from outside text
+
+qbool QWL_ParseInt(const char *s, int lo, int hi, int *out)
+{
+	char *end;
+	long v;
+	errno = 0;
+	v = strtol(s, &end, 10);
+	if (end == s || errno == ERANGE || v < lo || v > hi) return false;
+	*out = (int)v;
+	return true;
+}
+
+int QWL_ParseFloats(const char *s, float *out, int n)
+{
+	int i;
+	for (i = 0; i < n; i++) {
+		char *end;
+		double v;
+		errno = 0;
+		v = strtod(s, &end);
+		if (end == s || errno == ERANGE || !isfinite(v) || fabs(v) > FLT_MAX) break;
+		out[i] = (float)v;
+		s = end;
+	}
+	return i;
+}
+
+// ---------------------------------------------------------------------------
+// the UI's sounds
 
 // The local player's channel `entchannel` while it's sounding, NULL when
 // it isn't (an engine-wide stop, a map change, can end one any time).

@@ -7,6 +7,8 @@ qwl_menu.h lists.
 
 #include "qwl_menu.h"
 
+#define FMT_TIME_MAX 253402300799.0   // 9999-12-31 23:59:59 UTC: the last time a 4-digit year says (and far inside time_t)
+
 const char *FmtDelta(int d)
 {
 	return d > 0 ? va("+%d", d) : d < 0 ? va("%d", d) : "0";
@@ -55,20 +57,29 @@ qbool LocalTm(time_t t, struct tm *out)
 	return true;
 }
 
+qbool LocalTmAt(double when, struct tm *out)
+{
+	if (!isfinite(when) || when < 0 || when > FMT_TIME_MAX) {
+		memset(out, 0, sizeof(*out));
+		return false;
+	}
+	return LocalTm((time_t)when, out);
+}
+
 const char *FmtDate(double when, const char *fmt)
 {
 	static char buf[4][32];
 	static int slot;
 	struct tm tm;
 	char *out = buf[slot = (slot + 1) & 3];
-	if (!LocalTm((time_t)when, &tm) || !strftime(out, sizeof(buf[0]), fmt, &tm)) out[0] = '\0';
+	if (!LocalTmAt(when, &tm) || !strftime(out, sizeof(buf[0]), fmt, &tm)) out[0] = '\0';
 	return UI_Upper(out);
 }
 
 int DayKey(double when)
 {
 	struct tm tm;
-	if (!LocalTm((time_t)when, &tm)) return 0;
+	if (!LocalTmAt(when, &tm)) return 0;
 	return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
 }
 

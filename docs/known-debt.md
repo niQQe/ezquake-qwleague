@@ -125,17 +125,9 @@ Counts are as of this file's last edit.
   progression uses it yet.
 
 **Input, text, numbers**
-- **Integer narrowing:** `QWLA_JInt` narrows `json_int_t` to `int`
-  unchecked, so 4294967297 reads as 1 and passes `QWLA_JSide`.
-- **`QWLA_JNum`** narrows `double` to `float` without `isfinite` or a
-  range check, and JSON times become `time_t` the same way.
-- **`QWLA_CopyStr`** truncates UTF-8 by bytes and can cut a character
-  (about 166 callers).
-- **`atoi` / `sscanf` on outside data:**
-  - KTX's `status` (`qwl_match_state.c`);
-  - `teamplay` (`qwl_match_roster.c`);
-  - entity strings (`qwl_host.c`);
-  - saved voice volumes (`qwl_voice.c`).
+- **`QWL_ParseInt` / `QWL_ParseFloats`** (`qwl_host.c`) have no tests of
+  their own: the host unit needs the engine. They belong in a unit of their
+  own, built for the tests, with the next batch of `CMakeLists.txt` changes.
 - **The session file** lives in `<basedir>` beside the game, not under
   the user's profile, and isn't encrypted with DPAPI on Windows: DPAPI
   needs `crypt32` linked (a `CMakeLists.txt` change), and moving the file
@@ -143,13 +135,8 @@ Counts are as of this file's last edit.
 - **Console `atoi` / `atof` not yet audited:** about 45 calls on console
   arguments and cvars (the screen, notify, voice and the setup pages). It
   isn't checked that each result is clamped.
-- **`streams.txt` parsing** (`qwl_stream.c`) opens the file in text mode
-  and reads its lines with `sscanf`.
-- **`strtok`** in `qwl_page_tourn.c`.
 - **Calendar days** computed as `time(NULL) + i * 86400` in
   `qwl_page_schedule.c`.
-- **Clip downloads' User-Agent** (`QWLeague-Client`, `qwl_clip.c`) carries
-  no version. The API's does.
 
 **Style, headers, logging**
 - **`WIN32_LEAN_AND_MEAN`** isn't defined before `windows.h` in `qwl_hot.c`

@@ -174,7 +174,9 @@ qbool Match_SideOurs(const qwl_mm_t *mt, int i, const char *my_team)
 {
 	player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
 	const qwl_mm_player_t *sp;
+	int teamplay;
 	if (i == cl.playernum) return true;
 	if ((sp = Match_SessionPlayer(mt, pi->name))) return sp->team == mt->my_team;
-	return atoi(Info_ValueForKey(cl.serverinfo, "teamplay")) != 0 && my_team[0] && !strcmp(Info_ValueForKey(pi->userinfo, "team"), my_team);
+	if (!QWL_ParseInt(Info_ValueForKey(cl.serverinfo, "teamplay"), INT_MIN, INT_MAX, &teamplay)) teamplay = 0;
+	return teamplay != 0 && my_team[0] && !strcmp(Info_ValueForKey(pi->userinfo, "team"), my_team);
 }

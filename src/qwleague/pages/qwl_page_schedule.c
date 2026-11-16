@@ -134,7 +134,7 @@ static qbool Sc_Shown(const qwl_up_t *m)
 static int Sc_DayOf(double when)
 {
 	struct tm a, b;
-	if (!LocalTm(time(NULL), &a) || !LocalTm((time_t)when, &b)) return 0;
+	if (!LocalTm(time(NULL), &a) || !LocalTmAt(when, &b)) return 0;
 	a.tm_hour = b.tm_hour = 12;   // noon to noon: a daylight-saving hour can't tip it
 	a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0;
 	a.tm_isdst = b.tm_isdst = -1;

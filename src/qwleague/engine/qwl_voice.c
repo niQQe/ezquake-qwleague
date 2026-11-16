@@ -212,15 +212,22 @@ static void Prefs_Save(void)
 static void Prefs_Load(void)
 {
 	const char *s = QWL_API_PrefGet(PREFS_KEY);
-	while (*s && qwlv_want.nprefs < QWLV_PREFS) {
-		int uid, mute, used = 0;
-		float vol;
+	while (*s && qwlv_want.nprefs < QWLV_PREFS) {   // "uid:volume:mute;" each
+		char *end;
+		long uid, mute;
+		double vol;
 		qwlv_pref_t *p;
-		if (sscanf(s, "%d:%f:%d;%n", &uid, &vol, &mute, &used) != 3 || !used) break;
-		s += used;
+		errno = 0;
+		uid = strtol(s, &end, 10);
+		if (end == s || *end != ':' || errno == ERANGE || uid <= 0 || uid > INT_MAX) break;
+		vol = strtod(s = end + 1, &end);
+		if (end == s || *end != ':' || !isfinite(vol)) break;
+		mute = strtol(s = end + 1, &end, 10);
+		if (end == s || *end != ';') break;
+		s = end + 1;
 		p = &qwlv_want.prefs[qwlv_want.nprefs++];
-		p->uid = uid;
-		p->volume = bound(0, vol, 2);
+		p->uid = (int)uid;
+		p->volume = (float)bound(0, vol, 2);
 		p->mute = mute != 0;
 	}
 }
