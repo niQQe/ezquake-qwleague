@@ -766,11 +766,15 @@ qbool QWL_Host_LocalSoundPlaying(int entchannel)
 
 void QWL_Ambience_Frame(void)
 {
-	static float k;   // its level: 0 silent .. 1 as baked
-	qbool want = key_dest == key_menu && m_state == m_qwleague && !QWL_Clip_Active();
+	static float k;              // its level: 0 silent .. 1 as baked
+	static qbool screen_behind;  // the screen up, or the console opened over it (the screen still under it)
+	qbool want;
 	channel_t *ch;
 	sfx_t *sfx;
 	TableFull_Say();   // what workers found full, said here
+	if (key_dest == key_menu) screen_behind = m_state == m_qwleague;
+	else if (key_dest != key_console) screen_behind = false;
+	want = screen_behind && !QWL_Clip_Active();
 	if (!snd_initialized || !snd_started) return;
 	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
 	if (k <= 0) {

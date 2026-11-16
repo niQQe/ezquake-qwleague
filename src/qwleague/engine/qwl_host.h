@@ -135,8 +135,9 @@ int   QWL_ParseFloats(const char *s, float *out, int n);
 // thread.
 qbool QWL_Host_LocalSoundPlaying(int entchannel);
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
-// loop) faded in while the QWLeague screen is up, out when it's left; and
-// the tables workers found full (QWL_TableFull) said in the console.
+// loop) faded in while the QWLeague screen is up (the console over it too),
+// out when it's left; and the tables workers found full (QWL_TableFull)
+// said in the console.
 void QWL_Ambience_Frame(void);
 
 // SET UP MY QUAKE's live preview (qwl_host.c): the player's own view in a frame
