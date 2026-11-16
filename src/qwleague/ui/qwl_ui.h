@@ -521,14 +521,19 @@ void    UI_Dropdown(qwl_rect_t box, int id, const char *const *labels, int n, in
 typedef struct { unsigned box, box_hot, ink; } qwl_drop_look_t;   // hex (QWL_RGB isn't constant)
 extern const qwl_drop_look_t ui_drop_light;
 void    UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, int sel, qbool open, const qwl_drop_look_t *look);
-// A one-line text field (sign-in, the ladder's search) on the edit box `e`:
-// the text, or `placeholder` dim while it's empty; while it has the keys
-// (focused) edged in the accent, its caret blinking. secret: shown as stars.
+// A one-line text field (the ladder's search, a setting's value) on the edit
+// box `e`: the text (FIELD_SECRET: as stars), or `placeholder` dim while it's
+// empty; while it has the keys (focused) edged in the accent, its caret
+// blinking.
 struct CEditBox_s;
-void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret);
+typedef enum { FIELD_PLAIN, FIELD_SECRET } qwl_field_t;   // what a field shows: what's typed, or stars (a password)
+void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind);
 // The next UI_TextField on another plate: nine, a nine-slice's name, kept till
 // then (a string literal); a darker one in a card. That one call's only.
 void    UI_TextFieldFill(const char *nine);
+// The same on no plate: just the text over a line, the line the accent while
+// it's focused (a form standing on the ground, the sign-in's).
+void    UI_TextLine(int id, qwl_rect_t r, const struct CEditBox_s *e, qbool focused, qwl_field_t kind);
 // `c` fading in from the left edge of a box rounded by `radius`, over `len`.
 void    UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len);
 // A panel at a box's left end, w wide, inside its edge (UI_Box's rim showing round it): the

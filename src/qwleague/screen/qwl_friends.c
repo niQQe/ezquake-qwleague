@@ -372,7 +372,7 @@ static void Fr_SearchBar(qwl_rect_t b, int found)
 	qwl_text_t lt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *line = "";
 	lt.track = 0.25f;
-	UI_TextField(HIT_FR_SEARCH, Rect(b.x, b.y, b.w, FR_FIELD_H), &fr_search, "FIND A PLAYER", fr_typing, false);
+	UI_TextField(HIT_FR_SEARCH, Rect(b.x, b.y, b.w, FR_FIELD_H), &fr_search, "FIND A PLAYER", fr_typing, FIELD_PLAIN);
 	if (A.gen != fr_said_gen && A.state != QWL_FADD_BUSY && A.state != QWL_FADD_IDLE) { fr_said_gen = A.gen; fr_said_at = curtime; }
 	if (A.state == QWL_FADD_BUSY) line = va("ASKING %s...", UI_Upper(A.username));
 	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_SENT) {

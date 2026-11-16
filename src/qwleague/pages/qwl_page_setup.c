@@ -912,7 +912,7 @@ static void Wiz_HistRow(qwl_rect_t row, int k)
 	float bx = row.x + row.w - 10 - 110;
 	UI_NineSlice(row, 8, now ? "rr-surface-2" : "rr-surface", 1.0f);
 	if (wiz_naming == k) {   // its name being typed: the field, OK
-		UI_TextField(HIT_WHFIELD, Rect(row.x + 10, row.y + 7, row.w - 20 - 110 - 10, row.h - 14), &wiz_name, "LAN, TOURNAMENT...", true, false);
+		UI_TextField(HIT_WHFIELD, Rect(row.x + 10, row.y + 7, row.w - 20 - 110 - 10, row.h - 14), &wiz_name, "LAN, TOURNAMENT...", true, FIELD_PLAIN);
 		Wiz_RowButton(Rect(bx, row.y + 9, 110, row.h - 18), HIT_WHOK, "OK", true);
 		return;
 	}
@@ -999,7 +999,7 @@ static void Draw_SaveAs(void)
 	y += UI_Paragraph(in.x, y, TBody(13, COL_FG_2), in.w, 20, say) + 22;
 	UI_TextAt(in.x, y, lt, "NAME");
 	y += 18;
-	UI_TextField(HIT_WHFIELD, Rect(in.x, y, in.w, 44), &wiz_name, "LAN, TOURNAMENT...", true, false);
+	UI_TextField(HIT_WHFIELD, Rect(in.x, y, in.w, 44), &wiz_name, "LAN, TOURNAMENT...", true, FIELD_PLAIN);
 	y += 44 + 10;
 	UI_TextAt(in.x, y, TBody(11, COL_FG_DIM), "Allowed characters: letters, numbers, spaces, - and _");
 	y = p.y + p.h - 28 - 46;

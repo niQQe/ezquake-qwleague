@@ -414,7 +414,7 @@ static void Draw_Ladder(float dt)
 
 	// the filters: the search on the left; the season and the region on the right
 	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	UI_TextField(HIT_LSEARCH, Rect(m, y, LF_SEARCH_W, LF_H), Search(), "SEARCH A PLAYER", search_on, false);
+	UI_TextField(HIT_LSEARCH, Rect(m, y, LF_SEARCH_W, LF_H), Search(), "SEARCH A PLAYER", search_on, FIELD_PLAIN);
 	region_box = Rect(m + w - LF_REGION_W, y, LF_REGION_W, LF_H);
 	season_box = Rect(region_box.x - LF_GAP - LF_SEASON_W, y, LF_SEASON_W, LF_H);
 	PopAlpha(old);

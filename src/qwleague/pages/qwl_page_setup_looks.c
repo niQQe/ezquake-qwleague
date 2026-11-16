@@ -311,12 +311,12 @@ static void L_SliderRow(float x, float y, float w, int k)
 	L_Tip(HIT_LSL0 + k, va("%s %g%s%s", s->cvar, v, s->also[0] ? va("  -  and %s, %s, %s with it", s->also[0], s->also[1], s->also[2]) : "",
 	                       s->note ? va("  -  %s", s->note) : ""));
 	L_Tip(HIT_LSF0 + k, va("%s %g  -  anything from %g to %g", s->cvar, v, s->flo, s->fhi));
-	if (lk_focus == HIT_LSF0 + k) UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &lk_field, NULL, true, false);
+	if (lk_focus == HIT_LSF0 + k) UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &lk_field, NULL, true, FIELD_PLAIN);
 	else {
 		CEditBox e;
 		CEditBox_Init(&e, 40, 12);
 		strlcpy(e.text, va("%g", v), sizeof(e.text));
-		UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &e, NULL, false, false);
+		UI_TextField(HIT_LSF0 + k, Rect(x + w - 64, y, 64, 34), &e, NULL, false, FIELD_PLAIN);
 	}
 }
 

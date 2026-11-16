@@ -430,12 +430,12 @@ static void C_HideRow(qwl_rect_t r)
 static void C_Field(qwl_rect_t r, int id, int which, const char *shown)
 {
 	UI_TextFieldFill("rr-surface");   // a well in its card
-	if (ctl_focus == which) UI_TextField(id, r, &ctl_field, NULL, true, false);
+	if (ctl_focus == which) UI_TextField(id, r, &ctl_field, NULL, true, FIELD_PLAIN);
 	else {
 		CEditBox e;
 		CEditBox_Init(&e, 40, 12);
 		strlcpy(e.text, shown, sizeof(e.text));
-		UI_TextField(id, r, &e, NULL, false, false);
+		UI_TextField(id, r, &e, NULL, false, FIELD_PLAIN);
 	}
 }
 

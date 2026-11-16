@@ -607,19 +607,16 @@ void UI_TextFieldFill(const char *nine)
 	field_fill = nine;
 }
 
-void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qbool secret)
+// A field's text in `in` (its height the field's): what's typed (as `kind`
+// shows it), else the placeholder (NULL: none); focused, the caret after
+// what's before it, typing coming in the player's keyboard layout.
+static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	char shown[MAX_EDITTEXT + 1];
 	qwl_text_t t = TBody(14, COL_FG);
-	qwl_rect_t in = Rect(r.x + 14, r.y, r.w - 28, r.h);
 	int i, len = (int)strlen(e->text);
-	UI_NineSlice(r, 10, field_fill, 1.0f);
-	field_fill = "rr-surface-2";   // one call's
-	if (focused) {
-		UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
-		QWL_Host_TextFocus();   // typing comes in the player's keyboard layout
-	}
-	if (secret) {
+	if (focused) QWL_Host_TextFocus();
+	if (kind == FIELD_SECRET) {
 		for (i = 0; i < len; i++) shown[i] = '*';
 		shown[len] = '\0';
 	}
@@ -630,7 +627,27 @@ void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *
 		char head[MAX_EDITTEXT + 1];
 		strlcpy(head, shown, sizeof(head));
 		head[min((int)e->pos, len)] = '\0';
-		UI_Fill(Rect(in.x + UI_TextWidth(t, head) + 1, r.y + 9, 1.5f, r.h - 18), COL_ACCENT);
+		UI_Fill(Rect(in.x + UI_TextWidth(t, head) + 1, in.y + 9, 1.5f, in.h - 18), COL_ACCENT);
 	}
+}
+
+void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
+{
+	UI_NineSlice(r, 10, field_fill, 1.0f);
+	field_fill = "rr-surface-2";   // one call's
+	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
+	Field_Text(Rect(r.x + 14, r.y, r.w - 28, r.h), e, placeholder, focused, kind);
+	UI_Region(id, r);
+}
+
+#define LINE_THIN 1.0f   // an underlined field's line; focused, this thick in the accent
+#define LINE_HOT  2.0f
+
+void UI_TextLine(int id, qwl_rect_t r, const struct CEditBox_s *e, qbool focused, qwl_field_t kind)
+{
+	qbool hot = UI_Hover() == id;
+	Field_Text(r, e, NULL, focused, kind);
+	if (focused) UI_Fill(Rect(r.x, r.y + r.h - LINE_HOT, r.w, LINE_HOT), COL_ACCENT);
+	else UI_Fill(Rect(r.x, r.y + r.h - LINE_THIN, r.w, LINE_THIN), hot ? COL_FG_DIM : COL_BORDER_STRONG);
 	UI_Region(id, r);
 }
