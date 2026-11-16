@@ -76,7 +76,7 @@ src/qwleague/
 | `qwl_fetch.c` | A fetch that isn't in (`Draw_Fetch`, TRY AGAIN), the empty panel. |
 | `qwl_side.c` | What's laid over a page: the side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'; and the dialog (`Dialog_Begin` / `Dialog_End`, `qwl_dialog_t`), every modal the client has — the page shaded, a card on the screen's middle, the side panel's head (kicker, title, cross), its buttons along its foot. SEASON MAPS, the patch notes, a replay's hand-off and a match called off use it; the matchmaking flow's full-width bands don't (they say the match is moving on). |
 | `qwl_ground.c` | The ground every page stands on: flat triangles in greys, built in from the sides as a page arrives, a page's own colour in a scattering of them; PLAY's lit stage. |
-| `qwl_splash.c` | The splash the client opens on: the logo out of a bloom, ENTERING GAME while your account loads. |
+| `qwl_splash.c` | The splash the client opens on: the logo's pieces in 3D (`progs/intro/qwl-logo.md3`) slammed together, white-hot and cooling, ENTERING GAME while your account loads; signed out, its logo glides into the sign-in. The logo resting over the sign-in (`Draw_RestingLogo`, `Draw_ArrivingLogo`) is drawn here too. |
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
 | `qwl_friends.c` | Friends: their side panel (search, requests, who's on) beside the bell. |
 | `qwl_voice_hud.c` | Over the game (drawn from `qwl_screen.c`'s overlay hook, beside the match's end's play of the game), with voice on (`qwl_voice_hud`): who in your channel is talking, and a standing line while you're muted, deafened or voice is reconnecting. |
@@ -307,6 +307,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
+| `tools/blender/qwl_logo3d.py` | The splash's 3D logo, cut from the site's logo SVG and its assembly baked as frames; prints the figures `qwl_splash.c` frames it by (*3D models* below). |
 
 In the client, `qwl_reload` re-reads `gfx/qwl` after a re-bake without a
 restart. Adding a source file to `CMakeLists.txt` makes vcpkg rebuild its
@@ -361,6 +362,13 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   (commit those), the game folder and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
   ~15 s with a GPU. A relic then needs `model = true` in `relic_defs`
   (`qwl_page_profile_relics.c`); any other page calls `UI_Model`.
+- **The splash's logo** isn't a Meshy model: `tools/blender/qwl_logo3d.py`
+  builds it from the site's logo SVG (`frontend/static/qwl-logo-anim.svg`),
+  bakes the pieces coming together as its frames, and writes a pale-steel
+  skin beside it. Run it with headless Blender (`--svg`, `--out`
+  `D:\qwl-models\export\progs\intro`), then
+  `tools/qwl_model3d.py --install qwl-logo --dir intro`; copy the `SP_LOGO_*`
+  figures it prints into `qwl_splash.c`.
 - **The look** comes from the colour texture; the shader adds a studio's
   light (key, fill, brighter from above), white highlights on smooth metal and
   keeps the texture's glows lit. `gl_picmip` / `gl_texturemode` don't apply.
@@ -436,8 +444,10 @@ works everywhere.
 
 ## Signing in
 
-Signed out, PLAY shows a sign-in card instead of the line-up: Google, Discord,
-or email + password. The session is the website's (`qwl_session` + `qwl_csrf`
+Signed out, the whole screen is the sign-in (`qwl_page_signin.c`): the logo
+over a form standing on the ground, Google, Discord, or email + password; the
+splash glides its logo into place when it opens on it. `qwl_mock signin
+[intro|error|browser|busy|reconnect]` shows it signed in, nothing sent. The session is the website's (`qwl_session` + `qwl_csrf`
 cookies) and is kept in `<basedir>/qwleague_session.json`, so the client stays
 signed in between runs. The launcher can also hand a session over in the
 environment (`QWL_API`, `QWL_SESSION`, `QWL_CSRF`), which wins over the file.
@@ -448,7 +458,7 @@ client's `OAuth_Job` sends and checks) deployed on that host.
 
 A saved session the server couldn't check isn't dropped. When `/api/me` gets
 no answer, or the server's fault (5xx, 408, 429), the state is `QWL_ME_FAILED`
-with `retrying` set. The card says RECONNECTING, why, and offers TRY NOW and
+with `retrying` set. The sign-in says RECONNECTING, why, and offers TRY NOW and
 SIGN OUT, while `QWL_API_Me` asks again at the retry pace. Any other refusal
 (a 403) isn't retried, and a 401 signs out. An answer for a session that
 changed meanwhile (a sign-in or sign-out) is dropped.

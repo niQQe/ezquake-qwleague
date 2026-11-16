@@ -535,7 +535,17 @@ float Splash_Cover(qbool *going);   // the frame's: how much of the screen it co
 qbool Splash_Up(void);              // it's still over the screen (asks only)
 void  Splash_Draw(float cover);
 void  Splash_Persist(qwl_persist_t *p);
-qbool Splash_Command(const char *name);   // qwl_splash: it again
+// Signed out, the logo rests over the sign-in form: its shapes' box there; the
+// logo there (3D, else flat), swaying in from `since` (UI_Now: when the
+// splash's glide left it); or arriving there on its own from `since` (slammed
+// in, white-hot, cooling, then resting). Main thread, as every draw.
+qwl_rect_t Splash_RestRect(void);
+void  Draw_RestingLogo(double since);
+void  Draw_ArrivingLogo(double since);
+void  Draw_SplashEmbers(float a);          // the splash's embers rising, a of them (the sign-in's too: they carry on from it)
+void  Splash_ReplayToSignin(void);         // the splash again, gliding into the sign-in screen whoever's signed in (qwl_mock signin intro)
+void  Splash_Key(int key);                 // a key while it's up: ESC stops qwl_splash loop
+qbool Splash_Command(const char *name);   // qwl_splash: it again (loop: again and again)
 
 // ---- ground (qwl_ground.c): the triangles every page stands on
 #define TRI_H 0.8660254f   // an equilateral triangle's height, of its side (the ground's cells, the queue's facets)
@@ -571,6 +581,8 @@ void  Signin_Init(void);   // its fields, empty
 qbool Login_Key(int key, wchar unichar);
 void  Draw_SignInScreen(void);
 qbool Signin_Click(int id);
+qbool Signin_Mocked(void);                 // qwl_mock signin is up: the sign-in shown, signed in or not
+qbool Signin_Command(const char *name);    // qwl_mock signin [intro|error|browser|busy|reconnect]
 void  Signin_Persist(qwl_persist_t *p);
 
 // ---- home's news (qwl_page_home_news.c)

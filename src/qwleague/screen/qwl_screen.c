@@ -361,7 +361,7 @@ void Menu_QWLeague_Draw(void)
 	Ground_Update(tab, Page(tab)->ground ? Page(tab)->ground() : 0, Page(tab)->stage ? Page(tab)->stage() : 0);
 	Draw_Backdrop();
 
-	if (!QWL_API_SignedIn()) {
+	if (!QWL_API_SignedIn() || Signin_Mocked()) {
 		Draw_SignInScreen();
 	}
 	else {
@@ -432,7 +432,7 @@ static void Activate(int id)
 			return;
 		}
 	}
-	if (!QWL_API_SignedIn()) {
+	if (!QWL_API_SignedIn() || Signin_Mocked()) {
 		Signin_Click(id);
 		return;
 	}
@@ -478,7 +478,14 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 {
 	const qwl_page_t *pg = Page(tab);
 	qbool console_key = key == '`' || key == '~';
-	if (!console_key && Splash_Up()) return;   // the splash: nothing under it yet
+	if (!console_key && Splash_Up()) {   // the splash: nothing under it yet (ESC stops qwl_splash loop)
+		Splash_Key(key);
+		return;
+	}
+	if (!console_key && Signin_Mocked()) {   // qwl_mock signin: the sign-in owns the keyboard, as signed out (ESC ends it)
+		Login_Key(key, unichar);
+		return;
+	}
 	// a replay's controls, then the replay hand-off, own the keyboard
 	if (QWL_Clip_Active() && !console_key) {
 		if (key != K_MOUSE1 && key != K_MOUSE2) Replay_Key(key);
@@ -518,7 +525,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		m_state = m_none;
 		return;
 	}
-	// signed out: the card owns the keyboard (typing, TAB between fields, ENTER)
+	// signed out: the sign-in owns the keyboard (typing, TAB between fields, ENTER)
 	if (!QWL_API_SignedIn()) {
 		Login_Key(key, unichar);
 		return;
@@ -598,6 +605,7 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_mock_loading")) MockLoading_f();
 	else if (Notify_Command(name)) return;
 	else if (Friends_Command(name)) return;
+	else if (Signin_Command(name)) return;   // (qwl_mock signin: before the match's qwl_mock)
 	else if (Match_Command(name)) return;
 	else if (Splash_Command(name)) return;
 	else if (!strcmp(name, "qwl_scroll")) {

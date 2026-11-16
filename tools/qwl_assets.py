@@ -2331,7 +2331,6 @@ def manifest(st):
         'rim-dim': lambda: nine_rim((60, 60, 72)),
         'rr-button-dark': lambda: nine_fill((44, 46, 58)), 'rr-button-dark-hot': lambda: nine_fill((56, 58, 72)),
         # art from the web app
-        'logo-symbol': lambda: copy(f'{st}/logo-symbol.webp'),
         'rune': lambda: copy(f'{st}/rune.png'),
         'icon-play': play_icon,
         # top bar (Overwatch-style)
