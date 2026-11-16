@@ -334,10 +334,13 @@ void Draw_ItemArt(qwl_rect_t r, const qwl_item_t *it, float alpha, qbool live)
 // sounds
 
 // Each kind of UI sound on its own channel of the local player (from
-// QWL_SND_CHAN, above the game's), so one only ever cuts itself short: S_LocalSound puts every
-// sound on the one channel, and the whoosh of a page arriving silenced the
-// click that brought it. A map drawn landing rings on under the next: on a
-// free channel (0: one that never cuts another).
+// QWL_SND_CHAN, above the game's), so no kind cuts another short:
+// S_LocalSound puts every sound on the one channel, and the whoosh of a page
+// arriving silenced the click that brought it. Nor does a kind cut itself:
+// the engine stops a sound dead, and a whoosh stopped at its swell pops (tabs
+// pressed quickly, a pop on every tick); one still sounding plays on, the
+// new one let go. A map drawn landing rings on under the next: on a free
+// channel (0: one that never cuts another).
 #define SND_QUEUE_GAIN    4.0f   // the search's sound played this much louder than its file (+12 dB: it's at full scale already; the mixer's 16-bit path takes it unclamped)...
 #define SND_VOTE_HIT_GAIN 2.0f   // ...the vote's hit (+6 dB)...
 #define SND_REVEAL_GAIN   2.6f   // ...a map drawn landing (+8 dB: its sub takes the file's peak)...
@@ -388,7 +391,12 @@ static void Snd_Play(qwl_snd_t s, int chan)
 
 void UI_Sound(qwl_snd_t s)
 {
-	Snd_Play(s, s == QWL_SND_REVEAL ? 0 : QWL_SND_CHAN + s);
+	if (s == QWL_SND_REVEAL) {
+		Snd_Play(s, 0);
+		return;
+	}
+	if (QWL_Host_LocalSoundPlaying(QWL_SND_CHAN + s)) return;   // (its kind still sounding: on, uncut)
+	Snd_Play(s, QWL_SND_CHAN + s);
 }
 
 void UI_SoundLayered(qwl_snd_t s)

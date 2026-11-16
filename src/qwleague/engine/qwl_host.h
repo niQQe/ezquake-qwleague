@@ -110,6 +110,10 @@ void QWL_TableFull(const char *table, int size);
 // QWL_SND_CHAN_AMBIENCE.
 #define QWL_SND_CHAN          64
 #define QWL_SND_CHAN_AMBIENCE 96
+// Whether the local player's channel `entchannel` is still sounding (as the
+// mixer last left it); a channel nothing plays on, or no sound: false. Main
+// thread.
+qbool QWL_Host_LocalSoundPlaying(int entchannel);
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
 // loop) faded in while the QWLeague screen is up, out when it's left; and
 // the tables workers found full (QWL_TableFull) said in the console.

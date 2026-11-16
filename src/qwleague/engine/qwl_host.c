@@ -660,14 +660,19 @@ void QWL_TableFull(const char *table, int size)
 	if (main_thread && SDL_ThreadID() == main_thread) TableFull_Say();
 }
 
-// The local player's channel playing the ambience, NULL when none is (an
-// engine-wide stop, a map change, can end it any time).
-static channel_t *Ambience_Channel(void)
+// The local player's channel `entchannel` while it's sounding, NULL when
+// it isn't (an engine-wide stop, a map change, can end one any time).
+static channel_t *Local_Channel(int entchannel)
 {
 	int i;
 	for (i = NUM_AMBIENTS; i < NUM_AMBIENTS + MAX_DYNAMIC_CHANNELS; i++)
-		if (channels[i].sfx && channels[i].entnum == cl.playernum + 1 && channels[i].entchannel == QWL_SND_CHAN_AMBIENCE) return &channels[i];
+		if (channels[i].sfx && channels[i].entnum == cl.playernum + 1 && channels[i].entchannel == entchannel) return &channels[i];
 	return NULL;
+}
+
+qbool QWL_Host_LocalSoundPlaying(int entchannel)
+{
+	return Local_Channel(entchannel) != NULL;
 }
 
 void QWL_Ambience_Frame(void)
@@ -679,14 +684,14 @@ void QWL_Ambience_Frame(void)
 	TableFull_Say();   // what workers found full, said here
 	if (!snd_initialized || !snd_started) return;
 	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
-	ch = Ambience_Channel();
+	ch = Local_Channel(QWL_SND_CHAN_AMBIENCE);
 	if (k <= 0) {
 		if (ch) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
 		return;
 	}
 	if (!ch && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL) {
 		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
-		ch = Ambience_Channel();
+		ch = Local_Channel(QWL_SND_CHAN_AMBIENCE);
 	}
 	if (ch) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
 }

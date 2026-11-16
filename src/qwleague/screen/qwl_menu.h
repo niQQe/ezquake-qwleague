@@ -194,7 +194,8 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // the sub-bass hit under either (louder); the announcer saying "play of the
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
 // and its blast (the web's).
-// UI_Sound plays one (qwl_menu_common.c).
+// UI_Sound plays one (qwl_menu_common.c); while one of its kind is still
+// sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
                QWL_SND_CLOCK, QWL_SND_RISE,
                QWL_SND_REVEAL, QWL_SND_REVEAL_LAST, QWL_SND_VS,

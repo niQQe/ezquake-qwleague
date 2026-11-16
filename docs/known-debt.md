@@ -105,7 +105,11 @@ Counts are as of this file's last edit.
 - **Plain `memset` wipes** of secrets in `qwl_api.c` and `qwl_api_auth.c`.
 - **Locks:**
   - curl's share locks (`share_locks`, `qwl_api_http.c`) aren't checked;
-  - the API carries on unlocked when its mutex fails.
+  - the API carries on unlocked when its mutex fails;
+  - `Local_Channel` (`qwl_host.c`: the ambience, `QWL_Host_LocalSoundPlaying`)
+    reads and writes the mixer's `channels` without its lock, which the audio
+    thread holds while it mixes: `S_LockMixer` is `static` in `snd_main.c`,
+    and taking it needs an upstream hook.
 - **Single-flight static buffers** in the API's jobs: the auth jobs and the
   matchmaking beat, session and act jobs. They aren't each named against
   their busy flag.
