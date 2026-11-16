@@ -260,7 +260,12 @@ extern qwl_ui_t qwl_ui;
 
 void  UI_BeginFrame(void);
 void  UI_EndFrame(void);
-void  UI_FinishFrame(void);   // after drawing: hand the engine its 2D projection back
+// After drawing, the engine's 2D projection handed back: the menu's
+// (menuwidth x menuheight, inside M_Draw), or, over the game, the game's
+// canvas (vid.width x vid.height), which the console and the rest of the
+// HUD draw in next. Main thread.
+void  UI_FinishFrame(void);
+void  UI_FinishOverlay(void);
 void  UI_SetMouse(float vid_x, float vid_y); // window pixels -> canvas
 int   UI_Hover(void);
 float UI_Ease(float cur, float target, float dt, float speed);

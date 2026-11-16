@@ -335,7 +335,7 @@ void Menu_QWLeague_DrawOverlay(void)
 	}
 	if (voice) VoiceHud_Draw();
 	UI_EndFrame();
-	UI_FinishFrame();
+	UI_FinishOverlay();
 }
 
 void Menu_QWLeague_Draw(void)

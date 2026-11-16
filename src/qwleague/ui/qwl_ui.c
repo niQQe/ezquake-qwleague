@@ -105,6 +105,14 @@ void UI_FinishFrame(void)
 	R_OrthographicProjection(0, menuwidth, menuheight, 0, -99999, 99999);
 }
 
+// (the menu's size here would leave the console, drawn next, in a canvas a
+// fraction of the window's: its text zoomed several times over)
+void UI_FinishOverlay(void)
+{
+	Draw_SetAdditive(false);
+	R_OrthographicProjection(0, vid.width, vid.height, 0, -99999, 99999);
+}
+
 void UI_EndFrame(void)
 {
 	int i;
