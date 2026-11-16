@@ -75,6 +75,7 @@ static const char *commands[] = {
 	"qwl_toast",         // qwl_toast <n> - toast the n-th example notification (dev: screenshots)
 	"qwl_friends",       // qwl_friends [0|1] - the friends' side panel (dev: screenshots)
 	"qwl_mock_friends",  // qwl_mock_friends [0|1] - example friends and a request in it (dev)
+	"qwl_mock_chat",     // qwl_mock_chat [0|1] - an example conversation, for the example friends (dev)
 	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
 	"qwl_news",        // qwl_news [0|1] - the patch notes over HOME, up / down

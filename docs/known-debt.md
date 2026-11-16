@@ -88,8 +88,9 @@ Counts are as of this file's last edit.
     `QWLeague` marker;
   - `cl_parse.c` changes demo playback (it continues past missing models)
     without a line in QWLEAGUE.md.
-- **No clean shutdown:** our worker pools aren't drained before
-  `curl_global_cleanup`, which needs a hook in upstream `host.c`.
+- **No clean shutdown:** `host.c` calls `QWL_API_Shutdown`, which hangs up
+  the event stream, but the request workers and the other pools aren't
+  drained before `curl_global_cleanup`.
 - **Engine globals the DLL reads beyond c-standard.md §3's list:**
   - `extern int menuwidth, menuheight` (`ui/qwl_ui.c`);
   - a block-scope `extern cvar_t scr_scaleMenu` (`qwl_screen.c`);

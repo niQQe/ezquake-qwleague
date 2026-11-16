@@ -28,6 +28,7 @@ static struct { SDL_ThreadFunction fn; void *arg; } queued[256];
 static int queued_n;
 static const char *answer;
 static size_t answer_len;
+static long answer_status = 200;
 static SDL_atomic_t requests;
 
 // Where each request's fixture is: the first prefix its path starts with.
@@ -83,6 +84,12 @@ void Fake_Answer(const char *body, size_t len)
 {
 	answer = body;
 	answer_len = len;
+	answer_status = 200;
+}
+
+void Fake_AnswerStatus(long status)
+{
+	answer_status = status;
 }
 
 int Fake_Requests(void)
@@ -107,7 +114,7 @@ long QWLA_Request(const char *method, const char *path, const char *json_body, q
 		memcpy(out->buf, answer, answer_len);
 		out->len = answer_len;
 		out->buf[out->len] = '\0';
-		return 200;
+		return answer_status;
 	}
 	if (!(name = Fixture(path))) {
 		snprintf(err, errn, "no fixture for %s", path);
@@ -167,4 +174,20 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...)
 }
 
 void QWLA_AuthFrame(void) {}
+void QWLA_EventsFrame(void) {}   // (the stream: qwl_api_events.c, the network's; its wire is test_sse's)
 void QWL_API_Refresh(void) {}
+
+void QWLA_SessionChanged(void)
+{
+	qwla_session_gen++;
+}
+
+// Not random: distinct (a counter's bytes), which is all the tests need of it.
+qbool QWLA_RandomBytes(unsigned char *out, size_t n)
+{
+	static unsigned counter;
+	size_t i;
+	counter++;
+	for (i = 0; i < n; i++) out[i] = (unsigned char)(counter >> (8 * (i % 4)));
+	return true;
+}

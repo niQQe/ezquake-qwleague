@@ -1,0 +1,10 @@
+event: a
+data: 1
+data: 2
+id: 9
+retry: 10
+
+data
+
+event:
+

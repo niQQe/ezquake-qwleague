@@ -12,7 +12,9 @@ name, what they're doing. A row opens their profile; its cross, under the
 pointer, asks to remove them (pressed again: gone).
 
 A request that arrives while you're elsewhere toasts (qwl_notify.c), its
-button opening this.
+button opening this. A row's speech bubble opens your conversation with
+them here, in place of the list (qwl_chat.c), its count their messages
+you haven't read; a message's toast opens it too.
 
 qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (off by
 default, the dev client too). Examples are only ever changed here: none of
@@ -35,8 +37,11 @@ enum {
 	HIT_FR_OK0, HIT_FR_OK_LAST = HIT_FR_OK0 + FR_REQS - 1,                 // a request: accept...
 	HIT_FR_NO0, HIT_FR_NO_LAST = HIT_FR_NO0 + FR_REQS - 1,                 // ...decline
 	HIT_FR_ROW0, HIT_FR_ROW_LAST = HIT_FR_ROW0 + FR_ROWS - 1,              // a friend: their profile...
-	HIT_FR_X0, HIT_FR_X_LAST = HIT_FR_X0 + FR_ROWS - 1                     // ...removing them
+	HIT_FR_X0, HIT_FR_X_LAST = HIT_FR_X0 + FR_ROWS - 1,                    // ...removing them...
+	HIT_FR_MSG0, HIT_FR_MSG_LAST = HIT_FR_MSG0 + FR_ROWS - 1,              // ...your conversation with them
+	HIT_FR_END
 };
+typedef char fr_hits_fit[HIT_FR_END <= QWL_HITS_FRIENDS + 1000 ? 1 : -1];   // its ids stay in its own thousand
 
 #define FR_FIELD_H  WP(42)
 #define FR_TOP_H    (FR_FIELD_H + WP(34))   // the search, the line under it
@@ -309,6 +314,22 @@ static void Fr_ReqRow(qwl_rect_t r, const qwl_freq_t *q, int slot)
 	Fr_Button(Rect(r.x + r.w - WP(20) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), HIT_FR_NO0 + slot, NULL, QWL_HEX_LOSS, 1.0f);
 }
 
+// A friend's speech bubble: your conversation with them; their messages
+// you haven't read counted on its corner.
+static void Fr_MsgButton(qwl_rect_t b, const qwl_friend_t *f, int slot)
+{
+	int unread = f->user_id > 0 ? Chat_Unread(f->user_id) : 0;
+	Fr_Button(b, HIT_FR_MSG0 + slot, "icon-feedback", unread ? QWL_HEX_ACCENT : QWL_HEX_FG_DIM, 1.0f);
+	if (unread) {
+		qwl_text_t t = TLabel(WP(8), COL_WHITE);
+		const char *n = unread > 9 ? "9+" : va("%d", unread);
+		float d = WP(15), w = max(d, UI_TextWidth(t, n) + WP(8));
+		qwl_rect_t pill = Rect(b.x + b.w - w + WP(5), b.y - WP(4), w, d);
+		UI_NineSliceTint(pill, d / 2, "rr-white", COL_ACCENT, 1.0f);
+		UI_TextBox(pill, t, HA_CENTER, VA_MIDDLE, n);
+	}
+}
+
 // A friend: their portrait and presence, their name, what they're doing;
 // pressed, their profile. Under the pointer the row lifts and its cross
 // comes in; pressed once it asks (REMOVE, in red), pressed again they go.
@@ -330,7 +351,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 	UI_Region(id, r);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", 0.85f * k);
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), f->avatar, !f->online ? 0 : f->away ? 2 : 1);
-	tw = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(12) - tx;
+	tw = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(8) - FR_BTN - WP(12) - tx;
 	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(QwPlain(f->username)));
 	UI_TextFit(tx, cy + WP(11) - UI_CapHeight(st) / 2, st, tw, status);
 	if (armed) {   // asking: the cross became REMOVE
@@ -342,6 +363,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 		UI_Region(xid, b);
 	}
 	else Draw_Cross(Rect(r.x + r.w - WP(20) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), xid, k);
+	Fr_MsgButton(Rect(r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(8) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), f, slot);
 	UI_GrowEnd();
 }
 
@@ -400,6 +422,27 @@ static void Fr_Empty(qwl_rect_t r, const fr_list_t *L)
 	           "Find a player above and add them: they'll show up here, with what they're playing.");
 }
 
+// A friend in the list by id, NULL when they aren't (any more).
+static const qwl_friend_t *Fr_Friend(int user_id)
+{
+	const fr_list_t *L = Fr_List();
+	int i;
+	for (i = 0; i < L->count; i++) if (L->items[i].user_id == user_id) return &L->items[i];
+	return NULL;
+}
+
+// A conversation open: the panel's head is theirs (name, how they are), its
+// body the conversation's (qwl_chat.c).
+static void Fr_ChatPanel(float dt)
+{
+	const qwl_friend_t *f = Fr_Friend(Chat_Peer());
+	color_t c;
+	qwl_side_t side = { "MESSAGE", NULL, NULL, HIT_FR_SCRIM, HIT_FR_PANEL, HIT_FR_CLOSE };
+	side.title = UI_Upper(QwPlain(Chat_Name()));
+	side.sub = f ? Fr_Status(f, &c) : "NOT IN YOUR FRIENDS";
+	Chat_Draw(Draw_SidePanel(fr_side.k, fr_side.t0, &side), SideClock(fr_side.t0), dt, f && f->online, &fr_side.scroll);
+}
+
 static void Fr_Panel(float dt)
 {
 	const fr_list_t *L = Fr_List();
@@ -410,6 +453,10 @@ static void Fr_Panel(float dt)
 	qwl_rect_t body, list;
 	float t = SideClock(fr_side.t0), fade = min(1.0f, fr_side.k * 2), y, content, e, o, x, w;
 
+	if (Chat_IsOpen()) {
+		Fr_ChatPanel(dt);
+		return;
+	}
 	side.sub = va("%d ONLINE  -  %d IN ALL", L->online, L->count);
 	body = Draw_SidePanel(fr_side.k, fr_side.t0, &side);
 	x = body.x + WP(12);
@@ -482,10 +529,21 @@ static void Fr_Open(void)
 {
 	Notify_Close();   // one side panel at a time
 	Side_Open(&fr_side);
+	Chat_Close();
 	fr_typing = false;
 	fr_arm = 0;
 	fr_query[0] = fr_typed[0] = '\0';
 	CEditBox_Init(&fr_search, 40, 32);   // a fresh search each time
+}
+
+// Into a conversation, or back out of it to the list: each at its top (the
+// conversation's at its foot, once drawn), the content in afresh.
+static void Fr_StepChat(int user_id, const char *name)
+{
+	if (user_id) Chat_Open(user_id, name);
+	else Chat_Close();
+	UI_ScrollReset(&fr_side.scroll);
+	fr_side.t0 = UI_Now();
 }
 
 qbool Friends_IsOpen(void)
@@ -496,6 +554,13 @@ qbool Friends_IsOpen(void)
 void Friends_Close(void)
 {
 	fr_side.open = fr_typing = false;
+}
+
+void Friends_OpenChat(int user_id, const char *name)
+{
+	if (!fr_side.open) Fr_Open();
+	fr_typing = false;
+	Fr_StepChat(user_id, name);
 }
 
 void Friends_Toggle(void)
@@ -514,14 +579,16 @@ void Friends_Draw(float dt)
 	}
 	if (strcmp(fr_typed, fr_query) && ViewClock(fr_typed_at) >= FR_DEBOUNCE) {
 		strlcpy(fr_query, fr_typed, sizeof(fr_query));
-		UI_ScrollReset(&fr_side.scroll);
+		if (!Chat_IsOpen()) UI_ScrollReset(&fr_side.scroll);
 	}
+	Chat_Watch(fr_side.open);
 	Side_Draw(&fr_side, dt, Fr_Panel);
 }
 
 void Friends_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, fr_side);
+	Chat_Persist(p);
 }
 
 // ---------------------------------------------------------------------------
@@ -553,6 +620,10 @@ static void Fr_Profile(const char *name)
 qbool Friends_Click(int id)
 {
 	if (!fr_side.open) return false;
+	if (Chat_Click(id)) {   // (a conversation's own; the panel's frame is still this file's)
+		if (!Chat_IsOpen()) Fr_StepChat(0, "");   // BACK: the list, at its top
+		return true;
+	}
 	if (id != HIT_FR_SEARCH && !(id >= HIT_FR_ADD0 && id <= HIT_FR_ADD_LAST)) fr_typing = false;   // asking someone keeps the keys in the search
 	if (id == HIT_FR_SEARCH) fr_typing = true;
 	else if (id >= HIT_FR_FIND0 && id <= HIT_FR_FIND_LAST) Fr_Profile(fr_find[id - HIT_FR_FIND0]);
@@ -588,6 +659,11 @@ qbool Friends_Click(int id)
 			UI_Sound(QWL_SND_BACK);
 		}
 	}
+	else if (id >= HIT_FR_MSG0 && id <= HIT_FR_MSG_LAST) {
+		const qwl_friend_t *f = fr_row[id - HIT_FR_MSG0];
+		if (f) Fr_StepChat(f->user_id, f->username);
+		UI_Sound(QWL_SND_TICK);
+	}
 	else if (id >= HIT_FR_ROW0 && id <= HIT_FR_ROW_LAST) { if (fr_row[id - HIT_FR_ROW0]) Fr_Profile(fr_row[id - HIT_FR_ROW0]->username); }
 	else if (id == HIT_FR_CLOSE) Friends_Toggle();
 	else if (id != HIT_FR_PANEL) Friends_Close();   // the scrim, or anything under it
@@ -604,6 +680,11 @@ qbool Friends_Key(int key, wchar unichar)
 		case SIDE_KEY_USED: return true;
 		default:            break;
 	}
+	if (Chat_IsOpen()) {
+		Chat_Key(key, unichar);
+		if (!Chat_IsOpen()) Fr_StepChat(0, "");   // (ESC: back to the list)
+		return true;
+	}
 	if (fr_typing) {
 		if (key == K_ESCAPE || key == K_ENTER || key == KP_ENTER) fr_typing = false;
 		else CEditBox_Key(&fr_search, key, unichar);
@@ -617,9 +698,11 @@ qbool Friends_Key(int key, wchar unichar)
 	return true;
 }
 
-// qwl_friends [0|1]: the panel; qwl_mock_friends [0|1]: examples in (dev: screenshots)
+// qwl_friends [0|1]: the panel; qwl_mock_friends [0|1]: examples in (dev:
+// screenshots); qwl_mock_chat: qwl_chat.c's
 qbool Friends_Command(const char *name)
 {
+	if (Chat_Command(name)) return true;
 	if (!strcmp(name, "qwl_friends")) {
 		qbool on = Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !fr_side.open;
 		if (on && !fr_side.open) Fr_Open();

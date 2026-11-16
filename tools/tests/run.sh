@@ -6,10 +6,11 @@
 #
 #   test_sha256      SHA-256 / base64url against their standards' vectors
 #   test_url         the sign-in listener's URL text
+#   test_sse         the event stream's wire: every split, every line end, the hostile cases
 #   test_model       the model parsers: known files, every truncation, lies
 #   test_voice_net   voice's replay window and body readers
 #   test_stun        the STUN ping: its packets, the median, a sweep over loopback
-#   test_api         the API client's cache and parsers against real answers
+#   test_api         the API client's cache and parsers against real answers, direct messages
 #   test_api threads ...its cache with four workers, under the thread sanitizer
 #   voice            voice's jitter buffer and mic (tools/voice/qwl_voice_test.c)
 #   fuzz_*           each parser fed mutations of its corpus: QWL_FUZZ_RUNS
@@ -34,7 +35,7 @@ INC="-I$HERE -I$HERE/stub -I$ENG -I$API $(pkg-config --cflags sdl2 jansson opus)
 LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
 APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c
-        $API/qwl_api_matchmaking.c $API/qwl_api_me.c $ENG/qwl_stun.c $ENG/qwl_pool.c fake_api.c"
+        $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $ENG/qwl_stun.c $ENG/qwl_pool.c fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
 # (qwl_api_pings.c isn't in APISRC: test_api.c and fuzz_api.c include it, to reach its static parser)
 failed=0
@@ -62,6 +63,7 @@ fi
 
 build test_sha256 "$SAN" test_sha256.c qwl_test.c "$ENG/qwl_sha256.c" && run test_sha256 "$OUT/test_sha256"
 build test_url "$SAN" test_url.c $COMMON "$API/qwl_api_url.c" && run test_url "$OUT/test_url"
+build test_sse "$SAN" test_sse.c $COMMON "$API/qwl_api_sse.c" && run test_sse "$OUT/test_sse"
 build test_model "$SAN" test_model.c $COMMON "$ENG/qwl_model3d_parse.c" && run test_model "$OUT/test_model"
 build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"
 build test_stun "$SAN" test_stun.c qwl_test.c && run test_stun "$OUT/test_stun"
@@ -83,6 +85,7 @@ fuzz() {    # name, runs, corpus, sources...
 	fi
 }
 fuzz fuzz_url 100000 "$HERE/corpus/url" fuzz_url.c $COMMON "$API/qwl_api_url.c"
+fuzz fuzz_sse 100000 "$HERE/corpus/sse" fuzz_sse.c $COMMON "$API/qwl_api_sse.c"
 fuzz fuzz_voice 100000 "$HERE/corpus/voice" fuzz_voice.c qwl_test.c
 fuzz fuzz_stun 100000 "$HERE/corpus/stun" fuzz_stun.c qwl_test.c
 fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model3d_parse.c"

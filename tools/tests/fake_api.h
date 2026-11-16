@@ -17,8 +17,10 @@ void Fake_Start(int threads);
 // after their submit has returned (threads 0 only).
 void Fake_Drain(void);
 
-// Every request from now on answered with these bytes (NULL: by fixture).
+// Every request from now on answered with these bytes (NULL: by fixture),
+// as a 200; Fake_AnswerStatus after it, as another status.
 void Fake_Answer(const char *body, size_t len);
+void Fake_AnswerStatus(long status);
 
 // Requests answered so far.
 int Fake_Requests(void);

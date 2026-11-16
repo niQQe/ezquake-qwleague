@@ -496,6 +496,7 @@ void QWL_API_Frame(void)
 	if (full) QWL_TableFull(full, full_n);
 	if (me_stale) QWL_API_Refresh();   // (your continent's write refused: what you are on is the server's again)
 	QWLA_AuthFrame();
+	QWLA_EventsFrame();
 }
 
 // The queue and the match as they stand, into the caller's copy — only when

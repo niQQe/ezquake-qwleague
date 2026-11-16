@@ -36,6 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <SDL.h>
 #include "quakedef.h"
 #include "qwl_voice.h"
+#include "qwl_api.h"     // QWLeague: QWL_API_Shutdown
 #include "EX_browser.h"
 #include "fs.h"
 #include "gl_model.h"
@@ -881,6 +882,7 @@ void Host_Shutdown (void)
 
 	Central_Shutdown();
 	QWL_Voice_Shutdown();   // QWLeague voice: say goodbye to the relay, close the devices
+	QWL_API_Shutdown();     // QWLeague: the event stream hung up before curl is cleaned up
 	CL_Shutdown ();
 	NET_Shutdown ();
 	Con_Shutdown();

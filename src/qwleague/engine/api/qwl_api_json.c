@@ -13,21 +13,11 @@ its "none". The core: qwl_api.c; the rest: qwl_api_internal.h.
 #include <limits.h>
 #include <math.h>
 
-// JSON helpers every area's parser uses: a string into a fixed buffer ("" when
-// it's missing or not a string), an integer (0), a number (`none`).
-// (a string too long for dst is cut at a character's start, never inside
-// one: the API's text is UTF-8, c-standard §13)
-void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
+void QWLA_CopyText(const char *src, char *dst, size_t n)
 {
-	json_t *v = json_object_get(obj, key);
 	size_t len, start, need;
 	unsigned char lead;
-	if (!json_is_string(v)) {
-		dst[0] = '\0';
-		return;
-	}
-	strlcpy(dst, json_string_value(v), n);
-	if (json_string_length(v) < n) return;
+	if (n == 0 || strlcpy(dst, src, n) < n) return;
 	len = strlen(dst);
 	start = len;
 	while (start > 0 && ((unsigned char)dst[start - 1] & 0xC0) == 0x80) start--;   // back over the last character's continuation bytes...
@@ -35,6 +25,19 @@ void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
 	lead = (unsigned char)dst[--start];                                              // ...to its lead byte: whole, or dropped
 	need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
 	if (len - start < need) dst[start] = '\0';
+}
+
+// JSON helpers every area's parser uses: a string into a fixed buffer ("" when
+// it's missing or not a string), an integer (0), a number (`none`).
+// (a string too long for dst is cut at a character's start: QWLA_CopyText)
+void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
+{
+	json_t *v = json_object_get(obj, key);
+	if (!json_is_string(v)) {
+		dst[0] = '\0';
+		return;
+	}
+	QWLA_CopyText(json_string_value(v), dst, n);
 }
 
 // (outside int's range: none, as a missing one is)

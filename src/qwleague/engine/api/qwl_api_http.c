@@ -2,8 +2,9 @@
 QWLeague API client: HTTP. Every request goes through QWLA_Request: libcurl
 over one shared connection cache (a keep-alive connection instead of a fresh
 TCP + TLS handshake each time), the session's cookie and CSRF token on it,
-its answer into the caller's buffer. The workers every request runs on (a
-pool of NET_WORKERS, qwl_pool.c), whether the server can be reached, and the
+its answer into the caller's buffer; or, for the event stream, a response
+read as it arrives (QWLA_Stream). The workers every request runs on (a pool
+of NET_WORKERS, qwl_pool.c), whether the server can be reached, and the
 words for a failure. The core: qwl_api.c; the rest: qwl_api_internal.h.
 */
 
@@ -183,14 +184,87 @@ qbool QWL_API_Idle(void)
 	return idle;
 }
 
+// The headers every request carries: who we are, what it takes (accept: a
+// whole "Accept: ..." line) and, with_session, the session's cookie and CSRF
+// token (only ever to qwla_base: no redirect is followed). NULL when curl
+// couldn't make the list. Any thread; free with curl_slist_free_all.
+static struct curl_slist *Headers(const char *accept, qbool with_session)
+{
+	char ua[128], cookie[640], token[320], sess[256], cs[256];
+	struct curl_slist *headers = NULL, *h;
+
+	snprintf(ua, sizeof(ua), "User-Agent: QWLeague-Client/%s", VERSION_NUMBER);
+	headers = curl_slist_append(headers, ua);
+	if (headers && (h = curl_slist_append(headers, accept)) != NULL) headers = h;
+	else {
+		curl_slist_free_all(headers);
+		return NULL;
+	}
+	if (with_session) {
+		SnapshotCookies(sess, sizeof(sess), cs, sizeof(cs));
+		snprintf(cookie, sizeof(cookie), "Cookie: qwl_session=%s; qwl_csrf=%s", sess, cs);
+		snprintf(token, sizeof(token), "X-CSRF-Token: %s", cs);
+		if ((h = curl_slist_append(headers, cookie)) != NULL) headers = h;
+		if (h && (h = curl_slist_append(headers, token)) != NULL) headers = h;
+		QWLA_Wipe(sess, sizeof(sess));   // (the session: not left on the stack; curl keeps its own copy)
+		QWLA_Wipe(cs, sizeof(cs));
+		QWLA_Wipe(cookie, sizeof(cookie));
+		QWLA_Wipe(token, sizeof(token));
+		if (!h) {
+			curl_slist_free_all(headers);
+			return NULL;
+		}
+	}
+	return headers;
+}
+
+// What every request's handle has: where to, the headers, no redirect (the
+// cookie never goes elsewhere), the shared connection cache, keep-alive, no
+// signals (its alarm-based DNS timeout isn't thread-safe: c-standard §14).
+static void Common(CURL *curl, const char *url, struct curl_slist *headers)
+{
+	curl_easy_setopt(curl, CURLOPT_URL, url);
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
+	curl_easy_setopt(curl, CURLOPT_SHARE, share);
+	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+}
+
+// The API's address for path into url: false, err filled, when it wouldn't
+// fit (refused, never cut: c-standard §9).
+static qbool Url(const char *path, char *url, size_t n, char *err, size_t errn)
+{
+	int w = snprintf(url, n, "%s%s", qwla_base, path);
+	if (w >= 0 && (size_t)w < n) return true;
+	strlcpy(err, "That request's address is too long.", errn);
+	return false;
+}
+
+// A transfer that failed (res isn't CURLE_OK), in the player's words, into err.
+static void FailWords(CURLcode res, char *err, size_t errn)
+{
+	if (res == CURLE_OPERATION_TIMEDOUT)
+		strlcpy(err, "The server took too long to answer.", errn);
+	else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST)
+		strlcpy(err, "Couldn't reach the QWLeague server. Check your connection.", errn);
+	else if (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE)
+		strlcpy(err, "The connection to the server dropped.", errn);
+	else if (res == CURLE_SSL_CONNECT_ERROR || res == CURLE_PEER_FAILED_VERIFICATION)
+		strlcpy(err, "Couldn't make a secure connection to the server.", errn);
+	else
+		strlcpy(err, "Couldn't talk to the server.", errn);
+}
+
 // One blocking request (QWLA_Request's, which keeps the count): the HTTP
 // status, or -1 with err filled.
 static long Perform(const char *method, const char *path, const char *json_body,
                     qbool with_session, qwla_buf_t *out, qwla_cookies_t *set,
                     char *err, size_t errn)
 {
-	char url[512], ua[128], cookie[640], token[320], sess[256], cs[256];
-	struct curl_slist *headers = NULL;
+	char url[512];
+	struct curl_slist *headers, *h;
 	CURL *curl;
 	CURLcode res;
 	long status = 0;
@@ -201,29 +275,24 @@ static long Perform(const char *method, const char *path, const char *json_body,
 	if (set) {
 		memset(set, 0, sizeof(*set));
 	}
+	if (!Url(path, url, sizeof(url), err, errn)) return -1;
 	curl = curl_easy_init();
-	if (!curl) {
+	headers = curl ? Headers("Accept: application/json", with_session) : NULL;
+	if (headers && json_body) {
+		if ((h = curl_slist_append(headers, "Content-Type: application/json")) != NULL) headers = h;
+		else {
+			curl_slist_free_all(headers);
+			headers = NULL;
+		}
+	}
+	if (!headers) {
+		if (curl) curl_easy_cleanup(curl);
 		strlcpy(err, "could not init curl", errn);
 		return -1;
 	}
-	snprintf(url, sizeof(url), "%s%s", qwla_base, path);
-	snprintf(ua, sizeof(ua), "User-Agent: QWLeague-Client/%s", VERSION_NUMBER);
-	headers = curl_slist_append(headers, ua);
-	headers = curl_slist_append(headers, "Accept: application/json");
-	if (with_session) {
-		SnapshotCookies(sess, sizeof(sess), cs, sizeof(cs));
-		snprintf(cookie, sizeof(cookie), "Cookie: qwl_session=%s; qwl_csrf=%s", sess, cs);
-		snprintf(token, sizeof(token), "X-CSRF-Token: %s", cs);
-		headers = curl_slist_append(headers, cookie);
-		headers = curl_slist_append(headers, token);
-	}
-	if (json_body) {
-		headers = curl_slist_append(headers, "Content-Type: application/json");
-		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json_body);
-	}
-	curl_easy_setopt(curl, CURLOPT_URL, url);
+	Common(curl, url, headers);
+	if (json_body) curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json_body);
 	curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
-	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCb);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);
 	if (set) {
@@ -231,11 +300,6 @@ static long Perform(const char *method, const char *path, const char *json_body,
 		curl_easy_setopt(curl, CURLOPT_HEADERDATA, set);
 	}
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
-	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
-	curl_easy_setopt(curl, CURLOPT_SHARE, share);
-	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L); // never carry the cookie elsewhere
-	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);       // (its alarm-based DNS timeout isn't thread-safe: c-standard §14)
 
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) {
@@ -246,28 +310,84 @@ static long Perform(const char *method, const char *path, const char *json_body,
 		strlcpy(err, "The server's answer was too big to read.", errn);
 		if (status <= 0) status = -1;
 	}
-	else if (res == CURLE_OPERATION_TIMEDOUT) {
-		strlcpy(err, "The server took too long to answer.", errn);
-		status = -1;
-	}
-	else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) {
-		strlcpy(err, "Couldn't reach the QWLeague server. Check your connection.", errn);
-		status = -1;
-	}
-	else if (res == CURLE_GOT_NOTHING || res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE) {
-		strlcpy(err, "The connection to the server dropped.", errn);
-		status = -1;
-	}
-	else if (res == CURLE_SSL_CONNECT_ERROR || res == CURLE_PEER_FAILED_VERIFICATION) {
-		strlcpy(err, "Couldn't make a secure connection to the server.", errn);
-		status = -1;
-	}
 	else {
-		strlcpy(err, "Couldn't talk to the server.", errn);
+		FailWords(res, err, errn);
 		status = -1;
 	}
 	curl_slist_free_all(headers);
 	curl_easy_cleanup(curl);
+	return status;
+}
+
+// ---------------------------------------------------------------------------
+// a streamed response (the event stream's): read as it arrives, for as long
+// as it lasts
+
+typedef struct {
+	CURL                *curl;
+	const qwla_stream_t *s;
+	long                 status;   // the answer's, read at its first chunk (0: none yet)
+} stream_run_t;
+
+// curl's write callback: a 200's chunks to the caller; anything else isn't
+// a stream (hung up: its status says why).
+static size_t StreamWrite(void *chunk, size_t size, size_t nmemb, void *user_data)
+{
+	stream_run_t *r = (stream_run_t *)user_data;
+	size_t n = size * nmemb;
+	if (!r->status) curl_easy_getinfo(r->curl, CURLINFO_RESPONSE_CODE, &r->status);
+	if (r->status != 200) return 0;
+	r->s->bytes((const char *)chunk, n, r->s->ctx);
+	return r->s->go_on(r->s->ctx) ? n : 0;
+}
+
+// curl's progress callback, about once a second even while nothing comes: a
+// nonzero return hangs up.
+static int StreamProgress(void *user_data, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
+{
+	stream_run_t *r = (stream_run_t *)user_data;
+	(void)dltotal; (void)dlnow; (void)ultotal; (void)ulnow;
+	return r->s->go_on(r->s->ctx) ? 0 : 1;
+}
+
+long QWLA_Stream(const char *path, const qwla_stream_t *s, char *err, size_t errn)
+{
+	char url[512];
+	struct curl_slist *headers;
+	stream_run_t r = { NULL, s, 0 };
+	CURLcode res;
+	long status = 0;
+
+	err[0] = '\0';
+	if (!Url(path, url, sizeof(url), err, errn)) return -1;
+	r.curl = curl_easy_init();
+	headers = r.curl ? Headers("Accept: text/event-stream", true) : NULL;
+	if (!headers) {
+		if (r.curl) curl_easy_cleanup(r.curl);
+		strlcpy(err, "could not init curl", errn);
+		return -1;
+	}
+	Common(r.curl, url, headers);
+	curl_easy_setopt(r.curl, CURLOPT_HTTPGET, 1L);
+	curl_easy_setopt(r.curl, CURLOPT_WRITEFUNCTION, StreamWrite);
+	curl_easy_setopt(r.curl, CURLOPT_WRITEDATA, &r);
+	curl_easy_setopt(r.curl, CURLOPT_NOPROGRESS, 0L);
+	curl_easy_setopt(r.curl, CURLOPT_XFERINFOFUNCTION, StreamProgress);
+	curl_easy_setopt(r.curl, CURLOPT_XFERINFODATA, &r);
+	curl_easy_setopt(r.curl, CURLOPT_LOW_SPEED_LIMIT, 1L);   // (no CURLOPT_TIMEOUT: a stream lasts; going quiet is what ends a dead one)
+	curl_easy_setopt(r.curl, CURLOPT_LOW_SPEED_TIME, s->stall_sec);
+
+	res = curl_easy_perform(r.curl);
+	curl_easy_getinfo(r.curl, CURLINFO_RESPONSE_CODE, &status);
+	if (status <= 0) {   // (never answered)
+		if (res == CURLE_OK) strlcpy(err, "The server answered nothing.", errn);
+		else FailWords(res, err, errn);
+		status = -1;
+	}
+	else if (res == CURLE_OPERATION_TIMEDOUT) strlcpy(err, "The connection went quiet.", errn);
+	else if (res != CURLE_OK && res != CURLE_WRITE_ERROR && res != CURLE_ABORTED_BY_CALLBACK) FailWords(res, err, errn);
+	curl_slist_free_all(headers);
+	curl_easy_cleanup(r.curl);
 	return status;
 }
 

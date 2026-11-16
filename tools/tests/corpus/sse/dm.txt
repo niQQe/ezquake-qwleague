@@ -1,0 +1,7 @@
+: connected
+
+event: dm
+data: {"id":"a1","from":{"id":2,"name":"Player 2"},"to":1,"text":"gg","ts":1,"client_id":"0123456789abcdef0123456789abcdef"}
+
+: keepalive
+

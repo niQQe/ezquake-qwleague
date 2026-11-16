@@ -61,8 +61,15 @@ static void Parse_Find(json_t *r, void *out)
 	}
 }
 
-static qwla_cache_t kc_friends = QWLA_CACHE_ME(qwl_friends_t, Parse_Friends, 10);
-static qwla_cache_t kc_freqs   = QWLA_CACHE_ME(qwl_freqs_t, Parse_FReqs, 15);
+// How fresh the lists are kept: polled while the event stream is down, and
+// with it up only a slow refresh behind its word (QWLA_FriendsLive).
+#define FRIENDS_POLL_SEC   10
+#define FRIENDS_LIVE_SEC   30   // (no event says a friend's game began: this is how late that can show)
+#define REQUESTS_POLL_SEC  15
+#define REQUESTS_LIVE_SEC  60
+
+static qwla_cache_t kc_friends = QWLA_CACHE_ME(qwl_friends_t, Parse_Friends, FRIENDS_POLL_SEC);
+static qwla_cache_t kc_freqs   = QWLA_CACHE_ME(qwl_freqs_t, Parse_FReqs, REQUESTS_POLL_SEC);
 static qwla_cache_t kc_find    = QWLA_CACHE_LIVE(qwl_find_t, Parse_Find, 10);
 
 void QWL_API_Friends(qwl_friends_t *out)
@@ -83,6 +90,44 @@ void QWL_API_FindPlayers(const char *q, qwl_find_t *out)
 	key[i] = '\0';
 	snprintf(path, sizeof(path), "/api/players/search?q=%s&limit=%d", QWLA_UrlName(en, sizeof(en), key), QWL_FIND_MAX);
 	QWLA_CacheGet(&kc_find, key, path, out);
+}
+
+// ---------------------------------------------------------------------------
+// the event stream's word (qwl_api_events.c; main thread)
+
+// kc's snapshot asked for again (when one is held: none means nobody's
+// looking, and the first look fetches it anyway).
+static void Stale(qwla_cache_t *kc)
+{
+	qwla_slot_t *s;
+	SDL_LockMutex(qwla_mutex);
+	if ((s = QWLA_CacheFind(kc, "me")) != NULL) QWLA_CacheEdited(s, true);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWLA_FriendsStale(void)        { Stale(&kc_friends); }
+void QWLA_FriendRequestsStale(void) { Stale(&kc_freqs); }
+
+void QWLA_FriendsLive(qbool live)
+{
+	SDL_LockMutex(qwla_mutex);
+	kc_friends.fresh = live ? FRIENDS_LIVE_SEC : FRIENDS_POLL_SEC;
+	kc_freqs.fresh = live ? REQUESTS_LIVE_SEC : REQUESTS_POLL_SEC;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWLA_FriendName(int user_id, char *dst, size_t n)
+{
+	qwla_slot_t *s = QWLA_CacheFind(&kc_friends, "me");
+	const qwl_friends_t *F = s ? (const qwl_friends_t *)s->data : NULL;
+	int i;
+	dst[0] = '\0';
+	for (i = 0; F && i < F->count; i++) {
+		if (F->items[i].user_id == user_id) {
+			QWLA_CopyText(F->items[i].username, dst, n);
+			return;
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

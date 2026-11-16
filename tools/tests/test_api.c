@@ -453,6 +453,7 @@ static void Me(void)
 	CHECK_STR(me.continent, json_string_value(json_object_get(r, "pref_continent")));
 	CHECK(me.ping_cap_ms == json_integer_value(json_object_get(r, "ping_cap_ms")));
 	CHECK(me.elo == json_integer_value(json_object_get(r, "elo")));
+	CHECK(me.id == json_integer_value(json_object_get(r, "id")) && me.id > 0);
 	CHECK((unsigned char)me.nick[6] == 0xa0);   // (a Quake byte past 127, one code point on the wire)
 	free(body);
 	json_decref(r);
@@ -463,6 +464,173 @@ static void Me(void)
 	CHECK(me.ping_cap_ms == QWL_PING_CAP_DEFAULT && me.elo == 0 && me.career_wins == -3);
 	CHECK(!QWLA_ParseMe("{\"detail\":\"Not authenticated\"}", &me) && me.career_wins == -3);
 	CHECK(!QWLA_ParseMe("{\"username\":", &me));
+}
+
+// Every request answered with s.
+static void Answer(const char *s)
+{
+	Fake_Answer(s, strlen(s));
+}
+
+// A `dm` event's data as the stream brings it.
+static void Dm(int from, const char *name, int to, const char *text, const char *client_id)
+{
+	json_t *o = json_pack("{s:s, s:{s:i, s:s}, s:i, s:s, s:f, s:s}", "id", "m", "from", "id", from, "name", name,
+	                      "to", to, "text", text, "ts", 1.0, "client_id", client_id);
+	char *data = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	CHECK(data != NULL);
+	if (data) QWLA_ChatEvent(data);
+	free(data);
+	json_decref(o);
+}
+
+// Direct messages: theirs into a conversation (unread, the list's order),
+// yours shown at once and settled by the answer or the stream's echo (once,
+// never twice), a retry, the length rule as the server counts it, what a
+// hostile event can't do, and a new account starting over.
+static void Chat(void)
+{
+	static qwl_chat_list_t list;
+	static qwl_chat_thread_t th;
+	static char text[QWL_CHAT_TEXT + 8];
+	static const char *const hostile[] = {
+		"", "{", "[]", "{\"from\":{\"id\":2},\"to\":1}",                                   // no text
+		"{\"from\":{\"id\":2,\"name\":\"x\"},\"to\":1,\"text\":\"\"}",                  // empty
+		"{\"from\":{\"id\":-2,\"name\":\"x\"},\"to\":1,\"text\":\"t\"}",                // ids not positive
+		"{\"from\":{\"id\":2,\"name\":\"x\"},\"to\":0,\"text\":\"t\"}",
+		"{\"from\":{\"id\":2,\"name\":\"x\"},\"to\":2,\"text\":\"t\"}",                 // to themselves
+		"{\"from\":{\"id\":2,\"name\":\"x\"},\"to\":7,\"text\":\"t\"}",                 // not to you
+		"{\"from\":{\"id\":99999999999,\"name\":\"x\"},\"to\":1,\"text\":\"t\"}",       // an id that isn't an int
+		"{\"from\":2,\"to\":1,\"text\":\"t\"}",
+	};
+	char id[QWL_CHAT_ID];
+	size_t i;
+	int requests;
+
+	qwla_me.id = 1;
+	QWL_API_ChatList(&list);
+	CHECK(list.count == 0 && list.unread == 0);
+
+	for (i = 0; i < sizeof(hostile) / sizeof(hostile[0]); i++) QWLA_ChatEvent(hostile[i]);
+	QWL_API_ChatList(&list);
+	CHECK(list.count == 0);
+
+	Dm(2, "Player 2", 1, "hi there", "");
+	Dm(3, "Player 3", 1, "gg", "");
+	Dm(2, "Player 2", 1, "again", "");
+	QWL_API_ChatList(&list);
+	CHECK(list.count == 2 && list.unread == 3);
+	CHECK(list.items[0].peer_id == 2 && list.items[0].unread == 2 && list.items[0].received == 2);
+	CHECK_STR(list.items[0].peer, "Player 2");
+	CHECK_STR(list.items[0].last, "again");
+	CHECK(!list.items[0].last_mine);
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.peer_id == 2 && th.count == 2 && th.msgs[0].status == QWL_CHAT_IN);
+	CHECK_STR(th.msgs[0].text, "hi there");
+	QWL_API_ChatRead(2);
+	QWL_API_ChatList(&list);
+	CHECK(list.unread == 1 && list.items[0].unread == 0 && list.items[0].received == 2);
+
+	// yours: SENDING at once, then the answer's word
+	Answer("{\"status\":\"delivered\",\"id\":\"m1\",\"ts\":1}");
+	CHECK(QWL_API_ChatSend(3, "Player 3", "  hello  "));
+	QWL_API_ChatThread(3, &th);
+	CHECK(th.count == 2 && th.msgs[1].status == QWL_CHAT_SENDING);
+	CHECK_STR(th.msgs[1].text, "hello");
+	CHECK(strlen(th.msgs[1].client_id) == 32);
+	strlcpy(id, th.msgs[1].client_id, sizeof(id));
+	Fake_Drain();
+	QWL_API_ChatThread(3, &th);
+	CHECK(th.msgs[1].status == QWL_CHAT_SENT);
+	Dm(1, "me", 3, "hello", id);   // the stream's echo of it: the same message, not a second
+	QWL_API_ChatThread(3, &th);
+	CHECK(th.count == 2);
+	Dm(1, "me", 3, "from the website", "abc-123");   // yours from elsewhere: added as sent
+	QWL_API_ChatThread(3, &th);
+	CHECK(th.count == 3 && th.msgs[2].status == QWL_CHAT_SENT);
+	QWL_API_ChatList(&list);
+	CHECK(list.items[0].peer_id == 3 && list.items[0].last_mine);
+
+	// not delivered: OFFLINE, and its retry goes as a new message id
+	Answer("{\"status\":\"offline\",\"id\":null,\"ts\":null}");
+	CHECK(QWL_API_ChatSend(2, "Player 2", "you there?"));
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_OFFLINE);
+	strlcpy(id, th.msgs[th.count - 1].client_id, sizeof(id));
+	Answer("{\"status\":\"delivered\",\"id\":\"m2\",\"ts\":2}");
+	QWL_API_ChatRetry(2, id);
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_SENDING && strcmp(th.msgs[th.count - 1].client_id, id));
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_SENT);
+	// what goes out is UTF-8: a byte that isn't (pasted ANSI) a '?'; UTF-8 kept
+	Answer("{\"status\":\"delivered\",\"id\":\"m3\",\"ts\":3}");
+	CHECK(QWL_API_ChatSend(2, "Player 2", "caf\xE9 \xC3\xA9t\xC3\xA9 \xE0\x80\xAF \xED\xA0\x80 \xF0\x9F\x8E\xAE \xC3"));
+	QWL_API_ChatThread(2, &th);
+	CHECK_STR(th.msgs[th.count - 1].text, "caf? \xC3\xA9t\xC3\xA9 ??? ??? \xF0\x9F\x8E\xAE ?");
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_SENT);
+
+	requests = Fake_Requests();
+	QWL_API_ChatRetry(2, th.msgs[th.count - 1].client_id);   // (a sent one isn't sent again)
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests);
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_SENT);
+
+	// you're appearing offline (409): GHOST, and it can go again once you aren't
+	Answer("{\"detail\":\"you're appearing offline; go online to message your friends\"}");
+	Fake_AnswerStatus(409);
+	CHECK(QWL_API_ChatSend(2, "Player 2", "boo"));
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_GHOST);
+	strlcpy(id, th.msgs[th.count - 1].client_id, sizeof(id));
+	Answer("{\"status\":\"delivered\",\"id\":\"m4\",\"ts\":4}");
+	QWL_API_ChatRetry(2, id);
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_SENT);
+
+	// an answer that isn't one: FAILED
+	Answer("nope");
+	CHECK(QWL_API_ChatSend(2, "Player 2", "x"));
+	Fake_Drain();
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.msgs[th.count - 1].status == QWL_CHAT_FAILED);
+	Fake_Answer(NULL, 0);
+
+	// the length, in characters as the server counts them
+	memset(text, 'a', QWL_CHAT_LEN);
+	text[QWL_CHAT_LEN] = '\0';
+	CHECK(QWL_API_ChatSend(2, "Player 2", text));
+	text[QWL_CHAT_LEN] = 'a';
+	text[QWL_CHAT_LEN + 1] = '\0';
+	CHECK(!QWL_API_ChatSend(2, "Player 2", text));
+	for (i = 0; i < QWL_CHAT_LEN; i++) memcpy(text + 2 * i, "\xc3\xa9", 2);   // 300 two-byte characters: fits
+	text[2 * QWL_CHAT_LEN] = '\0';
+	CHECK(QWL_API_ChatSend(2, "Player 2", text));
+	CHECK(!QWL_API_ChatSend(2, "Player 2", "   "));
+	CHECK(!QWL_API_ChatSend(0, "", "x"));
+	Fake_Drain();
+
+	// the window: a conversation holds its last QWL_CHAT_MSGS
+	for (i = 0; i < QWL_CHAT_MSGS + 5; i++) Dm(4, "Player 4", 1, "spam", "");
+	QWL_API_ChatThread(4, &th);
+	CHECK(th.count == QWL_CHAT_MSGS);
+
+	// another account: nothing of the last one's
+	SDL_LockMutex(qwla_mutex);
+	QWLA_SessionChanged();
+	SDL_UnlockMutex(qwla_mutex);
+	QWL_API_ChatList(&list);
+	CHECK(list.count == 0 && list.unread == 0);
+	QWL_API_ChatThread(2, &th);
+	CHECK(th.peer_id == 0 && th.count == 0);
+	qwla_me.id = 0;
 }
 
 // Four workers fetching while the main thread reads every snapshot over
@@ -503,6 +671,7 @@ int main(int argc, char **argv)
 		JsonRules();
 		PingTargets();
 		Me();
+		Chat();
 	}
 	return QWL_TEST_END();
 }

@@ -49,7 +49,7 @@ files (its implementation), and everything not in the header is
   | Layer | Files |
   |---|---|
   | pages | `pages/` |
-  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_ground.c`, `qwl_splash.c`, `qwl_frames.c`, `qwl_voice_hud.c` |
+  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_ground.c`, `qwl_splash.c`, `qwl_frames.c`, `qwl_voice_hud.c` |
   | the match flow | `match/`, reached through `qwl_match.h` |
   | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c` |
   | the UI framework | `ui/` |

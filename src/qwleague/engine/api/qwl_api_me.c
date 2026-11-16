@@ -66,6 +66,7 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
 	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
 	CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
+	out->id = MeInt(root, "id");
 	out->elo = MeInt(root, "elo");
 	out->career_wins = MeInt(root, "career_wins");
 	out->is_admin = json_is_true(json_object_get(root, "is_admin"));

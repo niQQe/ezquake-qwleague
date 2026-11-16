@@ -673,6 +673,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_side.c
         ${QWL_DIR}/screen/qwl_notify.c
         ${QWL_DIR}/screen/qwl_friends.c
+        ${QWL_DIR}/screen/qwl_chat.c
         ${QWL_DIR}/screen/qwl_splash.c
         ${QWL_DIR}/match/qwl_match_state.c
         ${QWL_DIR}/match/qwl_match_state_intro.c
@@ -765,6 +766,9 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
         ${QWL_DIR}/engine/api/qwl_api_url.c
         ${QWL_DIR}/engine/api/qwl_api_voice.c
+        ${QWL_DIR}/engine/api/qwl_api_chat.c
+        ${QWL_DIR}/engine/api/qwl_api_events.c
+        ${QWL_DIR}/engine/api/qwl_api_sse.c
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c

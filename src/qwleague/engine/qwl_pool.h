@@ -11,6 +11,8 @@ Work that would have had a thread of its own goes to a pool instead:
                             assets it lacks, a sign-in waiting on the browser
   voice                     qwl_voice.c's pool of one, running its worker
                             (qwl_voice_worker.c) till quit
+  the event stream          qwl_api_events.c's pool of one, holding its
+                            connection till quit
 
 The loaders with queues of their own (qwl_picload.c, qwl_model3d.c,
 qwl_stream.c) keep their own workers, also started at QWL_Host_Init.

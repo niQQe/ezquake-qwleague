@@ -318,6 +318,7 @@ void QWL_API_Init(void)
 		return;
 	}
 	QWLA_HttpInit();
+	QWLA_EventsInit();
 	QWLA_PingsInit();
 	QWLA_AuthCommands();
 

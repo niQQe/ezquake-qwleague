@@ -78,7 +78,8 @@ enum {
 	QWL_HITS_RECENT = 13000, QWL_HITS_ACTIVE = 14000, QWL_HITS_SCHEDULE = 15000,
 	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000, QWL_HITS_VFXLAB = 19000,
 	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000, QWL_HITS_VOICE = 22000,
-	QWL_HITS_FLOW = 23000   // the matchmaking flow's views (qwl_match_internal.h)
+	QWL_HITS_FLOW = 23000,  // the matchmaking flow's views (qwl_match_internal.h)
+	QWL_HITS_CHAT = 24000   // a conversation, in the friends panel (qwl_chat.c)
 };
 
 // ---- pages
@@ -158,6 +159,7 @@ int   Notify_Unread(void);
 qbool Notify_IsOpen(void);         // its panel's open (the bell lit)
 void  Notify_Close(void);
 void  Notify_FriendRequest(const char *username);   // a toast: someone asks to be your friend
+void  Notify_Message(int peer_id, const char *name, const char *text);   // a toast: a friend's message (REPLY opens it)
 void  Notify_Problem(const char *title, const char *why);   // a toast: something the client tried failed out of sight
 // The site's broadcast (an admin's banner): the footer `band` becomes it,
 // its words from x to right, while one's up and not dismissed (true: drawn,
@@ -175,7 +177,29 @@ qbool Friends_IsOpen(void);
 void  Friends_Close(void);
 int   Friends_Online(void);         // how many are on (the button's count)...
 int   Friends_Asking(void);         // ...and how many ask to be (its dot)
-void  Friends_Persist(qwl_persist_t *p);   // open or not, where it's scrolled
+void  Friends_Persist(qwl_persist_t *p);   // open or not, where it's scrolled (and the conversation open in it)
+void  Friends_OpenChat(int user_id, const char *name);   // the panel, opened on your conversation with them (a message's toast)
+// Direct messages (qwl_chat.c): a conversation, drawn in the friends panel
+// in place of its list (qwl_friends.c steps in and out, and draws the
+// panel's head round it). Main thread, all of it.
+void  Chat_Open(int peer_id, const char *name);
+void  Chat_Close(void);
+qbool Chat_IsOpen(void);
+int   Chat_Peer(void);              // whose (0: none)...
+const char *Chat_Name(void);        // ...their name as it was opened with
+// In the panel's body (t: its content's clock); online: they are (else it
+// says what's sent won't arrive); scroll: the panel's, the conversation's
+// while it's open.
+void  Chat_Draw(qwl_rect_t body, float t, float dt, qbool online, qwl_scroll_t *scroll);
+qbool Chat_Click(int id);           // open: its own clicks (false: the panel's)
+qbool Chat_Key(int key, wchar unichar);   // open: it has the keyboard
+qbool Chat_Command(const char *name);
+void  Chat_Persist(qwl_persist_t *p);
+// Each frame (shown: the friends panel is up): a toast for a friend's message
+// you can't see, a conversation's every few seconds at most.
+void  Chat_Watch(qbool shown);
+int   Chat_Unread(int peer_id);     // theirs you haven't read...
+int   Chat_UnreadAll(void);         // ...over every conversation (the friends button's count)
 qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
 int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on now, soonest first

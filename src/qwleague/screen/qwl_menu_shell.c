@@ -249,12 +249,13 @@ static float Draw_Account(void)
 	if (UI_Hover() == HIT_PATCHNOTES) UI_Tooltip("PATCH NOTES");
 	UI_Region(HIT_PATCHNOTES, notes);
 
-	// friends (their panel open: the open one): how many ask to be on its
-	// shoulder in the accent, else how many are on, in green
+	// friends (their panel open: the open one): on its shoulder your messages
+	// unread, else how many ask to be, in the accent; else how many are on, in green
 	on = Friends_IsOpen();
 	UI_NavCell(pals, HIT_FRIENDS, on, UI_HoverK(HIT_FRIENDS));
 	UI_Pic(RCentered(pals, TB_ICON_PALS, TB_ICON_PALS), "icon-friends", on || UI_Hover() == HIT_FRIENDS ? 1.0f : 0.85f);
-	if ((n = Friends_Asking()) > 0) Draw_CountPill(pals, n, COL_ACCENT);
+	if ((n = Chat_UnreadAll()) > 0) Draw_CountPill(pals, n, COL_ACCENT);   // (messages first: someone's waiting on you)
+	else if ((n = Friends_Asking()) > 0) Draw_CountPill(pals, n, COL_ACCENT);
 	else if ((n = Friends_Online()) > 0) Draw_CountPill(pals, n, COL_WIN_DEEP);
 	UI_Region(HIT_FRIENDS, pals);
 

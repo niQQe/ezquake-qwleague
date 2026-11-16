@@ -86,6 +86,7 @@ static const struct { const char *kind, *label, *icon; int tone; qbool asks; } n
 	{ "socd_flagged",                  "FAIR PLAY",     "icon-flame",    TONE_LOSS,    false },
 	{ "signup_needs_mapping",          "ADMIN",         "icon-profile",  TONE_NEUTRAL, false },
 	{ "friend_request",                "FRIENDS",       "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
+	{ "dm",                            "MESSAGE",       "icon-feedback", TONE_ACCENT,  true  },   // (the client's own: a message)
 	{ "client_problem",                "PROBLEM",       "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
 	{ "system_info",                   "FROM QWLEAGUE", "icon-bell",     TONE_ACCENT,  false },   // (the site's broadcast, a new one: SysMsg_Watch)
 	{ "system_warning",                "FROM QWLEAGUE", "icon-alert",    TONE_GOLD,    false },
@@ -190,13 +191,14 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_WEB } nt_dest_t;
+typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_WEB } nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "match_invalidated")) return n->match_id > 0 ? NT_REPORT : NT_NOWHERE;
 	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
 	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
+	if (!strcmp(n->kind, "dm")) return n->peer_id ? NT_CHAT : NT_NOWHERE;
 	if (strstr(n->kind, "_match_ready")) return NT_WEB;   // the lobby: joining happens on the web
 	if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
 		return n->tslug[0] ? NT_WEB : NT_NOWHERE;   // decided in the tournament's Manage
@@ -213,6 +215,7 @@ static void Nt_Follow(const qwl_notif_t *n)
 		case NT_TOURNAMENT: Tournament_Open(n->tslug, TOUR_TAB_FIXTURES); break;
 		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
 		case NT_FRIENDS:    if (!Friends_IsOpen()) Friends_Toggle(); break;
+		case NT_CHAT:       Friends_OpenChat(n->peer_id, n->title); break;
 		case NT_WEB:
 			if (strstr(n->kind, "_match_ready")) QWL_API_OpenSite(n->session_id > 0 ? va("/match/%d", n->session_id) : "/play");
 			else QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug));
@@ -229,6 +232,7 @@ static qbool Nt_HasButton(const qwl_notif_t *n)
 
 static const char *Nt_ButtonLabel(const qwl_notif_t *n)
 {
+	if (!strcmp(n->kind, "dm")) return "REPLY";
 	return strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
 }
 
@@ -332,6 +336,20 @@ void Notify_FriendRequest(const char *username)
 	strlcpy(n.kind, "friend_request", sizeof(n.kind));
 	strlcpy(n.title, "Friend request", sizeof(n.title));
 	snprintf(n.body, sizeof(n.body), "%s wants to be your friend.", username);
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
+}
+
+// A friend's message you can't see: a toast with their words, REPLY opening
+// the conversation.
+void Notify_Message(int peer_id, const char *name, const char *text)
+{
+	qwl_notif_t n;
+	memset(&n, 0, sizeof(n));   // id 0: the client's own, as a friend request's
+	strlcpy(n.kind, "dm", sizeof(n.kind));
+	strlcpy(n.title, name, sizeof(n.title));
+	strlcpy(n.body, text, sizeof(n.body));   // (the list's last words: cut on a character already, and shorter)
+	n.peer_id = peer_id;
 	n.created_at = (double)time(NULL);
 	Nt_Toast(&n);
 }

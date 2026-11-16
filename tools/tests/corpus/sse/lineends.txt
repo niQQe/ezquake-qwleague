@@ -1,0 +1,4 @@
+event: presence_changed
+data: {"user_id": 3, "online": true}
+
+event: friend_requestdata: {}

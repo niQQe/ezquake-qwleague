@@ -306,7 +306,7 @@ static void DescribeOAuthError(const char *code, const char *provider, char *err
 
 #define QWL_OAUTH_SECRET 32   // bytes of randomness in each: 43 base64url characters
 
-static qbool RandomBytes(unsigned char *out, size_t n)
+qbool QWLA_RandomBytes(unsigned char *out, size_t n)
 {
 #ifdef _WIN32
 	return BCRYPT_SUCCESS(BCryptGenRandom(NULL, out, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
@@ -322,7 +322,7 @@ static qbool RandomBytes(unsigned char *out, size_t n)
 static qbool NewSecret(char *out)
 {
 	unsigned char raw[QWL_OAUTH_SECRET];
-	qbool ok = RandomBytes(raw, sizeof(raw));
+	qbool ok = QWLA_RandomBytes(raw, sizeof(raw));
 	if (ok) QWL_B64Url(raw, sizeof(raw), out);
 	QWLA_Wipe(raw, sizeof(raw));
 	return ok;

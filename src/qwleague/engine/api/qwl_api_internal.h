@@ -16,12 +16,16 @@ The public interface is qwl_api.h.
   qwl_api_matchmaking.c  the queue, the match it finds, who's searching
   qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
+  qwl_api_chat.c     direct messages: this session's conversations, sending
+  qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
+  qwl_api_sse.c      ...its wire: server-sent events read from any chunks
   qwl_api_tourn.c    tournaments
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
 
-Threading: every request runs on a worker (QWLA_Submit) and the screen polls
-snapshots. State marked "qwla_mutex" is only touched holding it.
+Threading: every request runs on a worker (QWLA_Submit), the event stream on
+one of its own (qwl_api_events.c), and the screen polls snapshots. State
+marked "qwla_mutex" is only touched holding it.
 */
 #ifndef QWL_API_INTERNAL_H
 #define QWL_API_INTERNAL_H
@@ -70,6 +74,21 @@ void QWLA_SessionChanged(void);
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
 void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
+// A response read as it arrives (the event stream's): bytes gets each chunk
+// of a 200's body in order; go_on is asked on every chunk and about once a
+// second (false: hang up). Both are curl's callbacks, on the streaming
+// worker: they touch only ctx's state, under its own lock.
+typedef struct {
+	void  (*bytes)(const char *b, size_t n, void *ctx);
+	qbool (*go_on)(void *ctx);
+	void  *ctx;
+	long   stall_sec;   // no byte for this long: the connection's taken as dead
+} qwla_stream_t;
+// One streamed GET of path with the session, blocking till it ends (the
+// server closed it, go_on said stop, it went quiet, it failed): the HTTP
+// status it was answered with (a non-200's body isn't read), or -1 with err
+// filled. A worker's; not counted by QWL_API_Idle (it's never idle).
+long  QWLA_Stream(const char *path, const qwla_stream_t *s, char *err, size_t errn);
 // Queue fn(arg) for a worker. False when the queue is full: the caller still
 // owns arg and treats the request as not started (it retries later).
 qbool QWLA_Submit(SDL_ThreadFunction fn, void *arg);
@@ -101,6 +120,9 @@ qbool QWLA_TokenOk(const char *s, size_t n);
 // port and a closing '/' after it. All of them any thread.
 qbool QWLA_BaseOk(const char *b);
 
+// qwl_api_json.c: UTF-8 text into dst, cut (when it must be) at a
+// character's start, never inside one (c-standard §13). Any thread.
+void  QWLA_CopyText(const char *src, char *dst, size_t n);
 // qwl_api_json.c: one key of an object, anything missing or of the wrong
 // type its "none" ("", 0, `none`; a side: 0)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
@@ -122,6 +144,7 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out);
 
 // qwl_api_auth.c
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ...
+qbool QWLA_RandomBytes(unsigned char *out, size_t n);                // n bytes from the OS's generator (false: none came); any thread
 void  QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a sign-in / sign-out job had to say
 
 // qwl_api_players.c: c as one of the API's continents ("eu", "na", "oce",
@@ -135,6 +158,51 @@ void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
 // waiting out one already on). Blocking, a worker's (the join's write);
 // false with err set when they can't be.
 qbool QWLA_PingsEnsure(const char *continent, char *err, size_t errn);
+
+// ---- the event stream's wire (qwl_api_sse.c)
+
+#define QWLA_SSE_TYPE 32     // an event's name: the longest kept, its NUL included
+#define QWLA_SSE_DATA 4096   // an event's data: the longest kept, its NUL included (a longer one is dropped whole)
+
+typedef struct {
+	char   line[QWLA_SSE_DATA + 16];   // the line being read ("data: " and the most data one line can bring)
+	size_t line_len;
+	qbool  line_bad;                   // it held a NUL or outgrew `line`: skipped to its end
+	qbool  after_cr;                   // the last byte was a CR (a LF next ends the same line)
+	char   type[QWLA_SSE_TYPE];        // the event's name so far ("": "message")
+	qbool  type_bad;                   // ...one we don't keep: the event is dropped
+	char   data[QWLA_SSE_DATA];
+	size_t data_len;
+	qbool  data_long;                  // its data outgrew `data`, or a line of it was bad: dropped
+} qwla_sse_t;
+
+// Called with each event read whole: its name ([A-Za-z0-9_-], checked) and
+// its data (NUL-terminated, any text), both borrowed for the call. On the
+// feeding thread.
+typedef void (*qwla_sse_fn)(const char *type, const char *data, void *ctx);
+void QWLA_SseReset(qwla_sse_t *p);   // nothing read: a new connection's
+// n bytes of the stream (split anywhere, NULs and all) through p; emit called
+// for each event they finish. Never cuts an event: one too long, with a line
+// that isn't text, or a name we don't keep is dropped whole. Any thread (p is
+// the caller's alone).
+void QWLA_SseFeed(qwla_sse_t *p, const char *bytes, size_t n, qwla_sse_fn emit, void *ctx);
+
+// ---- the event stream (qwl_api_events.c) and what it feeds
+
+void  QWLA_EventsInit(void);    // QWL_API_Init's: its lock and its worker (none: the stream stays off, said)
+void  QWLA_EventsFrame(void);   // QWL_API_Frame's: whether the stream is wanted, and what it brought handed out
+// qwl_api_chat.c: a `dm` event's data (the stream's JSON) into the
+// conversations; one that isn't a message to or from you is ignored. Main thread.
+void  QWLA_ChatEvent(const char *data);
+// qwl_api_friends.c, main thread: the friends, or the requests to you,
+// changed (an event said so) and are asked for again; and whether the
+// stream is up (live: the lists wait for its word, a slow refresh behind it;
+// else they're polled as before).
+void  QWLA_FriendsStale(void);
+void  QWLA_FriendRequestsStale(void);
+void  QWLA_FriendsLive(qbool live);
+// ...and a friend's name off the list held ("" when they aren't in it). Under qwla_mutex.
+void  QWLA_FriendName(int user_id, char *dst, size_t n);
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //
