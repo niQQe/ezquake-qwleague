@@ -368,12 +368,14 @@ static const char *const snd_names[QWL_SND_COUNT] = {
 	[QWL_SND_VS_BASS] = "qwl/vs_bass.wav", [QWL_SND_VICTORY] = "qwl/victory.wav", [QWL_SND_DEFEAT] = "qwl/defeat.wav",
 	[QWL_SND_STING_BASS] = "qwl/sting_bass.wav", [QWL_SND_POTG] = "qwl/potg.wav",
 	[QWL_SND_RANKUP_RISE] = "qwl/rankup_rise.wav", [QWL_SND_RANKUP] = "qwl/rankup.wav",
+	[QWL_SND_SPLASH_RISE] = "qwl/splash_rise.wav", [QWL_SND_SPLASH_HIT] = "qwl/splash_hit.wav",
 };
 static const float snd_gain[QWL_SND_COUNT] = {   // (0: as its file)
 	[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
 	[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN, [QWL_SND_INTRO] = SND_INTRO_GAIN,
 	[QWL_SND_VICTORY] = SND_INTRO_GAIN, [QWL_SND_DEFEAT] = SND_INTRO_GAIN, [QWL_SND_STING_BASS] = SND_INTRO_GAIN,
 	[QWL_SND_POTG] = SND_INTRO_GAIN, [QWL_SND_RANKUP_RISE] = SND_INTRO_GAIN, [QWL_SND_RANKUP] = SND_INTRO_GAIN,
+	[QWL_SND_SPLASH_RISE] = SND_INTRO_GAIN, [QWL_SND_SPLASH_HIT] = SND_INTRO_GAIN,
 };
 
 // Its file, loaded (NULL: none, no sound: a kind added without its file is silent).

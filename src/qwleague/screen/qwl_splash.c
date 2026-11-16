@@ -4,14 +4,17 @@ pieces in 3D (progs/intro/qwl-logo.md3, made by tools/blender/qwl_logo3d.py)
 hang far apart in pale steel, turned, drifting in, the camera pushing in and
 coming round; then they slam together all at once. The impact: a flash, the
 screen shaken, sparks struck where they meet and flung wide, and the logo
-white-hot, cooling to its colours. Then it sways while embers rise; signed
-in, ENTERING GAME and the spinner while your account loads. Every start (not
-a live reload). It holds a moment at least, then goes over the screen under
-it, the logo pushing on in; or, with no one signed in (no session, or one the
-server turned down), the logo glides up to where the sign-in screen has it
-(Draw_RestingLogo) and the screen comes in round it. Without the model (the
-classic renderer, or it won't load) the flat logo comes up at the lock
-instead.
+white-hot, cooling to its colours, and QWLeague (QWL in the accent) rising in
+under it. Its sounds on those beats (Sp_Beats): a riser as the pieces drift
+in, its height on the lock, and the slam there. Then it sways while embers
+rise. Every start (not a live reload). Signed in, the logo's view has its
+moment alone, then goes (pushing on in, fading) for the sign-in's, alone and
+centred: SIGNING IN under a spinner (a moment at least, and while your
+account loads), then a check, held a moment before it goes over the screen
+under it. With no one signed in (no session, or one the server turned down),
+the logo glides up to where the sign-in screen has it (Draw_RestingLogo) and
+the screen comes in round it. Without the model (the classic renderer, or it
+won't load) the flat logo comes up at the lock instead.
 
 qwl_splash plays it again; qwl_splash loop keeps playing it (ESC stops);
 qwl_mock signin intro plays it into the sign-in (Splash_ReplayToSignin).
@@ -27,7 +30,7 @@ qwl_mock signin intro plays it into the sign-in (Splash_ReplayToSignin).
 #define SP_LOGO_CENTRE (-0.0590f)   // ...their middle above the logo's, and their foot, in logo heights
 #define SP_LOGO_FOOT   (-1.0766f)
 #define SP_LOGO_UNITS  58.0f     // the logo this many model units tall (the SVG's)
-#define SP_LOCK        1.1f      // the pieces slammed home (seconds into the model)
+#define SP_LOCK        1.1f      // the pieces slammed home (seconds into the model; tools/qwl_sounds.py's SPLASH_LOCK too)
 #define SP_PALE        "_pale"   // its skin before then: pale steel (qwl-logo_pale.png)
 #define SP_SAMPLE      1.5f      // drawn at this many times the screen's pixels; 1 while it's drawn three times over (cooling)
 
@@ -63,14 +66,35 @@ qwl_mock signin intro plays it into the sign-in (Splash_ReplayToSignin).
 #define SP_STRIKE_T   0.4f    // where they meet, a flash going over this...
 #define SP_SPARKS_T   1.3f    // ...the sparks flying this long
 
-#define SP_TEXT_AT     0.7f   // ENTERING GAME from this after the lock, over...
-#define SP_TEXT_T      0.35f  // ...sliding in (QWL_ENTER_SLIDE)
-#define SP_TEXT_Y      0.82f  // ...this far down the screen
+#define SP_WORD_HEAD   "QWL"     // the name under the logo, its head in the accent...
+#define SP_WORD_TAIL   "eague"   // ...the rest in white: QWLeague
+#define SP_WORD_PX     0.2f   // ...set this big (of the logo's height), tracked SP_WORD_TRACK (em)...
+#define SP_WORD_TRACK  0.02f
+#define SP_WORD_AT     0.35f  // ...from this after the lock (its flash gone), over...
+#define SP_WORD_T      0.6f   // ...fading in, rising SP_WORD_RISE of its height into place...
+#define SP_WORD_RISE   0.6f
+#define SP_WORD_GAP    0.1f   // ...its top this far (of the logo's height) under the logo's foot
+
+#define SP_LOGO_HOLD   3.0f   // signed in: the logo, its name and its fire alone this long after the lock...
+#define SP_SWAP_T      0.55f  // ...then going over this (fading, pushing on in SP_SWAP_PUSH more)...
+#define SP_SWAP_PUSH   0.08f
+#define SP_TEXT_AT     (SP_LOGO_HOLD + SP_SWAP_T * 2 / 3)   // ...SIGNING IN from this after the lock (the logo nearly gone)...
+#define SP_TEXT_T      0.35f  // ...sliding in (QWL_ENTER_SLIDE) over this...
+#define SP_TEXT_Y      0.5f   // ...centred, where the logo was:
+#define SP_ICON_UP     30.0f  // the spinner (QWL_SPIN_R), its middle this far over the screen's...
+#define SP_WORDS_GAP   18.0f  // ...the words this far under it, in a band SP_WORDS_H tall
+#define SP_WORDS_H     40.0f
+#define SP_SPIN_MIN    1.0f   // the spinner turning this long at least once the words are in (however fast the account)...
+#define SP_CHECK_T     0.45f  // ...then, your account in, giving way to the check over this (shrinking SP_SPIN_SHRINK)...
+#define SP_SPIN_SHRINK 0.4f
+#define SP_CHECK_DISC  1.15f  // ...the check's disc this much the spinner's size, the mark SP_CHECK_MARK of the disc...
+#define SP_CHECK_MARK  0.55f
+#define SP_CHECK_HOLD  0.8f   // ...and up this long before the splash goes
 #define SP_EMBERS      22     // embers rising after the lock (the sign-in's too), up from this far down...
 #define SP_EMBERS_Y    0.45f
 #define SP_EMBERS_IN   1.5f   // ...coming up over this
 
-#define SP_HOLD       1.9f    // up this long after the lock at least...
+#define SP_HOLD       2.0f    // into the sign-in: up this long after the lock at least, then the logo glides up...
 #define SP_MAX        10.0f   // ...and at most this long (an account that won't load)
 #define SP_OUT_T      0.7f    // ...then going over this
 #define SP_LOOP_GAP   0.9f    // qwl_splash loop: again this long after it's gone
@@ -116,6 +140,8 @@ static qbool  sp_flat;     // no model: the flat logo
 static qbool  sp_loop;     // qwl_splash loop: again once it's gone
 static qbool  sp_to_signin;    // going into the sign-in screen: the logo gliding there
 static qbool  sp_force_signin; // ...whoever's signed in (qwl_mock signin intro)
+static double sp_in_at;    // into the game: your account in, the check from then (UI_Now; 0: not yet)
+TRANSIENT static float sp_heard = -2;   // the model's clock last frame (-2: not since a live reload): its beats' sounds
 
 // Seconds since the model started (negative: not yet).
 static float Sp_Clock(void)
@@ -123,14 +149,27 @@ static float Sp_Clock(void)
 	return sp_logo_at ? (float)(UI_Now() - sp_logo_at) : -1;
 }
 
-// Whether it's waited long enough (t: up this long): its moment, and (signed
-// in) your account in.
+// Whether this start goes into the game: signed in, with a session the
+// server didn't turn down (else the logo glides up into the sign-in).
+static qbool Sp_Entering(void)
+{
+	return QWL_API_HasSession() && !sp_force_signin && Me_Now()->state != QWL_ME_FAILED;
+}
+
+// Into the game, how far the logo's view has gone for the sign-in's (0..1),
+// t into the model.
+static float Sp_Swap(float t)
+{
+	return Sp_Entering() ? EaseInOutCubic(Clamp01((t - SP_LOCK - SP_LOGO_HOLD) / SP_SWAP_T)) : 0;
+}
+
+// Whether it's waited long enough (t: up this long): into the game, your
+// account in and its check up a moment; into the sign-in, its moment.
 static qbool Sp_Ready(float t)
 {
-	qwl_me_state_t me = Me_Now()->state;
 	if (t >= SP_MAX) return true;
-	if (Sp_Clock() < SP_LOCK + SP_HOLD) return false;
-	return !QWL_API_HasSession() || me != QWL_ME_LOADING;
+	if (Sp_Entering()) return sp_in_at && UI_Now() - sp_in_at >= SP_CHECK_HOLD;
+	return Sp_Clock() >= SP_LOCK + SP_HOLD;
 }
 
 // Whether it's still over the screen (the keys': nothing under it yet).
@@ -141,7 +180,7 @@ qbool Splash_Up(void)
 
 static void Sp_Restart(void)
 {
-	sp_at = sp_logo_at = sp_out = 0;
+	sp_at = sp_logo_at = sp_out = sp_in_at = 0;
 	sp_done = sp_flat = sp_to_signin = false;
 }
 
@@ -163,6 +202,8 @@ float Splash_Cover(qbool *going)
 	if (!sp_at) {
 		sp_at = now;
 		UI_PreloadModel(SP_MODEL);
+		UI_SoundPreload(QWL_SND_SPLASH_RISE);   // (loaded as they first played, they'd stall the frame and slip off the beat)
+		UI_SoundPreload(QWL_SND_SPLASH_HIT);
 	}
 	if (!sp_out && Sp_Ready((float)(now - sp_at))) {
 		sp_out = now;
@@ -346,7 +387,7 @@ static float Sp_Height(float t, float cover)
 // sign-in, on its way to where that has it.
 static void Sp_Place(float t, float cover, sp_place_t *at)
 {
-	at->h = Sp_Height(t, sp_to_signin ? 1 : cover);   // (no push as it goes: it glides instead)
+	at->h = Sp_Height(t, sp_to_signin ? 1 : cover) * (1 + SP_SWAP_PUSH * Sp_Swap(t));   // (no push as it goes: it glides instead)
 	at->cx = CW / 2;
 	at->cy = CH * SP_LOGO_Y - SP_LOGO_LOW * at->h;
 	if (t >= SP_LOCK && t < SP_LOCK + SP_SHAKE_T) {   // the lock's shake
@@ -386,34 +427,94 @@ static void Sp_Logo(const sp_place_t *at, float t)
 	if (heat > 0) Sp_Glowing(at, t, heat);
 }
 
+// The splash's sounds, each the frame the model's clock crosses its beat: the
+// riser as the model starts (its height cut to land on the lock), the slam at
+// the lock. Not timed as one file from the start: a frame that stalls there
+// would slip it off the slam. A live reload plays none of those it's past.
+static void Sp_Beats(float t)
+{
+	if (sp_heard > -2) {
+		if (sp_heard < 0 && t >= 0) UI_Sound(QWL_SND_SPLASH_RISE);
+		if (sp_heard < SP_LOCK && t >= SP_LOCK) UI_Sound(QWL_SND_SPLASH_HIT);
+	}
+	sp_heard = t;
+}
+
+// QWLeague under the logo, once the lock's flash has gone: fading in and
+// rising into place, keeping with the logo as it punches, drifts and goes.
+static void Sp_Word(const sp_place_t *at, float t)
+{
+	float e = EaseOutCubic(Clamp01((t - SP_LOCK - SP_WORD_AT) / SP_WORD_T)), y, o, wh, gap, x;
+	qwl_text_t head = TS(F_DISPLAY, at->h * SP_WORD_PX, SP_WORD_TRACK, COL_ACCENT), tail = head;
+	if (e <= 0) return;
+	tail.color = COL_WHITE;
+	wh = UI_TextWidth(head, SP_WORD_HEAD);
+	gap = head.track * head.px;   // (a width leaves out the spacing after its last letter)
+	x = at->cx - (wh + gap + UI_TextWidth(tail, SP_WORD_TAIL)) / 2;
+	y = at->cy + at->h / 2 + at->h * SP_WORD_GAP + UI_CapHeight(head) * SP_WORD_RISE * (1 - e);
+	o = PushAlpha(e);
+	UI_TextAt(x, y, head, SP_WORD_HEAD);
+	UI_TextAt(x + wh + gap, y, tail, SP_WORD_TAIL);
+	PopAlpha(o);
+}
+
+// Into the game, centred where the logo was (sliding in): SIGNING IN under
+// the spinner (SP_SPIN_MIN at least, and while your account loads); once it's
+// in, the spinner shrinking away for a check on the accent, popping in.
+static void Sp_SignIn(float t, double now)
+{
+	float te = EaseOutCubic(Clamp01((t - SP_LOCK - SP_TEXT_AT) / SP_TEXT_T));
+	float k = sp_in_at ? Clamp01((float)(now - sp_in_at) / SP_CHECK_T) : 0;
+	float cx = CW / 2 - QWL_ENTER_SLIDE * (1 - te), cy = CH * SP_TEXT_Y - SP_ICON_UP, o, d;
+	qwl_text_t m = THead(QWL_ENTER_PX, COL_WHITE);
+	o = PushAlpha(te);
+	if (k < 1) {
+		float so = PushAlpha(1 - k);
+		Draw_Spinner(cx, cy, QWL_SPIN_R * (1 - SP_SPIN_SHRINK * k));
+		PopAlpha(so);
+	}
+	if (k > 0) {
+		d = 2 * QWL_SPIN_R * SP_CHECK_DISC * EaseOutBack(k);
+		UI_NineSliceTint(RCentered(Rect(cx, cy, 0, 0), d, d), d / 2, "rr-white", COL_ACCENT, 1.0f);
+		UI_PicTint(RCentered(Rect(cx, cy, 0, 0), d * SP_CHECK_MARK, d * SP_CHECK_MARK), "icon-check", COL_WHITE, 1.0f);
+	}
+	m.track = QWL_ENTER_TRACK;
+	UI_TextBox(Rect(cx - CW / 2, cy + QWL_SPIN_R + SP_WORDS_GAP, CW, SP_WORDS_H), m, HA_CENTER, VA_MIDDLE, "SIGNING IN");
+	PopAlpha(o);
+}
+
 void Splash_Draw(float cover)
 {
-	float t, o;
+	float t, o, swap;
 	sp_place_t at;
 	double now = UI_Now();
-	qwl_me_state_t me = Me_Now()->state;
 	UI_Backdrop(HIT_MODAL_BACK, Rect(0, 0, CW, CH));   // nothing under it takes a click
 	if (!sp_logo_at && now - sp_at >= SP_WAIT + SP_MODEL_WAIT) {   // the model won't come: the flat logo
 		sp_flat = true;
 		sp_logo_at = now;
 	}
 	t = Sp_Clock();
+	swap = Sp_Swap(t);
+	if (Sp_Entering() && !sp_in_at && t >= SP_LOCK + SP_TEXT_AT + SP_TEXT_T + SP_SPIN_MIN && Me_Now()->state == QWL_ME_READY) {
+		sp_in_at = now;   // (the spinner seen its moment, your account in: the check from now)
+	}
+	Sp_Beats(t);
 	Sp_Place(t, cover, &at);
 	o = PushAlpha(cover);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 255));
 	if (t >= SP_LOCK) Draw_SplashEmbers(Clamp01((t - SP_LOCK) / SP_EMBERS_IN));
 	PopAlpha(o);
-	o = PushAlpha(sp_out && sp_to_signin ? 1 : cover);   // (into the sign-in, the logo stays: it's that screen's)
-	Sp_Logo(&at, t);
-	PopAlpha(o);
-	o = PushAlpha(cover);
-	if (t >= 0) Sp_Lock(t, at.cx, at.cy, at.h);
-	// signed in (not a session the server turned down): ENTERING GAME, the spinner beside it
-	if (QWL_API_HasSession() && !sp_force_signin && me != QWL_ME_FAILED && t >= SP_LOCK + SP_TEXT_AT) {
-		float te = EaseOutCubic(Clamp01((t - SP_LOCK - SP_TEXT_AT) / SP_TEXT_T)), to = PushAlpha(te);
-		Draw_Entering(Rect(0, CH * SP_TEXT_Y - 30, CW, 60), "ENTERING GAME", -QWL_ENTER_SLIDE * (1 - te));
-		PopAlpha(to);
+	if (swap < 1) {   // the logo's view (into the game, it goes for the sign-in's)
+		o = PushAlpha((sp_out && sp_to_signin ? 1 : cover) * (1 - swap));   // (into the sign-in, the logo stays: it's that screen's)
+		Sp_Logo(&at, t);
+		PopAlpha(o);
+		o = PushAlpha(cover * (1 - swap));
+		if (t >= 0) Sp_Lock(t, at.cx, at.cy, at.h);
+		Sp_Word(&at, t);
+		PopAlpha(o);
 	}
+	o = PushAlpha(cover);
+	if (Sp_Entering() && t >= SP_LOCK + SP_TEXT_AT) Sp_SignIn(t, now);   // into the game: SIGNING IN alone, centred
 	PopAlpha(o);
 }
 
@@ -460,4 +561,5 @@ void Splash_Persist(qwl_persist_t *p)
 	PERSIST(p, sp_loop);
 	PERSIST(p, sp_to_signin);
 	PERSIST(p, sp_force_signin);
+	PERSIST(p, sp_in_at);
 }

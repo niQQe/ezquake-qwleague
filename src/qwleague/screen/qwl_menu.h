@@ -218,7 +218,8 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // game), a sub-bass hit under it; the series over: VICTORY's hit, DEFEAT's,
 // the sub-bass hit under either (louder); the announcer saying "play of the
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
-// and its blast (the web's).
+// and its blast (the web's); the splash's riser as its pieces drift in, and
+// its slam as they lock.
 // UI_Sound plays one (qwl_menu_common.c); while one of its kind is still
 // sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
@@ -229,6 +230,7 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_INTRO, QWL_SND_VS_BASS,
                QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
                QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
+               QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT,
                QWL_SND_COUNT } qwl_snd_t;
 void UI_Sound(qwl_snd_t s);
 void UI_SoundLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
@@ -596,7 +598,10 @@ void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so ove
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
 float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
-#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left
+#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left...
+#define QWL_ENTER_PX    30    // ...its words this big (THead), tracked QWL_ENTER_TRACK (em) (the splash's SIGNING IN too)
+#define QWL_ENTER_TRACK 0.06f
+#define QWL_SPIN_R      17    // the spinner's radius (the queue's, ENTERING ...'s, the splash's)
 void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius
 void  Draw_SpinnerTint(float cx, float cy, float r, color_t tint);   // ...in another colour
 void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle

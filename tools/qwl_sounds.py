@@ -90,6 +90,20 @@ what's measured is where the hits land and what band they sit in):
   rankup   ...its blast, the new tier landing: the web's rank-up.mp3
            (rankup-source.wav), the same way
 
+The splash's (qwl_splash.c), on its own beats, not one timed file: a frame
+that stalls as the client starts would slip a single file off the slam.
+  splash_rise  the pieces drifting in: a cinematic sub-bass riser (ElevenLabs,
+           tools/sounds/splash-rise-source.wav), cut so its height lands
+           SPLASH_LOCK in (when the pieces lock) — in stereo, well under the
+           hit
+  splash_hit   ...the lock: an epic cinematic boom (ElevenLabs,
+           splash-boom-source.wav) from its slam (its swell in cut: the riser's
+           that), its long tail ended — in stereo, its peaks as the intro's
+           (SPLASH_LOUD: why not as loud)
+  ...and under the riser, a whole reveal in one take
+           (splash-whole-source.wav) up to its own slam, that slam's moment
+           on the lock (the slam itself is the boom's)
+
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
 comes in as it's played), its hall's tail eased out; a map without one is
@@ -488,6 +502,41 @@ def snd_intro():
     x[-int(0.4 * SR):] *= (np.linspace(1, 0, int(0.4 * SR)) ** 2).reshape(-1, 1)
     return loud_limited(x, INTRO_LOUD)
 
+SPLASH_LOCK = 1.1       # the splash's lock, seconds into its model (qwl_splash.c's SP_LOCK)
+SPLASH_RISE_PEAK = 1.17 # the riser's height, seconds into its take
+SPLASH_LEAD = 0.005     # the slam's first transient this far into splash_hit...
+SPLASH_HIT_AT = 0.345 - SPLASH_LEAD   # ...so its take is cut here (its slam climbing from 0.345 s, out of a swell)
+SPLASH_HIT_END = 4.2    # ...and ended here, eased out over its last SPLASH_HIT_FADE (its tail's -45 dB by 4 s)
+SPLASH_HIT_FADE = 1.0
+SPLASH_WHOLE_HIT = 0.91 # the whole reveal's slam, seconds into its take (its treble jumping, its level past
+                        # half its peak; its riser's loud right up to it, so no plain threshold finds it)
+SPLASH_WHOLE_DB = 0.0   # the whole reveal against the others: as it came (its level the same as theirs)
+SPLASH_LOUD = -26.0     # the slam as loud as it's heard: under INTRO_LOUD, as it's mostly sub-bass,
+                        # which the A-weighting barely counts; pushed further, the limiter only crushes
+                        # it (7 dB off its peaks at -24, for 1.5 dB more) and it loses its punch
+
+def snd_splash_rise():
+    """The source cut to land its height SPLASH_LOCK in (eased in over 50 ms),
+    on past it to its end (eased out over 60 ms, under the hit); the whole
+    reveal's riser under it, its slam's moment on the lock (ended there, over
+    5 ms: the slam is the boom's), stereo."""
+    x = source('splash-rise-source.wav', stereo=True)[int((SPLASH_RISE_PEAK - SPLASH_LOCK) * SR):].copy()
+    x[:int(0.05 * SR)] *= np.linspace(0, 1, int(0.05 * SR)).reshape(-1, 1)
+    x[-int(0.06 * SR):] *= np.linspace(1, 0, int(0.06 * SR)).reshape(-1, 1)
+    w = source('splash-whole-source.wav', stereo=True)[:int(SPLASH_WHOLE_HIT * SR)].copy()
+    w[-int(0.005 * SR):] *= np.linspace(1, 0, int(0.005 * SR)).reshape(-1, 1)
+    start = int(SPLASH_LOCK * SR) - len(w)   # (its slam's moment on the lock)
+    x[start:start + len(w)] += w * 10 ** (SPLASH_WHOLE_DB / 20)
+    return x
+
+def snd_splash_hit():
+    """The boom from its slam to SPLASH_HIT_END (eased in over 5 ms, out over
+    SPLASH_HIT_FADE), stereo, brought up to SPLASH_LOUD."""
+    x = source('splash-boom-source.wav', stereo=True)[int(SPLASH_HIT_AT * SR):int(SPLASH_HIT_END * SR)].copy()
+    x[:int(0.005 * SR)] *= np.linspace(0, 1, int(0.005 * SR)).reshape(-1, 1)
+    x[-int(SPLASH_HIT_FADE * SR):] *= (np.linspace(1, 0, int(SPLASH_HIT_FADE * SR)) ** 2).reshape(-1, 1)
+    return loud_limited(x, SPLASH_LOUD)
+
 def snd_vs_bass():
     """The source to 5 s (its tail's down some 55 dB by 4.5; eased out over
     the last 0.8 s), what's under 25 Hz eased off (headroom the ear never
@@ -585,7 +634,8 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'potg': (functools.partial(announcer, 'potg-source.wav'), PEAK_DB),
           'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
           'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
-          'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0)}   # name: (builder, peak in dBFS)
+          'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0),
+          'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):

@@ -12,7 +12,6 @@ queue box, the offline strip, footer hints.
 #define TB_TAB_OVER 13
 #define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
 #define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
-#define QWL_SPIN_R  17                    // the spinner's radius (the queue's, ENTERING ...'s)
 
 #define TB_HOME_WASH     0.16f   // the HOME block off its page: the accent washed over the bar this much (a nav cell's hover)...
 #define TB_HOME_WASH_HOT 0.30f   // ...under the pointer this much (an open cell's)
@@ -271,14 +270,14 @@ static float Draw_Account(void)
 #define SPIN_TURN    1.1     // the spinner: seconds its blades take round...
 #define SPIN_TRI     2.6     // ...its triangle, the other way
 // What's being entered (ENTERING LOBBY, ENTERING GAME) in caps, the spinner
-// beside it, centred in band (cut to it), dx off its middle: the splash's,
-// the ready modal's, the join modal's.
+// beside it, centred in band (cut to it), dx off its middle: the ready
+// modal's, the join modal's.
 void Draw_Entering(qwl_rect_t band, const char *what, float dx)
 {
-	qwl_text_t m = THead(30, COL_WHITE);
+	qwl_text_t m = THead(QWL_ENTER_PX, COL_WHITE);
 	const float gap = 22;
 	float tw, x;
-	m.track = 0.06f;
+	m.track = QWL_ENTER_TRACK;
 	tw = UI_TextWidth(m, what);
 	x = band.x + band.w / 2 - (tw + gap + 2 * QWL_SPIN_R) / 2 + dx;
 	UI_ClipBegin(band);
