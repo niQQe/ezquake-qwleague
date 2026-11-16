@@ -152,13 +152,27 @@ static void Act_Free(act_t *a)
 	free(a);
 }
 
+// A job's answer buffer (a worker: malloc, c-standard §9); NULL: it said
+// so and let a go.
+static char *Act_Buf(act_t *a)
+{
+	char *buf = (char *)malloc(QWLA_RESP_MAX);
+	if (!buf) {
+		Act_Done(a, QWL_ACT_FAILED, "The client is out of memory. Try again.");
+		Act_Free(a);
+	}
+	return buf;
+}
+
 static int Buy_Job(void *p)
 {
 	act_t *a = (act_t *)p;
-	char *buf = (char *)Q_malloc(QWLA_RESP_MAX), err[160];
+	char *buf = Act_Buf(a), err[160];
 	qwla_buf_t out = { buf, 0, QWLA_RESP_MAX };
 	qwla_slot_t *s;
-	long status = QWLA_Request("POST", "/api/shop/spend", a->body, true, &out, NULL, err, sizeof(err));
+	long status;
+	if (!buf) return 0;
+	status = QWLA_Request("POST", "/api/shop/spend", a->body, true, &out, NULL, err, sizeof(err));
 	if (status == 200) Act_Done(a, QWL_ACT_OK, "Purchased");
 	else if (status == 402) Act_Done(a, QWL_ACT_FAILED, "Not enough Runes");
 	else if (status == 409) Act_Done(a, QWL_ACT_FAILED, "You already own this");
@@ -166,7 +180,7 @@ static int Buy_Job(void *p)
 	SDL_LockMutex(qwla_mutex);   // the balance and what's owned, as they are now
 	if ((s = QWLA_CacheFind(&kc_shop, "me")) != NULL) QWLA_CacheEdited(s, true);
 	SDL_UnlockMutex(qwla_mutex);
-	Q_free(buf);
+	free(buf);
 	Act_Free(a);
 	return 0;
 }
@@ -174,10 +188,12 @@ static int Buy_Job(void *p)
 static int Equip_Job(void *p)
 {
 	act_t *a = (act_t *)p;
-	char *buf = (char *)Q_malloc(QWLA_RESP_MAX), err[160];
+	char *buf = Act_Buf(a), err[160];
 	qwla_buf_t out = { buf, 0, QWLA_RESP_MAX };
-	long status = QWLA_Request("POST", "/api/me/cosmetics", a->body, true, &out, NULL, err, sizeof(err));
+	long status;
 	qwl_me_t result;
+	if (!buf) return 0;
+	status = QWLA_Request("POST", "/api/me/cosmetics", a->body, true, &out, NULL, err, sizeof(err));
 	memset(&result, 0, sizeof(result));
 	if (status == 200 && QWLA_ParseMe(buf, &result)) {
 		SDL_LockMutex(qwla_mutex);
@@ -189,7 +205,7 @@ static int Equip_Job(void *p)
 		Act_Done(a, QWL_ACT_OK, "Equipped");
 	}
 	else Act_Failed(a, status, buf, err);
-	Q_free(buf);
+	free(buf);
 	Act_Free(a);
 	return 0;
 }

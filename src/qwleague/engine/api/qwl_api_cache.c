@@ -65,15 +65,24 @@ static int KCache_Job(void *p)
 	qwla_slot_t *s = (qwla_slot_t *)p;
 	qwla_cache_t *kc = s->kc;
 	char path[256], key[96], err[160];
-	char *buf = (char *)Q_malloc(KCACHE_RESP);
+	char *buf = (char *)malloc(KCACHE_RESP);   // (a worker: malloc, c-standard §9)
 	qwla_buf_t out = { buf, 0, KCACHE_RESP };
-	void *got = Q_calloc(1, kc->size);
+	void *got = calloc(1, kc->size);
 	qwla_khead_t *gh = (qwla_khead_t *)got;
 	json_error_t jerr;
 	json_t *root;
 	long status;
 	int edits, sess;
 
+	if (!buf || !got) {   // out of memory: nothing fetched; asked again as after a failure
+		free(buf);
+		free(got);
+		SDL_LockMutex(qwla_mutex);
+		s->busy = false;
+		s->at = Sys_DoubleTime();
+		SDL_UnlockMutex(qwla_mutex);
+		return 0;
+	}
 	SDL_LockMutex(qwla_mutex);
 	strlcpy(path, s->path, sizeof(path));
 	strlcpy(key, ((qwla_khead_t *)s->data)->key, sizeof(key));
@@ -114,8 +123,8 @@ static int KCache_Job(void *p)
 	}
 	s->busy = false;
 	SDL_UnlockMutex(qwla_mutex);
-	Q_free(got);
-	Q_free(buf);
+	free(got);
+	free(buf);
 	return 0;
 }
 

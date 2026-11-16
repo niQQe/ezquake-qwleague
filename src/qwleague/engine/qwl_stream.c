@@ -139,7 +139,7 @@ static avifDecoder *OpenDecoder(const char *name)
 }
 
 // Frame `frame` as w x h RGBA, cut from the decoded image at x0, y0, masked
-// and premultiplied; NULL on a broken file. The one after the decoder's last
+// and premultiplied (owned: free it); NULL on a broken file, or no memory. The one after the decoder's last
 // comes straight on; any other (the wrap back to the first) is a seek. A
 // worker, off the lock.
 static byte *DecodeFrame(avifDecoder *d, int frame, const qs_stream_t *s)
@@ -153,13 +153,15 @@ static byte *DecodeFrame(avifDecoder *d, int frame, const qs_stream_t *s)
 	rgb.format = AVIF_RGB_FORMAT_RGBA;
 	rgb.depth = 8;
 	rgb.rowBytes = (uint32_t)s->src_w * 4;
-	rgb.pixels = full = (byte *)Q_malloc((size_t)s->src_w * s->src_h * 4);
-	if (avifImageYUVToRGB(d->image, &rgb) != AVIF_RESULT_OK) { Q_free(full); return NULL; }
+	full = (byte *)malloc((size_t)s->src_w * s->src_h * 4);   // (a worker, a size from the file: malloc)
+	if (!full) return NULL;
+	rgb.pixels = full;
+	if (avifImageYUVToRGB(d->image, &rgb) != AVIF_RESULT_OK) { free(full); return NULL; }
 	if (s->w == s->src_w && s->h == s->src_h) out = full;
 	else {   // cropped to its shape from the middle
-		out = (byte *)Q_malloc((size_t)s->w * s->h * 4);
+		if (!(out = (byte *)malloc((size_t)s->w * s->h * 4))) { free(full); return NULL; }
 		for (y = 0; y < s->h; y++) memcpy(out + (size_t)y * s->w * 4, full + ((size_t)(y + s->y0) * s->src_w + s->x0) * 4, (size_t)s->w * 4);
-		Q_free(full);
+		free(full);
 	}
 	Finish(out, s->w * s->h, s->mask);
 	return out;
@@ -239,7 +241,7 @@ static int Worker(void *unused)
 			copy = *s;                        // size / crop / mask, stable while gen holds
 			Mask_Hold(copy.mask, 1);          // its stream may close meanwhile: the mask stays till we're done
 			SDL_UnlockMutex(mx);
-			Q_free(old);
+			free(old);
 #ifdef QWL_HAVE_AVIF
 			if (!copy.parsed) ok = (dec = OpenDecoder(copy.name)) != NULL;
 			else ok = (rgba = DecodeFrame((avifDecoder *)dec, frame, &copy)) != NULL;
@@ -278,7 +280,7 @@ static int Worker(void *unused)
 				}
 			}
 			else {                                // the stream closed meanwhile: what was its is ours to free
-				Q_free(rgba);
+				free(rgba);
 #ifdef QWL_HAVE_AVIF
 				if (dec) avifDecoderDestroy((avifDecoder *)dec);
 #endif
@@ -326,7 +328,7 @@ static void Close(qs_stream_t *s, qbool delete_texture)
 	int j;
 	Report(s);                                    // (before its name goes to another)
 	for (j = 0; j < QS_AHEAD; j++) {
-		if (s->slot[j].state == SLOT_READY) Q_free(s->slot[j].rgba);
+		if (s->slot[j].state == SLOT_READY) free(s->slot[j].rgba);
 		s->slot[j].rgba = NULL;
 		s->slot[j].state = SLOT_EMPTY;            // a DECODING slot is dropped by the gen check
 	}

@@ -247,7 +247,7 @@ static void DemoDir(char *dir, size_t n)
 static int Resolve_Job(void *p)
 {
 	int gen = (int)(intptr_t)p;
-	char *buf = (char *)Q_malloc(CLIP_BUF), err[160], url[512] = "", path[256], file[MAX_OSPATH], dir[MAX_OSPATH];
+	char *buf = (char *)malloc(CLIP_BUF), err[160], url[512] = "", path[256], file[MAX_OSPATH], dir[MAX_OSPATH];   // (a worker: malloc, c-standard §9)
 	qwl_clip_t clip;
 	double offset = 0;
 	json_error_t jerr;
@@ -256,6 +256,10 @@ static int Resolve_Job(void *p)
 	int session_id;
 	dl_owner_t who;
 
+	if (!buf) {
+		Fail(gen, "The client is out of memory. Try again.");
+		return 0;
+	}
 	Lock();
 	clip = st.clip;
 	strlcpy(dir, demos_dir, sizeof(dir));
@@ -267,7 +271,7 @@ static int Resolve_Job(void *p)
 		char why[160];
 		QWL_API_FailText(status, err, why, sizeof(why));
 		Fail(gen, why);
-		Q_free(buf);
+		free(buf);
 		return 0;
 	}
 	{
@@ -299,7 +303,7 @@ static int Resolve_Job(void *p)
 			json_decref(root);
 		}
 	}
-	Q_free(buf);
+	free(buf);
 	if (!url[0]) {
 		Fail(gen, "This match has no demo to play.");
 		return 0;

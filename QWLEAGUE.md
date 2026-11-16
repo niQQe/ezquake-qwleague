@@ -35,6 +35,10 @@ handful of calls, each marked `QWLeague` where it sits:
 - **Engine defaults changed:** `s_khz` 44 (stock 11, `snd_main.c`),
   `MAX_MULTI_IMAGE_BATCH` 16384 (4096, `glm_draw.h`), and `qwl/` sounds kept
   stereo (`snd_mem.c`).
+- **The mixer's lock:** `snd_main.c`'s `S_LockMixer` / `S_UnlockMixer` aren't
+  `static` (declared in `qsound.h`), so `qwl_host.c` reads and writes the
+  channels the audio thread mixes (the ambience's, a UI sound still playing)
+  under it.
 - **Orb mode:** `cl_ents.c` hands KTX's orb (`k_orb`) to `QWL_Orb_Link`
   instead of the trail code, and skips its sprite when that drew it in QMB;
   `snd_main.c` adds `S_SetEntityOrigin` (declared in `qsound.h`) so the orb's

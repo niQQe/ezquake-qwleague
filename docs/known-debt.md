@@ -96,17 +96,6 @@ Counts are as of this file's last edit.
   - `keybindings` (the setup pages).
 
 **Memory, threads, errors**
-- **`Q_malloc` / `Q_calloc` on workers:**
-  - `KCache_Job` (`qwl_api_cache.c`), `Buy_Job` and `Equip_Job` (API);
-  - `Resolve_Job` (clips);
-  - `DecodeFrame` (stream);
-  - `QWLM_ReadFile`, a model's file buffer up to 1 GB (the parsers
-    themselves use malloc).
-- **Locks:**
-  - `Local_Channel` (`qwl_host.c`: the ambience, `QWL_Host_LocalSoundPlaying`)
-    reads and writes the mixer's `channels` without its lock, which the audio
-    thread holds while it mixes: `S_LockMixer` is `static` in `snd_main.c`,
-    and taking it needs an upstream hook.
 - **Single-flight static buffers** in the API's jobs: the auth jobs and the
   matchmaking beat, session and act jobs. They aren't each named against
   their busy flag.

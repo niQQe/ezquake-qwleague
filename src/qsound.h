@@ -93,6 +93,8 @@ void S_StartSound (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float 
 void S_StaticSound (sfx_t *sfx, vec3_t origin, float vol, float attenuation);
 void S_StopSound (int entnum, int entchannel);
 void S_SetEntityOrigin (int entnum, const vec3_t origin);   // QWLeague: move an entity's playing sounds with it (qwl_orb.c)
+void S_LockMixer(void);     // QWLeague: the mixer's lock, held by the audio thread while it mixes (qwl_host.c's channel reads)
+void S_UnlockMixer(void);
 void S_StopAllSounds(void);
 void S_Update (vec3_t origin, vec3_t v_forward, vec3_t v_right, vec3_t v_up);
 

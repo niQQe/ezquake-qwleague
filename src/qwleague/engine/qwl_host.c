@@ -697,7 +697,8 @@ int QWL_ParseFloats(const char *s, float *out, int n)
 // the UI's sounds
 
 // The local player's channel `entchannel` while it's sounding, NULL when
-// it isn't (an engine-wide stop, a map change, can end one any time).
+// it isn't (an engine-wide stop, a map change, can end one any time). Under
+// S_LockMixer: the audio thread ends a sound as it mixes.
 static channel_t *Local_Channel(int entchannel)
 {
 	int i;
@@ -708,7 +709,11 @@ static channel_t *Local_Channel(int entchannel)
 
 qbool QWL_Host_LocalSoundPlaying(int entchannel)
 {
-	return Local_Channel(entchannel) != NULL;
+	qbool on;
+	S_LockMixer();
+	on = Local_Channel(entchannel) != NULL;
+	S_UnlockMixer();
+	return on;
 }
 
 void QWL_Ambience_Frame(void)
@@ -720,16 +725,15 @@ void QWL_Ambience_Frame(void)
 	TableFull_Say();   // what workers found full, said here
 	if (!snd_initialized || !snd_started) return;
 	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
-	ch = Local_Channel(QWL_SND_CHAN_AMBIENCE);
 	if (k <= 0) {
-		if (ch) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
+		if (QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE)) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
 		return;
 	}
-	if (!ch && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL) {
+	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL)
 		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
-		ch = Local_Channel(QWL_SND_CHAN_AMBIENCE);
-	}
-	if (ch) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
+	S_LockMixer();   // (the start and stop above take it themselves)
+	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
+	S_UnlockMixer();
 }
 
 void QWL_Host_Init(void)

@@ -120,7 +120,8 @@ static qbool QWLM_LooseFile(const char* path)
 	return true;
 }
 
-// <gamedir>/<path> whole, as an OS file (any thread; Q_free it), else NULL.
+// <gamedir>/<path> whole, as an OS file (any thread; free it), else NULL
+// (none, too big, unread, or no memory).
 static byte* QWLM_ReadFile(const char* path, int* len)
 {
 	char os_path[MAX_OSPATH];
@@ -133,9 +134,9 @@ static byte* QWLM_ReadFile(const char* path, int* len)
 		return NULL;
 	}
 	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n < (1 << 30) && fseek(f, 0, SEEK_SET) == 0) {
-		data = Q_malloc(n);
-		if (fread(data, 1, n, f) != (size_t)n) {
-			Q_free(data);
+		data = malloc((size_t)n);   // (a worker, a size from the disk: malloc)
+		if (data && fread(data, 1, (size_t)n, f) != (size_t)n) {
+			free(data);
 			data = NULL;
 		}
 		*len = (int)n;
@@ -149,21 +150,20 @@ static byte* QWLM_ReadFile(const char* path, int* len)
 static void QWLM_Read(qwlm_model_t* m, qbool loose)
 {
 	char rig_path[MAX_QPATH];
-	byte* data;
+	byte *data, *rig;
 	int len = 0;
 	qbool ok;
 
 	data = loose ? QWLM_ReadFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
 	ok = QWLM_Parse(m, data, len);
-	if (loose) Q_free(data);
+	if (loose) free(data);   // (a pak's is the filesystem's temp buffer: not ours)
 	if (ok) {
 		COM_StripExtension(m->path, rig_path, sizeof(rig_path));
 		strlcat(rig_path, ".rig", sizeof(rig_path));
 		len = 0;
-		if ((data = loose ? QWLM_ReadFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len)) != NULL) {
-			QWLM_ParseRig(m, data, len);
-			if (loose) Q_free(data);
-		}
+		rig = loose ? QWLM_ReadFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len);
+		if (rig) QWLM_ParseRig(m, rig, len);
+		if (loose) free(rig);
 	}
 	if (qwlm_mx) SDL_LockMutex(qwlm_mx);
 	m->state = ok ? QWLM_PARSED : QWLM_FAILED;

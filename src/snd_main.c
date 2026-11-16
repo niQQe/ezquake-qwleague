@@ -141,12 +141,13 @@ static void S_ListAudioDevices(void)
 	S_ListAudioDevicesInternal (true);
 }
 
-static void S_LockMixer(void)
+// QWLeague: not static, so qwl_host.c reads and writes the channels the audio thread mixes under it
+void S_LockMixer(void)
 {
 	SDL_LockMutex(smutex);
 }
 
-static void S_UnlockMixer(void)
+void S_UnlockMixer(void)
 {
 	SDL_UnlockMutex(smutex);
 }
