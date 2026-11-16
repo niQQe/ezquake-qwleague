@@ -14,7 +14,9 @@ pointer, asks to remove them (pressed again: gone).
 A request that arrives while you're elsewhere toasts (qwl_notify.c), its
 button opening this. A row's speech bubble opens your conversation with
 them here, in place of the list (qwl_chat.c), its count their messages
-you haven't read; a message's toast opens it too.
+you haven't read; a message's toast opens it too. It shows while they're
+online, or when you've a conversation with them to read: a message to one
+who's offline couldn't arrive.
 
 qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (off by
 default, the dev client too). Examples are only ever changed here: none of
@@ -337,7 +339,8 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 {
 	int id = HIT_FR_ROW0 + slot, xid = HIT_FR_X0 + slot;
 	qbool on = UI_Hover() == id || UI_Hover() == xid, armed = fr_arm == f->user_id;
-	float k = UI_EaseK(id, on), tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, tw;
+	qbool talk = f->online || Chat_Has(f->user_id);   // the speech bubble: someone to reach, or something to read
+	float k = UI_EaseK(id, on), tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, tw, right;
 	color_t sc;
 	const char *status = Fr_Status(f, &sc);
 	qwl_text_t nt = THead(WP(16), f->online ? COL_WHITE : COL_FG_2), st = TLabel(WP(8.5f), sc);
@@ -351,7 +354,8 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 	UI_Region(id, r);
 	UI_NineSlice(r, WP(10), "rr-surface-row-hot", 0.85f * k);
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), f->avatar, !f->online ? 0 : f->away ? 2 : 1);
-	tw = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(8) - FR_BTN - WP(12) - tx;
+	right = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN);   // where the cross (or REMOVE) begins
+	tw = right - (talk ? WP(8) + FR_BTN : 0) - WP(12) - tx;
 	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(QwPlain(f->username)));
 	UI_TextFit(tx, cy + WP(11) - UI_CapHeight(st) / 2, st, tw, status);
 	if (armed) {   // asking: the cross became REMOVE
@@ -363,7 +367,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 		UI_Region(xid, b);
 	}
 	else Draw_Cross(Rect(r.x + r.w - WP(20) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), xid, k);
-	Fr_MsgButton(Rect(r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN) - WP(8) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), f, slot);
+	if (talk) Fr_MsgButton(Rect(right - WP(8) - FR_BTN, cy - FR_BTN / 2, FR_BTN, FR_BTN), f, slot);
 	UI_GrowEnd();
 }
 

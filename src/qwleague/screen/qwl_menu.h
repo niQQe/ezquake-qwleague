@@ -198,6 +198,7 @@ void  Chat_Persist(qwl_persist_t *p);
 // Each frame (shown: the friends panel is up): a toast for a friend's message
 // you can't see, a conversation's every few seconds at most.
 void  Chat_Watch(qbool shown);
+qbool Chat_Has(int peer_id);       // a conversation with them is held (this session's)
 int   Chat_Unread(int peer_id);     // theirs you haven't read...
 int   Chat_UnreadAll(void);         // ...over every conversation (the friends button's count)
 qbool Replay_Mouse(const mouse_state_t *ms);

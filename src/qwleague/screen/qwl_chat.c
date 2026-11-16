@@ -325,6 +325,11 @@ static qbool Ch_Listed(const qwl_chat_list_t *L, int peer_id)
 	return false;
 }
 
+qbool Chat_Has(int peer_id)
+{
+	return Ch_Listed(Ch_List(), peer_id);
+}
+
 // A friend's message you can't see (its conversation isn't the one open in
 // a panel that shows): a toast, a conversation's at most every CH_TOAST_GAP.
 void Chat_Watch(qbool shown)
