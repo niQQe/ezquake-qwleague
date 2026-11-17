@@ -743,7 +743,7 @@ static void Draw_Play(float dt)
 	Draw_Showcase(Rect(cx - SC_STAGE_W / 2, bar - WP(64) - SC_H, x1 - (cx - SC_STAGE_W / 2), SC_H), top, In(PL_LIGHT_AT, 0.6f), dt);   // (with his light): he stands in the room's middle
 	Draw_Left(x0, bar - WP(64), In(0.2f, 0.45f));   // its foot on the showcase's
 	Draw_QueueBar(cx, bar);   // the servers' bar all along the foot, what the search is doing over it
-	PlayDock_Draw(Rect(-qwl_ui.ox, PAGE_BOTTOM - WP(PL_DOCK_H), CW + 2 * qwl_ui.ox, WP(PL_DOCK_H)), x0, x1, In(0.32f, 0.45f));
+	PlayDock_Draw(Rect(-qwl_ui.ox, PAGE_BOTTOM - WP(PL_DOCK_H), CW + 2 * qwl_ui.ox, WP(PL_DOCK_H)), x0, x1, In(0.32f, 0.45f), dt);
 }
 
 // ---------------------------------------------------------------------------

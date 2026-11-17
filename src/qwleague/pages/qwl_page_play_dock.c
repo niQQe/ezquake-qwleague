@@ -3,120 +3,162 @@ QWLeague screen — PLAY: where you're matched, the bar along the foot, as
 the website has it (its Play line and its settings' matchmaking: a
 continent and a max ping; no servers, the matchmaker picks the one). Where
 you're matched is the whole search's, not a mode's, so it's the page's own,
-fixed under everything. Its left the world's continents, yours lit (the
-others say who's searching the picked mode there): pick one and it's your
-home. Its right your max ping, a slider (set as it's let go). Between them
-what the cap means, or how measuring your ping is going. Searching, it
-shows but can't change.
+fixed under everything. From its left: REGION, the world's continents as
+chips, yours lit (the others' pills say who's searching the picked mode
+there): pick one and it's your home; then MAX PING, a slider (set as it's
+let go) and the figure; then, in what's left, what the cap means, or how
+measuring your ping is going. Searching, it shows but can't change.
 (The rest of PLAY: qwl_page_play.c, qwl_page_play.h.)
 */
 
 #include "qwl_page_play.h"
 
-#define PL_DOCK_REGION 320       // the continents the bar's left this wide...
-#define PL_CAP_W       420       // ...the max ping its right: this wide all told, its slider this wide, this thick
-#define PL_CAP_TRACK   220
+#define PL_DOCK_LABEL  10        // a group's label (REGION, MAX PING) this size, this far before what it names
+#define PL_LABEL_GAP   14
+#define PL_GROUP_GAP   26        // the groups this far either side of the rule between them
+#define PL_CHIP_H      30        // the continents' chips this tall, their names this size
+#define PL_CHIP_PX     12
+#define PL_PILL_H      15        // a continent's searching count: a pill this tall over its chip's top right corner
+#define PL_CAP_TRACK   190       // the max ping's slider this wide, this thick
 #define PL_CAP_TRACK_H 6
 #define PL_CAP_MIN     10        // the slider's range (ms): the website's (the API takes up to QWL_PING_CAP_MAX)
 #define PL_CAP_MAX     150
+#define PL_CAP_STEP    2         // ...in steps of this (both ends on a step)
 TRANSIENT static char pl_cont_drawn[PL_CONTINENTS][8];   // the continents as drawn (a click takes that, not a list re-sorted since)
+TRANSIENT static qwl_glide_t pl_cont_glide;              // the picked continent's wash
 TRANSIENT static qwl_rect_t pl_cap_track;                // the slider as drawn (the drag reads it)...
 TRANSIENT static int pl_cap_drag;                        // ...the cap it's being dragged to (0: not dragged)
 
-// The continents, from x along the bar's left (none known yet: why).
-static void PlayDock_Continents(qwl_rect_t bar, float x, qbool locked)
+// A group's label at x, on the bar's middle; where what it names starts.
+static float PlayDock_Label(qwl_rect_t bar, float x, const char *label)
 {
-	match_continent_t cs[PL_CONTINENTS];
-	int nc = Match_ServerContinents(cs, PL_CONTINENTS), i;
-	if (!nc) {
-		qwl_text_t t = TLabel(WP(10), Match_ServersFailed() ? COL_LOSS : COL_FG_FAINT);
-		UI_TextBox(Rect(x, bar.y, WP(PL_DOCK_REGION), bar.h), t, HA_LEFT, VA_MIDDLE,
-		           Match_ServersFailed() ? "COULDN'T GET THE SERVERS" : "FINDING THE SERVERS...");
-		return;
-	}
-	for (i = 0; i < nc; i++) {
-		qbool on = !strcmp(cs[i].id, Match_ServerContinent());
-		qwl_text_t t = THead(WP(14), on ? COL_WHITE : !cs[i].available ? COL_FG_FAINT : UI_HoverK(HIT_SV_CONT0 + i) > 0.5f ? COL_FG : COL_FG_DIM);
-		const char *name = cs[i].name;
-		float w = UI_TextWidth(t, name), ty = bar.y + (bar.h - UI_CapHeight(t)) / 2, extra = cs[i].waiting && !on ? WP(18) : 0;
-		t.track = 0.04f;
-		UI_TextAt(x, ty, t, name);
-		if (cs[i].waiting && !on) UI_TextAt(x + w + WP(5), ty, THead(WP(13), COL_WIN), va("%d", cs[i].waiting));
-		if (on) UI_Fill(Rect(x, ty + UI_CapHeight(t) + WP(5), w, WP(2)), COL_ACCENT);
-		if (cs[i].available && !on && !locked) UI_Region(HIT_SV_CONT0 + i, Rect(x - WP(6), bar.y, w + extra + WP(12), bar.h));
-		strlcpy(pl_cont_drawn[i], cs[i].id, sizeof(pl_cont_drawn[0]));
-		x += w + extra + WP(16);
-	}
+	qwl_text_t t = TLabel(WP(PL_DOCK_LABEL), COL_FG_DIM);
+	t.track = 0.25f;
+	UI_TextAt(x, bar.y + (bar.h - UI_CapHeight(t)) / 2, t, label);
+	return x + UI_TextWidth(t, label) + WP(PL_LABEL_GAP);
 }
 
-// Between them, in mid: what the cap means (the website's words); while your
-// ping's being measured, that and how far; failed, that (why on hover).
-static void PlayDock_Note(qwl_rect_t mid)
+// How many search the picked mode on the continent whose chip ends at right,
+// a pill over its top right corner (y: the chips' top).
+static void PlayDock_Waiting(float right, float y, int n)
+{
+	qwl_text_t t = THead(WP(10), COL_WHITE);
+	const char *num = va("%d", n);
+	float h = WP(PL_PILL_H), tw = UI_TextWidth(t, num), w = max(h, tw + WP(9));
+	qwl_rect_t r = Rect(right - w * 0.6f, y - h * 0.4f, w, h);
+	UI_Card(r, COL_WIN_DEEP);
+	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, num);
+}
+
+// REGION and the continents as chips from x (none known yet: why); where the
+// group ends.
+static float PlayDock_Continents(qwl_rect_t bar, float x, qbool locked, float dt)
+{
+	match_continent_t cs[PL_CONTINENTS];
+	const char *names[PL_CONTINENTS];
+	int nc = Match_ServerContinents(cs, PL_CONTINENTS), i, sel = -1;
+	unsigned inert = 0;
+	float h = WP(PL_CHIP_H), y = bar.y + (bar.h - h) / 2, w;
+	x = PlayDock_Label(bar, x, "REGION");
+	if (!nc) {
+		qwl_text_t t = TLabel(WP(10), Match_ServersFailed() ? COL_LOSS : COL_FG_FAINT);
+		const char *why = Match_ServersFailed() ? "COULDN'T GET THE SERVERS" : "FINDING THE SERVERS...";
+		UI_TextBox(Rect(x, bar.y, 0, bar.h), t, HA_LEFT, VA_MIDDLE, why);
+		return x + UI_TextWidth(t, why);
+	}
+	for (i = 0; i < nc; i++) {
+		names[i] = cs[i].name;
+		if (!strcmp(cs[i].id, Match_ServerContinent())) sel = i;
+		else if (!cs[i].available || locked) inert |= 1u << i;
+		strlcpy(pl_cont_drawn[i], cs[i].id, sizeof(pl_cont_drawn[0]));
+	}
+	w = UI_Chips(x, y, h, WP(PL_CHIP_PX), names, nc, sel, HIT_SV_CONT0, inert, &pl_cont_glide, dt);
+	for (i = 0; i < nc; i++) {   // (chip i ends where a row of the first i + 1 does)
+		if (i != sel && cs[i].waiting > 0) PlayDock_Waiting(x + UI_ChipsWidth(h, WP(PL_CHIP_PX), names, i + 1), y, cs[i].waiting);
+	}
+	return x + w;
+}
+
+// After the cap, in what's left (x to x1): what the cap means (the website's
+// words); while your ping's being measured, that and how far; failed, that
+// (why on hover).
+static void PlayDock_Note(qwl_rect_t bar, float x, float x1)
 {
 	const char *err = Match_PingError();
-	float k, x = mid.x + WP(PL_DOCK_PAD), w = mid.w - 2 * WP(PL_DOCK_PAD);
+	float k, w = x1 - x;
 	qwl_text_t lt = TLabel(WP(10), COL_ACCENT_HOT), bt = TBody(WP(12), COL_FG_DIM);
 	lt.track = 0.2f;
+	if (w <= 0) return;
 	if (Match_Pinging(&k)) {
-		float y = mid.y + (mid.h - UI_CapHeight(lt)) / 2;
-		UI_TextAt(x, y, lt, "MEASURING YOUR PING...");
-		UI_Fill(Rect(x, y + UI_CapHeight(lt) + WP(5), UI_TextWidth(lt, "MEASURING YOUR PING...") * k, WP(2)), COL_ACCENT);   // how far
+		static const char measuring[] = "MEASURING YOUR PING...";
+		float y = bar.y + (bar.h - UI_CapHeight(lt)) / 2, tw = UI_TextWidth(lt, measuring);
+		UI_TextFit(x, y, lt, w, measuring);
+		UI_Fill(Rect(x, y + UI_CapHeight(lt) + WP(5), min(w, tw) * k, WP(2)), COL_ACCENT);   // how far
 		return;
 	}
 	if (err[0]) {
-		qwl_rect_t r = Rect(x, mid.y, w, mid.h);
+		qwl_rect_t r = Rect(x, bar.y, w, bar.h);
 		lt.color = COL_LOSS;
-		UI_TextBox(r, lt, HA_LEFT, VA_MIDDLE, "COULDN'T MEASURE YOUR PING  -  YOU CAN'T QUEUE TILL IT WORKS");
+		UI_TextFit(x, bar.y + (bar.h - UI_CapHeight(lt)) / 2, lt, w, "COULDN'T MEASURE YOUR PING  -  YOU CAN'T QUEUE TILL IT WORKS");
 		if (UI_Hover() == HIT_SV_CAP_INFO) UI_Tooltip(UI_Upper(err));
 		UI_Backdrop(HIT_SV_CAP_INFO, r);
 		return;
 	}
-	UI_TextFit(x, mid.y + (mid.h - UI_CapHeight(bt)) / 2, bt, w, "You're only matched on servers you ping at or below your max. Higher finds matches faster.");
+	UI_TextFit(x, bar.y + (bar.h - UI_CapHeight(bt)) / 2, bt, w,
+	           "You're only matched on servers you ping at or below your max. Higher finds matches faster.");
 }
 
-// Your max ping in r (from its right): MAX PING, the slider, the figure
-// (dragged: where it's going; searching: shown, not to move).
-static void PlayDock_Cap(qwl_rect_t r, qbool locked)
+// MAX PING, its slider and the figure from x (dragged: where it's going;
+// searching: shown, not to move); where the group ends (the figure's room
+// kept whatever it says, so nothing after it moves).
+static float PlayDock_Cap(qwl_rect_t bar, float x, qbool locked)
 {
-	qwl_text_t lt = TLabel(WP(10), COL_FG_DIM), vt = THead(WP(16), COL_WHITE), ut = THead(WP(11), COL_FG_2);
+	qwl_text_t vt = THead(WP(16), COL_WHITE), ut = THead(WP(11), COL_FG_2);
 	int cap = pl_cap_drag ? pl_cap_drag : Match_PingCap();
 	const char *num = va("%d", cap);
-	float cy = r.y + r.h / 2, vw = UI_TextWidth(vt, "150") + UI_TextWidth(ut, "MS") + WP(4), x1 = r.x + r.w, vx = x1 - vw;
-	float u = (float)(min(cap, PL_CAP_MAX) - PL_CAP_MIN) / (PL_CAP_MAX - PL_CAP_MIN);
-	qwl_rect_t tr = Rect(vx - WP(14) - WP(PL_CAP_TRACK), cy - WP(PL_CAP_TRACK_H) / 2, WP(PL_CAP_TRACK), WP(PL_CAP_TRACK_H));
-	lt.track = 0.25f;
-	UI_TextAt(vx, cy - UI_CapHeight(vt) / 2, vt, num);
-	UI_TextAt(vx + UI_TextWidth(vt, num) + WP(4), cy + UI_CapHeight(vt) / 2 - UI_CapHeight(ut), ut, "MS");
+	float cy = bar.y + bar.h / 2, u = (float)(min(cap, PL_CAP_MAX) - PL_CAP_MIN) / (PL_CAP_MAX - PL_CAP_MIN);
+	float vw = UI_TextWidth(vt, "150") + WP(4) + UI_TextWidth(ut, "MS");
+	qwl_rect_t tr;
+	x = PlayDock_Label(bar, x, "MAX PING");
+	tr = Rect(x, cy - WP(PL_CAP_TRACK_H) / 2, WP(PL_CAP_TRACK), WP(PL_CAP_TRACK_H));
 	UI_SliderTrack(tr, u, !locked && (pl_cap_drag || UI_Hover() == HIT_SV_CAP), locked);
-	UI_TextBox(Rect(r.x, r.y, tr.x - WP(14) - r.x, r.h), lt, HA_RIGHT, VA_MIDDLE, "MAX PING");
 	pl_cap_track = tr;
-	if (!locked) UI_Region(HIT_SV_CAP, Rect(tr.x - WP(10), r.y, tr.w + WP(20), r.h));
+	if (!locked) UI_Region(HIT_SV_CAP, Rect(tr.x - WP(10), bar.y, tr.w + WP(20), bar.h));
 	else pl_cap_drag = 0;
+	x = tr.x + tr.w + WP(PL_LABEL_GAP);
+	UI_TextAt(x, cy - UI_CapHeight(vt) / 2, vt, num);
+	UI_TextAt(x + UI_TextWidth(vt, num) + WP(4), cy + UI_CapHeight(vt) / 2 - UI_CapHeight(ut), ut, "MS");
+	return x + vw;
+}
+
+// A rule between two groups, at x.
+static void PlayDock_Rule(qwl_rect_t bar, float x)
+{
+	UI_Fill(Rect(x, bar.y + WP(PL_DOCK_PAD), 1, bar.h - 2 * WP(PL_DOCK_PAD)), COL_BOX_RIM);
 }
 
 // `bar`: all along the foot, edge to edge; `x0`, `x1`: the page's content,
 // what's in it kept to them.
-void PlayDock_Draw(qwl_rect_t bar, float x0, float x1, float e)
+void PlayDock_Draw(qwl_rect_t bar, float x0, float x1, float e, float dt)
 {
 	qbool locked = Match_QueueState() != Q_IDLE;
-	qwl_rect_t left = Rect(x0, bar.y, WP(PL_DOCK_REGION), bar.h), cap = Rect(x1 - WP(PL_CAP_W), bar.y, WP(PL_CAP_W), bar.h);
-	qwl_rect_t mid = Rect(left.x + left.w, bar.y, cap.x - left.x - left.w, bar.h);
-	float old = PushAlpha(e);
+	float x, old = PushAlpha(e);
 
 	UI_Fill(bar, COL_ROW);
 	UI_Fill(Rect(bar.x, bar.y, bar.w, 1), COL_BOX_RIM);   // its top edge, crisp on the ground
-	UI_Fill(Rect(mid.x, bar.y + WP(PL_DOCK_PAD), 1, bar.h - 2 * WP(PL_DOCK_PAD)), COL_BOX_RIM);
-	PlayDock_Continents(bar, left.x, locked);
-	PlayDock_Note(mid);
-	PlayDock_Cap(cap, locked);
+	x = PlayDock_Continents(bar, x0, locked, dt) + WP(PL_GROUP_GAP);
+	PlayDock_Rule(bar, x);
+	x = PlayDock_Cap(bar, x + WP(PL_GROUP_GAP), locked) + WP(PL_GROUP_GAP);
+	PlayDock_Rule(bar, x);
+	PlayDock_Note(bar, x + WP(PL_GROUP_GAP), x1);
 	PopAlpha(old);
 }
 
-// The cap the pointer's at on the slider.
+// The cap the pointer's at on the slider, to the nearest step.
 static int PlayDock_CapAt(float mx)
 {
 	float u = pl_cap_track.w > 0 ? Clamp01((mx - pl_cap_track.x) / pl_cap_track.w) : 0;
-	return PL_CAP_MIN + (int)(u * (PL_CAP_MAX - PL_CAP_MIN) + 0.5f);
+	return PL_CAP_MIN + PL_CAP_STEP * (int)(u * (PL_CAP_MAX - PL_CAP_MIN) / PL_CAP_STEP + 0.5f);
 }
 
 void PlayDock_Mouse(const mouse_state_t *ms)

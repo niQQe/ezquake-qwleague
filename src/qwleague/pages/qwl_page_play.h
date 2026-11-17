@@ -36,7 +36,7 @@ int   Play_Picked(void);   // the queue picked (the match's state keeps it), MAT
 #define PL_DOCK_PAD   11         // this padding round what's in it...
 #define PL_DOCK_ROW   34         // ...what's in it this tall
 #define PL_DOCK_H     (PL_DOCK_ROW + 2 * PL_DOCK_PAD)   // (the bar: its row and its padding)
-void  PlayDock_Draw(qwl_rect_t bar, float x0, float x1, float e);
+void  PlayDock_Draw(qwl_rect_t bar, float x0, float x1, float e, float dt);
 qbool PlayDock_Click(int id);
 void  PlayDock_Mouse(const mouse_state_t *ms);   // your max ping dragged (set as it's let go)
 
