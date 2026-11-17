@@ -1152,6 +1152,7 @@ setting settbinds_arr[] = {
 	ADDSET_SEPARATOR("Movement"),
 	ADDSET_BIND("Attack", "+attack"),
 	ADDSET_BIND("Jump/Swim up", "+jump"),
+	ADDSET_BIND("Orb", "cmd orb"),   // QWLeague: orb mode's orb, thrown or teleported to (qwl_orb.c)
 	ADDSET_BIND("Move Forward", "+forward"),
 	ADDSET_BIND("Move Backward", "+back"),
 	ADDSET_BIND("Strafe Left", "+moveleft"),

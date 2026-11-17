@@ -310,6 +310,8 @@ if(RENDERER_MODERN_OPENGL)
             ${MODERN_GLSL_DIR}/post_process_screen.vertex.glsl
             ${MODERN_GLSL_DIR}/qwl_model.fragment.glsl
             ${MODERN_GLSL_DIR}/qwl_model.vertex.glsl
+            ${MODERN_GLSL_DIR}/qwl_warp.fragment.glsl
+            ${MODERN_GLSL_DIR}/qwl_warp.vertex.glsl
             ${MODERN_GLSL_DIR}/qwl_world_gamma.fragment.glsl
             ${MODERN_GLSL_DIR}/qwl_world_gamma.vertex.glsl
             ${MODERN_GLSL_DIR}/simple.fragment.glsl
@@ -368,6 +370,8 @@ if(RENDERER_CLASSIC_OPENGL)
             ${CLASSIC_GLSL_DIR}/glc_hud_images.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_post_process_screen.fragment.glsl
             ${CLASSIC_GLSL_DIR}/glc_post_process_screen.vertex.glsl
+            ${CLASSIC_GLSL_DIR}/glc_qwl_warp.fragment.glsl
+            ${CLASSIC_GLSL_DIR}/glc_qwl_warp.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_qwl_world_gamma.fragment.glsl
             ${CLASSIC_GLSL_DIR}/glc_qwl_world_gamma.vertex.glsl
             ${CLASSIC_GLSL_DIR}/glc_sky.fragment.glsl
@@ -775,6 +779,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_model3d_parse.c
         ${QWL_DIR}/engine/qwl_orb.c
+        ${QWL_DIR}/engine/qwl_orb_hud.c
         ${QWL_DIR}/engine/qwl_picload.c
         ${QWL_DIR}/engine/qwl_pool.c
         ${QWL_DIR}/engine/qwl_sha256.c
@@ -786,6 +791,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_voice_mic.c
         ${QWL_DIR}/engine/qwl_voice_net.c
         ${QWL_DIR}/engine/qwl_voice_worker.c
+        ${QWL_DIR}/engine/qwl_warp.c
 )
 
 # RNNoise v0.1.1, vendored unchanged (src/rnnoise/README.qwleague): the voice

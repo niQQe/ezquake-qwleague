@@ -796,6 +796,8 @@ static void CL_Parse_TE_TAREXPLOSION(vec3_t pos)
 
 static void CL_Parse_TE_TELEPORT(vec3_t pos)
 {
+	QWL_Orb_Teleport(pos);   // QWLeague: orb mode's teleport, its leaving drawn too (qwl_orb.c)
+
 	if (r_telesplash.value)
 	{
 		if (amf_part_teleport.value) {

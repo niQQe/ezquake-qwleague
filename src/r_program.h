@@ -35,6 +35,8 @@ typedef enum {
 	r_program_qwl_model,         // QWLeague 3D models (qwl_model3d.c)
 	r_program_qwl_world_gamma,   // QWLeague: the 3D view alone through the player's gamma (GLM_QWL_WorldGamma)...
 	r_program_qwl_world_gamma_glc,   // ...the classic renderer's (GLC_QWL_WorldGamma)
+	r_program_qwl_warp,              // QWLeague: the 3D view bent round orb mode's warps (GLM_QWL_Warp)...
+	r_program_qwl_warp_glc,          // ...the classic renderer's (GLC_QWL_Warp)
 
 	r_program_count
 } r_program_id;
@@ -165,6 +167,20 @@ typedef enum {
 	r_program_uniform_qwl_world_gamma_glc_base,
 	r_program_uniform_qwl_world_gamma_glc_gamma,
 	r_program_uniform_qwl_world_gamma_glc_contrast,
+	r_program_uniform_qwl_warp_base,
+	r_program_uniform_qwl_warp_at,
+	r_program_uniform_qwl_warp_how,
+	r_program_uniform_qwl_warp_count,
+	r_program_uniform_qwl_warp_view,
+	r_program_uniform_qwl_warp_pixels,
+	r_program_uniform_qwl_warp_time,
+	r_program_uniform_qwl_warp_glc_base,
+	r_program_uniform_qwl_warp_glc_at,
+	r_program_uniform_qwl_warp_glc_how,
+	r_program_uniform_qwl_warp_glc_count,
+	r_program_uniform_qwl_warp_glc_view,
+	r_program_uniform_qwl_warp_glc_pixels,
+	r_program_uniform_qwl_warp_glc_time,
 	r_program_uniform_count
 } r_program_uniform_id;
 

@@ -1,6 +1,7 @@
 /*
-Orb mode's orb in the game (qwl_orb.h): its charge drawn each frame, its light
-and hum kept on it, and its burst.
+Orb mode's orb in the game (qwl_orb.h): its charge drawn each frame, its light,
+hum and warp kept on it, its burst, a player teleporting out to it, and the
+local player's own orb as KTX tells it, for the HUD.
 */
 #include "quakedef.h"
 #include "qwl_orb.h"
@@ -12,6 +13,7 @@ and hum kept on it, and its burst.
 #include "pmove.h"
 #include "qmb_particles.h"
 #include "qsound.h"
+#include "qwl_warp.h"
 
 #define ORB_MODEL         "progs/s_light.spr"   // KTX's orb.c sends these two
 #define ORB_EFFECTS       (EF_RED | EF_GREEN | EF_BLUE)
@@ -80,6 +82,34 @@ and hum kept on it, and its burst.
 #define ORB_BURST_SPARK_SPEED 320.0f
 #define ORB_BURST_SPARK_LIFE 0.9f
 
+// A teleport to the orb: KTX's teleport_player sends a fog where the player stood, then one just ahead of where
+// they land (beside the orb), in one packet. A fog by an orb seen lately, just after another, is the landing; the
+// one before it, the leaving.
+#define ORB_TELE_NEAR        96.0f    // a landing's fog is this near the orb (32 ahead of a spot under it)
+#define ORB_TELE_SAME        0.001    // seconds: fogs this close in cl.time came in one packet
+
+// The leaving: bolts drawn in from the player's box to where they stood, sparks after them, a small pop.
+#define ORB_VANISH_HALF      14.0f    // the box round their origin: half its width, its foot and head
+#define ORB_VANISH_FOOT      -22.0f   // (a player's is 16, -24 and 32: these a little in)
+#define ORB_VANISH_HEAD      28.0f
+#define ORB_VANISH_BOLTS     6
+#define ORB_VANISH_BOLT_WIDTH 1.0f
+#define ORB_VANISH_BOLT_LIFE 0.22f
+#define ORB_VANISH_SPARKS    10
+#define ORB_VANISH_SPARK_PULL 4.0f    // a spark's speed: its distance to the middle this many times a second
+#define ORB_VANISH_SPARK_LIFE 0.3f
+#define ORB_VANISH_FLASH     12.0f
+#define ORB_VANISH_FLASH_LIFE 0.15f
+
+// What KTX tells of the local player's orb ("//qwl orb ..."): five numbers, each seconds in 0..ORB_TELL_MAX.
+#define ORB_TELL_NUMBERS     5
+#define ORB_TELL_MAX         3600.0
+
+// qwl_orb_mock: an effect played this far ahead of the eye (short of a wall), so it's seen from outside.
+#define ORB_MOCK_AHEAD       160.0f
+#define ORB_MOCK_WALL        24.0f    // kept this far off a wall in the way
+#define ORB_MOCK_EYE         22.0f    // a player's origin is this far under their eye
+
 static const byte orb_core_colour[4]  = { 255, 255, 255, 255 };
 static const byte orb_glow_colour[4]  = { 120, 130, 150, 255 };
 static const byte orb_bolt_colour[4]  = { 230, 238, 255, 255 };   // arcs and bolts
@@ -118,6 +148,19 @@ typedef struct orb_charge_s {
 } orb_charge_t;
 
 static orb_charge_t orb_charges[ORB_SLOTS];
+
+// The local player's orb as KTX last told it, for the HUD. Plain data.
+static struct {
+	qbool  on;                      // orb mode's on: told a state, not "off"
+	int    servercount;             // ...on this map (cl.servercount: small, so two servers can share one)...
+	char   server[MAX_OSPATH];      // ...of this server (cls.servername)
+	int    out;                     // QWL_ORB_NONE / _FLYING / _STUCK
+	double ready_at, burst_at;      // cl.time
+	float  cooldown, life;          // seconds
+} orb_told;
+
+static vec3_t orb_fog_at;           // the last teleport fog that wasn't a landing by an orb...
+static double orb_fog_time = -1;    // ...and its cl.time
 
 qbool QWL_Orb_Is(const entity_state_t *state)
 {
@@ -195,12 +238,20 @@ static void ArcNew(orb_arc_t *arc)
 	arc->dies = cl.time + lhrandom(ORB_ARC_LIFE_MIN, ORB_ARC_LIFE_MAX);
 }
 
+// A bolt's kinks, for one length long.
+static void RollKinks(orb_bolt_t *bolt, float length)
+{
+	float kink = length / ORB_BOLT_JOINTS * ORB_BOLT_KINK;
+	int j;
+
+	for (j = 0; j < ORB_BOLT_JOINTS - 1; j++)
+		RandomOffset(bolt->kink[j], kink);
+}
+
 // A bolt from start to the first surface along dir, or to reach: its end and kinks. False when start is in a wall.
 static qbool RollBolt(vec3_t start, const vec3_t dir, float reach, orb_bolt_t *bolt, trace_t *hit)
 {
 	vec3_t end;
-	float kink;
-	int j;
 
 	VectorMA(start, reach, dir, end);
 	*hit = PM_TraceLine(start, end);
@@ -208,9 +259,7 @@ static qbool RollBolt(vec3_t start, const vec3_t dir, float reach, orb_bolt_t *b
 		return false;
 
 	VectorCopy(hit->endpos, bolt->end);
-	kink = reach * hit->fraction / ORB_BOLT_JOINTS * ORB_BOLT_KINK;
-	for (j = 0; j < ORB_BOLT_JOINTS - 1; j++)
-		RandomOffset(bolt->kink[j], kink);
+	RollKinks(bolt, reach * hit->fraction);
 	return true;
 }
 
@@ -318,6 +367,7 @@ qbool QWL_Orb_Link(const entity_state_t *state, vec3_t origin)
 
 	// KTX starts the hum where the orb was thrown; keep it on the orb.
 	S_SetEntityOrigin(state->number, origin);
+	QWL_Warp_Hold(state->number, origin);
 
 	if (!charge)
 		return false;
@@ -347,8 +397,8 @@ qbool QWL_Orb_Link(const entity_state_t *state, vec3_t origin)
 	return true;
 }
 
-// The orb seen last near pos, lately: its slot, else NULL.
-static orb_charge_t *ChargeNear(const vec3_t pos)
+// An orb seen within reach of pos, lately: its slot, else NULL.
+static orb_charge_t *ChargeNear(const vec3_t pos, float reach)
 {
 	vec3_t d;
 	int i;
@@ -359,7 +409,7 @@ static orb_charge_t *ChargeNear(const vec3_t pos)
 		if (charge->number == 0 || fabs(cl.time - charge->seen) > ORB_BURST_RECENT)
 			continue;
 		VectorSubtract(pos, charge->origin, d);
-		if (VectorLength(d) <= ORB_BURST_NEAR)
+		if (VectorLength(d) <= reach)
 			return charge;
 	}
 
@@ -381,19 +431,17 @@ static void BurstFlash(vec3_t pos)
 	AddParticle(p_muzzleflash, pos, 1, ORB_BURST_FLASH, ORB_BURST_FLASH_LIFE, (byte *)orb_spark_colour, still);
 }
 
-qbool QWL_Orb_Burst(vec3_t pos)
+// An orb's burst at pos: its flash, a ring bending the picture, shockwaves, bolts to the walls round it, sparks and
+// its sound. QMB only.
+static void Burst(vec3_t pos)
 {
-	orb_charge_t *charge = ChargeNear(pos);
 	orb_bolt_t bolt;
 	trace_t hit;
 	vec3_t dir, angles;
 	int i;
 
-	if (!charge || !qmb_initialized)
-		return false;
-	charge->number = 0;   // gone: its slot free for the next orb
-
 	BurstFlash(pos);
+	QWL_Warp_Ripple(pos);
 
 	for (i = 0; i < ORB_BURST_RINGS; i++) {
 		angles[0] = lhrandom(0, 360);
@@ -413,5 +461,153 @@ qbool QWL_Orb_Burst(vec3_t pos)
 	AddParticle(p_spark, pos, ORB_BURST_SPARKS, ORB_BURST_SPARK_SPEED, ORB_BURST_SPARK_LIFE, (byte *)orb_spark_colour, dir);
 
 	S_StartSound(-1, 0, S_PrecacheSound(ORB_BURST_SOUND), pos, 1, 1);
+}
+
+qbool QWL_Orb_Burst(vec3_t pos)
+{
+	orb_charge_t *charge = ChargeNear(pos, ORB_BURST_NEAR);
+
+	if (!charge || !qmb_initialized)
+		return false;
+	charge->number = 0;   // gone: its slot free for the next orb
+
+	Burst(pos);
+	return true;
+}
+
+// A random point in a player's box round their origin pos.
+static void RandomInPlayer(const vec3_t pos, vec3_t point)
+{
+	point[0] = pos[0] + lhrandom(-ORB_VANISH_HALF, ORB_VANISH_HALF);
+	point[1] = pos[1] + lhrandom(-ORB_VANISH_HALF, ORB_VANISH_HALF);
+	point[2] = pos[2] + lhrandom(ORB_VANISH_FOOT, ORB_VANISH_HEAD);
+}
+
+// Where a player teleported out to their orb: the picture pinched shut there, bolts drawn in from round them to
+// where they stood, sparks after them and a small pop.
+static void Vanish(vec3_t pos)
+{
+	vec3_t start, pull, still = { 0, 0, 0 };
+	orb_bolt_t bolt;
+	int i;
+
+	QWL_Warp_Pinch(pos);
+	if (!qmb_initialized)
+		return;
+
+	AddParticle(p_muzzleflash, pos, 1, ORB_VANISH_FLASH, ORB_VANISH_FLASH_LIFE, (byte *)orb_spark_colour, still);
+
+	VectorCopy(pos, bolt.end);
+	for (i = 0; i < ORB_VANISH_BOLTS; i++) {
+		RandomInPlayer(pos, start);
+		VectorSubtract(pos, start, pull);
+		RollKinks(&bolt, VectorLength(pull));
+		DrawBolt(&bolt, start, ORB_VANISH_BOLT_WIDTH, ORB_VANISH_BOLT_LIFE);
+	}
+
+	for (i = 0; i < ORB_VANISH_SPARKS; i++) {
+		RandomInPlayer(pos, start);
+		VectorSubtract(pos, start, pull);
+		VectorScale(pull, ORB_VANISH_SPARK_PULL, pull);
+		AddParticle(p_smallspark, start, 1, 1, ORB_VANISH_SPARK_LIFE, (byte *)orb_spark_colour, pull);
+	}
+}
+
+void QWL_Orb_Teleport(vec3_t pos)
+{
+	if (fabs(cl.time - orb_fog_time) < ORB_TELE_SAME && ChargeNear(pos, ORB_TELE_NEAR)) {
+		orb_fog_time = -1;
+		Vanish(orb_fog_at);
+		return;
+	}
+
+	VectorCopy(pos, orb_fog_at);
+	orb_fog_time = cl.time;
+}
+
+// "qwl_orb_mock teleport|burst": the effect, as if seen from outside, ORB_MOCK_AHEAD in front of the eye (a teleport's
+// where a player's origin would be). For looking at the effects without a second player: nothing is sent.
+static void Mock_f(void)
+{
+	const char *what = Cmd_Argc() > 1 ? Cmd_Argv(1) : "";
+	vec3_t from, to, dir;
+	trace_t hit;
+
+	if (cls.state != ca_active) {
+		Com_Printf("qwl_orb_mock: in a game only\n");
+		return;
+	}
+
+	VectorCopy(r_refdef.vieworg, from);
+	VectorCopy(vpn, dir);
+	VectorMA(from, ORB_MOCK_AHEAD, dir, to);
+	hit = PM_TraceLine(from, to);
+	VectorMA(from, max(0, ORB_MOCK_AHEAD * hit.fraction - ORB_MOCK_WALL), dir, to);
+
+	if (!strcmp(what, "teleport")) {
+		to[2] -= ORB_MOCK_EYE;
+		Vanish(to);
+	}
+	else if (!strcmp(what, "burst") && qmb_initialized) {
+		Burst(to);
+	}
+	else {
+		Com_Printf("usage: qwl_orb_mock teleport|burst (QMB particles on for the burst)\n");
+	}
+}
+
+void QWL_Orb_Init(void)
+{
+	Cmd_AddCommand("qwl_orb_mock", Mock_f);
+}
+
+// One number of a told line, from *s on: true and *v when it's a finite one in 0..ORB_TELL_MAX, *s moved past it.
+static qbool TellNumber(const char **s, float *v)
+{
+	char *end;
+	double d = strtod(*s, &end);
+
+	if (end == *s || !isfinite(d) || d < 0 || d > ORB_TELL_MAX)
+		return false;
+	*v = (float)d;
+	*s = end;
+	return true;
+}
+
+void QWL_Orb_Tell(const char *args)
+{
+	float n[ORB_TELL_NUMBERS];   // ready in, cooldown, out, left, life
+	int i;
+
+	orb_told.on = false;
+	orb_told.servercount = cl.servercount;
+	strlcpy(orb_told.server, cls.servername, sizeof(orb_told.server));
+	for (i = 0; i < ORB_TELL_NUMBERS; i++) {
+		if (!TellNumber(&args, &n[i]))
+			return;   // "off", or a line not understood: no HUD
+	}
+	if (n[2] != QWL_ORB_NONE && n[2] != QWL_ORB_FLYING && n[2] != QWL_ORB_STUCK)
+		return;
+
+	orb_told.on = true;
+	orb_told.ready_at = cl.time + n[0];
+	orb_told.cooldown = n[1];
+	orb_told.out = (int)n[2];
+	orb_told.burst_at = cl.time + n[3];
+	orb_told.life = n[4];
+}
+
+qbool QWL_Orb_Hud(qwl_orb_hud_t *hud)
+{
+	memset(hud, 0, sizeof(*hud));
+	if (!orb_told.on || orb_told.servercount != cl.servercount || strcmp(orb_told.server, cls.servername)
+			|| cls.state != ca_active || cl.intermission)
+		return false;   // (told on another server, or another map: not this one's)
+
+	hud->ready_in = (float)max(0, orb_told.ready_at - cl.time);
+	hud->cooldown = orb_told.cooldown;
+	hud->out = orb_told.out;
+	hud->left = orb_told.out == QWL_ORB_STUCK ? (float)max(0, orb_told.burst_at - cl.time) : 0;
+	hud->life = orb_told.life;
 	return true;
 }

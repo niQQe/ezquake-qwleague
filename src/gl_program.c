@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // - All glsl program-related code
 
 #include "quakedef.h"
+#include "qwl_warp.h"   // QWLeague: QWL_WARPS_DRAWN, the warp shader's arrays
 #include "gl_model.h"
 #include "gl_local.h"
 #include "r_program.h"
@@ -432,6 +433,35 @@ static r_program_uniform_t program_uniforms[] = {
 	{ r_program_qwl_world_gamma_glc, "worldGamma", 1, false },
 	// r_program_uniform_qwl_world_gamma_glc_contrast
 	{ r_program_qwl_world_gamma_glc, "worldContrast", 1, false },
+	// QWLeague: orb mode's warps (qwl_warp.c)
+	// r_program_uniform_qwl_warp_base
+	{ r_program_qwl_warp, "base", 1, false },
+	// r_program_uniform_qwl_warp_at
+	{ r_program_qwl_warp, "warpAt", QWL_WARPS_DRAWN, false },
+	// r_program_uniform_qwl_warp_how
+	{ r_program_qwl_warp, "warpHow", QWL_WARPS_DRAWN, false },
+	// r_program_uniform_qwl_warp_count
+	{ r_program_qwl_warp, "warpCount", 1, false },
+	// r_program_uniform_qwl_warp_view
+	{ r_program_qwl_warp, "warpView", 1, false },
+	// r_program_uniform_qwl_warp_pixels
+	{ r_program_qwl_warp, "warpPixels", 1, false },
+	// r_program_uniform_qwl_warp_time
+	{ r_program_qwl_warp, "warpTime", 1, false },
+	// r_program_uniform_qwl_warp_glc_base
+	{ r_program_qwl_warp_glc, "base", 1, false },
+	// r_program_uniform_qwl_warp_glc_at
+	{ r_program_qwl_warp_glc, "warpAt", QWL_WARPS_DRAWN, false },
+	// r_program_uniform_qwl_warp_glc_how
+	{ r_program_qwl_warp_glc, "warpHow", QWL_WARPS_DRAWN, false },
+	// r_program_uniform_qwl_warp_glc_count
+	{ r_program_qwl_warp_glc, "warpCount", 1, false },
+	// r_program_uniform_qwl_warp_glc_view
+	{ r_program_qwl_warp_glc, "warpView", 1, false },
+	// r_program_uniform_qwl_warp_glc_pixels
+	{ r_program_qwl_warp_glc, "warpPixels", 1, false },
+	// r_program_uniform_qwl_warp_glc_time
+	{ r_program_qwl_warp_glc, "warpTime", 1, false },
 };
 
 #ifdef C_ASSERT
@@ -1685,12 +1715,16 @@ static void GL_BuildCoreDefinitions(void)
 	GL_DefineProgram_VF(r_program_qwl_model, "qwl-model", false, qwl_model, renderer_modern, GLM_CompileQWLModelProgram, STDOPTIONS_NONE);
 	// QWLeague: the 3D view alone through the player's gamma (glm_framebuffer.c)
 	GL_DefineProgram_VF(r_program_qwl_world_gamma, "qwl-world-gamma", false, qwl_world_gamma, renderer_modern, GLM_CompileQWLWorldGammaProgram, STDOPTIONS_NONE);
+	// QWLeague: the 3D view bent round orb mode's warps (glm_framebuffer.c)
+	GL_DefineProgram_VF(r_program_qwl_warp, "qwl-warp", false, qwl_warp, renderer_modern, GLM_CompileQWLWarpProgram, STDOPTIONS_NONE);
 #endif
 
 #ifdef RENDERER_OPTION_CLASSIC_OPENGL
 	GL_DefineProgram_VF(r_program_post_process_glc, "post-process-screen", true, glc_post_process_screen, renderer_classic, GLC_CompilePostProcessProgram, STDOPTIONS_NONE);
 	// QWLeague: the 3D view alone through the player's gamma (glc_framebuffer.c)
 	GL_DefineProgram_VF(r_program_qwl_world_gamma_glc, "qwl-world-gamma", false, glc_qwl_world_gamma, renderer_classic, GLC_CompileQWLWorldGammaProgram, STDOPTIONS_NONE);
+	// QWLeague: the 3D view bent round orb mode's warps (glc_framebuffer.c)
+	GL_DefineProgram_VF(r_program_qwl_warp_glc, "qwl-warp", false, glc_qwl_warp, renderer_classic, GLC_CompileQWLWarpProgram, STDOPTIONS_NONE);
 	GL_DefineProgram_VF(r_program_sky_glc, "sky-rendering", true, glc_sky, renderer_classic, GLC_SkyProgramCompile, STDOPTIONS_FOG);
 	GL_DefineProgram_VF(r_program_turb_glc, "turb-rendering", true, glc_turbsurface, renderer_classic, GLC_TurbSurfaceProgramCompile, STDOPTIONS_FOG);
 	GL_DefineProgram_VF(r_program_caustics_glc, "caustics-rendering", true, glc_caustics, renderer_classic, GLC_CausticsProgramCompile, STDOPTIONS_FOG);

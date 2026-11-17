@@ -134,6 +134,11 @@ int   QWL_ParseFloats(const char *s, float *out, int n);
 // mixer last left it); a channel nothing plays on, or no sound: false. Main
 // thread.
 qbool QWL_Host_LocalSoundPlaying(int entchannel);
+
+// The first key bound to cmd (exactly, any case), -1 none; *more (NULL: not
+// wanted): how many other keys are. Main thread.
+int QWL_Host_KeyFor(const char *cmd, int *more);
+
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
 // loop) faded in while the QWLeague screen is up (the console over it too),
 // out when it's left; and the tables workers found full (QWL_TableFull)

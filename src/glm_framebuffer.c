@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "qwl_host.h"
+#include "qwl_warp.h"
 #include "gl_model.h"
 #include "gl_local.h"
 #include "gl_framebuffer.h"
@@ -225,6 +226,25 @@ void GLM_BrightenScreen(void)
 	}
 }
 
+// QWLeague: the texture the screen as drawn so far is copied into, to be drawn
+// back through a QWLeague pass: made (again) at the screen's size, with the
+// filtering given. False when it can't be.
+static qbool GLM_QWL_ScreenTexture(texture_ref *texture, const char *name, texture_minification_id min, texture_magnification_id mag)
+{
+	if (R_TextureReferenceIsValid(*texture) && R_TextureWidth(*texture) == glwidth && R_TextureHeight(*texture) == glheight) {
+		return true;
+	}
+	if (R_TextureReferenceIsValid(*texture)) {
+		renderer.TextureDelete(*texture);
+	}
+	*texture = R_LoadTexture(name, glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
+	if (!R_TextureReferenceIsValid(*texture)) {
+		return false;
+	}
+	renderer.TextureSetFiltering(*texture, min, mag);
+	return true;
+}
+
 // QWLeague: the 3D view alone through the player's gamma and contrast. The
 // menu's up over it (the match screen's VS over the flyover, QWL_Host_Camera)
 // and keeps the frame's gamma neutral so its colours come out as meant; this
@@ -246,15 +266,8 @@ void GLM_QWL_WorldGamma(float gamma, float contrast)
 	if (!GLM_CompileQWLWorldGammaProgram()) {
 		return;
 	}
-	if (!R_TextureReferenceIsValid(qwl_world_gamma_texture) || R_TextureWidth(qwl_world_gamma_texture) != glwidth || R_TextureHeight(qwl_world_gamma_texture) != glheight) {
-		if (R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
-			renderer.TextureDelete(qwl_world_gamma_texture);
-		}
-		qwl_world_gamma_texture = R_LoadTexture("qwl:worldgamma", glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
-		if (!R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
-			return;
-		}
-		renderer.TextureSetFiltering(qwl_world_gamma_texture, texture_minification_nearest, texture_magnification_nearest);
+	if (!GLM_QWL_ScreenTexture(&qwl_world_gamma_texture, "qwl:worldgamma", texture_minification_nearest, texture_magnification_nearest)) {
+		return;
 	}
 	R_Viewport(0, 0, glwidth, glheight);
 	renderer.TextureUnitBind(0, qwl_world_gamma_texture);
@@ -264,6 +277,47 @@ void GLM_QWL_WorldGamma(float gamma, float contrast)
 	R_ProgramUniform1i(r_program_uniform_qwl_world_gamma_base, 0);
 	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_gamma, gamma);
 	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_contrast, contrast);
+	GL_DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+// QWLeague: the 3D view bent round orb mode's warps (qwl_warp.c). The screen as
+// drawn so far, nothing 2D yet, copied and drawn back through the warps; the
+// shader leaves every pixel no warp reaches as it was. Not over a multisampled
+// framebuffer, which can't be copied from.
+static texture_ref qwl_warp_texture;
+
+qbool GLM_CompileQWLWarpProgram(void);
+qbool GLM_CompileQWLWarpProgram(void)
+{
+	if (R_ProgramRecompileNeeded(r_program_qwl_warp, 0)) {
+		R_ProgramCompile(r_program_qwl_warp);
+	}
+	return R_ProgramReady(r_program_qwl_warp) && GLM_CompilePostProcessVAO();
+}
+
+void GLM_QWL_Warp(const qwl_warp_frame_t *frame)
+{
+	if (GL_FramebufferEnabled3D() && vid_framebuffer_multisample.integer > 1) {
+		return;
+	}
+	if (!GLM_CompileQWLWarpProgram()) {
+		return;
+	}
+	if (!GLM_QWL_ScreenTexture(&qwl_warp_texture, "qwl:warp", texture_minification_linear, texture_magnification_linear)) {
+		return;
+	}
+	R_Viewport(0, 0, glwidth, glheight);
+	renderer.TextureUnitBind(0, qwl_warp_texture);
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, glwidth, glheight);
+	R_ProgramUse(r_program_qwl_warp);
+	R_ApplyRenderingState(r_state_default_2d);
+	R_ProgramUniform1i(r_program_uniform_qwl_warp_base, 0);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_at, &frame->at[0][0]);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_how, &frame->how[0][0]);
+	R_ProgramUniform1i(r_program_uniform_qwl_warp_count, frame->count);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_view, frame->view);
+	R_ProgramUniform2fv(r_program_uniform_qwl_warp_pixels, frame->pixels);
+	R_ProgramUniform1f(r_program_uniform_qwl_warp_time, frame->time);
 	GL_DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 

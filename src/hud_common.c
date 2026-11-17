@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 
 #include "quakedef.h"
+#include "qwl_orb.h"
 #include "common_draw.h"
 #ifdef WITH_PNG
 #include <png.h>
@@ -1031,6 +1032,7 @@ void CommonDraw_Init(void)
 	Tracking_HudInit();
 	CenterPrint_HudInit();
 	Qtv_HudInit();
+	QWL_Orb_HudInit();   // QWLeague: orb mode's orb (qwl_orb_hud.c)
 }
 
 const char* HUD_FirstTeam(void)

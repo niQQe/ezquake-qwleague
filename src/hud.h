@@ -143,6 +143,9 @@ hud_t * HUD_Register(char *name, char *var_alias, char *description,
 //
 void HUD_Draw(void);
 
+// Draw one element, as HUD_Draw does each (its show, state and place checked).
+void HUD_DrawObject(hud_t *hud);   // QWLeague: declared for qwl_orb_hud.c (the orb over the classic status bar)
+
 //
 // Retrieve hud cvar.
 //

@@ -5,6 +5,7 @@ See qwl_host.h.
 
 #include "quakedef.h"
 #include "menu.h"
+#include "keys.h"
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
@@ -12,6 +13,7 @@ See qwl_host.h.
 #include "r_texture.h"
 #include "r_local.h"
 #include "qwl_model3d.h"
+#include "qwl_orb.h"
 #include "qwl_picload.h"
 #ifndef CLIENTONLY
 #include "server.h"
@@ -815,10 +817,25 @@ void QWL_Host_Init(void)
 	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
 	// animated cover). The API starts its own pool in QWL_API_Init.
 	QWL_Clip_Init();   // (its lock, before any job of its)
+	QWL_Orb_Init();
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
 	QWL_PicLoad_Start();
 	QWL_Model3D_Start();
 	QWL_Stream_Start();
 	QWL_Voice_Init();
+}
+
+int QWL_Host_KeyFor(const char *cmd, int *more)
+{
+	int nkeys = (int)(sizeof(keybindings) / sizeof(keybindings[0]));
+	int k, first = -1;
+
+	if (more) *more = 0;
+	for (k = 0; k < nkeys; k++) {
+		if (!keybindings[k] || strcasecmp(keybindings[k], cmd)) continue;
+		if (first < 0) first = k;
+		else if (more) (*more)++;
+	}
+	return first;
 }

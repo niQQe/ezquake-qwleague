@@ -15,7 +15,8 @@ Counts are as of this file's last edit.
   - Parsers of outside data with no test or fuzz target: the match session
     (`MM_ParseSession`, `qwl_api_matchmaking.c`), the voice
     ticket (`qwl_api_voice.c`), the clip resolver's answer (`qwl_clip.c`),
-    and the session and prefs files (`qwl_api.c`).
+    the session and prefs files (`qwl_api.c`), and KTX's `//qwl orb` line
+    (`QWL_Orb_Tell`, `qwl_orb.c`: split from the engine-tied unit to test it).
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared

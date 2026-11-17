@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "qwl_host.h"
+#include "qwl_warp.h"
 #include "gl_model.h"
 #include "gl_local.h"
 #include "glc_local.h"
@@ -206,6 +207,51 @@ void GLC_RenderFramebuffers(void)
 	}
 }
 
+// QWLeague: the texture the screen as drawn so far is copied into, to be drawn
+// back through a QWLeague pass — the classic renderer's (GLM_QWL_ScreenTexture):
+// made (again) at the screen's size, with the filtering given. False when it
+// can't be.
+static qbool GLC_QWL_ScreenTexture(texture_ref *texture, const char *name, texture_minification_id min, texture_magnification_id mag)
+{
+	if (R_TextureReferenceIsValid(*texture) && R_TextureWidth(*texture) == glwidth && R_TextureHeight(*texture) == glheight) {
+		return true;
+	}
+	if (R_TextureReferenceIsValid(*texture)) {
+		renderer.TextureDelete(*texture);
+	}
+	*texture = R_LoadTexture(name, glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
+	if (!R_TextureReferenceIsValid(*texture)) {
+		return false;
+	}
+	renderer.TextureSetFiltering(*texture, min, mag);
+	return true;
+}
+
+// QWLeague: texture (bound to unit 0, the program in use) filled with the screen
+// as drawn so far and drawn back over the whole of it through the program.
+static void GLC_QWL_ScreenRedraw(texture_ref texture)
+{
+	R_ApplyRenderingState(r_state_default_2d);
+	renderer.TextureUnitBind(0, texture);
+	GL_BuiltinProcedure(glCopyTexSubImage2D, "mode=GL_TEXTURE_2D(%u), level=%d, xoffset=%d, yoffset=%d, x=%d, y=%d, width=%d, height=%d", GL_TEXTURE_2D, 0, 0, 0, 0, 0, glwidth, glheight);
+
+	R_IdentityModelView();
+	R_IdentityProjectionView();
+
+	GLC_Begin(GL_TRIANGLE_STRIP);
+	glTexCoord2f(0, 0);
+	GLC_Vertex2f(-1, -1);
+	glTexCoord2f(0, 1);
+	GLC_Vertex2f(-1, 1);
+	glTexCoord2f(1, 0);
+	GLC_Vertex2f(1, -1);
+	glTexCoord2f(1, 1);
+	GLC_Vertex2f(1, 1);
+	GLC_End();
+
+	R_ProgramUse(r_program_none);
+}
+
 // QWLeague: the 3D view alone through the player's gamma and contrast — the
 // classic renderer's twin of GLM_QWL_WorldGamma (the match screen's flyover
 // under a menu that keeps the frame's gamma neutral). The screen as drawn so
@@ -226,40 +272,53 @@ void GLC_QWL_WorldGamma(float gamma, float contrast)
 	if (!GLC_CompileQWLWorldGammaProgram()) {
 		return;
 	}
-	if (!R_TextureReferenceIsValid(qwl_world_gamma_texture) || R_TextureWidth(qwl_world_gamma_texture) != glwidth || R_TextureHeight(qwl_world_gamma_texture) != glheight) {
-		if (R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
-			renderer.TextureDelete(qwl_world_gamma_texture);
-		}
-		qwl_world_gamma_texture = R_LoadTexture("qwl:worldgamma-glc", glwidth, glheight, NULL, TEX_NOCOMPRESS | TEX_NOSCALE | TEX_NO_TEXTUREMODE, 4);
-		if (!R_TextureReferenceIsValid(qwl_world_gamma_texture)) {
-			return;
-		}
-		renderer.TextureSetFiltering(qwl_world_gamma_texture, texture_minification_nearest, texture_magnification_nearest);
+	if (!GLC_QWL_ScreenTexture(&qwl_world_gamma_texture, "qwl:worldgamma-glc", texture_minification_nearest, texture_magnification_nearest)) {
+		return;
 	}
 	R_Viewport(0, 0, glwidth, glheight);
 	R_ProgramUse(r_program_qwl_world_gamma_glc);
 	R_ProgramUniform1i(r_program_uniform_qwl_world_gamma_glc_base, 0);
 	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_glc_gamma, gamma);
 	R_ProgramUniform1f(r_program_uniform_qwl_world_gamma_glc_contrast, contrast);
-	R_ApplyRenderingState(r_state_default_2d);
-	renderer.TextureUnitBind(0, qwl_world_gamma_texture);
-	GL_BuiltinProcedure(glCopyTexSubImage2D, "mode=GL_TEXTURE_2D(%u), level=%d, xoffset=%d, yoffset=%d, x=%d, y=%d, width=%d, height=%d", GL_TEXTURE_2D, 0, 0, 0, 0, 0, glwidth, glheight);
+	GLC_QWL_ScreenRedraw(qwl_world_gamma_texture);
+}
 
-	R_IdentityModelView();
-	R_IdentityProjectionView();
+// QWLeague: the 3D view bent round orb mode's warps — the classic renderer's
+// twin of GLM_QWL_Warp. Not over a multisampled framebuffer, which can't be
+// copied from.
+static texture_ref qwl_warp_texture;
+extern cvar_t vid_framebuffer_multisample;
 
-	GLC_Begin(GL_TRIANGLE_STRIP);
-	glTexCoord2f(0, 0);
-	GLC_Vertex2f(-1, -1);
-	glTexCoord2f(0, 1);
-	GLC_Vertex2f(-1, 1);
-	glTexCoord2f(1, 0);
-	GLC_Vertex2f(1, -1);
-	glTexCoord2f(1, 1);
-	GLC_Vertex2f(1, 1);
-	GLC_End();
+qbool GLC_CompileQWLWarpProgram(void);
+qbool GLC_CompileQWLWarpProgram(void)
+{
+	if (R_ProgramRecompileNeeded(r_program_qwl_warp_glc, 0)) {
+		R_ProgramCompile(r_program_qwl_warp_glc);
+	}
+	return R_ProgramReady(r_program_qwl_warp_glc);
+}
 
-	R_ProgramUse(r_program_none);
+void GLC_QWL_Warp(const qwl_warp_frame_t *frame)
+{
+	if (GL_FramebufferEnabled3D() && vid_framebuffer_multisample.integer > 1) {
+		return;
+	}
+	if (!GLC_CompileQWLWarpProgram()) {
+		return;
+	}
+	if (!GLC_QWL_ScreenTexture(&qwl_warp_texture, "qwl:warp-glc", texture_minification_linear, texture_magnification_linear)) {
+		return;
+	}
+	R_Viewport(0, 0, glwidth, glheight);
+	R_ProgramUse(r_program_qwl_warp_glc);
+	R_ProgramUniform1i(r_program_uniform_qwl_warp_glc_base, 0);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_glc_at, &frame->at[0][0]);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_glc_how, &frame->how[0][0]);
+	R_ProgramUniform1i(r_program_uniform_qwl_warp_glc_count, frame->count);
+	R_ProgramUniform4fv(r_program_uniform_qwl_warp_glc_view, frame->view);
+	R_ProgramUniform2fv(r_program_uniform_qwl_warp_glc_pixels, frame->pixels);
+	R_ProgramUniform1f(r_program_uniform_qwl_warp_glc_time, frame->time);
+	GLC_QWL_ScreenRedraw(qwl_warp_texture);
 }
 
 #endif // #ifdef RENDERER_OPTION_CLASSIC_OPENGL

@@ -44,7 +44,19 @@ handful of calls, each marked `QWLeague` where it sits:
   instead of the trail code, and skips its sprite when that drew it in QMB;
   `snd_main.c` adds `S_SetEntityOrigin` (declared in `qsound.h`) so the orb's
   hum moves with it; `cl_tent.c` hands a blob explosion (`TE_TAREXPLOSION`)
-  to `QWL_Orb_Burst` first, which draws an orb's burst as electricity.
+  to `QWL_Orb_Burst` first, which draws an orb's burst as electricity, and
+  shows `QWL_Orb_Teleport` every teleport fog (`TE_TELEPORT`), which finds a
+  player's teleport out to their orb; `cl_parse.c` hands KTX's
+  `//qwl orb …` lines (the player's own orb's state) to `QWL_Orb_Tell`, for
+  the HUD's `orb` element, which `hud_common.c`'s `HUD_Init` registers
+  (`QWL_Orb_HudInit`); `menu_options.c`'s binds list has `cmd orb` (Orb,
+  under Movement as on SET UP YOUR QUAKE's: the options menu's and
+  QWLeague's SETTINGS). `cl_screen.c` calls `QWL_Warp_Draw` after the 3D
+  view, before anything 2D: the orb's warps, drawn by
+  `GLM_QWL_Warp` / `GLC_QWL_Warp` in `glm_framebuffer.c` /
+  `glc_framebuffer.c` (declared in `qwl_warp.h`) through
+  `src/glsl/qwl_warp.*.glsl` and `src/glsl/glc/glc_qwl_warp.*.glsl`, their
+  programs and uniforms registered in `r_program.h` and `gl_program.c`.
 - **Renderer registrations:** one-line entries marked `QWLeague 3D models`
   (*3D models* below).
 
@@ -68,7 +80,7 @@ src/qwleague/
 | **screen/** | |
 | `qwl_screen.c` / `.h` | The screen's core and its interface to the engine (`m_qwleague`: `menu.c`, `cl_screen.c`, `console.c`): page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `qwl_menu.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and the files below offer (a section each). |
-| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer, the spinner and ENTERING ... |
+| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer (only up in a game or under a broadcast; `PAGE_BOTTOM` follows it), the spinner and ENTERING ... |
 | `qwl_menu_common.c` | What the pages share that has no file of its own: the modes, players' seeds, the hero, panels and their titles, flags, cosmetics, sounds, banners, countdowns, seasons, facets, the account this frame (`Me_Now`), persist. |
 | `qwl_anim.c` | Easing and clocks: `Stagger` / `ViewClock` / `ArriveIn` / `HeaderIn`, alpha, colour mixing. |
 | `qwl_fmt.c` | Text from data: `Fmt*` (dates, ago, thousands, `FmtSeriesLen`), `LocalTm`, `DayKey`, `KdRatio`, `QwPlain`, country names, the continents (`qwl_continents`). |
@@ -152,7 +164,9 @@ src/qwleague/
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*): loading, joining to the GPU's buffers, drawing. |
 | `qwl_model3d_parse.c`, `qwl_model3d_internal.h` | The model parsers (.md3, Quake's .mdl, a character's .rig) with nothing of the renderer's, so they're tested and fuzzed on their own; the model as parsed, shared by the two. |
-| `qwl_orb.c` / `.h` | Orb mode's orb (KTX `k_orb`, sent as `progs/s_light.spr` with all three colour effects): a crackling white charge in QMB particles (a white sphere, thin arcs spinning round it on tilted orbits, redrawn on the orb each frame, bolts that strike nearby surfaces and spark), a flickering white rocket-sized light (`r_rocketlight`, `gl_rl_globe`), no trail, its hum kept on it; its burst when it runs out stuck (flash, shockwaves, bolts to the walls, sparks). |
+| `qwl_orb.c` / `.h` | Orb mode's orb (KTX `k_orb`, sent as `progs/s_light.spr` with all three colour effects): a crackling white charge in QMB particles (a white sphere, thin arcs spinning round it on tilted orbits, redrawn on the orb each frame, bolts that strike nearby surfaces and spark), a flickering white rocket-sized light (`r_rocketlight`, `gl_rl_globe`), no trail, its hum kept on it, a shimmering lens round it (`qwl_warp.c`); its burst when it runs out stuck (flash, shockwaves, bolts to the walls, sparks, a ring that bends the picture); a player's teleport out to it (the picture pinched shut where they stood, bolts and sparks drawn in); `qwl_orb_mock teleport|burst` plays those two in front of you. |
+| `qwl_orb_hud.c` | The HUD's `orb` element (`hud_orb_*`, registered from `hud_common.c`'s `HUD_Init`): placed, scaled and moved like any other with `scr_newhud 1`, and drawn over the classic status bar too (`hud.c`'s `HUD_Draw` calls `QWL_Orb_HudClassic` with `scr_newhud 0`; `hud.h` declares upstream's `HUD_DrawObject` for it). A still round badge (`gfx/qwl/orb-hud.png` and its ring's `orb-ring.png`, `tools/qwl_orb_icon.py`): a red disc with the orb on it in white, lit when it's ready (popping once as it comes ready), greyed once it's thrown and on its cooldown, ringed while the thrown orb is stuck by its time left, draining; under it, small, the key bound to `cmd orb` (UNBOUND, red, with none); only while the server has orb mode on. |
+| `qwl_warp.c` / `.h` | Warps in the game's 3D view, held or timed at a point in the world: each frame the ones in sight are projected to the screen and the 3D view is copied and drawn back bent round them (a lens, a ripple, a pinch), only while one is up. |
 | `qwl_sha256.c` / `.h` | SHA-256 and base64url, for the sign-in's PKCE challenge. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
@@ -252,7 +266,7 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `leave()` | left another way (another page; the game, for SETUP): what it holds unsaved lets go |
 | `ground()` / `stage()` | its ground's own colour; how much of it is a lit stage (`qwl_ground.c`) |
 | `overlay(dt)` | over the bars and the queue box (its modal), under the screen's own |
-| `hint()` | its key hints along the footer ("ESC  back" when NULL) |
+| `hint()` | its key hints along the footer, while there is one: in a game, or under a site broadcast ("ESC  back" when NULL) |
 | `subnav` | not a function: its own tabs on the sub-bar, declared (`qwl_navtabs_t`: `label(i)`, count, `selected()`, `pick(i)`) |
 | `topnav` | ...or its tabs in the top bar, in place of the nav (same type); needs `back` |
 | `back()` | out of a place stepped into: the top bar's back and ESC |

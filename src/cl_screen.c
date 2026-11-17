@@ -23,6 +23,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 
 #include "quakedef.h"
 #include "qwl_host.h"
+#include "qwl_warp.h"
 #include <time.h>
 #include "vx_tracker.h"
 #include "gl_model.h"
@@ -949,6 +950,7 @@ void SCR_UpdateScreenPlayerView(int flags)
 				R_PostProcessScene();
 			}
 
+			QWL_Warp_Draw();         // QWLeague: orb mode's warps on the 3D view (qwl_warp.c)
 			QWL_Host_WorldGamma();   // QWLeague: the flyover under the menu (the game under its end views) in the player's gamma
 		}
 	}

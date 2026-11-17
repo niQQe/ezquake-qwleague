@@ -20,6 +20,7 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 */
 
 #include "quakedef.h"
+#include "qwl_orb.h"
 #include "gl_model.h"
 #include "cdaudio.h"
 #include "ignore.h"
@@ -3327,6 +3328,10 @@ void CL_ParseStufftext (void)
 				Cvar_SetValue(&mvd_autotrack, 0);
 			}
 		}
+	}
+	else if (!strncmp(s, "//qwl orb ", sizeof("//qwl orb ") - 1))
+	{
+		QWL_Orb_Tell(s + sizeof("//qwl orb ") - 1);   // QWLeague: orb mode's own orb, for the HUD (qwl_orb.c)
 	}
 	else if (!strncmp(s, "//vwep ", 7) && s[strlen(s) - 1] == '\n') 
 	{

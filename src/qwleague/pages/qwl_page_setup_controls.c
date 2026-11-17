@@ -2,7 +2,7 @@
 QWLeague screen — SET UP YOUR QUAKE's CONTROLS tab, in three tabs of its own:
 
 - MOVEMENT & MOUSE: forward / back / left / right / jump / rocket jump as
-  keycaps in WASD's shape; sensitivity (a slider, a field), a cm/360 helper
+  keycaps in WASD's shape, and orb mode's orb where E is; sensitivity (a slider, a field), a cm/360 helper
   from the mouse's DPI, invert.
 - SHOOTING: YOUR KEYS as tiles: the keys that fire (+fire and a weapon
   priority list: the first one you have that can fire), the keys that switch
@@ -66,6 +66,7 @@ static const ctl_action_t ctl_move[] = {
 	{ "FORWARD", "+forward" }, { "BACK", "+back" }, { "LEFT", "+moveleft" },
 	{ "RIGHT", "+moveright" }, { "JUMP", "+jump" },
 	{ "ROCKET JUMP", "weapon 7;+jump;+attack;wait;-jump;wait;-attack" },   // the usual script (SHOOTING leaves it be: it's a ;-list)
+	{ "ORB", "cmd orb" },   // orb mode's: throw the orb, or teleport to it (KTX's k_orb; the HUD's orb shows the key)
 };
 static const ctl_action_t ctl_team[] = {
 	{ "REPORT", "tp_msgreport" }, { "TOOK", "tp_msgtook" }, { "SAFE", "tp_msgsafe" },
@@ -251,19 +252,6 @@ static void C_SetAlias(const char *name, const char *value)
 	}
 	Cbuf_AddText(va("alias %s \"%s\"\n", name, value));
 	Cbuf_Execute();   // read back at once (the rows are read off it each frame)
-}
-
-// The first key bound to cmd (exactly), -1 none; *more: how many others are.
-static int C_KeyFor(const char *cmd, int *more)
-{
-	int k, first = -1;
-	if (more) *more = 0;
-	for (k = 0; k < CTL_KEYS; k++) {
-		if (strcasecmp(C_Bind(k), cmd)) continue;
-		if (first < 0) first = k;
-		else if (more) (*more)++;
-	}
-	return first;
 }
 
 // The weapon numbers (1-8) in s, in order, at most CTL_WEAPONS; how many.
@@ -459,7 +447,7 @@ static qwl_rect_t C_Card(qwl_rect_t r, const char *title, const char *line)
 static void C_Keycap(qwl_rect_t r, int a, const ctl_action_t *act)
 {
 	const float depth = 6;
-	int more, key = C_KeyFor(act->cmd, &more), id = HIT_CACT0 + a, del = HIT_CACTX0 + a;
+	int more, key = QWL_Host_KeyFor(act->cmd, &more), id = HIT_CACT0 + a, del = HIT_CACTX0 + a;
 	qbool waiting = ctl_wait == WAIT_ACTION && ctl_wait_arg == a, hot = UI_Hover() == id || UI_Hover() == del;
 	qwl_rect_t cap = Rect(r.x, r.y + (hot && !waiting ? 2 : 0), r.w, r.h - depth);
 	const char *name = waiting ? "PRESS A KEY" : key >= 0 ? UI_Upper(Key_KeynumToString(key)) : "UNBOUND";
@@ -477,12 +465,14 @@ static void C_Keycap(qwl_rect_t r, int a, const ctl_action_t *act)
 }
 
 // MOVEMENT: the keys as on a keyboard, WASD's shape: FORWARD over LEFT / BACK
-// / RIGHT, JUMP the space bar under them, ROCKET JUMP beside it.
+// / RIGHT, JUMP the space bar under them, ROCKET JUMP beside it, ORB where E
+// is (beside FORWARD, over RIGHT).
 static void C_MoveKeys(qwl_rect_t c)
 {
 	const float w = 128, h = 100, gap = 12;
 	float x = c.x + (c.w - 3 * w - 2 * gap) / 2, y = c.y + (c.h - 3 * h - 2 * gap) / 2;
 	C_Keycap(Rect(x + w + gap, y, w, h), 0, &ctl_move[0]);   // FORWARD
+	C_Keycap(Rect(x + 2 * (w + gap), y, w, h), 6, &ctl_move[6]);   // ORB
 	y += h + gap;
 	C_Keycap(Rect(x, y, w, h), 2, &ctl_move[2]);             // LEFT
 	C_Keycap(Rect(x + w + gap, y, w, h), 1, &ctl_move[1]);   // BACK
@@ -888,7 +878,7 @@ static void C_Took(int key)
 	ctl_wait = WAIT_NONE;
 	if (w == WAIT_ACTION) {
 		const ctl_action_t *act = arg >= 16 ? &ctl_team[arg - 16] : &ctl_move[arg];
-		int old = C_KeyFor(act->cmd, NULL);
+		int old = QWL_Host_KeyFor(act->cmd, NULL);
 		if (old >= 0 && old != key) C_UnbindKey(old);   // the action moves to this key (others on it stay)
 		C_BindKey(key, act->cmd);
 	}
@@ -997,7 +987,7 @@ qbool Controls_Click(int id)
 	else if (id <= HIT_CACTX_LAST) {
 		int a = id - HIT_CACTX0, k;
 		if (a >= 16 ? a - 16 < CTL_CALLS : a < CTL_MOVES) {   // (the range has room for more than there are)
-			k = C_KeyFor(a >= 16 ? ctl_team[a - 16].cmd : ctl_move[a].cmd, NULL);
+			k = QWL_Host_KeyFor(a >= 16 ? ctl_team[a - 16].cmd : ctl_move[a].cmd, NULL);
 			if (k >= 0) C_UnbindKey(k);
 		}
 	}

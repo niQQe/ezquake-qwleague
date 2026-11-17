@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
 #include "quakedef.h"
+#include "qwl_orb.h"
 #include "common_draw.h"
 #include "keys.h"
 #include "hud.h"
@@ -1538,6 +1539,7 @@ void HUD_Draw(void)
 
 	if (scr_newHud.value == 0)
 	{
+		QWL_Orb_HudClassic();   // QWLeague: orb mode's orb over the classic status bar too (qwl_orb_hud.c)
 		return;
 	}
 
