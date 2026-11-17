@@ -344,6 +344,7 @@ void Menu_QWLeague_Draw(void)
 	qbool splash_going;
 
 	UI_BeginFrame();
+	Footer_Update();   // (where the pages end, for all of the frame)
 	dt = (float)(last_frame ? min(0.1, curtime - last_frame) : 0.016);
 	last_frame = curtime;
 
@@ -366,6 +367,7 @@ void Menu_QWLeague_Draw(void)
 	}
 	else {
 		float pt = PageTime();
+		qbool foot = Footer_Needed();   // (no footer but while the game or a broadcast needs it)
 		{
 			float e = EaseOutCubic(Clamp01(pt / PG_IN));
 			if (e > 0.003f) {
@@ -376,14 +378,14 @@ void Menu_QWLeague_Draw(void)
 			// the ground again in the bars' bands, over whatever scrolled under
 			// them: the top bar's slants and the footer don't hide it themselves
 			Draw_BackdropBand(Rect(0, 0, CW, BAR_H));
-			Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
+			if (foot) Draw_BackdropBand(Rect(0, PAGE_BOTTOM, CW, FOOT_H));
 			// a page with a sub-bar scrolls under it: no band across the row,
 			// the content fading out as it nears the bar (the pill keeps its fill)
 			if (NavTabs_Shown(Page(tab)->subnav)) Draw_BackdropFade(BAR_H, SUBNAV_Y, SUBNAV_BOTTOM + 24);
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);
-		Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
+		if (foot) Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
 		Draw_QueueBox();
 		Outcome_DrawNotice(QueueBox_Rect());   // a match that fell through, told over the box
 		Draw_OfflineStrip(dt);

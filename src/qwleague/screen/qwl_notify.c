@@ -324,7 +324,7 @@ static void Nt_Toast(const qwl_notif_t *n)
 	nt_toasts[0].t0 = curtime;
 	nt_toasts[0].k = 0;
 	nt_toasts[0].live = true;
-	UI_Sound(QWL_SND_NOTIFY);
+	UI_Sound(!strcmp(n->kind, "dm") ? QWL_SND_DM : QWL_SND_NOTIFY);   // a friend's message: its own
 }
 
 // Someone asks to be your friend (qwl_friends.c sees it): a toast of its
@@ -835,6 +835,12 @@ static void SysMsg_Watch(void)
 	strlcpy(n.body, sm.text, sizeof(n.body));
 	n.created_at = (double)time(NULL);
 	Nt_Toast(&n);
+}
+
+qbool SysMsg_Check(void)
+{
+	SysMsg_Watch();
+	return SysMsg_Up();
 }
 
 qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)

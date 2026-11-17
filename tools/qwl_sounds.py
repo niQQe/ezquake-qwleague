@@ -29,6 +29,9 @@ the menu's music):
            shimmer of inharmonic partials gliding down a little
   back     cancel, a way back: the tick, lower and duller, twice
   notify   a notification arriving: a soft two-note chime over a tick
+  dm       ...a friend's message you can't see (its toast): not synthesized —
+           a clean modern UI click (ElevenLabs, tools/sounds/dm-source.wav),
+           its long quiet tail cut short and eased out
 
 The match flow's (measured off a recording of Overwatch's lobby, 60 fps, its
 audio's onsets and spectrum lined up with the frames; voice chat over it, so
@@ -109,9 +112,9 @@ The announcer saying the map's name after VS, one a map: map/<map>.wav
 comes in as it's played), its hall's tail eased out; a map without one is
 silent (UI_SoundMap).
 
-The game's, for orb mode (KTX's orb.c): the server names the first two (a
-server with orb mode on as the map loads), the client plays the third; no
-other client has them:
+The game's, for orb mode (KTX's orb.c): the server names orb_launch, orb_hum
+and orb_teleport (a server with orb mode on as the map loads), the client
+plays orb_burst; no other client has them:
   orb_launch  orb mode's orb thrown (KTX orb.c): an eerie bass swell, a nod
            to the Vore's (ElevenLabs, tools/sounds/orb-launch-source.wav), its
            long quiet tail cut short and eased out
@@ -123,6 +126,10 @@ other client has them:
            blob explosion KTX sends): a deep electric bass hit (ElevenLabs,
            tools/sounds/orb-burst-source.wav), its tail cut short and eased
            out
+  orb_teleport ...a player teleporting to their orb, where they left and
+           where they land (KTX plays it at both, for the teleporter's): an
+           electronic sci-fi blast (ElevenLabs,
+           tools/sounds/orb-teleport-source.wav), its long tail cut short
 """
 
 import functools
@@ -249,6 +256,18 @@ def snd_orb_burst():
     """To 1.3 s, where it's down some 55 dB; driven as loud as an explosion
     should be."""
     return driven_hit('orb-burst-source.wav', 1.3, 0.4, 1.8)
+
+def snd_orb_teleport():
+    """To 1.6 s (it's down some 30 dB by 1.5), its last 0.4 s eased out: its
+    long tail cut, as it plays at both ends of the teleport; driven only
+    lightly, as it's punchy already."""
+    return driven_hit('orb-teleport-source.wav', 1.6, 0.4, 1.0)
+
+def snd_dm():
+    """To 1.2 s, where it's down some 35 dB (its last 0.4 s eased out)."""
+    x = source('dm-source.wav')[:int(1.2 * SR)].copy()
+    x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
+    return x
 
 def snd_orb_hum():
     """The source as a loop over its last 0.5 s: some 1.4 s."""
@@ -621,7 +640,7 @@ def snd_vote_hit():
     return y
 
 SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
-          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'whoosh': (snd_whoosh, -13.0),
+          'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'dm': (snd_dm, -12.0), 'whoosh': (snd_whoosh, -13.0),
           'clock': (snd_clock, -21.0), 'rise': (snd_rise, -15.0), 'reveal': (snd_reveal, PEAK_DB),
           'reveal_last': (snd_reveal_last, PEAK_DB),
           'vs': (snd_vs, -7.0), 'queue': (snd_queue, PEAK_DB),
@@ -635,6 +654,7 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
           'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
           'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0),
+          'orb_teleport': (snd_orb_teleport, -3.0),
           'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
 

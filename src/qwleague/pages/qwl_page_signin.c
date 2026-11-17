@@ -313,7 +313,8 @@ static void Si_Ground(void)
 /*
 Signed out (or still checking a saved session): the whole screen is the
 sign-in — the logo over the form, both standing on the splash's ground (no
-card), how to get an account under it, a footer. Nothing of the app shows
+card), how to get an account under it; the site's broadcast along the foot
+while one's up. Nothing of the app shows
 until /api/me has said who we are. The splash glides its logo into place and
 hands it over; signed out here (no splash), the logo slams in white-hot and
 cools, and the form rises in under it.
@@ -343,12 +344,7 @@ void Draw_SignInScreen(void)
 	Draw_LoginForm(x, y);
 	Si_Text(0, y + SI_H + 24, Si_Body(12, COL_FG_DIM), HA_CENTER, CW, va("New to QWLeague? Make your account at %s", QWL_API_Host()));
 
-	// footer: the site's broadcast while one's up (an outage said before you sign in), else the console and the host
-	if (!Draw_SystemMessage(Rect(0, CH - 36, CW, 36), 40, CW - 40)) {
-		UI_HLine(0, CH - 36, CW, QWL_RGB(QWL_HEX_BORDER, 120));
-		Si_Text(40, CH - 24, Si_Body(12, COL_FG_DIM), HA_LEFT, 40, "~  console");
-		Si_Text(0, CH - 24, Si_Body(12, COL_FG_FAINT), HA_RIGHT, CW - 40, va("QWLeague client  -  %s", QWL_API_Host()));
-	}
+	Draw_SystemMessage(Rect(0, CH - FOOT_H, CW, FOOT_H), 40, CW - 40);   // the site's broadcast along the foot while one's up (an outage said before you sign in)
 	PopAlpha(o);
 }
 

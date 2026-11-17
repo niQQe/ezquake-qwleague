@@ -369,6 +369,7 @@ static const char *const snd_names[QWL_SND_COUNT] = {
 	[QWL_SND_STING_BASS] = "qwl/sting_bass.wav", [QWL_SND_POTG] = "qwl/potg.wav",
 	[QWL_SND_RANKUP_RISE] = "qwl/rankup_rise.wav", [QWL_SND_RANKUP] = "qwl/rankup.wav",
 	[QWL_SND_SPLASH_RISE] = "qwl/splash_rise.wav", [QWL_SND_SPLASH_HIT] = "qwl/splash_hit.wav",
+	[QWL_SND_DM] = "qwl/dm.wav",
 };
 static const float snd_gain[QWL_SND_COUNT] = {   // (0: as its file)
 	[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,

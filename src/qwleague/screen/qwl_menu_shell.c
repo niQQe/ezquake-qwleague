@@ -859,11 +859,35 @@ qbool Footer_Disconnect(void)
 	return false;
 }
 
+// In a game (SET UP MY QUAKE's own preview game isn't one): the footer offers
+// the way back to it.
+static qbool Footer_InGame(void)
+{
+	return cls.state >= ca_connected && !QWL_Host_PreviewMapName();
+}
+
+TRANSIENT static qbool foot_up;   // the footer up this frame (Footer_Update)
+
+void Footer_Update(void)
+{
+	foot_up = Footer_InGame() || SysMsg_Check();
+}
+
+qbool Footer_Needed(void)
+{
+	return foot_up;
+}
+
+float Footer_H(void)
+{
+	return foot_up ? FOOT_H : 0;
+}
+
 void Draw_FooterHints(const char *hint)
 {
 	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
 	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
-	qbool ingame = cls.state >= ca_connected && !QWL_Host_PreviewMapName(), said;   // (SET UP MY QUAKE's own preview game isn't one)
+	qbool ingame = Footer_InGame(), said;
 	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
 	l.track = 0.3f;
 	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
