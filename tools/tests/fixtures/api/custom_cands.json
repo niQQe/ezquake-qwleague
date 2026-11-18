@@ -1,0 +1,6 @@
+{
+ "items": [
+  { "user_id": 12, "username": "Bravo", "avatar_id": null, "friend": true, "online": true, "available": false, "reason": "member" },
+  { "user_id": 14, "username": "Delta", "avatar_id": "avatar-4", "friend": false, "online": false, "available": true, "reason": null }
+ ]
+}

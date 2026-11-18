@@ -200,7 +200,8 @@ qwl_events_state_t QWL_API_EventsState(void)
 	return ev_shown;
 }
 
-// One event, by its name; the website's others are nothing the client uses.
+// One event, by its name (a custom lobby's: qwl_api_custom.c); the website's
+// others are nothing the client uses.
 static void Ev_Dispatch(const ev_event_t *e)
 {
 	if (!strcmp(e->type, "dm")) QWLA_ChatEvent(e->data);
@@ -208,6 +209,8 @@ static void Ev_Dispatch(const ev_event_t *e)
 	         || !strcmp(e->type, "friend_removed")) friends_due = true;
 	else if (!strcmp(e->type, "friend_accepted")) friends_due = requests_due = true;
 	else if (!strcmp(e->type, "friend_request")) requests_due = true;
+	else if (!strcmp(e->type, "session_updated")) QWLA_MatchmakingDue();   // (a custom round began: no queue's beat brings it soon)
+	else QWLA_CustomEvent(e->type, e->data);
 }
 
 // The lists an event said changed, asked for again (a burst of events, one fetch).
@@ -269,7 +272,10 @@ void QWLA_EventsFrame(void)
 
 	if (state != ev_shown) {
 		Ev_Say(state, retry_sec, why);
-		if ((state == QWL_EVENTS_LIVE) != (ev_shown == QWL_EVENTS_LIVE)) QWLA_FriendsLive(state == QWL_EVENTS_LIVE);
+		if ((state == QWL_EVENTS_LIVE) != (ev_shown == QWL_EVENTS_LIVE)) {
+			QWLA_FriendsLive(state == QWL_EVENTS_LIVE);
+			QWLA_CustomLive(state == QWL_EVENTS_LIVE);
+		}
 		ev_shown = state;
 	}
 	if (signed_in) QWL_API_Me();   // (its retry kept going while no page asks, minimised or in a game: a message is placed by your id)

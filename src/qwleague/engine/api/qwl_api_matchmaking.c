@@ -89,6 +89,7 @@ static void MM_ParseSession(json_t *r, double got)
 	mm.status = MM_Status(st);
 	QWLA_CopyStr(r, "mode", mm.mode, sizeof(mm.mode));
 	mm.quick_play = QWLA_JFlag(r, "quick_play");
+	mm.custom_lobby = max(0, QWLA_JInt(r, "custom_lobby_id"));
 	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
 	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
 	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
@@ -221,6 +222,7 @@ static int MM_Beat_Job(void *p)
 				mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
 				mm.ready_window = mm.vote_window = 0;
 				mm.clans = mm.gone = mm.elo_known = mm.quick_play = false;
+				mm.custom_lobby = 0;
 				memset(mm.team_name, 0, sizeof(mm.team_name));
 				mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
 				mm.end_fault = mm.elo_delta = 0;
@@ -497,6 +499,15 @@ void QWL_API_Frame(void)
 	if (me_stale) QWL_API_Refresh();   // (your continent's write refused: what you are on is the server's again)
 	QWLA_AuthFrame();
 	QWLA_EventsFrame();
+	QWLA_CustomFrame();
+}
+
+void QWLA_MatchmakingDue(void)
+{
+	SDL_LockMutex(qwla_mutex);
+	mm_beat_at = MM_DUE;
+	if (mm.phase == QWL_MM_MATCH) mm_session_at = MM_DUE;
+	SDL_UnlockMutex(qwla_mutex);
 }
 
 // The queue and the match as they stand, into the caller's copy — only when

@@ -4,7 +4,8 @@ query string's values, and the target of an HTTP request line: what the
 sign-in's loopback listener reads (qwl_api_auth.c) from whatever the
 browser, or any page in it, sends to our port. And the allowlists for what
 the session reaches: a value a header may carry, an API base it may be sent
-to. Nothing here touches the network or the engine; tools/tests/test_url.c
+to, a name the server sends that becomes a path or a host (a map, a region).
+Nothing here touches the network or the engine; tools/tests/test_url.c
 tests it, and fuzzes it.
 */
 
@@ -76,6 +77,13 @@ void QWLA_RequestTarget(char *req, char **path, char **query)
 	*query = strchr(p, '?');
 	if (*query) *(*query)++ = '\0';
 	*path = p;
+}
+
+qbool QWLA_Chars(const char *s, const char *allowed)
+{
+	if (!*s) return false;
+	for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr(allowed, *s)) return false;
+	return true;
 }
 
 // A value that may go into a Cookie or X-CSRF-Token header: 1..n-1 bytes of

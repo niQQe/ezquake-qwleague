@@ -28,5 +28,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	QWLA_QueryGet(path, "x", value, sizeof(value));   // (the path as a query, too)
 	QWLA_TokenOk(path, sizeof(value));
 	QWLA_BaseOk(path);
+	QWLA_Chars(path, "_-");
 	return 0;
 }

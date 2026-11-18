@@ -2516,6 +2516,7 @@ def manifest(st):
     m['ramp'] = lambda: vramp(8, 512, lambda t: 255 * t * t * (3 - 2 * t), (255, 255, 255))
     m['ramp-x'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2.2, (255, 255, 255)).transpose(Image.ROTATE_90)   # nothing at its left, white at its right, rising late...
     m['ramp-x-r'] = lambda: m['ramp-x']().transpose(Image.FLIP_LEFT_RIGHT)                                      # ...and the other way
+    m['dot-tile'] = dot_tile                                                                                  # a fine dot grid, tiled (PLAY's custom lobby: the teams' ground)
     # left to right: full at the left edge easing out (a result's colour across a row)
     m['hwash'] = lambda: vramp(8, 512, lambda t: 255 * (1 - t) ** 2, (255, 255, 255)).transpose(Image.ROTATE_90)
     m['vwash'] = lambda: vramp(8, 512, lambda t: 255 * t ** 2, (255, 255, 255))   # white, strongest at its foot (a light from below, tinted)
@@ -2523,6 +2524,20 @@ def manifest(st):
     m['relic-beam'] = relic_beam
     m['relic-shaft'] = relic_shaft
     return m
+
+def dot_tile(n=8, side=256, r=2.6):
+    """n x n white dots on a transparent square, one in the middle of each cell (drawn
+    4x and scaled down, so they're round): tiled edge to edge, a grid with no seams."""
+    ss = 4
+    im = Image.new('RGBA', (side * ss, side * ss), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    step = side * ss / n
+    for i in range(n):
+        for j in range(n):
+            cx, cy = (i + 0.5) * step, (j + 0.5) * step
+            d.ellipse((cx - r * ss, cy - r * ss, cx + r * ss, cy + r * ss), fill=(255, 255, 255, 255))
+    return im.resize((side, side), Image.LANCZOS)
+
 
 def main():
     global SCALE

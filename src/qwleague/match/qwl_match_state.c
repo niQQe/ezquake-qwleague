@@ -401,6 +401,8 @@ static void Queue_Match(void)
 		case QWL_SS_BANNING: case QWL_SS_SPAWNING:
 			if (mm.status == QWL_SS_BANNING) saw_vote = true;
 			if (mm.status == QWL_SS_SPAWNING) Queue_Drawn();
+			// a custom round, straight from its lobby: the screen up for it
+			if (qstate < Q_CONNECTING && mm.custom_lobby) Match_Want(MATCH_WANT_FOUND);
 			if (qstate < Q_CONNECTING) Queue_Set(Q_CONNECTING);
 			else if (qstate == Q_CONNECTING && curtime - qstamp > MS_CONNECT_HOLD) Queue_Set(Q_LOBBY);
 			break;

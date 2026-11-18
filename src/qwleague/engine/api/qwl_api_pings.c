@@ -38,14 +38,6 @@ void QWLA_PingsInit(void)
 	if (!(pings_run = SDL_CreateMutex())) Com_Printf("QWLeague: no ping lock (%s): no ping sweeps, so no queueing\n", SDL_GetError());
 }
 
-// Whether s is all of `allowed` (plus letters and digits), and not empty.
-static qbool Pings_Chars(const char *s, const char *allowed)
-{
-	if (!*s) return false;
-	for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr(allowed, *s)) return false;
-	return true;
-}
-
 // t[key] into dst (n) whole: false when it isn't a string, or doesn't fit
 // (cut, it would be another host, another region).
 static qbool Pings_Str(json_t *t, const char *key, char *dst, size_t n)
@@ -67,7 +59,7 @@ static int Parse_Targets(json_t *root, qwla_ping_target_t *out, int max)
 		if (n == max) { QWL_TableFull("ping targets (QWL_PINGS)", max); break; }
 		// a host and a region reach a socket and a request: what they can be, whole, nothing else
 		if (!Pings_Str(t, "region", out[n].region, sizeof(out[0].region)) || !Pings_Str(t, "host", out[n].to.host, sizeof(out[0].to.host))
-		    || !Pings_Chars(out[n].region, "_-") || !Pings_Chars(out[n].to.host, ".-") || port < 1 || port > 65535)
+		    || !QWLA_Chars(out[n].region, "_-") || !QWLA_Chars(out[n].to.host, ".-") || port < 1 || port > 65535)
 			continue;
 		out[n++].to.port = (int)port;
 	}

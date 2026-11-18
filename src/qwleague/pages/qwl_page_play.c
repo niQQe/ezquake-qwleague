@@ -4,8 +4,9 @@ QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
 flare running out along the bar as you arrive). The modes across the top as
 tiles, each with its own living art (the one picked in its colour, over its
 paint); under them on the left the mode's title and its queues (ranked, the
-premade team where there is one, Quick Play) — click one to join it, more to
-join several that fit together; beside them your showcase (Draw_Showcase):
+Quick Play) — click one to join it, more to join several that fit together;
+over your showcase's right end the custom game's button (a private lobby:
+while you're in one PLAY is that lobby, qwl_page_play_custom.c); beside them your showcase (Draw_Showcase):
 the warrior, live, as you've dressed him (PROFILE > CUSTOMIZATION), arriving
 in a column of light, and you as your profile shows you, with how the mode's
 going for you. The queues you're in are the shell's box at the foot
@@ -22,6 +23,7 @@ and SEASON MAPS are files of their own (qwl_page_play.h).
 #define PL_LOCKED     0.65f      // a queue that can't join the ones you're in: this much of the ground laid over it
 #define PL_PICKED_TONE 0.5f      // a picked tile's plate: its mode's colour toned this far toward a plate's (the paint behind its art shows)
 TRANSIENT static qwl_art_clock_t art_clock = ART_CLOCK_INIT;   // the tile whose art is playing (the pointer on it), since when
+TRANSIENT static int pl_view;   // what PLAY showed last frame: 1 the queues, 2 a custom lobby (0: not yet)
 
 // The queue picked (the match's state keeps it: a search from nothing starts
 // there) — a mode across the top, its premade team, or its Quick Play queue —
@@ -40,16 +42,13 @@ static int Play_Base(void)
 // drawing
 
 
-// A base mode's queues (PL_QUEUES at most): ranked solo, its premade team if
-// it has one (Aim has none), and Quick Play if it has it (the mode's index
-// with MATCH_QUICK set). Returns how many.
+// A base mode's queues (PL_QUEUES at most): ranked solo, and Quick Play if it
+// has it (the mode's index with MATCH_QUICK set; the premade teams are gone
+// from the server: a custom game is its own button). Returns how many.
 static int Queues(int base, int *out)
 {
-	int n = 0, i;
+	int n = 0;
 	out[n++] = base;
-	if (base != MATCH_MODE_AIM)
-		for (i = MATCH_BASES; i < QWL_MODES && n < PL_QUEUES - 1; i++)
-			if (qwl_modes[i].arranged && qwl_modes[i].team_size == qwl_modes[base].team_size) out[n++] = i;
 	if (qwl_modes[base].quick_play) out[n++] = base | MATCH_QUICK;
 	return n;
 }
@@ -732,6 +731,21 @@ static void Draw_Play(float dt)
 		Room_Draw();
 		return;
 	}
+	{   // the queues or the lobby: a switch between them in place, the page arriving again (each its own entrance)
+		int view = Match_QueueState() == Q_IDLE && PlayCustom_Up() ? 2 : 1;
+		if (view != pl_view) {
+			if (pl_view) {
+				qwl_page_t0 = UI_Now();
+				UI_Sound(QWL_SND_WHOOSH);
+			}
+			if (pl_view == 2) PlayCustom_Forget();   // (out of the lobby: what was open in it shut)
+			pl_view = view;
+		}
+		if (view == 2) {   // in a custom lobby: it (a round of it is a match: the flow's)
+			PlayCustom_Draw(dt);
+			return;
+		}
+	}
 	// the modes drop in, one after another
 	for (i = 0; i < MATCH_BASES; i++) {
 		float e = In(0.05f + 0.05f * i, 0.35f), old = PushAlpha(e);
@@ -741,6 +755,11 @@ static void Draw_Play(float dt)
 	// low in the room: the showcase a little over what the search is doing, the mode's column
 	// down to it; his head up as far as the modes allow
 	Draw_Showcase(Rect(cx - SC_STAGE_W / 2, bar - WP(64) - SC_H, x1 - (cx - SC_STAGE_W / 2), SC_H), top, In(PL_LIGHT_AT, 0.6f), dt);   // (with his light): he stands in the room's middle
+	{   // the custom game's button over the showcase's right end
+		float e = In(0.3f, 0.4f), old = PushAlpha(e);
+		PlayCustom_Button(x1, bar - WP(64) - SC_H - WP(14) + WP(10) * (1 - e));
+		PopAlpha(old);
+	}
 	Draw_Left(x0, bar - WP(64), In(0.2f, 0.45f));   // its foot on the showcase's
 	Draw_QueueBar(cx, bar);   // the servers' bar all along the foot, what the search is doing over it
 	PlayDock_Draw(Rect(-qwl_ui.ox, PAGE_BOTTOM - WP(PL_DOCK_H), CW + 2 * qwl_ui.ox, WP(PL_DOCK_H)), x0, x1, In(0.32f, 0.45f), dt);
@@ -751,6 +770,7 @@ static void Draw_Play(float dt)
 
 static qbool Play_Click(int id)
 {
+	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Click(id);
 	if (id >= HIT_TILE0 && id <= HIT_TILE_LAST) {
 		if (Play_Base() != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are the match's state's)
 			Match_Pick(id - HIT_TILE0);
@@ -763,6 +783,7 @@ static qbool Play_Click(int id)
 		if (Match_QueueState() == Q_IDLE) Match_Pick(q[pick]);
 		Match_QueueToggle(q[pick]);   // start, join or leave (one that doesn't fit does nothing)
 	}
+	else if (id == HIT_PL_CUSTOM) PlayCustom_Enter(Play_Base());
 	else if (id == HIT_PL_CARD) Profile_Open(NULL);
 	else if (id == HIT_PL_LADDER) Ladder_Open(Play_Base());
 	else if (id == HIT_PL_MAPS) PlayMaps_Open();
@@ -776,6 +797,7 @@ static qbool Play_Click(int id)
 static qbool Play_Key(int key, wchar unichar)
 {
 	if (PlayMaps_Up()) return PlayMaps_Key(key);
+	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Key(key, unichar);
 	if (Match_QueueState() == Q_INGAME) {   // in a match: ENTER back to its game (rejoined, if you left it)
 		if (key != K_ENTER && key != K_SPACE) return false;
 		Match_QueueAct();
@@ -837,7 +859,9 @@ static void Play_Leave(void)
 // Its keys along the footer: in your match, back to it.
 static const char *Play_Hint(void)
 {
-	return Match_QueueState() == Q_INGAME ? "ENTER  back to the game      ESC  back" : "ENTER  find match      1 - 5  mode      ESC  back";
+	if (Match_QueueState() == Q_INGAME) return "ENTER  back to the game      ESC  back";
+	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return "WHEEL  scroll      ESC  back";
+	return "ENTER  find match      1 - 5  mode      ESC  back";
 }
 
 const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = PlayDock_Mouse,

@@ -16,6 +16,7 @@ The public interface is qwl_api.h.
   qwl_api_matchmaking.c  the queue, the match it finds, who's searching
   qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
+  qwl_api_custom.c   custom games: your lobby, its changes, invites
   qwl_api_chat.c     direct messages: this session's conversations, sending
   qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
   qwl_api_sse.c      ...its wire: server-sent events read from any chunks
@@ -111,6 +112,9 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...) __attribute__((fo
 const char *QWLA_UrlName(char *buf, size_t n, const char *name);
 qbool QWLA_QueryGet(const char *query, const char *key, char *out, size_t n);
 void  QWLA_RequestTarget(char *req, char **path, char **query);
+// ...s is letters and digits and the bytes of `allowed` only, and not empty
+// (a map name: "_-", a host: ".-"; c-standard §12's allowlists)...
+qbool QWLA_Chars(const char *s, const char *allowed);
 // ...s fits a Cookie / X-CSRF-Token header: 1..n-1 bytes of [A-Za-z0-9._~-].
 // What reads a session value (the environment, the session file, Set-Cookie)
 // checks it here once; nothing past it does...
@@ -203,6 +207,17 @@ void  QWLA_FriendRequestsStale(void);
 void  QWLA_FriendsLive(qbool live);
 // ...and a friend's name off the list held ("" when they aren't in it). Under qwla_mutex.
 void  QWLA_FriendName(int user_id, char *dst, size_t n);
+// qwl_api_custom.c, main thread: an event handed on (a custom lobby's acted
+// on: its snapshots asked for again, a removal kept for the screen to say;
+// any other, and data that isn't JSON, ignored); each frame, the lobby kept
+// known and your presence in it beat; and whether the stream is up (live: the
+// lobby waits for its word).
+void  QWLA_CustomEvent(const char *type, const char *data);
+void  QWLA_CustomFrame(void);
+void  QWLA_CustomLive(qbool live);
+// qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
+// now (a custom round began: its match is found at once, not on the idle beat).
+void  QWLA_MatchmakingDue(void);
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //

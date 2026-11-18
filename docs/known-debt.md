@@ -32,7 +32,7 @@ Counts are as of this file's last edit.
   today, but not explicit). No symbols are kept for crash triage.
 
 **Structure and size**
-- **Big headers:** `engine/api/qwl_api.h` (~1000 lines), `screen/qwl_menu.h`
+- **Big headers:** `engine/api/qwl_api.h` (~1250 lines), `screen/qwl_menu.h`
   (~580) and `ui/qwl_ui.h` (~550) are past the header size; split each by
   area behind its one header.
 - **Big files**, each to split with the next batch of `CMakeLists.txt`

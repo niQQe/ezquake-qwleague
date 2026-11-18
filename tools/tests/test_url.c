@@ -68,6 +68,11 @@ int main(void)
 	CHECK_STR(QWLA_UrlName(seg, sizeof(seg), "\xe5"), "%E5");
 	CHECK(strlen(QWLA_UrlName(seg, 5, "abcdefgh")) < 5);   // never past its buffer
 
+	CHECK(QWLA_Chars("dm2dmm4", "_-") && QWLA_Chars("end_2-b", "_-"));   // a map name
+	CHECK(!QWLA_Chars("", "_-"));                                    // none isn't one
+	CHECK(!QWLA_Chars("../evil", "_-") && !QWLA_Chars("a b", "_-") && !QWLA_Chars("se;quit", "_-"));
+	CHECK(QWLA_Chars("se.qwleague.com", ".-") && !QWLA_Chars("se_x", ".-"));   // a host: dots, no underscore
+	CHECK(!QWLA_Chars("caf\xc3\xa9", "_-"));                          // letters past ASCII aren't
 	CHECK(QWLA_TokenOk("aB3_-.~x", 16));
 	CHECK(!QWLA_TokenOk("", 16));                       // none isn't a session
 	CHECK(!QWLA_TokenOk("abc\r\nX-Evil: 1", 64));      // a header split

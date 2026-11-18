@@ -5,7 +5,8 @@ apart: through the real cache and the jobs it runs (here, where submitted).
 The stub clock jumps a day a run, so every snapshot is due again. The servers
 to ping are parsed straight off the input (their sweep would ping what it
 read), who you are (what signing in reads), and a direct message (the
-event stream's data, and a send's answer). The seed corpus is the real answers in fixtures/api/.
+event stream's data, and a send's answer), and a custom lobby's removal.
+The seed corpus is the answers in fixtures/api/.
 */
 
 #include "quakedef.h"
@@ -32,6 +33,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_sachs_t sachs;
 	static qwl_chat_list_t chats;
 	static qwl_chat_thread_t chat;
+	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
 	if (!started) {
 		Fake_Start(0);
 		qwla_me.id = 1;   // (so a message can be to you, or yours)
@@ -77,6 +79,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_Runes();
 		QWL_API_MatchReward(1, &rw);
 		QWL_API_ChatSend(2, "p", "x");   // (its answer: the input)
+		QWL_API_Custom(&custom);
+		QWL_API_CustomPool("aim", &cpool);
+		QWL_API_CustomCandidates(7, "", &cands);
+		QWL_API_CustomInvites(&pends);
 		Fake_Drain();
 	}
 	Fake_Answer(NULL, 0);
@@ -90,6 +96,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			body[size] = '\0';
 			QWLA_ParseMe(body, &me);
 			QWLA_ChatEvent(body);   // (a `dm` event's data: the stream hands it over as a string too)
+			QWLA_CustomEvent("custom_removed", body);   // (a custom lobby's word, the same way)
 			QWL_API_ChatList(&chats);
 			QWL_API_ChatThread(2, &chat);
 		}

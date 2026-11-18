@@ -658,6 +658,66 @@ static void Threads(void)
 	printf("threads: %d frames, %d requests\n", frames, Fake_Requests());
 }
 
+// A custom game's reads (fixtures written by hand: a lobby is a session's):
+// the lobby whole, and what its parser drops — a map or a server whose name
+// isn't [A-Za-z0-9_-] or doesn't fit, ban bits other than GL / LG, a seat it
+// doesn't know (the bench); the pool, who to invite, the invites to you; an
+// event's word.
+static void Custom(void)
+{
+	static qwl_custom_t L;
+	static qwl_cl_pool_t pool;
+	static qwl_cl_cands_t cands;
+	static qwl_cl_pends_t pends;
+	qwl_cl_outcome_t o;
+	int gen0;
+
+	GET(QWL_API_Custom(&L));
+	READY(L);
+	CHECK(L.id == 7 && L.status == QWL_CL_OPEN && L.is_captain && L.captain_id == 11);
+	CHECK_STR(L.mode, "aim");
+	CHECK(L.team_size == 1 && L.playall && L.antilag && L.antilag_available && L.session_id == 0);
+	CHECK(L.map_n == 3);                                            // "../../evil" and the 36-letter name dropped
+	CHECK_STR(L.maps[0], "end2");
+	CHECK_STR(L.maps[1], "dmm4_3");
+	CHECK_STR(L.maps[2], "end2");
+	CHECK(L.bans[0] == (QWL_CL_BAN_GL | QWL_CL_BAN_LG) && L.bans[2] == L.bans[0]);   // a map listed twice: its bans both times
+	CHECK(L.bans[1] == (QWL_CL_BAN_GL | QWL_CL_BAN_LG));           // 255: only GL and LG kept
+	CHECK(L.server_n == 2);                                         // "se;quit" dropped
+	CHECK(L.servers[0].ping == 18 && L.servers[0].antilag && L.servers[0].available);
+	CHECK_STR(L.servers[1].region, "de");
+	CHECK(L.servers[1].ping == -1 && !L.servers[1].available);     // null: not measured
+	CHECK(L.member_n == 2 && L.members[0].seat == QWL_SEAT_TEAM1 && L.members[1].seat == QWL_SEAT_BENCH);   // "team9": the bench
+	CHECK(L.invite_n == 1 && L.invites[0].id == 31);
+	CHECK_STR(L.start_blocker, "Both teams need 1 player.");
+
+	GET(QWL_API_CustomPool("aim", &pool));
+	READY(pool);
+	CHECK(pool.count == 4);                                         // "evil map" dropped
+	CHECK_STR(pool.maps[3], "povdmm4b");
+	GET(QWL_API_CustomCandidates(7, "", &cands));
+	READY(cands);
+	CHECK(cands.count == 2 && cands.items[0].friend_ && !cands.items[0].available && cands.items[1].available);
+	CHECK_STR(cands.items[0].reason, "member");
+	GET(QWL_API_CustomInvites(&pends));
+	READY(pends);
+	CHECK(pends.count == 2 && pends.items[0].id == 41);
+	CHECK_STR(pends.items[0].from, "Echo");
+
+	// the event stream's word: a removal kept to be said; data that isn't JSON, nothing kept
+	o = QWL_API_CustomOutcome();
+	gen0 = o.removed_gen;
+	QWLA_CustomEvent("custom_removed", "{\"reason\":\"kicked\"}");
+	o = QWL_API_CustomOutcome();
+	CHECK(o.removed_gen == gen0 + 1);
+	CHECK_STR(o.removed, "kicked");
+	QWLA_CustomEvent("custom_removed", "not json");
+	o = QWL_API_CustomOutcome();
+	CHECK_STR(o.removed, "");
+	QWLA_CustomEvent("custom_lobby_updated", "{}");   // (asked for again: no crash, nothing said)
+	CHECK(QWL_API_CustomOutcome().removed_gen == gen0 + 2);
+}
+
 int main(int argc, char **argv)
 {
 	qbool threads = argc > 1 && !strcmp(argv[1], "threads");
@@ -672,6 +732,7 @@ int main(int argc, char **argv)
 		PingTargets();
 		Me();
 		Chat();
+		Custom();
 	}
 	return QWL_TEST_END();
 }

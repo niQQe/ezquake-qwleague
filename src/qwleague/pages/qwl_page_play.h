@@ -5,13 +5,17 @@ sees page_play):
   qwl_page_play.c       the modes, the queue picked's column, your showcase; the page
   qwl_page_play_dock.c  where you're matched: the bar along the foot (continent, max ping)
   qwl_page_play_maps.c  SEASON MAPS, the modal (the page's overlay)
+  qwl_page_play_custom.c  the custom game: its button over the showcase, the lobby (PLAY while you're in one)
+  qwl_page_play_series.c  ...the lobby's series card: its maps in order, the pool they're added from
 */
 #ifndef QWL_PAGE_PLAY_H
 #define QWL_PAGE_PLAY_H
 
 #include "qwl_match.h"
 
-#define PL_QUEUES     3          // a mode's queues at most: ranked solo, its premade team, Quick Play
+#define PL_QUEUES     3          // a mode's queues at most (ranked solo, Quick Play); the column laid out for three, as when
+                                 // the premade teams had the middle one: it stands where it did
+#define PL_CU_HITS    320        // the custom lobby's regions
 #define PL_CONTINENTS 8          // where you're matched: the continents at most
 #define SC_GAMES      5          // your showcase: the latest games listed
 
@@ -24,10 +28,12 @@ enum {
 	HIT_PL_CARD,                                                              // your card: your profile...
 	HIT_PL_GAME0, HIT_PL_GAME_LAST = HIT_PL_GAME0 + SC_GAMES - 1,             // ...your latest games: their reports
 	HIT_PL_MAPS, HIT_PL_LADDER,                                               // the square buttons under the queues: the season's maps, the mode's ladder
+	HIT_PL_CUSTOM,                                                            // the custom game's button, over the showcase
 	HIT_PM_OUT, HIT_PM_CLOSE,                                                 // SEASON MAPS (the modal): outside it, CLOSE...
-	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1           // ...its queues' tabs
+	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1,          // ...its queues' tabs
+	HIT_CU0, HIT_CU_LAST = HIT_CU0 + PL_CU_HITS - 1                          // the custom lobby (qwl_page_play_custom.c numbers them)
 };
-typedef char pl_hits_fit[(int)HIT_PM_TAB_LAST < (int)QWL_HITS_LADDER ? 1 : -1];   // its ids stay under the next page's
+typedef char pl_hits_fit[(int)HIT_CU_LAST < (int)QWL_HITS_LADDER ? 1 : -1];   // its ids stay under the next page's
 
 int   Play_Picked(void);   // the queue picked (the match's state keeps it), MATCH_QUICK off
 
@@ -48,5 +54,68 @@ qbool PlayMaps_Up(void);
 qbool PlayMaps_Key(int key);
 qbool PlayMaps_Click(int id);
 void  PlayMaps_Prefetch(void);   // its pools there when it opens
+
+// The custom game: while you're in a lobby (PlayCustom_Up) PLAY is it — its
+// draw, clicks (all of the page's) and keys; PlayCustom_Forget as PLAY
+// leaves it (what was open in it shut). Its button over the showcase's right
+// end (HIT_PL_CUSTOM; right: its right edge, bottom: its foot), pressed
+// (PlayCustom_Enter): a lobby made (set to the mode `base`) or yours shown.
+// Main thread.
+qbool PlayCustom_Up(void);
+void  PlayCustom_Draw(float dt);
+qbool PlayCustom_Click(int id);
+qbool PlayCustom_Key(int key, wchar unichar);
+void  PlayCustom_Forget(void);
+void  PlayCustom_Button(float right, float bottom);
+void  PlayCustom_Enter(int base);
+
+// ---- the lobby's insides, shared by its two files
+
+// its regions, from HIT_CU0
+#define CU_MODES 4   // the modes a lobby takes (the server's CUSTOM_MODES)
+#define CU_FMTS  2   // ...its series' formats: best of, play all
+enum {
+	CU_LEAVE, CU_CLOSE, CU_START, CU_ABORT,
+	// a player's actions (the captain's)...
+	CU_SWAP0, CU_BENCH0 = CU_SWAP0 + QWL_CL_MEMBERS, CU_CAPT0 = CU_BENCH0 + QWL_CL_MEMBERS,
+	CU_KICK0 = CU_CAPT0 + QWL_CL_MEMBERS, CU_T1_0 = CU_KICK0 + QWL_CL_MEMBERS, CU_T2_0 = CU_T1_0 + QWL_CL_MEMBERS,
+	CU_REVOKE0 = CU_T2_0 + QWL_CL_MEMBERS,   // ...an invite taken back
+	// a map: out, earlier, later, its bans (aim); a map to add
+	CU_MAPX0 = CU_REVOKE0 + QWL_CL_INVITES, CU_MAPL0 = CU_MAPX0 + QWL_CL_MAPS, CU_MAPR0 = CU_MAPL0 + QWL_CL_MAPS,
+	CU_GL0 = CU_MAPR0 + QWL_CL_MAPS, CU_LG0 = CU_GL0 + QWL_CL_MAPS,
+	CU_POOL0 = CU_LG0 + QWL_CL_MAPS,
+	// the dropdowns (UI_Dropdown's ids): the mode's, the server's, the series'
+	CU_MODE = CU_POOL0 + QWL_CL_POOL, CU_MODE_LAST = CU_MODE + CU_MODES + 1,
+	CU_SERVER, CU_SERVER_LAST = CU_SERVER + QWL_CL_SERVERS + 1,
+	CU_FMT, CU_FMT_LAST = CU_FMT + CU_FMTS + 1,
+	CU_ANTILAG, CU_SEARCH, CU_INVLIST,   // antilag, the search, the invite list's ground (its wheel)
+	CU_INV0,                             // an invite
+	// a player's slot, a map's card: their own ground (their actions show under the pointer)
+	CU_SLOT0 = CU_INV0 + QWL_CL_FOUND, CU_CARD0 = CU_SLOT0 + QWL_CL_MEMBERS,
+	CU_HITS = CU_CARD0 + QWL_CL_MAPS
+};
+typedef char cu_hits_fit[CU_HITS <= PL_CU_HITS ? 1 : -1];
+
+#define CU_PAD      WP(24)    // inside a card
+#define CU_RAD      WP(12)    // a slot's, a map's corners
+
+// qwl_page_play_custom.c: whether the captain can change it now (it's
+// theirs, no round on); a card's title (SERIES, SETTINGS...: its height);
+// whether the pointer is on region `region` or on any of the n ids `also`
+// (its own actions: under it, they show). Regions are from HIT_CU0.
+qbool PlCu_Mine(const qwl_custom_t *L);
+float PlCu_Title(float x, float y, const char *text);
+qbool PlCu_On(int region, const int *also, int n);
+
+// qwl_page_play_series.c: the maps as shown (the edit on its way, else the
+// server's), how many; the series card's height in w (the pool's fetch
+// asked, the captain's), and it drawn in r (its cards gliding at the frame's
+// dt); a press of one of its regions (`at`, from HIT_CU0: false, not its);
+// the edit dropped (the server's list again: a mode changed, the lobby gone).
+int   PlCu_MapCount(const qwl_custom_t *L);
+float PlCu_SeriesH(const qwl_custom_t *L, float w);
+void  PlCu_SeriesDraw(qwl_rect_t r, const qwl_custom_t *L, float dt);
+qbool PlCu_SeriesClick(const qwl_custom_t *L, int at);
+void  PlCu_SeriesForget(void);
 
 #endif

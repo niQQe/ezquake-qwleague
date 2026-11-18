@@ -1,0 +1,32 @@
+{
+ "lobby": {
+  "id": 7,
+  "kind": "custom",
+  "status": "open",
+  "captain_id": 11,
+  "is_captain": true,
+  "mode": "aim",
+  "team_size": 1,
+  "map_list": ["end2", "../../evil", "dmm4_3", "a_map_name_far_too_long_to_fit_in_32", "end2"],
+  "series_format": "fixed",
+  "region": "se",
+  "servers": [
+   { "region": "se", "ping": 18.4, "antilag": true, "available": true },
+   { "region": "se;quit", "ping": 20, "antilag": false, "available": true },
+   { "region": "de", "ping": null, "antilag": false, "available": false }
+  ],
+  "antilag": true,
+  "antilag_available": true,
+  "map_bans": { "end2": 80, "dmm4_3": 255 },
+  "session_id": null,
+  "members": [
+   { "user_id": 11, "seat": "team1", "joined_at": 1700000000, "username": "Alpha", "avatar_id": "avatar-1", "country": "SE" },
+   { "user_id": 12, "seat": "team9", "joined_at": 1700000010, "username": "Bravo", "avatar_id": null, "country": null }
+  ],
+  "invites": [
+   { "id": 31, "user_id": 13, "username": "Charlie", "avatar_id": "avatar-3" }
+  ],
+  "start_blocker": "Both teams need 1 player.",
+  "max_maps": 9
+ }
+}

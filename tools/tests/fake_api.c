@@ -46,6 +46,8 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/shop/balance", "shop" },             { "/api/shop/reward/", "reward" },
 	{ "/api/tournaments/", "tournament" },        { "/api/tournaments", "tournaments" },
 	{ "/api/sessions/", "highlights" },
+	{ "/api/custom/mine", "custom_mine" },        { "/api/custom/map-options", "custom_maps" },
+	{ "/api/custom/invites/pending", "custom_pending" },
 };
 
 // A tournament's and a player's answers by what follows their name.
@@ -59,6 +61,7 @@ static const char *Fixture(const char *path)
 		if (strstr(path, "/teams")) return "teams";
 	}
 	if (!strncmp(path, "/api/session/", 13) && strstr(path, "/achievements")) return "session_achievements";
+	if (!strncmp(path, "/api/custom/", 12) && strstr(path, "/invite-candidates")) return "custom_cands";
 	if (!strncmp(path, "/api/user/", 10)) {
 		if (strstr(path, "/career")) return "career";
 		if (strstr(path, "/matches")) return "user_matches";

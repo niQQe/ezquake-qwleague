@@ -524,20 +524,25 @@ static void Lobby_Title(const qwl_room_t *L, float lgap, float left, float e)
 	PopAlpha(old);
 }
 
-// Over it all: as it comes in, VOTE FOR YOUR MAPS (the announcer saying it);
-// once drawn, VOTE CLOSED in red, the maps drawn revealed under it as it
+// Over it all: as it comes in, VOTE FOR YOUR MAPS (the announcer saying it;
+// a custom round has no vote: neither); once drawn, VOTE CLOSED (a custom
+// round's CUSTOM GAME) in red, the maps drawn revealed under it as it
 // goes, then ENTERING GAME (its server's joined by the state, Lobby_JoinAt
 // in; should it not be, why). t: the lobby's clock, rt the reveal's; heard_*:
 // as last heard.
 static void Lobby_Phases(float t, float rt, float heard_t, float heard_rt)
 {
-	Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, LB_TITLE, QWL_HEX_PHASE);
-	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
-	MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_HIT_AT, QWL_SND_VOTE_HIT);
+	const qwl_mm_t *mt = Match_Session();
+	qbool custom = mt && mt->custom_lobby;   // a custom round: its maps were set in its lobby, no vote
+	if (!custom) {
+		Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, LB_TITLE, QWL_HEX_PHASE);
+		MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
+		MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_HIT_AT, QWL_SND_VOTE_HIT);
+	}
 	if (lb.n_drawn) {
 		float ju = rt - LB_REVEAL_AT - Reveal_JoinAt(lb.n_drawn);
 		Reveal_Draw(rt - LB_REVEAL_AT, heard_rt - LB_REVEAL_AT, lb.drawn, lb.n_drawn);
-		Match_PhaseBand(rt, PHASE_SECS, "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
+		Match_PhaseBand(rt, PHASE_SECS, custom ? "CUSTOM GAME" : "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
 		if (ju >= 0) Join_Draw(ju, "ENTERING GAME", Match_Stalled());
 		MatchFx_Cue(heard_rt, rt, LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn), QWL_SND_ENTER);
 		lb.heard_rt = rt;

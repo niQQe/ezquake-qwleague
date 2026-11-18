@@ -724,6 +724,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_play.c
         ${QWL_DIR}/pages/qwl_page_play_dock.c
         ${QWL_DIR}/pages/qwl_page_play_maps.c
+        ${QWL_DIR}/pages/qwl_page_play_custom.c
+        ${QWL_DIR}/pages/qwl_page_play_series.c
         ${QWL_DIR}/pages/qwl_page_profile.c
         ${QWL_DIR}/pages/qwl_page_profile_achievements.c
         ${QWL_DIR}/pages/qwl_page_profile_mastery.c
@@ -766,6 +768,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_notify.c
         ${QWL_DIR}/engine/api/qwl_api_pings.c
         ${QWL_DIR}/engine/api/qwl_api_friends.c
+        ${QWL_DIR}/engine/api/qwl_api_custom.c
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c

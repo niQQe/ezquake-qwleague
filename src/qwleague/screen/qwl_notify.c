@@ -18,6 +18,9 @@ its button when it asks something; it goes after a few seconds
 
 The site's broadcast (an admin's banner) lives here too: the footer becomes
 it while it's up, and a new one toasts (Draw_SystemMessage, at the end).
+And a custom game's word (the web's popups): an invite to you toasts (ACCEPT
+joins the lobby, its cross declines), and a change of yours refused or your
+removal from a lobby is said (Nt_WatchCustom).
 
 qwl_mock_notes puts examples in (off by default, the dev client too);
 qwl_toast <n> toasts the n-th example.
@@ -53,6 +56,7 @@ enum {
 #define NT_BTN_H    WP(30)                               // ...the button, under it all
 #define NT_TOAST_W  WP(410)
 #define NT_TOAST_S  7.0                                  // a toast's seconds on screen (one that asks: twice)
+#define NT_INVITE_S 45.0                                 // ...an invite to a custom game
 #define NT_WASH_A   0.12f                                // a lit card: its tone washed in from the right this strongly...
 #define NT_WASH_W   0.5f                                 // ...across this much of it
 
@@ -87,6 +91,7 @@ static const struct { const char *kind, *label, *icon; int tone; qbool asks; } n
 	{ "signup_needs_mapping",          "ADMIN",         "icon-profile",  TONE_NEUTRAL, false },
 	{ "friend_request",                "FRIENDS",       "icon-friends",  TONE_ACCENT,  true  },   // (the client's own: a toast, never in the feed)
 	{ "dm",                            "MESSAGE",       "icon-feedback", TONE_ACCENT,  true  },   // (the client's own: a message)
+	{ "custom_invite",                 "CUSTOM GAME",   "icon-users",    TONE_ACCENT,  true  },   // (the client's own: invited to a lobby)
 	{ "client_problem",                "PROBLEM",       "icon-alert",    TONE_LOSS,    false },   // (the client's own: something it tried failed)
 	{ "system_info",                   "FROM QWLEAGUE", "icon-bell",     TONE_ACCENT,  false },   // (the site's broadcast, a new one: SysMsg_Watch)
 	{ "system_warning",                "FROM QWLEAGUE", "icon-alert",    TONE_GOLD,    false },
@@ -191,7 +196,7 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_WEB } nt_dest_t;
+typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_WEB } nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
@@ -199,6 +204,7 @@ static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
 	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
 	if (!strcmp(n->kind, "dm")) return n->peer_id ? NT_CHAT : NT_NOWHERE;
+	if (!strcmp(n->kind, "custom_invite")) return n->invite_id ? NT_CUSTOM : NT_NOWHERE;
 	if (strstr(n->kind, "_match_ready")) return NT_WEB;   // the lobby: joining happens on the web
 	if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
 		return n->tslug[0] ? NT_WEB : NT_NOWHERE;   // decided in the tournament's Manage
@@ -216,6 +222,7 @@ static void Nt_Follow(const qwl_notif_t *n)
 		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
 		case NT_FRIENDS:    if (!Friends_IsOpen()) Friends_Toggle(); break;
 		case NT_CHAT:       Friends_OpenChat(n->peer_id, n->title); break;
+		case NT_CUSTOM:     QWL_API_CustomAccept(n->invite_id); Page_Go(TAB_PLAY); break;   // in: PLAY is the lobby once it's yours
 		case NT_WEB:
 			if (strstr(n->kind, "_match_ready")) QWL_API_OpenSite(n->session_id > 0 ? va("/match/%d", n->session_id) : "/play");
 			else QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug));
@@ -233,6 +240,7 @@ static qbool Nt_HasButton(const qwl_notif_t *n)
 static const char *Nt_ButtonLabel(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "dm")) return "REPLY";
+	if (!strcmp(n->kind, "custom_invite")) return "ACCEPT";
 	return strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
 }
 
@@ -369,7 +377,66 @@ void Notify_Problem(const char *title, const char *why)
 
 static double Nt_ToastLife(const qwl_notif_t *n)
 {
+	if (!strcmp(n->kind, "custom_invite")) return NT_INVITE_S;
 	return Nt_HasButton(n) ? NT_TOAST_S * 2 : NT_TOAST_S;
+}
+
+// Invited to someone's custom game: a toast that says who and to what, its
+// button joining the lobby, its cross declining (the invite's still open
+// when it just runs out, as the web's).
+static void Nt_CustomInvite(int invite_id, const char *from, const char *mode)
+{
+	qwl_notif_t n;
+	memset(&n, 0, sizeof(n));   // id 0: the client's own, as a friend request's
+	strlcpy(n.kind, "custom_invite", sizeof(n.kind));
+	snprintf(n.title, sizeof(n.title), "%s invited you", from);   // (cut: a long name, for a title)
+	snprintf(n.body, sizeof(n.body), "A Custom game - %s. Private, unranked.", UI_Upper(mode));
+	n.invite_id = invite_id;
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
+}
+
+// A custom game's word, whatever page is up (the web's popups): an invite to
+// you toasted once (each new one, while you're in no lobby of your own: the
+// oldest first, so the newest lands on top); a change of yours refused, and
+// your being taken out of a lobby, said.
+#define NT_SEEN_INVITES (QWL_CL_PENDING * 2)
+TRANSIENT static int nt_seen_invite[NT_SEEN_INVITES];   // the invites toasted already (ids), oldest first
+TRANSIENT static int nt_seen_invite_n;
+TRANSIENT static int nt_cl_error_gen = -1, nt_cl_removed_gen = -1;   // the outcome's, as last said (-1: not yet read)
+TRANSIENT static qwl_cl_pends_t nt_pends;
+TRANSIENT static qwl_custom_t   nt_lobby;
+
+// Whether invite id was toasted already; it's noted as toasted now (the
+// oldest forgotten when the list is full).
+static qbool Nt_InviteSeen(int id)
+{
+	int i;
+	for (i = 0; i < nt_seen_invite_n; i++) if (nt_seen_invite[i] == id) return true;
+	if (nt_seen_invite_n == NT_SEEN_INVITES) {
+		memmove(nt_seen_invite, nt_seen_invite + 1, (NT_SEEN_INVITES - 1) * sizeof(nt_seen_invite[0]));
+		nt_seen_invite_n--;
+	}
+	nt_seen_invite[nt_seen_invite_n++] = id;
+	return false;
+}
+
+static void Nt_WatchCustom(void)
+{
+	qwl_cl_outcome_t o = QWL_API_CustomOutcome();
+	int i;
+	QWL_API_Custom(&nt_lobby);
+	QWL_API_CustomInvites(&nt_pends);
+	for (i = nt_pends.count - 1; i >= 0; i--) {
+		const qwl_cl_pend_t *v = &nt_pends.items[i];
+		if (!Nt_InviteSeen(v->id) && nt_lobby.status == QWL_CL_NONE) Nt_CustomInvite(v->id, v->from, v->mode);
+	}
+	if (nt_cl_error_gen >= 0 && o.error_gen != nt_cl_error_gen && o.error[0]) Notify_Problem("Custom game", o.error);
+	nt_cl_error_gen = o.error_gen;
+	if (nt_cl_removed_gen >= 0 && o.removed_gen != nt_cl_removed_gen)
+		Notify_Problem("Custom game",
+		               !strcmp(o.removed, "closed") ? "The captain closed the Custom game." : "You were removed from the Custom game.");
+	nt_cl_removed_gen = o.removed_gen;
 }
 
 // The feed: what came back with the examples (when they're in), newest
@@ -701,6 +768,7 @@ static void Nt_Toasts(float dt)
 		if (button) Nt_Button(r.x + NT_TEXT_X, by, n, k, false);
 		UI_Fill(Rect(r.x + WP(12), r.y + r.h - 3, (r.w - WP(24)) * left, 2), Nt_Tone(Nt_Face(n->kind), 200));   // its time, running down
 		Draw_Cross(cross, xid, 0.4f + 0.6f * k);
+		if (UI_Hover() == xid && !strcmp(n->kind, "custom_invite")) UI_Tooltip("DECLINE");
 		PopAlpha(o);
 		y += (r.h + WP(10)) * e;
 	}
@@ -709,6 +777,7 @@ static void Nt_Toasts(float dt)
 void Notify_Draw(float dt)
 {
 	Nt_Feed();   // kept fresh on every page: the toasts come from it
+	Nt_WatchCustom();   // ...and a custom game's word
 	if (!Side_Draw(&nt_side, dt, Nt_Panel)) Nt_Toasts(dt);   // (the toasts while it's shut)
 }
 
@@ -719,6 +788,8 @@ void Notify_Draw(float dt)
 qbool Notify_Click(int id)
 {
 	if (id >= HIT_NT_TX0 && id <= HIT_NT_TX_LAST) {
+		const qwl_notif_t *n = &nt_toasts[id - HIT_NT_TX0].n;
+		if (!strcmp(n->kind, "custom_invite") && n->invite_id) QWL_API_CustomDecline(n->invite_id);   // (the web's cross declines it)
 		nt_toasts[id - HIT_NT_TX0].live = false;
 		return true;
 	}

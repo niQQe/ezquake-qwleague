@@ -35,7 +35,8 @@ INC="-I$HERE -I$HERE/stub -I$ENG -I$API $(pkg-config --cflags sdl2 jansson opus)
 LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
 APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c
-        $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $ENG/qwl_stun.c $ENG/qwl_pool.c fake_api.c"
+        $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $API/qwl_api_custom.c $ENG/qwl_stun.c $ENG/qwl_pool.c
+        fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
 # (qwl_api_pings.c isn't in APISRC: test_api.c and fuzz_api.c include it, to reach its static parser)
 failed=0
