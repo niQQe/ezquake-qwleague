@@ -22,8 +22,7 @@ enum {
 #define AC_PAD     WP(14)
 #define AC_SIDE_W  WP(380)
 #define AC_TO_COME 0.35f     // a map to come: its shot this faint
-#define AC_WATCH_W WP(340)   // the row under the pointer: WATCH LIVE at its right, the row darkening in from its edge over this...
-#define AC_WATCH_PX WP(26)   // ...the words this big
+#define AC_WATCH_PX WP(26)   // the row under the pointer: WATCH LIVE over its live map, this big at most
 #define AC_HEAD_H  WP(40)    // a side: its name and score...
 #define AC_SLIP_H  WP(34)    // ...then a player a slip, this tall...
 #define AC_SLIP_GAP WP(4)    // ...this far apart
@@ -210,22 +209,27 @@ static void Ac_MapCard(qwl_rect_t c, const qwl_live_t *g, int i, const qwl_shotb
 	}
 }
 
-// The row under the pointer (k: how far it's come): at its right, the row
-// darkening in from its edge, the play mark and WATCH LIVE, centred on its
-// height, sliding in from the left as the flow's modals say what's coming
-// (ENTERING GAME: QWL_ENTER_SLIDE); no broadcast, said, quieter.
-static void Ac_WatchPrompt(qwl_rect_t r, const qwl_live_t *g, float k)
+// The row under the pointer (k: how far it's come): over its live map, c, the
+// shot darkening, the play mark and WATCH LIVE centred on it (made smaller to
+// fit a narrow card), sliding in from the left as the flow's modals say
+// what's coming (ENTERING GAME: QWL_ENTER_SLIDE); no broadcast, said, quieter.
+static void Ac_WatchPrompt(qwl_rect_t c, const qwl_live_t *g, float k)
 {
 	qbool can = g->qtv[0] != 0;
 	const char *what = can ? "WATCH LIVE" : "NO BROADCAST";
 	qwl_text_t t = THead(AC_WATCH_PX, can ? COL_WHITE : COL_FG_DIM);
-	float e = EaseOutCubic(k), cy = r.y + r.h / 2, ic = AC_WATCH_PX * 0.8f, tw, x, o;
+	float e = EaseOutCubic(k), cy = c.y + c.h / 2, ic, tw, x, o, all;
 	if (e <= 0.01f) return;
 	t.track = 0.06f;
+	ic = t.px * 0.8f;
+	all = UI_TextWidth(t, what) + (can ? ic + WP(14) : 0);
+	if (all > c.w - WP(40)) t.px *= (c.w - WP(40)) / all;   // a narrow card: smaller, inside it
+	ic = t.px * 0.8f;
 	tw = UI_TextWidth(t, what);
-	UI_WashRight(RInset(r, 1), QWL_RADIUS_SOFT, COL_BLACK, 0.85f * e, AC_WATCH_W);   // inside the row's edge, its corners kept
+	all = tw + (can ? ic + WP(14) : 0);
+	UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, 0.72f * e);   // the shot darkened, its corners kept
 	o = PushAlpha(e);
-	x = r.x + r.w - WP(36) - tw - (can ? ic + WP(14) : 0) - QWL_ENTER_SLIDE * (1 - e);
+	x = c.x + (c.w - all) / 2 - QWL_ENTER_SLIDE * (1 - e);
 	if (can) {
 		UI_PicTint(Rect(x, cy - ic / 2, ic, ic), "icon-play", COL_ACCENT, 1.0f);
 		x += ic + WP(14);
@@ -277,15 +281,18 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 
 	// the series, a map a card in its order (Recent games' look): the live one
 	// lit, its frags so far; the played ones as they ended; the rest to come.
-	// Over it all at the right, the row under the pointer, WATCH LIVE
+	// Over the live one, the row under the pointer, WATCH LIVE
 	strip = Rect(side.x + side.w + AC_PAD, side.y, r.x + r.w - AC_PAD - (side.x + side.w + AC_PAD), side.h);
 	mw = (strip.w - gap * (games - 1)) / games;
 	for (k = 0, x = strip.x; k < games; k++, x += mw + gap) {
 		qwl_rect_t c = Rect(x, strip.y, mw, strip.h);
-		if (k == g->map_index) Ac_LiveCard(c, g, &B->b[k]);
-		else Ac_MapCard(c, g, k, &B->b[k]);
+		if (k != g->map_index) {
+			Ac_MapCard(c, g, k, &B->b[k]);
+			continue;
+		}
+		Ac_LiveCard(c, g, &B->b[k]);
+		Ac_WatchPrompt(c, g, kh);
 	}
-	Ac_WatchPrompt(r, g, kh);
 	ac_row_names[slot][1] = Names_Mark(&ac_names);
 	UI_GrowEnd();
 }
@@ -314,7 +321,7 @@ const qwl_lives_t *Live_Games(void)
 static void Draw_Active(float dt)
 {
 	const qwl_lives_t *L = Live_Games();
-	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, y, e, old;
+	float x0 = PageMargin(), w = CW - 2 * x0, y0, y, e, old;   // the screen's width, as the ladder's
 	int i;
 
 	UI_ScrollStep(&ac_scroll, dt);

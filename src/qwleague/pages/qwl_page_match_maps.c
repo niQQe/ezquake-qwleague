@@ -150,7 +150,7 @@ static void MrTablePlayer(qwl_rect_t rr, const float *at, const qwl_matchrep_t *
 		}
 		else if (c == MC_F) {
 			qwl_rect_t chip = Rect(cx - WP(15), cy - WP(11), WP(30), WP(22));
-			Draw_FragBox(chip, p->frags, MrSwatch(M, p->team, 255), 1.0f);
+			Draw_FragBox(chip, p->frags, MrSwatch(M, p->team, 255));
 			if (lead) MrStar(chip.x + chip.w + WP(3), cy);
 		}
 		else {

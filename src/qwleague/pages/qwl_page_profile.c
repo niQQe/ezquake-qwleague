@@ -199,6 +199,7 @@ void Draw_OvTitle(float x, float y, float w, const char *title)
 #define PH_LABEL_PX WP(10.5f)          // the labels: the modes over their tiers, the clans'
 #define PH_PLATE_WASH  0.4f            // a rank plate: its tier's colour washed in this strongly at its left...
 #define PH_PLATE_POLY  0.3f            // ...the facets over it this strongly (both fading out right)
+#define PH_PLATE_W     WP(268)         // a rank plate's width, its emblem's included
 
 // A Twitch handle fit to put in a link: Twitch's own letters (A-Z, 0-9, _)
 // and nothing else; else no link is offered.
@@ -249,17 +250,48 @@ static const qwl_clan_look_t *ClanLook(int k, const char *slug)
 	return L;
 }
 
+// A rank plate's band, pl: the colour washed in from its left, the overview's
+// ranking tile's facets over it, as faint, fading out the same way (in thin
+// strips, each fainter), lighting in waves.
+static void Draw_PlateBand(qwl_rect_t pl, color_t c)
+{
+	UI_PicTint(pl, "hwash", c, PH_PLATE_WASH);
+	Draw_FacetBand(pl, c, PH_PLATE_POLY, 1, 0);
+}
+
+// Ranked in nothing: one plate as a rank's, in grey (the unranked emblem,
+// PLAY's, over its left end, UNRANKED on it) at r's left, its middle at cy,
+// the emblem em across; beside it `says` (how a rank is earned, or that none
+// has been yet), when there's room.
+static void Draw_Unranked(qwl_rect_t r, float cy, float em, const char *says)
+{
+	qwl_text_t md = TLabel(PH_LABEL_PX, COL_FG_DIM), tn = THead(WP(19), COL_FG_2), hint = TBody(WP(15), COL_FG_2);
+	float x = r.x, tw = PH_PLATE_W, hw, hh, lh = WP(22), ph = em * 0.66f, tx = x + em + WP(10), hx = x + tw + WP(24);
+	float ty = cy - (UI_CapHeight(md) + WP(9) + UI_CapHeight(tn)) / 2;
+
+	md.track = 0.25f;
+	tn.track = 0.03f;
+	Draw_PlateBand(Rect(x + em / 2, cy - ph / 2, tw - em / 2, ph), COL_UNRANKED);
+	UI_Pic(Rect(x, cy - em / 2, em, em), "tier-unranked", 1.0f);
+	UI_TextAt(tx, ty, md, "ALL MODES");
+	UI_TextAt(tx, ty + UI_CapHeight(md) + WP(9), tn, "UNRANKED");
+	if (hx + WP(160) > r.x + r.w) return;   // no room beside it: the plate says it
+	hw = min(r.x + r.w - hx, WP(380));
+	hh = UI_ParagraphHeight(hint, hw, lh, says) - lh + UI_CapHeight(hint);   // first cap line to last baseline
+	UI_Paragraph(hx, cy - hh / 2, hint, hw, lh, says);   // centred on the plate
+}
+
 // Every mode they're ranked in, best first, as many as fit in r, under a
 // COMPETITIVE head, as rank plates: out from under the emblem (living, larger
-// than the plate) a band in the tier's colour, the overview's ranking tile's
-// facets on it lighting in waves, all fading out to the right; the mode over
-// the tier; its place on the ladder at its end.
-static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
+// than the plate) a band in the tier's colour (Draw_PlateBand); the mode over
+// the tier; its place on the ladder at its end. Ranked in none: an UNRANKED
+// plate (Draw_Unranked). own: the profile is yours.
+static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
 	qwl_text_t hd = TLabel(PH_HEAD_PX, COL_FG_DIM), md = TLabel(PH_LABEL_PX, COL_FG_2), tn = THead(WP(19), COL_WHITE);
 	float head = r.y + PH_HEAD_Y, cy = (head + UI_CapHeight(hd) + WP(10) + r.y + r.h - PH_HEAD_Y) / 2;   // the plates centred under the heading
-	float em = min(WP(78), 2 * (cy - head - UI_CapHeight(hd)) - WP(4)), ph = em * 0.66f, tw = WP(268), tg = WP(14), x = r.x;
+	float em = min(WP(78), 2 * (cy - head - UI_CapHeight(hd)) - WP(4)), ph = em * 0.66f, tw = PH_PLATE_W, tg = WP(14), x = r.x;
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
 		if (!P->modes[i].played) continue;
@@ -267,7 +299,12 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 		order[j] = i;
 		n++;
 	}
-	UI_TextAt(x, head, hd, n ? "COMPETITIVE" : "NOT RANKED YET");
+	UI_TextAt(x, head, hd, "COMPETITIVE");
+	if (!n) {
+		Draw_Unranked(r, cy, em,
+		              own ? "Win your placement games in any mode to earn your first rank." : "No ranked games played this season yet.");
+		return;
+	}
 	for (i = 0; i < n; i++) {
 		int ti = TierByElo(P->modes[order[i]].elo);
 		color_t tc = QWL_RGB(tiers[ti].hex, 255);
@@ -277,10 +314,7 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P)
 			UI_TextBox(Rect(x, cy - ph / 2, 0, ph), THead(WP(22), COL_FG_2), HA_LEFT, VA_MIDDLE, va("+%d", n - i));
 			break;
 		}
-		// the band: the tier's colour washed out to the right; the facets over it, as faint, fading
-		// out the same way (in thin strips, each fainter), lighting in waves
-		UI_PicTint(pl, "hwash", tc, PH_PLATE_WASH);
-		Draw_FacetBand(pl, tc, PH_PLATE_POLY, 1, 0);
+		Draw_PlateBand(pl, tc);
 		// the emblem over its left end, larger than it
 		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
 		{   // its place on the ladder at the plate's end, in the place's colour
@@ -370,7 +404,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 			right = b.x - WP(36);
 		}
 		if (P->state != QWL_LADDER_READY) return;   // their ranks not in (or failed): none made up
-		Draw_RankedModes(Rect(x, by, right - x, banh), P);
+		Draw_RankedModes(Rect(x, by, right - x, banh), P, own);
 	}
 }
 

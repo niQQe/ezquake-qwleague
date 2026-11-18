@@ -3,7 +3,7 @@ QWLeague screen — what's laid over a page, either of two shapes, the same
 surface and head:
   the side panel  Overwatch's: in from the right edge over everything, the
                   window's full height, the rest dimmed behind it; its head (a
-                  kicker over a title, a line under it, its close) and what it
+                  kicker over a title, its close) and what it
                   holds follow it in. And what its two users share —
                   notifications (qwl_notify.c) and friends (qwl_friends.c): the
                   slide, the keyboard while it's open, the shade over its
@@ -54,7 +54,7 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 	UI_ClipEnd();
 	UI_Fill(Rect(p.x, p.y, 1, p.h), COL_BORDER_STRONG);
 
-	// its head: the kicker, the title, the line under it; its close
+	// its head: the kicker, the title; its close
 	o = PushAlpha(e);
 	{
 		qwl_text_t kt = TLabel(WP(9), COL_ACCENT_HOT), tt = THead(WP(28), COL_WHITE), st = TLabel(WP(9), COL_FG_DIM);
@@ -64,7 +64,6 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 		UI_TextAt(x, p.y + WP(42), tt, S->title);
 		if (S->sub && S->sub[0]) UI_TextAt(x, p.y + WP(42) + UI_CapHeight(tt) + WP(12), st, S->sub);
 		Draw_Cross(Rect(x - WP(26) + p.w - WP(52), p.y + WP(26), WP(30), WP(30)), S->close, 1.0f);
-		UI_Fill(Rect(x - WP(26) + WP(20), p.y + SIDE_HEAD_H - 1, p.w - WP(40), 1), COL_RULE);
 	}
 	PopAlpha(o);
 	return Rect(p.x, p.y + SIDE_HEAD_H, p.w, p.h - SIDE_HEAD_H);

@@ -380,7 +380,7 @@ void  ShotBoard_Init(qwl_shotboard_t *b, const qwl_shotline_t *lines, int n, int
 void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, qbool clans, int top1, int top2);
 const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
 float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
-void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a);  // the scoreboard's swatch, the frags on it
+void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch);  // the scoreboard's swatch, the frags on it
 void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);   // the screenshot darkened for a board; `name` along its top (NULL: none)
 float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
 void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);   // on a map shot: its winner's dot, the board under the name — from the left, or centred

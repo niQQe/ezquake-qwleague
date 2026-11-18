@@ -590,7 +590,7 @@ static void Nt_Row(qwl_rect_t r, const qwl_notif_t *n, int slot, double today)
 	UI_GrowEnd();
 }
 
-// A section's head: its name, how many, a rule on to the panel's edge.
+// A section's head: its name, how many.
 static void Nt_SectionHead(qwl_rect_t r, int sec, int n)
 {
 	static const char *const names[NT_SECS] = { "NEEDS YOU", "TODAY", "YESTERDAY", "EARLIER" };
@@ -601,8 +601,6 @@ static void Nt_SectionHead(qwl_rect_t r, int sec, int n)
 	UI_TextAt(x, cy - UI_CapHeight(ht) / 2, ht, names[sec]);
 	x += UI_TextWidth(ht, names[sec]) + WP(10);
 	UI_TextAt(x, cy - UI_CapHeight(ct) / 2, ct, count);
-	x += UI_TextWidth(ct, count) + WP(14);
-	UI_Fill(Rect(x, cy, r.x + r.w - x, 1), COL_RULE);
 }
 
 static void Nt_Empty(qwl_rect_t r, const nt_feed_t *F)

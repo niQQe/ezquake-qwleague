@@ -660,9 +660,9 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 
 void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
-	UI_NineSlice(r, 10, field_fill, 1.0f);
+	UI_NineSlice(r, QWL_RADIUS_SOFT, field_fill, 1.0f);   // a card's corner, as the dropdowns beside it
 	field_fill = "rr-surface-2";   // one call's
-	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 11, "rim-accent", 1.0f);
+	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), QWL_RADIUS_SOFT + 1, "rim-accent", 1.0f);
 	Field_Text(Rect(r.x + 14, r.y, r.w - 28, r.h), e, placeholder, focused, kind);
 	UI_Region(id, r);
 }

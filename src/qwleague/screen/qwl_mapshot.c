@@ -90,7 +90,6 @@ void Draw_SeriesScore(qwl_rect_t r, int a, int b, color_t ca, color_t cb, const 
 #define SHOT_ROW   WP(20)          // a line of the board
 #define SHOT_LINES 16              // ...the most it has
 #define SHOT_DARK  (90 / 255.0f)   // the darkening over the art: the board reads over any map
-#define SHOT_LOST  0.65f           // a side that lost the map: its swatches this strong
 
 const char *MapShot(const char *map)
 {
@@ -107,12 +106,10 @@ float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s)
 	return min(UI_TextWidth(t, s), room);
 }
 
-void Draw_FragBox(qwl_rect_t b, int frags, color_t swatch, float a)
+void Draw_FragBox(qwl_rect_t b, int frags, color_t swatch)
 {
-	float o = PushAlpha(a);
 	UI_NineSliceTint(b, WP(3), "rr-white", swatch, 1.0f);
 	UI_TextBox(b, TS(F_DISPLAY, b.h * 0.7f, 0.02f, COL_WHITE), HA_CENTER, VA_MIDDLE, va("%d", frags));
-	PopAlpha(o);
 }
 
 static qwl_text_t ShotName(void)
@@ -158,8 +155,8 @@ float ShotBoardH(const qwl_shotboard_t *b)
 }
 
 // The board: the sides' totals in their swatches (the bigger first) and a
-// rule, a team game; then every player by frags, a side that lost the map
-// dimmed; names open profiles. Under the shot's name, in the middle of what's
+// rule, a team game; then every player by frags (both sides alike, the
+// winner marked by the dot by the shot's name); names open profiles. Under the shot's name, in the middle of what's
 // left of it; from the left, or centred as wide as its longest line. A team
 // or a winner past 2 (the parsers give 0..2) is no side's.
 void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
@@ -179,7 +176,7 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 		int first = b->frags[1] > b->frags[0] ? 2 : 1;
 		for (k = 0; k < 2; k++) {
 			int t = k ? 3 - first : first;
-			Draw_FragBox(Rect(x, y + WP(2), WP(34), WP(17)), b->frags[t - 1], b->swatch[t], win && win != t ? SHOT_LOST : 1.0f);
+			Draw_FragBox(Rect(x, y + WP(2), WP(34), WP(17)), b->frags[t - 1], b->swatch[t]);
 			if (b->side_name[t - 1]) Draw_ShadowText(x + WP(42), y + WP(10) - UI_CapHeight(st) / 2, st, room, QwPlain(b->side_name[t - 1]));
 			y += SHOT_ROW;
 		}
@@ -194,7 +191,7 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 		const qwl_shotline_t *p = &b->lines[order[k]];
 		int hit = b->hit && p->username[0] ? b->hit(p->username) : -1, team = bound(0, p->team, 2);
 		nt.color = hit >= 0 && UI_Hover() == hit ? COL_ACCENT_HOT : COL_WHITE;
-		Draw_FragBox(Rect(x, y + WP(2), WP(30), WP(17)), p->frags, b->swatch[team], win && win != team ? SHOT_LOST : 1.0f);
+		Draw_FragBox(Rect(x, y + WP(2), WP(30), WP(17)), p->frags, b->swatch[team]);
 		w = Draw_ShadowText(x + WP(38), y + WP(10) - UI_CapHeight(nt) / 2, nt, room, QwPlain(p->who));
 		if (hit >= 0) UI_Region(hit, Rect(x + WP(34), y, w + WP(8), SHOT_ROW));
 		y += SHOT_ROW;
