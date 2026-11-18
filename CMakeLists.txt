@@ -744,6 +744,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_setup_controls.c
         ${QWL_DIR}/pages/qwl_page_setup_looks.c
         ${QWL_DIR}/pages/qwl_page_shop.c
+        ${QWL_DIR}/pages/qwl_page_shop_store.c
         ${QWL_DIR}/pages/qwl_page_signin.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
         ${QWL_DIR}/pages/qwl_page_tourn_banner.c
