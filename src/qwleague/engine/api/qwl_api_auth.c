@@ -77,7 +77,8 @@ static void ClearSession(void)
 	qwla_session[0] = qwla_csrf[0] = '\0';
 	memset(&qwla_me, 0, sizeof(qwla_me));
 	SDL_UnlockMutex(qwla_mutex);
-	QWLA_DeleteSession();
+	if (!QWLA_DeleteSession())
+		AuthSay("&cf00qwl&r: signed out, but the saved session couldn't be deleted: delete qwleague_session.* by hand");
 }
 
 // A sign-in response: adopt its cookies and payload, persist.
@@ -148,8 +149,8 @@ static int Me_Job(void *args)
 		}
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	if (!stale && result.state == QWL_ME_NONE) {
-		QWLA_DeleteSession();
+	if (!stale && result.state == QWL_ME_NONE && !QWLA_DeleteSession()) {
+		AuthSay("&cf00qwl&r: the session's over, but its saved copy couldn't be deleted: delete qwleague_session.* by hand");
 	}
 	return 0;
 }

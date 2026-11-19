@@ -56,7 +56,7 @@ extern int        qwla_session_gen;   // the account's: bumped by QWLA_SessionCh
 
 // The session to <basedir>/qwleague_session.bin, sealed on Windows (false: it couldn't be; any thread).
 qbool QWLA_SaveSession(void);
-void  QWLA_DeleteSession(void);
+qbool QWLA_DeleteSession(void);       // ...the saved session's files deleted (false: one's still there; any thread)
 // p's n bytes zeroed where the compiler can't drop it as a dead store (a
 // secret wiped before its memory is freed or left). Any thread.
 void  QWLA_Wipe(void *p, size_t n);

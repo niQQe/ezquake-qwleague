@@ -75,6 +75,12 @@ Counts are as of this file's last edit.
   the event stream, but the request workers and the other pools aren't
   drained before `curl_global_cleanup`.
 
+**Memory, threads, errors**
+- **jansson's copies of the session are freed unwiped:** the session file's
+  JSON as it's packed to save and parsed to load (`qwl_api.c`), and the
+  request bodies, hold it in jansson's own memory. Our buffers are wiped;
+  jansson's need its allocator to wipe on free (`json_set_alloc_funcs`).
+
 **Input, text, numbers**
 - **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**
   (`QWL_Host_FlushFile` / `QWL_Host_ReplaceFile`, `qwl_host.c`) have no tests

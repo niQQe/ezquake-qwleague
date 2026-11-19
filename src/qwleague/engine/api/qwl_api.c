@@ -35,6 +35,7 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 #include <curl/curl.h>
+#include <errno.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -84,6 +85,17 @@ void QWLA_Wipe(void *p, size_t n)
 // ---------------------------------------------------------------------------
 // session file
 
+// The session file's paths: set once by QWL_API_Init, before the workers
+// start (com_basedir is the engine's: no worker reads it), read-only after
+// (any thread); "" when they wouldn't fit (none saved, none read).
+static char session_path[MAX_OSPATH];
+#ifdef _WIN32
+static char session_old[MAX_OSPATH];   // QWL_SESSION_OLD's
+#endif
+
+// What a session file holds (a local's: wiped before it goes).
+typedef struct { char base[256], sess[256], csrf[256]; } saved_session_t;
+
 // path made for writing, owner-only on POSIX (it may hold the session); NULL
 // when it can't be.
 static FILE *OpenPrivate(const char *path)
@@ -116,10 +128,19 @@ static qbool WriteWhole(const char *path, const void *data, size_t n)
 	return ok;
 }
 
-// <basedir>/name (false: the path wouldn't fit, refused rather than cut).
+// <basedir>/name (false: the path wouldn't fit, refused rather than cut,
+// out ""). Main thread (com_basedir).
 static qbool BasePath(char *out, size_t n, const char *name)
 {
-	return snprintf(out, n, "%s/%s", com_basedir, name) < (int)n;
+	if (snprintf(out, n, "%s/%s", com_basedir, name) < (int)n) return true;
+	out[0] = '\0';
+	return false;
+}
+
+// The file at path not there now: deleted, or never was ("": none). Any thread.
+static qbool Gone(const char *path)
+{
+	return !path[0] || remove(path) == 0 || errno == ENOENT;
 }
 
 // The session's JSON text into path: on Windows sealed for this user first
@@ -142,48 +163,42 @@ static qbool WriteSession(const char *path, const char *text)
 
 qbool QWLA_SaveSession(void)
 {
-	char path[MAX_OSPATH];
 	json_t *o;
 	char *text;
 	qbool ok;
 
-	if (!BasePath(path, sizeof(path), QWL_SESSION_FILE)) return false;
+	if (!session_path[0]) return false;
 	SDL_LockMutex(qwla_mutex);
 	o = json_pack("{ss ss ss}", "base", qwla_base, "session", qwla_session, "csrf", qwla_csrf);
 	SDL_UnlockMutex(qwla_mutex);
 	text = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	json_decref(o);
 	if (!text) return false;
-	ok = strlen(text) < QWL_SESSION_MAX && WriteSession(path, text);
+	ok = strlen(text) < QWL_SESSION_MAX && WriteSession(session_path, text);
 	QWLA_Wipe(text, strlen(text));   // (the session: not left in freed memory)
 	free(text);
 #ifdef _WIN32
-	// an earlier build's in the clear: gone (or not: QWL_API_Init says)
-	if (ok && BasePath(path, sizeof(path), QWL_SESSION_OLD)) remove(path);
+	if (ok) Gone(session_old);   // an earlier build's in the clear (not gone: QWL_API_Init says, next start)
 #endif
 	return ok;
 }
 
-void QWLA_DeleteSession(void)
+qbool QWLA_DeleteSession(void)
 {
-	char path[MAX_OSPATH];
-	if (BasePath(path, sizeof(path), QWL_SESSION_FILE)) remove(path);
+	qbool gone = Gone(session_path);
 #ifdef _WIN32
-	if (BasePath(path, sizeof(path), QWL_SESSION_OLD)) remove(path);   // (an earlier build's, if still there)
+	gone = Gone(session_old) && gone;   // (an earlier build's, if still there)
 #endif
+	return gone;
 }
-
-// What a session file holds (a local's: wiped before it goes).
-typedef struct { char base[256], sess[256], csrf[256]; } saved_session_t;
 
 // The file an earlier build kept in the clear still there once its session's
 // sealed (QWLA_SaveSession deletes it): said, to delete by hand. Main thread.
 static void Session_OldLeft(void)
 {
 #ifdef _WIN32
-	char path[MAX_OSPATH];
 	FILE *f;
-	if (!BasePath(path, sizeof(path), QWL_SESSION_OLD) || !(f = fopen(path, "rb"))) return;
+	if (!session_old[0] || !(f = fopen(session_old, "rb"))) return;
 	fclose(f);
 	Com_Printf("&cf00qwl&r: couldn't delete the old %s: delete it by hand (it holds your session in the clear)\n", QWL_SESSION_OLD);
 #endif
@@ -251,7 +266,11 @@ static json_t *ReadSealed(const char *path, qbool *present)
 	return o;
 }
 #else
-#define ReadSealed ReadClear   // (no DPAPI: the file's owner-only instead)
+// ...(no DPAPI: the file's in the clear, owner-only instead)
+static json_t *ReadSealed(const char *path, qbool *present)
+{
+	return ReadClear(path, present);
+}
 #endif
 
 // A session file's JSON (o, taken over; NULL: none read) into *out, validated
@@ -275,17 +294,16 @@ static qbool SessionFrom(json_t *o, qbool present, const char *name, saved_sessi
 // taken). False: none to use.
 static qbool LoadSession(saved_session_t *out, qbool *old)
 {
-	char path[MAX_OSPATH];
 	qbool present;
 	json_t *o;
 	*old = false;
-	if (BasePath(path, sizeof(path), QWL_SESSION_FILE)) {
-		o = ReadSealed(path, &present);   // (apart from SessionFrom: it sets present, which that reads)
+	if (session_path[0]) {
+		o = ReadSealed(session_path, &present);   // (apart from SessionFrom: it sets present, which that reads)
 		if (SessionFrom(o, present, QWL_SESSION_FILE, out)) return true;
 	}
 #ifdef _WIN32
-	if (BasePath(path, sizeof(path), QWL_SESSION_OLD)) {
-		o = ReadClear(path, &present);
+	if (session_old[0]) {
+		o = ReadClear(session_old, &present);
 		*old = SessionFrom(o, present, QWL_SESSION_OLD, out);
 		return *old;
 	}
@@ -407,7 +425,12 @@ void QWL_API_Init(void)
 	saved_session_t saved;
 	qbool base_env, from_env, old = false, seal_old = false;
 
-	// the environment read (and the session's taken out of it) before any worker starts
+	// the environment read (and the session's taken out of it), and the session
+	// file's paths made, before any worker starts
+	BasePath(session_path, sizeof(session_path), QWL_SESSION_FILE);
+#ifdef _WIN32
+	BasePath(session_old, sizeof(session_old), QWL_SESSION_OLD);
+#endif
 	base_env = Base_FromEnv();
 	from_env = Session_FromEnv();
 	if (!from_env && LoadSession(&saved, &old)) {
