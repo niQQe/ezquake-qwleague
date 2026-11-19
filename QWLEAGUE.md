@@ -18,8 +18,9 @@ handful of calls, each marked `QWLeague` where it sits:
 - **Frame and shutdown calls:** `cl_main.c` calls `QWL_Clip_Frame`,
   `QWL_Ambience_Frame`, `QWL_Voice_Frame`, `QWL_Host_PreviewFrame`,
   `QWL_API_Frame` and `Menu_QWLeague_Frame`; `host.c` calls
-  `QWL_Voice_Shutdown` and `QWL_API_Shutdown` (the event stream hung up
-  before curl's cleanup), and reads `qwl_startui` (as do `console.c` and
+  `QWL_Voice_Shutdown` and `QWL_API_Shutdown` (every request, download and
+  wait of ours told to end, and their workers drained, before curl's
+  cleanup, which it skips while one is still running), and reads `qwl_startui` (as do `console.c` and
   `menu.c`).
 - **Our calls in upstream headers:** `r_texture.h` (`R_DecodeImageFile`,
   `R_DecodeUIPic`, `R_UploadUIPicPixels`, `R_Stream*Begin/End`,
@@ -67,9 +68,12 @@ handful of calls, each marked `QWLeague` where it sits:
 - **Renderer registrations:** one-line entries marked `QWLeague 3D models`
   (*3D models* below).
 
-Upstream never shuts our worker pools down: they're still running when
-`Host_Shutdown` calls `curl_global_cleanup`. Draining them first needs a
-call there, not yet made.
+At quit our workers are drained before curl is cleaned up:
+`QWL_API_Shutdown` sets the pools' quit flag (`QWL_Pool_Quit`: a transfer
+aborts at its next progress call, the sign-in's wait gives up), hangs up
+the event stream, and waits on the API's, the long jobs' and the stream's
+pools for 1.5 s at most. `Host_Shutdown` calls `curl_global_cleanup` only
+when they're all idle. The loaders' own workers don't use curl.
 
 ```
 src/qwleague/

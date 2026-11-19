@@ -46,9 +46,18 @@ qbool QWL_Pool_Start(qwl_pool_t *pool, const char *name, int threads);
 qbool QWL_Pool_Submit(qwl_pool_t *pool, SDL_ThreadFunction fn, void *arg);
 // Nothing queued or running.
 qbool QWL_Pool_Idle(qwl_pool_t *pool);
+// Waits till nothing's queued or running, or SDL_GetTicks() passes `until`:
+// true when it's idle. Main thread, at quit.
+qbool QWL_Pool_Drain(qwl_pool_t *pool, Uint32 until);
+// Quitting: every pool's jobs asked to end soon (a transfer aborts at its
+// next progress call, a wait gives up). Set once by the main thread at quit,
+// read by any thread; never cleared.
+void  QWL_Pool_Quit(void);
+qbool QWL_Pool_Quitting(void);
 
 // The long jobs' pool (QWL_Host_Init starts it).
 void  QWL_Jobs_Start(void);
 qbool QWL_Jobs_Run(SDL_ThreadFunction fn, void *arg);
+qbool QWL_Jobs_Drain(Uint32 until);   // ...QWL_Pool_Drain's, at quit
 
 #endif

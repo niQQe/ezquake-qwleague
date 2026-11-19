@@ -865,6 +865,7 @@ void Host_Init (int argc, char **argv, int default_memsize)
 void Host_Shutdown (void)
 {
 	static qbool isdown = false;
+	qbool curl_free;   // QWLeague: no transfer of ours left in curl (QWL_API_Shutdown)
 
 	if (isdown) {
 		printf ("recursive shutdown\n");
@@ -883,7 +884,7 @@ void Host_Shutdown (void)
 
 	Central_Shutdown();
 	QWL_Voice_Shutdown();   // QWLeague voice: say goodbye to the relay, close the devices
-	QWL_API_Shutdown();     // QWLeague: the event stream hung up before curl is cleaned up
+	curl_free = QWL_API_Shutdown();   // QWLeague: our requests ended before curl is cleaned up
 	CL_Shutdown ();
 	NET_Shutdown ();
 	Con_Shutdown();
@@ -895,7 +896,7 @@ void Host_Shutdown (void)
 
 	VersionCheck_Shutdown();
 
-	curl_global_cleanup();
+	if (curl_free) curl_global_cleanup();   // QWLeague: never under a transfer still running (the process is ending anyway)
 }
 
 void Host_Quit (void)

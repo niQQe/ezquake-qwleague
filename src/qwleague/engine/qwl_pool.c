@@ -4,10 +4,15 @@ QWLeague worker pools — see qwl_pool.h.
 
 #include "quakedef.h"
 #include "qwl_pool.h"
+#include <SDL_atomic.h>
+#include <SDL_timer.h>
 
 #define QWL_JOBS_THREADS 3   // a replay's download, its assets, a sign-in: all at once at worst
 
+#define DRAIN_POLL_MS    5   // a drain looks again this often
+
 static qwl_pool_t jobs;
+static SDL_atomic_t quitting;   // QWL_Pool_Quit's (any thread reads it)
 
 static int Pool_Worker(void *arg)
 {
@@ -80,6 +85,25 @@ qbool QWL_Pool_Idle(qwl_pool_t *pool)
 	return idle;
 }
 
+qbool QWL_Pool_Drain(qwl_pool_t *pool, Uint32 until)
+{
+	while (!QWL_Pool_Idle(pool)) {
+		if (SDL_TICKS_PASSED(SDL_GetTicks(), until)) return false;
+		SDL_Delay(DRAIN_POLL_MS);
+	}
+	return true;
+}
+
+void QWL_Pool_Quit(void)
+{
+	SDL_AtomicSet(&quitting, 1);
+}
+
+qbool QWL_Pool_Quitting(void)
+{
+	return SDL_AtomicGet(&quitting) != 0;
+}
+
 void QWL_Jobs_Start(void)
 {
 	QWL_Pool_Start(&jobs, "QWLeague jobs", QWL_JOBS_THREADS);
@@ -88,4 +112,9 @@ void QWL_Jobs_Start(void)
 qbool QWL_Jobs_Run(SDL_ThreadFunction fn, void *arg)
 {
 	return QWL_Pool_Submit(&jobs, fn, arg);
+}
+
+qbool QWL_Jobs_Drain(Uint32 until)
+{
+	return QWL_Pool_Drain(&jobs, until);
 }

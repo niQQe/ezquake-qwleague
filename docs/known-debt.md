@@ -33,7 +33,9 @@ Counts are as of this file's last edit.
   a sweep of its own before the check takes it.
 - **Hardening is partial.** There's no `-fstack-protector-strong` or
   `_FORTIFY_SOURCE`. ASLR / DEP come only from the linker's defaults (set
-  today, but not explicit). No symbols are kept for crash triage.
+  today, but not explicit). No symbols are kept for crash triage. All of
+  it is `CMakeLists.txt`'s, so it goes with the next batch of its changes
+  (mingw's stack protector checked against its libssp then).
 
 **Structure and size**
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
@@ -79,9 +81,6 @@ Counts are as of this file's last edit.
 - **About 45 upstream files are changed,** some by more than a hook:
   `r_texture_load.c`, `r_draw.c`, `glc_framebuffer.c`, `settings_page.c`,
   `glm_framebuffer.c`. Every change site carries a `QWLeague` marker.
-- **No clean shutdown:** `host.c` calls `QWL_API_Shutdown`, which hangs up
-  the event stream, but the request workers and the other pools aren't
-  drained before `curl_global_cleanup`.
 
 **Memory, threads, errors**
 - **Accepted: the libraries' copies of the session are freed unwiped.**

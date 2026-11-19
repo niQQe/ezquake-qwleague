@@ -145,7 +145,7 @@ static int Dl_Progress(void *p, curl_off_t total, curl_off_t now, curl_off_t ut,
 	stale = who->gen != *who->cancel;
 	if (!stale && who->progress && total > 0) *who->progress = (float)((double)now / (double)total);
 	Unlock();
-	return stale ? 1 : 0;   // (1 aborts the transfer)
+	return stale || QWL_Pool_Quitting() ? 1 : 0;   // (1 aborts the transfer)
 }
 
 // url into path, through <path>.part: only a whole, non-empty answer is put in

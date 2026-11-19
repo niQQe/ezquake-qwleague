@@ -91,9 +91,12 @@ void  QWL_API_MockFetch(qwl_mock_fetch_t mode);
 qwl_mock_fetch_t QWL_API_MockFetching(void);
 
 void QWL_API_Init(void);
-// At quit, before curl is cleaned up (host.c): the event stream hung up, its
-// worker waited on briefly. Main thread; safe to call twice.
-void QWL_API_Shutdown(void);
+// At quit, before curl is cleaned up (host.c): every request, download and
+// wait of ours asked to end (QWL_Pool_Quit), the event stream hung up, and
+// their workers waited on briefly. True when none is still running: only
+// then may curl be cleaned up (one still in curl would crash on it). Main
+// thread; safe to call twice.
+qbool QWL_API_Shutdown(void);
 // The event stream (GET /api/stream, qwl_api_events.c): held while a session
 // is, kept up by itself; what brings direct messages, and word that your
 // friends changed. REFUSED: the server turned this session down (signed out

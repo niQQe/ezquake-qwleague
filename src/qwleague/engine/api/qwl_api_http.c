@@ -221,6 +221,13 @@ static struct curl_slist *Headers(const char *accept, qbool with_session)
 // What every request's handle has: where to, the headers, no redirect (the
 // cookie never goes elsewhere), the shared connection cache, keep-alive, no
 // signals (its alarm-based DNS timeout isn't thread-safe: c-standard §14).
+// Any transfer's progress (curl's, on its worker): quitting, it's aborted.
+static int QuitProgress(void *user_data, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
+{
+	(void)user_data; (void)dltotal; (void)dlnow; (void)ultotal; (void)ulnow;
+	return QWL_Pool_Quitting() ? 1 : 0;   // (1 aborts the transfer)
+}
+
 static void Common(CURL *curl, const char *url, struct curl_slist *headers)
 {
 	curl_easy_setopt(curl, CURLOPT_URL, url);
@@ -230,6 +237,8 @@ static void Common(CURL *curl, const char *url, struct curl_slist *headers)
 	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
 	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, QuitProgress);   // (a stream sets its own, which asks too)
 }
 
 // The API's address for path into url: false, err filled, when it wouldn't
@@ -347,7 +356,7 @@ static int StreamProgress(void *user_data, curl_off_t dltotal, curl_off_t dlnow,
 {
 	stream_run_t *r = (stream_run_t *)user_data;
 	(void)dltotal; (void)dlnow; (void)ultotal; (void)ulnow;
-	return r->s->go_on(r->s->ctx) ? 0 : 1;
+	return !QWL_Pool_Quitting() && r->s->go_on(r->s->ctx) ? 0 : 1;
 }
 
 long QWLA_Stream(const char *path, const qwla_stream_t *s, char *err, size_t errn)
@@ -434,4 +443,12 @@ void QWLA_HttpInit(void)
 {
 	ShareInit();
 	Net_Init();
+}
+
+qbool QWLA_HttpDrain(Uint32 until)
+{
+	if (!QWL_Pool_Drain(&net, until)) return false;
+	if (share) curl_share_cleanup(share);   // (no transfer left on it)
+	share = NULL;
+	return true;
 }

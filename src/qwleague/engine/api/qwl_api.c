@@ -466,3 +466,20 @@ void QWL_API_Init(void)
 		QWL_API_Refresh();
 	}
 }
+
+// What quitting waits, at most, for every worker to finish: a transfer
+// aborts at its next progress call (curl makes one about a second at the
+// least), the event stream hangs up as it's asked.
+#define QUIT_WAIT_MS 1500
+
+qbool QWL_API_Shutdown(void)
+{
+	Uint32 until = SDL_GetTicks() + QUIT_WAIT_MS;
+	qbool events, net, jobs;
+	QWL_Pool_Quit();
+	events = QWLA_EventsDrain(until);
+	net = QWLA_HttpDrain(until);
+	jobs = QWL_Jobs_Drain(until);
+	if (!(events && net && jobs)) Com_Printf("&cf00qwl&r: quitting with a request still running: curl left as it is\n");
+	return events && net && jobs;
+}

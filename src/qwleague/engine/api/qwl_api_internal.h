@@ -76,6 +76,10 @@ void QWLA_SessionChanged(void);
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
 void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
+// QWL_API_Shutdown's, after QWL_Pool_Quit: the workers waited on till idle or
+// SDL_GetTicks() passes `until`; idle, the connection cache freed. True when
+// they are.
+qbool QWLA_HttpDrain(Uint32 until);
 // A response read as it arrives (the event stream's): bytes gets each chunk
 // of a 200's body in order; go_on is asked on every chunk and about once a
 // second (false: hang up). Both are curl's callbacks, on the streaming
@@ -206,6 +210,9 @@ void QWLA_SseFeed(qwla_sse_t *p, const char *bytes, size_t n, qwla_sse_fn emit, 
 
 void  QWLA_EventsInit(void);    // QWL_API_Init's: its lock and its worker (none: the stream stays off, said)
 void  QWLA_EventsFrame(void);   // QWL_API_Frame's: whether the stream is wanted, and what it brought handed out
+// QWL_API_Shutdown's: the stream hung up and its worker waited on till
+// SDL_GetTicks() passes `until`; true when it's done. Safe to call twice.
+qbool QWLA_EventsDrain(Uint32 until);
 // qwl_api_chat.c: a `dm` event's data (the stream's JSON) into the
 // conversations; one that isn't a message to or from you is ignored. Main thread.
 void  QWLA_ChatEvent(const char *data);

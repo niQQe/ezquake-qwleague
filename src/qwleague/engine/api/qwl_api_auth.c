@@ -391,11 +391,11 @@ static void SendPage(socket_t c, const char *status, const char *title, const ch
 
 #define WAIT_SLICE_MS 250   // the wait looks at the deadline and a cancel this often
 
-// Wait for a socket to become readable; false on timeout or cancel. (poll
+// Wait for a socket to become readable; false on timeout, cancel or quit. (poll
 // on POSIX: select can't take a descriptor past FD_SETSIZE.)
 static qbool WaitReadable(socket_t s, double deadline)
 {
-	while (Sys_DoubleTime() < deadline && !SDL_AtomicGet(&oauth_cancel)) {
+	while (Sys_DoubleTime() < deadline && !SDL_AtomicGet(&oauth_cancel) && !QWL_Pool_Quitting()) {
 #ifdef _WIN32
 		fd_set fds;
 		struct timeval tv = { 0, WAIT_SLICE_MS * 1000 };

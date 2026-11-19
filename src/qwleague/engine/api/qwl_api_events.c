@@ -31,7 +31,6 @@ lists (qwl_api_friends.c). The wire: qwl_api_sse.c; the transport: QWLA_Stream.
 #define EV_NAP_MS       250     // the worker's longest wait between looks at what's wanted
 #define EV_QUEUE        16      // events read and not yet handed out
 #define EV_REFETCH_SEC  2.0     // the friends asked for again at most this often, however many events say they changed
-#define EV_SHUTDOWN_MS  1500    // what quitting waits for the worker to hang up
 
 typedef struct { char type[QWLA_SSE_TYPE]; char data[QWLA_SSE_DATA]; } ev_event_t;
 
@@ -310,13 +309,12 @@ void QWLA_EventsInit(void)
 	Cmd_AddCommand("qwl_events", Events_f);
 }
 
-void QWL_API_Shutdown(void)
+qbool QWLA_EventsDrain(Uint32 until)
 {
-	Uint32 until = SDL_GetTicks() + EV_SHUTDOWN_MS;
-	if (!ev_lock) return;
+	if (!ev_lock) return true;
 	SDL_LockMutex(ev_lock);
 	ev.quit = true;
 	SDL_CondSignal(ev_wake);
 	SDL_UnlockMutex(ev_lock);
-	while (!QWL_Pool_Idle(&ev_pool) && !SDL_TICKS_PASSED(SDL_GetTicks(), until)) SDL_Delay(5);   // (curl asks Ev_GoOn about once a second)
+	return QWL_Pool_Drain(&ev_pool, until);   // (curl asks Ev_GoOn about once a second)
 }
