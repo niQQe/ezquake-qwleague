@@ -51,7 +51,7 @@ build() {   # name, flags, sources...
 run() {     # name, command...
 	local name=$1; shift
 	if "$@" > "$OUT/$name.out" 2>&1; then echo "ok    $name: $(tail -1 "$OUT/$name.out")"
-	else echo "FAIL  $name"; sed 's|^|  |' "$OUT/$name.out" | tail -40; failed=1; fi
+	else echo "FAIL  $name"; sed 's|^|  |' "$OUT/$name.out" | tail -40; failed=1; return 1; fi
 }
 
 # vendored rnnoise: its own warnings fenced (c-standard.md §1), built once
@@ -80,10 +80,10 @@ fuzz() {    # name, runs, corpus, sources...
 	if [ -n "${QWL_FUZZ_SECONDS:-}" ] && command -v clang > /dev/null; then
 		local work="$OUT/corpus_$name"; mkdir -p "$work"; cp "$corpus"/* "$work"/ 2> /dev/null
 		if clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $INC "$@" $LIBS -o "$OUT/$name.lf" 2> "$OUT/$name.log"; then
-			(cd "$OUT" && run "$name" "./$name.lf" -max_total_time="$QWL_FUZZ_SECONDS" -max_len=65536 "$work")
+			(cd "$OUT" && run "$name" "./$name.lf" -max_total_time="$QWL_FUZZ_SECONDS" -max_len=65536 "$work") || failed=1   # (run's in a subshell: its failed=1 isn't ours)
 		else echo "BUILD FAILED: $name (libFuzzer)"; sed 's|^|  |' "$OUT/$name.log" | head -20; failed=1; fi
 	else
-		build "$name" "$SAN" "$@" fuzz_main.c && (cd "$OUT" && QWL_FUZZ_RUNS="${QWL_FUZZ_RUNS:-$runs}" run "$name" "./$name" "$corpus")
+		build "$name" "$SAN" "$@" fuzz_main.c && { (cd "$OUT" && QWL_FUZZ_RUNS="${QWL_FUZZ_RUNS:-$runs}" run "$name" "./$name" "$corpus") || failed=1; }
 	fi
 }
 fuzz fuzz_url 100000 "$HERE/corpus/url" fuzz_url.c $COMMON "$API/qwl_api_url.c"
@@ -92,6 +92,9 @@ fuzz fuzz_voice 100000 "$HERE/corpus/voice" fuzz_voice.c qwl_test.c
 fuzz fuzz_stun 100000 "$HERE/corpus/stun" fuzz_stun.c qwl_test.c
 fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model3d_parse.c"
 fuzz fuzz_api 1500 "$HERE/fixtures/api" fuzz_api.c $COMMON $APISRC
+# every answer with its leaves pushed to extremes (gen_hostile.py), each once, under the sanitizers
+python3 "$HERE/gen_hostile.py" "$HERE/fixtures/api" "$OUT/hostile_api" > /dev/null &&
+	QWL_FUZZ_RUNS=0 fuzz fuzz_api_hostile 0 "$OUT/hostile_api" fuzz_api.c $COMMON $APISRC
 
 [ $failed = 0 ] && echo "tests: all passed" || echo "tests: FAILED"
 exit $failed

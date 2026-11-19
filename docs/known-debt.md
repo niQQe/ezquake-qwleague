@@ -29,6 +29,9 @@ Counts are as of this file's last edit.
   `QWL_HOT` and Linux branches aren't compiled by it.
 - **Warnings off** in the build (`parentheses`, `misleading-indentation`,
   `format-truncation`, `strict-aliasing`) and in the check (`sign-compare`).
+- **`-Wdouble-promotion` isn't on:** about 200 places do float maths in
+  double (a `0.5` without its `f`, `sin` for `sinf`; §8). Slower, not wrong:
+  a sweep of its own before the check takes it.
 - **Hardening is partial.** There's no `-fstack-protector-strong` or
   `_FORTIFY_SOURCE`. ASLR / DEP come only from the linker's defaults (set
   today, but not explicit). No symbols are kept for crash triage.

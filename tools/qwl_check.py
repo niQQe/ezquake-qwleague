@@ -37,6 +37,18 @@ Fails on:
               natively (tools/tests/run.sh's sources, the API's pings and
               voice, the voice wire) that the change touches — with --all,
               in every one. Built against the stub engine as the tests are.
+  rules       what a pattern can see that the standard forbids, on the lines
+              the change adds (--all: every line): narrowing JSON numbers,
+              JSON bodies by snprintf, min/max/bound around a call, a table
+              guard without QWL_TableFull, banned calls (sscanf, strtok,
+              setlocale, system, alloca, assert, Sys_Error, ...), text-mode
+              fopen, a format from a variable, long lines, too many
+              parameters, long functions, a worker touching the engine,
+              include order, WIN32_LEAN_AND_MEAN (c-standard.md §22 lists
+              them). A deliberate exception: `// qwl-check: allow <rule> ;
+              why` on the line or the one over it
+  markers     a change to upstream's code with no QWLeague marker on it or
+              just above it (--all: every one since upstream/master)
   persist     a variable a page or the screen keeps at file scope that's
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
@@ -68,7 +80,8 @@ HEADERS = sorted(os.path.relpath(h, QWL) for h in glob.glob(os.path.join(QWL, '*
                  if os.sep + 'generated' + os.sep not in h)   # every header of ours the tools don't write
 TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
-          '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith']
+          '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith',
+          '-Wfloat-conversion']   # (a double into a float unsaid: a time, a cos() in float maths; §8)
 BASE = os.environ.get('QWL_CHECK_BASE') or 'HEAD'   # what "the change" is measured from
 CPPCHECK = ['--std=c99', '--platform=win64', '--enable=warning,style,performance,portability',
             '--library=windows,sdl,libcurl', '--inline-suppr', '-q', '-j8',
@@ -110,7 +123,12 @@ def check_strict():
     base = shlex.split(re.sub(r' -MD -MT .*$', '', line).replace(' -flto -fno-fat-lto-objects', '')) + ['-fsyntax-only'] + STRICT
     def one(src):
         r = subprocess.run(base + [src], capture_output=True, text=True)
-        return ['strict: ' + l.replace(ROOT + '/', '') for l in r.stderr.splitlines() if 'warning:' in l or 'error:' in l]
+        lines = read(src).split('\n')
+        def isfinite_artefact(l):   # (mingw's isfinite() converts its argument to float in a branch it doesn't take)
+            m = re.match(r'[^:]+:(\d+):', l.replace(ROOT + '/', ''))
+            return '-Wfloat-conversion' in l and m and 'isfinite(' in lines[int(m.group(1)) - 1]
+        return ['strict: ' + l.replace(ROOT + '/', '') for l in r.stderr.splitlines()
+                if ('warning:' in l or 'error:' in l) and not isfinite_artefact(l)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:   # one at a time over the mount takes minutes
         return [l for got in pool.map(one, OURS) for l in got]
 
@@ -329,6 +347,192 @@ def check_analyzer(everything):
     with concurrent.futures.ThreadPoolExecutor() as pool:
         return [l for out in pool.map(lambda f: analyze_one(f, flags), files) for l in out], []
 
+# ---------------------------------------------------------------------------
+# rules: what the standard forbids that a pattern can see (c-standard.md, the
+# section in each message). On the lines the change adds; with --all, on every
+# line of ours. A rule's text is the code with comments blanked ('str': strings
+# kept), with strings blanked too ('code'), or as written ('raw').
+
+LINE_MAX = 140   # columns at tab width 4 (§4)
+PARAMS_MAX = 5   # a function's parameters (§4)
+LONG_FN = 100    # a function's lines past which it needs splitting (§4)
+API_DIR = r'engine/api/'
+
+RULES = [
+    # name, text, pattern, only in paths matching (None: all of ours), message
+    ('narrow', 'code', r'\(\s*(?:int|short|unsigned|float|long)\s*\)\s*(?:json_(?:integer|number)_value|QWLA_JNum)\b', None,
+     'a JSON number cast straight to a narrower type: QWLA_JInt / QWLA_JIntOr / QWLA_JIntAt, or a range check first (§8)'),
+    ('json-body', 'str', r'\b(?:snprintf|QWLA_Va|va)\s*\([^;]*"\{\\"', None,
+     'a JSON body built by formatting text: json_pack / json_dumps (§21)'),
+    ('scanf', 'code', r'\bsscanf\s*\(', None, 'sscanf: strtol / strtod with an end pointer and a range check (§13)'),
+    ('atoi-api', 'code', r'\bato[if]\s*\(', API_DIR, "atoi / atof on the API's data: strtol / strtod, or the QWLA_J* helpers (§13)"),
+    ('rand-api', 'code', r'\brand\s*\(', API_DIR, "rand() in the API: the OS's randomness (QWLA_RandomBytes) (§12)"),
+    ('strtok', 'code', r'\bstrtok(?:_r)?\s*\(', None, 'strtok: a manual split (§15)'),
+    ('locale', 'code', r'\bsetlocale\s*\(', None, 'setlocale: our code relies on the C locale (§13)'),
+    ('shell', 'code', r'\b(?:system|popen|_popen)\s*\(', None, 'system / popen: ShellExecute after the https check, or posix_spawnp (§14)'),
+    ('alloca', 'code', r'\b_?alloca\s*\(', None, 'alloca: a fixed buffer, static or the heap (§7)'),
+    ('assert', 'code', r'\bassert\s*\(', None, 'a runtime assert: check it in code and handle it, said once (§7)'),
+    ('sys-error', 'code', r'\bSys_Error\s*\(', None, 'Sys_Error ends the game: return failure, say it once (§9, §10)'),
+    ('qboolean', 'code', r'\bqboolean\b|<stdbool\.h>|[=!]=\s*true\b|\btrue\s*[=!]=', None,
+     "the engine's qbool, never compared with == true (§7)"),
+    ('volatile', 'code', r'\bvolatile\b(?!\s+sig_atomic_t)', None, 'volatile is not synchronisation: a lock or SDL_atomic_t (§15)'),
+    ('todo', 'raw', r'\b(?:TODO|FIXME|XXX)\b|^\s*#\s*if\s+0\b', None, 'TODO / FIXME / #if 0: the issue tracker, not the source (§17)'),
+    ('fopen-mode', 'str', r'\bfopen\s*\([^;]*,\s*"[rwa]\+?"\s*\)', None, 'a file opened in text mode: "rb" / "wb" / "ab" (§14)'),
+    ('format', 'str', r'\b(?:Com_Printf|Com_DPrintf|Sys_Printf|va)\s*\(\s*[A-Za-z_][^",;]*[,)]', None,
+     'a format string from a variable: a literal, the data as "%s" (§12)'),
+    ('localtime', 'code', r'\b(?:localtime|gmtime)(?:_r|_s)?\s*\(', None, 'localtime / gmtime: LocalTm / LocalTmAt, main thread (§13)'),
+    ('extern-block', 'code', r'^\s+extern\b', None, 'a block-scope extern: one at file scope, or the header that declares it (§1)'),
+    ('calloc-int', 'code', r'\b(?:Q_)?calloc\s*\((?![^,]*\(size_t\))[^,]*\*', None,
+     'calloc sized by an int multiplication: the counts as size_t, the product checked (§8, §9)'),
+    ('realloc-self', 'code', r'\b(\w+)\s*=\s*(?:\([^)]*\)\s*)?(?<!Q_)realloc\s*\(\s*\1\b', None,
+     'p = realloc(p, ...) leaks p when it fails: a second pointer (§9; Q_realloc never fails, it ends the game)'),
+    ('hook-table', 'code', r'\bqwl_(?:page|navtabs)_t\s+\w+\s*=\s*\{\s*[^.\s}]', None,
+     "a hook table's initialiser by position: designated (.draw = ...) (§2)"),
+]
+RULES = [(n, t, re.compile(p), w, m) for n, t, p, w, m in RULES]
+
+TWICE = re.compile(r'\b(min|max|bound)\s*\(')
+TWICE_CALL = re.compile(r'\b(?:Draw_\w+|UI_(?:Text\w*|Paragraph|Button|Upper|Pic\w*|NineSlice\w*|Fill|Region|Sound\w*)|QwPlain|Fmt[A-Z]\w*'
+                        r'|va|QWLA_Va|malloc|calloc|strdup|Q_malloc|Q_calloc|Q_strdup|json_dumps|json_pack|TI_\w+)\s*\(')
+GUARD = re.compile(r'\b(?:\w+(?:->|\.))?\w*(?:count|_n)\b\s*>=\s*\(?(?:int\s*\)\s*)?\(?[A-Z][A-Z0-9_]*\b[^;{]*\)\s*(?:\{\s*)?(?:break|continue|return)\b')
+ALLOW = re.compile(r'qwl-check:\s*allow\s+([a-z-]+)')
+WORKER_FN = re.compile(r'^(?:static\s+)?int\s+(\w*(?:_Job|Worker|_Thread))\s*\(')
+WORKER_BAN = re.compile(r'\b(?:Com_Printf|Com_DPrintf|va|Cbuf_\w+|Cvar_\w+|Q_malloc|Q_calloc|Q_strdup|Q_free|curtime)\b')
+FUNC_DEF = re.compile(r'^(?:static\s+)?(?:const\s+)?[A-Za-z_][\w\s*]*?\b(\w+)\s*\(([^;]*)\)\s*$')
+
+def ours_with_headers():
+    return OURS + sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.h'), recursive=True))
+
+def call_args(line, start):
+    """The text inside the parentheses that open at line[start] (to the line's end if they don't close)."""
+    depth, i = 0, start
+    while i < len(line):
+        if line[i] == '(':
+            depth += 1
+        elif line[i] == ')':
+            depth -= 1
+            if depth == 0:
+                return line[start + 1:i]
+        i += 1
+    return line[start + 1:]
+
+def fn_spans(code_lines):
+    """(name, first line, last line, the head's line) for each function in code (strings and comments blanked)."""
+    out, depth, fn, start = [], 0, None, 0
+    for ln, line in enumerate(code_lines, 1):
+        m = FUNC_DEF.match(line)
+        if depth == 0 and m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'sizeof'):
+            fn, start = m.group(1), ln
+        depth += line.count('{') - line.count('}')
+        if depth == 0 and fn and '}' in line:
+            out.append((fn, start, ln))
+            fn = None
+    return out
+
+def allowed(raw, n, name):
+    """`// qwl-check: allow <name> ; why` on line n or the one over it: a deliberate exception, said why."""
+    return any(m.group(1) == name for k in (n - 1, n - 2) if 0 <= k < len(raw) for m in ALLOW.finditer(raw[k]))
+
+def rule_lines(path, raw, code, strs, lines):
+    """The pattern rules, and those a line alone shows (twice, guards, long lines, parameters), over `lines`."""
+    out, rp = [], rel(path)
+    for n in lines:
+        if n > len(raw):
+            continue
+        texts = {'raw': raw[n - 1], 'code': code[n - 1], 'str': strs[n - 1]}
+        for name, kind, pat, where, msg in RULES:
+            if (where is None or where in rp.replace(os.sep, '/')) and pat.search(texts[kind]) and not allowed(raw, n, name):
+                out.append('%s: %s:%d: %s' % (name, rp, n, msg))
+        for m in TWICE.finditer(code[n - 1]):
+            args = call_args(code[n - 1], m.end() - 1)
+            if TWICE_CALL.search(args) and not allowed(raw, n, 'twice'):
+                out.append('twice: %s:%d: %s() evaluates its arguments twice: the call drawn, measured or made once, into a local (§7)' % (rp, n, m.group(1)))
+        if GUARD.search(code[n - 1]) and not allowed(raw, n, 'table') and not any('QWL_TableFull' in raw[k] or 'mm_full' in raw[k] or '_full =' in raw[k]
+                                                   for k in range(max(0, n - 3), min(len(raw), n + 2))):
+            out.append('table: %s:%d: a table that fills without a word: QWL_TableFull (§9)' % (rp, n))
+        if len(raw[n - 1].expandtabs(4)) > LINE_MAX:
+            out.append('line: %s:%d: %d columns (at most %d, §4)' % (rp, n, len(raw[n - 1].expandtabs(4)), LINE_MAX))
+        m = FUNC_DEF.match(code[n - 1])
+        if m and path.endswith('.c') and m.group(2).strip() not in ('', 'void') and m.group(2).count(',') + 1 > PARAMS_MAX:
+            out.append('params: %s:%d: %s takes %d parameters (at most %d: a struct, §4)' % (rp, n, m.group(1), m.group(2).count(',') + 1, PARAMS_MAX))
+    return out
+
+def rule_functions(path, raw, code, touched):
+    """What a whole function shows: too long, or a worker touching the engine (only those `touched`, None: all)."""
+    out, rp = [], rel(path)
+    for name, a, b in fn_spans(code):
+        if touched is not None and not any(a <= n <= b for n in touched):
+            continue
+        if b - a > LONG_FN and not allowed(raw, a, 'long'):
+            out.append('long: %s:%d: %s runs %d lines (past %d, split it into its parts, §4)' % (rp, a, name, b - a, LONG_FN))
+        if WORKER_FN.match(code[a - 1]):
+            for n in range(a, b + 1):
+                m = WORKER_BAN.search(code[n - 1])
+                if m:
+                    out.append('worker: %s:%d: %s, a worker, uses %s: the engine is the main thread\'s (§15)' % (rp, n, name, m.group(0)))
+    return out
+
+def rule_file(path, raw, code):
+    """What a file as a whole shows: windows.h without WIN32_LEAN_AND_MEAN before it; a system header before its first own."""
+    out, rp, lean, ours_seen = [], rel(path), False, False
+    for n, line in enumerate(code, 1):
+        if re.match(r'\s*#\s*define\s+WIN32_LEAN_AND_MEAN\b', line):
+            lean = True
+        m = re.match(r'\s*#\s*include\s*([<"])([^>"]+)', raw[n - 1])
+        if not m:
+            continue
+        if allowed(raw, n, 'include-order') or allowed(raw, n, 'lean'):
+            continue
+        if m.group(2).lower() == 'windows.h' and not lean:
+            out.append('lean: %s:%d: windows.h without WIN32_LEAN_AND_MEAN defined first (§1)' % (rp, n))
+        if m.group(1) == '"':
+            ours_seen = True
+        elif not ours_seen and not re.search(r'#\s*if', '\n'.join(raw[:n - 1])):
+            out.append('include-order: %s:%d: <%s> before the unit\'s own headers (§1)' % (rp, n, m.group(2)))
+    return out
+
+def check_rules(everything):
+    changed = None if everything else changed_lines()
+    out = []
+    for path in ours_with_headers():
+        if changed is not None and path not in changed:
+            continue
+        text = read(path)
+        raw, code, strs = text.split('\n'), strip_code(text).split('\n'), strip_c(text).split('\n')
+        touched = None if changed is None else changed[path]
+        lines = range(1, len(raw) + 1) if touched is None else sorted(touched)
+        out += rule_lines(path, raw, code, strs, lines) + rule_functions(path, raw, code, touched)
+        out += rule_file(path, raw, code)
+    return out
+
+def upstream_base():
+    """Where upstream's code ends and ours begins (git merge-base with upstream/master); None when that isn't known."""
+    r = subprocess.run(['git', '-C', ROOT, 'merge-base', 'HEAD', 'upstream/master'], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+def check_markers(everything):
+    """A change to upstream's code (src/ outside src/qwleague, the vendored, our own qwl_ files) with no QWLeague
+    marker on it or in the 8 lines over it. The change's hunks; with --all, every hunk since upstream (needs the
+    upstream remote: without it, a warning)."""
+    base = upstream_base() if everything else BASE
+    if not base:
+        return [], ['markers: skipped: no upstream/master to measure from (git fetch upstream)']
+    diff = subprocess.run(['git', '-C', ROOT, 'diff', base, '-U0', '--', 'src'], capture_output=True, text=True).stdout
+    out, cur, cur_lines = [], None, []
+    for l in diff.splitlines():
+        if l.startswith('+++ '):
+            p = l[6:] if l.startswith('+++ b/') else ''
+            ours = not p or p.startswith('src/qwleague/') or p.startswith('src/rnnoise/') or '/qwl_' in p or 'qwl_world_gamma' in p
+            cur = None if ours else p
+            cur_lines = read(os.path.join(ROOT, p)).split('\n') if cur else []
+        elif l.startswith('@@') and cur:
+            m = re.search(r'\+(\d+)(?:,(\d+))?', l)
+            start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+            near = cur_lines[max(0, start - 9):start - 1 + max(n, 1)]
+            if n and not any('QWLeague' in x for x in near):
+                out.append('markers: %s:%d: a change to upstream\'s code with no QWLeague marker on it or just above (CLAUDE.md)' % (cur, start))
+    return out, []
+
 def check_art():
     code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
@@ -345,8 +549,9 @@ def main():
     exports, statics = check_exports()
     analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
-    fails += analyzed + check_nesting(everything)
-    warns = statics + unanalyzed + check_art()
+    marked, unmarked = check_markers(everything)
+    fails += analyzed + check_nesting(everything) + check_rules(everything) + marked
+    warns = statics + unanalyzed + unmarked + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)
     print('qwl_check: %d failure%s, %d warning%s%s' % (len(fails), '' if len(fails) == 1 else 's', len(warns),

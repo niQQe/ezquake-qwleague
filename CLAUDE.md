@@ -171,7 +171,10 @@ most often here, each with its section.
 1. The full build is warning-free in our code, and `tools/qwl_dev.sh
    check` has 0 failures and no new warnings.
 2. Re-read the diff against [docs/c-standard.md](docs/c-standard.md),
-   especially what nothing checks:
+   especially what nothing checks (the check fails on some of these now:
+   nesting, parameters, long lines, silent tables, JSON narrowing, `sscanf`,
+   format strings, workers touching the engine; c-standard §22 lists them;
+   the rest are still on you):
    - a file, function or header that outgrew its seam;
    - nesting over three, more than five parameters;
    - a new global, or one made visible to another file;

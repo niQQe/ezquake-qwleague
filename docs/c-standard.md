@@ -304,7 +304,7 @@ didn't otherwise change is noise in the history.
 - **`-fvisibility=hidden`:** nothing is exported from the exe or the DLL
   unless it's marked for export.
 - **The check adds** `-Wextra -Wshadow -Wdeclaration-after-statement
-  -Wmissing-prototypes -Wpointer-arith`, without `unused-parameter`,
+  -Wmissing-prototypes -Wpointer-arith -Wfloat-conversion`, without `unused-parameter`,
   `sign-compare` or `missing-field-initializers`. It compiles our files
   syntax-only, on the Release configuration.
 - **Our code builds with zero warnings under both.** The warnings that are
@@ -1045,7 +1045,27 @@ construction, not by optimisation later.
     - a `gcc -fanalyzer` finding in an engine file the tests build natively
       that the change touches (below);
     - a function nesting past three in a `.c` file the change touches
-      (section 4).
+      (section 4);
+    - the rules a pattern can see, on the lines the change adds (`--all`:
+      every line of ours): a JSON number cast straight to a narrower type
+      (section 8); a JSON body built by formatting text (section 21);
+      `min` / `max` / `bound` around a call that draws, measures, formats or
+      allocates (section 7); a table guard with no `QWL_TableFull` (section
+      9); `sscanf` anywhere, and `atoi` / `atof` / `rand` in the API; `strtok`,
+      `setlocale`, `system` / `popen`, `alloca`, `assert`, `Sys_Error`,
+      `qboolean`, `== true`, `volatile`; `TODO` / `FIXME` / `#if 0`; a file
+      opened in text mode; a format string from a variable; `localtime`
+      outside `LocalTm`; a block-scope `extern`; `calloc` sized by an `int`
+      multiplication; `p = realloc(p, ...)`; a hook table's initialiser by
+      position; a line past 140 columns; more than five parameters; a
+      function the change touches past 100 lines; a worker (`*_Job`,
+      `Worker`) using the engine; `windows.h` without `WIN32_LEAN_AND_MEAN`;
+      a system header before the unit's own;
+    - a change to upstream's code with no `QWLeague` marker on it or just
+      above it (`--all`: every one since upstream).
+  - **A deliberate exception** to one of those rules is said where it is,
+    on the line or the one above, with the reason: `// qwl-check: allow
+    <rule> ; why`. As with cppcheck's, never to get past a rule that's right.
   - **It warns on** a header export only its own file uses, and on baked
     art no string names. Don't add a warning; the ones it prints today are
     debt.
@@ -1096,6 +1116,11 @@ Every one of these is a rule, not an option:
   the loopback's request line, voice bodies) is also fed every truncation,
   lying counts and offsets, and garbage. It must refuse them without
   reading out of bounds and without leaving anything allocated.
+- **Every API answer is also run with its leaves at the extremes**
+  (`gen_hostile.py`): every integer past `INT_MAX`, below `INT_MIN` and at
+  `INT_MAX`, every string over-long, every leaf null, every leaf the other
+  type, each fixture once, under the sanitizers. A parser that narrows,
+  sums or indexes by what it read without a check fails there at once.
 - **Every such parser has a fuzz target** (`fuzz_*.c`, libFuzzer's
   interface) and a committed seed corpus. Locally gcc's driver
   (`fuzz_main.c`) runs a fixed number of mutations under the sanitizers;
