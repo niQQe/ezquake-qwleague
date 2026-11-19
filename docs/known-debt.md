@@ -76,10 +76,17 @@ Counts are as of this file's last edit.
   drained before `curl_global_cleanup`.
 
 **Memory, threads, errors**
-- **jansson's copies of the session are freed unwiped:** the session file's
-  JSON as it's packed to save and parsed to load (`qwl_api.c`), and the
-  request bodies, hold it in jansson's own memory. Our buffers are wiped;
-  jansson's need its allocator to wipe on free (`json_set_alloc_funcs`).
+- **Accepted: the libraries' copies of the session are freed unwiped.**
+  jansson's (the session file's JSON as it's packed and parsed, request
+  bodies) and curl's (the cookie, the `X-CSRF-Token` header, its send
+  buffers). Our own buffers are wiped. Not fixing: the live session sits in
+  the client's memory the whole time it's signed in, so anything that can
+  read freed memory here reads it as easily; wiping the copies would only
+  shorten how long they linger. It would cost a size-headed allocator for
+  both libraries (`json_set_alloc_funcs`, `curl_global_init_mem`), set
+  before upstream's first jansson use, and every `free` of a `json_dumps`
+  string (17) made to match. The threat that counts, a copy of the session
+  file, is closed (DPAPI).
 
 **Input, text, numbers**
 - **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**
