@@ -198,3 +198,11 @@ void Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred)
 		y += SHOT_ROW;
 	}
 }
+
+// The map's art for a clip: its top corners rounded (a card's top), or flat:
+// square, rounded where it's drawn.
+const char *ClipThumb(const char *map, qbool flat)
+{
+	const char *n = va("%s/%s", flat ? "clipflat" : "clipthumb", map[0] ? map : "_none");
+	return map[0] && UI_PicExists(n) ? n : flat ? "clipflat/_none" : "clipthumb/_none";
+}

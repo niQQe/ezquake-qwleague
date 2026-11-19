@@ -58,6 +58,20 @@ static void Page_Switch(qwl_tab_t t)
 	if (Page(t)->enter) Page(t)->enter();   // arriving from another page: it starts over
 }
 
+// Its nav item pressed (the top bar's, the cog): the page decides where that
+// goes (back to its start, your own profile, closed again), else it's gone to.
+static void Page_Nav(qwl_tab_t t)
+{
+	if (Page(t)->nav && Page(t)->nav()) return;
+	Page_Go(t);
+}
+
+void Page_Open(qwl_tab_t t, const char *arg)
+{
+	if (Page(t)->open) Page(t)->open(arg ? arg : "");
+	else Page_Go(t);
+}
+
 void Page_Go(qwl_tab_t t)
 {
 	if (t == tab) {
@@ -118,7 +132,6 @@ static void Prefetch_Hovered(void)
 		if (Page(h - HIT_TAB0)->prefetch) Page(h - HIT_TAB0)->prefetch();
 		return;
 	}
-	Clips_Hover(h);
 	if (Page(tab)->hover) Page(tab)->hover(h);
 }
 
@@ -321,8 +334,6 @@ static void Tell_Match(void)
 	qwl_match_frame_t f;
 	f.queue_box = QueueBox_Rect();
 	f.queue_rest_top = QueueBox_RestTop();
-	// qwl-check: allow layers ; the core asks a page, as it does for its modals (known-debt.md: Layers)
-	strlcpy(f.hero_wear, Customization_HeroWear(), sizeof(f.hero_wear));
 	Match_SetFrame(&f);
 }
 
@@ -405,7 +416,7 @@ void Menu_QWLeague_Draw(void)
 		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
 		Notify_Draw(dt);
 		Friends_Draw(dt);
-		Draw_ClipModal(dt);
+		Draw_Handoff(dt);
 		if (qwl_fxlab.integer) Draw_FxLab();
 	}
 
@@ -441,7 +452,7 @@ static void Activate(int id)
 	{   // the series over's NEXT, REQUEUE, MATCH REPORT (its views take the whole screen)
 		int report;
 		if (After_Click(id, &report)) {
-			if (report > 0) MatchReport_Open(report);
+			if (report > 0) Page_Open(TAB_MATCH, va("%d", report));
 			return;
 		}
 	}
@@ -449,15 +460,11 @@ static void Activate(int id)
 		Signin_Click(id);
 		return;
 	}
-	if (Clips_Click(id)) return;
+	if (Handoff_Click(id)) return;
 	if (News_Click(id)) return;   // the patch notes (and HOME's card that opens them)
 	if (Notify_Click(id)) return;
 	if (Friends_Click(id)) return;
-	if (id >= HIT_TAB0 && id <= HIT_TAB_LAST) {
-		qwl_tab_t t = (qwl_tab_t)(id - HIT_TAB0);
-		if (Page(t)->nav && Page(t)->nav()) return;   // the page decides (back to its start, your own profile)
-		Page_Go(t);
-	}
+	if (id >= HIT_TAB0 && id <= HIT_TAB_LAST) Page_Nav((qwl_tab_t)(id - HIT_TAB0));
 	else if (id == HIT_HOME)       Page_Go(TAB_HOME);
 	else if (id >= HIT_SUBNAV0 && id <= HIT_SUBNAV_LAST) {   // the open page's sub-bar: the page hears which
 		const qwl_navtabs_t *sn = Page(tab)->subnav;
@@ -476,7 +483,7 @@ static void Activate(int id)
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
-	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else if (tab == TAB_SETUP) Page(tab)->back(); else Settings_Open(); }
+	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
 	else if (id == HIT_DISCONNECT) {
@@ -504,7 +511,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		if (key != K_MOUSE1 && key != K_MOUSE2) Replay_Key(key, unichar);
 		return;
 	}
-	if (Clips_ModalKey(key)) return;
+	if (Handoff_Key(key)) return;
 	if (!console_key && Match_EndKey(key)) return;       // the series' end's run: on past its board, ESC out while its replay loads
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it); its buttons are Activate's
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
@@ -639,6 +646,7 @@ static void Persist_All(qwl_persist_t *p)
 	PERSIST(p, landed);
 	Signin_Persist(p);
 	Splash_Persist(p);
+	Hero_Persist(p);
 	Friends_Persist(p);
 	Match_Persist(p);
 	for (i = 0; i < TAB_COUNT; i++) if (Page(i)->persist) Page(i)->persist(p);

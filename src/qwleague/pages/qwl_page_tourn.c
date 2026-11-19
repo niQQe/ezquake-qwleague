@@ -295,6 +295,21 @@ void Tournament_Open(const char *slug, int t)
 	Tour_Tab(bound(0, t, TOUR_TABS - 1));   // (a console's tab: any number)
 }
 
+// Opened from elsewhere (Page_Open): `arg` the tournament's slug, then its
+// tab by name ("fixtures"; none, or one it hasn't: INFORMATION).
+static void Tournament_OpenAt(const char *arg)
+{
+	char slug[64];
+	const char *sp = strchr(arg, ' ');
+	int t = TOUR_TAB_INFO, i;
+	size_t n = sp ? (size_t)(sp - arg) : strlen(arg);
+	if (!n || n >= sizeof(slug)) return;
+	memcpy(slug, arg, n);
+	slug[n] = 0;
+	for (i = 0; sp && i < TOUR_TABS; i++) if (!strcasecmp(sp + 1, tour_tab_names[i])) t = i;
+	Tournament_Open(slug, t);
+}
+
 // qwl_tour <slug> [tab]: a tournament, a tab of it
 static qbool Tour_Command(const char *name)
 {
@@ -359,6 +374,7 @@ static void Tour_Leave(void)
 static const qwl_navtabs_t tour_subnav = { .label = Tour_ListLabel, .count = 2, .selected = Tour_ListNow, .pick = Tour_ListPick };
 static const qwl_navtabs_t tour_topnav = { .label = Tour_TabLabel, .count = TOUR_TABS, .selected = Tour_TabNow, .pick = Tour_TabPick };
 
-const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .click = Tour_Click,
-                                .scroll = &tour_scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch, .command = Tour_Command,
-                                .persist = Tour_Persist, .subnav = &tour_subnav, .topnav = &tour_topnav, .back = Tour_Leave };
+const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .open = Tournament_OpenAt,
+                                .click = Tour_Click, .scroll = &tour_scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch,
+                                .command = Tour_Command, .persist = Tour_Persist, .subnav = &tour_subnav, .topnav = &tour_topnav,
+                                .back = Tour_Leave };

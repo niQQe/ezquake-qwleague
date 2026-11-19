@@ -28,6 +28,13 @@ const qwl_mode_t qwl_modes[QWL_MODES] = {
 	{ "4on4at", "4on4 Team", 4, true,  false },
 };
 
+const char *ClipModeLabel(const char *id)
+{
+	int i;
+	for (i = 0; i < QWL_MODES; i++) if (!strcmp(qwl_modes[i].id, id)) return UI_Upper(qwl_modes[i].label);
+	return UI_Upper(id);
+}
+
 float PageMargin(void)
 {
 	return max(48.0f, CW * 0.05f);
@@ -143,6 +150,91 @@ const qwl_me_t *Me_Now(void)
 		me_frame = cls.framecount;
 	}
 	return &me_now;
+}
+
+// ---------------------------------------------------------------------------
+// his wardrobe: every part, and what you wear (CUSTOMIZATION picks it)
+
+const qwl_hero_part_t hero_parts[HERO_PARTS] = {
+	{ HERO_HELMET, "helmet-combat", "progs/characters/warrior_part-helmet-combat.md3", "COMBAT" },
+	{ HERO_HELMET, "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
+	{ HERO_HELMET, "helmet-hairpiece", "progs/characters/warrior_part-helmet-hairpiece.md3", "HAIRPIECE" },
+	{ HERO_HELMET, NULL, NULL, "HORNED SKULL", true },
+	{ HERO_HELMET, NULL, NULL, "GLADIATOR", true },
+	{ HERO_SHOULDERS, NULL, NULL, "STANDARD" },
+	{ HERO_SHOULDERS, NULL, NULL, "SPIKED PAULDRONS", true },
+	{ HERO_SHOULDERS, NULL, NULL, "BONE MANTLE", true },
+	{ HERO_SHOULDERS, NULL, NULL, "IRON PLATES", true },
+	{ HERO_CLOAK, NULL, NULL, "NONE" },
+	{ HERO_CLOAK, NULL, NULL, "TATTERED CLOAK", true },
+	{ HERO_CLOAK, NULL, NULL, "WAR BANNER", true },
+	{ HERO_CLOAK, NULL, NULL, "SLIPGATE ROBE", true },
+	{ HERO_ARMOR, NULL, NULL, "STANDARD" },
+	{ HERO_ARMOR, NULL, NULL, "CHAINMAIL", true },
+	{ HERO_ARMOR, NULL, NULL, "PLATE CUIRASS", true },
+	{ HERO_ARMOR, NULL, NULL, "RUNE VEST", true },
+	{ HERO_BRACERS, NULL, NULL, "STANDARD" },
+	{ HERO_BRACERS, NULL, NULL, "LEATHER WRAPS", true },
+	{ HERO_BRACERS, NULL, NULL, "STEEL VAMBRACES", true },
+	{ HERO_GLOVES, NULL, NULL, "STANDARD" },
+	{ HERO_GLOVES, NULL, NULL, "GAUNTLETS", true },
+	{ HERO_GLOVES, NULL, NULL, "CLAWED GRIPS", true },
+	{ HERO_BELT, NULL, NULL, "STANDARD" },
+	{ HERO_BELT, NULL, NULL, "AMMO BELT", true },
+	{ HERO_BELT, NULL, NULL, "CHAMPION'S GIRDLE", true },
+	{ HERO_PANTS, NULL, NULL, "STANDARD" },
+	{ HERO_PANTS, NULL, NULL, "CHAIN LEGGINGS", true },
+	{ HERO_PANTS, NULL, NULL, "WAR KILT", true },
+	{ HERO_BOOTS, NULL, NULL, "STANDARD" },
+	{ HERO_BOOTS, NULL, NULL, "IRON GREAVES", true },
+	{ HERO_BOOTS, NULL, NULL, "JUMP BOOTS", true },
+	{ HERO_TRINKET, NULL, NULL, "NONE" },
+	{ HERO_TRINKET, NULL, NULL, "QUAD CHARM", true },
+	{ HERO_TRINKET, NULL, NULL, "RING OF SHADOWS", true },
+	{ HERO_TRINKET, NULL, NULL, "ELDER SIGIL", true },
+};
+typedef char hero_parts_counted[HERO_PARTS == (int)(sizeof(hero_parts) / sizeof(hero_parts[0])) ? 1 : -1];
+
+static int hero_worn[HERO_SLOTS];   // a slot's part you wear: its nth in hero_parts (0: the slot's first)
+
+// Slot's nth part (an index into hero_parts), -1 none.
+static int Hero_PartOf(int slot, int nth)
+{
+	int i;
+	for (i = 0; i < HERO_PARTS; i++) if (hero_parts[i].slot == slot && !nth--) return i;
+	return -1;
+}
+
+int Hero_Shown(int slot, int tried)
+{
+	int w = Hero_PartOf(slot, hero_worn[slot]);
+	if (w >= 0 && hero_parts[w].soon) w = -1;   // (kept from before it was a placeholder)
+	if (tried >= 0 && tried < HERO_PARTS && hero_parts[tried].slot == slot) return tried;
+	return w >= 0 ? w : Hero_PartOf(slot, 0);
+}
+
+void Hero_Equip(int slot, int nth)
+{
+	if (slot >= 0 && slot < HERO_SLOTS) hero_worn[slot] = nth;
+}
+
+const char *Hero_WearList(int tried)
+{
+	static char buf[256];
+	int s;
+	buf[0] = 0;
+	for (s = 0; s < HERO_SLOTS; s++) {
+		int p = Hero_Shown(s, tried);
+		if (p < 0 || !hero_parts[p].part) continue;
+		if (buf[0]) strlcat(buf, ",", sizeof(buf));
+		strlcat(buf, hero_parts[p].part, sizeof(buf));
+	}
+	return buf;
+}
+
+void Hero_Persist(qwl_persist_t *p)
+{
+	PERSIST(p, hero_worn);
 }
 
 // ---------------------------------------------------------------------------

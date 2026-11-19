@@ -67,15 +67,6 @@ Counts are as of this file's last edit.
   them.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
-- **Layers:** the screen's core and shell call up into pages, 30 calls
-  (`qwl_check.py --all` lists them; the check fails on a new one): the
-  sign-in screen, the news reader, the clip modal and the replay, drawn and
-  fed keys and clicks by `qwl_screen.c` by name (`Signin_*`, `News_*`,
-  `Clips_*`, `Replay_*`, `Settings_Open` / `_Close`), and pages opened at a
-  thing by name (`Profile_Open`, `MatchReport_Open`, `Tournament_Open`,
-  from the friends list and notifications). Each wants to reach the page
-  through `qwl_page_t` (hooks of its own for a screen-wide modal, an open
-  with an argument) instead.
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:

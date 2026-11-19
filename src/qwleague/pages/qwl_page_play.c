@@ -441,7 +441,7 @@ static void Sc_Stage(qwl_rect_t st, float top, float e, float dt)   // top: the 
 	Draw_HeroGlow(cx, foot, hh, mc, e);
 	UI_ClipEnd();
 	UI_ClipBegin(Rect(0, 0, CW, st.y + st.h));   // over the box's top, but his reflection kept to its floor
-	Draw_Hero(cx, foot, hh, 0, mc, &hero_look, 1, Customization_HeroWear(), dt, he);
+	Draw_Hero(cx, foot, hh, 0, mc, &hero_look, 1, Hero_WearList(-1), dt, he);
 	Draw_ArrivalLight(cx, foot, t);   // over him: he's there behind it as it fades
 	UI_ClipEnd();
 }

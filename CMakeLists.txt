@@ -679,6 +679,10 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_friends.c
         ${QWL_DIR}/screen/qwl_chat.c
         ${QWL_DIR}/screen/qwl_splash.c
+        ${QWL_DIR}/screen/qwl_signin.c
+        ${QWL_DIR}/screen/qwl_news.c
+        ${QWL_DIR}/screen/qwl_replay.c
+        ${QWL_DIR}/screen/qwl_handoff.c
         ${QWL_DIR}/match/qwl_match_state.c
         ${QWL_DIR}/match/qwl_match_state_intro.c
         ${QWL_DIR}/match/qwl_match_result.c
@@ -713,7 +717,6 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_clans.c
         ${QWL_DIR}/pages/qwl_page_clips.c
         ${QWL_DIR}/pages/qwl_page_home.c
-        ${QWL_DIR}/pages/qwl_page_home_news.c
         ${QWL_DIR}/pages/qwl_page_ladder.c
         ${QWL_DIR}/pages/qwl_page_match.c
         ${QWL_DIR}/pages/qwl_page_match_hero.c
@@ -735,7 +738,6 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_profile_custom.c
         ${QWL_DIR}/pages/qwl_page_profile_relics.c
         ${QWL_DIR}/pages/qwl_page_recent.c
-        ${QWL_DIR}/pages/qwl_page_replay.c
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
@@ -747,7 +749,6 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_setup_looks.c
         ${QWL_DIR}/pages/qwl_page_shop.c
         ${QWL_DIR}/pages/qwl_page_shop_store.c
-        ${QWL_DIR}/pages/qwl_page_signin.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
         ${QWL_DIR}/pages/qwl_page_tourn_banner.c
         ${QWL_DIR}/pages/qwl_page_tourn_event.c

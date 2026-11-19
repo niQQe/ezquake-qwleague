@@ -101,6 +101,10 @@ src/qwleague/
 | `qwl_side.c` | What's laid over a page: the side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'; and the dialog (`Dialog_Begin` / `Dialog_End`, `qwl_dialog_t`), every modal the client has — the page shaded, a card on the screen's middle, the side panel's head (kicker, title, cross), its buttons along its foot. SEASON MAPS, the patch notes, a replay's hand-off and a match called off use it; the matchmaking flow's full-width bands don't (they say the match is moving on). |
 | `qwl_ground.c` | The ground every page stands on: flat triangles in greys, built in from the sides as a page arrives, a page's own colour in a scattering of them; PLAY's lit stage; the match's backdrop in its place (the lobby, a match's room, the series over). One of the shared helpers: the match flow draws it too. |
 | `qwl_splash.c` | The splash the client opens on: the logo's pieces in 3D (`progs/intro/qwl-logo.md3`) slammed together, white-hot and cooling, ENTERING GAME while your account loads; signed out, its logo glides into the sign-in. The logo resting over the sign-in (`Draw_RestingLogo`, `Draw_ArrivingLogo`) is drawn here too. |
+| `qwl_signin.c` | The sign-in, the whole screen while signed out: the logo over a form on the ground; Google, Discord, or email and password. |
+| `qwl_news.c` | The patch notes: HOME's card for the newest changelog entry (NEW while unread), and the notes themselves over any page (the card, or the top bar's PATCH NOTES), every entry as the web writes it. Opening them marks them read. |
+| `qwl_replay.c` | A replay's controls, the whole screen over a clip or a map's replay: the timeline, speeds, POV, and marking a range of it to save as a clip. |
+| `qwl_handoff.c` | The replay hand-off: a clip or map pressed, the modal over any page while its demo's found and fetched, or why it can't play (TRY AGAIN). |
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
 | `qwl_friends.c` | Friends: their side panel (search, requests, who's on) beside the bell; a row's speech bubble steps into your conversation with them. |
 | `qwl_chat.c` | Direct messages: a conversation in the friends panel in place of its list (BACK, the messages theirs left and yours right with how each went and RETRY, the field), the unread counts (a friend's row, the friends button), a toast for a message you can't see (REPLY opens it). `qwl_mock_chat` puts an example conversation in for the example friends. |
@@ -128,11 +132,10 @@ src/qwleague/
 | `qwl_match_servers.c` | Where you're matched, as the website's ping-based server selection has it: your home continent (the account's; none yet, the server's suggestion, made your home by your first search) and your ping cap. You don't pick servers and none are shown: the matchmaker puts a lobby on the server with the lowest average ping within every player's cap. Your pings measured while PLAY shows them once they're stale (an hour) and before a search that needs them (`QWL_API_PingSweep`, `QWL_API_QueueJoin`). `qwl_mock servers` makes up production's servers and who's on them. |
 | `qwl_match_roster.c`, `qwl_match_modes.c`, `qwl_match_fx.c` | Who's in the match (the server's, or the mock's, its faces the match's own); the modes' colours and living art (PLAY's tiles, the ready modal's card); the light the views share (the blast, the side edges, the map's ground). |
 | **pages/** | |
-| `qwl_page_<name>.c` | One page each (signin, home, play, ladder, shop, profile, clips, match, clans, replay, tourn, recent, active, schedule, settings, setup): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
+| `qwl_page_<name>.c` | One page each (home, play, ladder, shop, profile, clips, match, clans, tourn, recent, active, schedule, settings, setup): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `qwl_page_play.c` / `.h`, `qwl_page_play_dock.c`, `qwl_page_play_maps.c`, `qwl_page_play_custom.c`, `qwl_page_play_series.c` | PLAY: the queues and your showcase in `qwl_page_play.c`; the bar along the foot (where you're matched, as the website has it: your continent, your max ping on a slider, what the cap means or how measuring your ping is going; no servers) and the SEASON MAPS modal in files of their own behind the private `qwl_page_play.h`. The custom game (the web's `/custom`): its button over the showcase, and while you're in a lobby PLAY is it (`qwl_page_play_custom.c`: its head, the teams on a dot grid, who's waiting, the settings, the invites); its series card, the maps in order over the pool they're added from, in `qwl_page_play_series.c`. A round of it is an ordinary match (the match's state finds it, no ready check or vote). |
 | `qwl_page_shop.c` / `.h`, `qwl_page_shop_store.c` | SHOP: a kind's page (its grid, the drawer under a pressed tile, the covers' premium vault), your Runes and the clicks in `qwl_page_shop.c`; STORE, the landing page (the premium collection, a showcase for each kind, the legacy band) in `qwl_page_shop_store.c`; what they share in the private `qwl_page_shop.h`. |
 | `qwl_page_mocks.c` / `.h` | The example games ACTIVE, RECENT and SCHEDULE show with their mocks on (`Mock_Live`, `Mock_Feed`, `Mock_Upcoming`), out of the pages themselves. |
-| `qwl_page_home_news.c` | HOME's news: the newest changelog entry on a card under the season's copy (NEW while unread); pressed, the patch notes over the page, every entry as the web writes it. Opening them marks them read. |
 | `qwl_page_settings.c` | SETTINGS, the cog: it opens on two cards every time, SET UP YOUR QUAKE (QWLeague style, `qwl_page_setup.c`) or THE FULL EXPERIENCE, ezQuake's own option pages (`menu_options.c`) as they are, ADVANCED switch and all. `qwl_settings_tab` goes straight to the options. |
 | `qwl_page_setup.c` | SET UP YOUR QUAKE, QWLeague style, from SETTINGS' first card: tabs in the top bar (PLAYER, CONTROLS, VIEW, WORLD, EFFECTS, CONFIGS). What's changed applies at once, in memory only, as ezQuake's settings do; SAVE and SAVE AS NEW sit top right, beside the sub-bar, with what isn't in the config yet (`wiz_cvars` and the binds against what the config had). SAVE asks nothing: the config there is kept in the history, then written (`cfg_save`); SAVE AS NEW asks a name and keeps what's on as a new locked config (`cfg_save` to a temporary file, then named), `config.cfg` untouched; leaving with changes asks SAVE or TRY IT OUT IN GAME (ESC: they stay on, unsaved). No undo. CONFIGS (`qwl_config.c`): `config.cfg`, the configs in the configs folder (whole ones; those named here among them), the ones saved over; two columns, the configs and the backups; LOAD puts one on in memory (`cfg_load`, `config.cfg` untouched till SAVE; never asked, as ezQuake's isn't, LOADING up till the game's settled again), RENAME renames a config there (its file too); `config.cfg` and the backups: LOAD only. PLAYER: three cards alike, YOU, TEAMMATES and ENEMIES, each the game's own `progs/player.mdl` on a stage, dressed as the game dresses a player (skin, forced colours, tint: `qwl_model3d.c`). |
 | `qwl_page_settings_voicelab.c` | SETTINGS' VOICE (three cards: YOUR MIC — how you talk, the meter, a try, the clean-up; DEVICES; IN A MATCH — auto join, the overlay, the keys bound in place) and DEV's VOICE LAB (join the lab, channels, echo, the room, each peer's volume and the admin's tools). |
@@ -266,7 +269,8 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 |---|---|
 | `draw(dt)` | every frame while it's the page |
 | `enter()` | arriving from another page: start over (first tab, top of the scroll) |
-| `nav()` | its nav item clicked while already there (e.g. back to the tournament list); true = handled |
+| `nav()` | its nav item clicked (the top bar's; SETTINGS' cog), e.g. back to the tournament list when already there, SETTINGS closed again; true = handled |
+| `open(arg)` | opened at something from elsewhere (`Page_Open`): a player's name, a report's id, a tournament's slug and tab |
 | `click(id)` | one of its regions clicked |
 | `key(key, unichar)` | a key, before the screen's own handling; true = used |
 | `scroll` | not a function: a pointer to its `qwl_scroll_t`; wheel, arrows and page keys move it |
@@ -305,8 +309,15 @@ opens it.
 Click ids: the screen keeps a handful (`HIT_TAB0 + page`, top bar, footer,
 a modal's backdrop). Each page numbers its regions from its own base
 (`QWL_HITS_LADDER` ...) in an enum in its own file, so ids never clash and no
-other file needs them. Clip cards and the replay hand-off modal appear on
-several pages and handle their own clicks (`Clips_Click`).
+other file needs them. Clip cards appear on two pages (CLIPS, a profile's
+CLIPS tab), each routing the cards' regions to them (`ClipCards_Click`,
+`_Hover`, `_Key`).
+
+The core reaches a page only through its `qwl_page_t`. Another page or the
+shell sends you to one with `Page_Go(tab)`, or opens it at something with
+`Page_Open(tab, arg)` (a player's name, a report's id, a tournament's slug
+and tab). What shows over or instead of every page (the sign-in, the patch
+notes, a replay's controls and its hand-off) is the shell's, in `screen/`.
 
 A fetch that isn't in: `Draw_Fetch(rect, state, "WHAT", error)` in place of
 what it would show, never ad-hoc text. On its way, it shows the spinner once
@@ -474,7 +485,7 @@ works everywhere.
 
 ## Signing in
 
-Signed out, the whole screen is the sign-in (`qwl_page_signin.c`): the logo
+Signed out, the whole screen is the sign-in (`qwl_signin.c`): the logo
 over a form standing on the ground, Google, Discord, or email + password; the
 splash glides its logo into place when it opens on it. `qwl_mock signin
 [intro|error|browser|busy|reconnect]` shows it signed in, nothing sent. The session is the website's (`qwl_session` + `qwl_csrf`

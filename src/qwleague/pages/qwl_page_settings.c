@@ -132,7 +132,7 @@ static void Settings_Group(int g)
 	Sound_Play(QWL_SND_TICK);
 }
 
-void Settings_Open(void)
+static void Settings_Open(void)
 {
 	if (tab != TAB_SETTINGS) set_return = tab;
 	Page_Go(TAB_SETTINGS);
@@ -144,10 +144,18 @@ static void Settings_Enter(void)
 	set_choose = true;
 }
 
-void Settings_Close(void)
+static void Settings_Close(void)
 {
 	set_binding = set_editing = -1;
 	Page_Go(set_return == TAB_SETTINGS ? TAB_HOME : set_return);
+}
+
+// The cog: SETTINGS open, or closed again from it (back where you were).
+static qbool Settings_Nav(void)
+{
+	if (tab == TAB_SETTINGS) Settings_Close();
+	else Settings_Open();
+	return true;
 }
 
 static void Settings_EditCommit(void)
@@ -762,6 +770,7 @@ static const char *Settings_Hint(void)
 	return "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back";
 }
 
-const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .click = Settings_Click, .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
-                                   .command = Settings_Command, .hint = Settings_Hint,
-                                   .topnav = &settings_topnav, .subnav = &settings_subnav, .back = Settings_Close };
+const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .nav = Settings_Nav, .click = Settings_Click,
+                                   .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
+                                   .command = Settings_Command, .hint = Settings_Hint, .topnav = &settings_topnav,
+                                   .subnav = &settings_subnav, .back = Settings_Close };

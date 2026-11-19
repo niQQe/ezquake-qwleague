@@ -132,6 +132,7 @@ void  ShotBoard_Init(qwl_shotboard_t *b, const qwl_shotline_t *lines, int n, int
                      int (*hit)(const char *username));
 void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, qbool clans, int top1, int top2);
 const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
+const char *ClipThumb(const char *map, qbool flat);                     // a clip's map art: its top corners rounded (a card's), or flat
 float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
 void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch);  // the scoreboard's swatch, the frags on it
 // The screenshot darkened for a board; `name` along its top (NULL: none).
@@ -224,6 +225,7 @@ void  Side_MockDrop(void *items, int *n, size_t size, int i, int *gen);   // exa
 
 // ---- the rest (qwl_menu_common.c)
 extern const qwl_mode_t qwl_modes[QWL_MODES];   // the modes: ids as the server's, labels, team sizes
+const char *ClipModeLabel(const char *id);      // a mode's label by its id, in caps (an unknown id as it is)
 float PageMargin(void);             // a page's content this far in from the screen's sides
 float PageContentW(float most);     // ...its width between them, `most` at most
 // Players' looks as the screen has met them (ladder rows, rosters, reports):
@@ -264,6 +266,22 @@ qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaz
                 float dt, float alpha);
 // The light he stands in: a pool round him, a brighter one at his feet.
 void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);
+// His wardrobe (qwl_menu_common.c): his slots, as a character sheet lists
+// them; every part (its slot; the <slot>-<item> it's worn by, NULL:
+// STANDARD; its picture's model; its name; soon: a placeholder still to be
+// made, listed locked, never worn), a slot's placeholders after its parts;
+// and what you wear, picked in CUSTOMIZATION, kept in memory. Main thread.
+enum { HERO_HELMET, HERO_SHOULDERS, HERO_CLOAK, HERO_ARMOR, HERO_BRACERS, HERO_GLOVES, HERO_BELT, HERO_PANTS, HERO_BOOTS, HERO_TRINKET,
+       HERO_SLOTS };
+typedef struct { int slot; const char *part, *preview, *label; qbool soon; } qwl_hero_part_t;
+#define HERO_PARTS 36
+extern const qwl_hero_part_t hero_parts[HERO_PARTS];
+int   Hero_Shown(int slot, int tried);  // the part slot is worn with: `tried` (a part; -1 none) if it's this slot's, else yours
+void  Hero_Equip(int slot, int nth);    // you wear slot's nth part
+// What he wears, `tried` on (-1 none): each slot's part (STANDARD: none),
+// comma separated, in a static buffer till the next call.
+const char *Hero_WearList(int tried);
+void  Hero_Persist(qwl_persist_t *p);   // what you wear, across a live reload (the screen's)
 float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);

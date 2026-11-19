@@ -17,7 +17,7 @@ loadout):
 The item on show is the one picked, else the one worn. One picked is only
 tried on until EQUIP keeps it.
 
-His gear is data (cu_slots[], cu_parts[]): a part is a surface of his model
+His gear is data (cu_slots[], hero_parts[]): a part is a surface of his model
 named part-<slot>-<item> (placed on him in Blender), worn while the pose's
 wear list names <slot>-<item>, with a model of its own for its picture
 (warrior_part-<slot>-<item>.md3). A slot's STANDARD item is no part: what
@@ -29,63 +29,13 @@ he has nothing in yet (a cloak, a trinket).
 
 // ---- his gear --------------------------------------------------------------
 
-// His slots, as a character sheet lists them: one column down the screen's
-// left of him.
-enum {
-	CU_HELMET, CU_SHOULDERS, CU_CLOAK, CU_ARMOR, CU_BRACERS,
-	CU_GLOVES, CU_BELT, CU_PANTS, CU_BOOTS, CU_TRINKET, CU_SLOTS
-};
 // A slot: its name, and where on him its STANDARD picture looks (from his
 // foot, 0, to the top of his head, 1); none (lo = hi): he has nothing there
 // until a part is made for it.
-static const struct { const char *name; float lo, hi; } cu_slots[CU_SLOTS] = {
+static const struct { const char *name; float lo, hi; } cu_slots[HERO_SLOTS] = {
 	{ "HELMET", 0.78f, 1.02f }, { "SHOULDERS", 0.66f, 0.92f }, { "CLOAK", 0, 0 }, { "ARMOR", 0.5f, 0.86f }, { "BRACERS", 0.4f, 0.62f },
 	{ "GLOVES", 0.34f, 0.56f }, { "BELT", 0.5f, 0.64f }, { "PANTS", 0.16f, 0.56f }, { "BOOTS", -0.02f, 0.28f }, { "TRINKET", 0, 0 },
 };
-// A part: its slot, the <slot>-<item> it's worn by (NULL: STANDARD), its
-// picture's model, its name; soon: a placeholder for one still to be made
-// (listed locked, its picture his shape in shadow, never worn). A slot's
-// placeholders after its parts: cu_worn counts into them.
-typedef struct { int slot; const char *part, *preview, *label; qbool soon; } qwl_cu_part_t;
-static const qwl_cu_part_t cu_parts[] = {
-	{ CU_HELMET, "helmet-combat", "progs/characters/warrior_part-helmet-combat.md3", "COMBAT" },
-	{ CU_HELMET, "helmet-viking", "progs/characters/warrior_part-helmet-viking.md3", "VIKING" },
-	{ CU_HELMET, "helmet-hairpiece", "progs/characters/warrior_part-helmet-hairpiece.md3", "HAIRPIECE" },
-	{ CU_HELMET, NULL, NULL, "HORNED SKULL", true },
-	{ CU_HELMET, NULL, NULL, "GLADIATOR", true },
-	{ CU_SHOULDERS, NULL, NULL, "STANDARD" },
-	{ CU_SHOULDERS, NULL, NULL, "SPIKED PAULDRONS", true },
-	{ CU_SHOULDERS, NULL, NULL, "BONE MANTLE", true },
-	{ CU_SHOULDERS, NULL, NULL, "IRON PLATES", true },
-	{ CU_CLOAK, NULL, NULL, "NONE" },
-	{ CU_CLOAK, NULL, NULL, "TATTERED CLOAK", true },
-	{ CU_CLOAK, NULL, NULL, "WAR BANNER", true },
-	{ CU_CLOAK, NULL, NULL, "SLIPGATE ROBE", true },
-	{ CU_ARMOR, NULL, NULL, "STANDARD" },
-	{ CU_ARMOR, NULL, NULL, "CHAINMAIL", true },
-	{ CU_ARMOR, NULL, NULL, "PLATE CUIRASS", true },
-	{ CU_ARMOR, NULL, NULL, "RUNE VEST", true },
-	{ CU_BRACERS, NULL, NULL, "STANDARD" },
-	{ CU_BRACERS, NULL, NULL, "LEATHER WRAPS", true },
-	{ CU_BRACERS, NULL, NULL, "STEEL VAMBRACES", true },
-	{ CU_GLOVES, NULL, NULL, "STANDARD" },
-	{ CU_GLOVES, NULL, NULL, "GAUNTLETS", true },
-	{ CU_GLOVES, NULL, NULL, "CLAWED GRIPS", true },
-	{ CU_BELT, NULL, NULL, "STANDARD" },
-	{ CU_BELT, NULL, NULL, "AMMO BELT", true },
-	{ CU_BELT, NULL, NULL, "CHAMPION'S GIRDLE", true },
-	{ CU_PANTS, NULL, NULL, "STANDARD" },
-	{ CU_PANTS, NULL, NULL, "CHAIN LEGGINGS", true },
-	{ CU_PANTS, NULL, NULL, "WAR KILT", true },
-	{ CU_BOOTS, NULL, NULL, "STANDARD" },
-	{ CU_BOOTS, NULL, NULL, "IRON GREAVES", true },
-	{ CU_BOOTS, NULL, NULL, "JUMP BOOTS", true },
-	{ CU_TRINKET, NULL, NULL, "NONE" },
-	{ CU_TRINKET, NULL, NULL, "QUAD CHARM", true },
-	{ CU_TRINKET, NULL, NULL, "RING OF SHADOWS", true },
-	{ CU_TRINKET, NULL, NULL, "ELDER SIGIL", true },
-};
-#define CU_PARTS ((int)(sizeof(cu_parts) / sizeof(cu_parts[0])))
 
 // ---- the card --------------------------------------------------------------
 
@@ -121,9 +71,9 @@ static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
 static const char *const cu_view_names[CU_VIEWS] = { [CU_VIEW_PROFILE] = "PROFILE", [CU_VIEW_HERO] = "HERO" };
 
 enum {
-	HIT_CUSLOT0 = QWL_HITS_CUSTOM, HIT_CUSLOT_LAST = HIT_CUSLOT0 + CU_SLOTS - 1,   // HERO: his slots down the left
+	HIT_CUSLOT0 = QWL_HITS_CUSTOM, HIT_CUSLOT_LAST = HIT_CUSLOT0 + HERO_SLOTS - 1,   // HERO: his slots down the left
 	HIT_CUKIND0, HIT_CUKIND_LAST = HIT_CUKIND0 + CU_KINDS - 1,       // PROFILE: the kinds down the left
-	HIT_CUPART0, HIT_CUPART_LAST = HIT_CUPART0 + CU_PARTS - 1,       // the open slot's parts (index into cu_parts)
+	HIT_CUPART0, HIT_CUPART_LAST = HIT_CUPART0 + HERO_PARTS - 1,       // the open slot's parts (index into hero_parts)
 	HIT_CUTILE0, HIT_CUTILE_LAST = HIT_CUTILE0 + CU_TILES - 1,       // the open kind's tiles on screen
 	HIT_CUEQUIP_GEAR, HIT_CUEQUIP_CARD, HIT_CUSHOP
 };
@@ -152,8 +102,7 @@ typedef char cu_hits_fit[(int)HIT_CUSHOP < (int)QWL_HITS_RELICS ? 1 : -1];   // 
 
 static int cu_view;                      // PROFILE / HERO
 static int cu_slot;                      // HERO's slot open
-static int cu_worn[CU_SLOTS];            // a slot's part he wears: its nth in cu_parts (0: the slot's first)
-static int cu_try = -1;                  // the part picked, tried on (index into cu_parts), -1 none
+static int cu_try = -1;                  // the part picked, tried on (index into hero_parts), -1 none
 static int cu_kind = CU_COVER;           // PROFILE's kind open
 static int cu_sel = -1;                  // the tile picked, tried on (a catalog index), -1 none
 TRANSIENT static int    cu_tile[CU_TILES];         // region slot -> catalog index
@@ -172,57 +121,19 @@ TRANSIENT static int    cu_worn_i[CU_KINDS];       // ...the one of each you wea
 TRANSIENT static int    cu_grp_n[CU_KINDS][CU_GROUPS];     // ...how many in each of its groups...
 TRANSIENT static int    cu_order[CU_KINDS][CU_ITEMS];      // ...and each kind's, group after group (cu_grp_n of each)
 
-// The part of slot s that's its nth, -1 none.
-static int CuPartOf(int s, int nth)
-{
-	int i;
-	for (i = 0; i < CU_PARTS; i++) if (cu_parts[i].slot == s && !nth--) return i;
-	return -1;
-}
-
 // How many slot s lists; ready: only the ones made (not the placeholders).
 static int CuSlotCount(int s, qbool ready)
 {
 	int i, n = 0;
-	for (i = 0; i < CU_PARTS; i++) n += cu_parts[i].slot == s && (!ready || !cu_parts[i].soon);
+	for (i = 0; i < HERO_PARTS; i++) n += hero_parts[i].slot == s && (!ready || !hero_parts[i].soon);
 	return n;
-}
-
-// The part slot s is worn with: the one picked if it's this slot's, else the one he wears.
-static int CuShown(int s, qbool trying)
-{
-	int w = CuPartOf(s, cu_worn[s]);
-	if (w >= 0 && cu_parts[w].soon) w = -1;   // (kept from before it was a placeholder)
-	if (trying && cu_try >= 0 && cu_parts[cu_try].slot == s) return cu_try;
-	return w >= 0 ? w : CuPartOf(s, 0);
-}
-
-// His wear list: each slot's part (STANDARD: none), comma separated. One
-// static buffer (till the next call): main thread.
-static const char *CuWear(qbool trying)
-{
-	static char buf[256];
-	int s;
-	buf[0] = 0;
-	for (s = 0; s < CU_SLOTS; s++) {
-		int p = CuShown(s, trying);
-		if (p < 0 || !cu_parts[p].part) continue;
-		if (buf[0]) strlcat(buf, ",", sizeof(buf));
-		strlcat(buf, cu_parts[p].part, sizeof(buf));
-	}
-	return buf;
-}
-
-const char *Customization_HeroWear(void)
-{
-	return CuWear(false);
 }
 
 void Customization_Prefetch(void)
 {
 	int i;
 	UI_PreloadModel(QWL_HERO_MODEL);
-	for (i = 0; i < CU_PARTS; i++) if (cu_parts[i].preview) UI_PreloadModel(cu_parts[i].preview);
+	for (i = 0; i < HERO_PARTS; i++) if (hero_parts[i].preview) UI_PreloadModel(hero_parts[i].preview);
 }
 
 static const qwl_item_t *CuItem(int i)
@@ -411,7 +322,7 @@ static float Draw_CuPill(float x, float y, qwl_halign_t ha, const char *s, color
 // STANDARD, that part of him (his model, cut to the slot's stretch of him).
 static void Draw_CuPartArt(qwl_rect_t t, qwl_rect_t a, int p, float lit)
 {
-	const qwl_cu_part_t *pt = &cu_parts[p];
+	const qwl_hero_part_t *pt = &hero_parts[p];
 	UI_ClipBegin(RInset(t, 1));
 	if (cu_slots[pt->slot].hi <= cu_slots[pt->slot].lo && !pt->preview) {   // nothing of him there: a placeholder's lock, else nothing
 		if (pt->soon) UI_PicTint(RCentered(a, a.h * 0.42f, a.h * 0.42f), "icon-lock", COL_FG_FAINT, 1.0f);
@@ -436,7 +347,7 @@ static void Draw_CuSlot(qwl_rect_t r, int s, float e)
 	float old = PushAlpha(e);
 	UI_GrowBegin(id, r);
 	UI_Box(r, open ? COL_ACCENT_SHADE : hot ? COL_ROW_HOT : COL_ROW_TOP);
-	Draw_CuPartArt(r, RInset(r, WP(4)), CuShown(s, true), open || hot ? 1.0f : 0.55f);
+	Draw_CuPartArt(r, RInset(r, WP(4)), Hero_Shown(s, cu_try), open || hot ? 1.0f : 0.55f);
 	if (open) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-accent", 1.0f);
 	else if (hot) UI_NineSlice(r, QWL_RADIUS_SOFT, "rim-dim", 1.0f);
 	UI_Region(id, r);
@@ -449,7 +360,7 @@ static void Draw_CuSlot(qwl_rect_t r, int s, float e)
 static void Draw_CuPartRow(qwl_rect_t r, int p, float e)
 {
 	int id = HIT_CUPART0 + p;
-	qbool hot = UI_Hover() == id, picked = p == cu_try, worn = p == CuShown(cu_parts[p].slot, false), soon = cu_parts[p].soon;
+	qbool hot = UI_Hover() == id, picked = p == cu_try, worn = p == Hero_Shown(hero_parts[p].slot, -1), soon = hero_parts[p].soon;
 	qwl_rect_t pic = Rect(r.x + WP(6), r.y + WP(6), r.h - WP(12), r.h - WP(12));
 	qwl_text_t t = THead(WP(15), picked || worn ? COL_WHITE : hot ? COL_FG : soon ? COL_FG_DIM : COL_FG_2);
 	float old = PushAlpha(e);
@@ -458,7 +369,7 @@ static void Draw_CuPartRow(qwl_rect_t r, int p, float e)
 	if (picked || hot) UI_Box(r, picked ? COL_ACCENT_SHADE : COL_ROW_HOT);
 	UI_Box(pic, COL_ROW_TOP);
 	Draw_CuPartArt(pic, pic, p, picked || hot || worn ? 1.0f : 0.6f);
-	UI_TextFit(pic.x + pic.w + WP(14), r.y + (r.h - UI_CapHeight(t)) / 2, t, r.w - pic.w - WP(100), cu_parts[p].label);
+	UI_TextFit(pic.x + pic.w + WP(14), r.y + (r.h - UI_CapHeight(t)) / 2, t, r.w - pic.w - WP(100), hero_parts[p].label);
 	if (soon) {   // locked: SOON and a lock at its end
 		qwl_text_t k = TLabel(WP(9), COL_FG_FAINT);
 		float ls = WP(14);
@@ -492,12 +403,12 @@ static void Draw_CuLoadout(float x, float top, float bottom)
 	y += UI_CapHeight(sub) + WP(26);
 
 	// the slots' column, the boxes as big as fits
-	bs = min(CU_SLOT, (bottom - y - 2 * CU_RAIL_PAD - (CU_SLOTS - 1) * CU_SLOT_GAP) / CU_SLOTS);
-	rail = Rect(x, y, bs + 2 * CU_RAIL_PAD, CU_SLOTS * bs + (CU_SLOTS - 1) * CU_SLOT_GAP + 2 * CU_RAIL_PAD);
+	bs = min(CU_SLOT, (bottom - y - 2 * CU_RAIL_PAD - (HERO_SLOTS - 1) * CU_SLOT_GAP) / HERO_SLOTS);
+	rail = Rect(x, y, bs + 2 * CU_RAIL_PAD, HERO_SLOTS * bs + (HERO_SLOTS - 1) * CU_SLOT_GAP + 2 * CU_RAIL_PAD);
 	old = PushAlpha(CuIn(cu_t0, 1));
 	UI_Box(rail, COL_SURFACE);
 	PopAlpha(old);
-	for (s = 0; s < CU_SLOTS; s++)
+	for (s = 0; s < HERO_SLOTS; s++)
 		Draw_CuSlot(Rect(rail.x + CU_RAIL_PAD, rail.y + CU_RAIL_PAD + s * (bs + CU_SLOT_GAP), bs, bs), s, CuIn(cu_t0, 2 + s));
 
 	// the open slot's parts, as tall as the column
@@ -505,8 +416,8 @@ static void Draw_CuLoadout(float x, float top, float bottom)
 	old = PushAlpha(CuIn(cu_t0, 2));
 	UI_Box(list, COL_SURFACE);
 	PopAlpha(old);
-	for (i = 0; i < CU_PARTS; i++) {
-		if (cu_parts[i].slot != cu_slot) continue;
+	for (i = 0; i < HERO_PARTS; i++) {
+		if (hero_parts[i].slot != cu_slot) continue;
 		Draw_CuPartRow(Rect(list.x + CU_LIST_PAD, list.y + CU_LIST_PAD + n * (CU_PART_H + CU_ROW_GAP), list.w - 2 * CU_LIST_PAD, CU_PART_H), i, CuIn(cu_list_t0, 1 + n));
 		n++;
 	}
@@ -515,24 +426,25 @@ static void Draw_CuLoadout(float x, float top, float bottom)
 // The open slot's part on show is one tried on, not the one he wears.
 static qbool CuTrying(void)
 {
-	return cu_try >= 0 && cu_parts[cu_try].slot == cu_slot && cu_try != CuShown(cu_slot, false);
+	return cu_try >= 0 && hero_parts[cu_try].slot == cu_slot && cu_try != Hero_Shown(cu_slot, -1);
 }
 
 // The part on show, named on the right (ending at `right`, its middle at y):
 // its name, its slot, whether he wears it.
 static void Draw_CuPartInfo(float right, float y)
 {
-	int p = CuShown(cu_slot, true);
+	int p = Hero_Shown(cu_slot, cu_try);
 	qbool trying = CuTrying();
 	qwl_text_t nm = THead(WP(42), COL_WHITE), note = TLabel(WP(10.5f), trying ? COL_FG_2 : COL_FG_DIM);
 	float old = PushAlpha(CuIn(cu_list_t0, 2)), w = WP(420);
 	nm.track = 0.02f; note.track = 0.25f;
 	y -= UI_CapHeight(nm);
-	UI_TextBox(Rect(right - w, y + WP(8) * (1 - CuIn(cu_list_t0, 2)), w, 0), nm, HA_RIGHT, VA_TOP, cu_parts[p].label);
+	UI_TextBox(Rect(right - w, y + WP(8) * (1 - CuIn(cu_list_t0, 2)), w, 0), nm, HA_RIGHT, VA_TOP, hero_parts[p].label);
 	y += UI_CapHeight(nm) + WP(16);
 	y += Draw_CuPill(right, y, HA_RIGHT, cu_slots[cu_slot].name, COL_ACCENT) + WP(22);
 	UI_TextBox(Rect(right - w, y, w, 0), note, HA_RIGHT, VA_TOP,
-	           cu_parts[p].soon ? "COMING SOON" : !cu_parts[p].part && !cu_parts[p].preview && cu_slots[cu_slot].hi <= cu_slots[cu_slot].lo ? "NOTHING WORN HERE YET"
+	           hero_parts[p].soon ? "COMING SOON"
+	           : !hero_parts[p].part && !hero_parts[p].preview && cu_slots[cu_slot].hi <= cu_slots[cu_slot].lo ? "NOTHING WORN HERE YET"
 	           : trying ? "TRYING ON  -  EQUIP TO KEEP IT" : "WORN");
 	PopAlpha(old);
 }
@@ -557,18 +469,18 @@ static void Draw_CuHero(float dt)
 	Draw_HeroGlow(cx, foot, hh, COL_ACCENT, e);
 	cu_turn.over = Rect(cx - hh * 0.3f, foot - hh, hh * 0.6f, hh);
 	UI_ModelSample(CU_HERO_SAMPLE);
-	Draw_Hero(cx, foot, hh, cu_turn.yaw, COL_ACCENT, &cu_look, 1, CuWear(true), dt, e);
+	Draw_Hero(cx, foot, hh, cu_turn.yaw, COL_ACCENT, &cu_look, 1, Hero_WearList(cu_try), dt, e);
 	Draw_CuPartInfo(right, foot - hh * 0.5f);
 
 	// EQUIP at his feet, a hint how to turn him under it
 	{
-		int p = CuShown(cu_slot, true);
+		int p = Hero_Shown(cu_slot, cu_try);
 		qbool trying = CuTrying();
 		qwl_text_t h = TLabel(WP(9), COL_FG_FAINT);
 		qwl_rect_t b = Rect(cx - CU_EQUIP_W / 2, foot + WP(18), CU_EQUIP_W, CU_EQUIP_H);
 		float old = PushAlpha(CuIn(cu_t0, 4));
 		h.track = 0.3f;
-		if (cu_parts[p].soon) UI_Button(HIT_CUEQUIP_GEAR, b, BTN_MUTED, "COMING SOON", 0);
+		if (hero_parts[p].soon) UI_Button(HIT_CUEQUIP_GEAR, b, BTN_MUTED, "COMING SOON", 0);
 		else UI_Button(HIT_CUEQUIP_GEAR, b, trying ? BTN_PRIMARY : BTN_MUTED, trying ? "EQUIP" : "EQUIPPED", trying ? 0.2f : 0);
 		UI_TextBox(Rect(b.x - WP(100), b.y + b.h + WP(12), b.w + WP(200), 0), h, HA_CENTER, VA_TOP, "DRAG TO TURN HIM");
 		PopAlpha(old);
@@ -757,9 +669,9 @@ void Draw_Customization(const qwl_card_t *wear, float dt)
 {
 	cu_view = bound(0, cu_view, CU_VIEWS - 1);   // (values kept from before a live reload may be past them)
 	cu_kind = bound(0, cu_kind, CU_KINDS - 1);
-	cu_slot = bound(0, cu_slot, CU_SLOTS - 1);
+	cu_slot = bound(0, cu_slot, HERO_SLOTS - 1);
 	if (cu_sel >= CU_ITEMS) cu_sel = -1;
-	if (cu_try >= CU_PARTS) cu_try = -1;
+	if (cu_try >= HERO_PARTS) cu_try = -1;
 	CuRefresh();
 	if (cu_view == CU_VIEW_HERO) Draw_CuHero(dt);
 	else Draw_CuProfile(wear, dt);
@@ -795,10 +707,10 @@ qbool Customization_Click(int id)
 	}
 	else if (id == HIT_CUEQUIP_GEAR) {
 		int s, nth = 0, i;
-		if (cu_try < 0 || cu_parts[cu_try].soon) return true;
-		s = cu_parts[cu_try].slot;
-		for (i = 0; i < cu_try; i++) nth += cu_parts[i].slot == s;
-		cu_worn[s] = nth;
+		if (cu_try < 0 || hero_parts[cu_try].soon) return true;
+		s = hero_parts[cu_try].slot;
+		for (i = 0; i < cu_try; i++) nth += hero_parts[i].slot == s;
+		Hero_Equip(s, nth);
 		cu_try = -1;
 		Sound_Play(QWL_SND_CONFIRM);
 	}
@@ -817,7 +729,6 @@ void Customization_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, cu_view);
 	PERSIST(p, cu_slot);
-	PERSIST(p, cu_worn);
 	PERSIST(p, cu_try);
 	PERSIST(p, cu_kind);
 	PERSIST(p, cu_sel);

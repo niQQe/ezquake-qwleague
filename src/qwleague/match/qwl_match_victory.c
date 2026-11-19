@@ -874,7 +874,7 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	color_t name = p->me ? COL_GOLD : s->beaten ? COL_FG_2 : COL_WHITE;
 	qwl_rect_t card = Rect(s->x - cw / 2, s->foot + LU_CARD_GAP + rise, cw, LU_CARD_H);
 	qwl_text_t nt = THead(s->room < 160 ? 14 : 17, name), ft = TLabel(12, s->beaten ? COL_FG_2 : COL_WHITE);
-	const char *wear = p->me ? Match_Frame()->hero_wear : NULL;   // (yours: as you're dressed)
+	const char *wear = p->me ? Hero_WearList(-1) : NULL;   // (yours: as you're dressed)
 	Draw_HeroGlow(s->x, y, h, pool, e * (s->beaten ? 0.4f : 1));
 	UI_ModelSample(s->sample);
 	if (s->beaten) UI_ModelLit(LU_BEATEN_LIT);

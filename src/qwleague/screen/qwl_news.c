@@ -1,5 +1,5 @@
 /*
-QWLeague screen — HOME's news: the changelog. Under the season's copy, a
+QWLeague screen — the patch notes: the changelog. Under the season's copy, a
 card with the newest update (NEW on it while this player hasn't read it);
 pressed (or the top bar's PATCH NOTES, on any page), the patch notes open
 over the page, centred on the screen: every update, newest first,
@@ -11,7 +11,7 @@ heading). Opening them marks them read (POST /api/changelog/seen).
 #include "qwl_menu.h"
 
 enum {
-	HIT_NEWS_CARD = QWL_HITS_HOME + 500,   // the card: the notes open
+	HIT_NEWS_CARD = QWL_HITS_NEWS,         // the card: the notes open
 	HIT_NEWS_SHADE,                        // the shade around them: closed
 	HIT_NEWS_X
 };

@@ -514,6 +514,7 @@ static qbool Profile_Nav(void)
 static qbool Profile_Click(int id)
 {
 	int was = prof_drop;
+	if (ClipCards_Click(id)) return true;   // (CLIPS: its cards)
 	if (prof_tab == PROF_CUSTOM && Customization_Click(id)) return true;
 	if (prof_tab == PROF_RELICS && Relics_Click(id)) return true;
 	prof_drop = PDROP_NONE;   // any click closes an open dropdown (its box toggles it again)
@@ -526,7 +527,8 @@ static qbool Profile_Click(int id)
 
 static qbool Profile_Key(int key, wchar unichar)
 {
-	if (key == K_ESCAPE && prof_drop) { prof_drop = PDROP_NONE; return true; }   // an open dropdown first
+	if (ClipCards_Key(key)) return true;   // a card's reaction picker first
+	if (key == K_ESCAPE && prof_drop) { prof_drop = PDROP_NONE; return true; }   // ...then an open dropdown
 	if (prof_tab == PROF_OVERVIEW && ProfOverview_Key(key)) return true;
 	return false;
 }
@@ -540,6 +542,7 @@ static void Profile_Mouse(const mouse_state_t *ms)
 static void Profile_Hover(int id)
 {
 	ProfMatches_Hover(id);
+	ClipCards_Hover(id);
 }
 
 // qwl_profile [name [tab]]: a player's profile (yours for ""), a tab of it
@@ -611,6 +614,8 @@ static const char *Profile_Hint(void)
 	return "LEFT / RIGHT  mode      ESC  back";
 }
 
-const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .click = Profile_Click, .key = Profile_Key, .scroll = &prof_scroll,
-                                  .hover = Profile_Hover, .command = Profile_Command, .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
-                                  .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage, .back = Profile_Back, .hint = Profile_Hint };
+const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .open = Profile_Open, .click = Profile_Click,
+                                  .key = Profile_Key, .scroll = &prof_scroll, .hover = Profile_Hover, .command = Profile_Command,
+                                  .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
+                                  .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage,
+                                  .back = Profile_Back, .hint = Profile_Hint };

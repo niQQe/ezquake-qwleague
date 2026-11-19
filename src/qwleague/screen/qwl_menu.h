@@ -80,7 +80,9 @@ enum {
 	QWL_HITS_NOTIFY = 16000, QWL_HITS_CUSTOM = 17000, QWL_HITS_RELICS = 18000, QWL_HITS_VFXLAB = 19000,
 	QWL_HITS_FRIENDS = 20000, QWL_HITS_SETUP = 21000, QWL_HITS_VOICE = 22000,
 	QWL_HITS_FLOW = 23000,  // the matchmaking flow's views (qwl_match_internal.h)
-	QWL_HITS_CHAT = 24000   // a conversation, in the friends panel (qwl_chat.c)
+	QWL_HITS_CHAT = 24000,  // a conversation, in the friends panel (qwl_chat.c)
+	QWL_HITS_NEWS = 25000,  // the patch notes (qwl_news.c)
+	QWL_HITS_HANDOFF = 26000   // the replay hand-off (qwl_handoff.c)
 };
 
 // ---- pages
@@ -124,6 +126,7 @@ typedef struct {
 	const qwl_navtabs_t *subnav;                // its own tabs on the sub-bar, if it has any
 	const qwl_navtabs_t *topnav;                // ...or in the top bar, in place of the nav (needs back)
 	void  (*back)(void);                        // out of it: the top bar's back, ESC
+	void  (*open)(const char *arg);             // opened at something from elsewhere (Page_Open): what it is, the page's to read
 	void  (*leave)(void);                       // left another way (another page; the game, for SETUP): what it holds unsaved lets go
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
@@ -145,10 +148,6 @@ void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size);
 // keeping across a live reload. qwl_check fails on one that's neither.
 #define TRANSIENT
 
-// Widgets that appear on several pages handle their own clicks and hovers.
-qbool Clips_Click(int id);          // clip cards, the replay hand-off modal
-qbool Clips_ModalKey(int key);      // the hand-off modal owns the keyboard while it's up
-void  Clips_Hover(int id);
 // Notifications (qwl_notify.c): the bell's side panel and the toasts, over
 // every page; the shell draws the bell.
 void  Notify_Draw(float dt);
@@ -271,6 +270,9 @@ void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float t
 // ---- core (qwl_screen.c)
 extern qwl_tab_t tab;          // the page up
 void Page_Go(qwl_tab_t t);
+// Page t opened at something (its `open` hook: a player's name, a report's
+// id, a tournament's slug); a page without one is just gone to.
+void Page_Open(qwl_tab_t t, const char *arg);
 
 // ---- the shared helpers (qwl_menu_helpers.h)
 #include "qwl_menu_helpers.h"
@@ -321,6 +323,42 @@ void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so ove
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
 float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
+
+// ---- sign-in (qwl_signin.c): the screen shown while signed out
+void  Signin_Init(void);   // its fields, empty
+qbool Login_Key(int key, wchar unichar);
+void  Draw_SignInScreen(void);
+qbool Signin_Click(int id);
+qbool Signin_Mocked(void);                 // qwl_mock signin is up: the sign-in shown, signed in or not
+qbool Signin_Command(const char *name);    // qwl_mock signin [intro|error|browser|busy|reconnect]
+void  Signin_Persist(qwl_persist_t *p);
+
+// ---- the patch notes (qwl_news.c): HOME's card for them, and the notes over any page
+void  Draw_NewsCard(float x, float y, float w, float e);   // the newest update under the season's copy, e of it in
+void  Draw_NewsReader(float dt);                           // the patch notes over any page, while they're up
+qbool News_Click(int id);
+qbool News_Key(int key);                                   // the notes up: theirs (ESC, the scroll keys)
+qbool News_Command(const char *name);                      // qwl_news [0|1]
+void  News_Toggle(void);                                   // the top bar's PATCH NOTES: the notes up over the page (up: down)...
+qbool News_IsOpen(void);                                   // ...whether they're up...
+int   News_Unread(void);                                   // ...how many updates you haven't read
+void  News_Persist(qwl_persist_t *p);
+
+// ---- a replay's controls (qwl_replay.c): the whole screen over a clip / map replay
+extern float rp_vis;   // how much of its controls show (the pointer drawn with them)
+qbool Replay_Mouse(const mouse_state_t *ms);
+qbool Replay_Key(int key, wchar unichar);
+void Draw_Replay(float dt);
+
+// ---- the replay hand-off (qwl_handoff.c): a clip or map pressed, the modal
+// while its demo's fetched (or why it can't play), over any page
+void  Draw_Handoff(float dt);
+qbool Handoff_Click(int id);
+qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tries again)
+// ---- voice over the game (qwl_voice_hud.c)
+// and that, inside the caller's UI frame.
+qbool VoiceHud_Up(void);
+void  VoiceHud_Draw(void);
 
 // ---- what pages offer the rest of the screen (qwl_menu_pages.h)
 #include "qwl_menu_pages.h"

@@ -216,9 +216,9 @@ static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 static void Nt_Follow(const qwl_notif_t *n)
 {
 	switch (Nt_Dest(n)) {
-		case NT_REPORT:     MatchReport_Open(n->match_id); break;
+		case NT_REPORT:     Page_Open(TAB_MATCH, va("%d", n->match_id)); break;
 		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
-		case NT_TOURNAMENT: Tournament_Open(n->tslug, TOUR_TAB_FIXTURES); break;
+		case NT_TOURNAMENT: Page_Open(TAB_TOURN, va("%s fixtures", n->tslug)); break;
 		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
 		case NT_FRIENDS:    if (!Friends_IsOpen()) Friends_Toggle(); break;
 		case NT_CHAT:       Friends_OpenChat(n->peer_id, n->title); break;

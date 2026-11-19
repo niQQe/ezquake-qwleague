@@ -42,6 +42,13 @@ void MatchReport_Open(int id)
 	else Page_Go(TAB_MATCH);
 }
 
+// Opened from elsewhere (Page_Open): `arg` the report's id.
+static void MatchReport_OpenAt(const char *arg)
+{
+	int id;
+	if (QWL_ParseInt(arg, 1, INT_MAX, &id)) MatchReport_Open(id);
+}
+
 static void MatchRep_Back(void)
 {
 	Page_Go(mr_return == TAB_MATCH ? TAB_PROFILE : mr_return);
@@ -407,6 +414,6 @@ static void MatchRep_TabPick(int i)
 static const qwl_navtabs_t match_topnav = { .label = MatchRep_TabLabel, .count = MR_TABS,
                                             .selected = MatchRep_TabNow, .pick = MatchRep_TabPick };
 
-const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = MatchRep_Click, .scroll = &mr_scroll,
+const qwl_page_t page_match = { .draw = Draw_MatchReport, .open = MatchReport_OpenAt, .click = MatchRep_Click, .scroll = &mr_scroll,
                                 .hover = MatchRep_Hover, .command = MatchRep_Command, .persist = MatchRep_Persist,
                                 .topnav = &match_topnav, .back = MatchRep_Back };

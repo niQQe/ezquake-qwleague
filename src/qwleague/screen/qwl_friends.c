@@ -620,7 +620,7 @@ static void Fr_MockDropFriend(int user_id)
 static void Fr_Profile(const char *name)
 {
 	Friends_Close();
-	Profile_Open(name);
+	Page_Open(TAB_PROFILE, name);
 	Sound_Play(QWL_SND_TICK);
 }
 

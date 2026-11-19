@@ -49,7 +49,7 @@ files (its implementation), and everything not in the header is
   | Layer | Files |
   |---|---|
   | pages | `pages/` |
-  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_splash.c`, `qwl_frames.c`, `qwl_voice_hud.c` |
+  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_splash.c`, `qwl_signin.c`, `qwl_news.c`, `qwl_replay.c`, `qwl_handoff.c`, `qwl_frames.c`, `qwl_voice_hud.c` |
   | the match flow | `match/`, reached through `qwl_match.h` |
   | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c`, `qwl_ground.c` |
   | the UI framework | `ui/` |
@@ -58,8 +58,13 @@ files (its implementation), and everything not in the header is
   - The engine side reaches the screen only through the screen's entry
     points (`Menu_QWLeague_*` in `qwl_screen.h`).
   - What a lower layer needs from a higher one is handed down to it, as
-    data or a parameter (`Match_SetFrame`: the queue box, what your hero
-    wears), never fetched by a call up.
+    data or a parameter (`Match_SetFrame`: the queue box), never fetched by
+    a call up.
+  - The core reaches a page only through its `qwl_page_t`: its hooks, its
+    nav (`Page_Nav`), opened at something (`Page_Open` and its `open`).
+    What the screen shows over or instead of every page (the sign-in, the
+    patch notes, a replay's controls, its hand-off) is the shell's, in
+    `screen/`, not a page's.
   - The check (`layers`) reads this table and fails on a new call up it.
   - `qwl_hot.c` loads them from the DLL; `qwl_host.c` routes console
     commands to `Menu_QWLeague_Command`.

@@ -4,7 +4,7 @@ screen, embers rising from its foot; top left, the season: a line in the
 accent, its headline, which season, a few words on it; down the right, a
 dark panel the page's height with what's on (after Overwatch's): the games
 live now, the tournaments, the matches to come; under the copy, what's new
-(qwl_page_home_news.c). Nothing over the art's middle.
+(qwl_news.c). Nothing over the art's middle.
 */
 
 #include "qwl_menu.h"
