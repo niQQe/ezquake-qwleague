@@ -736,7 +736,7 @@ static void Draw_Play(float dt)
 		if (view != pl_view) {
 			if (pl_view) {
 				qwl_page_t0 = UI_Now();
-				UI_Sound(QWL_SND_WHOOSH);
+				Sound_Play(QWL_SND_WHOOSH);
 			}
 			if (pl_view == 2) PlayCustom_Forget();   // (out of the lobby: what was open in it shut)
 			pl_view = view;
@@ -774,7 +774,7 @@ static qbool Play_Click(int id)
 	if (id >= HIT_TILE0 && id <= HIT_TILE_LAST) {
 		if (Play_Base() != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are the match's state's)
 			Match_Pick(id - HIT_TILE0);
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_CARD0 && id <= HIT_CARD_LAST) {

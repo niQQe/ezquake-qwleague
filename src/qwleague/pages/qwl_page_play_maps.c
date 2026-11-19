@@ -24,13 +24,13 @@ void PlayMaps_Open(void)
 	pm_open = true;
 	pm_tab = -1;
 	pm_glide.live = false;
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 static void Pm_Close(void)
 {
 	pm_open = false;
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 // A mode's label by its id, else the id.
@@ -135,7 +135,7 @@ qbool PlayMaps_Key(int key)
 	if (key == K_ESCAPE || key == K_BACKSPACE) Pm_Close();
 	else if ((key == K_LEFTARROW || key == K_RIGHTARROW) && n > 1 && pm_tab >= 0) {
 		pm_tab = (pm_tab + (key == K_RIGHTARROW ? 1 : n - 1)) % n;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	return true;
 }
@@ -151,7 +151,7 @@ qbool PlayMaps_Click(int id)
 	if (id == HIT_PM_OUT || id == HIT_PM_CLOSE) Pm_Close();
 	else if (id >= HIT_PM_TAB0 && id <= HIT_PM_TAB_LAST) {
 		pm_tab = id - HIT_PM_TAB0;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else return false;
 	return true;

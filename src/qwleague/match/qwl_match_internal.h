@@ -359,7 +359,7 @@ void  MatchFx_Cue(float was, float t, float at, qwl_snd_t s);
 #define MATCH_BUTTONS 3
 typedef struct { int id; qwl_button_t kind; const char *label; qbool off; } match_button_t;
 void  MatchFx_FootButtons(const match_button_t *b, int n, float e);
-void  MatchFx_CueMap(float was, float t, float at, const char *map);   // ...the announcer saying map's name (UI_SoundMap)
+void  MatchFx_CueMap(float was, float t, float at, const char *map);   // ...the announcer saying map's name (Sound_Map)
 float MatchFx_Heard(float heard, float t);   // where it was: as last heard; not yet (or gone back: a new run), from now (or its start)
 
 // The flow's light (qwl_match_fx.c).

@@ -16,7 +16,7 @@ static void Stat_Mode(int m)
 	if (m < 0 || m > QWL_PROFILE_MODES || m == stat_mode) return;   // any mode: one not played says so
 	stat_mode = m;
 	stat_t0 = UI_Now();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Stat_Type(int t)
@@ -24,7 +24,7 @@ static void Stat_Type(int t)
 	if (t < 0 || t >= PROF_TYPES || t == stat_type) return;
 	stat_type = t;
 	stat_t0 = UI_Now();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // The type picked as the career's asked (-1: all of them), and as said in a
@@ -459,10 +459,10 @@ void ProfStats_Dropdowns(float x0, float y0)
 
 qbool ProfStats_Click(int id, int was_open)
 {
-	if (id == HIT_SMODE) { prof_drop = was_open == PDROP_STAT_MODE ? PDROP_NONE : PDROP_STAT_MODE; UI_Sound(QWL_SND_TICK); }
+	if (id == HIT_SMODE) { prof_drop = was_open == PDROP_STAT_MODE ? PDROP_NONE : PDROP_STAT_MODE; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_SMODE && id < HIT_SMODE_LAST) Stat_Mode(id - HIT_SMODE - 1);
 	else if (id == HIT_SMODE_LAST) { /* outside it: the page closed it */ }
-	else if (id == HIT_STYPE) { prof_drop = was_open == PDROP_STAT_TYPE ? PDROP_NONE : PDROP_STAT_TYPE; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_STYPE) { prof_drop = was_open == PDROP_STAT_TYPE ? PDROP_NONE : PDROP_STAT_TYPE; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_STYPE && id < HIT_STYPE_LAST) Stat_Type(id - HIT_STYPE - 1);
 	else if (id == HIT_STYPE_LAST) { /* outside it: the page closed it */ }
 	else return false;

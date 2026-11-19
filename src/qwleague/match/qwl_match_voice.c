@@ -382,7 +382,7 @@ qbool MatchVoice_Click(int id)
 			mv_open = mv_open == id - HIT_MV_FACE0 ? -1 : id - HIT_MV_FACE0;
 			break;
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 

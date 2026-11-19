@@ -499,7 +499,7 @@ static void Lobby_Title(const qwl_room_t *L, float lgap, float left, float e)
 	qwl_text_t tt = THead(LB_TITLE_PX, COL_WHITE), num, sub = TLabel(16, COL_FG_2);
 	const char *secs = lb.n_drawn ? "" : va("%d", left_s), *alert = Match_Refused();
 	if (!lb.n_drawn && left_s != lb.clock_was) {
-		if (lb.clock_was && left_s >= 1 && left_s <= LB_CLOCK_LAST) { UI_Sound(QWL_SND_CLOCK); lb.clock_at = UI_Now(); }
+		if (lb.clock_was && left_s >= 1 && left_s <= LB_CLOCK_LAST) { Sound_Play(QWL_SND_CLOCK); lb.clock_at = UI_Now(); }
 		lb.clock_was = left_s;
 	}
 	num = THead(LB_TITLE_PX, lb.clock_at ? ColorMix(COL_WHITE, COL_ACCENT, Clamp01((float)(UI_Now() - lb.clock_at) / LB_CLOCK_T)) : COL_ACCENT);
@@ -616,7 +616,7 @@ qbool Lobby_Click(int id)
 		lb.sent = true;
 	}
 	else lb.vote[0][m] = lb.vote[0][m] == kind ? 0 : kind;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 

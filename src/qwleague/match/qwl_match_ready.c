@@ -205,7 +205,7 @@ qbool Ready_Key(int key)
 	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course...)
 	else if (key == K_ESCAPE && Match_Stalled()[0]) {   // (...unless it's stalled: the menu meanwhile)
 		Match_StepAway();
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	return true;
 }
@@ -240,7 +240,7 @@ static void ReadyModal_Track(qwl_qstate_t s, double now)
 		rmod.entering = !fresh && (s == Q_CONNECTING || s == Q_LOBBY) ? now - RM_UP_AGAIN : 0;
 		rmod.k = fresh ? rmod.k : 1;
 		memset(rmod.ready_at, 0, sizeof(rmod.ready_at));
-		if (fresh) UI_Sound(QWL_SND_READY);
+		if (fresh) Sound_Play(QWL_SND_READY);
 	}
 	if ((s == Q_CONNECTING || s == Q_LOBBY) && !rmod.entering) rmod.entering = now;
 	if (!ReadyModal_Up(s) && rmod.entering) rmod.k = 0;   // the lobby left: it went with it

@@ -74,7 +74,7 @@ static void Ladder_Mode(int m)
 	if (m != ladder_mode) {
 		ladder_mode = m;
 		Ladder_Restart();
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 }
 
@@ -455,7 +455,7 @@ static qbool Ladder_Click(int id)
 	if (id == HIT_LREGION || id == HIT_LSEASON) {
 		int which = id == HIT_LREGION ? LDROP_REGION : LDROP_SEASON;
 		ladder_drop = was_open == which ? LDROP_NONE : which;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_LSEASON_OPT0 && id <= HIT_LSEASON_LAST) {
 		int i = id - HIT_LSEASON_OPT0;
@@ -464,21 +464,21 @@ static qbool Ladder_Click(int id)
 			ladder_season = sopt.ids[i];
 			Ladder_Restart();
 		}
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_LREGION_OPT0 && id <= HIT_LREGION_OPT_LAST) {
 		if (ladder_region != id - HIT_LREGION_OPT0) {
 			ladder_region = id - HIT_LREGION_OPT0;
 			Ladder_Restart();
 		}
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_LREGION_OUT || id == HIT_LSEARCH) { /* closed above; the search took the keys */ }
 	else if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Profile_Open(lrow_names[id - HIT_LROW0]);
 	else if (id == HIT_LGOME) {   // you, in the middle of the window (not on it: nothing to go to)
 		if (me_at < 0) return true;
 		ladder_scroll.to = bound(0, me_at - list_h / 2 + LR_H / 2, ladder_scroll.max);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_LPLAY) {   // PLAY, this mode picked (searching: the mode looked at, the search left as it is)
 		Match_Pick(Match_QueueState() == Q_IDLE ? ladder_mode : Match_BaseOf(ladder_mode));

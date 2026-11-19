@@ -392,7 +392,7 @@ static void Snd_Play(qwl_snd_t s, int chan)
 	if (sfx) S_StartSound(cl.playernum + 1, chan, sfx, vec3_origin, Snd_Volume(snd_gain[s]), 0);
 }
 
-void UI_Sound(qwl_snd_t s)
+void Sound_Play(qwl_snd_t s)
 {
 	if (s == QWL_SND_REVEAL) {
 		Snd_Play(s, 0);
@@ -402,19 +402,19 @@ void UI_Sound(qwl_snd_t s)
 	Snd_Play(s, QWL_SND_CHAN + s);
 }
 
-void UI_SoundLayered(qwl_snd_t s)
+void Sound_PlayLayered(qwl_snd_t s)
 {
 	Snd_Play(s, 0);
 }
 
-void UI_SoundPreload(qwl_snd_t s)
+void Sound_Preload(qwl_snd_t s)
 {
 	Snd_Of(s);
 }
 
-TRANSIENT static int snd_warmed;   // the kinds loaded ahead so far (UI_SoundsWarm), in order
+TRANSIENT static int snd_warmed;   // the kinds loaded ahead so far (Sound_Warm), in order
 
-void UI_SoundsWarm(void)
+void Sound_Warm(void)
 {
 	if (!snd_initialized || !snd_started || snd_warmed >= QWL_SND_COUNT) return;
 	Snd_Of((qwl_snd_t)snd_warmed++);
@@ -436,13 +436,13 @@ static sfx_t *Snd_MapOf(const char *map)
 }
 
 // ...said, on a channel of its own past the UI's.
-void UI_SoundMap(const char *map)
+void Sound_Map(const char *map)
 {
 	sfx_t *sfx = Snd_MapOf(map);
 	if (sfx) S_StartSound(cl.playernum + 1, QWL_SND_CHAN + QWL_SND_COUNT, sfx, vec3_origin, Snd_Volume(SND_INTRO_GAIN), 0);
 }
 
-void UI_SoundMapPreload(const char *map)
+void Sound_MapPreload(const char *map)
 {
 	Snd_MapOf(map);
 }

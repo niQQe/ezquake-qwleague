@@ -231,6 +231,6 @@ qbool Relics_Click(int id)
 	else rl_sel = (rl_sel + (id == HIT_RLNEXT ? 1 : n - 1)) % n;
 	rl_t0 = UI_Now() - 0.45;   // the new one rises onto the dais, the room stays lit
 	UI_TurnReset(&rl_turn);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }

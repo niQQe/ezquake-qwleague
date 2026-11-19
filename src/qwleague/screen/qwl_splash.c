@@ -202,8 +202,8 @@ float Splash_Cover(qbool *going)
 	if (!sp_at) {
 		sp_at = now;
 		UI_PreloadModel(SP_MODEL);
-		UI_SoundPreload(QWL_SND_SPLASH_RISE);   // (loaded as they first played, they'd stall the frame and slip off the beat)
-		UI_SoundPreload(QWL_SND_SPLASH_HIT);
+		Sound_Preload(QWL_SND_SPLASH_RISE);   // (loaded as they first played, they'd stall the frame and slip off the beat)
+		Sound_Preload(QWL_SND_SPLASH_HIT);
 	}
 	if (!sp_out && Sp_Ready((float)(now - sp_at))) {
 		sp_out = now;
@@ -434,8 +434,8 @@ static void Sp_Logo(const sp_place_t *at, float t)
 static void Sp_Beats(float t)
 {
 	if (sp_heard > -2) {
-		if (sp_heard < 0 && t >= 0) UI_Sound(QWL_SND_SPLASH_RISE);
-		if (sp_heard < SP_LOCK && t >= SP_LOCK) UI_Sound(QWL_SND_SPLASH_HIT);
+		if (sp_heard < 0 && t >= 0) Sound_Play(QWL_SND_SPLASH_RISE);
+		if (sp_heard < SP_LOCK && t >= SP_LOCK) Sound_Play(QWL_SND_SPLASH_HIT);
 	}
 	sp_heard = t;
 }

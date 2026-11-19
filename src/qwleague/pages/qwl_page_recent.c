@@ -87,7 +87,7 @@ static void Rc_Filter(int type, int mode, int region, int offset)
 	rc_offset = max(0, offset);
 	rc_t0 = UI_Now();
 	UI_ScrollReset(&rc_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // ---------------------------------------------------------------------------
@@ -481,12 +481,12 @@ static qbool Recent_Click(int id)
 {
 	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);   // an example has none of its own: the newest real one
 	else if (Names_Get(&rc_names, id)) Profile_Open(Names_Get(&rc_names, id));
-	else if (id == HIT_RC_REGION) { rc_drop = rc_drop == RC_DROP_REGION ? RC_DROP_NONE : RC_DROP_REGION; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_RC_REGION) { rc_drop = rc_drop == RC_DROP_REGION ? RC_DROP_NONE : RC_DROP_REGION; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) {
 		rc_drop = RC_DROP_NONE;
 		Rc_Filter(rc_type, rc_mode, id - HIT_RC_REGION - 1, 0);
 	}
-	else if (id == HIT_RC_TYPE) { rc_drop = rc_drop == RC_DROP_TYPE ? RC_DROP_NONE : RC_DROP_TYPE; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_RC_TYPE) { rc_drop = rc_drop == RC_DROP_TYPE ? RC_DROP_NONE : RC_DROP_TYPE; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_RC_TYPE && id < HIT_RC_TYPE_LAST) { rc_drop = RC_DROP_NONE; Rc_Filter(id - HIT_RC_TYPE - 1, rc_mode, rc_region, 0); }
 	else if (id == HIT_RC_REGION_LAST || id == HIT_RC_TYPE_LAST) rc_drop = RC_DROP_NONE;   // outside it
 	else if (id == HIT_RC_PREV) Rc_Filter(rc_type, rc_mode, rc_region, rc_offset - QWL_FEED_MAX);

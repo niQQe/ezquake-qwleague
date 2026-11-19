@@ -331,7 +331,7 @@ void Customization_SetView(int v)
 		UI_ScrollReset(&prof_scroll);
 		UI_TurnReset(&cu_turn);
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // Once a frame the page is up: the stage eases toward HERO's while it's
@@ -770,7 +770,7 @@ qbool Customization_Click(int id)
 	if (id >= HIT_CUSLOT0 && id <= HIT_CUSLOT_LAST) {
 		int s = id - HIT_CUSLOT0;
 		if (cu_slot != s) { cu_slot = s; cu_try = -1; cu_list_t0 = UI_Now(); }   // another slot: back to what he wears
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_CUKIND0 && id <= HIT_CUKIND_LAST) {
 		if (cu_kind != id - HIT_CUKIND0) {
@@ -780,18 +780,18 @@ qbool Customization_Click(int id)
 			UI_ScrollReset(&prof_scroll);
 			QWL_API_ActionClear();
 		}
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_CUPART0 && id <= HIT_CUPART_LAST) {
 		int p = id - HIT_CUPART0;
 		cu_try = cu_try == p ? -1 : p;   // again: back to what he wears
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_CUTILE0 && id <= HIT_CUTILE_LAST) {
 		int ci = cu_tile[id - HIT_CUTILE0];
 		cu_sel = cu_sel == ci ? -1 : ci;   // again: back to what you wear
 		QWL_API_ActionClear();
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_CUEQUIP_GEAR) {
 		int s, nth = 0, i;
@@ -800,13 +800,13 @@ qbool Customization_Click(int id)
 		for (i = 0; i < cu_try; i++) nth += cu_parts[i].slot == s;
 		cu_worn[s] = nth;
 		cu_try = -1;
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_CUEQUIP_CARD) {
 		const qwl_item_t *it = Customization_Preview();   // (owned as of the frame drawn)
 		if (!it || !CuOwned(cu_sel, cu_kind) || Item_Equipped(it) || QWL_API_Action(NULL, 0) == QWL_ACT_BUSY) return true;
 		Item_Equip(it);
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_CUSHOP) Page_Go(TAB_SHOP);
 	else return false;

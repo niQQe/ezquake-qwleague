@@ -93,13 +93,13 @@ static void Cut_Set(float in, float out, float len)
 static void Cut_MarkIn(float t, float len)
 {
 	Cut_Set(t, t > rp_out - RP_CUT_MIN ? t + RP_CUT_BACK : rp_out, len);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Cut_MarkOut(float t, float len)
 {
 	Cut_Set(t < rp_in + RP_CUT_MIN ? t - RP_CUT_BACK : rp_in, t, len);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // Marking begun at t: the RP_CUT_BACK seconds up to it (the moment just seen),
@@ -113,7 +113,7 @@ static void Cut_Open(const qwl_clip_play_t *ps, float t)
 	rp_grip = 0;
 	if (t >= RP_CUT_MIN) Cut_Set(t - RP_CUT_BACK, t, len);
 	else Cut_Set(0, RP_CUT_BACK, len);
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 static void Cut_Close(void)
@@ -127,7 +127,7 @@ static void Cut_Close(void)
 static void Cut_Stop(void)
 {
 	Cut_Close();
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 // Whose eyes the clip is seen through, as the server knows them: the name the
@@ -151,14 +151,14 @@ static void Card_Open(const qwl_clip_play_t *ps)
 	rp_card_t = UI_Now();
 	rp_card_err = NULL;
 	QWL_API_ClipSaveClear();
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 static void Card_Close(void)
 {
 	rp_card = rp_preview = false;
 	QWL_API_ClipSaveClear();
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 // The range sent, in whole seconds on the match's clock (as the web's are).
@@ -177,10 +177,10 @@ static void Card_Save(const qwl_clip_play_t *ps)
 	c.is_public = rp_public;
 	c.overlay = rp_overlay;
 	rp_card_err = NULL;
-	if (QWL_API_ClipSave(&c)) UI_Sound(QWL_SND_CONFIRM);
+	if (QWL_API_ClipSave(&c)) Sound_Play(QWL_SND_CONFIRM);
 	else {
 		rp_card_err = pov[0] ? "Give the clip a title, 80 characters at most." : "Pick whose eyes to watch it through.";
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 }
 
@@ -231,7 +231,7 @@ static void Replay_Hide(qbool hide)
 	rp_pick = false;
 	rp_hidden_t = UI_Now();
 	Replay_Wake();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static int Replay_Players(int *slots)
@@ -247,7 +247,7 @@ static void Replay_Cycle(int dir)
 	if (!n) return;
 	for (i = 0; i < n; i++) if (slots[i] == cur) k = i;
 	QWL_Clip_Follow(slots[(k + dir + n) % n]);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Replay_SpeedStep(int dir)
@@ -265,7 +265,7 @@ static void Replay_Leave(void)
 	rp_pick = false;
 	Cut_Close();
 	QWL_Clip_Cancel();
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 static void Replay_Toggle(void)
@@ -796,12 +796,12 @@ static void Cut_Activate(const qwl_clip_play_t *ps, int id)
 	}
 	else if (id == HIT_RP_CUTSAVE) Card_Open(ps);
 	else if (id == HIT_RP_CUTX) Cut_Stop();
-	else if (id == HIT_RP_PUBLIC) { rp_public = !rp_public; UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_RP_OVERLAY) { rp_overlay = !rp_overlay; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_RP_PUBLIC) { rp_public = !rp_public; Sound_Play(QWL_SND_TICK); }
+	else if (id == HIT_RP_OVERLAY) { rp_overlay = !rp_overlay; Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_RP_PREVIEW) Card_Preview();
 	else if (id == HIT_RP_CANCEL) Card_Close();
 	else if (id == HIT_RP_SAVE) Card_Save(ps);
-	else if (id == HIT_RP_DONE) { Cut_Close(); UI_Sound(QWL_SND_CONFIRM); }
+	else if (id == HIT_RP_DONE) { Cut_Close(); Sound_Play(QWL_SND_CONFIRM); }
 }
 
 static void Replay_Activate(int id)

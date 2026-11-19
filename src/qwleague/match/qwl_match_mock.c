@@ -390,7 +390,7 @@ static void Mock_Progress(int unused)
 // The search's sound alone (PLAY's is barred while connected).
 static void Mock_QueueSound(int unused)
 {
-	UI_Sound(QWL_SND_QUEUE);
+	Sound_Play(QWL_SND_QUEUE);
 }
 
 static const struct {

@@ -36,8 +36,8 @@ void MatchReport_Open(int id)
 	if (tab != TAB_MATCH) mr_return = tab;
 	if (tab == TAB_MATCH) {   // report to report: in place, arriving again
 		qwl_page_t0 = UI_Now();
-		UI_Sound(QWL_SND_TICK);
-		UI_Sound(QWL_SND_WHOOSH);
+		Sound_Play(QWL_SND_TICK);
+		Sound_Play(QWL_SND_WHOOSH);
 	}
 	else Page_Go(TAB_MATCH);
 }
@@ -55,7 +55,7 @@ static void MatchRep_Tab(int t)
 	mr_tab = t;
 	mr_tab_t0 = UI_Now();
 	UI_ScrollReset(&mr_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 float MrIn(int i, float step, float dur)
@@ -349,7 +349,7 @@ static void MatchRep_Watch(int mi)
 	for (k = 0; k < m->player_count && pov < 0; k++) if (m->mvp[0] && !strcasecmp(MrWho(&m->players[k]), m->mvp)) pov = k;
 	strlcpy(c.perspective, m->players[max(pov, 0)].name, sizeof(c.perspective));
 	QWL_Clip_Play(&c);
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 static qbool MatchRep_Click(int id)

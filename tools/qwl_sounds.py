@@ -110,7 +110,7 @@ that stalls as the client starts would slip a single file off the slam.
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
 comes in as it's played), its hall's tail eased out; a map without one is
-silent (UI_SoundMap).
+silent (Sound_Map).
 
 The game's, for orb mode (KTX's orb.c): the server names orb_launch, orb_hum
 and orb_teleport (a server with orb mode on as the map loads), the client

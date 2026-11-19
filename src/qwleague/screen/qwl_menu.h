@@ -222,7 +222,7 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
 // and its blast (the web's); the splash's riser as its pieces drift in, and
 // its slam as they lock.
-// UI_Sound plays one (qwl_menu_common.c); while one of its kind is still
+// Sound_Play plays one (qwl_menu_common.c); while one of its kind is still
 // sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
                QWL_SND_CLOCK, QWL_SND_RISE,
@@ -234,14 +234,14 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
                QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT, QWL_SND_DM,
                QWL_SND_COUNT } qwl_snd_t;
-void UI_Sound(qwl_snd_t s);
-void UI_SoundLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
-void UI_SoundPreload(qwl_snd_t s);   // ...its file loaded now, not as it first plays (a view about to play a run of them)
-void UI_SoundsWarm(void);            // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
+void Sound_Play(qwl_snd_t s);
+void Sound_PlayLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
+void Sound_Preload(qwl_snd_t s);       // ...its file loaded now, not as it first plays (a view about to play a run of them)
+void Sound_Warm(void);                 // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
 // not a plain name: silent. ...its line loaded now, not as it first plays.
-void UI_SoundMap(const char *map);
-void UI_SoundMapPreload(const char *map);
+void Sound_Map(const char *map);
+void Sound_MapPreload(const char *map);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)

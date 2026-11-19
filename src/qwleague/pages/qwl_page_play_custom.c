@@ -726,7 +726,7 @@ void PlayCustom_Button(float right, float bottom)
 void PlayCustom_Enter(int base)
 {
 	if (Match_QueueState() != Q_IDLE) return;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	if (PlayCustom_Up()) return;   // (yours: PLAY shows it)
 	cu_want_mode = -1;
 	{
@@ -756,7 +756,7 @@ static qbool Cu_ClickMember(const qwl_custom_t *L, int at)
 		case 4: QWL_API_CustomSeat(L->id, m->user_id, QWL_SEAT_TEAM1); break;
 		default: QWL_API_CustomSeat(L->id, m->user_id, QWL_SEAT_TEAM2); break;
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 
@@ -765,7 +765,7 @@ static qbool Cu_ClickDrop(const qwl_custom_t *L, int at)
 {
 	qwl_cl_patch_t p;
 	memset(&p, 0, sizeof(p));
-	if (at == CU_MODE || at == CU_SERVER || at == CU_FMT) { cu_drop = cu_drop == at ? 0 : at; UI_Sound(QWL_SND_TICK); return true; }
+	if (at == CU_MODE || at == CU_SERVER || at == CU_FMT) { cu_drop = cu_drop == at ? 0 : at; Sound_Play(QWL_SND_TICK); return true; }
 	if (at > CU_FMT && at <= CU_FMT + CU_FMTS) {
 		p.set = QWL_CLP_FORMAT;
 		p.playall = at == CU_FMT + 2;   // (the second: PLAY ALL)
@@ -783,7 +783,7 @@ static qbool Cu_ClickDrop(const qwl_custom_t *L, int at)
 	cu_drop = 0;
 	PlCu_SeriesForget();   // (a mode drops the maps it can't play: the server's list again)
 	QWL_API_CustomPatch(L->id, &p);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 
@@ -807,7 +807,7 @@ static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 		QWL_API_CustomPatch(L->id, &p);
 	}
 	else return false;
-	UI_Sound(at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
+	Sound_Play(at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
 	return true;
 }
 

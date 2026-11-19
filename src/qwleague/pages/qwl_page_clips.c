@@ -260,7 +260,7 @@ static void Clips_Filter(int sort, int mode)
 	clips_mode = mode;
 	clips_t0 = UI_Now();
 	UI_ScrollReset(&clips_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // A mode's label, as the sub-bar shows it: 0 all, else 1 + qwl_profile_mode_ids index.
@@ -469,9 +469,9 @@ void Draw_ClipModal(float dt)
 qbool Clips_Click(int id)
 {
 	if (id >= HIT_CLIP0 && id <= HIT_CLIP_LAST) {
-		if (clip_hit[id - HIT_CLIP0].has_demo) { QWL_Clip_Play(&clip_hit[id - HIT_CLIP0]); UI_Sound(QWL_SND_CONFIRM); }
+		if (clip_hit[id - HIT_CLIP0].has_demo) { QWL_Clip_Play(&clip_hit[id - HIT_CLIP0]); Sound_Play(QWL_SND_CONFIRM); }
 	}
-	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); UI_Sound(QWL_SND_CONFIRM); }
+	else if (id == HIT_CLPLAY) { QWL_Clip_Play(&clip_hit[0]); Sound_Play(QWL_SND_CONFIRM); }
 	else if (id >= HIT_CLIPOWN0 && id <= HIT_CLIPOWN_LAST) Profile_Open(clip_hit[id - HIT_CLIPOWN0].owner);
 	else if (id >= HIT_CLIPPOV0 && id <= HIT_CLIPPOV_LAST) Profile_Open(clip_hit[id - HIT_CLIPPOV0].perspective_user);
 	else if (id >= HIT_CLIPRX0 && id <= HIT_CLIPRX_LAST) {
@@ -479,25 +479,25 @@ qbool Clips_Click(int id)
 		int r = (id - HIT_CLIPRX0) % CLIP_RX_SLOTS;
 		if (r == CLIP_RX_ADD) rx_open = rx_open == c->id ? 0 : c->id;           // the add button: the picker, toggled
 		else { rx_open = 0; QWL_API_ClipReact(c->id, c->mine == r ? -1 : r); }   // a chip: yours back, or this one
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_RXPICK0 && id <= HIT_RXPICK_LAST) {
 		int r = id - HIT_RXPICK0, i, mine = -1;
 		for (i = 0; i < CLIP_HITS; i++) if (clip_hit[i].id == rx_open) mine = clip_hit[i].mine;
 		QWL_API_ClipReact(rx_open, mine == r ? -1 : r);   // the one you hold: taken back
 		rx_open = 0;
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_RXOUT) rx_open = 0;
 	else if (id == HIT_CLIPCANCEL) {
 		if (QWL_Clip_Status().state == QWL_CLIP_FAILED) QWL_Clip_Dismiss();
 		else QWL_Clip_Cancel();
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else if (id == HIT_CLIPRETRY) {   // the same clip (or map) again, from the start
 		qwl_clip_t again = QWL_Clip_Status().clip;
 		QWL_Clip_Play(&again);
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else return false;
 	return true;
@@ -529,7 +529,7 @@ static void Clips_Enter(void)
 
 static qbool Clips_PageClick(int id)
 {
-	if (id == HIT_CLSORT) { clips_drop = !clips_drop; UI_Sound(QWL_SND_TICK); }
+	if (id == HIT_CLSORT) { clips_drop = !clips_drop; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_CLSORT && id < HIT_CLSORT_LAST) { clips_drop = false; Clips_Filter(id - HIT_CLSORT - 1, clips_mode); }
 	else if (id == HIT_CLSORT_LAST) clips_drop = false;   // outside it
 	else if (id == HIT_CLEMPTY) Clips_Filter(clips_sort, 0);

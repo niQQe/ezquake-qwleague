@@ -332,7 +332,7 @@ static void Nt_Toast(const qwl_notif_t *n)
 	nt_toasts[0].t0 = curtime;
 	nt_toasts[0].k = 0;
 	nt_toasts[0].live = true;
-	UI_Sound(!strcmp(n->kind, "dm") ? QWL_SND_DM : QWL_SND_NOTIFY);   // a friend's message: its own
+	Sound_Play(!strcmp(n->kind, "dm") ? QWL_SND_DM : QWL_SND_NOTIFY);   // a friend's message: its own
 }
 
 // Someone asks to be your friend (qwl_friends.c sees it): a toast of its
@@ -526,7 +526,7 @@ void Notify_Toggle(void)
 		Friends_Close();   // one side panel at a time
 		Nt_Open();
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Nt_Dismiss(int id)
@@ -802,25 +802,25 @@ qbool Notify_Click(int id)
 		Nt_Read(n->id);
 		if (Nt_Dest(n) != NT_NOWHERE) Nt_Follow(n);
 		else if (n->id) Nt_Open();   // nowhere of its own: the panel, where it is (the client's own aren't there: just gone)
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return true;
 	}
 	if (!nt_side.open) return false;
 	if (id >= HIT_NT_X0 && id <= HIT_NT_X_LAST) {
 		if (nt_row[id - HIT_NT_X0]) Nt_Dismiss(nt_row[id - HIT_NT_X0]->id);
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else if (id >= HIT_NT_ROW0 && id <= HIT_NT_ROW_LAST) {
 		const qwl_notif_t *n = nt_row[id - HIT_NT_ROW0];
 		if (n && Nt_Dest(n) != NT_NOWHERE) {
 			nt_side.open = false;
 			Nt_Follow(n);
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_NT_CLOSE) {
 		nt_side.open = false;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id != HIT_NT_PANEL) nt_side.open = false;   // the scrim, or anything under it
 	return true;
@@ -947,6 +947,6 @@ qbool SysMsg_Click(int id)
 {
 	if (id != HIT_NT_SMX) return false;
 	if (sm.id > 0) QWL_API_PrefSet(SM_PREF, va("%d", sm.id));
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 	return true;
 }

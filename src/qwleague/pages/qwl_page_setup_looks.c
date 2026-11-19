@@ -950,7 +950,7 @@ qbool Looks_Click(int id)
 	else if (id == HIT_LBONUS) L_Set("cl_bonusflash", atoi(L_Get("cl_bonusflash")) ? "0" : "1");
 	else if (id == HIT_LTELE) L_Set("r_telesplash", atoi(L_Get("r_telesplash")) ? "0" : "1");
 	else return true;   // sliders, the pickers: dragged (Looks_Mouse)
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 

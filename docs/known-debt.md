@@ -109,5 +109,3 @@ Counts are as of this file's last edit.
   next map's server coming up, its demo playing, the screen held black till
   then, and must count on while nothing of it draws (`UI_Now` stands still
   then). Its motion is the waits', not an animation's.
-- **`UI_Sound`** wears the framework's `UI_` prefix but lives in
-  `screen/qwl_menu_common.c`.

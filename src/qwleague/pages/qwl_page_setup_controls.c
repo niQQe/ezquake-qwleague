@@ -841,7 +841,7 @@ void Controls_Tab(int i)
 	if (ctl_focus) C_FieldCommit();   // what was typed stands first
 	ctl_tab_now = i;
 	ctl_wait = WAIT_NONE;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 void Controls_Draw(qwl_rect_t r, float dt)
@@ -907,7 +907,7 @@ static void C_Took(int key)
 			}
 		}
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // Waiting for a key for this: the chip pressed (id) waits.
@@ -1004,7 +1004,7 @@ qbool Controls_Click(int id)
 	}
 	else if (id <= HIT_CADD_LAST) C_Wait(WAIT_ADD, id - HIT_CADD0, id);
 	else C_ClickShoot(id);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 

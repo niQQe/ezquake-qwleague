@@ -106,7 +106,7 @@ static void Settings_Tab(int t)
 	set_group = 0;
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	if (t == SET_VOICE || t == SET_DEV) {   // pages of their own
 		if (t == SET_VOICE) VoiceLab_Enter();
 		else VfxLab_Enter();
@@ -125,11 +125,11 @@ static void Settings_Group(int g)
 	if (set_tab == SET_DEV) {
 		if (g == SET_DEV_VOICE) VoiceLab_Enter();
 		else VfxLab_Enter();
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return;
 	}
 	SetFocusFirst(SetPage(set_tab, NULL));
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 void Settings_Open(void)
@@ -183,7 +183,7 @@ static void Settings_Activate(int idx)
 		default:
 			break;
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Settings_MoveSel(int dir)
@@ -210,7 +210,7 @@ static qbool QSet_Key(int key, wchar unichar)
 	if (set_binding >= 0) {
 		if (key != K_ESCAPE && set_binding < p->count) Settings_BindTo(&p->settings[set_binding], key);
 		set_binding = -1;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return true;
 	}
 	if (set_editing >= 0) {
@@ -228,7 +228,7 @@ static qbool QSet_Key(int key, wchar unichar)
 		case K_PGDN: UI_ScrollBy(&set_scroll, 400); return true;
 		case K_LEFTARROW:
 		case K_RIGHTARROW:
-			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); UI_Sound(QWL_SND_TICK); }
+			if (s) { Settings_Step(s, key == K_RIGHTARROW ? 1 : -1); Sound_Play(QWL_SND_TICK); }
 			return true;
 		case K_ENTER:
 		case KP_ENTER:
@@ -239,7 +239,7 @@ static qbool QSet_Key(int key, wchar unichar)
 		case K_DEL:
 			if (s && s->type == stt_bind) Settings_Unbind(s);
 			else if (s) Settings_ResetValue(s);
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 			return true;
 		default:
 			return false;
@@ -654,7 +654,7 @@ static qbool Settings_Click(int id)
 	settings_page *p = SetPage(set_tab, NULL);
 	if (set_choose) {
 		if (id == HIT_SCHOOSE0) Setup_Open();
-		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; UI_Sound(QWL_SND_TICK); UI_Sound(QWL_SND_WHOOSH); }
+		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; Sound_Play(QWL_SND_TICK); Sound_Play(QWL_SND_WHOOSH); }
 		else return false;
 		return true;
 	}
@@ -671,11 +671,11 @@ static qbool Settings_Click(int id)
 		int row = inc ? id - HIT_SINC0 : id - HIT_SDEC0;   // 0 .. SET_ROWS_MAX - 1 by the range above
 		set_sel = set_row_idx[row];
 		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
-	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); Sound_Play(QWL_SND_TICK); }
+	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); Sound_Play(QWL_SND_TICK); }
 	else return false;
 	return true;
 }

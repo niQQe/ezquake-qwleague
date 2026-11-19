@@ -398,12 +398,12 @@ static void Ch_Send(void)
 	if (!ch_edit.text[0]) return;
 	if (ch_peer < 0) {   // an example's: nothing goes anywhere
 		CEditBox_Init(&ch_edit, CH_INPUT_MAX, CH_INPUT_MAX);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return;
 	}
 	if (!QWL_API_ChatSend(ch_peer, ch_name, ch_edit.text)) return;   // (only blanks, or signed out: the field keeps it)
 	CEditBox_Init(&ch_edit, CH_INPUT_MAX, CH_INPUT_MAX);   // (it shows next frame, and the view follows it down)
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 qbool Chat_Click(int id)
@@ -411,13 +411,13 @@ qbool Chat_Click(int id)
 	if (!ch_peer) return false;
 	if (id == HIT_CH_BACK) {
 		Chat_Close();
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else if (id == HIT_CH_SEND) Ch_Send();
 	else if (id >= HIT_CH_RETRY0 && id <= HIT_CH_RETRY_LAST) {
 		int i = id - HIT_CH_RETRY0;
 		if (i < ch_thread.count && ch_peer > 0) QWL_API_ChatRetry(ch_peer, ch_thread.msgs[i].client_id);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id != HIT_CH_FIELD && id != HIT_CH_LIST) return false;
 	return true;
@@ -431,7 +431,7 @@ qbool Chat_Key(int key, wchar unichar)
 	if (key == K_ENTER || key == KP_ENTER) Ch_Send();
 	else if (key == K_ESCAPE) {
 		Chat_Close();
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else CEditBox_Key(&ch_edit, key, unichar);
 	return true;

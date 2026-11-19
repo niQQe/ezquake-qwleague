@@ -389,7 +389,7 @@ static qbool Active_Click(int id)
 	if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
 		if (ac_qtv[id - HIT_AC_ROW0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", ac_qtv[id - HIT_AC_ROW0]));
-			UI_Sound(QWL_SND_CONFIRM);
+			Sound_Play(QWL_SND_CONFIRM);
 		}
 	}
 	else if (Names_Get(&ac_names, id)) Profile_Open(Names_Get(&ac_names, id));

@@ -75,7 +75,7 @@ void Outcome_Show(const qwl_mm_t *mt, qbool in_game)
 	oc.kind = in_game || mt->gone || oc.yours || oc.cooldown_until || oc.ban_until ? OC_VERDICT : OC_NOTICE;
 	oc.at = UI_Now();
 	if (oc.kind == OC_VERDICT) Match_Want(MATCH_WANT_SCREEN);   // (in a game: the screen up for it)
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 // A newer match found: what was said about the last one goes (the bell keeps the verdict's).
@@ -93,7 +93,7 @@ static void Outcome_Done(void)
 {
 	if (oc.kind == OC_VERDICT && !oc.going) oc.going = UI_Now();
 	else if (oc.kind == OC_NOTICE) oc.kind = OC_NONE;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // Seconds of your queue penalty left (0: none).

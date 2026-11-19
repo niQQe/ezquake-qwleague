@@ -575,7 +575,7 @@ void Friends_Toggle(void)
 {
 	if (fr_side.open) Friends_Close();
 	else Fr_Open();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 void Friends_Draw(float dt)
@@ -621,7 +621,7 @@ static void Fr_Profile(const char *name)
 {
 	Friends_Close();
 	Profile_Open(name);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // The panel open, it takes every click (outside it: shut).
@@ -637,40 +637,40 @@ qbool Friends_Click(int id)
 	else if (id >= HIT_FR_FIND0 && id <= HIT_FR_FIND_LAST) Fr_Profile(fr_find[id - HIT_FR_FIND0]);
 	else if (id >= HIT_FR_ADD0 && id <= HIT_FR_ADD_LAST) {
 		QWL_API_FriendAdd(fr_find[id - HIT_FR_ADD0]);
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id >= HIT_FR_OK0 && id <= HIT_FR_OK_LAST) {
 		const qwl_freq_t *q = fr_req[id - HIT_FR_OK0];
 		if (!q) return true;
 		if (q->id > 0) QWL_API_FriendAccept(q->id);
 		else Fr_MockDropReq(q->id);
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id >= HIT_FR_NO0 && id <= HIT_FR_NO_LAST) {
 		const qwl_freq_t *q = fr_req[id - HIT_FR_NO0];
 		if (!q) return true;
 		if (q->id > 0) QWL_API_FriendDecline(q->id);
 		else Fr_MockDropReq(q->id);
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else if (id >= HIT_FR_X0 && id <= HIT_FR_X_LAST) {
 		const qwl_friend_t *f = fr_row[id - HIT_FR_X0];
 		if (!f) return true;
 		if (fr_arm != f->user_id) {   // first press: it asks
 			fr_arm = f->user_id;
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 		else {
 			if (f->user_id > 0) QWL_API_FriendRemove(f->user_id);
 			else Fr_MockDropFriend(f->user_id);
 			fr_arm = 0;
-			UI_Sound(QWL_SND_BACK);
+			Sound_Play(QWL_SND_BACK);
 		}
 	}
 	else if (id >= HIT_FR_MSG0 && id <= HIT_FR_MSG_LAST) {
 		const qwl_friend_t *f = fr_row[id - HIT_FR_MSG0];
 		if (f) Fr_StepChat(f->user_id, f->username);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_FR_ROW0 && id <= HIT_FR_ROW_LAST) { if (fr_row[id - HIT_FR_ROW0]) Fr_Profile(fr_row[id - HIT_FR_ROW0]->username); }
 	else if (id == HIT_FR_CLOSE) Friends_Toggle();

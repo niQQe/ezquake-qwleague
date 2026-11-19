@@ -167,7 +167,7 @@ void PlayDock_Mouse(const mouse_state_t *ms)
 	if (ms->button_up == 1 && pl_cap_drag) {   // let go: set (one write, not one a pixel)
 		Match_SetPingCap(pl_cap_drag);
 		pl_cap_drag = 0;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 }
 
@@ -177,6 +177,6 @@ qbool PlayDock_Click(int id)
 	if (id == HIT_SV_CAP) return true;
 	if (id < HIT_SV_CONT0 || id > HIT_SV_CONT_LAST) return false;
 	Match_PickContinent(pl_cont_drawn[id - HIT_SV_CONT0]);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }

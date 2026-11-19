@@ -177,7 +177,7 @@ qbool VfxLab_Click(int id)
 	else if (id == HIT_VL_LOOP) vl_loop = !vl_loop;
 	else if (id == HIT_VL_PAUSE) VfxLab_Pause(!vl_paused);
 	else return false;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 

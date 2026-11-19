@@ -89,7 +89,7 @@ void Glyphs_Open(glyphs_kind_t kind, const char *bytes)
 	gl_kind = kind;
 	gl_note[0] = '\0';
 	strlcpy(gl_bytes, bytes, min((int)sizeof(gl_bytes), Glyphs_Max() + 1));
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 qbool Glyphs_IsOpen(void)
@@ -114,7 +114,7 @@ static void Glyphs_Add(int b)
 	if (len >= Glyphs_Max() || !Glyphs_Allowed(b, len)) return;
 	gl_bytes[len] = (char)b;
 	gl_bytes[len + 1] = '\0';
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // OK: into `name` or `team`.
@@ -127,7 +127,7 @@ static void Glyphs_Ok(void)
 		return;
 	}
 	if ((v = Cvar_Find(gl_kind == GLYPHS_NAME ? "name" : "team"))) Cvar_Set(v, gl_bytes);
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 	Glyphs_Close();
 }
 
@@ -268,8 +268,8 @@ qbool Glyphs_Click(int id)
 		if (b > 0) Glyphs_Add(b);
 	}
 	else if (id == HIT_GSPACE) Glyphs_Add(' ');
-	else if (id == HIT_GBACK && gl_bytes[0]) { gl_bytes[strlen(gl_bytes) - 1] = '\0'; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
-	else if (id == HIT_GCLEAR) { gl_bytes[0] = '\0'; gl_note[0] = '\0'; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_GBACK && gl_bytes[0]) { gl_bytes[strlen(gl_bytes) - 1] = '\0'; gl_note[0] = '\0'; Sound_Play(QWL_SND_TICK); }
+	else if (id == HIT_GCLEAR) { gl_bytes[0] = '\0'; gl_note[0] = '\0'; Sound_Play(QWL_SND_TICK); }
 	else if (id >= HIT_GCLAN0 && id <= HIT_GCLAN_LAST) {
 		static qwl_profile_t prof;
 		qwl_me_t me = QWL_API_Me();
@@ -281,7 +281,7 @@ qbool Glyphs_Click(int id)
 		for (i = 0; tag[i]; i++) Glyphs_Add((unsigned char)tag[i]);   // through the same rules as a click: what won't do is left out
 	}
 	else if (id == HIT_GOK) Glyphs_Ok();
-	else if (id == HIT_GCANCEL) { Glyphs_Close(); UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_GCANCEL) { Glyphs_Close(); Sound_Play(QWL_SND_BACK); }
 	return true;   // the backdrop too: nothing under it
 }
 
@@ -291,7 +291,7 @@ qbool Glyphs_Key(int key, wchar unichar)
 	switch (key) {
 		case K_ESCAPE:
 			Glyphs_Close();
-			UI_Sound(QWL_SND_BACK);
+			Sound_Play(QWL_SND_BACK);
 			break;
 		case K_ENTER: case KP_ENTER:
 			Glyphs_Ok();

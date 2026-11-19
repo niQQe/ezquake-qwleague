@@ -147,7 +147,7 @@ qbool Login_Key(int key, wchar unichar)
 		return true;
 	}
 	if (Me_Now()->state == QWL_ME_FAILED && Me_Now()->retrying && QWL_API_HasSession()) {   // reconnecting (no form up): ENTER tries now
-		if (key == K_ENTER || key == KP_ENTER) { Fetch_Retry(); UI_Sound(QWL_SND_TICK); }
+		if (key == K_ENTER || key == KP_ENTER) { Fetch_Retry(); Sound_Play(QWL_SND_TICK); }
 		return true;
 	}
 	switch (key) {
@@ -358,12 +358,12 @@ static qbool Si_MockClick(int id)
 	if (id == HIT_LOGIN_GOOGLE || id == HIT_LOGIN_DISCORD) {
 		si_mock_google = id == HIT_LOGIN_GOOGLE;
 		si_mock = SI_MOCK_BROWSER;
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_LOGIN_EMAIL) login_focus = 0;
 	else if (id == HIT_LOGIN_PASS) login_focus = 1;
 	else if (id == HIT_LOGIN_SUBMIT) Si_MockSubmit();
-	else if (id == HIT_LOGIN_CANCEL || id == HIT_LOGIN_SIGNOUT) { si_mock = SI_MOCK_FORM; UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_LOGIN_CANCEL || id == HIT_LOGIN_SIGNOUT) { si_mock = SI_MOCK_FORM; Sound_Play(QWL_SND_BACK); }
 	else return false;
 	return true;
 }
@@ -371,13 +371,13 @@ static qbool Si_MockClick(int id)
 qbool Signin_Click(int id)
 {
 	if (si_mock) return Si_MockClick(id);
-	if (id == HIT_LOGIN_GOOGLE) { QWL_API_OAuth("google"); UI_Sound(QWL_SND_CONFIRM); }
-	else if (id == HIT_LOGIN_DISCORD) { QWL_API_OAuth("discord"); UI_Sound(QWL_SND_CONFIRM); }
+	if (id == HIT_LOGIN_GOOGLE) { QWL_API_OAuth("google"); Sound_Play(QWL_SND_CONFIRM); }
+	else if (id == HIT_LOGIN_DISCORD) { QWL_API_OAuth("discord"); Sound_Play(QWL_SND_CONFIRM); }
 	else if (id == HIT_LOGIN_EMAIL) login_focus = 0;
 	else if (id == HIT_LOGIN_PASS) login_focus = 1;
 	else if (id == HIT_LOGIN_SUBMIT) Login_Submit();
 	else if (id == HIT_LOGIN_CANCEL) QWL_API_CancelOAuth();
-	else if (id == HIT_LOGIN_SIGNOUT) { QWL_API_Logout(); UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_LOGIN_SIGNOUT) { QWL_API_Logout(); Sound_Play(QWL_SND_BACK); }
 	else return false;
 	return true;
 }

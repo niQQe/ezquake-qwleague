@@ -119,7 +119,7 @@ void MatchFx_EdgeLight(qbool right, float reach, float k)
 
 void MatchFx_Cue(float was, float t, float at, qwl_snd_t s)
 {
-	if (was < at && t >= at) UI_Sound(s);
+	if (was < at && t >= at) Sound_Play(s);
 }
 
 #define FB_W     200   // a foot button this big, the next this far along, the row this far up, rising in from this far down
@@ -147,7 +147,7 @@ void MatchFx_FootButtons(const match_button_t *b, int n, float e)
 
 void MatchFx_CueMap(float was, float t, float at, const char *map)
 {
-	if (was < at && t >= at) UI_SoundMap(map);
+	if (was < at && t >= at) Sound_Map(map);
 }
 
 // A clock first heard (a view opening, the client back mid-way, a reload) or

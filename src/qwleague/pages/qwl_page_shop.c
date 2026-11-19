@@ -109,7 +109,7 @@ static void Shop_Tab(int t)
 		shop_tier = 0;
 		shop_sel = -1;
 		UI_ScrollReset(&shop_scroll);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 }
 
@@ -120,7 +120,7 @@ static void Shop_Select(int i)
 		shop_confirm = false;
 		QWL_API_ActionClear();
 	}
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // An item opened from the landing page: its own page, it in the try-on panel.
@@ -754,12 +754,12 @@ static void Shop_Act(int ci)
 	it = &qwl_catalog[ci];
 	if (ci != shop_sel) { shop_sel = ci; shop_confirm = false; QWL_API_ActionClear(); }
 	if (QWL_API_Owns(it->id)) {
-		if (!Item_Equipped(it)) { Item_Equip(it); UI_Sound(QWL_SND_CONFIRM); }
+		if (!Item_Equipped(it)) { Item_Equip(it); Sound_Play(QWL_SND_CONFIRM); }
 		return;
 	}
-	if (runes >= 0 && runes < it->price) { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); return; }
-	if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); UI_Sound(QWL_SND_TICK); }
-	else { shop_confirm = false; QWL_API_Buy(it->id); UI_Sound(QWL_SND_CONFIRM); }
+	if (runes >= 0 && runes < it->price) { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); return; }
+	if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); Sound_Play(QWL_SND_TICK); }
+	else { shop_confirm = false; QWL_API_Buy(it->id); Sound_Play(QWL_SND_CONFIRM); }
 }
 
 static qbool Shop_Click(int id)
@@ -767,12 +767,12 @@ static qbool Shop_Click(int id)
 	if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) {
 		int ci = shop_hit_item[id - HIT_SHITEM0];
 		if (shop_tab == SHOP_STORE) Shop_Show(ci);
-		else if (ci == shop_sel) { shop_sel = -1; shop_confirm = false; UI_Sound(QWL_SND_TICK); }   // its drawer shut
+		else if (ci == shop_sel) { shop_sel = -1; shop_confirm = false; Sound_Play(QWL_SND_TICK); }   // its drawer shut
 		else Shop_Select(ci);
 	}
 	else if (id >= HIT_SHCAT0 && id <= HIT_SHCAT_LAST) Shop_Tab(shop_cats[id - HIT_SHCAT0].tab);
 	else if (id >= HIT_SHTIER0 && id <= HIT_SHTIER_LAST) {
-		if (id - HIT_SHTIER0 != shop_tier) { shop_tier = id - HIT_SHTIER0; UI_ScrollReset(&shop_scroll); UI_Sound(QWL_SND_TICK); }
+		if (id - HIT_SHTIER0 != shop_tier) { shop_tier = id - HIT_SHTIER0; UI_ScrollReset(&shop_scroll); Sound_Play(QWL_SND_TICK); }
 	}
 	else if (id == HIT_SHHERO) {
 		int ci;

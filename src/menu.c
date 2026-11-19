@@ -1410,7 +1410,7 @@ void M_Draw(void)
 	}
 
 	if (m_entersound) {
-		if (m_state != m_qwleague) S_LocalSound("misc/menu2.wav");   // QWLeague: the screen has its own sounds (UI_Sound), not Quake's menu's
+		if (m_state != m_qwleague) S_LocalSound("misc/menu2.wav");   // QWLeague: the screen has its own sounds (Sound_Play), not Quake's menu's
 		m_entersound = false;
 	}
 }

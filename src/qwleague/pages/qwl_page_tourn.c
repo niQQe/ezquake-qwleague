@@ -103,7 +103,7 @@ static void Tour_Open(const char *slug)
 	tour_div = 0;
 	tour_t0 = tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Tour_Back(void)
@@ -113,7 +113,7 @@ static void Tour_Back(void)
 	tour_view = 0;
 	tour_t0 = tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Tour_Tab(int t)
@@ -122,7 +122,7 @@ static void Tour_Tab(int t)
 	tour_tab = t;
 	tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 const char *TourRegionName(const char *r)
@@ -250,7 +250,7 @@ static void Tour_SetFilter(int *v, int to)
 	if (*v == to) return;
 	*v = to;
 	tour_tab_t0 = UI_Now();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static qbool Tour_Click(int id)

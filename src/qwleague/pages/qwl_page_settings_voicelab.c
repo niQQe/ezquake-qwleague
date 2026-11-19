@@ -833,14 +833,14 @@ qbool VoiceLab_Click(int id)
 	if (vs_binding >= 0) {   // a click while a key's wanted: never mind it (on its chip, that's all it does)
 		qbool own = id == HIT_VS_KEY0 + vs_binding;
 		vs_binding = -1;
-		if (own) { UI_Sound(QWL_SND_TICK); return true; }
+		if (own) { Sound_Play(QWL_SND_TICK); return true; }
 	}
 	if (vc_in_open || vc_out_open) {   // an open list takes the click, wherever it lands
 		qbool in = vc_in_open;
 		int base = in ? HIT_VC_IN : HIT_VC_OUT, pick = id - base - 1;
 		vc_in_open = vc_out_open = false;
 		if (pick >= 0 && pick <= vc_ndevs[in ? 0 : 1]) VoiceLab_PickDevice(in, pick);   // past the last: the click outside
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return true;
 	}
 	if (id == HIT_VC_JOIN) {
@@ -872,7 +872,7 @@ qbool VoiceLab_Click(int id)
 	else if (id >= HIT_VS_UNBIND0 && id <= HIT_VS_UNBIND_LAST) VoiceSettings_Unbind(id - HIT_VS_UNBIND0);
 	else if (id == HIT_VC_TALK) return true;   // held, not clicked: VoiceLab_Mouse
 	else return false;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }
 
@@ -885,7 +885,7 @@ void VoiceLab_Mouse(const mouse_state_t *ms)
 	if (vs_binding >= 0 && ms->button_down >= 1 && ms->button_down <= 8 && h == HIT_VS_KEY0 + vs_binding) {
 		VoiceSettings_Bind(vs_binding, K_MOUSE1 + ms->button_down - 1);
 		vs_eat_click = ms->button_down == 1;   // only the left one's release would be a click
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	vc_held = ms->buttons[1];
 	if (!vc_held) return;
@@ -898,7 +898,7 @@ qbool VoiceLab_Key(int key)
 	if (vs_binding >= 0) {   // a key's wanted: this one (ESC: never mind)
 		if (key != K_ESCAPE) VoiceSettings_Bind(vs_binding, key);
 		vs_binding = -1;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return true;
 	}
 	if (key == K_ESCAPE && (vc_in_open || vc_out_open)) {

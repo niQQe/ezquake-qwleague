@@ -199,7 +199,7 @@ qbool After_Draw(void)
 static void After_Next(void)
 {
 	af.next_at = UI_Now();
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 // ESC (ENTER, SPACE): mid-series, closes it (the game, its own board, under

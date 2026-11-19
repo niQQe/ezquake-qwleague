@@ -141,7 +141,7 @@ qbool QWL_ParseInt(const char *s, int lo, int hi, int *out);
 int   QWL_ParseFloats(const char *s, float *out, int n);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
-// above the game's (0-7): UI_Sound's kinds one each from it, the ambience at
+// above the game's (0-7): Sound_Play's kinds one each from it, the ambience at
 // QWL_SND_CHAN_AMBIENCE.
 #define QWL_SND_CHAN          64
 #define QWL_SND_CHAN_AMBIENCE 96

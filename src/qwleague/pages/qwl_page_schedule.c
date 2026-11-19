@@ -550,7 +550,7 @@ static void Sc_PickDay(int day)
 	if (day == sc_day) return;
 	sc_day = day;
 	sc_t0 = UI_Now();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // The day picked, as a heading at y (the profile's history's, RECENT's): its
@@ -652,25 +652,25 @@ static qbool Schedule_Click(int id)
 	else if (id == HIT_SC_WATCH) {
 		if (sc_watch[0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
 		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
 			Cbuf_AddText(va("qtvplay %s\n", sc_row_qtv[id - HIT_SC_RWATCH0]));
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id == HIT_SC_TWITCH) {
 		if (sc_twitch[0]) {
 			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_twitch));
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_RTWITCH0 && id <= HIT_SC_RTWITCH_LAST) {
 		if (sc_row_twitch[id - HIT_SC_RTWITCH0][0]) {
 			QWL_API_OpenURL(va("https://www.twitch.tv/%s", sc_row_twitch[id - HIT_SC_RTWITCH0]));
-			UI_Sound(QWL_SND_TICK);
+			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else return false;
@@ -728,7 +728,7 @@ static void Schedule_Kind(int i)
 	sc_picked = false;   // the strip goes back to the first day with any of this kind
 	sc_t0 = UI_Now();
 	UI_ScrollReset(&sc_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static const qwl_navtabs_t schedule_subnav = { .label = Schedule_KindLabel, .count = SC_KINDS,

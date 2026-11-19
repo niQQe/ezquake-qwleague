@@ -218,12 +218,12 @@ qbool ProfAch_Click(int id, int was_open)
 {
 	if (id >= HIT_ACAT0 && id <= HIT_ACAT5) {
 		if (ach_cat != id - HIT_ACAT0) { ach_cat = id - HIT_ACAT0; ach_t0 = UI_Now(); }
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
-	else if (id == HIT_AFILT) { prof_drop = was_open == PDROP_ACH_FILTER ? PDROP_NONE : PDROP_ACH_FILTER; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_AFILT) { prof_drop = was_open == PDROP_ACH_FILTER ? PDROP_NONE : PDROP_ACH_FILTER; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_AFILT && id < HIT_AFILT_LAST) {
 		if (ach_filter != id - HIT_AFILT - 1) { ach_filter = id - HIT_AFILT - 1; ach_t0 = UI_Now(); }
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_AFILT_LAST) { /* outside it: the page closed it */ }
 	else return false;

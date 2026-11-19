@@ -425,6 +425,6 @@ qbool PlCu_SeriesClick(const qwl_custom_t *L, int at)
 		Cs_MapAdd(L, cs_pool.maps[at - CU_POOL0]);
 	}
 	else return false;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 	return true;
 }

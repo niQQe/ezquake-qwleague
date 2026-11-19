@@ -273,7 +273,7 @@ static void Queue_Drawn(void)
 // intro as it's first said.
 static void Drawn_Warm(void)
 {
-	if (drawn_at && drawn_warmed < mm.n_series && drawn_warmed < QWL_MM_SERIES) UI_SoundMapPreload(mm.series[drawn_warmed++].map);
+	if (drawn_at && drawn_warmed < mm.n_series && drawn_warmed < QWL_MM_SERIES) Sound_MapPreload(mm.series[drawn_warmed++].map);
 }
 
 // The series you played in over: its end's run (After_End: VICTORY / DEFEAT,
@@ -588,19 +588,19 @@ void Match_QueueToggle(int code)
 		q_n = 1;
 		Queue_Set(Q_SEARCHING);
 		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_QUEUE);
+		Sound_Play(QWL_SND_QUEUE);
 	}
 	else if (qstate != Q_SEARCHING) return;
 	else if ((i = Match_QueueIndex(code)) >= 0) {
 		memmove(q_list + i, q_list + i + 1, (--q_n - i) * sizeof(q_list[0]));
 		if (q_n == 0) Queue_Set(Q_IDLE);   // the search's clock runs on while there's one left
 		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
 	else if (Match_QueueFits(code) && q_n < MS_QUEUES) {
 		q_list[q_n++] = code;
 		if (Queue_Live()) Queue_Send();
-		UI_Sound(QWL_SND_CONFIRM);
+		Sound_Play(QWL_SND_CONFIRM);
 	}
 }
 
@@ -608,8 +608,13 @@ void Match_QueuePrimary(void)
 {
 	switch (qstate) {
 		case Q_IDLE:      Match_QueueToggle(picked); break;
-		case Q_SEARCHING: q_n = 0; Queue_Set(Q_IDLE); if (Queue_Live()) QWL_API_QueueLeave(); UI_Sound(QWL_SND_BACK); break;   // out of all of them
-		case Q_FOUND:     Queue_Set(Q_READY); if (Queue_Live()) QWL_API_MatchReady(); UI_Sound(QWL_SND_CONFIRM); break;
+		case Q_SEARCHING:   // out of all of them
+			q_n = 0;
+			Queue_Set(Q_IDLE);
+			if (Queue_Live()) QWL_API_QueueLeave();
+			Sound_Play(QWL_SND_BACK);
+			break;
+		case Q_FOUND:     Queue_Set(Q_READY); if (Queue_Live()) QWL_API_MatchReady(); Sound_Play(QWL_SND_CONFIRM); break;
 		default: break;
 	}
 }
@@ -641,7 +646,7 @@ void Match_QueueDecline(void)
 	if (qstate != Q_FOUND) return;
 	if (Queue_Live()) QWL_API_MatchDecline();
 	Queue_Set(Q_IDLE);
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 qwl_qstate_t Match_QueueState(void)

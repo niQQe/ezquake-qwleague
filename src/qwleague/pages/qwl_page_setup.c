@@ -380,7 +380,7 @@ static void Setup_Prompt(void)
 	Controls_Blur();          // a sensitivity half typed counts
 	Looks_Blur();             // ...a field of view too
 	wiz_prompt = PROMPT_LEAVING;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // Out to SETTINGS' cards; to_game (TRY IT OUT IN GAME): in a game (not the
@@ -389,7 +389,7 @@ static void Setup_Out(qbool to_game)
 {
 	qbool ingame = cls.state >= ca_connected && !QWL_Host_PreviewMapName();
 	wiz_prompt = PROMPT_NONE;
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 	Page_Go(TAB_SETTINGS);
 	if (to_game && ingame) M_LeaveMenus();
 }
@@ -412,7 +412,7 @@ static void Setup_Save(void)
 	wiz_prompt = PROMPT_NONE;
 	if (!QWL_Config_Backup()) {   // no backup, no write: what's there may be all a player has
 		wiz_unsaved = true;
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 		return;
 	}
 	Cbuf_AddText("cfg_save\n");
@@ -420,7 +420,7 @@ static void Setup_Save(void)
 	wiz_nhist = -1;   // one more in the history
 	wiz_unsaved = false;
 	wiz_saved_t = UI_Now();
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 	if (leaving) Page_Go(TAB_SETTINGS);
 }
 
@@ -432,7 +432,7 @@ static void Setup_SaveAsAsk(void)
 	wiz_naming = -1;
 	CEditBox_Init(&wiz_name, 40, QWL_CFG_LABEL);
 	wiz_prompt = PROMPT_SAVEAS;
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // SAVE AS NEW's name given: what's on kept as a config under it (config.cfg
@@ -441,14 +441,14 @@ static void Setup_SaveAs(void)
 {
 	Wiz_Set("in_raw", "1");   // as SAVE does
 	if (!QWL_Config_SaveAs(wiz_name.text)) {
-		UI_Sound(QWL_SND_BACK);   // nothing to make a file name of: the prompt stays, its hint says what goes
+		Sound_Play(QWL_SND_BACK);   // nothing to make a file name of: the prompt stays, its hint says what goes
 		return;
 	}
 	strlcpy(wiz_savedas, wiz_name.text, sizeof(wiz_savedas));
 	wiz_savedas_t = UI_Now();
 	wiz_prompt = PROMPT_NONE;
 	wiz_nhist = -1;
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 static void Setup_Step(int s)
@@ -461,7 +461,7 @@ static void Setup_Step(int s)
 	wiz_nhist = -1;   // CONFIGS read fresh each time it's opened
 	wiz_naming = -1;
 	wiz_hnote[0] = '\0';
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,7 +1187,7 @@ static void Wiz_LoadNow(int k)
 	                   : e->kind == QWL_CFG_MAIN ? "config.cfg is on again."
 	                   : va("%s is on. SAVE makes it your config.cfg; LOAD config gets yours back.", wiz_loaded), sizeof(wiz_hnote));
 	wiz_nhist = -1;
-	UI_Sound(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
+	Sound_Play(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
 }
 
 // CONFIGS' LOAD pressed on entry k: LOADING up first. cfg_load holds the game
@@ -1201,7 +1201,7 @@ static void Wiz_Load(int k)
 	wiz_load_frames = 0;
 	wiz_load_done = 0;
 	Wiz_Title(&wiz_hist[k], wiz_load_title, sizeof(wiz_load_title));
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // The name typed in CONFIGS: the config renamed.
@@ -1212,7 +1212,7 @@ static void Wiz_NameDone(void)
 	                   : va("Renamed %s.", wiz_name.text), sizeof(wiz_hnote));
 	if (ok) wiz_naming = -1;
 	wiz_nhist = -1;
-	UI_Sound(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
+	Sound_Play(ok ? QWL_SND_CONFIRM : QWL_SND_BACK);
 }
 
 static qbool Setup_Click(int id)
@@ -1225,7 +1225,7 @@ static qbool Setup_Click(int id)
 	}
 	if (wiz_prompt == PROMPT_SAVEAS) {   // SAVE AS NEW's, the same
 		if (id == HIT_WPSAVE) Setup_SaveAs();
-		else if (id == HIT_WPOTHER) { wiz_prompt = PROMPT_NONE; UI_Sound(QWL_SND_BACK); }
+		else if (id == HIT_WPOTHER) { wiz_prompt = PROMPT_NONE; Sound_Play(QWL_SND_BACK); }
 		return true;
 	}
 	if (Glyphs_Click(id)) return true;   // the glyph picker, while it's up: all of it
@@ -1245,24 +1245,30 @@ static qbool Setup_Click(int id)
 			wiz_name.pos = (unsigned)strlen(wiz_name.text);
 		}
 		strlcpy(wiz_hnote, "Allowed characters: letters, numbers, spaces, - and _", sizeof(wiz_hnote));
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_WHOK) Wiz_NameDone();
 	else if (id == HIT_WHFIELD) { /* typed into: Setup_Key */ }
-	else if (id >= HIT_WTOP0 && id <= HIT_WTOP_LAST) { Wiz_Set("topcolor", va("%d", id - HIT_WTOP0)); UI_Sound(QWL_SND_TICK); }
-	else if (id >= HIT_WBOT0 && id <= HIT_WBOT_LAST) { Wiz_Set("bottomcolor", va("%d", id - HIT_WBOT0)); UI_Sound(QWL_SND_TICK); }
-	else if (id >= HIT_WSTAB0 && id <= HIT_WSTAB_LAST) { wiz_side_tab[(id - HIT_WSTAB0) / SIDE_TABS] = (id - HIT_WSTAB0) % SIDE_TABS; UI_Sound(QWL_SND_TICK); }
+	else if (id >= HIT_WTOP0 && id <= HIT_WTOP_LAST) { Wiz_Set("topcolor", va("%d", id - HIT_WTOP0)); Sound_Play(QWL_SND_TICK); }
+	else if (id >= HIT_WBOT0 && id <= HIT_WBOT_LAST) { Wiz_Set("bottomcolor", va("%d", id - HIT_WBOT0)); Sound_Play(QWL_SND_TICK); }
+	else if (id >= HIT_WSTAB0 && id <= HIT_WSTAB_LAST) {
+		wiz_side_tab[(id - HIT_WSTAB0) / SIDE_TABS] = (id - HIT_WSTAB0) % SIDE_TABS;
+		Sound_Play(QWL_SND_TICK);
+	}
 	else if (id >= HIT_WSON0 && id <= HIT_WSON_LAST) {
 		int s = id - HIT_WSON0;
 		Wiz_SideSwitch(s, wiz_side_tab[s], !Wiz_SideOn(s, wiz_side_tab[s]));
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if ((id >= HIT_WFIG0 && id <= HIT_WFIG_LAST) || (id >= HIT_WSV0 && id <= HIT_WHUE_LAST)) { /* dragged: Setup_Mouse */ }
-	else if (id >= HIT_WMODE0 && id <= HIT_WMODE_LAST) { Wiz_Set("r_skincolormode", va("%d", wiz_mode[id - HIT_WMODE0])); UI_Sound(QWL_SND_TICK); }
+	else if (id >= HIT_WMODE0 && id <= HIT_WMODE_LAST) {
+		Wiz_Set("r_skincolormode", va("%d", wiz_mode[id - HIT_WMODE0]));
+		Sound_Play(QWL_SND_TICK);
+	}
 	else if (id >= HIT_WSKIN0 && id <= HIT_WSKIN_LAST) {
 		int s = (id - HIT_WSKIN0) / WIZ_SKINS, i = (id - HIT_WSKIN0) % WIZ_SKINS;
 		if (i < wiz_num_skins) Wiz_Set(wiz_sides[s].skin, wiz_skins[i]);
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_WARROW0 && id <= HIT_WARROW_LAST) {   // the skin before / after the one worn
 		int s = (id - HIT_WARROW0) / 2, dir = (id - HIT_WARROW0) % 2 ? 1 : -1, cur = 0, i;
@@ -1270,17 +1276,20 @@ static qbool Setup_Click(int id)
 		for (i = 0; i < wiz_num_skins; i++) if (!strcasecmp(on, wiz_skins[i])) cur = i;
 		if (wiz_num_skins > 0) Wiz_Set(wiz_sides[s].skin, wiz_skins[(cur + dir + wiz_num_skins) % wiz_num_skins]);
 		wiz_skin_follow[s] = true;
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_WSTOP0 && id <= HIT_WSTOP_LAST) {
 		Wiz_Set(wiz_sides[(id - HIT_WSTOP0) / WIZ_COLOURS].top, va("%d", (id - HIT_WSTOP0) % WIZ_COLOURS));
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_WSBOT0 && id <= HIT_WSBOT_LAST) {
 		Wiz_Set(wiz_sides[(id - HIT_WSBOT0) / WIZ_COLOURS].bottom, va("%d", (id - HIT_WSBOT0) % WIZ_COLOURS));
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
-	else if (id == HIT_WFULLBRIGHT) { Wiz_Set("r_fullbrightSkins", atof(Wiz_Get("r_fullbrightSkins")) > 0 ? "0" : "1"); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_WFULLBRIGHT) {
+		Wiz_Set("r_fullbrightSkins", atof(Wiz_Get("r_fullbrightSkins")) > 0 ? "0" : "1");
+		Sound_Play(QWL_SND_TICK);
+	}
 	else return false;
 	return true;
 }
@@ -1291,7 +1300,7 @@ static void Wiz_NameKey(int key, wchar unichar)
 {
 	if (key != K_BACKSPACE && key != K_DEL && unichar >= 32 && unichar != 127   // (backspace comes as 127: a key, not a character)
 	    && !(unichar < 127 && (isalnum((int)unichar) || unichar == ' ' || unichar == '-' || unichar == '_')))
-		UI_Sound(QWL_SND_BACK);   // (å, ?, / ...)
+		Sound_Play(QWL_SND_BACK);   // (å, ?, / ...)
 	else CEditBox_Key(&wiz_name, key, unichar);
 }
 
@@ -1305,7 +1314,7 @@ static qbool Setup_Key(int key, wchar unichar)
 	}
 	if (wiz_prompt == PROMPT_SAVEAS) {   // SAVE AS NEW's name: ENTER saves, ESC cancels
 		if (key == K_ENTER || key == KP_ENTER) Setup_SaveAs();
-		else if (key == K_ESCAPE) { wiz_prompt = PROMPT_NONE; UI_Sound(QWL_SND_BACK); }
+		else if (key == K_ESCAPE) { wiz_prompt = PROMPT_NONE; Sound_Play(QWL_SND_BACK); }
 		else Wiz_NameKey(key, unichar);
 		return true;
 	}

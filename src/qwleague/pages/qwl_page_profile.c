@@ -43,7 +43,7 @@ static void Profile_Tab(int t)
 	if (t == PROF_RELICS) Relics_Enter();
 	prof_tab_t0 = UI_Now();
 	UI_ScrollReset(&prof_scroll);
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 // ---- the season looked at, OVERVIEW's and STATISTICS' -----------------------
@@ -98,12 +98,12 @@ qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
 // The season's dropdown: its box toggles it; an option picks it (the tab's content in anew).
 static qbool Season_Click(int id, int was_open)
 {
-	if (id == HIT_PSEASON) { prof_drop = was_open == PDROP_SEASON ? PDROP_NONE : PDROP_SEASON; UI_Sound(QWL_SND_TICK); }
+	if (id == HIT_PSEASON) { prof_drop = was_open == PDROP_SEASON ? PDROP_NONE : PDROP_SEASON; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_PSEASON && id <= HIT_PSEASON_LAST) {
 		int k = id - HIT_PSEASON - 1;
 		if (k >= prof_sopt.n) return true;   // past its options: outside it (the page closed it)
 		if (prof_season != prof_sopt.ids[k]) { prof_season = prof_sopt.ids[k]; prof_tab_t0 = UI_Now(); }
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else return false;
 	return true;
@@ -123,8 +123,8 @@ static void Profile_Show(const char *who, int ptab)
 	UI_ScrollReset(&prof_scroll);
 	if (tab == TAB_PROFILE) {   // in place: the page arrives again, on its new player
 		qwl_page_t0 = UI_Now();
-		UI_Sound(QWL_SND_TICK);
-		UI_Sound(QWL_SND_WHOOSH);
+		Sound_Play(QWL_SND_TICK);
+		Sound_Play(QWL_SND_WHOOSH);
 	}
 	else Page_Go(TAB_PROFILE);
 }
@@ -518,7 +518,7 @@ static qbool Profile_Click(int id)
 	if (prof_tab == PROF_RELICS && Relics_Click(id)) return true;
 	prof_drop = PDROP_NONE;   // any click closes an open dropdown (its box toggles it again)
 	if (id == HIT_PTWITCH) {   // (the profile as drawn: the channel its button offered)
-		if (TwitchHandle(prof_snap.twitch)) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", prof_snap.twitch)); UI_Sound(QWL_SND_TICK); }
+		if (TwitchHandle(prof_snap.twitch)) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", prof_snap.twitch)); Sound_Play(QWL_SND_TICK); }
 		return true;
 	}
 	return Season_Click(id, was) || ProfOverview_Click(id, was) || ProfMatches_Click(id, was) || ProfStats_Click(id, was) || ProfAch_Click(id, was);

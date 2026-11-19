@@ -65,8 +65,8 @@ void Page_Go(qwl_tab_t t)
 	if (t == tab) {
 		return;
 	}
-	UI_Sound(QWL_SND_TICK);
-	UI_Sound(QWL_SND_WHOOSH);
+	Sound_Play(QWL_SND_TICK);
+	Sound_Play(QWL_SND_WHOOSH);
 	Page_Switch(t);
 }
 
@@ -245,7 +245,7 @@ static void Hover_Tick(void)
 	if (h == HIT_NONE || qwl_ui.hover_backdrop || UI_Now() - qwl_page_t0 < 0.25) return;
 	if (curtime - hover_at < 0.045) return;
 	hover_at = curtime;
-	UI_Sound(QWL_SND_HOVER);
+	Sound_Play(QWL_SND_HOVER);
 }
 
 // Every client frame (the screen up or not): the match's state, and what it
@@ -255,7 +255,7 @@ static void Hover_Tick(void)
 void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
-	UI_SoundsWarm();
+	Sound_Warm();
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
 	// changed stays on, unsaved; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
@@ -431,7 +431,7 @@ static void Activate(int id)
 	UI_Flash(id);   // a nav cell it lands on flashes
 	if (id >= HIT_RETRY0 && id <= HIT_RETRY_LAST) {   // TRY AGAIN, wherever it's drawn (a page, a panel, the sign-in, the offline strip)
 		Fetch_Retry();
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 		return;
 	}
 	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
@@ -474,13 +474,13 @@ static void Activate(int id)
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETTINGS) Settings_Close(); else if (tab == TAB_SETUP) Page(tab)->back(); else Settings_Open(); }
-	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
 	else if (id == HIT_DISCONNECT) {
 		if (Footer_Disconnect()) Cbuf_AddText("disconnect\n");
-		UI_Sound(QWL_SND_BACK);
+		Sound_Play(QWL_SND_BACK);
 	}
-	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); UI_Sound(QWL_SND_BACK); }
+	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); Sound_Play(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }
 

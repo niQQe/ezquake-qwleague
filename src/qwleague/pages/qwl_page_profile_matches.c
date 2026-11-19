@@ -161,16 +161,16 @@ qbool ProfMatches_Click(int id, int was_open)
 {
 	if (id >= HIT_POPP0 && id <= HIT_POPP_LAST) Profile_Open(prof_opp[id - HIT_POPP0]);
 	else if (id >= HIT_PMATCH0 && id <= HIT_PMATCH_LAST) MatchReport_Open(prof_match_ids[id - HIT_PMATCH0]);
-	else if (id == HIT_HMODE) { prof_drop = was_open == PDROP_HIST_MODE ? PDROP_NONE : PDROP_HIST_MODE; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_HMODE) { prof_drop = was_open == PDROP_HIST_MODE ? PDROP_NONE : PDROP_HIST_MODE; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_HMODE && id < HIT_HMODE_LAST) {
 		if (hist_mode != id - HIT_HMODE - 1) { hist_mode = id - HIT_HMODE - 1; prof_tab_t0 = UI_Now(); UI_ScrollReset(&prof_scroll); }
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_HMODE_LAST) { /* outside it: the page closed it */ }
-	else if (id == HIT_HTYPE) { prof_drop = was_open == PDROP_HIST_TYPE ? PDROP_NONE : PDROP_HIST_TYPE; UI_Sound(QWL_SND_TICK); }
+	else if (id == HIT_HTYPE) { prof_drop = was_open == PDROP_HIST_TYPE ? PDROP_NONE : PDROP_HIST_TYPE; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_HTYPE && id < HIT_HTYPE_LAST) {
 		if (hist_type != id - HIT_HTYPE - 1) { hist_type = id - HIT_HTYPE - 1; prof_tab_t0 = UI_Now(); UI_ScrollReset(&prof_scroll); }
-		UI_Sound(QWL_SND_TICK);
+		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_HTYPE_LAST) { /* outside it: the page closed it */ }
 	else return false;

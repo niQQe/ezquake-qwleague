@@ -115,7 +115,7 @@ static const char *const pr_order[] = {
 // land close together: on one channel each would cut the last short).
 static void Pr_Cue(float at, qwl_snd_t s)
 {
-	if (pr_cues && pr_was < at && pr_t >= at) UI_SoundLayered(s);
+	if (pr_cues && pr_was < at && pr_t >= at) Sound_PlayLayered(s);
 }
 
 // What the families count of your lines in the match's report, its maps'
@@ -498,10 +498,10 @@ static void Pr_Hear(float t)
 	pr_cues = t - pr_was < PR_CUE_JUMP;
 	pr_heard = t;
 	if (t >= PR_POUR_AT) return;
-	UI_SoundPreload(QWL_SND_RISE);
-	UI_SoundPreload(QWL_SND_TICK);
-	UI_SoundPreload(QWL_SND_REVEAL_LAST);
-	UI_SoundPreload(QWL_SND_REVEAL);
+	Sound_Preload(QWL_SND_RISE);
+	Sound_Preload(QWL_SND_TICK);
+	Sound_Preload(QWL_SND_REVEAL_LAST);
+	Sound_Preload(QWL_SND_REVEAL);
 }
 
 // How to go on: searching again, the play of the game come in late (once

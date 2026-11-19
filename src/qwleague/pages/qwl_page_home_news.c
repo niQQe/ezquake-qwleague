@@ -243,7 +243,7 @@ static void Nw_Open(qbool open)
 		if (nw_seen.state == QWL_LADDER_READY && nw_seen.seen < nw_seen.version) QWL_API_ChangesRead();
 		UI_ScrollReset(&nw_scroll);
 	}
-	UI_Sound(open ? QWL_SND_CONFIRM : QWL_SND_BACK);
+	Sound_Play(open ? QWL_SND_CONFIRM : QWL_SND_BACK);
 }
 
 // An entry's blocks from (x, y), w wide; drawn only when `draw` (else just

@@ -46,7 +46,7 @@ static void Clans_Mode(int m)
 	clan_mode = m;
 	UI_ScrollReset(&clan_scroll);
 	clan_list_t0 = UI_Now();
-	UI_Sound(QWL_SND_TICK);
+	Sound_Play(QWL_SND_TICK);
 }
 
 static void Clans_Open(int idx)
@@ -56,7 +56,7 @@ static void Clans_Open(int idx)
 	clan_view = 1;
 	clan_open_t0 = UI_Now();
 	UI_ScrollReset(&clan_scroll);
-	UI_Sound(QWL_SND_CONFIRM);
+	Sound_Play(QWL_SND_CONFIRM);
 }
 
 // Out of a clan, to the directory (arriving again, from its top).
@@ -70,7 +70,7 @@ static void Clans_ToDirectory(void)
 static void Clans_Back(void)
 {
 	Clans_ToDirectory();
-	UI_Sound(QWL_SND_BACK);
+	Sound_Play(QWL_SND_BACK);
 }
 
 static qbool ClanHasMe(const qwl_clan_t *c, const char *me)
@@ -586,7 +586,7 @@ static void Clans_Pick(int i)
 {
 	if (clan_view) {
 		Clans_ToDirectory();
-		if (i == clan_mode) UI_Sound(QWL_SND_TICK);   // (another mode: Clans_Mode sounds it)
+		if (i == clan_mode) Sound_Play(QWL_SND_TICK);   // (another mode: Clans_Mode sounds it)
 	}
 	Clans_Mode(i);
 }
