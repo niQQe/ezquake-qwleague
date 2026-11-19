@@ -72,7 +72,7 @@ for production.**
     what a reader must know: a struct shared by the exe and DLL changed, a
     rebuild is needed, something is visible on screen.
   - Large binary art goes in its own `art(...)` commit.
-  - Never commit build outputs, sessions (`qwleague_session.json`),
+  - Never commit build outputs, sessions (`qwleague_session.bin` / `.json`),
     approved shots, or `.part` / `.tmp` files.
 - **Review.** A change to threads, a parser of outside data, security, the
   exe / DLL line or an upstream hook gets a second reader before it's

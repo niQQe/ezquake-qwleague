@@ -81,10 +81,9 @@ Counts are as of this file's last edit.
   of their own: the host unit needs the engine. They belong in a unit of
   their own, built for the tests, with the next batch of `CMakeLists.txt`
   changes.
-- **The session file** lives in `<basedir>` beside the game, not under
-  the user's profile, and isn't encrypted with DPAPI on Windows: DPAPI
-  needs `crypt32` linked (a `CMakeLists.txt` change), and moving the file
-  needs the dev tools that read it (`qwl_dev.sh shot`) moved with it.
+- **`crypt32` is linked only by way of a library** (the session file's DPAPI
+  calls, `qwl_api.c`): name it in `CMakeLists.txt`'s Windows libraries
+  beside `bcrypt` with the next batch of its changes.
 
 **Style, headers, logging**
 - **`curtime` driving motion:** the series' end's run

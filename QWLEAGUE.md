@@ -474,8 +474,14 @@ Signed out, the whole screen is the sign-in (`qwl_page_signin.c`): the logo
 over a form standing on the ground, Google, Discord, or email + password; the
 splash glides its logo into place when it opens on it. `qwl_mock signin
 [intro|error|browser|busy|reconnect]` shows it signed in, nothing sent. The session is the website's (`qwl_session` + `qwl_csrf`
-cookies) and is kept in `<basedir>/qwleague_session.json`, so the client stays
-signed in between runs. The launcher can also hand a session over in the
+cookies) and is kept in `<basedir>/qwleague_session.bin`, so the client stays
+signed in between runs: on Windows sealed with DPAPI (`CryptProtectData`), so
+only the Windows user who saved it, on that PC, can open it, and a copy of
+the game folder carries nothing usable (an earlier build's
+`qwleague_session.json`, in the clear, is sealed and deleted on the next
+start); elsewhere `qwleague_session.json`, owner-only (0600). It stays
+beside the game, one per install, so a dev client and the live one keep
+their own. The launcher can also hand a session over in the
 environment (`QWL_API`, `QWL_SESSION`, `QWL_CSRF`), which wins over the file.
 `QWL_API` picks the host (default `https://qwleague.com`; `http://localhost:5173`
 for `./run-local.sh`). Google / Discord need the backend's loopback hand-off

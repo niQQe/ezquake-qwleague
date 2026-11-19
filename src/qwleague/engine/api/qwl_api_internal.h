@@ -54,7 +54,8 @@ extern SDL_mutex *qwla_mutex;         // (taken inside qwl_api_pings.c's sweep l
 extern int        qwla_snap_gen;      // snapshot versions: bumped on every change (qwla_mutex)
 extern int        qwla_session_gen;   // the account's: bumped by QWLA_SessionChanged (qwla_mutex)
 
-qbool QWLA_SaveSession(void);         // the session to <basedir>/qwleague_session.json (false: it couldn't be; any thread)
+// The session to <basedir>/qwleague_session.bin, sealed on Windows (false: it couldn't be; any thread).
+qbool QWLA_SaveSession(void);
 void  QWLA_DeleteSession(void);
 // p's n bytes zeroed where the compiler can't drop it as a dead store (a
 // secret wiped before its memory is freed or left). Any thread.

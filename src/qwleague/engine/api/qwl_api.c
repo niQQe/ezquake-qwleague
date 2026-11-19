@@ -10,7 +10,10 @@ values ourselves — there is no browser jar here — and they come from one of:
       QWL_API      base URL, e.g. https://qwleague.com
       QWL_SESSION  qwl_session value
       QWL_CSRF     qwl_csrf value
-  - the saved file  <basedir>/qwleague_session.json  from an earlier run
+  - the saved file  <basedir>/qwleague_session.bin  from an earlier run:
+    on Windows sealed with DPAPI (CryptProtectData), so only the Windows
+    user who saved it, on that PC, can open it (a copy of the game folder
+    carries nothing usable); elsewhere qwleague_session.json, owner-only
   - a sign-in made here (qwl_api_auth.c)
 
 Here: the session file, the preferences file, who's signed in, and
@@ -37,13 +40,20 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <wincrypt.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
 
 #define QWL_API_DEFAULT  "https://qwleague.com"
-#define QWL_SESSION_FILE "qwleague_session.json"
+#ifdef _WIN32
+#define QWL_SESSION_FILE "qwleague_session.bin"    // DPAPI-sealed: this Windows user's, on this PC, only
+#define QWL_SESSION_OLD  "qwleague_session.json"   // an earlier build's, in the clear: read once, sealed, deleted
+#else
+#define QWL_SESSION_FILE "qwleague_session.json"   // owner-only (0600)
+#endif
+#define QWL_SESSION_MAX  16384                     // bytes a session file has at most (it's a few hundred)
 
 char qwla_base[256] = QWL_API_DEFAULT;
 char qwla_host[256];
@@ -89,27 +99,45 @@ static FILE *OpenPrivate(const char *path)
 #endif
 }
 
-// text into path, whole or not at all (c-standard §14): written to a .tmp
+// n bytes into path, whole or not at all (c-standard §14): written to a .tmp
 // beside it, flushed to the disk, then moved over it, so a crash leaves the
 // old file, never half of the new. False when it couldn't be (the old file
 // stays). Any thread.
-static qbool WriteWhole(const char *path, const char *text)
+static qbool WriteWhole(const char *path, const void *data, size_t n)
 {
 	char tmp[MAX_OSPATH];
-	size_t n = strlen(text);
 	qbool ok;
 	FILE *f;
 	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp) || !(f = OpenPrivate(tmp))) return false;
-	ok = fwrite(text, 1, n, f) == n && QWL_Host_FlushFile(f);
+	ok = fwrite(data, 1, n, f) == n && QWL_Host_FlushFile(f);
 	ok = fclose(f) == 0 && ok;
 	ok = ok && QWL_Host_ReplaceFile(tmp, path);
 	if (!ok) remove(tmp);
 	return ok;
 }
 
-static void SessionPath(char *out, size_t n)
+// <basedir>/name (false: the path wouldn't fit, refused rather than cut).
+static qbool BasePath(char *out, size_t n, const char *name)
 {
-	snprintf(out, n, "%s/%s", com_basedir, QWL_SESSION_FILE);
+	return snprintf(out, n, "%s/%s", com_basedir, name) < (int)n;
+}
+
+// The session's JSON text into path: on Windows sealed for this user first
+// (DPAPI; the sealed bytes freed with LocalFree). False: it couldn't be.
+static qbool WriteSession(const char *path, const char *text)
+{
+#ifdef _WIN32
+	DATA_BLOB in, out;
+	qbool ok;
+	in.pbData = (BYTE *)text;
+	in.cbData = (DWORD)strlen(text);   // (a few hundred bytes: QWL_SESSION_MAX)
+	if (!CryptProtectData(&in, L"QWLeague session", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out)) return false;
+	ok = WriteWhole(path, out.pbData, out.cbData);
+	LocalFree(out.pbData);
+	return ok;
+#else
+	return WriteWhole(path, text, strlen(text));
+#endif
 }
 
 qbool QWLA_SaveSession(void)
@@ -119,24 +147,46 @@ qbool QWLA_SaveSession(void)
 	char *text;
 	qbool ok;
 
-	SessionPath(path, sizeof(path));
+	if (!BasePath(path, sizeof(path), QWL_SESSION_FILE)) return false;
 	SDL_LockMutex(qwla_mutex);
 	o = json_pack("{ss ss ss}", "base", qwla_base, "session", qwla_session, "csrf", qwla_csrf);
 	SDL_UnlockMutex(qwla_mutex);
-	text = o ? json_dumps(o, JSON_INDENT(2)) : NULL;
+	text = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	json_decref(o);
 	if (!text) return false;
-	ok = WriteWhole(path, text);
+	ok = strlen(text) < QWL_SESSION_MAX && WriteSession(path, text);
 	QWLA_Wipe(text, strlen(text));   // (the session: not left in freed memory)
 	free(text);
+#ifdef _WIN32
+	// an earlier build's in the clear: gone (or not: QWL_API_Init says)
+	if (ok && BasePath(path, sizeof(path), QWL_SESSION_OLD)) remove(path);
+#endif
 	return ok;
 }
 
 void QWLA_DeleteSession(void)
 {
 	char path[MAX_OSPATH];
-	SessionPath(path, sizeof(path));
-	remove(path);
+	if (BasePath(path, sizeof(path), QWL_SESSION_FILE)) remove(path);
+#ifdef _WIN32
+	if (BasePath(path, sizeof(path), QWL_SESSION_OLD)) remove(path);   // (an earlier build's, if still there)
+#endif
+}
+
+// What a session file holds (a local's: wiped before it goes).
+typedef struct { char base[256], sess[256], csrf[256]; } saved_session_t;
+
+// The file an earlier build kept in the clear still there once its session's
+// sealed (QWLA_SaveSession deletes it): said, to delete by hand. Main thread.
+static void Session_OldLeft(void)
+{
+#ifdef _WIN32
+	char path[MAX_OSPATH];
+	FILE *f;
+	if (!BasePath(path, sizeof(path), QWL_SESSION_OLD) || !(f = fopen(path, "rb"))) return;
+	fclose(f);
+	Com_Printf("&cf00qwl&r: couldn't delete the old %s: delete it by hand (it holds your session in the clear)\n", QWL_SESSION_OLD);
+#endif
 }
 
 // The string at key into dst whole: false when it's missing, not a string or
@@ -150,27 +200,97 @@ static qbool WholeStr(json_t *o, const char *key, char *dst, size_t n)
 	return true;
 }
 
-// Fills base/session/csrf from the file, validated as network input is (a
-// file anyone can edit): false when there is none, or it doesn't hold an API
-// base the session may go to (QWLA_BaseOk) and two header-safe tokens (said once).
-static qbool LoadSession(char *base, size_t bn, char *sess, size_t sn, char *cs, size_t cn)
+// The file at path whole, binary, into buf (at most n bytes): its length;
+// -1 when there's none; -2 when it can't be read or is bigger than n.
+static long ReadWhole(const char *path, char *buf, size_t n)
 {
-	char path[MAX_OSPATH];
+	FILE *f = fopen(path, "rb");
+	size_t got;
+	qbool all;
+	if (!f) return -1;
+	got = fread(buf, 1, n, f);
+	all = got < n && feof(f) && !ferror(f);
+	fclose(f);   // (read only: nothing to lose)
+	return all ? (long)got : -2;
+}
+
+static char session_raw[QWL_SESSION_MAX];   // a session file's bytes as read (QWL_API_Init's, once, main thread)
+
+// A session file in the clear as JSON (POSIX's; on Windows an earlier
+// build's). NULL with *present false: there's none; with *present true: it
+// can't be read.
+static json_t *ReadClear(const char *path, qbool *present)
+{
+	long n = ReadWhole(path, session_raw, sizeof(session_raw));
 	json_t *o;
 	json_error_t err;
-	qbool ok;
+	*present = n != -1;
+	if (n < 0) return NULL;
+	o = json_loadb(session_raw, (size_t)n, 0, &err);
+	QWLA_Wipe(session_raw, (size_t)n);
+	return o;
+}
 
-	SessionPath(path, sizeof(path));
-	if (!(o = json_load_file(path, 0, &err))) return false;
-	ok = WholeStr(o, "base", base, bn) && WholeStr(o, "session", sess, sn) && WholeStr(o, "csrf", cs, cn)
-	     && QWLA_BaseOk(base) && QWLA_TokenOk(sess, sn) && QWLA_TokenOk(cs, cn);
+#ifdef _WIN32
+// ...a sealed one unsealed (DPAPI): NULL with *present true as well when it
+// isn't this Windows user's, on this PC.
+static json_t *ReadSealed(const char *path, qbool *present)
+{
+	long n = ReadWhole(path, session_raw, sizeof(session_raw));
+	DATA_BLOB in, out;
+	json_t *o;
+	json_error_t err;
+	*present = n != -1;
+	if (n < 0) return NULL;
+	in.pbData = (BYTE *)session_raw;
+	in.cbData = (DWORD)n;   // (at most QWL_SESSION_MAX)
+	if (!CryptUnprotectData(&in, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out)) return NULL;
+	o = json_loadb((const char *)out.pbData, out.cbData, 0, &err);
+	QWLA_Wipe(out.pbData, out.cbData);
+	LocalFree(out.pbData);
+	return o;
+}
+#else
+#define ReadSealed ReadClear   // (no DPAPI: the file's owner-only instead)
+#endif
+
+// A session file's JSON (o, taken over; NULL: none read) into *out, validated
+// as network input is (a file anyone can edit): an API base the session may
+// go to (QWLA_BaseOk) and two header-safe tokens. False when it isn't; said
+// once when the file was there (name).
+static qbool SessionFrom(json_t *o, qbool present, const char *name, saved_session_t *out)
+{
+	qbool ok = o && WholeStr(o, "base", out->base, sizeof(out->base)) && WholeStr(o, "session", out->sess, sizeof(out->sess))
+	           && WholeStr(o, "csrf", out->csrf, sizeof(out->csrf)) && QWLA_BaseOk(out->base)
+	           && QWLA_TokenOk(out->sess, sizeof(out->sess)) && QWLA_TokenOk(out->csrf, sizeof(out->csrf));
 	json_decref(o);
-	if (!ok) {
-		QWLA_Wipe(sess, sn);
-		QWLA_Wipe(cs, cn);
-		Com_Printf("&cf00qwl&r: %s isn't a session this client can use: ignored, sign in again\n", QWL_SESSION_FILE);
+	if (ok) return true;
+	QWLA_Wipe(out, sizeof(*out));
+	if (present) Com_Printf("&cf00qwl&r: %s isn't a session this client can use: ignored, sign in again\n", name);
+	return false;
+}
+
+// The session saved by an earlier run: the file, else (Windows) the one an
+// earlier build kept in the clear (*old set: it's to be sealed and deleted once
+// taken). False: none to use.
+static qbool LoadSession(saved_session_t *out, qbool *old)
+{
+	char path[MAX_OSPATH];
+	qbool present;
+	json_t *o;
+	*old = false;
+	if (BasePath(path, sizeof(path), QWL_SESSION_FILE)) {
+		o = ReadSealed(path, &present);   // (apart from SessionFrom: it sets present, which that reads)
+		if (SessionFrom(o, present, QWL_SESSION_FILE, out)) return true;
 	}
-	return ok;
+#ifdef _WIN32
+	if (BasePath(path, sizeof(path), QWL_SESSION_OLD)) {
+		o = ReadClear(path, &present);
+		*old = SessionFrom(o, present, QWL_SESSION_OLD, out);
+		return *old;
+	}
+#endif
+	return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -181,17 +301,11 @@ static qbool LoadSession(char *base, size_t bn, char *sess, size_t sn, char *cs,
 #define QWL_PREFS_FILE "qwleague_prefs.json"
 static json_t *prefs;
 
-static void PrefsPath(char *out, size_t n)
-{
-	snprintf(out, n, "%s/%s", com_basedir, QWL_PREFS_FILE);
-}
-
 static void PrefsLoad(void)
 {
 	char path[MAX_OSPATH];
 	json_error_t err;
-	PrefsPath(path, sizeof(path));
-	if (!(prefs = json_load_file(path, 0, &err)) || !json_is_object(prefs)) {
+	if (!BasePath(path, sizeof(path), QWL_PREFS_FILE) || !(prefs = json_load_file(path, 0, &err)) || !json_is_object(prefs)) {
 		json_decref(prefs);
 		prefs = json_object();
 	}
@@ -208,9 +322,9 @@ void QWL_API_PrefSet(const char *key, const char *value)
 	char path[MAX_OSPATH], *text;
 	if (!prefs || !strcmp(QWL_API_PrefGet(key), value)) return;
 	json_object_set_new(prefs, key, json_string(value));
-	PrefsPath(path, sizeof(path));
 	text = json_dumps(prefs, JSON_INDENT(2));
-	if (!text || !WriteWhole(path, text)) Com_Printf("&cf00qwl&r: couldn't save %s: this choice lasts till the client closes\n", QWL_PREFS_FILE);
+	if (!text || !BasePath(path, sizeof(path), QWL_PREFS_FILE) || !WriteWhole(path, text, strlen(text)))
+		Com_Printf("&cf00qwl&r: couldn't save %s: this choice lasts till the client closes\n", QWL_PREFS_FILE);
 	free(text);
 }
 
@@ -290,21 +404,21 @@ static qbool Session_FromEnv(void)
 void QWL_API_Init(void)
 {
 	const char *p;
-	char fbase[256], fsess[256], fcsrf[256];
-	qbool base_env, from_env;
+	saved_session_t saved;
+	qbool base_env, from_env, old = false, seal_old = false;
 
 	// the environment read (and the session's taken out of it) before any worker starts
 	base_env = Base_FromEnv();
 	from_env = Session_FromEnv();
-	if (!from_env && LoadSession(fbase, sizeof(fbase), fsess, sizeof(fsess), fcsrf, sizeof(fcsrf))) {
+	if (!from_env && LoadSession(&saved, &old)) {
 		// an earlier run; only if it is for the host we're pointed at
-		if (!base_env || !strcmp(fbase, qwla_base)) {
-			strlcpy(qwla_base, fbase, sizeof(qwla_base));
-			strlcpy(qwla_session, fsess, sizeof(qwla_session));
-			strlcpy(qwla_csrf, fcsrf, sizeof(qwla_csrf));
+		if (!base_env || !strcmp(saved.base, qwla_base)) {
+			strlcpy(qwla_base, saved.base, sizeof(qwla_base));
+			strlcpy(qwla_session, saved.sess, sizeof(qwla_session));
+			strlcpy(qwla_csrf, saved.csrf, sizeof(qwla_csrf));
+			seal_old = old;   // (another host's in the clear stays till a session's next saved here)
 		}
-		QWLA_Wipe(fsess, sizeof(fsess));
-		QWLA_Wipe(fcsrf, sizeof(fcsrf));
+		QWLA_Wipe(&saved, sizeof(saved));
 	}
 	while (strlen(qwla_base) > 1 && qwla_base[strlen(qwla_base) - 1] == '/') {
 		qwla_base[strlen(qwla_base) - 1] = '\0';
@@ -323,7 +437,9 @@ void QWL_API_Init(void)
 	QWLA_AuthCommands();
 
 	if (qwla_session[0]) {
-		if (from_env && !QWLA_SaveSession()) Com_Printf("&cf00qwl&r: couldn't save %s: you'll sign in again next start\n", QWL_SESSION_FILE);
+		if ((from_env || seal_old) && !QWLA_SaveSession())
+			Com_Printf("&cf00qwl&r: couldn't save %s: you'll sign in again next start\n", QWL_SESSION_FILE);
+		else if (seal_old) Session_OldLeft();
 		QWL_API_Refresh();
 	}
 }

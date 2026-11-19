@@ -624,9 +624,11 @@ environment or the console is untrusted.
 - **Secrets and sign-in.**
   - Compare secrets in constant time.
   - Wipe them (section 9), and never log them.
-  - The session file is written owner-only: mode 0600 on POSIX, and on
-    Windows under the user's profile, encrypted with DPAPI
-    (`CryptProtectData`).
+  - The session file is written owner-only: mode 0600 on POSIX; on Windows
+    sealed with DPAPI (`CryptProtectData`), so only that Windows user, on
+    that PC, can open it. It stays in the game folder, one per install (a
+    dev client's apart from the live one's): sealed, a copy of it is no
+    use to anyone else.
   - Everything read back from that file is validated like network input,
     including the API host it names.
   - `QWL_SESSION` / `QWL_CSRF` are removed from the environment once read,
