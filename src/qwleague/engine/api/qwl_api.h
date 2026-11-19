@@ -359,6 +359,30 @@ void QWL_API_Clips(const char *username, const char *sort, const char *mode, qwl
 // back (DELETE): every snapshot holding the clip shows it at once, then each
 // is fetched again once the server has it.
 void QWL_API_ClipReact(int clip_id, int r);
+// Save a clip (POST /api/clips): a match's [start_s, end_s) on its clock,
+// watched through perspective (a player's name, plain ASCII: the demo's
+// spelling through Q_normalizetext, as the server folds it), titled title (an
+// edit box's text). One at a time, its outcome kept for the account that
+// saved it; once saved, the clips' snapshots are fetched again. False: not
+// sent, the outcome as it was (signed out, one already on its way, a title
+// blank or past QWL_CLIP_TITLE characters, no perspective, a range shorter
+// than a second); true: BUSY, its outcome to follow (FAILED at once when no
+// worker would take it). Main thread; nothing in c is kept.
+#define QWL_CLIP_TITLE 80   // characters a title may have (the server's cap)
+typedef struct {
+	int   match_id, start_s, end_s;
+	const char *perspective, *title;
+	qbool is_public, overlay;   // overlay: the scoreboard over the picture when it plays
+} qwl_clip_new_t;
+typedef enum { QWL_CLIPSAVE_IDLE, QWL_CLIPSAVE_BUSY, QWL_CLIPSAVE_SAVED, QWL_CLIPSAVE_FAILED } qwl_clipsave_state_t;
+typedef struct {
+	qwl_clipsave_state_t state;
+	int  clip_id;                 // SAVED: the new clip's
+	char msg[QWL_ERROR_LEN];      // FAILED: why, for the player
+} qwl_clipsave_t;
+qbool          QWL_API_ClipSave(const qwl_clip_new_t *c);
+qwl_clipsave_t QWL_API_ClipSaved(void);
+void           QWL_API_ClipSaveClear(void);   // back to IDLE (one on its way: left to land)
 
 // Recent games: GET /api/matches — every reported match, newest first, a
 // page at a time, filtered by mode / region. A series is one item (its maps

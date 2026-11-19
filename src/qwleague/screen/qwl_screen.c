@@ -494,7 +494,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	}
 	// a replay's controls, then the replay hand-off, own the keyboard
 	if (QWL_Clip_Active() && !console_key) {
-		if (key != K_MOUSE1 && key != K_MOUSE2) Replay_Key(key);
+		if (key != K_MOUSE1 && key != K_MOUSE2) Replay_Key(key, unichar);
 		return;
 	}
 	if (Clips_ModalKey(key)) return;

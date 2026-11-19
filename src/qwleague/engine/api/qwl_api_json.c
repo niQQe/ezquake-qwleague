@@ -27,6 +27,49 @@ void QWLA_CopyText(const char *src, char *dst, size_t n)
 	if (len - start < need) dst[start] = '\0';
 }
 
+// The length of the well-formed UTF-8 character at s (RFC 3629: no overlong
+// form, surrogate or code point past U+10FFFF), 0 when it isn't one. s is
+// NUL-terminated: nothing past a byte that fails is read.
+static size_t Utf8Char(const unsigned char *s)
+{
+	unsigned char lo = 0x80, hi = 0xBF;
+	size_t n, i;
+	if (s[0] < 0x80) return 1;
+	if (s[0] >= 0xC2 && s[0] <= 0xDF) n = 2;
+	else if (s[0] >= 0xE0 && s[0] <= 0xEF) n = 3;
+	else if (s[0] >= 0xF0 && s[0] <= 0xF4) n = 4;
+	else return 0;
+	if (s[0] == 0xE0) lo = 0xA0;        // (below: overlong)
+	else if (s[0] == 0xED) hi = 0x9F;   // (above: a surrogate)
+	else if (s[0] == 0xF0) lo = 0x90;   // (below: overlong)
+	else if (s[0] == 0xF4) hi = 0x8F;   // (above: past U+10FFFF)
+	if (s[1] < lo || s[1] > hi) return 0;
+	for (i = 2; i < n; i++) {
+		if ((s[i] & 0xC0) != 0x80) return 0;
+	}
+	return n;
+}
+
+qbool QWLA_BodyText(const char *text, int max_chars, char *dst, size_t n)
+{
+	const unsigned char *s = (const unsigned char *)text;
+	size_t len, i = 0, out = 0, chars = 0, k;
+	while (*s && isspace(*s)) s++;
+	len = strlen((const char *)s);
+	while (len > 0 && isspace(s[len - 1])) len--;
+	if (len == 0 || max_chars <= 0) return false;
+	while (i < len) {
+		k = Utf8Char(s + i);   // (a sequence never runs into the trimmed spaces: they aren't continuation bytes)
+		if (out + (k ? k : 1) >= n || ++chars > (size_t)max_chars) return false;
+		if (k) memcpy(dst + out, s + i, k);
+		else dst[out] = '?';
+		out += k ? k : 1;
+		i += k ? k : 1;
+	}
+	dst[out] = '\0';
+	return true;
+}
+
 // JSON helpers every area's parser uses: a string into a fixed buffer ("" when
 // it's missing or not a string), an integer (0), a number (`none`).
 // (a string too long for dst is cut at a character's start: QWLA_CopyText)

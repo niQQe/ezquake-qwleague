@@ -659,7 +659,7 @@ void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of the
 
 // ---- replay (qwl_page_replay.c)
 extern float rp_vis;
-qbool Replay_Key(int key);
+qbool Replay_Key(int key, wchar unichar);
 void Draw_Replay(float dt);
 
 // ---- settings (qwl_page_settings.c): ezQuake's own option pages

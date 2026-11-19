@@ -127,6 +127,13 @@ qbool QWLA_BaseOk(const char *b);
 // qwl_api_json.c: UTF-8 text into dst, cut (when it must be) at a
 // character's start, never inside one (c-standard §13). Any thread.
 void  QWLA_CopyText(const char *src, char *dst, size_t n);
+// ...text typed into an edit box as a body's UTF-8 string, into dst: trimmed
+// of the spaces round it, and a byte that isn't UTF-8 (the box holds the
+// clipboard's ANSI bytes) made a '?', as the field draws it, so the body
+// always encodes. False when that leaves nothing, more than max_chars
+// characters (counted as the server counts: code points), or more than dst
+// holds. Any thread.
+qbool QWLA_BodyText(const char *text, int max_chars, char *dst, size_t n);
 // qwl_api_json.c: one key of an object, anything missing or of the wrong
 // type its "none" ("", 0, `none`; a side: 0)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);

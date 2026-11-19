@@ -525,6 +525,117 @@ void QWL_API_ClipReact(int clip_id, int r)
 	if (!QWLA_Submit(React_Job, q)) free(q);
 }
 
+// ---------------------------------------------------------------------------
+// saving a clip: one at a time, its outcome kept for the account it was made by
+
+typedef struct { int sess; char *body; } clipsave_job_t;   // the account's qwla_session_gen, its JSON (malloc'd)
+
+static qwl_clipsave_t clipsave;        // qwla_mutex, as is the one below
+static int            clipsave_sess;   // the account the outcome is for
+
+// Every clips snapshot held, fetched again (a clip saved is on its owner's,
+// and on the feed's). Under qwla_mutex.
+static void Clips_Refetch(void)
+{
+	int k, i;
+	for (k = 0; k < 2; k++) for (i = 0; i < QWLA_CACHE_SLOTS; i++) {
+		if (kc_clips[k].slot[i].data) QWLA_CacheEdited(&kc_clips[k].slot[i], true);
+	}
+}
+
+// The outcome, unless the account it was for has gone since; saved, the
+// clips fetched again.
+static void ClipSave_Done(int sess, qwl_clipsave_state_t st, int clip_id, const char *msg)
+{
+	SDL_LockMutex(qwla_mutex);
+	if (sess == qwla_session_gen) {
+		clipsave.state = st;
+		clipsave.clip_id = clip_id;
+		strlcpy(clipsave.msg, msg, sizeof(clipsave.msg));
+	}
+	if (st == QWL_CLIPSAVE_SAVED) Clips_Refetch();
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+static int ClipSave_Job(void *p)
+{
+	clipsave_job_t *a = (clipsave_job_t *)p;
+	char buf[1024], err[160], msg[QWL_ERROR_LEN];
+	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	long status = QWLA_Request("POST", "/api/clips", a->body, true, &out, NULL, err, sizeof(err));
+	json_t *root = status == 201 ? json_loads(buf, 0, NULL) : NULL;
+	int id = root ? QWLA_JInt(root, "id") : 0;
+	if (root) json_decref(root);
+	if (status == 201 && id > 0) ClipSave_Done(a->sess, QWL_CLIPSAVE_SAVED, id, "");
+	else {
+		if (status == 404) strlcpy(msg, "Only ranked and series games can be clipped.", sizeof(msg));   // (the server's "match not found")
+		else if (status > 0) QWLA_Error(status, buf, msg, sizeof(msg));   // a duplicate, the day's limit, a range: the server's words
+		else strlcpy(msg, err, sizeof(msg));
+		ClipSave_Done(a->sess, QWL_CLIPSAVE_FAILED, 0, msg);
+	}
+	free(a->body);
+	free(a);
+	return 0;
+}
+
+// The request's JSON (malloc'd), NULL when c can't be sent (QWL_API_ClipSave's
+// false).
+static char *ClipSave_Body(const qwl_clip_new_t *c)
+{
+	char title[QWL_CLIP_TITLE * 4 + 1];
+	json_t *o;
+	char *body;
+	if (c->match_id <= 0 || c->start_s < 0 || c->end_s - c->start_s < 1 || !c->perspective || !c->perspective[0]
+	    || !c->title || !QWLA_BodyText(c->title, QWL_CLIP_TITLE, title, sizeof(title))) return NULL;
+	o = json_pack("{si ss ss si si sb sb}", "match_id", c->match_id, "perspective", c->perspective, "title", title,
+	              "start_seconds", c->start_s, "end_seconds", c->end_s, "is_public", c->is_public, "show_overlay", c->overlay);
+	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	if (o) json_decref(o);
+	return body;
+}
+
+qbool QWL_API_ClipSave(const qwl_clip_new_t *c)
+{
+	clipsave_job_t *a;
+	char *body = ClipSave_Body(c);
+	if (!body) return false;
+	SDL_LockMutex(qwla_mutex);
+	if (!qwla_session[0] || (clipsave.state == QWL_CLIPSAVE_BUSY && clipsave_sess == qwla_session_gen)
+	    || !(a = (clipsave_job_t *)malloc(sizeof(*a)))) {
+		SDL_UnlockMutex(qwla_mutex);
+		free(body);
+		return false;
+	}
+	clipsave_sess = a->sess = qwla_session_gen;
+	a->body = body;
+	memset(&clipsave, 0, sizeof(clipsave));
+	clipsave.state = QWL_CLIPSAVE_BUSY;
+	SDL_UnlockMutex(qwla_mutex);
+	if (!QWLA_Submit(ClipSave_Job, a)) {
+		ClipSave_Done(a->sess, QWL_CLIPSAVE_FAILED, 0, "The save couldn't start. Try again in a moment.");
+		free(body);
+		free(a);
+	}
+	return true;
+}
+
+qwl_clipsave_t QWL_API_ClipSaved(void)
+{
+	qwl_clipsave_t s;
+	SDL_LockMutex(qwla_mutex);
+	if (clipsave_sess == qwla_session_gen) s = clipsave;
+	else memset(&s, 0, sizeof(s));   // (the last account's: none)
+	SDL_UnlockMutex(qwla_mutex);
+	return s;
+}
+
+void QWL_API_ClipSaveClear(void)
+{
+	SDL_LockMutex(qwla_mutex);
+	if (clipsave.state != QWL_CLIPSAVE_BUSY) memset(&clipsave, 0, sizeof(clipsave));
+	SDL_UnlockMutex(qwla_mutex);
+}
+
 void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out)
 {
 	char key[96], path[256], en[128], sid[24] = "";

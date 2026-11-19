@@ -205,59 +205,11 @@ static void Send_Submit(int sess, int peer_id, const char *client_id, const char
 	SDL_UnlockMutex(qwla_mutex);
 }
 
-// The length of the well-formed UTF-8 character at s (RFC 3629: no overlong
-// form, surrogate or code point past U+10FFFF), 0 when it isn't one. s is
-// NUL-terminated: nothing past a byte that fails is read.
-static size_t Utf8Char(const unsigned char *s)
-{
-	unsigned char lo = 0x80, hi = 0xBF;
-	size_t n, i;
-	if (s[0] < 0x80) return 1;
-	if (s[0] >= 0xC2 && s[0] <= 0xDF) n = 2;
-	else if (s[0] >= 0xE0 && s[0] <= 0xEF) n = 3;
-	else if (s[0] >= 0xF0 && s[0] <= 0xF4) n = 4;
-	else return 0;
-	if (s[0] == 0xE0) lo = 0xA0;        // (below: overlong)
-	else if (s[0] == 0xED) hi = 0x9F;   // (above: a surrogate)
-	else if (s[0] == 0xF0) lo = 0x90;   // (below: overlong)
-	else if (s[0] == 0xF4) hi = 0x8F;   // (above: past U+10FFFF)
-	if (s[1] < lo || s[1] > hi) return 0;
-	for (i = 2; i < n; i++) {
-		if ((s[i] & 0xC0) != 0x80) return 0;
-	}
-	return n;
-}
-
-// text as it goes out, into dst: trimmed of the spaces round it, and a byte
-// that isn't UTF-8 (the edit box holds the clipboard's ANSI bytes) made a '?',
-// as the field draws it, so the body always encodes. False when that leaves
-// nothing, more than QWL_CHAT_LEN characters (counted as the server counts:
-// code points), or more than dst holds.
-static qbool Outgoing(const char *text, char *dst, size_t n)
-{
-	const unsigned char *s = (const unsigned char *)text;
-	size_t len, i = 0, out = 0, chars = 0, k;
-	while (*s && isspace(*s)) s++;
-	len = strlen((const char *)s);
-	while (len > 0 && isspace(s[len - 1])) len--;
-	if (len == 0) return false;
-	while (i < len) {
-		k = Utf8Char(s + i);   // (a sequence never runs into the trimmed spaces: they aren't continuation bytes)
-		if (out + (k ? k : 1) >= n || ++chars > QWL_CHAT_LEN) return false;
-		if (k) memcpy(dst + out, s + i, k);
-		else dst[out] = '?';
-		out += k ? k : 1;
-		i += k ? k : 1;
-	}
-	dst[out] = '\0';
-	return true;
-}
-
 qbool QWL_API_ChatSend(int peer_id, const char *peer, const char *text)
 {
 	char body[QWL_CHAT_TEXT], id[QWL_CHAT_ID];
 	int sess;
-	if (peer_id <= 0 || !Outgoing(text, body, sizeof(body)) || !NewId(id, sizeof(id))) return false;
+	if (peer_id <= 0 || !QWLA_BodyText(text, QWL_CHAT_LEN, body, sizeof(body)) || !NewId(id, sizeof(id))) return false;
 	SDL_LockMutex(qwla_mutex);
 	if (!qwla_session[0]) {
 		SDL_UnlockMutex(qwla_mutex);

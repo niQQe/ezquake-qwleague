@@ -100,6 +100,13 @@ int Fake_Requests(void)
 	return SDL_AtomicGet(&requests);
 }
 
+static char last_body[2048];   // (threads 0 only: one job at a time)
+
+const char *Fake_LastBody(void)
+{
+	return last_body;
+}
+
 long QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                   qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn)
 {
@@ -108,6 +115,7 @@ long QWLA_Request(const char *method, const char *path, const char *json_body, q
 	FILE *f;
 	size_t n;
 	SDL_AtomicIncRef(&requests);
+	if (!threads) strlcpy(last_body, json_body ? json_body : "", sizeof(last_body));
 	out->len = 0;
 	if (answer) {
 		if (answer_len > out->cap - 1) {

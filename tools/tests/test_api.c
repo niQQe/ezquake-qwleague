@@ -633,6 +633,89 @@ static void Chat(void)
 	qwla_me.id = 0;
 }
 
+// Saving a clip: refused before it's sent when it can't be, one at a time,
+// the server's word kept (its own on a 404), the clips fetched again once saved.
+static void ClipSave(void)
+{
+	static qwl_clips_t clips;
+	static char longer[QWL_CLIP_TITLE + 8];
+	qwl_clip_new_t c = { 9, 30, 42, "Player 1", "  dm3 - Player 1  ", true, false };
+	qwl_clip_new_t bad;
+	qwl_clipsave_t s;
+	json_t *body;
+	int requests = Fake_Requests();
+
+	bad = c; bad.title = "   ";
+	CHECK(!QWL_API_ClipSave(&bad));
+	memset(longer, 'x', QWL_CLIP_TITLE + 1);
+	bad = c; bad.title = longer;
+	CHECK(!QWL_API_ClipSave(&bad));
+	bad = c; bad.perspective = "";
+	CHECK(!QWL_API_ClipSave(&bad));
+	bad = c; bad.end_s = bad.start_s;
+	CHECK(!QWL_API_ClipSave(&bad));
+	bad = c; bad.match_id = 0;
+	CHECK(!QWL_API_ClipSave(&bad));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests);
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_IDLE);
+
+	// saved: BUSY till the answer (a second one refused meanwhile), then SAVED, its id
+	GET(QWL_API_Clips(NULL, "new", "", &clips));
+	Answer("{\"id\":42,\"title\":\"dm3 - Player 1\",\"created_at\":1,\"is_public\":true,\"show_overlay\":false}");
+	Fake_AnswerStatus(201);
+	CHECK(QWL_API_ClipSave(&c));
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_BUSY);
+	CHECK(!QWL_API_ClipSave(&c));
+	requests = Fake_Requests();
+	Fake_Drain();
+	s = QWL_API_ClipSaved();
+	CHECK(s.state == QWL_CLIPSAVE_SAVED && s.clip_id == 42);
+	body = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(body && QWLA_JInt(body, "match_id") == 9 && QWLA_JInt(body, "start_seconds") == 30 && QWLA_JInt(body, "end_seconds") == 42);
+	CHECK(body && json_is_true(json_object_get(body, "is_public")) && json_is_false(json_object_get(body, "show_overlay")));
+	CHECK_STR(body ? json_string_value(json_object_get(body, "title")) : "", "dm3 - Player 1");
+	CHECK_STR(body ? json_string_value(json_object_get(body, "perspective")) : "", "Player 1");
+	if (body) json_decref(body);
+	Fake_Answer(NULL, 0);
+	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again)
+	Fake_Drain();
+	CHECK(Fake_Requests() > requests + 1);
+
+	// the server's word on a duplicate, ours on a 404, an answer without an id a failure
+	Answer("{\"detail\":\"clip already saved as \\\"x\\\" (id 3)\"}");
+	Fake_AnswerStatus(409);
+	CHECK(QWL_API_ClipSave(&c));
+	Fake_Drain();
+	s = QWL_API_ClipSaved();
+	CHECK(s.state == QWL_CLIPSAVE_FAILED && s.msg[0]);   // (QWLA_Error's words: the fake's are the status)
+	Answer("{\"detail\":\"match not found\"}");
+	Fake_AnswerStatus(404);
+	CHECK(QWL_API_ClipSave(&c));
+	Fake_Drain();
+	s = QWL_API_ClipSaved();
+	CHECK(s.state == QWL_CLIPSAVE_FAILED && strstr(s.msg, "ranked and series") != NULL);
+	Answer("{}");
+	Fake_AnswerStatus(201);   // (no id: not taken as saved)
+	CHECK(QWL_API_ClipSave(&c));
+	Fake_Drain();
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_FAILED);
+	QWL_API_ClipSaveClear();
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_IDLE);
+
+	// another account: nothing of the last one's
+	Answer("{\"id\":43}");
+	Fake_AnswerStatus(201);
+	CHECK(QWL_API_ClipSave(&c));
+	SDL_LockMutex(qwla_mutex);
+	QWLA_SessionChanged();
+	SDL_UnlockMutex(qwla_mutex);
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_IDLE);
+	Fake_Drain();
+	CHECK(QWL_API_ClipSaved().state == QWL_CLIPSAVE_IDLE);
+	Fake_Answer(NULL, 0);
+}
+
 // Four workers fetching while the main thread reads every snapshot over
 // and over, and edits one, as the screen does a frame at a time.
 static void Threads(void)
@@ -733,6 +816,7 @@ int main(int argc, char **argv)
 		Me();
 		Chat();
 		Custom();
+		ClipSave();
 	}
 	return QWL_TEST_END();
 }

@@ -32,7 +32,7 @@ Counts are as of this file's last edit.
   today, but not explicit). No symbols are kept for crash triage.
 
 **Structure and size**
-- **Big headers:** `engine/api/qwl_api.h` (~1250 lines), `screen/qwl_menu.h`
+- **Big headers:** `engine/api/qwl_api.h` (~1280 lines), `screen/qwl_menu.h`
   (~580) and `ui/qwl_ui.h` (~550) are past the header size; split each by
   area behind its one header.
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
@@ -40,7 +40,7 @@ Counts are as of this file's last edit.
   - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
     and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
     drags) is the seam: move it to `qwl_page_setup_player.c`.
-  - `match/qwl_match_state.c` (~1030) holds the match's state and joining
+  - `match/qwl_match_state.c` (~1045) holds the match's state and joining
     its server. The "its server" section (`Server_Join`, `Server_Forget`,
     `Server_JoinWhenDrawn` and their checks) is the seam: move it to
     `qwl_match_join.c`.
