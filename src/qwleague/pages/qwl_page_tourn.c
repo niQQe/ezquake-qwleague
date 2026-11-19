@@ -299,7 +299,7 @@ void Tournament_Open(const char *slug, int t)
 // tab by name ("fixtures"; none, or one it hasn't: INFORMATION).
 static void Tournament_OpenAt(const char *arg)
 {
-	char slug[64];
+	char slug[sizeof(tour_slug)];
 	const char *sp = strchr(arg, ' ');
 	int t = TOUR_TAB_INFO, i;
 	size_t n = sp ? (size_t)(sp - arg) : strlen(arg);

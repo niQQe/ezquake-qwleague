@@ -1,15 +1,17 @@
 /*
 QWLeague screen — shared helpers the pages draw with: the modes, the players
-met (their looks, their names to press, their profiles ahead), the warrior,
-flags, panels and section titles, cosmetics, the UI's sounds, clan banners and
-countdowns, season pickers, the facets; live-reload state's copy. Its siblings
-(qwl_menu.h is all their header, sectioned per file):
-  qwl_anim.c     easing, entrances and clocks, alpha, colour mixes
+met (their looks, their names to press, their profiles ahead), the warrior and
+his wardrobe (every part, what you wear), flags, panels and section titles,
+cosmetics, the UI's sounds, clan banners and countdowns, season pickers, the
+facets; live-reload state's copy. Its siblings (qwl_menu_helpers.h is all
+their header, sectioned per file):
+  qwl_anim.c     the page's clock, easing, entrances and clocks, alpha, colour mixes
   qwl_fmt.c      words and figures: dates, thousands, series, QW text
   qwl_tier.c     tiers and their badge, placings, rarities
-  qwl_mapshot.c  a match's sides, scores and map shots
+  qwl_mapshot.c  a match's sides, scores and map shots, a clip's map art
   qwl_fetch.c    a fetch on its way or failed; an empty page
   qwl_side.c     the side panel (notifications, friends)
+  qwl_ground.c   the ground every page stands on, the match's backdrop
 */
 
 #include "qwl_menu.h"

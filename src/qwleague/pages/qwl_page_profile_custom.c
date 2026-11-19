@@ -17,7 +17,8 @@ loadout):
 The item on show is the one picked, else the one worn. One picked is only
 tried on until EQUIP keeps it.
 
-His gear is data (cu_slots[], hero_parts[]): a part is a surface of his model
+His gear is data (cu_slots[] here; hero_parts[] and what he wears, the
+helpers', qwl_menu_common.c): a part is a surface of his model
 named part-<slot>-<item> (placed on him in Blender), worn while the pose's
 wear list names <slot>-<item>, with a model of its own for its picture
 (warrior_part-<slot>-<item>.md3). A slot's STANDARD item is no part: what

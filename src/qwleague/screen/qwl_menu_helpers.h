@@ -279,7 +279,7 @@ extern const qwl_hero_part_t hero_parts[HERO_PARTS];
 int   Hero_Shown(int slot, int tried);  // the part slot is worn with: `tried` (a part; -1 none) if it's this slot's, else yours
 void  Hero_Equip(int slot, int nth);    // you wear slot's nth part
 // What he wears, `tried` on (-1 none): each slot's part (STANDARD: none),
-// comma separated, in a static buffer till the next call.
+// comma separated, in a static buffer till the next call. Main thread.
 const char *Hero_WearList(int tried);
 void  Hero_Persist(qwl_persist_t *p);   // what you wear, across a live reload (the screen's)
 float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width

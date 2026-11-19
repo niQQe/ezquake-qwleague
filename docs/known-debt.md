@@ -40,14 +40,15 @@ Counts are as of this file's last edit.
 **Structure and size**
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
   changes:
-  - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
+  - `pages/qwl_page_setup.c` (~1400 lines) holds the page, its PLAYER tab
     and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
     drags) is the seam: move it to `qwl_page_setup_player.c`.
-  - `match/qwl_match_state.c` (~1045) holds the match's state and joining
+  - `match/qwl_match_state.c` (~1065) holds the match's state and joining
     its server. The "its server" section (`Server_Join`, `Server_Forget`,
     `Server_JoinWhenDrawn` and their checks) is the seam: move it to
-    `qwl_match_join.c`.
-  - `pages/qwl_page_setup_controls.c` (~1050) holds CONTROLS' three tabs.
+    `qwl_match_state_server.c`, beside `qwl_match_state_intro.c`
+    (`qwl_match_join.c` is taken: the ENTERING GAME view).
+  - `pages/qwl_page_setup_controls.c` (~1065) holds CONTROLS' three tabs.
     SHOOTING (`Draw_Shoot` and what it calls: YOUR KEYS, the picked key, its
     weapons' grid; their clicks) is the seam: move it to
     `qwl_page_setup_shoot.c`.

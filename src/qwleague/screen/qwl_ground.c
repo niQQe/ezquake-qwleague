@@ -404,7 +404,7 @@ void Backdrop_Match(void)
 	bd_match_frame = cls.framecount;
 }
 
-// How much of the match's backdrop is over the ground: asked for last frame,
+// The match's backdrop, as much of it as is asked for: asked for last frame,
 // coming in since it was first asked; not, none (the ground straight back).
 void Draw_MatchBackdropAsked(void)
 {

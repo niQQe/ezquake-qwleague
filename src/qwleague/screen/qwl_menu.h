@@ -271,7 +271,8 @@ void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float t
 extern qwl_tab_t tab;          // the page up
 void Page_Go(qwl_tab_t t);
 // Page t opened at something (its `open` hook: a player's name, a report's
-// id, a tournament's slug); a page without one is just gone to.
+// id, a tournament's slug and tab); a page without one is just gone to. `arg`
+// may be NULL (none); the page checks what it reads. Main thread.
 void Page_Open(qwl_tab_t t, const char *arg);
 
 // ---- the shared helpers (qwl_menu_helpers.h)

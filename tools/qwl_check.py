@@ -50,7 +50,8 @@ Fails on:
   layers      a call, on a line the change adds (--all: any line), from one
               layer of the client into a function defined in a layer above it
               (c-standard.md §1's table, read from there); the engine side
-              reaches the screen only through Menu_QWLeague_*
+              reaches the screen only through Menu_QWLeague_*. Calls only: a
+              variable read across layers isn't seen (§1 keeps externs rare)
   markers     a change to upstream's code with no QWLeague marker on it or
               just above it (--all: every one since upstream/master)
   persist     a variable a page or the screen keeps at file scope that's
