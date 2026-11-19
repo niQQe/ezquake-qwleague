@@ -76,10 +76,12 @@ void QWLA_SessionChanged(void);
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
 void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
-// QWL_API_Shutdown's, after QWL_Pool_Quit: the workers waited on till idle or
-// SDL_GetTicks() passes `until`; idle, the connection cache freed. True when
-// they are.
+// QWL_API_Shutdown's, after QWL_Pool_Quit: the request workers waited on till
+// idle or SDL_GetTicks() passes `until`; true when they are. Then, only once
+// nothing runs a request (these workers, the long jobs, the event stream all
+// share it), the connection cache freed: QWLA_HttpShutdown. Main thread.
 qbool QWLA_HttpDrain(Uint32 until);
+void  QWLA_HttpShutdown(void);
 // A response read as it arrives (the event stream's): bytes gets each chunk
 // of a 200's body in order; go_on is asked on every chunk and about once a
 // second (false: hang up). Both are curl's callbacks, on the streaming

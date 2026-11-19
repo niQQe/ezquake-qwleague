@@ -480,6 +480,10 @@ qbool QWL_API_Shutdown(void)
 	events = QWLA_EventsDrain(until);
 	net = QWLA_HttpDrain(until);
 	jobs = QWL_Jobs_Drain(until);
-	if (!(events && net && jobs)) Com_Printf("&cf00qwl&r: quitting with a request still running: curl left as it is\n");
-	return events && net && jobs;
+	if (!(events && net && jobs)) {
+		Com_Printf("&cf00qwl&r: quitting with a request still running: curl left as it is\n");
+		return false;
+	}
+	QWLA_HttpShutdown();   // (nothing left on the connection cache)
+	return true;
 }
