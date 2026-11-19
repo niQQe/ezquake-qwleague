@@ -216,7 +216,6 @@ static float Draw_ClipGrid(float x0, float y0, float w, int cols, const qwl_clip
 		if (r.y > CH || r.y + r.h < BAR_H - 40) continue;
 		Draw_ClipCard(r, &L->items[i], slot0 + n, show_owner, in(n), dt);
 	}
-	Draw_ReactPicker();   // over the cards
 	return y0 + ((n + cols - 1) / cols) * (ch + gap) - (n ? gap : 0);
 }
 
@@ -239,6 +238,7 @@ float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt)
 		y += EMPTY_NOTE_H;
 	}
 	else y = Draw_ClipGrid(x0, y, w, 4, L, 0, 0, false, ClipTabIn, dt);   // four across: the profile is wide
+	Draw_ReactPicker();   // over the cards
 	return y;
 }
 
@@ -277,7 +277,48 @@ static float ClipsIn(int i)
 #define CL_HERO_ART_R WP(8)    // the first clip's art: its corners inside its card's (WP(14), the art WP(14) in)
 #define CL_DROP_W     WP(240)  // the sort's dropdown (the profile's)
 
-// The first clip, large: art on the left, what it is on the right.
+// ...its right: what it is (the kicker, the title), who cut it and whose
+// eyes, its length, views and reactions, then WATCH REPLAY and the reaction
+// bar; art the art's rect, busy its replay loading.
+static void Draw_ClipHeroSide(qwl_rect_t r, qwl_rect_t art, const qwl_clip_t *c, qbool busy)
+{
+	float x = art.x + art.w + WP(32), w = r.x + r.w - x - WP(28), y = r.y + WP(40);
+	qwl_text_t kk = TLabel(WP(9), COL_ACCENT), t = THead(WP(30), COL_WHITE), lab = TLabel(WP(8), COL_FG_DIM);
+	kk.track = 0.45f; lab.track = 0.3f;
+	UI_TextAt(x, y, kk, clips_sort == 1 ? "MOST WATCHED" : clips_sort == 2 ? "MOST REACTED" : "LATEST CLIP");
+	y += WP(22);
+	UI_ClipBegin(Rect(x, y - WP(4), w, WP(84)));
+	UI_Paragraph(x, y, t, w, WP(36), UI_Upper(c->title));
+	UI_ClipEnd();
+	y = r.y + r.h - WP(156);
+	Draw_ClipByline(x, y, w, c, 0, true, WP(12));
+	y += WP(36);
+	{
+		struct { const char *v, *l; } f[3];
+		char a[16], b[16], d[16];
+		int i;
+		snprintf(a, sizeof(a), "%s", FmtClock(c->end_s - c->start_s));
+		snprintf(b, sizeof(b), "%d", c->views);
+		snprintf(d, sizeof(d), "%d", c->reactions);
+		f[0].v = a; f[0].l = "LENGTH"; f[1].v = b; f[1].l = "VIEWS"; f[2].v = d; f[2].l = "REACTIONS";
+		for (i = 0; i < 3; i++) {
+			qwl_text_t v = TS(F_DISPLAY, WP(20), 0.02f, COL_WHITE);
+			float fx = x + i * WP(110);
+			if (i) UI_Fill(Rect(fx - WP(16), y, 1, WP(36)), COL_RULE_STRONG);
+			UI_TextAt(fx, y, v, f[i].v);
+			UI_TextAt(fx, y + UI_CapHeight(v) + WP(9), lab, f[i].l);
+		}
+	}
+	{   // WATCH REPLAY, and the reactions beside it
+		qwl_rect_t b = Rect(x, r.y + r.h - WP(72), WP(190), WP(42));
+		float rx = c->has_demo ? b.x + b.w + WP(18) : x;
+		if (c->has_demo) UI_Button(HIT_CLPLAY, b, BTN_PRIMARY, busy ? "LOADING..." : "WATCH REPLAY", 0);
+		Draw_ReactBar(rx, b.y + (b.h - WP(26)) / 2, x + w - rx, c, 0);
+	}
+}
+
+// The first clip, large: art on the left, what it is on the right, WATCH
+// REPLAY and its reactions along the foot.
 static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 {
 	qbool hot = UI_Hover() == HIT_CLIP0 || UI_Hover() == HIT_CLPLAY;
@@ -303,39 +344,7 @@ static void Draw_ClipHero(qwl_rect_t r, const qwl_clip_t *c, float e, float dt)
 		x += UI_Badge(x, art.y + WP(14), WP(18), UI_Upper(c->map[0] ? c->map : "unknown"), COL_FG_2, "rim-dim") + WP(5);
 		if (c->mode[0]) UI_Badge(x, art.y + WP(14), WP(18), ClipModeLabel(c->mode), COL_ACCENT, "rim-accent");
 	}
-	{
-		float x = art.x + art.w + WP(32), w = r.x + r.w - x - WP(28), y = r.y + WP(40);
-		qwl_text_t kk = TLabel(WP(9), COL_ACCENT), t = THead(WP(30), COL_WHITE), lab = TLabel(WP(8), COL_FG_DIM);
-		kk.track = 0.45f; lab.track = 0.3f;
-		UI_TextAt(x, y, kk, clips_sort == 1 ? "MOST WATCHED" : clips_sort == 2 ? "MOST REACTED" : "LATEST CLIP");
-		y += WP(22);
-		UI_ClipBegin(Rect(x, y - WP(4), w, WP(84)));
-		UI_Paragraph(x, y, t, w, WP(36), UI_Upper(c->title));
-		UI_ClipEnd();
-		y = r.y + r.h - WP(156);
-		Draw_ClipByline(x, y, w, c, 0, true, WP(12));
-		y += WP(36);
-		{
-			struct { const char *v, *l; } f[3];
-			char a[16], b[16], d[16];
-			int i;
-			snprintf(a, sizeof(a), "%s", FmtClock(c->end_s - c->start_s));
-			snprintf(b, sizeof(b), "%d", c->views);
-			snprintf(d, sizeof(d), "%d", c->reactions);
-			f[0].v = a; f[0].l = "LENGTH"; f[1].v = b; f[1].l = "VIEWS"; f[2].v = d; f[2].l = "REACTIONS";
-			for (i = 0; i < 3; i++) {
-				qwl_text_t v = TS(F_DISPLAY, WP(20), 0.02f, COL_WHITE);
-				float fx = x + i * WP(110);
-				if (i) UI_Fill(Rect(fx - WP(16), y, 1, WP(36)), COL_RULE_STRONG);
-				UI_TextAt(fx, y, v, f[i].v);
-				UI_TextAt(fx, y + UI_CapHeight(v) + WP(9), lab, f[i].l);
-			}
-		}
-		if (c->has_demo) {
-			qwl_rect_t b = Rect(x, r.y + r.h - WP(72), WP(190), WP(42));
-			UI_Button(HIT_CLPLAY, b, BTN_PRIMARY, busy ? "LOADING..." : "WATCH REPLAY", 0);
-		}
-	}
+	Draw_ClipHeroSide(r, art, c, busy);
 	UI_GrowEnd();
 	PopAlpha(old);
 }
@@ -385,6 +394,7 @@ static void Draw_Clips(float dt)
 			PopAlpha(old);
 			y = Draw_ClipGrid(x0, y + SECTION_TITLE_H + WP(10), w, 4, L, 1, 1, true, ClipsIn, dt);
 		}
+		Draw_ReactPicker();   // over the cards, the first's too
 	}
 	clips_scroll.max = max(0.0f, y + clips_scroll.pos + WP(40) - PAGE_BOTTOM);
 	Draw_ScrollShade(&clips_scroll, 0, CW);
