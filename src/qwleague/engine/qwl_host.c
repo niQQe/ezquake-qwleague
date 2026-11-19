@@ -23,6 +23,7 @@ See qwl_host.h.
 #include "qwl_voice.h"
 
 #include <SDL_atomic.h>
+#include <SDL_hints.h>
 #include <SDL_thread.h>
 
 #include <errno.h>
@@ -456,6 +457,13 @@ void QWL_Host_ShowScores(qbool show)
 qbool QWL_Host_ScoresUp(void)
 {
 	return sb_showscores || sb_showteamscores;
+}
+
+void QWL_Host_BringToFront(void)
+{
+	SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");   // (Windows lets a window in the back take the front only when forced)
+	VID_Restore();
+	VID_NotifyActivity();
 }
 
 void QWL_Host_WorldGamma(void)

@@ -263,9 +263,10 @@ void Menu_QWLeague_Frame(void)
 	// Walking the preview keeps the screen up over the game on purpose.
 	if (key_dest == key_game && m_state == m_qwleague && !QWL_Host_PreviewWalking()) m_state = m_none;
 	switch (Match_Think()) {
-		case MATCH_WANT_FOUND:
+		case MATCH_WANT_FOUND:   // (the ready check, a custom round: you're brought to it from whatever window you're in)
 			if (QWL_Clip_Active()) QWL_Clip_Cancel();
 			After_Close();
+			QWL_Host_BringToFront();
 			if (!up) M_EnterMenu(m_qwleague);
 			break;
 		case MATCH_WANT_SCREEN:

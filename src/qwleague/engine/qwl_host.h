@@ -41,6 +41,13 @@ void  QWL_Host_PlayerGamma(float *gamma, float *contrast);
 void  QWL_Host_ShowScores(qbool show);
 qbool QWL_Host_ScoresUp(void);
 
+// The game's window brought to the front (a match found while you're in
+// another window or it's minimised), as KTX's standby ending brings it up
+// (match_tools.c's match_auto_unminimize): restored and raised, and, when
+// Windows keeps it from the front anyway, its taskbar button flashing
+// (vid_flashonactivity). Nothing when it has the focus already. Main thread.
+void  QWL_Host_BringToFront(void);
+
 // A text field of the screen has the focus: the UI says so each frame it
 // draws one (UI_TextField). While it does, what's typed reaches the screen
 // from SDL's text input, in the player's own keyboard layout (AltGr+2 is @
