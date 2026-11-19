@@ -60,8 +60,9 @@ Counts are as of this file's last edit.
   (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), SET UP
   YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`) and its glyphs
   page (`Glyphs_Draw`).
-- **Parameters:** 125 function definitions take more than five, most of
-  them draw calls (`UI_Model` and `UI_Chips` take 11).
+- **Parameters:** 113 function definitions take more than five, most of
+  them draw calls (`UI_Model` and `UI_Chips` take 11). The check fails on
+  a new one; `qwl_check.py --all` lists them.
 - **Long lines:** about 640 lines (`.c` and `.h`) run past 140 columns at
   tab width 4, mostly draw calls.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
@@ -101,8 +102,10 @@ Counts are as of this file's last edit.
   beside `bcrypt` with the next batch of its changes.
 
 **Style, headers, logging**
-- **`curtime` driving motion:** the series' end's run
-  (`qwl_match_after.c`: its clock runs on `curtime`, the UI's standing still
-  while nothing of it draws).
+- **Accepted: the series' end's run is timed on `curtime`**
+  (`qwl_match_after.c`), not a UI clock (§20). It waits on the engine: the
+  next map's server coming up, its demo playing, the screen held black till
+  then, and must count on while nothing of it draws (`UI_Now` stands still
+  then). Its motion is the waits', not an animation's.
 - **`UI_Sound`** wears the framework's `UI_` prefix but lives in
   `screen/qwl_menu_common.c`.
