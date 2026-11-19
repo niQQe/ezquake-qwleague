@@ -143,6 +143,7 @@ typedef struct {
 	qwl_match_player_t p[QWL_MM_PLAYERS];
 	int n, n_us;
 } qwl_roster_t;
+const qwl_match_frame_t *Match_Frame(void);     // what the screen last handed in (Match_SetFrame)
 const qwl_roster_t *Match_Roster(void);         // the server's (Match_Session), else the mock's (the match found's size)
 const qwl_roster_t *Match_RosterMock(int n);    // ...the mock's, n of them (its faces the match's: Match_Id)
 // ...its sides: a side's name ("" none) and kit, shirt over pants

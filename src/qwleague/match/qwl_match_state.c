@@ -481,6 +481,11 @@ static void Queue_Mock(void)
 	}
 }
 
+TRANSIENT static qwl_match_frame_t frame_in;   // what the screen last handed in
+
+void Match_SetFrame(const qwl_match_frame_t *f) { frame_in = *f; }
+const qwl_match_frame_t *Match_Frame(void) { return &frame_in; }
+
 qwl_match_want_t Match_Think(void)
 {
 	const qwl_result_t *r = Result_Last();

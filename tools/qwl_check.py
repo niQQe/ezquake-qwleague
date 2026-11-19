@@ -47,6 +47,10 @@ Fails on:
               include order, WIN32_LEAN_AND_MEAN (c-standard.md §22 lists
               them). A deliberate exception: `// qwl-check: allow <rule> ;
               why` on the line or the one over it
+  layers      a call, on a line the change adds (--all: any line), from one
+              layer of the client into a function defined in a layer above it
+              (c-standard.md §1's table, read from there); the engine side
+              reaches the screen only through Menu_QWLeague_*
   markers     a change to upstream's code with no QWLeague marker on it or
               just above it (--all: every one since upstream/master)
   persist     a variable a page or the screen keeps at file scope that's
@@ -505,6 +509,64 @@ def check_rules(everything):
         out += rule_file(path, raw, code)
     return out
 
+STANDARD = os.path.join(ROOT, 'docs', 'c-standard.md')
+ENGINE_ENTRY = re.compile(r'Menu_QWLeague_\w+$')   # the screen's entry points: the engine side's one way up (§1)
+DEF_HEAD = re.compile(r'^(?!static\b|typedef\b|extern\b)[A-Za-z_][\w\s*]*?\b([A-Za-z_]\w*)\s*\(')
+
+def layer_table():
+    """c-standard.md §1's layers, top first: a list of (folders, files) — the folders as `match/`, the files by name."""
+    text, out = read(STANDARD), []
+    i = text.index('**Layers, from the top.**')
+    for row in text[i:].split('\n')[1:]:
+        row = row.strip()
+        if out and not row.startswith('|'):
+            break
+        cells = row.strip('|').split('|')
+        if not row.startswith('|') or len(cells) < 2 or set(cells[0].strip()) <= set('-') or cells[0].strip() == 'Layer':
+            continue
+        names = re.findall(r'`([^`]+)`', cells[1])
+        out.append(({n for n in names if n.endswith('/')}, {n for n in names if not n.endswith('/')}))
+    return out
+
+def layer_of(path, table):
+    """Its rank (0: the bottom), by name before folder (the screen's helpers sit beside its core in screen/); None: no layer."""
+    r, base = rel(path).replace(os.sep, '/'), os.path.basename(path)
+    for k, (folders, files) in enumerate(table):
+        if base in files:
+            return len(table) - 1 - k
+    for k, (folders, files) in enumerate(table):
+        if any('/' + f in '/' + r.split('src/qwleague/', 1)[-1] and r.split('src/qwleague/', 1)[-1].startswith(f) for f in folders):
+            return len(table) - 1 - k
+    return None
+
+def check_layers(everything):
+    table = layer_table()
+    ranked = {p: layer_of(p, table) for p in OURS}
+    ranked = {p: k for p, k in ranked.items() if k is not None}
+    code = {p: strip_c(read(p)).split('\n') for p in ranked}
+    defs = {}   # a function of ours the layers export: its file
+    for p, lines in code.items():
+        for l in lines:
+            m = DEF_HEAD.match(l)
+            if m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'sizeof') and not l.rstrip().endswith(';'):
+                defs.setdefault(m.group(1), p)
+    changed = None if everything else changed_lines()
+    call = re.compile(r'\b(%s)\s*\(' % '|'.join(sorted(defs, key=len, reverse=True)))
+    out = []
+    for p, lines in code.items():
+        if changed is not None and p not in changed:
+            continue
+        touched = None if changed is None else changed[p]
+        raw = read(p).split('\n')
+        for n, l in enumerate(lines, 1):
+            if touched is not None and n not in touched:
+                continue
+            for m in call.finditer(l):
+                d = defs[m.group(1)]
+                if ranked[d] > ranked[p] and not (ENGINE_ENTRY.match(m.group(1)) and ranked[p] == 0) and not allowed(raw, n, 'layers'):
+                    out.append('layers: %s:%d: calls %s (%s), a layer above it (c-standard §1)' % (rel(p), n, m.group(1), rel(d)))
+    return out
+
 def upstream_base():
     """Where upstream's code ends and ours begins (git merge-base with upstream/master); None when that isn't known."""
     r = subprocess.run(['git', '-C', ROOT, 'merge-base', 'HEAD', 'upstream/master'], capture_output=True, text=True)
@@ -550,7 +612,7 @@ def main():
     analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
     marked, unmarked = check_markers(everything)
-    fails += analyzed + check_nesting(everything) + check_rules(everything) + marked
+    fails += analyzed + check_nesting(everything) + check_rules(everything) + check_layers(everything) + marked
     warns = statics + unanalyzed + unmarked + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

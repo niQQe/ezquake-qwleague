@@ -13,6 +13,14 @@ qwl_menu.h where it stands: include that, not this.
 #endif
 
 // ---- motion (qwl_anim.c)
+// The page clock. qwl_page_t0: when the page up arrived (UI_Now), its
+// entrance running from it; set by the screen as one arrives (a splash
+// going too), and by a page arriving again in place. PageTime: seconds
+// since (qwl_page_time and the screenshot pass freeze it); PageClock: since
+// its parts start arriving, PG_IN_AT after.
+extern double qwl_page_t0;
+float PageTime(void);
+float PageClock(void);
 float Clamp01(float v);   // v into 0..1; NaN (a cvar's "nan") 0
 float EaseInCubic(float t);
 float EaseOutQuint(float t);
@@ -256,7 +264,6 @@ qbool Draw_Hero(float cx, float foot, float h, float yaw, color_t light, qwl_gaz
                 float dt, float alpha);
 // The light he stands in: a pool round him, a brighter one at his feet.
 void  Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha);
-const char *Customization_HeroWear(void);   // the parts he wears, comma separated (picked in CUSTOMIZATION)
 float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
@@ -304,5 +311,22 @@ void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id ba
 qwl_rect_t FacetArt(float x, float y, float w);
 void Draw_FacetWaves(qwl_rect_t clip, qwl_rect_t art, color_t c, int fade);
 void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile);
+
+// ---- ground (qwl_ground.c): the triangles every page stands on
+#define TRI_H 0.8660254f   // an equilateral triangle's height, of its side (the ground's cells, the queue's facets)
+// Once a frame: the page it's under (its tab), its own colour (0: none), how
+// much of it is a lit stage; a change, and it arrives again.
+void Ground_Update(int scene, color_t hue, float stage);
+void Ground_Draw(qbool over);                    // all of it (Draw_Backdrop); over: laid faded over content, nothing under its cells
+// The ground's greys alone, as a page's ground has them, under no page
+// (VICTORY / DEFEAT): k of it, t into its arrival.
+void Ground_DrawGreys(float k, float t);
+// The match's backdrop (the series over's summary-ground and the QWL mark):
+// in place of the ground next frame (asked each frame: the lobby, a match's
+// room); it, k of it (its mark settling in as k comes up: the series over's
+// views draw it themselves); as much of it as is asked for (the shell's).
+void Backdrop_Match(void);
+void Draw_MatchBackdrop(float k);
+void Draw_MatchBackdropAsked(void);
 
 #endif

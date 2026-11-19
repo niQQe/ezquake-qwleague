@@ -270,9 +270,7 @@ void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float t
 
 // ---- core (qwl_screen.c)
 extern qwl_tab_t tab;          // the page up
-extern double qwl_page_t0;     // when it arrived (UI_Now): its entrance runs from it; a page arriving again in place sets it
 void Page_Go(qwl_tab_t t);
-float PageClock(void);
 
 // ---- the shared helpers (qwl_menu_helpers.h)
 #include "qwl_menu_helpers.h"
@@ -302,19 +300,9 @@ void  Splash_ReplayToSignin(void);         // the splash again, gliding into the
 void  Splash_Key(int key);                 // a key while it's up: ESC stops qwl_splash loop
 qbool Splash_Command(const char *name);   // qwl_splash: it again (loop: again and again)
 
-// ---- ground (qwl_ground.c): the triangles every page stands on
-#define TRI_H 0.8660254f   // an equilateral triangle's height, of its side (the ground's cells, the queue's facets)
-void Ground_Update(int scene, color_t hue, float stage);   // once a frame: the page it's under (its tab), its own colour (0: none), how much of it is a lit stage; a change, and it arrives again
-void Ground_Draw(qbool over);                    // all of it (Draw_Backdrop); over: laid faded over content, nothing under its cells
-// The ground's greys alone, as a page's ground has them, under no page
-// (VICTORY / DEFEAT): k of it, t into its arrival.
-void Ground_DrawGreys(float k, float t);
-
 // ---- shell (qwl_menu_shell.c)
 void Draw_Backdrop(void);
 void Backdrop_Hole(qwl_rect_t r);   // no backdrop in r next frame (asked each frame): the game under the screen shows there
-void Backdrop_Match(void);           // the match's backdrop in place of the ground next frame (asked each frame: the lobby, a match's room)
-void Draw_MatchBackdrop(float k);    // ...it, k of it (its mark settling in as k comes up): the series over's summary draws it itself
 void Draw_BackdropBand(qwl_rect_t band);
 void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over content: solid y0..y1, fading out to y2
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one

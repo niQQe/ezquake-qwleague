@@ -874,10 +874,11 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	color_t name = p->me ? COL_GOLD : s->beaten ? COL_FG_2 : COL_WHITE;
 	qwl_rect_t card = Rect(s->x - cw / 2, s->foot + LU_CARD_GAP + rise, cw, LU_CARD_H);
 	qwl_text_t nt = THead(s->room < 160 ? 14 : 17, name), ft = TLabel(12, s->beaten ? COL_FG_2 : COL_WHITE);
+	const char *wear = p->me ? Match_Frame()->hero_wear : NULL;   // (yours: as you're dressed)
 	Draw_HeroGlow(s->x, y, h, pool, e * (s->beaten ? 0.4f : 1));
 	UI_ModelSample(s->sample);
 	if (s->beaten) UI_ModelLit(LU_BEATEN_LIT);
-	Draw_Hero(s->x, y, h, yaw, s->beaten ? COL_FG_2 : COL_WIN, &lu_look[i], (unsigned)i + 1, p->me ? Customization_HeroWear() : NULL, dt, e);
+	Draw_Hero(s->x, y, h, yaw, s->beaten ? COL_FG_2 : COL_WIN, &lu_look[i], (unsigned)i + 1, wear, dt, e);
 	o = PushAlpha(e);
 	UI_Card(card, fill);
 	if (p->me) UI_NineSliceTint(card, QWL_RADIUS_SOFT, "rim-white", COL_GOLD, 1.0f);   // you, edged

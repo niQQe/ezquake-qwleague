@@ -39,6 +39,16 @@ qwl_match_mock.c) so it can be seen without a match.
 
 #include "qwl_menu.h"
 
+// What the screen above knows that the match's views draw with, handed in
+// each frame before any of them draws (qwl_screen.c): the flow sits under
+// the shell and the pages, so it's told rather than asking them.
+typedef struct {
+	qwl_rect_t queue_box;    // the shell's queue box as last drawn (not up: none tall, at the page's foot)...
+	float queue_rest_top;    // ...its top at rest with the queues you're in, without the voice row
+	char  hero_wear[256];    // what your hero wears (CUSTOMIZATION's: each slot's part, comma separated)
+} qwl_match_frame_t;
+void Match_SetFrame(const qwl_match_frame_t *f);   // copied; main thread
+
 // 0. The match's state (qwl_match_state.c): where you stand, the server's
 // (signed in) or the mock's. Every frame, whatever page is up.
 typedef enum { Q_IDLE, Q_SEARCHING, Q_FOUND, Q_READY, Q_CONNECTING, Q_LOBBY, Q_INGAME } qwl_qstate_t;   // CONNECTING: entering the lobby; LOBBY: its map vote; INGAME: its server joined

@@ -34,8 +34,6 @@ TRANSIENT static double       hover_at;
 
 #define PG_IN    0.12f
 
-double    qwl_page_t0 = -10;
-
 // Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH and the
 // cog's SETTINGS and SETUP sit outside the nav.)
 static const qwl_page_t *const pages[TAB_COUNT] = {
@@ -69,15 +67,6 @@ void Page_Go(qwl_tab_t t)
 	Sound_Play(QWL_SND_WHOOSH);
 	Page_Switch(t);
 }
-
-static float PageTime(void)
-{
-	if (qwl_page_time.value >= 0) return qwl_page_time.value;
-	if (qwl_autoshot.integer) return 10;   // screenshots: settled pages, whatever the frame rate
-	return (float)(UI_Now() - qwl_page_t0);
-}
-
-float PageClock(void) { return PageTime() - PG_IN_AT; }
 
 // Ahead of time: each page's data at sign-in (so a first visit finds it in)
 // and the heavy art, decoding in the background.
@@ -325,6 +314,18 @@ static qbool Draw_WholeScreen(float splash, float dt)
 	return false;
 }
 
+// What the match's views draw with from up here, told them before any of
+// them draws (they sit under the shell and the pages: qwl_match.h).
+static void Tell_Match(void)
+{
+	qwl_match_frame_t f;
+	f.queue_box = QueueBox_Rect();
+	f.queue_rest_top = QueueBox_RestTop();
+	// qwl-check: allow layers ; the core asks a page, as it does for its modals (known-debt.md: Layers)
+	strlcpy(f.hero_wear, Customization_HeroWear(), sizeof(f.hero_wear));
+	Match_SetFrame(&f);
+}
+
 // Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
 // end's and potg's views (the match's end, its play of the game), who's
 // talking in voice (qwl_voice_hud.c). A frame of the UI's only when one of
@@ -335,6 +336,7 @@ void Menu_QWLeague_DrawOverlay(void)
 	if (!end && !voice) return;
 	UI_BeginFrame();
 	if (end) {
+		Tell_Match();
 		QWL_Host_EndOverlay();   // (its colours as the screen's, not washed by the player's gamma; its own board, not the game's)
 		Match_EndOverlay();
 	}
@@ -352,6 +354,7 @@ void Menu_QWLeague_Draw(void)
 
 	UI_BeginFrame();
 	Footer_Update();   // (where the pages end, for all of the frame)
+	Tell_Match();
 	dt = (float)(last_frame ? min(0.1, curtime - last_frame) : 0.016);
 	last_frame = curtime;
 

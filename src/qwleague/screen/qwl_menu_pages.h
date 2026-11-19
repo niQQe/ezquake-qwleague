@@ -31,7 +31,8 @@ qbool News_IsOpen(void);                                   // ...whether they're
 int   News_Unread(void);                                   // ...how many updates you haven't read
 void  News_Persist(qwl_persist_t *p);
 
-// ---- profile (qwl_page_profile.c)
+// ---- profile (qwl_page_profile.c; CUSTOMIZATION's, qwl_page_profile_custom.c)
+const char *Customization_HeroWear(void);   // the parts your hero wears, comma separated (picked in CUSTOMIZATION)
 float TabIn(int i, float step, float dur);
 void Profile_Open(const char *name);
 

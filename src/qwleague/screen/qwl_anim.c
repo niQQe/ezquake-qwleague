@@ -1,12 +1,24 @@
 /*
-QWLeague screen — motion: the easing curves, entrances (Stagger, ArriveIn)
-on the page's and a view's clocks, a page's alpha pushed and popped, colours
-mixed, a stable hash for what varies, embers rising. Its siblings: qwl_menu_common.c (the
-rest of the shared helpers), qwl_fmt.c, qwl_tier.c, qwl_mapshot.c,
-qwl_fetch.c, qwl_side.c; qwl_menu.h declares them all.
+QWLeague screen — motion: the page's clock, the easing curves, entrances
+(Stagger, ArriveIn) on it and a view's clock, a page's alpha pushed and
+popped, colours mixed, a stable hash for what varies, embers rising. Its
+siblings: qwl_menu_common.c (the rest of the shared helpers), qwl_fmt.c,
+qwl_tier.c, qwl_mapshot.c, qwl_fetch.c, qwl_side.c, qwl_ground.c;
+qwl_menu_helpers.h declares them all.
 */
 
 #include "qwl_menu.h"
+
+double qwl_page_t0 = -10;
+
+float PageTime(void)
+{
+	if (qwl_page_time.value >= 0) return qwl_page_time.value;
+	if (qwl_autoshot.integer) return 10;   // screenshots: settled pages, whatever the frame rate
+	return (float)(UI_Now() - qwl_page_t0);
+}
+
+float PageClock(void) { return PageTime() - PG_IN_AT; }
 
 float Clamp01(float v) { return v > 0 ? (v < 1 ? v : 1) : 0; }   // (NaN: 0)
 float EaseInCubic(float t) { return t * t * t; }

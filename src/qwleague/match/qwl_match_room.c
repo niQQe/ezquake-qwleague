@@ -180,7 +180,7 @@ static float Room_Top(qwl_rect_t mode, float gap)
 
 static float Room_Bottom(void)
 {
-	return QueueBox_RestTop() - ROOM_FOOT;
+	return Match_Frame()->queue_rest_top - ROOM_FOOT;
 }
 
 float Room_BandMax(qwl_rect_t mode, float gap)
@@ -193,7 +193,7 @@ float Room_BandMax(qwl_rect_t mode, float gap)
 // cover it.
 void Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L)
 {
-	float top = Room_Top(mode, gap), bottom = Room_Bottom(), now = QueueBox_Rect().y - ROOM_FOOT, room, clear, slack, lift;
+	float top = Room_Top(mode, gap), bottom = Room_Bottom(), now = Match_Frame()->queue_box.y - ROOM_FOOT, room, clear, slack, lift;
 	room = bottom - ROOM_FRAME_UP - ROOM_SAY_H / 2 - top - band;
 	clear = bound((float)ROOM_CLEAR_MIN, room / 2 - ROOM_FRAME_DOWN, (float)ROOM_CLEAR_MAX);
 	slack = max(0.0f, room - 2 * (ROOM_FRAME_DOWN + clear));
@@ -313,7 +313,10 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 	Draw_RoomSide(ro, CW - ROOM_SIDE_X, L->gy + (L->band - Room_SideH(total - side)) / 2, true, side, total - side, e);
 	PopAlpha(old);
 	if (MatchVoice_Shown()) {
-		qwl_rect_t qb = QueueBox_Rect(), vb = Rect(ROOM_SIDE_X - ROOM_SIDE_SLIDE * (1 - e), QueueBox_RestTop(), min(qb.w, qb.x - ROOM_VOICE_GAP - ROOM_SIDE_X), ROOM_VOICE_H);
+		const qwl_match_frame_t *mf = Match_Frame();
+		qwl_rect_t qb = mf->queue_box;
+		qwl_rect_t vb = Rect(ROOM_SIDE_X - ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top,
+		                     min(qb.w, qb.x - ROOM_VOICE_GAP - ROOM_SIDE_X), ROOM_VOICE_H);
 		old = PushAlpha(e);
 		UI_Drop(vb, 18, 0.7f);
 		MatchVoice_Bar(vb);
