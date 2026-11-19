@@ -36,9 +36,6 @@ Counts are as of this file's last edit.
   today, but not explicit). No symbols are kept for crash triage.
 
 **Structure and size**
-- **Big headers:** `engine/api/qwl_api.h` (~1280 lines), `screen/qwl_menu.h`
-  (~580) and `ui/qwl_ui.h` (~550) are past the header size; split each by
-  area behind its one header.
 - **Big files**, each to split with the next batch of `CMakeLists.txt`
   changes:
   - `pages/qwl_page_setup.c` (~1380 lines) holds the page, its PLAYER tab
@@ -63,12 +60,17 @@ Counts are as of this file's last edit.
 - **Parameters:** 113 function definitions take more than five, most of
   them draw calls (`UI_Model` and `UI_Chips` take 11). The check fails on
   a new one; `qwl_check.py --all` lists them.
-- **Long lines:** about 640 lines (`.c` and `.h`) run past 140 columns at
-  tab width 4, mostly draw calls.
+- **Long lines:** 532 lines (`.c` and `.h`) run past 140 columns at tab
+  width 4, mostly draw calls. The check fails on a new one; `--all` lists
+  them.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
-- **Layers:** `qwl_menu.h` declares the shell and the helpers together, so
-  `qwl_match.h`'s include of it reaches both (the header split's to fix).
+- **Layers:** the match flow (`match/`) calls up into the screen: the
+  shell's queue box (`QueueBox_Rect`, `QueueBox_RestTop`), the grounds
+  (`Draw_MatchBackdrop`, `Ground_DrawGreys`, `Backdrop_Match`), the match
+  report (`MatchReport_Open`) and the page clock (`PageClock`), all through
+  `qwl_match.h`'s include of `qwl_menu.h`. Each wants moving down (the
+  grounds and the clock to the helpers) or handing in as a callback.
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:

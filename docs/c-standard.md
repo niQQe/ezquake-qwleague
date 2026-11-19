@@ -841,7 +841,7 @@ the other `*A` calls take the ANSI code page, not UTF-8:
 - **No magic numbers.** A value that means something gets a name:
   - a `#define` beside the code that uses it, with a comment saying what it
     is;
-  - a token in `qwl_ui.h` for a colour or a shared size.
+  - a token in `qwl_ui_tokens.h` for a colour or a shared size.
 
   Derive what's derived (`HIT_X0 + X_MAX - 1`, never `+47`).
 - **Nothing builds strings, copies or measures what it won't use.**
@@ -944,9 +944,9 @@ construction, not by optimisation later.
 
   If one doesn't fit, extend it backward-compatibly rather than writing a
   local twin.
-- **Colours are tokens.** Use `COL_*` / `QWL_HEX_*` from `qwl_ui.h` and the
-  generated `qwl_theme.h`, or a new named token in `qwl_ui.h`. Tokens are
-  defined nowhere else.
+- **Colours are tokens.** Use `COL_*` / `QWL_HEX_*` from `qwl_ui_tokens.h`
+  (by way of `qwl_ui.h`) and the generated `qwl_theme.h`, or a new named
+  token in `qwl_ui_tokens.h`. Tokens are defined nowhere else.
   - Rules over dark surfaces come in three weights: `COL_RULE_FAINT`,
     `COL_RULE`, `COL_RULE_STRONG`.
   - `UI_Line` applies the overall alpha itself; don't hand-carry it.

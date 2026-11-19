@@ -86,7 +86,7 @@ src/qwleague/
 |---|---|
 | **screen/** | |
 | `qwl_screen.c` / `.h` | The screen's core and its interface to the engine (`m_qwleague`: `menu.c`, `cl_screen.c`, `console.c`): page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
-| `qwl_menu.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and the files below offer (a section each). |
+| `qwl_menu.h`, `qwl_menu_helpers.h`, `qwl_menu_pages.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and the files below offer (a section each). Two parts are headers of their own that it includes where they stand, never included alone: the shared helpers (`qwl_menu_helpers.h`) and what each page offers the rest of the screen (`qwl_menu_pages.h`). |
 | `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer (only up in a game or under a broadcast; `PAGE_BOTTOM` follows it), the spinner and ENTERING ... |
 | `qwl_menu_common.c` | What the pages share that has no file of its own: the modes, players' seeds, the hero, panels and their titles, flags, cosmetics, sounds, banners, countdowns, seasons, facets, the account this frame (`Me_Now`), persist. |
 | `qwl_anim.c` | Easing and clocks: `Stagger` / `ViewClock` / `ArriveIn` / `HeaderIn`, alpha, colour mixing. |
@@ -139,7 +139,7 @@ src/qwleague/
 | `qwl_page_tourn.c` / `.h`, `qwl_page_tourn_<part>.c` | TOURNAMENTS: the page, its state and hooks in `qwl_page_tourn.c`; the banner, the list, one tournament and its INFORMATION tab in files of their own behind `qwl_page_tourn.h`. |
 | `qwl_page_match.c` / `.h`, `qwl_page_match_<part>.c` | MATCH REPORT, a place stepped into (its tabs in the top bar): the page, its names and the series added up in `qwl_page_match.c`; the head (verdict, score), SUMMARY (the players and their ranks, the maps), MAP BY MAP (each map's card and table) and OVERALL (the player of the match, the sides compared, everyone's totals) in files of their own behind `qwl_page_match.h`. |
 | **ui/** | |
-| `qwl_ui.h` | The UI framework's interface (below). |
+| `qwl_ui.h`, `qwl_ui_tokens.h`, `qwl_ui_widgets.h` | The UI framework's interface (below). Two parts are headers of their own that it includes, never included alone: the tokens (`qwl_ui_tokens.h`) and the widgets and components (`qwl_ui_widgets.h`). |
 | `qwl_ui.c` | The canvas (frame, scale, units), hit regions, rects, easing and hover weights, scaling what's drawn. |
 | `qwl_ui_draw.c` | Pictures (loaded on demand, kept warm, dropped when idle), nine-slices, plates, fills, glows, sprites, streams, live 3D models, clipping, colour compensation. |
 | `qwl_ui_text.c` | Text: the baked fonts and FreeType glyphs, measured, wrapped, placed. |
@@ -148,7 +148,7 @@ src/qwleague/
 | `qwl_ui_internal.h` | Private to the files above: screen units (`SX` ...), the clip, colour compensation, the picture cache. |
 | `qwl_fx.c` / `.h` | Particles: immediate-mode emitters keyed by id over one pool, drawn as light or solid. |
 | **engine/** | |
-| `api/qwl_api.h` | The API client's interface: sign-in, the session, and every read the pages show, as snapshots the screen polls. |
+| `api/qwl_api.h`, `api/qwl_api_<area>.h` | The API client's interface: sign-in, the session, and every read the pages show, as snapshots the screen polls. `qwl_api.h` holds what every area uses and the client itself; each area's part (clans, players, games, shop, notify, friends, custom, chat, tourn, matchmaking, voice) is a header of its own that it includes, in the order they need each other, never included alone. |
 | `api/qwl_api.c` | Its core: the session and preferences files, who's signed in, `QWL_API_Init`. |
 | `api/qwl_api_http.c` | HTTP: every request through `QWLA_Request` over one shared curl connection cache, the session's cookie and CSRF token on it; the worker threads requests run on (`QWLA_Submit`); whether the server can be reached; the words for a failure. |
 | `api/qwl_api_cache.c` | The keyed snapshot cache most reads go through (`QWLA_CacheGet`): what's due (`QWLA_Due`, the one staleness rule), optimistic edits and the writes behind them (`QWLA_Fire`), the loading mock. |
@@ -205,7 +205,7 @@ pages call `UI_*` directly.
   frame resolves `UI_Hover()`.
 - **Tokens.** `qwl_theme.h` is generated from the web app's `@theme` block
   (`tools/qwl_theme.py`), so `COL_*` are the website's colours; the client's
-  own (`COL_*`, `QWL_HEX_*`) are named in `qwl_ui.h`.
+  own (`COL_*`, `QWL_HEX_*`) are named in `qwl_ui_tokens.h`.
 - **Layout.** `qwl_rect_t` plus `RInset`, `RCentered`, `RCutLeft/Right/Top`
   (take a slice, keep the rest), `RCol`, `RCell`. A row is three cuts, not
   arithmetic.

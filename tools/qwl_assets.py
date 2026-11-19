@@ -1204,14 +1204,14 @@ def slant_cap(size=SLANT_SIZE):
 # Geometry (canvas units) is shared with Draw_TopBar (qwl_menu_shell.c) through
 # qwl_menu.h's TB_* (the band TB_H tall, the tab TB_TAB_W wide, TB_TAB_H tall).
 TB_H, TB_HOME_W = 56, 68   # qwl_menu.h's TB_H, the shell's TB_HOME_W
-RADIUS_SOFT = 4   # qwl_ui.h's QWL_RADIUS_SOFT: a card's corner, everywhere
+RADIUS_SOFT = 4   # qwl_ui_tokens.h's QWL_RADIUS_SOFT: a card's corner, everywhere
 TB_TAB_W, TB_TAB_OVER = 260, 13   # the PLAY tab (qwl_menu.h's TB_TAB_*): over the band and under it by this
 TB_TAB_H = TB_H + 2 * TB_TAB_OVER
-# The box: every box's ground (QWL_HEX_BOX in qwl_ui.h, and its steps: COL_ROW_TOP,
+# The box: every box's ground (QWL_HEX_BOX in qwl_ui_tokens.h, and its steps: COL_ROW_TOP,
 # COL_ROW_HOT, and its edge QWL_HEX_BOX_RIM): a step over the near-black ground, edged.
 BOX, BOX_TOP, BOX_HOT, BOX_RIM = (32, 33, 39), (39, 40, 46), (46, 47, 54), (54, 55, 62)
 
-TB_BAND = [(0, (9, 9, 10)), (1, (9, 9, 10))]   # flat, no gradient: near black (QWL_HEX_NAVBAR in qwl_ui.h)
+TB_BAND = [(0, (9, 9, 10)), (1, (9, 9, 10))]   # flat, no gradient: near black (QWL_HEX_NAVBAR in qwl_ui_tokens.h)
 
 def topbar_band():
     return vgrad(16, px(TB_H), TB_BAND)

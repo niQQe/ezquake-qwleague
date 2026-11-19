@@ -65,7 +65,7 @@ for production.**
 - **Commits.**
   - Commit under your own identity (this clone's git config).
   - One logical step per commit, each building on its own. When parts share
-    files (`CMakeLists.txt`, `qwl_menu.h`, `qwl_ui.h`, `qwl_api.h`), one
+    files (`CMakeLists.txt`, the big headers and their parts), one
     sectioned commit beats several that don't build.
   - Message: `type(scope): what changed`, where type is `feat`, `fix`,
     `refactor`, `docs`, `chore`, `art` or `build`. The body says why, and

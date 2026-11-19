@@ -78,7 +78,7 @@ QWL = os.path.join(ROOT, 'src', 'qwleague')   # all of ours (QWLEAGUE.md, "What 
 OURS = sorted(glob.glob(os.path.join(QWL, '**', 'qwl_*.c'), recursive=True))
 HEADERS = sorted(os.path.relpath(h, QWL) for h in glob.glob(os.path.join(QWL, '**', 'qwl_*.h'), recursive=True)
                  if os.sep + 'generated' + os.sep not in h)   # every header of ours the tools don't write
-TOKEN_HEADERS = ('qwl_ui.h', 'qwl_theme.h')   # where colours are named
+TOKEN_HEADERS = ('qwl_ui.h', 'qwl_ui_tokens.h', 'qwl_theme.h')   # where colours are named
 STRICT = ['-Wextra', '-Wno-unused-parameter', '-Wno-sign-compare', '-Wno-missing-field-initializers',
           '-Wshadow', '-Wdeclaration-after-statement', '-Wmissing-prototypes', '-Wpointer-arith',
           '-Wfloat-conversion']   # (a double into a float unsaid: a time, a cos() in float maths; §8)
@@ -91,7 +91,7 @@ CPPCHECK = ['--std=c99', '--platform=win64', '--enable=warning,style,performance
             '--suppress=strdupCalled',    # it asks for Windows' _strdup; ours is portable
             '-Isrc'] + ['-Isrc/qwleague/' + d for d in ('screen', 'match', 'ui', 'engine', 'engine/api', 'generated')]
 COLOUR = re.compile(r'RGBA_TO_COLOR\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*,|QWL_RGB\(0x(?!ffffff\b|000000\b)[0-9a-fA-F]{6}\b'   # a colour from data (RGBA_TO_COLOR(v[0], ...)) isn't one
-                    r'|^\s*#define\s+\w*HEX\w*\s+\(?0x[0-9a-fA-F]{6}\b')                                        # ...nor a token named anywhere but qwl_ui.h
+                    r'|^\s*#define\s+\w*HEX\w*\s+\(?0x[0-9a-fA-F]{6}\b')                                        # ...nor a token named outside the token headers
 UNBOUNDED = re.compile(r'\b(strcpy|strcat|sprintf|vsprintf|gets)\s*\(')
 
 def rel(p):
@@ -195,7 +195,7 @@ def check_colours(everything):
             if lines is not None and n not in lines: continue
             if l.lstrip().startswith('#define COL_'): continue
             if COLOUR.search(l):
-                out.append('colours: %s:%d: a colour literal — name it (COL_* in qwl_ui.h)' % (rel(src), n))
+                out.append('colours: %s:%d: a colour literal — name it (COL_* in qwl_ui_tokens.h)' % (rel(src), n))
     return out
 
 CLOCK = re.compile(r'\b\w+_t0\b[^;]*\bcurtime\b|\bcurtime\b[^;]*\b\w+_t0\b')
