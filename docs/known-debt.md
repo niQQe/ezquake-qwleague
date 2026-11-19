@@ -15,10 +15,9 @@ Counts are as of this file's last edit.
     build natively; the rest need the engine.
   - Parsers of outside data with no test or fuzz target: the clip
     resolver's answers (`Resolve_Match` / `Resolve_Analysis`, `qwl_clip.c`),
-    the session and prefs files (`qwl_api.c`), the queue's heartbeat
-    (`MM_Beat`, `qwl_api_matchmaking.c`: reached only once you're queued),
-    and KTX's `//qwl orb` line (`QWL_Orb_Tell`, `qwl_orb.c`). The first two
-    and the last need splitting from the engine-tied units to be tested.
+    the session and prefs files (`qwl_api.c`), and KTX's `//qwl orb` line
+    (`QWL_Orb_Tell`, `qwl_orb.c`): each needs splitting from its
+    engine-tied unit to be tested.
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared

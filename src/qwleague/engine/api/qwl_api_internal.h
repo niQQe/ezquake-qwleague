@@ -235,6 +235,13 @@ void  QWLA_MatchmakingDue(void);
 // the frame); anything missing or of the wrong type its "none". Under
 // qwla_mutex. (Its jobs' way in; the tests' and the fuzz target's too.)
 void  QWLA_MMSession(json_t *r, double got);
+// ...the heartbeat's answer (POST /api/queue/heartbeat, got: when it came):
+// the modes you're searching (QWL_MM_MODES at most, said when full), and
+// where you stand: matched (a new match held, nothing of the last one's
+// kept, fetched now), still searching (since when, on the PC's clock), or not
+// at all. Under qwla_mutex. (Its job's way in; the tests' and the fuzz
+// target's too.)
+void  QWLA_MMBeat(json_t *r, double got);
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //

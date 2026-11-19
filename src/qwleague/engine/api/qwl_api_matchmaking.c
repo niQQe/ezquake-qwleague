@@ -273,10 +273,7 @@ static void MM_Found(int sid)
 	mm_session_at = MM_DUE;
 }
 
-// The heartbeat's answer (r, `got` when it came): the modes you're searching,
-// and where you stand: matched (a new match found: held), still searching,
-// or not at all. Under qwla_mutex.
-static void MM_Beat(json_t *r, double got)
+void QWLA_MMBeat(json_t *r, double got)
 {
 	json_t *v;
 	size_t i;
@@ -318,7 +315,7 @@ static int MM_Beat_Job(void *p)
 	double got = Sys_DoubleTime();
 	if (status == 200) root = json_loads(buf, 0, &jerr);
 	SDL_LockMutex(qwla_mutex);
-	if (root && edits == mm_edits) MM_Beat(root, got);
+	if (root && edits == mm_edits) QWLA_MMBeat(root, got);
 	else mm_beat_at = root ? MM_DUE : got;   // stale: again now; failed: at the usual pace
 	mm_beat_busy = false;
 	SDL_UnlockMutex(qwla_mutex);

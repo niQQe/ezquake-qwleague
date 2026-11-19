@@ -6,7 +6,8 @@ The stub clock jumps a day a run, so every snapshot is due again. The servers
 to ping are parsed straight off the input (their sweep would ping what it
 read), who you are (what signing in reads), and a direct message (the
 event stream's data, and a send's answer), a custom lobby's removal, a
-match's answer (the matchmaking session's parser), and a voice ticket.
+match's answer and the queue's heartbeat (the matchmaking parsers), and a
+voice ticket.
 The seed corpus is the answers in fixtures/api/.
 */
 
@@ -110,6 +111,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			Parse_Targets(root, pt, QWL_PINGS);
 			SDL_LockMutex(qwla_mutex);
 			QWLA_MMSession(root, 0);   // (a match's answer: the session's parser, straight)
+			QWLA_MMBeat(root, 0);      // (the heartbeat's)
 			SDL_UnlockMutex(qwla_mutex);
 			json_decref(root);
 		}

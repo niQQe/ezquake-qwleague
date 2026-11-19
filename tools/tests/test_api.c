@@ -792,6 +792,52 @@ static void Session(void)
 	json_decref(r);
 }
 
+// A heartbeat's answer (r's JSON text) as the matchmaking snapshot, at
+// `got` = 1000 on the PC's clock.
+static void Beat(const char *text, qwl_mm_t *out)
+{
+	json_t *r = json_loads(text, 0, NULL);
+	CHECK(r != NULL);
+	if (!r) return;
+	SDL_LockMutex(qwla_mutex);
+	QWLA_MMBeat(r, 1000.0);
+	SDL_UnlockMutex(qwla_mutex);
+	json_decref(r);
+	QWL_API_Matchmaking(out);
+}
+
+// The heartbeat: a match that's over isn't held again, a search is, a new
+// match is held with nothing of the last one's, the modes kept to their table.
+static void Heartbeat(void)
+{
+	static qwl_mm_t m;
+	static char many[1024];
+	json_t *r = Session_Fixture();
+	int i, n;
+	CHECK(r != NULL);
+	if (!r) return;
+	json_object_set_new(r, "status", json_string("finished"));   // the fixture's match, over: off
+	Session_Parse(r, &m);
+	json_decref(r);
+	CHECK(m.phase == QWL_MM_OFF && m.server[0]);
+
+	Beat("{\"status\":\"matched\",\"session_id\":4242,\"modes\":[\"2on2\"]}", &m);   // (the heartbeat lagging: it's over)
+	CHECK(m.phase != QWL_MM_MATCH);
+	Beat("{\"status\":\"waiting\",\"modes\":[\"1on1\",\"2on2\"],\"joined_at\":1763560090,\"now\":1763560100}", &m);
+	CHECK(m.phase == QWL_MM_QUEUED && m.n_modes == 2 && fabs(m.searching_since - 990) < 0.5);
+	CHECK_STR(m.modes[1], "2on2");
+	Beat("{\"status\":\"matched\",\"session_id\":4343,\"modes\":[\"1on1\"]}", &m);
+	CHECK(m.phase == QWL_MM_MATCH && m.session_id == 4343 && m.status == QWL_SS_NONE);
+	CHECK(m.server[0] == '\0' && m.token[0] == '\0' && m.n_players == 0 && m.n_series == 0 && !m.clans);   // the last one's gone
+
+	// more modes than the table: kept to it; a session id that isn't one: no match
+	n = snprintf(many, sizeof(many), "{\"status\":\"waiting\",\"session_id\":\"4344\",\"modes\":[");
+	for (i = 0; i < QWL_MM_MODES + 4; i++) n += snprintf(many + n, sizeof(many) - n, "%s\"m%d\"", i ? "," : "", i);
+	snprintf(many + n, sizeof(many) - n, "]}");
+	Beat(many, &m);
+	CHECK(m.n_modes == QWL_MM_MODES && m.session_id == 4343);
+}
+
 // Saving a clip: refused before it's sent when it can't be, one at a time,
 // the server's word kept (its own on a 404), the clips fetched again once saved.
 static void ClipSave(void)
@@ -977,6 +1023,7 @@ int main(int argc, char **argv)
 		Custom();
 		ClipSave();
 		Session();
+		Heartbeat();
 		VoiceTicket();
 	}
 	return QWL_TEST_END();
