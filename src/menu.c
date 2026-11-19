@@ -1335,8 +1335,9 @@ void M_Shutdown(void)
 
 void M_Draw(void)
 {
-	if (m_state == m_none || (key_dest != key_menu && !QWL_Host_PreviewWalking()) || m_state == m_proxy) {
-		return;   // (QWLeague: up over SET UP MY QUAKE's preview while it's walked, the keys the game's)
+	if (m_state == m_none || (key_dest != key_menu && !QWL_Host_PreviewWalking() && !(key_dest == key_console && m_state == m_qwleague))
+	    || m_state == m_proxy) {
+		return;   // (QWLeague: up over SET UP MY QUAKE's preview while it's walked, the keys the game's; and under the console, running on)
 	}
 
 	scr_copyeverything = 1;

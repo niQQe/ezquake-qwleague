@@ -840,9 +840,14 @@ static void SCR_DrawElements(void)
 			if (key_dest != key_menu) {
 				Menu_QWLeague_DrawOverlay();   // QWLeague: over the game (qwl_voice_hud.c: who's talking in voice)
 			}
+			if (key_dest == key_console) {
+				M_Draw();   // QWLeague: its screen under the console, running on (other menus aren't drawn with the console's keys)
+			}
 			SCR_DrawConsole();
 
-			M_Draw();
+			if (key_dest != key_console) {   // QWLeague: (with the console down, drawn under it above)
+				M_Draw();
+			}
 
 			QWL_Host_DrawLandFade();   // QWLeague: the match screen's way into the game, out of black
 		}

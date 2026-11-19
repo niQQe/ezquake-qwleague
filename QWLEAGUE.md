@@ -171,7 +171,7 @@ src/qwleague/
 | `qwl_sha256.c` / `.h` | SHA-256 and base64url, for the sign-in's PKCE challenge. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h`, `qwl_avatars.h`, `qwl_facets.h` (`tools/qwl_assets.py`), `qwl_font.h` (`tools/qwl_charset.py`). |
 | **elsewhere** | |
-| `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the overlay over the game (the voice HUD); Quake's menu sound (`misc/menu2.wav`) not played as the screen comes up (it has its own). |
+| `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the overlay over the game (the voice HUD); Quake's menu sound (`misc/menu2.wav`) not played as the screen comes up (it has its own); the screen drawn under the console while the console's down over it (it runs on: `M_Draw` lets `m_qwleague` through with the console's keys, `cl_screen.c` draws it before the console then). |
 | `src/snd_main.c`, `src/snd_voip.c` | Upstream, wired: the game's sound opens and closes its devices under voice's audio lock (`QWL_Voice_AudioLock`). |
 | `tools/qwl_*` | The asset bakers, the dev loop, the review checks, the 3D model pipeline (*Assets and the dev loop*). |
 | `tools/tests/` | The tests (`qwl_dev.sh test`, `run.sh`): our engine-side units built natively with the sanitizers against a stub engine (`stub/`) and a fake network (`fake_api.c`); known answers, the API's cache under the thread sanitizer, fuzz targets with their corpora; `fixtures/` the API's real answers (`capture.sh` refreshes them). |

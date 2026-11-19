@@ -338,10 +338,12 @@ void Menu_QWLeague_DrawOverlay(void)
 	UI_FinishOverlay();
 }
 
+// The screen, each frame it's up — the console over it too (it runs on under
+// the console: toasts, the ready check, what's live; the pointer the console's).
 void Menu_QWLeague_Draw(void)
 {
 	float dt, splash;
-	qbool splash_going;
+	qbool splash_going, console = key_dest == key_console;
 
 	UI_BeginFrame();
 	Footer_Update();   // (where the pages end, for all of the frame)
@@ -402,9 +404,10 @@ void Menu_QWLeague_Draw(void)
 	if (splash > 0) Splash_Draw(splash);
 	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
 
-	Draw_Pointer(1.0f);
+	if (!console) Draw_Pointer(1.0f);
 
 	UI_EndFrame(); // hover resolves against the regions this frame registered
+	if (console) qwl_ui.hover = 0;   // (nothing under the pointer: it's the console's)
 	Hover_Tick();
 	if (QWL_API_SignedIn()) {
 		Preload_Startup();
@@ -518,13 +521,8 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		else if (cls.state >= ca_active) { key_dest = key_game; m_state = m_none; }
 		return;
 	}
-	if (console_key) {
-		if (After_Up()) {   // after a map: the console over its views, the screen kept (the console's own toggle back to them)
-			Cbuf_AddText("toggleconsole\n");
-			return;
-		}
-		key_dest = key_console;
-		m_state = m_none;
+	if (console_key) {   // the console over the screen (after a map: over its views), which runs on under it; its toggle back to it
+		Cbuf_AddText("toggleconsole\n");
 		return;
 	}
 	// signed out: the sign-in owns the keyboard (typing, TAB between fields, ENTER)
