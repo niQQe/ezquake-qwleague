@@ -2,7 +2,8 @@
 QWLeague screen — a fetch that isn't in, in place of what it would show
 (Draw_Fetch): on its way, the spinner once it's taken a moment and that the
 server's slow after a while; failed, why and TRY AGAIN. And a page with
-nothing to show (Draw_EmptyPanel). Siblings: qwl_menu_common.c and the rest
+nothing to show (Draw_EmptyPanel); the spinner itself, and ENTERING ...
+beside it (the match flow's). Siblings: qwl_menu_common.c and the rest
 qwl_menu.h lists.
 */
 
@@ -136,4 +137,42 @@ void Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int butt
 	UI_TextBox(Rect(r.x, r.y + WP(64), r.w, 0), h, HA_CENTER, VA_TOP, title);
 	UI_TextBox(Rect(r.x, r.y + WP(64) + UI_CapHeight(h) + WP(16), r.w, 0), b, HA_CENTER, VA_TOP, line);
 	if (label) UI_Button(button, Rect(r.x + r.w / 2 - WP(100), r.y + WP(160), WP(200), WP(48)), BTN_PRIMARY, label, 0);
+}
+
+// ---------------------------------------------------------------------------
+// the spinner, and ENTERING ... beside it
+
+#define SPIN_TURN    1.1     // the spinner: seconds its blades take round...
+#define SPIN_TRI     2.6     // ...its triangle, the other way
+// What's being entered (ENTERING LOBBY, ENTERING GAME) in caps, the spinner
+// beside it, centred in band (cut to it), dx off its middle: the ready
+// modal's, the join modal's.
+void Draw_Entering(qwl_rect_t band, const char *what, float dx)
+{
+	qwl_text_t m = THead(QWL_ENTER_PX, COL_WHITE);
+	const float gap = 22;
+	float tw, x;
+	m.track = QWL_ENTER_TRACK;
+	tw = UI_TextWidth(m, what);
+	x = band.x + band.w / 2 - (tw + gap + 2 * QWL_SPIN_R) / 2 + dx;
+	UI_ClipBegin(band);
+	UI_TextBox(Rect(x, band.y, tw, band.h), m, HA_LEFT, VA_MIDDLE, what);
+	Draw_Spinner(x + tw + gap + QWL_SPIN_R, band.y + band.h / 2, QWL_SPIN_R);
+	UI_ClipEnd();
+}
+
+// The spinner (three blades round a triangle turning the other way,
+// breathing), r its radius, centred at (cx, cy).
+void Draw_Spinner(float cx, float cy, float r)
+{
+	Draw_SpinnerTint(cx, cy, r, COL_WHITE);
+}
+
+void Draw_SpinnerTint(float cx, float cy, float r, color_t tint)
+{
+	double t = UI_AnimTime();
+	float breathe = 0.86f + 0.14f * (float)sin(t * 3.1);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(t / SPIN_TURN, 1.0) * 2 * M_PI), tint, 1.0f);
+	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri",
+	           (float)(-fmod(t / SPIN_TRI, 1.0) * 2 * M_PI), tint, 0.9f);
 }

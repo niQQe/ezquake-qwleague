@@ -90,3 +90,18 @@ void QWL_TableFull(const char *table, int size)
 	(void)size;
 	qwl_test_table_full++;
 }
+
+// The engine's allocators: never NULL (the engine's Sys_Error, here an abort).
+static void *Have(void *p)
+{
+	if (!p) {
+		fprintf(stderr, "stub: out of memory\n");
+		abort();
+	}
+	return p;
+}
+
+void *Q_malloc(size_t n) { return Have(malloc(n)); }
+void *Q_calloc(size_t n, size_t size) { return Have(calloc(n, size)); }
+void *Q_realloc(void *p, size_t n) { return Have(realloc(p, n)); }
+char *Q_strdup(const char *s) { return (char *)Have(strdup(s)); }

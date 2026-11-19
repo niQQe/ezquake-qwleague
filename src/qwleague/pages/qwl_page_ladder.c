@@ -290,7 +290,7 @@ static float Draw_LadderEmpty(qwl_rect_t win)
 	k.track = 0.35f; hd.track = 0.02f;
 	UI_Box(r, COL_ROW);
 	a = PushAlpha(LE_ART_A);
-	Draw_ModeArtRight(base, r, RInset(r, 1), 99, true);
+	Match_DrawModeArtRight(base, r, RInset(r, 1), 99, true);
 	PopAlpha(a);
 	x = r.x + 56;
 	y = r.y + (r.h - (UI_CapHeight(k) + 18 + UI_CapHeight(hd) + 18 + UI_CapHeight(b) + (ladder_season ? 0 : 34 + 46))) / 2;

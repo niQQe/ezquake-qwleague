@@ -121,7 +121,7 @@ static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
 	int mi = Match_ModeIndex(mode);
 	qbool play = UI_Hover() == id;
 	float t = Match_ModeArtTime(&hm_art_clock, id, play);
-	Draw_ModeArtRight(mi >= 0 ? Match_BaseOf(mi) : 0, r, r, t, !play || t <= 0);
+	Match_DrawModeArtRight(mi >= 0 ? Match_BaseOf(mi) : 0, r, r, t, !play || t <= 0);
 }
 
 // A tile (after Overwatch's): its art filling it (cropped, never

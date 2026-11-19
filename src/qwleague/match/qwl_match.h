@@ -97,6 +97,8 @@ color_t      Match_ModeColorOf(const char *id);  // ...its colour (a premade tea
 color_t      Match_PickedColor(void);            // ...the picked queue's mode's (PLAY's ground takes it)...
 color_t      Match_QueueColor(int i);            // ...queue i you're in's (none: the picked one's)
 void         Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool idle);   // its living art, t into its sequence, cut to clip (idle: still and grey)
+// ...on a tile's or a panel's right, as PLAY's tile has it (the words on its left)
+void         Match_DrawModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle);
 // ...playing while the pointer's on it (PLAY's tiles, HOME's, the profile's mode rows): the
 // moment of its sequence for `key` of a list (hot: the pointer on it now; 99, its end, while it
 // isn't). c: the list's clock, the one playing and since when.

@@ -51,6 +51,7 @@ static qbool        mocking;                // a qwl_mock state on show (till `q
 static int          mock_id;                // (mock) its match: a new one, new faces (Match_Id)
 static double       drawn_at;               // the series' maps came in (UI_Now; 0: not yet): the lobby's reveal runs from here...
 static double       drawn_real;             // ...(curtime: what the join waits on at the latest)...
+TRANSIENT static int drawn_warmed;          // ...its maps' announcer lines loaded ahead so far, one a frame (the intro says them)
 static qbool        saw_vote;               // ...the vote seen here (else the reveal's news to no one: skipped)
 static int          seen_session;           // the server's match last seen (another: its draw and vote are to come)
 static int          joined_for;             // the match whose server's been joined (from the lobby; in the game, the box's REJOIN)...
@@ -265,6 +266,14 @@ static void Queue_Drawn(void)
 	if (drawn_at || !mm.n_series) return;
 	drawn_at = UI_Now() - (saw_vote ? 0 : MS_LATE_DRAW);
 	drawn_real = curtime;
+	drawn_warmed = 0;
+}
+
+// The draw's maps' announcer lines loaded ahead, one a frame: none stalls the
+// intro as it's first said.
+static void Drawn_Warm(void)
+{
+	if (drawn_at && drawn_warmed < mm.n_series && drawn_warmed < QWL_MM_SERIES) UI_SoundMapPreload(mm.series[drawn_warmed++].map);
 }
 
 // The series you played in over: its end's run (After_End: VICTORY / DEFEAT,
@@ -477,6 +486,7 @@ qwl_match_want_t Match_Think(void)
 	const qwl_result_t *r = Result_Last();
 	qwl_match_want_t w;
 	Server_Forget();   // (first: a join this frame queues its connect after it)
+	Drawn_Warm();
 	if (mocking && QWL_API_HasSession()) {   // a real match found while a mock's on show: the mock goes (its ready check can't wait)
 		QWL_API_Matchmaking(&mm);
 		if (mm.phase == QWL_MM_MATCH && mm.status == QWL_SS_READY_CHECK) Match_MockIdle();

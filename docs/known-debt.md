@@ -11,7 +11,8 @@ Counts are as of this file's last edit.
     split from it yet.
   - The voice wire's AES-GCM (Windows' bcrypt) is tested only against a
     live relay.
-  - Nothing runs `gcc -fanalyzer`.
+  - `gcc -fanalyzer` (the check's) reaches only the engine files the tests
+    build natively; the rest need the engine.
   - Parsers of outside data with no test or fuzz target: the match session
     (`MM_ParseSession`, `qwl_api_matchmaking.c`), the voice
     ticket (`qwl_api_voice.c`), the clip resolver's answer (`qwl_clip.c`),
@@ -63,14 +64,8 @@ Counts are as of this file's last edit.
   tab width 4, mostly draw calls.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
-- **Layer violations between the match flow and the screen:**
-  - the match views, and the helper `qwl_fetch.c`, call the shell's
-    `Draw_Entering` / `Draw_Spinner` (`qwl_menu_shell.c`), which belong
-    with the shared helpers;
-  - the helper `qwl_menu_common.c` calls the match flow's
-    `Match_DrawModeArt`, which belongs with the helpers;
-  - `qwl_menu.h` declares the shell and the helpers together, so
-    `qwl_match.h`'s include of it reaches both.
+- **Layers:** `qwl_menu.h` declares the shell and the helpers together, so
+  `qwl_match.h`'s include of it reaches both (the header split's to fix).
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:
@@ -79,11 +74,6 @@ Counts are as of this file's last edit.
 - **No clean shutdown:** `host.c` calls `QWL_API_Shutdown`, which hangs up
   the event stream, but the request workers and the other pools aren't
   drained before `curl_global_cleanup`.
-
-**Memory, threads, errors**
-- **A map's announcer line loads as it plays** (`UI_SoundMap`): there's
-  one per map, so it isn't loaded ahead as the UI's own sounds are
-  (`UI_SoundsWarm`), and its first play can stall a frame.
 
 **Input, text, numbers**
 - **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**

@@ -267,40 +267,6 @@ static float Draw_Account(void)
 	return bell.x;
 }
 
-#define SPIN_TURN    1.1     // the spinner: seconds its blades take round...
-#define SPIN_TRI     2.6     // ...its triangle, the other way
-// What's being entered (ENTERING LOBBY, ENTERING GAME) in caps, the spinner
-// beside it, centred in band (cut to it), dx off its middle: the ready
-// modal's, the join modal's.
-void Draw_Entering(qwl_rect_t band, const char *what, float dx)
-{
-	qwl_text_t m = THead(QWL_ENTER_PX, COL_WHITE);
-	const float gap = 22;
-	float tw, x;
-	m.track = QWL_ENTER_TRACK;
-	tw = UI_TextWidth(m, what);
-	x = band.x + band.w / 2 - (tw + gap + 2 * QWL_SPIN_R) / 2 + dx;
-	UI_ClipBegin(band);
-	UI_TextBox(Rect(x, band.y, tw, band.h), m, HA_LEFT, VA_MIDDLE, what);
-	Draw_Spinner(x + tw + gap + QWL_SPIN_R, band.y + band.h / 2, QWL_SPIN_R);
-	UI_ClipEnd();
-}
-
-// The spinner (three blades round a triangle turning the other way,
-// breathing), r its radius, centred at (cx, cy).
-void Draw_Spinner(float cx, float cy, float r)
-{
-	Draw_SpinnerTint(cx, cy, r, COL_WHITE);
-}
-
-void Draw_SpinnerTint(float cx, float cy, float r, color_t tint)
-{
-	double t = UI_AnimTime();
-	float breathe = 0.86f + 0.14f * (float)sin(t * 3.1);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), 2 * r, 2 * r), "spin-blades", (float)(fmod(t / SPIN_TURN, 1.0) * 2 * M_PI), tint, 1.0f);
-	UI_PicSpin(RCentered(Rect(cx, cy, 0, 0), r * breathe, r * breathe), "spin-tri", (float)(-fmod(t / SPIN_TRI, 1.0) * 2 * M_PI), tint, 0.9f);
-}
-
 // PLAY while you're in your match (on its server or not): not a search — IN
 // MATCH, still; off its server, REJOIN, a red dot breathing beside it.
 #define IM_DOT       7       // the red dot's radius

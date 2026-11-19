@@ -420,21 +420,31 @@ void UI_SoundsWarm(void)
 	Snd_Of((qwl_snd_t)snd_warmed++);
 }
 
-// The announcer saying a map's name, on a channel of its own past the UI's.
-// The name reaches a path: letters, digits and _ only (the server's map, the
-// API's); a map it has no file for stays silent (looked for first: the
-// engine keeps a slot for every sound it's asked for, and complains).
-void UI_SoundMap(const char *map)
+// The announcer's line for a map, loaded. The name reaches a path: letters,
+// digits and _ only (the server's map, the API's); a map it has no file for
+// has none (looked for first: the engine keeps a slot for every sound it's
+// asked for, and complains). NULL: none.
+static sfx_t *Snd_MapOf(const char *map)
 {
 	char path[MAX_QPATH];
 	const char *c;
-	sfx_t *sfx;
-	if (!snd_initialized || !snd_started || !map[0]) return;
-	for (c = map; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_') return;
-	if (snprintf(path, sizeof(path), "qwl/map/%s.wav", map) >= (int)sizeof(path)) return;
-	if (!FS_FLocateFile(va("sound/%s", path), FSLFRT_IFFOUND, NULL)) return;
-	if ((sfx = S_PrecacheSound(path)) != NULL)
-		S_StartSound(cl.playernum + 1, QWL_SND_CHAN + QWL_SND_COUNT, sfx, vec3_origin, Snd_Volume(SND_INTRO_GAIN), 0);
+	if (!snd_initialized || !snd_started || !map[0]) return NULL;
+	for (c = map; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_') return NULL;
+	if (snprintf(path, sizeof(path), "qwl/map/%s.wav", map) >= (int)sizeof(path)) return NULL;
+	if (!FS_FLocateFile(va("sound/%s", path), FSLFRT_IFFOUND, NULL)) return NULL;
+	return S_PrecacheSound(path);
+}
+
+// ...said, on a channel of its own past the UI's.
+void UI_SoundMap(const char *map)
+{
+	sfx_t *sfx = Snd_MapOf(map);
+	if (sfx) S_StartSound(cl.playernum + 1, QWL_SND_CHAN + QWL_SND_COUNT, sfx, vec3_origin, Snd_Volume(SND_INTRO_GAIN), 0);
+}
+
+void UI_SoundMapPreload(const char *map)
+{
+	Snd_MapOf(map);
 }
 
 // ---------------------------------------------------------------------------
@@ -585,16 +595,6 @@ int Season_Index(const qwl_season_opts_t *o, int id)
 void Season_Keep(const qwl_season_opts_t *o, int *id)
 {
 	if (o->listed && Season_Index(o, *id) < 0) *id = 0;
-}
-
-// ---------------------------------------------------------------------------
-// a mode's art
-
-#define MODE_ART_X 0.42f   // a mode's art on a tile: from this far across it to its right edge
-
-void Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle)
-{
-	Match_DrawModeArt(base, clip, Rect(r.x + r.w * MODE_ART_X, r.y, r.w * (1 - MODE_ART_X), r.h), t, idle);
 }
 
 // ---------------------------------------------------------------------------

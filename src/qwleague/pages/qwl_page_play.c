@@ -79,14 +79,14 @@ static void Draw_Waiting(float x, float y, int n)
 	UI_TextBox(Rect(r.x + WP(10) + ic + WP(6), r.y, w, h), t, HA_LEFT, VA_MIDDLE, s);
 }
 
-// A mode tile's art at its right (Draw_ModeArtRight), cut to the whole
+// A mode tile's art at its right (Match_DrawModeArtRight), cut to the whole
 // tile's rounded corners so nothing ends on a line: under the pointer (not
 // picked) it plays; picked, its end over its paint; else still and grey.
 static void Draw_TileArt(int base, qwl_rect_t tile)
 {
 	qbool picked = Play_Base() == base, play = UI_Hover() == HIT_TILE0 + base && !picked;   // under the pointer, not picked
 	float t = Match_ModeArtTime(&art_clock, base, play);
-	Draw_ModeArtRight(base, tile, tile, t, !picked && (!play || t <= 0));   // still and grey: not picked, nor yet playing
+	Match_DrawModeArtRight(base, tile, tile, t, !picked && (!play || t <= 0));   // still and grey: not picked, nor yet playing
 }
 
 static void Draw_ModeTile(int i, qwl_rect_t r)

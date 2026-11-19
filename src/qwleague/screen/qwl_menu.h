@@ -236,8 +236,9 @@ void UI_SoundLayered(qwl_snd_t s);   // ...on a free channel: one of its kind st
 void UI_SoundPreload(qwl_snd_t s);   // ...its file loaded now, not as it first plays (a view about to play a run of them)
 void UI_SoundsWarm(void);            // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
-// not a plain name: silent.
+// not a plain name: silent. ...its line loaded now, not as it first plays.
 void UI_SoundMap(const char *map);
+void UI_SoundMapPreload(const char *map);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
@@ -396,6 +397,14 @@ void  Draw_Fetch(qwl_rect_t r, qwl_ladder_state_t state, const char *what, const
 #define FETCH_PANEL_H WP(340)   // the box a page gives Draw_Fetch where its whole content would be
 int   Fetch_RetryId(void);   // a TRY AGAIN's own id this frame (each lights alone under the pointer)
 void  Fetch_Retry(void);     // TRY AGAIN pressed: what failed is asked for now, the spinner up meanwhile
+#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left...
+#define QWL_ENTER_PX    30    // ...its words this big (THead), tracked QWL_ENTER_TRACK (em) (the splash's SIGNING IN too)
+#define QWL_ENTER_TRACK 0.06f
+#define QWL_SPIN_R      17    // the spinner's radius (the queue's, ENTERING ...'s, the splash's)
+void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius
+void  Draw_SpinnerTint(float cx, float cy, float r, color_t tint);   // ...in another colour
+// ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
+void  Draw_Entering(qwl_rect_t band, const char *what, float dx);
 // A page with nothing to show (fetched, empty), in place of what it would:
 // a panel, what's missing big (title, caps), a line on why, and the button
 // (id, its label) to the way out of it (label NULL: none).
@@ -537,9 +546,6 @@ typedef struct {
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now);   // rebuilt only when what they come from changed
 int  Season_Index(const qwl_season_opts_t *o, int id);                 // the option showing season id, -1 none
 void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id back to the live one (0) once the list's in without it
-// A mode's living art on a tile's or a panel's right, as PLAY's tile has it
-// (the words on its left), cut to clip: t into its sequence (idle: still and grey).
-void  Draw_ModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle);
 // The facets (stage-poly, low-poly): the pattern's place laid from (x, y), w
 // wide; its facets lighting in waves in c over it, cut to clip (fade: out to
 // the right 1, the left -1, or not 0); and a band of them in r (its top
@@ -606,13 +612,6 @@ void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so ove
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
 float QueueBox_RestTop(void);   // ...its top at rest, without the voice row: what a page centres against
-#define QWL_ENTER_SLIDE 23    // ENTERING ... sliding in from this far left...
-#define QWL_ENTER_PX    30    // ...its words this big (THead), tracked QWL_ENTER_TRACK (em) (the splash's SIGNING IN too)
-#define QWL_ENTER_TRACK 0.06f
-#define QWL_SPIN_R      17    // the spinner's radius (the queue's, ENTERING ...'s, the splash's)
-void  Draw_Spinner(float cx, float cy, float r);   // the queue's spinner, r its radius
-void  Draw_SpinnerTint(float cx, float cy, float r, color_t tint);   // ...in another colour
-void  Draw_Entering(qwl_rect_t band, const char *what, float dx);   // ENTERING ..., the spinner beside it, centred in band (cut to it), dx off its middle
 
 // ---- signin (qwl_page_signin.c): the card shown while signed out
 void  Signin_Init(void);   // its fields, empty

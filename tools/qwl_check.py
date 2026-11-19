@@ -29,11 +29,17 @@ Fails on:
               ours. Its configuration is the build's (win64, _WIN32, the
               renderer and AVIF on). Suppress a false one inline with
               `// cppcheck-suppress <id> ; why` on the line before.
+  analyzer    a gcc -fanalyzer finding in an engine file the tests build
+              natively (tools/tests/run.sh's sources, the API's pings and
+              voice, the voice wire) that the change touches — with --all,
+              in every one. Built against the stub engine as the tests are.
   persist     a variable a page or the screen keeps at file scope that's
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
 
 Warns on:
+  analyzer    no native gcc / pkg-config with sdl2, jansson and opus: the
+              analyzer pass skipped
   static      a function a qwl header declares that only the file defining
               it uses (and no macro of its header): it belongs static there
   art         an asset the baker makes (tools/qwl_assets.py) that no string in
@@ -238,6 +244,44 @@ def check_cppcheck(everything):
         return ['cppcheck: not installed — sudo apt install cppcheck']
     return ['cppcheck: ' + l for l in (r.stdout + r.stderr).splitlines() if re.match(r'^src/\S+:\d+: ', l)]
 
+TESTS = os.path.join(ROOT, 'tools', 'tests')
+# built for the tests another way (included by a test, or by tools/voice/)
+ANALYZE_ALSO = ('api/qwl_api_pings.c', 'api/qwl_api_voice.c', 'qwl_voice_net.c')
+
+def analyze_files():
+    """The engine files the tests build natively: run.sh's, and ANALYZE_ALSO."""
+    eng = os.path.join(QWL, 'engine')
+    names = re.findall(r'\$(ENG|API)/([a-z0-9_]+\.c)', read(os.path.join(TESTS, 'run.sh')))
+    files = {os.path.join(eng, 'api' if d == 'API' else '', n) for d, n in names}
+    files |= {os.path.join(eng, p) for p in ANALYZE_ALSO}
+    return sorted(os.path.normpath(p) for p in files if os.path.exists(p))
+
+def analyze_one(f, flags):
+    r = subprocess.run(['gcc', '-std=gnu89', '-D_GNU_SOURCE', '-fanalyzer', '-c', f, '-o', os.devnull] + flags,
+                       cwd=TESTS, capture_output=True, text=True)
+    if r.returncode:   # (it didn't build: say so, not pass as clean)
+        first = next((l for l in r.stderr.splitlines() if 'error' in l), r.stderr.strip()[:200])
+        return ['analyzer: %s: did not build for the analyzer: %s' % (rel(f), first.replace(ROOT + os.sep, ''))]
+    return ['analyzer: %s' % l.replace(ROOT + os.sep, '') for l in r.stderr.splitlines() if '[-Wanalyzer' in l]
+
+def check_analyzer(everything):
+    """gcc -fanalyzer over the change's natively built engine files (every one with --all).
+    Returns (failures, warnings)."""
+    files = analyze_files()
+    if not everything:
+        touched = {os.path.normpath(p) for p in changed_lines()}
+        files = [f for f in files if f in touched]
+    if not files:
+        return [], []
+    cfg = subprocess.run(['pkg-config', '--cflags', 'sdl2', 'jansson', 'opus'], capture_output=True, text=True) \
+        if shutil.which('gcc') and shutil.which('pkg-config') else None
+    if not cfg or cfg.returncode:
+        return [], ['analyzer: skipped: no native gcc / pkg-config with sdl2, jansson and opus']
+    eng = os.path.join(QWL, 'engine')
+    flags = ['-I' + TESTS, '-I' + os.path.join(TESTS, 'stub'), '-I' + eng, '-I' + os.path.join(eng, 'api')] + shlex.split(cfg.stdout)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        return [l for out in pool.map(lambda f: analyze_one(f, flags), files) for l in out], []
+
 def check_art():
     code = '\n'.join(strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True))
     lits = set(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
@@ -252,8 +296,10 @@ def check_art():
 def main():
     everything = '--all' in sys.argv[1:]
     exports, statics = check_exports()
+    analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
-    warns = statics + check_art()
+    fails += analyzed
+    warns = statics + unanalyzed + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)
     print('qwl_check: %d failure%s, %d warning%s%s' % (len(fails), '' if len(fails) == 1 else 's', len(warns),

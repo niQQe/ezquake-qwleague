@@ -30,10 +30,12 @@ typedef enum { false, true } qbool;
 #define LittleLong(x)  (x)   // (the tests run little-endian, as the client does)
 #define LittleShort(x) (x)
 #define LittleFloat(x) (x)
-#define Q_malloc(n)     malloc(n)
-#define Q_calloc(n, s)  calloc((n), (s))
-#define Q_realloc(p, n) realloc((p), (n))
-#define Q_strdup(s)     strdup(s)
+// The engine's allocators end the game rather than return NULL (Sys_Error):
+// these abort the test the same way, and say so to the analyzer.
+void *Q_malloc(size_t n) __attribute__((returns_nonnull, malloc));
+void *Q_calloc(size_t n, size_t size) __attribute__((returns_nonnull, malloc));
+void *Q_realloc(void *p, size_t n) __attribute__((returns_nonnull));
+char *Q_strdup(const char *s) __attribute__((returns_nonnull, malloc));
 #define Q_free(p)       do { free(p); (p) = NULL; } while (0)
 size_t strlcpy(char *dst, const char *src, size_t size);
 size_t strlcat(char *dst, const char *src, size_t size);

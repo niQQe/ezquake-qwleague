@@ -207,6 +207,13 @@ void Match_DrawModeArt(int base, qwl_rect_t clip, qwl_rect_t box, float t, qbool
 	Draw_Art(ArtOf(base), base, clip, box, t, idle, 1.0f);
 }
 
+#define MO_ART_X 0.42f   // a mode's art on a tile: from this far across it to its right edge
+
+void Match_DrawModeArtRight(int base, qwl_rect_t r, qwl_rect_t clip, float t, qbool idle)
+{
+	Match_DrawModeArt(base, clip, Rect(r.x + r.w * MO_ART_X, r.y, r.w * (1 - MO_ART_X), r.h), t, idle);
+}
+
 #define MO_ART_AT 0.06f   // a mode's art plays this long after the pointer's on it
 
 float Match_ModeArtTime(qwl_art_clock_t *c, int key, qbool hot)

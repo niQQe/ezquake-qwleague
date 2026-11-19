@@ -1038,7 +1038,9 @@ construction, not by optimisation later.
     - a common synchronous load in UI code;
     - `SDL_CreateThread` outside the pool and loaders;
     - page state neither `PERSIST`ed nor `TRANSIENT`;
-    - a `cppcheck` finding in a `.c` file the change touches (below).
+    - a `cppcheck` finding in a `.c` file the change touches (below);
+    - a `gcc -fanalyzer` finding in an engine file the tests build natively
+      that the change touches (below).
   - **It warns on** a header export only its own file uses, and on baked
     art no string names. Don't add a warning; the ones it prints today are
     debt.
@@ -1057,7 +1059,8 @@ apt install cppcheck`; a user-local one in `~/.local/bin`, or
 - Two checks are off on purpose: `variableScope` (we declare at a block's
   top, section 7) and `strdupCalled` (Windows' `_strdup` isn't portable).
 - Engine and parser changes also pass `gcc -fanalyzer` on the files
-  touched.
+  touched. The check runs it over those the tests build natively (built
+  against the stub engine, as the tests are); the rest by hand.
 
 **Tests** (`tools/tests/`, run by `tools/qwl_dev.sh test` and by CI). Our
 engine-side units build natively with gcc (gnu89), the check's strict
