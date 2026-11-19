@@ -731,7 +731,8 @@ static void Schedule_Kind(int i)
 	UI_Sound(QWL_SND_TICK);
 }
 
-static const qwl_navtabs_t schedule_subnav = { Schedule_KindLabel, SC_KINDS, Schedule_KindNow, Schedule_Kind };
+static const qwl_navtabs_t schedule_subnav = { .label = Schedule_KindLabel, .count = SC_KINDS,
+                                               .selected = Schedule_KindNow, .pick = Schedule_Kind };
 
 const qwl_page_t page_schedule = { .draw = Draw_Schedule, .enter = Schedule_Enter, .click = Schedule_Click, .key = Schedule_Key,
                                    .scroll = &sc_scroll, .prefetch = Schedule_Prefetch, .command = Schedule_Command,

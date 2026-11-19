@@ -6,6 +6,7 @@ the shared machinery: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 
 // A clan as the directory and its own page list it.
 static void ParseClanRow(json_t *c, qwl_clan_t *o)
@@ -25,7 +26,7 @@ static void ParseClanRow(json_t *c, qwl_clan_t *o)
 	o->member_count = QWLA_JInt(c, "member_count");
 	o->online_count = QWLA_JInt(c, "online_count");
 	json_array_foreach(brief, i, b) {
-		if (o->brief_count >= QWL_CLAN_BRIEF) break;
+		if (o->brief_count >= QWL_CLAN_BRIEF) { QWL_TableFull("a clan card's members shown (QWL_CLAN_BRIEF)", QWL_CLAN_BRIEF); break; }
 		QWLA_CopyStr(b, "username", o->brief[o->brief_count].username, sizeof(o->brief[0].username));
 		QWLA_CopyStr(b, "avatar_id", o->brief[o->brief_count].avatar, sizeof(o->brief[0].avatar));
 		o->brief[o->brief_count].online = json_is_true(json_object_get(b, "online"));
@@ -39,14 +40,14 @@ static void Parse_Clans(json_t *root, void *out)
 	json_t *tot = json_object_get(root, "totals"), *e;
 	size_t i;
 	json_array_foreach(json_object_get(root, "items"), i, e) {
-		if (L->count >= QWL_CLANS_MAX) break;
+		if (L->count >= QWL_CLANS_MAX) { QWL_TableFull("clans in a list (QWL_CLANS_MAX)", QWL_CLANS_MAX); break; }
 		ParseClanRow(e, &L->clans[L->count++]);
 	}
 	L->total_clans = QWLA_JInt(tot, "clans");
 	L->total_members = QWLA_JInt(tot, "members");
 	L->total_online = QWLA_JInt(tot, "online");
 	json_array_foreach(json_object_get(root, "countries"), i, e) {
-		if (L->country_count >= QWL_CLAN_COUNTRIES) break;
+		if (L->country_count >= QWL_CLAN_COUNTRIES) { QWL_TableFull("a clan's countries (QWL_CLAN_COUNTRIES)", QWL_CLAN_COUNTRIES); break; }
 		QWLA_CopyStr(e, "code", L->country[L->country_count++], sizeof(L->country[0]));
 	}
 }
@@ -61,7 +62,7 @@ static void Parse_ClanDetail(json_t *root, void *out)
 	D->captain_id = QWLA_JInt(root, "captain_id");
 	json_array_foreach(json_object_get(root, "members"), i, m) {
 		qwl_member_t *o;
-		if (D->member_count >= QWL_CLAN_MEMBERS) break;
+		if (D->member_count >= QWL_CLAN_MEMBERS) { QWL_TableFull("a clan's members (QWL_CLAN_MEMBERS)", QWL_CLAN_MEMBERS); break; }
 		o = &D->members[D->member_count++];
 		o->user_id = QWLA_JInt(m, "user_id");
 		QWLA_CopyStr(m, "username", o->username, sizeof(o->username));

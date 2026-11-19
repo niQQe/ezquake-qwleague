@@ -595,8 +595,11 @@ static float Nt_Words(qwl_rect_t r, const qwl_notif_t *n, const char *kick, cons
 	const char *body = Nt_Body(n);
 	kt.track = 0.3f; wt.track = 0.25f;
 	if (when) {
+		float room;
 		when = va("  -  %s", when);
-		kw = min(UI_TextWidth(kt, kick), end - WP(12) - x - UI_TextWidth(wt, when));
+		room = end - WP(12) - x - UI_TextWidth(wt, when);   // (the kicker's, left of when)
+		kw = UI_TextWidth(kt, kick);
+		kw = min(kw, room);
 		UI_TextFit(x, y + WP(2), kt, kw, kick);
 		UI_TextAt(x + kw, y + WP(2), wt, when);
 	}

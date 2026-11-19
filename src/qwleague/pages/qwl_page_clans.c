@@ -591,7 +591,7 @@ static void Clans_Pick(int i)
 	Clans_Mode(i);
 }
 
-static const qwl_navtabs_t clans_subnav = { Clans_ModeLabel, 2, Clans_ModeNow, Clans_Pick };
+static const qwl_navtabs_t clans_subnav = { .label = Clans_ModeLabel, .count = 2, .selected = Clans_ModeNow, .pick = Clans_Pick };
 
 // The ground's colour: a clan open, its own (its kit's shirt); the directory, greys.
 static color_t Clans_Ground(void)
@@ -613,7 +613,8 @@ static void Clans_BackOut(void)
 	else Page_Go(TAB_HOME);
 }
 
-static const qwl_navtabs_t clans_topnav = { Clans_TabLabel, 1, NULL, NULL };   // (one tab: none to say is picked, nothing to pick)
+// (one tab: none to say is picked, nothing to pick)
+static const qwl_navtabs_t clans_topnav = { .label = Clans_TabLabel, .count = 1, .selected = NULL, .pick = NULL };
 
 // Its keys along the footer: a clan's, or the directory's.
 static const char *Clans_Hint(void)

@@ -549,7 +549,8 @@ static const char *Ladder_ModeLabel(int i)
 	return qwl_modes[i].label;
 }
 
-static const qwl_navtabs_t ladder_topnav = { Ladder_ModeLabel, QWL_MODES, Ladder_ModeNow, Ladder_Mode };
+static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = QWL_MODES,
+                                             .selected = Ladder_ModeNow, .pick = Ladder_Mode };
 
 static const char *Ladder_Hint(void)
 {

@@ -551,7 +551,8 @@ static void Recent_Mode(int i)
 	Rc_Filter(rc_type, i, rc_region, 0);
 }
 
-static const qwl_navtabs_t recent_subnav = { Recent_ModeLabel, RC_MODES, Recent_ModeNow, Recent_Mode };
+static const qwl_navtabs_t recent_subnav = { .label = Recent_ModeLabel, .count = RC_MODES,
+                                             .selected = Recent_ModeNow, .pick = Recent_Mode };
 
 const qwl_page_t page_recent = { .draw = Draw_Recent, .enter = Recent_Enter, .click = Recent_Click, .key = Recent_Key,
                                  .scroll = &rc_scroll, .hover = Recent_Hover, .prefetch = Recent_Prefetch, .command = Recent_Command,

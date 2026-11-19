@@ -7,6 +7,7 @@ the shared machinery: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 
 static void ParseTourn(json_t *e, qwl_tourn_t *o)
 {
@@ -71,7 +72,7 @@ static void Parse_Tourns(json_t *r, void *out)
 	json_t *e;
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
-		if (o->count >= QWL_TOURN_MAX) break;
+		if (o->count >= QWL_TOURN_MAX) { QWL_TableFull("tournaments (QWL_TOURN_MAX)", QWL_TOURN_MAX); break; }
 		ParseTourn(e, &o->items[o->count++]);
 	}
 }
@@ -87,7 +88,7 @@ static void Parse_TDetail(json_t *r, void *out)
 		strlcpy(o->map_pool[o->map_count++], json_string_value(e), sizeof(o->map_pool[0]));
 	}
 	json_array_foreach(json_object_get(r, "divisions"), i, e) {
-		if (o->div_count >= QWL_TDIV_MAX) break;
+		if (o->div_count >= QWL_TDIV_MAX) { QWL_TableFull("a tournament's divisions (QWL_TDIV_MAX)", QWL_TDIV_MAX); break; }
 		o->divs[o->div_count].id = QWLA_JInt(e, "id");
 		o->divs[o->div_count].ordinal = QWLA_JInt(e, "ordinal");
 		o->divs[o->div_count].team_count = QWLA_JInt(e, "team_count");
@@ -106,7 +107,7 @@ static void Parse_TStand(json_t *r, void *out)
 	json_t *e;
 	size_t i;
 	json_array_foreach(json_object_get(r, "standings"), i, e) {
-		if (o->count >= QWL_TTEAM_MAX) break;
+		if (o->count >= QWL_TTEAM_MAX) { QWL_TableFull("a tournament's teams (QWL_TTEAM_MAX)", QWL_TTEAM_MAX); break; }
 		o->rows[o->count].rank = QWLA_JInt(e, "rank");
 		o->rows[o->count].wins = QWLA_JInt(e, "wins");
 		o->rows[o->count].losses = QWLA_JInt(e, "losses");
@@ -126,7 +127,7 @@ static void Parse_TFixes(json_t *r, void *out)
 	json_t *e;
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
-		if (o->count >= QWL_TFIX_MAX) break;
+		if (o->count >= QWL_TFIX_MAX) { QWL_TableFull("a tournament's fixtures (QWL_TFIX_MAX)", QWL_TFIX_MAX); break; }
 		ParseFix(e, &o->items[o->count++]);
 	}
 }
@@ -154,7 +155,7 @@ static void Parse_TTeams(json_t *r, void *out)
 	json_t *e, *p;
 	size_t i, k;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
-		if (o->count >= QWL_TTEAM_MAX) break;
+		if (o->count >= QWL_TTEAM_MAX) { QWL_TableFull("a tournament's teams (QWL_TTEAM_MAX)", QWL_TTEAM_MAX); break; }
 		ParseSide(e, &o->teams[o->count].side);
 		json_array_foreach(json_object_get(e, "roster"), k, p) {
 			int n = o->teams[o->count].roster_n;

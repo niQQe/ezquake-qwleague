@@ -114,7 +114,7 @@ static void MDLFrame(qwlm_model_t *m, int f, int uv_floats, const byte *tv, int 
 				m->mins[k] = min(m->mins[k], v[k]);
 				m->maxs[k] = max(m->maxs[k], v[k]);
 			}
-			m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
+			m->radius = max(m->radius, sqrtf(v[0] * v[0] + v[1] * v[1]));
 		}
 	}
 }
@@ -332,19 +332,19 @@ static void MD3_Coords(qwlm_model_t *m, const md3_t *d, const qwlm_surface_t *ou
 static void MD3_Vertex(qwlm_model_t *m, const byte *x, float *v)
 {
 	unsigned short n = (unsigned short)Int16(x + 6);
-	float lat = ((n >> 8) & 255) * (2 * M_PI) / 255, lng = (n & 255) * (2 * M_PI) / 255;
+	float lat = ((n >> 8) & 255) * (2 * (float)M_PI) / 255, lng = (n & 255) * (2 * (float)M_PI) / 255;
 	int k;
 	v[0] = Int16(x) / 64.0f;
 	v[1] = Int16(x + 2) / 64.0f;
 	v[2] = Int16(x + 4) / 64.0f;
-	v[3] = cos(lat) * sin(lng);
-	v[4] = sin(lat) * sin(lng);
-	v[5] = cos(lng);
+	v[3] = cosf(lat) * sinf(lng);
+	v[4] = sinf(lat) * sinf(lng);
+	v[5] = cosf(lng);
 	for (k = 0; k < 3; ++k) {
 		m->mins[k] = min(m->mins[k], v[k]);
 		m->maxs[k] = max(m->maxs[k], v[k]);
 	}
-	m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
+	m->radius = max(m->radius, sqrtf(v[0] * v[0] + v[1] * v[1]));
 }
 
 // A surface's vertices in every frame.

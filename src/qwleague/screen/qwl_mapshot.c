@@ -100,10 +100,11 @@ const char *MapShot(const char *map)
 float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s)
 {
 	qwl_text_t sh = t;
+	float w = UI_TextWidth(t, s);
 	sh.color = QWL_RGB(HEX_BLACK, 200);
 	UI_TextFit(x + 1, y + 1, sh, room, s);
 	UI_TextFit(x, y, t, room, s);
-	return min(UI_TextWidth(t, s), room);
+	return min(w, room);
 }
 
 void Draw_FragBox(qwl_rect_t b, int frags, color_t swatch)

@@ -566,9 +566,11 @@ qbool UI_PicExists(const char *name)
 void UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c)
 {
 	byte v[4];
+	float a;
 	if (ClipHides(SX(x1), SY(y1)) || ClipHides(SX(x2), SY(y2))) return;
 	COLOR_TO_RGBA(QWLUI_Comp(c), v);
-	v[3] = (byte)bound(0, (int)(v[3] * Draw_MultiplyOverallAlpha(1.0f) + 0.5f), 255);   // (times 1: asks it, leaves it)
+	a = v[3] * Draw_MultiplyOverallAlpha(1.0f);   // (times 1: asks it, leaves it)
+	v[3] = (byte)bound(0, (int)(a + 0.5f), 255);
 	if (!v[3]) return;
 	Draw_AlphaLineRGB(SX(x1), SY(y1), SX(x2), SY(y2), max(1.0f, thick * qwl_ui.s), RGBA_TO_COLOR(v[0], v[1], v[2], v[3]));
 }

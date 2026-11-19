@@ -133,7 +133,8 @@ static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *t
 {
 	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = aspect > 0 ? max(r.w, r.h * aspect) * z : 0, ah = aspect > 0 ? aw / aspect : 0;
 	qwl_text_t tt = THead(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
-	float rw = right ? max(64.0f, UI_TextWidth(rt, right) + 16) : 0;   // the figure's room (the title stops short of it)
+	float rw = right ? UI_TextWidth(rt, right) + 16 : 0;   // the figure's room (the title stops short of it)
+	if (right) rw = max(64.0f, rw);
 	UI_GrowBegin(id, r);
 	UI_Region(id, r);
 	UI_Card(r, QWL_RGB(QWL_HEX_TILE, 255));

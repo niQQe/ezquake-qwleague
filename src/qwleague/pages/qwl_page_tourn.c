@@ -356,8 +356,8 @@ static void Tour_Leave(void)
 	else Page_Go(TAB_HOME);
 }
 
-static const qwl_navtabs_t tour_subnav = { Tour_ListLabel, 2, Tour_ListNow, Tour_ListPick };
-static const qwl_navtabs_t tour_topnav = { Tour_TabLabel, TOUR_TABS, Tour_TabNow, Tour_TabPick };
+static const qwl_navtabs_t tour_subnav = { .label = Tour_ListLabel, .count = 2, .selected = Tour_ListNow, .pick = Tour_ListPick };
+static const qwl_navtabs_t tour_topnav = { .label = Tour_TabLabel, .count = TOUR_TABS, .selected = Tour_TabNow, .pick = Tour_TabPick };
 
 const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .click = Tour_Click,
                                 .scroll = &tour_scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch, .command = Tour_Command,

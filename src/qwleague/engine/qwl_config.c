@@ -297,7 +297,8 @@ static qbool QWLC_Backup(qbool prune)
 		return false;
 	}
 	if (done) return true;
-	if (!(tm = localtime(&now)) || !strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H%M%S", tm)) {   // (main thread: localtime's buffer is the engine's)
+	// qwl-check: allow localtime ; the engine's side (LocalTm is the screen's): main thread, NULL checked
+	if (!(tm = localtime(&now)) || !strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H%M%S", tm)) {
 		Con_Printf("Couldn't name a backup for this time\n");
 		return false;
 	}

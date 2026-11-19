@@ -258,7 +258,8 @@ static float Room_SideReach(const qwl_roster_t *ro, int first, int n)
 	int i;
 	Room_SideText(n, &nt, &et);
 	for (i = first; i < first + n; i++) {
-		float nw = min((float)ROOM_NAME_W, UI_TextWidth(nt, QwPlain(ro->p[i].name))), ew = Room_EloW(et, ro->p[i].elo);
+		float nw = UI_TextWidth(nt, QwPlain(ro->p[i].name)), ew = Room_EloW(et, ro->p[i].elo);
+		nw = min((float)ROOM_NAME_W, nw);
 		w = max(w, max(nw, ew));
 	}
 	return n > 0 ? ROOM_SIDE_X + fs + ROOM_NAME_GAP + w : 0;
@@ -406,8 +407,9 @@ static void Room_Card(qwl_rect_t r, const qwl_live_t *g, int m, int mine, const 
 		x += 12 * k;
 		x += UI_LiveBadge(x, lcy - lh / 2, lh) + 10 * k;
 		if (clock[0]) {
+			float cw = UI_TextWidth(lt, clock);
 			UI_TextFit(x, lcy - UI_CapHeight(lt) / 2, lt, fr - x, clock);
-			x += min(UI_TextWidth(lt, clock), fr - x);
+			x += min(cw, fr - x);
 		}
 	}
 

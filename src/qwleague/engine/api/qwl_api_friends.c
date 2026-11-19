@@ -7,6 +7,7 @@ and the shared machinery: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 
 static void Parse_Friends(json_t *r, void *out)
 {
@@ -15,7 +16,7 @@ static void Parse_Friends(json_t *r, void *out)
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_friend_t *o;
-		if (F->count >= QWL_FRIENDS_MAX) break;
+		if (F->count >= QWL_FRIENDS_MAX) { QWL_TableFull("friends (QWL_FRIENDS_MAX)", QWL_FRIENDS_MAX); break; }
 		o = &F->items[F->count++];
 		o->user_id = QWLA_JInt(e, "user_id");
 		QWLA_CopyStr(e, "username", o->username, sizeof(o->username));
@@ -39,7 +40,7 @@ static void Parse_FReqs(json_t *r, void *out)
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_freq_t *o;
 		json_t *from = json_object_get(e, "from");
-		if (R->count >= QWL_FREQ_MAX) break;
+		if (R->count >= QWL_FREQ_MAX) { QWL_TableFull("friend requests (QWL_FREQ_MAX)", QWL_FREQ_MAX); break; }
 		o = &R->items[R->count++];
 		o->id = QWLA_JInt(e, "id");
 		v = json_object_get(e, "created_at");
@@ -56,7 +57,7 @@ static void Parse_Find(json_t *r, void *out)
 	json_t *e;
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
-		if (F->count >= QWL_FIND_MAX) break;
+		if (F->count >= QWL_FIND_MAX) { QWL_TableFull("players found (QWL_FIND_MAX)", QWL_FIND_MAX); break; }
 		if (json_is_string(e)) strlcpy(F->names[F->count++], json_string_value(e), sizeof(F->names[0]));
 	}
 }

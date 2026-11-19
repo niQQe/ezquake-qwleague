@@ -96,6 +96,7 @@ static void Cs_EditSend(const qwl_custom_t *L, unsigned what)
 static void Cs_MapAdd(const qwl_custom_t *L, const char *map)
 {
 	Cs_EditBegin(L);
+	// qwl-check: allow table ; the pool's full: the add does nothing (its list shows it full)
 	if (cs_edit.map_n >= QWL_CL_MAPS) return;
 	strlcpy(cs_edit.maps[cs_edit.map_n], map, sizeof(cs_edit.maps[0]));
 	cs_edit.bans[cs_edit.map_n++] = 0;   // (aim: the server lays its defaults on a map added)

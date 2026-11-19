@@ -6,6 +6,7 @@ the shared machinery: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 
 static void Parse_Notifs(json_t *r, void *out)
 {
@@ -15,7 +16,7 @@ static void Parse_Notifs(json_t *r, void *out)
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_notif_t *o;
 		json_t *d = json_object_get(e, "data"), *v;
-		if (N->count >= QWL_NOTIF_MAX) break;
+		if (N->count >= QWL_NOTIF_MAX) { QWL_TableFull("notifications (QWL_NOTIF_MAX)", QWL_NOTIF_MAX); break; }
 		o = &N->items[N->count++];
 		o->id = QWLA_JInt(e, "id");
 		QWLA_CopyStr(e, "kind", o->kind, sizeof(o->kind));
@@ -122,7 +123,7 @@ static void Parse_Changes(json_t *r, void *out)
 	size_t i;
 	json_array_foreach(json_object_get(r, "entries"), i, e) {
 		qwl_change_t *o;
-		if (C->count >= QWL_CHANGES_MAX) break;
+		if (C->count >= QWL_CHANGES_MAX) { QWL_TableFull("patch notes entries (QWL_CHANGES_MAX)", QWL_CHANGES_MAX); break; }
 		o = &C->items[C->count++];
 		o->version = QWLA_JInt(e, "version");
 		v = json_object_get(e, "published_at");

@@ -18,11 +18,12 @@ marked as the spurt's last, so the far side ends it at once.
 No engine, no SDL: tools/voice/qwl_voice_test.c runs it on its own.
 */
 
+#define QWLV_STANDALONE
+#include "qwl_voice_internal.h"
+
 #include <math.h>
 #include <string.h>
 #include <opus/opus.h>
-#define QWLV_STANDALONE
-#include "qwl_voice_internal.h"
 
 // RNNoise (src/rnnoise, vendored unchanged): its header declares functions
 // without prototypes (f()), which our build refuses. By relative path: the

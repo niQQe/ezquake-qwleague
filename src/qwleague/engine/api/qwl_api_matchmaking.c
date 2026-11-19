@@ -745,7 +745,11 @@ static void QStats_Pool(json_t *pool, qbool quick_play, qwl_qstats_t *q)
 	json_t *by = json_object_get(pool, "by_mode_continent"), *by_region = json_object_get(pool, "by_mode_region"), *conts;
 	const char *mode;
 	json_object_foreach(by, mode, conts) {
-		if (q->count >= QWL_QSTATS_MODES) break;   // (more modes than the PLAY page has queues for: the rest aren't shown)
+		// (more modes than the PLAY page has queues for: the rest aren't shown)
+		if (q->count >= QWL_QSTATS_MODES) {
+			QWL_TableFull("the queues' modes (QWL_QSTATS_MODES)", QWL_QSTATS_MODES);
+			break;
+		}
 		strlcpy(q->modes[q->count].mode, mode, sizeof(q->modes[0].mode));
 		q->modes[q->count].quick_play = quick_play;
 		q->modes[q->count].n_continents = QStats_Places(conts, q->modes[q->count].continents, QWL_QSTATS_CONTINENTS);
@@ -777,7 +781,7 @@ static void Parse_Regions(json_t *root, void *o)
 	size_t i;
 	r->count = 0;
 	json_array_foreach(json_object_get(root, "locations"), i, l) {
-		if (r->count >= QWL_REGIONS) break;
+		if (r->count >= QWL_REGIONS) { QWL_TableFull("regions (QWL_REGIONS)", QWL_REGIONS); break; }
 		QWLA_CopyStr(l, "region", r->items[r->count].id, sizeof(r->items[0].id));
 		QWLA_CopyStr(l, "continent", r->items[r->count].continent, sizeof(r->items[0].continent));
 		QWLA_CopyStr(l, "city", r->items[r->count].city, sizeof(r->items[0].city));

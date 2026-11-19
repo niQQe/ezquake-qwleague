@@ -165,10 +165,8 @@ static void L_Set(const char *name, const char *value)
 // A picker's colour as set ("R G B"), into lk_pick_hsv.
 static void L_PickLoad(int k)
 {
-	int c[3] = { 255, 255, 255 }, i;
-	byte rgb[3];
-	sscanf(L_Get(lk_pick_cvar[k]), "%d %d %d", &c[0], &c[1], &c[2]);
-	for (i = 0; i < 3; i++) rgb[i] = (byte)bound(0, c[i], 255);
+	byte rgb[3] = { 255, 255, 255 };
+	Setup_ParseRGB(L_Get(lk_pick_cvar[k]), rgb);
 	Setup_RGBToHSV(rgb, lk_pick_hsv[k]);
 }
 
@@ -871,6 +869,7 @@ static void L_DragTo(void)
 		int k = lk_drag - HIT_LSL0;
 		const lk_slider_t *s = &lk_slider[k];
 		if (lk_track[k].w > 0) {
+			// qwl-check: allow format ; s->fmt is lk_slider's, a static const table's literal
 			const char *v = va(s->fmt, s->lo + (s->hi - s->lo) * Clamp01((qwl_ui.mx - lk_track[k].x) / lk_track[k].w));
 			char value[32];
 			int a;

@@ -203,11 +203,16 @@ static int Wiz_SideColour(int s, qbool bottom, qbool *forced)
 // A card's tint as "R G B" read into rgb; false: none.
 static qbool Wiz_SideTint(int s, byte *rgb)
 {
-	int c[3] = { 0, 0, 0 }, k;
-	const char *v = Wiz_Get(wiz_sides[s].tint);
-	if (!v[0] || sscanf(v, "%d %d %d", &c[0], &c[1], &c[2]) < 1) return false;
-	for (k = 0; k < 3; k++) rgb[k] = (byte)bound(0, c[k], 255);
-	return true;
+	rgb[0] = rgb[1] = rgb[2] = 0;
+	return Setup_ParseRGB(Wiz_Get(wiz_sides[s].tint), rgb) > 0;
+}
+
+int Setup_ParseRGB(const char *s, byte *rgb)
+{
+	float f[3];
+	int n = QWL_ParseFloats(s, f, 3), k;
+	for (k = 0; k < n; k++) rgb[k] = (byte)bound(0.0f, f[k], 255.0f);   // (finite: QWL_ParseFloats's)
+	return n;
 }
 
 static qbool Wiz_SideOn(int s, int t)
@@ -1354,7 +1359,7 @@ static int Setup_TabNow(void)
 	return wiz_step;
 }
 
-static const qwl_navtabs_t setup_topnav = { Setup_TabLabel, WIZ_STEPS, Setup_TabNow, Setup_Step };
+static const qwl_navtabs_t setup_topnav = { .label = Setup_TabLabel, .count = WIZ_STEPS, .selected = Setup_TabNow, .pick = Setup_Step };
 
 // A tab's own tabs, on the sub-bar (as SETTINGS' groups are): CONTROLS' today.
 static const char *Setup_SubLabel(int i)
@@ -1373,7 +1378,7 @@ static void Setup_Sub(int i)
 	if (wiz_step == WIZ_CONTROLS) Controls_Tab(i);
 }
 
-static const qwl_navtabs_t setup_subnav = { Setup_SubLabel, 8, Setup_SubNow, Setup_Sub };
+static const qwl_navtabs_t setup_subnav = { .label = Setup_SubLabel, .count = 8, .selected = Setup_SubNow, .pick = Setup_Sub };
 
 static void Setup_Prefetch(void)
 {

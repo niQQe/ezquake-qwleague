@@ -116,7 +116,8 @@ qwl_rect_t Dialog_Begin(const qwl_dialog_t *d, float k)
 	}
 	if (d->close) Draw_Cross(Rect(card.x + card.w - DIALOG_PAD - DLG_CROSS + WP(8), card.y + WP(22), DLG_CROSS, DLG_CROSS), d->close, 1.0f);
 	for (x = card.x + card.w - DIALOG_PAD, i = 0; i < d->n_btn; i++) {   // from the foot's right: the first the rightmost
-		float bw = max(DLG_BTN_W, UI_TextWidth(TLabel(WP(12), COL_WHITE), d->btn[i].label) + DLG_BTN_PAD);
+		float bw = UI_TextWidth(TLabel(WP(12), COL_WHITE), d->btn[i].label) + DLG_BTN_PAD;
+		bw = max(DLG_BTN_W, bw);
 		x -= bw;
 		UI_Button(d->btn[i].id, Rect(x, card.y + card.h - DIALOG_PAD - DLG_BTN_H, bw, DLG_BTN_H), d->btn[i].kind, d->btn[i].label,
 		          d->btn[i].kind == BTN_PRIMARY ? 0.15f : 0);

@@ -404,7 +404,8 @@ static void MatchRep_TabPick(int i)
 	MatchRep_Tab(MatchRep_TabAt(i));
 }
 
-static const qwl_navtabs_t match_topnav = { MatchRep_TabLabel, MR_TABS, MatchRep_TabNow, MatchRep_TabPick };
+static const qwl_navtabs_t match_topnav = { .label = MatchRep_TabLabel, .count = MR_TABS,
+                                            .selected = MatchRep_TabNow, .pick = MatchRep_TabPick };
 
 const qwl_page_t page_match = { .draw = Draw_MatchReport, .click = MatchRep_Click, .scroll = &mr_scroll,
                                 .hover = MatchRep_Hover, .command = MatchRep_Command, .persist = MatchRep_Persist,

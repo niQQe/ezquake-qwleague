@@ -27,7 +27,7 @@ static void Parse_Ladder(json_t *root, void *o)
 		json_t *form = json_object_get(e, "form");
 		qwl_lrow_t *r;
 		size_t k;
-		if (L->count >= QWL_LADDER_MAX) break;
+		if (L->count >= QWL_LADDER_MAX) { QWL_TableFull("ladder rows (QWL_LADDER_MAX)", QWL_LADDER_MAX); break; }
 		r = &L->rows[L->count++];
 		QWLA_CopyStr(e, "username", r->name, sizeof(r->name));
 		QWLA_CopyStr(e, "country", r->country, sizeof(r->country));
@@ -90,7 +90,7 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	QWLA_CopyStr(m, "mode", out->mode, sizeof(out->mode));
 	QWLA_CopyStr(m, "map", out->map, sizeof(out->map));
 	out->type = QWLA_GameType(m);
-	out->qwlr = json_is_number(json_object_get(m, "qwlr")) ? (float)json_number_value(json_object_get(m, "qwlr")) : -1;
+	out->qwlr = QWLA_JNum(m, "qwlr", -1);
 	json_array_foreach(players, i, p) {
 		const char *u = json_string_value(json_object_get(p, "username"));
 		if (u && !strcasecmp(u, who)) {
@@ -105,9 +105,9 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	json_array_foreach(players, i, p) {
 		const char *n = json_string_value(json_object_get(p, "username"));
 		if (!n) n = json_string_value(json_object_get(p, "name"));
-		if (QWLA_JInt(p, "team") == my_team) us += QWLA_JInt(p, "frags");
+		if (QWLA_JInt(p, "team") == my_team) us = QWLA_AddSat(us, QWLA_JInt(p, "frags"));
 		else {
-			them += QWLA_JInt(p, "frags");
+			them = QWLA_AddSat(them, QWLA_JInt(p, "frags"));
 			if (n) {
 				if (out->opponents[0]) strlcat(out->opponents, ", ", sizeof(out->opponents));
 				strlcat(out->opponents, n, sizeof(out->opponents));
@@ -139,7 +139,7 @@ static void ParseModes(json_t *modes, qwl_pmode_t *out)
 {
 	int i;
 	for (i = 0; i < QWL_PROFILE_MODES; i++) {
-		json_t *m = json_object_get(modes, qwl_profile_mode_ids[i]), *q = json_object_get(m, "qwlr");
+		json_t *m = json_object_get(modes, qwl_profile_mode_ids[i]);
 		qwl_pmode_t *pm = &out[i];
 		pm->elo = QWLA_JInt(m, "elo");
 		pm->wins = QWLA_JInt(m, "wins");
@@ -148,7 +148,7 @@ static void ParseModes(json_t *modes, qwl_pmode_t *out)
 		pm->rank = QWLA_JInt(m, "rank");
 		pm->country_rank = QWLA_JInt(m, "country_rank");
 		pm->played = json_is_true(json_object_get(m, "played"));
-		pm->qwlr = json_is_number(q) ? (float)json_number_value(q) : -1;
+		pm->qwlr = QWLA_JNum(m, "qwlr", -1);
 	}
 }
 
@@ -195,7 +195,10 @@ static qbool Profile_Matches(qwl_profile_t *P, const char *path, qwla_buf_t *buf
 	if (!root) return false;
 	P->match_total = QWLA_JInt(root, "total");
 	json_array_foreach(json_object_get(root, "items"), k, m) {
-		if (P->match_count >= QWL_PROFILE_MATCHES) break;
+		if (P->match_count >= QWL_PROFILE_MATCHES) {
+			QWL_TableFull("a profile's matches (QWL_PROFILE_MATCHES)", QWL_PROFILE_MATCHES);
+			break;
+		}
 		ParseMatch(m, P->key, &P->matches[P->match_count++]);
 	}
 	json_decref(root);
@@ -309,6 +312,7 @@ static void Parse_Career(json_t *r, void *o)
 	static const char *ck[4] = { "taken", "dropped", "enemy_kills", "xfer" }, *cw[2] = { "rl", "lg" };
 	size_t i;
 	int k, j;
+	float acc;
 	c->matches = QWLA_JInt(r, "matches"); c->maps_played = QWLA_JInt(r, "maps_played");
 	c->kills = QWLA_JInt(r, "kills"); c->deaths = QWLA_JInt(r, "deaths"); c->suicides = QWLA_JInt(r, "suicides");
 	c->teamkills = QWLA_JInt(r, "teamkills"); c->spawn_frags = QWLA_JInt(r, "spawn_frags");
@@ -322,7 +326,8 @@ static void Parse_Career(json_t *r, void *o)
 		c->weapons[k].attacks = QWLA_JInt(e, "attacks");
 		c->weapons[k].hits = QWLA_JInt(e, "hits");
 		c->weapons[k].kills = QWLA_JInt(e, "kills");
-		c->weapons[k].accuracy = json_is_number(json_object_get(e, "accuracy")) ? (int)QWLA_JNum(e, "accuracy", 0) : -1;
+		acc = QWLA_JNum(e, "accuracy", -1);   // (a percentage: kept to 0..100 before it's an int)
+		c->weapons[k].accuracy = acc < 0 ? -1 : (int)min(acc, 100.0f);
 	}
 	for (k = 0; k < QWL_CAREER_ITEMS; k++) {
 		c->items[k] = QWLA_JInt(it, qwl_item_ids[k]);
@@ -333,7 +338,7 @@ static void Parse_Career(json_t *r, void *o)
 		c->control_avg[k][j] = !ca ? -2 : QWLA_JNum(json_object_get(ca, cw[k]), ck[j], -1);
 	}
 	json_array_foreach(maps, i, m) {
-		if (c->map_count >= QWL_CAREER_MAPS) break;
+		if (c->map_count >= QWL_CAREER_MAPS) { QWL_TableFull("a career's maps (QWL_CAREER_MAPS)", QWL_CAREER_MAPS); break; }
 		QWLA_CopyStr(m, "map", c->maps[c->map_count].map, sizeof(c->maps[0].map));
 		c->maps[c->map_count].wins = QWLA_JInt(m, "wins");
 		c->maps[c->map_count].losses = QWLA_JInt(m, "losses");
@@ -349,7 +354,7 @@ static void Parse_Achs(json_t *r, void *o)
 	json_t *items = json_object_get(r, "items"), *fams = json_object_get(r, "families"), *e, *t;
 	size_t i, k;
 	json_array_foreach(items, i, e) {
-		if (a->count >= QWL_ACH_MAX) break;
+		if (a->count >= QWL_ACH_MAX) { QWL_TableFull("achievements (QWL_ACH_MAX)", QWL_ACH_MAX); break; }
 		QWLA_CopyStr(e, "achievement_id", a->items[a->count].id, sizeof(a->items[0].id));
 		QWLA_CopyStr(e, "name", a->items[a->count].name, sizeof(a->items[0].name));
 		QWLA_CopyStr(e, "desc", a->items[a->count].desc, sizeof(a->items[0].desc));
@@ -359,7 +364,7 @@ static void Parse_Achs(json_t *r, void *o)
 		a->count++;
 	}
 	json_array_foreach(fams, i, e) {
-		if (a->fam_count >= QWL_FAM_MAX) break;
+		if (a->fam_count >= QWL_FAM_MAX) { QWL_TableFull("achievement families (QWL_FAM_MAX)", QWL_FAM_MAX); break; }
 		QWLA_CopyStr(e, "id", a->fams[a->fam_count].id, sizeof(a->fams[0].id));
 		QWLA_CopyStr(e, "name", a->fams[a->fam_count].name, sizeof(a->fams[0].name));
 		QWLA_CopyStr(e, "unit", a->fams[a->fam_count].unit, sizeof(a->fams[0].unit));
@@ -397,7 +402,7 @@ static void Parse_Relics(json_t *r, void *o)
 	json_t *e;
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
-		if (a->count >= QWL_RELICS_MAX) break;
+		if (a->count >= QWL_RELICS_MAX) { QWL_TableFull("relics (QWL_RELICS_MAX)", QWL_RELICS_MAX); break; }
 		QWLA_CopyStr(e, "relic_id", a->items[a->count].id, sizeof(a->items[0].id));
 		QWLA_CopyStr(e, "context", a->items[a->count].context, sizeof(a->items[0].context));
 		a->items[a->count].earned_at = (double)json_integer_value(json_object_get(e, "earned_at"));
@@ -457,7 +462,7 @@ static void Parse_Clips(json_t *r, void *o)
 	a->total = QWLA_JInt(r, "total");
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_clip_t *c;
-		if (a->count >= QWL_CLIPS_MAX) break;
+		if (a->count >= QWL_CLIPS_MAX) { QWL_TableFull("clips in a list (QWL_CLIPS_MAX)", QWL_CLIPS_MAX); break; }
 		c = &a->items[a->count++];
 		c->id = QWLA_JInt(e, "id");
 		c->start_s = QWLA_JInt(e, "start_seconds");

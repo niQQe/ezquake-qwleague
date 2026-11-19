@@ -816,7 +816,8 @@ static const char *Shop_TabIcon(int i)
 	return icons[i];
 }
 
-static const qwl_navtabs_t shop_subnav = { Shop_TabLabel, SHOP_TABS, Shop_TabNow, Shop_Tab, Shop_TabIcon };
+static const qwl_navtabs_t shop_subnav = { .label = Shop_TabLabel, .count = SHOP_TABS, .selected = Shop_TabNow,
+                                           .pick = Shop_Tab, .icon = Shop_TabIcon };
 
 const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist,
                                .subnav = &shop_subnav };

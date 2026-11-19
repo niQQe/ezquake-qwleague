@@ -18,11 +18,12 @@ sentence speeds up by a fifth for a moment instead of losing a syllable.
 No engine, no SDL: tools/voice/qwl_voice_test.c runs it on its own.
 */
 
+#define QWLV_STANDALONE
+#include "qwl_voice_internal.h"
+
 #include <math.h>
 #include <string.h>
 #include <opus/opus.h>
-#define QWLV_STANDALONE
-#include "qwl_voice_internal.h"
 
 #define TARGET_MIN     40.0f   // ms waited before a spurt plays
 #define TARGET_MAX     240.0f

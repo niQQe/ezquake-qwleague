@@ -140,6 +140,7 @@ qbool QWLA_BodyText(const char *text, int max_chars, char *dst, size_t n);
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+int   QWLA_AddSat(int a, int b);                                     // a + b held at INT_MAX / INT_MIN: a sum of outside numbers
 int   QWLA_JIntOr(json_t *v, int none);                              // ...a value itself, none when it isn't an int
 int   QWLA_JIntAt(json_t *a, size_t i);                              // ...an array's element, the same way (0 past its end)
 int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with

@@ -384,13 +384,15 @@ float UI_QwlrBadge(float x, float cy, float h, float rating)
 	color_t c = rating >= 0 ? UI_QwlrColor(rating) : COL_FG_FAINT;
 	qwl_text_t v = THead(h * 0.62f, c), l = TLabel(h * 0.26f, COL_FG_DIM);
 	const char *s = rating >= 0 ? va("%.2f", rating) : "-";
-	float tx = x + h + h * 0.22f, top;
+	float tx = x + h + h * 0.22f, top, vw, lw;
 	l.track = 0.3f;
 	UI_Pic(Rect(x, cy - h / 2, h, h), "icon-qwlr", rating >= 0 ? 1.0f : 0.3f);
 	top = cy - (UI_CapHeight(v) + h * 0.2f + UI_CapHeight(l)) / 2;
 	UI_TextAt(tx, top, v, s);
 	UI_TextAt(tx, top + UI_CapHeight(v) + h * 0.2f, l, "QWLR");
-	return tx - x + max(UI_TextWidth(v, s), UI_TextWidth(l, "QWLR"));
+	vw = UI_TextWidth(v, s);
+	lw = UI_TextWidth(l, "QWLR");
+	return tx - x + max(vw, lw);
 }
 
 // Start loading a picture and a stream now, so they're in when drawn (a

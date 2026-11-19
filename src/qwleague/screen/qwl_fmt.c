@@ -48,6 +48,7 @@ const char *FmtK(int n)
 
 qbool LocalTm(time_t t, struct tm *out)
 {
+	// qwl-check: allow localtime ; this is the one guarded caller
 	struct tm *tm = localtime(&t);
 	if (!tm) {
 		memset(out, 0, sizeof(*out));

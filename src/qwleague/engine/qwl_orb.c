@@ -345,7 +345,7 @@ static void DrawArc(const orb_arc_t *arc, const vec3_t origin, float life)
 static void Draw(const orb_charge_t *charge, vec3_t origin)
 {
 	vec3_t still = { 0, 0, 0 };
-	float life = max(cls.frametime * ORB_FRAME_LIFE, ORB_FRAME_LIFE_MIN);
+	float life = max((float)cls.frametime * ORB_FRAME_LIFE, ORB_FRAME_LIFE_MIN);
 	int i;
 
 	AddParticle(p_muzzleflash, origin, 1, ORB_GLOW_SIZE, life, (byte *)orb_glow_colour, still);
@@ -423,7 +423,7 @@ static void BurstFlash(vec3_t pos)
 
 	VectorCopy(pos, flash->origin);
 	flash->radius = ORB_BURST_LIGHT;
-	flash->die = cl.time + ORB_BURST_LIGHT_LIFE;
+	flash->die = (float)(cl.time + ORB_BURST_LIGHT_LIFE);   // (the engine's dlight keeps its time a float)
 	flash->decay = ORB_BURST_LIGHT / ORB_BURST_LIGHT_LIFE;
 	flash->type = lt_custom;
 	memcpy(flash->color, orb_light_colour, sizeof(flash->color));

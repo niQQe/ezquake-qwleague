@@ -90,6 +90,14 @@ int QWLA_JInt(json_t *o, const char *k)
 	return v >= INT_MIN && v <= INT_MAX ? (int)v : 0;
 }
 
+// a + b, held at INT_MAX / INT_MIN rather than overflowing (what's summed
+// came from outside: a frag count can be anything).
+int QWLA_AddSat(int a, int b)
+{
+	long long s = (long long)a + b;
+	return s > INT_MAX ? INT_MAX : s < INT_MIN ? INT_MIN : (int)s;
+}
+
 // ...v itself when it's an integer that fits an int, else none.
 int QWLA_JIntOr(json_t *v, int none)
 {

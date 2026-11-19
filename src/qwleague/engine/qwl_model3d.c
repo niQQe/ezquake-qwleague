@@ -637,7 +637,7 @@ static void MatMul(const float *a, const float *b, float *out)
 
 static void Rotation(float *m, float degrees, int axis)
 {
-	float c = cos(DEG2RAD(degrees)), s = sin(DEG2RAD(degrees));
+	float c = cosf((float)DEG2RAD(degrees)), s = sinf((float)DEG2RAD(degrees));
 	int a = (axis + 1) % 3, b = (axis + 2) % 3;
 	R_SetIdentityMatrix(m);
 	m[a * 4 + a] = c; m[a * 4 + b] = s;

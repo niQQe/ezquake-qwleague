@@ -327,8 +327,10 @@ static void Fr_MsgButton(qwl_rect_t b, const qwl_friend_t *f, int slot)
 	if (unread) {
 		qwl_text_t t = TLabel(WP(8), COL_WHITE);
 		const char *n = unread > 9 ? "9+" : va("%d", unread);
-		float d = WP(15), w = max(d, UI_TextWidth(t, n) + WP(8));
-		qwl_rect_t pill = Rect(b.x + b.w - w + WP(5), b.y - WP(4), w, d);
+		float d = WP(15), w = UI_TextWidth(t, n) + WP(8);
+		qwl_rect_t pill;
+		w = max(d, w);
+		pill = Rect(b.x + b.w - w + WP(5), b.y - WP(4), w, d);
 		UI_NineSliceTint(pill, d / 2, "rr-white", COL_ACCENT, 1.0f);
 		UI_TextBox(pill, t, HA_CENTER, VA_MIDDLE, n);
 	}

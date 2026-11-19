@@ -374,7 +374,8 @@ void UI_DrawTooltip(void)
 	w = UI_TextWidth(t, tip_on);
 	wrap = w > TIP_WRAP;
 	if (wrap) {
-		w = min(UI_TextWidth(p, tip_on), (float)TIP_WRAP);
+		w = UI_TextWidth(p, tip_on);
+		w = min(w, (float)TIP_WRAP);
 		h = UI_ParagraphHeight(p, w, TIP_LINE, tip_on) + 2 * TIP_PAD - (TIP_LINE - UI_CapHeight(p));   // the last line's leading isn't room
 	}
 	w += 2 * TIP_PAD;

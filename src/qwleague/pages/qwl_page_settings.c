@@ -253,7 +253,7 @@ static void Settings_SliderAt(int slot)
 	setting *s = &p->settings[set_row_idx[slot]];
 	qwl_rect_t t = set_track[slot];
 	float u = Clamp01((qwl_ui.mx - t.x) / t.w), v = s->min + (s->max - s->min) * u;
-	if (s->step > 0) v = s->min + s->step * floor((v - s->min) / s->step + 0.5f);
+	if (s->step > 0) v = s->min + s->step * floorf((v - s->min) / s->step + 0.5f);
 	if (s->type == stt_intnum) *((int *)s->cvar) = (int)v;
 	else if (s->cvar) Cvar_SetValue(s->cvar, v);
 }
@@ -732,7 +732,8 @@ static int Settings_TabNow(void)
 	return set_tab;
 }
 
-static const qwl_navtabs_t settings_topnav = { Settings_TabLabel, SET_TAB_COUNT, Settings_TabNow, Settings_Tab };
+static const qwl_navtabs_t settings_topnav = { .label = Settings_TabLabel, .count = SET_TAB_COUNT,
+                                               .selected = Settings_TabNow, .pick = Settings_Tab };
 
 // The category's groups, on the sub-bar: its separators (those shown).
 static const char *Settings_GroupLabel(int i)
@@ -752,7 +753,8 @@ static int Settings_GroupNow(void)
 	return set_group;
 }
 
-static const qwl_navtabs_t settings_subnav = { Settings_GroupLabel, SET_GROUPS_MAX, Settings_GroupNow, Settings_Group };
+static const qwl_navtabs_t settings_subnav = { .label = Settings_GroupLabel, .count = SET_GROUPS_MAX,
+                                               .selected = Settings_GroupNow, .pick = Settings_Group };
 
 static const char *Settings_Hint(void)
 {

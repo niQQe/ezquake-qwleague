@@ -88,6 +88,7 @@ static void Parse_Servers(json_t *r, qwl_custom_t *L)
 		if (!CL_Name(json_object_get(e, "region"), s->region, sizeof(s->region))) continue;
 		L->server_n++;
 		p = json_object_get(e, "ping");
+		// qwl-check: allow narrow ; range-checked first: 0..10000
 		s->ping = json_is_number(p) && json_number_value(p) >= 0 && json_number_value(p) < 10000 ? (int)json_number_value(p) : -1;
 		s->antilag = QWLA_JFlag(e, "antilag");
 		s->available = QWLA_JFlag(e, "available");

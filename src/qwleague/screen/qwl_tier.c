@@ -103,7 +103,7 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 		if (ph < 1.0f) {
 			float ang = Hash01(n) * 6.2832f, rad = sz * 0.40f;
 			float g = sz * 0.55f * (float)sin(ph * M_PI);
-			UI_Pic(Rect(cx + cos(ang) * rad - g / 2, cy + sin(ang) * rad - g / 2, g, g), "glint", 0.95f);
+			UI_Pic(Rect(cx + cosf(ang) * rad - g / 2, cy + sinf(ang) * rad - g / 2, g, g), "glint", 0.95f);
 		}
 	}
 	// motes: sparks drifting up and out of the medallion

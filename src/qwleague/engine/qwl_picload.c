@@ -129,6 +129,7 @@ static void Decode_Here(void)
 	byte *data;
 	int w = 0, h = 0;
 	qbool alpha = false;
+	// qwl-check: allow table ; back-pressure: the decoded wait for room, nothing's dropped
 	if ((!n_soon && !n_later) || d_count >= PL_QUEUE) return;
 	Take_Next(&it);
 	data = Decode(&it, &w, &h, &alpha);
@@ -228,6 +229,7 @@ static qbool Upload_Next(void)
 	const pl_decoded_t *p = &up.pic;
 	mpic_t pic;
 
+	// qwl-check: allow table ; back-pressure: the next upload waits for room, nothing's dropped
 	if (f_count >= PL_QUEUE) return false;   // the UI hasn't taken what's in: room first
 	SDL_LockMutex(mx);
 	if (!d_count) {

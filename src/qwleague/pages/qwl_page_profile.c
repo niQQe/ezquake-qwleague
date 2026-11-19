@@ -589,7 +589,8 @@ static void Profile_Prefetch(void)
 	Customization_Prefetch();
 }
 
-static const qwl_navtabs_t profile_topnav = { Profile_TabLabel, PROF_TABS, Profile_TabNow, Profile_Tab };
+static const qwl_navtabs_t profile_topnav = { .label = Profile_TabLabel, .count = PROF_TABS,
+                                              .selected = Profile_TabNow, .pick = Profile_Tab };
 
 // CUSTOMIZATION's views on the sub-bar (yours alone), and HERO's lit stage
 static const char *Profile_SubLabel(int i)
@@ -602,7 +603,8 @@ static float Profile_Stage(void)
 	return Customization_Stage(prof_tab == PROF_CUSTOM && !prof_user[0]);   // (easing off on the other tabs)
 }
 
-static const qwl_navtabs_t profile_subnav = { Profile_SubLabel, CU_VIEWS, Customization_View, Customization_SetView };
+static const qwl_navtabs_t profile_subnav = { .label = Profile_SubLabel, .count = CU_VIEWS,
+                                              .selected = Customization_View, .pick = Customization_SetView };
 
 static const char *Profile_Hint(void)
 {

@@ -231,7 +231,7 @@ static float Draw_TPlayoffs(float x0, float y, float w, const qwl_tdetail_t *D, 
 				color_t lc = fin ? TourHue(tour_slug, 220) : QWL_RGB(HEX_WHITE, 40);
 				float lt = fin ? 2.5f : 1.5f;
 				UI_Fill(Rect(bx + boxw, my, mx - bx - boxw, lt), lc);
-				UI_Fill(Rect(mx, min(my, ny), lt, fabs(ny - my)), lc);
+				UI_Fill(Rect(mx, min(my, ny), lt, fabsf(ny - my)), lc);
 				UI_Fill(Rect(mx, ny, x0 + (rd + 1) * colw - mx, lt), lc);
 			}
 			UI_NineSlice(b, WP(8), "rr-surface-grad", 1.0f);

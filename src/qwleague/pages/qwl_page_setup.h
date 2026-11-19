@@ -52,5 +52,9 @@ void  Looks_Persist(qwl_persist_t *p);
 void  Setup_DrawPicker(qwl_rect_t sq, qwl_rect_t hue, const float *hsv);
 void  Setup_HSVToRGB(const float *hsv, byte *rgb);
 void  Setup_RGBToHSV(const byte *rgb, float *hsv);
+// A colour cvar's "R G B" into rgb: as many parts as it holds (a part that
+// isn't a number ends it), each bounded 0..255; how many. Those it doesn't
+// hold are left as they were. Main thread.
+int   Setup_ParseRGB(const char *s, byte *rgb);
 
 #endif

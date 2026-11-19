@@ -291,8 +291,8 @@ static void Draw_Pointer(float a)
 {
 	float cx, cy, sz = 22;
 	if (!IN_QuakeMouseCursorRequired() || qwl_autoshot.integer) return;
-	cx = scr_pointer_state.x / (float)vid.width * CW;
-	cy = scr_pointer_state.y / (float)vid.height * CH;
+	cx = (float)(scr_pointer_state.x / vid.width) * CW;
+	cy = (float)(scr_pointer_state.y / vid.height) * CH;
 	UI_Pic(Rect(cx - sz * 0.06f, cy - sz * 0.04f, sz, sz), "ui-cursor", a);
 }
 

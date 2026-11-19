@@ -164,7 +164,7 @@ static qbool Warp_View(float view[4])
 // reach units round it, in pixels, in at. False when it's behind the eye or off the view.
 static qbool Warp_Project(const vec3_t origin, float reach, const float view[4], float at[3])
 {
-	float tan_y = tanf(DEG2RAD(r_refdef.fov_y) / 2);
+	float tan_y = tanf((float)DEG2RAD(r_refdef.fov_y) / 2);
 	float tan_x = tan_y * r_refdef.vrect.width / r_refdef.vrect.height;
 	vec3_t d;
 	float z;
