@@ -409,7 +409,7 @@ void  UI_TextFit(float x, float y, qwl_text_t t, float max_w, const char *str);
 // own charset (gl_consolefont: as their console and scoreboard draw them),
 // each a square cell h across from (x, y), at most max_w wide; their width.
 float UI_QuakeText(float x, float y, float h, float max_w, const char *bytes);
-const char *UI_Upper(const char *str);
+const char *UI_Upper(const char *str);   // upper-cased into a ring of 16 (for immediate use, never kept); main thread
 // Word-wrapped text from (x, cap line y) within max_w; returns the height used.
 float UI_Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str);
 float UI_ParagraphHeight(qwl_text_t t, float max_w, float line_h, const char *str);   // what UI_Paragraph would take

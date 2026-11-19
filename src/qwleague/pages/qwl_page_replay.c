@@ -36,14 +36,14 @@ enum {
 // the pointer rests, and come back on any move. The end holds the last frame
 // and offers it again.
 
-TRANSIENT static double rp_input_t = 0;     // last pointer move / key: the controls show
+TRANSIENT static double rp_input_t = 0;     // last pointer move / key (UI_Now): the controls show
 TRANSIENT float  rp_vis = 1;         // their eased opacity
 TRANSIENT static float  rp_last_mx = -1, rp_last_my = -1;
 TRANSIENT static qbool  rp_hidden = false;  // H: the viewer hid them
 TRANSIENT static qbool  rp_pick = false;    // the player list is open
 TRANSIENT static float  rp_scrub = -1;      // seconds under the pointer on the timeline (-1 = not over it)
 TRANSIENT static qwl_rect_t rp_track;       // where the timeline was drawn (clicks map onto it)
-TRANSIENT static double rp_hidden_t = -10;  // when they were hidden (the show tab is bright a while after)
+TRANSIENT static double rp_hidden_t = -10;  // when they were hidden (UI_Now; the show tab is bright a while after)
 TRANSIENT static float  rp_resume = 1;      // the speed paused from (play goes back to it)
 TRANSIENT static qbool  rp_held = false;    // the left button is down (the screen takes its events before keydown has it)
 
@@ -61,7 +61,7 @@ TRANSIENT static qbool    rp_preview = false;   // ...its PREVIEW is playing the
 TRANSIENT static const char *rp_card_err;       // ...what's wrong with it before it's sent (NULL: nothing)
 TRANSIENT static CEditBox rp_title;             // ...its title
 
-static void Replay_Wake(void) { rp_input_t = curtime; }
+static void Replay_Wake(void) { rp_input_t = UI_Now(); }
 
 // A replay's length in seconds.
 static float Replay_Len(const qwl_clip_play_t *ps)
@@ -229,7 +229,7 @@ static void Replay_Hide(qbool hide)
 {
 	rp_hidden = hide;
 	rp_pick = false;
-	rp_hidden_t = curtime;
+	rp_hidden_t = UI_Now();
 	Replay_Wake();
 	UI_Sound(QWL_SND_TICK);
 }
@@ -377,7 +377,7 @@ static void Draw_RpLoading(const qwl_clip_play_t *ps)
 static void Draw_RpShowTab(float v)
 {
 	qwl_text_t tt = TLabel(8.5f, COL_WHITE);
-	float k = UI_HoverK(HIT_RP_SHOW), fresh = (float)max(0.0, 1 - (curtime - max(rp_hidden_t, rp_input_t) - 2.5) / 0.8);
+	float k = UI_HoverK(HIT_RP_SHOW), fresh = (float)max(0.0, 1 - (UI_Now() - max(rp_hidden_t, rp_input_t) - 2.5) / 0.8);
 	float a = (1 - v) * max(0.3f + 0.7f * Clamp01(fresh), k), w, x, o;
 	qwl_rect_t pill;
 	tt.track = 0.3f;
@@ -739,7 +739,7 @@ void Draw_Replay(float dt)
 	qwl_clip_play_t ps = QWL_Clip_Status();
 	float len = Replay_Len(&ps), t = bound(0.0f, ps.clip_time, len);
 	qbool loading = ps.state == QWL_CLIP_STARTING || !ps.live || !cls.demoplayback || cls.state < ca_active;
-	qbool idle = ps.speed > 0 && !ps.ended && !rp_pick && !rp_cut && curtime - rp_input_t > 2.6 && rp_scrub < 0;
+	qbool idle = ps.speed > 0 && !ps.ended && !rp_pick && !rp_cut && UI_Now() - rp_input_t > 2.6 && rp_scrub < 0;
 	qbool can_clip = Cut_Can(&ps);
 	float v, x0 = 40, x1 = CW - 40, by = CH - 64, old;
 

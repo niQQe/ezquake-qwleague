@@ -58,13 +58,16 @@ static int VoiceTicket_Job(void *p)
 		if (t.host[0] && t.ticket[0] && json_string_length(json_object_get(root, "ticket")) < sizeof(t.ticket)
 		    && t.port > 0 && t.port <= 65535 && B64Decode(key, t.key, sizeof(t.key)) == 16) {
 			t.state = QWL_VTICKET_READY;
-		} else {
+		}
+		else {
 			strlcpy(t.error, "The voice server's answer didn't make sense.", sizeof(t.error));
 		}
 		json_decref(root);
-	} else if (status > 0) {
+	}
+	else if (status > 0) {
 		QWLA_Error(status, buf, t.error, sizeof(t.error));
-	} else {
+	}
+	else {
 		strlcpy(t.error, err, sizeof(t.error));
 	}
 	SDL_LockMutex(qwla_mutex);
@@ -79,16 +82,44 @@ static int VoiceTicket_Job(void *p)
 		vticket = t;
 	}
 	SDL_UnlockMutex(qwla_mutex);
-	Q_free(req);
+	free(req);
 	return 0;
+}
+
+// The request's JSON into dst: a match's voice, or the Voice Lab's room.
+// False: none could be made (out of memory, or more than dst holds).
+static qbool VoiceTicket_Body(int session_id, char *dst, size_t n)
+{
+	json_t *o = session_id > 0 ? json_pack("{si}", "session_id", session_id) : json_pack("{ss}", "room", "lab");
+	char *body = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	qbool ok = body && strlcpy(dst, body, n) < n;
+	if (o) json_decref(o);
+	free(body);
+	return ok;
+}
+
+// No ticket for session_id, and why (an answer still on its way for an
+// earlier ask: dropped). Main thread.
+static void VoiceTicket_Failed(int session_id, const char *why)
+{
+	SDL_LockMutex(qwla_mutex);
+	++vticket_seq;
+	vticket.session_id = session_id;
+	vticket.state = QWL_VTICKET_FAILED;
+	strlcpy(vticket.error, why, sizeof(vticket.error));
+	vticket.gen++;
+	SDL_UnlockMutex(qwla_mutex);
 }
 
 void QWL_API_VoiceTicket(int session_id)
 {
-	vticket_req_t *req = (vticket_req_t *)Q_malloc(sizeof(*req));
+	vticket_req_t *req = (vticket_req_t *)malloc(sizeof(*req));   // (the job's, freed on its worker: malloc's)
+	if (!req || !VoiceTicket_Body(session_id, req->body, sizeof(req->body))) {
+		free(req);
+		VoiceTicket_Failed(session_id, "The client couldn't ask for voice. Try again.");
+		return;
+	}
 	req->session_id = session_id;
-	if (session_id > 0) snprintf(req->body, sizeof(req->body), "{\"session_id\":%d}", session_id);
-	else strlcpy(req->body, "{\"room\":\"lab\"}", sizeof(req->body));
 	SDL_LockMutex(qwla_mutex);
 	req->seq = ++vticket_seq;
 	vticket_sess = qwla_session_gen;
@@ -97,12 +128,8 @@ void QWL_API_VoiceTicket(int session_id)
 	vticket.gen++;
 	SDL_UnlockMutex(qwla_mutex);
 	if (!QWLA_Submit(VoiceTicket_Job, req)) {
-		Q_free(req);
-		SDL_LockMutex(qwla_mutex);
-		vticket.state = QWL_VTICKET_FAILED;
-		strlcpy(vticket.error, "Busy - try again.", sizeof(vticket.error));
-		vticket.gen++;
-		SDL_UnlockMutex(qwla_mutex);
+		free(req);
+		VoiceTicket_Failed(session_id, "Busy - try again.");
 	}
 }
 

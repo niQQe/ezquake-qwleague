@@ -292,7 +292,7 @@ void Tournament_Open(const char *slug, int t)
 {
 	if (tab != TAB_TOURN) Page_Go(TAB_TOURN);
 	Tour_Open(slug);
-	Tour_Tab(t);
+	Tour_Tab(bound(0, t, TOUR_TABS - 1));   // (a console's tab: any number)
 }
 
 // qwl_tour <slug> [tab]: a tournament, a tab of it

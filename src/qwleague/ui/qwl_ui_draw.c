@@ -773,7 +773,7 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 	if (!d) {
 		return false;
 	}
-	pos = curtime * d->fps;
+	pos = UI_AnimTime() * d->fps;
 	f = (int)floor(pos);
 	k = (float)(pos - f);
 	AnimFrame(r, name, d, f, alpha * (1.0f - k));

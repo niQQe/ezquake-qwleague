@@ -159,7 +159,7 @@ static qbool Rasterise(qt_glyph_t *e, int font, int px, unsigned char ch)
 	bw = gw + 2;
 	bh = gh + 2;
 	if (!Place(bw, bh, &page, &x, &y)) return false;
-	box = (byte *)Q_calloc(bw * bh, 4);
+	box = (byte *)Q_calloc((size_t)bw * (size_t)bh, 4);   // (bw, bh fit a page: Place)
 	for (r = 0; r < gh; r++) {
 		const byte *src = gs->bitmap.buffer + r * gs->bitmap.pitch;
 		byte *o = box + ((r + 1) * bw + 1) * 4;

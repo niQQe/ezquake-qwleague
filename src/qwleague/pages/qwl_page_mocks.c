@@ -22,7 +22,7 @@ static void Ac_MockTeam(qwl_live_t *g, int team, const char *const *names, int n
 		strlcpy(p->avatar, avatars[i % 4], sizeof(p->avatar));
 		p->team = team;
 		p->elo = 1520 + (i * 173 + team * 61) % 380;
-		p->frags = base_frags - i * 3 + (int)(4 * sin(curtime * 0.3 + i + team));
+		p->frags = base_frags - i * 3 + (int)(4 * sin(UI_AnimTime() * 0.3 + i + team));
 		for (k = 0; k < QWL_FEED_MAPS; k++) {
 			p->map_frags[k] = k < g->map_count && g->map_winner[k] ? base_frags - i * 3 + k * 2 + (g->map_winner[k] == team ? 6 : 0) : -1;
 			if (p->map_frags[k] >= 0) g->map_score[k][team - 1] += p->map_frags[k];

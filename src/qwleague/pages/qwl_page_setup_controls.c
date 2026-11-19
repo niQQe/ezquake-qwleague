@@ -25,7 +25,7 @@ qwl_page_setup.h.
 #include "qwl_host.h"
 #include "Ctrl_EditBox.h"
 
-#define CTL_KEYS    ((int)(sizeof(keybindings) / sizeof(keybindings[0])))
+#define CTL_KEYS    QWL_HOST_KEYS
 #define CTL_ROWS    12    // a list's rows at most
 #define CTL_WEAPONS 8
 #define CTL_TILES_MIN 4   // YOUR KEYS' tiles a row: as few as fit...
@@ -151,7 +151,7 @@ static void C_Set(const char *name, const char *value)
 
 static const char *C_Bind(int k)
 {
-	return k >= 0 && k < CTL_KEYS && keybindings[k] ? keybindings[k] : "";
+	return QWL_Host_Binding(k);
 }
 
 static const char *C_KeyName(int k)
@@ -164,7 +164,7 @@ static const char *C_KeyName(int k)
 static void C_SetKey(int k, const char *cmd)
 {
 	if (k < 0 || k >= CTL_KEYS) return;
-	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: CTL_KEYS is keybindings' size, which cppcheck can't see
+	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: checked against CTL_KEYS, ctl_touched's size
 	ctl_touched[k] = true;
 	Key_SetBinding(k, cmd);
 }
@@ -172,7 +172,7 @@ static void C_SetKey(int k, const char *cmd)
 static void C_UnbindKey(int k)
 {
 	if (k < 0 || k >= CTL_KEYS) return;
-	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: CTL_KEYS is keybindings' size, which cppcheck can't see
+	// cppcheck-suppress arrayIndexOutOfBoundsCond ; k is in range: checked against CTL_KEYS, ctl_touched's size
 	ctl_touched[k] = true;
 	Key_Unbind(k);
 }
@@ -200,7 +200,7 @@ void Controls_Snapshot(void)
 {
 	int k;
 	Controls_Forget();
-	for (k = 0; k < CTL_KEYS; k++) ctl_saved[k] = keybindings[k] ? Q_strdup(keybindings[k]) : NULL;
+	for (k = 0; k < CTL_KEYS; k++) ctl_saved[k] = QWL_Host_Binding(k)[0] ? Q_strdup(QWL_Host_Binding(k)) : NULL;
 	memset(ctl_touched, 0, sizeof(ctl_touched));
 	ctl_snapped = true;
 	ctl_tab_now = CTL_MOVE;
@@ -268,6 +268,7 @@ static int C_Weapons(const char *s, int *w)
 	return n;
 }
 
+// A row's fire command, in one static buffer (till the next call): main thread.
 static const char *C_FireCmd(const ctl_row_t *r)
 {
 	static char buf[64];
@@ -352,7 +353,7 @@ static void C_FieldOpen(int which)
 static void C_FieldCommit(void)
 {
 	float v = (float)atof(ctl_field.text), yaw = (float)atof(C_Get("m_yaw"));
-	if (v > 0) {
+	if (v > 0 && isfinite(v)) {   // ("inf" typed: the field as it was)
 		if (ctl_focus == 1) C_Set("sensitivity", va("%g", v));
 		else if (ctl_focus == 2) Cvar_SetValue(&qwl_mouse_dpi, v);
 		else if (ctl_focus == 3 && ctl_dpi > 0 && yaw > 0) C_Set("sensitivity", va("%.3g", 2.54f * 360 / (ctl_dpi * v * yaw)));
@@ -537,7 +538,8 @@ static int C_GridWeapon(int cell)
 	return CTL_WEAPONS - cell;
 }
 
-// The switch keys that set what fire key `key` fires: "C, F, Q" ("" none).
+// The switch keys that set what fire key `key` fires: "C, F, Q" ("" none);
+// one static buffer (till the next call): main thread.
 static const char *C_SwitchesOf(int key)
 {
 	static char out[96];

@@ -872,7 +872,7 @@ static void Ser_Mock(qwl_live_t *g)
 		strlcpy(p->avatar, ro->p[i].avatar, sizeof(p->avatar));
 		p->team = team;
 		p->elo = ro->p[i].elo;
-		p->frags = base - i % 4 * 3 + (int)(4 * sin(curtime * 0.3 + i));
+		p->frags = base - i % 4 * 3 + (int)(4 * sin(UI_AnimTime() * 0.3 + i));
 		for (k = 0; k < QWL_FEED_MAPS; k++) p->map_frags[k] = -1;
 		p->map_frags[0] = base + (team == 1 ? 6 : 0) - i % 4 * 3;
 		g->map_score[0][team - 1] += p->map_frags[0];

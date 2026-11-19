@@ -77,7 +77,8 @@ float UI_CapHeight(qwl_text_t t)    { return Baseline(t) - CapTop(t); }
 
 // The web's text is UTF-8; our fonts are ASCII. Typographic characters get
 // their ASCII stand-ins (ellipsis, quotes, dashes) and Latin-1 letters lose
-// their accents, so a tagline reads "tourn..." rather than "tourn???".
+// their accents, so a tagline reads "tourn..." rather than "tourn???". A ring
+// of four: main thread.
 static const char *Plain(const char *str)
 {
 	// cppcheck-suppress constVariable ; written through o

@@ -679,8 +679,8 @@ static qbool Settings_Command(const char *name)
 	if (strcmp(name, "qwl_settings_tab")) return false;
 	if (tab != TAB_SETTINGS) Settings_Open();
 	set_choose = false;   // straight to the options asked for
-	Settings_Tab(atoi(Cmd_Argv(1)));
-	if (Cmd_Argc() > 2) Settings_Group(atoi(Cmd_Argv(2)));
+	Settings_Tab(bound(0, atoi(Cmd_Argv(1)), SET_TAB_COUNT - 1));
+	if (Cmd_Argc() > 2) Settings_Group(max(0, atoi(Cmd_Argv(2))));   // (past the tab's groups: its first, as drawn)
 	return true;
 }
 

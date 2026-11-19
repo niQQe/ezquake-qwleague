@@ -8,7 +8,7 @@ qwl_fetch.c, qwl_side.c; qwl_menu.h declares them all.
 
 #include "qwl_menu.h"
 
-float Clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+float Clamp01(float v) { return v > 0 ? (v < 1 ? v : 1) : 0; }   // (NaN: 0)
 float EaseInCubic(float t) { return t * t * t; }
 float EaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
 float EaseOutCubic(float t) { float u = 1 - t; return 1 - u * u * u; }

@@ -28,8 +28,6 @@ engine: its interface is qwl_screen.h.
 #include "qwl_catalog.h"
 #include <ctype.h>
 
-extern int menuwidth, menuheight;
-
 // ---- types and constants
 //
 // The screen's cvars and console commands live in the exe (qwl_host.c), so
@@ -236,6 +234,7 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
 void UI_Sound(qwl_snd_t s);
 void UI_SoundLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
 void UI_SoundPreload(qwl_snd_t s);   // ...its file loaded now, not as it first plays (a view about to play a run of them)
+void UI_SoundsWarm(void);            // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
 // not a plain name: silent.
 void UI_SoundMap(const char *map);
@@ -272,7 +271,7 @@ void Page_Go(qwl_tab_t t);
 float PageClock(void);
 
 // ---- motion (qwl_anim.c)
-float Clamp01(float v);
+float Clamp01(float v);   // v into 0..1; NaN (a cvar's "nan") 0
 float EaseInCubic(float t);
 float EaseOutQuint(float t);
 float EaseOutCubic(float t);
@@ -290,7 +289,8 @@ void  PopAlpha(float old);
 void  Draw_Embers(qwl_rect_t r, int n, float a);   // n embers rising through r from its foot, a of them (HOME, the tournament stage)
 #define QWL_RUNE_ASPECT (99.0f / 128.0f)   // the Runes' art ("rune", the web's /rune.png): its width over its height
 
-// ---- words and figures (qwl_fmt.c)
+// ---- words and figures (qwl_fmt.c). The text ones return a ring buffer (theirs,
+// or va's): for immediate use, never kept; main thread.
 const char *FmtDelta(int d);           // "+12", "-4", "0"
 const char *FmtClock(double secs);     // "4:07"
 const char *FmtThousands(int n);       // "1,234,567"

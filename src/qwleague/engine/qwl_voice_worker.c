@@ -20,10 +20,11 @@ It reads what the main thread wants (qwlv_want, and qwlv_join when a new one
 is handed over) once a turn, under qwlv_lock.
 */
 
-#include <SDL.h>
 #include "quakedef.h"
 #include "qwl_voice.h"
 #include "qwl_voice_internal.h"
+
+#include <SDL.h>
 
 #define OUT_AHEAD     (2 * QWLV_FRAME)   // samples kept queued on the playback device
 #define OUT_BEHIND    (QWLV_RATE / 5)    // ...past this it fell behind (a stall): start over, not late
@@ -586,7 +587,8 @@ static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
 		if (o->me) {
 			o->talking = st->transmitting;
 			o->level = o->talking ? w->mic.level : 0;
-		} else if ((s = Speaker(w, o->sid, false)) != NULL) {
+		}
+		else if ((s = Speaker(w, o->sid, false)) != NULL) {
 			o->talking = now < s->jb.talk_until;
 			o->level = o->talking ? s->jb.level : 0;
 			o->buffer_ms = QWLV_Jitter_Buffered(&s->jb) * 20;

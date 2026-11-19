@@ -23,7 +23,9 @@ before it goes.
 #include "qwl_screen.h"
 #include "qwl_host.h"
 
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <limits.h>
 
 typedef void   (*init_fn)(void);
 typedef void   (*draw_fn)(void);
@@ -54,6 +56,7 @@ static size_t    saved_len;
 
 // Also written to qwl_hot.log next to the exe: Com_Printf output before the
 // console is up is lost, and a load that crashes leaves nothing else behind.
+static void Log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void Log(const char *fmt, ...)
 {
 	char msg[512], path[MAX_PATH], *slash;
@@ -66,7 +69,7 @@ static void Log(const char *fmt, ...)
 	GetModuleFileNameA(NULL, path, sizeof(path));
 	slash = strrchr(path, '\\');
 	if (slash) strlcpy(slash + 1, "qwl_hot.log", sizeof(path) - (slash + 1 - path));
-	if ((f = fopen(path, "a"))) {
+	if ((f = fopen(path, "ab"))) {   // (a dev log: a line that couldn't be written has nowhere else to be said)
 		fprintf(f, "%.3f %s\n", Sys_DoubleTime(), msg);
 		fclose(f);
 	}
@@ -87,7 +90,8 @@ static void Unload(void)
 	if (!ui.dll) return;
 	if (ui.persist) saved_len = ui.persist(saved, sizeof(saved), true);
 	if (saved_len > sizeof(saved)) {   // (persist says what it needed: past the buffer, the state's cut short)
-		Log("the screen's state is %lu bytes, more than the %lu kept: not restored", (unsigned long)saved_len, (unsigned long)sizeof(saved));
+		Log("the screen's state is %u bytes, more than the %u kept: not restored",
+		    saved_len > UINT_MAX ? UINT_MAX : (unsigned)saved_len, (unsigned)sizeof(saved));
 		saved_len = 0;
 	}
 	if (ui.unload) ui.unload();   // its textures freed while its code's still there

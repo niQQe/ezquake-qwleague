@@ -209,6 +209,7 @@ static int Fr_Found(char out[FR_FIND_N][40])
 
 // A mode as a status names it: its label (PLAY's), a practice's or a
 // tournament's by its size ("4on4 Practice"), Quick Play's ("1on1 Quick Play").
+// A ring of two: main thread.
 static const char *Fr_Mode(const char *id, const char *kind)
 {
 	static char buf[2][48];
@@ -227,7 +228,8 @@ static const char *Fr_Mode(const char *id, const char *kind)
 }
 
 // The line under a friend's name, and its colour: in a game (its mode),
-// queueing (each mode), else on, away, off.
+// queueing (each mode), else on, away, off. One static buffer (till the next
+// call): main thread.
 static const char *Fr_Status(const qwl_friend_t *f, color_t *c)
 {
 	static char buf[96];

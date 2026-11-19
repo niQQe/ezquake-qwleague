@@ -28,11 +28,11 @@ typedef struct {
 	int idx_first, idx_count;  // its triangles in the shared index buffer
 	char name[64];             // its name: part-<slot>-<item> for a part worn or not (qwl_model_pose_t.wear)
 	char texture[MAX_QPATH];
-	qbool maps;                // its textures asked for (qwlm_tex)
-	int tex, norm, spec;       // colour; <texture>_norm, <texture>_spec if there (qwlm_tex, -1: none)
+	qbool maps;                // its textures asked for (qwl_model3d.c's textures)
+	int tex, norm, spec;       // colour; <texture>_norm, <texture>_spec if there (qwl_model3d.c's textures, -1: none)
 	char skin[16];             // the last skin asked for, and its colour (-1: none, its own)
 	int skin_tex;
-	byte* skin8;               // an .mdl's: its skin's palette pixels, coloured as asked (QWLM_PlayerSkin); NULL: an .md3's
+	byte *skin8;               // an .mdl's: its skin's palette pixels, coloured as asked (qwl_model3d.c's PlayerSkin); NULL: an .md3's
 	int skin_w, skin_h;
 } qwlm_surface_t;
 
@@ -42,15 +42,15 @@ typedef enum { QWLM_READING, QWLM_PARSED, QWLM_READY, QWLM_FAILED } qwlm_state_t
 
 typedef struct {
 	char path[MAX_QPATH];
-	qwlm_state_t state;        // under qwlm_mx while a worker may have it
+	qwlm_state_t state;        // under qwl_model3d.c's jobs_mx while a worker may have it
 	qbool prefetched;          // its textures asked for ahead once it's joined
 	char error[128];           // what went wrong reading it, said on the main thread
-	float* verts;              // as parsed: its own block and triangles, until joined to qwlm_verts / qwlm_index
-	unsigned int* index;
+	float *verts;              // as parsed: its own block and triangles, until joined to qwl_model3d.c's verts / tri_index
+	unsigned int *index;
 	int num_floats, num_index;
 	vec3_t mins, maxs;
 	float radius;              // furthest vertex from the vertical axis
-	int vbase;                 // its block in qwlm_verts (floats): texture coords, skin, then each frame
+	int vbase;                 // its block in qwl_model3d.c's verts (floats): texture coords, skin, then each frame
 	int num_verts, num_frames;
 	int num_bones;             // its rig (<name>.rig), 0 for none
 	int bone_parent[QWLM_BONES];

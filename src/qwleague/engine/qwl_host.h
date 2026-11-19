@@ -48,6 +48,14 @@ qbool QWL_Host_ScoresUp(void);
 // (vid_flashonactivity). Nothing when it has the focus already. Main thread.
 void  QWL_Host_BringToFront(void);
 
+// What the UI reads of the engine beyond c-standard §3's list, each through
+// here. The 2D projection M_Draw sets up (menu.c's menuwidth x menuheight);
+// key k's bind, "" for none or a k outside [0, QWL_HOST_KEYS) (keys.c's
+// keybindings: valid till the bind changes). Main thread.
+#define QWL_HOST_KEYS (UNKNOWN + 256)   // keys a bind can be on (keybindings' size)
+void        QWL_Host_MenuSize(int *w, int *h);
+const char *QWL_Host_Binding(int k);
+
 // A text field of the screen has the focus: the UI says so each frame it
 // draws one (UI_TextField). While it does, what's typed reaches the screen
 // from SDL's text input, in the player's own keyboard layout (AltGr+2 is @

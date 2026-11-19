@@ -650,7 +650,7 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 		UI_TextBox(in, t, HA_LEFT, VA_MIDDLE, shown + from);
 		if (wide) UI_ClipEnd();
 	}
-	if (focused && (((int)(curtime * 2)) & 1)) {   // the caret, after what's before it
+	if (focused && (((int)(UI_AnimTime() * 2)) & 1)) {   // the caret, after what's before it
 		char head[MAX_EDITTEXT + 1];
 		strlcpy(head, shown + from, sizeof(head));
 		head[pos - from] = '\0';

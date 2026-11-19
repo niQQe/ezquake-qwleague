@@ -276,9 +276,11 @@ static void VoiceLab_DrawLeft(qwl_rect_t col, float dt)
 		if (vc.state == QWL_VOICE_ON) {
 			UI_TextAt(card.x + 22, card.y + 58, TLabel(9, COL_FG_DIM),
 			          va("PING %d MS   -   UP LOSS %d%%   -   %d / %d KBPS", vc.rtt_ms, vc.up_loss_pct, vc.kbps_up, vc.kbps_down));
-		} else if (vc.state == QWL_VOICE_FAILED) {
+		}
+		else if (vc.state == QWL_VOICE_FAILED) {
 			UI_TextFit(card.x + 22, card.y + 52, TBody(12, COL_LOSS), card.w - 44, vc.error);
-		} else {
+		}
+		else {
 			UI_TextAt(card.x + 22, card.y + 58, TLabel(9, COL_FG_FAINT), "VOICE GOES THROUGH QWLEAGUE'S OWN SERVER");
 		}
 		y += 84;
@@ -503,7 +505,7 @@ void VoiceLab_Draw(qwl_rect_t page, float dt)
 #define VS_DEVS_H   200    // DEVICES' card
 #define VS_CHIP_W   150    // a key's chip
 #define VS_BIN_W    34     // ...the bin by it
-#define VS_NBINDS   ((int)(sizeof(keybindings) / sizeof(keybindings[0])))   // keys a bind can be on
+#define VS_NBINDS   QWL_HOST_KEYS   // keys a bind can be on
 #define VS_PICKS    3      // a pick's cells (the ways of talking)
 
 static const char *const vs_key_cmds[VS_KEYS] = { "+qwl_voice", "qwl_voice_mutetoggle", "qwl_voice_deafentoggle" };
@@ -766,7 +768,7 @@ void VoiceSettings_Draw(qwl_rect_t page)
 // What key is bound to ("" nothing, or not a key).
 static const char *VoiceSettings_BoundTo(int key)
 {
-	return key >= 0 && key < VS_NBINDS && keybindings[key] ? keybindings[key] : "";
+	return QWL_Host_Binding(key);
 }
 
 // The key row `row`'s command moved onto key (from the key it had), what the

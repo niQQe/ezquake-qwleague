@@ -37,7 +37,6 @@ Cvars:    qwl_ui_scale (UI size; smaller = more room).
 static struct { float s, ox, oy, k, xs; } scale_stack[SCALE_DEPTH];
 static int scale_n;
 
-extern int menuwidth, menuheight;
 
 qwl_ui_t qwl_ui = { 1, 1280, 720, 0, 0, 0, -1, -1 };
 
@@ -101,8 +100,10 @@ void UI_BeginFrame(void)
 
 void UI_FinishFrame(void)
 {
+	int mw, mh;
 	Draw_SetAdditive(false);   // the game's HUD draws after
-	R_OrthographicProjection(0, menuwidth, menuheight, 0, -99999, 99999);
+	QWL_Host_MenuSize(&mw, &mh);
+	R_OrthographicProjection(0, mw, mh, 0, -99999, 99999);
 }
 
 // (the menu's size here would leave the console, drawn next, in a canvas a

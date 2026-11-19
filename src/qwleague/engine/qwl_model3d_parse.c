@@ -17,17 +17,17 @@ on a worker, where the engine's allocators must not end the game.
 extern float r_avertexnormals[QWLM_NORMALS][3];
 
 // size bytes for m's parse, or NULL with m->error said.
-static void* Alloc(qwlm_model_t* m, size_t size)
+static void *Alloc(qwlm_model_t *m, size_t size)
 {
-	void* p = malloc(size);
+	void *p = malloc(size);
 	if (!p) snprintf(m->error, sizeof(m->error), "%s: out of memory", m->path);
 	return p;
 }
 
 // The file's numbers, little-endian at any offset (a file's offsets needn't be aligned).
-static int Int32(const byte* p) { int v; memcpy(&v, p, sizeof(v)); return LittleLong(v); }
-static float Float32(const byte* p) { float v; memcpy(&v, p, sizeof(v)); return LittleFloat(v); }
-static short Int16(const byte* p) { short v; memcpy(&v, p, sizeof(v)); return LittleShort(v); }
+static int Int32(const byte *p) { int v; memcpy(&v, p, sizeof(v)); return LittleLong(v); }
+static float Float32(const byte *p) { float v; memcpy(&v, p, sizeof(v)); return LittleFloat(v); }
+static short Int16(const byte *p) { short v; memcpy(&v, p, sizeof(v)); return LittleShort(v); }
 
 // size bytes at ofs are inside the file (size worked out in 64 bits: a
 // crafted count can't wrap it).
@@ -37,7 +37,7 @@ static qbool InFile(int len, int ofs, long long size)
 }
 
 // A fixed-width name field of the file (n bytes, NUL-padded, or not) into dst.
-static void FieldName(char* dst, size_t dst_size, const byte* field, size_t n)
+static void FieldName(char *dst, size_t dst_size, const byte *field, size_t n)
 {
 	size_t len = 0;
 	while (len < n && len + 1 < dst_size && field[len]) ++len;
@@ -48,7 +48,7 @@ static void FieldName(char* dst, size_t dst_size, const byte* field, size_t n)
 // <model>.rig, if there is one (tools/blender/qwl_md3.py writes it): the bones,
 // and each vertex's two bones and weights into the model's skin. A rig that
 // doesn't match the mesh is left out (the model stands at rest).
-void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
+void QWLM_ParseRig(qwlm_model_t *m, const byte *data, int len)
 {
 	int o = 12, b, s, nb;
 
@@ -70,9 +70,9 @@ void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 	}
 	o += 4;
 	for (s = 0; s < m->num_surfaces; ++s) {
-		const qwlm_surface_t* surf = &m->surfaces[s];
+		const qwlm_surface_t *surf = &m->surfaces[s];
 		int nv, i, next = s + 1 < m->num_surfaces ? m->surfaces[s + 1].vert_base : m->num_verts;
-		float* skin = m->verts + 2 * m->num_verts + 4 * surf->vert_base;
+		float *skin = m->verts + 2 * m->num_verts + 4 * surf->vert_base;
 
 		if (!InFile(len, o, 4)) {
 			snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
@@ -95,19 +95,19 @@ void QWLM_ParseRig(qwlm_model_t* m, const byte* data, int len)
 }
 
 // Parses an .md3 (every frame) into the model's own block and triangles
-// (joined to qwlm_verts / qwlm_index after: QWLM_Join), one surface per
+// (joined to qwl_model3d.c's verts / tri_index after: its ModelJoin), one surface per
 // texture. Any thread. A model's block is its texture coordinates (2 floats a vertex), its
 // skin (4: two bones, two weights), then each frame's positions and normals (6),
 // so a draw blends two frames by pointing two sets of attributes into it.
 // One .mdl frame's vertices (trivertx_t: x y z normal, a byte each) into frame
 // f of the block, each vertex twice (see ParseMDL).
-static void MDLFrame(qwlm_model_t* m, int f, int uv_floats, const byte* tv, int nv, const float* scale, const float* origin)
+static void MDLFrame(qwlm_model_t *m, int f, int uv_floats, const byte *tv, int nv, const float *scale, const float *origin)
 {
 	int i, k, c;
 	for (i = 0; i < nv; ++i, tv += 4) {
-		const float* n = r_avertexnormals[min(tv[3], QWLM_NORMALS - 1)];
+		const float *n = r_avertexnormals[min(tv[3], QWLM_NORMALS - 1)];
 		for (c = 0; c < 2; ++c) {
-			float* v = m->verts + uv_floats + (f * 2 * nv + c * nv + i) * QWLM_FRAME_FLOATS;
+			float *v = m->verts + uv_floats + (f * 2 * nv + c * nv + i) * QWLM_FRAME_FLOATS;
 			for (k = 0; k < 3; ++k) {
 				v[k] = tv[k] * scale[k] + origin[k];
 				v[3 + k] = n[k];
@@ -120,15 +120,15 @@ static void MDLFrame(qwlm_model_t* m, int f, int uv_floats, const byte* tv, int 
 }
 
 // A Quake alias model (.mdl, version 6: modelgen.h): one surface, its first
-// skin's palette pixels kept to colour as asked (QWLM_PlayerSkin), every frame
+// skin's palette pixels kept to colour as asked (qwl_model3d.c's PlayerSkin), every frame
 // (a group's each). Each vertex is there twice, the second's texture coords
 // half the skin over: the back of the triangles on the skin's seam takes it.
-static qbool ParseMDL(qwlm_model_t* m, const byte* data, int len)
+static qbool ParseMDL(qwlm_model_t *m, const byte *data, int len)
 {
 	int w, h, nv, nt, nf, numskins, frames = 0, ofs = 84, o, i, k, f, uv_floats;
 	const byte *skin = NULL, *st, *tris;
 	float scale[3], origin[3];
-	qwlm_surface_t* surf;
+	qwlm_surface_t *surf;
 
 	if (len < 84 || Int32(data + 4) != QWLM_MDL_VERSION) goto bad;
 	numskins = Int32(data + 48);
@@ -185,15 +185,15 @@ static qbool ParseMDL(qwlm_model_t* m, const byte* data, int len)
 	m->num_frames = frames;
 	uv_floats = (2 + 4) * m->num_verts;   // as an .md3's: texture coords, then the skin (no rig)
 	m->num_floats = uv_floats + frames * m->num_verts * QWLM_FRAME_FLOATS;
-	if (!(m->verts = (float*)Alloc(m, sizeof(float) * (size_t)m->num_floats))) return false;
+	if (!(m->verts = (float *)Alloc(m, sizeof(float) * (size_t)m->num_floats))) return false;
 	VectorSet(m->mins, 9999, 9999, 9999);
 	VectorSet(m->maxs, -9999, -9999, -9999);
 	m->radius = 0;
 	for (i = 0; i < nv; ++i) {
-		const byte* sv = st + 12 * i;
+		const byte *sv = st + 12 * i;
 		float s = (float)Int32(sv + 4), t = (Int32(sv + 8) + 0.5f) / h;
-		float* uv = m->verts + 2 * i;
-		float* rig = m->verts + 2 * m->num_verts + 4 * i;
+		float *uv = m->verts + 2 * i;
+		float *rig = m->verts + 2 * m->num_verts + 4 * i;
 		uv[0] = (s + 0.5f) / w;
 		uv[1] = t;
 		uv[2 * nv] = (s + w / 2 + 0.5f) / w;
@@ -214,9 +214,9 @@ static qbool ParseMDL(qwlm_model_t* m, const byte* data, int len)
 	}
 
 	m->num_index = 3 * nt;
-	if (!(m->index = (unsigned int*)Alloc(m, sizeof(unsigned int) * (size_t)m->num_index))) return false;
+	if (!(m->index = (unsigned int *)Alloc(m, sizeof(unsigned int) * (size_t)m->num_index))) return false;
 	for (i = 0; i < nt; ++i) {
-		const byte* tri = tris + 16 * i;
+		const byte *tri = tris + 16 * i;
 		qbool front = Int32(tri) != 0;
 		for (k = 0; k < 3; ++k) {
 			int v = bound(0, Int32(tri + 4 + 4 * k), nv - 1);
@@ -233,7 +233,7 @@ static qbool ParseMDL(qwlm_model_t* m, const byte* data, int len)
 	surf->skin_tex = -1;
 	surf->skin_w = w;
 	surf->skin_h = h;
-	if (!(surf->skin8 = (byte*)Alloc(m, (size_t)w * h))) return false;
+	if (!(surf->skin8 = (byte *)Alloc(m, (size_t)w * h))) return false;
 	memcpy(surf->skin8, skin, w * h);
 	return true;
 
@@ -242,7 +242,7 @@ bad:
 	return false;
 }
 
-static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
+static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
 {
 	int s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
 
@@ -264,9 +264,9 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 	// first the surfaces' sizes, to lay the block out
 	ofs_surf = Int32(data + 100);
 	for (s = 0; s < num_surfaces && s < QWLM_SURFACES; ++s) {
-		const byte* surf = data + ofs_surf;
+		const byte *surf = data + ofs_surf;
 		int nverts, ntris, ofs_tris, ofs_shaders, ofs_st, ofs_xyz, ofs_end;
-		qwlm_surface_t* out;
+		qwlm_surface_t *out;
 
 		if (!InFile(len, ofs_surf, 108)) {
 			snprintf(m->error, sizeof(m->error), "%s: surface %d is past its end", m->path, s);
@@ -305,7 +305,7 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 	m->num_frames = num_frames;
 	uv_floats = (2 + 4) * nv;   // texture coords, then the skin (bone, bone, weight, weight)
 	m->num_floats = uv_floats + num_frames * nv * QWLM_FRAME_FLOATS;
-	if (!(m->verts = (float*)Alloc(m, sizeof(float) * (size_t)m->num_floats))) return false;
+	if (!(m->verts = (float *)Alloc(m, sizeof(float) * (size_t)m->num_floats))) return false;
 	VectorSet(m->mins, 9999, 9999, 9999);
 	VectorSet(m->maxs, -9999, -9999, -9999);
 	m->radius = 0;
@@ -313,15 +313,15 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 	// then their texture coords, every frame's vertices and the triangles
 	ofs_surf = Int32(data + 100);
 	for (s = 0; s < m->num_surfaces; ++s) {
-		const byte* surf = data + ofs_surf;
-		qwlm_surface_t* out = &m->surfaces[s];
+		const byte *surf = data + ofs_surf;
+		qwlm_surface_t *out = &m->surfaces[s];
 		int nverts = Int32(surf + 80), ntris = Int32(surf + 84), i, t, k;
-		const byte* st = surf + Int32(surf + 96);
-		const byte* xyz = surf + Int32(surf + 100);
-		const byte* tris = surf + Int32(surf + 88);
-		float* uv = m->verts + 2 * out->vert_base;
+		const byte *st = surf + Int32(surf + 96);
+		const byte *xyz = surf + Int32(surf + 100);
+		const byte *tris = surf + Int32(surf + 88);
+		float *uv = m->verts + 2 * out->vert_base;
 
-		float* skin = m->verts + 2 * nv + 4 * out->vert_base;
+		float *skin = m->verts + 2 * nv + 4 * out->vert_base;
 
 		for (i = 0; i < nverts; ++i) {
 			uv[2 * i] = Float32(st + 8 * i);
@@ -330,9 +330,9 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 			skin[4 * i + 2] = 1; skin[4 * i + 3] = 0;
 		}
 		for (f = 0; f < num_frames; ++f) {
-			float* v = m->verts + uv_floats + (f * nv + out->vert_base) * QWLM_FRAME_FLOATS;
+			float *v = m->verts + uv_floats + (f * nv + out->vert_base) * QWLM_FRAME_FLOATS;
 			for (i = 0; i < nverts; ++i, v += QWLM_FRAME_FLOATS) {
-				const byte* x = xyz + 8 * (f * nverts + i);
+				const byte *x = xyz + 8 * (f * nverts + i);
 				unsigned short n = (unsigned short)Int16(x + 6);
 				float lat = ((n >> 8) & 255) * (2 * M_PI) / 255, lng = (n & 255) * (2 * M_PI) / 255;
 				v[0] = Int16(x) / 64.0f;
@@ -350,7 +350,7 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 		}
 		out->idx_first = m->num_index;   // within the model's own, until joined
 		{
-			unsigned int* grown = (unsigned int*)realloc(m->index, sizeof(unsigned int) * (size_t)(m->num_index + out->idx_count));
+			unsigned int *grown = (unsigned int *)realloc(m->index, sizeof(unsigned int) * (size_t)(m->num_index + out->idx_count));
 			if (!grown) {
 				snprintf(m->error, sizeof(m->error), "%s: out of memory", m->path);
 				return false;
@@ -367,7 +367,7 @@ static qbool ParseModel(qwlm_model_t* m, const byte* data, int len)
 	return m->num_surfaces > 0;
 }
 
-qbool QWLM_Parse(qwlm_model_t* m, const byte* data, int len)
+qbool QWLM_Parse(qwlm_model_t *m, const byte *data, int len)
 {
 	if (ParseModel(m, data, len)) return true;
 	free(m->verts);   // (what a parse that failed part way left)

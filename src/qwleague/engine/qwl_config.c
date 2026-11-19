@@ -4,12 +4,13 @@ writes it (the newest kept), the whole configs in configs/ (the setups a
 player names here among them), any of them loaded. See qwl_config.h.
 */
 
+#include "quakedef.h"
+#include "qwl_config.h"
+#include "config_manager.h"
+#include "qwl_host.h"
+
 #include <time.h>
 #include <sys/stat.h>
-#include "quakedef.h"
-#include "config_manager.h"
-#include "qwl_config.h"
-#include "qwl_host.h"
 
 #define BACKUP_DIR   "backups"
 #define BACKUP_MATCH "^config-.*\\.cfg$"

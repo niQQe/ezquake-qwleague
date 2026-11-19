@@ -141,11 +141,12 @@ static int Sc_DayOf(double when)
 	return bound(0, (int)floor(difftime(mktime(&b), mktime(&a)) / 86400 + 0.5), SC_DAYS - 1);
 }
 
-// Noon on the day `i` days from today.
+// Noon on the day `i` days from today; (time_t)-1 with no local calendar
+// (the dates made from it then say nothing).
 static time_t Sc_DayNoon(int i)
 {
 	struct tm a;
-	if (!LocalTm(time(NULL), &a)) return time(NULL) + i * 86400;
+	if (!LocalTm(time(NULL), &a)) return (time_t)-1;
 	a.tm_mday += i; a.tm_hour = 12; a.tm_min = a.tm_sec = 0; a.tm_isdst = -1;
 	return mktime(&a);
 }

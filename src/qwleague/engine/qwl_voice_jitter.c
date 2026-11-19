@@ -123,10 +123,12 @@ void QWLV_Jitter_Insert(qwlv_jitter_t *j, unsigned short seq, int flags, const u
 	if ((short)(seq - j->next) >= QWLV_JB) Empty(j);   // a ring's worth ahead (they jumped): start over from it
 	if (j->playing) {
 		if (Seq_After(j->next, seq)) return;   // too late: already concealed
-	} else if (!QWLV_Jitter_Buffered(j)) {
+	}
+	else if (!QWLV_Jitter_Buffered(j)) {
 		j->next = seq;                        // a spurt's first: wait the target from now
 		j->start_at = now + Target_Ms(j) / 1000.0;
-	} else if (Seq_After(j->next, seq)) {
+	}
+	else if (Seq_After(j->next, seq)) {
 		j->next = seq;                        // an earlier one, arrived late but before the start
 	}
 	memcpy(j->data[s], opus, len);
@@ -149,11 +151,13 @@ static int Decode(qwlv_jitter_t *j, short *pcm, int *real, int *end)
 		*real = 1;
 		j->concealed_run = 0;
 		j->concealed += (0.0f - j->concealed) / CONCEAL_EMA;
-	} else {
+	}
+	else {
 		if (Slot_Holds(j, after)) {
 			int a = after % QWLV_JB;
 			n = opus_decode(j->dec, j->data[a], j->len[a], pcm, QWLV_FRAME, 1);
-		} else {
+		}
+		else {
 			n = opus_decode(j->dec, NULL, 0, pcm, QWLV_FRAME, 0);
 		}
 		j->concealed_run++;
@@ -177,7 +181,8 @@ static void End_Spurt(qwlv_jitter_t *j, double now)
 		float short_ms = Target_Ms(j) - QWLV_Jitter_Buffered(j) * QWLV_FRAME_MS;
 		j->next = j->seq[best];
 		j->start_at = now + (short_ms > 0 ? short_ms / 1000.0 : 0);
-	} else {
+	}
+	else {
 		Empty(j);
 	}
 }

@@ -222,7 +222,8 @@ static void Frame(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now, qwlv_frame
 	if (go || m->sending) {
 		Put(out, n, pkt, len, go ? 0 : QWLV_V_END);
 		m->preroll_n = 0;
-	} else {
+	}
+	else {
 		if (m->preroll_n == QWLV_PREROLL) {   // the oldest goes
 			memmove(m->preroll, m->preroll + 1, sizeof(m->preroll[0]) * (QWLV_PREROLL - 1));
 			m->preroll_n--;

@@ -43,9 +43,11 @@ See qwl_host.h.
 #define HOST_REPLACE_RETRY_MS 20   // ...this far apart
 
 // Upstream globals no header declares: the scoreboards up (sbar.c), the
-// hardware gamma's own (r_palette.c).
+// hardware gamma's own (r_palette.c), M_Draw's 2D projection (menu.c).
 extern qbool sb_showscores, sb_showteamscores;
 extern float vid_gamma;
+extern int   menuwidth, menuheight;
+typedef char host_keys_fit[QWL_HOST_KEYS == sizeof(keybindings) / sizeof(keybindings[0]) ? 1 : -1];
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
 cvar_t qwl_font         = { "qwl_font", "qwleague" };
@@ -457,6 +459,17 @@ void QWL_Host_ShowScores(qbool show)
 qbool QWL_Host_ScoresUp(void)
 {
 	return sb_showscores || sb_showteamscores;
+}
+
+void QWL_Host_MenuSize(int *w, int *h)
+{
+	*w = menuwidth;
+	*h = menuheight;
+}
+
+const char *QWL_Host_Binding(int k)
+{
+	return k >= 0 && k < QWL_HOST_KEYS && keybindings[k] ? keybindings[k] : "";
 }
 
 void QWL_Host_BringToFront(void)

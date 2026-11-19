@@ -412,6 +412,14 @@ void UI_SoundPreload(qwl_snd_t s)
 	Snd_Of(s);
 }
 
+TRANSIENT static int snd_warmed;   // the kinds loaded ahead so far (UI_SoundsWarm), in order
+
+void UI_SoundsWarm(void)
+{
+	if (!snd_initialized || !snd_started || snd_warmed >= QWL_SND_COUNT) return;
+	Snd_Of((qwl_snd_t)snd_warmed++);
+}
+
 // The announcer saying a map's name, on a channel of its own past the UI's.
 // The name reaches a path: letters, digits and _ only (the server's map, the
 // API's); a map it has no file for stays silent (looked for first: the

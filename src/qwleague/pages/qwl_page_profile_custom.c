@@ -197,7 +197,8 @@ static int CuShown(int s, qbool trying)
 	return w >= 0 ? w : CuPartOf(s, 0);
 }
 
-// His wear list: each slot's part (STANDARD: none), comma separated.
+// His wear list: each slot's part (STANDARD: none), comma separated. One
+// static buffer (till the next call): main thread.
 static const char *CuWear(qbool trying)
 {
 	static char buf[256];

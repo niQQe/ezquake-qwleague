@@ -193,9 +193,9 @@ void Looks_Blur(void)
 {
 	if (lk_focus >= HIT_LSF0 && lk_focus <= HIT_LSF_LAST && lk_field.text[0]) {
 		const lk_slider_t *s = &lk_slider[lk_focus - HIT_LSF0];
-		float v = bound(s->flo, (float)atof(lk_field.text), s->fhi);
+		float typed = (float)atof(lk_field.text), v = bound(s->flo, typed, s->fhi);
 		int a;
-		if (v > 0 || s->flo <= 0) {
+		if (isfinite(typed) && (v > 0 || s->flo <= 0)) {   // ("nan" typed: the field as it was)
 			L_Set(s->cvar, va("%g", v));
 			for (a = 0; a < 3 && s->also[a]; a++) L_Set(s->also[a], va("%g", v));
 		}

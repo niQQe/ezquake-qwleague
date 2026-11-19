@@ -18,14 +18,15 @@ what it wants under qwlv_lock (QWL_Voice_Frame copies the cvars once a frame)
 and reads back the worker's status. vmain below is the main thread's own.
 */
 
-#include <SDL.h>
 #include "quakedef.h"
+#include "qwl_voice.h"
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_host.h"
 #include "qwl_pool.h"
-#include "qwl_voice.h"
 #include "qwl_voice_internal.h"
+
+#include <SDL.h>
 
 #define MATCH_GRACE        60.0   // seconds in voice after the series is over
 #define PREFS_SAVE_AFTER   1.0    // speakers' volumes saved this long after the last change (a slider dragged: once)
@@ -271,9 +272,11 @@ void QWL_Voice_Status(qwl_voice_status_t *out)
 	if (vmain.error[0]) {
 		out->state = QWL_VOICE_FAILED;
 		strlcpy(out->error, vmain.error, sizeof(out->error));
-	} else if (vmain.ticketing) {
+	}
+	else if (vmain.ticketing) {
 		out->state = QWL_VOICE_TICKET;
-	} else if (out->state == QWL_VOICE_OFF) {
+	}
+	else if (out->state == QWL_VOICE_OFF) {
 		out->state = QWL_VOICE_CONNECTING;   // handed over; the worker hasn't picked it up yet
 	}
 }
@@ -358,7 +361,8 @@ static void Follow_Match(void)
 		vmain.match = mm.session_id;
 		vmain.match_team = team;
 		vmain.match_over_at = 0;
-	} else if (vmain.match && !vmain.match_over_at) {
+	}
+	else if (vmain.match && !vmain.match_over_at) {
 		vmain.match_over_at = mm.status == QWL_SS_ABORTED ? curtime - MATCH_GRACE : curtime;
 	}
 
@@ -449,7 +453,8 @@ void QWL_Voice_Frame(void)
 		if (need_ticket) {                                                 // expired: a fresh one
 			vmain.retry_at = curtime + RETRY_TICKET;
 			Request(vmain.session_id, vmain.auto_joined);
-		} else if (st.state == QWL_VOICE_FAILED && vmain.auto_joined) {   // your match's voice: keep trying
+		}
+		else if (st.state == QWL_VOICE_FAILED && vmain.auto_joined) {   // your match's voice: keep trying
 			vmain.retry_at = curtime + RETRY_MATCH;
 			Request(vmain.session_id, true);
 		}

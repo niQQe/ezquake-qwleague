@@ -71,38 +71,19 @@ Counts are as of this file's last edit.
     `Match_DrawModeArt`, which belongs with the helpers;
   - `qwl_menu.h` declares the shell and the helpers together, so
     `qwl_match.h`'s include of it reaches both.
-- **The model unit's style:**
-  - the star on the type (`byte* p`), in `qwl_model3d.c` and
-    `qwl_model3d_parse.c`;
-  - static functions and variables in `qwl_model3d.c` wearing the shared
-    `QWLM_` / `qwlm_` prefix.
-- **Cuddled `} else`:** 16 lines across the voice files (`qwl_voice.c`,
-  `qwl_voice_jitter.c`, `qwl_voice_mic.c`, `qwl_voice_worker.c`,
-  `qwl_api_voice.c`, `qwl_page_settings_voicelab.c`).
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:
-  - `r_texture_load.c`, `r_draw.c`, `glc_framebuffer.c`, `settings_page.c`,
-    `glm_framebuffer.c`;
-  - `gl_framebuffer.c`, `glm_draw.c`, `settings_page.h`, `r_draw.h`,
-    `cl_parse.c`, `glm_misc.c`, `glc_misc.c` and `menu.h` carry no
-    `QWLeague` marker;
-  - `cl_parse.c` changes demo playback (it continues past missing models)
-    without a line in QWLEAGUE.md.
+  `r_texture_load.c`, `r_draw.c`, `glc_framebuffer.c`, `settings_page.c`,
+  `glm_framebuffer.c`. Every change site carries a `QWLeague` marker.
 - **No clean shutdown:** `host.c` calls `QWL_API_Shutdown`, which hangs up
   the event stream, but the request workers and the other pools aren't
   drained before `curl_global_cleanup`.
-- **Engine globals the DLL reads beyond c-standard.md §3's list:**
-  - `extern int menuwidth, menuheight` (`ui/qwl_ui.c`);
-  - a block-scope `extern cvar_t scr_scaleMenu` (`qwl_screen.c`);
-  - `keybindings` (the setup pages).
 
 **Memory, threads, errors**
-- **`Q_calloc(bw * bh, 4)`** in `qwl_text.c` multiplies in `int`.
-- **Sounds load on first play:** `UI_Sound` and `UI_SoundMap` call
-  `S_PrecacheSound` as they play, not at start, so the first play of each
-  can stall a frame. `UI_SoundPreload` loads one ahead; only the
-  progression uses it yet.
+- **A map's announcer line loads as it plays** (`UI_SoundMap`): there's
+  one per map, so it isn't loaded ahead as the UI's own sounds are
+  (`UI_SoundsWarm`), and its first play can stall a frame.
 
 **Input, text, numbers**
 - **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**
@@ -114,28 +95,10 @@ Counts are as of this file's last edit.
   the user's profile, and isn't encrypted with DPAPI on Windows: DPAPI
   needs `crypt32` linked (a `CMakeLists.txt` change), and moving the file
   needs the dev tools that read it (`qwl_dev.sh shot`) moved with it.
-- **Console `atoi` / `atof` not yet audited:** about 45 calls on console
-  arguments and cvars (the screen, notify, voice and the setup pages). It
-  isn't checked that each result is clamped.
-- **Calendar days** computed as `time(NULL) + i * 86400` in
-  `qwl_page_schedule.c`.
 
 **Style, headers, logging**
-- **`WIN32_LEAN_AND_MEAN`** isn't defined before `windows.h` in `qwl_hot.c`
-  and `qwl_voice_net.c`.
-- **Include order:** `qwl_config.c`, `qwl_voice.c` and `qwl_voice_worker.c`
-  put a system header before `quakedef.h`; `qwl_voice_net.c` and
-  `qwl_sha256.c` (built without the engine for the tests: allowed) put
-  system headers before their own.
-- **`qwl_hot.c`:**
-  - its `Log` is printf-like with no format attribute;
-  - it casts a `size_t` to `unsigned long` for `%lu`;
-  - it opens its log in text mode.
-- **`curtime` driving motion:** a `sin(curtime)` in `qwl_match_state.c`
-  and in the mocks, the replay controls' fade (`qwl_page_replay.c`), and
-  the series' end's run (`qwl_match_after.c`: its clock runs on `curtime`,
-  the UI's standing still while nothing of it draws).
-- **Ring-buffer functions** (`FmtThousands`, `FmtDate`, `Fr_Mode`,
-  `MrTeamLabel` and others) don't say "main thread" in their comments.
+- **`curtime` driving motion:** the series' end's run
+  (`qwl_match_after.c`: its clock runs on `curtime`, the UI's standing still
+  while nothing of it draws).
 - **`UI_Sound`** wears the framework's `UI_` prefix but lives in
   `screen/qwl_menu_common.c`.

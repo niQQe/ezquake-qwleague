@@ -11,6 +11,9 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 #include "qwl_match.h"
 #include "vid.h"
 
+// The menu's scale (cl_screen.c's cvar; no header declares it): qwl_debug says it.
+extern cvar_t scr_scaleMenu;
+
 // The pages' names as qwl_tab takes them, by tab.
 static const char *const qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP" };
 
@@ -252,6 +255,7 @@ static void Hover_Tick(void)
 void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
+	UI_SoundsWarm();
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
 	// changed stays on, unsaved; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
@@ -575,9 +579,10 @@ static void Tab_f(void)
 // qwl_debug — dump the dimensions the layout is derived from
 static void Debug_f(void)
 {
-	extern cvar_t scr_scaleMenu;
+	int mw, mh;
+	QWL_Host_MenuSize(&mw, &mh);
 	Com_Printf("qwl: t=%.1f vid %dx%d menu %dx%d scaleMenu %s S %.3f canvas %.1fx%.1f font \"%s\" m_state %d key_dest %d\n",
-	           cls.realtime, vid.width, vid.height, menuwidth, menuheight,
+	           cls.realtime, vid.width, vid.height, mw, mh,
 	           scr_scaleMenu.string, qwl_ui.s, CW, CH, qwl_font.string,
 	           (int)m_state, (int)key_dest);
 }
