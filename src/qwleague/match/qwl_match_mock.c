@@ -39,6 +39,11 @@ static struct {
 } mk_end;
 TRANSIENT static qwl_matchrep_t mk_rep;   // (a snapshot: fetched again after a reload)
 
+// qwl_mock <state> <seconds>: the state forced that long from now (time to
+// tab out to another window first); its mode; when (curtime; 0: none waiting).
+#define MK_LATER_MAX 60
+TRANSIENT static struct { int state, mode; double at; } mk_later;
+
 // The summary's numbers, made up: the match's rating change, your Elo after it.
 const qwl_progress_mock_t progress_mock = {
 	18,
@@ -128,6 +133,14 @@ static void End_Stop(void)
 	mk_end.phase = MK_END_OFF;
 }
 
+// A queue state asked for later (qwl_mock found 5), forced once its time comes.
+void MatchMock_LaterThink(void)
+{
+	if (!mk_later.at || curtime < mk_later.at) return;
+	mk_later.at = 0;
+	Match_MockQueue((qwl_qstate_t)mk_later.state, mk_later.mode, 0);
+}
+
 // Its game up (end's), MK_END_LEAD of it played; its report in: the result
 // made of it, and the run off.
 void MatchMock_EndThink(void)
@@ -176,11 +189,30 @@ static qbool Mock_Has(int from, const char *word)
 	return false;
 }
 
+// A word that's a count of seconds (a queue state's delay): its value, else -1.
+static int Mock_Seconds(const char *word)
+{
+	char *end;
+	long n;
+	if (!isdigit((unsigned char)word[0])) return -1;
+	errno = 0;
+	n = strtol(word, &end, 10);
+	return errno || *end || n > MK_LATER_MAX ? -1 : (int)n;
+}
+
 static qbool Mock_IsFlag(const char *word)
 {
 	int k;
 	for (k = 0; k < MOCK_FLAGS; k++) if (!strcmp(word, mock_flags[k])) return true;
-	return false;
+	return Mock_Seconds(word) >= 0;   // (a delay)
+}
+
+// The delay among the command's words from `from` on, seconds (0: none).
+static int Mock_Delay(int from)
+{
+	int i, s;
+	for (i = from; i < Cmd_Argc(); i++) if ((s = Mock_Seconds(Cmd_Argv(i))) > 0) return s;
+	return 0;
 }
 
 // The mode among the command's words from `from` on, as typed (any case; -1:
@@ -212,14 +244,23 @@ static void Mock_Intro(int from)
 	Match_IntroPreview(mode, Mock_Has(from, "shots"), Mock_Has(from, "hold"));
 }
 
-// A queue state forced, in [mode]'s queue (else as it is); the server's queue
-// set aside till `qwl_mock idle`, the lobby held till the next qwl_mock.
+// A queue state forced, in [mode]'s queue (else as it is), now or [seconds]
+// from now (up to MK_LATER_MAX: time to tab out first); the server's queue set
+// aside till `qwl_mock idle`, the lobby held till the next qwl_mock.
 static void Mock_Queue(int state)
 {
 	const char *other;
-	int mode = Mock_ModeArg(2, &other);
-	if (other[0]) { Com_Printf("qwl_mock: no mode \"%s\"\n", other); return; }
-	Match_MockQueue((qwl_qstate_t)state, mode, 0);
+	int mode = Mock_ModeArg(2, &other), later = Mock_Delay(2);
+	if (other[0]) { Com_Printf("qwl_mock: no mode \"%s\" (a delay: 1-%d seconds)\n", other, MK_LATER_MAX); return; }
+	mk_later.at = 0;
+	if (!later) {
+		Match_MockQueue((qwl_qstate_t)state, mode, 0);
+		return;
+	}
+	mk_later.state = state;
+	mk_later.mode = mode;
+	mk_later.at = curtime + later;
+	Com_Printf("qwl_mock: %s in %d s\n", Cmd_Argv(1), later);
 }
 
 // ...the lobby as if it had been up till its vote's last seconds: the maps
@@ -234,6 +275,7 @@ static void Mock_Draw(int unused)
 
 static void Mock_Idle(int unused)
 {
+	mk_later.at = 0;   // (one waiting: off too)
 	Match_MockIdle();
 }
 
@@ -382,7 +424,8 @@ static void Mock_Usage(void)
 		strlcat(s, " ", sizeof(s));
 		strlcat(s, qwl_modes[i].id, sizeof(s));
 	}
-	strlcat(s, "] [clan] (victory: [rankup] [quick]; end, potg: [match] [defeat]; potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
+	strlcat(s, "] [clan] [seconds: a queue state that long from now] (victory: [rankup] [quick]; end, potg: [match] [defeat]; ", sizeof(s));
+	strlcat(s, "potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
 	Com_Printf("%s", s);
 }
 

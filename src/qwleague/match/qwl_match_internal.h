@@ -78,6 +78,7 @@ void         Match_MockServers(void);          // qwl_mock servers: production's
 // clan), what survives a reload; the progression's made-up numbers.
 qbool MatchMock_Kits(void);
 void  MatchMock_Persist(qwl_persist_t *p);
+void  MatchMock_LaterThink(void);   // every frame: a queue state asked for later (qwl_mock found 5) forced once it's time
 void  MatchMock_EndThink(void);   // every frame: qwl_mock end's game and potg's report, till the end's run takes over
 typedef struct {
 	int delta;   // the match's rating's move

@@ -433,6 +433,13 @@ static void Queue_FromServer(void)
 	Queue_Match();
 }
 
+// The mock's match is a team mode's: its voice is a team's, a duel has none
+// (as the real one's: qwl_voice.c joins only a side of more than one).
+static qbool Mock_TeamMode(void)
+{
+	return q_n && qwl_modes[q_list[0] & ~MATCH_QUICK].team_size > 1;
+}
+
 // The mock's queue, paced: searching a while, found, the others ready after
 // you, a moment of ENTERING LOBBY, the lobby's vote and its draw, idle.
 static void Queue_Mock(void)
@@ -452,7 +459,7 @@ static void Queue_Mock(void)
 		case Q_READY:
 			if (el <= MS_MOCK_OPP_WAIT) break;
 			Queue_Set(Q_CONNECTING);
-			MatchVoice_Mock(true);   // everyone ready: in your team's voice, as a match joins it
+			MatchVoice_Mock(Mock_TeamMode());   // everyone ready: in your team's voice, as a match joins it (a duel has none)
 			break;
 		case Q_CONNECTING:
 			if (el > MS_CONNECT_HOLD) Queue_Set(Q_LOBBY);
@@ -478,6 +485,7 @@ qwl_match_want_t Match_Think(void)
 	else if (mocking) Queue_Mock();
 	else if (qstate != Q_IDLE) { q_n = 0; Queue_Set(Q_IDLE); }   // signed out
 	Match_IntroThink();
+	MatchMock_LaterThink();
 	MatchMock_EndThink();
 	After_EndThink();
 	if (After_Up() && r->real && Result_SeriesOn(r) && cls.state == ca_disconnected) After_Close();   // the server gone mid-series: the switch would wait on it for ever
@@ -966,12 +974,13 @@ void Match_MockQueue(qwl_qstate_t s, int mode, float into)
 	if (s != Q_SEARCHING) Match_NewMockMatch();
 	if (s == Q_FOUND || (s == Q_READY && qstate != Q_FOUND)) found_at = curtime;   // the ready window from now
 	Queue_Set(s);
-	if (qstate >= Q_CONNECTING) MatchVoice_Mock(true);   // past the ready check: in your team's voice, as a match joins it
+	if (qstate >= Q_CONNECTING) MatchVoice_Mock(Mock_TeamMode());   // past the ready check: in your team's voice, as a match joins it
 	if (into > 0) {
 		qstamp = curtime - into;
 		qstamp_ui = UI_Now() - into;
 	}
-	if (qstate != Q_SEARCHING) Match_Want(MATCH_WANT_SCREEN);
+	if (s == Q_FOUND) Match_Want(MATCH_WANT_FOUND);   // as a real one's: the screen up for it, from whatever window you're in
+	else if (qstate != Q_SEARCHING) Match_Want(MATCH_WANT_SCREEN);
 }
 
 // The mock's lobby left (its ESC, qwl_mock idle): back to the server's queue.
