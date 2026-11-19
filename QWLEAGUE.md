@@ -30,6 +30,13 @@ handful of calls, each marked `QWLeague` where it sits:
   `fs.c` before) for `QWL_Host_Crosshairs`.
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
   match's end in slow motion).
+- **Demo playback** (a behaviour change, for replays and clips): a demo
+  plays on past a model the client can't load, where stock ezQuake ends the
+  game. `cl_parse.c` skips it (the map itself, model 1, still has to load),
+  and `cl_ents.c` skips the entities and projectiles that would have drawn
+  it rather than `Host_Error` (a projectile with no model is skipped live
+  too, where it was handed on null). A replay then shows without a missing
+  item model instead of not at all.
 - **Scoreboard:** `sbar.c` and `cl_screen.c` (the intermission's board) draw
   no board of their own while the match's end views are over the game
   (`QWL_Host_EndOverlayUp`: they draw theirs).

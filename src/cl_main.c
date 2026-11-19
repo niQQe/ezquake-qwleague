@@ -72,7 +72,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_performance.h"
 #include "r_program.h"
 #include "demo_spawnwarn.h"
-#include "qwl_api.h"
+#include "qwl_api.h"   // QWLeague: the screen's, the API's, the clips' and voice's frames
 #include "qwl_host.h"
 #include "qwl_voice.h"
 #include "qwl_screen.h"

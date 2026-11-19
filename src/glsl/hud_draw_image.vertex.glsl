@@ -8,7 +8,7 @@ layout(location = 3) in int inFlags;
 out vec2 TextureCoord;
 out vec4 Colour;
 out float AlphaTest;
-out float Additive;
+out float Additive;   // QWLeague: Draw_SetAdditive
 #ifdef MIXED_SAMPLING
 flat out int IsNearest;
 #endif
@@ -21,6 +21,6 @@ void main()
 #ifdef MIXED_SAMPLING
 	IsNearest = (inFlags & IMAGEPROG_FLAGS_NEAREST) != 0 ? 1 : 0;
 #endif
-	Additive = (inFlags & IMAGEPROG_FLAGS_ADDITIVE) != 0 ? 1.0 : 0.0;
+	Additive = (inFlags & IMAGEPROG_FLAGS_ADDITIVE) != 0 ? 1.0 : 0.0;   // QWLeague: Draw_SetAdditive
 	AlphaTest = (inFlags & IMAGEPROG_FLAGS_TEXT) * r_alphatestfont + (inFlags & IMAGEPROG_FLAGS_ALPHATEST);
 }

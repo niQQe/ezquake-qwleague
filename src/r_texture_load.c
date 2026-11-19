@@ -23,12 +23,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_texture_internal.h"
 #include "r_local.h"
 #include "image.h"
-#include "vfs.h"
+#include "vfs.h"   // QWLeague: R_DecodeImageFile
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
-#include "r_renderer.h"
+#include "r_renderer.h"   // QWLeague: renderer.TextureWrapModeClamp
 
+// QWLeague: R_LoadPicImage's upload, shared with the pictures decoded off the main thread
 static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_height, const char *identifier, int mode, qbool mipmapped, qbool premultiplied);
 static void R_LoadTextureData(gltexture_t* glt, int width, int height, byte *data, int mode, int bpp);
 
@@ -122,7 +123,7 @@ void R_ImagePreMultiplyAlpha(byte* image, int width, int height, qbool zero)
 	}
 }
 
-static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped);
+static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped);   // QWLeague
 
 mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int matchheight, int mode)
 {
@@ -139,6 +140,7 @@ mpic_t* R_LoadUIPicImage(const char *filename)
 }
 
 static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped)
+// QWLeague: R_LoadPicImage's body, mipmapped for the UI's pictures; its upload R_UploadPicPixels
 {
 	int real_width, real_height;
 	char identifier[MAX_QPATH] = "pic:";
@@ -158,7 +160,7 @@ static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, 
 	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, 0, &real_width, &real_height))) {
 		return NULL;
 	}
-	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);
+	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);   // QWLeague: (from the upload, now R_UploadPicPixels)
 	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode, mipmapped, false);
 	Q_free(data);	// Data was Q_malloc'ed by R_LoadImagePixels
 	return &pic;
@@ -186,7 +188,7 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 		}
 	}
 
-	if ((mode & TEX_ALPHA) && !premultiplied) {
+	if ((mode & TEX_ALPHA) && !premultiplied) {   // QWLeague: premultiplied already (decoded off the main thread)
 		R_ImagePreMultiplyAlpha(data, real_width, real_height, false);
 	}
 
@@ -218,7 +220,7 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 			dest += width * 4;		// Next line in the target.
 		}
 		if (mipmapped) {
-			// the UI's pictures are stretched and minified: fill the padding with
+			// QWLeague: the UI's pictures are stretched and minified: fill the padding with
 			// the edge's own pixels, or filtering (and every smaller mip) blends
 			// the transparent pad into the picture's right and bottom edges —
 			// a faint line along any stretched gradient
@@ -372,7 +374,7 @@ qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t*
 
 	tex = R_LoadTexture(identifier, real_width * 2, real_height * 2, buf, flags, 4);
 	Q_free(buf);
-	pic->mipmapped = (flags & TEX_MIPMAP) != 0;
+	pic->mipmapped = (flags & TEX_MIPMAP) != 0;   // QWLeague: mipmapped charsets (r_draw_charset.c)
 	if (R_TextureReferenceIsValid(tex) && pic->mipmapped) {
 		R_TextureSetTrilinear(tex);
 	}

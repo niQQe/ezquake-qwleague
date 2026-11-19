@@ -20,7 +20,7 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 */
 
 #include "quakedef.h"
-#include "qwl_orb.h"
+#include "qwl_orb.h"   // QWLeague: QWL_Orb_Tell (KTX's //qwl orb)
 #include "gl_model.h"
 #include "cdaudio.h"
 #include "ignore.h"
@@ -741,7 +741,7 @@ void Model_NextDownload (void)
 		if (!cl.model_precache[i]) {
 			Com_Printf("\n&cf22Couldn't load model:&r %s\n", cl.model_name[i]);
 			if (cls.demoplayback && i > 1) {
-				continue;   // a demo plays on without what we lack (its entities are skipped)
+				continue;   // QWLeague: a demo plays on without what we lack (its entities are skipped)
 			}
 			Host_EndGame();
 			return;

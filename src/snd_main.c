@@ -23,7 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <SDL.h>
 #include "quakedef.h"
 #include "qsound.h"
-#include "qwl_voice.h"
+#include "qwl_voice.h"   // QWLeague: QWL_Voice_AudioLock
 #include "utils.h"
 #include "rulesets.h"
 #include "fmod.h"
@@ -211,7 +211,7 @@ static void S_SDL_Shutdown(void)
 {
 	Con_Printf("Shutting down SDL audio.\n");
 
-	S_SDL_CloseDevice(audiodevid);
+	S_SDL_CloseDevice(audiodevid);   // QWLeague: under voice's audio lock
 	audiodevid = 0;
 
 	if (SDL_WasInit(SDL_INIT_AUDIO) != 0)
@@ -233,7 +233,7 @@ static qbool S_SDL_Init(void)
 	SDL_AudioSpec desired, obtained;
 	soundhw_t *shw_tmp = NULL;
 	int ret = 0;
-	int requested_device = -1;   /* the system's */
+	int requested_device = -1;   // QWLeague: an index (-1 the system's), its name looked up under voice's audio lock (S_SDL_OpenDevice)
 
 	if (SDL_WasInit(SDL_INIT_AUDIO) == 0)
 		ret = SDL_InitSubSystem(SDL_INIT_AUDIO);
@@ -282,9 +282,10 @@ static qbool S_SDL_Init(void)
 
 	/* Make audiodevice list start from index 1 so that 0 can be system default */
 	if (s_audiodevice.integer > 0) {
-		requested_device = s_audiodevice.integer - 1;
+		requested_device = s_audiodevice.integer - 1;   // QWLeague: its index (S_SDL_OpenDevice names it)
 	}
 
+	// QWLeague: opened (and closed) under voice's audio lock: S_SDL_OpenDevice / S_SDL_CloseDevice
 	if ((audiodevid = S_SDL_OpenDevice(requested_device, &desired, &obtained)) <= 0) {
 		Com_Printf("sound: couldn't open SDL audio: %s\n", SDL_GetError());
 		if (requested_device >= 0) {

@@ -9,7 +9,7 @@ EZ_LAYOUT_BINDING(0) uniform sampler2D tex;
 in vec2 TextureCoord;
 in vec4 Colour;
 in float AlphaTest;
-in float Additive;
+in float Additive;   // QWLeague: Draw_SetAdditive
 #ifdef MIXED_SAMPLING
 flat in int IsNearest;
 #endif
@@ -39,7 +39,7 @@ void main()
 #endif
 
 	frag_colour = texColor * Colour;
-	// premultiplied blending (ONE, ONE_MINUS_SRC_ALPHA): with no alpha left the
+	// QWLeague: premultiplied blending (ONE, ONE_MINUS_SRC_ALPHA): with no alpha left the
 	// colour is only added to what's below
 	frag_colour.a *= 1.0 - Additive;
 }

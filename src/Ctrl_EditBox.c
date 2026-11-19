@@ -104,7 +104,7 @@ void CEditBox_Key(CEditBox *e, int key, wchar unichar)
 	e->pos = max(e->pos, 0);
 	e->pos = min(e->pos, strlen(e->text));
 
-	// AltGr (Ctrl and right Alt on Windows) types: @ { } [ ] \ on many layouts
+	// QWLeague: AltGr (Ctrl and right Alt on Windows) types: @ { } [ ] \ on many layouts
 	if ((!keydown[K_CTRL] || keydown[K_RALT]) &&
 		key >= ' '  &&  key <= '}' &&
 		strlen(e->text) < e->max)

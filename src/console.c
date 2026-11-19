@@ -28,7 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdio.h>
 #endif
 #include "gl_model.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_Host_PreviewWalking
 #if defined(_WIN32) || defined(__linux__) || defined(__FreeBSD__)
 #include "tr_types.h"
 #endif // _WIN32 || __linux__ || __FreeBSD__
@@ -41,7 +41,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "fonts.h"
 #include "rulesets.h"
 #include "menu.h"
-#include "qwl_screen.h"
+#include "qwl_screen.h"   // QWLeague: the screen (no game to drop back to: it, not a stuck console)
 
 #define     MINIMUM_CONBUFSIZE     (1 << 15)
 #define     DEFAULT_CONBUFSIZE     (1 << 16)

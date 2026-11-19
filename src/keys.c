@@ -41,7 +41,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "irc.h"
 #include "qtv.h"
 #include "utils.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_Host_WantsText
 
 extern cvar_t sys_disable_alt_enter;
 
@@ -2321,6 +2321,7 @@ void Key_EventEx (int key, wchar unichar, qbool down)
 			break;
 
 		case key_menu:
+			// QWLeague: a text field's keys come as its text input (Key_MenuTextLater)
 			if (Key_MenuTextLater(key, unichar))
 				break;   // typed by the text input that follows
 			M_Keydown (key, unichar);
@@ -2357,6 +2358,7 @@ void Key_EventEx (int key, wchar unichar, qbool down)
 
 void Key_Event (int key, qbool down)
 {
+	// QWLeague: a QWLeague text field takes typing too (Key_MenuText)
 	qbool processTextInput = (key_dest == key_console || key_dest == key_message || Key_MenuText());
 	qbool consoleToggle = (key == '`' || key == '~') && !con_tilde_mode.integer;
 	wchar unichar = 0;
@@ -2415,6 +2417,7 @@ void Key_Event_TextInput(wchar unichar)
 			Key_Console_Backspace();
 		Key_Console(lastKeyDown, unichar);
 	}
+	// QWLeague: a QWLeague text field's typing
 	else if (key_dest == key_menu && Key_MenuText())
 	{
 		// the character as the key: the edit box types what's in its range;

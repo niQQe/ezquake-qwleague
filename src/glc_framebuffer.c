@@ -25,7 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // For the moment, also contains general framebuffer code as immediate-mode isn't supported
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_UI_Neutralize
 #include "qwl_warp.h"
 #include "gl_model.h"
 #include "gl_local.h"
@@ -138,6 +138,7 @@ void GLC_RenderFramebuffers(void)
 		};
 
 		R_ProgramUse(r_program_post_process_glc);
+		// QWLeague: neutral gamma and contrast under the UI (QWL_UI_Neutralize)
 		R_ProgramUniform1f(r_program_uniform_post_process_glc_gamma, QWL_UI_Neutralize(v_gamma.value));
 		R_ProgramUniform4fv(r_program_uniform_post_process_glc_v_blend, blend_values);
 		R_ProgramUniform1f(r_program_uniform_post_process_glc_contrast, QWL_UI_Neutralize(bound(1, v_contrast.value, 3)));

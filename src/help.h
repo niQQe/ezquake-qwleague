@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // variable description
 void Help_VarDescription (const char *varname, char* buf, size_t bufsize);
+// QWLeague: the QWLeague settings screen's descriptions
 qbool Help_VarInfo(const char *varname, const char **description, const char **default_value);
 
 // initialize help system

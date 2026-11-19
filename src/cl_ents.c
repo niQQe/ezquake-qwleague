@@ -26,7 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "rulesets.h"
 #include "teamplay.h"
 #include "cl_tent.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_Host_ShowSelf, orb mode's orb (qwl_orb.h through it)
 #include "qwl_orb.h"
 
 static int MVD_TranslateFlags(int src);
@@ -1214,7 +1214,7 @@ void CL_LinkPacketEntities(void)
 
 		if (!(model = cl.model_precache[state->modelindex]))
 		{
-			if (cls.demoplayback) continue;   // a model the demo needs that we lack
+			if (cls.demoplayback) continue;   // QWLeague: a model the demo needs that we lack
 			Host_Error ("CL_LinkPacketEntities: bad modelindex");
 		}
 
@@ -1475,7 +1475,7 @@ void CL_LinkProjectiles (void)
 		if (pr->modelindex < 1)
 			continue;
 		ent.model = cl.model_precache[pr->modelindex];
-		if (!ent.model) continue;
+		if (!ent.model) continue;   // QWLeague: a projectile's model we lack (a demo's): skipped
 		VectorCopy(pr->origin, ent.origin);
 		VectorCopy(pr->angles, ent.angles);
 		CL_AddEntity(&ent);
@@ -2207,7 +2207,7 @@ static void CL_LinkPlayers(void)
 
 		if (!(ent.model = cl.model_precache[state->modelindex]))
 		{
-			if (cls.demoplayback) continue;
+			if (cls.demoplayback) continue;   // QWLeague: a model the demo needs that we lack
 			Host_Error ("CL_LinkPlayers: bad modelindex");
 		}
 		else if (state->modelindex == cl_modelindices[mi_player] && ISDEAD(state->frame)

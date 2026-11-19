@@ -25,7 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // For the moment, also contains general framebuffer code as immediate-mode isn't supported
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: the match screen's camera, QWL_UI_Neutralize
 #include "qwl_warp.h"
 #include "gl_model.h"
 #include "gl_local.h"
@@ -193,7 +193,7 @@ void GLM_BrightenScreen(void)
 	if (vid_hwgamma_enabled) {
 		return;
 	}
-	f = QWL_UI_Neutralize(min(v_contrast.value, 3));
+	f = QWL_UI_Neutralize(min(v_contrast.value, 3));   // QWLeague: neutral under the UI
 	if (f <= 1.001f) {
 		return;
 	}

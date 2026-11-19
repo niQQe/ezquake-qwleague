@@ -5,7 +5,7 @@
 void R_Draw_SAlphaSubPic2(float x, float y, mpic_t *pic, int src_width, int src_height, float newsl, float newtl, float newsh, float newth, float scale_x, float scale_y, float alpha);
 void R_Draw_AlphaPieSliceRGB(float x, float y, float radius, float startangle, float endangle, float thickness, qbool fill, color_t color);
 void R_Draw_LineRGB(float thickness, byte* color, float x_start, float y_start, float x_end, float y_end);
-// Images drawn while on add their colour to what's below (glows, light,
+// QWLeague: Images drawn while on add their colour to what's below (glows, light,
 // sparks) instead of covering it; modern renderer only, classic draws them as usual.
 void Draw_SetAdditive(qbool on);
 int  Draw_BlendFlags(void);   // the IMAGEPROG_FLAGS_* that switch adds

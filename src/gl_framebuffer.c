@@ -94,7 +94,7 @@ static const char* framebuffer_names[] = {
 	"std-blit-ms", // framebuffer_std_blit_ms
 	"hud-blit", // framebuffer_hud_blit
 	"hud-blit-ms", // framebuffer_hud_blit_ms
-	"qwl-models", // framebuffer_qwl_models
+	"qwl-models", // framebuffer_qwl_models (QWLeague: its 3D models, qwl_model3d.c)
 };
 static const char* framebuffer_texture_names[] = {
 	"std", // fbtex_standard,
@@ -112,7 +112,7 @@ static qbool framebuffer_depth_buffer[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
-	true, // framebuffer_qwl_models
+	true, // framebuffer_qwl_models (QWLeague)
 };
 static qbool framebuffer_hdr[] = {
 	false, // framebuffer_none
@@ -124,7 +124,7 @@ static qbool framebuffer_hdr[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
-	false, // framebuffer_qwl_models
+	false, // framebuffer_qwl_models (QWLeague)
 };
 static qbool framebuffer_alpha[] = {
 	false, // framebuffer_none
@@ -136,7 +136,7 @@ static qbool framebuffer_alpha[] = {
 	false, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	false, // framebuffer_hud_blit_ms
-	true, // framebuffer_qwl_models
+	true, // framebuffer_qwl_models (QWLeague)
 };
 static qbool framebuffer_multisampled[] = {
 	false, // framebuffer_none
@@ -148,7 +148,7 @@ static qbool framebuffer_multisampled[] = {
 	true, // framebuffer_std_blit_ms
 	false, // framebuffer_hud_blit
 	true, // framebuffer_hud_blit_ms
-	false, // framebuffer_qwl_models
+	false, // framebuffer_qwl_models (QWLeague)
 };
 static framebuffer_id framebuffer_multisample_alternate[] = {
 	framebuffer_none,
@@ -162,7 +162,7 @@ static framebuffer_id framebuffer_multisample_alternate[] = {
 	framebuffer_none,
 	framebuffer_none,
 	framebuffer_none,
-	// offscreen
+	// offscreen (QWLeague: framebuffer_qwl_models)
 	framebuffer_none,
 };
 
@@ -1007,6 +1007,7 @@ int GL_FramebufferMultisamples(framebuffer_id framebuffer)
 	return 0;
 }
 
+// QWLeague: the 3D models' offscreen target (gl_framebuffer.h)
 qbool GL_FramebufferOffscreenBegin(int width, int height, unsigned int* previous)
 {
 	GLint bound = 0;

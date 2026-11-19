@@ -20,7 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef RENDERER_OPTION_MODERN_OPENGL
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_UI_Neutralize
 #include "gl_model.h"
 #include "gl_local.h"
 #include "gl_framebuffer.h"
@@ -71,6 +71,7 @@ void GLM_PreRenderView(void)
 
 	// General constants
 	frameConstants.time = cl.time;
+	// QWLeague: neutral gamma and contrast under the UI (QWL_UI_Neutralize)
 	frameConstants.gamma = QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3));
 	frameConstants.contrast = QWL_UI_Neutralize(bound(1, v_contrast.value, 3));
 	frameConstants.r_alphatestfont = gl_alphafont.integer ? 0 : 1;

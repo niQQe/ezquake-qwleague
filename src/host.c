@@ -672,7 +672,7 @@ void Startup_Place(void)
 {
     extern cvar_t cl_onload;
     extern cvar_t qwl_startui;
-	extern cvar_t cl_startupdemo;
+	extern cvar_t cl_startupdemo;   // QWLeague: the QWLeague screen at startup
 
 	if (cl_startupdemo.string[0]) {
 		Cbuf_AddText(va("playdemo %s\n", cl_startupdemo.string));
@@ -689,6 +689,7 @@ void Startup_Place(void)
 			key_dest = key_startupdemo_game;
 		}
 	}
+	// QWLeague: the QWLeague screen as the startup menu
 	else if (qwl_startui.value) {
 		Cbuf_AddText ("menu_qwleague\n");
 	}

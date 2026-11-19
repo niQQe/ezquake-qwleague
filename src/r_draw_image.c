@@ -18,7 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_UI_NeutralGamma
 #include "common_draw.h"
 #include "glm_draw.h"
 #include "tr_types.h"
@@ -34,6 +34,7 @@ extern cvar_t r_smoothtext, r_smoothcrosshair, r_smoothimages;
 float cachedMatrix[16];
 
 glm_image_framedata_t imageData;
+// QWLeague: additive images (Draw_SetAdditive) and turned ones (Draw_SetImageSpin)
 static qbool draw_additive;
 static float draw_spin;
 
@@ -87,7 +88,7 @@ void R_DrawImage(float x, float y, float width, float height, float tex_s, float
 	}
 
 	flags |= (alpha_test ? IMAGEPROG_FLAGS_ALPHATEST : 0);
-	flags |= Draw_BlendFlags();
+	flags |= Draw_BlendFlags();   // QWLeague: Draw_SetAdditive
 	if (isCrosshair) {
 		if (!r_smoothcrosshair.integer) {
 			flags |= IMAGEPROG_FLAGS_NEAREST;

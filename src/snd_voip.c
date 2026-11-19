@@ -29,7 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <speex/speex.h>
 #include <speex/speex_preprocess.h>
-#include "qwl_voice.h"
+#include "qwl_voice.h"   // QWLeague: QWL_Voice_AudioLock
 
 // FTEQW type and naming compatibility
 // it's not really necessary, simple find & replace would do the job too
@@ -171,25 +171,25 @@ static int S_CaptureDriverInit (int sampleRate)
 		if (requested_device != NULL) {
 			Com_Printf ("sound: retrying with default audio device\n");
 			if ((inputdevid = SDL_OpenAudioDevice (NULL, 1, &desired, &obtained, 0)) <= 0) {
-				QWL_Voice_AudioUnlock ();
+				QWL_Voice_AudioUnlock ();   // QWLeague
 				Com_Printf ("sound: failure again, aborting...\n");
 				return 0;
 			}
 			Cvar_LatchedSet (&s_inputdevice, "0");
 		}
 	}
-	QWL_Voice_AudioUnlock ();
+	QWL_Voice_AudioUnlock ();   // QWLeague
 
 	if (obtained.format != AUDIO_S16LSB) {
 		Com_Printf ("SDL audio format %d unsupported.\n", obtained.format);
-		S_CaptureDriverClose (inputdevid);
+		S_CaptureDriverClose (inputdevid);   // QWLeague: under voice's audio lock
 		inputdevid = 0;
 		return 0;
 	}
 
 	if (obtained.channels != 1 && obtained.channels != 2) {
 		Com_Printf ("SDL audio channels %d unsupported.\n", obtained.channels);
-		S_CaptureDriverClose (inputdevid);
+		S_CaptureDriverClose (inputdevid);   // QWLeague: under voice's audio lock
 		inputdevid = 0;
 		return 0;
 	}
@@ -219,7 +219,7 @@ static void S_CaptureDriverShutdown (void *ctx)
 	SDL_AudioDeviceID inputdevid = (SDL_AudioDeviceID)ctx;
 
 	if (inputdevid) {
-		S_CaptureDriverClose (inputdevid);
+		S_CaptureDriverClose (inputdevid);   // QWLeague: under voice's audio lock
 	}
 }
 

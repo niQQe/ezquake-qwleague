@@ -20,7 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef RENDERER_OPTION_CLASSIC_OPENGL
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: QWL_UI_Neutralize
 #include "gl_model.h"
 #include "gl_local.h"
 #include "glc_local.h"
@@ -52,7 +52,7 @@ void GLC_BrightenScreen(void)
 	if (vid_hwgamma_enabled) {
 		return;
 	}
-	f = QWL_UI_Neutralize(min(v_contrast.value, 3));
+	f = QWL_UI_Neutralize(min(v_contrast.value, 3));   // QWLeague: neutral under the UI
 	if (f <= 1.001f) {
 		return;
 	}

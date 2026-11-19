@@ -29,7 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qsound.h"
 #include "qmb_particles.h"
 #include "cl_tent.h"
-#include "qwl_orb.h"
+#include "qwl_orb.h"   // QWLeague: orb mode's orb bursts and teleports
 
 extern cvar_t gl_no24bit;
 #ifdef EZQ_FAKEPROJ

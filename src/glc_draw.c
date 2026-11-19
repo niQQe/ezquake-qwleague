@@ -329,7 +329,7 @@ void GLC_HudPrepareImages(void)
 	if (buffers.supported && !R_BufferReferenceIsValid(r_buffer_hud_image_index_data)) {
 		R_BindVertexArray(vao_none);
 		if (!R_BufferReferenceIsValid(r_buffer_hud_image_index_data)) {
-			static unsigned int data[MAX_MULTI_IMAGE_BATCH * 6 * 3];   // static: ~1.2 MB at the raised batch size
+			static unsigned int data[MAX_MULTI_IMAGE_BATCH * 6 * 3];   // QWLeague: static: ~1.2 MB at the raised batch size
 			int pos, i;
 
 			for (i = 0, pos = 0; i < MAX_MULTI_IMAGE_BATCH * 3; ++i) {

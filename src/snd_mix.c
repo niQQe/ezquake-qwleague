@@ -293,7 +293,7 @@ void S_PaintChannels(int endtime)
 				if (count > 0) {
 					if (sc->format.width == 1)
 						SND_PaintChannelFrom8(ch, sc, count);
-					else if (sc->format.channels == 2)
+					else if (sc->format.channels == 2)   // QWLeague: the UI's stereo sounds
 						SND_PaintChannelFrom16Stereo(ch, sc, count);
 					else
 						SND_PaintChannelFrom16(ch, sc, count);

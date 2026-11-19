@@ -22,7 +22,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 /// declarations may be found in screen.h
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: the match screen's camera, SET UP MY QUAKE's preview, the gamma
 #include "qwl_warp.h"
 #include <time.h>
 #include "vx_tracker.h"
@@ -53,7 +53,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 
 #ifndef CLIENTONLY
 #include "server.h"
-#include "qwl_api.h"
+#include "qwl_api.h"   // QWLeague: QWL_Clip_Active
 #include "qwl_screen.h"
 #endif
 
@@ -796,6 +796,7 @@ static void SCR_DrawElements(void)
 					SCR_VoiceMeter();
 				}
 
+				// QWLeague: the crosshair over a replay too (the screen is its controls)
 				if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores)))
 				{
 					Draw_Crosshair ();

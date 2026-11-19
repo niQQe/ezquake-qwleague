@@ -432,6 +432,7 @@ static glm_worldmodel_req_t* GLM_NextBatchRequest(model_t* model, float alpha, i
 	if (drawcall->type != desired_type) {
 		drawcall = GL_PrepareWorldModelBatch(desired_type);
 	}
+	// QWLeague: never continuing the flat chain's request (glm_flat_own, above)
 	else if (drawcall->batch_count && drawcall->type == opaque_world && !glm_flat_own && &drawcall->worldmodel_requests[drawcall->batch_count - 1] != glm_flat_req) {
 		// See if previous request has same texture & matrix, if so just continue
 		// as long as drawcall is not alpha as such requests must be drawn in the
@@ -499,7 +500,7 @@ static glm_worldmodel_req_t* GLM_NextBatchRequest(model_t* model, float alpha, i
 
 	drawcall->sampler_mappings += req->samplerMappingCount;
 	++drawcall->batch_count;
-	glm_flat_req = glm_flat_own ? req : NULL;
+	glm_flat_req = glm_flat_own ? req : NULL;   // QWLeague: the flat chain's, remembered
 	return req;
 }
 
@@ -820,7 +821,7 @@ void GLM_DrawBrushModel(entity_t* ent, qbool polygonOffset, qbool caustics)
 	}
 
 	if (model->drawflat_chain) {
-		glm_flat_own = true;   // a request of its own (glm_flat_own)...
+		glm_flat_own = true;   // QWLeague: a request of its own (glm_flat_own)...
 		req = GLM_NextBatchRequest(model, ent->alpha, model->numtextures, 0, false, false, false, false);
 		glm_flat_own = false;
 		if (req) {   // ...with a sampler mapping, all zeros, for each of the model's textures: its surfaces look

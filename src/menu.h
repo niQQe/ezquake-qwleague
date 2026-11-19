@@ -66,7 +66,7 @@ typedef enum {
     m_options,
 	m_help,
 	m_quit, m_ingame,
-	m_qwleague,
+	m_qwleague,   // QWLeague: the QWLeague screen
 } m_state_t;
 
 extern m_state_t m_state;

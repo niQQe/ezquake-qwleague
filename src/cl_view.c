@@ -19,7 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: the match screen's camera, QWL_UI_Neutralize
 #include "vx_stuff.h"
 #include "gl_model.h"
 #include "teamplay.h"
@@ -650,6 +650,7 @@ void V_UpdatePalette (void)
 	else {
 		memset(hw_vblend, 0, sizeof(hw_vblend));
 	}
+	// QWLeague: neutral gamma under the UI (QWL_UI_Neutralize)
 	current_gamma = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3)) : 1);
 	current_contrast = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(1, v_contrast.value, 3)) : 1);
 

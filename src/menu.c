@@ -27,7 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 #endif
 #include "menu.h"
-#include "qwl_api.h"
+#include "qwl_api.h"   // QWLeague: QWL_Clip_Active
 #include "qwl_screen.h"
 #include "EX_browser.h"
 #include "Ctrl_Tab.h"
@@ -305,6 +305,7 @@ static void M_ToggleHeadMenus(int type)
 	m_entersound = true;
 
 	// do not ever use ingame menu, if user doesn't wish so
+	// QWLeague: only the in-game menu falls back to main (the screen is a head menu too)
 	if (!menu_ingame.integer && type == m_ingame) {
 		type = m_main;
 	}

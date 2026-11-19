@@ -51,7 +51,7 @@ extern float cachedMatrix[16];
 #define GLM_HUDIMAGES_ALPHAHACK         8
 #define GLM_HUDIMAGES_SMOOTHEVERYTHING  (GLM_HUDIMAGES_SMOOTHTEXT | GLM_HUDIMAGES_SMOOTHCROSSHAIR | GLM_HUDIMAGES_SMOOTHIMAGES)
 
-// The image turned by `spin` radians about its centre (Draw_SetImageSpin):
+// QWLeague: The image turned by `spin` radians about its centre (Draw_SetImageSpin):
 // each corner is placed on its own, in the same TL BL TR BR order.
 static void GLM_SetSpunCoordinates(glm_image_t* targ, float x1, float y1, float x2, float y2, float s, float s_width, float t, float t_height, int flags, float spin)
 {
@@ -77,7 +77,7 @@ static void GLM_SetCoordinates(glm_image_t* targ, float x1, float y1, float x2, 
 {
 	float v1[4] = { x1, y1, 0, 1 };
 	float v2[4] = { x2, y2, 0, 1 };
-	float spin = Draw_ImageSpin();
+	float spin = Draw_ImageSpin();   // QWLeague: Draw_SetImageSpin's
 
 	if (spin) {
 		GLM_SetSpunCoordinates(targ, x1, y1, x2, y2, s, s_width, t, t_height, flags, spin);
@@ -164,6 +164,7 @@ void GLM_DrawRectangle(float x, float y, float width, float height, byte* color)
 	img->colour[2] = (img + 1)->colour[2] = (img + 2)->colour[2] = (img + 3)->colour[2] = color[2] * alpha;
 	img->colour[3] = (img + 1)->colour[3] = (img + 2)->colour[3] = (img + 3)->colour[3] = color[3] * overall_alpha;
 
+	// QWLeague: Draw_SetAdditive's blend (Draw_BlendFlags)
 	GLM_SetCoordinates(img, x, y, x + width, y + height, s, 0, t, 0, IMAGEPROG_FLAGS_TEXTURE | Draw_BlendFlags());
 
 	++imageData.imageCount;

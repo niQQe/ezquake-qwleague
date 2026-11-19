@@ -21,7 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
 #include "quakedef.h"
-#include "qwl_orb.h"
+#include "qwl_orb.h"   // QWLeague: orb mode's HUD element
 #include "common_draw.h"
 #include "keys.h"
 #include "hud.h"

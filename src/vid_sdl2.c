@@ -1765,8 +1765,9 @@ int vid_restart_count = 0;
 
 static void VID_Startup(void)
 {
-	vid_restart_count++;
 	qbool old_con_suppress = con_suppress;
+
+	vid_restart_count++;   // QWLeague
 
 	// force models to reload (just flush, no actual loading code here)
 	Cache_Flush();

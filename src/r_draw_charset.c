@@ -182,9 +182,10 @@ static int Draw_LoadCharset(const char *name)
 
 	if (!strcasecmp(name, "original")) {
 		loaded = Load_LMP_Charset("charset", flags, &char_textures[0]);
-		if (loaded) char_textures[0].mipmapped = false;
+		if (loaded) char_textures[0].mipmapped = false;   // QWLeague: only the QWLeague charset is mipmapped
 	}
 	else {
+		// QWLeague: the QWLeague charset (pic:charset-qwl) mipmapped, so it stays smooth scaled down
 		loaded = R_LoadCharsetImage(va("textures/charsets/%s", name), qwl ? "pic:charset-qwl" : "pic:charset", flags | (qwl ? TEX_MIPMAP : 0), &char_textures[0]);
 	}
 

@@ -35,7 +35,7 @@ $Id: gl_draw.c,v 1.104 2007-10-18 05:28:23 dkure Exp $
 #include "r_state.h"
 #include "r_trace.h"
 #include "r_renderer.h"
-#include "qwl_host.h"
+#include "qwl_host.h"   // QWLeague: the crosshair preview (QWL_Draw_CrosshairPreview)
 
 void CachePics_Init(void);
 void Draw_InitCharset(void);
