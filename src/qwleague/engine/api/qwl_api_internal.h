@@ -140,6 +140,8 @@ qbool QWLA_BodyText(const char *text, int max_chars, char *dst, size_t n);
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
+int   QWLA_JIntOr(json_t *v, int none);                              // ...a value itself, none when it isn't an int
+int   QWLA_JIntAt(json_t *a, size_t i);                              // ...an array's element, the same way (0 past its end)
 int   QWLA_JSide(json_t *o, const char *k);                           // 1 or 2, else 0: safe to index the sides with
 qbool QWLA_JFlag(json_t *o, const char *k);                           // true or nonzero, else false
 
@@ -226,6 +228,12 @@ void  QWLA_CustomLive(qbool live);
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);
+// ...a match's answer (GET /api/session/<id>, and what /ready, /vote and
+// /decline answer) into the matchmaking snapshot, got: when it came
+// (Sys_DoubleTime). Every count clamped to its table (QWL_TableFull said from
+// the frame); anything missing or of the wrong type its "none". Under
+// qwla_mutex. (Its jobs' way in; the tests' and the fuzz target's too.)
+void  QWLA_MMSession(json_t *r, double got);
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //

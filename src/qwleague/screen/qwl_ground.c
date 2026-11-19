@@ -190,6 +190,48 @@ static void GR_Keep(gr_cells_t *C, qwl_rect_t r, color_t c, qbool up)
 	C->n++;
 }
 
+// The room's lattice as GR_Room lays it: a cell's side and height, the
+// middle, the overlap at its edges, the build's moment t, the breath's clock,
+// the look it's going into (hue) and leaving (was).
+typedef struct { float side, h, cx, cy, sc, t, now; color_t hue, was; } gr_lay_t;
+
+// A cell of the lattice: its column and row, ▲ (up) or ▼, its tone.
+typedef struct { int i, j, up, tone; } gr_at_t;
+
+// A cell's own slow breath (e: how built it is), never in step with a
+// neighbour's: what it adds to its lift.
+static float GR_Breath(const gr_at_t *at, float now, float e)
+{
+	float a = GR_Hash(at->i, at->j, at->up, GR_SEED_BREATH_A), b = GR_Hash(at->i, at->j, at->up, GR_SEED_BREATH_B);
+	float pace = GR_BREATH_W * (0.5f + a);
+	return e * GR_BREATH * (GR_BREATH_MIX * (float)sin(now * pace + b * 6.283f)
+	                        + (1 - GR_BREATH_MIX) * (float)sin(now * pace * GR_BREATH_2 + a * 6.283f));
+}
+
+// One cell kept (on the screen and built yet; else nothing): built from the
+// middle out, lighter towards the top and a touch brighter at the sides,
+// coming up out of the dark into its tone, in the look it's going into
+// (blended from the one it's leaving while it builds), grown from its centre.
+static void GR_Facet(gr_cells_t *C, const gr_lay_t *L, const gr_at_t *at)
+{
+	float gx, gy, out, q, e, lift, v, g;
+	qwl_rect_t r = GR_Lattice(L->cx, L->cy, L->side, at->i, at->j, at->up, &gx, &gy);
+	qbool coloured;
+	color_t c;
+	if (r.x > CW || r.x + r.w < 0 || r.y > CH || r.y + r.h < 0) return;
+	out = Clamp01((float)fabs(gx - L->cx) / (CW / 2));   // how far out to its side (0 the middle, 1 the edge)
+	q = Clamp01((L->t - GR_MAT_SPREAD * (GR_BUILD_OUT * (1 - out) + GR_BUILD_JIT * GR_Hash(at->i, at->j, at->up, GR_SEED_BUILD))) / GR_MAT);
+	if (q <= 0) return;   // not built yet: the black under it
+	e = EaseOutQuint(q);
+	coloured = (L->hue || L->was) && GR_Coloured(at->i, at->j, at->up);
+	v = (GR_TONE_K * gr_step[at->tone] + GR_TOP_K * Clamp01(1 - gy / CH)) * (1 - GR_EDGE_LIFT + GR_EDGE_LIFT * out);
+	lift = GR_MAT_DARK + (1 - GR_MAT_DARK) * e + GR_Breath(at, L->now, e);   // materializing: dark, coming up into its tone
+	c = GR_Cell(v, coloured ? L->hue : 0, lift);
+	if (e < 1) c = ColorMix(GR_Cell(v, coloured ? L->was : 0, lift), c, e);
+	g = L->sc * (GR_BUILD_SC + (1 - GR_BUILD_SC) * e);   // arriving: built, grown from its centre to its size
+	GR_Keep(C, Rect(gx - L->side * g / 2, gy - (gy - r.y) * g, L->side * g, L->h * g), c, at->up);
+}
+
 // The room's cells: `t` seconds since it arrived, each cell materializing at
 // its own moment out of the dark of the look it's leaving (`was`) into
 // `hue`'s (either 0: no colour of its own, the greys only); settled,
@@ -197,41 +239,31 @@ static void GR_Keep(gr_cells_t *C, qwl_rect_t r, color_t c, qbool up)
 static void GR_Room(gr_cells_t *C, float t, color_t hue, color_t was)
 {
 	int above[2 * GR_MAX_COLS + 1], row[2 * GR_MAX_COLS + 1];   // the last row's ▲ tones, this row's
-	float side = CH * GR_SIDE, h = side * TRI_H, cx = CW / 2, cy = CH * GR_CY;
-	float sc = 1 + 3.0f / (qwl_ui.s * side);   // a cell a screen pixel or so past each edge, so neighbours meet without a gap
+	gr_lay_t L;
 	double anim = UI_AnimTime();
-	float now = (float)anim;
-	int rows = (int)(CH / h / 2) + 2, cols = min(GR_MAX_COLS, (int)(CW / side / 2) + rows + 2), i, j, up;
+	int rows, cols, i;
+	gr_at_t at;
 
 	if (GR_Cached(C, t, hue, was, anim)) return;
+	L.side = CH * GR_SIDE;
+	L.h = L.side * TRI_H;
+	L.cx = CW / 2;
+	L.cy = CH * GR_CY;
+	L.sc = 1 + 3.0f / (qwl_ui.s * L.side);   // a cell a screen pixel or so past each edge, so neighbours meet without a gap
+	L.t = t;
+	L.now = (float)anim;
+	L.hue = hue;
+	L.was = was;
+	rows = (int)(CH / L.h / 2) + 2;
+	cols = min(GR_MAX_COLS, (int)(CW / L.side / 2) + rows + 2);
 	for (i = 0; i <= 2 * cols; i++) above[i] = -1;
-	for (j = -rows; j <= rows; j++) {
+	for (at.j = -rows; at.j <= rows; at.j++) {
 		int left = -1;
-		for (i = -cols; i <= cols; i++) {
-			for (up = 1; up >= 0; up--) {   // along the row: ▲ then ▼, each beside the last; a ▼ under the ▲ above it
-				float gx, gy, out, q, e, lift, v, g;
-				qwl_rect_t r = GR_Lattice(cx, cy, side, i, j, up, &gx, &gy);
-				int tone = GR_Tone(GR_Hash(i, j, up, GR_SEED_TONE), left, up ? -1 : above[i + cols]);
-				qbool coloured;
-				color_t c;
-				left = tone;
-				if (up) row[i + cols] = tone;
-				if (r.x > CW || r.x + r.w < 0 || r.y > CH || r.y + r.h < 0) continue;
-				out = Clamp01((float)fabs(gx - cx) / (CW / 2));   // how far out to its side (0 the middle, 1 the edge)
-				q = Clamp01((t - GR_MAT_SPREAD * (GR_BUILD_OUT * (1 - out) + GR_BUILD_JIT * GR_Hash(i, j, up, GR_SEED_BUILD))) / GR_MAT);
-				e = EaseOutQuint(q);
-				if (q <= 0) continue;   // not built yet: the black under it
-				coloured = (hue || was) && GR_Coloured(i, j, up);
-				v = (GR_TONE_K * gr_step[tone] + GR_TOP_K * Clamp01(1 - gy / CH)) * (1 - GR_EDGE_LIFT + GR_EDGE_LIFT * out);   // lighter towards the top, a touch brighter out at the sides
-				lift = GR_MAT_DARK + (1 - GR_MAT_DARK) * e;   // materializing: dark, coming up into its tone
-				{   // its own slow breath, never in step with a neighbour's
-					float a = GR_Hash(i, j, up, GR_SEED_BREATH_A), b = GR_Hash(i, j, up, GR_SEED_BREATH_B), pace = GR_BREATH_W * (0.5f + a);
-					lift += e * GR_BREATH * (GR_BREATH_MIX * (float)sin(now * pace + b * 6.283f) + (1 - GR_BREATH_MIX) * (float)sin(now * pace * GR_BREATH_2 + a * 6.283f));
-				}
-				c = GR_Cell(v, coloured ? hue : 0, lift);
-				if (e < 1) c = ColorMix(GR_Cell(v, coloured ? was : 0, lift), c, e);
-				g = sc * (GR_BUILD_SC + (1 - GR_BUILD_SC) * e);   // arriving: built, grown from its centre to its size
-				GR_Keep(C, Rect(gx - side * g / 2, gy - (gy - r.y) * g, side * g, h * g), c, up);
+		for (at.i = -cols; at.i <= cols; at.i++) {
+			for (at.up = 1; at.up >= 0; at.up--) {   // along the row: ▲ then ▼, each beside the last; a ▼ under the ▲ above it
+				at.tone = left = GR_Tone(GR_Hash(at.i, at.j, at.up, GR_SEED_TONE), left, at.up ? -1 : above[at.i + cols]);
+				if (at.up) row[at.i + cols] = at.tone;
+				GR_Facet(C, &L, &at);
 			}
 		}
 		memcpy(above, row, sizeof(above));

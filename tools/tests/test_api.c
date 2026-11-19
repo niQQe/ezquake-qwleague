@@ -633,6 +633,165 @@ static void Chat(void)
 	qwla_me.id = 0;
 }
 
+// A voice ticket's answer (POST /api/voice/join) for session_id, the input
+// answered with `body` (status 200), its result read once the job's run.
+static qwl_voice_ticket_t Ticket(int session_id, const char *body)
+{
+	Answer(body);
+	QWL_API_VoiceTicket(session_id);
+	Fake_Drain();
+	return QWL_API_VoiceTicketResult();
+}
+
+// The voice ticket: a good one taken whole; what a hostile answer can't get
+// past (a host that isn't one, a key that isn't 16 bytes, a ticket that would
+// be cut, no port); a request overtaken, an account gone.
+static void VoiceTicket(void)
+{
+	static const char *const bad[] = {
+		"{\"host\":\"voice.example.com; x\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}",   // not a host
+		"{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0O\"}",        // 15 bytes of key
+		"{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODxAR\"}",    // 18
+		"{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAEC*wQFBgcICQoLDA0ODw==\"}",   // not base64
+		"{\"host\":\"voice.example.com\",\"port\":0,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}",       // no port
+		"{\"host\":\"voice.example.com\",\"port\":70000,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}",
+		"{\"host\":\"\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}",
+		"{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}",
+		"[]", "", "{",
+	};
+	static char longer[2048];
+	qwl_voice_ticket_t t;
+	size_t i;
+
+	t = Ticket(0, "{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"t.1\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\","
+	              "\"room\":\"lab\",\"channel\":\"*\",\"expires_at\":1}");
+	CHECK(t.state == QWL_VTICKET_READY && t.session_id == 0 && t.port == 27960);
+	CHECK_STR(t.host, "voice.example.com");
+	CHECK_STR(t.ticket, "t.1");
+	CHECK(t.key[0] == 0 && t.key[15] == 15);
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		t = Ticket(1, bad[i]);
+		CHECK(t.state == QWL_VTICKET_FAILED && t.error[0]);
+	}
+	// a ticket longer than its buffer: refused, not cut (the relay would take it for a forgery)
+	snprintf(longer, sizeof(longer),
+	         "{\"host\":\"v.example.com\",\"port\":1,\"key\":\"AAECAwQFBgcICQoLDA0ODw==\",\"ticket\":\"%01100d\"}", 0);
+	CHECK(Ticket(1, longer).state == QWL_VTICKET_FAILED);
+	// refused by the server: its word
+	Answer("{\"detail\":\"you're not in that match\"}");
+	Fake_AnswerStatus(403);
+	QWL_API_VoiceTicket(7);
+	Fake_Drain();
+	t = QWL_API_VoiceTicketResult();
+	CHECK(t.state == QWL_VTICKET_FAILED && t.session_id == 7);
+	// asked again before the first answered: only the latest's answer lands
+	Answer("{\"host\":\"voice.example.com\",\"port\":27960,\"ticket\":\"t.2\",\"key\":\"AAECAwQFBgcICQoLDA0ODw==\"}");
+	QWL_API_VoiceTicket(8);
+	QWL_API_VoiceTicket(9);
+	CHECK(QWL_API_VoiceTicketResult().state == QWL_VTICKET_BUSY);
+	Fake_Drain();
+	t = QWL_API_VoiceTicketResult();
+	CHECK(t.state == QWL_VTICKET_READY && t.session_id == 9);
+	// asked, then signed out before it answered: not this account's to join with
+	QWL_API_VoiceTicket(10);
+	SDL_LockMutex(qwla_mutex);
+	QWLA_SessionChanged();
+	SDL_UnlockMutex(qwla_mutex);
+	Fake_Drain();
+	t = QWL_API_VoiceTicketResult();
+	CHECK(t.state == QWL_VTICKET_FAILED && t.session_id == 10);
+	Fake_Answer(NULL, 0);
+}
+
+// A match's answer (GET /api/session/<id>) as the matchmaking snapshot: read
+// at `got` = 1000 on the PC's clock.
+static void Session_Parse(json_t *r, qwl_mm_t *out)
+{
+	SDL_LockMutex(qwla_mutex);
+	QWLA_MMSession(r, 1000.0);
+	SDL_UnlockMutex(qwla_mutex);
+	QWL_API_Matchmaking(out);
+}
+
+// A number of o's as a double (a Unix time: more than a float holds).
+static double Num(json_t *o, const char *k)
+{
+	return json_number_value(json_object_get(o, k));
+}
+
+static json_t *Session_Fixture(void)
+{
+	char path[512];
+	snprintf(path, sizeof(path), "%s/session.json", getenv("QWL_FIXTURES") ? getenv("QWL_FIXTURES") : "fixtures/api");
+	return json_load_file(path, 0, NULL);
+}
+
+// The match session's parser: the fixture as it reads (expectations from the
+// fixture itself), then what a hostile answer can't get past it.
+static void Session(void)
+{
+	static qwl_mm_t m;
+	json_t *r = Session_Fixture(), *players, *series, *p;
+	int i;
+	CHECK(r != NULL);
+	if (!r) return;
+	Session_Parse(r, &m);
+	players = json_object_get(r, "players");
+	series = json_object_get(r, "series_maps");
+	CHECK(m.session_id == QWLA_JInt(r, "id") && m.status == QWL_SS_ACTIVE && m.bestof == QWLA_JInt(r, "bestof"));
+	CHECK(m.n_players == (int)json_array_size(players) && m.n_pool == (int)json_array_size(json_object_get(r, "pool")));
+	for (i = 0; i < m.n_players; i++) {
+		p = json_array_get(players, i);
+		CHECK(m.players[i].user_id == QWLA_JInt(p, "user_id") && m.players[i].team == QWLA_JInt(p, "team"));
+		CHECK(m.players[i].me == (QWLA_JInt(p, "user_id") == QWLA_JInt(r, "my_user_id")));
+		CHECK(m.players[i].connected == json_is_number(json_object_get(p, "connected_at")));
+		CHECK(m.players[i].masked == json_is_true(json_object_get(p, "masked")));
+	}
+	for (i = 0; i < m.n_pool; i++) {
+		json_t *c = json_object_get(json_object_get(r, "vote_counts"), m.pool[i].map);
+		CHECK(m.pool[i].picks == QWLA_JInt(c, "picks") && m.pool[i].bans == QWLA_JInt(c, "bans"));
+		if (!strcmp(m.pool[i].map, "dm3")) CHECK(m.pool[i].mine == 1);   // (the fixture's my_votes: dm3 picked, dm4 banned)
+		if (!strcmp(m.pool[i].map, "dm4")) CHECK(m.pool[i].mine == -1);
+	}
+	CHECK(m.n_series == (int)json_array_size(series));
+	CHECK_STR(m.series[0].map, json_string_value(json_object_get(json_array_get(series, 0), "map")));
+	CHECK(m.series[0].winner == QWLA_JInt(json_array_get(series, 0), "winner_team") && m.series[1].winner == 0);
+	CHECK(strstr(m.server, json_string_value(json_object_get(r, "server_host"))) == m.server);
+	CHECK_STR(m.token, json_string_value(json_object_get(r, "my_match_token")));
+	// deadlines on the PC's clock: as far from 1000 as they are from the server's "now"
+	CHECK(fabs(m.vote_deadline - (1000 + Num(r, "vote_deadline") - Num(r, "now"))) < 0.5);
+	CHECK(fabs(m.vote_window - (Num(r, "vote_deadline") - Num(r, "current_ban_started_at"))) < 0.5);
+	CHECK(!m.elo_known && m.end_fault == 0);
+
+	// hostile: a server and a token that would break the connect command,
+	// counts past the tables, a series' index out of range, values far out
+	json_object_set_new(r, "server_host", json_string("evil.host; quit"));
+	json_object_set_new(r, "my_match_token", json_string("tok\"; rcon"));
+	json_object_set_new(r, "status", json_string("weird"));
+	json_object_set_new(r, "bestof", json_integer(99));
+	json_object_set_new(r, "my_elo_delta", json_integer(99999));
+	json_object_set_new(r, "my_end_fault", json_string("opponent"));
+	for (i = 0; i < QWL_MM_PLAYERS + 3; i++) json_array_append(players, json_array_get(players, 0));
+	json_array_append_new(series, json_pack("{si ss}", "map_index", QWL_MM_SERIES + 5, "map", "far"));
+	json_array_append_new(series, json_pack("{si ss}", "map_index", -1, "map", "before"));
+	Session_Parse(r, &m);
+	CHECK(m.server[0] == '\0' && m.token[0] == '\0');
+	CHECK(m.status == QWL_SS_NONE && m.bestof == QWL_MM_SERIES);
+	CHECK(m.elo_known && m.elo_delta == 1000 && m.end_fault == 3);
+	CHECK(m.n_players == QWL_MM_PLAYERS && m.n_series == 2);
+	json_object_set_new(r, "server_host", json_string("se1.qwleague.com"));
+	json_object_set_new(r, "server_port", json_integer(70000));   // (no port past 65535)
+	Session_Parse(r, &m);
+	CHECK(m.server[0] == '\0');
+	json_decref(r);
+
+	// nothing it expects: every field its "none"
+	r = json_object();
+	Session_Parse(r, &m);
+	CHECK(m.session_id == 0 && m.n_players == 0 && m.n_pool == 0 && m.n_series == 0 && m.server[0] == '\0');
+	json_decref(r);
+}
+
 // Saving a clip: refused before it's sent when it can't be, one at a time,
 // the server's word kept (its own on a 404), the clips fetched again once saved.
 static void ClipSave(void)
@@ -817,6 +976,8 @@ int main(int argc, char **argv)
 		Chat();
 		Custom();
 		ClipSave();
+		Session();
+		VoiceTicket();
 	}
 	return QWL_TEST_END();
 }

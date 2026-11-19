@@ -31,7 +31,8 @@ TRANSIENT static qwl_achs_t ach_snap;   // theirs, a snapshot: kept between fram
 #define AC_PILL_H     WP(22)  // EARNED: a green pill, this tall, in the card's top right corner...
 #define AC_PILL_TOP   WP(12)  // ...this far under its top
 
-static const char *const ach_cats[6] = { "ALL", "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
+#define AC_RARITIES 6   // the rail's rows: ALL, then the five rarities
+static const char *const ach_cats[AC_RARITIES] = { "ALL", "COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC" };
 static const char *const ach_filters[3] = { "ALL", "EARNED", "LOCKED" };
 
 // The i-th feat's (or rarity title's) entrance: with the tab, and again on its own when the list changes.
@@ -88,88 +89,128 @@ static void Draw_FeatCard(qwl_rect_t r, const char *id, const char *name, const 
 	PopAlpha(old);
 }
 
-float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
+// What's earned of all there are: ALL's ([0]), then each rarity's.
+typedef struct { int got[AC_RARITIES], all[AC_RARITIES]; } ach_counts_t;
+
+// The feats' grid as it's laid down: its left and width, a card's size, the
+// next row's top, the cards drawn so far (their entrances' order).
+typedef struct { float gx, gw, cw, ch, y; int idx; } ach_grid_t;
+
+static void Ach_Count(const qwl_achs_t *A, ach_counts_t *c)
 {
-	qwl_achs_t *A = &ach_snap;
-	float lw = w * 0.2f, gap = WP(36), gx = x0 + lw + gap, gw = w - lw - gap, y = y0, e, old;
-	int i, k, idx = 0, got[6] = { 0 }, all[6] = { 0 };
-	QWL_API_Achievements(who, A);
-	if (A->state != QWL_LADDER_READY) {
-		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), A->state, "ACHIEVEMENTS", A->error);
-		return y + FETCH_PANEL_H;
-	}
+	int i;
+	memset(c, 0, sizeof(*c));
 	for (i = 0; i < A->count; i++) {
 		int rr = 1 + bound(0, A->items[i].rarity, 4);
-		all[0]++; all[rr]++;
-		got[0] += A->items[i].earned; got[rr] += A->items[i].earned;
+		c->all[0]++;
+		c->all[rr]++;
+		c->got[0] += A->items[i].earned;
+		c->got[rr] += A->items[i].earned;
 	}
+}
 
-	// what's earned, the rarities
-	e = TabIn(0, 0, 0.6f); old = PushAlpha(e);
-	UI_TextAt(x0, y0 + WP(8), THead(WP(26), COL_WHITE), va("%d / %d EARNED", A->earned, A->count));
-	for (i = 0; i < 6; i++) {   // the rows' grounds, the picked one's highlight easing over them, then what's on them
-		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
+// The rail at rail's left (its width, from its top): the rows' grounds, the
+// picked one's highlight easing over them, then what's on them.
+static void Ach_Rail(qwl_rect_t rail, const ach_counts_t *c, float dt)
+{
+	int i;
+	for (i = 0; i < AC_RARITIES; i++) {
+		qwl_rect_t row = Rect(rail.x, rail.y + i * WP(60), rail.w, WP(52));
 		UI_GrowBegin(HIT_ACAT0 + i, row);   // under the pointer all of it grows a little
 		UI_Box(row, UI_Hover() == HIT_ACAT0 + i ? COL_ROW_HOT : COL_ROW);
 		UI_GrowEnd();
 	}
-	Draw_PickedRow(&ach_glide, x0, lw, y0 + WP(52), ach_cat * WP(60), WP(52), HIT_ACAT0 + ach_cat, dt);
-	for (i = 0; i < 6; i++) {
-		qwl_rect_t row = Rect(x0, y0 + WP(52) + i * WP(60), lw, WP(52));
+	Draw_PickedRow(&ach_glide, rail.x, rail.w, rail.y, ach_cat * WP(60), WP(52), HIT_ACAT0 + ach_cat, dt);
+	for (i = 0; i < AC_RARITIES; i++) {
+		qwl_rect_t row = Rect(rail.x, rail.y + i * WP(60), rail.w, WP(52));
 		qbool sel = i == ach_cat;
 		UI_GrowBegin(HIT_ACAT0 + i, row);
 		// a rarity's gem before its name (ALL: every one's, faint); on the picked one, white
 		UI_PicTint(Rect(row.x + WP(14), row.y + row.h / 2 - WP(9), WP(18), WP(18)), "diamond",
 		           sel ? COL_WHITE : i ? RarityColor(i - 1, 255) : COL_FG_DIM, 1.0f);
 		UI_TextBox(Rect(row.x + WP(42), row.y, row.w, row.h), THead(WP(17), COL_WHITE), HA_LEFT, VA_MIDDLE, ach_cats[i]);
-		UI_TextBox(Rect(row.x, row.y, row.w - WP(18), row.h), TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2), HA_RIGHT, VA_MIDDLE, va("%d/%d", got[i], all[i]));
+		UI_TextBox(Rect(row.x, row.y, row.w - WP(18), row.h), TS(F_DISPLAY, WP(14), 0.02f, sel ? COL_WHITE : COL_FG_2), HA_RIGHT, VA_MIDDLE,
+		           va("%d/%d", c->got[i], c->all[i]));
 		UI_Region(HIT_ACAT0 + i, row);
 		UI_GrowEnd();
 	}
-	PopAlpha(old);
+}
 
-	// the feats, AC_COLS across: under ALL in their rarities, common up to
-	// mythic, each under its title (what's earned of it on the right); in
-	// each, earned first, as the web lists them
-	y += WP(42) + WP(18);
-	{
-		float cw = (gw - (AC_COLS - 1) * AC_GAP_X) / AC_COLS, ch = WP(118);
-		int g, g0 = ach_cat ? ach_cat - 1 : 0, g1 = ach_cat ? ach_cat - 1 : 4, shown = 0;
-		for (g = g0; g <= g1; g++) {
-			int pass;
-			k = 0;
-			for (pass = 0; pass < 2; pass++) {
-				if ((pass == 0 && ach_filter == 2) || (pass == 1 && ach_filter == 1)) continue;
-				for (i = 0; i < A->count; i++) {
-					qwl_rect_t r;
-					if (A->items[i].earned != (pass == 0) || bound(0, A->items[i].rarity, 4) != g) continue;
-					if (!ach_cat && !k) {                  // the rarity's title, over its first
-						e = AchIn(idx); old = PushAlpha(e);
-						Draw_SectionTitleTint(gx, y, gw, SECTION_TITLE_H, ach_cats[1 + g], va("%d / %d", got[1 + g], all[1 + g]), RarityColor(g, 255));   // the tier's title in its colour
-						PopAlpha(old);
-						y += SECTION_TITLE_H + WP(6);
-					}
-					r = Rect(gx + (k % AC_COLS) * (cw + AC_GAP_X), y + (k / AC_COLS) * (ch + AC_GAP_Y), cw, ch);
-					Draw_FeatCard(r, A->items[i].id, A->items[i].name, A->items[i].desc, A->items[i].rarity, A->items[i].earned, idx++);
-					k++;
-				}
+// Rarity g's feats on the grid, earned first, as the web lists them (the
+// filter's half left out); under ALL, its title over its first. How many.
+static int Ach_Tier(ach_grid_t *gr, const qwl_achs_t *A, const ach_counts_t *c, int g)
+{
+	int pass, i, k = 0;
+	float old;
+	for (pass = 0; pass < 2; pass++) {
+		if ((pass == 0 && ach_filter == 2) || (pass == 1 && ach_filter == 1)) continue;
+		for (i = 0; i < A->count; i++) {
+			qwl_rect_t r;
+			if (A->items[i].earned != (pass == 0) || bound(0, A->items[i].rarity, 4) != g) continue;
+			if (!ach_cat && !k) {   // the rarity's title, in its colour, over its first
+				old = PushAlpha(AchIn(gr->idx));
+				Draw_SectionTitleTint(gr->gx, gr->y, gr->gw, SECTION_TITLE_H, ach_cats[1 + g], va("%d / %d", c->got[1 + g], c->all[1 + g]),
+				                      RarityColor(g, 255));
+				PopAlpha(old);
+				gr->y += SECTION_TITLE_H + WP(6);
 			}
-			if (k) y += ((k + AC_COLS - 1) / AC_COLS) * (ch + AC_GAP_Y) + (ach_cat ? 0 : WP(22));
-			shown += k;
-		}
-		if (!shown) {
-			qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
-			t.track = 0.25f;
-			UI_Box(Rect(gx, y, gw, WP(90)), COL_ROW);
-			UI_TextBox(Rect(gx, y, gw, WP(90)), t, HA_CENTER, VA_MIDDLE, ach_filter == 1 ? "NONE EARNED HERE YET" : "NOTHING HERE");
-			y += WP(90) + WP(12);
+			r = Rect(gr->gx + (k % AC_COLS) * (gr->cw + AC_GAP_X), gr->y + (k / AC_COLS) * (gr->ch + AC_GAP_Y), gr->cw, gr->ch);
+			Draw_FeatCard(r, A->items[i].id, A->items[i].name, A->items[i].desc, A->items[i].rarity, A->items[i].earned, gr->idx++);
+			k++;
 		}
 	}
-	// the filter last: open, it lies over the cards
-	e = TabIn(0, 0, 0.6f); old = PushAlpha(e);
-	UI_Dropdown(Rect(gx + gw - WP(240), y0, WP(240), WP(42)), HIT_AFILT, ach_filters, 3, ach_filter, prof_drop == PDROP_ACH_FILTER);
+	if (k) gr->y += ((k + AC_COLS - 1) / AC_COLS) * (gr->ch + AC_GAP_Y) + (ach_cat ? 0 : WP(22));
+	return k;
+}
+
+// The feats, AC_COLS across from gr's top: under ALL in their rarities,
+// common up to mythic, each under its title; else the picked one's. None:
+// said so.
+static void Ach_Grid(ach_grid_t *gr, const qwl_achs_t *A, const ach_counts_t *c)
+{
+	int g, g0 = ach_cat ? ach_cat - 1 : 0, g1 = ach_cat ? ach_cat - 1 : 4, shown = 0;
+	for (g = g0; g <= g1; g++) shown += Ach_Tier(gr, A, c, g);
+	if (!shown) {
+		qwl_text_t t = TLabel(WP(10), COL_FG_DIM);
+		t.track = 0.25f;
+		UI_Box(Rect(gr->gx, gr->y, gr->gw, WP(90)), COL_ROW);
+		UI_TextBox(Rect(gr->gx, gr->y, gr->gw, WP(90)), t, HA_CENTER, VA_MIDDLE, ach_filter == 1 ? "NONE EARNED HERE YET" : "NOTHING HERE");
+		gr->y += WP(90) + WP(12);
+	}
+}
+
+float ProfAch_Draw(float x0, float y0, float w, const char *who, float dt)
+{
+	qwl_achs_t *A = &ach_snap;
+	float lw = w * 0.2f, gap = WP(36), old;
+	ach_counts_t c;
+	ach_grid_t gr;
+	QWL_API_Achievements(who, A);
+	if (A->state != QWL_LADDER_READY) {
+		Draw_Fetch(Rect(x0, y0, w, FETCH_PANEL_H), A->state, "ACHIEVEMENTS", A->error);
+		return y0 + FETCH_PANEL_H;
+	}
+	Ach_Count(A, &c);
+
+	// what's earned, the rarities
+	old = PushAlpha(TabIn(0, 0, 0.6f));
+	UI_TextAt(x0, y0 + WP(8), THead(WP(26), COL_WHITE), va("%d / %d EARNED", A->earned, A->count));
+	Ach_Rail(Rect(x0, y0 + WP(52), lw, 0), &c, dt);
 	PopAlpha(old);
-	return max(y, y0 + WP(52) + 6 * WP(60));
+
+	gr.gx = x0 + lw + gap;
+	gr.gw = w - lw - gap;
+	gr.cw = (gr.gw - (AC_COLS - 1) * AC_GAP_X) / AC_COLS;
+	gr.ch = WP(118);
+	gr.y = y0 + WP(42) + WP(18);
+	gr.idx = 0;
+	Ach_Grid(&gr, A, &c);
+
+	// the filter last: open, it lies over the cards
+	old = PushAlpha(TabIn(0, 0, 0.6f));
+	UI_Dropdown(Rect(gr.gx + gr.gw - WP(240), y0, WP(240), WP(42)), HIT_AFILT, ach_filters, 3, ach_filter, prof_drop == PDROP_ACH_FILTER);
+	PopAlpha(old);
+	return max(gr.y, y0 + WP(52) + AC_RARITIES * WP(60));
 }
 
 // A rarity's chip, the filter.

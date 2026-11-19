@@ -90,6 +90,20 @@ int QWLA_JInt(json_t *o, const char *k)
 	return v >= INT_MIN && v <= INT_MAX ? (int)v : 0;
 }
 
+// ...v itself when it's an integer that fits an int, else none.
+int QWLA_JIntOr(json_t *v, int none)
+{
+	json_int_t n = json_integer_value(v);
+	return json_is_integer(v) && n >= INT_MIN && n <= INT_MAX ? (int)n : none;
+}
+
+// ...the integer at index i of array a, the same way.
+int QWLA_JIntAt(json_t *a, size_t i)
+{
+	json_int_t v = json_integer_value(json_array_get(a, i));
+	return v >= INT_MIN && v <= INT_MAX ? (int)v : 0;
+}
+
 // A side (a team, a winner): 1 or 2; anything else — none, a draw, a value
 // out of range — is 0. What indexes the sides' arrays reads it through here.
 int QWLA_JSide(json_t *o, const char *k)

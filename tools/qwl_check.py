@@ -29,6 +29,10 @@ Fails on:
               ours. Its configuration is the build's (win64, _WIN32, the
               renderer and AVIF on). Suppress a false one inline with
               `// cppcheck-suppress <id> ; why` on the line before.
+  nesting     a function of ours (a .c the change touches; with --all, every
+              one) whose body nests braces past three deep (c-standard §4:
+              an early return, a continue or a helper instead); initialisers'
+              braces aren't nesting
   analyzer    a gcc -fanalyzer finding in an engine file the tests build
               natively (tools/tests/run.sh's sources, the API's pings and
               voice, the voice wire) that the change touches — with --all,
@@ -123,6 +127,8 @@ def check_exports():
     declaration and definition (fails), or only in the file that defines
     them (warns: it belongs static there)."""
     code = {p: strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'src', '**', '*.[ch]'), recursive=True)}
+    # (what the tests reach in by is used)
+    code.update({p: strip_c(read(p)) for p in glob.glob(os.path.join(ROOT, 'tools', 'tests', '*.c'))})
     count, users = {}, {}   # name: how often it's written; name: the .c files that write it
     for p, c in code.items():
         for w in re.findall(r'[A-Za-z_]\w*', c):   # (a DLL export looked up by name counts: its name is in a string)
@@ -244,9 +250,50 @@ def check_cppcheck(everything):
         return ['cppcheck: not installed — sudo apt install cppcheck']
     return ['cppcheck: ' + l for l in (r.stdout + r.stderr).splitlines() if re.match(r'^src/\S+:\d+: ', l)]
 
+NEST_MAX = 3   # brace levels a function's body may nest (c-standard §4)
+FUNC_HEAD = re.compile(r'^(?:static\s+)?[A-Za-z_][\w\s*]*?\b(\w+)\s*\([^;]*\)\s*$')
+
+def strip_code(text):
+    """The code with its comments, strings and character literals blanked
+    (lines kept where they were): what's left is braces that are code."""
+    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'',
+                  lambda m: re.sub(r'[^\n]', ' ', m.group(0)), text, flags=re.S)
+
+def nest_depths(path):
+    """(line, name, depth) for each function in path: the deepest its body's
+    braces go, an initialiser's ({ after = or , or inside one) not counted."""
+    out, depth, fn, start, deepest, inits = [], 0, None, 0, 0, []
+    for ln, line in enumerate(strip_code(read(path)).split('\n'), 1):
+        m = FUNC_HEAD.match(line)
+        if depth == 0 and m:
+            fn, start = m.group(1), ln
+        for k, ch in enumerate(line):
+            if ch == '{':
+                before = line[:k].rstrip()
+                inits.append(before.endswith(('=', ',')) or (before.endswith('{') and bool(inits) and inits[-1]))
+                depth += 1
+                if depth == 1:
+                    deepest = 0
+                elif not any(inits):
+                    deepest = max(deepest, depth - 1)
+            elif ch == '}':
+                depth -= 1
+                if inits:
+                    inits.pop()
+                if depth == 0 and fn:
+                    out.append((start, fn, deepest))
+                    fn = None
+    return out
+
+def check_nesting(everything):
+    """Functions nested past NEST_MAX in the change's .c files of ours (every one with --all)."""
+    files = OURS if everything else sorted(p for p in changed_lines() if p.endswith('.c') and p.startswith(QWL + os.sep) and os.path.exists(p))
+    return ['nesting: %s:%d: %s nests %d deep (at most %d, c-standard §4)' % (rel(p), ln, name, d, NEST_MAX)
+            for p in files for ln, name, d in nest_depths(p) if d > NEST_MAX]
+
 TESTS = os.path.join(ROOT, 'tools', 'tests')
 # built for the tests another way (included by a test, or by tools/voice/)
-ANALYZE_ALSO = ('api/qwl_api_pings.c', 'api/qwl_api_voice.c', 'qwl_voice_net.c')
+ANALYZE_ALSO = ('api/qwl_api_pings.c', 'qwl_voice_net.c')
 
 def analyze_files():
     """The engine files the tests build natively: run.sh's, and ANALYZE_ALSO."""
@@ -298,7 +345,7 @@ def main():
     exports, statics = check_exports()
     analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
-    fails += analyzed
+    fails += analyzed + check_nesting(everything)
     warns = statics + unanalyzed + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

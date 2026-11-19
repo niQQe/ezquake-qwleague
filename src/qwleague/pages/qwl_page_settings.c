@@ -526,13 +526,102 @@ static void Draw_Choose(void)
 	}
 }
 
+// The group picked may be gone (ADVANCED off hides some): back to the
+// first. The focused row too, when it can't be focused.
+static void Set_Keep(settings_page *p)
+{
+	int i, groups = 0;
+	for (i = 0; i < p->count; i++) groups += p->settings[i].type == stt_separator && SetVisible(&p->settings[i]);
+	if (set_group >= max(groups, 1)) set_group = 0;
+	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(p, set_sel)) SetFocusFirst(p);
+}
+
+// Over the help: the show-advanced switch, the rows' OFF | ON.
+static void Set_Advanced(qwl_rect_t head)
+{
+	qwl_text_t t = TLabel(9, COL_FG_2);
+	float old = PushAlpha(HeaderIn(0, 0, 0.6f));
+	t.track = 0.2f;
+	UI_NineSlice(head, 8, "rr-surface-3", 0.8f);
+	UI_TextBox(Rect(head.x + 14, head.y, 0, head.h), t, HA_LEFT, VA_MIDDLE, "ADVANCED");
+	UI_OnOff(Rect(head.x + head.w - 4 - 112, head.y + 4, 112, head.h - 8), menu_advanced.integer != 0);
+	UI_Region(HIT_SADV, head);
+	PopAlpha(old);
+}
+
+// The rows' scroll: how far it goes for list's height, and after a keyboard
+// move the focused row brought into view (the wheel and the scrollbar are free
+// to leave it behind).
+static void Set_Scroll(settings_page *p, qwl_rect_t list, float dt)
+{
+	float y = 0, total = 0;
+	int g = -1, i;
+	for (i = 0; i < p->count; i++) if (SetWalk(p, i, &g)) total += SetRowHeight(&p->settings[i]) + 4;
+	set_scroll.max = max(0.0f, total - list.h);
+	for (g = -1, i = 0; set_follow && i < p->count; i++) {
+		setting *s = &p->settings[i];
+		if (!SetWalk(p, i, &g)) continue;
+		if (i == set_sel && y < set_scroll.to) set_scroll.to = y - (i > 0 ? 56 : 0);
+		else if (i == set_sel && y + SetRowHeight(s) > set_scroll.to + list.h) set_scroll.to = y + SetRowHeight(s) - list.h + 8;
+		y += SetRowHeight(s) + 4;
+	}
+	set_follow = false;
+	UI_ScrollStep(&set_scroll, dt);
+}
+
+// One row at y in list (its slot: its regions' place), faded at the list's
+// edges and arriving with the page; one only partly in view can't be pressed.
+// The next slot.
+static int Set_Row(settings_page *p, qwl_rect_t list, float y, int slot, int i)
+{
+	setting *s = &p->settings[i];
+	float h = SetRowHeight(s), vis = min(Clamp01((y - list.y + h * 0.7f) / (h * 0.7f)), Clamp01((list.y + list.h - y) / h)), a, old;
+	if (vis <= 0.01f || s->type == stt_blank) return slot;
+	if (slot >= SET_ROWS_MAX) {
+		QWL_TableFull("settings rows on screen (SET_ROWS_MAX)", SET_ROWS_MAX);
+		return slot;
+	}
+	a = HeaderIn(2 + min(slot, 14), 0.03f, 0.5f);
+	old = PushAlpha(vis * a);
+	set_row_idx[slot] = i;
+	qwl_ui.inert = vis < 0.9f;
+	Draw_SetRow(Rect(list.x + 30 * (1 - a), y, list.w, h), slot, i, s);
+	qwl_ui.inert = false;
+	PopAlpha(old);
+	return slot + 1;
+}
+
+// The rows: laid out top to bottom, scrolled, faded at the edges.
+static void Set_Rows(settings_page *p, qwl_rect_t list)
+{
+	float y = list.y - set_scroll.pos;
+	int g = -1, i, slot = 0;
+	for (i = 0; i < p->count; i++) {
+		if (!SetWalk(p, i, &g)) continue;
+		slot = Set_Row(p, list, y, slot, i);
+		y += SetRowHeight(&p->settings[i]) + 4;
+	}
+	UI_ScrollThumb(Rect(list.x + list.w + 8, list.y, 4, list.h), &set_scroll);
+}
+
+// Help for the row under the mouse, else the focused one.
+static void Set_Help(settings_page *p, qwl_rect_t help)
+{
+	int h = UI_Hover();
+	setting *focus = NULL;
+	float e = HeaderIn(3, 0.06f, 0.6f), old;
+	if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
+	else if (set_sel >= 0) focus = &p->settings[set_sel];
+	old = PushAlpha(e);
+	Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
+	PopAlpha(old);
+}
+
 static void Draw_Settings(float dt)
 {
-	float m = PageMargin(), e, old;
-	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, list, head;
+	float m = PageMargin();
+	qwl_rect_t page = Rect(m, SUBNAV_BOTTOM + 22, CW - 2 * m, PAGE_BOTTOM - 22 - (SUBNAV_BOTTOM + 22)), help, head;
 	settings_page *p;
-	setting *focus = NULL;
-	int i, slot = 0;
 
 	if (set_choose) {   // the way in first
 		Draw_Choose();
@@ -547,83 +636,14 @@ static void Draw_Settings(float dt)
 		else VfxLab_Draw(page, dt);
 		return;
 	}
-	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);
-	list = page;
+	help = RCutRight(&page, min(420.0f, page.w * 0.3f), 24);   // (page: the list, what's left)
 	head = RCutTop(&help, 34, 14);   // over the help: the show-advanced switch
 	p = SetPage(set_tab, NULL);
-
-	{   // the group picked may be gone (ADVANCED off hides some): back to the first
-		int groups = 0;
-		for (i = 0; i < p->count; i++) groups += p->settings[i].type == stt_separator && SetVisible(&p->settings[i]);
-		if (set_group >= max(groups, 1)) set_group = 0;
-	}
-	if (set_sel < 0 || set_sel >= p->count || !SetSelectable(p, set_sel)) SetFocusFirst(p);
-
-	// the show-advanced switch, the rows' OFF | ON (the categories are the top bar's, their groups the sub-bar's)
-	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t t = TLabel(9, COL_FG_2);
-		t.track = 0.2f;
-		UI_NineSlice(head, 8, "rr-surface-3", 0.8f);
-		UI_TextBox(Rect(head.x + 14, head.y, 0, head.h), t, HA_LEFT, VA_MIDDLE, "ADVANCED");
-		UI_OnOff(Rect(head.x + head.w - 4 - 112, head.y + 4, 112, head.h - 8), menu_advanced.integer != 0);
-		UI_Region(HIT_SADV, head);
-	}
-	PopAlpha(old);
-
-	// rows: laid out top to bottom, scrolled, faded at the edges
-	{
-		float y = 0, total = 0;
-		int g = -1;
-		for (i = 0; i < p->count; i++) if (SetWalk(p, i, &g)) total += SetRowHeight(&p->settings[i]) + 4;
-		set_scroll.max = max(0.0f, total - list.h);
-		// after a keyboard move, bring the focused row into view (the wheel
-		// and the scrollbar are free to leave it behind)
-		for (g = -1, i = 0; set_follow && i < p->count; i++) {
-			setting *s = &p->settings[i];
-			if (!SetWalk(p, i, &g)) continue;
-			if (i == set_sel) {
-				if (y < set_scroll.to) set_scroll.to = y - (i > 0 ? 56 : 0);
-				else if (y + SetRowHeight(s) > set_scroll.to + list.h) set_scroll.to = y + SetRowHeight(s) - list.h + 8;
-			}
-			y += SetRowHeight(s) + 4;
-		}
-		set_follow = false;
-		UI_ScrollStep(&set_scroll, dt);
-
-		y = list.y - set_scroll.pos;
-		for (g = -1, i = 0; i < p->count; i++) {
-			setting *s = &p->settings[i];
-			float h, vis, a;
-			if (!SetWalk(p, i, &g)) continue;
-			h = SetRowHeight(s);
-			vis = min(Clamp01((y - list.y + h * 0.7f) / (h * 0.7f)), Clamp01((list.y + list.h - y) / h));
-			if (vis > 0.01f) {
-				a = HeaderIn(2 + min(slot, 14), 0.03f, 0.5f);
-				old = PushAlpha(vis * a);
-				if (s->type != stt_blank && slot < SET_ROWS_MAX) {
-					set_row_idx[slot] = i;
-					qwl_ui.inert = vis < 0.9f;
-					Draw_SetRow(Rect(list.x + 30 * (1 - a), y, list.w, h), slot, i, s);
-					qwl_ui.inert = false;
-					slot++;
-				}
-				PopAlpha(old);
-			}
-			y += h + 4;
-		}
-		UI_ScrollThumb(Rect(list.x + list.w + 8, list.y, 4, list.h), &set_scroll);
-	}
-
-	// help for the row under the mouse, else the focused one
-	{
-		int h = UI_Hover();
-		if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
-		else if (set_sel >= 0) focus = &p->settings[set_sel];
-		e = HeaderIn(3, 0.06f, 0.6f); old = PushAlpha(e);
-		Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
-		PopAlpha(old);
-	}
+	Set_Keep(p);
+	Set_Advanced(head);   // (the categories are the top bar's, their groups the sub-bar's)
+	Set_Scroll(p, page, dt);
+	Set_Rows(p, page);
+	Set_Help(p, help);
 }
 
 // ---------------------------------------------------------------------------

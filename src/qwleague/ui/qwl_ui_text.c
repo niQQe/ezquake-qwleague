@@ -136,6 +136,27 @@ float UI_TextWidth(qwl_text_t t, const char *str)
 	return w > 0 ? w - t.track * Px(t) : 0;
 }
 
+// A FreeType glyph (the borrowed rung's bitmap, gs its scale to this size)
+// with its top left at (gx, gy) in pixels, in white (its colour's), trimmed to
+// the clip rather than dropped; wholly outside it, nothing.
+static void DrawGlyph(const qwl_glyph_t *g, float gx, float gy, float gs, byte *white)
+{
+	float gw = g->w * gs, gh = g->h * gs, l = gx, tp = gy, r = gx + gw, b = gy + gh, s0 = g->s, t0 = g->t, sw = g->sw, th = g->th;
+	if (g->w <= 0) return;
+	if (qwlui_clip_on) {
+		l = max(l, qwlui_clip_x0);
+		tp = max(tp, qwlui_clip_y0);
+		r = min(r, qwlui_clip_x1);
+		b = min(b, qwlui_clip_y1);
+		if (r <= l || b <= tp) return;
+		s0 = g->s + g->sw * (l - gx) / gw;
+		sw = g->sw * (r - l) / gw;
+		t0 = g->t + g->th * (tp - gy) / gh;
+		th = g->th * (b - tp) / gh;
+	}
+	R_DrawImage(l, tp, r - l, b - tp, s0, t0, sw, th, white, false, g->tex, false, false);
+}
+
 // Raw draw with the charset cell's top at y. Text is rasterised at its exact
 // pixel size (qwl_text.c, FreeType) and every glyph placed 1:1 on whole pixels
 // from the font's own baseline and bearings — the way a browser draws text.
@@ -190,20 +211,7 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 		qwl_glyph_t g;
 		if (ch < 32 || ch > 126) ch = '?';
 		if (ch != ' ' && QWL_Text_Glyph(font, rung_px, ch, &g)) {
-			float gw, gh, gx, gy;
-			// the borrowed rung's bitmap, to this size
-			gw = g.w * gs; gh = g.h * gs; gx = (float)floor(SX(x) + 0.5f) + g.left * gs; gy = base_px - g.top * gs;
-			if (g.w > 0) {
-				// clipped: trim the glyph to the clip rather than drop it
-				float l = gx, tp = gy, r = gx + gw, b = gy + gh, s0 = g.s, t0 = g.t, sw = g.sw, th = g.th;
-				if (qwlui_clip_on) {
-					l = max(l, qwlui_clip_x0); tp = max(tp, qwlui_clip_y0); r = min(r, qwlui_clip_x1); b = min(b, qwlui_clip_y1);
-					if (r <= l || b <= tp) goto next_glyph;
-					s0 = g.s + g.sw * (l - gx) / gw; sw = g.sw * (r - l) / gw;
-					t0 = g.t + g.th * (tp - gy) / gh; th = g.th * (b - tp) / gh;
-				}
-				R_DrawImage(l, tp, r - l, b - tp, s0, t0, sw, th, white, false, g.tex, false, false);
-			}
+			DrawGlyph(&g, (float)floor(SX(x) + 0.5f) + g.left * gs, base_px - g.top * gs, gs, white);
 		}
 		else if (ch != ' ' && !(qwlui_clip_on && (SY(y) < qwlui_clip_y0 || SY(y + cell) > qwlui_clip_y1 || SX(x) < qwlui_clip_x0 || SX(x) > qwlui_clip_x1))) {
 			float px = (float)floor(SX(x - pad) + 0.5f);
@@ -217,7 +225,6 @@ static void DrawCells(float x, float y, qwl_text_t t, const char *str)
 				Draw_SColoredAlphaString(px, py, one, &clr, 1, 0, scale, 1.0f, false);
 			}
 		}
-next_glyph:
 		x += Advance(t, ch);
 	}
 	Draw_SetOverallAlpha(old_alpha);

@@ -11,8 +11,8 @@ the shared machinery: qwl_api_internal.h.
 void QWLA_ParseKit(json_t *c, int *top, int *bottom)
 {
 	json_t *v;
-	v = json_object_get(c, "topcolor");    *top = json_is_integer(v) ? (int)json_integer_value(v) : -1;
-	v = json_object_get(c, "bottomcolor"); *bottom = json_is_integer(v) ? (int)json_integer_value(v) : -1;
+	v = json_object_get(c, "topcolor");    *top = QWLA_JIntOr(v, -1);
+	v = json_object_get(c, "bottomcolor"); *bottom = QWLA_JIntOr(v, -1);
 }
 
 const char *const qwl_gtype_ids[QWL_GAME_TYPES] = { "solo", "team", "qp", "tourney" };
@@ -70,11 +70,152 @@ static qbool StageText(const char *stage, const char *note, int round, int round
 	return back == 0 && strcmp(note, "third_place");
 }
 
+// A feed item's players (QWL_FEED_PLAYERS at most).
+static void Feed_Players(json_t *e, qwl_feed_item_t *o)
+{
+	json_t *p;
+	size_t j;
+	json_array_foreach(json_object_get(e, "players"), j, p) {
+		qwl_feed_player_t *q;
+		if (o->player_count >= QWL_FEED_PLAYERS) break;
+		q = &o->players[o->player_count++];
+		QWLA_CopyStr(p, "name", q->name, sizeof(q->name));
+		QWLA_CopyStr(p, "username", q->username, sizeof(q->username));
+		QWLA_CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
+		q->team = QWLA_JSide(p, "team");
+		q->frags = QWLA_JInt(p, "frags");
+		q->deaths = QWLA_JInt(p, "deaths");
+		q->elo_before = QWLA_JInt(p, "elo_before");
+		q->elo_after = QWLA_JInt(p, "elo_after");
+		q->rating = QWLA_JNum(p, "rating", -1);
+	}
+}
+
+// One of a series' maps, played (else skipped), onto the item's columns
+// (QWL_FEED_MAPS at most): its score and its lines.
+static void Feed_SeriesMap(json_t *mp, qwl_feed_item_t *o)
+{
+	json_t *pl = json_object_get(mp, "players"), *pp;
+	qwl_feed_map_t *m;
+	size_t k;
+	if (!json_array_size(pl) || o->map_count >= QWL_FEED_MAPS) return;   // (not played; no room)
+	m = &o->maps[o->map_count++];
+	QWLA_CopyStr(mp, "map", m->map, sizeof(m->map));
+	m->t1 = QWLA_JInt(mp, "result_t1_frags");
+	m->t2 = QWLA_JInt(mp, "result_t2_frags");
+	m->winner_team = QWLA_JSide(mp, "winner_team");
+	json_array_foreach(pl, k, pp) {
+		qwl_feed_line_t *q;
+		if (m->player_count >= QWL_FEED_PLAYERS) break;
+		q = &m->players[m->player_count++];
+		QWLA_CopyStr(pp, "name", q->name, sizeof(q->name));
+		QWLA_CopyStr(pp, "username", q->username, sizeof(q->username));
+		q->team = QWLA_JSide(pp, "team");
+		q->frags = QWLA_JInt(pp, "frags");
+	}
+}
+
+// A series' (s: the item's "series" object): the maps not played, the
+// score, how it was won, its maps' columns.
+static void Feed_Series(json_t *s, qwl_feed_item_t *o)
+{
+	json_t *um, *mp, *sc = json_object_get(s, "score");
+	size_t j;
+	json_array_foreach(json_object_get(s, "unplayed"), j, um) {
+		if (o->unplayed_count >= QWL_FEED_MAPS || !json_is_string(um)) break;
+		strlcpy(o->unplayed[o->unplayed_count++], json_string_value(um), sizeof(o->unplayed[0]));
+	}
+	o->bestof = QWLA_JInt(s, "bestof");
+	o->score[0] = QWLA_JIntAt(sc, 0);
+	o->score[1] = QWLA_JIntAt(sc, 1);
+	o->winner_team = QWLA_JSide(s, "winner_team");
+	o->forfeit = json_is_true(json_object_get(s, "forfeit"));
+	o->fixed = SeriesFixed(s);
+	json_array_foreach(json_object_get(s, "maps"), j, mp) {
+		Feed_SeriesMap(mp, o);
+	}
+}
+
+// A single map (an old match, no series): one column of its own players; the
+// score is the frags per side.
+static void Feed_OneMap(qwl_feed_item_t *o)
+{
+	qwl_feed_map_t *m = &o->maps[o->map_count++];
+	int k;
+	o->bestof = 0;
+	o->score[0] = o->score[1] = 0;
+	strlcpy(m->map, o->map, sizeof(m->map));
+	for (k = 0; k < o->player_count; k++) {
+		qwl_feed_line_t *q = &m->players[m->player_count++];
+		strlcpy(q->name, o->players[k].name, sizeof(q->name));
+		strlcpy(q->username, o->players[k].username, sizeof(q->username));
+		q->team = o->players[k].team;
+		q->frags = o->players[k].frags;
+		if (q->team == 1) o->score[0] += q->frags;
+		else if (q->team == 2) o->score[1] += q->frags;
+	}
+	o->winner_team = o->score[0] > o->score[1] ? 1 : o->score[1] > o->score[0] ? 2 : 0;
+	m->t1 = o->score[0];
+	m->t2 = o->score[1];
+	m->winner_team = o->winner_team;
+}
+
+// The player of the match, when the series named one (team games).
+static void Feed_Potm(json_t *e, qwl_feed_item_t *o)
+{
+	json_t *pm = json_object_get(e, "player_of_match"), *rt;
+	if (!json_is_object(pm)) return;
+	o->potm = true;
+	QWLA_CopyStr(pm, "name", o->potm_name, sizeof(o->potm_name));
+	QWLA_CopyStr(pm, "username", o->potm_username, sizeof(o->potm_username));
+	QWLA_CopyStr(pm, "avatar_id", o->potm_avatar, sizeof(o->potm_avatar));
+	QWLA_CopyStr(pm, "cover_id", o->potm_cover, sizeof(o->potm_cover));
+	QWLA_CopyStr(pm, "frame_id", o->potm_frame, sizeof(o->potm_frame));
+	o->potm_team = QWLA_JSide(pm, "team");
+	o->potm_frags = QWLA_JInt(pm, "frags");
+	o->potm_deaths = QWLA_JInt(pm, "deaths");
+	o->potm_damage = QWLA_JInt(pm, "damage");
+	o->potm_maps = QWLA_JInt(pm, "maps");
+	rt = json_object_get(pm, "rating");
+	o->potm_rating = json_is_number(rt) ? (float)json_number_value(rt) : -1;
+}
+
+// What it was played as: a tournament fixture (its name, its stage, its
+// division) or a clan practice, and the two clans either way.
+static void Feed_Event(json_t *e, qwl_feed_item_t *o)
+{
+	json_t *link = json_object_get(e, "tournament"), *c1, *c2;
+	o->tournament = json_is_object(link);
+	if (!o->tournament) link = json_object_get(e, "prac");
+	o->prac = !o->tournament && json_is_object(link);
+	if (!json_is_object(link)) return;
+	if (o->tournament) {
+		char st[16] = "", note[24] = "", div[32] = "";
+		QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
+		QWLA_CopyStr(link, "stage", st, sizeof(st));
+		QWLA_CopyStr(link, "bracket_note", note, sizeof(note));
+		QWLA_CopyStr(link, "division", div, sizeof(div));
+		o->final = StageText(st, note, QWLA_JInt(link, "round"), QWLA_JInt(link, "playoff_rounds"), o->stage, sizeof(o->stage));
+		if (div[0] && o->stage[0]) {
+			char tmp[48];
+			snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
+			strlcpy(o->stage, tmp, sizeof(o->stage));
+		}
+	}
+	c1 = json_object_get(link, "clan1");
+	c2 = json_object_get(link, "clan2");
+	if (json_is_object(c1) && json_is_object(c2)) {
+		QWLA_ParseClan(c1, &o->clan[0]);
+		QWLA_ParseClan(c2, &o->clan[1]);
+		o->clans = true;
+	}
+}
+
 static void Parse_Feed(json_t *r, void *out)
 {
 	qwl_feed_t *f = (qwl_feed_t *)out;
-	json_t *e, *p, *s, *mp, *link;
-	size_t i, j;
+	json_t *e, *s;
+	size_t i;
 	f->total = QWLA_JInt(r, "total");
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_feed_item_t *o;
@@ -86,120 +227,11 @@ static void Parse_Feed(json_t *r, void *out)
 		QWLA_CopyStr(e, "map", o->map, sizeof(o->map));
 		o->duration = QWLA_JInt(e, "duration");
 		o->type = QWLA_GameType(e);
-		json_array_foreach(json_object_get(e, "players"), j, p) {
-			qwl_feed_player_t *q;
-			if (o->player_count >= QWL_FEED_PLAYERS) break;
-			q = &o->players[o->player_count++];
-			QWLA_CopyStr(p, "name", q->name, sizeof(q->name));
-			QWLA_CopyStr(p, "username", q->username, sizeof(q->username));
-			QWLA_CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
-			q->team = QWLA_JSide(p, "team");
-			q->frags = QWLA_JInt(p, "frags");
-			q->deaths = QWLA_JInt(p, "deaths");
-			q->elo_before = QWLA_JInt(p, "elo_before");
-			q->elo_after = QWLA_JInt(p, "elo_after");
-			q->rating = QWLA_JNum(p, "rating", -1);
-		}
-		if ((s = json_object_get(e, "series")) && json_is_object(s)) {
-			json_t *um, *sc = json_object_get(s, "score");
-			json_array_foreach(json_object_get(s, "unplayed"), j, um) {
-				if (o->unplayed_count >= QWL_FEED_MAPS || !json_is_string(um)) break;
-				strlcpy(o->unplayed[o->unplayed_count++], json_string_value(um), sizeof(o->unplayed[0]));
-			}
-			o->bestof = QWLA_JInt(s, "bestof");
-			o->score[0] = (int)json_integer_value(json_array_get(sc, 0));
-			o->score[1] = (int)json_integer_value(json_array_get(sc, 1));
-			o->winner_team = QWLA_JSide(s, "winner_team");
-			o->forfeit = json_is_true(json_object_get(s, "forfeit"));
-			o->fixed = SeriesFixed(s);
-			json_array_foreach(json_object_get(s, "maps"), j, mp) {
-				qwl_feed_map_t *m;
-				json_t *pl = json_object_get(mp, "players"), *pp;
-				size_t k;
-				if (!json_array_size(pl)) continue;   // not played
-				if (o->map_count >= QWL_FEED_MAPS) break;
-				m = &o->maps[o->map_count++];
-				QWLA_CopyStr(mp, "map", m->map, sizeof(m->map));
-				m->t1 = QWLA_JInt(mp, "result_t1_frags");
-				m->t2 = QWLA_JInt(mp, "result_t2_frags");
-				m->winner_team = QWLA_JSide(mp, "winner_team");
-				json_array_foreach(pl, k, pp) {
-					qwl_feed_line_t *q;
-					if (m->player_count >= QWL_FEED_PLAYERS) break;
-					q = &m->players[m->player_count++];
-					QWLA_CopyStr(pp, "name", q->name, sizeof(q->name));
-					QWLA_CopyStr(pp, "username", q->username, sizeof(q->username));
-					q->team = QWLA_JSide(pp, "team");
-					q->frags = QWLA_JInt(pp, "frags");
-				}
-			}
-		}
-		if (!o->map_count) {
-			// a single map (an old match, no series): one column of its own
-			// players; the score is the frags per side
-			qwl_feed_map_t *m = &o->maps[o->map_count++];
-			int k;
-			o->bestof = 0;
-			o->score[0] = o->score[1] = 0;
-			strlcpy(m->map, o->map, sizeof(m->map));
-			for (k = 0; k < o->player_count; k++) {
-				qwl_feed_line_t *q = &m->players[m->player_count++];
-				strlcpy(q->name, o->players[k].name, sizeof(q->name));
-				strlcpy(q->username, o->players[k].username, sizeof(q->username));
-				q->team = o->players[k].team;
-				q->frags = o->players[k].frags;
-				if (q->team == 1) o->score[0] += q->frags;
-				else if (q->team == 2) o->score[1] += q->frags;
-			}
-			o->winner_team = o->score[0] > o->score[1] ? 1 : o->score[1] > o->score[0] ? 2 : 0;
-			m->t1 = o->score[0];
-			m->t2 = o->score[1];
-			m->winner_team = o->winner_team;
-		}
-		// the player of the match, when the series named one (team games)
-		{
-			json_t *pm = json_object_get(e, "player_of_match"), *rt;
-			if (json_is_object(pm)) {
-				o->potm = true;
-				QWLA_CopyStr(pm, "name", o->potm_name, sizeof(o->potm_name));
-				QWLA_CopyStr(pm, "username", o->potm_username, sizeof(o->potm_username));
-				QWLA_CopyStr(pm, "avatar_id", o->potm_avatar, sizeof(o->potm_avatar));
-				QWLA_CopyStr(pm, "cover_id", o->potm_cover, sizeof(o->potm_cover));
-				QWLA_CopyStr(pm, "frame_id", o->potm_frame, sizeof(o->potm_frame));
-				o->potm_team = QWLA_JSide(pm, "team");
-				o->potm_frags = QWLA_JInt(pm, "frags");
-				o->potm_deaths = QWLA_JInt(pm, "deaths");
-				o->potm_damage = QWLA_JInt(pm, "damage");
-				o->potm_maps = QWLA_JInt(pm, "maps");
-				rt = json_object_get(pm, "rating");
-				o->potm_rating = json_is_number(rt) ? (float)json_number_value(rt) : -1;
-			}
-		}
-		link = json_object_get(e, "tournament");
-		o->tournament = json_is_object(link);
-		if (!o->tournament) link = json_object_get(e, "prac");
-		o->prac = !o->tournament && json_is_object(link);
-		if (json_is_object(link)) {
-			json_t *c1 = json_object_get(link, "clan1"), *c2 = json_object_get(link, "clan2");
-			if (o->tournament) {
-				char st[16] = "", note[24] = "", div[32] = "";
-				QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
-				QWLA_CopyStr(link, "stage", st, sizeof(st));
-				QWLA_CopyStr(link, "bracket_note", note, sizeof(note));
-				QWLA_CopyStr(link, "division", div, sizeof(div));
-				o->final = StageText(st, note, QWLA_JInt(link, "round"), QWLA_JInt(link, "playoff_rounds"), o->stage, sizeof(o->stage));
-				if (div[0] && o->stage[0]) {
-					char tmp[48];
-					snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
-					strlcpy(o->stage, tmp, sizeof(o->stage));
-				}
-			}
-			if (json_is_object(c1) && json_is_object(c2)) {
-				QWLA_ParseClan(c1, &o->clan[0]);
-				QWLA_ParseClan(c2, &o->clan[1]);
-				o->clans = true;
-			}
-		}
+		Feed_Players(e, o);
+		if ((s = json_object_get(e, "series")) && json_is_object(s)) Feed_Series(s, o);
+		if (!o->map_count) Feed_OneMap(o);
+		Feed_Potm(e, o);
+		Feed_Event(e, o);
 	}
 }
 
@@ -224,24 +256,89 @@ void QWL_API_Feed(const char *mode, const char *region, int type, int offset, qw
 // line would read as more than the one argument.
 static void Parse_Qtv(json_t *e, char *out, size_t n)
 {
-	json_t *id = json_object_get(e, "qtv_stream_id");
-	const char *host = json_string_value(json_object_get(e, "qtv_host")), *c;
-	int port = QWLA_JInt(e, "qtv_port");
+	const char *host = json_string_value(json_object_get(e, "qtv_host"));
+	int id = QWLA_JIntOr(json_object_get(e, "qtv_stream_id"), -1), port = QWLA_JInt(e, "qtv_port");
 	out[0] = '\0';
-	if (!json_is_integer(id) || !host || !host[0] || strlen(host) > 64 || port < 1 || port > 65535) return;
-	for (c = host; *c; c++) if (!isalnum((unsigned char)*c) && *c != '.' && *c != '-') return;
-	snprintf(out, n, "%d@%s:%d", (int)json_integer_value(id), host, port);
+	if (id < 0 || !host || strlen(host) > 64 || !QWLA_Chars(host, ".-") || port < 1 || port > 65535) return;
+	snprintf(out, n, "%d@%s:%d", id, host, port);
+}
+
+// A live game's maps so far (QWL_FEED_MAPS at most): each one's score and
+// winner (a side, else not yet).
+static void Live_Maps(json_t *e, qwl_live_t *o)
+{
+	json_t *mp;
+	size_t j;
+	json_array_foreach(json_object_get(e, "maps"), j, mp) {
+		if (o->map_count >= QWL_FEED_MAPS) break;
+		QWLA_CopyStr(mp, "map", o->maps[o->map_count], sizeof(o->maps[0]));
+		o->map_score[o->map_count][0] = QWLA_JInt(mp, "result_t1_frags");
+		o->map_score[o->map_count][1] = QWLA_JInt(mp, "result_t2_frags");
+		o->map_winner[o->map_count++] = QWLA_JSide(mp, "winner_team");   // indexes the sides: anything else is "not yet"
+	}
+}
+
+// One of side t's players (p): who, their frags so far (-1 unknown), and each
+// played map's, from that map's {user_id: frags}.
+static void Live_Player(json_t *e, json_t *p, int t, qwl_live_player_t *q, int map_count)
+{
+	json_t *maps = json_object_get(e, "maps");
+	char uid[16];
+	int k;
+	QWLA_CopyStr(p, "username", q->username, sizeof(q->username));
+	QWLA_CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
+	q->user_id = QWLA_JInt(p, "user_id");
+	q->team = t;
+	q->elo = QWLA_JInt(p, "elo");
+	q->frags = QWLA_JIntOr(json_object_get(p, "frags"), -1);
+	snprintf(uid, sizeof(uid), "%d", q->user_id);
+	for (k = 0; k < QWL_FEED_MAPS; k++) {
+		json_t *f = json_object_get(json_object_get(json_array_get(maps, k), "player_frags"), uid);
+		q->map_frags[k] = k < map_count ? QWLA_JIntOr(f, -1) : -1;
+	}
+}
+
+// Its two sides' players, side 1's first (QWL_FEED_PLAYERS at most in all).
+static void Live_Players(json_t *e, qwl_live_t *o)
+{
+	json_t *p;
+	size_t j;
+	int t;
+	for (t = 1; t <= 2; t++) {
+		json_array_foreach(json_object_get(e, t == 1 ? "team1" : "team2"), j, p) {
+			if (o->player_count >= QWL_FEED_PLAYERS) break;
+			Live_Player(e, p, t, &o->players[o->player_count++], o->map_count);
+		}
+	}
+}
+
+// What it's played as: a tournament fixture (its name) or a clan practice,
+// and the two clans either way.
+static void Live_Event(json_t *e, qwl_live_t *o)
+{
+	json_t *link = json_object_get(e, "tournament"), *c1, *c2;
+	o->tournament = json_is_object(link);
+	if (!o->tournament) link = json_object_get(e, "prac");
+	o->prac = !o->tournament && json_is_object(link);
+	if (!json_is_object(link)) return;
+	if (o->tournament) QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
+	c1 = json_object_get(link, "clan1");
+	c2 = json_object_get(link, "clan2");
+	if (json_is_object(c1) && json_is_object(c2)) {
+		QWLA_ParseClan(c1, &o->clan[0]);
+		QWLA_ParseClan(c2, &o->clan[1]);
+		o->clans = true;
+	}
 }
 
 static void Parse_Lives(json_t *r, void *out)
 {
 	qwl_lives_t *L = (qwl_lives_t *)out;
-	json_t *e, *p, *mp, *link;
-	size_t i, j;
+	json_t *e;
+	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_live_t *o;
-		json_t *sc = json_object_get(e, "series_score"), *v;
-		int t, k;
+		json_t *sc = json_object_get(e, "series_score");
 		if (L->count >= QWL_LIVE_MAX) break;
 		o = &L->items[L->count++];
 		o->id = QWLA_JInt(e, "id");
@@ -253,51 +350,13 @@ static void Parse_Lives(json_t *r, void *out)
 		o->started = json_number_value(json_object_get(e, "started_at"));
 		o->bestof = QWLA_JInt(e, "bestof");
 		o->fixed = SeriesFixed(e);
-		o->score[0] = (int)json_integer_value(json_array_get(sc, 0));
-		o->score[1] = (int)json_integer_value(json_array_get(sc, 1));
+		o->score[0] = QWLA_JIntAt(sc, 0);
+		o->score[1] = QWLA_JIntAt(sc, 1);
 		o->map_index = QWLA_JInt(e, "current_map_index");
-		json_array_foreach(json_object_get(e, "maps"), j, mp) {
-			if (o->map_count >= QWL_FEED_MAPS) break;
-			QWLA_CopyStr(mp, "map", o->maps[o->map_count], sizeof(o->maps[0]));
-			o->map_score[o->map_count][0] = QWLA_JInt(mp, "result_t1_frags");
-			o->map_score[o->map_count][1] = QWLA_JInt(mp, "result_t2_frags");
-			o->map_winner[o->map_count++] = QWLA_JSide(mp, "winner_team");   // indexes the sides: anything else is "not yet"
-		}
-		for (t = 1; t <= 2; t++) {
-			json_array_foreach(json_object_get(e, t == 1 ? "team1" : "team2"), j, p) {
-				qwl_live_player_t *q;
-				if (o->player_count >= QWL_FEED_PLAYERS) break;
-				q = &o->players[o->player_count++];
-				QWLA_CopyStr(p, "username", q->username, sizeof(q->username));
-				QWLA_CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
-				q->user_id = QWLA_JInt(p, "user_id");
-				q->team = t;
-				q->elo = QWLA_JInt(p, "elo");
-				v = json_object_get(p, "frags");
-				q->frags = json_is_integer(v) ? (int)json_integer_value(v) : -1;
-				for (k = 0; k < QWL_FEED_MAPS; k++) {   // each played map's, from its {user_id: frags}
-					char uid[16];
-					json_t *f;
-					snprintf(uid, sizeof(uid), "%d", q->user_id);
-					f = json_object_get(json_object_get(json_array_get(json_object_get(e, "maps"), k), "player_frags"), uid);
-					q->map_frags[k] = k < o->map_count && json_is_integer(f) ? (int)json_integer_value(f) : -1;
-				}
-			}
-		}
+		Live_Maps(e, o);
+		Live_Players(e, o);
 		Parse_Qtv(e, o->qtv, sizeof(o->qtv));
-		link = json_object_get(e, "tournament");
-		o->tournament = json_is_object(link);
-		if (!o->tournament) link = json_object_get(e, "prac");
-		o->prac = !o->tournament && json_is_object(link);
-		if (json_is_object(link)) {
-			json_t *c1 = json_object_get(link, "clan1"), *c2 = json_object_get(link, "clan2");
-			if (o->tournament) QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
-			if (json_is_object(c1) && json_is_object(c2)) {
-				QWLA_ParseClan(c1, &o->clan[0]);
-				QWLA_ParseClan(c2, &o->clan[1]);
-				o->clans = true;
-			}
-		}
+		Live_Event(e, o);
 	}
 }
 
@@ -393,14 +452,58 @@ static void Parse_UpSide(json_t *s, qwl_up_side_t *o)
 	}
 	else if (json_is_object(p)) QWLA_CopyStr(p, "username", o->name, sizeof(o->name));
 	v = json_object_get(s, "seed");
-	o->seed = json_is_integer(v) ? (int)json_integer_value(v) : 0;
+	o->seed = QWLA_JIntOr(v, 0);
+}
+
+// A draft ceremony's sides: its two captains stand in for them.
+static void Up_Captains(json_t *e, qwl_up_t *o)
+{
+	json_t *c;
+	size_t j;
+	json_array_foreach(json_object_get(e, "captains"), j, c) {
+		if (j >= 2) break;
+		QWLA_CopyStr(c, "username", o->side[j].name, sizeof(o->side[j].name));
+		o->side[j].topcolor = -1;
+	}
+}
+
+// Who casts it, comma separated, and the first caster's Twitch channel: a
+// handle that becomes a URL, so letters, digits and '_' only (else none).
+static void Up_Casters(json_t *e, qwl_up_t *o)
+{
+	json_t *c;
+	size_t j;
+	json_array_foreach(json_object_get(e, "casters"), j, c) {
+		const char *nm = json_string_value(json_object_get(c, "username"));
+		if (!nm) continue;
+		if (o->casters[0]) strlcat(o->casters, ", ", sizeof(o->casters));
+		strlcat(o->casters, nm, sizeof(o->casters));
+		if (o->twitch[0]) continue;
+		QWLA_CopyStr(c, "twitch", o->twitch, sizeof(o->twitch));
+		if (o->twitch[0] && !QWLA_Chars(o->twitch, "_")) o->twitch[0] = '\0';
+		if (o->twitch[0]) strlcpy(o->twitch_by, nm, sizeof(o->twitch_by));
+	}
+}
+
+// A tournament's game (official or a draft): its event, division and stage,
+// and its casters.
+static void Up_Event(json_t *e, qwl_up_t *o)
+{
+	char stage[16] = "", note[24] = "";
+	QWLA_CopyStr(json_object_get(e, "tournament"), "name", o->event, sizeof(o->event));
+	QWLA_CopyStr(e, "stage", stage, sizeof(stage));
+	QWLA_CopyStr(e, "bracket_note", note, sizeof(note));
+	QWLA_CopyStr(e, "division", o->division, sizeof(o->division));
+	if (o->kind == QWL_UP_DRAFT) strlcpy(o->stage, "DRAFT CEREMONY", sizeof(o->stage));
+	else if (stage[0]) StageText(stage, note, QWLA_JInt(e, "round"), QWLA_JInt(e, "playoff_rounds"), o->stage, sizeof(o->stage));
+	Up_Casters(e, o);
 }
 
 static void Parse_Upcoming(json_t *r, void *out)
 {
 	qwl_upcoming_t *U = (qwl_upcoming_t *)out;
-	json_t *e, *c;
-	size_t i, j;
+	json_t *e;
+	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_up_t *o;
 		char kind[16] = "", st[16] = "";
@@ -415,38 +518,12 @@ static void Parse_Upcoming(json_t *r, void *out)
 		QWLA_CopyStr(e, "region", o->region, sizeof(o->region));
 		o->bestof = QWLA_JInt(e, "bestof");
 		o->fixed = SeriesFixed(e);
-		if (o->kind == QWL_UP_DRAFT) {
-			// a draft ceremony: its captains stand in for the sides
-			json_array_foreach(json_object_get(e, "captains"), j, c) {
-				if (j >= 2) break;
-				QWLA_CopyStr(c, "username", o->side[j].name, sizeof(o->side[j].name));
-				o->side[j].topcolor = -1;
-			}
-		}
+		if (o->kind == QWL_UP_DRAFT) Up_Captains(e, o);
 		else {
 			Parse_UpSide(json_object_get(e, "side1"), &o->side[0]);
 			Parse_UpSide(json_object_get(e, "side2"), &o->side[1]);
 		}
-		if (o->kind != QWL_UP_PRAC) {
-			json_t *tn = json_object_get(e, "tournament");
-			char stage[16] = "", note[24] = "";
-			QWLA_CopyStr(tn, "name", o->event, sizeof(o->event));
-			QWLA_CopyStr(e, "stage", stage, sizeof(stage));
-			QWLA_CopyStr(e, "bracket_note", note, sizeof(note));
-			QWLA_CopyStr(e, "division", o->division, sizeof(o->division));
-			if (o->kind == QWL_UP_DRAFT) strlcpy(o->stage, "DRAFT CEREMONY", sizeof(o->stage));
-			else if (stage[0]) StageText(stage, note, QWLA_JInt(e, "round"), QWLA_JInt(e, "playoff_rounds"), o->stage, sizeof(o->stage));
-			json_array_foreach(json_object_get(e, "casters"), j, c) {
-				const char *nm = json_string_value(json_object_get(c, "username"));
-				if (!nm) continue;
-				if (o->casters[0]) strlcat(o->casters, ", ", sizeof(o->casters));
-				strlcat(o->casters, nm, sizeof(o->casters));
-				if (!o->twitch[0]) {
-					QWLA_CopyStr(c, "twitch", o->twitch, sizeof(o->twitch));
-					if (o->twitch[0]) strlcpy(o->twitch_by, nm, sizeof(o->twitch_by));
-				}
-			}
-		}
+		if (o->kind != QWL_UP_PRAC) Up_Event(e, o);
 	}
 }
 
@@ -463,14 +540,14 @@ static int ItemTook(json_t *items, const char *a, const char *b)
 {
 	json_t *v = json_object_get(items, a);
 	if (!v && b) v = json_object_get(items, b);
-	if (json_is_integer(v)) return (int)json_integer_value(v);
+	if (json_is_integer(v)) return QWLA_JIntOr(v, 0);
 	return QWLA_JInt(v, "took");
 }
 
 static int WeaponKills(json_t *w)
 {
 	json_t *k = json_object_get(w, "kills");
-	if (json_is_integer(k)) return (int)json_integer_value(k);
+	if (json_is_integer(k)) return QWLA_JIntOr(k, 0);
 	if (json_object_get(k, "total")) return QWLA_JInt(k, "total");
 	return QWLA_JInt(k, "enemy");
 }
@@ -479,7 +556,7 @@ static int WeaponKills(json_t *w)
 // report's (raw) figures.
 static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 {
-	json_t *st, *dmg, *items, *w, *v;
+	json_t *st, *dmg, *items, *w;
 	int k;
 	memset(o, 0, sizeof(*o));
 	QWLA_CopyStr(p, "name", o->name, sizeof(o->name));
@@ -497,8 +574,8 @@ static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 	if (!raw) return;
 	st = json_object_get(raw, "stats"); dmg = json_object_get(raw, "dmg");
 	items = json_object_get(raw, "items"); w = json_object_get(raw, "weapons");
-	if ((v = json_object_get(st, "frags"))) o->frags = (int)json_integer_value(v);
-	if ((v = json_object_get(st, "deaths"))) o->deaths = (int)json_integer_value(v);
+	o->frags = QWLA_JIntOr(json_object_get(st, "frags"), o->frags);
+	o->deaths = QWLA_JIntOr(json_object_get(st, "deaths"), o->deaths);
 	o->suicides = QWLA_JInt(st, "suicides");
 	o->tk = QWLA_JInt(st, "tk");
 	o->given = QWLA_JInt(dmg, "given");
@@ -519,13 +596,154 @@ static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 	o->rl_d = QWLA_JInt(json_object_get(w, "rl"), "deaths");
 }
 
+// A prac's or tournament fixture's sides are clans, wearing their kits.
+static void Mr_Clans(json_t *r, qwl_matchrep_t *m)
+{
+	json_t *link = json_object_get(r, "tournament"), *c1, *c2;
+	if (!json_is_object(link)) link = json_object_get(r, "prac");
+	c1 = json_object_get(link, "clan1");
+	c2 = json_object_get(link, "clan2");
+	if (!json_is_object(c1) || !json_is_object(c2)) return;
+	QWLA_ParseClan(c1, &m->clan[0]);
+	QWLA_ParseClan(c2, &m->clan[1]);
+	m->clans = true;
+}
+
+// The scoreboard (QWL_MR_PLAYERS at most, each with its KTX row), the sides'
+// names (the KTX colours', "red", "blue", when it has them), and whether it's
+// a team game.
+static void Mr_Players(json_t *r, qwl_matchrep_t *m)
+{
+	json_t *raw = json_object_get(json_object_get(r, "raw"), "players"), *e;
+	size_t i;
+	int k, t1 = 0, t2 = 0;
+	json_array_foreach(json_object_get(r, "players"), i, e) {
+		if (m->player_count >= QWL_MR_PLAYERS) break;
+		ParseMrPlayer(e, json_array_get(raw, i), &m->players[m->player_count++]);
+	}
+	json_array_foreach(raw, i, e) {
+		const char *tn = json_string_value(json_object_get(e, "team"));
+		int t = i < (size_t)m->player_count ? m->players[i].team : 0;
+		if (tn && t >= 1 && t <= 2 && !m->team_name[t - 1][0]) strlcpy(m->team_name[t - 1], tn, sizeof(m->team_name[0]));
+	}
+	for (k = 0; k < m->player_count; k++) {
+		t1 += m->players[k].team == 1;
+		t2 += m->players[k].team == 2;
+	}
+	m->team_mode = t1 > 1 || t2 > 1;
+}
+
+// One of a series' maps (QWL_MR_MAPS at most): its score, its demo, its
+// board, its MVP.
+static void Mr_SeriesMap(json_t *mp, qwl_matchrep_t *m)
+{
+	qwl_mr_map_t *o;
+	json_t *pp, *mv;
+	size_t j;
+	if (m->map_count >= QWL_MR_MAPS) return;
+	o = &m->maps[m->map_count++];
+	QWLA_CopyStr(mp, "map", o->map, sizeof(o->map));
+	o->has_demo = json_is_string(json_object_get(mp, "hub_demo_download_url"));
+	o->match_id = QWLA_JInt(mp, "match_id");
+	o->winner_team = QWLA_JSide(mp, "winner_team");
+	o->t1 = QWLA_JInt(mp, "result_t1_frags");
+	o->t2 = QWLA_JInt(mp, "result_t2_frags");
+	o->duration = QWLA_JInt(mp, "duration");
+	json_array_foreach(json_object_get(mp, "players"), j, pp) {
+		if (o->player_count >= QWL_MR_PLAYERS) break;
+		ParseMrPlayer(pp, NULL, &o->players[o->player_count++]);
+	}
+	mv = json_array_get(json_object_get(mp, "mvp"), 0);
+	if (!mv) return;
+	QWLA_CopyStr(mv, "username", o->mvp, sizeof(o->mvp));
+	if (!o->mvp[0]) QWLA_CopyStr(mv, "name", o->mvp, sizeof(o->mvp));
+}
+
+// A player of the match (as many as the table holds): who, their figures,
+// and which of them led the match (a bit each, in keys' order).
+static void Mr_Potm(json_t *e, qwl_matchrep_t *m)
+{
+	static const char *const keys[] = { "frags", "kd", "efficiency", "damage_given", "lg_accuracy", "rl_kills", "ra" };
+	json_t *l;
+	size_t li, bt;
+	int q;
+	if (m->potm_count >= (int)(sizeof(m->potm) / sizeof(m->potm[0]))) return;
+	q = m->potm_count++;
+	QWLA_CopyStr(e, "name", m->potm[q].name, sizeof(m->potm[q].name));
+	QWLA_CopyStr(e, "username", m->potm[q].username, sizeof(m->potm[q].username));
+	QWLA_CopyStr(e, "avatar_id", m->potm[q].avatar, sizeof(m->potm[q].avatar));
+	QWLA_CopyStr(e, "cover_id", m->potm[q].cover, sizeof(m->potm[q].cover));
+	QWLA_CopyStr(e, "frame_id", m->potm[q].frame, sizeof(m->potm[q].frame));
+	m->potm[q].ra = QWLA_JInt(e, "ra");
+	m->potm[q].team = QWLA_JSide(e, "team");
+	m->potm[q].frags = QWLA_JInt(e, "frags");
+	m->potm[q].deaths = QWLA_JInt(e, "deaths");
+	m->potm[q].maps = QWLA_JInt(e, "maps");
+	m->potm[q].damage = QWLA_JInt(e, "damage_given");
+	m->potm[q].rl_kills = QWLA_JInt(e, "rl_kills");
+	m->potm[q].rating = QWLA_JNum(e, "rating", -1);
+	m->potm[q].eff = QWLA_JNum(e, "efficiency", 0);
+	m->potm[q].lg = QWLA_JNum(e, "lg_accuracy", -1);
+	json_array_foreach(json_object_get(e, "leads"), li, l) {
+		if (!json_is_string(l)) continue;
+		for (bt = 0; bt < sizeof(keys) / sizeof(keys[0]); bt++) if (!strcmp(json_string_value(l), keys[bt])) m->potm[q].leads |= 1u << bt;
+	}
+}
+
+// A series' report: its length, score and result, its maps, the maps it
+// didn't need, its players of the match.
+static void Mr_Series(json_t *series, qwl_matchrep_t *m)
+{
+	json_t *e;
+	size_t i;
+	m->bestof = QWLA_JInt(series, "bestof");
+	m->score[0] = QWLA_JIntAt(json_object_get(series, "score"), 0);
+	m->score[1] = QWLA_JIntAt(json_object_get(series, "score"), 1);
+	m->winner_team = QWLA_JSide(series, "winner_team");
+	m->forfeit = json_is_true(json_object_get(series, "forfeit"));
+	m->fixed = SeriesFixed(series);
+	json_array_foreach(json_object_get(series, "maps"), i, e) {
+		Mr_SeriesMap(e, m);
+	}
+	json_array_foreach(json_object_get(series, "unplayed"), i, e) {
+		if (m->unplayed_count >= QWL_MR_MAPS || !json_is_string(e)) break;
+		strlcpy(m->unplayed[m->unplayed_count++], json_string_value(e), sizeof(m->unplayed[0]));
+	}
+	json_array_foreach(json_object_get(series, "player_of_match"), i, e) {
+		Mr_Potm(e, m);
+	}
+}
+
+// A single map's report (Quick Play's one map, a legacy match): the report is
+// the map, its score the frags per side.
+static void Mr_OneMap(json_t *r, qwl_matchrep_t *m)
+{
+	qwl_mr_map_t *o = &m->maps[0];
+	int a = 0, b = 0, k;
+	m->map_count = 1;
+	m->bestof = 1;
+	QWLA_CopyStr(r, "map", o->map, sizeof(o->map));
+	o->has_demo = json_is_string(json_object_get(r, "hub_demo_download_url"));
+	o->match_id = m->id;
+	o->duration = QWLA_JInt(r, "duration");
+	o->player_count = m->player_count;
+	memcpy(o->players, m->players, sizeof(o->players));
+	for (k = 0; k < m->player_count; k++) {
+		if (m->players[k].team == 1) a += m->players[k].frags;
+		else if (m->players[k].team == 2) b += m->players[k].frags;
+	}
+	o->t1 = a;
+	o->t2 = b;
+	o->winner_team = a > b ? 1 : b > a ? 2 : 0;
+	m->score[0] = a;
+	m->score[1] = b;
+	m->winner_team = o->winner_team;
+}
+
 static void Parse_MatchRep(json_t *r, void *out)
 {
 	qwl_matchrep_t *m = (qwl_matchrep_t *)out;
-	json_t *series = json_object_get(r, "series"), *players = json_object_get(r, "players"), *raw = json_object_get(r, "raw"), *e;
-	size_t i;
-	int k;
-	if (!json_is_object(series)) series = NULL;   // (a single map's is null: Quick Play's one map, a legacy match)
+	json_t *series = json_object_get(r, "series");
 	m->id = QWLA_JInt(r, "id");
 	m->quick_play = QWLA_JFlag(r, "quick_play");
 	m->prac = json_is_object(json_object_get(r, "prac"));
@@ -533,115 +751,10 @@ static void Parse_MatchRep(json_t *r, void *out)
 	m->test_match = QWLA_JInt(r, "test_match") != 0;
 	m->received_at = (double)json_integer_value(json_object_get(r, "received_at"));
 	QWLA_CopyStr(r, "mode", m->mode, sizeof(m->mode));
-	{
-		// a prac's or tournament fixture's sides are clans, wearing their kits
-		json_t *link = json_object_get(r, "tournament"), *c1, *c2;
-		if (!json_is_object(link)) link = json_object_get(r, "prac");
-		c1 = json_object_get(link, "clan1"); c2 = json_object_get(link, "clan2");
-		if (json_is_object(c1) && json_is_object(c2)) {
-			QWLA_ParseClan(c1, &m->clan[0]);
-			QWLA_ParseClan(c2, &m->clan[1]);
-			m->clans = true;
-		}
-	}
-	json_array_foreach(players, i, e) {
-		if (m->player_count >= QWL_MR_PLAYERS) break;
-		ParseMrPlayer(e, json_array_get(json_object_get(raw, "players"), i), &m->players[m->player_count++]);
-	}
-	// team names: the KTX colours' names ("red", "blue") when it has them
-	json_array_foreach(json_object_get(raw, "players"), i, e) {
-		const char *tn = json_string_value(json_object_get(e, "team"));
-		int t = i < (size_t)m->player_count ? m->players[i].team : 0;
-		if (tn && t >= 1 && t <= 2 && !m->team_name[t - 1][0]) strlcpy(m->team_name[t - 1], tn, sizeof(m->team_name[0]));
-	}
-	{
-		int t1 = 0, t2 = 0;
-		for (k = 0; k < m->player_count; k++) { t1 += m->players[k].team == 1; t2 += m->players[k].team == 2; }
-		m->team_mode = t1 > 1 || t2 > 1;
-	}
-	if (series) {
-		json_t *mp;
-		m->bestof = QWLA_JInt(series, "bestof");
-		m->score[0] = (int)json_integer_value(json_array_get(json_object_get(series, "score"), 0));
-		m->score[1] = (int)json_integer_value(json_array_get(json_object_get(series, "score"), 1));
-		m->winner_team = QWLA_JSide(series, "winner_team");
-		m->forfeit = json_is_true(json_object_get(series, "forfeit"));
-		m->fixed = SeriesFixed(series);
-		json_array_foreach(json_object_get(series, "maps"), i, mp) {
-			qwl_mr_map_t *o;
-			json_t *pp, *mv;
-			size_t j;
-			if (m->map_count >= QWL_MR_MAPS) break;
-			o = &m->maps[m->map_count++];
-			QWLA_CopyStr(mp, "map", o->map, sizeof(o->map));
-			o->has_demo = json_is_string(json_object_get(mp, "hub_demo_download_url"));
-			o->match_id = QWLA_JInt(mp, "match_id");
-			o->winner_team = QWLA_JSide(mp, "winner_team");
-			o->t1 = QWLA_JInt(mp, "result_t1_frags");
-			o->t2 = QWLA_JInt(mp, "result_t2_frags");
-			o->duration = QWLA_JInt(mp, "duration");
-			json_array_foreach(json_object_get(mp, "players"), j, pp) {
-				if (o->player_count >= QWL_MR_PLAYERS) break;
-				ParseMrPlayer(pp, NULL, &o->players[o->player_count++]);
-			}
-			mv = json_array_get(json_object_get(mp, "mvp"), 0);
-			if (mv) {
-				QWLA_CopyStr(mv, "username", o->mvp, sizeof(o->mvp));
-				if (!o->mvp[0]) QWLA_CopyStr(mv, "name", o->mvp, sizeof(o->mvp));
-			}
-		}
-		json_array_foreach(json_object_get(series, "unplayed"), i, e) {
-			if (m->unplayed_count >= QWL_MR_MAPS || !json_is_string(e)) break;
-			strlcpy(m->unplayed[m->unplayed_count++], json_string_value(e), sizeof(m->unplayed[0]));
-		}
-		json_array_foreach(json_object_get(series, "player_of_match"), i, e) {
-			int q;
-			if (m->potm_count >= 4) break;
-			q = m->potm_count++;
-			QWLA_CopyStr(e, "name", m->potm[q].name, sizeof(m->potm[q].name));
-			QWLA_CopyStr(e, "username", m->potm[q].username, sizeof(m->potm[q].username));
-			QWLA_CopyStr(e, "avatar_id", m->potm[q].avatar, sizeof(m->potm[q].avatar));
-			QWLA_CopyStr(e, "cover_id", m->potm[q].cover, sizeof(m->potm[q].cover));
-			QWLA_CopyStr(e, "frame_id", m->potm[q].frame, sizeof(m->potm[q].frame));
-			m->potm[q].ra = QWLA_JInt(e, "ra");
-			m->potm[q].team = QWLA_JSide(e, "team");
-			m->potm[q].frags = QWLA_JInt(e, "frags");
-			m->potm[q].deaths = QWLA_JInt(e, "deaths");
-			m->potm[q].maps = QWLA_JInt(e, "maps");
-			m->potm[q].damage = QWLA_JInt(e, "damage_given");
-			m->potm[q].rl_kills = QWLA_JInt(e, "rl_kills");
-			m->potm[q].rating = QWLA_JNum(e, "rating", -1);
-			m->potm[q].eff = QWLA_JNum(e, "efficiency", 0);
-			m->potm[q].lg = QWLA_JNum(e, "lg_accuracy", -1);
-			{
-				static const char *keys[7] = { "frags", "kd", "efficiency", "damage_given", "lg_accuracy", "rl_kills", "ra" };
-				json_t *l;
-				size_t li;
-				int bt;
-				json_array_foreach(json_object_get(e, "leads"), li, l) {
-					for (bt = 0; bt < 7; bt++) if (json_is_string(l) && !strcmp(json_string_value(l), keys[bt])) m->potm[q].leads |= 1 << bt;
-				}
-			}
-		}
-	}
-	else {
-		// a single map: the report is the map
-		qwl_mr_map_t *o = &m->maps[0];
-		int a = 0, b = 0;
-		m->map_count = 1;
-		m->bestof = 1;
-		QWLA_CopyStr(r, "map", o->map, sizeof(o->map));
-		o->has_demo = json_is_string(json_object_get(r, "hub_demo_download_url"));
-		o->match_id = m->id;
-		o->duration = QWLA_JInt(r, "duration");
-		o->player_count = m->player_count;
-		memcpy(o->players, m->players, sizeof(o->players));
-		for (k = 0; k < m->player_count; k++) { if (m->players[k].team == 1) a += m->players[k].frags; else if (m->players[k].team == 2) b += m->players[k].frags; }
-		o->t1 = a; o->t2 = b;
-		o->winner_team = a > b ? 1 : b > a ? 2 : 0;
-		m->score[0] = a; m->score[1] = b;
-		m->winner_team = o->winner_team;
-	}
+	Mr_Clans(r, m);
+	Mr_Players(r, m);
+	if (json_is_object(series)) Mr_Series(series, m);
+	else Mr_OneMap(r, m);   // (a single map's series is null)
 }
 
 static qwla_cache_t kc_match = QWLA_CACHE(qwl_matchrep_t, Parse_MatchRep);

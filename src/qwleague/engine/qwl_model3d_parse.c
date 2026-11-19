@@ -242,32 +242,45 @@ bad:
 	return false;
 }
 
-static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
-{
-	int s, f, ofs_surf, num_surfaces, num_frames, nv = 0, uv_floats;
+// An .md3 as it's read: the file, how many frames, every surface's vertices
+// in all and where the per-frame floats start.
+typedef struct {
+	const byte *data;
+	int len, frames, nv, uv_floats;
+} md3_t;
 
-	if (data && len >= 4 && Int32(data) == QWLM_MDL_IDENT) {
-		return ParseMDL(m, data, len);
-	}
+// The header: an .md3's identity, 1..256 frames and a surface at least (else
+// false, why in m->error). Surfaces past QWLM_SURFACES are said and left.
+static qbool MD3_Header(qwlm_model_t *m, const byte *data, int len, md3_t *d)
+{
+	int num_surfaces;
+	memset(d, 0, sizeof(*d));
 	if (!data || len < 108 || Int32(data) != QWLM_MD3_IDENT) {
 		snprintf(m->error, sizeof(m->error), "can't read %s", m->path);
 		return false;
 	}
-	num_frames = Int32(data + 76);
+	d->data = data;
+	d->len = len;
+	d->frames = Int32(data + 76);
 	num_surfaces = Int32(data + 84);
-	if (num_frames < 1 || num_frames > 256 || num_surfaces < 1) {
-		snprintf(m->error, sizeof(m->error), "%s: %d frames and %d surfaces isn't a model this reads", m->path, num_frames, num_surfaces);
+	if (d->frames < 1 || d->frames > 256 || num_surfaces < 1) {
+		snprintf(m->error, sizeof(m->error), "%s: %d frames and %d surfaces isn't a model this reads", m->path, d->frames, num_surfaces);
 		return false;
 	}
 	if (num_surfaces > QWLM_SURFACES) QWL_TableFull("model surfaces (QWLM_SURFACES)", QWLM_SURFACES);   // the first ones drawn
+	return true;
+}
 
-	// first the surfaces' sizes, to lay the block out
-	ofs_surf = Int32(data + 100);
+// First the surfaces' sizes, to lay the block out: each surface checked
+// against the file (every offset and count inside it), named, and placed
+// (d->nv: the vertices before it). False, why in m->error, on one that lies.
+static qbool MD3_Layout(qwlm_model_t *m, md3_t *d)
+{
+	int s, ofs_surf = Int32(d->data + 100), num_surfaces = Int32(d->data + 84), len = d->len;
 	for (s = 0; s < num_surfaces && s < QWLM_SURFACES; ++s) {
-		const byte *surf = data + ofs_surf;
+		const byte *surf = d->data + ofs_surf;
 		int nverts, ntris, ofs_tris, ofs_shaders, ofs_st, ofs_xyz, ofs_end;
 		qwlm_surface_t *out;
-
 		if (!InFile(len, ofs_surf, 108)) {
 			snprintf(m->error, sizeof(m->error), "%s: surface %d is past its end", m->path, s);
 			return false;
@@ -279,9 +292,9 @@ static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
 		ofs_st = Int32(surf + 96);
 		ofs_xyz = Int32(surf + 100);
 		ofs_end = Int32(surf + 104);
-		if (nverts <= 0 || ntris <= 0 || nverts > 1 << 20 || ntris > 1 << 20 || Int32(surf + 72) != num_frames ||
+		if (nverts <= 0 || ntris <= 0 || nverts > 1 << 20 || ntris > 1 << 20 || Int32(surf + 72) != d->frames ||
 			!InFile(len - ofs_surf, ofs_tris, 12LL * ntris) || !InFile(len - ofs_surf, ofs_shaders, 68) ||
-			!InFile(len - ofs_surf, ofs_st, 8LL * nverts) || !InFile(len - ofs_surf, ofs_xyz, 8LL * nverts * num_frames) ||
+			!InFile(len - ofs_surf, ofs_st, 8LL * nverts) || !InFile(len - ofs_surf, ofs_xyz, 8LL * nverts * d->frames) ||
 			ofs_end <= 0 || ofs_end > len - ofs_surf) {
 			snprintf(m->error, sizeof(m->error), "%s: surface %d is malformed", m->path, s);
 			return false;
@@ -290,21 +303,98 @@ static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
 		FieldName(out->texture, sizeof(out->texture), surf + ofs_shaders, 64);
 		FieldName(out->name, sizeof(out->name), surf + 4, 64);
 		COM_StripExtension(out->texture, out->texture, sizeof(out->texture));
-		out->vert_base = nv;
+		out->vert_base = d->nv;
 		out->idx_count = 3 * ntris;
 		out->skin_tex = -1;
-		nv += nverts;
+		d->nv += nverts;
 		ofs_surf += ofs_end;
 	}
-	if ((2LL + 4 + (long long)num_frames * QWLM_FRAME_FLOATS) * nv > QWLM_MAX_FLOATS) {
-		snprintf(m->error, sizeof(m->error), "%s: too big a model (%d frames of %d vertices)", m->path, num_frames, nv);
+	return true;
+}
+
+// A surface's texture coords, and its skin with no rig (bone 0, no weight).
+static void MD3_Coords(qwlm_model_t *m, const md3_t *d, const qwlm_surface_t *out, const byte *surf)
+{
+	int nverts = Int32(surf + 80), i;
+	const byte *st = surf + Int32(surf + 96);
+	float *uv = m->verts + 2 * out->vert_base, *skin = m->verts + 2 * d->nv + 4 * out->vert_base;
+	for (i = 0; i < nverts; ++i) {
+		uv[2 * i] = Float32(st + 8 * i);
+		uv[2 * i + 1] = Float32(st + 8 * i + 4);
+		skin[4 * i] = skin[4 * i + 1] = 0;
+		skin[4 * i + 2] = 1;
+		skin[4 * i + 3] = 0;
+	}
+}
+
+// One frame's vertex (x: its 8 bytes) into v: its position (1/64 units) and
+// its normal (two angles packed in a short); the model's bounds grown to it.
+static void MD3_Vertex(qwlm_model_t *m, const byte *x, float *v)
+{
+	unsigned short n = (unsigned short)Int16(x + 6);
+	float lat = ((n >> 8) & 255) * (2 * M_PI) / 255, lng = (n & 255) * (2 * M_PI) / 255;
+	int k;
+	v[0] = Int16(x) / 64.0f;
+	v[1] = Int16(x + 2) / 64.0f;
+	v[2] = Int16(x + 4) / 64.0f;
+	v[3] = cos(lat) * sin(lng);
+	v[4] = sin(lat) * sin(lng);
+	v[5] = cos(lng);
+	for (k = 0; k < 3; ++k) {
+		m->mins[k] = min(m->mins[k], v[k]);
+		m->maxs[k] = max(m->maxs[k], v[k]);
+	}
+	m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
+}
+
+// A surface's vertices in every frame.
+static void MD3_Frames(qwlm_model_t *m, const md3_t *d, const qwlm_surface_t *out, const byte *surf)
+{
+	int nverts = Int32(surf + 80), f, i;
+	const byte *xyz = surf + Int32(surf + 100);
+	for (f = 0; f < d->frames; ++f) {
+		float *v = m->verts + d->uv_floats + (f * d->nv + out->vert_base) * QWLM_FRAME_FLOATS;
+		for (i = 0; i < nverts; ++i, v += QWLM_FRAME_FLOATS) MD3_Vertex(m, xyz + 8 * (f * nverts + i), v);
+	}
+}
+
+// A surface's triangles onto the model's own index (each corner kept inside
+// the surface's vertices). False, said in m->error, out of memory.
+static qbool MD3_Triangles(qwlm_model_t *m, qwlm_surface_t *out, const byte *surf)
+{
+	int nverts = Int32(surf + 80), ntris = Int32(surf + 84), t, k;
+	const byte *tris = surf + Int32(surf + 88);
+	unsigned int *grown = (unsigned int *)realloc(m->index, sizeof(unsigned int) * (size_t)(m->num_index + out->idx_count));
+	if (!grown) {
+		snprintf(m->error, sizeof(m->error), "%s: out of memory", m->path);
+		return false;
+	}
+	m->index = grown;
+	out->idx_first = m->num_index;   // within the model's own, until joined
+	for (t = 0; t < ntris; ++t) {
+		for (k = 0; k < 3; ++k) m->index[m->num_index++] = (unsigned int)bound(0, Int32(tris + 12 * t + 4 * k), nverts - 1);
+	}
+	return true;
+}
+
+static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
+{
+	md3_t d;
+	int s, ofs_surf;
+
+	if (data && len >= 4 && Int32(data) == QWLM_MDL_IDENT) {
+		return ParseMDL(m, data, len);
+	}
+	if (!MD3_Header(m, data, len, &d) || !MD3_Layout(m, &d)) return false;
+	if ((2LL + 4 + (long long)d.frames * QWLM_FRAME_FLOATS) * d.nv > QWLM_MAX_FLOATS) {
+		snprintf(m->error, sizeof(m->error), "%s: too big a model (%d frames of %d vertices)", m->path, d.frames, d.nv);
 		return false;
 	}
 
-	m->num_verts = nv;
-	m->num_frames = num_frames;
-	uv_floats = (2 + 4) * nv;   // texture coords, then the skin (bone, bone, weight, weight)
-	m->num_floats = uv_floats + num_frames * nv * QWLM_FRAME_FLOATS;
+	m->num_verts = d.nv;
+	m->num_frames = d.frames;
+	d.uv_floats = (2 + 4) * d.nv;   // texture coords, then the skin (bone, bone, weight, weight)
+	m->num_floats = d.uv_floats + d.frames * d.nv * QWLM_FRAME_FLOATS;
 	if (!(m->verts = (float *)Alloc(m, sizeof(float) * (size_t)m->num_floats))) return false;
 	VectorSet(m->mins, 9999, 9999, 9999);
 	VectorSet(m->maxs, -9999, -9999, -9999);
@@ -314,54 +404,9 @@ static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
 	ofs_surf = Int32(data + 100);
 	for (s = 0; s < m->num_surfaces; ++s) {
 		const byte *surf = data + ofs_surf;
-		qwlm_surface_t *out = &m->surfaces[s];
-		int nverts = Int32(surf + 80), ntris = Int32(surf + 84), i, t, k;
-		const byte *st = surf + Int32(surf + 96);
-		const byte *xyz = surf + Int32(surf + 100);
-		const byte *tris = surf + Int32(surf + 88);
-		float *uv = m->verts + 2 * out->vert_base;
-
-		float *skin = m->verts + 2 * nv + 4 * out->vert_base;
-
-		for (i = 0; i < nverts; ++i) {
-			uv[2 * i] = Float32(st + 8 * i);
-			uv[2 * i + 1] = Float32(st + 8 * i + 4);
-			skin[4 * i] = skin[4 * i + 1] = 0;          // no rig: bone 0, no weight
-			skin[4 * i + 2] = 1; skin[4 * i + 3] = 0;
-		}
-		for (f = 0; f < num_frames; ++f) {
-			float *v = m->verts + uv_floats + (f * nv + out->vert_base) * QWLM_FRAME_FLOATS;
-			for (i = 0; i < nverts; ++i, v += QWLM_FRAME_FLOATS) {
-				const byte *x = xyz + 8 * (f * nverts + i);
-				unsigned short n = (unsigned short)Int16(x + 6);
-				float lat = ((n >> 8) & 255) * (2 * M_PI) / 255, lng = (n & 255) * (2 * M_PI) / 255;
-				v[0] = Int16(x) / 64.0f;
-				v[1] = Int16(x + 2) / 64.0f;
-				v[2] = Int16(x + 4) / 64.0f;
-				v[3] = cos(lat) * sin(lng);
-				v[4] = sin(lat) * sin(lng);
-				v[5] = cos(lng);
-				for (k = 0; k < 3; ++k) {
-					m->mins[k] = min(m->mins[k], v[k]);
-					m->maxs[k] = max(m->maxs[k], v[k]);
-				}
-				m->radius = max(m->radius, sqrt(v[0] * v[0] + v[1] * v[1]));
-			}
-		}
-		out->idx_first = m->num_index;   // within the model's own, until joined
-		{
-			unsigned int *grown = (unsigned int *)realloc(m->index, sizeof(unsigned int) * (size_t)(m->num_index + out->idx_count));
-			if (!grown) {
-				snprintf(m->error, sizeof(m->error), "%s: out of memory", m->path);
-				return false;
-			}
-			m->index = grown;
-		}
-		for (t = 0; t < ntris; ++t) {
-			for (k = 0; k < 3; ++k) {
-				m->index[m->num_index++] = (unsigned int)bound(0, Int32(tris + 12 * t + 4 * k), nverts - 1);
-			}
-		}
+		MD3_Coords(m, &d, &m->surfaces[s], surf);
+		MD3_Frames(m, &d, &m->surfaces[s], surf);
+		if (!MD3_Triangles(m, &m->surfaces[s], surf)) return false;
 		ofs_surf += Int32(surf + 104);
 	}
 	return m->num_surfaces > 0;

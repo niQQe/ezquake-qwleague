@@ -120,37 +120,44 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 // the maps the series never needed (a sweep's decider), their shots shaded
 // further, NOT PLAYED on them. Pressed (a played one): MAP BY MAP, scrolled to
 // it, where each is told in full.
+// A map the series never needed in c: its shot shaded further, NOT PLAYED on it.
+static void Ms_Unplayed(qwl_rect_t c, const char *map)
+{
+	qwl_text_t np = TLabel(WP(12), COL_FG_2);
+	np.track = 0.3f;
+	Draw_MapShot(c, map, UI_Upper(map));
+	UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, MS_UNPLAYED_DARK);
+	UI_TextBox(c, np, HA_CENTER, VA_MIDDLE, "NOT PLAYED");
+}
+
+// Played map k in c (pressed: MAP BY MAP, when there are several), its replay
+// under it (none kept: said so).
+static void Ms_Played(qwl_rect_t c, const qwl_matchrep_t *M, int k)
+{
+	qwl_rect_t b = Rect(c.x, c.y + c.h + MS_WATCH_GAP, c.w, MS_WATCH_H);
+	if (M->map_count > 1) UI_Region(HIT_MRMAP0 + k, c);   // first: the names on it win over it
+	Draw_MrShot(c, M, &M->maps[k], true);
+	if (UI_Hover() == HIT_MRMAP0 + k) UI_NineSliceTint(c, WP(8), "rim-white", COL_WHITE, 0.5f);
+	if (M->maps[k].has_demo) {
+		UI_Button(HIT_MRWATCH0 + k, b, BTN_PRIMARY, "WATCH REPLAY", 0);
+		return;
+	}
+	UI_Box(b, COL_ROW);
+	UI_TextBox(b, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "NO DEMO KEPT");
+}
+
 static float Ms_Maps(float x0, float y, float w, const qwl_matchrep_t *M)
 {
 	const float gap = WP(12), tw = (w - 2 * gap) / 3;
 	int i, k, n = M->map_count + M->unplayed_count;
-	qwl_text_t np = TLabel(WP(12), COL_FG_2);
-	np.track = 0.3f;
 	for (i = 0; i < n; i += 3) {
 		float h = tw / SHOT_ASPECT, mh;
 		for (k = i; k < i + 3 && k < M->map_count; k++) { mh = MrShotH(M, &M->maps[k], tw); h = max(h, mh); }
 		for (k = i; k < i + 3 && k < n; k++) {
 			float e = MrIn(9 + k, 0.06f, 0.5f), o = PushAlpha(e);
 			qwl_rect_t c = Rect(x0 + (k - i) * (tw + gap), y + WP(10) * (1 - e), tw, h);
-			if (k >= M->map_count) {   // never needed
-				const char *map = M->unplayed[k - M->map_count];
-				Draw_MapShot(c, map, UI_Upper(map));
-				UI_NineSliceTint(c, WP(8), "rr-white", COL_BLACK, MS_UNPLAYED_DARK);
-				UI_TextBox(c, np, HA_CENTER, VA_MIDDLE, "NOT PLAYED");
-				PopAlpha(o);
-				continue;
-			}
-			if (M->map_count > 1) UI_Region(HIT_MRMAP0 + k, c);   // first: the names on it win over it
-			Draw_MrShot(c, M, &M->maps[k], true);
-			if (UI_Hover() == HIT_MRMAP0 + k) UI_NineSliceTint(c, WP(8), "rim-white", COL_WHITE, 0.5f);
-			{   // its replay, under it
-				qwl_rect_t b = Rect(c.x, c.y + h + MS_WATCH_GAP, tw, MS_WATCH_H);
-				if (M->maps[k].has_demo) UI_Button(HIT_MRWATCH0 + k, b, BTN_PRIMARY, "WATCH REPLAY", 0);
-				else {
-					UI_Box(b, COL_ROW);
-					UI_TextBox(b, TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, "NO DEMO KEPT");
-				}
-			}
+			if (k >= M->map_count) Ms_Unplayed(c, M->unplayed[k - M->map_count]);   // never needed
+			else Ms_Played(c, M, k);
 			PopAlpha(o);
 		}
 		y += h + (i < M->map_count ? MS_WATCH_GAP + MS_WATCH_H : 0) + gap;   // a row with a played map: its replays under it

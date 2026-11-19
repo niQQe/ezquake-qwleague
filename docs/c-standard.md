@@ -212,7 +212,7 @@ detail. The numbers below are where to look for a seam, not where to cut.
     page doesn't also compute a win rate.
 - **Nesting:** at most three levels of braces inside a function body
   (`if`, `for`, `while`, `switch`; a `case` doesn't add one). Deeper
-  means an early return, a `continue`, or a helper.
+  means an early return, a `continue`, or a helper. Enforced (the check).
 - **Parameters:** five or fewer. More means they belong together: pass a
   struct (`qwl_rect_t`, a `*_look_t`, a context).
 - **Lines:** at most 140 columns at tab width 4. Break at operators or
@@ -397,7 +397,8 @@ that relies on it breaks under optimisation.
 
 **`goto`** jumps forward only, for one of two things: a single cleanup or
 failure block that releases what a function acquired (`goto bad;` in the
-model parsers), or out of nested loops (`goto next_glyph;`). Never
+model parsers), or out of nested loops (a helper with an early return
+is usually clearer). Never
 backwards, never into a block.
 
 ## 8. Integers and floating point
@@ -1042,7 +1043,9 @@ construction, not by optimisation later.
     - page state neither `PERSIST`ed nor `TRANSIENT`;
     - a `cppcheck` finding in a `.c` file the change touches (below);
     - a `gcc -fanalyzer` finding in an engine file the tests build natively
-      that the change touches (below).
+      that the change touches (below);
+    - a function nesting past three in a `.c` file the change touches
+      (section 4).
   - **It warns on** a header export only its own file uses, and on baked
     art no string names. Don't add a warning; the ones it prints today are
     debt.

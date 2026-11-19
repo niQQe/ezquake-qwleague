@@ -73,41 +73,38 @@ static unsigned MM_Owner(void)
 	return h;
 }
 
-// GET /api/session/<id> (and what /ready, /vote and /decline answer) into
-// mm, `got` when it came.
-static void MM_ParseSession(json_t *r, double got)
+// The match's deadlines as the PC's clock (`got`: when the answer came), and
+// the windows they close: the ready check's from the match's making, the
+// vote's from its round's start (else the making).
+static void MM_Times(json_t *r, double got)
 {
-	json_t *v, *e, *counts = json_object_get(r, "vote_counts"), *weights = json_object_get(r, "vote_weights");
-	size_t i;
-	char st[24];
-	int me;
-	if (json_is_integer(json_object_get(r, "my_user_id"))) mm_my_id = QWLA_JInt(r, "my_user_id");   // only the GET says who you are: kept for the writes' answers
-	me = mm_my_id;
-	QWLA_CopyStr(r, "status", st, sizeof(st));
-	mm.session_id = QWLA_JInt(r, "id");
-	mm.report_id = max(0, QWLA_JInt(r, "recorded_match_id"));   // (null till the series is reported)
-	mm.status = MM_Status(st);
-	QWLA_CopyStr(r, "mode", mm.mode, sizeof(mm.mode));
-	mm.quick_play = QWLA_JFlag(r, "quick_play");
-	mm.custom_lobby = max(0, QWLA_JInt(r, "custom_lobby_id"));
-	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
+	double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at"), from = ban ? ban : made;
 	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
 	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
 	mm.connect_deadline = MM_Local(r, "connect_deadline", got);
-	{   // the windows those close: the ready check's from the match's making, the vote's from its round's start (else the making)
-		double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at");
-		if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
-		if ((ban || made) && MM_Time(r, "vote_deadline") > (ban ? ban : made)) mm.vote_window = (float)(MM_Time(r, "vote_deadline") - (ban ? ban : made));
+	if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
+	if (from && MM_Time(r, "vote_deadline") > from) mm.vote_window = (float)(MM_Time(r, "vote_deadline") - from);
+}
+
+// A prac's or fixture's sides: its clans, in their kits, and the sides' names.
+static void MM_Sides(json_t *r)
+{
+	json_t *c1 = json_object_get(r, "team1_clan"), *c2 = json_object_get(r, "team2_clan");
+	memset(mm.clan, 0, sizeof(mm.clan));
+	mm.clans = json_is_object(c1) && json_is_object(c2);
+	if (mm.clans) {
+		QWLA_ParseClan(c1, &mm.clan[0]);
+		QWLA_ParseClan(c2, &mm.clan[1]);
 	}
-	if (json_is_integer(json_object_get(r, "my_team"))) mm.my_team = QWLA_JInt(r, "my_team");
-	{   // a prac's or fixture's sides: its clans, in their kits
-		json_t *c1 = json_object_get(r, "team1_clan"), *c2 = json_object_get(r, "team2_clan");
-		memset(mm.clan, 0, sizeof(mm.clan));
-		mm.clans = json_is_object(c1) && json_is_object(c2);
-		if (mm.clans) { QWLA_ParseClan(c1, &mm.clan[0]); QWLA_ParseClan(c2, &mm.clan[1]); }
-		QWLA_CopyStr(r, "team1_name", mm.team_name[0], sizeof(mm.team_name[0]));
-		QWLA_CopyStr(r, "team2_name", mm.team_name[1], sizeof(mm.team_name[1]));
-	}
+	QWLA_CopyStr(r, "team1_name", mm.team_name[0], sizeof(mm.team_name[0]));
+	QWLA_CopyStr(r, "team2_name", mm.team_name[1], sizeof(mm.team_name[1]));
+}
+
+// The roster (me: your user id, 0 unknown), QWL_MM_PLAYERS at most.
+static void MM_Players(json_t *r, int me)
+{
+	json_t *e;
+	size_t i;
 	mm.n_players = 0;
 	json_array_foreach(json_object_get(r, "players"), i, e) {
 		qwl_mm_player_t *p;
@@ -126,31 +123,53 @@ static void MM_ParseSession(json_t *r, double got)
 		p->masked = json_is_true(json_object_get(e, "masked"));
 		p->me = me && p->user_id == me;
 	}
+}
+
+// The map pool, each map's picks and bans so far and its weight in the draw
+// (QWL_POOL_MAPS at most; what isn't a name skipped).
+static void MM_Pool(json_t *r)
+{
+	json_t *v, *counts = json_object_get(r, "vote_counts"), *weights = json_object_get(r, "vote_weights");
+	size_t i;
 	mm.n_pool = 0;
 	json_array_foreach(json_object_get(r, "pool"), i, v) {
 		qwl_mm_map_t *m;
+		json_t *c;
 		if (!json_is_string(v)) continue;
 		if (mm.n_pool >= QWL_POOL_MAPS) { mm_full = "the map pool (QWL_POOL_MAPS)"; mm_full_n = QWL_POOL_MAPS; break; }
 		m = &mm.pool[mm.n_pool++];
 		memset(m, 0, sizeof(*m));
 		strlcpy(m->map, json_string_value(v), sizeof(m->map));
-		e = json_object_get(counts, m->map);
-		m->picks = QWLA_JInt(e, "picks");
-		m->bans = QWLA_JInt(e, "bans");
+		c = json_object_get(counts, m->map);
+		m->picks = QWLA_JInt(c, "picks");
+		m->bans = QWLA_JInt(c, "bans");
 		m->weight = QWLA_JNum(weights, m->map, 0);
 	}
-	if ((v = json_object_get(r, "my_votes")) && json_is_array(v)) {   // only on the GET and /vote's answer
-		int k;
-		for (k = 0; k < mm.n_pool; k++) mm.pool[k].mine = 0;
-		json_array_foreach(v, i, e) {
-			char map[QWL_MAP_NAME], kind[8];
-			QWLA_CopyStr(e, "map", map, sizeof(map));
-			QWLA_CopyStr(e, "kind", kind, sizeof(kind));
-			for (k = 0; k < mm.n_pool; k++) if (!strcmp(mm.pool[k].map, map)) mm.pool[k].mine = strcmp(kind, "ban") ? 1 : -1;
-		}
+}
+
+// Your own votes, marked on the pool's maps: only the GET and /vote's answer
+// carry them (else the last ones stand).
+static void MM_MyVotes(json_t *r)
+{
+	json_t *v = json_object_get(r, "my_votes"), *e;
+	size_t i;
+	int k;
+	if (!json_is_array(v)) return;
+	for (k = 0; k < mm.n_pool; k++) mm.pool[k].mine = 0;
+	json_array_foreach(v, i, e) {
+		char map[QWL_MAP_NAME], kind[8];
+		QWLA_CopyStr(e, "map", map, sizeof(map));
+		QWLA_CopyStr(e, "kind", kind, sizeof(kind));
+		for (k = 0; k < mm.n_pool; k++) if (!strcmp(mm.pool[k].map, map)) mm.pool[k].mine = strcmp(kind, "ban") ? 1 : -1;
 	}
-	mm.picks_per_player = QWLA_JInt(r, "picks_per_player");
-	mm.bans_per_player = QWLA_JInt(r, "bans_per_player");
+}
+
+// The series' maps, filled by their index (0..QWL_MM_SERIES - 1; others
+// skipped), each one's winner as it's played.
+static void MM_Series(json_t *r)
+{
+	json_t *e;
+	size_t i;
 	mm.n_series = 0;
 	memset(mm.series, 0, sizeof(mm.series));   // (filled by index: a gap mustn't keep the last answer's)
 	json_array_foreach(json_object_get(r, "series_maps"), i, e) {
@@ -162,24 +181,69 @@ static void MM_ParseSession(json_t *r, double got)
 		mm.series[at].forfeit = json_is_true(json_object_get(e, "forfeit"));
 		mm.n_series = max(mm.n_series, at + 1);
 	}
-	if (json_is_string(json_object_get(r, "server_host")) && json_is_integer(json_object_get(r, "server_port")))
-		snprintf(mm.server, sizeof(mm.server), "%s:%d", json_string_value(json_object_get(r, "server_host")), QWLA_JInt(r, "server_port"));
-	else mm.server[0] = '\0';
-	if (json_is_string(json_object_get(r, "my_match_token"))) QWLA_CopyStr(r, "my_match_token", mm.token, sizeof(mm.token));
-	{   // how it ended, for you (the GET and the writes' answers both carry it)
-		static const char *const faults[] = { "", "you", "team", "opponent" };
-		char f[12];
-		int k;
-		QWLA_CopyStr(r, "end_reason", mm.end_reason, sizeof(mm.end_reason));
-		QWLA_CopyStr(r, "my_end_title", mm.end_title, sizeof(mm.end_title));
-		QWLA_CopyStr(r, "my_end_body", mm.end_body, sizeof(mm.end_body));
-		QWLA_CopyStr(r, "my_end_fault", f, sizeof(f));
-		for (mm.end_fault = 0, k = 1; k < (int)(sizeof(faults) / sizeof(faults[0])); k++) if (!strcmp(f, faults[k])) mm.end_fault = k;
-		mm.cooldown_until = MM_Local(r, "my_cooldown_until", got);
-		mm.queue_ban_until = MM_Local(r, "my_queue_ban_until", got);
-		mm.elo_known = json_is_integer(json_object_get(r, "my_elo_delta"));
-		mm.elo_delta = mm.elo_known ? bound(-1000, QWLA_JInt(r, "my_elo_delta"), 1000) : 0;
-	}
+}
+
+// Your match's server and your token for it: both become a connect command,
+// so the host is letters, digits, '.' and '-' only, the port 1..65535 and
+// the token letters, digits, '-' and '_' (c-standard §12); anything else, or
+// too long to keep whole, is none.
+static void MM_Server(json_t *r)
+{
+	json_t *host = json_object_get(r, "server_host"), *tok = json_object_get(r, "my_match_token");
+	int port = QWLA_JInt(r, "server_port");
+	mm.server[0] = '\0';
+	if (json_is_string(host) && json_string_length(host) < sizeof(mm.server) - 6 && QWLA_Chars(json_string_value(host), ".-")
+	    && port > 0 && port <= 65535)
+		snprintf(mm.server, sizeof(mm.server), "%s:%d", json_string_value(host), port);
+	if (!json_is_string(tok)) return;   // (only the GET carries it: else the last one stands)
+	mm.token[0] = '\0';
+	if (json_string_length(tok) < sizeof(mm.token) && QWLA_Chars(json_string_value(tok), "-_"))
+		strlcpy(mm.token, json_string_value(tok), sizeof(mm.token));
+}
+
+// How it ended, for you (the GET and the writes' answers both carry it): the
+// words, whose doing it was, a penalty's end, your rating's move.
+static void MM_Ending(json_t *r, double got)
+{
+	static const char *const faults[] = { "", "you", "team", "opponent" };
+	char f[12];
+	int k;
+	QWLA_CopyStr(r, "end_reason", mm.end_reason, sizeof(mm.end_reason));
+	QWLA_CopyStr(r, "my_end_title", mm.end_title, sizeof(mm.end_title));
+	QWLA_CopyStr(r, "my_end_body", mm.end_body, sizeof(mm.end_body));
+	QWLA_CopyStr(r, "my_end_fault", f, sizeof(f));
+	mm.end_fault = 0;
+	for (k = 1; k < (int)(sizeof(faults) / sizeof(faults[0])); k++) if (!strcmp(f, faults[k])) mm.end_fault = k;
+	mm.cooldown_until = MM_Local(r, "my_cooldown_until", got);
+	mm.queue_ban_until = MM_Local(r, "my_queue_ban_until", got);
+	mm.elo_known = json_is_integer(json_object_get(r, "my_elo_delta"));
+	mm.elo_delta = mm.elo_known ? bound(-1000, QWLA_JInt(r, "my_elo_delta"), 1000) : 0;
+}
+
+void QWLA_MMSession(json_t *r, double got)
+{
+	char st[24];
+	// only the GET says who you are: kept for the writes' answers
+	if (json_is_integer(json_object_get(r, "my_user_id"))) mm_my_id = QWLA_JInt(r, "my_user_id");
+	QWLA_CopyStr(r, "status", st, sizeof(st));
+	mm.session_id = QWLA_JInt(r, "id");
+	mm.report_id = max(0, QWLA_JInt(r, "recorded_match_id"));   // (null till the series is reported)
+	mm.status = MM_Status(st);
+	QWLA_CopyStr(r, "mode", mm.mode, sizeof(mm.mode));
+	mm.quick_play = QWLA_JFlag(r, "quick_play");
+	mm.custom_lobby = max(0, QWLA_JInt(r, "custom_lobby_id"));
+	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
+	if (json_is_integer(json_object_get(r, "my_team"))) mm.my_team = QWLA_JInt(r, "my_team");
+	MM_Times(r, got);
+	MM_Sides(r);
+	MM_Players(r, mm_my_id);
+	MM_Pool(r);
+	MM_MyVotes(r);
+	mm.picks_per_player = QWLA_JInt(r, "picks_per_player");
+	mm.bans_per_player = QWLA_JInt(r, "bans_per_player");
+	MM_Series(r);
+	MM_Server(r);
+	MM_Ending(r, got);
 	// ended: what's become of you (searching again, or not) is the heartbeat's, now. Over, off;
 	// called off, it stays the snapshot's match till that word (no idle between it and the search it put you back in)
 	if (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED) mm_beat_at = MM_DUE;
@@ -187,60 +251,74 @@ static void MM_ParseSession(json_t *r, double got)
 	mm.gen = ++qwla_snap_gen;
 }
 
+// A match found (session sid): held now, and nothing of the last one's
+// kept, so it's never joined by mistake nor its sides painted; fetched now.
+// Under qwla_mutex.
+static void MM_Found(int sid)
+{
+	mm.phase = QWL_MM_MATCH;
+	mm.session_id = sid;
+	mm.status = QWL_SS_NONE;
+	mm.mode[0] = mm.server[0] = mm.token[0] = '\0';
+	mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;
+	mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
+	mm.ready_window = mm.vote_window = 0;
+	mm.clans = mm.gone = mm.elo_known = mm.quick_play = false;
+	mm.custom_lobby = 0;
+	memset(mm.team_name, 0, sizeof(mm.team_name));
+	mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
+	mm.end_fault = mm.elo_delta = 0;
+	mm.cooldown_until = mm.queue_ban_until = 0;
+	if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; }   // the last match's refusals went with it
+	mm_session_at = MM_DUE;
+}
+
+// The heartbeat's answer (r, `got` when it came): the modes you're searching,
+// and where you stand: matched (a new match found: held), still searching,
+// or not at all. Under qwla_mutex.
+static void MM_Beat(json_t *r, double got)
+{
+	json_t *v;
+	size_t i;
+	char st[16];
+	int sid = QWLA_JInt(r, "session_id");
+	qbool ended = mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED;
+	qbool over = sid == mm_declined || (sid == mm.session_id && ended);   // that one's done (the heartbeat may lag)
+	QWLA_CopyStr(r, "status", st, sizeof(st));
+	mm.n_modes = 0;
+	json_array_foreach(json_object_get(r, "modes"), i, v) {
+		if (!json_is_string(v)) continue;
+		if (mm.n_modes >= QWL_MM_MODES) { mm_full = "the queue's modes (QWL_MM_MODES)"; mm_full_n = QWL_MM_MODES; break; }
+		strlcpy(mm.modes[mm.n_modes++], json_string_value(v), sizeof(mm.modes[0]));
+	}
+	mm.search_quick_play = QWLA_JFlag(r, "quick_play");
+	if (!strcmp(st, "matched") && sid > 0 && !over) {
+		if (mm.phase != QWL_MM_MATCH || mm.session_id != sid) MM_Found(sid);
+	}
+	else if (mm.phase == QWL_MM_MATCH && !ended && mm.session_id != mm_declined)   // the match held isn't the heartbeat's any more,
+		mm_session_at = MM_DUE;   // its end not read: the match first (what became of it), this word after it
+	else if (!strcmp(st, "waiting")) {
+		mm.phase = QWL_MM_QUEUED;
+		mm.searching_since = MM_Local(r, "joined_at", got);
+	}
+	else mm.phase = QWL_MM_OFF;
+	mm.gen = ++qwla_snap_gen;
+	mm_beat_at = got;
+}
+
 static int MM_Beat_Job(void *p)
 {
 	static char buf[QWLA_RESP_MAX];   // (one beat at a time: mm_beat_busy)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
-	char err[160], st[16];
+	char err[160];
 	json_error_t jerr;
-	json_t *root = NULL, *v;
+	json_t *root = NULL;
 	int edits = (int)(intptr_t)p;
-	size_t i;
 	long status = QWLA_Request("POST", "/api/queue/heartbeat", "{}", true, &out, NULL, err, sizeof(err));
 	double got = Sys_DoubleTime();
 	if (status == 200) root = json_loads(buf, 0, &jerr);
 	SDL_LockMutex(qwla_mutex);
-	if (root && edits == mm_edits) {
-		int sid = QWLA_JInt(root, "session_id");
-		qbool ended = mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED;
-		qbool over = sid == mm_declined || (sid == mm.session_id && ended);   // that one's done (the heartbeat may lag)
-		QWLA_CopyStr(root, "status", st, sizeof(st));
-		mm.n_modes = 0;
-		json_array_foreach(json_object_get(root, "modes"), i, v) {
-			if (!json_is_string(v)) continue;
-			if (mm.n_modes >= QWL_MM_MODES) { mm_full = "the queue's modes (QWL_MM_MODES)"; mm_full_n = QWL_MM_MODES; break; }
-			strlcpy(mm.modes[mm.n_modes++], json_string_value(v), sizeof(mm.modes[0]));
-		}
-		mm.search_quick_play = QWLA_JFlag(root, "quick_play");
-		if (!strcmp(st, "matched") && sid > 0 && !over) {
-			if (mm.phase != QWL_MM_MATCH || mm.session_id != sid) {   // found: fetch it now
-				mm.phase = QWL_MM_MATCH;
-				mm.session_id = sid;
-				mm.status = QWL_SS_NONE;
-				mm.mode[0] = mm.server[0] = mm.token[0] = '\0';   // the last one's: never joined by mistake
-				mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;   // (nor its sides painted)
-				mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
-				mm.ready_window = mm.vote_window = 0;
-				mm.clans = mm.gone = mm.elo_known = mm.quick_play = false;
-				mm.custom_lobby = 0;
-				memset(mm.team_name, 0, sizeof(mm.team_name));
-				mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
-				mm.end_fault = mm.elo_delta = 0;
-				mm.cooldown_until = mm.queue_ban_until = 0;
-				if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; }   // the last match's refusals went with it
-				mm_session_at = MM_DUE;
-			}
-		}
-		else if (mm.phase == QWL_MM_MATCH && !ended && mm.session_id != mm_declined)   // the match held isn't the heartbeat's any more,
-			mm_session_at = MM_DUE;   // its end not read: the match first (what became of it), this word after it
-		else if (!strcmp(st, "waiting")) {
-			mm.phase = QWL_MM_QUEUED;
-			mm.searching_since = MM_Local(root, "joined_at", got);
-		}
-		else mm.phase = QWL_MM_OFF;
-		mm.gen = ++qwla_snap_gen;
-		mm_beat_at = got;
-	}
+	if (root && edits == mm_edits) MM_Beat(root, got);
 	else mm_beat_at = root ? MM_DUE : got;   // stale: again now; failed: at the usual pace
 	mm_beat_busy = false;
 	SDL_UnlockMutex(qwla_mutex);
@@ -270,7 +348,7 @@ static int MM_Session_Job(void *p)
 	SDL_LockMutex(qwla_mutex);
 	if (edits != mm_edits || id != mm.session_id) mm_session_at = MM_DUE;   // stale: again now
 	else {
-		if (root) MM_ParseSession(root, got);
+		if (root) QWLA_MMSession(root, got);
 		else if (status == 404) { mm.phase = QWL_MM_OFF; mm.gone = true; }   // not ours (any more)
 		mm_session_at = got;
 	}
@@ -412,7 +490,7 @@ static int MM_Act_Job(void *p)
 				if (status > 0) QWLA_Error(status, buf, mm.error, sizeof(mm.error)); else strlcpy(mm.error, err, sizeof(mm.error));
 				mm.error_for = a.about;
 			}
-			else if (root && json_object_get(root, "players")) MM_ParseSession(root, got);   // /ready, /vote, /decline: the match as it now is
+			else if (root && json_object_get(root, "players")) QWLA_MMSession(root, got);   // /ready, /vote, /decline: the match now
 			mm_beat_at = mm_session_at = MM_DUE;   // and everything again, now
 			mm.gen = ++qwla_snap_gen;
 		}
@@ -655,7 +733,7 @@ static int QStats_Places(json_t *places, qwl_qcount_t *out, int max)
 	json_object_foreach(places, place, n) {
 		if (k >= max) break;
 		strlcpy(out[k].id, place, sizeof(out[0].id));
-		out[k++].waiting = (int)json_integer_value(n);
+		out[k++].waiting = QWLA_JIntOr(n, 0);
 	}
 	return k;
 }

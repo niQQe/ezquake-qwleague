@@ -68,59 +68,91 @@ static const char *Nw_Strip(const char *l)
 	return l;
 }
 
+// The notes' layout as it's made: the pool's free part, the source lines in
+// the block being made, and whether there's room for no more.
+typedef struct { char *pool, *end; int lines; qbool full; } nw_lay_t;
+
+// The line at p into line (its CR gone; cut to what line holds); where the
+// next one starts.
+static const char *Nw_NextLine(const char *p, char *line, size_t n)
+{
+	const char *nl = strchr(p, '\n');
+	size_t len = nl ? (size_t)(nl - p) : strlen(p), got;
+	strlcpy(line, p, min(len + 1, n));
+	got = strlen(line);   // (what fitted)
+	if (got && line[got - 1] == '\r') line[got - 1] = '\0';
+	return p + len + (nl ? 1 : 0);
+}
+
+// A paragraph's first line a heading when it's short and unpunctuated, or
+// all bold (as the notes are written); a second line makes it a paragraph
+// after all.
+static void Nw_Kind(nw_block_t *cur, int lines)
+{
+	size_t n = strlen(cur->text);
+	qbool bold = n > 4 && !strncmp(cur->text, "**", 2) && strstr(cur->text + 2, "**") == cur->text + n - 2;
+	if (cur->kind == NB_PARA && lines == 1) {
+		if (bold || (n <= NW_HEAD_LEN && !strchr(".,:;!?", cur->text[n - 1]))) cur->kind = NB_HEAD;
+	}
+	else if (cur->kind == NB_HEAD) cur->kind = NB_PARA;
+}
+
+// One source line of entry e onto the blocks (cur: the block it may carry
+// on): a blank one ends the block, "## " is a heading alone, a bullet or a
+// new paragraph starts one, else it's joined to the line before. The block
+// it's in now (NULL: none). Out of room: said once, L->full.
+static nw_block_t *Nw_Line(nw_lay_t *L, const char *line, nw_block_t *cur, int e)
+{
+	const char *l = Nw_Strip(line);
+	if (!*l) return NULL;
+	if (nw_block_n >= NW_BLOCKS || L->end - L->pool < (ptrdiff_t)strlen(line) + 2) {
+		QWL_TableFull("the patch notes' blocks (NW_BLOCKS, nw_pool)", NW_BLOCKS);
+		L->full = true;
+		return cur;
+	}
+	if (l[0] == '#' && l[1] == '#') {
+		cur = &nw_blocks[nw_block_n++];
+		*cur = (nw_block_t){ NB_HEAD, e, L->pool };
+		L->pool += strlcpy(L->pool, Nw_Strip(l + 2), L->end - L->pool) + 1;
+		return NULL;
+	}
+	if (Nw_Bullet(line) || !cur || (cur->kind == NB_BULLET && line[0] != ' ' && line[0] != '\t')) {
+		qbool bullet = Nw_Bullet(line);
+		cur = &nw_blocks[nw_block_n++];
+		*cur = (nw_block_t){ bullet ? NB_BULLET : NB_PARA, e, L->pool };
+		L->pool += strlcpy(L->pool, bullet ? Nw_Strip(l + 1) : l, L->end - L->pool) + 1;
+		L->lines = 1;
+	}
+	else {   // the line before's, carried on
+		L->pool[-1] = ' ';
+		L->pool += strlcpy(L->pool, l, L->end - L->pool) + 1;
+		L->lines++;
+	}
+	Nw_Kind(cur, L->lines);
+	return cur;
+}
+
 // The entries' bodies into blocks, the hard-wrapped lines joined back into
 // paragraphs (a bullet's indented lines are its own). Once a snapshot.
 static void Nw_Layout(void)
 {
-	char *pool = nw_pool, *end = nw_pool + sizeof(nw_pool);
+	nw_lay_t L;
 	int e;
 	nw_block_n = 0;
 	nw_laid = nw.gen;
 	nw_h_w = -1;
+	L.pool = nw_pool;
+	L.end = nw_pool + sizeof(nw_pool);
 	for (e = 0; e < nw.count; e++) {
 		const char *p = nw.items[e].body;
 		nw_block_t *cur = NULL;
-		int lines = 0;   // the source lines in cur
+		L.lines = 0;
+		L.full = false;
 		nw_first[e] = nw_block_n;
-		while (*p) {
-			const char *nl = strchr(p, '\n'), *l;
-			size_t len = nl ? (size_t)(nl - p) : strlen(p);
+		while (*p && !L.full) {
 			char line[QWL_CHANGE_BODY];
-			size_t got;
-			strlcpy(line, p, min(len + 1, sizeof(line)));
-			got = strlen(line);   // (what fitted)
-			if (got && line[got - 1] == '\r') line[got - 1] = '\0';
-			p += len + (nl ? 1 : 0);
-			l = Nw_Strip(line);
-			if (!*l) { cur = NULL; continue; }                                    // a blank line ends the block
-			if (nw_block_n >= NW_BLOCKS || end - pool < (ptrdiff_t)strlen(line) + 2) break;
-			if (l[0] == '#' && l[1] == '#') {                                      // "## " a heading, a line alone
-				l += 2;
-				cur = &nw_blocks[nw_block_n++];
-				*cur = (nw_block_t){ NB_HEAD, e, pool };
-				pool += strlcpy(pool, Nw_Strip(l), end - pool) + 1;
-				cur = NULL;
-				continue;
-			}
-			if (Nw_Bullet(line) || !cur || (cur->kind == NB_BULLET && line[0] != ' ' && line[0] != '\t')) {
-				qbool bullet = Nw_Bullet(line);
-				cur = &nw_blocks[nw_block_n++];
-				*cur = (nw_block_t){ bullet ? NB_BULLET : NB_PARA, e, pool };
-				pool += strlcpy(pool, bullet ? Nw_Strip(l + 1) : l, end - pool) + 1;
-				lines = 1;
-			}
-			else {                                                                  // the line before's, carried on
-				pool[-1] = ' ';
-				pool += strlcpy(pool, l, end - pool) + 1;
-				lines++;
-			}
-			// a short line alone, or one all bold, a heading (as the notes are written)
-			if (cur->kind == NB_PARA && lines == 1) {
-				size_t n = strlen(cur->text);
-				qbool bold = n > 4 && !strncmp(cur->text, "**", 2) && strstr(cur->text + 2, "**") == cur->text + n - 2;
-				if (bold || (n <= NW_HEAD_LEN && !strchr(".,:;!?", cur->text[n - 1]))) cur->kind = NB_HEAD;
-			}
-			else if (cur->kind == NB_HEAD) cur->kind = NB_PARA;                     // a second line: a paragraph after all
+			p = Nw_NextLine(p, line, sizeof(line));
+			cur = Nw_Line(&L, line, cur, e);
 		}
 		nw_first[e + 1] = nw_block_n;
 	}

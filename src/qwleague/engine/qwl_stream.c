@@ -199,93 +199,143 @@ static int FreeSlot(const qs_stream_t *s, int f)
 	return best;
 }
 
+// One piece of a worker's work: which stream (si) and slot, the frame to
+// decode (or the stream to open), the stream as it was then (copy: its size,
+// crop and mask, stable while gen holds), and what came of it.
+typedef struct {
+	int si, slot, frame, gen;
+	qs_stream_t copy;
+	void *dec;
+	byte *rgba;
+	qbool ok;
+} qs_job_t;
+
+// The neediest stream: one to open first, then the fewest frames ready ahead
+// (its free slot into *slot, how far ahead into *best); -1: nothing to do.
+// Under mx.
+static int Neediest(int *slot, int *best)
+{
+	int i, si = -1;
+	*best = QS_AHEAD;
+	*slot = -1;
+	for (i = 0; i < QS_MAX; i++) {
+		qs_stream_t *s = &streams[i];
+		int a, sl;
+		if (!s->used || s->failed || s->busy) continue;
+		a = s->parsed ? Ahead(s) : -1;
+		if (a >= *best || (s->parsed && a >= s->frames)) continue;
+		sl = s->parsed ? FreeSlot(s, (s->want + a) % s->frames) : -1;
+		if (s->parsed && sl < 0) continue;
+		*best = a;
+		si = i;
+		*slot = sl;
+	}
+	return si;
+}
+
+// j's stream marked busy, its slot taken for the frame best ahead, the
+// stream copied (its mask held: it may close meanwhile). Returns the slot's
+// old pixels, the caller's to free outside the lock. Under mx.
+static byte *Job_Take(qs_job_t *j, int best)
+{
+	qs_stream_t *s = &streams[j->si];
+	byte *old = NULL;
+	j->dec = s->dec;
+	s->busy = true;
+	j->gen = s->gen;
+	if (s->parsed) {
+		j->frame = (s->want + best) % s->frames;
+		old = s->slot[j->slot].rgba;
+		s->slot[j->slot].state = SLOT_DECODING;
+		s->slot[j->slot].frame = j->frame;
+		s->slot[j->slot].rgba = NULL;
+	}
+	j->copy = *s;
+	Mask_Hold(j->copy.mask, 1);
+	return old;
+}
+
+// The work itself, outside the lock: the stream opened, or its frame decoded.
+static void Job_Decode(qs_job_t *j)
+{
+	j->ok = false;
+#ifdef QWL_HAVE_AVIF
+	if (!j->copy.parsed) j->ok = (j->dec = OpenDecoder(j->copy.name)) != NULL;
+	else j->ok = (j->rgba = DecodeFrame((avifDecoder *)j->dec, j->frame, &j->copy)) != NULL;
+#endif
+}
+
+// A stream just opened (dec): its size and timing, its shape cut from the
+// middle to its aspect, its rounded mask. Under mx.
+static void Opened(qs_stream_t *s, void *dec)
+{
+#ifdef QWL_HAVE_AVIF
+	avifDecoder *d = (avifDecoder *)dec;
+	float a = (float)d->image->width / d->image->height;
+	s->dec = d;
+	s->parsed = true;
+	s->frames = d->imageCount;
+	s->fps = d->duration > 0 ? (float)(d->imageCount / d->duration) : 24;
+	s->src_w = d->image->width;
+	s->src_h = d->image->height;
+	s->w = s->aspect > 0 && a > s->aspect ? (int)(s->src_h * s->aspect + 0.5f) : s->src_w;
+	s->h = s->aspect > 0 && a < s->aspect ? (int)(s->src_w / s->aspect + 0.5f) : s->src_h;
+	s->x0 = (s->src_w - s->w) / 2;
+	s->y0 = (s->src_h - s->h) / 2;
+	s->mask = RoundMask(s->w, s->h, s->radius);
+	s->tick = -1;                 // (curtime is the main thread's)
+	s->clock = 0;
+#endif
+}
+
+// What came of j, back on its stream if it's still the one asked for (failed:
+// it stops, showing its still); else the stream closed meanwhile, and what
+// was its is ours to free. Under mx.
+static void Job_Land(qs_job_t *j)
+{
+	qs_stream_t *s = &streams[j->si];
+	if (!s->used || s->gen != j->gen) {
+		free(j->rgba);
+#ifdef QWL_HAVE_AVIF
+		if (j->dec) avifDecoderDestroy((avifDecoder *)j->dec);
+#endif
+		return;
+	}
+	s->busy = false;
+	if (!j->ok) {
+		if (j->copy.parsed) s->slot[j->slot].state = SLOT_EMPTY;
+		s->failed = true;             // a missing / broken file: stop, show the still
+		s->broke = j->copy.parsed ? j->frame + 1 : QS_BROKE_OPEN;
+	}
+	else if (!j->copy.parsed) Opened(s, j->dec);
+	else {
+		s->slot[j->slot].rgba = j->rgba;
+		s->slot[j->slot].state = SLOT_READY;
+	}
+}
+
 static int Worker(void *unused)
 {
 	(void)unused;
 	SDL_LockMutex(mx);
 	for (;;) {
-		int i, si = -1, slot = -1, frame = 0, gen = 0, best = QS_AHEAD;
-		// the neediest stream: one to open first, then the fewest frames ready ahead
-		for (i = 0; i < QS_MAX; i++) {
-			qs_stream_t *s = &streams[i];
-			int a;
-			if (!s->used || s->failed || s->busy) continue;
-			a = s->parsed ? Ahead(s) : -1;
-			if (a < best && (!s->parsed || a < s->frames)) {
-				int sl = s->parsed ? FreeSlot(s, (s->want + a) % s->frames) : -1;
-				if (s->parsed && sl < 0) continue;
-				best = a; si = i; slot = sl;
-			}
-		}
-		if (si < 0) {
+		qs_job_t j;
+		byte *old;
+		int best;
+		memset(&j, 0, sizeof(j));
+		if ((j.si = Neediest(&j.slot, &best)) < 0) {
 			// nothing to decode: sleep until a playhead moves or a stream opens
 			// (both broadcast), not a 15 ms poll that ran all through the game
 			SDL_CondWaitTimeout(cv, mx, 250);
 			continue;
 		}
-		{
-			qs_stream_t *s = &streams[si];
-			qs_stream_t copy;
-			void *dec = s->dec;
-			byte *rgba = NULL, *old = NULL;
-			qbool ok = false;
-			s->busy = true;
-			gen = s->gen;
-			if (s->parsed) {
-				frame = (s->want + best) % s->frames;
-				old = s->slot[slot].rgba;
-				s->slot[slot].state = SLOT_DECODING;
-				s->slot[slot].frame = frame;
-				s->slot[slot].rgba = NULL;
-			}
-			copy = *s;                        // size / crop / mask, stable while gen holds
-			Mask_Hold(copy.mask, 1);          // its stream may close meanwhile: the mask stays till we're done
-			SDL_UnlockMutex(mx);
-			free(old);
-#ifdef QWL_HAVE_AVIF
-			if (!copy.parsed) ok = (dec = OpenDecoder(copy.name)) != NULL;
-			else ok = (rgba = DecodeFrame((avifDecoder *)dec, frame, &copy)) != NULL;
-#endif
-			SDL_LockMutex(mx);
-			Mask_Hold(copy.mask, -1);
-			if (s->used && s->gen == gen) {
-				s->busy = false;
-				if (!ok) {
-					if (copy.parsed) s->slot[slot].state = SLOT_EMPTY;
-					s->failed = true;             // a missing / broken file: stop, show the still
-					s->broke = copy.parsed ? frame + 1 : QS_BROKE_OPEN;
-				}
-				else if (!copy.parsed) {          // read: its size and timing, its shape cut from the middle
-#ifdef QWL_HAVE_AVIF
-					avifDecoder *d = (avifDecoder *)dec;
-					float a = (float)d->image->width / d->image->height;
-					s->dec = d;
-					s->parsed = true;
-					s->frames = d->imageCount;
-					s->fps = d->duration > 0 ? (float)(d->imageCount / d->duration) : 24;
-					s->src_w = d->image->width;
-					s->src_h = d->image->height;
-					s->w = s->aspect > 0 && a > s->aspect ? (int)(s->src_h * s->aspect + 0.5f) : s->src_w;
-					s->h = s->aspect > 0 && a < s->aspect ? (int)(s->src_w / s->aspect + 0.5f) : s->src_h;
-					s->x0 = (s->src_w - s->w) / 2;
-					s->y0 = (s->src_h - s->h) / 2;
-					s->mask = RoundMask(s->w, s->h, s->radius);
-					s->tick = -1;                 // (curtime is the main thread's)
-					s->clock = 0;
-#endif
-				}
-				else {
-					s->slot[slot].rgba = rgba;
-					s->slot[slot].state = SLOT_READY;
-				}
-			}
-			else {                                // the stream closed meanwhile: what was its is ours to free
-				free(rgba);
-#ifdef QWL_HAVE_AVIF
-				if (dec) avifDecoderDestroy((avifDecoder *)dec);
-#endif
-			}
-		}
+		old = Job_Take(&j, best);
+		SDL_UnlockMutex(mx);
+		free(old);
+		Job_Decode(&j);
+		SDL_LockMutex(mx);
+		Mask_Hold(j.copy.mask, -1);
+		Job_Land(&j);
 	}
 	return 0;
 }

@@ -5,7 +5,8 @@ apart: through the real cache and the jobs it runs (here, where submitted).
 The stub clock jumps a day a run, so every snapshot is due again. The servers
 to ping are parsed straight off the input (their sweep would ping what it
 read), who you are (what signing in reads), and a direct message (the
-event stream's data, and a send's answer), and a custom lobby's removal.
+event stream's data, and a send's answer), a custom lobby's removal, a
+match's answer (the matchmaking session's parser), and a voice ticket.
 The seed corpus is the answers in fixtures/api/.
 */
 
@@ -34,6 +35,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_chat_list_t chats;
 	static qwl_chat_thread_t chat;
 	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
+	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
 		qwla_me.id = 1;   // (so a message can be to you, or yours)
@@ -83,8 +85,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_CustomPool("aim", &cpool);
 		QWL_API_CustomCandidates(7, "", &cands);
 		QWL_API_CustomInvites(&pends);
+		if (pass == 0) QWL_API_VoiceTicket(1);   // (its answer: the input; read back below)
 		Fake_Drain();
 	}
+	vt = QWL_API_VoiceTicketResult();
+	// (READY: only what the relay can be reached at)
+	if (vt.state == QWL_VTICKET_READY && (!QWLA_Chars(vt.host, ".-") || vt.port <= 0 || vt.port > 65535)) abort();
 	Fake_Answer(NULL, 0);
 	{
 		static qwla_ping_target_t pt[QWL_PINGS];
@@ -102,6 +108,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		}
 		if (root) {
 			Parse_Targets(root, pt, QWL_PINGS);
+			SDL_LockMutex(qwla_mutex);
+			QWLA_MMSession(root, 0);   // (a match's answer: the session's parser, straight)
+			SDL_UnlockMutex(qwla_mutex);
 			json_decref(root);
 		}
 	}

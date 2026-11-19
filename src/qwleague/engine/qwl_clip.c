@@ -31,6 +31,7 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 #include "qwl_pool.h"
 
 #include <jansson.h>
+#include <limits.h>
 #include <SDL_mutex.h>
 #include <curl/curl.h>
 
@@ -247,16 +248,85 @@ static void DemoDir(char *dir, size_t n)
 	Sys_mkdir(dir);
 }
 
-static int Resolve_Job(void *p)
+#define CLIP_OFFSET_MAX 3600.0   // seconds of pregame a demo has at most (an offset past it isn't one)
+
+// What a clip's demo resolves to: where it's fetched from, how far into it
+// the match's clock starts, the session it was played in (0: none).
+typedef struct { char url[512]; double offset; int session_id; } resolved_t;
+
+// A demo's URL from the API (a path on it, or a whole address) into r; one
+// too long to keep whole is refused (none), never cut.
+static void Resolve_Url(const char *s, resolved_t *r)
 {
-	int gen = (int)(intptr_t)p;
-	char *buf = (char *)malloc(CLIP_BUF), err[160], url[512] = "", path[256], file[MAX_OSPATH], dir[MAX_OSPATH];   // (a worker: malloc, c-standard §9)
-	qwl_clip_t clip;
-	double offset = 0;
+	int n = s[0] == '/' ? snprintf(r->url, sizeof(r->url), "%s%s", QWL_API_Base(), s) : snprintf(r->url, sizeof(r->url), "%s", s);
+	if (n < 0 || n >= (int)sizeof(r->url)) r->url[0] = '\0';
+}
+
+// A pregame offset (o), kept when it's one: a number, 0..CLIP_OFFSET_MAX.
+static void Resolve_Offset(json_t *o, resolved_t *r)
+{
+	double v = json_number_value(o);
+	if (json_is_number(o) && v >= 0 && v <= CLIP_OFFSET_MAX) r->offset = v;
+}
+
+// The match's answer (GET /api/matches/<id>): its demo, its offset, its session.
+static void Resolve_Match(json_t *root, resolved_t *r)
+{
+	json_t *u = json_object_get(root, "hub_demo_download_url"), *sid = json_object_get(root, "session_id");
+	json_int_t id = json_integer_value(sid);
+	if (json_is_string(u)) Resolve_Url(json_string_value(u), r);
+	Resolve_Offset(json_object_get(root, "demo_offset"), r);
+	r->session_id = json_is_integer(sid) && id > 0 && id <= INT_MAX ? (int)id : 0;
+}
+
+// The session's analysis (GET /api/sessions/<id>/highlights): the match's map
+// in it, a local demo and the pregame offset measured, over the match's own.
+static void Resolve_Analysis(json_t *root, int match_id, resolved_t *r)
+{
+	json_t *m, *u;
+	size_t i;
+	json_array_foreach(json_object_get(root, "maps"), i, m) {
+		if (json_integer_value(json_object_get(m, "match_id")) != match_id) continue;
+		u = json_object_get(m, "demo_url");
+		if (json_is_string(u)) Resolve_Url(json_string_value(u), r);
+		Resolve_Offset(json_object_get(m, "demo_offset_seconds"), r);
+	}
+}
+
+// The clip's demo and offset, asked of the API (buf: CLIP_BUF for the
+// answers). False with why in err when the match can't be read; true with
+// r->url "" when it has no demo.
+static qbool Resolve(int match_id, char *buf, resolved_t *r, char *err, size_t errn)
+{
+	char path[256], why[160];
 	json_error_t jerr;
 	json_t *root;
 	long status;
-	int session_id;
+	memset(r, 0, sizeof(*r));
+	snprintf(path, sizeof(path), "/api/matches/%d", match_id);
+	status = QWL_API_Get(path, buf, CLIP_BUF, why, sizeof(why));
+	if (status != 200 || !(root = json_loads(buf, 0, &jerr))) {
+		QWL_API_FailText(status, why, err, errn);
+		return false;
+	}
+	Resolve_Match(root, r);
+	json_decref(root);
+	if (!r->session_id) return true;
+	snprintf(path, sizeof(path), "/api/sessions/%d/highlights", r->session_id);
+	if (QWL_API_Get(path, buf, CLIP_BUF, why, sizeof(why)) == 200 && (root = json_loads(buf, 0, &jerr))) {
+		Resolve_Analysis(root, match_id, r);
+		json_decref(root);
+	}
+	return true;   // (no analysis: the match's own demo and offset)
+}
+
+static int Resolve_Job(void *p)
+{
+	int gen = (int)(intptr_t)p;
+	char *buf = (char *)malloc(CLIP_BUF), err[160], file[MAX_OSPATH], dir[MAX_OSPATH];   // (a worker: malloc, c-standard §9)
+	qwl_clip_t clip;
+	resolved_t r;
+	qbool ok;
 	dl_owner_t who;
 
 	if (!buf) {
@@ -267,53 +337,19 @@ static int Resolve_Job(void *p)
 	clip = st.clip;
 	strlcpy(dir, demos_dir, sizeof(dir));
 	Unlock();
-
-	snprintf(path, sizeof(path), "/api/matches/%d", clip.match_id);
-	status = QWL_API_Get(path, buf, CLIP_BUF, err, sizeof(err));
-	if (status != 200 || !(root = json_loads(buf, 0, &jerr))) {
-		char why[160];
-		QWL_API_FailText(status, err, why, sizeof(why));
-		Fail(gen, why);
-		free(buf);
+	ok = Resolve(clip.match_id, buf, &r, err, sizeof(err));
+	free(buf);
+	if (!ok) {
+		Fail(gen, err);
 		return 0;
 	}
-	{
-		json_t *u = json_object_get(root, "hub_demo_download_url"), *o = json_object_get(root, "demo_offset");
-		if (json_is_string(u)) strlcpy(url, json_string_value(u), sizeof(url));
-		if (json_is_number(o)) offset = json_number_value(o);
-		session_id = (int)json_integer_value(json_object_get(root, "session_id"));
-	}
-	json_decref(root);
-
-	// the session's analysis: a local demo and the measured pregame offset
-	if (session_id) {
-		snprintf(path, sizeof(path), "/api/sessions/%d/highlights", session_id);
-		if (QWL_API_Get(path, buf, CLIP_BUF, err, sizeof(err)) == 200 && (root = json_loads(buf, 0, &jerr))) {
-			json_t *m;
-			size_t i;
-			json_array_foreach(json_object_get(root, "maps"), i, m) {
-				json_t *u, *o;
-				if ((int)json_integer_value(json_object_get(m, "match_id")) != clip.match_id) continue;
-				u = json_object_get(m, "demo_url");
-				o = json_object_get(m, "demo_offset_seconds");
-				if (json_is_string(u)) {
-					const char *s = json_string_value(u);
-					if (s[0] == '/') snprintf(url, sizeof(url), "%s%s", QWL_API_Base(), s);
-					else strlcpy(url, s, sizeof(url));
-				}
-				if (json_is_number(o)) offset = json_number_value(o);
-			}
-			json_decref(root);
-		}
-	}
-	free(buf);
-	if (!url[0]) {
+	if (!r.url[0]) {
 		Fail(gen, "This match has no demo to play.");
 		return 0;
 	}
 
 	// cached by match
-	DemoFile(url, clip.match_id, dir, file, sizeof(file));
+	DemoFile(r.url, clip.match_id, dir, file, sizeof(file));
 	if (!FileExists(file)) {
 		Lock();
 		if (gen == cancel_gen) { st.state = QWL_CLIP_DOWNLOADING; st.progress = 0; }
@@ -321,7 +357,7 @@ static int Resolve_Job(void *p)
 		who.gen = gen;
 		who.cancel = &cancel_gen;
 		who.progress = &st.progress;
-		if (!Download(&who, url, file, err, sizeof(err))) {
+		if (!Download(&who, r.url, file, err, sizeof(err))) {
 			Fail(gen, err);
 			return 0;
 		}
@@ -329,7 +365,7 @@ static int Resolve_Job(void *p)
 	Lock();
 	if (gen == cancel_gen) {
 		strlcpy(demo_path, file, sizeof(demo_path));
-		demo_offset = offset;
+		demo_offset = r.offset;
 		st.state = QWL_CLIP_STARTING;
 		st.progress = 0;
 	}

@@ -13,11 +13,12 @@ Counts are as of this file's last edit.
     live relay.
   - `gcc -fanalyzer` (the check's) reaches only the engine files the tests
     build natively; the rest need the engine.
-  - Parsers of outside data with no test or fuzz target: the match session
-    (`MM_ParseSession`, `qwl_api_matchmaking.c`), the voice
-    ticket (`qwl_api_voice.c`), the clip resolver's answer (`qwl_clip.c`),
-    the session and prefs files (`qwl_api.c`), and KTX's `//qwl orb` line
-    (`QWL_Orb_Tell`, `qwl_orb.c`: split from the engine-tied unit to test it).
+  - Parsers of outside data with no test or fuzz target: the clip
+    resolver's answers (`Resolve_Match` / `Resolve_Analysis`, `qwl_clip.c`),
+    the session and prefs files (`qwl_api.c`), the queue's heartbeat
+    (`MM_Beat`, `qwl_api_matchmaking.c`: reached only once you're queued),
+    and KTX's `//qwl orb` line (`QWL_Orb_Tell`, `qwl_orb.c`). The first two
+    and the last need splitting from the engine-tied units to be tested.
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
@@ -53,11 +54,10 @@ Counts are as of this file's last edit.
   `qwl_avatars.h` and `qwl_facets.h` define static tables. `qwl_font.h`
   reaches every page through `qwl_menu.h`. Move them to the catalog's
   `extern` + `.c` pattern.
-- **Long functions:** 10 run over 100 lines. The longest are model drawing
-  and parsing, the replay frame, the tournament INFORMATION tab, and two
-  JSON parsers.
-- **Nesting:** about 15 functions nest past three, the `Parse_*` functions
-  in `qwl_api_games.c` among them.
+- **Long functions:** 5 run over 100 lines: model drawing
+  (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), SET UP
+  YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`) and its glyphs
+  page (`Glyphs_Draw`).
 - **Parameters:** 125 function definitions take more than five, most of
   them draw calls (`UI_Model` and `UI_Chips` take 11).
 - **Long lines:** about 640 lines (`.c` and `.h`) run past 140 columns at

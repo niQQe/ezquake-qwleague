@@ -116,12 +116,13 @@ static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 	}
 	if (json_is_object(series)) {
 		json_t *score = json_object_get(series, "score"), *maps = json_object_get(series, "maps"), *mp;
-		int a = (int)json_integer_value(json_array_get(score, 0)), b = (int)json_integer_value(json_array_get(score, 1));
+		int a = QWLA_JIntAt(score, 0), b = QWLA_JIntAt(score, 1);
 		out->score_us = my_team == 2 ? b : a;
 		out->score_them = my_team == 2 ? a : b;
 		out->won = QWLA_JInt(series, "winner_team") == my_team;
 		json_array_foreach(maps, i, mp) {
-			if (out->map_count < 3) QWLA_CopyStr(mp, "map", out->maps[out->map_count++], sizeof(out->maps[0]));
+			if (out->map_count < (int)(sizeof(out->maps) / sizeof(out->maps[0])))
+				QWLA_CopyStr(mp, "map", out->maps[out->map_count++], sizeof(out->maps[0]));
 		}
 	}
 	else {
@@ -404,6 +405,50 @@ static void Parse_Relics(json_t *r, void *o)
 	}
 }
 
+#define CLIP_RX_CAP 100000000   // a reaction's count at most (QWL_REACTIONS of them still sum within an int)
+
+// A reaction's index in qwl_reaction_ids, -1 for one the client doesn't know.
+static int ReactionIndex(const char *id)
+{
+	int x;
+	for (x = 0; x < QWL_REACTIONS; x++) if (!strcmp(id, qwl_reaction_ids[x])) return x;
+	return -1;
+}
+
+// A clip's reactions: each one the client knows counted (0..CLIP_RX_CAP),
+// their sum, and the one you picked (-1 none).
+static void Clip_Reactions(json_t *e, qwl_clip_t *c)
+{
+	json_t *rv, *my = json_object_get(e, "my_reaction");
+	const char *rk;
+	json_object_foreach(json_object_get(e, "reactions"), rk, rv) {
+		json_int_t n = json_integer_value(rv);
+		int x = ReactionIndex(rk);
+		if (x < 0) continue;   // one the client doesn't know: not counted
+		c->rx[x] = n < 0 ? 0 : n > CLIP_RX_CAP ? CLIP_RX_CAP : (int)n;
+		c->reactions += c->rx[x];
+	}
+	c->mine = json_is_string(my) ? ReactionIndex(json_string_value(my)) : -1;
+}
+
+// The match a clip's cut from (m): its id, map and mode, when it was played,
+// whether its demo can be had, who it was against.
+static void Clip_Match(json_t *m, qwl_clip_t *c)
+{
+	json_t *opp;
+	size_t k;
+	c->match_id = QWLA_JInt(m, "id");
+	QWLA_CopyStr(m, "map", c->map, sizeof(c->map));
+	QWLA_CopyStr(m, "mode", c->mode, sizeof(c->mode));
+	c->received_at = (double)json_integer_value(json_object_get(m, "received_at"));
+	c->has_demo = json_is_true(json_object_get(m, "has_demo"));
+	json_array_foreach(json_object_get(m, "opponents"), k, opp) {
+		if (!json_is_string(opp)) continue;
+		if (c->opponents[0]) strlcat(c->opponents, ", ", sizeof(c->opponents));
+		strlcat(c->opponents, json_string_value(opp), sizeof(c->opponents));
+	}
+}
+
 static void Parse_Clips(json_t *r, void *o)
 {
 	qwl_clips_t *a = (qwl_clips_t *)o;
@@ -412,10 +457,6 @@ static void Parse_Clips(json_t *r, void *o)
 	a->total = QWLA_JInt(r, "total");
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		qwl_clip_t *c;
-		json_t *m = json_object_get(e, "match"), *opp, *re;
-		const char *rk;
-		json_t *rv;
-		size_t k;
 		if (a->count >= QWL_CLIPS_MAX) break;
 		c = &a->items[a->count++];
 		c->id = QWLA_JInt(e, "id");
@@ -428,34 +469,8 @@ static void Parse_Clips(json_t *r, void *o)
 		QWLA_CopyStr(e, "perspective", c->perspective, sizeof(c->perspective));
 		QWLA_CopyStr(e, "perspective_user", c->perspective_user, sizeof(c->perspective_user));
 		QWLA_CopyStr(e, "owner", c->owner, sizeof(c->owner));
-		c->match_id = QWLA_JInt(m, "id");
-		QWLA_CopyStr(m, "map", c->map, sizeof(c->map));
-		QWLA_CopyStr(m, "mode", c->mode, sizeof(c->mode));
-		c->received_at = (double)json_integer_value(json_object_get(m, "received_at"));
-		c->has_demo = json_is_true(json_object_get(m, "has_demo"));
-		json_array_foreach(json_object_get(m, "opponents"), k, opp) {
-			if (!json_is_string(opp)) continue;
-			if (c->opponents[0]) strlcat(c->opponents, ", ", sizeof(c->opponents));
-			strlcat(c->opponents, json_string_value(opp), sizeof(c->opponents));
-		}
-		re = json_object_get(e, "reactions");
-		c->mine = -1;
-		{
-			int x;
-			json_object_foreach(re, rk, rv) {
-				int n = (int)json_integer_value(rv);
-				for (x = 0; x < QWL_REACTIONS && strcmp(rk, qwl_reaction_ids[x]); x++) {}
-				if (x == QWL_REACTIONS) continue;   // one the client doesn't know: not counted
-				n = max(0, n);
-				c->rx[x] = n;
-				c->reactions += n;
-			}
-			if (json_is_string(json_object_get(e, "my_reaction"))) {
-				const char *my = json_string_value(json_object_get(e, "my_reaction"));
-				for (x = 0; x < QWL_REACTIONS && strcmp(my, qwl_reaction_ids[x]); x++) {}
-				c->mine = x < QWL_REACTIONS ? x : -1;
-			}
-		}
+		Clip_Match(json_object_get(e, "match"), c);
+		Clip_Reactions(e, c);
 	}
 }
 
@@ -501,12 +516,15 @@ typedef struct { int clip_id, r; } qwl_react_t;
 static int React_Job(void *p)
 {
 	qwl_react_t q = *(qwl_react_t *)p;
-	char buf[512], err[160], path[64], body[48];
+	char buf[512], err[160], path[64];
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
+	json_t *o = q.r >= 0 ? json_pack("{ss}", "emoji", qwl_reaction_ids[q.r]) : NULL;
+	char *body = o ? json_dumps(o, JSON_COMPACT) : NULL;
 	free(p);
+	if (o) json_decref(o);
 	snprintf(path, sizeof(path), "/api/clips/%d/reaction", q.clip_id);
-	if (q.r >= 0) snprintf(body, sizeof(body), "{\"emoji\":\"%s\"}", qwl_reaction_ids[q.r]);
-	QWLA_Request(q.r >= 0 ? "PUT" : "DELETE", path, q.r >= 0 ? body : NULL, true, &out, NULL, err, sizeof(err));
+	if (q.r < 0 || body) QWLA_Request(q.r >= 0 ? "PUT" : "DELETE", path, body, true, &out, NULL, err, sizeof(err));   // (no body made: not sent)
+	free(body);
 	SDL_LockMutex(qwla_mutex);
 	Clips_React(q.clip_id, q.r, true);   // the server's word on it: fetched again, whatever it answered
 	SDL_UnlockMutex(qwla_mutex);

@@ -54,8 +54,10 @@ static int VoiceTicket_Job(void *p)
 		QWLA_CopyStr(root, "ticket", t.ticket, sizeof(t.ticket));
 		QWLA_CopyStr(root, "key", key, sizeof(key));
 		t.port = QWLA_JInt(root, "port");
-		// a ticket too long for its buffer would be cut, and the relay would refuse it as forged
-		if (t.host[0] && t.ticket[0] && json_string_length(json_object_get(root, "ticket")) < sizeof(t.ticket)
+		// a ticket too long for its buffer would be cut, and the relay would refuse it as forged; the
+		// host is resolved and sent to: letters, digits, '.' and '-' only (c-standard §12)
+		if (QWLA_Chars(t.host, ".-") && json_string_length(json_object_get(root, "host")) < sizeof(t.host) && t.ticket[0]
+		    && json_string_length(json_object_get(root, "ticket")) < sizeof(t.ticket)
 		    && t.port > 0 && t.port <= 65535 && B64Decode(key, t.key, sizeof(t.key)) == 16) {
 			t.state = QWL_VTICKET_READY;
 		}
