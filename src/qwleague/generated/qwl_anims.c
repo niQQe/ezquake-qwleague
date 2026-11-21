@@ -21,6 +21,8 @@ const qwl_anim_def_t qwl_anim_defs[] = {
 	{ "edgelive-us-beams-r", 48, 8, 12.000f, 0 },
 	{ "edgelive-us-shine", 70, 10, 10.000f, 0 },
 	{ "edgelive-us-shine-r", 70, 10, 10.000f, 0 },
+	{ "edgelive-white-beams", 48, 8, 12.000f, 0 },
+	{ "edgelive-white-shine", 70, 10, 10.000f, 0 },
 	{ "hexlive-molten-aura", 48, 8, 12.000f, 0 },
 	{ "hexlive-molten-band", 60, 10, 10.000f, 0 },
 	{ "hexlive-molten-pillar", 48, 8, 12.000f, 0 },

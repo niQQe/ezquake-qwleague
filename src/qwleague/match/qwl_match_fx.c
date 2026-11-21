@@ -2,7 +2,7 @@
 QWLeague match — the light the flow's views are lit with: a side's colour
 along its edge of the screen (a glare, or the hex frames' column laid along
 it), the blast the intro's VS and a series' score are born of, the map just
-played under it all; a tournament's name slammed in as a match's title.
+played under it all; a tournament's name lit as a match's title.
 */
 
 #include "qwl_match_internal.h"
@@ -41,6 +41,15 @@ played under it all; a tournament's name slammed in as a match's title.
 #define TT_SHINE_T         0.9f       // ...crossing them in this long...
 #define TT_SHINE_W         0.7f       // ...this many of their height wide, leaning this much across its height
 #define TT_SHINE_LEAN      0.55f
+#define TT_STROBE_REACH    1.5f       // a strobe off the screen's left edge behind them (edgelive-white: the hex frames' light laid
+                                      // along it, its beams dying out on the way): reaching this many of their width past their left
+                                      // (the beams then end about their end), this many of their height tall...
+#define TT_STROBE_H        1.3f
+#define TT_STROBE_FADE     0.25f      // ...fading in over this much of its height from its top and its foot (in slices)...
+#define TT_STROBE_SLICES   20
+#define TT_STROBE_IN       0.45f      // ...shooting out over this as they open...
+#define TT_STROBE_BEAMS_A  0.6f       // ...its beams this strong, its shine (paled) this
+#define TT_STROBE_SHINE_A  0.5f
 
 // Light added over the screen, its colour, this strong (UI_BlendAdd's).
 void MatchFx_Light(float x, float y, float w, float h, const char *pic, color_t c, float a)
@@ -258,6 +267,30 @@ static void TT_Face(const tt_words_t *wd, float heat)
 	}
 }
 
+// A strobe of the tournament's light off the screen's left edge toward them,
+// from `top` to `bot`, `reach` long: the hex frames' living light laid along
+// the edge (beams swelling and dying back on their own beats, white ones
+// coming and going), fading out toward its top and foot (a slice at a time,
+// each clipped: light can't be faded by a mask). Behind them.
+static void TT_Strobe(const tt_words_t *wd, float top, float bot, float reach)
+{
+	qwl_rect_t sheet = Rect(0, top, reach * 1.1f, bot - top);   // (past the clip: a frame's last column bleeds the next's edge)
+	color_t pale = ColorMix(wd->hue, COL_WHITE, 0.6f);
+	float sh = (bot - top) / TT_STROBE_SLICES;
+	int j;
+	if (reach < 1 || bot <= top) return;
+	UI_BlendAdd();
+	for (j = 0; j < TT_STROBE_SLICES; j++) {
+		float edge = Clamp01(min(j + 0.5f, TT_STROBE_SLICES - j - 0.5f) / (TT_STROBE_SLICES * TT_STROBE_FADE));
+		float k = edge * edge * (3 - 2 * edge);
+		UI_ClipBegin(Rect(0, top + j * sh, reach, sh + 1));
+		UI_AnimBlendTint(sheet, "edgelive-white-beams", wd->hue, TT_STROBE_BEAMS_A * k);
+		UI_AnimBlendTint(sheet, "edgelive-white-shine", pale, TT_STROBE_SHINE_A * k);
+		UI_ClipEnd();
+	}
+	UI_BlendNormal();
+}
+
 // The way in, t seconds in: a blade of light drawn across where they stand,
 // flares at its ends, opening into them. Their open half-height (of theirs)
 // in *open; how white-hot they still are.
@@ -329,7 +362,7 @@ float MatchFx_TourTitle(const qwl_lockup_t *L, float *w)
 	char l1[64], l2[64], num[8];
 	tt_words_t wd;
 	double at = UI_AnimTime();
-	float y = L->y, t = L->t, open, heat;
+	float y = L->y, t = L->t, open, heat, reach;
 	float breath = 0.85f + 0.15f * (float)(0.6 * sin(at * 1.3) + 0.4 * sin(at * 2.9 + 1));   // (two paces: never quite the same)
 	TourLockup(L->name, l1, l2, num, sizeof(l1));
 	*w = 0;
@@ -346,6 +379,8 @@ float MatchFx_TourTitle(const qwl_lockup_t *L, float *w)
 	wd.w = UI_TextWidth(wd.b, l2);
 	wd.hue = TourHue(L->slug, 255);
 	*w = max(*w, wd.w);
+	reach = (L->x + wd.w * TT_STROBE_REACH) * EaseOutCubic(Clamp01((t - TT_OPEN_AT * 0.5f) / TT_STROBE_IN));
+	TT_Strobe(&wd, wd.y + wd.cap * (1 - TT_STROBE_H) / 2, wd.y + wd.cap * (1 + TT_STROBE_H) / 2, reach);   // (centred on them)
 	heat = TT_Blade(&wd, t, &open);
 	if (open > 0) {   // opening out from the blade
 		float cy = wd.y + wd.cap / 2, hh = wd.cap * (0.5f + TT_GLOW_RINGS * 0.1f) * open;

@@ -4,8 +4,10 @@ the web's LobbyStage, AntilagPanel and ServerSwapPanel): what it is in the
 mode's place (the tournament's name, the sides' names under the ready
 check's), and its lobby's controls along the room's top right — ANTILAG (the
 antilag vote: anyone in the lobby raises it, it carries only if everyone
-accepts), SERVER (a server swap: one side proposes, the other accepts) and
-LEAVE LOBBY (back any time till it's over) — each in the client's dialog.
+accepts) and SERVER (a server swap: one side proposes, the other accepts),
+each in the client's dialog — with where they stand under them; LEAVE
+LOBBY in red at the bottom right, across from your team's voice (out of the
+lobby: no longer a voter, free to queue; back any time till it's over).
 Its veto is the lobby's (qwl_match_veto.c); the rest of its way, a queued
 match's. qwl_mock veto: a made-up fixture's lobby, played out here.
 */
@@ -154,15 +156,15 @@ static qbool Ar_SwapOpen(const qwl_mm_t *mt)
 // ---------------------------------------------------------------------------
 // the controls along the room's top right
 
-// A control: a button its label wide, ending at `right`; where its left edge is.
-static float Ar_Control(float right, float y, int id, const char *label)
+// A control: a button of `kind` its label wide, ending at `right`; where its left edge is.
+static float Ar_Control(float right, float y, int id, qwl_button_t kind, const char *label)
 {
 	qwl_text_t t = TLabel(AR_BTN_H * 0.32f, COL_FG);   // (UI_Button's label)
 	float tw, w;
 	t.track = 0.2f;
 	tw = UI_TextWidth(t, label) + AR_BTN_PAD;
 	w = max(tw, (float)AR_BTN_MIN);
-	UI_Button(id, Rect(right - w, y, w, AR_BTN_H), BTN_MUTED, label, 0);
+	UI_Button(id, Rect(right - w, y, w, AR_BTN_H), kind, label, 0);
 	return right - w;
 }
 
@@ -277,9 +279,8 @@ void Arranged_Controls(float dy, float e)
 	float old, x = CW - ROOM_SIDE_X, y = BAR_H + ROOM_MODE_Y + dy;
 	if (!Match_Arranged() || e <= 0) return;
 	old = PushAlpha(e);
-	x = Ar_Control(x, y, HIT_AR_LEAVE, "LEAVE LOBBY") - AR_BTN_GAP;
-	if (Ar_SwapOpen(mt)) x = Ar_Control(x, y, HIT_AR_SERVER, "CHANGE SERVER") - AR_BTN_GAP;   // (where it's played: its plate, Ar_Plates)
-	if (mt->al_offered) Ar_Control(x, y, HIT_AR_ANTILAG, "ANTILAG VOTE");   // (where it stands: its plate under them, Ar_Plates)
+	if (Ar_SwapOpen(mt)) x = Ar_Control(x, y, HIT_AR_SERVER, BTN_MUTED, "CHANGE SERVER") - AR_BTN_GAP;   // (its plate: Ar_Plates)
+	if (mt->al_offered) Ar_Control(x, y, HIT_AR_ANTILAG, BTN_MUTED, "ANTILAG VOTE");   // (where it stands: its plate, Ar_Plates)
 	PopAlpha(old);
 }
 
@@ -333,6 +334,15 @@ void Arranged_Asks(float dy, float e)
 	old = PushAlpha(e);
 	y = Ar_Plates(mt, right, y);
 	Ar_Asks(mt, right, y + AR_ASK_GAP * 2);
+	PopAlpha(old);
+}
+
+void Arranged_Leave(qwl_rect_t r, float e)
+{
+	float old;
+	if (!Match_Arranged() || e <= 0) return;
+	old = PushAlpha(e);
+	Ar_Control(r.x + r.w, r.y + (r.h - AR_BTN_H) / 2, HIT_AR_LEAVE, BTN_DANGER, "LEAVE LOBBY");
 	PopAlpha(old);
 }
 

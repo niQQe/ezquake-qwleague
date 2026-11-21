@@ -54,6 +54,7 @@ float       Arranged_Lockup(float x, float y, float *w);
 void        Arranged_Controls(float dy, float e);
 // ...where it's played under them, the questions waiting on you a card each under that (a view's last but its dialogs)
 void        Arranged_Asks(float dy, float e);
+void        Arranged_Leave(qwl_rect_t r, float e);   // ...LEAVE LOBBY, red, at r's right, centred down it
 void        Arranged_DrawDialogs(void);
 qbool       Arranged_Click(int id);
 qbool       Arranged_Key(int key);   // a dialog up: it has the keys (ESC shuts it)
@@ -409,10 +410,11 @@ void  MatchFx_SideEdge(qbool right, float e);                   // a side's ligh
 void  MatchFx_EdgeLight(qbool right, float reach, float k);     // ...the hex frames' column laid along it, reaching in this far (of the width)
 void  MatchFx_MapGround(const char *map, float zoom, float e, float dim);   // a map's shot filling the screen (zoom times), a shade over it
 // A tournament's name as a match's title, L->t seconds since it came up (L's
-// x, y, big, name, slug, top): a blade of light drawn across where it stands
-// opening into its last words, white-hot, cooling to a face paling to the
-// tournament's colour, glowing in it; a shine through them now and then.
-// Its bottom; its width in *w.
+// x, y, big, name, slug, top): the hex frames' light strobing off the
+// screen's left edge behind its last words, in the tournament's colour; a
+// blade of light drawn across where they stand opening into them, white-hot,
+// cooling to a face paling to that colour, glowing in it; a shine through
+// them now and then. Its bottom; its width in *w.
 float MatchFx_TourTitle(const qwl_lockup_t *L, float *w);
 #define MATCH_VS_ASPECT (420 / 640.0f)   // the VS mark's height over its width (vs-mark)
 

@@ -2084,7 +2084,8 @@ def _hexhero(name, part):
     return _rgba_from(fa[..., :3] * 255, fa[..., 3] * (1 - inside) * above)
 
 
-EDGELIVE = {'us': dict(c=0x4aa8ff, seed=11), 'them': dict(c=0xff5a4a, seed=23)}   # (qwl_match.h's MATCH_HEX_US / _THEM)
+EDGELIVE = {'us': dict(c=0x4aa8ff, seed=11), 'them': dict(c=0xff5a4a, seed=23),   # (qwl_match.h's MATCH_HEX_US / _THEM)
+            'white': dict(c=0xffffff, seed=37)}   # ...white, tinted where it's drawn (a tournament's title: off the left edge only)
 EL_ALONG, EL_REACH = 288, 200
 
 def edgelive(side, kind):
@@ -2532,7 +2533,8 @@ def manifest(st):
     for sd_ in EDGELIVE:   # the series' score: each side's light standing on its edge of the screen (the right's flipped)
         for kd_ in ('beams', 'shine'):
             m[f'edgelive-{sd_}-{kd_}'] = (lambda sd_=sd_, kd_=kd_: edgelive(sd_, kd_))
-            m[f'edgelive-{sd_}-{kd_}-r'] = (lambda sd_=sd_, kd_=kd_: edgelive_r(sd_, kd_))
+            if sd_ != 'white':
+                m[f'edgelive-{sd_}-{kd_}-r'] = (lambda sd_=sd_, kd_=kd_: edgelive_r(sd_, kd_))
     m['vs-mark'] = vs_mark   # the way into a game: VS
     m['vs-mark-white'] = lambda: _white(vs_mark().getchannel('A'))   # ...white-hot, as the blast gives birth to it
     m['fuse-flare'] = fuse_flare   # the lobby's countdown: its bars' burning ends

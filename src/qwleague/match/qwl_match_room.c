@@ -23,8 +23,8 @@ sunk (the decider, or not needed once it's decided). Under them where the
 game stands: warming up, starting, on, or, off its server, the time left
 to get back in red. Getting back into the game is the queue box's (RESUME /
 REJOIN / READY), under it all as on every page; going anywhere else is the
-nav's. An arranged match's controls (ANTILAG, SERVER, LEAVE LOBBY) along
-the top right, its refusals where the game's state is said.
+nav's. An arranged match's controls (ANTILAG, SERVER) along the top right,
+LEAVE LOBBY at the bottom right across from your team's voice, its refusals where the game's state is said.
 */
 
 #include "qwl_match_internal.h"
@@ -321,7 +321,8 @@ static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right,
 
 // The sides on the band: yours on the left, theirs on the right, each
 // centred on it (your teammates' voice on their portraits); your team's
-// voice a box of its own under your side, its top level with the queue box's.
+// voice a box of its own under your side, its top level with the queue box's;
+// an arranged match's LEAVE LOBBY across from it, under theirs.
 void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 {
 	int side = ro->n_us, total = ro->n;
@@ -338,6 +339,11 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 		UI_Drop(vb, 18, 0.7f);
 		MatchVoice_Bar(vb);
 		PopAlpha(old);
+	}
+	{
+		const qwl_match_frame_t *mf = Match_Frame();
+		float lx = mf->queue_box.x + mf->queue_box.w + ROOM_VOICE_GAP;
+		Arranged_Leave(Rect(lx + ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top, CW - ROOM_SIDE_X - lx, ROOM_VOICE_H), e);
 	}
 }
 
@@ -477,7 +483,7 @@ void Room_Draw(void)
 	// the maps as tall as the sides allow (the frames clear them both), no taller than the room has
 	Room_Ground(ArriveIn(t, 0, ROOM_IN_T));
 	mode = Room_Mode(ArriveIn(t, 0, ROOM_IN_T), ROOM_MODE_DY);
-	Arranged_Controls(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's: ANTILAG, SERVER, LEAVE LOBBY)
+	Arranged_Controls(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's: ANTILAG, SERVER)
 	games = max(max(g->bestof, g->map_count), g->map_index + 1);   // (as ACTIVE GAMES counts them)
 	games = bound(1, games, QWL_FEED_MAPS);
 	sides = Room_SideH(max(ro->n_us, ro->n - ro->n_us));

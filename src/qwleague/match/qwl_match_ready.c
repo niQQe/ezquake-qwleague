@@ -180,7 +180,7 @@ static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 	old = PushAlpha(in);
 	if (Match_Arranged()) {   // its lobby: left (and come back to) any time, so said beside the button
 		qwl_rect_t leave = Rect(b.x + b.w + RM_LEAVE_GAP, b.y + (b.h - RM_LEAVE_H) / 2, RM_LEAVE_W, RM_LEAVE_H);
-		UI_Button(HIT_RM_LEAVE, leave, BTN_MUTED, "LEAVE LOBBY", 0);
+		UI_Button(HIT_RM_LEAVE, leave, BTN_DANGER, "LEAVE LOBBY", 0);
 	}
 	if (s == Q_FOUND) {
 		UI_GrowBegin(HIT_READY, b);

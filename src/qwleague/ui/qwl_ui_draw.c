@@ -783,6 +783,15 @@ qbool UI_AnimBlend(qwl_rect_t r, const char *name, float alpha)
 	return true;
 }
 
+qbool UI_AnimBlendTint(qwl_rect_t r, const char *name, color_t tint, float alpha)
+{
+	qbool known;
+	pic_tint = tint; pic_tinted = true;
+	known = UI_AnimBlend(r, name, alpha);
+	pic_tinted = false;
+	return known;
+}
+
 // Rounded panel from a 3x3 slice of a baked 96px rounded square (rr-*.png
 // solid, rim-*.png outline). radius is the displayed corner size.
 void UI_NineSlice(qwl_rect_t r, float radius, const char *name, float alpha)
