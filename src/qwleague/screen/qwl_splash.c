@@ -123,11 +123,11 @@ typedef struct {
 } sp_place_t;
 
 static const qwl_fx_t sp_strike = {   // a strike's sparks: thrown out, falling, cooling
-	"ember", UI_FX_HEX, 0, 0.03f, 0, 16, 0.55f, 0.25f, 1.3f, 0.7f, UI_FX_OUTWARD, 0, 1.1f, 2.4f,
+	"glow-white", UI_FX_HEX, 0, 0.03f, 0, 16, 0.55f, 0.25f, 1.3f, 0.7f, UI_FX_OUTWARD, 0, 1.1f, 2.4f,
 	0.03f, 0.006f, 0, 0, 0xfff1c8, 0xff4a14, 1, false,
 };
 static const qwl_fx_t sp_burst = {    // the lock's: a ring of them flung wide
-	"ember", UI_FX_HEX, 0.3f, 0.42f, 0, 56, 0.9f, 0.4f, 1.9f, 0.9f, UI_FX_OUTWARD, 0, 0.45f, 1.8f,
+	"glow-white", UI_FX_HEX, 0.3f, 0.42f, 0, 56, 0.9f, 0.4f, 1.9f, 0.9f, UI_FX_OUTWARD, 0, 0.45f, 1.8f,
 	0.026f, 0.004f, 0, 0, 0xffffff, 0xff5a1f, 1, false,
 };
 
