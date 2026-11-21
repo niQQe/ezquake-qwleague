@@ -865,3 +865,69 @@ void Draw_FacetBand(qwl_rect_t r, color_t c, float alpha, int fade, float tile)
 	for (k = 0; k < n; k++) Draw_FacetWaves(r, FacetTile(r, tw, fade, k), c, fade);
 	PopAlpha(o);
 }
+
+// ---------------------------------------------------------------------------
+// a kickoff being picked (a challenge's: a tournament fixture's, a prac's)
+
+#define KICKOFF_STEP     (15 * 60)   // its steps: a quarter of an hour (every zone's offset is a whole number of them)...
+#define KICKOFF_LEAD     3600        // ...the first offered this far ahead, rounded up to a step (the web's)...
+#define KICKOFF_DAYS_MAX 30          // ...and none more than this many days out
+#define KICKOFF_ROW_GAP  WP(10)      // the picker (KICKOFF_PICKER_H tall): its two rows this far apart, each the rest's half
+#define KICKOFF_ROW_H    ((KICKOFF_PICKER_H - KICKOFF_ROW_GAP) / 2)
+
+double Kickoff_First(void)
+{
+	double t = (double)time(NULL) + KICKOFF_LEAD;
+	return ceil(t / KICKOFF_STEP) * KICKOFF_STEP;
+}
+
+// `to` held between the next quarter and KICKOFF_DAYS_MAX days out.
+static double Kickoff_Clamp(double to)
+{
+	double lo = ceil((double)time(NULL) / KICKOFF_STEP) * KICKOFF_STEP + KICKOFF_STEP;
+	double hi = floor(((double)time(NULL) + KICKOFF_DAYS_MAX * 86400.0) / KICKOFF_STEP) * KICKOFF_STEP;
+	return bound(lo, to, hi);
+}
+
+// `at` moved dir days (the calendar's: through mktime, so a clock change keeps its hour).
+static double Kickoff_Day(double at, int dir)
+{
+	struct tm tm;
+	time_t t;
+	if (!LocalTmAt(at, &tm)) return at;
+	tm.tm_mday += dir;
+	tm.tm_isdst = -1;
+	if ((t = mktime(&tm)) == (time_t)-1) return at;
+	return Kickoff_Clamp((double)t);
+}
+
+// A stepper: its value between two chevrons, pressing either moves it.
+static void Kickoff_Stepper(qwl_rect_t r, int prev, int next, const char *value)
+{
+	qwl_text_t v = THead(WP(20), COL_WHITE);
+	UI_NineSlice(r, WP(8), "rr-bg", 1.0f);
+	UI_ChevronButton(prev, Rect(r.x + WP(6), r.y + WP(6), r.h - WP(12), r.h - WP(12)), -1);
+	UI_ChevronButton(next, Rect(r.x + r.w - r.h + WP(6), r.y + WP(6), r.h - WP(12), r.h - WP(12)), 1);
+	UI_TextBox(r, v, HA_CENTER, VA_MIDDLE, value);
+}
+
+float Draw_KickoffPicker(qwl_rect_t r, double at, int base)
+{
+	Kickoff_Stepper(Rect(r.x, r.y, r.w, KICKOFF_ROW_H), base, base + 1, FmtDate(at, "%A %d %B"));
+	Kickoff_Stepper(Rect(r.x, r.y + KICKOFF_ROW_H + KICKOFF_ROW_GAP, r.w, KICKOFF_ROW_H), base + 2, base + 3, FmtDate(at, "%H:%M"));
+	return KICKOFF_PICKER_H;
+}
+
+double Kickoff_Click(double at, int id, int base)
+{
+	if (id == base || id == base + 1) return Kickoff_Day(at, id == base ? -1 : 1);
+	if (id == base + 2 || id == base + 3) return Kickoff_Clamp(at + (id == base + 2 ? -KICKOFF_STEP : KICKOFF_STEP));
+	return at;
+}
+
+double Kickoff_Key(double at, int key)
+{
+	if (key == K_LEFTARROW || key == K_RIGHTARROW) return Kickoff_Clamp(at + (key == K_RIGHTARROW ? KICKOFF_STEP : -KICKOFF_STEP));
+	if (key == K_UPARROW || key == K_DOWNARROW) return Kickoff_Day(at, key == K_UPARROW ? 1 : -1);
+	return at;
+}

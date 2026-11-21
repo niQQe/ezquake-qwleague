@@ -11,14 +11,10 @@ siblings: qwl_page_tourn.h.
 
 #include "qwl_page_tourn.h"
 
-#define TP_STEP     (15 * 60)    // a kickoff's steps: a quarter of an hour (every zone's offset is a whole number of them)...
-#define TP_LEAD     3600         // ...the first offered this far ahead, rounded up to a step (the web's)...
-#define TP_DAYS_MAX 30           // ...and none more than this many days out
 #define TP_BTN_W    WP(132)      // a strip's buttons...
 #define TP_BTN_H    WP(28)
 #define TP_BTN_GAP  WP(8)
 #define TP_DLG_W    WP(560)      // the dialogs: this wide...
-#define TP_PICK_H   WP(46)       // ...the kickoff's two rows this tall each
 #define TP_REASON_W 60           // the reason's edit box: its visible width, in characters
 
 typedef enum { TD_NONE, TD_CHALLENGE, TD_CANCEL } qwl_tdlg_t;
@@ -163,34 +159,6 @@ float Draw_TYours(float x0, float y, float w, const qwl_tfixes_t *F)
 // ---------------------------------------------------------------------------
 // the dialogs: the kickoff picked, the reason a match is called off
 
-// The first kickoff to offer: TP_LEAD from now, up to the next step.
-static double TP_FirstKickoff(void)
-{
-	double t = (double)time(NULL) + TP_LEAD;
-	return ceil(t / TP_STEP) * TP_STEP;
-}
-
-// The picked kickoff set to `to`, held between the next step and
-// TP_DAYS_MAX days out.
-static void TP_Kickoff(double to)
-{
-	double lo = ceil((double)time(NULL) / TP_STEP) * TP_STEP + TP_STEP;
-	double hi = floor(((double)time(NULL) + TP_DAYS_MAX * 86400.0) / TP_STEP) * TP_STEP;
-	tp_dlg.kickoff = bound(lo, to, hi);
-}
-
-// ...moved a day (the calendar's: through mktime, so a clock change keeps its hour).
-static void TP_KickoffDay(int dir)
-{
-	struct tm tm;
-	time_t t;
-	if (!LocalTmAt(tp_dlg.kickoff, &tm)) return;
-	tm.tm_mday += dir;
-	tm.tm_isdst = -1;
-	if ((t = mktime(&tm)) == (time_t)-1) return;
-	TP_Kickoff((double)t);
-}
-
 static void TP_Open(qwl_tdlg_t kind, int slot)
 {
 	memset(&tp_dlg, 0, sizeof(tp_dlg));
@@ -199,7 +167,7 @@ static void TP_Open(qwl_tdlg_t kind, int slot)
 	tp_dlg.challenge = tp_card[slot].challenge;
 	tp_dlg.at = tp_card[slot].kickoff;
 	strlcpy(tp_dlg.vs, tp_card[slot].vs, sizeof(tp_dlg.vs));
-	tp_dlg.kickoff = TP_FirstKickoff();
+	tp_dlg.kickoff = Kickoff_First();
 	CEditBox_Init(&tp_reason, TP_REASON_W, QWL_TCANCEL_CHARS < MAX_EDITTEXT ? QWL_TCANCEL_CHARS : MAX_EDITTEXT);
 	Sound_Play(QWL_SND_CONFIRM);
 }
@@ -210,16 +178,6 @@ static void TP_Close(void)
 	Sound_Play(QWL_SND_BACK);
 }
 
-// A stepper: its value between two chevrons, pressing either moves it.
-static void TP_Stepper(qwl_rect_t r, int prev, int next, const char *value)
-{
-	qwl_text_t v = THead(WP(20), COL_WHITE);
-	UI_NineSlice(r, WP(8), "rr-bg", 1.0f);
-	UI_ChevronButton(prev, Rect(r.x + WP(6), r.y + WP(6), r.h - WP(12), r.h - WP(12)), -1);
-	UI_ChevronButton(next, Rect(r.x + r.w - r.h + WP(6), r.y + WP(6), r.h - WP(12), r.h - WP(12)), 1);
-	UI_TextBox(r, v, HA_CENTER, VA_MIDDLE, value);
-}
-
 static void TP_DrawChallenge(qwl_rect_t room)
 {
 	qwl_text_t lab = TLabel(WP(8), COL_FG_DIM), body = TBody(WP(12), COL_FG_2);
@@ -227,10 +185,7 @@ static void TP_DrawChallenge(qwl_rect_t room)
 	lab.track = 0.3f;
 	UI_TextAt(room.x, y, lab, "KICKOFF");
 	y += WP(18);
-	TP_Stepper(Rect(room.x, y, room.w, TP_PICK_H), HIT_TO_DAY_PREV, HIT_TO_DAY_NEXT, FmtDate(tp_dlg.kickoff, "%A %d %B"));
-	y += TP_PICK_H + WP(10);
-	TP_Stepper(Rect(room.x, y, room.w, TP_PICK_H), HIT_TO_TIME_PREV, HIT_TO_TIME_NEXT, FmtDate(tp_dlg.kickoff, "%H:%M"));
-	y += TP_PICK_H + WP(14);
+	y += Draw_KickoffPicker(Rect(room.x, y, room.w, 0), tp_dlg.kickoff, HIT_TO_DAY_PREV) + WP(14);
 	UI_TextAt(room.x, y, lab, va("YOUR LOCAL TIME  -  %s", Up_Until(tp_dlg.kickoff)));
 	y += WP(26);
 	UI_Paragraph(room.x, y, body, room.w, WP(17),
@@ -261,7 +216,7 @@ void Draw_TPlayModal(float dt)
 	btn[1].kind = BTN_MUTED;
 	memset(&d, 0, sizeof(d));
 	d.w = TP_DLG_W;
-	d.h = cancel ? WP(96) : WP(18) + 2 * TP_PICK_H + WP(94);
+	d.h = cancel ? WP(96) : WP(18) + KICKOFF_PICKER_H + WP(84);
 	d.kicker = cancel ? "CANCEL THE MATCH" : "CHALLENGE";
 	d.title = va("VS %s", UI_Upper(tp_dlg.vs));
 	d.tone = cancel ? COL_LOSS : COL_ACCENT;
@@ -311,9 +266,8 @@ qbool TourPlay_Click(int id)
 	else if (id >= HIT_TO_ACTB0 && id <= HIT_TO_ACTB_LAST) TP_Act(id - HIT_TO_ACTB0, false);
 	else if (id == HIT_TO_DLG_OK) TP_Send();
 	else if (id == HIT_TO_DLG_NO) TP_Close();
-	else if (id == HIT_TO_DAY_PREV || id == HIT_TO_DAY_NEXT) { TP_KickoffDay(id == HIT_TO_DAY_NEXT ? 1 : -1); Sound_Play(QWL_SND_TICK); }
-	else if (id == HIT_TO_TIME_PREV || id == HIT_TO_TIME_NEXT) {
-		TP_Kickoff(tp_dlg.kickoff + (id == HIT_TO_TIME_NEXT ? TP_STEP : -TP_STEP));
+	else if (id >= HIT_TO_DAY_PREV && id <= HIT_TO_TIME_NEXT) {
+		tp_dlg.kickoff = Kickoff_Click(tp_dlg.kickoff, id, HIT_TO_DAY_PREV);
 		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_TO_REASON) return true;   // (the field has the keys while the dialog's up)
@@ -327,7 +281,6 @@ qbool TourPlay_Key(int key, wchar unichar)
 	if (key == K_ESCAPE) TP_Close();
 	else if (key == K_ENTER || key == KP_ENTER) TP_Send();
 	else if (tp_dlg.kind == TD_CANCEL) CEditBox_Key(&tp_reason, key, unichar);
-	else if (key == K_LEFTARROW || key == K_RIGHTARROW) TP_Kickoff(tp_dlg.kickoff + (key == K_RIGHTARROW ? TP_STEP : -TP_STEP));
-	else if (key == K_UPARROW || key == K_DOWNARROW) TP_KickoffDay(key == K_UPARROW ? 1 : -1);
+	else tp_dlg.kickoff = Kickoff_Key(tp_dlg.kickoff, key);
 	return true;   // (a dialog up has the keys)
 }

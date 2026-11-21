@@ -297,6 +297,17 @@ color_t TourHue(const char *slug, int a);
 void  TourLockup(const char *name, char *l1, char *l2, char *num, size_t n);
 typedef struct { float x, y, w, big, t; qbool center; const char *name, *slug; color_t top; } qwl_lockup_t;
 float Draw_TourLockup(const qwl_lockup_t *L);
+// A kickoff being picked (a challenge's): quarter hours, the first offered an
+// hour out, none past a month. The picker draws the day over the time, each
+// a stepper whose ids run from `base` (the day back, on; the time back, on),
+// at r's top across its width; its height. A click on one of them, or an
+// arrow key (left / right the time, up / down the day), gives the kickoff it
+// makes (anything else: `at` as it is). Main thread (FmtDate's ring).
+#define KICKOFF_PICKER_H WP(102)   // the picker's height (Draw_KickoffPicker's)
+double Kickoff_First(void);
+float  Draw_KickoffPicker(qwl_rect_t r, double at, int base);
+double Kickoff_Click(double at, int id, int base);
+double Kickoff_Key(double at, int key);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 #define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's
