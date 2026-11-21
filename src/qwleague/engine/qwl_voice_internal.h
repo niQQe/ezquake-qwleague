@@ -22,7 +22,7 @@ qwleague repo; the relay: backend/voice-go there.
 
 // ---- the wire (qwl_voice_net.c)
 
-#define QWLV_PROTO 1
+#define QWLV_PROTO 2   // the relay refuses another (qwl-voice, backend/voice-go)
 
 enum {   // packet types
 	QWLV_HELLO = 0x01, QWLV_WELCOME, QWLV_ROSTER, QWLV_VOICE, QWLV_STATE,
@@ -39,6 +39,8 @@ enum {   // BYE reasons
 };
 
 #define QWLV_HDR        11     // type, sid, counter
+#define QWLV_RAND       16     // each side's random bytes for a session's key (HELLO's, WELCOME's)
+#define QWLV_WHDR       (3 + QWLV_RAND + 8)   // WELCOME's header: type, sid, the relay's random bytes, counter
 #define QWLV_TAG        16     // AES-GCM's
 #define QWLV_IPUDP      28     // what IPv4 and UDP add to every packet (the rates shown count it)
 #define QWLV_MAXPKT     1400
@@ -46,8 +48,10 @@ enum {   // BYE reasons
 
 typedef struct qwlv_net_s qwlv_net_t;
 
-// The socket and the key; NULL with a reason in err when the host doesn't
-// resolve or the platform has no crypto for it.
+// The socket and the ticket's key (key: the API's, 16 bytes; copied, and wiped
+// at QWLV_Close); NULL with a reason in err when the host doesn't resolve or
+// the platform has no crypto for it. Each open is a connection of its own:
+// its own random bytes, so its own session key once a WELCOME comes.
 qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], char *err, size_t errn);
 void QWLV_Close(qwlv_net_t *n);
 
@@ -66,15 +70,18 @@ unsigned QWLV_R32(qwlv_r_t *r);
 unsigned long long QWLV_R64(qwlv_r_t *r);
 void QWLV_RStr(qwlv_r_t *r, char *out, size_t cap);
 
-// Sends: HELLO carries the ticket in the clear; everything after it is sealed
-// under the sid the WELCOME gave. True when it went (a bad body never goes).
+// Sends: HELLO carries the ticket in the clear, sealed under the ticket's key;
+// everything after it under the session's key (from the WELCOME), with the
+// sid it gave. True when it went (a bad body, or no session yet, never goes).
 int  QWLV_SendHello(qwlv_net_t *n, const char *ticket, unsigned flags);
 int  QWLV_Send(qwlv_net_t *n, int type, const qwlv_w_t *body);
 void QWLV_SetSid(qwlv_net_t *n, int sid);
 
 // The next authenticated packet, without waiting: its type, the opened body in
 // body (QWLV_MAXPKT + 1 bytes) and its length. 0 nothing waiting; -1 the relay
-// refused us in the clear, its reason in body as a C string.
+// refused us in the clear, its reason in body as a C string. A WELCOME starts
+// the session (its key from both sides' random bytes) and comes back without
+// the HELLO counter it echoed; one older than the session's own is dropped.
 int QWLV_Recv(qwlv_net_t *n, unsigned char *body, int *len);
 
 // ---- audio, both ways: 48 kHz mono, 20 ms Opus frames

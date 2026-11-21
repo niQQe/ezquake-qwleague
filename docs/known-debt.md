@@ -9,8 +9,9 @@ Counts are as of this file's last edit.
   - The thread sanitizer covers the API's cache, not the picture, stream
     and model loaders or voice's worker: those need the engine, and aren't
     split from it yet.
-  - The voice wire's AES-GCM (Windows' bcrypt) is tested only against a
-    live relay.
+  - The voice wire's AES-GCM and its session key's HMAC (Windows' bcrypt)
+    are tested only against a live relay (`tools/voice/qwl_voice_probe.c`),
+    with no known-answer test of the key (the relay's tests have its vector).
   - `gcc -fanalyzer` (the check's) reaches only the engine files the tests
     build natively; the rest need the engine.
   - Parsers of outside data with no test or fuzz target: the clip

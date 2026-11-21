@@ -3,16 +3,25 @@ In-client voice: the wire — one UDP socket to the relay, AES-128-GCM over
 every packet, the replay window, the body encoding. Siblings and the unit's
 shape: qwl_voice_internal.h.
 
-Packets (all integers little-endian):
+Packets (all integers little-endian; docs/voice.md in the backend is the
+spec). HELLO, sealed under the ticket's key (the API's), carries the ticket
+in the clear and this connection's random bytes (cn):
 
-  u8 type | u16 sid | u64 counter | AES-GCM(body) | 16-byte tag
+  u8 1 | u8 version | u16 len | ticket | cn[16] | u64 counter | AES-GCM(u8 flags) | tag
 
-the first 11 bytes authenticated as associated data, the nonce
-'Q' 'W' dir 0 | u64 counter with dir 'C' up and 'S' down, so the two
-directions never reuse a nonce under the one key. HELLO has no sid yet and
-carries the API's ticket in the clear instead:
+WELCOME answers with the relay's (sn); from then on everything is sealed
+under the session's own key, HMAC-SHA256(ticket key, "qwl-voice-session." cn
+sn)[:16], new for every connection, so its counters start at 1 and no nonce
+repeats however often a ticket comes back:
 
-  u8 1 | u8 version | u16 len | ticket | u64 counter | AES-GCM(u8 flags) | tag
+  u8 2 | u16 sid | sn[16] | u64 counter | AES-GCM(u64 HELLO counter echoed, body) | tag
+  u8 type | u16 sid | u64 counter | AES-GCM(body) | tag            (the rest)
+
+The header is the associated data; the nonce 'Q' 'W' dir 0 | u64 counter
+with dir 'C' up and 'S' down, so the two directions never reuse a nonce
+under one key. The relay lets a session in only once a packet sealed under
+its key proves it; a WELCOME is taken only if it answers a HELLO newer than
+the session's own.
 
 Windows only for now (the crypto is the OS's, bcrypt); elsewhere QWLV_Open
 says so and voice stays off.
@@ -34,16 +43,22 @@ says so and voice stays off.
 #ifndef STATUS_SUCCESS
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
 #endif
+#else
+typedef void *BCRYPT_KEY_HANDLE;   // (no crypto here: the calls below refuse)
 #endif
 
 struct qwlv_net_s {
 #ifdef _WIN32
 	SOCKET sock;
-	BCRYPT_ALG_HANDLE alg;
-	BCRYPT_KEY_HANDLE key;
+	BCRYPT_ALG_HANDLE alg, hmac;     // AES-GCM; HMAC-SHA256 (the session's key)
 #endif
-	int sid;
-	unsigned long long ctr;          // ours, up
+	BCRYPT_KEY_HANDLE tkey, key;     // the ticket's (HELLO); the session's (NULL till a WELCOME)
+	unsigned char traw[16];          // the ticket's key, the session key's root (wiped at close)
+	unsigned char cn[QWLV_RAND], sn[QWLV_RAND];   // ours, the relay's: the session's key
+	int sid, session;                // ...and whether there is one
+	unsigned long long hello_ctr;    // ours under the ticket's key: from random, climbing
+	unsigned long long welcomed;     // the HELLO counter the session's WELCOME answered
+	unsigned long long ctr;          // ours under the session's key: from 1
 	unsigned long long hi, bits;     // the replay window over theirs
 	int any;
 };
@@ -84,6 +99,24 @@ static int Accept(qwlv_net_t *n, unsigned long long c)
 	return 1;
 }
 
+// A WELCOME's echoed HELLO counter: newer than the session's own WELCOME
+// answered, and not one we haven't sent (a replayed old WELCOME is neither).
+static int Welcome_Fresh(const qwlv_net_t *n, unsigned long long echo)
+{
+	return echo > n->welcomed && echo <= n->hello_ctr;
+}
+
+// A new session's key: the replay window and our counter start over (the
+// relay's counter under it starts at 1).
+static void Session_Start(qwlv_net_t *n, const unsigned char sn[QWLV_RAND])
+{
+	memcpy(n->sn, sn, QWLV_RAND);
+	n->session = 1;
+	n->ctr = 0;
+	n->any = 0;
+	n->hi = n->bits = 0;
+}
+
 #ifdef _WIN32
 
 static void Nonce(unsigned char n[12], char dir, unsigned long long ctr)
@@ -95,7 +128,7 @@ static void Nonce(unsigned char n[12], char dir, unsigned long long ctr)
 	Put64(n + 4, ctr);
 }
 
-static int Seal(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
+static int Seal(BCRYPT_KEY_HANDLE key, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
                 const unsigned char *pt, int ptn, unsigned char *out)
 {
 	BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
@@ -110,11 +143,11 @@ static int Seal(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, uns
 	info.pbTag = out + ptn;
 	info.cbTag = QWLV_TAG;
 	// bcrypt wants a non-NULL buffer even for an empty body
-	if (BCryptEncrypt(n->key, ptn ? (PUCHAR)pt : dummy, ptn, &info, NULL, 0, ptn ? out : dummy, ptn, &got, 0) != STATUS_SUCCESS) return -1;
+	if (BCryptEncrypt(key, ptn ? (PUCHAR)pt : dummy, ptn, &info, NULL, 0, ptn ? out : dummy, ptn, &got, 0) != STATUS_SUCCESS) return -1;
 	return ptn + QWLV_TAG;
 }
 
-static int OpenSealed(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
+static int OpenSealed(BCRYPT_KEY_HANDLE key, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
                       const unsigned char *ct, int ctn, unsigned char *out)
 {
 	BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
@@ -132,8 +165,32 @@ static int OpenSealed(qwlv_net_t *n, const unsigned char *aad, int aadn, char di
 	info.cbAuthData = aadn;
 	info.pbTag = tag;
 	info.cbTag = QWLV_TAG;
-	if (BCryptDecrypt(n->key, len ? (PUCHAR)ct : dummy, len, &info, NULL, 0, len ? out : dummy, len, &got, 0) != STATUS_SUCCESS) return -1;
+	if (BCryptDecrypt(key, len ? (PUCHAR)ct : dummy, len, &info, NULL, 0, len ? out : dummy, len, &got, 0) != STATUS_SUCCESS) return -1;
 	return len;
+}
+
+static void Key_Free(BCRYPT_KEY_HANDLE k)
+{
+	if (k) BCryptDestroyKey(k);
+}
+
+// The session's key from the ticket's and both sides' random bytes, as an
+// AES-GCM key into *out (the caller's: Key_Free); 0 when bcrypt refused.
+static int Session_Key(qwlv_net_t *n, const unsigned char sn[QWLV_RAND], BCRYPT_KEY_HANDLE *out)
+{
+	static const char label[] = "qwl-voice-session.";
+	BCRYPT_HASH_HANDLE h = NULL;
+	unsigned char mac[32];
+	// (the casts: bcrypt's inputs aren't const; the key: the MAC's first 16 bytes, AES-128's)
+	int ok =BCryptCreateHash(n->hmac, &h, NULL, 0, n->traw, sizeof(n->traw), 0) == STATUS_SUCCESS
+	         && BCryptHashData(h, (PUCHAR)label, sizeof(label) - 1, 0) == STATUS_SUCCESS
+	         && BCryptHashData(h, n->cn, QWLV_RAND, 0) == STATUS_SUCCESS
+	         && BCryptHashData(h, (PUCHAR)sn, QWLV_RAND, 0) == STATUS_SUCCESS
+	         && BCryptFinishHash(h, mac, sizeof(mac), 0) == STATUS_SUCCESS
+	         && BCryptGenerateSymmetricKey(n->alg, out, NULL, 0, mac, 16, 0) == STATUS_SUCCESS;
+	if (h) BCryptDestroyHash(h);
+	SecureZeroMemory(mac, sizeof(mac));
+	return ok;
 }
 
 qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], char *err, size_t errn)
@@ -166,17 +223,18 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 		freeaddrinfo(res);
 		return NULL;
 	}
-	// our counter (the nonce) starts at random in the low 2^63, never from 0:
-	// a join that reuses a ticket (so its key) can't repeat a nonce an earlier
-	// one used, as a start from the clock could (set back, or the same tick),
-	// and climbing from there it never wraps
-	if (BCryptGenRandom(NULL, (PUCHAR)&n->ctr, sizeof(n->ctr), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != STATUS_SUCCESS) {
+	// HELLO's counter starts at random in the low 2^63: every connection of a
+	// ticket shares its key, and a start from the clock could repeat (set
+	// back, or the same tick); climbing from there it never wraps. cn: this
+	// connection's half of its session's key.
+	if (BCryptGenRandom(NULL, (PUCHAR)&n->hello_ctr, sizeof(n->hello_ctr), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != STATUS_SUCCESS
+	    || BCryptGenRandom(NULL, n->cn, QWLV_RAND, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != STATUS_SUCCESS) {
 		snprintf(err, errn, "Voice encryption isn't available on this system.");
 		freeaddrinfo(res);
 		free(n);
 		return NULL;
 	}
-	n->ctr >>= 1;
+	n->hello_ctr >>= 1;
 	n->sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (n->sock == INVALID_SOCKET || connect(n->sock, res->ai_addr, (int)res->ai_addrlen) != 0) {
 		snprintf(err, errn, "Couldn't open a connection to the voice server.");
@@ -188,9 +246,11 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 	freeaddrinfo(res);
 	ioctlsocket(n->sock, FIONBIO, &nb);
 	setsockopt(n->sock, SOL_SOCKET, SO_RCVBUF, (const char *)&buf, sizeof(buf));
+	memcpy(n->traw, key, sizeof(n->traw));   // (QWLV_Close wipes it, on every path from here)
 	if (BCryptOpenAlgorithmProvider(&n->alg, BCRYPT_AES_ALGORITHM, NULL, 0) != STATUS_SUCCESS
 	    || BCryptSetProperty(n->alg, BCRYPT_CHAINING_MODE, (PUCHAR)BCRYPT_CHAIN_MODE_GCM, sizeof(BCRYPT_CHAIN_MODE_GCM), 0) != STATUS_SUCCESS
-	    || BCryptGenerateSymmetricKey(n->alg, &n->key, NULL, 0, (PUCHAR)key, 16, 0) != STATUS_SUCCESS) {
+	    || BCryptGenerateSymmetricKey(n->alg, &n->tkey, NULL, 0, (PUCHAR)key, 16, 0) != STATUS_SUCCESS
+	    || BCryptOpenAlgorithmProvider(&n->hmac, BCRYPT_SHA256_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG) != STATUS_SUCCESS) {
 		snprintf(err, errn, "Voice encryption isn't available on this system.");
 		QWLV_Close(n);
 		return NULL;
@@ -201,8 +261,11 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 void QWLV_Close(qwlv_net_t *n)
 {
 	if (!n) return;
-	if (n->key) BCryptDestroyKey(n->key);
+	Key_Free(n->key);
+	Key_Free(n->tkey);
+	if (n->hmac) BCryptCloseAlgorithmProvider(n->hmac, 0);
 	if (n->alg) BCryptCloseAlgorithmProvider(n->alg, 0);
+	SecureZeroMemory(n->traw, sizeof(n->traw));
 	if (n->sock != INVALID_SOCKET) closesocket(n->sock);
 	free(n);
 }
@@ -226,10 +289,12 @@ qwlv_net_t *QWLV_Open(const char *host, int port, const unsigned char key[16], c
 	return NULL;
 }
 void QWLV_Close(qwlv_net_t *n) { free(n); }
-static int Seal(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
+static void Key_Free(BCRYPT_KEY_HANDLE k) { }
+static int Seal(BCRYPT_KEY_HANDLE key, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
                 const unsigned char *pt, int ptn, unsigned char *out) { return -1; }
-static int OpenSealed(qwlv_net_t *n, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
+static int OpenSealed(BCRYPT_KEY_HANDLE key, const unsigned char *aad, int aadn, char dir, unsigned long long ctr,
                       const unsigned char *ct, int ctn, unsigned char *out) { return -1; }
+static int Session_Key(qwlv_net_t *n, const unsigned char sn[QWLV_RAND], BCRYPT_KEY_HANDLE *out) { return 0; }
 static int Raw(qwlv_net_t *n, const unsigned char *p, int len) { return 0; }
 static int RawRecv(qwlv_net_t *n, unsigned char *p, int cap) { return 0; }
 
@@ -240,8 +305,6 @@ void QWLV_SetSid(qwlv_net_t *n, int sid)
 	n->sid = sid;
 }
 
-// The replay window carries on across HELLOs: a relay that restarted (or
-// dropped us) starts its new session's counter from its clock, past the old.
 int QWLV_SendHello(qwlv_net_t *n, const char *ticket, unsigned flags)
 {
 	unsigned char pkt[QWLV_MAXPKT], f = (unsigned char)flags;
@@ -251,9 +314,10 @@ int QWLV_SendHello(qwlv_net_t *n, const char *ticket, unsigned flags)
 	pkt[1] = QWLV_PROTO;
 	Put16(pkt + 2, tl);
 	memcpy(pkt + 4, ticket, tl);
-	off = 4 + tl;
-	Put64(pkt + off, ++n->ctr);
-	s = Seal(n, pkt, off + 8, 'C', n->ctr, &f, 1, pkt + off + 8);
+	memcpy(pkt + 4 + tl, n->cn, QWLV_RAND);
+	off = 4 + tl + QWLV_RAND;
+	Put64(pkt + off, ++n->hello_ctr);
+	s = Seal(n->tkey, pkt, off + 8, 'C', n->hello_ctr, &f, 1, pkt + off + 8);
 	return s > 0 && Raw(n, pkt, off + 8 + s);
 }
 
@@ -261,12 +325,42 @@ int QWLV_Send(qwlv_net_t *n, int type, const qwlv_w_t *body)
 {
 	unsigned char pkt[QWLV_MAXPKT];
 	int s;
-	if (body->bad || QWLV_HDR + body->len + QWLV_TAG > QWLV_MAXPKT) return 0;
+	if (!n->session || body->bad || QWLV_HDR + body->len + QWLV_TAG > QWLV_MAXPKT) return 0;
 	pkt[0] = (unsigned char)type;
 	Put16(pkt + 1, n->sid);
 	Put64(pkt + 3, ++n->ctr);
-	s = Seal(n, pkt, QWLV_HDR, 'C', n->ctr, body->b, body->len, pkt + QWLV_HDR);
+	s = Seal(n->key, pkt, QWLV_HDR, 'C', n->ctr, body->b, body->len, pkt + QWLV_HDR);
 	return s > 0 && Raw(n, pkt, QWLV_HDR + s);
+}
+
+// A WELCOME (got bytes at pkt) opened into body, without its echoed counter:
+// its length, or -1 when it's forged, stale or replayed. Its sn is the
+// session's (a resent WELCOME) or starts a new one, under a key made from it.
+static int Recv_Welcome(qwlv_net_t *n, const unsigned char *pkt, int got, unsigned char *body)
+{
+	const unsigned char *sn = pkt + 3;
+	unsigned long long ctr, echo;
+	BCRYPT_KEY_HANDLE k = NULL;
+	int same, out;
+	if (got < QWLV_WHDR + 8 + QWLV_TAG) return -1;
+	same = n->session && !memcmp(sn, n->sn, QWLV_RAND);
+	if (!same && !Session_Key(n, sn, &k)) return -1;
+	ctr = Get64(pkt + 3 + QWLV_RAND);
+	out = OpenSealed(same ? n->key : k, pkt, QWLV_WHDR, 'S', ctr, pkt + QWLV_WHDR, got - QWLV_WHDR, body);
+	echo = out >= 8 ? Get64(body) : 0;
+	if (out < 8 || !Welcome_Fresh(n, echo)) {
+		Key_Free(k);
+		return -1;
+	}
+	if (!same) {
+		Key_Free(n->key);
+		n->key = k;
+		Session_Start(n, sn);
+	}
+	if (!Accept(n, ctr)) return -1;   // (a new session's window is empty: only a resent one's can refuse)
+	n->welcomed = echo;
+	memmove(body, body + 8, out - 8);
+	return out - 8;
 }
 
 int QWLV_Recv(qwlv_net_t *n, unsigned char *body, int *len)
@@ -284,9 +378,14 @@ int QWLV_Recv(qwlv_net_t *n, unsigned char *body, int *len)
 			*len = sl;
 			return -1;
 		}
-		if (got < QWLV_HDR + QWLV_TAG) continue;
+		if (pkt[0] == QWLV_WELCOME) {
+			if ((out = Recv_Welcome(n, pkt, got, body)) < 0) continue;
+			*len = out;
+			return QWLV_WELCOME;
+		}
+		if (!n->session || got < QWLV_HDR + QWLV_TAG) continue;
 		ctr = Get64(pkt + 3);
-		out = OpenSealed(n, pkt, QWLV_HDR, 'S', ctr, pkt + QWLV_HDR, got - QWLV_HDR, body);
+		out = OpenSealed(n->key, pkt, QWLV_HDR, 'S', ctr, pkt + QWLV_HDR, got - QWLV_HDR, body);
 		if (out < 0 || !Accept(n, ctr)) continue;   // forged, stale or replayed: as if never sent
 		*len = out;
 		return pkt[0];

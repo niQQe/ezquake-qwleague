@@ -1,8 +1,9 @@
 /*
 Voice's wire, the part with nothing of the OS's (qwl_voice_net.c, included
-here so its replay window can be reached): the 64-packet replay window, and
-the body writers and readers every message goes through. The AES-GCM sealing
-is Windows' (bcrypt) and is exercised there, against a relay.
+here so its replay window can be reached): the 64-packet replay window, which
+WELCOME a session takes, and the body writers and readers every message goes
+through. The AES-GCM sealing and the session key's HMAC are Windows'
+(bcrypt) and are exercised there, against a relay (tools/voice/qwl_voice_probe.c).
 */
 
 #define QWLV_STANDALONE
@@ -25,6 +26,39 @@ static void Window(void)
 	CHECK(Accept(&n, 101 + 1000 - 1));
 	CHECK(Accept(&n, 0xffffffffffffffffull));   // the counter's end
 	CHECK(!Accept(&n, 0xffffffffffffffffull));
+}
+
+// A WELCOME's echoed HELLO counter: only one newer than the session's own
+// WELCOME answered, and never one not sent yet (a replayed old WELCOME, or a
+// made-up one, can't swap the session back).
+static void WelcomeFresh(void)
+{
+	qwlv_net_t n;
+	memset(&n, 0, sizeof(n));
+	n.hello_ctr = 1000;                // our HELLOs so far
+	CHECK(Welcome_Fresh(&n, 1000));    // the newest HELLO's answer
+	CHECK(Welcome_Fresh(&n, 990));     // an earlier one's, nothing taken yet
+	CHECK(!Welcome_Fresh(&n, 1001));   // a HELLO we never sent
+	CHECK(!Welcome_Fresh(&n, 0));
+	n.welcomed = 995;                  // the session's WELCOME answered 995
+	CHECK(!Welcome_Fresh(&n, 995));    // ...that one again
+	CHECK(!Welcome_Fresh(&n, 990));    // ...an older one, replayed
+	CHECK(Welcome_Fresh(&n, 996));     // a resent HELLO's answer
+}
+
+// A new session: its counters start over, the replay window too.
+static void SessionStart(void)
+{
+	qwlv_net_t n;
+	unsigned char sn[QWLV_RAND];
+	memset(&n, 0, sizeof(n));
+	memset(sn, 7, sizeof(sn));
+	n.ctr = 50;
+	CHECK(Accept(&n, 40));
+	Session_Start(&n, sn);
+	CHECK(n.session && n.ctr == 0 && !memcmp(n.sn, sn, QWLV_RAND));
+	CHECK(Accept(&n, 1));              // the new session's first: a fresh window
+	CHECK(!Accept(&n, 1));
 }
 
 static void RoundTrip(void)
@@ -71,6 +105,8 @@ static void Overflow(void)
 int main(void)
 {
 	Window();
+	WelcomeFresh();
+	SessionStart();
 	RoundTrip();
 	Overflow();
 	return QWL_TEST_END();
