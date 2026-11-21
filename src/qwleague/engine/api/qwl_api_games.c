@@ -36,7 +36,7 @@ qwl_gtype_t QWLA_GameType(json_t *e)
 void QWLA_ParseClan(json_t *c, qwl_feed_clan_t *o)
 {
 	QWLA_CopyStr(c, "name", o->name, sizeof(o->name));
-	QWLA_CopyStr(c, "team", o->tag, sizeof(o->tag));
+	QWLA_CopyBytes(c, "team", o->tag, sizeof(o->tag));
 	QWLA_ParseKit(c, &o->topcolor, &o->bottomcolor);
 }
 
@@ -462,7 +462,7 @@ static void Parse_UpSide(json_t *s, qwl_up_side_t *o)
 	QWLA_ParseKit(c, &o->topcolor, &o->bottomcolor);   // (a player: none)
 	if (json_is_object(c)) {
 		QWLA_CopyStr(c, "name", o->name, sizeof(o->name));
-		QWLA_CopyStr(c, "team", o->tag, sizeof(o->tag));
+		QWLA_CopyBytes(c, "team", o->tag, sizeof(o->tag));
 	}
 	else if (json_is_object(p)) QWLA_CopyStr(p, "username", o->name, sizeof(o->name));
 	v = json_object_get(s, "seed");

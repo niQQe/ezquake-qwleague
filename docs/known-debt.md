@@ -56,10 +56,9 @@ Counts are as of this file's last edit.
   - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
     the tournament challenges to you, a refused lobby join) are the seam to
     a `qwl_notify_watch.c`.
-- **Long functions:** 5 run over 100 lines: model drawing
-  (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), SET UP
-  YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`) and its glyphs
-  page (`Glyphs_Draw`).
+- **Long functions:** 4 run over 100 lines: model drawing
+  (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), and SET UP
+  YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`).
 - **Parameters:** 113 function definitions take more than five, most of
   them draw calls (`UI_Model` and `UI_Chips` take 11). The check fails on
   a new one; `qwl_check.py --all` lists them.

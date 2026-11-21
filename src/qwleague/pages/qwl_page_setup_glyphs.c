@@ -65,24 +65,6 @@ static qbool Glyphs_Allowed(int b, int at)
 	return ok && !(b == ' ' && at == 0);   // a space only between others: never first (nor last: at saving)
 }
 
-// Raw charset bytes from a string the API gives them as (each a code point
-// 0-255, UTF-8): a clan's tag, into dst (n bytes).
-static void Glyphs_FromUTF8(const char *utf8, char *dst, size_t n)
-{
-	const unsigned char *s = (const unsigned char *)utf8;
-	size_t i = 0;
-	while (*s && i + 1 < n) {
-		unsigned int c = *s++;
-		if (c >= 0xc0 && c < 0xe0 && (*s & 0xc0) == 0x80) c = ((c & 0x1f) << 6) | (*s++ & 0x3f);
-		else if (c >= 0x80) {
-			while ((*s & 0xc0) == 0x80) s++;
-			continue;
-		}
-		if (c > 0 && c < 256) dst[i++] = (char)c;
-	}
-	dst[i] = '\0';
-}
-
 void Glyphs_Open(glyphs_kind_t kind, const char *bytes)
 {
 	gl_open = true;
@@ -143,6 +125,47 @@ static void Glyphs_Button(qwl_rect_t r, int id, const char *label)
 	UI_Region(id, r);
 }
 
+// A button that takes your clan's tag (`tag`, raw QW text; i: your 4on4
+// clan, 1 your 2on2) at r: the clan's own stays the clan's, on the website.
+static void Glyphs_ClanButton(qwl_rect_t r, int i, const char *tag)
+{
+	qwl_text_t lt = TLabel(8, COL_FG_2), ut = TLabel(8, COL_ACCENT);
+	const char *label = i ? "YOUR 2ON2 CLAN:" : "YOUR 4ON4 CLAN:";
+	float lw, tw;
+	lt.track = ut.track = 0.2f;
+	lw = UI_TextWidth(lt, label);
+	tw = r.w - (12 + lw + 10) - (UI_TextWidth(ut, "USE") + 12 + 10);   // the tag: what's left between
+	UI_NineSlice(r, 8, UI_Hover() == HIT_GCLAN0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
+	UI_TextBox(Rect(r.x + 12, r.y, lw, r.h), lt, HA_LEFT, VA_MIDDLE, label);
+	UI_QuakeText(r.x + 12 + lw + 10, r.y + 9, 16, tw, tag);
+	UI_TextBox(Rect(r.x, r.y, r.w - 12, r.h), ut, HA_RIGHT, VA_MIDDLE, "USE");
+	UI_Region(HIT_GCLAN0 + i, r);
+	if (UI_Hover() == HIT_GCLAN0 + i) {
+		UI_Tooltip("Copies your clan's tag here, as your own. Your clan's tag stays as it is: only your clan changes it, on the website.");
+	}
+}
+
+// TEAM TAG's: your clans' tags, a button each across `in` from y (none: none,
+// nothing drawn); where what's under them starts. Main thread (its copy of
+// your profile).
+static float Glyphs_ClanTags(qwl_rect_t in, float y, const qwl_me_t *me)
+{
+	static qwl_profile_t prof;   // the API's cached copy, copied in (big: not on the stack)
+	float x = in.x, cw;
+	int n = 0, i;
+	if (gl_kind != GLYPHS_TEAM || me->state != QWL_ME_READY) return y;
+	QWL_API_Profile(me->username, &prof);
+	for (i = 0; i < 2; i++) n += prof.clans[i].name[0] && prof.clans[i].team[0];
+	if (!n) return y;
+	cw = (in.w - 8 * (n - 1)) / n;   // the field's width between them: its edges theirs
+	for (i = 0; i < 2; i++) {
+		if (!prof.clans[i].name[0] || !prof.clans[i].team[0]) continue;
+		Glyphs_ClanButton(Rect(x, y, cw, 34), i, prof.clans[i].team);
+		x += cw + 8;
+	}
+	return y + 34 + 12;
+}
+
 void Glyphs_Draw(float dt)
 {
 	qwl_me_t me = QWL_API_Me();
@@ -185,38 +208,7 @@ void Glyphs_Draw(float dt)
 	UI_TextBox(Rect(box.x, box.y, box.w - 14, box.h), TBody(11, COL_FG_DIM), HA_RIGHT, VA_MIDDLE, va("%d/%d", len, Glyphs_Max()));
 	y += 52 + 12;
 
-	// your clans' tags, to take at a click
-	if (gl_kind == GLYPHS_TEAM && me.state == QWL_ME_READY) {
-		static qwl_profile_t prof;   // the API's cached copy, copied in (big: not on the stack)
-		float x = in.x, cw;
-		int n = 0;
-		QWL_API_Profile(me.username, &prof);
-		for (i = 0; i < 2; i++) n += prof.clans[i].name[0] && prof.clans[i].team[0];
-		cw = n ? (in.w - 8 * (n - 1)) / n : 0;   // the field's width between them: its edges theirs
-		for (i = 0; i < 2; i++) {
-			char tag[16];
-			qwl_rect_t c;
-			if (!prof.clans[i].name[0] || !prof.clans[i].team[0]) continue;
-			Glyphs_FromUTF8(prof.clans[i].team, tag, sizeof(tag));
-			{   // a button that takes your clan's tag (a copy: the clan's own is the clan's, on the website)
-				qwl_text_t lt = TLabel(8, COL_FG_2), ut = TLabel(8, COL_ACCENT);
-				const char *label = i ? "YOUR 2ON2 CLAN:" : "YOUR 4ON4 CLAN:";
-				float lw, tw;
-				lt.track = ut.track = 0.2f;
-				lw = UI_TextWidth(lt, label);
-				c = Rect(x, y, cw, 34);
-				tw = c.w - (12 + lw + 10) - (UI_TextWidth(ut, "USE") + 12 + 10);   // the tag: what's left between
-				UI_NineSlice(c, 8, UI_Hover() == HIT_GCLAN0 + i ? "rr-surface-3" : "rr-surface", 1.0f);
-				UI_TextBox(Rect(c.x + 12, c.y, lw, c.h), lt, HA_LEFT, VA_MIDDLE, label);
-				UI_QuakeText(c.x + 12 + lw + 10, c.y + 9, 16, tw, tag);
-				UI_TextBox(Rect(c.x, c.y, c.w - 12, c.h), ut, HA_RIGHT, VA_MIDDLE, "USE");
-				UI_Region(HIT_GCLAN0 + i, c);
-				if (UI_Hover() == HIT_GCLAN0 + i) UI_Tooltip("Copies your clan's tag here, as your own. Your clan's tag stays as it is: only your clan changes it, on the website.");
-			}
-			x += c.w + 8;
-		}
-		if (x > in.x) y += 34 + 12;
-	}
+	y = Glyphs_ClanTags(in, y, &me);   // your clans' tags, to take at a click
 
 	// SPACE / BACK / CLEAR, then the grid; the way out at the card's foot, the note row over it
 	tools_y = y;
@@ -273,10 +265,10 @@ qbool Glyphs_Click(int id)
 	else if (id >= HIT_GCLAN0 && id <= HIT_GCLAN_LAST) {
 		static qwl_profile_t prof;
 		qwl_me_t me = QWL_API_Me();
-		char tag[GLYPHS_MAX];
+		const char *tag;
 		int i;
 		QWL_API_Profile(me.username, &prof);
-		Glyphs_FromUTF8(prof.clans[id - HIT_GCLAN0].team, tag, sizeof(tag));
+		tag = prof.clans[id - HIT_GCLAN0].team;   // (raw QW text)
 		gl_bytes[0] = '\0';
 		for (i = 0; tag[i]; i++) Glyphs_Add((unsigned char)tag[i]);   // through the same rules as a click: what won't do is left out
 	}

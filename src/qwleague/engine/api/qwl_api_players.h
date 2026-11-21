@@ -66,7 +66,7 @@ typedef struct {
 	int   gen;                     // bumped whenever the snapshot changes: copy only then
 	char  username[40], country[4], avatar[32], cover[32], frame[32], clan[24];
 	char  twitch[48];
-	// [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text, UTF-8: 10 bytes, each up to 2)
+	// [0] their 4on4 clan, [1] their 2on2; name "" none (team: raw QW text, its bytes)
 	struct { char name[24], team[24], slug[48]; } clans[2];
 	qbool is_admin;
 	qbool achs_failed;             // READY, but the achievements didn't come: ach_* say nothing

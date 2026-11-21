@@ -1,0 +1,35 @@
+{
+ "memberships": [
+  {
+   "clan": {
+    "id": 21,
+    "name": "Aim For Kill",
+    "team": "\u00e1\u00e6\u00eb",
+    "slug": "aim-for-kill",
+    "mode": "4on4",
+    "topcolor": 16,
+    "bottomcolor": 13,
+    "emblem_updated_at": 1790151850,
+    "country": "EU",
+    "members": [],
+    "online_count": 1,
+    "info": "",
+    "captain_id": 200
+   },
+   "role": "captain"
+  },
+  {
+   "clan": {
+    "id": 77,
+    "name": "Two Of Us",
+    "team": "2ou",
+    "slug": "two-of-us",
+    "mode": "2on2",
+    "topcolor": 4,
+    "bottomcolor": 4,
+    "country": "SE"
+   },
+   "role": "member"
+  }
+ ]
+}

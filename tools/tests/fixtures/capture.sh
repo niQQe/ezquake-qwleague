@@ -44,6 +44,16 @@ get "/api/matches/$match" match
 session=$(pick match "d.get('session_id') or 0")
 get "/api/sessions/$session/highlights" highlights
 get "/api/clans/4on4/$clan" clan
+clanid=$(pick clan "d['id']")
+get "/api/clans/$clanid/games?type=official&limit=20&offset=0" clan_games
+get "/api/clans/$clanid/upcoming" clan_upcoming
+# a clan's pracs: the first clan in the list that has played any (most haven't)
+for pc in $(pick clans "' '.join(str(c['id']) for c in d['items'])"); do
+	if curl -fsS --max-time 20 "$API/api/clans/$pc/games?type=prac&limit=20&offset=0" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['items'] else 1)"; then
+		get "/api/clans/$pc/games?type=prac&limit=20&offset=0" clan_pracs
+		break
+	fi
+done
 get "/api/user/$u/stats?region=eu" user_stats
 get "/api/user/$u/career?mode=1on1" career
 season=$(pick season "d['season']['id']")

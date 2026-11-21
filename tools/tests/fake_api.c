@@ -50,10 +50,19 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/custom/invites/pending", "custom_pending" },
 };
 
-// A tournament's and a player's answers by what follows their name.
+// A tournament's, a clan's and a player's answers by what follows their name.
 static const char *Fixture(const char *path)
 {
 	size_t i;
+	if (!strncmp(path, "/api/clans/", 11)) {
+		if (!strcmp(path, "/api/clans/mine")) return "clans_mine";
+		if (strstr(path, "/games?type=prac")) return "clan_pracs";
+		if (strstr(path, "/games")) return "clan_games";
+		if (strstr(path, "/upcoming")) return "clan_upcoming";
+		if (strstr(path, "/invites")) return "clan_invites";
+		if (strstr(path, "/prac-state")) return "prac_state";
+		if (strstr(path, "/prac-map-options")) return "prac_maps";
+	}
 	if (!strncmp(path, "/api/tournaments/", 17)) {
 		if (!strcmp(path, "/api/tournaments/challenges/mine")) return "challenges_mine";
 		if (strstr(path, "/mine")) return "tourn_mine";

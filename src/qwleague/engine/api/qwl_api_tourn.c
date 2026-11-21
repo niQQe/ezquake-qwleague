@@ -38,7 +38,7 @@ void QWLA_ParseTSide(json_t *e, qwl_tside_t *o)
 	o->division_id = QWLA_JInt(e, "division_id");
 	if (clan && !json_is_null(clan)) {
 		QWLA_CopyStr(clan, "name", o->name, sizeof(o->name));
-		QWLA_CopyStr(clan, "team", o->team, sizeof(o->team));
+		QWLA_CopyBytes(clan, "team", o->team, sizeof(o->team));
 		QWLA_CopyStr(clan, "slug", o->slug, sizeof(o->slug));
 	}
 	if (pl && !json_is_null(pl)) {

@@ -733,6 +733,9 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/ui/qwl_fx.c
         ${QWL_DIR}/pages/qwl_page_active.c
         ${QWL_DIR}/pages/qwl_page_clans.c
+        ${QWL_DIR}/pages/qwl_page_clan.c
+        ${QWL_DIR}/pages/qwl_page_clan_games.c
+        ${QWL_DIR}/pages/qwl_page_clan_prac.c
         ${QWL_DIR}/pages/qwl_page_clips.c
         ${QWL_DIR}/pages/qwl_page_home.c
         ${QWL_DIR}/pages/qwl_page_ladder.c

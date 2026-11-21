@@ -200,15 +200,9 @@ qwl_ui.h's top: include that, not this.
 // pointer's on it.
 #define QWL_HEX_TILE          0x15171d
 #define QWL_HEX_TILE_DIM      0x9a9aa2
-// A clan's page: its band; the online share's unlit segments; a member's row
-// offline, under the pointer; their name's plate, offline; an offline bar.
+// A clan's page: its band; the online share's unlit segments.
 #define QWL_HEX_CLAN_BAND     0x14151c
 #define QWL_HEX_CLAN_SEG      0x3a3d48
-#define QWL_HEX_CLAN_ROW_OFF  0x101116
-#define QWL_HEX_CLAN_ROW_HOT  0x262a34
-#define QWL_HEX_CLAN_PLATE    0x1e2129
-#define QWL_HEX_CLAN_PLATE_OFF 0x16181e
-#define QWL_HEX_CLAN_BAR_OFF  0x2a2d36
 // The MATCH REPORT's table: a column's own colour (its head, a figure that led)
 #define QWL_HEX_MR_YA         0xf5c542
 #define QWL_HEX_MR_RA         0xff4d4d

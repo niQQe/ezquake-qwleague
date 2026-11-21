@@ -33,7 +33,7 @@ typedef struct {
 // A side of a fixture / a standings row: a clan (or, in 1on1, a player).
 typedef struct {
 	int  id, seed, division_id, topcolor, bottomcolor;
-	char name[48], team[32], slug[48], username[40], avatar[32];
+	char name[48], team[32], slug[48], username[40], avatar[32];   // team: its tag, raw QW text
 } qwl_tside_t;
 typedef struct {
 	qwl_ladder_state_t state;

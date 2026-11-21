@@ -47,6 +47,19 @@ static const char *First(const char *name, const char *key, const char *field)
 
 #define READY(s) CHECK((s).state == QWL_LADDER_READY)
 
+// Whether `bytes` are the raw QW text the API sent as `wire` (a team tag: each
+// byte a code point 0-255, so UTF-8), read off the wire here on its own.
+static qbool QwBytesAre(const char *bytes, const char *wire)
+{
+	const unsigned char *b = (const unsigned char *)bytes, *w = (const unsigned char *)(wire ? wire : "");
+	while (*w) {
+		unsigned int cp = *w < 0x80 ? *w++ : ((w[0] & 0x1fu) << 6) | (w[1] & 0x3fu);
+		if (cp >= 0x80) w += 2;
+		if (*b++ != cp) return false;
+	}
+	return *b == '\0';
+}
+
 // A read as a page makes it over two frames: asked for (its job queued),
 // the job run, then read again with what came back.
 #define GET(call) do { call; Fake_Drain(); call; } while (0)
@@ -80,6 +93,17 @@ static void Lists(void)
 	GET(QWL_API_Clans("4on4", &clans));
 	READY(clans);
 	CHECK(clans.count == Len("clans", "items", QWL_CLANS_MAX) && clans.count > 0);
+	{   // its tags their raw QW bytes (the fixture's have the coloured charset in them)
+		json_t *r = Fixture("clans");
+		int i, high = 0;
+		for (i = 0; i < clans.count; i++) {
+			const char *wire = json_string_value(json_object_get(json_array_get(json_object_get(r, "items"), i), "team"));
+			CHECK(QwBytesAre(clans.clans[i].team, wire));
+			high += wire && strpbrk(wire, "\xc2\xc3") != NULL;
+		}
+		CHECK(high > 0);   // (one at least: else this proves nothing)
+		json_decref(r);
+	}
 
 	GET(QWL_API_Clips(NULL, "new", "", &clips));   // (NULL: the site's, not a player's)
 	READY(clips);
@@ -1208,6 +1232,129 @@ static void Play(void)
 	Fake_Answer(NULL, 0);
 }
 
+// A clan's page: its games (official, pracs: told from its side), what it
+// has coming, its invites out, your clans, the prac between two and its map
+// options, each against the fixture; the changes' bodies, and what never goes.
+static void ClanTabs(void)
+{
+	static qwl_cgames_t g, pr;
+	static qwl_cupcoming_t up;
+	static qwl_cinvites_t inv;
+	static qwl_myclans_t mine;
+	static qwl_pracstate_t ps;
+	static qwl_pracmaps_t pm;
+	qwl_prac_ask_t ask;
+	json_t *r, *e, *b;
+	int i, n;
+
+	GET(QWL_API_ClanGames(21, QWL_CGAMES_OFFICIAL, 20, &g));
+	READY(g);
+	r = Fixture("clan_games");
+	CHECK(r && g.count == (int)json_array_size(json_object_get(r, "items")) && g.count > 0 && g.total == QWLA_JInt(r, "total"));
+	for (i = 0; r && i < g.count; i++) {
+		const char *res;
+		e = json_array_get(json_object_get(r, "items"), i);
+		res = json_string_value(json_object_get(e, "result"));
+		CHECK(g.items[i].fixture_id == QWLA_JInt(e, "fixture_id") && g.items[i].map_wins == QWLA_JInt(e, "map_wins"));
+		CHECK(g.items[i].result == (!res ? 0 : !strcmp(res, "win") ? 1 : -1));
+		CHECK(QwBytesAre(g.items[i].foe.team, json_string_value(json_object_get(json_object_get(e, "opponent"), "team"))));
+	}
+	if (r) json_decref(r);
+
+	GET(QWL_API_ClanGames(5, QWL_CGAMES_PRAC, 20, &pr));
+	READY(pr);
+	r = Fixture("clan_pracs");
+	e = r ? json_array_get(json_object_get(r, "items"), 0) : NULL;
+	CHECK(e && pr.count > 0 && pr.items[0].prac_id == QWLA_JInt(e, "prac_id") && pr.items[0].when == json_number_value(json_object_get(e, "scheduled_at")));
+	if (r) json_decref(r);
+
+	GET(QWL_API_ClanUpcoming(21, &up));
+	READY(up);
+	r = Fixture("clan_upcoming");
+	e = r ? json_array_get(json_object_get(r, "items"), 0) : NULL;
+	CHECK(e && up.count == (int)json_array_size(json_object_get(r, "items")) && up.count > 0);
+	CHECK(e && up.items[0].prac == !strcmp(json_string_value(json_object_get(e, "type")), "prac"));
+	CHECK(e && up.items[0].challenge_id == QWLA_JInt(e, "challenge_id") && up.items[0].kickoff == json_number_value(json_object_get(e, "scheduled_at")));
+	if (r) json_decref(r);
+
+	GET(QWL_API_ClanInvites(21, &inv));
+	READY(inv);
+	CHECK(inv.count == 3 && inv.items[0].status == QWL_CINV_PENDING && inv.items[1].status == QWL_CINV_APPROVAL && inv.items[2].status == QWL_CINV_REFUSED);
+	CHECK(inv.items[1].avatar[0] == '\0');   // (null: none)
+
+	GET(QWL_API_MyClans(&mine));
+	READY(mine);
+	r = Fixture("clans_mine");
+	CHECK(r && mine.mode[0].id == QWLA_JInt(json_object_get(json_array_get(json_object_get(r, "memberships"), 0), "clan"), "id"));
+	CHECK(mine.mode[0].captain && mine.mode[1].id == 77 && !mine.mode[1].captain);
+	if (r) json_decref(r);
+
+	GET(QWL_API_PracState(21, &ps));
+	READY(ps);
+	CHECK(ps.status == QWL_PRAC_PENDING && ps.id == 88 && ps.from == 77 && ps.fixed && ps.bestof == 3 && ps.n_pool == 5 && !ps.can_challenge);
+	CHECK_STR(ps.region, "eu");
+
+	GET(QWL_API_PracMaps(21, &pm));
+	READY(pm);
+	CHECK(pm.n_maps == 10 && pm.n_presets == 2 && pm.n_default == 5 && pm.presets[1].n == 3);
+	CHECK_STR(pm.presets[1].label, "4on4 X");
+
+	// the changes: their bodies; what never goes
+	Answer("{\"ok\":true}");
+	QWL_API_ClanInvite(21, "  Player 4  ");
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "username")) : "", "Player 4");
+	if (b) json_decref(b);
+	QWL_API_ClanKick(21, 412);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && QWLA_JInt(b, "user_id") == 412);
+	if (b) json_decref(b);
+	memset(&ask, 0, sizeof(ask));
+	ask.bestof = 3;
+	ask.fixed = true;
+	strlcpy(ask.region, "eu", sizeof(ask.region));
+	ask.kickoff = 1800000000.0;
+	ask.n_pool = 3;
+	strlcpy(ask.pool[0], "dm2", QWL_MAP_NAME);
+	strlcpy(ask.pool[1], "dm3", QWL_MAP_NAME);
+	strlcpy(ask.pool[2], "e1m2", QWL_MAP_NAME);
+	QWL_API_PracChallenge(21, &ask);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && QWLA_JInt(b, "bestof") == 3 && QWLA_JInt(b, "scheduled_at") == 1800000000 && json_array_size(json_object_get(b, "map_pool")) == 3);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "series_format")) : "", "fixed");
+	if (b) json_decref(b);
+	QWL_API_PracCancel(88, " both short ");
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "reason")) : "", "both short");
+	if (b) json_decref(b);
+
+	n = Fake_Requests();
+	QWL_API_ClanInvite(21, "   ");
+	QWL_API_ClanKick(0, 412);
+	QWL_API_ClanKick(21, 0);
+	QWL_API_PracCancel(88, "");
+	ask.bestof = 4;
+	QWL_API_PracChallenge(21, &ask);
+	ask.bestof = 5;   // (three maps: fewer than the series plays)
+	QWL_API_PracChallenge(21, &ask);
+	ask.bestof = 3;
+	strlcpy(ask.pool[1], "../dm3", QWL_MAP_NAME);
+	QWL_API_PracChallenge(21, &ask);
+	strlcpy(ask.pool[1], "dm3", QWL_MAP_NAME);
+	ask.kickoff = NAN;
+	QWL_API_PracChallenge(21, &ask);
+	strlcpy(ask.region, "eu\r\nX", sizeof(ask.region));
+	ask.kickoff = 1800000000.0;
+	QWL_API_PracChallenge(21, &ask);
+	Fake_Drain();
+	CHECK(Fake_Requests() == n);
+	Fake_Answer(NULL, 0);
+}
+
 int main(int argc, char **argv)
 {
 	qbool threads = argc > 1 && !strcmp(argv[1], "threads");
@@ -1228,6 +1375,7 @@ int main(int argc, char **argv)
 		Arranged();
 		ArrangedWrites();
 		Play();
+		ClanTabs();
 		Heartbeat();
 		VoiceTicket();
 	}

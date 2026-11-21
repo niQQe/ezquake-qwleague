@@ -1,0 +1,28 @@
+{
+ "items": [
+  {
+   "id": 31,
+   "user_id": 412,
+   "username": "Player 4",
+   "avatar_id": "avatar-12",
+   "created_at": 1795100000,
+   "status": "pending"
+  },
+  {
+   "id": 32,
+   "user_id": 418,
+   "username": "Player 9",
+   "avatar_id": null,
+   "created_at": 1795100400,
+   "status": "awaiting_approval"
+  },
+  {
+   "id": 33,
+   "user_id": 420,
+   "username": "Player 11",
+   "avatar_id": "avatar-3",
+   "created_at": 1795100900,
+   "status": "declined"
+  }
+ ]
+}

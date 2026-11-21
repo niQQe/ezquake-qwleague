@@ -37,6 +37,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_chat_thread_t chat;
 	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
 	static qwl_tmine_t tmine; static qwl_tinbox_t tinbox;
+	static qwl_cgames_t cgames; static qwl_cupcoming_t cnext; static qwl_cinvites_t cinv; static qwl_myclans_t myclans;
+	static qwl_pracstate_t prac; static qwl_pracmaps_t pracmaps;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
@@ -85,6 +87,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_Runes();
 		QWL_API_MatchReward(1, &rw);
 		QWL_API_ChatSend(2, "p", "x");   // (its answer: the input)
+		QWL_API_ClanGames(1, QWL_CGAMES_OFFICIAL, 20, &cgames);
+		QWL_API_ClanUpcoming(1, &cnext);
+		QWL_API_ClanInvites(1, &cinv);
+		QWL_API_MyClans(&myclans);
+		QWL_API_PracState(1, &prac);
+		QWL_API_PracMaps(1, &pracmaps);
 		QWL_API_Custom(&custom);
 		QWL_API_CustomPool("aim", &cpool);
 		QWL_API_CustomCandidates(7, "", &cands);

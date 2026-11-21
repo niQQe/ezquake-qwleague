@@ -200,7 +200,7 @@ qwl_events_state_t QWL_API_EventsState(void)
 }
 
 // One event, by its name (a custom lobby's: qwl_api_custom.c; a tournament's:
-// qwl_api_challenge.c); the website's others are nothing the client uses.
+// qwl_api_challenge.c; a clan's or a prac's: qwl_api_clans.c); the website's others are nothing the client uses.
 static void Ev_Dispatch(const ev_event_t *e)
 {
 	if (!strcmp(e->type, "dm")) QWLA_ChatEvent(e->data);
@@ -210,6 +210,7 @@ static void Ev_Dispatch(const ev_event_t *e)
 	else if (!strcmp(e->type, "friend_request")) requests_due = true;
 	else if (!strcmp(e->type, "session_updated")) QWLA_MatchmakingDue();   // (a custom round, a fixture's lobby: no beat brings it soon)
 	else if (!strncmp(e->type, "tournament_", 11)) QWLA_TournamentEvent(e->type);
+	else if (!strncmp(e->type, "clan_", 5) || !strncmp(e->type, "prac_", 5)) QWLA_ClanEvent(e->type);
 	else QWLA_CustomEvent(e->type, e->data);
 }
 

@@ -147,6 +147,9 @@ qbool QWLA_BodyText(const char *text, int max_chars, char *dst, size_t n);
 // qwl_api_json.c: one key of an object, anything missing or of the wrong
 // type its "none" ("", 0, `none`; a side: 0)
 void  QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n);
+// ...a string of raw Quake charset bytes (an in-game nick, a team tag: each a
+// code point 0-255, so UTF-8 on the wire) back to the bytes; past 255 dropped
+void  QWLA_CopyBytes(json_t *obj, const char *key, char *dst, size_t n);
 float QWLA_JNum(json_t *o, const char *k, float none);
 int   QWLA_JInt(json_t *o, const char *k);
 int   QWLA_AddSat(int a, int b);                                     // a + b held at INT_MAX / INT_MIN: a sum of outside numbers
@@ -247,6 +250,7 @@ void  QWLA_TournStaleLocked(void);
 // a challenge to you made or settled: what's held of them asked for again;
 // any other ignored).
 void  QWLA_TournamentEvent(const char *type);
+void  QWLA_ClanEvent(const char *type);        // clan_updated, prac_*: what a clan's page shows asked for again (qwl_api_clans.c)
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);

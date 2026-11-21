@@ -71,7 +71,7 @@ typedef struct {
 	qwl_feed_line_t players[QWL_FEED_PLAYERS];
 } qwl_feed_map_t;
 typedef struct {
-	char  name[40], tag[16];
+	char  name[40], tag[16];                            // tag: raw QW text (the coloured charset's bytes)
 	int   topcolor, bottomcolor;                        // QW colours, -1 = unset
 } qwl_feed_clan_t;
 typedef struct {
@@ -151,7 +151,7 @@ void QWL_API_ActiveGames(qwl_lives_t *out);
 enum { QWL_UP_PRAC, QWL_UP_OFFICIAL, QWL_UP_DRAFT };
 enum { QWL_UP_AHEAD, QWL_UP_LIVE, QWL_UP_PLAYED };
 typedef struct {
-	char  name[40], tag[16];        // a clan's name and tag, or a player's name ("" tag)
+	char  name[40], tag[16];        // a clan's name and tag (raw QW text), or a player's name ("" tag)
 	int   topcolor, bottomcolor;     // the kit, -1 = none
 	int   seed;                     // a tournament seed, 0 = none
 } qwl_up_side_t;

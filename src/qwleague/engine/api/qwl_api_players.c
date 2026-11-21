@@ -171,7 +171,7 @@ static void Parse_Profile(json_t *root, void *o)
 		int k = md && !strcmp(md, "4on4") ? 0 : md && !strcmp(md, "2on2") ? 1 : -1;
 		if (k < 0) continue;
 		QWLA_CopyStr(clan, "name", P->clans[k].name, sizeof(P->clans[k].name));
-		QWLA_CopyStr(clan, "team", P->clans[k].team, sizeof(P->clans[k].team));
+		QWLA_CopyBytes(clan, "team", P->clans[k].team, sizeof(P->clans[k].team));
 		QWLA_CopyStr(clan, "slug", P->clans[k].slug, sizeof(P->clans[k].slug));
 	}
 	QWLA_CopyStr(root, "twitch", P->twitch, sizeof(P->twitch));

@@ -1,0 +1,43 @@
+{
+ "maps": [
+  "dm2",
+  "dm3",
+  "e1m2",
+  "schloss",
+  "phantombase",
+  "qube",
+  "steam",
+  "aerowalk",
+  "ztndm3",
+  "bravado"
+ ],
+ "presets": [
+  {
+   "mode": "4on4",
+   "label": "4on4",
+   "maps": [
+    "dm2",
+    "dm3",
+    "e1m2",
+    "schloss",
+    "phantombase"
+   ]
+  },
+  {
+   "mode": "4on4x",
+   "label": "4on4 X",
+   "maps": [
+    "qube",
+    "steam",
+    "bravado"
+   ]
+  }
+ ],
+ "default": [
+  "dm2",
+  "dm3",
+  "e1m2",
+  "schloss",
+  "phantombase"
+ ]
+}

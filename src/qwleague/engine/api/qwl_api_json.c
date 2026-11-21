@@ -83,6 +83,22 @@ void QWLA_CopyStr(json_t *obj, const char *key, char *dst, size_t n)
 	QWLA_CopyText(json_string_value(v), dst, n);
 }
 
+void QWLA_CopyBytes(json_t *obj, const char *key, char *dst, size_t n)
+{
+	const unsigned char *s = (const unsigned char *)json_string_value(json_object_get(obj, key));
+	size_t i = 0;
+	while (s && *s && i + 1 < n) {
+		unsigned int c = *s++;
+		if (c >= 0xc0 && c < 0xe0 && (*s & 0xc0) == 0x80) c = ((c & 0x1f) << 6) | (*s++ & 0x3f);
+		else if (c >= 0x80) {   // longer, or stray: not one of the 256
+			while ((*s & 0xc0) == 0x80) s++;
+			continue;
+		}
+		if (c > 0 && c < 256) dst[i++] = (char)c;
+	}
+	dst[i] = '\0';
+}
+
 // (outside int's range: none, as a missing one is)
 int QWLA_JInt(json_t *o, const char *k)
 {

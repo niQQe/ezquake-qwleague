@@ -11,24 +11,6 @@ for it: qwl_api_auth.c; the shared machinery: qwl_api_internal.h.
 
 #include <limits.h>
 
-// A string of raw Quake charset bytes (ingame_nick: each a code point 0-255,
-// so UTF-8 on the wire) back to the bytes; anything past 255 dropped.
-static void CopyBytes(json_t *root, const char *key, char *dst, size_t n)
-{
-	const unsigned char *s = (const unsigned char *)json_string_value(json_object_get(root, key));
-	size_t i = 0;
-	while (s && *s && i + 1 < n) {
-		unsigned int c = *s++;
-		if (c >= 0xc0 && c < 0xe0 && (*s & 0xc0) == 0x80) c = ((c & 0x1f) << 6) | (*s++ & 0x3f);
-		else if (c >= 0x80) {   // longer, or stray: not one of the 256
-			while ((*s & 0xc0) == 0x80) s++;
-			continue;
-		}
-		if (c > 0 && c < 256) dst[i++] = (char)c;
-	}
-	dst[i] = '\0';
-}
-
 // A count off a UserSession: one that doesn't fit an int (a lie) is 0.
 static int MeInt(json_t *root, const char *key)
 {
@@ -65,7 +47,7 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	QWLA_CopyStr(root, "cover_id", out->cover_id, sizeof(out->cover_id));
 	QWLA_CopyStr(root, "frame_id", out->frame_id, sizeof(out->frame_id));
 	QWLA_CopyStr(root, "title_id", out->title_id, sizeof(out->title_id));
-	CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
+	QWLA_CopyBytes(root, "ingame_nick", out->nick, sizeof(out->nick));
 	out->id = MeInt(root, "id");
 	out->elo = MeInt(root, "elo");
 	out->career_wins = MeInt(root, "career_wins");

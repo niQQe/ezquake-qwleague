@@ -1,0 +1,38 @@
+{
+ "can_challenge": false,
+ "prac": {
+  "id": 88,
+  "mode": "4on4",
+  "bestof": 3,
+  "series_format": "fixed",
+  "map_pool": [
+   "dm2",
+   "dm3",
+   "e1m2",
+   "schloss",
+   "phantombase"
+  ],
+  "region": "eu",
+  "scheduled_at": 1795400000,
+  "status": "pending",
+  "session_id": null,
+  "clan1": {
+   "id": 77,
+   "name": "Clan 1",
+   "team": "c1",
+   "slug": "clan-1",
+   "mode": "4on4"
+  },
+  "clan2": {
+   "id": 21,
+   "name": "Aim For Kill",
+   "team": "\u00e1\u00e6\u00eb",
+   "slug": "aim-for-kill",
+   "mode": "4on4",
+   "topcolor": 16,
+   "bottomcolor": 13,
+   "emblem_updated_at": 1790151850,
+   "country": "EU"
+  }
+ }
+}
