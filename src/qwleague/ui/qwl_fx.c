@@ -71,8 +71,12 @@ static fx_emitter_t *EmitterFor(int id, int *slot)
 	}
 	for (i = 0; i < EMIT_MAX; i++) {
 		if (emitters[i].used && emitters[i].id == id) {
-			*slot = i;
-			return &emitters[i];
+			if (curtime - emitters[i].seen <= EMIT_IDLE) {
+				*slot = i;
+				return &emitters[i];
+			}
+			idle = i;   // back after a gap: dropped, and born again in its own slot (its burst with it)
+			break;
 		}
 		if (idle < 0 && (!emitters[i].used || curtime - emitters[i].seen > EMIT_IDLE)) idle = i;
 	}
