@@ -410,8 +410,8 @@ static void Queue_Match(void)
 		case QWL_SS_BANNING: case QWL_SS_SPAWNING:
 			if (mm.status == QWL_SS_BANNING) saw_vote = true;
 			if (mm.status == QWL_SS_SPAWNING) Queue_Drawn();
-			// a custom round, straight from its lobby: the screen up for it
-			if (qstate < Q_CONNECTING && mm.custom_lobby) Match_Want(MATCH_WANT_FOUND);
+			// a custom round, straight from its lobby, or an arranged match's lobby joined mid-way: the screen up for it
+			if (qstate < Q_CONNECTING && (mm.custom_lobby || mm.fixture_id || mm.prac_id)) Match_Want(MATCH_WANT_FOUND);
 			if (qstate < Q_CONNECTING) Queue_Set(Q_CONNECTING);
 			else if (qstate == Q_CONNECTING && curtime - qstamp > MS_CONNECT_HOLD) Queue_Set(Q_LOBBY);
 			break;
@@ -691,6 +691,7 @@ int Match_QueueCode(int i)
 const char *Match_QueueName(int i)
 {
 	if (Match_IntroMode() >= 0) return i == 0 ? Match_ModeName(Match_IntroMode()) : "";   // qwl_intro's match
+	if (i == 0 && Match_Arranged()) return Arranged_Title();   // a fixture's: its tournament's name in the mode's place
 	return Match_ModeName(Match_QueueCode(i));
 }
 
@@ -1060,6 +1061,7 @@ void Match_Persist(qwl_persist_t *p)
 	Outcome_Persist(p);
 	MatchMock_Persist(p);
 	Lobby_Persist(p);
+	Arranged_Persist(p);
 	MatchVoice_Persist(p);
 	After_Persist(p);
 }

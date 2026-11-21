@@ -201,6 +201,7 @@ static float TI_Right(float x, float y, float w, const qwl_tfixes_t *F)
 float Draw_TInfo(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
 {
 	float lw = w - WP(340), ly = y, ry;
+	ly = Draw_TYours(x0, ly, lw, F);
 	ly = TI_Glance(x0, ly, lw, D, F);
 	ly = TI_Overview(x0, ly, lw, D);
 	ly = TI_Pool(x0, ly, lw, D);

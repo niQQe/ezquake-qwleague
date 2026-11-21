@@ -28,7 +28,21 @@ typedef struct {
 	char  name[40], avatar[64], cover[48], country[4];   // cover: the equipped cover ("" none)
 	int   elo, team;        // elo 0: hidden
 	qbool ready, connected, masked, me;
+	qbool captain;          // an arranged match's: their side's match captain (who holds its veto)
+	signed char antilag;    // ...their answer to its antilag vote: 1 yes, -1 no, 0 none yet
 } qwl_mm_player_t;
+// An arranged match (a tournament fixture's, a clan prac's): nobody's queued
+// for it, its lobby is joined (QWL_API_LobbyJoin) by anyone on either roster,
+// and left and come back to till it's over. Your place in it:
+typedef enum { QWL_LOBBY_NONE, QWL_LOBBY_CAN_JOIN, QWL_LOBBY_JOINED } qwl_lobby_t;
+// ...its turn-based veto's pool, a map each: picked into the series by a
+// side (1, 2; -1 one its picker's left the lobby, so not known), banned by
+// one (1, 2), the decider (the one left), or still free (all none)
+typedef struct { char map[QWL_MAP_NAME]; int picked, banned; qbool decider; } qwl_mm_veto_t;
+// ...a server swap proposed (the other side accepts or declines; "pending",
+// "accepted", "declined", "cancelled", "expired", "failed")
+#define QWL_MM_SWAPS 6
+typedef struct { int id, team; char status[12], from[16], to[16], by[40]; } qwl_mm_swap_t;
 // weight: the draw's (the server's); mine: +1 your pick, -1 your ban
 typedef struct { char map[QWL_MAP_NAME]; int picks, bans; float weight; signed char mine; } qwl_mm_map_t;
 // a series' map, in play order; winner: its team (1, 2), 0 not played yet; forfeit: won that way, not played out
@@ -62,7 +76,8 @@ typedef struct {
 	char   server[64];                      // host:port, once active...
 	char   token[48];                       // ...and your join token for it
 	char   error[128];                      // the last action's failure ("" none)...
-	int    error_for;                       // ...the match it was about (0: the queue)
+	int    error_for;                       // ...the match it was about (0: the queue)...
+	qbool  error_join;                      // ...a refused join of an arranged match's lobby (QWL_API_LobbyJoin)
 	// how it ended, when that wasn't its series played out (the server's words: a
 	// match called off, a forfeit), for you; "" none
 	char   end_reason[16];                  // ("declined", "no_show", "forfeit" ...: the API's END_REASONS)
@@ -72,6 +87,26 @@ typedef struct {
 	int    elo_delta;                       // a finished ladder series: your rating's move...
 	qbool  elo_known;                       // ...if it's said
 	qbool  gone;                            // the match asked for isn't there (any more), or isn't yours: 404
+	// an arranged match's (fixture_id or prac_id set; else all none): the
+	// struct's tail, from fixture_id on, cleared as one (QWLA_MMArranged): keep it last
+	int    fixture_id, prac_id;
+	char   tournament[64], tslug[48];       // the fixture's tournament ("" a prac's)
+	qwl_lobby_t lobby;
+	char   region[16];                      // the server it's on, or will be
+	int    series_score[2];
+	int    n_veto;
+	qwl_mm_veto_t veto[QWL_POOL_MAPS];      // the veto's pool (the tournament's, not the season's)
+	qbool  veto_ban;                        // the turn's a ban (else a pick)
+	int    banner_id;                       // whose turn it is (user id; 0 none)
+	double veto_deadline;                   // the turn's (Sys_DoubleTime clock; 0 none)
+	float  veto_window;
+	qbool  antilag;                         // what it runs (or will) on: the antilag build
+	qbool  al_offered, al_open;             // its antilag vote: offered at all, and still open
+	int    al_yes, al_no, al_total;
+	char   al_by[40];                       // who raised it (the first yes; "" none)
+	qbool  map_running;                     // a map's being played (no swap can be accepted)
+	int    n_swaps;
+	qwl_mm_swap_t swaps[QWL_MM_SWAPS];      // newest first
 } qwl_mm_t;
 
 void QWL_API_Matchmaking(qwl_mm_t *out);
@@ -157,5 +192,22 @@ void QWL_API_MatchReady(void);
 void QWL_API_MatchDecline(void);
 void QWL_API_MatchAbort(void);                         // (dev, admins) the match you're in called off for everyone, and out of the queue
 void QWL_API_MatchVote(const char *map, qbool pick);     // the same again takes it back
+// An arranged match's lobby (qwl_mm_t's lobby): joined, the match held at
+// once and the answer its (refused: why in error, error_for the match, and
+// it's let go); or left, out of it at once (the heartbeat lagging on it isn't
+// heard till it's joined again). Declining its ready check is leaving it.
+// Main thread.
+void QWL_API_LobbyJoin(int session_id);
+void QWL_API_LobbyLeave(void);
+// ...its veto's map picked or banned (the turn's: whose, the server says);
+// your answer to its antilag vote (the first yes raises it; again changes
+// it); a server swap proposed (to a region on the match's continent), or one
+// answered (the other side's accepted or declined; your side's declined:
+// withdrawn). Each answered with the match, a refusal said as the others
+// are (error, error_for). Main thread.
+void QWL_API_MatchVeto(const char *map);
+void QWL_API_AntilagVote(qbool accept);
+void QWL_API_SwapPropose(const char *region);
+void QWL_API_SwapAnswer(int swap_id, qbool accept);
 
 #endif

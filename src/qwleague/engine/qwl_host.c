@@ -26,21 +26,8 @@ See qwl_host.h.
 #include <SDL_hints.h>
 #include <SDL_thread.h>
 
-#include <errno.h>
-#include <float.h>
 #include <math.h>
 #include <signal.h>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <io.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
-#define HOST_REPLACE_TRIES    5    // a file being replaced while something reads it (a virus scanner): tried this often...
-#define HOST_REPLACE_RETRY_MS 20   // ...this far apart
 
 // Upstream globals no header declares: the scoreboards up (sbar.c), the
 // hardware gamma's own (r_palette.c), M_Draw's 2D projection (menu.c).
@@ -698,71 +685,6 @@ void QWL_TableFull(const char *table, int size)
 	}
 	SDL_AtomicUnlock(&tf_lock);
 	if (main_thread && SDL_ThreadID() == main_thread) TableFull_Say();
-}
-
-// ---------------------------------------------------------------------------
-// files
-
-qbool QWL_Host_FlushFile(FILE *f)
-{
-	if (fflush(f) != 0) return false;
-#ifdef _WIN32
-	return _commit(_fileno(f)) == 0;
-#else
-	return fsync(fileno(f)) == 0;
-#endif
-}
-
-qbool QWL_Host_ReplaceFile(const char *from, const char *to)
-{
-#ifdef _WIN32
-	int tries;
-	for (tries = 1; !MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); tries++) {
-		if (GetLastError() != ERROR_SHARING_VIOLATION || tries >= HOST_REPLACE_TRIES) return false;
-		Sleep(HOST_REPLACE_RETRY_MS);
-	}
-	return true;
-#else
-	char dir[MAX_OSPATH], *slash;
-	int fd;
-	qbool ok;
-	if (rename(from, to) != 0) return false;
-	strlcpy(dir, to, sizeof(dir));
-	if (!(slash = strrchr(dir, '/'))) return true;
-	*slash = '\0';
-	if ((fd = open(dir[0] ? dir : "/", O_RDONLY)) < 0) return false;   // the folder's entry for it made to last too
-	ok = fsync(fd) == 0;
-	return close(fd) == 0 && ok;
-#endif
-}
-
-// ---------------------------------------------------------------------------
-// numbers from outside text
-
-qbool QWL_ParseInt(const char *s, int lo, int hi, int *out)
-{
-	char *end;
-	long v;
-	errno = 0;
-	v = strtol(s, &end, 10);
-	if (end == s || errno == ERANGE || v < lo || v > hi) return false;
-	*out = (int)v;
-	return true;
-}
-
-int QWL_ParseFloats(const char *s, float *out, int n)
-{
-	int i;
-	for (i = 0; i < n; i++) {
-		char *end;
-		double v;
-		errno = 0;
-		v = strtod(s, &end);
-		if (end == s || errno == ERANGE || !isfinite(v) || fabs(v) > FLT_MAX) break;
-		out[i] = (float)v;
-		s = end;
-	}
-	return i;
 }
 
 // ---------------------------------------------------------------------------

@@ -21,13 +21,48 @@ enum {
 	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
 	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,   // ...its slider, mute, server mute, the panel, outside it
 	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS,                // a match called off, told (qwl_match_outcome.c): its OK, its DISMISS
-	HIT_AFTER_NEXT, HIT_AFTER_REQUEUE, HIT_AFTER_REPORT, HIT_AFTER_POTG   // the series over's buttons (qwl_match_after.c)
+	HIT_AFTER_NEXT, HIT_AFTER_REQUEUE, HIT_AFTER_REPORT, HIT_AFTER_POTG,  // the series over's buttons (qwl_match_after.c)
+	HIT_VETO0, HIT_VETO_LAST = HIT_VETO0 + QWL_POOL_MAPS - 1,   // an arranged match's veto (qwl_match_veto.c): a map's PICK / BAN
+	HIT_AR_ANTILAG, HIT_AR_SERVER, HIT_AR_LEAVE,               // ...its lobby's controls (qwl_match_arranged.c)...
+	HIT_AR_SHUT, HIT_AR_YES, HIT_AR_NO,                        // ...their dialog's: shut, its answers...
+	HIT_AR_ASK_SWAP_YES, HIT_AR_ASK_SWAP_NO, HIT_AR_ASK_AL_YES, HIT_AR_ASK_AL_NO,   // ...a question to you's card: its answers...
+	HIT_AR_REGION0, HIT_AR_REGION_LAST = HIT_AR_REGION0 + QWL_REGIONS - 1,   // ...a server to swap to
+	HIT_RM_LEAVE,                                              // ...LEAVE LOBBY on its ready check (qwl_match_ready.c)
+	HIT_FLOW_END
 };
+typedef char flow_hits_fit[HIT_FLOW_END <= QWL_HITS_FLOW + 1000 ? 1 : -1];   // the flow's ids stay in its own thousand
 
 #define MATCH_FACE_LINE 0.025f     // a portrait's frame, in its side's colour (the lobby's, VS's): this thin (of its slot)...
 #define MATCH_FACE_GAP  0.05f      // ...this far off the portrait
 #define MATCH_BEST_OF   3          // a series' maps, the server not saying (the mock's; a queue's before its match)
 int   Match_SeriesMaps(void);      // the series' maps: the server's best-of, else MATCH_BEST_OF
+
+// An arranged match (a tournament fixture's, a clan prac's; its lobby joined,
+// not queued for: qwl_match_arranged.c). Its name in the mode's place (the
+// tournament's, else PRACTICE <mode>) and its sides' ("A  VS  B"), "" when
+// the match on isn't one; its lobby's controls along the room's top right
+// (dy: lower than the lobby has them, as Room_Mode's), and their dialogs over
+// the view (each a view's last). The veto in its lobby (qwl_match_veto.c):
+// its body, t seconds into Q_LOBBY.
+const qwl_mm_t *Arranged_Session(void);   // the match on, an arranged one (NULL: not one); qwl_mock veto's made-up one
+qbool       Match_Arranged(void);
+const char *Arranged_Title(void);
+const char *Arranged_Versus(void);
+qbool       Arranged_Tournament(void);   // ...the match on a fixture's, its tournament named (the mock's too)
+// ...its tournament's name as its title at (x, y) (MatchFx_TourTitle): its bottom; its width in *w
+float       Arranged_Lockup(float x, float y, float *w);
+void        Arranged_Controls(float dy, float e);
+// ...where it's played under them, the questions waiting on you a card each under that (a view's last but its dialogs)
+void        Arranged_Asks(float dy, float e);
+void        Arranged_DrawDialogs(void);
+qbool       Arranged_Click(int id);
+qbool       Arranged_Key(int key);   // a dialog up: it has the keys (ESC shuts it)
+void        Arranged_Mock(void);          // qwl_mock veto: its made-up fixture's lobby, for the mock's match (Match_MockQueue first)
+void        Arranged_Persist(qwl_persist_t *p);   // ...kept across a live reload
+qbool       Arranged_MockVeto(int i);     // ...map i picked or banned on your turn there (false: not the mock's, nothing done)
+void        Arranged_MockThink(void);     // ...each frame: the other captain's turn taken
+void        Veto_Draw(float t);
+qbool       Veto_Click(int id);
 
 // The match's state, as the views read it (qwl_match_state.c).
 #define MATCH_FOUND_HOLD 0.7f   // a match found: PLAY lit green this long before the ready modal comes up
@@ -138,6 +173,7 @@ typedef struct {
 	int   elo;
 	int   uid;    // their account (0: hidden; the mock's made up, < 0: in voice only as qwl_mock voice has them)
 	qbool me;
+	qbool captain;   // an arranged match's: their side's match captain (who holds its veto)
 } qwl_match_player_t;
 typedef struct {
 	qwl_match_player_t p[QWL_MM_PLAYERS];
@@ -171,6 +207,9 @@ void  MatchVoice_Persist(qwl_persist_t *p);
 // of it) centred under the mode, between its title's frame and the frame
 // mirrored under it, each half in its side's colour; your team's voice a box
 // at the foot, at the left. A map's card in its frame.
+// the room's: a side this far in from the screen's edge (the mode over yours; an arranged match's controls in from the right)...
+#define ROOM_SIDE_X     110
+#define ROOM_MODE_Y     16      // ...the mode this far under the bar (qwl_match_room.c's ROOM_MODE_*)
 #define ROOM_SHOT_DIM   0.55f   // a card's shot under what's on it: dimmed in the card's colour this much...
 #define ROOM_SHOT_CLEAR 0.12f   // ...hardly at all, under the pointer or the one being played
 #define ROOM_CARD_SLIDE 26      // a card coming in from this far down
@@ -369,6 +408,12 @@ void  MatchFx_Blast(float x, float y, float m, float size);     // the intro's b
 void  MatchFx_SideEdge(qbool right, float e);                   // a side's light along its edge of the screen (yours: the left)...
 void  MatchFx_EdgeLight(qbool right, float reach, float k);     // ...the hex frames' column laid along it, reaching in this far (of the width)
 void  MatchFx_MapGround(const char *map, float zoom, float e, float dim);   // a map's shot filling the screen (zoom times), a shade over it
+// A tournament's name as a match's title, L->t seconds since it came up (L's
+// x, y, big, name, slug, top): a blade of light drawn across where it stands
+// opening into its last words, white-hot, cooling to a face paling to the
+// tournament's colour, glowing in it; a shine through them now and then.
+// Its bottom; its width in *w.
+float MatchFx_TourTitle(const qwl_lockup_t *L, float *w);
 #define MATCH_VS_ASPECT (420 / 640.0f)   // the VS mark's height over its width (vs-mark)
 
 #endif

@@ -2,7 +2,7 @@
 QWLeague match — the light the flow's views are lit with: a side's colour
 along its edge of the screen (a glare, or the hex frames' column laid along
 it), the blast the intro's VS and a series' score are born of, the map just
-played under it all.
+played under it all; a tournament's name slammed in as a match's title.
 */
 
 #include "qwl_match_internal.h"
@@ -24,6 +24,23 @@ played under it all.
 #define FX_BEAMS_A         0.55f      // the hex frames' column along an edge (MatchFx_EdgeLight): its beams this strong, its shine this...
 #define FX_SHINE_A         0.45f
 #define FX_EDGE_GLARE      0.12f      // ...a glare along it this strong
+#define TT_BLADE_T         0.25f      // a tournament's title (MatchFx_TourTitle): a blade of light drawn across it over this...
+#define TT_OPEN_AT         0.22f      // ...opening from this long in into its words...
+#define TT_OPEN_T          0.32f      // ...over this...
+#define TT_COOL_T          0.8f       // ...white-hot as they come, cooling over this
+#define TT_STRIPS          28         // their face: white at the top, paling to the tournament's colour at the foot, in this many strips...
+#define TT_TOP_TINT        0.1f       // ...the top this much of it (a shine's white shows on it), the foot this much more
+#define TT_FOOT_TINT       0.34f
+#define TT_GLOW_RINGS      5          // their glow: copies of them added round them in its colour, in rings (tt_rings)...
+#define TT_GLOW_DIRS       12         // ...this many to a ring...
+#define TT_GLOW_A          0.028f     // ...each this strong, breathing
+#define TT_SMALL_TRACK     0.55f      // the small words above: tracked this wide, closing in from this much wider
+#define TT_SMALL_IN        0.9f
+#define TT_SHINE_SLOT      4.5f       // then a shine through them: one in each stretch this long...
+#define TT_SHINE_JIT       2.0f       // ...somewhere in its first this much (shuffled: never a beat)...
+#define TT_SHINE_T         0.9f       // ...crossing them in this long...
+#define TT_SHINE_W         0.7f       // ...this many of their height wide, leaning this much across its height
+#define TT_SHINE_LEAN      0.55f
 
 // Light added over the screen, its colour, this strong (UI_BlendAdd's).
 void MatchFx_Light(float x, float y, float w, float h, const char *pic, color_t c, float a)
@@ -191,3 +208,153 @@ void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd)
 	UI_ClipEnd();
 }
 
+// ---------------------------------------------------------------------------
+// a tournament's name as a match's title (MatchFx_TourTitle)
+
+static const float tt_rings[TT_GLOW_RINGS] = { 0.02f, 0.045f, 0.075f, 0.11f, 0.16f };
+
+// Its big words.
+typedef struct {
+	qwl_text_t b;              // their style
+	float      x, y, cap, w;   // where they stand, how tall, how wide
+	color_t    hue;            // the tournament's colour
+	const char *s;
+} tt_words_t;
+
+// Their glow: copies of them added in c round them, k strong (of TT_GLOW_A).
+static void TT_Glow(const tt_words_t *wd, color_t c, float k)
+{
+	qwl_text_t t = wd->b;
+	int r, d;
+	float o = PushAlpha(min(1.0f, TT_GLOW_A * k));
+	t.color = c;
+	UI_BlendAdd();
+	for (r = 0; r < TT_GLOW_RINGS; r++) {
+		for (d = 0; d < TT_GLOW_DIRS; d++) {
+			float a = (d + 0.5f * (r & 1)) * (float)(2 * M_PI) / TT_GLOW_DIRS;   // (odd rings between the even's: no spokes)
+			float R = wd->cap * tt_rings[r];
+			UI_TextAt(wd->x + R * cosf(a), wd->y + R * sinf(a), t, wd->s);
+		}
+	}
+	UI_BlendNormal();
+	PopAlpha(o);
+}
+
+// Their face, heat of the way to white all over: white at the top, paling
+// to the tournament's colour at the foot (strip by strip, each clipped).
+static void TT_Face(const tt_words_t *wd, float heat)
+{
+	qwl_text_t t = wd->b;
+	float sh = wd->cap / TT_STRIPS;
+	int j;
+	for (j = 0; j < TT_STRIPS; j++) {
+		float k = (j + 0.5f) / TT_STRIPS, top = wd->y + j * sh, bot = top + sh + 1;   // (+1: no seam between strips)
+		if (j == 0) top -= wd->cap;                // the first and last reach well past the caps: what overshoots them
+		if (j == TT_STRIPS - 1) bot += wd->cap;
+		t.color = ColorMix(COL_WHITE, wd->hue, (TT_TOP_TINT + TT_FOOT_TINT * k * k) * (1 - heat));
+		UI_ClipBegin(Rect(wd->x - wd->cap, top, wd->w + 2 * wd->cap, bot - top));
+		UI_TextAt(wd->x, wd->y, t, wd->s);
+		UI_ClipEnd();
+	}
+}
+
+// The way in, t seconds in: a blade of light drawn across where they stand,
+// flares at its ends, opening into them. Their open half-height (of theirs)
+// in *open; how white-hot they still are.
+static float TT_Blade(const tt_words_t *wd, float t, float *open)
+{
+	float u = EaseOutCubic(Clamp01(t / TT_BLADE_T)), e = EaseOutCubic(Clamp01((t - TT_OPEN_AT) / TT_OPEN_T));
+	float heat = 1 - Clamp01((t - TT_OPEN_AT) / TT_COOL_T), cy = wd->y + wd->cap / 2, k = 1 - e * e, len = wd->w * u;
+	*open = e;
+	if (k <= 0.01f || u <= 0) return heat;
+	UI_BlendAdd();
+	UI_PicTint(Rect(wd->x - wd->cap * 0.3f, cy - wd->cap * 0.35f, len + wd->cap * 0.6f, wd->cap * 0.7f), "glow-line", wd->hue, k);
+	UI_PicTint(Rect(wd->x, cy - wd->cap * (0.05f + 0.5f * e), len, wd->cap * (0.1f + e)), "glow-line", COL_WHITE, k);
+	MatchFx_Light(wd->x, cy, wd->cap * 3, wd->cap * 3, "fuse-flare", wd->hue, k);
+	MatchFx_Light(wd->x + len, cy, wd->cap * 3.5f, wd->cap * 3.5f, "fuse-flare", wd->hue, k);
+	MatchFx_Light(wd->x + len, cy, wd->cap * 1.2f, wd->cap * 1.2f, "fuse-flare", COL_WHITE, k);
+	UI_BlendNormal();
+	return heat;
+}
+
+// Where a shine through them is (0..1; outside it: none): one somewhere in
+// each TT_SHINE_SLOT. The ambient clock.
+static float TT_ShineAt(void)
+{
+	double a = UI_AnimTime();
+	int slot = (int)(a / TT_SHINE_SLOT);
+	return (float)((a - slot * TT_SHINE_SLOT - Hash01(slot) * TT_SHINE_JIT) / TT_SHINE_T);
+}
+
+// A shine u of the way through them: a band of white leaning across them, a
+// star riding their top edge with it.
+static void TT_Shine(const tt_words_t *wd, float u)
+{
+	int j;
+	float bw = wd->cap * TT_SHINE_W, lean = wd->cap * TT_SHINE_LEAN, sh = wd->cap / TT_STRIPS, cx, k;
+	qwl_text_t t = wd->b;
+	if (u <= 0 || u >= 1) return;
+	k = sinf((float)M_PI * u);
+	cx = wd->x - bw - lean + (wd->w + 2 * (bw + lean)) * EaseInOutCubic(u);
+	t.color = COL_WHITE;
+	for (j = 0; j < TT_STRIPS; j++) {   // a strip at a time, each further along the higher it is
+		float bx = cx + lean * (0.5f - (j + 0.5f) / TT_STRIPS);
+		UI_ClipBegin(Rect(bx - bw / 2, wd->y + j * sh, bw, sh + 1));
+		UI_TextAt(wd->x, wd->y, t, wd->s);
+		UI_ClipEnd();
+	}
+	if (cx + lean / 2 < wd->x || cx + lean / 2 > wd->x + wd->w) return;
+	UI_BlendAdd();
+	MatchFx_Light(cx + lean / 2, wd->y, wd->cap * 2.2f * k, wd->cap * 2.2f * k, "fuse-flare", wd->hue, k);
+	MatchFx_Light(cx + lean / 2, wd->y, wd->cap * 0.8f * k, wd->cap * 0.8f * k, "fuse-flare", COL_WHITE, k);
+	UI_BlendNormal();
+}
+
+// The small words over the big ones, at y, tracked in from wide: where the big ones stand.
+static float TT_Small(const qwl_lockup_t *L, const char *l1, float y, float *w)
+{
+	qwl_text_t a = TLabel(L->big * 0.3f, L->top ? L->top : COL_FG_2);   // (fixed size: a new size rasterises a whole atlas)
+	float e = EaseOutCubic(Clamp01((L->t - 0.05f) / 0.5f)), o = PushAlpha(e), tw;
+	a.track = TT_SMALL_TRACK;
+	tw = UI_TextWidth(a, l1);
+	*w = max(*w, tw);
+	a.track += TT_SMALL_IN * (1 - e);
+	UI_TextAt(L->x, y, a, l1);
+	PopAlpha(o);
+	return y + UI_CapHeight(a) + L->big * 0.32f;
+}
+
+float MatchFx_TourTitle(const qwl_lockup_t *L, float *w)
+{
+	char l1[64], l2[64], num[8];
+	tt_words_t wd;
+	double at = UI_AnimTime();
+	float y = L->y, t = L->t, open, heat;
+	float breath = 0.85f + 0.15f * (float)(0.6 * sin(at * 1.3) + 0.4 * sin(at * 2.9 + 1));   // (two paces: never quite the same)
+	TourLockup(L->name, l1, l2, num, sizeof(l1));
+	*w = 0;
+	if (num[0]) {   // a giant faint numeral behind, coming up with them
+		qwl_text_t nt = THead(L->big * 3.2f, TourHue(L->slug, (int)(18 * EaseOutQuint(Clamp01((t - TT_OPEN_AT) / 0.6f)))));
+		UI_TextAt(L->x - L->big * 0.2f, y - L->big * 0.9f, nt, num);
+	}
+	if (l1[0]) y = TT_Small(L, l1, y, w);
+	wd.b = THead(L->big, COL_WHITE);
+	wd.x = L->x;
+	wd.y = y;
+	wd.cap = UI_CapHeight(wd.b);
+	wd.s = l2;
+	wd.w = UI_TextWidth(wd.b, l2);
+	wd.hue = TourHue(L->slug, 255);
+	*w = max(*w, wd.w);
+	heat = TT_Blade(&wd, t, &open);
+	if (open > 0) {   // opening out from the blade
+		float cy = wd.y + wd.cap / 2, hh = wd.cap * (0.5f + TT_GLOW_RINGS * 0.1f) * open;
+		float u = heat > 0 ? 0 : TT_ShineAt(), shine = u > 0 && u < 1 ? sinf((float)M_PI * u) : 0;   // (home: now and then a shine)
+		UI_ClipBegin(Rect(wd.x - wd.cap, cy - hh, wd.w + 2 * wd.cap, 2 * hh));
+		TT_Glow(&wd, wd.hue, breath + 1.5f * heat + 0.7f * shine);
+		TT_Face(&wd, heat);
+		TT_Shine(&wd, u);
+		UI_ClipEnd();
+	}
+	return y + wd.cap;
+}

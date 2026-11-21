@@ -1,0 +1,314 @@
+{
+ "id": 1,
+ "player1_id": 1,
+ "player2_id": 3,
+ "region": "se",
+ "status": "banning",
+ "current_banner_id": 1,
+ "server_host": null,
+ "server_port": null,
+ "chosen_map": null,
+ "created_at": 1795223365,
+ "started_at": null,
+ "finished_at": null,
+ "recorded_match_id": null,
+ "live_map": null,
+ "live_status": null,
+ "live_at": null,
+ "test_match": 0,
+ "player1_ready": true,
+ "player2_ready": true,
+ "ready_deadline": 1795225165,
+ "connect_deadline": null,
+ "player1_connected_at": null,
+ "player2_connected_at": null,
+ "current_ban_started_at": 1795223365,
+ "bestof": 3,
+ "series_index": 0,
+ "series_t1wins": 0,
+ "series_t2wins": 0,
+ "veto_phase": "pick",
+ "series_format": "bestof",
+ "series_lead_team": null,
+ "series_winner_team": null,
+ "team1_voice_channel_id": null,
+ "team2_voice_channel_id": null,
+ "potg_awarded_at": null,
+ "antilag": 0,
+ "end_reason": null,
+ "mode": "2on2",
+ "tournament_fixture_id": 1,
+ "prac_id": null,
+ "quick_play": 0,
+ "custom_lobby_id": null,
+ "spawn_started_at": null,
+ "players": [
+  {
+   "user_id": 1,
+   "username": "FxA",
+   "elo": 1500,
+   "avatar_id": null,
+   "cover_id": null,
+   "frame_id": null,
+   "country": null,
+   "title": null,
+   "team": 1,
+   "is_captain": true,
+   "ranked": false,
+   "ready": true,
+   "connected_at": null,
+   "ready_at": 1795223365.2973094
+  },
+  {
+   "user_id": 2,
+   "username": "FxB",
+   "elo": 1500,
+   "avatar_id": null,
+   "cover_id": null,
+   "frame_id": null,
+   "country": null,
+   "title": null,
+   "team": 1,
+   "is_captain": false,
+   "ranked": false,
+   "ready": true,
+   "connected_at": null,
+   "ready_at": 1795223365.3050275
+  },
+  {
+   "user_id": 3,
+   "username": "FxC",
+   "elo": 1500,
+   "avatar_id": null,
+   "cover_id": null,
+   "frame_id": null,
+   "country": null,
+   "title": null,
+   "team": 2,
+   "is_captain": true,
+   "ranked": false,
+   "ready": true,
+   "connected_at": null,
+   "ready_at": 1795223365.312756
+  },
+  {
+   "user_id": 4,
+   "username": "FxD",
+   "elo": 1500,
+   "avatar_id": null,
+   "cover_id": null,
+   "frame_id": null,
+   "country": null,
+   "title": null,
+   "team": 2,
+   "is_captain": false,
+   "ranked": false,
+   "ready": true,
+   "connected_at": null,
+   "ready_at": 1795223365.319637
+  }
+ ],
+ "pool": [
+  "dm2",
+  "dm4",
+  "dm6",
+  "aerowalk",
+  "ztndm3",
+  "bravado"
+ ],
+ "vote_counts": {
+  "dm2": {
+   "picks": 0,
+   "bans": 0
+  },
+  "dm4": {
+   "picks": 0,
+   "bans": 0
+  },
+  "dm6": {
+   "picks": 0,
+   "bans": 0
+  },
+  "aerowalk": {
+   "picks": 0,
+   "bans": 0
+  },
+  "ztndm3": {
+   "picks": 0,
+   "bans": 0
+  },
+  "bravado": {
+   "picks": 0,
+   "bans": 0
+  }
+ },
+ "vote_weights": {
+  "dm2": 1.0,
+  "dm4": 1.0,
+  "dm6": 1.0,
+  "aerowalk": 1.0,
+  "ztndm3": 1.0,
+  "bravado": 1.0
+ },
+ "votes_cast": 0,
+ "series_score": [
+  0,
+  0
+ ],
+ "series_maps": [
+  {
+   "map_index": 0,
+   "map": "dm2",
+   "picked_by_id": 3,
+   "winner_team": null,
+   "forfeit": false,
+   "t1_frags": null,
+   "t2_frags": null
+  }
+ ],
+ "picks_per_player": 2,
+ "bans_per_player": 2,
+ "votes_expected": 16,
+ "vote_deadline": 1795223410,
+ "ready_window_sec": 1800,
+ "map_running": false,
+ "antilag_vote_offered": true,
+ "antilag_vote_open": true,
+ "antilag_votes": [
+  {
+   "user_id": 1,
+   "username": "FxA",
+   "team": 1,
+   "vote": true
+  },
+  {
+   "user_id": 2,
+   "username": "FxB",
+   "team": 1,
+   "vote": null
+  },
+  {
+   "user_id": 3,
+   "username": "FxC",
+   "team": 2,
+   "vote": false
+  },
+  {
+   "user_id": 4,
+   "username": "FxD",
+   "team": 2,
+   "vote": null
+  }
+ ],
+ "antilag_accepted": 1,
+ "antilag_declined": 1,
+ "antilag_total": 4,
+ "antilag_proposed_by": "FxA",
+ "map_bans": [],
+ "tournament_slug": "lobbycup-1",
+ "tournament_name": "LobbyCup",
+ "team1_name": "Team One 2",
+ "team2_name": "Team Two 3",
+ "team1_clan": {
+  "id": 1,
+  "team": "C2",
+  "topcolor": 0,
+  "bottomcolor": 0,
+  "emblem_updated_at": null
+ },
+ "team2_clan": {
+  "id": 2,
+  "team": "C3",
+  "topcolor": 0,
+  "bottomcolor": 0,
+  "emblem_updated_at": null
+ },
+ "veto_deadline": 1795223545,
+ "tournament_map_pool": [
+  "dm2",
+  "dm3",
+  "e1m2"
+ ],
+ "server_swaps": [
+  {
+   "id": 1,
+   "status": "declined",
+   "from_region": "se",
+   "to_region": "de",
+   "proposer_user_id": 3,
+   "proposer_team": 2,
+   "proposer_username": "FxC",
+   "responder_user_id": null,
+   "responder_username": null,
+   "created_at": 1795223305,
+   "responded_at": null
+  },
+  {
+   "id": 2,
+   "status": "pending",
+   "from_region": "se",
+   "to_region": "nl",
+   "proposer_user_id": 4,
+   "proposer_team": 2,
+   "proposer_username": "FxD",
+   "responder_user_id": null,
+   "responder_username": null,
+   "created_at": 1795223365,
+   "responded_at": null
+  }
+ ],
+ "player1": {
+  "username": "FxA",
+  "elo": 1500,
+  "ranked": false,
+  "avatar_id": null,
+  "title": null
+ },
+ "player2": {
+  "username": "FxC",
+  "elo": 1500,
+  "ranked": false,
+  "avatar_id": null,
+  "title": null
+ },
+ "my_end_fault": null,
+ "my_end_title": null,
+ "my_end_body": null,
+ "my_cooldown_until": 0,
+ "my_queue_ban_until": 0,
+ "my_elo_delta": null,
+ "now": 1795223365.3889465,
+ "ready_window": 1800,
+ "vote_window": 45,
+ "my_lobby_state": "joined",
+ "my_match_token": null,
+ "my_routes": [
+  {
+   "key": "",
+   "label": "Direct",
+   "host": null,
+   "port": null,
+   "ms": 20
+  },
+  {
+   "key": "r:au",
+   "label": "127",
+   "host": "127.0.0.1",
+   "port": 30000,
+   "ms": null
+  },
+  {
+   "key": "r:de",
+   "label": "127",
+   "host": "127.0.0.1",
+   "port": 30000,
+   "ms": null
+  }
+ ],
+ "my_route": "",
+ "my_user_id": 1,
+ "my_team": 1,
+ "my_voice_link": null,
+ "my_votes": [],
+ "spectator": false
+}

@@ -6,8 +6,8 @@ The stub clock jumps a day a run, so every snapshot is due again. The servers
 to ping are parsed straight off the input (their sweep would ping what it
 read), who you are (what signing in reads), and a direct message (the
 event stream's data, and a send's answer), a custom lobby's removal, a
-match's answer and the queue's heartbeat (the matchmaking parsers), and a
-voice ticket.
+match's answer (a queued one's, an arranged one's) and the queue's
+heartbeat (the matchmaking parsers), and a voice ticket.
 The seed corpus is the answers in fixtures/api/.
 */
 
@@ -36,6 +36,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_chat_list_t chats;
 	static qwl_chat_thread_t chat;
 	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
+	static qwl_tmine_t tmine; static qwl_tinbox_t tinbox;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
@@ -59,6 +60,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_TFixtures("t", &fx);
 		QWL_API_TBracket("t", 1, &br);
 		QWL_API_TTeams("t", &tt);
+		QWL_API_TMine("t", &tmine);
+		QWL_API_TChallenges(&tinbox);
 		QWL_API_Upcoming(&up);
 		QWL_API_ActiveGames(&lives);
 		QWL_API_Changes(&changes);

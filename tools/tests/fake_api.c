@@ -55,6 +55,8 @@ static const char *Fixture(const char *path)
 {
 	size_t i;
 	if (!strncmp(path, "/api/tournaments/", 17)) {
+		if (!strcmp(path, "/api/tournaments/challenges/mine")) return "challenges_mine";
+		if (strstr(path, "/mine")) return "tourn_mine";
 		if (strstr(path, "/standings")) return "standings";
 		if (strstr(path, "/bracket")) return "bracket";
 		if (strstr(path, "/fixtures")) return "fixtures";

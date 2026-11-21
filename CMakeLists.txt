@@ -110,6 +110,22 @@ else()
     if(HAS_TYPE_REDEFINITION)
         add_compile_options("-Wno-shorten-64-to-32")
     endif()
+
+    # QWLeague: hardening (docs/c-standard.md section 22). The stack protector
+    # everywhere; FORTIFY in Release only (it needs optimisation), undefined
+    # first as some toolchains set it already. ASLR / DEP set explicitly on
+    # mingw, so a toolchain change can't drop them; the protector's runtime
+    # linked in from its archive (QWL_SSP_LIB, among each target's libraries,
+    # after the objects): the driver's own -lssp would make the shipped exe
+    # need libssp-0.dll.
+    add_compile_options(-fstack-protector-strong $<$<CONFIG:Release>:-U_FORTIFY_SOURCE> $<$<CONFIG:Release>:-D_FORTIFY_SOURCE=2>)
+    if(MINGW)
+        add_link_options(-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)
+        execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=libssp.a OUTPUT_VARIABLE QWL_SSP_LIB OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(NOT EXISTS "${QWL_SSP_LIB}")
+            message(FATAL_ERROR "QWLeague: no libssp.a for the stack protector (${QWL_SSP_LIB})")
+        endif()
+    endif()
 endif()
 
 find_library(MATH m)
@@ -693,6 +709,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_fx.c
         ${QWL_DIR}/match/qwl_match_ready.c
         ${QWL_DIR}/match/qwl_match_lobby.c
+        ${QWL_DIR}/match/qwl_match_veto.c
+        ${QWL_DIR}/match/qwl_match_arranged.c
         ${QWL_DIR}/match/qwl_match_room.c
         ${QWL_DIR}/match/qwl_match_reveal.c
         ${QWL_DIR}/match/qwl_match_join.c
@@ -744,6 +762,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_settings_voicelab.c
         ${QWL_DIR}/screen/qwl_voice_hud.c
         ${QWL_DIR}/pages/qwl_page_setup.c
+        ${QWL_DIR}/pages/qwl_page_setup_player.c
         ${QWL_DIR}/pages/qwl_page_setup_glyphs.c
         ${QWL_DIR}/pages/qwl_page_setup_controls.c
         ${QWL_DIR}/pages/qwl_page_setup_looks.c
@@ -754,10 +773,18 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_tourn_event.c
         ${QWL_DIR}/pages/qwl_page_tourn_info.c
         ${QWL_DIR}/pages/qwl_page_tourn_list.c
+        ${QWL_DIR}/pages/qwl_page_tourn_play.c
         ${QWL_DIR}/generated/qwl_catalog.c
+        ${QWL_DIR}/generated/qwl_font.c
+        ${QWL_DIR}/generated/qwl_anims.c
+        ${QWL_DIR}/generated/qwl_avatars.c
+        ${QWL_DIR}/generated/qwl_facets.c
 )
 set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api.c
+        ${QWL_DIR}/engine/api/qwl_api_act.c
+        ${QWL_DIR}/engine/api/qwl_api_arranged.c
+        ${QWL_DIR}/engine/api/qwl_api_challenge.c
         ${QWL_DIR}/engine/api/qwl_api_auth.c
         ${QWL_DIR}/engine/api/qwl_api_cache.c
         ${QWL_DIR}/engine/api/qwl_api_clans.c
@@ -781,6 +808,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c
+        ${QWL_DIR}/engine/qwl_host_io.c
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_model3d_parse.c
         ${QWL_DIR}/engine/qwl_orb.c
@@ -1076,6 +1104,8 @@ target_link_libraries(ezquake PRIVATE
         qwl_rnnoise
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:bcrypt>
+        $<$<PLATFORM_ID:Windows>:crypt32>   # the session file's DPAPI (qwl_api.c)
+        ${QWL_SSP_LIB}                      # (mingw: the stack protector's runtime, static; elsewhere empty)
         Dep::PNG
         Dep::MiniZip
 
@@ -1118,7 +1148,7 @@ if(QWL_HOT AND MINGW)
     add_library(qwl_ui MODULE ${QWL_UI_SOURCES})
     target_include_directories(qwl_ui PRIVATE $<TARGET_PROPERTY:ezquake-hot,INCLUDE_DIRECTORIES>)
     target_compile_definitions(qwl_ui PRIVATE $<TARGET_PROPERTY:ezquake-hot,COMPILE_DEFINITIONS>)
-    target_link_libraries(qwl_ui PRIVATE ezquake-hot)
+    target_link_libraries(qwl_ui PRIVATE ezquake-hot ${QWL_SSP_LIB})   # (its own: the exe doesn't export it)
     target_compile_options(qwl_ui PRIVATE -O1)   # compile speed over frame time
     set_target_properties(qwl_ui PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF EXCLUDE_FROM_ALL ON)
 endif()

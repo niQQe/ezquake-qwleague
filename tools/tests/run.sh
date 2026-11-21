@@ -6,6 +6,7 @@
 #
 #   test_sha256      SHA-256 / base64url against their standards' vectors
 #   test_url         the sign-in listener's URL text
+#   test_host        the host's numbers from outside text, its files written whole
 #   test_sse         the event stream's wire: every split, every line end, the hostile cases
 #   test_model       the model parsers: known files, every truncation, lies
 #   test_voice_net   voice's replay window and body readers
@@ -36,6 +37,7 @@ LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
 APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c
         $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $API/qwl_api_custom.c $API/qwl_api_voice.c
+        $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c
         $ENG/qwl_stun.c $ENG/qwl_pool.c
         fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
@@ -65,6 +67,7 @@ fi
 
 build test_sha256 "$SAN" test_sha256.c qwl_test.c "$ENG/qwl_sha256.c" && run test_sha256 "$OUT/test_sha256"
 build test_url "$SAN" test_url.c $COMMON "$API/qwl_api_url.c" && run test_url "$OUT/test_url"
+build test_host "$SAN" test_host.c $COMMON "$ENG/qwl_host_io.c" && run test_host "$OUT/test_host"
 build test_sse "$SAN" test_sse.c $COMMON "$API/qwl_api_sse.c" && run test_sse "$OUT/test_sse"
 build test_model "$SAN" test_model.c $COMMON "$ENG/qwl_model3d_parse.c" && run test_model "$OUT/test_model"
 build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"

@@ -525,8 +525,9 @@ static void Lobby_Title(const qwl_room_t *L, float lgap, float left, float e)
 }
 
 // Over it all: as it comes in, VOTE FOR YOUR MAPS (the announcer saying it;
-// a custom round has no vote: neither); once drawn, VOTE CLOSED (a custom
-// round's CUSTOM GAME) in red, the maps drawn revealed under it as it
+// a custom round has no vote: neither; an arranged match's MAP VETO, no
+// announcer); once drawn, VOTE CLOSED (a custom round's CUSTOM GAME, an
+// arranged match's MAPS SET) in red, the maps drawn revealed under it as it
 // goes, then ENTERING GAME (its server's joined by the state, Lobby_JoinAt
 // in; should it not be, why). t: the lobby's clock, rt the reveal's; heard_*:
 // as last heard.
@@ -534,23 +535,25 @@ static void Lobby_Phases(float t, float rt, float heard_t, float heard_rt)
 {
 	const qwl_mm_t *mt = Match_Session();
 	qbool custom = mt && mt->custom_lobby;   // a custom round: its maps were set in its lobby, no vote
+	qbool veto = Match_Arranged();           // an arranged match: its veto (no announcer: hers says vote)
 	if (!custom) {
-		Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, LB_TITLE, QWL_HEX_PHASE);
-		MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
+		Match_PhaseBand(t - LOBBY_BAND_AT, LB_BAND_SECS, veto ? "MAP VETO" : LB_TITLE, QWL_HEX_PHASE);
+		if (!veto) MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_VOICE_AT, QWL_SND_VOICE_VOTE);
 		MatchFx_Cue(heard_t, t, LOBBY_BAND_AT + LB_HIT_AT, QWL_SND_VOTE_HIT);
 	}
 	if (lb.n_drawn) {
 		float ju = rt - LB_REVEAL_AT - Reveal_JoinAt(lb.n_drawn);
 		Reveal_Draw(rt - LB_REVEAL_AT, heard_rt - LB_REVEAL_AT, lb.drawn, lb.n_drawn);
-		Match_PhaseBand(rt, PHASE_SECS, custom ? "CUSTOM GAME" : "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
+		Match_PhaseBand(rt, PHASE_SECS, custom ? "CUSTOM GAME" : veto ? "MAPS SET" : "VOTE CLOSED", QWL_HEX_ACCENT_DEEP);
 		if (ju >= 0) Join_Draw(ju, "ENTERING GAME", Match_Stalled());
 		MatchFx_Cue(heard_rt, rt, LB_REVEAL_AT + Reveal_JoinAt(lb.n_drawn), QWL_SND_ENTER);
 		lb.heard_rt = rt;
 	}
 }
 
-// The lobby, t seconds into Q_LOBBY: the room (qwl_match_room.c, the game
-// on's too) — its ground, the mode at the top left, the sides — and in it
+// The lobby, t seconds into Q_LOBBY (an arranged match's: its veto,
+// qwl_match_veto.c): the room (qwl_match_room.c, the game on's too) — its
+// ground, the mode at the top left, the sides — and in it
 // the maps a row each, stacked in one column or two between the sides, as
 // wide as fits between the sides' names, as tall as the room has under its
 // title; the vote's title over them; its phases over it all.
@@ -565,9 +568,21 @@ void Lobby_Draw(float t)
 	qwl_room_t L;
 	Lobby_Ensure();
 	if (mt) Lobby_Live(mt, &left, &rt);
-	else Lobby_Mock(vt, &left, &rt);
+	else if (!Match_Arranged()) Lobby_Mock(vt, &left, &rt);
+	else {   // (qwl_mock veto: its own, no vote to run)
+		left = 1;
+		rt = 0;
+	}
 	heard_t = MatchFx_Heard(lb.heard_t, t);
 	heard_rt = MatchFx_Heard(lb.heard_rt, rt);
+	if (Match_Arranged()) {   // its veto in the vote's place; its draw the vote's way on
+		Veto_Draw(t);
+		Lobby_Phases(t, rt, heard_t, heard_rt);
+		Arranged_DrawDialogs();
+		MatchVoice_Popup();
+		lb.heard_t = t;
+		return;
+	}
 	Lb_Chances(chance);
 	Room_Ground(e);
 	mode = Room_Mode(e, 0);
@@ -597,15 +612,17 @@ void Lobby_Persist(qwl_persist_t *p)
 	PERSIST(p, lb);
 }
 
-// A pick or a ban (again: taken back), while the time runs and you have one
-// left; the server's, once the lobby's been drawn from what it says to it
-// (till then, a second click would send it again: the server takes that as
-// taking it back).
+// An arranged match's veto and controls (theirs); else a pick or a ban
+// (again: taken back), while the time runs and you have one left; the
+// server's, once the lobby's been drawn from what it says to it (till then,
+// a second click would send it again: the server takes that as taking it
+// back).
 qbool Lobby_Click(int id)
 {
 	int m = id >= HIT_LOBBY_PICK0 && id <= HIT_LOBBY_PICK_LAST ? id - HIT_LOBBY_PICK0
 	      : id >= HIT_LOBBY_BAN0 && id <= HIT_LOBBY_BAN_LAST ? id - HIT_LOBBY_BAN0 : -1;
 	signed char kind = id <= HIT_LOBBY_PICK_LAST ? 1 : -1;
+	if (Veto_Click(id) || Arranged_Click(id)) return true;   // (an arranged match's veto and controls)
 	if (id >= HIT_LOBBY_CARD0 && id <= HIT_LOBBY_CARD_LAST) return true;   // the card: only lit under the pointer
 	if (m < 0) return false;
 	if (!Lb_Open() || m >= lb.n) return true;

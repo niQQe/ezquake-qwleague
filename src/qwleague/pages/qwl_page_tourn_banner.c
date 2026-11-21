@@ -25,38 +25,6 @@ void Draw_TourBand(float top, float h, const char *slug, float e, const char *pi
 	UI_PicTint(Rect(CW * 0.15f - qwl_ui.ox, top - h * 0.3f, CW * 0.7f, h * 1.2f), "glow-white", hue, 0.10f * e);
 }
 
-// The event's name as a lockup: the first words tracked small, the last two
-// huge — stamped in (from a little larger, a flash as it lands), a giant
-// faint numeral behind.
-float Draw_TourLockup(float x, float y, float w, const char *name, qbool center, float t, float big, const char *slug)
-{
-	char l1[64], l2[64], num[8];
-	float stamp = EaseOutQuint(Clamp01((t - 0.25f) / 0.45f)), kick = Clamp01((t - 0.15f) / 0.4f);
-	qwl_text_t a = TLabel(big * 0.3f, COL_FG_2), b = THead(big, COL_WHITE);   // fixed size: a new size rasterises a whole atlas
-	qwl_halign_t ha = center ? HA_CENTER : HA_LEFT;
-	color_t hue = TourHue(slug, 255);
-	float cap;
-	TourLockup(name, l1, l2, num, sizeof(l1));
-	a.track = 0.55f;
-	if (num[0]) {
-		qwl_text_t nt = THead(big * 3.2f, TourHue(slug, (int)(18 * stamp)));
-		UI_TextBox(Rect(center ? x : x - big * 0.2f, y - big * 0.9f, w, 0), nt, center ? HA_CENTER : HA_LEFT, VA_TOP, num);
-	}
-	if (l1[0]) {
-		float o = PushAlpha(kick);
-		UI_TextBox(Rect(x, y, w, 0), a, ha, VA_TOP, l1);
-		PopAlpha(o);
-		y += UI_CapHeight(a) + big * 0.32f;
-	}
-	{
-		float o = PushAlpha(stamp), flash = stamp > 0 && stamp < 1 ? (1 - stamp) : 0;
-		cap = UI_CapHeight(THead(big, 0));
-		UI_PicTint(Rect(center ? x + w / 2 - big * 6 : x - big, y - big * 0.8f, big * (center ? 12 : 9), cap + big * 1.6f), "glow-white", hue, 0.10f + 0.35f * flash);
-		UI_TextBox(Rect(x, y - WP(14) * (1 - stamp), w, 0), b, ha, VA_TOP, l2);   // it settles down into place
-		PopAlpha(o);
-	}
-	return y + cap;
-}
 
 // The stage: the key art (the band, a beam and embers rising through it), the
 // event's lockup in the middle (status, name, what it is), a countdown, the
@@ -75,11 +43,14 @@ float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, fl
 	ly = top + WP(70);
 	{
 		qwl_text_t k = TLabel(WP(10), hue), sub = TLabel(WP(10), COL_FG_2);
+		qwl_lockup_t L = { 0 };
 		float sw;
 		k.track = 0.6f; sub.track = 0.35f;
 		UI_TextBox(Rect(x0, ly, w, 0), k, HA_CENTER, VA_TOP, live ? "LIVE NOW  -  QWLEAGUE PRESENTS" : signup ? "SIGNUP OPEN  -  QWLEAGUE PRESENTS" : "QWLEAGUE PRESENTS");
 		ly += WP(40);
-		ly = Draw_TourLockup(x0, ly, w, T->name, true, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(84), T->slug) + WP(28);
+		L.x = x0; L.y = ly; L.w = w; L.name = T->name; L.slug = T->slug; L.center = true; L.big = WP(84);
+		L.t = (float)min(UI_Now() - tour_t0, (double)PageClock() + 1);
+		ly = Draw_TourLockup(&L) + WP(28);
 		UI_TextBox(Rect(x0, ly, w, 0), sub, HA_CENTER, VA_TOP,
 		           va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(T->mode), TourRegionName(T->region), T->team_count, max(1, T->bestof_group), max(1, T->bestof_playoff)));
 		ly += WP(30);

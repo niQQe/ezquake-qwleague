@@ -39,21 +39,15 @@ static unsigned mm_owner;                 // the session (a hash of its cookie) 
 static const char *mm_full;               // a table that filled (its name; NULL none) and its size: said once, from the frame
 static int      mm_full_n;
 
-// A server time (Unix seconds, key k of o; 0: not sent) and how long one is
-// from another: a double, as a float can't hold a Unix time to the second.
-static double MM_Time(json_t *o, const char *k)
+double QWLA_MMTime(json_t *o, const char *k)
 {
 	json_t *v = json_object_get(o, k);
 	return json_is_number(v) && isfinite(json_number_value(v)) && json_number_value(v) > 0 ? json_number_value(v) : 0;
 }
 
-// A server time (key k of o) as Sys_DoubleTime's clock: how far it is from
-// the server's own clock as it answered (o's "now"; an answer without one,
-// the PC's) at the answer (`got`). A PC clock that's off doesn't move a
-// deadline. 0 stays 0.
-static double MM_Local(json_t *o, const char *k, double got)
+double QWLA_MMLocal(json_t *o, const char *k, double got)
 {
-	double v = MM_Time(o, k), now = MM_Time(o, "now");
+	double v = QWLA_MMTime(o, k), now = QWLA_MMTime(o, "now");
 	return v ? got + (v - (now ? now : (double)time(NULL))) : 0;
 }
 
@@ -78,12 +72,12 @@ static unsigned MM_Owner(void)
 // vote's from its round's start (else the making).
 static void MM_Times(json_t *r, double got)
 {
-	double made = MM_Time(r, "created_at"), ban = MM_Time(r, "current_ban_started_at"), from = ban ? ban : made;
-	mm.ready_deadline = MM_Local(r, "ready_deadline", got);
-	mm.vote_deadline = MM_Local(r, "vote_deadline", got);
-	mm.connect_deadline = MM_Local(r, "connect_deadline", got);
-	if (made && MM_Time(r, "ready_deadline") > made) mm.ready_window = (float)(MM_Time(r, "ready_deadline") - made);
-	if (from && MM_Time(r, "vote_deadline") > from) mm.vote_window = (float)(MM_Time(r, "vote_deadline") - from);
+	double made = QWLA_MMTime(r, "created_at"), ban = QWLA_MMTime(r, "current_ban_started_at"), from = ban ? ban : made;
+	mm.ready_deadline = QWLA_MMLocal(r, "ready_deadline", got);
+	mm.vote_deadline = QWLA_MMLocal(r, "vote_deadline", got);
+	mm.connect_deadline = QWLA_MMLocal(r, "connect_deadline", got);
+	if (made && QWLA_MMTime(r, "ready_deadline") > made) mm.ready_window = (float)(QWLA_MMTime(r, "ready_deadline") - made);
+	if (from && QWLA_MMTime(r, "vote_deadline") > from) mm.vote_window = (float)(QWLA_MMTime(r, "vote_deadline") - from);
 }
 
 // A prac's or fixture's sides: its clans, in their kits, and the sides' names.
@@ -121,6 +115,7 @@ static void MM_Players(json_t *r, int me)
 		p->ready = json_is_true(json_object_get(e, "ready"));
 		p->connected = json_is_number(json_object_get(e, "connected_at"));
 		p->masked = json_is_true(json_object_get(e, "masked"));
+		p->captain = json_is_true(json_object_get(e, "is_captain"));
 		p->me = me && p->user_id == me;
 	}
 }
@@ -214,14 +209,16 @@ static void MM_Ending(json_t *r, double got)
 	QWLA_CopyStr(r, "my_end_fault", f, sizeof(f));
 	mm.end_fault = 0;
 	for (k = 1; k < (int)(sizeof(faults) / sizeof(faults[0])); k++) if (!strcmp(f, faults[k])) mm.end_fault = k;
-	mm.cooldown_until = MM_Local(r, "my_cooldown_until", got);
-	mm.queue_ban_until = MM_Local(r, "my_queue_ban_until", got);
+	mm.cooldown_until = QWLA_MMLocal(r, "my_cooldown_until", got);
+	mm.queue_ban_until = QWLA_MMLocal(r, "my_queue_ban_until", got);
 	mm.elo_known = json_is_integer(json_object_get(r, "my_elo_delta"));
 	mm.elo_delta = mm.elo_known ? bound(-1000, QWLA_JInt(r, "my_elo_delta"), 1000) : 0;
 }
 
 void QWLA_MMSession(json_t *r, double got)
 {
+	qwla_full_t full = { NULL, 0 };
+	qbool lobby_said;
 	char st[24];
 	// only the GET says who you are: kept for the writes' answers
 	if (json_is_integer(json_object_get(r, "my_user_id"))) mm_my_id = QWLA_JInt(r, "my_user_id");
@@ -244,6 +241,11 @@ void QWLA_MMSession(json_t *r, double got)
 	MM_Series(r);
 	MM_Server(r);
 	MM_Ending(r, got);
+	lobby_said = QWLA_MMArranged(r, got, &mm, &full);
+	if (full.what) { mm_full = full.what; mm_full_n = full.n; }
+	// an arranged match's lobby the GET says you're not in (left, a refused join, not joined yet): not yours to be held in
+	if (lobby_said && mm.lobby != QWL_LOBBY_JOINED && mm.status != QWL_SS_FINISHED && mm.status != QWL_SS_ABORTED)
+		mm.phase = QWL_MM_OFF;
 	// ended: what's become of you (searching again, or not) is the heartbeat's, now. Over, off;
 	// called off, it stays the snapshot's match till that word (no idle between it and the search it put you back in)
 	if (mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED) mm_beat_at = MM_DUE;
@@ -269,7 +271,8 @@ static void MM_Found(int sid)
 	mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
 	mm.end_fault = mm.elo_delta = 0;
 	mm.cooldown_until = mm.queue_ban_until = 0;
-	if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; }   // the last match's refusals went with it
+	memset(&mm.fixture_id, 0, sizeof(mm) - offsetof(qwl_mm_t, fixture_id));   // (an arranged match's: the struct's tail)
+	if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; mm.error_join = false; }   // the last match's refusals went with it
 	mm_session_at = MM_DUE;
 }
 
@@ -296,7 +299,7 @@ void QWLA_MMBeat(json_t *r, double got)
 		mm_session_at = MM_DUE;   // its end not read: the match first (what became of it), this word after it
 	else if (!strcmp(st, "waiting")) {
 		mm.phase = QWL_MM_QUEUED;
-		mm.searching_since = MM_Local(r, "joined_at", got);
+		mm.searching_since = QWLA_MMLocal(r, "joined_at", got);
 	}
 	else mm.phase = QWL_MM_OFF;
 	mm.gen = ++qwla_snap_gen;
@@ -486,6 +489,7 @@ static int MM_Act_Job(void *p)
 			if (status != 200) {
 				if (status > 0) QWLA_Error(status, buf, mm.error, sizeof(mm.error)); else strlcpy(mm.error, err, sizeof(mm.error));
 				mm.error_for = a.about;
+				mm.error_join = a.about && strlen(a.path) > 5 && !strcmp(a.path + strlen(a.path) - 5, "/join");
 			}
 			else if (root && json_object_get(root, "players")) QWLA_MMSession(root, got);   // /ready, /vote, /decline: the match now
 			mm_beat_at = mm_session_at = MM_DUE;   // and everything again, now
@@ -504,6 +508,7 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 {
 	mm_act_t *a;
 	mm.error_for = about;
+	mm.error_join = false;
 	if (mm_act_n == MM_ACTS) {
 		strlcpy(mm.error, "Too many requests at once - try again", sizeof(mm.error));
 		mm.gen = ++qwla_snap_gen;
@@ -670,14 +675,38 @@ void QWL_API_MatchReady(void)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
-void QWL_API_MatchDecline(void)
+// Out of the match at once, by the write `what` (/decline, /leave): the
+// heartbeat may still say matched a while, and isn't heard on it.
+static void MM_Out(const char *what)
 {
-	SDL_LockMutex(qwla_mutex);   // out of it at once (the heartbeat may still say matched a while: not heard)
-	MM_SessionActLocked("decline", NULL);
+	SDL_LockMutex(qwla_mutex);
+	MM_SessionActLocked(what, NULL);
 	mm_declined = mm.session_id;
 	mm.phase = QWL_MM_OFF;
 	mm_edits++;
 	mm.gen = ++qwla_snap_gen;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWL_API_MatchDecline(void) { MM_Out("decline"); }
+void QWL_API_LobbyLeave(void)   { MM_Out("leave"); }
+
+void QWL_API_LobbyJoin(int session_id)
+{
+	if (session_id <= 0) return;
+	SDL_LockMutex(qwla_mutex);   // held at once (its answer, or the next fetch, says whether you're in)
+	if (mm_declined == session_id) mm_declined = 0;   // (left before: heard again)
+	if (mm.phase != QWL_MM_MATCH || mm.session_id != session_id) MM_Found(session_id);
+	mm_edits++;
+	mm.gen = ++qwla_snap_gen;
+	MM_SessionActLocked("join", NULL);
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+void QWLA_MMSessionAct(const char *what, char *body)
+{
+	SDL_LockMutex(qwla_mutex);
+	MM_SessionActLocked(what, body);
 	SDL_UnlockMutex(qwla_mutex);
 }
 

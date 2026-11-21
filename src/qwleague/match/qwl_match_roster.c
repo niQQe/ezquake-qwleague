@@ -45,6 +45,7 @@ static void Roster_Live(const qwl_mm_t *mt)
 				w->elo = pl->elo;
 				w->uid = pl->user_id > 0 ? pl->user_id : 0;
 				w->me = pl->me;
+				w->captain = pl->captain;
 				ro.n++;
 				ro.n_us += side == 0;
 			}
@@ -68,6 +69,7 @@ static void Roster_Mock(int n)
 		strlcpy(w->cover, w->me ? me.cover_id : va("cover-%d", 1 + (int)(Hash01(seed + p * 31) * 40)), sizeof(w->cover));
 		w->elo = w->me ? me.elo : 900 + (int)(Hash01(seed + p * 97) * 1500);
 		w->uid = -(p + 1);   // (made up: in voice only as qwl_mock voice has them)
+		w->captain = false;
 	}
 }
 
@@ -81,7 +83,7 @@ const qwl_roster_t *Match_RosterMock(int n)
 
 const qwl_roster_t *Match_Roster(void)
 {
-	const qwl_mm_t *mt = Match_Session();
+	const qwl_mm_t *mt = Match_Session() ? Match_Session() : Arranged_Session();   // (qwl_mock veto's: its own lobby)
 	int ready;
 	if (!mt) return Match_RosterMock(Match_FoundPlayers(&ready));
 	if (ro_kind != -1 || ro_gen != mt->gen || ro_for != Match_Id()) Roster_Live(mt);

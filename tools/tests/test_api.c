@@ -1006,6 +1006,208 @@ static void Custom(void)
 	CHECK(QWL_API_CustomOutcome().removed_gen == gen0 + 2);
 }
 
+// A fixture's answer read whole from fixtures/api/<name>.json and served
+// to every request from now on (Fake_Answer(NULL, 0) ends it).
+static void AnswerFixture(const char *name)
+{
+	static char buf[65536];
+	char path[512];
+	FILE *f;
+	size_t n = 0;
+	snprintf(path, sizeof(path), "%s/%s.json", getenv("QWL_FIXTURES") ? getenv("QWL_FIXTURES") : "fixtures/api", name);
+	if ((f = fopen(path, "rb"))) {
+		n = fread(buf, 1, sizeof(buf) - 1, f);
+		fclose(f);
+	}
+	CHECK(n > 0);
+	Fake_Answer(buf, n);
+}
+
+// An arranged match's answer (a fixture's lobby mid-veto, as the backend's
+// serializer writes it): its tournament, your place in its lobby, the veto,
+// the antilag vote, the swaps — expectations read from the fixture; then a
+// lobby you're not in let go, and a queued match's answer with none of it.
+static void Arranged(void)
+{
+	static qwl_mm_t m;
+	json_t *r = Fixture("session_arranged"), *swaps, *votes, *v;
+	size_t i;
+	int k, side_of_picker = 0;
+	CHECK(r != NULL);
+	if (!r) return;
+	Beat("{\"status\":\"matched\",\"session_id\":1,\"modes\":[]}", &m);   // (held: the beat's match)
+	Session_Parse(r, &m);
+	CHECK(m.phase == QWL_MM_MATCH && m.fixture_id == QWLA_JInt(r, "tournament_fixture_id") && m.prac_id == 0);
+	CHECK_STR(m.tournament, json_string_value(json_object_get(r, "tournament_name")));
+	CHECK_STR(m.tslug, json_string_value(json_object_get(r, "tournament_slug")));
+	CHECK_STR(m.region, json_string_value(json_object_get(r, "region")));
+	CHECK(m.lobby == QWL_LOBBY_JOINED && m.status == QWL_SS_BANNING);
+	CHECK(m.n_veto == (int)json_array_size(json_object_get(r, "tournament_map_pool")));
+	CHECK(m.banner_id == QWLA_JInt(r, "current_banner_id") && !m.veto_ban && m.veto_deadline > 0 && m.veto_window > 0);
+	v = json_array_get(json_object_get(r, "series_maps"), 0);   // the fixture's one pick: by a player of team 2
+	for (k = 0; k < m.n_players; k++) if (m.players[k].user_id == QWLA_JInt(v, "picked_by_id")) side_of_picker = m.players[k].team;
+	CHECK(side_of_picker == 2);
+	for (k = 0; k < m.n_veto; k++) {
+		qbool picked = !strcmp(m.veto[k].map, json_string_value(json_object_get(v, "map")));
+		CHECK(m.veto[k].picked == (picked ? side_of_picker : 0) && !m.veto[k].banned && !m.veto[k].decider);
+	}
+	votes = json_object_get(r, "antilag_votes");
+	CHECK(m.al_offered && m.al_open && m.al_yes == QWLA_JInt(r, "antilag_accepted") && m.al_no == QWLA_JInt(r, "antilag_declined"));
+	CHECK(m.al_total == (int)json_array_size(votes));
+	CHECK_STR(m.al_by, json_string_value(json_object_get(r, "antilag_proposed_by")));
+	json_array_foreach(votes, i, v) {
+		json_t *say = json_object_get(v, "vote");
+		for (k = 0; k < m.n_players; k++)
+			if (m.players[k].user_id == QWLA_JInt(v, "user_id")) CHECK(m.players[k].antilag == (json_is_null(say) ? 0 : json_is_true(say) ? 1 : -1));
+	}
+	json_array_foreach(json_object_get(r, "players"), i, v) CHECK(m.players[i].captain == json_is_true(json_object_get(v, "is_captain")));
+	swaps = json_object_get(r, "server_swaps");   // (oldest first: the snapshot's newest first)
+	CHECK(m.n_swaps == (int)json_array_size(swaps));
+	v = json_array_get(swaps, json_array_size(swaps) - 1);
+	CHECK(m.swaps[0].id == QWLA_JInt(v, "id") && m.swaps[0].team == QWLA_JInt(v, "proposer_team"));
+	CHECK_STR(m.swaps[0].status, json_string_value(json_object_get(v, "status")));
+	CHECK_STR(m.swaps[0].to, json_string_value(json_object_get(v, "to_region")));
+	CHECK_STR(m.swaps[0].by, json_string_value(json_object_get(v, "proposer_username")));
+
+	// a write's answer (/veto, /antilag-vote ...: the GET alone says your place in the lobby): still in it
+	json_object_del(r, "my_lobby_state");
+	Session_Parse(r, &m);
+	CHECK(m.phase == QWL_MM_MATCH && m.lobby == QWL_LOBBY_JOINED);
+
+	// its lobby left (or never joined), as the GET says: not held
+	json_object_set_new(r, "my_lobby_state", json_string("can_join"));
+	Session_Parse(r, &m);
+	CHECK(m.phase == QWL_MM_OFF && m.lobby == QWL_LOBBY_CAN_JOIN);
+	json_decref(r);
+
+	// a queued match's answer: nothing of an arranged one's
+	r = Session_Fixture();
+	if (r) {
+		Session_Parse(r, &m);
+		CHECK(!m.fixture_id && !m.prac_id && !m.tournament[0] && !m.n_veto && !m.n_swaps && m.lobby == QWL_LOBBY_NONE);
+		json_decref(r);
+	}
+}
+
+// An arranged match's writes: each one's body, and what never goes (a map or
+// a region that isn't one).
+static void ArrangedWrites(void)
+{
+	json_t *b;
+	int n;
+	QWL_API_MatchVeto("dm3");
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "map")) : "", "dm3");
+	if (b) json_decref(b);
+	QWL_API_AntilagVote(true);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && json_is_true(json_object_get(b, "accept")));
+	if (b) json_decref(b);
+	QWL_API_SwapPropose("nl");
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "to_region")) : "", "nl");
+	if (b) json_decref(b);
+	n = Fake_Requests();
+	QWL_API_MatchVeto("../dm3");
+	QWL_API_SwapPropose("nl\r\nX: y");
+	QWL_API_SwapAnswer(0, true);
+	Fake_Drain();
+	CHECK(Fake_Requests() == n);
+}
+
+// Playing in a tournament: the fixtures' challenges (one to answer, one
+// scheduled), your entry, the challenges to you; the changes' bodies, what
+// never goes, and a refusal kept.
+static void Play(void)
+{
+	static qwl_tfixes_t fx;
+	static qwl_tmine_t mine;
+	static qwl_tinbox_t inbox;
+	json_t *r = Fixture("fixtures_play"), *items, *b;
+	qwl_outcome_t o;
+	int i, n;
+	CHECK(r != NULL);
+	if (!r) return;
+	items = json_object_get(r, "items");
+	AnswerFixture("fixtures_play");
+	GET(QWL_API_TFixtures("play", &fx));
+	Fake_Answer(NULL, 0);
+	READY(fx);
+	CHECK(fx.count == (int)json_array_size(items));
+	for (i = 0; i < fx.count; i++) {
+		json_t *f = json_array_get(items, i), *c = json_object_get(f, "challenge");
+		CHECK(fx.items[i].challenge.id == (json_is_object(c) ? QWLA_JInt(c, "id") : 0));
+		if (!json_is_object(c)) continue;
+		CHECK(fx.items[i].challenge.team == QWLA_JInt(c, "initiator_team_id"));
+		CHECK(fx.items[i].challenge.accepted == !strcmp(json_string_value(json_object_get(c, "status")), "accepted"));
+		CHECK(fx.items[i].challenge.kickoff == json_number_value(json_object_get(c, "scheduled_at")));
+	}
+	CHECK_STR(fx.items[0].session_status, json_string_value(json_object_get(json_array_get(items, 0), "session_status")));
+	json_decref(r);
+
+	GET(QWL_API_TMine("play", &mine));
+	READY(mine);
+	r = Fixture("tourn_mine");
+	CHECK(r && mine.team_id == QWLA_JInt(json_object_get(r, "team"), "id") && mine.team_id > 0);
+	CHECK_STR(mine.role, r ? json_string_value(json_object_get(r, "role")) : "");
+	if (r) json_decref(r);
+
+	GET(QWL_API_TChallenges(&inbox));
+	READY(inbox);
+	CHECK(inbox.count == Len("challenges_mine", "items", QWL_TINBOX_MAX) && inbox.count > 0);
+	r = Fixture("challenges_mine");
+	if (r) {
+		json_t *e = json_array_get(json_object_get(r, "items"), 0), *clan;
+		CHECK(inbox.items[0].id == QWLA_JInt(e, "id") && inbox.items[0].fixture_id == QWLA_JInt(e, "fixture_id"));
+		CHECK_STR(inbox.items[0].tslug, json_string_value(json_object_get(json_object_get(e, "tournament"), "slug")));
+		CHECK_STR(inbox.items[0].by, json_string_value(json_object_get(json_object_get(e, "initiator"), "username")));
+		clan = json_object_get(json_object_get(json_object_get(e, "initiator"), "team"), "clan");
+		CHECK_STR(inbox.items[0].from, json_string_value(json_object_get(clan, "name")));
+		json_decref(r);
+	}
+
+	// the changes: their bodies; what never goes
+	Answer("{\"ok\":true}");
+	QWL_API_TChallenge("play", 4, 1800000000.0);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && QWLA_JInt(b, "scheduled_at") == 1800000000);
+	if (b) json_decref(b);
+	QWL_API_TChallengeCancel("play", 3, 2, "  can't make it  ");
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(b ? json_string_value(json_object_get(b, "reason")) : "", "can't make it");
+	if (b) json_decref(b);
+	n = Fake_Requests();
+	o = QWL_API_TOutcome();
+	QWL_API_TChallenge("play", 4, NAN);
+	QWL_API_TChallenge("play", 0, 1800000000.0);
+	QWL_API_TChallengeCancel("play", 3, 2, "   ");
+	QWL_API_TChallengeAnswer("play", 3, 0, true);
+	Fake_Drain();
+	CHECK(Fake_Requests() == n);
+	{   // (a bad kickoff or fixture, a reason with no words: refused, said; a challenge id that isn't one: nothing)
+		int was = o.error_gen;
+		o = QWL_API_TOutcome();
+		CHECK(o.busy == 0 && o.error[0] && o.error_gen == was + 3);
+	}
+
+	// refused: why kept, its count moved
+	Answer("{\"detail\":\"This fixture already has an open challenge.\"}");
+	Fake_AnswerStatus(409);
+	QWL_API_TChallengeAnswer("play", 2, 1, true);
+	Fake_Drain();
+	{
+		qwl_outcome_t now = QWL_API_TOutcome();
+		CHECK(now.error_gen == o.error_gen + 1 && now.busy == 0);
+		CHECK(now.error[0] != '\0');   // (QWLA_Error's words: the fake's are the status)
+	}
+	Fake_Answer(NULL, 0);
+}
+
 int main(int argc, char **argv)
 {
 	qbool threads = argc > 1 && !strcmp(argv[1], "threads");
@@ -1023,6 +1225,9 @@ int main(int argc, char **argv)
 		Custom();
 		ClipSave();
 		Session();
+		Arranged();
+		ArrangedWrites();
+		Play();
 		Heartbeat();
 		VoiceTicket();
 	}

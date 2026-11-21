@@ -16,7 +16,6 @@ shared machinery: qwl_api_internal.h.
 #define CL_PEND_POLL    30    // the invites to you, the same way
 #define CL_PEND_LIVE    120
 #define CL_BEAT_SEC     60    // your presence in an open lobby (the server drops you after 300 s without)
-#define CL_ACTS         8     // changes waiting at most
 
 // ---------------------------------------------------------------------------
 // the snapshots: each parser takes what fits its table and drops a map or a
@@ -213,136 +212,54 @@ static void CL_StaleLocked(qwla_cache_t *kc, const char *key)
 }
 
 // ---------------------------------------------------------------------------
-// the changes: one at a time, in order; the lobby (and who you'd invite)
-// fetched again after each
+// the changes: one at a time, in order (qwla_actq_t); the lobby (and who
+// you'd invite) fetched again after each
 
-typedef struct {
-	char  method[8];
-	char  path[96];
-	char *body;   // malloc'd JSON, or NULL ({})
-	int   sess;   // the account it's for (qwla_session_gen)
-} cl_act_t;
-
-static cl_act_t         cl_acts[CL_ACTS];   // qwla_mutex, as is everything down to cl_outcome_sess
-static int              cl_act_head, cl_act_n;
-static qbool            cl_act_running;
-static qwl_cl_outcome_t cl_outcome;
-static int              cl_outcome_sess;
-
-// The outcome reset when it's the last account's. Under qwla_mutex.
-static void CL_OutcomeOwnLocked(void)
+// After each answer: the lobby, the invites, and every query of who you'd
+// invite held (their reasons moved). Under qwla_mutex.
+static void CL_Done(void)
 {
-	if (cl_outcome_sess == qwla_session_gen) return;
-	memset(&cl_outcome, 0, sizeof(cl_outcome));
-	cl_outcome_sess = qwla_session_gen;
+	int i;
+	CL_StaleLocked(&kc_lobby, "me");
+	CL_StaleLocked(&kc_pends, "me");
+	for (i = 0; i < QWLA_CACHE_SLOTS; i++) if (kc_cands.slot[i].data) QWLA_CacheEdited(&kc_cands.slot[i], true);
 }
 
-static int CL_Act_Job(void *p)
-{
-	static char buf[QWLA_RESP_MAX];   // (one at a time: cl_act_running)
-	(void)p;
-	for (;;) {
-		qwla_buf_t out = { buf, 0, sizeof(buf) };
-		cl_act_t a;
-		char err[160];
-		const char *body;
-		long status;
-		SDL_LockMutex(qwla_mutex);
-		if (!cl_act_n) { cl_act_running = false; SDL_UnlockMutex(qwla_mutex); return 0; }
-		a = cl_acts[cl_act_head];
-		cl_acts[cl_act_head].body = NULL;   // (the job's now: freed below)
-		cl_act_head = (cl_act_head + 1) % CL_ACTS;
-		cl_act_n--;
-		SDL_UnlockMutex(qwla_mutex);
-		body = a.body ? a.body : strcmp(a.method, "DELETE") ? "{}" : NULL;   // (a POST or PATCH always carries one)
-		status = QWLA_Request(a.method, a.path, body, true, &out, NULL, err, sizeof(err));
-		SDL_LockMutex(qwla_mutex);
-		if (a.sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
-			CL_OutcomeOwnLocked();
-			cl_outcome.busy = max(0, cl_outcome.busy - 1);
-			if (status != 200) {
-				if (status > 0) QWLA_Error(status, buf, cl_outcome.error, sizeof(cl_outcome.error));
-				else strlcpy(cl_outcome.error, err, sizeof(cl_outcome.error));
-				cl_outcome.error_gen++;
-			}
-			CL_StaleLocked(&kc_lobby, "me");
-			CL_StaleLocked(&kc_pends, "me");
-			{   // who you'd invite: every query held (their reasons moved)
-				int i;
-				for (i = 0; i < QWLA_CACHE_SLOTS; i++) if (kc_cands.slot[i].data) QWLA_CacheEdited(&kc_cands.slot[i], true);
-			}
-		}
-		SDL_UnlockMutex(qwla_mutex);
-		free(a.body);
-	}
-}
+static qwla_actq_t cl_q = QWLA_ACTQ(CL_Done);
+static int  cl_removed_gen, cl_removed_sess;   // qwla_mutex: a removal from your lobby, told (the account it's for)...
+static char cl_removed[12];                    // ...and why ("kicked", "closed")
 
-// A change queued (body: malloc'd JSON or NULL; taken over). Main thread.
-static void CL_Act(const char *method, const char *path, char *body)
+// The removal reset when it's the last account's. Under qwla_mutex.
+static void CL_RemovedOwnLocked(void)
 {
-	cl_act_t *a;
-	SDL_LockMutex(qwla_mutex);
-	CL_OutcomeOwnLocked();
-	if (!qwla_session[0] || cl_act_n == CL_ACTS || strlen(path) >= sizeof(a->path)) {   // (a path cut would be another one: refused)
-		strlcpy(cl_outcome.error,
-		        !qwla_session[0] ? "Sign in first." : cl_act_n == CL_ACTS ? "Too many requests at once - try again." : "Couldn't ask that.",
-		        sizeof(cl_outcome.error));
-		cl_outcome.error_gen++;
-		SDL_UnlockMutex(qwla_mutex);
-		free(body);
-		return;
-	}
-	a = &cl_acts[(cl_act_head + cl_act_n) % CL_ACTS];
-	strlcpy(a->method, method, sizeof(a->method));
-	strlcpy(a->path, path, sizeof(a->path));
-	a->body = body;
-	a->sess = qwla_session_gen;
-	cl_act_n++;
-	cl_outcome.busy++;
-	if (!cl_act_running) {
-		if (QWLA_Submit(CL_Act_Job, NULL)) cl_act_running = true;
-		else {   // no worker free: refused
-			cl_act_n--;
-			cl_outcome.busy--;
-			a->body = NULL;
-			free(body);
-			strlcpy(cl_outcome.error, "Busy - try again.", sizeof(cl_outcome.error));
-			cl_outcome.error_gen++;
-		}
-	}
-	SDL_UnlockMutex(qwla_mutex);
-}
-
-// The JSON of o (taken over), malloc'd; NULL when o is.
-static char *CL_Body(json_t *o)
-{
-	char *body = o ? json_dumps(o, JSON_COMPACT) : NULL;
-	if (o) json_decref(o);
-	return body;
+	if (cl_removed_sess == qwla_session_gen) return;
+	cl_removed_gen = 0;
+	cl_removed[0] = '\0';
+	cl_removed_sess = qwla_session_gen;
 }
 
 static char *CL_UserBody(int user_id)
 {
-	return CL_Body(json_pack("{s:i}", "user_id", user_id));
+	return QWLA_Body(json_pack("{s:i}", "user_id", user_id));
 }
 
-void QWL_API_CustomCreate(void)              { CL_Act("POST", "/api/custom", CL_Body(json_pack("{s:n}", "region"))); }
-void QWL_API_CustomLeave(int lobby)          { CL_Act("POST", va("/api/custom/%d/leave", lobby), NULL); }
-void QWL_API_CustomClose(int lobby)          { CL_Act("POST", va("/api/custom/%d/close", lobby), NULL); }
-void QWL_API_CustomStart(int lobby)          { CL_Act("POST", va("/api/custom/%d/start", lobby), NULL); }
-void QWL_API_CustomAbort(int lobby)          { CL_Act("POST", va("/api/custom/%d/abort", lobby), NULL); }
-void QWL_API_CustomKick(int lobby, int u)    { CL_Act("POST", va("/api/custom/%d/kick", lobby), CL_UserBody(u)); }
-void QWL_API_CustomCaptain(int lobby, int u) { CL_Act("POST", va("/api/custom/%d/captain", lobby), CL_UserBody(u)); }
-void QWL_API_CustomInvite(int lobby, int u)  { CL_Act("POST", va("/api/custom/%d/invites", lobby), CL_UserBody(u)); }
-void QWL_API_CustomRevoke(int lobby, int id) { CL_Act("DELETE", va("/api/custom/%d/invites/%d", lobby, id), NULL); }
-void QWL_API_CustomAccept(int id)            { CL_Act("POST", va("/api/custom/invites/%d/accept", id), NULL); }
-void QWL_API_CustomDecline(int id)           { CL_Act("POST", va("/api/custom/invites/%d/decline", id), NULL); }
+void QWL_API_CustomCreate(void)              { QWLA_Act(&cl_q, "POST", "/api/custom", QWLA_Body(json_pack("{s:n}", "region"))); }
+void QWL_API_CustomLeave(int lobby)          { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/leave", lobby), NULL); }
+void QWL_API_CustomClose(int lobby)          { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/close", lobby), NULL); }
+void QWL_API_CustomStart(int lobby)          { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/start", lobby), NULL); }
+void QWL_API_CustomAbort(int lobby)          { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/abort", lobby), NULL); }
+void QWL_API_CustomKick(int lobby, int u)    { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/kick", lobby), CL_UserBody(u)); }
+void QWL_API_CustomCaptain(int lobby, int u) { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/captain", lobby), CL_UserBody(u)); }
+void QWL_API_CustomInvite(int lobby, int u)  { QWLA_Act(&cl_q, "POST", va("/api/custom/%d/invites", lobby), CL_UserBody(u)); }
+void QWL_API_CustomRevoke(int lobby, int id) { QWLA_Act(&cl_q, "DELETE", va("/api/custom/%d/invites/%d", lobby, id), NULL); }
+void QWL_API_CustomAccept(int id)            { QWLA_Act(&cl_q, "POST", va("/api/custom/invites/%d/accept", id), NULL); }
+void QWL_API_CustomDecline(int id)           { QWLA_Act(&cl_q, "POST", va("/api/custom/invites/%d/decline", id), NULL); }
 
 void QWL_API_CustomSeat(int lobby, int user_id, qwl_seat_t seat)
 {
 	static const char *const seats[] = { "bench", "team1", "team2" };
 	if ((unsigned)seat > QWL_SEAT_TEAM2) return;
-	CL_Act("POST", va("/api/custom/%d/seat", lobby), CL_Body(json_pack("{s:i, s:s}", "user_id", user_id, "seat", seats[seat])));
+	QWLA_Act(&cl_q, "POST", va("/api/custom/%d/seat", lobby), QWLA_Body(json_pack("{s:i, s:s}", "user_id", user_id, "seat", seats[seat])));
 }
 
 // The patch's map list (and, with them, its bans) into o.
@@ -368,15 +285,17 @@ void QWL_API_CustomPatch(int lobby, const qwl_cl_patch_t *p)
 	if (p->set & QWL_CLP_FORMAT) json_object_set_new(o, "series_format", json_string(p->playall ? "fixed" : "bestof"));
 	if (p->set & QWL_CLP_REGION) json_object_set_new(o, "region", json_string(p->region));
 	if (p->set & QWL_CLP_ANTILAG) json_object_set_new(o, "antilag", json_boolean(p->antilag));
-	CL_Act("PATCH", va("/api/custom/%d", lobby), CL_Body(o));
+	QWLA_Act(&cl_q, "PATCH", va("/api/custom/%d", lobby), QWLA_Body(o));
 }
 
 qwl_cl_outcome_t QWL_API_CustomOutcome(void)
 {
 	qwl_cl_outcome_t r;
+	r.act = QWLA_ActOutcome(&cl_q);
 	SDL_LockMutex(qwla_mutex);
-	CL_OutcomeOwnLocked();
-	r = cl_outcome;
+	CL_RemovedOwnLocked();
+	r.removed_gen = cl_removed_gen;
+	strlcpy(r.removed, cl_removed, sizeof(r.removed));
 	SDL_UnlockMutex(qwla_mutex);
 	return r;
 }
@@ -388,7 +307,7 @@ void QWLA_CustomEvent(const char *type, const char *data)
 {
 	qbool lobby = !strcmp(type, "custom_lobby_updated"), removed = !strcmp(type, "custom_removed");
 	qbool invites = !strcmp(type, "custom_invite_received") || !strcmp(type, "custom_invite_revoked");
-	char reason[sizeof(cl_outcome.removed)];
+	char reason[sizeof(cl_removed)];
 	if (!lobby && !removed && !invites) return;
 	if (removed) {   // (read before the lock: nothing long held under it)
 		json_t *root = json_loads(data, 0, NULL);
@@ -397,9 +316,9 @@ void QWLA_CustomEvent(const char *type, const char *data)
 	}
 	SDL_LockMutex(qwla_mutex);
 	if (removed) {
-		CL_OutcomeOwnLocked();
-		strlcpy(cl_outcome.removed, reason, sizeof(cl_outcome.removed));
-		cl_outcome.removed_gen++;
+		CL_RemovedOwnLocked();
+		strlcpy(cl_removed, reason, sizeof(cl_removed));
+		cl_removed_gen++;
 	}
 	if (lobby || removed) CL_StaleLocked(&kc_lobby, "me");
 	if (invites) CL_StaleLocked(&kc_pends, "me");

@@ -11,7 +11,8 @@ needs): include that, not this.
 #endif
 
 // Tournaments (public): the list, one tournament, its divisions' standings,
-// fixtures (every stage), playoff brackets and teams. Keyed snapshots as above.
+// fixtures (every stage), playoff brackets and teams. Keyed snapshots as
+// above, fetched again when the event stream says a tournament changed.
 #define QWL_TOURN_MAX   24
 #define QWL_TDIV_MAX    4
 #define QWL_TFIX_MAX    128
@@ -45,11 +46,17 @@ typedef struct {
 	char  rules[600];
 	char  error[QWL_ERROR_LEN];
 } qwl_tdetail_t;
+// A fixture's open challenge (id 0: none): the team that raised it (a side's
+// id), whether it's accepted (a match scheduled for its kickoff) or still
+// waiting on the other team, and the kickoff it offers (Unix seconds).
+typedef struct { int id, team; qbool accepted; double kickoff; } qwl_tchal_t;
 typedef struct {
 	int   id, division_id, round, winner, t1_maps, t2_maps, match_id, session_id;
 	char  stage[12], status[16];
+	char  session_status[16];     // its match's, once kickoff made one ("ready_check" ... "finished", "aborted")
 	double deadline;
 	qwl_tside_t t1, t2;
+	qwl_tchal_t challenge;
 } qwl_tfix_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -91,5 +98,52 @@ void QWL_API_TStandings(const char *slug, int division_id, qwl_tstand_t *out);
 void QWL_API_TFixtures(const char *slug, qwl_tfixes_t *out);
 void QWL_API_TBracket(const char *slug, int division_id, qwl_tbracket_t *out);
 void QWL_API_TTeams(const char *slug, qwl_tteams_t *out);
+
+// Playing in one (qwl_api_challenge.c). A fixture is played once one of its
+// two teams has challenged the other for a kickoff and that's accepted: its
+// lobby opens a while before, any player on either roster joins it
+// (QWL_API_LobbyJoin), and it plays as an arranged match (qwl_mm_t).
+//
+// Your entry in a tournament (GET /api/tournaments/<slug>/mine; the
+// account's, keyed by slug): your team (a side's id, 0 none; a clan's, or
+// your own in 1on1) and your role on it ("captain", "member"; "" none).
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   team_id;
+	char  team[48], role[12];
+	char  error[QWL_ERROR_LEN];
+} qwl_tmine_t;
+void QWL_API_TMine(const char *slug, qwl_tmine_t *out);
+// The challenges waiting on your teams' answer, every tournament's (GET
+// /api/tournaments/challenges/mine; the account's): who challenged (their
+// side's name, the player who sent it), for which fixture and kickoff.
+#define QWL_TINBOX_MAX 8
+typedef struct {
+	int    id, fixture_id, round;
+	double kickoff;
+	char   tslug[48], tournament[64], from[48], by[40];
+} qwl_tinvite_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char  key[96];
+	int   gen;
+	int   count;
+	qwl_tinvite_t items[QWL_TINBOX_MAX];
+	char  error[QWL_ERROR_LEN];
+} qwl_tinbox_t;
+void QWL_API_TChallenges(qwl_tinbox_t *out);
+// The changes, each a request in the order asked: a challenge made on a
+// fixture for a kickoff (Unix seconds, to come); one answered (accepted, or
+// declined: your own team's declined is withdrawn); a scheduled match called
+// off, saying why (1..QWL_TCANCEL_CHARS characters, typed: UTF-8 checked
+// here). The tournaments held, and the challenges to you, fetched again
+// after each; what came of them: QWL_API_TOutcome. Main thread.
+#define QWL_TCANCEL_CHARS 300
+void QWL_API_TChallenge(const char *slug, int fixture_id, double kickoff);
+void QWL_API_TChallengeAnswer(const char *slug, int fixture_id, int challenge_id, qbool accept);
+void QWL_API_TChallengeCancel(const char *slug, int fixture_id, int challenge_id, const char *reason);
+qwl_outcome_t QWL_API_TOutcome(void);
 
 #endif

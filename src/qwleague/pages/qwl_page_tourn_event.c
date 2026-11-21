@@ -102,8 +102,9 @@ static float Draw_TStandings(float x0, float y, float w, const qwl_tdetail_t *D,
 }
 
 // A fixture as a card: the round and state along the top, two banners facing
-// off, the score (or VS) between; played ones open their report.
-static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
+// off, the score (or VS) between; played ones open their report. One that
+// offers you something has its strip along its foot (qwl_page_tourn_play.c).
+void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 {
 	qbool fin = !strcmp(f->status, "finished"), live = !strcmp(f->status, "live");
 	int hid = HIT_TO_FIX0 + (idx % QWL_TFIX_MAX);
@@ -140,14 +141,21 @@ static void Draw_TMatchCard(qwl_rect_t r, const qwl_tfix_t *f, int idx, float e)
 		Draw_SeriesScore(Rect(cx, cy, 0, 0), f->t1_maps, f->t2_maps, fin && f->winner == f->t1.id ? COL_WIN : COL_FG_2, fin && f->winner == f->t2.id ? COL_WIN : COL_FG_2, &sl);
 	}
 	else UI_TextBox(Rect(cx - WP(40), cy - WP(20), WP(80), WP(40)), THead(WP(18), COL_ACCENT), HA_CENTER, VA_MIDDLE, "VS");
+	if (r.h > TOUR_CARD_H + 1) Draw_TAction(Rect(r.x, r.y + TOUR_CARD_H, r.w, r.h - TOUR_CARD_H), f, idx);
 	PopAlpha(old);
 	UI_GrowEnd();
+}
+
+// A group-stage fixture of round `round` in division div_id (0: any).
+static qbool TFix_InRound(const qwl_tfix_t *f, int round, int div_id)
+{
+	return !strcmp(f->stage, "group") && f->round == round && (!div_id || f->division_id == div_id);
 }
 
 static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, const qwl_tfixes_t *F, float dt)
 {
 	int i, round, idx = 0, maxr = 0, div_id;
-	float gap = WP(14), cw = (w - gap) / 2, ch = WP(104);
+	float gap = WP(14), cw = (w - gap) / 2;
 	if (D->div_count) { tour_div = bound(0, tour_div, D->div_count - 1); y = Draw_TDivChips(x0, y, D, dt); }
 	div_id = D->div_count ? D->divs[tour_div].id : 0;
 	for (i = 0; i < F->count; i++) if (!strcmp(F->items[i].stage, "group")) maxr = max(maxr, F->items[i].round);
@@ -156,21 +164,22 @@ static float Draw_TFixtures(float x0, float y, float w, const qwl_tdetail_t *D, 
 		return y + FETCH_PANEL_H;
 	}
 	for (round = 1; round <= maxr; round++) {
-		int n = 0, k = 0;
-		for (i = 0; i < F->count; i++) if (!strcmp(F->items[i].stage, "group") && F->items[i].round == round && (!div_id || F->items[i].division_id == div_id)) n++;
+		int sel[QWL_TFIX_MAX], n = 0, k;
+		for (i = 0; i < F->count; i++) if (TFix_InRound(&F->items[i], round, div_id)) sel[n++] = i;
 		if (!n) continue;
 		Draw_GroupHead(x0, y, w, va("ROUND %d", round), COL_ACCENT, va("%d MATCHES", n));
 		y += WP(30);
-		for (i = 0; i < F->count; i++) {
-			const qwl_tfix_t *f = &F->items[i];
-			qwl_rect_t r;
-			if (strcmp(f->stage, "group") || f->round != round || (div_id && f->division_id != div_id)) continue;
-			r = Rect(x0 + (k % 2) * (cw + gap), y + (k / 2) * (ch + gap), cw, ch);
-			if (r.y < CH && r.y + r.h > BAR_H) Draw_TMatchCard(r, f, idx, TourIn(1 + min(idx, 10), 0.04f, 0.55f));
-			idx++;
-			k++;
+		for (k = 0; k < n; k += 2) {   // two a row, a row as tall as its cards (one with a strip: both)
+			const qwl_tfix_t *a = &F->items[sel[k]], *b = k + 1 < n ? &F->items[sel[k + 1]] : NULL;
+			float ch = TOUR_CARD_H + (TourActionFor(a) != TA_NONE || (b && TourActionFor(b) != TA_NONE) ? TOUR_ACTION_H : 0);
+			if (y < CH && y + ch > BAR_H) {
+				Draw_TMatchCard(Rect(x0, y, cw, ch), a, idx, TourIn(1 + min(idx, 10), 0.04f, 0.55f));
+				if (b) Draw_TMatchCard(Rect(x0 + cw + gap, y, cw, ch), b, idx + 1, TourIn(2 + min(idx, 9), 0.04f, 0.55f));
+			}
+			idx += 2;
+			y += ch + gap;
 		}
-		y += ((k + 1) / 2) * (ch + gap) + WP(18);
+		y += WP(18);
 	}
 	if (!maxr) {   // none drawn yet: said, in the panel every page says it in
 		float old = PushAlpha(TourIn(1, 0, 0.55f));
@@ -396,7 +405,12 @@ static float Draw_TourHead(float x0, float y, float w, float dt, const qwl_tdeta
 	Draw_Embers(Rect(0, top, CW, h), 20, e);
 	Draw_TourStatus(lx, ly, WP(22), D->t.status);
 	ly += WP(46);
-	ly = Draw_TourLockup(lx, ly, w * 0.62f, D->t.name, false, (float)min(UI_Now() - tour_t0, (double)PageClock() + 1), WP(44) + WP(18) * hk, D->t.slug) + WP(24);
+	{
+		qwl_lockup_t L = { 0 };
+		L.x = lx; L.y = ly; L.w = w * 0.62f; L.name = D->t.name; L.slug = D->t.slug; L.big = WP(44) + WP(18) * hk;
+		L.t = (float)min(UI_Now() - tour_t0, (double)PageClock() + 1);
+		ly = Draw_TourLockup(&L) + WP(24);
+	}
 	UI_TextAt(lx, ly, sub, va("%s   -   %s   -   %d TEAMS   -   BO%d / BO%d", UI_Upper(D->t.mode), TourRegionName(D->t.region), D->t.team_count, max(1, D->t.bestof_group), max(1, D->t.bestof_playoff)));
 	{
 		float o2 = PushAlpha(e * hk);   // the dates: the full head's
@@ -435,6 +449,7 @@ float Draw_TourDetail(float x0, float y, float w, float dt)
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), D.state, "THE TOURNAMENT", D.error);
 		return y + FETCH_PANEL_H;
 	}
+	TourPlay_Begin(&D);
 	y = Draw_TourHead(x0, y, w, dt, &D, &F);
 
 	// the sections are the top bar's (tour_topnav); PLAYOFFS once a division

@@ -22,6 +22,31 @@ static const char *const sv_continent_names[QWL_CONTINENTS] = { "EUROPE", "N. AM
 TRANSIENT static qwl_regions_t regions;   // the servers (QWL_API_Regions; qwl_mock servers: production's, made up)
 TRANSIENT static qbool mock;              // qwl_mock servers: production's servers, and who's on them, made up
 
+TRANSIENT static qwl_regions_t sv_cities;   // the servers as the API has them, for their cities (Match_ServerCity; never the mock's)
+
+const char *Match_ServerCountry(const char *region)
+{
+	static char cc[3];   // (main thread) a code read off the id
+	int i;
+	QWL_API_Regions(&sv_cities);
+	for (i = 0; i < sv_cities.count; i++) if (!strcmp(sv_cities.items[i].id, region)) return sv_cities.items[i].country;
+	// not on the API's list (yet): the id's own letters when they're a code's ("de2": "de"), as the ids are named
+	if (!isalpha((unsigned char)region[0]) || !isalpha((unsigned char)region[1]) || isalpha((unsigned char)region[2])) return "";
+	cc[0] = region[0];
+	cc[1] = region[1];
+	cc[2] = '\0';
+	return cc;
+}
+
+const char *Match_ServerCity(const char *region)
+{
+	int i;
+	QWL_API_Regions(&sv_cities);
+	for (i = 0; i < sv_cities.count; i++)
+		if (!strcmp(sv_cities.items[i].id, region) && sv_cities.items[i].city[0]) return UI_Upper(sv_cities.items[i].city);
+	return UI_Upper(region);
+}
+
 // (mock) production's servers, one of them down, and who's searching on each
 static const struct { const char *id, *continent; int waiting; qbool offline; } sv_mock[] = {
 	{ "se", "eu", 3 }, { "de", "eu", 1 }, { "de2", "eu", 0 }, { "copenhagen", "eu", 2 }, { "ru", "eu", 0 }, { "hamina", "eu", 1 },

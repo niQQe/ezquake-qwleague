@@ -67,6 +67,7 @@ enum { TONE_ACCENT, TONE_WIN, TONE_LOSS, TONE_GOLD, TONE_NEUTRAL };
 // cross, drawn) and tone; `asks` when it wants something of you.
 static const struct { const char *kind, *label, *icon; int tone; qbool asks; } nt_faces[] = {
 	{ "tournament_match_ready",        "TOURNAMENT",    "icon-play",     TONE_ACCENT,  true  },
+	{ "tournament_challenge",          "TOURNAMENT",    "icon-schedule", TONE_ACCENT,  true  },   // (the client's own: yours to answer)
 	{ "prac_match_ready",              "PRACTICE",      "icon-play",     TONE_ACCENT,  true  },
 	{ "clan_invite_needs_approval",    "CLAN",          "icon-clans",    TONE_ACCENT,  true  },
 	{ "tournament_sub_request",        "TOURNAMENT",    "icon-clans",    TONE_ACCENT,  true  },
@@ -196,7 +197,7 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_WEB } nt_dest_t;
+typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_LOBBY, NT_WEB } nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
@@ -205,7 +206,7 @@ static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
 	if (!strcmp(n->kind, "dm")) return n->peer_id ? NT_CHAT : NT_NOWHERE;
 	if (!strcmp(n->kind, "custom_invite")) return n->invite_id ? NT_CUSTOM : NT_NOWHERE;
-	if (strstr(n->kind, "_match_ready")) return NT_WEB;   // the lobby: joining happens on the web
+	if (strstr(n->kind, "_match_ready")) return n->session_id > 0 ? NT_LOBBY : NT_NOWHERE;   // the lobby, joined here
 	if (!strcmp(n->kind, "clan_invite_needs_approval") || !strcmp(n->kind, "tournament_sub_request") || !strcmp(n->kind, "tournament_roster_change"))
 		return n->tslug[0] ? NT_WEB : NT_NOWHERE;   // decided in the tournament's Manage
 	if (!strncmp(n->kind, "tournament_", 11)) return n->tslug[0] ? NT_TOURNAMENT : NT_NOWHERE;
@@ -218,15 +219,16 @@ static void Nt_Follow(const qwl_notif_t *n)
 	switch (Nt_Dest(n)) {
 		case NT_REPORT:     Page_Open(TAB_MATCH, va("%d", n->match_id)); break;
 		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
-		case NT_TOURNAMENT: Page_Open(TAB_TOURN, va("%s fixtures", n->tslug)); break;
+		case NT_TOURNAMENT:   // (a challenge to you: INFORMATION, where YOUR MATCHES answers it)
+			if (!strcmp(n->kind, "tournament_challenge")) Page_Open(TAB_TOURN, va("%s information", n->tslug));
+			else Page_Open(TAB_TOURN, va("%s fixtures", n->tslug));
+			break;
+		case NT_LOBBY:      QWL_API_LobbyJoin(n->session_id); break;   // (the match flow comes up once you're in)
 		case NT_SCHEDULE:   Page_Go(TAB_SCHEDULE); break;
 		case NT_FRIENDS:    if (!Friends_IsOpen()) Friends_Toggle(); break;
 		case NT_CHAT:       Friends_OpenChat(n->peer_id, n->title); break;
 		case NT_CUSTOM:     QWL_API_CustomAccept(n->invite_id); Page_Go(TAB_PLAY); break;   // in: PLAY is the lobby once it's yours
-		case NT_WEB:
-			if (strstr(n->kind, "_match_ready")) QWL_API_OpenSite(n->session_id > 0 ? va("/match/%d", n->session_id) : "/play");
-			else QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug));
-			break;
+		case NT_WEB:        QWL_API_OpenSite(va("/tournaments/%s/manage", n->tslug)); break;
 		default: break;
 	}
 }
@@ -241,6 +243,7 @@ static const char *Nt_ButtonLabel(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "dm")) return "REPLY";
 	if (!strcmp(n->kind, "custom_invite")) return "ACCEPT";
+	if (!strcmp(n->kind, "tournament_challenge")) return "RESPOND";
 	return strstr(n->kind, "_match_ready") ? "JOIN LOBBY" : "REVIEW";
 }
 
@@ -399,26 +402,63 @@ static void Nt_CustomInvite(int invite_id, const char *from, const char *mode)
 // A custom game's word, whatever page is up (the web's popups): an invite to
 // you toasted once (each new one, while you're in no lobby of your own: the
 // oldest first, so the newest lands on top); a change of yours refused, and
-// your being taken out of a lobby, said.
-#define NT_SEEN_INVITES (QWL_CL_PENDING * 2)
-TRANSIENT static int nt_seen_invite[NT_SEEN_INVITES];   // the invites toasted already (ids), oldest first
-TRANSIENT static int nt_seen_invite_n;
+// your being taken out of a lobby, said. A tournament challenge waiting on
+// your team, toasted once the same way.
+#define NT_SEEN (QWL_CL_PENDING * 2)
+typedef struct { int id[NT_SEEN]; int n; } nt_seen_t;   // ids toasted already, oldest first
+TRANSIENT static nt_seen_t nt_seen_invites, nt_seen_challenges;
 TRANSIENT static int nt_cl_error_gen = -1, nt_cl_removed_gen = -1;   // the outcome's, as last said (-1: not yet read)
 TRANSIENT static qwl_cl_pends_t nt_pends;
 TRANSIENT static qwl_custom_t   nt_lobby;
+TRANSIENT static qwl_tinbox_t   nt_tinbox;
 
-// Whether invite id was toasted already; it's noted as toasted now (the
-// oldest forgotten when the list is full).
-static qbool Nt_InviteSeen(int id)
+// Whether id was toasted already; it's noted as toasted now (the oldest
+// forgotten when the list is full).
+static qbool Nt_Seen(nt_seen_t *s, int id)
 {
 	int i;
-	for (i = 0; i < nt_seen_invite_n; i++) if (nt_seen_invite[i] == id) return true;
-	if (nt_seen_invite_n == NT_SEEN_INVITES) {
-		memmove(nt_seen_invite, nt_seen_invite + 1, (NT_SEEN_INVITES - 1) * sizeof(nt_seen_invite[0]));
-		nt_seen_invite_n--;
+	for (i = 0; i < s->n; i++) if (s->id[i] == id) return true;
+	if (s->n == NT_SEEN) {
+		memmove(s->id, s->id + 1, (NT_SEEN - 1) * sizeof(s->id[0]));
+		s->n--;
 	}
-	nt_seen_invite[nt_seen_invite_n++] = id;
+	s->id[s->n++] = id;
 	return false;
+}
+
+// Challenged in a tournament: a toast that says by whom and for when, its
+// button opening the tournament, where YOUR MATCHES answers it.
+static void Nt_Challenge(const qwl_tinvite_t *v)
+{
+	qwl_notif_t n;
+	memset(&n, 0, sizeof(n));   // id 0: the client's own
+	strlcpy(n.kind, "tournament_challenge", sizeof(n.kind));
+	snprintf(n.title, sizeof(n.title), "%s challenged you", v->from[0] ? v->from : v->by);
+	strlcpy(n.tournament, v->tournament, sizeof(n.tournament));
+	strlcpy(n.tslug, v->tslug, sizeof(n.tslug));
+	n.scheduled_at = v->kickoff;
+	n.created_at = (double)time(NULL);
+	Nt_Toast(&n);
+}
+
+// A match's lobby you asked to join and were refused (it's let go at once,
+// so nothing of the match's says it): why, toasted once.
+TRANSIENT static qwl_mm_t nt_mm;                  // the matchmaking snapshot's copy...
+TRANSIENT static char     nt_lobby_said[QWL_ERROR_LEN];   // ...and the refusal last toasted
+static void Nt_WatchLobby(void)
+{
+	QWL_API_Matchmaking(&nt_mm);
+	if (nt_mm.phase == QWL_MM_MATCH || !nt_mm.error_join || !nt_mm.error[0]) { nt_lobby_said[0] = '\0'; return; }
+	if (!strcmp(nt_lobby_said, nt_mm.error)) return;
+	strlcpy(nt_lobby_said, nt_mm.error, sizeof(nt_lobby_said));
+	Notify_Problem("Lobby", nt_mm.error);
+}
+
+static void Nt_WatchChallenges(void)
+{
+	int i;
+	QWL_API_TChallenges(&nt_tinbox);
+	for (i = nt_tinbox.count - 1; i >= 0; i--) if (!Nt_Seen(&nt_seen_challenges, nt_tinbox.items[i].id)) Nt_Challenge(&nt_tinbox.items[i]);
 }
 
 static void Nt_WatchCustom(void)
@@ -429,10 +469,10 @@ static void Nt_WatchCustom(void)
 	QWL_API_CustomInvites(&nt_pends);
 	for (i = nt_pends.count - 1; i >= 0; i--) {
 		const qwl_cl_pend_t *v = &nt_pends.items[i];
-		if (!Nt_InviteSeen(v->id) && nt_lobby.status == QWL_CL_NONE) Nt_CustomInvite(v->id, v->from, v->mode);
+		if (!Nt_Seen(&nt_seen_invites, v->id) && nt_lobby.status == QWL_CL_NONE) Nt_CustomInvite(v->id, v->from, v->mode);
 	}
-	if (nt_cl_error_gen >= 0 && o.error_gen != nt_cl_error_gen && o.error[0]) Notify_Problem("Custom game", o.error);
-	nt_cl_error_gen = o.error_gen;
+	if (nt_cl_error_gen >= 0 && o.act.error_gen != nt_cl_error_gen && o.act.error[0]) Notify_Problem("Custom game", o.act.error);
+	nt_cl_error_gen = o.act.error_gen;
 	if (nt_cl_removed_gen >= 0 && o.removed_gen != nt_cl_removed_gen)
 		Notify_Problem("Custom game",
 		               !strcmp(o.removed, "closed") ? "The captain closed the Custom game." : "You were removed from the Custom game.");
@@ -780,7 +820,9 @@ static void Nt_Toasts(float dt)
 void Notify_Draw(float dt)
 {
 	Nt_Feed();   // kept fresh on every page: the toasts come from it
-	Nt_WatchCustom();   // ...and a custom game's word
+	Nt_WatchCustom();   // ...and a custom game's word...
+	Nt_WatchChallenges();   // ...and a tournament's challenges to you...
+	Nt_WatchLobby();        // ...and a lobby that wouldn't have you
 	if (!Side_Draw(&nt_side, dt, Nt_Panel)) Nt_Toasts(dt);   // (the toasts while it's shut)
 }
 

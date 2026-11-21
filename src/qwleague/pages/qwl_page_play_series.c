@@ -49,9 +49,9 @@ TRANSIENT static struct {
 static void Cs_Maps(const qwl_custom_t *L, cs_maps_t *m)
 {
 	qwl_cl_outcome_t o = QWL_API_CustomOutcome();
-	if (cs_edit.live && o.busy > 0) cs_edit.gen = -1;
+	if (cs_edit.live && o.act.busy > 0) cs_edit.gen = -1;
 	else if (cs_edit.live && cs_edit.gen < 0) cs_edit.gen = L->gen;
-	if (cs_edit.live && (cs_edit.lobby != L->id || (o.busy == 0 && cs_edit.gen >= 0 && L->gen != cs_edit.gen))) cs_edit.live = false;
+	if (cs_edit.live && (cs_edit.lobby != L->id || (o.act.busy == 0 && cs_edit.gen >= 0 && L->gen != cs_edit.gen))) cs_edit.live = false;
 	m->n = cs_edit.live ? cs_edit.map_n : L->map_n;
 	m->maps = (const char (*)[32])(cs_edit.live ? cs_edit.maps : L->maps);
 	m->bans = cs_edit.live ? cs_edit.bans : L->bans;

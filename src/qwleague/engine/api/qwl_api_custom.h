@@ -149,15 +149,13 @@ void QWL_API_CustomRevoke(int lobby, int invite_id);
 void QWL_API_CustomAccept(int invite_id);
 void QWL_API_CustomDecline(int invite_id);
 
-// What came of them, and what the server said to you unasked: a change
-// refused (error; error_gen bumped each time); taken out of your lobby
-// (removed: "kicked" or "closed"; removed_gen bumped). This account's only.
+// What came of them (act), and what the server said to you unasked: taken
+// out of your lobby (removed: "kicked" or "closed"; removed_gen bumped).
+// This account's only.
 typedef struct {
-	int  error_gen;
-	char error[QWL_ERROR_LEN];
+	qwl_outcome_t act;
 	int  removed_gen;
 	char removed[12];
-	int  busy;                            // changes not yet answered
 } qwl_cl_outcome_t;
 qwl_cl_outcome_t QWL_API_CustomOutcome(void);
 

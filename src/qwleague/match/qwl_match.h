@@ -10,6 +10,8 @@ order they come:
 	   qwl_match_mock.c          the mocks and the console's commands
 	1. qwl_match_ready.c       the ready check (the match found, on any page)
 	2. qwl_match_lobby.c       the map vote, then the draw
+	   qwl_match_veto.c          an arranged match's (a fixture's, a prac's): its turn-based veto
+	   qwl_match_arranged.c      ...what it is in the mode's place, its lobby's controls and dialogs
 	3. qwl_match_join.c        ENTERING GAME (and, between maps, SWITCHING MAP)
 	4. qwl_match_intro.c       VS: the sides, the map, then the game
 	   ... the map played ...
@@ -93,6 +95,9 @@ const char  *Match_ServerContinent(void);        // the continent in use ("eu"):
 qbool        Match_HomeSet(void);                // ...whether the account has one yet (none: the search makes this it)
 int          Match_ServerContinents(match_continent_t *out, int max);   // ...those with servers, in order
 void         Match_PickContinent(const char *id);                       // (idle only) another continent your home
+const char  *Match_ServerCity(const char *region);   // a server's city as the API names it ("STOCKHOLM"; unknown: its id), caps; va's ring
+// ...its flag's country ("se"; off the API's list: the id's code, "de2" "de"; else ""); read it at once
+const char  *Match_ServerCountry(const char *region);
 int          Match_PingCap(void);                // the most ping you'll play on (ms)...
 void         Match_SetPingCap(int ms);           // ...(idle only) changed, kept within the API's range
 qbool        Match_Pinging(float *k);            // your pings being measured (*k: how far, 0 to 1)...
@@ -136,7 +141,8 @@ void         Match_EndOverlay(void);
 void  Ready_Draw(void);
 qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
 
-// 2. The lobby's map vote: a click on it (the screen routes it).
+// 2. The lobby's map vote (an arranged match's veto, its controls, wherever
+// they're up): a click on it (the screen routes every click of the flow's).
 qbool Lobby_Click(int id);
 
 // 8. Your match while its game's on (qwl_match_room.c): PLAY in its place,

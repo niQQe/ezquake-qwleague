@@ -1,0 +1,44 @@
+{
+ "invite": null,
+ "team": {
+  "id": 1,
+  "tournament_id": 1,
+  "clan_id": 1,
+  "user_id": null,
+  "division_id": 1,
+  "seed": null,
+  "status": "accepted",
+  "clan": {
+   "id": 1,
+   "name": "Team One 2",
+   "team": "C2",
+   "slug": null,
+   "mode": "2on2",
+   "emblem_updated_at": null,
+   "topcolor": 0,
+   "bottomcolor": 0,
+   "draft": false,
+   "captain_id": 1
+  },
+  "player": null,
+  "roster": [
+   {
+    "user_id": 1,
+    "username": "FxA",
+    "avatar_id": null,
+    "cover_id": null,
+    "frame_id": null,
+    "country": null
+   },
+   {
+    "user_id": 2,
+    "username": "FxB",
+    "avatar_id": null,
+    "cover_id": null,
+    "frame_id": null,
+    "country": null
+   }
+  ]
+ },
+ "role": "captain"
+}

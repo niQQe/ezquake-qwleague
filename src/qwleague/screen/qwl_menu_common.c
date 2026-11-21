@@ -265,34 +265,127 @@ void Draw_HeroGlow(float cx, float foot, float h, color_t c, float alpha)
 // ---------------------------------------------------------------------------
 // flags, titles, panels
 
-// The flags we have art for.
-static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie", "gb", "us", "au", "br", "pt" };
-// A flag `h` tall (8:5), or the country code when we have no art; returns its width.
-static float Draw_FlagH(float x, float cy, float h, const char *cc)
+// Each event's own light: a hue picked from its slug, so no two read alike
+// (ember, frost, venom, royal, gold, crimson) — the key art is lit in it.
+static const unsigned tour_hues[] = {
+	QWL_HEX_TOUR_EMBER, QWL_HEX_TOUR_FROST, QWL_HEX_TOUR_VENOM, QWL_HEX_TOUR_ROYAL, QWL_HEX_TOUR_GOLD, QWL_HEX_TOUR_CRIMSON,
+};
+color_t TourHue(const char *slug, int a)
 {
-	char lc[4] = { 0 };
-	int i;
-	if (!cc || !cc[0]) return 0;
-	for (i = 0; i < 2 && cc[i]; i++) lc[i] = (char)tolower((unsigned char)cc[i]);
-	for (i = 0; i < (int)(sizeof(known_flags) / sizeof(known_flags[0])); i++) {
-		if (!strcmp(lc, known_flags[i])) {
-			UI_Pic(Rect(x, cy - h / 2, h * 1.6f, h), va("flag-%s", lc), 1.0f);
-			return h * 1.6f;
-		}
+	unsigned h = 5381;
+	while (*slug) h = h * 33 + (unsigned char)*slug++;
+	return QWL_RGB(tour_hues[h % (sizeof(tour_hues) / sizeof(tour_hues[0]))], a);
+}
+
+#define TOUR_LOCKUP_WORDS   12    // a name's words at most (past them: dropped)
+#define TOUR_LOCKUP_NUM_MAX 999   // a trailing number shown at most this big
+
+// A name split for a lockup: everything but the last two words small above,
+// the last two large ("QWLEAGUE" / "SEASON 2"); `num` gets a trailing number.
+void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
+{
+	const char *w[TOUR_LOCKUP_WORDS];
+	int nw = 0, i, cut, v;
+	char buf[96], *p;
+	strlcpy(buf, UI_Upper(name), sizeof(buf));
+	for (p = buf; *p && nw < TOUR_LOCKUP_WORDS; ) {   // its words, split in place at the spaces
+		while (*p == ' ') *p++ = '\0';
+		if (!*p) break;
+		w[nw++] = p;
+		while (*p && *p != ' ') p++;
+	}
+	l1[0] = l2[0] = num[0] = '\0';
+	cut = nw >= 3 ? nw - 2 : nw == 2 ? 1 : 0;
+	for (i = 0; i < nw; i++) {
+		char *dst = i < cut ? l1 : l2;
+		if (dst[0]) strlcat(dst, " ", n);
+		strlcat(dst, w[i], n);
+	}
+	if (nw && isdigit((unsigned char)w[nw - 1][0]) && QWL_ParseInt(w[nw - 1], 0, TOUR_LOCKUP_NUM_MAX, &v)) snprintf(num, n, "%02d", v);
+}
+
+// The event's name as a lockup: the first words tracked small, the last two
+// huge — stamped in (from a little larger, a flash as it lands), a giant
+// faint numeral behind.
+float Draw_TourLockup(const qwl_lockup_t *L)
+{
+	float x = L->x, y = L->y, w = L->w, t = L->t, big = L->big;
+	qbool center = L->center;
+	const char *slug = L->slug;
+	char l1[64], l2[64], num[8];
+	float stamp = EaseOutQuint(Clamp01((t - 0.25f) / 0.45f)), kick = Clamp01((t - 0.15f) / 0.4f);
+	qwl_text_t a = TLabel(big * 0.3f, L->top ? L->top : COL_FG_2), b = THead(big, COL_WHITE);   // (fixed sizes: a new one, a new atlas)
+	qwl_halign_t ha = center ? HA_CENTER : HA_LEFT;
+	color_t hue = TourHue(slug, 255);
+	float cap;
+	TourLockup(L->name, l1, l2, num, sizeof(l1));
+	a.track = 0.55f;
+	if (num[0]) {
+		qwl_text_t nt = THead(big * 3.2f, TourHue(slug, (int)(18 * stamp)));
+		UI_TextBox(Rect(center ? x : x - big * 0.2f, y - big * 0.9f, w, 0), nt, center ? HA_CENTER : HA_LEFT, VA_TOP, num);
+	}
+	if (l1[0]) {
+		float o = PushAlpha(kick);
+		UI_TextBox(Rect(x, y, w, 0), a, ha, VA_TOP, l1);
+		PopAlpha(o);
+		y += UI_CapHeight(a) + big * 0.32f;
 	}
 	{
-		qwl_text_t t = TLabel(h * 0.64f, COL_FG_DIM);
-		float w = UI_TextWidth(t, UI_Upper(cc)) + h * 0.73f;
-		UI_NineSlice(Rect(x, cy - h * 0.55f, w, h * 1.1f), 3, "rr-surface-3", 1.0f);
-		UI_TextBox(Rect(x, cy - h * 0.55f, w, h * 1.1f), t, HA_CENTER, VA_MIDDLE, UI_Upper(cc));
-		return w;
+		float o = PushAlpha(stamp), flash = stamp > 0 && stamp < 1 ? (1 - stamp) : 0;
+		qwl_rect_t glow;
+		cap = UI_CapHeight(THead(big, 0));
+		glow = Rect(center ? x + w / 2 - big * 6 : x - big, y - big * 0.8f, big * (center ? 12 : 9), cap + big * 1.6f);
+		UI_PicTint(glow, "glow-white", hue, 0.10f + 0.35f * flash);
+		UI_TextBox(Rect(x, y - WP(14) * (1 - stamp), w, 0), b, ha, VA_TOP, l2);   // it settles down into place
+		PopAlpha(o);
 	}
+	return y + cap;
+}
+
+#define FLAG_ASPECT 1.6f    // a flag's width over its height (8:5)...
+#define FLAG_CODE_K 0.64f   // ...no art: its code on a chip, the code this much the height, the chip this much wider than it
+#define FLAG_CODE_PAD 0.73f
+
+// The flags we have art for.
+static const char *known_flags[] = { "se", "fi", "dk", "no", "is", "nl", "de", "ru", "ee", "lt", "hu", "at", "pl", "ua", "fr", "it", "be", "ie", "gb", "us", "au", "br", "pt" };
+
+// cc's first two letters lower-cased into lc (4 bytes: its art's name);
+// whether we have art for it.
+static qbool Flag_Art(const char *cc, char *lc)
+{
+	int i;
+	memset(lc, 0, 4);
+	for (i = 0; i < 2 && cc[i]; i++) lc[i] = (char)tolower((unsigned char)cc[i]);
+	for (i = 0; i < (int)(sizeof(known_flags) / sizeof(known_flags[0])); i++) if (!strcmp(lc, known_flags[i])) return true;
+	return false;
+}
+
+float FlagWidth(float h, const char *cc)
+{
+	char lc[4];
+	if (!cc || !cc[0]) return 0;
+	if (Flag_Art(cc, lc)) return h * FLAG_ASPECT;
+	return UI_TextWidth(TLabel(h * FLAG_CODE_K, COL_FG_DIM), UI_Upper(cc)) + h * FLAG_CODE_PAD;
+}
+
+float Draw_FlagSized(float x, float cy, float h, const char *cc)
+{
+	char lc[4];
+	float w = FlagWidth(h, cc);
+	qwl_rect_t chip = Rect(x, cy - h * 0.55f, w, h * 1.1f);
+	if (w <= 0) return 0;
+	if (Flag_Art(cc, lc)) UI_Pic(Rect(x, cy - h / 2, w, h), va("flag-%s", lc), 1.0f);
+	else {
+		UI_NineSlice(chip, 3, "rr-surface-3", 1.0f);
+		UI_TextBox(chip, TLabel(h * FLAG_CODE_K, COL_FG_DIM), HA_CENTER, VA_MIDDLE, UI_Upper(cc));
+	}
+	return w;
 }
 
 // A small one.
 float Draw_Flag(float x, float cy, const char *cc)
 {
-	return Draw_FlagH(x, cy, 11, cc);
+	return Draw_FlagSized(x, cy, 11, cc);
 }
 
 // A heading with the accent tick before it (the web's Panel / SectionTitle).

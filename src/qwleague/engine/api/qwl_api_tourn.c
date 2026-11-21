@@ -1,7 +1,7 @@
 /*
 QWLeague API client: tournaments: the list, one, its standings, fixtures,
-bracket and teams. The client's shape and
-the shared machinery: qwl_api_internal.h.
+bracket and teams (playing in one: qwl_api_challenge.c). The client's shape
+and the shared machinery: qwl_api_internal.h.
 */
 
 #include "quakedef.h"
@@ -27,7 +27,7 @@ static void ParseTourn(json_t *e, qwl_tourn_t *o)
 	o->signup_closes_at = (double)json_integer_value(json_object_get(e, "signup_closes_at"));
 }
 
-static void ParseSide(json_t *e, qwl_tside_t *o)
+void QWLA_ParseTSide(json_t *e, qwl_tside_t *o)
 {
 	json_t *clan = json_object_get(e, "clan"), *pl = json_object_get(e, "player");
 	memset(o, 0, sizeof(*o));
@@ -48,6 +48,19 @@ static void ParseSide(json_t *e, qwl_tside_t *o)
 	}
 }
 
+// A fixture's open challenge (none, or one neither pending nor accepted: id 0).
+static void ParseChallenge(json_t *c, qwl_tchal_t *o)
+{
+	char st[12];
+	memset(o, 0, sizeof(*o));
+	QWLA_CopyStr(c, "status", st, sizeof(st));
+	if (strcmp(st, "pending") && strcmp(st, "accepted")) return;
+	o->id = max(0, QWLA_JInt(c, "id"));
+	o->team = QWLA_JInt(c, "initiator_team_id");
+	o->accepted = !strcmp(st, "accepted");
+	o->kickoff = QWLA_MMTime(c, "scheduled_at");
+}
+
 static void ParseFix(json_t *e, qwl_tfix_t *o)
 {
 	memset(o, 0, sizeof(*o));
@@ -62,8 +75,10 @@ static void ParseFix(json_t *e, qwl_tfix_t *o)
 	o->deadline = (double)json_integer_value(json_object_get(e, "deadline"));
 	QWLA_CopyStr(e, "stage", o->stage, sizeof(o->stage));
 	QWLA_CopyStr(e, "status", o->status, sizeof(o->status));
-	ParseSide(json_object_get(e, "team1"), &o->t1);
-	ParseSide(json_object_get(e, "team2"), &o->t2);
+	QWLA_CopyStr(e, "session_status", o->session_status, sizeof(o->session_status));
+	QWLA_ParseTSide(json_object_get(e, "team1"), &o->t1);
+	QWLA_ParseTSide(json_object_get(e, "team2"), &o->t2);
+	ParseChallenge(json_object_get(e, "challenge"), &o->challenge);
 }
 
 static void Parse_Tourns(json_t *r, void *out)
@@ -116,7 +131,7 @@ static void Parse_TStand(json_t *r, void *out)
 		o->rows[o->count].played = QWLA_JInt(e, "played");
 		o->rows[o->count].frags_for = QWLA_JInt(e, "frags_for");
 		o->rows[o->count].frags_against = QWLA_JInt(e, "frags_against");
-		ParseSide(json_object_get(e, "team"), &o->rows[o->count].side);
+		QWLA_ParseTSide(json_object_get(e, "team"), &o->rows[o->count].side);
 		o->count++;
 	}
 }
@@ -156,7 +171,7 @@ static void Parse_TTeams(json_t *r, void *out)
 	size_t i, k;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		if (o->count >= QWL_TTEAM_MAX) { QWL_TableFull("a tournament's teams (QWL_TTEAM_MAX)", QWL_TTEAM_MAX); break; }
-		ParseSide(e, &o->teams[o->count].side);
+		QWLA_ParseTSide(e, &o->teams[o->count].side);
 		json_array_foreach(json_object_get(e, "roster"), k, p) {
 			int n = o->teams[o->count].roster_n;
 			if (n >= 8) break;
@@ -217,4 +232,12 @@ void QWL_API_TTeams(const char *slug, qwl_tteams_t *out)
 	char path[200], en[128];
 	snprintf(path, sizeof(path), "/api/tournaments/%s/teams", QWLA_UrlName(en, sizeof(en), slug));
 	QWLA_CacheGet(&kc_tteams, slug, path, out);
+}
+
+void QWLA_TournStaleLocked(void)
+{
+	qwla_cache_t *const kinds[] = { &kc_tourns, &kc_tdetail, &kc_tstand, &kc_tfixes, &kc_tbracket, &kc_tteams };
+	int k, i;
+	for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)
+		for (i = 0; i < QWLA_CACHE_SLOTS; i++) if (kinds[k]->slot[i].data) QWLA_CacheEdited(&kinds[k]->slot[i], true);
 }

@@ -32,31 +32,30 @@ Counts are as of this file's last edit.
 - **`-Wdouble-promotion` isn't on:** about 200 places do float maths in
   double (a `0.5` without its `f`, `sin` for `sinf`; §8). Slower, not wrong:
   a sweep of its own before the check takes it.
-- **Hardening is partial.** There's no `-fstack-protector-strong` or
-  `_FORTIFY_SOURCE`. ASLR / DEP come only from the linker's defaults (set
-  today, but not explicit). No symbols are kept for crash triage. All of
-  it is `CMakeLists.txt`'s, so it goes with the next batch of its changes
-  (mingw's stack protector checked against its libssp then).
+- **No symbols are kept for crash triage** (§22's split-off debug info):
+  it needs `-g` in Release, a post-build `objcopy --only-keep-debug` and the
+  release's packaging to keep them beside each build. The rest of the
+  hardening is in (`CMakeLists.txt`: the stack protector, its runtime linked
+  statically; FORTIFY in Release; ASLR / DEP explicit).
 
 **Structure and size**
-- **Big files**, each to split with the next batch of `CMakeLists.txt`
-  changes:
-  - `pages/qwl_page_setup.c` (~1400 lines) holds the page, its PLAYER tab
-    and CONFIGS. PLAYER (`Draw_Who` and what it calls, the cards' clicks and
-    drags) is the seam: move it to `qwl_page_setup_player.c`.
-  - `match/qwl_match_state.c` (~1065) holds the match's state and joining
-    its server. The "its server" section (`Server_Join`, `Server_Forget`,
-    `Server_JoinWhenDrawn` and their checks) is the seam: move it to
-    `qwl_match_state_server.c`, beside `qwl_match_state_intro.c`
-    (`qwl_match_join.c` is taken: the ENTERING GAME view).
+- **Big files**, each a little past ~1000 lines. Neither is a move: the
+  part to split off shares the file's state, so the split is a redesign of
+  that state (§1: no `extern` globals), to be done, and seen working, the
+  next time that code is worked on (a new file means a `CMakeLists.txt`
+  change: batch it):
+  - `match/qwl_match_state.c` (~1070) holds the match's state and joining
+    its server. "Its server" (`Server_Join`, `Server_Forget`,
+    `Server_JoinWhenDrawn`) reads the snapshot, the state and the join's
+    counters (`join_tries`, `drawn_at` ...): `qwl_match_state_server.c` once
+    they're passed in or read through functions.
   - `pages/qwl_page_setup_controls.c` (~1065) holds CONTROLS' three tabs.
-    SHOOTING (`Draw_Shoot` and what it calls: YOUR KEYS, the picked key, its
-    weapons' grid; their clicks) is the seam: move it to
-    `qwl_page_setup_shoot.c`.
-- **Generated headers with data:** `qwl_font.h`, `qwl_anims.h`,
-  `qwl_avatars.h` and `qwl_facets.h` define static tables. `qwl_font.h`
-  reaches every page through `qwl_menu.h`. Move them to the catalog's
-  `extern` + `.c` pattern.
+    SHOOTING (`Draw_Shoot`, its clicks) shares the wait for a key, the rows,
+    the field and the bind helpers with the other two: `qwl_page_setup_shoot.c`
+    once those are a small interface of their own.
+  - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
+    the tournament challenges to you, a refused lobby join) are the seam to
+    a `qwl_notify_watch.c`.
 - **Long functions:** 5 run over 100 lines: model drawing
   (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), SET UP
   YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`) and its glyphs
@@ -69,6 +68,13 @@ Counts are as of this file's last edit.
   them.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
+
+**Features**
+- **An approved draft sub can't join a fixture's lobby from its card**: the
+  client doesn't read the subs listing (`GET /api/tournaments/<slug>/subs`,
+  the web's `mySubTeam`), so the card offers JOIN LOBBY to the fixture's two
+  rosters only. A sub joins from the match-ready notification (it's sent to
+  them too).
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:
@@ -87,16 +93,6 @@ Counts are as of this file's last edit.
   before upstream's first jansson use, and every `free` of a `json_dumps`
   string (17) made to match. The threat that counts, a copy of the session
   file, is closed (DPAPI).
-
-**Input, text, numbers**
-- **`QWL_ParseInt` / `QWL_ParseFloats` and the file helpers**
-  (`QWL_Host_FlushFile` / `QWL_Host_ReplaceFile`, `qwl_host.c`) have no tests
-  of their own: the host unit needs the engine. They belong in a unit of
-  their own, built for the tests, with the next batch of `CMakeLists.txt`
-  changes.
-- **`crypt32` is linked only by way of a library** (the session file's DPAPI
-  calls, `qwl_api.c`): name it in `CMakeLists.txt`'s Windows libraries
-  beside `bcrypt` with the next batch of its changes.
 
 **Style, headers, logging**
 - **Accepted: the series' end's run is timed on `curtime`**

@@ -60,6 +60,15 @@ typedef struct {
 
 typedef enum { QWL_LADDER_EMPTY, QWL_LADDER_LOADING, QWL_LADDER_READY, QWL_LADDER_FAILED } qwl_ladder_state_t;
 
+// What came of an area's changes (sent one at a time, in the order asked):
+// the last one refused (error; error_gen bumped each time), and how many are
+// still on their way. This account's only.
+typedef struct {
+	int  error_gen;
+	char error[QWL_ERROR_LEN];
+	int  busy;
+} qwl_outcome_t;
+
 #define QWL_MAP_NAME   32       // a map's name, every one the API sends
 
 // A game's type, as the site tells them apart (its gameType()): the solo

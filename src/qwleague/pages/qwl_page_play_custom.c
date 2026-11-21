@@ -39,7 +39,6 @@ static const char *const cu_fmt_names[CU_FMTS] = { "BEST OF  -  MOST MAPS WINS",
 
 TRANSIENT static qwl_custom_t   cu_lobby;
 TRANSIENT static qwl_cl_cands_t cu_cands;
-TRANSIENT static qwl_regions_t  cu_regions;
 TRANSIENT static qwl_scroll_t   cu_scroll;   // the lobby, scrolled...
 TRANSIENT static qwl_scroll_t   cu_inv_scroll;   // ...the invite list, in its card
 TRANSIENT static int  cu_drop;               // the dropdown open: 0 none, CU_MODE, CU_SERVER, CU_FMT
@@ -75,16 +74,6 @@ static const char *Cu_ModeName(const char *mode)
 {
 	int i = Cu_ModeAt(mode);
 	return i >= 0 ? cu_mode_names[i] : UI_Upper(mode);
-}
-
-// A server's city, as /api/regions has it (else its id).
-static const char *Cu_City(const char *region)
-{
-	int i;
-	QWL_API_Regions(&cu_regions);
-	for (i = 0; i < cu_regions.count; i++)
-		if (!strcmp(cu_regions.items[i].id, region) && cu_regions.items[i].city[0]) return UI_Upper(cu_regions.items[i].city);
-	return UI_Upper(region);
 }
 
 static const qwl_cl_member_t *Cu_Member(const qwl_custom_t *L, int user_id)
@@ -157,7 +146,7 @@ static void Cu_Summary(float x, float y, const qwl_custom_t *L, int n)
 	int k = 0, i;
 	t.track = 0.22f;
 	parts[k++] = L->playall ? (n ? va("PLAY ALL %d", n) : "PLAY ALL  -  NO MAPS YET") : n ? va("BEST OF %d", n) : "BEST OF  -  NO MAPS YET";
-	parts[k++] = Cu_City(L->region);
+	parts[k++] = Match_ServerCity(L->region);
 	if (L->antilag) parts[k++] = "ANTILAG";
 	for (i = 0; i < k; i++) {
 		if (i) {
@@ -479,7 +468,7 @@ static int Cu_ServerNames(const qwl_custom_t *L, const char **names, int *sel)
 		const qwl_cl_server_t *s = &L->servers[i];
 		char ping[16] = "";
 		if (s->ping >= 0) snprintf(ping, sizeof(ping), "  -  %d MS", s->ping);
-		snprintf(cu_server_names[i], sizeof(cu_server_names[i]), "%s%s%s", Cu_City(s->region), ping,
+		snprintf(cu_server_names[i], sizeof(cu_server_names[i]), "%s%s%s", Match_ServerCity(s->region), ping,
 		         !s->available ? "  -  OFFLINE" : L->antilag && !s->antilag ? "  -  NO ANTILAG" : "");   // (cut: a long city, for a label)
 		names[i] = cu_server_names[i];
 		if (!strcmp(s->region, L->region)) *sel = i;

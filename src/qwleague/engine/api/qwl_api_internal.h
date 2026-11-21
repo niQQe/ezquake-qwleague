@@ -20,7 +20,10 @@ The public interface is qwl_api.h.
   qwl_api_chat.c     direct messages: this session's conversations, sending
   qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
   qwl_api_sse.c      ...its wire: server-sent events read from any chunks
-  qwl_api_tourn.c    tournaments
+  qwl_api_tourn.c    tournaments: the list, one, its fixtures, your team in it
+  qwl_api_challenge.c  a fixture's challenge, the ones to your teams
+  qwl_api_arranged.c   an arranged match (a fixture's, a prac's): its lobby, veto, antilag vote, server swaps
+  qwl_api_act.c      an area's changes sent in order, what came of them
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
 
@@ -235,6 +238,15 @@ void  QWLA_FriendName(int user_id, char *dst, size_t n);
 void  QWLA_CustomEvent(const char *type, const char *data);
 void  QWLA_CustomFrame(void);
 void  QWLA_CustomLive(qbool live);
+// qwl_api_tourn.c: a fixture's side (a team brief: its clan, or in 1on1 its
+// player) into o, zeroed first (any thread); every tournament snapshot held
+// fetched again (a tournament changed; under qwla_mutex).
+void  QWLA_ParseTSide(json_t *e, qwl_tside_t *o);
+void  QWLA_TournStaleLocked(void);
+// qwl_api_challenge.c, main thread: an event handed on (a tournament changed,
+// a challenge to you made or settled: what's held of them asked for again;
+// any other ignored).
+void  QWLA_TournamentEvent(const char *type);
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);
@@ -251,6 +263,63 @@ void  QWLA_MMSession(json_t *r, double got);
 // at all. Under qwla_mutex. (Its job's way in; the tests' and the fuzz
 // target's too.)
 void  QWLA_MMBeat(json_t *r, double got);
+// ...a server time (Unix seconds, key k of o; 0: not sent), a double as a
+// float can't hold one to the second; and one as Sys_DoubleTime's clock: how
+// far it is from the server's own clock as it answered (o's "now"; an answer
+// without one, the PC's) at the answer (`got`), so a PC clock that's off
+// doesn't move a deadline (0 stays 0). Any thread.
+double QWLA_MMTime(json_t *o, const char *k);
+double QWLA_MMLocal(json_t *o, const char *k, double got);
+// ...a write on the match held: /api/session/<id>/<what>, body malloc'd JSON
+// or NULL (taken over), in order with the queue's others, its answer the
+// match's. Main thread.
+void  QWLA_MMSessionAct(const char *what, char *body);
+// qwl_api_arranged.c: an arranged match's own (a fixture's, a prac's) from
+// its answer r into mm (got: when it came): its lobby, tournament, veto,
+// antilag vote and swaps; a queued match's, all none. Your place in its
+// lobby only the GET says (a write's answer keeps the last): true when r
+// said it. A table that filled is said in full (untouched when none did).
+// Under qwla_mutex.
+typedef struct { const char *what; int n; } qwla_full_t;
+qbool QWLA_MMArranged(json_t *r, double got, qwl_mm_t *mm, qwla_full_t *full);
+
+// ---- an area's changes, sent in order (qwl_api_act.c)
+//
+// Writes that carry a body, or whose refusal the screen shows: queued, sent
+// one at a time in the order made by one job at a time (so `buf` is only
+// ever its), what came of them kept (QWLA_ActOutcome). After each answer for
+// the account it was made for, `done` asks again for what it changed (under
+// qwla_mutex). A queue is a static, made with QWLA_ACTQ; all of it is
+// qwla_mutex's but `buf`.
+
+#define QWLA_ACTS 8   // changes waiting at most
+
+typedef struct {
+	char  method[8];
+	char  path[256];
+	char *body;   // malloc'd JSON, or NULL ({}, or no body for a DELETE)
+	int   sess;   // the account it's for (qwla_session_gen)
+} qwla_act_t;
+
+typedef struct {
+	void        (*done)(void);
+	qwla_act_t    acts[QWLA_ACTS];
+	int           head, n;
+	qbool         running;
+	qwl_outcome_t out;
+	int           out_sess;   // the account `out` is (another's: reset when read)
+	char          buf[QWLA_RESP_MAX];
+} qwla_actq_t;
+#define QWLA_ACTQ(done_fn) { .done = done_fn }
+
+// A change queued: body malloc'd JSON or NULL, taken over. Refused at once
+// (said in the outcome, body freed) signed out, with the queue full, a path
+// too long to keep whole, or no worker free. Main thread.
+void          QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body);
+// A change refused before it's queued (bad input): why, in the outcome. Main thread.
+void          QWLA_ActRefuse(qwla_actq_t *q, const char *why);
+qwl_outcome_t QWLA_ActOutcome(qwla_actq_t *q);   // a copy; main thread
+char         *QWLA_Body(json_t *o);              // o's JSON, malloc'd (o taken over); NULL when o is, or out of memory
 
 // ---- the snapshot cache (qwl_api_cache.c)
 //

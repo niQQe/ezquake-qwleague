@@ -273,6 +273,14 @@ static void Mock_Draw(int unused)
 	Match_MockQueue(Q_LOBBY, mode, LOBBY_BAND_AT + LOBBY_VOTE_SECS - MK_DRAW_LEFT);
 }
 
+// ...an arranged match's lobby (a tournament fixture's), its veto on your
+// turn, its antilag vote and a server swap waiting: played out here.
+static void Mock_Veto(int unused)
+{
+	Match_MockQueue(Q_LOBBY, Match_ModeIndex("4on4"), 0);
+	Arranged_Mock();
+}
+
 static void Mock_Idle(int unused)
 {
 	mk_later.at = 0;   // (one waiting: off too)
@@ -401,7 +409,8 @@ static const struct {
 } mock_cmds[] = {
 	{ "idle", Mock_Idle, 0, true }, { "search", Mock_Queue, Q_SEARCHING, true }, { "found", Mock_Queue, Q_FOUND, true },
 	{ "ready", Mock_Queue, Q_READY, true }, { "connecting", Mock_Queue, Q_CONNECTING, true }, { "lobby", Mock_Queue, Q_LOBBY, true },
-	{ "draw", Mock_Draw, 0, true }, { "ingame", Mock_Queue, Q_INGAME, true }, { "intro", Mock_Intro, 2, true },
+	{ "draw", Mock_Draw, 0, true }, { "veto", Mock_Veto, 0, true }, { "ingame", Mock_Queue, Q_INGAME, true },
+	{ "intro", Mock_Intro, 2, true },
 	{ "score", Mock_After, AFTER_MAP, true }, { "end", Mock_EndRun, 1, true }, { "potg", Mock_EndRun, 0, true },
 	{ "progress", Mock_Progress, 0, true }, { "victory", Mock_After, AFTER_VICTORY, true }, { "defeat", Mock_After, AFTER_DEFEAT, true },
 	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },

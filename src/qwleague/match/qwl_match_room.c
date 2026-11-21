@@ -23,20 +23,19 @@ sunk (the decider, or not needed once it's decided). Under them where the
 game stands: warming up, starting, on, or, off its server, the time left
 to get back in red. Getting back into the game is the queue box's (RESUME /
 REJOIN / READY), under it all as on every page; going anywhere else is the
-nav's.
+nav's. An arranged match's controls (ANTILAG, SERVER, LEAVE LOBBY) along
+the top right, its refusals where the game's state is said.
 */
 
 #include "qwl_match_internal.h"
 
 #define ROOM_MODE_H   54      // the mode (Overwatch's ROLE QUEUE) at the top left, over your side: this tall...
-#define ROOM_MODE_Y   16      // ...this far under the bar (the lobby has the whole screen: on PLAY ROOM_MODE_DY lower, under its nav)...
 #define ROOM_MODE_DY  60
 #define ROOM_MODE_SUB 16      // ...what it is this far under it...
-#define ROOM_MODE_SLIDE 30    // ...sliding in from this far left
-#define ROOM_SIDE_X   110     // a side this far in from the screen's edge...
+#define ROOM_MODE_SLIDE 30    // ...sliding in from this far left...
+#define ROOM_MODE_MAX_W 900   // ...as wide as this at most (cut: an arranged match's controls are on the right)
 #define ROOM_SIDE_SLIDE 40    // ...sliding in from this far out
 #define ROOM_SIDE_ELO 0.62f   // a player's elo under their name, this much its size...
-#define ROOM_ROW_GAP  20      // ...a player down a side: their portrait (room_side_face: the fewer a side, the larger), this under it...
 #define ROOM_NAME_GAP 20      // ...their name this far off it...
 #define ROOM_NAME_W   300     // ...in this much room at most...
 #define ROOM_ELO_GAP  6       // ..."ELO" this far after its number
@@ -79,7 +78,11 @@ nav's.
 
 // A side's player, by how many it has (1on1's alone: largest; 4on4's four the
 // least): their portrait, their name's size.
-static const struct { float face, name; } room_side_face[] = { { 104, 32 }, { 92, 30 }, { 80, 28 }, { 72, 26 } };
+// a side's portraits, names and the gap between its rows, by how many it has
+// (an arranged match's lobby holds a roster's worth: down to 8 a side)
+static const struct { float face, name, gap; } room_side_face[] = {
+	{ 104, 32, 20 }, { 92, 30, 20 }, { 80, 28, 20 }, { 72, 26, 20 }, { 60, 24, 14 }, { 52, 22, 12 }, { 46, 21, 10 }, { 40, 20, 8 },
+};
 
 // ---------------------------------------------------------------------------
 // the room, both phases'
@@ -99,8 +102,13 @@ qwl_rect_t Room_Mode(float e, float dy)
 	float old = PushAlpha(e), x = ROOM_SIDE_X - ROOM_MODE_SLIDE * (1 - e), y = BAR_H + ROOM_MODE_Y + dy, sy, w, sw;
 	qwl_text_t md = THead(ROOM_MODE_H, COL_FG), st = TLabel(14, COL_FG_2);
 	md.track = 0.02f; st.track = 0.3f;
-	w = UI_TextAt(x, y, md, Match_QueueName(0));
-	sy = y + UI_CapHeight(md) + ROOM_MODE_SUB;
+	if (Arranged_Tournament()) sy = Arranged_Lockup(x, y, &w) + ROOM_MODE_SUB;   // a fixture's: its tournament's name, what it is under it
+	else {
+		w = UI_TextWidth(md, Match_QueueName(0));
+		w = min(w, ROOM_MODE_MAX_W);
+		UI_TextFit(x, y, md, ROOM_MODE_MAX_W, Match_QueueName(0));
+		sy = y + UI_CapHeight(md) + ROOM_MODE_SUB;
+	}
 	sw = 3 + UI_TextAt(x + 3, sy, st, Match_FoundSub());   // (not inside max: a macro, it'd draw it twice)
 	w = max(w, sw);
 	PopAlpha(old);
@@ -231,8 +239,8 @@ static int Room_SideSize(int n)
 // A side's height: its players' rows.
 float Room_SideH(int n)
 {
-	float face = room_side_face[Room_SideSize(n)].face;
-	return n < 1 ? 0 : face + (n - 1) * (face + ROOM_ROW_GAP);
+	float face = room_side_face[Room_SideSize(n)].face, gap = room_side_face[Room_SideSize(n)].gap;
+	return n < 1 ? 0 : face + (n - 1) * (face + gap);
 }
 
 // A side of n's player's name and, under it, their elo, as set (their sizes).
@@ -243,9 +251,11 @@ static void Room_SideText(int n, qwl_text_t *nt, qwl_text_t *et)
 	*et = THead(ns * ROOM_SIDE_ELO, COL_WHITE);
 }
 
-// ...the elo's line ("1,234 ELO"): its width.
+// ...the elo's line ("1,234 ELO"): its width (an arranged match's: no
+// ratings shown, the web's; its captain's CAPTAIN in their place).
 static float Room_EloW(qwl_text_t et, int elo)
 {
+	if (Match_Arranged()) return UI_TextWidth(et, "CAPTAIN");
 	return UI_TextWidth(et, FmtThousands(elo)) + ROOM_ELO_GAP + UI_TextWidth(et, "ELO");
 }
 
@@ -273,14 +283,15 @@ float Room_GridW(const qwl_roster_t *ro)
 }
 
 // A side: a player a row, a square portrait framed in the side's colour and
-// their name, their elo under it in their tier's colour; yours on the left
+// their name, their elo under it in their tier's colour (an arranged
+// match's: no ratings, its captain's CAPTAIN); yours on the left
 // (portrait first), theirs on the right (name first), evenly down it.
 static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right, int first, int n, float e)
 {
 	qwl_match_side_t sd = Match_Side(right);
-	float fs = room_side_face[Room_SideSize(n)].face, row = fs + ROOM_ROW_GAP;
+	float fs = room_side_face[Room_SideSize(n)].face, row = fs + room_side_face[Room_SideSize(n)].gap;
 	float ns = room_side_face[Room_SideSize(n)].name, nh, eh, gap = ns * 0.3f;
-	qwl_text_t nt, et, lt = THead(ns * ROOM_SIDE_ELO, COL_FG_2);
+	qwl_text_t nt, et, lt = THead(ns * ROOM_SIDE_ELO, COL_FG_2), cap = THead(ns * ROOM_SIDE_ELO, COL_ACCENT_HOT);
 	int i;
 	Room_SideText(n, &nt, &et);
 	nh = UI_CapHeight(nt);
@@ -290,12 +301,18 @@ static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right,
 		float ry = y + i * row, dx = (right ? ROOM_SIDE_SLIDE : -ROOM_SIDE_SLIDE) * (1 - e);
 		qwl_rect_t face = Rect(right ? x - fs + dx : x + dx, ry, fs, fs), pic = RInset(face, fs * (MATCH_FACE_LINE + MATCH_FACE_GAP));
 		const char *num = FmtThousands(elo);
-		float ty = ry + (fs - nh - gap - eh) / 2, tx = right ? face.x - ROOM_NAME_GAP - ROOM_NAME_W : face.x + face.w + ROOM_NAME_GAP;
+		qbool rated = !Match_Arranged(), line = rated || ro->p[p].captain;   // (an arranged match's: no ratings; its captain said)
+		float ty = ry + (fs - nh - (line ? gap + eh : 0)) / 2;
+		float tx = right ? face.x - ROOM_NAME_GAP - ROOM_NAME_W : face.x + face.w + ROOM_NAME_GAP;
 		float ex = right ? face.x - ROOM_NAME_GAP - Room_EloW(et, elo) : tx;
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
 		MatchFx_KitFrame(face, MatchFx_KitRadius(face), &sd);   // its frame, a gap off it, the corners parallel
 		if (!right) MatchVoice_Face(face, p);   // yours: ringed as they talk, their voice's state
 		UI_TextBox(Rect(tx, ty, ROOM_NAME_W, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, QwPlain(ro->p[p].name));
+		if (!rated) {
+			if (line) UI_TextAt(right ? face.x - ROOM_NAME_GAP - UI_TextWidth(cap, "CAPTAIN") : tx, ty + nh + gap, cap, "CAPTAIN");
+			continue;
+		}
 		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo in its tier's colour, "ELO" after it in grey
 		UI_TextAt(ex, ty + nh + gap, et, num);
 		UI_TextAt(ex + UI_TextWidth(et, num) + ROOM_ELO_GAP, ty + nh + gap, lt, "ELO");
@@ -460,6 +477,7 @@ void Room_Draw(void)
 	// the maps as tall as the sides allow (the frames clear them both), no taller than the room has
 	Room_Ground(ArriveIn(t, 0, ROOM_IN_T));
 	mode = Room_Mode(ArriveIn(t, 0, ROOM_IN_T), ROOM_MODE_DY);
+	Arranged_Controls(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's: ANTILAG, SERVER, LEAVE LOBBY)
 	games = max(max(g->bestof, g->map_count), g->map_index + 1);   // (as ACTIVE GAMES counts them)
 	games = bound(1, games, QWL_FEED_MAPS);
 	sides = Room_SideH(max(ro->n_us, ro->n - ro->n_us));
@@ -491,8 +509,9 @@ void Room_Draw(void)
 	// under them, in the frame upside down: where the game stands
 	if (L.said) {
 		float e = ArriveIn(t, ROOM_STEP * (2 + games), ROOM_IN_T), old = PushAlpha(e);
-		qwl_text_t sub = TLabel(16, rejoin >= 0 ? COL_LOSS : COL_FG_2);
-		const char *say = rejoin >= 0 ? Match_RejoinSay(rejoin)
+		qwl_text_t sub = TLabel(16, rejoin >= 0 || Match_Refused()[0] ? COL_LOSS : COL_FG_2);
+		const char *say = Match_Refused()[0] ? UI_Upper(Match_Refused())   // the server said no to something you did here (a swap ...)
+		                : rejoin >= 0 ? Match_RejoinSay(rejoin)
 		                : ph == KTX_WARMUP ? "WARMUP  -  READY UP WHEN YOU'RE SET"
 		                : ph == KTX_COUNTDOWN ? "THE MATCH IS STARTING"
 		                : va("MAP %d OF %d  -  %s", g->map_index + 1, max(1, g->bestof), g->map[0] ? UI_Upper(g->map) : "ON NOW");
@@ -500,5 +519,7 @@ void Room_Draw(void)
 		UI_TextBox(Rect(0, Room_SayY(&L, e), CW, 0), sub, HA_CENTER, VA_MIDDLE, say);
 		PopAlpha(old);
 	}
+	Arranged_Asks(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's questions to you, over it)
+	Arranged_DrawDialogs();
 	MatchVoice_Popup();   // a teammate's volume, over all of it
 }

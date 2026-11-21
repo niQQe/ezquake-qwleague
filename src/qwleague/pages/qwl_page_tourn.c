@@ -6,7 +6,6 @@ banner, the list and a tournament beside it (qwl_page_tourn.h).
 
 #include "qwl_page_tourn.h"
 
-
 // ---------------------------------------------------------------------------
 // drawing — TOURNAMENTS (frontend /tournaments, /tournaments/<slug>/...)
 //
@@ -42,44 +41,6 @@ TRANSIENT static int    tour_view_prev = 0;         // the view being wiped away
 TRANSIENT static double tour_switch_t0 = -10;       // when list <-> tournament last changed
 TRANSIENT static int    tour_hovered = -1;          // the region the hover hook last preloaded for...
 TRANSIENT static char   tour_preloaded[64];         // ...and the tournament open whose every tab's data is asked for
-
-// Each event's own light: a hue picked from its slug, so no two read alike
-// (ember, frost, venom, royal, gold, crimson) — the key art is lit in it.
-static const unsigned tour_hues[6] = { QWL_HEX_TOUR_EMBER, QWL_HEX_TOUR_FROST, QWL_HEX_TOUR_VENOM, QWL_HEX_TOUR_ROYAL, QWL_HEX_TOUR_GOLD, QWL_HEX_TOUR_CRIMSON };
-color_t TourHue(const char *slug, int a)
-{
-	unsigned h = 5381;
-	while (*slug) h = h * 33 + (unsigned char)*slug++;
-	return QWL_RGB(tour_hues[h % 6], a);
-}
-
-
-#define TOUR_LOCKUP_WORDS   12    // a name's words at most (past them: dropped)
-#define TOUR_LOCKUP_NUM_MAX 999   // a trailing number shown at most this big
-
-// A name split for a lockup: everything but the last two words small above,
-// the last two large ("QWLEAGUE" / "SEASON 2"); `num` gets a trailing number.
-void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
-{
-	const char *w[TOUR_LOCKUP_WORDS];
-	int nw = 0, i, cut, v;
-	char buf[96], *p;
-	strlcpy(buf, UI_Upper(name), sizeof(buf));
-	for (p = buf; *p && nw < TOUR_LOCKUP_WORDS; ) {   // its words, split in place at the spaces
-		while (*p == ' ') *p++ = '\0';
-		if (!*p) break;
-		w[nw++] = p;
-		while (*p && *p != ' ') p++;
-	}
-	l1[0] = l2[0] = num[0] = '\0';
-	cut = nw >= 3 ? nw - 2 : nw == 2 ? 1 : 0;
-	for (i = 0; i < nw; i++) {
-		char *dst = i < cut ? l1 : l2;
-		if (dst[0]) strlcat(dst, " ", n);
-		strlcat(dst, w[i], n);
-	}
-	if (nw && isdigit((unsigned char)w[nw - 1][0]) && QWL_ParseInt(w[nw - 1], 0, TOUR_LOCKUP_NUM_MAX, &v)) snprintf(num, n, "%02d", v);
-}
 
 float TourIn(int i, float step, float dur)
 {
@@ -199,6 +160,7 @@ static void Draw_Tournaments(float dt)
 	}
 	tour_scroll.max = max(0.0f, bottom + tour_scroll.pos + WP(40) - PAGE_BOTTOM);
 	Draw_ScrollShade(&tour_scroll, 0, CW);
+	Draw_TPlayModal(dt);   // a challenge's dialog, over it all
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +217,7 @@ static void Tour_SetFilter(int *v, int to)
 
 static qbool Tour_Click(int id)
 {
+	if (TourPlay_Click(id)) return true;
 	if (id == HIT_TO_FEAT || id == HIT_TO_STAGE) Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]);
 	else if (id == HIT_TO_FEATSTAND) { Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]); tour_tab = TOUR_TAB_STANDINGS; }
 	else if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Tour_Open(tour_card_slug[id - HIT_TO_CARD0]);
@@ -375,6 +338,7 @@ static const qwl_navtabs_t tour_subnav = { .label = Tour_ListLabel, .count = 2, 
 static const qwl_navtabs_t tour_topnav = { .label = Tour_TabLabel, .count = TOUR_TABS, .selected = Tour_TabNow, .pick = Tour_TabPick };
 
 const qwl_page_t page_tourn = { .draw = Draw_Tournaments, .enter = Tour_Enter, .nav = Tour_Nav, .open = Tournament_OpenAt,
-                                .click = Tour_Click, .scroll = &tour_scroll, .hover = Tour_Hover, .prefetch = Tour_Prefetch,
+                                .click = Tour_Click, .key = TourPlay_Key, .scroll = &tour_scroll, .hover = Tour_Hover,
+                                .prefetch = Tour_Prefetch,
                                 .command = Tour_Command, .persist = Tour_Persist, .subnav = &tour_subnav, .topnav = &tour_topnav,
                                 .back = Tour_Leave };

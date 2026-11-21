@@ -1,11 +1,35 @@
 /*
 QWLeague screen — SET UP YOUR QUAKE's private header: what its files share.
-qwl_page_setup.c is the page; qwl_page_setup_glyphs.c the glyph picker.
+qwl_page_setup.c is the page (its CONFIGS tab, saving, the prompts);
+qwl_page_setup_player.c its PLAYER tab; qwl_page_setup_controls.c and
+qwl_page_setup_shoot.c CONTROLS; qwl_page_setup_looks.c VIEW, WORLD and
+EFFECTS; qwl_page_setup_glyphs.c the glyph picker.
 */
 #ifndef QWL_PAGE_SETUP_H
 #define QWL_PAGE_SETUP_H
 
 #include "qwl_menu.h"
+
+// The page's own (qwl_page_setup.c): a setting's value ("" none), and one
+// set (unchanged: nothing done; cut to 127 bytes); whether the pointer is in
+// r (an empty r: never). Main thread.
+const char *Setup_Get(const char *name);
+void        Setup_Set(const char *name, const char *value);
+qbool       Setup_In(qwl_rect_t r);
+
+// The PLAYER tab (qwl_page_setup_player.c): YOU, TEAMMATES and ENEMIES, each
+// the game's own player on a stage. Its click ids from QWL_HITS_PLAYER (the
+// page's own under it).
+#define QWL_HITS_PLAYER (QWL_HITS_SETUP + 150)
+void  Player_Enter(void);        // the page opened: each card on what's set, the players facing you
+void  Player_Prefetch(void);     // its player's model, ahead
+void  Player_Draw(qwl_rect_t r, float dt);
+void  Player_Unpoint(void);      // each frame, before the tab up's drawn: where its dragged parts were, forgotten
+void  Player_Mouse(const mouse_state_t *ms);   // a player turned, a tint picked, as the pointer goes
+void  Player_Release(void);      // something over the page: nothing of it held under the pointer
+qbool Player_Click(int id);      // true: its
+qbool Player_Key(int key, wchar unichar);   // true: taken (the wheel over a card's skins)
+void  Player_Persist(qwl_persist_t *p);
 
 // The glyph picker: a name or team tag built from the player's own charset
 // (the website's QuakeCharPicker, its rules too), over the page: into the
@@ -48,7 +72,8 @@ qbool Looks_Mouse(const mouse_state_t *ms);     // true: taken (a slider, the co
 void  Looks_Persist(qwl_persist_t *p);
 
 // A colour picker (a saturation / value square in the hue, the hue bar under
-// it) drawn for hsv; the regions are the caller's. HSV (0-1) to and from RGB.
+// it) drawn for hsv, the regions the caller's (qwl_page_setup_player.c);
+// HSV (0-1) to and from RGB (qwl_page_setup.c).
 void  Setup_DrawPicker(qwl_rect_t sq, qwl_rect_t hue, const float *hsv);
 void  Setup_HSVToRGB(const float *hsv, byte *rgb);
 void  Setup_RGBToHSV(const byte *rgb, float *hsv);

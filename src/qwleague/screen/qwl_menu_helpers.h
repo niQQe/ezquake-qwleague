@@ -283,6 +283,20 @@ void  Hero_Equip(int slot, int nth);    // you wear slot's nth part
 const char *Hero_WearList(int tried);
 void  Hero_Persist(qwl_persist_t *p);   // what you wear, across a live reload (the screen's)
 float Draw_Flag(float x, float cy, const char *cc);   // a small flag (or the code, no art); its width
+// ...one h tall (8:5; no art: the code on a chip), its left at x, centred on cy; its width (NULL / "": none, 0)
+float Draw_FlagSized(float x, float cy, float h, const char *cc);
+float FlagWidth(float h, const char *cc);                           // ...its width, as drawn
+// A tournament's own light: a hue picked from its slug (ember, frost, venom,
+// royal, gold, crimson), alpha a. Its name as a lockup (TOURNAMENTS' banner
+// and event): the first words tracked small, the last two `big`, stamped in
+// t seconds into its entrance (a flash as they land), a trailing number huge
+// and faint behind; at (x, y) in w (centred, or from the left); its bottom.
+// top: the first words' colour (0: grey).
+color_t TourHue(const char *slug, int a);
+// ...the name split: the first words, the last two ("QWLEAGUE" / "SEASON 2"), a trailing number ("" none)
+void  TourLockup(const char *name, char *l1, char *l2, char *num, size_t n);
+typedef struct { float x, y, w, big, t; qbool center; const char *name, *slug; color_t top; } qwl_lockup_t;
+float Draw_TourLockup(const qwl_lockup_t *L);
 void Draw_PanelTitle(float x, float y, const char *str);
 void Draw_PanelLink(float right, float y, const char *str, int id);
 #define SECTION_TITLE_H WP(42)   // a section's title row (Draw_SectionTitle), over what it heads: the profile's, the shop's

@@ -691,7 +691,8 @@ void Draw_QueueBox(void)
 	for (i = 0; i < qbox.rows && i < n; i++) {
 		float y = r.y + QB_HEAD + 5 + i * QB_ROW;
 		UI_Card(Rect(r.x + QB_PAD, y + QB_ROW / 2 - QB_MARK_H / 2, QB_MARK_W, QB_MARK_H), Match_QueueColor(i));
-		UI_TextBox(Rect(r.x + QB_PAD + 14, y, r.w - QB_PAD - 14 - QB_PAD, QB_ROW), nt, HA_LEFT, VA_MIDDLE, Match_QueueName(i));
+		// (a tournament's name: cut)
+		UI_TextFit(r.x + QB_PAD + 14, y + (QB_ROW - UI_CapHeight(nt)) / 2, nt, r.w - QB_PAD - 14 - QB_PAD, Match_QueueName(i));
 	}
 	if (voice) MatchVoice_Bar(Rect(r.x + 8, r.y + r.h - QB_VOICE + 2, r.w - 16, QB_VOICE - 10));
 	PopAlpha(old);

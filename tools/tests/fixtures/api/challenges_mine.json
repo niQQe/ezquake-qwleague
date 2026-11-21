@@ -1,0 +1,40 @@
+{
+ "items": [
+  {
+   "id": 1,
+   "fixture_id": 2,
+   "round": 2,
+   "scheduled_at": 1795230565,
+   "created_at": 1795223365,
+   "tournament": {
+    "slug": "lobbycup-1",
+    "name": "LobbyCup"
+   },
+   "initiator": {
+    "team": {
+     "id": 2,
+     "tournament_id": 1,
+     "clan_id": 2,
+     "user_id": null,
+     "division_id": 1,
+     "seed": null,
+     "status": "accepted",
+     "clan": {
+      "id": 2,
+      "name": "Team Two 3",
+      "team": "C3",
+      "slug": null,
+      "mode": "4on4",
+      "emblem_updated_at": null,
+      "topcolor": 0,
+      "bottomcolor": 0,
+      "draft": false,
+      "captain_id": 3
+     },
+     "player": null
+    },
+    "username": "FxC"
+   }
+  }
+ ]
+}
