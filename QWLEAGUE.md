@@ -372,7 +372,8 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
 | `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art). CI's `appimage` job runs it on Debian stable, without our art. |
-| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`. |
+| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin-art` uploads our art and pins it in `release/art.json`, `--art` takes the art from there (CI's). |
+| `release/art.json` | Our art as releases take it (each pk3's path, sha256, size): written by `qwl_release.py --pin-art` when the art changes, committed; CI can't bake art. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
@@ -607,6 +608,18 @@ the bucket hasn't got, publishes the list, and writes the package's
 `qwleague_install.json`: the release it is. Only a game folder with that
 index updates; a dev folder has none, and a dev build (`QWL_HOT`), a shot
 pass and `qwl_update 0` never ask.
+
+**Releasing is CI's,** as on the web: a push to `dev` publishes to the dev
+API, a merge of `dev` into `master` to prod (`client.yml`'s release job,
+once every build and test of that run passed; prod while the repository
+variable `QWL_RELEASE_PROD` is `on`). It takes the exe and the AppImage that
+run built and the art pinned in `release/art.json`; the version is the day
+and the commit (`2026.12.01-ab12cd34`). Each branch's GitHub environment
+(`dev`, `production`) holds its API and release secret, the repository the
+bucket's key. Art changed? Bake it, `tools/package-win.sh`, then
+`tools/qwl_release.py dist/qwleague-client-win64 --pin-art release/art.json
+--env-file ~/.config/qwleague/release.env` and commit `release/art.json`:
+the next push releases it.
 
 **Every release is required.** The install's version goes with every
 request to the API (`X-QWL-Client: <platform>/<version>`); the API refuses

@@ -2,7 +2,9 @@
 # every push. Windows (the target, cross-built as on our machines) with the
 # review checks over what the push changed; Linux, which catches what only
 # its headers show; the tests under the sanitizers; and the parsers fuzzed
-# by libFuzzer, a minute each per push and ten each night.
+# by libFuzzer, a minute each per push and ten each night. Then, once all of
+# it passed, a release (the job at the end): a push to dev publishes to the
+# dev API, a merge into master to prod.
 name: client
 
 on:
@@ -85,7 +87,7 @@ jobs:
   # The Linux client as an AppImage (tools/package-linux.sh), built on Debian
   # stable: its glibc (2.36) is the oldest it runs with as it is, and an older
   # one gets the build's own. Without our art (it isn't in the repo): the
-  # packaging checked on every push, nothing to play yet.
+  # release's AppImage, which carries none (an install fetches the art).
   appimage:
     name: Linux AppImage
     runs-on: ubuntu-latest
@@ -112,9 +114,9 @@ jobs:
         run: tools/package-linux.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: QWLeague-x86_64-AppImage-no-art
-          path: dist/QWLeague-x86_64.AppImage
-          retention-days: 7
+          name: qwleague-client-linux-x86_64
+          path: dist/qwleague-client-linux-x86_64/QWLeague.AppImage
+          retention-days: 14
 
   tests:
     name: Tests (sanitizers)
@@ -149,3 +151,52 @@ jobs:
           name: fuzz-crashes
           path: ~/.cache/qwl-tests/crash-*
           if-no-files-found: ignore
+
+  # A release, once all of the above passed, of what it built: a push to dev
+  # publishes to the dev API, a merge into master to prod (the repository
+  # variable QWL_RELEASE_PROD 'on': off till prod's API is set up). Each
+  # branch's GitHub environment holds its API (vars.QWL_API) and release
+  # secret; the bucket's key is the repository's. The art is pinned in
+  # release/art.json (tools/qwl_release.py --pin-art: CI can't bake it); the
+  # exe and the AppImage are this run's. QWLEAGUE.md's Updates says the rest.
+  release:
+    name: Release to ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
+    needs: [windows, linux, appimage, tests, fuzz]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref_name == 'dev' || (github.ref_name == 'master' && vars.QWL_RELEASE_PROD == 'on'))
+    runs-on: ubuntu-24.04
+    environment: ${{ github.ref_name == 'master' && 'production' || 'dev' }}
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false   # (a release half sent is finished, not cut short)
+    env:
+      QWL_R2_ENDPOINT: ${{ secrets.QWL_R2_ENDPOINT }}
+      QWL_R2_ACCESS_KEY_ID: ${{ secrets.QWL_R2_ACCESS_KEY_ID }}
+      QWL_R2_SECRET_ACCESS_KEY: ${{ secrets.QWL_R2_SECRET_ACCESS_KEY }}
+      QWL_R2_BUCKET: ${{ vars.QWL_R2_BUCKET }}
+      QWL_RELEASE_SECRET: ${{ secrets.QWL_RELEASE_SECRET }}
+      QWL_API: ${{ vars.QWL_API }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwleague-client-win64
+          path: build-mingw64-x64-cross/Release
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwleague-client-linux-x86_64
+          path: dist/qwleague-client-linux-x86_64
+      - name: The release tool's packages
+        run: python3 -m venv .release-venv && .release-venv/bin/pip -q install boto3
+      - name: The version (the day, the commit)
+        run: echo "QWL_VERSION=$(date -u +%Y.%m.%d)-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+      - name: Windows
+        run: |
+          QWL_CODE_ONLY=1 tools/package-win.sh
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-win64 --platform win64 \
+            --version "$QWL_VERSION" --art release/art.json --api "$QWL_API"
+      - name: Linux
+        run: |
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64 --platform linux-x86_64 \
+            --version "$QWL_VERSION" --art release/art.json --api "$QWL_API"

@@ -2,7 +2,16 @@
 """Publishes a client release: its files to the client-files bucket, its
 manifest to the API (the qwleague repo's docs/client-release.md).
 
-    tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--force] [--dry-run]
+    tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--art release/art.json] [--force] [--dry-run]
+    tools/qwl_release.py <package folder> --pin-art release/art.json
+
+Our art (the package's qwleague/*.pk3) is baked on a developer's machine and
+isn't in the repo, so CI can't make it. It's pinned instead: --pin-art
+uploads a package's art and writes its list (path, sha256, size) to
+release/art.json, which is committed; a release made with --art takes the
+art from that list (already in the bucket) and the rest (the exe, the
+AppImage) from the package. CI releases that way: a push to dev publishes to
+the dev API, a merge into master to prod (.github/workflows/client.yml).
 
 The package folder is the install as a player gets it (tools/package-win.sh's
 dist/qwleague-client-win64: the exe, qwleague/*.pk3 ...); every file in it is
@@ -40,6 +49,7 @@ import urllib.error
 import urllib.request
 
 INDEX = "qwleague_install.json"   # the install's own index: not a file of the release
+ART_DIR = "qwleague/"             # our art, in a package: pinned by --pin-art
 PATH_OK = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7}$")   # the API's rule
 CHUNK = 1 << 20
 
@@ -137,31 +147,19 @@ def publish(api, secret, release, force=False):
         sys.exit(f"qwl_release: the API refused it ({e.code}): {e.read().decode(errors='replace')[:400]}")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("package")
-    ap.add_argument("--platform", required=True, choices=["win64", "linux-x86_64", "macos"])
-    ap.add_argument("--version", default=None)
-    ap.add_argument("--api", default="https://dev.qwleague.com", help="the API to publish to (dev unless you say)")
-    ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
-    ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
-    a = ap.parse_args()
+def read_env_file(path):
+    """KEY=value lines (# comments) into os.environ, where unset: a local
+    key file (~/.config/qwleague/release.env), never printed."""
+    with open(os.path.expanduser(path)) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
 
-    version = a.version or default_version()
-    files = package_files(a.package)
-    release = {"platform": a.platform, "version": version,
-               "files": [{k: f[k] for k in ("path", "sha256", "size")} for f in files]}
-    total = sum(f["size"] for f in files)
-    print(f"{a.platform} {version}: {len(files)} files, {total / 1e6:.1f} MB")
-    if a.dry_run:
-        for f in files:
-            print(f"  {f['sha256'][:12]}  {f['size']:>12}  {f['path']}")
-        return
 
-    store = LocalStore(os.environ["QWL_RELEASE_STORE"]) if os.environ.get("QWL_RELEASE_STORE") else R2Store()
-    secret = os.environ.get("QWL_RELEASE_SECRET", "")
-    if not secret:
-        sys.exit("qwl_release: set QWL_RELEASE_SECRET (the API's QWLEAGUE_CLIENT_RELEASE_SECRET)")
+def upload(store, files):
+    """Each file to the bucket unless it's there (by hash); returns the bytes sent."""
     sent = 0
     for f in files:
         key = "files/" + f["sha256"]
@@ -171,6 +169,80 @@ def main():
         sent += f["size"]
         print(f"  up  {f['path']} ({f['size'] / 1e6:.1f} MB)")
     print(f"uploaded {sent / 1e6:.1f} MB (the rest was there already)")
+    return sent
+
+
+def pin_art(package, out, store):
+    """The package's art uploaded and its list written to out (sorted, stable)."""
+    art = [f for f in package_files(package) if f["path"].startswith(ART_DIR)]
+    if not art:
+        sys.exit(f"qwl_release: no art ({ART_DIR}*) in {package}")
+    upload(store, art)
+    with open(out + ".tmp", "w") as f:
+        json.dump([{k: a[k] for k in ("path", "sha256", "size")} for a in art], f, indent=1)
+        f.write("\n")
+    os.replace(out + ".tmp", out)
+    print(f"{len(art)} art files pinned in {out}: commit it")
+
+
+def pinned_art(path, store):
+    """The pinned art's list, each file checked to be in the bucket (it was
+    uploaded by --pin-art): stops when one isn't."""
+    with open(path) as f:
+        art = json.load(f)
+    for a in art:
+        if not PATH_OK.match(a["path"]) or not a["path"].startswith(ART_DIR):
+            sys.exit(f"qwl_release: {path} names {a['path']!r}, not our art")
+        if store is not None and not store.has("files/" + a["sha256"]):
+            sys.exit(f"qwl_release: {a['path']} ({a['sha256'][:12]}) isn't in the bucket: run --pin-art again")
+    return art
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("package")
+    ap.add_argument("--platform", choices=["win64", "linux-x86_64", "macos"])
+    ap.add_argument("--version", default=None)
+    ap.add_argument("--api", default="https://dev.qwleague.com", help="the API to publish to (dev unless you say)")
+    ap.add_argument("--art", help="take the art from this pinned list (release/art.json), not the package")
+    ap.add_argument("--pin-art", metavar="OUT", help="upload the package's art and write its list to OUT; publish nothing")
+    ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
+    ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
+    ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
+    a = ap.parse_args()
+    if a.env_file:
+        read_env_file(a.env_file)
+    store = None
+    if not a.dry_run:
+        store = LocalStore(os.environ["QWL_RELEASE_STORE"]) if os.environ.get("QWL_RELEASE_STORE") else R2Store()
+    if a.pin_art:
+        if store is None:
+            sys.exit("qwl_release: --pin-art uploads: not with --dry-run")
+        pin_art(a.package, a.pin_art, store)
+        return
+    if not a.platform:
+        ap.error("--platform is required to publish")
+
+    version = a.version or default_version()
+    files = package_files(a.package)
+    art = []
+    if a.art:
+        if any(f["path"].startswith(ART_DIR) for f in files):
+            sys.exit(f"qwl_release: the package has its own art and --art was given: one or the other")
+        art = pinned_art(a.art, store)
+    release = {"platform": a.platform, "version": version,
+               "files": sorted([{k: f[k] for k in ("path", "sha256", "size")} for f in files] + art, key=lambda f: f["path"])}
+    total = sum(f["size"] for f in release["files"])
+    print(f"{a.platform} {version}: {len(release['files'])} files, {total / 1e6:.1f} MB ({len(art)} pinned art)")
+    if a.dry_run:
+        for f in release["files"]:
+            print(f"  {f['sha256'][:12]}  {f['size']:>12}  {f['path']}")
+        return
+
+    secret = os.environ.get("QWL_RELEASE_SECRET", "")
+    if not secret:
+        sys.exit("qwl_release: set QWL_RELEASE_SECRET (the API's QWLEAGUE_CLIENT_RELEASE_SECRET)")
+    upload(store, files)
     r = publish(a.api, secret, release, a.force)
     with open(os.path.join(a.package, INDEX + ".tmp"), "w") as out:
         json.dump(release, out, separators=(",", ":"))

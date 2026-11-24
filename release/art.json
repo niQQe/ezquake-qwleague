@@ -1,0 +1,32 @@
+[
+ {
+  "path": "qwleague/qwl-covers.pk3",
+  "sha256": "b9adf891cc1ef0eff327a41459049e10c7f8512a69613e858e5fd5411c43b904",
+  "size": 72634278
+ },
+ {
+  "path": "qwleague/qwl-maps.pk3",
+  "sha256": "15d7e6592b6e1f3670b2e598a6a693b99578664e70acd767057a8e58cfde532c",
+  "size": 59108835
+ },
+ {
+  "path": "qwleague/qwl-models.pk3",
+  "sha256": "b8d97805fdc50be72d44751fe72cd6f21cca2c4288c04519f5e9d7bd971b7fef",
+  "size": 92161531
+ },
+ {
+  "path": "qwleague/qwl-sound.pk3",
+  "sha256": "31b975dd52f2c31f5719f2ca6125104ffcac2566d8ee038f2c97cffb0eb17723",
+  "size": 14250206
+ },
+ {
+  "path": "qwleague/qwl-stream.pk3",
+  "sha256": "d428545dc58595650ff741640c14e58b9db7fe64fe680b18fc67d40b1ed52668",
+  "size": 34643990
+ },
+ {
+  "path": "qwleague/qwl-ui.pk3",
+  "sha256": "99bc9fb39ababe66cff28cfeac574c4e2252d71cfc25b0e60b7722f164535a81",
+  "size": 91538899
+ }
+]
