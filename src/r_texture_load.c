@@ -23,7 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_texture_internal.h"
 #include "r_local.h"
 #include "image.h"
-#include "vfs.h"   // QWLeague: R_DecodeImageFile
+#include "qwl_pack.h"   // QWLeague: R_DecodeImageFile
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
@@ -251,18 +251,16 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 	*out = pic;
 }
 
-// QWLeague: images decoded off the main thread (qwl_picload.c). The file
-// <gamedir>/<path> — an OS file, no search paths, so safe on a worker — as it
-// is; *alpha: whether any pixel is see-through.
+// QWLeague: images decoded off the main thread (qwl_picload.c). Our own
+// <path> (qwl_pack.c: its loose file or its archive, read with a FILE of its
+// own, so safe on a worker) as it is; *alpha: whether any pixel is see-through.
 byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 {
-	char os_path[MAX_OSPATH];
 	vfsfile_t *f;
 	byte *data;
 	int i;
-	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
-	if (!(f = VFSOS_Open(os_path, "rb"))) return NULL;
-	if (!(data = Image_LoadPNG(f, os_path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	if (!(f = QWL_Pack_OpenVFS(path))) return NULL;
+	if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
 	*alpha = false;
 	for (i = 0; i < *w * *h; i++) {
 		if (data[i * 4 + 3] < 255) { *alpha = true; break; }

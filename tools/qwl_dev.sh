@@ -6,13 +6,13 @@
 # Steps (default: build install):
 #   theme    regenerate src/qwleague/generated/qwl_theme.h from the web app's app.css
 #   icons    render SVG icons + logo through headless Chrome (tools/qwl_icons.mjs) into
-#            assets/qw (tracked, so nobody else needs Chrome for them), then the game folder and dist/
-#   assets   copy assets/qw (rendered icons, 3D models) and bake gfx/qwl (tools/qwl_assets.py)
-#            into the game folder and dist/
-#   sounds   synthesize the UI sounds (sound/qwl) into the game folder and dist/ (tools/qwl_sounds.py)
+#            assets/qwleague (tracked, so nobody else needs Chrome for them), then the game folder and dist/
+#   assets   copy assets/qwleague (rendered icons, 3D models) and bake gfx/qwl (tools/qwl_assets.py)
+#            into the game folder's qwleague/ (our own art, apart from the player's qw/) and dist/
+#   sounds   synthesize the UI sounds (sound/qwl) into the game folder's qwleague/ and dist/ (tools/qwl_sounds.py)
 #   build    cross-compile the Windows exe
 #   install  copy the exe into the game folder (skipped while the client runs)
-#   package  rebuild dist/qwleague-client-win64(.zip)
+#   package  rebuild dist/qwleague-client-win64(.zip): the exe, and the art packed into qwleague/*.pk3
 #   check    the review checks before a commit (tools/qwl_check.py: strict warnings,
 #            unbounded strings, unused exports, new colour literals, cppcheck; --all via QWL_CHECK_ALL=1)
 #   test     the tests (tools/tests/run.sh): our engine units built natively with the
@@ -42,6 +42,9 @@ SHOTS="${QWL_SHOTS:-/tmp/qwl-shots}"
 APPROVED="${QWL_APPROVED:-$GAME/qwl-shots-approved}"
 PY="${QWL_PY:-$(command -v python3)}"
 EXE=build-mingw64-x64-cross/Release/ezquake.exe
+# our own art: a game folder's qwleague/ (qwl_pack.c), loose here; the package packs it into pk3s
+ART=qwleague
+DIST_ART=dist/qwleague/$ART
 # ~/.local/bin/zip is a stub on this box; keep vcpkg away from it.
 export PATH="$(echo "$PATH" | tr ':' '\n' | grep -v "$HOME/.local/bin$" | paste -sd:)"
 export VCPKG_BINARY_SOURCES=clear VCPKG_FEATURE_FLAGS=-binarycaching VCPKG_DISABLE_METRICS=1
@@ -52,24 +55,24 @@ client_running() {
 winpath() { wslpath -w "$1"; }
 
 step_theme()   { python3 tools/qwl_theme.py "$WEB/frontend/src/app.css"; }
-# assets/qw is the tracked half of the game folder: what can't be baked from
+# assets/qwleague is the tracked half of our art: what can't be baked from
 # the web app alone (Chrome-rendered icons, Blender-built models). Copied in
 # before the bake, which trims _logo-*-raw.png into the logos.
 step_icons()   {
-	node tools/qwl_icons.mjs "$WEB/frontend" assets/qw
-	for d in "$GAME/qw" dist/qwleague/qw; do mkdir -p "$d/gfx/qwl" && cp assets/qw/gfx/qwl/*.png "$d/gfx/qwl/"; done
+	node tools/qwl_icons.mjs "$WEB/frontend" assets/qwleague
+	for d in "$GAME/$ART" "$DIST_ART"; do mkdir -p "$d/gfx/qwl" && cp assets/qwleague/gfx/qwl/*.png "$d/gfx/qwl/"; done
 }
 step_assets()  {
-	for d in "$GAME/qw" dist/qwleague/qw; do
-		mkdir -p "$d" && cp -r assets/qw/. "$d/"
+	for d in "$GAME/$ART" "$DIST_ART"; do
+		mkdir -p "$d" && cp -r assets/qwleague/. "$d/"
 		"$PY" tools/qwl_assets.py "$WEB/frontend/static" "$d" --scale "${QWL_SCALE:-3}"
 	done
 }
 step_build()   { cmake --build --preset mingw64-x64-cross-release 2>&1 | grep -E "error|warning: .*qwl|FAILED|Linking" || true; [ -f "$EXE" ]; }
-# The art committed in assets/qw (icons, models ...) into the game folder,
+# The art committed in assets/qwleague (icons, models ...) into the game folder,
 # only what's newer there: a pull that brought new art shows it without a
 # full bake (art already on screen that changed reloads with qwl_reload).
-sync_art() { mkdir -p "$GAME/qw" && cp -ru assets/qw/. "$GAME/qw/"; }
+sync_art() { mkdir -p "$GAME/$ART" && cp -ru assets/qwleague/. "$GAME/$ART/"; }
 
 step_install() {
 	sync_art
@@ -145,7 +148,7 @@ step_watch() {
 	done
 }
 step_sounds() {
-	python3 tools/qwl_sounds.py "$GAME/qw" dist/qwleague/qw
+	python3 tools/qwl_sounds.py "$GAME/$ART" "$DIST_ART"
 	# the engine keeps a sound it has played: a running client plays the old one till it's told
 	echo "a running client: snd_restart in its console to hear the new ones"
 }

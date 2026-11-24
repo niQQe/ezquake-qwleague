@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The UI's sounds, synthesized: our own, after the character of Overwatch's
 menu (measured from a recording, not copied). Writes 16-bit mono WAVs to
-<gamedir>/sound/qwl/ — the client plays them as qwl/<name>.wav (QWL_SND_*).
+<art>/sound/qwl/ (<art>: a game folder's qwleague/) — the client plays them
+as qwl/<name>.wav (QWL_SND_*).
 
-  python3 tools/qwl_sounds.py <gamedir> [<gamedir> ...]
+  python3 tools/qwl_sounds.py <art> [<art> ...]
 
 What was measured (60 fps video, its audio high-passed above 300 Hz to drop
 the menu's music):
@@ -686,7 +687,7 @@ def write_loop(path, x, rms_db):
 def main():
     if len(sys.argv) < 2:
         print(__doc__.split('\n\n')[1]); return 1
-    built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every gamedir
+    built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every art folder
     maps_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'maps')
     maps = {f[:-4]: announcer(os.path.join('maps', f)) for f in sorted(os.listdir(maps_dir)) if f.endswith('.wav')}
     for game in sys.argv[1:]:

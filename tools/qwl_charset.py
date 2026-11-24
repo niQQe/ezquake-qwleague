@@ -2,9 +2,9 @@
 """Bake the QWLeague UI fonts: 16x16 charset PNGs for ezQuake plus the advance
 tables the start screen uses to lay glyphs out proportionally.
 
-    python3 tools/qwl_charset.py <body.ttf> <display.ttf> <gamedir>
+    python3 tools/qwl_charset.py <body.ttf> <display.ttf> <art>
 
-Writes <gamedir>/textures/charsets/qwleague.png (body, becomes the console
+Writes <art>/textures/charsets/qwleague.png (body, becomes the console
 font via gl_consolefont) and qwleague-display.png (loaded into charset slot
 0xE1 by the start screen), and src/qwleague/generated/qwl_font.h. Cells are 64px, the
 em is 44px, glyphs sit left-aligned at a 6px pad; the header carries those
@@ -92,8 +92,8 @@ def main(body, display, gamedir):
     write_font(os.path.basename(body), os.path.basename(display), body_m, disp_m, body_adv, disp_adv)
 
 def remeasure(gamedir):
-    """--metrics <gamedir>: insert/refresh the metric defines in the existing
-    header from the charset PNGs already in the gamedir (no TTFs needed)."""
+    """--metrics <art>: insert/refresh the metric defines in the existing
+    header from the charset PNGs already in the art folder, a game folder's qwleague/ (no TTFs needed)."""
     import io, re
     out = os.path.join(gamedir, 'textures', 'charsets')
     here = os.path.dirname(os.path.abspath(__file__))

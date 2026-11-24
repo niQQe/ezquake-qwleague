@@ -11,9 +11,9 @@ API).
 ## What is in the fork
 
 All of the client's own code is under `src/qwleague/`, a folder per layer.
-Everything else in `src/` is upstream ezQuake. It reaches ours through four
-headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`) and a
-handful of calls, each marked `QWLeague` where it sits:
+Everything else in `src/` is upstream ezQuake. It reaches ours through five
+headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`,
+`qwl_pack.h`) and a handful of calls, each marked `QWLeague` where it sits:
 
 - **Frame and shutdown calls:** `cl_main.c` calls `QWL_Clip_Frame`,
   `QWL_Ambience_Frame`, `QWL_Voice_Frame`, `QWL_Host_PreviewFrame`,
@@ -31,6 +31,12 @@ handful of calls, each marked `QWLeague` where it sits:
   `fs.c` before) for `QWL_Host_Crosshairs`.
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
   match's end in slow motion).
+- **Our art's folder:** `fs.c` calls `QWL_Pack_Mount` at start and puts the
+  folder it returns, `<basedir>/qwleague`, on the search path above the
+  player's own (`FS_AddArtDirectory`, ours, beside `FS_AddHomeDirectory`,
+  whose check against adding a folder twice only knows the home dir).
+  `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`
+  (*Our art* below).
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
   game. `cl_parse.c` skips it (the map itself, model 1, still has to load),
@@ -179,6 +185,8 @@ src/qwleague/
 | `qwl_voice_internal.h`, `qwl_voice_worker.c` | What the voice files share; voice's own worker (a pool of one), the only code touching its devices, codec and socket: the relay connection, capture and playback, mixing, the status it reports. |
 | `qwl_voice_mic.c`, `qwl_voice_jitter.c`, `qwl_voice_net.c` | Voice's parts with nothing of the engine's, each built and tested on its own (`tools/voice/`): the mic (RNNoise, the automatic level, the gate, Opus), a speaker's jitter buffer, the wire (UDP, AES-GCM, the replay window). |
 | `qwl_stun.c` / `.h` | The ping itself, with nothing of the engine's (tested and fuzzed on its own): a STUN Binding request to qwfwd on every server at once, eight rounds, the warm-up dropped, the median of the rest (the website's method, over a native socket instead of WebRTC). |
+| `qwl_pack.c` / `.h` | Our own art, readable from any thread: `<basedir>/qwleague`'s pk3s, their directories read once at start into a fixed index, and its loose files (*Our art* below). |
+| `qwl_pack_parse.c`, `qwl_pack_internal.h` | The pk3s' parser (the end record, the central directory, each file's local header), with nothing of the engine's, so it's tested and fuzzed on its own. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*): loading, joining to the GPU's buffers, drawing. |
 | `qwl_model3d_parse.c`, `qwl_model3d_internal.h` | The model parsers (.md3, Quake's .mdl, a character's .rig) with nothing of the renderer's, so they're tested and fuzzed on their own; the model as parsed, shared by the two. |
@@ -346,15 +354,44 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_assets.py` | The single manifest of every `gfx/qwl` picture: plates, nine-slices, blooms, ground, mode tiles, tier badges. `--scale 2` (default) is sharp to 1440p, `3` at 4K. ~3 s for all. |
 | animations | The web's living covers/frames are AVIF sequences. `anim_sheet()` in qwl_assets.py decodes them (PIL), keeps ≤20 fps / ≤96 frames, packs a sprite sheet ≤2048 px and records frames/cols/fps in `src/qwleague/generated/qwl_anims.c`; `UI_Anim()` plays it. WebP stills are plain `copy()`. |
 | tier aura | Diamond and up, after the web's rankAura.ts: hollow halo, ray fan (baked rotation frames), sheen masked to the medallion (baked frames), glints, motes. `Draw_TierBadge()`. |
-| `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qw/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
-| `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <gamedir>` re-measures existing charsets. |
+| `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qwleague/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
+| `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
+| `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
 | `tools/blender/qwl_logo3d.py` | The splash's 3D logo, cut from the site's logo SVG and its assembly baked as frames; prints the figures `qwl_splash.c` frames it by (*3D models* below). |
 
-In the client, `qwl_reload` re-reads `gfx/qwl` after a re-bake without a
-restart. Adding a source file to `CMakeLists.txt` makes vcpkg rebuild its
+Every tool bakes into the game folder's `qwleague/` and
+`dist/qwleague/qwleague/`, never the player's `qw/`. In the client,
+`qwl_reload` re-reads `gfx/qwl` after a re-bake without a restart.
+
+### Our art
+
+Everything the client ships of its own (pictures, fonts, models, streams,
+sounds) lives in `<basedir>/qwleague`, apart from the player's `qw/`, so an
+import of their old ezQuake can bring its whole `qw/` without colliding with
+ours, and an update replaces a few archives instead of a thousand files.
+
+- **A release packs it** (`tools/qwl_pack.py`) into a few pk3s split by how
+  often they change (`qwl-ui`, `qwl-covers`, `qwl-maps`, `qwl-stream`,
+  `qwl-models`, `qwl-sound`): every file stored, not compressed (PNG, AVIF
+  and MD3 are already), names sorted, one timestamp, so the same art makes
+  the same bytes. Names stay ours: under `gfx/qwl`, `sound/qwl`,
+  `progs/<ours>`, `fonts/`, or a charset named `qwleague*`.
+- **A dev folder keeps it loose** (`tools/qwl_dev.sh` bakes there), so a
+  re-bake shows at once. Where a folder holds both, its pk3s win over its
+  loose files, for the engine's search and `qwl_pack.c` alike.
+- **Reading it.** The engine finds it through its search path (sounds,
+  charsets). Our loaders read on workers, where the engine's zip reader
+  can't go (`vfs_zip.c`: one open entry an archive, the main thread's
+  allocator, a seek inflates to a temp file), so they go through
+  `qwl_pack.c`: at start it reads the archives' directories into a fixed
+  index that never changes after, and any thread then reads a file straight
+  from its offset with a FILE of its own (`QWL_Pack_Read`,
+  `_OpenVFS`). An archive that isn't ours (compressed, encrypted, zip64) or
+  lies is left out; the mount runs before the console, so what it found is
+  printed from `QWL_Host_Init` (`QWL_Pack_Report`). Adding a source file to `CMakeLists.txt` makes vcpkg rebuild its
 ports (~25 min on this box, binary caching is off); editing existing files
 is a ~1 minute rebuild.
 
@@ -386,13 +423,13 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   `r_states.c`) and the offscreen framebuffer (`gl_framebuffer.c` / `.h`).
   Changing them needs the exe rebuilt (`tools/qwl_dev.sh hot`), not just the
   UI DLL.
-- **Files.** A model is four files beside each other under `qw/progs/<dir>/`:
+- **Files.** A model is four files beside each other under `qwleague/progs/<dir>/`:
   `<name>.md3` (64 Quake units tall, foot at the origin), `<name>.png`
   (colour), `<name>_norm.png` (object-space normals) and `<name>_spec.png`
   (r metal, g roughness); the last two are optional. They're new files in a
   folder of their own: no game model is replaced. They're tracked in
-  `assets/qw/progs/` (so any checkout gets them with `tools/qwl_dev.sh assets`)
-  and ship in `dist/qwleague/qw/progs/`.
+  `assets/qwleague/progs/` (so any checkout gets them with `tools/qwl_dev.sh assets`)
+  and ship packed from `dist/qwleague/qwleague/progs/` (`qwl-models.pk3`).
 - **Adding one.** Generate it in Meshy, download the textured FBX zip, then
 
   ```sh
@@ -402,7 +439,7 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   Headless Blender (`tools/blender/qwl_model3d_build.py`) cuts the mesh to
   `--tris` triangles, bakes the full mesh's detail into the normal map, writes
   the maps and the MD3 (`tools/blender/qwl_md3.py`) into
-  `D:\qwl-models\export\progs\<dir>\` and installs them into `assets/qw/`
+  `D:\qwl-models\export\progs\<dir>\` and installs them into `assets/qwleague/`
   (commit those), the game folder and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
   ~15 s with a GPU. A relic then needs `model = true` in `relic_defs`
   (`qwl_page_profile_relics.c`); any other page calls `UI_Model`.
@@ -515,10 +552,10 @@ changed meanwhile (a sign-in or sign-out) is dropped.
 
 ## Running it
 
-The client needs `id1/pak0.pak` (shareware is enough) next to it, plus the
-`qw/` folder from `dist/qwleague/` (fonts under `textures/charsets`, art under
-`gfx/qwl`). The Windows package ships the exe and that folder; drop them into
-an existing Quake folder.
+The client needs `id1/pak0.pak` (shareware is enough) next to it, plus its
+own art in `qwleague/` (*Our art*): the pk3s `tools/qwl_pack.py` makes from
+`dist/qwleague/qwleague/`. The Windows package ships the exe and that folder;
+drop them into an existing Quake folder.
 
 ## Building
 
@@ -541,8 +578,8 @@ cmake --build --preset mingw64-x64-cross-release
 Regenerate fonts and art (the TTFs are not in the repo; Google Fonts has both):
 
 ```sh
-python3 tools/qwl_charset.py IBMPlexSans-Medium.ttf SairaCondensed-ExtraBold.ttf run/qw
-python3 tools/qwl_assets.py ../qwleague/frontend/static run/qw
+python3 tools/qwl_charset.py IBMPlexSans-Medium.ttf SairaCondensed-ExtraBold.ttf run/qwleague
+python3 tools/qwl_assets.py ../qwleague/frontend/static run/qwleague
 ```
 
 The engine's 2D API has no clipping, gradients or tinting, so anything rounded

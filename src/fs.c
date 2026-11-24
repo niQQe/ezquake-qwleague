@@ -32,6 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "fs.h"
 #include "vfs.h"
 #include "utils.h"
+#include "qwl_pack.h"   // QWLeague: QWL_Pack_Mount
 #ifdef _WIN32
 #include <errno.h>
 #else
@@ -106,6 +107,7 @@ void FS_AddHomeDirectory(char *dir, FS_Load_File_Types loadstuff);
 
 static void FS_AddDataFiles(char *pathto, searchpath_t *search, char *extension, searchpathfuncs_t *funcs);
 static searchpath_t *FS_AddPathHandle(char *probablepath, searchpathfuncs_t *funcs, void *handle, qbool copyprotect, qbool istemporary, FS_Load_File_Types loadstuff);
+static void FS_AddArtDirectory(const char *dir);   // QWLeague
 
 qbool Sys_PathProtection(const char *pattern);
 void FS_Dir_f (void);
@@ -804,6 +806,8 @@ void FS_InitFilesystemEx( qbool guess_cwd ) {
 		i++;
 	}
 
+
+	FS_AddArtDirectory(QWL_Pack_Mount());   // QWLeague: our own art, <basedir>/qwleague (qwl_pack.c), above the player's folders
 
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;
@@ -2864,6 +2868,23 @@ void FS_AddHomeDirectory (char *dir, FS_Load_File_Types loadstuff)
 
 	snprintf(&tmp_path[0], sizeof(tmp_path), "%s/", dir);
 	FS_AddPathHandle (tmp_path, &osfilefuncs, p, false, false, loadstuff);
+}
+
+// QWLeague: a folder (its pk3s too) at the head of the search path, added as
+// the home dir is (FS_AddHomeDirectory, whose check against adding it twice
+// only knows the home dir): our own art's, qwl_pack.c. NULL, or a path too
+// long to take its slash: nothing.
+static void FS_AddArtDirectory(const char *dir)
+{
+	char tmp_path[MAX_OSPATH];
+	size_t size;
+	char *p;
+
+	if (!dir || snprintf(&tmp_path[0], sizeof(tmp_path), "%s/", dir) >= (int)sizeof(tmp_path)) return;
+	size = strlen(dir) + 1;
+	p = Q_malloc(size);
+	strlcpy(p, dir, size);
+	FS_AddPathHandle(tmp_path, &osfilefuncs, p, false, false, FS_LOAD_FILE_ALL);
 }
 
 //space-seperate pk3 names followed by space-seperated crcs

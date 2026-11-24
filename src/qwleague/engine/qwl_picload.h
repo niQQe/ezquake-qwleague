@@ -7,7 +7,7 @@ qwl_picload.c. Include after r_texture.h (mpic_t).
 
 typedef enum {
 	QWL_PIC_UI,     // gfx/qwl/<name>.png, premultiplied: a screen's picture (qwl_ui_draw.c)
-	QWL_PIC_FILE,   // <name>, a .png under the game dir, as it is: a model's texture (qwl_model3d.c)
+	QWL_PIC_FILE,   // <name>, one of our own .png (qwl_pack.c), as it is: a model's texture (qwl_model3d.c)
 } qwl_pic_kind_t;
 
 // Its workers (QWL_Host_Init; else on the first request).

@@ -14,6 +14,7 @@ See qwl_host.h.
 #include "r_local.h"
 #include "qwl_model3d.h"
 #include "qwl_orb.h"
+#include "qwl_pack.h"
 #include "qwl_picload.h"
 #ifndef CLIENTONLY
 #include "server.h"
@@ -745,6 +746,7 @@ void QWL_Host_Init(void)
 	}
 	done = true;
 	main_thread = SDL_ThreadID();
+	QWL_Pack_Report();   // (the mount ran with the filesystem, before the console)
 #ifndef _WIN32
 	signal(SIGPIPE, SIG_IGN);   // a socket closed under a write: an error to handle, not the client's end (c-standard §14). Before any thread.
 #endif

@@ -37,6 +37,7 @@ the framebuffer (gl_framebuffer.c/.h).
 #include "r_texture.h"
 #include "image.h"
 #include "qwl_picload.h"
+#include "qwl_pack.h"
 
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
@@ -65,8 +66,9 @@ static int num_jobs;
 static qbool started;     // QWL_Model3D_Start ran
 static qbool worker;      // it started (else models are read on the main thread)
 // Model textures, shared (a helmet's maps are the character's part and its
-// own preview's): a loose .png is read off the main thread (qwl_picload.c),
-// so a model's first draw never stalls on its maps — it's drawn once they're in.
+// own preview's): our own .png (qwl_pack.c) are read off the main thread
+// (qwl_picload.c), so a model's first draw never stalls on its maps — it's
+// drawn once they're in.
 #define QWLM_TEXTURES   64
 typedef enum { QWLM_TEX_LOADING, QWLM_TEX_IN, QWLM_TEX_NONE } qwlm_tex_state_t;
 typedef struct {
@@ -109,61 +111,40 @@ qbool GLM_CompileQWLModelProgram(void)
 	return R_ProgramReady(r_program_qwl_model);
 }
 
-// Whether <gamedir>/<path> is a file of its own (else it's in a pak, or nowhere).
-static qbool LooseFile(const char *path)
-{
-	char os_path[MAX_OSPATH];
-	FILE *f;
-	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
-	if (!(f = fopen(os_path, "rb"))) return false;
-	fclose(f);
-	return true;
-}
-
-// <gamedir>/<path> whole, as an OS file (any thread; free it), else NULL
-// (none, too big, unread, or no memory).
+// Our own <path> whole (qwl_pack.c; any thread; free it), else NULL (none,
+// unread, or no memory).
 static byte *ReadModelFile(const char *path, int *len)
 {
-	char os_path[MAX_OSPATH];
-	byte *data = NULL;
-	long n;
-	FILE *f;
-
-	snprintf(os_path, sizeof(os_path), "%s/%s", com_gamedir, path);
-	if (!(f = fopen(os_path, "rb"))) {
+	size_t n;
+	byte *data = QWL_Pack_Read(path, &n);
+	if (data && n > INT_MAX) {   // (QWL_PACK_READ_MAX keeps it under: the parser takes an int)
+		free(data);
 		return NULL;
 	}
-	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && n < (1 << 30) && fseek(f, 0, SEEK_SET) == 0) {
-		data = malloc((size_t)n);   // (a worker, a size from the disk: malloc)
-		if (data && fread(data, 1, (size_t)n, f) != (size_t)n) {
-			free(data);
-			data = NULL;
-		}
-		*len = (int)n;
-	}
-	fclose(f);
+	if (data) *len = (int)n;
 	return data;
 }
 
-// The model and its rig, parsed: from loose files (a worker), else by the
-// filesystem's search (paks; the main thread: FS_LoadTempFile isn't safe off it).
-static void ModelRead(qwlm_model_t *m, qbool loose)
+// The model and its rig, parsed: our own (qwl_pack.c: a worker), else by the
+// filesystem's search (the player's paks; the main thread: FS_LoadTempFile
+// isn't safe off it).
+static void ModelRead(qwlm_model_t *m, qbool ours)
 {
 	char rig_path[MAX_QPATH];
 	byte *data, *rig;
 	int len = 0;
 	qbool ok;
 
-	data = loose ? ReadModelFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
+	data = ours ? ReadModelFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
 	ok = QWLM_Parse(m, data, len);
-	if (loose) free(data);   // (a pak's is the filesystem's temp buffer: not ours)
+	if (ours) free(data);   // (a pak's is the filesystem's temp buffer: not ours)
 	if (ok) {
 		COM_StripExtension(m->path, rig_path, sizeof(rig_path));
 		strlcat(rig_path, ".rig", sizeof(rig_path));
 		len = 0;
-		rig = loose ? ReadModelFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len);
+		rig = ours ? ReadModelFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len);
 		if (rig) QWLM_ParseRig(m, rig, len);
-		if (loose) free(rig);
+		if (ours) free(rig);
 	}
 	if (jobs_mx) SDL_LockMutex(jobs_mx);
 	m->state = ok ? QWLM_PARSED : QWLM_FAILED;
@@ -203,14 +184,14 @@ void QWL_Model3D_Start(void)
 	else Com_Printf("qwl models: no worker thread (%s)\n", SDL_GetError());
 }
 
-// A loose model goes to the worker; one in a pak (or with no worker) is read
+// Our own model goes to the worker; the player's (or with no worker) is read
 // here and now.
 static void StartReading(qwlm_model_t *m)
 {
-	qbool loose = LooseFile(m->path);
+	qbool ours = QWL_Pack_Has(m->path);
 	QWL_Model3D_Start();
-	if (!loose || !worker) {
-		ModelRead(m, loose);
+	if (!ours || !worker) {
+		ModelRead(m, ours);
 		return;
 	}
 	SDL_LockMutex(jobs_mx);
@@ -241,9 +222,9 @@ static void TextureAsk(qwlm_tex_t *t, qbool now)
 	else QWL_PicLoad_Prefetch(QWL_PIC_FILE, file, t->mode);
 }
 
-// Its index in textures (-1: no room). A loose .png is asked of the loader
-// (now: wanted on screen, ahead of prefetches); anything else (a pak, another
-// format, the old gamma) is loaded here, the usual way.
+// Its index in textures (-1: no room). Our own .png (qwl_pack.c) is asked of
+// the loader (now: wanted on screen, ahead of prefetches); anything else (the
+// player's, another format, the old gamma) is loaded here, the usual way.
 static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char *suffix, qbool data, qbool now)
 {
 	// the normal / shine maps are data: no gamma, no lossy compression
@@ -270,7 +251,7 @@ static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char
 	strlcpy(t->name, path[0], sizeof(t->name));
 	t->mode = mode;
 	for (c = 0; c < 2; ++c) {
-		if (!R_OldGammaBehaviour() && LooseFile(va("%s.png", path[c]))) {
+		if (!R_OldGammaBehaviour() && QWL_Pack_Has(va("%s.png", path[c]))) {
 			strlcpy(t->name, path[c], sizeof(t->name));
 			t->state = QWLM_TEX_LOADING;
 			TextureAsk(t, now);

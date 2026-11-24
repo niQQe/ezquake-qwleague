@@ -32,8 +32,8 @@ draw the stills.
 #include "r_texture.h"
 #include "r_renderer.h"
 #include "qwl_stream.h"
+#include "qwl_pack.h"
 
-#include <sys/stat.h>
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 #ifdef QWL_HAVE_AVIF
@@ -121,17 +121,69 @@ static const byte *RoundMask(int w, int h, float radius_frac);
 static void Mask_Hold(const byte *m, int d);
 
 #ifdef QWL_HAVE_AVIF
+// A stream's file, read whole, as the decoder's source: it owns the bytes,
+// and the decoder it's handed to owns it (avifDecoderDestroy frees both).
+typedef struct {
+	avifIO io;     // first: libavif hands it back as an avifIO
+	byte  *data;
+	size_t len;
+} qs_io_t;
+
+// As libavif asks: a range past the end refused, one running over it cut short.
+static avifResult Io_Read(struct avifIO *io, uint32_t flags, uint64_t offset, size_t size, avifROData *out)
+{
+	const qs_io_t *q = (const qs_io_t *)io;
+	if (flags || offset > q->len) return AVIF_RESULT_IO_ERROR;   // (no flags are defined)
+	if (size > q->len - offset) size = (size_t)(q->len - offset);
+	out->data = q->data + offset;
+	out->size = size;
+	return AVIF_RESULT_OK;
+}
+
+static void Io_Destroy(struct avifIO *io)
+{
+	qs_io_t *q = (qs_io_t *)io;
+	free(q->data);
+	free(q);
+}
+
+// Our own <path> (qwl_pack.c) as an avifIO, else NULL (none, unread, no
+// memory). Any thread.
+static avifIO *OpenIO(const char *path)
+{
+	qs_io_t *q;
+	size_t len;
+	byte *data = QWL_Pack_Read(path, &len);
+	if (!data) return NULL;
+	if (!(q = (qs_io_t *)calloc(1, sizeof(*q)))) {
+		free(data);
+		return NULL;
+	}
+	q->io.destroy = Io_Destroy;
+	q->io.read = Io_Read;
+	q->io.sizeHint = len;
+	q->io.persistent = AVIF_TRUE;                        // read once, kept: libavif needn't copy
+	q->data = data;
+	q->len = len;
+	return &q->io;
+}
+
 // Its file opened and read (a worker, off the lock): the decoder, or NULL.
 static avifDecoder *OpenDecoder(const char *name)
 {
-	char path[MAX_OSPATH];                               // its own: va()'s buffers are the main thread's
-	avifDecoder *d = avifDecoderCreate();
-	if (!d) return NULL;
+	char path[MAX_QPATH];                                // its own: va()'s buffers are the main thread's
+	avifDecoder *d;
+	avifIO *io;
+	if (snprintf(path, sizeof(path), "gfx/qwl/stream/%s.avif", name) >= (int)sizeof(path)) return NULL;
+	if (!(io = OpenIO(path))) return NULL;
+	if (!(d = avifDecoderCreate())) {
+		io->destroy(io);
+		return NULL;
+	}
 	d->maxThreads = 1;                                   // a stream's frames are small; the workers are the parallelism
 	d->ignoreExif = d->ignoreXMP = AVIF_TRUE;
-	snprintf(path, sizeof(path), "%s/gfx/qwl/stream/%s.avif", com_gamedir, name);
-	if (avifDecoderSetIOFile(d, path) != AVIF_RESULT_OK
-	    || avifDecoderParse(d) != AVIF_RESULT_OK || d->imageCount < 1) {
+	avifDecoderSetIO(d, io);                             // (the decoder's now)
+	if (avifDecoderParse(d) != AVIF_RESULT_OK || d->imageCount < 1) {
 		avifDecoderDestroy(d);
 		return NULL;
 	}
@@ -451,43 +503,53 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 	return m;
 }
 
-// The index, read again when its file changes (a bake while the client
-// runs), that checked at most once a second.
+// One line of the index, "<name> <aspect> <radius>", into qs_index: false
+// when the table's full (a line that isn't one is passed over).
+static qbool IndexLine(const char *line)
+{
+	size_t len = strcspn(line, " \t\r\n");
+	qs_entry_t *e;
+	float v[2];
+	if (qs_index_n == QS_INDEX_MAX) {
+		QWL_TableFull("streamed art (QS_INDEX_MAX)", QS_INDEX_MAX);
+		return false;
+	}
+	e = &qs_index[qs_index_n];
+	if (!len || len >= sizeof(e->name) || QWL_ParseFloats(line + len, v, 2) != 2) return true;
+	memcpy(e->name, line, len);
+	e->name[len] = '\0';
+	e->aspect = v[0];
+	e->radius = v[1];
+	qs_index_n++;
+	return true;
+}
+
+// The index, read again when its loose file changes (a bake while the client
+// runs; in an archive it's read once), that checked at most once a second.
 static void IndexLoad(void)
 {
 	static time_t mtime;
 	static double checked;
-	const char *path;
-	struct stat st;
+	size_t len = 0, at, n;
 	char line[160];
-	FILE *f;
+	byte *file;
+	time_t t;
 	if (qs_index_n >= 0 && curtime - checked < 1.0) return;
 	checked = curtime;
-	path = va("%s/" QS_INDEX, com_gamedir);
-	if (stat(path, &st) != 0) {
-		qs_index_n = 0;
-		return;
-	}
-	if (qs_index_n >= 0 && st.st_mtime == mtime) return;
-	mtime = st.st_mtime;
+	t = QWL_Pack_Time(QS_INDEX);
+	if (qs_index_n >= 0 && t == mtime) return;
+	mtime = t;
 	qs_index_n = 0;
-	if (!(f = fopen(path, "rb"))) return;
-	while (fgets(line, sizeof(line), f)) {   // "<name> <aspect> <radius>" each (\r\n or \n)
-		qs_entry_t *e = &qs_index[qs_index_n];
-		size_t len = strcspn(line, " \t\r\n");
-		float v[2];
-		if (qs_index_n == QS_INDEX_MAX) {
-			QWL_TableFull("streamed art (QS_INDEX_MAX)", QS_INDEX_MAX);
-			break;
-		}
-		if (!len || len >= sizeof(e->name) || QWL_ParseFloats(line + len, v, 2) != 2) continue;
-		memcpy(e->name, line, len);
-		e->name[len] = '\0';
-		e->aspect = v[0];
-		e->radius = v[1];
-		qs_index_n++;
+	if (!(file = QWL_Pack_Read(QS_INDEX, &len))) return;
+	for (at = 0; at < len; at += n + 1) {   // a line each (\r\n or \n); one too long for line passed over
+		const byte *nl = (const byte *)memchr(file + at, '\n', len - at);
+		n = nl ? (size_t)(nl - (file + at)) : len - at;
+		if (n >= sizeof(line)) continue;
+		memcpy(line, file + at, n);
+		line[n] = '\0';
+		if (!IndexLine(line)) break;
 	}
-	fclose(f);
+	free(file);
 }
 
 // The index's line for `name`: its aspect and corners. False when it isn't

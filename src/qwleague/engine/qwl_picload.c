@@ -6,9 +6,10 @@ The screens' art and the 3D models' textures used to be read, decoded and
 uploaded the first time they were drawn, on the main thread: a page opening
 for the first time stalled for as long as that took (the play page's
 character, some 700 ms; a 4K animated cover, 120 ms of upload alone). Now
-two workers decode the PNGs (R_DecodeUIPic / R_DecodeImageFile: OS files, no
-search paths), what's wanted on screen ahead of what's only prefetched, and
-the main thread streams each into its texture a band of rows at a time within
+two workers decode the PNGs (R_DecodeUIPic / R_DecodeImageFile: our own art,
+read through qwl_pack.c, never the engine's search paths), what's wanted on
+screen ahead of what's only prefetched, and the main thread streams each into
+its texture a band of rows at a time within
 a per-frame budget (R_StreamTextureBegin / End), so no frame waits on a disk,
 a decoder or a whole upload. With no worker (none could start), the main
 thread decodes one a frame itself: slower, but the queue still drains.

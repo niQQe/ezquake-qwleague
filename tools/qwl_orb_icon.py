@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The HUD's orb (engine/qwl_orb_hud.c): its badge, written to
-assets/qw/gfx/qwl/orb-hud.png, and the ring round it, orb-ring.png.
+assets/qwleague/gfx/qwl/orb-hud.png, and the ring round it, orb-ring.png.
 
   python3 tools/qwl_orb_icon.py [--preview out.png]
 
@@ -132,7 +132,7 @@ def to_image(layer):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    gfx = os.path.join(root, 'assets', 'qw', 'gfx', 'qwl')
+    gfx = os.path.join(root, 'assets', 'qwleague', 'gfx', 'qwl')
 
     ready = over(badge(), emblem())
     sheet = Image.new('RGBA', (2 * FRAME, FRAME), (0, 0, 0, 0))

@@ -16,8 +16,8 @@ glyphs share a small budget a frame; one past it is drawn from the baked
 charset for that frame (QWL_Text_Glyph says no), so a page's first frame
 never waits on FreeType.
 
-Fonts: <gamedir>/fonts/IBMPlexSans-Medium.ttf (body) and
-SairaCondensed-ExtraBold.ttf (display), shipped with the client. Pages and
+Fonts: fonts/IBMPlexSans-Medium.ttf (body) and SairaCondensed-ExtraBold.ttf
+(display), our own art (qwl_pack.c), shipped with the client. Pages and
 glyphs are kept for the session and dropped by a vid_restart. Without
 FreeType or the font files every call returns false and the UI falls back to
 its baked charsets.
@@ -27,6 +27,7 @@ its baked charsets.
 #include "qwl_host.h"
 #include "r_texture.h"
 #include "qwl_text.h"
+#include "qwl_pack.h"
 #include "r_renderer.h"
 
 #ifdef EZ_FREETYPE_SUPPORT
@@ -56,6 +57,7 @@ typedef struct {
 
 static FT_Library  lib;
 static FT_Face     faces[2];
+static byte       *face_files[2];     // their bytes (owned: FreeType reads them as long as a face lives, the session)
 static int         face_px[2];        // the size each face is set to
 static qbool       tried;
 static qt_page_t   pages[QT_PAGES];
@@ -77,8 +79,14 @@ static qbool Init(void)
 		return false;
 	}
 	for (i = 0; i < 2; i++) {
-		if (FT_New_Face(lib, va("%s/fonts/%s", com_gamedir, files[i]), 0, &faces[i])) {
-			Com_Printf("qwl text: missing %s/fonts/%s - using the baked charsets\n", com_gamedir, files[i]);
+		char path[MAX_QPATH];
+		size_t len = 0;
+		qbool named = snprintf(path, sizeof(path), "fonts/%s", files[i]) < (int)sizeof(path);
+		face_files[i] = named ? QWL_Pack_Read(path, &len) : NULL;   // (QWL_PACK_READ_MAX keeps len within an FT_Long)
+		if (!face_files[i] || FT_New_Memory_Face(lib, face_files[i], (FT_Long)len, 0, &faces[i])) {
+			Com_Printf("qwl text: missing %s - using the baked charsets\n", path);
+			free(face_files[i]);
+			face_files[i] = NULL;
 			faces[i] = NULL;
 		}
 	}

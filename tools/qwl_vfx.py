@@ -178,7 +178,7 @@ def main():
     print("qwl_vfx: %s, %d frames -> tools/art/vfx/%s.png; review %s" % (a.effect, len(frames), a.effect, rv))
     if a.bake:
         static = os.path.join(os.environ.get("QWL_WEB", os.path.expanduser("~/qwleague")), "frontend", "static")
-        for d in (os.path.join(os.environ.get("QWL_GAME", "/mnt/d/qwl-ezquake"), "qw"), os.path.join(REPO, "dist", "qwleague", "qw")):
+        for d in (os.path.join(os.environ.get("QWL_GAME", "/mnt/d/qwl-ezquake"), "qwleague"), os.path.join(REPO, "dist", "qwleague", "qwleague")):
             subprocess.run([sys.executable, os.path.join(HERE, "qwl_assets.py"), static, d, "--only", "vfx-" + a.effect], check=True)
 
 

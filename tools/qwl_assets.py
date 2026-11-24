@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Bake every picture the QWLeague UI draws into <gamedir>/gfx/qwl/*.png.
+"""Bake every picture the QWLeague UI draws into <art>/gfx/qwl/*.png
+(<art>: our own art folder, a game folder's qwleague/ — see qwl_pack.c).
 
-    python3 tools/qwl_assets.py <qwleague/frontend/static> <gamedir> [--scale 2] [--only NAME,...]
+    python3 tools/qwl_assets.py <qwleague/frontend/static> <art> [--scale 2] [--only NAME,...]
 
 The engine's 2D API is quads, fills and circles: anything rounded, faded,
 glowing or textured is baked here. Sizes in this file are canvas units (the

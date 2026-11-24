@@ -185,7 +185,7 @@ outlives the DLL must not point into it.
   exe and the DLL together and restarting the client. Never hot-swap a DLL
   built against a changed layout.
 - **Upstream reaches us through our headers** (`qwl_screen.h`,
-  `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`), plus the renderer entry points
+  `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`, `qwl_pack.h`), plus the renderer entry points
   in upstream headers that QWLEAGUE.md lists. Add to neither without
   listing it there.
 - **Persisted state is plain data:** values, fixed char arrays, indexes.
