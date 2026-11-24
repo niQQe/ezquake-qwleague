@@ -16,8 +16,8 @@
  },
  {
   "path": "qwleague/qwl-covers.pk3",
-  "sha256": "b9adf891cc1ef0eff327a41459049e10c7f8512a69613e858e5fd5411c43b904",
-  "size": 72634278
+  "sha256": "58a6fd332c94a1d6bf87c9cca6edfe685a5158d20cdea143c4a4c5c5e9e5da1d",
+  "size": 72800570
  },
  {
   "path": "qwleague/qwl-maps.pk3",
@@ -41,7 +41,7 @@
  },
  {
   "path": "qwleague/qwl-ui.pk3",
-  "sha256": "99bc9fb39ababe66cff28cfeac574c4e2252d71cfc25b0e60b7722f164535a81",
-  "size": 91538899
+  "sha256": "59958e40630bcc0d3d415772d7ac8c4ebbad9aae4709f402c97cb9753157dd7c",
+  "size": 99345630
  }
 ]
