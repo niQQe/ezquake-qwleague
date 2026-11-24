@@ -366,6 +366,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qwleague/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
+| `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon. CI's `appimage` job runs it on Debian stable, without our art. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
@@ -576,6 +577,18 @@ Support/QWLeague` on macOS, made if missing. The client's home is
 `<game folder>/home`, never the old ezQuake's (`Documents\ezQuake`,
 `~/.ezquake`): ezQuake reads its config from the home at start, so the two
 would share one.
+
+On Linux the client ships as an AppImage (`tools/package-linux.sh`): the
+client in `usr/bin`, our art beside it in `usr/bin/qwleague`, the libraries
+it links in `usr/lib` (not GL's: the system's driver), and glibc's own in
+`usr/lib-override` for a system older than the build's (`AppRun` tries the
+system's first, `usr/bin/glibc-test`; started through that loader, the
+client looks for its art beside it: a link there). `AppRun` keeps a
+QWLeague entry in the desktop's menu pointing at the AppImage wherever it's
+moved (`QWL_NO_DESKTOP=1`: not), and a `qw://` handler registered from
+inside it (`register_qwurl_protocol` writes the mount's path) pointed back
+at the AppImage. Build it on the oldest distro it should run on as it is
+(CI: Debian stable); our art isn't in the repo, so CI's has none.
 
 ## Building
 

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# QWLeague's AppImage: starts the client (usr/bin/ezquake-qwleague) with the
+# libraries it was built with (usr/lib); on a system whose glibc is older
+# than the build's, with the build's own glibc too (usr/lib-override, through
+# its own loader). The AppImage is read-only: the player's game is in
+# ~/.local/share/qwleague (qwl_install.c). Made by tools/package-linux.sh.
+#
+# It also keeps the client in the desktop's menu (QWLeague, its icon),
+# pointing at this AppImage wherever it's moved to (QWL_NO_DESKTOP=1: not),
+# and points a qw:// handler an earlier run registered (ezQuake's
+# register_qwurl_protocol writes the running program's path: inside the
+# AppImage's mount, gone when it quits) at this AppImage instead.
+HERE="$(dirname "$(readlink -f "$0")")"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPS="$DATA/applications"
+
+# The AppImage's path as a .desktop Exec= takes it quoted: \ " ` and $
+# escaped with a backslash (the spec's argument quoting), then every
+# backslash doubled again (the file's own string escaping). Plain bash: a
+# path may hold anything sed's or awk's own syntax would take as theirs.
+exec_quoted() {
+	local p=$1
+	p=${p//\\/\\\\}
+	p=${p//\"/\\\"}
+	p=${p//\`/\\\`}
+	p=${p//\$/\\\$}
+	p=${p//\\/\\\\}
+	printf '"%s"' "$p"
+}
+# $1's Exec= line made $2 (the rest as it is), written to $3 whole (awk takes
+# the line from the environment: as it is, no escapes read in it)
+set_exec() {
+	LINE="$2" awk '/^Exec=/ { print ENVIRON["LINE"]; next } { print }' "$1" > "$3.tmp" && mv -f "$3.tmp" "$3"
+}
+
+if [ -n "$APPIMAGE" ]; then
+	EXEC="Exec=$(exec_quoted "$APPIMAGE")"
+	if [ -z "$QWL_NO_DESKTOP" ] && ! grep -qsxF "$EXEC" "$APPS/qwleague.desktop"; then
+		mkdir -p "$APPS" "$DATA/icons/hicolor/256x256/apps"
+		cp -f "$HERE/qwleague.png" "$DATA/icons/hicolor/256x256/apps/qwleague.png"
+		set_exec "$HERE/qwleague.desktop" "$EXEC" "$APPS/qwleague.desktop"
+	fi
+	if grep -qs "^Exec=/tmp/.mount_" "$APPS/qw-url-handler.desktop"; then
+		set_exec "$APPS/qw-url-handler.desktop" "$EXEC +qwurl %u" "$APPS/qw-url-handler.desktop"
+	fi
+fi
+
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if "$HERE/usr/bin/glibc-test" > /dev/null 2>&1; then
+	exec "$HERE/usr/bin/ezquake-qwleague" "$@"
+fi
+export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HERE/usr/lib-override"
+exec "$HERE"/usr/lib-override/ld-linux-*.so.2 "$HERE/usr/bin/ezquake-qwleague" "$@"

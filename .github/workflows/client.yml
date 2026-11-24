@@ -82,6 +82,40 @@ jobs:
           cmake --preset dynamic
           cmake --build --preset dynamic-release
 
+  # The Linux client as an AppImage (tools/package-linux.sh), built on Debian
+  # stable: its glibc (2.36) is the oldest it runs with as it is, and an older
+  # one gets the build's own. Without our art (it isn't in the repo): the
+  # packaging checked on every push, nothing to play yet.
+  appimage:
+    name: Linux AppImage
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    container:
+      image: debian:bookworm
+      options: --privileged
+    steps:
+      - name: Packages
+        run: |
+          apt-get -qq update
+          apt-get -qq install --no-install-recommends build-essential ca-certificates cmake curl file git ninja-build \
+            libcurl4-openssl-dev libexpat1-dev libfreetype-dev libjansson-dev libjpeg-dev libminizip-dev libpcre2-dev \
+            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev
+          git config --global --add safe.directory "$PWD"
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build
+        run: |
+          cmake --preset dynamic
+          cmake --build --preset dynamic-release
+      - name: Package
+        run: tools/package-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QWLeague-x86_64-AppImage-no-art
+          path: dist/QWLeague-x86_64.AppImage
+          retention-days: 7
+
   tests:
     name: Tests (sanitizers)
     runs-on: ubuntu-24.04

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=QWLeague
+GenericName=QuakeWorld client
+Comment=Ranked QuakeWorld: queue, play, climb the ladder
+Exec=ezquake-qwleague
+Icon=qwleague
+Terminal=false
+StartupNotify=true
+Categories=Game;ActionGame;
+Keywords=quake;quakeworld;qw;ezquake;
