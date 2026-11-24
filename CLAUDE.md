@@ -77,9 +77,12 @@ for production.**
 - **Review.** A change to threads, a parser of outside data, security, the
   exe / DLL line or an upstream hook gets a second reader before it's
   pushed.
-- **Pushing.** The branch `qwleague-ui` is shared. `git fetch`, rebase on
-  `origin/qwleague-ui`, rebuild, check, then push. Never force-push. Never
-  push to `upstream` (QW-Group): the repo is private and standalone.
+- **Branches,** as on the web: `dev` is where work lands (shared, the
+  default); `master` is what players get, moved only by merging `dev` into
+  it, never committed on directly.
+- **Pushing.** `git fetch`, rebase on `origin/dev`, rebuild, check, then
+  push. Never force-push. Never push to `upstream` (QW-Group): the repo is
+  private and standalone.
 - **Never `git checkout -- <file>`** to undo an experiment in a file with
   other uncommitted work: it wipes that too. Undo by hand.
 
@@ -202,5 +205,5 @@ most often here, each with its section.
 6. QWLEAGUE.md (file table, upstream hooks), this file and the standard
    are still true.
    A rule you broke on purpose, or found broken, is added to [docs/known-debt.md](docs/known-debt.md).
-7. Fetch, rebase on `origin/qwleague-ui`, rebuild, check, push. Never
+7. Fetch, rebase on `origin/dev`, rebuild, check, push. Never
    force-push.
