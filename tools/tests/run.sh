@@ -42,7 +42,7 @@ APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c
         $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $API/qwl_api_custom.c $API/qwl_api_voice.c
         $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c
-        $ENG/qwl_stun.c $ENG/qwl_pool.c
+        $ENG/qwl_stun.c $ENG/qwl_pool.c $ENG/qwl_sha256.c
         fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
 # (qwl_api_pings.c isn't in APISRC: test_api.c and fuzz_api.c include it, to reach its static parser)

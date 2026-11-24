@@ -12,6 +12,7 @@ is delivered once. The rest of the client's shape: qwl_api_internal.h.
 #include "quakedef.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_sha256.h"
 
 #include <jansson.h>
 #include <time.h>
@@ -128,15 +129,9 @@ typedef struct { int sess, peer_id; char client_id[QWL_CHAT_ID]; char *body; } s
 // restarts too: the server dedupes on it for a minute). False when none came.
 static qbool NewId(char *dst, size_t n)
 {
-	static const char hex[] = "0123456789abcdef";
 	unsigned char raw[16];
-	size_t i;
 	if (n < 2 * sizeof(raw) + 1 || !QWLA_RandomBytes(raw, sizeof(raw))) return false;
-	for (i = 0; i < sizeof(raw); i++) {
-		dst[2 * i] = hex[raw[i] >> 4];
-		dst[2 * i + 1] = hex[raw[i] & 15];
-	}
-	dst[2 * sizeof(raw)] = '\0';
+	QWL_Hex(raw, sizeof(raw), dst);
 	return true;
 }
 
