@@ -50,19 +50,21 @@ static const char *const hm_blurb =
 	"and every match earns runes toward this season's covers, frames and avatars. Climb before it ends.";
 
 // The season's art, most of the screen (never stretched), its edges fading
-// into the ground; shaded toward the top left, under the copy.
+// into a black ground: the art's own darks are black, and fading them into
+// the page's ground (COL_BG, a shade lighter) left a grey band round it.
+// Shaded toward the top left, under the copy.
 static void Draw_HomeGround(float e)
 {
 	float w = max((float)CW, CH * HM_BG_ASPECT) * HM_BG_SCALE, h = w / HM_BG_ASPECT;
 	qwl_rect_t art = Rect((CW - w) / 2, (CH - h) / 2, w, h);
 	float fx = w * HM_BG_FADE, fy = h * HM_BG_FADE;
-	UI_Fill(Rect(0, 0, CW, CH), COL_BG);
+	UI_Fill(Rect(0, 0, CW, CH), COL_BLACK);
 	UI_Pic(art, "home-bg", e);
 	// its edges into the ground: left, right, top, foot
-	UI_PicTint(Rect(art.x, art.y, fx, art.h), "hwash", COL_BG, 1.0f);
-	UI_PicTint(Rect(art.x + art.w - fx, art.y, fx, art.h), "edge-glare-r", COL_BG, 1.0f);
-	UI_PicSpin(Rect(art.x, art.y, art.w, fy), "ramp", (float)M_PI, COL_BG, 1.0f);
-	UI_PicTint(Rect(art.x, art.y + art.h - fy, art.w, fy), "ramp", COL_BG, 1.0f);
+	UI_PicTint(Rect(art.x, art.y, fx, art.h), "hwash", COL_BLACK, 1.0f);
+	UI_PicTint(Rect(art.x + art.w - fx, art.y, fx, art.h), "edge-glare-r", COL_BLACK, 1.0f);
+	UI_PicSpin(Rect(art.x, art.y, art.w, fy), "ramp", (float)M_PI, COL_BLACK, 1.0f);
+	UI_PicTint(Rect(art.x, art.y + art.h - fy, art.w, fy), "ramp", COL_BLACK, 1.0f);
 	UI_PicTint(Rect(0, 0, CW * HM_SHADE_L, CH), "hwash", COL_BLACK, 0.7f * e);
 }
 
