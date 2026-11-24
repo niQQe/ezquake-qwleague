@@ -25,7 +25,7 @@ GROUPS = [
     ("qwl-sound", ("sound/",)),
     ("qwl-ui", ("",)),
 ]
-SKIP = {"gfx/qwl/baked.stamp"}           # the bake's own marker, not art
+SKIP = {"gfx/qwl/baked.stamp", "gfx/qwl/baked.from"}   # the bake's own records, not art
 NAME_OK = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")   # QWLP_Name's rule
 EPOCH = (1980, 1, 1, 0, 0, 0)            # zip's earliest: every entry the same
 MAX_QPATH = 64                           # the engine's longest game path, its NUL included

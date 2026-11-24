@@ -3,12 +3,18 @@
 (<art>: our own art folder, a game folder's qwleague/ — see qwl_pack.c).
 
     python3 tools/qwl_assets.py <qwleague/frontend/static> <art> [--scale 2] [--only NAME,...]
+    python3 tools/qwl_assets.py <qwleague/frontend/static> <art> --check [--scale 3]
 
 The engine's 2D API is quads, fills and circles: anything rounded, faded,
 glowing or textured is baked here. Sizes in this file are canvas units (the
 UI's virtual screen, see src/qwleague/ui/qwl_ui.h); --scale is pixels per unit (2 = sharp
 to 1440p, 3 = sharp at 4K). The MANIFEST at the bottom is the single list of
 assets — add a line there, rerun, then `qwl_reload` in the client.
+
+A full bake records what it was made from (gfx/qwl/baked.from: the scale and
+a hash of every input file); --check exits 1, saying what changed, when <art>
+was baked from other than what's here now (tools/package-win.sh and
+package-linux.sh refuse to pack a stale bake).
 
 Kinds of asset (how src/qwleague/ui/qwl_ui.c draws them):
   pic        drawn stretched to a rect (UI_Pic)
@@ -22,7 +28,7 @@ Icons (icon-*.png) and the nav logo (logo-mark.png) come from SVG and are
 rendered by tools/qwl_icons.mjs through a headless browser; run that first if
 they change. Everything here is deterministic: same inputs, same pixels.
 """
-import argparse, json, math, os, random, shutil, sys, time
+import argparse, hashlib, json, math, os, random, shutil, sys, time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
@@ -2566,16 +2572,51 @@ def dot_tile(n=8, side=256, r=2.6):
     return im.resize((side, side), Image.LANCZOS)
 
 
+def bake_inputs(static, scale):
+    """What a full bake is made from, as baked.from's lines: the scale, then
+    '<sha1>  <input>/<path>' for every file of this script, tools/art, tools/fonts,
+    the committed art copied in before it (assets/qwleague) and the web's static files."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = [('tools/qwl_assets.py', os.path.abspath(__file__)), ('tools/art', os.path.join(here, 'art')),
+             ('tools/fonts', os.path.join(here, 'fonts')), ('assets/qwleague', os.path.join(here, '..', 'assets', 'qwleague')),
+             ('frontend/static', static)]
+    lines = ['scale %g' % scale]
+    for name, root in roots:
+        files = [(name, root)] if os.path.isfile(root) else sorted(
+            (name + '/' + os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/'), os.path.join(d, f))
+            for d, _, fs in os.walk(root) for f in fs)
+        for rel, path in files:
+            with open(path, 'rb') as f: lines.append('%s  %s' % (hashlib.sha1(f.read()).hexdigest(), rel))
+    return lines
+
+def check_bake(static, out, scale):
+    """--check: 0 when out's last full bake was made from what's here now, else 1 and what changed."""
+    rec = os.path.join(out, 'baked.from')
+    if not os.path.isdir(static):
+        print(f'!! no web static files at {static} (QWL_WEB: the web app checkout)', file=sys.stderr); return 1
+    if not os.path.exists(rec):
+        print(f'!! {out} has no record of what it was baked from: bake it (tools/qwl_dev.sh assets)', file=sys.stderr); return 1
+    with open(rec) as f: was = set(f.read().splitlines())
+    moved = sorted({line.split('  ', 1)[-1] for line in was ^ set(bake_inputs(static, scale))})
+    if not moved: return 0
+    print('!! %s is stale, %d of what it was baked from changed since: %s%s\n   bake it again (tools/qwl_dev.sh assets)'
+          % (out, len(moved), ', '.join(moved[:8]), ' ...' if len(moved) > 8 else ''), file=sys.stderr)
+    return 1
+
 def main():
     global SCALE
     ap = argparse.ArgumentParser()
     ap.add_argument('static'); ap.add_argument('gamedir')
     ap.add_argument('--scale', type=float, default=3.0)   # native at 4K
     ap.add_argument('--only', default='')
+    ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     SCALE = a.scale
-    out = os.path.join(a.gamedir, 'gfx', 'qwl'); os.makedirs(out, exist_ok=True)
+    out = os.path.join(a.gamedir, 'gfx', 'qwl')
+    if a.check: sys.exit(check_bake(a.static.rstrip('/'), out, SCALE))
+    os.makedirs(out, exist_ok=True)
     only = set(filter(None, a.only.split(',')))
+    made_from = None if only else bake_inputs(a.static.rstrip('/'), SCALE)   # before the bake: an input changed during it is a change
     jobs = manifest(a.static.rstrip('/'))
     done = 0
     metas = {}
@@ -2646,6 +2687,9 @@ def main():
         done += 1
     # the dev client (qwl_hot.c) re-reads gfx/qwl when this changes
     with open(os.path.join(out, 'baked.stamp'), 'w') as f: f.write('%f\n' % time.time())
+    if made_from:   # a full bake's alone (a partial one leaves the rest as it was)
+        with open(os.path.join(out, 'baked.from.tmp'), 'w') as f: f.write('\n'.join(made_from) + '\n')
+        os.replace(os.path.join(out, 'baked.from.tmp'), os.path.join(out, 'baked.from'))
     print('baked %d assets into %s at %gx' % (done, out, SCALE))
 
 if __name__ == '__main__':

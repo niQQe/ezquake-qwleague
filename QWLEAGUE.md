@@ -365,7 +365,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 
 | Tool | What |
 |---|---|
-| `tools/qwl_assets.py` | The single manifest of every `gfx/qwl` picture: plates, nine-slices, blooms, ground, mode tiles, tier badges. `--scale 2` (default) is sharp to 1440p, `3` at 4K. ~3 s for all. |
+| `tools/qwl_assets.py` | The single manifest of every `gfx/qwl` picture: plates, nine-slices, blooms, ground, mode tiles, tier badges. `--scale 2` is sharp to 1440p, `3` (default) at 4K. ~3.5 min for all. A full bake records what it was made from (`gfx/qwl/baked.from`); `--check` refuses a stale one, and `tools/package-win.sh` / `package-linux.sh` run it before packing. |
 | animations | The web's living covers/frames are AVIF sequences. `anim_sheet()` in qwl_assets.py decodes them (PIL), keeps ≤20 fps / ≤96 frames, packs a sprite sheet ≤2048 px and records frames/cols/fps in `src/qwleague/generated/qwl_anims.c`; `UI_Anim()` plays it. WebP stills are plain `copy()`. |
 | tier aura | Diamond and up, after the web's rankAura.ts: hollow halo, ray fan (baked rotation frames), sheen masked to the medallion (baked frames), glints, motes. `Draw_TierBadge()`. |
 | `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qwleague/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
@@ -620,7 +620,8 @@ run built and what's pinned in `release/pinned.json` (the art, the
 shareware `pak0.pak`); the version is the day
 and the commit (`2026.12.01-ab12cd34`). Each branch's GitHub environment
 (`dev`, `production`) holds its API and release secret, the repository the
-bucket's key. Art changed? Bake it, `tools/package-win.sh`, then
+bucket's key. Art changed? Bake it (`tools/qwl_dev.sh assets`: the
+package refuses a stale bake), `tools/package-win.sh`, then
 `tools/qwl_release.py dist/qwleague-client-win64 --pin release/pinned.json
 --env-file ~/.config/qwleague/release.env` and commit `release/pinned.json`:
 the next push releases it.

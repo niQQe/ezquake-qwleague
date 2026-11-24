@@ -14,6 +14,8 @@
 #   QWL_ART           our art: a folder of pk3s, or a loose art folder packed here
 #                     (tools/qwl_pack.py); default dist/qwleague/qwleague. None there:
 #                     an AppImage without it (CI's: the packaging checked, nothing to play)
+#   QWL_WEB           the web app checkout a loose art folder was baked from (default
+#                     ~/qwleague): a stale bake is refused (tools/qwl_assets.py --check)
 #   QWL_APPIMAGETOOL  an appimagetool to use (default: fetched once into dist/tools)
 #
 # Inside (the AppImage is read-only; the player's game is in
@@ -58,6 +60,7 @@ if [ -f dist/quake/id1/pak0.pak ]; then mkdir -p "$APPDIR/usr/bin/id1" && cp -f 
 if compgen -G "$ART/*.pk3" > /dev/null; then
 	cp -f "$ART"/*.pk3 "$APPDIR/usr/bin/qwleague/"
 elif [ -d "$ART/gfx/qwl" ]; then
+	python3 tools/qwl_assets.py "${QWL_WEB:-$HOME/qwleague}/frontend/static" "$ART" --check
 	python3 tools/qwl_pack.py "$ART" "$APPDIR/usr/bin/qwleague"
 else
 	echo "!! no art at $ART: the AppImage has none (it starts on ezQuake's own screens)" >&2

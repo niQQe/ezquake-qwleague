@@ -12,6 +12,14 @@ cd "$(dirname "$0")/.."
 # needs qwl_ui.dll) sits beside it once built, and sorts first
 exe=build-mingw64-x64-cross/Release/ezquake.exe
 [ -f "$exe" ] || { echo "no $exe (cmake --build --preset mingw64-x64-cross-release --target ezquake)"; exit 1; }
+# the art and id1/ checked before the last package is cleared: a refusal leaves it as it was
+if [ "${QWL_CODE_ONLY:-}" != 1 ]; then
+	[ -d dist/qwleague/qwleague/gfx/qwl ] || { echo "!! dist/qwleague/qwleague is empty: bake the art first" >&2; exit 1; }
+	# a stale bake would ship stale art in every release pinned from it: refuse one made from
+	# other than what's here now (QWL_WEB: the web app checkout, default ~/qwleague)
+	python3 tools/qwl_assets.py "${QWL_WEB:-$HOME/qwleague}/frontend/static" dist/qwleague/qwleague --check || exit 1
+	[ -f dist/quake/id1/pak0.pak ] && [ -f dist/quake/id1/SLICNSE.TXT ] || { echo "!! dist/quake/id1 needs pak0.pak and SLICNSE.TXT (the shareware's)" >&2; exit 1; }
+fi
 out=dist/qwleague-client-win64
 rm -rf "$out" && mkdir -p "$out"
 cp "$exe" "$out/ezquake-qwleague.exe"
@@ -33,8 +41,6 @@ id1/SLICNSE.TXT). The full game's maps (dm2, dm3, dm4, dm6) are in the
 registered Quake's id1/pak1.pak: IMPORT brings it from your old Quake.
 TXT
 if [ "${QWL_CODE_ONLY:-}" = 1 ]; then ls -la "$out"; exit 0; fi
-[ -d dist/qwleague/qwleague/gfx/qwl ] || { echo "!! dist/qwleague/qwleague is empty: bake the art first" >&2; exit 1; }
-[ -f dist/quake/id1/pak0.pak ] && [ -f dist/quake/id1/SLICNSE.TXT ] || { echo "!! dist/quake/id1 needs pak0.pak and SLICNSE.TXT (the shareware's)" >&2; exit 1; }
 mkdir -p "$out/id1" && cp dist/quake/id1/* "$out/id1/"
 python3 tools/qwl_pack.py dist/qwleague/qwleague "$out/qwleague"
 (cd dist && python3 -c "import shutil; shutil.make_archive('qwleague-client-win64','zip','qwleague-client-win64')")
