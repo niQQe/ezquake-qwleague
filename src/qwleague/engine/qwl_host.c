@@ -640,13 +640,16 @@ void QWL_Host_SetReplayNeutral(float n)
 }
 
 // How far gamma / contrast go to neutral now (0 the player's, 1 neutral): 1
-// on the screen's pages; over a replay, how much of its controls show (the
+// on the screen's pages, the console over them too (the screen still draws
+// under it; in the player's gamma it all washed brighter, and the art's soft
+// edges showed as edges); over a replay, how much of its controls show (the
 // UI says each frame) — the game dims to neutral under them like a video
 // player's, and comes back to the player's look as they fade.
 static float GammaNeutral(void)
 {
+	qbool screen_keys = key_dest == key_menu || key_dest == key_console || pv_walk;   // (the screen's up over a walked preview too)
 	if (QWL_Host_EndOverlayUp()) return 1;
-	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
+	if (!(screen_keys && m_state == m_qwleague)) return 0;   // (the console over the game alone: m_state is m_none, the screen down)
 	return QWL_Clip_Active() ? replay_neutral : 1;
 }
 
