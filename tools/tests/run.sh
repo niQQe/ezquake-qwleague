@@ -13,6 +13,7 @@
 #   test_install     the game folder from the environment, its home, the install and its Quake
 #   test_import      the import's parsers: qw:// handlers, Steam's libraries, .desktop and mimeapps files
 #   test_import_copy the import end to end on the jobs pool: pick, copy, keep, find, browse (and threads)
+#   test_update      the self-update's releases: the API's real manifest, every rule broken, what's changed
 #   test_voice_net   voice's replay window and body readers
 #   test_stun        the STUN ping: its packets, the median, a sweep over loopback
 #   test_api         the API client's cache and parsers against real answers, direct messages
@@ -81,6 +82,7 @@ build test_import "$SAN" test_import.c $COMMON "$ENG/qwl_import_parse.c" && run 
 IMPORT="$ENG/qwl_import.c $ENG/qwl_import_os.c $ENG/qwl_import_parse.c $ENG/qwl_install.c $ENG/qwl_pool.c $ENG/qwl_host_io.c"
 build test_import_copy "$SAN" test_import_copy.c $COMMON $IMPORT && run test_import_copy "$OUT/test_import_copy"
 build test_import_tsan "-fsanitize=thread" test_import_copy.c $COMMON $IMPORT && run test_import_threads setarch "$(uname -m)" -R "$OUT/test_import_tsan"
+build test_update "$SAN" test_update.c $COMMON "$ENG/qwl_update_parse.c" && run test_update "$OUT/test_update" "$HERE/fixtures/update"
 build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"
 build test_stun "$SAN" test_stun.c qwl_test.c && run test_stun "$OUT/test_stun"
 build test_api "$SAN" test_api.c $COMMON $APISRC && run test_api "$OUT/test_api"
@@ -107,6 +109,7 @@ fuzz fuzz_stun 100000 "$HERE/corpus/stun" fuzz_stun.c qwl_test.c
 fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model3d_parse.c"
 fuzz fuzz_pack 100000 "$HERE/corpus/pack" fuzz_pack.c $COMMON "$ENG/qwl_pack_parse.c"
 fuzz fuzz_import 100000 "$HERE/corpus/import" fuzz_import.c $COMMON "$ENG/qwl_import_parse.c"
+fuzz fuzz_update 100000 "$HERE/corpus/update" fuzz_update.c $COMMON "$ENG/qwl_update_parse.c"
 fuzz fuzz_api 1500 "$HERE/fixtures/api" fuzz_api.c $COMMON $APISRC
 # every answer with its leaves pushed to extremes (gen_hostile.py), each once, under the sanitizers
 python3 "$HERE/gen_hostile.py" "$HERE/fixtures/api" "$OUT/hostile_api" > /dev/null &&

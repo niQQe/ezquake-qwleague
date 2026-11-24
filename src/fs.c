@@ -34,6 +34,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "utils.h"
 #include "qwl_pack.h"   // QWLeague: QWL_Pack_Mount
 #include "qwl_install.h"   // QWLeague: the game folder, its home, the Quake we ship
+#include "qwl_update.h"   // QWLeague: QWL_Update_Apply
 #ifdef _WIN32
 #include <errno.h>
 #else
@@ -757,6 +758,8 @@ void FS_InitFilesystemEx( qbool guess_cwd ) {
 	i = strlen(com_basedir) - 1;
 	if (i >= 0 && com_basedir[i] == '/')
 		com_basedir[i] = 0;
+
+	QWL_Update_Apply();   // QWLeague: what an update staged put in place, before anything is mounted (qwl_update.c)
 
 	strlcpy(com_homedir, QWL_Install_Home(), sizeof(com_homedir));   // QWLeague: in the game folder, never the old ezQuake's (qwl_install.c)
 

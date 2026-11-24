@@ -16,6 +16,7 @@ See qwl_host.h.
 #include "qwl_orb.h"
 #include "qwl_pack.h"
 #include "qwl_import.h"
+#include "qwl_update.h"
 #include "qwl_picload.h"
 #ifndef CLIENTONLY
 #include "server.h"
@@ -57,6 +58,7 @@ static const char *commands[] = {
 	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
 	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
 	"qwl_splash",     // the start's splash again (to record it)
+	"qwl_update_mock",   // qwl_update_mock 0-3 - the update's screen made up: 1 fetching, 2 restarting, 3 failed (dev; the shots)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
@@ -749,6 +751,7 @@ void QWL_Host_Init(void)
 	done = true;
 	main_thread = SDL_ThreadID();
 	QWL_Pack_Report();   // (the mount ran with the filesystem, before the console)
+	QWL_Update_Report();   // (...as an update put in place did)
 #ifndef _WIN32
 	signal(SIGPIPE, SIG_IGN);   // a socket closed under a write: an error to handle, not the client's end (c-standard §14). Before any thread.
 #endif
@@ -765,9 +768,11 @@ void QWL_Host_Init(void)
 	// animated cover). The API starts its own pool in QWL_API_Init.
 	QWL_Clip_Init();   // (its lock, before any job of its)
 	QWL_Import_Init();   // (...as the import's)
+	QWL_Update_Init();   // (...and the update's)
 	QWL_Orb_Init();
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
+	QWL_Update_Check();   // (a job, on the API: after both)
 	QWL_PicLoad_Start();
 	QWL_Model3D_Start();
 	QWL_Stream_Start();

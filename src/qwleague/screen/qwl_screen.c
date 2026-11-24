@@ -265,6 +265,7 @@ void Menu_QWLeague_Frame(void)
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
 	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)
+	Update_Think();     // (a new release coming in: the screen up for it, out of the game's menus)
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
 	// changed stays on, unsaved; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)
@@ -314,6 +315,10 @@ static qbool Draw_WholeScreen(float splash, float dt)
 	float it;
 	if (splash >= 1) {
 		Splash_Draw(1);
+		return true;
+	}
+	if (Update_Up()) {   // a new release coming in: nothing else till it's in
+		Update_Draw();
 		return true;
 	}
 	if (QWL_Clip_Active()) {
@@ -509,6 +514,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		Splash_Key(key);
 		return;
 	}
+	if (!console_key && Update_Up()) return;   // the update: nothing under it till it's in
 	if (!console_key && Signin_Mocked()) {   // qwl_mock signin: the sign-in owns the keyboard, as signed out (ESC ends it)
 		Login_Key(key, unichar);
 		return;
@@ -631,6 +637,7 @@ void Menu_QWLeague_Command(const char *name)
 	else if (Signin_Command(name)) return;   // (qwl_mock signin: before the match's qwl_mock)
 	else if (Match_Command(name)) return;
 	else if (Splash_Command(name)) return;
+	else if (Update_Command(name)) return;
 	else if (!strcmp(name, "qwl_scroll")) {
 		// dev: jump (no easing) so a screenshot catches the page scrolled
 		qwl_scroll_t *s = Page(tab)->scroll;

@@ -11,9 +11,9 @@ API).
 ## What is in the fork
 
 All of the client's own code is under `src/qwleague/`, a folder per layer.
-Everything else in `src/` is upstream ezQuake. It reaches ours through seven
+Everything else in `src/` is upstream ezQuake. It reaches ours through eight
 headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`,
-`qwl_pack.h`, `qwl_install.h`, `qwl_import.h`) and a handful of calls, each
+`qwl_pack.h`, `qwl_install.h`, `qwl_import.h`, `qwl_update.h`) and a handful of calls, each
 marked `QWLeague` where it sits:
 
 - **Frame and shutdown calls:** `cl_main.c` calls `QWL_Clip_Frame`,
@@ -33,7 +33,9 @@ marked `QWLeague` where it sits:
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
   match's end in slow motion).
 - **Our folders:** `fs.c` takes the game folder from `QWL_Install_DataDir`
-  when `-basedir` names none (where it took the current folder), the home
+  when `-basedir` names none (where it took the current folder), puts what
+  an update staged in place there before anything's mounted
+  (`QWL_Update_Apply`, *Updates* below), the home
   from `QWL_Install_Home` (where it took the old ezQuake's), puts the Quake we
   ship (`QWL_Install_ShippedQuake`) under the player's `id1` and our art's
   folder (`QWL_Pack_Mount`) above the player's own, each with
@@ -184,6 +186,7 @@ src/qwleague/
 | `qwl_host.c` / `.h` | The cvars and console commands the screen uses (the engine keeps pointers to them, so they live in the exe); what the engine side shares: the local player's sound channels, and (`qwl_host_io.c`, nothing of the engine's in it, so it's tested on its own) numbers read from outside text (`QWL_ParseInt` / `QWL_ParseFloats`), a file put in place whole (`QWL_Host_FlushFile` / `QWL_Host_ReplaceFile`). |
 | `qwl_config.c` / `.h` | Config history, the safety net under SET UP YOUR QUAKE, and the setups a player names; no file name ever asked for. `config.cfg` kept in `configs/backups/config-<date>.cfg` before it's written (no backup, no write; none when a backup or a config holds it already), the newest 10 kept. The configs listed: every whole config in `configs/` (`cfg_save`'s banner on top; partial ones like `tp_binds.cfg` left out: loaded as a config they'd wipe the rest), and the ones SAVE AS NEW keeps (LAN: `lan.cfg`, so `cfg_load lan` works; first line `// QWLeague setup: <name>`), never pruned, never over a file there. The first save keeps the setup found as the config "Before QWLeague" (from an earlier build's `config-before-qwleague.cfg`, else the oldest backup, else `config.cfg`), once (`backups/qwleague-first.kept`). Loading any is `cfg_load`, in memory (a backup copied to `configs/qwleague-loading.cfg` first: `cfg_load` reads `configs/` only); `config.cfg` changes only with SAVE. |
 | `qwl_hot.c` | Dev client only: loads `qwl_ui.dll` and swaps it in while the client runs (*Live UI reload*). |
+| `qwl_download.c` / `.h` | One file fetched from a URL to disk, whole (through `.part`, kept only when it all came): the size capped, a stall or no answer given up on, each piece handed on as it comes (a hash kept). On a worker; the clip player's demos and the update's files. |
 | `qwl_clip.c` / `.h` | Clip / demo replays: download (cached as `demos/qwl/match-<id>.<ext>`, never by the server's own file name), missing-asset fetch, playback. |
 | `qwl_pool.c` | Worker pools made at start-up: the API's requests, long jobs (a replay's download, sign-in), voice. Nothing makes a thread mid-session. |
 | `qwl_voice.c` / `.h` | In-client voice chat, the main thread's side: its cvars and commands, what the UI asks for (the Voice Lab, a match's room, leave, channel, admin), the API's ticket handed to the worker, auto-join following your match, the speakers' volumes kept across runs, the join / leave cues, the status the UI reads; the audio lock every SDL device open / close takes. The protocol and the relay: the qwleague repo's `docs/voice.md`, `backend/voice-go`. |
@@ -202,7 +205,9 @@ src/qwleague/
 | `qwl_orb.c` / `.h` | Orb mode's orb (KTX `k_orb`, sent as `progs/s_light.spr` with all three colour effects): a crackling white charge in QMB particles (a white sphere, thin arcs spinning round it on tilted orbits, redrawn on the orb each frame, bolts that strike nearby surfaces and spark), a flickering white rocket-sized light (`r_rocketlight`, `gl_rl_globe`), no trail, its hum kept on it, a shimmering lens round it (`qwl_warp.c`); its burst when it runs out stuck (flash, shockwaves, bolts to the walls, sparks, a ring that bends the picture); a player's teleport out to it (the picture pinched shut where they stood, bolts and sparks drawn in); `qwl_orb_mock teleport|burst` plays those two in front of you. |
 | `qwl_orb_hud.c` | The HUD's `orb` element (`hud_orb_*`, registered from `hud_common.c`'s `HUD_Init`): placed, scaled and moved like any other with `scr_newhud 1`, and drawn over the classic status bar too (`hud.c`'s `HUD_Draw` calls `QWL_Orb_HudClassic` with `scr_newhud 0`; `hud.h` declares upstream's `HUD_DrawObject` for it). A still round badge (`gfx/qwl/orb-hud.png` and its ring's `orb-ring.png`, `tools/qwl_orb_icon.py`): a red disc with the orb on it in white, lit when it's ready (popping once as it comes ready), greyed once it's thrown and on its cooldown, ringed while the thrown orb is stuck by its time left, draining; under it, small, the key bound to `cmd orb` (UNBOUND, red, with none); only while the server has orb mode on. |
 | `qwl_warp.c` / `.h` | Warps in the game's 3D view, held or timed at a point in the world: each frame the ones in sight are projected to the screen and the 3D view is copied and drawn back bent round them (a lens, a ripple, a pinch), only while one is up. |
-| `qwl_sha256.c` / `.h` | SHA-256 and base64url, for the sign-in's PKCE challenge. |
+| `qwl_sha256.c` / `.h` | SHA-256 (whole, or as pieces come), base64url and hex: the sign-in's PKCE challenge, the update's files checked, a chat message's id. |
+| `qwl_update.c` / `.h` | The client keeping itself up to date (*Updates* below): at start, once, a job asks the API for the newest release; newer, its changed files fetched (`qwl_download.c`), each checked against the release's hash, and staged as `<file>.new`, the index last; the next start puts them in place before anything's mounted (`QWL_Update_Apply`, from `fs.c`). Every release is required: the install's version goes with every request (`X-QWL-Client`), a 426 or a `client_release` event starts it again (`QWL_Update_Frame`), and once it's in the client restarts itself. |
+| `qwl_update_parse.c`, `qwl_update_internal.h` | ...the release's parser (the API's manifest and the install's index are one JSON), to the API's own rules: paths that stay in the game folder, real hashes, an https `files_base`. Nothing of the engine's, so it's tested and fuzzed on its own. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h` / `.c`, `qwl_avatars.h` / `.c`, `qwl_facets.h` / `.c` (`tools/qwl_assets.py`), `qwl_font.h` / `.c` (`tools/qwl_charset.py`): a table declared `extern` in the header, defined once in the `.c`. |
 | **elsewhere** | |
 | `src/menu.c`, `src/host.c`, `src/cl_screen.c` | Upstream, wired: `togglemenu` opens the screen when disconnected, startup lands on it, the overlay over the game (the voice HUD); Quake's menu sound (`misc/menu2.wav`) not played as the screen comes up (it has its own); the screen drawn under the console while the console's down over it (it runs on: `M_Draw` lets `m_qwleague` through with the console's keys, `cl_screen.c` draws it before the console then). |
@@ -366,7 +371,8 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_icons.mjs` | Renders the web app's SVG icons (LeftNav.svelte + extras) and the nav logo through headless Chrome, into the tracked `assets/qwleague/gfx/qwl/` (re-run `icons` and commit when the web's icons change). |
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
-| `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon. CI's `appimage` job runs it on Debian stable, without our art. |
+| `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art). CI's `appimage` job runs it on Debian stable, without our art. |
+| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
@@ -589,6 +595,57 @@ moved (`QWL_NO_DESKTOP=1`: not), and a `qw://` handler registered from
 inside it (`register_qwurl_protocol` writes the mount's path) pointed back
 at the AppImage. Build it on the oldest distro it should run on as it is
 (CI: Debian stable); our art isn't in the repo, so CI's has none.
+
+## Updates
+
+An install updates itself (`qwl_update.c`); the API's side and publishing
+are the qwleague repo's `docs/client-release.md`. A release is a list of
+files (path, sha256, size) the API keeps per platform, the files
+themselves in the client-files bucket as `files/<sha256>`, immutable.
+`tools/qwl_release.py <package> --platform win64|linux-x86_64` uploads what
+the bucket hasn't got, publishes the list, and writes the package's
+`qwleague_install.json`: the release it is. Only a game folder with that
+index updates; a dev folder has none, and a dev build (`QWL_HOT`), a shot
+pass and `qwl_update 0` never ask.
+
+**Every release is required.** The install's version goes with every
+request to the API (`X-QWL-Client: <platform>/<version>`); the API refuses
+an old one any change (426: the queue, a match, anything but a read), so an
+old client never reaches a match. A 426, or the `client_release` event the
+API sends every signed-in client when a release is published (publishing
+also clears the waiting queue; it's refused while a match is under way),
+starts the update (`QWL_Update_Required`, `QWL_Update_Frame`; the event only
+for this platform's release, put off up to 10 s at random so not every
+client asks at once: `QWL_Update_Released`); so does the check at start,
+before anyone's signed in. A release follows the API's rules for its files
+(`QWLU_PathOk`: no name the client stages with or Windows can't hold; 2 GB
+a file at most).
+
+The update: a job fetches the newest release's list and each file that
+changed since the install's index, hashed as it comes and refused unless
+it's the list's hash (a stolen bucket key can't reach a player), staged as
+`<file>.new`, the new index staged last (an update cut short never half
+applies; what it staged is removed). Meanwhile the screen shows UPDATING
+QWLEAGUE over everything (`Update_Draw`, in `qwl_splash.c`; brought up out
+of the game's menus, its keys and clicks its own) — never over a match
+under way (a ready check, a lobby, the game: it waits, fetching, till the
+match is over) — then RESTARTING: once it's in and the player's out of a
+game and any match, the screen has the client quit (`QWL_Update_Restart`,
+its config saved) and start itself again (an `atexit` handler, after
+Windows' one-client lock is let go), and that start puts the staged files in place before
+anything's mounted (`QWL_Update_Apply`, from `fs.c`; a file the old one
+still holds is tried again a moment), removing the files the old release
+had and the new one hasn't. A failed update says why and tries again
+after 30 s. `qwl_update_mock 1-3` makes its screen up (dev).
+
+The running program: Windows can't overwrite the running exe but can
+rename it, so a new exe is swapped in once all the files are in (the old
+as `.old`, removed the next start). On Linux the release carries
+`QWLeague.AppImage`, an AppImage without the art, swapped over the one the
+player runs (`$APPIMAGE`); the art is in the release too, fetched into the
+game folder (`~/.local/share/qwleague`), whose art `qwl_pack.c` reads once
+it holds the index. `AppRun` sets `QWL_UPDATE_BOOTSTRAP`: a first start
+(no index yet) fetches all of it.
 
 ## Building
 

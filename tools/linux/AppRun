@@ -45,6 +45,12 @@ if [ -n "$APPIMAGE" ]; then
 	fi
 fi
 
+# The AppImage is read-only: the art an update fetches goes to the game
+# folder, its first time all of it, and a new AppImage (an update's) is
+# swapped over this one (qwl_update.c; a game folder with no install index is
+# otherwise a dev folder, never updated)
+export QWL_UPDATE_BOOTSTRAP=1
+
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if "$HERE/usr/bin/glibc-test" > /dev/null 2>&1; then
 	exec "$HERE/usr/bin/ezquake-qwleague" "$@"

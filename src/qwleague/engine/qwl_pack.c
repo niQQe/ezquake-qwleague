@@ -25,6 +25,7 @@ there is one.
 #include "qwl_host.h"
 #include "qwl_pack_internal.h"
 #include "qwl_install.h"
+#include "qwl_update.h"
 
 #include <sys/stat.h>
 
@@ -159,14 +160,26 @@ static void SortIndex(void)
 	pk.num_files = n;
 }
 
-// The art folder into pk.root: the install's when it has one, else the game
-// folder's. False, with a note, when neither path fits.
+static qbool IsDir(const char *path)
+{
+	struct stat st;
+	return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+}
+
+// The art folder into pk.root: the game folder's when it's an install that
+// updates itself (its index: the art an update fetched, newer than what an
+// AppImage carries), else the install's when it has one, else the game
+// folder's. False, with a note, when no path fits.
 static qbool ArtRoot(void)
 {
-	char install[MAX_OSPATH];
+	char install[MAX_OSPATH], index[MAX_OSPATH];
 	struct stat st;
+	if (snprintf(index, sizeof(index), "%s/" QWL_UPDATE_INDEX, com_basedir) < (int)sizeof(index) && stat(index, &st) == 0
+	    && snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, com_basedir) < (int)sizeof(pk.root) && IsDir(pk.root)) {
+		return true;
+	}
 	if (QWL_Install_Dir(install, sizeof(install)) && snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, install) < (int)sizeof(pk.root)
-	    && stat(pk.root, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR) {
+	    && IsDir(pk.root)) {
 		return true;
 	}
 	if (snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, com_basedir) < (int)sizeof(pk.root)) return true;

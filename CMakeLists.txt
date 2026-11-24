@@ -830,6 +830,8 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_stream.c
         ${QWL_DIR}/engine/qwl_stun.c
         ${QWL_DIR}/engine/qwl_text.c
+        ${QWL_DIR}/engine/qwl_update.c
+        ${QWL_DIR}/engine/qwl_update_parse.c
         ${QWL_DIR}/engine/qwl_voice.c
         ${QWL_DIR}/engine/qwl_voice_jitter.c
         ${QWL_DIR}/engine/qwl_voice_mic.c

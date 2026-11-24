@@ -10,6 +10,7 @@ words for a failure. The core: qwl_api.c; the rest: qwl_api_internal.h.
 
 #include "quakedef.h"
 #include "version.h"
+#include "qwl_update.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
 #include "qwl_pool.h"
@@ -184,17 +185,26 @@ qbool QWL_API_Idle(void)
 	return idle;
 }
 
-// The headers every request carries: who we are, what it takes (accept: a
+// The headers every request carries: who we are (the install's release too:
+// the API refuses an old one a change, 426), what it takes (accept: a
 // whole "Accept: ..." line) and, with_session, the session's cookie and CSRF
 // token (only ever to qwla_base: no redirect is followed). NULL when curl
 // couldn't make the list. Any thread; free with curl_slist_free_all.
 static struct curl_slist *Headers(const char *accept, qbool with_session)
 {
-	char ua[128], cookie[640], token[320], sess[256], cs[256];
+	char ua[128], client[96], cookie[640], token[320], sess[256], cs[256];
 	struct curl_slist *headers = NULL, *h;
 
 	snprintf(ua, sizeof(ua), "User-Agent: QWLeague-Client/%s", VERSION_NUMBER);
 	headers = curl_slist_append(headers, ua);
+	if (headers && QWL_Update_Version()[0]) {   // the install's release (a dev folder: none, never held to one)
+		// (a version is [0-9A-Za-z.+~_-], the parser's rule: nothing a header can't hold)
+		snprintf(client, sizeof(client), "X-QWL-Client: " QWL_UPDATE_PLATFORM "/%s", QWL_Update_Version());
+		if (!curl_slist_append(headers, client)) {
+			curl_slist_free_all(headers);
+			return NULL;
+		}
+	}
 	if (headers && (h = curl_slist_append(headers, accept)) != NULL) headers = h;
 	else {
 		curl_slist_free_all(headers);
@@ -314,6 +324,7 @@ static long Perform(const char *method, const char *path, const char *json_body,
 	res = curl_easy_perform(curl);
 	if (res == CURLE_OK) {
 		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+		if (status == 426) QWL_Update_Required();   // an old client: a new one is out (qwl_update.c)
 	}
 	else if (res == CURLE_WRITE_ERROR) {   // an answer bigger than `out` holds: answered, cut short (it won't parse)
 		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);

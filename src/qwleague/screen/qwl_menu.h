@@ -306,6 +306,12 @@ void  Draw_ArrivingLogo(double since);
 void  Draw_SplashEmbers(float a);          // the splash's embers rising, a of them (the sign-in's too: they carry on from it)
 void  Splash_ReplayToSignin(void);         // the splash again, gliding into the sign-in screen whoever's signed in (qwl_mock signin intro)
 void  Splash_Key(int key);                 // a key while it's up: ESC stops qwl_splash loop
+// The update (qwl_splash.c's, on its ground): over everything while a new
+// release comes in, then RESTARTING; it takes every key and click.
+qbool Update_Up(void);
+void  Update_Draw(void);
+void  Update_Think(void);                  // every frame: out of a game, the screen up for it
+qbool Update_Command(const char *name);   // qwl_update_mock 0-3 (dev)
 qbool Splash_Command(const char *name);   // qwl_splash: it again (loop: again and again)
 
 // ---- shell (qwl_menu_shell.c)

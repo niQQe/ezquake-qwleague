@@ -32,6 +32,7 @@ vcpkg_installed/
 dist/qwleague-client-win64/
 dist/qwleague-client-win64.zip
 dist/AppDir/
+dist/qwleague-client-linux-*/
 dist/QWLeague-*.AppImage
 dist/tools/
 __pycache__/

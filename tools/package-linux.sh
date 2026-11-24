@@ -25,6 +25,12 @@
 #     the art: started through its loader, the client looks beside that)
 #   AppRun, qwleague.desktop, qwleague.png (tools/linux: the menu entry and its
 #     icon, the QWLeague mark from assets/qwleague/gfx/qwl/_logo-mark-raw.png at 256px)
+#
+# Beside it, dist/qwleague-client-linux-<arch>: the Linux release's files for
+# tools/qwl_release.py (--platform linux-x86_64), as the player's game folder
+# holds them once an update fetched them (qwl_update.c): the art, and
+# QWLeague.AppImage — the same AppImage without the art (an update swaps it
+# over the one the player runs; the art it reads is then the game folder's).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -71,10 +77,20 @@ printf '#include <curl/curl.h>\nint main(void) { return curl_easy_init() == 0; }
 gcc "$APPDIR/glibc-test.c" -o "$APPDIR/usr/bin/glibc-test" -lcurl
 rm -f "$APPDIR/glibc-test.c"
 
+REL="dist/qwleague-client-linux-$ARCH"
+rm -rf "${REL:?}"
+mkdir -p "$REL/qwleague"
+if compgen -G "$APPDIR/usr/bin/qwleague/*.pk3" > /dev/null; then cp -f "$APPDIR"/usr/bin/qwleague/*.pk3 "$REL/qwleague/"; fi
+
 cp -f tools/linux/AppRun tools/linux/qwleague.desktop tools/linux/qwleague.png "$APPDIR/"
 chmod +x "$APPDIR/AppRun"
 
 # (APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and a container or WSL may have no FUSE)
 ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$OUT.part" > /dev/null
 mv -f "$OUT.part" "$OUT"
-ls -la "$OUT"
+
+# the release's AppImage: the same, its art left out
+rm -f "$APPDIR"/usr/bin/qwleague/*.pk3
+ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$REL/QWLeague.AppImage.part" > /dev/null
+mv -f "$REL/QWLeague.AppImage.part" "$REL/QWLeague.AppImage"
+ls -la "$OUT" "$REL/QWLeague.AppImage"
