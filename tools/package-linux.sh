@@ -51,6 +51,8 @@ fi
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin/qwleague" "$APPDIR/usr/lib" "$APPDIR/usr/lib-override"
 cp -f "$EXE" "$APPDIR/usr/bin/ezquake-qwleague"
+# the Quake we ship (the shareware pak0.pak, id's licence), as qwl_install.c looks for it: <install>/id1
+if [ -f dist/quake/id1/pak0.pak ]; then mkdir -p "$APPDIR/usr/bin/id1" && cp -f dist/quake/id1/* "$APPDIR/usr/bin/id1/"; fi
 
 # our art, beside the client
 if compgen -G "$ART/*.pk3" > /dev/null; then
@@ -71,6 +73,7 @@ done
 cp -Lf /lib64/ld-linux-*.so.2 "$APPDIR/usr/lib-override/"
 # started through that loader, the client's "folder beside the exe" is the loader's: our art there too
 ln -s ../bin/qwleague "$APPDIR/usr/lib-override/qwleague"
+ln -s ../bin/id1 "$APPDIR/usr/lib-override/id1"
 
 # AppRun's test: whether this system's glibc runs the libraries as they are
 printf '#include <curl/curl.h>\nint main(void) { return curl_easy_init() == 0; }\n' > "$APPDIR/glibc-test.c"

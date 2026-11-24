@@ -2,16 +2,18 @@
 """Publishes a client release: its files to the client-files bucket, its
 manifest to the API (the qwleague repo's docs/client-release.md).
 
-    tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--art release/art.json] [--force] [--dry-run]
-    tools/qwl_release.py <package folder> --pin-art release/art.json
+    tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--pinned release/pinned.json] [--force] [--dry-run]
+    tools/qwl_release.py <package folder> --pin release/pinned.json
 
-Our art (the package's qwleague/*.pk3) is baked on a developer's machine and
-isn't in the repo, so CI can't make it. It's pinned instead: --pin-art
-uploads a package's art and writes its list (path, sha256, size) to
-release/art.json, which is committed; a release made with --art takes the
-art from that list (already in the bucket) and the rest (the exe, the
-AppImage) from the package. CI releases that way: a push to dev publishes to
-the dev API, a merge into master to prod (.github/workflows/client.yml).
+What isn't in the repo is pinned: our art (qwleague/*.pk3, baked on a
+developer's machine) and the Quake we ship (id1/: the shareware pak0.pak and
+its licence), so CI, which can't make them, still releases them. --pin
+uploads a package's pinned files and writes their list (path, sha256, size)
+to release/pinned.json, which is committed; a release made with --pinned
+takes them from that list (already in the bucket) and the rest (the exe,
+the AppImage) from the package. CI releases that way: a push to dev
+publishes to the dev API, a merge into master to prod
+(.github/workflows/client.yml).
 
 The package folder is the install as a player gets it (tools/package-win.sh's
 dist/qwleague-client-win64: the exe, qwleague/*.pk3 ...); every file in it is
@@ -49,7 +51,7 @@ import urllib.error
 import urllib.request
 
 INDEX = "qwleague_install.json"   # the install's own index: not a file of the release
-ART_DIR = "qwleague/"             # our art, in a package: pinned by --pin-art
+PINNED_DIRS = ("qwleague/", "id1/")   # a package's files pinned by --pin: our art, the Quake we ship
 PATH_OK = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7}$")   # the API's rule
 CHUNK = 1 << 20
 
@@ -172,30 +174,31 @@ def upload(store, files):
     return sent
 
 
-def pin_art(package, out, store):
-    """The package's art uploaded and its list written to out (sorted, stable)."""
-    art = [f for f in package_files(package) if f["path"].startswith(ART_DIR)]
-    if not art:
-        sys.exit(f"qwl_release: no art ({ART_DIR}*) in {package}")
-    upload(store, art)
+def pin(package, out, store):
+    """The package's pinned files (PINNED_DIRS) uploaded and their list written to out (sorted, stable)."""
+    pinned = [f for f in package_files(package) if f["path"].startswith(PINNED_DIRS)]
+    for d in PINNED_DIRS:
+        if not any(f["path"].startswith(d) for f in pinned):
+            sys.exit(f"qwl_release: no {d}* in {package}: a release needs them all")
+    upload(store, pinned)
     with open(out + ".tmp", "w") as f:
-        json.dump([{k: a[k] for k in ("path", "sha256", "size")} for a in art], f, indent=1)
+        json.dump([{k: p[k] for k in ("path", "sha256", "size")} for p in pinned], f, indent=1)
         f.write("\n")
     os.replace(out + ".tmp", out)
-    print(f"{len(art)} art files pinned in {out}: commit it")
+    print(f"{len(pinned)} files pinned in {out}: commit it")
 
 
-def pinned_art(path, store):
-    """The pinned art's list, each file checked to be in the bucket (it was
-    uploaded by --pin-art): stops when one isn't."""
+def pinned_files(path, store):
+    """The pinned list, each file checked to be in the bucket (--pin uploaded
+    it): stops when one isn't."""
     with open(path) as f:
-        art = json.load(f)
-    for a in art:
-        if not PATH_OK.match(a["path"]) or not a["path"].startswith(ART_DIR):
-            sys.exit(f"qwl_release: {path} names {a['path']!r}, not our art")
-        if store is not None and not store.has("files/" + a["sha256"]):
-            sys.exit(f"qwl_release: {a['path']} ({a['sha256'][:12]}) isn't in the bucket: run --pin-art again")
-    return art
+        pinned = json.load(f)
+    for p in pinned:
+        if not PATH_OK.match(p["path"]) or not p["path"].startswith(PINNED_DIRS):
+            sys.exit(f"qwl_release: {path} names {p['path']!r}, not a pinned file")
+        if store is not None and not store.has("files/" + p["sha256"]):
+            sys.exit(f"qwl_release: {p['path']} ({p['sha256'][:12]}) isn't in the bucket: run --pin again")
+    return pinned
 
 
 def main():
@@ -204,8 +207,8 @@ def main():
     ap.add_argument("--platform", choices=["win64", "linux-x86_64", "macos"])
     ap.add_argument("--version", default=None)
     ap.add_argument("--api", default="https://dev.qwleague.com", help="the API to publish to (dev unless you say)")
-    ap.add_argument("--art", help="take the art from this pinned list (release/art.json), not the package")
-    ap.add_argument("--pin-art", metavar="OUT", help="upload the package's art and write its list to OUT; publish nothing")
+    ap.add_argument("--pinned", help="take the pinned files (art, id1) from this list (release/pinned.json), not the package")
+    ap.add_argument("--pin", metavar="OUT", help="upload the package's pinned files (art, id1) and write their list to OUT; publish nothing")
     ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
     ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
     ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
@@ -215,25 +218,25 @@ def main():
     store = None
     if not a.dry_run:
         store = LocalStore(os.environ["QWL_RELEASE_STORE"]) if os.environ.get("QWL_RELEASE_STORE") else R2Store()
-    if a.pin_art:
+    if a.pin:
         if store is None:
-            sys.exit("qwl_release: --pin-art uploads: not with --dry-run")
-        pin_art(a.package, a.pin_art, store)
+            sys.exit("qwl_release: --pin uploads: not with --dry-run")
+        pin(a.package, a.pin, store)
         return
     if not a.platform:
         ap.error("--platform is required to publish")
 
     version = a.version or default_version()
     files = package_files(a.package)
-    art = []
-    if a.art:
-        if any(f["path"].startswith(ART_DIR) for f in files):
-            sys.exit(f"qwl_release: the package has its own art and --art was given: one or the other")
-        art = pinned_art(a.art, store)
+    pinned = []
+    if a.pinned:
+        if any(f["path"].startswith(PINNED_DIRS) for f in files):
+            sys.exit("qwl_release: the package has its own pinned files (art, id1) and --pinned was given: one or the other")
+        pinned = pinned_files(a.pinned, store)
     release = {"platform": a.platform, "version": version,
-               "files": sorted([{k: f[k] for k in ("path", "sha256", "size")} for f in files] + art, key=lambda f: f["path"])}
+               "files": sorted([{k: f[k] for k in ("path", "sha256", "size")} for f in files] + pinned, key=lambda f: f["path"])}
     total = sum(f["size"] for f in release["files"])
-    print(f"{a.platform} {version}: {len(release['files'])} files, {total / 1e6:.1f} MB ({len(art)} pinned art)")
+    print(f"{a.platform} {version}: {len(release['files'])} files, {total / 1e6:.1f} MB ({len(pinned)} pinned)")
     if a.dry_run:
         for f in release["files"]:
             print(f"  {f['sha256'][:12]}  {f['size']:>12}  {f['path']}")

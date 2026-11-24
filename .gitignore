@@ -37,3 +37,4 @@ dist/QWLeague-*.AppImage
 dist/tools/
 __pycache__/
 dist/qwleague/
+dist/quake/

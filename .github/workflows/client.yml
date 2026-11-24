@@ -156,9 +156,10 @@ jobs:
   # publishes to the dev API, a merge into master to prod (the repository
   # variable QWL_RELEASE_PROD 'on': off till prod's API is set up). Each
   # branch's GitHub environment holds its API (vars.QWL_API) and release
-  # secret; the bucket's key is the repository's. The art is pinned in
-  # release/art.json (tools/qwl_release.py --pin-art: CI can't bake it); the
-  # exe and the AppImage are this run's. QWLEAGUE.md's Updates says the rest.
+  # secret; the bucket's key is the repository's. What isn't in the repo (our
+  # art, the shareware pak0.pak) is pinned in release/pinned.json
+  # (tools/qwl_release.py --pin); the exe and the AppImage are this run's.
+  # QWLEAGUE.md's Updates says the rest.
   release:
     name: Release to ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
     needs: [windows, linux, appimage, tests, fuzz]
@@ -195,8 +196,8 @@ jobs:
         run: |
           QWL_CODE_ONLY=1 tools/package-win.sh
           .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-win64 --platform win64 \
-            --version "$QWL_VERSION" --art release/art.json --api "$QWL_API"
+            --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"
       - name: Linux
         run: |
           .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64 --platform linux-x86_64 \
-            --version "$QWL_VERSION" --art release/art.json --api "$QWL_API"
+            --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"

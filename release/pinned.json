@@ -1,5 +1,20 @@
 [
  {
+  "path": "id1/LICINFO.TXT",
+  "sha256": "8c45b74e961fa6fa8dbb84756f7128a5a60258dfec39395f559a8e3e37c5a4b7",
+  "size": 3934
+ },
+ {
+  "path": "id1/SLICNSE.TXT",
+  "sha256": "8972040a8c5ea5da58a0484f767b27313cc9a5db7c78fcd937147e9700f349c0",
+  "size": 9861
+ },
+ {
+  "path": "id1/pak0.pak",
+  "sha256": "35a9c55e5e5a284a159ad2a62e0e8def23d829561fe2f54eb402dbc0a9a946af",
+  "size": 18689235
+ },
+ {
   "path": "qwleague/qwl-covers.pk3",
   "sha256": "b9adf891cc1ef0eff327a41459049e10c7f8512a69613e858e5fd5411c43b904",
   "size": 72634278

@@ -372,8 +372,8 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
 | `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art). CI's `appimage` job runs it on Debian stable, without our art. |
-| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin-art` uploads our art and pins it in `release/art.json`, `--art` takes the art from there (CI's). |
-| `release/art.json` | Our art as releases take it (each pk3's path, sha256, size): written by `qwl_release.py --pin-art` when the art changes, committed; CI can't bake art. |
+| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin` uploads what isn't in the repo (our art, `id1/`) and pins it in `release/pinned.json`, `--pinned` takes it from there (CI's). |
+| `release/pinned.json` | What releases take that isn't in the repo (each file's path, sha256, size): our art (`qwleague/*.pk3`) and the Quake we ship (`id1/`: the shareware `pak0.pak`, id's licence for it). Written by `qwl_release.py --pin` when they change, committed. |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
@@ -571,8 +571,11 @@ changed meanwhile (a sign-in or sign-out) is dropped.
 
 The client needs `id1/pak0.pak` (shareware is enough), plus its own art in
 `qwleague/` (*Our art*): the pk3s `tools/qwl_pack.py` makes from
-`dist/qwleague/qwleague/`. The Windows package ships the exe and that folder;
-drop them into an existing Quake folder.
+`dist/qwleague/qwleague/`. Both packages ship the shareware `pak0.pak` with
+id's licence beside it (`id1/`, from `dist/quake/id1`, not in the repo), so a
+fresh install starts with no Quake of the player's; the registered
+`pak1.pak` (dm2, dm3, dm4, dm6) comes in with IMPORT. The Windows package is
+a folder of its own: unzipped anywhere, it's the game folder.
 
 What it ships stays where it's installed, read-only (an AppImage is sealed,
 a signed `.app` can't be written to): the exe, `qwleague/`, and the Quake we
@@ -613,12 +616,13 @@ pass and `qwl_update 0` never ask.
 API, a merge of `dev` into `master` to prod (`client.yml`'s release job,
 once every build and test of that run passed; prod while the repository
 variable `QWL_RELEASE_PROD` is `on`). It takes the exe and the AppImage that
-run built and the art pinned in `release/art.json`; the version is the day
+run built and what's pinned in `release/pinned.json` (the art, the
+shareware `pak0.pak`); the version is the day
 and the commit (`2026.12.01-ab12cd34`). Each branch's GitHub environment
 (`dev`, `production`) holds its API and release secret, the repository the
 bucket's key. Art changed? Bake it, `tools/package-win.sh`, then
-`tools/qwl_release.py dist/qwleague-client-win64 --pin-art release/art.json
---env-file ~/.config/qwleague/release.env` and commit `release/art.json`:
+`tools/qwl_release.py dist/qwleague-client-win64 --pin release/pinned.json
+--env-file ~/.config/qwleague/release.env` and commit `release/pinned.json`:
 the next push releases it.
 
 **Every release is required.** The install's version goes with every

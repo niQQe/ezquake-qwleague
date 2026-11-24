@@ -1,10 +1,12 @@
 #!/bin/sh -e
 # Package the Windows cross-build into a folder + zip:
-#   ezquake-qwleague.exe, qwleague/*.pk3 (our own art, packed), README.txt
+#   ezquake-qwleague.exe, qwleague/*.pk3 (our own art, packed), README.txt,
+#   id1/ (the Quake we ship: the shareware pak0.pak and id's licence for it,
+#   from dist/quake/id1: not in the repo, as the art isn't)
 # Run after: cmake --build --preset mingw64-x64-cross-release
 #
 # QWL_CODE_ONLY=1 (CI's): the exe and README alone, no zip; a release takes
-# the art from release/art.json (tools/qwl_release.py --art): CI can't bake it.
+# the art and id1/ from release/pinned.json (tools/qwl_release.py --pinned).
 cd "$(dirname "$0")/.."
 # the player's exe by name: the dev exe (ezquake-hot.exe, QWL_HOT: never updates,
 # needs qwl_ui.dll) sits beside it once built, and sorts first
@@ -26,10 +28,14 @@ QWLeague client
 3. IMPORT (offered the first time, and in SET UP YOUR QUAKE) brings in your
    old ezQuake's configs, skins and textures; your old one isn't changed.
 
-It needs Quake's id1/pak0.pak: IMPORT copies it from your old Quake.
+It comes with Quake's shareware data (id1/pak0.pak, id Software's: see
+id1/SLICNSE.TXT). The full game's maps (dm2, dm3, dm4, dm6) are in the
+registered Quake's id1/pak1.pak: IMPORT brings it from your old Quake.
 TXT
 if [ "${QWL_CODE_ONLY:-}" = 1 ]; then ls -la "$out"; exit 0; fi
 [ -d dist/qwleague/qwleague/gfx/qwl ] || { echo "!! dist/qwleague/qwleague is empty: bake the art first" >&2; exit 1; }
+[ -f dist/quake/id1/pak0.pak ] && [ -f dist/quake/id1/SLICNSE.TXT ] || { echo "!! dist/quake/id1 needs pak0.pak and SLICNSE.TXT (the shareware's)" >&2; exit 1; }
+mkdir -p "$out/id1" && cp dist/quake/id1/* "$out/id1/"
 python3 tools/qwl_pack.py dist/qwleague/qwleague "$out/qwleague"
 (cd dist && python3 -c "import shutil; shutil.make_archive('qwleague-client-win64','zip','qwleague-client-win64')")
 ls -la dist/qwleague-client-win64.zip
