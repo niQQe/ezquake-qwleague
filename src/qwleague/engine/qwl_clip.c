@@ -22,24 +22,21 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 */
 
 #include "quakedef.h"
-#include "version.h"
 #include "menu.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
 #include "qwl_host.h"
 #include "vfs.h"
 #include "qwl_pool.h"
+#include "qwl_download.h"
 
 #include <jansson.h>
 #include <limits.h>
 #include <SDL_mutex.h>
-#include <curl/curl.h>
 
 #define CLIP_BUF      (256 * 1024)
 #define CLIP_TRACK_EVERY 0.5   // seconds between camera reasserts
-#define DL_STALL_BYTES 1L      // a download slower than this many bytes a second...
-#define DL_STALL_SECS  20L     // ...for this long has stalled: it fails, saying so
-#define DL_MAX_BYTES   ((curl_off_t)512 * 1024 * 1024)   // more than this is no demo or model: refused
+#define DL_MAX_BYTES   ((int64_t)512 * 1024 * 1024)   // more than this is no demo or model: refused
 #define DL_MIN_BYTES   64      // a 200 with less than this is no file (an empty answer): not kept
 
 #define ASSET_CDN  "https://a.quake.world/fte/id1/"
@@ -130,89 +127,53 @@ static void Fail(int gen, const char *msg)
 // (moved on: stale, aborted) and where its progress goes (0..1; may be NULL),
 // both read and written under the mutex.
 typedef struct { int gen; const int *cancel; float *progress; } dl_owner_t;
-typedef struct { FILE *f; const dl_owner_t *who; } dl_t;
-
-static size_t Dl_Write(void *chunk, size_t size, size_t nmemb, void *p)
+// The shared download's progress tick (qwl_download.c): a job moved on (its
+// gen stale) stops it; the progress said, under the mutex.
+static qbool Dl_GoOn(void *ctx, int64_t now, int64_t total)
 {
-	return fwrite(chunk, size, nmemb, ((dl_t *)p)->f);
-}
-
-static int Dl_Progress(void *p, curl_off_t total, curl_off_t now, curl_off_t ut, curl_off_t un)
-{
-	const dl_owner_t *who = ((dl_t *)p)->who;
+	const dl_owner_t *who = (const dl_owner_t *)ctx;
 	qbool stale;
 	Lock();
 	stale = who->gen != *who->cancel;
 	if (!stale && who->progress && total > 0) *who->progress = (float)((double)now / (double)total);
 	Unlock();
-	return (stale || QWL_Pool_Quitting()) ? 1 : 0;   // (1 aborts the transfer)
+	return !stale;
 }
 
-// url into path, through <path>.part: only a whole, non-empty answer is put in
-// place (FileExists skips a cached file for good after). On a worker.
+// url into path, whole or not at all (qwl_download.c): only a whole,
+// non-empty answer is put in place (FileExists skips a cached file for good
+// after). How it went, worded for a demo, into err. On a worker.
 static qbool Download(const dl_owner_t *who, const char *url, const char *path, char *err, size_t errn)
 {
-	char tmp[MAX_OSPATH];
-	dl_t d;
-	CURL *curl;
-	CURLcode res;
+	char detail[96];
 	long status = 0;
-	curl_off_t got = 0;   // bytes in: none, the host never answered; some, the transfer stalled
-	qbool written;
-
-	snprintf(tmp, sizeof(tmp), "%s.part", path);
-	if (!(d.f = fopen(tmp, "wb"))) {
-		strlcpy(err, "The demo couldn't be saved to disk. Is the drive full?", errn);
-		return false;
+	dl_owner_t owner = *who;   // (go_on's ctx: its own copy, the pointers in it the same)
+	qwl_dl_t d;
+	memset(&d, 0, sizeof(d));
+	d.url = url;
+	d.path = path;
+	d.max_bytes = DL_MAX_BYTES;
+	d.min_bytes = DL_MIN_BYTES;
+	d.go_on = Dl_GoOn;
+	d.ctx = &owner;
+	switch (QWL_Download(&d, &status, detail, sizeof(detail))) {
+	case QWL_DL_OK:          return true;
+	case QWL_DL_NO_START:    strlcpy(err, "The download couldn't start. Try again in a moment.", errn); break;
+	case QWL_DL_CANCELLED:   strlcpy(err, "Cancelled.", errn); break;
+	case QWL_DL_DISK:        strlcpy(err, "The demo couldn't be saved to disk. Is the drive full?", errn); break;
+	case QWL_DL_TOO_BIG:     strlcpy(err, "The download is too big to be a demo.", errn); break;
+	case QWL_DL_NO_ANSWER:   strlcpy(err, "The demo host didn't answer.", errn); break;
+	case QWL_DL_STALLED:     strlcpy(err, "The download stalled. The demo host stopped sending.", errn); break;
+	case QWL_DL_UNREACHABLE: strlcpy(err, "Couldn't reach the demo host. Check your connection.", errn); break;
+	case QWL_DL_FAILED:      snprintf(err, errn, "The download failed (%s).", detail); break;
+	case QWL_DL_NOT_FOUND:   strlcpy(err, "The demo isn't on the demo host any more.", errn); break;
+	case QWL_DL_EMPTY:       strlcpy(err, "The demo host sent an empty file.", errn); break;
+	case QWL_DL_REFUSED:     // (not the API: its words don't fit)
+		snprintf(err, errn, "The demo host turned the download down (error %ld).", status);
+		break;
+	case QWL_DL_PLACE:       strlcpy(err, "The demo couldn't be moved into place on disk.", errn); break;
 	}
-	d.who = who;
-	if (!(curl = curl_easy_init())) {
-		fclose(d.f);
-		remove(tmp);
-		strlcpy(err, "The download couldn't start. Try again in a moment.", errn);
-		return false;
-	}
-	curl_easy_setopt(curl, CURLOPT_URL, url);
-	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");         // a URL off the API: the web only, no file:// or the like
-	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
-	curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, DL_MAX_BYTES);
-	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, Dl_Write);
-	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &d);
-	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, Dl_Progress);
-	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &d);
-	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);   // a public file: no session sent
-	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, DL_STALL_BYTES);   // a transfer gone quiet: given up, not waited on forever
-	curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, DL_STALL_SECS);
-	curl_easy_setopt(curl, CURLOPT_USERAGENT, "QWLeague-Client/" VERSION_NUMBER);
-	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);   // (its alarm-based DNS timeout isn't thread-safe: c-standard §14)
-	res = curl_easy_perform(curl);
-	if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-	curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &got);
-	curl_easy_cleanup(curl);
-	written = QWL_Host_FlushFile(d.f);
-	written = fclose(d.f) == 0 && written;
-	if (res != CURLE_OK || status != 200 || !written || got < DL_MIN_BYTES) {
-		remove(tmp);
-		if (res == CURLE_ABORTED_BY_CALLBACK) strlcpy(err, "Cancelled.", errn);
-		else if (res == CURLE_WRITE_ERROR || (res == CURLE_OK && status == 200 && !written)) strlcpy(err, "The demo couldn't be saved to disk. Is the drive full?", errn);
-		else if (res == CURLE_FILESIZE_EXCEEDED) strlcpy(err, "The download is too big to be a demo.", errn);
-		else if (res == CURLE_OPERATION_TIMEDOUT && !got) strlcpy(err, "The demo host didn't answer.", errn);
-		else if (res == CURLE_OPERATION_TIMEDOUT) strlcpy(err, "The download stalled. The demo host stopped sending.", errn);
-		else if (res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST) strlcpy(err, "Couldn't reach the demo host. Check your connection.", errn);
-		else if (res != CURLE_OK) snprintf(err, errn, "The download failed (%s).", curl_easy_strerror(res));
-		else if (status == 404) strlcpy(err, "The demo isn't on the demo host any more.", errn);
-		else if (status == 200) strlcpy(err, "The demo host sent an empty file.", errn);
-		else snprintf(err, errn, "The demo host turned the download down (error %ld).", status);   // (not the API: its words don't fit)
-		return false;
-	}
-	if (!QWL_Host_ReplaceFile(tmp, path)) {
-		remove(tmp);
-		strlcpy(err, "The demo couldn't be moved into place on disk.", errn);
-		return false;
-	}
-	return true;
+	return false;
 }
 
 // The demo's file in dir: named for the match, never after the URL (a name

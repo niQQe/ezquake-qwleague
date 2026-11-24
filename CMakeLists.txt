@@ -811,6 +811,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_sse.c
         ${QWL_DIR}/engine/qwl_clip.c
         ${QWL_DIR}/engine/qwl_config.c
+        ${QWL_DIR}/engine/qwl_download.c
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_host_io.c
         ${QWL_DIR}/engine/qwl_import.c
