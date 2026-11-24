@@ -3,8 +3,10 @@
 #   ezquake-qwleague.exe, qwleague/*.pk3 (our own art, packed), README.txt
 # Run after: cmake --build --preset mingw64-x64-cross-release
 cd "$(dirname "$0")/.."
-exe=$(ls build-mingw64-x64-cross/Release/*.exe 2>/dev/null | head -1)
-[ -n "$exe" ] || { echo "no exe in build-mingw64-x64-cross/Release"; exit 1; }
+# the player's exe by name: the dev exe (ezquake-hot.exe, QWL_HOT: never updates,
+# needs qwl_ui.dll) sits beside it once built, and sorts first
+exe=build-mingw64-x64-cross/Release/ezquake.exe
+[ -f "$exe" ] || { echo "no $exe (cmake --build --preset mingw64-x64-cross-release --target ezquake)"; exit 1; }
 out=dist/qwleague-client-win64
 rm -rf "$out" && mkdir -p "$out"
 cp "$exe" "$out/ezquake-qwleague.exe"
