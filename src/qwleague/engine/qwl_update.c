@@ -66,6 +66,11 @@ extern char **environ;
 #define UPDATE_RETRY_S     30.0                      // a check the server asked for that failed: tried again after this
 #define UPDATE_ARGS        64                        // the command line a restart passes on, at most: arguments...
 #define UPDATE_ARGS_LEN    4096                      // ...and their characters
+#ifdef QWL_HOT
+#define UPDATE_DEV_BUILD   1                         // a dev build (qwl_hot.c's exe): never updates
+#else
+#define UPDATE_DEV_BUILD   0
+#endif
 
 static cvar_t qwl_update = { "qwl_update", "1" };    // 0: never ask (an install kept as it is)
 
@@ -570,15 +575,12 @@ static void RunningExe(check_job_t *job)
 // nothing started, else.
 static qbool Start(void)
 {
-#ifdef QWL_HOT
-	return false;   // (a dev build: never)
-#else
 	const char *boot = getenv("QWL_UPDATE_BOOTSTRAP");
 	char index[MAX_OSPATH];
 	check_job_t *job;
 	qbool installed;
 
-	if (!up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
+	if (UPDATE_DEV_BUILD || !up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
 	if (!GamePath(com_basedir, QWL_UPDATE_INDEX, "", index, sizeof(index))) return false;
 	installed = Exists(index);
 	if (!installed && !(boot && !strcmp(boot, "1"))) return false;   // not an install: a dev folder
@@ -593,7 +595,6 @@ static qbool Start(void)
 		Set(QWL_UPDATE_FAILED, NULL, "The update check couldn't start.");
 	}
 	return true;
-#endif
 }
 
 void QWL_Update_Check(void)
