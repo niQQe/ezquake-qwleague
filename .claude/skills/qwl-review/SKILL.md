@@ -78,9 +78,10 @@ see, or would be large, ask first. Something deliberately left goes into
 
 ## 4. Prove it
 In order, and don't stop at the first failure: fix it and rerun.
-1. The full build: `cmake --build --preset mingw64-x64-cross-release` (the
-   `ezquake`, `ezquake-hot` and `qwl_ui` targets). Our code must build
-   without warnings.
+1. The full build: `cmake --build --preset mingw64-x64-cross-release
+   --target ezquake ezquake-hot qwl_ui`. Name all three: the dev exe and the
+   DLL are `EXCLUDE_FROM_ALL`, so the preset alone builds only `ezquake`, and
+   CI builds all three. Our code must build without warnings.
 2. `tools/qwl_dev.sh check`: 0 failures, no new warnings.
 3. `tools/qwl_dev.sh test`. A touched parser needs its tests and fuzz target
    to cover the change. Touched engine or parser code: run `gcc -fanalyzer`
