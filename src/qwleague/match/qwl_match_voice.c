@@ -27,6 +27,7 @@ all of it, the bar a box under your side; on other pages the queue box
 #define MV_PAD_MIN   8
 #define MV_JOIN_W    130       // ...out of the room, JOIN VOICE in their place, this wide
 #define MV_MOCK_JOIN_S 1.5f    // (mock) joining takes this long
+#define MV_MOCK_CHURN_S 3.0    // (mock, churning) your last teammate in this long, then out as long
 #define MV_EM_DEEP   0.78f     // the bar's emblem in the room (or failed): its colour this far toward the ground
 #define MV_POP_W     280       // a teammate's panel
 #define MV_POP_H     150
@@ -49,17 +50,20 @@ typedef enum { MV_MOCK_OFF, MV_MOCK_IN, MV_MOCK_OUT, MV_MOCK_JOINING } mv_mock_t
 static mv_mock_t mv_mock;                                      // qwl_mock voice (dev): your side in voice, made up, no relay (OUT: left it, the match's still on)...
 static double mv_mock_joining;                                 // ...JOINING since when (UI_Now; 0: held there), in after MV_MOCK_JOIN_S...
 static float mv_mock_vol[QWL_MM_PLAYERS];                       // ...each teammate's volume as you've set it, plus 1 (0: not set)...
-static qbool mv_mock_mute[QWL_MM_PLAYERS];                      // ...and whether you've muted them
+static qbool mv_mock_mute[QWL_MM_PLAYERS];                      // ...whether you've muted them...
+static qbool mv_mock_churn;                                    // ...and your last teammate dropping out and back (MV_MOCK_CHURN_S)
 
 // ---- who's who
 
 // The voice's status, read once a frame whoever asks first.
 // qwl_mock voice's: your side in your channel — you, then one talking, one
 // muted, one deafened, the rest just in — their volumes and mutes yours to
-// set, as a relay's would be.
+// set, as a relay's would be; churning, your last teammate gone every
+// other MV_MOCK_CHURN_S.
 static void MatchVoice_MockStatus(void)
 {
 	const qwl_roster_t *ro = Match_Roster();
+	qbool gone = mv_mock_churn && fmod(UI_AnimTime(), 2 * MV_MOCK_CHURN_S) >= MV_MOCK_CHURN_S;   // (a loop: the clock the shots freeze)
 	int i;
 	memset(&mv, 0, sizeof(mv));
 	if (mv_mock == MV_MOCK_JOINING && mv_mock_joining && UI_Now() - mv_mock_joining >= MV_MOCK_JOIN_S) mv_mock = MV_MOCK_IN;
@@ -68,7 +72,9 @@ static void MatchVoice_MockStatus(void)
 	mv.state = QWL_VOICE_ON;
 	strlcpy(mv.channel, "team1", sizeof(mv.channel));
 	for (i = 0; i < ro->n_us && mv.npeers < QWL_VOICE_PEERS; i++) {
-		qwl_voice_peer_t *p = &mv.peers[mv.npeers++];
+		qwl_voice_peer_t *p;
+		if (gone && i == ro->n_us - 1 && !ro->p[i].me) continue;
+		p = &mv.peers[mv.npeers++];
 		p->sid = i + 1;
 		p->uid = ro->p[i].uid;
 		p->me = ro->p[i].me;
@@ -135,7 +141,23 @@ float MatchVoice_Volume(float u)
 void MatchVoice_Mock(qbool on)
 {
 	mv_mock = on ? MV_MOCK_IN : MV_MOCK_OFF;
+	mv_mock_churn = false;
 	mv_at = 0;
+}
+
+void MatchVoice_MockChurn(void)
+{
+	mv_mock = MV_MOCK_IN;
+	mv_mock_churn = true;
+	mv_at = 0;
+}
+
+qbool MatchVoice_MockPeers(qwl_voice_status_t *out)
+{
+	if (mv_mock == MV_MOCK_OFF) return false;
+	MatchVoice_Fresh();
+	*out = mv;
+	return true;
 }
 
 void MatchVoice_MockJoining(void)
@@ -156,6 +178,7 @@ void MatchVoice_Persist(qwl_persist_t *p)
 	PERSIST(p, mv_mock_joining);
 	PERSIST(p, mv_mock_vol);
 	PERSIST(p, mv_mock_mute);
+	PERSIST(p, mv_mock_churn);
 }
 
 static const qwl_voice_peer_t *MatchVoice_Peer(int uid, qbool me)

@@ -258,6 +258,7 @@ void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
+	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
 	// changed stays on, unsaved; it's SETTINGS the screen comes back to (the
 	// console over it is fine: a look at a bind isn't leaving)

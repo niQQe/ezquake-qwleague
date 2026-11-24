@@ -200,6 +200,7 @@ void  MatchVoice_Face(qwl_rect_t face, int slot);
 void  MatchVoice_Popup(void);
 void  MatchVoice_Mock(qbool on);
 void  MatchVoice_MockJoining(void);   // ...held joining (its spinner)
+void  MatchVoice_MockChurn(void);     // ...in, your last teammate dropping out and back (the join / leave cues)
 void  MatchVoice_Persist(qwl_persist_t *p);
 
 // The room (qwl_match_room.c), both the match's views' between the ready

@@ -335,7 +335,8 @@ static void Mock_Servers(int unused)
 }
 
 // Your side in voice, made up: 0 off, 1 on, 2 on with a teammate's panel up,
-// 3 left (its bar's JOIN), 4 joining.
+// 3 left (its bar's JOIN), 4 joining, 5 on with your last teammate dropping
+// out and back (the join / leave cues).
 static void Mock_Voice(int unused)
 {
 	int v = Cmd_Argc() > 2 ? atoi(Cmd_Argv(2)) : 1;
@@ -343,6 +344,7 @@ static void Mock_Voice(int unused)
 	MatchVoice_Open(v == 2 ? 1 : -1);
 	if (v == 3) MatchVoice_Click(HIT_MV_JOIN);   // (out of it, as its LEAVE does)
 	if (v == 4) MatchVoice_MockJoining();
+	if (v == 5) MatchVoice_MockChurn();
 }
 
 // The series' end on a past match (above), in a game (`end`) or straight to

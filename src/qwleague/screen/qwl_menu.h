@@ -220,7 +220,8 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // the sub-bass hit under either (louder); the announcer saying "play of the
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
 // and its blast (the web's); the splash's riser as its pieces drift in, and
-// its slam as they lock.
+// its slam as they lock; a friend's message (its toast); someone coming
+// into your voice channel, someone going.
 // Sound_Play plays one (qwl_menu_common.c); while one of its kind is still
 // sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
@@ -232,6 +233,7 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
                QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
                QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT, QWL_SND_DM,
+               QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE,
                QWL_SND_COUNT } qwl_snd_t;
 void Sound_Play(qwl_snd_t s);
 void Sound_PlayLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
@@ -360,6 +362,7 @@ qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tr
 // and that, inside the caller's UI frame.
 qbool VoiceHud_Up(void);
 void  VoiceHud_Draw(void);
+void  VoiceHud_Think(void);   // each frame: someone coming into your voice channel or going, a cue (main thread)
 
 // ---- what pages offer the rest of the screen (qwl_menu_pages.h)
 #include "qwl_menu_pages.h"

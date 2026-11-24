@@ -33,6 +33,12 @@ the menu's music):
   dm       ...a friend's message you can't see (its toast): not synthesized —
            a clean modern UI click (ElevenLabs, tools/sounds/dm-source.wav),
            its long quiet tail cut short and eased out
+  voice_join   someone coming into your voice channel: not synthesized — a
+           soft, pleasant UI swell (ElevenLabs, tools/sounds/voice-join-
+           source.wav), from its hit (its quiet rise cut) to its long tail's
+           end; yours too
+  voice_leave  ...someone going (or you): the join's sound four semitones
+           down, forwards, so its hit is as prompt
 
 The match flow's (measured off a recording of Overwatch's lobby, 60 fps, its
 audio's onsets and spectrum lined up with the frames; voice chat over it, so
@@ -269,6 +275,27 @@ def snd_dm():
     x = source('dm-source.wav')[:int(1.2 * SR)].copy()
     x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
     return x
+
+VOICE_JOIN_FROM = -20.0   # the voice join: from where it first rises this far under its peak (dB: its hit)...
+VOICE_JOIN_END = 1.15     # ...to this, its last VOICE_JOIN_EASE eased out (s)
+VOICE_JOIN_EASE = 0.35
+VOICE_JOIN_IN = 0.005     # ...its first this eased in (no click where it's cut)
+VOICE_LEAVE_DOWN = 4      # the leave: the join this many semitones down
+
+def snd_voice_join():
+    """From its hit to VOICE_JOIN_END, its tail eased out."""
+    x = source('voice-join-source.wav')
+    start = int(np.argmax(np.abs(x) > np.abs(x).max() * 10 ** (VOICE_JOIN_FROM / 20)))
+    x = x[start:int(VOICE_JOIN_END * SR)].copy()
+    x[-int(VOICE_JOIN_EASE * SR):] *= np.linspace(1, 0, int(VOICE_JOIN_EASE * SR)) ** 2
+    x[:int(VOICE_JOIN_IN * SR)] *= np.linspace(0, 1, int(VOICE_JOIN_IN * SR))
+    return x
+
+def snd_voice_leave():
+    """The join VOICE_LEAVE_DOWN semitones down (resampled: longer by as much)."""
+    x = snd_voice_join()
+    k = 2 ** (VOICE_LEAVE_DOWN / 12)
+    return np.interp(np.arange(int(len(x) * k)) / k, np.arange(len(x)), x)
 
 def snd_orb_hum():
     """The source as a loop over its last 0.5 s: some 1.4 s."""
@@ -642,6 +669,7 @@ def snd_vote_hit():
 
 SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (snd_confirm, -12.0),
           'back': (snd_back, -16.0), 'notify': (snd_notify, -14.0), 'dm': (snd_dm, -12.0), 'whoosh': (snd_whoosh, -13.0),
+          'voice_join': (snd_voice_join, -8.0), 'voice_leave': (snd_voice_leave, -8.0),
           'clock': (snd_clock, -21.0), 'rise': (snd_rise, -15.0), 'reveal': (snd_reveal, PEAK_DB),
           'reveal_last': (snd_reveal_last, PEAK_DB),
           'vs': (snd_vs, -7.0), 'queue': (snd_queue, PEAK_DB),

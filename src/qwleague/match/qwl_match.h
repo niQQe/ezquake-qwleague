@@ -40,6 +40,7 @@ qwl_match_mock.c) so it can be seen without a match.
 #define QWL_MATCH_H
 
 #include "qwl_menu.h"
+#include "qwl_voice.h"
 
 // What the screen above knows that the match's views draw with, handed in
 // each frame before any of them draws (qwl_screen.c): the flow sits under
@@ -184,5 +185,6 @@ qbool MatchVoice_Click(int id);
 void  MatchVoice_Mouse(const mouse_state_t *ms);
 void  MatchVoice_Open(int slot);      // a teammate's volume panel up, by their roster slot (-1: none)
 float MatchVoice_Volume(float u);     // a player's volume off a slider at u (0..1): 0..2, a notch at their own, to 1%
+qbool MatchVoice_MockPeers(qwl_voice_status_t *out);   // qwl_mock voice's status, as the voice's would read (false: no mock, out untouched)
 
 #endif
