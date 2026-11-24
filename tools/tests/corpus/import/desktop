@@ -1,0 +1,4 @@
+[Desktop Entry]
+Exec=/usr/bin/ezquake +qwurl %u
+[Default Applications]
+x-scheme-handler/qw=ezquake.desktop;

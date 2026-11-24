@@ -80,6 +80,11 @@ Counts are as of this file's last edit.
   `r_texture_load.c`, `r_draw.c`, `glc_framebuffer.c`, `settings_page.c`,
   `glm_framebuffer.c`. Every change site carries a `QWLeague` marker.
 
+- **Two "make the folders above a path" helpers:** `MakeDirs` (`qwl_install.c`,
+  the game folder: owner-only, POSIX) and `QWLI_MakeParents` (`qwl_import_os.c`,
+  what an import copies: 0755, both platforms). One with the mode as data
+  (`mode_t`) belongs in `qwl_install.c`, the import calling down to it.
+
 **Memory, threads, errors**
 - **Accepted: the libraries' copies of the session are freed unwiped.**
   jansson's (the session file's JSON as it's packed and parsed, request

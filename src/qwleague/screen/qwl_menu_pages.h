@@ -44,6 +44,10 @@ void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of the
 extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ...its SET UP YOUR QUAKE, QWLeague style (qwl_page_setup.c)
 void Setup_Open(void);
+
+// ---- import (qwl_page_import.c): an old ezQuake brought in
+void Import_Open(int from);   // IMPORT, back to page `from` (a qwl_tab_t) after
+void Import_FirstRun(void);   // signed in, and never offered it yet: IMPORT, once (HOME's draw, each frame)
 // ...its DEV tab, the VFX Lab (qwl_page_settings_vfxlab.c)
 void  VfxLab_Enter(void);
 void  VfxLab_Draw(qwl_rect_t page, float dt);

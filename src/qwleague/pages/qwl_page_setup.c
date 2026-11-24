@@ -34,9 +34,10 @@ enum {
 	HIT_WPBACKDROP, HIT_WPSAVE, HIT_WPOTHER,   // the prompt: over the page, SAVE / SAVE AS NEW, TRY IT OUT IN GAME / CANCEL
 	HIT_WHLOAD0, HIT_WHLOAD_LAST = HIT_WHLOAD0 + QWL_CFG_LIST - 1,   // CONFIGS: an entry's LOAD...
 	HIT_WHNAME0, HIT_WHNAME_LAST = HIT_WHNAME0 + QWL_CFG_CONFIGS - 1,   // ...RENAME (a config: listed first, so within these)
-	HIT_WHFIELD, HIT_WHOK                                            // ...the name typed, and OK
+	HIT_WHFIELD, HIT_WHOK,                                           // ...the name typed, and OK
+	HIT_WHIMPORT                                                     // ...IMPORT FROM EZQUAKE
 };
-typedef char wiz_hits_fit[(int)HIT_WHOK < (int)QWL_HITS_PLAYER ? 1 : -1];   // its ids stay under PLAYER's (qwl_page_setup.h)
+typedef char wiz_hits_fit[(int)HIT_WHIMPORT < (int)QWL_HITS_PLAYER ? 1 : -1];   // its ids stay under PLAYER's (qwl_page_setup.h)
 
 enum { WIZ_WHO, WIZ_CONTROLS, WIZ_VIEW, WIZ_WORLD, WIZ_EFFECTS, WIZ_CONFIGS, WIZ_STEPS };   // VIEW..EFFECTS: qwl_page_setup_looks.c's, in that order
 #define WIZ_LOOKS(s) ((s) >= WIZ_VIEW && (s) <= WIZ_EFFECTS)
@@ -49,7 +50,7 @@ static const char *const wiz_sub[WIZ_STEPS] = {
 	"Your weapon, your field of view and your crosshair.",
 	"Textures, flat colours, the sky and liquids, and how bright it all is.",
 	"Explosions, trails, glows and the screen's flashes.",
-	"Your config, the others in your configs folder, and every setup you saved over. LOAD puts one on.",
+	"Your config, the others in your configs folder, and every setup you saved over. LOAD puts one on. Your old ezQuake's: IMPORT.",
 };
 
 // Every setting it may change: as they're in the config (found on the way
@@ -186,6 +187,7 @@ static void Setup_Enter(void)
 	Player_Enter();
 	wiz_unsaved = false;
 	wiz_prompt = PROMPT_NONE;
+	wiz_nhist = -1;   // CONFIGS read fresh: back from IMPORT, its imported.cfg among them
 }
 
 // Left, whichever way (back, another page, the game): what's changed stays,
@@ -429,6 +431,10 @@ static void Draw_Configs(qwl_rect_t r, float dt)
 		r.y += 26;
 		r.h -= 26;
 	}
+	{   // an old ezQuake's configs (and the rest of it) brought in: IMPORT
+		qwl_rect_t top = RCutTop(&r, WP(44), WP(16));
+		UI_Button(HIT_WHIMPORT, RCutLeft(&top, WP(300), 0), BTN_MUTED, "IMPORT FROM EZQUAKE...", 0);
+	}
 	for (split = 0; split < wiz_nhist && wiz_hist[split].kind != QWL_CFG_OLD; split++) {}   // (listed configs first, then backups)
 	cw = (min(r.w, 1500.0f) - gap) / 2;
 	Wiz_Column(0, Rect(r.x, r.y, cw, r.h), 0, split, "CONFIGS", dt);
@@ -657,7 +663,11 @@ static qbool Setup_Click(int id)
 	if (WIZ_LOOKS(wiz_step) && Looks_Click(id)) return true;
 	if (wiz_naming >= 0 && id != HIT_WHFIELD && id != HIT_WHOK) wiz_naming = -1;   // a name half typed: let go
 	if (Player_Click(id)) return true;
-	if (id == HIT_WSAVE) Setup_Save();
+	if (id == HIT_WHIMPORT) {   // IMPORT, back to CONFIGS after (what's changed here stays, as leaving any way)
+		Sound_Play(QWL_SND_CONFIRM);
+		Import_Open(TAB_SETUP);
+	}
+	else if (id == HIT_WSAVE) Setup_Save();
 	else if (id == HIT_WSAVEAS) Setup_SaveAsAsk();
 	else if (id >= HIT_WHLOAD0 && id <= HIT_WHLOAD_LAST) Wiz_Load(id - HIT_WHLOAD0);
 	else if (id >= HIT_WHNAME0 && id <= HIT_WHNAME_LAST) {   // a name to type, in the row

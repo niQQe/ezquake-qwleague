@@ -1,6 +1,7 @@
 /*
 QWLeague's own art (pictures, fonts, models, streams, sounds), readable from
-any thread: <basedir>/qwleague, its pk3s and loose files — see qwl_pack.c.
+any thread: a qwleague/ folder (the install's, else the game folder's), its
+pk3s and loose files — see qwl_pack.c.
 */
 
 #ifndef QWL_PACK_H

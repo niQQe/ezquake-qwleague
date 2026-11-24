@@ -15,6 +15,7 @@ See qwl_host.h.
 #include "qwl_model3d.h"
 #include "qwl_orb.h"
 #include "qwl_pack.h"
+#include "qwl_import.h"
 #include "qwl_picload.h"
 #ifndef CLIENTONLY
 #include "server.h"
@@ -52,6 +53,7 @@ static const char *commands[] = {
 	"menu_qwleague",  // open the screen
 	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
 	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (dev; the shots)
 	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
 	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
 	"qwl_splash",     // the start's splash again (to record it)
@@ -762,6 +764,7 @@ void QWL_Host_Init(void)
 	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
 	// animated cover). The API starts its own pool in QWL_API_Init.
 	QWL_Clip_Init();   // (its lock, before any job of its)
+	QWL_Import_Init();   // (...as the import's)
 	QWL_Orb_Init();
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I

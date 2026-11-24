@@ -62,6 +62,11 @@ char  *va(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 double Sys_DoubleTime(void);
 void   COM_StripExtension(const char *in, char *out, int out_size);
 void   Cmd_AddCommand(char *name, void (*fn)(void));
+// client.h, fs.h: what the import's frame reads and calls (QWL_Import_Frame)
+typedef enum { ca_disconnected, ca_demostart, ca_connected, ca_onserver, ca_active } cactive_t;
+typedef struct { cactive_t state; } client_static_t;
+extern client_static_t cls;
+void   FS_ReloadPackFilesKeepGamedir(void);
 int    Cmd_Argc(void);
 char  *Cmd_Argv(int i);
 

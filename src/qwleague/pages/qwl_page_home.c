@@ -298,6 +298,7 @@ static void Draw_HomePanel(float dt)
 static void Draw_Home(float dt)
 {
 	float m = max(48.0f, CW * 0.06f), y, e = Hm_In(0.15f + 4 * HM_IN_STEP);   // (e: the news after the copy's lines)
+	Import_FirstRun();   // (signed in the first time, landing here: the import of an old ezQuake offered, once)
 	Draw_HomeGround(Hm_In(0));
 	Draw_Embers(Rect(0, 0, CW, CH), HM_EMBERS, Hm_In(0.1f));
 	y = Draw_HomeCopy(m, BAR_H + 70);

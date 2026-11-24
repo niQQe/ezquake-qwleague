@@ -92,6 +92,11 @@ vfsfile_t *FS_OpenVFS(const char *filename, char *mode,relativeto_t relativeto);
 // QWLeague (qwl_host.c's crosshairs): declared here, was file-local in fs.c. Every file matching match
 // ("dir/*.ext") on the search path, paks and pk3s too: func(name, size, parm) each, 1 to go on.
 void FS_EnumerateFiles (char *match, int (*func)(char *, int, void *), void *parm);
+// QWLeague (qwl_import.c): every path's paks and pk3s loaded again (files
+// copied in while running: an import's), the game dir kept as it was, where
+// fs_restart's re-adding leaves it at the last path it re-added. Call it not
+// connected: fs_restart reconnects a game.
+void FS_ReloadPackFilesKeepGamedir(void);
 
 // TCP VFS file
 vfsfile_t *FS_OpenTCP(char *name);

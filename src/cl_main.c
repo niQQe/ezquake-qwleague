@@ -72,10 +72,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_performance.h"
 #include "r_program.h"
 #include "demo_spawnwarn.h"
-#include "qwl_api.h"   // QWLeague: the screen's, the API's, the clips' and voice's frames
+#include "qwl_api.h"   // QWLeague: the screen's, the API's, the clips', voice's and the import's frames
 #include "qwl_host.h"
 #include "qwl_voice.h"
 #include "qwl_screen.h"
+#include "qwl_import.h"
 
 extern qbool ActiveApp, Minimized;
 
@@ -2582,6 +2583,7 @@ void CL_Frame(double time)
 	qbool need_server_frame = false;
 
 	QWL_Clip_Frame();   // a clip replay's start / camera / end (qwl_clip.c)
+	QWL_Import_Frame();   // QWLeague: an import done, the filesystem reloaded (qwl_import.c)
 	QWL_Ambience_Frame();   // the QWLeague screen's ambience (qwl_host.c)
 	QWL_Voice_Frame();      // voice chat: settings to its worker, auto-join (qwl_voice.c)
 	QWL_Host_PreviewFrame();   // SET UP MY QUAKE's live preview: its rect, its own game (qwl_host.c)

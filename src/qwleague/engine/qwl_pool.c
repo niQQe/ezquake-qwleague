@@ -7,7 +7,7 @@ QWLeague worker pools — see qwl_pool.h.
 #include <SDL_atomic.h>
 #include <SDL_timer.h>
 
-#define QWL_JOBS_THREADS 3   // a replay's download, its assets, a sign-in: all at once at worst
+#define QWL_JOBS_THREADS 3   // a replay's download, its assets, a sign-in, an import (minutes): three at once, a fourth waits
 
 #define DRAIN_POLL_MS    5   // a drain looks again this often
 

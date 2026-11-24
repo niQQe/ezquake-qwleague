@@ -750,6 +750,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_play_maps.c
         ${QWL_DIR}/pages/qwl_page_play_custom.c
         ${QWL_DIR}/pages/qwl_page_play_series.c
+        ${QWL_DIR}/pages/qwl_page_import.c
         ${QWL_DIR}/pages/qwl_page_profile.c
         ${QWL_DIR}/pages/qwl_page_profile_achievements.c
         ${QWL_DIR}/pages/qwl_page_profile_mastery.c
@@ -812,6 +813,10 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_config.c
         ${QWL_DIR}/engine/qwl_host.c
         ${QWL_DIR}/engine/qwl_host_io.c
+        ${QWL_DIR}/engine/qwl_import.c
+        ${QWL_DIR}/engine/qwl_import_os.c
+        ${QWL_DIR}/engine/qwl_import_parse.c
+        ${QWL_DIR}/engine/qwl_install.c
         ${QWL_DIR}/engine/qwl_model3d.c
         ${QWL_DIR}/engine/qwl_model3d_parse.c
         ${QWL_DIR}/engine/qwl_orb.c

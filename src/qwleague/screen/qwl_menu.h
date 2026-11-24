@@ -48,8 +48,9 @@ typedef struct {
 #define QWL_MODES 7
 
 // TAB_SETTINGS is the cog's page, outside the TAB cycle; TAB_SETUP, its
-// SET UP MY QUAKE wizard, too.
-typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN, TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_SETUP, TAB_COUNT } qwl_tab_t;
+// SET UP MY QUAKE wizard, too; and TAB_IMPORT, the import of an old ezQuake.
+typedef enum { TAB_PLAY, TAB_LADDER, TAB_SHOP, TAB_PROFILE, TAB_HOME, TAB_CLANS, TAB_CLIPS, TAB_SETTINGS, TAB_MATCH, TAB_TOURN,
+               TAB_RECENT, TAB_ACTIVE, TAB_SCHEDULE, TAB_SETUP, TAB_IMPORT, TAB_COUNT } qwl_tab_t;
 
 // ---------------------------------------------------------------------------
 // hit ids (qwl_ui regions)
@@ -82,7 +83,8 @@ enum {
 	QWL_HITS_FLOW = 23000,  // the matchmaking flow's views (qwl_match_internal.h)
 	QWL_HITS_CHAT = 24000,  // a conversation, in the friends panel (qwl_chat.c)
 	QWL_HITS_NEWS = 25000,  // the patch notes (qwl_news.c)
-	QWL_HITS_HANDOFF = 26000   // the replay hand-off (qwl_handoff.c)
+	QWL_HITS_HANDOFF = 26000,  // the replay hand-off (qwl_handoff.c)
+	QWL_HITS_IMPORT = 27000    // the import of an old ezQuake (qwl_page_import.c)
 };
 
 // ---- pages
@@ -135,7 +137,8 @@ typedef struct {
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
-                        page_match, page_clans, page_tourn, page_settings, page_recent, page_active, page_schedule, page_setup;
+                        page_match, page_clans, page_tourn, page_settings, page_recent, page_active, page_schedule, page_setup,
+                        page_import;
 
 // Live-reload state (qwl_hot.c): a signature pass over the names and sizes,
 // then the copy — so a changed list starts fresh instead of misreading.

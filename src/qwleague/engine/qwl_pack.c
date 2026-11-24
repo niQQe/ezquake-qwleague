@@ -3,8 +3,10 @@ QWLeague's own art, readable from any thread — see qwl_pack.h. Its parser
 is qwl_pack_parse.c.
 
 Everything the client ships of its own (pictures, fonts, models, streams,
-sounds) lives in <basedir>/qwleague, apart from the player's qw/: a few pk3s
-in a release (tools/qwl_pack.py), loose files in a dev folder. The engine
+sounds) lives in a qwleague/ folder apart from the player's qw/: the
+install's (beside the exe: qwl_install.c), else the game folder's (a build
+run from its own folder with -basedir naming a dev folder). A few pk3s in a
+release (tools/qwl_pack.py), loose files in a dev folder. The engine
 searches that folder above the player's own (fs.c), which covers what it
 loads itself (sounds, charsets). Our loaders read on workers, where the
 engine's zip reader can't go (vfs_zip.c: one open entry an archive, the main
@@ -22,6 +24,7 @@ there is one.
 #include "qwl_pack.h"
 #include "qwl_host.h"
 #include "qwl_pack_internal.h"
+#include "qwl_install.h"
 
 #include <sys/stat.h>
 
@@ -40,7 +43,7 @@ typedef struct {
 // Written by QWL_Pack_Mount alone, on the main thread before any worker
 // starts; read-only after, so any thread reads it without a lock.
 static struct {
-	char        root[MAX_OSPATH];                       // <basedir>/qwleague
+	char        root[MAX_OSPATH];                       // <install or game folder>/qwleague (ArtRoot)
 	char        archives[PACK_ARCHIVES][MAX_OSPATH];    // their paths, in name order: a later one wins
 	int         num_archives;
 	pack_file_t files[PACK_FILES];                      // sorted by name, each name once
@@ -156,17 +159,29 @@ static void SortIndex(void)
 	pk.num_files = n;
 }
 
+// The art folder into pk.root: the install's when it has one, else the game
+// folder's. False, with a note, when neither path fits.
+static qbool ArtRoot(void)
+{
+	char install[MAX_OSPATH];
+	struct stat st;
+	if (QWL_Install_Dir(install, sizeof(install)) && snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, install) < (int)sizeof(pk.root)
+	    && stat(pk.root, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR) {
+		return true;
+	}
+	if (snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, com_basedir) < (int)sizeof(pk.root)) return true;
+	pk.root[0] = '\0';
+	Note("the game folder's path is too long for %s", PACK_DIR);
+	return false;
+}
+
 const char *QWL_Pack_Mount(void)
 {
 	dir_t d;
 	int i;
 
 	memset(&pk, 0, sizeof(pk));   // (the filesystem's second try mounts again)
-	if (snprintf(pk.root, sizeof(pk.root), "%s/" PACK_DIR, com_basedir) >= (int)sizeof(pk.root)) {
-		pk.root[0] = '\0';
-		Note("the game folder's path is too long for %s", PACK_DIR);
-		return NULL;
-	}
+	if (!ArtRoot()) return NULL;
 	d = Sys_listdir(pk.root, PACK_MATCH, SORT_BY_NAME);
 	for (i = 0; i < d.numfiles; i++) {
 		if (!d.files[i].isdir) MountArchive(d.files[i].name);

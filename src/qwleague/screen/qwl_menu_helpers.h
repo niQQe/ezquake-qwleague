@@ -46,6 +46,7 @@ const char *FmtDelta(int d);           // "+12", "-4", "0"
 const char *FmtClock(double secs);     // "4:07"
 const char *FmtThousands(int n);       // "1,234,567"
 const char *FmtK(int n);               // "12.3k", "1.2M"
+const char *FmtBytes(int64_t n);       // "840 KB", "12.4 MB", "3.1 GB"; "?" below 0
 const char *FmtDate(double when, const char *fmt);   // strftime in your own time, caps; "" when it can't be
 const char *FmtAgo(double when);       // "3 DAYS AGO"; older, its date
 // A series' length as the pages say it: "BEST OF 3", "GAME OF 2" (fixed: every

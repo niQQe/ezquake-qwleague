@@ -11,13 +11,14 @@ API).
 ## What is in the fork
 
 All of the client's own code is under `src/qwleague/`, a folder per layer.
-Everything else in `src/` is upstream ezQuake. It reaches ours through five
+Everything else in `src/` is upstream ezQuake. It reaches ours through seven
 headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`,
-`qwl_pack.h`) and a handful of calls, each marked `QWLeague` where it sits:
+`qwl_pack.h`, `qwl_install.h`, `qwl_import.h`) and a handful of calls, each
+marked `QWLeague` where it sits:
 
 - **Frame and shutdown calls:** `cl_main.c` calls `QWL_Clip_Frame`,
-  `QWL_Ambience_Frame`, `QWL_Voice_Frame`, `QWL_Host_PreviewFrame`,
-  `QWL_API_Frame` and `Menu_QWLeague_Frame`; `host.c` calls
+  `QWL_Import_Frame`, `QWL_Ambience_Frame`, `QWL_Voice_Frame`,
+  `QWL_Host_PreviewFrame`, `QWL_API_Frame` and `Menu_QWLeague_Frame`; `host.c` calls
   `QWL_Voice_Shutdown` and `QWL_API_Shutdown` (every request, download and
   wait of ours told to end, and their workers drained, before curl's
   cleanup, which it skips while one is still running), and reads `qwl_startui` (as do `console.c` and
@@ -31,12 +32,15 @@ headers (`qwl_screen.h`, `qwl_host.h`, `qwl_api.h`, `qwl_voice.h`,
   `fs.c` before) for `QWL_Host_Crosshairs`.
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
   match's end in slow motion).
-- **Our art's folder:** `fs.c` calls `QWL_Pack_Mount` at start and puts the
-  folder it returns, `<basedir>/qwleague`, on the search path above the
-  player's own (`FS_AddArtDirectory`, ours, beside `FS_AddHomeDirectory`,
-  whose check against adding a folder twice only knows the home dir).
+- **Our folders:** `fs.c` takes the game folder from `QWL_Install_DataDir`
+  when `-basedir` names none (where it took the current folder), the home
+  from `QWL_Install_Home` (where it took the old ezQuake's), puts the Quake we
+  ship (`QWL_Install_ShippedQuake`) under the player's `id1` and our art's
+  folder (`QWL_Pack_Mount`) above the player's own, each with
+  `FS_AddQWLeagueDirectory` (ours, beside `FS_AddHomeDirectory`, whose check
+  against adding a folder twice only knows the home dir).
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`
-  (*Our art* below).
+  (*Our art* and *Running it* below).
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
   game. `cl_parse.c` skips it (the map itself, model 1, still has to load),
@@ -145,6 +149,7 @@ src/qwleague/
 | `qwl_page_shop.c` / `.h`, `qwl_page_shop_store.c` | SHOP: a kind's page (its grid, the drawer under a pressed tile, the covers' premium vault), your Runes and the clicks in `qwl_page_shop.c`; STORE, the landing page (the premium collection, a showcase for each kind, the legacy band) in `qwl_page_shop_store.c`; what they share in the private `qwl_page_shop.h`. |
 | `qwl_page_mocks.c` / `.h` | The example games ACTIVE, RECENT and SCHEDULE show with their mocks on (`Mock_Live`, `Mock_Feed`, `Mock_Upcoming`), out of the pages themselves. |
 | `qwl_page_settings.c` | SETTINGS, the cog: it opens on two cards every time, SET UP YOUR QUAKE (QWLeague style, `qwl_page_setup.c`) or THE FULL EXPERIENCE, ezQuake's own option pages (`menu_options.c`) as they are, ADVANCED switch and all. `qwl_settings_tab` goes straight to the options. |
+| `qwl_page_import.c` | IMPORT: a player's old ezQuake brought in, so the game looks as theirs did. A place stepped into, its steps in the top bar: FIND YOUR QUAKE (the installs found as cards: where each was found, registered or shareware; BROWSE, a folder browser drawn here, the same on every platform), WHAT COMES ALONG (each kind with its files and size, on or off; the paks always; the total against the room free; replace what's here or not), BRING IT IN (the copy's progress, STOP, then what came: copied, shared, kept, ours left alone; LOAD YOUR CONFIG, their config.cfg come in as `imported.cfg`). Each step leads with PLAY's headline (its name large, the accent label under it); the installs are cards as PLAY's queues are (a block at the left, the plate white under the pointer, USE THIS). Offered once, the first time someone's signed in (`Import_FirstRun`, from HOME's draw, the `import` pref; never in a shot pass); again from SET UP YOUR QUAKE's CONFIGS. Reads `qwl_import.c`'s status a frame at a time; `qwl_import_mock 0-5` (dev) makes each step up, for the shots. |
 | `qwl_page_setup.c` | SET UP YOUR QUAKE, QWLeague style, from SETTINGS' first card: tabs in the top bar (PLAYER, CONTROLS, VIEW, WORLD, EFFECTS, CONFIGS). What's changed applies at once, in memory only, as ezQuake's settings do; SAVE and SAVE AS NEW sit top right, beside the sub-bar, with what isn't in the config yet (`wiz_cvars` and the binds against what the config had). SAVE asks nothing: the config there is kept in the history, then written (`cfg_save`); SAVE AS NEW asks a name and keeps what's on as a new locked config (`cfg_save` to a temporary file, then named), `config.cfg` untouched; leaving with changes asks SAVE or TRY IT OUT IN GAME (ESC: they stay on, unsaved). No undo. CONFIGS (`qwl_config.c`): `config.cfg`, the configs in the configs folder (whole ones; those named here among them), the ones saved over; two columns, the configs and the backups; LOAD puts one on in memory (`cfg_load`, `config.cfg` untouched till SAVE; never asked, as ezQuake's isn't, LOADING up till the game's settled again), RENAME renames a config there (its file too); `config.cfg` and the backups: LOAD only. PLAYER (`qwl_page_setup_player.c`): three cards alike, YOU, TEAMMATES and ENEMIES, each the game's own `progs/player.mdl` on a stage, dressed as the game dresses a player (skin, forced colours, tint: `qwl_model3d.c`). |
 | `qwl_page_settings_voicelab.c` | SETTINGS' VOICE (three cards: YOUR MIC — how you talk, the meter, a try, the clean-up; DEVICES; IN A MATCH — auto join, the overlay, the keys bound in place) and DEV's VOICE LAB (join the lab, channels, echo, the room, each peer's volume and the admin's tools). |
 | `qwl_page_setup_controls.c` | SET UP YOUR QUAKE's CONTROLS: movement as keycaps and the mouse (sensitivity, a cm/360 helper, invert), shooting (YOUR KEYS as tiles, the picked one's weapons a grid of the game's own models; fire keys `+fire <priority list>`, switch keys `bind <key> +fire ...`, select keys `weapon n`, back to the shotgun after firing), team messages (a card each, with an example of what the team reads). Read off the binds as they are; every bind snapshotted as the config has it, to count what's changed. |
@@ -185,6 +190,10 @@ src/qwleague/
 | `qwl_voice_internal.h`, `qwl_voice_worker.c` | What the voice files share; voice's own worker (a pool of one), the only code touching its devices, codec and socket: the relay connection, capture and playback, mixing, the status it reports. |
 | `qwl_voice_mic.c`, `qwl_voice_jitter.c`, `qwl_voice_net.c` | Voice's parts with nothing of the engine's, each built and tested on its own (`tools/voice/`): the mic (RNNoise, the automatic level, the gate, Opus), a speaker's jitter buffer, the wire (UDP, AES-GCM, the replay window). |
 | `qwl_stun.c` / `.h` | The ping itself, with nothing of the engine's (tested and fuzzed on its own): a STUN Binding request to qwfwd on every server at once, eight rounds, the warm-up dropped, the median of the rest (the website's method, over a native socket instead of WebRTC). |
+| `qwl_import.c` / `.h` | The import of an old ezQuake (IMPORT's work): three jobs on the long-jobs pool, one at a time — FIND (the places an ezQuake may be, the Quake ones kept), PICK (what one holds, kind by kind: `rules[]`), COPY (into the game folder: the paks always; a file here kept unless replaced, one of ours never written; each file whole, through `.tmp`; paks, pictures and maps shared with the old install where they can be — a clone, else a hard link — configs always copied). Their old install is only read. A copy done, `fs_restart` (`QWL_Import_Frame`). |
+| `qwl_import_os.c`, `qwl_import_internal.h` | ...the operating system's part: folders walked (any case: Steam's `ID1/PAK0.PAK`) and listed, files shared, the room free, and where an ezQuake may be: Windows the `qw://` handler, one running, Steam, GOG, installed programs, the usual folders on each drive; Linux and BSD the `qw://` handler (`mimeapps.list` → `.desktop` → `Exec=`), `/proc`, Steam, the usual folders; macOS Steam and the usual folders. |
+| `qwl_import_parse.c` | ...the parsers of what other programs wrote (a command line's program, Steam's `libraryfolders.vdf`, a `.desktop`, a `mimeapps.list`), with nothing of the engine's, so they're tested and fuzzed on their own. |
+| `qwl_install.c` / `.h` | Where the client ships (read-only: its exe's folder, a bundle's Resources) and where the player's game folder is (writable; *Running it* below), the client's own home in it, the Quake we ship. |
 | `qwl_pack.c` / `.h` | Our own art, readable from any thread: `<basedir>/qwleague`'s pk3s, their directories read once at start into a fixed index, and its loose files (*Our art* below). |
 | `qwl_pack_parse.c`, `qwl_pack_internal.h` | The pk3s' parser (the end record, the central directory, each file's local header), with nothing of the engine's, so it's tested and fuzzed on its own. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
@@ -552,10 +561,21 @@ changed meanwhile (a sign-in or sign-out) is dropped.
 
 ## Running it
 
-The client needs `id1/pak0.pak` (shareware is enough) next to it, plus its
-own art in `qwleague/` (*Our art*): the pk3s `tools/qwl_pack.py` makes from
+The client needs `id1/pak0.pak` (shareware is enough), plus its own art in
+`qwleague/` (*Our art*): the pk3s `tools/qwl_pack.py` makes from
 `dist/qwleague/qwleague/`. The Windows package ships the exe and that folder;
 drop them into an existing Quake folder.
+
+What it ships stays where it's installed, read-only (an AppImage is sealed,
+a signed `.app` can't be written to): the exe, `qwleague/`, and the Quake we
+ship in `id1/`, searched under the player's own. What's the player's goes in
+their game folder (`qwl_install.c`): `-basedir` when given, else the exe's
+folder on Windows (a per-user, writable install), `$XDG_DATA_HOME/qwleague`
+(`~/.local/share/qwleague`) on Linux and BSD, `~/Library/Application
+Support/QWLeague` on macOS, made if missing. The client's home is
+`<game folder>/home`, never the old ezQuake's (`Documents\ezQuake`,
+`~/.ezquake`): ezQuake reads its config from the home at start, so the two
+would share one.
 
 ## Building
 

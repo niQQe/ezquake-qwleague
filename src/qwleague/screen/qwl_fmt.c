@@ -46,6 +46,14 @@ const char *FmtK(int n)
 	return n >= 1000000 ? va("%.1fM", n / 1e6) : n >= 10000 ? va("%.1fk", n / 1e3) : FmtThousands(n);
 }
 
+const char *FmtBytes(int64_t n)
+{
+	if (n < 0) return "?";
+	if (n < (int64_t)1 << 20) return va("%d KB", (int)((n + 1023) >> 10));
+	if (n < (int64_t)1 << 30) return va("%.1f MB", (double)n / (1 << 20));
+	return va("%.1f GB", (double)n / (1 << 30));
+}
+
 qbool LocalTm(time_t t, struct tm *out)
 {
 	// qwl-check: allow localtime ; this is the one guarded caller

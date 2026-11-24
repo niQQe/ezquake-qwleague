@@ -1,0 +1,509 @@
+/*
+The import of a player's old ezQuake — see qwl_import.h. Its siblings:
+qwl_import_os.c (the operating system's part), qwl_import_parse.c (the
+parsers), qwl_import_internal.h (what they share).
+
+Three jobs on the long-jobs pool, one at a time: FIND looks where an
+ezQuake may be (qwl_import_os.c) and keeps the folders that are Quake;
+PICK counts what one holds, kind by kind (RULES); COPY brings the kinds
+picked into the game folder. The player's old install is only ever read.
+In the game folder a file there already is kept (unless the player asks
+to replace it), one of ours is never overwritten (what qwl_pack.c ships),
+and each file lands whole or not at all (a .tmp, then moved in: kept, it's
+never moved over one that came to be there meanwhile). What the game only
+ever reads (paks, pictures, models, sounds, maps) is shared where the
+folder is on the same volume (a clone, else a hard link: no second copy on
+disk); what it may write in place (configs, demos, locs) is always copied,
+since through a link it would change the old install's file with it.
+
+A copy done, the paks and packs are loaded again on the main thread, the
+game dir kept (FS_ReloadPackFilesKeepGamedir), once the player isn't in a
+game (a reload reconnects one); their config waits for them (the page's
+LOAD YOUR CONFIG: cfg_load resets every setting first).
+*/
+
+#include "quakedef.h"
+#include "qwl_import.h"
+#include "qwl_host.h"
+#include "qwl_install.h"
+#include "qwl_pack.h"
+#include "qwl_pool.h"
+#include "qwl_import_internal.h"
+
+#include <SDL_atomic.h>
+
+#define IMPORT_CHUNK      (1 << 20)   // bytes copied at a time, between checks for a cancel
+#define IMPORT_CONFIG     "config.cfg"   // their main config...
+#define IMPORT_CONFIG_AS  "imported.cfg" // ...brought as this, beside ours (LOAD YOUR CONFIG)
+
+typedef struct {
+	qwl_import_kind_t kind;
+	const char       *dir;     // under the install, in any case
+	const char       *ext;     // only files ending so (NULL: any)
+	qbool             deep;    // its folders too
+	qbool             share;   // shared where it can be (the game never writes it in place), else copied
+} rule_t;
+
+static const rule_t rules[] = {
+	{ .kind = QWL_IMPORT_GAME,     .dir = "id1",              .ext = ".pak", .share = true },
+	{ .kind = QWL_IMPORT_CONFIGS,  .dir = "ezquake/configs",  .ext = ".cfg", .deep = true },   // (no autoexec: it'd run at start)
+	{ .kind = QWL_IMPORT_SKINS,    .dir = "qw/skins",         .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_SKINS,    .dir = "ezquake/skins",    .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_TEXTURES, .dir = "qw/textures",      .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_TEXTURES, .dir = "ezquake/textures", .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_TEXTURES, .dir = "id1/textures",     .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_MODELS,   .dir = "qw/progs",         .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_SOUNDS,   .dir = "qw/sound",         .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_SOUNDS,   .dir = "ezquake/sound",    .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_HUD,      .dir = "qw/gfx",           .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_HUD,      .dir = "ezquake/gfx",      .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_HUD,      .dir = "qw/particles",     .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_HUD,      .dir = "ezquake/particles", .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_HUD,      .dir = "qw/locs",          .deep = true },   // (locations_savefile writes one)
+	{ .kind = QWL_IMPORT_HUD,      .dir = "id1/locs",         .deep = true },
+	{ .kind = QWL_IMPORT_MAPS,     .dir = "qw/maps",          .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_MAPS,     .dir = "id1/maps",         .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_PACKS,    .dir = "qw",               .ext = ".pk3", .share = true },
+	{ .kind = QWL_IMPORT_PACKS,    .dir = "ezquake",          .ext = ".pk3", .share = true },
+	{ .kind = QWL_IMPORT_PACKS,    .dir = "id1",              .ext = ".pk3", .share = true },
+	{ .kind = QWL_IMPORT_DEMOS,    .dir = "qw/demos",         .deep = true },   // (a record under its name writes it)
+	{ .kind = QWL_IMPORT_DEMOS,    .dir = "ezquake/demos",    .deep = true },
+	{ .kind = QWL_IMPORT_DEMOS,    .dir = "ezquake/screenshots", .deep = true },
+};
+#define NUM_RULES ((int)(sizeof(rules) / sizeof(rules[0])))
+
+static SDL_mutex          *im_lock;     // guards im, im_busy and im_reload (QWL_Import_Init)
+static qwl_import_status_t im;          // ...what the page reads
+static qbool               im_busy;     // ...a job running (one at a time)
+static qbool               im_reload;   // ...a copy done: a reload owed (QWL_Import_Frame)
+static SDL_atomic_t        im_cancel;   // the running job asked to stop
+
+// A copy's own, handed to its job: what to bring, where from and to.
+typedef struct {
+	int   gen;
+	char  from[MAX_OSPATH];
+	char  to[MAX_OSPATH];                  // the game folder (com_basedir, read on the main thread)
+	qbool want[QWL_IMPORT_KINDS];
+	qbool replace;
+} copy_job_t;
+
+// ---------------------------------------------------------------------------
+// state
+
+void QWL_Import_Init(void)
+{
+	if (!(im_lock = SDL_CreateMutex())) Com_Printf("&cf00qwl&r: import: no lock (%s): no import this session\n", SDL_GetError());
+}
+
+void QWL_Import_Status(qwl_import_status_t *out)
+{
+	if (!im_lock) {
+		memset(out, 0, sizeof(*out));
+		out->state = QWL_IMPORT_FAILED;
+		strlcpy(out->why, "The import couldn't start.", sizeof(out->why));
+		return;
+	}
+	SDL_LockMutex(im_lock);
+	*out = im;
+	SDL_UnlockMutex(im_lock);
+}
+
+void QWL_Import_Cancel(void)
+{
+	SDL_AtomicSet(&im_cancel, 1);
+}
+
+// Starts a job for the next state (under nothing): false when one's running
+// or none can start. The status's gen moved, what the state's before it kept.
+static qbool Begin(qwl_import_state_t state, int *gen)
+{
+	qbool ok = false;
+	if (!im_lock) return false;
+	SDL_LockMutex(im_lock);
+	if (!im_busy) {
+		im_busy = ok = true;
+		im.state = state;
+		im.why[0] = '\0';
+		*gen = ++im.gen;
+		SDL_AtomicSet(&im_cancel, 0);   // (only for a job that starts: a cancel asked of the running one stands)
+	}
+	SDL_UnlockMutex(im_lock);
+	return ok;
+}
+
+// The job's end: its state (and why, for FAILED), the next job free to start.
+// A job whose gen moved (it can't: one at a time) still frees the slot.
+static void End(int gen, qwl_import_state_t state, const char *why)
+{
+	SDL_LockMutex(im_lock);
+	if (gen == im.gen) {
+		im.state = state;
+		if (why) strlcpy(im.why, why, sizeof(im.why));
+	}
+	im_busy = false;
+	SDL_UnlockMutex(im_lock);
+}
+
+// A job couldn't be queued: the state back to what it says, the slot freed.
+static void NotQueued(int gen)
+{
+	End(gen, QWL_IMPORT_FAILED, "The import couldn't start. Try again in a moment.");
+}
+
+// ---------------------------------------------------------------------------
+// what's a Quake folder
+
+// Two paths the same folder (slashes either way; any case on Windows).
+static qbool SamePath(const char *a, const char *b)
+{
+	for (; *a && *b; a++, b++) {
+		char x = *a == '\\' ? '/' : *a, y = *b == '\\' ? '/' : *b;
+#ifdef _WIN32
+		x = (char)tolower((unsigned char)x);
+		y = (char)tolower((unsigned char)y);
+#endif
+		if (x != y) return false;
+	}
+	while (*a == '/' || *a == '\\') a++;
+	while (*b == '/' || *b == '\\') b++;
+	return !*a && !*b;
+}
+
+// Whether dir is one of the client's own (the game folder, the install).
+static qbool Ours(const char *dir, const char *game, const char *install)
+{
+	return SamePath(dir, game) || (install[0] && SamePath(dir, install));
+}
+
+// Whether dir holds a Quake: id1's pak0, or an ezQuake's qw/ and ezquake/.
+static qbool IsQuake(const char *dir)
+{
+	char p[MAX_OSPATH], q[MAX_OSPATH];
+	if (QWLI_Resolve(dir, "id1/pak0.pak", p, sizeof(p))) return true;
+	return QWLI_Resolve(dir, "qw", p, sizeof(p)) && QWLI_IsDir(p) && QWLI_Resolve(dir, "ezquake", q, sizeof(q)) && QWLI_IsDir(q);
+}
+
+// ---------------------------------------------------------------------------
+// FIND
+
+typedef struct { int gen; char game[MAX_OSPATH]; char install[MAX_OSPATH]; } find_job_t;
+
+// A candidate kept when it's a Quake, not ours, and not found already.
+static void Keep(int gen, const qwli_candidate_t *c, const find_job_t *job)
+{
+	char pak1[MAX_OSPATH];
+	qwl_import_found_t f;
+	int i;
+	if (Ours(c->path, job->game, job->install) || !IsQuake(c->path)) return;
+	memset(&f, 0, sizeof(f));
+	strlcpy(f.path, c->path, sizeof(f.path));
+	strlcpy(f.how, c->how, sizeof(f.how));
+	f.registered = QWLI_Resolve(c->path, "id1/pak1.pak", pak1, sizeof(pak1));
+	SDL_LockMutex(im_lock);
+	for (i = 0; i < im.found_n && !SamePath(im.found[i].path, f.path); i++) {
+	}
+	if (gen == im.gen && i == im.found_n && im.found_n < QWL_IMPORT_INSTALLS) im.found[im.found_n++] = f;
+	else if (gen == im.gen && i == im.found_n) QWL_TableFull("installs found (QWL_IMPORT_INSTALLS)", QWL_IMPORT_INSTALLS);
+	SDL_UnlockMutex(im_lock);
+}
+
+static int Find_Job(void *p)
+{
+	find_job_t *job = (find_job_t *)p;
+	qwli_candidate_t *c = (qwli_candidate_t *)calloc(QWLI_CANDIDATES, sizeof(*c));   // (a worker: malloc)
+	int n, i;
+	if (!c) {
+		End(job->gen, QWL_IMPORT_FAILED, "Out of memory looking for your Quake.");
+		free(job);
+		return 0;
+	}
+	n = QWLI_Candidates(c, QWLI_CANDIDATES);
+	if (n > QWLI_CANDIDATES) {
+		QWL_TableFull("import candidates (QWLI_CANDIDATES)", QWLI_CANDIDATES);
+		n = QWLI_CANDIDATES;
+	}
+	for (i = 0; i < n && !SDL_AtomicGet(&im_cancel) && !QWL_Pool_Quitting(); i++) Keep(job->gen, &c[i], job);
+	End(job->gen, QWL_IMPORT_FOUND, NULL);
+	free(c);
+	free(job);
+	return 0;
+}
+
+void QWL_Import_Find(void)
+{
+	find_job_t *job;
+	int gen;
+	if (!Begin(QWL_IMPORT_FINDING, &gen)) return;
+	SDL_LockMutex(im_lock);
+	im.found_n = 0;
+	SDL_UnlockMutex(im_lock);
+	if (!(job = (find_job_t *)calloc(1, sizeof(*job)))) {
+		NotQueued(gen);
+		return;
+	}
+	job->gen = gen;
+	strlcpy(job->game, com_basedir, sizeof(job->game));
+	QWL_Install_Dir(job->install, sizeof(job->install));   // ("" when unknown: only the game folder is ours then)
+	if (!QWL_Jobs_Run(Find_Job, job)) {
+		free(job);
+		NotQueued(gen);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// what a rule brings
+
+// Where rel (under the rule's folder) goes in the game folder, into (dst, n):
+// the rule's folder in lower case, rel as it is; their main config as
+// IMPORT_CONFIG_AS. False when it won't fit.
+static qbool Destination(const char *game, const rule_t *r, const char *rel, char *dst, size_t n)
+{
+	char dir[MAX_QPATH];
+	const char *name = r->kind == QWL_IMPORT_CONFIGS && !strcasecmp(rel, IMPORT_CONFIG) ? IMPORT_CONFIG_AS : rel;
+	size_t i;
+	strlcpy(dir, r->dir, sizeof(dir));
+	for (i = 0; dir[i]; i++) dir[i] = (char)tolower((unsigned char)dir[i]);
+	return snprintf(dst, n, "%s/%s/%s", game, dir, name) < (int)n;
+}
+
+typedef enum { WANT_NOT, WANT_YES, WANT_OURS } want_t;
+
+// What a file the rule's walk met is to it: not its (another ending), one to
+// bring, or one of ours (a game path qwl_pack.c ships), never brought.
+static want_t Want(const rule_t *r, const char *rel)
+{
+	size_t len = strlen(rel), ext = r->ext ? strlen(r->ext) : 0;
+	char game[MAX_QPATH];
+	const char *slash = strchr(r->dir, '/');
+	if (ext && (len < ext || strcasecmp(rel + len - ext, r->ext))) return WANT_NOT;
+	// the game path: what's under the rule's folder, past its first part (qw/, id1/, ezquake/)
+	if (snprintf(game, sizeof(game), "%s%s%s", slash ? slash + 1 : "", slash ? "/" : "", rel) >= (int)sizeof(game)) return WANT_YES;
+	return QWL_Pack_Has(game) ? WANT_OURS : WANT_YES;
+}
+
+// ---------------------------------------------------------------------------
+// PICK: counting
+
+typedef struct { int gen; char from[MAX_OSPATH]; char game[MAX_OSPATH]; } scan_job_t;
+typedef struct { const rule_t *rule; int files; int64_t bytes; } count_t;
+
+static qbool Count_File(void *ctx, const char *path, const char *rel, int64_t size)
+{
+	count_t *c = (count_t *)ctx;
+	if (Want(c->rule, rel) != WANT_YES) return true;
+	c->files++;
+	c->bytes += size;
+	return !SDL_AtomicGet(&im_cancel) && !QWL_Pool_Quitting();
+}
+
+static int Scan_Job(void *p)
+{
+	scan_job_t *job = (scan_job_t *)p;
+	int files[QWL_IMPORT_KINDS] = { 0 }, i;
+	int64_t bytes[QWL_IMPORT_KINDS] = { 0 }, room;
+	char dir[MAX_OSPATH];
+	for (i = 0; i < NUM_RULES && !SDL_AtomicGet(&im_cancel); i++) {
+		count_t c = { 0 };
+		c.rule = &rules[i];
+		if (!QWLI_Resolve(job->from, rules[i].dir, dir, sizeof(dir)) || !QWLI_IsDir(dir)) continue;
+		QWLI_Walk(dir, rules[i].deep, Count_File, &c);
+		files[rules[i].kind] += c.files;
+		bytes[rules[i].kind] += c.bytes;
+	}
+	room = QWLI_Room(job->game);   // (off the lock: it asks the disk)
+	SDL_LockMutex(im_lock);
+	if (job->gen == im.gen) {
+		memcpy(im.files, files, sizeof(files));
+		memcpy(im.bytes, bytes, sizeof(bytes));
+		im.room = room;
+	}
+	SDL_UnlockMutex(im_lock);
+	End(job->gen, SDL_AtomicGet(&im_cancel) ? QWL_IMPORT_FOUND : QWL_IMPORT_SCANNED, NULL);
+	free(job);
+	return 0;
+}
+
+qbool QWL_Import_Pick(const char *path)
+{
+	char install[MAX_OSPATH];
+	scan_job_t *job;
+	int gen;
+	QWL_Install_Dir(install, sizeof(install));
+	if (!path[0] || Ours(path, com_basedir, install) || !IsQuake(path)) return false;
+	if (!Begin(QWL_IMPORT_SCANNING, &gen)) return false;
+	SDL_LockMutex(im_lock);
+	strlcpy(im.picked, path, sizeof(im.picked));
+	memset(im.files, 0, sizeof(im.files));
+	memset(im.bytes, 0, sizeof(im.bytes));
+	im.room = -1;
+	SDL_UnlockMutex(im_lock);
+	if (!(job = (scan_job_t *)calloc(1, sizeof(*job)))) {
+		NotQueued(gen);
+		return false;
+	}
+	job->gen = gen;
+	strlcpy(job->from, path, sizeof(job->from));
+	strlcpy(job->game, com_basedir, sizeof(job->game));
+	if (!QWL_Jobs_Run(Scan_Job, job)) {
+		free(job);
+		NotQueued(gen);
+		return false;
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// COPY
+
+typedef struct { const copy_job_t *job; const rule_t *rule; byte *buf; } bring_t;
+
+// Bytes done, to the page.
+static void Progress(int gen, int64_t add)
+{
+	SDL_LockMutex(im_lock);
+	if (gen == im.gen) im.done += add;
+	SDL_UnlockMutex(im_lock);
+}
+
+// One of the counts moved.
+static void Tally(int gen, int *field_in_im)
+{
+	SDL_LockMutex(im_lock);
+	if (gen == im.gen) (*field_in_im)++;
+	SDL_UnlockMutex(im_lock);
+}
+
+// src copied into dst whole (dst.tmp, then moved in: over what's there only
+// when replace), buf for its chunks: false when it couldn't be (or was
+// cancelled, or dst came to be there meanwhile), nothing left of it.
+static qbool CopyWhole(int gen, const char *src, const char *dst, byte *buf, qbool replace)
+{
+	char tmp[MAX_OSPATH];
+	FILE *in, *out;
+	size_t got;
+	qbool ok = true;
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", dst) >= (int)sizeof(tmp) || !(in = fopen(src, "rb"))) return false;
+	if (!(out = fopen(tmp, "wb"))) {
+		fclose(in);   // (only read)
+		return false;
+	}
+	while (ok && (got = fread(buf, 1, IMPORT_CHUNK, in)) > 0) {
+		ok = fwrite(buf, 1, got, out) == got && !SDL_AtomicGet(&im_cancel) && !QWL_Pool_Quitting();
+		Progress(gen, (int64_t)got);
+	}
+	ok = ok && !ferror(in) && QWL_Host_FlushFile(out);
+	fclose(in);   // (only read)
+	ok = fclose(out) == 0 && ok;
+	if (ok && (replace ? QWL_Host_ReplaceFile(tmp, dst) : QWLI_MoveNew(tmp, dst))) return true;
+	remove(tmp);   // (whatever's left of it: no half file stays)
+	return false;
+}
+
+static qbool Bring_File(void *ctx, const char *path, const char *rel, int64_t size)
+{
+	bring_t *b = (bring_t *)ctx;
+	char dst[MAX_OSPATH];
+	int gen = b->job->gen;
+
+	want_t w = Want(b->rule, rel);
+	if (SDL_AtomicGet(&im_cancel) || QWL_Pool_Quitting()) return false;
+	if (w == WANT_OURS) Tally(gen, &im.skipped);
+	if (w != WANT_YES) return true;
+	if (!Destination(b->job->to, b->rule, rel, dst, sizeof(dst)) || !QWLI_MakeParents(dst)) {
+		Tally(gen, &im.failed);
+		return true;
+	}
+	if (!b->job->replace && QWLI_Exists(dst)) {   // (anything there, readable or not: kept)
+		Tally(gen, &im.kept);
+		Progress(gen, size);
+		return true;
+	}
+	if (b->rule->share && !b->job->replace && QWLI_Share(path, dst)) {
+		Tally(gen, &im.linked);
+		Progress(gen, size);
+		return true;
+	}
+	if (CopyWhole(gen, path, dst, b->buf, b->job->replace)) Tally(gen, &im.copied);
+	else Tally(gen, &im.failed);
+	return true;
+}
+
+static int Copy_Job(void *p)
+{
+	copy_job_t *job = (copy_job_t *)p;
+	char dir[MAX_OSPATH];
+	bring_t b;
+	int i;
+
+	b.job = job;
+	if (!(b.buf = (byte *)malloc(IMPORT_CHUNK))) {
+		End(job->gen, QWL_IMPORT_FAILED, "Out of memory copying your Quake.");
+		free(job);
+		return 0;
+	}
+	for (i = 0; i < NUM_RULES && !SDL_AtomicGet(&im_cancel) && !QWL_Pool_Quitting(); i++) {
+		if (!job->want[rules[i].kind] || !QWLI_Resolve(job->from, rules[i].dir, dir, sizeof(dir)) || !QWLI_IsDir(dir)) continue;
+		b.rule = &rules[i];
+		QWLI_Walk(dir, rules[i].deep, Bring_File, &b);
+	}
+	free(b.buf);
+	SDL_LockMutex(im_lock);
+	if (job->gen == im.gen) im_reload = true;   // (cancelled too: what was copied is in)
+	SDL_UnlockMutex(im_lock);
+	End(job->gen, SDL_AtomicGet(&im_cancel) ? QWL_IMPORT_SCANNED : QWL_IMPORT_DONE, NULL);
+	free(job);
+	return 0;
+}
+
+qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
+{
+	copy_job_t *job;
+	int gen, i;
+	int64_t total = 0;
+	if (!(job = (copy_job_t *)calloc(1, sizeof(*job)))) return false;
+	if (!Begin(QWL_IMPORT_COPYING, &gen)) {
+		free(job);
+		return false;
+	}
+	SDL_LockMutex(im_lock);
+	strlcpy(job->from, im.picked, sizeof(job->from));
+	for (i = 0; i < QWL_IMPORT_KINDS; i++) {
+		job->want[i] = i == QWL_IMPORT_GAME || want[i];   // (the paks always)
+		if (job->want[i]) total += im.bytes[i];
+	}
+	im.total = total;
+	im.done = 0;
+	im.copied = im.linked = im.kept = im.skipped = im.failed = 0;
+	SDL_UnlockMutex(im_lock);
+	job->gen = gen;
+	job->replace = replace;
+	strlcpy(job->to, com_basedir, sizeof(job->to));
+	if (!job->from[0] || !QWL_Jobs_Run(Copy_Job, job)) {
+		free(job);
+		NotQueued(gen);
+		return false;
+	}
+	return true;
+}
+
+void QWL_Import_Frame(void)
+{
+	qbool reload;
+	if (!im_lock || cls.state != ca_disconnected) return;   // (in a game: a reload reconnects it; after it, then)
+	SDL_LockMutex(im_lock);
+	reload = im_reload;
+	im_reload = false;
+	SDL_UnlockMutex(im_lock);
+	if (reload) FS_ReloadPackFilesKeepGamedir();   // their paks and packs in
+}
+
+// (Each folder looked into for its Quake, on the main thread: a browse's one
+// click, a local disk's few opens a folder. Not at the top: a drive or a
+// mount there may be one that's gone, and would hold the frame.)
+int QWL_Import_List(const char *dir, qwl_import_dir_t *out, int max)
+{
+	int n = QWLI_ListDirs(dir, out, max), i;
+	qbool top = !dir[0] || !strcmp(dir, "/");
+	for (i = 0; i < n; i++) out[i].quake = !top && IsQuake(out[i].path);
+	return n;
+}

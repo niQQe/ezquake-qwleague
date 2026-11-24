@@ -15,7 +15,8 @@ the qwl_ui framework, in real pixels; art is baked by tools/qwl_assets.py.
 extern cvar_t scr_scaleMenu;
 
 // The pages' names as qwl_tab takes them, by tab.
-static const char *const qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH", "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP" };
+static const char *const qwl_tab_name[TAB_COUNT] = { "PLAY", "LADDER", "SHOP", "PROFILE", "HOME", "CLANS", "CLIPS", "SETTINGS", "MATCH",
+                                                      "TOURNAMENTS", "RECENT", "ACTIVE", "SCHEDULE", "SETUP", "IMPORT" };
 
 qwl_tab_t    tab = TAB_HOME;     // the client opens on the landing page
 TRANSIENT static double       last_frame = 0;
@@ -34,13 +35,13 @@ TRANSIENT static double       hover_at;
 
 #define PG_IN    0.12f
 
-// Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH and the
-// cog's SETTINGS and SETUP sit outside the nav.)
+// Every page, by tab. (HOME, PLAY ... in qwl_tab_t order; MATCH, the cog's
+// SETTINGS and SETUP, and IMPORT sit outside the nav.)
 static const qwl_page_t *const pages[TAB_COUNT] = {
 	[TAB_PLAY] = &page_play, [TAB_LADDER] = &page_ladder, [TAB_SHOP] = &page_shop, [TAB_PROFILE] = &page_profile,
 	[TAB_HOME] = &page_home, [TAB_CLANS] = &page_clans, [TAB_CLIPS] = &page_clips, [TAB_SETTINGS] = &page_settings,
 	[TAB_MATCH] = &page_match, [TAB_TOURN] = &page_tourn, [TAB_RECENT] = &page_recent, [TAB_ACTIVE] = &page_active, [TAB_SCHEDULE] = &page_schedule,
-	[TAB_SETUP] = &page_setup,
+	[TAB_SETUP] = &page_setup, [TAB_IMPORT] = &page_import,
 };
 
 static const qwl_page_t *Page(int t)
@@ -185,6 +186,11 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_settings_tab 7",                "qwl_settings_voice" },
 	{ "qwl_mock lobby 4on4",               "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
 	{ "qwl_tab setup",                     "qwl_setup" },           // SET UP YOUR QUAKE, on PLAYER
+	{ "qwl_tab import",                    "qwl_import" },          // IMPORT, finding this computer's ezQuakes
+	{ "qwl_import_mock 2",                 "qwl_import_found" },    // ...its steps made up: three found
+	{ "qwl_import_mock 3",                 "qwl_import_choose" },   // ...WHAT COMES ALONG, counted
+	{ "qwl_import_mock 4",                 "qwl_import_bring" },    // ...BRING IT IN, part way
+	{ "qwl_import_mock 5",                 "qwl_import_done" },     // ...and done
 	{ "qwl_settings_tab 8",                "qwl_settings_vfxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
