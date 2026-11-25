@@ -53,6 +53,14 @@ marked `QWLeague` where it sits:
 - **Scoreboard:** `sbar.c` and `cl_screen.c` (the intermission's board) draw
   no board of their own while the match's end views are over the game
   (`QWL_Host_EndOverlayUp`: they draw theirs).
+- **Screen copies after a restart** (a fix): `glm_framebuffer.c` and
+  `glc_framebuffer.c` forget their screen-copy textures (upstream's
+  post-process copy; ours for the world's gamma and orb's warps) when
+  `vid_restart_count` moves (`ScreenTexturesForget`). Stock ezQuake keeps
+  the post-process copy's reference across a `vid_restart` and, finding it
+  the wrong size, deletes whatever texture holds that slot now (after an
+  import's restart, UI text's glyph page: blocks). `glc_bloom.c` forgets
+  its textures the same way with bloom off too (stock: only with it on).
 - **Engine defaults changed:** `s_khz` 44 (stock 11, `snd_main.c`),
   `MAX_MULTI_IMAGE_BATCH` 16384 (4096, `glm_draw.h`), and `qwl/` sounds kept
   stereo (`snd_mem.c`).
