@@ -10,7 +10,10 @@ tools/qwl_release.py); its version goes with every request to the API
 (X-QWL-Client). Every release is required. A job asks the API for the
 newest release of this platform at start, when a request is refused as old
 (426) and when a release is published (its event, put off a moment at
-random); newer, the files it changed are fetched from the files' bucket
+random). Newer at start, it's fetched there and then; found later on, it's
+only AVAILABLE: the player is told (the screen locks till they update), and
+it's fetched when they say (QWL_Update_Go). Fetched, the files it changed
+come from the files' bucket
 (files_base/<sha256>, qwl_download.c), each hashed as it comes and refused
 unless it's the hash the API's list names (a stolen bucket key can't reach
 a player), and staged beside its file as <file>.new. The new index is
@@ -20,9 +23,9 @@ program is swapped once all the files are in: on Windows the exe (it can't
 be overwritten while it runs, but can be renamed: the old as .old, gone the
 next start), on Linux the AppImage (QWLeague.AppImage in a release).
 
-Then the screen, once no match is under way, has the client quit and start
-itself again (QWL_Update_Restart), and that start puts the staged files in
-place before any archive is mounted (QWL_Update_Apply, from fs.c).
+Then the screen has the client quit and start itself again
+(QWL_Update_Restart), and that start puts the staged files in place before
+any archive is mounted (QWL_Update_Apply, from fs.c).
 
 Only an install updates: a dev folder has no index, and a dev build
 (QWL_HOT), a shot pass and qwl_update 0 never ask. On Linux the AppImage is
@@ -82,6 +85,9 @@ static SDL_atomic_t up_required;               // QWL_Update_Required's (any thr
 static double      up_failed_at;              // main thread: when the last check failed (Sys_DoubleTime), for the retry
 static double      up_due_at;                 // main thread: a release's event, the check it asks for due then (0: none)
 static qwl_update_state_t up_last;            // ...the state the last frame saw
+// What a check is for: told AVAILABLE only (later on, the server's word), or
+// fetched as well, at start or because the player said so.
+typedef enum { CHECK_ONLY, CHECK_AT_START, CHECK_GO } check_kind_t;
 
 // A restart's (main thread, then the exit's handler: Relaunch).
 static char  up_relaunch[MAX_OSPATH];
@@ -99,6 +105,7 @@ typedef struct {
 	char exe_rel[64];         // ...its path in a release
 	char path[96];            // the API's manifest for this platform
 	qbool bootstrap;          // no index yet: everything is fetched (an AppImage's first start)
+	qbool fetch;              // a newer one fetched (at start, the player's go); else only AVAILABLE
 } check_job_t;
 
 // One file on its way: where it's from, the bytes before it, its hash as it comes.
@@ -533,6 +540,7 @@ static int Check_Job(void *p)
 		Set(QWL_UPDATE_FAILED, NULL, "This install's index couldn't be read.");
 	}
 	else if (!job->bootstrap && !strcmp(have->version, want->version)) Current(want->version);
+	else if (!job->fetch) Set(QWL_UPDATE_AVAILABLE, want->version, "");   // (the player's to say: QWL_Update_Go)
 	else if (FetchAll(job, have, want, text, why, sizeof(why))) Set(QWL_UPDATE_READY, want->version, NULL);
 	else Set(QWL_UPDATE_FAILED, NULL, why);
 	free(have);
@@ -571,9 +579,9 @@ static void RunningExe(check_job_t *job)
 #endif
 }
 
-// A check started (a job), when this is an install that updates: false,
-// nothing started, else.
-static qbool Start(void)
+// A check of `kind` started (a job), when this is an install that updates:
+// false, nothing started, else.
+static qbool Start(check_kind_t kind)
 {
 	const char *boot = getenv("QWL_UPDATE_BOOTSTRAP");
 	char index[MAX_OSPATH];
@@ -588,8 +596,14 @@ static qbool Start(void)
 	strlcpy(job->game, com_basedir, sizeof(job->game));
 	strlcpy(job->path, "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM, sizeof(job->path));
 	job->bootstrap = !installed;
+	job->fetch = kind != CHECK_ONLY;
 	RunningExe(job);
-	Set(QWL_UPDATE_CHECKING, "", "");
+	SDL_LockMutex(up_lock);
+	up.at_start = kind == CHECK_AT_START;   // (before the job runs: it may finish at once)
+	up.go = kind == CHECK_GO;
+	up.done = up.total = 0;   // (an earlier try's sizes never shown for this one)
+	SDL_UnlockMutex(up_lock);
+	Set(QWL_UPDATE_CHECKING, kind == CHECK_GO ? NULL : "", "");   // (the player's go: the version they were told stays on screen)
 	if (!QWL_Jobs_Run(Check_Job, job)) {
 		free(job);
 		Set(QWL_UPDATE_FAILED, NULL, "The update check couldn't start.");
@@ -599,7 +613,14 @@ static qbool Start(void)
 
 void QWL_Update_Check(void)
 {
-	Start();
+	Start(CHECK_AT_START);
+}
+
+void QWL_Update_Go(void)
+{
+	qwl_update_status_t st;
+	QWL_Update_Status(&st);
+	if (st.state == QWL_UPDATE_AVAILABLE || st.state == QWL_UPDATE_FAILED) Start(CHECK_GO);
 }
 
 const char *QWL_Update_Version(void)
@@ -711,7 +732,7 @@ void QWL_Update_Frame(void)
 	// asked for and not under way: a check (none to start: no install to
 	// update, a dev folder or build, and nothing asked for any more)
 	if (st.required && (st.state == QWL_UPDATE_OFF || st.state == QWL_UPDATE_CURRENT
-	                    || (st.state == QWL_UPDATE_FAILED && Sys_DoubleTime() - up_failed_at >= UPDATE_RETRY_S)) && !Start()) {
+	                    || (st.state == QWL_UPDATE_FAILED && Sys_DoubleTime() - up_failed_at >= UPDATE_RETRY_S)) && !Start(CHECK_ONLY)) {
 		SDL_LockMutex(up_lock);
 		up.required = false;
 		SDL_UnlockMutex(up_lock);

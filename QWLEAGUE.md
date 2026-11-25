@@ -206,7 +206,7 @@ src/qwleague/
 | `qwl_orb_hud.c` | The HUD's `orb` element (`hud_orb_*`, registered from `hud_common.c`'s `HUD_Init`): placed, scaled and moved like any other with `scr_newhud 1`, and drawn over the classic status bar too (`hud.c`'s `HUD_Draw` calls `QWL_Orb_HudClassic` with `scr_newhud 0`; `hud.h` declares upstream's `HUD_DrawObject` for it). A still round badge (`gfx/qwl/orb-hud.png` and its ring's `orb-ring.png`, `tools/qwl_orb_icon.py`): a red disc with the orb on it in white, lit when it's ready (popping once as it comes ready), greyed once it's thrown and on its cooldown, ringed while the thrown orb is stuck by its time left, draining; under it, small, the key bound to `cmd orb` (UNBOUND, red, with none); only while the server has orb mode on. |
 | `qwl_warp.c` / `.h` | Warps in the game's 3D view, held or timed at a point in the world: each frame the ones in sight are projected to the screen and the 3D view is copied and drawn back bent round them (a lens, a ripple, a pinch), only while one is up. |
 | `qwl_sha256.c` / `.h` | SHA-256 (whole, or as pieces come), base64url and hex: the sign-in's PKCE challenge, the update's files checked, a chat message's id. |
-| `qwl_update.c` / `.h` | The client keeping itself up to date (*Updates* below): at start, once, a job asks the API for the newest release; newer, its changed files fetched (`qwl_download.c`), each checked against the release's hash, and staged as `<file>.new`, the index last; the next start puts them in place before anything's mounted (`QWL_Update_Apply`, from `fs.c`). Every release is required: the install's version goes with every request (`X-QWL-Client`), a 426 or a `client_release` event starts it again (`QWL_Update_Frame`), and once it's in the client restarts itself. |
+| `qwl_update.c` / `.h` | The client keeping itself up to date (*Updates* below): at start, once, a job asks the API for the newest release; newer, its changed files fetched (`qwl_download.c`), each checked against the release's hash, and staged as `<file>.new`, the index last; the next start puts them in place before anything's mounted (`QWL_Update_Apply`, from `fs.c`). Every release is required: the install's version goes with every request (`X-QWL-Client`), a 426 or a `client_release` event asks again (`QWL_Update_Frame`): a newer one found then locks the client behind a dialog, fetched when the player says (`QWL_Update_Go`); once it's in the client restarts itself. |
 | `qwl_update_parse.c`, `qwl_update_internal.h` | ...the release's parser (the API's manifest and the install's index are one JSON), to the API's own rules: paths that stay in the game folder, real hashes, an https `files_base`. Nothing of the engine's, so it's tested and fuzzed on its own. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h` / `.c`, `qwl_avatars.h` / `.c`, `qwl_facets.h` / `.c` (`tools/qwl_assets.py`), `qwl_font.h` / `.c` (`tools/qwl_charset.py`): a table declared `extern` in the header, defined once in the `.c`. |
 | **elsewhere** | |
@@ -643,18 +643,23 @@ The update: a job fetches the newest release's list and each file that
 changed since the install's index, hashed as it comes and refused unless
 it's the list's hash (a stolen bucket key can't reach a player), staged as
 `<file>.new`, the new index staged last (an update cut short never half
-applies; what it staged is removed). Meanwhile the screen shows UPDATING
-QWLEAGUE over everything (`Update_Draw`, in `qwl_splash.c`; brought up out
-of the game's menus, its keys and clicks its own) — never over a match
-under way (a ready check, a lobby, the game: it waits, fetching, till the
-match is over) — then RESTARTING: once it's in and the player's out of a
-game and any match, the screen has the client quit (`QWL_Update_Restart`,
-its config saved) and start itself again (an `atexit` handler, after
-Windows' one-client lock is let go), and that start puts the staged files in place before
+applies; what it staged is removed). At start it's fetched there and then,
+the screen showing each step over everything once the splash has played
+(`Update_Draw`, in `qwl_splash.c`: found, downloading, installing, each a
+second at least; its keys and clicks its own), then UPDATE READY with
+RESTART NOW, pressed by itself after 5 s. Found later on (a 426, the
+event), nothing is fetched yet: the client locks behind a dialog (UPDATE
+REQUIRED, `Update_DrawLock`; nothing under it takes a key or click) till the
+player presses UPDATE AND RESTART (`QWL_Update_Go`), then the same steps
+and RESTARTING. Neither comes up over a game, a replay or a match under way
+(a ready check, a lobby: it waits till they're over). The restart has the
+client quit (`QWL_Update_Restart`, its config saved) and start itself again
+(an `atexit` handler, after Windows' one-client lock is let go), and that
+start puts the staged files in place before
 anything's mounted (`QWL_Update_Apply`, from `fs.c`; a file the old one
 still holds is tried again a moment), removing the files the old release
 had and the new one hasn't. A failed update says why and tries again
-after 30 s. `qwl_update_mock 1-3` makes its screen up (dev).
+after 30 s. `qwl_update_mock 1-5` makes it up (dev: 1-3 at start, 4-5 the lock).
 
 The running program: Windows can't overwrite the running exe but can
 rename it, so a new exe is swapped in once all the files are in (the old

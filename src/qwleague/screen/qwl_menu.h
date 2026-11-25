@@ -70,6 +70,7 @@ enum {
 	HIT_BACK,                                           // ...and the way back out of it
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
+	HIT_UPDATE_RESTART, HIT_UPDATE_GO,                  // the update's RESTART NOW, its lock's UPDATE AND RESTART (qwl_splash.c)
 	HIT_RETRY0, HIT_RETRY_LAST = HIT_RETRY0 + 7,         // TRY AGAIN: a failed fetch's (Draw_Fetch), the offline strip's, the sign-in's (Fetch_RetryId)
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
 };
@@ -306,12 +307,20 @@ void  Draw_ArrivingLogo(double since);
 void  Draw_SplashEmbers(float a);          // the splash's embers rising, a of them (the sign-in's too: they carry on from it)
 void  Splash_ReplayToSignin(void);         // the splash again, gliding into the sign-in screen whoever's signed in (qwl_mock signin intro)
 void  Splash_Key(int key);                 // a key while it's up: ESC stops qwl_splash loop
-// The update (qwl_splash.c's, on its ground): over everything while a new
-// release comes in, then RESTARTING; it takes every key and click.
+// The update (qwl_splash.c's, on its ground). At start, over everything while
+// a new release comes in, a step at a time (found, downloading, installing),
+// then UPDATE READY and RESTART NOW (by itself after a countdown); it takes
+// every key and click. Later on, a dialog that locks the client and says a
+// newer one's out (Update_DrawLock), never over a game or a match; its
+// UPDATE AND RESTART brings the steps on.
 qbool Update_Up(void);
 void  Update_Draw(void);
 void  Update_Think(void);                  // every frame: out of a game, the screen up for it
-qbool Update_Command(const char *name);   // qwl_update_mock 0-3 (dev)
+qbool Update_Command(const char *name);   // qwl_update_mock 0-5 (dev)
+qbool Update_Click(int id);               // RESTART NOW, UPDATE AND RESTART
+qbool Update_Locked(void);                // while the client runs: a new release found, the client locked behind its dialog
+void  Update_DrawLock(void);              // ...that dialog: UPDATE REQUIRED and UPDATE AND RESTART; last, over everything
+
 qbool Splash_Command(const char *name);   // qwl_splash: it again (loop: again and again)
 
 // ---- shell (qwl_menu_shell.c)

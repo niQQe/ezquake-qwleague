@@ -313,12 +313,13 @@ static void Draw_Pointer(float a)
 static qbool Draw_WholeScreen(float splash, float dt)
 {
 	float it;
-	if (splash >= 1) {
-		Splash_Draw(1);
+	if (Update_Up()) {   // a new release coming in: nothing else till it's in, the start's splash neither (an update at start is seen)
+		Update_Draw();
+		Draw_Pointer(1);   // (RESTART NOW to press)
 		return true;
 	}
-	if (Update_Up()) {   // a new release coming in: nothing else till it's in
-		Update_Draw();
+	if (splash >= 1) {
+		Splash_Draw(1);
 		return true;
 	}
 	if (QWL_Clip_Active()) {
@@ -431,6 +432,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_Handoff(dt);
 		if (qwl_fxlab.integer) Draw_FxLab();
 	}
+	Update_DrawLock();   // a new release found while the client runs: locked behind its dialog till it restarts, signed in or not
 
 	if (splash > 0) Splash_Draw(splash);
 	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
@@ -460,6 +462,7 @@ static void Activate(int id)
 		Sound_Play(QWL_SND_TICK);
 		return;
 	}
+	if (Update_Click(id)) return;   // the update's RESTART NOW, its lock's UPDATE AND RESTART, signed in or not
 	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
 	{   // the series over's NEXT, REQUEUE, MATCH REPORT (its views take the whole screen)
 		int report;
@@ -510,11 +513,11 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 {
 	const qwl_page_t *pg = Page(tab);
 	qbool console_key = key == '`' || key == '~';
+	if (!console_key && (Update_Up() || Update_Locked())) return;   // the update: nothing under it till it's in (the splash's place too)
 	if (!console_key && Splash_Up()) {   // the splash: nothing under it yet (ESC stops qwl_splash loop)
 		Splash_Key(key);
 		return;
 	}
-	if (!console_key && Update_Up()) return;   // the update: nothing under it till it's in
 	if (!console_key && Signin_Mocked()) {   // qwl_mock signin: the sign-in owns the keyboard, as signed out (ESC ends it)
 		Login_Key(key, unichar);
 		return;

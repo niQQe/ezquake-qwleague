@@ -58,7 +58,7 @@ static const char *commands[] = {
 	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
 	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
 	"qwl_splash",     // the start's splash again (to record it)
-	"qwl_update_mock",   // qwl_update_mock 0-3 - the update's screen made up: 1 fetching, 2 restarting, 3 failed (dev; the shots)
+	"qwl_update_mock",   // qwl_update_mock 0-5 - the update made up: at start 1 fetching, 2 ready, 3 failed; its lock 4, 5 failed (dev)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
