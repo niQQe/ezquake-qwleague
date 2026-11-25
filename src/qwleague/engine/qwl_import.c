@@ -83,7 +83,7 @@ static SDL_mutex          *im_lock;     // guards im, im_busy, im_reload and im_
 static qwl_import_status_t im;          // ...what the page reads
 static qbool               im_busy;     // ...a job running (one at a time)
 static qbool               im_reload;   // ...a copy done: a reload owed (QWL_Import_Frame)
-static qbool               im_config;   // ...their config came in as the client's own: its load owed with it
+static qbool               im_config;   // ...with it, their config's load (set with im_reload only: never alone)
 static SDL_atomic_t        im_cancel;   // the running job asked to stop
 
 // A copy's own, handed to its job: what to bring, where from and to.
@@ -392,11 +392,11 @@ static void Tally(int gen, int *field_in_im)
 	SDL_UnlockMutex(im_lock);
 }
 
-// Their config came in as the client's own: on with the reload.
+// Their config came in as the client's own: on with the reload (owed when the copy ends).
 static void ConfigIn(int gen)
 {
 	SDL_LockMutex(im_lock);
-	if (gen == im.gen) im.config_on = im_config = true;
+	if (gen == im.gen) im.config_on = true;
 	SDL_UnlockMutex(im_lock);
 }
 
@@ -479,7 +479,10 @@ static int Copy_Job(void *p)
 	}
 	free(b.buf);
 	SDL_LockMutex(im_lock);
-	if (job->gen == im.gen) im_reload = true;   // (cancelled too: what was copied is in)
+	if (job->gen == im.gen) {   // (cancelled too: what was copied is in)
+		im_reload = true;
+		im_config = im_config || im.config_on;   // (an earlier copy's, its reload not run yet, kept)
+	}
 	SDL_UnlockMutex(im_lock);
 	End(job->gen, SDL_AtomicGet(&im_cancel) ? QWL_IMPORT_SCANNED : QWL_IMPORT_DONE, NULL);
 	free(job);

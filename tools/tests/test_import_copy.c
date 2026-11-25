@@ -8,7 +8,7 @@ the reload; never their autoexec.cfg), leaves ours alone, and owes the paks
 and packs a reload, held while in a game; a second COPY meanwhile keeps
 what's there, their config.cfg now coming as imported.cfg beside the one
 here, and the first's config load still owed;
-FIND sees an install in a usual place and never the game folder; the browse
+a frame mid-copy loses nothing owed; FIND sees an install in a usual place and never the game folder; the browse
 lists folders and knows the Quake ones.
 */
 
@@ -25,10 +25,19 @@ lists folders and knows the Quake ones.
 
 static char tmp[64], old[MAX_OSPATH], game[MAX_OSPATH];   // (tmp short: its children fit)
 
-// The art the client ships, as qwl_pack.c would answer: everything under gfx/qwl.
+static SDL_sem      *held, *go_on;   // the copy held mid-way: told so, then let go (QWL_Pack_Has)
+static SDL_atomic_t  hold;           // armed: the copy's look at the skin (after the configs) holds it
+
+// The art the client ships, as qwl_pack.c would answer: everything under
+// gfx/qwl. Armed, asked about the skin, it holds the copy (the job's thread)
+// till the main thread has run a frame.
 qbool QWL_Pack_Has(const char *name);
 qbool QWL_Pack_Has(const char *name)
 {
+	if (!strcmp(name, "skins/base.pcx") && SDL_AtomicCAS(&hold, 1, 0)) {
+		SDL_SemPost(held);
+		SDL_SemWaitTimeout(go_on, WAIT_MS);
+	}
 	return !strncmp(name, "gfx/qwl/", 8);
 }
 
@@ -98,7 +107,12 @@ static void PickAndCopy(void)
 	CHECK(st.room != 0);
 
 	want[QWL_IMPORT_SKINS] = want[QWL_IMPORT_CONFIGS] = want[QWL_IMPORT_HUD] = want[QWL_IMPORT_TEXTURES] = true;   // maps not wanted; the paks come anyway
+	SDL_AtomicSet(&hold, 1);
 	CHECK(QWL_Import_Copy(want, false));
+	CHECK(SDL_SemWaitTimeout(held, WAIT_MS) == 0);       // the config in, the copy going on...
+	QWL_Import_Frame();                                  // ...a frame meanwhile: nothing owed yet, nothing lost
+	CHECK(qwl_test_reloads == 0 && !qwl_test_cbuf[0]);
+	SDL_SemPost(go_on);
 	st = Await(QWL_IMPORT_COPYING);
 	CHECK(st.state == QWL_IMPORT_DONE);
 	CHECK(st.failed == 0);
@@ -152,7 +166,7 @@ static void FindAndList(void)
 int main(void)
 {
 	snprintf(tmp, sizeof(tmp), "/tmp/qwl-import-XXXXXX");
-	if (!mkdtemp(tmp) || SDL_Init(0) != 0) return 2;
+	if (!mkdtemp(tmp) || SDL_Init(0) != 0 || !(held = SDL_CreateSemaphore(0)) || !(go_on = SDL_CreateSemaphore(0))) return 2;
 	snprintf(old, sizeof(old), "%s/nquake", tmp);
 	snprintf(game, sizeof(game), "%s/game", tmp);
 	mkdir(game, 0755);
