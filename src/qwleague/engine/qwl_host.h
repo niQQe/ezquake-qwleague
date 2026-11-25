@@ -20,6 +20,7 @@ extern cvar_t qwl_hexframe;     // dev: your own profile shows the Overload hex 
 extern cvar_t qwl_page_time;    // dev: freeze the page transition (secs)
 extern cvar_t qwl_ui_scale;     // UI size; smaller = more room
 extern cvar_t qwl_mouse_dpi;    // the mouse's DPI as the player gave it (nothing can read it): the cm/360's
+extern cvar_t qwl_ambience;     // the screen's ambience: 0 off .. 1 full (never louder than at game volume 0.15)
 
 // True while the QWLeague screen is up. The player's in-game look settings —
 // gamma / contrast (often pushed bright for dark maps), r_smoothtext /

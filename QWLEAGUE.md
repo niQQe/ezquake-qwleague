@@ -30,6 +30,8 @@ marked `QWLeague` where it sits:
   `QWL_Draw_CrosshairPreview` is declared in `qwl_host.h` and defined in
   `r_draw.c`. `fs.h` declares upstream's `FS_EnumerateFiles` (file-local in
   `fs.c` before) for `QWL_Host_Crosshairs`.
+- **Options menu:** `menu_options.c`'s Sound & Volume has Menu Ambience
+  (`qwl_ambience`, `qwl_host.c`'s).
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
   match's end in slow motion).
 - **Our folders:** `fs.c` takes the game folder from `QWL_Install_DataDir`
@@ -537,6 +539,7 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_mock_loading [0\|1\|2\|3]` | | Dev: every fetch shown on its way (1), failed (2) or with the server unreachable (3), whatever page is up; 0 off (alone: off / on its way). |
 | `qwl_debug` | | Print the dimensions the layout is derived from. |
 | `qwl_ui_scale` | `0.78` | UI size; smaller values shrink everything and open the layout up. |
+| `qwl_ambience` | `1` | The screen's ambience, 0 (off) to 1; never louder than at game `volume` 0.15 (a fresh install's 0.7 made it blare). The options menu's Sound & Volume: Menu Ambience. |
 | `qwl_reload` | | Re-read `gfx/qwl` pictures after a re-bake. |
 | `qwl_cfg_load <file>` | | Load a config in `configs/` (`cfg_load`), then `vid_restart` once its lines have run, so the picture's settings take (what LOAD does). |
 | `qwl_promo_time` / `qwl_page_time` | `-1` | Dev: freeze the home carousel / page transition at N seconds in (for screenshots). |

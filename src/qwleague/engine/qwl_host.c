@@ -49,6 +49,7 @@ cvar_t qwl_fxlab = { "qwl_fxlab", "0" };
 cvar_t qwl_hexframe = { "qwl_hexframe", "0" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
 cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
+cvar_t qwl_ambience     = { "qwl_ambience", "1" };
 cvar_t qwl_mouse_dpi    = { "qwl_mouse_dpi", "800" };   // the mouse's DPI as the player gave it (no API can read it): SET UP MY QUAKE's cm/360
 
 static const char *commands[] = {
@@ -719,6 +720,19 @@ qbool QWL_Host_LocalSoundPlaying(int entchannel)
 	return on;
 }
 
+// The ambience never louder than at this game volume: a fresh install's
+// volume (ezQuake's 0.7, set for gunfire) made a calm loop blare, while
+// players keep theirs far lower (0.05 is common), and there it's as baked.
+#define AMBIENCE_CAP 0.15f
+
+// The ambience's share of the channel's full level: qwl_ambience's, the cap's.
+static float Ambience_Level(void)
+{
+	float own = isfinite(qwl_ambience.value) ? bound(0.0f, qwl_ambience.value, 1.0f) : 0.0f;   // (nonsense: off, as `want` takes it)
+	float volume = s_volume.value;
+	return volume > AMBIENCE_CAP && isfinite(volume) ? own * AMBIENCE_CAP / volume : own;
+}
+
 void QWL_Ambience_Frame(void)
 {
 	static float k;              // its level: 0 silent .. 1 as baked
@@ -729,7 +743,7 @@ void QWL_Ambience_Frame(void)
 	TableFull_Say();   // what workers found full, said here
 	if (key_dest == key_menu) screen_behind = m_state == m_qwleague;
 	else if (key_dest != key_console) screen_behind = false;
-	want = screen_behind && !QWL_Clip_Active();
+	want = screen_behind && !QWL_Clip_Active() && qwl_ambience.value > 0;
 	if (!snd_initialized || !snd_started) return;
 	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
 	if (k <= 0) {
@@ -739,14 +753,17 @@ void QWL_Ambience_Frame(void)
 	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL)
 		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
 	S_LockMixer();   // (the start and stop above take it themselves)
-	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
+	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL) {
+		ch->master_vol = (int)(255 * k * Ambience_Level());   // respatialized from it every mix
+	}
 	S_UnlockMixer();
 }
 
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_page_time, &qwl_ui_scale, &qwl_mouse_dpi };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe,
+	                   &qwl_page_time, &qwl_ui_scale, &qwl_mouse_dpi, &qwl_ambience };
 	int i;
 
 	if (done) {

@@ -51,6 +51,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hud.h"
 #include "hud_common.h"
 #include "r_local.h"
+#include "qwl_host.h"   // QWLeague: qwl_ambience
 
 extern cvar_t r_farclip, gl_max_size, gl_miptexLevel;
 extern cvar_t r_bloom;
@@ -1320,6 +1321,7 @@ setting settsystem_arr[] = {
 	//Sound & Volume
 	ADDSET_SEPARATOR("Sound & Volume"),
 	ADDSET_NUMBER	("Primary Volume", s_volume, 0, 1, 0.05),
+	ADDSET_NUMBER	("Menu Ambience", qwl_ambience, 0, 1, 0.05),   // QWLeague: the screen's ambience (qwl_host.c)
 	ADDSET_BIND("Mute/Unmute", "mutesound"),
 	ADDSET_ADVANCED_SECTION(),
 	ADDSET_BOOL		("Self Volume Levels", cl_chatsound),
