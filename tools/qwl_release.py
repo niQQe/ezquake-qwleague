@@ -4,6 +4,7 @@ manifest to the API (the qwleague repo's docs/client-release.md).
 
     tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--pinned release/pinned.json] [--force] [--dry-run]
     tools/qwl_release.py <package folder> --pin release/pinned.json
+    tools/qwl_release.py dist/QWLeague-Setup.exe --setup setup/dev/QWLeague-Setup.exe
 
 What isn't in the repo is pinned: our art (qwleague/*.pk3, baked on a
 developer's machine) and the Quake we ship (id1/: the shareware pak0.pak and
@@ -25,6 +26,10 @@ where clients fetch it. It also writes the package's own install index,
 qwleague_install.json (the release it holds; the client updates only an
 install that has one, never a dev folder), which isn't itself a file of the
 release.
+
+--setup puts the installer (tools/setup/build.sh's) in the bucket at a fixed
+key, where the website links it: setup/QWLeague-Setup.exe for prod,
+setup/dev/QWLeague-Setup.exe for dev; cached briefly, as it's replaced.
 
 Every release is required (clients update and restart at once), so the API
 refuses one while a match is under way (--force: anyway, its players
@@ -51,6 +56,9 @@ import urllib.error
 import urllib.request
 
 INDEX = "qwleague_install.json"   # the install's own index: not a file of the release
+IMMUTABLE = "public, max-age=31536000, immutable"   # files/<sha256>: by content, never changes
+BRIEF = "public, max-age=300"                       # the installer: replaced by each release
+SETUP_KEY = re.compile(r"^setup/(dev/)?QWLeague-Setup\.exe$")
 PINNED_DIRS = ("qwleague/", "id1/")   # a package's files pinned by --pin: our art, the Quake we ship
 PATH_OK = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7}$")   # the API's rule
 CHUNK = 1 << 20
@@ -91,7 +99,7 @@ class LocalStore:
     def has(self, key):
         return os.path.exists(os.path.join(self.root, key))
 
-    def put(self, key, full):
+    def put(self, key, full, cache=IMMUTABLE):
         dst = os.path.join(self.root, key)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(full, "rb") as src, open(dst + ".tmp", "wb") as out:
@@ -123,10 +131,8 @@ class R2Store:
                 return False
             raise
 
-    def put(self, key, full):
-        # immutable by content: cached for a year, anywhere
-        self.s3.upload_file(full, self.bucket, key, ExtraArgs={
-            "ContentType": "application/octet-stream", "CacheControl": "public, max-age=31536000, immutable"})
+    def put(self, key, full, cache=IMMUTABLE):
+        self.s3.upload_file(full, self.bucket, key, ExtraArgs={"ContentType": "application/octet-stream", "CacheControl": cache})
 
 
 def default_version():
@@ -209,6 +215,7 @@ def main():
     ap.add_argument("--api", default="https://dev.qwleague.com", help="the API to publish to (dev unless you say)")
     ap.add_argument("--pinned", help="take the pinned files (art, id1) from this list (release/pinned.json), not the package")
     ap.add_argument("--pin", metavar="OUT", help="upload the package's pinned files (art, id1) and write their list to OUT; publish nothing")
+    ap.add_argument("--setup", metavar="KEY", help="upload the installer (package: its exe) to KEY (setup/[dev/]QWLeague-Setup.exe); publish nothing")
     ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
     ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
     ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
@@ -218,6 +225,12 @@ def main():
     store = None
     if not a.dry_run:
         store = LocalStore(os.environ["QWL_RELEASE_STORE"]) if os.environ.get("QWL_RELEASE_STORE") else R2Store()
+    if a.setup:
+        if store is None or not SETUP_KEY.match(a.setup) or not os.path.isfile(a.package):
+            sys.exit("qwl_release: --setup takes the installer's exe and setup/[dev/]QWLeague-Setup.exe, not with --dry-run")
+        store.put(a.setup, a.package, cache=BRIEF)
+        print(f"{a.package} ({os.path.getsize(a.package) / 1e6:.1f} MB) put at {a.setup}")
+        return
     if a.pin:
         if store is None:
             sys.exit("qwl_release: --pin uploads: not with --dry-run")

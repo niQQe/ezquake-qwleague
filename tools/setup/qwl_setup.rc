@@ -1,0 +1,34 @@
+// QWLeague Setup's resources: its icon, logo and fonts (qwl_setup_res.h), its
+// manifest (per-user, per-monitor DPI), its version. Paths are build.sh's:
+// it runs windres from the repo's top.
+#include <windows.h>
+#include "qwl_setup_res.h"
+
+RES_ICON      ICON   "tools/setup/qwleague.ico"
+RES_LOGO      RCDATA "assets/qwleague/gfx/qwl/_logo-mark-raw.png"
+RES_FONT_MARK RCDATA "tools/fonts/SairaCondensed-ExtraBold.ttf"
+RES_FONT_BODY RCDATA "tools/fonts/IBMPlexSans-Medium.ttf"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "tools/setup/qwl_setup.manifest"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+{
+	BLOCK "StringFileInfo"
+	{
+		BLOCK "040904B0"
+		{
+			VALUE "CompanyName", "QWLeague"
+			VALUE "FileDescription", "QWLeague Setup"
+			VALUE "FileVersion", "1.0"
+			VALUE "ProductName", "QWLeague"
+			VALUE "ProductVersion", "1.0"
+			VALUE "OriginalFilename", "QWLeague-Setup.exe"
+			VALUE "InternalName", "qwl_setup"
+		}
+	}
+	BLOCK "VarFileInfo"
+	{
+		VALUE "Translation", 0x0409, 0x04B0
+	}
+}

@@ -57,10 +57,17 @@ jobs:
           base="${{ github.event.before }}"
           if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=HEAD~1; fi
           QWL_CHECK_BASE="$base" python3 tools/qwl_check.py
+      - name: Setup (the installer), for this branch's API
+        run: tools/setup/build.sh --api ${{ github.ref_name == 'master' && 'https://qwleague.com' || 'https://dev.qwleague.com' }}
       - uses: actions/upload-artifact@v4
         with:
           name: qwleague-client-win64
           path: build-mingw64-x64-cross/Release/ezquake.exe
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwleague-setup-win64
+          path: dist/QWLeague-Setup.exe
           retention-days: 14
 
   linux:
@@ -159,6 +166,8 @@ jobs:
   # secret; the bucket's key is the repository's. What isn't in the repo (our
   # art, the shareware pak0.pak) is pinned in release/pinned.json
   # (tools/qwl_release.py --pin); the exe and the AppImage are this run's.
+  # The installer (tools/setup) goes to the bucket too, at a fixed address:
+  # setup/QWLeague-Setup.exe (prod), setup/dev/QWLeague-Setup.exe (dev).
   # QWLEAGUE.md's Updates says the rest.
   release:
     name: Release to ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
@@ -188,10 +197,19 @@ jobs:
         with:
           name: qwleague-client-linux-x86_64
           path: dist/qwleague-client-linux-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwleague-setup-win64
+          path: dist
       - name: The release tool's packages
         run: python3 -m venv .release-venv && .release-venv/bin/pip -q install boto3
       - name: The version (the day, the commit)
         run: echo "QWL_VERSION=$(date -u +%Y.%m.%d)-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+      - name: Prod's API in a prod release (the client's default is dev's till the launch)
+        if: github.ref_name == 'master'
+        run: |
+          grep -q '^#define QWL_API_DEFAULT  "https://qwleague.com"' src/qwleague/engine/api/qwl_api.c \
+            || { echo "QWL_API_DEFAULT isn't prod's (qwl_api.c): not released to prod"; exit 1; }
       - name: Windows
         run: |
           QWL_CODE_ONLY=1 tools/package-win.sh
@@ -201,8 +219,7 @@ jobs:
         run: |
           .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64 --platform linux-x86_64 \
             --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"
-      - name: Prod's API in a prod release (the client's default is dev's till the launch)
-        if: github.ref_name == 'master'
+      - name: The installer
         run: |
-          grep -q '^#define QWL_API_DEFAULT  "https://qwleague.com"' src/qwleague/engine/api/qwl_api.c \
-            || { echo "QWL_API_DEFAULT isn't prod's (qwl_api.c): not released to prod"; exit 1; }
+          .release-venv/bin/python tools/qwl_release.py dist/QWLeague-Setup.exe \
+            --setup ${{ github.ref_name == 'master' && 'setup/QWLeague-Setup.exe' || 'setup/dev/QWLeague-Setup.exe' }}
