@@ -196,6 +196,46 @@ static void MM_Server(json_t *r)
 		strlcpy(mm.token, json_string_value(tok), sizeof(mm.token));
 }
 
+// mm.route: key, when it's one of the routes; else direct.
+static void MM_PickRoute(const char *key)
+{
+	int i;
+	mm.route[0] = '\0';
+	for (i = 0; i < mm.n_routes; i++) {
+		if (!strcmp(mm.routes[i].key, key)) strlcpy(mm.route, key, sizeof(mm.route));
+	}
+}
+
+// How you can connect to its server (a player's; a spectator, an ended match:
+// none) and the one you connect by. A proxy's key and address reach a request
+// and a command (cl_proxyaddr): the key letters, digits, ':', '_' and '-', the
+// host letters, digits, '.' and '-', the port 1..65535 (c-standard §12); one
+// that isn't, or won't fit whole, is dropped. Only the GET carries them.
+static void MM_Routes(json_t *r)
+{
+	json_t *a = json_object_get(r, "my_routes"), *chosen = json_object_get(r, "my_route"), *e;
+	size_t i;
+	if (!json_is_array(a)) return;   // (a write's answer: the last ones stand)
+	mm.n_routes = 0;
+	json_array_foreach(a, i, e) {
+		const char *key = json_string_value(json_object_get(e, "key")), *host = json_string_value(json_object_get(e, "host"));
+		int port = QWLA_JInt(e, "port");
+		qwl_mm_route_t *ro;
+		if (mm.n_routes >= QWL_MM_ROUTES) { mm_full = "connect routes (QWL_MM_ROUTES)"; mm_full_n = QWL_MM_ROUTES; break; }
+		ro = &mm.routes[mm.n_routes];
+		if (!key || strlcpy(ro->key, key, sizeof(ro->key)) >= sizeof(ro->key) || (key[0] && !QWLA_Chars(key, ":_-"))) continue;
+		ro->addr[0] = '\0';
+		if (key[0]) {   // a proxy: its address, whole (6: room for ':' and the port)
+			if (!host || strlen(host) >= sizeof(ro->addr) - 6 || !QWLA_Chars(host, ".-") || port < 1 || port > 65535) continue;
+			snprintf(ro->addr, sizeof(ro->addr), "%s:%d", host, port);
+		}
+		QWLA_CopyStr(e, "label", ro->label, sizeof(ro->label));
+		ro->ms = json_is_integer(json_object_get(e, "ms")) ? bound(0, QWLA_JInt(e, "ms"), 9999) : -1;
+		mm.n_routes++;
+	}
+	MM_PickRoute(json_is_string(chosen) ? json_string_value(chosen) : "");
+}
+
 // How it ended, for you (the GET and the writes' answers both carry it): the
 // words, whose doing it was, a penalty's end, your rating's move.
 static void MM_Ending(json_t *r, double got)
@@ -240,6 +280,7 @@ void QWLA_MMSession(json_t *r, double got)
 	mm.bans_per_player = QWLA_JInt(r, "bans_per_player");
 	MM_Series(r);
 	MM_Server(r);
+	MM_Routes(r);
 	MM_Ending(r, got);
 	lobby_said = QWLA_MMArranged(r, got, &mm, &full);
 	if (full.what) { mm_full = full.what; mm_full_n = full.n; }
@@ -271,6 +312,8 @@ static void MM_Found(int sid)
 	mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
 	mm.end_fault = mm.elo_delta = 0;
 	mm.cooldown_until = mm.queue_ban_until = 0;
+	mm.n_routes = 0;
+	mm.route[0] = '\0';
 	memset(&mm.fixture_id, 0, sizeof(mm) - offsetof(qwl_mm_t, fixture_id));   // (an arranged match's: the struct's tail)
 	if (mm.error_for) { mm.error[0] = '\0'; mm.error_for = 0; mm.error_join = false; }   // the last match's refusals went with it
 	mm_session_at = MM_DUE;
@@ -662,6 +705,20 @@ static void MM_SessionActLocked(const char *what, char *body)
 	if (mm.session_id <= 0) { free(body); return; }
 	snprintf(path, sizeof(path), "/api/session/%d/%s", mm.session_id, what);
 	MM_ActLocked(path, body, mm.session_id, "");
+}
+
+void QWL_API_MatchRoute(const char *key)
+{
+	int i;
+	SDL_LockMutex(qwla_mutex);
+	for (i = 0; i < mm.n_routes && strcmp(mm.routes[i].key, key); i++) {}
+	if (i < mm.n_routes && strcmp(mm.route, key)) {   // one of yours (allowlisted as parsed), and another than now
+		strlcpy(mm.route, key, sizeof(mm.route));      // yours at once...
+		mm_edits++;                                    // ...a fetch on its way from before it not taken
+		mm.gen = ++qwla_snap_gen;
+		MM_SessionActLocked("route", QWLA_Body(json_pack("{s:s}", "route", key)));
+	}
+	SDL_UnlockMutex(qwla_mutex);
 }
 
 void QWL_API_MatchReady(void)

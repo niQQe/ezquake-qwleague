@@ -434,6 +434,10 @@ static void PingTargets(void)
 		"{\"region\":\"pl\",\"host\":\"warsaw.qwleague.com:30000\",\"port\":30000},"
 		"{\"region\":\"fi\",\"host\":\"a-host-name-far-too-long-for-the-table-that-cut-would-be-another-host.example\",\"port\":30000},"
 		"{\"region\":\"a-region-too-long-to-fit\",\"host\":\"ok.example\",\"port\":30000}]}";
+	static const char prox[] = "{\"targets\":[{\"region\":\"se\",\"host\":\"se.example\",\"port\":30000}],"
+		"\"proxies\":[{\"proxy_id\":3,\"host\":\"lomma.example\",\"port\":30000,\"label\":\"Lomma\"},"
+		"{\"proxy_id\":0,\"host\":\"x.example\",\"port\":1},{\"proxy_id\":\"4\",\"host\":\"y.example\",\"port\":1},"
+		"{\"proxy_id\":5,\"host\":\"a;b\",\"port\":1}]}";
 	static qwla_ping_target_t t[QWL_PINGS];
 	json_t *r = Fixture("ping_targets"), *many;
 	int n, i, full = qwl_test_table_full;
@@ -449,6 +453,12 @@ static void PingTargets(void)
 	CHECK(n == 1);
 	CHECK_STR(t[0].region, "pt");
 	CHECK_STR(t[0].to.host, "1.2.3.4");
+	json_decref(r);
+
+	r = json_loads(prox, 0, NULL);   // the servers, then the proxies (an id 1.., an address that's one)
+	n = Parse_Targets(r, t, QWL_PINGS);
+	CHECK(n == 2 && !t[0].proxy_id && t[1].proxy_id == 3 && !t[1].region[0]);
+	CHECK_STR(t[1].to.host, "lomma.example");
 	json_decref(r);
 
 	many = json_pack("{s:[]}", "targets");
@@ -786,6 +796,25 @@ static void Session(void)
 	CHECK(fabs(m.vote_deadline - (1000 + Num(r, "vote_deadline") - Num(r, "now"))) < 0.5);
 	CHECK(fabs(m.vote_window - (Num(r, "vote_deadline") - Num(r, "current_ban_started_at"))) < 0.5);
 	CHECK(!m.elo_known && m.end_fault == 0);
+	CHECK(m.n_routes == 0 && !m.route[0]);   // (the fixture's from before routes: direct, no choice)
+
+	// how you connect: direct, then the proxies; one that would break the
+	// connect command (its key or host past the allowlist) dropped; the
+	// choice kept when it's one of them, else direct
+	json_object_set_new(r, "my_routes", json_pack("[{ss ss sn sn si} {ss ss ss si si} {ss ss ss si sn} {ss ss ss si si} {ss ss ss si si}]",
+		"key", "", "label", "Direct", "host", "port", "ms", 24,
+		"key", "x:1", "label", "Lomma", "host", "lomma.example", "port", 30000, "ms", 19,
+		"key", "r:se", "label", "Stockholm", "host", "se.example", "port", 30000, "ms",
+		"key", "x:2;", "label", "Bad key", "host", "b.example", "port", 30000, "ms", 5,
+		"key", "x:3", "label", "Bad host", "host", "a b", "port", 30000, "ms", 5));
+	json_object_set_new(r, "my_route", json_string("x:1"));
+	Session_Parse(r, &m);
+	CHECK(m.n_routes == 3 && !m.routes[0].addr[0] && m.routes[0].ms == 24 && m.routes[2].ms == -1);
+	CHECK_STR(m.routes[1].addr, "lomma.example:30000");
+	CHECK_STR(m.route, "x:1");
+	json_object_set_new(r, "my_route", json_string("x:3"));   // (dropped above: not one of them)
+	Session_Parse(r, &m);
+	CHECK(!m.route[0]);
 
 	// hostile: a server and a token that would break the connect command,
 	// counts past the tables, a series' index out of range, values far out

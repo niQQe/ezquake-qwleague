@@ -179,7 +179,8 @@ void  QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a si
 const char *QWLA_Continent(const char *c);
 
 // qwl_api_pings.c
-typedef struct { char region[16]; qwl_stun_target_t to; } qwla_ping_target_t;   // a server to ping
+// a server to ping (its region), or an external proxy (its id, > 0)
+typedef struct { char region[16]; int proxy_id; qwl_stun_target_t to; } qwla_ping_target_t;
 void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
 // Your pings to `continent` fresh, a sweep first when they aren't (and
 // waiting out one already on). Blocking, a worker's (the join's write);

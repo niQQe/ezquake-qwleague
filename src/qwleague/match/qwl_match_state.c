@@ -111,7 +111,9 @@ static int Queue_Code(const char *id)
 // Whether the client is on the match's server (not some other one it was on before).
 static qbool Queue_OnServer(const qwl_mm_t *m)
 {
-	return cls.state >= ca_connected && m->server[0] && !strcmp(cls.servername, m->server);
+	char on[MAX_OSPATH];
+	QWL_Host_GameServer(on, sizeof(on));
+	return cls.state >= ca_connected && m->server[0] && !strcmp(on, m->server);
 }
 
 // The game on your match's server as KTX has it (none: not on it).
@@ -143,25 +145,45 @@ static qbool Server_Clean(const char *s, const char *also)
 	return true;
 }
 
+// The qwfwd proxy your route goes through (its host:port; "" direct: none
+// chosen, the choice isn't one of the routes, or a try through it already
+// failed: the rest go direct, as a proxy that's down would hold you out).
+static const char *Server_Proxy(void)
+{
+	int i;
+	if (join_tries > 0 && joined_for == mm.session_id) return "";
+	for (i = 0; i < mm.n_routes; i++) {
+		if (mm.route[0] && !strcmp(mm.routes[i].key, mm.route)) return mm.routes[i].addr;
+	}
+	return "";
+}
+
 // Join the match's server: this match's token in the userinfo KTX checks
 // (its CanConnect), and `qwl` saying it's this client (KTX's epilogue: for
-// those on it only), as a player. Both come from the API: only what a token
-// and an address can be made of goes into the command (anything else: why it
-// can't be joined). Your own `spectator` is kept, to put back once the match
-// is over (Server_Forget).
+// those on it only), as a player, through your route. All come from the API:
+// only what a token and an address can be made of goes into the command
+// (anything else: why it can't be joined). The route is cl_proxyaddr only
+// for the connect, which reads it there and then, your own put straight back
+// in the same command (as it's a saved setting, a match's left in it would
+// outlive the match: a SAVE, a crash, the next connect); one that can't be
+// put in a command whole goes back as none. Your own `spectator` is kept, to
+// put back once the match is over (Server_Forget).
 static void Server_Join(void)
 {
+	const char *via = Server_Proxy(), *own = Cvar_String("cl_proxyaddr");
 	if (!mm.token[0] || !mm.server[0]) return;
-	if (!Server_Clean(mm.token, "-_") || !Server_Clean(mm.server, ".:-")) {
+	if (!Server_Clean(mm.token, "-_") || !Server_Clean(mm.server, ".:-") || !Server_Clean(via, ".:-")) {
 		strlcpy(join_error, "THE MATCH'S SERVER CAN'T BE JOINED", sizeof(join_error));
 		return;
 	}
+	if (!Server_Clean(own, ".:-@") || strlen(own) >= MAX_OSPATH) own = "";
 	if (!token_for) strlcpy(spectator_was, Cvar_String("spectator"), sizeof(spectator_was));
 	token_for = mm.session_id;
 	joined_for = mm.session_id;
 	joined_real = curtime;
 	join_tries++;
-	Cbuf_AddText(va("setinfo qwleague_token \"%s\"; setinfo qwl %d; spectator 0; connect %s\n", mm.token, MS_KTX_PROTO, mm.server));
+	Cbuf_AddText(va("setinfo qwleague_token \"%s\"; setinfo qwl %d; spectator 0; cl_proxyaddr \"%s\"; connect %s; cl_proxyaddr \"%s\"\n",
+	                mm.token, MS_KTX_PROTO, via, mm.server, own));
 }
 
 // The token and `qwl` out of your userinfo (your `spectator` as it was)
@@ -172,9 +194,11 @@ static void Server_Join(void)
 static void Server_Forget(void)
 {
 	const char *c;
-	qbool on = Queue_Live() && mm.phase == QWL_MM_MATCH && mm.session_id == token_for;   // its match still on
-	qbool elsewhere = cls.servername[0] && strcmp(cls.servername, mm.server) && strcmp(cls.servername, mm_played.server);   // on or headed for another server (a connect is still ca_disconnected)
+	char at[MAX_OSPATH];
+	qbool on = Queue_Live() && mm.phase == QWL_MM_MATCH && mm.session_id == token_for, elsewhere;   // its match still on
 	if (!token_for) return;
+	QWL_Host_GameServer(at, sizeof(at));
+	elsewhere = at[0] && strcmp(at, mm.server) && strcmp(at, mm_played.server);   // on or headed for another (connecting: ca_disconnected)
 	if (cls.state >= ca_connected ? Queue_OnServer(&mm_played) || (on && Queue_OnServer(&mm)) : on && !elsewhere) return;
 	for (c = spectator_was; *c; c++) if (!isalnum((unsigned char)*c)) { spectator_was[0] = '\0'; break; }   // (only what a setting can be)
 	Cbuf_AddText(va("setinfo qwleague_token \"\"; setinfo qwl \"\"; spectator \"%s\"\n", spectator_was));

@@ -579,6 +579,7 @@ void Lobby_Draw(float t)
 		Veto_Draw(t);
 		Lobby_Phases(t, rt, heard_t, heard_rt);
 		Arranged_DrawDialogs();
+		Room_RoutePicker();
 		MatchVoice_Popup();
 		lb.heard_t = t;
 		return;
@@ -598,12 +599,14 @@ void Lobby_Draw(float t)
 
 	Lobby_Title(&L, lgap, left, e);
 	Room_Sides(ro, &L, e);
+	Room_Route(e);
 	for (i = 0; i < lb.n; i++) {   // the maps, down the first column then the second, all coming in with the rest
 		float gx = cx - (cols * cw + (cols - 1) * LB_COL_GAP) / 2 + (i / rows) * (cw + LB_COL_GAP);
 		Draw_LbCard(Rect(gx, gy + (i % rows) * (ch + LB_GAP), cw, ch), i, chance[i], e);
 	}
 	Lobby_Phases(t, rt, heard_t, heard_rt);
-	MatchVoice_Popup();   // a teammate's volume, over all of it
+	Room_RoutePicker();   // the routes' list...
+	MatchVoice_Popup();   // ...a teammate's volume, over all of it
 	lb.heard_t = t;
 }
 
@@ -622,7 +625,7 @@ qbool Lobby_Click(int id)
 	int m = id >= HIT_LOBBY_PICK0 && id <= HIT_LOBBY_PICK_LAST ? id - HIT_LOBBY_PICK0
 	      : id >= HIT_LOBBY_BAN0 && id <= HIT_LOBBY_BAN_LAST ? id - HIT_LOBBY_BAN0 : -1;
 	signed char kind = id <= HIT_LOBBY_PICK_LAST ? 1 : -1;
-	if (Veto_Click(id) || Arranged_Click(id)) return true;   // (an arranged match's veto and controls)
+	if (Veto_Click(id) || Arranged_Click(id) || Room_RouteClick(id)) return true;   // (an arranged match's veto, controls; the route)
 	if (id >= HIT_LOBBY_CARD0 && id <= HIT_LOBBY_CARD_LAST) return true;   // the card: only lit under the pointer
 	if (m < 0) return false;
 	if (!Lb_Open() || m >= lb.n) return true;

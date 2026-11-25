@@ -153,7 +153,7 @@ static orb_charge_t orb_charges[ORB_SLOTS];
 static struct {
 	qbool  on;                      // orb mode's on: told a state, not "off"
 	int    servercount;             // ...on this map (cl.servercount: small, so two servers can share one)...
-	char   server[MAX_OSPATH];      // ...of this server (cls.servername)
+	char   server[MAX_OSPATH];      // ...of this server (QWL_Host_GameServer)
 	int    out;                     // QWL_ORB_NONE / _FLYING / _STUCK
 	double ready_at, burst_at;      // cl.time
 	float  cooldown, life;          // seconds
@@ -581,7 +581,7 @@ void QWL_Orb_Tell(const char *args)
 
 	orb_told.on = false;
 	orb_told.servercount = cl.servercount;
-	strlcpy(orb_told.server, cls.servername, sizeof(orb_told.server));
+	QWL_Host_GameServer(orb_told.server, sizeof(orb_told.server));   // (the game's, also through a proxy)
 	for (i = 0; i < ORB_TELL_NUMBERS; i++) {
 		if (!TellNumber(&args, &n[i]))
 			return;   // "off", or a line not understood: no HUD
@@ -599,8 +599,10 @@ void QWL_Orb_Tell(const char *args)
 
 qbool QWL_Orb_Hud(qwl_orb_hud_t *hud)
 {
+	char server[MAX_OSPATH];
 	memset(hud, 0, sizeof(*hud));
-	if (!orb_told.on || orb_told.servercount != cl.servercount || strcmp(orb_told.server, cls.servername)
+	QWL_Host_GameServer(server, sizeof(server));
+	if (!orb_told.on || orb_told.servercount != cl.servercount || strcmp(orb_told.server, server)
 			|| cls.state != ca_active || cl.intermission)
 		return false;   // (told on another server, or another map: not this one's)
 

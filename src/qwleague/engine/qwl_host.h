@@ -97,6 +97,10 @@ int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
 // Skin `name` is a 32-bit picture (.png, .tga, .jpg): the game wears it as it
 // is, forced colours don't show on it (they do on a classic .pcx).
 qbool QWL_Host_SkinIs32(const char *name);
+// The game server you're on or headed for (cls.servername), its own address
+// also when the connection goes through a qwfwd proxy (cl_proxyaddr: then
+// cls.servername is the proxy's), into (dst, n). Main thread.
+void  QWL_Host_GameServer(char *dst, size_t n);
 
 // The crosshair pictures there are, by name (what `crosshairimage` takes),
 // sorted, each once: crosshairs/ .png, .tga, .jpg anywhere the game finds

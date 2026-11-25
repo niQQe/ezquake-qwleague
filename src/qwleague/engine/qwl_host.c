@@ -38,6 +38,7 @@ See qwl_host.h.
 extern qbool sb_showscores, sb_showteamscores;
 extern float vid_gamma;
 extern int   menuwidth, menuheight;
+extern qbool connected_via_proxy;   // cl_main.c's (no header has it): the connection went through cl_proxyaddr
 typedef char host_keys_fit[QWL_HOST_KEYS == sizeof(keybindings) / sizeof(keybindings[0]) ? 1 : -1];
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
@@ -757,6 +758,16 @@ void QWL_Ambience_Frame(void)
 		ch->master_vol = (int)(255 * k * Ambience_Level());   // respatialized from it every mix
 	}
 	S_UnlockMixer();
+}
+
+void QWL_Host_GameServer(char *dst, size_t n)
+{
+	const char *at = cls.servername;
+	if (connected_via_proxy) {   // the server is prx's last hop, as CL_Reconnect_f reads it
+		const char *prx = Info_ValueForKey(cls.userinfo, "prx"), *last = strrchr(prx, '@');
+		at = last ? last + 1 : prx;
+	}
+	strlcpy(dst, at, n);
 }
 
 void QWL_Host_Init(void)

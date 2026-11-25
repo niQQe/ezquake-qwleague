@@ -347,6 +347,158 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// how you connect: the website's lobby's choice, Direct or through a qwfwd
+// proxy (the matchmaker's pick, till you change it; QWL_API_MatchRoute)
+
+#define ROOM_ROUTE_W     420   // its box, right of the queue box (the voice bar's height): this wide at most...
+#define ROOM_LEAVE_ROOM  260   // ...short of an arranged match's LEAVE LOBBY at the right
+#define ROOM_ROUTE_BTN   130   // ...CHANGE this wide...
+#define ROOM_ROUTE_BTN_H 40    // ...this tall
+#define ROOM_LIST_W      460   // its list: this wide at least...
+#define ROOM_LIST_ROW    50    // ...a route a row this tall...
+#define ROOM_LIST_PAD    12    // ...this far in...
+#define ROOM_LIST_GAP    10    // ...over the box, this far off it
+#define ROOM_LIST_TICK   18    // ...the one you connect by ticked, this big
+
+TRANSIENT static qbool      route_open;                     // the list is up
+TRANSIENT static qwl_rect_t route_box;                      // the box as last drawn (none: not shown)
+TRANSIENT static char       mock_route[QWL_MM_ROUTE_KEY];   // (mock) the one picked
+
+// The mock lobby's routes (qwl_mock lobby), as the website's dev previews have them.
+static const qwl_mm_route_t room_mock_routes[] = {
+	{ "", "Direct", "", 24 }, { "x:1", "Lomma", "lomma.invalid:30000", 19 }, { "r:se", "Stockholm", "se.invalid:30000", 27 },
+	{ "x:2", "Hamburg", "hamburg.invalid:30000", 33 }, { "x:3", "Amsterdam", "ams.invalid:30000", -1 },
+};
+
+// The routes to show (the server's; the mock's), how many, and the one you
+// connect by ("" direct).
+static int Room_Routes(const qwl_mm_route_t **routes, const char **chosen)
+{
+	const qwl_mm_t *mt = Match_Session();
+	if (mt) {
+		*routes = mt->routes;
+		*chosen = mt->route;
+		return mt->n_routes;
+	}
+	*routes = room_mock_routes;
+	*chosen = mock_route;
+	return Match_Mocking() ? (int)(sizeof(room_mock_routes) / sizeof(room_mock_routes[0])) : 0;
+}
+
+// The fastest of n routes (-1: no ping known).
+static int Room_Fastest(const qwl_mm_route_t *r, int n)
+{
+	int i, best = -1;
+	for (i = 0; i < n; i++) {
+		if (r[i].ms >= 0 && (best < 0 || r[i].ms < r[best].ms)) best = i;
+	}
+	return best;
+}
+
+// A route's ping as it reads (a ring buffer's: for immediate use).
+static const char *Room_RoutePing(const qwl_mm_route_t *r)
+{
+	return r->ms >= 0 ? va("%d MS", r->ms) : "PING NOT KNOWN";
+}
+
+void Room_Route(float e)
+{
+	const qwl_match_frame_t *mf = Match_Frame();
+	const qwl_mm_route_t *routes;
+	const char *chosen;
+	qwl_text_t tt = THead(17, COL_WHITE), st = TLabel(10, COL_FG_2);
+	float lx = mf->queue_box.x + mf->queue_box.w + ROOM_VOICE_GAP, room = CW - ROOM_SIDE_X - lx - (Match_Arranged() ? ROOM_LEAVE_ROOM : 0);
+	float pad, ty, old;
+	int n = Room_Routes(&routes, &chosen), at;
+	qwl_rect_t btn;
+	route_box = Rect(0, 0, 0, 0);
+	if (n < 2 || room < 2 * ROOM_ROUTE_BTN) return;   // no choice (direct alone), or no room for one
+	for (at = 0; at < n && strcmp(routes[at].key, chosen); at++) {}
+	if (at == n) at = 0;   // (direct)
+	route_box = Rect(lx + ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top, min(room, (float)ROOM_ROUTE_W), ROOM_VOICE_H);
+	pad = (route_box.h - ROOM_ROUTE_BTN_H) / 2;
+	btn = Rect(route_box.x + route_box.w - pad - ROOM_ROUTE_BTN, route_box.y + pad, ROOM_ROUTE_BTN, ROOM_ROUTE_BTN_H);
+	tt.track = 0.04f;
+	st.track = 0.25f;
+	if (at == Room_Fastest(routes, n)) st.color = COL_WIN;   // the fastest there is: said in green
+	old = PushAlpha(e);
+	UI_Drop(route_box, 18, 0.7f);
+	UI_Box(route_box, COL_ROW);
+	ty = route_box.y + (route_box.h - (UI_CapHeight(tt) + 8 + UI_CapHeight(st))) / 2;
+	UI_TextFit(route_box.x + pad, ty, tt, btn.x - 12 - route_box.x - pad, "HOW YOU CONNECT");
+	UI_TextFit(route_box.x + pad, ty + UI_CapHeight(tt) + 8, st, btn.x - 12 - route_box.x - pad,
+	           va("%s  -  %s", routes[at].key[0] ? UI_Upper(routes[at].label) : "DIRECT", Room_RoutePing(&routes[at])));
+	UI_Button(HIT_RT_CHANGE, btn, route_open ? BTN_PRIMARY : BTN_MUTED, "CHANGE", 0);
+	if (UI_Hover() == HIT_RT_CHANGE) UI_Tooltip("Connect to the match's server directly, or through a proxy");
+	PopAlpha(old);
+}
+
+// A route's row in the list: ticked if it's yours, FASTEST beside its ping
+// if it is; lit under the pointer.
+static void Room_RouteRow(qwl_rect_t row, const qwl_mm_route_t *r, int id, qbool mine, qbool fastest)
+{
+	qwl_text_t nt = THead(15, mine ? COL_WHITE : COL_FG), pt = TLabel(10, fastest ? COL_WIN : COL_FG_2), ft = TLabel(9, COL_WIN);
+	float x = row.x + ROOM_LIST_PAD + ROOM_LIST_TICK + 12, pw;
+	pt.track = ft.track = 0.25f;
+	if (mine || UI_Hover() == id) UI_Card(row, COL_ROW_HOT);
+	if (mine) UI_PicTint(Rect(row.x + ROOM_LIST_PAD, row.y + (row.h - ROOM_LIST_TICK) / 2, ROOM_LIST_TICK, ROOM_LIST_TICK), "icon-check",
+	                     COL_ACCENT, 1.0f);
+	pw = UI_TextWidth(pt, Room_RoutePing(r));
+	UI_TextBox(Rect(row.x, row.y, row.w - ROOM_LIST_PAD, row.h), pt, HA_RIGHT, VA_MIDDLE, Room_RoutePing(r));
+	if (fastest) UI_TextBox(Rect(row.x, row.y, row.w - ROOM_LIST_PAD - pw - 14, row.h), ft, HA_RIGHT, VA_MIDDLE, "FASTEST");
+	UI_TextBox(Rect(x, row.y, row.w / 2, row.h), nt, HA_LEFT, VA_MIDDLE, r->key[0] ? UI_Upper(r->label) : "DIRECT");
+	UI_Region(id, row);
+}
+
+void Room_RoutePicker(void)
+{
+	const qwl_mm_route_t *routes;
+	const char *chosen;
+	int n = Room_Routes(&routes, &chosen), fastest = Room_Fastest(routes, n), i;
+	float w, h;
+	qwl_rect_t list;
+	if (!route_open || route_box.w <= 0 || n < 2) {   // (the box gone: the list with it)
+		route_open = false;
+		return;
+	}
+	w = max(route_box.w, (float)ROOM_LIST_W);
+	h = n * ROOM_LIST_ROW + 2 * ROOM_LIST_PAD;
+	list = Rect(route_box.x + route_box.w - w, route_box.y - ROOM_LIST_GAP - h, w, h);   // over the box, flush with its right
+	UI_Region(HIT_RT_BACK, Rect(0, 0, CW, CH));   // outside it: closes it
+	UI_Drop(list, 24, 0.8f);
+	UI_Box(list, COL_ROW_TOP);
+	for (i = 0; i < n; i++) {
+		qwl_rect_t row = Rect(list.x + ROOM_LIST_PAD, list.y + ROOM_LIST_PAD + i * ROOM_LIST_ROW, list.w - 2 * ROOM_LIST_PAD,
+		                      ROOM_LIST_ROW);
+		Room_RouteRow(row, &routes[i], HIT_RT0 + i, !strcmp(routes[i].key, chosen), i == fastest);
+	}
+}
+
+qbool Room_RouteClick(int id)
+{
+	const qwl_mm_route_t *routes;
+	const char *chosen;
+	int n;
+	if (id == HIT_RT_CHANGE) {
+		route_open = !route_open;
+		Sound_Play(QWL_SND_TICK);
+		return true;
+	}
+	if (id == HIT_RT_BACK) {
+		route_open = false;
+		return true;
+	}
+	if (id < HIT_RT0 || id > HIT_RT_LAST) return false;
+	route_open = false;
+	n = Room_Routes(&routes, &chosen);
+	if (id - HIT_RT0 >= n) return true;
+	if (Match_Session()) QWL_API_MatchRoute(routes[id - HIT_RT0].key);   // yours at once, the server told
+	else strlcpy(mock_route, routes[id - HIT_RT0].key, sizeof(mock_route));
+	Sound_Play(QWL_SND_CONFIRM);
+	return true;
+}
+
 // A map's card's frame: the shot across it (cut to the card's shape: its
 // middle), dimmed `dim` in a card's colour under what goes on it, then the
 // frame over it — a band in `bezel`, a dark line hugging the shot

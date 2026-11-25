@@ -218,6 +218,7 @@ void Veto_Draw(float t)
 	gy = L.gy + (L.band - gh) / 2;
 	Vt_Title(mt, &L, gap, e);
 	Room_Sides(ro, &L, e);
+	Room_Route(e);
 	for (i = 0; i < n; i++) {   // down the first column, then the second
 		float gx = cx - (cols * cw + (cols - 1) * VT_COL_GAP) / 2 + (i / rows) * (cw + VT_COL_GAP);
 		Draw_VtCard(mt, Rect(gx, gy + (i % rows) * (ch + VT_GAP), cw, ch), i, e);

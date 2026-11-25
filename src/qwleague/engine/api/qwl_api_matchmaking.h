@@ -47,6 +47,13 @@ typedef struct { int id, team; char status[12], from[16], to[16], by[40]; } qwl_
 typedef struct { char map[QWL_MAP_NAME]; int picks, bans; float weight; signed char mine; } qwl_mm_map_t;
 // a series' map, in play order; winner: its team (1, 2), 0 not played yet; forfeit: won that way, not played out
 typedef struct { char map[QWL_MAP_NAME]; int winner; qbool forfeit; } qwl_mm_smap_t;
+// A way to connect to the match's server (the website's lobby: Direct, or
+// through a qwfwd proxy; the API's my_routes): its key ("" direct, else the
+// proxy's, as POST .../route takes it), its name, the proxy's host:port (""
+// direct) and your ping through it (-1 not known).
+#define QWL_MM_ROUTES    16
+#define QWL_MM_ROUTE_KEY 24
+typedef struct { char key[QWL_MM_ROUTE_KEY], label[32], addr[64]; int ms; } qwl_mm_route_t;
 typedef struct {
 	qwl_mm_phase_t phase;
 	int    gen;                              // bumped on every change
@@ -87,6 +94,9 @@ typedef struct {
 	int    elo_delta;                       // a finished ladder series: your rating's move...
 	qbool  elo_known;                       // ...if it's said
 	qbool  gone;                            // the match asked for isn't there (any more), or isn't yours: 404
+	int    n_routes;
+	qwl_mm_route_t routes[QWL_MM_ROUTES];   // how you can connect to its server: direct, then the proxies, best first (none: no choice)...
+	char   route[QWL_MM_ROUTE_KEY];         // ...the one you connect by ("" direct): the matchmaker's pick till you change it
 	// an arranged match's (fixture_id or prac_id set; else all none): the
 	// struct's tail, from fixture_id on, cleared as one (QWLA_MMArranged): keep it last
 	int    fixture_id, prac_id;
@@ -206,6 +216,10 @@ void QWL_API_LobbyLeave(void);
 // withdrawn). Each answered with the match, a refusal said as the others
 // are (error, error_for). Main thread.
 void QWL_API_MatchVeto(const char *map);
+// How you connect to the match's server: route `key` (one of qwl_mm_t's
+// routes, "" direct; any other: nothing), yours at once and the server told
+// (it changes only your own connect, never the server). Main thread.
+void QWL_API_MatchRoute(const char *key);
 void QWL_API_AntilagVote(qbool accept);
 void QWL_API_SwapPropose(const char *region);
 void QWL_API_SwapAnswer(int swap_id, qbool accept);

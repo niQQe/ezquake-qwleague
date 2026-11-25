@@ -821,10 +821,12 @@ void Draw_FooterHints(const char *hint)
 	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
 	qbool ingame = Footer_InGame(), said;
 	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
+	char server[MAX_OSPATH];   // the game's server (through a proxy too: its own, not the proxy's)
 	l.track = 0.3f;
+	QWL_Host_GameServer(server, sizeof(server));
 	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
 		dc = RCutRight(&r, 120, 8); rs = RCutRight(&r, 120, 18);
-		sw = UI_TextWidth(sv, cls.servername);
+		sw = UI_TextWidth(sv, server);
 		lw = UI_TextWidth(l, "IN GAME");
 		words = r.x + r.w - sw - 12 - lw - 9 - 3 - 24;   // the dot's left edge, then air
 	}
@@ -839,7 +841,7 @@ void Draw_FooterHints(const char *hint)
 		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
 		UI_Button(HIT_DISCONNECT, dc, Footer_Asking() ? BTN_DANGER : BTN_MUTED, Footer_Asking() ? "LEAVE MATCH?" : "DISCONNECT", 0);
 		UI_Button(HIT_RESUME, rs, BTN_PRIMARY, "RESUME", 0.15f);
-		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, cls.servername);
+		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, server);
 		UI_TextBox(Rect(r.x, r.y, r.w - sw - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");
 		UI_Circle(r.x + r.w - sw - 12 - lw - 9, r.y + r.h / 2, 3, COL_WIN);
 	}
