@@ -1,5 +1,5 @@
 /*
-The stub engine the tests link against (stub/quakedef.h): enough of
+The stub engine the tests link against (stub/quakedef.h, config_manager.h): enough of
 common.c, sys, cmd and qwl_host.c's QWL_TableFull for our engine-side units
 to run on their own, quietly. Not thread-safe where the engine's isn't
 either (va's ring is the main thread's).
@@ -8,6 +8,7 @@ either (va's ring is the main thread's).
 #include "quakedef.h"
 #include "qwl_test.h"
 #include "qwl_host.h"   // (QWL_TableFull's declaration, so this definition is checked against it)
+#include "config_manager.h"
 
 char com_basedir[MAX_OSPATH] = ".";
 char com_gamedir[MAX_OSPATH] = ".";
@@ -110,3 +111,8 @@ void *Q_malloc(size_t n) { return Have(malloc(n)); }
 void *Q_calloc(size_t n, size_t size) { return Have(calloc(n, size)); }
 void *Q_realloc(void *p, size_t n) { return Have(realloc(p, n)); }
 char *Q_strdup(const char *s) { return (char *)Have(strdup(s)); }
+
+void Cfg_GetConfigPath(char *path, size_t max_length, const char *name)
+{
+	snprintf(path, max_length, "%s/ezquake/configs/%s", com_basedir, name);
+}

@@ -58,7 +58,7 @@ typedef char import_hits_fit[(int)HIT_IMDIR_LAST < (int)QWL_HITS_IMPORT + 1000 ?
 typedef struct { const char *name, *line; } kind_text_t;
 static const kind_text_t kind_text[QWL_IMPORT_KINDS] = {
 	[QWL_IMPORT_GAME]     = { "QUAKE ITSELF",    "pak0 and pak1. Always: the maps you play are in them." },
-	[QWL_IMPORT_CONFIGS]  = { "CONFIGS",         "Yours comes in as \"imported\". LOAD it when you're ready." },
+	[QWL_IMPORT_CONFIGS]  = { "CONFIGS",         "Yours goes on as it comes in; beside one here, as \"imported\"." },
 	[QWL_IMPORT_SKINS]    = { "SKINS",           "Player skins." },
 	[QWL_IMPORT_TEXTURES] = { "TEXTURES",        "World textures, charsets, crosshairs, HUD pictures." },
 	[QWL_IMPORT_MODELS]   = { "MODELS",          "Weapons, items, players." },
@@ -81,7 +81,7 @@ TRANSIENT static qwl_import_dir_t im_dirs[QWL_IMPORT_DIRS];   // the browse's fo
 TRANSIENT static int  im_ndirs = -1;              // ...how many (-1: not listed yet)
 TRANSIENT static qwl_scroll_t im_scroll;          // ...scrolled
 TRANSIENT static double im_t0;                    // the step's entrance
-TRANSIENT static const char *im_note;             // BRING IT IN: what LOAD YOUR CONFIG couldn't do (NULL: nothing)
+TRANSIENT static const char *im_note;             // BRING IT IN: what LOAD YOUR CONFIG did, or why it couldn't (NULL: nothing)
 
 // ---------------------------------------------------------------------------
 // in and out
@@ -431,6 +431,7 @@ static void Draw_Bring(float m, float y)
 {
 	float w = CW - 2 * m, k = im.total > 0 ? (float)((double)im.done / (double)im.total) : 1.0f;
 	qbool going = im.state == QWL_IMPORT_COPYING, done = im.state == QWL_IMPORT_DONE, failed = im.state == QWL_IMPORT_FAILED;
+	const char *note = im_note ? im_note : !going && !failed && im.config_on ? "Your config is on: it's this client's own now." : NULL;
 	qwl_rect_t bar, buttons;
 	k = bound(0.0f, k, 1.0f);
 	y = Draw_Head(m, y, going ? "BRINGING IT IN" : done ? "YOUR QUAKE IS IN" : failed ? "IT DIDN'T COME IN" : "STOPPED",
@@ -447,12 +448,12 @@ static void Draw_Bring(float m, float y)
 		UI_Button(HIT_IMCANCEL, RCutLeft(&buttons, IMP_BUTTON_W, WP(12)), BTN_MUTED, "STOP", 0);
 		return;
 	}
-	if (done && im_want[QWL_IMPORT_CONFIGS] && im.files[QWL_IMPORT_CONFIGS]) {
+	if (done && im_want[QWL_IMPORT_CONFIGS] && im.files[QWL_IMPORT_CONFIGS] && !im.config_on) {
 		UI_Button(HIT_IMCONFIG, RCutLeft(&buttons, IMP_BIG_W, WP(12)), BTN_PRIMARY, "LOAD YOUR CONFIG", 1.0f);
 		if (UI_Hover() == HIT_IMCONFIG) UI_Tooltip("Puts your old config on now. SET UP YOUR QUAKE's SAVE makes it yours here.");
 	}
 	UI_Button(HIT_IMDONE, RCutLeft(&buttons, IMP_BUTTON_W, WP(12)), BTN_MUTED, done ? "DONE" : "BACK", 0);
-	if (im_note) UI_TextFit(m, buttons.y + IMP_BIG_H + WP(20), TBody(WP(14), COL_FG_2), w, im_note);
+	if (note) UI_TextFit(m, buttons.y + IMP_BIG_H + WP(20), TBody(WP(14), COL_FG_2), w, note);
 }
 
 static void Draw_Import(float dt)

@@ -18,12 +18,16 @@ since through a link it would change the old install's file with it.
 
 A copy done, the paks and packs are loaded again on the main thread, the
 game dir kept (FS_ReloadPackFilesKeepGamedir), once the player isn't in a
-game (a reload reconnects one); their config waits for them (the page's
-LOAD YOUR CONFIG: cfg_load resets every setting first).
+game (a reload reconnects one). Their config.cfg becomes the client's own
+when it has none, and goes on with the reload (cfg_load: every setting reset
+first); beside one here it comes as imported.cfg, and waits for them (the
+page's LOAD YOUR CONFIG). Their autoexec.cfg is left: it'd run at start.
 */
 
 #include "quakedef.h"
 #include "qwl_import.h"
+#include "qwl_config.h"
+#include "config_manager.h"
 #include "qwl_host.h"
 #include "qwl_install.h"
 #include "qwl_pack.h"
@@ -33,8 +37,9 @@ LOAD YOUR CONFIG: cfg_load resets every setting first).
 #include <SDL_atomic.h>
 
 #define IMPORT_CHUNK      (1 << 20)   // bytes copied at a time, between checks for a cancel
-#define IMPORT_CONFIG     "config.cfg"   // their main config...
-#define IMPORT_CONFIG_AS  "imported.cfg" // ...brought as this, beside ours (LOAD YOUR CONFIG)
+#define IMPORT_CONFIG     "config.cfg"   // their main config: the client's own when it has none...
+#define IMPORT_CONFIG_AS  "imported.cfg" // ...else brought as this, beside it (LOAD YOUR CONFIG)
+#define IMPORT_AUTOEXEC   "autoexec.cfg" // never brought: it'd run at start
 
 typedef struct {
 	qwl_import_kind_t kind;
@@ -46,12 +51,14 @@ typedef struct {
 
 static const rule_t rules[] = {
 	{ .kind = QWL_IMPORT_GAME,     .dir = "id1",              .ext = ".pak", .share = true },
-	{ .kind = QWL_IMPORT_CONFIGS,  .dir = "ezquake/configs",  .ext = ".cfg", .deep = true },   // (no autoexec: it'd run at start)
+	{ .kind = QWL_IMPORT_CONFIGS,  .dir = "ezquake/configs",  .ext = ".cfg", .deep = true },   // (no autoexec: Want)
 	{ .kind = QWL_IMPORT_SKINS,    .dir = "qw/skins",         .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_SKINS,    .dir = "ezquake/skins",    .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_TEXTURES, .dir = "qw/textures",      .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_TEXTURES, .dir = "ezquake/textures", .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_TEXTURES, .dir = "id1/textures",     .deep = true, .share = true },
+	{ .kind = QWL_IMPORT_TEXTURES, .dir = "qw/crosshairs",    .deep = true, .share = true },   // (crosshairimage's)
+	{ .kind = QWL_IMPORT_TEXTURES, .dir = "ezquake/crosshairs", .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_MODELS,   .dir = "qw/progs",         .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_SOUNDS,   .dir = "qw/sound",         .deep = true, .share = true },
 	{ .kind = QWL_IMPORT_SOUNDS,   .dir = "ezquake/sound",    .deep = true, .share = true },
@@ -72,10 +79,11 @@ static const rule_t rules[] = {
 };
 #define NUM_RULES ((int)(sizeof(rules) / sizeof(rules[0])))
 
-static SDL_mutex          *im_lock;     // guards im, im_busy and im_reload (QWL_Import_Init)
+static SDL_mutex          *im_lock;     // guards im, im_busy, im_reload and im_config (QWL_Import_Init)
 static qwl_import_status_t im;          // ...what the page reads
 static qbool               im_busy;     // ...a job running (one at a time)
 static qbool               im_reload;   // ...a copy done: a reload owed (QWL_Import_Frame)
+static qbool               im_config;   // ...their config came in as the client's own: its load owed with it
 static SDL_atomic_t        im_cancel;   // the running job asked to stop
 
 // A copy's own, handed to its job: what to bring, where from and to.
@@ -85,6 +93,8 @@ typedef struct {
 	char  to[MAX_OSPATH];                  // the game folder (com_basedir, read on the main thread)
 	qbool want[QWL_IMPORT_KINDS];
 	qbool replace;
+	char  config[MAX_OSPATH];              // the client's config.cfg (Cfg_GetConfigPath, read on the main thread)...
+	qbool config_here;                     // ...there already: theirs comes beside it
 } copy_job_t;
 
 // ---------------------------------------------------------------------------
@@ -253,17 +263,25 @@ void QWL_Import_Find(void)
 // ---------------------------------------------------------------------------
 // what a rule brings
 
+// Their main config (rel under the rule's folder).
+static qbool MainConfig(const rule_t *r, const char *rel)
+{
+	return r->kind == QWL_IMPORT_CONFIGS && !strcasecmp(rel, IMPORT_CONFIG);
+}
+
 // Where rel (under the rule's folder) goes in the game folder, into (dst, n):
-// the rule's folder in lower case, rel as it is; their main config as
-// IMPORT_CONFIG_AS. False when it won't fit.
-static qbool Destination(const char *game, const rule_t *r, const char *rel, char *dst, size_t n)
+// the rule's folder in lower case, rel as it is; their main config the
+// client's own (job->config, its name as cfg_load reads it), or
+// IMPORT_CONFIG_AS beside one there. False when it won't fit.
+static qbool Destination(const copy_job_t *job, const rule_t *r, const char *rel, char *dst, size_t n)
 {
 	char dir[MAX_QPATH];
-	const char *name = r->kind == QWL_IMPORT_CONFIGS && !strcasecmp(rel, IMPORT_CONFIG) ? IMPORT_CONFIG_AS : rel;
+	const char *name = MainConfig(r, rel) ? IMPORT_CONFIG_AS : rel;
 	size_t i;
+	if (MainConfig(r, rel) && !job->config_here) return strlcpy(dst, job->config, n) < n;
 	strlcpy(dir, r->dir, sizeof(dir));
 	for (i = 0; dir[i]; i++) dir[i] = (char)tolower((unsigned char)dir[i]);
-	return snprintf(dst, n, "%s/%s/%s", game, dir, name) < (int)n;
+	return snprintf(dst, n, "%s/%s/%s", job->to, dir, name) < (int)n;
 }
 
 typedef enum { WANT_NOT, WANT_YES, WANT_OURS } want_t;
@@ -276,6 +294,7 @@ static want_t Want(const rule_t *r, const char *rel)
 	char game[MAX_QPATH];
 	const char *slash = strchr(r->dir, '/');
 	if (ext && (len < ext || strcasecmp(rel + len - ext, r->ext))) return WANT_NOT;
+	if (r->kind == QWL_IMPORT_CONFIGS && !strcasecmp(rel, IMPORT_AUTOEXEC)) return WANT_NOT;
 	// the game path: what's under the rule's folder, past its first part (qw/, id1/, ezquake/)
 	if (snprintf(game, sizeof(game), "%s%s%s", slash ? slash + 1 : "", slash ? "/" : "", rel) >= (int)sizeof(game)) return WANT_YES;
 	return QWL_Pack_Has(game) ? WANT_OURS : WANT_YES;
@@ -373,6 +392,14 @@ static void Tally(int gen, int *field_in_im)
 	SDL_UnlockMutex(im_lock);
 }
 
+// Their config came in as the client's own: on with the reload.
+static void ConfigIn(int gen)
+{
+	SDL_LockMutex(im_lock);
+	if (gen == im.gen) im.config_on = im_config = true;
+	SDL_UnlockMutex(im_lock);
+}
+
 // src copied into dst whole (dst.tmp, then moved in: over what's there only
 // when replace), buf for its chunks: false when it couldn't be (or was
 // cancelled, or dst came to be there meanwhile), nothing left of it.
@@ -409,7 +436,7 @@ static qbool Bring_File(void *ctx, const char *path, const char *rel, int64_t si
 	if (SDL_AtomicGet(&im_cancel) || QWL_Pool_Quitting()) return false;
 	if (w == WANT_OURS) Tally(gen, &im.skipped);
 	if (w != WANT_YES) return true;
-	if (!Destination(b->job->to, b->rule, rel, dst, sizeof(dst)) || !QWLI_MakeParents(dst)) {
+	if (!Destination(b->job, b->rule, rel, dst, sizeof(dst)) || !QWLI_MakeParents(dst)) {
 		Tally(gen, &im.failed);
 		return true;
 	}
@@ -423,8 +450,12 @@ static qbool Bring_File(void *ctx, const char *path, const char *rel, int64_t si
 		Progress(gen, size);
 		return true;
 	}
-	if (CopyWhole(gen, path, dst, b->buf, b->job->replace)) Tally(gen, &im.copied);
-	else Tally(gen, &im.failed);
+	if (!CopyWhole(gen, path, dst, b->buf, b->job->replace)) {
+		Tally(gen, &im.failed);
+		return true;
+	}
+	Tally(gen, &im.copied);
+	if (MainConfig(b->rule, rel) && !b->job->config_here) ConfigIn(gen);
 	return true;
 }
 
@@ -474,10 +505,13 @@ qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
 	im.total = total;
 	im.done = 0;
 	im.copied = im.linked = im.kept = im.skipped = im.failed = 0;
+	im.config_on = false;
 	SDL_UnlockMutex(im_lock);
 	job->gen = gen;
 	job->replace = replace;
 	strlcpy(job->to, com_basedir, sizeof(job->to));
+	Cfg_GetConfigPath(job->config, sizeof(job->config), IMPORT_CONFIG);
+	job->config_here = QWLI_Exists(job->config);
 	if (!job->from[0] || !QWL_Jobs_Run(Copy_Job, job)) {
 		free(job);
 		NotQueued(gen);
@@ -488,15 +522,17 @@ qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
 
 void QWL_Import_Frame(void)
 {
-	qbool reload;
+	qbool reload, config;
 	if (!im_lock || cls.state != ca_disconnected) return;   // (in a game: a reload reconnects it; after it, then)
 	SDL_LockMutex(im_lock);
 	reload = im_reload;
-	im_reload = false;
+	config = im_config;
+	im_reload = im_config = false;
 	SDL_UnlockMutex(im_lock);
 	if (!reload) return;
-	FS_ReloadPackFilesKeepGamedir();   // their paks and packs in...
-	Cbuf_AddText("vid_restart\n");   // ...and what's drawn from them (textures, skins, the charset) loaded again
+	FS_ReloadPackFilesKeepGamedir();   // their paks and packs in, then what's drawn from them loaded again
+	if (config && QWL_Config_LoadNow(IMPORT_CONFIG)) return;   // (their config on, the client's own now: its restart)
+	Cbuf_AddText("vid_restart\n");   // (textures, skins, the charset)
 }
 
 // (Each folder looked into for its Quake, on the main thread: a browse's one
