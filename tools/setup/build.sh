@@ -29,9 +29,10 @@ $cc -std=gnu89 -O2 -municode -mwindows -Wall -Wextra -Wno-unused-parameter -Wno-
 	-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DUNICODE -D_UNICODE -DSETUP_API="\"$api\"" \
 	-fstack-protector-strong -D_FORTIFY_SOURCE=2 \
 	-Itools/setup -Isrc/qwleague/engine -I"$vcpkg/include" \
-	tools/setup/qwl_setup.c tools/setup/qwl_setup_install.c tools/setup/qwl_setup_net.c tools/setup/qwl_setup_util.c \
+	tools/setup/qwl_setup.c tools/setup/qwl_setup_draw.c tools/setup/qwl_setup_show.c tools/setup/qwl_setup_gfx.c \
+	tools/setup/qwl_setup_install.c tools/setup/qwl_setup_net.c tools/setup/qwl_setup_util.c \
 	src/qwleague/engine/qwl_update_parse.c src/qwleague/engine/qwl_sha256.c "$obj/qwl_setup_res.o" \
-	"$vcpkg/lib/libjansson.a" -lwinhttp -lole32 -lshell32 -lshlwapi -luuid -lwindowscodecs -ldwmapi -lmsimg32 -lgdi32 \
+	"$vcpkg/lib/libjansson.a" -lwinhttp -lole32 -lshell32 -luuid -lwindowscodecs -lgdi32 \
 	-ladvapi32 -lssp -static -s \
 	-Wl,--dynamicbase,--nxcompat,--high-entropy-va \
 	-o "$out"

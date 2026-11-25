@@ -38,19 +38,29 @@ static void Why(const char *what, char *err, size_t errn)
 // couldn't be read (why in err) or piece said stop (err "").
 static qbool ReadBody(HINTERNET req, net_piece_fn piece, void *ctx, char *err, size_t errn)
 {
-	static char buf[NET_PIECE];   // (the one worker's: Net_Get runs on it alone)
+	char *buf = (char *)malloc(NET_PIECE);   // (each call its own: the size check and the install may overlap)
 	DWORD got;
+	qbool ok = false;
+	if (!buf) {
+		snprintf(err, errn, "Out of memory.");
+		return false;
+	}
 	for (;;) {
-		if (!WinHttpReadData(req, buf, sizeof(buf), &got)) {
+		if (!WinHttpReadData(req, buf, NET_PIECE, &got)) {
 			Why("The download", err, errn);
-			return false;
+			break;
 		}
-		if (!got) return true;
+		if (!got) {
+			ok = true;
+			break;
+		}
 		if (!piece(ctx, buf, got)) {
 			err[0] = '\0';
-			return false;
+			break;
 		}
 	}
+	free(buf);
+	return ok;
 }
 
 // The request sent and its head read: its status, -1 (why in err).

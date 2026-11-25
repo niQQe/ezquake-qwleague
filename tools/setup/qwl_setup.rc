@@ -1,4 +1,4 @@
-// QWLeague Setup's resources: its icon, logo and fonts (qwl_setup_res.h), its
+// QWLeague Setup's resources: its icon, logo, fonts and the carousel's art (qwl_setup_res.h), its
 // manifest (per-user, per-monitor DPI), its version. Paths are build.sh's:
 // it runs windres from the repo's top.
 #include <windows.h>
@@ -8,6 +8,12 @@ RES_ICON      ICON   "tools/setup/qwleague.ico"
 RES_LOGO      RCDATA "assets/qwleague/gfx/qwl/_logo-mark-raw.png"
 RES_FONT_MARK RCDATA "tools/fonts/SairaCondensed-ExtraBold.ttf"
 RES_FONT_BODY RCDATA "tools/fonts/IBMPlexSans-Medium.ttf"
+RES_ART_MATCH    RCDATA "tools/setup/art/matchmaking.jpg"
+RES_ART_POTG     RCDATA "tools/setup/art/play-of-the-game.jpg"
+RES_ART_SQUAD    RCDATA "tools/setup/art/party-up.png"
+RES_ART_TROPHY   RCDATA "tools/setup/art/tournaments.jpg"
+RES_TIER_DIAMOND RCDATA "tools/setup/art/tier-diamond.png"
+RES_TIER_MASTER  RCDATA "tools/setup/art/tier-master.png"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "tools/setup/qwl_setup.manifest"
 
 1 VERSIONINFO

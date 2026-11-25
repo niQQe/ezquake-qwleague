@@ -46,16 +46,20 @@ void Setup_Utf8(const wchar_t *s, char *dst, size_t n)
 	dst[len] = '\0';
 }
 
+qbool Setup_JoinW(const wchar_t *dir, const wchar_t *name, wchar_t *dst, size_t n)
+{
+	int k = _snwprintf(dst, n, L"%ls\\%ls", dir, name);
+	return k >= 0 && (size_t)k < n;   // (an exact fit leaves no NUL: refused too)
+}
+
 qbool Setup_Join(const wchar_t *dir, const char *rel, wchar_t *dst, size_t n)
 {
 	wchar_t wrel[SETUP_PATH], *c;
-	int k;
 	if (!Setup_Wide(rel, wrel, SETUP_PATH)) return false;
 	for (c = wrel; *c; c++) {
 		if (*c == L'/') *c = L'\\';
 	}
-	k = _snwprintf(dst, n, L"%ls\\%ls", dir, wrel);
-	return k >= 0 && (size_t)k < n;
+	return Setup_JoinW(dir, wrel, dst, n);
 }
 
 qbool Setup_MakeParents(const wchar_t *path)

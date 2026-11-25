@@ -66,6 +66,18 @@ void Setup_SetPhase(setup_phase_t phase)
 	LeaveCriticalSection(&setup_lock);
 }
 
+void Setup_Preview(setup_phase_t phase)
+{
+	EnterCriticalSection(&setup_lock);
+	st.phase = phase;
+	st.total = (int64_t)412 << 20;
+	st.done = st.total * 37 / 100;
+	strlcpy(st.version, "2026.12.01-4f2a9c1e", sizeof(st.version));
+	st.release = st.total;
+	if (phase == SP_FAILED) strlcpy(st.why, "qwleague/qwl-ui.pk3 didn't come: no connection.", sizeof(st.why));
+	LeaveCriticalSection(&setup_lock);
+}
+
 // A new phase from the worker, its bytes counted from 0 of total.
 static void Tell(setup_phase_t phase, int64_t total)
 {
@@ -77,12 +89,13 @@ static void Tell(setup_phase_t phase, int64_t total)
 	Notify();
 }
 
+// Bytes done of the phase's (no notice: the window's frame timer shows it;
+// one per network piece flooded its queue, the window frozen behind it).
 static void Progress(int64_t done)
 {
 	EnterCriticalSection(&setup_lock);
 	st.done = done;
 	LeaveCriticalSection(&setup_lock);
-	Notify();
 }
 
 qbool Setup_Fail(const char *why)
@@ -143,8 +156,8 @@ static qbool WriteWhole(const wchar_t *path, const char *text, size_t len)
 	HANDLE f;
 	DWORD put = 0;
 	qbool ok;
-	if (_snwprintf(tmp, SETUP_PATH, L"%ls.tmp", path) < 0) return false;
-	tmp[SETUP_PATH - 1] = L'\0';
+	int k = _snwprintf(tmp, SETUP_PATH, L"%ls.tmp", path);
+	if (k < 0 || k >= SETUP_PATH) return false;
 	f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
 	if (f == INVALID_HANDLE_VALUE) return false;
 	ok = len <= MAXDWORD && WriteFile(f, text, (DWORD)len, &put, NULL) && put == len && FlushFileBuffers(f);
@@ -224,14 +237,22 @@ typedef struct {
 	qwl_sha256_t sha;
 	int64_t      got, size;      // bytes so far, of the release's size
 	int64_t      before;         // the bytes of the files before it (the progress)
+	const char  *refused;        // why a piece was refused (a literal; NULL: none)
 } fetch_t;
 
 static qbool Piece(void *ctx, const void *data, size_t n)
 {
 	fetch_t *f = (fetch_t *)ctx;
 	DWORD put = 0;
-	if (Stopping() || (int64_t)n > f->size - f->got) return false;   // (stopped, or more than the release says: refused)
-	if (!WriteFile(f->f, data, (DWORD)n, &put, NULL) || put != n) return false;
+	if (Stopping()) return false;
+	if ((int64_t)n > f->size - f->got) {
+		f->refused = "more than the release's size came";
+		return false;
+	}
+	if (!WriteFile(f->f, data, (DWORD)n, &put, NULL) || put != n) {
+		f->refused = "it couldn't be written: is the drive full?";
+		return false;
+	}
 	QWL_Sha256_Update(&f->sha, data, n);
 	f->got += (int64_t)n;
 	Progress(f->before + f->got);
@@ -257,13 +278,13 @@ static qbool FetchFile(const char *files_base, const qwlu_file_t *wf, const wcha
 	fetch_t f;
 	long status;
 	qbool ok;
+	int k;
 
 	if (snprintf(url, sizeof(url), "%s/%s", files_base, wf->sha256) >= (int)sizeof(url)
-	    || _snwprintf(part, SETUP_PATH, L"%ls.part", path) < 0 || !Setup_MakeParents(path)) {
+	    || (k = _snwprintf(part, SETUP_PATH, L"%ls.part", path)) < 0 || k >= SETUP_PATH || !Setup_MakeParents(path)) {
 		snprintf(why, whyn, "%s couldn't be saved here (its path is too long).", wf->path);
 		return false;
 	}
-	part[SETUP_PATH - 1] = L'\0';
 	memset(&f, 0, sizeof(f));
 	f.size = wf->size;
 	f.before = before;
@@ -277,7 +298,8 @@ static qbool FetchFile(const char *files_base, const qwlu_file_t *wf, const wcha
 	     && MoveFileExW(part, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 	if (!ok) {
 		DeleteFileW(part);
-		if (status == 200 && !Stopping()) snprintf(why, whyn, "%s came wrong (not the release's file).", wf->path);
+		if (f.refused) snprintf(why, whyn, "%s didn't come: %s.", wf->path, f.refused);
+		else if (status == 200 && !Stopping()) snprintf(why, whyn, "%s came wrong (not the release's file).", wf->path);
 		else snprintf(why, whyn, "%s didn't come: %s.", wf->path, status < 0 ? err : "the file host hasn't got it");
 	}
 	return ok;
@@ -292,9 +314,8 @@ static qbool Holds(const wchar_t *path, const qwlu_file_t *wf, int64_t *done)
 	HANDLE f;
 	DWORD got;
 	if (FileSize(path) != wf->size) return false;
-	if ((f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL)) == INVALID_HANDLE_VALUE) {
-		return false;
-	}
+	f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	if (f == INVALID_HANDLE_VALUE) return false;
 	QWL_Sha256_Init(&sha);
 	while (!Stopping() && ReadFile(f, buf, sizeof(buf), &got, NULL) && got) {
 		QWL_Sha256_Update(&sha, buf, got);
@@ -363,9 +384,8 @@ static qbool MakeLink(REFKNOWNFOLDERID folder, const wchar_t *dir)
 		CoTaskMemFree(base);
 		return false;
 	}
-	if (_snwprintf(at, SETUP_PATH, L"%ls\\%ls", base, LINK_NAME) >= 0
+	if (Setup_JoinW(base, LINK_NAME, at, SETUP_PATH)
 	    && SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&link))) {
-		at[SETUP_PATH - 1] = L'\0';
 		IShellLinkW_SetPath(link, exe);
 		IShellLinkW_SetWorkingDirectory(link, dir);
 		IShellLinkW_SetDescription(link, L"QWLeague");
@@ -382,44 +402,45 @@ static qbool MakeLink(REFKNOWNFOLDERID folder, const wchar_t *dir)
 static void RemoveLink(REFKNOWNFOLDERID folder)
 {
 	wchar_t at[SETUP_PATH], *base = NULL;
-	if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, NULL, &base)) && _snwprintf(at, SETUP_PATH, L"%ls\\%ls", base, LINK_NAME) >= 0) {
-		at[SETUP_PATH - 1] = L'\0';
+	if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, NULL, &base)) && Setup_JoinW(base, LINK_NAME, at, SETUP_PATH)) {
 		DeleteFileW(at);   // (none there: fine)
 	}
 	CoTaskMemFree(base);
 }
 
-static void SetString(HKEY key, const wchar_t *name, const wchar_t *value)
+static qbool SetString(HKEY key, const wchar_t *name, const wchar_t *value)
 {
-	RegSetValueExW(key, name, 0, REG_SZ, (const BYTE *)value, (DWORD)((wcslen(value) + 1) * sizeof(wchar_t)));
+	return RegSetValueExW(key, name, 0, REG_SZ, (const BYTE *)value, (DWORD)((wcslen(value) + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
-static void SetNumber(HKEY key, const wchar_t *name, DWORD value)
+static qbool SetNumber(HKEY key, const wchar_t *name, DWORD value)
 {
-	RegSetValueExW(key, name, 0, REG_DWORD, (const BYTE *)&value, sizeof(value));
+	return RegSetValueExW(key, name, 0, REG_DWORD, (const BYTE *)&value, sizeof(value)) == ERROR_SUCCESS;
 }
 
-// The uninstall entry (Settings › Apps) for the install of r in dir.
+// The uninstall entry (Settings › Apps) for the install of r in dir: false
+// when one of what it needs (its name, place, uninstaller) couldn't be set.
 static qbool Register(const qwlu_release_t *r)
 {
 	wchar_t text[SETUP_PATH + 32], version[64];
 	int64_t bytes = 0;
 	HKEY key;
-	int i;
+	qbool ok;
+	int i, k;
 	if (RegCreateKeyExW(HKEY_CURRENT_USER, UNINSTALL_KEY, 0, NULL, 0, KEY_WRITE, NULL, &key, NULL) != ERROR_SUCCESS) return false;
 	for (i = 0; i < r->n; i++) bytes += r->files[i].size;
-	SetString(key, L"DisplayName", L"QWLeague");
-	SetString(key, L"Publisher", L"QWLeague");
+	k = _snwprintf(text, SETUP_PATH + 32, L"\"%ls\\%ls\"", job.dir, SETUP_UNINSTALL);
+	ok = SetString(key, L"DisplayName", L"QWLeague") && SetString(key, L"InstallLocation", job.dir)
+	     && k >= 0 && k < SETUP_PATH + 32 && SetString(key, L"UninstallString", text);
+	SetString(key, L"Publisher", L"QWLeague");   // (the rest: what Settings shows beside it, best effort)
 	SetString(key, L"URLInfoAbout", L"https://qwleague.com");
-	SetString(key, L"InstallLocation", job.dir);
 	if (Setup_Wide(r->version, version, 64)) SetString(key, L"DisplayVersion", version);
 	if (Setup_Join(job.dir, SETUP_EXE_REL, text, SETUP_PATH + 32)) SetString(key, L"DisplayIcon", text);
-	if (_snwprintf(text, SETUP_PATH + 32, L"\"%ls\\%ls\"", job.dir, SETUP_UNINSTALL) >= 0) SetString(key, L"UninstallString", text);
 	SetNumber(key, L"EstimatedSize", bytes / 1024 > MAXDWORD ? MAXDWORD : (DWORD)(bytes / 1024));   // (KB)
 	SetNumber(key, L"NoModify", 1);
 	SetNumber(key, L"NoRepair", 1);
 	RegCloseKey(key);
-	return true;
+	return ok;
 }
 
 // This program kept in the install as its uninstaller (not a file of the
@@ -428,8 +449,7 @@ static qbool KeepUninstaller(void)
 {
 	wchar_t self[SETUP_PATH], dst[SETUP_PATH];
 	DWORD len = GetModuleFileNameW(NULL, self, SETUP_PATH);
-	if (!len || len >= SETUP_PATH || _snwprintf(dst, SETUP_PATH, L"%ls\\%ls", job.dir, SETUP_UNINSTALL) < 0) return false;
-	dst[SETUP_PATH - 1] = L'\0';
+	if (!len || len >= SETUP_PATH || !Setup_JoinW(job.dir, SETUP_UNINSTALL, dst, SETUP_PATH)) return false;
 	return !_wcsicmp(self, dst) || CopyFileW(self, dst, FALSE);
 }
 
@@ -443,7 +463,7 @@ static qbool Finish(const char *text, const qwlu_release_t *r)
 		return Setup_Fail("The install's index couldn't be saved: is the drive full?");
 	}
 	if (!KeepUninstaller() || !Register(r)) return Setup_Fail("Windows wouldn't take the uninstall entry.");
-	MakeLink(&FOLDERID_Programs, job.dir);   // (failed: it's still installed; the start menu's a convenience)
+	if (job.startmenu) MakeLink(&FOLDERID_Programs, job.dir);   // (failed: it's still installed; a shortcut's a convenience)
 	if (job.desktop) MakeLink(&FOLDERID_Desktop, job.dir);
 	return true;
 }
@@ -466,10 +486,11 @@ static DWORD WINAPI Install_Job(void *unused)
 {
 	qwlu_release_t *r = (qwlu_release_t *)malloc(sizeof(*r));
 	char *text = (char *)malloc(MANIFEST_MAX + 1);
-	if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) Setup_Fail("Windows' shell couldn't start.");
+	HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+	if (FAILED(com)) Setup_Fail("Windows' shell couldn't start.");
 	else if (!r || !text) Setup_Fail("Out of memory.");
 	else if (DirReady() && FetchRelease(text, r) && FetchFiles(r) && Finish(text, r)) Tell(SP_DONE, 0);
-	CoUninitialize();
+	if (SUCCEEDED(com)) CoUninitialize();
 	free(r);
 	free(text);
 	return 0;
@@ -494,6 +515,39 @@ qbool Setup_StartInstall(const setup_job_t *j)
 	return Start(Install_Job, j, SP_CHECKING);
 }
 
+// The newest release's size, for the first screen (Setup_StartProbe): on
+// its own thread, saying nothing when it can't tell. The window to tell is p.
+static DWORD WINAPI Probe_Job(void *p)
+{
+	qwlu_release_t *r = (qwlu_release_t *)malloc(sizeof(*r));
+	char *text = (char *)malloc(MANIFEST_MAX + 1), err[160];
+	int64_t bytes = 0;
+	grow_t g;
+	int i;
+	g.text = text;
+	g.n = 0;
+	g.cap = MANIFEST_MAX;
+	if (r && text && Net_Get(SETUP_API "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM, Grow, &g, err, sizeof(err)) == 200
+	    && QWLU_Parse(text, g.n, r, err, sizeof(err))) {
+		for (i = 0; i < r->n; i++) bytes += r->files[i].size;
+		EnterCriticalSection(&setup_lock);
+		st.release = bytes;
+		LeaveCriticalSection(&setup_lock);
+		PostMessageW((HWND)p, WM_SETUP_TICK, 0, 0);
+	}
+	free(r);
+	free(text);
+	return 0;
+}
+
+qbool Setup_StartProbe(const setup_job_t *j)
+{
+	HANDLE h = CreateThread(NULL, 0, Probe_Job, (void *)j->notify, 0, NULL);
+	if (!h) return false;
+	CloseHandle(h);   // (it ends by itself; nothing waits for it)
+	return true;
+}
+
 void Setup_Stop(void)
 {
 	if (!worker) return;
@@ -516,7 +570,7 @@ static qbool Inside(const wchar_t *dir, REFKNOWNFOLDERID folder)
 }
 
 // Whether dir is one of the player's own folders (an install made right
-// in one: never wiped whole, whatever's in it).
+// in one: nothing of it wiped, its qw/ or configs maybe the player's own).
 static qbool Precious(const wchar_t *dir)
 {
 	static const KNOWNFOLDERID *const own[] = { &FOLDERID_Profile, &FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads,
@@ -535,17 +589,23 @@ static qbool Precious(const wchar_t *dir)
 // ---------------------------------------------------------------------------
 // uninstalling
 
-// Every file and folder under dir removed, dir too; a link (a junction)
-// removed itself, never followed.
+// Every file and folder under dir removed, dir too; a link (a junction),
+// dir itself or under it, removed itself, never followed.
 static void RemoveTree(const wchar_t *dir)
 {
 	wchar_t pat[SETUP_PATH], at[SETUP_PATH];
 	WIN32_FIND_DATAW fd;
+	DWORD attrs = GetFileAttributesW(dir);
 	HANDLE h;
-	if (_snwprintf(pat, SETUP_PATH, L"%ls\\*", dir) < 0 || (h = FindFirstFileW(pat, &fd)) == INVALID_HANDLE_VALUE) return;
+	if (attrs == INVALID_FILE_ATTRIBUTES) return;
+	if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) {
+		RemoveDirectoryW(dir);
+		return;
+	}
+	if (!Setup_JoinW(dir, L"*", pat, SETUP_PATH) || (h = FindFirstFileW(pat, &fd)) == INVALID_HANDLE_VALUE) return;
 	do {
 		qbool folder = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-		if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..") || _snwprintf(at, SETUP_PATH, L"%ls\\%ls", dir, fd.cFileName) < 0) {
+		if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..") || !Setup_JoinW(dir, fd.cFileName, at, SETUP_PATH)) {
 			continue;
 		}
 		SetFileAttributesW(at, FILE_ATTRIBUTE_NORMAL);   // (a read-only file: removable)
@@ -575,10 +635,11 @@ static void RemoveFile(const wchar_t *path)
 {
 	static const wchar_t *const leftovers[] = { L".new", L".old", L".part" };
 	wchar_t at[SETUP_PATH];
-	int i;
+	int i, k;
 	DeleteFileW(path);
 	for (i = 0; i < (int)(sizeof(leftovers) / sizeof(leftovers[0])); i++) {
-		if (_snwprintf(at, SETUP_PATH, L"%ls%ls", path, leftovers[i]) >= 0) DeleteFileW(at);
+		k = _snwprintf(at, SETUP_PATH, L"%ls%ls", path, leftovers[i]);
+		if (k >= 0 && k < SETUP_PATH) DeleteFileW(at);
 	}
 	RemoveEmptyParents(path);
 }
@@ -598,8 +659,25 @@ static qbool RemoveInstall(const qwlu_release_t *r)
 		Progress(i + 1);
 	}
 	if (Setup_Join(job.dir, QWL_UPDATE_INDEX, path, SETUP_PATH)) RemoveFile(path);
-	if (_snwprintf(path, SETUP_PATH, L"%ls\\%ls", job.dir, SETUP_UNINSTALL) >= 0) DeleteFileW(path);
+	if (Setup_JoinW(job.dir, SETUP_UNINSTALL, path, SETUP_PATH)) DeleteFileW(path);
 	return true;
+}
+
+// The player's own in the install (the uninstall's wipe): what the client
+// and its import write there, by name; never anything else in the folder
+// (one the player picked may hold other things).
+static void RemoveData(void)
+{
+	static const wchar_t *const folders[] = { L"qw", L"ezquake", L"id1", L"qwleague" };
+	static const wchar_t *const files[] = { L"qwleague_prefs.json", L"qwleague_session.bin", L"qwleague_session.json" };
+	wchar_t at[SETUP_PATH];
+	int i;
+	for (i = 0; i < (int)(sizeof(folders) / sizeof(folders[0])); i++) {
+		if (Setup_JoinW(job.dir, folders[i], at, SETUP_PATH)) RemoveTree(at);
+	}
+	for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++) {
+		if (Setup_JoinW(job.dir, files[i], at, SETUP_PATH)) DeleteFileW(at);
+	}
 }
 
 static DWORD WINAPI Uninstall_Job(void *unused)
@@ -607,7 +685,8 @@ static DWORD WINAPI Uninstall_Job(void *unused)
 	qwlu_release_t *r = (qwlu_release_t *)calloc(1, sizeof(*r));
 	wchar_t index[SETUP_PATH];
 	char err[160], *text = NULL;
-	if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) Setup_Fail("Windows' shell couldn't start.");
+	HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+	if (FAILED(com)) Setup_Fail("Windows' shell couldn't start.");
 	else if (!r) Setup_Fail("Out of memory.");
 	else if (!Setup_Join(job.dir, QWL_UPDATE_INDEX, index, SETUP_PATH) || !(text = ReadWhole(index, MANIFEST_MAX))
 	         || !QWLU_Parse(text, strlen(text), r, err, sizeof(err))) {
@@ -617,11 +696,11 @@ static DWORD WINAPI Uninstall_Job(void *unused)
 		RemoveLink(&FOLDERID_Programs);
 		RemoveLink(&FOLDERID_Desktop);
 		RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_KEY);
-		if (job.wipe && !Precious(job.dir)) RemoveTree(job.dir);
-		else RemoveDirectoryW(job.dir);   // (empty now, unless the player's files are in it)
+		if (job.wipe && !Precious(job.dir)) RemoveData();
+		RemoveDirectoryW(job.dir);   // (empty now, unless the player's files are in it)
 		Tell(SP_REMOVED, 0);
 	}
-	CoUninitialize();
+	if (SUCCEEDED(com)) CoUninitialize();
 	free(text);
 	free(r);
 	return 0;
@@ -643,7 +722,7 @@ void Setup_DefaultDir(wchar_t *dst, size_t n)
 	    && Setup_Join(dst, QWL_UPDATE_INDEX, index, SETUP_PATH) && Exists(index)) {
 		return;   // (installed already: there again)
 	}
-	if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &base)) || _snwprintf(dst, n, L"%ls\\QWLeague", base) < 0) {
+	if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &base)) || !Setup_JoinW(base, L"QWLeague", dst, n)) {
 		_snwprintf(dst, n, L"C:\\QWLeague");
 	}
 	dst[n - 1] = L'\0';
