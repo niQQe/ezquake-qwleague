@@ -9,6 +9,7 @@ See qwl_host.h.
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
+#include "qwl_config.h"
 #include "qwl_host.h"
 #include "r_texture.h"
 #include "r_local.h"
@@ -773,6 +774,7 @@ void QWL_Host_Init(void)
 	QWL_Import_Init();   // (...as the import's)
 	QWL_Update_Init();   // (...and the update's)
 	QWL_Orb_Init();
+	QWL_Config_Init();
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
 	QWL_Update_Check();   // (a job, on the API: after both)

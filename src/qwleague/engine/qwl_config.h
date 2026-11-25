@@ -46,10 +46,20 @@ qbool QWL_Config_Backup(void);
 // it kept for the history whatever the configs).
 int QWL_Config_List(qwl_cfg_entry_t *out, int max);
 
-// Entry e loaded (cfg_load, from the command buffer), then a vid_restart so
-// all of it takes (the picture's settings, textures): on in memory,
-// config.cfg untouched. False when it couldn't be.
+// Its console command (qwl_cfg_load), once (QWL_Host_Init). Main thread.
+void QWL_Config_Init(void);
+
+// Entry e's load queued (qwl_cfg_load: QWL_Config_LoadNow with the frame's
+// commands; safe from a draw): on in memory, config.cfg untouched. False when
+// it couldn't be. Main thread.
 qbool QWL_Config_Load(const qwl_cfg_entry_t *e);
+
+// configs/file loaded: cfg_load run now (every setting reset, the config's
+// lines queued), then a vid_restart queued after those lines, so all of it
+// takes (the picture's settings, textures). A restart queued before cfg_load
+// would run ahead of the config. False when file isn't a plain name there.
+// Main thread, outside drawing (it resets every setting at once).
+qbool QWL_Config_LoadNow(const char *file);
 
 // What's on now kept as the config `name` in configs/ (cfg_save, run now),
 // for good, its file made from the name (letters, digits, - and _; never one
