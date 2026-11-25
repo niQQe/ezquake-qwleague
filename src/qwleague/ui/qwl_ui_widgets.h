@@ -102,6 +102,8 @@ float UI_Chips(float x, float y, float h, float px, const char *const *labels, i
 float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // ...the row's width, ahead (a row laid from its right)
 // An OFF | ON switch in sw, the live side lit (no region: the row it sits in has one).
 void  UI_OnOff(qwl_rect_t sw, qbool on);
+// A checkbox in box (square): ticked on the accent, else empty and edged (no region: the row it sits in has one).
+void  UI_Check(qwl_rect_t box, qbool on);
 // A square button with an icon on it, in fill (lighter under the pointer), the icon in ink.
 void  UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink);
 // A key's chip (the controls' rows): its name, UNBOUND dim (key -1), or PRESS A KEY lit while it waits for one.

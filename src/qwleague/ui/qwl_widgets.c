@@ -232,6 +232,21 @@ void UI_OnOff(qwl_rect_t sw, qbool on)
 	UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
 }
 
+#define CHECK_TICK  0.62f   // a checkbox's tick, this much of its side
+#define CHECK_RIM_A 0.25f   // ...its edge when it's empty
+
+void UI_Check(qwl_rect_t box, qbool on)
+{
+	float k = box.w * CHECK_TICK;
+	if (on) {
+		UI_NineSlice(box, QWL_RADIUS_SOFT, "rr-accent", 1.0f);
+		UI_PicTint(RCentered(box, k, k), "icon-check", COL_WHITE, 1.0f);
+		return;
+	}
+	UI_NineSlice(box, QWL_RADIUS_SOFT, "rr-surface-3", 1.0f);
+	UI_NineSliceTint(box, QWL_RADIUS_SOFT, "rim-white", COL_WHITE, CHECK_RIM_A);
+}
+
 void UI_KeyChip(qwl_rect_t r, int id, int key, qbool waiting)
 {
 	qwl_text_t t = TLabel(9, waiting || key >= 0 ? COL_WHITE : COL_FG_DIM);

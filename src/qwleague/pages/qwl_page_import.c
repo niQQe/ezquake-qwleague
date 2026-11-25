@@ -25,8 +25,8 @@ time. qwl_import_mock shows each step made up, for the shots.
 #define IMP_GAP        WP(12)
 #define IMP_TILE_H     WP(84)       // WHAT COMES ALONG: a kind's tile
 #define IMP_FOOT_H     WP(92)       // ...the bar along its foot
-#define IMP_SWITCH_W   WP(64)
-#define IMP_SWITCH_H   WP(28)
+#define IMP_MARK_W     WP(64)       // a kind's right end: its checkbox, or ALWAYS
+#define IMP_CHECK      WP(26)       // a checkbox's side
 #define IMP_BUTTON_W   WP(220)
 #define IMP_BUTTON_H   WP(48)
 #define IMP_BIG_W      WP(300)      // the step's own button (BRING IT IN, LOAD YOUR CONFIG)
@@ -39,7 +39,7 @@ time. qwl_import_mock shows each step made up, for the shots.
 #define IMP_BROWSE_H   WP(600)
 #define IMP_DIR_H      WP(48)       // the browse: a folder's row
 #define IMP_FADE       0.3f         // seconds a step fades in over
-#define IMP_SUNK       0.55f        // a kind switched off: sunk this far under the ground's colour
+#define IMP_SUNK       0.55f        // a kind unticked: sunk this far under the ground's colour
 #define IMP_MOCK_STEPS 5            // qwl_import_mock: 1 finding, 2 found, 3 counted, 4 copying, 5 done
 
 enum { STEP_FIND, STEP_CHOOSE, STEP_BRING, STEP_COUNT };
@@ -71,7 +71,7 @@ static const kind_text_t kind_text[QWL_IMPORT_KINDS] = {
 
 static int   im_step = STEP_FIND;
 static int   im_from = TAB_HOME;                 // where back goes (the page it was opened from)
-static qbool im_want[QWL_IMPORT_KINDS];          // CHOOSE's switches
+static qbool im_want[QWL_IMPORT_KINDS];          // CHOOSE's checkboxes
 static qbool im_replace;                         // ...bring theirs over files already here
 static qbool im_browsing;                        // the browse is up...
 static char  im_dir[MAX_OSPATH];                 // ...in this folder ("" the top: the drives, on Windows)
@@ -324,7 +324,7 @@ static void Draw_Find(float m, float y)
 // WHAT COMES ALONG
 
 // A kind's tile: its name and what it is on the left; how many files and how
-// big, then its switch (QUAKE ITSELF: ALWAYS) on the right. Off, it sinks.
+// big, then its checkbox (QUAKE ITSELF: ALWAYS) on the right. Unticked, it sinks.
 static void Draw_KindTile(qwl_rect_t r, int k)
 {
 	int id = HIT_IMKIND0 + k;
@@ -337,9 +337,9 @@ static void Draw_KindTile(qwl_rect_t r, int k)
 	if (live) UI_Region(id, r);
 	UI_GrowBegin(id, r);
 	UI_Box(r, always ? COL_ROW_TOP : live && UI_Hover() == id ? COL_ROW_HOT : COL_ROW);
-	sw = RCutRight(&in, IMP_SWITCH_W, WP(22));
+	sw = RCutRight(&in, IMP_MARK_W, WP(22));
 	if (always) UI_TextBox(sw, lt, HA_RIGHT, VA_MIDDLE, "ALWAYS");
-	else if (!empty) UI_OnOff(Rect(sw.x, in.y + (in.h - IMP_SWITCH_H) / 2, IMP_SWITCH_W, IMP_SWITCH_H), im_want[k]);
+	else if (!empty) UI_Check(Rect(sw.x + sw.w - IMP_CHECK, in.y + (in.h - IMP_CHECK) / 2, IMP_CHECK, IMP_CHECK), im_want[k]);
 	count = RCutRight(&in, WP(150), WP(18));
 	if (!counted) UI_TextBox(count, lt, HA_RIGHT, VA_MIDDLE, "COUNTING");
 	else if (empty) UI_TextBox(count, lt, HA_RIGHT, VA_MIDDLE, "NONE THERE");
@@ -382,8 +382,8 @@ static void Draw_ChooseFoot(qwl_rect_t foot)
 	UI_TextBox(Rect(sum.x, sum.y + sum.h * 0.68f, sum.w, sum.h * 0.32f), lt, HA_LEFT, VA_TOP,
 	           !counted ? "COUNTING" : !fits ? va("WON'T FIT  -  %s FREE HERE", FmtBytes(im.room))
 	           : im.room >= 0 ? va("TO BRING  -  %s FREE HERE", FmtBytes(im.room)) : "TO BRING");
-	rep = RCutLeft(&in, IMP_SWITCH_W, WP(14));
-	UI_OnOff(Rect(rep.x, in.y + (in.h - IMP_SWITCH_H) / 2, IMP_SWITCH_W, IMP_SWITCH_H), im_replace);
+	rep = RCutLeft(&in, IMP_CHECK, WP(14));
+	UI_Check(Rect(rep.x, in.y + (in.h - IMP_CHECK) / 2, IMP_CHECK, IMP_CHECK), im_replace);
 	UI_TextBox(in, TBody(WP(13), COL_FG_2), HA_LEFT, VA_MIDDLE, "Replace files you have here already");
 	UI_Region(HIT_IMREPLACE, Rect(rep.x, in.y, WP(380), in.h));
 }
