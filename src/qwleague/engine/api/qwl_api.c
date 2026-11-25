@@ -47,7 +47,7 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #include <unistd.h>
 #endif
 
-#define QWL_API_DEFAULT  "https://qwleague.com"
+#define QWL_API_DEFAULT  "https://dev.qwleague.com"   // dev till the launch (2027-01-01): prod's then (CI refuses a prod release without)
 #ifdef _WIN32
 #define QWL_SESSION_FILE "qwleague_session.bin"    // DPAPI-sealed: this Windows user's, on this PC, only
 #define QWL_SESSION_OLD  "qwleague_session.json"   // an earlier build's, in the clear: read once, sealed, deleted

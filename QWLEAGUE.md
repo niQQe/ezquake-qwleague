@@ -555,7 +555,8 @@ start); elsewhere `qwleague_session.json`, owner-only (0600). It stays
 beside the game, one per install, so a dev client and the live one keep
 their own. The launcher can also hand a session over in the
 environment (`QWL_API`, `QWL_SESSION`, `QWL_CSRF`), which wins over the file.
-`QWL_API` picks the host (default `https://qwleague.com`; `http://localhost:5173`
+`QWL_API` picks the host (default `https://dev.qwleague.com` till the launch, then
+`https://qwleague.com`: a release to prod refuses dev's; `http://localhost:5173`
 for `./run-local.sh`). Google / Discord need the backend's loopback hand-off
 (`services/client_auth.py`: the loopback with a state and PKCE, which the
 client's `OAuth_Job` sends and checks) deployed on that host.

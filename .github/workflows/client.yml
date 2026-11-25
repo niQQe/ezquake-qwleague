@@ -201,3 +201,8 @@ jobs:
         run: |
           .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64 --platform linux-x86_64 \
             --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"
+      - name: Prod's API in a prod release (the client's default is dev's till the launch)
+        if: github.ref_name == 'master'
+        run: |
+          grep -q '^#define QWL_API_DEFAULT  "https://qwleague.com"' src/qwleague/engine/api/qwl_api.c \
+            || { echo "QWL_API_DEFAULT isn't prod's (qwl_api.c): not released to prod"; exit 1; }
