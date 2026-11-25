@@ -46,7 +46,8 @@ qbool QWL_Config_Backup(void);
 // it kept for the history whatever the configs).
 int QWL_Config_List(qwl_cfg_entry_t *out, int max);
 
-// Entry e loaded (cfg_load, from the command buffer): on in memory,
+// Entry e loaded (cfg_load, from the command buffer), then a vid_restart so
+// all of it takes (the picture's settings, textures): on in memory,
 // config.cfg untouched. False when it couldn't be.
 qbool QWL_Config_Load(const qwl_cfg_entry_t *e);
 

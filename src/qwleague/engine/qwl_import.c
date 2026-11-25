@@ -494,7 +494,9 @@ void QWL_Import_Frame(void)
 	reload = im_reload;
 	im_reload = false;
 	SDL_UnlockMutex(im_lock);
-	if (reload) FS_ReloadPackFilesKeepGamedir();   // their paks and packs in
+	if (!reload) return;
+	FS_ReloadPackFilesKeepGamedir();   // their paks and packs in...
+	Cbuf_AddText("vid_restart\n");   // ...and what's drawn from them (textures, skins, the charset) loaded again
 }
 
 // (Each folder looked into for its Quake, on the main thread: a browse's one

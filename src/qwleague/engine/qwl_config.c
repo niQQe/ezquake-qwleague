@@ -356,6 +356,7 @@ qbool QWL_Config_Load(const qwl_cfg_entry_t *e)
 		Cbuf_AddText("cfg_load " LOADING "\n");
 	}
 	else Cbuf_AddText(va("cfg_load \"%s\"\n", e->file));   // (quoted: "config - Copy.cfg")
+	Cbuf_AddText("vid_restart\n");   // then all of it on: what only takes at a restart (the picture's settings, textures)
 	return true;
 }
 

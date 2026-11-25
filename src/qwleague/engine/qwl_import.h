@@ -79,7 +79,8 @@ qbool QWL_Import_Pick(const char *path);
 
 // The picked install's kinds in want copied into the game folder (a job):
 // its paks always; a file there already kept unless replace; never one of
-// ours. When it's done the filesystem is reloaded (QWL_Import_Frame); their
+// ours. When it's done the filesystem is reloaded and the video restarted
+// (QWL_Import_Frame: what's drawn from the new files loaded again); their
 // config, brought as imported.cfg, waits for the player (cfg_load resets
 // every setting). False when nothing's picked or a job is running.
 // Main thread.

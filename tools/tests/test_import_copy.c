@@ -98,11 +98,11 @@ static void PickAndCopy(void)
 	CHECK(stat(path, &b) == 0 && There("ezquake/configs/imported.cfg", &a) && a.st_ino != b.st_ino);   // a config: a copy
 	cls.state = ca_active;                               // in a game: the reload waits
 	QWL_Import_Frame();
-	CHECK(qwl_test_reloads == 0);
-	cls.state = ca_disconnected;                         // ...out of it: once
+	CHECK(qwl_test_reloads == 0 && !qwl_test_cbuf[0]);
+	cls.state = ca_disconnected;                         // ...out of it: once, the video restarted after
 	QWL_Import_Frame();
 	QWL_Import_Frame();
-	CHECK(qwl_test_reloads == 1);
+	CHECK(qwl_test_reloads == 1 && !strcmp(qwl_test_cbuf, "vid_restart\n"));
 
 	CHECK(QWL_Import_Copy(want, false));                 // again: all there
 	st = Await(QWL_IMPORT_COPYING);
