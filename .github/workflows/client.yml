@@ -94,7 +94,9 @@ jobs:
   # The Linux client as an AppImage (tools/package-linux.sh), built on Debian
   # stable: its glibc (2.36) is the oldest it runs with as it is, and an older
   # one gets the build's own. Without our art (it isn't in the repo): the
-  # release's AppImage, which carries none (an install fetches the art).
+  # release's AppImage, which carries none (its first start fetches the art).
+  # With the Quake we ship (release/pinned.json's id1/, from the bucket by its
+  # sha256): without pak0.pak the client can't start, so never reaches the fetch.
   appimage:
     name: Linux AppImage
     runs-on: ubuntu-latest
@@ -108,7 +110,7 @@ jobs:
           apt-get -qq update
           apt-get -qq install --no-install-recommends build-essential ca-certificates cmake curl file git ninja-build \
             libcurl4-openssl-dev libexpat1-dev libfreetype-dev libjansson-dev libjpeg-dev libminizip-dev libpcre2-dev \
-            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev
+            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev python3
           git config --global --add safe.directory "$PWD"
       - uses: actions/checkout@v4
         with:
@@ -117,6 +119,15 @@ jobs:
         run: |
           cmake --preset dynamic
           cmake --build --preset dynamic-release
+      - name: The Quake we ship
+        run: |
+          mkdir -p dist/quake/id1
+          python3 -c 'import json; [print(p["sha256"] + "  " + p["path"])
+            for p in json.load(open("release/pinned.json")) if p["path"].startswith("id1/")]' > dist/quake/id1.sha256
+          while read -r sha path; do
+            curl -fsSL --retry 3 "https://dl.qwleague.com/files/$sha" -o "dist/quake/$path"
+          done < dist/quake/id1.sha256
+          cd dist/quake && sha256sum -c id1.sha256
       - name: Package
         run: tools/package-linux.sh
       - uses: actions/upload-artifact@v4
@@ -166,8 +177,9 @@ jobs:
   # secret; the bucket's key is the repository's. What isn't in the repo (our
   # art, the shareware pak0.pak) is pinned in release/pinned.json
   # (tools/qwl_release.py --pin); the exe and the AppImage are this run's.
-  # The installer (tools/setup) goes to the bucket too, at a fixed address:
-  # setup/QWLeague-Setup.exe (prod), setup/dev/QWLeague-Setup.exe (dev).
+  # The installer (tools/setup) and the AppImage go to the bucket too, at a
+  # fixed address: setup/QWLeague-Setup.exe and setup/QWLeague-x86_64.AppImage
+  # (prod), the same under setup/dev/ (dev).
   # QWLEAGUE.md's Updates says the rest.
   release:
     name: Release to ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
@@ -223,3 +235,7 @@ jobs:
         run: |
           .release-venv/bin/python tools/qwl_release.py dist/QWLeague-Setup.exe \
             --setup ${{ github.ref_name == 'master' && 'setup/QWLeague-Setup.exe' || 'setup/dev/QWLeague-Setup.exe' }}
+      - name: The AppImage's link
+        run: |
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64/QWLeague.AppImage \
+            --setup ${{ github.ref_name == 'master' && 'setup/QWLeague-x86_64.AppImage' || 'setup/dev/QWLeague-x86_64.AppImage' }}

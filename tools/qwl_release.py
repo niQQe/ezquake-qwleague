@@ -5,6 +5,7 @@ manifest to the API (the qwleague repo's docs/client-release.md).
     tools/qwl_release.py <package folder> --platform win64 [--version V] [--api URL] [--pinned release/pinned.json] [--force] [--dry-run]
     tools/qwl_release.py <package folder> --pin release/pinned.json
     tools/qwl_release.py dist/QWLeague-Setup.exe --setup setup/dev/QWLeague-Setup.exe
+    tools/qwl_release.py dist/qwleague-client-linux-x86_64/QWLeague.AppImage --setup setup/dev/QWLeague-x86_64.AppImage
 
 What isn't in the repo is pinned: our art (qwleague/*.pk3, baked on a
 developer's machine) and the Quake we ship (id1/: the shareware pak0.pak and
@@ -27,9 +28,10 @@ qwleague_install.json (the release it holds; the client updates only an
 install that has one, never a dev folder), which isn't itself a file of the
 release.
 
---setup puts the installer (tools/setup/build.sh's) in the bucket at a fixed
-key, where the website links it: setup/QWLeague-Setup.exe for prod,
-setup/dev/QWLeague-Setup.exe for dev; cached briefly, as it's replaced. Only
+--setup puts the installer (tools/setup/build.sh's) or the AppImage
+(tools/package-linux.sh's) in the bucket at a fixed key, where the website
+links it: setup/QWLeague-Setup.exe and setup/QWLeague-x86_64.AppImage for
+prod, the same under setup/dev/ for dev; cached briefly, as it's replaced. Only
 when it changed (its sha256, kept with it): the build is byte-for-byte the
 same for the same code, and an installer that stays the same file builds
 Windows' trust in it (SmartScreen counts a file's runs).
@@ -61,7 +63,7 @@ import urllib.request
 INDEX = "qwleague_install.json"   # the install's own index: not a file of the release
 IMMUTABLE = "public, max-age=31536000, immutable"   # files/<sha256>: by content, never changes
 BRIEF = "public, max-age=300"                       # the installer: replaced by each release
-SETUP_KEY = re.compile(r"^setup/(dev/)?QWLeague-Setup\.exe$")
+SETUP_KEY = re.compile(r"^setup/(dev/)?(QWLeague-Setup\.exe|QWLeague-x86_64\.AppImage)$")   # the downloads, by name
 PINNED_DIRS = ("qwleague/", "id1/")   # a package's files pinned by --pin: our art, the Quake we ship
 PATH_OK = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7}$")   # the API's rule
 CHUNK = 1 << 20
@@ -236,7 +238,8 @@ def main():
     ap.add_argument("--api", default="https://dev.qwleague.com", help="the API to publish to (dev unless you say)")
     ap.add_argument("--pinned", help="take the pinned files (art, id1) from this list (release/pinned.json), not the package")
     ap.add_argument("--pin", metavar="OUT", help="upload the package's pinned files (art, id1) and write their list to OUT; publish nothing")
-    ap.add_argument("--setup", metavar="KEY", help="upload the installer (package: its exe) to KEY (setup/[dev/]QWLeague-Setup.exe); publish nothing")
+    ap.add_argument("--setup", metavar="KEY", help="upload a download (package: the installer's exe, or the AppImage) to KEY "
+                    "(setup/[dev/]QWLeague-Setup.exe or QWLeague-x86_64.AppImage); publish nothing")
     ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
     ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
     ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
@@ -247,8 +250,9 @@ def main():
     if not a.dry_run:
         store = LocalStore(os.environ["QWL_RELEASE_STORE"]) if os.environ.get("QWL_RELEASE_STORE") else R2Store()
     if a.setup:
-        if store is None or not SETUP_KEY.match(a.setup) or not os.path.isfile(a.package):
-            sys.exit("qwl_release: --setup takes the installer's exe and setup/[dev/]QWLeague-Setup.exe, not with --dry-run")
+        if (store is None or not SETUP_KEY.match(a.setup) or not os.path.isfile(a.package)
+                or os.path.splitext(a.package)[1] != os.path.splitext(a.setup)[1]):   # (an AppImage never at the exe's key)
+            sys.exit("qwl_release: --setup takes a file and setup/[dev/]QWLeague-Setup.exe or QWLeague-x86_64.AppImage, not with --dry-run")
         sha = sha256(a.package)
         if store.sha256_of(a.setup) == sha:
             print(f"{a.package}: the same as {a.setup}'s, not put")
