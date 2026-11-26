@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_local.h"
 #include "image.h"
 #include "qwl_pack.h"   // QWLeague: R_DecodeImageFile
+#include "qwl_stream.h"   // QWLeague: R_DecodeImageFile's AVIF stills
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
@@ -253,14 +254,24 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 
 // QWLeague: images decoded off the main thread (qwl_picload.c). Our own
 // <path> (qwl_pack.c: its loose file or its archive, read with a FILE of its
-// own, so safe on a worker) as it is; *alpha: whether any pixel is see-through.
+// own, so safe on a worker) as it is, a .png's AVIF beside it first (the
+// release packs its big pictures so: tools/qwl_pack.py; both decoders'
+// pixels are malloc's, Q_free's); *alpha: whether any pixel is see-through.
 byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 {
+	char avif[MAX_QPATH];
+	size_t len = strlen(path);
 	vfsfile_t *f;
-	byte *data;
+	byte *data = NULL;   // QWLeague: the AVIF's, else the PNG's
 	int i;
-	if (!(f = QWL_Pack_OpenVFS(path))) return NULL;
-	if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	// QWLeague: a .png's AVIF first
+	if (len > 4 && !strcmp(path + len - 4, ".png") && snprintf(avif, sizeof(avif), "%.*s.avif", (int)(len - 4), path) < (int)sizeof(avif)) {
+		data = QWL_Avif_Still(avif, w, h);
+	}
+	if (!data) {
+		if (!(f = QWL_Pack_OpenVFS(path))) return NULL;
+		if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	}
 	*alpha = false;
 	for (i = 0; i < *w * *h; i++) {
 		if (data[i * 4 + 3] < 255) { *alpha = true; break; }

@@ -251,7 +251,8 @@ static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char
 	strlcpy(t->name, path[0], sizeof(t->name));
 	t->mode = mode;
 	for (c = 0; c < 2; ++c) {
-		if (!R_OldGammaBehaviour() && QWL_Pack_Has(va("%s.png", path[c]))) {
+		qbool png = QWL_Pack_Has(va("%s.png", path[c])), avif = QWL_Pack_Has(va("%s.avif", path[c]));   // (AVIF: a release's)
+		if ((png && !R_OldGammaBehaviour()) || (avif && !png)) {   // (old gamma: upstream's loader, its gamma; it can't read AVIF)
 			strlcpy(t->name, path[c], sizeof(t->name));
 			t->state = QWLM_TEX_LOADING;
 			TextureAsk(t, now);

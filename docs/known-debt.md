@@ -56,6 +56,9 @@ Counts are as of this file's last edit.
   - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
     the tournament challenges to you, a refused lobby join) are the seam to
     a `qwl_notify_watch.c`.
+- **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
+  `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
+  `CMakeLists.txt` change is batched.
 - **Long functions:** 4 run over 100 lines: model drawing
   (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), and SET UP
   YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`).

@@ -13,6 +13,9 @@ its texture a band of rows at a time within
 a per-frame budget (R_StreamTextureBegin / End), so no frame waits on a disk,
 a decoder or a whole upload. With no worker (none could start), the main
 thread decodes one a frame itself: slower, but the queue still drains.
+
+A clip's card art (clipthumb/, clipround/, clipflat/ <map>) isn't shipped:
+the workers make it from the map's shot as the bake did (Cut_Make).
 */
 
 #include "quakedef.h"
@@ -21,9 +24,19 @@ thread decodes one a frame itself: slower, but the queue still drains.
 #include "r_renderer.h"
 #include "qwl_picload.h"
 #include "qwl_model3d.h"
+#include "qwl_theme.h"
+
+#include <math.h>
 
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
+
+// The decoded pixels come from both allocators (a PNG's Q_malloc's, an AVIF's
+// and a cut's malloc's) and go back through Q_free, which is free() but in a
+// DEBUG_MEMORY_ALLOCATIONS build: there they'd have to be told apart.
+#ifdef DEBUG_MEMORY_ALLOCATIONS
+#error "qwl_picload.c frees malloc'd pixels with Q_free: not with DEBUG_MEMORY_ALLOCATIONS"
+#endif
 
 #define PL_QUEUE    512
 #define PL_WORKERS  2
@@ -86,8 +99,135 @@ static void Take_Next(pl_item_t *it)
 	else        { *it = later[0]; memmove(later, later + 1, --n_later * sizeof(later[0])); }
 }
 
+// ---------------------------------------------------------------------------
+// the clip cuts: a clip's card art, its map's shot lifted out of the dark under
+// an accent glow, darker toward its foot, its corners rounded (as the bake
+// made them till 2026-11-26: they shipped as 25 MB of PNGs). Made on a worker
+// from gfx/qwl/mapshot/<map>; "_none" the dark alone.
+
+#define CUT_W      640       // a cut's size...
+#define CUT_H      360
+#define CUT_R      26        // ...its corners' radius (clipthumb: the top two; clipround: all; clipflat: none)
+#define CUT_ART_A  0.55f     // the shot over the dark (the bake's 0x0f1015; the surface's, near enough) this much...
+#define CUT_SHADE  0.3f      // ...the shot's own shade toward its foot (map_shot's, squared) taken back out: the bake cut the map's art
+#define CUT_GLOW_X 0.85f     // the glow's middle this far across the top...
+#define CUT_GLOW_W 1.2f      // ...this wide and tall (of the cut), half of it above the top...
+#define CUT_GLOW_H 0.9f
+#define CUT_GLOW_A 0.47f     // ...this strong at its middle (the bake's 120 of 255)...
+#define CUT_GLOW_P 2.2f      // ...falling off so
+#define CUT_FOOT_A 0.2f      // the ground over it all: this much at the top, CUT_FOOT_B more at the foot (squared)
+#define CUT_FOOT_B 0.72f
+
+typedef enum { CUT_NONE = -1, CUT_THUMB, CUT_ROUND, CUT_FLAT } cut_t;
+static const char *const cut_dirs[] = { "clipthumb/", "clipround/", "clipflat/" };
+
+// The shot as the cut samples it: its pixels (NULL: none), size, and the
+// middle of it at the cut's shape (cover-cropped).
+typedef struct { const byte *px; int w, h, ox, oy, cw, ch; } cut_art_t;
+
+// Which cut `name` is (CUT_NONE: not one), its map into *map.
+static cut_t Cut_Kind(const char *name, const char **map)
+{
+	int k;
+	for (k = 0; k < (int)(sizeof(cut_dirs) / sizeof(cut_dirs[0])); k++) {
+		size_t n = strlen(cut_dirs[k]);
+		if (!strncmp(name, cut_dirs[k], n) && name[n]) {
+			*map = name + n;
+			return (cut_t)k;
+		}
+	}
+	return CUT_NONE;
+}
+
+// How much of the cut's pixel (x, y) its rounded corners leave: 1 inside,
+// 0 outside, smooth across the edge.
+static float Cut_Mask(cut_t k, int x, int y)
+{
+	float px = x + 0.5f, py = y + 0.5f, cx, cy;
+	if (k == CUT_FLAT) return 1;
+	cx = px < CUT_R ? CUT_R : px > CUT_W - CUT_R ? CUT_W - CUT_R : px;
+	cy = py < CUT_R ? CUT_R : k == CUT_ROUND && py > CUT_H - CUT_R ? CUT_H - CUT_R : py;   // (clipthumb: square at the foot)
+	return bound(0.0f, CUT_R + 0.5f - sqrtf((px - cx) * (px - cx) + (py - cy) * (py - cy)), 1.0f);
+}
+
+// The shot's colour at the cut's pixel (x, y), 0-255 each into rgb: the
+// average of what of it falls there, its own shade taken back out.
+static void Cut_Sample(const cut_art_t *a, int x, int y, float *rgb)
+{
+	int x0 = a->ox + x * a->cw / CUT_W, x1 = max(x0 + 1, a->ox + (x + 1) * a->cw / CUT_W);
+	int y0 = a->oy + y * a->ch / CUT_H, y1 = max(y0 + 1, a->oy + (y + 1) * a->ch / CUT_H), sx, sy, c;
+	float n = (float)((x1 - x0) * (y1 - y0)), t, k;
+	rgb[0] = rgb[1] = rgb[2] = 0;
+	for (sy = y0; sy < y1; sy++) {
+		const byte *p = a->px + ((size_t)sy * a->w + x0) * 4;
+		t = (float)sy / max(1, a->h - 1);
+		k = 1 / (1 - CUT_SHADE * t * t);   // (at least 0.7 under it: no zero)
+		for (sx = x0; sx < x1; sx++, p += 4) for (c = 0; c < 3; c++) rgb[c] += p[c] * k;
+	}
+	for (c = 0; c < 3; c++) rgb[c] = min(255.0f, rgb[c] / n);
+}
+
+// The cut's pixel (x, y) into o, premultiplied: the dark, the shot over it,
+// the glow, the ground toward the foot, the corners.
+static void Cut_Pixel(byte *o, cut_t k, const cut_art_t *a, int x, int y)
+{
+	static const int dark = QWL_HEX_SURFACE, glow = QWL_HEX_ACCENT, ground = QWL_HEX_BG;
+	float c[3], art[3], gx = (x - CUT_W * CUT_GLOW_X) / (CUT_W * CUT_GLOW_W / 2), gy = y / (CUT_H * CUT_GLOW_H / 2);
+	float t = (float)y / (CUT_H - 1), g = CUT_GLOW_A * powf(max(0.0f, 1 - sqrtf(gx * gx + gy * gy)), CUT_GLOW_P);
+	float f = CUT_FOOT_A + CUT_FOOT_B * t * t, m = Cut_Mask(k, x, y);
+	int i;
+	if (a->px) Cut_Sample(a, x, y, art);
+	for (i = 0; i < 3; i++) {
+		int sh = 16 - 8 * i;   // (0xRRGGBB: red's the high byte)
+		c[i] = (float)((dark >> sh) & 0xff);
+		if (a->px) c[i] += (art[i] - c[i]) * CUT_ART_A;
+		c[i] += ((glow >> sh) & 0xff) * g - c[i] * g;
+		c[i] += ((ground >> sh) & 0xff) * f - c[i] * f;
+		o[i] = (byte)bound(0.0f, c[i] * m + 0.5f, 255.0f);
+	}
+	o[3] = (byte)(m * 255 + 0.5f);
+}
+
+// Cut k of `map` ("_none": the dark alone) as RGBA, premultiplied (owned:
+// Q_free it, as the decoders' pixels are); NULL when the map has no shot (the
+// screens draw _none's then), its name won't make a path, or no memory.
+// A worker's.
+static byte *Cut_Make(cut_t k, const char *map, int *w, int *h)
+{
+	char path[MAX_QPATH];
+	cut_art_t a;
+	byte *shot = NULL, *out;
+	qbool see_through;
+	int x, y;
+	memset(&a, 0, sizeof(a));
+	if (strcmp(map, "_none")) {
+		if (snprintf(path, sizeof(path), "gfx/qwl/mapshot/%s.png", map) >= (int)sizeof(path)) return NULL;
+		if (!(shot = R_DecodeImageFile(path, &a.w, &a.h, &see_through))) return NULL;
+		a.px = shot;
+		a.cw = min(a.w, a.h * CUT_W / CUT_H);   // the middle of it at the cut's shape
+		a.ch = a.cw * CUT_H / CUT_W;
+		a.ox = (a.w - a.cw) / 2;
+		a.oy = (a.h - a.ch) / 2;
+	}
+	if (!(out = (byte *)malloc((size_t)CUT_W * CUT_H * 4))) {
+		Q_free(shot);
+		return NULL;
+	}
+	for (y = 0; y < CUT_H; y++) for (x = 0; x < CUT_W; x++) Cut_Pixel(out + ((size_t)y * CUT_W + x) * 4, k, &a, x, y);
+	Q_free(shot);
+	*w = CUT_W;
+	*h = CUT_H;
+	return out;
+}
+
 static byte *Decode(const pl_item_t *it, int *w, int *h, qbool *alpha)
 {
+	const char *map;
+	cut_t k = it->kind == QWL_PIC_UI ? Cut_Kind(it->name, &map) : CUT_NONE;
+	if (k != CUT_NONE) {
+		*alpha = k != CUT_FLAT;   // (its corners)
+		return Cut_Make(k, map, w, h);
+	}
 	return it->kind == QWL_PIC_UI ? R_DecodeUIPic(it->name, w, h, alpha) : R_DecodeImageFile(it->name, w, h, alpha);
 }
 

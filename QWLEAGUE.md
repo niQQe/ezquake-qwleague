@@ -43,7 +43,8 @@ marked `QWLeague` where it sits:
   folder (`QWL_Pack_Mount`) above the player's own, each with
   `FS_AddQWLeagueDirectory` (ours, beside `FS_AddHomeDirectory`, whose check
   against adding a folder twice only knows the home dir).
-  `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`
+  `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
+  a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
@@ -405,7 +406,14 @@ ours, and an update replaces a few archives instead of a thousand files.
   often they change (`qwl-ui`, `qwl-covers`, `qwl-maps`, `qwl-stream`,
   `qwl-models`, `qwl-sound`): every file stored, not compressed (PNG, AVIF
   and MD3 are already), names sorted, one timestamp, so the same art makes
-  the same bytes. Names stay ours: under `gfx/qwl`, `sound/qwl`,
+  the same bytes. The big photographic stills go in as AVIF (covers, map
+  shots and cards, the characters' and relics' colour maps; never a normal
+  or spec map: lighting data), 8-12 times smaller (the encoder is
+  deterministic); the client reads a `.png`'s `.avif` first
+  (`R_DecodeImageFile`, `QWL_Avif_Still`). A clip's card art
+  (`clipthumb/`, `clipround/`, `clipflat/`) isn't shipped: the picture
+  loader makes it from the map's shot (`qwl_picload.c`'s `Cut_Make`), and
+  the pack skips any left in a folder. Names stay ours: under `gfx/qwl`, `sound/qwl`,
   `progs/<ours>`, `fonts/`, or a charset named `qwleague*`.
 - **A dev folder keeps it loose** (`tools/qwl_dev.sh` bakes there), so a
   re-bake shows at once. Where a folder holds both, its pk3s win over its

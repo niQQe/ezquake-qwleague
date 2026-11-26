@@ -822,24 +822,6 @@ def ach_badge(path, dark=28, sliver=0.012):
 
 # ---------------------------------------------------------------- clips, profile tabs
 
-def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
-    """A clip card's top: the map's art lifted out of the dark under the web's
-    accent glow (ProfileClips.svelte), top corners rounded to the card's
-    (all_corners: every one; r=0: none)."""
-    w, h = size
-    base = Image.new('RGBA', size, (15, 16, 21, 255))
-    if src:
-        art = cover(Image.open(src).convert('RGB'), size).convert('RGBA')
-        art.putalpha(int(255 * 0.55))
-        base.alpha_composite(art)
-    glow = radial((240, 180), ACCENT, 120, 2.2).resize((int(w * 1.2), int(h * 0.9)), Image.LANCZOS)
-    base.alpha_composite(glow, (int(w * 0.85 - glow.width / 2), int(-glow.height / 2)))
-    base.alpha_composite(vramp(w, h, lambda t: 255 * (0.2 + 0.72 * t * t), BG))
-    mask = rounded_mask((w, h), r) if all_corners else rounded_mask((w, h + r * 2), r).crop((0, 0, w, h))
-    base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
-    return base
-
-
 def map_shot(src, size=(1280, 720)):
     """A map as a "screenshot": its art at 16:9, square cornered (the code
     cover-crops it to any tile), full bright at the top, a light shade toward
@@ -2426,8 +2408,6 @@ def manifest(st):
     m['avatar-anon'] = avatar_anon
     m['lb-frame-band'] = lambda: lobby_frame('band')   # the lobby's map card frame
     m['lb-frame-dark'] = lambda: lobby_frame('dark')
-    for name, rgb in (('gold', (245, 180, 0)), ('silver', (212, 216, 222)), ('bronze', (208, 138, 82))):
-        m[f'avatar-ring-{name}'] = (lambda rgb=rgb: avatar_ring(rgb, 0.05))
     covers = {}
     for f in sorted(os.listdir(f'{st}/covers')):
         stem, ext = os.path.splitext(f)
@@ -2454,16 +2434,8 @@ def manifest(st):
     m['rim-white-6'] = lambda: nine_rim((255, 255, 255), 6)   # a square avatar's thin frame (the lobby's), tinted
     m['tier-challenger'] = lambda: copy(f'{st}/rank-tiers/challenger.webp')
     m['tier-unranked'] = lambda: copy(f'{st}/rank-tiers/unranked.webp')
-    # clips: map thumbnails for the cards, the page's art
+    # clips' card art (clipthumb/, clipround/, clipflat/): made by the client from mapshot/ (qwl_picload.c's Cut_Make)
     maps_dir = os.path.join(os.path.dirname(st), 'src', 'lib', 'assets')
-    for f in sorted(os.listdir(maps_dir)):
-        if f.endswith('.webp'):
-            m[f'clipthumb/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}'))
-            m[f'clipround/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', all_corners=True))
-            m[f'clipflat/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', r=0, all_corners=True))   # square: rounded where drawn (UI_PicRounded)
-    m['clipthumb/_none'] = lambda: clip_thumb(None)
-    m['clipround/_none'] = lambda: clip_thumb(None, all_corners=True)
-    m['clipflat/_none'] = lambda: clip_thumb(None, r=0, all_corners=True)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
