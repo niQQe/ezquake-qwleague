@@ -14,8 +14,11 @@ on:
   schedule:
     - cron: '0 3 * * *'   # the long fuzz run
 
+# A newer push cancels the branch's older run (its release would be stale), but
+# only its own kind: the nightly fuzz run (which GitHub may start hours late)
+# and a push's run never cancel each other, or the push would go unreleased.
 concurrency:
-  group: client-${{ github.ref }}
+  group: client-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
