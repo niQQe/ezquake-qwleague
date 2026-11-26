@@ -9,9 +9,15 @@ PLAY shows, and before a search when they're stale (QWL_API_PingSweep,
 QWL_API_QueueJoin), and stored on the server. The continent and the cap are
 the account's (QWL_API_SetMatchmaking), the website's too; while a search
 is on they can't change.
+
+And the Quake a queue needs: a pool with the registered Quake's maps (dm2,
+dm4 ...: pak1.pak's) can't be played on the shareware the client ships, so
+a search for it says so first, and offers IMPORT, which brings pak1.pak from
+the player's own Quake.
 */
 
 #include "qwl_match_internal.h"
+#include "qwl_install.h"
 
 #define SV_CONTINENT "eu"   // the continent in use when the account has none, nor a suggested one
 
@@ -214,4 +220,91 @@ int Match_ServerContinents(match_continent_t *out, int max)
 		}
 	for (i = 0; i < regions.count; i++) n = SV_AddContinent(out, n, max, SV_ContinentOf(i));
 	return n;
+}
+
+// ---------------------------------------------------------------------------
+// the Quake a queue needs
+
+#define QK_W     WP(640)   // its dialog across
+#define QK_IN_T  0.25f     // ...in (and out) over this
+#define QK_LINE  WP(24)    // ...what it says, a line this tall
+
+TRANSIENT static qwl_season_maps_t qk_pools;   // the pools (a snapshot: QWLA_CacheGet copies only what's newer)
+TRANSIENT static char  qk_maps[96];            // the maps of the asked queue's you haven't got ("dm2, dm4")
+TRANSIENT static qbool qk_open;                // up (it eases in and out: qk_k)
+TRANSIENT static float qk_k;
+
+// The pool queue `code` plays (NULL: not known yet).
+static const qwl_mode_pool_t *Qk_Pool(int code)
+{
+	char want[16];
+	int i;
+	QWL_API_SeasonMaps(&qk_pools);
+	if (qk_pools.state != QWL_LADDER_READY) return NULL;
+	Match_PoolOf(code, want, sizeof(want));
+	for (i = 0; i < min(qk_pools.count, QWL_POOL_MODES); i++) {
+		if (!strcmp(qk_pools.modes[i].mode, want)) return &qk_pools.modes[i];
+	}
+	return NULL;
+}
+
+qbool Match_QuakeShort(int code)
+{
+	const qwl_mode_pool_t *P;
+	int k, n = 0;
+	if (QWL_Host_Quake() == QWL_QUAKE_REGISTERED || !(P = Qk_Pool(code))) return false;   // (the pools not in yet: not held up)
+	qk_maps[0] = '\0';
+	for (k = 0; k < min(P->count, QWL_POOL_MAPS); k++) {
+		if (!QWL_Install_Pak1Map(P->maps[k])) continue;
+		if (n++) strlcat(qk_maps, ", ", sizeof(qk_maps));
+		strlcat(qk_maps, P->maps[k], sizeof(qk_maps));
+	}
+	if (!n) return false;
+	qk_open = true;
+	Sound_Play(QWL_SND_NOTIFY);
+	return true;
+}
+
+void Match_QuakeDraw(float dt)
+{
+	static const qwl_dialog_btn_t btn[] = { { HIT_QK_IMPORT, "IMPORT", BTN_PRIMARY }, { HIT_QK_SHUT, "NOT NOW", BTN_MUTED } };
+	qwl_text_t bt = TBody(WP(15), COL_FG);
+	const char *say = va("This queue plays %s. They're in the registered Quake's pak1.pak, and this client has only the shareware. "
+	                     "IMPORT brings it from the Quake you play with.", qk_maps);
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	qk_k = qk_open ? min(1.0f, qk_k + dt / QK_IN_T) : max(0.0f, qk_k - dt / QK_IN_T);
+	if (qk_k <= 0) return;
+	memset(&d, 0, sizeof(d));
+	d.w = QK_W;
+	d.h = UI_ParagraphHeight(bt, QK_W - 2 * DIALOG_PAD, QK_LINE, say);
+	d.kicker = "BEFORE YOU QUEUE";
+	d.title = "THE FULL QUAKE IS NEEDED";
+	d.tone = COL_ACCENT;
+	d.shade = HIT_QK_SHUT;   // outside it: not now
+	d.btn = btn;
+	d.n_btn = 2;
+	room = Dialog_Begin(&d, EaseOutCubic(qk_k));
+	UI_Paragraph(room.x, room.y, bt, room.w, QK_LINE, say);
+	Dialog_End();
+}
+
+qbool Match_QuakeKey(int key)
+{
+	if (!qk_open) return false;
+	if (key == K_ESCAPE || key == K_BACKSPACE) {
+		qk_open = false;
+		Sound_Play(QWL_SND_BACK);
+	}
+	return true;   // (up, it has the keys)
+}
+
+qbool Match_QuakeClick(int id, qbool *import)
+{
+	*import = false;
+	if (id != HIT_QK_IMPORT && id != HIT_QK_SHUT) return false;
+	qk_open = false;
+	*import = id == HIT_QK_IMPORT;
+	Sound_Play(*import ? QWL_SND_CONFIRM : QWL_SND_BACK);
+	return true;
 }

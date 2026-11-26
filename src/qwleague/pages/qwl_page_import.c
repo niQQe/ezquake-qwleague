@@ -92,6 +92,15 @@ void Import_Open(int from)
 	Page_Go(TAB_IMPORT);
 }
 
+// Opened through Page_Open (the screen's: the Quake a queue needs), its arg
+// the page to go back to (a qwl_tab_t as digits; anything else: HOME).
+static void Import_OpenAt(const char *arg)
+{
+	char *end;
+	long from = strtol(arg, &end, 10);
+	Import_Open(end != arg && !*end && from >= 0 && from < TAB_COUNT ? (int)from : TAB_HOME);
+}
+
 void Import_FirstRun(void)
 {
 	if (qwl_autoshot.integer || !QWL_API_SignedIn() || QWL_API_PrefGet(IMP_PREF)[0]) return;   // (a shot pass: its pages, none offered)
@@ -653,5 +662,6 @@ static const qwl_navtabs_t import_topnav = { .label = Import_TabLabel, .count = 
                                              .pick = Import_Step };
 
 const qwl_page_t page_import = { .draw = Draw_Import, .enter = Import_Enter, .click = Import_Click, .command = Import_Command,
+                                 .open = Import_OpenAt,
                                  .persist = Import_Persist, .overlay = Import_Overlay, .topnav = &import_topnav,
                                  .back = Import_Back, .leave = Import_Leave };

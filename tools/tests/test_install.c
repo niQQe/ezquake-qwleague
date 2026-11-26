@@ -2,7 +2,9 @@
 qwl_install.c's POSIX side: the game folder from $XDG_DATA_HOME, else
 $HOME/.local/share, made owner-only with the folders above it; what it
 refuses from the environment (relative, "..", control bytes); the home in
-the game folder; the install (this test's own folder) and its Quake.
+the game folder; the install (this test's own folder) and its Quake; the
+registered Quake's maps (pak1.pak's), told from the shareware's and the
+custom ones.
 */
 
 #include "quakedef.h"
@@ -68,11 +70,21 @@ static void InstallAndHome(void)
 	CHECK(QWL_Install_ShippedQuake() == NULL);
 }
 
+static void Pak1Maps(void)
+{
+	static const char *const pak1[] = { "dm1", "dm2", "DM4", "dm6", "e2m1", "e3m6", "E4M8", "end" };
+	static const char *const not[] = { "e1m2", "e5m1", "dm7", "dm2dmm4", "dm3hill", "aerowalk", "e2m", "e2m10", "start", "" };
+	int i;
+	for (i = 0; i < (int)(sizeof(pak1) / sizeof(pak1[0])); i++) CHECK(QWL_Install_Pak1Map(pak1[i]));
+	for (i = 0; i < (int)(sizeof(not) / sizeof(not[0])); i++) CHECK(!QWL_Install_Pak1Map(not[i]));
+}
+
 int main(void)
 {
 	snprintf(tmp, sizeof(tmp), "/tmp/qwl-install-XXXXXX");
 	if (!mkdtemp(tmp)) return 2;
 	DataDir();
 	InstallAndHome();
+	Pak1Maps();
 	return QWL_TEST_END();
 }

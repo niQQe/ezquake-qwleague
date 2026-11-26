@@ -30,6 +30,7 @@ enum {
 	HIT_RM_LEAVE,                                              // ...LEAVE LOBBY on its ready check (qwl_match_ready.c)
 	HIT_RT_CHANGE, HIT_RT_BACK,                                // how you connect (qwl_match_room.c): CHANGE, outside its list...
 	HIT_RT0, HIT_RT_LAST = HIT_RT0 + QWL_MM_ROUTES - 1,        // ...a route in it
+	HIT_QK_IMPORT, HIT_QK_SHUT,                                // the Quake a queue needs (qwl_match_servers.c): IMPORT, not now
 	HIT_FLOW_END
 };
 typedef char flow_hits_fit[HIT_FLOW_END <= QWL_HITS_FLOW + 1000 ? 1 : -1];   // the flow's ids stay in its own thousand

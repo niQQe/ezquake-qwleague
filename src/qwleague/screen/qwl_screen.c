@@ -427,6 +427,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_NewsReader(dt);   // the patch notes, over any page
 		Ready_Draw();
 		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
+		Match_QuakeDraw(dt);   // the Quake a queue needs: told before its search
 		Notify_Draw(dt);
 		Friends_Draw(dt);
 		Draw_Handoff(dt);
@@ -455,6 +456,7 @@ void Menu_QWLeague_Draw(void)
 // several pages (clip cards, the hand-off modal), else the page's.
 static void Activate(int id)
 {
+	qbool import;   // (the Quake a queue needs: IMPORT pressed)
 	if (id == HIT_NONE || id == HIT_MODAL) return;
 	UI_Flash(id);   // a nav cell it lands on flashes
 	if (id >= HIT_RETRY0 && id <= HIT_RETRY_LAST) {   // TRY AGAIN, wherever it's drawn (a page, a panel, the sign-in, the offline strip)
@@ -496,6 +498,7 @@ static void Activate(int id)
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
+	else if (Match_QuakeClick(id, &import)) { if (import) Page_Open(TAB_IMPORT, va("%d", tab)); }   // the Quake a queue needs
 	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
@@ -532,6 +535,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it); its buttons are Activate's
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
+	if (!console_key && Match_QuakeKey(key)) return;   // the Quake a queue needs: ESC, not now
 	if (!console_key && Ready_Key(key)) return;
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;

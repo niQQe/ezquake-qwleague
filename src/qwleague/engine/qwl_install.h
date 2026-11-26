@@ -40,4 +40,9 @@ const char *QWL_Install_Home(void);
 // start (fs.c, com_basedir set).
 const char *QWL_Install_ShippedQuake(void);
 
+// Whether `map` is one of the registered Quake's own, the shareware hasn't
+// got (pak1.pak's: dm1-dm6, episodes 2-4, end; which one the game has:
+// QWL_Host_Quake). Any thread.
+qbool QWL_Install_Pak1Map(const char *map);
+
 #endif // QWL_INSTALL_H
