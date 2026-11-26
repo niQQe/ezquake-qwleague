@@ -29,7 +29,10 @@ release.
 
 --setup puts the installer (tools/setup/build.sh's) in the bucket at a fixed
 key, where the website links it: setup/QWLeague-Setup.exe for prod,
-setup/dev/QWLeague-Setup.exe for dev; cached briefly, as it's replaced.
+setup/dev/QWLeague-Setup.exe for dev; cached briefly, as it's replaced. Only
+when it changed (its sha256, kept with it): the build is byte-for-byte the
+same for the same code, and an installer that stays the same file builds
+Windows' trust in it (SmartScreen counts a file's runs).
 
 Every release is required (clients update and restart at once), so the API
 refuses one while a match is under way (--force: anyway, its players
@@ -99,7 +102,12 @@ class LocalStore:
     def has(self, key):
         return os.path.exists(os.path.join(self.root, key))
 
-    def put(self, key, full, cache=IMMUTABLE):
+    def sha256_of(self, key):
+        """What's at key, by its sha256 (None: nothing there)."""
+        path = os.path.join(self.root, key)
+        return sha256(path) if os.path.exists(path) else None
+
+    def put(self, key, full, cache=IMMUTABLE, sha=None):
         dst = os.path.join(self.root, key)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(full, "rb") as src, open(dst + ".tmp", "wb") as out:
@@ -131,8 +139,21 @@ class R2Store:
                 return False
             raise
 
-    def put(self, key, full, cache=IMMUTABLE):
-        self.s3.upload_file(full, self.bucket, key, ExtraArgs={"ContentType": "application/octet-stream", "CacheControl": cache})
+    def sha256_of(self, key):
+        """What's at key, by the sha256 put with it (None: nothing there, or put without one)."""
+        from botocore.exceptions import ClientError
+        try:
+            return self.s3.head_object(Bucket=self.bucket, Key=key).get("Metadata", {}).get("sha256")
+        except ClientError as e:
+            if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+                return None
+            raise
+
+    def put(self, key, full, cache=IMMUTABLE, sha=None):
+        extra = {"ContentType": "application/octet-stream", "CacheControl": cache}
+        if sha:
+            extra["Metadata"] = {"sha256": sha}
+        self.s3.upload_file(full, self.bucket, key, ExtraArgs=extra)
 
 
 def default_version():
@@ -228,7 +249,11 @@ def main():
     if a.setup:
         if store is None or not SETUP_KEY.match(a.setup) or not os.path.isfile(a.package):
             sys.exit("qwl_release: --setup takes the installer's exe and setup/[dev/]QWLeague-Setup.exe, not with --dry-run")
-        store.put(a.setup, a.package, cache=BRIEF)
+        sha = sha256(a.package)
+        if store.sha256_of(a.setup) == sha:
+            print(f"{a.package}: the same as {a.setup}'s, not put")
+            return
+        store.put(a.setup, a.package, cache=BRIEF, sha=sha)
         print(f"{a.package} ({os.path.getsize(a.package) / 1e6:.1f} MB) put at {a.setup}")
         return
     if a.pin:

@@ -34,6 +34,6 @@ $cc -std=gnu89 -O2 -municode -mwindows -Wall -Wextra -Wno-unused-parameter -Wno-
 	src/qwleague/engine/qwl_update_parse.c src/qwleague/engine/qwl_sha256.c "$obj/qwl_setup_res.o" \
 	"$vcpkg/lib/libjansson.a" -lwinhttp -lole32 -lshell32 -luuid -lwindowscodecs -lgdi32 \
 	-ladvapi32 -lssp -static -s \
-	-Wl,--dynamicbase,--nxcompat,--high-entropy-va \
+	-Wl,--dynamicbase,--nxcompat,--high-entropy-va,--no-insert-timestamp \
 	-o "$out"
 echo "built $out ($api)"
