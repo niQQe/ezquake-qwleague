@@ -20,11 +20,12 @@ moving to this client would find the two sharing one config.
 #include "quakedef.h"
 #include "qwl_install.h"
 
+#include <ctype.h>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
-#include <ctype.h>
 #include <errno.h>
 #include <sys/stat.h>
 #include <SDL_filesystem.h>

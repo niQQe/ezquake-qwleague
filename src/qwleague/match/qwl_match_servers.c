@@ -228,16 +228,17 @@ int Match_ServerContinents(match_continent_t *out, int max)
 #define QK_W     WP(640)   // its dialog across
 #define QK_IN_T  0.25f     // ...in (and out) over this
 #define QK_LINE  WP(24)    // ...what it says, a line this tall
+#define QK_MAPS  (QWL_POOL_MAPS * sizeof("e2m1, "))   // a pool's pak1 maps listed (the longest name is 4)
 
 TRANSIENT static qwl_season_maps_t qk_pools;   // the pools (a snapshot: QWLA_CacheGet copies only what's newer)
-TRANSIENT static char  qk_maps[96];            // the maps of the asked queue's you haven't got ("dm2, dm4")
+TRANSIENT static char  qk_maps[QK_MAPS];       // the maps of the asked queue's you haven't got ("dm2, dm4")
 TRANSIENT static qbool qk_open;                // up (it eases in and out: qk_k)
 TRANSIENT static float qk_k;
 
 // The pool queue `code` plays (NULL: not known yet).
 static const qwl_mode_pool_t *Qk_Pool(int code)
 {
-	char want[16];
+	char want[sizeof(qk_pools.modes[0].mode)];
 	int i;
 	QWL_API_SeasonMaps(&qk_pools);
 	if (qk_pools.state != QWL_LADDER_READY) return NULL;
@@ -248,11 +249,11 @@ static const qwl_mode_pool_t *Qk_Pool(int code)
 	return NULL;
 }
 
-qbool Match_QuakeShort(int code)
+qbool Match_QuakeHold(int code)
 {
 	const qwl_mode_pool_t *P;
 	int k, n = 0;
-	if (QWL_Host_Quake() == QWL_QUAKE_REGISTERED || !(P = Qk_Pool(code))) return false;   // (the pools not in yet: not held up)
+	if (QWL_Host_QuakeRegistered() || !(P = Qk_Pool(code))) return false;   // (the pools not in yet: not held up)
 	qk_maps[0] = '\0';
 	for (k = 0; k < min(P->count, QWL_POOL_MAPS); k++) {
 		if (!QWL_Install_Pak1Map(P->maps[k])) continue;
@@ -269,12 +270,13 @@ void Match_QuakeDraw(float dt)
 {
 	static const qwl_dialog_btn_t btn[] = { { HIT_QK_IMPORT, "IMPORT", BTN_PRIMARY }, { HIT_QK_SHUT, "NOT NOW", BTN_MUTED } };
 	qwl_text_t bt = TBody(WP(15), COL_FG);
-	const char *say = va("This queue plays %s. They're in the registered Quake's pak1.pak, and this client has only the shareware. "
-	                     "IMPORT brings it from the Quake you play with.", qk_maps);
+	const char *say;
 	qwl_dialog_t d;
 	qwl_rect_t room;
 	qk_k = qk_open ? min(1.0f, qk_k + dt / QK_IN_T) : max(0.0f, qk_k - dt / QK_IN_T);
 	if (qk_k <= 0) return;
+	say = va("This queue plays %s. They're in the registered Quake's pak1.pak, and this client has only the shareware. "
+	         "IMPORT brings it from the Quake you play with.", qk_maps);
 	memset(&d, 0, sizeof(d));
 	d.w = QK_W;
 	d.h = UI_ParagraphHeight(bt, QK_W - 2 * DIALOG_PAD, QK_LINE, say);

@@ -761,20 +761,13 @@ void QWL_Ambience_Frame(void)
 }
 
 #define QUAKE_REGISTERED "gfx/pop.lmp"   // only in the registered Quake's pak1.pak (Quake's own test for it)
-#define QUAKE_SHAREWARE  "gfx.wad"       // in every Quake's pak0.pak
 
-// Whether the game's filesystem has `name` (a pak's, or loose).
-static qbool Host_Has(const char *name)
+qbool QWL_Host_QuakeRegistered(void)
 {
-	vfsfile_t *f = FS_OpenVFS(name, "rb", FS_ANY);
+	vfsfile_t *f = FS_OpenVFS(QUAKE_REGISTERED, "rb", FS_ANY);
 	if (!f) return false;
 	VFS_CLOSE(f);
 	return true;
-}
-
-qwl_quake_t QWL_Host_Quake(void)
-{
-	return Host_Has(QUAKE_REGISTERED) ? QWL_QUAKE_REGISTERED : Host_Has(QUAKE_SHAREWARE) ? QWL_QUAKE_SHAREWARE : QWL_QUAKE_NONE;
 }
 
 void QWL_Host_GameServer(char *dst, size_t n)
