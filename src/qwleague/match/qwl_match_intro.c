@@ -1,7 +1,10 @@
 /*
 QWLeague match — 4. VS, the way into the game (Match_Intro runs it once
 the game's entered): the map, a blast giving birth to VS, the sides coming in
-either side of it, then the game.
+either side of it, then the game. And a further map of the series presented,
+after the switch to it: the map flown over, its name in the middle of the
+screen, the announcer saying it, then the game (no VS, no sides: they're the
+match's way in, seen once).
 */
 
 #include "qwl_match_internal.h"
@@ -30,28 +33,77 @@ either side of it, then the game.
 #define IN_TITLE_Y     0.1f     // what it is and the map, top centre, this far down...
 #define IN_TOP_SHADE   0.8f     // what it is and the map, top centre: over a shade this dark at the top...
 #define IN_TOP_SHADE_H 0.32f    // ...falling off over this much of the screen
+#define IN_SHADOW_D    2        // text over the map (In_Shadowed): a dark copy this far down and right of it...
+#define IN_SHADOW_A    220      // ...this dark (of 255)
 // Its sounds: VS's hit as it's born (IN_VS) and a sub-bass hit under it, the
 // announcer saying the map...
 #define IN_SND_MAP     1.35f    // ...this far after it
+// A further map of the series presented (In_DrawMap), from the map's cut in:
+#define IN_BAND_OUT    0.25f    // the switch's band and black going over this, the map already in under them (no black between)
+#define IN_NAME_SND    0.9f     // its name born of the blast as VS is (In_Born), the announcer saying it this long after the map's in...
+#define IN_NAME_H      0.15f    // ...this much of the screen's height, once it's settled...
+#define IN_NAME_LIGHT_W 1.5f    // ...its light this wide (of the screen's height)...
+#define IN_NAME_WELL   0.6f     // ...a soft dark well behind it this strong, so it reads over a bright wall
+#define IN_NAME_SHADE  0.2f     // ...the map under it shaded this much once it's there
+#define IN_NAME_REST   0.5f     // which map it is (top left) and the series' score (top right) in from here, the name landed, over...
+#define IN_NAME_REST_T 0.35f
+#define IN_CORNER_Y    0.07f    // which map it is, top left: this far down the screen...
+#define IN_CORNER_PX   54       // ...MAP n OF m this tall (the lobby's mode's: ROOM_MODE_H)...
+#define IN_CORNER_SUB_PX 18     // ...what's played under it this tall...
+#define IN_CORNER_GAP  12       // ...this far under, this far in (under the big letters' own edge)...
+#define IN_CORNER_SUB_X 3
+#define IN_CORNER_SLIDE 30      // ...sliding in from this far left
+#define IN_SCORE_SEP   16       // the series' score, top right, on MAP n OF m's row and as tall: each number this far off the colon...
+#define IN_SCORE_W     116      // ...the numbers in this much room...
+#define IN_SCORE_NAME_GAP 18    // ...a side's name this far off them, either side...
+#define IN_SCORE_NAME_PX 28     // ...this tall
 
 TRANSIENT static float in_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
 TRANSIENT static double in_from;                     // when it began on the UI's clock: the flyover runs on real time (held, it keeps flying)
 
-// A line centred across the screen in a box at y, h tall, a dark copy a
-// little under it so it reads over the map.
-static void In_ShadowCentred(float y, float h, qwl_text_t t, const char *s)
+// Text over the map, in r's middle row: a dark copy a little under it so it
+// reads over any wall.
+static void In_Shadowed(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const char *s)
 {
 	qwl_text_t sh = t;
-	sh.color = QWL_RGB(HEX_BLACK, 220);
-	UI_TextBox(Rect(2, y + 2, CW, h), sh, HA_CENTER, VA_MIDDLE, s);
-	UI_TextBox(Rect(0, y, CW, h), t, HA_CENTER, VA_MIDDLE, s);
+	sh.color = QWL_RGB(HEX_BLACK, IN_SHADOW_A);
+	UI_TextBox(Rect(r.x + IN_SHADOW_D, r.y + IN_SHADOW_D, r.w, r.h), sh, ha, VA_MIDDLE, s);
+	UI_TextBox(r, t, ha, VA_MIDDLE, s);
+}
+
+// ...a line centred across the screen in a box at y, h tall.
+static void In_ShadowCentred(float y, float h, qwl_text_t t, const char *s)
+{
+	In_Shadowed(Rect(0, y, CW, h), t, HA_CENTER, s);
+}
+
+// What the blast gives birth to in the middle of the screen (VS; a further
+// map's name), m seconds after the map's cut in: how far it's born (0..1,
+// returned); *land: its size as it lands, swelling past it and settling;
+// *hot: how white-hot it still is, cooling.
+static float In_Born(float m, float *land, float *hot)
+{
+	float born = Clamp01((m - IN_VS) / IN_VS_T);
+	*land = 0.3f + 0.7f * EaseOutBack(born);
+	*hot = 1 - EaseInOutCubic(Clamp01((m - IN_VS_COOL) / IN_VS_COOL_T));
+	return born;
+}
+
+// ...its light behind it in the screen's middle, w by h, a strong: the
+// accent's round it, breathing, white over that while it's hot.
+static void In_BornLight(float w, float h, float a, float hot)
+{
+	UI_BlendAdd();
+	MatchFx_Light(CW / 2, CH * 0.5f, w, h, "glow-white", COL_ACCENT, a * (0.3f + 0.08f * (float)sin(UI_AnimTime() * 2.4)));
+	MatchFx_Light(CW / 2, CH * 0.5f, w, h, "glow-white", COL_WHITE, a * 0.6f * hot);
+	UI_BlendNormal();
 }
 
 // A side in the way into the game, after Overwatch's: its name over it (a
 // clan's, a ladder team's: Match_Side), then a row a player — a solid strip,
-// their portrait framed in the side's kit as the lobby's are, their name,
-// their tier's badge alive at its end. (Not their cover: a cover is the
-// profile card's, not a row's ground.)
+// their portrait framed in the side's kit as the lobby's are, their name.
+// (Not their cover: a cover is the profile card's, not a row's ground; no
+// rank badge either.)
 static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, int first, int n, float e)
 {
 	qwl_match_side_t sd = Match_Side(right);
@@ -59,7 +111,9 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 	float h = n * rh + (n - 1) * IN_ROW_GAP, y = box.y + (box.h - h) / 2;
 	float old = PushAlpha(e), x = box.x + (right ? 1 : -1) * IN_SLIDE * (1 - e);
 	int i;
-	if (sd.name[0]) {   // the side's name over its first row: a card as its rows are, its kit's swatch (shirt over pants), the name in white
+	// the side's name over its first row: a card as its rows are, its kit's swatch (shirt over pants), the name in
+	// white (a clan's: its kit's two colours)
+	if (sd.name[0]) {
 		float hh = rh * IN_HEAD_H, cs = hh * 0.46f;
 		qwl_rect_t head = Rect(x, y - IN_ROW_GAP - hh, box.w, hh), chip = Rect(head.x + rh * 0.1f, head.y + (hh - cs) / 2, cs, cs);
 		qwl_text_t tt = THead(hh * 0.42f, COL_WHITE);
@@ -67,7 +121,7 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 		UI_Box(head, QWL_RGB(QWL_HEX_BOX, 255));
 		UI_Fill(Rect(chip.x, chip.y, chip.w, chip.h / 2), sd.top);
 		UI_Fill(Rect(chip.x, chip.y + chip.h / 2, chip.w, chip.h - chip.h / 2), sd.pants);
-		UI_TextBox(Rect(chip.x + cs + hh * 0.4f, head.y, head.w - cs - hh, hh), tt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(sd.name)));
+		MatchFx_KitText(Rect(chip.x + cs + hh * 0.4f, head.y, head.w - cs - hh, hh), tt, HA_LEFT, &sd, UI_Upper(QwPlain(sd.name)));
 	}
 	for (i = 0; i < n; i++, y += rh + IN_ROW_GAP) {
 		int p = first + i;
@@ -79,10 +133,6 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
 		MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel
 		UI_TextBox(Rect(tx, r.y, r.w * 0.6f, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(ro->p[p].name)));
-		{   // at its end, their tier's badge, alive (Diamond and up: its aura, sheen and sparks)
-			float bs = rh * 0.7f, bx = r.x + r.w - bs - rh * 0.15f;
-			Draw_TierBadge(Rect(bx, r.y + (rh - bs) / 2, bs, bs), ro->p[p].me ? TierFor(ro->p[p].elo) : TierByElo(ro->p[p].elo), true);
-		}
 	}
 	PopAlpha(old);
 }
@@ -97,7 +147,8 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 // all of it going to the game, your view (INTRO_OUT_AT). Its sounds: a
 // cinematic hit as VS is born over a sub-bass one, then the announcer
 // saying the map (one it has a word for). t: seconds into
-// it; a preview (qwl_intro) without a match: the mock's players.
+// it; a preview (qwl_intro) without a match: the mock's players. A further
+// map of the series: In_DrawMap's instead.
 
 // Which of the series' maps `map` is (1 on): the first of them not played
 // yet by that name (a client back mid-series comes in on its second, third);
@@ -110,6 +161,126 @@ static int In_MapNo(const char *map)
 	return 1;
 }
 
+// The ground under it, t in: the map itself flown over (in its game), else
+// its shot drawing in slowly over `secs`; black till it cuts in (IN_MAP_AT),
+// `shade` dark over it after; `label`, the black's from before it, going
+// (NULL: none, the caller's own).
+static void In_Ground(float t, float secs, const char *map, float shade, const char *label)
+{
+	float cut = Clamp01((t - IN_MAP_AT) / IN_CUT_T);
+	if (cls.state == ca_active) {   // in its game: black till it cuts in
+		QWL_Host_Flyover(max(0.0f, (float)(UI_Now() - in_from) - IN_MAP_AT));
+		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * max(1 - cut, shade))));
+	}
+	else MatchFx_MapGround(map, 1.0f + IN_PUSH * Clamp01(t / secs), cut, shade);
+	if (label && t < IN_MAP_AT) {
+		float o = PushAlpha(1 - EaseOutCubic(t / IN_MAP_AT));
+		Join_Draw(JOIN_BLACK_T + 1, label, NULL);   // (all of it in)
+		PopAlpha(o);
+	}
+}
+
+// A side's name beside the series' score, ending at xr on the row at y, in
+// its side's colour, no dark copy under it: a ladder team's RED / BLUE, else
+// `name` — a duel's player (yours blue, theirs red), a clan (its kit's two
+// colours, the pants' under the shirt's: MatchFx_KitText). Returns its width.
+static float In_ScoreName(float xr, float y, qbool them, const char *name)
+{
+	qwl_match_side_t sd = Match_Side(them);
+	qwl_text_t t = THead(IN_SCORE_NAME_PX, sd.top);
+	const char *s = sd.ladder ? sd.name : UI_Upper(QwPlain(name));
+	float w = UI_TextWidth(t, s);
+	MatchFx_KitText(Rect(xr - CW / 2, y, CW / 2, IN_CORNER_PX), t, HA_RIGHT, &sd, s);
+	return w;
+}
+
+// The series' score going into this map, at the top right, across from
+// which map it is (In_MapCorner: its row, its size, the same way in from the
+// screen's edge, over its shade): each side's name (In_ScoreName) either side
+// of the maps it has won (each number the accent's once it's over 0, the
+// colon between them white) (the last map's result, its winner the server's
+// or by its frags; a preview without one: 1 : 0, the lobby's sides).
+static void In_SeriesScore(float e)
+{
+	const qwl_result_t *r = Result_Last();
+	qwl_match_side_t ours = Match_Side(false), theirs = Match_Side(true);
+	qbool known = r->maps > 0 && r->side[0][0] && r->side[1][0];
+	int w = known ? Result_MapWinner(r) : 1, us = known ? r->won_us + (w == 1) : 1, them = known ? r->won_them + (w == 2) : 0;
+	qwl_text_t num = THead(IN_CORNER_PX, COL_WHITE);
+	float o = PushAlpha(e), y = CH * IN_CORNER_Y, half = IN_SCORE_W / 2.0f;
+	float xr = CW - ROOM_SIDE_X + IN_CORNER_SLIDE * (1 - e);
+	float cx = xr - In_ScoreName(xr, y, true, known ? r->side[1] : theirs.name) - IN_SCORE_NAME_GAP - half;
+	In_Shadowed(Rect(cx - IN_SCORE_SEP, y, 2 * IN_SCORE_SEP, IN_CORNER_PX), num, HA_CENTER, ":");
+	num.color = us > 0 ? COL_ACCENT : COL_WHITE;   // (a map won: the accent's; none yet, white)
+	In_Shadowed(Rect(cx - half, y, half - IN_SCORE_SEP, IN_CORNER_PX), num, HA_RIGHT, va("%d", us));
+	num.color = them > 0 ? COL_ACCENT : COL_WHITE;
+	In_Shadowed(Rect(cx + IN_SCORE_SEP, y, half - IN_SCORE_SEP, IN_CORNER_PX), num, HA_LEFT, va("%d", them));
+	In_ScoreName(cx - half - IN_SCORE_NAME_GAP, y, false, known ? r->side[0] : ours.name);
+	PopAlpha(o);
+}
+
+// Which map of the series it is, at the top left as the lobby has its mode
+// (ROOM_SIDE_X): MAP n OF m, what's being played under it, sliding in from
+// the left; over a shade down from the top, each with a dark copy under it,
+// so they read over any map.
+static void In_MapCorner(const char *map, float e)
+{
+	int no = Match_Previewing() ? 2 : In_MapNo(map);   // (a preview has no series: its second map, as the first further one is)
+	float o = PushAlpha(e), x = ROOM_SIDE_X - IN_CORNER_SLIDE * (1 - e), y = CH * IN_CORNER_Y;
+	qwl_text_t big = THead(IN_CORNER_PX, COL_WHITE), sub = TLabel(IN_CORNER_SUB_PX, COL_ACCENT);
+	big.track = 0.02f;
+	sub.track = 0.3f;
+	UI_Pic(Rect(0, 0, CW, CH * IN_TOP_SHADE_H), "shade-top", IN_TOP_SHADE);
+	In_Shadowed(Rect(x, y, CW / 2, IN_CORNER_PX), big, HA_LEFT, va("MAP %d OF %d", no, Match_SeriesMaps()));
+	In_Shadowed(Rect(x + IN_CORNER_SUB_X, y + IN_CORNER_PX + IN_CORNER_GAP, CW / 2, IN_CORNER_SUB_PX), sub, HA_LEFT, Match_QueueName(0));
+	PopAlpha(o);
+}
+
+// A further map of the series, presented as VS is on the way into the match:
+// the switch's SWITCHING MAP held till the map's in under it, then going off
+// it (never black between them), the map flown over; the same blast in the
+// middle of the screen (MatchFx_Blast) and the map's name born of it where VS
+// would be — out of its light, white-hot, swelling past its size and
+// settling, cooling; VS's sub-bass boom as it's born (not its hit), the
+// announcer saying the map soon after; then which map it is at the top left
+// and the series' score at the top right; a hold; all of it going to the game,
+// your view (INTRO_MAP_OUT_AT). t: seconds into it.
+static void In_DrawMap(float t, const char *map)
+{
+	float out = 1 - EaseInOutCubic(Clamp01((t - INTRO_MAP_OUT_AT) / (INTRO_MAP_SECS - INTRO_MAP_OUT_AT)));
+	float m = t - IN_MAP_AT, was = MatchFx_Heard(in_heard, t), cx = CW / 2, cy = CH * 0.5f, old;
+	float land, hot, born = In_Born(m, &land, &hot), a = Clamp01(born * 3);
+	float rest = EaseOutCubic(Clamp01((m - IN_NAME_REST) / IN_NAME_REST_T));   // the score and the corner, once the name's landed
+	float nh = CH * IN_NAME_H * land;
+	qwl_text_t name = THead(nh, COL_WHITE);
+	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);   // (the boom alone: not VS's hit over it)
+	MatchFx_CueMap(was, t, IN_MAP_AT + IN_NAME_SND, map);
+	if (t < in_heard || in_heard == MATCH_CUE_NONE) in_from = UI_Now() - t;   // begun (again)
+	in_heard = t;
+	old = PushAlpha(out);
+	In_Ground(t, INTRO_MAP_SECS, map, IN_NAME_SHADE * a, NULL);
+	if (t < IN_MAP_AT + IN_BAND_OUT) {   // the switch's band and its black: held till the map's in under them, then going off it
+		float o = PushAlpha(1 - EaseInOutCubic(Clamp01((t - IN_MAP_AT) / IN_BAND_OUT)));
+		Join_Draw(JOIN_BLACK_T + 1, "SWITCHING MAP", NULL);   // (all of it in)
+		PopAlpha(o);
+	}
+	if (m > 0) MatchFx_Blast(cx, cy, m, CH);
+	if (born > 0) {   // the name, born of the blast (as VS: a dark well behind it, the accent's light round it, white while it's hot)
+		float o = PushAlpha(a);
+		UI_PicTint(Rect(cx - CH * 0.9f, cy - nh * 1.9f, CH * 1.8f, nh * 3.8f), "glow-white", COL_BLACK, IN_NAME_WELL);
+		In_BornLight(CH * IN_NAME_LIGHT_W * land, nh * 3.0f, 1, hot);   // (its alpha: the name's, pushed)
+		In_ShadowCentred(cy - nh / 2, nh, name, UI_Upper(map));
+		PopAlpha(o);
+	}
+	if (rest > 0) {
+		In_MapCorner(map, rest);   // (first: its shade is under the score too)
+		In_SeriesScore(rest);
+	}
+	PopAlpha(old);
+	// over a game: out to black, as the match's way in
+	if (cls.state == ca_active) UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * (1 - out))));
+}
+
 void Intro_Draw(float t)
 {
 	const qwl_roster_t *ro = Match_Roster();
@@ -119,6 +290,10 @@ void Intro_Draw(float t)
 	float out = 1 - EaseInOutCubic(Clamp01((t - INTRO_OUT_AT) / (INTRO_SECS - INTRO_OUT_AT)));
 	float m = t - IN_MAP_AT, cx = CW / 2, cy = CH * 0.5f, old, was = MatchFx_Heard(in_heard, t);
 	float sides = EaseOutCubic(Clamp01((m - IN_SIDES) / IN_SIDES_T));   // (half way through VS drawing in)
+	if (Match_IntroSwitched()) {   // a further map of the series: presented, no more
+		In_DrawMap(t, map);
+		return;
+	}
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_INTRO);
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);
 	MatchFx_CueMap(was, t, IN_MAP_AT + IN_SND_MAP, map);
@@ -126,38 +301,22 @@ void Intro_Draw(float t)
 	in_heard = t;
 	old = PushAlpha(out);
 
-	if (cls.state == ca_active) {   // in its game: the map itself behind it, flown over, black till it cuts in
-		float cut = Clamp01(m / IN_CUT_T);
-		QWL_Host_Flyover(max(0.0f, (float)(UI_Now() - in_from) - IN_MAP_AT));
-		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * max(1 - cut, IN_SHADE * (1 - sides)))));
-	}
-	else {   // the ground: black, then the map's shot cut in, drawing in slowly, a shade on it till the sides come
-		MatchFx_MapGround(map, 1.0f + IN_PUSH * Clamp01(t / INTRO_SECS), Clamp01(m / IN_CUT_T), IN_SHADE * (1 - sides));
-	}
-	if (t < IN_MAP_AT) {   // ENTERING GAME going
-		float o = PushAlpha(1 - EaseOutCubic(t / IN_MAP_AT));
-		Join_Draw(JOIN_BLACK_T + 1, "ENTERING GAME", NULL);   // (all of it in)
-		PopAlpha(o);
-	}
+	In_Ground(t, INTRO_SECS, map, IN_SHADE * (1 - sides), "ENTERING GAME");   // (a shade on it till the sides come)
 
 	if (m > 0) MatchFx_Blast(cx, cy, m, CH);
 	{   // VS, born of the blast: out of its light, white-hot, swelling past its size and
 		// settling, cooling to its colours; holding; then drawing in to make room as the
 		// sides come (they set off half way through it); its light behind it, breathing
 		// (pictures: scaled freely, no glyphs to rasterise)
-		float born = Clamp01((m - IN_VS) / IN_VS_T), land = 0.3f + 0.7f * EaseOutBack(born);
+		float land, hot, born = In_Born(m, &land, &hot);
 		float shrink = EaseInOutCubic(Clamp01((m - IN_VS_IN) / IN_VS_IN_T)), k = land * (1 - 0.55f * shrink);
-		float hot = 1 - EaseInOutCubic(Clamp01((m - IN_VS_COOL) / IN_VS_COOL_T));
 		float w = CH * 0.42f * k, h = w * MATCH_VS_ASPECT, a = Clamp01(born * 3);
 		if (born > 0) {
 			qwl_rect_t vr = Rect(cx - w / 2, cy - h / 2, w, h);
 			// over the live map: a soft dark well behind it and a shadow under it, so it holds over a bright wall
 			UI_PicTint(Rect(cx - w * 1.4f, cy - h * 1.7f, w * 2.8f, h * 3.4f), "glow-white", COL_BLACK, a * IN_VS_WELL);
 			UI_PicTint(Rect(vr.x + h * 0.04f, vr.y + h * 0.06f, vr.w, vr.h), "vs-mark", COL_BLACK, a * IN_VS_SHADOW);
-			UI_BlendAdd();
-			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", COL_ACCENT, a * (0.3f + 0.08f * (float)sin(UI_AnimTime() * 2.4)));   // the accent's light round it...
-			MatchFx_Light(cx, cy, w * 1.6f, h * 1.4f, "glow-white", COL_WHITE, a * 0.6f * hot);                                    // ...white while it's hot
-			UI_BlendNormal();
+			In_BornLight(w * 1.6f, h * 1.4f, a, hot);
 			UI_Pic(vr, "vs-mark", a);
 			if (hot > 0) UI_Pic(vr, "vs-mark-white", a * hot);   // white-hot over it, cooling off
 		}

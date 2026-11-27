@@ -82,6 +82,7 @@ const char  *Match_Stalled(void);              // the way in stalled: why, ESC s
 void         Match_StepAway(void);             // ...out of it, its modal down (the queue box's RETURN: Match_QueueAct)
 const char  *Match_Refused(void);              // why the server said no to something done in the match shown ("": nothing)
 void         Match_AfterDone(void);            // the views after a map done with mid-series: back to the game
+void         Match_AfterSwitched(void);        // ...run to their end, the next map up: it's presented, then the game
 qbool        Match_NextMapUp(const char *played);   // the map after `played` is up
 // the match found: its mode, what it is, the ready check's time, the vote's, its players
 int          Match_FoundMode(void);
@@ -101,11 +102,16 @@ int          Match_IntroMode(void);            // ...as a match of this mode (-1
 void         Match_MockQueue(qwl_qstate_t s, int mode, float into);   // the queue forced to s (the lobby held there) in mode's queue (-1: as it is, else the picked one), `into` seconds in already
 void         Match_MockIdle(void);             // the mock's left: back to the server's queue
 void         Match_IntroPreview(int mode, qbool shots, qbool hold);   // qwl_intro: as a match of mode (-1: the picked one's), screenshots through it, held once it's all in
+void         Match_IntroPreviewMap(int mode, qbool hold);             // qwl_intro map: a further map of a series presented instead
 void         Match_NewMockMatch(void);         // (mock) a match of its own: new faces, a fresh lobby
 // The way into a match's game (qwl_match_state_intro.c), as the state drives
 // it: its game loaded for `session` (seen: the screen wasn't up, so none to
-// show); each frame; what survives a reload.
+// show); a further map of its series up after the switch (that map presented:
+// no VS, no sides, Match_IntroSwitched says the one running is such a one);
+// each frame; what survives a reload.
 void         Match_IntroBegin(int session, qbool seen);
+void         Match_IntroNextMap(void);
+qbool        Match_IntroSwitched(void);
 void         Match_IntroThink(void);
 void         Match_IntroPersist(qwl_persist_t *p);
 // where you're matched (qwl_match_servers.c)
@@ -115,8 +121,10 @@ void         Match_MockServers(void);          // qwl_mock servers: production's
 // The mocks (qwl_match_mock.c): the sides in made-up clan kits (qwl_mock ...
 // clan), what survives a reload; the progression's made-up numbers.
 qbool MatchMock_Kits(void);
+qbool MatchMock_KitsBlack(void);   // ...with black in them (qwl_mock ... clan black)
 void  MatchMock_Persist(qwl_persist_t *p);
-void  MatchMock_LaterThink(void);   // every frame: a queue state asked for later (qwl_mock found 5) forced once it's time
+// every frame: a queue state asked for later (qwl_mock found 5) forced once it's time; qwl_mock score's game up: its views
+void  MatchMock_LaterThink(void);
 void  MatchMock_EndThink(void);   // every frame: qwl_mock end's game and potg's report, till the end's run takes over
 typedef struct {
 	int delta;   // the match's rating's move
@@ -169,6 +177,8 @@ void  Lobby_Persist(qwl_persist_t *p);
 // 4. VS: how long it runs.
 #define INTRO_OUT_AT 6.0f   // it goes from here...
 #define INTRO_SECS   7.0f   // ...and is gone by this
+#define INTRO_MAP_OUT_AT 4.0f   // a further map of the series presented (no VS, no sides: shorter): it goes from here...
+#define INTRO_MAP_SECS   5.0f   // ...and is gone by this
 
 // Who's in the match: you first, your side, then theirs (qwl_match_roster.c).
 typedef struct {
@@ -185,9 +195,14 @@ typedef struct {
 const qwl_match_frame_t *Match_Frame(void);     // what the screen last handed in (Match_SetFrame)
 const qwl_roster_t *Match_Roster(void);         // the server's (Match_Session), else the mock's (the match found's size)
 const qwl_roster_t *Match_RosterMock(int n);    // ...the mock's, n of them (its faces the match's: Match_Id)
-// ...its sides: a side's name ("" none) and kit, shirt over pants
-typedef struct { char name[40]; color_t top, pants; } qwl_match_side_t;
-qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name and kit, a ladder team's TEAM RED / BLUE
+// ...its sides: a side's name ("" none) and kit, shirt over pants, as lights;
+// QW's black (16) is no light: `top_black` / `pants_black` say it is one, its
+// colour here a lit grey for what can only be lit (a frame, a dot), while a
+// view that can show black does (MatchFx_KitText, the series' glow);
+// `ladder`: a ladder's team, named by its colour (RED / BLUE)
+typedef struct { char name[40]; color_t top, pants; qbool top_black, pants_black, ladder; } qwl_match_side_t;
+qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name and kit, a ladder team's RED / BLUE
+const char *Match_MockSideName(qbool them);     // ...a mocked team game's, by name (qwl_mock's result)
 color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
 // ...on the match's server: a player of the session's by their name in the
 // game, your team's name there (KTX's), whether player slot i is on your side
@@ -238,6 +253,12 @@ qbool Room_RouteClick(int id);     // ...their clicks (false: not theirs)
 qwl_rect_t Room_CardFrame(qwl_rect_t r, const char *map, color_t bezel, float dim);   // a map's card: its frame, the shot in it (returned: what goes on it)...
 void  Room_CardSink(qwl_rect_t r);                             // ...sunk (the vote closed, a map to come)
 void  MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd);   // a portrait's frame: the side's shirt over its pants
+// A side's name in its kit, in r's middle row: the shirt's colour, the same
+// text again under it (a little down and right, solid) in the pants'. Black
+// is black: a black shirt's name black, white under it (whatever its pants:
+// so it reads); black pants' copy black. A kit of one colour that isn't black
+// (a ladder team's, a duel's side): as t is, no more.
+void  MatchFx_KitText(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const qwl_match_side_t *sd, const char *s);
 float MatchFx_KitRadius(qwl_rect_t slot);   // ...its corners' radius (a talker's ring follows it)
 
 // A map's result (qwl_match_result.c): who played it, how it went, where the
@@ -413,7 +434,6 @@ float MatchFx_Heard(float heard, float t);   // where it was: as last heard; not
 void  MatchFx_Light(float x, float y, float w, float h, const char *pic, color_t c, float a);   // added over the screen, this strong
 void  MatchFx_Blast(float x, float y, float m, float size);     // the intro's blast, m seconds in, sized by size (the intro's: the screen's height)
 void  MatchFx_SideEdge(qbool right, float e);                   // a side's light along its edge of the screen (yours: the left)...
-void  MatchFx_EdgeLight(qbool right, float reach, float k);     // ...the hex frames' column laid along it, reaching in this far (of the width)
 void  MatchFx_MapGround(const char *map, float zoom, float e, float dim);   // a map's shot filling the screen (zoom times), a shade over it
 // A tournament's name as a match's title, L->t seconds since it came up (L's
 // x, y, big, name, slug, top): the hex frames' light strobing off the

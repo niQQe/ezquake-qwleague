@@ -264,6 +264,7 @@ void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
+	Sound_CountdownThink();   // (the game's countdown, the screen up or not: its last three seconds said)
 	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)
 	Update_Think();     // (a new release coming in: the screen up for it, out of the game's menus)
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it

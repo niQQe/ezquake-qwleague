@@ -2,8 +2,10 @@
 QWLeague match — 5. after a map: the views that follow it, one after
 another over the map just played:
 
-	the series going on    the scoreboard, the series' score, then black and
-	                       SWITCHING MAP till the next map's up (the game)
+	the series going on    the scoreboard, the series' score (on the lobby's
+	                       ground, not the map), then black and
+	                       SWITCHING MAP till the next map's up (presented
+	                       from there: qwl_match_intro.c, then the game)
 	the series over        its end's run (After_End, below): VICTORY / DEFEAT
 	                       over its game, its final board over its map, its
 	                       play of the game over its demo; then its summary,
@@ -24,11 +26,10 @@ the series over's buttons (NEXT, REQUEUE) are pressed (After_Click).
 
 #define AF_BOARD_SECS    4.5f    // the scoreboard this long, going over...
 #define AF_OUT_T         0.4f    // ...this into what's next
-#define AF_SERIES_SECS   3.4f    // the series going on: its score this long, then the switch...
+#define AF_SERIES_SECS   4.6f    // the series going on: its score this long (its glow builds up over most of it), then the switch...
 #define AF_NEXT_SECS     (AF_BOARD_SECS + AF_SERIES_SECS)   // (KTX loads the next map 1 s + demo_scoreslength in, 6 on ours: under all this)
 #define AF_SWITCH_MOCK   2.5f    // ...(the mock's: the next map loading this long)...
-#define AF_SWITCH_HOLD   0.4f    // ...black at least this long...
-#define AF_SWITCH_OUT    0.6f    // ...then going over this...
+#define AF_SWITCH_HOLD   0.4f    // ...black at least this long, then the next map presented from it...
 #define AF_SWITCH_MAX    45.0    // ...the next map not up in this (curtime): given up on
 #define AF_GROUND_DIM    0.62f   // the map under it all darkened this much
 #define AF_NEXT_R        60      // the countdown to the next map: top right, this far in, this far down, in this much width
@@ -106,11 +107,18 @@ static void Af_MatchGround(void)
 	Draw_MatchBackdrop(1);
 }
 
-// Under the series going on's views: the map just played, darkened.
+// Under the series going on's views: the game itself, flown over (the intro's
+// camera) and darkened — the map just played, then the next once it's up
+// under them; while that one loads, and out of a game (a mock's), the map's
+// shot (not black: it would blink).
 static void Af_Ground(float t)
 {
 	float e = ArriveIn(t, 0, AF_GROUND_T);
-	MatchFx_MapGround(af.r.map, 1, e, AF_GROUND_DIM * e);
+	if (cls.state == ca_active && !cls.demoplayback) {
+		QWL_Host_Flyover(t);
+		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * AF_GROUND_DIM * e)));
+	}
+	else MatchFx_MapGround(af.r.map, 1, e, AF_GROUND_DIM * e);
 }
 
 // Top right, the series going on: the next map, and in how long.
@@ -126,20 +134,31 @@ static void Draw_AfNext(float t)
 
 // The series going on: the board, its score, the countdown out — the screen
 // going to black and SWITCHING MAP over it while the next map loads (under
-// it from KTX's moment), then all of it going, the game (the next map)
-// coming up. The next map never up: given up on (the game, as it is).
+// it from KTX's moment). The next map up: its presentation takes over from
+// the black, there and then (the state's: Match_AfterSwitched; a mock's too,
+// after a while). The next map never up: given up on (the game, as it is).
 static qbool After_SeriesOn(float t)
 {
 	double now = UI_Now();
-	float ts, out, bo = 1 - Clamp01((t - AF_BOARD_SECS) / AF_OUT_T);
-	if (!af.switch_at && t >= AF_NEXT_SECS) { af.switch_at = now; af.switch_real = curtime; }
+	float ts, bo = 1 - Clamp01((t - AF_BOARD_SECS) / AF_OUT_T);
+	if (!af.switch_at && t >= AF_NEXT_SECS) {   // the switch: its band up, with ENTERING GAME's sound (as the lobby's)
+		af.switch_at = now;
+		af.switch_real = curtime;
+		Sound_Play(QWL_SND_ENTER);
+	}
 	if (af.switch_at && !af.done_at && now - af.switch_at > JOIN_BLACK_T + AF_SWITCH_HOLD
 	    && (af.r.real ? Match_NextMapUp(af.r.map) : now - af.switch_at >= AF_SWITCH_MOCK))
 		af.done_at = now;   // the next map's up (the mock's: a while)
-	if (af.switch_real && !af.done_at && curtime - af.switch_real > AF_SWITCH_MAX) { After_Done(true); return false; }
+	if (af.done_at) {   // the map's presented from this black
+		After_Close();
+		Match_AfterSwitched();
+		return false;
+	}
+	if (af.switch_real && curtime - af.switch_real > AF_SWITCH_MAX) { After_Done(true); return false; }
 	ts = af.switch_at ? (float)(now - af.switch_at) : -1;
 	if (ts < JOIN_BLACK_T) {   // (once the switch is black, all of it's gone)
 		Af_Ground(t);
+		Draw_MatchBackdrop(1 - bo);   // the series' score: on the lobby's ground, coming in over the camera as the board goes
 		if (bo > 0) {
 			float o = PushAlpha(bo);
 			Scoreboard_Draw(&af.r, t);
@@ -148,14 +167,9 @@ static qbool After_SeriesOn(float t)
 		if (t >= AF_BOARD_SECS) Series_Draw(&af.r, t - AF_BOARD_SECS);
 		Draw_AfNext(t);
 	}
-	if (ts < 0) return true;
-	out = af.done_at ? 1 - EaseInOutCubic(Clamp01((float)(now - af.done_at) / AF_SWITCH_OUT)) : 1;
-	if (out <= 0) { After_Done(true); return false; }   // the next map's up: the game it is
-	{
-		float o = PushAlpha(out);
-		Join_Draw(ts, "SWITCHING MAP", NULL);
-		PopAlpha(o);
-	}
+	// (the camera kept under the black: let go, the host's way in would fade over the band)
+	else if (cls.state == ca_active && !cls.demoplayback) QWL_Host_Flyover(t);
+	if (ts >= 0) Join_Draw(ts, "SWITCHING MAP", NULL);
 	return true;
 }
 

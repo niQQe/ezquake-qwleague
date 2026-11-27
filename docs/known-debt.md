@@ -71,6 +71,14 @@ Counts are as of this file's last edit.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
 
+- **Baked art nothing draws:** the `edgelive-us-*` / `edgelive-them-*` sprite
+  sheets (`tools/qwl_assets.py`'s `EDGELIVE`, eight of them, with their rows
+  in `generated/qwl_anims.c`). The series' score drew them along each side's
+  edge till its glow replaced that (`MatchFx_EdgeLight`, gone); only
+  `edgelive-white-*` is still drawn (a tournament's title). Taking them out
+  is a change to the bake and its generated table, so a full bake: with the
+  next art change.
+
 **Features**
 - **An approved draft sub can't join a fixture's lobby from its card**: the
   client doesn't read the subs listing (`GET /api/tournaments/<slug>/subs`,

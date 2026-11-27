@@ -268,10 +268,19 @@ qbool Match_SteppedAway(void)
 	return Match_Session() && away_for == mm.session_id && qstate >= Q_READY && qstate <= Q_LOBBY;
 }
 
-// The views after a map are done with (after.c) mid-series: back to the game.
+// The views after a map are done with (after.c) mid-series, left early or
+// the next map never up: back to the game, as it is.
 void Match_AfterDone(void)
 {
 	if (Result_Last()->real) Match_Want(MATCH_WANT_GAME);
+}
+
+// ...run to their end, the series' next map up: it's presented
+// (qwl_match_intro.c), then the game; a mock's on its own, as qwl_intro map.
+void Match_AfterSwitched(void)
+{
+	if (Result_Last()->real) Match_IntroNextMap();
+	else Match_IntroPreviewMap(-1, false);
 }
 
 // Whether the map after `played` is up (the switch's black can go).

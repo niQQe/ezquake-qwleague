@@ -225,7 +225,9 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
 // and its blast (the web's); the splash's riser as its pieces drift in, and
 // its slam as they lock; a friend's message (its toast); someone coming
-// into your voice channel, someone going.
+// into your voice channel, someone going; a series' score going up after a
+// map (its wind-up and its boom, one take); the announcer counting the last
+// three seconds to a game ("three", "two", "one").
 // Sound_Play plays one (qwl_menu_common.c); while one of its kind is still
 // sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
@@ -237,11 +239,13 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
                QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
                QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT, QWL_SND_DM,
-               QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE,
+               QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE, QWL_SND_SERIES_UP,
+               QWL_SND_START_1, QWL_SND_START_2, QWL_SND_START_3,   // (in this order: Sound_CountdownThink counts on it)
                QWL_SND_COUNT } qwl_snd_t;
 void Sound_Play(qwl_snd_t s);
 void Sound_PlayLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
 void Sound_Preload(qwl_snd_t s);       // ...its file loaded now, not as it first plays (a view about to play a run of them)
+void Sound_CountdownThink(void);       // every frame: KTX's countdown's last three seconds said by the announcer, each as KTX says it
 void Sound_Warm(void);                 // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
 // not a plain name: silent. ...its line loaded now, not as it first plays.

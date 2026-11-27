@@ -21,6 +21,7 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 
 #include "quakedef.h"
 #include "qwl_orb.h"   // QWLeague: QWL_Orb_Tell (KTX's //qwl orb)
+#include "qwl_host.h"  // QWLeague: QWL_Host_CountdownTick (KTX's countdown's own tick)
 #include "gl_model.h"
 #include "cdaudio.h"
 #include "ignore.h"
@@ -3332,6 +3333,10 @@ void CL_ParseStufftext (void)
 	else if (!strncmp(s, "//qwl orb ", sizeof("//qwl orb ") - 1))
 	{
 		QWL_Orb_Tell(s + sizeof("//qwl orb ") - 1);   // QWLeague: orb mode's own orb, for the HUD (qwl_orb.c)
+	}
+	else if (QWL_Host_CountdownTick(s))
+	{
+		return;   // QWLeague: KTX's own tick on its countdown's last seconds, not played (the announcer counts them)
 	}
 	else if (!strncmp(s, "//vwep ", 7) && s[strlen(s) - 1] == '\n') 
 	{

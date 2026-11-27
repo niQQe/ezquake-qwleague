@@ -114,6 +114,23 @@ that stalls as the client starts would slip a single file off the slam.
            (splash-whole-source.wav) up to its own slam, that slam's moment
            on the lock (the slam itself is the boom's)
 
+The countdown to a game (KTX's, once all are ready), its last three seconds:
+  start_3, start_2, start_1  the announcer counting them, "three", "two",
+           "one" (ElevenLabs, tools/sounds/start-<n>-source.wav: its takes
+           said them too slowly for a second each, so the sources are those
+           quickened without a change of pitch — ffmpeg's atempo, 1.35, 1.1
+           and 1.75 — till each word takes about half a second), each as a
+           map's announcer is — its silent start cut, so the word lands as
+           the client plays it, on KTX's second — and ended START_END in,
+           before the next
+
+After a map of a series, its score (qwl_match_series.c):
+  series_up  the map's winner's score going up: a cinematic boom with its own
+           wind-up (ElevenLabs, tools/sounds/series-up-source.wav), in one
+           take — cut so its boom lands SERIES_UP_AT in (the client's
+           SE_UP_AT: it plays from the view's start), its tail eased out,
+           in stereo
+
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
 comes in as it's played), its hall's tail eased out; a map without one is
@@ -584,6 +601,19 @@ def snd_splash_hit():
     x[-int(SPLASH_HIT_FADE * SR):] *= (np.linspace(1, 0, int(SPLASH_HIT_FADE * SR)) ** 2).reshape(-1, 1)
     return loud_limited(x, SPLASH_LOUD)
 
+SERIES_UP_HIT = 1.70   # the series' score going up: its take's boom, seconds in (its level jumping threefold in 10 ms)...
+SERIES_UP_AT = 1.5     # ...landing this far into the sound (the client's SE_UP_AT)...
+SERIES_UP_OUT = 0.8    # ...its tail eased out over this, at its end
+
+def snd_series_up():
+    """The source from where its boom lands SERIES_UP_AT in (the start of its
+    wind-up, near silent, cut; eased in over 50 ms), on to its end (eased out
+    over SERIES_UP_OUT), what's under 25 Hz eased off, stereo."""
+    x = source('series-up-source.wav', stereo=True)[int((SERIES_UP_HIT - SERIES_UP_AT) * SR):].copy()
+    x[:int(0.05 * SR)] *= np.linspace(0, 1, int(0.05 * SR)).reshape(-1, 1)
+    x[-int(SERIES_UP_OUT * SR):] *= (np.linspace(1, 0, int(SERIES_UP_OUT * SR)) ** 2).reshape(-1, 1)
+    return np.stack([highpass(x[:, 0], 25), highpass(x[:, 1], 25)], axis=1)
+
 def snd_vs_bass():
     """The source to 5 s (its tail's down some 55 dB by 4.5; eased out over
     the last 0.8 s), what's under 25 Hz eased off (headroom the ear never
@@ -596,12 +626,14 @@ ANNOUNCE_ON = -36.0   # an announcer's voice in from where it first gets this fa
 ANNOUNCE_LEAD = 0.01  # ...this long before it (s)...
 ANNOUNCE_END = 3.0    # ...to here (its hall's tail all but gone), eased out over the last 0.4 s
 
-def announcer(path):
-    """A map's announcer: its silent start cut, its tail eased out, brought
-    up to ANNOUNCE_LOUD."""
+START_END = 0.95      # the countdown's "three", "two", "one": each to here (its word and its hall's tail: some 0.85 s), under the second it has
+
+def announcer(path, end=ANNOUNCE_END):
+    """A map's announcer: its silent start cut, its tail eased out (ended
+    `end` in), brought up to ANNOUNCE_LOUD."""
     x = source(path)
     on = int(np.argmax(np.abs(x) > np.abs(x).max() * 10 ** (ANNOUNCE_ON / 20)))
-    x = x[max(0, on - int(ANNOUNCE_LEAD * SR)):][:int(ANNOUNCE_END * SR)].copy()
+    x = x[max(0, on - int(ANNOUNCE_LEAD * SR)):][:int(end * SR)].copy()
     x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
     return loud_limited(x, ANNOUNCE_LOUD)
 
@@ -684,7 +716,11 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
           'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0),
           'orb_teleport': (snd_orb_teleport, -3.0),
-          'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
+          'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB),
+          'series_up': (snd_series_up, PEAK_DB),
+          'start_3': (functools.partial(announcer, 'start-3-source.wav', START_END), PEAK_DB),
+          'start_2': (functools.partial(announcer, 'start-2-source.wav', START_END), PEAK_DB),
+          'start_1': (functools.partial(announcer, 'start-1-source.wav', START_END), PEAK_DB)}   # name: (builder, peak in dBFS)
 LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):

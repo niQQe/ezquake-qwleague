@@ -8,6 +8,7 @@ qwl_host.h, as the rest of the host is (qwl_host.c).
 #include "quakedef.h"
 #include "qwl_host.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
@@ -24,6 +25,9 @@ qwl_host.h, as the rest of the host is (qwl_host.c).
 
 #define HOST_REPLACE_TRIES    5    // a file being replaced while something reads it (a virus scanner): tried this often...
 #define HOST_REPLACE_RETRY_MS 20   // ...this far apart
+#define HOST_QUAKE_PLAIN      0x7f // a Quake byte without its coloured charset's bit
+#define HOST_GOLD0            18   // KTX's gold digits (dig3): 0 is this byte, that bit aside
+#define HOST_COUNT_DIGITS     3    // a countdown's seconds: this many digits at most (more is no countdown's)
 
 // ---------------------------------------------------------------------------
 // files
@@ -88,4 +92,21 @@ int QWL_ParseFloats(const char *s, float *out, int n)
 		s = end;
 	}
 	return i;
+}
+
+int QWL_ParseCountdown(const char *str)
+{
+	static const char word[] = "countdown:";
+	int i, n = 0, digits;
+	for (i = 0; word[i]; i++) if (tolower((unsigned char)str[i] & HOST_QUAKE_PLAIN) != word[i]) return 0;   // (a short one ends at its NUL)
+	while (((unsigned char)str[i] & HOST_QUAKE_PLAIN) == ' ') i++;
+	for (digits = 0; ; i++, digits++) {
+		int c = (unsigned char)str[i] & HOST_QUAKE_PLAIN;
+		if (c >= '0' && c <= '9') c -= '0';
+		else if (c >= HOST_GOLD0 && c <= HOST_GOLD0 + 9) c -= HOST_GOLD0;
+		else break;
+		if (digits == HOST_COUNT_DIGITS) return 0;   // (a digit too many: no countdown's)
+		n = n * 10 + c;
+	}
+	return n;
 }

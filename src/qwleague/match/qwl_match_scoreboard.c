@@ -96,10 +96,16 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 static void Draw_SbSide(qwl_rect_t r, const qwl_result_t *res, int team, const float *cx, float count)
 {
 	qwl_text_t nt = THead(r.h * 0.5f, COL_WHITE), ft = THead(r.h * 0.5f, COL_WHITE);
+	qwl_match_side_t sd = Match_Side(team == 2), ink = sd;
 	nt.track = 0.08f;
-	UI_Card(r, ColorMix(Match_SideColor(team == 2), COL_BLACK, SB_SIDE_DARK));
-	UI_TextBox(Rect(r.x + SB_TAG_W, r.y, cx[RC_FRAGS] - r.x - SB_TAG_W, r.h), nt, HA_LEFT, VA_MIDDLE,
-	           UI_Upper(QwPlain(res->side[team - 1])));
+	UI_Card(r, sd.top_black ? COL_BLACK : ColorMix(sd.top, COL_BLACK, SB_SIDE_DARK));
+	// (the strip is the shirt's colour already, a black shirt's black: the name white on it, the pants' under it)
+	if (sd.top != sd.pants || sd.top_black) {
+		ink.top = COL_WHITE;
+		ink.top_black = false;
+	}
+	MatchFx_KitText(Rect(r.x + SB_TAG_W, r.y, cx[RC_FRAGS] - r.x - SB_TAG_W, r.h), nt, HA_LEFT, &ink,
+	                UI_Upper(QwPlain(res->side[team - 1])));
 	UI_TextBox(Rect(cx[RC_FRAGS] - sb_cols[RC_FRAGS].w / 2, r.y, sb_cols[RC_FRAGS].w, r.h), ft, HA_CENTER, VA_MIDDLE,
 	           va("%d", (int)(Result_Frags(res, team) * count + 0.5f)));
 }

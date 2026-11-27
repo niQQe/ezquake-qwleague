@@ -257,8 +257,8 @@ void Result_Mock(int code, qwl_after_mock_t kind)
 	else if (kind != AFTER_MAP && kind != AFTER_DEFEAT && r->n_us && Result_Frags(r, 1) <= Result_Frags(r, 2)) r->p[0].stat[RC_FRAGS] += Result_Frags(r, 2) - Result_Frags(r, 1) + 1;   // (yours sure to take it)
 	Result_Sort(r);
 	strlcpy(r->map, mock_maps[seed % MOCK_MAPS], sizeof(r->map));
-	strlcpy(r->side[0], side == 1 && r->n_us ? r->p[0].name : "Clan 1", sizeof(r->side[0]));
-	strlcpy(r->side[1], side == 1 && r->n > r->n_us ? r->p[r->n_us].name : "Clan 2", sizeof(r->side[1]));
+	strlcpy(r->side[0], side == 1 && r->n_us ? r->p[0].name : Match_MockSideName(false), sizeof(r->side[0]));
+	strlcpy(r->side[1], side == 1 && r->n > r->n_us ? r->p[r->n_us].name : Match_MockSideName(true), sizeof(r->side[1]));
 	strlcpy(r->mode, Match_ModeName(mode), sizeof(r->mode));
 	r->quick_play = (code & MATCH_QUICK) != 0;
 	r->maps = r->quick_play ? 1 : MATCH_BEST_OF;

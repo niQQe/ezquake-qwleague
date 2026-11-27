@@ -12,10 +12,11 @@ snapshot, the mock's size or match). Its two sides, as the views paint them
 
 #define RO_KIT_RED      4         // a ladder team's kit in the game (KTX: team 1 "red", team 2 "blue")
 #define RO_KIT_BLUE     13
-#define RO_MOCK_KIT_US   12       // qwl_mock ... clan: your clan's shirt and pants (QW colours: yellow over green)...
-#define RO_MOCK_PANTS_US 3
-#define RO_MOCK_KIT_THEM 8        // ...theirs (purple over white): neither red nor blue
-#define RO_MOCK_PANTS_THEM 0
+#define RO_KIT_BLACK    16        // QW's black (ezQuake's 16): no light of its own (QwLight: a lit grey), told apart where black shows
+#define RO_MOCK_KIT_US   12       // qwl_mock ... clan: your clan's shirt and pants (QW colours: yellow over blue)...
+#define RO_MOCK_PANTS_US 13
+#define RO_MOCK_KIT_THEM 0        // ...theirs (white over red): two colours each, well apart, to see both in what's lit by them
+#define RO_MOCK_PANTS_THEM 4
 
 static const char *const ro_names[] = { "bps", "Milton", "ParadokS", "Peppe", "reppie", "LocKtar", "Blaze", "Xantom",
                                         "Gnosis", "Trick", "Rikoll", "Sniffen", "Dirtbox", "Ake", "Nigve" };   // the others (mock)
@@ -96,26 +97,45 @@ const qwl_roster_t *Match_Roster(void)
 // ---------------------------------------------------------------------------
 // its sides
 
+static const char *const mock_clan[2] = { "Black Book", "Slackers" };   // qwl_mock ... clan: the two clans made up
+
+// A ladder team's name, as KTX names its teams: 1 red, 2 blue.
+static const char *Ladder_Name(int team)
+{
+	return team == 1 ? "RED" : "BLUE";
+}
+
+// A mocked team game's side by name (the mock's sides: you blue, team 2).
+const char *Match_MockSideName(qbool them)
+{
+	return MatchMock_Kits() ? mock_clan[them ? 1 : 0] : Ladder_Name(them ? 1 : 2);
+}
+
 // A side as the match screens show it: its name and the kit it wears in the
 // game. A clan match (a prac, a fixture): the clan's name and its shirt over
 // its pants, when both clans have a shirt and they differ (SideKits). A
-// ladder team game: TEAM RED or TEAM BLUE, as KTX names and dresses its teams.
+// ladder team game: RED or BLUE, as KTX names and dresses its teams.
 // A duel: no name, yours blue and theirs red (the web's matchmaking sides).
 // The mock's: a team game's sides red and blue (you blue), with `clan` among
 // its words two clans in made-up kits.
 static void Side_Make(qbool them, qwl_match_side_t *s)
 {
-	static const char *const mock_clan[2] = { "Black Book", "Slackers" };
 	const qwl_roster_t *r = Match_Roster();
+	const qwl_result_t *res = Result_Last();
 	const qwl_mm_t *mt = Match_SideMatch();
 	int team = 0, top = -1, pants = -1;
-	qbool teams = r->n_us > 1 || r->n - r->n_us > 1, mock = Match_Previewing() || Match_Mocking();
+	qbool teams = r->n_us > 1 || r->n - r->n_us > 1;
+	qbool ladder = false;
+	// (qwl_mock score's views too, a match of your own on or not: a mocked result's sides are its own)
+	qbool mock = Match_Previewing() || Match_Mocking() || (After_Up() && !res->real);
 	memset(s, 0, sizeof(*s));
+	if (mock && res->n && !res->real) teams = res->n_us > 1 || res->n - res->n_us > 1;
 	if (mock) {
 		if (MatchMock_Kits()) {
 			strlcpy(s->name, mock_clan[them ? 1 : 0], sizeof(s->name));
 			top = them ? RO_MOCK_KIT_THEM : RO_MOCK_KIT_US;
 			pants = them ? RO_MOCK_PANTS_THEM : RO_MOCK_PANTS_US;
+			if (MatchMock_KitsBlack() && them) top = pants = RO_KIT_BLACK;   // `black` too: theirs all in black
 		}
 		else if (teams) team = them ? 1 : 2;
 	}
@@ -127,7 +147,7 @@ static void Side_Make(qbool them, qwl_match_side_t *s)
 			else if (mt->clans) strlcpy(s->name, clan->name[0] ? clan->name : clan->tag, sizeof(s->name));
 			if (mt->clans && SideKits(mt->clan[0].topcolor, mt->clan[1].topcolor)) { top = clan->topcolor; pants = clan->bottomcolor; }
 		}
-		else if (teams) strlcpy(s->name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s->name));
+		else if (teams) ladder = true;
 	}
 	if (top < 0 && team && teams) top = pants = team == 1 ? RO_KIT_RED : RO_KIT_BLUE;   // a ladder team's (and a clan match's without kits)
 	if (top >= 0) {
@@ -135,7 +155,13 @@ static void Side_Make(qbool them, qwl_match_side_t *s)
 		s->pants = QwLight(pants >= 0 ? pants : top, 255);
 	}
 	else s->top = s->pants = QWL_RGB(them ? QWL_HEX_SIDE1 : QWL_HEX_SIDE2, 255);
-	if (!s->name[0] && teams && mock) strlcpy(s->name, team == 1 ? "TEAM RED" : "TEAM BLUE", sizeof(s->name));
+	s->top_black = top == RO_KIT_BLACK;
+	s->pants_black = (pants >= 0 ? pants : top) == RO_KIT_BLACK;
+	if (!s->name[0] && teams && mock) ladder = true;
+	if (ladder) {   // a ladder's team: KTX's red or blue
+		strlcpy(s->name, Ladder_Name(team), sizeof(s->name));
+		s->ladder = true;
+	}
 }
 
 // Yours or theirs, made once a frame (every view asks, many times).

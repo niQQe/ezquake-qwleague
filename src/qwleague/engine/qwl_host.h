@@ -144,12 +144,35 @@ qbool QWL_ParseInt(const char *s, int lo, int hi, int *out);
 // QWL_ParseFloats: up to n finite numbers from s, one after another ("1 -2.5
 // 3"), into out: how many it read (the first that isn't one ends it).
 int   QWL_ParseFloats(const char *s, float *out, int n);
+// QWL_ParseCountdown: the seconds left in KTX's countdown as a centre print
+// says them ("Countdown: N" at its start: Quake bytes, the word in either
+// charset, any case, spaces, the number plain or in the gold digits; what
+// follows the number ignored, KTX's settings are under it), 1-999; 0 when
+// str isn't one (anything else, no number, 0, more than three digits). Read
+// as far as its NUL and no further.
+int   QWL_ParseCountdown(const char *str);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): Sound_Play's kinds one each from it, the ambience at
 // QWL_SND_CHAN_AMBIENCE.
 #define QWL_SND_CHAN          64
-#define QWL_SND_CHAN_AMBIENCE 96
+#define QWL_SND_CHAN_AMBIENCE 160   // (clear of Sound_Play's kinds: qwl_menu_common.c checks they fit under it)
+// KTX's countdown to a game, as its centre print says it once a second
+// ("Countdown: N", the word in the red charset, the number in the gold): the
+// engine hands every centre print in (hud_centerprint.c: the server's text,
+// read by QWL_ParseCountdown; may be NULL; anything else than a countdown's
+// is left alone); the seconds left as it last said them (0: it hasn't) and
+// when (curtime, into *said_at), for the announcer (Sound_CountdownThink).
+// Main thread.
+void  QWL_Host_CenterPrint(const char *str);
+int   QWL_Host_Countdown(double *said_at);
+// ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
+// stuffed to each client as it says the second): whether the server's
+// command `s` is that, during a countdown in a game of your own (never a
+// demo's or a stream's: the announcer doesn't count those). The engine drops
+// it (cl_parse.c), all five: the announcer counts the last three instead.
+// Main thread.
+qbool QWL_Host_CountdownTick(const char *s);
 // Whether the local player's channel `entchannel` is still sounding (as the
 // mixer last left it); a channel nothing plays on, or no sound: false. Main
 // thread.

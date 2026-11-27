@@ -59,7 +59,7 @@ static const char *commands[] = {
 	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
 	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (dev; the shots)
 	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
-	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
+	"qwl_intro",      // qwl_intro [map] [mode] [shots] - the way into a game, on its own (dev; map: a further map's; shots: shot through)
 	"qwl_splash",     // the start's splash again (to record it)
 	"qwl_update_mock",   // qwl_update_mock 0-5 - the update made up: at start 1 fetching, 2 ready, 3 failed; its lock 4, 5 failed (dev)
 	"qwl_debug",      // dump layout dimensions
@@ -710,6 +710,38 @@ static channel_t *Local_Channel(int entchannel)
 	for (i = NUM_AMBIENTS; i < NUM_AMBIENTS + MAX_DYNAMIC_CHANNELS; i++)
 		if (channels[i].sfx && channels[i].entnum == cl.playernum + 1 && channels[i].entchannel == entchannel) return &channels[i];
 	return NULL;
+}
+
+// ---------------------------------------------------------------------------
+// KTX's countdown
+
+// KTX's tick is the countdown's when a second was said this near. It says one a second, and a second's tick reaches us
+// just ahead of that second's own print (stuffed straight to the client; the print goes out with the frame's
+// datagram), so it's told by the second before's, about 1 s old: half a second to spare. A countdown begun at 5 or
+// under has no second before its first tick: that one plays (our matches count from 15).
+#define COUNT_TICK_NEAR 1.5
+
+static int    count_left;   // the seconds left as KTX last said them (0: not said)
+static double count_at;     // ...when (curtime)
+
+void QWL_Host_CenterPrint(const char *str)
+{
+	int n = str ? QWL_ParseCountdown(str) : 0;
+	if (!n) return;   // (not a countdown's)
+	count_left = n;
+	count_at = curtime;
+}
+
+int QWL_Host_Countdown(double *said_at)
+{
+	*said_at = count_at;
+	return count_left;
+}
+
+qbool QWL_Host_CountdownTick(const char *s)
+{
+	if (cls.demoplayback) return false;   // (a demo's, a stream's: no announcer counts there, so its ticks play)
+	return count_left && curtime - count_at < COUNT_TICK_NEAR && !strcmp(s, "play buttons/switch04.wav\n");
 }
 
 qbool QWL_Host_LocalSoundPlaying(int entchannel)

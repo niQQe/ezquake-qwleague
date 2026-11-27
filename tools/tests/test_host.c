@@ -1,9 +1,10 @@
 /*
 qwl_host_io.c: the host's helpers with nothing of the engine's — numbers
-from outside text (a server's info keys, a map's entities, our files), and
-files written whole. The numbers' edges (past the range, past what the type
-holds, not numbers at all, NaN and infinity) and the replace's (over a file
-there, from one that isn't).
+from outside text (a server's info keys, a map's entities, our files, KTX's
+countdown), and files written whole. The numbers' edges (past the range, past
+what the type holds, not numbers at all, NaN and infinity), the countdown's
+(KTX's own text, either charset, the gold digits, every truncation, every
+byte after the word) and the replace's (over a file there, from one that isn't).
 */
 
 #include "quakedef.h"
@@ -38,6 +39,41 @@ static void Floats(void)
 	CHECK(QWL_ParseFloats("nan", f, 3) == 0 && QWL_ParseFloats("inf", f, 3) == 0);
 	CHECK(QWL_ParseFloats("", f, 3) == 0);
 	CHECK(QWL_ParseFloats("1 2 3 4", f, 2) == 2);                                      // at most n
+}
+
+// KTX's countdown as it prints it (PrintCountdown: "%s: %2s\n\n\n", then the
+// match's settings): the word in the red charset (each byte's high bit
+// set), a plain colon, the number in gold digits (the digit + 146), a single
+// one padded to two.
+static void Countdown(void)
+{
+	static const char ktx[] = "\xc3\xef\xf5\xee\xf4\xe4\xef\xf7\xee:  \x93\n\n\nDeathmatch  3\n";   // "Countdown:  1" and what's under it
+	char buf[32];
+	size_t n;
+	int c;
+	CHECK(QWL_ParseCountdown(ktx) == 1);
+	CHECK(QWL_ParseCountdown("\xc3\xef\xf5\xee\xf4\xe4\xef\xf7\xee: \x93\x97\n\n\n") == 15);   // two digits: no padding
+	CHECK(QWL_ParseCountdown("Countdown: 10") == 10);                    // plain text, plain digits
+	CHECK(QWL_ParseCountdown("COUNTDOWN:3") == 3);                       // any case, no space
+	CHECK(QWL_ParseCountdown("countdown: \x94\x92") == 20);              // the gold digits
+	CHECK(QWL_ParseCountdown("Countdown: 999") == 999);
+	CHECK(QWL_ParseCountdown("Countdown: 1234") == 0);                   // a digit too many: no countdown's
+	CHECK(QWL_ParseCountdown("Countdown: 0") == 0);                      // no second
+	CHECK(QWL_ParseCountdown("Countdown:") == 0 && QWL_ParseCountdown("Countdown: x") == 0);
+	CHECK(QWL_ParseCountdown("") == 0 && QWL_ParseCountdown("The countdown: 5") == 0);   // only at its start
+	for (n = 0; n <= strlen("Countdown:  "); n++) {                      // every truncation short of its number: none, nothing read past it
+		char *cut = (char *)malloc(n + 1);
+		if (!cut) { CHECK(!"memory"); return; }
+		memcpy(cut, ktx, n);
+		cut[n] = '\0';
+		CHECK(QWL_ParseCountdown(cut) == 0);
+		free(cut);
+	}
+	for (c = 1; c < 256; c++) {                                          // every byte after the word: a digit of either kind, or none
+		int plain = c & 0x7f, digit = plain >= '0' && plain <= '9' ? plain - '0' : plain >= 18 && plain <= 27 ? plain - 18 : 0;
+		snprintf(buf, sizeof(buf), "Countdown:%c", c);
+		CHECK(QWL_ParseCountdown(buf) == digit);
+	}
 }
 
 // path's contents into buf ("" none).
@@ -82,6 +118,7 @@ int main(void)
 {
 	Ints();
 	Floats();
+	Countdown();
 	Replace();
 	return QWL_TEST_END();
 }

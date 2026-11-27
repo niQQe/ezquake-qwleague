@@ -557,13 +557,19 @@ static const char *const snd_names[QWL_SND_COUNT] = {
 	[QWL_SND_RANKUP_RISE] = "qwl/rankup_rise.wav", [QWL_SND_RANKUP] = "qwl/rankup.wav",
 	[QWL_SND_SPLASH_RISE] = "qwl/splash_rise.wav", [QWL_SND_SPLASH_HIT] = "qwl/splash_hit.wav",
 	[QWL_SND_DM] = "qwl/dm.wav", [QWL_SND_VOICE_JOIN] = "qwl/voice_join.wav", [QWL_SND_VOICE_LEAVE] = "qwl/voice_leave.wav",
+	[QWL_SND_SERIES_UP] = "qwl/series_up.wav",
+	[QWL_SND_START_1] = "qwl/start_1.wav", [QWL_SND_START_2] = "qwl/start_2.wav", [QWL_SND_START_3] = "qwl/start_3.wav",
 };
+// each kind its channel (the map's announcer the next), under the ambience's
+typedef char snd_chans_fit[QWL_SND_CHAN + QWL_SND_COUNT < QWL_SND_CHAN_AMBIENCE ? 1 : -1];
 static const float snd_gain[QWL_SND_COUNT] = {   // (0: as its file)
 	[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
 	[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN, [QWL_SND_INTRO] = SND_INTRO_GAIN,
 	[QWL_SND_VICTORY] = SND_INTRO_GAIN, [QWL_SND_DEFEAT] = SND_INTRO_GAIN, [QWL_SND_STING_BASS] = SND_INTRO_GAIN,
 	[QWL_SND_POTG] = SND_INTRO_GAIN, [QWL_SND_RANKUP_RISE] = SND_INTRO_GAIN, [QWL_SND_RANKUP] = SND_INTRO_GAIN,
 	[QWL_SND_SPLASH_RISE] = SND_INTRO_GAIN, [QWL_SND_SPLASH_HIT] = SND_INTRO_GAIN,
+	[QWL_SND_SERIES_UP] = SND_REVEAL_GAIN,   // (a boom as the reveal's: its sub takes the file's peak)
+	[QWL_SND_START_1] = SND_INTRO_GAIN, [QWL_SND_START_2] = SND_INTRO_GAIN, [QWL_SND_START_3] = SND_INTRO_GAIN,
 };
 
 // Its file, loaded (NULL: none, no sound: a kind added without its file is silent).
@@ -597,6 +603,20 @@ void Sound_PlayLayered(qwl_snd_t s)
 void Sound_Preload(qwl_snd_t s)
 {
 	Snd_Of(s);
+}
+
+#define SND_COUNT_FRESH 0.5   // a second KTX said this long ago or more is no longer said (a reload, a stall): none of it late
+
+TRANSIENT static double snd_count_heard;   // the countdown's second last acted on: when KTX said it (QWL_Host_Countdown)
+
+void Sound_CountdownThink(void)
+{
+	double at;
+	int n = QWL_Host_Countdown(&at);
+	if (!n || at == snd_count_heard) return;
+	snd_count_heard = at;
+	if (n > 3 || curtime - at > SND_COUNT_FRESH || cls.state != ca_active || cls.demoplayback) return;
+	Sound_Play((qwl_snd_t)(QWL_SND_START_1 + n - 1));
 }
 
 TRANSIENT static int snd_warmed;   // the kinds loaded ahead so far (Sound_Warm), in order

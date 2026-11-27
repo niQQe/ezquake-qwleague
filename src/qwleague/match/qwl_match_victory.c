@@ -890,15 +890,18 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	PopAlpha(o);
 }
 
-// A side's head over its players, its middle at cx: what it did, its name,
+// A side's head over its players, its middle at cx: what it did, its name
+// (a clan's: in its kit's two colours, the beaten side's settled darker),
 // its frags.
 static void Lu_Head(const qwl_result_t *r, int team, float cx, qbool beaten, float e)
 {
 	qwl_text_t kt = TLabel(13, beaten ? COL_LOSS : COL_WIN), nt = THead(36, beaten ? COL_FG_2 : COL_WHITE), ft = TLabel(12, COL_FG_2);
 	float y = CH * LU_HEAD_Y, o = PushAlpha(e);
+	qwl_match_side_t sd = Match_Side(team == 2);
+	if (beaten) { sd.top = ColorMix(sd.top, COL_BG, LU_BEATEN_DIM); sd.pants = ColorMix(sd.pants, COL_BG, LU_BEATEN_DIM); }
 	kt.track = ft.track = 0.3f;
 	UI_TextBox(Rect(cx - CW / 4, y, CW / 2, 16), kt, HA_CENTER, VA_MIDDLE, beaten ? "DEFEATED" : "WINNERS");
-	UI_TextBox(Rect(cx - CW / 4, y + 20, CW / 2, 40), nt, HA_CENTER, VA_MIDDLE, UI_Upper(QwPlain(r->side[team - 1])));
+	MatchFx_KitText(Rect(cx - CW / 4, y + 20, CW / 2, 40), nt, HA_CENTER, &sd, UI_Upper(QwPlain(r->side[team - 1])));
 	UI_TextBox(Rect(cx - CW / 4, y + 64, CW / 2, 14), ft, HA_CENTER, VA_MIDDLE, va("%d FRAGS", Result_Frags(r, team)));
 	PopAlpha(o);
 }
