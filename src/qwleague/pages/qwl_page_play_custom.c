@@ -1,8 +1,8 @@
 /*
 QWLeague screen — PLAY's custom game (the web's /custom, laid out as it is;
 the lobby's API: qwl_api.h's "custom games"): a private lobby that outlives
-its rounds. Its button sits over the right end of PLAY's showcase (create one,
-or back to yours); while you're in one, PLAY is the lobby, scrolling as the web's page
+its rounds. Its card is the last under a mode's queues on PLAY (a press makes
+one, set to that mode); while you're in one, PLAY is the lobby, scrolling as the web's page
 does: its head (what it is; LEAVE, CLOSE LOBBY, PLAY at its right); on the left
 the teams (TEAM 1, VS, TEAM 2 on a fine dot grid fading to the card's edges,
 who's waiting under them) and the series (the maps in order as numbered
@@ -35,7 +35,6 @@ static const char *const cu_fmt_names[CU_FMTS] = { "BEST OF  -  MOST MAPS WINS",
 #define CU_DOT_TILE WP(80)    // the dot grid's tile (8 dots across: the web's 10 px apart)
 #define CU_DOT_A    0.08f     // ...its dots this strong
 #define CU_SEARCH_DELAY 0.25  // typing stopped this long: the search asked
-#define CU_SUNK     0.65f     // the button while you search: this much of the ground laid over it (PLAY's locked queues')
 
 TRANSIENT static qwl_custom_t   cu_lobby;
 TRANSIENT static qwl_cl_cands_t cu_cands;
@@ -96,7 +95,7 @@ qbool PlCu_Mine(const qwl_custom_t *L)
 }
 
 // The custom game's own colour (the web's --color-type-custom: common's grey-blue).
-static color_t Cu_Tone(void)
+color_t PlayCustom_Tone(void)
 {
 	return RarityColor(0, 255);
 }
@@ -175,13 +174,13 @@ static float Cu_RoundPill(float right, float cy)
 // is under it; its buttons at the right, centred on all of that's height.
 static void Draw_CuHead(qwl_rect_t r, const qwl_custom_t *L, int n)
 {
-	qwl_text_t k = TLabel(WP(10), Cu_Tone()), t = THead(WP(60), COL_WHITE);
+	qwl_text_t k = TLabel(WP(10), PlayCustom_Tone()), t = THead(WP(60), COL_WHITE);
 	float x = r.x + r.w, ty = r.y + WP(26), sy = ty + UI_CapHeight(t) + WP(16);
 	// (from the kicker's top to the summary's foot)
 	float by = (r.y + sy + UI_CapHeight(TLabel(WP(10.9f), COL_FG_DIM))) / 2 - CU_BTN_H / 2;
 	const qwl_cl_member_t *cap = Cu_Member(L, L->captain_id);
 	k.track = 0.3f;
-	UI_PicTint(Rect(r.x, r.y + WP(1), WP(13), WP(13)), "icon-lock", Cu_Tone(), 1.0f);
+	UI_PicTint(Rect(r.x, r.y + WP(1), WP(13), WP(13)), "icon-lock", PlayCustom_Tone(), 1.0f);
 	UI_TextAt(r.x + WP(20), r.y + WP(3), k, "CUSTOM GAME  -  INVITE ONLY");
 	UI_TextAt(r.x, ty, t, Cu_ModeName(L->mode));
 	Cu_Summary(r.x, sy, L, n);
@@ -255,7 +254,7 @@ static void Draw_CuSlot(qwl_rect_t r, const qwl_custom_t *L, int mi, int slot, q
 	const qwl_cl_member_t *m = &L->members[mi];
 	qbool me = m->user_id == Me_Now()->id, cap = m->user_id == L->captain_id, mine = PlCu_Mine(L);
 	color_t tc = seat == QWL_SEAT_TEAM1 ? COL_TEAM1 : COL_TEAM2;
-	qwl_text_t nt = THead(WP(18), COL_WHITE), ct = TLabel(WP(9.6f), Cu_Tone()), yt = TBody(WP(11.2f), COL_FG_FAINT);
+	qwl_text_t nt = THead(WP(18), COL_WHITE), ct = TLabel(WP(9.6f), PlayCustom_Tone()), yt = TBody(WP(11.2f), COL_FG_FAINT);
 	float av = WP(56), cy = r.y + r.h / 2, ab = WP(28), x = r.x + WP(12) + av + WP(14);
 	int acts[4] = { CU_SWAP0 + slot, CU_BENCH0 + slot, CU_CAPT0 + slot, CU_KICK0 + slot };
 	ct.track = 0.2f; nt.track = 0.04f;
@@ -391,7 +390,7 @@ static float Draw_CuWaiting(qwl_rect_t r, const qwl_custom_t *L, int *slot)
 		if (x + WP(240) + extra > r.x + r.w && x > r.x + WP(12)) { x = r.x + WP(12); y += CU_CHIPS_ROW; rows++; }
 		chip.name = m->username;
 		chip.tag = m->user_id == L->captain_id ? "CAPTAIN" : NULL;
-		chip.tag_c = Cu_Tone();
+		chip.tag_c = PlayCustom_Tone();
 		chip.invited = false;
 		chip.extra = extra;
 		w = Draw_CuChip(x, y, &chip);
@@ -678,38 +677,11 @@ void PlayCustom_Draw(float dt)
 }
 
 // ---------------------------------------------------------------------------
-// the button into it
+// the way into it (PLAY's card: qwl_page_play.c)
 
-// The custom game's button (small, over your showcase's right end): the lock
-// in the custom game's colour, CUSTOM GAME, and after it what a press does (a
-// new lobby, or back to yours: lit, then). Edged in its colour under the
-// pointer, or while the lobby's yours; sunk while you search (it can't, then:
-// said under the pointer).
-void PlayCustom_Button(float right, float bottom)
+qbool PlayCustom_Takes(int base)
 {
-	qbool in = PlayCustom_Up(), searching = Match_QueueState() != Q_IDLE;
-	float k = UI_HoverK(HIT_PL_CUSTOM), ic = WP(14), h = WP(40), rim = searching ? 0 : in ? 1.0f : k, x;
-	qwl_text_t nt = THead(WP(14), COL_WHITE), st = TLabel(WP(9.5f), in ? Cu_Tone() : COL_FG_DIM);
-	const char *sub = in ? "YOUR LOBBY" : "CREATE LOBBY";
-	float w;
-	qwl_rect_t r;
-	st.track = 0.22f; nt.track = 0.06f;
-	w = WP(16) + ic + WP(10) + UI_TextWidth(nt, "CUSTOM GAME") + WP(14) + UI_TextWidth(st, sub) + WP(16);
-	r = Rect(right - w, bottom - h, w, h);
-	UI_Region(HIT_PL_CUSTOM, r);
-	UI_GrowBegin(HIT_PL_CUSTOM, r);
-	UI_Box(r, in ? ColorMix(COL_ROW, Cu_Tone(), 0.12f) : ColorMix(COL_ROW, COL_ROW_HOT, k));
-	x = r.x + WP(16);
-	UI_PicTint(Rect(x, r.y + (h - ic) / 2, ic, ic), "icon-lock", Cu_Tone(), 1.0f);
-	x += ic + WP(10);
-	x += UI_TextAt(x, r.y + h / 2 - UI_CapHeight(nt) / 2, nt, "CUSTOM GAME") + WP(14);
-	UI_TextAt(x, r.y + h / 2 - UI_CapHeight(st) / 2, st, sub);
-	if (rim > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", Cu_Tone(), rim);
-	if (searching) UI_Card(r, QWL_RGB(QWL_HEX_BG, (int)(255 * CU_SUNK)));   // while you search: sunk under the ground's colour
-	if (UI_Hover() == HIT_PL_CUSTOM)
-		UI_Tooltip(searching ? "CANCEL YOUR SEARCH TO START A CUSTOM GAME" : in ? "BACK TO YOUR LOBBY"
-		           : "A PRIVATE LOBBY  -  INVITE ONLY, UNRANKED");
-	UI_GrowEnd();
+	return Cu_ModeAt(qwl_modes[base].id) >= 0;   // (not 4on4 X)
 }
 
 void PlayCustom_Enter(int base)
@@ -717,11 +689,7 @@ void PlayCustom_Enter(int base)
 	if (Match_QueueState() != Q_IDLE) return;
 	Sound_Play(QWL_SND_TICK);
 	if (PlayCustom_Up()) return;   // (yours: PLAY shows it)
-	cu_want_mode = -1;
-	{
-		int i;
-		for (i = 0; i < CU_MODES; i++) if (!strcasecmp(qwl_modes[base].id, cu_mode_ids[i])) cu_want_mode = i;
-	}
+	cu_want_mode = Cu_ModeAt(qwl_modes[base].id);
 	QWL_API_CustomCreate();
 }
 

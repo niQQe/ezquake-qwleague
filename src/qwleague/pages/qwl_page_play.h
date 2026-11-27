@@ -5,7 +5,7 @@ sees page_play):
   qwl_page_play.c       the modes, the queue picked's column, your showcase; the page
   qwl_page_play_dock.c  where you're matched: the bar along the foot (continent, max ping)
   qwl_page_play_maps.c  SEASON MAPS, the modal (the page's overlay)
-  qwl_page_play_custom.c  the custom game: its button over the showcase, the lobby (PLAY while you're in one)
+  qwl_page_play_custom.c  the custom game: the lobby (PLAY while you're in one), the way into it
   qwl_page_play_series.c  ...the lobby's series card: its maps in order, the pool they're added from
 */
 #ifndef QWL_PAGE_PLAY_H
@@ -13,8 +13,8 @@ sees page_play):
 
 #include "qwl_match.h"
 
-#define PL_QUEUES     3          // a mode's queues at most (ranked solo, Quick Play); the column laid out for three, as when
-                                 // the premade teams had the middle one: it stands where it did
+#define PL_QUEUES     2          // a mode's queues at most (ranked solo, Quick Play)...
+#define PL_CARDS      (PL_QUEUES + 1)   // ...the cards in its column: them and the custom game's, the column laid out for all
 #define PL_CU_HITS    320        // the custom lobby's regions
 #define PL_CONTINENTS 8          // where you're matched: the continents at most
 #define SC_GAMES      5          // your showcase: the latest games listed
@@ -28,7 +28,7 @@ enum {
 	HIT_PL_CARD,                                                              // your card: your profile...
 	HIT_PL_GAME0, HIT_PL_GAME_LAST = HIT_PL_GAME0 + SC_GAMES - 1,             // ...your latest games: their reports
 	HIT_PL_MAPS, HIT_PL_LADDER,                                               // the square buttons under the queues: the season's maps, the mode's ladder
-	HIT_PL_CUSTOM,                                                            // the custom game's button, over the showcase
+	HIT_PL_CUSTOM,                                                            // the custom game's card, after the queues
 	HIT_PM_OUT, HIT_PM_CLOSE,                                                 // SEASON MAPS (the modal): outside it, CLOSE...
 	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1,          // ...its queues' tabs
 	HIT_CU0, HIT_CU_LAST = HIT_CU0 + PL_CU_HITS - 1                          // the custom lobby (qwl_page_play_custom.c numbers them)
@@ -57,16 +57,18 @@ void  PlayMaps_Prefetch(void);   // its pools there when it opens
 
 // The custom game: while you're in a lobby (PlayCustom_Up) PLAY is it — its
 // draw, clicks (all of the page's) and keys; PlayCustom_Forget as PLAY
-// leaves it (what was open in it shut). Its button over the showcase's right
-// end (HIT_PL_CUSTOM; right: its right edge, bottom: its foot), pressed
-// (PlayCustom_Enter): a lobby made (set to the mode `base`) or yours shown.
+// leaves it (what was open in it shut). Its card after a mode's queues
+// (HIT_PL_CUSTOM: the page draws it, in the custom game's colour,
+// PlayCustom_Tone), pressed (PlayCustom_Enter): a lobby made, set to the
+// mode `base` if a lobby takes it (PlayCustom_Takes), or yours shown.
 // Main thread.
 qbool PlayCustom_Up(void);
 void  PlayCustom_Draw(float dt);
 qbool PlayCustom_Click(int id);
 qbool PlayCustom_Key(int key, wchar unichar);
 void  PlayCustom_Forget(void);
-void  PlayCustom_Button(float right, float bottom);
+color_t PlayCustom_Tone(void);
+qbool PlayCustom_Takes(int base);
 void  PlayCustom_Enter(int base);
 
 // ---- the lobby's insides, shared by its two files
