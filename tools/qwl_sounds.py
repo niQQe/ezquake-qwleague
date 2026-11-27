@@ -283,9 +283,10 @@ def snd_orb_burst():
 
 def snd_orb_teleport():
     """To 1.6 s (it's down some 30 dB by 1.5), its last 0.4 s eased out: its
-    long tail cut, as it plays at both ends of the teleport; driven only
-    lightly, as it's punchy already."""
-    return driven_hit('orb-teleport-source.wav', 1.6, 0.4, 1.0)
+    long tail cut, as it plays at both ends of the teleport; driven hard, its
+    body brought up some 6 dB to the launch's and the burst's level: that an
+    orb was used is to be heard across a fight, not only seen."""
+    return driven_hit('orb-teleport-source.wav', 1.6, 0.4, 2.5)
 
 def snd_dm():
     """To 1.2 s, where it's down some 35 dB (its last 0.4 s eased out)."""
@@ -715,13 +716,13 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
           'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
           'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0),
-          'orb_teleport': (snd_orb_teleport, -3.0),
+          'orb_teleport': (snd_orb_teleport, -1.0),
           'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB),
           'series_up': (snd_series_up, PEAK_DB),
           'start_3': (functools.partial(announcer, 'start-3-source.wav', START_END), PEAK_DB),
           'start_2': (functools.partial(announcer, 'start-2-source.wav', START_END), PEAK_DB),
           'start_1': (functools.partial(announcer, 'start-1-source.wav', START_END), PEAK_DB)}   # name: (builder, peak in dBFS)
-LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
+LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -11.0)}   # name: (builder, average (rms) in dBFS)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)

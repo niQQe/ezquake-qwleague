@@ -8,15 +8,20 @@ of a rocket's, its hum kept on it, and the picture round it bent as through a
 shimmering lens (qwl_warp.c). No trail: it is drawn afresh where the orb is
 each frame, so a flying orb stays a ball. When a stuck orb runs out it bursts,
 in a crackle of bolts and a ring that bends the picture as it runs out, with
-its own sound. Where a player teleports out to their orb, the picture pinches
-shut and bolts draw in to where they stood.
+its own sound. A player's teleport to their orb is made plain at both ends,
+for whoever's watching to play on: where they left, the room lit, the picture
+twisted shut and left shaking, bolts drawn in and their shape left standing in
+light for a second; where they land, they're beamed in: a thin pillar of
+lightning struck down onto them, light run up through their body, a ring over
+the floor, the picture bulged out once. The landing is for the others: the
+one who landed sees none of it, the teleport's own fog neither.
 
 KTX tells the local player's client its own orb's state on every change
 ("//qwl orb <ready in> <cooldown> <out> <left> <life>", or "//qwl orb off"):
 kept here for the HUD's "orb" element (qwl_orb_hud.c).
 
-`qwl_orb_mock teleport|burst` plays the teleport out or the burst in front of
-the eye, to look at them without a second player.
+`qwl_orb_mock teleport|arrive|burst` plays the teleport's leaving, its landing
+or the burst in front of the eye, to look at them without a second player.
 
 Main thread only: from CL_LinkPacketEntities, CL_ParseTEnt, the stufftext parse,
 the HUD and the console.
@@ -73,8 +78,10 @@ qbool QWL_Orb_Burst(vec3_t pos);
 
 // A teleport fog (TE_TELEPORT) at pos. When it is the landing of a player's
 // teleport to their orb (beside an orb seen lately, just after another fog),
-// the fog before it is where they left, and that gets its own vanishing. The
-// caller draws the fog as ever either way.
-void QWL_Orb_Teleport(vec3_t pos);
+// the fog before it is where they left: that gets its vanishing, and this its
+// landing, drawn in the fog's place - true: the caller draws no fog (the eye's
+// own player's landing: nothing at all, it's for the others). False: any other
+// fog (the leaving's among them), or no QMB: the caller draws it as ever.
+qbool QWL_Orb_Teleport(vec3_t pos);
 
 #endif

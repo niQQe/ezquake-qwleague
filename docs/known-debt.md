@@ -71,6 +71,13 @@ Counts are as of this file's last edit.
 - **Undocumented functions:** about 215 functions of 15+ lines have no
   comment above their definition.
 
+- **An orb teleport is guessed from its fogs** (`QWL_Orb_Teleport`,
+  `qwl_orb.c`): two teleport fogs in one client frame, the second within 96
+  units of an orb seen in the last half second. A player walking through an
+  ordinary teleporter whose exit is that near somebody's live orb is taken
+  for one: the leaving's effect at the teleporter's mouth, the landing's (or,
+  for their own, nothing) in the exit fog's place. Telling them apart for
+  certain needs KTX to say so (a `//qwl` line, or a temp entity of its own).
 - **Baked art nothing draws:** the `edgelive-us-*` / `edgelive-them-*` sprite
   sheets (`tools/qwl_assets.py`'s `EDGELIVE`, eight of them, with their rows
   in `generated/qwl_anims.c`). The series' score drew them along each side's
