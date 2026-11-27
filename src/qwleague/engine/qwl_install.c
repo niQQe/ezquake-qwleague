@@ -20,8 +20,6 @@ moving to this client would find the two sharing one config.
 #include "quakedef.h"
 #include "qwl_install.h"
 
-#include <ctype.h>
-
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -160,19 +158,4 @@ const char *QWL_Install_ShippedQuake(void)
 #endif
 	if (snprintf(quake, sizeof(quake), "%s/" INSTALL_QUAKE, install) >= (int)sizeof(quake)) return NULL;
 	return quake;
-}
-
-// ---------------------------------------------------------------------------
-// the registered Quake's maps
-
-qbool QWL_Install_Pak1Map(const char *map)
-{
-	static const char *const own[] = { "dm1", "dm2", "dm3", "dm4", "dm5", "dm6", "end" };
-	int i;
-	for (i = 0; i < (int)(sizeof(own) / sizeof(own[0])); i++) {
-		if (!strcasecmp(map, own[i])) return true;
-	}
-	// episodes 2-4: e2m1 .. e4m8 (episode 1, e1m*, is the shareware's)
-	return strlen(map) == 4 && tolower((unsigned char)map[0]) == 'e' && map[1] >= '2' && map[1] <= '4'
-	       && tolower((unsigned char)map[2]) == 'm' && isdigit((unsigned char)map[3]);
 }

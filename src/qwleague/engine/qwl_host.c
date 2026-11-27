@@ -760,16 +760,6 @@ void QWL_Ambience_Frame(void)
 	S_UnlockMixer();
 }
 
-#define QUAKE_REGISTERED "gfx/pop.lmp"   // only in the registered Quake's pak1.pak (Quake's own test for it)
-
-qbool QWL_Host_QuakeRegistered(void)
-{
-	vfsfile_t *f = FS_OpenVFS(QUAKE_REGISTERED, "rb", FS_ANY);
-	if (!f) return false;
-	VFS_CLOSE(f);
-	return true;
-}
-
 void QWL_Host_GameServer(char *dst, size_t n)
 {
 	const char *at = cls.servername;

@@ -97,12 +97,6 @@ int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
 // Skin `name` is a 32-bit picture (.png, .tga, .jpg): the game wears it as it
 // is, forced colours don't show on it (they do on a classic .pcx).
 qbool QWL_Host_SkinIs32(const char *name);
-// Whether the game has the registered Quake, as Quake itself decides it:
-// gfx/pop.lmp is found (only pak1.pak has it), a pak's or loose; else it's
-// the shareware we ship (its maps: QWL_Install_Pak1Map). Main thread (the
-// filesystem's lookups).
-qbool QWL_Host_QuakeRegistered(void);
-
 // The game server you're on or headed for (cls.servername), its own address
 // also when the connection goes through a qwfwd proxy (cl_proxyaddr: then
 // cls.servername is the proxy's), into (dst, n). Main thread.

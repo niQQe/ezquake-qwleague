@@ -612,9 +612,6 @@ void Match_QueueToggle(int code)
 	int i;
 	if (Queue_Live() && qwl_modes[code & ~MATCH_QUICK].arranged) return;   // premade teams: not the server's yet
 	if ((code & MATCH_QUICK) && !qwl_modes[code & ~MATCH_QUICK].quick_play) return;   // (a mode without Quick Play)
-	if ((qstate == Q_IDLE || (qstate == Q_SEARCHING && Match_QueueIndex(code) < 0)) && Match_QuakeHold(code)) {
-		return;   // its maps need pak1.pak, and you've only the shareware: said
-	}
 	if (qstate == Q_IDLE) {
 		q_list[0] = code;
 		q_n = 1;

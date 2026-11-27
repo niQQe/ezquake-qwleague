@@ -89,12 +89,6 @@ void         Match_WatchWaiting(void);           // who's searching: fetched whi
 int          Match_Waiting(int code);            // ...for a queue (the server's)...
 int          Match_ModeWaiting(int base);        // ...a mode across the top all told...
 qbool        Match_WaitingKnown(void);           // ...whether there's a count to show
-// the Quake a queue needs (qwl_match_servers.c): its pool has the registered Quake's maps (pak1.pak's: dm2, dm4 ...)
-// and you've only the shareware: told before its search (IMPORT, or not now), over every page
-qbool        Match_QuakeHold(int code);         // ...queue `code` needs what you haven't got: told (true), not to be started
-void         Match_QuakeDraw(float dt);
-qbool        Match_QuakeKey(int key);
-qbool        Match_QuakeClick(int id, qbool *import);   // ...a press on it, true: taken; IMPORT: *import, for the screen to open it
 // where you're matched (qwl_match_servers.c): your home continent and your ping cap (no servers: the matchmaker picks)
 typedef struct { char id[8], name[24]; qbool available, offline; int waiting; } match_continent_t;
 qbool        Match_ServersFailed(void);   // the servers' list couldn't be fetched (asked again at the retry pace)
