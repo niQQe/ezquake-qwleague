@@ -1,7 +1,8 @@
 /*
 QWLeague match — 4. VS, the way into the game (Match_Intro runs it once
 the game's entered): the map, a blast giving birth to VS, the sides coming in
-either side of it, then the game. And a further map of the series presented,
+either side of it, then the game; what it is, the map and the server it's on
+(its flag, its city) at the top. And a further map of the series presented,
 after the switch to it: the map flown over, its name in the middle of the
 screen, the announcer saying it, then the game (no VS, no sides: they're the
 match's way in, seen once).
@@ -33,6 +34,11 @@ match's way in, seen once).
 #define IN_TITLE_Y     0.1f     // what it is and the map, top centre, this far down...
 #define IN_TOP_SHADE   0.8f     // what it is and the map, top centre: over a shade this dark at the top...
 #define IN_TOP_SHADE_H 0.32f    // ...falling off over this much of the screen
+#define IN_SERVER_PX   16       // the server it's played on, under the map's name: this tall...
+#define IN_SERVER_H    22       // ...in a row this tall...
+#define IN_SERVER_GAP  6        // ...this far under it...
+#define IN_FLAG_K      1.25f    // ...its flag before it this much its letters' height, this much of that before them
+#define IN_FLAG_GAP    0.5f
 #define IN_SHADOW_D    2        // text over the map (In_Shadowed): a dark copy this far down and right of it...
 #define IN_SHADOW_A    220      // ...this dark (of 255)
 // Its sounds: VS's hit as it's born (IN_VS) and a sub-bass hit under it, the
@@ -44,16 +50,16 @@ match's way in, seen once).
 #define IN_NAME_H      0.15f    // ...this much of the screen's height, once it's settled...
 #define IN_NAME_LIGHT_W 1.5f    // ...its light this wide (of the screen's height)...
 #define IN_NAME_WELL   0.6f     // ...a soft dark well behind it this strong, so it reads over a bright wall
-#define IN_NAME_SHADE  0.2f     // ...the map under it shaded this much once it's there
-#define IN_NAME_REST   0.5f     // which map it is (top left) and the series' score (top right) in from here, the name landed, over...
+#define IN_NAME_SHADE  0.2f     // ...the map under it shaded this much once it's there...
+#define IN_NAME_NO_K   0.27f    // ...which map of the series it is (MAP n OF m) over it this much its height, white...
+#define IN_NAME_NO_GAP 0.12f    // ...this much of its height over it
+#define IN_NAME_REST   0.5f     // what's played (top left) and the series' score (top right) in from here, the name landed, over...
 #define IN_NAME_REST_T 0.35f
-#define IN_CORNER_Y    0.07f    // which map it is, top left: this far down the screen...
-#define IN_CORNER_PX   54       // ...MAP n OF m this tall (the lobby's mode's: ROOM_MODE_H)...
-#define IN_CORNER_SUB_PX 18     // ...what's played under it this tall...
-#define IN_CORNER_GAP  12       // ...this far under, this far in (under the big letters' own edge)...
-#define IN_CORNER_SUB_X 3
+#define IN_CORNER_Y    0.07f    // what's played, top left: on a row this far down the screen...
+#define IN_CORNER_PX   54       // ...this tall (the lobby's mode's: ROOM_MODE_H; the series' score's)...
+#define IN_CORNER_SUB_PX 18     // ...in letters this tall, in its middle...
 #define IN_CORNER_SLIDE 30      // ...sliding in from this far left
-#define IN_SCORE_SEP   16       // the series' score, top right, on MAP n OF m's row and as tall: each number this far off the colon...
+#define IN_SCORE_SEP   16       // the series' score, top right, on the corner's row and as tall: each number this far off the colon...
 #define IN_SCORE_W     116      // ...the numbers in this much room...
 #define IN_SCORE_NAME_GAP 18    // ...a side's name this far off them, either side...
 #define IN_SCORE_NAME_PX 28     // ...this tall
@@ -75,6 +81,29 @@ static void In_Shadowed(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const char 
 static void In_ShadowCentred(float y, float h, qwl_text_t t, const char *s)
 {
 	In_Shadowed(Rect(0, y, CW, h), t, HA_CENTER, s);
+}
+
+// The server the match is played on, centred across the screen in a box at
+// y, h tall: its flag (none known: none) and its city, over the map with a
+// dark copy under the words. Nothing when the match doesn't say (a mock's:
+// Stockholm).
+static void In_Server(float y, float h)
+{
+	const qwl_mm_t *mt = Match_Session();
+	const char *region = mt ? mt->region : "se";
+	qwl_text_t t = TLabel(IN_SERVER_PX, COL_WHITE);
+	char city[64], cc[8];
+	float fh, f, x;
+	if (!region[0]) return;
+	t.track = 0.35f;
+	strlcpy(city, Match_ServerCity(region), sizeof(city));   // (va's ring and a static: kept at once)
+	strlcpy(cc, Match_ServerCountry(region), sizeof(cc));
+	fh = UI_CapHeight(t) * IN_FLAG_K;
+	f = FlagWidth(fh, cc);
+	if (f > 0) f += fh * IN_FLAG_GAP;
+	x = (CW - f - UI_TextWidth(t, city)) / 2;
+	if (f > 0) Draw_FlagSized(x, y + h / 2, fh, cc);
+	In_Shadowed(Rect(x + f, y, CW, h), t, HA_LEFT, city);
 }
 
 // What the blast gives birth to in the middle of the screen (VS; a further
@@ -195,7 +224,7 @@ static float In_ScoreName(float xr, float y, qbool them, const char *name)
 }
 
 // The series' score going into this map, at the top right, across from
-// which map it is (In_MapCorner: its row, its size, the same way in from the
+// what's played (In_MapCorner: its row, its height, the same way in from the
 // screen's edge, over its shade): each side's name (In_ScoreName) either side
 // of the maps it has won (each number the accent's once it's over 0, the
 // colon between them white) (the last map's result, its winner the server's
@@ -219,20 +248,17 @@ static void In_SeriesScore(float e)
 	PopAlpha(o);
 }
 
-// Which map of the series it is, at the top left as the lobby has its mode
-// (ROOM_SIDE_X): MAP n OF m, what's being played under it, sliding in from
-// the left; over a shade down from the top, each with a dark copy under it,
-// so they read over any map.
-static void In_MapCorner(const char *map, float e)
+// What's being played, at the top left as the lobby has its mode
+// (ROOM_SIDE_X), on the series' score's row, sliding in from the left; over
+// a shade down from the top, with a dark copy under it, so it reads over any
+// map.
+static void In_MapCorner(float e)
 {
-	int no = Match_Previewing() ? 2 : In_MapNo(map);   // (a preview has no series: its second map, as the first further one is)
 	float o = PushAlpha(e), x = ROOM_SIDE_X - IN_CORNER_SLIDE * (1 - e), y = CH * IN_CORNER_Y;
-	qwl_text_t big = THead(IN_CORNER_PX, COL_WHITE), sub = TLabel(IN_CORNER_SUB_PX, COL_ACCENT);
-	big.track = 0.02f;
+	qwl_text_t sub = TLabel(IN_CORNER_SUB_PX, COL_ACCENT);
 	sub.track = 0.3f;
 	UI_Pic(Rect(0, 0, CW, CH * IN_TOP_SHADE_H), "shade-top", IN_TOP_SHADE);
-	In_Shadowed(Rect(x, y, CW / 2, IN_CORNER_PX), big, HA_LEFT, va("MAP %d OF %d", no, Match_SeriesMaps()));
-	In_Shadowed(Rect(x + IN_CORNER_SUB_X, y + IN_CORNER_PX + IN_CORNER_GAP, CW / 2, IN_CORNER_SUB_PX), sub, HA_LEFT, Match_QueueName(0));
+	In_Shadowed(Rect(x, y, CW / 2, IN_CORNER_PX), sub, HA_LEFT, Match_QueueName(0));
 	PopAlpha(o);
 }
 
@@ -241,8 +267,9 @@ static void In_MapCorner(const char *map, float e)
 // it (never black between them), the map flown over; the same blast in the
 // middle of the screen (MatchFx_Blast) and the map's name born of it where VS
 // would be — out of its light, white-hot, swelling past its size and
-// settling, cooling; VS's sub-bass boom as it's born (not its hit), the
-// announcer saying the map soon after; then which map it is at the top left
+// settling, cooling to the accent, which map of the series it is over it in
+// white; VS's sub-bass boom as it's born (not its hit), the announcer saying
+// the map soon after; then what's played at the top left
 // and the series' score at the top right; a hold; all of it going to the game,
 // your view (INTRO_MAP_OUT_AT). t: seconds into it.
 static void In_DrawMap(float t, const char *map)
@@ -252,7 +279,8 @@ static void In_DrawMap(float t, const char *map)
 	float land, hot, born = In_Born(m, &land, &hot), a = Clamp01(born * 3);
 	float rest = EaseOutCubic(Clamp01((m - IN_NAME_REST) / IN_NAME_REST_T));   // the score and the corner, once the name's landed
 	float nh = CH * IN_NAME_H * land;
-	qwl_text_t name = THead(nh, COL_WHITE);
+	qwl_text_t name = THead(nh, ColorMix(COL_ACCENT, COL_WHITE, hot)), no = TLabel(nh * IN_NAME_NO_K, COL_WHITE);   // (hot: white)
+	no.track = 0.3f;
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);   // (the boom alone: not VS's hit over it)
 	MatchFx_CueMap(was, t, IN_MAP_AT + IN_NAME_SND, map);
 	if (t < in_heard || in_heard == MATCH_CUE_NONE) in_from = UI_Now() - t;   // begun (again)
@@ -270,10 +298,13 @@ static void In_DrawMap(float t, const char *map)
 		UI_PicTint(Rect(cx - CH * 0.9f, cy - nh * 1.9f, CH * 1.8f, nh * 3.8f), "glow-white", COL_BLACK, IN_NAME_WELL);
 		In_BornLight(CH * IN_NAME_LIGHT_W * land, nh * 3.0f, 1, hot);   // (its alpha: the name's, pushed)
 		In_ShadowCentred(cy - nh / 2, nh, name, UI_Upper(map));
+		// (a preview has no series: its second map, as the first further one is)
+		In_ShadowCentred(cy - nh / 2 - nh * (IN_NAME_NO_GAP + IN_NAME_NO_K), nh * IN_NAME_NO_K, no,
+		                 va("MAP %d OF %d", Match_Previewing() ? 2 : In_MapNo(map), Match_SeriesMaps()));
 		PopAlpha(o);
 	}
 	if (rest > 0) {
-		In_MapCorner(map, rest);   // (first: its shade is under the score too)
+		In_MapCorner(rest);   // (first: its shade is under the score too)
 		In_SeriesScore(rest);
 	}
 	PopAlpha(old);
@@ -334,6 +365,7 @@ void Intro_Draw(float t)
 		UI_Pic(Rect(0, 0, CW, CH * IN_TOP_SHADE_H), "shade-top", IN_TOP_SHADE);
 		In_ShadowCentred(CH * IN_TITLE_Y + dy, 22, k, va("%s  -  MAP %d OF %d", Match_QueueName(0), In_MapNo(map), Match_SeriesMaps()));
 		In_ShadowCentred(CH * IN_TITLE_Y + 26 + dy, CH * 0.09f, mp, UI_Upper(map));
+		In_Server(CH * IN_TITLE_Y + 26 + CH * 0.09f + IN_SERVER_GAP + dy, IN_SERVER_H);
 		PopAlpha(o);
 	}
 	PopAlpha(old);
