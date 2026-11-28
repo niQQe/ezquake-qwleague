@@ -1,7 +1,8 @@
 /*
 QWLeague match — 5b. the series going on, its score after a map: each side's
-name over its maps won as they stood before this one, a glow building up from
-each edge of the screen in its side's colours (after Overwatch's BAN RESULTS:
+name beside its maps won (out towards its edge) as they stood before this
+one, a glow building up from each edge of the screen in its side's colours
+(after Overwatch's BAN RESULTS:
 soft and slow, light adrift in it, and small shapes flying in from the edge
 all the while — where theirs are squares, ours are triangles: small bright
 ones fast, a few large faint outlined ones slowly, each straight in at its
@@ -49,8 +50,12 @@ and its glow wear its colours.
 #define SE_COOL_T    0.7f    // ...white-hot, cooling over this
 #define SE_PX        200     // a side's score this big (the canvas is 720 tall: 600 pixels at 4K, under qwl_text.c's QT_MAX_PX), its middle this far off the screen's...
 #define SE_DX        125
-#define SE_NAME_PX   26      // ...its name over it
-#define SE_HEAD_PX   22      // ...the map over it all
+#define SE_NAME_PX   64      // ...its name beside it, on its side (out to the edge), as big as fits...
+#define SE_NAME_GAP  70      // ...this far off its score's digits...
+#define SE_NAME_EDGE 40      // ...and at least this far in from the screen's edge
+#define SE_NAME_MIN  0.4f    // ...shrunk to fit no smaller than this much of its size
+#define SE_HEAD_PX   22      // the map over it all...
+#define SE_HEAD_UP   86      // ...this far over the scores' tops
 #define SE_BLAST     0.6f    // the blast this big (of the screen's height)
 
 TRANSIENT static float se_heard = MATCH_CUE_NONE;   // its clock as last heard (MatchFx_Cue)
@@ -164,13 +169,28 @@ static void Se_SideGlow(qbool right, float grow, float k)
 	UI_BlendNormal();
 }
 
+// A side's name beside its score (its box, its digits `digits` wide in the middle of it), on its side: out to the
+// screen's edge from them, as big as fits.
+static void Se_Name(qwl_rect_t box, float digits, qbool right, const qwl_match_side_t *sd, const char *name)
+{
+	qwl_text_t t = THead(SE_NAME_PX, sd->top);
+	float inner = box.x + box.w / 2 + (right ? 1 : -1) * (digits / 2 + SE_NAME_GAP);
+	float room = right ? CW - SE_NAME_EDGE - inner : inner - SE_NAME_EDGE;
+	float w = UI_TextWidth(t, name);
+	if (room <= 0)
+		return;
+	if (w > room)
+		t.px = max(SE_NAME_PX * SE_NAME_MIN, SE_NAME_PX * room / w);
+	MatchFx_KitText(Rect(right ? inner : SE_NAME_EDGE, box.y, room, box.h), t, right ? HA_LEFT : HA_RIGHT, sd, name);
+}
+
 void Series_Draw(const qwl_result_t *r, float t)
 {
 	int side;
 	float e = ArriveIn(t, SE_IN_AT, SE_IN_T), o = PushAlpha(Clamp01(t / SE_FADE_T));
 	float roll = Clamp01((t - SE_UP_AT) / SE_ROLL_T), hot = 1 - EaseInOutCubic(Clamp01((t - SE_UP_AT) / SE_COOL_T));
 	float cy = CH * 0.52f;
-	qwl_text_t nt = THead(SE_PX, COL_WHITE), st = THead(SE_NAME_PX, COL_WHITE), k = TLabel(SE_HEAD_PX, COL_FG_2);
+	qwl_text_t nt = THead(SE_PX, COL_WHITE), k = TLabel(SE_HEAD_PX, COL_FG_2);
 	float grow = Clamp01((t - SE_IN_AT) / SE_GLOW_T);
 	if (Result_MapWinner(r))   // its score going up: one sound, winding up to its boom as the score lands
 		MatchFx_Cue(MatchFx_Heard(se_heard, t), t, SE_UP_AT - SE_SND_LEAD, QWL_SND_SERIES_UP);
@@ -181,7 +201,7 @@ void Series_Draw(const qwl_result_t *r, float t)
 		Se_SideGlow(side == 1, grow, (SE_GLOW_LOW + (1 - SE_GLOW_LOW) * grow * grow * (3 - 2 * grow)) * e * up);   // (eased in and out)
 	}
 	k.track = 0.35f;
-	UI_TextBox(Rect(0, cy - SE_PX * 0.6f - SE_NAME_PX - 60, CW, SE_HEAD_PX * 1.4f), k, HA_CENTER, VA_MIDDLE,
+	UI_TextBox(Rect(0, cy - SE_PX * 0.6f - SE_HEAD_UP, CW, SE_HEAD_PX * 1.4f), k, HA_CENTER, VA_MIDDLE,
 	           va("MAP %d OF %d  -  %s%s", r->map_no, r->maps, UI_Upper(r->map), r->map_forfeit ? "  -  BY FORFEIT" : ""));
 	for (side = 0; side < 2; side++) {
 		qwl_match_side_t sd = Match_Side(side == 1);
@@ -191,9 +211,7 @@ void Series_Draw(const qwl_result_t *r, float t)
 		float x = CW / 2 + (side == 0 ? -1 : 1) * (SE_DX + SE_SLIDE * (1 - e)), w = SE_DX * 1.8f;
 		qwl_rect_t box = Rect(x - w / 2, cy - SE_PX * 0.6f, w, SE_PX * 1.2f);
 		float io = PushAlpha(e);
-		st.color = sd.top;
-		MatchFx_KitText(Rect(x - CW * 0.2f, box.y - SE_NAME_PX - 6, CW * 0.4f, SE_NAME_PX), st, HA_CENTER, &sd,
-		                UI_Upper(QwPlain(r->side[side])));
+		Se_Name(box, UI_TextWidth(nt, va("%d", won ? was + 1 : was)), side == 1, &sd, UI_Upper(QwPlain(r->side[side])));
 		nt.color = won || roll <= 0 ? nc : ColorMix(nc, COL_BG, 0.35f);   // (the map's loser's settling darker)
 		if (!won || roll <= 0) {
 			UI_TextBox(box, nt, HA_CENTER, VA_MIDDLE, va("%d", was));

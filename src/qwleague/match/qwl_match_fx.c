@@ -196,11 +196,12 @@ void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd)
 }
 
 #define FX_KIT_DROP     0.075f   // a kit's name: the pants' copy this far down and right of the shirt's (of its size)...
-#define FX_KIT_DROP_MIN 2.0f     // ...at least this
+#define FX_KIT_DROP_MIN 2.0f     // ...at least this...
+#define FX_KIT_DROP_MAX 3.0f     // ...and at most this: a big name's copy kept tight to it, not adrift
 
 void MatchFx_KitText(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const qwl_match_side_t *sd, const char *s)
 {
-	float d = max(FX_KIT_DROP_MIN, t.px * FX_KIT_DROP);
+	float d = min(FX_KIT_DROP_MAX, max(FX_KIT_DROP_MIN, t.px * FX_KIT_DROP));
 	qwl_rect_t under = Rect(r.x + d, r.y + d, r.w, r.h);
 	if (sd->top == sd->pants && !sd->top_black) {
 		UI_TextBox(r, t, ha, VA_MIDDLE, s);
