@@ -25,7 +25,8 @@ qwl_host.h, as the rest of the host is (qwl_host.c).
 
 #define HOST_REPLACE_TRIES    5    // a file being replaced while something reads it (a virus scanner): tried this often...
 #define HOST_REPLACE_RETRY_MS 20   // ...this far apart
-#define HOST_QUAKE_PLAIN      0x7f // a Quake byte without its coloured charset's bit
+#define HOST_QUAKE_PLAIN      0x7f // a Quake byte without its coloured charset's bit...
+#define HOST_QUAKE_RED        0x80 // ...and the bit itself
 #define HOST_GOLD0            18   // KTX's gold digits (dig3): 0 is this byte, that bit aside
 #define HOST_COUNT_DIGITS     3    // a countdown's seconds: this many digits at most (more is no countdown's)
 
@@ -92,6 +93,39 @@ int QWL_ParseFloats(const char *s, float *out, int n)
 		s = end;
 	}
 	return i;
+}
+
+// KTX's word on a player's readiness, as redtext (the coloured charset; its
+// spaces left plain), after the player's name and a plain space.
+static qbool Host_RedAt(const char *s, const char *plain)
+{
+	for (; *plain; s++, plain++) {
+		unsigned char want = (unsigned char)*plain;
+		if (want > ' ') want |= HOST_QUAKE_RED;   // (as KTX's redtext: the charset's bit on all but spaces)
+		if ((unsigned char)*s != want) return false;    // (a short one ends at its NUL)
+	}
+	return true;
+}
+
+int QWL_ParseReady(const char *str, char *name, size_t n)
+{
+	static const char *const words[2] = { "is not ready", "is ready" };
+	size_t at;
+	int w;
+	for (at = 0; str[at]; at++) {
+		if (!at || str[at - 1] != ' ') continue;   // (the words come after a space)
+		for (w = 0; w < 2; w++) {
+			char after;
+			if (!Host_RedAt(str + at, words[w])) continue;
+			after = str[at + strlen(words[w])];
+			if (after && after != '\n' && after != ' ') continue;   // (KTX's own lines end there, or go on with a team or tag)
+			if (at - 1 == 0 || at - 1 >= n) return -1;            // (no name, or one longer than a name can be)
+			memcpy(name, str, at - 1);
+			name[at - 1] = '\0';
+			return w;
+		}
+	}
+	return -1;
 }
 
 int QWL_ParseCountdown(const char *str)

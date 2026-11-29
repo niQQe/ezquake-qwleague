@@ -573,6 +573,8 @@ void Lobby_Draw(float t)
 		left = 1;
 		rt = 0;
 	}
+	if (!lb.n_drawn && !(mt && mt->custom_lobby))   // the vote (or a veto) up: its bed, faded from VOTE CLOSED to the reveal
+		QWL_Host_AmbienceVote(LB_REVEAL_AT);
 	heard_t = MatchFx_Heard(lb.heard_t, t);
 	heard_rt = MatchFx_Heard(lb.heard_rt, rt);
 	if (Match_Arranged()) {   // its veto in the vote's place; its draw the vote's way on

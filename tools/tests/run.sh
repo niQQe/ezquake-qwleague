@@ -110,6 +110,7 @@ fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model
 fuzz fuzz_pack 100000 "$HERE/corpus/pack" fuzz_pack.c $COMMON "$ENG/qwl_pack_parse.c"
 fuzz fuzz_import 100000 "$HERE/corpus/import" fuzz_import.c $COMMON "$ENG/qwl_import_parse.c"
 fuzz fuzz_update 100000 "$HERE/corpus/update" fuzz_update.c $COMMON "$ENG/qwl_update_parse.c"
+fuzz fuzz_host 100000 "$HERE/corpus/host" fuzz_host.c $COMMON "$ENG/qwl_host_io.c"
 fuzz fuzz_api 1500 "$HERE/fixtures/api" fuzz_api.c $COMMON $APISRC
 # every answer with its leaves pushed to extremes (gen_hostile.py), each once, under the sanitizers
 python3 "$HERE/gen_hostile.py" "$HERE/fixtures/api" "$OUT/hostile_api" > /dev/null &&

@@ -76,6 +76,40 @@ static void Countdown(void)
 	}
 }
 
+// KTX's word on readiness (PlayerReady / PlayerBreak: "%s %s\n", the name,
+// then redtext("is ready") — its letters' high bit set, its spaces plain;
+// off a matchmade server, a team and a tag after it).
+static void Ready(void)
+{
+	static const char ready[] = "Locust \xe9\xf3 \xf2\xe5\xe1\xe4\xf9\n";               // "Locust is ready"
+	static const char unready[] = "Javve \xe9\xf3 \xee\xef\xf4 \xf2\xe5\xe1\xe4\xf9\n";  // "Javve is not ready"
+	char name[32], tiny[4], buf[64];
+	size_t n;
+	CHECK(QWL_ParseReady(ready, name, sizeof(name)) == 1 && !strcmp(name, "Locust"));
+	CHECK(QWL_ParseReady(unready, name, sizeof(name)) == 0 && !strcmp(name, "Javve"));
+	CHECK(QWL_ParseReady("Locust \xe9\xf3 \xf2\xe5\xe1\xe4\xf9 \x90red\x91 - qwl\n", name, sizeof(name)) == 1);   // a team and tag after it
+	CHECK(QWL_ParseReady("\xcc\xef\xe3 is a b \xe9\xf3 \xf2\xe5\xe1\xe4\xf9\n", name, sizeof(name)) == 1
+	      && !strcmp(name, "\xcc\xef\xe3 is a b"));                                    // a coloured name with spaces in it
+	strlcpy(name, "untouched", sizeof(name));
+	CHECK(QWL_ParseReady("Locust is ready\n", name, sizeof(name)) == -1);              // plain words: a player's say, not KTX's
+	CHECK(QWL_ParseReady("\xe9\xf3 \xf2\xe5\xe1\xe4\xf9\n", name, sizeof(name)) == -1); // no name
+	CHECK(QWL_ParseReady(" \xe9\xf3 \xf2\xe5\xe1\xe4\xf9\n", name, sizeof(name)) == -1);
+	CHECK(QWL_ParseReady("Locust \xe9\xf3 \xf2\xe5\xe1\xe4\xf9x\n", name, sizeof(name)) == -1);   // more of a word after it
+	CHECK(QWL_ParseReady("", name, sizeof(name)) == -1 && !strcmp(name, "untouched"));
+	CHECK(QWL_ParseReady(ready, tiny, sizeof(tiny)) == -1);                            // a name that doesn't fit: refused
+	for (n = 0; n < sizeof(ready) - 2; n++) {                                          // every truncation short of its last letter: none, nothing read past it
+		char *cut = (char *)malloc(n + 1);
+		if (!cut) { CHECK(!"memory"); return; }
+		memcpy(cut, ready, n);
+		cut[n] = '\0';
+		CHECK(QWL_ParseReady(cut, name, sizeof(name)) == -1);
+		free(cut);
+	}
+	snprintf(buf, sizeof(buf), "%s", ready);
+	buf[strlen(buf) - 1] = '\0';                                                       // no newline: still one
+	CHECK(QWL_ParseReady(buf, name, sizeof(name)) == 1);
+}
+
 // path's contents into buf ("" none).
 static void Read(const char *path, char *buf, size_t n)
 {
@@ -119,6 +153,7 @@ int main(void)
 	Ints();
 	Floats();
 	Countdown();
+	Ready();
 	Replace();
 	return QWL_TEST_END();
 }

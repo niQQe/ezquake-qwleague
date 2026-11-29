@@ -21,7 +21,7 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 
 #include "quakedef.h"
 #include "qwl_orb.h"   // QWLeague: QWL_Orb_Tell (KTX's //qwl orb)
-#include "qwl_host.h"  // QWLeague: QWL_Host_CountdownTick (KTX's countdown's own tick)
+#include "qwl_host.h"  // QWLeague: QWL_Host_CountdownTick (KTX's countdown's own tick), QWL_Host_Print (who's ready)
 #include "gl_model.h"
 #include "cdaudio.h"
 #include "ignore.h"
@@ -3218,6 +3218,7 @@ void CL_ParsePrint (void)
 		return;
 	}
 
+	QWL_Host_Print(s0);   // QWLeague: KTX's "is ready" lines, for the scoreboard's marks (qwl_host.c)
 	CL_ProcessPrint (level, s0);
 }
 

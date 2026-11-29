@@ -55,7 +55,14 @@ marked `QWLeague` where it sits:
   item model instead of not at all.
 - **Scoreboard:** `sbar.c` and `cl_screen.c` (the intermission's board) draw
   no board of their own while the match's end views are over the game
-  (`QWL_Host_EndOverlayUp`: they draw theirs).
+  (`QWL_Host_EndOverlayUp`: they draw theirs). In KTX's warmup `sbar.c`'s
+  `Sbar_DeathmatchOverlay` marks each player ready or not in the gap before
+  their name (`QWL_Host_ScoreboardReady`: filled in the win colour, an
+  outline in the loss colour), from KTX's `<name> is ready` / `is not
+  ready` prints, which `cl_parse.c`'s `CL_ParsePrint` hands to
+  `QWL_Host_Print` (`QWL_ParseReady`, `qwl_host_io.c`, tested and fuzzed).
+  KTX says it nowhere else, so a player who readied before you joined
+  shows not ready till they say it again.
 - **Screen copies after a restart** (a fix): `glm_framebuffer.c` and
   `glc_framebuffer.c` forget their screen-copy textures (upstream's
   post-process copy; ours for the world's gamma and orb's warps) when
@@ -93,12 +100,15 @@ marked `QWLeague` where it sits:
 - **The countdown's announcer:** `hud_centerprint.c`'s `SCR_CenterPrint` hands
   every centre print to `QWL_Host_CenterPrint` (`qwl_host.c`), which reads
   KTX's `Countdown: N` off it (`QWL_ParseCountdown`, `qwl_host_io.c`,
-  tested); the UI says its last three seconds
+  tested); a countdown's print isn't printed (the seconds, and the settings
+  KTX lists under them, are gone): the UI draws the seconds over the game
+  instead (`CountHud_Draw`, `qwl_voice_hud.c`), plays a braam as it begins
+  (everyone ready: `qwl/braam.wav`) and says its last three seconds
   (`Sound_CountdownThink`, `qwl/start_3|2|1.wav`). `cl_parse.c`'s
   `CL_ParseStufftext` drops KTX's own tick on its last five seconds, all of
-  them, so 5 and 4 go by silent (`QWL_Host_CountdownTick`: its `play
-  buttons/switch04.wav`); a demo or a stream keeps its ticks, the announcer
-  doesn't count there.
+  them, so 5 and 4 go by silent
+  (`QWL_Host_CountdownTick`: its `play buttons/switch04.wav`); a demo or a
+  stream keeps its ticks, the announcer doesn't count there.
 - **Renderer registrations:** one-line entries marked `QWLeague 3D models`
   (*3D models* below).
 
@@ -128,8 +138,8 @@ src/qwleague/
 | `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer (only up in a game or under a broadcast; `PAGE_BOTTOM` follows it), the spinner and ENTERING ... |
 | `qwl_menu_common.c` | What the pages share that has no file of its own: the modes, players' seeds, the hero, panels and their titles, flags, cosmetics, sounds, banners, countdowns, seasons, facets, the account this frame (`Me_Now`), persist. |
 | `qwl_anim.c` | Easing and clocks: `Stagger` / `ViewClock` / `ArriveIn` / `HeaderIn`, alpha, colour mixing. |
-| `qwl_fmt.c` | Text from data: `Fmt*` (dates, ago, thousands, `FmtSeriesLen`), `LocalTm`, `DayKey`, `KdRatio`, `QwPlain`, country names, the continents (`qwl_continents`). |
-| `qwl_tier.c` | Tiers, their aura and badge; rank and rarity colours. |
+| `qwl_fmt.c` | Text from data: `Fmt*` (dates, ago, thousands, `FmtSeriesLen`, `FmtPlacement`), `LocalTm`, `DayKey`, `KdRatio`, `QwPlain`, country names, the continents (`qwl_continents`). |
+| `qwl_tier.c` | Tiers, their aura and badge; rank and rarity colours; a W-L record (`Draw_Record`). |
 | `qwl_mapshot.c` | A match's sides (`SideLightOf` / `SideSwatchOf` / `SideKitOf`: a clan's kit in place of red / blue), the QW palette, a series' score (`Draw_SeriesScore`), the map shot (`Draw_MapShot` + `Draw_ShotBoard`, filled by `ShotBoard_Init`: a map's screenshot with its scoreboard on it, RECENT GAMES', ACTIVE GAMES' and the MATCH REPORT's), pressable names (`qwl_names_t`). |
 | `qwl_fetch.c` | A fetch that isn't in (`Draw_Fetch`, TRY AGAIN), the empty panel. |
 | `qwl_side.c` | What's laid over a page: the side panels' machinery (`qwl_sidepanel_t`: the slide, the keyboard, the shade), the bell's and friends'; and the dialog (`Dialog_Begin` / `Dialog_End`, `qwl_dialog_t`), every modal the client has — the page shaded, a card on the screen's middle, the side panel's head (kicker, title, cross), its buttons along its foot. SEASON MAPS, the patch notes, a replay's hand-off and a match called off use it; the matchmaking flow's full-width bands don't (they say the match is moving on). |
@@ -142,7 +152,7 @@ src/qwleague/
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
 | `qwl_friends.c` | Friends: their side panel (search, requests, who's on) beside the bell; a row's speech bubble steps into your conversation with them. |
 | `qwl_chat.c` | Direct messages: a conversation in the friends panel in place of its list (BACK, the messages theirs left and yours right with how each went and RETRY, the field), the unread counts (a friend's row, the friends button), a toast for a message you can't see (REPLY opens it). `qwl_mock_chat` puts an example conversation in for the example friends. |
-| `qwl_voice_hud.c` | Over the game (drawn from `qwl_screen.c`'s overlay hook, beside the match's end's play of the game), with voice on (`qwl_voice_hud`): who in your channel is talking, and a standing line while you're muted, deafened or voice is reconnecting. |
+| `qwl_voice_hud.c` | Over the game (drawn from `qwl_screen.c`'s overlay hook, beside the match's end's play of the game), with voice on (`qwl_voice_hud`): who in your channel is talking, and a standing line while you're muted, deafened or voice is reconnecting. Also KTX's countdown in place of its centre print: the seconds in the accent, the last three swelling out as they fade (known-debt: its own file). |
 | `qwl_frames.c` | The animated hex portrait frames (Overload, Molten), layers baked by `tools/qwl_assets.py` composed back to front, and the FX lab (`qwl_fxlab 1`; `qwl_hexframe 1` puts Overload on your own profile). |
 | **match/** | |
 | `qwl_match.h` | The matchmaking flow, as the rest of the client calls it, with the order its views come in: the ready check, the lobby, the way into the game, VS, and what follows a map. It sits under the shell and the pages: what it needs from them (where the queue box stands, what your hero wears) the screen hands it each frame (`Match_SetFrame`). |
@@ -170,7 +180,7 @@ src/qwleague/
 | **pages/** | |
 | `qwl_page_<name>.c` | One page each (home, play, ladder, shop, profile, clips, match, clans, tourn, recent, active, schedule, settings, setup): its state, drawing, input and commands behind a `qwl_page_t`. See *Screen architecture*. |
 | `qwl_page_play.c` / `.h`, `qwl_page_play_dock.c`, `qwl_page_play_maps.c`, `qwl_page_play_custom.c`, `qwl_page_play_series.c` | PLAY: the queues and your showcase in `qwl_page_play.c`; the bar along the foot (where you're matched, as the website has it: your continent, your max ping on a slider, what the cap means or how measuring your ping is going; no servers) and the SEASON MAPS modal in files of their own behind the private `qwl_page_play.h`. The custom game (the web's `/custom`): its card the last under a mode's queues (a press makes a lobby set to that mode), and while you're in a lobby PLAY is it (`qwl_page_play_custom.c`: its head, the teams on a dot grid, who's waiting, the settings, the invites); its series card, the maps in order over the pool they're added from, in `qwl_page_play_series.c`. A round of it is an ordinary match (the match's state finds it, no ready check or vote). |
-| `qwl_page_shop.c` / `.h`, `qwl_page_shop_store.c` | SHOP: a kind's page (its grid, the drawer under a pressed tile, the covers' premium vault), your Runes and the clicks in `qwl_page_shop.c`; STORE, the landing page (the premium collection, a showcase for each kind, the legacy band) in `qwl_page_shop_store.c`; what they share in the private `qwl_page_shop.h`. |
+| `qwl_page_shop.c` / `.h`, `qwl_page_shop_store.c` | SHOP: a kind's page (its grid, the covers' premium vault), the showroom an item pressed opens (your card wearing it, BUY / EQUIP), your Runes and the clicks in `qwl_page_shop.c`; STORE, the landing page (the premium collection, a showcase for each kind, the legacy band) in `qwl_page_shop_store.c`; what they share in the private `qwl_page_shop.h`. |
 | `qwl_page_mocks.c` / `.h` | The example games ACTIVE, RECENT and SCHEDULE show with their mocks on (`Mock_Live`, `Mock_Feed`, `Mock_Upcoming`), out of the pages themselves. |
 | `qwl_page_settings.c` | SETTINGS, the cog: it opens on two cards every time, SET UP YOUR QUAKE (QWLeague style, `qwl_page_setup.c`) or THE FULL EXPERIENCE, ezQuake's own option pages (`menu_options.c`) as they are, ADVANCED switch and all. `qwl_settings_tab` goes straight to the options. |
 | `qwl_page_import.c` | IMPORT: a player's old ezQuake brought in, so the game looks as theirs did. A place stepped into, its steps in the top bar: FIND YOUR QUAKE (the installs found as cards: where each was found, registered or shareware; BROWSE, a folder browser drawn here, the same on every platform), WHAT COMES ALONG (each kind with its files and size, on or off; the paks always; the total against the room free; replace what's here or not), BRING IT IN (the copy's progress, STOP, then what came: copied, shared, kept, ours left alone; their config on as it came in, or LOAD YOUR CONFIG when it came as `imported.cfg` beside one here). Each step leads with PLAY's headline (its name large, the accent label under it); the installs are cards as PLAY's queues are (a block at the left, the plate white under the pointer, USE THIS). Offered once, the first time someone's signed in (`Import_FirstRun`, from HOME's draw, the `import` pref; never in a shot pass); again from SET UP YOUR QUAKE's CONFIGS. Reads `qwl_import.c`'s status a frame at a time; `qwl_import_mock 0-5` (dev) makes each step up, for the shots. |
@@ -558,7 +568,7 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 | `qwl_mock_loading [0\|1\|2\|3]` | | Dev: every fetch shown on its way (1), failed (2) or with the server unreachable (3), whatever page is up; 0 off (alone: off / on its way). |
 | `qwl_debug` | | Print the dimensions the layout is derived from. |
 | `qwl_ui_scale` | `0.78` | UI size; smaller values shrink everything and open the layout up. |
-| `qwl_ambience` | `1` | The screen's ambience, 0 (off) to 1; never louder than at game `volume` 0.15 (a fresh install's 0.7 made it blare). The options menu's Sound & Volume: Menu Ambience. |
+| `qwl_ambience` | `1` | The screen's ambience, 0 (off) to 1, and the vote's bed in its place while the lobby's vote is up (`qwl/vote_bed.wav`, faded out from VOTE CLOSED to the reveal); never louder than at game `volume` 0.15 (a fresh install's 0.7 made it blare). The options menu's Sound & Volume: Menu Ambience. |
 | `qwl_reload` | | Re-read `gfx/qwl` pictures after a re-bake. |
 | `qwl_cfg_load <file>` | | Load a config in `configs/` (`cfg_load`), then `vid_restart` once its lines have run, so the picture's settings take (what LOAD does). |
 | `qwl_promo_time` / `qwl_page_time` | `-1` | Dev: freeze the home carousel / page transition at N seconds in (for screenshots). |

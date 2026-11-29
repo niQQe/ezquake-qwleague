@@ -23,7 +23,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 #include "keys.h"
 #include "menu.h"
 #include "hud.h"
-#include "qwl_host.h"   // QWLeague: QWL_Host_CenterPrint (KTX's countdown, for the announcer)
+#include "qwl_host.h"   // QWLeague: QWL_Host_CenterPrint (KTX's countdown: the announcer's, drawn by us)
 
 static cvar_t scr_centertime  = { "scr_centertime",  "2" };
 static cvar_t scr_centershift = { "scr_centershift", "0" };
@@ -62,7 +62,10 @@ void SCR_CenterPrint_Init(void)
 // Called for important messages that should stay in the center of the screen for a few moments
 void SCR_CenterPrint(const char *str)
 {
-	QWL_Host_CenterPrint(str);   // QWLeague: KTX's countdown, read off it (qwl_host.c)
+	if (QWL_Host_CenterPrint(str)) {   // QWLeague: KTX's countdown, read off it and drawn by us instead (qwl_host.c)
+		scr_centertime_off = 0;
+		return;
+	}
 	scr_centertime_off = scr_centertime.value;
 	scr_centertime_start = cl.time;
 	memset(scr_centerstring_lines, 0, sizeof(scr_centerstring_lines));

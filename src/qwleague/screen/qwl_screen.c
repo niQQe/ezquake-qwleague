@@ -264,7 +264,8 @@ void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
-	Sound_CountdownThink();   // (the game's countdown, the screen up or not: its last three seconds said)
+	Sound_CountdownThink();   // (the game's countdown, the screen up or not: its start and last three seconds sounded)
+	CountHud_Think();         // (...and the second it's at, for its overlay)
 	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)
 	Update_Think();     // (a new release coming in: the screen up for it, out of the game's menus)
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
@@ -353,12 +354,12 @@ static void Tell_Match(void)
 
 // Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
 // end's and potg's views (the match's end, its play of the game), who's
-// talking in voice (qwl_voice_hud.c). A frame of the UI's only when one of
-// them draws.
+// talking in voice and KTX's countdown (qwl_voice_hud.c). A frame of the
+// UI's only when one of them draws.
 void Menu_QWLeague_DrawOverlay(void)
 {
-	qbool end = Match_EndOverlayUp(), voice = VoiceHud_Up();
-	if (!end && !voice) return;
+	qbool end = Match_EndOverlayUp(), voice = VoiceHud_Up(), count = CountHud_Up();
+	if (!end && !voice && !count) return;
 	UI_BeginFrame();
 	if (end) {
 		Tell_Match();
@@ -366,6 +367,7 @@ void Menu_QWLeague_DrawOverlay(void)
 		Match_EndOverlay();
 	}
 	if (voice) VoiceHud_Draw();
+	if (count) CountHud_Draw();
 	UI_EndFrame();
 	UI_FinishOverlay();
 }
@@ -437,6 +439,7 @@ void Menu_QWLeague_Draw(void)
 
 	if (splash > 0) Splash_Draw(splash);
 	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
+	if (key_dest == key_menu && CountHud_Mocked()) CountHud_Draw();   // (qwl_mock countdown over the screen; in the game: the overlay)
 
 	if (!console) Draw_Pointer(1.0f);
 
@@ -639,6 +642,7 @@ void Menu_QWLeague_Command(const char *name)
 	else if (Notify_Command(name)) return;
 	else if (Friends_Command(name)) return;
 	else if (Signin_Command(name)) return;   // (qwl_mock signin: before the match's qwl_mock)
+	else if (CountHud_Command(name)) return;   // (qwl_mock countdown: likewise)
 	else if (Match_Command(name)) return;
 	else if (Splash_Command(name)) return;
 	else if (Update_Command(name)) return;

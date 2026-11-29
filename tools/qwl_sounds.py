@@ -114,7 +114,20 @@ that stalls as the client starts would slip a single file off the slam.
            (splash-whole-source.wav) up to its own slam, that slam's moment
            on the lock (the slam itself is the boom's)
 
-The countdown to a game (KTX's, once all are ready), its last three seconds:
+The vote's bed, under the lobby's map vote (an arranged match's veto too)
+in place of the screen's ambience (qwl_host.c's QWL_Ambience_Frame):
+  vote_bed  a sports-broadcast bed (ElevenLabs, tools/sounds/vote-bed-
+           source.wav, 30 s): all of it once, its swell in included, then
+           round again from the point after its first hit that lines up with
+           its end (its phrases are about 8 s, its hits not quite evenly
+           spaced: searched near VOTE_BED_LOOP), its last VOTE_BED_XF s
+           crossfaded into the run-up to that point, so the end runs on into
+           it without a seam; in stereo, written with the loop's start as its
+           cue point
+
+The countdown to a game (KTX's, once all are ready):
+  braam    everyone ready, the countdown begun: a dark cinematic braam
+           (ElevenLabs, tools/sounds/braam-source.wav) as it is, in stereo
   start_3, start_2, start_1  the announcer counting them, "three", "two",
            "one" (ElevenLabs, tools/sounds/start-<n>-source.wav: its takes
            said them too slowly for a second each, so the sources are those
@@ -322,6 +335,25 @@ def snd_orb_hum():
 def snd_ambience():
     """The source as a loop over its last 3 s."""
     return seamless_loop(source('ambience-source.wav'), 3.0)
+
+VOTE_BED_LOOP = 5.96  # the vote's bed loops back to about here (as far past its first hit as its end is past its last)...
+VOTE_BED_SEARCH = 0.3 # ...the best match within this either side...
+VOTE_BED_XF = 1.5     # ...its end crossfaded into the run-up to it over this
+
+def snd_vote_bed():
+    """The source whole, then a loop back to the point near VOTE_BED_LOOP
+    whose run-up sounds most like its end: (the samples, the loop's start)."""
+    x = source('vote-bed-source.wav', stereo=True).copy()
+    f, mono = int(VOTE_BED_XF * SR), x.mean(axis=1)
+    tail = mono[-f:]
+    def likeness(at):
+        run = mono[at - f:at]
+        return np.dot(tail, run) / (np.linalg.norm(tail) * np.linalg.norm(run) + 1e-9)
+    lo, hi = int((VOTE_BED_LOOP - VOTE_BED_SEARCH) * SR), int((VOTE_BED_LOOP + VOTE_BED_SEARCH) * SR)
+    start = max(range(lo, hi, int(0.001 * SR)), key=likeness)
+    a = np.linspace(0, np.pi / 2, f).reshape(-1, 1)
+    x[-f:] = x[-f:] * np.cos(a) + x[start - f:start] * np.sin(a)
+    return x, start
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -719,10 +751,12 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'orb_teleport': (snd_orb_teleport, -1.0),
           'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB),
           'series_up': (snd_series_up, PEAK_DB),
+          'braam': (functools.partial(web_sfx, 'braam-source.wav'), PEAK_DB),
           'start_3': (functools.partial(announcer, 'start-3-source.wav', START_END), PEAK_DB),
           'start_2': (functools.partial(announcer, 'start-2-source.wav', START_END), PEAK_DB),
           'start_1': (functools.partial(announcer, 'start-1-source.wav', START_END), PEAK_DB)}   # name: (builder, peak in dBFS)
-LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -11.0)}   # name: (builder, average (rms) in dBFS)
+LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -11.0),
+         'vote_bed': (snd_vote_bed, -20.0)}   # name: (builder, average (rms) in dBFS); a builder may give (samples, the loop's start)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)
@@ -733,16 +767,19 @@ def write(path, x, peak_db):
         w.setnchannels(x.ndim); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes(pcm.tobytes())
 
-def write_loop(path, x, rms_db):
-    """x at an average of rms_db, as a WAV the engine loops: a cue point at
-    its start and, in an adtl list, its "mark" — the loop's length. (The
-    engine matches the mark to the cue's play position, so both are 0.)"""
+def write_loop(path, x, rms_db, start=0):
+    """x (mono, or stereo as columns) at an average of rms_db, as a WAV the
+    engine loops: played from its first sample, then round from `start` on:
+    a cue point there and, in an adtl list, its "mark" — the loop's length,
+    start to end. (The engine matches the mark to the cue's play position,
+    so both are 0; the cue's sample offset is where the loop starts.)"""
     x = x * 10 ** (rms_db / 20) / np.sqrt(np.mean(x ** 2))
-    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()   # (stereo: its sides interleaved)
+    ch = x.ndim
     n = len(x)
-    fmt = struct.pack('<HHIIHH', 1, 1, SR, SR * 2, 2, 16)
-    cue = struct.pack('<I', 1) + struct.pack('<II4sIII', 0, 0, b'data', 0, 0, 0)
-    ltxt = struct.pack('<4sIII4sHHHH', b'ltxt', 20, 0, n, b'mark', 0, 0, 0, 0)
+    fmt = struct.pack('<HHIIHH', 1, ch, SR, SR * 2 * ch, 2 * ch, 16)
+    cue = struct.pack('<I', 1) + struct.pack('<II4sIII', 0, 0, b'data', 0, 0, start)
+    ltxt = struct.pack('<4sIII4sHHHH', b'ltxt', 20, 0, n - start, b'mark', 0, 0, 0, 0)
     adtl = b'adtl' + ltxt
     body = (b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(pcm)) + pcm
             + b'cue ' + struct.pack('<I', len(cue)) + cue + b'LIST' + struct.pack('<I', len(adtl)) + adtl)
@@ -761,7 +798,8 @@ def main():
         for name, (_, peak) in SOUNDS.items():
             write(os.path.join(d, name + '.wav'), built[name].copy(), peak)
         for name, (_, rms) in LOOPS.items():
-            write_loop(os.path.join(d, name + '.wav'), built[name].copy(), rms)
+            x, start = built[name] if isinstance(built[name], tuple) else (built[name], 0)
+            write_loop(os.path.join(d, name + '.wav'), x.copy(), rms, start)
         os.makedirs(os.path.join(d, 'map'), exist_ok=True)
         for name, x in maps.items():
             write(os.path.join(d, 'map', name + '.wav'), x.copy(), PEAK_DB)

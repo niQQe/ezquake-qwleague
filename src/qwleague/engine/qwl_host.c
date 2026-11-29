@@ -25,6 +25,7 @@ See qwl_host.h.
 #include "qwl_pool.h"
 #include "qwl_stream.h"
 #include "qwl_voice.h"
+#include "qwl_theme.h"
 
 #include <SDL_atomic.h>
 #include <SDL_hints.h>
@@ -724,18 +725,79 @@ static channel_t *Local_Channel(int entchannel)
 static int    count_left;   // the seconds left as KTX last said them (0: not said)
 static double count_at;     // ...when (curtime)
 
-void QWL_Host_CenterPrint(const char *str)
+qbool QWL_Host_CenterPrint(const char *str)
 {
 	int n = str ? QWL_ParseCountdown(str) : 0;
-	if (!n) return;   // (not a countdown's)
+	if (!n) return false;   // (not a countdown's)
 	count_left = n;
 	count_at = curtime;
+	return true;
 }
 
 int QWL_Host_Countdown(double *said_at)
 {
 	*said_at = count_at;
 	return count_left;
+}
+
+// ---------------------------------------------------------------------------
+// who's ready in KTX's warmup, for the scoreboard
+
+// KTX says it in the game's prints only ("<name> is ready" / "... is not
+// ready"), so it's known from the lines heard since joining this server: a
+// player who readied before you came is taken as not ready till they say so
+// again.
+#define READY_MARK  6.0f   // the scoreboard's mark: this many pixels square...
+#define READY_LINE  1.0f   // ...a not-ready one's outline this thick
+
+static struct {
+	int  servercount;            // the server they're for (a new one: none heard yet)
+	int  userid[MAX_CLIENTS];    // a slot's player as last heard (its userid: a slot reused isn't them)...
+	qbool ready[MAX_CLIENTS];    // ...whether they're ready
+} host_ready;
+
+// The table, fresh for a new server (or a reconnect).
+static void Ready_Sync(void)
+{
+	if (host_ready.servercount == cl.servercount) return;
+	memset(&host_ready, 0, sizeof(host_ready));
+	host_ready.servercount = cl.servercount;
+}
+
+void QWL_Host_Print(const char *s)
+{
+	char name[MAX_SCOREBOARDNAME];
+	int r = s ? QWL_ParseReady(s, name, sizeof(name)) : -1, i;
+	if (r < 0) return;
+	Ready_Sync();
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		if (cl.players[i].spectator || strcmp(cl.players[i].name, name)) continue;
+		host_ready.userid[i] = cl.players[i].userid;
+		host_ready.ready[i] = r == 1;
+	}
+}
+
+// KTX's warmup on (its serverinfo's status neither the countdown nor the game).
+static qbool Ready_Warmup(void)
+{
+	const char *st = Info_ValueForKey(cl.serverinfo, "status");
+	return cls.state == ca_active && st[0] && strcmp(st, "Countdown") && !strstr(st, "min left");
+}
+
+// A token's colour (qwl_theme.h's hex) at alpha (0..1).
+static color_t Ready_Colour(int hex, float alpha)
+{
+	return RGBA_TO_COLOR((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff, (byte)(255 * alpha));
+}
+
+void QWL_Host_ScoreboardReady(int slot, float x, float y, float alpha)
+{
+	qbool ready;
+	if (slot < 0 || slot >= MAX_CLIENTS || !Ready_Warmup() || !isfinite(alpha)) return;
+	Ready_Sync();
+	ready = host_ready.ready[slot] && host_ready.userid[slot] == cl.players[slot].userid;
+	Draw_AlphaRectangleRGB(x, y, READY_MARK, READY_MARK, READY_LINE, ready,
+	                       Ready_Colour(ready ? QWL_HEX_WIN : QWL_HEX_LOSS, bound(0.0f, alpha, 1.0f)));
 }
 
 qbool QWL_Host_CountdownTick(const char *s)
@@ -766,29 +828,57 @@ static float Ambience_Level(void)
 	return volume > AMBIENCE_CAP && isfinite(volume) ? own * AMBIENCE_CAP / volume : own;
 }
 
+// The loops the screen's ambience plays: its own, or the vote's bed while
+// the lobby's vote is up (QWL_Host_AmbienceVote); one at a time, the one
+// going faded out before the next fades in.
+enum { AMBIENCE_SCREEN, AMBIENCE_VOTE, AMBIENCE_LOOPS };
+static const char *const ambience_files[AMBIENCE_LOOPS] = { "qwl/ambience.wav", "qwl/vote_bed.wav" };
+#define AMBIENCE_VOTE_HOLD 0.1    // the vote's bed wanted while the lobby asked for it this recently (s)...
+#define AMBIENCE_IN        1.5f   // ...a loop faded in over this...
+#define AMBIENCE_OUT       0.6f   // ...the screen's out over this; the vote's over what the lobby asks...
+#define AMBIENCE_OUT_MAX   10.0f  // ...at most this
+#define AMBIENCE_STEP_MAX  0.05   // a frame moves a fade on as far as the clock went since the last, this much at most: frames
+                                  // run while it stands still (VOTE CLOSED's loads: the mixer stood still too) don't move it
+
+static double ambience_vote_at = -1;   // the lobby's last ask for the vote's bed (curtime; -1 none)...
+static float  ambience_vote_out = AMBIENCE_OUT;   // ...the fade it wants once it lets go (s)
+
+void QWL_Host_AmbienceVote(float out)
+{
+	ambience_vote_at = curtime;
+	ambience_vote_out = isfinite(out) ? bound((float)AMBIENCE_VOTE_HOLD, out, AMBIENCE_OUT_MAX) : AMBIENCE_OUT;
+}
+
 void QWL_Ambience_Frame(void)
 {
 	static float k;              // its level: 0 silent .. 1 as baked
 	static qbool screen_behind;  // the screen up, or the console opened over it (the screen still under it)
+	static int on;               // the loop playing (AMBIENCE_*)
+	static double last;          // the clock (curtime) the last frame
+	int loop = ambience_vote_at >= 0 && curtime - ambience_vote_at < AMBIENCE_VOTE_HOLD ? AMBIENCE_VOTE : AMBIENCE_SCREEN;
+	float out = on == AMBIENCE_VOTE ? ambience_vote_out - (float)AMBIENCE_VOTE_HOLD : AMBIENCE_OUT;   // (its letting go seen this late)
+	float dt = (float)bound(0.0, curtime - last, AMBIENCE_STEP_MAX);
 	qbool want;
 	channel_t *ch;
 	sfx_t *sfx;
 	TableFull_Say();   // what workers found full, said here
+	last = curtime;
 	if (key_dest == key_menu) screen_behind = m_state == m_qwleague;
 	else if (key_dest != key_console) screen_behind = false;
-	want = screen_behind && !QWL_Clip_Active() && qwl_ambience.value > 0;
+	want = screen_behind && !QWL_Clip_Active() && qwl_ambience.value > 0 && loop == on;   // (another wanted: this one out first)
 	if (!snd_initialized || !snd_started) return;
-	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
+	k = want ? min(1.0f, k + dt / AMBIENCE_IN) : max(0.0f, k - dt / max(out, 0.01f));
 	if (k <= 0) {
 		if (QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE)) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
+		on = loop;   // (silent: the one wanted is next)
 		return;
 	}
-	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL)
+	// (upstream's S_PrecacheSound takes no const; it only reads the name)
+	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound((char *)ambience_files[on])) != NULL)
 		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
 	S_LockMixer();   // (the start and stop above take it themselves)
-	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL) {
-		ch->master_vol = (int)(255 * k * Ambience_Level());   // respatialized from it every mix
-	}
+	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL)
+		ch->master_vol = (int)(255 * sinf(k * (float)M_PI / 2) * Ambience_Level());   // (equal-power: held, then let go)
 	S_UnlockMixer();
 }
 

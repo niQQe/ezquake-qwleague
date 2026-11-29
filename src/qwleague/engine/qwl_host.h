@@ -151,6 +151,13 @@ int   QWL_ParseFloats(const char *s, float *out, int n);
 // str isn't one (anything else, no number, 0, more than three digits). Read
 // as far as its NUL and no further.
 int   QWL_ParseCountdown(const char *str);
+// QWL_ParseReady: KTX's line on a player readying or unreadying ("<name> is
+// ready", "<name> is not ready": Quake bytes, the words in KTX's redtext,
+// anything after them a space on, or a newline): 1 ready, 0 not, the name
+// into name (n its room, NUL-ended); -1 when str isn't one (anything else, no
+// name, a name that doesn't fit), name untouched. Read as far as its NUL and
+// no further.
+int   QWL_ParseReady(const char *str, char *name, size_t n);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): Sound_Play's kinds one each from it, the ambience at
@@ -158,13 +165,15 @@ int   QWL_ParseCountdown(const char *str);
 #define QWL_SND_CHAN          64
 #define QWL_SND_CHAN_AMBIENCE 160   // (clear of Sound_Play's kinds: qwl_menu_common.c checks they fit under it)
 // KTX's countdown to a game, as its centre print says it once a second
-// ("Countdown: N", the word in the red charset, the number in the gold): the
-// engine hands every centre print in (hud_centerprint.c: the server's text,
-// read by QWL_ParseCountdown; may be NULL; anything else than a countdown's
-// is left alone); the seconds left as it last said them (0: it hasn't) and
-// when (curtime, into *said_at), for the announcer (Sound_CountdownThink).
-// Main thread.
-void  QWL_Host_CenterPrint(const char *str);
+// ("Countdown: N", the word in the red charset, the number in the gold, the
+// game's settings under it): the engine hands every centre print in
+// (hud_centerprint.c: the server's text, read by QWL_ParseCountdown; may be
+// NULL), true when it's a countdown's, which the engine then doesn't print
+// (the screen draws the seconds instead: CountHud_Draw); anything else is
+// left alone (false). The seconds left as it last said them (0: it hasn't)
+// and when (curtime, into *said_at), for the announcer (Sound_CountdownThink)
+// and the screen. Main thread.
+qbool QWL_Host_CenterPrint(const char *str);
 int   QWL_Host_Countdown(double *said_at);
 // ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
 // stuffed to each client as it says the second): whether the server's
@@ -187,6 +196,19 @@ int QWL_Host_KeyFor(const char *cmd, int *more);
 // out when it's left; and the tables workers found full (QWL_TableFull)
 // said in the console.
 void QWL_Ambience_Frame(void);
+// Each frame the lobby's vote is up: the vote's bed (sound/qwl/vote_bed.wav,
+// its own loop) in place of the ambience; once it stops asking, the bed
+// faded out over `out` seconds from then (0.1-10; nonsense: the ambience's
+// own), then the ambience back in. Main thread.
+void QWL_Host_AmbienceVote(float out);
+// KTX's warmup, for the scoreboard: every print the server sends (cl_parse.c;
+// may be NULL), a player's readying or unreadying read off it
+// (QWL_ParseReady; anything else left alone); and, drawing a player's row
+// (sbar.c), a mark for slot's player at (x, y) — filled in the win colour
+// ready, an outline in the loss colour not — at alpha (0..1, its row's), only
+// in KTX's warmup (a bad slot, or no warmup: nothing). Main thread.
+void QWL_Host_Print(const char *s);
+void QWL_Host_ScoreboardReady(int slot, float x, float y, float alpha);
 
 // SET UP MY QUAKE's live preview (qwl_host.c): the player's own view in a frame
 // on the page. Preview: asked each frame it's drawn, the frame's rect in the

@@ -241,11 +241,14 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT, QWL_SND_DM,
                QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE, QWL_SND_SERIES_UP,
                QWL_SND_START_1, QWL_SND_START_2, QWL_SND_START_3,   // (in this order: Sound_CountdownThink counts on it)
+               QWL_SND_BRAAM,
                QWL_SND_COUNT } qwl_snd_t;
 void Sound_Play(qwl_snd_t s);
 void Sound_PlayLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
 void Sound_Preload(qwl_snd_t s);       // ...its file loaded now, not as it first plays (a view about to play a run of them)
-void Sound_CountdownThink(void);       // every frame: KTX's countdown's last three seconds said by the announcer, each as KTX says it
+void Sound_CountdownThink(void);       // every frame: KTX's countdown sounded as KTX says it (its start, its seconds: below)
+void Sound_CountdownStart(void);       // a countdown begun (everyone ready): the braam
+void Sound_CountdownSecond(int n);     // a countdown's second n: the last three said by the announcer (any other: nothing)
 void Sound_Warm(void);                 // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
 // not a plain name: silent. ...its line loaded now, not as it first plays.
@@ -385,6 +388,17 @@ qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tr
 qbool VoiceHud_Up(void);
 void  VoiceHud_Draw(void);
 void  VoiceHud_Think(void);   // each frame: someone coming into your voice channel or going, a cue (main thread)
+// KTX's countdown over the game, in place of its centre print: each frame,
+// the second showing found (a new one's clock started; a made-up one's
+// sounded); whether a second of it shows (a made-up one's too); drawn (a UI
+// frame begun); whether a made-up one runs (qwl_mock countdown: over the
+// screen too); the console's qwl_mock countdown [seconds] (true: it was
+// that). Main thread.
+void  CountHud_Think(void);
+qbool CountHud_Up(void);
+void  CountHud_Draw(void);
+qbool CountHud_Mocked(void);
+qbool CountHud_Command(const char *name);
 
 // ---- what pages offer the rest of the screen (qwl_menu_pages.h)
 #include "qwl_menu_pages.h"

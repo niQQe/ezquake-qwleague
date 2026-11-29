@@ -37,7 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "common_draw.h"
 
 #include "qsound.h"
-#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard
+#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard; who's ready in KTX's warmup (QWL_Host_ScoreboardReady)
 
 int CL_LoginImageId(const char* name);
 static int JSON_readint(json_t* json);
@@ -1770,6 +1770,7 @@ static void Sbar_DeathmatchOverlay(int start)
 		else {
 			Draw_SColoredStringAligned(x, y, s->name, &color, 1, scale, alpha * ca_alpha, proportional, text_align_left, x + FONT_WIDTH * 15);
 		}
+		QWL_Host_ScoreboardReady(s - cl.players, x - FONT_WIDTH + 1, y + 1, alpha * ca_alpha);   // QWLeague: ready or not in KTX's warmup, in the gap before the name (qwl_host.c)
 
 		if (statswidth) {
 			x = stats_xoffset;
