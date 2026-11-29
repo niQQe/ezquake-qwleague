@@ -57,9 +57,10 @@ static const char *Ms_Unrated(const qwl_matchrep_t *M, const qwl_mr_player_t *p)
 }
 
 // The players, a box a side (the winners' lit, WINNER by their name), the best
-// rated first: each on a slip (UI_PlayerSlip) — their portrait, their name
-// (the player of the match gold, the MVP badge beside) over their rating for
-// the game, and their rank as it left them (Ms_Rank; in placement: said so).
+// rated first: each on a slip (UI_PlayerSlip) — their portrait, their name (a
+// team game's player of the match gold, the MVP badge beside) over their
+// rating for the game, and their rank as it left them (Ms_Rank; in placement:
+// said so).
 static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, float e)
 {
 	const qwl_mr_map_t *series = &MrSeries(M)->all;   // everyone who played, from every map
@@ -91,7 +92,8 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		sy = box.y + MS_BOX_HEAD;
 		for (i = 0; i < n; i++) {
 			const qwl_mr_player_t *p = by[i];
-			qbool mvp = M->potm_count && p->username[0] && !strcasecmp(M->potm[0].username, p->username);
+			// (a team game's: a duel has no player of the match)
+			qbool mvp = M->team_mode && M->potm_count && p->username[0] && !strcasecmp(M->potm[0].username, p->username);
 			int hit = MrNameHit(p->username);
 			qbool hot = hit >= 0 && UI_Hover() == hit;
 			qwl_rect_t s = Rect(box.x + WP(8), sy, box.w - WP(16), MS_SLIP_H);
