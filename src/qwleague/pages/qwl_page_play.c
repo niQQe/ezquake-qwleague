@@ -21,6 +21,7 @@ and SEASON MAPS are files of their own (qwl_page_play.h).
 #define PL_LEFT_W     WP(470)    // the left column (the mode, its queues) across...
 #define PL_LEFT_HEAD  WP(150)    // ...its head (the mode's name, SELECT A QUEUE) over its queues...
 #define PL_TOOL       WP(48)     // ...the square buttons under them (the season's maps, the mode's ladder), right-aligned
+#define PL_ORB_W      WP(150)    // ...1on1's THE ORB on the left of them, this wide
 #define PL_LOCKED     0.65f      // a queue that can't join the ones you're in: this much of the ground laid over it
 #define PL_PICKED_TONE 0.5f      // a picked tile's plate: its mode's colour toned this far toward a plate's (the paint behind its art shows)
 TRANSIENT static qwl_art_clock_t art_clock = ART_CLOCK_INIT;   // the tile whose art is playing (the pointer on it), since when
@@ -250,6 +251,7 @@ static void Draw_LeftContent(int base, float x, float bottom)
 	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], base, Rect(x, y + i * (ch + gap), w, ch));
 	Draw_CustomCard(base, Rect(x, y + n * (ch + gap), w, ch));
 	y += (n + 1) * (ch + gap);
+	if (base == Match_ModeIndex("1on1")) PlayOrb_Button(Rect(x, y, PL_ORB_W, PL_TOOL));   // (the orb's mode: its intro again)
 	Draw_ToolButton(HIT_PL_MAPS, Rect(x + w - 2 * PL_TOOL - gap, y, PL_TOOL, PL_TOOL), "icon-map", "SEASON MAPS");
 	Draw_ToolButton(HIT_PL_LADDER, Rect(x + w - PL_TOOL, y, PL_TOOL, PL_TOOL), "icon-ladder", va("%s LADDER", UI_Upper(qwl_modes[base].label)));
 }
@@ -832,6 +834,7 @@ static void Draw_Play(float dt)
 
 static qbool Play_Click(int id)
 {
+	if (PlayOrb_Up() || id == HIT_PL_ORB) return PlayOrb_Click(id);
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Click(id);
 	if (id >= HIT_TILE0 && id <= HIT_TILE_LAST) {
 		if (Play_Base() != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are the match's state's)
@@ -858,6 +861,7 @@ static qbool Play_Click(int id)
 
 static qbool Play_Key(int key, wchar unichar)
 {
+	if (PlayOrb_Up()) return PlayOrb_Key(key);
 	if (PlayMaps_Up()) return PlayMaps_Key(key);
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Key(key, unichar);
 	if (Match_QueueState() == Q_INGAME) {   // in a match: ENTER back to its game (rejoined, if you left it)
@@ -895,6 +899,7 @@ static void Play_Prefetch(void)
 	UI_Preload("light-band");   // the light he arrives in
 	Match_PrefetchModeArt();   // the modes' art, and the paint behind it
 	PlayMaps_Prefetch();   // SEASON MAPS: its pools there when it opens
+	UI_Preload("orb-stage");   // THE ORB's stage: there when it comes up by itself
 }
 
 // The ground's colour: the picked mode's (in a match, the greys: its sides are its colour).
@@ -912,19 +917,41 @@ static float Play_Stage(void)
 	return EaseOutCubic(Clamp01((PageClock() - PL_LIGHT_AT) / PL_LIGHT_MAIN));
 }
 
-// Left: a teammate's volume panel (your match's room) shut, not up again on the way back.
+// Left: a teammate's volume panel (your match's room) shut, not up again on the way back; THE ORB shut.
 static void Play_Leave(void)
 {
 	MatchVoice_Open(-1);
+	PlayOrb_Forget();
+}
+
+// The pointer's buttons: THE ORB's while it's up (a mouse button for its key), else the foot's slider's.
+static void Play_Mouse(const mouse_state_t *ms)
+{
+	if (PlayOrb_Up()) PlayOrb_Mouse(ms);
+	else PlayDock_Mouse(ms);
+}
+
+// Over the page: SEASON MAPS, THE ORB.
+static void Play_Overlay(float dt)
+{
+	PlayMaps_Draw(dt);
+	PlayOrb_Draw(dt);
+}
+
+static void Play_Persist(qwl_persist_t *p)
+{
+	PlayOrb_Persist(p);
 }
 
 // Its keys along the footer: in your match, back to it.
 static const char *Play_Hint(void)
 {
+	if (PlayOrb_Up()) return "ENTER  got it      ESC  close";
 	if (Match_QueueState() == Q_INGAME) return "ENTER  back to the game      ESC  back";
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return "WHEEL  scroll      ESC  back";
 	return "ENTER  find match      1 - 5  mode      ESC  back";
 }
 
-const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = PlayDock_Mouse,
-                               .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = PlayMaps_Draw, .hint = Play_Hint };
+const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = Play_Mouse,
+                               .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = Play_Overlay,
+                               .persist = Play_Persist, .hint = Play_Hint };

@@ -5,6 +5,8 @@ sees page_play):
   qwl_page_play.c       the modes, the queue picked's column, your showcase; the page
   qwl_page_play_dock.c  where you're matched: the bar along the foot (continent, max ping)
   qwl_page_play_maps.c  SEASON MAPS, the modal (the page's overlay)
+  qwl_page_play_orb.c   THE ORB, 1on1's intro (a modal, the page's overlay too)...
+  qwl_page_play_orb_stage.c  ...its stage: the arena the orb's acted out on
   qwl_page_play_custom.c  the custom game: the lobby (PLAY while you're in one), the way into it
   qwl_page_play_series.c  ...the lobby's series card: its maps in order, the pool they're added from
 */
@@ -18,6 +20,7 @@ sees page_play):
 #define PL_CU_HITS    320        // the custom lobby's regions
 #define PL_CONTINENTS 8          // where you're matched: the continents at most
 #define SC_GAMES      5          // your showcase: the latest games listed
+#define ORB_STEPS     5          // THE ORB's steps (throw, teleport, mid-flight, telefrag, burst)
 
 // regions: one id space for the page
 enum {
@@ -31,6 +34,9 @@ enum {
 	HIT_PL_CUSTOM,                                                            // the custom game's card, after the queues
 	HIT_PM_OUT, HIT_PM_CLOSE,                                                 // SEASON MAPS (the modal): outside it, CLOSE...
 	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1,          // ...its queues' tabs
+	HIT_PL_ORB,                                                               // THE ORB under 1on1's queues...
+	HIT_PO_OUT, HIT_PO_OK, HIT_PO_NEVER, HIT_PO_KEY,                          // ...the intro: outside it, GOT IT, NEVER AGAIN, ITS KEY...
+	HIT_PO_STEP0, HIT_PO_STEP_LAST = HIT_PO_STEP0 + ORB_STEPS - 1,            // ...its steps
 	HIT_CU0, HIT_CU_LAST = HIT_CU0 + PL_CU_HITS - 1                          // the custom lobby (qwl_page_play_custom.c numbers them)
 };
 typedef char pl_hits_fit[(int)HIT_CU_LAST < (int)QWL_HITS_LADDER ? 1 : -1];   // its ids stay under the next page's
@@ -54,6 +60,27 @@ qbool PlayMaps_Up(void);
 qbool PlayMaps_Key(int key);
 qbool PlayMaps_Click(int id);
 void  PlayMaps_Prefetch(void);   // its pools there when it opens
+
+// THE ORB, 1on1's intro: up by itself once a session when PLAY shows 1on1
+// at rest, unless the player said never again, and from its button
+// (PlayOrb_Button, HIT_PL_ORB: pressed, PlayOrb_Click opens it); while it's
+// up it has the keys, the clicks and the mouse's buttons. PlayOrb_Forget as
+// PLAY leaves (shut); PlayOrb_Persist keeps whether it's been up this session
+// across a live reload. Main thread.
+void  PlayOrb_Draw(float dt);
+void  PlayOrb_Button(qwl_rect_t r);
+qbool PlayOrb_Up(void);
+qbool PlayOrb_Key(int key);
+qbool PlayOrb_Click(int id);
+void  PlayOrb_Mouse(const mouse_state_t *ms);
+void  PlayOrb_Forget(void);
+void  PlayOrb_Persist(qwl_persist_t *p);
+// ...its stage, in r: the orb acted out on a loop, scene by scene; the step
+// (0 .. ORB_STEPS - 1) it's at; a step's scene from its start (out of range:
+// the nearest).
+void  OrbStage_Draw(qwl_rect_t r);
+int   OrbStage_Step(void);
+void  OrbStage_Play(int step);
 
 // The custom game: while you're in a lobby (PlayCustom_Up) PLAY is it — its
 // draw, clicks (all of the page's) and keys; PlayCustom_Forget as PLAY

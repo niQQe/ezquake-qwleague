@@ -156,6 +156,10 @@ qwl_ui.h's top: include that, not this.
 #define COL_DRAWN_WARM      QWL_RGB(0xffb050, 255)
 #define COL_DRAWN_HOT       QWL_RGB(0xffe6b0, 255)
 #define COL_DRAWN_EMBER     QWL_RGB(0xffa040, 255)
+// ...the orb (PLAY's intro to it): its charge's blue (its glow, its arcs, a
+// teleport's light; the in-game orb's light, qwl_orb.c), a telefrag's bits
+#define COL_ORB             QWL_RGB(0xa8d4ff, 255)
+#define COL_GIB             QWL_RGB(0xb3200f, 255)
 // ...a map's scoreboard: its header bar light, the columns' names dark; the
 // pickups as Quake colours them (red armour and pent, yellow armour and ring
 // the same)

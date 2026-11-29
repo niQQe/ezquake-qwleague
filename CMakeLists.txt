@@ -748,6 +748,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_play.c
         ${QWL_DIR}/pages/qwl_page_play_dock.c
         ${QWL_DIR}/pages/qwl_page_play_maps.c
+        ${QWL_DIR}/pages/qwl_page_play_orb.c
+        ${QWL_DIR}/pages/qwl_page_play_orb_stage.c
         ${QWL_DIR}/pages/qwl_page_play_custom.c
         ${QWL_DIR}/pages/qwl_page_play_series.c
         ${QWL_DIR}/pages/qwl_page_import.c
