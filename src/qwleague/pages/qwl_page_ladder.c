@@ -37,7 +37,7 @@ enum {
 	HIT_LPLAY                                                       // no one on it yet: PLAY the mode
 };
 
-static int    ladder_mode = 0;          // index into qwl_modes
+static int    ladder_mode = 0;          // index into qwl_modes: a ranked one (below MATCH_BASES; the retired Team modes have no ladder)
 static int    ladder_region = 0;        // index into qwl_continents
 static int    ladder_season = 0;        // the season's id; 0: the one on now (live)
 enum { LDROP_NONE, LDROP_REGION, LDROP_SEASON };
@@ -70,7 +70,7 @@ static void Ladder_Enter(void)
 
 static void Ladder_Mode(int m)
 {
-	m = (m + QWL_MODES) % QWL_MODES;
+	m = (m + MATCH_BASES) % MATCH_BASES;
 	if (m != ladder_mode) {
 		ladder_mode = m;
 		Ladder_Restart();
@@ -80,7 +80,7 @@ static void Ladder_Mode(int m)
 
 void Ladder_Open(int mode)
 {
-	ladder_mode = (mode + QWL_MODES) % QWL_MODES;
+	ladder_mode = (mode + MATCH_BASES) % MATCH_BASES;
 	Page_Go(TAB_LADDER);
 }
 
@@ -508,7 +508,7 @@ static qbool Ladder_Key(int key, wchar unichar)
 		return true;
 	}
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Ladder_Mode(ladder_mode + (key == K_RIGHTARROW ? 1 : -1)); return true; }
-	if (key >= '1' && key < '1' + QWL_MODES) { Ladder_Mode(key - '1'); return true; }
+	if (key >= '1' && key < '1' + MATCH_BASES) { Ladder_Mode(key - '1'); return true; }
 	return false;
 }
 
@@ -547,7 +547,7 @@ static const char *Ladder_ModeLabel(int i)
 	return qwl_modes[i].label;
 }
 
-static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = QWL_MODES,
+static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = MATCH_BASES,
                                              .selected = Ladder_ModeNow, .pick = Ladder_Mode };
 
 static const char *Ladder_Hint(void)

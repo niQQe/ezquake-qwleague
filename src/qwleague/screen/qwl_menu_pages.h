@@ -16,7 +16,7 @@ float TabIn(int i, float step, float dur);
 void Profile_Open(const char *name);
 
 // ---- ladder (qwl_page_ladder.c)
-void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes)
+void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes, a ranked one: below MATCH_BASES; else wrapped)
 
 // ---- clips (qwl_page_clips.c): the card (profile CLIPS tab, the Clips page).
 // A clip is a cut of a match demo. Pressing one plays it
