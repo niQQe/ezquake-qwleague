@@ -1,9 +1,9 @@
 /*
 QWLeague screen — SHOP: covers, frames and avatars. STORE, its landing page,
 shows each kind off and opens it (qwl_page_shop_store.c); each kind's own
-page lays all of it out in a grid, the one pressed opening a drawer under its
-row, the covers' premium ones in a vault over it. What the two files share:
-qwl_page_shop.h.
+page lays all of it out in a grid, the covers' premium ones in a vault over
+it. Any of them pressed opens the showroom over the page. What the two files
+share: qwl_page_shop.h.
 */
 
 #include "qwl_page_shop.h"
@@ -13,15 +13,15 @@ qwl_page_shop.h.
 // (qwl_catalog.h, generated from its tokens), bought with Runes through the
 // site's own endpoints. STORE is the landing page: the season's premium
 // collection, then a showcase for each kind that opens it. A kind's page: its
-// head and tier chips, then its grid (it scrolls), the item pressed opening a
-// drawer with the price and BUY / EQUIP.
+// head and tier chips, then its grid (it scrolls). An item pressed opens the
+// showroom: your card wearing it, the price and BUY / EQUIP.
 
 #define SHOP_TABS      5
 #define SHOP_STORE     0   // the landing page
 static const char *const shop_tab_names[SHOP_TABS] = { "STORE", "COVERS", "FRAMES", "AVATARS", "LEGACY" };
 
 static int    shop_tab = SHOP_STORE;
-TRANSIENT static int shop_sel = -1;      // catalog index in the drawer (-1: shut; opened by a press, shut on leaving the page)
+TRANSIENT static int shop_sel = -1;      // catalog index being bought: BUY's confirm and its answer are its (-1: none)
 static int    shop_tier = 0;            // a kind's page's chip: 0 ALL, else its tier's index + 1
 TRANSIENT static qwl_glide_t shop_tier_glide;   // ...the chips' wash
 TRANSIENT static qbool  shop_confirm = false;     // BUY pressed once: the next press spends
@@ -29,6 +29,9 @@ static qwl_scroll_t shop_scroll;
 TRANSIENT static int    shop_hit_item[SHOP_HITS_MAX];   // region slot -> catalog index
 TRANSIENT static float  shop_hover_k[QWL_CATALOG_COUNT];
 TRANSIENT static float  shop_clip = 0;           // the grid's top edge: tiles fade out above it
+TRANSIENT static int    shop_show = -1;          // catalog index in the showroom (-1: shut; shut on leaving the page)...
+TRANSIENT static int    shop_show_ci = -1;       // ...what it draws (kept while it fades out)...
+TRANSIENT static float  shop_show_k;             // ...how far in, 0..1
 
 qbool ShopF_Premium(const qwl_item_t *it)   { return it->kind == QWL_KIND_COVER && !strcmp(it->tier, "premium"); }
 qbool ShopF_Living(const qwl_item_t *it)    { return it->kind == QWL_KIND_COVER && !it->legacy && !strcmp(it->tier, "living"); }
@@ -107,7 +110,7 @@ static void Shop_Tab(int t)
 	if (t != shop_tab) {
 		shop_tab = t;
 		shop_tier = 0;
-		shop_sel = -1;
+		shop_sel = shop_show = -1;
 		UI_ScrollReset(&shop_scroll);
 		Sound_Play(QWL_SND_TICK);
 	}
@@ -123,11 +126,18 @@ static void Shop_Select(int i)
 	Sound_Play(QWL_SND_TICK);
 }
 
-// An item opened from the landing page: its own page, it in the try-on panel.
-static void Shop_Show(int ci)
+// Item ci in the showroom (opening it, or stepping to it).
+static void Shop_Open(int ci)
 {
-	Shop_Tab(Shop_TabOf(&qwl_catalog[ci]));
+	shop_show = shop_show_ci = ci;
 	Shop_Select(ci);
+}
+
+static void Shop_Shut(void)
+{
+	shop_show = -1;
+	shop_confirm = false;
+	Sound_Play(QWL_SND_BACK);
 }
 
 void Shop_OwnedTag(float x, float y, float s, qbool worn)
@@ -154,19 +164,12 @@ void Shop_CoverCard(qwl_rect_t r, int ci, qbool live)
 // ---------------------------------------------------------------------------
 // a kind's page: its head (the kind's name, your Runes, its tiers as chips;
 // fixed) over its grid (it scrolls) the page's width, every kind in the same
-// tiles, its product on a card. Pressing one opens a drawer under its row:
-// your card wearing it, what it is, the price and BUY / EQUIP; pressing it
-// again shuts it.
+// tiles, its product on a card. Pressing one opens the showroom.
 
 #define KIND_HEAD_H  64      // the head over the grid: name and Runes...
 #define KIND_CHIP_H  30      // ...and the tiers' chips under it
 #define CELL_GAP     12
 #define ART_STRETCH  1.15f   // how far past its pixels art may be drawn before it shows
-#define DRAWER_H     212
-#define DRAWER_CARD_H 172    // your card in it
-
-TRANSIENT static float shop_drawer_k;   // the drawer's opening, 0..1...
-TRANSIENT static int   shop_drawer_ci = -1;   // ...and what's in it (kept while it shuts)
 
 float Shop_Native(float px)
 {
@@ -178,8 +181,8 @@ float Shop_Native(float px)
 // plain plate), then its name, what it is, and the price, or IN YOUR
 // COLLECTION. Owned ones are tagged on the card. The season's premium
 // covers are the web's brass tiles: a warm plate, a brass edge. Sizes are the
-// web's at its 229 wide tile (SHOP_TILE_W), scaled to this one. The one
-// pressed (its drawer open) is edged in the accent.
+// web's at its 229 wide tile (SHOP_TILE_W), scaled to this one. Under the
+// pointer, PREVIEW under its card: pressing it opens the showroom.
 #define SHOP_TILE_W   229.0f
 #define SHOP_STAGE_H  350.0f
 #define SHOP_META_H   100.0f
@@ -207,10 +210,29 @@ static void Draw_ShopTileMeta(qwl_rect_t r, float top, const qwl_item_t *it, flo
 	UI_TextAt(x + 22 * s, y, pr, FmtThousands(it->price));
 }
 
+// The hint that pressing opens the showroom: a dark chip, the eye and
+// PREVIEW, centred on cx with its top at y, at scale s, k how present.
+static void Shop_PreviewTag(float cx, float y, float s, float k)
+{
+	qwl_text_t t = TLabel(8.5f * s, COL_WHITE);
+	qwl_rect_t tag;
+	float old;
+	if (k < 0.01f) return;
+	t.track = 0.14f;
+	tag = Rect(0, y, UI_TextWidth(t, "PREVIEW") + 32 * s, 20 * s);
+	tag.x = cx - tag.w / 2;
+	old = PushAlpha(k);
+	UI_NineSliceTint(tag, 6 * s, "rr-white", COL_BG, 1.0f);
+	UI_NineSliceTint(tag, 6 * s, "rim-white", COL_WHITE, 0.15f);
+	UI_PicTint(Rect(tag.x + 8 * s, tag.y + 4 * s, 12 * s, 12 * s), "icon-eye", COL_WHITE, 1.0f);
+	UI_TextAt(tag.x + 24 * s, tag.y + tag.h / 2 - UI_CapHeight(t) / 2, t, "PREVIEW");
+	PopAlpha(old);
+}
+
 static void Draw_ShopCell(qwl_rect_t r, int ci, int slot, float dt)
 {
 	const qwl_item_t *it = &qwl_catalog[ci];
-	qbool hot = slot >= 0 && UI_Hover() == HIT_SHITEM0 + slot, sel = (ci == shop_sel);
+	qbool hot = slot >= 0 && UI_Hover() == HIT_SHITEM0 + slot;
 	qbool premium = it->featured >= 0;
 	float s = r.w / SHOP_TILE_W, k, cw = 160 * s, ch = cw * 416 / 308, rad = 12 * s;
 	qwl_rect_t stage = Rect(r.x, r.y, r.w, SHOP_STAGE_H * s), card;
@@ -231,11 +253,11 @@ static void Draw_ShopCell(qwl_rect_t r, int ci, int slot, float dt)
 	UI_CardThumb(card, it->kind == QWL_KIND_COVER ? it->id : NULL, it->kind == QWL_KIND_FRAME ? it->id : NULL,
 	             it->kind == QWL_KIND_AVATAR ? it->id : NULL);
 	if (QWL_API_Owns(it->id)) Shop_OwnedTag(card.x + 6 * s, card.y + 6 * s, s, Item_Equipped(it));
+	Shop_PreviewTag(card.x + card.w / 2, card.y + card.h + (stage.y + stage.h - card.y - card.h) / 2 - 10 * s, s, k);
 	Draw_ShopTileMeta(r, stage.y + stage.h, it, s);
 
 	if (premium) UI_NineSliceTint(r, rad, "rim-white", COL_BRASS, 0.42f + 0.2f * k);
 	else UI_NineSliceTint(r, rad, "rim-white", COL_BORDER, 0.6f);
-	if (sel) UI_NineSlice(r, rad, "rim-accent", 0.95f);
 	if (slot >= 0) UI_Region(HIT_SHITEM0 + slot, r);
 	UI_GrowEnd();
 }
@@ -250,8 +272,8 @@ int Shop_Slot(int *slot, int ci)
 	return (*slot)++;
 }
 
-// The drawer's price, or that you own it, at y in the column col; the action in btn.
-static void Drawer_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *it)
+// The showroom's price, or that you own it, at y in the column col; the action in btn.
+static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *it)
 {
 	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it);
 	int runes = QWL_API_Runes();
@@ -281,8 +303,8 @@ static void Drawer_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t
 	else UI_Button(HIT_SHEQUIP, btn, BTN_MUTED, "EQUIPPED", 0);
 }
 
-// What the drawer says an item is.
-static const char *Drawer_Blurb(const qwl_item_t *it)
+// What the showroom says an item is.
+static const char *Show_Blurb(const qwl_item_t *it)
 {
 	if (it->featured >= 0) return "Season 1 premium. Leaves the shop for good when the season ends.";
 	if (it->kind == QWL_KIND_COVER) return it->animated ? "A living cover: it moves behind your card everywhere it's shown."
@@ -292,62 +314,26 @@ static const char *Drawer_Blurb(const qwl_item_t *it)
 	return "Your face on your card, in lobbies, on the ladder and in chat.";
 }
 
-// The drawer under a row, r its full size (drawn opening, the top
-// shop_drawer_k of it shown): your card wearing the item, the item itself
-// beside it (a frame or an avatar, at its pixels), what it is, the price and
-// the action.
-static void Draw_ShopDrawer(qwl_rect_t r, const qwl_item_t *it)
+// Up to cap catalog indices passing want into out, in the grid's order: the
+// living covers first, then the rest, each in the catalog's; how many.
+static int Shop_Order(shop_filter_t want, int *out, int cap)
 {
-	const qwl_me_t *me = Me_Now();
-	color_t lit = it->featured >= 0 ? COL_BRASS : RarityColor(it->rarity, 255);
-	qwl_rect_t in = RInsetXY(r, 24, 20), col = Rect(r.x + r.w - 24 - 280, in.y, 280, in.h);
-	float ch = DRAWER_CARD_H, cw = ch * 3 / 4, x = in.x, tw;
-	qwl_card_t c;
-	qwl_text_t k = TLabel(8.5f, lit), nm = THead(26, COL_WHITE), body = TBody(13, COL_FG_DIM);
-
-	UI_ClipBegin(Rect(r.x - 30, r.y - 4, r.w + 60, r.h * shop_drawer_k + 4));
-	UI_NineSliceTint(r, 14, "rr-white", COL_WELL, 1.0f);
-	UI_ClipBegin(r);
-	UI_PicTint(Rect(r.x - r.w * 0.15f, r.y - r.h, r.w * 0.6f, r.h * 3), "glow-white", lit, 0.1f);
-	UI_ClipEnd();
-	UI_NineSliceTint(r, 14, "rim-white", it->featured >= 0 ? COL_BRASS : COL_BORDER, 0.6f);
-
-	c.name = me->username; c.avatar = me->avatar_id; c.cover = me->cover_id; c.frame = me->frame_id; c.online = true;
-	if (it->kind == QWL_KIND_COVER) c.cover = it->id;
-	else if (it->kind == QWL_KIND_FRAME) c.frame = it->id;
-	else c.avatar = it->id;
-	UI_ProfileCard(Rect(x, in.y, cw, ch), &c);
-	x += cw + 24;
-	if (it->kind != QWL_KIND_COVER) {   // the item itself, as big as its art goes
-		float d = min(ch, Shop_Native(it->kind == QWL_KIND_FRAME ? ART_FRAME : ART_AVATAR));
-		if (it->kind == QWL_KIND_FRAME) Draw_ItemArt(Rect(x, in.y + (ch - d) / 2, d, d), it, 1.0f, true);
-		else {
-			UI_Circle(x + d / 2, in.y + ch / 2, d / 2 + 2, COL_RULE_STRONG);
-			UI_Avatar(Rect(x, in.y + (ch - d) / 2, d, d), it->id, 1.0f);
-		}
-		x += d + 28;
-	}
-
-	tw = col.x - 32 - x;
-	k.track = 0.3f;
-	nm.track = 0.02f;
-	UI_TextAt(x, in.y + 26, k, va("%s  -  %s", it->featured >= 0 ? "SEASON 1 PREMIUM" : RarityName(it->rarity), ItemKindLabel(it)));
-	UI_TextFit(x, in.y + 46, nm, tw, it->name);
-	UI_Paragraph(x, in.y + 46 + UI_CapHeight(nm) + 18, body, tw, 19, Drawer_Blurb(it));
-
-	Drawer_Buy(col, in.y + 34, Rect(col.x, in.y + 84, col.w, 46), it);
-	UI_ClipEnd();
+	int n = 0, pass, i;
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < QWL_CATALOG_COUNT && n < cap; i++)
+			if (want(&qwl_catalog[i]) && ShopF_Living(&qwl_catalog[i]) == !pass) out[n++] = i;
+	return n;
 }
 
 // A tier of the grid from at's top left, at.w wide: its title (none: NULL),
-// then a cell for every item that passes `want`, wrapped into rows, the
-// drawer under the picked one's row. Returns the height used.
+// then a cell for every item that passes `want`, wrapped into rows. Returns
+// the height used.
 static float Draw_ShopTier(qwl_rect_t at, const char *title, shop_filter_t want, int *slot, float dt)
 {
-	int idx[QWL_CATALOG_COUNT], n = 0, cols, i, row;
+	int idx[QWL_CATALOG_COUNT], n, cols, i, row;
 	float x = at.x, y = at.y, w = at.w, cw, ch, y0 = y;
 
-	for (i = 0; i < QWL_CATALOG_COUNT; i++) if (want(&qwl_catalog[i])) idx[n++] = i;
+	n = Shop_Order(want, idx, QWL_CATALOG_COUNT);
 	if (!n) return 0;
 	cols = max(1, (int)((w + CELL_GAP) / (SHOP_TILE_MIN + CELL_GAP)));
 	cw = (w - CELL_GAP * (cols - 1)) / cols;   // fill the row exactly
@@ -359,10 +345,8 @@ static float Draw_ShopTier(qwl_rect_t at, const char *title, shop_filter_t want,
 		y += SECTION_TITLE_H + 8;
 	}
 	for (row = 0; row * cols < n; row++) {
-		int picked = -1;
 		for (i = row * cols; i < n && i < (row + 1) * cols; i++) {
 			float cy = y, e, old;
-			if (idx[i] == shop_drawer_ci && shop_drawer_k > 0.01f) picked = idx[i];
 			if (cy + ch < shop_clip - 30 || cy > PAGE_BOTTOM) continue;
 			e = HeaderIn(4 + min(i, 18), 0.02f, 0.45f);
 			old = PushAlpha(e);
@@ -370,10 +354,6 @@ static float Draw_ShopTier(qwl_rect_t at, const char *title, shop_filter_t want,
 			PopAlpha(old);
 		}
 		y += ch + CELL_GAP;
-		if (picked >= 0) {
-			Draw_ShopDrawer(Rect(x, y, w, DRAWER_H), &qwl_catalog[picked]);
-			y += (DRAWER_H + CELL_GAP) * shop_drawer_k;
-		}
 	}
 	return (y - y0) + 18;
 }
@@ -384,8 +364,9 @@ static float Draw_ShopTier(qwl_rect_t at, const char *title, shop_filter_t want,
 // phases, lengths that don't divide, a fresh pick every time round, so
 // nothing moves in step and no loop shows): brass dust rising, two pools of
 // light drifting, the cards floating, a light running down one now and then,
-// a glint on a gem or a card's edge. Hovered, a card lifts, lit, and plays.
-// Bought from the vault itself: no drawer. Returns the height used.
+// a glint on a gem or a card's edge. Hovered, a card lifts, lit, and plays;
+// bought from its button under it, or pressed, opened in the showroom.
+// Returns the height used.
 #define VAULT_H      300
 #define VAULT_PAD    26
 #define VAULT_CARD_W 128.0f
@@ -583,6 +564,7 @@ static void Vault_Card(qwl_rect_t card, int v, int slot, float dt)
 	}
 	UI_BlendNormal();
 	if (QWL_API_Owns(it->id)) Shop_OwnedTag(card.x + 6, card.y + 6, 0.7f, Item_Equipped(it));
+	Shop_PreviewTag(cx, card.y + card.h - 22, 0.8f, k);
 	Vault_Foot(card, foot, v, it, hot);
 }
 
@@ -650,14 +632,7 @@ static float Draw_ShopKind(float x, float top, float w, int *slot, float dt)
 {
 	const shop_cat_t *cat = &shop_cats[shop_tab - 1];
 	float gy = top + KIND_HEAD_H + (cat->ntiers > 1 ? KIND_CHIP_H + 18 : 0), h, old, e = HeaderIn(2, 0.06f, 0.5f);
-	qbool open = shop_sel >= 0 && shop_sel < QWL_CATALOG_COUNT && cat->want(&qwl_catalog[shop_sel])
-	          && !(cat->band && cat->band(&qwl_catalog[shop_sel]));   // (the vault's are bought where they stand)
 
-	if (open && shop_sel != shop_drawer_ci) {   // another's: it opens afresh under that one's row
-		shop_drawer_ci = shop_sel;
-		shop_drawer_k = 0;
-	}
-	shop_drawer_k = UI_Ease(shop_drawer_k, open ? 1.0f : 0.0f, dt, 12.0f);
 	old = PushAlpha(e);
 	Draw_ShopHead(x, top, w, dt);
 	PopAlpha(old);
@@ -668,6 +643,196 @@ static float Draw_ShopKind(float x, float top, float w, int *slot, float dt)
 	UI_ClipEnd();
 	shop_scroll.max = max(0.0f, h - (PAGE_BOTTOM - gy) + 20);
 	return h;
+}
+
+// ---------------------------------------------------------------------------
+// the showroom: an item pressed (a tile, a vault cover, the landing page's)
+// opens over the page in the client's dialog, the web's "try it on": on a lit
+// stage your own card wearing it, beside it the thing itself as big as its art
+// goes; the season's premium in the vault's brass. What it is, its price and
+// BUY / EQUIP on the right. The arrows (and the arrow keys) step through the
+// page it's sold on, in its grid's order; ESC, the cross or a click outside
+// shut it.
+
+#define SHOW_CARD_W  WP(308)   // the cards on the stage: the web's profile card
+#define SHOW_CARD_H  WP(416)
+#define SHOW_PAD     WP(30)    // the stage's inside
+#define SHOW_GAP     WP(40)    // between your card and the item
+#define SHOW_LABEL_H WP(40)    // under each card: what it is
+#define SHOW_COL_W   WP(300)   // the right column...
+#define SHOW_COL_GAP WP(40)    // ...in from the stage
+#define SHOW_ARROW   WP(52)    // the step buttons beside the dialog
+#define SHOW_BTN_H   46        // BUY / EQUIP (Show_Buy's sizes are raw units)...
+#define SHOW_PRICE_H 50        // ...the price row over it...
+#define SHOW_ANSWER_H WP(34)   // ...and the buy's answer under it
+#define SHOW_STAGE_W (2 * SHOW_PAD + 2 * SHOW_CARD_W + SHOW_GAP)
+
+// The items the showroom steps through: item ci's page in its grid's order
+// (the vault's first, then each tier, or only the chip picked while that page
+// is up), their catalog indices into out (QWL_CATALOG_COUNT of room); how many.
+static int Show_List(int ci, int *out)
+{
+	int page = Shop_TabOf(&qwl_catalog[ci]), n = 0, t;
+	const shop_cat_t *cat = &shop_cats[page - 1];
+	if (cat->band) n = Shop_Pick(cat->band, out, VAULT_MAX);
+	for (t = 0; t < cat->ntiers; t++) {
+		if (page == shop_tab && shop_tier > 0 && shop_tier - 1 != t) continue;
+		n += Shop_Order(cat->tiers[t].want, out + n, QWL_CATALOG_COUNT - n);
+	}
+	return n;
+}
+
+// Where ci is in list (n long); -1: not there.
+static int Show_Index(const int *list, int n, int ci)
+{
+	int i;
+	for (i = 0; i < n; i++) if (list[i] == ci) return i;
+	return -1;
+}
+
+// The showroom's item `dir` along its list (-1 back, 1 on, round its ends).
+static void Show_Step(int dir)
+{
+	int list[QWL_CATALOG_COUNT], n, i;
+	if (shop_show < 0) return;
+	n = Show_List(shop_show, list);
+	i = Show_Index(list, n, shop_show);
+	if (n > 1 && i >= 0) Shop_Open(list[(i + dir + n) % n]);
+}
+
+// The item itself in r (a card's size): a cover as its card, a frame or a
+// portrait as big as its art goes, in the middle. Premium: a light runs down
+// it now and then.
+static void Show_Item(qwl_rect_t r, int ci)
+{
+	const qwl_item_t *it = &qwl_catalog[ci];
+	float d;
+	int n;
+	if (it->kind == QWL_KIND_COVER) {
+		float u = it->featured >= 0 ? Vault_Now(400 + ci, 6, 1.1f, &n) : -1;
+		Shop_CoverCard(r, ci, true);
+		if (u >= 0) {
+			float e = u * u * (3 - 2 * u), sh = r.h * 0.5f;
+			UI_BlendAdd();
+			UI_PicRoundedTintAt(r, Rect(r.x - 4, r.y - sh + e * (r.h + sh), r.w + 8, sh), "glow-white", COL_EMBER_CORE, r.w * 16 / 300,
+			                    0.2f * sinf(u * (float)M_PI));
+			UI_BlendNormal();
+		}
+		return;
+	}
+	if (it->kind == QWL_KIND_FRAME) {
+		d = min(r.w, Shop_Native(ART_FRAME));
+		Draw_ItemArt(RCentered(r, d, d), it, 1.0f, true);
+		return;
+	}
+	d = min(r.w * 0.8f, Shop_Native(ART_AVATAR));
+	UI_Circle(r.x + r.w / 2, r.y + r.h / 2, d / 2 + 3, COL_RULE_STRONG);
+	UI_Avatar(RCentered(r, d, d), it->id, 1.0f);
+}
+
+// The stage, r: a dark plate lit in the item's tone (premium: the vault's warm
+// plate and brass facets), a pool of light breathing along its floor; your
+// card wearing the item on the left, the item on the right, each named under it.
+static void Show_Stage(qwl_rect_t r, int ci, color_t tone)
+{
+	const qwl_item_t *it = &qwl_catalog[ci];
+	const qwl_me_t *me = Me_Now();
+	static const char *const what[3] = { "THE COVER", "THE FRAME", "THE PORTRAIT" };
+	float rad = WP(14), breath = 0.5f + 0.5f * (float)sin(UI_AnimTime() * 0.9);
+	float y = r.y + SHOW_PAD, floor = y + SHOW_CARD_H;
+	qwl_rect_t you = Rect(r.x + SHOW_PAD, y, SHOW_CARD_W, SHOW_CARD_H), item = ROffset(you, SHOW_CARD_W + SHOW_GAP, 0);
+	qwl_text_t lt = TLabel(WP(9), COL_FG_DIM);
+	qwl_card_t c;
+
+	UI_NineSliceTint(r, rad, "rr-white", it->featured >= 0 ? COL_PCARD : COL_WELL, 1.0f);
+	if (it->featured >= 0) Shop_Facets(r, rad);
+	UI_ClipBegin(r);
+	UI_BlendAdd();
+	UI_PicTint(Rect(r.x - r.w * 0.1f, r.y - r.h * 0.5f, r.w * 1.2f, r.h * 1.3f), "glow-white", tone, 0.07f + 0.03f * breath);
+	UI_PicTint(Rect(r.x + r.w * 0.05f, floor - WP(18), r.w * 0.9f, WP(36)), "glow-white", tone, 0.16f + 0.08f * breath);
+	UI_BlendNormal();
+	UI_ClipEnd();
+	UI_PicTint(Rect(r.x + r.w * 0.06f, floor + WP(8), r.w * 0.88f, 1.5f), "line-fade", tone, 0.6f);
+	UI_NineSliceTint(r, rad, "rim-white", it->featured >= 0 ? COL_BRASS : COL_BORDER, 0.5f);
+
+	c.name = me->username; c.avatar = me->avatar_id; c.cover = me->cover_id; c.frame = me->frame_id; c.online = true;
+	if (it->kind == QWL_KIND_COVER) c.cover = it->id;
+	else if (it->kind == QWL_KIND_FRAME) c.frame = it->id;
+	else c.avatar = it->id;
+	UI_Drop(you, you.w * 0.08f, 0.75f);
+	UI_ProfileCard(you, &c);
+	Show_Item(item, ci);
+
+	lt.track = 0.3f;
+	UI_TextBox(Rect(you.x, floor + WP(22), you.w, 0), lt, HA_CENTER, VA_TOP, "ON YOUR CARD");
+	UI_TextBox(Rect(item.x, floor + WP(22), item.w, 0), lt, HA_CENTER, VA_TOP,
+	           what[it->kind == QWL_KIND_FRAME ? 1 : it->kind == QWL_KIND_AVATAR ? 2 : 0]);
+}
+
+// The right column: what the item is, how it's shown, where it stands in its
+// list (at of n; at -1: not in it); at its foot the price (or that it's
+// yours) and BUY / EQUIP, room left under it for the buy's answer.
+static void Show_Info(qwl_rect_t col, int ci, int at, int n)
+{
+	const qwl_item_t *it = &qwl_catalog[ci];
+	qwl_text_t body = TBody(WP(15), COL_FG_2), note = TBody(WP(13), COL_FG_DIM), pos = TLabel(WP(9), COL_FG_DIM);
+	qwl_rect_t btn = Rect(col.x, col.y + col.h - SHOW_BTN_H - SHOW_ANSWER_H, col.w, SHOW_BTN_H);
+	const char *how = it->kind == QWL_KIND_COVER ? "Shown on your own card: your portrait and name, this cover behind them."
+	                : it->kind == QWL_KIND_FRAME ? "Shown on your own card: your portrait and name, this frame round them."
+	                                             : "Shown on your own card: this portrait, with your cover, frame and name.";
+	float y = col.y + WP(10);
+
+	y += UI_Paragraph(col.x, y, body, col.w, WP(23), Show_Blurb(it)) + WP(16);
+	UI_Paragraph(col.x, y, note, col.w, WP(20), how);
+	pos.track = 0.3f;
+	if (n > 1 && at >= 0) UI_TextBox(Rect(col.x, btn.y - SHOW_PRICE_H - WP(38), col.w, 0), pos, HA_LEFT, VA_TOP, va("%d OF %d", at + 1, n));
+	Show_Buy(col, btn.y - SHOW_PRICE_H, btn, it);
+}
+
+// The step buttons, round, either side of the dialog's card, lit under the pointer.
+static void Show_Arrows(qwl_rect_t card)
+{
+	int k;
+	for (k = 0; k < 2; k++) {
+		int id = k ? HIT_SHNEXT : HIT_SHPREV;
+		qbool hot = UI_Hover() == id;
+		float cx = k ? card.x + card.w + WP(28) + SHOW_ARROW / 2 : card.x - WP(28) - SHOW_ARROW / 2, cy = card.y + card.h / 2;
+		qwl_rect_t b = Rect(cx - SHOW_ARROW / 2, cy - SHOW_ARROW / 2, SHOW_ARROW, SHOW_ARROW);
+		UI_Circle(cx, cy, SHOW_ARROW / 2 + 1, hot ? COL_FG_DIM : COL_RULE_STRONG);
+		UI_Circle(cx, cy, SHOW_ARROW / 2, hot ? COL_SURFACE_3 : COL_SURFACE);
+		UI_PicTint(RCentered(b, WP(18), WP(18)), k ? "icon-chevron" : "icon-chevron-left", hot ? COL_WHITE : COL_FG_2, 1.0f);
+		UI_Region(id, b);
+	}
+}
+
+// The page's overlay: the showroom, easing in and out.
+static void Shop_Overlay(float dt)
+{
+	int list[QWL_CATALOG_COUNT], n, at, ci = shop_show_ci;
+	const qwl_item_t *it;
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	color_t tone;
+
+	shop_show_k = UI_Ease(shop_show_k, shop_show >= 0 ? 1.0f : 0.0f, dt, 12.0f);
+	if (shop_show_k < 0.01f || ci < 0 || ci >= QWL_CATALOG_COUNT) return;
+	it = &qwl_catalog[ci];
+	tone = it->featured >= 0 ? COL_BRASS : RarityColor(it->rarity, 255);
+	n = Show_List(ci, list);
+	at = Show_Index(list, n, ci);
+	memset(&d, 0, sizeof(d));
+	d.w = 2 * DIALOG_PAD + SHOW_STAGE_W + SHOW_COL_GAP + SHOW_COL_W;
+	d.h = 2 * SHOW_PAD + SHOW_CARD_H + SHOW_LABEL_H;
+	d.kicker = va("%s  -  %s", it->featured >= 0 ? "SEASON 1 PREMIUM" : RarityName(it->rarity), ItemKindLabel(it));
+	d.title = UI_Upper(it->name);
+	d.tone = tone;
+	d.shade = HIT_SHOUT;
+	d.close = HIT_SHCLOSE;
+	room = Dialog_Begin(&d, EaseOutCubic(shop_show_k));
+	Show_Stage(Rect(room.x, room.y, SHOW_STAGE_W, room.h), ci, tone);
+	Show_Info(Rect(room.x + room.w - SHOW_COL_W, room.y, SHOW_COL_W, room.h), ci, at, n);
+	if (n > 1) Show_Arrows(Dialog_Card());
+	Dialog_End();
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +908,7 @@ static void Draw_Shop(float dt)
 // ---------------------------------------------------------------------------
 // the page
 
-// The action on item ci (the drawer's button, or a vault cover's): equip it
+// The action on item ci (the showroom's button, or a vault cover's): equip it
 // if it's yours; else, with too few Runes, the site's top-up; else arm, then
 // spend.
 static void Shop_Act(int ci)
@@ -765,21 +930,16 @@ static void Shop_Act(int ci)
 static qbool Shop_Click(int id)
 {
 	if (id >= HIT_SHITEM0 && id <= HIT_SHITEM_LAST) {
-		int ci = shop_hit_item[id - HIT_SHITEM0];
-		if (shop_tab == SHOP_STORE) Shop_Show(ci);
-		else if (ci == shop_sel) { shop_sel = -1; shop_confirm = false; Sound_Play(QWL_SND_TICK); }   // its drawer shut
-		else Shop_Select(ci);
+		Shop_Open(shop_hit_item[id - HIT_SHITEM0]);
 	}
 	else if (id >= HIT_SHCAT0 && id <= HIT_SHCAT_LAST) Shop_Tab(shop_cats[id - HIT_SHCAT0].tab);
 	else if (id >= HIT_SHTIER0 && id <= HIT_SHTIER_LAST) {
 		if (id - HIT_SHTIER0 != shop_tier) { shop_tier = id - HIT_SHTIER0; UI_ScrollReset(&shop_scroll); Sound_Play(QWL_SND_TICK); }
 	}
-	else if (id == HIT_SHHERO) {
-		int ci;
-		if (Shop_Pick(ShopF_Premium, &ci, 1) == 1) Shop_Show(ci);
-		else Shop_Tab(1);
-	}
-	else if (id == HIT_SHBUY || id == HIT_SHEQUIP) Shop_Act(shop_sel);
+	else if (id == HIT_SHHERO) Shop_Tab(shop_cats[0].tab);   // the premium collection: the covers' vault
+	else if (id == HIT_SHBUY || id == HIT_SHEQUIP) Shop_Act(shop_show);
+	else if (id == HIT_SHOUT || id == HIT_SHCLOSE) Shop_Shut();
+	else if (id == HIT_SHPREV || id == HIT_SHNEXT) Show_Step(id == HIT_SHNEXT ? 1 : -1);
 	else if (id >= HIT_SHVAULT0 && id <= HIT_SHVAULT_LAST) {
 		if (id - HIT_SHVAULT0 < shop_vault_n) Shop_Act(shop_vault[id - HIT_SHVAULT0]);
 	}
@@ -787,8 +947,15 @@ static qbool Shop_Click(int id)
 	return true;
 }
 
+// The showroom up, it has the keys: ESC shuts it, the arrows step. Else the
+// arrows step through the tabs.
 static qbool Shop_Key(int key, wchar unichar)
 {
+	if (shop_show >= 0) {
+		if (key == K_ESCAPE || key == K_BACKSPACE) Shop_Shut();
+		else if (key == K_LEFTARROW || key == K_RIGHTARROW) Show_Step(key == K_RIGHTARROW ? 1 : -1);
+		return true;
+	}
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Shop_Tab(shop_tab + (key == K_RIGHTARROW ? 1 : -1)); return true; }
 	return false;
 }
@@ -798,6 +965,19 @@ static void Shop_Persist(qwl_persist_t *p)
 	PERSIST(p, shop_tab);
 	PERSIST(p, shop_tier);
 	PERSIST(p, shop_scroll);
+}
+
+// Left: the showroom shut at once, CONFIRM disarmed.
+static void Shop_Leave(void)
+{
+	shop_show = -1;
+	shop_show_k = 0;
+	shop_confirm = false;
+}
+
+static const char *Shop_Hint(void)
+{
+	return shop_show >= 0 ? "LEFT / RIGHT  browse      ESC  close" : NULL;
 }
 
 static int Shop_TabNow(void)
@@ -820,4 +1000,4 @@ static const qwl_navtabs_t shop_subnav = { .label = Shop_TabLabel, .count = SHOP
                                            .pick = Shop_Tab, .icon = Shop_TabIcon };
 
 const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist,
-                               .subnav = &shop_subnav };
+                               .subnav = &shop_subnav, .leave = Shop_Leave, .overlay = Shop_Overlay, .hint = Shop_Hint };

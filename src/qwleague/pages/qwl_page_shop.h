@@ -2,8 +2,8 @@
 The SHOP page's insides, shared by its files and no one else (the screen
 sees page_shop):
 
-  qwl_page_shop.c        the page: its tabs, a kind's grid and its drawer,
-                         the covers' premium vault, your Runes, the clicks
+  qwl_page_shop.c        the page: its tabs, a kind's grid, the covers'
+                         premium vault, the showroom, your Runes, the clicks
   qwl_page_shop_store.c  STORE, the landing page: the premium collection,
                          a showcase for each kind
 */
@@ -24,9 +24,10 @@ enum {
 	HIT_SHCAT0, HIT_SHCAT_LAST = HIT_SHCAT0 + SHOP_CATS - 1,   // the landing page's kinds
 	HIT_SHHERO,                                                // ...its premium collection's button
 	HIT_SHTIER0, HIT_SHTIER_LAST = HIT_SHTIER0 + SHOP_TIERS_MAX,           // a kind's page's chips: ALL, its tiers
-	HIT_SHVAULT0, HIT_SHVAULT_LAST = HIT_SHVAULT0 + SHOP_VAULT_MAX - 1    // the vault's buttons
+	HIT_SHVAULT0, HIT_SHVAULT_LAST = HIT_SHVAULT0 + SHOP_VAULT_MAX - 1,   // the vault's buttons
+	HIT_SHOUT, HIT_SHCLOSE, HIT_SHPREV, HIT_SHNEXT                        // the showroom: outside it, its cross, its steps
 };
-typedef char shop_hits_fit[(int)HIT_SHVAULT_LAST < (int)QWL_HITS_PROFILE ? 1 : -1];   // its ids stay under the next page's
+typedef char shop_hits_fit[(int)HIT_SHNEXT < (int)QWL_HITS_PROFILE ? 1 : -1];   // its ids stay under the next page's
 
 // Which items are in a set (the catalog's, qwl_catalog.h): a kind, a tier.
 typedef qbool (*shop_filter_t)(const qwl_item_t *it);
