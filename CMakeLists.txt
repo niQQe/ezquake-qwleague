@@ -765,6 +765,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
         ${QWL_DIR}/pages/qwl_page_settings_voicelab.c
         ${QWL_DIR}/screen/qwl_voice_hud.c
+        ${QWL_DIR}/screen/qwl_count_hud.c
         ${QWL_DIR}/pages/qwl_page_setup.c
         ${QWL_DIR}/pages/qwl_page_setup_player.c
         ${QWL_DIR}/pages/qwl_page_setup_glyphs.c

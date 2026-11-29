@@ -56,9 +56,6 @@ Counts are as of this file's last edit.
   - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
     the tournament challenges to you, a refused lobby join) are the seam to
     a `qwl_notify_watch.c`.
-- **KTX's countdown is drawn from the voice HUD's file** (`CountHud_Draw`,
-  `qwl_voice_hud.c`): an overlay of its own, `qwl_count_hud.c`, once a
-  `CMakeLists.txt` change is batched.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.

@@ -102,7 +102,7 @@ marked `QWLeague` where it sits:
   KTX's `Countdown: N` off it (`QWL_ParseCountdown`, `qwl_host_io.c`,
   tested); a countdown's print isn't printed (the seconds, and the settings
   KTX lists under them, are gone): the UI draws the seconds over the game
-  instead (`CountHud_Draw`, `qwl_voice_hud.c`), plays a braam as it begins
+  instead (`CountHud_Draw`, `qwl_count_hud.c`), plays a braam as it begins
   (everyone ready: `qwl/braam.wav`) and says its last three seconds
   (`Sound_CountdownThink`, `qwl/start_3|2|1.wav`). `cl_parse.c`'s
   `CL_ParseStufftext` drops KTX's own tick on its last five seconds, all of
@@ -152,7 +152,8 @@ src/qwleague/
 | `qwl_notify.c` | Notifications: the bell's panel and the toasts. |
 | `qwl_friends.c` | Friends: their side panel (search, requests, who's on) beside the bell; a row's speech bubble steps into your conversation with them. |
 | `qwl_chat.c` | Direct messages: a conversation in the friends panel in place of its list (BACK, the messages theirs left and yours right with how each went and RETRY, the field), the unread counts (a friend's row, the friends button), a toast for a message you can't see (REPLY opens it). `qwl_mock_chat` puts an example conversation in for the example friends. |
-| `qwl_voice_hud.c` | Over the game (drawn from `qwl_screen.c`'s overlay hook, beside the match's end's play of the game), with voice on (`qwl_voice_hud`): who in your channel is talking, and a standing line while you're muted, deafened or voice is reconnecting. Also KTX's countdown in place of its centre print: ALL PLAYERS READY and MATCH STARTS IN over the seconds in the accent, the last three swelling as they fade (known-debt: its own file). |
+| `qwl_voice_hud.c` | Over the game (drawn from `qwl_screen.c`'s overlay hook, beside the match's end's play of the game), with voice on (`qwl_voice_hud`): who in your channel is talking, and a standing line while you're muted, deafened or voice is reconnecting. |
+| `qwl_count_hud.c` | Over the game (the same overlay hook; over the screen too while `qwl_mock countdown` runs): KTX's countdown in place of its centre print, ALL PLAYERS READY and MATCH STARTS IN over the seconds in the accent, the last three swelling as they fade. |
 | `qwl_frames.c` | The animated hex portrait frames (Overload, Molten), layers baked by `tools/qwl_assets.py` composed back to front, and the FX lab (`qwl_fxlab 1`; `qwl_hexframe 1` puts Overload on your own profile). |
 | **match/** | |
 | `qwl_match.h` | The matchmaking flow, as the rest of the client calls it, with the order its views come in: the ready check, the lobby, the way into the game, VS, and what follows a map. It sits under the shell and the pages: what it needs from them (where the queue box stands, what your hero wears) the screen hands it each frame (`Match_SetFrame`). |
