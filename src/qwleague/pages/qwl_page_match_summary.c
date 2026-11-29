@@ -48,10 +48,18 @@ static void Ms_Rank(float x, float cy, float w, const qwl_mr_player_t *p)
 	UI_BarPart(bar, WP(3), f0, f1, d >= 0 ? COL_WIN : COL_LOSS, d >= 0 ? 1.0f : 0.45f);
 }
 
+// What stands in a player's rank when the game didn't move it, or hid it.
+static const char *Ms_Unrated(const qwl_matchrep_t *M, const qwl_mr_player_t *p)
+{
+	if (M->quick_play) return "QUICK PLAY";
+	if (!p->elo_before || !p->elo_after) return "UNRANKED GAME";
+	return p->placement_done ? "PLACEMENTS COMPLETE" : "PLACEMENT GAME";
+}
+
 // The players, a box a side (the winners' lit, WINNER by their name), the best
 // rated first: each on a slip (UI_PlayerSlip) — their portrait, their name
 // (the player of the match gold, the MVP badge beside) over their rating for
-// the game, and their rank as it left them (Ms_Rank).
+// the game, and their rank as it left them (Ms_Rank; in placement: said so).
 static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, float e)
 {
 	const qwl_mr_map_t *series = &MrSeries(M)->all;   // everyone who played, from every map
@@ -101,9 +109,8 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			lw = UI_TextAt(nx, cy + WP(14) - UI_CapHeight(rl) / 2, rl, "QWL RATING");   // their rating for the game, under the name
 			UI_TextAt(nx + lw + WP(10), cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
 			UI_Fill(Rect(rx - WP(20), s.y + WP(14), 1, s.h - WP(28)), COL_RULE_FAINT);
-			if (p->elo_before && p->elo_after) Ms_Rank(rx, cy, MS_RANK_W, p);
-			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE,
-			                M->quick_play ? "QUICK PLAY" : "UNRANKED GAME");
+			if (p->elo_before && p->elo_after && p->ranked) Ms_Rank(rx, cy, MS_RANK_W, p);
+			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Ms_Unrated(M, p));
 			if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), s.y, nw + WP(8), s.h / 2));
 			PopAlpha(o);
 			sy += MS_SLIP_H + MS_SLIP_GAP;

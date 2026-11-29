@@ -108,6 +108,12 @@ const char *FmtSeriesLen(int bestof, qbool fixed)
 	return fixed ? va("GAME OF %d", bestof) : va("BEST OF %d", bestof);
 }
 
+const char *FmtPlacement(int games, int of)
+{
+	if (of <= 0) return "Placement games under way";
+	return va("%d of %d placement games played", bound(0, games, of), of);
+}
+
 float KdRatio(int frags, int deaths)
 {
 	return deaths ? (float)frags / deaths : (float)frags;

@@ -52,6 +52,9 @@ const char *FmtAgo(double when);       // "3 DAYS AGO"; older, its date
 // A series' length as the pages say it: "BEST OF 3", "GAME OF 2" (fixed: every
 // map played), "" for a single map (bestof 1 or less).
 const char *FmtSeriesLen(int bestof, qbool fixed);
+// How far through a mode's placement: "2 of 5 placement games played" (games
+// kept to `of`); `of` not known (0 or less), "Placement games under way".
+const char *FmtPlacement(int games, int of);
 // localtime, guarded: *out the time t in your own zone; false (and *out
 // zeroed) when it can't be said.
 qbool LocalTm(time_t t, struct tm *out);
@@ -78,6 +81,10 @@ int  TierFor(int elo);                 // the signed-in player's tier (qwl_tier_
 int  TierByElo(int elo);               // ...anyone's, by points alone
 void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);   // the medallion; aura: Diamond and up, alive round it
 color_t RankColor(int rank, color_t rest);   // 1st gold, 2nd silver, 3rd bronze, the rest `rest`
+// A record, W-L: the wins green, the losses red, a dim dash between, px big,
+// right-aligned to `right`, its middle at cy (the ladder's, a placement
+// plate's). Returns its width. Main thread.
+float Draw_Record(float right, float cy, float px, int wins, int losses);
 color_t RarityColor(int rarity, int a);   // (0 common .. 4 mythic)
 const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
 const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)

@@ -6,8 +6,9 @@ QWLeague screen — PROFILE: MATCHES, the match history; and the match row the o
 #include "qwl_match.h"
 
 static int  hist_mode;                                // the history's filter: 0 every mode, else 1 + qwl_profile_mode_ids index...
-static int  hist_type;                                // ...0 every game type, else 1 + qwl_gtype_t
-const char *const prof_type_names[PROF_TYPES] = { "ALL GAME TYPES", "SOLO LADDER", "TEAM LADDER", "QUICK PLAY", "TOURNAMENTS" };
+static int  hist_type;                                // ...0 every game type, else 1 + a prof_type_ids index
+const char *const prof_type_names[PROF_TYPES] = { "ALL GAME TYPES", "RANKED", "QUICK PLAY", "TOURNAMENTS" };
+const qwl_gtype_t prof_type_ids[PROF_TYPES - 1] = { QWL_GT_SOLO, QWL_GT_QP, QWL_GT_TOURNEY };
 TRANSIENT static int  prof_match_ids[QWL_PROFILE_MATCHES];      // a row's match (its region's slot)
 TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][PROF_USER_LEN];   // single-opponent rows: who the name points at
 
@@ -93,7 +94,7 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 	// newest first, whatever order they came in; the mode filtered for only
 	for (i = 0; i < P->match_count && i < QWL_PROFILE_MATCHES; i++) {
 		if (hist_mode && strcmp(P->matches[i].mode, qwl_profile_mode_ids[hist_mode - 1])) continue;
-		if (hist_type && P->matches[i].type != (qwl_gtype_t)(hist_type - 1)) continue;
+		if (hist_type && P->matches[i].type != prof_type_ids[hist_type - 1]) continue;
 		for (j = rows; j > 0 && P->matches[order[j - 1]].when < P->matches[i].when; j--) order[j] = order[j - 1];
 		order[j] = i;
 		rows++;

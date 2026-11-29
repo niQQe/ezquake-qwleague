@@ -92,6 +92,18 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 	}
 }
 
+// Whether this is one of your placement games: a ladder series (not Quick
+// Play, not an arranged match's) while the session still has you unplaced in
+// its mode. Read as the map ends, before the series is recorded (that makes
+// your last one count you placed); the report says it for sure (Rs_ReportMine).
+static qbool Result_Placement(const qwl_mm_t *mt)
+{
+	int i;
+	if (mt->quick_play || mt->custom_lobby || mt->fixture_id || mt->prac_id) return false;
+	for (i = 0; i < mt->n_players; i++) if (mt->players[i].me) return !mt->players[i].ranked;
+	return false;
+}
+
 // A map of your match just ended (its server's intermission): its result
 // from the game — everyone on the server (bots too) with their side and
 // frags, the roster's portraits for those it has; the stats the client isn't
@@ -139,6 +151,7 @@ qbool Result_FromGame(const qwl_mm_t *mt)
 	strlcpy(r->map, host_mapname.string, sizeof(r->map));
 	strlcpy(r->mode, Match_ModeName(Match_SessionCode(mt)), sizeof(r->mode));   // (the session's: the queue's gone by the last map)
 	Result_Series(r, mt);
+	r->placement = Result_Placement(mt);
 	r->session = mt->session_id;
 	r->real = true;
 	r->over = mt->status >= QWL_SS_FINISHED;
@@ -182,6 +195,7 @@ void Result_FromSession(const qwl_mm_t *mt)
 	strlcpy(r->map, mt->n_series ? mt->series[last].map : "", sizeof(r->map));
 	strlcpy(r->mode, Match_ModeName(Match_SessionCode(mt)), sizeof(r->mode));
 	Result_Series(r, mt);
+	r->placement = Result_Placement(mt);
 	r->session = mt->session_id;
 	r->real = true;
 	r->over = true;
@@ -201,7 +215,7 @@ void Result_Refresh(const qwl_mm_t *mt)
 	result.over = result.over || mt->status >= QWL_SS_FINISHED;
 	if (result.over != was.over || result.winner != was.winner || result.won_us != was.won_us || result.won_them != was.won_them
 	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title)
-	    || result.report != was.report)
+	    || result.report != was.report || result.placement != was.placement)
 		After_Update(&result);
 }
 
@@ -279,6 +293,8 @@ void Result_Mock(int code, qwl_after_mock_t kind)
 	}
 	r->elo_delta = r->quick_play ? 0 : kind == AFTER_DEFEAT ? -14 : 18;   // (made up)
 	r->elo_known = kind != AFTER_MAP && !r->quick_play;
+	r->placement = !r->quick_play && MatchMock_Placement() != MOCK_PLACEMENT_NONE;
+	r->placement_done = MatchMock_Placement() == MOCK_PLACEMENT_LAST;
 	r->qwlr = kind == AFTER_MAP ? -1 : kind == AFTER_DEFEAT ? 0.7f + 0.4f * Hash01((int)seed) : 1.2f + 0.9f * Hash01((int)seed);
 	result_map[0] = '\0';
 }
@@ -317,7 +333,8 @@ static const qwl_mr_map_t *Rs_ReportMap(const qwl_matchrep_t *mr, const char *ma
 }
 
 // What the report says of you (the result row `me`, by name): your QWLR for
-// the series and, the server not having said it, your rating's move.
+// the series, the server not having said it your rating's move, and (a
+// rated series: its points on the report) whether it was a placement game.
 static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const char *me)
 {
 	int k;
@@ -325,6 +342,10 @@ static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const char 
 		const qwl_mr_player_t *m = &mr->players[k];
 		if (!Result_SameName(m->name, me)) continue;
 		if (m->rating >= 0 && isfinite(m->rating)) r->qwlr = m->rating;
+		if (!mr->quick_play && m->elo_before > 0 && m->elo_after > 0) {
+			r->placement = !m->ranked;
+			r->placement_done = m->placement_done;
+		}
 		if (!r->elo_known && m->elo_before > 0 && m->elo_after > 0) {
 			r->elo_delta = m->elo_after - m->elo_before;
 			r->elo_known = true;

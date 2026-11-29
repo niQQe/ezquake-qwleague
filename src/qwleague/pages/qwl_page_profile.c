@@ -70,6 +70,11 @@ void Draw_ProfSeasonDrop(qwl_rect_t box)
 	UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, Season_Index(&prof_sopt, prof_season), prof_drop == PDROP_SEASON);
 }
 
+int Prof_PlacementGames(void)
+{
+	return prof_season_now.state == QWL_LADDER_READY ? prof_season_now.placement_games : 0;
+}
+
 qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who)
 {
 	qwl_seasonp_t out;
@@ -281,11 +286,20 @@ static void Draw_Unranked(qwl_rect_t r, float cy, float em, const char *says)
 	UI_Paragraph(hx, cy - hh / 2, hint, hw, lh, says);   // centred on the plate
 }
 
-// Every mode they're ranked in, best first, as many as fit in r, under a
-// COMPETITIVE head, as rank plates: out from under the emblem (living, larger
-// than the plate) a band in the tier's colour (Draw_PlateBand); the mode over
-// the tier; its place on the ladder at its end. Ranked in none: an UNRANKED
-// plate (Draw_Unranked). own: the profile is yours.
+// A mode's place in the plates: ranked ones by points, best first, then
+// those still in placement, most played first.
+static qbool Ph_Before(const qwl_pmode_t *a, const qwl_pmode_t *b)
+{
+	if (a->placed != b->placed) return a->placed;
+	return a->placed ? a->elo > b->elo : a->wins + a->losses > b->wins + b->losses;
+}
+
+// Every mode they've played, as many as fit in r, under a COMPETITIVE head,
+// as rank plates: out from under the emblem (living, larger than the plate)
+// a band in the tier's colour (Draw_PlateBand); the mode over the tier; its
+// place on the ladder at its end. A mode still in placement (no tier yet,
+// the web's): grey, the unranked emblem, IN PLACEMENT, its record at the end.
+// Played in none: an UNRANKED plate (Draw_Unranked). own: the profile is yours.
 static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 {
 	int order[QWL_PROFILE_MODES], n = 0, i, j;
@@ -293,9 +307,9 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 	float head = r.y + PH_HEAD_Y, cy = (head + UI_CapHeight(hd) + WP(10) + r.y + r.h - PH_HEAD_Y) / 2;   // the plates centred under the heading
 	float em = min(WP(78), 2 * (cy - head - UI_CapHeight(hd)) - WP(4)), ph = em * 0.66f, tw = PH_PLATE_W, tg = WP(14), x = r.x;
 	hd.track = 0.3f; md.track = 0.25f; tn.track = 0.03f;
-	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // ranked, by points (insertion: seven at most)
+	for (i = 0; i < QWL_PROFILE_MODES; i++) {   // played, in Ph_Before's order (insertion: five at most)
 		if (!P->modes[i].played) continue;
-		for (j = n; j > 0 && P->modes[order[j - 1]].elo < P->modes[i].elo; j--) order[j] = order[j - 1];
+		for (j = n; j > 0 && Ph_Before(&P->modes[i], &P->modes[order[j - 1]]); j--) order[j] = order[j - 1];
 		order[j] = i;
 		n++;
 	}
@@ -306,8 +320,9 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 		return;
 	}
 	for (i = 0; i < n; i++) {
-		int ti = TierByElo(P->modes[order[i]].elo);
-		color_t tc = QWL_RGB(tiers[ti].hex, 255);
+		const qwl_pmode_t *pm = &P->modes[order[i]];
+		int ti = TierByElo(pm->elo);
+		color_t tc = pm->placed ? QWL_RGB(tiers[ti].hex, 255) : COL_UNRANKED;
 		qwl_rect_t pl = Rect(x + em / 2, cy - ph / 2, tw - em / 2, ph);   // from the emblem's middle
 		float tx = x + em + WP(10), ty = cy - (UI_CapHeight(md) + WP(9) + UI_CapHeight(tn)) / 2;
 		if (x + tw > r.x + r.w) {   // no room for this one: how many more
@@ -316,19 +331,20 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 		}
 		Draw_PlateBand(pl, tc);
 		// the emblem over its left end, larger than it
-		Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
-		{   // its place on the ladder at the plate's end, in the place's colour
-			const qwl_pmode_t *pm = &P->modes[order[i]];
+		if (pm->placed) Draw_TierBadge(Rect(x, cy - em / 2, em, em), ti, true);
+		else UI_Pic(Rect(x, cy - em / 2, em, em), "tier-unranked", 1.0f);
+		{   // its place on the ladder at the plate's end, in the place's colour (in placement: its record)
 			qwl_text_t rk = THead(WP(26), RankColor(pm->rank, COL_WHITE));
 			float rw = 0;
-			if (pm->rank > 0) {
+			if (!pm->placed) rw = Draw_Record(pl.x + pl.w - WP(4), cy, WP(22), pm->wins, pm->losses) + WP(14);
+			else if (pm->rank > 0) {
 				const char *rs = va("#%d", pm->rank);
 				rw = UI_TextWidth(rk, rs) + WP(14);
 				UI_TextAt(pl.x + pl.w - WP(4) - UI_TextWidth(rk, rs), cy - UI_CapHeight(rk) / 2, rk, rs);
 			}
 			UI_TextAt(tx, ty, md, UI_Upper(ProfModeLabel(order[i])));
-			tn.color = COL_WHITE;
-			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, pl.x + pl.w - rw - tx, tiers[ti].label);
+			tn.color = pm->placed ? COL_WHITE : COL_FG_2;
+			UI_TextFit(tx, ty + UI_CapHeight(md) + WP(9), tn, pl.x + pl.w - rw - tx, pm->placed ? tiers[ti].label : "IN PLACEMENT");
 		}
 		x += tw + tg;
 	}
@@ -344,7 +360,7 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	float by = card.y + (card.h - banh) / 2, x;
 	qwl_rect_t ban = Rect(r.x + PH_CARD / 2, by, r.w - PH_CARD / 2, banh);   // from behind the card's middle to the right edge
 	int mm = ProfileMainMode(P), ti = TierByElo(P->modes[mm].elo);
-	color_t tier = QWL_RGB(tiers[ti].hex, 255);   // their main mode's: the card's light
+	color_t tier = P->modes[mm].placed ? QWL_RGB(tiers[ti].hex, 255) : COL_UNRANKED;   // their main mode's: the card's light
 
 	// the banner: its body, rounded, out from behind the card
 	UI_Card(ban, COL_ROW);

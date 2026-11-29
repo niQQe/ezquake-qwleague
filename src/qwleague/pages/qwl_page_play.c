@@ -431,17 +431,35 @@ static float Sc_Piece(float e, float *x)
 	return PushAlpha(e);
 }
 
-// How the picked mode's going lately (your profile's last matches in it):
+// How the picked mode's going lately (your profile's last ranked matches in
+// it this season, not Quick Play's or a season gone by):
 // the last SC_FORM, newest first; the streak (+ won, - lost in a row).
 typedef struct { int n, streak; const qwl_pmatch_t *m[SC_FORM]; } sc_form_t;
 
+TRANSIENT static qwl_season_t sc_season;   // a snapshot (QWLA_CacheGet copies only what's newer): the season on now
+
+// How many placement games a season's mode starts with (0: not known yet).
+static int Sc_PlacementGames(void)
+{
+	QWL_API_Season(&sc_season);
+	return sc_season.state == QWL_LADDER_READY ? sc_season.placement_games : 0;
+}
+
+// When the season on now began (0: none on, or not known yet: every game counts).
+static double Sc_SeasonStart(void)
+{
+	QWL_API_Season(&sc_season);
+	return sc_season.state == QWL_LADDER_READY && sc_season.number > 0 ? sc_season.starts_at : 0;
+}
+
 static void Sc_Form(const qwl_profile_t *P, const char *mode, sc_form_t *f)
 {
+	double since = Sc_SeasonStart();
 	int i;
 	memset(f, 0, sizeof(*f));
 	for (i = 0; i < P->match_count && f->n < SC_FORM; i++) {
 		const qwl_pmatch_t *m = &P->matches[i];
-		if (strcasecmp(m->mode, mode)) continue;
+		if (strcasecmp(m->mode, mode) || m->type != QWL_GT_SOLO || m->when < since) continue;   // (the ladder's, this season's)
 		if (abs(f->streak) == f->n && (f->streak == 0 || (f->streak > 0) == m->won)) f->streak += m->won ? 1 : -1;   // unbroken so far: it grows
 		f->m[f->n++] = m;
 	}
@@ -544,7 +562,8 @@ static float Sc_Stat(float x, float y, const char *value, color_t c, const char 
 
 // Where you stand in mode mi, under your name: your tier, then your points
 // and your place on its ladder (in the place's colour), a rule between.
-// Not played in it: the unranked badge, and said so.
+// Not played in it: the unranked badge, and said so; still in placement: the
+// same badge, IN PLACEMENT, how far through it you are.
 static void Sc_Standing(float x, float y, const qwl_pmode_t *pm, int mi, float t)
 {
 	qwl_text_t tn = TLabel(SC_TIER_PX, COL_FG_2), un = TLabel(WP(11), COL_FG_2);
@@ -558,6 +577,11 @@ static void Sc_Standing(float x, float y, const qwl_pmode_t *pm, int mi, float t
 		UI_Pic(badge, "tier-unranked", 1.0f);
 		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, "UNRANKED");
 		UI_TextAt(nx, py + pc / 2 - UI_CapHeight(un) / 2, un, "NO RANKED GAMES IN THIS MODE YET");
+	}
+	else if (!pm->placed) {
+		UI_Pic(badge, "tier-unranked", 1.0f);
+		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, "IN PLACEMENT");
+		UI_TextAt(nx, py + pc / 2 - UI_CapHeight(un) / 2, un, UI_Upper(FmtPlacement(pm->wins + pm->losses, Sc_PlacementGames())));
 	}
 	else {
 		int ti = TierByElo(pm->elo);

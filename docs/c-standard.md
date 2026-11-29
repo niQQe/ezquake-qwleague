@@ -836,7 +836,7 @@ the other `*A` calls take the ANSI code page, not UTF-8:
   - `qwl_widgets.c`, `qwl_ui_components.c`: widgets and components;
   - `qwl_anim.c`: easing, clocks;
   - `qwl_fmt.c`: text from data;
-  - `qwl_tier.c`: tiers, ranks, rarity;
+  - `qwl_tier.c`: tiers, ranks, records, rarity;
   - `qwl_mapshot.c`: sides, scores, map shots, pressable names;
   - `qwl_fetch.c`: fetch states, empty panels;
   - `qwl_side.c`: side panels.
@@ -948,8 +948,9 @@ construction, not by optimisation later.
     `Draw_SeriesScore`, `FmtSeriesLen`.
   - **Map shots and names:** `Draw_MapShot` + `ShotBoard_Init` +
     `Draw_ShotBoard`, `qwl_names_t` (pressable names).
-  - **Formatting and data:** `RankColor`, `RarityColor`, `LocalTm`,
-    `DayKey`, `KdRatio`, `qwl_continents`, `Draw_Embers`, `Me_Now`.
+  - **Formatting and data:** `RankColor`, `RarityColor`, `Draw_Record`,
+    `FmtPlacement`, `LocalTm`, `DayKey`, `KdRatio`, `qwl_continents`,
+    `Draw_Embers`, `Me_Now`.
 
   If one doesn't fit, extend it backward-compatibly rather than writing a
   local twin.

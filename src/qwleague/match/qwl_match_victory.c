@@ -638,15 +638,20 @@ static void Su_Bar(color_t c, const victory_elo_t *v, float e, float flash)
 }
 
 
-// The middle, a Quick Play game's (no rating at stake: no tier, no Elo, no
-// way to the next): what it was, lit from above as the emblem is, then what
-// that means under it (the website's words).
+// The middle, a game with no rating to show (no tier, no Elo, no way to the
+// next): a Quick Play game's (none at stake), a placement game's (yours
+// hidden till they're done): what it was, lit from above as the emblem is,
+// then what that means under it (the website's words).
 #define SU_QP_PX      72      // what it was this big; what it means this big, this far under it
 #define SU_QP_BODY_PX 18
 #define SU_QP_GAP     22
 
-static void Su_Unrated(float e1, float e2)
+static void Su_Unrated(const qwl_result_t *r, float e1, float e2)
 {
+	const char *title = r->quick_play ? "QUICK PLAY" : r->placement_done ? "PLACEMENTS COMPLETE" : "PLACEMENT MATCH";
+	const char *body = r->quick_play ? "This match doesn't move your ladder rating."
+	                 : r->placement_done ? "Your rank has been decided - it's revealed as you continue."
+	                 : "Your points stay hidden until your placements are done.";
 	float cx = CW / 2, cy = CH * SU_EMBLEM_Y, o;
 	qwl_text_t tt = THead(SU_QP_PX, COL_WHITE), bt = TBody(SU_QP_BODY_PX, COL_FG_DIM);
 	tt.track = 0.04f;
@@ -655,13 +660,12 @@ static void Su_Unrated(float e1, float e2)
 		UI_PicTint(Rect(cx - SU_EMBLEM * 0.55f, 0, SU_EMBLEM * 1.1f, cy), "light-band", COL_WHITE, 0.16f * e1);
 		UI_BlendNormal();
 		o = PushAlpha(e1);
-		UI_TextBox(Rect(0, cy - SU_QP_PX / 2 + SU_RISE * (1 - e1), CW, SU_QP_PX), tt, HA_CENTER, VA_MIDDLE, "QUICK PLAY");
+		UI_TextBox(Rect(0, cy - SU_QP_PX / 2 + SU_RISE * (1 - e1), CW, SU_QP_PX), tt, HA_CENTER, VA_MIDDLE, title);
 		PopAlpha(o);
 	}
 	if (e2 > 0) {
 		o = PushAlpha(e2);
-		UI_TextBox(Rect(0, cy + SU_QP_PX / 2 + SU_QP_GAP, CW, SU_QP_BODY_PX + 4), bt, HA_CENTER, VA_MIDDLE,
-		           "This match doesn't move your ladder rating.");
+		UI_TextBox(Rect(0, cy + SU_QP_PX / 2 + SU_QP_GAP, CW, SU_QP_BODY_PX + 4), bt, HA_CENTER, VA_MIDDLE, body);
 		PopAlpha(o);
 	}
 }
@@ -696,7 +700,7 @@ static void Su_Draw(const qwl_result_t *r, qbool won, color_t c, float s)
 {
 	static const match_button_t buttons[] = { { HIT_AFTER_REQUEUE, BTN_MUTED, "REQUEUE" }, { HIT_AFTER_NEXT, BTN_PRIMARY, "NEXT" } };
 	float way_on = 0.9f;
-	if (r->quick_play) Su_Unrated(ArriveIn(s, 0, SU_IN_T), ArriveIn(s, 0.15f, SU_IN_T));
+	if (r->quick_play || r->placement) Su_Unrated(r, ArriveIn(s, 0, SU_IN_T), ArriveIn(s, 0.15f, SU_IN_T));
 	else way_on = Su_Rated(r, won, c, s);
 	Su_Title(r, won, c, ArriveIn(s, 0.1f, SU_IN_T));
 	Su_Qwlr(r, ArriveIn(s, 0.4f, SU_IN_T), ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));

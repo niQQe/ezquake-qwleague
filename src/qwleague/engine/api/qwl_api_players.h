@@ -15,7 +15,8 @@ typedef struct {
 	char country[4];
 	char avatar[32];    // web avatar id ("avatar-14", "default-2", "" = default)
 	char cover[32], frame[32];   // equipped cosmetics, "" = none
-	int  elo, wins, losses, matches;
+	int  elo, wins, losses, matches;   // elo 0: still in placement (the server sends none)
+	qbool ranked;       // past placement: holds a place (else listed after, its place "?")
 	char form[6];       // last results, oldest first: "WWWLW"
 } qwl_lrow_t;
 
@@ -34,7 +35,7 @@ typedef struct {
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
 // ladder standing) + /api/user/<name>/matches (recent series) +
 // .../achievements (how many earned, the first few).
-#define QWL_PROFILE_MODES   7     // in qwl_profile_mode_ids order
+#define QWL_PROFILE_MODES   5     // in qwl_profile_mode_ids order (the ladders on now: the team ladders are retired, ADR 0011)
 #define QWL_PROFILE_MATCHES 50   // the web profile loads 50; summaries use the last 30 per mode
 extern const char *qwl_profile_mode_ids[QWL_PROFILE_MODES];
 
@@ -42,6 +43,7 @@ typedef struct {
 	int   elo, wins, losses, peak;
 	int   rank, country_rank;      // 0 = unranked
 	qbool played;
+	qbool placed;                  // played and past placement: its elo and tier are real (else elo 0, unsent)
 	float qwlr;                    // < 0 = none
 } qwl_pmode_t;
 

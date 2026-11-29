@@ -211,8 +211,9 @@ void MrAddLine(qwl_mr_player_t *o, const qwl_mr_player_t *p)
 // The series as one map: everyone who played any of it on the side they
 // played (the report's own list is its last map's, a bot there sideless),
 // their lines added up, their rating the mean of their maps' (the brain's rule
-// for the series' awards), their points from the report's list; and each
-// side's lines added up. Built once a snapshot (its id and gen), not a frame.
+// for the series' awards), their points and placement from the report's list;
+// and each side's lines added up. Built once a snapshot (its id and gen), not
+// a frame.
 const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
 {
 	TRANSIENT static qwl_mr_series_t cache;
@@ -256,6 +257,8 @@ const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
 			if (strcasecmp(MrWho(p), MrWho(q))) continue;
 			q->elo_before = p->elo_before;
 			q->elo_after = p->elo_after;
+			q->ranked = p->ranked;
+			q->placement_done = p->placement_done;
 			if (!q->avatar[0]) strlcpy(q->avatar, p->avatar, sizeof(q->avatar));
 		}
 	}

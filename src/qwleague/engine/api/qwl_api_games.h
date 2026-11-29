@@ -19,6 +19,7 @@ typedef struct {
 	int    number;              // 0: none on
 	char   name[48];
 	double starts_at, ends_at;  // unix seconds; ends_at 0: no end set yet
+	int    placement_games;     // a mode's first this many games of a season are placement (0: not said)
 	char   error[QWL_ERROR_LEN];
 } qwl_season_t;
 
@@ -188,6 +189,8 @@ typedef struct {
 	int   kills[QWL_WEAPONS];  // each weapon's kills (qwl_weapon_ids' order)
 	float rating;                  // < 0 = none
 	int   elo_before, elo_after;   // 0 = unrated
+	qbool ranked;                  // the series counted past their placement (else its points are hidden)...
+	qbool placement_done;          // ...or was their last placement game: where their rank is decided
 } qwl_mr_player_t;
 typedef struct {
 	char  map[QWL_MAP_NAME], mvp[40];

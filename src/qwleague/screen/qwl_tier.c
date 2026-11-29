@@ -120,12 +120,31 @@ void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura)
 }
 
 // ---------------------------------------------------------------------------
-// placings and rarities
+// placings, records and rarities
 
 // Placings: gold, silver, bronze; everyone else `rest`.
 color_t RankColor(int rank, color_t rest)
 {
 	return rank == 1 ? COL_GOLD : rank == 2 ? COL_SILVER : rank == 3 ? COL_BRONZE : rest;
+}
+
+#define REC_DASH_GAP 0.53f   // a record's dash: this much of its size more room than its own width...
+#define REC_DASH_IN  0.27f   // ...set this much of it in from the losses
+
+float Draw_Record(float right, float cy, float px, int wins, int losses)
+{
+	qwl_text_t w = THead(px, COL_WIN), d = THead(px, COL_FG_DIM), l = THead(px, COL_LOSS);
+	char ws[12], ls[12];
+	float lw, dw, ww;
+	snprintf(ws, sizeof(ws), "%d", wins);
+	snprintf(ls, sizeof(ls), "%d", losses);
+	lw = UI_TextWidth(l, ls);
+	dw = UI_TextWidth(d, "-") + px * REC_DASH_GAP;
+	ww = UI_TextWidth(w, ws);
+	UI_TextAt(right - lw, cy - UI_CapHeight(l) / 2, l, ls);
+	UI_TextAt(right - lw - dw + px * REC_DASH_IN, cy - UI_CapHeight(d) / 2, d, "-");
+	UI_TextAt(right - lw - dw - ww, cy - UI_CapHeight(w) / 2, w, ws);
+	return lw + dw + ww;
 }
 
 // Item rarity (common, rare, epic, legendary, mythic), as the web's palette.

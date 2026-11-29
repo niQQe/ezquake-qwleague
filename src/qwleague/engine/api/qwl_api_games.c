@@ -300,7 +300,7 @@ static void Live_Player(json_t *e, json_t *p, int t, qwl_live_player_t *q, int m
 	QWLA_CopyStr(p, "avatar_id", q->avatar, sizeof(q->avatar));
 	q->user_id = QWLA_JInt(p, "user_id");
 	q->team = t;
-	q->elo = QWLA_JInt(p, "elo");
+	q->elo = json_is_false(json_object_get(p, "ranked")) ? 0 : QWLA_JInt(p, "elo");   // (in placement: provisional, never shown)
 	q->frags = QWLA_JIntOr(json_object_get(p, "frags"), -1);
 	snprintf(uid, sizeof(uid), "%d", q->user_id);
 	for (k = 0; k < QWL_FEED_MAPS; k++) {
@@ -378,10 +378,13 @@ static qwla_cache_t kc_lives = QWLA_CACHE_LIVE(qwl_lives_t, Parse_Lives, 5);
 
 // ---- the season
 
+#define SEASON_PLACEMENT_MAX 100   // a season's placement this many games long at most (the server's word kept sane)
+
 static void Parse_Season(json_t *r, void *out)
 {
 	qwl_season_t *S = (qwl_season_t *)out;
 	json_t *s = json_object_get(r, "season");
+	S->placement_games = bound(0, QWLA_JInt(r, "placement_games"), SEASON_PLACEMENT_MAX);   // (said with no season on too)
 	if (!json_is_object(s)) return;   // none on
 	S->number = max(0, QWLA_JInt(s, "number"));
 	QWLA_CopyStr(s, "name", S->name, sizeof(S->name));
@@ -584,6 +587,8 @@ static void ParseMrPlayer(json_t *p, json_t *raw, qwl_mr_player_t *o)
 	o->rating = QWLA_JNum(p, "rating", -1);
 	o->elo_before = QWLA_JInt(p, "elo_before");
 	o->elo_after = QWLA_JInt(p, "elo_after");
+	o->ranked = !json_is_false(json_object_get(p, "ranked"));
+	o->placement_done = json_is_true(json_object_get(p, "placement_complete"));
 	if (!raw) raw = json_object_get(p, "raw");
 	if (!raw) return;
 	st = json_object_get(raw, "stats"); dmg = json_object_get(raw, "dmg");

@@ -111,6 +111,7 @@ static void MM_Players(json_t *r, int me)
 		QWLA_CopyStr(e, "cover_id", p->cover, sizeof(p->cover));
 		QWLA_CopyStr(e, "country", p->country, sizeof(p->country));
 		p->elo = QWLA_JInt(e, "elo");
+		p->ranked = json_is_true(json_object_get(e, "ranked"));
 		p->team = QWLA_JSide(e, "team");
 		p->ready = json_is_true(json_object_get(e, "ready"));
 		p->connected = json_is_number(json_object_get(e, "connected_at"));

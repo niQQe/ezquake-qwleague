@@ -892,7 +892,7 @@ static void Ser_FromSession(qwl_live_t *g, const qwl_mm_t *mt)
 		strlcpy(p->username, pl->name, sizeof(p->username));
 		strlcpy(p->avatar, pl->avatar, sizeof(p->avatar));
 		p->team = pl->team;
-		p->elo = pl->elo;
+		p->elo = pl->ranked ? pl->elo : 0;   // (in placement: provisional, never shown)
 		p->frags = -1;
 		for (k = 0; k < QWL_FEED_MAPS; k++) p->map_frags[k] = -1;
 		g->player_count++;
@@ -925,7 +925,7 @@ static void Ser_Mock(qwl_live_t *g)
 		strlcpy(p->username, ro->p[i].name, sizeof(p->username));
 		strlcpy(p->avatar, ro->p[i].avatar, sizeof(p->avatar));
 		p->team = team;
-		p->elo = ro->p[i].elo;
+		p->elo = ro->p[i].ranked ? ro->p[i].elo : 0;
 		p->frags = base - i % 4 * 3 + (int)(4 * sin(UI_AnimTime() * 0.3 + i));
 		for (k = 0; k < QWL_FEED_MAPS; k++) p->map_frags[k] = -1;
 		p->map_frags[0] = base + (team == 1 ? 6 : 0) - i % 4 * 3;

@@ -27,6 +27,7 @@ typedef struct {
 	int   user_id;          // < 0 while hidden (the ready check masks everyone but you)
 	char  name[40], avatar[64], cover[48], country[4];   // cover: the equipped cover ("" none)
 	int   elo, team;        // elo 0: hidden
+	qbool ranked;           // past placement in the mode (else its elo is provisional: never shown)
 	qbool ready, connected, masked, me;
 	qbool captain;          // an arranged match's: their side's match captain (who holds its veto)
 	signed char antilag;    // ...their answer to its antilag vote: 1 yes, -1 no, 0 none yet

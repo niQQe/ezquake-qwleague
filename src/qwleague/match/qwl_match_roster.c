@@ -44,6 +44,7 @@ static void Roster_Live(const qwl_mm_t *mt)
 				strlcpy(w->avatar, pl->avatar, sizeof(w->avatar));
 				strlcpy(w->cover, pl->cover, sizeof(w->cover));
 				w->elo = pl->elo;
+				w->ranked = pl->ranked;
 				w->uid = pl->user_id > 0 ? pl->user_id : 0;
 				w->me = pl->me;
 				w->captain = pl->captain;
@@ -69,6 +70,7 @@ static void Roster_Mock(int n)
 		strlcpy(w->avatar, w->me ? me.avatar_id : va("avatar-%d", 1 + (int)(Hash01(seed + p * 53) * 60)), sizeof(w->avatar));
 		strlcpy(w->cover, w->me ? me.cover_id : va("cover-%d", 1 + (int)(Hash01(seed + p * 31) * 40)), sizeof(w->cover));
 		w->elo = w->me ? me.elo : 900 + (int)(Hash01(seed + p * 97) * 1500);
+		w->ranked = true;
 		w->uid = -(p + 1);   // (made up: in voice only as qwl_mock voice has them)
 		w->captain = false;
 	}

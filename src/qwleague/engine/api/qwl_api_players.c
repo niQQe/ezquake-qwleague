@@ -35,6 +35,7 @@ static void Parse_Ladder(json_t *root, void *o)
 		QWLA_CopyStr(e, "cover_id", r->cover, sizeof(r->cover));
 		QWLA_CopyStr(e, "frame_id", r->frame, sizeof(r->frame));
 		r->elo = QWLA_JInt(e, "elo");
+		r->ranked = !json_is_false(json_object_get(e, "ranked"));   // (a past season's archive: all ranked, unsaid)
 		r->wins = QWLA_JInt(e, "wins");
 		r->losses = QWLA_JInt(e, "losses");
 		r->matches = QWLA_JInt(e, "matches");
@@ -76,7 +77,7 @@ void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder
 // snapshot a player (the one up, the ones about to be: a hovered name is
 // fetched ahead, so opening it is instant)
 
-const char *qwl_profile_mode_ids[QWL_PROFILE_MODES] = { "1on1", "aim", "2on2", "4on4", "4on4x", "2on2at", "4on4at" };
+const char *qwl_profile_mode_ids[QWL_PROFILE_MODES] = { "1on1", "aim", "2on2", "4on4", "4on4x" };
 
 static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 {
@@ -148,6 +149,7 @@ static void ParseModes(json_t *modes, qwl_pmode_t *out)
 		pm->rank = QWLA_JInt(m, "rank");
 		pm->country_rank = QWLA_JInt(m, "country_rank");
 		pm->played = json_is_true(json_object_get(m, "played"));
+		pm->placed = pm->played && json_is_integer(json_object_get(m, "elo"));
 		pm->qwlr = QWLA_JNum(m, "qwlr", -1);
 	}
 }

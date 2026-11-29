@@ -39,6 +39,7 @@ LEAVE LOBBY at the bottom right across from your team's voice, its refusals wher
 #define ROOM_NAME_GAP 20      // ...their name this far off it...
 #define ROOM_NAME_W   300     // ...in this much room at most...
 #define ROOM_ELO_GAP  6       // ..."ELO" this far after its number
+#define ROOM_PLACEMENT "IN PLACEMENT"   // ...in its place, grey, for a player still in placement
 #define ROOM_GRID_W   1080    // the maps between the sides: in this much of the width at most, kept this far off the sides' names
 #define ROOM_GRID_CLEAR 48
 #define ROOM_FRAME_UP   17    // the title's frame (measured off Overwatch's): its run over the title this far above its middle...
@@ -252,11 +253,13 @@ static void Room_SideText(int n, qwl_text_t *nt, qwl_text_t *et)
 }
 
 // ...the elo's line ("1,234 ELO"): its width (an arranged match's: no
-// ratings shown, the web's; its captain's CAPTAIN in their place).
-static float Room_EloW(qwl_text_t et, int elo)
+// ratings shown, the web's; its captain's CAPTAIN in their place; still in
+// placement: IN PLACEMENT, its elo provisional).
+static float Room_EloW(qwl_text_t et, const qwl_match_player_t *pl)
 {
 	if (Match_Arranged()) return UI_TextWidth(et, "CAPTAIN");
-	return UI_TextWidth(et, FmtThousands(elo)) + ROOM_ELO_GAP + UI_TextWidth(et, "ELO");
+	if (!pl->ranked) return UI_TextWidth(et, ROOM_PLACEMENT);
+	return UI_TextWidth(et, FmtThousands(pl->elo)) + ROOM_ELO_GAP + UI_TextWidth(et, "ELO");
 }
 
 // How far in from its edge of the screen a side reaches: its portraits and
@@ -268,7 +271,7 @@ static float Room_SideReach(const qwl_roster_t *ro, int first, int n)
 	int i;
 	Room_SideText(n, &nt, &et);
 	for (i = first; i < first + n; i++) {
-		float nw = UI_TextWidth(nt, QwPlain(ro->p[i].name)), ew = Room_EloW(et, ro->p[i].elo);
+		float nw = UI_TextWidth(nt, QwPlain(ro->p[i].name)), ew = Room_EloW(et, &ro->p[i]);
 		nw = min((float)ROOM_NAME_W, nw);
 		w = max(w, max(nw, ew));
 	}
@@ -283,9 +286,10 @@ float Room_GridW(const qwl_roster_t *ro)
 }
 
 // A side: a player a row, a square portrait framed in the side's colour and
-// their name, their elo under it in their tier's colour (an arranged
-// match's: no ratings, its captain's CAPTAIN); yours on the left
-// (portrait first), theirs on the right (name first), evenly down it.
+// their name, their elo under it in their tier's colour (an arranged match's:
+// no ratings, its captain's CAPTAIN; one in placement: IN PLACEMENT); yours
+// on the left (portrait first), theirs on the right (name first), evenly
+// down it.
 static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right, int first, int n, float e)
 {
 	qwl_match_side_t sd = Match_Side(right);
@@ -304,13 +308,17 @@ static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right,
 		qbool rated = !Match_Arranged(), line = rated || ro->p[p].captain;   // (an arranged match's: no ratings; its captain said)
 		float ty = ry + (fs - nh - (line ? gap + eh : 0)) / 2;
 		float tx = right ? face.x - ROOM_NAME_GAP - ROOM_NAME_W : face.x + face.w + ROOM_NAME_GAP;
-		float ex = right ? face.x - ROOM_NAME_GAP - Room_EloW(et, elo) : tx;
+		float ex = right ? face.x - ROOM_NAME_GAP - Room_EloW(et, &ro->p[p]) : tx;
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
 		MatchFx_KitFrame(face, MatchFx_KitRadius(face), &sd);   // its frame, a gap off it, the corners parallel
 		if (!right) MatchVoice_Face(face, p);   // yours: ringed as they talk, their voice's state
 		UI_TextBox(Rect(tx, ty, ROOM_NAME_W, nh), nt, right ? HA_RIGHT : HA_LEFT, VA_MIDDLE, QwPlain(ro->p[p].name));
 		if (!rated) {
 			if (line) UI_TextAt(right ? face.x - ROOM_NAME_GAP - UI_TextWidth(cap, "CAPTAIN") : tx, ty + nh + gap, cap, "CAPTAIN");
+			continue;
+		}
+		if (!ro->p[p].ranked) {   // its elo provisional: not shown (the web's)
+			UI_TextAt(ex, ty + nh + gap, lt, ROOM_PLACEMENT);
 			continue;
 		}
 		et.color = QWL_RGB(tiers[ro->p[p].me ? TierFor(elo) : TierByElo(elo)].hex, 255);   // under the name its elo in its tier's colour, "ELO" after it in grey

@@ -56,10 +56,16 @@ const qwl_progress_mock_t progress_mock = {
 };
 #define MK_RANKUP_ELO 1758   // qwl_mock victory rankup's: its +18 from 1740 (Diamond) over Master's line
 static qbool mock_rankup;   // ...asked for
+static qwl_mock_placement_t mock_placement;   // qwl_mock victory placement / placed
 
 int MatchMock_Elo(void)
 {
 	return mock_rankup ? MK_RANKUP_ELO : progress_mock.elo;
+}
+
+qwl_mock_placement_t MatchMock_Placement(void)
+{
+	return mock_placement;
 }
 
 // The progression's, made up: the mastery families as the API has them (their
@@ -134,6 +140,7 @@ void MatchMock_Persist(qwl_persist_t *p)
 	PERSIST(p, mk_end);
 	PERSIST(p, mock_achs);
 	PERSIST(p, mock_rankup);
+	PERSIST(p, mock_placement);
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +207,7 @@ void MatchMock_EndThink(void)
 // the command's words
 
 // The words that aren't a mode.
-static const char *const mock_flags[] = { "clan", "black", "shots", "hold", "defeat", "lineup", "rankup", "quick" };
+static const char *const mock_flags[] = { "clan", "black", "shots", "hold", "defeat", "lineup", "rankup", "quick", "placement", "placed" };
 #define MOCK_FLAGS ((int)(sizeof(mock_flags) / sizeof(mock_flags[0])))
 
 // Whether `word` is among the command's words from `from` on.
@@ -315,12 +322,14 @@ static void Mock_Idle(int unused)
 // What comes after a map, made up: mid-series, or the series over, won, lost
 // or won by forfeit; [mode]'s (else the picked one's); `rankup`: its Elo
 // crossing into a higher tier (the promotion's beats on the summary);
-// `quick`: a Quick Play game (one map, no rating).
+// `quick`: a Quick Play game (one map, no rating); `placement`: one of your
+// placement games (no points, no tier); `placed`: your last one.
 static void Mock_After(int kind)
 {
 	const char *other;
 	int mode = Mock_ModeArg(2, &other);
 	mock_rankup = Mock_Has(2, "rankup");
+	mock_placement = Mock_Has(2, "placed") ? MOCK_PLACEMENT_LAST : Mock_Has(2, "placement") ? MOCK_PLACEMENT_GAME : MOCK_PLACEMENT_NONE;
 	mode = mode >= 0 ? mode : Match_BaseOf(Match_Picked() & ~MATCH_QUICK);
 	if (Mock_Has(2, "quick")) mode |= MATCH_QUICK;
 	mk_score.since = 0;
@@ -470,7 +479,7 @@ static void Mock_Usage(void)
 		strlcat(s, qwl_modes[i].id, sizeof(s));
 	}
 	strlcat(s, "] [clan [black]] [seconds: a queue state that long from now] ", sizeof(s));
-	strlcat(s, "(victory: [rankup] [quick]; end, potg: [match] [defeat]; ", sizeof(s));
+	strlcat(s, "(victory: [rankup] [quick] [placement | placed]; end, potg: [match] [defeat]; ", sizeof(s));
 	strlcat(s, "potg: [lineup]; progress: [defeat] [0-3])\n", sizeof(s));
 	Com_Printf("%s", s);
 }

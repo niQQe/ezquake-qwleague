@@ -132,6 +132,9 @@ typedef struct {
 } qwl_progress_mock_t;
 extern const qwl_progress_mock_t progress_mock;
 int MatchMock_Elo(void);   // the mock's Elo after the match (progress_mock's; qwl_mock victory rankup: over a tier's line)
+// qwl_mock victory placement / placed: the mock's series one of your placement games, your last one
+typedef enum { MOCK_PLACEMENT_NONE, MOCK_PLACEMENT_GAME, MOCK_PLACEMENT_LAST } qwl_mock_placement_t;
+qwl_mock_placement_t MatchMock_Placement(void);
 // The progression's numbers (qwl_match_progress.c draws them): your mastery
 // families — the career's, then the arsenal's (a weapon's kills) — as each
 // stood before the match and what it added, and the achievements it unlocked
@@ -184,6 +187,7 @@ void  Lobby_Persist(qwl_persist_t *p);
 typedef struct {
 	char  name[40], avatar[64], cover[48];
 	int   elo;
+	qbool ranked;   // past placement in the mode (else its elo is provisional: never shown)
 	int   uid;    // their account (0: hidden; the mock's made up, < 0: in voice only as qwl_mock voice has them)
 	qbool me;
 	qbool captain;   // an arranged match's: their side's match captain (who holds its veto)
@@ -289,6 +293,8 @@ typedef struct {
 	int   elo_delta;              // the series over: your rating's move...
 	qbool elo_known;              // ...if the server's said it
 	qbool quick_play;             // a Quick Play game: no rating at stake (none to wait for)
+	qbool placement;              // one of your placement games: your points hidden, no tier, no rank-up (the web's)...
+	qbool placement_done;         // ...your last one: where your rank is decided
 	float qwlr;                   // the series over: your QWLR over it (< 0: not known; the demos' analysis brings it)
 	int   report;                 // ...its match report (MatchReport_Open; 0: none: not in yet, or a mock's without one)
 } qwl_result_t;

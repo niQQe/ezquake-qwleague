@@ -163,7 +163,8 @@ static void Draw_NameLine(float x, float y, qwl_text_t t, const char *name, cons
 // their colour; rounded where it ends the row, square where it meets the
 // rest), the tier's emblem and the points, the portrait, the name and the
 // tier's name, then games, W-L and win rate, the last five at its end. Yours
-// edged in the accent.
+// edged in the accent. Still in placement (listed after the ranked): its
+// place "?", the unranked emblem, no points, IN PLACEMENT for its tier.
 #define LR_H      58
 #define LR_GAP    6
 #define LR_RANK_W 66
@@ -179,7 +180,8 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 {
 	qbool hot = UI_Hover() == id;
 	int ti = TierByElo(p->elo);
-	color_t pc = rank <= 3 ? RankColor(rank, COL_FG) : COL_FG, plate = me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW;
+	color_t tc = p->ranked ? QWL_RGB(tiers[ti].hex, 255) : COL_UNRANKED;
+	color_t pc = p->ranked && rank <= 3 ? RankColor(rank, COL_FG) : COL_FG, plate = me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW;
 	float cy, x1, x2, x3, x4;
 	qwl_rect_t place, pts, face, name, rest;
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
@@ -205,11 +207,13 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	UI_Card(place, pc);
 	UI_Fill(Rect(UI_SnapX(place.x + QWL_RADIUS_SOFT), row.y, x1 - UI_SnapX(place.x + QWL_RADIUS_SOFT), row.h), pc);
 
-	UI_TextBox(place, THead(rank >= 100 ? 22 : 28, COL_INK), HA_CENTER, VA_MIDDLE, va("%d", rank));
+	UI_TextBox(place, THead(rank >= 100 ? 22 : 28, COL_INK), HA_CENTER, VA_MIDDLE, p->ranked ? va("%d", rank) : "?");
 
 	// the tier and the points
-	Draw_TierBadge(Rect(pts.x + 14, cy - 18, 36, 36), ti, false);
-	UI_TextBox(Rect(pts.x + 60, row.y, pts.w - 74, row.h), THead(21, COL_WHITE), HA_RIGHT, VA_MIDDLE, FmtThousands(p->elo));
+	if (p->ranked) Draw_TierBadge(Rect(pts.x + 14, cy - 18, 36, 36), ti, false);
+	else UI_Pic(Rect(pts.x + 14, cy - 18, 36, 36), "tier-unranked", 1.0f);
+	UI_TextBox(Rect(pts.x + 60, row.y, pts.w - 74, row.h), THead(21, p->ranked ? COL_WHITE : COL_FG_DIM), HA_RIGHT, VA_MIDDLE,
+	           p->ranked ? FmtThousands(p->elo) : "-");
 
 	// the portrait, the name
 	if (me && qwl_hexframe.integer) {   // qwl_hexframe 1 (dev, this machine only): yours in the Overload hex frame
@@ -218,28 +222,22 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	}
 	else UI_Avatar(face, p->avatar, 1.0f);
 	{
-		qwl_text_t nm = TS(F_DISPLAY, 17, 0.02f, COL_WHITE), tl = TLabel(9, QWL_RGB(tiers[ti].hex, 255));
+		qwl_text_t nm = TS(F_DISPLAY, 17, 0.02f, COL_WHITE), tl = TLabel(9, tc);
 		float top = cy - (UI_CapHeight(nm) + 9 + UI_CapHeight(tl)) / 2;
 		tl.track = 0.3f;
 		Draw_NameLine(name.x + 16, top, nm, p->name, p->country, me);
-		UI_TextAt(name.x + 16, top + UI_CapHeight(nm) + 9, tl, tiers[ti].label);
+		UI_TextAt(name.x + 16, top + UI_CapHeight(nm) + 9, tl, p->ranked ? tiers[ti].label : "IN PLACEMENT");
 	}
 
 	// the rest: games, W-L, win rate, the last five
 	{
-		qwl_text_t v = THead(15, COL_WHITE), w = THead(15, COL_WIN), l = THead(15, COL_LOSS), d = THead(15, COL_FG_DIM);
-		float pips = 5 * LR_PIP + 4 * LR_PIP_GAP, r = rest.x + rest.w - LR_END - pips, lw, dw, ww;
-		const char *ws = va("%d", p->wins);
-		char ls[12];
+		qwl_text_t v = THead(15, COL_WHITE);
+		float pips = 5 * LR_PIP + 4 * LR_PIP_GAP, r = rest.x + rest.w - LR_END - pips;
 		Draw_FormPips(r, cy, LR_PIP, p->form);
 		r -= LR_RATE_R;
 		UI_TextBox(Rect(r - LR_STAT_W, row.y, LR_STAT_W, row.h), v, HA_RIGHT, VA_MIDDLE, va("%d%% WIN RATE", WinRate(p)));
 		r -= LR_WL_R;
-		snprintf(ls, sizeof(ls), "%d", p->losses);
-		lw = UI_TextWidth(l, ls); dw = UI_TextWidth(d, "-") + 8; ww = UI_TextWidth(w, ws);
-		UI_TextBox(Rect(r - lw, row.y, lw, row.h), l, HA_LEFT, VA_MIDDLE, ls);
-		UI_TextBox(Rect(r - lw - dw + 4, row.y, dw, row.h), d, HA_LEFT, VA_MIDDLE, "-");
-		UI_TextBox(Rect(r - lw - dw - ww, row.y, ww, row.h), w, HA_LEFT, VA_MIDDLE, ws);
+		Draw_Record(r, cy, 15, p->wins, p->losses);
 		r -= LR_GAMES_R;
 		UI_TextBox(Rect(r - LR_STAT_W, row.y, LR_STAT_W, row.h), v, HA_RIGHT, VA_MIDDLE, va("%d GAMES PLAYED", p->matches));
 	}

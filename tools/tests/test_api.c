@@ -155,6 +155,41 @@ static void Player(void)
 	CHECK(pm.count == Len("user_matches", "items", QWL_SEASON_MATCHES));
 }
 
+// A player still in placement, as each read says it: a ladder row unranked
+// (its points unsent: none), a mode played but unplaced (no points: not
+// placed), a report's player whose series was their last placement game.
+static void Placement(void)
+{
+	static const char ladder[] = "{\"total\":2,\"items\":[{\"username\":\"a\",\"ranked\":true,\"elo\":1500},"
+	                             "{\"username\":\"b\",\"ranked\":false,\"elo\":null}]}";
+	static const char stats[] = "{\"modes\":{\"1on1\":{\"elo\":null,\"played\":true,\"wins\":2,\"losses\":0},"
+	                            "\"aim\":{\"elo\":1600,\"played\":true,\"wins\":6,\"losses\":1},\"2on2\":{\"elo\":1500,\"played\":false}}}";
+	static const char report[] = "{\"id\":9101,\"mode\":\"1on1\",\"players\":["
+	                             "{\"name\":\"a\",\"ranked\":false,\"placement_complete\":true,\"elo_before\":1500,\"elo_after\":1620},"
+	                             "{\"name\":\"b\",\"ranked\":true,\"elo_before\":1400,\"elo_after\":1380}]}";
+	static qwl_ladder_t lad;
+	static qwl_pseason_t ps;
+	static qwl_matchrep_t rep;
+
+	Fake_Answer(ladder, sizeof(ladder) - 1);
+	GET(QWL_API_Ladder("aim", "eu", 9101, &lad));
+	Fake_Answer(stats, sizeof(stats) - 1);
+	GET(QWL_API_ProfileSeason("placement", 9101, &ps));
+	Fake_Answer(report, sizeof(report) - 1);
+	GET(QWL_API_MatchReport(9101, &rep));
+	Fake_Answer(NULL, 0);
+
+	READY(lad);
+	CHECK(lad.count == 2 && lad.rows[0].ranked && lad.rows[0].elo == 1500 && !lad.rows[1].ranked && lad.rows[1].elo == 0);
+	READY(ps);
+	CHECK(ps.modes[0].played && !ps.modes[0].placed && ps.modes[0].wins == 2);   // 1on1: in placement
+	CHECK(ps.modes[1].played && ps.modes[1].placed && ps.modes[1].elo == 1600);   // aim: placed
+	CHECK(!ps.modes[2].played && !ps.modes[2].placed);                            // 2on2: not played (its default elo no rank)
+	READY(rep);
+	CHECK(rep.player_count == 2 && !rep.players[0].ranked && rep.players[0].placement_done);
+	CHECK(rep.players[1].ranked && !rep.players[1].placement_done);
+}
+
 // A pick that can't be played (json, served for session id) parsed as none:
 // final, no Play of the Game.
 static void Highlights_Refused(int id, const char *json)
@@ -307,6 +342,11 @@ static void Events(void)
 	READY(clan);
 	GET(QWL_API_Season(&season));
 	READY(season);
+	{   // how many games a season's placement is: the fixture's (said beside the season, not in it)
+		json_t *r = Fixture("season");
+		CHECK(season.placement_games == (int)json_integer_value(json_object_get(r, "placement_games")) && season.placement_games > 0);
+		json_decref(r);
+	}
 	GET(QWL_API_SeasonMaps(&smaps));
 	READY(smaps);
 	GET(QWL_API_QueueStats(&qs));
@@ -1392,6 +1432,7 @@ int main(int argc, char **argv)
 	else {
 		Lists();
 		Player();
+		Placement();
 		Events();
 		Rules();
 		JsonRules();

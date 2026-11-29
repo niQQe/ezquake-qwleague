@@ -43,18 +43,20 @@ enum {
 };
 typedef char prof_hits_fit[(int)HIT_AFILT_LAST < (int)QWL_HITS_CLIPS ? 1 : -1];   // its ids stay under the next range's
 
-// The profile's modes (qwl_profile_mode_ids) are PLAY's (qwl_modes), one for
-// one; looked up by id, never by place (ProfModeLabel).
-typedef char prof_modes_match[QWL_PROFILE_MODES == QWL_MODES ? 1 : -1];
+// The profile's modes (qwl_profile_mode_ids) are PLAY's (qwl_modes) first
+// ones, in its order (after them PLAY keeps the retired team ladders, for
+// their old games); looked up by id, never by place (ProfModeLabel).
+typedef char prof_modes_match[QWL_PROFILE_MODES <= QWL_MODES ? 1 : -1];
 const char *ProfModeLabel(int i);   // profile mode i as PLAY names it
 
 // A username held (whose profile, an opponent's): as long as the account's.
 #define PROF_USER_LEN ((int)sizeof(((qwl_me_t *)0)->username))
 
-// The game types' filter (STATISTICS, MATCHES): every type, then each
-// (qwl_gtype_t + 1), as the site's.
-#define PROF_TYPES (QWL_GAME_TYPES + 1)
+// The game types' filter (STATISTICS, MATCHES): every type, then each on now
+// (prof_type_ids: the retired team ladder isn't one), as the site's.
+#define PROF_TYPES 4
 extern const char *const prof_type_names[PROF_TYPES];
+extern const qwl_gtype_t prof_type_ids[PROF_TYPES - 1];   // pick k (> 0): type prof_type_ids[k - 1]
 
 // the dropdown open (prof_drop): one at a time across the page
 enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE, PDROP_HIST_TYPE, PDROP_STAT_TYPE };
@@ -73,13 +75,15 @@ void  Draw_ProfSeasonDrop(qwl_rect_t box);       // its dropdown (drawn last: it
 // Their standing in it, per mode, and whether it's in (why not, failed).
 typedef struct { const qwl_pmode_t *modes; qwl_ladder_state_t state; const char *error; } qwl_seasonp_t;
 qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who);
+int   Prof_PlacementGames(void);   // a mode's first this many games of a season are placement (0: not known yet)
 // The season's matches, newest first, and whether they're in (why not, failed).
 typedef struct { const qwl_pmatch_t *items; int n; qwl_ladder_state_t state; const char *error; } qwl_seasonm_t;
 qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who);
 // A mode's points over the season (m: its matches, newest first): how much
 // they moved, in r (its right edge, v: its line; too few to chart, nothing),
 // and the chart in r, its line drawn in so far (reveal); too few, why not
-// (not in yet: Draw_Fetch's). Its matches answer HIT_POPT0 + k.
+// (not in yet: Draw_Fetch's; only placement games: that its points come
+// after). Its matches answer HIT_POPT0 + k.
 void  Draw_PointsMoved(qwl_rect_t r, qwl_valign_t v, const qwl_pmatch_t *m, int n, const char *mode);
 void  Draw_PointsChart(qwl_rect_t r, const qwl_seasonm_t *M, const char *mode, float reveal);
 void  Draw_OvTitle(float x, float y, float w, const char *title);   // a section's title
