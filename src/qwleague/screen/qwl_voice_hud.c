@@ -132,30 +132,47 @@ void VoiceHud_Think(void)
 }
 
 // ---------------------------------------------------------------------------
-// KTX's countdown: over the crosshair, GAME STARTING IN between two fine
-// rules, under it the seconds left in the accent, each as KTX says it; the
-// last three (the announcer's) each born at that size and swelling out as it
-// fades, a light of its colour behind it, the words going with the last.
-// qwl_mock countdown [seconds] runs a made-up one (dev), the announcer with
-// it, over the game or the screen.
+// KTX's countdown, over the crosshair, coming in in turn as it begins (the
+// phase bands' move): ALL PLAYERS READY sliding in from the left, its check
+// popping in, then MATCH STARTS IN after it, then the seconds dropping in
+// from large in the accent; then holding still, each second as KTX says it
+// landing with a small settle; the last three (the announcer's) each born at
+// that size and swelling in place as it fades, room left over it for that,
+// the words staying; the words go with the last. Over the game its colours
+// are pre-darkened for the player's gamma, which the frame goes through
+// after (as a replay's controls), so they come out as meant. qwl_mock
+// countdown [seconds] runs a made-up one (dev), its sounds with it, over the
+// game or the screen.
 
-#define CH_Y       0.38f   // the number's middle: this far down the screen (the crosshair's at half)...
-#define CH_PX      WP(96)  // ...its size...
-#define CH_HEAD_PX WP(22)  // ...the words over it: this size...
-#define CH_HEAD_UP WP(30)  // ...this far over its top...
-#define CH_RULE_W  WP(110) // ...a rule either side this long...
-#define CH_RULE_GAP WP(20) // ...this far off them
-#define CH_SHOW    1.25    // a second shown at most this long after KTX said it (the next comes 1 s on: a countdown stopped, gone)
-#define CH_LAST    3       // the last this many seconds swell (the announcer's)...
-#define CH_PULSE_T 0.85f   // ...over this...
-#define CH_PULSE_X 1.1f    // ...to this much bigger than they're born
-#define CH_GLOW_A  0.35f   // ...their light this strong at first
-#define CH_MOCK_FROM 15    // qwl_mock countdown: from this many seconds (as KTX counts ours)...
-#define CH_MOCK_MAX 60     // ...at most this many
+#define CH_TOP      0.25f    // the words' top: this far down the screen (the crosshair's at half)...
+#define CH_READY_PX WP(13)   // ...ALL PLAYERS READY this size, its check as tall as its words and a half...
+#define CH_CHECK    1.5f
+#define CH_HEAD_PX  WP(28)   // ...MATCH STARTS IN this size, this far under it...
+#define CH_LINE_GAP WP(16)
+#define CH_NUM_GAP  WP(48)   // ...the seconds this far under that (room for the last three's swell)...
+#define CH_PX       WP(96)   // ...this size
+#define CH_IN_T     0.45f    // as it begins: each line of words in over this, from this far left...
+#define CH_IN_SLIDE WP(120)
+#define CH_HEAD_AT  0.14f    // ...MATCH STARTS IN this long after ALL PLAYERS READY...
+#define CH_CHECK_AT 0.12f    // ...the check popping in this long in, over this...
+#define CH_CHECK_T  0.3f
+#define CH_NUM_AT   0.42f    // ...the seconds this long in, over this, from this much bigger
+#define CH_NUM_T    0.4f
+#define CH_NUM_FROM 0.7f
+#define CH_LAND_T   0.18f    // a second lands over this, from this much bigger, from this opaque...
+#define CH_LAND_X   0.08f
+#define CH_LAND_A   0.6f
+#define CH_SHOW     1.25     // a second shown at most this long after KTX said it (the next comes 1 s on: a countdown stopped, gone)
+#define CH_LAST     3        // the last this many seconds swell (the announcer's)...
+#define CH_PULSE_T  0.85f    // ...over this...
+#define CH_PULSE_X  0.8f     // ...to this much bigger than they're born
+#define CH_MOCK_FROM 15      // qwl_mock countdown: from this many seconds (as KTX counts ours)...
+#define CH_MOCK_MAX 60       // ...at most this many
 
 TRANSIENT static int    ch_left;        // the second showing (0: none), as CountHud_Think last found it...
 TRANSIENT static double ch_heard;       // ...KTX's when it said it (QWL_Host_Countdown)...
-TRANSIENT static double ch_t0;          // ...since when it shows (UI_Now)
+TRANSIENT static double ch_t0;          // ...since when it shows (UI_Now)...
+TRANSIENT static double ch_begun_t0;    // ...since when the countdown has (UI_Now: its entrance)
 TRANSIENT static int    ch_mock_from;   // qwl_mock countdown: from this many seconds (0: none)...
 TRANSIENT static double ch_mock_t0;     // ...since when (UI_Now)
 
@@ -170,22 +187,23 @@ static int CountHud_MockNow(void)
 void CountHud_Think(void)
 {
 	double at;
-	int n;
+	int n, was = ch_left;
 	if (ch_mock_from) {   // the made-up one: its seconds on its own clock, sounded as KTX's are
 		n = CountHud_MockNow();
 		if (n && n != ch_left) {
 			ch_t0 = ch_mock_t0 + (ch_mock_from - n);
 			Sound_CountdownSecond(n);
 		}
-		ch_left = n;
-		return;
 	}
-	n = QWL_Host_Countdown(&at);
-	if (!n || curtime - at > CH_SHOW || cls.state != ca_active) n = 0;
-	else if (at != ch_heard) {   // a second newly said: its clock from now
-		ch_heard = at;
-		ch_t0 = UI_Now();
+	else {
+		n = QWL_Host_Countdown(&at);
+		if (!n || curtime - at > CH_SHOW || cls.state != ca_active) n = 0;
+		else if (at != ch_heard) {   // a second newly said: its clock from now
+			ch_heard = at;
+			ch_t0 = UI_Now();
+		}
 	}
+	if (n && !was) ch_begun_t0 = UI_Now();
 	ch_left = n;
 }
 
@@ -211,42 +229,65 @@ qbool CountHud_Command(const char *name)
 	return true;
 }
 
-// The words over the number, their baseline's top at y, centred on cx: a
-// fine rule either side fading out away from them.
-static void CountHud_Head(float cx, float y)
+// Where the seconds go (their top), the words' top at y.
+static float CountHud_NumberTop(float y)
 {
-	static const char words[] = "GAME STARTING IN";
-	qwl_text_t t = TLabel(CH_HEAD_PX, COL_WHITE);
-	float w, ry;
-	t.track = 0.42f;
-	w = UI_TextWidth(t, words);
-	ry = y + UI_CapHeight(t) / 2;
-	Draw_ShadowText(cx - w / 2, y, t, w + CH_HEAD_PX, words);
-	UI_PicTint(Rect(cx - w / 2 - CH_RULE_GAP - CH_RULE_W, ry - 1, CH_RULE_W, 2), "line-fade", COL_ACCENT, 0.85f);
-	UI_PicTint(Rect(cx + w / 2 + CH_RULE_GAP, ry - 1, CH_RULE_W, 2), "line-fade", COL_ACCENT, 0.85f);
+	return y + UI_CapHeight(TLabel(CH_READY_PX, COL_WIN)) + CH_LINE_GAP + UI_CapHeight(TLabel(CH_HEAD_PX, COL_WHITE)) + CH_NUM_GAP;
+}
+
+// The words, their top at y, centred on cx, t seconds into the countdown:
+// the check and ALL PLAYERS READY, MATCH STARTS IN under them, each line
+// sliding in from the left in turn, the check popping in.
+static void CountHud_Words(float cx, float y, float t)
+{
+	static const char ready[] = "ALL PLAYERS READY", head[] = "MATCH STARTS IN";
+	qwl_text_t r = TLabel(CH_READY_PX, COL_WIN), h = TLabel(CH_HEAD_PX, COL_WHITE);
+	float e1 = ArriveIn(t, 0, CH_IN_T), e2 = ArriveIn(t, CH_HEAD_AT, CH_IN_T), pop = EaseOutBack(Clamp01((t - CH_CHECK_AT) / CH_CHECK_T));
+	float c, rw, hw, x, old;
+	r.track = 0.34f;
+	h.track = 0.22f;
+	c = UI_CapHeight(r) * CH_CHECK;
+	rw = c + UI_CapHeight(r) + UI_TextWidth(r, ready);   // (the check, a gap its words' height, the words)
+	x = cx - rw / 2 - CH_IN_SLIDE * (1 - e1);
+	old = PushAlpha(e1);
+	if (pop > 0) UI_PicTint(RCentered(Rect(x + c / 2, y + UI_CapHeight(r) / 2, 0, 0), c * pop, c * pop), "icon-check", COL_WIN, 1.0f);
+	Draw_ShadowText(x + c + UI_CapHeight(r), y, r, rw, ready);
+	PopAlpha(old);
+	y += UI_CapHeight(r) + CH_LINE_GAP;
+	hw = UI_TextWidth(h, head);
+	old = PushAlpha(e2);
+	Draw_ShadowText(cx - hw / 2 - CH_IN_SLIDE * (1 - e2), y, h, hw + CH_HEAD_PX, head);
+	PopAlpha(old);
 }
 
 void CountHud_Draw(void)
 {
 	int n = ch_left;
-	float k = Clamp01((float)(UI_Now() - ch_t0) / CH_PULSE_T), grow = n <= CH_LAST ? EaseOutCubic(k) : 0, a = n <= CH_LAST ? 1 - k * k : 1;
-	float cx = CW / 2, cy = CH * CH_Y, px = CH_PX * (1 + CH_PULSE_X * grow), old, w;
-	qwl_text_t t = TS(F_DISPLAY, px, 0.0f, COL_ACCENT);
+	qbool last = n <= CH_LAST;
+	float t = (float)(UI_Now() - ch_begun_t0), k = Clamp01((float)(UI_Now() - ch_t0) / CH_PULSE_T);
+	float land = Clamp01((float)(UI_Now() - ch_t0) / CH_LAND_T), in = Clamp01((t - CH_NUM_AT) / CH_NUM_T);
+	float a = last ? 1 - k * k : 1, grow = last ? CH_PULSE_X * EaseOutCubic(k) : CH_LAND_X * (1 - EaseOutCubic(land));
+	float cx = CW / 2, top, old, w, mid;
+	qwl_text_t t0 = TS(F_DISPLAY, CH_PX, 0.0f, COL_ACCENT), num_t;
 	const char *num;
 
-	if (!n || a <= 0) return;
+	if (!n) return;
 	num = va("%d", n);
-	old = PushAlpha(n == 1 ? a : 1);   // (the words stay till the last second goes)
-	CountHud_Head(cx, cy - CH_PX / 2 - CH_HEAD_UP - UI_CapHeight(TLabel(CH_HEAD_PX, COL_WHITE)));
-	PopAlpha(old);
-	old = PushAlpha(a);
-	if (n <= CH_LAST) {
-		float g = px * 2.4f;
-		UI_BlendAdd();
-		UI_PicTint(Rect(cx - g / 2, cy - g / 2, g, g), "glow-white", COL_ACCENT, CH_GLOW_A * (1 - k));
-		UI_BlendNormal();
+	if (key_dest != key_menu) {   // over the game: its gamma comes after
+		float g, c;
+		QWL_Host_PlayerGamma(&g, &c);
+		UI_SetGammaComp(g, c);
 	}
-	w = UI_TextWidth(t, num);
-	Draw_ShadowText(cx - w / 2, cy - UI_CapHeight(t) / 2, t, w + px, num);
+	top = CountHud_NumberTop(CH * CH_TOP);
+	if (in < 1) grow = CH_NUM_FROM * (1 - EaseOutBack(in));   // (the first: dropping in from large, settling)
+	num_t = TS(F_DISPLAY, CH_PX * (1 + grow), 0.0f, COL_ACCENT);
+	old = PushAlpha(in < 1 ? EaseOutCubic(in) : a * (last ? 1 : CH_LAND_A + (1 - CH_LAND_A) * land));
+	mid = top + UI_CapHeight(t0) / 2;   // (its middle held as it grows)
+	w = UI_TextWidth(num_t, num);
+	if (in > 0 && a > 0) Draw_ShadowText(cx - w / 2, mid - UI_CapHeight(num_t) / 2, num_t, w + CH_PX, num);   // (faded: the words stay)
 	PopAlpha(old);
+	old = PushAlpha(n == 1 ? a : 1);   // (the words still till the last second goes with them)
+	CountHud_Words(cx, CH * CH_TOP, t);
+	PopAlpha(old);
+	UI_SetGammaComp(0, 1);
 }
