@@ -90,7 +90,7 @@ vfsfile_t *FS_OpenTemp(void)
 	FILE *f;
 	vfsosfile_t *file;
 
-	f = QWL_Install_TempFile();   // QWLeague: in %TEMP% (msvcrt's tmpfile() is refused in C:\, and a map in a .pk3 then hangs vfs_zip.c)
+	f = QWL_Install_TempFile();   // QWLeague: in %TEMP% (msvcrt's tmpfile() makes its file in C:\, refused without admin rights)
 	if (!f)
 		return NULL;
 

@@ -147,7 +147,7 @@ typedef struct {
 // VFS-FIXME Need to figure what this function is trying to do
 static void VFSZIP_MakeActive(vfszip_t *vfsz)
 {
-	int i;
+	int left, got;   // QWLeague: the skip ahead's, below
 	char buffer[8192];	//must be power of two
 
 	if ((vfszip_t*)vfsz->parent->currentfile == vfsz)
@@ -164,9 +164,15 @@ static void VFSZIP_MakeActive(vfszip_t *vfsz)
 		Com_DPrintf("VFSZIP_MakeActive: Shockingly inefficient\n");
 
 		//now we need to seek up to where we had previously gotten to.
-		for (i = 0; i < vfsz->pos-sizeof(buffer); i++)
-			unzReadCurrentFile(vfsz->parent->handle, buffer, sizeof(buffer));
-		unzReadCurrentFile(vfsz->parent->handle, buffer, vfsz->pos - i);
+		// QWLeague: in chunks till pos, stopping at the entry's end or an error. Upstream's
+		// `i < pos - sizeof(buffer)` wrapped for a pos under 8 KB and never ended (a map in a
+		// .pk3 hung the client), and past it read the wrong amount.
+		for (left = vfsz->pos; left > 0; left -= got)
+		{
+			got = unzReadCurrentFile(vfsz->parent->handle, buffer, min(left, (int)sizeof(buffer)));
+			if (got <= 0)
+				break;
+		}
 	}
 
 	vfsz->parent->currentfile = (vfsfile_t*)vfsz;

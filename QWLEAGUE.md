@@ -48,6 +48,12 @@ marked `QWLeague` where it sits:
   `C:\`, refused without admin rights, and without it `vfs_zip.c` never
   finished seeking in a map inside a `.pk3` (nQuake's `gpl_maps.pk3`: the
   client hung on `map dm2`).
+- **Archive reads** (a behaviour change, a fix): `vfs_zip.c`'s
+  `VFSZIP_MakeActive` skips ahead to an entry's position in chunks, stopping
+  at its end or an error. Upstream's loop wrapped for a position under 8 KB
+  and never ended, and past it read the wrong amount; it ran whenever an
+  entry was read again after a seek or another entry of the same `.pk3`, not
+  only when a temporary file couldn't be made.
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).

@@ -14,8 +14,9 @@ the game folder (a dev folder, a portable install).
 Temporary files: the engine unpacks an archive's entry into one to seek in
 it (vfs_zip.c, a map in a .pk3). Our Windows build's C runtime is msvcrt,
 whose tmpfile() makes its file in the root of C:\, refused without admin
-rights; vfs_zip.c's way on without one never ends. So the engine takes them
-from here (vfs_os.c's FS_OpenTemp), in %TEMP%.
+rights, which left vfs_zip.c on its slow way (reading up to the position
+again). So the engine takes them from here (vfs_os.c's FS_OpenTemp), in
+%TEMP%.
 
 The client's home is inside that folder too. ezQuake's is the old ezQuake's
 (Documents\ezQuake, ~/.ezquake): at start it reads its config from there
