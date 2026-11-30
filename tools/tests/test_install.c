@@ -2,7 +2,8 @@
 qwl_install.c's POSIX side: the game folder from $XDG_DATA_HOME, else
 $HOME/.local/share, made owner-only with the folders above it; what it
 refuses from the environment (relative, "..", control bytes); the home in
-the game folder; the install (this test's own folder) and its Quake.
+the game folder; the install (this test's own folder) and its Quake; a
+temporary file (written, sought in, read back, closed).
 */
 
 #include "quakedef.h"
@@ -68,11 +69,26 @@ static void InstallAndHome(void)
 	CHECK(QWL_Install_ShippedQuake() == NULL);
 }
 
+static void TempFile(void)
+{
+	static const char text[] = "a temporary file";
+	char back[sizeof(text)] = { 0 };
+	FILE *f = QWL_Install_TempFile();
+	CHECK(f != NULL);
+	if (!f) return;
+	CHECK(fwrite(text, 1, sizeof(text), f) == sizeof(text));   // empty when made, "w+b": written...
+	CHECK(fseek(f, 2, SEEK_SET) == 0);                        // ...sought in...
+	CHECK(fread(back, 1, sizeof(text) - 2, f) == sizeof(text) - 2);   // ...and read back
+	CHECK_STR(back, text + 2);
+	CHECK(fclose(f) == 0);
+}
+
 int main(void)
 {
 	snprintf(tmp, sizeof(tmp), "/tmp/qwl-install-XXXXXX");
 	if (!mkdtemp(tmp)) return 2;
 	DataDir();
 	InstallAndHome();
+	TempFile();
 	return QWL_TEST_END();
 }
