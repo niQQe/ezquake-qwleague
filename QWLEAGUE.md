@@ -43,9 +43,21 @@ marked `QWLeague` where it sits:
   folder (`QWL_Pack_Mount`) above the player's own, each with
   `FS_AddQWLeagueDirectory` (ours, beside `FS_AddHomeDirectory`, whose check
   against adding a folder twice only knows the home dir).
+  `vfs_os.c`'s `FS_OpenTemp` takes its file from `QWL_Install_TempFile`
+  (where it called `tmpfile()`): our Windows build's msvcrt makes that in
+  `C:\`, refused without admin rights, and without it `vfs_zip.c` seeks in
+  an entry of a `.pk3` (a map in nQuake's `gpl_maps.pk3`) the slow way,
+  which hung (*Archive reads* below).
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
+- **Archive reads** (a behaviour change, a fix): `vfs_zip.c`'s
+  `VFSZIP_MakeActive` skips ahead to an entry's position in chunks, stopping
+  at its end or an error (the position then where the stream really is).
+  Upstream's loop wrapped for a position under 8 KB and never ended (the
+  client hung on `map dm2`), and past it read the wrong amount; it ran
+  whenever an entry was read again after a seek or another entry of the
+  same `.pk3`, not only when a temporary file couldn't be made.
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
   game. `cl_parse.c` skips it (the map itself, model 1, still has to load),
@@ -229,7 +241,7 @@ src/qwleague/
 | `qwl_import.c` / `.h` | The import of an old ezQuake (IMPORT's work): three jobs on the long-jobs pool, one at a time — FIND (the places an ezQuake may be, the Quake ones kept), PICK (what one holds, kind by kind: `rules[]`), COPY (into the game folder: the paks always; a file here kept unless replaced, one of ours never written; each file whole, through `.tmp`; paks, pictures and maps shared with the old install where they can be — a clone, else a hard link — configs always copied; their `config.cfg` the client's own when it has none, else `imported.cfg` beside it; never their `autoexec.cfg`). Their old install is only read. A copy done, the filesystem reloaded, their config put on when it came as the client's own, and the video restarted (`QWL_Import_Frame`: their textures and skins drawn at once); loading a config restarts the video too (`QWL_Config_Load`). |
 | `qwl_import_os.c`, `qwl_import_internal.h` | ...the operating system's part: folders walked (any case: Steam's `ID1/PAK0.PAK`) and listed, files shared, the room free, and where an ezQuake may be: Windows the `qw://` handler, one running, Steam, GOG, installed programs, the usual folders on each drive; Linux and BSD the `qw://` handler (`mimeapps.list` → `.desktop` → `Exec=`), `/proc`, Steam, the usual folders; macOS Steam and the usual folders. |
 | `qwl_import_parse.c` | ...the parsers of what other programs wrote (a command line's program, Steam's `libraryfolders.vdf`, a `.desktop`, a `mimeapps.list`), with nothing of the engine's, so they're tested and fuzzed on their own. |
-| `qwl_install.c` / `.h` | Where the client ships (read-only: its exe's folder, a bundle's Resources) and where the player's game folder is (writable; *Running it* below), the client's own home in it, the Quake we ship. |
+| `qwl_install.c` / `.h` | Where the client ships (read-only: its exe's folder, a bundle's Resources) and where the player's game folder is (writable; *Running it* below), the client's own home in it, the Quake we ship, and the engine's temporary files (in `%TEMP%` on Windows). |
 | `qwl_pack.c` / `.h` | Our own art, readable from any thread: `<basedir>/qwleague`'s pk3s, their directories read once at start into a fixed index, and its loose files (*Our art* below). |
 | `qwl_pack_parse.c`, `qwl_pack_internal.h` | The pk3s' parser (the end record, the central directory, each file's local header), with nothing of the engine's, so it's tested and fuzzed on its own. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
