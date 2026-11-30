@@ -173,6 +173,12 @@ static void VFSZIP_MakeActive(vfszip_t *vfsz)
 			if (got <= 0)
 				break;
 		}
+		// QWLeague: stopped short (a broken entry): pos where the stream is, not where it was asked to be
+		if (left > 0)
+		{
+			Com_DPrintf("VFSZIP_MakeActive: %s stopped %d bytes short of %d\n", vfsz->parent->filename, left, vfsz->pos);
+			vfsz->pos -= left;
+		}
 	}
 
 	vfsz->parent->currentfile = (vfsfile_t*)vfsz;
