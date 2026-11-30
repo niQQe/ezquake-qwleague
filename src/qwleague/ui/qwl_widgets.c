@@ -468,17 +468,12 @@ void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, i
 // wash: a colour fading in from a rounded box's left edge
 
 // `c` at `a` from r's left edge, easing out over `len`, keeping r's rounded
-// corners (`radius`): a clip can only cut square, so the first `radius` is a
-// rounded plate in the colour and the fade starts where it ends, at the same
-// strength.
+// corners (`radius`): one picture, its corners cut row by row
+// (UI_PicRoundedTintAt), so no seam runs down the box where a cap would meet
+// the fade (a hover's scale, a stronger wash, showed one).
 void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
 {
-	UI_ClipBegin(Rect(r.x, r.y, radius, r.h));
-	UI_NineSliceTint(Rect(r.x, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
-	UI_ClipEnd();
-	UI_ClipBegin(Rect(r.x + radius, r.y, r.w - radius, r.h));
-	UI_PicTint(Rect(r.x + radius, r.y, len, r.h), "hwash", c, a);
-	UI_ClipEnd();
+	UI_PicRoundedTintAt(r, Rect(r.x, r.y, len, r.h), "hwash", c, radius, a);
 }
 
 qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c)
@@ -493,12 +488,7 @@ qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c)
 // ...the same from r's right edge, rising in toward it over `len` (ramp-x).
 void UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len)
 {
-	UI_ClipBegin(Rect(r.x + r.w - radius, r.y, radius, r.h));
-	UI_NineSliceTint(Rect(r.x + r.w - 2 * radius, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
-	UI_ClipEnd();
-	UI_ClipBegin(Rect(r.x + r.w - radius - len, r.y, len, r.h));
-	UI_PicTint(Rect(r.x + r.w - radius - len, r.y, len, r.h), "ramp-x", c, a);
-	UI_ClipEnd();
+	UI_PicRoundedTintAt(r, Rect(r.x + r.w - len, r.y, len, r.h), "ramp-x", c, radius, a);
 }
 
 // The part of a rounded bar from f0 to f1 (0..1 along it): the whole bar's
