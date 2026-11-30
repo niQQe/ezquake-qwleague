@@ -31,8 +31,8 @@
  },
  {
   "path": "qwleague/qwl-sound.pk3",
-  "sha256": "2ea03da75966123f9a0693395f9250825312f4527066737c86f5117f3150d7a3",
-  "size": 21678582
+  "sha256": "475c6a938e87397bd2bb26c3167df44634837a49a5ac519ed02ca11c6c91c488",
+  "size": 15348952
  },
  {
   "path": "qwleague/qwl-stream.pk3",
@@ -41,7 +41,7 @@
  },
  {
   "path": "qwleague/qwl-ui.pk3",
-  "sha256": "2d40a9815552c59e16c65d9c0b696b5e29b9afb422aab28da3842704a43f81bc",
-  "size": 82629014
+  "sha256": "6f1dbcf157d6c6686a4bede8560c3e9fa4e1edf99ef19756a87fa92934e93e8b",
+  "size": 83217020
  }
 ]

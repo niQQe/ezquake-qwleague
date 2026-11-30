@@ -22,8 +22,7 @@ enum {
 };
 
 #define HM_BG_ASPECT (1672 / 941.0f)   // (home-bg's: its width over its height)
-#define HM_BG_SCALE  0.78f    // the art this much of the screen, its edges fading into the ground over...
-#define HM_BG_FADE   0.12f    // ...this much of it (each edge)
+#define HM_BG_SCALE  0.68f    // the art this much of the screen (its edges fade out in an oval, baked: tools/qwl_assets.py)
 #define HM_SHADE_L   0.5f     // ...shaded toward its left (of the width), under the copy
 #define HM_EMBERS    56       // embers rising from the foot (Draw_Embers)
 #define HM_IN_T      0.55f    // the copy arriving: each line over this...
@@ -49,22 +48,17 @@ static const char *const hm_blurb =
 	"A fresh ranked ladder in 1on1, 2on2 and 4on4. New maps join the pool, the vote decides what's played, "
 	"and every match earns runes toward this season's covers, frames and avatars. Climb before it ends.";
 
-// The season's art, most of the screen (never stretched), its edges fading
-// into a black ground: the art's own darks are black, and fading them into
-// the page's ground (COL_BG, a shade lighter) left a grey band round it.
-// Shaded toward the top left, under the copy.
+// The season's art, most of the screen (never stretched), on a black ground
+// (not the page's, COL_BG: a shade lighter, it showed as a grey band round
+// it). Its edges fade out in an oval baked into it (home_bg,
+// tools/qwl_assets.py), so no straight edge or corner shows. Shaded toward
+// the top left, under the copy.
 static void Draw_HomeGround(float e)
 {
 	float w = max((float)CW, CH * HM_BG_ASPECT) * HM_BG_SCALE, h = w / HM_BG_ASPECT;
 	qwl_rect_t art = Rect((CW - w) / 2, (CH - h) / 2, w, h);
-	float fx = w * HM_BG_FADE, fy = h * HM_BG_FADE;
 	UI_Fill(Rect(0, 0, CW, CH), COL_BLACK);
 	UI_Pic(art, "home-bg", e);
-	// its edges into the ground: left, right, top, foot
-	UI_PicTint(Rect(art.x, art.y, fx, art.h), "hwash", COL_BLACK, 1.0f);
-	UI_PicTint(Rect(art.x + art.w - fx, art.y, fx, art.h), "edge-glare-r", COL_BLACK, 1.0f);
-	UI_PicSpin(Rect(art.x, art.y, art.w, fy), "ramp", (float)M_PI, COL_BLACK, 1.0f);
-	UI_PicTint(Rect(art.x, art.y + art.h - fy, art.w, fy), "ramp", COL_BLACK, 1.0f);
 	UI_PicTint(Rect(0, 0, CW * HM_SHADE_L, CH), "hwash", COL_BLACK, 0.7f * e);
 }
 

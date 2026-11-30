@@ -793,6 +793,23 @@ def copy(path):
     return Image.open(path).convert('RGBA')
 
 
+def home_bg(path, inner=0.6, power=3.0):
+    """HOME's ground: the season's art, its edges fading out in an oval (no
+    straight edge or corner to show on the black round it): alpha 1 inside
+    `inner` of its half-size, eased to 0 at the oval's rim, which touches
+    each edge's middle (`power` 2 an ellipse, more a squarer one)."""
+    import numpy as np
+    im = Image.open(path).convert('RGBA')
+    w, h = im.size
+    x = np.abs(np.linspace(-1, 1, w))[None, :]
+    y = np.abs(np.linspace(-1, 1, h))[:, None]
+    d = (x ** power + y ** power) ** (1 / power)
+    t = np.clip((1 - d) / (1 - inner), 0, 1)
+    a = np.asarray(im)[:, :, 3] * (t * t * (3 - 2 * t))
+    im.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return im
+
+
 def ach_badge(path, dark=28, sliver=0.012):
     """An achievement's badge as the web has it, the black some have outside
     a rounded frame cleared, so the panel behind shows there: from each corner
@@ -2366,7 +2383,7 @@ def manifest(st):
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
         # HOME: its ground (tools/art)
-        'home-bg': lambda: copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
+        'home-bg': lambda: home_bg(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
         # full source rate and the card's real size: the web plays these as-is
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6
         # living profile-card covers (UI_ProfileCard), 270 wide, corners as the stills
