@@ -56,6 +56,7 @@ typedef struct {
 #define QWL_FEED_MAX      20
 #define QWL_FEED_PLAYERS  8
 #define QWL_FEED_MAPS     5
+#define QWL_STAGE_LEN     48   // a tournament game's division and stage ("DIVISION 1 - GRAND FINAL RESET")
 typedef struct {
 	char  name[40], username[40], avatar[32];
 	int   team, frags, deaths, elo_before, elo_after;   // elo 0 = unrated
@@ -91,7 +92,7 @@ typedef struct {
 	qwl_gtype_t type;
 	qwl_feed_clan_t clan[2];
 	char  event[64];                                   // the tournament's name
-	char  stage[48];                                   // FINAL, SEMIFINAL, GROUP - ROUND 2 ...
+	char  stage[QWL_STAGE_LEN];                        // DIVISION 1 - FINAL, SEMIFINAL, GROUP - ROUND 2 ... ("" = none)
 	qbool final;
 	qbool potm;                                        // a player of the match (team games only)
 	char  potm_name[40], potm_username[40], potm_avatar[32], potm_cover[32], potm_frame[32];
@@ -135,6 +136,8 @@ typedef struct {
 	qwl_gtype_t type;
 	qwl_feed_clan_t clan[2];
 	char  event[64];
+	char  stage[QWL_STAGE_LEN];   // a fixture's division and stage, as the feed's ("" = none)...
+	qbool final;                  // ...the one that decides the winner
 } qwl_live_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -163,7 +166,7 @@ typedef struct {
 	int   bestof;
 	qbool fixed;
 	qwl_up_side_t side[2];
-	char  event[64], stage[48];     // a tournament's name, its stage ("GROUP - ROUND 3")
+	char  event[64], stage[QWL_STAGE_LEN];   // a tournament's name, its stage ("GROUP - ROUND 3")
 	char  division[32];             // ...its division ("DIVISION 1"), "" = none
 	char  casters[64];              // "Milton, bps" ("" = none announced)
 	char  twitch[48], twitch_by[40];  // the first caster with a Twitch channel: it, and who; "" = none

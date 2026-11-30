@@ -48,17 +48,54 @@ static qbool SeriesFixed(json_t *o)
 	return !strcmp(fmt, "fixed");
 }
 
-// A tournament game's stage, as the web reads it: a playoff round counted
-// back from the bracket's last (FINAL, SEMIFINAL, QUARTERFINAL; rounds 0:
-// not known, so by its number), else the group round. stage is the API's
-// ("playoff", "group"), note its bracket_note ("third_place"). True for the
-// final.
-
-static qbool StageText(const char *stage, const char *note, int round, int rounds, char *out, size_t n)
+// A double-elimination playoff match named by its note (the web's
+// doubleRoundName, tournaments/bracketLabels.ts): the grand final (and its
+// reset), the lower bracket's rounds (rounds: the upper bracket's depth, 0
+// not known), into out; false for any other note.
+static qbool NotedRoundText(const char *note, int round, int rounds, char *out, size_t n)
 {
-	int back = rounds > 0 && round > 0 ? rounds - round : -1;
+	if (!strcmp(note, "grand_final")) strlcpy(out, "GRAND FINAL", n);
+	else if (!strcmp(note, "grand_final_reset")) strlcpy(out, "GRAND FINAL RESET", n);
+	else if (strcmp(note, "lower")) return false;
+	// the lower bracket's rounds: 2(k - 1) for k upper ones (tournament_playoffs.lower_rounds)
+	else if (rounds > 0 && round == 2 * (rounds - 1)) strlcpy(out, "LOWER FINAL", n);
+	else if (round > 0) snprintf(out, n, "LOWER ROUND %d", round);
+	else strlcpy(out, "LOWER BRACKET", n);
+	return true;
+}
+
+// ...its upper bracket's (no note): its top round the UPPER final, not the
+// final (the grand final decides it); back: rounds from the last (-1 not
+// known).
+static void UpperRoundText(int back, int round, char *out, size_t n)
+{
+	if (back == 0) strlcpy(out, "UPPER FINAL", n);
+	else if (back == 1) strlcpy(out, "UPPER SEMIFINAL", n);
+	else if (round > 0) snprintf(out, n, "UPPER ROUND %d", round);
+	else strlcpy(out, "UPPER BRACKET", n);
+}
+
+// A tournament game's stage, as the web's stageLabel reads it, from the
+// object `o` carrying the fixture's stage ("playoff", "group"), round,
+// bracket_note, playoff_rounds and bracket_type ("double"): THIRD PLACE; a
+// double bracket's match by name; a playoff round counted back from the
+// bracket's last (FINAL, SEMIFINAL, QUARTERFINAL, else by its number); a
+// group's round. "" when it says none of these. True for the match that
+// decides the winner (the final; a double bracket's grand final).
+static qbool StageText(json_t *o, char *out, size_t n)
+{
+	char stage[16] = "", note[24] = "", type[16] = "";
+	int round = QWLA_JInt(o, "round"), rounds = QWLA_JInt(o, "playoff_rounds"), back;
+	qbool dbl;
+	QWLA_CopyStr(o, "stage", stage, sizeof(stage));
+	QWLA_CopyStr(o, "bracket_note", note, sizeof(note));
+	QWLA_CopyStr(o, "bracket_type", type, sizeof(type));
+	dbl = !strcmp(type, "double");
+	back = rounds > 0 && round > 0 ? rounds - round : -1;
 	out[0] = '\0';
 	if (!strcmp(note, "third_place")) strlcpy(out, "THIRD PLACE", n);
+	else if (NotedRoundText(note, round, rounds, out, n)) { /* named */ }
+	else if (dbl && !note[0]) UpperRoundText(back, round, out, n);
 	else if (!strcmp(stage, "playoff")) {
 		if (back == 0) strlcpy(out, "FINAL", n);
 		else if (back == 1) strlcpy(out, "SEMIFINAL", n);
@@ -66,9 +103,26 @@ static qbool StageText(const char *stage, const char *note, int round, int round
 		else if (round > 0) snprintf(out, n, "PLAYOFFS - ROUND %d", round);
 		else strlcpy(out, "PLAYOFFS", n);
 	}
-	else if (round > 0) snprintf(out, n, "GROUP - ROUND %d", round);
-	else if (stage[0]) strlcpy(out, "GROUP STAGE", n);
-	return back == 0 && strcmp(note, "third_place");
+	else if (!strcmp(stage, "group")) {
+		if (round > 0) snprintf(out, n, "GROUP - ROUND %d", round);
+		else strlcpy(out, "GROUP STAGE", n);
+	}
+	if (!strcmp(note, "grand_final") || !strcmp(note, "grand_final_reset")) return true;
+	return !strcmp(stage, "playoff") && !dbl && !note[0] && back == 0;
+}
+
+// A fixture's place in its event for a game (the feed's, a live one's): its
+// division (sent only when the event has more than one) before its stage
+// ("DIVISION 1 - SEMIFINAL"), either alone when the other's missing, into
+// out; true for the final (StageText).
+static qbool FixtureStage(json_t *link, char *out, size_t n)
+{
+	char div[32] = "", st[QWL_STAGE_LEN] = "";
+	qbool final = StageText(link, st, sizeof(st));
+	QWLA_CopyStr(link, "division", div, sizeof(div));
+	if (div[0] && st[0]) snprintf(out, n, "%s - %s", div, st);
+	else strlcpy(out, div[0] ? div : st, n);
+	return final;
 }
 
 // A feed item's players (QWL_FEED_PLAYERS at most).
@@ -201,17 +255,8 @@ static void Feed_Event(json_t *e, qwl_feed_item_t *o)
 	o->prac = !o->tournament && json_is_object(link);
 	if (!json_is_object(link)) return;
 	if (o->tournament) {
-		char st[16] = "", note[24] = "", div[32] = "";
 		QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
-		QWLA_CopyStr(link, "stage", st, sizeof(st));
-		QWLA_CopyStr(link, "bracket_note", note, sizeof(note));
-		QWLA_CopyStr(link, "division", div, sizeof(div));
-		o->final = StageText(st, note, QWLA_JInt(link, "round"), QWLA_JInt(link, "playoff_rounds"), o->stage, sizeof(o->stage));
-		if (div[0] && o->stage[0]) {
-			char tmp[48];
-			snprintf(tmp, sizeof(tmp), "%s - %s", div, o->stage);
-			strlcpy(o->stage, tmp, sizeof(o->stage));
-		}
+		o->final = FixtureStage(link, o->stage, sizeof(o->stage));
 	}
 	c1 = json_object_get(link, "clan1");
 	c2 = json_object_get(link, "clan2");
@@ -326,8 +371,8 @@ static void Live_Players(json_t *e, qwl_live_t *o)
 	}
 }
 
-// What it's played as: a tournament fixture (its name) or a clan practice,
-// and the two clans either way.
+// What it's played as: a tournament fixture (its name, its division and
+// stage) or a clan practice, and the two clans either way.
 static void Live_Event(json_t *e, qwl_live_t *o)
 {
 	json_t *link = json_object_get(e, "tournament"), *c1, *c2;
@@ -335,7 +380,10 @@ static void Live_Event(json_t *e, qwl_live_t *o)
 	if (!o->tournament) link = json_object_get(e, "prac");
 	o->prac = !o->tournament && json_is_object(link);
 	if (!json_is_object(link)) return;
-	if (o->tournament) QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
+	if (o->tournament) {
+		QWLA_CopyStr(link, "name", o->event, sizeof(o->event));
+		o->final = FixtureStage(link, o->stage, sizeof(o->stage));
+	}
 	c1 = json_object_get(link, "clan1");
 	c2 = json_object_get(link, "clan2");
 	if (json_is_object(c1) && json_is_object(c2)) {
@@ -506,13 +554,10 @@ static void Up_Casters(json_t *e, qwl_up_t *o)
 // and its casters.
 static void Up_Event(json_t *e, qwl_up_t *o)
 {
-	char stage[16] = "", note[24] = "";
 	QWLA_CopyStr(json_object_get(e, "tournament"), "name", o->event, sizeof(o->event));
-	QWLA_CopyStr(e, "stage", stage, sizeof(stage));
-	QWLA_CopyStr(e, "bracket_note", note, sizeof(note));
 	QWLA_CopyStr(e, "division", o->division, sizeof(o->division));
 	if (o->kind == QWL_UP_DRAFT) strlcpy(o->stage, "DRAFT CEREMONY", sizeof(o->stage));
-	else if (stage[0]) StageText(stage, note, QWLA_JInt(e, "round"), QWLA_JInt(e, "playoff_rounds"), o->stage, sizeof(o->stage));
+	else StageText(e, o->stage, sizeof(o->stage));
 	Up_Casters(e, o);
 }
 

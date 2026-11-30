@@ -268,6 +268,45 @@ static void GameTypes(void)
 	CHECK(f.items[6].type == QWL_GT_SOLO);
 }
 
+// A tournament game's stage, as the web's stageLabel names it (MatchCard /
+// ActiveGameCard): a single bracket's rounds counted back from its last, a
+// double bracket's by name (bracketLabels.ts), the division before it, the
+// final told (a live game's: Events, its fixture's).
+static void TourneyStages(void)
+{
+	static qwl_feed_t f;
+	static const char feed[] = "{\"total\":9,\"items\":["
+		"{\"id\":1,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3}},"
+		"{\"id\":2,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":2,\"playoff_rounds\":3,\"division\":\"Division 1\"}},"
+		"{\"id\":3,\"tournament\":{\"name\":\"Cup\",\"stage\":\"group\",\"round\":4,\"division\":\"Division 2\"}},"
+		"{\"id\":4,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3,\"bracket_note\":\"third_place\"}},"
+		"{\"id\":5,\"tournament\":{\"stage\":\"playoff\",\"round\":4,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"grand_final\"}},"
+		"{\"id\":6,\"tournament\":{\"stage\":\"playoff\",\"round\":4,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"lower\"}},"
+		"{\"id\":7,\"tournament\":{\"stage\":\"playoff\",\"round\":2,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"lower\"}},"
+		"{\"id\":8,\"tournament\":{\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3,\"bracket_type\":\"double\"}},"
+		"{\"id\":9,\"tournament\":{\"stage\":\"group\",\"division\":\"Division 1\",\"bracket_note\":\"grand_final_reset\"}}]}";
+	Fake_Answer(feed, strlen(feed));
+	GET(QWL_API_Feed("", "", QWL_GT_TOURNEY, 0, &f));
+	READY(f);
+	CHECK(f.count == 9);
+	CHECK_STR(f.items[0].stage, "FINAL");
+	CHECK(f.items[0].final);
+	CHECK_STR(f.items[1].stage, "Division 1 - SEMIFINAL");
+	CHECK(!f.items[1].final);
+	CHECK_STR(f.items[2].stage, "Division 2 - GROUP - ROUND 4");
+	CHECK_STR(f.items[3].stage, "THIRD PLACE");
+	CHECK(!f.items[3].final);                                        // (the last round, but not the title)
+	CHECK_STR(f.items[4].stage, "GRAND FINAL");
+	CHECK(f.items[4].final);
+	CHECK_STR(f.items[5].stage, "LOWER FINAL");                     // (2(k - 1) lower rounds: 4 for 3 upper)
+	CHECK_STR(f.items[6].stage, "LOWER ROUND 2");
+	CHECK_STR(f.items[7].stage, "UPPER FINAL");
+	CHECK(!f.items[7].final);                                        // (a double bracket's: the grand final decides it)
+	CHECK_STR(f.items[8].stage, "Division 1 - GRAND FINAL RESET");
+	CHECK(f.items[8].final);
+	Fake_Answer(NULL, 0);
+}
+
 // Who's searching: each pool's own — the ladder's 4on4 (5 on its continent),
 // Quick Play's 1on1 (2, on the two servers it'd take) — the same mode id in
 // either kept apart.
@@ -323,6 +362,7 @@ static void Events(void)
 	CHECK_STR(sachs.items[0].id, First("session_achievements", "items", "achievement_id"));
 	MatchQuick();
 	GameTypes();
+	TourneyStages();
 	Highlights();
 	GET(QWL_API_Tournament("t", &td));
 	READY(td);
@@ -431,6 +471,8 @@ static void Rules(void)
 	CHECK(lives.items[0].map_winner[0] == 1 && lives.items[0].map_winner[1] == 0);   // 7: none
 	CHECK(lives.items[1].fixed && lives.items[1].tournament);
 	CHECK_STR(lives.items[1].clan[0].name, "One");
+	CHECK_STR(lives.items[1].stage, "Division 1 - FINAL");          // (a fixture's place in its event, as the feed's)
+	CHECK(lives.items[1].final);
 
 	GET(QWL_API_Friends(&fr));
 	READY(fr);

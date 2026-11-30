@@ -87,6 +87,10 @@
    "qtv_port": 28000,
    "tournament": {
     "name": "Cup",
+    "division": "Division 1",
+    "stage": "playoff",
+    "round": 2,
+    "playoff_rounds": 2,
     "clan1": {
      "name": "One",
      "team": "1",
