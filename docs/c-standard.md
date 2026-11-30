@@ -945,9 +945,12 @@ construction, not by optimisation later.
   - **Panels:** `Draw_Panel`, `Draw_Fetch`, `Draw_EmptyPanel`,
     `Draw_DayHeading`.
   - **A match's sides:** `SideLightOf`/`SideSwatchOf`/`SideKitOf`,
-    `Draw_SeriesScore`, `FmtSeriesLen`.
+    `SideTones` (a clan's kit in two tones), `Draw_ClanTag`,
+    `Draw_EventBar` (a tournament game's), `Draw_SeriesScore`, `FmtSeriesLen`.
   - **Map shots and names:** `Draw_MapShot` + `ShotBoard_Init` +
     `Draw_ShotBoard`, `qwl_names_t` (pressable names).
+  - **QW text** (a nick, a clan's tag): `QwPlain`, `Draw_QwText` /
+    `QwTextWidth` (its coloured characters gold, the web's QuakeText).
   - **Formatting and data:** `RankColor`, `RarityColor`, `Draw_Record`,
     `FmtPlacement`, `LocalTm`, `DayKey`, `KdRatio`, `qwl_continents`,
     `Draw_Embers`, `Me_Now`.

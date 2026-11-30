@@ -66,6 +66,12 @@ qbool LocalTmAt(double when, struct tm *out);
 int   DayKey(double when);
 float KdRatio(int frags, int deaths);  // frags over deaths (none: the frags)
 const char *QwPlain(const char *raw);  // QW text (colour brackets, the red charset) as plain ASCII
+// QW text (a clan's tag) in our font as the web's QuakeText draws it: plain,
+// the characters that were coloured (the red half, the gold brackets and
+// numbers) in gold; from (x, y) in t, at most max_w across; its width. Its
+// width alone, nothing drawn. Main thread.
+float Draw_QwText(float x, float y, qwl_text_t t, float max_w, const char *raw);
+float QwTextWidth(qwl_text_t t, const char *raw);
 const char *CountryName(const char *cc);
 // The continents a ladder (and a tournament, a feed) is kept on, as the API
 // names them; brief ("EU") and in full ("EUROPE"). A page's "all" is its own.
@@ -119,6 +125,23 @@ typedef struct {
 } qwl_score_look_t;
 color_t SeriesLead(int mine, int theirs);
 void    Draw_SeriesScore(qwl_rect_t r, int a, int b, color_t ca, color_t cb, const qwl_score_look_t *L);
+// A side's kit as a scoreboard's box shows it (the web's chip, the in-game
+// box): its clan's shirt over its pants when the clan has both (`clans`:
+// clan[0] and clan[1]; NULL: not clans), else the side's swatch alone
+// (SideSwatchOf: top == bottom); team 1 or 2, else no side's.
+void    SideTones(const qwl_feed_clan_t *clans, int team, color_t *top, color_t *bottom);
+// A clan's tag on its kit (SideTones) in `tile`, the tag in white over it.
+void    Draw_ClanTag(qwl_rect_t tile, const qwl_feed_clan_t *clans, int team);
+// A tournament game's event bar (the web's MatchCard / ActiveGameCard), in
+// `bar` across the top of its row: lit gold from its left, a rule under it;
+// the trophy on a gold badge, the event's name (`event`, NULL or "":
+// "TOURNAMENT") big, its division and stage after it in gold (`stage` "":
+// none; the final's in a filled gold pill); the two clans face to face at its
+// right, named in white beside their tags on their kits (`clans`: clan[0] and
+// clan[1]; NULL: none, a solo event's, or a row that names them itself).
+// Main thread.
+#define EVENT_BAR_H WP(48)
+void    Draw_EventBar(qwl_rect_t bar, const char *event, const char *stage, qbool final, const qwl_feed_clan_t *clans);
 // The map shot: a map's screenshot with its scoreboard on it, as the web
 // draws it (RECENT GAMES, ACTIVE GAMES, the MATCH REPORT).
 #define SHOT_ASPECT (16.0f / 9.0f)
@@ -130,19 +153,20 @@ typedef struct {
 	int frags[2], winner;                 // the sides' frags; who won it (0: no one yet)
 	qbool sides;                          // a team game: the sides' totals over the players
 	const char *side_name[2];             // ...their names (NULL: none)
-	color_t swatch[3], light[3];          // each side's (SideSwatchOf / SideLightOf, 0: none)
+	color_t swatch[3], pants[3], light[3];   // each side's kit, its two tones (SideTones), its light (SideLightOf); 0: none
 	int (*hit)(const char *username);     // a name's region (its profile), -1: none
 } qwl_shotboard_t;
 // A board from a game: its lines (the caller's, n of them), the sides' frags,
 // who won, a team game or not, the names' regions; then its sides — their
-// names (NULL: none) and their kits (SideKitOf's clans, top1, top2).
+// names (NULL: none) and their clans' kits (clans: clan[0], clan[1]; NULL:
+// not clans, red / blue).
 void  ShotBoard_Init(qwl_shotboard_t *b, const qwl_shotline_t *lines, int n, int f1, int f2, int winner, qbool sides,
                      int (*hit)(const char *username));
-void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, qbool clans, int top1, int top2);
+void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, const qwl_feed_clan_t *clans);
 const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
 const char *ClipThumb(const char *map, qbool flat);                     // a clip's map art: its top corners rounded (a card's), or flat
 float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
-void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch);  // the scoreboard's swatch, the frags on it
+void  Draw_FragBox(qwl_rect_t b, int frags, color_t top, color_t bottom);  // a side's kit (SideTones), the frags on it
 // The screenshot darkened for a board; `name` along its top (NULL: none).
 void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);
 float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height

@@ -120,8 +120,8 @@ const char *MrTeamLabel(const qwl_matchrep_t *M, int t)
 {
 	static char buf[2][24];
 	char *o = buf[t == 2];
-	if (M->clans && M->clan[t - 1].tag[0]) strlcpy(o, UI_Upper(QwPlain(M->clan[t - 1].tag)), sizeof(buf[0]));
-	else if (M->team_name[t - 1][0]) strlcpy(o, UI_Upper(QwPlain(M->team_name[t - 1])), sizeof(buf[0]));
+	if (M->clans && M->clan[t - 1].tag[0]) strlcpy(o, UI_Upper(M->clan[t - 1].tag), sizeof(buf[0]));   // (a-z up: its QW bytes kept)
+	else if (M->team_name[t - 1][0]) strlcpy(o, UI_Upper(M->team_name[t - 1]), sizeof(buf[0]));
 	else snprintf(o, sizeof(buf[0]), "TEAM %d", t);
 	return o;
 }
@@ -278,7 +278,7 @@ static void MrBoard(const qwl_matchrep_t *M, const qwl_mr_map_t *m, qwl_shotboar
 		lines[k].team = m->players[k].team;
 	}
 	ShotBoard_Init(b, lines, n, m->t1, m->t2, m->winner_team, M->team_mode, MrNameHit);
-	ShotBoard_Sides(b, MrTeamLabel(M, 1), MrTeamLabel(M, 2), M->clans, M->clan[0].topcolor, M->clan[1].topcolor);
+	ShotBoard_Sides(b, MrTeamLabel(M, 1), MrTeamLabel(M, 2), M->clans ? M->clan : NULL);
 }
 
 float MrShotH(const qwl_matchrep_t *M, const qwl_mr_map_t *m, float w)

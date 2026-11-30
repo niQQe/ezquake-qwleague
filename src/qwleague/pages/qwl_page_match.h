@@ -38,7 +38,9 @@ int         MrNameHit(const char *username);      // a pressable name's region t
 int         MrRowHit(void);                       // a scoreboard row's region this frame; -1: the frame's full
 qbool       MrIsMe(const qwl_mr_player_t *p);
 const char *MrWho(const qwl_mr_player_t *p);      // their account's name, else their name in the game
-// A side's label, in one buffer each side (till the next call for it); main thread.
+// A side's label, in one buffer each side (till the next call for it); main
+// thread. QW text (a clan's tag as typed, its coloured characters kept):
+// drawn with Draw_QwText, measured with QwTextWidth.
 const char *MrTeamLabel(const qwl_matchrep_t *M, int t);
 const char *MrSideLabel(const qwl_matchrep_t *M, int t);   // a team game's team; a duel's player
 color_t     MrLight(const qwl_matchrep_t *M, int t, int a);    // a side's colour on dark UI (SideLightOf: its clan's kit, else red / blue)

@@ -181,9 +181,13 @@ static float Mt_Compare(float x0, float y, float w, const qwl_matchrep_t *M, con
 	int k;
 	hd.track = 0.12f; mid.track = 0.3f;
 	UI_Box(box, COL_ROW);
-	UI_TextFit(box.x + pad, box.y + WP(26), hd, w / 3, MrSideLabel(M, 1));
+	Draw_QwText(box.x + pad, box.y + WP(26), hd, w / 3, MrSideLabel(M, 1));   // (the sides: QW text)
 	hd.color = MrLight(M, 2, 255);
-	UI_TextBox(Rect(box.x + w * 2 / 3, box.y + WP(26), w / 3 - pad, 0), hd, HA_RIGHT, VA_TOP, MrSideLabel(M, 2));
+	{
+		float nw = QwTextWidth(hd, MrSideLabel(M, 2));
+		nw = min(nw, w / 3 - pad);
+		Draw_QwText(box.x + w - pad - nw, box.y + WP(26), hd, nw, MrSideLabel(M, 2));
+	}
 	UI_TextBox(Rect(box.x, box.y + WP(28), w, 0), mid, HA_CENTER, VA_TOP, M->team_mode ? "TEAM COMPARISON" : "HEAD TO HEAD");
 	UI_Fill(Rect(box.x + pad, box.y + WP(60), w - 2 * pad, 1), COL_RULE_FAINT);
 	UI_Fill(Rect(box.x + w / 2, box.y + WP(76), 1, per * MT_ROW_H - WP(16)), COL_RULE_FAINT);

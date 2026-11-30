@@ -112,7 +112,7 @@ static void MrTableSide(qwl_rect_t rr, const float *at, const qwl_mr_map_t *m, c
 	UI_Fill(rr, MrSwatch(M, t, 70));
 	UI_Fill(Rect(rr.x, rr.y, WP(3), rr.h), MrLight(M, t, 255));
 	UI_Fill(Rect(rr.x + WP(17), rr.y + rr.h / 2 - WP(5), WP(10), WP(10)), MrLight(M, t, 255));
-	UI_TextAt(rr.x + WP(35), rr.y + rr.h / 2 - UI_CapHeight(nt) / 2, nt, MrTeamLabel(M, t));
+	Draw_QwText(rr.x + WP(35), rr.y + rr.h / 2 - UI_CapHeight(nt) / 2, nt, MR_NAME_W, MrTeamLabel(M, t));
 	for (c = 0; c < MC_COLS; c++) {
 		qwl_text_t vt = TS(F_DISPLAY, WP(12), 0.02f, c == MC_QWLR && tl.rating >= 0 ? UI_QwlrColor(tl.rating) : COL_FG);
 		if (c == MC_QWLR && tl.rating < 0) continue;
@@ -150,7 +150,9 @@ static void MrTablePlayer(qwl_rect_t rr, const float *at, const qwl_matchrep_t *
 		}
 		else if (c == MC_F) {
 			qwl_rect_t chip = Rect(cx - WP(15), cy - WP(11), WP(30), WP(22));
-			Draw_FragBox(chip, p->frags, MrSwatch(M, p->team, 255));
+			color_t top, bottom;
+			SideTones(M->clans ? M->clan : NULL, p->team, &top, &bottom);
+			Draw_FragBox(chip, p->frags, top, bottom);
 			if (lead) MrStar(chip.x + chip.w + WP(3), cy);
 		}
 		else {
@@ -305,14 +307,16 @@ static void Draw_MrMapScore(float rx, float cy, const qwl_matchrep_t *M, const q
 	qwl_score_look_t sl = { TS(F_DISPLAY, WP(24), 0.02f, COL_WHITE), TS(F_DISPLAY, WP(16), 0, COL_FG_DIM), ":", WP(14), 0 };
 	qwl_text_t nt = TBody(WP(12.5f), COL_FG_2);
 	const char *n1 = MrSideLabel(M, 1), *n2 = MrSideLabel(M, 2);
-	float w1 = UI_TextWidth(sl.fig, va("%d", m->t1)), w2 = UI_TextWidth(sl.fig, va("%d", m->t2)), bw = w1 + w2 + WP(46), bx = rx - UI_TextWidth(nt, n2) - WP(14) - bw;
+	float nw1 = QwTextWidth(nt, n1), nw2 = QwTextWidth(nt, n2);   // (the sides: QW text)
+	float w1 = UI_TextWidth(sl.fig, va("%d", m->t1)), w2 = UI_TextWidth(sl.fig, va("%d", m->t2));
+	float bw = w1 + w2 + WP(46), bx = rx - nw2 - WP(14) - bw;
 	qwl_rect_t box = Rect(bx, cy - WP(20), bw, WP(40));
-	float left = bx - WP(14) - UI_TextWidth(nt, n1);
-	UI_TextAt(rx - UI_TextWidth(nt, n2), cy - UI_CapHeight(nt) / 2, nt, n2);
+	float left = bx - WP(14) - nw1;
+	Draw_QwText(rx - nw2, cy - UI_CapHeight(nt) / 2, nt, nw2, n2);
 	UI_NineSlice(box, WP(8), "rr-ink", 0.8f);
 	UI_NineSlice(box, WP(8), "rim-strong", 1.0f);
 	Draw_SeriesScore(box, m->t1, m->t2, m->winner_team == 1 ? COL_WIN : COL_FG_2, m->winner_team == 2 ? COL_WIN : COL_FG_2, &sl);
-	UI_TextAt(left, cy - UI_CapHeight(nt) / 2, nt, n1);
+	Draw_QwText(left, cy - UI_CapHeight(nt) / 2, nt, nw1, n1);
 }
 
 // A map: its title (the profile's section titles': GAME n OF m), its replay

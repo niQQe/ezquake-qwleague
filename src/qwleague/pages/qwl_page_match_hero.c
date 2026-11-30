@@ -73,33 +73,33 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 		wc = UI_TextWidth(sl.sep, sl.mark);
 		tn.track = 0.15f;
 		n1 = MrSideLabel(M, 1);
-		w1 = UI_TextWidth(tn, n1);
+		w1 = QwTextWidth(tn, n1);
 		w1 = min(w1, MR_SIDE_W);
 		n2 = MrSideLabel(M, 2);
-		w2 = UI_TextWidth(tn, n2);
+		w2 = QwTextWidth(tn, n2);
 		w2 = min(w2, MR_SIDE_W);
 		tw = w1 + WP(22) + wa + gap + wc + gap + wb + WP(22) + w2;
 		x = x0 + w / 2 - tw / 2;
 
 		{   // the verdict on the left up to the score; what it was under it, on under the score (clear of its foot)
-			float room = x - WP(40) - x0, vw = UI_TextWidth(vt, v), vh, top, my, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
+			float room = x - WP(40) - x0, vw = QwTextWidth(vt, v), vh, top, my, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
 			if (vw > room) vt.px *= max(MR_VERDICT_MIN, room / vw);
 			vh = UI_CapHeight(vt);
 			top = mid - (vh + WP(16) + UI_CapHeight(mt)) / 2;
 			my = max(top + vh + WP(16), mid + cap / 2 + WP(6));
-			UI_TextFit(x0 - slide, top, vt, room, v);
+			Draw_QwText(x0 - slide, top, vt, room, v);   // (X WINS: a clan's tag, QW text)
 			UI_TextFit(x0 - slide, my, mt, w, what);
 		}
 
 		o = PushAlpha(se);
 		tn.color = MrLight(M, 1, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n1);
+		Draw_QwText(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n1);
 		x += w1 + WP(22);
 		sl.gap = gap + wc / 2;   // the score about the colon's middle, each figure gap clear of it
 		Draw_SeriesScore(Rect(x + wa + gap + wc / 2, mid, 0, 0), M->score[0], M->score[1], Mr_ScoreColor(M, 1), Mr_ScoreColor(M, 2), &sl);
 		x += wa + gap + wc + gap + wb + WP(22);
 		tn.color = MrLight(M, 2, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
+		Draw_QwText(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
 		PopAlpha(o);
 	}
 	PopAlpha(old);

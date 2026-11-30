@@ -83,8 +83,8 @@ static void Ac_Board(const qwl_live_t *g, int mi, qwl_shotboard_t *b, qwl_shotli
 	}
 	ShotBoard_Init(b, lines, n, live ? Ac_Frags(g, 1) : g->map_score[mi][0], live ? Ac_Frags(g, 2) : g->map_score[mi][1],
 	               live ? 0 : g->map_winner[mi], g->player_count > 2, Ac_NameHit);
-	ShotBoard_Sides(b, g->clans ? g->clan[0].tag : NULL, g->clans ? g->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them plain
-	                g->clans, g->clan[0].topcolor, g->clan[1].topcolor);
+	ShotBoard_Sides(b, g->clans ? g->clan[0].tag : NULL, g->clans ? g->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them as QW text
+	                g->clans ? g->clan : NULL);
 }
 
 // A row's boards, built once a frame (its height and its cards read them):
@@ -119,18 +119,20 @@ static float Ac_RowH(const qwl_live_t *g, const ac_boards_t *B)
 // ---------------------------------------------------------------------------
 // a row
 
-// A side, open on the row (no box of its own): its name in its colour — a
-// clan's tag on its kit before it — and its series score at the end; then its
-// players, the most points first, each on a slip
-// (UI_PlayerSlip, as Recent games' players): portrait, name (to their
-// profile), their tier's badge and their points in its colour. Their frags
+// A side, open on the row (no box of its own): its name in its colour (a
+// fixture's in white: its clan's tag carries the kit) — the tag on its kit
+// before it — and its series score at the end; then its players, the most
+// points first, each on a slip (UI_PlayerSlip, as Recent games' players):
+// portrait, name (to their profile), their tier's badge and their points in
+// its colour (not in a tournament's game: it isn't the ladder's). Their frags
 // are the maps' (on the shots), not here.
 static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 {
 	const qwl_live_player_t *by[QWL_FEED_PLAYERS];
 	qbool leads = g->score[team - 1] > g->score[2 - team];
 	int top1 = g->clan[0].topcolor, top2 = g->clan[1].topcolor;
-	qwl_text_t nt = THead(WP(18), SideLightOf(g->clans, top1, top2, team, 255)), st = TS(F_DISPLAY, WP(28), 0.02f, leads ? COL_WHITE : COL_FG_DIM);
+	qwl_text_t nt = THead(WP(18), g->tournament ? COL_WHITE : SideLightOf(g->clans, top1, top2, team, 255));
+	qwl_text_t st = TS(F_DISPLAY, WP(28), 0.02f, leads ? COL_WHITE : COL_FG_DIM);
 	const char *name = g->clans ? g->clan[team - 1].name : team == 1 ? "RED" : "BLUE", *sc = va("%d", g->score[team - 1]);
 	float cy = y + AC_HEAD_H / 2 - WP(3), x = x0, sw = UI_TextWidth(st, sc), sy;
 	int k, j, n = 0;
@@ -139,8 +141,7 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 	UI_TextAt(x0 + w - sw, cy - UI_CapHeight(st) / 2, st, sc);
 	if (g->clans) {
 		qwl_rect_t tile = Rect(x, cy - WP(11), WP(40), WP(22));
-		UI_Card(tile, SideSwatchOf(g->clans, top1, top2, team, 255));
-		UI_TextBox(tile, TLabel(WP(9), COL_WHITE), HA_CENTER, VA_MIDDLE, QwPlain(g->clan[team - 1].tag));
+		Draw_ClanTag(tile, g->clan, team);
 		x += WP(50);
 	}
 	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, UI_Upper(QwPlain(name)));
@@ -157,16 +158,20 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 		qwl_rect_t slip = Rect(x0, sy, w, AC_SLIP_H);
 		int hit = Ac_NameHit(p->username), ti = TierByElo(p->elo);
 		qbool hot = hit >= 0 && UI_Hover() == hit;
-		float av = slip.h - WP(8), scy = slip.y + slip.h / 2, nx = slip.x + WP(4) + av + WP(10), ew, bs = WP(18), nw;
+		float av = slip.h - WP(8), scy = slip.y + slip.h / 2, nx = slip.x + WP(4) + av + WP(10), bs = WP(18), nw;
+		float end = slip.x + slip.w - WP(12);   // (the name's room ends here; the points and the tier take theirs off it)
 		qwl_text_t pn = THead(WP(14), hot ? COL_ACCENT_HOT : COL_WHITE), et = TS(F_DISPLAY, WP(14), 0.02f, QWL_RGB(tiers[ti].hex, 255));
-		const char *es = p->elo ? va("%d", p->elo) : "-";
 		UI_PlayerSlip(slip, false);
 		UI_Avatar(Rect(slip.x + WP(4), scy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, 1.0f);
-		ew = UI_TextWidth(et, es);
-		UI_TextAt(slip.x + slip.w - WP(12) - ew, scy - UI_CapHeight(et) / 2, et, es);
-		if (p->elo) Draw_TierBadge(Rect(slip.x + slip.w - WP(12) - ew - WP(8) - bs, scy - bs / 2, bs, bs), ti, false);
+		if (!g->tournament) {   // the ladder's points and tier (a tournament's game isn't the ladder's: none)
+			const char *es = p->elo ? va("%d", p->elo) : "-";
+			float ew = UI_TextWidth(et, es);
+			UI_TextAt(end - ew, scy - UI_CapHeight(et) / 2, et, es);
+			if (p->elo) Draw_TierBadge(Rect(end - ew - WP(8) - bs, scy - bs / 2, bs, bs), ti, false);
+			end -= ew + bs;
+		}
 		nw = UI_TextWidth(pn, p->username);
-		nw = min(nw, slip.x + slip.w - WP(12) - ew - WP(16) - bs - nx);
+		nw = min(nw, end - WP(16) - nx);
 		UI_TextFit(nx, scy - UI_CapHeight(pn) / 2, pn, nw, QwPlain(p->username));
 		if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), slip.y, nw + WP(8), slip.h));
 	}
@@ -246,30 +251,31 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 	qbool on = UI_Hover() == id || Names_Under(&ac_names, ac_row_names[slot][0], ac_row_names[slot][1]);
 	float kh = UI_EaseK(id, on), x, y, mw, gap = WP(8);
 	const char *mode = g->mode;
-	qwl_rect_t side = Rect(r.x + AC_PAD, r.y + AC_PAD, AC_SIDE_W, r.h - 2 * AC_PAD), strip;
+	qwl_rect_t side, strip;
 	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
 	strlcpy(ac_qtv[slot], g->id > 0 ? g->qtv : "", sizeof(ac_qtv[0]));   // an example's stream is made up: pressed, its host's lookup would hold the frame for seconds
 	ac_row_names[slot][0] = Names_Mark(&ac_names);
 	UI_Region(id, r);   // first: its names, drawn on it, win over it
 
 	UI_Box(r, COL_ROW);   // the box every page's rows are
-	UI_WashLeft(r, QWL_RADIUS_SOFT, COL_ACCENT, 0.06f, r.w * 0.4f);   // live: the accent, faintly
+	UI_WashLeft(r, QWL_RADIUS_SOFT, g->tournament ? COL_GOLD : COL_ACCENT, 0.06f, r.w * 0.4f);   // live: faintly (a fixture: gold)
+	if (g->tournament) Draw_EventBar(RCutTop(&r, EVENT_BAR_H, 0), g->event, g->stage, g->final, NULL);   // (its sides name the clans)
+	side = Rect(r.x + AC_PAD, r.y + AC_PAD, AC_SIDE_W, r.h - 2 * AC_PAD);
 
-	// what it is: MODE - BEST OF n - how long it's been going - where, the
-	// event in gold for a fixture, QUICK PLAY / TEAM before it in its type's
-	// colour (the solo ladder's the rule, unsaid)
+	// what it is: MODE - BEST OF n - how long it's been going - where, QUICK
+	// PLAY / TEAM before it in its type's colour (the solo ladder's the rule,
+	// unsaid; a fixture's event is its bar's)
 	{
 		int mi = Match_ModeIndex(mode);
-		qwl_text_t md = THead(WP(19), Match_ModeColorOf(mode)), dim = TLabel(WP(8.5f), COL_FG_DIM), ev = TLabel(WP(9), COL_GOLD);
+		qwl_text_t md = THead(WP(19), Match_ModeColorOf(mode)), dim = TLabel(WP(8.5f), COL_FG_DIM), ty = TLabel(WP(9), COL_FG_DIM);
 		float ml = side.y + WP(4) + UI_CapHeight(md) / 2, mx = side.x;
 		int mins = g->started > 0 ? (int)(((double)time(NULL) - g->started) / 60) : -1;
 		const char *len = FmtSeriesLen(g->bestof, g->fixed);
 		const char *name = mi >= 0 ? UI_Upper(qwl_modes[mi].label) : UI_Upper(mode);
-		md.track = 0.08f; dim.track = 0.25f; ev.track = 0.3f;
-		if (g->tournament) mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, g->event[0] ? g->event : "TOURNAMENT") + WP(12);
-		else if (g->type == QWL_GT_QP || g->type == QWL_GT_TEAM) {
-			ev.color = GameTypeColor(g->type, 255);
-			mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, GameTypeName(g->type)) + WP(12);
+		md.track = 0.08f; dim.track = 0.25f; ty.track = 0.3f;
+		if (!g->tournament && (g->type == QWL_GT_QP || g->type == QWL_GT_TEAM)) {
+			ty.color = GameTypeColor(g->type, 255);
+			mx += UI_TextAt(mx, ml - UI_CapHeight(ty) / 2, ty, GameTypeName(g->type)) + WP(12);
 			if (mi >= 0) name = UI_Upper(qwl_modes[Match_BaseOf(mi)].label);   // (its format: TEAM said already)
 		}
 		mx += UI_TextAt(mx, ml - UI_CapHeight(md) / 2, md, g->prac ? va("%s PRACTICE", name) : name) + WP(12);
@@ -366,7 +372,7 @@ static void Draw_Active(float dt)
 		ac_boards_t B;
 		float rh, ce = Stagger(ViewClock(ac_t0), min(i, 8), 0.06f, 0.55f);
 		Ac_Boards(g, &B);
-		rh = Ac_RowH(g, &B);
+		rh = Ac_RowH(g, &B) + (g->tournament ? EVENT_BAR_H : 0);   // (a fixture's event bar over it)
 		if (y + rh > BAR_H && y < CH) {
 			old = PushAlpha(ce);
 			Ac_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), g, i, &B);

@@ -7,7 +7,9 @@ came to (the series score, big, in its sides' colours); a screenshot a game
 never needed there too, faint (the map the vote drew), NOT PLAYED; the
 players by their QWL rating for it, the best first, the player of the match
 in gold, the rest of the width theirs (the row opens the report).
-Tournament fixtures wear gold.
+Tournament fixtures wear gold: their event's bar across the top (as the web's
+cards: the event, its division and stage, the final's filled, the two clans
+named face to face).
 Filtered by game type (SOLO, QUICK PLAY, TOURNAMENTS; the retired team
 ladder's games only under all; each row says its own in its colour), by mode
 (a format: 2on2 takes in the team ladder's, the type says which) and by
@@ -161,8 +163,8 @@ static void Rc_Board(const qwl_feed_item_t *m, const qwl_feed_map_t *mp, qwl_sho
 		lines[k].team = p->team;
 	}
 	ShotBoard_Init(b, lines, n, mp->t1, mp->t2, mp->winner_team, mp->player_count > 2, Rc_NameHit);
-	ShotBoard_Sides(b, m->clans ? m->clan[0].tag : NULL, m->clans ? m->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them plain
-	                m->clans, m->clan[0].topcolor, m->clan[1].topcolor);
+	ShotBoard_Sides(b, m->clans ? m->clan[0].tag : NULL, m->clans ? m->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them as QW text
+	                m->clans ? m->clan : NULL);
 }
 
 // A row's boards, built once a frame (its height and its shots read them):
@@ -263,7 +265,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 	// hot while the pointer is anywhere on it: itself, or one of its names
 	// (numbered the same way every frame, so last frame's range holds)
 	qbool on = UI_Hover() == id || Names_Under(&rc_names, rc_row_names[slot][0], rc_row_names[slot][1]);
-	float kh = UI_EaseK(id, on), x, mh = r.h - 2 * RC_PAD;
+	float kh = UI_EaseK(id, on), x, mh;
 	qbool t = m->tournament;
 	const char *mode = m->mode;
 	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
@@ -273,7 +275,11 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 	if (mi >= 0) mode = Rc_FilterName(Match_BaseOf(mi) + 1);   // (its format: a team ladder's 2on2 is 2on2, TEAM under it)
 
 	UI_Box(r, COL_ROW);   // the box every page's rows are
-	if (t) UI_WashLeft(r, QWL_RADIUS_SOFT, COL_GOLD, 0.08f + 0.05f * kh, r.w * 0.5f);
+	if (t) {   // a fixture: washed gold (more under the pointer), its event's bar across its top (the clans named in it)
+		UI_WashLeft(r, QWL_RADIUS_SOFT, COL_GOLD, 0.05f + 0.05f * kh, r.w * 0.6f);
+		Draw_EventBar(RCutTop(&r, EVENT_BAR_H, 0), m->event, m->stage, m->final, m->clans ? m->clan : NULL);
+	}
+	mh = r.h - 2 * RC_PAD;
 
 	// the mode, what it was, and what it came to
 	{
@@ -284,7 +290,7 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 		float cx = r.x + RC_PAD + RC_SCORE_W / 2 - WP(8), cy = r.y + r.h / 2 + WP(20);
 		int top1 = m->clan[0].topcolor, top2 = m->clan[1].topcolor;
 		const char *len = FmtSeriesLen(m->bestof, m->fixed);
-		const char *what = t ? (m->stage[0] ? m->stage : m->event[0] ? m->event : "TOURNAMENT") : m->prac ? "PRACTICE"
+		const char *what = t ? len : m->prac ? "PRACTICE"
 		                 : m->type == QWL_GT_QP ? "QUICK PLAY" : typed ? va("TEAM  -  %s", len) : len;
 		md.track = 0.08f; sub.track = 0.25f;
 		UI_TextAt(r.x + RC_PAD, r.y + RC_PAD + WP(6), md, mode);
@@ -315,8 +321,6 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 
 	rc_row_names[slot][1] = Names_Mark(&rc_names);
 
-	// a fixture: edged gold, brighter under the pointer
-	if (t) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", COL_GOLD, 0.4f + 0.4f * kh);
 	UI_GrowEnd();
 }
 
@@ -467,7 +471,7 @@ static void Draw_Recent(float dt)
 			y += DAY_H;
 		}
 		Rc_Boards(m, &B);
-		rh = Rc_RowH(&B);
+		rh = Rc_RowH(&B) + (m->tournament ? EVENT_BAR_H : 0);   // (a fixture's event bar over it)
 		if (y + rh > BAR_H && y < CH) {
 			old = PushAlpha(ce);
 			Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), m, i, &B);
