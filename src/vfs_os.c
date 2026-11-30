@@ -23,6 +23,7 @@
 #include "common.h"
 #include "fs.h"
 #include "vfs.h"
+#include "qwl_install.h"   // QWLeague: QWL_Install_TempFile
 
 //==================================
 // STDIO files (OS) - VFS Functions
@@ -89,7 +90,7 @@ vfsfile_t *FS_OpenTemp(void)
 	FILE *f;
 	vfsosfile_t *file;
 
-	f = tmpfile();
+	f = QWL_Install_TempFile();   // QWLeague: in %TEMP% (msvcrt's tmpfile() is refused in C:\, and a map in a .pk3 then hangs vfs_zip.c)
 	if (!f)
 		return NULL;
 
