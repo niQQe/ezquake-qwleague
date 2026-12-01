@@ -18,6 +18,8 @@ if [ "${QWL_CODE_ONLY:-}" != 1 ]; then
 	# a stale bake would ship stale art in every release pinned from it: refuse one made from
 	# other than what's here now (QWL_WEB: the web app checkout, default ~/qwleague)
 	python3 tools/qwl_assets.py "${QWL_WEB:-$HOME/qwleague}/frontend/static" dist/qwleague/qwleague --check || exit 1
+	# ...nor sounds built from other than what's here now, or only into the game folder (tools/qwl_dev.sh sounds builds both)
+	python3 tools/qwl_sounds.py --check dist/qwleague/qwleague || exit 1
 	[ -f dist/quake/id1/pak0.pak ] && [ -f dist/quake/id1/SLICNSE.TXT ] || { echo "!! dist/quake/id1 needs pak0.pak and SLICNSE.TXT (the shareware's)" >&2; exit 1; }
 fi
 out=dist/qwleague-client-win64

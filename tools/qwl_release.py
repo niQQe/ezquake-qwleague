@@ -203,8 +203,30 @@ def upload(store, files):
     return sent
 
 
+# What the pinned art is made from, in the repo: the bake's (tools/qwl_assets.py) and the sounds'
+# (tools/qwl_sounds.py) own inputs, and the packer. --pin records them (PINNED_FROM, beside the
+# list); qwl_check fails a change to any of them not pinned since: new art or a new sound in a
+# commit, but the packs players download without it.
+PIN_SOURCES = ("tools/qwl_assets.py", "tools/art", "tools/fonts", "assets/qwleague",
+               "tools/qwl_sounds.py", "tools/sounds", "tools/qwl_pack.py")
+PINNED_FROM = "release/pinned.from"
+
+
+def pin_sources(root):
+    """PIN_SOURCES' files the repo tracks, as '<sha1>  <path>' lines (sorted), read from the tree at root."""
+    r = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", *PIN_SOURCES], capture_output=True, check=True)
+    lines = []
+    for rel in sorted(p for p in r.stdout.decode().split("\0") if p):
+        path = os.path.join(root, rel)
+        if os.path.isfile(path):   # (deleted in the tree, not yet in the index: gone)
+            with open(path, "rb") as f:
+                lines.append("%s  %s" % (hashlib.sha1(f.read()).hexdigest(), rel))
+    return lines
+
+
 def pin(package, out, store):
-    """The package's pinned files (PINNED_DIRS) uploaded and their list written to out (sorted, stable)."""
+    """The package's pinned files (PINNED_DIRS) uploaded and their list written to out (sorted, stable);
+    what they were made from (PIN_SOURCES) recorded beside it, in PINNED_FROM."""
     pinned = [f for f in package_files(package) if f["path"].startswith(PINNED_DIRS)]
     for d in PINNED_DIRS:
         if not any(f["path"].startswith(d) for f in pinned):
@@ -214,7 +236,12 @@ def pin(package, out, store):
         json.dump([{k: p[k] for k in ("path", "sha256", "size")} for p in pinned], f, indent=1)
         f.write("\n")
     os.replace(out + ".tmp", out)
-    print(f"{len(pinned)} files pinned in {out}: commit it")
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    rec = os.path.join(root, PINNED_FROM)
+    with open(rec + ".tmp", "w") as f:
+        f.write("\n".join(pin_sources(root)) + "\n")
+    os.replace(rec + ".tmp", rec)
+    print(f"{len(pinned)} files pinned in {out}: commit it, and {PINNED_FROM}")
 
 
 def pinned_files(path, store):

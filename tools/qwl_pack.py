@@ -30,7 +30,7 @@ GROUPS = [
     ("qwl-sound", ("sound/",)),
     ("qwl-ui", ("",)),
 ]
-SKIP = {"gfx/qwl/baked.stamp", "gfx/qwl/baked.from"}   # the bake's own records, not art
+SKIP = {"gfx/qwl/baked.stamp", "gfx/qwl/baked.from", "sound/qwl/built.from"}   # the builds' own records, not art
 MADE = ("gfx/qwl/clipthumb/", "gfx/qwl/clipround/", "gfx/qwl/clipflat/")   # ...nor what the client makes (an old bake's, left)
 AVIF_PREFIXES = ("gfx/qwl/covers/", "gfx/qwl/mapshot/", "gfx/qwl/mapcard/", "progs/characters/", "progs/relics/")
 AVIF_DATA = ("_norm.png", "_spec.png")   # ...never these (a model's normal and spec maps)

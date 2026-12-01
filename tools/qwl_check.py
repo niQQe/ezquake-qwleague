@@ -57,6 +57,10 @@ Fails on:
   persist     a variable a page or the screen keeps at file scope that's
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
+  pinned      art or sound sources (qwl_release.py's PIN_SOURCES: tools/art,
+              tools/sounds, assets/qwleague, the bake, the sounds, the packer)
+              changed since the last pin (release/pinned.from): what players
+              download wouldn't have it. Bake, package, --pin, commit both
 
 Warns on:
   analyzer    no native gcc / pkg-config with sdl2, jansson and opus: the
@@ -607,13 +611,29 @@ def check_art():
     return ['art: %s is baked but no string in the client names it' % k
             for k in sorted(keys) if k not in lits and not any(f.match(k) for f in fmts)]
 
+def check_pinned():
+    """pinned: PIN_SOURCES as they are against what the last pin recorded (release/pinned.from)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import qwl_release
+    rec = os.path.join(ROOT, qwl_release.PINNED_FROM)
+    if not os.path.exists(rec):
+        return ['pinned: no %s: pin the art (QWLEAGUE.md, "Releasing")' % qwl_release.PINNED_FROM]
+    was, now = set(read(rec).splitlines()), set(qwl_release.pin_sources(ROOT))
+    moved = sorted({l.split('  ', 1)[-1] for l in was ^ now})
+    if not moved:
+        return []
+    return ['pinned: %d art / sound source%s changed since the last pin (%s%s): players would not get %s; bake, '
+            'package, qwl_release.py --pin, commit release/pinned.json and %s (QWLEAGUE.md, "Releasing")'
+            % (len(moved), '' if len(moved) == 1 else 's', ', '.join(moved[:4]), ' ...' if len(moved) > 4 else '',
+               'it' if len(moved) == 1 else 'them', qwl_release.PINNED_FROM)]
+
 def main():
     everything = '--all' in sys.argv[1:]
     exports, statics = check_exports()
     analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
     marked, unmarked = check_markers(everything)
-    fails += analyzed + check_nesting(everything) + check_rules(everything) + check_layers(everything) + marked
+    fails += analyzed + check_nesting(everything) + check_rules(everything) + check_layers(everything) + marked + check_pinned()
     warns = statics + unanalyzed + unmarked + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

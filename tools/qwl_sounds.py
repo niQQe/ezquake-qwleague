@@ -5,6 +5,14 @@ menu (measured from a recording, not copied). Writes 16-bit mono WAVs to
 as qwl/<name>.wav (QWL_SND_*).
 
   python3 tools/qwl_sounds.py <art> [<art> ...]
+  python3 tools/qwl_sounds.py --check <art>
+
+Each <art> written records what it was made from (sound/qwl/built.from: this
+script and tools/sounds, a file's sha1 each); --check refuses (1, and what
+changed) a folder built from other than what's here now, or never built
+whole: tools/package-win.sh runs it, so a release never packs sounds a
+change didn't rebuild (a new one written to the game folder only, so far
+unheard by anyone else).
 
 What was measured (60 fps video, its audio high-passed above 300 Hz to drop
 the menu's music):
@@ -786,9 +794,42 @@ def write_loop(path, x, rms_db, start=0):
     with open(path, 'wb') as f:
         f.write(b'RIFF' + struct.pack('<I', len(body)) + body)
 
+RECORD = 'built.from'   # in <art>/sound/qwl: what the sounds there were built from
+
+
+def built_from():
+    """What the sounds are built from, as built.from's lines: '<sha1>  <path>'
+    for this script and every file under tools/sounds, sorted."""
+    import hashlib
+    here = os.path.dirname(os.path.abspath(__file__))
+    files = [('tools/qwl_sounds.py', os.path.abspath(__file__))] + sorted(
+        ('tools/sounds/' + os.path.relpath(os.path.join(d, f), os.path.join(here, 'sounds')).replace(os.sep, '/'),
+         os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(here, 'sounds')) for f in fs)
+    lines = []
+    for rel, path in files:
+        with open(path, 'rb') as f: lines.append('%s  %s' % (hashlib.sha1(f.read()).hexdigest(), rel))
+    return lines
+
+
+def check_built(game):
+    """--check: 0 when game's sounds were last built whole from what's here now, else 1 and what changed."""
+    rec = os.path.join(game, 'sound', 'qwl', RECORD)
+    if not os.path.exists(rec):
+        print(f'!! {game} has no record of its sounds\' build: build them (tools/qwl_dev.sh sounds)', file=sys.stderr); return 1
+    with open(rec) as f: was = set(f.read().splitlines())
+    moved = sorted({line.split('  ', 1)[-1] for line in was ^ set(built_from())})
+    if not moved: return 0
+    print('!! %s\'s sounds are stale, %d of what they were built from changed since: %s%s\n   build them again (tools/qwl_dev.sh sounds)'
+          % (game, len(moved), ', '.join(moved[:8]), ' ...' if len(moved) > 8 else ''), file=sys.stderr)
+    return 1
+
+
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) == 3 and sys.argv[1] == '--check':
+        return check_built(sys.argv[2])
+    if len(sys.argv) < 2 or sys.argv[1].startswith('-'):
         print(__doc__.split('\n\n')[1]); return 1
+    made_from = built_from()   # (before the build: a source changed meanwhile makes the record stale, not wrong)
     built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every art folder
     maps_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'maps')
     maps = {f[:-4]: announcer(os.path.join('maps', f)) for f in sorted(os.listdir(maps_dir)) if f.endswith('.wav')}
@@ -803,6 +844,8 @@ def main():
         os.makedirs(os.path.join(d, 'map'), exist_ok=True)
         for name, x in maps.items():
             write(os.path.join(d, 'map', name + '.wav'), x.copy(), PEAK_DB)
+        with open(os.path.join(d, RECORD + '.tmp'), 'w') as f: f.write('\n'.join(made_from) + '\n')
+        os.replace(os.path.join(d, RECORD + '.tmp'), os.path.join(d, RECORD))
         print('wrote %d sounds and %d maps\' announcers into %s' % (len(SOUNDS) + len(LOOPS), len(maps), d))
     return 0
 
