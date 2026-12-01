@@ -11,6 +11,7 @@ start).
 */
 
 #include "qwl_menu.h"
+#include "qwl_match.h"
 #include "qwl_page_mocks.h"
 
 #define SC_DAYS 8   // today, the six days after it, then LATER
@@ -651,13 +652,13 @@ static qbool Schedule_Click(int id)
 	else if (id == HIT_SC_HERO) Sc_PickDay(sc_hero_day);   // the banner's game: its day
 	else if (id == HIT_SC_WATCH) {
 		if (sc_watch[0]) {
-			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
+			Match_Watch(sc_watch);
 			Sound_Play(QWL_SND_TICK);
 		}
 	}
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
 		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
-			Cbuf_AddText(va("qtvplay %s\n", sc_row_qtv[id - HIT_SC_RWATCH0]));
+			Match_Watch(sc_row_qtv[id - HIT_SC_RWATCH0]);
 			Sound_Play(QWL_SND_TICK);
 		}
 	}

@@ -207,7 +207,11 @@ void MatchMock_EndThink(void)
 // the command's words
 
 // The words that aren't a mode.
-static const char *const mock_flags[] = { "clan", "black", "shots", "hold", "defeat", "lineup", "rankup", "quick", "placement", "placed" };
+static const char *const mock_flags[] = {
+	"clan", "black", "shots", "hold", "defeat", "lineup", "rankup", "quick", "placement", "placed",
+	"warmup", "ready", "countdown", "paused", "timeout", "custom",   // (ingame's game: Mock_Game)
+	"over", "next",                                                  // (watch's: Mock_Watch)
+};
 #define MOCK_FLAGS ((int)(sizeof(mock_flags) / sizeof(mock_flags[0])))
 
 // Whether `word` is among the command's words from `from` on.
@@ -276,14 +280,31 @@ static void Mock_Intro(int from)
 	else Match_IntroPreview(mode, Mock_Has(from, "shots"), Mock_Has(from, "hold"));
 }
 
+// A mocked queue's game (ingame): its controls as its words have it — warmup
+// (ready: you are), countdown, else live (paused; timeout: a player gone);
+// custom: a Custom round of yours (BACK TO LOBBY).
+static void Mock_Game(void)
+{
+	room_mock_t g;
+	memset(&g, 0, sizeof(g));
+	g.phase = Mock_Has(2, "warmup") ? KTX_WARMUP : Mock_Has(2, "countdown") ? KTX_COUNTDOWN : KTX_LIVE;
+	g.ready = Mock_Has(2, "ready");
+	g.timeout = Mock_Has(2, "timeout");
+	g.paused = g.timeout || Mock_Has(2, "paused");
+	g.custom = Mock_Has(2, "custom");
+	Room_MockControls(&g);
+}
+
 // A queue state forced, in [mode]'s queue (else as it is), now or [seconds]
 // from now (up to MK_LATER_MAX: time to tab out first); the server's queue set
-// aside till `qwl_mock idle`, the lobby held till the next qwl_mock.
+// aside till `qwl_mock idle`, the lobby held till the next qwl_mock. In its
+// game (ingame): its controls too (Mock_Game).
 static void Mock_Queue(int state)
 {
 	const char *other;
 	int mode = Mock_ModeArg(2, &other), later = Mock_Delay(2);
 	if (other[0]) { Com_Printf("qwl_mock: no mode \"%s\" (a delay: 1-%d seconds)\n", other, MK_LATER_MAX); return; }
+	if (state == Q_INGAME) Mock_Game();
 	mk_later.at = 0;
 	if (!later) {
 		Match_MockQueue((qwl_qstate_t)state, mode, 0);
@@ -440,6 +461,27 @@ static void Mock_Progress(int unused)
 	Match_Want(MATCH_WANT_SCREEN);
 }
 
+// A match watched on its stream, made up: a map's end mid-series (`next`:
+// from its switch to the next map, the map presented); `over`: its series'
+// end (the sting, its final board), a recorded series' (MK_END_MATCH, else
+// the match named) to its play of the game and its report; `clan`: two
+// clans in their kits (a made-up one's).
+static void Mock_Watch(int unused)
+{
+	const char *word;
+	char *end = NULL;
+	long id = MK_END_MATCH;
+	Mock_ModeArg(2, &word);
+	if (word[0]) {
+		errno = 0;
+		id = strtol(word, &end, 10);
+		if (errno || end == word || *end || id <= 0 || id > INT_MAX) { Com_Printf("qwl_mock: not a match \"%s\"\n", word); return; }
+	}
+	if (key_dest == key_console) Con_ToggleConsole_f();
+	Watch_Mock(Mock_Has(2, "over"), Mock_Has(2, "clan"), Mock_Has(2, "clan") ? 0 : (int)id);
+	if (Mock_Has(2, "next")) Watch_MockNext();
+}
+
 // The search's sound alone (PLAY's is barred while connected).
 static void Mock_QueueSound(int unused)
 {
@@ -459,6 +501,7 @@ static const struct {
 	{ "score", Mock_After, AFTER_MAP, true }, { "end", Mock_EndRun, 1, true }, { "potg", Mock_EndRun, 0, true },
 	{ "progress", Mock_Progress, 0, true }, { "victory", Mock_After, AFTER_VICTORY, true }, { "defeat", Mock_After, AFTER_DEFEAT, true },
 	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },
+	{ "watch", Mock_Watch, 0, false },
 	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
 };

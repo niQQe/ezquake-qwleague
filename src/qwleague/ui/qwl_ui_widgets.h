@@ -91,6 +91,10 @@ void  UI_Flash(int id);   // a press: its nav cell flashes white...
 float   UI_FlashSince(int id);     // seconds since id was pressed (long ago: 10)
 color_t UI_FlashColor(float e);    // the flash's colour e (0..1, eased) into it
 float UI_SubNavWidth(float px, float pad, const char *const *labels, const char *const *icons, int n);
+// The next UI_NavTabs call's counts, one a tab (0: none): each in a bubble
+// after its label (the tab wider for it). Held only for that call (a
+// UI_SubNav drawn first drops them), so counts may live on the stack.
+void  UI_NavTabsBadges(const int *counts);
 void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
                  int id0, float in);
 void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
@@ -142,6 +146,7 @@ void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const cha
 // The next UI_TextField on another plate: nine, a nine-slice's name, kept till
 // then (a string literal); a darker one in a card. That one call's only.
 void    UI_TextFieldFill(const char *nine);
+void    UI_TextFieldPx(float px);   // ...and its text this big (the placeholder's too), held only for the next field (a UI_TextLine's too)
 // The same on no plate: just the text over a line, the line the accent while
 // it's focused (a form standing on the ground, the sign-in's).
 void    UI_TextLine(int id, qwl_rect_t r, const struct CEditBox_s *e, qbool focused, qwl_field_t kind);

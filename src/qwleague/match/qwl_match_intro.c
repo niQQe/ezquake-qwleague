@@ -150,18 +150,18 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 		UI_Box(head, QWL_RGB(QWL_HEX_BOX, 255));
 		UI_Fill(Rect(chip.x, chip.y, chip.w, chip.h / 2), sd.top);
 		UI_Fill(Rect(chip.x, chip.y + chip.h / 2, chip.w, chip.h - chip.h / 2), sd.pants);
-		MatchFx_KitText(Rect(chip.x + cs + hh * 0.4f, head.y, head.w - cs - hh, hh), tt, HA_LEFT, &sd, UI_Upper(QwPlain(sd.name)));
+		MatchFx_KitText(Rect(chip.x + cs + hh * 0.4f, head.y, head.w - cs - hh, hh), tt, HA_LEFT, &sd, QwPlain(sd.name));
 	}
 	for (i = 0; i < n; i++, y += rh + IN_ROW_GAP) {
 		int p = first + i;
 		qwl_rect_t r = Rect(x, y, box.w, rh), slot = RInset(Rect(x, y, rh, rh), rh * 0.1f);
 		qwl_rect_t pic = RInset(slot, slot.w * (MATCH_FACE_LINE + MATCH_FACE_GAP));
-		qwl_text_t nt = THead(rh * 0.34f, COL_WHITE);
+		qwl_text_t nt = TName(rh * 0.34f, COL_WHITE);
 		float tx = slot.x + slot.w + rh * 0.22f;
 		UI_Box(r, QWL_RGB(QWL_HEX_BOX, 255));   // the UI's card, edged
 		UI_AvatarSquare(pic, ro->p[p].avatar, 1.0f);
 		MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel
-		UI_TextBox(Rect(tx, r.y, r.w * 0.6f, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(ro->p[p].name)));
+		UI_TextBox(Rect(tx, r.y, r.w * 0.6f, r.h), nt, HA_LEFT, VA_MIDDLE, QwPlain(ro->p[p].name));
 	}
 	PopAlpha(old);
 }
@@ -197,7 +197,7 @@ static int In_MapNo(const char *map)
 static void In_Ground(float t, float secs, const char *map, float shade, const char *label)
 {
 	float cut = Clamp01((t - IN_MAP_AT) / IN_CUT_T);
-	if (cls.state == ca_active) {   // in its game: black till it cuts in
+	if (cls.state == ca_active && !cls.demoplayback) {   // in its game: black till it cuts in (a stream's: its shot, the camera its)
 		QWL_Host_Flyover(max(0.0f, (float)(UI_Now() - in_from) - IN_MAP_AT));
 		UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * max(1 - cut, shade))));
 	}
@@ -216,22 +216,25 @@ static void In_Ground(float t, float secs, const char *map, float shade, const c
 static float In_ScoreName(float xr, float y, qbool them, const char *name)
 {
 	qwl_match_side_t sd = Match_Side(them);
-	qwl_text_t t = THead(IN_SCORE_NAME_PX, sd.top);
-	const char *s = sd.ladder ? sd.name : UI_Upper(QwPlain(name));
+	qwl_text_t t = TName(IN_SCORE_NAME_PX, sd.top);   // (a side's name as written)
+	const char *s = sd.ladder ? sd.name : QwPlain(name);
 	float w = UI_TextWidth(t, s);
 	MatchFx_KitText(Rect(xr - CW / 2, y, CW / 2, IN_CORNER_PX), t, HA_RIGHT, &sd, s);
 	return w;
 }
 
+// A further map's presentation: the map before it's result (the series'
+// score, its sides' names), this map's place in the series, what's played.
+typedef struct { const qwl_result_t *r; int no, maps; const char *what; } in_next_t;
+
 // The series' score going into this map, at the top right, across from
 // what's played (In_MapCorner: its row, its height, the same way in from the
 // screen's edge, over its shade): each side's name (In_ScoreName) either side
 // of the maps it has won (each number the accent's once it's over 0, the
-// colon between them white) (the last map's result, its winner the server's
+// colon between them white) (the last map's result r, its winner the server's
 // or by its frags; a preview without one: 1 : 0, the lobby's sides).
-static void In_SeriesScore(float e)
+static void In_SeriesScore(const qwl_result_t *r, float e)
 {
-	const qwl_result_t *r = Result_Last();
 	qwl_match_side_t ours = Match_Side(false), theirs = Match_Side(true);
 	qbool known = r->maps > 0 && r->side[0][0] && r->side[1][0];
 	int w = known ? Result_MapWinner(r) : 1, us = known ? r->won_us + (w == 1) : 1, them = known ? r->won_them + (w == 2) : 0;
@@ -252,13 +255,13 @@ static void In_SeriesScore(float e)
 // (ROOM_SIDE_X), on the series' score's row, sliding in from the left; over
 // a shade down from the top, with a dark copy under it, so it reads over any
 // map.
-static void In_MapCorner(float e)
+static void In_MapCorner(const char *what, float e)
 {
 	float o = PushAlpha(e), x = ROOM_SIDE_X - IN_CORNER_SLIDE * (1 - e), y = CH * IN_CORNER_Y;
 	qwl_text_t sub = TLabel(IN_CORNER_SUB_PX, COL_ACCENT);
 	sub.track = 0.3f;
 	UI_Pic(Rect(0, 0, CW, CH * IN_TOP_SHADE_H), "shade-top", IN_TOP_SHADE);
-	In_Shadowed(Rect(x, y, CW / 2, IN_CORNER_PX), sub, HA_LEFT, Match_QueueName(0));
+	In_Shadowed(Rect(x, y, CW / 2, IN_CORNER_PX), sub, HA_LEFT, what);
 	PopAlpha(o);
 }
 
@@ -272,7 +275,7 @@ static void In_MapCorner(float e)
 // the map soon after; then what's played at the top left
 // and the series' score at the top right; a hold; all of it going to the game,
 // your view (INTRO_MAP_OUT_AT). t: seconds into it.
-static void In_DrawMap(float t, const char *map)
+static void In_DrawMap(float t, const char *map, const in_next_t *nx)
 {
 	float out = 1 - EaseInOutCubic(Clamp01((t - INTRO_MAP_OUT_AT) / (INTRO_MAP_SECS - INTRO_MAP_OUT_AT)));
 	float m = t - IN_MAP_AT, was = MatchFx_Heard(in_heard, t), cx = CW / 2, cy = CH * 0.5f, old;
@@ -298,14 +301,12 @@ static void In_DrawMap(float t, const char *map)
 		UI_PicTint(Rect(cx - CH * 0.9f, cy - nh * 1.9f, CH * 1.8f, nh * 3.8f), "glow-white", COL_BLACK, IN_NAME_WELL);
 		In_BornLight(CH * IN_NAME_LIGHT_W * land, nh * 3.0f, 1, hot);   // (its alpha: the name's, pushed)
 		In_ShadowCentred(cy - nh / 2, nh, name, UI_Upper(map));
-		// (a preview has no series: its second map, as the first further one is)
-		In_ShadowCentred(cy - nh / 2 - nh * (IN_NAME_NO_GAP + IN_NAME_NO_K), nh * IN_NAME_NO_K, no,
-		                 va("MAP %d OF %d", Match_Previewing() ? 2 : In_MapNo(map), Match_SeriesMaps()));
+		In_ShadowCentred(cy - nh / 2 - nh * (IN_NAME_NO_GAP + IN_NAME_NO_K), nh * IN_NAME_NO_K, no, va("MAP %d OF %d", nx->no, nx->maps));
 		PopAlpha(o);
 	}
 	if (rest > 0) {
-		In_MapCorner(rest);   // (first: its shade is under the score too)
-		In_SeriesScore(rest);
+		In_MapCorner(nx->what, rest);   // (first: its shade is under the score too)
+		In_SeriesScore(nx->r, rest);
 	}
 	PopAlpha(old);
 	// over a game: out to black, as the match's way in
@@ -322,7 +323,12 @@ void Intro_Draw(float t)
 	float m = t - IN_MAP_AT, cx = CW / 2, cy = CH * 0.5f, old, was = MatchFx_Heard(in_heard, t);
 	float sides = EaseOutCubic(Clamp01((m - IN_SIDES) / IN_SIDES_T));   // (half way through VS drawing in)
 	if (Match_IntroSwitched()) {   // a further map of the series: presented, no more
-		In_DrawMap(t, map);
+		in_next_t nx;
+		nx.r = Result_Last();
+		nx.no = Match_Previewing() ? 2 : In_MapNo(map);   // (a preview has no series: its second map, as the first further one is)
+		nx.maps = Match_SeriesMaps();
+		nx.what = Match_QueueName(0);
+		In_DrawMap(t, map, &nx);
 		return;
 	}
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_INTRO);
@@ -371,4 +377,14 @@ void Intro_Draw(float t)
 	PopAlpha(old);
 
 	if (cls.state == ca_active) UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * (1 - out))));   // over a game: out to black (the way into its eyes comes out of it: QWL_Host_Camera)
+}
+
+void Intro_DrawWatched(float t, const qwl_result_t *r, const char *map)
+{
+	in_next_t nx;
+	nx.r = r;
+	nx.no = min(r->map_no + 1, r->maps);
+	nx.maps = r->maps;
+	nx.what = r->mode;
+	In_DrawMap(t, map, &nx);
 }

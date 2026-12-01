@@ -12,8 +12,10 @@ rating, your teammates' voice on theirs (pressed: their volume, a mute); a
 band of maps between them, centred between the mode and the queue box,
 under its title on its frame's middle run and over a line on the frame
 mirrored under it, each half of a frame in its side's colour; your team's
-voice a box at the foot, at the left, level with the queue box. A map's card
-in a frame (its shot, a band round it).
+voice a box in the bottom row, its right up to the queue box's place, HOW
+YOU CONNECT across it (the game on: level with the queue box; the lobby's
+lower, by the page's foot, its chat in that place). A map's card in a frame
+(its shot, a band round it).
 
 The game on: SERIES and its score, each side's figure in its colour; the
 series' maps down the middle, a card each in the lobby's frame: one played
@@ -25,6 +27,9 @@ to get back in red. Getting back into the game is the queue box's (RESUME /
 REJOIN / READY), under it all as on every page; going anywhere else is the
 nav's. An arranged match's controls (ANTILAG, SERVER) along the top right,
 LEAVE LOBBY at the bottom right across from your team's voice, its refusals where the game's state is said.
+The game on, its controls in a box at the top right: where the game stands
+and a line on it, what KTX lets you do in it (ready, pause, a technical
+timeout's answers) as buttons, and a Custom round's captain's BACK TO LOBBY.
 */
 
 #include "qwl_match_internal.h"
@@ -34,7 +39,6 @@ LEAVE LOBBY at the bottom right across from your team's voice, its refusals wher
 #define ROOM_MODE_SUB 16      // ...what it is this far under it...
 #define ROOM_MODE_SLIDE 30    // ...sliding in from this far left...
 #define ROOM_MODE_MAX_W 900   // ...as wide as this at most (cut: an arranged match's controls are on the right)
-#define ROOM_SIDE_SLIDE 40    // ...sliding in from this far out
 #define ROOM_SIDE_ELO 0.62f   // a player's elo under their name, this much its size...
 #define ROOM_NAME_GAP 20      // ...their name this far off it...
 #define ROOM_NAME_W   300     // ...in this much room at most...
@@ -70,8 +74,7 @@ LEAVE LOBBY at the bottom right across from your team's voice, its refusals wher
 #define ROOM_TITLE_CLEAR 30   // the title's frame open this far past SERIES and its score...
 #define ROOM_SCORE_GAP 26     // ...its score this far after it, the dash this far either side
 #define ROOM_DASH_GAP 18
-#define ROOM_VOICE_H  74      // your team's voice bar, a box under your side: as wide as the queue box (short of it), this tall...
-#define ROOM_VOICE_GAP 24     // ...this far off it at least
+#define ROOM_VOICE_GAP 24     // your team's voice bar (ROOM_VOICE_H tall) and HOW YOU CONNECT this far either side of the queue box's place
 #define ROOM_FRAME_TONE 0.45f // the frame's halves in their sides' colours, toned this far toward the ground
 #define ROOM_SLIDE    20      // the frames (and what's on them) sliding in from this far
 #define ROOM_IN_T     0.35f   // what arrives takes this...
@@ -187,6 +190,13 @@ static float Room_Top(qwl_rect_t mode, float gap)
 	return max(BAR_H + ROOM_TITLE_AT + ROOM_FRAME_UP, mode.y + mode.h + ROOM_MODE_GAP + (under ? ROOM_FRAME_UP : -ROOM_FRAME_DOWN));
 }
 
+#define ROOM_ROW_FOOT 14   // the lobby's bottom row this far over the page's foot
+
+float Room_LobbyRowY(void)
+{
+	return Match_Frame()->page_bottom - ROOM_ROW_FOOT - ROOM_VOICE_H;
+}
+
 static float Room_Bottom(void)
 {
 	return Match_Frame()->queue_rest_top - ROOM_FOOT;
@@ -213,6 +223,7 @@ void Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L)
 	lift = max(0.0f, L->gy + band + clear - now);
 	L->by -= lift; L->gy -= lift; L->byb -= lift;
 	L->said = L->byb + ROOM_FRAME_UP + ROOM_SAY_H / 2 <= now;   // (no room left under it all: the queue box and the cards say it)
+	L->row_y = Match_Frame()->queue_rest_top;
 }
 
 void Room_Frames(const qwl_room_t *L, float gap, float e)
@@ -232,6 +243,11 @@ float Room_SayY(const qwl_room_t *L, float e)
 	return L->byb + ROOM_FRAME_UP + ROOM_SLIDE * (1 - e);
 }
 
+float Room_FootY(const qwl_room_t *L)
+{
+	return L->said ? Room_SayY(L, 1) + ROOM_SAY_H / 2 : L->gy + L->band;
+}
+
 static int Room_SideSize(int n)
 {
 	return min(max(n, 1), (int)(sizeof(room_side_face) / sizeof(room_side_face[0]))) - 1;
@@ -248,7 +264,7 @@ float Room_SideH(int n)
 static void Room_SideText(int n, qwl_text_t *nt, qwl_text_t *et)
 {
 	float ns = room_side_face[Room_SideSize(n)].name;
-	*nt = THead(ns, COL_WHITE);
+	*nt = TName(ns, COL_WHITE);   // (a nickname: as they wrote it)
 	*et = THead(ns * ROOM_SIDE_ELO, COL_WHITE);
 }
 
@@ -329,8 +345,9 @@ static void Draw_RoomSide(const qwl_roster_t *ro, float x, float y, qbool right,
 
 // The sides on the band: yours on the left, theirs on the right, each
 // centred on it (your teammates' voice on their portraits); your team's
-// voice a box of its own under your side, its top level with the queue box's;
-// an arranged match's LEAVE LOBBY across from it, under theirs.
+// voice a box of its own under your side, its right ROOM_VOICE_GAP off the
+// queue box's place, its top the bottom row's (L->row_y); an arranged
+// match's LEAVE LOBBY across from it, under theirs.
 void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 {
 	int side = ro->n_us, total = ro->n;
@@ -341,8 +358,8 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 	if (MatchVoice_Shown()) {
 		const qwl_match_frame_t *mf = Match_Frame();
 		qwl_rect_t qb = mf->queue_box;
-		qwl_rect_t vb = Rect(ROOM_SIDE_X - ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top,
-		                     min(qb.w, qb.x - ROOM_VOICE_GAP - ROOM_SIDE_X), ROOM_VOICE_H);
+		float vw = min(qb.w, qb.x - ROOM_VOICE_GAP - ROOM_SIDE_X);   // (its right as far off the queue box's place as HOW YOU CONNECT)
+		qwl_rect_t vb = Rect(qb.x - ROOM_VOICE_GAP - vw - ROOM_SIDE_SLIDE * (1 - e), L->row_y, vw, ROOM_VOICE_H);
 		old = PushAlpha(e);
 		UI_Drop(vb, 18, 0.7f);
 		MatchVoice_Bar(vb);
@@ -351,7 +368,7 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 	{
 		const qwl_match_frame_t *mf = Match_Frame();
 		float lx = mf->queue_box.x + mf->queue_box.w + ROOM_VOICE_GAP;
-		Arranged_Leave(Rect(lx + ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top, CW - ROOM_SIDE_X - lx, ROOM_VOICE_H), e);
+		Arranged_Leave(Rect(lx + ROOM_SIDE_SLIDE * (1 - e), L->row_y, CW - ROOM_SIDE_X - lx, ROOM_VOICE_H), e);
 	}
 }
 
@@ -360,7 +377,7 @@ void Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e)
 // proxy (the matchmaker's pick, till you change it; QWL_API_MatchRoute)
 
 #define ROOM_ROUTE_W     420   // its box, right of the queue box (the voice bar's height): this wide at most...
-#define ROOM_LEAVE_ROOM  260   // ...short of an arranged match's LEAVE LOBBY at the right
+#define ROOM_LEAVE_ROOM  260   // ...this much of the row's right end left to an arranged match's LEAVE LOBBY...
 #define ROOM_ROUTE_BTN   130   // ...CHANGE this wide...
 #define ROOM_ROUTE_BTN_H 40    // ...this tall
 #define ROOM_LIST_W      460   // its list: this wide at least...
@@ -410,13 +427,14 @@ static const char *Room_RoutePing(const qwl_mm_route_t *r)
 	return r->ms >= 0 ? va("%d MS", r->ms) : "PING NOT KNOWN";
 }
 
-void Room_Route(float e)
+void Room_Route(const qwl_room_t *L, float e)
 {
 	const qwl_match_frame_t *mf = Match_Frame();
 	const qwl_mm_route_t *routes;
 	const char *chosen;
 	qwl_text_t tt = THead(17, COL_WHITE), st = TLabel(10, COL_FG_2);
-	float lx = mf->queue_box.x + mf->queue_box.w + ROOM_VOICE_GAP, room = CW - ROOM_SIDE_X - lx - (Match_Arranged() ? ROOM_LEAVE_ROOM : 0);
+	float lx = mf->queue_box.x + mf->queue_box.w + ROOM_VOICE_GAP;
+	float room = CW - ROOM_SIDE_X - lx - (Match_Arranged() ? ROOM_LEAVE_ROOM : 0);
 	float pad, ty, old;
 	int n = Room_Routes(&routes, &chosen), at;
 	qwl_rect_t btn;
@@ -424,7 +442,7 @@ void Room_Route(float e)
 	if (n < 2 || room < 2 * ROOM_ROUTE_BTN) return;   // no choice (direct alone), or no room for one
 	for (at = 0; at < n && strcmp(routes[at].key, chosen); at++) {}
 	if (at == n) at = 0;   // (direct)
-	route_box = Rect(lx + ROOM_SIDE_SLIDE * (1 - e), mf->queue_rest_top, min(room, (float)ROOM_ROUTE_W), ROOM_VOICE_H);
+	route_box = Rect(lx + ROOM_SIDE_SLIDE * (1 - e), L->row_y, min(room, (float)ROOM_ROUTE_W), ROOM_VOICE_H);
 	pad = (route_box.h - ROOM_ROUTE_BTN_H) / 2;
 	btn = Rect(route_box.x + route_box.w - pad - ROOM_ROUTE_BTN, route_box.y + pad, ROOM_ROUTE_BTN, ROOM_ROUTE_BTN_H);
 	tt.track = 0.04f;
@@ -529,6 +547,275 @@ void Room_CardSink(qwl_rect_t r)
 }
 
 // ---------------------------------------------------------------------------
+// the game's controls: what our servers' KTX lets you do in it, a button
+// each (its command sent as if you'd typed it), in a box at the top right,
+// level with the mode (left of an arranged match's controls): where the game
+// stands over a line on what you can do, the buttons after them; and a
+// Custom round's captain's BACK TO LOBBY (the web's: the round called off,
+// its server shut, everyone back in the lobby), asked first. (A matchmade
+// server takes no `break` once the match is on: no vote to end it, no
+// stopping its countdown. Each team has 3 pauses, each over by itself after
+// 2 minutes unless extended: the agent's k_pause settings.)
+
+#define ROOM_CTL_H     40      // a control this tall (the route's CHANGE)...
+#define ROOM_CTL_PAD   40      // ...its label's width and this...
+#define ROOM_CTL_MIN   112     // ...at least this wide (short of room: no wider than that)...
+#define ROOM_CTL_GAP   10      // ...this far apart
+#define ROOM_CTL_BOX_H 64      // the box: this tall...
+#define ROOM_CTL_IN    14      // ...what's in it this far in...
+#define ROOM_CTL_SAY_W 330     // ...its words this wide at most (cut short of the mode)...
+#define ROOM_CTL_SAY_MIN 120   // ...dropped if there's less room than this for them...
+#define ROOM_CTL_CLEAR 40      // ...the box kept this far off the mode (no room even for its buttons: not drawn)
+#define ROOM_ASK_W     560     // BACK TO LOBBY's question: this wide...
+#define ROOM_ASK_LINE  24      // ...its words' lines this far apart
+
+typedef struct { const char *label, *cmd, *tip; qwl_button_t kind; } room_ctl_t;
+// What's in the box: where the game stands (its colour), a line on it, its buttons.
+typedef struct { const char *state, *say; color_t tone; int n; room_ctl_t c[ROOM_CTL_MAX]; } room_ctls_t;
+
+TRANSIENT static struct { qbool up; float k; double last; } back_ask;   // BACK TO LOBBY's question
+TRANSIENT static room_ctls_t  room_ctls;     // the game's controls as last drawn (none: not drawn): a click's, if it's still there
+TRANSIENT static qwl_custom_t room_custom;   // the Custom lobby you're in (the round's: yours to call off as its captain)
+TRANSIENT static room_mock_t  room_mock;     // qwl_mock ingame's: the game as its words have it
+
+static const char room_ask_say[] = "The match stops for everyone and you all go back to the lobby.";
+
+// Players on the game's server (not its spectators).
+static int Room_Playing(void)
+{
+	int i, n = 0;
+	for (i = 0; i < MAX_CLIENTS; i++)
+		if (cl.players[i].name[0] && !cl.players[i].spectator) n++;
+	return n;
+}
+
+static qbool Room_Mocked(void)
+{
+	return !Match_Session() && Match_Mocking() && room_mock.on;
+}
+
+// The game as it stands: its phase, paused, a player gone (KTX's technical
+// timeout: the game paused for them), you ready; the mock's as its words
+// have it. False: not on its server (nor mocked).
+static qbool Room_GameNow(room_mock_t *g)
+{
+	int mins, ours, theirs;
+	if (Room_Mocked()) {
+		*g = room_mock;
+		return true;
+	}
+	if (!Match_OnServer()) return false;
+	g->on = false;
+	g->phase = Match_GamePhase(&mins, &ours, &theirs);
+	g->paused = cl.paused != 0;
+	g->timeout = g->paused && Room_Playing() < Match_Roster()->n;
+	g->ready = QWL_Host_Ready(cl.playernum);
+	g->custom = false;
+	return true;
+}
+
+// What our servers' KTX lets you do in its game as it stands, into out (none
+// off its server): in its warmup, ready up or back down; the game on,
+// pause it; paused, unpause it or give it more time; with a player gone
+// (KTX's technical timeout: the game paused for them), play on
+// short-handed, more time for them, or the match called off. Its count
+// (out->n).
+static int Room_ControlsNow(room_ctls_t *out)
+{
+	room_mock_t g;
+	memset(out, 0, sizeof(*out));
+	out->tone = COL_ACCENT;
+	if (!Room_GameNow(&g)) return 0;
+	if (g.phase == KTX_WARMUP) {
+		static const room_ctl_t ready = { "READY", "ready", NULL, BTN_PRIMARY }, unready = { "NOT READY", "break", NULL, BTN_MUTED };
+		out->state = "WARMUP";
+		out->say = g.ready ? "You're ready: waiting for the rest" : "Ready up when you're set";
+		out->c[out->n++] = g.ready ? unready : ready;
+	}
+	else if (g.phase == KTX_COUNTDOWN) {
+		out->state = "STARTING";
+		out->say = "The match is about to begin";
+	}
+	else if (g.phase == KTX_LIVE && g.timeout) {   // a player gone: KTX's technical timeout
+		out->state = "PLAYER MISSING";
+		out->say = "Wait for them, play on, or call it off";
+		out->tone = COL_LOSS;
+		out->c[out->n++] = (room_ctl_t){ "PROCEED", "proceed", "Vote to play on short-handed", BTN_MUTED };
+		out->c[out->n++] = (room_ctl_t){ "+2 MIN", "extend", "Give the missing player two more minutes", BTN_MUTED };
+		out->c[out->n++] = (room_ctl_t){ "ABORT", "abort", "Call the match off: no result (early in the timeout only)", BTN_DANGER };
+	}
+	else if (g.phase == KTX_LIVE && g.paused) {
+		out->state = "PAUSED";
+		out->say = "It resumes by itself after 2 min";
+		out->tone = QWL_RGB(QWL_HEX_WARN, 255);
+		out->c[out->n++] = (room_ctl_t){ "UNPAUSE", "pause", "The game resumes 3 s after", BTN_PRIMARY };
+		out->c[out->n++] = (room_ctl_t){ "+2 MIN", "extend", "Keep it paused two more minutes", BTN_MUTED };
+	}
+	else if (g.phase == KTX_LIVE) {
+		out->state = "LIVE";
+		out->say = "3 pauses a team, 2 min each";
+		out->tone = COL_WIN;
+		out->c[out->n++] = (room_ctl_t){ "PAUSE", "pause", "Pause the game for everyone (one of your team's 3)", BTN_MUTED };
+	}
+	return out->n;
+}
+
+// A Custom round's, and you its lobby's captain: BACK TO LOBBY yours.
+static qbool Room_CanGoBack(void)
+{
+	const qwl_mm_t *mt = Match_Session();
+	if (Room_Mocked()) return room_mock.custom;
+	if (!mt || !mt->custom_lobby) return false;
+	QWL_API_Custom(&room_custom);
+	return room_custom.id == mt->custom_lobby && room_custom.is_captain && room_custom.status == QWL_CL_IN_ROUND
+	    && room_custom.session_id == mt->session_id;
+}
+
+// A control's width (its label's, padded; min_w at least).
+static float Room_CtlW(const char *label, float min_w)
+{
+	qwl_text_t t = TLabel(ROOM_CTL_H * 0.32f, COL_FG);   // (UI_Button's label)
+	float w;
+	t.track = 0.2f;
+	w = UI_TextWidth(t, label) + ROOM_CTL_PAD;
+	return max(w, min_w);
+}
+
+// The buttons' width all told: the game's, BACK TO LOBBY's (each min_w at least).
+static float Room_CtlsW(const room_ctls_t *c, qbool back, float min_w)
+{
+	float w = back ? Room_CtlW("BACK TO LOBBY", min_w) + ROOM_CTL_GAP : 0;
+	int i;
+	for (i = 0; i < c->n; i++) w += Room_CtlW(c->c[i].label, min_w) + ROOM_CTL_GAP;
+	return w - ROOM_CTL_GAP;
+}
+
+// Where the game stands in its colour over its line, at x in sw (none: no room).
+static void Room_CtlsSay(const room_ctls_t *c, float x, float cy, float sw)
+{
+	qwl_text_t kt = TLabel(10, c->tone), it = TBody(13, COL_FG_2);
+	float h = UI_CapHeight(kt) + 8 + UI_CapHeight(it);
+	if (sw <= 0) return;
+	kt.track = 0.3f;
+	UI_TextFit(x, cy - h / 2, kt, sw, c->state);
+	UI_TextFit(x, cy - h / 2 + UI_CapHeight(kt) + 8, it, sw, c->say);
+}
+
+// In from the right (e of the way), its right edge `right`, level with the
+// mode and kept off it: short of room its words go, then its buttons narrow
+// to their labels; no room even so, it isn't drawn.
+static void Room_Controls(float e, qwl_rect_t mode, float right)
+{
+	room_ctls_t c;
+	qbool back = Room_CanGoBack(), said;
+	qwl_text_t kt = TLabel(10, COL_FG), it = TBody(13, COL_FG);
+	float bw, sw, w, x, cy, old, min_w = ROOM_CTL_MIN, left = mode.x + mode.w + ROOM_CTL_CLEAR;
+	qwl_rect_t box;
+	int i;
+	room_ctls.n = 0;
+	if ((!Room_ControlsNow(&c) && !back) || e <= 0) return;
+	bw = Room_CtlsW(&c, back, min_w);
+	if (2 * ROOM_CTL_IN + bw > right - left) {
+		min_w = 0;
+		bw = Room_CtlsW(&c, back, min_w);
+	}
+	if (2 * ROOM_CTL_IN + bw > right - left) return;
+	room_ctls = c;
+	if (!c.state) { c.state = "CUSTOM GAME"; c.say = "End the round for everyone"; }   // (off its server: BACK TO LOBBY alone)
+	kt.track = 0.3f;
+	sw = UI_TextWidth(kt, c.state);
+	w = UI_TextWidth(it, c.say);
+	sw = max(sw, w);
+	sw = min(sw, (float)ROOM_CTL_SAY_W);
+	w = right - left - 2 * ROOM_CTL_IN - bw - 2 * ROOM_CTL_GAP;   // (the room the words have)
+	sw = min(sw, w);
+	said = sw >= ROOM_CTL_SAY_MIN;
+	w = 2 * ROOM_CTL_IN + bw + (said ? sw + 2 * ROOM_CTL_GAP : 0);
+	box = Rect(right - w + ROOM_SIDE_SLIDE * (1 - e), mode.y, w, ROOM_CTL_BOX_H);
+	cy = box.y + box.h / 2;
+	old = PushAlpha(e);
+	UI_Drop(box, 18, 0.7f);
+	UI_Box(box, COL_ROW);
+	Room_CtlsSay(&c, box.x + ROOM_CTL_IN, cy, said ? sw : 0);
+	x = box.x + box.w - ROOM_CTL_IN;
+	if (back) {   // the rightmost: it ends the round
+		float bt = Room_CtlW("BACK TO LOBBY", min_w);
+		x -= bt;
+		UI_Button(HIT_RC_LOBBY, Rect(x, cy - ROOM_CTL_H / 2, bt, ROOM_CTL_H), BTN_DANGER, "BACK TO LOBBY", 0);
+		if (UI_Hover() == HIT_RC_LOBBY) UI_Tooltip("Shut the server down and take everyone back to the Custom game's lobby");
+		x -= ROOM_CTL_GAP;
+	}
+	for (i = c.n - 1; i >= 0; i--) {   // from the right, the first leftmost
+		float bt = Room_CtlW(c.c[i].label, min_w);
+		x -= bt;
+		UI_Button(HIT_RC0 + i, Rect(x, cy - ROOM_CTL_H / 2, bt, ROOM_CTL_H), c.c[i].kind, c.c[i].label, 0);
+		if (UI_Hover() == HIT_RC0 + i && c.c[i].tip) UI_Tooltip(c.c[i].tip);
+		x -= ROOM_CTL_GAP;
+	}
+	PopAlpha(old);
+}
+
+static void Room_ControlsAsk(void)
+{
+	static const qwl_dialog_btn_t btn[2] = { { HIT_RC_YES, "BACK TO LOBBY", BTN_DANGER }, { HIT_RC_NO, "CANCEL", BTN_MUTED } };
+	qwl_text_t t = TBody(17, COL_FG_2);
+	double now = UI_Now();
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	if (back_ask.up && !Room_CanGoBack()) back_ask.up = false;   // (the round over meanwhile, or the armband gone: nothing to ask)
+	back_ask.k = UI_Ease(back_ask.k, back_ask.up ? 1.0f : 0.0f, (float)bound(0, now - back_ask.last, 0.1), 12.0f);
+	back_ask.last = now;
+	if (back_ask.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = ROOM_ASK_W;
+	d.h = UI_ParagraphHeight(t, ROOM_ASK_W - 2 * DIALOG_PAD, ROOM_ASK_LINE, room_ask_say);
+	d.kicker = "CUSTOM GAME";
+	d.title = "BACK TO THE LOBBY?";
+	d.tone = COL_LOSS;
+	d.shade = d.close = HIT_RC_NO;
+	d.btn = btn;
+	d.n_btn = 2;
+	room = Dialog_Begin(&d, back_ask.k);
+	UI_Paragraph(room.x, room.y, t, room.w, ROOM_ASK_LINE, room_ask_say);
+	Dialog_End();
+}
+
+qbool Room_ControlsClick(int id)
+{
+	room_ctls_t c;
+	int i = id - HIT_RC0;
+	if (id == HIT_RC_LOBBY) { back_ask.up = true; Sound_Play(QWL_SND_TICK); return true; }
+	if (id == HIT_RC_NO) { back_ask.up = false; Sound_Play(QWL_SND_BACK); return true; }
+	if (id == HIT_RC_YES) {
+		back_ask.up = false;
+		if (Room_Mocked()) Match_MockIdle();   // (the mock's: back out of it)
+		else if (Room_CanGoBack()) QWL_API_CustomAbort(room_custom.id);
+		Sound_Play(QWL_SND_CONFIRM);
+		return true;
+	}
+	if (id < HIT_RC0 || id > HIT_RC_LAST) return false;
+	Room_ControlsNow(&c);   // (as it stands: only what was pressed, not what took its place since, PAUSE in UNPAUSE's)
+	if (i >= room_ctls.n || i >= c.n || strcmp(c.c[i].label, room_ctls.c[i].label)) return true;
+	if (!Room_Mocked()) Cbuf_AddText(va("cmd %s\n", c.c[i].cmd));   // (KTX's: forwarded to the server as typed)
+	Sound_Play(QWL_SND_CONFIRM);
+	return true;
+}
+
+void Room_MockControls(const room_mock_t *g)
+{
+	room_mock = *g;
+	room_mock.on = true;
+}
+
+qbool Room_ControlsKey(int key)
+{
+	if (back_ask.up && UI_Now() - back_ask.last > 0.5) back_ask.up = false;   // (its view gone: it went with it)
+	if (!back_ask.up || key == K_MOUSE1 || key == K_MOUSE2) return false;
+	if (key == K_ESCAPE || key == K_BACKSPACE) { back_ask.up = false; Sound_Play(QWL_SND_BACK); }
+	return true;   // (the question up has the keys)
+}
+
+// ---------------------------------------------------------------------------
 // the game on
 
 // The frags on the map being played, yours and theirs: off its server as
@@ -624,7 +911,7 @@ void Room_Draw(void)
 	int mine, games, k, mins, ours_on, theirs_on, frags[2];
 	const qwl_live_t *g = Match_Series(&mine);
 	const qwl_roster_t *ro = Match_Roster();
-	float t = PageClock(), cx = CW / 2, rejoin = Match_RejoinLeft(), sides, ch, gh, cw, tw, gap;
+	float t = PageClock(), cx = CW / 2, rejoin = Match_RejoinLeft(), sides, ch, gh, cw, tw, gap, right;
 	qwl_ktx_t ph = Match_GamePhase(&mins, &ours_on, &theirs_on);
 	qwl_text_t tt = THead(50, COL_WHITE), num = THead(50, Match_SideColor(false)), dash = THead(50, COL_FG_DIM);
 	qwl_rect_t mode;
@@ -643,7 +930,8 @@ void Room_Draw(void)
 	// the maps as tall as the sides allow (the frames clear them both), no taller than the room has
 	Room_Ground(ArriveIn(t, 0, ROOM_IN_T));
 	mode = Room_Mode(ArriveIn(t, 0, ROOM_IN_T), ROOM_MODE_DY);
-	Arranged_Controls(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's: ANTILAG, SERVER)
+	right = Arranged_Controls(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's: ANTILAG, SERVER)
+	Room_Controls(ArriveIn(t, ROOM_STEP, ROOM_IN_T), mode, right - ROOM_CTL_GAP);   // the game's, left of them
 	games = max(max(g->bestof, g->map_count), g->map_index + 1);   // (as ACTIVE GAMES counts them)
 	games = bound(1, games, QWL_FEED_MAPS);
 	sides = Room_SideH(max(ro->n_us, ro->n - ro->n_us));
@@ -688,4 +976,5 @@ void Room_Draw(void)
 	Arranged_Asks(ROOM_MODE_DY, ArriveIn(t, 0, ROOM_IN_T));   // (an arranged match's questions to you, over it)
 	Arranged_DrawDialogs();
 	MatchVoice_Popup();   // a teammate's volume, over all of it
+	Room_ControlsAsk();   // BACK TO LOBBY's question, over everything
 }

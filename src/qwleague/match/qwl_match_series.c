@@ -173,7 +173,7 @@ static void Se_SideGlow(qbool right, float grow, float k)
 // screen's edge from them, as big as fits.
 static void Se_Name(qwl_rect_t box, float digits, qbool right, const qwl_match_side_t *sd, const char *name)
 {
-	qwl_text_t t = THead(SE_NAME_PX, sd->top);
+	qwl_text_t t = TName(SE_NAME_PX, sd->top);   // (a side's name as written)
 	float inner = box.x + box.w / 2 + (right ? 1 : -1) * (digits / 2 + SE_NAME_GAP);
 	float room = right ? CW - SE_NAME_EDGE - inner : inner - SE_NAME_EDGE;
 	float w = UI_TextWidth(t, name);
@@ -211,7 +211,7 @@ void Series_Draw(const qwl_result_t *r, float t)
 		float x = CW / 2 + (side == 0 ? -1 : 1) * (SE_DX + SE_SLIDE * (1 - e)), w = SE_DX * 1.8f;
 		qwl_rect_t box = Rect(x - w / 2, cy - SE_PX * 0.6f, w, SE_PX * 1.2f);
 		float io = PushAlpha(e);
-		Se_Name(box, UI_TextWidth(nt, va("%d", won ? was + 1 : was)), side == 1, &sd, UI_Upper(QwPlain(r->side[side])));
+		Se_Name(box, UI_TextWidth(nt, va("%d", won ? was + 1 : was)), side == 1, &sd, QwPlain(r->side[side]));
 		nt.color = won || roll <= 0 ? nc : ColorMix(nc, COL_BG, 0.35f);   // (the map's loser's settling darker)
 		if (!won || roll <= 0) {
 			UI_TextBox(box, nt, HA_CENTER, VA_MIDDLE, va("%d", was));

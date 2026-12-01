@@ -161,7 +161,10 @@ int   QWL_ParseReady(const char *str, char *name, size_t n);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): Sound_Play's kinds one each from it, the ambience at
-// QWL_SND_CHAN_AMBIENCE.
+// QWL_SND_CHAN_AMBIENCE. The engine's local sounds (S_LocalSound: a chat
+// line's beep, a menu's click) take "any channel" of the local player, and
+// would cut whichever was sounding there: snd_main.c's SND_PickChannel passes
+// over these, so they play on together.
 #define QWL_SND_CHAN          64
 #define QWL_SND_CHAN_AMBIENCE 160   // (clear of Sound_Play's kinds: qwl_menu_common.c checks they fit under it)
 // KTX's countdown to a game, as its centre print says it once a second
@@ -177,11 +180,14 @@ qbool QWL_Host_CenterPrint(const char *str);
 int   QWL_Host_Countdown(double *said_at);
 // ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
 // stuffed to each client as it says the second): whether the server's
-// command `s` is that, during a countdown in a game of your own (never a
-// demo's or a stream's: the announcer doesn't count those). The engine drops
-// it (cl_parse.c), all five: the announcer counts the last three instead.
-// Main thread.
+// command `s` is that, during a countdown in a game or a live stream (QTV:
+// its viewers hear it as the players do; never a recorded demo's, where the
+// announcer doesn't count). The engine drops it (cl_parse.c), all five: the
+// announcer counts the last three instead. Main thread.
 qbool QWL_Host_CountdownTick(const char *s);
+// A recorded demo playing (not a live QTV stream, which is watched as the
+// game is). Main thread.
+qbool QWL_Host_Recorded(void);
 // Whether the local player's channel `entchannel` is still sounding (as the
 // mixer last left it); a channel nothing plays on, or no sound: false. Main
 // thread.
@@ -201,14 +207,20 @@ void QWL_Ambience_Frame(void);
 // faded out over `out` seconds from then (0.1-10; nonsense: the ambience's
 // own), then the ambience back in. Main thread.
 void QWL_Host_AmbienceVote(float out);
-// KTX's warmup, for the scoreboard: every print the server sends (cl_parse.c;
-// may be NULL), a player's readying or unreadying read off it
-// (QWL_ParseReady; anything else left alone); and, drawing a player's row
-// (sbar.c), a mark for slot's player at (x, y) — filled in the win colour
-// ready, an outline in the loss colour not — at alpha (0..1, its row's), only
-// in KTX's warmup (a bad slot, or no warmup: nothing). Main thread.
-void QWL_Host_Print(const char *s);
-void QWL_Host_ScoreboardReady(int slot, float x, float y, float alpha);
+// KTX's warmup, for the scoreboard and the match's controls: every print the
+// server sends (cl_parse.c; may be NULL), a player's readying or unreadying
+// read off it (QWL_ParseReady; anything else left alone); whether slot's
+// player is ready (false: not, not heard, a bad slot, or no warmup). The
+// scoreboard's READY column (sbar.c), only in KTX's warmup: its width (0: no
+// warmup, no column), its heading at y with its right edge `right` (the
+// board's), and, drawing a player's row at y, a tick in the win colour under
+// it for slot's player ready (a spectator, a bad slot: nothing), at alpha
+// (0..1, the row's). Main thread.
+void  QWL_Host_Print(const char *s);
+qbool QWL_Host_Ready(int slot);
+int   QWL_Host_ScoreboardReadyW(void);
+void  QWL_Host_ScoreboardReadyHead(int right, int y, float scale, float alpha, qbool proportional);
+void  QWL_Host_ScoreboardReady(int slot, int right, int y, float alpha);
 
 // SET UP MY QUAKE's live preview (qwl_host.c): the player's own view in a frame
 // on the page. Preview: asked each frame it's drawn, the frame's rect in the

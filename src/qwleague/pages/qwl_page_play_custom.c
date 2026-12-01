@@ -137,16 +137,17 @@ qbool PlCu_On(int region, const int *also, int n)
 // ---------------------------------------------------------------------------
 // drawing: the head
 
-// What it is in a line, its parts dotted apart: BEST OF 3 . STOCKHOLM . ANTILAG.
+// What it is in a line, its parts dotted apart: BEST OF 3 . STOCKHOLM . ANTILAG . ORB MODE.
 static void Cu_Summary(float x, float y, const qwl_custom_t *L, int n)
 {
 	qwl_text_t t = TLabel(WP(10.9f), COL_FG_DIM);
-	const char *parts[3];
+	const char *parts[4];
 	int k = 0, i;
 	t.track = 0.22f;
 	parts[k++] = L->playall ? (n ? va("PLAY ALL %d", n) : "PLAY ALL  -  NO MAPS YET") : n ? va("BEST OF %d", n) : "BEST OF  -  NO MAPS YET";
 	parts[k++] = Match_ServerCity(L->region);
 	if (L->antilag) parts[k++] = "ANTILAG";
+	if (L->orb) parts[k++] = "ORB MODE";
 	for (i = 0; i < k; i++) {
 		if (i) {
 			UI_Circle(x + WP(6), y + UI_CapHeight(t) / 2, WP(2), COL_FG_FAINT);
@@ -475,11 +476,11 @@ static int Cu_ServerNames(const qwl_custom_t *L, const char **names, int *sel)
 	return L->server_n;
 }
 
-// Antilag (the web's toggle row): a rounded box, green while it's on, a
-// square tick at its left.
-static void Cu_Antilag(qwl_rect_t r, const qwl_custom_t *L)
+// A setting on or off, antilag's, orb mode's (the web's toggle row): a
+// rounded box, green while it's on, a square tick at its left; at, its hit.
+static void Cu_Toggle(qwl_rect_t r, const qwl_custom_t *L, int at, qbool on, const char *label)
 {
-	qbool on = L->antilag, hot = UI_Hover() == HIT_CU0 + CU_ANTILAG;
+	qbool hot = UI_Hover() == HIT_CU0 + at;
 	qwl_rect_t box = Rect(r.x + WP(12), r.y + r.h / 2 - WP(8), WP(16), WP(16));
 	UI_NineSliceTint(r, WP(8), "rr-white", on ? ColorMix(COL_ROW, COL_WIN, 0.06f) : ColorMix(COL_ROW, COL_BG, 0.3f), 1.0f);
 	UI_NineSliceTint(r, WP(8), "rim-white", on ? COL_WIN : COL_BORDER, on ? 0.5f : hot ? 1.0f : 0.6f);
@@ -489,17 +490,18 @@ static void Cu_Antilag(qwl_rect_t r, const qwl_custom_t *L)
 	}
 	else UI_NineSliceTint(box, WP(4), "rim-white", COL_BORDER_STRONG, 1.0f);
 	UI_TextAt(box.x + box.w + WP(12), r.y + r.h / 2 - UI_CapHeight(TBody(WP(14), COL_FG)) / 2, TBody(WP(14), on ? COL_FG : COL_FG_DIM),
-	          "Antilag");
-	if (PlCu_Mine(L)) UI_Region(HIT_CU0 + CU_ANTILAG, r);
+	          label);
+	if (PlCu_Mine(L)) UI_Region(HIT_CU0 + at, r);
 }
 
-// The settings card's height.
+// The settings card's height (orb mode's row under MODE, always).
 static float Cu_SettingsH(const qwl_custom_t *L)
 {
-	return CU_PAD + WP(20) + 3 * (WP(20) + WP(22) + CU_ROW_H) + (L->antilag_available ? WP(8) + CU_ROW_H : 0) + CU_PAD;
+	float toggles = WP(8) + CU_ROW_H + (L->antilag_available ? WP(8) + CU_ROW_H : 0);
+	return CU_PAD + WP(20) + 3 * (WP(20) + WP(22) + CU_ROW_H) + toggles + CU_PAD;
 }
 
-// The settings card (the web's): MODE, SERVER (and antilag under it), SERIES,
+// The settings card (the web's): MODE (orb mode under it), SERVER (and antilag under it), SERIES,
 // each a label over its control; the captain's to change. The open dropdown
 // last, over the rest.
 static void Draw_CuSettings(qwl_rect_t r, const qwl_custom_t *L)
@@ -513,13 +515,15 @@ static void Draw_CuSettings(qwl_rect_t r, const qwl_custom_t *L)
 	PlCu_Title(in.x, in.y + WP(2), "SETTINGS");
 	Cu_Label(in.x, y, "MODE");
 	md = Rect(in.x, y + WP(22), in.w, CU_ROW_H);
-	y += WP(22) + CU_ROW_H + WP(20);
+	y += WP(22) + CU_ROW_H;
+	Cu_Toggle(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L, CU_ORB, L->orb, "Orb mode");   // (under MODE's dropdown: it opens over it)
+	y += WP(8) + CU_ROW_H + WP(20);
 	Cu_Label(in.x, y, "SERVER");
 	sv = Rect(in.x, y + WP(22), in.w, CU_ROW_H);
 	sn = Cu_ServerNames(L, servers, &ss);
 	y += WP(22) + CU_ROW_H;
 	if (L->antilag_available) {
-		Cu_Antilag(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L);
+		Cu_Toggle(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L, CU_ANTILAG, L->antilag, "Antilag");
 		y += WP(8) + CU_ROW_H;
 	}
 	y += WP(20);
@@ -744,7 +748,7 @@ static qbool Cu_ClickDrop(const qwl_custom_t *L, int at)
 	return true;
 }
 
-// The head's buttons, an invite taken back or sent, antilag flipped: false, none of them.
+// The head's buttons, an invite taken back or sent, antilag or orb mode flipped: false, none of them.
 static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 {
 	qwl_cl_patch_t p;
@@ -757,10 +761,11 @@ static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 	}
 	else if (at >= CU_REVOKE0 && at < CU_REVOKE0 + L->invite_n) QWL_API_CustomRevoke(L->id, L->invites[at - CU_REVOKE0].id);
 	else if (at >= CU_INV0 && at < CU_INV0 + QWL_CL_FOUND) QWL_API_CustomInvite(L->id, cu_cand[at - CU_INV0]);
-	else if (at == CU_ANTILAG) {
+	else if (at == CU_ANTILAG || at == CU_ORB) {
 		memset(&p, 0, sizeof(p));
-		p.set = QWL_CLP_ANTILAG;
+		p.set = at == CU_ORB ? QWL_CLP_ORB : QWL_CLP_ANTILAG;
 		p.antilag = !L->antilag;
+		p.orb = !L->orb;
 		QWL_API_CustomPatch(L->id, &p);
 	}
 	else return false;

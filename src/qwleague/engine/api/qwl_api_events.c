@@ -205,6 +205,8 @@ qwl_events_state_t QWL_API_EventsState(void)
 static void Ev_Dispatch(const ev_event_t *e)
 {
 	if (!strcmp(e->type, "dm")) QWLA_ChatEvent(e->data);
+	else if (!strcmp(e->type, "lobby_chat")) QWLA_RoomEvent(e->data);
+	else if (!strcmp(e->type, "match_comments_updated")) QWLA_CommentsEvent(e->data);
 	else if (!strcmp(e->type, "presence_changed") || !strcmp(e->type, "friend_queue_changed")
 	         || !strcmp(e->type, "friend_removed")) friends_due = true;
 	else if (!strcmp(e->type, "friend_accepted")) friends_due = requests_due = true;

@@ -61,10 +61,10 @@ static float In(float delay, float dur)
 	return ArriveIn(PageClock(), delay, dur);
 }
 
-// Your name on the page: your account's, "YOU" till it's in.
+// Your name on the page: your account's (as you wrote it), "YOU" till it's in.
 static const char *Pl_Me(const qwl_me_t *me)
 {
-	return UI_Upper(me->state == QWL_ME_READY ? me->username : "YOU");
+	return me->state == QWL_ME_READY ? me->username : "YOU";
 }
 
 // Who's searching, as the website's mode cards show it: the players glyph and
@@ -532,7 +532,7 @@ static float Sc_Identity(float x, float y, float w, const qwl_me_t *me)
 {
 	qwl_rect_t card = Rect(x, y, SC_CARD, SC_CARD * 4 / 3);
 	color_t tc = QWL_RGB(tiers[TierByElo(me->elo)].hex, 255);
-	qwl_text_t nt = THead(SC_NAME_PX, COL_WHITE);
+	qwl_text_t nt = TName(SC_NAME_PX, COL_WHITE);
 	float nx, top, ty, py, nw;
 	qwl_card_t c;
 	memset(&c, 0, sizeof(c));

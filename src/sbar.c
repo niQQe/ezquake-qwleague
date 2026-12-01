@@ -37,7 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "common_draw.h"
 
 #include "qsound.h"
-#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard; who's ready in KTX's warmup (QWL_Host_ScoreboardReady)
+#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard; a READY column in KTX's warmup (QWL_Host_ScoreboardReady*)
 
 int CL_LoginImageId(const char* name);
 static int JSON_readint(json_t* json);
@@ -1326,6 +1326,7 @@ static void Sbar_DeathmatchOverlay(int start)
 	int scoreboardsize, colors_thickness, statswidth, stats_xoffset = 0;
 	int i, k, x, y, xofs, total, p, skip = 10, fragsint;
 	int rank_width, leftover, startx, tempx, mynum;
+	int qwl_ready_w = QWL_Host_ScoreboardReadyW();   // QWLeague: KTX's warmup, a READY column at the board's right (qwl_host.c)
 	char num[12];
 	char myminutes[11];
 	char fragsstr[10];
@@ -1396,6 +1397,7 @@ static void Sbar_DeathmatchOverlay(int start)
 		}
 	}
 	rank_width += statswidth;
+	rank_width += qwl_ready_w;   // QWLeague: the READY column
 
 	leftover = rank_width;
 	rank_width = bound(0, rank_width, vid.width - 16);
@@ -1507,6 +1509,7 @@ static void Sbar_DeathmatchOverlay(int start)
 			x += FONT_WIDTH * 5;
 		}
 	}
+	QWL_Host_ScoreboardReadyHead(xofs + rank_width, y - 8, scale, alpha, proportional);   // QWLeague: the READY column's heading
 
 	x = xofs + 1;
 
@@ -1523,6 +1526,7 @@ static void Sbar_DeathmatchOverlay(int start)
 	startx = x = xofs + 8;
 
 	tempx = xofs + rank_width - MAX_SCOREBOARDNAME * 8 - (48 + statswidth) + leftover;
+	tempx -= qwl_ready_w;   // QWLeague: the frags' colours where they were, the READY column right of them
 
 	Sbar_SortTeamsAndFrags(true);	// scores
 
@@ -1770,7 +1774,7 @@ static void Sbar_DeathmatchOverlay(int start)
 		else {
 			Draw_SColoredStringAligned(x, y, s->name, &color, 1, scale, alpha * ca_alpha, proportional, text_align_left, x + FONT_WIDTH * 15);
 		}
-		QWL_Host_ScoreboardReady(s - cl.players, x - FONT_WIDTH + 1, y + 1, alpha * ca_alpha);   // QWLeague: ready or not in KTX's warmup, in the gap before the name (qwl_host.c)
+		QWL_Host_ScoreboardReady(s - cl.players, xofs + rank_width, y, alpha * ca_alpha);   // QWLeague: a tick under READY (qwl_host.c)
 
 		if (statswidth) {
 			x = stats_xoffset;

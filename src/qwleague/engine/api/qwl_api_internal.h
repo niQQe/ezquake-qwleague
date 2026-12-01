@@ -13,11 +13,13 @@ The public interface is qwl_api.h.
   qwl_api_clans.c    the clan directory and a clan
   qwl_api_shop.c     runes, ownership, buying and equipping
   qwl_api_games.c    recent, active and scheduled games, the season, a match report
+  qwl_api_comments.c a match report's comments: the thread, posting, reactions, votes
   qwl_api_matchmaking.c  the queue, the match it finds, who's searching
   qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_custom.c   custom games: your lobby, its changes, invites
-  qwl_api_chat.c     direct messages: this session's conversations, sending
+  qwl_api_chat.c     direct messages: this session's conversations, sending; a
+                     match lobby's room
   qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
   qwl_api_sse.c      ...its wire: server-sent events read from any chunks
   qwl_api_tourn.c    tournaments: the list, one, its fixtures, your team in it
@@ -225,6 +227,12 @@ qbool QWLA_EventsDrain(Uint32 until);
 // qwl_api_chat.c: a `dm` event's data (the stream's JSON) into the
 // conversations; one that isn't a message to or from you is ignored. Main thread.
 void  QWLA_ChatEvent(const char *data);
+// ...a `lobby_chat` event's into the room (an older session's than the room's,
+// and one that isn't a message, ignored). Main thread.
+void  QWLA_RoomEvent(const char *data);
+// qwl_api_comments.c: a `match_comments_updated` event's (the open report's
+// thread due again; another's, and data that isn't JSON, ignored). Main thread.
+void  QWLA_CommentsEvent(const char *data);
 // qwl_api_friends.c, main thread: the friends, or the requests to you,
 // changed (an event said so) and are asked for again; and whether the
 // stream is up (live: the lists wait for its word, a slow refresh behind it;
@@ -304,6 +312,8 @@ typedef struct {
 	char  path[256];
 	char *body;   // malloc'd JSON, or NULL ({}, or no body for a DELETE)
 	int   sess;   // the account it's for (qwla_session_gen)
+	struct qwla_cache_s *kc;   // the snapshot it holds back (kc / key: counted in its slot's pending); NULL none
+	char  key[96];
 } qwla_act_t;
 
 typedef struct {
@@ -317,10 +327,18 @@ typedef struct {
 } qwla_actq_t;
 #define QWLA_ACTQ(done_fn) { .done = done_fn }
 
-// A change queued: body malloc'd JSON or NULL, taken over. Refused at once
-// (said in the outcome, body freed) signed out, with the queue full, a path
-// too long to keep whole, or no worker free. Main thread.
-void          QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body);
+// A change queued: body malloc'd JSON or NULL, taken over; true when it's on
+// its way. Refused at once (false, said in the outcome, body freed) signed
+// out, with the queue full, a path too long to keep whole, or no worker free;
+// a caller with nothing to undo may ignore which. Main thread.
+qbool         QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body);
+// ...and while it's on its way, the snapshot hold names (kc / key; hold may
+// be NULL, and a key no slot holds holds nothing) isn't fetched: counted in
+// its slot's pending once queued, as QWLA_Fire's are, and given back when its
+// answer lands for the same account. An optimistic edit waits for its true.
+// Main thread.
+typedef struct { struct qwla_cache_s *kc; const char *key; } qwla_hold_t;
+qbool         QWLA_ActHeld(qwla_actq_t *q, const char *method, const char *path, char *body, const qwla_hold_t *hold);
 // A change refused before it's queued (bad input): why, in the outcome. Main thread.
 void          QWLA_ActRefuse(qwla_actq_t *q, const char *why);
 qwl_outcome_t QWLA_ActOutcome(qwla_actq_t *q);   // a copy; main thread
@@ -354,7 +372,7 @@ typedef struct {
 	double    used;      // last asked for
 	qbool     busy;      // a job is fetching it
 	int       edits;     // changes made here (QWLA_CacheEdited): a fetch begun before one is stale
-	int       pending;   // changes sent (QWLA_Fire) and not yet answered: no fetch till they are
+	int       pending;   // changes sent (QWLA_Fire, QWLA_ActHeld) and not yet answered: no fetch till they are
 	int       sess;      // the qwla_session_gen it's for (a per-account kind's)
 	char      path[256];
 } qwla_slot_t;

@@ -556,7 +556,8 @@ static void Lobby_Phases(float t, float rt, float heard_t, float heard_rt)
 // ground, the mode at the top left, the sides — and in it
 // the maps a row each, stacked in one column or two between the sides, as
 // wide as fits between the sides' names, as tall as the room has under its
-// title; the vote's title over them; its phases over it all.
+// title; the vote's title over them; its chat (qwl_match_chat.c) in the
+// bottom row's middle, up to the line under the maps; its phases over it all.
 void Lobby_Draw(float t)
 {
 	const qwl_mm_t *mt = Match_Session();
@@ -577,7 +578,7 @@ void Lobby_Draw(float t)
 		QWL_Host_AmbienceVote(LB_REVEAL_AT);
 	heard_t = MatchFx_Heard(lb.heard_t, t);
 	heard_rt = MatchFx_Heard(lb.heard_rt, rt);
-	if (Match_Arranged()) {   // its veto in the vote's place; its draw the vote's way on
+	if (Match_Arranged()) {   // its veto in the vote's place (its chat with it); its draw the vote's way on
 		Veto_Draw(t);
 		Lobby_Phases(t, rt, heard_t, heard_rt);
 		Arranged_DrawDialogs();
@@ -600,12 +601,14 @@ void Lobby_Draw(float t)
 	gy = L.gy + (L.band - gh) / 2;
 
 	Lobby_Title(&L, lgap, left, e);
+	L.row_y = Room_LobbyRowY();   // (its row down by the page's foot: the chat's room over it)
 	Room_Sides(ro, &L, e);
-	Room_Route(e);
+	Room_Route(&L, e);
 	for (i = 0; i < lb.n; i++) {   // the maps, down the first column then the second, all coming in with the rest
 		float gx = cx - (cols * cw + (cols - 1) * LB_COL_GAP) / 2 + (i / rows) * (cw + LB_COL_GAP);
 		Draw_LbCard(Rect(gx, gy + (i % rows) * (ch + LB_GAP), cw, ch), i, chance[i], e);
 	}
+	LobbyChat_Draw(Room_FootY(&L), e);
 	Lobby_Phases(t, rt, heard_t, heard_rt);
 	Room_RoutePicker();   // the routes' list...
 	MatchVoice_Popup();   // ...a teammate's volume, over all of it
@@ -627,7 +630,9 @@ qbool Lobby_Click(int id)
 	int m = id >= HIT_LOBBY_PICK0 && id <= HIT_LOBBY_PICK_LAST ? id - HIT_LOBBY_PICK0
 	      : id >= HIT_LOBBY_BAN0 && id <= HIT_LOBBY_BAN_LAST ? id - HIT_LOBBY_BAN0 : -1;
 	signed char kind = id <= HIT_LOBBY_PICK_LAST ? 1 : -1;
+	if (LobbyChat_Click(id)) return true;   // (its chat)
 	if (Veto_Click(id) || Arranged_Click(id) || Room_RouteClick(id)) return true;   // (an arranged match's veto, controls; the route)
+	if (Room_ControlsClick(id)) return true;   // (the game's controls, BACK TO LOBBY)
 	if (id >= HIT_LOBBY_CARD0 && id <= HIT_LOBBY_CARD_LAST) return true;   // the card: only lit under the pointer
 	if (m < 0) return false;
 	if (!Lb_Open() || m >= lb.n) return true;

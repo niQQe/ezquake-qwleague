@@ -64,6 +64,7 @@ enum {
 	HIT_BELL, HIT_FRIENDS, HIT_PATCHNOTES, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
 	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
 	HIT_READY,                                          // the ready modal's button
+	HIT_DECLINE,                                        // ...and its DECLINE
 	HIT_MODAL_BACK,                                     // a modal's backdrop (the ready check's, the join's, the splash): takes every click under it
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
@@ -107,6 +108,7 @@ typedef struct {
 	int  (*selected)(void);                     // NULL: the first (a single tab)
 	void (*pick)(int i);                        // a tab was picked (the page sounds it); NULL: nothing to pick
 	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
+	int  (*badge)(int i);                       // optional (a topnav's): a count on tab i in a bubble after its label (0: none)
 } qwl_navtabs_t;
 
 #define SUBNAV_X      68                       // the sub-bar's left edge: the top bar's HOME block's (a page full width lines up on it)
@@ -184,10 +186,18 @@ int   Friends_Online(void);         // how many are on (the button's count)...
 int   Friends_Asking(void);         // ...and how many ask to be (its dot)
 void  Friends_Persist(qwl_persist_t *p);   // open or not, where it's scrolled (and the conversation open in it)
 void  Friends_OpenChat(int user_id, const char *name);   // the panel, opened on your conversation with them (a message's toast)
+// The chat heads: your conversations (but those put away) as their friends'
+// portraits down the screen's right, over the page, out while the panel's
+// up; each frame, under every overlay and modal. Their clicks are
+// Friends_Click's (the panel shut): a head opens its conversation, its cross
+// puts it away till their next message.
+void  Friends_DrawHeads(float dt);
+// What a chat's field takes (a friend's, qwl_chat.c; the lobby's, qwl_match_chat.c): the edit box's most, within the server's cap.
+#define QWL_CHAT_INPUT_MAX (MAX_EDITTEXT < QWL_CHAT_LEN ? MAX_EDITTEXT : QWL_CHAT_LEN)
 // Direct messages (qwl_chat.c): a conversation, drawn in the friends panel
 // in place of its list (qwl_friends.c steps in and out, and draws the
 // panel's head round it). Main thread, all of it.
-void  Chat_Open(int peer_id, const char *name);
+void  Chat_Open(int peer_id, const char *name, const char *avatar);   // avatar: their portrait's id ("" none), cut to fit
 void  Chat_Close(void);
 qbool Chat_IsOpen(void);
 int   Chat_Peer(void);              // whose (0: none)...
@@ -199,6 +209,9 @@ void  Chat_Draw(qwl_rect_t body, float t, float dt, qbool online, qwl_scroll_t *
 qbool Chat_Click(int id);           // open: its own clicks (false: the panel's)
 qbool Chat_Key(int key, wchar unichar);   // open: it has the keyboard
 qbool Chat_Command(const char *name);
+// Every conversation, the latest first (the API's, fetched: valid till the
+// next call).
+const qwl_chat_list_t *Chat_List(void);
 void  Chat_Persist(qwl_persist_t *p);
 // Each frame (shown: the friends panel is up): a toast for a friend's message
 // you can't see, a conversation's every few seconds at most.

@@ -62,6 +62,8 @@ cut by the screen's edges.
 #define ST_COOL_T     0.6f    // ...white-hot, cooling to its colour over this...
 #define ST_ECHO_T     0.9f    // ...its echoes (bigger, grey) closing in on it over this
 #define ST_ECHO_A     0.3f
+#define ST_ECHO_BIG   1.45f   // ...the biggest this much its size...
+#define ST_WORD_EDGE  48      // ...kept this far in from the screen's edges (a long word: all its sizes smaller)
 #define ST_OUT_AT     2.6f    // its word and light going from here, over this
 #define ST_OUT_T      0.5f
 
@@ -98,21 +100,39 @@ TRANSIENT static float vi_heard = MATCH_CUE_NONE;   // its clock as last heard (
 // ---------------------------------------------------------------------------
 // the sting
 
-// Its sounds on a clock t seconds in (*heard: where it was last heard).
-static void St_Sound(float *heard, qbool won, float t)
+// Its sounds on a clock t seconds in (*heard: where it was last heard): its
+// hit (QWL_SND_VICTORY, QWL_SND_DEFEAT; QWL_SND_STING_BASS: none but the
+// sub-bass), the sub-bass under it.
+static void St_Sound(float *heard, qwl_snd_t hit, float t)
 {
 	float was = MatchFx_Heard(*heard, t);
-	MatchFx_Cue(was, t, ST_BIRTH, won ? QWL_SND_VICTORY : QWL_SND_DEFEAT);
+	MatchFx_Cue(was, t, ST_BIRTH, hit);
 	MatchFx_Cue(was, t, ST_BIRTH, QWL_SND_STING_BASS);
 	*heard = t;
+}
+
+// The word's text, px big.
+static qwl_text_t St_Text(float px, color_t c)
+{
+	qwl_text_t tt = THead(px, c);
+	tt.track = 0.04f;
+	tt.upper = false;   // (its words in caps as given: a name in them as written)
+	return tt;
 }
 
 // The word centred across the screen, its capitals' middle at cy, px big.
 static void St_Word(float cy, float px, color_t c, const char *word)
 {
-	qwl_text_t tt = THead(px, c);
-	tt.track = 0.04f;
+	qwl_text_t tt = St_Text(px, c);
 	UI_TextAt((CW - UI_TextWidth(tt, word)) / 2, cy - UI_CapHeight(tt) / 2, tt, word);
+}
+
+// How big word's sizes are drawn: as they are, else all smaller alike so its
+// biggest echo fits across the screen (a long name: "BLACK BOOK WINS").
+static float St_Fit(const char *word)
+{
+	float room = CW - 2 * ST_WORD_EDGE, w = UI_TextWidth(St_Text(ST_WORD_PX * ST_ECHO_BIG, COL_WHITE), word);
+	return w > room ? room / w : 1;
 }
 
 // The sparks flung out along the line at cy with the flash, b seconds since
@@ -181,17 +201,19 @@ static void St_Light(qbool won, float cy, float b, color_t c)
 
 // The word, b seconds since the sting's birth: huge in the flash, then at
 // its size out of it, white-hot cooling to its colour, its echoes closing in
-// on it (fixed sizes, fading one into the next: no glyphs made a frame); its
-// light breathing behind it once it's there.
-static void St_Words(qbool won, float cy, float b, color_t c)
+// on it (fixed sizes, a long word's all smaller alike: St_Fit; fading one
+// into the next: no glyphs made a frame); its light breathing behind it
+// once it's there.
+static void St_Words(qbool won, const char *word, float cy, float b, color_t c)
 {
-	const char *word = won ? "VICTORY" : "DEFEAT";
 	float giant = Clamp01((b - ST_FLASH_AT) / 0.05f) * (1 - Clamp01((b - ST_FLASH_PEAK - 0.12f) / 0.17f));
 	float w = Clamp01((b - ST_WORD_AT) / 0.08f), hot = 1 - EaseInOutCubic(Clamp01((b - ST_WORD_AT) / ST_COOL_T));
-	float ek = Clamp01((b - ST_WORD_AT) / ST_ECHO_T), o;
+	float ek = Clamp01((b - ST_WORD_AT) / ST_ECHO_T), o, k;
+	if (giant <= 0 && w <= 0) return;
+	k = St_Fit(word);
 	if (giant > 0) {
 		o = PushAlpha(giant);
-		St_Word(cy, ST_GIANT_PX, ColorMix(c, COL_WHITE, won ? 0.7f : 0.15f), word);
+		St_Word(cy, ST_GIANT_PX * k, ColorMix(c, COL_WHITE, won ? 0.7f : 0.15f), word);
 		PopAlpha(o);
 	}
 	if (w <= 0) return;
@@ -200,14 +222,14 @@ static void St_Words(qbool won, float cy, float b, color_t c)
 	UI_BlendNormal();
 	if (ek < 1) {   // the echoes: the biggest going first, the next after it
 		o = PushAlpha(ST_ECHO_A * w * (1 - Clamp01(ek / 0.55f)));
-		St_Word(cy, ST_WORD_PX * 1.45f, COL_FG_2, word);
+		St_Word(cy, ST_WORD_PX * ST_ECHO_BIG * k, COL_FG_2, word);
 		PopAlpha(o);
 		o = PushAlpha(ST_ECHO_A * w * Clamp01(ek / 0.15f) * (1 - Clamp01((ek - 0.25f) / 0.75f)));
-		St_Word(cy, ST_WORD_PX * 1.2f, COL_FG_2, word);
+		St_Word(cy, ST_WORD_PX * 1.2f * k, COL_FG_2, word);
 		PopAlpha(o);
 	}
 	o = PushAlpha(w);
-	St_Word(cy, ST_WORD_PX, ColorMix(c, COL_WHITE, hot), word);
+	St_Word(cy, ST_WORD_PX * k, ColorMix(c, COL_WHITE, hot), word);
 	PopAlpha(o);
 }
 
@@ -722,11 +744,21 @@ void Victory_Overlay(qbool won, float t)
 {
 	color_t c = won ? COL_WIN : COL_LOSS;
 	float b = t - ST_BIRTH;
-	St_Sound(&ov_heard, won, t);
+	St_Sound(&ov_heard, won ? QWL_SND_VICTORY : QWL_SND_DEFEAT, t);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * OV_DIM * EaseOutCubic(Clamp01(t / OV_DIM_T)))));
 	if (b <= 0) return;
 	St_Light(won, CH * ST_Y, b, c);
-	St_Words(won, CH * ST_Y, b, c);
+	St_Words(won, won ? "VICTORY" : "DEFEAT", CH * ST_Y, b, c);
+}
+
+void Victory_OverlayNamed(const char *word, color_t c, qwl_snd_t hit, float t)
+{
+	float b = t - ST_BIRTH;
+	St_Sound(&ov_heard, hit, t);
+	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * OV_DIM * EaseOutCubic(Clamp01(t / OV_DIM_T)))));
+	if (b <= 0) return;
+	St_Light(true, CH * ST_Y, b, c);
+	St_Words(true, word, CH * ST_Y, b, c);
 }
 
 // ---------------------------------------------------------------------------
@@ -800,8 +832,8 @@ void Potg_Draw(const char *who, float t, float secs)
 {
 	float bars = EaseOutCubic(Clamp01(t / PT_BAR_T)) * (1 - EaseInOutCubic(Clamp01((t - (secs - PT_OUT_T)) / PT_OUT_T)));
 	float bh = CH * PT_BAR_H * bars, tag = ArriveIn(t, PT_TAG_AT, PT_IN_T) * bars, x = CW * PT_X + PT_DOT_R, o, was;
-	const char *name = UI_Upper(QwPlain(who));
-	qwl_text_t kt = TLabel(PT_TAG_PX, COL_ACCENT), nt = THead(PT_TAG_PX + 8, COL_WHITE), rt = THead(PT_REC_PX, COL_WHITE);
+	const char *name = QwPlain(who);
+	qwl_text_t kt = TLabel(PT_TAG_PX, COL_ACCENT), nt = TName(PT_TAG_PX + 8, COL_WHITE), rt = THead(PT_REC_PX, COL_WHITE);
 	was = MatchFx_Heard(pt_heard, t);
 	MatchFx_Cue(was, t, PT_IN_AT, QWL_SND_POTG);
 	MatchFx_Cue(was, t, PT_IN_AT, QWL_SND_VS_BASS);
@@ -877,7 +909,7 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	color_t pool = s->beaten ? COL_FG_FAINT : COL_WIN, fill = s->beaten ? ColorMix(COL_ROW, COL_BLACK, LU_BEATEN_DIM) : COL_ROW;
 	color_t name = p->me ? COL_GOLD : s->beaten ? COL_FG_2 : COL_WHITE;
 	qwl_rect_t card = Rect(s->x - cw / 2, s->foot + LU_CARD_GAP + rise, cw, LU_CARD_H);
-	qwl_text_t nt = THead(s->room < 160 ? 14 : 17, name), ft = TLabel(12, s->beaten ? COL_FG_2 : COL_WHITE);
+	qwl_text_t nt = TName(s->room < 160 ? 14 : 17, name), ft = TLabel(12, s->beaten ? COL_FG_2 : COL_WHITE);
 	const char *wear = p->me ? Hero_WearList(-1) : NULL;   // (yours: as you're dressed)
 	Draw_HeroGlow(s->x, y, h, pool, e * (s->beaten ? 0.4f : 1));
 	UI_ModelSample(s->sample);
@@ -887,7 +919,7 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	UI_Card(card, fill);
 	if (p->me) UI_NineSliceTint(card, QWL_RADIUS_SOFT, "rim-white", COL_GOLD, 1.0f);   // you, edged
 	UI_AvatarSquare(Rect(s->x - LU_FACE / 2, card.y + LU_FACE_Y, LU_FACE, LU_FACE), p->avatar, 1.0f);
-	UI_TextBox(Rect(card.x + 6, card.y + LU_FACE_Y + LU_FACE + 6, card.w - 12, 22), nt, HA_CENTER, VA_MIDDLE, UI_Upper(QwPlain(p->name)));
+	UI_TextBox(Rect(card.x + 6, card.y + LU_FACE_Y + LU_FACE + 6, card.w - 12, 22), nt, HA_CENTER, VA_MIDDLE, QwPlain(p->name));
 	ft.track = 0.3f;
 	UI_TextBox(Rect(card.x, card.y + LU_FACE_Y + LU_FACE + 30, card.w, 14), ft, HA_CENTER, VA_MIDDLE,
 	           va("%d FRAGS", max(0, p->stat[RC_FRAGS])));
@@ -905,7 +937,7 @@ static void Lu_Head(const qwl_result_t *r, int team, float cx, qbool beaten, flo
 	if (beaten) { sd.top = ColorMix(sd.top, COL_BG, LU_BEATEN_DIM); sd.pants = ColorMix(sd.pants, COL_BG, LU_BEATEN_DIM); }
 	kt.track = ft.track = 0.3f;
 	UI_TextBox(Rect(cx - CW / 4, y, CW / 2, 16), kt, HA_CENTER, VA_MIDDLE, beaten ? "DEFEATED" : "WINNERS");
-	MatchFx_KitText(Rect(cx - CW / 4, y + 20, CW / 2, 40), nt, HA_CENTER, &sd, UI_Upper(QwPlain(r->side[team - 1])));
+	MatchFx_KitText(Rect(cx - CW / 4, y + 20, CW / 2, 40), nt, HA_CENTER, &sd, QwPlain(r->side[team - 1]));
 	UI_TextBox(Rect(cx - CW / 4, y + 64, CW / 2, 14), ft, HA_CENTER, VA_MIDDLE, va("%d FRAGS", Result_Frags(r, team)));
 	PopAlpha(o);
 }
@@ -970,13 +1002,13 @@ void Victory_Draw(const qwl_result_t *r, float t)
 	qbool won = Result_SeriesWon(r);
 	color_t c = won ? COL_WIN : COL_LOSS;
 	float cy = CH * ST_Y, b = t - ST_BIRTH, out = 1 - EaseInOutCubic(Clamp01((b - ST_OUT_AT) / ST_OUT_T)), o;
-	St_Sound(&vi_heard, won, t);
+	St_Sound(&vi_heard, won ? QWL_SND_VICTORY : QWL_SND_DEFEAT, t);
 	Vi_Backdrop(c, t, EaseInOutCubic(Clamp01((b - ST_OUT_AT) / BD_GROUND_T)), out);
 	if (b <= 0) return;
 	if (out > 0) {
 		o = PushAlpha(out);
 		St_Light(won, cy, b, c);
-		St_Words(won, cy, b, c);
+		St_Words(won, won ? "VICTORY" : "DEFEAT", cy, b, c);
 		PopAlpha(o);
 	}
 	if (b >= ST_SUM_AT) Su_Draw(r, won, c, b - ST_SUM_AT);

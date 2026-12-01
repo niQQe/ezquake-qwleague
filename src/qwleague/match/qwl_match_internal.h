@@ -10,6 +10,8 @@ modal, the room, the light, the mocks.
 
 #include "qwl_match.h"
 
+#define ROOM_CTL_MAX 4   // the game's controls at most (qwl_match_room.c)
+
 // The flow's click ids, from its own base (QWL_HITS_FLOW, among the
 // screen's in qwl_menu.h). The screen hands every click to
 // Lobby_Click and MatchVoice_Click, which take theirs.
@@ -30,6 +32,10 @@ enum {
 	HIT_RM_LEAVE,                                              // ...LEAVE LOBBY on its ready check (qwl_match_ready.c)
 	HIT_RT_CHANGE, HIT_RT_BACK,                                // how you connect (qwl_match_room.c): CHANGE, outside its list...
 	HIT_RT0, HIT_RT_LAST = HIT_RT0 + QWL_MM_ROUTES - 1,        // ...a route in it
+	HIT_RC0, HIT_RC_LAST = HIT_RC0 + ROOM_CTL_MAX - 1,         // the game's controls (qwl_match_room.c): one of KTX's...
+	HIT_RC_LOBBY, HIT_RC_YES, HIT_RC_NO,                       // ...a Custom round's BACK TO LOBBY, its question's answers
+	HIT_LC_PANEL, HIT_LC_LIST, HIT_LC_FIELD, HIT_LC_SEND,      // the lobby's chat (qwl_match_chat.c): its panel, list, field, send...
+	HIT_LC_TEAM, HIT_LC_ALL,                                   // ...its tabs
 	HIT_FLOW_END
 };
 typedef char flow_hits_fit[HIT_FLOW_END <= QWL_HITS_FLOW + 1000 ? 1 : -1];   // the flow's ids stay in its own thousand
@@ -53,13 +59,15 @@ const char *Arranged_Versus(void);
 qbool       Arranged_Tournament(void);   // ...the match on a fixture's, its tournament named (the mock's too)
 // ...its tournament's name as its title at (x, y) (MatchFx_TourTitle): its bottom; its width in *w
 float       Arranged_Lockup(float x, float y, float *w);
-void        Arranged_Controls(float dy, float e);
+// ...its controls drawn: their left edge (none: the room's right, CW - ROOM_SIDE_X)
+float       Arranged_Controls(float dy, float e);
 // ...where it's played under them, the questions waiting on you a card each under that (a view's last but its dialogs)
 void        Arranged_Asks(float dy, float e);
 void        Arranged_Leave(qwl_rect_t r, float e);   // ...LEAVE LOBBY, red, at r's right, centred down it
 void        Arranged_DrawDialogs(void);
 qbool       Arranged_Click(int id);
 qbool       Arranged_Key(int key);   // a dialog up: it has the keys (ESC shuts it)
+qbool       Arranged_DialogUp(void); // ...one's up (what else takes keys gives way to it)
 void        Arranged_Mock(void);          // qwl_mock veto: its made-up fixture's lobby, for the mock's match (Match_MockQueue first)
 void        Arranged_Persist(qwl_persist_t *p);   // ...kept across a live reload
 qbool       Arranged_MockVeto(int i);     // ...map i picked or banned on your turn there (false: not the mock's, nothing done)
@@ -176,6 +184,15 @@ void  Lobby_Draw(float t);
 float Lobby_JoinAt(void);           // seconds from the draw to joining its server: its reveal shown, a moment of ENTERING GAME
 const char *Lobby_FirstMap(void);   // the series' first map (drawn, else the pool's first)
 void  Lobby_Persist(qwl_persist_t *p);
+// The lobby's chat (qwl_match_chat.c), drawn in the lobby (the vote's, the
+// veto's) `e` of the way in (none: not drawn), over it all, moving nothing: a
+// panel in the bottom row's middle (the queue box's place, between your
+// voice and HOW YOU CONNECT), standing up from the row's foot
+// (Room_LobbyRowY) no higher than clear_y lets it (Room_FootY: what's over it
+// ends there), a little room for its lines at the least; its clicks (false:
+// not theirs).
+void  LobbyChat_Draw(float clear_y, float e);
+qbool LobbyChat_Click(int id);
 
 // 4. VS: how long it runs.
 #define INTRO_OUT_AT 6.0f   // it goes from here...
@@ -207,6 +224,7 @@ const qwl_roster_t *Match_RosterMock(int n);    // ...the mock's, n of them (its
 typedef struct { char name[40]; color_t top, pants; qbool top_black, pants_black, ladder; } qwl_match_side_t;
 qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name and kit, a ladder team's RED / BLUE
 const char *Match_MockSideName(qbool them);     // ...a mocked team game's, by name (qwl_mock's result)
+const char *Match_WatchedSideName(const qwl_live_t *w, int team);   // ...a watched game's side 1 / 2: its clan's, RED / BLUE ("": a duel's)
 color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
 // ...on the match's server: a player of the session's by their name in the
 // game, your team's name there (KTX's), whether player slot i is on your side
@@ -229,10 +247,12 @@ void  MatchVoice_Persist(qwl_persist_t *p);
 // edges; the mode at the top left; the band (the maps, the sides either side
 // of it) centred under the mode, between its title's frame and the frame
 // mirrored under it, each half in its side's colour; your team's voice a box
-// at the foot, at the left. A map's card in its frame.
+// in the bottom row, left of the queue box's place. A map's card in its frame.
 // the room's: a side this far in from the screen's edge (the mode over yours; an arranged match's controls in from the right)...
 #define ROOM_SIDE_X     110
-#define ROOM_MODE_Y     16      // ...the mode this far under the bar (qwl_match_room.c's ROOM_MODE_*)
+#define ROOM_SIDE_SLIDE 40      // ...sliding in from this far out
+#define ROOM_VOICE_H    74      // the bottom row (your team's voice, under your side; HOW YOU CONNECT): this tall...
+#define ROOM_MODE_Y    16      // ...the mode this far under the bar (qwl_match_room.c's ROOM_MODE_*)
 #define ROOM_SHOT_DIM   0.55f   // a card's shot under what's on it: dimmed in the card's colour this much...
 #define ROOM_SHOT_CLEAR 0.12f   // ...hardly at all, under the pointer or the one being played
 #define ROOM_CARD_SLIDE 26      // a card coming in from this far down
@@ -240,6 +260,7 @@ typedef struct {
 	float by, byb;   // the title's frame, the one under the band (its middle run's y)...
 	float gy, band;  // ...the band: its top, its height
 	qbool said;      // ...room for a line under it all (Room_SayY)
+	float row_y;     // the bottom row's top (your voice, HOW YOU CONNECT, LEAVE LOBBY): the queue box's level, the lobby's lower
 } qwl_room_t;
 void  Room_Ground(float e);
 qwl_rect_t Room_Mode(float e, float dy);                      // the mode at the top left, dy lower than the lobby has it (PLAY's, under its nav): where it is
@@ -247,11 +268,22 @@ float Room_SideH(int n);                                       // a side of n pl
 float Room_GridW(const qwl_roster_t *ro);                      // the maps' width at most, between the sides' names
 float Room_BandMax(qwl_rect_t mode, float gap);                // the tallest band there's room for (the mode where it is, the title's frame open gap either side)
 void  Room_Layout(float band, qwl_rect_t mode, float gap, qwl_room_t *L);   // a band this tall: where it all goes
+float Room_LobbyRowY(void);   // the lobby's bottom row's top (its chat in the queue box's place): down by the page's foot
 void  Room_Frames(const qwl_room_t *L, float gap, float e);    // both frames, open gap either side of the middle (the title's)
 float Room_TitleY(const qwl_room_t *L, float e);               // the title's middle, on its frame's middle run...
-float Room_SayY(const qwl_room_t *L, float e);                 // ...and the line under it all's, on the mirror's
-void  Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e);   // the sides on the band, your team's voice at the foot
-void  Room_Route(float e);         // how you connect to its server (the lobby's: a choice of routes), at the foot right of the queue box...
+float Room_SayY(const qwl_room_t *L, float e);                 // ...and the line under it all's, on the mirror's...
+float Room_FootY(const qwl_room_t *L);                         // ...its foot at rest (none: the band's), kept clear from under
+void  Room_Sides(const qwl_roster_t *ro, const qwl_room_t *L, float e);   // the sides on the band, your team's voice in the bottom row
+// The game's controls (the room's, the game on, qwl_match_room.c): what KTX
+// lets you do in it, and a Custom round's captain's BACK TO LOBBY (asked
+// first); their clicks and the question's keys (false: not theirs). The
+// mock's game (qwl_mock ingame's words): its phase, paused, a player gone,
+// you ready, a Custom round of yours (BACK TO LOBBY); nothing is sent.
+typedef struct { qbool on; qwl_ktx_t phase; qbool paused, timeout, ready, custom; } room_mock_t;
+void  Room_MockControls(const room_mock_t *g);
+qbool Room_ControlsClick(int id);
+qbool Room_ControlsKey(int key);
+void  Room_Route(const qwl_room_t *L, float e);   // how you connect (the lobby's: a choice of routes), right of the queue box's place...
 void  Room_RoutePicker(void);      // ...its list of routes, over it all, while it's open...
 qbool Room_RouteClick(int id);     // ...their clicks (false: not theirs)
 qwl_rect_t Room_CardFrame(qwl_rect_t r, const char *map, color_t bezel, float dim);   // a map's card: its frame, the shot in it (returned: what goes on it)...
@@ -297,6 +329,7 @@ typedef struct {
 	qbool placement_done;         // ...your last one: where your rank is decided
 	float qwlr;                   // the series over: your QWLR over it (< 0: not known; the demos' analysis brings it)
 	int   report;                 // ...its match report (MatchReport_Open; 0: none: not in yet, or a mock's without one)
+	qbool watch;                  // a match watched on its stream (qwl_match_watch.c): neither side yours, side 1 the left
 } qwl_result_t;
 // (qwl_mock) a map mid-series; the series over, won, lost, or won by forfeit
 typedef enum { AFTER_MAP, AFTER_VICTORY, AFTER_DEFEAT, AFTER_FORFEIT } qwl_after_mock_t;
@@ -305,12 +338,14 @@ qbool Result_SeriesOn(const qwl_result_t *r);   // the series goes on after this
 qbool Result_SeriesWon(const qwl_result_t *r);  // ...over: your side took it
 int   Result_MapWinner(const qwl_result_t *r);  // the map's winner: 1 yours, 2 theirs, 0 a draw
 const qwl_result_t *Result_Last(void);          // the last map's
+void  Result_Watched(const qwl_result_t *r);    // ...a watched series' last (qwl_match_watch.c: its end's run, the players')
 qbool Result_FromGame(const qwl_mm_t *mt);      // a map of match mt just ended (its server's intermission): its result (false: it's had it)
 void  Result_FromSession(const qwl_mm_t *mt);   // ...its series over by the server's word alone (no map's end seen): its result
 void  Result_Refresh(const qwl_mm_t *mt);       // ...the session moved on: the views told
 void  Result_Mock(int code, qwl_after_mock_t kind);   // ...made up (qwl_mock score ...)
 void  Result_MockReport(const qwl_matchrep_t *mr, qbool won);   // ...a past series as its report has it (the mocks; won: yours its winners)
 qbool Result_SameName(const char *a, const char *b);   // two players' names the same, colours and case aside
+void  Result_SortSides(qwl_result_t *r);          // each side's players by frags (side 1's first, then side 2's, as they stand)
 qbool Result_ApplyReport(const qwl_matchrep_t *mr);   // ...its series' report onto it: the map's numbers, your QWLR (false: not its)
 void  Result_Persist(qwl_persist_t *p);
 
@@ -386,6 +421,10 @@ qbool Rankup_Holds(const qwl_result_t *r, float s);   // a promotion still to la
 // the eyes of the player so named (the screen down), secs long.
 #define LINEUP_SECS 9.0f
 void  Victory_Overlay(qbool won, float t);
+// ...the sting for one watching (qwl_match_watch.c): the winner named (word,
+// "RED WINS"), in their colour c, a win's light; its hit `hit`
+// (QWL_SND_VICTORY; a draw's QWL_SND_STING_BASS: the sub-bass alone).
+void  Victory_OverlayNamed(const char *word, color_t c, qwl_snd_t hit, float t);
 void  Potg_Draw(const char *name, float t, float secs);
 void  Lineup_Draw(const qwl_result_t *r, float t);
 // The progression, t seconds in; all of it played out by PROGRESS_SHOW_T
@@ -449,5 +488,25 @@ void  MatchFx_MapGround(const char *map, float zoom, float e, float dim);   // a
 // them now and then. Its bottom; its width in *w.
 float MatchFx_TourTitle(const qwl_lockup_t *L, float *w);
 #define MATCH_VS_ASPECT (420 / 640.0f)   // the VS mark's height over its width (vs-mark)
+
+// A match watched on its stream (qwl_match_watch.c; its views: qwl_match.h):
+// each frame, the stream followed and its views moved on (Match_Think; a
+// match of your own found: over); the game watched, the feed's, while its
+// views are up (NULL: none; the roster dresses its sides from it); qwl_mock
+// watch's made-up one (over: its series' end; clans: two clans in their
+// kits; report > 0, over: that recorded series' end instead, its play of
+// the game and its report too); what's kept across a live reload.
+void  Watch_Think(void);
+const qwl_live_t *Watch_Game(void);
+void  Watch_Mock(qbool over, qbool clans, int report);
+void  Watch_MockNext(void);   // ...a map's end's: from just before its switch to the next map
+void  Watch_Persist(qwl_persist_t *p);
+// A watched series' next map presented (qwl_match_intro.c: as a further map
+// of the players' is), t seconds into it (INTRO_MAP_SECS long): map, the
+// stream's (or the mock's), its place after r's in the series, r's score.
+void  Intro_DrawWatched(float t, const qwl_result_t *r, const char *map);
+// ...the series over's sting, t seconds in: its winner named in their colours
+// (level: the score), over what's there (the end run's EN_OVER, the mock's).
+void  Watch_Sting(float t);
 
 #endif

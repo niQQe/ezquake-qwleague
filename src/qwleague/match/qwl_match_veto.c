@@ -163,7 +163,7 @@ static const char *Vt_Say(const qwl_mm_t *mt)
 	if (alert[0]) return UI_Upper(alert);
 	if (mt->status != QWL_SS_BANNING) return "THE MAPS ARE SET";
 	if (Vt_MyTurn(mt)) return mt->veto_ban ? "YOUR TURN  -  BAN A MAP" : "YOUR TURN  -  PICK A MAP";
-	if (who[0]) return va("%s IS %s", UI_Upper(who), mt->veto_ban ? "BANNING" : "PICKING");
+	if (who[0]) return va("%s IS %s", who, mt->veto_ban ? "BANNING" : "PICKING");
 	return mt->veto_ban ? "THE OTHER SIDE IS BANNING" : "THE OTHER SIDE IS PICKING";
 }
 
@@ -182,6 +182,7 @@ static void Vt_Title(const qwl_mm_t *mt, const qwl_room_t *L, float gap, float e
 		vt_clock_was = left;
 	}
 	tt.track = 0.02f; sub.track = 0.3f;
+	sub.upper = false;   // (Vt_Say's lines in caps as given: a captain's name in one as written)
 	tw = UI_TextWidth(tt, VT_TITLE);
 	nw = secs[0] ? UI_TextWidth(num, "00") + VT_SECS_GAP : 0;
 	x = cx - (tw + nw) / 2;
@@ -217,12 +218,14 @@ void Veto_Draw(float t)
 	Room_Layout(max(gh, Room_SideH(max(ro->n_us, ro->n - ro->n_us))), mode, gap, &L);
 	gy = L.gy + (L.band - gh) / 2;
 	Vt_Title(mt, &L, gap, e);
+	L.row_y = Room_LobbyRowY();   // (the lobby's row: down by the page's foot, the chat's room over it)
 	Room_Sides(ro, &L, e);
-	Room_Route(e);
+	Room_Route(&L, e);
 	for (i = 0; i < n; i++) {   // down the first column, then the second
 		float gx = cx - (cols * cw + (cols - 1) * VT_COL_GAP) / 2 + (i / rows) * (cw + VT_COL_GAP);
 		Draw_VtCard(mt, Rect(gx, gy + (i % rows) * (ch + VT_GAP), cw, ch), i, e);
 	}
+	LobbyChat_Draw(Room_FootY(&L), e);   // (the lobby's chat, up to whose turn it is)
 	Arranged_Asks(0, e);   // (over it all)
 }
 

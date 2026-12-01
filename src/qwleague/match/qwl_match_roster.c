@@ -113,6 +113,21 @@ const char *Match_MockSideName(qbool them)
 	return MatchMock_Kits() ? mock_clan[them ? 1 : 0] : Ladder_Name(them ? 1 : 2);
 }
 
+// A clan by name: its name, else its tag.
+static const char *Clan_Name(const qwl_feed_clan_t *c)
+{
+	return c->name[0] ? c->name : c->tag;
+}
+
+// A watched game's side by name: its clan's (the clans named), a team
+// game's KTX team's (more than two players); a duel's none.
+const char *Match_WatchedSideName(const qwl_live_t *w, int team)
+{
+	const qwl_feed_clan_t *c = &w->clan[team == 2 ? 1 : 0];
+	if (w->clans && (c->name[0] || c->tag[0])) return Clan_Name(c);
+	return w->player_count > 2 ? Ladder_Name(team) : "";
+}
+
 // A side as the match screens show it: its name and the kit it wears in the
 // game. A clan match (a prac, a fixture): the clan's name and its shirt over
 // its pants, when both clans have a shirt and they differ (SideKits). A
@@ -130,9 +145,20 @@ static void Side_Make(qbool them, qwl_match_side_t *s)
 	qbool ladder = false;
 	// (qwl_mock score's views too, a match of your own on or not: a mocked result's sides are its own)
 	qbool mock = Match_Previewing() || Match_Mocking() || (After_Up() && !res->real);
+	const qwl_live_t *w = Watch_Game();   // (a match watched: its sides, the feed's; side 1 the left)
 	memset(s, 0, sizeof(*s));
 	if (mock && res->n && !res->real) teams = res->n_us > 1 || res->n - res->n_us > 1;
-	if (mock) {
+	if (w) {
+		team = them ? 2 : 1;
+		teams = w->player_count > 2;   // (a duel: no team, its sides named by their players)
+		strlcpy(s->name, Match_WatchedSideName(w, team), sizeof(s->name));
+		if (w->clans && SideKits(w->clan[0].topcolor, w->clan[1].topcolor)) {
+			top = w->clan[team - 1].topcolor;
+			pants = w->clan[team - 1].bottomcolor;
+		}
+		ladder = teams && !w->clans;
+	}
+	else if (mock) {
 		if (MatchMock_Kits()) {
 			strlcpy(s->name, mock_clan[them ? 1 : 0], sizeof(s->name));
 			top = them ? RO_MOCK_KIT_THEM : RO_MOCK_KIT_US;
@@ -146,7 +172,7 @@ static void Side_Make(qbool them, qwl_match_side_t *s)
 		if (mt->clans || mt->team_name[team - 1][0]) {
 			const qwl_feed_clan_t *clan = &mt->clan[team - 1];
 			if (mt->team_name[team - 1][0] && (teams || mt->clans)) strlcpy(s->name, mt->team_name[team - 1], sizeof(s->name));
-			else if (mt->clans) strlcpy(s->name, clan->name[0] ? clan->name : clan->tag, sizeof(s->name));
+			else if (mt->clans) strlcpy(s->name, Clan_Name(clan), sizeof(s->name));
 			if (mt->clans && SideKits(mt->clan[0].topcolor, mt->clan[1].topcolor)) { top = clan->topcolor; pants = clan->bottomcolor; }
 		}
 		else if (teams) ladder = true;

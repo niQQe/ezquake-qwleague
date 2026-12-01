@@ -184,6 +184,7 @@ qwl_text_t TS(qwl_font_t f, float px, float track, color_t c);  // generic
 qwl_text_t TBody(float px, color_t c);
 qwl_text_t TLabel(float px, color_t c);   // display, caps, wide tracking
 qwl_text_t THead(float px, color_t c);    // display, caps, tight tracking
+qwl_text_t TName(float px, color_t c);    // display, tight tracking, its case kept: a player's nickname, never forced to caps
 
 float UI_TextWidth(qwl_text_t t, const char *str);
 float UI_CapHeight(qwl_text_t t);

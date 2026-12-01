@@ -632,7 +632,7 @@ void Sound_CountdownThink(void)
 	begun = !snd_count_heard || at - snd_count_heard > SND_COUNT_GAP || n > snd_count_last;
 	snd_count_heard = at;
 	snd_count_last = n;
-	if (curtime - at > SND_COUNT_FRESH || cls.state != ca_active || cls.demoplayback) return;
+	if (curtime - at > SND_COUNT_FRESH || cls.state != ca_active || QWL_Host_Recorded()) return;   // (a live QTV stream's: as played)
 	if (begun) Sound_CountdownStart();
 	Sound_CountdownSecond(n);
 }

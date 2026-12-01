@@ -56,6 +56,7 @@ typedef struct {
 	int   server_n;
 	qwl_cl_server_t servers[QWL_CL_SERVERS];
 	qbool antilag, antilag_available;     // ...the site's antilag on at all
+	qbool orb;                            // its rounds in orb mode
 	int   session_id;                     // the round being played (0: none)
 	int   member_n;
 	qwl_cl_member_t members[QWL_CL_MEMBERS];
@@ -122,6 +123,7 @@ void QWL_API_CustomInvites(qwl_cl_pends_t *out);
 #define QWL_CLP_REGION   8
 #define QWL_CLP_ANTILAG  16
 #define QWL_CLP_BANS     32
+#define QWL_CLP_ORB      64
 typedef struct {
 	unsigned set;
 	char  mode[16];
@@ -131,6 +133,7 @@ typedef struct {
 	qbool playall;
 	char  region[16];
 	qbool antilag;
+	qbool orb;
 } qwl_cl_patch_t;
 
 // The changes, each a request in the order asked (at most 8 waiting); the

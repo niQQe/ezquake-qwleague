@@ -17,6 +17,7 @@
   ],
   "antilag": true,
   "antilag_available": true,
+  "orb": true,
   "map_bans": { "end2": 80, "dmm4_3": 255 },
   "session_id": null,
   "members": [

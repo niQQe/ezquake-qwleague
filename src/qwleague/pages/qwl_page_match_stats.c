@@ -123,10 +123,10 @@ static float Mt_Award(float x0, float y, float w, const qwl_matchrep_t *M)
 	x = card.x + card.w + WP(28);
 	rx = r.x + r.w - WP(32);
 	{
-		qwl_text_t h = THead(WP(14), COL_GOLD), n = THead(WP(54), COL_WHITE);
+		qwl_text_t h = THead(WP(14), COL_GOLD), n = TName(WP(54), COL_WHITE);
 		h.track = 0.42f;
 		UI_TextAt(x, r.y + WP(30), h, "PLAYER OF THE MATCH");
-		Draw_MrName(x, r.y + WP(66), n, UI_Upper(who), M->potm[0].username, rx - x - WP(150));
+		Draw_MrName(x, r.y + WP(66), n, who, M->potm[0].username, rx - x - WP(150));
 	}
 	if (M->potm[0].rating >= 0) {
 		color_t qc = UI_QwlrColor(M->potm[0].rating);
@@ -177,7 +177,7 @@ static float Mt_Compare(float x0, float y, float w, const qwl_matchrep_t *M, con
 	const int per = (MT_ROWS + 1) / 2;
 	const float pad = WP(28), gap = WP(56), cw = (w - 2 * pad - gap) / 2;
 	qwl_rect_t box = Rect(x0, y, w, WP(64) + per * MT_ROW_H + WP(20));
-	qwl_text_t hd = THead(WP(18), MrLight(M, 1, 255)), mid = TLabel(WP(10), COL_FG_DIM);
+	qwl_text_t hd = TName(WP(18), MrLight(M, 1, 255)), mid = TLabel(WP(10), COL_FG_DIM);   // (hd: a duel's player as written)
 	int k;
 	hd.track = 0.12f; mid.track = 0.3f;
 	UI_Box(box, COL_ROW);

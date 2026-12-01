@@ -123,12 +123,13 @@ static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
 // A tile (after Overwatch's): its art filling it (cropped, never
 // stretched), dimmed till the pointer's on it, then lifting and drawing in a
 // touch (a mode's living art: playing); a dark fade up from its foot; a tag
-// top left (LIVE, pulsing); over the fade, its title, a line under it, and a
-// figure at its right. aspect 0: art is a mode's id.
+// top left (LIVE, pulsing); over the fade, its title (its case as given: a
+// nickname in it as written), a line under it, and a figure at its right.
+// aspect 0: art is a mode's id.
 static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *tag, qbool live, const char *title, const char *sub, const char *right, int id)
 {
 	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = aspect > 0 ? max(r.w, r.h * aspect) * z : 0, ah = aspect > 0 ? aw / aspect : 0;
-	qwl_text_t tt = THead(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
+	qwl_text_t tt = TName(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
 	float rw = right ? UI_TextWidth(rt, right) + 16 : 0;   // the figure's room (the title stops short of it)
 	if (right) rw = max(64.0f, rw);
 	UI_GrowBegin(id, r);
@@ -166,7 +167,7 @@ static void Draw_LiveTile(qwl_rect_t r, const qwl_live_t *g, int id)
 	else if (g->player_count == 2) {
 		for (i = 0; i < g->player_count; i++) { if (g->players[i].team == 1) a = g->players[i].username; else b = g->players[i].username; }
 	}
-	if (a[0] && b[0]) snprintf(title, sizeof(title), "%s  VS  %s", UI_Upper(QwPlain(a)), UI_Upper(QwPlain(b)));
+	if (a[0] && b[0]) snprintf(title, sizeof(title), "%s  VS  %s", QwPlain(a), QwPlain(b));
 	else snprintf(title, sizeof(title), "%s  -  %d PLAYERS", UI_Upper(g->mode), g->player_count);
 	Draw_Tile(r, shot, SHOT_ASPECT, NULL, true, title,
 	          va("%s  -  %s%s%s", UI_Upper(g->mode), UI_Upper(g->map), g->status[0] ? "  -  " : "", UI_Upper(g->status)), va("%d - %d", g->score[0], g->score[1]), id);

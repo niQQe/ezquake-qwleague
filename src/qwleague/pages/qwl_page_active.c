@@ -131,7 +131,7 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 	const qwl_live_player_t *by[QWL_FEED_PLAYERS];
 	qbool leads = g->score[team - 1] > g->score[2 - team];
 	int top1 = g->clan[0].topcolor, top2 = g->clan[1].topcolor;
-	qwl_text_t nt = THead(WP(18), g->tournament ? COL_WHITE : SideLightOf(g->clans, top1, top2, team, 255));
+	qwl_text_t nt = TName(WP(18), g->tournament ? COL_WHITE : SideLightOf(g->clans, top1, top2, team, 255));   // (a clan's name as written)
 	qwl_text_t st = TS(F_DISPLAY, WP(28), 0.02f, leads ? COL_WHITE : COL_FG_DIM);
 	const char *name = g->clans ? g->clan[team - 1].name : team == 1 ? "RED" : "BLUE", *sc = va("%d", g->score[team - 1]);
 	float cy = y + AC_HEAD_H / 2 - WP(3), x = x0, sw = UI_TextWidth(st, sc), sy;
@@ -144,7 +144,7 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 		Draw_ClanTag(tile, g->clan, team);
 		x += WP(50);
 	}
-	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, UI_Upper(QwPlain(name)));
+	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, QwPlain(name));
 
 	for (k = 0; k < g->player_count; k++) {   // its players, the most points first
 		const qwl_live_player_t *p = &g->players[k];
@@ -394,7 +394,7 @@ static qbool Active_Click(int id)
 {
 	if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
 		if (ac_qtv[id - HIT_AC_ROW0][0]) {
-			Cbuf_AddText(va("qtvplay %s\n", ac_qtv[id - HIT_AC_ROW0]));
+			Match_Watch(ac_qtv[id - HIT_AC_ROW0]);   // (its stream, followed: a spectator's views as its maps end)
 			Sound_Play(QWL_SND_CONFIRM);
 		}
 	}

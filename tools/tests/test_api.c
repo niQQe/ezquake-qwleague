@@ -19,6 +19,7 @@ read as none, a cut answer refused).
 #include "../../src/qwleague/engine/api/qwl_api_pings.c"   // (its parser is static: reached from here; run.sh's APISRC leaves it out)
 
 #include <SDL_timer.h>
+#include <limits.h>
 
 static json_t *Fixture(const char *name)
 {
@@ -212,6 +213,7 @@ static void Highlights(void)
 	READY(hl);
 	CHECK(hl.final == json_is_true(json_object_get(r, "final")));
 	CHECK(hl.potg == json_is_object(p));
+	CHECK(hl.report_id == 5562);   // (its last map's match)
 	if (hl.potg) {
 		CHECK(hl.match_id == (int)json_integer_value(json_object_get(p, "match_id")));
 		CHECK(!strcmp(hl.demo_url, json_string_value(json_object_get(p, "demo_url"))));
@@ -749,6 +751,274 @@ static void Chat(void)
 	qwla_me.id = 0;
 }
 
+// A `lobby_chat` event's data as the stream brings it.
+static void Said(int session_id, int from, int side, qbool team, const char *text, const char *client_id)
+{
+	json_t *o = json_pack("{s:s, s:i, s:{s:i, s:s}, s:i, s:b, s:s, s:f, s:s}", "id", "m", "session_id", session_id,
+	                      "from", "id", from, "name", "Player", "side", side, "team", team, "text", text, "ts", 1.0, "client_id", client_id);
+	char *data = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	CHECK(data != NULL);
+	if (data) QWLA_RoomEvent(data);
+	free(data);
+	json_decref(o);
+}
+
+// A lobby's room: theirs in (unread), what a hostile event can't do, yours
+// shown at once and settled (the echo once, never twice, as the server has
+// it), its body, the rate kept here (over it: TOO FAST, no request), an older
+// session's ignored (said into, refused) and a newer one's starting it
+// afresh.
+static void Room(void)
+{
+	static qwl_room_chat_t r;
+	static char longtext[QWL_CHAT_TEXT + 1];
+	static const char *const hostile[] = {
+		"", "{", "[]",
+		"{\"session_id\":5,\"from\":{\"id\":2},\"side\":1,\"text\":\"\"}",              // empty
+		"{\"session_id\":0,\"from\":{\"id\":2},\"side\":1,\"text\":\"t\"}",             // no session
+		"{\"session_id\":5,\"from\":{\"id\":0},\"side\":1,\"text\":\"t\"}",             // no sayer
+		"{\"session_id\":5,\"from\":{\"id\":2},\"side\":3,\"text\":\"t\"}",             // no such side
+		"{\"session_id\":5,\"from\":2,\"side\":1,\"text\":\"t\"}",
+	};
+	char id[QWL_CHAT_ID];
+	json_t *b;
+	size_t i;
+	int requests, gen;
+
+	qwla_me.id = 1;
+	strlcpy(qwla_me.username, "me", sizeof(qwla_me.username));
+	for (i = 0; i < sizeof(hostile) / sizeof(hostile[0]); i++) QWLA_RoomEvent(hostile[i]);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 0 && r.session_id == 5);
+
+	Said(5, 2, 2, false, "gl hf", "");
+	Said(5, 3, 1, true, "I'll take quad", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 2 && r.unread[0] == 1 && r.unread[1] == 1 && r.msgs[0].status == QWL_CHAT_IN && r.msgs[0].side == 2 && !r.msgs[0].team);
+	CHECK(r.received == 2);
+	CHECK(r.msgs[1].team && r.msgs[1].side == 1);
+	CHECK_STR(r.msgs[1].text, "I'll take quad");
+	QWL_API_RoomRead(5, true);   // (the team's read: all's still unread)
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.unread[1] == 0 && r.unread[0] == 1);
+	QWL_API_RoomRead(5, false);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.unread[0] == 0);
+	CHECK(r.received == 2);   // (read: still received)
+	QWL_API_RoomChat(6, &r);   // (another session's: none held for it)
+	CHECK(r.count == 0 && r.session_id == 6);
+
+	// yours: SENDING at once, SENT by the answer; the echo isn't a second
+	Answer("{\"status\":\"delivered\",\"id\":\"m1\",\"ts\":1}");
+	CHECK(QWL_API_RoomSay(5, 1, true, "  ok  "));
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 3 && r.msgs[2].status == QWL_CHAT_SENDING && r.msgs[2].team && r.msgs[2].from_id == 1);
+	CHECK_STR(r.msgs[2].text, "ok");
+	strlcpy(id, r.msgs[2].client_id, sizeof(id));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_integer_value(json_object_get(b, "session_id")) == 5 && json_is_true(json_object_get(b, "team")));
+	CHECK_STR(json_string_value(json_object_get(b, "client_id")), id);
+	CHECK_STR(json_string_value(json_object_get(b, "text")), "ok");
+	json_decref(b);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[2].status == QWL_CHAT_SENT);
+	Said(5, 1, 2, true, "ok!", id);   // (the echo: the side and the cleaned text the server has)
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 3 && r.unread[0] == 0 && r.unread[1] == 0 && r.msgs[2].side == 2);
+	CHECK_STR(r.msgs[2].text, "ok!");
+
+	// the rate: a burst of 5 then one a second; one over it is never sent
+	requests = Fake_Requests();
+	for (i = 0; i < 4; i++) CHECK(QWL_API_RoomSay(5, 1, false, "spam"));
+	CHECK(QWL_API_RoomSay(5, 1, false, "one too many"));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 4);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[r.count - 1].status == QWL_CHAT_SLOW);
+	qwl_test_clock += 2;   // (two seconds on: two more)
+	Answer("{\"detail\":\"you're sending messages too fast; wait a moment\"}");
+	Fake_AnswerStatus(429);   // (the server's own: TOO FAST as well)
+	CHECK(QWL_API_RoomSay(5, 1, false, "x"));
+	Fake_Drain();
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[r.count - 1].status == QWL_CHAT_SLOW);
+	Fake_Answer(NULL, 0);
+	CHECK(!QWL_API_RoomSay(5, 1, false, "   "));
+	CHECK(!QWL_API_RoomSay(0, 1, false, "x"));
+
+	// an older session's word is dropped; a newer one's starts it afresh
+	Said(4, 2, 2, false, "stale", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(strcmp(r.msgs[r.count - 1].text, "stale"));
+	Said(7, 2, 2, false, "next lobby", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 0);
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 1 && r.unread[0] == 1);
+	CHECK(!QWL_API_RoomSay(5, 1, false, "late"));   // (the room's moved on: not said into the last)
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 1);
+
+	// the window: the last QWL_ROOM_MSGS
+	for (i = 0; i < QWL_ROOM_MSGS + 5; i++) Said(7, 2, 2, false, "spam", "");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == QWL_ROOM_MSGS);
+
+	// hostile: a text too long to keep whole dropped; a client id that isn't a string settles none of yours
+	memset(longtext, 'a', QWL_CHAT_TEXT);
+	gen = r.gen;
+	Said(7, 2, 2, false, longtext, "");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.gen == gen);
+	Answer("{\"status\":\"delivered\",\"id\":\"m2\",\"ts\":2}");
+	qwl_test_clock += 10;
+	CHECK(QWL_API_RoomSay(7, 1, false, "mine"));
+	QWLA_RoomEvent("{\"session_id\":7,\"from\":{\"id\":1,\"name\":\"me\"},\"side\":1,\"text\":\"mine\",\"client_id\":7}");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.msgs[r.count - 2].status == QWL_CHAT_SENDING && r.msgs[r.count - 1].status == QWL_CHAT_SENT);
+	CHECK(!r.msgs[r.count - 1].client_id[0]);
+	Fake_Drain();
+	Fake_Answer(NULL, 0);
+
+	// another account: none of it
+	SDL_LockMutex(qwla_mutex);
+	QWLA_SessionChanged();
+	SDL_UnlockMutex(qwla_mutex);
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 0);
+	qwla_me.id = 0;
+	qwla_me.username[0] = '\0';
+}
+
+// A match's comments: the thread parsed (closed, a gone author, one that
+// isn't a comment dropped, a deleted placeholder kept for its replies, the
+// replies, scores and votes), the latest QWL_COMMENTS_MAX kept (said), your
+// reactions and votes shown at once with the thread's refetch held till
+// they land, each change's body, what never goes, and a post's refusal said
+// in the outcome.
+static void Comments(void)
+{
+	static qwl_comments_t c;
+	static char big[QWL_COMMENTS_MAX * 64 + 4096];
+	qwl_outcome_t out;
+	json_t *b;
+	size_t n;
+	int i, requests, full;
+	Answer("{\"comments\":[{\"id\":1,\"created_at\":100,\"body\":\"gg\",\"author\":{\"user_id\":2,\"username\":\"Player 2\","
+	       "\"avatar_id\":\"avatar-3\"},\"can_delete\":true,\"reactions\":{\"\xF0\x9F\x94\xA5\":4,\"peppe\":2,\"nope\":9,"
+	       "\"\xE2\x9D\xA4\xEF\xB8\x8F\":-3},\"my_reaction\":\"\xF0\x9F\x94\xA5\",\"parent_id\":null,\"score\":4,\"my_vote\":1},"
+	       "{\"id\":2,\"created_at\":101,\"body\":\"wp\",\"author\":null,\"parent_id\":1,\"my_vote\":5},"
+	       "{\"id\":0,\"body\":\"no id\"},{\"id\":3,\"body\":\"\"},{\"id\":4,\"body\":7},"
+	       "{\"id\":5,\"deleted\":true,\"body\":\"\",\"author\":null,\"score\":-3},"
+	       "{\"id\":6,\"parent_id\":5,\"body\":\"still here\",\"author\":{\"user_id\":3,\"username\":\"Player 3\"},"
+	       "\"score\":2147483647,\"my_vote\":-1},"
+	       "{\"id\":7,\"deleted\":true,\"body\":\"gone\",\"author\":{\"user_id\":9,\"username\":\"Player 9\"},\"parent_id\":-4}],"
+	       "\"closed\":true}");
+	GET(QWL_API_MatchComments(41, &c));
+	CHECK(c.state == QWL_LADDER_READY && c.closed && c.total == 8 && c.count == 5);
+	CHECK(c.items[0].id == 1 && c.items[0].user_id == 2 && c.items[0].can_delete && c.items[0].at == 100);
+	CHECK_STR(c.items[0].who, "Player 2");
+	CHECK_STR(c.items[0].avatar, "avatar-3");
+	CHECK(c.items[0].parent_id == 0 && !c.items[0].deleted && c.items[0].score == 4 && c.items[0].my_vote == 1);
+	CHECK(c.items[1].id == 2 && c.items[1].user_id == 0 && !c.items[1].can_delete);
+	CHECK(c.items[1].parent_id == 1 && c.items[1].score == 0 && c.items[1].my_vote == 1);   // (a vote past 1 held at 1)
+	// a deleted placeholder: kept (its reply stands under it), no body, no author
+	CHECK(c.items[2].id == 5 && c.items[2].deleted && c.items[2].user_id == 0 && c.items[2].score == -3 && !c.items[2].body[0]);
+	CHECK(c.items[3].id == 6 && c.items[3].parent_id == 5 && !c.items[3].deleted && c.items[3].user_id == 3);
+	CHECK(c.items[3].score == INT_MAX && c.items[3].my_vote == -1);
+	CHECK_STR(c.items[3].body, "still here");
+	CHECK(c.items[4].id == 7 && c.items[4].deleted && c.items[4].user_id == 0 && !c.items[4].who[0] && !c.items[4].body[0]);
+	CHECK(c.items[4].parent_id == 0);   // (one below 1: none)
+	// its reactions: by the table's glyph (U+FE0F kept as the server has it) or a face's code; one unknown dropped, a count held >= 0
+	CHECK(c.items[0].rx[24] == 4 && c.items[0].rx[QWL_EMOJI_FACES] == 2 && c.items[0].rx[43] == 0 && c.items[0].my_rx == 24);
+	CHECK_STR(qwl_emoji[24].code, "fire");
+	CHECK(c.items[1].my_rx == -1);
+	// yours made another: shown at once, the counts moved with it
+	QWL_API_CommentReact(41, 1, QWL_EMOJI_FACES);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].rx[24] == 3 && c.items[0].rx[QWL_EMOJI_FACES] == 3 && c.items[0].my_rx == QWL_EMOJI_FACES);
+	QWL_API_CommentReact(41, 1, -1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].rx[QWL_EMOJI_FACES] == 2 && c.items[0].my_rx == -1);
+	Fake_Drain();
+	requests = Fake_Requests();
+	QWL_API_CommentReact(41, 1, QWL_EMOJI);   // (out of the table: nothing, not even a request)
+	QWL_API_CommentReact(41, 1, -2);
+	QWL_API_CommentVote(41, 1, 2);
+	QWL_API_CommentReact(41, 0, 1);
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests);
+
+	// the glyph as the server keeps it (U+FE0F and all); the thread, due meanwhile, not fetched till the change is in
+	CHECK_STR(qwl_emoji[43].code, "heart");
+	CHECK_STR(qwl_emoji[37].code, "shield");
+	qwl_test_clock += 120;
+	QWL_API_CommentReact(41, 1, 43);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].my_rx == 43);
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 1);   // (the reaction alone)
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(json_string_value(json_object_get(b, "emoji")), "\xE2\x9D\xA4\xEF\xB8\x8F");
+	json_decref(b);
+	GET(QWL_API_MatchComments(41, &c));   // (then fetched: the server's word again)
+	CHECK(Fake_Requests() == requests + 2 && c.items[0].my_rx == 24);
+	QWL_API_CommentReact(41, 1, 37);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(json_string_value(json_object_get(b, "emoji")), "\xF0\x9F\x9B\xA1\xEF\xB8\x8F");
+	json_decref(b);
+
+	// a vote: shown at once (a score at INT_MAX held there), its body the value
+	QWL_API_CommentVote(41, 1, -1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].score == 2 && c.items[0].my_vote == -1);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_is_integer(json_object_get(b, "value")) && json_integer_value(json_object_get(b, "value")) == -1);
+	json_decref(b);
+	QWL_API_CommentVote(41, 6, 1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[3].score == INT_MAX && c.items[3].my_vote == 1);
+	Fake_Drain();
+
+	n = (size_t)snprintf(big, sizeof(big), "{\"comments\":[");
+	for (i = 1; i <= QWL_COMMENTS_MAX + 3; i++)
+		n += (size_t)snprintf(big + n, sizeof(big) - n, "%s{\"id\":%d,\"body\":\"c%d\"}", i > 1 ? "," : "", i, i);
+	snprintf(big + n, sizeof(big) - n, "],\"closed\":false}");
+	Answer(big);
+	full = qwl_test_table_full;
+	GET(QWL_API_MatchComments(42, &c));
+	CHECK(c.count == QWL_COMMENTS_MAX && c.total == QWL_COMMENTS_MAX + 3 && c.items[0].id == 4 && !c.closed);
+	CHECK(qwl_test_table_full > full);
+
+	Answer("{\"comments\":42}");
+	GET(QWL_API_MatchComments(43, &c));
+	CHECK(c.state == QWL_LADDER_FAILED);
+
+	// a post: a reply carries its parent_id, a comment of its own none
+	CHECK(!QWL_API_CommentPost(41, 0, "   "));
+	CHECK(!QWL_API_CommentPost(0, 0, "x"));
+	Answer("{\"detail\":\"you're commenting too fast; wait a moment\"}");
+	Fake_AnswerStatus(429);
+	CHECK(QWL_API_CommentPost(41, 7, "nice"));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_integer_value(json_object_get(b, "parent_id")) == 7);
+	CHECK_STR(json_string_value(json_object_get(b, "body")), "nice");
+	json_decref(b);
+	out = QWL_API_CommentsOutcome();
+	CHECK(out.error_gen > 0 && strstr(out.error, "429") != NULL);   // (the fake's QWLA_Error: its status; the real one says the detail)
+	Answer("{\"id\":9}");
+	CHECK(QWL_API_CommentPost(41, -1, "top"));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && !json_object_get(b, "parent_id"));
+	json_decref(b);
+	Fake_Answer(NULL, 0);
+}
+
 // A voice ticket's answer (POST /api/voice/join) for session_id, the input
 // answered with `body` (status 200), its result read once the job's run.
 static qwl_voice_ticket_t Ticket(int session_id, const char *body)
@@ -1099,7 +1369,7 @@ static void Custom(void)
 	READY(L);
 	CHECK(L.id == 7 && L.status == QWL_CL_OPEN && L.is_captain && L.captain_id == 11);
 	CHECK_STR(L.mode, "aim");
-	CHECK(L.team_size == 1 && L.playall && L.antilag && L.antilag_available && L.session_id == 0);
+	CHECK(L.team_size == 1 && L.playall && L.antilag && L.antilag_available && L.orb && L.session_id == 0);
 	CHECK(L.map_n == 3);                                            // "../../evil" and the 36-letter name dropped
 	CHECK_STR(L.maps[0], "end2");
 	CHECK_STR(L.maps[1], "dmm4_3");
@@ -1481,6 +1751,8 @@ int main(int argc, char **argv)
 		PingTargets();
 		Me();
 		Chat();
+		Room();
+		Comments();
 		Custom();
 		ClipSave();
 		Session();

@@ -114,6 +114,7 @@ static void Parse_Lobby(json_t *root, void *out)
 	if (!CL_Name(json_object_get(r, "region"), L->region, sizeof(L->region))) L->region[0] = '\0';
 	L->antilag = QWLA_JFlag(r, "antilag");
 	L->antilag_available = QWLA_JFlag(r, "antilag_available");
+	L->orb = QWLA_JFlag(r, "orb");
 	L->session_id = max(0, QWLA_JInt(r, "session_id"));
 	QWLA_CopyStr(r, "start_blocker", L->start_blocker, sizeof(L->start_blocker));
 	Parse_Maps(r, L);
@@ -285,6 +286,7 @@ void QWL_API_CustomPatch(int lobby, const qwl_cl_patch_t *p)
 	if (p->set & QWL_CLP_FORMAT) json_object_set_new(o, "series_format", json_string(p->playall ? "fixed" : "bestof"));
 	if (p->set & QWL_CLP_REGION) json_object_set_new(o, "region", json_string(p->region));
 	if (p->set & QWL_CLP_ANTILAG) json_object_set_new(o, "antilag", json_boolean(p->antilag));
+	if (p->set & QWL_CLP_ORB) json_object_set_new(o, "orb", json_boolean(p->orb));
 	QWLA_Act(&cl_q, "PATCH", va("/api/custom/%d", lobby), QWLA_Body(o));
 }
 

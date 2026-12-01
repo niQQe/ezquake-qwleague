@@ -60,6 +60,7 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 		qwl_text_t kt = TLabel(WP(9), COL_ACCENT_HOT), tt = THead(WP(28), COL_WHITE), st = TLabel(WP(9), COL_FG_DIM);
 		float x = p.x + WP(26) + WP(24) * (1 - e);
 		kt.track = 0.45f; tt.track = 0.04f; st.track = 0.28f;
+		tt.upper = false;   // (its title as given: the panels' in caps, a friend's name as written)
 		UI_TextAt(x, p.y + WP(20), kt, S->kicker);
 		UI_TextAt(x, p.y + WP(42), tt, S->title);
 		if (S->sub && S->sub[0]) UI_TextAt(x, p.y + WP(42) + UI_CapHeight(tt) + WP(12), st, S->sub);

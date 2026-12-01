@@ -73,7 +73,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		const char *side = MrSideLabel(M, t);
 		int n = 0;
 		qwl_rect_t box;
-		qwl_text_t hd = THead(WP(18), MrLight(M, t, 255));
+		qwl_text_t hd = TName(WP(18), MrLight(M, t, 255));   // (a side's label: a duel's player as written)
 		float sy;
 		for (i = 0; i < series->player_count; i++) {
 			const qwl_mr_player_t *p = &series->players[i];
@@ -99,7 +99,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			qbool hot = hit >= 0 && UI_Hover() == hit;
 			qwl_rect_t s = Rect(box.x + WP(8), sy, box.w - WP(16), MS_SLIP_H);
 			float av = s.h - WP(16), nx = s.x + WP(8) + av + WP(16), cy = s.y + s.h / 2, ny = cy - WP(10), nw, rx = s.x + s.w - WP(20) - MS_RANK_W;
-			qwl_text_t nt = THead(WP(19), hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : MrIsMe(p) ? COL_ACCENT : COL_WHITE);
+			qwl_text_t nt = TName(WP(19), hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : MrIsMe(p) ? COL_ACCENT : COL_WHITE);
 			qwl_text_t rl = TLabel(WP(8.5f), COL_FG_DIM), rt = TS(F_DISPLAY, WP(15), 0.02f, p->rating >= 0 ? UI_QwlrColor(p->rating) : COL_FG_FAINT);
 			float o = PushAlpha(MrIn(1 + i + (t - 1) * 4, 0.04f, 0.5f)), lw;
 			rl.track = 0.25f;

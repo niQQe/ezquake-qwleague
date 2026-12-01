@@ -1,8 +1,10 @@
 /*
 QWLeague API client: an area's changes sent in order (qwl_api_internal.h's
 qwla_actq_t): queued, sent one at a time by one job at a time, what came of
-them kept for the screen. The custom lobby's and the tournaments' changes go
-this way. The client's shape and the shared machinery: qwl_api_internal.h.
+them kept for the screen; one may hold its snapshot's refetch till its
+answer lands (QWLA_ActHeld). The custom lobby's, the clans', the
+tournaments' and a match's comments' changes go this way. The client's
+shape and the shared machinery: qwl_api_internal.h.
 */
 
 #include "quakedef.h"
@@ -23,6 +25,14 @@ static void Act_RefusedLocked(qwla_actq_t *q, long status, const char *body, con
 	if (status > 0) QWLA_Error(status, body, q->out.error, sizeof(q->out.error));
 	else strlcpy(q->out.error, err, sizeof(q->out.error));
 	q->out.error_gen++;
+}
+
+// Its snapshot's hold given back (QWLA_ActHeld): one less on its way. Under qwla_mutex.
+static void Act_Release(const qwla_act_t *a)
+{
+	qwla_slot_t *s;
+	if (!a->kc || !(s = QWLA_CacheFind(a->kc, a->key))) return;
+	if (s->pending > 0) s->pending--;   // (a slot made again since starts at none: nothing to give back)
 }
 
 static int Act_Job(void *p)
@@ -50,6 +60,7 @@ static int Act_Job(void *p)
 		status = QWLA_Request(a.method, a.path, body, true, &out, NULL, err, sizeof(err));
 		SDL_LockMutex(qwla_mutex);
 		if (a.sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
+			Act_Release(&a);
 			Act_OwnLocked(q);
 			q->out.busy = max(0, q->out.busy - 1);
 			if (status != 200) Act_RefusedLocked(q, status, q->buf, err);
@@ -68,9 +79,10 @@ static void Act_NotSentLocked(qwla_actq_t *q, const char *why, char *body)
 	free(body);
 }
 
-void QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body)
+qbool QWLA_ActHeld(qwla_actq_t *q, const char *method, const char *path, char *body, const qwla_hold_t *hold)
 {
-	qwla_act_t *a;
+	qwla_act_t *a = NULL;
+	qwla_slot_t *s;
 	SDL_LockMutex(qwla_mutex);
 	Act_OwnLocked(q);
 	if (!qwla_session[0]) Act_NotSentLocked(q, "Sign in first.", body);
@@ -82,6 +94,12 @@ void QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body)
 		strlcpy(a->path, path, sizeof(a->path));
 		a->body = body;
 		a->sess = qwla_session_gen;
+		a->kc = NULL;
+		if (hold && (s = QWLA_CacheFind(hold->kc, hold->key)) != NULL) {
+			s->pending++;
+			a->kc = hold->kc;
+			strlcpy(a->key, hold->key, sizeof(a->key));
+		}
 		q->n++;
 		q->out.busy++;
 		if (!q->running) {
@@ -89,12 +107,20 @@ void QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body)
 			else {   // no worker free: refused
 				q->n--;
 				q->out.busy--;
+				Act_Release(a);
 				a->body = NULL;
+				a = NULL;
 				Act_NotSentLocked(q, "Busy - try again.", body);
 			}
 		}
 	}
 	SDL_UnlockMutex(qwla_mutex);
+	return a != NULL;
+}
+
+qbool QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body)
+{
+	return QWLA_ActHeld(q, method, path, body, NULL);
 }
 
 void QWLA_ActRefuse(qwla_actq_t *q, const char *why)

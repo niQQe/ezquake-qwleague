@@ -65,7 +65,7 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	// the sides and the series score in the middle (measured first: the verdict stops short of it)
 	{
 		qwl_score_look_t sl = { TS(F_DISPLAY, WP(54), 0, COL_WHITE), THead(WP(26), COL_FG_DIM), ":", 0, 0 };
-		qwl_text_t tn = THead(WP(18), COL_WHITE);
+		qwl_text_t tn = TName(WP(18), COL_WHITE);   // (a side's label: a duel's player as written)
 		const char *n1, *n2;   // (MrSideLabel's buffers rotate: each side's taken once)
 		float gap = WP(20), cap = UI_CapHeight(sl.fig), wa, wb, wc, w1, w2, tw, x, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o;
 		wa = UI_TextWidth(sl.fig, va("%d", M->score[0]));

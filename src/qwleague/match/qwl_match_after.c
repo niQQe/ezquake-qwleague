@@ -277,6 +277,9 @@ qbool After_Pointer(void)
 // (the screen down; ESC skips it, TAB the match's board); then the summary.
 // None (a forfeit, nothing picked, the demo not got): straight on; not in by
 // EN_WAIT_MAX: on without it, the progression's button for it once it is.
+// A watched series' run (qwl_match_watch.c: someone else's, on its stream):
+// its winner named in the sting (Watch_Sting), no line-up, and after its
+// play of the game its report (After_WatchDone), none of the views.
 // The series' report, once the server has it, fills the board's numbers and
 // your QWLR (Result_ApplyReport). A match found meanwhile: the run's over.
 // Each screen goes into black over its last EN_FADE, out of it over its
@@ -318,6 +321,8 @@ static struct {
 } en;
 TRANSIENT static qwl_highlights_t en_hl;   // (snapshots: fetched again after a reload)
 TRANSIENT static qwl_matchrep_t   en_rep;
+TRANSIENT static qbool en_watched_done;     // a watched series' run over: its report to open...
+TRANSIENT static int   en_watched_report;   // ...(0: not recorded yet)
 
 static void En_Enter(en_phase_t ph)
 {
@@ -399,12 +404,19 @@ void After_EndStop(void)
 }
 
 // Through to the views: the summary (the sting seen), else from VICTORY /
-// DEFEAT; the late one's back to the progression.
+// DEFEAT; the late one's back to the progression. A watched series' (none of
+// it yours): its report, the screen's to open (After_WatchDone).
 static void En_Finish(void)
 {
 	const qwl_result_t *r = Result_Last();
 	qbool late = en.late, seen = en.seen;
 	After_EndStop();
+	if (r->watch) {
+		en_watched_report = r->report > 0 ? r->report : en_hl.report_id;
+		en_watched_done = true;
+		Match_Want(MATCH_WANT_SCREEN);
+		return;
+	}
 	if (late) After_ShowProgress(r);
 	else if (seen) After_ShowSummary(r);
 	else After_Show(r);
@@ -624,7 +636,8 @@ void Match_EndOverlay(void)
 {
 	float t = (float)(curtime - en.since), secs = en.to - en.from;
 	if (en.phase == EN_OVER) {
-		Victory_Overlay(Result_SeriesWon(Result_Last()), t);
+		if (Result_Last()->watch) Watch_Sting(t);   // (a watched series': its winner named)
+		else Victory_Overlay(Result_SeriesWon(Result_Last()), t);
 		En_Cover((t - (EN_OVER_SECS - EN_FADE)) / EN_FADE);
 	}
 	else if (!en.settled) { En_Cover(1); return; }
@@ -635,6 +648,14 @@ void Match_EndOverlay(void)
 		En_Cover(max(1 - t / EN_FADE, (t - (secs - EN_FADE)) / EN_FADE));
 	}
 	En_TabBoard();
+}
+
+qbool After_WatchDone(int *report)
+{
+	*report = en_watched_report;
+	if (!en_watched_done) return false;
+	en_watched_done = false;
+	return true;
 }
 
 void After_Persist(qwl_persist_t *p)

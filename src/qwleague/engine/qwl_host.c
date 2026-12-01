@@ -77,6 +77,8 @@ static const char *commands[] = {
 	"qwl_friends",       // qwl_friends [0|1] - the friends' side panel (dev: screenshots)
 	"qwl_mock_friends",  // qwl_mock_friends [0|1] - example friends and a request in it (dev)
 	"qwl_mock_chat",     // qwl_mock_chat [0|1] - an example conversation, for the example friends (dev)
+	"qwl_mock_comments", // qwl_mock_comments [0|1] - a made-up thread on a match report's COMMENTS (dev)
+	"qwl_frametime",     // qwl_frametime [0|1] - the screen's fps and slowest frame, top right (dev: sound crackling)
 	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
 	"qwl_news",        // qwl_news [0|1] - the patch notes over HOME, up / down
@@ -746,9 +748,12 @@ int QWL_Host_Countdown(double *said_at)
 // KTX says it in the game's prints only ("<name> is ready" / "... is not
 // ready"), so it's known from the lines heard since joining this server: a
 // player who readied before you came is taken as not ready till they say so
-// again.
-#define READY_MARK  6.0f   // the scoreboard's mark: this many pixels square...
-#define READY_LINE  1.0f   // ...a not-ready one's outline this thick
+// again. The scoreboard has a READY column at its right while it's on, a
+// tick under it for each player ready.
+#define READY_CHAR  8      // the scoreboard's character cell (sbar.c's FONT_WIDTH)...
+#define READY_COL   6      // ...the column this many of them wide...
+#define READY_TICK  7.0f   // ...a ready player's tick this many pixels across...
+#define READY_LINE  2.0f   // ...its strokes this thick
 
 static struct {
 	int  servercount;            // the server they're for (a new one: none heard yet)
@@ -790,19 +795,42 @@ static color_t Ready_Colour(int hex, float alpha)
 	return RGBA_TO_COLOR((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff, (byte)(255 * alpha));
 }
 
-void QWL_Host_ScoreboardReady(int slot, float x, float y, float alpha)
+qbool QWL_Host_Ready(int slot)
 {
-	qbool ready;
-	if (slot < 0 || slot >= MAX_CLIENTS || !Ready_Warmup() || !isfinite(alpha)) return;
+	if (slot < 0 || slot >= MAX_CLIENTS || !Ready_Warmup()) return false;
 	Ready_Sync();
-	ready = host_ready.ready[slot] && host_ready.userid[slot] == cl.players[slot].userid;
-	Draw_AlphaRectangleRGB(x, y, READY_MARK, READY_MARK, READY_LINE, ready,
-	                       Ready_Colour(ready ? QWL_HEX_WIN : QWL_HEX_LOSS, bound(0.0f, alpha, 1.0f)));
+	return host_ready.ready[slot] && host_ready.userid[slot] == cl.players[slot].userid;
+}
+
+int QWL_Host_ScoreboardReadyW(void)
+{
+	return Ready_Warmup() ? READY_COL * READY_CHAR : 0;
+}
+
+void QWL_Host_ScoreboardReadyHead(int right, int y, float scale, float alpha, qbool proportional)
+{
+	if (!Ready_Warmup()) return;
+	Draw_SStringAligned(right - READY_COL * READY_CHAR, y, "ready", scale, alpha, proportional, text_align_center, right);
+}
+
+void QWL_Host_ScoreboardReady(int slot, int right, int y, float alpha)
+{
+	float cx = right - READY_COL * READY_CHAR / 2.0f, cy = y + READY_CHAR / 2.0f, h = READY_TICK / 2;   // the tick on the column's middle
+	color_t c;
+	if (!QWL_Host_Ready(slot) || cl.players[slot].spectator || !isfinite(alpha)) return;
+	c = Ready_Colour(QWL_HEX_WIN, bound(0.0f, alpha, 1.0f));
+	Draw_AlphaLineRGB(cx - h, cy, cx - h / 3, cy + h * 0.7f, READY_LINE, c);   // its short stroke, down...
+	Draw_AlphaLineRGB(cx - h / 3, cy + h * 0.7f, cx + h, cy - h * 0.8f, READY_LINE, c);   // ...and its long one up
+}
+
+qbool QWL_Host_Recorded(void)
+{
+	return cls.demoplayback && cls.mvdplayback != QTV_PLAYBACK;
 }
 
 qbool QWL_Host_CountdownTick(const char *s)
 {
-	if (cls.demoplayback) return false;   // (a demo's, a stream's: no announcer counts there, so its ticks play)
+	if (QWL_Host_Recorded()) return false;   // (a recorded demo's: no announcer there, its ticks play; a live stream's as a game's)
 	return count_left && curtime - count_at < COUNT_TICK_NEAR && !strcmp(s, "play buttons/switch04.wav\n");
 }
 

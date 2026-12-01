@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "qsound.h"
 #include "qwl_voice.h"   // QWLeague: QWL_Voice_AudioLock
+#include "qwl_host.h"    // QWLeague: QWL_SND_CHAN, the UI's sounds no "any channel" sound cuts
 #include "utils.h"
 #include "rulesets.h"
 #include "fmod.h"
@@ -598,6 +599,8 @@ static channel_t *SND_PickChannel (int entnum, int entchannel)
 	first_to_die = -1;
 	life_left = 0x7fffffff;
 	for (ch_idx = NUM_AMBIENTS; ch_idx < NUM_AMBIENTS + MAX_DYNAMIC_CHANNELS; ch_idx++) {
+		if (entchannel == -1 && channels[ch_idx].sfx && channels[ch_idx].entchannel >= QWL_SND_CHAN)
+			continue;   // QWLeague: "any channel" (S_LocalSound: a chat beep) never cuts the UI's own (the announcer)
 		if (entchannel != 0		// channel 0 never overrides
 		        && channels[ch_idx].entnum == entnum
 		        && (channels[ch_idx].entchannel == entchannel || entchannel == -1) ) {

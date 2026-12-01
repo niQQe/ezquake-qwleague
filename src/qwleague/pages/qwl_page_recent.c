@@ -182,6 +182,18 @@ static void Rc_Boards(const qwl_feed_item_t *m, rc_boards_t *B)
 	for (k = 0; k < B->n; k++) Rc_Board(m, &m->maps[k], &B->b[k], B->lines[k]);
 }
 
+// Its report's comments, right-aligned to `right` on cy: a bubble and how many.
+static void Rc_Comments(float right, float cy, int n)
+{
+	qwl_text_t t = TLabel(WP(10.5f), COL_FG_2);
+	const char *count = n > 999 ? "999+" : va("%d", n);
+	float w, d = WP(15);
+	t.track = 0.1f;
+	w = UI_TextWidth(t, count);
+	UI_TextAt(right - w, cy - UI_CapHeight(t) / 2, t, count);
+	UI_PicTint(Rect(right - w - WP(6) - d, cy - d / 2, d, d), "icon-feedback", COL_FG_2, 1.0f);
+}
+
 // One game of the format: a played map as a shot, its scoreboard on it
 // (Draw_MapShot, Draw_ShotBoard); one the series never needed faint, NOT
 // PLAYED over it — its map, the one the vote drew (a series from before the
@@ -311,12 +323,15 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 	// its players, by how they played
 	Rc_Players(Rect(x + RC_PAD + WP(4), r.y + RC_PAD + WP(2), r.x + r.w - x - 2 * RC_PAD - WP(4), mh), m);
 
-	// when, in its top corner (on the players' heading line)
+	// when, in its top corner (on the players' heading line); its comments before it
 	{
 		qwl_text_t ag = TLabel(WP(10), COL_FG_DIM);
 		const char *s = FmtAgo(m->when);
+		float ax;
 		ag.track = 0.2f;
-		UI_TextAt(r.x + r.w - RC_PAD - UI_TextWidth(ag, s), r.y + RC_PAD + WP(2), ag, s);
+		ax = r.x + r.w - RC_PAD - UI_TextWidth(ag, s);
+		UI_TextAt(ax, r.y + RC_PAD + WP(2), ag, s);
+		if (m->comments > 0) Rc_Comments(ax - WP(18), r.y + RC_PAD + WP(2) + UI_CapHeight(ag) / 2, m->comments);
 	}
 
 	rc_row_names[slot][1] = Names_Mark(&rc_names);

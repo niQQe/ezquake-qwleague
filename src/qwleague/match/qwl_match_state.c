@@ -536,6 +536,7 @@ qwl_match_want_t Match_Think(void)
 	MatchMock_LaterThink();
 	MatchMock_EndThink();
 	After_EndThink();
+	Watch_Think();
 	if (After_Up() && r->real && Result_SeriesOn(r) && cls.state == ca_disconnected) After_Close();   // the server gone mid-series: the switch would wait on it for ever
 	w = want;
 	want = MATCH_WANT_NONE;
@@ -678,7 +679,7 @@ void Match_QueueAct(void)
 	}
 }
 
-// The match found, declined (its modal's BACKSPACE): the server's, else the mock's.
+// The match found, declined (its modal's DECLINE, or BACKSPACE): the server's, else the mock's.
 void Match_QueueDecline(void)
 {
 	if (qstate != Q_FOUND) return;
@@ -1097,4 +1098,5 @@ void Match_Persist(qwl_persist_t *p)
 	Arranged_Persist(p);
 	MatchVoice_Persist(p);
 	After_Persist(p);
+	Watch_Persist(p);   // (a watch's views and its end run's sting read it)
 }

@@ -16,9 +16,9 @@ Counts are as of this file's last edit.
     build natively; the rest need the engine.
   - Parsers of outside data with no test or fuzz target: the clip
     resolver's answers (`Resolve_Match` / `Resolve_Analysis`, `qwl_clip.c`),
-    the session and prefs files (`qwl_api.c`), and KTX's `//qwl orb` line
-    (`QWL_Orb_Tell`, `qwl_orb.c`): each needs splitting from its
-    engine-tied unit to be tested.
+    the session and prefs files (`qwl_api.c`), and KTX's `//qwl orb` and
+    `//qwl orbof` lines (`QWL_Orb_Tell`, `QWL_Orb_TellOf`, `qwl_orb.c`):
+    each needs splitting from its engine-tied unit to be tested.
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
@@ -56,6 +56,10 @@ Counts are as of this file's last edit.
   - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
     the tournament challenges to you, a refused lobby join) are the seam to
     a `qwl_notify_watch.c`.
+  - `match/qwl_match_victory.c` (~1015): the play of the game's tag
+    (`Potg_Draw`, `Pt_*`) and the lineup after a series (`Lu_*`) stand
+    apart from the sting and its word: `qwl_match_potg.c` and
+    `qwl_match_lineup.c`, with the next `CMakeLists.txt` change.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.

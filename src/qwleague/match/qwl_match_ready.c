@@ -15,8 +15,9 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // in a ring of dots going dark as the time runs (ticking each second, red
 // and harder at the end); the players, a slot each (yours your portrait),
 // popping in the mode's colour as each readies up. The time running out
-// along the band's foot. Under it a darker strip with the one button, READY,
-// white and plain (ENTER too). Readied: YOU'RE READY, waiting for the rest.
+// along the band's foot. Under it a darker strip with READY, white and plain
+// (ENTER too), DECLINE beside it (BACKSPACE too; an arranged match's LEAVE
+// LOBBY). Readied: YOU'RE READY, waiting for the rest.
 // Everyone in: the menu behind it gives way to the match's backdrop (the
 // series over's summary's: its gradient, the QWL mark), what's in it goes,
 // the band slims, and ENTERING LOBBY with the spinner beside it slides in
@@ -48,9 +49,9 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // a match found: ENTER readies once READY's in (one meant for a chat line doesn't)
 #define RM_KEYS_AT    (MATCH_FOUND_HOLD + RM_BTN_AT + MODAL_IN_T)
 #define RM_STALL_Y    22         // the way in stalled: why, this far under the strip
-#define RM_LEAVE_GAP  20         // an arranged match's LEAVE LOBBY: this far right of READY...
-#define RM_LEAVE_W    170        // ...this big
-#define RM_LEAVE_H    38
+#define RM_SIDE_GAP   20         // DECLINE (an arranged match's LEAVE LOBBY): this far right of READY...
+#define RM_SIDE_W     170        // ...this big
+#define RM_SIDE_H     38
 #define RM_VERSUS_PX  36         // ...and its sides over the cards in place of MATCH FOUND, this big (two names: longer)
 
 static struct {
@@ -171,17 +172,18 @@ static void Draw_RmMode(qwl_rect_t r, float t)
 }
 
 // The strip's button: READY (white, plain, growing a little under the pointer);
-// readied, YOU'RE READY, quiet. An arranged match's: LEAVE LOBBY beside it.
+// readied, YOU'RE READY, quiet. Beside it, till you're ready, DECLINE (the
+// web's: the match off, your search with it; BACKSPACE too); an arranged
+// match's LEAVE LOBBY instead, there throughout.
 static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 {
 	qwl_rect_t b = ROffset(RCentered(strip, 260, 52), -RM_BTN_SLIDE * (1 - in), 0);   // in from a little to the left
+	qwl_rect_t side = Rect(b.x + b.w + RM_SIDE_GAP, b.y + (b.h - RM_SIDE_H) / 2, RM_SIDE_W, RM_SIDE_H);
 	float old;
 	if (in <= 0) return;
 	old = PushAlpha(in);
-	if (Match_Arranged()) {   // its lobby: left (and come back to) any time, so said beside the button
-		qwl_rect_t leave = Rect(b.x + b.w + RM_LEAVE_GAP, b.y + (b.h - RM_LEAVE_H) / 2, RM_LEAVE_W, RM_LEAVE_H);
-		UI_Button(HIT_RM_LEAVE, leave, BTN_DANGER, "LEAVE LOBBY", 0);
-	}
+	if (Match_Arranged()) UI_Button(HIT_RM_LEAVE, side, BTN_DANGER, "LEAVE LOBBY", 0);   // its lobby: left (and come back to) any time
+	else if (s == Q_FOUND) UI_Button(HIT_DECLINE, side, BTN_MUTED, "DECLINE", 0);
 	if (s == Q_FOUND) {
 		UI_GrowBegin(HIT_READY, b);
 		UI_Card(b, UI_Hover() == HIT_READY ? COL_WHITE : COL_FG);
@@ -206,6 +208,7 @@ qbool Ready_Key(int key)
 {
 	qwl_qstate_t s = Match_QueueState();
 	if (Arranged_Key(key)) return true;   // (an arranged match's dialog up, wherever: it has them)
+	if (Room_ControlsKey(key)) return true;   // (BACK TO LOBBY's question, the same)
 	if (s == Q_FOUND && Match_FoundAge() < RM_KEYS_AT)   // just found: its keys held back till READY's in
 		return key == K_ENTER || key == KP_ENTER || key == K_SPACE || key == K_BACKSPACE;
 	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;

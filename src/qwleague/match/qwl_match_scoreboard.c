@@ -40,6 +40,7 @@ there at once.
 #define SB_STILL_T      5.0f       // (past every arrival and count: held still)
 #define SB_KICKER_UP    104        // over it: the map this far above it, how it went this far
 #define SB_WORD_UP      82
+#define SB_WORD_PX      44         // ...this big (a long one smaller: the board's width)
 
 static const struct { const char *head; unsigned hex; float w; int group; } sb_cols[RC_COUNT] = {
 	{ "F", 0, 64, 0 }, { "D", 0, 56, 0 }, { "DMG", 0, 96, 0 }, { "EWEP", 0, 88, 0 },
@@ -68,7 +69,7 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 	color_t band = ColorMix(COL_ROW, COL_BLACK, SB_BAND_DARK);
 	qwl_rect_t tag = Rect(r.x, r.y, SB_TAG_W, r.h), face = Rect(tag.x + tag.w, r.y, r.h, r.h);
 	qwl_rect_t slot = RInset(face, r.h * SB_FACE_IN), pic = RInset(slot, slot.w * (MATCH_FACE_LINE + MATCH_FACE_GAP));
-	qwl_text_t nt = THead(r.h * 0.36f, COL_WHITE), vt = THead(r.h * 0.3f, COL_WHITE), pt = THead(r.h * 0.3f, COL_WHITE);
+	qwl_text_t nt = TName(r.h * 0.36f, COL_WHITE), vt = THead(r.h * 0.3f, COL_WHITE), pt = THead(r.h * 0.3f, COL_WHITE);
 	float x0 = 1e9f, x1 = -1e9f;
 	int c;
 	UI_Box(r, COL_ROW);   // the UI's card, edged
@@ -78,7 +79,7 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 	UI_TextBox(tag, pt, HA_CENTER, VA_MIDDLE, va("%d", place));
 	UI_AvatarSquare(pic, p->avatar, 1.0f);
 	MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel (the lobby's, VS's)
-	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, UI_Upper(QwPlain(p->name)));
+	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, QwPlain(p->name));
 	for (c = 0; c < RC_COUNT; c++) {
 		int v = (int)(p->stat[c] * count + 0.5f);
 		if (p->stat[c] < 0) {   // not known (the game's board: the client isn't sent it)
@@ -95,7 +96,7 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 // (team 1 yours, 2 theirs), counted `count` of the way up.
 static void Draw_SbSide(qwl_rect_t r, const qwl_result_t *res, int team, const float *cx, float count)
 {
-	qwl_text_t nt = THead(r.h * 0.5f, COL_WHITE), ft = THead(r.h * 0.5f, COL_WHITE);
+	qwl_text_t nt = TName(r.h * 0.5f, COL_WHITE), ft = THead(r.h * 0.5f, COL_WHITE);
 	qwl_match_side_t sd = Match_Side(team == 2), ink = sd;
 	nt.track = 0.08f;
 	UI_Card(r, sd.top_black ? COL_BLACK : ColorMix(sd.top, COL_BLACK, SB_SIDE_DARK));
@@ -105,7 +106,7 @@ static void Draw_SbSide(qwl_rect_t r, const qwl_result_t *res, int team, const f
 		ink.top_black = false;
 	}
 	MatchFx_KitText(Rect(r.x + SB_TAG_W, r.y, cx[RC_FRAGS] - r.x - SB_TAG_W, r.h), nt, HA_LEFT, &ink,
-	                UI_Upper(QwPlain(res->side[team - 1])));
+	                QwPlain(res->side[team - 1]));
 	UI_TextBox(Rect(cx[RC_FRAGS] - sb_cols[RC_FRAGS].w / 2, r.y, sb_cols[RC_FRAGS].w, r.h), ft, HA_CENTER, VA_MIDDLE,
 	           va("%d", (int)(Result_Frags(res, team) * count + 0.5f)));
 }
@@ -123,15 +124,22 @@ void Scoreboard_Draw(const qwl_result_t *res, float t)
 	board.y = max((float)SB_TITLE_ROOM, (CH - board.h) / 2 + 30);
 	name_end = Sb_Columns(board, cx);
 
-	{   // above it: the map, and how it went for you
-		float e = ArriveIn(t, 0.05f, SB_IN_T), o = PushAlpha(e);
+	{   // above it: the map, and how it went for you (watched: who took it, in their colour)
+		float e = ArriveIn(t, 0.05f, SB_IN_T), o = PushAlpha(e), ww;
 		int win = Result_MapWinner(res);
-		qwl_text_t kt = TLabel(13, COL_FG_2), w = THead(44, win == 1 ? COL_WIN : win == 2 ? COL_LOSS : COL_FG);
+		qwl_text_t kt = TLabel(13, COL_FG_2), w = THead(SB_WORD_PX, win == 1 ? COL_WIN : win == 2 ? COL_LOSS : COL_FG);
+		const char *word = win == 1 ? "VICTORY" : win == 2 ? "DEFEAT" : "DRAW";
+		if (res->watch && win) {
+			w.color = Match_SideColor(win == 2);
+			word = va("%s TAKES THE MAP", QwPlain(res->side[win - 1]));
+			w.upper = false;   // (a side's name in it as written)
+		}
+		ww = UI_TextWidth(w, word);
+		if (ww > board.w) w.px *= board.w / ww;   // (a long name: smaller, within the board)
 		kt.track = 0.35f;
 		UI_TextBox(Rect(board.x, board.y - SB_KICKER_UP - 16 * (1 - e), board.w, 20), kt, HA_LEFT, VA_MIDDLE,
 		           va("MAP %d OF %d  -  %s", res->map_no, res->maps, UI_Upper(res->map)));
-		UI_TextBox(Rect(board.x, board.y - SB_WORD_UP - 16 * (1 - e), board.w, 56), w, HA_LEFT, VA_MIDDLE,
-		           win == 1 ? "VICTORY" : win == 2 ? "DEFEAT" : "DRAW");
+		UI_TextBox(Rect(board.x, board.y - SB_WORD_UP - 16 * (1 - e), board.w, 56), w, HA_LEFT, VA_MIDDLE, word);
 		PopAlpha(o);
 	}
 	{   // the header bar: the columns' names

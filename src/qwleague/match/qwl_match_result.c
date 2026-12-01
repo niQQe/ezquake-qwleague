@@ -46,13 +46,18 @@ const qwl_result_t *Result_Last(void)
 	return &result;
 }
 
+void Result_Watched(const qwl_result_t *r)
+{
+	result = *r;
+}
+
 static int Result_ByFrags(const void *a, const void *b)
 {
 	return ((const qwl_result_player_t *)b)->stat[RC_FRAGS] - ((const qwl_result_player_t *)a)->stat[RC_FRAGS];
 }
 
 // Each side's players by frags (yours first, then theirs, as they stand).
-static void Result_Sort(qwl_result_t *r)
+void Result_SortSides(qwl_result_t *r)
 {
 	qsort(r->p, r->n_us, sizeof(r->p[0]), Result_ByFrags);
 	qsort(r->p + r->n_us, r->n - r->n_us, sizeof(r->p[0]), Result_ByFrags);
@@ -139,7 +144,7 @@ qbool Result_FromGame(const qwl_mm_t *mt)
 		}
 		if (k == 0) r->n_us = r->n;
 	}
-	Result_Sort(r);
+	Result_SortSides(r);
 	for (k = 0; k < 2; k++) {   // each side's name: a team's (its players' team), a player's own (1on1)
 		const qwl_result_player_t *p = k == 0 ? &r->p[0] : &r->p[r->n_us];
 		if (k == 0 ? !r->n_us : r->n == r->n_us) continue;
@@ -269,7 +274,7 @@ void Result_Mock(int code, qwl_after_mock_t kind)
 	}
 	if (kind == AFTER_DEFEAT && r->n > r->n_us && Result_Frags(r, 2) <= Result_Frags(r, 1)) r->p[r->n_us].stat[RC_FRAGS] += Result_Frags(r, 1) - Result_Frags(r, 2) + 1;   // (theirs sure to take it)
 	else if (kind != AFTER_MAP && kind != AFTER_DEFEAT && r->n_us && Result_Frags(r, 1) <= Result_Frags(r, 2)) r->p[0].stat[RC_FRAGS] += Result_Frags(r, 2) - Result_Frags(r, 1) + 1;   // (yours sure to take it)
-	Result_Sort(r);
+	Result_SortSides(r);
 	strlcpy(r->map, mock_maps[seed % MOCK_MAPS], sizeof(r->map));
 	strlcpy(r->side[0], side == 1 && r->n_us ? r->p[0].name : Match_MockSideName(false), sizeof(r->side[0]));
 	strlcpy(r->side[1], side == 1 && r->n > r->n_us ? r->p[r->n_us].name : Match_MockSideName(true), sizeof(r->side[1]));
@@ -401,7 +406,7 @@ void Result_MockReport(const qwl_matchrep_t *mr, qbool won)
 	Rs_MockSide(r, mr, us, 1);
 	r->n_us = r->n;
 	Rs_MockSide(r, mr, 3 - us, 2);
-	Result_Sort(r);
+	Result_SortSides(r);
 	if (r->n_us) r->p[0].me = true;
 	for (k = 0; k < 2; k++) {   // each side's name: its team's (a team game), else its player's
 		const char *team = mr->team_mode ? mr->team_name[(k == 0 ? us : 3 - us) - 1] : "";

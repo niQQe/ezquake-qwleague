@@ -203,6 +203,7 @@ void MatchFx_KitText(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const qwl_matc
 {
 	float d = min(FX_KIT_DROP_MAX, max(FX_KIT_DROP_MIN, t.px * FX_KIT_DROP));
 	qwl_rect_t under = Rect(r.x + d, r.y + d, r.w, r.h);
+	t.upper = false;   // (a side's name: a nickname, a clan's, RED / BLUE, as written)
 	if (sd->top == sd->pants && !sd->top_black) {
 		UI_TextBox(r, t, ha, VA_MIDDLE, s);
 		return;

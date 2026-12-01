@@ -540,13 +540,15 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	const char *labels[16], *icons[16];
 	qbool back_hot = UI_Hover() == HIT_BACK;
 	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
-	int n = NavTabsGather(own, labels, icons);
+	int n = NavTabsGather(own, labels, icons), badges[16], i;
+	for (i = 0; i < n; i++) badges[i] = own->badge ? own->badge(i) : 0;
 
 	UI_Pic(BarBand(), "topbar-band", 1.0f);
 	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
 	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), TB_ICON, TB_ICON), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
+	UI_NavTabsBadges(badges);
 	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected ? own->selected() : 0, HIT_TOPNAV0, in);
 }
 

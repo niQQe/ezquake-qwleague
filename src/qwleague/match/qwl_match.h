@@ -48,6 +48,7 @@ qwl_match_mock.c) so it can be seen without a match.
 typedef struct {
 	qwl_rect_t queue_box;    // the shell's queue box as last drawn (not up: none tall, at the page's foot)...
 	float queue_rest_top;    // ...its top at rest with the queues you're in, without the voice row
+	float page_bottom;       // where the pages end: the screen's foot, or the footer's top while it's up
 } qwl_match_frame_t;
 void Match_SetFrame(const qwl_match_frame_t *f);   // copied; main thread
 
@@ -145,6 +146,7 @@ qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
 // 2. The lobby's map vote (an arranged match's veto, its controls, wherever
 // they're up): a click on it (the screen routes every click of the flow's).
 qbool Lobby_Click(int id);
+qbool LobbyChat_Key(int key, wchar unichar);   // the lobby's chat (qwl_match_chat.c): its keys while the lobby's up (false: not theirs)
 
 // 8. Your match while its game's on (qwl_match_room.c): PLAY in its place,
 // the lobby's look.
@@ -163,6 +165,9 @@ qbool After_Key(int key);
 qbool After_Click(int id, int *report);
 qbool After_Up(void);   // ...up (drawn or not: the console over them keeps them)
 qbool After_Pointer(void);   // ...one with buttons on it up (the series over's): the pointer drawn over it
+// ...a watched series' end run through (its play of the game seen): once,
+// true, *report its report to open (MatchReport_Open; 0: not recorded yet).
+qbool After_WatchDone(int *report);
 void  After_Close(void);
 
 // 9. A match called off (or gone), told: the verdict over every page till
@@ -173,6 +178,18 @@ void  Outcome_DrawNotice(qwl_rect_t over);   // ...pinned over `over` (the queue
 qbool Outcome_Up(void);                      // ...the verdict up (the screen stays up for it)
 qbool Outcome_Key(int key);
 qbool Outcome_Click(int id);
+
+// 10. A match watched on its QTV stream (qwl_match_watch.c): qtv, what
+// qtvplay takes (the feed's, its host checked), played and followed. A map
+// over mid-series: its views over the game (the screen down: up and drawn by
+// the overlay); the series over: the players' end run (Match_EndDraw ...),
+// then its report (After_WatchDone). qwl_mock watch's views over the screen:
+// drawn while they're up, their keys. Main thread.
+void  Match_Watch(const char *qtv);
+qbool Watch_OverlayUp(void);
+void  Watch_Overlay(void);
+qbool Watch_Draw(void);
+qbool Watch_Key(int key);
 
 // Your team's voice in the match (qwl_match_voice.c; the voice itself:
 // engine/qwl_voice.c): the bar (in / out, your mic, your ears), the room's

@@ -1,8 +1,9 @@
 /*
 QWLeague API client: the public interface's part for games: the season and
 its maps, recent / active / scheduled games, a match's report and its play
-of the game (qwl_api_games.c). Part of qwl_api.h, which includes it (after
-what it needs): include that, not this.
+of the game (qwl_api_games.c), the report's comments (qwl_api_comments.c).
+Part of qwl_api.h, which includes it (after what it needs): include that,
+not this.
 */
 #ifndef QWL_API_GAMES_H
 #define QWL_API_GAMES_H
@@ -99,6 +100,7 @@ typedef struct {
 	int   potm_team;
 	float potm_rating;                                 // QWLR, < 0 = none
 	int   potm_frags, potm_deaths, potm_damage, potm_maps;   // their totals over the series
+	int   comments;                                    // its report's comments
 } qwl_feed_item_t;
 typedef struct {
 	qwl_ladder_state_t state;
@@ -230,6 +232,71 @@ typedef struct {
 enum { QWL_LEAD_FRAGS = 1, QWL_LEAD_KD = 2, QWL_LEAD_EFF = 4, QWL_LEAD_DMG = 8, QWL_LEAD_LG = 16, QWL_LEAD_RL = 32, QWL_LEAD_RA = 64 };
 void QWL_API_MatchReport(int id, qwl_matchrep_t *out);
 
+// A match report's comments (qwl_api_comments.c): its thread, the website's
+// (GET /api/matches/<id>/comments), oldest first, the latest
+// QWL_COMMENTS_MAX of it held (a longer thread said once on the console); a
+// reply names the comment it answers (parent_id: in the list, or not held,
+// when the page shows it as a comment of its own), QWL_COMMENT_DEPTH deep at
+// most. Fetched again each minute while read, when the server says it changed
+// (the stream's match_comments_updated, for the report open: every 2 s at
+// most) and after a change of yours lands. Your changes go in order with
+// their outcome (QWL_API_CommentsOutcome: refused, the server's why). Main
+// thread.
+#define QWL_COMMENTS_MAX 60
+// The comments' emoji (the website's composer's, also its reactions:
+// routers/comments.py COMMENT_REACTIONS), in its order: the Unicode ones
+// (glyph: their UTF-8, as the server stores a reaction and the website puts
+// one in a comment), then the community's faces (glyph "": in a comment as
+// :code:, a reaction by code). Each one's picture is "emoji/<code>".
+#define QWL_EMOJI       56
+#define QWL_EMOJI_FACES 48                         // the faces from here
+typedef struct { const char *code, *glyph; } qwl_emoji_t;
+extern const qwl_emoji_t qwl_emoji[QWL_EMOJI];
+#define QWL_COMMENT_LEN  500                       // characters a comment may have (the server's cap)
+#define QWL_COMMENT_TEXT (QWL_COMMENT_LEN * 4 + 1)  // ...its bytes as UTF-8, at most, and its NUL
+#define QWL_COMMENT_DEPTH 5                        // a reply's depth at most (a comment's own: 0; the server's MAX_DEPTH)
+typedef struct {
+	int    id;
+	int    parent_id;               // the comment it answers (0: none, a comment of its own)
+	qbool  deleted;                 // taken down, kept only for the replies under it (no body, no author)
+	int    score;                   // its votes, up less down
+	signed char my_vote;            // yours: 1, -1, 0 none
+	int    user_id;                 // 0: its author's account is gone
+	char   who[40], avatar[64];
+	double at;                      // when (unix seconds)
+	qbool  can_delete;              // yours (or you're an admin)
+	short  rx[QWL_EMOJI];           // its reactions, a count each (qwl_emoji's order; one the client doesn't know: none)
+	signed char my_rx;              // ...yours (-1 none)
+	char   body[QWL_COMMENT_TEXT];  // UTF-8
+} qwl_comment_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char   key[96];
+	int    gen;
+	qbool  closed;                  // no comments taken (a test or invalidated match)
+	int    total;                   // in the thread (count: the latest of them held)
+	int    count;
+	qwl_comment_t items[QWL_COMMENTS_MAX];
+	char   error[QWL_ERROR_LEN];
+} qwl_comments_t;
+void  QWL_API_MatchComments(int match_id, qwl_comments_t *out);
+// text posted on match_id's thread, a reply to parent_id (<= 0: a comment of
+// its own), trimmed: false, nothing sent, when it's empty, longer than
+// QWL_COMMENT_LEN characters, you're not signed in, or the queue refused it
+// (the outcome says why) / one of the thread's taken down (comment_id <= 0
+// ignored). Every thread held is asked for again once it lands.
+qbool QWL_API_CommentPost(int match_id, int parent_id, const char *text);
+void  QWL_API_CommentDelete(int comment_id);
+// Your reaction on one of match_id's comments: emoji (qwl_emoji's index),
+// -1 none (taken back). Shown at once (the thread held changed in place, not
+// fetched till it lands), then the server's (the thread asked for again).
+// A comment_id <= 0 or an emoji out of range is ignored.
+void  QWL_API_CommentReact(int match_id, int comment_id, int emoji);
+// ...your vote on it: 1 up, -1 down, 0 taken back; shown at once the same
+// way. A comment_id <= 0 or a vote out of range is ignored.
+void  QWL_API_CommentVote(int match_id, int comment_id, int vote);
+qwl_outcome_t QWL_API_CommentsOutcome(void);
+
 // A session's Play of the Game: GET /api/sessions/<id>/highlights — the
 // moment picked across all its maps, and whether that pick is final (every
 // map analysed, the series over: it won't change). Refetched every
@@ -248,6 +315,7 @@ typedef struct {
 	float demo_offset;         // seconds into the demo the match's clock starts
 	float start, end;          // the moment, seconds into the match (end > start, within QWL_HL_SPAN)
 	char  player[40];          // whose (plain text: the demo's name, normalized)
+	int   report_id;           // the series' report: its last map recorded (MatchReport_Open; 0: none yet)
 	char  error[QWL_ERROR_LEN];
 } qwl_highlights_t;
 void QWL_API_SessionHighlights(int session_id, qwl_highlights_t *out);

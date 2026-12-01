@@ -72,6 +72,26 @@ const char *QwPlain(const char *raw);  // QW text (colour brackets, the red char
 // width alone, nothing drawn. Main thread.
 float Draw_QwText(float x, float y, qwl_text_t t, float max_w, const char *raw);
 float QwTextWidth(qwl_text_t t, const char *raw);
+
+// Emoji in text (qwl_emoji.c): the comments' set (qwl_emoji), each a picture.
+// The emoji s starts with (its glyph, U+FE0F after it or not; or its :code:):
+// its index in qwl_emoji, its bytes in *len; -1 none (*len 0). Any thread.
+int   Emoji_At(const char *s, int *len);
+// Emoji i's picture's name (out of range: ""); va's ring: for immediate use.
+// Main thread.
+const char *Emoji_Pic(int i);
+// A paragraph of UTF-8 as UI_Paragraph draws one, each emoji a picture a line
+// high: cap line at y, in k's text, max_w wide, a line every line_h, the first
+// `first` in (after a name); '\n' breaks a line. Drawn from (x, y): its
+// height. Only measured: the same height, what drawing at any x would take.
+// Main thread.
+typedef struct { qwl_text_t t; float max_w, line_h, first; } qwl_emtext_t;   // first: the first line starts this far in
+float Emoji_Paragraph(float x, float y, const qwl_emtext_t *k, const char *s);
+float Emoji_ParagraphHeight(const qwl_emtext_t *k, const char *s);
+// Text to post: each :code: of a Unicode one made its glyph (the website's
+// way), a face's :code: kept whole, into out (cut before what doesn't fit
+// whole; n 0: nothing written). Any thread.
+void  Emoji_Glyphs(const char *in, char *out, size_t n);
 const char *CountryName(const char *cc);
 // The continents a ladder (and a tournament, a feed) is kept on, as the API
 // names them; brief ("EU") and in full ("EUROPE"). A page's "all" is its own.

@@ -134,10 +134,46 @@ static qwl_text_t SubNavText(float px)
 #define TAB_ICON_GAP 0.4f
 
 // What a tab holds, `pad` either side: its glyph (if any) and its label.
-static float NavTabWidth(qwl_text_t t, float pad, const char *label, const char *icon)
+#define TAB_BADGE_H   1.9f   // a tab's count (UI_NavTabsBadges): a bubble this many cap heights tall...
+#define TAB_BADGE_GAP 0.8f   // ...this far after its label...
+#define TAB_BADGE_PAD 0.55f  // ...its figures this far in from its ends
+
+static const int *nav_badges;   // the next UI_NavTabs's counts by its tabs (UI_NavTabsBadges)
+
+void UI_NavTabsBadges(const int *counts)
 {
-	float cap = UI_CapHeight(t);
-	return UI_TextWidth(t, label) + (icon ? cap * (TAB_ICON_H + TAB_ICON_GAP) : 0) + 2 * pad;
+	nav_badges = counts;
+}
+
+// A count's bubble: its figures (99+ past 99); its width for text t.
+static const char *NavBadgeText(int n)
+{
+	return n > 99 ? "99+" : va("%d", n);
+}
+
+static float NavBadgeW(qwl_text_t t, int n)
+{
+	qwl_text_t bt = TLabel(UI_CapHeight(t) * 1.05f, COL_WHITE);
+	float cap = UI_CapHeight(t), w;
+	if (n <= 0) return 0;
+	w = UI_TextWidth(bt, NavBadgeText(n)) + 2 * cap * TAB_BADGE_PAD;
+	return max(cap * TAB_BADGE_H, w);
+}
+
+static float NavTabWidth(qwl_text_t t, float pad, const char *label, const char *icon, int badge)
+{
+	float cap = UI_CapHeight(t), bw = NavBadgeW(t, badge);
+	return UI_TextWidth(t, label) + (icon ? cap * (TAB_ICON_H + TAB_ICON_GAP) : 0) + (bw > 0 ? bw + cap * TAB_BADGE_GAP : 0) + 2 * pad;
+}
+
+// The bubble at c's right, its middle on c's.
+static void NavBadge(qwl_rect_t c, qwl_text_t t, int n, qbool sel)
+{
+	qwl_text_t bt = TLabel(UI_CapHeight(t) * 1.05f, COL_WHITE);
+	float w = NavBadgeW(t, n), h = UI_CapHeight(t) * TAB_BADGE_H;
+	qwl_rect_t b = Rect(c.x + c.w - w, c.y + (c.h - h) / 2, w, h);
+	UI_NineSliceTint(b, h / 2, "rr-white", sel ? COL_ACCENT : COL_SURFACE_3, 1.0f);
+	UI_TextBox(b, bt, HA_CENTER, VA_MIDDLE, NavBadgeText(n));
 }
 
 // How wide a sub-bar's tabs are. icons: NULL, or a glyph (or NULL) a tab.
@@ -146,7 +182,7 @@ float UI_SubNavWidth(float px, float pad, const char *const *labels, const char 
 	qwl_text_t t = SubNavText(px);
 	float total = 0;
 	int i;
-	for (i = 0; i < n; i++) total += NavTabWidth(t, pad, labels[i], icons ? icons[i] : NULL);
+	for (i = 0; i < n; i++) total += NavTabWidth(t, pad, labels[i], icons ? icons[i] : NULL, 0);
 	return total;
 }
 
@@ -156,14 +192,15 @@ float UI_SubNavWidth(float px, float pad, const char *const *labels, const char 
 // seconds since these tabs arrived: they fade and slide in one after
 // another, the selected one's border growing as it lands.
 static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
-                    int id0, float in, float rad)
+                    int id0, float in, float rad, const int *badges)
 {
 	qwl_text_t t = SubNavText(px);
 	float x = bar.x, a0 = Draw_MultiplyOverallAlpha(1.0f), cap = UI_CapHeight(t);
 	int i;
 	for (i = 0; i < n; i++) {
 		const char *icon = icons ? icons[i] : NULL;
-		float w = NavTabWidth(t, pad, labels[i], icon), k = UI_HoverK(id0 + i);
+		int badge = badges ? badges[i] : 0;
+		float w = NavTabWidth(t, pad, labels[i], icon, badge), k = UI_HoverK(id0 + i);
 		float at = in - 0.06f - i * 0.035f, e = bound(0.0f, at / 0.26f, 1.0f);   // this tab's own arrival
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
 		e = 1 - (1 - e) * (1 - e) * (1 - e);
@@ -178,6 +215,11 @@ static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labe
 				c.x += ih + cap * TAB_ICON_GAP;
 				c.w -= ih + cap * TAB_ICON_GAP;
 			}
+			if (badge > 0) {   // the count after the label, the two centred together
+				float bw = NavBadgeW(t, badge) + cap * TAB_BADGE_GAP;
+				NavBadge(c, t, badge, i == sel);
+				c.w -= bw;
+			}
 			UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, labels[i]);
 		}
 		UI_Region(id0 + i, cell);
@@ -189,7 +231,9 @@ static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labe
 // A page's own tabs in a top bar (the ones it holds in place of the nav).
 void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
-	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0);
+	const int *badges = nav_badges;
+	nav_badges = NULL;   // (one call's)
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0, badges);
 }
 
 // A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
@@ -199,10 +243,11 @@ void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
 	float rad = bar.h * 0.14f;
+	nav_badges = NULL;   // (UI_NavTabs's alone: a count set for it is never kept past a nav drawn)
 	if (bar.w < 1) return;
 	Fill_Ends(bar, rad, rad, COL_NAVBAR, 1.0f);   // the top bar's own colour
 	UI_ClipBegin(bar);
-	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad);
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad, NULL);
 	UI_ClipEnd();
 }
 
@@ -606,7 +651,14 @@ qbool UI_TurnIdle(const qwl_turn_t *t)
 // ---------------------------------------------------------------------------
 // text field
 
-static const char *field_fill = "rr-surface-2";   // the next UI_TextField's plate (UI_TextFieldFill)
+static const char *field_fill = "rr-surface-2";   // the next UI_TextField's plate (UI_TextFieldFill)...
+#define FIELD_PX 14.0f
+static float field_px = FIELD_PX;                  // ...and its text's size (UI_TextFieldPx), the next field's (either kind)
+
+void UI_TextFieldPx(float px)
+{
+	field_px = px;
+}
 
 void UI_TextFieldFill(const char *nine)
 {
@@ -637,8 +689,10 @@ static int Field_From(qwl_text_t t, const char *shown, int pos, float w)
 static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	char shown[MAX_EDITTEXT + 1];
-	qwl_text_t t = TBody(14, COL_FG);
+	float px = field_px;
+	qwl_text_t t = TBody(px, COL_FG);
 	int i, len = (int)strlen(e->text), pos = min((int)e->pos, len), from;
+	field_px = FIELD_PX;   // (one field's: read here, whichever drew it)
 	if (focused) QWL_Host_TextFocus();
 	if (kind == FIELD_SECRET) {
 		for (i = 0; i < len; i++) shown[i] = '*';
@@ -646,7 +700,7 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 	}
 	else strlcpy(shown, e->text, sizeof(shown));
 	if (!len && placeholder) {
-		UI_TextBox(in, TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
+		UI_TextBox(in, TBody(px, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
 		from = 0;
 	}
 	else {
@@ -667,7 +721,7 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	UI_NineSlice(r, QWL_RADIUS_SOFT, field_fill, 1.0f);   // a card's corner, as the dropdowns beside it
-	field_fill = "rr-surface-2";   // one call's
+	field_fill = "rr-surface-2";   // one call's (its size too: Field_Text)
 	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), QWL_RADIUS_SOFT + 1, "rim-accent", 1.0f);
 	Field_Text(Rect(r.x + 14, r.y, r.w - 28, r.h), e, placeholder, focused, kind);
 	UI_Region(id, r);

@@ -273,15 +273,16 @@ static void Ar_Asks(const qwl_mm_t *mt, float right, float y)
 	}
 }
 
-void Arranged_Controls(float dy, float e)
+float Arranged_Controls(float dy, float e)
 {
 	const qwl_mm_t *mt = Arranged_Session();
-	float old, x = CW - ROOM_SIDE_X, y = BAR_H + ROOM_MODE_Y + dy;
-	if (!Match_Arranged() || e <= 0) return;
+	float old, right = CW - ROOM_SIDE_X, x = right, y = BAR_H + ROOM_MODE_Y + dy;
+	if (!Match_Arranged() || e <= 0) return right;
 	old = PushAlpha(e);
 	if (Ar_SwapOpen(mt)) x = Ar_Control(x, y, HIT_AR_SERVER, BTN_MUTED, "CHANGE SERVER") - AR_BTN_GAP;   // (its plate: Ar_Plates)
-	if (mt->al_offered) Ar_Control(x, y, HIT_AR_ANTILAG, BTN_MUTED, "ANTILAG VOTE");   // (where it stands: its plate, Ar_Plates)
+	if (mt->al_offered) x = Ar_Control(x, y, HIT_AR_ANTILAG, BTN_MUTED, "ANTILAG VOTE") - AR_BTN_GAP;   // (its plate: Ar_Plates)
 	PopAlpha(old);
+	return Ar_SwapOpen(mt) || mt->al_offered ? x + AR_BTN_GAP : right;   // (none drawn: the room's right)
 }
 
 // A plate of words under the controls, its right edge `right`, its top y:
@@ -896,9 +897,16 @@ qbool Arranged_Click(int id)
 	return true;
 }
 
+// A dialog up and still drawn (its view left, or the match no longer an
+// arranged one: it went with it).
+qbool Arranged_DialogUp(void)
+{
+	return ar.up != AD_NONE && Match_Arranged() && UI_Now() - ar.last <= AR_UNSEEN;
+}
+
 qbool Arranged_Key(int key)
 {
-	if (ar.up != AD_NONE && (!Match_Arranged() || UI_Now() - ar.last > AR_UNSEEN)) ar.up = AD_NONE;   // (its view gone: it went with it)
+	if (!Arranged_DialogUp()) ar.up = AD_NONE;   // (its view gone: it went with it)
 	if (ar.up == AD_NONE || key == K_MOUSE1 || key == K_MOUSE2) return false;
 	if (key == K_ESCAPE || key == K_BACKSPACE) { ar.up = AD_NONE; Sound_Play(QWL_SND_BACK); }
 	return true;   // (a dialog up has the keys)

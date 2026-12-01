@@ -51,7 +51,7 @@ files (its implementation), and everything not in the header is
   | pages | `pages/` |
   | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_splash.c`, `qwl_signin.c`, `qwl_news.c`, `qwl_replay.c`, `qwl_handoff.c`, `qwl_frames.c`, `qwl_voice_hud.c`, `qwl_count_hud.c` |
   | the match flow | `match/`, reached through `qwl_match.h` |
-  | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c`, `qwl_ground.c` |
+  | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_emoji.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c`, `qwl_ground.c` |
   | the UI framework | `ui/` |
   | the engine side | `engine/` (exceptions below) |
 
@@ -836,6 +836,7 @@ the other `*A` calls take the ANSI code page, not UTF-8:
   - `qwl_widgets.c`, `qwl_ui_components.c`: widgets and components;
   - `qwl_anim.c`: easing, clocks;
   - `qwl_fmt.c`: text from data;
+  - `qwl_emoji.c`: emoji in text (the comments' set, as pictures);
   - `qwl_tier.c`: tiers, ranks, records, rarity;
   - `qwl_mapshot.c`: sides, scores, map shots, pressable names;
   - `qwl_fetch.c`: fetch states, empty panels;

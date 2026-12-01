@@ -63,6 +63,7 @@ qwl_text_t TS(qwl_font_t f, float px, float track, color_t c)
 qwl_text_t TBody(float px, color_t c)  { return TS(F_BODY, px, 0, c); }
 qwl_text_t TLabel(float px, color_t c) { qwl_text_t t = TS(F_DISPLAY, px, 0.3f, c); t.upper = true; return t; }
 qwl_text_t THead(float px, color_t c)  { qwl_text_t t = TS(F_DISPLAY, px, 0.03f, c); t.upper = true; return t; }
+qwl_text_t TName(float px, color_t c)  { return TS(F_DISPLAY, px, 0.03f, c); }
 
 // Text is never set smaller than this many real pixels per em: sizes are in
 // canvas units, tuned at 4K, and an 8-unit label at 1080p would be a 9px font

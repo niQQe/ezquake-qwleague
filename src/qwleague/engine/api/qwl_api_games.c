@@ -283,6 +283,7 @@ static void Parse_Feed(json_t *r, void *out)
 		QWLA_CopyStr(e, "map", o->map, sizeof(o->map));
 		o->duration = QWLA_JInt(e, "duration");
 		o->type = QWLA_GameType(e);
+		o->comments = max(0, QWLA_JInt(e, "comment_count"));
 		Feed_Players(e, o);
 		if ((s = json_object_get(e, "series")) && json_is_object(s)) Feed_Series(s, o);
 		if (!o->map_count) Feed_OneMap(o);
@@ -835,17 +836,22 @@ void QWL_API_MatchReport(int id, qwl_matchrep_t *out)
 #define HL_OFFSET_MAX 3600.0   // a demo's match clock starts within this many seconds of it...
 #define HL_TIME_MAX   7200.0   // ...a moment comes within this many of the match's start
 
-// The session's pick: final, and the moment (potg) if there is one with
+// The session's pick: final, its report (its last map recorded's match), and the moment (potg) if there is one with
 // everything it takes to play — its map's match, a demo the API serves itself
 // (a hub-only one isn't fetched), numbers that are numbers, a window of a
 // sane length. Anything less: no Play of the Game (potg false), not a broken one.
 static void Parse_Highlights(json_t *r, void *out)
 {
 	qwl_highlights_t *h = (qwl_highlights_t *)out;
-	json_t *p = json_object_get(r, "potg"), *hl = json_object_get(p, "highlight");
+	json_t *p = json_object_get(r, "potg"), *hl = json_object_get(p, "highlight"), *m;
+	size_t i;
 	double off = json_number_value(json_object_get(p, "demo_offset_seconds"));
 	double from = json_number_value(json_object_get(hl, "start_seconds")), to = json_number_value(json_object_get(hl, "end_seconds"));
 	h->final = json_is_true(json_object_get(r, "final"));
+	json_array_foreach(json_object_get(r, "maps"), i, m) {   // (the series' maps, recorded, in order: its report is the last's)
+		int id = QWLA_JInt(m, "match_id");
+		if (id > 0) h->report_id = id;
+	}
 	if (!json_is_object(p) || !json_is_object(hl)) return;
 	h->match_id = QWLA_JInt(p, "match_id");
 	QWLA_CopyStr(p, "demo_url", h->demo_url, sizeof(h->demo_url));

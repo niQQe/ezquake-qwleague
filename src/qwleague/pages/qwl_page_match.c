@@ -3,8 +3,8 @@ QWLeague screen — MATCH REPORT: a place stepped into, its tabs in the top bar
 (Overwatch's way) — SUMMARY (the players and their ranks as it left them,
 the maps with their scoreboards), MAP BY MAP (each map's card and its table;
 a single map has none), OVERALL (the whole game: the player of the match,
-the sides set against each other, everyone's totals) — under one head: the
-verdict and the score. Here: the page and what its files share
+the sides set against each other, everyone's totals), COMMENTS (the
+website's thread on it) — under one head: the verdict and the score. Here: the page and what its files share
 (qwl_page_match.h).
 */
 
@@ -23,7 +23,7 @@ TRANSIENT static char   mr_me[40];             // who's signed in, this frame (M
 TRANSIENT static char   mr_name_buf[MR_NAMES][QWL_NAME_LEN];
 TRANSIENT static qwl_names_t mr_names = { "pressable names (MR_NAMES)", HIT_MRNAME0, MR_NAMES, mr_name_buf, 0 };   // pressable names -> who (numbered afresh each frame)
 TRANSIENT static int    mr_row_n;                 // this frame's table rows
-static const char *mr_tab_names[MR_TABS] = { "SUMMARY", "MAP BY MAP", "OVERALL" };
+static const char *mr_tab_names[MR_TABS] = { "SUMMARY", "MAP BY MAP", "OVERALL", "COMMENTS" };
 
 void MatchReport_Open(int id)
 {
@@ -59,6 +59,7 @@ static void MatchRep_Tab(int t)
 	t = bound(0, t, MR_TABS - 1);
 	mr_goto = -1;   // (a map pressed sets it after)
 	if (t == mr_tab) return;
+	MrComments_Leave();
 	mr_tab = t;
 	mr_tab_t0 = UI_Now();
 	UI_ScrollReset(&mr_scroll);
@@ -93,6 +94,7 @@ float Draw_MrName(float x, float y, qwl_text_t t, const char *label, const char 
 {
 	int hit = MrNameHit(username);
 	float w;
+	t.upper = false;   // (a nickname: as they wrote it)
 	label = QwPlain(label);   // a nick dressed in QW characters, readable in our font
 	w = UI_TextWidth(t, label);
 	w = min(w, max_w);
@@ -137,7 +139,7 @@ float MrHeading(float x, float y, float w, const char *title, const char *hint)
 const char *MrSideLabel(const qwl_matchrep_t *M, int t)
 {
 	int i;
-	if (!M->team_mode) for (i = 0; i < M->player_count; i++) if (M->players[i].team == t) return UI_Upper(QwPlain(MrWho(&M->players[i])));
+	if (!M->team_mode) for (i = 0; i < M->player_count; i++) if (M->players[i].team == t) return QwPlain(MrWho(&M->players[i]));
 	return MrTeamLabel(M, t);
 }
 
@@ -327,6 +329,7 @@ static void Draw_MatchReport(float dt)
 
 	y = Draw_MrHero(x0, w, M, BAR_H - mr_scroll.pos) + WP(28);
 	if (mr_tab == MR_SUMMARY) y = Draw_MrSummary(x0, y, w, M);
+	else if (mr_tab == MR_COMMENTS) y = Draw_MrComments(x0, y, w, mr_id);
 	else if (mr_tab == MR_OVERALL || M->map_count < 2) y = Draw_MrStats(x0, y, w, M);
 	else for (i = 0; i < M->map_count + M->unplayed_count; i++) {   // MAP BY MAP, the maps never needed after: below the screen, only measured
 		qbool played = i < M->map_count;
@@ -364,6 +367,7 @@ static void MatchRep_Watch(int mi)
 
 static qbool MatchRep_Click(int id)
 {
+	if (MrComments_Click(id)) return true;   // (any other press lets go of its field)
 	if (Names_Get(&mr_names, id)) Profile_Open(Names_Get(&mr_names, id));
 	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH_LAST) MatchRep_Watch(id - HIT_MRWATCH0);
 	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) { MatchRep_Tab(MR_BYMAP); mr_goto = id - HIT_MRMAP0; }   // ...scrolled to it
@@ -371,14 +375,20 @@ static qbool MatchRep_Click(int id)
 	return true;
 }
 
+static qbool MatchRep_Key(int key, wchar unichar)
+{
+	return mr_tab == MR_COMMENTS && MrComments_Key(key, unichar);
+}
+
 static void MatchRep_Hover(int id)
 {
 	Prefetch_Player(Names_Get(&mr_names, id));   // (NULL, not a name: nothing)
 }
 
-// qwl_match <id>: a match report
+// qwl_match <id>: a match report; qwl_mock_comments: its made-up thread
 static qbool MatchRep_Command(const char *name)
 {
+	if (MrComments_Command(name)) return true;
 	if (strcmp(name, "qwl_match")) return false;
 	if (Cmd_Argc() > 1) MatchReport_Open(atoi(Cmd_Argv(1)));
 	return true;
@@ -392,8 +402,8 @@ static void MatchRep_Persist(qwl_persist_t *p)
 	PERSIST(p, mr_scroll);
 }
 
-// Its tabs, in the top bar. A single map has no MAP BY MAP: OVERALL moves up
-// into its place.
+// Its tabs, in the top bar. A single map has no MAP BY MAP: the ones after
+// it move up a place.
 static int MatchRep_TabAt(int i)
 {
 	return mr_maps < 2 && i >= MR_BYMAP ? i + 1 : i;
@@ -406,7 +416,7 @@ static const char *MatchRep_TabLabel(int i)
 
 static int MatchRep_TabNow(void)
 {
-	return mr_maps < 2 && mr_tab >= MR_BYMAP ? MR_BYMAP : mr_tab;
+	return mr_maps < 2 && mr_tab >= MR_BYMAP ? max(MR_BYMAP, mr_tab - 1) : mr_tab;   // (MAP BY MAP itself, a single map: OVERALL drawn)
 }
 
 static void MatchRep_TabPick(int i)
@@ -414,9 +424,16 @@ static void MatchRep_TabPick(int i)
 	MatchRep_Tab(MatchRep_TabAt(i));
 }
 
-static const qwl_navtabs_t match_topnav = { .label = MatchRep_TabLabel, .count = MR_TABS,
-                                            .selected = MatchRep_TabNow, .pick = MatchRep_TabPick };
+// COMMENTS' count, in a bubble after it.
+static int MatchRep_TabBadge(int i)
+{
+	return MatchRep_TabAt(i) == MR_COMMENTS ? MrComments_Count(mr_id) : 0;
+}
 
-const qwl_page_t page_match = { .draw = Draw_MatchReport, .open = MatchReport_OpenAt, .click = MatchRep_Click, .scroll = &mr_scroll,
+static const qwl_navtabs_t match_topnav = { .label = MatchRep_TabLabel, .count = MR_TABS,
+                                            .selected = MatchRep_TabNow, .pick = MatchRep_TabPick, .badge = MatchRep_TabBadge };
+
+const qwl_page_t page_match = { .draw = Draw_MatchReport, .open = MatchReport_OpenAt, .click = MatchRep_Click, .key = MatchRep_Key,
+                                .scroll = &mr_scroll,
                                 .hover = MatchRep_Hover, .command = MatchRep_Command, .persist = MatchRep_Persist,
                                 .topnav = &match_topnav, .back = MatchRep_Back };

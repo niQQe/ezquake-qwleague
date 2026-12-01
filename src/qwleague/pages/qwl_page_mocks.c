@@ -150,6 +150,7 @@ int Mock_Feed(qwl_feed_item_t *out, int cap)
 	strlcpy(m->unplayed[m->unplayed_count++], "aerowalk", sizeof(m->unplayed[0]));
 	Rc_MockPlayers(m, two, 2);
 	m->potm = true; strlcpy(m->potm_username, "Peppe", sizeof(m->potm_username));
+	m->comments = 3;
 
 	// a 4on4 to the decider
 	m = Rc_MockMatch(&out[n++], -3, now - 4200, "4on4", 3, 2, 1);
@@ -158,6 +159,7 @@ int Mock_Feed(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, m->map_count++, "schloss", 203, 155, four, 4);
 	Rc_MockPlayers(m, four, 4);
 	m->potm = true; strlcpy(m->potm_username, "Javve", sizeof(m->potm_username));
+	m->comments = 12;
 
 	// an Aim duel, a single map
 	m = Rc_MockMatch(&out[n++], -4, now - 7200, "aim", 0, 0, 1);

@@ -687,6 +687,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/screen/qwl_menu_common.c
         ${QWL_DIR}/screen/qwl_anim.c
         ${QWL_DIR}/screen/qwl_fmt.c
+        ${QWL_DIR}/screen/qwl_emoji.c
         ${QWL_DIR}/screen/qwl_tier.c
         ${QWL_DIR}/screen/qwl_mapshot.c
         ${QWL_DIR}/screen/qwl_fetch.c
@@ -720,6 +721,8 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_scoreboard.c
         ${QWL_DIR}/match/qwl_match_series.c
         ${QWL_DIR}/match/qwl_match_victory.c
+        ${QWL_DIR}/match/qwl_match_watch.c
+        ${QWL_DIR}/match/qwl_match_chat.c
         ${QWL_DIR}/match/qwl_match_rankup.c
         ${QWL_DIR}/match/qwl_match_voice.c
         ${QWL_DIR}/match/qwl_match_progress.c
@@ -743,6 +746,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_match_hero.c
         ${QWL_DIR}/pages/qwl_page_match_maps.c
         ${QWL_DIR}/pages/qwl_page_match_stats.c
+        ${QWL_DIR}/pages/qwl_page_match_comments.c
         ${QWL_DIR}/pages/qwl_page_match_summary.c
         ${QWL_DIR}/pages/qwl_page_mocks.c
         ${QWL_DIR}/pages/qwl_page_play.c
@@ -810,6 +814,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_url.c
         ${QWL_DIR}/engine/api/qwl_api_voice.c
         ${QWL_DIR}/engine/api/qwl_api_chat.c
+        ${QWL_DIR}/engine/api/qwl_api_comments.c
         ${QWL_DIR}/engine/api/qwl_api_events.c
         ${QWL_DIR}/engine/api/qwl_api_sse.c
         ${QWL_DIR}/engine/qwl_clip.c
