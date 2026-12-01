@@ -2497,6 +2497,9 @@ def manifest(st):
     m['tourn/stage-color'] = lambda: color_stage(f'{art}/tournament-stage.png', (1920, 860))
     for rx in ('fire', 'gg', 'wow', 'laugh', 'clap', 'sad', 'poo'):   # a clip's reactions (Twemoji, CC-BY 4.0: tools/art/react/LICENSE.md)
         m[f'react/{rx}'] = (lambda rx=rx: Image.open(f'{art}/react/{rx}.png').convert('RGBA'))
+    for f in sorted(os.listdir(f'{art}/emoji')):   # the comments' emoji (Twemoji, CC-BY 4.0: tools/art/emoji/LICENSE.md; the community's faces)
+        if f.endswith('.png'):
+            m[f'emoji/{f[:-4]}'] = (lambda f=f: Image.open(f'{art}/emoji/{f}').convert('RGBA'))
     for i, fx in enumerate((0.08, 0.5, 0.92)):
         m[f'tourn/poster-color{i}'] = (lambda fx=fx: color_stage(f'{art}/tournament-stage.png', (600, 760), dim=0.6, center_dim=0.0, fade_top=0, fade_bottom=0.55, r=26, focus_x=fx))
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)
