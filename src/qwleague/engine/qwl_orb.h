@@ -18,7 +18,10 @@ one who landed sees none of it, the teleport's own fog neither.
 
 KTX tells the local player's client its own orb's state on every change
 ("//qwl orb <ready in> <cooldown> <out> <left> <life>", or "//qwl orb off"):
-kept here for the HUD's "orb" element (qwl_orb_hud.c).
+kept here for the HUD's "orb" element (qwl_orb_hud.c). The demo, and so QTV,
+where spectators watch, has every player's instead, their slot first
+("//qwl orbof <slot> ...", on every change and every 2 s): there the HUD
+shows the tracked player's.
 
 `qwl_orb_mock teleport|arrive|burst` plays the teleport's leaving, its landing
 or the burst in front of the eye, to look at them without a second player.
@@ -32,7 +35,7 @@ the HUD and the console.
 // Where the local player's orb is.
 enum { QWL_ORB_NONE, QWL_ORB_FLYING, QWL_ORB_STUCK };
 
-// The local player's orb, for the HUD. Plain data.
+// An orb, for the HUD. Plain data.
 typedef struct qwl_orb_hud_s {
 	float ready_in;   // seconds till it can be thrown again; 0: it can
 	float cooldown;   // the whole cooldown, seconds (0: none)
@@ -45,9 +48,15 @@ typedef struct qwl_orb_hud_s {
 // not understood, or "off", turns the HUD off.
 void QWL_Orb_Tell(const char *args);
 
-// The local player's orb now, into hud; false (hud zeroed) when there's none
-// to show: orb mode's off, nothing told on this server and map, not in a game,
-// or the intermission.
+// "//qwl orbof " in a demo or QTV: args, a player's slot (0..MAX_CLIENTS-1)
+// and then the rest as QWL_Orb_Tell's, kept for that player. Any bytes: no
+// slot, or one out of range, keeps nothing.
+void QWL_Orb_TellOf(const char *args);
+
+// The local player's orb now (in a demo or QTV, the tracked player's), into
+// hud; false (hud zeroed) when there's none to show: orb mode's off, nothing
+// told on this server and map, not in a game, the intermission, or no one
+// tracked.
 qbool QWL_Orb_Hud(qwl_orb_hud_t *hud);
 
 // Registers the HUD's "orb" element (qwl_orb_hud.c): the orb's badge, placed

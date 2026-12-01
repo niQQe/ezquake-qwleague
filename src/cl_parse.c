@@ -3335,6 +3335,10 @@ void CL_ParseStufftext (void)
 	{
 		QWL_Orb_Tell(s + sizeof("//qwl orb ") - 1);   // QWLeague: orb mode's own orb, for the HUD (qwl_orb.c)
 	}
+	else if (!strncmp(s, "//qwl orbof ", sizeof("//qwl orbof ") - 1))
+	{
+		QWL_Orb_TellOf(s + sizeof("//qwl orbof ") - 1);   // QWLeague: a player's orb in a demo / QTV, for the HUD (qwl_orb.c)
+	}
 	else if (QWL_Host_CountdownTick(s))
 	{
 		return;   // QWLeague: KTX's own tick on its countdown's last seconds, not played (the announcer counts them)

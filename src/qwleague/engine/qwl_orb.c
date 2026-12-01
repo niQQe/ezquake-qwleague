@@ -1,8 +1,8 @@
 /*
 Orb mode's orb in the game (qwl_orb.h): its charge drawn each frame, its light,
 hum and warp kept on it, its burst, a player teleporting out to it (where they
-left, where they land), and the local player's own orb as KTX tells it, for
-the HUD.
+left, where they land), and the orb's state as KTX tells it, for the HUD: the
+local player's own, or in a demo or QTV each player's.
 */
 #include "quakedef.h"
 #include "qwl_orb.h"
@@ -140,7 +140,7 @@ the HUD.
 #define ORB_ARRIVE_SPARK_UP  110.0f   // ...this fast at most, and half as fast sideways
 #define ORB_ARRIVE_SPARK_LIFE 0.45f
 
-// What KTX tells of the local player's orb ("//qwl orb ..."): five numbers, each seconds in 0..ORB_TELL_MAX.
+// What KTX tells of an orb ("//qwl orb ...", "//qwl orbof <slot> ..."): five numbers, each seconds in 0..ORB_TELL_MAX.
 #define ORB_TELL_NUMBERS     5
 #define ORB_TELL_MAX         3600.0
 
@@ -189,15 +189,18 @@ typedef struct orb_charge_s {
 
 static orb_charge_t orb_charges[ORB_SLOTS];
 
-// The local player's orb as KTX last told it, for the HUD. Plain data.
-static struct {
+// An orb as KTX last told it, for the HUD. Plain data.
+typedef struct orb_told_s {
 	qbool  on;                      // orb mode's on: told a state, not "off"
 	int    servercount;             // ...on this map (cl.servercount: small, so two servers can share one)...
 	char   server[MAX_OSPATH];      // ...of this server (QWL_Host_GameServer)
 	int    out;                     // QWL_ORB_NONE / _FLYING / _STUCK
 	double ready_at, burst_at;      // cl.time
 	float  cooldown, life;          // seconds
-} orb_told;
+} orb_told_t;
+
+static orb_told_t orb_told;                // the local player's ("//qwl orb")
+static orb_told_t orb_seen[MAX_CLIENTS];   // each player's, by slot, in a demo or QTV ("//qwl orbof")
 
 static vec3_t orb_fog_at;           // the last teleport fog that wasn't a landing by an orb...
 static double orb_fog_time = -1;    // ...and its cl.time
@@ -793,14 +796,16 @@ static qbool TellNumber(const char **s, float *v)
 	return true;
 }
 
-void QWL_Orb_Tell(const char *args)
+// A told state ("<ready in> <cooldown> <out> <left> <life>", or "off") into t, as of now on this server and map;
+// a line not understood leaves it off.
+static void Told_Read(orb_told_t *t, const char *args)
 {
 	float n[ORB_TELL_NUMBERS];   // ready in, cooldown, out, left, life
 	int i;
 
-	orb_told.on = false;
-	orb_told.servercount = cl.servercount;
-	QWL_Host_GameServer(orb_told.server, sizeof(orb_told.server));   // (the game's, also through a proxy)
+	t->on = false;
+	t->servercount = cl.servercount;
+	QWL_Host_GameServer(t->server, sizeof(t->server));   // (the game's, also through a proxy)
 	for (i = 0; i < ORB_TELL_NUMBERS; i++) {
 		if (!TellNumber(&args, &n[i]))
 			return;   // "off", or a line not understood: no HUD
@@ -808,27 +813,50 @@ void QWL_Orb_Tell(const char *args)
 	if (n[2] != QWL_ORB_NONE && n[2] != QWL_ORB_FLYING && n[2] != QWL_ORB_STUCK)
 		return;
 
-	orb_told.on = true;
-	orb_told.ready_at = cl.time + n[0];
-	orb_told.cooldown = n[1];
-	orb_told.out = (int)n[2];
-	orb_told.burst_at = cl.time + n[3];
-	orb_told.life = n[4];
+	t->on = true;
+	t->ready_at = cl.time + n[0];
+	t->cooldown = n[1];
+	t->out = (int)n[2];
+	t->burst_at = cl.time + n[3];
+	t->life = n[4];
+}
+
+void QWL_Orb_Tell(const char *args)
+{
+	Told_Read(&orb_told, args);
+}
+
+void QWL_Orb_TellOf(const char *args)
+{
+	char *end;
+	long slot = strtol(args, &end, 10);
+
+	if (end == args || slot < 0 || slot >= MAX_CLIENTS)
+		return;   // (no slot, or not a player's: nothing kept)
+	Told_Read(&orb_seen[slot], end);
 }
 
 qbool QWL_Orb_Hud(qwl_orb_hud_t *hud)
 {
 	char server[MAX_OSPATH];
+	const orb_told_t *t = &orb_told;
+	int track = Cam_TrackNum();
+
 	memset(hud, 0, sizeof(*hud));
+	if (cls.mvdplayback) {   // a demo or QTV: the tracked player's (none while flying free)
+		if (track < 0 || track >= MAX_CLIENTS)
+			return false;
+		t = &orb_seen[track];
+	}
 	QWL_Host_GameServer(server, sizeof(server));
-	if (!orb_told.on || orb_told.servercount != cl.servercount || strcmp(orb_told.server, server)
+	if (!t->on || t->servercount != cl.servercount || strcmp(t->server, server)
 			|| cls.state != ca_active || cl.intermission)
 		return false;   // (told on another server, or another map: not this one's)
 
-	hud->ready_in = (float)max(0, orb_told.ready_at - cl.time);
-	hud->cooldown = orb_told.cooldown;
-	hud->out = orb_told.out;
-	hud->left = orb_told.out == QWL_ORB_STUCK ? (float)max(0, orb_told.burst_at - cl.time) : 0;
-	hud->life = orb_told.life;
+	hud->ready_in = (float)max(0, t->ready_at - cl.time);
+	hud->cooldown = t->cooldown;
+	hud->out = t->out;
+	hud->left = t->out == QWL_ORB_STUCK ? (float)max(0, t->burst_at - cl.time) : 0;
+	hud->life = t->life;
 	return true;
 }
