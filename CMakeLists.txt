@@ -1,8 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
 
+option(EZQUAKE_SERVER_ONLY "Build the standalone dedicated server" OFF)
+if(EZQUAKE_SERVER_ONLY)
+    set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
+endif()
+
 project(ezquake C)
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT EZQUAKE_SERVER_ONLY)
     enable_language(OBJC)
 endif()
 
@@ -10,11 +15,10 @@ option(USE_SYSTEM_LIBS          "Use system libraries instead of VCPKG"       ON
 option(RENDERER_MODERN_OPENGL   "Enable modern OpenGL renderer"               ON)
 option(RENDERER_CLASSIC_OPENGL  "Enable classic OpenGL renderer"              ON)
 option(DEBUG_MEMORY_ALLOCATIONS "Enable debug prints for memory allocations" OFF)
-option(ANTILAG                  "Enable antilag 1 prototype protocol extensions (client-side)" ON)
 option(ENABLE_SANDBOX           "Enables application sandboxing (macOS)"      ON)
 option(ENABLE_LTO               "Enable Link Time Optimization"               ON)
 
-if(NOT RENDERER_CLASSIC_OPENGL AND NOT RENDERER_MODERN_OPENGL)
+if(NOT EZQUAKE_SERVER_ONLY AND NOT RENDERER_CLASSIC_OPENGL AND NOT RENDERER_MODERN_OPENGL)
     message(FATAL_ERROR "At least one of RENDERER_CLASSIC_OPENGL or RENDERER_MODERN_OPENGL must be enabled.")
 endif()
 
@@ -30,7 +34,9 @@ git_refresh_submodules()
 git_extract_version(git_version)
 
 # Xcode has its own LTO features.
-if(ENABLE_LTO AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(xcode_lto "$<IF:$<OR:$<CONFIG:Debug>,$<NOT:$<BOOL:${ENABLE_LTO}>>>,NO,YES>")
+elseif(ENABLE_LTO)
     check_ipo_supported(RESULT USE_LTO)
     if(USE_LTO)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
@@ -44,7 +50,15 @@ if(ENABLE_LTO)
     message("-- Link Time Optimization: Enabled")
 endif()
 
-if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+# QWLeague: the oldest Windows the client runs on, Windows 7 (SDL2's floor).
+# Ubuntu 22.04's mingw-w64 (our cross build and CI) defaults to XP, which hides
+# the getaddrinfo flags (AI_NUMERICSERV) upstream's IPv6 code uses.
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT MSVC)
+    add_compile_definitions(_WIN32_WINNT=0x0601)
+endif()
+
+# MSVC is also set for clang-cl, which takes MSVC-style flags
+if(MSVC)
     add_compile_options(
             /nologo
             /W3
@@ -69,8 +83,6 @@ else()
             -std=gnu89
 
             -Wall
-            -Wno-pointer-to-int-cast
-            -Wno-int-to-pointer-cast
             -Wno-strict-aliasing
             -Wno-deprecated-declarations
 
@@ -88,26 +100,26 @@ else()
     if(HAS_STRLCPY_STRLCAT_SIZE)
         add_compile_options("-Werror=strlcpy-strlcat-size")
     endif()
+    check_c_compiler_flag("-Wshift-sign-overflow" HAS_SHIFT_SIGN_OVERFLOW)
+    if(HAS_SHIFT_SIGN_OVERFLOW)
+        add_compile_options("-Werror=shift-sign-overflow")
+    endif()
+    # Level 2 also catches shifting into the sign bit, as clang's -Wshift-sign-overflow
+    check_c_compiler_flag("-Wshift-overflow=2" HAS_SHIFT_OVERFLOW_2)
+    if(HAS_SHIFT_OVERFLOW_2)
+        add_compile_options("-Werror=shift-overflow=2")
+    endif()
+    check_c_compiler_flag("-Wnull-pointer-subtraction" HAS_NULL_POINTER_SUBTRACTION)
+    if(HAS_NULL_POINTER_SUBTRACTION)
+        add_compile_options("-Werror=null-pointer-subtraction")
+    endif()
     check_c_compiler_flag("-Wformat-truncation" HAS_FORMAT_TRUNCATION)
     if(HAS_FORMAT_TRUNCATION)
         add_compile_options("-Wno-error=format-truncation" "-Wno-format-truncation")
     endif()
-    check_c_compiler_flag("-Wparentheses" HAS_PARENTHESIS)
-    if(HAS_PARENTHESIS)
-        add_compile_options("-Wno-parentheses")
-    endif()
-    check_c_compiler_flag("-Wmisleading-indentation" HAS_MISLEADING_INDENTATION)
-    if(HAS_MISLEADING_INDENTATION)
-        add_compile_options("-Wno-misleading-indentation")
-    endif()
-    # While not gnu89, it's in practice allowed by all supported compilers
-    check_c_compiler_flag("-Wtypedef-redefinition" HAS_TYPE_REDEFINITION)
-    if(HAS_TYPE_REDEFINITION)
-        add_compile_options("-Wno-typedef-redefinition")
-    endif()
     # Should mostly be fixed in mvdsv, and next sync can remove this
     check_c_compiler_flag("-Wshorten-64-to-32" HAS_SHORTEN_64_TO_32)
-    if(HAS_TYPE_REDEFINITION)
+    if(HAS_SHORTEN_64_TO_32)
         add_compile_options("-Wno-shorten-64-to-32")
     endif()
 
@@ -129,50 +141,6 @@ else()
 endif()
 
 find_library(MATH m)
-
-# Override by configuring with -DOpenGL_GL_PREFERENCE=GLVND
-if(NOT OpenGL_GL_PREFERENCE)
-    set(OpenGL_GL_PREFERENCE LEGACY)
-endif()
-find_package(OpenGL REQUIRED)
-find_package(Threads REQUIRED)
-
-# Args: target name, pkg-config name, vcpkg package name, vcpkg target name, extra args
-check_dependency(Expat    "expat"      "EXPAT"              "expat::expat"                 REQUIRED CONFIG)
-check_dependency(FreeType "freetype2"  "Freetype"           "Freetype::Freetype"           OPTIONAL)
-check_dependency(JPEG     "libjpeg"    "JPEG"               "JPEG::JPEG"                   REQUIRED)
-check_dependency(AVIF     "libavif"    "libavif"            "avif"                         OPTIONAL CONFIG)   # QWLeague: animated covers / frames (qwl_stream.c)
-check_dependency(Jansson  "jansson"    "jansson"            "jansson::jansson"             REQUIRED)
-check_dependency(MiniZip  "minizip"    "unofficial-minizip" "unofficial::minizip::minizip" REQUIRED)
-check_dependency(Opus     "opus"       "Opus"               "Opus::opus"                   REQUIRED CONFIG)   # QWLeague: voice chat (qwl_voice.c)
-check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-static"        REQUIRED)
-check_dependency(PNG      "libpng"     "PNG"                "PNG::PNG"                     REQUIRED)
-check_dependency(SDL2     "sdl2"       "SDL2"               "SDL2::SDL2-static"            REQUIRED)
-check_dependency(SndFile  "sndfile"    "SndFile"            "SndFile::sndfile"             REQUIRED)
-check_dependency(Speex    "speex"      "Speex"              "SPEEX::SPEEX"                 OPTIONAL)
-check_dependency(SpeexDSP "speexdsp"   "SpeexDSP"           "SPEEX::SPEEXDSP"              OPTIONAL)
-check_dependency(cURL     "libcurl"    "CURL"               "CURL::libcurl"                REQUIRED CONFIG)
-check_dependency(zlib     "zlib"       "ZLIB"               "ZLIB::ZLIB"                   REQUIRED)
-
-if(USE_SYSTEM_LIBS AND HAVE_MINIZIP)
-    find_path(EZQUAKE_MINIZIP_INCLUDE_DIR
-            NAMES unzip.h
-            HINTS ${MiniZip_INCLUDE_DIRS}
-            PATH_SUFFIXES minizip
-            REQUIRED
-    )
-endif()
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    find_library(FRAMEWORK_APPKIT AppKit REQUIRED)
-    find_library(FRAMEWORK_FOUNDATION Foundation REQUIRED)
-    find_library(FRAMEWORK_CORESERVICES CoreServices REQUIRED)
-    find_library(FRAMEWORK_GAMECONTROLLER GameController REQUIRED)
-endif()
-
-# Place special CMake targets in separate VS/Xcode folder
-set_property(GLOBAL PROPERTY USE_FOLDERS ON)
-set_property(GLOBAL PROPERTY VS_STARTUP_PROJECT "ezquake")
 
 set(SOURCE_DIR ${PROJECT_SOURCE_DIR}/src)
 
@@ -198,6 +166,7 @@ set(common_headers
         ${SOURCE_DIR}/q_shared.h
         ${SOURCE_DIR}/sha1.h
         ${SOURCE_DIR}/sha3.h
+        ${SOURCE_DIR}/sizebuf.h
         ${SOURCE_DIR}/version.h
         ${SOURCE_DIR}/vfs.h
         ${SOURCE_DIR}/vfs_tar.h
@@ -218,11 +187,11 @@ set(common
         ${SOURCE_DIR}/net_chan.c
         ${SOURCE_DIR}/parser.c
         ${SOURCE_DIR}/pmove.c
-        ${SOURCE_DIR}/pmove_weapon.c
         ${SOURCE_DIR}/pmovetst.c
         ${SOURCE_DIR}/q_shared.c
         ${SOURCE_DIR}/sha1.c
         ${SOURCE_DIR}/sha3.c
+        ${SOURCE_DIR}/sizebuf.c
         ${SOURCE_DIR}/version.c
         ${SOURCE_DIR}/vfs_doomwad.c
         ${SOURCE_DIR}/vfs_gzip.c
@@ -252,6 +221,7 @@ set(server_headers
         ${SOURCE_DIR}/progs.h
         ${SOURCE_DIR}/qwsvdef.h
         ${SOURCE_DIR}/server.h
+        ${SOURCE_DIR}/sv_broadcast.h
         ${SOURCE_DIR}/sv_log.h
         ${SOURCE_DIR}/sv_mod_frags.h
         ${SOURCE_DIR}/sv_world.h
@@ -265,6 +235,7 @@ set(server
         ${SOURCE_DIR}/pr_cmds.c
         ${SOURCE_DIR}/pr_edict.c
         ${SOURCE_DIR}/pr_exec.c
+        ${SOURCE_DIR}/sv_broadcast.c
         ${SOURCE_DIR}/sv_ccmds.c
         ${SOURCE_DIR}/sv_demo.c
         ${SOURCE_DIR}/sv_demo_misc.c
@@ -290,6 +261,104 @@ set(server
 source_group(TREE ${SOURCE_DIR} PREFIX "Source Files/server" FILES ${server})
 source_group(TREE ${SOURCE_DIR} PREFIX "Header Files/server" FILES ${server_headers})
 
+find_package(Threads REQUIRED)
+
+# Args: target name, pkg-config name, vcpkg package name, vcpkg target name, extra args
+check_dependency(MiniZip  "minizip"    "unofficial-minizip" "unofficial::minizip::minizip" REQUIRED)
+check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-static"        REQUIRED)
+check_dependency(cURL     "libcurl"    "CURL"               "CURL::libcurl"                REQUIRED CONFIG)
+check_dependency(zlib     "zlib"       "ZLIB"               "ZLIB::ZLIB"                   REQUIRED)
+
+if(USE_SYSTEM_LIBS AND HAVE_MINIZIP)
+    find_path(EZQUAKE_MINIZIP_INCLUDE_DIR
+            NAMES unzip.h
+            HINTS ${MiniZip_INCLUDE_DIRS}
+            PATH_SUFFIXES minizip
+            REQUIRED
+    )
+endif()
+
+if(EZQUAKE_SERVER_ONLY)
+    if(WIN32)
+        set(server_system
+                ${SOURCE_DIR}/localtime_win.c
+                ${SOURCE_DIR}/sv_sys_win.c
+                ${SOURCE_DIR}/sys_win_shared.c
+        )
+    elseif(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+        set(server_system
+                ${SOURCE_DIR}/localtime_posix.c
+                ${SOURCE_DIR}/sv_sys_posix.c
+                ${SOURCE_DIR}/sys_posix.c
+        )
+    else()
+        message(FATAL_ERROR "The standalone server supports Linux, macOS and Windows.")
+    endif()
+
+    add_executable(ezquakesv
+            ${common}
+            ${server}
+            ${SOURCE_DIR}/central.c
+            ${server_system}
+            ${SOURCE_DIR}/utils.c
+    )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set_target_properties(ezquakesv PROPERTIES XCODE_ATTRIBUTE_LLVM_LTO "${xcode_lto}")
+    endif()
+    target_include_directories(ezquakesv PRIVATE
+            ${QWPROT_SOURCE_DIR}
+            ${EZQUAKE_MINIZIP_INCLUDE_DIR}
+    )
+    target_compile_definitions(ezquakesv PRIVATE
+            SERVERONLY USE_PR2 SV_HAS_CSQC WITH_NQPROGS WITH_VOICECHAT WWW_INTEGRATION
+            WITH_ZIP WITH_ZLIB PCRE2_CODE_UNIT_WIDTH=8
+            BUILDSTRING="${CMAKE_SYSTEM_NAME}" CPUSTRING="${CMAKE_SYSTEM_PROCESSOR}"
+    )
+    target_link_libraries(ezquakesv PRIVATE
+            git_version ${CMAKE_DL_LIBS}
+            Dep::PCRE2 Dep::cURL Dep::zlib Dep::MiniZip Threads::Threads
+            $<$<PLATFORM_ID:Windows>:ws2_32;shell32>
+    )
+    if(MATH AND NOT MSVC)
+        target_link_libraries(ezquakesv PRIVATE ${MATH})
+    endif()
+    return()
+endif()
+
+# Override by configuring with -DOpenGL_GL_PREFERENCE=GLVND
+if(NOT OpenGL_GL_PREFERENCE)
+    set(OpenGL_GL_PREFERENCE LEGACY)
+endif()
+find_package(OpenGL REQUIRED)
+
+check_dependency(Expat    "expat"      "EXPAT"              "expat::expat"                 REQUIRED CONFIG)
+check_dependency(FreeType "freetype2"  "Freetype"           "Freetype::Freetype"           OPTIONAL)
+check_dependency(JPEG     "libjpeg"    "JPEG"               "JPEG::JPEG"                   REQUIRED)
+check_dependency(AVIF     "libavif"    "libavif"            "avif"                         OPTIONAL CONFIG)   # QWLeague: animated covers / frames (qwl_stream.c)
+check_dependency(Jansson  "jansson"    "jansson"            "jansson::jansson"             REQUIRED)
+check_dependency(Opus     "opus"       "Opus"               "Opus::opus"                   REQUIRED CONFIG)   # QWLeague: voice chat (qwl_voice.c) needs it, with or without Speex
+check_dependency(PNG      "libpng"     "PNG"                "PNG::PNG"                     REQUIRED)
+check_dependency(SDL2     "sdl2"       "SDL2"               "SDL2::SDL2-static"            REQUIRED)
+check_dependency(SndFile  "sndfile"    "SndFile"            "SndFile::sndfile"             REQUIRED)
+check_dependency(Speex    "speex"      "Speex"              "SPEEX::SPEEX"                 OPTIONAL)
+check_dependency(SpeexDSP "speexdsp"   "SpeexDSP"           "SPEEX::SPEEXDSP"              OPTIONAL)
+
+# Voice chat sends with Opus and plays Speex from older clients, so it needs all three
+if(HAVE_SPEEX AND HAVE_SPEEXDSP AND NOT HAVE_OPUS)
+    message(FATAL_ERROR "Opus not found: voice chat (Speex and SpeexDSP were found) needs it")
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    find_library(FRAMEWORK_APPKIT AppKit REQUIRED)
+    find_library(FRAMEWORK_FOUNDATION Foundation REQUIRED)
+    find_library(FRAMEWORK_CORESERVICES CoreServices REQUIRED)
+    find_library(FRAMEWORK_GAMECONTROLLER GameController REQUIRED)
+endif()
+
+# Place special CMake targets in separate VS/Xcode folder
+set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+set_property(GLOBAL PROPERTY VS_STARTUP_PROJECT "ezquake")
+
 if(RENDERER_MODERN_OPENGL OR RENDERER_CLASSIC_OPENGL)
     set(SHARED_GLSL_DIR ${SOURCE_DIR}/glsl/shared)
     add_resources(shaders_shared
@@ -306,6 +375,8 @@ if(RENDERER_MODERN_OPENGL)
             ${MODERN_GLSL_DIR}/constants.glsl
             ${MODERN_GLSL_DIR}/draw_aliasmodel.fragment.glsl
             ${MODERN_GLSL_DIR}/draw_aliasmodel.vertex.glsl
+            ${MODERN_GLSL_DIR}/draw_scenetris.fragment.glsl
+            ${MODERN_GLSL_DIR}/draw_scenetris.vertex.glsl
             ${MODERN_GLSL_DIR}/draw_sprites.fragment.glsl
             ${MODERN_GLSL_DIR}/draw_sprites.vertex.glsl
             ${MODERN_GLSL_DIR}/draw_world.fragment.glsl
@@ -357,6 +428,7 @@ if(RENDERER_MODERN_OPENGL)
             ${SOURCE_DIR}/glm_performance.c
             ${SOURCE_DIR}/glm_rmain.c
             ${SOURCE_DIR}/glm_rsurf.c
+            ${SOURCE_DIR}/glm_scenetris.c
             ${SOURCE_DIR}/glm_sdl.c
             ${SOURCE_DIR}/glm_sprite.c
             ${SOURCE_DIR}/glm_sprite3d.c
@@ -422,6 +494,7 @@ if(RENDERER_CLASSIC_OPENGL)
             ${SOURCE_DIR}/glc_misc.c
             ${SOURCE_DIR}/glc_particles.c
             ${SOURCE_DIR}/glc_performance.c
+            ${SOURCE_DIR}/glc_scenetris.c
             ${SOURCE_DIR}/glc_sdl.c
             ${SOURCE_DIR}/glc_sky.c
             ${SOURCE_DIR}/glc_sprite3d.c
@@ -487,11 +560,14 @@ set(common_renderer_headers
         ${SOURCE_DIR}/r_lightmaps_internal.h
         ${SOURCE_DIR}/r_local.h
         ${SOURCE_DIR}/r_matrix.h
+        ${SOURCE_DIR}/r_part_script.h
+        ${SOURCE_DIR}/r_part_script_local.h
         ${SOURCE_DIR}/r_particles_qmb.h
         ${SOURCE_DIR}/r_performance.h
         ${SOURCE_DIR}/r_program.h
         ${SOURCE_DIR}/r_renderer.h
         ${SOURCE_DIR}/r_renderer_structure.h
+        ${SOURCE_DIR}/r_scenetris.h
         ${SOURCE_DIR}/r_shared.h
         ${SOURCE_DIR}/r_sprite3d.h
         ${SOURCE_DIR}/r_sprite3d_internal.h
@@ -537,6 +613,14 @@ set(common_renderer
         ${SOURCE_DIR}/r_netgraph.c
         ${SOURCE_DIR}/r_palette.c
         ${SOURCE_DIR}/r_part.c
+        ${SOURCE_DIR}/r_part_script.c
+        ${SOURCE_DIR}/r_part_script_decal.c
+        ${SOURCE_DIR}/r_part_script_effectinfo.c
+        ${SOURCE_DIR}/r_part_script_parse.c
+        ${SOURCE_DIR}/r_part_script_spawn.c
+        ${SOURCE_DIR}/r_part_script_surface.c
+        ${SOURCE_DIR}/r_part_script_trail.c
+        ${SOURCE_DIR}/r_part_script_update.c
         ${SOURCE_DIR}/r_part_trails.c
         ${SOURCE_DIR}/r_particles_qmb.c
         ${SOURCE_DIR}/r_particles_qmb_spawn.c
@@ -546,6 +630,7 @@ set(common_renderer
         ${SOURCE_DIR}/r_rlight.c
         ${SOURCE_DIR}/r_rmain.c
         ${SOURCE_DIR}/r_rmisc.c
+        ${SOURCE_DIR}/r_scenetris.c
         ${SOURCE_DIR}/r_sprite3d.c
         ${SOURCE_DIR}/r_sprites.c
         ${SOURCE_DIR}/r_states.c
@@ -969,7 +1054,7 @@ source_group(TREE ${SOURCE_DIR} PREFIX "Header Files/client" FILES ${client_head
 
 set(sys_headers ${SOURCE_DIR}/localtime.h)
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    set(sys ${SOURCE_DIR}/localtime_win.c)
+    set(sys ${SOURCE_DIR}/localtime_win.c ${SOURCE_DIR}/sys_win_shared.c)
 else()
     set(sys
             ${SOURCE_DIR}/localtime_posix.c
@@ -1073,6 +1158,7 @@ target_compile_definitions(ezquake PRIVATE
 
         JSS_CAM
         USE_PR2
+        SV_HAS_CSQC
         WITH_NQPROGS
 
         $<$<BOOL:${DEBUG_MEMORY_ALLOCATIONS}>:DEBUG_MEMORY_ALLOCATIONS>
@@ -1093,13 +1179,6 @@ target_compile_definitions(ezquake PRIVATE
         $<$<BOOL:${HAVE_AVIF}>:QWL_HAVE_AVIF>
 
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:WITH_SPEEX>
-
-        # antilag 1 prototype protocol extensions; values must match the
-        # commented-out defines in src/qwprot/src/protocol.h (shared with
-        # mvdsv, hence supplied from the compile command for client builds)
-        $<$<BOOL:${ANTILAG}>:MVD_PEXT1_WEAPONPREDICTION=128>
-        $<$<BOOL:${ANTILAG}>:MVD_PEXT1_SIMPLEPROJECTILE=256>
-        $<$<BOOL:${ANTILAG}>:FTE_PEXT_ACCURATETIMINGS=0x00000040>
 
         PCRE2_CODE_UNIT_WIDTH=8
 )
@@ -1135,6 +1214,7 @@ target_link_libraries(ezquake PRIVATE
 
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:Dep::Speex>
         $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:Dep::SpeexDSP>
+        $<$<AND:$<BOOL:${HAVE_SPEEX}>,$<BOOL:${HAVE_SPEEXDSP}>>:Dep::Opus>
 
         OpenGL::GL
         Threads::Threads
@@ -1192,7 +1272,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
             XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER               "com.ezquake.ezQuake"
             XCODE_ATTRIBUTE_MARKETING_VERSION                       "${version}"
             XCODE_ATTRIBUTE_CURRENT_PROJECT_VERSION                 "${version}"
-            XCODE_ATTRIBUTE_LLVM_LTO                                $<IF:$<OR:$<CONFIG:Debug>,$<NOT:$<BOOL:${ENABLE_LTO}>>>,NO,Monolithic>
+            XCODE_ATTRIBUTE_LLVM_LTO                                "${xcode_lto}"
             XCODE_ATTRIBUTE_GCC_OPTIMIZATION_LEVEL                  $<IF:$<CONFIG:Debug>,0,3>
             XCODE_ATTRIBUTE_DEAD_CODE_STRIPPING                     YES
             XCODE_ATTRIBUTE_GENERATE_INFOPLIST_FILE                 YES
@@ -1213,3 +1293,39 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         )
     endif()
 endif()
+
+# clang-cl objects are linked by the linker directly rather than through the clang
+# driver, so the sanitizer runtime libraries and DLL aren't located automatically.
+# The runtime directory is taken from where clang finds the DLL, since
+# -print-runtime-dir names the per-target directory even when the runtime is
+# installed in lib/windows.
+if(MSVC AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(CLANG_ASAN_DLL_NAME clang_rt.asan_dynamic-x86_64.dll)
+    else()
+        set(CLANG_ASAN_DLL_NAME clang_rt.asan_dynamic-i386.dll)
+    endif()
+    execute_process(
+            COMMAND ${CMAKE_C_COMPILER} /clang:-print-file-name=${CLANG_ASAN_DLL_NAME}
+            OUTPUT_VARIABLE CLANG_ASAN_DLL
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+    )
+    file(TO_CMAKE_PATH "${CLANG_ASAN_DLL}" CLANG_ASAN_DLL)
+
+    # -print-file-name echoes the bare name back when the file isn't found
+    if(IS_ABSOLUTE "${CLANG_ASAN_DLL}" AND EXISTS "${CLANG_ASAN_DLL}")
+        get_filename_component(CLANG_RUNTIME_DIR "${CLANG_ASAN_DLL}" DIRECTORY)
+        target_link_directories(ezquake PRIVATE "${CLANG_RUNTIME_DIR}")
+        add_custom_command(TARGET ezquake POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CLANG_ASAN_DLL}" "$<TARGET_FILE_DIR:ezquake>"
+        )
+    endif()
+endif()
+
+# Plays the demo named by EZQUAKE_BASEDIR and EZQUAKE_DEMO, see cmake/RunDemo.cmake
+enable_testing()
+add_test(NAME timedemo
+        COMMAND ${CMAKE_COMMAND} -DEZQUAKE=$<TARGET_FILE:ezquake> -P ${PROJECT_SOURCE_DIR}/cmake/RunDemo.cmake
+)
+set_tests_properties(timedemo PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")

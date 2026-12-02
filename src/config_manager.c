@@ -58,19 +58,19 @@ extern qbool		sb_showscores, sb_showteamscores;
 extern cvar_t		cl_teamtopcolor, cl_teambottomcolor, cl_enemytopcolor, cl_enemybottomcolor;
 extern char		allskins[MAX_OSPATH];
 
-cvar_t	cfg_save_unchanged	=	{"cfg_save_unchanged", "0"};
-cvar_t	cfg_save_userinfo	=	{"cfg_save_userinfo", "2"};
-cvar_t	cfg_save_onquit		=	{"cfg_save_onquit", "0"};
-cvar_t	cfg_save_cvars		=	{"cfg_save_cvars", "1"};
-cvar_t	cfg_save_aliases	=	{"cfg_save_aliases", "1"};
-cvar_t	cfg_save_cmds		=	{"cfg_save_cmds", "1"};
-cvar_t	cfg_save_binds		=	{"cfg_save_binds", "1"};
-cvar_t	cfg_save_sysinfo	=	{"cfg_save_sysinfo", "0"};
-cvar_t	cfg_save_cmdline	=	{"cfg_save_cmdline", "1"};
-cvar_t	cfg_backup			=	{"cfg_backup", "0"};
-cvar_t	cfg_legacy_exec		=	{"cfg_legacy_exec", "1"};
-cvar_t  cfg_use_home		=	{"cfg_use_home", "0"};
-cvar_t  cfg_use_gamedir		=	{"cfg_use_gamedir", "0"};
+cvar_t	cfg_save_unchanged	=	{"cfg_save_unchanged", "0", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_userinfo	=	{"cfg_save_userinfo", "2", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_onquit		=	{"cfg_save_onquit", "0", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_cvars		=	{"cfg_save_cvars", "1", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_aliases	=	{"cfg_save_aliases", "1", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_cmds		=	{"cfg_save_cmds", "1", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_binds		=	{"cfg_save_binds", "1", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_sysinfo	=	{"cfg_save_sysinfo", "0", CVAR_NOTFROMSERVER};
+cvar_t	cfg_save_cmdline	=	{"cfg_save_cmdline", "1", CVAR_NOTFROMSERVER};
+cvar_t	cfg_backup			=	{"cfg_backup", "0", CVAR_NOTFROMSERVER};
+cvar_t	cfg_legacy_exec		=	{"cfg_legacy_exec", "1", CVAR_NOTFROMSERVER};
+cvar_t  cfg_use_home		=	{"cfg_use_home", "0", CVAR_NOTFROMSERVER};
+cvar_t  cfg_use_gamedir		=	{"cfg_use_gamedir", "0", CVAR_NOTFROMSERVER};
 
 /************************************ DUMP FUNCTIONS ************************************/
 
@@ -754,22 +754,17 @@ static void Config_PrintPreamble(FILE *f)
 // Executes default.cfg as long as it isn't the one from pak0.pak or nQuake's default (which is executed from autoexec.cfg ...)
 void Cfg_ExecuteDefaultConfig(void)
 {
-	flocation_t loc;
+	const char *search_path;
+	vfsfile_t *file = FS_OpenGameConfig("default.cfg", &search_path);
 
-	if (FS_FLocateFile("default.cfg", FSLFRT_IFFOUND, &loc)) {
-		char pak0default[MAX_OSPATH];
-		char nquakedefault[MAX_OSPATH];
-
-		strlcpy(pak0default, com_basedir, sizeof(pak0default));
-		strlcat(pak0default, "/id1/pak0.pak/default.cfg", sizeof(pak0default));
-
-		strlcpy(nquakedefault, com_basedir, sizeof(nquakedefault));
-		strlcat(nquakedefault, "/qw/nquake.pk3", sizeof(nquakedefault));
-
-		if (strcasecmp(pak0default, loc.rawname) && strcasecmp(nquakedefault, loc.rawname)) {
-			Cbuf_AddText("exec default.cfg\n");
-		}
+	if (!file) {
+		return;
 	}
+	if (strcasecmp(search_path, va("%s/id1/pak0.pak", com_basedir)) &&
+	    strcasecmp(search_path, va("%s/qw/nquake.pk3", com_basedir))) {
+		Cbuf_AddText("exec default.cfg\n");
+	}
+	VFS_CLOSE(file);
 }
 
 static void ResetConfigs(qbool explicit_reset, qbool read_legacy_configs)
@@ -788,7 +783,7 @@ static void ResetConfigs(qbool explicit_reset, qbool read_legacy_configs)
 		Cbuf_AddText("cl_warncmd 0\n");
 		Cfg_ExecuteDefaultConfig();
 		Cbuf_Execute();
-		if ((v = FS_OpenVFS("autoexec.cfg", "rb", FS_ANY))) {
+		if ((v = FS_OpenGameConfig("autoexec.cfg", NULL))) {
 			Cbuf_AddText("exec autoexec.cfg\n");
 			VFS_CLOSE(v);
 		}

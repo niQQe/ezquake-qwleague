@@ -19,7 +19,6 @@ CMDLINE_DEF(client_allowmultipleclients, "-allowmultiple"),
 CMDLINE_DEF(client_unaccelerated_visuals, "-no-accel-visuals"),
 CMDLINE_DEF(client_printopenglextensions, "-gl_ext"),
 CMDLINE_DEF(client_gamma, "-gamma"),
-CMDLINE_DEF(client_nohardwaregamma, "-nohwgamma"),
 CMDLINE_DEF(client_oldgammabehaviour, "-oldgamma"),
 CMDLINE_DEF(client_windowedmode, "-window"),
 CMDLINE_DEF(client_startwindowed, "-startwindowed"),
@@ -47,16 +46,19 @@ CMDLINE_DEF(client_nomultibind, "-r-nomultibind"),
 CMDLINE_DEF(client_no_amd_fix, "-r-no-amd-fix"),
 
 CMDLINE_DEF(filesystem_basedir, "-basedir"),
+#ifndef SERVERONLY
 CMDLINE_DEF(filesystem_nohome, "-nohome"),
 CMDLINE_DEF(filesystem_userdir, "-userdir"),
-CMDLINE_DEF(filesystem_game, "-game"),
 CMDLINE_DEF(filesystem_data, "-data"),
+#endif
+CMDLINE_DEF(filesystem_game, "-game"),
 
 CMDLINE_DEF(host_memory_minimum, "-minmemory"),
 CMDLINE_DEF(host_memory_kb, "-heapsize"),
 CMDLINE_DEF(host_memory_mb, "-mem"),
 
 CMDLINE_DEF(net_ipaddress, "-ip"),
+CMDLINE_DEF(net_ip6address, "-ip6"),
 CMDLINE_DEF(net_clientport, "-clientport"),
 CMDLINE_DEF(net_serverport, "-port"),
 
@@ -68,5 +70,8 @@ CMDLINE_DEF(server_progtype, "-progtype"),
 CMDLINE_DEF(server_enablecheats, "-cheats"),
 CMDLINE_DEF(server_enablelocalcommand, "-enablelocalcommand"),
 CMDLINE_DEF(server_democache_kb, "-democache"),
+#if defined(SERVERONLY) && !defined(_WIN32)
+CMDLINE_DEF(server_daemon, "-d"),
+#endif
 // leave trailing ,
 

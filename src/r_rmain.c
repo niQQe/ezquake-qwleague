@@ -817,7 +817,7 @@ static void R_Clear(void)
 	// This used to cause a bug with some graphics cards when
 	// in multiview mode. It would clear all but the last
 	// drawn views.
-	clear_color |= (!cl_multiview.integer && (gl_clear.integer || (!vid_hwgamma_enabled && v_contrast.value > 1)));
+	clear_color |= (!cl_multiview.integer && (gl_clear.integer || v_contrast.value > 1));
 
 	// If outside level or in wall, sky is usually visible
 	clear_color |= (r_viewleaf->contents == CONTENTS_SOLID && (R_UseModernOpenGL() || r_fastsky.integer));
@@ -893,6 +893,7 @@ void R_RenderView(void)
 
 	// Render billboards
 	renderer.Draw3DSpritesInline();
+	renderer.DrawSceneTrisInline();
 
 	// Draw 3D hud elements
 	R_Render3DHud();
@@ -928,7 +929,8 @@ qbool R_CanDrawSimpleItem(entity_t* e)
 static qbool R_DrawTrySimpleItem(entity_t* ent)
 {
 	int sprtype = gl_simpleitems_orientation.integer;
-	float sprsize = bound(1, gl_simpleitems_size.value, 16), autorotate;
+	float scale = R_EntityScale(ent);
+	float sprsize = bound(1, gl_simpleitems_size.value, 16) * scale, autorotate;
 	texture_ref simpletexture;
 	vec3_t right, up, org, offset;
 	int skin;
@@ -980,7 +982,7 @@ static qbool R_DrawTrySimpleItem(entity_t* ent)
 
 		VectorSubtract(ent->model->maxs, ent->model->mins, offset);
 		offset[2] = 0;
-		VectorMA(org, 0.5, offset, org);
+		VectorMA(org, 0.5 * scale, offset, org);
 
 		if (cl_model_bobbing.value) {
 			org[2] += sin(autorotate / 90 * M_PI) * 5 + 5;
@@ -1101,11 +1103,23 @@ static void R_DrawEntitiesOnList(visentlist_t *vislist, visentlist_entrytype_t t
 	}
 }
 
+// With the software palette the post-process shader applies the view blend.
+// With vid_framebuffer 2 the HUD has its own layer and stays on top of the
+// blend; otherwise the HUD is already in the image and gets blended too.
+// Multiview draws a quad over each view instead, since the shader runs once
+// per frame and every view has its own blend. Team Fortress also keeps the
+// quad: a flash grenade blends the view almost opaque white, and the quad
+// keeps the HUD readable on top of it.
+qbool R_PostProcessViewBlend(void)
+{
+	extern cvar_t vid_software_palette;
+
+	return vid_software_palette.integer && !cl_multiview.integer && !cl.teamfortress;
+}
+
 void R_PolyBlend(void)
 {
-	extern cvar_t gl_hwblend;
-
-	if (vid_hwgamma_enabled && gl_hwblend.value && !cl.teamfortress) {
+	if (R_PostProcessViewBlend()) {
 		return;
 	}
 	if (!v_blend[3]) {
@@ -1132,7 +1146,9 @@ static void R_DrawEntities(void)
 	R_TraceEnterNamedRegion("R_DrawEntities");
 
 	R_Sprite3DInitialiseBatch(SPRITE3D_ENTITIES, r_state_sprites_textured, null_texture_reference, 0, r_primitive_triangle_strip);
-	qsort(cl_visents.list, cl_visents.count, sizeof(cl_visents.list[0]), R_DrawEntitiesSorter);
+	if (cl_visents.count > 1) {
+		qsort(cl_visents.list, cl_visents.count, sizeof(cl_visents.list[0]), R_DrawEntitiesSorter);
+	}
 	for (ent_type = 0; ent_type < visent_max; ++ent_type) {
 		if (ent_type == visent_alpha) {
 			// Transluscent before translucent entities, but after opaque ones.

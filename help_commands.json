@@ -159,7 +159,8 @@
     "system-generated": true
   },
   "acc_create": {
-    "system-generated": true
+    "description": "Creates a local password account or an IP account. An IPv6 account matches the verified realip and accepts an exact address or a CIDR prefix from /1 to /128. The most specific matching IPv6 account takes precedence. IPv6 entries are saved in canonical form. Keep a copy of the accounts file before adding IPv6 entries if you may need to run an older server.",
+    "syntax": "<login> [<password>] | <address[/prefix]> <username>"
   },
   "acc_list": {
     "system-generated": true
@@ -606,7 +607,8 @@
     "syntax": "<expression>"
   },
   "exec": {
-    "description": "Executes a config file from \\qw, \\id1 or \\ezquake. The companion command `serverexec` runs the same script routed to the server command buffer (`cbuf_server`) instead of the main client buffer -- useful for sending commands that should execute on the server side in listen-server builds."
+    "description": "Executes a config file. Names such as `match.cfg` or `configs/match.cfg` are looked up in mounted game directories and archives. If the file is missing and the name has no extension, `exec` tries again with `.cfg` appended. In the client, paths starting with `./` or `../` are relative to the working directory, normally `basedir`. Use `exec ./match.cfg` for a file in the base directory or `exec ./qw/match.cfg` to select the copy in its `qw` subdirectory. `exec qw/match.cfg` searches for `qw/match.cfg` inside the mounted game paths. An absolute path opens the named file directly. Move a root-level `autoexec.cfg` into a mounted game directory such as `qw` to keep loading it automatically. The standalone server searches mounted directories and archives only. On a listen server, `serverexec` sends the script to the server command buffer. Files with an extension listed in `cl_allow_downloads` and temporary download files ending in `.tmp` are blocked.",
+    "syntax": "<filename>"
   },
   "f_modified": {
     "description": "All the usual dm models, sounds, palettes etc are included in the check.\nIn Team Fortress the TF flag, dispensers and sentry guns are also checked. There is also an f_modified command which will print your f_modified response.",
@@ -676,6 +678,9 @@
   "fs_dir": {
     "description": "Lists files in the VFS under a given directory, with optional filtering and display options. Usage: `fs_dir <directory> [file_suffix] [hidedir] [hideext] [hidesize]`. `<directory>` is a path within the VFS search path; an optional `<file_suffix>` filters results to files with that extension. Display flags: hidedir removes the directory prefix from each filename; hideext strips the file extension; hidesize suppresses the file size column. Each matching entry is printed with its size in bytes unless hidesize is set. Legacy alias: `dir`."
   },
+  "fs_flush": {
+    "description": "Marks the game file index for rebuilding on the next cached lookup. Use this after adding or removing files in a mounted directory."
+  },
   "fs_loadpak": {
     "description": "Attempts to load one or more .pak files into the virtual filesystem search path. Usage: `fs_loadpak <pakname> [<pakname> ...]`. Each `<pakname>` is tried first as a bare path, then under ezquake/, qw/, and id1/ with a .pak extension appended. Note: the add operation is currently stubbed out (VFS-FIXME in source) and will always report failure; only fs_removepak reliably changes the active pak set. Cannot be used while connected to a server. Legacy alias: `loadpak`."
   },
@@ -689,7 +694,7 @@
     "description": "Removes one or more .pak files from the virtual filesystem search path. Usage: `fs_removepak <pakname> [<pakname> ...]`. Each `<pakname>` is tried under ezquake/, qw/, and id1/ with a .pak extension; bare paths are NOT accepted for removal (to prevent accidental removal of generic names like 'pak'). The first successful match is removed and the file cache is flushed. Cannot be used while connected to a server. Legacy alias: `removepak`."
   },
   "fs_restart": {
-    "description": "Reloads all pack files in the current search path, rebuilding the VFS from scratch. Usage: `fs_restart [flags]`. With no argument (or 0), reloads all pack types (pak, pk3, pk4, doomwad, paklst). An optional numeric flags argument selects a subset of pack types to reload (bitmask: 2=pak, 4=pk3, 8=pk4, 16=doomwad, 32=paklst). If connected to a server, the client disconnects and reconnects automatically. Prints the resulting search path after reload (equivalent to fs_path)."
+    "description": "Reloads all pack files in the current search path, rebuilding the VFS from scratch. Usage: `fs_restart [flags]`. With no argument (or 0), reloads all pack types (pak, pk3, pk4, doomwad, paklst). An optional numeric flags argument selects a subset of pack types to reload (bitmask: 2=pak, 4=pk3, 8=pk4, 16=doomwad, 32=paklst). If connected to a server, the client disconnects and reconnects automatically; in a local game, the game ends and its map is started again. Prints the resulting search path after reload (equivalent to fs_path)."
   },
   "fs_search": {
     "description": "Search the filesystem cache by suffix."
@@ -703,8 +708,7 @@
     "remarks": "This command can be specified while a game is in progress, after the current map ends this command will take effect."
   },
   "gamma": {
-    "description": "You can edit brightness.",
-    "remarks": "This is a shortcut for sw_gamma in vga and gl_gamma in gl."
+    "description": "Legacy alias for the cvar `gl_gamma`. Gamma applied to the rendered framebuffer (range 0.3 to 3) when `vid_software_palette` is 1. Prefer `gl_gamma` in new configs."
   },
   "give": {
     "description": "Give user a certain amount of an item.\nItems:\n1 - Axe\n2 - Shotgun\n3 - Double-Barrelled Shotgun\n4 - Nailgun\n5 - Super Nailgun\n6 - Grenade Launcher\n7 - Rocket Launcher\n8 - ThunderBolt\nC - Cells\nH - Health\nN - Nails\nR - Rockets\nS - Shells\n\nExamples:\ngive 1234 R 99\n - gives 99 rockets to user 1234\ngive 1234 7\n - gives the rocket launcher to user 1234",
@@ -1328,6 +1332,13 @@
   },
   "qwurl": {
     "description": "Connects to a server or QTV stream using a qw:// URL. Usage: `qwurl <qw://host[:port][/command]>`. The URL must start with qw://. The optional path component selects the action: omitted or \"join\" or \"connect\" joins as a player; \"spectate\" or \"observe\" joins as a spectator; \"qtv[/password]\" connects to a QTV proxy. A challenge response path (\"challenge?...\") is also handled internally. Semicolons in the URL are rejected to prevent command injection. Example: `qwurl qw://qw.server.se:27500/spectate`."
+  },
+  "r_partinfo": {
+    "description": "Lists the loaded scripted particle sets, marking those that were not found, and the number of effect types they define, then each effect with live particles, beams or decals, marking those whose particles test for collisions with (+traceline), and finally the number of live and free particles, beam segments and decals."
+  },
+  "r_partredirect": {
+    "description": "Makes a scripted particle effect name use another effect, for example r_partredirect TE_EXPLOSION TE_TAREXPLOSION. Without arguments, lists the redirects; with one, shows where that name is redirected. An empty or identical <to> removes the redirect. A redirect may lead to another, up to 5 in a row. Particle sets can add redirects too; theirs last until the sets reload, and a redirect made with this command replaces a set's and is never replaced by one.",
+    "syntax": "[<from> [<to>]]"
   },
   "radar": {
     "description": "HUD element showing a map overview.",
@@ -2055,7 +2066,7 @@
     "description": "Lists all SDL2 display outputs available to the system, printing each one as an index and display name (e.g. \"0: Generic PnP Monitor\"). Useful when configuring multi-monitor setups to identify the correct display index for vid_displayindex or similar cvars."
   },
   "vid_framebuffer_palette": {
-    "description": "Legacy alias for the cvar `vid_software_palette`. Set to 0 to use hardware gamma (classic style), 1 to adjust gamma in post-processing. Prefer `vid_software_palette` in new configs."
+    "description": "Legacy alias for the cvar `vid_software_palette`. Set to 0 to leave `gl_gamma` unapplied and apply `gl_contrast` by drawing over the screen, 1 to apply both in post-processing. Prefer `vid_software_palette` in new configs."
   },
   "vid_fullscreen": {
     "description": "This command will switch to a fullscreen video mode specified in the \"vid_fullscreen_mode\" variable."
@@ -2089,6 +2100,9 @@
   },
   "vminfo": {
     "description": "Prints diagnostic information about all registered PR2 virtual machines to the server console. For each VM slot with a loaded module it reports the module name and execution type (native, compiled-on-load, or interpreted), followed by the code segment length, instruction table length, and data segment size in bytes. Useful for confirming which game VM is active and whether it was JIT-compiled or run in bytecode mode."
+  },
+  "voip_volume": {
+    "description": "Sets how loud a player's voice chat plays (`voip_volume <name|userid> [0-2]`): 0 silences them, 1 is normal, 2 is twice as loud. With no volume, prints the current one. The setting follows the player's name in that slot and is not saved across sessions."
   },
   "wait": {
     "description": "Adds one wait frame."

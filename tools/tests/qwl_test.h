@@ -16,7 +16,7 @@ isn't there (gcc), or by libFuzzer itself (clang -fsanitize=fuzzer, CI).
 extern int qwl_test_failures, qwl_test_checks;
 extern int qwl_test_table_full;   // QWL_TableFull calls the stub engine saw
 extern double qwl_test_clock;     // seconds the stub engine's clock is put forward (the fuzzers make everything due)
-extern int qwl_test_reloads;      // the stub engine's FS_ReloadPackFilesKeepGamedir calls
+extern int qwl_test_reloads;      // the stub engine's FS_ReloadPackFiles calls
 extern char qwl_test_cbuf[256];   // ...and what its Cbuf_AddText was given, in turn
 
 #define CHECK(cond) do { \

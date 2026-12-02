@@ -31,9 +31,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_matrix.h"
 #include "pmove.h"
 
-#ifdef X11_GAMMA_WORKAROUND
-#include "tr_types.h"
-#endif
 #include "r_local.h"
 #include "r_renderer.h"
 #include "r_brushmodel.h"
@@ -81,9 +78,6 @@ cvar_t	crosshaircolor = {"crosshaircolor", "255 0 0", CVAR_COLOR};
 cvar_t	crosshairsize	= {"crosshairsize", "1"};
 cvar_t  cl_crossx = {"cl_crossx", "0"};
 cvar_t  cl_crossy = {"cl_crossy", "0"};
-
-// gamma updates are expensive in hw: update at lower fps, otherwise drops are severe
-static cvar_t vid_hwgamma_fps = { "vid_hwgamma_fps", "60" };
 
 // QW262: less flash grenade effect in demos
 cvar_t cl_demoplay_flash       = { "cl_demoplay_flash",      "0.33" };
@@ -255,16 +249,10 @@ cshift_t	cshift_slime = { {0,25,5}, 150 };
 cshift_t	cshift_lava = { {255,80,0}, 150 };
 
 cvar_t		gl_cshiftpercent = {"gl_cshiftpercent", "100"};
-cvar_t		gl_hwblend = {"gl_hwblend", "0"};
 float		v_blend[4];		// rgba 0.0 - 1.0
-cvar_t		v_gamma = {"gl_gamma", "1.0"};
+static void V_GammaChanged(cvar_t *var, char *value, qbool *cancel);
+cvar_t		v_gamma = {"gl_gamma", "1.0", 0, V_GammaChanged};
 cvar_t		v_contrast = {"gl_contrast", "1.0"};
-
-#ifdef X11_GAMMA_WORKAROUND
-unsigned short ramps[3][4096];
-#else
-unsigned short	ramps[3][256];
-#endif
 
 void V_ParseDamage (void)
 {
@@ -330,6 +318,22 @@ void V_ParseDamage (void)
 // disconnect -->
 qbool flashed = false; // it should be used for f_flashout tirgger
 extern cvar_t v_gamma, v_contrast;
+static qbool tf_flash_changing_gamma;
+
+static void V_GammaChanged(cvar_t *var, char *value, qbool *cancel)
+{
+	extern cvar_t vid_software_palette;
+	const char *palette;
+
+	if (!host_everything_loaded || tf_flash_changing_gamma) {
+		return;
+	}
+
+	palette = vid_software_palette.latchedString ? vid_software_palette.latchedString : vid_software_palette.string;
+	if (Q_atoi(palette) == 0) {
+		Com_Printf("%s has no effect unless %s is 1 (hardware gamma is no longer supported).\n", var->name, vid_software_palette.name);
+	}
+}
 
 void V_TF_FlashSettings(qbool flashed)
 {
@@ -349,7 +353,9 @@ void V_TF_FlashSettings(qbool flashed)
 		old_contrast = v_contrast.value;
 
 		// set MTFL flash settings	
+		tf_flash_changing_gamma = true;
 		Cvar_SetValue(&v_gamma, MTFL_FLASH_GAMMA);
+		tf_flash_changing_gamma = false;
 		Cvar_SetValue(&v_contrast, MTFL_FLASH_CONTRAST);
 
 		// made gamma&contrast read only
@@ -358,7 +364,9 @@ void V_TF_FlashSettings(qbool flashed)
 	}
 	else {
 		// restore old settings
+		tf_flash_changing_gamma = true;
 		Cvar_SetValue(&v_gamma, old_gamma);
+		tf_flash_changing_gamma = false;
 		Cvar_SetValue(&v_contrast, old_contrast);
 	}
 }
@@ -630,97 +638,6 @@ void V_AddLightBlend(float r, float g, float b, float a2, qbool suppress_polyble
 	v_blend[2] = v_blend[2] * (1 - a2) + b * a2;
 }
 
-void V_UpdatePalette (void)
-{
-	int i, j, c;
-	float current_gamma, current_contrast, a, rgb[3];
-	static float prev_blend[4] = { 0, 0, 0, 0 };
-	static float old_gamma = 1, old_contrast = 1;
-	static qbool old_change_palette = false;
-	static double last_set = 0;
-	extern float vid_gamma;
-	float hw_vblend[4];
-	// whether or not to include content/damage palette shifts as part of the hw gamma
-	qbool change_palette = (vid_hwgamma_enabled && gl_hwblend.value && !cl.teamfortress);
-	int change_flags = 0;
-
-	if (change_palette) {
-		memcpy(hw_vblend, v_blend, sizeof(hw_vblend));
-	}
-	else {
-		memset(hw_vblend, 0, sizeof(hw_vblend));
-	}
-	// QWLeague: neutral gamma under the UI (QWL_UI_Neutralize)
-	current_gamma = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3)) : 1);
-	current_contrast = (vid_hwgamma_enabled ? QWL_UI_Neutralize(bound(1, v_contrast.value, 3)) : 1);
-
-	change_flags |= (memcmp(hw_vblend, prev_blend, sizeof(hw_vblend)) ? 1 : 0);
-	change_flags |= (current_gamma != old_gamma || v_gamma.modified ? 2 : 0);
-	change_flags |= (current_contrast != old_contrast ? 4 : 0);
-	change_flags |= (change_palette != old_change_palette ? 8 : 0);
-
-	if (!change_flags) {
-		return;
-	}
-
-	// don't update if not enough time has passed & only palette updating
-	if (change_flags == 1 && vid_hwgamma_fps.integer && curtime < last_set + (1.0f / max(10, vid_hwgamma_fps.integer))) {
-		return;
-	}
-
-	// store flags
-	old_change_palette = change_palette;
-	prev_blend[0] = hw_vblend[0];
-	prev_blend[1] = hw_vblend[1];
-	prev_blend[2] = hw_vblend[2];
-	prev_blend[3] = hw_vblend[3];
-	old_gamma = current_gamma;
-	old_contrast = current_contrast;
-	last_set = curtime;
-	v_gamma.modified = false;
-	if (developer.integer == 3) {
-		Con_DPrintf("palette: change_flags %d [%d %d %d %d] %.2f %.2f\n", change_flags, (int)(hw_vblend[0] * 255), (int)(hw_vblend[1] * 255), (int)(hw_vblend[2] * 255), (int)(hw_vblend[3] * 255), current_gamma, current_contrast);
-	}
-
-	a = hw_vblend[3];
-	if (R_OldGammaBehaviour() && vid_gamma != 1.0) {
-		current_contrast = pow(current_contrast, vid_gamma);
-		current_gamma = current_gamma / vid_gamma;
-	}
-
-	// Have to do this in a loop these days as certain color ranges will be blocked by OS
-	do {
-		float std_alpha;
-
-		rgb[0] = 255 * hw_vblend[0] * a;
-		rgb[1] = 255 * hw_vblend[1] * a;
-		rgb[2] = 255 * hw_vblend[2] * a;
-
-		std_alpha = 1 - a;
-
-#ifdef X11_GAMMA_WORKAROUND
-		std_alpha *= 256.0 / glConfig.gammacrap.size;
-		for (i = 0; i < glConfig.gammacrap.size; i++) {
-#else
-		for (i = 0; i < 256; i++) {
-#endif
-			for (j = 0; j < 3; j++) {
-				// apply blend and contrast
-				c = (i * std_alpha + rgb[j]) * current_contrast;
-				if (c > 255) {
-					c = 255;
-				}
-				// apply gamma
-				c = 255 * pow(c / 255.5, current_gamma) + 0.5;
-				c = bound(0, c, 255);
-				ramps[j][i] = c << 8;
-			}
-		}
-
-		a *= 0.8;
-	} while (VID_SetDeviceGammaRamp((unsigned short *)ramps) && a > 0.1);
-}
-
 // BorisU -->
 void V_TF_ClearGrenadeEffects (void)
 {
@@ -853,36 +770,71 @@ static int V_CurrentWeaponModel(void)
 				return cl_modelindices[mi_vaxe];
 			}
 			if (bestgun > 1 && bestgun <= 8) {
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-				if (!pmove_nopred_weapon && pmove.client_predflags & PRDFL_COILGUN)
-					if (bestgun == 2) { bestgun = 9; }
-#endif
 				return cl_modelindices[mi_weapon1 - 1 + bestgun];
 			}
 		}
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-		else if (PM_WeaponPredictionActive()) {
-			// show the predicted weapon (weapon_index 9 maps to mi_coilgun)
-			if (cl.simwep == 1)
-				return cl_modelindices[mi_vaxe];
-			else if (cl.simwep > 1 && cl.simwep <= 9)
-				return cl_modelindices[mi_weapon1 - 1 + cl.simwep];
-		}
-#endif
 		return cl.stats[STAT_WEAPON];
 	}
 }
 
 extern void TP_ParseWeaponModel(model_t *model);
 
+static float v_weaponbob; // the bob the view weapon was last placed with
+
+float V_ViewWeaponBob(void)
+{
+	return v_weaponbob;
+}
+
+// View weapon origin for the current r_refdef.vieworg/viewangles.
+void V_CalcViewWeaponOrigin(float bob, vec3_t origin)
+{
+	extern cvar_t scr_fovmode, scr_newHud;
+	vec3_t forward, right, up;
+
+	AngleVectors(r_refdef.viewangles, forward, right, up);
+	VectorCopy(r_refdef.vieworg, origin);
+
+	VectorMA(origin, bob * 0.4, forward, origin);
+
+	if (r_viewmodeloffset.string[0]) {
+		float offset[3];
+		int size = sizeof(offset) / sizeof(offset[0]);
+
+		ParseFloats(r_viewmodeloffset.string, offset, &size);
+		VectorMA(origin, offset[0], right, origin);
+		VectorMA(origin, -offset[1], up, origin);
+		VectorMA(origin, offset[2], forward, origin);
+	}
+
+	// fudge position around to keep amount of weapon visible roughly equal with different FOV
+	if (!scr_fovmode.value) {
+		if (cl_sbar.value && scr_newHud.value == 0 && scr_viewsize.value == 110) {
+			origin[2] += 1;
+		}
+		else if (cl_sbar.value && scr_newHud.value == 0 && scr_viewsize.value == 100) {
+			origin[2] += 2;
+		}
+		else if (scr_viewsize.value == 90) {
+			origin[2] += 1;
+		}
+		else if (scr_viewsize.value == 80) {
+			origin[2] += 0.5;
+		}
+	}
+}
+
 static void V_AddViewWeapon(float bob)
 {
-	vec3_t forward, right, up;
 	centity_t *cent;
 	int gunmodel = V_CurrentWeaponModel();
-	extern cvar_t scr_fov, scr_fovmode, scr_newHud;
+	extern cvar_t scr_fov;
 
 	cent = CL_WeaponModelForView();
+	if ((unsigned)gunmodel >= MAX_MODELS) {
+		cent->current.modelindex = 0;
+		return;
+	}
 	TP_ParseWeaponModel(cl.model_precache[gunmodel]);
 
 	if (!cl_drawgun.value
@@ -900,38 +852,7 @@ static void V_AddViewWeapon(float bob)
 	cent->current.angles[PITCH] = -r_refdef.viewangles[PITCH];
 	cent->current.angles[ROLL] = r_refdef.viewangles[ROLL];
 	//origin
-
-	AngleVectors(r_refdef.viewangles, forward, right, up);
-	VectorCopy(r_refdef.vieworg, cent->current.origin);
-
-	VectorMA(cent->current.origin, bob * 0.4, forward, cent->current.origin);
-
-	if (r_viewmodeloffset.string[0]) {
-		float offset[3];
-		int size = sizeof(offset) / sizeof(offset[0]);
-
-		ParseFloats(r_viewmodeloffset.string, offset, &size);
-		VectorMA(cent->current.origin, offset[0], right, cent->current.origin);
-		VectorMA(cent->current.origin, -offset[1], up, cent->current.origin);
-		VectorMA(cent->current.origin, offset[2], forward, cent->current.origin);
-	}
-
-	// fudge position around to keep amount of weapon visible roughly equal with different FOV
-	if (!scr_fovmode.value) {
-		if (cl_sbar.value && scr_newHud.value == 0 && scr_viewsize.value == 110)
-			cent->current.origin[2] += 1;
-		else if (cl_sbar.value && scr_newHud.value == 0 && scr_viewsize.value == 100)
-			cent->current.origin[2] += 2;
-		else if (scr_viewsize.value == 90)
-			cent->current.origin[2] += 1;
-		else if (scr_viewsize.value == 80)
-			cent->current.origin[2] += 0.5;
-	}
-
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-	if (PM_WeaponPredictionActive())
-		view_message.weaponframe = cl.simwepframe;
-#endif
+	V_CalcViewWeaponOrigin(bob, cent->current.origin);
 
 	if (cent->current.modelindex != gunmodel) {
 		cent->frametime = -1;
@@ -956,6 +877,7 @@ static void V_CalcIntermissionRefdef(void)
 
 	// we don't draw weapon in intermission
 	CL_WeaponModelForView()->current.modelindex = 0;
+	v_weaponbob = 0;
 
 	// always idle in intermission
 	old = v_idlescale.value;
@@ -969,6 +891,9 @@ static void V_CalcRefdef(void)
 	vec3_t forward;
 	float bob;
 	float height_adjustment;
+	qbool dead = (view_message.flags & PF_DEAD)
+		|| ((cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)
+			&& view_message.pm_type == PM_LOCK && cl.stats[STAT_HEALTH] <= 0);
 
 	V_DriftPitch();
 
@@ -992,16 +917,18 @@ static void V_CalcRefdef(void)
 
 	// add view height
 	r_refdef.viewheight_test = 4;
-	if (view_message.flags & PF_GIB) {
+	if (!(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS) && (view_message.flags & PF_GIB)) {
 		r_refdef.vieworg[2] += 8;	// gib view height
 	}
-	else if (view_message.flags & PF_DEAD && (cl.stats[STAT_HEALTH] <= 0)) {
+	else if (!(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)
+		&& (view_message.flags & PF_DEAD) && cl.stats[STAT_HEALTH] <= 0) {
 		r_refdef.vieworg[2] -= 16;	// corpse view height
 	}
 	else {
 		// normal view height
 		// Use STAT_VIEWHEIGHT in case of server support it or NQ demoplayback, if not then use default viewheight.
-		r_refdef.vieworg[2] += ((cl.z_ext & Z_EXT_VIEWHEIGHT) || cls.nqdemoplayback) ? cl.stats[STAT_VIEWHEIGHT] : DEFAULT_VIEWHEIGHT;
+		r_refdef.vieworg[2] += ((cl.z_ext & Z_EXT_VIEWHEIGHT) || cls.nqdemoplayback
+			|| (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)) ? cl.stats[STAT_VIEWHEIGHT] : DEFAULT_VIEWHEIGHT;
 
 		r_refdef.vieworg[2] += height_adjustment;
 
@@ -1026,12 +953,12 @@ static void V_CalcRefdef(void)
 		r_refdef.viewangles[PITCH] += cl.punchangle * 0.5;
 	}
 
-	if (view_message.flags & PF_DEAD && (cl.stats[STAT_HEALTH] <= 0)) {
+	if (dead && cl.stats[STAT_HEALTH] <= 0) {
 		r_refdef.viewangles[ROLL] = 80;	// dead view angle
 	}
 
 	//VULT CAMERAS
-	CameraUpdate(view_message.flags & PF_DEAD);
+	CameraUpdate(dead);
 
 	// QWLeague: the match screen's flyover in the player's place, no gun
 	if (QWL_Host_Camera(r_refdef.vieworg, r_refdef.viewangles)) {
@@ -1041,7 +968,8 @@ static void V_CalcRefdef(void)
 
 	// meag: really viewheight shouldn't be here, but it was incorrectly passed for years instead of bob,
 	//       and so without it the gun is rendered too far forward if e.g. viewheight -6
-	V_AddViewWeapon(bob + height_adjustment);
+	v_weaponbob = bob + height_adjustment;
+	V_AddViewWeapon(v_weaponbob);
 }
 
 void DropPunchAngle (void) {
@@ -1218,8 +1146,6 @@ void V_Init (void) {
 	Cvar_Register(&v_dlightcolor);
 	Cvar_Register(&v_dlightcshiftpercent);
 	Cvar_Register(&gl_cshiftpercent);
-	Cvar_Register(&gl_hwblend);
-	Cvar_Register(&vid_hwgamma_fps);
 
 	Cvar_SetCurrentGroup(CVAR_GROUP_SCREEN);
 	Cvar_Register(&v_gamma);
@@ -1240,8 +1166,6 @@ void V_Init (void) {
 		else {
 			vid_gamma = 1.0;
 		}
-
-		v_gamma.modified = true;
 	}
 	Cvar_ResetCurrentGroup();
 }

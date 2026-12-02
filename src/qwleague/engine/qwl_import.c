@@ -17,7 +17,7 @@ disk); what it may write in place (configs, demos, locs) is always copied,
 since through a link it would change the old install's file with it.
 
 A copy done, the paks and packs are loaded again on the main thread, the
-game dir kept (FS_ReloadPackFilesKeepGamedir), once the player isn't in a
+game dir kept (FS_ReloadPackFiles), once the player isn't in a
 game (a reload reconnects one). Their config.cfg becomes the client's own
 when it has none, and goes on with the reload (cfg_load: every setting reset
 first); beside one here it comes as imported.cfg, and waits for them (the
@@ -533,7 +533,7 @@ void QWL_Import_Frame(void)
 	im_reload = im_config = false;
 	SDL_UnlockMutex(im_lock);
 	if (!reload) return;
-	FS_ReloadPackFilesKeepGamedir();   // their paks and packs in, then what's drawn from them loaded again
+	FS_ReloadPackFiles();   // their paks and packs in, then what's drawn from them loaded again
 	if (config && QWL_Config_LoadNow(IMPORT_CONFIG)) return;   // (their config on, the client's own now: its restart)
 	Cbuf_AddText("vid_restart\n");   // (textures, skins, the charset)
 }

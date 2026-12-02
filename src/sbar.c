@@ -112,6 +112,9 @@ mpic_t	*sb_face_invis;
 mpic_t	*sb_face_quad;
 mpic_t	*sb_face_invuln;
 mpic_t	*sb_face_invis_invuln;
+mpic_t	*sb_face_quad_invuln;
+mpic_t	*sb_face_quad_invis;
+mpic_t	*sb_face_quad_invis_invuln;
 
 qbool	sb_showscores;
 qbool	sb_showteamscores;
@@ -286,6 +289,9 @@ void Sbar_Init(void)
 	sb_face_invuln = Draw_CacheWadPic("face_invul2", WADPIC_FACE_INVUL2);
 	sb_face_invis_invuln = Draw_CacheWadPic("face_inv2", WADPIC_FACE_INV2);
 	sb_face_quad = Draw_CacheWadPic("face_quad", WADPIC_FACE_QUAD);
+	sb_face_quad_invuln = Draw_CacheWadPic("face_quadinvu", WADPIC_FACE_QUADINVU);
+	sb_face_quad_invis = Draw_CacheWadPic("face_quadinvi", WADPIC_FACE_QUADINVI);
+	sb_face_quad_invis_invuln = Draw_CacheWadPic("face_quadinvui", WADPIC_FACE_QUADINVUI);
 
 	sb_sbar = Draw_CacheWadPic("sbar", WADPIC_SB_SBAR);
 	sb_ibar = Draw_CacheWadPic("ibar", WADPIC_SB_IBAR);
@@ -860,7 +866,7 @@ static void Sbar_DrawInventory(void)
 	// sigils
 	if (sbar_drawsigils.integer) { // kazik
 		for (i = 0; i < 4; i++) {
-			if (cl.stats[STAT_ITEMS] & (1 << (28 + i)))	{
+			if (cl.stats[STAT_ITEMS] & (1u << (28 + i)))	{
 				time = cl.item_gettime[28 + i];
 				if (time && time > cl.time - 2 && flashon) {
 					// flash frame
@@ -1006,6 +1012,27 @@ static void Sbar_DrawFrags (void) {
 static void Sbar_DrawFace (void) {
 	int f, anim;
 
+	if (sb_face_quad_invis_invuln &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invis_invuln);
+		return;
+	}
+	if (sb_face_quad_invuln &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVULNERABILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invuln);
+		return;
+	}
+	if (sb_face_quad_invis &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVISIBILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invis);
+		return;
+	}
 	if ( (cl.stats[STAT_ITEMS] & (IT_INVISIBILITY | IT_INVULNERABILITY) )
 			== (IT_INVISIBILITY | IT_INVULNERABILITY) )	{
 		Sbar_DrawPic (112, 0, sb_face_invis_invuln);
@@ -2553,7 +2580,7 @@ qbool CL_LoginImageLoad(const char* path)
 	COM_ForceExtensionEx(truepath, ".json", sizeof(truepath));
 	{
 		int json_len;
-		char* json_bytes = (char*)FS_LoadHeapFile(truepath, &json_len);
+		char* json_bytes = (char*)FS_LoadGameHeapFile(truepath, &json_len);
 		if (!json_bytes) {
 			Con_Printf("Unable to load %s\n", truepath);
 			return false;
