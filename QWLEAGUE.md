@@ -50,7 +50,7 @@ marked `QWLeague` where it sits:
   an entry of a `.pk3` (a map in nQuake's `gpl_maps.pk3`) the slow way.
   These hooks are client only (`#ifndef SERVERONLY`): upstream's standalone
   server (`ezquakesv`) builds the same `fs.c` and `vfs_os.c` without our
-  code, as upstream has them.
+  hooks, as upstream has them.
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
@@ -268,6 +268,13 @@ src/qwleague/
 | `tools/qwl_*` | The asset bakers, the dev loop, the review checks, the 3D model pipeline (*Assets and the dev loop*). |
 | `tools/tests/` | The tests (`qwl_dev.sh test`, `run.sh`): our engine-side units built natively with the sanitizers against a stub engine (`stub/`) and a fake network (`fake_api.c`); known answers, the API's cache under the thread sanitizer, fuzz targets with their corpora; `fixtures/` the API's real answers (`capture.sh` refreshes them). |
 | `.claude/skills/` | Project skills for Claude Code (`qwl-3d-model`: adding a 3D model). |
+
+**Merging upstream.** QW-Group's `master` comes in as a merge from the
+`upstream` remote (its push URL disabled: never pushed to), on a branch of
+its own, and lands in `dev` as a merge commit, never a squash. The review
+checks (`qwl_check.py`) tell upstream's code from ours by the merge's
+upstream parent, and the next merge starts from it. CI fetches `upstream`
+for the same reason.
 
 ## Code conventions
 

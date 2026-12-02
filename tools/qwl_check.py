@@ -7,9 +7,9 @@ guessed at.
   python3 tools/qwl_check.py --all    # ...and every line, for the debt
 
 The change is the working tree against HEAD, or against $QWL_CHECK_BASE
-when it's set (CI: the commit before the push). What a merge brought in
-(upstream's code, a branch's commits) isn't part of it; what the merge
-wrote itself is.
+when it's set (CI: the commit before the push). Upstream's code a merge
+brought in isn't part of it (needs the upstream remote); what the merge
+wrote itself is, and so is a branch of ours merged in.
 
 Fails on:
   strict      our sources compiled with stricter warnings than the build's
@@ -188,30 +188,38 @@ def added_lines(base):
         elif l.startswith('@@') and cur:
             m = re.search(r'\+(\d+)(?:,(\d+))?', l)
             start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
-            if n:
-                got.setdefault(cur, set()).update(range(start, start + n))
+            got.setdefault(cur, set()).update(range(start, start + n))   # (a hunk that only deletes: the file, no lines)
     return got
 
+def git_ok(*args):
+    """Whether a git command (a query: rev-parse, merge-base --is-ancestor) succeeds in ROOT."""
+    return subprocess.run(['git', '-C', ROOT] + list(args), capture_output=True).returncode == 0
+
 def merged_in():
-    """The other side of every merge the change holds: each merge's parents after its first in BASE..HEAD, and
-    MERGE_HEAD while one is under way. What came from there (upstream's code, a branch's own pushes) isn't this
-    change's; what the merge itself wrote (a conflict's resolution) differs from every side, so it still is."""
-    revs = []
+    """Upstream's side of every upstream merge the change holds: a parent after the first, of a merge in BASE..HEAD
+    that isn't upstream's own, or MERGE_HEAD while one is under way, that upstream/master holds. Upstream's code
+    isn't this change's; what the merge itself wrote (a conflict's resolution) differs from both sides, so it still
+    is. Only upstream's: a branch of ours merged in brings code checked nowhere else. Without upstream/master,
+    none: every merged line counts (loud, never silently skipped)."""
+    if not git_ok('rev-parse', '-q', '--verify', 'upstream/master^{commit}'):
+        return []
+    sides = []
     if BASE != 'HEAD':
-        r = subprocess.run(['git', '-C', ROOT, 'rev-list', '--merges', '--parents', BASE + '..HEAD'], capture_output=True, text=True)
+        r = subprocess.run(['git', '-C', ROOT, 'rev-list', '--merges', '--parents', BASE + '..HEAD', '--not', 'upstream/master'],
+                           capture_output=True, text=True)
         for l in r.stdout.splitlines():
-            revs += l.split()[2:]
+            sides += l.split()[2:]
     m = subprocess.run(['git', '-C', ROOT, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], capture_output=True, text=True)
     if m.returncode == 0:
-        revs.append(m.stdout.strip())
-    return revs
+        sides.append(m.stdout.strip())
+    return [p for p in sides if git_ok('merge-base', '--is-ancestor', p, 'upstream/master')]
 
 def change():
-    """{path under ROOT: set of line numbers the change adds}: added over BASE and over every merged-in side."""
+    """{path under ROOT: set of line numbers the change adds}: added over BASE and over upstream's merged-in side."""
     got = added_lines(BASE)
     for rev in merged_in():
         side = added_lines(rev)
-        got = {p: ls & side[p] for p, ls in got.items() if ls & side.get(p, set())}
+        got = {p: ls & side[p] for p, ls in got.items() if p in side}
     return got
 
 def changed_lines():

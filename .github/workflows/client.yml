@@ -55,6 +55,10 @@ jobs:
           set -o pipefail
           cmake --build --preset mingw64-x64-cross-release --target ezquake ezquake-hot qwl_ui 2>&1 | tee build.log
           if grep -E 'src/qwleague/.*warning' build.log; then echo "warnings in our code"; exit 1; fi
+      - name: Upstream (QW-Group's ezQuake), so the checks tell its merged code from ours
+        run: |
+          git remote add upstream https://github.com/QW-Group/ezquake-source.git
+          git fetch --no-tags -q upstream master
       - name: Review checks, over what the push changed
         run: |
           base="${{ github.event.before }}"
