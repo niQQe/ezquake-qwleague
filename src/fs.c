@@ -37,9 +37,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "fs.h"
 #include "vfs.h"
 #include <sys/stat.h>
+#ifndef SERVERONLY   // QWLeague: the client's own folders; the server (ezquakesv) keeps upstream's
 #include "qwl_pack.h"   // QWLeague: QWL_Pack_Mount
 #include "qwl_install.h"   // QWLeague: the game folder, its home, the Quake we ship
 #include "qwl_update.h"   // QWLeague: QWL_Update_Apply
+#endif
 #ifdef _WIN32
 #include <errno.h>
 #else
@@ -131,7 +133,9 @@ void FS_FlushFSHash(void);
 static void FS_AddDataFiles(char *pathto, searchpath_t *search, char *extension, searchpathfuncs_t *funcs);
 static void FS_AddGameSearchPath(const char *dir, FS_Load_File_Types loadstuff);
 static searchpath_t *FS_AddPathHandle(char *probablepath, searchpathfuncs_t *funcs, void *handle, qbool copyprotect, qbool istemporary, FS_Load_File_Types loadstuff);
+#ifndef SERVERONLY   // QWLeague: client only
 static void FS_AddQWLeagueDirectory(const char *dir);   // QWLeague
+#endif
 
 void FS_Dir_f (void);
 void FS_Locate_f (void);
@@ -799,7 +803,11 @@ void FS_InitFilesystemEx( qbool guess_cwd ) {
 		// Overrides the system supplied base directory (under id1)
 		strlcpy (com_basedir, COM_Argv(i + 1), sizeof(com_basedir));
 	}
+#ifndef SERVERONLY   // QWLeague: client only
 	else if (!QWL_Install_DataDir(com_basedir, sizeof(com_basedir))) { // QWLeague: the player's game folder (qwl_install.c); else, as upstream, cwd
+#else
+	else {   // QWLeague: the server keeps upstream's cwd
+#endif
 #ifdef EZQUAKE_CMDLINE_PARAMS_H
 		Sys_getcwd(com_basedir, sizeof(com_basedir) - 1);
 #else
@@ -833,9 +841,9 @@ void FS_InitFilesystemEx( qbool guess_cwd ) {
 #endif
 		Com_Printf("Using home directory \"%s\"\n", com_homedir);
 	}
-#endif
 
 	FS_AddQWLeagueDirectory(QWL_Install_ShippedQuake());   // QWLeague: the Quake we ship, under the player's own (qwl_install.c)
+#endif
 
 	// Original installs can use either spelling for the base game directory.
 	if (FS_FormatOSPath(tmp_path, sizeof(tmp_path), "%s/id1", com_basedir)) {
@@ -875,9 +883,9 @@ void FS_InitFilesystemEx( qbool guess_cwd ) {
 		}
 		FS_AddGameSearchPath(tmp_path, FS_LOAD_FILE_ALL);
 	}
-#endif
 
 	FS_AddQWLeagueDirectory(QWL_Pack_Mount());   // QWLeague: our own art (qwl_pack.c), above the player's folders
+#endif
 
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;
@@ -2740,9 +2748,10 @@ static void FS_AddGameSearchPath(const char *dir, FS_Load_File_Types loadstuff)
 	FS_AddPathHandle (tmp_path, &osfilefuncs, p, false, false, loadstuff);
 }
 
+#ifndef SERVERONLY   // QWLeague: client only
 // QWLeague: a folder of ours (its pk3s too) at the head of the search path:
 // our art's (qwl_pack.c), the Quake we ship (qwl_install.c). NULL, or a path
-// too long to take its slash: nothing.
+// too long to take its slash: nothing. Client only.
 static void FS_AddQWLeagueDirectory(const char *dir)
 {
 	if (!dir || strlen(dir) + 1 >= MAX_OSPATH) {
@@ -2750,6 +2759,7 @@ static void FS_AddQWLeagueDirectory(const char *dir)
 	}
 	FS_AddGameSearchPath(dir, FS_LOAD_FILE_ALL);
 }
+#endif
 
 /*
 ================

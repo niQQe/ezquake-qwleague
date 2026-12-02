@@ -48,6 +48,9 @@ marked `QWLeague` where it sits:
   (where it called `tmpfile()`): our Windows build's msvcrt makes that in
   `C:\`, refused without admin rights, and without it `vfs_zip.c` seeks in
   an entry of a `.pk3` (a map in nQuake's `gpl_maps.pk3`) the slow way.
+  These hooks are client only (`#ifndef SERVERONLY`): upstream's standalone
+  server (`ezquakesv`) builds the same `fs.c` and `vfs_os.c` without our
+  code, as upstream has them.
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).

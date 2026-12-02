@@ -28,7 +28,9 @@
 #include "common.h"
 #include "fs.h"
 #include "vfs.h"
-#include "qwl_install.h"   // QWLeague: QWL_Install_TempFile
+#ifndef SERVERONLY   // QWLeague: client only
+#include "qwl_install.h"   // QWLeague: QWL_Install_TempFile (client only)
+#endif
 
 //==================================
 // STDIO files (OS) - VFS Functions
@@ -95,7 +97,11 @@ vfsfile_t *FS_OpenTemp(void)
 	FILE *f;
 	vfsosfile_t *file;
 
+#ifndef SERVERONLY   // QWLeague: client only
 	f = QWL_Install_TempFile();   // QWLeague: in %TEMP% (msvcrt's tmpfile() makes its file in C:\, refused without admin rights)
+#else
+	f = tmpfile();   // QWLeague: the server keeps upstream's
+#endif
 	if (!f)
 		return NULL;
 
