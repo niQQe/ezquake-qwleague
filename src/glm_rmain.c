@@ -49,7 +49,7 @@ qbool GLM_CompileWorldGeometryProgram(void)
 		// Initialise program for drawing image
 		R_ProgramCompile(r_program_fx_world_geometry);
 
-		if (!GL_VersionAtLeast(4, 2) && R_ProgramReady(r_program_fx_world_geometry)) {
+		if (!GL_ShaderBindingsSupported() && R_ProgramReady(r_program_fx_world_geometry)) {
 			R_ProgramUse(r_program_fx_world_geometry);
 			R_ProgramUniform1i(r_program_uniform_fxworldgeometry_normaltex, 0);
 		}
@@ -139,6 +139,7 @@ void GLM_RenderView(void)
 	R_TraceLeaveNamedRegion();
 
 	renderer.Draw3DSprites();
+	GLM_DrawSceneTris();
 
 	GLM_DrawWorldModelBatch(alpha_surfaces);
 

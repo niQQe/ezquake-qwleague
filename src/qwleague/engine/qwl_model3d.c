@@ -126,7 +126,7 @@ static byte *ReadModelFile(const char *path, int *len)
 }
 
 // The model and its rig, parsed: our own (qwl_pack.c: a worker), else by the
-// filesystem's search (the player's paks; the main thread: FS_LoadTempFile
+// filesystem's search (the player's paks; the main thread: FS_LoadGameTempFile
 // isn't safe off it).
 static void ModelRead(qwlm_model_t *m, qbool ours)
 {
@@ -135,14 +135,14 @@ static void ModelRead(qwlm_model_t *m, qbool ours)
 	int len = 0;
 	qbool ok;
 
-	data = ours ? ReadModelFile(m->path, &len) : FS_LoadTempFile(m->path, &len);
+	data = ours ? ReadModelFile(m->path, &len) : FS_LoadGameTempFile(m->path, &len);
 	ok = QWLM_Parse(m, data, len);
 	if (ours) free(data);   // (a pak's is the filesystem's temp buffer: not ours)
 	if (ok) {
 		COM_StripExtension(m->path, rig_path, sizeof(rig_path));
 		strlcat(rig_path, ".rig", sizeof(rig_path));
 		len = 0;
-		rig = ours ? ReadModelFile(rig_path, &len) : FS_LoadTempFile(rig_path, &len);
+		rig = ours ? ReadModelFile(rig_path, &len) : FS_LoadGameTempFile(rig_path, &len);
 		if (rig) QWLM_ParseRig(m, rig, len);
 		if (ours) free(rig);
 	}

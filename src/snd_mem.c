@@ -47,7 +47,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 		} \
 		while (outnlsamps) \
 		{ \
-			*out = (*in >> outrshift) << outlshift; \
+			*out = (*in >> outrshift) * (1 << outlshift); \
 			out++; \
 			outnlsamps--; \
 		} \
@@ -74,8 +74,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 		} \
 		while (outnlsamps) \
 		{ \
-			out[0] = (in[0] >> outrshift) << outlshift; \
-			out[1] = (in[1] >> outrshift) << outlshift; \
+			out[0] = (in[0] >> outrshift) * (1 << outlshift); \
+			out[1] = (in[1] >> outrshift) * (1 << outlshift); \
 			out += 2; \
 			outnlsamps--; \
 		} \
@@ -102,7 +102,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 		} \
 		while (outnlsamps) \
 		{ \
-			out[0] = (((in[0] >> outrshift) << outlshift) + ((in[1] >> outrshift) << outlshift)) >> 1; \
+			out[0] = (((in[0] >> outrshift) * (1 << outlshift)) + ((in[1] >> outrshift) * (1 << outlshift))) >> 1; \
 			out++; \
 			outnlsamps--; \
 		} \
@@ -210,7 +210,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	\
 		while (outsamps) \
 		{ \
-			*out = (*in >> outrshift) << outlshift; \
+			*out = (*in >> outrshift) * (1 << outlshift); \
 			inaccum += infrac; \
 			in += (inaccum >> 16); \
 			inaccum &= 0xFFFF; \
@@ -228,8 +228,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	\
 		while (outsamps) \
 		{ \
-			out[0] = (in[0] >> outrshift) << outlshift; \
-			out[1] = (in[1] >> outrshift) << outlshift; \
+			out[0] = (in[0] >> outrshift) * (1 << outlshift); \
+			out[1] = (in[1] >> outrshift) * (1 << outlshift); \
 			inaccum += infrac; \
 			in += (inaccum >> 16) * 2; \
 			inaccum &= 0xFFFF; \
@@ -247,7 +247,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	\
 		while (outsamps) \
 		{ \
-			out[0] = (((in[0] >> outrshift) << outlshift) + ((in[1] >> outrshift) << outlshift)) >> 1; \
+			out[0] = (((in[0] >> outrshift) * (1 << outlshift)) + ((in[1] >> outrshift) * (1 << outlshift))) >> 1; \
 			inaccum += infrac; \
 			in += (inaccum >> 16) * 2; \
 			inaccum &= 0xFFFF; \
@@ -260,7 +260,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	{ \
 		while (insamps) \
 		{ \
-			*out = (*in >> outrshift) << outlshift; \
+			*out = (*in >> outrshift) * (1 << outlshift); \
 			out++; \
 			in++; \
 			insamps--; \
@@ -271,7 +271,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	{ \
 		while (insamps) \
 		{ \
-			*out = (((in[0] >> outrshift) << outlshift) + ((in[1] >> outrshift) << outlshift)) >> 1; \
+			*out = (((in[0] >> outrshift) * (1 << outlshift)) + ((in[1] >> outrshift) * (1 << outlshift))) >> 1; \
 			out++; \
 			in += 2; \
 			insamps--; \
@@ -748,7 +748,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	// load it in
 	snprintf(namebuffer, sizeof(namebuffer), "sound/%s", s->name);
 
-	if (!(data = FS_LoadTempFile(namebuffer, &filesize))) {
+	if (!(data = FS_LoadGameTempFile(namebuffer, &filesize))) {
 		Com_Printf ("Couldn't load %s\n", namebuffer);
 		return NULL;
 	}
@@ -780,8 +780,12 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 
 		sf_command(sndfile, SFC_GET_CUE, &sfcues, sizeof(sfcues)) ;
 
-		if (S_FindCuePointSampleLength(sndfile, sfcues.cue_points[0].position, &loop_sample_count)) {
+		// A cue point alone loops from the cue to the end of the data;
+		// a "mark" label only shortens the loop.
+		if ((sf_count_t)sfcues.cue_points[0].sample_offset < sfinfo.frames) {
 			loopstart = sfcues.cue_points[0].sample_offset;
+		}
+		if (loopstart >= 0 && S_FindCuePointSampleLength(sndfile, sfcues.cue_points[0].position, &loop_sample_count)) {
 			if (loopstart + loop_sample_count > sfinfo.frames) {
 				Sys_Error("Sound %s has a bad loop length", s->name);
 			}
@@ -997,7 +1001,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	// load it in
 	snprintf(namebuffer, sizeof(namebuffer), "sound/%s", s->name);
 
-	if (!(data = FS_LoadTempFile(namebuffer, &filesize))) {
+	if (!(data = FS_LoadGameTempFile(namebuffer, &filesize))) {
 		Com_Printf ("Couldn't load %s\n", namebuffer);
 		return NULL;
 	}

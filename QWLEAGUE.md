@@ -29,7 +29,8 @@ marked `QWLeague` where it sits:
   `settings_page.h` (`Settings_Step` & co, for SETTINGS' option pages).
   `QWL_Draw_CrosshairPreview` is declared in `qwl_host.h` and defined in
   `r_draw.c`. `fs.h` declares upstream's `FS_EnumerateFiles` (file-local in
-  `fs.c` before) for `QWL_Host_Crosshairs`.
+  `fs.c` before) for `QWL_Host_Crosshairs`, and `FS_ReloadPackFiles` (the
+  same) for `QWL_Import_Frame`.
 - **Options menu:** `menu_options.c`'s Sound & Volume has Menu Ambience
   (`qwl_ambience`, `qwl_host.c`'s).
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
@@ -41,23 +42,15 @@ marked `QWLeague` where it sits:
   from `QWL_Install_Home` (where it took the old ezQuake's), puts the Quake we
   ship (`QWL_Install_ShippedQuake`) under the player's `id1` and our art's
   folder (`QWL_Pack_Mount`) above the player's own, each with
-  `FS_AddQWLeagueDirectory` (ours, beside `FS_AddHomeDirectory`, whose check
-  against adding a folder twice only knows the home dir).
+  `FS_AddQWLeagueDirectory` (ours: upstream's `FS_AddGameSearchPath`, NULL
+  and an overlong path refused).
   `vfs_os.c`'s `FS_OpenTemp` takes its file from `QWL_Install_TempFile`
   (where it called `tmpfile()`): our Windows build's msvcrt makes that in
   `C:\`, refused without admin rights, and without it `vfs_zip.c` seeks in
-  an entry of a `.pk3` (a map in nQuake's `gpl_maps.pk3`) the slow way,
-  which hung (*Archive reads* below).
+  an entry of a `.pk3` (a map in nQuake's `gpl_maps.pk3`) the slow way.
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
-- **Archive reads** (a behaviour change, a fix): `vfs_zip.c`'s
-  `VFSZIP_MakeActive` skips ahead to an entry's position in chunks, stopping
-  at its end or an error (the position then where the stream really is).
-  Upstream's loop wrapped for a position under 8 KB and never ended (the
-  client hung on `map dm2`), and past it read the wrong amount; it ran
-  whenever an entry was read again after a seek or another entry of the
-  same `.pk3`, not only when a temporary file couldn't be made.
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
   game. `cl_parse.c` skips it (the map itself, model 1, still has to load),

@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // gl_mesh.c: triangle model functions
 
+#include <limits.h>
 #include "quakedef.h"
 #include "gl_model.h"
 #include "r_local.h"
@@ -28,25 +29,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef RENDERER_OPTION_MODERN_OPENGL
 void GLM_CreateAliasModelVAO(void);
 #endif
-
-// Also used by .md3
-void GL_AliasModelSetVertexDirection(int num_triangles, vbo_model_vert_t* vbo_buffer, int v1, int v2, qbool limit_lerp, int key_pose)
-{
-	int j, k;
-
-	for (j = 0; j < num_triangles; ++j) {
-		for (k = 0; k < 3; ++k, ++v1, ++v2) {
-			VectorSubtract(vbo_buffer[v2].position, vbo_buffer[v1].position, vbo_buffer[v1].direction);
-
-			vbo_buffer[v1].flags = 0;
-			if (limit_lerp) {
-				if ((vbo_buffer[v1].position[0] > 0) != (vbo_buffer[v2].position[0] > 0)) {
-					vbo_buffer[v1].flags |= AM_VERTEX_NOLERP;
-				}
-			}
-		}
-	}
-}
 
 // Also used by .md3
 void GL_AliasModelFixNormals(vbo_model_vert_t* vbo_buffer, int v, int vertsPerPose)
@@ -90,7 +72,6 @@ void GL_PrepareAliasModel(model_t* m, aliashdr_t* hdr)
 	extern float r_avertexnormals[NUMVERTEXNORMALS][3];
 	vbo_model_vert_t* vbo_buffer;
 	int pose, j, k, v;
-	int f;
 
 	v = 0;
 	hdr->poseverts = hdr->vertsPerPose = 3 * hdr->numtris;
@@ -109,7 +90,7 @@ void GL_PrepareAliasModel(model_t* m, aliashdr_t* hdr)
 
 				src = &poseverts[pose][vert];
 
-				l = src->lightnormalindex;
+				l = src->lightnormalindex < NUMVERTEXNORMALS ? src->lightnormalindex : 0;
 				x = src->v[0] * hdr->scale[0] + hdr->scale_origin[0];
 				y = src->v[1] * hdr->scale[1] + hdr->scale_origin[1];
 				z = src->v[2] * hdr->scale[2] + hdr->scale_origin[2];
@@ -139,30 +120,6 @@ void GL_PrepareAliasModel(model_t* m, aliashdr_t* hdr)
 		}
 
 		GL_AliasModelFixNormals(vbo_buffer, pose * hdr->vertsPerPose, hdr->vertsPerPose);
-	}
-
-	// Go back through and set directions
-	for (f = 0; f < hdr->numframes; ++f) {
-		maliasframedesc_t* frame = &hdr->frames[f];
-
-		if (frame->numposes > 1) {
-			// This frame has animated poses, so link them all together
-			for (pose = 0; pose < frame->numposes - 1; ++pose) {
-				GL_AliasModelSetVertexDirection(hdr->numtris, vbo_buffer, hdr->vertsPerPose * (frame->firstpose + pose), hdr->vertsPerPose * (frame->firstpose + pose + 1), m->renderfx & RF_LIMITLERP, 0);
-			}
-		}
-		else {
-			// Find next frame's pose
-			maliasframedesc_t* frame2 = R_AliasModelFindFrame(hdr, frame->groupname, frame->groupnumber + 1);
-			if (!frame2) {
-				frame2 = R_AliasModelFindFrame(hdr, frame->groupname, 1 + Mod_ExpectedNextFrame(m, frame->groupnumber, hdr->numframes));
-			}
-
-			if (frame2) {
-				GL_AliasModelSetVertexDirection(hdr->numtris, vbo_buffer, hdr->vertsPerPose * frame->firstpose, hdr->vertsPerPose * frame2->firstpose, m->renderfx & RF_LIMITLERP, 0);
-				frame->nextpose = frame2->firstpose;
-			}
-		}
 	}
 }
 
@@ -227,6 +184,18 @@ static void R_ImportModelToVBO(model_t* mod, vbo_model_vert_t* aliasmodel_data, 
 	}
 }
 
+// Adds the vertices of an alias model to the length of the vertex buffer,
+// which must fit in the int size in bytes that buffers.Create takes
+static void R_AddAliasModelVertices(const model_t *mod, int *vbo_length)
+{
+	if (mod && (mod->type == mod_alias || mod->type == mod_alias3)) {
+		if (mod->vertsInVBO > INT_MAX / (int)sizeof(vbo_model_vert_t) - *vbo_length) {
+			Host_Error("R_CreateAliasModelVBO: vertex buffer too large to add %s", mod->name);
+		}
+		*vbo_length += mod->vertsInVBO;
+	}
+}
+
 void R_CreateAliasModelVBO(void)
 {
 	vbo_model_vert_t* aliasModelData;
@@ -235,28 +204,16 @@ void R_CreateAliasModelVBO(void)
 	int i;
 
 	for (i = 1; i < MAX_MODELS; ++i) {
-		model_t* mod = cl.model_precache[i];
-
-		if (mod && (mod->type == mod_alias || mod->type == mod_alias3)) {
-			required_vbo_length += mod->vertsInVBO;
-		}
+		R_AddAliasModelVertices(cl.model_precache[i], &required_vbo_length);
 	}
 
 	for (i = 0; i < MAX_VWEP_MODELS; i++) {
-		model_t* mod = cl.vw_model_precache[i];
-
-		if (mod && (mod->type == mod_alias || mod->type == mod_alias3)) {
-			required_vbo_length += mod->vertsInVBO;
-		}
+		R_AddAliasModelVertices(cl.vw_model_precache[i], &required_vbo_length);
 	}
 
 	// custom models are explicitly loaded by client, not notified by server
 	for (i = 0; i < custom_model_count; ++i) {
-		model_t* mod = Mod_CustomModel(i, false);
-
-		if (mod && (mod->type == mod_alias || mod->type == mod_alias3)) {
-			required_vbo_length += mod->vertsInVBO;
-		}
+		R_AddAliasModelVertices(Mod_CustomModel(i, false), &required_vbo_length);
 	}
 
 	// Go back through all models, populating VBO content

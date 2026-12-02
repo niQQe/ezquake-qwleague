@@ -66,7 +66,7 @@ void   Cmd_AddCommand(char *name, void (*fn)(void));
 typedef enum { ca_disconnected, ca_demostart, ca_connected, ca_onserver, ca_active } cactive_t;
 typedef struct { cactive_t state; } client_static_t;
 extern client_static_t cls;
-void   FS_ReloadPackFilesKeepGamedir(void);
+void   FS_ReloadPackFiles(void);
 void   Cbuf_AddText(const char *text);
 int    Cmd_Argc(void);
 char  *Cmd_Argv(int i);

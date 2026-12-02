@@ -590,7 +590,7 @@ def check_markers(everything):
         if l.startswith('+++ '):
             p = l[6:] if l.startswith('+++ b/') else ''
             ours = not p or p.startswith('src/qwleague/') or p.startswith('src/rnnoise/') or '/qwl_' in p or 'qwl_world_gamma' in p
-            cur = None if ours else p
+            cur = None if ours or not os.path.isfile(os.path.join(ROOT, p)) else p   # (a submodule's pointer: no lines)
             cur_lines = read(os.path.join(ROOT, p)).split('\n') if cur else []
         elif l.startswith('@@') and cur:
             m = re.search(r'\+(\d+)(?:,(\d+))?', l)

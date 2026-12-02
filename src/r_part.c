@@ -58,7 +58,7 @@ extern cvar_t gl_part_lavasplash;
 extern cvar_t gl_part_telesplash;
 
 cvar_t r_particles_count = { "r_particles_count", "2048" };
-static cvar_t r_drawparticles = { "r_drawparticles", "1" };
+cvar_t r_drawparticles = { "r_drawparticles", "1" };
 
 // Which particles to draw this frame
 typedef struct glm_particle_s {
@@ -209,7 +209,7 @@ void R_ReadPointFile_f(void)
 
 	snprintf(name, sizeof(name), "maps/%s.pts", host_mapname.string);
 
-	if (!(v = FS_OpenVFS(name, "rb", FS_ANY))) {
+	if (!(v = FS_OpenVFS(name, "rb", FS_GAME))) {
 		Com_Printf("couldn't open %s\n", name);
 		return;
 	}
@@ -252,14 +252,10 @@ void R_ReadPointFile_f(void)
 }
 #endif
 
-void Classic_ParticleExplosion(vec3_t org)
+static void Classic_ParticleExplosionParticles(vec3_t org)
 {
 	int	i, j;
 	qparticle_t	*p;
-
-	if (r_explosiontype.value != 9) {
-		CL_ExplosionSprite(org);
-	}
 
 	if (r_explosiontype.value == 1) {
 		return;
@@ -287,6 +283,49 @@ void Classic_ParticleExplosion(vec3_t org)
 				p->org[j] = org[j] + ((rand() % 32) - 16);
 				p->vel[j] = (rand() % 512) - 256;
 			}
+		}
+	}
+}
+
+void Classic_ParticleExplosion(vec3_t org)
+{
+	if (r_explosiontype.value != 9) {
+		CL_ExplosionSprite(org);
+	}
+	Classic_ParticleExplosionParticles(org);
+}
+
+// NetQuake explosions have particles without the QuakeWorld explosion sprite.
+void R_NQParticleExplosion(vec3_t org)
+{
+	if (qmb_initialized && gl_part_explosions.value) {
+		QMB_ParticleExplosion(org);
+	}
+	else {
+		Classic_ParticleExplosionParticles(org);
+	}
+}
+
+// Preserve the palette range of the FTE/NetQuake colored explosion.
+void Classic_ParticleExplosion2(vec3_t org, int color_start, int color_length)
+{
+	int i, j;
+	qparticle_t *p;
+
+	if (color_length <= 0) {
+		return;
+	}
+	for (i = 0; i < 512; i++) {
+		if (r_numactiveparticles >= r_numparticles) {
+			return;
+		}
+		p = &particles[r_numactiveparticles++];
+		p->die = r_refdef2.time + 0.3;
+		p->color = (color_start + i % color_length) & 255;
+		p->type = pt_blob;
+		for (j = 0; j < 3; j++) {
+			p->org[j] = org[j] + ((rand() % 32) - 16);
+			p->vel[j] = (rand() % 512) - 256;
 		}
 	}
 }
@@ -744,10 +783,13 @@ void R_InitParticles(void)
 
 	Classic_InitParticles();
 	QMB_InitParticles();
+	PScript_Init();
 }
 
 void R_ParticleFrame(void)
 {
+	PScript_BeginFrame();
+
 	if (!r_worldentity.model || !cl.worldmodel) {
 		return;
 	}
@@ -760,6 +802,7 @@ void R_ClearParticles(void)
 {
 	Classic_ClearParticles();
 	QMB_ClearParticles();
+	PScript_ClearParticles();
 }
 
 void R_DrawParticles(void)
@@ -776,6 +819,8 @@ void R_DrawParticles(void)
 		renderer.DrawClassicParticles(particles_to_draw);
 	}
 	QMB_DrawParticles();
+	R_RunStaticEmitters();
+	PScript_DrawParticles();
 }
 
 #define RunParticleEffect(var, org, dir, color, count)		\
@@ -963,4 +1008,5 @@ finished:
 void R_ParticleEndFrame(void)
 {
 	Classic_MoveParticles();
+	PScript_EndFrame();
 }

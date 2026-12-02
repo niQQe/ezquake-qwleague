@@ -220,7 +220,7 @@ void customCrosshair_Init(void)
 	customcrosshair_loaded = CROSSHAIR_NONE;
 	R_TextureReferenceInvalidate(crosshairtexture_txt.texnum);
 
-	if (!(f = FS_OpenVFS("crosshairs/crosshair.txt", "rb", FS_ANY))) {
+	if (!(f = FS_OpenVFS("crosshairs/crosshair.txt", "rb", FS_GAME))) {
 		return;
 	}
 
@@ -340,6 +340,10 @@ wadpic_t wad_pictures[WADPIC_PIC_COUNT];
 
 mpic_t *Draw_CacheWadPic(char *name, int code)
 {
+	static mpic_t optional_faces[3];
+	qbool optional_face = code == WADPIC_FACE_QUADINVU ||
+		code == WADPIC_FACE_QUADINVI || code == WADPIC_FACE_QUADINVUI;
+	qbool missing_optional_lump = true;
 	qpic_t *p;
 	mpic_t *pic, *pic_24bit;
 	wadpic_t* wadpic = NULL;
@@ -348,7 +352,13 @@ mpic_t *Draw_CacheWadPic(char *name, int code)
 		wadpic = &wad_pictures[code];
 	}
 
-	p = W_GetLumpName (name);
+	if (optional_face) {
+		p = W_LumpExists(name) ? W_GetLumpName(name) : NULL;
+	} else {
+		p = W_GetLumpName(name);
+	}
+	missing_optional_lump = optional_face && !p;
+
 	pic = (mpic_t *)p;
 	if (wadpic) {
 		strlcpy(wadpic->name, name, sizeof(wadpic->name));
@@ -358,6 +368,13 @@ mpic_t *Draw_CacheWadPic(char *name, int code)
 	if ((pic_24bit = R_LoadPicImage(va("textures/wad/%s", name), name, 0, 0, TEX_ALPHA)) ||
 		(pic_24bit = R_LoadPicImage(va("gfx/%s", name), name, 0, 0, TEX_ALPHA)))
 	{
+		if (missing_optional_lump) {
+			pic = &optional_faces[code - WADPIC_FACE_QUADINVU];
+			memset(pic, 0, sizeof(*pic));
+			pic->width = 24;
+			pic->height = 24;
+			wadpic->pic = pic;
+		}
 		// Only keep the size info from the lump. The other stuff is copied from the 24 bit image.
 		pic->sh		= pic_24bit->sh;
 		pic->sl		= pic_24bit->sl;
@@ -370,6 +387,10 @@ mpic_t *Draw_CacheWadPic(char *name, int code)
 		}
 
 		return pic;
+	}
+
+	if (missing_optional_lump) {
+		return NULL;
 	}
 
 	R_LoadPicTexture(name, pic, p->data);
@@ -394,9 +415,8 @@ mpic_t *Draw_CachePicSafe(const char *path, qbool crash, qbool only24bit)
 	char lmp_path[MAX_PATH];
 	mpic_t *fpic;
 	mpic_t *pic_24bit;
-	qbool lmp_found = false;
-	qpic_t *dat = NULL;
-	vfsfile_t *v = NULL;
+	qpic_t *dat;
+	int lmp_len = 0;
 
 	// Check if the picture was already cached, if so inc refcount.
 	if ((fpic = CachePic_Find(path, true))) {
@@ -423,26 +443,23 @@ mpic_t *Draw_CachePicSafe(const char *path, qbool crash, qbool only24bit)
 	}
 
 	// Load the ".lmp" file.
-	if ((v = FS_OpenVFS(lmp_path, "rb", FS_ANY))) {
-		VFS_CLOSE(v);
-
-		if (!(dat = (qpic_t *)FS_LoadTempFile(lmp_path, NULL))) {
-			if(crash) {
-				Sys_Error ("Draw_CachePicSafe: failed to load %s", lmp_path);
-			}
-			return NULL;
-		}
-		lmp_found = true;
-
-		// Make sure the width and height are correct.
+	dat = (qpic_t *)FS_LoadGameTempFile(lmp_path, &lmp_len);
+	if (dat && lmp_len < 8) {
+		dat = NULL;
+	}
+	if (dat) {
 		SwapPic (dat);
+		// Ignore a lmp whose header claims more pixels than the file holds.
+		if (dat->width <= 0 || dat->height <= 0 || (long long)dat->width * dat->height > lmp_len - 8) {
+			dat = NULL;
+		}
 	}
 
 	// Try loading the 24-bit picture.
 	// If that fails load the data for the lmp instead.
 	if ((pic_24bit = R_LoadPicImage(path, NULL, 0, 0, TEX_ALPHA))) {
 		// Only use the lmp-data if there was one.
-		if (lmp_found) {
+		if (dat) {
 			pic_24bit->width = dat->width;
 			pic_24bit->height = dat->height;
 		}
@@ -536,8 +553,6 @@ static void Draw_Precache(void)
 		Draw_CachePic(i);
 	}
 }
-
-void Draw_InitConback (void);
 
 void Draw_Shutdown(void)
 {
@@ -1104,7 +1119,7 @@ void Draw_InitConback(void)
 		return;
 	}
 
-	if (!(cb = (qpic_t *)FS_LoadHeapFile("gfx/conback.lmp", NULL))) {
+	if (!(cb = (qpic_t *)FS_LoadGameHeapFile("gfx/conback.lmp", NULL))) {
 		Sys_Error("Couldn't load gfx/conback.lmp");
 		return;
 	}

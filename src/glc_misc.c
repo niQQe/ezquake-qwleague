@@ -49,9 +49,6 @@ void GLC_BrightenScreen(void)
 {
 	float f;
 
-	if (vid_hwgamma_enabled) {
-		return;
-	}
 	f = QWL_UI_Neutralize(min(v_contrast.value, 3));   // QWLeague: neutral under the UI
 	if (f <= 1.001f) {
 		return;

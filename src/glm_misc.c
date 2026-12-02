@@ -65,17 +65,26 @@ void GLM_PreRenderView(void)
 {
 	extern cvar_t gl_alphafont, gl_max_size;
 	extern cvar_t r_telecolor, r_lavacolor, r_slimecolor, r_watercolor, r_fastturb, r_skycolor;
-	extern cvar_t gl_textureless, gl_hwblend;
+	extern cvar_t gl_textureless;
 	int i, active_lights = 0;
 	float blend_alpha;
 
 	// General constants
 	frameConstants.time = cl.time;
+	frameConstants.gamma = bound(0.3, v_gamma.value, 3);
+	frameConstants.contrast = bound(1, v_contrast.value, 3);
+	if (R_OldGammaBehaviour()) {
+		extern float vid_gamma;
+
+		// The palette and textures already have vid_gamma baked in
+		frameConstants.gamma /= vid_gamma;
+		frameConstants.contrast = pow(frameConstants.contrast, vid_gamma);
+	}
 	// QWLeague: neutral gamma and contrast under the UI (QWL_UI_Neutralize)
-	frameConstants.gamma = QWL_UI_Neutralize(bound(0.3, v_gamma.value, 3));
-	frameConstants.contrast = QWL_UI_Neutralize(bound(1, v_contrast.value, 3));
+	frameConstants.gamma = QWL_UI_Neutralize(frameConstants.gamma);
+	frameConstants.contrast = QWL_UI_Neutralize(frameConstants.contrast);
 	frameConstants.r_alphatestfont = gl_alphafont.integer ? 0 : 1;
-	blend_alpha = (!vid_hwgamma_enabled || !gl_hwblend.value || cl.teamfortress) ? 0 : v_blend[3];
+	blend_alpha = R_PostProcessViewBlend() ? v_blend[3] : 0;
 	frameConstants.v_blend[0] = v_blend[0] * blend_alpha;
 	frameConstants.v_blend[1] = v_blend[1] * blend_alpha;
 	frameConstants.v_blend[2] = v_blend[2] * blend_alpha;
@@ -83,7 +92,7 @@ void GLM_PreRenderView(void)
 
 	// Lights
 	for (i = 0; i < MAX_DLIGHTS; ++i) {
-		if (cl_dlight_active[i / 32] & (1 << (i % 32))) {
+		if (cl_dlight_active[i / 32] & (1u << (i % 32))) {
 			extern cvar_t gl_colorlights;
 
 			dlight_t* light = &cl_dlights[i];

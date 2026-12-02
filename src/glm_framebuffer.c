@@ -141,7 +141,7 @@ qbool GLM_CompilePostProcessProgram(void)
 		// Initialise program for drawing image
 		R_ProgramCompileWithInclude(r_program_post_process, included_definitions);
 
-		if (!GL_VersionAtLeast(4, 2) && R_ProgramReady(r_program_post_process)) {
+		if (!GL_ShaderBindingsSupported() && R_ProgramReady(r_program_post_process)) {
 			R_ProgramUse(r_program_post_process);
 			R_ProgramUniform1i(r_program_uniform_postprocess_base, 0);
 			R_ProgramUniform1i(r_program_uniform_postprocess_overlay, 1);
@@ -209,9 +209,6 @@ void GLM_BrightenScreen(void)
 {
 	float f;
 
-	if (vid_hwgamma_enabled) {
-		return;
-	}
 	f = QWL_UI_Neutralize(min(v_contrast.value, 3));   // QWLeague: neutral under the UI
 	if (f <= 1.001f) {
 		return;
