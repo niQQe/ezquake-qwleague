@@ -43,9 +43,18 @@ is handed over) once a turn, under qwlv_lock.
 
 typedef struct {
 	qbool used;
-	int sid;
+	int key;                         // who they are to the transport that brings them: the relay's sid
 	qwlv_jitter_t jb;
 } vspeaker_t;
+
+// One frame of a speaker's, as a transport hands it in.
+typedef struct {
+	int key;
+	unsigned short seq;
+	int flags;
+	const unsigned char *opus;
+	int len;
+} vframe_in_t;
 
 typedef struct {
 	// the connection
@@ -89,6 +98,12 @@ static double Now(void)
 	return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
 
+// Whether a transport has us in voice, so the devices are wanted.
+static qbool In_Voice(const vwork_t *w)
+{
+	return w->net != NULL;
+}
+
 static int Self_Flags(const qwlv_want_t *c)
 {
 	return (c->mic.mute ? QWLV_F_SELF_MUTE : 0) | (c->deafen ? QWLV_F_SELF_DEAF : 0);
@@ -118,19 +133,26 @@ static void Send_Bye(vwork_t *w)
 	Send(w, QWLV_BYE, &wr);
 }
 
-// A frame of ours: numbered, sent while we're in, heard by ourselves if asked.
-static void Send_Voice(vwork_t *w, const qwlv_want_t *c, const qwlv_frame_t *f, double now)
+// The frame, numbered by Out_Frame, to the relay while we're in its room.
+static void Send_Voice(vwork_t *w, const qwlv_frame_t *f)
 {
 	unsigned char b[QWLV_MAX_OPUS + 3];
 	qwlv_w_t wr = { b, 0, sizeof(b), 0 };
-	w->seq++;
-	if (c->hearself && w->self_ok) QWLV_Jitter_Insert(&w->self, w->seq, f->flags, f->opus, f->len, now);
 	if (!w->net || w->state != QWL_VOICE_ON) return;
 	QWLV_W16(&wr, w->seq);
 	QWLV_W8(&wr, f->flags);
 	QWLV_WBytes(&wr, f->opus, f->len);
 	Send(w, QWLV_VOICE, &wr);
 	w->voice_sent++;
+}
+
+// A frame of ours: numbered, heard by ourselves if asked, and sent by the
+// transport that has us in.
+static void Out_Frame(vwork_t *w, const qwlv_want_t *c, const qwlv_frame_t *f, double now)
+{
+	w->seq++;
+	if (c->hearself && w->self_ok) QWLV_Jitter_Insert(&w->self, w->seq, f->flags, f->opus, f->len, now);
+	Send_Voice(w, f);
 }
 
 // ---- the speakers
@@ -146,20 +168,28 @@ static qbool In_Roster(const vwork_t *w, int sid)
 
 // Their buffer; made (for someone in the room only: a late packet from
 // someone who left doesn't take a slot) when make.
-static vspeaker_t *Speaker(vwork_t *w, int sid, qbool make)
+static vspeaker_t *Speaker(vwork_t *w, int key, qbool make)
 {
 	vspeaker_t *free_slot = NULL;
 	int i;
 	for (i = 0; i < QWL_VOICE_PEERS; i++) {
 		vspeaker_t *s = &w->speakers[i];
-		if (s->used && s->sid == sid) return s;
+		if (s->used && s->key == key) return s;
 		if (!s->used && s->jb.dec && !free_slot) free_slot = s;
 	}
-	if (!make || !free_slot || !In_Roster(w, sid)) return NULL;
+	if (!make || !free_slot || !In_Roster(w, key)) return NULL;
 	QWLV_Jitter_Reset(&free_slot->jb);
 	free_slot->used = true;
-	free_slot->sid = sid;
+	free_slot->key = key;
 	return free_slot;
+}
+
+// A frame in from a speaker: into their buffer, unless we're deafened.
+static void Speaker_Frame(vwork_t *w, const qwlv_want_t *c, const vframe_in_t *in, double now)
+{
+	vspeaker_t *s;
+	if (c->deafen) return;
+	if ((s = Speaker(w, in->key, true)) != NULL) QWLV_Jitter_Insert(&s->jb, in->seq, in->flags, in->opus, in->len, now);
 }
 
 static float Speaker_Gain(const vwork_t *w, const qwlv_want_t *c, int sid)
@@ -248,9 +278,9 @@ static qbool Stale(const vwork_t *w, SDL_AudioDeviceID id, qbool need, const cha
 static void Devices(vwork_t *w, const qwlv_want_t *c, double now)
 {
 	qbool monitor = !SDL_TICKS_PASSED(SDL_GetTicks(), c->monitor_until);
-	qbool need_mic = w->mic_ok && (w->net || monitor), need_out = w->net || (monitor && c->hearself);
+	qbool need_mic = w->mic_ok && (In_Voice(w) || monitor), need_out = In_Voice(w) || (monitor && c->hearself);
 
-	if ((w->net || monitor) && now >= w->devs_at) {   // listed only while someone could pick one
+	if ((In_Voice(w) || monitor) && now >= w->devs_at) {   // listed only while someone could pick one
 		w->devs_at = now + DEVICE_LIST;
 		List_Devices(w);
 	}
@@ -291,7 +321,7 @@ static void Mic(vwork_t *w, const qwlv_want_t *c, double now)
 	}
 	while ((got = (int)SDL_DequeueAudio(w->cap, pcm, sizeof(pcm)) / 2) > 0) {
 		n = QWLV_Mic_Feed(&w->mic, &s, pcm, got, now, out);
-		for (i = 0; i < n; i++) Send_Voice(w, c, &out[i], now);
+		for (i = 0; i < n; i++) Out_Frame(w, c, &out[i], now);
 	}
 }
 
@@ -309,7 +339,7 @@ static void Play(vwork_t *w, const qwlv_want_t *c, double now)
 		memset(mix, 0, sizeof(mix));
 		for (i = 0; i < QWL_VOICE_PEERS; i++) {
 			vspeaker_t *s = &w->speakers[i];
-			if (s->used) QWLV_Jitter_Pull(&s->jb, mix, c->deafen ? 0 : c->volume * Speaker_Gain(w, c, s->sid), now);
+			if (s->used) QWLV_Jitter_Pull(&s->jb, mix, c->deafen ? 0 : c->volume * Speaker_Gain(w, c, s->key), now);
 		}
 		if (w->self_ok) QWLV_Jitter_Pull(&w->self, mix, c->hearself ? c->volume : 0, now);
 		for (i = 0; i < QWLV_FRAME; i++) pcm[i] = (short)bound(-32767, mix[i], 32767);
@@ -374,7 +404,7 @@ static void Roster(vwork_t *w, qwlv_r_t *r)
 	for (i = 0; i < QWL_VOICE_PEERS; i++) {   // speakers who left: their buffers go
 		vspeaker_t *s = &w->speakers[i];
 		if (!s->used) continue;
-		for (j = 0; j < w->nroster && w->roster[j].sid != s->sid; j++) ;
+		for (j = 0; j < w->nroster && w->roster[j].sid != s->key; j++) ;
 		if (j == w->nroster) s->used = false;
 	}
 }
@@ -407,10 +437,14 @@ static void Packet(vwork_t *w, const qwlv_want_t *c, int type, const unsigned ch
 		Roster(w, &r);
 		break;
 	case QWLV_VOICE: {
-		int from = QWLV_R16(&r), seq = QWLV_R16(&r), flags = QWLV_R8(&r);
-		vspeaker_t *s;
-		if (r.bad || c->deafen) break;
-		if ((s = Speaker(w, from, true)) != NULL) QWLV_Jitter_Insert(&s->jb, (unsigned short)seq, flags, body + r.pos, len - r.pos, now);
+		vframe_in_t in;
+		in.key = QWLV_R16(&r);
+		in.seq = (unsigned short)QWLV_R16(&r);
+		in.flags = QWLV_R8(&r);
+		if (r.bad) break;
+		in.opus = body + r.pos;
+		in.len = len - r.pos;
+		Speaker_Frame(w, c, &in, now);
 		break;
 	}
 	case QWLV_PONG: {
@@ -640,7 +674,7 @@ int QWLV_Worker(void *unused)
 		if (w->out) Play(w, &c, now);
 		Rates(w, now);
 		Publish(w, &c, now);
-		SDL_Delay(w->net || w->cap ? TICK_BUSY : TICK_IDLE);
+		SDL_Delay(In_Voice(w) || w->cap ? TICK_BUSY : TICK_IDLE);
 	}
 
 	if (w->net) {
