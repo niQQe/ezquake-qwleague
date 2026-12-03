@@ -138,6 +138,7 @@ static void Leave(void)
 void QWL_Voice_Leave(void)
 {
 	if (vmain.session_id > 0) vmain.declined = vmain.session_id;   // by hand: auto-join leaves this match be
+	else if (vmain.match && QWLV_Game_On()) vmain.declined = vmain.match;   // (on the game server: its voice goes off, and stays off)
 	Leave();
 }
 
@@ -366,6 +367,14 @@ static void Hand_Over_Ticket(void)
 	SDL_UnlockMutex(qwlv_lock);
 }
 
+// Whether the match's voice is ours to take by itself, relay or game server:
+// not one we left or were put out of, and as qwl_voice_auto has it (0 never, 1
+// a team mode's, 2 any match's). The one rule for Follow_Match and Game_Wanted.
+static qbool Match_Voice_Wanted(int session_id, qbool team)
+{
+	return session_id != vmain.declined && (qwl_voice_auto.integer >= 2 || (qwl_voice_auto.integer == 1 && team));
+}
+
 // Your match, from the matchmaking snapshot: its voice joined by itself once
 // the ready check has passed, and left a minute after the series (at once
 // when it's called off). While the game server carries our voice (in_game) it
@@ -396,8 +405,8 @@ static void Follow_Match(qbool in_game)
 		vmain.match_over_at = mm.status == QWL_SS_ABORTED ? curtime - MATCH_GRACE : curtime;
 	}
 
-	if (live && !in_game && !vmain.ticketing && vmain.session_id != mm.session_id && mm.session_id != vmain.declined && QWL_API_SignedIn()
-	    && (qwl_voice_auto.integer >= 2 || (qwl_voice_auto.integer == 1 && team))) {
+	if (live && !in_game && !vmain.ticketing && vmain.session_id != mm.session_id && QWL_API_SignedIn()
+	    && Match_Voice_Wanted(mm.session_id, team)) {
 		Request(mm.session_id, true);
 	}
 	if (vmain.match_over_at && curtime - vmain.match_over_at >= MATCH_GRACE) {
@@ -464,7 +473,7 @@ static qbool Game_Wanted(void)
 	static qbool was;
 	qbool in_game = cls.state == ca_active, between = was && (cls.state == ca_connected || cls.state == ca_onserver);
 	qbool ok = vmain.started && !cls.demoplayback && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0
-	        && (qwl_voice_anyserver.integer || (vmain.match && vmain.match_team));
+	        && (qwl_voice_anyserver.integer || (vmain.match && vmain.match_team && Match_Voice_Wanted(vmain.match, true)));
 	if (between) return ok;
 	was = ok && in_game && !cl.spectator && cl.teamplay;
 	return was;
