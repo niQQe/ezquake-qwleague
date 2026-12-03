@@ -1,7 +1,7 @@
 /*
 qwl_voice_test — the client's voice audio on its own, on a simulated clock:
-a speaker's jitter buffer (src/qwleague/engine/qwl_voice_jitter.c) and the mic
-(qwl_voice_mic.c). No devices, no network, no game; every case is
+a speaker's jitter buffer (src/qwleague/engine/qwl_voice_jitter.c, its spurts
+with and without an end mark) and the mic (qwl_voice_mic.c). No devices, no network, no game; every case is
 deterministic. Exits non-zero on the first failure.
 
   B=build-mingw64-x64-cross/vcpkg_installed/x64-mingw-static
@@ -198,6 +198,51 @@ static void Test_Jump(void)
 	free(j);
 }
 
+// The game server's wire has no end mark: a spurt that just stops ends on the silence, with no
+// concealment played, whereas one with no mark and no help (the relay's wire, if it lost the END
+// frame) runs out its concealment first.
+static void Test_Idle_End(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *a = calloc(1, sizeof(*a)), *b = calloc(1, sizeof(*b));
+	run_t ra, rb;
+	int n = Encode_Spurt(p, 100, 500), i;
+	printf("jitter: a spurt with no end mark\n");
+	CHECK(QWLV_Jitter_Init(a) && QWLV_Jitter_Init(b), "decoders");
+	for (i = 0; i < n; i++) p[i].flags = QWLV_V_NOEND;
+	ra = Play(a, p, n, 5.0);
+	CHECK(ra.audible >= n - 1 && ra.audible <= n, "every frame played once: %d of %d", ra.audible, n);
+	CHECK(ra.concealed < 0.001f, "nothing concealed at the end (%.3f)", ra.concealed);
+	CHECK(!a->playing && QWLV_Jitter_Buffered(a) == 0, "the silence ended the spurt");
+	for (i = 0; i < n; i++) p[i].flags = 0;
+	rb = Play(b, p, n, 5.0);
+	CHECK(rb.concealed > 0.1f, "without the mark the tail is concealed (%.3f)", rb.concealed);
+	printf("  concealed %.3f with the mark's help, %.3f without\n", ra.concealed, rb.concealed);
+	QWLV_Jitter_Free(a);
+	QWLV_Jitter_Free(b);
+	free(a);
+	free(b);
+}
+
+// A speaker with the mark who pauses a moment mid-sentence and comes back: both halves are played.
+static void Test_Idle_Pause(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 150, 900), i;
+	printf("jitter: no end mark, a 300 ms pause in the middle\n");
+	for (i = 0; i < n; i++) p[i].flags = QWLV_V_NOEND;
+	for (i = 75; i < n; i++) p[i].at += 0.300;
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 6.0);
+	CHECK(r.audible >= n - 3, "both halves played (%d of %d)", r.audible, n);
+	CHECK(r.concealed < 0.05f, "and little concealed (%.3f)", r.concealed);
+	CHECK(!j->playing && QWLV_Jitter_Buffered(j) == 0, "ended cleanly");
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
 // ---- the mic
 
 static int Feed(qwlv_mic_t *m, qwlv_mic_set_t *s, const short *pcm, int n, int chunk, double t0, qwlv_frame_t *all, int *nall)
@@ -285,6 +330,8 @@ int main(void)
 	Test_Burst();
 	Test_Junk();
 	Test_Jump();
+	Test_Idle_End();
+	Test_Idle_Pause();
 	Test_Mic_PTT();
 	Test_Mic_Mute_And_Clip();
 	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);

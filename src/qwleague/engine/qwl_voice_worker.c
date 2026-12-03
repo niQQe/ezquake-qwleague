@@ -440,7 +440,7 @@ static void Packet(vwork_t *w, const qwlv_want_t *c, int type, const unsigned ch
 		vframe_in_t in;
 		in.key = QWLV_R16(&r);
 		in.seq = (unsigned short)QWLV_R16(&r);
-		in.flags = QWLV_R8(&r);
+		in.flags = QWLV_R8(&r) & QWLV_V_END;   // the relay's only mark; the others are ours to set
 		if (r.bad) break;
 		in.opus = body + r.pos;
 		in.len = len - r.pos;

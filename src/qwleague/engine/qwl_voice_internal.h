@@ -32,7 +32,10 @@ enum {   // a member's flags (ROSTER), yours (HELLO, STATE: the first two)
 	QWLV_F_SELF_MUTE = 1, QWLV_F_SELF_DEAF = 2, QWLV_F_SRV_MUTE = 4, QWLV_F_ADMIN = 8
 };
 enum { QWLV_CAP_ADMIN = 1, QWLV_CAP_ANYCHAN = 2 };   // WELCOME caps
-enum { QWLV_V_END = 1 };                             // VOICE flags: the last frame of a talk spurt
+enum {   // VOICE flags
+	QWLV_V_END = 1,     // the last frame of a talk spurt
+	QWLV_V_NOEND = 2    // a frame of a speaker whose wire has no such mark (the game server's): their spurt ends on silence
+};
 enum {   // BYE reasons
 	QWLV_BYE_LEFT, QWLV_BYE_REPLACED, QWLV_BYE_KICKED, QWLV_BYE_TIMEOUT, QWLV_BYE_REJECTED, QWLV_BYE_SHUTDOWN,
 	QWLV_BYE_ENDED   // the match is over: the API closed its room
@@ -116,6 +119,7 @@ typedef struct {
 	unsigned char flags[QWLV_JB];
 	unsigned char have[QWLV_JB];
 	int playing;                    // a spurt under way
+	int idle_end;                   // their wire marks no spurt's end: silence ends it (QWLV_V_NOEND, as of the last frame)
 	unsigned short next;            // the sequence due out next
 	double start_at;                // a spurt's first frame, not before
 	int arrived;
