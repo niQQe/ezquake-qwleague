@@ -58,7 +58,6 @@ cvar_t qwl_voice_deafen   = { "qwl_voice_deafen", "0" };
 cvar_t qwl_voice_hearself = { "qwl_voice_hearself", "0" };
 cvar_t qwl_voice_auto     = { "qwl_voice_auto", "1" };
 cvar_t qwl_voice_hud      = { "qwl_voice_hud", "1" };
-static cvar_t qwl_voice_game = { "qwl_voice_game", "0" };   // voice through the game server in a team game (until it is the default)
 
 SDL_mutex *qwlv_lock;
 qwlv_join_t qwlv_join;
@@ -340,8 +339,9 @@ static void Hand_Over_Ticket(void)
 
 // Your match, from the matchmaking snapshot: its voice joined by itself once
 // the ready check has passed, and left a minute after the series (at once
-// when it's called off).
-static void Follow_Match(void)
+// when it's called off). While the game server carries our voice (in_game) it
+// doesn't join the relay.
+static void Follow_Match(qbool in_game)
 {
 	static qwl_mm_t mm;   // (large: not on the stack)
 	qbool live, team = false;
@@ -367,7 +367,7 @@ static void Follow_Match(void)
 		vmain.match_over_at = mm.status == QWL_SS_ABORTED ? curtime - MATCH_GRACE : curtime;
 	}
 
-	if (live && !vmain.ticketing && vmain.session_id != mm.session_id && mm.session_id != vmain.declined && QWL_API_SignedIn()
+	if (live && !in_game && !vmain.ticketing && vmain.session_id != mm.session_id && mm.session_id != vmain.declined && QWL_API_SignedIn()
 	    && (qwl_voice_auto.integer >= 2 || (qwl_voice_auto.integer == 1 && team))) {
 		Request(mm.session_id, true);
 	}
@@ -423,12 +423,13 @@ static void Cues(const qwl_voice_status_t *st)
 	vmain.cues_primed = true;
 }
 
-// Whether the game server carries our voice now: asked for, in a team game on
-// a server that takes voice, as a player (a spectator's voice goes to spectators).
+// Whether the game server carries our voice now: in a team game on a server
+// that takes voice, as a player (a spectator's voice goes to spectators). It
+// follows our own spawn, whatever the others' clients do.
 static qbool Game_Wanted(void)
 {
 #ifdef FTE_PEXT2_VOICECHAT
-	return qwl_voice_game.integer && cls.state == ca_active && !cls.demoplayback && !cl.spectator && cl.teamplay
+	return cls.state == ca_active && !cls.demoplayback && !cl.spectator && cl.teamplay
 	    && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0;
 #else
 	return false;
@@ -438,7 +439,7 @@ static qbool Game_Wanted(void)
 void QWL_Voice_Frame(void)
 {
 	qwl_voice_status_t st;
-	qbool need_ticket, final, mic_broken, room_full;
+	qbool need_ticket, final, mic_broken, room_full, game;
 
 	if (!qwlv_lock) return;
 	SDL_LockMutex(qwlv_lock);
@@ -449,7 +450,8 @@ void QWL_Voice_Frame(void)
 	room_full = qwlv_got.room_full;
 	qwlv_got.final = qwlv_got.mic_broken = qwlv_got.room_full = false;
 	SDL_UnlockMutex(qwlv_lock);
-	QWLV_Game_Set(Game_Wanted());
+	game = Game_Wanted();
+	QWLV_Game_Set(game);
 
 	// what the worker reported (it never prints itself)
 	if (mic_broken) Com_Printf("&cf00qwl&r: voice: the mic's codec didn't start; listening only\n");
@@ -459,8 +461,9 @@ void QWL_Voice_Frame(void)
 		vmain.auto_joined = false;
 	}
 
+	if (game && vmain.session_id >= 0) Leave();   // the game server carries the team now: the relay room is left (not declined)
 	Hand_Over_Ticket();
-	Follow_Match();
+	Follow_Match(game);
 	if (vmain.prefs_dirty && curtime - vmain.prefs_at >= PREFS_SAVE_AFTER) Prefs_Save();
 	QWL_Voice_Status(&st);
 	if (vmain.session_id >= 0 && !vmain.ticketing && curtime >= vmain.retry_at) {
@@ -506,7 +509,7 @@ void QWL_Voice_Init(void)
 {
 	cvar_t *vars[] = { &qwl_voice_mode, &qwl_voice_vad, &qwl_voice_gain, &qwl_voice_volume, &qwl_voice_denoise, &qwl_voice_agc,
 	                   &qwl_voice_bitrate, &qwl_voice_input, &qwl_voice_output, &qwl_voice_mute, &qwl_voice_deafen,
-	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud, &qwl_voice_game };
+	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud };
 	int i;
 
 	Cvar_SetCurrentGroup(CVAR_GROUP_SOUND);
