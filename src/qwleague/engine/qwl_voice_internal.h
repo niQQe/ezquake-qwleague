@@ -138,6 +138,45 @@ void  QWLV_Jitter_Insert(qwlv_jitter_t *j, unsigned short seq, int flags, const 
 int   QWLV_Jitter_Pull(qwlv_jitter_t *j, float *out, float gain, double now);
 int   QWLV_Jitter_Buffered(const qwlv_jitter_t *j);   // frames waiting
 
+// ---- the game server's wire, one speaker's (qwl_voice_wire.c)
+//
+// Voice in the game's own messages (ezQuake's, FTE's): one Opus packet each,
+// with a generation byte (the codec in its high four bits, the sender's
+// capture restarts in the low) and a one-byte sequence in 2.5 ms steps, which
+// wraps every 640 ms. The jitter buffer wants one 16-bit number per 20 ms
+// frame; this makes them. Only 20 ms Opus is taken: ezQuake sends nothing
+// else, and what isn't that is refused and counted.
+
+#define QWLV_WIRE_OPUS        2                        // the codec number in the generation byte
+#define QWLV_WIRE_FRAME_STEPS (QWLV_FRAME / (QWLV_RATE / 400))   // 2.5 ms steps in a frame: 8
+
+typedef struct {
+	int gen_byte, seq_byte;          // as they came, 0..255
+	const unsigned char *opus;       // the packet, not kept
+	int len;
+} qwlv_wire_msg_t;
+
+typedef struct {
+	int run;                         // a run under way: frames that follow one another in one generation
+	int started;                     // there has been a run
+	int gen;
+	long long t0, t_last;            // the run's first frame's step, the newest's, unwrapped past 255
+	unsigned short out0;             // the number the run's first frame goes out as
+	unsigned short out_last;         // ...and the newest's, where the next run carries on from
+	double at_last;                  // when the newest came
+	unsigned refused;                // messages turned away, all told
+} qwlv_wire_t;
+
+void QWLV_Wire_Reset(qwlv_wire_t *w);   // another speaker: no run, the count of refusals too
+
+// One message from the speaker, at time now (seconds, monotonic, taken when the
+// message arrived: not when it's handled). 1 with the frame's number in
+// *seq for the jitter buffer; 0 when refused (not 20 ms of Opus, a packet
+// the size limit or the grid of the run's frames doesn't allow). A late or
+// repeated packet still gets its number; the jitter buffer sorts it out.
+// Not thread-safe: one speaker's state is one thread's. Any bytes are safe.
+int QWLV_Wire_Frame(qwlv_wire_t *w, const qwlv_wire_msg_t *m, double now, unsigned short *seq);
+
 // ---- the mic (qwl_voice_mic.c)
 //
 // Captured samples in; 10 ms at a time: gain, RNNoise (noise out, and how

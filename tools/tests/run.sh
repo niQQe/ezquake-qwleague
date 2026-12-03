@@ -15,6 +15,7 @@
 #   test_import_copy the import end to end on the jobs pool: pick, copy, keep, find, browse (and threads)
 #   test_update      the self-update's releases: the API's real manifest, every rule broken, what's changed
 #   test_voice_net   voice's replay window and body readers
+#   test_voice_wire  the game server's voice wire: its 8-bit sequence made 20 ms frame numbers
 #   test_stun        the STUN ping: its packets, the median, a sweep over loopback
 #   test_api         the API client's cache and parsers against real answers, direct messages
 #   test_api threads ...its cache with four workers, under the thread sanitizer
@@ -84,6 +85,7 @@ build test_import_copy "$SAN" test_import_copy.c $COMMON $IMPORT && run test_imp
 build test_import_tsan "-fsanitize=thread" test_import_copy.c $COMMON $IMPORT && run test_import_threads setarch "$(uname -m)" -R "$OUT/test_import_tsan"
 build test_update "$SAN" test_update.c $COMMON "$ENG/qwl_update_parse.c" && run test_update "$OUT/test_update" "$HERE/fixtures/update"
 build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"
+build test_voice_wire "$SAN" test_voice_wire.c qwl_test.c "$ENG/qwl_voice_wire.c" && run test_voice_wire "$OUT/test_voice_wire"
 build test_stun "$SAN" test_stun.c qwl_test.c && run test_stun "$OUT/test_stun"
 build test_api "$SAN" test_api.c $COMMON $APISRC && run test_api "$OUT/test_api"
 # the thread sanitizer wants address randomisation off on newer kernels
@@ -105,6 +107,7 @@ fuzz() {    # name, runs, corpus, sources...
 fuzz fuzz_url 100000 "$HERE/corpus/url" fuzz_url.c $COMMON "$API/qwl_api_url.c"
 fuzz fuzz_sse 100000 "$HERE/corpus/sse" fuzz_sse.c $COMMON "$API/qwl_api_sse.c"
 fuzz fuzz_voice 100000 "$HERE/corpus/voice" fuzz_voice.c qwl_test.c
+fuzz fuzz_voice_wire 100000 "$HERE/corpus/voice_wire" fuzz_voice_wire.c qwl_test.c
 fuzz fuzz_stun 100000 "$HERE/corpus/stun" fuzz_stun.c qwl_test.c
 fuzz fuzz_model 100000 "$HERE/corpus/model" fuzz_model.c $COMMON "$ENG/qwl_model3d_parse.c"
 fuzz fuzz_pack 100000 "$HERE/corpus/pack" fuzz_pack.c $COMMON "$ENG/qwl_pack_parse.c"
