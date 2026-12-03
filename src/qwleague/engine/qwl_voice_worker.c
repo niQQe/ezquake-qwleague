@@ -695,6 +695,8 @@ static void Publish_Game(vwork_t *w, const qwlv_want_t *c, qwl_voice_status_t *s
 	int i;
 	st->state = QWL_VOICE_ON;
 	st->error[0] = 0;
+	st->admin = false;         // no server mute or kick, no channel to pick: the buttons for them stay away
+	st->any_channel = false;
 	strlcpy(st->channel, QWLV_GAME_CHANNEL, sizeof(st->channel));
 	st->npeers = 0;
 	for (i = 0; i < c->ngame && st->npeers < QWL_VOICE_PEERS; i++) {

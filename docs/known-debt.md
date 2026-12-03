@@ -147,3 +147,11 @@ Counts are as of this file's last edit.
   misses them: they're heard with no name and no saved volume or mute. A
   status name is cut at 32 bytes, possibly inside a UTF-8 character (the
   relay's roster has the same cut).
+- **The minute after a league series** (`MATCH_GRACE`): while `vmain.match`
+  is still set, any voice team server qualifies for game-server voice, so
+  joining a public team game in that minute sends the mic to strangers. Not
+  closed by comparing the match's server address with the one connected to:
+  a qwfwd proxy makes them differ, and voice would drop in a real match.
+- **With `qwl_voice_auto 0` the match room's JOIN** puts you on the relay,
+  not the game server (game voice follows the same opt-out, and a manual
+  join of the match doesn't turn it back on).
