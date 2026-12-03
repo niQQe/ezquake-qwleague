@@ -129,7 +129,7 @@ static void VoiceHud_Roster(void)
 	at = curtime;
 	if (cls.state == ca_active && cl.teamplay && QWL_API_HasSession()) {
 		QWL_API_Matchmaking(&mm);
-		for (i = 0; i < mm.n_players && n < QWL_VOICE_PEERS; i++) {
+		for (i = 0; mm.phase == QWL_MM_MATCH && i < mm.n_players && n < QWL_VOICE_PEERS; i++) {
 			const qwl_mm_player_t *p = &mm.players[i];
 			int slot = p->team == mm.my_team ? VoiceHud_Slot(p->name) : -1;
 			if (slot < 0) continue;

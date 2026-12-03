@@ -58,6 +58,7 @@ cvar_t qwl_voice_deafen   = { "qwl_voice_deafen", "0" };
 cvar_t qwl_voice_hearself = { "qwl_voice_hearself", "0" };
 cvar_t qwl_voice_auto     = { "qwl_voice_auto", "1" };
 cvar_t qwl_voice_hud      = { "qwl_voice_hud", "1" };
+static cvar_t qwl_voice_anyserver = { "qwl_voice_anyserver", "0" };   // game-server voice in any team game, not a league match's only
 
 SDL_mutex *qwlv_lock;
 qwlv_join_t qwlv_join;
@@ -331,7 +332,8 @@ static void Copy_Settings(qbool game)
 	m->denoise = qwl_voice_denoise.integer != 0;
 	m->agc = qwl_voice_agc.integer != 0;
 	m->mute = qwl_voice_mute.integer != 0;
-	m->talk = vmain.talk_key || Voip_Key_Down() || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
+	m->talk = vmain.talk_key || (game && Voip_Key_Down())
+	       || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
 	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, game ? QWLV_GAME_KBPS_MAX : 96) * 1000;
 	qwlv_want.volume = bound(0, qwl_voice_volume.value, 2);
 	qwlv_want.deafen = qwl_voice_deafen.integer != 0;
@@ -447,14 +449,22 @@ static void Cues(const qwl_voice_status_t *st)
 	vmain.cues_primed = true;
 }
 
-// Whether the game server carries our voice now: in a team game on a server
-// that takes voice, as a player (a spectator's voice goes to spectators). It
-// follows our own spawn, whatever the others' clients do.
+// Whether the game server carries our voice now: in a team game of your
+// league match (qwl_voice_anyserver: any team game) on a server that takes
+// voice, as a player (a spectator's voice goes to spectators), the worker
+// running. It follows our own spawn, whatever the others' clients do, and holds
+// through a map change (the client is off "active" for a moment, and the relay
+// must not be joined and left again for it).
 static qbool Game_Wanted(void)
 {
 #ifdef FTE_PEXT2_VOICECHAT
-	return cls.state == ca_active && !cls.demoplayback && !cl.spectator && cl.teamplay
-	    && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0;
+	static qbool was;
+	qbool in_game = cls.state == ca_active, between = was && (cls.state == ca_connected || cls.state == ca_onserver);
+	qbool ok = vmain.started && !cls.demoplayback && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0
+	        && (qwl_voice_anyserver.integer || (vmain.match && vmain.match_team));
+	if (between) return ok;
+	was = ok && in_game && !cl.spectator && cl.teamplay;
+	return was;
 #else
 	return false;
 #endif
@@ -533,7 +543,7 @@ void QWL_Voice_Init(void)
 {
 	cvar_t *vars[] = { &qwl_voice_mode, &qwl_voice_vad, &qwl_voice_gain, &qwl_voice_volume, &qwl_voice_denoise, &qwl_voice_agc,
 	                   &qwl_voice_bitrate, &qwl_voice_input, &qwl_voice_output, &qwl_voice_mute, &qwl_voice_deafen,
-	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud };
+	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud, &qwl_voice_anyserver };
 	int i;
 
 	Cvar_SetCurrentGroup(CVAR_GROUP_SOUND);
