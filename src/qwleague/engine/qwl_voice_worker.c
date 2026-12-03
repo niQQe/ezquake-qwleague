@@ -43,15 +43,19 @@ is handed over) once a turn, under qwlv_lock.
 
 typedef struct {
 	qbool used;
-	int key;                         // who they are to the transport that brings them: the relay's sid
+	int via;                         // QWLV_VIA_*: the transport that brings them...
+	int key;                         // ...and who they are to it: the relay's sid, the game's slot
+	qwlv_wire_t wire;                // the game's: their sequence made frame numbers
 	qwlv_jitter_t jb;
 } vspeaker_t;
 
-// One frame of a speaker's, as a transport hands it in.
+// One frame of a speaker's, as a transport hands it in: the relay's own numbering and flags,
+// or the game's two wire bytes, which the speaker's wire turns into numbers.
 typedef struct {
-	int key;
+	int via, key;
 	unsigned short seq;
 	int flags;
+	int gen_byte, seq_byte;
 	const unsigned char *opus;
 	int len;
 } vframe_in_t;
@@ -86,6 +90,9 @@ typedef struct {
 	int ndevs[2];
 	char devs[2][QWL_VOICE_DEVICES][64];    // the last listing: [0] playback, [1] capture
 
+	qbool game;                      // the game server carries our voice (QWLV_Game_On, as of this turn)
+	qwlv_game_in_t game_in;          // the frame being taken off its queue (large: not on the stack)
+
 	// the audio
 	qbool mic_ok, self_ok;
 	qwlv_mic_t mic;
@@ -93,7 +100,7 @@ typedef struct {
 	qwlv_jitter_t self;              // hearing yourself, through the codec
 } vwork_t;
 
-static double Now(void)
+double QWLV_Now(void)
 {
 	return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
@@ -101,7 +108,7 @@ static double Now(void)
 // Whether a transport has us in voice, so the devices are wanted.
 static qbool In_Voice(const vwork_t *w)
 {
-	return w->net != NULL;
+	return w->net != NULL || w->game;
 }
 
 static int Self_Flags(const qwlv_want_t *c)
@@ -153,9 +160,12 @@ static void Out_Frame(vwork_t *w, const qwlv_want_t *c, const qwlv_frame_t *f, d
 	w->seq++;
 	if (c->hearself && w->self_ok) QWLV_Jitter_Insert(&w->self, w->seq, f->flags, f->opus, f->len, now);
 	Send_Voice(w, f);
+	if (w->game) QWLV_Game_Push(f, now);
 }
 
 // ---- the speakers
+
+static void Report(qbool *flag);   // (below, with the connection)
 
 static qbool In_Roster(const vwork_t *w, int sid)
 {
@@ -166,30 +176,50 @@ static qbool In_Roster(const vwork_t *w, int sid)
 	return false;
 }
 
-// Their buffer; made (for someone in the room only: a late packet from
-// someone who left doesn't take a slot) when make.
-static vspeaker_t *Speaker(vwork_t *w, int key, qbool make)
+// Their buffer; made when make: for someone in the room only on the relay (a
+// late packet from someone who left doesn't take a slot); anyone's on the game
+// (a full table is reported).
+static vspeaker_t *Speaker(vwork_t *w, int via, int key, qbool make)
 {
 	vspeaker_t *free_slot = NULL;
 	int i;
 	for (i = 0; i < QWL_VOICE_PEERS; i++) {
 		vspeaker_t *s = &w->speakers[i];
-		if (s->used && s->key == key) return s;
+		if (s->used && s->via == via && s->key == key) return s;
 		if (!s->used && s->jb.dec && !free_slot) free_slot = s;
 	}
-	if (!make || !free_slot || !In_Roster(w, key)) return NULL;
+	if (!make || (via == QWLV_VIA_RELAY && !In_Roster(w, key))) return NULL;
+	if (!free_slot) {
+		if (via == QWLV_VIA_GAME) Report(&qwlv_got.room_full);
+		return NULL;
+	}
 	QWLV_Jitter_Reset(&free_slot->jb);
+	QWLV_Wire_Reset(&free_slot->wire);
 	free_slot->used = true;
+	free_slot->via = via;
 	free_slot->key = key;
 	return free_slot;
 }
 
-// A frame in from a speaker: into their buffer, unless we're deafened.
+// A frame in from a speaker, at time now: into their buffer, unless we're
+// deafened. The game's wire has no mark for a spurt's end: the buffer is told so.
 static void Speaker_Frame(vwork_t *w, const qwlv_want_t *c, const vframe_in_t *in, double now)
 {
 	vspeaker_t *s;
+	unsigned short seq = in->seq;
+	int flags = in->flags;
 	if (c->deafen) return;
-	if ((s = Speaker(w, in->key, true)) != NULL) QWLV_Jitter_Insert(&s->jb, in->seq, in->flags, in->opus, in->len, now);
+	if ((s = Speaker(w, in->via, in->key, true)) == NULL) return;
+	if (in->via == QWLV_VIA_GAME) {
+		qwlv_wire_msg_t m;
+		m.gen_byte = in->gen_byte;
+		m.seq_byte = in->seq_byte;
+		m.opus = in->opus;
+		m.len = in->len;
+		if (!QWLV_Wire_Frame(&s->wire, &m, now, &seq)) return;
+		flags = QWLV_V_NOEND;
+	}
+	QWLV_Jitter_Insert(&s->jb, seq, flags, in->opus, in->len, now);
 }
 
 static float Speaker_Gain(const vwork_t *w, const qwlv_want_t *c, int sid)
@@ -202,6 +232,13 @@ static float Speaker_Gain(const vwork_t *w, const qwlv_want_t *c, int sid)
 		}
 	}
 	return 1;
+}
+
+// How loud a speaker plays: everyone's volume, and on the relay theirs by user id; nothing while deafened.
+static float Play_Gain(const vwork_t *w, const qwlv_want_t *c, const vspeaker_t *s)
+{
+	if (c->deafen) return 0;
+	return c->volume * (s->via == QWLV_VIA_RELAY ? Speaker_Gain(w, c, s->key) : 1);
 }
 
 // ---- the devices
@@ -339,7 +376,7 @@ static void Play(vwork_t *w, const qwlv_want_t *c, double now)
 		memset(mix, 0, sizeof(mix));
 		for (i = 0; i < QWL_VOICE_PEERS; i++) {
 			vspeaker_t *s = &w->speakers[i];
-			if (s->used) QWLV_Jitter_Pull(&s->jb, mix, c->deafen ? 0 : c->volume * Speaker_Gain(w, c, s->key), now);
+			if (s->used) QWLV_Jitter_Pull(&s->jb, mix, Play_Gain(w, c, s), now);
 		}
 		if (w->self_ok) QWLV_Jitter_Pull(&w->self, mix, c->hearself ? c->volume : 0, now);
 		for (i = 0; i < QWLV_FRAME; i++) pcm[i] = (short)bound(-32767, mix[i], 32767);
@@ -403,7 +440,7 @@ static void Roster(vwork_t *w, qwlv_r_t *r)
 	}
 	for (i = 0; i < QWL_VOICE_PEERS; i++) {   // speakers who left: their buffers go
 		vspeaker_t *s = &w->speakers[i];
-		if (!s->used) continue;
+		if (!s->used || s->via != QWLV_VIA_RELAY) continue;
 		for (j = 0; j < w->nroster && w->roster[j].sid != s->key; j++) ;
 		if (j == w->nroster) s->used = false;
 	}
@@ -438,6 +475,8 @@ static void Packet(vwork_t *w, const qwlv_want_t *c, int type, const unsigned ch
 		break;
 	case QWLV_VOICE: {
 		vframe_in_t in;
+		memset(&in, 0, sizeof(in));
+		in.via = QWLV_VIA_RELAY;
 		in.key = QWLV_R16(&r);
 		in.seq = (unsigned short)QWLV_R16(&r);
 		in.flags = QWLV_R8(&r) & QWLV_V_END;   // the relay's only mark; the others are ours to set
@@ -497,7 +536,9 @@ static void Rejoin(vwork_t *w, const qwlv_join_t *j, const qwlv_want_t *c, doubl
 	w->voice_sent = w->sent_at_ping = w->sent_at_pong = w->rx_at_pong = 0;
 	w->channel_gen = c->channel_gen;
 	w->admin_gen = c->admin_gen;
-	for (i = 0; i < QWL_VOICE_PEERS; i++) w->speakers[i].used = false;
+	for (i = 0; i < QWL_VOICE_PEERS; i++) {
+		if (w->speakers[i].via == QWLV_VIA_RELAY) w->speakers[i].used = false;
+	}
 	if (!j->host[0]) return;   // out
 	if (!(w->net = QWLV_Open(j->host, j->port, j->key, w->error, sizeof(w->error)))) {
 		w->state = QWL_VOICE_FAILED;
@@ -583,6 +624,41 @@ static void Net(vwork_t *w, const qwlv_join_t *j, const qwlv_want_t *c, double n
 	}
 }
 
+// ---- the game server
+
+#define GAME_SPEAKER_IDLE 10.0   // seconds a game speaker's buffer is kept after they last came and went quiet
+
+// A speaker's buffer with nothing playing, nothing waiting, and nothing come for a good while.
+static qbool Gone_Quiet(const qwlv_jitter_t *j, double now)
+{
+	return !j->playing && !QWLV_Jitter_Buffered(j) && now - j->last_arrival > GAME_SPEAKER_IDLE;
+}
+
+// The game's frames in; and when it's no longer carrying our voice, its speakers go.
+static void Game_Frames(vwork_t *w, const qwlv_want_t *c, double now)
+{
+	qwlv_game_in_t *e = &w->game_in;
+	vframe_in_t in;
+	int i;
+
+	for (i = 0; i < QWL_VOICE_PEERS; i++) {
+		vspeaker_t *s = &w->speakers[i];
+		if (!s->used || s->via != QWLV_VIA_GAME) continue;
+		if (!w->game || Gone_Quiet(&s->jb, now)) s->used = false;
+	}
+	if (!w->game) return;
+	while (QWLV_Game_Pop(e)) {
+		memset(&in, 0, sizeof(in));
+		in.via = QWLV_VIA_GAME;
+		in.key = e->slot;
+		in.gen_byte = e->gen_byte;
+		in.seq_byte = e->seq_byte;
+		in.opus = e->opus;
+		in.len = e->len;
+		Speaker_Frame(w, c, &in, e->at);
+	}
+}
+
 // ---- the status
 
 static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
@@ -622,7 +698,7 @@ static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
 			o->talking = st->transmitting;
 			o->level = o->talking ? w->mic.level : 0;
 		}
-		else if ((s = Speaker(w, o->sid, false)) != NULL) {
+		else if ((s = Speaker(w, QWLV_VIA_RELAY, o->sid, false)) != NULL) {
 			o->talking = now < s->jb.talk_until;
 			o->level = o->talking ? s->jb.level : 0;
 			o->buffer_ms = QWLV_Jitter_Buffered(&s->jb) * 20;
@@ -661,14 +737,16 @@ int QWLV_Worker(void *unused)
 	if (!w->mic_ok) Report(&qwlv_got.mic_broken);
 
 	for (;;) {
-		now = Now();
+		now = QWLV_Now();
 		SDL_LockMutex(qwlv_lock);
 		if (qwlv_join.gen != j.gen) j = qwlv_join;   // the ticket only when it's a new one
 		c = qwlv_want;
 		SDL_UnlockMutex(qwlv_lock);
 		if (c.quit) break;
+		w->game = QWLV_Game_On();
 
 		Net(w, &j, &c, now);
+		Game_Frames(w, &c, now);
 		Devices(w, &c, now);
 		if (w->cap) Mic(w, &c, now);
 		if (w->out) Play(w, &c, now);

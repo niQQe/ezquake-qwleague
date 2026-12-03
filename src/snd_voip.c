@@ -32,6 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <speex/speex_preprocess.h>
 #include <opus.h>
 #include "qwl_voice.h"   // QWLeague: QWL_Voice_AudioLock
+#include "qwl_voice_game.h"   // QWLeague: voice through the game server, in our voice's hands
 
 // Codec ids as FTE numbers them, in bits 4-6 of the generation byte
 #define VOIP_SPEEX_OLD 0
@@ -525,6 +526,9 @@ void S_Voip_Parse (void)
 	if (cl_voip_test.integer && sender == cl.playernum) {
 		return;	/*heard locally already*/
 	}
+	if (QWL_VoiceGame_Receive (sender, (codec << 4) | gen, seq, data, bytes)) {
+		return;	/*QWLeague: played by our voice*/
+	}
 	S_Voip_Decode (sender, codec, gen, seq, data, bytes);
 }
 
@@ -604,6 +608,10 @@ void S_Voip_Transmit (unsigned char clc, sizebuf_t *buf)
 	float micamp = cl_voip_micamp.value;
 	qbool canwrite = buf && cl_voip_play.integer && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT);
 	qbool voipsendenable = canwrite || cl_voip_test.integer;
+
+	if (QWL_VoiceGame_Transmit (clc, canwrite ? buf : NULL)) {
+		return;	/*QWLeague: our voice sends, and captures*/
+	}
 
 	if (!voipsendenable) {
 		if (voice.inited)	/*called every frame while disconnected: nothing to free most of the time*/

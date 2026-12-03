@@ -245,6 +245,36 @@ int  QWLV_Mic_Feed(qwlv_mic_t *m, const qwlv_mic_set_t *s, const short *pcm, int
 #error "qwl_voice_internal.h: include <SDL.h>, quakedef.h and qwl_voice.h first (or define QWLV_STANDALONE)"
 #endif
 
+double QWLV_Now(void);   // seconds, monotonic: the worker's clock, which the game's hooks stamp what they hand it with
+
+// ---- voice on the game server (qwl_voice_game.c)
+//
+// The game's own messages carry voice (snd_voip.c's hooks): what arrives is
+// queued with its time for the worker, which numbers it (qwl_voice_wire.c) and
+// plays it; our frames the worker queues go out in the next packets the main
+// thread sends. The main thread's calls to it are in qwl_voice_game.h.
+
+enum { QWLV_VIA_RELAY, QWLV_VIA_GAME };   // how a speaker's frames reach us
+
+typedef struct {
+	int slot, gen_byte, seq_byte, len;   // the speaker's slot, the wire's two bytes, the packet's length
+	double at;                           // QWLV_Now when it came
+	unsigned char opus[QWLV_MAX_OPUS];
+} qwlv_game_in_t;
+
+typedef struct {
+	qwlv_frame_t f;
+	double at;                           // QWLV_Now when the mic made it
+} qwlv_game_out_t;
+
+void QWLV_Game_Init(void);          // the queues' lock; once, before the worker starts
+qbool QWLV_Game_On(void);           // the game server carries our voice now (any thread)
+void QWLV_Game_Set(qbool on);       // the main thread says so; on a change what's queued is dropped
+// The next frame that came, into *out; 0 when none is waiting. Worker only.
+int  QWLV_Game_Pop(qwlv_game_in_t *out);
+// A frame of ours to go out; the oldest is dropped when sixteen wait (the main thread isn't sending). Worker only.
+void QWLV_Game_Push(const qwlv_frame_t *f, double at);
+
 #define QWLV_PREFS 64   // speakers' volume / mute remembered, by user id
 
 typedef struct {

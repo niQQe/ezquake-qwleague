@@ -58,6 +58,7 @@ cvar_t qwl_voice_deafen   = { "qwl_voice_deafen", "0" };
 cvar_t qwl_voice_hearself = { "qwl_voice_hearself", "0" };
 cvar_t qwl_voice_auto     = { "qwl_voice_auto", "1" };
 cvar_t qwl_voice_hud      = { "qwl_voice_hud", "1" };
+static cvar_t qwl_voice_game = { "qwl_voice_game", "0" };   // voice through the game server in a team game (until it is the default)
 
 SDL_mutex *qwlv_lock;
 qwlv_join_t qwlv_join;
@@ -422,6 +423,18 @@ static void Cues(const qwl_voice_status_t *st)
 	vmain.cues_primed = true;
 }
 
+// Whether the game server carries our voice now: asked for, in a team game on
+// a server that takes voice, as a player (a spectator's voice goes to spectators).
+static qbool Game_Wanted(void)
+{
+#ifdef FTE_PEXT2_VOICECHAT
+	return qwl_voice_game.integer && cls.state == ca_active && !cls.demoplayback && !cl.spectator && cl.teamplay
+	    && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0;
+#else
+	return false;
+#endif
+}
+
 void QWL_Voice_Frame(void)
 {
 	qwl_voice_status_t st;
@@ -436,6 +449,7 @@ void QWL_Voice_Frame(void)
 	room_full = qwlv_got.room_full;
 	qwlv_got.final = qwlv_got.mic_broken = qwlv_got.room_full = false;
 	SDL_UnlockMutex(qwlv_lock);
+	QWLV_Game_Set(Game_Wanted());
 
 	// what the worker reported (it never prints itself)
 	if (mic_broken) Com_Printf("&cf00qwl&r: voice: the mic's codec didn't start; listening only\n");
@@ -492,7 +506,7 @@ void QWL_Voice_Init(void)
 {
 	cvar_t *vars[] = { &qwl_voice_mode, &qwl_voice_vad, &qwl_voice_gain, &qwl_voice_volume, &qwl_voice_denoise, &qwl_voice_agc,
 	                   &qwl_voice_bitrate, &qwl_voice_input, &qwl_voice_output, &qwl_voice_mute, &qwl_voice_deafen,
-	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud };
+	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud, &qwl_voice_game };
 	int i;
 
 	Cvar_SetCurrentGroup(CVAR_GROUP_SOUND);
@@ -517,6 +531,7 @@ void QWL_Voice_Init(void)
 	vmain.audio_ref = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
 	audio_lock = SDL_CreateMutex();
 	qwlv_lock = SDL_CreateMutex();
+	QWLV_Game_Init();
 	vmain.started = vmain.audio_ref && audio_lock && qwlv_lock
 	    && QWL_Pool_Start(&vpool, "QWLeague voice", 1) && QWL_Pool_Submit(&vpool, QWLV_Worker, NULL);
 	if (!vmain.started) Com_Printf("&cf00qwl&r: voice chat didn't start\n");   // a join says so (Request)
