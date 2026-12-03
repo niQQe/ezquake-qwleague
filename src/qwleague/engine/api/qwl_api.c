@@ -386,18 +386,24 @@ static void Env_Forget(const char *name)
 #endif
 }
 
+// A base URL without its trailing '/'s (one left alone: "/").
+static void Base_Trim(char *base)
+{
+	size_t n = strlen(base);
+	while (n > 1 && base[n - 1] == '/') base[--n] = '\0';
+}
+
 // The API base from QWL_API when it's one the session may go to (QWLA_BaseOk),
-// else the default, said; true when it came from there.
-static qbool Base_FromEnv(void)
+// else the default, said.
+static void Base_FromEnv(void)
 {
 	const char *env = getenv("QWL_API");
-	if (!env || !env[0]) return false;
+	if (!env || !env[0]) return;
 	if (strlen(env) < sizeof(qwla_base) && QWLA_BaseOk(env)) {
 		strlcpy(qwla_base, env, sizeof(qwla_base));
-		return true;
+		return;
 	}
 	Com_Printf("&cf00qwl&r: QWL_API isn't an https address (or a local dev one): using %s\n", QWL_API_DEFAULT);
-	return false;
 }
 
 // The session the launcher signed us in with (QWL_SESSION, QWL_CSRF), when
@@ -423,7 +429,7 @@ void QWL_API_Init(void)
 {
 	const char *p;
 	saved_session_t saved;
-	qbool base_env, from_env, old = false, seal_old = false;
+	qbool from_env, old = false, seal_old = false;
 
 	// the environment read (and the session's taken out of it), and the session
 	// file's paths made, before any worker starts
@@ -431,20 +437,20 @@ void QWL_API_Init(void)
 #ifdef _WIN32
 	BasePath(session_old, sizeof(session_old), QWL_SESSION_OLD);
 #endif
-	base_env = Base_FromEnv();
+	Base_FromEnv();
+	Base_Trim(qwla_base);
 	from_env = Session_FromEnv();
 	if (!from_env && LoadSession(&saved, &old)) {
-		// an earlier run; only if it is for the host we're pointed at
-		if (!base_env || !strcmp(saved.base, qwla_base)) {
-			strlcpy(qwla_base, saved.base, sizeof(qwla_base));
+		// an earlier run's; only if it is for the host we're pointed at (the
+		// built-in one, else QWL_API's): the file never picks the host, so a
+		// session from dev isn't taken to prod, nor one from anywhere else
+		Base_Trim(saved.base);
+		if (!strcmp(saved.base, qwla_base)) {
 			strlcpy(qwla_session, saved.sess, sizeof(qwla_session));
 			strlcpy(qwla_csrf, saved.csrf, sizeof(qwla_csrf));
 			seal_old = old;   // (another host's in the clear stays till a session's next saved here)
 		}
 		QWLA_Wipe(&saved, sizeof(saved));
-	}
-	while (strlen(qwla_base) > 1 && qwla_base[strlen(qwla_base) - 1] == '/') {
-		qwla_base[strlen(qwla_base) - 1] = '\0';
 	}
 	p = strstr(qwla_base, "://");
 	strlcpy(qwla_host, p ? p + 3 : qwla_base, sizeof(qwla_host));

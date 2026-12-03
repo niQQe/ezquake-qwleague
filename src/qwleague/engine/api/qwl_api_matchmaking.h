@@ -22,7 +22,7 @@ typedef enum { QWL_MM_OFF, QWL_MM_QUEUED, QWL_MM_MATCH } qwl_mm_phase_t;
 typedef enum { QWL_SS_NONE, QWL_SS_READY_CHECK, QWL_SS_BANNING, QWL_SS_SPAWNING, QWL_SS_ACTIVE, QWL_SS_FINISHED, QWL_SS_ABORTED } qwl_ss_t;
 #define QWL_MM_MODES   8
 #define QWL_MM_PLAYERS 16
-#define QWL_MM_SERIES  5
+#define QWL_MM_SERIES  9   // a series' maps at most (the server's: best of 9)
 typedef struct {
 	int   user_id;          // < 0 while hidden (the ready check masks everyone but you)
 	char  name[40], avatar[64], cover[48], country[4];   // cover: the equipped cover ("" none)
@@ -68,7 +68,8 @@ typedef struct {
 	char   mode[16];
 	qbool  quick_play;                       // a Quick Play game: one map, no rating at stake (docs/adr/0010)
 	int    custom_lobby;                     // a custom game's round: its lobby (0: none; no ready check, no vote, nothing at stake)
-	int    bestof;                           // the series' maps (a best of 3: 3; 0 not said)
+	int    bestof;                           // the series' maps (a best of 3: 3; 0 not said)...
+	qbool  fixed;                            // ...all of them played (series_format "fixed"), not to a clinch
 	double ready_deadline, vote_deadline;
 	double connect_deadline;                 // its server joined by then, or it's called off as a no-show (0: none yet)
 	float  ready_window, vote_window;        // the windows those deadlines close (seconds)

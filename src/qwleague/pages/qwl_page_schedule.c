@@ -651,16 +651,10 @@ static qbool Schedule_Click(int id)
 	if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
 	else if (id == HIT_SC_HERO) Sc_PickDay(sc_hero_day);   // the banner's game: its day
 	else if (id == HIT_SC_WATCH) {
-		if (sc_watch[0]) {
-			Match_Watch(sc_watch);
-			Sound_Play(QWL_SND_TICK);
-		}
+		if (sc_watch[0] && Match_Watch(sc_watch)) Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
-		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
-			Match_Watch(sc_row_qtv[id - HIT_SC_RWATCH0]);
-			Sound_Play(QWL_SND_TICK);
-		}
+		if (sc_row_qtv[id - HIT_SC_RWATCH0][0] && Match_Watch(sc_row_qtv[id - HIT_SC_RWATCH0])) Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_SC_TWITCH) {
 		if (sc_twitch[0]) {

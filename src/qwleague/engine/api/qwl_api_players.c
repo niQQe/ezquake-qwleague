@@ -306,6 +306,8 @@ static void Parse_PMatches(json_t *r, void *o)
 	}
 }
 
+#define CAREER_AVG_MAX 1e9f   // a career's damage per death at most (an int's, cast for the stats tab)
+
 static void Parse_Career(json_t *r, void *o)
 {
 	qwl_career_t *c = (qwl_career_t *)o;
@@ -323,6 +325,9 @@ static void Parse_Career(json_t *r, void *o)
 	c->efficiency = QWLA_JInt(r, "efficiency"); c->best_spree = QWLA_JInt(r, "best_spree"); c->best_quad_run = QWLA_JInt(r, "best_quad_run");
 	c->mvp_eligible = QWLA_JInt(r, "mvp_eligible"); c->match_mvps = QWLA_JInt(r, "match_mvps"); c->map_mvps = QWLA_JInt(r, "map_mvps");
 	c->kd = QWLA_JNum(r, "kd", 0); c->avg_frags = QWLA_JNum(r, "avg_frags", 0); c->avg_taken_to_die = QWLA_JNum(r, "avg_taken_to_die", -1);
+	c->deaths = max(0, c->deaths);   // (a count: the stats tab divides by it)
+	c->dmg_taken = max(0, c->dmg_taken);
+	if (!(c->avg_taken_to_die <= CAREER_AVG_MAX)) c->avg_taken_to_die = -1;   // (NaN or past an int: none said)
 	for (k = 0; k < QWL_WEAPONS; k++) {
 		json_t *e = json_object_get(w, qwl_weapon_ids[k]);
 		c->weapons[k].attacks = QWLA_JInt(e, "attacks");

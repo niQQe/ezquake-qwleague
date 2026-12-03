@@ -118,6 +118,13 @@ const char *Fake_LastBody(void)
 	return last_body;
 }
 
+// The real one's (qwl_api_http.c): a request refused for its session. The fake
+// answers what the test sets, and none of it asks who you are again.
+qbool QWLA_TakeRefused(void)
+{
+	return false;
+}
+
 long QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                   qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn)
 {

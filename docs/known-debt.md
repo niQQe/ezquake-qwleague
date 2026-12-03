@@ -21,6 +21,12 @@ Counts are as of this file's last edit.
     each needs splitting from its engine-tied unit to be tested.
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
+  - Untested where they run: the sign-in fields' Latin-1 fold
+    (`Login_Utf8`, `qwl_api_auth.c`) and the 401 re-check (`QWLA_TakeRefused`,
+    `qwl_api_http.c`), since the tests' fake replaces the transport and the
+    auth unit isn't in their build; and the match flow's series rules
+    (`Result_SeriesOn`'s clinch and fixed series, `qwl_match_result.c`), since
+    `match/` builds only into the client.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
   without the printf attribute), so `-Werror=format` checks none of their
   calls.

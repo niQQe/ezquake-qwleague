@@ -27,6 +27,7 @@ the shared machinery: qwl_api_internal.h.
 #define MM_SESSION_ACTIVE  3.0   // ...and once it's on...
 #define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it
 #define MM_DUE             -1000.0   // (a fetch's last time: due now)
+#define MM_DOUBT_GAP       15.0   // a request refused for its session: who you are asked again, at most this often
 
 // All of it under qwla_mutex.
 static qwl_mm_t mm;
@@ -271,6 +272,8 @@ void QWLA_MMSession(json_t *r, double got)
 	mm.quick_play = QWLA_JFlag(r, "quick_play");
 	mm.custom_lobby = max(0, QWLA_JInt(r, "custom_lobby_id"));
 	mm.bestof = bound(0, QWLA_JInt(r, "bestof"), QWL_MM_SERIES);
+	QWLA_CopyStr(r, "series_format", st, sizeof(st));
+	mm.fixed = !strcmp(st, "fixed");
 	if (json_is_integer(json_object_get(r, "my_team"))) mm.my_team = QWLA_JInt(r, "my_team");
 	MM_Times(r, got);
 	MM_Sides(r);
@@ -307,7 +310,7 @@ static void MM_Found(int sid)
 	mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;
 	mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
 	mm.ready_window = mm.vote_window = 0;
-	mm.clans = mm.gone = mm.elo_known = mm.quick_play = false;
+	mm.clans = mm.gone = mm.elo_known = mm.quick_play = mm.fixed = false;
 	mm.custom_lobby = 0;
 	memset(mm.team_name, 0, sizeof(mm.team_name));
 	mm.end_reason[0] = mm.end_title[0] = mm.end_body[0] = '\0';
@@ -595,6 +598,8 @@ static void MM_Reset(void)
 	mm_owner = MM_Owner();
 }
 
+static double mm_doubt_at = -1000;   // a 401 last had who you are asked again (main thread: QWL_API_Frame)
+
 void QWL_API_Frame(void)
 {
 	double now = Sys_DoubleTime();
@@ -620,7 +625,13 @@ void QWL_API_Frame(void)
 	mm_me_stale = false;
 	SDL_UnlockMutex(qwla_mutex);
 	if (full) QWL_TableFull(full, full_n);
-	if (me_stale) QWL_API_Refresh();   // (your continent's write refused: what you are on is the server's again)
+	// a 401: the session's likely over; /api/me says, and signs you out if so (one inside the gap waits for it)
+	if (now - mm_doubt_at > MM_DOUBT_GAP && QWLA_TakeRefused()) {
+		mm_doubt_at = now;
+		me_stale = true;
+	}
+	// (who you are fetched again: your continent's write refused, what you are on the server's again; or a 401)
+	if (me_stale) QWL_API_Refresh();
 	QWLA_AuthFrame();
 	QWLA_EventsFrame();
 	QWLA_CustomFrame();

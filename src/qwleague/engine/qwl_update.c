@@ -478,6 +478,10 @@ static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const 
 		strlcpy(why, "Out of memory fetching the update.", whyn);
 		return false;
 	}
+	// an earlier update's staged index gone first (one fetched but never put in place, a later
+	// fetch cut short after it): only this one's, written once its files are all in, is ever applied
+	if (GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index)))
+		remove(staged_index);   // (none there: fine)
 	n = QWLU_Changed(have, want, changed, QWLU_FILES);
 	for (i = 0; i < n; i++) total += want->files[changed[i]].size;
 	SDL_LockMutex(up_lock);

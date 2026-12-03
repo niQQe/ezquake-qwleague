@@ -25,14 +25,16 @@ int Result_MapWinner(const qwl_result_t *r)
 	return r->winner ? r->winner : a > b ? 1 : b > a ? 2 : 0;
 }
 
-// Over: the server says so, a side has clinched it, or its last map's had a
+// Over: the server says so, a side has clinched it (a best of; a fixed
+// series has none: all its maps are played), or its last map's had a
 // winner. The last map level (KTX plays overtime, so hardly ever) leaves it
 // on till the server's word: neither side's VICTORY till then.
 qbool Result_SeriesOn(const qwl_result_t *r)
 {
-	int w = Result_MapWinner(r), clinch = r->maps / 2 + 1;
-	if (r->over || r->won_us + (w == 1) >= clinch || r->won_them + (w == 2) >= clinch) return false;
-	return !(r->map_no >= r->maps && w);
+	int w = Result_MapWinner(r), total = max(r->maps, r->bestof), clinch = total / 2 + 1;
+	if (r->over) return false;
+	if (!r->fixed && (r->won_us + (w == 1) >= clinch || r->won_them + (w == 2) >= clinch)) return false;
+	return !(r->map_no >= total && w);
 }
 
 qbool Result_SeriesWon(const qwl_result_t *r)
@@ -72,6 +74,8 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 {
 	int i, at = -1;
 	r->maps = max(1, min(mt->n_series, QWL_MM_SERIES));
+	r->bestof = mt->bestof;
+	r->fixed = mt->fixed;
 	for (i = 0; i < mt->n_series; i++) if (!strcmp(mt->series[i].map, r->map)) at = i;
 	for (i = 0; i < r->maps && i < mt->n_series; i++) {   // each map and its winner, yours or theirs
 		strlcpy(r->series_map[i], mt->series[i].map, sizeof(r->series_map[i]));

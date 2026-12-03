@@ -31,6 +31,7 @@ static int      set_group = 0;     // the category's group shown (its sub-bar): 
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
 TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row
 TRANSIENT static int      set_editing = -1;  // string row being typed into
+#define SET_EDIT_MAX MAX_EDITTEXT              // ...its text at most (all a cvar shown in it has)
 TRANSIENT static CEditBox set_edit;
 static qwl_scroll_t set_scroll;
 TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
@@ -138,10 +139,14 @@ static void Settings_Open(void)
 	Page_Go(TAB_SETTINGS);
 }
 
-// Arriving (the cog, back from SET UP YOUR QUAKE): the two cards first.
+// Arriving (the cog, back from SET UP YOUR QUAKE): the two cards first, and
+// no key wanted nor field typed in (left another way while one was: the nav,
+// a match found; the next key would be bound).
 static void Settings_Enter(void)
 {
 	set_choose = true;
+	set_binding = set_editing = -1;
+	VoiceLab_Enter();
 }
 
 static void Settings_Close(void)
@@ -181,8 +186,8 @@ static void Settings_Activate(int idx)
 			break;
 		case stt_string:
 			set_editing = idx;
-			CEditBox_Init(&set_edit, 40, 200);
-			strlcpy(set_edit.text, s->cvar ? s->cvar->string : "", sizeof(set_edit.text));
+			CEditBox_Init(&set_edit, 40, SET_EDIT_MAX);
+			strlcpy(set_edit.text, s->cvar ? s->cvar->string : "", sizeof(set_edit.text));   // (its max the whole box: a paste fits)
 			set_edit.pos = (int)strlen(set_edit.text);
 			break;
 		case stt_bool: case stt_action: case stt_named: case stt_enum: case stt_custom: case stt_playercolor:

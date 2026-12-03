@@ -393,10 +393,8 @@ static void Active_Enter(void)
 static qbool Active_Click(int id)
 {
 	if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
-		if (ac_qtv[id - HIT_AC_ROW0][0]) {
-			Match_Watch(ac_qtv[id - HIT_AC_ROW0]);   // (its stream, followed: a spectator's views as its maps end)
-			Sound_Play(QWL_SND_CONFIRM);
-		}
+		// (its stream, followed: a spectator's views as its maps end; not from your own match's server)
+		if (ac_qtv[id - HIT_AC_ROW0][0] && Match_Watch(ac_qtv[id - HIT_AC_ROW0])) Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (Names_Get(&ac_names, id)) Profile_Open(Names_Get(&ac_names, id));
 	else if (id == HIT_AC_PLAY) Page_Go(TAB_PLAY);

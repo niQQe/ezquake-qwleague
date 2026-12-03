@@ -964,8 +964,8 @@ void Room_Draw(void)
 	if (L.said) {
 		float e = ArriveIn(t, ROOM_STEP * (2 + games), ROOM_IN_T), old = PushAlpha(e);
 		qwl_text_t sub = TLabel(16, rejoin >= 0 || Match_Refused()[0] ? COL_LOSS : COL_FG_2);
-		const char *say = Match_Refused()[0] ? UI_Upper(Match_Refused())   // the server said no to something you did here (a swap ...)
-		                : rejoin >= 0 ? Match_RejoinSay(rejoin)
+		const char *say = rejoin >= 0 ? Match_RejoinSay(rejoin)   // (first: off the server, the forfeit's clock is running)
+		                : Match_Refused()[0] ? UI_Upper(Match_Refused())   // the server said no to something you did here (a swap ...)
 		                : ph == KTX_WARMUP ? "WARMUP  -  READY UP WHEN YOU'RE SET"
 		                : ph == KTX_COUNTDOWN ? "THE MATCH IS STARTING"
 		                : va("MAP %d OF %d  -  %s", g->map_index + 1, max(1, g->bestof), g->map[0] ? UI_Upper(g->map) : "ON NOW");

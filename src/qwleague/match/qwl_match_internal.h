@@ -312,6 +312,8 @@ typedef struct {
 	qwl_result_player_t p[QWL_MM_PLAYERS];
 	char  map[MAX_QPATH], side[2][40];   // the map; each side's name (1on1: the player's)
 	int   map_no, maps;           // its place in the series, of...
+	int   bestof;                 // (the series' maps as the server has it, 0 not said: `maps` is what's drawn)
+	qbool fixed;                  // all its maps played (a Game of N), not to a clinch
 	int   won_us, won_them;       // ...the maps each side had won before it
 	char  series_map[QWL_MM_SERIES][QWL_MAP_NAME];   // the series' maps in order (`maps` of them)...
 	int   series_won[QWL_MM_SERIES];                  // ...each one's winner (1 yours, 2 theirs; 0 not played)

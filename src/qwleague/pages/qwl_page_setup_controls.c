@@ -122,6 +122,7 @@ TRANSIENT static qbool ctl_eat_click;        // a mouse button just bound: its r
 TRANSIENT static char ctl_note[96];          // what the last key replaced
 TRANSIENT static int  ctl_focus;             // the field typed into: 0 none, 1 sensitivity, 2 DPI, 3 cm/360
 TRANSIENT static CEditBox ctl_field;
+#define CTL_FIELD_MAX 12                     // ...its text at most (a number: %g's six digits are kept of it)
 TRANSIENT static qbool ctl_sliding;
 TRANSIENT static qwl_rect_t ctl_slider, ctl_grid;   // the slider; the picked key's weapons, where drawn
 TRANSIENT static ctl_row_t ctl_rows[LISTS][CTL_ROWS];
@@ -344,8 +345,10 @@ static float C_Cm360(void)
 static void C_FieldOpen(int which)
 {
 	ctl_focus = which;
-	CEditBox_Init(&ctl_field, 40, 12);
-	strlcpy(ctl_field.text, which == 1 ? C_Get("sensitivity") : which == 2 ? va("%g", ctl_dpi) : va("%.1f", C_Cm360()), sizeof(ctl_field.text));
+	CEditBox_Init(&ctl_field, 40, CTL_FIELD_MAX);
+	// (within its max: a paste fits; a longer number's digits past it are noise)
+	strlcpy(ctl_field.text, which == 1 ? C_Get("sensitivity") : which == 2 ? va("%g", ctl_dpi) : va("%.1f", C_Cm360()),
+	        min(sizeof(ctl_field.text), (size_t)CTL_FIELD_MAX + 1));
 	ctl_field.pos = (unsigned)strlen(ctl_field.text);
 }
 

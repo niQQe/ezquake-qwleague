@@ -80,6 +80,7 @@ void QWLA_SessionChanged(void);
 // err filled. out gets the body; set (optional) the cookies the server set.
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
+qbool QWLA_TakeRefused(void);   // a request with the session refused (401) since last asked: cleared by asking. Any thread
 void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
 // QWL_API_Shutdown's, after QWL_Pool_Quit: the request workers waited on till
 // idle or SDL_GetTicks() passes `until`; true when they are. Then, only once

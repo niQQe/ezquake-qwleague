@@ -105,6 +105,15 @@ static qbool Parse_Comment(json_t *e, qwl_comment_t *o)
 	return true;
 }
 
+// Whether `id` is one of the first n already held (a thread walks replies by
+// id: a second one with it, or one its own parent, would repeat it endlessly).
+static qbool Comment_Held(const qwl_comments_t *t, int n, int id)
+{
+	int i;
+	for (i = 0; i < n; i++) if (t->items[i].id == id) return true;
+	return false;
+}
+
 static void Parse_Comments(json_t *r, void *out)
 {
 	qwl_comments_t *t = (qwl_comments_t *)out;
@@ -119,7 +128,9 @@ static void Parse_Comments(json_t *r, void *out)
 	if (n > QWL_COMMENTS_MAX) QWL_TableFull("a match's comments (QWL_COMMENTS_MAX)", QWL_COMMENTS_MAX);
 	from = n > QWL_COMMENTS_MAX ? n - QWL_COMMENTS_MAX : 0;   // (the latest kept)
 	for (i = from; i < n; i++) {
-		if (Parse_Comment(json_array_get(list, i), &t->items[t->count])) t->count++;
+		qwl_comment_t *c = &t->items[t->count];
+		if (Parse_Comment(json_array_get(list, i), c) && c->parent_id != c->id && !Comment_Held(t, t->count, c->id)) t->count++;
+		else memset(c, 0, sizeof(*c));   // (nothing of a dropped one left in the slot for the next)
 	}
 	t->total = (int)min(n, (size_t)INT_MAX);
 }
