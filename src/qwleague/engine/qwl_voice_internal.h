@@ -255,6 +255,7 @@ double QWLV_Now(void);   // seconds, monotonic: the worker's clock, which the ga
 // thread sends. The main thread's calls to it are in qwl_voice_game.h.
 
 enum { QWLV_VIA_RELAY, QWLV_VIA_GAME };   // how a speaker's frames reach us
+#define QWLV_GAME_CHANNEL "team"          // the one channel the status shows on the game server
 
 typedef struct {
 	int slot, gen_byte, seq_byte, len;   // the speaker's slot, the wire's two bytes, the packet's length
@@ -304,6 +305,8 @@ typedef struct {
 	int admin_sid, admin_op, admin_gen;
 	qwlv_pref_t prefs[QWLV_PREFS];
 	int nprefs;
+	qwl_voice_gpeer_t game[QWL_VOICE_PEERS];   // who's who on the game server (QWL_Voice_SetGameRoster)
+	int ngame;
 	qbool quit;
 } qwlv_want_t;
 

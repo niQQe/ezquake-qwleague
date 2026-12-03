@@ -222,23 +222,40 @@ static void Speaker_Frame(vwork_t *w, const qwlv_want_t *c, const vframe_in_t *i
 	QWLV_Jitter_Insert(&s->jb, seq, flags, in->opus, in->len, now);
 }
 
-static float Speaker_Gain(const vwork_t *w, const qwlv_want_t *c, int sid)
+// A user's volume and mute as we set them (1, not muted: none set).
+static void Pref_Of(const qwlv_want_t *c, int uid, float *volume, qbool *mute)
 {
-	int i, j;
-	for (i = 0; i < w->nroster; i++) {
-		if (w->roster[i].sid != sid) continue;
-		for (j = 0; j < c->nprefs; j++) {
-			if (c->prefs[j].uid == w->roster[i].uid) return c->prefs[j].mute ? 0 : c->prefs[j].volume;
-		}
+	int j;
+	*volume = 1;
+	*mute = false;
+	for (j = 0; j < c->nprefs; j++) {
+		if (c->prefs[j].uid != uid) continue;
+		*volume = c->prefs[j].volume;
+		*mute = c->prefs[j].mute;
 	}
-	return 1;
 }
 
-// How loud a speaker plays: everyone's volume, and on the relay theirs by user id; nothing while deafened.
+// The user id of a relay speaker (their sid), of a game speaker (their slot); -1 not known.
+static int Speaker_Uid(const vwork_t *w, const qwlv_want_t *c, const vspeaker_t *s)
+{
+	int i;
+	if (s->via == QWLV_VIA_RELAY) {
+		for (i = 0; i < w->nroster; i++) if (w->roster[i].sid == s->key) return w->roster[i].uid;
+	}
+	else {
+		for (i = 0; i < c->ngame; i++) if (c->game[i].slot == s->key) return c->game[i].uid;
+	}
+	return -1;
+}
+
+// How loud a speaker plays: everyone's volume, and theirs by user id; nothing while deafened or muted by us.
 static float Play_Gain(const vwork_t *w, const qwlv_want_t *c, const vspeaker_t *s)
 {
+	float volume;
+	qbool mute;
 	if (c->deafen) return 0;
-	return c->volume * (s->via == QWLV_VIA_RELAY ? Speaker_Gain(w, c, s->key) : 1);
+	Pref_Of(c, Speaker_Uid(w, c, s), &volume, &mute);
+	return mute ? 0 : c->volume * volume;
 }
 
 // ---- the devices
@@ -661,10 +678,50 @@ static void Game_Frames(vwork_t *w, const qwlv_want_t *c, double now)
 
 // ---- the status
 
+// The talk state of a speaker, into the peer o.
+static void Peer_Talk(qwl_voice_peer_t *o, const vspeaker_t *s, double now)
+{
+	o->talking = now < s->jb.talk_until;
+	o->level = o->talking ? s->jb.level : 0;
+	o->buffer_ms = QWLV_Jitter_Buffered(&s->jb) * 20;
+	o->lost_pct = (int)(s->jb.concealed * 100);
+	o->catchups = (int)s->jb.merges;
+}
+
+// On the game server the roster is the main thread's (who's who by slot), the
+// room is the team, and there is nothing else to tell: not muted, not deaf.
+static void Publish_Game(vwork_t *w, const qwlv_want_t *c, qwl_voice_status_t *st, double now)
+{
+	int i;
+	st->state = QWL_VOICE_ON;
+	st->error[0] = 0;
+	strlcpy(st->channel, QWLV_GAME_CHANNEL, sizeof(st->channel));
+	st->npeers = 0;
+	for (i = 0; i < c->ngame && st->npeers < QWL_VOICE_PEERS; i++) {
+		const qwl_voice_gpeer_t *g = &c->game[i];
+		qwl_voice_peer_t *o = &st->peers[st->npeers++];
+		const vspeaker_t *s;
+		memset(o, 0, sizeof(*o));
+		o->sid = g->slot + 1;
+		o->uid = g->uid;
+		o->me = g->me;
+		strlcpy(o->name, g->name, sizeof(o->name));
+		strlcpy(o->channel, st->channel, sizeof(o->channel));
+		Pref_Of(c, o->uid, &o->volume, &o->local_mute);
+		if (o->me) {
+			o->talking = st->transmitting;
+			o->level = o->talking ? w->mic.level : 0;
+		}
+		else if ((s = Speaker(w, QWLV_VIA_GAME, g->slot, false)) != NULL) {
+			Peer_Talk(o, s, now);
+		}
+	}
+}
+
 static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
 {
 	qwl_voice_status_t *st = &qwlv_got.st;
-	int i, j;
+	int i;
 	SDL_LockMutex(qwlv_lock);
 	qwlv_got.gen = w->gen;
 	st->state = w->state;
@@ -686,26 +743,16 @@ static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
 		qwl_voice_peer_t *o = &st->peers[i];
 		vspeaker_t *s;
 		*o = w->roster[i];
-		o->volume = 1;
-		o->local_mute = false;
-		for (j = 0; j < c->nprefs; j++) {
-			if (c->prefs[j].uid == o->uid) {
-				o->volume = c->prefs[j].volume;
-				o->local_mute = c->prefs[j].mute;
-			}
-		}
+		Pref_Of(c, o->uid, &o->volume, &o->local_mute);
 		if (o->me) {
 			o->talking = st->transmitting;
 			o->level = o->talking ? w->mic.level : 0;
 		}
 		else if ((s = Speaker(w, QWLV_VIA_RELAY, o->sid, false)) != NULL) {
-			o->talking = now < s->jb.talk_until;
-			o->level = o->talking ? s->jb.level : 0;
-			o->buffer_ms = QWLV_Jitter_Buffered(&s->jb) * 20;
-			o->lost_pct = (int)(s->jb.concealed * 100);
-			o->catchups = (int)s->jb.merges;
+			Peer_Talk(o, s, now);
 		}
 	}
+	if (w->game) Publish_Game(w, c, st, now);
 	SDL_UnlockMutex(qwlv_lock);
 }
 

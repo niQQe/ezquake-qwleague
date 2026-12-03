@@ -245,11 +245,27 @@ void QWL_Voice_Monitor(void)
 	SDL_UnlockMutex(qwlv_lock);
 }
 
+void QWL_Voice_SetGameRoster(const qwl_voice_gpeer_t *p, int n)
+{
+	if (!qwlv_lock) return;
+	n = n < 0 ? 0 : n > QWL_VOICE_PEERS ? QWL_VOICE_PEERS : n;
+	SDL_LockMutex(qwlv_lock);
+	memcpy(qwlv_want.game, p, sizeof(p[0]) * (size_t)n);
+	qwlv_want.ngame = n;
+	SDL_UnlockMutex(qwlv_lock);
+}
+
 void QWL_Voice_Status(qwl_voice_status_t *out)
 {
 	qbool current;
 	SDL_LockMutex(qwlv_lock);
 	*out = qwlv_got.st;
+	if (QWLV_Game_On()) {   // the worker told it all: the team on the game server
+		SDL_UnlockMutex(qwlv_lock);
+		out->state = QWL_VOICE_ON;
+		out->session_id = vmain.match;
+		return;
+	}
 	current = qwlv_got.gen == qwlv_join.gen;
 	SDL_UnlockMutex(qwlv_lock);
 	if (vmain.session_id < 0 || vmain.ticketing || !current) {
@@ -283,7 +299,7 @@ void QWL_Voice_Status(qwl_voice_status_t *out)
 
 qbool QWL_Voice_Active(void)
 {
-	return vmain.session_id >= 0;
+	return vmain.session_id >= 0 || QWLV_Game_On();
 }
 
 int QWL_Voice_Devices(qbool capture, char names[QWL_VOICE_DEVICES][64])

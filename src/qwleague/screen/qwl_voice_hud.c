@@ -23,7 +23,8 @@ The voice itself: engine/qwl_voice.c; everything about it: the Voice Lab
 #define VH_LINE_H  26
 #define VH_GAP     6
 #define VH_W       240
-#define VH_CUE_GAP 0.25   // a join's or leave's cue: one at most this often (a burst of them: one cue)
+#define VH_ROSTER_EVERY 0.25   // who's who on the game server, told to voice this often (seconds)
+#define VH_CUE_GAP 0.25  // a join's or leave's cue: one at most this often (a burst of them: one cue)
 
 TRANSIENT static int    vh_uids[QWL_VOICE_PEERS];   // who else was in your channel last frame (their user ids)...
 TRANSIENT static int    vh_n = -1;                  // ...how many (-1: you weren't in it: who's there as you come in is no news)
@@ -101,10 +102,53 @@ static qbool VoiceHud_Self(qwl_voice_state_t state)
 	return true;
 }
 
+// The game slot a match player stands in: the player of that name there (the
+// game's Quake bytes and the API's UTF-8 alike once plain); -1 none.
+static int VoiceHud_Slot(const char *name)
+{
+	char plain[48];
+	int i;
+	strlcpy(plain, QwPlain(name), sizeof(plain));
+	if (!plain[0]) return -1;
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		if (cl.players[i].name[0] && !cl.players[i].spectator && !strcasecmp(plain, QwPlain(cl.players[i].name))) return i;
+	}
+	return -1;
+}
+
+// Who your team is on the game server, told to voice (it knows slots, we know
+// accounts): your side of the match, each in the slot of that name. Main thread.
+static void VoiceHud_Roster(void)
+{
+	static qwl_mm_t mm;   // (large: not on the stack)
+	static double at;
+	qwl_voice_gpeer_t peers[QWL_VOICE_PEERS];
+	int i, n = 0;
+
+	if (curtime - at < VH_ROSTER_EVERY) return;
+	at = curtime;
+	if (cls.state == ca_active && cl.teamplay && QWL_API_HasSession()) {
+		QWL_API_Matchmaking(&mm);
+		for (i = 0; i < mm.n_players && n < QWL_VOICE_PEERS; i++) {
+			const qwl_mm_player_t *p = &mm.players[i];
+			int slot = p->team == mm.my_team ? VoiceHud_Slot(p->name) : -1;
+			if (slot < 0) continue;
+			peers[n].slot = slot;
+			peers[n].uid = p->user_id;
+			peers[n].me = p->me;
+			strlcpy(peers[n].name, p->name, sizeof(peers[n].name));
+			n++;
+		}
+	}
+	QWL_Voice_SetGameRoster(peers, n);
+}
+
 void VoiceHud_Think(void)
 {
 	qwl_voice_status_t st;
 	int now[QWL_VOICE_PEERS], n = 0, i, came = 0, went = 0;
+
+	VoiceHud_Roster();
 	if (!MatchVoice_MockPeers(&st)) {   // (qwl_mock voice's, while it's on)
 		if (QWL_Voice_Active()) QWL_Voice_Status(&st);
 		else st.state = QWL_VOICE_OFF;

@@ -63,6 +63,14 @@ typedef struct {
 	qwl_voice_peer_t peers[QWL_VOICE_PEERS];
 } qwl_voice_status_t;
 
+// One of your team on the game server: their slot, their user id (-1 not known),
+// their name as the status shows it (UTF-8), whether it's you.
+typedef struct {
+	int slot, uid;
+	qbool me;
+	char name[33];
+} qwl_voice_gpeer_t;
+
 extern cvar_t qwl_voice_mode;       // qwl_voice_mode_t
 extern cvar_t qwl_voice_vad;        // voice activity threshold, 0..1 of the meter
 extern cvar_t qwl_voice_gain;       // mic gain, dB
@@ -90,6 +98,11 @@ int  QWL_Voice_Match(qbool *team);
 float QWL_Voice_GraceLeft(void);   // ...its series over: seconds left of that minute (-1: still on, or none)
 void QWL_Voice_Leave(void);
 void QWL_Voice_SetChannel(const char *channel);   // lab only
+// Who your team is on the game server, whose voice it carries (QWL_Voice_Status
+// lists them as its peers, in one channel: the team): n of p, at most
+// QWL_VOICE_PEERS (more are dropped), a copy. Main thread, every so often; the
+// layers above know who's who (the engine can't say a slot's user id).
+void QWL_Voice_SetGameRoster(const qwl_voice_gpeer_t *p, int n);
 void QWL_Voice_Admin(int sid, qwl_voice_admin_t op);
 // A speaker's volume (0..2) and mute, yours to set, by user id: kept across runs.
 void QWL_Voice_PeerVolume(int uid, float volume);
