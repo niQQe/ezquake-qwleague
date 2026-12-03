@@ -314,7 +314,15 @@ int QWL_Voice_Devices(qbool capture, char names[QWL_VOICE_DEVICES][64])
 
 // ---- every frame
 
-static void Copy_Settings(void)
+// ezQuake's own push-to-talk, +voip, held: it sets bit 2 of cl_voip_send, which is how ezQuake players' binds keep working.
+static qbool Voip_Key_Down(void)
+{
+	const cvar_t *v = Cvar_Find("cl_voip_send");
+	return v && (v->integer & 2);
+}
+
+// The settings to the worker; game: the game server carries our voice (its bitrate is capped).
+static void Copy_Settings(qbool game)
 {
 	qwlv_mic_set_t *m = &qwlv_want.mic;
 	m->mode = (int)bound(QWLV_MODE_PTT, qwl_voice_mode.integer, QWLV_MODE_OPEN);
@@ -323,8 +331,8 @@ static void Copy_Settings(void)
 	m->denoise = qwl_voice_denoise.integer != 0;
 	m->agc = qwl_voice_agc.integer != 0;
 	m->mute = qwl_voice_mute.integer != 0;
-	m->talk = vmain.talk_key || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
-	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, 96) * 1000;
+	m->talk = vmain.talk_key || Voip_Key_Down() || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
+	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, game ? QWLV_GAME_KBPS_MAX : 96) * 1000;
 	qwlv_want.volume = bound(0, qwl_voice_volume.value, 2);
 	qwlv_want.deafen = qwl_voice_deafen.integer != 0;
 	qwlv_want.hearself = qwl_voice_hearself.integer != 0;
@@ -458,15 +466,15 @@ void QWL_Voice_Frame(void)
 	qbool need_ticket, final, mic_broken, room_full, game;
 
 	if (!qwlv_lock) return;
+	game = Game_Wanted();
 	SDL_LockMutex(qwlv_lock);
-	Copy_Settings();
+	Copy_Settings(game);
 	need_ticket = qwlv_join.gen && qwlv_got.need_ticket == qwlv_join.gen;   // kept till a new ticket is asked for (an older join's is moot)
 	final = qwlv_got.final;
 	mic_broken = qwlv_got.mic_broken;
 	room_full = qwlv_got.room_full;
 	qwlv_got.final = qwlv_got.mic_broken = qwlv_got.room_full = false;
 	SDL_UnlockMutex(qwlv_lock);
-	game = Game_Wanted();
 	QWLV_Game_Set(game);
 
 	// what the worker reported (it never prints itself)
