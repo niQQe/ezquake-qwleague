@@ -49,8 +49,6 @@ Result_MockReport).
 #define WT_MOCK_WAIT   8.0     // the mock's recorded series not in by this (curtime): made up instead...
 #define WT_MOCK_PLAYERS 8      // ...a 4on4's players, side 1 the first half
 
-typedef char wt_series_fits[QWL_MM_SERIES <= QWL_FEED_MAPS ? 1 : -1];   // (Watch_Series: the result's maps by the feed's index)
-
 static struct {
 	char   qtv[96];        // the stream asked for ("" none): what qtvplay was given
 	qbool  seen;           // ...its playback seen under way (gone after it: the watch is over)
@@ -74,12 +72,14 @@ TRANSIENT static qwl_matchrep_t wt_rep;   // the mock's recorded series'
 TRANSIENT static float wt_heard = MATCH_CUE_NONE;   // the views' clock as last heard (MatchFx_Cue)
 static void Watch_MockThink(void);
 
-void Match_Watch(const char *qtv)
+qbool Match_Watch(const char *qtv)
 {
+	if (Match_OnServer()) return false;   // (qtvplay would take you off your own match's server: a forfeit)
 	memset(&wt, 0, sizeof(wt));
 	strlcpy(wt.qtv, qtv, sizeof(wt.qtv));
 	wt_lives_gen = -1;   // (the feed scanned again for it)
 	Cbuf_AddText(va("qtvplay %s\n", wt.qtv));   // (the feed's, its host checked: safe in a command)
+	return true;
 }
 
 static void Watch_Stop(void)
@@ -189,8 +189,9 @@ static void Watch_Players(qwl_result_t *r)
 // each side had before it, and its winner once the feed has it.
 static void Watch_Series(qwl_result_t *r)
 {
-	int i, n = min(wt.g.map_count, QWL_MM_SERIES), at = -1;
+	int i, n = min(min(wt.g.map_count, QWL_FEED_MAPS), QWL_MM_SERIES), at = -1;
 	r->maps = bound(1, wt.g.bestof, QWL_MM_SERIES);
+	r->fixed = wt.g.fixed;
 	for (i = 0; i < n; i++) {
 		strlcpy(r->series_map[i], wt.g.maps[i], sizeof(r->series_map[i]));
 		r->series_won[i] = wt.g.map_winner[i] == 1 || wt.g.map_winner[i] == 2 ? wt.g.map_winner[i] : 0;

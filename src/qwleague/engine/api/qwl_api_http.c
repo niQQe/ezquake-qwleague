@@ -73,6 +73,7 @@ static long Perform(const char *method, const char *path, const char *json_body,
 static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
 static qbool unreached;  // a request got no answer and none begun since has had one (QWL_API_Offline), guarded by mutex
 static double answered_at = -1000;   // when a request last got an answer, guarded by mutex
+static qbool refused;     // a request with the session refused (401) since QWLA_TakeRefused last asked, guarded by mutex
 
 // Every request shares one connection cache, DNS cache and TLS session cache
 // (libcurl's share interface, locked per data kind): a request reuses an open
@@ -129,8 +130,19 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 		answered_at = Sys_DoubleTime();
 	}
 	else if (answered_at < started) unreached = true;   // (one begun before the server came back, timing out late, says nothing of now)
+	if (with_session && status == 401) refused = true;
 	SDL_UnlockMutex(qwla_mutex);
 	return status;
+}
+
+qbool QWLA_TakeRefused(void)
+{
+	qbool was;
+	SDL_LockMutex(qwla_mutex);
+	was = refused;
+	refused = false;
+	SDL_UnlockMutex(qwla_mutex);
+	return was;
 }
 
 qbool QWL_API_Offline(void)

@@ -298,13 +298,14 @@ static void Su_Title(const qwl_result_t *r, qbool won, color_t c, float e)
 	int win = Result_MapWinner(r), us = r->won_us + (win == 1), them = r->won_them + (win == 2);
 	int n = max(1, min(r->maps, QWL_MM_SERIES)), i;
 	float x = SU_MARGIN - SU_RISE * (1 - e), y = SU_TOP, sy = y + SU_MODE_PX * 0.55f + SU_WORD_PX + 14, o;
+	float sw = min((float)SU_SHOT_W, (CW - 2 * SU_MARGIN - (n - 1) * SU_SHOT_GAP) / n);   // (a long series': narrower, on screen)
 	qwl_text_t st = TLabel(14, COL_FG_2), nt = TLabel(10, COL_WHITE);
 	Su_Word(r, won, c, e);
 	o = PushAlpha(e);
 	st.track = nt.track = 0.25f;
 	UI_TextAt(x, sy, st, va("SERIES   %d - %d", us, them));
 	for (i = 0; i < n; i++) {
-		qwl_rect_t sh = Rect(x + i * (SU_SHOT_W + SU_SHOT_GAP), sy + 22, SU_SHOT_W, SU_SHOT_H);
+		qwl_rect_t sh = Rect(x + i * (sw + SU_SHOT_GAP), sy + 22, sw, SU_SHOT_H * sw / SU_SHOT_W);
 		int w = r->series_won[i];
 		float so = PushAlpha(w ? 1.0f : 0.35f);
 		Draw_MapShot(sh, r->series_map[i], NULL);

@@ -654,8 +654,10 @@ environment or the console is untrusted.
   - TLS peer and host verification is never turned off.
   - The session cookie and `X-CSRF-Token` go only to the configured API
     origin, over https.
-  - The API host, from `QWL_API` in the environment or `base` in the
-    session file, is refused unless it's `https://`, or an explicit
+  - The API host is the built-in one, or `QWL_API` from the environment.
+    The session file's `base` never picks it: it names the host its session
+    is for, and that session is used only when it matches. Either is
+    refused unless it's `https://`, or an explicit
     loopback dev host. That means `http://` whose parsed host is exactly
     `localhost` or `127.0.0.1` (any port), never a prefix match:
     `http://localhost.evil.example` and `http://127.0.0.1@evil.example`

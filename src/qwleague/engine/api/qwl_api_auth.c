@@ -194,7 +194,31 @@ void QWL_API_Refresh(void)
 // ---------------------------------------------------------------------------
 // password login
 
-typedef struct { char identifier[256]; char password[256]; } login_args_t;
+typedef struct { char identifier[512]; char password[512]; } login_args_t;   // (twice a field's 255: Login_Utf8's widest)
+
+// A field as the server takes it, UTF-8: as given when it is, else read as
+// Latin-1 (a Western code page's bytes, what Windows pastes: CF_TEXT), each
+// byte past ASCII its two-byte form. dst: n holds 2 * strlen(src) + 1.
+static void Login_Utf8(const char *src, char *dst, size_t n)
+{
+	json_t *t = json_string(src);   // (NULL: not UTF-8)
+	size_t o = 0;
+	if (t) {
+		QWLA_Wipe((char *)json_string_value(t), json_string_length(t));   // (a password's copy: wiped as every one is)
+		json_decref(t);
+		strlcpy(dst, src, n);
+		return;
+	}
+	for (; *src && o + 2 < n; src++) {
+		unsigned char c = (unsigned char)*src;
+		if (c < 0x80) dst[o++] = (char)c;
+		else {
+			dst[o++] = (char)(0xC0 | c >> 6);
+			dst[o++] = (char)(0x80 | (c & 0x3F));
+		}
+	}
+	dst[o] = '\0';
+}
 
 static int Login_Job(void *p)
 {
@@ -242,8 +266,8 @@ void QWL_API_Login(const char *identifier, const char *password)
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
 		return;
 	}
-	strlcpy(a->identifier, identifier, sizeof(a->identifier));
-	strlcpy(a->password, password, sizeof(a->password));
+	Login_Utf8(identifier, a->identifier, sizeof(a->identifier));   // (pasted accents: a code page's bytes, which the server can't take)
+	Login_Utf8(password, a->password, sizeof(a->password));
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
 	if (!QWL_Jobs_Run(Login_Job, a)) {
 		QWLA_Wipe(a, sizeof(*a));   // never leave a password lying in freed memory
@@ -630,7 +654,10 @@ static void WhoAmI_f(void)
 	}
 }
 
-// qwl_login <email> <password>  — console twin of the start screen's form
+// qwl_login <email> <password>  — console twin of the start screen's form;
+// the dev build's alone (the console's history file keeps what's typed, the
+// password with it)
+#ifdef QWL_HOT
 static void Login_f(void)
 {
 	if (Cmd_Argc() < 3) {
@@ -639,6 +666,7 @@ static void Login_f(void)
 	}
 	QWL_API_Login(Cmd_Argv(1), Cmd_Argv(2));
 }
+#endif
 
 static void OAuth_f(void)
 {
@@ -654,7 +682,9 @@ void QWLA_AuthCommands(void)
 {
 	Cmd_AddCommand("qwl_whoami", WhoAmI_f);
 	Cmd_AddCommand("qwl_refresh", QWL_API_Refresh);
+#ifdef QWL_HOT
 	Cmd_AddCommand("qwl_login", Login_f);
+#endif
 	Cmd_AddCommand("qwl_oauth", OAuth_f);
 	Cmd_AddCommand("qwl_logout", Logout_f);
 }

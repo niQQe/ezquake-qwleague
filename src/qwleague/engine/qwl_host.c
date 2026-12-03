@@ -57,12 +57,7 @@ cvar_t qwl_mouse_dpi    = { "qwl_mouse_dpi", "800" };   // the mouse's DPI as th
 static const char *commands[] = {
 	"menu_qwleague",  // open the screen
 	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
-	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
-	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (dev; the shots)
-	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
-	"qwl_intro",      // qwl_intro [map] [mode] [shots] - the way into a game, on its own (dev; map: a further map's; shots: shot through)
 	"qwl_splash",     // the start's splash again (to record it)
-	"qwl_update_mock",   // qwl_update_mock 0-5 - the update made up: at start 1 fetching, 2 ready, 3 failed; its lock 4, 5 failed (dev)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
@@ -86,6 +81,19 @@ static const char *commands[] = {
 	"qwl_mock_feed",  // qwl_mock_feed [0|1] - example matches atop RECENT GAMES (dev: every format on screen)
 	"qwl_mock_loading",  // qwl_mock_loading [0|1|2|3] - every fetch on its way / failed / the server unreachable, whatever the page (dev)
 };
+
+// ...and the dev build's alone (ezquake-hot): these act on the real queue,
+// match, import or update, or put the game's camera where it can't be in
+// play, so a released client has none of them.
+#ifdef QWL_HOT
+static const char *dev_commands[] = {
+	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (the shots)
+	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (an admin's)
+	"qwl_intro",      // qwl_intro [map] [mode] [shots] - the way into a game, on its own (map: a further map's; shots: shot through)
+	"qwl_update_mock",   // qwl_update_mock 0-5 - the update made up: at start 1 fetching, 2 ready, 3 failed; its lock 4, 5 failed
+};
+#endif
 
 static void Command_f(void)
 {
@@ -945,6 +953,11 @@ void QWL_Host_Init(void)
 	for (i = 0; i < (int)(sizeof(commands) / sizeof(commands[0])); i++) {
 		Cmd_AddCommand((char *)commands[i], Command_f);
 	}
+#ifdef QWL_HOT
+	for (i = 0; i < (int)(sizeof(dev_commands) / sizeof(dev_commands[0])); i++) {
+		Cmd_AddCommand((char *)dev_commands[i], Command_f);
+	}
+#endif
 	// every background thread now (qwl_pool.h): one made mid-session, with the
 	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
 	// animated cover). The API starts its own pool in QWL_API_Init.

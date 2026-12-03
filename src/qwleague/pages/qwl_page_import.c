@@ -652,6 +652,7 @@ static int Import_TabNow(void)
 static const qwl_navtabs_t import_topnav = { .label = Import_TabLabel, .count = STEP_COUNT, .selected = Import_TabNow,
                                              .pick = Import_Step };
 
+// (its scroll: BROWSE's folders, the wheel's and the page keys')
 const qwl_page_t page_import = { .draw = Draw_Import, .enter = Import_Enter, .click = Import_Click, .command = Import_Command,
-                                 .persist = Import_Persist, .overlay = Import_Overlay, .topnav = &import_topnav,
+                                 .scroll = &im_scroll, .persist = Import_Persist, .overlay = Import_Overlay, .topnav = &import_topnav,
                                  .back = Import_Back, .leave = Import_Leave };

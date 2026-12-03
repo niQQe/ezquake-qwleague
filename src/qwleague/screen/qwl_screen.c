@@ -280,7 +280,9 @@ void Menu_QWLeague_Frame(void)
 	if (key_dest == key_game && m_state == m_qwleague && !QWL_Host_PreviewWalking()) m_state = m_none;
 	switch (Match_Think()) {
 		case MATCH_WANT_FOUND:   // (the ready check, a custom round: you're brought to it from whatever window you're in)
-			if (QWL_Clip_Active()) QWL_Clip_Cancel();
+			QWL_Clip_Cancel();   // (a clip in any state: one still downloading or failed would sit over READY, with its keys)
+			Notify_Close();      // (the side panels too: they draw over READY, and a click would only close them)
+			Friends_Close();
 			After_Close();
 			QWL_Host_BringToFront();
 			if (!up) M_EnterMenu(m_qwleague);

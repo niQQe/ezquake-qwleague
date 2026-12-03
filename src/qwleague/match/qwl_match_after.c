@@ -366,6 +366,20 @@ static void En_Report(void)
 	After_Update(Result_Last());
 }
 
+// Whether the game you're in may be the next match's: one under way since
+// this series ended (a custom round, an arranged match) has you on its
+// server, or on the way to it.
+static qbool En_NextOn(void)
+{
+	return Match_QueueState() >= Q_CONNECTING && Match_Id() != en.how.session && !Match_Mocking();
+}
+
+// The series' game (or its demo) left: never the next match's.
+static void En_Leave(void)
+{
+	if (cls.state >= ca_connected && !En_NextOn()) Cbuf_AddText("disconnect\n");
+}
+
 void After_End(const after_end_t *how)
 {
 	const qwl_result_t *r = Result_Last();
@@ -377,13 +391,12 @@ void After_End(const after_end_t *how)
 	QWL_Host_ShowScores(false);
 	UI_PreloadModel(QWL_HERO_MODEL);
 	if (r->end_title[0]) {   // not played out (a forfeit): nothing to look back on, its views at once
-		if (cls.state >= ca_connected) Cbuf_AddText("disconnect\n");
+		En_Leave();
 		After_Show(r);
 		Match_Want(MATCH_WANT_SCREEN);
 		return;
 	}
-	if (!how->in_game && cls.state >= ca_connected && !cls.demoplayback)
-		Cbuf_AddText("disconnect\n");   // (its end not seen there: what follows is the client's)
+	if (!how->in_game && !cls.demoplayback) En_Leave();   // (its end not seen there: what follows is the client's)
 	En_Enter(how->in_game && cls.state == ca_active ? EN_OVER : EN_BOARD);
 	en.seen = en.phase == EN_OVER;
 	if (en.seen && how->slow) QWL_Host_LocalSpeed(EN_SLOW_SPEED);
@@ -400,7 +413,7 @@ void After_EndStop(void)
 	en.phase = EN_OFF;
 	QWL_Host_ShowScores(false);
 	Cvar_SetValue(&cl_demospeed, 1);
-	if (cls.state >= ca_connected) Cbuf_AddText("disconnect\n");   // (the game's over: what follows is the client's)
+	En_Leave();   // (the game's over: what follows is the client's)
 }
 
 // Through to the views: the summary (the sting seen), else from VICTORY /
@@ -543,7 +556,7 @@ void After_EndThink(void)
 	if (en.phase || (af.at && !Result_SeriesOn(&af.r))) En_Report();
 	if ((en.phase || (af.at && !Result_SeriesOn(&af.r))) && !en.watched) en.potg = En_Potg();
 	if (!en.phase) return;
-	if ((q == Q_FOUND || q == Q_READY) && Match_Id() != en.how.session && !Match_Mocking()) {   // a match found: it's what's next
+	if (q >= Q_FOUND && Match_Id() != en.how.session && !Match_Mocking()) {   // a match found (or a custom round begun): it's what's next
 		After_EndStop();
 		QWL_Demo_FetchCancel();   // (its demo off the line: the next game's)
 		en.watched = true;        // (nor asked after)

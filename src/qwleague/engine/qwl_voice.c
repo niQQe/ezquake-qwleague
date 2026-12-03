@@ -28,6 +28,8 @@ and reads back the worker's status. vmain below is the main thread's own.
 
 #include <SDL.h>
 
+extern qbool ActiveApp;   // (vid_sdl2.c: the window has the focus)
+
 #define MATCH_GRACE        60.0   // seconds in voice after the series is over
 #define PREFS_SAVE_AFTER   1.0    // speakers' volumes saved this long after the last change (a slider dragged: once)
 #define PREFS_KEY          "voice_speakers"   // qwleague_prefs.json: "uid:volume:mute;..."
@@ -306,7 +308,8 @@ static void Copy_Settings(void)
 	m->gain_db = bound(-20, qwl_voice_gain.value, 30);
 	m->denoise = qwl_voice_denoise.integer != 0;
 	m->agc = qwl_voice_agc.integer != 0;
-	m->mute = qwl_voice_mute.integer != 0;
+	m->mute = qwl_voice_mute.integer || qwl_voice_deafen.integer;   // (deafened: the mic off too, as every voice app has it)
+	if (!ActiveApp) vmain.talk_key = false;   // (the window left: a mouse button's release never comes back to it)
 	m->talk = vmain.talk_key || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
 	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, 96) * 1000;
 	qwlv_want.volume = bound(0, qwl_voice_volume.value, 2);

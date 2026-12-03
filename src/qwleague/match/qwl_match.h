@@ -185,7 +185,7 @@ qbool Outcome_Click(int id);
 // the overlay); the series over: the players' end run (Match_EndDraw ...),
 // then its report (After_WatchDone). qwl_mock watch's views over the screen:
 // drawn while they're up, their keys. Main thread.
-void  Match_Watch(const char *qtv);
+qbool Match_Watch(const char *qtv);   // false: refused, you on your own match's server (watching would take you off it)
 qbool Watch_OverlayUp(void);
 void  Watch_Overlay(void);
 qbool Watch_Draw(void);
