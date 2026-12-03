@@ -8,7 +8,10 @@ qwl_voice_internal.h; how it fits: qwl_voice_game.c.
 
 // A voice message from the server (svc_fte_voicechat) as S_Voip_Parse read it:
 // the sender's slot, the generation byte whole (codec in the high bits), the
-// sequence byte and the packet (bytes long, at most 1024; copied, not kept).
+// sequence byte and the packet (bytes long, at most 1024 by upstream's check;
+// what is over QWLV_MAX_OPUS, 1000, is taken and thrown away; copied, not kept).
+// Only a teammate's is played: our own slot, a spectator, another team and an
+// empty slot are taken and dropped (a server's routing bug, or an echo).
 // True when our voice has taken it, so upstream's playback is to leave it
 // alone; false when it isn't ours to take (our voice isn't on the game
 // server, another codec, a demo playing). Main thread.

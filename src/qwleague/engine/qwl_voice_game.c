@@ -96,12 +96,26 @@ void QWLV_Game_Push(const qwlv_frame_t *f, double at)
 	SDL_UnlockMutex(game_lock);
 }
 
+// Whether a voice message from slot is a teammate's to play. The server routes
+// team voice itself, but a routing bug in older mvdsv builds (1 << (j & 3))
+// lets it reach slots four apart, opponents among them, and a server may echo
+// us back: so not our own slot, not a spectator, not another team. Judged by
+// the game's own team strings, which need no roster and no wait after spawn.
+static qbool Teammate(unsigned int slot)
+{
+	player_info_t *p;   // (not const: Info_ValueForKey takes a plain string)
+	if (slot >= MAX_CLIENTS || (int)slot == cl.playernum || cl.playernum < 0 || cl.playernum >= MAX_CLIENTS) return false;
+	p = &cl.players[slot];
+	if (!p->name[0] || p->spectator) return false;
+	return !strcmp(Info_ValueForKey(p->userinfo, "team"), Info_ValueForKey(cl.players[cl.playernum].userinfo, "team"));
+}
+
 qbool QWL_VoiceGame_Receive(unsigned int sender, int gen_byte, int seq_byte, const unsigned char *data, int bytes)
 {
 	qwlv_game_in_t *e;
 	if (!game_lock || cls.demoplayback || !QWLV_Game_On()) return false;
 	if (((gen_byte >> 4) & 15) != QWLV_WIRE_OPUS) return false;   // Speex is upstream's to play
-	if (bytes <= 0 || bytes > QWLV_MAX_OPUS) return true;          // nothing a codec could play
+	if (bytes <= 0 || bytes > QWLV_MAX_OPUS || !Teammate(sender)) return true;   // not for us to play: taken, and dropped
 	SDL_LockMutex(game_lock);
 	if (in_q.head - in_q.tail < IN_MAX) {
 		e = &in_q.q[in_q.head % IN_MAX];
