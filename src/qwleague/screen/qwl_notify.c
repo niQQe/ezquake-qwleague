@@ -279,11 +279,16 @@ static float Nt_CardH(const qwl_notif_t *n, qbool wrap)
 	return max(h, NT_BADGE) + 2 * NT_PAD;
 }
 
+#define NT_DAYS_MAX 3650   // (a date further back, or none a number: this many days, an int whatever the server sent)
+
 // How many days before `today` (its midnight) `when` was, by your calendar:
-// 0 today, 1 yesterday...
+// 0 today, 1 yesterday... (NT_DAYS_MAX at most)
 static int Nt_DaysAgo(double when, double today)
 {
-	return when >= today ? 0 : (int)ceil((today - when) / 86400);
+	double days;
+	if (when >= today) return 0;
+	days = ceil((today - when) / 86400);
+	return days <= NT_DAYS_MAX ? (int)days : NT_DAYS_MAX;   // (NaN too: the comparison's false)
 }
 
 // Its section: what asks something of you, else when it came (today,

@@ -156,6 +156,42 @@ static void Player(void)
 	CHECK(pm.count == Len("user_matches", "items", QWL_SEASON_MATCHES));
 }
 
+// Every request answered with s.
+static void Answer(const char *s)
+{
+	Fake_Answer(s, strlen(s));
+}
+
+// A career's counts as the stats tab divides by them: one below zero held at
+// 0 (INT_MIN / -1 traps), a damage per death that isn't a number an int can
+// hold none said; sane ones as sent.
+static void CareerHostile(void)
+{
+	static qwl_career_t career;
+	Answer("{\"deaths\":-1,\"dmg_taken\":-2147483648,\"avg_taken_to_die\":1e30}");
+	GET(QWL_API_Career("hostile", "1on1", 0, QWL_GT_SOLO, &career));
+	READY(career);
+	CHECK(career.deaths == 0 && career.dmg_taken == 0 && career.avg_taken_to_die < 0);
+	Answer("{\"deaths\":7,\"dmg_taken\":700,\"avg_taken_to_die\":123.5}");
+	GET(QWL_API_Career("sane", "1on1", 0, QWL_GT_SOLO, &career));
+	READY(career);
+	CHECK(career.deaths == 7 && career.dmg_taken == 700 && career.avg_taken_to_die > 123 && career.avg_taken_to_die < 124);
+	Fake_Answer(NULL, 0);
+}
+
+// A tournament fixture's round held to 0..64 (the event page walks its group
+// rounds up to the highest, every frame).
+static void TFixRounds(void)
+{
+	static qwl_tfixes_t fx;
+	Answer("{\"items\":[{\"id\":1,\"stage\":\"group\",\"round\":2147483647},{\"id\":2,\"stage\":\"group\",\"round\":-5},"
+	       "{\"id\":3,\"stage\":\"group\",\"round\":3}]}");
+	GET(QWL_API_TFixtures("rounds", &fx));
+	READY(fx);
+	CHECK(fx.count == 3 && fx.items[0].round == 64 && fx.items[1].round == 0 && fx.items[2].round == 3);
+	Fake_Answer(NULL, 0);
+}
+
 // A player still in placement, as each read says it: a ladder row unranked
 // (its points unsent: none), a mode played but unplaced (no points: not
 // placed), a report's player whose series was their last placement game.
@@ -584,12 +620,6 @@ static void Me(void)
 	CHECK(!QWLA_ParseMe("{\"username\":", &me));
 }
 
-// Every request answered with s.
-static void Answer(const char *s)
-{
-	Fake_Answer(s, strlen(s));
-}
-
 // A `dm` event's data as the stream brings it.
 static void Dm(int from, const char *name, int to, const char *text, const char *client_id)
 {
@@ -993,6 +1023,15 @@ static void Comments(void)
 	CHECK(c.count == QWL_COMMENTS_MAX && c.total == QWL_COMMENTS_MAX + 3 && c.items[0].id == 4 && !c.closed);
 	CHECK(qwl_test_table_full > full);
 
+	// a thread that would walk forever (the page walks replies by id): a second
+	// comment with an id held, and one its own parent, dropped; the first kept
+	Answer("{\"comments\":[{\"id\":1,\"body\":\"a\"},{\"id\":1,\"parent_id\":1,\"body\":\"b\",\"author\":{\"user_id\":5}},"
+	       "{\"id\":2,\"parent_id\":2,\"body\":\"c\"},{\"id\":3,\"parent_id\":1,\"body\":\"d\"}]}");
+	GET(QWL_API_MatchComments(44, &c));
+	CHECK(c.state == QWL_LADDER_READY && c.count == 2 && c.total == 4);
+	CHECK(c.items[0].id == 1 && c.items[1].id == 3 && c.items[1].parent_id == 1 && c.items[1].user_id == 0);
+	CHECK_STR(c.items[0].body, "a");
+
 	Answer("{\"comments\":42}");
 	GET(QWL_API_MatchComments(43, &c));
 	CHECK(c.state == QWL_LADDER_FAILED);
@@ -1125,6 +1164,7 @@ static void Session(void)
 	players = json_object_get(r, "players");
 	series = json_object_get(r, "series_maps");
 	CHECK(m.session_id == QWLA_JInt(r, "id") && m.status == QWL_SS_ACTIVE && m.bestof == QWLA_JInt(r, "bestof"));
+	CHECK(m.fixed == !strcmp(json_string_value(json_object_get(r, "series_format")), "fixed"));
 	CHECK(m.n_players == (int)json_array_size(players) && m.n_pool == (int)json_array_size(json_object_get(r, "pool")));
 	for (i = 0; i < m.n_players; i++) {
 		p = json_array_get(players, i);
@@ -1176,12 +1216,16 @@ static void Session(void)
 	json_object_set_new(r, "bestof", json_integer(99));
 	json_object_set_new(r, "my_elo_delta", json_integer(99999));
 	json_object_set_new(r, "my_end_fault", json_string("opponent"));
+	json_object_set_new(r, "series_format", json_string("fixed"));
 	for (i = 0; i < QWL_MM_PLAYERS + 3; i++) json_array_append(players, json_array_get(players, 0));
 	json_array_append_new(series, json_pack("{si ss}", "map_index", QWL_MM_SERIES + 5, "map", "far"));
 	json_array_append_new(series, json_pack("{si ss}", "map_index", -1, "map", "before"));
 	Session_Parse(r, &m);
 	CHECK(m.server[0] == '\0' && m.token[0] == '\0');
-	CHECK(m.status == QWL_SS_NONE && m.bestof == QWL_MM_SERIES);
+	CHECK(m.status == QWL_SS_NONE && m.bestof == QWL_MM_SERIES && m.fixed);   // (a Game of N: played to its last map)
+	json_object_set_new(r, "series_format", json_integer(1));   // (not the word: a best of)
+	Session_Parse(r, &m);
+	CHECK(!m.fixed);
 	CHECK(m.elo_known && m.elo_delta == 1000 && m.end_fault == 3);
 	CHECK(m.n_players == QWL_MM_PLAYERS && m.n_series == 2);
 	json_object_set_new(r, "server_host", json_string("se1.qwleague.com"));
@@ -1193,7 +1237,7 @@ static void Session(void)
 	// nothing it expects: every field its "none"
 	r = json_object();
 	Session_Parse(r, &m);
-	CHECK(m.session_id == 0 && m.n_players == 0 && m.n_pool == 0 && m.n_series == 0 && m.server[0] == '\0');
+	CHECK(m.session_id == 0 && m.n_players == 0 && m.n_pool == 0 && m.n_series == 0 && m.server[0] == '\0' && !m.fixed);
 	json_decref(r);
 }
 
@@ -1744,6 +1788,8 @@ int main(int argc, char **argv)
 	else {
 		Lists();
 		Player();
+		CareerHostile();
+		TFixRounds();
 		Placement();
 		Events();
 		Rules();

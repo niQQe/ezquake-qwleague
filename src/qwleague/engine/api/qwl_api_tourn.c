@@ -61,12 +61,14 @@ static void ParseChallenge(json_t *c, qwl_tchal_t *o)
 	o->kickoff = QWLA_MMTime(c, "scheduled_at");
 }
 
+#define TFIX_ROUND_MAX 64   // a fixture's round at most (the event page walks its group rounds 1..the highest, a frame)
+
 static void ParseFix(json_t *e, qwl_tfix_t *o)
 {
 	memset(o, 0, sizeof(*o));
 	o->id = QWLA_JInt(e, "id");
 	o->division_id = QWLA_JInt(e, "division_id");
-	o->round = QWLA_JInt(e, "round");
+	o->round = bound(0, QWLA_JInt(e, "round"), TFIX_ROUND_MAX);
 	o->winner = QWLA_JInt(e, "winner_team_id");
 	o->t1_maps = QWLA_JInt(e, "t1_map_wins");
 	o->t2_maps = QWLA_JInt(e, "t2_map_wins");
