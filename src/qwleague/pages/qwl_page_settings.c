@@ -20,10 +20,14 @@ typedef char set_hits_fit[(int)HIT_SCHOOSE_LAST < (int)QWL_HITS_RECENT ? 1 : -1]
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
-#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups)
+#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups): the dev build's only
 #define SET_DEV_VFX   0
 #define SET_DEV_VOICE 1
+#ifdef QWL_HOT
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
+#else
+#define SET_TAB_COUNT SET_DEV           // all of them, the top bar's (a release's: no DEV)
+#endif
 #define SET_GROUPS_MAX (HIT_SUBNAV_LAST - HIT_SUBNAV0 + 1)   // a category's groups at most: the sub-bar's tabs (its label NULL ends them early)
 static qbool    set_choose = true; // the two cards up (each time it's opened), not the options
 static int      set_tab = 0;
