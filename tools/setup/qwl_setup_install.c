@@ -729,6 +729,20 @@ void Setup_DefaultDir(wchar_t *dst, size_t n)
 	CoTaskMemFree(base);
 }
 
+// Whether dir is a Quake of the player's own: the game's folders in it and no
+// QWLeague install (the uninstall's wipe would take that Quake's qw/ and id1/).
+static qbool OwnQuake(const wchar_t *dir)
+{
+	static const wchar_t *const game[] = { L"id1", L"qw", L"ezquake" };
+	wchar_t at[SETUP_PATH];
+	int i;
+	if (Setup_Join(dir, QWL_UPDATE_INDEX, at, SETUP_PATH) && Exists(at)) return false;   // (ours: installed over)
+	for (i = 0; i < (int)(sizeof(game) / sizeof(game[0])); i++) {
+		if (Setup_JoinW(dir, game[i], at, SETUP_PATH) && Exists(at)) return true;
+	}
+	return false;
+}
+
 qbool Setup_DirRefused(const wchar_t *dir, char *why, size_t whyn)
 {
 	if (wcslen(dir) < 4 || dir[1] != L':' || dir[2] != L'\\') {   // (a drive's root, or not a drive's folder)
@@ -737,6 +751,10 @@ qbool Setup_DirRefused(const wchar_t *dir, char *why, size_t whyn)
 	}
 	if (Inside(dir, &FOLDERID_ProgramFiles) || Inside(dir, &FOLDERID_ProgramFilesX86) || Inside(dir, &FOLDERID_Windows)) {
 		strlcpy(why, "Not in Program Files or Windows: QWLeague saves its files beside itself.", whyn);
+		return true;
+	}
+	if (OwnQuake(dir)) {
+		strlcpy(why, "That's a Quake folder: pick a new one. QWLeague copies what it needs from it.", whyn);
 		return true;
 	}
 	return false;
