@@ -40,7 +40,7 @@ static struct {
 	qbool quit;
 	qbool signed_in;            // a session is held...
 	int   want;                 // ...and its account (qwla_session_gen): the one to stream for
-	int   refused;              // an account the server refused the stream (401 / 403): not tried again (-1: none)
+	int   refused;              // an account the server refused the stream (401: its session's over): not tried again (-1: none)
 	qwl_events_state_t state;
 	double retry_sec;           // RETRYING: the wait before the next try
 	char  why[QWL_ERROR_LEN];   // why the last connection ended
@@ -128,12 +128,14 @@ static void Ev_Wait(int conn, Uint32 ms)
 	}
 }
 
-// One connection's end: refused (not tried again for this account), or the
-// wait before the next try, longer each time it didn't last. Under ev_lock.
+// One connection's end: refused (401, the session over: not tried again for
+// this account), or the wait before the next try, longer each time it didn't
+// last (a 403 too: a proxy's or a moment's, never the stream gone for good).
+// Under ev_lock.
 static void Ev_Ended(long status, const char *err, double *backoff, uint32_t *rng)
 {
 	double wait_sec;
-	if (status == 401 || status == 403) {
+	if (status == 401) {
 		ev.refused = ev_conn;
 		ev.state = QWL_EVENTS_REFUSED;
 		strlcpy(ev.why, "the server refused this session", sizeof(ev.why));
