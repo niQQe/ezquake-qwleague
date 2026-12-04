@@ -282,6 +282,20 @@ static qwl_pic_t *PicEntry(const char *name, qbool create)
 	return e;
 }
 
+// Whether a picture's name can make its path (gfx/qwl/<name>.png): ours are
+// letters, digits, '_' '-' '.' in folders; one a server named (an avatar, a
+// cover, a map ...) that isn't, ".." above all, is no picture (never asked
+// for, so never a slot of the table either).
+static qbool PicNameOk(const char *name)
+{
+	const char *c;
+	if (!name[0] || name[0] == '/' || strstr(name, "..")) return false;
+	for (c = name; *c; c++) {
+		if (!isalnum((unsigned char)*c) && !strchr("_-./", *c)) return false;
+	}
+	return true;
+}
+
 // Every picture loads in the background (qwl_picload.c) and fades in when
 // it lands: a page's first visit never waits on a disk, a decoder or an
 // upload. now: wanted on this frame, ahead of what's only prefetched.
@@ -297,7 +311,7 @@ static mpic_t *PicAsk(const char *name, qbool now)
 		pic_fade = e->ready > 0 ? (float)min(1.0, (UI_Now() - e->ready) / 0.18) : 1.0f;
 		return &e->pic;
 	}
-	if (!(e = PicEntry(name, true))) return NULL;
+	if (!PicNameOk(name) || !(e = PicEntry(name, true))) return NULL;
 	e->used = curtime;
 	e->loading = true;
 	if (now) e->soon = QWL_PicLoad_Request(QWL_PIC_UI, name, 0);   // false (the queue's full): its next draw asks again
