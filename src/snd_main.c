@@ -106,6 +106,7 @@ cvar_t s_silent_racing = { "s_silent_racing", "0" };
 SDL_mutex *smutex;
 soundhw_t *shw;
 static SDL_AudioDeviceID audiodevid;
+static qbool audio_ref;   // QWLeague: sound's own hold on SDL's audio (voice holds one too: qwl_voice.c), let go only by it
 
 static void S_ListDrivers(void)
 {
@@ -217,8 +218,9 @@ static void S_SDL_Shutdown(void)
 	S_SDL_CloseDevice(audiodevid);   // QWLeague: under voice's audio lock
 	audiodevid = 0;
 
-	if (SDL_WasInit(SDL_INIT_AUDIO) != 0)
+	if (audio_ref)   // QWLeague: only its own (SDL counts them): never voice's, closing its devices under it
 		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+	audio_ref = false;
 
 	if (smutex) {
 		SDL_DestroyMutex(smutex);
@@ -238,8 +240,9 @@ static qbool S_SDL_Init(void)
 	int ret = 0;
 	int requested_device = -1;   // QWLeague: an index (-1 the system's), its name looked up under voice's audio lock (S_SDL_OpenDevice)
 
-	if (SDL_WasInit(SDL_INIT_AUDIO) == 0)
+	if (!audio_ref)   // QWLeague: its own hold, whoever else has one (was: only when none had)
 		ret = SDL_InitSubSystem(SDL_INIT_AUDIO);
+	audio_ref = audio_ref || ret == 0;
 
 	if (ret == -1) {
 		Con_Printf("Couldn't initialize SDL audio: %s\n", SDL_GetError());
