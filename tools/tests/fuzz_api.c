@@ -89,6 +89,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
 		QWL_API_ProfileSeason("p", 5, &ps);
 		QWL_API_Runes();
+		QWL_API_Price("cover-7", 0);
 		QWL_API_MatchReward(1, &rw);
 		QWL_API_ChatSend(2, "p", "x");   // (its answer: the input)
 		QWL_API_RoomSay(1, 1, false, "x");   // (the same)

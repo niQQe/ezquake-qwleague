@@ -116,6 +116,89 @@ int QWL_API_OwnedGen(void)
 	return shop.gen;
 }
 
+// A purchase's answer ({cosmetic_id, runes}) into the account's snapshot S,
+// so it says at once what the refetch will: the item owned, the balance
+// after. A snapshot not in, or an answer not saying, is left as it is. Under
+// qwla_mutex (any thread).
+static void Shop_Bought(shop_t *S, const char *body, size_t len)
+{
+	json_t *root = S->state == QWL_LADDER_READY ? json_loadb(body, len, 0, NULL) : NULL, *r;
+	const char *id;
+	json_int_t runes;
+	int i;
+	if (!root) return;
+	r = json_object_get(root, "runes");
+	runes = json_integer_value(r);
+	if (json_is_integer(r) && runes >= 0 && runes <= INT_MAX) S->runes = (int)runes;
+	id = json_string_value(json_object_get(root, "cosmetic_id"));
+	for (i = 0; id && i < S->owned_n; i++) if (!strcmp(S->owned[i], id)) id = NULL;   // (owned already)
+	if (id && id[0] && strlen(id) < sizeof(S->owned[0])) {
+		if (S->owned_n < SHOP_OWNED_MAX) strlcpy(S->owned[S->owned_n++], id, sizeof(S->owned[0]));
+		else QWL_TableFull("owned cosmetics (SHOP_OWNED_MAX)", SHOP_OWNED_MAX);
+	}
+	json_decref(root);
+}
+
+// GET /api/shop/packs' catalog.prices: every buyable item's price as the
+// server sells it, over the client's mirror (qwl_catalog.c's, first paint).
+// Public, fresh for PRICES_FRESH; kept sorted by id (Price_Cmp) for bsearch.
+#define PRICES_MAX   512           // items priced at most (the catalog's 277, and room)
+#define PRICE_RUNES_MAX 10000000   // runes: more than this isn't a price
+#define PRICES_FRESH 300
+typedef struct { char id[40]; int price; } price_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char    key[96];
+	int     gen;
+	int     n;
+	price_t items[PRICES_MAX];
+	char    error[QWL_ERROR_LEN];
+} prices_t;
+
+static int Price_Cmp(const void *a, const void *b)
+{
+	return strcmp(((const price_t *)a)->id, ((const price_t *)b)->id);
+}
+
+// An id too long for any item, or a price not a whole number in range, isn't
+// kept: that item shows its mirror's price.
+static void Parse_Prices(json_t *root, void *out)
+{
+	prices_t *P = (prices_t *)out;
+	const char *id;
+	json_t *v;
+	json_object_foreach(json_object_get(json_object_get(root, "catalog"), "prices"), id, v) {
+		json_int_t p = json_integer_value(v);
+		if (!json_is_integer(v) || p < 0 || p > PRICE_RUNES_MAX || strlen(id) >= sizeof(P->items[0].id)) continue;
+		if (P->n >= PRICES_MAX) {
+			QWL_TableFull("shop prices (PRICES_MAX)", PRICES_MAX);
+			break;
+		}
+		strlcpy(P->items[P->n].id, id, sizeof(P->items[0].id));
+		P->items[P->n++].price = (int)p;   // (in range: then narrowed)
+	}
+	if (P->n) qsort(P->items, (size_t)P->n, sizeof(P->items[0]), Price_Cmp);
+}
+
+static qwla_cache_t kc_prices = QWLA_CACHE_LIVE(prices_t, Parse_Prices, PRICES_FRESH);
+static prices_t     prices;   // the main thread's copy, refreshed when the snapshot changes
+
+int QWL_API_Price(const char *id, int mirror)
+{
+	const prices_t *P;
+	const price_t *hit;
+	price_t want;
+	if (!id || strlen(id) >= sizeof(want.id)) return mirror;
+	SDL_LockMutex(qwla_mutex);
+	P = (const prices_t *)QWLA_CacheWant(&kc_prices, "catalog", "/api/shop/packs")->data;
+	if (P->gen != prices.gen) prices = *P;
+	SDL_UnlockMutex(qwla_mutex);
+	if (prices.state != QWL_LADDER_READY) return mirror;
+	strlcpy(want.id, id, sizeof(want.id));
+	hit = (const price_t *)bsearch(&want, prices.items, (size_t)prices.n, sizeof(prices.items[0]), Price_Cmp);
+	return hit ? hit->price : mirror;
+}
+
 // ---------------------------------------------------------------------------
 // buying and equipping: one action at a time, its outcome kept for the
 // account it was made by
@@ -177,8 +260,11 @@ static int Buy_Job(void *p)
 	else if (status == 402) Act_Done(a, QWL_ACT_FAILED, "Not enough Runes");
 	else if (status == 409) Act_Done(a, QWL_ACT_FAILED, "You already own this");
 	else Act_Failed(a, status, buf, err);
-	SDL_LockMutex(qwla_mutex);   // the balance and what's owned, as they are now
-	if ((s = QWLA_CacheFind(&kc_shop, "me")) != NULL) QWLA_CacheEdited(s, true);
+	SDL_LockMutex(qwla_mutex);   // the balance and what's owned, as they are now (bought: so at once, BUY not offered again)
+	if ((s = QWLA_CacheFind(&kc_shop, "me")) != NULL) {
+		if (status == 200 && a->sess == qwla_session_gen) Shop_Bought((shop_t *)s->data, buf, out.len);
+		QWLA_CacheEdited(s, true);
+	}
 	SDL_UnlockMutex(qwla_mutex);
 	free(buf);
 	Act_Free(a);

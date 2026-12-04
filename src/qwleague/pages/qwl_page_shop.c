@@ -207,7 +207,7 @@ static void Draw_ShopTileMeta(qwl_rect_t r, float top, const qwl_item_t *it, flo
 		return;
 	}
 	UI_Pic(Rect(x + 2 * s, y - 2 * s, 16 * s * QWL_RUNE_ASPECT, 16 * s), "rune", 1.0f);
-	UI_TextAt(x + 22 * s, y, pr, FmtThousands(it->price));
+	UI_TextAt(x + 22 * s, y, pr, FmtThousands(Shop_Price(it)));
 }
 
 // The hint that pressing opens the showroom: a dark chip, the eye and
@@ -262,6 +262,11 @@ static void Draw_ShopCell(qwl_rect_t r, int ci, int slot, float dt)
 	UI_GrowEnd();
 }
 
+int Shop_Price(const qwl_item_t *it)
+{
+	return QWL_API_Price(it->id, it->price);
+}
+
 int Shop_Slot(int *slot, int ci)
 {
 	if (*slot >= SHOP_HITS_MAX) {
@@ -276,7 +281,7 @@ int Shop_Slot(int *slot, int ci)
 static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *it)
 {
 	qbool owned = QWL_API_Owns(it->id), worn = owned && Item_Equipped(it);
-	int runes = QWL_API_Runes();
+	int runes = QWL_API_Runes(), price = Shop_Price(it);
 	char msg[128];
 	qwl_act_state_t st = QWL_API_Action(msg, sizeof(msg));
 
@@ -284,7 +289,7 @@ static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *
 		qwl_text_t pv = THead(26, COL_CREAM), pl = TLabel(8, COL_FG_DIM);
 		pl.track = 0.3f;
 		UI_Pic(Rect(col.x, y - 3, 22 * QWL_RUNE_ASPECT, 22), "rune", 1.0f);
-		UI_TextAt(col.x + 22 * QWL_RUNE_ASPECT + 10, y, pv, FmtThousands(it->price));
+		UI_TextAt(col.x + 22 * QWL_RUNE_ASPECT + 10, y, pv, FmtThousands(price));
 		UI_TextBox(Rect(col.x, y + 6, col.w, 0), pl, HA_RIGHT, VA_TOP, runes >= 0 ? va("YOU HAVE %s", FmtThousands(runes)) : "RUNES");
 	}
 	else {
@@ -295,9 +300,9 @@ static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *
 	if (st == QWL_ACT_OK || st == QWL_ACT_FAILED)
 		UI_TextBox(Rect(col.x, btn.y + btn.h + 10, col.w, 0), TBody(11, st == QWL_ACT_OK ? COL_WIN : COL_LOSS), HA_CENTER, VA_TOP, msg);
 	if (st == QWL_ACT_BUSY) UI_Button(HIT_SHBUY, btn, BTN_MUTED, "ONE MOMENT...", 0);
-	else if (!owned && runes >= 0 && runes < it->price) UI_Button(HIT_SHRUNES, btn, BTN_MUTED, "GET MORE RUNES", 0);
+	else if (!owned && runes >= 0 && runes < price) UI_Button(HIT_SHRUNES, btn, BTN_MUTED, "GET MORE RUNES", 0);
 	else if (!owned)
-		UI_Button(HIT_SHBUY, btn, BTN_PRIMARY, shop_confirm ? va("CONFIRM  -  %s RUNES", FmtThousands(it->price)) : "BUY",
+		UI_Button(HIT_SHBUY, btn, BTN_PRIMARY, shop_confirm ? va("CONFIRM  -  %s RUNES", FmtThousands(price)) : "BUY",
 		          shop_confirm ? 0.45f : 0.2f);
 	else if (!worn) UI_Button(HIT_SHEQUIP, btn, BTN_PRIMARY, "EQUIP", 0.2f);
 	else UI_Button(HIT_SHEQUIP, btn, BTN_MUTED, "EQUIPPED", 0);
@@ -493,7 +498,7 @@ static void Vault_Button(qwl_rect_t b, int v, const qwl_item_t *it, qbool sel)
 	if (sel && st == QWL_ACT_BUSY) UI_Button(HIT_SHVAULT0 + v, b, BTN_MUTED, "ONE MOMENT...", 0);
 	else if (owned) UI_Button(HIT_SHVAULT0 + v, b, Item_Equipped(it) ? BTN_MUTED : BTN_PRIMARY, Item_Equipped(it) ? "EQUIPPED" : "EQUIP",
 	                          0.2f);
-	else if (runes >= 0 && runes < it->price) UI_Button(HIT_SHVAULT0 + v, b, BTN_MUTED, "GET RUNES", 0);
+	else if (runes >= 0 && runes < Shop_Price(it)) UI_Button(HIT_SHVAULT0 + v, b, BTN_MUTED, "GET RUNES", 0);
 	else if (sel && shop_confirm) UI_Button(HIT_SHVAULT0 + v, b, BTN_PRIMARY, "CONFIRM", 0.45f);
 	else UI_Button(HIT_SHVAULT0 + v, b, BTN_PRIMARY, "BUY", 0.2f);
 }
@@ -521,7 +526,7 @@ static void Vault_Foot(qwl_rect_t card, float foot, int v, const qwl_item_t *it,
 		UI_TextBox(Rect(cx - card.w, foot + 34, card.w * 2, 0), o, HA_CENTER, VA_TOP, Item_Equipped(it) ? "EQUIPPED" : "OWNED");
 	}
 	else {
-		const char *p = FmtThousands(it->price);
+		const char *p = FmtThousands(Shop_Price(it));
 		float rh = 13, w = rh * QWL_RUNE_ASPECT + 5 + UI_TextWidth(pr, p);
 		UI_Pic(Rect(cx - w / 2, foot + 34 + UI_CapHeight(pr) / 2 - rh / 2, rh * QWL_RUNE_ASPECT, rh), "rune", 1.0f);
 		UI_TextAt(cx - w / 2 + rh * QWL_RUNE_ASPECT + 5, foot + 34, pr, p);
@@ -922,7 +927,7 @@ static void Shop_Act(int ci)
 		if (!Item_Equipped(it)) { Item_Equip(it); Sound_Play(QWL_SND_CONFIRM); }
 		return;
 	}
-	if (runes >= 0 && runes < it->price) { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); return; }
+	if (runes >= 0 && runes < Shop_Price(it)) { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); return; }
 	if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); Sound_Play(QWL_SND_TICK); }
 	else { shop_confirm = false; QWL_API_Buy(it->id); Sound_Play(QWL_SND_CONFIRM); }
 }

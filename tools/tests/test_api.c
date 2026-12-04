@@ -453,6 +453,43 @@ static void Events(void)
 	CHECK(sys.text[0] == '\0');   // (none up: the fixture's message is null)
 }
 
+// The shop's prices (GET /api/shop/packs' catalog) over the mirror's: the
+// mirror's till the list is in, and for an item it doesn't price (or prices
+// with something that isn't a whole number in range).
+static void ShopPrices(void)
+{
+	CHECK(QWL_API_Price("cover-7", 1) == 1);
+	GET(QWL_API_Price("cover-7", 1));
+	CHECK(QWL_API_Price("cover-7", 1) == 3500 && QWL_API_Price("frame-volt", 1) == 12000 && QWL_API_Price("avatar-12", 1) == 2000);
+	CHECK(QWL_API_Price("cover-8", 1) == 1 && QWL_API_Price("cover-bad", 1) == 1 && QWL_API_Price("cover-neg", 1) == 1);
+	CHECK(QWL_API_Price("cover-huge", 1) == 1 && QWL_API_Price("cover-an-id-far-too-long-for-any-item-there-is", 1) == 1);
+	CHECK(QWL_API_Price(NULL, 7) == 7);
+}
+
+// A purchase's answer is in the account's snapshot at once (owned, the
+// balance after), before the refetch it asks for lands: BUY isn't offered
+// again meanwhile. A failed one changes nothing.
+static void ShopBought(void)
+{
+	static const char bought[] = "{\"ok\":true,\"cosmetic_id\":\"cover-8\",\"kind\":\"cover\",\"price\":3500,\"runes\":120}";
+	Answer(bought);
+	Fake_AnswerStatus(402);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(!QWL_API_Owns("cover-8") && QWL_API_Runes() == 350);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch it asked for: the fixture's again)
+	Answer(bought);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(QWL_API_Action(NULL, 0) == QWL_ACT_OK);
+	CHECK(QWL_API_Owns("cover-8") && QWL_API_Owns("cover-7") && QWL_API_Runes() == 120);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch asked for: the fixture's again)
+}
+
 // A match's payout (GET /api/shop/reward/<id>) against its fixture; what isn't
 // one refused: nothing paid (null, out of range), a boost without its name or
 // with a multiplier that isn't one dropped, a balance that isn't one unsaid.
@@ -546,6 +583,8 @@ static void Rules(void)
 	GET(QWL_API_Runes());
 	CHECK(QWL_API_Runes() == 350);
 	CHECK(QWL_API_Owns("cover-7") && !QWL_API_Owns("cover-8"));
+	ShopPrices();
+	ShopBought();
 	Reward();
 
 	// a cut answer: refused (FAILED), never half a snapshot
