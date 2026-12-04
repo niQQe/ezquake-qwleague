@@ -195,6 +195,18 @@ qbool QWL_Host_WantsText(void)
 	return key_dest == key_menu && m_state == m_qwleague && cls.framecount - text_focus_frame <= 2;
 }
 
+static int text_latin1_frame = -10;
+
+void QWL_Host_TextLatin1(void)
+{
+	text_latin1_frame = cls.framecount;
+}
+
+qbool QWL_Host_WantsLatin1(void)
+{
+	return QWL_Host_WantsText() && cls.framecount - text_latin1_frame <= 2;
+}
+
 // ---------------------------------------------------------------------------
 // the flyover: a camera over the game in the player's place — VS, the match
 // screen's way in, with the map itself behind it, flown over slowly. From the

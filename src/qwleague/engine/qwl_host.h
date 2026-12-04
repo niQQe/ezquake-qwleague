@@ -64,6 +64,13 @@ const char *QWL_Host_Binding(int k);
 // built-in US map (keys.c; in_builtinkeymap 1 keeps that).
 void  QWL_Host_TextFocus(void);
 qbool QWL_Host_WantsText(void);
+// ...and one that takes Latin-1 too (the sign-in's: Login_Utf8 sends it as
+// UTF-8, as it does a pasted one) says so each frame it draws: while it does,
+// a character typed past ASCII that Latin-1 has (U+00A0-U+00FF) reaches the
+// screen as its unichar (keys.c), to be kept as that byte. Elsewhere none is
+// typed: the screen's fonts are ASCII. Main thread.
+void  QWL_Host_TextLatin1(void);
+qbool QWL_Host_WantsLatin1(void);
 
 // The match's end in slow motion, faked: the mouse turning k times as fast
 // (clamped to 0.05-1) while the UI asks for it each frame (in_sdl2.c takes

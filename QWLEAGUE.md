@@ -65,6 +65,12 @@ marked `QWLeague` where it sits:
   texture reload, and `r_lightmaps.c` / `glm_lightmaps.c` (on to the list's
   end, where they stopped at the first missing model), so a `vid_restart`
   in such a demo doesn't crash.
+- **Typing in our fields:** `keys.c` hands a QWLeague text field (one drawn
+  this frame: `QWL_Host_TextFocus` / `QWL_Host_WantsText`) what SDL's text
+  input types, in the player's own keyboard layout, as the console gets it;
+  past ASCII only Latin-1, and only to a field that takes it (the sign-in's:
+  `QWL_Host_TextLatin1` / `QWL_Host_WantsLatin1`). `Ctrl_EditBox.c` types
+  AltGr's characters and `~`.
 - **Scoreboard:** `sbar.c` and `cl_screen.c` (the intermission's board) draw
   no board of their own while the match's end views are over the game
   (`QWL_Host_EndOverlayUp`: they draw theirs). In KTX's warmup `sbar.c`'s

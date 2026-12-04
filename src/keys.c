@@ -2446,9 +2446,12 @@ void Key_Event_TextInput(wchar unichar)
 	else if (key_dest == key_menu && Key_MenuText())
 	{
 		// the character as the key: the edit box types what's in its range;
-		// the charset is ASCII, so nothing else
+		// the charset is ASCII, so nothing else, but Latin-1 for a field that
+		// takes it (the sign-in's: QWL_Host_WantsLatin1), as the unichar
 		if (unichar >= 32 && unichar < 127)
 			M_Keydown (unichar, unichar);
+		else if (unichar >= 0xA0 && unichar <= 0xFF && QWL_Host_WantsLatin1())
+			M_Keydown (lastKeyDown, unichar);
 	}
 }
 
