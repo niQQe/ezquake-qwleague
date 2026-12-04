@@ -60,7 +60,11 @@ marked `QWLeague` where it sits:
   and `cl_ents.c` skips the entities and projectiles that would have drawn
   it rather than `Host_Error` (a projectile with no model is skipped live
   too, where it was handed on null). A replay then shows without a missing
-  item model instead of not at all.
+  item model instead of not at all. What walks the model list passes over
+  that hole: `cl_parse.c`'s muzzle flash and model CRC, `r_model.c`'s
+  texture reload, and `r_lightmaps.c` / `glm_lightmaps.c` (on to the list's
+  end, where they stopped at the first missing model), so a `vid_restart`
+  in such a demo doesn't crash.
 - **Scoreboard:** `sbar.c` and `cl_screen.c` (the intermission's board) draw
   no board of their own while the match's end views are over the game
   (`QWL_Host_EndOverlayUp`: they draw theirs). In KTX's warmup `sbar.c`'s
