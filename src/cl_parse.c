@@ -617,7 +617,7 @@ void CL_ProxyEnter (void)
 
 static void CL_TransmitModelCrc (int index, char *info_key)
 {
-	if (index != -1) 
+	if (index != -1 && cl.model_precache[index])   // QWLeague: && a model, a demo's we lack being none
 	{
 		struct model_s *model = cl.model_precache[index];
 		unsigned short crc = model->crc;
@@ -3733,6 +3733,7 @@ void CL_MuzzleFlash (void)
 
 			if (ent->number == i) {
 				mod = cl.model_precache[ent->modelindex];
+				if (!mod) break;   // QWLeague: a demo's model we lack: no flash
 				AngleVectors(ent->angles, forward, NULL, NULL);
 				scripted = PScript_RunParticleEffectState(ent->origin, forward, 1, PScript_EffectType(PSCRIPT_TE_MUZZLEFLASH), NULL);
 

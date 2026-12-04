@@ -361,7 +361,7 @@ void Mod_ReloadModelsTextures(void)
 		}
 
 		m = cl.model_precache[i];
-		if (m->type != mod_brush) {
+		if (!m || m->type != mod_brush) {   // QWLeague: !m, a demo's model we lack (cl_parse.c skips it)
 			continue; // actual only for brush models
 		}
 
@@ -388,7 +388,7 @@ void Mod_ReloadModelsTextures(void)
 		}
 
 		m = cl.model_precache[i];
-		if (m->type != mod_brush) {
+		if (!m || m->type != mod_brush) {   // QWLeague: !m, a demo's model we lack (cl_parse.c skips it)
 			continue; // actual only for brush models
 		}
 
