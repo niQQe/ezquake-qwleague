@@ -264,6 +264,7 @@ void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
+	QWL_Host_CountdownOurs(Match_OnServer());   // (KTX's countdown drawn as ours on our match's server only; elsewhere its own print)
 	Sound_CountdownThink();   // (the game's countdown, the screen up or not: its start and last three seconds sounded)
 	CountHud_Think();         // (...and the second it's at, for its overlay)
 	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)

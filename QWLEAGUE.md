@@ -116,8 +116,10 @@ marked `QWLeague` where it sits:
 - **The countdown's announcer:** `hud_centerprint.c`'s `SCR_CenterPrint` hands
   every centre print to `QWL_Host_CenterPrint` (`qwl_host.c`), which reads
   KTX's `Countdown: N` off it (`QWL_ParseCountdown`, `qwl_host_io.c`,
-  tested); a countdown's print isn't printed (the seconds, and the settings
-  KTX lists under them, are gone): the UI draws the seconds over the game
+  tested); on a QWLeague match's own server (`QWL_Host_CountdownOurs`, told
+  each frame by the screen) a countdown's print isn't printed (the seconds,
+  and the settings KTX lists under them, are gone; anywhere else, demos and
+  QTV too, KTX's print stays as it is): the UI draws the seconds over the game
   instead (`CountHud_Draw`, `qwl_count_hud.c`), plays a braam as it begins
   (everyone ready: `qwl/braam.wav`) and says its last three seconds
   (`Sound_CountdownThink`, `qwl/start_3|2|1.wav`). `cl_parse.c`'s

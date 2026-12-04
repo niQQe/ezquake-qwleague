@@ -175,15 +175,18 @@ int   QWL_ParseReady(const char *str, char *name, size_t n);
 // (the screen draws the seconds instead: CountHud_Draw); anything else is
 // left alone (false). The seconds left as it last said them (0: it hasn't)
 // and when (curtime, into *said_at), for the announcer (Sound_CountdownThink)
-// and the screen. Main thread.
+// and the screen. Only while QWL_Host_CountdownOurs says the server's a
+// QWLeague match's (each frame, from the screen): anywhere else, a demo and
+// QTV too, KTX's print is left as it is, its settings with it. Main thread.
 qbool QWL_Host_CenterPrint(const char *str);
 int   QWL_Host_Countdown(double *said_at);
+void  QWL_Host_CountdownOurs(qbool ours);
 // ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
 // stuffed to each client as it says the second): whether the server's
-// command `s` is that, during a countdown in a game or a live stream (QTV:
-// its viewers hear it as the players do; never a recorded demo's, where the
-// announcer doesn't count). The engine drops it (cl_parse.c), all five: the
-// announcer counts the last three instead. Main thread.
+// command `s` is that, during a countdown taken as ours (our match's server
+// only: elsewhere KTX's ticks play, its print being shown). The engine drops
+// it (cl_parse.c), all five: the announcer counts the last three instead.
+// Main thread.
 qbool QWL_Host_CountdownTick(const char *s);
 // A recorded demo playing (not a live QTV stream, which is watched as the
 // game is). Main thread.

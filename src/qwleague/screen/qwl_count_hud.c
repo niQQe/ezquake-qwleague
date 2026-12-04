@@ -1,12 +1,13 @@
 /*
 QWLeague screen — over the game: KTX's countdown to a game, drawn in place of
-its centre print (the engine drops that: QWL_Host_CenterPrint), over the
-crosshair, coming in in turn as it begins (the phase bands' move): ALL PLAYERS
-READY sliding in from the left, its check popping in, then MATCH STARTS IN
-after it, then the seconds dropping in from large in the accent; then holding
-still, each second as KTX says it landing with a small settle; the last three
-(the announcer's) each born at that size and swelling in place as it fades,
-room left over it for that, the words staying; the words go with the last.
+its centre print on our match's server (the engine drops it there only:
+QWL_Host_CenterPrint), over the crosshair, coming in in turn as it begins (the
+phase bands' move): ALL PLAYERS READY sliding in from the left, its check
+popping in, then MATCH STARTS IN after it, then the seconds dropping in from
+large in the accent; then holding still, each second as KTX says it landing
+with a small settle; the last three (the announcer's) each born at that size
+and swelling in place as it fades, room left over it for that, the words
+staying; the words go with the last.
 Over the game its colours are pre-darkened for the player's gamma, which the
 frame goes through after (as a replay's controls), so they come out as meant.
 qwl_mock countdown [seconds] runs a made-up one (dev), its sounds with it,

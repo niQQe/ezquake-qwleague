@@ -734,11 +734,12 @@ static channel_t *Local_Channel(int entchannel)
 
 static int    count_left;   // the seconds left as KTX last said them (0: not said)
 static double count_at;     // ...when (curtime)
+static qbool  count_ours;   // the server's a QWLeague match's: its countdown ours to draw (QWL_Host_CountdownOurs)
 
 qbool QWL_Host_CenterPrint(const char *str)
 {
-	int n = str ? QWL_ParseCountdown(str) : 0;
-	if (!n) return false;   // (not a countdown's)
+	int n = count_ours && str ? QWL_ParseCountdown(str) : 0;
+	if (!n) return false;   // (not a countdown's, or not ours: KTX's print as it is)
 	count_left = n;
 	count_at = curtime;
 	return true;
@@ -748,6 +749,12 @@ int QWL_Host_Countdown(double *said_at)
 {
 	*said_at = count_at;
 	return count_left;
+}
+
+void QWL_Host_CountdownOurs(qbool ours)
+{
+	count_ours = ours;
+	if (!ours) count_left = 0;   // (off the match's server: nothing of its countdown left to draw or sound)
 }
 
 // ---------------------------------------------------------------------------
@@ -838,7 +845,6 @@ qbool QWL_Host_Recorded(void)
 
 qbool QWL_Host_CountdownTick(const char *s)
 {
-	if (QWL_Host_Recorded()) return false;   // (a recorded demo's: no announcer there, its ticks play; a live stream's as a game's)
 	return count_left && curtime - count_at < COUNT_TICK_NEAR && !strcmp(s, "play buttons/switch04.wav\n");
 }
 
