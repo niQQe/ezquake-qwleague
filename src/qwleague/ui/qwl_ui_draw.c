@@ -370,21 +370,49 @@ void UI_Preload(const char *name)
 }
 
 
-// Big pictures (animation sheets, ~8 MB of video memory and up) that nothing
-// has drawn for a while are released; they're read again on their next use.
-// Run at the start of a frame, when the previous frame's batch is drawn.
-#define EVICT_PIXELS (2048 * 1024)
-#define EVICT_IDLE   30.0
+// Pictures nothing has drawn for a while are released, read again on their
+// next use (fading in, as the first time): a big one (an animation sheet, ~8
+// MB of video memory and up) once idle EVICT_IDLE; the rest only while what's
+// held runs past PIC_VRAM_BUDGET, the longest idle first, never one drawn in
+// the last EVICT_IDLE_MIN (on the page that's up, or one just left). Run at
+// the start of a frame, when the previous frame's batch is drawn. Main thread.
+#define EVICT_PIXELS    (2048 * 1024)
+#define EVICT_IDLE      30.0
+#define EVICT_IDLE_MIN  10.0
+#define EVICT_EVERY     2.0                       // seconds between passes
+#define PIC_VRAM_BUDGET (256.0 * 1024 * 1024)     // bytes of pictures held, past which idle ones go
+#define PIC_BYTES_PX    (4.0 * 4 / 3)             // a pixel's bytes: RGBA, its mipmaps a third more
+
+static int Pic_LessUsed(const void *a, const void *b)
+{
+	double ua = pics[*(const int *)a].used, ub = pics[*(const int *)b].used;
+	return ua < ub ? -1 : ua > ub;
+}
+
 void QWLUI_EvictIdlePics(void)
 {
 	static double next;
-	int i;
+	static int idle[PIC_SLOTS];   // (a pass's scratch: the slots idle long enough to go)
+	double held = 0;
+	int i, n = 0;
 	if (curtime < next) return;
-	next = curtime + 2.0;
-	for (i = 0; i < (int)(sizeof(pics) / sizeof(pics[0])); i++) {
-		if (pics[i].name && pics[i].ok && pics[i].pic.width * pics[i].pic.height >= EVICT_PIXELS && curtime - pics[i].used > EVICT_IDLE) {
+	next = curtime + EVICT_EVERY;
+	for (i = 0; i < PIC_SLOTS; i++) {
+		const qwl_pic_t *e = &pics[i];
+		double age = curtime - e->used, px = (double)e->pic.width * e->pic.height;
+		if (!e->name || !e->ok) continue;
+		if (px >= EVICT_PIXELS && age > EVICT_IDLE) {
 			PicDrop(i, true);
+			continue;
 		}
+		held += px * PIC_BYTES_PX;
+		if (age > EVICT_IDLE_MIN) idle[n++] = i;
+	}
+	if (held <= PIC_VRAM_BUDGET || !n) return;
+	qsort(idle, (size_t)n, sizeof(idle[0]), Pic_LessUsed);
+	for (i = 0; i < n && held > PIC_VRAM_BUDGET; i++) {
+		held -= (double)pics[idle[i]].pic.width * pics[idle[i]].pic.height * PIC_BYTES_PX;
+		PicDrop(idle[i], true);
 	}
 }
 
