@@ -192,6 +192,24 @@ static void TFixRounds(void)
 	Fake_Answer(NULL, 0);
 }
 
+// A tournament's slug as long as the tournament list holds (63 characters):
+// whole wherever another answer names it (a cut one 404s).
+static void LongSlug(void)
+{
+	static qwl_cupcoming_t up;
+	static const char slug[] = "the-quakeworld-winter-championship-twenty-twenty-seven-division";
+	char body[256];
+	CHECK(sizeof(slug) == sizeof(((qwl_tourn_t *)0)->slug) && sizeof(up.items[0].tslug) == sizeof(slug));
+	CHECK(snprintf(body, sizeof(body), "{\"items\":[{\"type\":\"official\",\"fixture_id\":5,\"tournament\":{\"slug\":\"%s\"}}]}", slug)
+	      < (int)sizeof(body));
+	Answer(body);
+	GET(QWL_API_ClanUpcoming(9901, &up));
+	READY(up);
+	CHECK(up.count == 1);
+	CHECK_STR(up.items[0].tslug, slug);
+	Fake_Answer(NULL, 0);
+}
+
 // A player still in placement, as each read says it: a ladder row unranked
 // (its points unsent: none), a mode played but unplaced (no points: not
 // placed), a report's player whose series was their last placement game.
@@ -1790,6 +1808,7 @@ int main(int argc, char **argv)
 		Player();
 		CareerHostile();
 		TFixRounds();
+		LongSlug();
 		Placement();
 		Events();
 		Rules();

@@ -123,7 +123,7 @@ void QWL_API_TMine(const char *slug, qwl_tmine_t *out);
 typedef struct {
 	int    id, fixture_id, round;
 	double kickoff;
-	char   tslug[48], tournament[64], from[48], by[40];
+	char   tslug[64], tournament[64], from[48], by[40];
 } qwl_tinvite_t;
 typedef struct {
 	qwl_ladder_state_t state;
