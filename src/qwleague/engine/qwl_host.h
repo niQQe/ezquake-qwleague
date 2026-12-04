@@ -199,6 +199,9 @@ qbool QWL_Host_LocalSoundPlaying(int entchannel);
 // The first key bound to cmd (exactly, any case), -1 none; *more (NULL: not
 // wanted): how many other keys are. Main thread.
 int QWL_Host_KeyFor(const char *cmd, int *more);
+// Whether key's press is the keyboard's auto-repeat of one held down (not
+// its first); a key outside the engine's table: false. Main thread.
+qbool QWL_Host_KeyRepeating(int key);
 
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
 // loop) faded in while the QWLeague screen is up (the console over it too),

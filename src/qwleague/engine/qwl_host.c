@@ -994,3 +994,9 @@ int QWL_Host_KeyFor(const char *cmd, int *more)
 	}
 	return first;
 }
+
+qbool QWL_Host_KeyRepeating(int key)
+{
+	int nkeys = (int)(sizeof(key_repeats) / sizeof(key_repeats[0]));
+	return key >= 0 && key < nkeys && key_repeats[key] > 1;
+}
