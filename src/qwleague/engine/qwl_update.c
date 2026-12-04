@@ -81,6 +81,8 @@ static SDL_mutex          *up_lock;     // guards up (QWL_Update_Init)
 static qwl_update_status_t up;          // ...what the UI reads
 
 static char        up_version[QWLU_VERSION];   // this install's release (Apply, at start; read-only after: any thread)
+static char        up_stuck[QWLU_VERSION];     // a release staged that wouldn't go in at start ("" none; as up_version's): not
+                                               // fetched again this run (it would only restart into the same failure)
 static SDL_atomic_t up_required;               // QWL_Update_Required's (any thread), taken up by QWL_Update_Frame
 static double      up_failed_at;              // main thread: when the last check failed (Sys_DoubleTime), for the retry
 static double      up_due_at;                 // main thread: a release's event, the check it asks for due then (0: none)
@@ -282,6 +284,7 @@ static void ApplyStaged(const char *game, const char *index, const char *staged)
 		}
 		if (tries == UPDATE_TRIES) {
 			Note("%s isn't all in place: the next start tries again", next->version);   // (its index stays staged)
+			strlcpy(up_stuck, next->version, sizeof(up_stuck));
 		}
 		else {
 			RemoveGone(game, old, next);
@@ -544,6 +547,9 @@ static int Check_Job(void *p)
 		Set(QWL_UPDATE_FAILED, NULL, "This install's index couldn't be read.");
 	}
 	else if (!job->bootstrap && !strcmp(have->version, want->version)) Current(want->version);
+	else if (up_stuck[0] && !strcmp(up_stuck, want->version)) {
+		Set(QWL_UPDATE_FAILED, NULL, "The update couldn't go in (a file in use?): close any other QWLeague, then start it again.");
+	}
 	else if (!job->fetch) Set(QWL_UPDATE_AVAILABLE, want->version, "");   // (the player's to say: QWL_Update_Go)
 	else if (FetchAll(job, have, want, text, why, sizeof(why))) Set(QWL_UPDATE_READY, want->version, NULL);
 	else Set(QWL_UPDATE_FAILED, NULL, why);
