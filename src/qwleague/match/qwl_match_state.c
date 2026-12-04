@@ -679,7 +679,7 @@ void Match_QueueAct(void)
 	}
 }
 
-// The match found, declined (its modal's DECLINE, or BACKSPACE): the server's, else the mock's.
+// The match found, declined (its modal's DECLINE): the server's, else the mock's.
 void Match_QueueDecline(void)
 {
 	if (qstate != Q_FOUND) return;

@@ -16,8 +16,9 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // and harder at the end); the players, a slot each (yours your portrait),
 // popping in the mode's colour as each readies up. The time running out
 // along the band's foot. Under it a darker strip with READY, white and plain
-// (ENTER too), DECLINE beside it (BACKSPACE too; an arranged match's LEAVE
-// LOBBY). Readied: YOU'RE READY, waiting for the rest.
+// (ENTER too), DECLINE beside it (a click only: no key, one typed for a chat
+// mustn't decline; an arranged match's LEAVE LOBBY). Readied: YOU'RE READY,
+// waiting for the rest.
 // Everyone in: the menu behind it gives way to the match's backdrop (the
 // series over's summary's: its gradient, the QWL mark), what's in it goes,
 // the band slims, and ENTERING LOBBY with the spinner beside it slides in
@@ -173,7 +174,7 @@ static void Draw_RmMode(qwl_rect_t r, float t)
 
 // The strip's button: READY (white, plain, growing a little under the pointer);
 // readied, YOU'RE READY, quiet. Beside it, till you're ready, DECLINE (the
-// web's: the match off, your search with it; BACKSPACE too); an arranged
+// web's: the match off, your search with it; a click only); an arranged
 // match's LEAVE LOBBY instead, there throughout.
 static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 {
@@ -210,10 +211,9 @@ qbool Ready_Key(int key)
 	if (Arranged_Key(key)) return true;   // (an arranged match's dialog up, wherever: it has them)
 	if (Room_ControlsKey(key)) return true;   // (BACK TO LOBBY's question, the same)
 	if (s == Q_FOUND && Match_FoundAge() < RM_KEYS_AT)   // just found: its keys held back till READY's in
-		return key == K_ENTER || key == KP_ENTER || key == K_SPACE || key == K_BACKSPACE;
+		return key == K_ENTER || key == KP_ENTER || key == K_SPACE;
 	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;
 	if ((key == K_ENTER || key == KP_ENTER) && (s == Q_FOUND || (s == Q_LOBBY && Match_JoinError()[0]))) Match_QueueAct();
-	if (key == K_BACKSPACE && s == Q_FOUND) Match_QueueDecline();
 	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course...)
 	else if (key == K_ESCAPE && Match_Stalled()[0]) {   // (...unless it's stalled: the menu meanwhile)
 		Match_StepAway();
