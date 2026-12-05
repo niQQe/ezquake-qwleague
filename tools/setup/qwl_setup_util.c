@@ -25,6 +25,11 @@ size_t strlcat(char *dst, const char *src, size_t size)
 	return have + strlcpy(dst + have, src, size - have);
 }
 
+HMODULE Setup_SystemDll(const wchar_t *name)
+{
+	return LoadLibraryExW(name, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+}
+
 qbool Setup_Wide(const char *s, wchar_t *dst, size_t n)
 {
 	int len = n > INT_MAX ? INT_MAX : (int)n;

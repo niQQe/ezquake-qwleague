@@ -16,11 +16,50 @@ qwl_setup.h.
 
 static HINTERNET net_session;   // made once (Net_Init), before the worker; WinHTTP's own is thread-safe
 
+// WinHTTP from System32 only, never a winhttp.dll beside Setup (the folder
+// it's run from, Downloads as often as not, is anyone's): loaded by Net_Init,
+// not imported. Its calls as winhttp.h declares them (__typeof__ names each,
+// importing nothing). Made once, before the worker; read-only after.
+static struct {
+	__typeof__(WinHttpOpen)            *Open;
+	__typeof__(WinHttpSetTimeouts)     *SetTimeouts;
+	__typeof__(WinHttpCrackUrl)        *CrackUrl;
+	__typeof__(WinHttpConnect)         *Connect;
+	__typeof__(WinHttpOpenRequest)     *OpenRequest;
+	__typeof__(WinHttpSendRequest)     *SendRequest;
+	__typeof__(WinHttpReceiveResponse) *ReceiveResponse;
+	__typeof__(WinHttpQueryHeaders)    *QueryHeaders;
+	__typeof__(WinHttpReadData)        *ReadData;
+	__typeof__(WinHttpCloseHandle)     *CloseHandle;
+} wh;
+
+// dll's function name, as no type in particular (cast to its own by WH_LOAD);
+// NULL when it hasn't one.
+typedef void (*proc_t)(void);
+static proc_t Proc(HMODULE dll, const char *name)
+{
+	return (proc_t)GetProcAddress(dll, name);   // (FARPROC to the generic function type: allowed, unlike to another)
+}
+
+// wh's call WinHttp<fn> from dll; whether there is one. (A macro: it names
+// the field and the function both.)
+#define WH_LOAD(dll, fn) ((wh.fn = (__typeof__(wh.fn))Proc((dll), "WinHttp" #fn)) != NULL)
+
+// Every call of wh found; false when one isn't (wh then unused).
+static qbool Net_Load(void)
+{
+	HMODULE dll = Setup_SystemDll(L"winhttp.dll");
+	return dll && WH_LOAD(dll, Open) && WH_LOAD(dll, SetTimeouts) && WH_LOAD(dll, CrackUrl) && WH_LOAD(dll, Connect)
+	    && WH_LOAD(dll, OpenRequest) && WH_LOAD(dll, SendRequest) && WH_LOAD(dll, ReceiveResponse) && WH_LOAD(dll, QueryHeaders)
+	    && WH_LOAD(dll, ReadData) && WH_LOAD(dll, CloseHandle);
+}
+
 qbool Net_Init(void)
 {
-	net_session = WinHttpOpen(NET_AGENT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!Net_Load()) return false;
+	net_session = wh.Open(NET_AGENT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!net_session) return false;
-	WinHttpSetTimeouts(net_session, NET_RESOLVE_MS, NET_CONNECT_MS, NET_IO_MS, NET_IO_MS);   // (failed: WinHTTP's own, longer)
+	wh.SetTimeouts(net_session, NET_RESOLVE_MS, NET_CONNECT_MS, NET_IO_MS, NET_IO_MS);   // (failed: WinHTTP's own, longer)
 	return true;
 }
 
@@ -46,7 +85,7 @@ static qbool ReadBody(HINTERNET req, net_piece_fn piece, void *ctx, char *err, s
 		return false;
 	}
 	for (;;) {
-		if (!WinHttpReadData(req, buf, NET_PIECE, &got)) {
+		if (!wh.ReadData(req, buf, NET_PIECE, &got)) {
 			Why("The download", err, errn);
 			break;
 		}
@@ -67,12 +106,12 @@ static qbool ReadBody(HINTERNET req, net_piece_fn piece, void *ctx, char *err, s
 static long Ask(HINTERNET req, char *err, size_t errn)
 {
 	DWORD status = 0, len = sizeof(status);
-	if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
-	    || !WinHttpReceiveResponse(req, NULL)) {
+	if (!wh.SendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+	    || !wh.ReceiveResponse(req, NULL)) {
 		Why("The request", err, errn);
 		return -1;
 	}
-	if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len,
+	if (!wh.QueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len,
 	                         WINHTTP_NO_HEADER_INDEX)) {
 		Why("The answer", err, errn);
 		return -1;
@@ -93,18 +132,18 @@ long Net_Get(const char *url, net_piece_fn piece, void *ctx, char *err, size_t e
 	at.dwHostNameLength = sizeof(host) / sizeof(host[0]);
 	at.lpszUrlPath = path;
 	at.dwUrlPathLength = sizeof(path) / sizeof(path[0]);
-	if (strncmp(url, "https://", 8) || !Setup_Wide(url, wurl, sizeof(wurl) / sizeof(wurl[0])) || !WinHttpCrackUrl(wurl, 0, 0, &at)) {
+	if (strncmp(url, "https://", 8) || !Setup_Wide(url, wurl, sizeof(wurl) / sizeof(wurl[0])) || !wh.CrackUrl(wurl, 0, 0, &at)) {
 		snprintf(err, errn, "Not an https address.");
 		return -1;
 	}
-	if (!(con = WinHttpConnect(net_session, host, at.nPort, 0))
-	    || !(req = WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE))) {
+	if (!(con = wh.Connect(net_session, host, at.nPort, 0))
+	    || !(req = wh.OpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE))) {
 		Why("The connection", err, errn);
 	}
 	else if ((status = Ask(req, err, errn)) == 200 && !ReadBody(req, piece, ctx, err, errn)) {
 		status = -1;
 	}
-	if (req) WinHttpCloseHandle(req);
-	if (con) WinHttpCloseHandle(con);
+	if (req) wh.CloseHandle(req);
+	if (con) wh.CloseHandle(con);
 	return status;
 }

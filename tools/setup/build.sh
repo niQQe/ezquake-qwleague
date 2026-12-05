@@ -23,6 +23,8 @@ cc=${CC:-x86_64-w64-mingw32-gcc}
 obj=build-mingw64-x64-cross/setup
 mkdir -p "$obj" "$(dirname "$out")"
 x86_64-w64-mingw32-windres -I tools/setup tools/setup/qwl_setup.rc -O coff -o "$obj/qwl_setup_res.o"
+# windowscodecs is linked for its GUIDs only: no DLL beyond the KnownDLLs is imported (winhttp is
+# loaded from System32 at run time, qwl_setup_net.c), so none is ever picked up from Setup's folder
 # shellcheck disable=SC2086
 $cc -std=gnu89 -O2 -municode -mwindows -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
 	-Wshadow -Wdeclaration-after-statement -Wmissing-prototypes -Wpointer-arith -Werror \
@@ -32,7 +34,7 @@ $cc -std=gnu89 -O2 -municode -mwindows -Wall -Wextra -Wno-unused-parameter -Wno-
 	tools/setup/qwl_setup.c tools/setup/qwl_setup_draw.c tools/setup/qwl_setup_show.c tools/setup/qwl_setup_gfx.c \
 	tools/setup/qwl_setup_install.c tools/setup/qwl_setup_net.c tools/setup/qwl_setup_util.c \
 	src/qwleague/engine/qwl_update_parse.c src/qwleague/engine/qwl_sha256.c "$obj/qwl_setup_res.o" \
-	"$vcpkg/lib/libjansson.a" -lwinhttp -lole32 -lshell32 -luuid -lwindowscodecs -lgdi32 \
+	"$vcpkg/lib/libjansson.a" -lole32 -lshell32 -luuid -lwindowscodecs -lgdi32 \
 	-ladvapi32 -lssp -static -s \
 	-Wl,--dynamicbase,--nxcompat,--high-entropy-va,--no-insert-timestamp \
 	-o "$out"

@@ -331,6 +331,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 {
 	MSG msg;
 	hand_t hand;
+	// a DLL loaded from now on (COM's, the shell's) from System32, never Setup's own folder: Downloads is anyone's
+	// (its failure ignored: it's in every Windows we run on, and WinHTTP is loaded from System32 regardless)
+	SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
 	win.inst = inst;
 	hand = HandOff();
 	if (hand == HAND_OFF) return 0;
