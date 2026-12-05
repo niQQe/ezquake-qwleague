@@ -711,6 +711,11 @@ void Update_Think(void)
 
 qbool Update_Click(int id)
 {
+	if (id == HIT_UPDATE_QUIT) {   // (a failed one: the way out without the console)
+		if (!up_mock) Cbuf_AddText("quit\n");
+		Sound_Play(QWL_SND_BACK);
+		return true;
+	}
 	if (id != HIT_UPDATE_RESTART && id != HIT_UPDATE_GO) return false;
 	if (!up_mock && id == HIT_UPDATE_RESTART) QWL_Update_Restart();
 	if (!up_mock && id == HIT_UPDATE_GO) QWL_Update_Go();
@@ -776,10 +781,11 @@ void Update_Draw(void)
 	           : up_stage == UPS_FETCH ? va("VERSION %s  -  %s OF %s", UI_Upper(st.version), FmtBytes(st.done), FmtBytes(st.total))
 	                                   : va("VERSION %s", UI_Upper(st.version)));
 	y += UP_SUB_PX * 1.4f + UP_GAP * 2;
-	if (failed) {
+	if (failed) {   // why, and QUIT under it (it tries again by itself meanwhile)
 		Up_Bar(y, 1, COL_LOSS, false);
-		UI_TextBox(Rect((CW - UP_BAR_W) / 2, y + UP_BAR_H + UP_GAP, UP_BAR_W, UP_SUB_PX * 3), TBody(UP_SUB_PX, COL_FG_2), HA_CENTER, VA_TOP,
-		           st.why);
+		y += UP_BAR_H + UP_GAP;
+		UI_TextBox(Rect((CW - UP_BAR_W) / 2, y, UP_BAR_W, UP_SUB_PX * 3), TBody(UP_SUB_PX, COL_FG_2), HA_CENTER, VA_TOP, st.why);
+		UI_Button(HIT_UPDATE_QUIT, Rect((CW - UP_BTN_W) / 2, y + UP_SUB_PX * 3 + UP_GAP, UP_BTN_W, UP_BTN_H), BTN_MUTED, "QUIT", 1.0f);
 		return;
 	}
 	if (up_stage == UPS_READY) {
@@ -819,7 +825,8 @@ static float Up_LockWords(const qwl_rect_t *room, const qwl_update_status_t *st)
 	float w = UP_LOCK_W - 2 * DIALOG_PAD, line = UP_LOCK_PX * UP_LOCK_LINE, top = 0;
 	qbool failed = st->state == QWL_UPDATE_FAILED;
 	const char *lead = failed ? st->why : "A new version of QWLeague is available.";   // a row of its own
-	const char *say = failed ? "Try again, or restart QWLeague." : "Update to continue playing; QWLeague will download it and restart.";
+	const char *say = failed ? "Try again, or quit and start QWLeague later."
+	                         : "Update to continue playing; QWLeague will download it and restart.";
 	if (!failed) {
 		top = UP_SUB_PX * 1.4f + UP_LOCK_VER_GAP;
 		ver.track = 0.25f;
@@ -834,7 +841,7 @@ static float Up_LockWords(const qwl_rect_t *room, const qwl_update_status_t *st)
 void Update_DrawLock(void)
 {
 	static const qwl_dialog_btn_t go[] = { { HIT_UPDATE_GO, "UPDATE AND RESTART", BTN_PRIMARY } };
-	static const qwl_dialog_btn_t again[] = { { HIT_UPDATE_GO, "TRY AGAIN", BTN_PRIMARY } };
+	static const qwl_dialog_btn_t again[] = { { HIT_UPDATE_GO, "TRY AGAIN", BTN_PRIMARY }, { HIT_UPDATE_QUIT, "QUIT", BTN_MUTED } };
 	qwl_update_status_t st;
 	qwl_dialog_t d;
 	qwl_rect_t room;
@@ -854,7 +861,7 @@ void Update_DrawLock(void)
 	d.tone = failed ? COL_LOSS : COL_ACCENT;
 	d.shade = HIT_MODAL_BACK;   // (nothing under it: the client's locked till it's updated)
 	d.btn = failed ? again : go;
-	d.n_btn = 1;
+	d.n_btn = failed ? (int)(sizeof(again) / sizeof(again[0])) : 1;
 	room = Dialog_Begin(&d, EaseOutCubic(Clamp01((float)(UI_Now() - up_lock_at) / UP_LOCK_IN)));
 	Up_LockWords(&room, &st);
 	Dialog_End();
