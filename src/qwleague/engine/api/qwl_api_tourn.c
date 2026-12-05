@@ -101,7 +101,8 @@ static void Parse_TDetail(json_t *r, void *out)
 	size_t i, k;
 	ParseTourn(r, &o->t);
 	json_array_foreach(json_object_get(r, "map_pool"), i, e) {
-		if (o->map_count >= 8 || !json_is_string(e)) continue;
+		if (!json_is_string(e)) continue;
+		if (o->map_count >= QWL_TPOOL_MAX) { QWL_TableFull("a tournament's map pool (QWL_TPOOL_MAX)", QWL_TPOOL_MAX); break; }
 		strlcpy(o->map_pool[o->map_count++], json_string_value(e), sizeof(o->map_pool[0]));
 	}
 	json_array_foreach(json_object_get(r, "divisions"), i, e) {
@@ -157,9 +158,12 @@ static void Parse_TBracket(json_t *r, void *out)
 	if (!tree) return;
 	QWLA_CopyStr(tree, "name", o->tree_name, sizeof(o->tree_name));
 	json_array_foreach(json_object_get(tree, "rounds"), i, round) {
-		if (o->rounds >= 6) break;
+		if (o->rounds >= QWL_TROUNDS_MAX) { QWL_TableFull("a bracket's rounds (QWL_TROUNDS_MAX)", QWL_TROUNDS_MAX); break; }
 		json_array_foreach(round, k, e) {
-			if (o->per_round[o->rounds] >= 16) break;
+			if (o->per_round[o->rounds] >= QWL_TROUND_MAX) {
+				QWL_TableFull("a bracket round's matches (QWL_TROUND_MAX)", QWL_TROUND_MAX);
+				break;
+			}
 			ParseFix(e, &o->m[o->rounds][o->per_round[o->rounds]++]);
 		}
 		o->rounds++;
@@ -176,7 +180,7 @@ static void Parse_TTeams(json_t *r, void *out)
 		QWLA_ParseTSide(e, &o->teams[o->count].side);
 		json_array_foreach(json_object_get(e, "roster"), k, p) {
 			int n = o->teams[o->count].roster_n;
-			if (n >= 8) break;
+			if (n >= QWL_TROSTER_MAX) { QWL_TableFull("a tournament team's roster (QWL_TROSTER_MAX)", QWL_TROSTER_MAX); break; }
 			QWLA_CopyStr(p, "username", o->teams[o->count].roster[n], sizeof(o->teams[0].roster[0]));
 			QWLA_CopyStr(p, "avatar_id", o->teams[o->count].avatars[n], sizeof(o->teams[0].avatars[0]));
 			o->teams[o->count].roster_n++;

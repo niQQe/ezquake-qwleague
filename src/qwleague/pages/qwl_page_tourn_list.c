@@ -103,7 +103,7 @@ float Draw_TourList(float x0, float y, float w, float dt)
 		return y + FETCH_PANEL_H;
 	}
 	if (feat) {
-		strlcpy(tour_card_slug[QWL_TOURN_MAX - 1], feat->slug, sizeof(tour_card_slug[0]));
+		strlcpy(tour_card_slug[TOUR_FEAT_SLOT], feat->slug, sizeof(tour_card_slug[0]));
 		y = Draw_TourHero(x0, y, w, feat, HIT_TO_STAGE, TourHeadIn(0, 0, 0.8f), true);
 		y = Draw_TourSpotlight(x0, y, w, feat, TourHeadIn(3, 0, 0.8f)) + WP(48);
 	}
@@ -126,7 +126,7 @@ float Draw_TourList(float x0, float y, float w, float dt)
 	}
 	{
 		float gap = WP(18), cw = (w - 3 * gap) / 4, ch = cw * 760.0f / 600.0f;
-		for (i = 0; i < L->count && n < QWL_TOURN_MAX - 1; i++) {
+		for (i = 0; i < L->count && n < QWL_TOURN_MAX; i++) {
 			const qwl_tourn_t *T = &L->items[i];
 			qbool done = !strcmp(T->status, "completed");
 			if (done != (tour_list_tab == 1)) continue;

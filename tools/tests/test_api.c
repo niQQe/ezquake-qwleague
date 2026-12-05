@@ -423,6 +423,13 @@ static void Events(void)
 	GET(QWL_API_Tournament("t", &td));
 	READY(td);
 	CHECK(td.div_count == Len("tournament", "divisions", QWL_TDIV_MAX));
+	{   // a pool past the table: kept to it, and said (QWL_TableFull)
+		int full = qwl_test_table_full;
+		Answer("{\"map_pool\":[\"m1\",\"m2\",\"m3\",\"m4\",\"m5\",\"m6\",\"m7\",\"m8\",\"m9\"]}");
+		GET(QWL_API_Tournament("pool9", &td));
+		CHECK(td.map_count == QWL_TPOOL_MAX && qwl_test_table_full > full);
+		Fake_Answer(NULL, 0);
+	}
 	GET(QWL_API_TStandings("t", td.div_count ? td.divs[0].id : 0, &st));
 	READY(st);
 	CHECK(st.count == Len("standings", "standings", QWL_TTEAM_MAX));
