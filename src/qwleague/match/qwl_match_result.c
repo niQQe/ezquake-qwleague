@@ -14,7 +14,7 @@ static char         result_map[MAX_QPATH];  // ...the map it's for (once a map)
 int Result_Frags(const qwl_result_t *r, int team)
 {
 	int i, n = 0;
-	for (i = 0; i < r->n; i++) if (r->p[i].team == team) n += max(0, r->p[i].stat[RC_FRAGS]);
+	for (i = 0; i < r->n; i++) if (r->p[i].team == team) n += r->p[i].stat[RC_FRAGS];   // (below 0 too: the side's score)
 	return n;
 }
 

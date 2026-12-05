@@ -923,7 +923,7 @@ static void Lu_Player(const qwl_result_player_t *p, const lu_spot_t *s, float e,
 	UI_TextBox(Rect(card.x + 6, card.y + LU_FACE_Y + LU_FACE + 6, card.w - 12, 22), nt, HA_CENTER, VA_MIDDLE, QwPlain(p->name));
 	ft.track = 0.3f;
 	UI_TextBox(Rect(card.x, card.y + LU_FACE_Y + LU_FACE + 30, card.w, 14), ft, HA_CENTER, VA_MIDDLE,
-	           va("%d FRAGS", max(0, p->stat[RC_FRAGS])));
+	           va("%d FRAGS", p->stat[RC_FRAGS]));
 	PopAlpha(o);
 }
 

@@ -81,8 +81,8 @@ static void Draw_SbRow(qwl_rect_t r, const qwl_result_player_t *p, int place, co
 	MatchFx_KitFrame(slot, MatchFx_KitRadius(slot), &sd);   // its frame, a gap off it, the corners parallel (the lobby's, VS's)
 	UI_TextBox(Rect(face.x + face.w + 20, r.y, name_end - face.x - face.w - 30, r.h), nt, HA_LEFT, VA_MIDDLE, QwPlain(p->name));
 	for (c = 0; c < RC_COUNT; c++) {
-		int v = (int)(p->stat[c] * count + 0.5f);
-		if (p->stat[c] < 0) {   // not known (the game's board: the client isn't sent it)
+		int v = Q_rint(p->stat[c] * count);
+		if (p->stat[c] < 0 && c != RC_FRAGS) {   // not known (the game's board: the client isn't sent it); frags always are, below 0 too
 			vt.color = COL_FG_DIM;
 			UI_TextBox(Rect(cx[c] - sb_cols[c].w / 2, r.y, sb_cols[c].w, r.h), vt, HA_CENTER, VA_MIDDLE, "-");
 			continue;
@@ -108,7 +108,7 @@ static void Draw_SbSide(qwl_rect_t r, const qwl_result_t *res, int team, const f
 	MatchFx_KitText(Rect(r.x + SB_TAG_W, r.y, cx[RC_FRAGS] - r.x - SB_TAG_W, r.h), nt, HA_LEFT, &ink,
 	                QwPlain(res->side[team - 1]));
 	UI_TextBox(Rect(cx[RC_FRAGS] - sb_cols[RC_FRAGS].w / 2, r.y, sb_cols[RC_FRAGS].w, r.h), ft, HA_CENTER, VA_MIDDLE,
-	           va("%d", (int)(Result_Frags(res, team) * count + 0.5f)));
+	           va("%d", Q_rint(Result_Frags(res, team) * count)));
 }
 
 void Scoreboard_Draw(const qwl_result_t *res, float t)
