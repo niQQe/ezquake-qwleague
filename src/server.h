@@ -36,7 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define CHAT_ICON_EXPERIMENTAL 1
 
-#define	MAX_MASTERS 8 // max recipients for heartbeat packets
+#define	MAX_MASTERS 16 // max recipients for heartbeat packets
 
 #define	MAX_SIGNON_BUFFERS 16
 
@@ -722,7 +722,6 @@ typedef struct
 	socket_t		socketip;		// main server UDP socket.
 
 // TCPCONNECT -->
-	socket_t		sockettcp;		// server TCP socket, used for QTV/TCPCONNECT.
 	svtcpstream_t *	tcpstreams;
 // <-- TCPCONNECT
 
@@ -888,6 +887,7 @@ extern char			master_rcon_password[128];
 
 /* Map-latched entity capacity policy. */
 extern cvar_t sv_maxedicts;
+int SV_MapEdictCapacity(qbool map_loaded);
 qbool SV_EntityCapacityRequiresRD(void);
 
 extern	double	realtime; // not bounded in any way, changed at start of every frame, never reset
@@ -983,6 +983,7 @@ void SV_RemoveIPFilter (int i);
 //static void SV_IPCopy (byte *dest, byte *src);
 void SV_SavePenaltyFilter (client_t *cl, filtertype_t type, double pentime);
 double SV_RestorePenaltyFilter (client_t *cl, filtertype_t type);
+qbool SV_HasIPv4RealIP(const client_t *cl);
 
 qbool SV_FilterPacket (void);
 void SV_SendBan (void);

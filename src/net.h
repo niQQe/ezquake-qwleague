@@ -154,7 +154,6 @@ typedef struct {
 } netadr_t;
 
 extern	netadr_t	net_local_sv_ipadr;
-extern	netadr_t	net_local_sv_tcpipadr;
 extern	netadr_t	net_local_cl_ipadr;
 
 extern	netadr_t	net_from; // address of who sent the packet
@@ -169,6 +168,7 @@ void	SockadrToNetadr (const struct sockaddr_storage *s, netadr_t *a);
 
 // compare netart_t.
 qbool	NET_CompareAdr (const netadr_t a, const netadr_t b);
+qbool	NET_AdrInList(netadr_t adr, const netadr_t *list, int count);
 // compare netart_t, ignore port.
 qbool	NET_CompareBaseAdr (const netadr_t a, const netadr_t b);
 // Both formatters return temporary strings in per-thread rings.
@@ -178,6 +178,10 @@ char	*NET_AdrToString (const netadr_t a);
 char	*NET_BaseAdrToString (const netadr_t a);
 // convert/resolve IP/DNS to netadr_t.
 qbool	NET_StringToAdr (const char *s, netadr_t *a);
+int	NET_StringToAdrList(const char *s, netadr_t *out, int capacity);
+qbool	NET_StringToTCPAdr (const char *s, netadr_t *a);
+// Parse a numeric IP address with an optional port, without DNS.
+qbool	NET_ParseNumericAdr(const char *s, netadr_t *a);
 #ifndef SERVERONLY
 qbool	NET_StringToGameAdr (const char *s, netadr_t *a);
 #endif
@@ -192,6 +196,7 @@ void	NET_InitServer (void);
 void	NET_CloseServer (void);
 qbool	NET_GetServerIPv6Endpoint(const char *configured, netadr_t peer, netadr_t *endpoint);
 qbool	NET_GetPacket (netsrc_t sock);
+qbool	NET_SendUDPPacket(netsrc_t sock, int length, void *data, netadr_t to);
 void	NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to);
 
 void	NET_GetLocalAddress (socket_t socket, netadr_t *out);
@@ -202,20 +207,24 @@ qbool	NET_Sleep(int msec, qbool stdinissocket);
 // GETER: return port of UDP server socket.
 int		NET_UDPSVPort (void);
 
-// GETER: return client/server UDP/TCP socket.
-socket_t	NET_GetSocket(netsrc_t netsrc, qbool tcp);
-
-// open server TCP socket.
-void	NET_InitServer_TCP(unsigned short int port);
+#ifndef CLIENTONLY
+#define NET_TCP_LISTENERS 2
+socket_t NET_GetTCPListenSocket(int index);
+qbool NET_HasTCPListenSocket(void);
+qbool NET_TCPListenSocketMissing(void);
+void NET_OpenServer_TCP(unsigned short port);
+void NET_InitServer_TCP(unsigned short port);
+#endif
 
 // UTILITY: set KEEPALIVE option on TCP socket (useful for faster timeout detection).
 qbool 	TCP_Set_KEEPALIVE(socket_t sock);
 // UTILITY: open TCP socket for remove address (useful for client connection).
 socket_t	TCP_OpenStream (netadr_t remoteaddr);
-// UTILITY: open TCP listen socket (useful for server).
-socket_t	TCP_OpenListenSocket (unsigned short int port);
 // UTILITY: open UDP listen socket (useful for server).
 socket_t	UDP_OpenSocket (unsigned short int port);
+#ifndef SERVERONLY
+socket_t UDP_OpenSocketForFamily(int family, unsigned short port);
+#endif
 //============================================================================
 
 //

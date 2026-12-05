@@ -268,7 +268,8 @@ void *VM_ArgPtr( intptr_t intValue ) {
 	  return NULL;
 
 	if ( currentVM->entryPoint ) {
-		return (void *)(currentVM->dataBase + intValue);
+		// A native module passes real pointers and has no data segment.
+		return (void *)intValue;
 	}
 	else {
 		return (void *)(currentVM->dataBase + (intValue & currentVM->dataMask));
@@ -286,7 +287,8 @@ void *VM_ExplicitArgPtr( vm_t *vm, intptr_t intValue ) {
 
 	//
 	if ( vm->entryPoint ) {
-		return (void *)(vm->dataBase + intValue);
+		// A native module passes real pointers and has no data segment.
+		return (void *)intValue;
 	}
 	else {
 		return (void *)(vm->dataBase + (intValue & vm->dataMask));
@@ -554,6 +556,11 @@ Dlls will call this directly
 ============
 */
 #if 1 // - disabled because now is different for each module
+// Reads more arguments than most calls pass (see above), which ASan reports
+// as a stack read out of bounds at the first syscall of a native module.
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((no_sanitize_address))
+#endif
 intptr_t QDECL VM_DllSyscall( intptr_t arg, ... ) {
 #if !idx386 || defined __clang__
   // rcg010206 - see commentary above
