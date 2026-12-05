@@ -178,16 +178,18 @@ static void Em_Word(em_pen_t *p, const char *s, int n)
 }
 
 #define EM_BLANKS " \t\r\n"   // what ends a word
+#define EM_BREAKS_MAX 2         // newlines in a row that break the line (one blank line between words, however many are sent)
 
 // The paragraph laid out from (x, y), drawn or only measured: its height.
-// A '\n' breaks the line, a '\t' is a space, a '\r' nothing; a space that
-// doesn't fit ends the line and goes (the next starts at its word). Main
-// thread (p: scratch, static for its run's size, a comment's).
+// A '\n' breaks the line (EM_BREAKS_MAX in a row at most), a '\t' is a
+// space, a '\r' nothing; a space that doesn't fit ends the line and goes
+// (the next starts at its word). Main thread (p: scratch, static for its
+// run's size, a comment's).
 static float Em_Paragraph(float x, float y, const qwl_emtext_t *k, const char *s, qbool draw)
 {
 	static em_pen_t p;
 	float space = UI_TextWidth(k->t, " ");
-	int n;
+	int n, breaks = 0;   // newlines since the last word
 	memset(&p, 0, offsetof(em_pen_t, run));
 	p.t = k->t;
 	p.x0 = x;
@@ -200,7 +202,7 @@ static float Em_Paragraph(float x, float y, const qwl_emtext_t *k, const char *s
 	p.draw = draw;
 	p.run_n = 0;
 	while (*s) {
-		if (*s == '\n') Em_Break(&p);
+		if (*s == '\n') { if (++breaks <= EM_BREAKS_MAX) Em_Break(&p); }
 		else if ((*s == ' ' || *s == '\t') && Em_Over(&p, space)) Em_Break(&p);
 		else if ((*s == ' ' || *s == '\t') && p.x > p.x0) Em_Piece(&p, " ", 1, space, -1);
 		if (strchr(EM_BLANKS, *s)) {
@@ -209,6 +211,7 @@ static float Em_Paragraph(float x, float y, const qwl_emtext_t *k, const char *s
 		}
 		n = (int)strcspn(s, EM_BLANKS);
 		Em_Word(&p, s, n);
+		breaks = 0;
 		s += n;
 	}
 	Em_Flush(&p);
