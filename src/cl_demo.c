@@ -4650,6 +4650,7 @@ void CL_QTVPlay_f (void)
 	// Show usage.
 	if (Cmd_Argc() < 2) {
 		Com_Printf("Usage: qtvplay [stream@]hostname[:port] [password]\n");
+		Com_Printf("Use [IPv6]:port for an IPv6 address.\n");
 		return;
 	}
 
@@ -5628,7 +5629,7 @@ qbool CL_Demo_NotForTrackedPlayer(void)
 {
 	int tracknum = Cam_TrackNum();
 
-	if (cls.lasttype == dem_multiple && ((tracknum == -1) || !(cls.lastto & (1 << tracknum))))
+	if (cls.lasttype == dem_multiple && ((tracknum == -1) || !(cls.lastto & (1u << tracknum))))
 		return true;
 	if (cls.lasttype == dem_single && ((tracknum == -1) || (cls.lastto != cl.spec_track)))
 		return true;

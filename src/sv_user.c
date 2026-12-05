@@ -812,6 +812,12 @@ static void Cmd_PreSpawn_f (void)
 				break;
 			}
 
+			// Older clients stop with "Too many static entities".
+			if (buf >= MAX_LEGACY_STATIC_ENTITIES && !(sv_client->fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)) {
+				++buf;
+				continue;
+			}
+
 			if (sv_client->fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS) {
 				rd_entity_state_t rd;
 				SV_RD_FromLegacy(&rd, s);
@@ -3079,7 +3085,7 @@ void SV_VoiceReadPacket(void)
 		}
 		else if (vt == VT_NONMUTED)
 		{
-			if (host_client->voice_mute[j>>3] & (1<<(j&3)))
+			if (host_client->voice_mute[j>>3] & (1<<(j&7)))
 				continue;
 		}
 		else if (vt >= VT_PLAYERSLOT0)
@@ -3088,7 +3094,7 @@ void SV_VoiceReadPacket(void)
 				continue;
 		}
 
-		ring->receiver[j>>3] |= 1<<(j&3);
+		ring->receiver[j>>3] |= 1<<(j&7);
 	}
 
 	if (sv.mvdrecording && sv_voip_record.ival && !(sv_voip_record.ival == 2 && !host_client->spectator))
@@ -3104,7 +3110,7 @@ void SV_VoiceReadPacket(void)
 			cls = ring->receiver[0] |
 				(ring->receiver[1]<<8) |
 				(ring->receiver[2]<<16) |
-				(ring->receiver[3]<<24);
+				((unsigned int)ring->receiver[3]<<24);
 
 			if (!cls) {
 				// prevent dem_multiple(0) being sent
@@ -3160,18 +3166,18 @@ void SV_VoiceSendPacket(client_t *client, sizebuf_t *buf)
 
 		/*figure out if it was for us*/
 		send = false;
-		if (ring->receiver[clno>>3] & (1<<(clno&3)))
+		if (ring->receiver[clno>>3] & (1<<(clno&7)))
 			send = true;
 
 		// FIXME: qqshka: well, is it RIGHTWAY at all???
 #if 0  // qqshka: I am turned it off.
 		/*if you're spectating, you can hear whatever your tracked player can hear*/
 		if (client->spectator && client->spec_track)
-			if (ring->receiver[(client->spec_track-1)>>3] & (1<<((client->spec_track-1)&3)))
+			if (ring->receiver[(client->spec_track-1)>>3] & (1<<((client->spec_track-1)&7)))
 				send = true;
 #endif
 
-		if (client->voice_mute[ring->sender>>3] & (1<<(ring->sender&3)))
+		if (client->voice_mute[ring->sender>>3] & (1<<(ring->sender&7)))
 			send = false;
 
 		if (ring->sender == clno && !sv_voip_echo.ival)
@@ -3221,13 +3227,13 @@ void SV_Voice_Ignore_f(void)
 	switch(type)
 	{
 	case -1:
-		host_client->voice_mute[other>>3] &= ~(1<<(other&3));
+		host_client->voice_mute[other>>3] &= ~(1<<(other&7));
 		break;
 	case 0:	
-		host_client->voice_mute[other>>3] ^= (1<<(other&3));
+		host_client->voice_mute[other>>3] ^= (1<<(other&7));
 		break;
 	case 1:
-		host_client->voice_mute[other>>3] |= (1<<(other&3));
+		host_client->voice_mute[other>>3] |= (1<<(other&7));
 	}
 }
 
@@ -5033,7 +5039,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			client_t *target_cl = &svs.clients[i];
 			antilag_position_t *base, *interpolate = NULL;
 			double factor;
-			int j;
+			int j, first;
 
 			// don't hit dead players
 			if (target_cl->state != cs_spawned || target_cl->antilag_position_next == 0 || (target_cl->spectator == 0 && target_cl->edict->v->health <= 0)) {
@@ -5060,6 +5066,13 @@ void SV_ExecuteClientMessage (client_t *cl)
 			for (j = target_cl->antilag_position_next - 2; j > target_cl->antilag_position_next - 1 - MAX_ANTILAG_POSITIONS && j >= 0; j--) {
 				if (target_cl->antilag_positions[j % MAX_ANTILAG_POSITIONS].localtime < target_time)
 					break;
+			}
+
+			// target time is before everything we kept: use the oldest position
+			first = max(0, target_cl->antilag_position_next - MAX_ANTILAG_POSITIONS);
+			if (j < first) {
+				VectorCopy(target_cl->antilag_positions[first % MAX_ANTILAG_POSITIONS].origin, cl->laggedents[i].laggedpos);
+				continue;
 			}
 
 			base = &target_cl->antilag_positions[j % MAX_ANTILAG_POSITIONS];
