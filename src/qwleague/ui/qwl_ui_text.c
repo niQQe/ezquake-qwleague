@@ -304,9 +304,32 @@ static void ParagraphLine(float x, float y, qwl_text_t t, float max_w, float lin
 	else UI_TextAt(x, y, t, line);
 }
 
+#define UTF8_MORE(c) (((unsigned char)(c) & 0xC0) == 0x80)   // a character's continuing byte
+
+// How much of `word` (wl bytes, UTF-8) fits max_w: all of it, else the
+// longest head that does, cut between characters, one character at least.
+// word is cut and mended while it's measured.
+static int WordFits(qwl_text_t t, char *word, int wl, float max_w)
+{
+	int lo = 1, hi = wl - 1, cut;
+	if (UI_TextWidth(t, word) <= max_w) return wl;
+	while (lo < hi) {   // the longest head that fits, by bytes...
+		int mid = (lo + hi + 1) / 2;
+		char keep = word[mid];
+		word[mid] = '\0';
+		if (UI_TextWidth(t, word) <= max_w) lo = mid;
+		else hi = mid - 1;
+		word[mid] = keep;
+	}
+	for (cut = lo; cut > 0 && UTF8_MORE(word[cut]); cut--) {}   // ...not inside a character
+	if (!cut) for (cut = 1; cut < wl && UTF8_MORE(word[cut]); cut++) {}
+	return cut;
+}
+
 // Word-wrapped text from (x, y) across max_w, drawn when `draw` (else only
 // measured): each line left-aligned or centred; at most `lines` of them (0:
-// all), the last ending in "..." when the text goes on. Returns its height.
+// all), the last ending in "..." when the text goes on. A word wider than a
+// line (a link) is broken where it reaches the edge. Returns its height.
 static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h, const char *str, qbool centred, int lines, qbool draw)
 {
 	char line[512], word[128], test[512];
@@ -315,11 +338,14 @@ static float Paragraph(float x, float y, qwl_text_t t, float max_w, float line_h
 	const char *p = str;
 	line[0] = '\0';
 	while (*p) {
-		int wl = 0;
+		int wl = 0, fit;
 		while (*p == ' ') p++;
 		while (*p && *p != ' ' && wl < (int)sizeof(word) - 1) word[wl++] = *p++;
 		word[wl] = '\0';
 		if (!wl) break;
+		fit = WordFits(t, word, wl, max_w);
+		p -= wl - fit;   // (too wide for a line alone: its head here, the rest the next word)
+		word[fit] = '\0';
 		if (!line[0]) { strlcpy(line, word, sizeof(line)); continue; }
 		snprintf(test, sizeof(test), "%s %s", line, word);
 		if (UI_TextWidth(t, test) <= max_w) { strlcpy(line, test, sizeof(line)); continue; }
