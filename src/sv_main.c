@@ -222,6 +222,34 @@ static void OnChange_maxedicts(cvar_t *var, char *value, qbool *cancel)
 }
 cvar_t sv_maxedicts = {"sv_maxedicts", "2048", CVAR_NONE, OnChange_maxedicts};
 
+/* Floor for a NetQuake progs.dat: QuakeSpasm's max_edicts default, which
+ * the quake.rc of large mods also sets. */
+#define SV_NQPROGS_MIN_EDICTS 8192
+
+/*
+Entity capacity of the map being spawned, from sv_maxedicts and sv_extlimits.
+Before the map is loaded (map_loaded false) it is the most the map can get, so
+the progs can allocate their edicts; afterwards the BSP version is known and
+the legacy clamps apply. A NetQuake progs.dat gets at least
+SV_NQPROGS_MIN_EDICTS whatever the BSP version, which also selects replacement
+deltas; sv_extlimits 0 keeps every game at MAX_EDICTS_SAFE.
+*/
+int SV_MapEdictCapacity(qbool map_loaded)
+{
+	int capacity = (int)sv_maxedicts.value;
+
+	if (sv_extlimits.value == 0) {
+		return map_loaded ? MAX_EDICTS_SAFE : capacity;
+	}
+	if (pr_nqprogs) {
+		return max(capacity, SV_NQPROGS_MIN_EDICTS);
+	}
+	if (map_loaded && sv_extlimits.value == 2 && sv_bspversion.value < 2) {
+		return MAX_EDICTS_SAFE;
+	}
+	return capacity;
+}
+
 /* The finalized map limit, not current occupancy, determines wire eligibility. */
 qbool SV_EntityCapacityRequiresRD(void)
 {
@@ -731,7 +759,10 @@ static void SVC_Status (void)
 				}
 
 				if (opt & STATUS_SHOWCLIENTTYPE) {
-					Con_Printf(" \"%c\"", cl->isBot ? 'b' : 'h');
+					// A network client is a bot when it says so in its connect userinfo.
+					qbool bot = cl->isBot || *Info_Get(&cl->_userinfo_ctx_, "*bot");
+
+					Con_Printf(" \"%c\"", bot ? 'b' : 'h');
 				}
 
 				Con_Printf("\n");
@@ -1915,6 +1946,12 @@ static void SVC_RemoteCommand (char *remote_command)
 }
 //<-
 
+qbool SV_HasIPv4RealIP(const client_t *cl)
+{
+	// Signon can set the IPv4 type even when the realip probe was skipped.
+	return cl->realip.type == NA_IP && cl->realip.ip[0] != 0;
+}
+
 static void SVC_IP(void)
 {
 	int num;
@@ -3006,11 +3043,10 @@ static void SV_CleanIPList (void)
 
 static netadr_t SV_PenaltyAddress(const client_t *cl)
 {
-	// Keep penalties tied to the peer when an IPv6 realip probe was skipped or failed.
-	if (cl->realip.type == NA_INVALID && cl->netchan.remote_address.type == NA_IPV6) {
-		return cl->netchan.remote_address;
+	if (cl->realip.type == NA_IPV6 || SV_HasIPv4RealIP(cl)) {
+		return cl->realip;
 	}
-	return cl->realip;
+	return cl->netchan.remote_address;
 }
 
 void SV_SavePenaltyFilter (client_t *cl, filtertype_t type, double pentime)
