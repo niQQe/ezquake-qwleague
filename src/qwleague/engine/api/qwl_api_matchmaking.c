@@ -27,13 +27,16 @@ the shared machinery: qwl_api_internal.h.
 #define MM_BEAT_IDLE       8.0   // ...and idle (it finds a search begun on the website)
 #define MM_SESSION_FORMING 1.0   // the match while it forms...
 #define MM_SESSION_ACTIVE  3.0   // ...and once it's on...
-#define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it
+#define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it...
+#define MM_SESSION_DUE_FOR 5.0   // ...to this after it (the draw still not in: back to forming's pace, the stall said)
+#define MM_FETCH_FLOOR     0.25  // either fetched no sooner than this after it last began, however often it's made due
 #define MM_DUE             -1000.0   // (a fetch's last time: due now)
 #define MM_DOUBT_GAP       15.0   // a request refused for its session: who you are asked again, at most this often
 
 // All of it under qwla_mutex.
 static qwl_mm_t mm;
 static double   mm_beat_at = MM_DUE, mm_session_at = MM_DUE;   // when each was last fetched
+static double   mm_beat_sent = MM_DUE, mm_session_sent = MM_DUE;   // ...and last begun (MM_FETCH_FLOOR)
 static qbool    mm_beat_busy, mm_session_busy;                 // ...one of each at a time
 static int      mm_edits;                 // writes made (and account changes): a fetch begun before one is stale
 static int      mm_my_id;                 // who you are, as the match's GET says
@@ -636,7 +639,7 @@ static void MM_Reset(void)
 	mm.gen = ++qwla_snap_gen;
 	mm_my_id = mm_declined = 0;
 	mm_edits++;
-	mm_beat_at = mm_session_at = MM_DUE;
+	mm_beat_at = mm_session_at = mm_beat_sent = mm_session_sent = MM_DUE;
 	mm_owner = MM_Owner();
 }
 
@@ -649,16 +652,22 @@ void QWL_API_Frame(void)
 	int full_n;
 	qbool due, me_stale;
 	SDL_LockMutex(qwla_mutex);
-	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE;   // (the draw any moment)
+	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE
+	      && now < mm.vote_deadline + MM_SESSION_DUE_FOR;   // (the draw any moment)
 	if (MM_Owner() != mm_owner) MM_Reset();   // signed in, out, or as someone else
 	if (qwla_session[0] && !mm_act_running && !mm_act_n) {   // (a write on its way: no fetch till its answer, which re-arms them — one begun before it would still read the old)
-		if (!mm_beat_busy && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)
-		    && QWLA_Submit(MM_Beat_Job, (void *)(intptr_t)mm_edits))
+		if (!mm_beat_busy && now - mm_beat_sent >= MM_FETCH_FLOOR
+		    && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)
+		    && QWLA_Submit(MM_Beat_Job, (void *)(intptr_t)mm_edits)) {
 			mm_beat_busy = true;
-		if (mm.phase == QWL_MM_MATCH && !mm_session_busy
+			mm_beat_sent = now;
+		}
+		if (mm.phase == QWL_MM_MATCH && !mm_session_busy && now - mm_session_sent >= MM_FETCH_FLOOR
 		    && now - mm_session_at > (due ? MM_SESSION_DUE : mm.status == QWL_SS_ACTIVE ? MM_SESSION_ACTIVE : MM_SESSION_FORMING)
-		    && QWLA_Submit(MM_Session_Job, NULL))
+		    && QWLA_Submit(MM_Session_Job, NULL)) {
 			mm_session_busy = true;
+			mm_session_sent = now;
+		}
 	}
 	full = mm_full;
 	full_n = mm_full_n;

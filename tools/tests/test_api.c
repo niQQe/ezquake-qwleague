@@ -1422,8 +1422,17 @@ static void ClipSave(void)
 	CHECK_STR(body ? json_string_value(json_object_get(body, "perspective")) : "", "Player 1");
 	if (body) json_decref(body);
 	Fake_Answer(NULL, 0);
-	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again)
+	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again, not yet: its last fetch was just now, QWLA_FLOOR)
 	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 1);
+	{
+		double until = Sys_DoubleTime() + 2;
+		while (Fake_Requests() <= requests + 1 && Sys_DoubleTime() < until) {   // (...once it's past)
+			QWL_API_Clips(NULL, "new", "", &clips);
+			Fake_Drain();
+			SDL_Delay(5);
+		}
+	}
 	CHECK(Fake_Requests() > requests + 1);
 
 	// the server's word on a duplicate, ours on a 404, an answer without an id a failure

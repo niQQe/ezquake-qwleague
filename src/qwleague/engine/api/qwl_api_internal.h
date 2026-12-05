@@ -371,6 +371,7 @@ typedef struct {
 	void     *data;      // the snapshot (its head first); allocated on first use
 	double    at;        // fetched (-1000: never)
 	double    used;      // last asked for
+	double    sent;      // a fetch last begun (-1000: none): the next no sooner than QWLA_FLOOR after, however stale
 	qbool     busy;      // a job is fetching it
 	int       edits;     // changes made here (QWLA_CacheEdited): a fetch begun before one is stale
 	int       pending;   // changes sent (QWLA_Fire, QWLA_ActHeld) and not yet answered: no fetch till they are
