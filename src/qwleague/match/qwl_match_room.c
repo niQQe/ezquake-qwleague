@@ -908,7 +908,7 @@ static void Room_Card(qwl_rect_t r, const qwl_live_t *g, int m, int mine, const 
 
 void Room_Draw(void)
 {
-	int mine, games, k, mins, ours_on, theirs_on, frags[2];
+	int mine, games, first, shown, k, mins, ours_on, theirs_on, frags[2];
 	const qwl_live_t *g = Match_Series(&mine);
 	const qwl_roster_t *ro = Match_Roster();
 	float t = PageClock(), cx = CW / 2, rejoin = Match_RejoinLeft(), sides, ch, gh, cw, tw, gap, right;
@@ -934,10 +934,12 @@ void Room_Draw(void)
 	Room_Controls(ArriveIn(t, ROOM_STEP, ROOM_IN_T), mode, right - ROOM_CTL_GAP);   // the game's, left of them
 	games = max(max(g->bestof, g->map_count), g->map_index + 1);   // (as ACTIVE GAMES counts them)
 	games = bound(1, games, QWL_FEED_MAPS);
+	first = bound(0, g->map_index - SHOT_REEL_SHOWN / 2, max(0, games - SHOT_REEL_SHOWN));   // SHOT_REEL_SHOWN at most, round the live map
+	shown = min(games - first, SHOT_REEL_SHOWN);
 	sides = Room_SideH(max(ro->n_us, ro->n - ro->n_us));
-	ch = bound((float)ROOM_CARD_H, (sides - (games - 1) * ROOM_GAP) / games, (float)ROOM_CARD_MAX);
-	ch = min(ch, (Room_BandMax(mode, gap) - (games - 1) * ROOM_GAP) / games);
-	gh = games * ch + (games - 1) * ROOM_GAP;
+	ch = bound((float)ROOM_CARD_H, (sides - (shown - 1) * ROOM_GAP) / shown, (float)ROOM_CARD_MAX);
+	ch = min(ch, (Room_BandMax(mode, gap) - (shown - 1) * ROOM_GAP) / shown);
+	gh = shown * ch + (shown - 1) * ROOM_GAP;
 	Room_Layout(max(gh, sides), mode, gap, &L);
 	cw = min((float)ROOM_COL_W, Room_GridW(ro));
 
@@ -955,14 +957,14 @@ void Room_Draw(void)
 
 	Room_Sides(ro, &L, ArriveIn(t, ROOM_STEP, ROOM_IN_T));
 
-	// the series' maps down the middle, one after another
-	for (k = 0; k < games; k++)
-		Room_Card(Rect(cx - cw / 2, L.gy + (L.band - gh) / 2 + k * (ch + ROOM_GAP), cw, ch), g, k, mine, frags, known, clock,
+	// the series' maps down the middle, one after another (a long series': the ones round the live map)
+	for (k = 0; k < shown; k++)
+		Room_Card(Rect(cx - cw / 2, L.gy + (L.band - gh) / 2 + k * (ch + ROOM_GAP), cw, ch), g, first + k, mine, frags, known, clock,
 		          ArriveIn(t, ROOM_STEP * (2 + k), ROOM_IN_T));
 
 	// under them, in the frame upside down: where the game stands
 	if (L.said) {
-		float e = ArriveIn(t, ROOM_STEP * (2 + games), ROOM_IN_T), old = PushAlpha(e);
+		float e = ArriveIn(t, ROOM_STEP * (2 + shown), ROOM_IN_T), old = PushAlpha(e);
 		qwl_text_t sub = TLabel(16, rejoin >= 0 || Match_Refused()[0] ? COL_LOSS : COL_FG_2);
 		const char *say = rejoin >= 0 ? Match_RejoinSay(rejoin)   // (first: off the server, the forfeit's clock is running)
 		                : Match_Refused()[0] ? UI_Upper(Match_Refused())   // the server said no to something you did here (a swap ...)

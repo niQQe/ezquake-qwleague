@@ -192,6 +192,31 @@ void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);
 float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
 // On a map shot: its winner's dot, the board under the name — from the left, or centred.
 void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);
+// A series' maps in a row, SHOT_REEL_SHOWN at a time: the rest slid in by the
+// arrows at its ends (the match room's column shows as many, round the live
+// map). Its state is the caller's, one per row (TRANSIENT: drawing rebuilds
+// it).
+#define SHOT_REEL_SHOWN 5
+typedef struct {
+	int   id;      // the series it's on (another: its window set afresh)
+	int   n;       // its maps (ShotReel_Step's)
+	int   first;   // the first map in the window
+	float pos;     // where it's slid to, easing to first (in maps)
+} qwl_reel_t;
+// Once a frame, the reel on series `id` of n maps: a new series' window round
+// `focus` (the map to keep in view; -1: from the first), kept in range as n
+// changes; its slide eased by the frame's dt. Returns how many it shows at
+// once (n, SHOT_REEL_SHOWN at most). Main thread.
+int   ShotReel_Step(qwl_reel_t *rl, int id, int n, int focus, float dt);
+float ShotReel_At(const qwl_reel_t *rl, int k);              // map k's place in the window, in maps (0: its first slot; slid)
+int   ShotReel_Shown(const qwl_reel_t *rl);                   // how many it shows at once (ShotReel_Step's answer)
+qbool ShotReel_Seen(const qwl_reel_t *rl, int k);             // whether map k shows, even partly
+// The arrows over the ends of a row's window `r`: each, while there are maps
+// that way, with how many (prev_id / next_id its region). Drawn after the
+// maps: they're over them.
+void  Draw_ShotReelArrows(qwl_rect_t r, const qwl_reel_t *rl, int prev_id, int next_id);
+void  ShotReel_Move(qwl_reel_t *rl, int dir);   // an arrow pressed (-1 back, +1 on): one map along, in range, with its tick
+void  ShotReel_Show(qwl_reel_t *rl, int k);     // the window moved just enough that map k shows (out of range: not moved)
 
 // ---- a fetch not in yet; a page with nothing to show (qwl_fetch.c)
 // A fetch that isn't READY, in place of what it would show, centred in r. On

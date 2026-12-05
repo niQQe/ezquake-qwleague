@@ -16,8 +16,11 @@ Refreshed every few seconds. qwl_mock_live puts examples on top (dev).
 enum {
 	HIT_AC_ROW0 = QWL_HITS_ACTIVE, HIT_AC_ROW_LAST = HIT_AC_ROW0 + QWL_LIVE_MAX - 1,   // a game: pressed, watched (its broadcast)
 	HIT_AC_NAME0, HIT_AC_NAME_LAST = HIT_AC_NAME0 + AC_NAMES - 1,
-	HIT_AC_PLAY
+	HIT_AC_PLAY,
+	HIT_AC_BACK0, HIT_AC_BACK_LAST = HIT_AC_BACK0 + QWL_LIVE_MAX - 1,   // a game's maps slid back (its reel's arrows)...
+	HIT_AC_ON0, HIT_AC_ON_LAST = HIT_AC_ON0 + QWL_LIVE_MAX - 1          // ...and on
 };
+typedef char ac_hits_fit[(int)HIT_AC_ON_LAST < (int)QWL_HITS_SCHEDULE ? 1 : -1];   // its ids stay under the next range's
 
 #define AC_PAD     WP(14)
 #define AC_SIDE_W  WP(380)
@@ -32,6 +35,8 @@ TRANSIENT static double       ac_t0 = -10;
 static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev; off: the real feed alone)
 TRANSIENT static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
 TRANSIENT static int          ac_row_names[QWL_LIVE_MAX][2]; // the name slots a row drew last frame [first, end)
+TRANSIENT static qwl_reel_t   ac_reel[QWL_LIVE_MAX];         // a row's maps, SHOT_REEL_SHOWN at a time...
+TRANSIENT static int          ac_reel_live[QWL_LIVE_MAX];    // ...kept on its live map, this one last frame
 TRANSIENT static char         ac_name_buf[AC_NAMES][QWL_NAME_LEN];
 TRANSIENT static qwl_names_t  ac_names = { "pressable names (AC_NAMES)", HIT_AC_NAME0, AC_NAMES, ac_name_buf, 0 };
 TRANSIENT static qwl_lives_t  ac_snap, ac_all;             // the API's snapshot (the prefetch's too); the games shown (Live_Games)
@@ -243,13 +248,45 @@ static void Ac_WatchPrompt(qwl_rect_t c, const qwl_live_t *g, float k)
 	PopAlpha(o);
 }
 
+// A game's maps, SHOT_REEL_SHOWN at a time: its reel's window round the
+// live one, kept on it as the series moves on (between, slid by hand).
+static void Ac_Reel(int slot, const qwl_live_t *g, const ac_boards_t *B, float dt)
+{
+	ShotReel_Step(&ac_reel[slot], g->id, B->games, g->map_index, dt);
+	if (ac_reel_live[slot] != g->map_index) {   // the live map moved on: the window follows it
+		ac_reel_live[slot] = g->map_index;
+		ShotReel_Show(&ac_reel[slot], g->map_index);
+	}
+}
+
+// The maps as a game's reel shows them (Ac_Reel's), its arrows over them.
+static void Ac_Strip(qwl_rect_t strip, const qwl_live_t *g, int slot, const ac_boards_t *B, float kh)
+{
+	const qwl_reel_t *rl = &ac_reel[slot];
+	int shown = ShotReel_Shown(rl), k;
+	float gap = WP(8), mw = (strip.w - gap * (shown - 1)) / max(1, shown);
+	UI_ClipBegin(strip);   // (inside the row's grow: the clip grows with it)
+	for (k = 0; k < B->games; k++) {
+		qwl_rect_t c = Rect(strip.x + ShotReel_At(rl, k) * (mw + gap), strip.y, mw, strip.h);
+		if (!ShotReel_Seen(rl, k)) continue;
+		if (k != g->map_index) {
+			Ac_MapCard(c, g, k, &B->b[k]);
+			continue;
+		}
+		Ac_LiveCard(c, g, &B->b[k]);
+		Ac_WatchPrompt(c, g, kh);
+	}
+	UI_ClipEnd();
+	Draw_ShotReelArrows(strip, rl, HIT_AC_BACK0 + slot, HIT_AC_ON0 + slot);
+}
+
 static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_t *B)
 {
-	int id = HIT_AC_ROW0 + slot, games = B->games, k;
+	int id = HIT_AC_ROW0 + slot;
 	// under the pointer while it's on the row or one of its names (numbered the
 	// same way every frame, so last frame's range holds)
 	qbool on = UI_Hover() == id || Names_Under(&ac_names, ac_row_names[slot][0], ac_row_names[slot][1]);
-	float kh = UI_EaseK(id, on), x, y, mw, gap = WP(8);
+	float kh = UI_EaseK(id, on), y;
 	const char *mode = g->mode;
 	qwl_rect_t side, strip;
 	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
@@ -289,16 +326,7 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 	// lit, its frags so far; the played ones as they ended; the rest to come.
 	// Over the live one, the row under the pointer, WATCH LIVE
 	strip = Rect(side.x + side.w + AC_PAD, side.y, r.x + r.w - AC_PAD - (side.x + side.w + AC_PAD), side.h);
-	mw = (strip.w - gap * (games - 1)) / games;
-	for (k = 0, x = strip.x; k < games; k++, x += mw + gap) {
-		qwl_rect_t c = Rect(x, strip.y, mw, strip.h);
-		if (k != g->map_index) {
-			Ac_MapCard(c, g, k, &B->b[k]);
-			continue;
-		}
-		Ac_LiveCard(c, g, &B->b[k]);
-		Ac_WatchPrompt(c, g, kh);
-	}
+	Ac_Strip(strip, g, slot, B, kh);
 	ac_row_names[slot][1] = Names_Mark(&ac_names);
 	UI_GrowEnd();
 }
@@ -372,6 +400,7 @@ static void Draw_Active(float dt)
 		ac_boards_t B;
 		float rh, ce = Stagger(ViewClock(ac_t0), min(i, 8), 0.06f, 0.55f);
 		Ac_Boards(g, &B);
+		Ac_Reel(i, g, &B, dt);
 		rh = Ac_RowH(g, &B) + (g->tournament ? EVENT_BAR_H : 0);   // (a fixture's event bar over it)
 		if (y + rh > BAR_H && y < CH) {
 			old = PushAlpha(ce);
@@ -392,7 +421,9 @@ static void Active_Enter(void)
 
 static qbool Active_Click(int id)
 {
-	if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
+	if (id >= HIT_AC_BACK0 && id <= HIT_AC_BACK_LAST) ShotReel_Move(&ac_reel[id - HIT_AC_BACK0], -1);   // a game's maps slid back...
+	else if (id >= HIT_AC_ON0 && id <= HIT_AC_ON_LAST) ShotReel_Move(&ac_reel[id - HIT_AC_ON0], 1);       // ...and on
+	else if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
 		// (its stream, followed: a spectator's views as its maps end; not from your own match's server)
 		if (ac_qtv[id - HIT_AC_ROW0][0] && Match_Watch(ac_qtv[id - HIT_AC_ROW0])) Sound_Play(QWL_SND_CONFIRM);
 	}

@@ -56,7 +56,7 @@ typedef struct {
 // inside); a clan practice or tournament fixture carries the two clans.
 #define QWL_FEED_MAX      20
 #define QWL_FEED_PLAYERS  8
-#define QWL_FEED_MAPS     5
+#define QWL_FEED_MAPS     9    // a series' maps (the longest: a 9-map custom series, a best of 9); pages show SHOT_REEL_SHOWN at once
 #define QWL_STAGE_LEN     48   // a tournament game's division and stage ("DIVISION 1 - GRAND FINAL RESET")
 typedef struct {
 	char  name[40], username[40], avatar[32];
