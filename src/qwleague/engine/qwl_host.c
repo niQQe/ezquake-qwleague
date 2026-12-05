@@ -618,13 +618,18 @@ void QWL_Host_PreviewEnd(void)
 
 // Every frame: the 3D view's rect worked out again as the preview comes and
 // goes; the preview's own game kept up while it's walked, its spawn markers
-// turned off once it's in, ended once nothing's asked for it a while.
+// turned off once it's in, ended once nothing's asked for it a while, and
+// no longer taken for ours once another server (or a demo) has replaced it.
 void QWL_Host_PreviewFrame(void)
 {
 	qbool on = QWL_Host_Previewing();
 	if (on != pv_was) {
 		pv_was = on;
 		vid.recalc_refdef = true;
+	}
+	if (pv_local && cls.state >= ca_connected && (cls.demoplayback || cls.server_adr.type != NA_LOOPBACK)) {
+		pv_local = false;   // replaced (a match joined, a replay): never that one's to send commands to or end
+		pv_walk = false;
 	}
 	if (pv_walk) {   // ESC (the menu's own toggle) gives the page the keys back; anything else (the console, the game gone) ends it too
 		if (key_dest != key_game || m_state != m_qwleague || !pv_local || cls.state != ca_active) pv_walk = false;
