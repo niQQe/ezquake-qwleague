@@ -11,6 +11,8 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api_internal.h"
 #include "qwl_host.h"
 
+#include <SDL_timer.h>
+
 // Polled as the website does (frontend matchmaking.svelte.ts): the heartbeat
 // keeps a search alive (the server drops one unheard for 90 s) and says when
 // it's matched; the match itself is fetched every second while it forms.
@@ -416,8 +418,11 @@ static int MM_Session_Job(void *p)
 #define MM_JOIN "/api/queue/join"
 #define MM_LEAVE "/api/queue/leave"
 #define MM_HOME "/api/me/matchmaking"
-// body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "")
-typedef struct { char path[64]; char *body; int about; char continent[8]; } mm_act_t;
+#define MM_READY_TRIES 3        // a ready lost to the network or a 5xx is sent again, up to this in all...
+#define MM_READY_GAP_MS 750     // ...this apart, while its check is still open
+// body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "");
+// tries: sends so far (a ready's)
+typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; } mm_act_t;
 static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the five below
 static int      mm_act_head, mm_act_n;
 static qbool    mm_act_running;
@@ -498,6 +503,30 @@ static void MM_HomeDone(const char *body)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// Whether a ready for match `about` still has a check to answer: the same
+// account's, that match's, not declined, its window open a gap longer. Under
+// qwla_mutex.
+static qbool MM_ReadyOpenLocked(int about, unsigned owner)
+{
+	if (owner != mm_owner || about != mm.session_id || about == mm_declined || mm.status != QWL_SS_READY_CHECK) return false;
+	return !mm.ready_deadline || Sys_DoubleTime() < mm.ready_deadline - MM_READY_GAP_MS / 1000.0;
+}
+
+// Whether the ready `a`, its send failed with `status` (<= 0: no answer), is
+// sent again: lost (no answer, a 5xx), its check still open, the queue not
+// full. Queued again if so (taken, checked again: a decline may go first).
+// Under qwla_mutex.
+static qbool MM_ReadyAgainLocked(const mm_act_t *a, long status, unsigned owner)
+{
+	size_t n = strlen(a->path);
+	if (status > 0 && status < 500) return false;   // refused: said, not argued with
+	if (n < 6 || strcmp(a->path + n - 6, "/ready") || a->tries >= MM_READY_TRIES) return false;
+	if (!MM_ReadyOpenLocked(a->about, owner) || mm_act_n == MM_ACTS) return false;
+	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS] = *a;   // (body NULL: a ready's none)
+	mm_act_n++;
+	return true;
+}
+
 static int MM_Act_Job(void *p)
 {
 	static char buf[QWLA_RESP_MAX * 2];   // (one at a time: mm_act_running)
@@ -518,6 +547,10 @@ static int MM_Act_Job(void *p)
 		mm_act_head = (mm_act_head + 1) % MM_ACTS;
 		mm_act_n--;
 		owner = mm_owner;
+		if (a.tries && !MM_ReadyOpenLocked(a.about, owner)) {   // a ready again, its check over meanwhile: not sent
+			SDL_UnlockMutex(qwla_mutex);
+			continue;
+		}
 		SDL_UnlockMutex(qwla_mutex);
 		if (!strcmp(a.path, MM_JOIN) && !MM_JoinReady(a.continent, err, sizeof(err))) {
 			SDL_LockMutex(qwla_mutex);
@@ -528,6 +561,14 @@ static int MM_Act_Job(void *p)
 		}
 		status = QWLA_Request("POST", a.path, a.body ? a.body : "{}", true, &out, NULL, err, sizeof(err));
 		got = Sys_DoubleTime();
+		a.tries++;
+		if (status != 200 && !a.body) {
+			qbool again;
+			SDL_LockMutex(qwla_mutex);
+			again = MM_ReadyAgainLocked(&a, status, owner);
+			SDL_UnlockMutex(qwla_mutex);
+			if (again) { SDL_Delay(MM_READY_GAP_MS); continue; }
+		}
 		if (!strcmp(a.path, MM_HOME)) MM_HomeDone(status == 200 ? buf : NULL);   // (its answer's your session, not the match's)
 		else if (status == 200) root = json_loads(buf, 0, &jerr);
 		SDL_LockMutex(qwla_mutex);
@@ -569,6 +610,7 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 	a->body = body;
 	a->about = about;
 	strlcpy(a->continent, continent, sizeof(a->continent));
+	a->tries = 0;
 	mm_act_n++;
 	if (mm_act_running) return;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;

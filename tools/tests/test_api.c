@@ -1298,6 +1298,39 @@ static void Session(void)
 	json_decref(r);
 }
 
+// READY lost to the network or a 5xx: sent again while its check is open,
+// MM_READY_TRIES (3) in all; refused (a 4xx): sent once. The match is read
+// at the clock's now, so its ready deadline is an hour off.
+static void ReadyAgain(void)
+{
+	static qwl_mm_t m;
+	json_t *r = Session_Fixture();
+	int before;
+	CHECK(r != NULL);
+	if (!r) return;
+	json_object_set_new(r, "id", json_integer(777001));   // (one no earlier test declined)
+	json_object_set_new(r, "status", json_string("ready_check"));
+	json_object_set_new(r, "ready_deadline", json_real(Num(r, "now") + 3600));
+	SDL_LockMutex(qwla_mutex);
+	QWLA_MMSession(r, Sys_DoubleTime());
+	SDL_UnlockMutex(qwla_mutex);
+	json_decref(r);
+	QWL_API_Matchmaking(&m);
+	CHECK(m.session_id == 777001 && m.status == QWL_SS_READY_CHECK);
+	Answer("{}");
+	Fake_AnswerStatus(503);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 3);
+	Fake_AnswerStatus(409);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 1);
+	Fake_Answer(NULL, 0);
+}
+
 // A heartbeat's answer (r's JSON text) as the matchmaking snapshot, at
 // `got` = 1000 on the PC's clock.
 static void Beat(const char *text, qwl_mm_t *out)
@@ -1865,6 +1898,7 @@ int main(int argc, char **argv)
 		Play();
 		ClanTabs();
 		Heartbeat();
+		ReadyAgain();
 		VoiceTicket();
 	}
 	return QWL_TEST_END();
