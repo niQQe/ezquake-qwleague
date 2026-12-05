@@ -118,6 +118,7 @@ enum {
 	CU_SERVER, CU_SERVER_LAST = CU_SERVER + QWL_CL_SERVERS + 1,
 	CU_FMT, CU_FMT_LAST = CU_FMT + CU_FMTS + 1,
 	CU_ANTILAG, CU_ORB, CU_SEARCH, CU_INVLIST,   // antilag, orb mode, the search, the invite list's ground (its wheel)
+	CU_CONFIRM_YES, CU_CONFIRM_NO,       // ABORT ROUND's / CLOSE LOBBY's question: yes, and no (its shade, its cross)
 	CU_INV0,                             // an invite
 	// a player's slot, a map's card: their own ground (their actions show under the pointer)
 	CU_SLOT0 = CU_INV0 + QWL_CL_FOUND, CU_CARD0 = CU_SLOT0 + QWL_CL_MEMBERS,

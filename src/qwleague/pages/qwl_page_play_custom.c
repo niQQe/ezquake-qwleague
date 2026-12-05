@@ -36,6 +36,8 @@ static const char *const cu_fmt_names[CU_FMTS] = { "BEST OF  -  MOST MAPS WINS",
 #define CU_DOT_A    0.08f     // ...its dots this strong
 #define CU_SEARCH_DELAY 0.25  // typing stopped this long: the search asked
 #define CU_ABORT_HOLD 1.0     // ABORT ROUND takes no click till it's shown this long (it comes up where PLAY was)
+#define CU_DLG_W    WP(520)   // ABORT ROUND's / CLOSE LOBBY's question: this wide
+#define CU_DLG_EASE 12.0f     // ...coming and going this fast (UI_Ease)
 
 TRANSIENT static qwl_custom_t   cu_lobby;
 TRANSIENT static qwl_cl_cands_t cu_cands;
@@ -50,6 +52,9 @@ TRANSIENT static int  cu_want_mode = -1;     // the card pressed on a mode: the 
 TRANSIENT static int  cu_member[QWL_CL_MEMBERS];   // a member's user, by its hit slot as drawn (a refetch before the click can't move it)
 TRANSIENT static double cu_abort_t0;        // since when ABORT ROUND shows (UI_Now; 0: it doesn't), PLAY's double click kept off it
 TRANSIENT static int  cu_cand[QWL_CL_FOUND];       // a candidate's user, by its row
+// ABORT ROUND's / CLOSE LOBBY's question: up, about which (CU_ABORT, CU_CLOSE:
+// kept while it goes), how far in
+TRANSIENT static struct { qbool up; int what; float k; } cu_confirm;
 
 static const qwl_custom_t *Cu_Lobby(void)
 {
@@ -638,6 +643,46 @@ static float Cu_In(int i)
 	return ArriveIn(PageClock(), 0.04f + CU_IN_STEP * i, CU_IN_DUR);
 }
 
+// ---------------------------------------------------------------------------
+// ABORT ROUND's and CLOSE LOBBY's question
+
+// Whether the question still has something to ask about: you the captain,
+// and for ABORT ROUND, a round on.
+static qbool Cu_ConfirmStands(const qwl_custom_t *L)
+{
+	return L->is_captain && (cu_confirm.what != CU_ABORT || L->status == QWL_CL_IN_ROUND);
+}
+
+// ABORT ROUND's / CLOSE LOBBY's question, over the lobby: what it does to
+// everyone, CANCEL and the button again; gone by itself once it can't stand.
+static void Cu_ConfirmDraw(const qwl_custom_t *L, float dt)
+{
+	qwl_text_t body = TBody(WP(14), COL_FG_2);
+	qwl_dialog_btn_t btn[2];
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	qbool ending = cu_confirm.what == CU_ABORT;
+	const char *say = ending ? "The round ends for everyone, and you're all taken back to the lobby."
+	                         : "Everyone is sent out of the lobby and its open invites are cancelled.";
+	if (cu_confirm.up && !Cu_ConfirmStands(L)) cu_confirm.up = false;
+	cu_confirm.k = UI_Ease(cu_confirm.k, cu_confirm.up ? 1.0f : 0.0f, dt, CU_DLG_EASE);
+	if (cu_confirm.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = CU_DLG_W;
+	d.h = UI_ParagraphHeight(body, CU_DLG_W - 2 * DIALOG_PAD, WP(21), say);
+	d.kicker = "CUSTOM GAME";
+	d.title = ending ? "ABORT THE ROUND?" : "CLOSE THE LOBBY?";
+	d.tone = COL_LOSS;
+	d.shade = d.close = HIT_CU0 + CU_CONFIRM_NO;
+	btn[0].id = HIT_CU0 + CU_CONFIRM_YES; btn[0].label = ending ? "ABORT ROUND" : "CLOSE LOBBY"; btn[0].kind = BTN_DANGER;
+	btn[1].id = HIT_CU0 + CU_CONFIRM_NO;  btn[1].label = "CANCEL"; btn[1].kind = BTN_MUTED;
+	d.btn = btn;
+	d.n_btn = 2;
+	room = Dialog_Begin(&d, cu_confirm.k);
+	UI_Paragraph(room.x, room.y, body, room.w, WP(21), say);
+	Dialog_End();
+}
+
 // The lobby, the web's page: the head; on the left the teams
 // (taking the height the screen has spare) over the series; on the right the
 // settings over the invites (the captain's), filling the column down to the
@@ -682,6 +727,7 @@ void PlayCustom_Draw(float dt)
 	bottom = max(left, L->is_captain ? inv_y + inv_h : by + seth);
 	cu_scroll.max = max(0.0f, bottom + cu_scroll.pos + WP(24) - PAGE_BOTTOM);
 	Draw_ScrollShade(&cu_scroll, 0, CW);
+	Cu_ConfirmDraw(L, dt);   // (last: over all of it)
 }
 
 // ---------------------------------------------------------------------------
@@ -758,9 +804,13 @@ static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 	qbool head = at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT || at == CU_START;
 	if (head && QWL_API_CustomOutcome().act.busy > 0) return true;   // (one on its way: a double click's second press isn't another)
 	if (at == CU_ABORT && UI_Now() - cu_abort_t0 < CU_ABORT_HOLD) return true;   // (just in PLAY's place: PLAY pressed twice)
+	if (at == CU_CLOSE || at == CU_ABORT) {   // asked first: it ends it for everyone
+		cu_confirm.up = true;
+		cu_confirm.what = at;
+		Sound_Play(QWL_SND_TICK);
+		return true;
+	}
 	if (at == CU_LEAVE) QWL_API_CustomLeave(L->id);
-	else if (at == CU_CLOSE) QWL_API_CustomClose(L->id);
-	else if (at == CU_ABORT) QWL_API_CustomAbort(L->id);
 	else if (at == CU_START) {
 		if (L->start_blocker[0]) return true;   // (shown greyed: its reason named under the pointer)
 		QWL_API_CustomStart(L->id);
@@ -775,8 +825,18 @@ static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 		QWL_API_CustomPatch(L->id, &p);
 	}
 	else return false;
-	Sound_Play(at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
+	Sound_Play(at == CU_LEAVE ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
 	return true;
+}
+
+// The question's yes: the lobby closed, or its round ended, for everyone.
+static void Cu_ConfirmYes(const qwl_custom_t *L)
+{
+	cu_confirm.up = false;
+	if (!Cu_ConfirmStands(L) || QWL_API_CustomOutcome().act.busy > 0) return;
+	if (cu_confirm.what == CU_CLOSE) QWL_API_CustomClose(L->id);
+	else QWL_API_CustomAbort(L->id);
+	Sound_Play(QWL_SND_BACK);
 }
 
 qbool PlayCustom_Click(int id)
@@ -784,6 +844,11 @@ qbool PlayCustom_Click(int id)
 	const qwl_custom_t *L = Cu_Lobby();
 	int at = id - HIT_CU0;
 	if (L->status == QWL_CL_NONE) return false;
+	if (cu_confirm.up) {   // the question up: only its own
+		if (at == CU_CONFIRM_YES) Cu_ConfirmYes(L);
+		else if (at == CU_CONFIRM_NO) { cu_confirm.up = false; Sound_Play(QWL_SND_BACK); }
+		return true;
+	}
 	if (cu_drop && (at < CU_MODE || at > CU_FMT_LAST)) {   // a dropdown open: anywhere else shuts it
 		cu_drop = 0;
 		return true;
@@ -796,6 +861,11 @@ qbool PlayCustom_Click(int id)
 
 qbool PlayCustom_Key(int key, wchar unichar)
 {
+	if (cu_confirm.up) {   // the question has the keys: ESC no, ENTER yes
+		if (key == K_ESCAPE) { cu_confirm.up = false; Sound_Play(QWL_SND_BACK); }
+		else if (key == K_ENTER || key == KP_ENTER) Cu_ConfirmYes(Cu_Lobby());
+		return true;
+	}
 	if (cu_drop && key == K_ESCAPE) { cu_drop = 0; return true; }
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
 		int h = UI_Hover() - HIT_CU0;
@@ -816,6 +886,7 @@ qbool PlayCustom_Key(int key, wchar unichar)
 void PlayCustom_Forget(void)
 {
 	cu_drop = 0;
+	cu_confirm.up = false;
 	cu_typing = false;
 	UI_ScrollReset(&cu_scroll);
 	PlCu_SeriesForget();
