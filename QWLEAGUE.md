@@ -758,9 +758,10 @@ after 30 s. `qwl_update_mock 1-5` makes it up (dev: 1-3 at start, 4-5 the lock).
 
 The running program: Windows can't overwrite the running exe but can
 rename it, so a new exe is swapped in once all the files are in (the old
-as `.old`, removed the next start). On Linux the release carries
-`QWLeague.AppImage`, an AppImage without the art, swapped over the one the
-player runs (`$APPIMAGE`), the shareware `pak0.pak` in it; the art is in the release too, fetched into the
+as `.old`, removed the next start on Windows, replaced by the next swap
+elsewhere), and swapped back when the update's index can't be staged. On
+Linux the release carries `QWLeague.AppImage`, an AppImage without the art,
+swapped in for the one the player runs (`$APPIMAGE`), the shareware `pak0.pak` in it; the art is in the release too, fetched into the
 game folder (`~/.local/share/qwleague`), whose art `qwl_pack.c` reads once
 it holds the index. `AppRun` sets `QWL_UPDATE_BOOTSTRAP`: a first start
 (no index yet) fetches all of it.

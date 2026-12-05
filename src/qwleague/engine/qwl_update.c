@@ -19,9 +19,10 @@ unless it's the hash the API's list names (a stolen bucket key can't reach
 a player), and staged beside its file as <file>.new. The new index is
 staged last (qwleague_install.json.new): an update cut short stages none,
 and removes what it staged, so it's never half applied. The running
-program is swapped once all the files are in: on Windows the exe (it can't
-be overwritten while it runs, but can be renamed: the old as .old, gone the
-next start), on Linux the AppImage (QWLeague.AppImage in a release).
+program is swapped once all the files are in, the old one aside as .old
+(on Windows it can't be overwritten while it runs, but can be renamed; gone
+the next start there): the exe, or on Linux the AppImage (QWLeague.AppImage
+in a release).
 
 Then the screen has the client quit and start itself again
 (QWL_Update_Restart), and that start puts the staged files in place before
@@ -57,7 +58,7 @@ extern char **environ;
 #endif
 
 #define UPDATE_STAGED      ".new"                    // a file (and the index) fetched, not in place yet
-#define UPDATE_OLD_EXE     ".old"                    // the exe swapped out, removed the next start
+#define UPDATE_OLD_EXE     ".old"                    // the exe swapped out (Windows: removed the next start; elsewhere the next swap's)
 #define UPDATE_MANIFEST    ((size_t)1 << 20)         // the API's manifest at most (4096 files, ~500 KB)
 #define UPDATE_FILE_MAX    ((int64_t)1 << 31)        // a file fetched at most (the biggest is a few hundred MB)
 #define UPDATE_NOTES       8                         // what Apply has to say
@@ -432,25 +433,40 @@ static qbool Fetch(const check_job_t *job, fetch_t *f, const qwlu_file_t *wf, ch
 	return true;
 }
 
-// The staged program swapped for the running one. Windows lets a running
-// exe be renamed but not overwritten: the running one aside as <exe>.old
-// (gone the next start), the new one into its name, the running one back
-// when it can't be. Elsewhere the new one simply replaces it (the running
-// one keeps its own copy till it quits), able to run.
+// The exe's staged name and its .old one (each MAX_OSPATH); false when they
+// don't fit.
+static qbool ExePaths(const char *exe, char *staged, char *old_exe)
+{
+	return snprintf(staged, MAX_OSPATH, "%s" UPDATE_STAGED, exe) < MAX_OSPATH
+	    && snprintf(old_exe, MAX_OSPATH, "%s" UPDATE_OLD_EXE, exe) < MAX_OSPATH;
+}
+
+// The staged program swapped for the running one: the running one aside as
+// <exe>.old (Windows lets a running exe be renamed but not overwritten;
+// removed the next start there, replaced by the next swap elsewhere), the
+// new one into its name, able to run; the running one back when it can't
+// be. Each move retried a moment while something (a virus scanner) has the
+// file open (QWL_Host_ReplaceFile).
 static qbool SwapExe(const char *exe)
 {
 	char staged[MAX_OSPATH], old_exe[MAX_OSPATH];
-	if (snprintf(staged, sizeof(staged), "%s" UPDATE_STAGED, exe) >= (int)sizeof(staged)
-	    || snprintf(old_exe, sizeof(old_exe), "%s" UPDATE_OLD_EXE, exe) >= (int)sizeof(old_exe)) return false;
-#ifdef _WIN32
-	remove(old_exe);   // (an earlier swap's, if it's still there)
-	if (rename(exe, old_exe) != 0) return false;
-	if (rename(staged, exe) == 0) return true;
-	rename(old_exe, exe);   // (back as it was)
-	return false;
-#else
-	return chmod(staged, 0755) == 0 && rename(staged, exe) == 0;
+	if (!ExePaths(exe, staged, old_exe)) return false;
+#ifndef _WIN32
+	if (chmod(staged, 0755) != 0) return false;
 #endif
+	if (!QWL_Host_ReplaceFile(exe, old_exe)) return false;   // (over an earlier swap's, if it's still there)
+	if (QWL_Host_ReplaceFile(staged, exe)) return true;
+	QWL_Host_ReplaceFile(old_exe, exe);   // (back as it was; failing that, the next start's check fetches it again)
+	return false;
+}
+
+// SwapExe undone, when what goes with the new exe couldn't be staged: the new
+// one back to its staged name, the running one (.old) back into its own.
+static void UnswapExe(const char *exe)
+{
+	char staged[MAX_OSPATH], old_exe[MAX_OSPATH];
+	if (ExePaths(exe, staged, old_exe) && QWL_Host_ReplaceFile(exe, staged))
+		QWL_Host_ReplaceFile(old_exe, exe);   // (failing, no exe: the next start can't; as SwapExe's own way back)
 }
 
 // The first n of want's changed files' staged copies removed (an update
@@ -466,7 +482,8 @@ static void Unstage(const check_job_t *job, const qwlu_release_t *want, const in
 
 // The files of want that have hasn't, fetched and staged; the running exe
 // among them swapped in once they're all in (a fetch cut short leaves the
-// running one); then want's index staged (its text), last. False, why in
+// running one); then want's index staged (its text), last, the exe swapped
+// back when it can't be. Failed, nothing of it is left staged. False, why in
 // (why, whyn).
 static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const qwlu_release_t *want, const char *text,
                       char *why, size_t whyn)
@@ -501,17 +518,18 @@ static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const 
 		f.before += wf->size;
 		if (IsRunningExe(job, wf)) exe = changed[i];
 	}
-	if (!ok) Unstage(job, want, changed, i);
-	free(changed);
 	if (ok && exe >= 0 && !SwapExe(job->exe)) {
 		snprintf(why, whyn, "The new %s couldn't be swapped in.", want->files[exe].path);
 		ok = false;
 	}
-	if (ok && (!GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index))
-	           || !WriteWhole(staged_index, text, strlen(text)))) {
+	else if (ok && (!GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index))
+	                || !WriteWhole(staged_index, text, strlen(text)))) {
+		if (exe >= 0) UnswapExe(job->exe);   // (the new exe with nothing of its release staged: not that)
 		strlcpy(why, "The update's index couldn't be saved.", whyn);   // (the next start's check fetches what's missing)
 		ok = false;
 	}
+	if (!ok) Unstage(job, want, changed, i);   // (what was fetched, or all of it: none of it applied)
+	free(changed);
 	return ok;
 }
 
