@@ -10,7 +10,9 @@ team's voice is joined by itself — a team mode's (qwl_voice_auto 1), or any
 match's (2) — and kept through the series; when it's over (finished), a
 minute more for the GGs, then out; called off (aborted), or signed out, out
 at once. Leave by hand, or be put out (kicked, replaced), and it leaves that
-match be. Siblings and the unit's shape: qwl_voice_internal.h; the public
+match be. The mic starts muted (qwl_voice_mute 1): heard only once you
+unmute it (the match's mic button, its key, SETTINGS' VOICE), an opt-in.
+Siblings and the unit's shape: qwl_voice_internal.h; the public
 calls: qwl_voice.h.
 
 The main thread never touches the devices, the codec or the socket: it writes
@@ -56,7 +58,7 @@ cvar_t qwl_voice_agc      = { "qwl_voice_agc", "1" };
 cvar_t qwl_voice_bitrate  = { "qwl_voice_bitrate", "40" };
 cvar_t qwl_voice_input    = { "qwl_voice_input", "" };
 cvar_t qwl_voice_output   = { "qwl_voice_output", "" };
-cvar_t qwl_voice_mute     = { "qwl_voice_mute", "0" };
+cvar_t qwl_voice_mute     = { "qwl_voice_mute", "1" };   // (you hear your team from the first match; you're heard once you unmute)
 cvar_t qwl_voice_deafen   = { "qwl_voice_deafen", "0" };
 cvar_t qwl_voice_hearself = { "qwl_voice_hearself", "0" };
 cvar_t qwl_voice_auto     = { "qwl_voice_auto", "1" };
