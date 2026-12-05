@@ -120,6 +120,22 @@ static void Si_MockState(qwl_auth_t *a, const qwl_me_t **me, qwl_me_t *mine)
 	*me = mine;
 }
 
+// A key into field e: a Latin-1 character (U+00A0-U+00FF, the fields take
+// them: Si_Field) kept at the caret as its byte, as a pasted one is (Login_Utf8
+// sends both as UTF-8; the email's drawn as '?', a byte a glyph, the caret
+// where it was); anything else as the edit box takes it.
+static void Login_Type(CEditBox *e, int key, wchar unichar)
+{
+	size_t len = strlen(e->text);
+	if (unichar < 0xA0 || unichar > 0xFF) {
+		CEditBox_Key(e, key, unichar);
+		return;
+	}
+	if (len >= e->max || e->pos > len) return;
+	memmove(e->text + e->pos + 1, e->text + e->pos, len - e->pos + 1);
+	e->text[e->pos++] = (char)unichar;
+}
+
 // Keys while the sign-in is up. True = consumed.
 qbool Login_Key(int key, wchar unichar)
 {
@@ -132,7 +148,7 @@ qbool Login_Key(int key, wchar unichar)
 			if (key == K_TAB || key == K_UPARROW || key == K_DOWNARROW) login_focus ^= 1;
 			else if (key == K_ENTER || key == KP_ENTER) Si_MockSubmit();
 			else {
-				CEditBox_Key(login_focus ? &login_pass : &login_email, key, unichar);
+				Login_Type(login_focus ? &login_pass : &login_email, key, unichar);
 				login_hint[0] = '\0';
 			}
 		}
@@ -161,7 +177,7 @@ qbool Login_Key(int key, wchar unichar)
 			Login_Submit();
 			return true;
 		default:
-			CEditBox_Key(login_focus ? &login_pass : &login_email, key, unichar);
+			Login_Type(login_focus ? &login_pass : &login_email, key, unichar);
 			login_hint[0] = '\0';
 			return true;
 	}
@@ -202,6 +218,7 @@ static double si_logo_at;     // the logo ours since (the splash gone)
 static void Si_Field(int id, qwl_rect_t r, const char *label, int which)
 {
 	qbool focused = login_focus == which;
+	if (focused) QWL_Host_TextLatin1();   // (typed accents: kept as Latin-1, sent as UTF-8)
 	Si_Text(r.x, r.y - 14, Si_Display(10, 0.3f, focused ? COL_FG_2 : COL_FG_DIM), HA_LEFT, r.x, label);
 	UI_TextLine(id, r, which ? &login_pass : &login_email, focused, which ? FIELD_SECRET : FIELD_PLAIN);
 }

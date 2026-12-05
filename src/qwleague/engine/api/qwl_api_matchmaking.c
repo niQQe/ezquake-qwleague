@@ -11,6 +11,8 @@ the shared machinery: qwl_api_internal.h.
 #include "qwl_api_internal.h"
 #include "qwl_host.h"
 
+#include <SDL_timer.h>
+
 // Polled as the website does (frontend matchmaking.svelte.ts): the heartbeat
 // keeps a search alive (the server drops one unheard for 90 s) and says when
 // it's matched; the match itself is fetched every second while it forms.
@@ -25,13 +27,16 @@ the shared machinery: qwl_api_internal.h.
 #define MM_BEAT_IDLE       8.0   // ...and idle (it finds a search begun on the website)
 #define MM_SESSION_FORMING 1.0   // the match while it forms...
 #define MM_SESSION_ACTIVE  3.0   // ...and once it's on...
-#define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it
+#define MM_SESSION_DUE     0.25  // ...and round a deadline everyone's watching (the vote's: its draw), from this before it...
+#define MM_SESSION_DUE_FOR 5.0   // ...to this after it (the draw still not in: back to forming's pace, the stall said)
+#define MM_FETCH_FLOOR     0.25  // either fetched no sooner than this after it last began, however often it's made due
 #define MM_DUE             -1000.0   // (a fetch's last time: due now)
 #define MM_DOUBT_GAP       15.0   // a request refused for its session: who you are asked again, at most this often
 
 // All of it under qwla_mutex.
 static qwl_mm_t mm;
 static double   mm_beat_at = MM_DUE, mm_session_at = MM_DUE;   // when each was last fetched
+static double   mm_beat_sent = MM_DUE, mm_session_sent = MM_DUE;   // ...and last begun (MM_FETCH_FLOOR)
 static qbool    mm_beat_busy, mm_session_busy;                 // ...one of each at a time
 static int      mm_edits;                 // writes made (and account changes): a fetch begun before one is stale
 static int      mm_my_id;                 // who you are, as the match's GET says
@@ -416,8 +421,11 @@ static int MM_Session_Job(void *p)
 #define MM_JOIN "/api/queue/join"
 #define MM_LEAVE "/api/queue/leave"
 #define MM_HOME "/api/me/matchmaking"
-// body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "")
-typedef struct { char path[64]; char *body; int about; char continent[8]; } mm_act_t;
+#define MM_READY_TRIES 3        // a ready lost to the network or a 5xx is sent again, up to this in all...
+#define MM_READY_GAP_MS 750     // ...this apart, while its check is still open
+// body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "");
+// tries: sends so far (a ready's)
+typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; } mm_act_t;
 static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the five below
 static int      mm_act_head, mm_act_n;
 static qbool    mm_act_running;
@@ -498,6 +506,30 @@ static void MM_HomeDone(const char *body)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// Whether a ready for match `about` still has a check to answer: the same
+// account's, that match's, not declined, its window open a gap longer. Under
+// qwla_mutex.
+static qbool MM_ReadyOpenLocked(int about, unsigned owner)
+{
+	if (owner != mm_owner || about != mm.session_id || about == mm_declined || mm.status != QWL_SS_READY_CHECK) return false;
+	return !mm.ready_deadline || Sys_DoubleTime() < mm.ready_deadline - MM_READY_GAP_MS / 1000.0;
+}
+
+// Whether the ready `a`, its send failed with `status` (<= 0: no answer), is
+// sent again: lost (no answer, a 5xx), its check still open, the queue not
+// full. Queued again if so (taken, checked again: a decline may go first).
+// Under qwla_mutex.
+static qbool MM_ReadyAgainLocked(const mm_act_t *a, long status, unsigned owner)
+{
+	size_t n = strlen(a->path);
+	if (status > 0 && status < 500) return false;   // refused: said, not argued with
+	if (n < 6 || strcmp(a->path + n - 6, "/ready") || a->tries >= MM_READY_TRIES) return false;
+	if (!MM_ReadyOpenLocked(a->about, owner) || mm_act_n == MM_ACTS) return false;
+	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS] = *a;   // (body NULL: a ready's none)
+	mm_act_n++;
+	return true;
+}
+
 static int MM_Act_Job(void *p)
 {
 	static char buf[QWLA_RESP_MAX * 2];   // (one at a time: mm_act_running)
@@ -518,6 +550,10 @@ static int MM_Act_Job(void *p)
 		mm_act_head = (mm_act_head + 1) % MM_ACTS;
 		mm_act_n--;
 		owner = mm_owner;
+		if (a.tries && !MM_ReadyOpenLocked(a.about, owner)) {   // a ready again, its check over meanwhile: not sent
+			SDL_UnlockMutex(qwla_mutex);
+			continue;
+		}
 		SDL_UnlockMutex(qwla_mutex);
 		if (!strcmp(a.path, MM_JOIN) && !MM_JoinReady(a.continent, err, sizeof(err))) {
 			SDL_LockMutex(qwla_mutex);
@@ -528,6 +564,14 @@ static int MM_Act_Job(void *p)
 		}
 		status = QWLA_Request("POST", a.path, a.body ? a.body : "{}", true, &out, NULL, err, sizeof(err));
 		got = Sys_DoubleTime();
+		a.tries++;
+		if (status != 200 && !a.body) {
+			qbool again;
+			SDL_LockMutex(qwla_mutex);
+			again = MM_ReadyAgainLocked(&a, status, owner);
+			SDL_UnlockMutex(qwla_mutex);
+			if (again) { SDL_Delay(MM_READY_GAP_MS); continue; }
+		}
 		if (!strcmp(a.path, MM_HOME)) MM_HomeDone(status == 200 ? buf : NULL);   // (its answer's your session, not the match's)
 		else if (status == 200) root = json_loads(buf, 0, &jerr);
 		SDL_LockMutex(qwla_mutex);
@@ -569,6 +613,7 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 	a->body = body;
 	a->about = about;
 	strlcpy(a->continent, continent, sizeof(a->continent));
+	a->tries = 0;
 	mm_act_n++;
 	if (mm_act_running) return;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
@@ -594,7 +639,7 @@ static void MM_Reset(void)
 	mm.gen = ++qwla_snap_gen;
 	mm_my_id = mm_declined = 0;
 	mm_edits++;
-	mm_beat_at = mm_session_at = MM_DUE;
+	mm_beat_at = mm_session_at = mm_beat_sent = mm_session_sent = MM_DUE;
 	mm_owner = MM_Owner();
 }
 
@@ -607,16 +652,22 @@ void QWL_API_Frame(void)
 	int full_n;
 	qbool due, me_stale;
 	SDL_LockMutex(qwla_mutex);
-	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE;   // (the draw any moment)
+	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE
+	      && now < mm.vote_deadline + MM_SESSION_DUE_FOR;   // (the draw any moment)
 	if (MM_Owner() != mm_owner) MM_Reset();   // signed in, out, or as someone else
 	if (qwla_session[0] && !mm_act_running && !mm_act_n) {   // (a write on its way: no fetch till its answer, which re-arms them — one begun before it would still read the old)
-		if (!mm_beat_busy && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)
-		    && QWLA_Submit(MM_Beat_Job, (void *)(intptr_t)mm_edits))
+		if (!mm_beat_busy && now - mm_beat_sent >= MM_FETCH_FLOOR
+		    && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)
+		    && QWLA_Submit(MM_Beat_Job, (void *)(intptr_t)mm_edits)) {
 			mm_beat_busy = true;
-		if (mm.phase == QWL_MM_MATCH && !mm_session_busy
+			mm_beat_sent = now;
+		}
+		if (mm.phase == QWL_MM_MATCH && !mm_session_busy && now - mm_session_sent >= MM_FETCH_FLOOR
 		    && now - mm_session_at > (due ? MM_SESSION_DUE : mm.status == QWL_SS_ACTIVE ? MM_SESSION_ACTIVE : MM_SESSION_FORMING)
-		    && QWLA_Submit(MM_Session_Job, NULL))
+		    && QWLA_Submit(MM_Session_Job, NULL)) {
 			mm_session_busy = true;
+			mm_session_sent = now;
+		}
 	}
 	full = mm_full;
 	full_n = mm_full_n;

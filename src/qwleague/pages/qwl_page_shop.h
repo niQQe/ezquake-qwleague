@@ -73,6 +73,7 @@ extern const shop_cat_t shop_cats[SHOP_CATS];   // covers, frames, avatars, lega
 int   Shop_Count(shop_filter_t want, int *owned);
 int   Shop_Pick(shop_filter_t want, int *out, int n);
 int   Shop_Slot(int *slot, int ci);
+int   Shop_Price(const qwl_item_t *it);   // what it costs: the server's price once in (QWL_API_Price), else the catalog's
 float Shop_Native(float px);
 void  Shop_CoverCard(qwl_rect_t r, int ci, qbool live);
 void  Shop_OwnedTag(float x, float y, float s, qbool worn);

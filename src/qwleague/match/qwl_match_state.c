@@ -35,7 +35,8 @@ flow's views read it.
 #define MS_ABORT_HOLD    2.0      // a match called off: where you stood held this long for the heartbeat's word (searching again, or not)
 #define MS_READY_STALL   10.0     // the way in stalled (ESC steps out of it): the ready check this long past its time, still on...
 #define MS_DRAW_STALL    15.0     // ...the vote this long past its time, no draw...
-#define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up
+#define MS_SPAWN_STALL   40.0     // ...the draw in this long, its server not up...
+#define MS_CONNECT_STALL 30.0     // ...or joined this long, connected but never in its game (nothing downloading)
 #define MS_KTX_PROTO     1        // userinfo `qwl` on its server: this client, as KTX knows it (its epilogue; 1: the first)
 #define MS_END_WAIT      5.0      // the series over (the server's word) with no map's end seen here: VICTORY / DEFEAT from its word after this
 
@@ -251,6 +252,8 @@ const char *Match_Stalled(void)
 	else if (qstate == Q_READY && mm.ready_deadline && now - mm.ready_deadline > MS_READY_STALL) why = "STILL WAITING ON THE SERVER";
 	else if (mm.status == QWL_SS_BANNING && mm.vote_deadline && now - mm.vote_deadline > MS_DRAW_STALL) why = "STILL WAITING FOR THE DRAW";
 	else if (drawn_real && mm.status != QWL_SS_ACTIVE && curtime - drawn_real > MS_SPAWN_STALL) why = "ITS SERVER IS TAKING A WHILE";
+	else if (joined_for == mm.session_id && cls.state > ca_disconnected && cls.state < ca_active && !cls.download
+		&& curtime - joined_real > MS_CONNECT_STALL) why = "STILL CONNECTING TO ITS SERVER";
 	if (!why) return "";
 	left = mm.status == QWL_SS_ACTIVE ? Server_JoinLeft() : -1;
 	return left >= 0 ? va("%s  -  JOIN WITHIN %s  -  ESC TO WAIT IN THE MENU", why, FmtClock(left)) : va("%s  -  ESC TO WAIT IN THE MENU", why);
@@ -679,7 +682,7 @@ void Match_QueueAct(void)
 	}
 }
 
-// The match found, declined (its modal's DECLINE, or BACKSPACE): the server's, else the mock's.
+// The match found, declined (its modal's DECLINE): the server's, else the mock's.
 void Match_QueueDecline(void)
 {
 	if (qstate != Q_FOUND) return;

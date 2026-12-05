@@ -192,6 +192,24 @@ static void TFixRounds(void)
 	Fake_Answer(NULL, 0);
 }
 
+// A tournament's slug as long as the tournament list holds (63 characters):
+// whole wherever another answer names it (a cut one 404s).
+static void LongSlug(void)
+{
+	static qwl_cupcoming_t up;
+	static const char slug[] = "the-quakeworld-winter-championship-twenty-twenty-seven-division";
+	char body[256];
+	CHECK(sizeof(slug) == sizeof(((qwl_tourn_t *)0)->slug) && sizeof(up.items[0].tslug) == sizeof(slug));
+	CHECK(snprintf(body, sizeof(body), "{\"items\":[{\"type\":\"official\",\"fixture_id\":5,\"tournament\":{\"slug\":\"%s\"}}]}", slug)
+	      < (int)sizeof(body));
+	Answer(body);
+	GET(QWL_API_ClanUpcoming(9901, &up));
+	READY(up);
+	CHECK(up.count == 1);
+	CHECK_STR(up.items[0].tslug, slug);
+	Fake_Answer(NULL, 0);
+}
+
 // A player still in placement, as each read says it: a ladder row unranked
 // (its points unsent: none), a mode played but unplaced (no points: not
 // placed), a report's player whose series was their last placement game.
@@ -405,6 +423,13 @@ static void Events(void)
 	GET(QWL_API_Tournament("t", &td));
 	READY(td);
 	CHECK(td.div_count == Len("tournament", "divisions", QWL_TDIV_MAX));
+	{   // a pool past the table: kept to it, and said (QWL_TableFull)
+		int full = qwl_test_table_full;
+		Answer("{\"map_pool\":[\"m1\",\"m2\",\"m3\",\"m4\",\"m5\",\"m6\",\"m7\",\"m8\",\"m9\"]}");
+		GET(QWL_API_Tournament("pool9", &td));
+		CHECK(td.map_count == QWL_TPOOL_MAX && qwl_test_table_full > full);
+		Fake_Answer(NULL, 0);
+	}
 	GET(QWL_API_TStandings("t", td.div_count ? td.divs[0].id : 0, &st));
 	READY(st);
 	CHECK(st.count == Len("standings", "standings", QWL_TTEAM_MAX));
@@ -433,6 +458,43 @@ static void Events(void)
 	GET(QWL_API_SystemMessage(&sys));
 	READY(sys);
 	CHECK(sys.text[0] == '\0');   // (none up: the fixture's message is null)
+}
+
+// The shop's prices (GET /api/shop/packs' catalog) over the mirror's: the
+// mirror's till the list is in, and for an item it doesn't price (or prices
+// with something that isn't a whole number in range).
+static void ShopPrices(void)
+{
+	CHECK(QWL_API_Price("cover-7", 1) == 1);
+	GET(QWL_API_Price("cover-7", 1));
+	CHECK(QWL_API_Price("cover-7", 1) == 3500 && QWL_API_Price("frame-volt", 1) == 12000 && QWL_API_Price("avatar-12", 1) == 2000);
+	CHECK(QWL_API_Price("cover-8", 1) == 1 && QWL_API_Price("cover-bad", 1) == 1 && QWL_API_Price("cover-neg", 1) == 1);
+	CHECK(QWL_API_Price("cover-huge", 1) == 1 && QWL_API_Price("cover-an-id-far-too-long-for-any-item-there-is", 1) == 1);
+	CHECK(QWL_API_Price(NULL, 7) == 7);
+}
+
+// A purchase's answer is in the account's snapshot at once (owned, the
+// balance after), before the refetch it asks for lands: BUY isn't offered
+// again meanwhile. A failed one changes nothing.
+static void ShopBought(void)
+{
+	static const char bought[] = "{\"ok\":true,\"cosmetic_id\":\"cover-8\",\"kind\":\"cover\",\"price\":3500,\"runes\":120}";
+	Answer(bought);
+	Fake_AnswerStatus(402);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(!QWL_API_Owns("cover-8") && QWL_API_Runes() == 350);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch it asked for: the fixture's again)
+	Answer(bought);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(QWL_API_Action(NULL, 0) == QWL_ACT_OK);
+	CHECK(QWL_API_Owns("cover-8") && QWL_API_Owns("cover-7") && QWL_API_Runes() == 120);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch asked for: the fixture's again)
 }
 
 // A match's payout (GET /api/shop/reward/<id>) against its fixture; what isn't
@@ -528,6 +590,8 @@ static void Rules(void)
 	GET(QWL_API_Runes());
 	CHECK(QWL_API_Runes() == 350);
 	CHECK(QWL_API_Owns("cover-7") && !QWL_API_Owns("cover-8"));
+	ShopPrices();
+	ShopBought();
 	Reward();
 
 	// a cut answer: refused (FAILED), never half a snapshot
@@ -1241,6 +1305,39 @@ static void Session(void)
 	json_decref(r);
 }
 
+// READY lost to the network or a 5xx: sent again while its check is open,
+// MM_READY_TRIES (3) in all; refused (a 4xx): sent once. The match is read
+// at the clock's now, so its ready deadline is an hour off.
+static void ReadyAgain(void)
+{
+	static qwl_mm_t m;
+	json_t *r = Session_Fixture();
+	int before;
+	CHECK(r != NULL);
+	if (!r) return;
+	json_object_set_new(r, "id", json_integer(777001));   // (one no earlier test declined)
+	json_object_set_new(r, "status", json_string("ready_check"));
+	json_object_set_new(r, "ready_deadline", json_real(Num(r, "now") + 3600));
+	SDL_LockMutex(qwla_mutex);
+	QWLA_MMSession(r, Sys_DoubleTime());
+	SDL_UnlockMutex(qwla_mutex);
+	json_decref(r);
+	QWL_API_Matchmaking(&m);
+	CHECK(m.session_id == 777001 && m.status == QWL_SS_READY_CHECK);
+	Answer("{}");
+	Fake_AnswerStatus(503);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 3);
+	Fake_AnswerStatus(409);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 1);
+	Fake_Answer(NULL, 0);
+}
+
 // A heartbeat's answer (r's JSON text) as the matchmaking snapshot, at
 // `got` = 1000 on the PC's clock.
 static void Beat(const char *text, qwl_mm_t *out)
@@ -1332,8 +1429,17 @@ static void ClipSave(void)
 	CHECK_STR(body ? json_string_value(json_object_get(body, "perspective")) : "", "Player 1");
 	if (body) json_decref(body);
 	Fake_Answer(NULL, 0);
-	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again)
+	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again, not yet: its last fetch was just now, QWLA_FLOOR)
 	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 1);
+	{
+		double until = Sys_DoubleTime() + 2;
+		while (Fake_Requests() <= requests + 1 && Sys_DoubleTime() < until) {   // (...once it's past)
+			QWL_API_Clips(NULL, "new", "", &clips);
+			Fake_Drain();
+			SDL_Delay(5);
+		}
+	}
 	CHECK(Fake_Requests() > requests + 1);
 
 	// the server's word on a duplicate, ours on a 404, an answer without an id a failure
@@ -1790,6 +1896,7 @@ int main(int argc, char **argv)
 		Player();
 		CareerHostile();
 		TFixRounds();
+		LongSlug();
 		Placement();
 		Events();
 		Rules();
@@ -1807,6 +1914,7 @@ int main(int argc, char **argv)
 		Play();
 		ClanTabs();
 		Heartbeat();
+		ReadyAgain();
 		VoiceTicket();
 	}
 	return QWL_TEST_END();

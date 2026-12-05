@@ -35,6 +35,7 @@ static const char *const cu_fmt_names[CU_FMTS] = { "BEST OF  -  MOST MAPS WINS",
 #define CU_DOT_TILE WP(80)    // the dot grid's tile (8 dots across: the web's 10 px apart)
 #define CU_DOT_A    0.08f     // ...its dots this strong
 #define CU_SEARCH_DELAY 0.25  // typing stopped this long: the search asked
+#define CU_ABORT_HOLD 1.0     // ABORT ROUND takes no click till it's shown this long (it comes up where PLAY was)
 
 TRANSIENT static qwl_custom_t   cu_lobby;
 TRANSIENT static qwl_cl_cands_t cu_cands;
@@ -46,7 +47,8 @@ TRANSIENT static qbool cu_typing, cu_search_ready;
 TRANSIENT static char cu_query[QWL_CL_QUERY + 1];   // ...what's been asked
 TRANSIENT static double cu_typed_at;
 TRANSIENT static int  cu_want_mode = -1;     // the card pressed on a mode: the lobby set to it once it's yours
-TRANSIENT static int  cu_member[QWL_CL_MEMBERS];   // a member's index, by its hit slot this frame
+TRANSIENT static int  cu_member[QWL_CL_MEMBERS];   // a member's user, by its hit slot as drawn (a refetch before the click can't move it)
+TRANSIENT static double cu_abort_t0;        // since when ABORT ROUND shows (UI_Now; 0: it doesn't), PLAY's double click kept off it
 TRANSIENT static int  cu_cand[QWL_CL_FOUND];       // a candidate's user, by its row
 
 static const qwl_custom_t *Cu_Lobby(void)
@@ -187,6 +189,8 @@ static void Draw_CuHead(qwl_rect_t r, const qwl_custom_t *L, int n)
 	Cu_Summary(r.x, sy, L, n);
 
 	// its buttons, from the right: PLAY (or BACK TO LOBBY), CLOSE LOBBY, LEAVE
+	if (L->status != QWL_CL_IN_ROUND || !L->is_captain) cu_abort_t0 = 0;
+	else if (!cu_abort_t0) cu_abort_t0 = UI_Now();
 	if (L->status == QWL_CL_IN_ROUND) {
 		if (L->is_captain) {
 			x -= WP(200);
@@ -259,7 +263,7 @@ static void Draw_CuSlot(qwl_rect_t r, const qwl_custom_t *L, int mi, int slot, q
 	float av = WP(56), cy = r.y + r.h / 2, ab = WP(28), x = r.x + WP(12) + av + WP(14);
 	int acts[4] = { CU_SWAP0 + slot, CU_BENCH0 + slot, CU_CAPT0 + slot, CU_KICK0 + slot };
 	ct.track = 0.2f; nt.track = 0.04f;
-	cu_member[slot] = mi;
+	cu_member[slot] = m->user_id;
 	UI_NineSliceTint(r, CU_RAD, "rr-white", COL_SURFACE, 1.0f);
 	UI_WashLeft(r, CU_RAD, tc, 0.14f, r.w * 0.7f);
 	UI_NineSliceTint(r, CU_RAD, "rim-white", ColorMix(COL_BORDER, tc, 0.35f), 1.0f);
@@ -386,7 +390,7 @@ static float Draw_CuWaiting(qwl_rect_t r, const qwl_custom_t *L, int *slot)
 		int s;
 		if (m->seat != QWL_SEAT_BENCH) continue;
 		s = (*slot)++;
-		cu_member[s] = i;
+		cu_member[s] = m->user_id;
 		if (mine) extra = WP(150) + (m->user_id != Me_Now()->id ? ab + WP(4) : 0);
 		if (x + WP(240) + extra > r.x + r.w && x > r.x + WP(12)) { x = r.x + WP(12); y += CU_CHIPS_ROW; rows++; }
 		chip.name = m->username;
@@ -707,8 +711,7 @@ static qbool Cu_ClickMember(const qwl_custom_t *L, int at)
 	if (at < CU_SWAP0 || at >= CU_REVOKE0) return false;
 	kind = (at - CU_SWAP0) / QWL_CL_MEMBERS;
 	s = (at - CU_SWAP0) % QWL_CL_MEMBERS;
-	if (cu_member[s] < 0 || cu_member[s] >= L->member_n) return true;
-	m = &L->members[cu_member[s]];
+	if (!(m = Cu_Member(L, cu_member[s]))) return true;   // (gone since it was drawn)
 	switch (kind) {
 		case 0: QWL_API_CustomSeat(L->id, m->user_id, m->seat == QWL_SEAT_TEAM1 ? QWL_SEAT_TEAM2 : QWL_SEAT_TEAM1); break;
 		case 1: QWL_API_CustomSeat(L->id, m->user_id, QWL_SEAT_BENCH); break;
@@ -752,6 +755,9 @@ static qbool Cu_ClickDrop(const qwl_custom_t *L, int at)
 static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 {
 	qwl_cl_patch_t p;
+	qbool head = at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT || at == CU_START;
+	if (head && QWL_API_CustomOutcome().act.busy > 0) return true;   // (one on its way: a double click's second press isn't another)
+	if (at == CU_ABORT && UI_Now() - cu_abort_t0 < CU_ABORT_HOLD) return true;   // (just in PLAY's place: PLAY pressed twice)
 	if (at == CU_LEAVE) QWL_API_CustomLeave(L->id);
 	else if (at == CU_CLOSE) QWL_API_CustomClose(L->id);
 	else if (at == CU_ABORT) QWL_API_CustomAbort(L->id);

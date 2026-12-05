@@ -155,6 +155,9 @@ void Draw_Slide(int i);
 
 // ---- qwl_setup_util.c (any thread)
 
+// A Windows DLL (name, e.g. L"winhttp.dll") loaded from System32 only, never
+// from Setup's own folder; NULL when it can't be. Kept loaded till the exit.
+HMODULE Setup_SystemDll(const wchar_t *name);
 // UTF-8 into wide (dst, n): false when it doesn't fit.
 qbool Setup_Wide(const char *s, wchar_t *dst, size_t n);
 // Wide into UTF-8 (dst, n), cut short if it must (for showing only).

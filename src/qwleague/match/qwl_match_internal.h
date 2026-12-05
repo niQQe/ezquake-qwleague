@@ -303,7 +303,7 @@ float MatchFx_KitRadius(qwl_rect_t slot);   // ...its corners' radius (a talker'
 typedef enum { RC_FRAGS, RC_DEATHS, RC_DMG, RC_EWEP, RC_RA, RC_YA, RC_GA, RC_MH, RC_QUAD, RC_PENT, RC_RING, RC_COUNT } qwl_result_col_t;
 typedef struct {
 	char  name[40], avatar[64];
-	int   team, stat[RC_COUNT];   // team: 1 yours, 2 theirs; a stat -1: not known (the client isn't sent it)
+	int   team, stat[RC_COUNT];   // team: 1 yours, 2 theirs; a stat -1: not known (not sent; frags always are, below 0 too)
 	int   top, bottom;            // their shirt and pants as the game has them (0-13; -1: not known)
 	qbool me;
 } qwl_result_player_t;

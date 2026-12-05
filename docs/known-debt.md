@@ -126,6 +126,13 @@ Counts are as of this file's last edit.
   string (17) made to match. The threat that counts, a copy of the session
   file, is closed (DPAPI).
 
+- **A broken PNG decoded on a picture worker prints from it:** upstream's
+  libpng handlers (`Image_PngErrorHandler` / `Image_PngWarningHandler`,
+  `image.c`) call `Com_Printf` / `Con_Printf`, which aren't thread-safe
+  (§15), when `R_DecodeImageFile` (`qwl_picload.c`'s workers) meets one.
+  No crash (the handler unwinds, the picture is none); a fix is upstream's
+  handler printing only on the main thread.
+
 **Style, headers, logging**
 - **Accepted: the series' end's run is timed on `curtime`**
   (`qwl_match_after.c`), not a UI clock (§20). It waits on the engine: the

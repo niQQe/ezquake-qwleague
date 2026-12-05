@@ -911,9 +911,9 @@ void R_BuildLightmaps(void)
 	gl_invlightmaps = R_UseImmediateOpenGL();
 
 	r_framecount = 1;		// no dlightcache
-	for (j = 1; j < MAX_MODELS; j++) {
+	for (j = 1; j < MAX_MODELS && cl.model_name[j][0]; j++) {   // QWLeague: to the list's end, past a hole
 		if (!(m = cl.model_precache[j])) {
-			break;
+			continue;   // QWLeague: a demo's model we lack (cl_parse.c skips it)
 		}
 		if (m->name[0] == '*') {
 			continue;
@@ -1049,9 +1049,9 @@ void R_ForceReloadLightMaps(void)
 
 	Com_DPrintf("forcing of reloading all light maps!\n");
 
-	for (j = 1; j < MAX_MODELS; j++) {
+	for (j = 1; j < MAX_MODELS && cl.model_name[j][0]; j++) {   // QWLeague: to the list's end, past a hole
 		if (!(m = cl.model_precache[j])) {
-			break;
+			continue;   // QWLeague: a demo's model we lack (cl_parse.c skips it)
 		}
 
 		if (m->name[0] == '*') {

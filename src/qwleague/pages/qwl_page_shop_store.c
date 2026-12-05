@@ -81,7 +81,10 @@ static void Draw_LandHero(qwl_rect_t r, int *slot)
 	qwl_rect_t btn = Rect(x, r.y + r.h - 36 - 42, 210, 42);
 	int ci[HERO_CARDS], n = Shop_Pick(ShopF_Premium, ci, HERO_CARDS), i, from = 0;
 
-	for (i = 0; i < n; i++) if (!from || qwl_catalog[ci[i]].price < from) from = qwl_catalog[ci[i]].price;
+	for (i = 0; i < n; i++) {
+		int price = Shop_Price(&qwl_catalog[ci[i]]);
+		if (!from || price < from) from = price;
+	}
 	UI_Drop(r, 26, 0.6f);
 	UI_NineSliceTint(r, rad, "rr-white", COL_PCARD, 1.0f);
 	Shop_Facets(r, rad);   // the covers page's vault's moving facets

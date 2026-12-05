@@ -20,16 +20,22 @@ typedef char set_hits_fit[(int)HIT_SCHOOSE_LAST < (int)QWL_HITS_RECENT ? 1 : -1]
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
-#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups)
+#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups): the dev build's only
 #define SET_DEV_VFX   0
 #define SET_DEV_VOICE 1
+#ifdef QWL_HOT
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
+#else
+#define SET_TAB_COUNT SET_DEV           // all of them, the top bar's (a release's: no DEV)
+#endif
 #define SET_GROUPS_MAX (HIT_SUBNAV_LAST - HIT_SUBNAV0 + 1)   // a category's groups at most: the sub-bar's tabs (its label NULL ends them early)
 static qbool    set_choose = true; // the two cards up (each time it's opened), not the options
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
-TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row
+TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row (a mouse button too: Settings_Mouse)
+TRANSIENT static int      set_bound_btn;     // ...the mouse button just bound (its number), its release no click...
+TRANSIENT static qbool    set_eat_click;     // ...the click it'd make taken (Settings_Click), only on that release
 TRANSIENT static int      set_editing = -1;  // string row being typed into
 #define SET_EDIT_MAX MAX_EDITTEXT              // ...its text at most (all a cvar shown in it has)
 TRANSIENT static CEditBox set_edit;
@@ -665,6 +671,7 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
+	if (set_eat_click) { set_eat_click = false; return true; }   // (the release of a button just bound: not a click on its row)
 	if (set_choose) {
 		if (id == HIT_SCHOOSE0) Setup_Open();
 		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; Sound_Play(QWL_SND_TICK); Sound_Play(QWL_SND_WHOOSH); }
@@ -693,6 +700,23 @@ static qbool Settings_Click(int id)
 	return true;
 }
 
+// A mouse button (or the wheel) pressed while a bind row waits: bound to it.
+// The menu's buttons never come as keys (they're its clicks), so here. Its
+// release then isn't a click: that'd start the row waiting again.
+static void Settings_BindMouse(const mouse_state_t *ms)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	int btn = ms->button_down;
+	set_eat_click = set_bound_btn && ms->button_up == set_bound_btn;
+	if (ms->button_up == set_bound_btn) set_bound_btn = 0;
+	if (set_binding < 0 || !btn) return;
+	if (set_binding < p->count)   // (1..8, or a wheel's key)
+		Settings_BindTo(&p->settings[set_binding], btn <= 8 ? K_MOUSE1 + btn - 1 : btn);
+	set_binding = -1;
+	set_bound_btn = btn <= 8 ? btn : 0;   // (a wheel has no release)
+	Sound_Play(QWL_SND_TICK);
+}
+
 // sliders follow the pointer while the button is held
 static void Settings_Mouse(const mouse_state_t *ms)
 {
@@ -700,6 +724,7 @@ static void Settings_Mouse(const mouse_state_t *ms)
 		if (set_tab == SET_VOICE || set_group == SET_DEV_VOICE) VoiceLab_Mouse(ms);
 		return;
 	}
+	Settings_BindMouse(ms);
 	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) {
 		set_sel = set_row_idx[UI_Hover() - HIT_SSLIDE0];
 		Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);

@@ -34,7 +34,8 @@ extern qbool ActiveApp;   // (vid_sdl2.c: the window has the focus)
 #define PREFS_SAVE_AFTER   1.0    // speakers' volumes saved this long after the last change (a slider dragged: once)
 #define PREFS_KEY          "voice_speakers"   // qwleague_prefs.json: "uid:volume:mute;..."
 #define RETRY_TICKET       5.0    // a new ticket for an expired one, not more often
-#define RETRY_MATCH        10.0   // your match's voice, after it failed
+#define RETRY_MATCH        10.0   // your match's voice, after it failed: tried again this long after, doubling each time...
+#define RETRY_MATCH_TRIES  5      // ...this many times, then left be (joined by hand, it's tried again)
 #define MONITOR_MS         500    // the mic kept open after the lab's last call
 #define TALK_BUTTON_MS     250    // the lab's talk button held after its last call
 #define SHUTDOWN_MS        2000   // the worker's time to say goodbye and close its devices (a slow USB headset)
@@ -86,6 +87,7 @@ static struct {
 	qbool prefs_dirty;
 	double prefs_at;                // changed at (curtime)
 	double retry_at;
+	int auto_tries;                 // auto-join's tries since it last got in (RETRY_MATCH_TRIES: left be)
 	qbool talk_key;                 // +qwl_voice
 	Uint32 talk_button_until;       // the lab's button (SDL ticks)
 	int heard[QWL_VOICE_PEERS], nheard;   // last frame's channel, for the join / leave cues
@@ -96,6 +98,7 @@ static struct {
 static void Request(int session_id, qbool automatic)
 {
 	if (!automatic && session_id == vmain.declined) vmain.declined = 0;   // asked for by hand: welcome again
+	if (!automatic || session_id != vmain.session_id) vmain.auto_tries = 0;   // (by hand, or another voice: its tries from none)
 	vmain.session_id = session_id;
 	vmain.auto_joined = automatic;
 	vmain.cues_primed = false;
@@ -512,14 +515,19 @@ void QWL_Voice_Frame(void)
 	Follow_Match(game);
 	if (vmain.prefs_dirty && curtime - vmain.prefs_at >= PREFS_SAVE_AFTER) Prefs_Save();
 	QWL_Voice_Status(&st);
+	if (st.state == QWL_VOICE_ON) vmain.auto_tries = 0;
 	if (vmain.session_id >= 0 && !vmain.ticketing && curtime >= vmain.retry_at) {
 		if (need_ticket) {                                                 // expired: a fresh one
 			vmain.retry_at = curtime + RETRY_TICKET;
 			Request(vmain.session_id, vmain.auto_joined);
 		}
-		else if (st.state == QWL_VOICE_FAILED && vmain.auto_joined) {   // your match's voice: keep trying
-			vmain.retry_at = curtime + RETRY_MATCH;
-			Request(vmain.session_id, true);
+		else if (st.state == QWL_VOICE_FAILED && vmain.auto_joined) {   // your match's voice: tried again, less often each time
+			if (vmain.auto_tries >= RETRY_MATCH_TRIES) vmain.auto_joined = false;   // (then left be, its failure still said)
+			else {
+				vmain.retry_at = curtime + RETRY_MATCH * (1u << vmain.auto_tries);
+				vmain.auto_tries++;
+				Request(vmain.session_id, true);
+			}
 		}
 	}
 	Cues(&st);

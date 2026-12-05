@@ -24,7 +24,7 @@ int         tour_region = 0;                    // 0 all, then each of qwl_conti
 int         tour_div = 0;                       // division index on standings / fixtures / playoffs
 TRANSIENT double      tour_t0 = -10;                      // the view arrived
 TRANSIENT qbool       tour_has_po;                        // the one open has playoffs to show (its PLAYOFFS tab)
-TRANSIENT char        tour_card_slug[QWL_TOURN_MAX][64];  // a card's tournament (its region's slot)
+TRANSIENT char        tour_card_slug[TOUR_FEAT_SLOT + 1][64];  // a card's tournament (its region's slot), the featured one last
 TRANSIENT int         tour_fix_match[QWL_TFIX_MAX];       // a fixture's match report
 TRANSIENT qwl_tourns_t tour_list;                         // the list (its prefetch's too)
 const char *const tour_list_labels[2] = { "UPCOMING & LIVE", "COMPLETED" };
@@ -218,8 +218,8 @@ static void Tour_SetFilter(int *v, int to)
 static qbool Tour_Click(int id)
 {
 	if (TourPlay_Click(id)) return true;
-	if (id == HIT_TO_FEAT || id == HIT_TO_STAGE) Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]);
-	else if (id == HIT_TO_FEATSTAND) { Tour_Open(tour_card_slug[QWL_TOURN_MAX - 1]); tour_tab = TOUR_TAB_STANDINGS; }
+	if (id == HIT_TO_FEAT || id == HIT_TO_STAGE) Tour_Open(tour_card_slug[TOUR_FEAT_SLOT]);
+	else if (id == HIT_TO_FEATSTAND) { Tour_Open(tour_card_slug[TOUR_FEAT_SLOT]); tour_tab = TOUR_TAB_STANDINGS; }
 	else if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Tour_Open(tour_card_slug[id - HIT_TO_CARD0]);
 	else if (id >= HIT_TO_REGION0 && id <= HIT_TO_REGION_LAST) Tour_SetFilter(&tour_region, id - HIT_TO_REGION0);
 	else if (id >= HIT_TO_DIV0 && id <= HIT_TO_DIV_LAST) Tour_SetFilter(&tour_div, id - HIT_TO_DIV0);
@@ -238,7 +238,8 @@ static void Tour_Hover(int id)
 	if (id != tour_hovered) {
 		tour_hovered = id;
 		if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Preload_Tournament(tour_card_slug[id - HIT_TO_CARD0], false);
-		else if (id == HIT_TO_FEAT || id == HIT_TO_STAGE || id == HIT_TO_FEATSTAND) Preload_Tournament(tour_card_slug[QWL_TOURN_MAX - 1], false);
+		else if (id == HIT_TO_FEAT || id == HIT_TO_STAGE || id == HIT_TO_FEATSTAND)
+			Preload_Tournament(tour_card_slug[TOUR_FEAT_SLOT], false);
 		else Prefetch_Player(Names_Get(&tour_names, id));
 	}
 	if (tour_view && strcmp(tour_preloaded, tour_slug) && Preload_Tournament(tour_slug, true))

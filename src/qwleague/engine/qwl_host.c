@@ -195,6 +195,18 @@ qbool QWL_Host_WantsText(void)
 	return key_dest == key_menu && m_state == m_qwleague && cls.framecount - text_focus_frame <= 2;
 }
 
+static int text_latin1_frame = -10;
+
+void QWL_Host_TextLatin1(void)
+{
+	text_latin1_frame = cls.framecount;
+}
+
+qbool QWL_Host_WantsLatin1(void)
+{
+	return QWL_Host_WantsText() && cls.framecount - text_latin1_frame <= 2;
+}
+
 // ---------------------------------------------------------------------------
 // the flyover: a camera over the game in the player's place — VS, the match
 // screen's way in, with the map itself behind it, flown over slowly. From the
@@ -606,13 +618,18 @@ void QWL_Host_PreviewEnd(void)
 
 // Every frame: the 3D view's rect worked out again as the preview comes and
 // goes; the preview's own game kept up while it's walked, its spawn markers
-// turned off once it's in, ended once nothing's asked for it a while.
+// turned off once it's in, ended once nothing's asked for it a while, and
+// no longer taken for ours once another server (or a demo) has replaced it.
 void QWL_Host_PreviewFrame(void)
 {
 	qbool on = QWL_Host_Previewing();
 	if (on != pv_was) {
 		pv_was = on;
 		vid.recalc_refdef = true;
+	}
+	if (pv_local && cls.state >= ca_connected && (cls.demoplayback || cls.server_adr.type != NA_LOOPBACK)) {
+		pv_local = false;   // replaced (a match joined, a replay): never that one's to send commands to or end
+		pv_walk = false;
 	}
 	if (pv_walk) {   // ESC (the menu's own toggle) gives the page the keys back; anything else (the console, the game gone) ends it too
 		if (key_dest != key_game || m_state != m_qwleague || !pv_local || cls.state != ca_active) pv_walk = false;
@@ -734,11 +751,12 @@ static channel_t *Local_Channel(int entchannel)
 
 static int    count_left;   // the seconds left as KTX last said them (0: not said)
 static double count_at;     // ...when (curtime)
+static qbool  count_ours;   // the server's a QWLeague match's: its countdown ours to draw (QWL_Host_CountdownOurs)
 
 qbool QWL_Host_CenterPrint(const char *str)
 {
-	int n = str ? QWL_ParseCountdown(str) : 0;
-	if (!n) return false;   // (not a countdown's)
+	int n = count_ours && str ? QWL_ParseCountdown(str) : 0;
+	if (!n) return false;   // (not a countdown's, or not ours: KTX's print as it is)
 	count_left = n;
 	count_at = curtime;
 	return true;
@@ -748,6 +766,12 @@ int QWL_Host_Countdown(double *said_at)
 {
 	*said_at = count_at;
 	return count_left;
+}
+
+void QWL_Host_CountdownOurs(qbool ours)
+{
+	count_ours = ours;
+	if (!ours) count_left = 0;   // (off the match's server: nothing of its countdown left to draw or sound)
 }
 
 // ---------------------------------------------------------------------------
@@ -838,7 +862,6 @@ qbool QWL_Host_Recorded(void)
 
 qbool QWL_Host_CountdownTick(const char *s)
 {
-	if (QWL_Host_Recorded()) return false;   // (a recorded demo's: no announcer there, its ticks play; a live stream's as a game's)
 	return count_left && curtime - count_at < COUNT_TICK_NEAR && !strcmp(s, "play buttons/switch04.wav\n");
 }
 
@@ -987,4 +1010,10 @@ int QWL_Host_KeyFor(const char *cmd, int *more)
 		else if (more) (*more)++;
 	}
 	return first;
+}
+
+qbool QWL_Host_KeyRepeating(int key)
+{
+	int nkeys = (int)(sizeof(key_repeats) / sizeof(key_repeats[0]));
+	return key >= 0 && key < nkeys && key_repeats[key] > 1;
 }

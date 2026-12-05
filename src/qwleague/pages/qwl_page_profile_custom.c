@@ -57,13 +57,13 @@ static const qwl_item_t cu_starters[CU_STARTERS] = {
 };
 #define CU_ITEMS (CU_STARTERS + QWL_CATALOG_COUNT)
 
-// A kind's groups, as the Shop sorts them (a tier, or the beta-era covers:
-// starter, the free ones, or not); its list ends at the first without a label.
-#define CU_GROUPS 5   // a kind's groups at most
+// A kind's groups, as the Shop sorts them (a tier, the beta-era covers, or
+// the starter portraits or not); its list ends at the first without a label.
+#define CU_GROUPS 4   // a kind's groups at most
 typedef struct { const char *label, *tier; int legacy, starter; } qwl_cu_group_t;
 static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
 	{ { "STARTER", NULL, -1, 1 }, { "SEASON 1", NULL, -1, 0 } },
-	{ { "DEFAULT", NULL, 1, 1 }, { "PREMIUM", "premium", 0, -1 }, { "LIVING", "living", 0, -1 }, { "STATIC", "static", 0, -1 }, { "LEGACY", NULL, 1, 0 } },
+	{ { "PREMIUM", "premium", 0, -1 }, { "LIVING", "living", 0, -1 }, { "STATIC", "static", 0, -1 }, { "LEGACY", NULL, 1, -1 } },
 	{ { "SIGNATURE", "signature", -1, -1 }, { "STANDARD", "standard", -1, -1 }, { "BASIC", "basic", -1, -1 } },
 };
 
@@ -142,38 +142,23 @@ static const qwl_item_t *CuItem(int i)
 	return i < CU_STARTERS ? &cu_starters[i] : &qwl_catalog[i - CU_STARTERS];
 }
 
-// The career wins a beta-era cover is yours at (cover-N): 0 the free
-// starters, -1 not one. Must match the server's _cover_required_wins
-// (backend/api/app/config.py), which grants them.
-static int CuCoverWins(const qwl_item_t *it)
-{
-	static const int ordinary[4] = { 15, 40, 85, 150 };
-	int n;
-	if (it->kind != QWL_KIND_COVER || !it->legacy || strncmp(it->id, "cover-", 6)) return -1;
-	n = atoi(it->id + 6);
-	if (n >= 1 && n <= 12) return 0;
-	if (n >= 29 && n <= 36) return ordinary[(n - 29) / 2];
-	if (n >= 13 && n <= 28) return n <= 15 ? 190 : n <= 18 ? 235 : n <= 22 ? 285 : n <= 25 ? 340 : 400;
-	if (n >= 37 && n <= 52) return 500;
-	return -1;
-}
-
 static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 {
+	int starter = strncmp(it->id, "default-", 8) == 0;
 	if (g->legacy >= 0 && it->legacy != g->legacy) return false;
-	if (g->starter >= 0 && (it->kind == QWL_KIND_COVER ? CuCoverWins(it) == 0 : !strncmp(it->id, "default-", 8)) != g->starter) return false;
+	if (g->starter >= 0 && starter != g->starter) return false;
 	return !g->tier || !strcmp(it->tier, g->tier);
 }
 
 // What's theirs, made again only when who's signed in changes (what they
-// wear, their wins) or what they own comes back: an item's yours bought, a
-// starter, a beta-era cover your wins have earned, or worn (whatever the rest
-// says).
+// wear) or what they own comes back: an item's yours bought (the beta-era
+// covers too: shop stock since 2026-11-26, the ones won before granted by the
+// server), a starter portrait, or worn (whatever the rest says).
 static void CuRefresh(void)
 {
 	const qwl_me_t *me = Me_Now();
 	int gen = QWL_API_OwnedGen(), i, k, g;
-	qbool same = me->career_wins == cu_me.career_wins && !strcmp(me->avatar_id, cu_me.avatar_id)
+	qbool same = !strcmp(me->avatar_id, cu_me.avatar_id)
 	             && !strcmp(me->cover_id, cu_me.cover_id) && !strcmp(me->frame_id, cu_me.frame_id);
 	if (same && gen == cu_own_gen) return;
 	cu_me = *me;
@@ -183,9 +168,8 @@ static void CuRefresh(void)
 	for (k = 0; k < CU_KINDS; k++) cu_worn_i[k] = -1;
 	for (i = 0; i < CU_ITEMS; i++) {
 		const qwl_item_t *it = CuItem(i);
-		int need = CuCoverWins(it);
 		qbool worn = Item_WornBy(&cu_me, it);
-		cu_own[i] = (need >= 0 && cu_me.career_wins >= need) || worn || QWL_API_Owns(it->id);
+		cu_own[i] = worn || QWL_API_Owns(it->id);
 		for (k = 0; k < CU_KINDS; k++) {
 			if (it->kind != cu_kinds[k]) continue;
 			cu_own_n[k] += cu_own[i];

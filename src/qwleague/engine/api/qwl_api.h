@@ -69,7 +69,7 @@ typedef struct {
 	int  busy;
 } qwl_outcome_t;
 
-#define QWL_MAP_NAME   32       // a map's name, every one the API sends
+#define QWL_MAP_NAME   33       // a map's name, every one the API sends (the library allows 32 characters)
 
 // A game's type, as the site tells them apart (its gameType()): the solo
 // ladder's, the premade-team ladder's (2on2at, 4on4at), Quick Play's (one

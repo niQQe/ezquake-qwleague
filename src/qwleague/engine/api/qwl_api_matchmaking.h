@@ -102,7 +102,7 @@ typedef struct {
 	// an arranged match's (fixture_id or prac_id set; else all none): the
 	// struct's tail, from fixture_id on, cleared as one (QWLA_MMArranged): keep it last
 	int    fixture_id, prac_id;
-	char   tournament[64], tslug[48];       // the fixture's tournament ("" a prac's)
+	char   tournament[64], tslug[64];       // the fixture's tournament ("" a prac's)
 	qwl_lobby_t lobby;
 	char   region[16];                      // the server it's on, or will be
 	int    series_score[2];

@@ -71,7 +71,7 @@ typedef struct {
 static SDL_mutex      *mutex;
 static qwl_clip_play_t st;           // guarded by mutex
 static qbool           assets_checked;   // guarded by mutex
-static char            demo_path[MAX_OSPATH];
+static char            demo_path[MAX_OSPATH];   // the worker's, set under mutex with STARTING; the main thread's to read after
 static double          demo_offset;  // pregame seconds before the match clock's 0:00
 static int             cancel_gen;   // guarded by mutex: bumped by Cancel, a stale worker drops its result
 static char            demos_dir[MAX_OSPATH];   // guarded by mutex: <gamedir>/demos/qwl, made on the main thread for the job asked for
@@ -599,6 +599,8 @@ void QWL_Clip_Frame(void)
 		if (curtime - launched_at > 8 || s == QWL_CLIP_PLAYING) {
 			if (s == QWL_CLIP_STARTING) {
 				launched = false;
+				// (a bad copy cached: dropped, fetched afresh next time)
+				if (demo_path[0] && remove(demo_path)) Com_DPrintf("qwl clip: couldn't drop %s\n", demo_path);
 				Fail(Gen(), "the demo would not play");
 				Cbuf_AddText("menu_qwleague\n");
 			}

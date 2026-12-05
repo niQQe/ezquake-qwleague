@@ -64,6 +64,13 @@ const char *QWL_Host_Binding(int k);
 // built-in US map (keys.c; in_builtinkeymap 1 keeps that).
 void  QWL_Host_TextFocus(void);
 qbool QWL_Host_WantsText(void);
+// ...and one that takes Latin-1 too (the sign-in's: Login_Utf8 sends it as
+// UTF-8, as it does a pasted one) says so each frame it draws: while it does,
+// a character typed past ASCII that Latin-1 has (U+00A0-U+00FF) reaches the
+// screen as its unichar (keys.c), to be kept as that byte. Elsewhere none is
+// typed: the screen's fonts are ASCII. Main thread.
+void  QWL_Host_TextLatin1(void);
+qbool QWL_Host_WantsLatin1(void);
 
 // The match's end in slow motion, faked: the mouse turning k times as fast
 // (clamped to 0.05-1) while the UI asks for it each frame (in_sdl2.c takes
@@ -175,15 +182,18 @@ int   QWL_ParseReady(const char *str, char *name, size_t n);
 // (the screen draws the seconds instead: CountHud_Draw); anything else is
 // left alone (false). The seconds left as it last said them (0: it hasn't)
 // and when (curtime, into *said_at), for the announcer (Sound_CountdownThink)
-// and the screen. Main thread.
+// and the screen. Only while QWL_Host_CountdownOurs says the server's a
+// QWLeague match's (each frame, from the screen): anywhere else, a demo and
+// QTV too, KTX's print is left as it is, its settings with it. Main thread.
 qbool QWL_Host_CenterPrint(const char *str);
 int   QWL_Host_Countdown(double *said_at);
+void  QWL_Host_CountdownOurs(qbool ours);
 // ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
 // stuffed to each client as it says the second): whether the server's
-// command `s` is that, during a countdown in a game or a live stream (QTV:
-// its viewers hear it as the players do; never a recorded demo's, where the
-// announcer doesn't count). The engine drops it (cl_parse.c), all five: the
-// announcer counts the last three instead. Main thread.
+// command `s` is that, during a countdown taken as ours (our match's server
+// only: elsewhere KTX's ticks play, its print being shown). The engine drops
+// it (cl_parse.c), all five: the announcer counts the last three instead.
+// Main thread.
 qbool QWL_Host_CountdownTick(const char *s);
 // A recorded demo playing (not a live QTV stream, which is watched as the
 // game is). Main thread.
@@ -196,6 +206,9 @@ qbool QWL_Host_LocalSoundPlaying(int entchannel);
 // The first key bound to cmd (exactly, any case), -1 none; *more (NULL: not
 // wanted): how many other keys are. Main thread.
 int QWL_Host_KeyFor(const char *cmd, int *more);
+// Whether key's press is the keyboard's auto-repeat of one held down (not
+// its first); a key outside the engine's table: false. Main thread.
+qbool QWL_Host_KeyRepeating(int key);
 
 // Every frame (cl_main.c): the screen's ambience (sound/qwl/ambience.wav, a
 // loop) faded in while the QWLeague screen is up (the console over it too),

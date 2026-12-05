@@ -348,11 +348,16 @@ static qbool Decode(IWICImagingFactory *wic, int id, IWICBitmapSource **src)
 	IWICStream *stream = NULL;
 	IWICBitmapDecoder *dec = NULL;
 	IWICBitmapFrameDecode *frame = NULL;
+	IWICFormatConverter *conv = NULL;   // (the factory's, not WICConvertBitmapSource: windowscodecs.dll isn't imported)
 	qbool ok = g && SUCCEEDED(IWICImagingFactory_CreateStream(wic, &stream))
 	           && SUCCEEDED(IWICStream_InitializeFromMemory(stream, (BYTE *)LockResource(g), SizeofResource(inst, r)))
 	           && SUCCEEDED(IWICImagingFactory_CreateDecoderFromStream(wic, (IStream *)stream, NULL, WICDecodeMetadataCacheOnLoad, &dec))
 	           && SUCCEEDED(IWICBitmapDecoder_GetFrame(dec, 0, &frame))
-	           && SUCCEEDED(WICConvertBitmapSource(&GUID_WICPixelFormat32bppPBGRA, (IWICBitmapSource *)frame, src));
+	           && SUCCEEDED(IWICImagingFactory_CreateFormatConverter(wic, &conv))
+	           && SUCCEEDED(IWICFormatConverter_Initialize(conv, (IWICBitmapSource *)frame, &GUID_WICPixelFormat32bppPBGRA,
+	                                                       WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom));
+	if (ok) *src = (IWICBitmapSource *)conv;   // (the caller's now)
+	else if (conv) IWICFormatConverter_Release(conv);
 	if (frame) IWICBitmapFrameDecode_Release(frame);
 	if (dec) IWICBitmapDecoder_Release(dec);
 	if (stream) IWICStream_Release(stream);

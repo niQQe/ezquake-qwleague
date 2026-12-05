@@ -864,6 +864,7 @@ static qbool Play_Key(int key, wchar unichar)
 	if (PlayOrb_Up()) return PlayOrb_Key(key);
 	if (PlayMaps_Up()) return PlayMaps_Key(key);
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Key(key, unichar);
+	if (key == K_SPACE && QWL_Host_KeyRepeating(K_SPACE)) return true;   // (held: one press, not a search on, off, on ...)
 	if (Match_QueueState() == Q_INGAME) {   // in a match: ENTER back to its game (rejoined, if you left it)
 		if (key != K_ENTER && key != K_SPACE) return false;
 		Match_QueueAct();

@@ -40,7 +40,8 @@ enum {
 	HIT_TO_REASON,                                                      // ...the reason's field
 	HIT_TO_END
 };
-extern char   tour_card_slug[QWL_TOURN_MAX][64];
+#define TOUR_FEAT_SLOT QWL_TOURN_MAX   // tour_card_slug's for the featured tournament (the cards' before it)
+extern char   tour_card_slug[TOUR_FEAT_SLOT + 1][64];
 extern int    tour_div;
 extern int    tour_fix_match[QWL_TFIX_MAX];
 extern qbool  tour_has_po;
