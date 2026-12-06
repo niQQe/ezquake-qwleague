@@ -76,10 +76,44 @@ static float CapTop(qwl_text_t t)   { return (t.font == F_DISPLAY ? QWL_DISPLAY_
 static float Baseline(qwl_text_t t) { return (t.font == F_DISPLAY ? QWL_DISPLAY_BASELINE : QWL_FONT_BASELINE) * Px(t); }
 float UI_CapHeight(qwl_text_t t)    { return Baseline(t) - CapTop(t); }
 
-// The web's text is UTF-8; our fonts are ASCII. Typographic characters get
-// their ASCII stand-ins (ellipsis, quotes, dashes) and Latin-1 letters lose
-// their accents, so a tagline reads "tourn..." rather than "tourn???". A ring
-// of four: main thread.
+// Latin Extended-A (U+0100-U+017F: Polish, Czech, Turkish, the Baltic and
+// Nordic letters ...) as its base letters, one each.
+static const char latin_ext_a[] =
+	"AaAaAaCcCcCcCcDd" "DdEeEeEeEeEeGgGg" "GgGgHhHhIiIiIiIi" "IiIiJjKkkLlLlLlL"
+	"lLlNnNnNnnNnOoOo" "OoOoRrRrRrSsSsSs" "SsTtTtTtUuUuUuUu" "UuUuWwYyYZzZzZzs";
+typedef char latin_ext_a_fits[sizeof(latin_ext_a) == 0x80 + 1 ? 1 : -1];
+
+// Cyrillic's А-я (U+0410-U+044F) spelt in Latin letters (Ъ and Ь: none).
+static const char *const cyrillic[0x40] = {
+	"A", "B", "V", "G", "D", "E", "Zh", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
+	"R", "S", "T", "U", "F", "Kh", "Ts", "Ch", "Sh", "Shch", "", "Y", "", "E", "Yu", "Ya",
+	"a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p",
+	"r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"
+};
+
+// Code point c's ASCII stand-in: typographic characters' (ellipsis, quotes,
+// dashes), a Latin letter's without its accent, a Cyrillic one spelt out;
+// "?" for anything else.
+static const char *PlainOf(unsigned c)
+{
+	static char one[2];   // (main thread: Plain's)
+	if (c == 0x2026) return "...";
+	if (c == 0x2018 || c == 0x2019 || c == 0x00B4) return "'";
+	if (c == 0x201C || c == 0x201D) return "\"";
+	if (c == 0x2013 || c == 0x2014 || c == 0x2212) return "-";
+	if (c == 0x00A0) return " ";
+	if (c == 0x00DF) return "ss";
+	if (c == 0x0401) return "Yo";
+	if (c == 0x0451) return "yo";
+	if (c >= 0x0410 && c <= 0x044F) return cyrillic[c - 0x0410];
+	one[0] = c >= 0xC0 && c <= 0xFF ? "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"[c - 0xC0]
+	       : c >= 0x100 && c <= 0x17F ? latin_ext_a[c - 0x100] : '?';
+	return one;
+}
+
+// The web's text is UTF-8; our fonts are ASCII. Every character gets its
+// ASCII stand-in (PlainOf), so a tagline reads "tourn..." rather than
+// "tourn???" and Łukasz reads Lukasz. A ring of four: main thread.
 static const char *Plain(const char *str)
 {
 	// cppcheck-suppress constVariable ; written through o
@@ -98,13 +132,7 @@ static const char *Plain(const char *str)
 		if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) { c = ((c & 0x1F) << 6) | (s[1] & 0x3F); s += 2; }
 		else if ((c & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) { c = ((c & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F); s += 3; }
 		else { s++; while ((*s & 0xC0) == 0x80) s++; o[n++] = '?'; continue; }
-		if (c == 0x2026) { o[n++] = '.'; o[n++] = '.'; o[n++] = '.'; }
-		else if (c == 0x2018 || c == 0x2019 || c == 0x00B4) o[n++] = '\'';
-		else if (c == 0x201C || c == 0x201D) o[n++] = '"';
-		else if (c == 0x2013 || c == 0x2014 || c == 0x2212) o[n++] = '-';
-		else if (c == 0x00A0) o[n++] = ' ';
-		else if (c >= 0xC0 && c <= 0xFF) o[n++] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"[c - 0xC0];
-		else o[n++] = '?';
+		n += (int)strlcpy(o + n, PlainOf(c), sizeof(buf[0]) - n);   // (4 bytes at most, n under 508: it fits whole)
 	}
 	o[n] = '\0';
 	return o;

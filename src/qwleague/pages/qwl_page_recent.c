@@ -38,8 +38,11 @@ enum {
 	HIT_RC_REGION, HIT_RC_REGION_LAST = HIT_RC_REGION + RC_REGIONS + 1,   // the regions' dropdown (box, each, outside)
 	HIT_RC_TYPE, HIT_RC_TYPE_LAST = HIT_RC_TYPE + RC_TYPES + 1,           // the types' (the same)
 	HIT_RC_PREV, HIT_RC_NEXT,
-	HIT_RC_EMPTY   // nothing here: its way out (unfiltered, a match; filtered, every match)
+	HIT_RC_EMPTY,  // nothing here: its way out (unfiltered, a match; filtered, every match)
+	HIT_RC_BACK0, HIT_RC_BACK_LAST = HIT_RC_BACK0 + QWL_FEED_MAX - 1,   // a row's maps slid back (its reel's arrows)...
+	HIT_RC_ON0, HIT_RC_ON_LAST = HIT_RC_ON0 + QWL_FEED_MAX - 1          // ...and on
 };
+typedef char rc_hits_fit[(int)HIT_RC_ON_LAST < (int)QWL_HITS_ACTIVE ? 1 : -1];   // its ids stay under the next range's
 
 static int          rc_mode, rc_region, rc_offset;   // rc_mode: 0 all, else qwl_modes[rc_mode - 1]; rc_region: 0 all, else qwl_continents[rc_region - 1]
 static int          rc_type;                     // 0 all, else rc_types[rc_type - 1]
@@ -49,6 +52,7 @@ typedef enum { RC_DROP_NONE, RC_DROP_REGION, RC_DROP_TYPE } rc_drop_t;
 TRANSIENT static rc_drop_t    rc_drop;                    // the dropdown open
 TRANSIENT static int          rc_card_id[QWL_FEED_MAX];    // card slot -> match id
 TRANSIENT static int          rc_row_names[QWL_FEED_MAX][2];   // the name slots a row drew last frame [first, end)
+TRANSIENT static qwl_reel_t   rc_reel[QWL_FEED_MAX];       // a row's maps, SHOT_REEL_SHOWN at a time (its series' own)
 TRANSIENT static char         rc_name_buf[RC_NAMES][QWL_NAME_LEN];
 TRANSIENT static qwl_names_t  rc_names = { "pressable names (RC_NAMES)", HIT_RC_NAME0, RC_NAMES, rc_name_buf, 0 };
 static qbool        rc_mock;                     // qwl_mock_feed: example matches on top (dev)
@@ -271,9 +275,10 @@ static void Rc_Players(qwl_rect_t r, const qwl_feed_item_t *m)
 // A match: its mode and what it came to; a screenshot a game (the ones the
 // series never needed faint); its players by how they played. Every row's
 // columns line up.
-static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_boards_t *B)
+static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_boards_t *B, float dt)
 {
-	int id = HIT_RC_CARD0 + slot, k, sa, sb, mi = Match_ModeIndex(m->mode), games = m->map_count + m->unplayed_count, slots = max(RC_SLOTS, games);
+	int id = HIT_RC_CARD0 + slot, k, sa, sb, mi = Match_ModeIndex(m->mode), games = m->map_count + m->unplayed_count;
+	int n = min(max(games, m->bestof), max(RC_SLOTS, games)), shown, slots;   // (the format's games, the ones it never needed after them)
 	// hot while the pointer is anywhere on it: itself, or one of its names
 	// (numbered the same way every frame, so last frame's range holds)
 	qbool on = UI_Hover() == id || Names_Under(&rc_names, rc_row_names[slot][0], rc_row_names[slot][1]);
@@ -313,10 +318,21 @@ static void Rc_Row(qwl_rect_t r, const qwl_feed_item_t *m, int slot, const rc_bo
 	x = r.x + RC_PAD + RC_SCORE_W;
 	UI_Fill(Rect(x, r.y + RC_PAD, 1, mh), COL_RULE_FAINT);
 
-	// the games: a screenshot each (the ones never needed faint, by name)
+	// the games: a screenshot each (the ones never needed faint, by name),
+	// SHOT_REEL_SHOWN at a time, the rest slid in by the arrows
 	x += RC_PAD;
-	for (k = 0; k < slots && k < QWL_FEED_MAPS; k++)
-		if (k < max(games, m->bestof)) Rc_MapCard(Rect(x + k * (RC_MAP_W + RC_MAP_GAP), r.y + RC_PAD, RC_MAP_W, mh), m, k, B);
+	n = min(n, QWL_FEED_MAPS);
+	shown = ShotReel_Step(&rc_reel[slot], m->id, n, -1, dt);
+	slots = max(RC_SLOTS, shown);
+	{
+		qwl_rect_t reel = Rect(x, r.y + RC_PAD, shown * (RC_MAP_W + RC_MAP_GAP) - RC_MAP_GAP, mh);
+		UI_ClipBegin(reel);   // (inside the row's grow: the clip grows with it)
+		for (k = 0; k < n; k++)
+			if (ShotReel_Seen(&rc_reel[slot], k))
+				Rc_MapCard(Rect(x + ShotReel_At(&rc_reel[slot], k) * (RC_MAP_W + RC_MAP_GAP), reel.y, RC_MAP_W, mh), m, k, B);
+		UI_ClipEnd();
+		Draw_ShotReelArrows(reel, &rc_reel[slot], HIT_RC_BACK0 + slot, HIT_RC_ON0 + slot);
+	}
 	x += slots * (RC_MAP_W + RC_MAP_GAP) - RC_MAP_GAP + RC_PAD;
 	UI_Fill(Rect(x, r.y + RC_PAD, 1, mh), COL_RULE_FAINT);
 
@@ -489,7 +505,7 @@ static void Draw_Recent(float dt)
 		rh = Rc_RowH(&B) + (m->tournament ? EVENT_BAR_H : 0);   // (a fixture's event bar over it)
 		if (y + rh > BAR_H && y < CH) {
 			old = PushAlpha(ce);
-			Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), m, i, &B);
+			Rc_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), m, i, &B, dt);
 			PopAlpha(old);
 		}
 		y += rh + WP(12);
@@ -511,7 +527,10 @@ static void Recent_Enter(void)
 
 static qbool Recent_Click(int id)
 {
-	if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST) MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);   // an example has none of its own: the newest real one
+	if (id >= HIT_RC_BACK0 && id <= HIT_RC_BACK_LAST) ShotReel_Move(&rc_reel[id - HIT_RC_BACK0], -1);   // a row's maps slid back...
+	else if (id >= HIT_RC_ON0 && id <= HIT_RC_ON_LAST) ShotReel_Move(&rc_reel[id - HIT_RC_ON0], 1);       // ...and on
+	else if (id >= HIT_RC_CARD0 && id <= HIT_RC_CARD_LAST)   // an example has none of its own: the newest real one
+		MatchReport_Open(rc_card_id[id - HIT_RC_CARD0] > 0 ? rc_card_id[id - HIT_RC_CARD0] : rc_mock_report);
 	else if (Names_Get(&rc_names, id)) Profile_Open(Names_Get(&rc_names, id));
 	else if (id == HIT_RC_REGION) { rc_drop = rc_drop == RC_DROP_REGION ? RC_DROP_NONE : RC_DROP_REGION; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_RC_REGION && id < HIT_RC_REGION_LAST) {

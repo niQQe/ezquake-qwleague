@@ -71,7 +71,7 @@ enum {
 	HIT_BACK,                                           // ...and the way back out of it
 	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
-	HIT_UPDATE_RESTART, HIT_UPDATE_GO,                  // the update's RESTART NOW, its lock's UPDATE AND RESTART (qwl_splash.c)
+	HIT_UPDATE_RESTART, HIT_UPDATE_GO, HIT_UPDATE_QUIT, // the update's RESTART NOW, its lock's UPDATE AND RESTART, a failed one's QUIT
 	HIT_RETRY0, HIT_RETRY_LAST = HIT_RETRY0 + 7,         // TRY AGAIN: a failed fetch's (Draw_Fetch), the offline strip's, the sign-in's (Fetch_RetryId)
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
 };

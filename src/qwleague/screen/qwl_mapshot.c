@@ -3,7 +3,8 @@ QWLeague screen — a match's sides and its maps as the web draws them: QW's
 shirt / pants palette, a side's light and swatch (a clan's kit, else red /
 blue; a clan's kit in its two tones), a series' score, a tournament game's
 event bar, and the map shot — a map's screenshot with its scoreboard on it
-(RECENT GAMES, ACTIVE GAMES, the MATCH REPORT). Siblings: qwl_menu_common.c
+(RECENT GAMES, ACTIVE GAMES, the MATCH REPORT) — and the reel a long
+series' shots slide along. Siblings: qwl_menu_common.c
 and the rest qwl_menu.h lists.
 */
 
@@ -331,4 +332,92 @@ const char *ClipThumb(const char *map, qbool flat)
 {
 	const char *n = va("%s/%s", flat ? "clipflat" : "clipthumb", map[0] ? map : "_none");
 	return map[0] && UI_PicExists(n) ? n : flat ? "clipflat/_none" : "clipthumb/_none";
+}
+
+// ---------------------------------------------------------------------------
+// the reel: a long series' maps, SHOT_REEL_SHOWN at a time
+
+#define REEL_EASE    14.0f     // the slide's speed (UI_Ease)
+#define REEL_ARROW_H WP(34)    // an arrow's pill: this tall...
+#define REEL_ARROW_W WP(62)    // ...this wide (the chevron and how many that way)
+#define REEL_ARROW_IN WP(10)   // ...in from the window's end
+
+// The first map's index that keeps the window [first, first + shown) inside n.
+static int Reel_Clamp(int first, int n, int shown)
+{
+	return bound(0, first, max(0, n - shown));
+}
+
+int ShotReel_Shown(const qwl_reel_t *rl)
+{
+	return min(rl->n, SHOT_REEL_SHOWN);
+}
+
+int ShotReel_Step(qwl_reel_t *rl, int id, int n, int focus, float dt)
+{
+	int shown;
+	rl->n = max(0, n);
+	shown = ShotReel_Shown(rl);
+	if (rl->id != id) {   // another series: its window round its focus, at once
+		rl->id = id;
+		rl->first = Reel_Clamp(focus >= 0 ? focus - shown / 2 : 0, rl->n, shown);
+		rl->pos = (float)rl->first;
+	}
+	rl->first = Reel_Clamp(rl->first, rl->n, shown);
+	rl->pos = UI_Ease(rl->pos, (float)rl->first, dt, REEL_EASE);
+	return shown;
+}
+
+float ShotReel_At(const qwl_reel_t *rl, int k)
+{
+	return (float)k - rl->pos;
+}
+
+qbool ShotReel_Seen(const qwl_reel_t *rl, int k)
+{
+	float at = ShotReel_At(rl, k);
+	return at > -1.0f && at < (float)ShotReel_Shown(rl);
+}
+
+void ShotReel_Move(qwl_reel_t *rl, int dir)
+{
+	rl->first = Reel_Clamp(rl->first + (dir < 0 ? -1 : 1), rl->n, ShotReel_Shown(rl));
+	Sound_Play(QWL_SND_TICK);
+}
+
+void ShotReel_Show(qwl_reel_t *rl, int k)
+{
+	int shown = ShotReel_Shown(rl);
+	if (k < 0 || k >= rl->n) return;
+	if (k < rl->first) rl->first = k;
+	else if (k >= rl->first + shown) rl->first = Reel_Clamp(k - shown + 1, rl->n, shown);
+}
+
+// One arrow: an opaque pill (it sits on the shots) with its chevron and how
+// many maps lie that way, lit under the pointer.
+static void Reel_Arrow(qwl_rect_t b, int id, int dir, int more)
+{
+	float k = UI_HoverK(id), ic = b.h * 0.5f;
+	qwl_text_t t = THead(b.h * 0.42f, k > 0.5f ? COL_WHITE : COL_FG);
+	color_t ink = k > 0.5f ? COL_ACCENT_HOT : COL_FG;
+	const char *s = va("%d", more);
+	float tw = UI_TextWidth(t, s), x = b.x + (b.w - tw - ic - WP(4)) / 2, ty = b.y + (b.h - UI_CapHeight(t)) / 2;
+	UI_Box(b, k > 0.5f ? COL_SURFACE_3 : COL_BG);
+	if (dir < 0) {   // the chevron outside, the count inside
+		UI_PicTint(Rect(x, b.y + (b.h - ic) / 2, ic, ic), "icon-chevron-left", ink, 1.0f);
+		UI_TextAt(x + ic + WP(4), ty, t, s);
+	}
+	else {
+		UI_TextAt(x, ty, t, s);
+		UI_PicTint(Rect(x + tw + WP(4), b.y + (b.h - ic) / 2, ic, ic), "icon-chevron", ink, 1.0f);
+	}
+	UI_Region(id, b);
+}
+
+void Draw_ShotReelArrows(qwl_rect_t r, const qwl_reel_t *rl, int prev_id, int next_id)
+{
+	int shown = ShotReel_Shown(rl), after = rl->n - rl->first - shown;
+	float cy = r.y + r.h / 2 - REEL_ARROW_H / 2;
+	if (rl->first > 0) Reel_Arrow(Rect(r.x + REEL_ARROW_IN, cy, REEL_ARROW_W, REEL_ARROW_H), prev_id, -1, rl->first);
+	if (after > 0) Reel_Arrow(Rect(r.x + r.w - REEL_ARROW_IN - REEL_ARROW_W, cy, REEL_ARROW_W, REEL_ARROW_H), next_id, 1, after);
 }

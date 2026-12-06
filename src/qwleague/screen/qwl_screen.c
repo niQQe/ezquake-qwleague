@@ -534,7 +534,7 @@ static void Activate(int id)
 		Sound_Play(QWL_SND_TICK);
 		return;
 	}
-	if (Update_Click(id)) return;   // the update's RESTART NOW, its lock's UPDATE AND RESTART, signed in or not
+	if (Update_Click(id)) return;   // the update's RESTART NOW, its lock's UPDATE AND RESTART, a failed one's QUIT, signed in or not
 	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
 	{   // the series over's NEXT, REQUEUE, MATCH REPORT (its views take the whole screen)
 		int report;

@@ -677,7 +677,8 @@ in.**
 - **The API's text is UTF-8:** names, titles, news, errors.
   - Store it as UTF-8 and draw it with the `UI_Text*` calls. They fold it
     to what our fonts have (`Plain` in `qwl_ui_text.c`: typographic
-    characters to ASCII, the rest `?`).
+    characters to ASCII, Latin letters without their accents, Cyrillic
+    spelt in Latin letters, the rest `?`).
   - Never cut UTF-8 mid-character: when a stored copy must be shortened,
     back up to the start of a character.
 - **Quake text is raw bytes 0–255:** an in-game nick, a team tag, a
