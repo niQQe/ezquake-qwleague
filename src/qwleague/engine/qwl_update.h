@@ -73,6 +73,11 @@ void QWL_Update_Check(void);
 // retry). Main thread.
 void QWL_Update_Go(void);
 
+// This build named into the console: QWLeague (the release, or a dev build)
+// on ezQuake's version, its licence (the GPL, no warranty) and, a release's,
+// where its source is. Main thread (the version command, the banner at start).
+void QWL_Update_About(void);
+
 // The release this install is (its index's version, read at start: Apply);
 // "" when it's no install (a dev folder). Sent with every request to the API
 // (X-QWL-Client), which refuses an old one a change (426). Any thread.

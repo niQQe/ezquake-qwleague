@@ -36,6 +36,7 @@ qwl_pack.c reads from then on (the folder has an index).
 */
 
 #include "quakedef.h"
+#include "version.h"
 #include "qwl_update.h"
 #include "qwl_host.h"
 #include "qwl_api.h"
@@ -649,6 +650,23 @@ void QWL_Update_Go(void)
 	qwl_update_status_t st;
 	QWL_Update_Status(&st);
 	if (st.state == QWL_UPDATE_AVAILABLE || st.state == QWL_UPDATE_FAILED) Start(CHECK_GO);
+}
+
+// Where CI puts the source each release is built from, the GPL's offer:
+// source/<the commit's first 9 hex digits>.tar.gz (client.yml's release job),
+// the commit as VERSION ends ("<revision>~<commit>": cmake/GitUtils.cmake).
+#define SOURCE_URL  "https://dl.qwleague.com/source/"
+#define SOURCE_HEX  9
+
+void QWL_Update_About(void)
+{
+	const char *release = QWL_Update_Version(), *commit = strchr(VERSION, '~');
+	Com_Printf("QWLeague %s (ezQuake %s)\n", release[0] ? release : "dev build", VersionString());
+	Com_Printf("Free software under the GNU GPL v2, with no warranty%s\n", release[0] ? ": LICENSE.txt in the game folder" : "");
+	// (a release's only: CI put its source there; a dev build's commit may be anyone's, or none: all zeros)
+	if (release[0] && commit && strlen(commit + 1) == SOURCE_HEX && strspn(commit + 1, "0") < SOURCE_HEX) {
+		Com_Printf("Its source: " SOURCE_URL "%s.tar.gz\n", commit + 1);
+	}
 }
 
 const char *QWL_Update_Version(void)
