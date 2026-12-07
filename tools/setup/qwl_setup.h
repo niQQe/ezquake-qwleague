@@ -89,11 +89,13 @@ qbool Setup_StartUninstall(const setup_job_t *job);
 void Setup_Preview(setup_phase_t phase);
 // The worker asked to stop (closing the window mid-install), and waited for.
 void Setup_Stop(void);
-// Where it installs by default (%LOCALAPPDATA%\QWLeague, or where it's
-// installed already: its uninstall entry's) into (dst, n).
+// Where it installs by default (%LOCALAPPDATA%\QWLeague; a drive's
+// \QWLeague when that's on a share or the game couldn't open it; or where
+// it's installed already: its uninstall entry's) into (dst, n).
 void Setup_DefaultDir(wchar_t *dst, size_t n);
 // Whether dir is one it won't install into (Program Files: the client
-// writes beside itself), the reason into (why, whyn).
+// writes beside itself; a name the game can't open files under), the reason
+// into (why, whyn).
 qbool Setup_DirRefused(const wchar_t *dir, char *why, size_t whyn);
 // The installed client started (in dir). False when it couldn't be.
 qbool Setup_Launch(const wchar_t *dir);

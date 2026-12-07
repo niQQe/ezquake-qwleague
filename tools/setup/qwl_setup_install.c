@@ -714,6 +714,17 @@ qbool Setup_StartUninstall(const setup_job_t *j)
 // ---------------------------------------------------------------------------
 // the folder
 
+// Whether the game can open files in dir: it names its paths in the ANSI code
+// page (fopen), so a folder with a letter that page lacks (a name in another
+// script than Windows is set to) is one it couldn't use. With UTF-8 as the
+// code page, every name works.
+static qbool AnsiNames(const wchar_t *dir)
+{
+	BOOL lost = FALSE;
+	if (GetACP() == CP_UTF8) return true;
+	return WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, dir, -1, NULL, 0, NULL, &lost) > 0 && !lost;
+}
+
 void Setup_DefaultDir(wchar_t *dst, size_t n)
 {
 	wchar_t *base = NULL, index[SETUP_PATH];
@@ -724,6 +735,9 @@ void Setup_DefaultDir(wchar_t *dst, size_t n)
 	}
 	if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &base)) || !Setup_JoinW(base, L"QWLeague", dst, n)) {
 		_snwprintf(dst, n, L"C:\\QWLeague");
+	}
+	else if (!base[0] || base[1] != L':' || !AnsiNames(dst)) {   // (a profile on a share, or named in letters the game can't open: a drive's root)
+		_snwprintf(dst, n, L"%c:\\QWLeague", base[0] && base[1] == L':' ? base[0] : L'C');
 	}
 	dst[n - 1] = L'\0';
 	CoTaskMemFree(base);
@@ -747,6 +761,10 @@ qbool Setup_DirRefused(const wchar_t *dir, char *why, size_t whyn)
 {
 	if (wcslen(dir) < 4 || dir[1] != L':' || dir[2] != L'\\') {   // (a drive's root, or not a drive's folder)
 		strlcpy(why, "Pick a folder of its own on a drive.", whyn);
+		return true;
+	}
+	if (!AnsiNames(dir)) {
+		strlcpy(why, "The game can't open a folder with these letters in its name: pick another.", whyn);
 		return true;
 	}
 	if (Inside(dir, &FOLDERID_ProgramFiles) || Inside(dir, &FOLDERID_ProgramFilesX86) || Inside(dir, &FOLDERID_Windows)) {
