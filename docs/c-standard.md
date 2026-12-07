@@ -664,7 +664,8 @@ environment or the console is untrusted.
     are refused.
   - An authenticated request never follows a redirect to another host.
 - **Network.**
-  - Downloads are http(s) only (`CURLOPT_PROTOCOLS_STR`) and capped
+  - Downloads are https only (`CURLOPT_PROTOCOLS_STR`, redirects too), plain
+    http only on a dev box whose API is on loopback http; and capped
     (`CURLOPT_MAXFILESIZE_LARGE`).
   - A browser opened by us gets an `https://` URL only.
   - The match token stays in userinfo only while you're on that match's

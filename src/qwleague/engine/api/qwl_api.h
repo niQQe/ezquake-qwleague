@@ -129,6 +129,7 @@ void QWL_API_OpenSite(const char *path);
 // Open an absolute https URL in the system browser (anything else: nothing).
 void QWL_API_OpenURL(const char *url);
 // Base URL we talk to (QWL_API env, else the saved session's, else qwleague.com).
+// Set by QWL_API_Init before any job is queued and never after: any thread may read it.
 const char *QWL_API_Base(void);
 const char *QWL_API_Host(void);
 // True when we hold a session (from the launcher, the saved file, or a login).
