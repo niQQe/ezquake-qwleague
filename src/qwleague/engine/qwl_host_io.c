@@ -110,22 +110,23 @@ static qbool Host_RedAt(const char *s, const char *plain)
 int QWL_ParseReady(const char *str, char *name, size_t n)
 {
 	static const char *const words[2] = { "is not ready", "is ready" };
-	size_t at;
-	int w;
-	for (at = 0; str[at]; at++) {
+	size_t at, last = 0;
+	int w, said = -1;
+	for (at = 0; str[at]; at++) {   // the last place the words are: a name with them in it (in red) is all name
 		if (!at || str[at - 1] != ' ') continue;   // (the words come after a space)
 		for (w = 0; w < 2; w++) {
 			char after;
 			if (!Host_RedAt(str + at, words[w])) continue;
 			after = str[at + strlen(words[w])];
 			if (after && after != '\n' && after != ' ') continue;   // (KTX's own lines end there, or go on with a team or tag)
-			if (at - 1 == 0 || at - 1 >= n) return -1;            // (no name, or one longer than a name can be)
-			memcpy(name, str, at - 1);
-			name[at - 1] = '\0';
-			return w;
+			last = at;
+			said = w;
 		}
 	}
-	return -1;
+	if (said < 0 || last - 1 == 0 || last - 1 >= n) return -1;   // (not one; no name, or one longer than a name can be)
+	memcpy(name, str, last - 1);
+	name[last - 1] = '\0';
+	return said;
 }
 
 int QWL_ParseCountdown(const char *str)

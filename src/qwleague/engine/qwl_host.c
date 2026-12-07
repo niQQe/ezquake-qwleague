@@ -107,6 +107,14 @@ qbool QWL_UI_NeutralGamma(void)
 	return key_dest == key_menu && m_state == m_qwleague;
 }
 
+qbool QWL_Host_CvarSafe(const char *s)
+{
+	for (; *s; s++) {
+		if ((unsigned char)*s < 0x20 || *s == '"' || *s == 0x7F) return false;
+	}
+	return true;
+}
+
 // The pictures in <gamedir>/<dir> matching `pattern`, by name, each once.
 static int QWL_Host_Pictures(const char *dir, const char *pattern, char names[][QWL_SKIN_NAME], int max)
 {
@@ -116,6 +124,7 @@ static int QWL_Host_Pictures(const char *dir, const char *pattern, char names[][
 		char name[QWL_SKIN_NAME];
 		if (d.files[i].isdir) continue;
 		COM_StripExtension(d.files[i].name, name, sizeof(name));
+		if (!QWL_Host_CvarSafe(name)) continue;               // (it goes into a saved cvar)
 		if (n && !strcasecmp(names[n - 1], name)) continue;   // the same one as another picture
 		strlcpy(names[n++], name, QWL_SKIN_NAME);
 	}
@@ -148,7 +157,8 @@ static int Host_CrosshairFound(char *path, int size, void *parm)
 		return 0;
 	}
 	memcpy(f->names[f->n], base, len);
-	f->names[f->n++][len] = '\0';
+	f->names[f->n][len] = '\0';
+	if (QWL_Host_CvarSafe(f->names[f->n])) f->n++;   // (it goes into a saved cvar: else not kept)
 	return 1;
 }
 

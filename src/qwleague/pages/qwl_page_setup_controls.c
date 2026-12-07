@@ -251,8 +251,7 @@ static void C_SetAlias(const char *name, const char *value)
 		ctl_aliases[i].value = Q_strdup(C_Alias(name));
 		ctl_naliases++;
 	}
-	Cbuf_AddText(va("alias %s \"%s\"\n", name, value));
-	Cbuf_Execute();   // read back at once (the rows are read off it each frame)
+	Cmd_ExecuteString(va("alias %s \"%s\"", name, value));   // at once, that alone (the rows read it back each frame)
 }
 
 // The weapon numbers (1-8) in s, in order, at most CTL_WEAPONS; how many.
