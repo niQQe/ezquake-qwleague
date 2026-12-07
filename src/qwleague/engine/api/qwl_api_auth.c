@@ -8,6 +8,7 @@ the shared machinery: qwl_api_internal.h.
 #include "net.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 #include "qwl_pool.h"
 #include "qwl_sha256.h"
 
@@ -281,6 +282,37 @@ void QWL_API_Login(const char *identifier, const char *password)
 // ---------------------------------------------------------------------------
 // browser hand-off (Google / Discord)
 
+#ifndef _WIN32
+// The browser openers started and not yet reaped: their pids, 0 a free slot,
+// claimed and freed by compare-and-swap (any thread: the sign-in's worker, a
+// page's link on the main thread). Never waited on: an xdg-open may stay till
+// the browser it started closes.
+#define OPENERS 8
+static SDL_atomic_t openers[OPENERS];
+
+// The openers that have finished, reaped (each slot taken, as -pid, by the
+// thread that reaps it, so no two wait on one).
+static void ReapOpeners(void)
+{
+	int i, pid;
+	for (i = 0; i < OPENERS; i++) {
+		pid = SDL_AtomicGet(&openers[i]);
+		if (pid <= 0 || !SDL_AtomicCAS(&openers[i], pid, -pid)) continue;
+		SDL_AtomicSet(&openers[i], waitpid(pid, NULL, WNOHANG) == 0 ? pid : 0);   // (still running: kept)
+	}
+}
+
+// pid kept for ReapOpeners; the table full, left unreaped till the client quits.
+static void KeepOpener(pid_t pid)
+{
+	int i;
+	for (i = 0; i < OPENERS; i++) {
+		if (SDL_AtomicCAS(&openers[i], 0, (int)pid)) return;
+	}
+	QWL_TableFull("browser openers (OPENERS)", OPENERS);
+}
+#endif
+
 // The URL comes from the server (a caster's channel...): it's handed over as
 // one argument, never through a shell that would read it as a command.
 static void OpenURL(const char *url)
@@ -293,19 +325,20 @@ static void OpenURL(const char *url)
 #else
 	const char *opener = "xdg-open";
 #endif
-	// spawned, not forked (we're on a worker: c-standard §14), its output to
-	// /dev/null; the opener hands the URL to the browser and leaves, reaped
-	// here. Our own descriptors are close-on-exec (the listener's set so).
+	// spawned, not forked (we may be on a worker: c-standard §14), its output
+	// to /dev/null, and left to run: reaped later (ReapOpeners), never waited
+	// for. Our own descriptors are close-on-exec (the listener's set so).
 	char *argv[3];
 	posix_spawn_file_actions_t fa;
 	pid_t pid;
+	ReapOpeners();
 	argv[0] = (char *)opener;
 	argv[1] = (char *)url;   // (posix_spawnp's argv isn't const; it isn't written)
 	argv[2] = NULL;
 	if (posix_spawn_file_actions_init(&fa) != 0) return;
 	posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 	posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-	if (posix_spawnp(&pid, opener, &fa, NULL, argv, environ) == 0) waitpid(pid, NULL, 0);   // (it failing: nothing to do; the UI shows the timeout)
+	if (posix_spawnp(&pid, opener, &fa, NULL, argv, environ) == 0) KeepOpener(pid);   // (failing: nothing to do; the UI shows the timeout)
 	posix_spawn_file_actions_destroy(&fa);
 #endif
 }
