@@ -372,6 +372,7 @@ static qbool Queue_InGame(void)
 		ingame_session = mm.session_id;
 		wait_map[0] = '\0';
 		ended_at = 0;   // (a wait on the last match's end isn't this one's)
+		left_at = 0;    // (nor its leaving)
 		join_tries = 0;
 		join_error[0] = '\0';
 		Match_IntroBegin(mm.session_id, !(key_dest == key_menu && m_state == m_qwleague));   // (the screen not up: no way in to show)
