@@ -38,13 +38,13 @@ Counts are as of this file's last edit.
 - **`-Wdouble-promotion` isn't on:** about 200 places do float maths in
   double (a `0.5` without its `f`, `sin` for `sinf`; §8). Slower, not wrong:
   a sweep of its own before the check takes it.
-- **No symbols are kept for crash triage** (§22's split-off debug info):
-  it needs `-g` in Release, a post-build `objcopy --only-keep-debug` and the
-  release's packaging to keep them beside each build. Till then the shipped
-  Windows exe isn't stripped: its symbol table is all a crash has to name where it
-  was (strip it in the same change that keeps the split-off copy). The rest
-  of the hardening is in (`CMakeLists.txt`: the stack protector, its runtime linked
-  statically; FORTIFY in Release; ASLR / DEP explicit).
+- **A crash's address names its function, not its line** (§22's split-off
+  debug info): each release keeps its programs unstripped beside it
+  (`symbols/<commit>/`, QWLEAGUE.md's *Updates*), their symbol tables, but
+  Release builds without `-g` (a `CMakeLists.txt` change: the next configure
+  rebuilds every port). The rest of the hardening is in (`CMakeLists.txt`:
+  the stack protector, its runtime linked statically; FORTIFY in Release;
+  ASLR / DEP explicit).
 
 **Structure and size**
 - **Big files**, each a little past ~1000 lines. Neither is a move: the
@@ -104,14 +104,6 @@ Counts are as of this file's last edit.
   the web's `mySubTeam`), so the card offers JOIN LOBBY to the fixture's two
   rosters only. A sub joins from the match-ready notification (it's sent to
   them too).
-
-- **A game folder Setup makes outside the profile is open to the PC's
-  other accounts:** `C:\QWLeague` (Setup's fallback when `%LOCALAPPDATA%` is
-  on a share or named in letters the ANSI code page lacks, or a folder the
-  player picks) inherits the drive root's ACL, which lets any signed-in
-  account change files under it, `ezquake.exe` among them
-  (`Setup_MakeParents`, `tools/setup/qwl_setup_install.c`). A fix: the
-  folder made with a protected DACL (the owner, SYSTEM, Administrators).
 
 **Upstream**
 - **About 45 upstream files are changed,** some by more than a hook:
