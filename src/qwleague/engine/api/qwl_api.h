@@ -123,9 +123,10 @@ long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t err
 // a string by key ("" when unset); setting one writes the file.
 const char *QWL_API_PrefGet(const char *key);
 void QWL_API_PrefSet(const char *key, const char *value);
-// Open a page of the website (path like "/changelog") in the system browser.
+// Open a page of the website (path like "/changelog") in the system browser;
+// one not starting with '/' opens nothing.
 void QWL_API_OpenSite(const char *path);
-// Open an absolute http(s) URL in the system browser.
+// Open an absolute https URL in the system browser (anything else: nothing).
 void QWL_API_OpenURL(const char *url);
 // Base URL we talk to (QWL_API env, else the saved session's, else qwleague.com).
 const char *QWL_API_Base(void);

@@ -355,6 +355,8 @@ static void Parse_Career(json_t *r, void *o)
 	}
 }
 
+// Achievements and their families; a family with no tiers is dropped (a
+// page reads its last tier: there has to be one).
 static void Parse_Achs(json_t *r, void *o)
 {
 	qwl_achs_t *a = (qwl_achs_t *)o;
@@ -378,10 +380,14 @@ static void Parse_Achs(json_t *r, void *o)
 		a->fams[a->fam_count].current = QWLA_JInt(e, "current");
 		json_array_foreach(json_object_get(e, "tiers"), k, t) {
 			int n = a->fams[a->fam_count].tier_count;
-			if (n >= QWL_FAM_TIERS) break;
+			if (n >= QWL_FAM_TIERS) { QWL_TableFull("a family's tiers (QWL_FAM_TIERS)", QWL_FAM_TIERS); break; }
 			a->fams[a->fam_count].tiers[n].threshold = QWLA_JInt(t, "threshold");
 			a->fams[a->fam_count].tiers[n].rarity = RarityIndex(json_string_value(json_object_get(t, "rarity")));
 			a->fams[a->fam_count].tier_count++;
+		}
+		if (!a->fams[a->fam_count].tier_count) {
+			memset(&a->fams[a->fam_count], 0, sizeof(a->fams[0]));
+			continue;
 		}
 		a->fam_count++;
 	}
