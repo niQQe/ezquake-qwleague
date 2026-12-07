@@ -200,15 +200,17 @@ static qwlv_frame_t *Put(qwlv_frame_t *out, int *n, const unsigned char *opus, i
 	return f;
 }
 
-// The full 20 ms frame: encoded, and out if the gate says so.
+// The full 20 ms frame: encoded, and out if the gate says so. Muted (by
+// yourself or the server), it's encoded as silence: a spurt it cuts ends on
+// a frame with none of you in it, and none is kept to go first later.
 static void Frame(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now, qwlv_frame_t *out, int *n)
 {
 	short pcm[QWLV_FRAME];
 	unsigned char pkt[QWLV_MAX_OPUS];
-	int i, len, go;
+	int i, len, go, quiet = s->mute || s->blocked;
 
 	m->framen = 0;
-	for (i = 0; i < QWLV_FRAME; i++) pcm[i] = (short)QWLV_CLAMP(m->frame[i], -32767.0f, 32767.0f);
+	for (i = 0; i < QWLV_FRAME; i++) pcm[i] = quiet ? 0 : (short)QWLV_CLAMP(m->frame[i], -32767.0f, 32767.0f);
 	if (m->bitrate != s->bitrate) {
 		m->bitrate = s->bitrate;
 		opus_encoder_ctl(m->enc, OPUS_SET_BITRATE(s->bitrate));
@@ -216,7 +218,7 @@ static void Frame(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now, qwlv_frame
 	len = opus_encode(m->enc, pcm, QWLV_FRAME, pkt, sizeof(pkt));
 	if (len <= 0) return;
 
-	go = Gate(m, s, now) && !s->mute && !s->blocked;
+	go = Gate(m, s, now) && !quiet;
 	if (go && !m->sending) {
 		for (i = 0; i < m->preroll_n; i++) Put(out, n, m->preroll[i].opus, m->preroll[i].len, 0);
 	}
@@ -224,6 +226,7 @@ static void Frame(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now, qwlv_frame
 		Put(out, n, pkt, len, go ? 0 : QWLV_V_END);
 		m->preroll_n = 0;
 	}
+	else if (quiet) m->preroll_n = 0;
 	else {
 		if (m->preroll_n == QWLV_PREROLL) {   // the oldest goes
 			memmove(m->preroll, m->preroll + 1, sizeof(m->preroll[0]) * (QWLV_PREROLL - 1));

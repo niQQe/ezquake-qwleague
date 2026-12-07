@@ -820,7 +820,8 @@ static const qwl_voice_peer_t *VoiceLab_Peer(int slot)
 static void VoiceLab_PickDevice(qbool capture, int i)
 {
 	cvar_t *cv = capture ? &qwl_voice_input : &qwl_voice_output;
-	Cvar_Set(cv, i <= 0 ? "" : vc_dev_names[capture ? 0 : 1][i]);
+	char *name = i <= 0 ? "" : vc_dev_names[capture ? 0 : 1][i];   // (not const: upstream's Cvar_Set takes a char *)
+	if (QWL_Host_CvarSafe(name)) Cvar_Set(cv, name);   // (a device whose name would break the saved config: not kept)
 }
 
 qbool VoiceLab_Click(int id)

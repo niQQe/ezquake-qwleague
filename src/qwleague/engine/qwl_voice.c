@@ -108,6 +108,12 @@ static void Request(int session_id, qbool automatic)
 		strlcpy(vmain.error, "Voice chat couldn't start.", sizeof(vmain.error));
 		return;
 	}
+	if (!QWL_API_HasSession()) {   // signed out: no ticket to be had (and nothing to stay in: Follow_Match leaves)
+		vmain.ticketing = false;
+		vmain.session_id = -1;
+		strlcpy(vmain.error, "Sign in to use voice chat.", sizeof(vmain.error));
+		return;
+	}
 	vmain.ticketing = true;
 	vmain.error[0] = 0;
 	vmain.ticket_gen = QWL_API_VoiceTicketResult().gen;
@@ -354,8 +360,8 @@ static void Follow_Match(void)
 	qbool live, team = false;
 	int i, on_mine = 0;
 
-	if (!QWL_API_HasSession()) {   // signed out: the match's voice was the account's, out of it now (no minute after)
-		if (vmain.match && vmain.session_id == vmain.match) Leave();
+	if (!QWL_API_HasSession()) {   // signed out: any voice was the account's (the match's, the lab's, one joined by hand), out now
+		if (vmain.session_id >= 0) Leave();
 		vmain.match = 0;
 		vmain.match_over_at = 0;
 		return;
