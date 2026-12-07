@@ -69,9 +69,9 @@ Counts are as of this file's last edit.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.
-- **Long functions:** 4 run over 100 lines: model drawing
-  (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), and SET UP
-  YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`).
+- **Long functions:** 3 run over 100 lines: model drawing
+  (`QWL_Model3D_Draw`, ~165) and SET UP YOUR QUAKE's looks columns
+  (`Col_World`, `Col_Effects`).
 - **Parameters:** 113 function definitions take more than five, most of
   them draw calls (`UI_Model` and `UI_Chips` take 11). The check fails on
   a new one; `qwl_check.py --all` lists them.

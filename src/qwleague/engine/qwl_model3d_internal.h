@@ -63,7 +63,8 @@ typedef struct {
 // A model's file (an .md3, or a Quake .mdl by its header) into m: its
 // vertices (m->verts) and triangles (m->index), allocated here with malloc,
 // the caller's to free. False, with m->error said and nothing left
-// allocated, for a file that isn't one this can read. Any thread.
+// allocated, for a file that isn't one this can read (a float in it not
+// finite, or a model with no size, among them). Any thread.
 qbool QWLM_Parse(qwlm_model_t *m, const byte *data, int len);
 
 // A character's rig (<name>.rig) into a parsed model: its bones, and each

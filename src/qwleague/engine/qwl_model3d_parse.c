@@ -16,6 +16,9 @@ on a worker, where the engine's allocators must not end the game.
 // declares them): the engine's, or the test harness's.
 extern float r_avertexnormals[QWLM_NORMALS][3];
 
+#define MDL_GROUP_MAX  256    // an .mdl group's skins or frames at most
+#define MDL_FRAMES_MAX 1024   // an .mdl's frames at most (its header's, and a group's each counted)
+
 // size bytes for m's parse, or NULL with m->error said.
 static void *Alloc(qwlm_model_t *m, size_t size)
 {
@@ -63,6 +66,10 @@ void QWLM_ParseRig(qwlm_model_t *m, const byte *data, int len)
 		m->bone_head[b][0] = Float32(data + o + 36);
 		m->bone_head[b][1] = Float32(data + o + 40);
 		m->bone_head[b][2] = Float32(data + o + 44);
+		if (!isfinite(m->bone_head[b][0]) || !isfinite(m->bone_head[b][1]) || !isfinite(m->bone_head[b][2])) {
+			snprintf(m->error, sizeof(m->error), "%s: its .rig has a bone nowhere", m->path);
+			return;
+		}
 	}
 	if (Int32(data + o) != m->num_surfaces) {
 		snprintf(m->error, sizeof(m->error), "%s: its .rig doesn't match it", m->path);
@@ -119,6 +126,46 @@ static void MDLFrame(qwlm_model_t *m, int f, int uv_floats, const byte *tv, int 
 	}
 }
 
+// An .mdl's frames from ofs, counted (a group's each) and checked against
+// the file before they're read: how many, -1 when they don't fit it.
+static int MDL_Frames(const byte *data, int len, int ofs, int nf, int nv)
+{
+	int o, f, frames = 0;
+	for (o = ofs, f = 0; f < nf; ++f) {
+		int n;
+		if (!InFile(len, o, 8)) return -1;
+		if (!Int32(data + o)) {
+			o += 4 + 24 + 4 * nv;
+			frames++;
+			continue;
+		}
+		n = Int32(data + o + 4);
+		if (n < 1 || n > MDL_GROUP_MAX) return -1;
+		o += 4 + 12 + 4 * n + n * (24 + 4 * nv);
+		frames += n;
+	}
+	return o > len || frames > MDL_FRAMES_MAX ? -1 : frames;
+}
+
+// An .mdl's nt triangles (tris) into m->index: a back one on the skin's seam
+// takes the vertex's second copy (st: the texture coords, nv of them). False:
+// no memory for them (m->error says so).
+static qbool MDL_Triangles(qwlm_model_t *m, const byte *st, const byte *tris, int nt, int nv)
+{
+	int i, k;
+	m->num_index = 3 * nt;
+	if (!(m->index = (unsigned int *)Alloc(m, sizeof(unsigned int) * (size_t)m->num_index))) return false;
+	for (i = 0; i < nt; ++i) {
+		const byte *tri = tris + 16 * i;
+		qbool front = Int32(tri) != 0;
+		for (k = 0; k < 3; ++k) {
+			int v = bound(0, Int32(tri + 4 + 4 * k), nv - 1);
+			m->index[3 * i + k] = (unsigned int)(v + (!front && Int32(st + 12 * v) ? nv : 0));
+		}
+	}
+	return true;
+}
+
 // A Quake alias model (.mdl, version 6: modelgen.h): one surface, its first
 // skin's palette pixels kept to colour as asked (qwl_model3d.c's PlayerSkin), every frame
 // (a group's each). Each vertex is there twice, the second's texture coords
@@ -137,10 +184,12 @@ static qbool ParseMDL(qwlm_model_t *m, const byte *data, int len)
 	nv = Int32(data + 60);
 	nt = Int32(data + 64);
 	nf = Int32(data + 68);
-	if (numskins < 1 || w <= 0 || h <= 0 || w > 1024 || h > 1024 || nv <= 0 || nv > 1 << 16 || nt <= 0 || nt > 1 << 17 || nf < 1 || nf > 1024) goto bad;
+	if (numskins < 1 || w <= 0 || h <= 0 || w > 1024 || h > 1024) goto bad;   // (the skin's size)
+	if (nv <= 0 || nv > 1 << 16 || nt <= 0 || nt > 1 << 17 || nf < 1 || nf > MDL_FRAMES_MAX) goto bad;
 	for (k = 0; k < 3; ++k) {
 		scale[k] = Float32(data + 8 + 4 * k);
 		origin[k] = Float32(data + 20 + 4 * k);
+		if (!isfinite(scale[k]) || !isfinite(origin[k])) goto bad;
 	}
 
 	// the skins (the first one's kept), then the texture coords and triangles
@@ -149,7 +198,7 @@ static qbool ParseMDL(qwlm_model_t *m, const byte *data, int len)
 		if (!InFile(len, ofs, 8)) goto bad;
 		if (Int32(data + ofs)) {   // a group: n of them, their intervals first
 			n = Int32(data + ofs + 4);
-			if (n < 1 || n > 256) goto bad;
+			if (n < 1 || n > MDL_GROUP_MAX) goto bad;
 			ofs += 4 + 4 * n;
 		}
 		if (!InFile(len, ofs + 4, n * w * h)) goto bad;
@@ -161,21 +210,7 @@ static qbool ParseMDL(qwlm_model_t *m, const byte *data, int len)
 	tris = st + 12 * nv;
 	ofs += 12 * nv + 16 * nt;
 
-	// the frames, counted (a group's each) and checked before they're read
-	for (o = ofs, f = 0; f < nf; ++f) {
-		int n;
-		if (!InFile(len, o, 8)) goto bad;
-		if (!Int32(data + o)) {
-			o += 4 + 24 + 4 * nv;
-			frames++;
-			continue;
-		}
-		n = Int32(data + o + 4);
-		if (n < 1 || n > 256) goto bad;
-		o += 4 + 12 + 4 * n + n * (24 + 4 * nv);
-		frames += n;
-	}
-	if (o > len || frames > 1024) goto bad;
+	if ((frames = MDL_Frames(data, len, ofs, nf, nv)) < 0) goto bad;
 	if ((2LL + 4 + (long long)frames * QWLM_FRAME_FLOATS) * 2 * nv > QWLM_MAX_FLOATS) {
 		snprintf(m->error, sizeof(m->error), "%s: too big a model (%d frames of %d vertices)", m->path, frames, nv);
 		return false;
@@ -213,16 +248,7 @@ static qbool ParseMDL(qwlm_model_t *m, const byte *data, int len)
 		}
 	}
 
-	m->num_index = 3 * nt;
-	if (!(m->index = (unsigned int *)Alloc(m, sizeof(unsigned int) * (size_t)m->num_index))) return false;
-	for (i = 0; i < nt; ++i) {
-		const byte *tri = tris + 16 * i;
-		qbool front = Int32(tri) != 0;
-		for (k = 0; k < 3; ++k) {
-			int v = bound(0, Int32(tri + 4 + 4 * k), nv - 1);
-			m->index[3 * i + k] = (unsigned int)(v + (!front && Int32(st + 12 * v) ? nv : 0));
-		}
-	}
+	if (!MDL_Triangles(m, st, tris, nt, nv)) return false;
 
 	surf = &m->surfaces[m->num_surfaces++];
 	strlcpy(surf->name, "mdl", sizeof(surf->name));
@@ -321,6 +347,7 @@ static void MD3_Coords(qwlm_model_t *m, const md3_t *d, const qwlm_surface_t *ou
 	for (i = 0; i < nverts; ++i) {
 		uv[2 * i] = Float32(st + 8 * i);
 		uv[2 * i + 1] = Float32(st + 8 * i + 4);
+		if (!isfinite(uv[2 * i]) || !isfinite(uv[2 * i + 1])) uv[2 * i] = uv[2 * i + 1] = 0;   // (a broken one: the skin's corner)
 		skin[4 * i] = skin[4 * i + 1] = 0;
 		skin[4 * i + 2] = 1;
 		skin[4 * i + 3] = 0;
@@ -414,9 +441,17 @@ static qbool ParseModel(qwlm_model_t *m, const byte *data, int len)
 
 qbool QWLM_Parse(qwlm_model_t *m, const byte *data, int len)
 {
-	if (ParseModel(m, data, len)) return true;
+	int s;
+	if (ParseModel(m, data, len)) {
+		if (isfinite(m->radius) && m->radius > 0) return true;   // (a scale huge enough overflows it: no size either)
+		snprintf(m->error, sizeof(m->error), "%s: a model with no size", m->path);   // (no camera can frame it)
+	}
 	free(m->verts);   // (what a parse that failed part way left)
 	free(m->index);
+	for (s = 0; s < m->num_surfaces; s++) {   // (an .mdl's skin)
+		free(m->surfaces[s].skin8);
+		m->surfaces[s].skin8 = NULL;
+	}
 	m->verts = NULL;
 	m->index = NULL;
 	m->num_floats = m->num_index = 0;

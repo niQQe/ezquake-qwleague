@@ -40,6 +40,8 @@ Main thread only.
 #define OH_DARK        1       // ...and dark
 
 #define OH_SIZE        24.0f   // the round badge's frame's side in the HUD's units at hud_orb_scale 1
+#define OH_SCALE_MIN   0.1f    // hud_orb_scale's range: smaller is nothing...
+#define OH_SCALE_MAX   8.0f    // ...larger, past the screen
 
 // Where it starts (its hud_orb_* defaults; the player moves it from there): at the screen's right edge just above
 // the classic status bar's weapons, which the heads-up bar (cl_sbar 0) stacks up that edge, the shotgun's 24-wide
@@ -189,7 +191,7 @@ static void SCR_HUD_DrawOrb(hud_t *hud)
 	if (!QWL_Orb_Hud(&o) && hud_editor_mode == hud_editmode_off)
 		return;   // (in the editor with none: drawn ready, to be placed)
 
-	s = max(0.1f, oh_scale->value);
+	s = isfinite(oh_scale->value) ? bound(OH_SCALE_MIN, oh_scale->value, OH_SCALE_MAX) : 1.0f;   // (the console's: any number)
 	size = ceilf(OH_SIZE * s);
 	w = Draw_StringLengthColors(OrbHud_KeyText(key, name, sizeof(name)), -1, OH_KEY_SCALE * s, true) + 2 * OH_CAP_PAD_X * s;
 	w = max(size, w);

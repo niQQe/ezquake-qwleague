@@ -517,7 +517,7 @@ static void Mask_Hold(const byte *m, int d)
 
 // Under mx: the mask for (size, radius), a ref on it taken; made in a room
 // that's empty, else the least lately used one nobody holds. NULL: no
-// rounding (none asked, or every room held).
+// rounding (none asked, every room held, or no memory). On the worker (Job_Land) or the main thread.
 static const byte *RoundMask(int w, int h, float radius_frac)
 {
 	byte *m;
@@ -539,8 +539,10 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 		QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // every one on a stream: this one's square
 		return NULL;
 	}
-	Q_free(masks[k].m);
-	m = (byte *)Q_malloc((size_t)w * h);
+	free(masks[k].m);   // (malloc's: this runs on the worker, Job_Land)
+	masks[k].m = NULL;
+	m = (byte *)malloc((size_t)w * h);
+	if (!m) return NULL;   // (no memory: this one's square)
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x++) {
 			float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r : x + 0.5f;
