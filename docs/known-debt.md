@@ -38,13 +38,6 @@ Counts are as of this file's last edit.
 - **`-Wdouble-promotion` isn't on:** about 200 places do float maths in
   double (a `0.5` without its `f`, `sin` for `sinf`; §8). Slower, not wrong:
   a sweep of its own before the check takes it.
-- **A crash's address names its function, not its line** (§22's split-off
-  debug info): each release keeps its programs unstripped beside it
-  (`symbols/<commit>/`, QWLEAGUE.md's *Updates*), their symbol tables, but
-  Release builds without `-g` (a `CMakeLists.txt` change: the next configure
-  rebuilds every port). The rest of the hardening is in (`CMakeLists.txt`:
-  the stack protector, its runtime linked statically; FORTIFY in Release;
-  ASLR / DEP explicit).
 
 **Structure and size**
 - **Big files**, each a little past ~1000 lines. Neither is a move: the

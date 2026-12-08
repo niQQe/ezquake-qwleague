@@ -747,7 +747,10 @@ without building; `source/libs-linux-x86_64-<key>.tar`, the Debian source
 packages of what the AppImage carries, `tools/linux/lib-sources.sh`), named
 by `LIBRARIES.txt` in ours. And the programs unstripped,
 `symbols/<commit>/ezquake-qwleague.exe` and `...-linux-x86_64` (the shipped
-ones are stripped): a crash's address is named against them.
+ones are stripped; Release builds with `-g1`, line tables): a crash's
+address is named against them, down to its line
+(`addr2line -fe <program> <address>`; Windows reports an offset into the
+module: add its `ImageBase`, from `objdump -p`).
 
 **Every release is required.** The install's version goes with every
 request to the API (`X-QWL-Client: <platform>/<version>`); the API refuses

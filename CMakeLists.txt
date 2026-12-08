@@ -131,6 +131,13 @@ else()
     # after the objects): the driver's own -lssp would make the shipped exe
     # need libssp-0.dll.
     add_compile_options(-fstack-protector-strong $<$<CONFIG:Release>:-U_FORTIFY_SOURCE> $<$<CONFIG:Release>:-D_FORTIFY_SOURCE=2>)
+    # QWLeague: Release keeps line tables (-g1: functions and lines, no
+    # locals; the code is the same as without), so a crash's address names
+    # its line against the unstripped program each release keeps
+    # (symbols/<commit>/); the shipped one is stripped (tools/package-*.sh).
+    # At the link too: LTO makes the code there.
+    add_compile_options($<$<CONFIG:Release>:-g1>)
+    add_link_options($<$<CONFIG:Release>:-g1>)
     if(MINGW)
         add_link_options(-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)
         execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=libssp.a OUTPUT_VARIABLE QWL_SSP_LIB OUTPUT_STRIP_TRAILING_WHITESPACE)
