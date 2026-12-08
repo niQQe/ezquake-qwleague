@@ -115,7 +115,8 @@ typedef struct {
 	char exe[MAX_OSPATH];     // where a new one goes, swapped in: the running one, or the game folder's AppImage ("" none)
 	char exe_rel[64];         // ...its path in a release
 	char path[96];            // the API's manifest for this platform
-	qbool bootstrap;          // no index yet: everything is fetched (an AppImage's first start)
+	qbool bootstrap;          // no index vouches for what's here: none yet (an AppImage's first start), or one
+	                          // that can't be read (cut short, edited): every file hashed, what isn't right fetched
 	qbool fetch;              // a newer one fetched (at start, the player's go); else only AVAILABLE
 } check_job_t;
 
@@ -528,10 +529,11 @@ static qbool Holds(const char *path, const qwlu_file_t *wf)
 
 // Of the n changed files of want (indices in changed), those not already
 // here as want has them kept first in changed: how many. Hashed are only
-// what no index vouches for: every file on a first fetch (bootstrap), and
-// the program, which the player may have started as this very release (an
-// AppImage just downloaded). A new program's place (job->exe) holds it, or,
-// when there's none there yet, the one that's running does.
+// what no index vouches for: every file on a first fetch (bootstrap: no
+// index, or one that can't be read), and the program, which the player may
+// have started as this very release (an AppImage just downloaded). A new
+// program's place (job->exe) holds it, or, when there's none there yet, the
+// one that's running does.
 static int Unheld(const check_job_t *job, const qwlu_release_t *want, int *changed, int n)
 {
 	char path[MAX_OSPATH];
@@ -623,15 +625,16 @@ static int Check_Job(void *p)
 	why[0] = '\0';
 	if (text) text[0] = '\0';   // (an empty answer writes nothing)
 	if (have && want && text) status = QWL_API_Get(job->path, text, UPDATE_MANIFEST + 1, why, sizeof(why));
+	if (have && !job->bootstrap && (!GamePath(job->game, QWL_UPDATE_INDEX, "", index, sizeof(index)) || !ReadRelease(index, have))) {
+		memset(have, 0, sizeof(*have));   // (an index that can't be read vouches for nothing: put right as a first fetch is)
+		job->bootstrap = true;
+	}
 	if (!have || !want || !text) Set(QWL_UPDATE_FAILED, NULL, "Out of memory checking for an update.");
 	else if (status == 404) Current(NULL);   // (no release yet)
 	else if (status != 200) Set(QWL_UPDATE_FAILED, NULL, why[0] ? why : "The update check failed.");
 	else if (!QWLU_Parse(text, strlen(text), want, why, sizeof(why)) || strcmp(want->platform, QWL_UPDATE_PLATFORM)
 	         || !want->files_base[0]) {
 		Set(QWL_UPDATE_FAILED, NULL, "The server's release list isn't one.");
-	}
-	else if (!job->bootstrap && (!GamePath(job->game, QWL_UPDATE_INDEX, "", index, sizeof(index)) || !ReadRelease(index, have))) {
-		Set(QWL_UPDATE_FAILED, NULL, "This install's index couldn't be read.");
 	}
 	else if (!job->bootstrap && !strcmp(have->version, want->version)) Current(want->version);
 	else if (up_stuck[0] && !strcmp(up_stuck, want->version)) {
