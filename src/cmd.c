@@ -50,6 +50,11 @@ static macro_command_t macro_commands[num_macros] = {
 
 qbool CL_CheckServerCommand (void);
 
+#ifdef FTE_PEXT_CSQC
+// Returns true if the module's CSQC_ConsoleCommand handled the line.
+qbool CSQC_Client_ConsoleCommand(const char *line);
+#endif
+
 static void Cmd_ExecuteStringEx (cbuf_t *context, char *text);
 static int gtf = 0; // global trigger flag
 
@@ -71,6 +76,7 @@ static void OnChange_remote_capabilities(cvar_t *var, char *string, qbool *cance
 cvar_t cl_remote_capabilities = {"cl_remote_capabilities", REMOTE_CAPABILITIES, CVAR_NOTFROMSERVER,
 				   OnChange_remote_capabilities};
 hashtable_t *rc_hash;
+static hashtable_t *rc_warned;
 #endif
 
 cvar_t cl_allow_downloads = {"cl_allow_downloads", "bsp,lmp,loc,mdl,mvd,pcx,spr,wad,wav", CVAR_NOTFROMSERVER};
@@ -142,6 +148,56 @@ add:
 		cmd = strtok(NULL, ",");
 	}
 	Q_free(tmp);
+
+	Cmd_ResetRemoteWarnings();
+}
+
+/*
+Allowlist check for commands/cvars executed from a remote source (server
+svc_stufftext -> cbuf_svc) or from the CSQC module (setkeybind/localcmd).
+*/
+qbool Cmd_RemoteAllowed(const char *name)
+{
+	// NetQuake game code on the client's own server is the user's own and may run anything.
+	if (CL_LocalNQGame()) {
+		return true;
+	}
+
+	if (Hash_Get(rc_hash, (char *)name)) {
+		return true;
+	}
+
+	return false;
+}
+
+/*
+ * Returns true, after a warning, if a server must not run name. Each name is
+ * warned about once per connection, later refusals go to the developer print.
+ */
+static qbool Cmd_RefuseRemote(const char *name)
+{
+	if (Cmd_RemoteAllowed(name)) {
+		return false;
+	}
+	if (!rc_warned) {
+		rc_warned = Hash_InitTable(64);
+	}
+	if (Hash_Get(rc_warned, (char *)name)) {
+		Com_DPrintf("Blocked %s: not in cl_remote_capabilities\n", name);
+		return true;
+	}
+	// The table itself marks a name, as Hash_Flush frees no data.
+	Hash_Add(rc_warned, (char *)name, rc_warned);
+	Com_Printf("Blocked %s: not in cl_remote_capabilities\n", name);
+	return true;
+}
+
+// Refused names are reported again after this.
+void Cmd_ResetRemoteWarnings(void)
+{
+	if (rc_warned) {
+		Hash_Flush(rc_warned);
+	}
 }
 #endif
 
@@ -251,6 +307,22 @@ void Cbuf_InsertText (const char *text)
 	Cbuf_InsertTextEx (&cbuf_main, text);
 }
 
+// Empties the main buffer and returns a Q_malloc'ed copy of the text it held, NULL when it was empty.
+char *Cbuf_TakeText(void)
+{
+	size_t len = cbuf_main.text_end - cbuf_main.text_start;
+	char *text;
+
+	if (!len) {
+		return NULL;
+	}
+	text = (char *)Q_malloc(len + 1);
+	memcpy(text, cbuf_main.text_buf + cbuf_main.text_start, len);
+	text[len] = 0;
+	cbuf_main.text_start = cbuf_main.text_end = (cbuf_main.maxsize >> 1);
+	return text;
+}
+
 void Cbuf_Execute (void)
 {
 	Cbuf_ExecuteEx (&cbuf_main);
@@ -264,6 +336,15 @@ void Cbuf_Flush(cbuf_t* cbuf)
 {
 	while (cbuf->text_end > cbuf->text_start)
 		Cbuf_ExecuteEx(cbuf);
+}
+
+// Drops the text waiting in the buffer without running it.
+void Cbuf_Clear(cbuf_t *cbuf)
+{
+	cbuf->text_start = cbuf->text_end = (cbuf->maxsize >> 1);
+	cbuf->wait = false;
+	cbuf->waitCount = 0;
+	cbuf->runAwayLoop = 0;
 }
 
 //fuh : ideally we should have 'cbuf_t *Cbuf_Register(int maxsize, int flags, qbool (*blockcmd)(void))
@@ -2113,8 +2194,7 @@ static void Cmd_ExecuteStringEx (cbuf_t *context, char *text)
 #endif
 		if (cmd->function) {
 #ifndef SERVERONLY
-			if (cbuf_current == &cbuf_svc && !Hash_Get(rc_hash, cmd->name)) {
-				Com_Printf("Blocked %s: not in cl_remote_capabilities\n", cmd->name);
+			if (cbuf_current == &cbuf_svc && Cmd_RefuseRemote(cmd->name)) {
 				goto done;
 			}
 #endif
@@ -2135,8 +2215,7 @@ static void Cmd_ExecuteStringEx (cbuf_t *context, char *text)
 	// check cvars
 	if ((v = Cvar_Find(Cmd_Argv(0)))) {
 #ifndef SERVERONLY
-		if (cbuf_current == &cbuf_svc && !Hash_Get(rc_hash, v->name)) {
-			Com_Printf("Blocked %s: not in cl_remote_capabilities\n", v->name);
+		if (cbuf_current == &cbuf_svc && Cmd_RefuseRemote(v->name)) {
 			goto done;
 		}
 #endif
@@ -2248,6 +2327,37 @@ checkaliases:
 	if (!host_initialized && Cmd_Argc() > 1) {
 		if (Cvar_CreateTempVar())
 			goto done;
+	}
+#endif
+
+#if defined(FTE_PEXT_CSQC) && !defined(SERVERONLY)
+	// An unknown command, including a server stuffcmd, is offered to the module's
+	// CSQC_ConsoleCommand; if handled, the "Unknown command" message below is not
+	// printed. Without a loaded module the helper returns false.
+	{
+		// Sized to the command so long stufftext/alias lines are not truncated.
+		size_t len = strlen(Cmd_Argv(0)) + 1;
+		char *line;
+
+		if (Cmd_Argc() > 1) {
+			len += strlen(Cmd_Args()) + 1;
+		}
+		line = (char *)Q_malloc(len);
+		if (line) {
+			if (Cmd_Argc() > 1) {
+				snprintf(line, len, "%s %s", Cmd_Argv(0), Cmd_Args());
+			}
+			else {
+				snprintf(line, len, "%s", Cmd_Argv(0));
+			}
+			{
+				qbool handled = CSQC_Client_ConsoleCommand(line);
+				Q_free(line);
+				if (handled) {
+					goto done;
+				}
+			}
+		}
 	}
 #endif
 
@@ -2489,6 +2599,12 @@ void Cmd_If_Old (void)
 }
 
 void Cmd_If_f(void) {
+#ifndef SERVERONLY
+	if (Rulesets_RestrictIf()) {
+		Com_Printf("The use of if is not allowed\n");
+		return;
+	}
+#endif
 	if (Cmd_Argc() > 2 && Cmd_Argv(1)[0] == '(')
 		 // new "if" requires parentheses around the condition
 		 // while the original "if" wouldn't work with these so it's safe
@@ -2506,6 +2622,11 @@ void Cmd_If_Exists_f(void)
 	qbool	iscvar, isalias;
 #ifndef SERVERONLY
 	qbool	istrigger, ishud;
+
+	if (Rulesets_RestrictIf()) {
+		Com_Printf("The use of if_exists is not allowed\n");
+		return;
+	}
 #endif
 
 	argc = Cmd_Argc();

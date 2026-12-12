@@ -100,6 +100,7 @@ void S_SetEntityOrigin (int entnum, const vec3_t origin);   // QWLeague: move an
 void S_LockMixer(void);     // QWLeague: the mixer's lock, held by the audio thread while it mixes (qwl_host.c's channel reads)
 void S_UnlockMixer(void);
 void S_StopAllSounds(void);
+void S_FlushSoundCache(void);
 void S_Update (vec3_t origin, vec3_t v_forward, vec3_t v_right, vec3_t v_up);
 
 sfx_t *S_PrecacheSound (char *sample);

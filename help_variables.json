@@ -424,6 +424,12 @@
         }
       ]
     },
+    "allow_rocketjump_scripts": {
+      "default": "1",
+      "desc": "Allows scripts to issue +jump. Set to 0 to require a key bound directly to +jump. The conservative ruleset locks this setting to 0.",
+      "group-id": "9",
+      "type": "boolean"
+    },
     "allow_scripts": {
       "default": "2",
       "desc": "Controls the complexity of movement scripts allowed in your client (e.g. rocket jump scripts). Other players can check your setting with 'f_scripts'.",
@@ -2420,7 +2426,7 @@
     },
     "cl_remote_capabilities": {
       "default": "+attack,-attack,alias,bf,changing,cmd,color,download,exec,fullserverinfo,impulse,infoset,ktx_infoset,ktx_sinfoset,nextul,on_admin,on_connect,on_connect_ctf,on_connect_ffa,on_enter,on_enter_ctf,on_enter_ffa,on_matchend,on_matchstart,on_observe,on_observe_ctf,on_observe_ffa,on_spec_enter,on_spec_enter_ctf,on_spec_enter_ffa,on_spec_matchend,on_spec_matchstart,on_unadmin,packet,play,rate,reconnect,say,sinfoset,skin,skins,team,tempalias,track,v_cshift,wait",
-      "desc": "This variable controls which commands and variables a server is allowed to execute or set on the client. Input a comma-separated list of commands and variables to toggle access. The default values are adapted for KTX use.",
+      "desc": "This variable controls which commands and variables a server is allowed to execute or set on the client. Input a comma-separated list of commands and variables to toggle access. The default values are adapted for KTX use. The list is not applied to a NetQuake mod that runs on the client's own server.",
       "group-id": "9",
       "type": "string"
     },
@@ -5979,6 +5985,27 @@
         {
           "description": "Solid.",
           "name": "1.00"
+        }
+      ]
+    },
+    "gl_turbalpha_usemap": {
+      "default": "1",
+      "desc": "When to use the liquid opacity settings from the map (wateralpha, slimealpha, lavaalpha, telealpha), rather than gl_turbalpha.",
+      "group-id": "51",
+      "remarks": "The server's watervis setting limits the map's values as it limits gl_turbalpha. Only the modern renderer uses the map's values.",
+      "type": "enum",
+      "values": [
+        {
+          "description": "Never use map-specific settings",
+          "name": "0"
+        },
+        {
+          "description": "Always use map-specific settings, if specified",
+          "name": "1"
+        },
+        {
+          "description": "Only use map-specific settings in local single-player mode",
+          "name": "2"
         }
       ]
     },
@@ -17873,19 +17900,19 @@
     },
     "sb_proxinfopersec": {
       "default": "10",
-      "desc": "Number of proxies to contact per second.\nUsed when finding fastest path to a server.",
+      "desc": "Maximum TCP proxy queries per second and, separately, maximum legacy UDP requests per second when finding the fastest route.",
       "group-id": "42",
       "type": "float"
     },
     "sb_proxretries": {
       "default": "3",
-      "desc": "Number of times to attempt contact with a proxy before giving up.",
+      "desc": "Maximum number of legacy UDP pingstatus requests per proxy after TCP fails.",
       "group-id": "42",
       "type": "integer"
     },
     "sb_proxtimeout": {
       "default": "1000",
-      "desc": "Timeout period (in ms) before a proxy connection times out.",
+      "desc": "Time in milliseconds to wait for each legacy UDP pingstatus reply. TCP allows 1500 ms to connect and 3500 ms from the start to receive the complete response header. After the header, incoming data resets a 2000 ms idle timeout, up to 6000 ms total.",
       "group-id": "42",
       "type": "integer"
     },
@@ -20114,7 +20141,7 @@
       "type": ""
     },
     "sv_forcenqprogs": {
-      "desc": "Force loading of NetQuake progs - if progs.dat (typically from Quake 1 sigle player / mods) is present in the gamedir, it will be preferred over qwprogs.dat and spprogs.dat (QW game mods).",
+      "desc": "Force loading of NetQuake progs - if progs.dat (typically from Quake 1 sigle player / mods) is present in the gamedir, it will be preferred over qwprogs.dat and spprogs.dat (QW game mods).\nWithout it, progs.dat is used when it is the only game code in the game directory. If the game directory has both progs.dat and QuakeWorld game code, progs.dat is used unless the game is deathmatch and the directory was not given with -game on the command line.",
       "group-id": "43",
       "type": "boolean",
       "values": [
@@ -20349,6 +20376,7 @@
       ]
     },
     "sv_progsname": {
+      "desc": "Name, without extension, of the QuakeWorld game code the built-in server loads. It is tried first, then qwprogs.dat and spprogs.dat. A NetQuake progs.dat in the game directory can run instead, see sv_forcenqprogs.",
       "group-id": "43",
       "type": "string"
     },
@@ -22256,7 +22284,7 @@
       "default": "0",
       "desc": "This server-side cvar is mirrored to serverinfo as a hint to clients on whether the server is using the so-called watervised maps.",
       "group-id": "34",
-      "remarks": "It's a bad idea to use watervis 1 if the maps the server is using are not watervised.\nLiquids will appear 'transparent' but you won't be able to see any items/players/etc through it.\nIt is a bad idea anyway because Quake maps were not designed for transparent water (or other liquids); enabling it changes gameplay, decreases fps and produces more network traffic and puts non-GL players at a disadvantage because the software renderer doesn't support transparent water (yet).\nNot saved to config with cfg_save command.",
+      "remarks": "It's a bad idea to use watervis 1 if the maps the server is using are not watervised.\nLiquids will appear 'transparent' but you won't be able to see any items/players/etc through it.\nIt is a bad idea anyway because Quake maps were not designed for transparent water (or other liquids); enabling it changes gameplay, decreases fps and produces more network traffic and puts non-GL players at a disadvantage because the software renderer doesn't support transparent water (yet).\nNot saved to config with cfg_save command.\nStarting a single-player game from the menu or loading a savegame sets it to 1.",
       "type": "boolean",
       "values": [
         {

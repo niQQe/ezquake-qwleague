@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "tr_types.h"
 #include "r_texture.h"
 #include "rulesets.h"
+#include "csqc_client.h"
 
 extern cvar_t gl_playermip;
 extern cvar_t gl_nocolors;
@@ -257,7 +258,7 @@ static byte* Skin_PixelsLoad(char *name, int *max_w, int *max_h, int *bpp, int *
 	*max_w = *max_h = *bpp = 0;
 
 	// PCX skins loads different, so using TEX_NO_PCX
-	if (gl_no24bit.integer == 0 && (pic = R_LoadImagePixels(name, 0, 0, TEX_NO_PCX, real_width, real_height))) {
+	if (gl_no24bit.integer == 0 && (pic = R_LoadImagePixels(name, 0, 0, TEX_NO_PCX | TEX_CONSERVATIVE_ALLOW, real_width, real_height))) {
 		// No limit in gl.
 		*max_w = *real_width;
 		*max_h = *real_height;
@@ -448,6 +449,11 @@ void Skin_NextDownload(void)
 	}
 
 	if (cls.state == ca_onserver /* && cbuf_current != &cbuf_main */) {	//only download when connecting
+		// csprogs is fetched and loaded before begin, so the module exists
+		// when the server spawns us and starts sending CSQC events.
+		if (!CSQC_Client_PreBegin()) {
+			return; // csprogs downloading; CSQC_Client_SignonFrame sends begin
+		}
 		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString(&cls.netchan.message, va("begin %i", cl.servercount));
 	}

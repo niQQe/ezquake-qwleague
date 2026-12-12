@@ -392,7 +392,9 @@ static void Cmd_New_f (void)
 	//	sv_client->sendinfo = true;
 
 #ifdef SV_HAS_CSQC
-	if (sv.csqcchecksum && !(sv_client->fteprotocolextensions & FTE_PEXT_CSQC))
+	// A PR1 progs plays fine without its csprogs (the engine's HUD is drawn),
+	// so only PR2 mods nag.
+	if (sv.csqcchecksum && sv_vm && !(sv_client->fteprotocolextensions & FTE_PEXT_CSQC))
 	{
 		SV_ClientPrintf(sv_client, PRINT_HIGH, "\n\n\n\n"
 			"This server is using CSQC - you are missing out due to your choice of outdated client / protocol!\n"
@@ -747,7 +749,14 @@ static void Cmd_PreSpawn_f (void)
 {
 	unsigned int buf;
 	unsigned int check;
+	unsigned int signon_end = sv.num_signon_buffers + sv.static_entity_count + sv.num_baseline_edicts;
+	unsigned int prespawn_end = signon_end;
 	int i, j;
+
+#ifdef SV_HAS_CSQC
+	// particle effect names follow the signon buffers
+	prespawn_end += sv.particle_precache_count;
+#endif
 
 	if (sv_client->state != cs_connected)
 	{
@@ -765,7 +774,7 @@ static void Cmd_PreSpawn_f (void)
 	}
 
 	buf = Q_atoi(Cmd_Argv(2));
-	if (buf >= sv.num_signon_buffers + sv.static_entity_count + sv.num_baseline_edicts)
+	if (buf >= prespawn_end)
 		buf = 0;
 
 	if (!buf)
@@ -894,7 +903,7 @@ static void Cmd_PreSpawn_f (void)
 			++buf;
 		}
 	}
-	else {
+	else if (buf < signon_end) {
 		SZ_Write(
 			&sv_client->netchan.message,
 			sv.signon_buffers[buf - sv.static_entity_count - sv.num_baseline_edicts],
@@ -902,8 +911,24 @@ static void Cmd_PreSpawn_f (void)
 		);
 		++buf;
 	}
+#ifdef SV_HAS_CSQC
+	else {
+		// As in FTE, only clients that negotiated FTE_PEXT_CSQC can parse
+		// svc_fte_precache; the others skip the names in one step.
+		if (!(sv_client->fteprotocolextensions & FTE_PEXT_CSQC)) {
+			buf = prespawn_end;
+		}
+		while (buf < prespawn_end && sv_client->netchan.message.cursize < sv_client->netchan.message.maxsize / 2) {
+			i = buf - signon_end + 1;
+			MSG_WriteByte(&sv_client->netchan.message, svc_fte_precache);
+			MSG_WriteShort(&sv_client->netchan.message, i | FTEPC_PARTICLE);
+			MSG_WriteString(&sv_client->netchan.message, sv.particle_precache[i]);
+			++buf;
+		}
+	}
+#endif
 
-	if (buf == sv.num_signon_buffers + sv.static_entity_count + sv.num_baseline_edicts) {
+	if (buf == prespawn_end) {
 		// all done prespawning
 		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
 		MSG_WriteString (&sv_client->netchan.message, va("cmd spawn %i 0\n", svs.spawncount) );
@@ -984,8 +1009,11 @@ static void Cmd_Spawn_f (void)
 
 		// gravity and maxspeed are optional, set it if save file omited it.
 		edict_t	*ent = sv_client->edict;
-		sv_client->entgravity = fofs_gravity ? EdictFieldFloat(ent, fofs_gravity) : 1.0;
+		sv_client->entgravity = SV_EntGravity(ent);
 		sv_client->maxspeed = fofs_maxspeed? EdictFieldFloat(ent, fofs_maxspeed) : (int)sv_maxspeed.value;
+		// the saved water state counts as written by the last move
+		sv_client->pm_waterlevel = Q_ftoi(ent->v->waterlevel);
+		sv_client->pm_watertype = Q_ftoi(ent->v->watertype);
 
 		if (sv.paused & 1)
 			SV_TogglePause (NULL, 1);
@@ -2833,6 +2861,10 @@ static void SetUpClientEdict (client_t *cl, edict_t *ent)
 	if (fofs_gravity)
 		EdictFieldFloat(ent, fofs_gravity) = 1.0;
 
+	// the cleared edict's water state counts as written by the last move
+	cl->pm_waterlevel = 0;
+	cl->pm_watertype = 0;
+
 	cl->maxspeed = sv_maxspeed.value;
 	if (fofs_maxspeed)
 		EdictFieldFloat(ent, fofs_maxspeed) = (int)sv_maxspeed.value;
@@ -3612,12 +3644,16 @@ static ucmd_t ucmds[] =
 	{NULL, NULL}
 };
 
-static qbool SV_ExecutePRCommand (void)
+static qbool SV_ExecutePRCommand (char *s)
 {
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	if (PR1_ParseClientCmd(s))
+		return true;
 	return PR_ClientCmd();
 }
+
+static qbool sv_usercmd_from_progs;
 
 /*
 ==================
@@ -3631,6 +3667,19 @@ static void SV_ExecuteUserCommand (char *s)
 	Cmd_TokenizeString (s);
 	sv_player = sv_client->edict;
 
+	// a command the progs handed back is not offered to them again
+	if (sv_usercmd_from_progs)
+	{
+		for (u=ucmds ; u->name ; u++) {
+			if (!strcmp (Cmd_Argv(0), u->name) ) {
+				u->func();
+				return;
+			}
+		}
+		Con_Printf("Bad user command: %s\n", Cmd_Argv(0));
+		return;
+	}
+
 	SV_BeginRedirect (RD_CLIENT);
 
 	for (u=ucmds ; u->name ; u++) {
@@ -3643,7 +3692,7 @@ static void SV_ExecuteUserCommand (char *s)
 		}
 	}
 
-	if (SV_ExecutePRCommand())
+	if (SV_ExecutePRCommand(s))
 		goto out;
 
 	if (u->name)
@@ -3653,6 +3702,20 @@ static void SV_ExecuteUserCommand (char *s)
 
 out:
 	SV_EndRedirect ();
+}
+
+// The clientcommand builtin: a command that the progs let through for the client.
+void SV_ExecuteUserCommandFromProgs(client_t *client, char *s)
+{
+	client_t *old_client = sv_client;
+	edict_t *old_player = sv_player;
+
+	sv_client = client;
+	sv_usercmd_from_progs = true;
+	SV_ExecuteUserCommand(s);
+	sv_usercmd_from_progs = false;
+	sv_client = old_client;
+	sv_player = old_player;
 }
 
 /*
@@ -3855,6 +3918,78 @@ static void SV_ApplySafestrafe(client_t *cl, usercmd_t *ucmd)
 	cl->safestrafe.last_sidemove = ucmd->sidemove;
 }
 
+// NetQuake game code puts a player in a liquid of its own by changing waterlevel and
+// watertype; the move takes a liquid's state that changed since the last move wrote it
+static void SV_SetGameWater (void)
+{
+	pmove.gamewater = 0;
+	if (pr_nqprogs && sv_player->v->watertype <= CONTENTS_WATER)
+	{
+		// a changed waterlevel brings the watertype along, so the server and pmove agree on it
+		if (sv_player->v->waterlevel != sv_client->pm_waterlevel)
+			pmove.gamewater = GAMEWATER_LEVEL | GAMEWATER_TYPE;
+		else if (sv_player->v->watertype != sv_client->pm_watertype)
+			pmove.gamewater = GAMEWATER_TYPE;
+	}
+	pmove.gamewaterlevel = Q_ftoi(sv_player->v->waterlevel);
+	pmove.gamewatertype = Q_ftoi(sv_player->v->watertype);
+}
+
+// game code water of level 2 or more that is no liquid is a ladder; it is decided before
+// PreThink, from what the game code changed since the last move
+static qbool SV_OnGameLadder (void)
+{
+	return pr_nqprogs && SV_PMTypeForClient (sv_client) == PM_NORMAL
+		&& sv_player->v->waterlevel != sv_client->pm_waterlevel
+		&& sv_player->v->waterlevel >= 2 && sv_player->v->watertype > CONTENTS_WATER;
+}
+
+// on a ladder the game code expects the swim acceleration before PreThink, which then
+// limits the climb the player asks for
+static void SV_AccelerateOnGameLadder (usercmd_t *ucmd)
+{
+	vec3_t forward, right, wishvel;
+	float speed, newspeed, wishspeed, addspeed, accelspeed;
+	float *velocity = sv_player->v->velocity;
+	int i;
+
+	AngleVectors (ucmd->angles, forward, right, NULL);
+	for (i = 0; i < 3; i++)
+		wishvel[i] = forward[i] * ucmd->forwardmove + right[i] * ucmd->sidemove;
+
+	if (!ucmd->forwardmove && !ucmd->sidemove && !ucmd->upmove)
+		wishvel[2] -= 60; // drift towards bottom
+	else
+		wishvel[2] += ucmd->upmove;
+
+	wishspeed = VectorLength (wishvel);
+	if (wishspeed > sv_client->maxspeed)
+	{
+		VectorScale (wishvel, sv_client->maxspeed / wishspeed, wishvel);
+		wishspeed = sv_client->maxspeed;
+	}
+	wishspeed *= 0.7;
+
+	// friction, not scaled by the waterlevel
+	speed = VectorLength (velocity);
+	newspeed = 0;
+	if (speed)
+	{
+		newspeed = max (speed - sv_frametime * speed * movevars.friction, 0);
+		VectorScale (velocity, newspeed / speed, velocity);
+	}
+
+	// acceleration, until the speed in any direction reaches the wished speed
+	if (!wishspeed)
+		return;
+	addspeed = wishspeed - newspeed;
+	if (addspeed <= 0)
+		return;
+	VectorNormalize (wishvel);
+	accelspeed = min (movevars.accelerate * wishspeed * sv_frametime, addspeed);
+	VectorMA (velocity, accelspeed, wishvel, velocity);
+}
+
 /*
 ===========
 SV_RunCmd
@@ -3865,6 +4000,7 @@ void SV_RunCmd (usercmd_t *ucmd, qbool inside, qbool second_attempt) //bliP: 24/
 	int i, n;
 	vec3_t originalvel, offset;
 	qbool onground;
+	qbool ladder = false;
 	//bliP: 24/9 anti speed ->
 	int tmp_time;
 	int blocked;
@@ -3978,6 +4114,10 @@ void SV_RunCmd (usercmd_t *ucmd, qbool inside, qbool second_attempt) //bliP: 24/
 		VectorCopy (sv_player->v->velocity, oldvelocity);
 		old_teleport_time = sv_player->v->teleport_time;
 
+		ladder = SV_OnGameLadder ();
+		if (ladder)
+			SV_AccelerateOnGameLadder (ucmd);
+
 		PR_GLOBAL(frametime) = sv_frametime;
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(sv_player);
@@ -3986,7 +4126,9 @@ void SV_RunCmd (usercmd_t *ucmd, qbool inside, qbool second_attempt) //bliP: 24/
 		if (pr_nqprogs)
 		{
 			sv_player->v->teleport_time = old_teleport_time;
-			VectorCopy (oldvelocity, sv_player->v->velocity);
+			// on a ladder PreThink's velocity is the climb, which the move keeps
+			if (!ladder)
+				VectorCopy (oldvelocity, sv_player->v->velocity);
 		}
 
 		if ( onground && originalvel[2] < 0 && sv_player->v->velocity[2] == 0 &&
@@ -4021,6 +4163,10 @@ FIXME
 #endif
 	(pmove.velocity[2] == -270) && (pmove.cmd.buttons & BUTTON_JUMP))
 		pmove.jump_held = true;
+
+	SV_SetGameWater ();
+	if (ladder)
+		pmove.gamewater |= GAMEWATER_LADDER;
 
 	// build physent list
 	pmove.numphysent = 1;
@@ -4074,6 +4220,8 @@ FIXME
 		sv_player->v->flags = ((int)sv_player->v->flags & ~FL_WATERJUMP) | (pmove.waterjumptime ? FL_WATERJUMP : 0);
 	sv_player->v->waterlevel = pmove.waterlevel;
 	sv_player->v->watertype = pmove.watertype;
+	sv_client->pm_waterlevel = pmove.waterlevel;
+	sv_client->pm_watertype = pmove.watertype;
 	if (pmove.onground)
 	{
 		sv_player->v->flags = (int) sv_player->v->flags | FL_ONGROUND;
@@ -4978,13 +5126,61 @@ done:
 		return;	// consumed the payload only (e.g. PR1 mod: CSQC off)
 
 	// PR2: fixed export. self=client, arg0=argcount; the mod pulls the event
-	// name via trap_Argv(0) and arg values via the qcrequestarg trap. The PR1
-	// CSEv_* branch was unreachable here - dispatch is only true when
-	// SV_CSQCActive() (sv_vm != NULL), PR1 calls come with dispatch=false and
-	// return above.
+	// name via trap_Argv(0) and arg values via the qcrequestarg trap. There
+	// is no PR1 CSEv_* branch: dispatch is only true for PR2 mods, PR1 calls
+	// come with dispatch=false and return above.
 	PR2_QCRequest(sv_client->edict, qcrequest_argc);
 }
 #endif
+
+#define MAX_PREDICTION 0.02
+#define MAX_EXTRAPOLATE 0.02
+
+/*
+===================
+SV_AntilagTargetTime
+
+The server time sv_antilag rewinds the world to for a client whose last
+acknowledged frame is 'frame': when that frame was sent, plus what the client
+is assumed to have predicted on top of it.
+===================
+*/
+static double SV_AntilagTargetTime (const client_frame_t *frame)
+{
+	double max_physfps = sv_maxfps.value;
+
+	if (max_physfps < 20 || max_physfps > 1000) {
+		max_physfps = 77.0;
+	}
+
+	if (sv_antilag_no_pred.value) {
+		return frame->sv_time;
+	}
+
+	// try to figure out what time client is currently predicting, basically this is just 6.5ms with 13ms ping and 13.5ms with higher
+	// might be off with different max_physfps values
+	return min(frame->sv_time + (frame->ping_time < MAX_PREDICTION ? 1/max_physfps : MAX_PREDICTION), sv.time);
+}
+
+/*
+===================
+SV_ClientAntilagRewindMsec
+
+How many milliseconds sv_antilag rewinds the world for this client. A mod
+that does its own rewinding reads it through infokey "*antilag_rewind". Falls
+back to the averaged ping until the acknowledged frame has a ping measurement.
+===================
+*/
+double SV_ClientAntilagRewindMsec (client_t *cl)
+{
+	client_frame_t *frame = &cl->frames[cl->netchan.incoming_acknowledged & UPDATE_MASK];
+
+	if (frame->ping_time <= 0) {
+		return SV_CalcPing(cl);
+	}
+
+	return max(sv.time - SV_AntilagTargetTime(frame), 0) * 1000;
+}
 
 /*
 ===================
@@ -5045,21 +5241,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 	{
 //#pragma msg("FIXME: make antilag optionally support non-player ents too")
 
-#define MAX_PREDICTION 0.02
-#define MAX_EXTRAPOLATE 0.02
-
-		double target_time, max_physfps = sv_maxfps.value;
-
-		if (max_physfps < 20 || max_physfps > 1000)
-			max_physfps = 77.0;
-
-		if (sv_antilag_no_pred.value) {
-			target_time = frame->sv_time;
-		} else {
-			// try to figure out what time client is currently predicting, basically this is just 6.5ms with 13ms ping and 13.5ms with higher
-			// might be off with different max_physfps values
-			target_time = min(frame->sv_time + (frame->ping_time < MAX_PREDICTION ? 1/max_physfps : MAX_PREDICTION), sv.time);
-		}
+		double target_time = SV_AntilagTargetTime(frame);
 
 		for (i = 0; i < MAX_CLIENTS; i++)
 		{
@@ -5332,13 +5514,14 @@ void SV_ExecuteClientMessage (client_t *cl)
 
 #ifdef SV_HAS_CSQC
 		case clcfte_qcrequest:
-			if (!SV_CSQCActive())
+			if (!SV_CSQCActive() || !sv_vm)
 			{
-				// PR1 mod (or CSQC not loaded): the payload must still be
-				// consumed or its bytes would re-parse as clc opcodes below.
-				// Swallow without dispatching, even for a client that still
-				// carries FTE_PEXT_CSQC from the PR2 map it connected on.
-				Con_DPrintf("client %s sent qcrequest but CSQC is not active\n", cl->name);
+				// CSQC not loaded, or a PR1 mod, which has no event handler:
+				// the payload must still be consumed or its bytes would
+				// re-parse as clc opcodes below. Swallow without dispatching,
+				// even for a client that still carries FTE_PEXT_CSQC from the
+				// PR2 map it connected on.
+				Con_DPrintf("client %s sent qcrequest but no PR2 mod handles it\n", cl->name);
 				SV_ReadQCRequest(false);
 				break;
 			}
