@@ -388,6 +388,7 @@ typedef struct aliashdr_s {
 	texture_ref  glc_fb_texturenum[MAX_SKINS][4];
 
 	int          vertsPerPose;
+	qbool        ownplayerskins;	// a player model drawn with its own skins, not with the player's skin
 
 	maliasframedesc_t	frames[1];	// variable sized
 } aliashdr_t;
@@ -398,13 +399,15 @@ typedef struct aliashdr_s {
 // Whole model
 //
 
-#define	MAXALIASVERTS	2048
+#define	MAXALIASVERTS	4096
 #define	MAXALIASFRAMES	256
-#define	MAXALIASTRIS	2048
+#define	MAXALIASTRIS	4096
+#define	MAXALIASPOSES	512	// poses of all frames together, a frame group has several
+#define	MAXALIASSKINSIZE	8192	// skin width and height alike
 extern	aliashdr_t		*pheader;
 extern	stvert_t		stverts[MAXALIASVERTS];
 extern	mtriangle_t		triangles[MAXALIASTRIS];
-extern	trivertx_t		*poseverts[MAXALIASFRAMES];
+extern	trivertx_t		*poseverts[MAXALIASPOSES];
 
 // some models are special
 typedef enum 
@@ -596,6 +599,7 @@ typedef struct model_s {
 
 void	Mod_ClearAll (void);
 model_t *Mod_ForName (const char *name, qbool crash);
+model_t *Mod_ForNameTolerant(const char *name, qbool stub_on_missing);
 void	*Mod_Extradata (model_t *mod); // handles caching
 void	Mod_TouchModel (char *name);
 void	Mod_TouchModels (void); // for vid_restart

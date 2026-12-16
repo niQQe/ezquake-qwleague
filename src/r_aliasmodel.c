@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_aliasmodel.h"
 #include "crc.h"
 #include "qmb_particles.h"
+#include "csqc_client.h"
 #include "r_matrix.h"
 #include "r_local.h"
 #include "r_framestats.h"
@@ -65,13 +66,13 @@ mtriangle_t	triangles[MAXALIASTRIS];
 
 // a pose is a single set of vertexes.  a frame may be
 // an animating sequence of poses
-trivertx_t	*poseverts[MAXALIASFRAMES];
+trivertx_t	*poseverts[MAXALIASPOSES];
 int			posenum;
 
 static void* Mod_LoadAliasFrame(model_t* mod, void* pin, maliasframedesc_t *frame, int* posenum, const byte* end);
 static void* Mod_LoadAliasGroup(model_t* mod, void* pin, maliasframedesc_t *frame, int* posenum, const byte* end);
 
-static cvar_t    gl_shaftlight = { "gl_shaftlight", "1" };
+cvar_t           gl_shaftlight = { "gl_shaftlight", "1" };
 cvar_t    r_lerpmuzzlehack = { "r_lerpmuzzlehack", "1" };
 cvar_t    gl_powerupshells_effect1level = { "gl_powerupshells_effect1level", "0.75" };
 cvar_t    gl_powerupshells_base1level = { "gl_powerupshells_base1level", "0.05" };
@@ -243,7 +244,7 @@ qbool R_FilterEntity(entity_t* ent)
 					ParticleTorchFire(ent);
 				}
 			}
-			else if (ent->model->modhint == MOD_FLAME && cl_custommodels[custom_model_flame0]) {
+			else if (ent->model->modhint == MOD_FLAME && cl_custommodels[custom_model_flame0] && !Rulesets_IsConservative()) {
 				// do we have progs/flame0.mdl?
 				if (!ISPAUSED) {
 					ParticleTorchFire(ent);
@@ -270,7 +271,7 @@ void R_OverrideModelTextures(entity_t* ent, texture_ref* texture, texture_ref* f
 		playernum = ent->scoreboard - cl.players;
 	}
 
-	if (playernum >= 0 && playernum < MAX_CLIENTS) {
+	if (playernum >= 0 && playernum < MAX_CLIENTS && !Mod_PlayerModelUsesOwnSkins(ent->model)) {
 		R_SetSkinForPlayerEntity(ent, texture, fb_texture, color32bit);
 	}
 	// TODO: Can we move the custom_model logic to here?  If fullbright, nullify textures and set color?
@@ -537,7 +538,7 @@ void R_AliasSetupLighting(entity_t *ent)
 	for (i = 0; i < sizeof(custom_model_colors) / sizeof(custom_model_colors[0]); ++i) {
 		custom_model_color_t* test = &custom_model_colors[i];
 		if (test->model_hint && test->model_hint == clmodel->modhint && (test->renderfx == 0 || test->renderfx == ent->renderfx)) {
-			if (test->color_cvar.string[0] && (test->amf_cvar == NULL || test->amf_cvar->integer == 0)) {
+			if ((!Rulesets_IsConservative() || clmodel->modhint == MOD_BACKPACK) && test->color_cvar.string[0] && (test->amf_cvar == NULL || test->amf_cvar->integer == 0)) {
 				ent->custom_model = &custom_model_colors[i];
 			}
 			break;
@@ -649,11 +650,18 @@ void R_DrawViewModelEntity(entity_t *ent)
 	}
 }
 
-void R_DrawViewModel(void)
+static void R_DrawEngineViewModel(void)
 {
 	extern cvar_t cl_drawgun;
 	centity_t *cent = CL_WeaponModelForView();
 	static entity_t gun;
+
+	// Under takeover the engine viewmodel is drawn only if the module asked for it
+	// (#301 addentities, MASK_STDVIEWMODEL). On the fallback path, where the module
+	// did not call renderscene this frame, it is drawn as outside takeover.
+	if (CSQC_Client_SceneActive() && CSQC_Client_SceneRendered() && !CSQC_Client_SceneViewModel()) {
+		return;
+	}
 
 	//VULT CAMERA - Don't draw gun in external camera
 	if (cameratype != C_NORMAL) {
@@ -698,6 +706,16 @@ void R_DrawViewModel(void)
 	}
 
 	R_DrawViewModelEntity(&gun);
+}
+
+void R_DrawViewModel(void)
+{
+	extern cvar_t cl_drawgun;
+
+	R_DrawEngineViewModel();
+	if (cameratype == C_NORMAL && r_drawentities.value && cl_drawgun.value > 0) {
+		CSQC_Client_DrawViewModels();
+	}
 }
 
 void R_InitAliasModelCvars(void)
@@ -776,12 +794,11 @@ void Mod_LoadAliasModel(model_t *mod, void *buffer, int filesize, const char* lo
 	pheader->skinwidth = LittleLong(pinmodel->skinwidth);
 	pheader->skinheight = LittleLong(pinmodel->skinheight);
 
-	if (pheader->skinheight > MAX_LBM_HEIGHT) {
-		Host_Error("Mod_LoadAliasModel: model %s has a skin taller than %d", mod->name, MAX_LBM_HEIGHT);
+	if (pheader->skinwidth > MAXALIASSKINSIZE || pheader->skinheight > MAXALIASSKINSIZE) {
+		Host_Error("Mod_LoadAliasModel: model %s has a skin larger than %dx%d", mod->name, MAXALIASSKINSIZE, MAXALIASSKINSIZE);
 	}
 
-	if (pheader->skinwidth <= 0 || pheader->skinheight <= 0 || pheader->skinwidth > filesize / pheader->skinheight
-		|| (pheader->skinwidth * pheader->skinheight) & 3) {
+	if (pheader->skinwidth <= 0 || pheader->skinheight <= 0 || pheader->skinwidth > filesize / pheader->skinheight) {
 		Host_Error("Mod_LoadAliasModel: model %s has an invalid skin size (%dx%d)", mod->name, pheader->skinwidth, pheader->skinheight);
 	}
 
@@ -819,7 +836,7 @@ void Mod_LoadAliasModel(model_t *mod, void *buffer, int filesize, const char* lo
 
 	// load the skins
 	pskintype = (daliasskintype_t *)&pinmodel[1];
-	pskintype = Mod_LoadAllSkins(mod, pheader->numskins, pskintype, buffer_end);
+	pskintype = Mod_LoadAllSkins(mod, pheader->numskins, pskintype, &buffer_end);
 
 	// load base s and t vertices
 	pinstverts = (stvert_t *)pskintype;
@@ -900,13 +917,28 @@ static size_t Mod_AliasPoseSize(void)
 	return sizeof(daliasframe_t) + pheader->numverts * sizeof(trivertx_t);
 }
 
+/* Widen a box in byte coordinates by the vertices of one pose. Frame boxes come
+   from the vertices, as the boxes stored in the file can be wrong. */
+static void Mod_AddAliasPoseBounds(const trivertx_t *verts, int *mins, int *maxs)
+{
+	int i, j;
+
+	for (i = 0; i < pheader->numverts; i++) {
+		for (j = 0; j < 3; j++) {
+			mins[j] = min(mins[j], verts[i].v[j]);
+			maxs[j] = max(maxs[j], verts[i].v[j]);
+		}
+	}
+}
+
 static void* Mod_LoadAliasFrame(model_t* mod, void * pin, maliasframedesc_t *frame, int* posenum, const byte* end)
 {
 	int i;
+	int mins[3] = { 255, 255, 255 }, maxs[3] = { 0, 0, 0 };
 	daliasframe_t *pdaliasframe;
 
-	if (*posenum >= MAXALIASFRAMES) {
-		Host_Error("Mod_LoadAliasFrame: model %s has more than %d poses", mod->name, MAXALIASFRAMES);
+	if (*posenum >= MAXALIASPOSES) {
+		Host_Error("Mod_LoadAliasFrame: model %s has more than %d poses", mod->name, MAXALIASPOSES);
 	}
 
 	pdaliasframe = (daliasframe_t *)pin;
@@ -917,10 +949,10 @@ static void* Mod_LoadAliasFrame(model_t* mod, void * pin, maliasframedesc_t *fra
 	frame->firstpose = *posenum;
 	frame->numposes = 1;
 
+	Mod_AddAliasPoseBounds((trivertx_t *)(pdaliasframe + 1), mins, maxs);
 	for (i = 0; i < 3; i++) {
-		// these are byte values, so we don't have to worry about endianness
-		frame->bboxmin[i] = pdaliasframe->bboxmin.v[i] * pheader->scale[i] + pheader->scale_origin[i];
-		frame->bboxmax[i] = pdaliasframe->bboxmax.v[i] * pheader->scale[i] + pheader->scale_origin[i];
+		frame->bboxmin[i] = mins[i] * pheader->scale[i] + pheader->scale_origin[i];
+		frame->bboxmax[i] = maxs[i] * pheader->scale[i] + pheader->scale_origin[i];
 	}
 	frame->radius = RadiusFromBounds(frame->bboxmin, frame->bboxmax);
 
@@ -934,6 +966,7 @@ static void* Mod_LoadAliasGroup(model_t* mod, void * pin, maliasframedesc_t *fra
 {
 	daliasgroup_t *pingroup;
 	int i, numframes;
+	int mins[3] = { 255, 255, 255 }, maxs[3] = { 0, 0, 0 };
 	daliasinterval_t *pin_intervals;
 	void *ptemp;
 
@@ -944,19 +977,12 @@ static void* Mod_LoadAliasGroup(model_t* mod, void * pin, maliasframedesc_t *fra
 	if (numframes < 1) {
 		Host_Error("Mod_LoadAliasGroup: model %s has an empty frame group", mod->name);
 	}
-	if (numframes > MAXALIASFRAMES - *posenum) {
-		Host_Error("Mod_LoadAliasGroup: model %s has more than %d poses", mod->name, MAXALIASFRAMES);
+	if (numframes > MAXALIASPOSES - *posenum) {
+		Host_Error("Mod_LoadAliasGroup: model %s has more than %d poses", mod->name, MAXALIASPOSES);
 	}
 
 	frame->firstpose = *posenum;
 	frame->numposes = numframes;
-
-	for (i = 0; i < 3; i++) {
-		// these are byte values, so we don't have to worry about endianness
-		frame->bboxmin[i] = pingroup->bboxmin.v[i] * pheader->scale[i] + pheader->scale_origin[i];
-		frame->bboxmax[i] = pingroup->bboxmax.v[i] * pheader->scale[i] + pheader->scale_origin[i];
-	}
-	frame->radius = RadiusFromBounds(frame->bboxmin, frame->bboxmax);
 
 	pin_intervals = (daliasinterval_t *)(pingroup + 1);
 	Mod_CheckAliasData(mod, pin_intervals, numframes, sizeof(*pin_intervals), end);
@@ -970,10 +996,17 @@ static void* Mod_LoadAliasGroup(model_t* mod, void * pin, maliasframedesc_t *fra
 	for (i = 0; i < numframes; i++) {
 		Mod_CheckAliasData(mod, ptemp, 1, Mod_AliasPoseSize(), end);
 		poseverts[*posenum] = (trivertx_t *)((daliasframe_t *)ptemp + 1);
+		Mod_AddAliasPoseBounds(poseverts[*posenum], mins, maxs);
 		(*posenum)++;
 
 		ptemp = (byte *)ptemp + Mod_AliasPoseSize();
 	}
+
+	for (i = 0; i < 3; i++) {
+		frame->bboxmin[i] = mins[i] * pheader->scale[i] + pheader->scale_origin[i];
+		frame->bboxmax[i] = maxs[i] * pheader->scale[i] + pheader->scale_origin[i];
+	}
+	frame->radius = RadiusFromBounds(frame->bboxmin, frame->bboxmax);
 
 	return ptemp;
 }
@@ -996,7 +1029,7 @@ void R_AliasModelColor(const entity_t* ent, float* color, qbool* invalidate_text
 
 		*invalidate_texture = (ent->custom_model->fullbright_cvar.integer || ent->custom_model->disable_texturing);
 	}
-	VectorScale(color, ent->r_modelalpha, color);
+	// The colour isn't premultiplied, callers apply the alpha in color[3]
 	color[3] = ent->r_modelalpha;
 }
 

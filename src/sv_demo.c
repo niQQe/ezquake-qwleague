@@ -77,26 +77,38 @@ static qbool SV_DemoDirUsesBasedir(const char *directory)
 	return !strncmp(directory, "../", 3);
 }
 
-static qbool SV_DemoPathIsRelative(const char *path)
+// The separators of the system the server runs on. Off Windows a backslash
+// is an ordinary character of a file name.
+#ifdef _WIN32
+#define SV_DEMO_PATH_SEPARATORS "/\\"
+#else
+#define SV_DEMO_PATH_SEPARATORS "/"
+#endif
+
+static qbool SV_DemoPathHasParent(const char *path, const char *separators)
 {
 	const char *component = path;
 	size_t length;
 
-	if (*path == '/' || *path == '\\' || strchr(path, ':')) {
-		return false;
-	}
-
 	while (*component) {
-		length = strcspn(component, "/\\");
+		length = strcspn(component, separators);
 		if (length == 2 && component[0] == '.' && component[1] == '.') {
-			return false;
+			return true;
 		}
 		component += length;
 		if (*component) {
 			++component;
 		}
 	}
-	return true;
+	return false;
+}
+
+static qbool SV_DemoPathIsRelative(const char *path)
+{
+	if (*path == '/' || *path == '\\' || strchr(path, ':')) {
+		return false;
+	}
+	return !SV_DemoPathHasParent(path, "/\\");
 }
 
 const char *SV_DemoPathRoot(const char **directory)
@@ -121,8 +133,11 @@ qbool SV_FormatDemoPath(char *path, size_t size, const char *directory, const ch
 {
 	const char *root;
 
-	if (!filename || (SV_DemoDirUsesBasedir(directory)
-		&& (!SV_DemoPathIsRelative(filename) || FS_HasAmbiguousWindowsPath(filename)))) {
+	// A parent component in the name leaves the demo directory whichever
+	// root is in use. The other tests keep to the basedir root.
+	if (!filename || SV_DemoPathHasParent(filename, SV_DEMO_PATH_SEPARATORS)
+		|| FS_HasAmbiguousWindowsPath(filename)
+		|| (SV_DemoDirUsesBasedir(directory) && !SV_DemoPathIsRelative(filename))) {
 		return false;
 	}
 	root = SV_DemoPathRoot(&directory);
@@ -1317,6 +1332,7 @@ out:
 	// next fresh record start the struct is memset anyway.
 	if (!sv.mvdrecording) {
 		SV_ClearEntityHistory(&demo.recorder);
+		SV_ClearServerinfoQueue(&demo.recorder.serverinfo_queue);
 		SV_MVD_FreeRecorderCSQC();
 	}
 #ifdef SV_HAS_BROADCAST
@@ -1501,6 +1517,7 @@ qbool SV_MVD_Record (mvddest_t *dest, qbool mapchange)
     	// so demo.dest and demo.pendingdest is not overwriten
 		SV_MVD_ClearRD();
 		SV_ClearEntityHistory(&demo.recorder);
+		SV_ClearServerinfoQueue(&demo.recorder.serverinfo_queue);
 		memset(&demo, 0, offsetof(demo_t, mem_set_point));
 		if (sv.demo_format == 1) {
 			demo.prevtime = sv.time;
@@ -1560,12 +1577,39 @@ static void SV_MVD_StartFile(const char *filename)
 		DestClose(dest, true);
 }
 
+// Writes as svc_serverinfo the pairs that the fullserverinfo string first left out.
+static void SV_MVDWriteServerinfoKeys(sizebuf_t *buf, char *first)
+{
+	char key[MAX_INFO_VALUE], value[MAX_INFO_VALUE];
+	const char *s;
+	int size;
+
+	for (s = svs.info; (s = Info_NextPair(s, key, value));) {
+		if (!strcmp(value, Info_ValueForKey(first, key))) {
+			continue;
+		}
+		size = 1 + (int)strlen(key) + 1 + (int)strlen(value) + 1;
+		if (buf->cursize && buf->cursize + size > MAX_MSGLEN / 2) {
+			SV_WriteRecordMVDMessage(buf);
+			SZ_Clear(buf);
+		}
+		MSG_WriteByte(buf, svc_serverinfo);
+		MSG_WriteString(buf, key);
+		MSG_WriteString(buf, value);
+	}
+	if (buf->cursize) {
+		SV_WriteRecordMVDMessage(buf);
+		SZ_Clear(buf);
+	}
+}
+
 void SV_MVD_SendInitialGamestate(mvddest_t* dest)
 {
 	sizebuf_t	buf;
 	unsigned char buf_data[MAX_MSGLEN];
 	unsigned int n;
 	char* s, info[MAX_EXT_INFO_STRING];
+	char first[MAX_FULLSERVERINFO_STRING];
 	char epoch[21];
 
 	mvddest_t *d;
@@ -1731,16 +1775,18 @@ void SV_MVD_SendInitialGamestate(mvddest_t* dest)
 
 	//set start time
 	snprintf(epoch, sizeof(epoch), "%lu", (unsigned long)time(NULL));
-	Info_SetValueForKey (svs.info, "epoch", epoch, MAX_SERVERINFO_STRING);
+	Info_SetValueForKey (svs.info, "epoch", epoch, svs.info_size);
 
-	// send server info string
-	MSG_WriteByte (&buf, svc_stufftext);
-	MSG_WriteString (&buf, va("fullserverinfo \"%s\"\n", svs.info) );
+	// send server info string, as much as older clients take and as fits in buf
+	SV_WriteFullServerinfo (&buf, first, sizeof(first), 0);
 
 	// flush packet
 	SV_WriteRecordMVDMessage (&buf);
 	SZ_Clear (&buf);
 	SV_MVDEmbedStartTimestamp();
+
+	// then the serverinfo keys the string left out
+	SV_MVDWriteServerinfoKeys (&buf, first);
 
 	// soundlist
 	do {
@@ -1887,6 +1933,24 @@ void SV_MVD_SendInitialGamestate(mvddest_t* dest)
 		          sv.signon_buffers[n],
 		          sv.signon_buffer_size[n]);
 	}
+
+#ifdef SV_HAS_CSQC
+	// the particle effect names, for a stream that takes the messages that use them
+	if (SV_WantsQCStats (&demo.recorder))
+	{
+		for (i = 1; i <= sv.particle_precache_count; i++)
+		{
+			if (buf.cursize > MAX_MSGLEN/2)
+			{
+				SV_WriteRecordMVDMessage (&buf);
+				SZ_Clear (&buf);
+			}
+			MSG_WriteByte (&buf, svc_fte_precache);
+			MSG_WriteShort (&buf, i | FTEPC_PARTICLE);
+			MSG_WriteString (&buf, sv.particle_precache[i]);
+		}
+	}
+#endif
 
 	if (buf.cursize > MAX_MSGLEN/2)
 	{
@@ -2049,7 +2113,7 @@ void SV_MVD_SendInitialGamestate(mvddest_t* dest)
 		memset(statsi, 0, sizeof(statsi));
 #ifdef SV_HAS_CSQC
 		memset(statsf, 0, sizeof(statsf));
-		memset(statss, 0, sizeof(statss));
+		memset((void *)statss, 0, sizeof(statss));
 #endif
 
 		statsi[STAT_HEALTH]       = ent->v->health;

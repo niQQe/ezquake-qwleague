@@ -30,6 +30,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qmb_particles.h"
 #include "cl_tent.h"
 #include "r_part_script.h"
+#include "csqc_client.h"
 #include "qwl_orb.h"   // QWLeague: orb mode's orb bursts and teleports
 
 extern cvar_t gl_no24bit;
@@ -163,6 +164,27 @@ const char *CL_ServerParticleEffectName(int index)
 	return cl_server_peffects[index].name;
 }
 
+// Resolves every server effect name not resolved since the particle sets last
+// changed, in index order: a name of the form "set.x" loads its set, so the
+// sets a mod precaches first (such as "effectinfo.txt") are there
+// before the plain names that use them are looked up, as in FTE.
+static void CL_ResolveServerParticleEffects(void)
+{
+	server_particle_effect_t *e;
+	int i;
+
+	for (i = 1; i < MAX_SERVER_PARTICLE_EFFECTS; i++) {
+		e = &cl_server_peffects[i];
+		if (e->name && e->refresh != pscript_refreshcount) {
+			e->type = PScript_FindParticleType(e->name);
+			e->refresh = pscript_refreshcount;
+			if (e->type == P_INVALID) {
+				Con_DPrintf("Server particle effect %d not found: %s\n", i, e->name);
+			}
+		}
+	}
+}
+
 int CL_ServerParticleEffectType(int index)
 {
 	server_particle_effect_t *e;
@@ -172,10 +194,21 @@ int CL_ServerParticleEffectType(int index)
 	}
 	e = &cl_server_peffects[index];
 	if (e->refresh != pscript_refreshcount) {
-		e->type = PScript_FindParticleType(e->name);
-		e->refresh = pscript_refreshcount;
+		CL_ResolveServerParticleEffects();
 	}
 	return e->type;
+}
+
+// The scripted trail the server gave entity number in its replacement-delta
+// state (FTE's .traileffectnum), or P_INVALID.
+int CL_EntityTrailEffect(int number)
+{
+	const rd_client_entity_t *entity = CL_RD_Entity(number, false);
+
+	if (!entity || !entity->state.traileffect) {
+		return P_INVALID;
+	}
+	return CL_ServerParticleEffectType(entity->state.traileffect);
 }
 
 void CL_ClearTEnts(void) 
@@ -1313,6 +1346,10 @@ void CL_ParseTEnt (void)
 	
 	memset(pos, 0, sizeof(pos));
 	
+	if (!CL_Demo_SkipMessage(true) && CSQC_Client_ParseTempEntity()) {
+		return;
+	}
+
 	type = MSG_ReadByte();
 
 	// Handle special cases first (need to parse more than just position).
