@@ -32,7 +32,10 @@ enum {   // a member's flags (ROSTER), yours (HELLO, STATE: the first two)
 	QWLV_F_SELF_MUTE = 1, QWLV_F_SELF_DEAF = 2, QWLV_F_SRV_MUTE = 4, QWLV_F_ADMIN = 8
 };
 enum { QWLV_CAP_ADMIN = 1, QWLV_CAP_ANYCHAN = 2 };   // WELCOME caps
-enum { QWLV_V_END = 1 };                             // VOICE flags: the last frame of a talk spurt
+enum {   // VOICE flags
+	QWLV_V_END = 1,     // the last frame of a talk spurt
+	QWLV_V_NOEND = 2    // a frame of a speaker whose wire has no such mark (the game server's): their spurt ends on silence
+};
 enum {   // BYE reasons
 	QWLV_BYE_LEFT, QWLV_BYE_REPLACED, QWLV_BYE_KICKED, QWLV_BYE_TIMEOUT, QWLV_BYE_REJECTED, QWLV_BYE_SHUTDOWN,
 	QWLV_BYE_ENDED   // the match is over: the API closed its room
@@ -116,6 +119,7 @@ typedef struct {
 	unsigned char flags[QWLV_JB];
 	unsigned char have[QWLV_JB];
 	int playing;                    // a spurt under way
+	int idle_end;                   // their wire marks no spurt's end: silence ends it (QWLV_V_NOEND, as of the last frame)
 	unsigned short next;            // the sequence due out next
 	double start_at;                // a spurt's first frame, not before
 	int arrived;
@@ -137,6 +141,45 @@ void  QWLV_Jitter_Insert(qwlv_jitter_t *j, unsigned short seq, int flags, const 
 // One 20 ms frame added into out at gain; 0 when they're silent.
 int   QWLV_Jitter_Pull(qwlv_jitter_t *j, float *out, float gain, double now);
 int   QWLV_Jitter_Buffered(const qwlv_jitter_t *j);   // frames waiting
+
+// ---- the game server's wire, one speaker's (qwl_voice_wire.c)
+//
+// Voice in the game's own messages (ezQuake's, FTE's): one Opus packet each,
+// with a generation byte (the codec in its high four bits, the sender's
+// capture restarts in the low) and a one-byte sequence in 2.5 ms steps, which
+// wraps every 640 ms. The jitter buffer wants one 16-bit number per 20 ms
+// frame; this makes them. Only 20 ms Opus is taken: ezQuake sends nothing
+// else, and what isn't that is refused and counted.
+
+#define QWLV_WIRE_OPUS        2                        // the codec number in the generation byte
+#define QWLV_WIRE_FRAME_STEPS (QWLV_FRAME / (QWLV_RATE / 400))   // 2.5 ms steps in a frame: 8
+
+typedef struct {
+	int gen_byte, seq_byte;          // as they came, 0..255
+	const unsigned char *opus;       // the packet, not kept
+	int len;
+} qwlv_wire_msg_t;
+
+typedef struct {
+	int run;                         // a run under way: frames that follow one another in one generation
+	int started;                     // there has been a run
+	int gen;
+	long long t0, t_last;            // the run's first frame's step, the newest's, unwrapped past 255
+	unsigned short out0;             // the number the run's first frame goes out as
+	unsigned short out_last;         // ...and the newest's, where the next run carries on from
+	double at_last;                  // when the newest came
+	unsigned refused;                // messages turned away, all told
+} qwlv_wire_t;
+
+void QWLV_Wire_Reset(qwlv_wire_t *w);   // another speaker: no run, the count of refusals too
+
+// One message from the speaker, at time now (seconds, monotonic, taken when the
+// message arrived: not when it's handled). 1 with the frame's number in
+// *seq for the jitter buffer; 0 when refused (not 20 ms of Opus, a packet
+// the size limit or the grid of the run's frames doesn't allow). A late or
+// repeated packet still gets its number; the jitter buffer sorts it out.
+// Not thread-safe: one speaker's state is one thread's. Any bytes are safe.
+int QWLV_Wire_Frame(qwlv_wire_t *w, const qwlv_wire_msg_t *m, double now, unsigned short *seq);
 
 // ---- the mic (qwl_voice_mic.c)
 //
@@ -202,6 +245,38 @@ int  QWLV_Mic_Feed(qwlv_mic_t *m, const qwlv_mic_set_t *s, const short *pcm, int
 #error "qwl_voice_internal.h: include <SDL.h>, quakedef.h and qwl_voice.h first (or define QWLV_STANDALONE)"
 #endif
 
+double QWLV_Now(void);   // seconds, monotonic: the worker's clock, which the game's hooks stamp what they hand it with
+
+// ---- voice on the game server (qwl_voice_game.c)
+//
+// The game's own messages carry voice (snd_voip.c's hooks): what arrives is
+// queued with its time for the worker, which numbers it (qwl_voice_wire.c) and
+// plays it; our frames the worker queues go out in the next packets the main
+// thread sends. The main thread's calls to it are in qwl_voice_game.h.
+
+enum { QWLV_VIA_RELAY, QWLV_VIA_GAME };   // how a speaker's frames reach us
+#define QWLV_GAME_KBPS_MAX 32             // our bitrate's ceiling on the game server (kbit/s): a team's voice rides every player's packets
+#define QWLV_GAME_CHANNEL "team"         // the one channel the status shows on the game server
+
+typedef struct {
+	int slot, gen_byte, seq_byte, len;   // the speaker's slot, the wire's two bytes, the packet's length
+	double at;                           // QWLV_Now when it came
+	unsigned char opus[QWLV_MAX_OPUS];
+} qwlv_game_in_t;
+
+typedef struct {
+	qwlv_frame_t f;
+	double at;                           // QWLV_Now when the mic made it
+} qwlv_game_out_t;
+
+void QWLV_Game_Init(void);          // the queues' lock; once, before the worker starts
+qbool QWLV_Game_On(void);           // the game server carries our voice now (any thread)
+void QWLV_Game_Set(qbool on);       // the main thread says so; on a change what's queued is dropped
+// The next frame that came, into *out; 0 when none is waiting. Worker only.
+int  QWLV_Game_Pop(qwlv_game_in_t *out);
+// A frame of ours to go out; the oldest is dropped when sixteen wait (the main thread isn't sending). Worker only.
+void QWLV_Game_Push(const qwlv_frame_t *f, double at);
+
 #define QWLV_PREFS 64   // speakers' volume / mute remembered, by user id
 
 typedef struct {
@@ -231,6 +306,8 @@ typedef struct {
 	int admin_sid, admin_op, admin_gen;
 	qwlv_pref_t prefs[QWLV_PREFS];
 	int nprefs;
+	qwl_voice_gpeer_t game[QWL_VOICE_PEERS];   // who's who on the game server (QWL_Voice_SetGameRoster)
+	int ngame;
 	qbool quit;
 } qwlv_want_t;
 

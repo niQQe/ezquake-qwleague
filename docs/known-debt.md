@@ -134,3 +134,26 @@ Counts are as of this file's last edit.
   next map's server coming up, its demo playing, the screen held black till
   then, and must count on while nothing of it draws (`UI_Now` stands still
   then). Its motion is the waits', not an animation's.
+
+**Voice on the game server**
+- **A late packet of the last talk spurt** (`qwl_voice_wire.c`) starts a run of
+  its own and shifts the new spurt's frame numbers by one; a packet more than
+  ~8 steps behind the newest, near the 0.3 s run gap, can land a lap ahead
+  and make the jitter buffer start over. One glitch, no stall; reordering
+  that long is rare.
+- **`qwl_voice_anyserver 1` on a server with no league match** reports
+  session 0, which the Voice Lab reads as the lab; a manual join of the lab
+  or a match during a team game is left again the next frame, silently.
+- **A teammate's name with Quake bytes that look like UTF-8** (0xC2 / 0xC3
+  pairs) folds differently in `QwPlain` from the API's, so `VoiceHud_Slot`
+  misses them: they're heard with no name and no saved volume or mute. A
+  status name is cut at 32 bytes, possibly inside a UTF-8 character (the
+  relay's roster has the same cut).
+- **The minute after a league series** (`MATCH_GRACE`): while `vmain.match`
+  is still set, any voice team server qualifies for game-server voice, so
+  joining a public team game in that minute sends the mic to strangers. Not
+  closed by comparing the match's server address with the one connected to:
+  a qwfwd proxy makes them differ, and voice would drop in a real match.
+- **With `qwl_voice_auto 0` the match room's JOIN** puts you on the relay,
+  not the game server (game voice follows the same opt-out, and a manual
+  join of the match doesn't turn it back on).

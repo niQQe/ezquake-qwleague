@@ -63,6 +63,7 @@ cvar_t qwl_voice_deafen   = { "qwl_voice_deafen", "0" };
 cvar_t qwl_voice_hearself = { "qwl_voice_hearself", "0" };
 cvar_t qwl_voice_auto     = { "qwl_voice_auto", "1" };
 cvar_t qwl_voice_hud      = { "qwl_voice_hud", "1" };
+static cvar_t qwl_voice_anyserver = { "qwl_voice_anyserver", "0" };   // game-server voice in any team game, not a league match's only
 
 SDL_mutex *qwlv_lock;
 qwlv_join_t qwlv_join;
@@ -148,6 +149,7 @@ static void Leave(void)
 void QWL_Voice_Leave(void)
 {
 	if (vmain.session_id > 0) vmain.declined = vmain.session_id;   // by hand: auto-join leaves this match be
+	else if (vmain.match && QWLV_Game_On()) vmain.declined = vmain.match;   // (on the game server: its voice goes off, and stays off)
 	Leave();
 }
 
@@ -258,11 +260,27 @@ void QWL_Voice_Monitor(void)
 	SDL_UnlockMutex(qwlv_lock);
 }
 
+void QWL_Voice_SetGameRoster(const qwl_voice_gpeer_t *p, int n)
+{
+	if (!qwlv_lock) return;
+	n = n < 0 ? 0 : n > QWL_VOICE_PEERS ? QWL_VOICE_PEERS : n;
+	SDL_LockMutex(qwlv_lock);
+	memcpy(qwlv_want.game, p, sizeof(p[0]) * (size_t)n);
+	qwlv_want.ngame = n;
+	SDL_UnlockMutex(qwlv_lock);
+}
+
 void QWL_Voice_Status(qwl_voice_status_t *out)
 {
 	qbool current;
 	SDL_LockMutex(qwlv_lock);
 	*out = qwlv_got.st;
+	if (QWLV_Game_On()) {   // the worker told it all: the team on the game server
+		SDL_UnlockMutex(qwlv_lock);
+		out->state = QWL_VOICE_ON;
+		out->session_id = vmain.match;
+		return;
+	}
 	current = qwlv_got.gen == qwlv_join.gen;
 	SDL_UnlockMutex(qwlv_lock);
 	if (vmain.session_id < 0 || vmain.ticketing || !current) {
@@ -296,7 +314,7 @@ void QWL_Voice_Status(qwl_voice_status_t *out)
 
 qbool QWL_Voice_Active(void)
 {
-	return vmain.session_id >= 0;
+	return vmain.session_id >= 0 || QWLV_Game_On();
 }
 
 int QWL_Voice_Devices(qbool capture, char names[QWL_VOICE_DEVICES][64])
@@ -311,7 +329,15 @@ int QWL_Voice_Devices(qbool capture, char names[QWL_VOICE_DEVICES][64])
 
 // ---- every frame
 
-static void Copy_Settings(void)
+// ezQuake's own push-to-talk, +voip, held: it sets bit 2 of cl_voip_send, which is how ezQuake players' binds keep working.
+static qbool Voip_Key_Down(void)
+{
+	const cvar_t *v = Cvar_Find("cl_voip_send");
+	return v && (v->integer & 2);
+}
+
+// The settings to the worker; game: the game server carries our voice (its bitrate is capped).
+static void Copy_Settings(qbool game)
 {
 	qwlv_mic_set_t *m = &qwlv_want.mic;
 	m->mode = (int)bound(QWLV_MODE_PTT, qwl_voice_mode.integer, QWLV_MODE_OPEN);
@@ -321,8 +347,9 @@ static void Copy_Settings(void)
 	m->agc = qwl_voice_agc.integer != 0;
 	m->mute = qwl_voice_mute.integer || qwl_voice_deafen.integer;   // (deafened: the mic off too, as every voice app has it)
 	if (!ActiveApp) vmain.talk_key = false;   // (the window left: a mouse button's release never comes back to it)
-	m->talk = vmain.talk_key || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
-	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, 96) * 1000;
+	m->talk = vmain.talk_key || (game && Voip_Key_Down())
+	       || (vmain.talk_button_until && !SDL_TICKS_PASSED(SDL_GetTicks(), vmain.talk_button_until));
+	m->bitrate = (int)bound(16, qwl_voice_bitrate.value, game ? QWLV_GAME_KBPS_MAX : 96) * 1000;
 	qwlv_want.volume = bound(0, qwl_voice_volume.value, 2);
 	qwlv_want.deafen = qwl_voice_deafen.integer != 0;
 	qwlv_want.hearself = qwl_voice_hearself.integer != 0;
@@ -351,10 +378,19 @@ static void Hand_Over_Ticket(void)
 	SDL_UnlockMutex(qwlv_lock);
 }
 
+// Whether the match's voice is ours to take by itself, relay or game server:
+// not one we left or were put out of, and as qwl_voice_auto has it (0 never, 1
+// a team mode's, 2 any match's). The one rule for Follow_Match and Game_Wanted.
+static qbool Match_Voice_Wanted(int session_id, qbool team)
+{
+	return session_id != vmain.declined && (qwl_voice_auto.integer >= 2 || (qwl_voice_auto.integer == 1 && team));
+}
+
 // Your match, from the matchmaking snapshot: its voice joined by itself once
 // the ready check has passed, and left a minute after the series (at once
-// when it's called off).
-static void Follow_Match(void)
+// when it's called off). While the game server carries our voice (in_game) it
+// doesn't join the relay.
+static void Follow_Match(qbool in_game)
 {
 	static qwl_mm_t mm;   // (large: not on the stack)
 	qbool live, team = false;
@@ -380,8 +416,8 @@ static void Follow_Match(void)
 		vmain.match_over_at = mm.status == QWL_SS_ABORTED ? curtime - MATCH_GRACE : curtime;
 	}
 
-	if (live && !vmain.ticketing && vmain.session_id != mm.session_id && mm.session_id != vmain.declined && QWL_API_SignedIn()
-	    && (qwl_voice_auto.integer >= 2 || (qwl_voice_auto.integer == 1 && team))) {
+	if (live && !in_game && !vmain.ticketing && vmain.session_id != mm.session_id && QWL_API_SignedIn()
+	    && Match_Voice_Wanted(mm.session_id, team)) {
 		Request(mm.session_id, true);
 	}
 	if (vmain.match_over_at && curtime - vmain.match_over_at >= MATCH_GRACE) {
@@ -436,20 +472,43 @@ static void Cues(const qwl_voice_status_t *st)
 	vmain.cues_primed = true;
 }
 
+// Whether the game server carries our voice now: in a team game of your
+// league match (qwl_voice_anyserver: any team game) on a server that takes
+// voice, as a player (a spectator's voice goes to spectators), the worker
+// running. It follows our own spawn, whatever the others' clients do, and holds
+// through a map change (the client is off "active" for a moment, and the relay
+// must not be joined and left again for it).
+static qbool Game_Wanted(void)
+{
+#ifdef FTE_PEXT2_VOICECHAT
+	static qbool was;
+	qbool in_game = cls.state == ca_active, between = was && (cls.state == ca_connected || cls.state == ca_onserver);
+	qbool ok = vmain.started && !cls.demoplayback && (cls.fteprotocolextensions2 & FTE_PEXT2_VOICECHAT) != 0
+	        && (qwl_voice_anyserver.integer || (vmain.match && vmain.match_team && Match_Voice_Wanted(vmain.match, true)));
+	if (between) return ok;
+	was = ok && in_game && !cl.spectator && cl.teamplay;
+	return was;
+#else
+	return false;
+#endif
+}
+
 void QWL_Voice_Frame(void)
 {
 	qwl_voice_status_t st;
-	qbool need_ticket, final, mic_broken, room_full;
+	qbool need_ticket, final, mic_broken, room_full, game;
 
 	if (!qwlv_lock) return;
+	game = Game_Wanted();
 	SDL_LockMutex(qwlv_lock);
-	Copy_Settings();
+	Copy_Settings(game);
 	need_ticket = qwlv_join.gen && qwlv_got.need_ticket == qwlv_join.gen;   // kept till a new ticket is asked for (an older join's is moot)
 	final = qwlv_got.final;
 	mic_broken = qwlv_got.mic_broken;
 	room_full = qwlv_got.room_full;
 	qwlv_got.final = qwlv_got.mic_broken = qwlv_got.room_full = false;
 	SDL_UnlockMutex(qwlv_lock);
+	QWLV_Game_Set(game);
 
 	// what the worker reported (it never prints itself)
 	if (mic_broken) Com_Printf("&cf00qwl&r: voice: the mic's codec didn't start; listening only\n");
@@ -459,8 +518,9 @@ void QWL_Voice_Frame(void)
 		vmain.auto_joined = false;
 	}
 
+	if (game && vmain.session_id >= 0) Leave();   // the game server carries the team now: the relay room is left (not declined)
 	Hand_Over_Ticket();
-	Follow_Match();
+	Follow_Match(game);
 	if (vmain.prefs_dirty && curtime - vmain.prefs_at >= PREFS_SAVE_AFTER) Prefs_Save();
 	QWL_Voice_Status(&st);
 	if (st.state == QWL_VOICE_ON) vmain.auto_tries = 0;
@@ -511,7 +571,7 @@ void QWL_Voice_Init(void)
 {
 	cvar_t *vars[] = { &qwl_voice_mode, &qwl_voice_vad, &qwl_voice_gain, &qwl_voice_volume, &qwl_voice_denoise, &qwl_voice_agc,
 	                   &qwl_voice_bitrate, &qwl_voice_input, &qwl_voice_output, &qwl_voice_mute, &qwl_voice_deafen,
-	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud };
+	                   &qwl_voice_hearself, &qwl_voice_auto, &qwl_voice_hud, &qwl_voice_anyserver };
 	int i;
 
 	Cvar_SetCurrentGroup(CVAR_GROUP_SOUND);
@@ -536,6 +596,7 @@ void QWL_Voice_Init(void)
 	vmain.audio_ref = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
 	audio_lock = SDL_CreateMutex();
 	qwlv_lock = SDL_CreateMutex();
+	QWLV_Game_Init();
 	vmain.started = vmain.audio_ref && audio_lock && qwlv_lock
 	    && QWL_Pool_Start(&vpool, "QWLeague voice", 1) && QWL_Pool_Submit(&vpool, QWLV_Worker, NULL);
 	if (!vmain.started) Com_Printf("&cf00qwl&r: voice chat didn't start\n");   // a join says so (Request)

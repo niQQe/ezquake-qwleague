@@ -980,9 +980,11 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/qwl_update.c
         ${QWL_DIR}/engine/qwl_update_parse.c
         ${QWL_DIR}/engine/qwl_voice.c
+        ${QWL_DIR}/engine/qwl_voice_game.c
         ${QWL_DIR}/engine/qwl_voice_jitter.c
         ${QWL_DIR}/engine/qwl_voice_mic.c
         ${QWL_DIR}/engine/qwl_voice_net.c
+        ${QWL_DIR}/engine/qwl_voice_wire.c
         ${QWL_DIR}/engine/qwl_voice_worker.c
         ${QWL_DIR}/engine/qwl_warp.c
 )
