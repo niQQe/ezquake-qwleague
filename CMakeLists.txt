@@ -322,6 +322,13 @@ check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-stat
 check_dependency(cURL     "libcurl"    "CURL"               "CURL::libcurl"                REQUIRED CONFIG)
 check_dependency(zlib     "zlib"       "ZLIB"               "ZLIB::ZLIB"                   REQUIRED)
 
+# QWLeague: the Linux server is one file copied to boxes that may lack PCRE2
+# and minizip, so those two are linked in. minizip's archive needs zlib after it.
+if(EZQUAKE_SERVER_ONLY AND USE_SYSTEM_LIBS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    link_dependency_statically(PCRE2   "libpcre2-8.a")
+    link_dependency_statically(MiniZip "libminizip.a" Dep::zlib)
+endif()
+
 if(USE_SYSTEM_LIBS AND HAVE_MINIZIP)
     find_path(EZQUAKE_MINIZIP_INCLUDE_DIR
             NAMES unzip.h
@@ -370,7 +377,7 @@ if(EZQUAKE_SERVER_ONLY)
     target_link_libraries(ezquakesv PRIVATE
             git_version ${CMAKE_DL_LIBS}
             Dep::PCRE2 Dep::cURL Dep::zlib Dep::MiniZip Threads::Threads
-            $<$<PLATFORM_ID:Windows>:ws2_32;shell32>
+            $<$<PLATFORM_ID:Windows>:ws2_32> $<$<PLATFORM_ID:Windows>:shell32>   # QWLeague: one each, CMake 3.22 splits a list here
     )
     if(MATH AND NOT MSVC)
         target_link_libraries(ezquakesv PRIVATE ${MATH})

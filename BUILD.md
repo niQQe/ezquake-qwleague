@@ -53,7 +53,10 @@ On Linux, FreeBSD and macOS, the dedicated server presets use CMake 3.25 or
 newer, Ninja Multi-Config and system libraries. Install the development
 packages for PCRE2, libcurl, zlib and minizip. Reverse QTV uses pthreads. The
 server build skips the client, SDL2 and OpenGL dependencies. On FreeBSD, zlib
-is part of the base system and the rest comes from packages:
+is part of the base system and the rest comes from packages. On Linux, PCRE2
+and minizip are linked statically, so their static libraries are needed too
+(in `libpcre2-dev` and `libminizip-dev` on Debian and Ubuntu); the configure
+stops if one is missing:
 
 ```shell
 pkg install cmake-core ninja pkgconf pcre2 curl minizip
@@ -102,15 +105,15 @@ Use `quit` or Ctrl+C to stop the Windows server.
 
 The `ezquakesv-linux-x86_64.tar.gz` release archive contains an x86-64
 executable built on Debian 12 (Bookworm). It requires glibc 2.34 or later and
-the shared libraries for 8-bit PCRE2, the OpenSSL build of libcurl, zlib and
-minizip. Install the runtime packages for your distribution.
+the shared libraries for the OpenSSL build of libcurl and zlib (PCRE2 and
+minizip are linked in). Install the runtime packages for your distribution.
 
 ```shell
 # Debian 12 (Bookworm)
-sudo apt install libpcre2-8-0 libcurl4 zlib1g libminizip1
+sudo apt install libcurl4 zlib1g
 
 # Debian 13 (Trixie) and Ubuntu 24.04 LTS
-sudo apt install libpcre2-8-0 libcurl4t64 zlib1g libminizip1t64
+sudo apt install libcurl4t64 zlib1g
 ```
 
 Install `ca-certificates` if you use HTTPS features such as Central.
