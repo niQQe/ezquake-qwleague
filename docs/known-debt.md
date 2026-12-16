@@ -157,7 +157,10 @@ Counts are as of this file's last edit.
   or a match during a team game is left again the next frame, silently.
 - **A teammate's name with Quake bytes that look like UTF-8** (0xC2 / 0xC3
   pairs) folds differently in `QwPlain` from the API's, so `VoiceHud_Slot`
-  misses them: they're heard with no name and no saved volume or mute. A
+  misses them, as one under an in-game nick. One such teammate is found by
+  elimination (`VoiceHud_Side`); two or more are listed by their names in
+  the game, with no saved volume or mute, and their portraits say they're not
+  in voice: the match's data needs the nick to do better. A
   status name is cut at 32 bytes, possibly inside a UTF-8 character (the
   relay's roster has the same cut).
 - **The minute after a league series** (`MATCH_GRACE`): while `vmain.match`

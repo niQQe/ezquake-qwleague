@@ -63,7 +63,8 @@ typedef struct {
 	qwl_voice_peer_t peers[QWL_VOICE_PEERS];
 } qwl_voice_status_t;
 
-// One of your team on the game server: their slot, their user id (-1 not known),
+// One of your team on the game server: their slot, their user id (negative: not known,
+// one of its own for each slot),
 // their name as the status shows it (UTF-8), whether it's you.
 typedef struct {
 	int slot, uid;

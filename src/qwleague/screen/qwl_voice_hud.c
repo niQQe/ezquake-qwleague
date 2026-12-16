@@ -116,29 +116,68 @@ static int VoiceHud_Slot(const char *name)
 	return -1;
 }
 
+// The slot's player on the end of peers (n so far): the match's p, or, not
+// known which of them it is (NULL), by their name in the game, under a user
+// id no account has. The new count.
+static int VoiceHud_Put(qwl_voice_gpeer_t *peers, int n, int slot, const qwl_mm_player_t *p)
+{
+	if (n >= QWL_VOICE_PEERS) return n;
+	peers[n].slot = slot;
+	peers[n].uid = p ? p->user_id : -(slot + 1);
+	peers[n].me = p && p->me;
+	strlcpy(peers[n].name, p ? p->name : QwPlain(cl.players[slot].name), sizeof(peers[n].name));
+	return n + 1;
+}
+
+// Your side of the match mm in the game, into peers: how many. You're in your
+// own slot, the others in the slot of their name. The server names a player by
+// their in-game nick when they've set one, which the match doesn't carry: a
+// teammate not found by name is the one slot of your team's left over; with
+// more than one left, they're listed by their names in the game.
+static int VoiceHud_Side(const qwl_mm_t *mm, qwl_voice_gpeer_t *peers)
+{
+	const qwl_mm_player_t *unfound = NULL;
+	qbool taken[MAX_CLIENTS] = { false };
+	int left[MAX_CLIENTS], nleft = 0, nunfound = 0, n = 0, i;
+	char team[MAX_INFO_KEY];
+
+	for (i = 0; i < mm->n_players; i++) {
+		const qwl_mm_player_t *p = &mm->players[i];
+		int slot;
+		if (p->team != mm->my_team) continue;
+		slot = p->me ? cl.playernum : VoiceHud_Slot(p->name);
+		if (slot < 0 || taken[slot]) {
+			unfound = p;
+			nunfound++;
+			continue;
+		}
+		taken[slot] = true;
+		n = VoiceHud_Put(peers, n, slot, p);
+	}
+	strlcpy(team, Info_ValueForKey(cl.players[cl.playernum].userinfo, "team"), sizeof(team));   // (a copy: it hands back rotating buffers)
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
+		if (!taken[i] && pi->name[0] && !pi->spectator && !strcmp(Info_ValueForKey(pi->userinfo, "team"), team)) left[nleft++] = i;
+	}
+	for (i = 0; i < nleft; i++) n = VoiceHud_Put(peers, n, left[i], nleft == 1 && nunfound == 1 ? unfound : NULL);
+	return n;
+}
+
 // Who your team is on the game server, told to voice (it knows slots, we know
-// accounts): your side of the match, each in the slot of that name. Main thread.
+// accounts), for as long as voice is open for the match (the minute after its
+// series too). Main thread.
 static void VoiceHud_Roster(void)
 {
 	static qwl_mm_t mm;   // (large: not on the stack)
 	static double at;
 	qwl_voice_gpeer_t peers[QWL_VOICE_PEERS];
-	int i, n = 0;
+	int match = QWL_Voice_Match(NULL), n = 0;
 
 	if (curtime - at < VH_ROSTER_EVERY) return;
 	at = curtime;
-	if (cls.state == ca_active && cl.teamplay && QWL_API_HasSession()) {
+	if (match > 0 && cls.state == ca_active && cl.teamplay && !cl.spectator && cl.playernum >= 0 && cl.playernum < MAX_CLIENTS) {
 		QWL_API_Matchmaking(&mm);
-		for (i = 0; mm.phase == QWL_MM_MATCH && i < mm.n_players && n < QWL_VOICE_PEERS; i++) {
-			const qwl_mm_player_t *p = &mm.players[i];
-			int slot = p->team == mm.my_team ? VoiceHud_Slot(p->name) : -1;
-			if (slot < 0) continue;
-			peers[n].slot = slot;
-			peers[n].uid = p->user_id;
-			peers[n].me = p->me;
-			strlcpy(peers[n].name, p->name, sizeof(peers[n].name));
-			n++;
-		}
+		if (mm.session_id == match) n = VoiceHud_Side(&mm, peers);
 	}
 	QWL_Voice_SetGameRoster(peers, n);
 }
