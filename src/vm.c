@@ -403,7 +403,7 @@ ParseHex
 ===============
 */
 int	ParseHex( const char *text ) {
-	int		value;
+	unsigned int	value;
 	int		c;
 
 	value = 0;
@@ -422,7 +422,8 @@ int	ParseHex( const char *text ) {
 		}
 	}
 
-	return value;
+	// System call imports are negative, such as fffffef3
+	return (int)value;
 }
 
 /*
@@ -488,7 +489,7 @@ void VM_LoadSymbols( vm_t *vm ) {
 			break;
 		}
 		chars = strlen( com_token );
-		sym = Hunk_AllocName( sizeof( *sym ) + chars, "qvm-symbols");
+		sym = Hunk_AllocName( (int)( sizeof( *sym ) + chars ), "qvm-symbols");
 		*prev = sym;
 		prev = &sym->next;
 		sym->next = NULL;
