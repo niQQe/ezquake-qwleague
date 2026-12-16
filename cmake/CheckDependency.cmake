@@ -36,3 +36,16 @@ macro(check_dependency target_var pkg_config_name vcpkg_name vcpkg_target_name)
         endif()
     endif()
 endmacro()
+
+# QWLeague: link a dependency check_dependency found with pkg-config from its
+# static archive, not the shared library. Extra args: what the archive itself
+# needs. A missing archive stops the configure.
+function(link_dependency_statically target_var archive)
+    find_library(${target_var}_ARCHIVE NAMES ${archive} HINTS ${${target_var}_LIBDIR})
+    if (NOT ${target_var}_ARCHIVE)
+        message(FATAL_ERROR "${archive} not found: the Linux server links ${target_var} statically. "
+                "Install the package with the static library (Debian and Ubuntu: libpcre2-dev, libminizip-dev).")
+    endif()
+    message(STATUS "Linking ${target_var} statically: ${${target_var}_ARCHIVE}")
+    set_target_properties(PkgConfig::${target_var} PROPERTIES INTERFACE_LINK_LIBRARIES "${${target_var}_ARCHIVE};${ARGN}")
+endfunction()

@@ -54,6 +54,12 @@ marked `QWLeague` where it sits:
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
+- **The standalone server's build:** `CMakeLists.txt` links PCRE2 and minizip
+  into the Linux `ezquakesv` from their static libraries
+  (`link_dependency_statically`, `cmake/CheckDependency.cmake`), so the one
+  file runs on match boxes without them; libcurl, zlib and glibc stay
+  shared. Its Windows libraries are a generator expression each, for
+  CMake 3.22.
 - **Its name and licence** (a behaviour change): `host.c`'s banner and
   `version.c`'s `version` command print `QWL_Update_About` (QWLeague, the
   release, on ezQuake's version; the GPL, no warranty; where the source is)

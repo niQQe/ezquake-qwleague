@@ -322,6 +322,13 @@ check_dependency(PCRE2    "libpcre2-8" "PCRE2"              "pcre2::pcre2-8-stat
 check_dependency(cURL     "libcurl"    "CURL"               "CURL::libcurl"                REQUIRED CONFIG)
 check_dependency(zlib     "zlib"       "ZLIB"               "ZLIB::ZLIB"                   REQUIRED)
 
+# QWLeague: the Linux server is one file copied to boxes that may lack PCRE2
+# and minizip, so those two are linked in. minizip's archive needs zlib after it.
+if(EZQUAKE_SERVER_ONLY AND USE_SYSTEM_LIBS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    link_dependency_statically(PCRE2   "libpcre2-8.a")
+    link_dependency_statically(MiniZip "libminizip.a" Dep::zlib)
+endif()
+
 if(USE_SYSTEM_LIBS AND HAVE_MINIZIP)
     find_path(EZQUAKE_MINIZIP_INCLUDE_DIR
             NAMES unzip.h
