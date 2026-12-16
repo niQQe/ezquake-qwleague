@@ -1,6 +1,6 @@
 /*
 QWLeague screen — the shell: backdrop, top bar with PLAY, the sub-bar, the
-queue box, the offline strip, footer hints.
+queue box, the offline strip, the footer.
 */
 
 #include "qwl_match.h"
@@ -775,36 +775,11 @@ void Draw_OfflineStrip(float dt)
 	PopAlpha(old);
 }
 
-// DISCONNECT while on your match's server: a first press asks (LEAVE
-// MATCH?), a second within DC_SURE_S leaves — one stray click mid-match isn't
-// a forfeit. Anywhere else, at once.
-#define DC_SURE_S 3.0
-TRANSIENT static double dc_asked;   // asked since (UI_Now; 0: not)
-
-static qbool Footer_Asking(void)
-{
-	return dc_asked && UI_Now() - dc_asked < DC_SURE_S && Match_OnServer();
-}
-
-qbool Footer_Disconnect(void)
-{
-	if (!Match_OnServer() || Footer_Asking()) { dc_asked = 0; return true; }
-	dc_asked = UI_Now();
-	return false;
-}
-
-// In a game (SET UP MY QUAKE's own preview game isn't one): the footer offers
-// the way back to it.
-static qbool Footer_InGame(void)
-{
-	return cls.state >= ca_connected && !QWL_Host_PreviewMapName();
-}
-
 TRANSIENT static qbool foot_up;   // the footer up this frame (Footer_Update)
 
 void Footer_Update(void)
 {
-	foot_up = Footer_InGame() || SysMsg_Check();
+	foot_up = SysMsg_Check();
 }
 
 qbool Footer_Needed(void)
@@ -817,38 +792,7 @@ float Footer_H(void)
 	return foot_up ? FOOT_H : 0;
 }
 
-void Draw_FooterHints(const char *hint)
+void Draw_Footer(void)
 {
-	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
-	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
-	qbool ingame = Footer_InGame(), said;
-	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
-	char server[MAX_OSPATH];   // the game's server (through a proxy too: its own, not the proxy's)
-	l.track = 0.3f;
-	QWL_Host_GameServer(server, sizeof(server));
-	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
-		dc = RCutRight(&r, 120, 8); rs = RCutRight(&r, 120, 18);
-		sw = UI_TextWidth(sv, server);
-		lw = UI_TextWidth(l, "IN GAME");
-		words = r.x + r.w - sw - 12 - lw - 9 - 3 - 24;   // the dot's left edge, then air
-	}
-	// a ground of its own: scrolling pages pass under it
-	UI_Fill(band, QWL_RGB(QWL_HEX_BAND, 235));
-	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
-	// the site's broadcast, while it's up, is the footer: all of it but the in-game block
-	said = Draw_SystemMessage(band, foot.x, words);
-	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, hint ? hint : "ESC  back");   // the page's keys (qwl_page_t.hint)
-	if (ingame) {
-		// in a game: this screen is the in-game menu too — say where, offer the way back
-		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
-		UI_Button(HIT_DISCONNECT, dc, Footer_Asking() ? BTN_DANGER : BTN_MUTED, Footer_Asking() ? "LEAVE MATCH?" : "DISCONNECT", 0);
-		UI_Button(HIT_RESUME, rs, BTN_PRIMARY, "RESUME", 0.15f);
-		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, server);
-		UI_TextBox(Rect(r.x, r.y, r.w - sw - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");
-		UI_Circle(r.x + r.w - sw - 12 - lw - 9, r.y + r.h / 2, 3, COL_WIN);
-	}
-	else if (!said) {
-		t.color = COL_FG_FAINT;
-		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", Me_Now()->username, QWL_API_Host()));
-	}
+	Draw_SystemMessage(Rect(0, PAGE_BOTTOM, CW, FOOT_H), 40, CW - 40);
 }

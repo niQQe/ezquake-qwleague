@@ -813,13 +813,7 @@ static int Settings_GroupNow(void)
 static const qwl_navtabs_t settings_subnav = { .label = Settings_GroupLabel, .count = SET_GROUPS_MAX,
                                                .selected = Settings_GroupNow, .pick = Settings_Group };
 
-static const char *Settings_Hint(void)
-{
-	if (set_choose) return "ESC  back";
-	return "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back";
-}
-
 const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .nav = Settings_Nav, .click = Settings_Click,
                                    .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
-                                   .command = Settings_Command, .hint = Settings_Hint, .topnav = &settings_topnav,
+                                   .command = Settings_Command, .topnav = &settings_topnav,
                                    .subnav = &settings_subnav, .back = Settings_Close };

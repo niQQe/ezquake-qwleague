@@ -194,7 +194,7 @@ src/qwleague/
 | **screen/** | |
 | `qwl_screen.c` / `.h` | The screen's core and its interface to the engine (`m_qwleague`: `menu.c`, `cl_screen.c`, `console.c`): page routing and transitions, input dispatch, console commands, live-reload state, the screenshot pass. Holds no page of its own. |
 | `qwl_menu.h`, `qwl_menu_helpers.h`, `qwl_menu_pages.h` | The header every page includes: the page interface (`qwl_page_t`), click-id bases, what the shell and the files below offer (a section each). Two parts are headers of their own that it includes where they stand, never included alone: the shared helpers (`qwl_menu_helpers.h`) and what each page offers the rest of the screen (`qwl_menu_pages.h`). |
-| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer (only up in a game or under a broadcast; `PAGE_BOTTOM` follows it), the spinner and ENTERING ... |
+| `qwl_menu_shell.c` | The shell: backdrop, top bar (nav, PLAY, account), sub-bar, footer (the site's broadcast, up only while there is one; `PAGE_BOTTOM` follows it), the spinner and ENTERING ... |
 | `qwl_menu_common.c` | What the pages share that has no file of its own: the modes, players' seeds, the hero, panels and their titles, flags, cosmetics, sounds, banners, countdowns, seasons, facets, the account this frame (`Me_Now`), persist. |
 | `qwl_anim.c` | Easing and clocks: `Stagger` / `ViewClock` / `ArriveIn` / `HeaderIn`, alpha, colour mixing. |
 | `qwl_fmt.c` | Text from data: `Fmt*` (dates, ago, thousands, `FmtSeriesLen`, `FmtPlacement`), `LocalTm`, `DayKey`, `KdRatio`, `QwPlain`, country names, the continents (`qwl_continents`). |
@@ -411,7 +411,6 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `leave()` | left another way (another page; the game, for SETUP): what it holds unsaved lets go |
 | `ground()` / `stage()` | its ground's own colour; how much of it is a lit stage (`qwl_ground.c`) |
 | `overlay(dt)` | over the bars and the queue box (its modal), under the screen's own |
-| `hint()` | its key hints along the footer, while there is one: in a game, or under a site broadcast ("ESC  back" when NULL) |
 | `subnav` | not a function: its own tabs on the sub-bar, declared (`qwl_navtabs_t`: `label(i)`, count, `selected()`, `pick(i)`) |
 | `topnav` | ...or its tabs in the top bar, in place of the nav (same type); needs `back` |
 | `back()` | out of a place stepped into: the top bar's back and ESC |

@@ -470,7 +470,7 @@ void Menu_QWLeague_Draw(void)
 	}
 	else {
 		float pt = PageTime();
-		qbool foot = Footer_Needed();   // (no footer but while the game or a broadcast needs it)
+		qbool foot = Footer_Needed();   // (no footer but while a broadcast's up)
 		{
 			float e = EaseOutCubic(Clamp01(pt / PG_IN));
 			if (e > 0.003f) {
@@ -488,7 +488,7 @@ void Menu_QWLeague_Draw(void)
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);
-		if (foot) Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
+		if (foot) Draw_Footer();
 		Draw_QueueBox();
 		Outcome_DrawNotice(QueueBox_Rect());   // a match that fell through, told over the box
 		Draw_OfflineStrip(dt);
@@ -573,11 +573,6 @@ static void Activate(int id)
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); }
-	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
-	else if (id == HIT_DISCONNECT) {
-		if (Footer_Disconnect()) Cbuf_AddText("disconnect\n");
-		Sound_Play(QWL_SND_BACK);
-	}
 	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); Sound_Play(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }

@@ -962,14 +962,14 @@ qbool SysMsg_Check(void)
 	return SysMsg_Up();
 }
 
-qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
+void Draw_SystemMessage(qwl_rect_t band, float x, float right)
 {
 	color_t tone;
 	qwl_text_t lt, mt = TBody(13, COL_WHITE);
 	qwl_rect_t cross, pill;
 	float cy = band.y + band.h / 2, pulse, tx;
 	SysMsg_Watch();
-	if (!SysMsg_Up()) return false;
+	if (!SysMsg_Up()) return;
 	tone = SysMsg_Tone(sm.level);
 	lt = TLabel(10, sm.level == QWL_SYSMSG_WARNING ? COL_INK : COL_WHITE);
 	lt.track = 0.25f;
@@ -987,7 +987,6 @@ qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
 	UI_Region(HIT_NT_SMTEXT, Rect(tx, band.y, cross.x - 12 - tx, band.h));
 	if (UI_Hover() == HIT_NT_SMTEXT) UI_Tooltip(sm.text);
 	Draw_Cross(cross, HIT_NT_SMX, 1.0f);
-	return true;
 }
 
 qbool SysMsg_Click(int id)

@@ -625,13 +625,8 @@ static float Profile_Stage(void)
 static const qwl_navtabs_t profile_subnav = { .label = Profile_SubLabel, .count = CU_VIEWS,
                                               .selected = Customization_View, .pick = Customization_SetView };
 
-static const char *Profile_Hint(void)
-{
-	return "LEFT / RIGHT  mode      ESC  back";
-}
-
 const qwl_page_t page_profile = { .draw = Draw_Profile, .nav = Profile_Nav, .open = Profile_Open, .click = Profile_Click,
                                   .key = Profile_Key, .scroll = &prof_scroll, .hover = Profile_Hover, .command = Profile_Command,
                                   .mouse = Profile_Mouse, .prefetch = Profile_Prefetch, .persist = Profile_Persist,
                                   .topnav = &profile_topnav, .subnav = &profile_subnav, .stage = Profile_Stage,
-                                  .back = Profile_Back, .hint = Profile_Hint };
+                                  .back = Profile_Back };

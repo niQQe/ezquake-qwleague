@@ -944,15 +944,6 @@ static void Play_Persist(qwl_persist_t *p)
 	PlayOrb_Persist(p);
 }
 
-// Its keys along the footer: in your match, back to it.
-static const char *Play_Hint(void)
-{
-	if (PlayOrb_Up()) return "ENTER  got it      ESC  close";
-	if (Match_QueueState() == Q_INGAME) return "ENTER  back to the game      ESC  back";
-	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return "WHEEL  scroll      ESC  back";
-	return "ENTER  find match      1 - 5  mode      ESC  back";
-}
-
 const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = Play_Mouse,
                                .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = Play_Overlay,
-                               .persist = Play_Persist, .hint = Play_Hint };
+                               .persist = Play_Persist };

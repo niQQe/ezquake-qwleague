@@ -550,11 +550,6 @@ static const char *Ladder_ModeLabel(int i)
 static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = MATCH_BASES,
                                              .selected = Ladder_ModeNow, .pick = Ladder_Mode };
 
-static const char *Ladder_Hint(void)
-{
-	return "LEFT / RIGHT  mode      UP / DOWN  scroll      ESC  back";
-}
-
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
                                  .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist,
-                                 .topnav = &ladder_topnav, .back = Ladder_Back, .hint = Ladder_Hint };
+                                 .topnav = &ladder_topnav, .back = Ladder_Back };

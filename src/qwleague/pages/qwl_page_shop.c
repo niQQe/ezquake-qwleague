@@ -980,11 +980,6 @@ static void Shop_Leave(void)
 	shop_confirm = false;
 }
 
-static const char *Shop_Hint(void)
-{
-	return shop_show >= 0 ? "LEFT / RIGHT  browse      ESC  close" : NULL;
-}
-
 static int Shop_TabNow(void)
 {
 	return shop_tab;
@@ -1005,4 +1000,4 @@ static const qwl_navtabs_t shop_subnav = { .label = Shop_TabLabel, .count = SHOP
                                            .pick = Shop_Tab, .icon = Shop_TabIcon };
 
 const qwl_page_t page_shop = { .draw = Draw_Shop, .click = Shop_Click, .key = Shop_Key, .scroll = &shop_scroll, .persist = Shop_Persist,
-                               .subnav = &shop_subnav, .leave = Shop_Leave, .overlay = Shop_Overlay, .hint = Shop_Hint };
+                               .subnav = &shop_subnav, .leave = Shop_Leave, .overlay = Shop_Overlay };

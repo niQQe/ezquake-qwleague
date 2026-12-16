@@ -325,10 +325,5 @@ static void Home_Persist(qwl_persist_t *p)
 	News_Persist(p);
 }
 
-static const char *Home_Hint(void)
-{
-	return "CLICK  open      ~  console";
-}
-
 const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .prefetch = Home_Prefetch, .persist = Home_Persist,
-                               .scroll = &hm_scroll, .command = News_Command, .hint = Home_Hint };   // (its notes: the screen's, over any page)
+                               .scroll = &hm_scroll, .command = News_Command };   // (its notes: the screen's, over any page)

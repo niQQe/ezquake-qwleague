@@ -69,7 +69,6 @@ enum {
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
-	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
 	HIT_UPDATE_RESTART, HIT_UPDATE_GO, HIT_UPDATE_QUIT, // the update's RESTART NOW, its lock's UPDATE AND RESTART, a failed one's QUIT
 	HIT_RETRY0, HIT_RETRY_LAST = HIT_RETRY0 + 7,         // TRY AGAIN: a failed fetch's (Draw_Fetch), the offline strip's, the sign-in's (Fetch_RetryId)
@@ -136,7 +135,6 @@ typedef struct {
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
 	void  (*overlay)(float dt);                 // over the bars and the queue box (its modal), under the screen's own (the ready check...)
-	const char *(*hint)(void);                  // its key hints along the footer, while there is one ("ESC  back" when NULL, or it gives NULL)
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -168,9 +166,9 @@ void  Notify_FriendRequest(const char *username);   // a toast: someone asks to 
 void  Notify_Message(int peer_id, const char *name, const char *text);   // a toast: a friend's message (REPLY opens it)
 void  Notify_Problem(const char *title, const char *why);   // a toast: something the client tried failed out of sight
 // The site's broadcast (an admin's banner): the footer `band` becomes it,
-// its words from x to right, while one's up and not dismissed (true: drawn,
-// the footer's own hints give way); a new one toasts once. SysMsg_Click: its cross.
-qbool Draw_SystemMessage(qwl_rect_t band, float x, float right);
+// its words from x to right, while one's up and not dismissed; a new one
+// toasts once. SysMsg_Click: its cross.
+void  Draw_SystemMessage(qwl_rect_t band, float x, float right);
 qbool SysMsg_Click(int id);
 qbool SysMsg_Check(void);   // the broadcast fetched (a new one toasting, as drawing it does); whether one's up
 // Friends (qwl_friends.c): their side panel (who's on, requests to you,
@@ -282,7 +280,7 @@ void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float t
 #define TB_Y      14                      // the black strip above the band
 #define TB_H      56                      // band height
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
-#define FOOT_H    37                      // the footer strip, while it's up (Footer_Needed: in a game's resume, a broadcast)
+#define FOOT_H    37                      // the footer strip, while it's up (Footer_Needed: the site's broadcast)
 #define PAGE_BOTTOM (CH - Footer_H())     // where page content must end: the screen's foot, or the footer's top while it's up
 
 #define PG_IN_AT 0.04f   // a page's parts start arriving this long after the cut
@@ -351,15 +349,13 @@ void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over conte
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
 void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
 qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)
-void Draw_FooterHints(const char *hint);   // the footer: the page's key hints (NULL: ESC back), or the game's way back
-// The footer's only up while it has more than a page's hints to show (in a
-// game: its way back; the site's broadcast): Footer_Update settles that once a
-// frame, before anything's drawn; Footer_Needed says it, Footer_H its height
+void  Draw_Footer(void);   // the footer: the site's broadcast
+// The footer's only up while there's a broadcast: Footer_Update settles that once
+// a frame, before anything's drawn; Footer_Needed says it, Footer_H its height
 // (0: none, the pages to the screen's foot).
 void  Footer_Update(void);
 qbool Footer_Needed(void);
 float Footer_H(void);
-qbool Footer_Disconnect(void);   // its DISCONNECT pressed: true, leave now; false, asked first (on your match's server)
 void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
