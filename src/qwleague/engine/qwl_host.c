@@ -999,6 +999,55 @@ void QWL_Host_SayNoPrediction(void)
 	Com_Printf("&cf80Weapon prediction is off for this match:&r cl_download_csprogs is 0. Set it to 1 and reconnect to turn it on.\n");
 }
 
+// The engine's own copy of the module the serverinfo names, in the game's
+// folder and without its extension (as CSQC_Client_DlPath has it), into
+// (dst, n). false: it names none whole, or the name doesn't fit.
+static qbool Module_Copy(char *dst, size_t n)
+{
+	const char *sum = Info_ValueForKey(cl.serverinfo, "*csprogs");
+	char *end;
+	unsigned long crc = strtoul(sum, &end, 0);
+	long size;
+	int len;
+	if (!sum[0] || *end || !crc || crc > 0xffffffffUL) return false;
+	size = strtol(Info_ValueForKey(cl.serverinfo, "*csprogssize"), NULL, 0);
+	if (size <= 0 || size > INT_MAX) return false;
+	len = snprintf(dst, n, "csprogsvers/%lx_%ld", crc, size);
+	return len > 0 && (size_t)len < n;
+}
+
+// The mark beside that copy: a file no download can make, as .qwl isn't among
+// the kinds cl_allow_downloads takes. NULL: there's none to open or make.
+static FILE *Mark_Open(const char *copy, const char *mode)
+{
+	char path[MAX_OSPATH * 2];
+	int len = snprintf(path, sizeof(path), "%s/%s.qwl", cls.gamedir, copy);
+	return len > 0 && (size_t)len < sizeof(path) ? fopen(path, mode) : NULL;
+}
+
+void QWL_Host_KeepMatchModule(const char *loaded)
+{
+	char copy[MAX_QPATH];
+	size_t len;
+	FILE *f;
+	if (!QWL_Host_OnMatchServer() || !Module_Copy(copy, sizeof(copy))) return;
+	len = strlen(copy);
+	if (strncmp(loaded, copy, len) || strcmp(loaded + len, ".dat")) return;   // another file than the one it names
+	f = Mark_Open(copy, "wb");
+	if (!f || fclose(f) != 0) Com_Printf("&cf00qwl&r: can't mark %s: demos of this match need cl_pext_csqc 1 to play\n", loaded);
+}
+
+qbool QWL_Host_DemoModuleOurs(void)
+{
+	char copy[MAX_QPATH];
+	FILE *f;
+	if (!cls.demoplayback || cls.mvdplayback || !Module_Copy(copy, sizeof(copy))) return false;
+	f = Mark_Open(copy, "rb");
+	if (!f) return false;
+	fclose(f);   // (opened to read: nothing to lose)
+	return true;
+}
+
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
