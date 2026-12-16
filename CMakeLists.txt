@@ -96,6 +96,51 @@ else()
             $<$<CONFIG:Release>:-Werror=unused-variable>
     )
 
+    check_c_compiler_flag("-Wunused-but-set-variable" HAS_UNUSED_BUT_SET_VARIABLE)
+    if(HAS_UNUSED_BUT_SET_VARIABLE)
+        add_compile_options($<$<CONFIG:Release>:-Werror=unused-but-set-variable>)
+    endif()
+    # Clang groups file-scope globals under -Wunused-but-set-variable, keep those warnings
+    check_c_compiler_flag("-Wunused-but-set-global" HAS_UNUSED_BUT_SET_GLOBAL)
+    if(HAS_UNUSED_BUT_SET_GLOBAL)
+        add_compile_options("-Wno-error=unused-but-set-global")
+    endif()
+    check_c_compiler_flag("-Wdiscarded-qualifiers" HAS_DISCARDED_QUALIFIERS)
+    if(HAS_DISCARDED_QUALIFIERS)
+        add_compile_options("-Werror=discarded-qualifiers")
+    endif()
+    # Clang's name for -Wdiscarded-qualifiers
+    check_c_compiler_flag("-Wincompatible-pointer-types-discards-qualifiers" HAS_INCOMPATIBLE_POINTER_TYPES_DISCARDS_QUALIFIERS)
+    if(HAS_INCOMPATIBLE_POINTER_TYPES_DISCARDS_QUALIFIERS)
+        add_compile_options("-Werror=incompatible-pointer-types-discards-qualifiers")
+    endif()
+    check_c_compiler_flag("-Wmisleading-indentation" HAS_MISLEADING_INDENTATION)
+    if(HAS_MISLEADING_INDENTATION)
+        add_compile_options("-Werror=misleading-indentation")
+    endif()
+    check_c_compiler_flag("-Wpointer-sign" HAS_POINTER_SIGN)
+    if(HAS_POINTER_SIGN)
+        add_compile_options("-Werror=pointer-sign")
+    endif()
+    check_c_compiler_flag("-Wunused-result" HAS_UNUSED_RESULT)
+    if(HAS_UNUSED_RESULT)
+        add_compile_options("-Werror=unused-result")
+    endif()
+    # Clang's counterpart of MSVC C5287
+    check_c_compiler_flag("-Wenum-enum-conversion" HAS_ENUM_ENUM_CONVERSION)
+    if(HAS_ENUM_ENUM_CONVERSION)
+        add_compile_options("-Werror=enum-enum-conversion")
+    endif()
+    check_c_compiler_flag("-Wstring-plus-int" HAS_STRING_PLUS_INT)
+    if(HAS_STRING_PLUS_INT)
+        add_compile_options("-Werror=string-plus-int")
+    endif()
+
+    # Const-preserving strchr and friends; _DEFAULT_SOURCE keeps the implicit defaults
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_compile_definitions(_ISOC23_SOURCE _DEFAULT_SOURCE)
+    endif()
+
     check_c_compiler_flag("-Wstrlcpy-strlcat-size" HAS_STRLCPY_STRLCAT_SIZE)
     if(HAS_STRLCPY_STRLCAT_SIZE)
         add_compile_options("-Werror=strlcpy-strlcat-size")
@@ -131,6 +176,13 @@ else()
     # after the objects): the driver's own -lssp would make the shipped exe
     # need libssp-0.dll.
     add_compile_options(-fstack-protector-strong $<$<CONFIG:Release>:-U_FORTIFY_SOURCE> $<$<CONFIG:Release>:-D_FORTIFY_SOURCE=2>)
+    # QWLeague: Release keeps line tables (-g1: functions and lines, no
+    # locals; the code is the same as without), so a crash's address names
+    # its line against the unstripped program each release keeps
+    # (symbols/<commit>/); the shipped one is stripped (tools/package-*.sh).
+    # At the link too: LTO makes the code there.
+    add_compile_options($<$<CONFIG:Release>:-g1>)
+    add_link_options($<$<CONFIG:Release>:-g1>)
     if(MINGW)
         add_link_options(-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)
         execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=libssp.a OUTPUT_VARIABLE QWL_SSP_LIB OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -215,6 +267,7 @@ source_group(TREE ${QWPROT_SOURCE_DIR} PREFIX "Header Files/qwprot" FILES ${qwpr
 
 set(server_headers
         ${SOURCE_DIR}/g_public.h
+        ${SOURCE_DIR}/pr1vm.h
         ${SOURCE_DIR}/pr2.h
         ${SOURCE_DIR}/pr_comp.h
         ${SOURCE_DIR}/progdefs.h
@@ -285,14 +338,14 @@ if(EZQUAKE_SERVER_ONLY)
                 ${SOURCE_DIR}/sv_sys_win.c
                 ${SOURCE_DIR}/sys_win_shared.c
         )
-    elseif(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+    elseif(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|FreeBSD)$")
         set(server_system
                 ${SOURCE_DIR}/localtime_posix.c
                 ${SOURCE_DIR}/sv_sys_posix.c
                 ${SOURCE_DIR}/sys_posix.c
         )
     else()
-        message(FATAL_ERROR "The standalone server supports Linux, macOS and Windows.")
+        message(FATAL_ERROR "The standalone server supports Linux, FreeBSD, macOS and Windows.")
     endif()
 
     add_executable(ezquakesv
@@ -706,6 +759,7 @@ set(client_headers
         ${SOURCE_DIR}/client.h
         ${SOURCE_DIR}/config_manager.h
         ${SOURCE_DIR}/console.h
+        ${SOURCE_DIR}/csqc_client.h
         ${SOURCE_DIR}/demo_controls.h
         ${SOURCE_DIR}/demo_extension_voice.h
         ${SOURCE_DIR}/document_rendering.h
@@ -984,6 +1038,8 @@ set(client
         ${SOURCE_DIR}/common_draw.c
         ${SOURCE_DIR}/config_manager.c
         ${SOURCE_DIR}/console.c
+        ${SOURCE_DIR}/csqc_builtins.c
+        ${SOURCE_DIR}/csqc_client.c
         ${SOURCE_DIR}/demo_controls.c
         ${SOURCE_DIR}/demo_extension.c
         ${SOURCE_DIR}/demo_extension_voice.c

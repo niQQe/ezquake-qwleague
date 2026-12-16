@@ -97,8 +97,13 @@ void  QWL_Host_DrawLandFade(void);                // ...over everything 2D: the 
 qbool QWL_Host_Landing(void);                     // ...it's on its way in: no HUD, no crosshair till it's there
 void  QWL_Host_WorldGamma(void);                  // after the 3D view: the flyover / the game under the end's views in the player's gamma
 
+// Whether s can be a saved cvar's value: no '"' and no control byte (the
+// config writes it quoted; either would end the quote, the rest run as
+// commands when it's next loaded). Any thread.
+qbool QWL_Host_CvarSafe(const char *s);
 // The player skins there are (<gamedir>/skins: .png, .tga, .jpg, .pcx), by
-// name, each once, in order; how many (max at most). SET UP MY QUAKE's skins.
+// name, each once, in order; how many (max at most); a name that couldn't be
+// a cvar's (QWL_Host_CvarSafe) is left out. SET UP MY QUAKE's skins.
 #define QWL_SKIN_NAME 32
 int QWL_Host_Skins(char names[][QWL_SKIN_NAME], int max);
 // Skin `name` is a 32-bit picture (.png, .tga, .jpg): the game wears it as it
@@ -112,7 +117,8 @@ void  QWL_Host_GameServer(char *dst, size_t n);
 // The crosshair pictures there are, by name (what `crosshairimage` takes),
 // sorted, each once: crosshairs/ .png, .tga, .jpg anywhere the game finds
 // one (ezquake/, the game's folder, paks and pk3s). At most max, a console
-// line once when there are more. Main thread (it walks the search path:
+// line once when there are more; a name that couldn't be a cvar's
+// (QWL_Host_CvarSafe) is left out. Main thread (it walks the search path:
 // asked for once on arriving, not each frame).
 int QWL_Host_Crosshairs(char names[][QWL_SKIN_NAME], int max);
 
@@ -160,10 +166,10 @@ int   QWL_ParseFloats(const char *s, float *out, int n);
 int   QWL_ParseCountdown(const char *str);
 // QWL_ParseReady: KTX's line on a player readying or unreadying ("<name> is
 // ready", "<name> is not ready": Quake bytes, the words in KTX's redtext,
-// anything after them a space on, or a newline): 1 ready, 0 not, the name
-// into name (n its room, NUL-ended); -1 when str isn't one (anything else, no
-// name, a name that doesn't fit), name untouched. Read as far as its NUL and
-// no further.
+// anything after them a space on, or a newline; their last place, so a name
+// with them in it is all name): 1 ready, 0 not, the name into name (n its
+// room, NUL-ended); -1 when str isn't one (anything else, no name, a name
+// that doesn't fit), name untouched. Read as far as its NUL and no further.
 int   QWL_ParseReady(const char *str, char *name, size_t n);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,

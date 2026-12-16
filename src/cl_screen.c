@@ -22,6 +22,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 /// declarations may be found in screen.h
 
 #include "quakedef.h"
+#include "rulesets.h"
 #include "qwl_host.h"   // QWLeague: the match screen's camera, SET UP MY QUAKE's preview, the gamma
 #include "qwl_warp.h"
 #include <time.h>
@@ -43,6 +44,7 @@ $Id: cl_screen.c,v 1.156 2007-10-29 00:56:47 qqshka Exp $
 #include "Ctrl.h"
 #include "qtv.h"
 #include "demo_controls.h"
+#include "csqc_client.h"
 #include "r_trace.h"
 #include "r_lightmaps.h"
 #include "r_local.h"
@@ -61,6 +63,7 @@ void WeaponStats_CommandInit(void);
 void SCR_DrawHud(void);
 void SCR_DrawClocks(void);
 void R_SetupFrame(void);
+void R_CSQC_ApplyModuleView(void);
 void SCR_Draw_TeamInfo(void);
 void SCR_Draw_ShowNick(void);
 void SCR_DrawQTVBuffer(void);
@@ -629,6 +632,14 @@ static void SCR_DrawCursor(void)
 {
 	double scale = SCR_GetCursorScale();
 
+	// The CSQC cursor (#343 setcursormode) replaces the engine cursor.
+	if (CSQC_Client_CSQCCursor()) {
+		CSQC_Client_DrawCursor();
+		scr_pointer_state.x_old = scr_pointer_state.x;
+		scr_pointer_state.y_old = scr_pointer_state.y;
+		return;
+	}
+
 	// Always draw the cursor if fullscreen (the QWLeague screen draws its own)
 	if (IN_QuakeMouseCursorRequired() && !QWL_UI_NeutralGamma()) {
 		float x_coord = scr_pointer_state.x;
@@ -796,8 +807,11 @@ static void SCR_DrawElements(void)
 					SCR_VoiceMeter();
 				}
 
-				// QWLeague: the crosshair over a replay too (the screen is its controls)
-				if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores)))
+				// QWLeague: the crosshair over a replay too (the screen is its controls).
+				// Under takeover the crosshair is drawn only if the module set
+				// VF_DRAWCROSSHAIR (clearscene resets it to 0).
+				if ((key_dest != key_menu || QWL_Clip_Active()) && (scr_showcrosshair.integer || (!sb_showscores && !sb_showteamscores))
+					&& (!CSQC_Client_SceneActive() || CSQC_Client_DrawCrosshairFlag()))
 				{
 					Draw_Crosshair ();
 				}
@@ -829,8 +843,12 @@ static void SCR_DrawElements(void)
 				if (CL_MultiviewEnabled())
 					SCR_DrawMultiviewOverviewElements ();
 
-				Sbar_Draw();
-				HUD_Draw();
+				// Under takeover the engine sbar/HUD are drawn only if the module set
+				// VF_DRAWENGINESBAR.
+				if (!CSQC_Client_SceneActive() || CSQC_Client_DrawEngineSbar()) {
+					Sbar_Draw();
+					HUD_Draw();
+				}
 				HUD_Editor_Draw();
 
 				DemoControls_Draw();
@@ -950,7 +968,26 @@ void SCR_UpdateScreenPlayerView(int flags)
 		if (V_PreRenderView()) {
 			R_SetupFrame();
 
-			R_RenderView();
+			// Under takeover CSQC_UpdateView runs here and #304 renderscene calls
+			// R_RenderView. If the module did not call renderscene, fall back to the
+			// engine path rather than leaving the screen black.
+			if (CSQC_Client_SceneActive()) {
+				CSQC_Client_BeginScene();
+				CSQC_Client_Update();
+				if (!CSQC_Client_SceneRendered()) {
+					// Render the engine's own entities, not the previous frame's
+					// stale scene list. Apply the module camera first: R_SetupFrame
+					// left r_origin at the engine view while r_refdef.vieworg already
+					// holds the module camera.
+					R_CSQC_ApplyModuleView();
+					CL_EmitEntities();
+					renderer.PreRenderView();
+					R_RenderView();
+				}
+			}
+			else {
+				R_RenderView();
+			}
 
 			if (flags & UPDATESCREEN_POSTPROCESS) {
 				R_PostProcessScene();
@@ -1024,6 +1061,13 @@ void SCR_UpdateScreenHudOnly(void)
 			R_FlushImageDraw();
 		}
 		R_TraceLeaveNamedRegion();
+	}
+	else if (CSQC_Client_SceneActive()) {
+		// The module's 2D draws (drawstring, drawpic, ...) are queued during
+		// CSQC_UpdateView. r_drawhud 0 hides the engine HUD and console only, so
+		// flush the queue here: the branch above, the only other R_FlushImageDraw
+		// caller, is skipped.
+		R_FlushImageDraw();
 	}
 }
 
@@ -1330,6 +1374,10 @@ static void SCR_DamageInit(scr_damage_t * dmg, int damage, vec3_t origin, qbool 
 
 static void CL_SpawnDamageIndicatorDirect(int deathtype, vec3_t origin, int damage, qbool splash_damage, qbool team_damage)
 {
+	if (Rulesets_IsConservative() && !cl.spectator && !cls.demoplayback) {
+		return;
+	}
+
 	if (scr_damage_hitbeep.integer) {
 		S_LocalSound("dmg-notification.wav");
 	}

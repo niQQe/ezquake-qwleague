@@ -338,9 +338,14 @@ int QWL_Config_List(qwl_cfg_entry_t *out, int max)
 	return n;
 }
 
-// An entry's file name is one of its folder's (nothing that leads elsewhere).
+// An entry's file name is one of its folder's (nothing that leads elsewhere),
+// with no control byte (a newline would end the command it's put in).
 static qbool QWLC_Plain(const char *file)
 {
+	const unsigned char *c;
+	for (c = (const unsigned char *)file; *c; c++) {
+		if (*c < 0x20 || *c == 0x7F) return false;
+	}
 	return file[0] && !strchr(file, '/') && !strchr(file, '\\') && !strstr(file, "..") && !strchr(file, ':');
 }
 
@@ -402,8 +407,7 @@ qbool QWL_Config_SaveAs(const char *name)
 	if (!QWLC_Label(name, label)) return false;
 	Cfg_GetConfigPath(from, sizeof(from), SAVING);
 	remove(from);
-	Cbuf_AddText("cfg_save " SAVING "\n");   // what's on, as cfg_save writes it, there now...
-	Cbuf_Execute();
+	Cmd_ExecuteString("cfg_save " SAVING);   // what's on, as cfg_save writes it, there now (that alone: not the buffer)...
 	ok = QWLC_Exists(from) && QWLC_NameAs(from, label);   // ...then kept under its name
 	remove(from);
 	remove(va("%s.bak", from));   // (cfg_backup's of an earlier one)

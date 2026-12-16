@@ -25,12 +25,15 @@
 #   usr/lib: the libraries it links, not GL's (the system's driver has to be its own)
 #   usr/lib-override: glibc's, for a system older than the build's (and a link to
 #     the art: started through its loader, the client looks beside that)
+#   usr/share/doc/qwleague/LICENSE (the GPL: the client is ezQuake's)
 #   AppRun, qwleague.desktop, qwleague.png (tools/linux: the menu entry and its
 #     icon, the QWLeague mark from assets/qwleague/gfx/qwl/_logo-mark-raw.png at 256px)
 #
-# Beside it, dist/qwleague-client-linux-<arch>: the Linux release's files for
+# Beside it, dist/qwleague-libs-<arch>.txt: the libraries it bundles, where
+# each came from (their sources: tools/linux/lib-sources.sh); and
+# dist/qwleague-client-linux-<arch>: the Linux release's files for
 # tools/qwl_release.py (--platform linux-x86_64), as the player's game folder
-# holds them once an update fetched them (qwl_update.c): the art, and
+# holds them once an update fetched them (qwl_update.c): the art, LICENSE.txt, and
 # QWLeague.AppImage — the same AppImage without the art (an update swaps it
 # over the one the player runs; the art it reads is then the game folder's).
 set -euo pipefail
@@ -66,14 +69,19 @@ else
 	echo "!! no art at $ART: the AppImage has none (it starts on ezQuake's own screens)" >&2
 fi
 
-# the libraries it links (GL's the system's own); glibc's apart, for an older system
+# the libraries it links (GL's the system's own); glibc's apart, for an older system.
+# Which they are, by where they came from, into $LIBS: their sources are offered
+# beside ours (tools/linux/lib-sources.sh, client.yml)
+LIBS="dist/qwleague-libs-$ARCH.txt"
 ldd "$APPDIR/usr/bin/ezquake-qwleague" | grep -v -E 'libGL|libEGL|libdrm\.so|libgbm\.so|linux-vdso' \
-	| awk '$3 ~ /^\// { print $3 }' | xargs -r -I% cp -Lf % "$APPDIR/usr/lib/"
+	| awk '$3 ~ /^\// { print $3 }' > "$LIBS"
+xargs -r -I% cp -Lf % "$APPDIR/usr/lib/" < "$LIBS"
 strip -s "$APPDIR/usr/bin/ezquake-qwleague" "$APPDIR"/usr/lib/*
 for lib in libc.so.6 libm.so.6 libpthread.so.0; do
 	if [ -e "$APPDIR/usr/lib/$lib" ]; then mv -f "$APPDIR/usr/lib/$lib" "$APPDIR/usr/lib-override/"; fi
 done
 cp -Lf /lib64/ld-linux-*.so.2 "$APPDIR/usr/lib-override/"
+ls /lib64/ld-linux-*.so.2 >> "$LIBS"
 # started through that loader, the client's "folder beside the exe" is the loader's: our art there too
 ln -s ../bin/qwleague "$APPDIR/usr/lib-override/qwleague"
 ln -s ../bin/id1 "$APPDIR/usr/lib-override/id1"
@@ -86,9 +94,11 @@ rm -f "$APPDIR/glibc-test.c"
 REL="dist/qwleague-client-linux-$ARCH"
 rm -rf "${REL:?}"
 mkdir -p "$REL/qwleague"
+cp -f LICENSE "$REL/LICENSE.txt"
 if compgen -G "$APPDIR/usr/bin/qwleague/*.pk3" > /dev/null; then cp -f "$APPDIR"/usr/bin/qwleague/*.pk3 "$REL/qwleague/"; fi
 
 cp -f tools/linux/AppRun tools/linux/qwleague.desktop tools/linux/qwleague.png "$APPDIR/"
+mkdir -p "$APPDIR/usr/share/doc/qwleague" && cp -f LICENSE "$APPDIR/usr/share/doc/qwleague/LICENSE"
 chmod +x "$APPDIR/AppRun"
 
 # (APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and a container or WSL may have no FUSE)

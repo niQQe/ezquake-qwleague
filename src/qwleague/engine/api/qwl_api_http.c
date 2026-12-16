@@ -51,12 +51,12 @@ static size_t HeaderCb(char *line, size_t size, size_t nitems, void *user_data)
 	p = tmp + 11;
 	while (*p == ' ') p++;
 	if ((end = strpbrk(p, ";\r\n"))) *end = '\0';
-	if (!(eq = strchr(p, '='))) {
-		return n;
+	if ((eq = strchr(p, '=')) != NULL) {
+		*eq = '\0';
+		if (!strcmp(p, "qwl_session") && QWLA_TokenOk(eq + 1, sizeof(c->session)))   strlcpy(c->session, eq + 1, sizeof(c->session));
+		else if (!strcmp(p, "qwl_csrf") && QWLA_TokenOk(eq + 1, sizeof(c->csrf))) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
 	}
-	*eq = '\0';
-	if (!strcmp(p, "qwl_session") && QWLA_TokenOk(eq + 1, sizeof(c->session)))   strlcpy(c->session, eq + 1, sizeof(c->session));
-	else if (!strcmp(p, "qwl_csrf") && QWLA_TokenOk(eq + 1, sizeof(c->csrf))) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
+	QWLA_Wipe(tmp, sizeof(tmp));   // (a cookie's copy: not left on curl's thread's stack)
 	return n;
 }
 
@@ -275,11 +275,17 @@ static void Common(CURL *curl, const char *url, struct curl_slist *headers)
 	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, QuitProgress);   // (a stream sets its own, which asks too)
 }
 
-// The API's address for path into url: false, err filled, when it wouldn't
-// fit (refused, never cut: c-standard §9).
+// The API's address for path into url: false, err filled, when path isn't
+// one ('/' first: nothing that runs on from the host) or it wouldn't fit
+// (refused, never cut: c-standard §9).
 static qbool Url(const char *path, char *url, size_t n, char *err, size_t errn)
 {
-	int w = snprintf(url, n, "%s%s", qwla_base, path);
+	int w;
+	if (path[0] != '/') {
+		strlcpy(err, "That request's address isn't one.", errn);
+		return false;
+	}
+	w = snprintf(url, n, "%s%s", qwla_base, path);
 	if (w >= 0 && (size_t)w < n) return true;
 	strlcpy(err, "That request's address is too long.", errn);
 	return false;
@@ -453,7 +459,7 @@ void QWLA_Error(long status, const char *body, char *err, size_t errn)
 	json_error_t jerr;
 	json_t *root = status < 500 ? json_loads(body, 0, &jerr) : NULL, *d;
 	if (root && json_is_string(d = json_object_get(root, "detail"))) {
-		strlcpy(err, json_string_value(d), errn);
+		QWLA_CopyText(json_string_value(d), err, errn);   // (cut, if it must be, between characters)
 	}
 	else {
 		QWL_API_FailText(status, "", err, errn);

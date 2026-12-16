@@ -6,6 +6,7 @@ manifest to the API (the qwleague repo's docs/client-release.md).
     tools/qwl_release.py <package folder> --pin release/pinned.json
     tools/qwl_release.py dist/QWLeague-Setup.exe --setup setup/dev/QWLeague-Setup.exe
     tools/qwl_release.py dist/qwleague-client-linux-x86_64/QWLeague.AppImage --setup setup/dev/QWLeague-x86_64.AppImage
+    tools/qwl_release.py dist/source.tar.gz --keep source/<commit's 9 hex digits>.tar.gz
 
 What isn't in the repo is pinned: our art (qwleague/*.pk3, baked on a
 developer's machine) and the Quake we ship (id1/: the shareware pak0.pak and
@@ -36,6 +37,14 @@ when it changed (its sha256, kept with it): the build is byte-for-byte the
 same for the same code, and an installer that stays the same file builds
 Windows' trust in it (SmartScreen counts a file's runs).
 
+--keep puts what a release keeps beside it, once (immutable: one already
+there isn't put again): the source it's built from (git archive of its
+commit) at source/<commit>.tar.gz, the GPL's offer, which the client names
+(QWL_Update_About), as the Windows package's README does; its bundled
+libraries' sources at source/libs-<platform>-<key>.tar (the LGPL's: the key
+is their versions', so made once for the same ones); and its programs
+unstripped, their symbols for a crash's address, at symbols/<commit>/<name>.
+
 Every release is required (clients update and restart at once), so the API
 refuses one while a match is under way (--force: anyway, its players
 restarted out of it) and one whose files the bucket's public URL doesn't
@@ -64,6 +73,9 @@ INDEX = "qwleague_install.json"   # the install's own index: not a file of the r
 IMMUTABLE = "public, max-age=31536000, immutable"   # files/<sha256>: by content, never changes
 BRIEF = "public, max-age=300"                       # the installer: replaced by each release
 SETUP_KEY = re.compile(r"^setup/(dev/)?(QWLeague-Setup\.exe|QWLeague-x86_64\.AppImage)$")   # the downloads, by name
+KEEP_KEY = re.compile(r"(source/[0-9a-f]{9}\.tar\.gz"                     # a release's source, by its commit
+                      r"|source/libs-(win64|linux-x86_64)-[0-9a-f]{16}\.tar"   # its libraries' sources, by their versions
+                      r"|symbols/[0-9a-f]{9}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63})")   # its programs unstripped
 PINNED_DIRS = ("qwleague/", "id1/")   # a package's files pinned by --pin: our art, the Quake we ship
 PATH_OK = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7}$")   # the API's rule
 CHUNK = 1 << 20
@@ -267,6 +279,8 @@ def main():
     ap.add_argument("--pin", metavar="OUT", help="upload the package's pinned files (art, id1) and write their list to OUT; publish nothing")
     ap.add_argument("--setup", metavar="KEY", help="upload a download (package: the installer's exe, or the AppImage) to KEY "
                     "(setup/[dev/]QWLeague-Setup.exe or QWLeague-x86_64.AppImage); publish nothing")
+    ap.add_argument("--keep", metavar="KEY", help="upload what a release keeps beside it (package: the file) to KEY, once: "
+                    "source/<commit>.tar.gz, source/libs-<platform>-<key>.tar, symbols/<commit>/<name>; publish nothing")
     ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
     ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
     ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
@@ -286,6 +300,16 @@ def main():
             return
         store.put(a.setup, a.package, cache=BRIEF, sha=sha)
         print(f"{a.package} ({os.path.getsize(a.package) / 1e6:.1f} MB) put at {a.setup}")
+        return
+    if a.keep:
+        if store is None or not KEEP_KEY.fullmatch(a.keep) or not os.path.isfile(a.package):
+            sys.exit("qwl_release: --keep takes a file and source/<commit>.tar.gz, source/libs-<platform>-<key>.tar "
+                     "or symbols/<commit>/<name>, not with --dry-run")
+        if store.has(a.keep):
+            print(f"{a.keep} is there already, not put")
+            return
+        store.put(a.keep, a.package)
+        print(f"{a.package} ({os.path.getsize(a.package) / 1e6:.1f} MB) put at {a.keep}")
         return
     if a.pin:
         if store is None:

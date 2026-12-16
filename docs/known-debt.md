@@ -38,11 +38,6 @@ Counts are as of this file's last edit.
 - **`-Wdouble-promotion` isn't on:** about 200 places do float maths in
   double (a `0.5` without its `f`, `sin` for `sinf`; §8). Slower, not wrong:
   a sweep of its own before the check takes it.
-- **No symbols are kept for crash triage** (§22's split-off debug info):
-  it needs `-g` in Release, a post-build `objcopy --only-keep-debug` and the
-  release's packaging to keep them beside each build. The rest of the
-  hardening is in (`CMakeLists.txt`: the stack protector, its runtime linked
-  statically; FORTIFY in Release; ASLR / DEP explicit).
 
 **Structure and size**
 - **Big files**, each a little past ~1000 lines. Neither is a move: the
@@ -69,9 +64,9 @@ Counts are as of this file's last edit.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.
-- **Long functions:** 4 run over 100 lines: model drawing
-  (`QWL_Model3D_Draw`, ~165) and the `.mdl` parser (`ParseMDL`), and SET UP
-  YOUR QUAKE's looks columns (`Col_World`, `Col_Effects`).
+- **Long functions:** 3 run over 100 lines: model drawing
+  (`QWL_Model3D_Draw`, ~165) and SET UP YOUR QUAKE's looks columns
+  (`Col_World`, `Col_Effects`).
 - **Parameters:** 113 function definitions take more than five, most of
   them draw calls (`UI_Model` and `UI_Chips` take 11). The check fails on
   a new one; `qwl_check.py --all` lists them.

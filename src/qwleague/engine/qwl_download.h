@@ -1,5 +1,5 @@
 /*
-A file fetched over http(s) on a worker, whole or not at all — see
+A file fetched over https on a worker, whole or not at all — see
 qwl_download.c.
 */
 
@@ -27,7 +27,7 @@ typedef enum {
 } qwl_dl_result_t;
 
 typedef struct {
-	const char *url;        // http(s) only: curl refuses anything else
+	const char *url;        // https only (http too on a dev box: an API on plain http): curl refuses anything else
 	const char *path;       // into, through <path>.part: put in place only whole
 	int64_t     max_bytes;  // a bigger one refused (QWL_DL_TOO_BIG)
 	int64_t     min_bytes;  // a 200 with fewer is no file (QWL_DL_EMPTY)

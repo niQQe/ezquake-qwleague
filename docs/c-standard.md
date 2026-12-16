@@ -664,7 +664,8 @@ environment or the console is untrusted.
     are refused.
   - An authenticated request never follows a redirect to another host.
 - **Network.**
-  - Downloads are http(s) only (`CURLOPT_PROTOCOLS_STR`) and capped
+  - Downloads are https only (`CURLOPT_PROTOCOLS_STR`, redirects too), plain
+    http only on a dev box whose API is on loopback http; and capped
     (`CURLOPT_MAXFILESIZE_LARGE`).
   - A browser opened by us gets an `https://` URL only.
   - The match token stays in userinfo only while you're on that match's
@@ -1044,8 +1045,9 @@ construction, not by optimisation later.
     `-D_FORTIFY_SOURCE=2`.
   - `--dynamicbase --nxcompat --high-entropy-va` set explicitly, so a
     toolchain change can't drop them.
-  - Debug info is split off (`objcopy --only-keep-debug`) and kept with
-    each shipped build, for crash triage.
+  - Release keeps line tables (`-g1`: the code is the same as without).
+    Each release keeps its programs unstripped (`symbols/<commit>/`) and
+    ships them stripped, so a crash's address names its line.
 - **`tools/qwl_dev.sh check`** runs before every commit. Fix the cause a
   rule names; never add to its allowlist to get past it.
   - **It fails on:**

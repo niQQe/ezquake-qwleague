@@ -342,7 +342,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		qbool sel = i == sc_day, hot = UI_Hover() == HIT_SC_DAY0 + i;
-		struct tm d;
+		struct tm d = { 0 };   // (LocalTm failing leaves it: zeros, never garbage)
 		qwl_text_t lb = TLabel(WP(10.5f), sel ? COL_WHITE : i == 0 ? COL_ACCENT_HOT : n[i] ? COL_FG_2 : COL_FG_FAINT);
 		qwl_text_t dn = THead(WP(38), sel || hot ? COL_WHITE : n[i] ? COL_FG : COL_FG_FAINT);
 		qwl_text_t ct = TLabel(WP(9), sel ? COL_WHITE : live[i] ? UI_LivePulse() : gold[i] ? COL_GOLD : COL_FG_DIM);

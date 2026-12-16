@@ -25,7 +25,7 @@ typedef struct {
 	char  error[128];
 } qwl_clip_play_t;
 void QWL_Clip_Init(void);   // once, on the main thread before any of the rest (QWL_Host_Init); a failure said, the rest then doing nothing
-void QWL_Clip_Play(const qwl_clip_t *clip);
+void QWL_Clip_Play(const qwl_clip_t *clip);   // its demo fetched and played from start_s to end_s (bounded to a match's clock). Main thread
 void QWL_Clip_Cancel(void);       // stop resolving / downloading / playing
 void QWL_Clip_Dismiss(void);      // forget a failure
 // Replay controls (while QWL_Clip_Active()).

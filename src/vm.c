@@ -27,6 +27,8 @@ and one exported function: Perform
 
 
 */
+// The QVM runs server mods only.
+#ifndef CLIENTONLY
 #ifdef USE_PR2
 #include "qwsvdef.h"
 #include "vm_local.h"
@@ -401,7 +403,7 @@ ParseHex
 ===============
 */
 int	ParseHex( const char *text ) {
-	int		value;
+	unsigned int	value;
 	int		c;
 
 	value = 0;
@@ -420,7 +422,8 @@ int	ParseHex( const char *text ) {
 		}
 	}
 
-	return value;
+	// System call imports are negative, such as fffffef3
+	return (int)value;
 }
 
 /*
@@ -486,7 +489,7 @@ void VM_LoadSymbols( vm_t *vm ) {
 			break;
 		}
 		chars = strlen( com_token );
-		sym = Hunk_AllocName( sizeof( *sym ) + chars, "qvm-symbols");
+		sym = Hunk_AllocName( (int)( sizeof( *sym ) + chars ), "qvm-symbols");
 		*prev = sym;
 		prev = &sym->next;
 		sym->next = NULL;
@@ -700,7 +703,7 @@ static vmHeader_t *VM_LoadQVM( vm_t *vm, qbool alloc ) {
 
 	crc32sum = CRC_Block( ( byte * ) header, length );
 	sprintf( num, "%i",  crc32sum );
-	Info_SetValueForStarKey( svs.info, "*progs", num, MAX_SERVERINFO_STRING );
+	Info_SetValueForStarKey( svs.info, "*progs", num, svs.info_size );
 
 	// will also swap header
 	errorMsg = VM_ValidateHeader( header, length );
@@ -1223,8 +1226,8 @@ qbool VM_LoadNative( vm_t * vm)
 	}
 	dllEntry( vm->dllSyscall );
 
-	Info_SetValueForStarKey( svs.info, "*qvm", DLEXT, MAX_SERVERINFO_STRING );
-	Info_SetValueForStarKey( svs.info, "*progs", DLEXT, MAX_SERVERINFO_STRING );
+	Info_SetValueForStarKey( svs.info, "*qvm", DLEXT, svs.info_size );
+	Info_SetValueForStarKey( svs.info, "*progs", DLEXT, svs.info_size );
 	vm->type = VMI_NATIVE;
 	Con_Printf( "Game code loaded: %s." DLEXT " (native)\n", vm->name );
 	Con_DPrintf( "Native game code path: %s\n", name );
@@ -1616,3 +1619,4 @@ void VM_LogSyscalls(int *args) {
 #endif
 }
 #endif				/* USE_PR2 */
+#endif // !CLIENTONLY

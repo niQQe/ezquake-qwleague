@@ -8,6 +8,7 @@ the shared machinery: qwl_api_internal.h.
 #include "net.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 #include "qwl_pool.h"
 #include "qwl_sha256.h"
 
@@ -32,6 +33,7 @@ extern char **environ;   // (posix_spawnp's: the opener gets ours; no header dec
 #endif
 
 #define QWL_OAUTH_WAIT 300.0   // seconds the browser gets
+#define OAUTH_HEAD_WAIT 5.0    // seconds a callback connection gets to send its whole request head
 
 static SDL_atomic_t oauth_cancel;   // QWL_API_CancelOAuth's; cleared as a sign-in is asked for
 
@@ -74,7 +76,8 @@ static void ClearSession(void)
 {
 	SDL_LockMutex(qwla_mutex);
 	QWLA_SessionChanged();
-	qwla_session[0] = qwla_csrf[0] = '\0';
+	QWLA_Wipe(qwla_session, sizeof(qwla_session));   // (all of it: not only its first byte)
+	QWLA_Wipe(qwla_csrf, sizeof(qwla_csrf));
 	memset(&qwla_me, 0, sizeof(qwla_me));
 	SDL_UnlockMutex(qwla_mutex);
 	if (!QWLA_DeleteSession())
@@ -144,7 +147,8 @@ static int Me_Job(void *args)
 	if (!stale) {
 		qwla_me = result;
 		if (result.state == QWL_ME_NONE) {   // expired: no one's signed in now
-			qwla_session[0] = qwla_csrf[0] = '\0';
+			QWLA_Wipe(qwla_session, sizeof(qwla_session));
+			QWLA_Wipe(qwla_csrf, sizeof(qwla_csrf));
 			QWLA_SessionChanged();
 		}
 	}
@@ -230,6 +234,7 @@ static int Login_Job(void *p)
 	json_t *o;
 	char *body;
 	long status;
+	qbool ok;
 
 	o = json_pack("{ss ss}", "identifier", a->identifier, "password", a->password);
 	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
@@ -248,11 +253,9 @@ static int Login_Job(void *p)
 	status = QWLA_Request("POST", "/api/login", body, false, &out, &set, err, sizeof(err));
 	QWLA_Wipe(body, strlen(body));   // never leave a password lying in freed memory
 	free(body);
-	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
-		SetAuth(QWL_AUTH_IDLE, NULL, err);
-		return 0;
-	}
-	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	ok = status >= 0 && AdoptSignIn(status, buf, &set, err, sizeof(err));
+	QWLA_Wipe(&set, sizeof(set));   // (the session's cookies: adopted, or not, not left on the stack)
+	SetAuth(QWL_AUTH_IDLE, NULL, ok ? NULL : err);
 	return 0;
 }
 
@@ -279,6 +282,37 @@ void QWL_API_Login(const char *identifier, const char *password)
 // ---------------------------------------------------------------------------
 // browser hand-off (Google / Discord)
 
+#ifndef _WIN32
+// The browser openers started and not yet reaped: their pids, 0 a free slot,
+// claimed and freed by compare-and-swap (any thread: the sign-in's worker, a
+// page's link on the main thread). Never waited on: an xdg-open may stay till
+// the browser it started closes.
+#define OPENERS 8
+static SDL_atomic_t openers[OPENERS];
+
+// The openers that have finished, reaped (each slot taken, as -pid, by the
+// thread that reaps it, so no two wait on one).
+static void ReapOpeners(void)
+{
+	int i, pid;
+	for (i = 0; i < OPENERS; i++) {
+		pid = SDL_AtomicGet(&openers[i]);
+		if (pid <= 0 || !SDL_AtomicCAS(&openers[i], pid, -pid)) continue;
+		SDL_AtomicSet(&openers[i], waitpid(pid, NULL, WNOHANG) == 0 ? pid : 0);   // (still running: kept)
+	}
+}
+
+// pid kept for ReapOpeners; the table full, left unreaped till the client quits.
+static void KeepOpener(pid_t pid)
+{
+	int i;
+	for (i = 0; i < OPENERS; i++) {
+		if (SDL_AtomicCAS(&openers[i], 0, (int)pid)) return;
+	}
+	QWL_TableFull("browser openers (OPENERS)", OPENERS);
+}
+#endif
+
 // The URL comes from the server (a caster's channel...): it's handed over as
 // one argument, never through a shell that would read it as a command.
 static void OpenURL(const char *url)
@@ -291,19 +325,20 @@ static void OpenURL(const char *url)
 #else
 	const char *opener = "xdg-open";
 #endif
-	// spawned, not forked (we're on a worker: c-standard §14), its output to
-	// /dev/null; the opener hands the URL to the browser and leaves, reaped
-	// here. Our own descriptors are close-on-exec (the listener's set so).
+	// spawned, not forked (we may be on a worker: c-standard §14), its output
+	// to /dev/null, and left to run: reaped later (ReapOpeners), never waited
+	// for. Our own descriptors are close-on-exec (the listener's set so).
 	char *argv[3];
 	posix_spawn_file_actions_t fa;
 	pid_t pid;
+	ReapOpeners();
 	argv[0] = (char *)opener;
 	argv[1] = (char *)url;   // (posix_spawnp's argv isn't const; it isn't written)
 	argv[2] = NULL;
 	if (posix_spawn_file_actions_init(&fa) != 0) return;
 	posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 	posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-	if (posix_spawnp(&pid, opener, &fa, NULL, argv, environ) == 0) waitpid(pid, NULL, 0);   // (it failing: nothing to do; the UI shows the timeout)
+	if (posix_spawnp(&pid, opener, &fa, NULL, argv, environ) == 0) KeepOpener(pid);   // (failing: nothing to do; the UI shows the timeout)
 	posix_spawn_file_actions_destroy(&fa);
 #endif
 }
@@ -454,6 +489,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 	for (;;) {
 		socket_t c;
 		int n, total = 0;
+		double head_by;
 
 		if (!WaitReadable(listener, deadline)) {
 			if (!SDL_AtomicGet(&oauth_cancel)) strlcpy(err, "sign-in timed out - please try again", en);
@@ -463,8 +499,9 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 		if (c == INVALID_SOCKET) {
 			continue;
 		}
-		// read the request head
-		while (total < (int)sizeof(req) - 1 && WaitReadable(c, Sys_DoubleTime() + 5)) {
+		// read the request head: OAUTH_HEAD_WAIT for all of it (a trickle can't hold the wait past its deadline)
+		head_by = min(deadline, Sys_DoubleTime() + OAUTH_HEAD_WAIT);
+		while (total < (int)sizeof(req) - 1 && WaitReadable(c, head_by)) {
 			n = recv(c, req + total, (int)sizeof(req) - 1 - total, 0);
 			if (n <= 0) break;
 			total += n;
@@ -486,6 +523,7 @@ static qbool ServeCallback(socket_t listener, const char *provider, const char *
 		if (QWLA_QueryGet(query, "code", code, cn) && code[0]) {
 			SendPage(c, "200 OK", "You're signed in.", "You can close this tab and head back to the game.");
 			closesocket(c);
+			QWLA_Wipe(req, sizeof(req));   // (the code's in it)
 			return true;
 		}
 		if (!QWLA_QueryGet(query, "error", ecode, sizeof(ecode))) strlcpy(ecode, "unknown", sizeof(ecode));
@@ -511,6 +549,7 @@ static int OAuth_Job(void *p)
 	json_t *o;
 	char *body;
 	long status;
+	qbool ok;
 
 	strlcpy(provider, (const char *)p, sizeof(provider));
 	free(p);
@@ -555,8 +594,14 @@ static int OAuth_Job(void *p)
 	SetAuth(QWL_AUTH_BUSY, NULL, NULL);
 	o = json_pack("{ssss}", "code", code, "verifier", verifier);
 	body = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	if (o) {   // their copies in it wiped too (jansson's own buffers, as the password's are)
+		json_t *c = json_object_get(o, "code"), *v = json_object_get(o, "verifier");
+		if (json_is_string(c)) QWLA_Wipe((char *)json_string_value(c), json_string_length(c));
+		if (json_is_string(v)) QWLA_Wipe((char *)json_string_value(v), json_string_length(v));
+	}
 	json_decref(o);
 	QWLA_Wipe(verifier, sizeof(verifier));
+	QWLA_Wipe(code, sizeof(code));   // (the browser's one-time code: as good as the session till exchanged)
 	if (!body) {
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is out of memory, try again");
 		return 0;
@@ -564,11 +609,9 @@ static int OAuth_Job(void *p)
 	status = QWLA_Request("POST", "/api/auth/client/exchange", body, false, &out, &set, err, sizeof(err));
 	QWLA_Wipe(body, strlen(body));   // (it carries the verifier)
 	free(body);
-	if (status < 0 || !AdoptSignIn(status, buf, &set, err, sizeof(err))) {
-		SetAuth(QWL_AUTH_IDLE, NULL, err);
-		return 0;
-	}
-	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
+	ok = status >= 0 && AdoptSignIn(status, buf, &set, err, sizeof(err));
+	QWLA_Wipe(&set, sizeof(set));   // (the session's cookies: adopted, or not, not left on the stack)
+	SetAuth(QWL_AUTH_IDLE, NULL, ok ? NULL : err);
 	return 0;
 }
 
@@ -596,12 +639,13 @@ void QWL_API_OAuth(const char *provider)
 
 void QWL_API_OpenSite(const char *path)
 {
+	if (path[0] != '/') return;   // (a path on the site: nothing that runs on from its host)
 	OpenURL(va("%s%s", qwla_base, path));
 }
 
 void QWL_API_OpenURL(const char *url)
 {
-	if (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)) OpenURL(url);
+	if (!strncmp(url, "https://", 8)) OpenURL(url);   // (https only: c-standard §12)
 }
 
 void QWL_API_CancelOAuth(void)

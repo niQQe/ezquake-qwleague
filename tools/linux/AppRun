@@ -46,8 +46,10 @@ if [ -n "$APPIMAGE" ]; then
 fi
 
 # The AppImage is read-only: the art an update fetches goes to the game
-# folder, its first time all of it, and a new AppImage (an update's) is
-# swapped over this one (qwl_update.c; a game folder with no install index is
+# folder, its first time all of it but what's there already, and a new
+# AppImage (an update's) is swapped over this one, or put in the game folder
+# when this one's folder can't take it, the client handing over to that one
+# from then on (qwl_update.c; a game folder with no install index is
 # otherwise a dev folder, never updated)
 export QWL_UPDATE_BOOTSTRAP=1
 

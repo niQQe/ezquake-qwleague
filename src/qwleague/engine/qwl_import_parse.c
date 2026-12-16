@@ -30,7 +30,7 @@ static const char *NextLine(const char *text, size_t len, size_t *at, size_t *li
 qbool QWLI_AbsolutePath(const char *p, size_t len, char *dst, size_t n)
 {
 	size_t i;
-	qbool posix = len >= 1 && p[0] == '/';
+	qbool posix = len >= 1 && p[0] == '/' && !(len >= 2 && (p[1] == '/' || p[1] == '\\'));   // (not "//host/...": a network share)
 	qbool letter = len >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z'));
 	qbool drive = letter && p[1] == ':' && (p[2] == '\\' || p[2] == '/');
 	dst[0] = '\0';

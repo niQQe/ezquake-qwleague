@@ -12,7 +12,8 @@ the tests build it on its own (tools/tests/test_import.c and fuzz_import.c).
 #include "qwl_import.h"
 
 // p (len bytes) into (dst, n) when it's an absolute path ("/...", "X:\...",
-// "X:/...") with no control byte, and fits; else false, dst "".
+// "X:/...") with no control byte, and fits; else false, dst "". A network
+// share's ("//host/...") is refused: looking in it can hang for a timeout.
 qbool QWLI_AbsolutePath(const char *p, size_t len, char *dst, size_t n);
 
 // The program a command line runs, its first word with its quotes taken off:

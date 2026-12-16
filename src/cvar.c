@@ -40,6 +40,9 @@ void CL_UserinfoChanged(char *key, char *value);
 void SV_ServerinfoChanged(char *key, char *value);
 void Help_DescribeCvar(cvar_t *v);
 void VID_ReloadCvarChanged(cvar_t* var);
+#ifdef FTE_PEXT_CSQC
+void CSQC_Client_CvarChanged(cvar_t *var);
+#endif
 
 extern cvar_t r_fullbrightSkins;
 extern cvar_t cl_fakeshaft;
@@ -102,8 +105,6 @@ char *Cvar_String (const char *var_name)
 		return cvar_null_string;
 	return var->string;
 }
-
-void SV_SendServerInfoChange(char *key, char *value);
 
 char* Cvar_ServerInfoValue(char* key, char* value)
 {
@@ -264,6 +265,9 @@ void Cvar_SetEx(cvar_t *var, char *value, qbool ignore_callback)
 	if ((var->flags & CVAR_RELOAD_GFX) && host_everything_loaded && !same_value) {
 		VID_ReloadCvarChanged(var);
 	}
+#endif
+#if defined(FTE_PEXT_CSQC) && !defined(SERVERONLY)
+	CSQC_Client_CvarChanged(var);
 #endif
 }
 
@@ -453,6 +457,9 @@ void Cvar_Register(cvar_t *var)
 	if (var->flags & CVAR_USERINFO) {
 		CL_UserinfoChanged(var->name, var->string);
 	}
+#ifdef FTE_PEXT_CSQC
+	CSQC_Client_CvarChanged(var);
+#endif
 #endif // !SERVERONLY
 }
 
@@ -468,6 +475,9 @@ static void Cvar_ApplyLatchedUpdate(cvar_t* var)
 		var->integer = Q_atoi(var->string);
 		StringToRGB_W(var->string, var->color);
 		var->modified = true;
+#ifdef FTE_PEXT_CSQC
+		CSQC_Client_CvarChanged(var);
+#endif
 	}
 }
 #endif
@@ -756,6 +766,9 @@ cvar_t *Cvar_Create(const char *name, const char *string, int cvarflags)
 	}
 	StringToRGB_W(v->string, v->color);
 	v->modified = true;
+#ifdef FTE_PEXT_CSQC
+	CSQC_Client_CvarChanged(v);
+#endif
 #endif
 
 	return v;
@@ -820,6 +833,13 @@ void Cvar_Set_f (void)
 		Con_Printf ("Usage: %s <cvar> <value>\n", Cmd_Argv(0));
 		return;
 	}
+
+#ifndef SERVERONLY
+	if (Rulesets_RestrictSet()) {
+		Com_Printf("The use of set is not allowed during matches\n");
+		return;
+	}
+#endif
 
 	var_name = Cmd_Argv (1);
 	var = Cvar_Find (var_name);

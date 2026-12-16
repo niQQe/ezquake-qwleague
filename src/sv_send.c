@@ -401,6 +401,11 @@ void SV_BroadcastCommand (char *fmt, ...)
 }
 
 
+/* Recipient classes of SV_MulticastExFiltered. */
+#define SV_MULTICAST_ANY         0 // every client in range
+#define SV_MULTICAST_CSQC_PACKET 1 // svc_fte_cgamepacket: clients running CSQC
+#define SV_MULTICAST_PEXT_CSQC   2 // FTE_PEXT_CSQC messages such as particles
+
 /*
 =================
 SV_MulticastExFiltered
@@ -415,7 +420,7 @@ MULTICAST_PHS	send to clients potentially hearable from org
 */
 static void SV_MulticastExFiltered(vec3_t origin, int to, const char *cl_reliable_key,
                                   qbool extended_sound, const sizebuf_t *legacy,
-                                  const sizebuf_t *rd, qbool force_csqc)
+                                  const sizebuf_t *rd, int csqc)
 {
 	client_t*   client;
 	byte*       mask;
@@ -426,6 +431,7 @@ static void SV_MulticastExFiltered(vec3_t origin, int to, const char *cl_reliabl
 	qbool       mvd_only = false;
 #ifdef SV_HAS_CSQC
 	qbool       csqc_only = false;
+	qbool       csqc_packet = false;
 #endif
 	const sizebuf_t *message;
 
@@ -472,10 +478,11 @@ static void SV_MulticastExFiltered(vec3_t origin, int to, const char *cl_reliabl
 	// must not be mangled). The sized (90) conversion is applied only when
 	// copying to a live CSQC client under sv_csqcdebug, mirroring FTE's
 	// per-destination net_preparse.
-	csqc_only = force_csqc ||
+	csqc_packet = csqc == SV_MULTICAST_CSQC_PACKET ||
 		(legacy->cursize > 0 && legacy->data[0] == svc_fte_cgamepacket);
+	csqc_only = csqc_packet || csqc == SV_MULTICAST_PEXT_CSQC;
 #else
-	(void)force_csqc;
+	(void)csqc;
 #endif
 
 	// send the data to all relevent clients
@@ -491,7 +498,9 @@ static void SV_MulticastExFiltered(vec3_t origin, int to, const char *cl_reliabl
 		// svc_fte_cgamepacket is CSQC-only: skip a client that did not enable
 		// CSQC (it may have negotiated the ext but never sent enablecsqc, so it
 		// has no csprogs to parse the packet).
-		if (csqc_only && !((client->fteprotocolextensions & FTE_PEXT_CSQC) && client->csqcactive))
+		if (csqc_only && !(client->fteprotocolextensions & FTE_PEXT_CSQC))
+			continue;
+		if (csqc_packet && !client->csqcactive)
 			continue;
 #endif
 		if (extended_sound && !legacy->cursize
@@ -551,7 +560,7 @@ inrange:
 			int   len = message->cursize;
 #ifdef SV_HAS_CSQC
 			byte  sized[MAX_MSGLEN + 2];
-			if (csqc_only && (int)sv_csqcdebug.value && (client->fteprotocolextensions & FTE_PEXT_CSQC)
+			if (csqc_packet && (int)sv_csqcdebug.value && (client->fteprotocolextensions & FTE_PEXT_CSQC)
 				&& message->cursize + 2 <= (int)sizeof(sized))
 			{
 				// [83][payload] -> [90][lenlo][lenhi][payload]
@@ -609,7 +618,7 @@ inrange:
 
 void SV_MulticastEx (vec3_t origin, int to, const char *cl_reliable_key)
 {
-	SV_MulticastExFiltered(origin, to, cl_reliable_key, false, &sv.multicast, NULL, false);
+	SV_MulticastExFiltered(origin, to, cl_reliable_key, false, &sv.multicast, NULL, SV_MULTICAST_ANY);
 	SZ_Clear(&sv.multicast);
 #ifdef SV_HAS_CSQC
 	sv.multicast_csqc = false;
@@ -628,9 +637,27 @@ enabled. Other clients never receive it.
 */
 void SV_CSQCMulticast (vec3_t origin, int to)
 {
-	SV_MulticastExFiltered(origin, to, NULL, false, &sv.multicast, NULL, true);
+	SV_MulticastExFiltered(origin, to, NULL, false, &sv.multicast, NULL, SV_MULTICAST_CSQC_PACKET);
 	SZ_Clear(&sv.multicast);
 	sv.multicast_csqc = false;
+}
+
+/*
+=======================
+SV_PextCSQCMulticast
+
+Sends a message, such as FTE's particle messages, to the clients that
+negotiated FTE_PEXT_CSQC, as FTE does; others cannot parse it. rd, if not
+NULL, is the form for replacement-delta clients. The MVD recorder gets it only
+when sv_mvd_csqc gave it the extension.
+=======================
+*/
+void SV_PextCSQCMulticast(vec3_t origin, int to, const sizebuf_t *legacy, const sizebuf_t *rd)
+{
+	if (to == MULTICAST_ALL_R || to == MULTICAST_PHS_R || to == MULTICAST_PVS_R) {
+		SV_FlushReliableDatagram();
+	}
+	SV_MulticastExFiltered(origin, to, NULL, false, legacy, rd, SV_MULTICAST_PEXT_CSQC);
 }
 #endif
 
@@ -660,7 +687,7 @@ void SV_SendNQBeam(int entity, const byte *coordinates)
 	SZ_Write(&rd, coordinates, 6 * msg_coordsize);
 
 	SV_FlushReliableDatagram();
-	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &legacy, &rd, false);
+	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &legacy, &rd, SV_MULTICAST_ANY);
 }
 
 void SV_SendNQExplosion2(const byte *payload)
@@ -682,7 +709,7 @@ void SV_SendNQExplosion2(const byte *payload)
 	SZ_Write(&rd, payload, coord_bytes + 2);
 
 	SV_FlushReliableDatagram();
-	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &legacy, &rd, false);
+	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &legacy, &rd, SV_MULTICAST_ANY);
 }
 
 void SV_MulticastNQMessage(byte *data, int length)
@@ -693,7 +720,7 @@ void SV_MulticastNQMessage(byte *data, int length)
 	SZ_Init(&msg, data, length);
 	msg.cursize = length;
 	SV_FlushReliableDatagram();
-	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &msg, NULL, false);
+	SV_MulticastExFiltered(origin, MULTICAST_ALL_R, NULL, false, &msg, NULL, SV_MULTICAST_ANY);
 }
 
 /* Build both rail representations before the common PHS delivery path. */
@@ -719,7 +746,7 @@ void SV_RailTrail(vec3_t start, vec3_t end, int player, int color)
 		MSG_WriteCoord(&legacy, end[i]);
 		MSG_WriteCoord(&rd, end[i]);
 	}
-	SV_MulticastExFiltered(start, MULTICAST_PHS, NULL, false, &legacy, &rd, false);
+	SV_MulticastExFiltered(start, MULTICAST_PHS, NULL, false, &legacy, &rd, SV_MULTICAST_ANY);
 }
 
 void SV_StartParticle (vec3_t org, vec3_t dir, int color, int count,
@@ -1382,7 +1409,7 @@ void SV_UpdateClientStats (client_t *client)
 	const char *statss[MAX_SV_STATS];
 
 	memset (statsf, 0, sizeof(statsf));
-	memset (statss, 0, sizeof(statss));
+	memset ((void *)statss, 0, sizeof(statss));
 #endif
 
 	memset (statsi, 0, sizeof(statsi));
@@ -1501,6 +1528,8 @@ void SV_UpdateClientStats (client_t *client)
 	}
 }
 
+#define SV_MIN_DATAGRAM_ROOM 512
+
 /*
 =======================
 SV_SendClientDatagram
@@ -1510,6 +1539,7 @@ void SV_SendClientDatagram (client_t *client, int client_num)
 {
 	byte		buf[MAX_DATAGRAM];
 	sizebuf_t	msg;
+	int			room;
 #ifdef SV_HAS_CSQC
 	int sequence = client->netchan.outgoing_sequence;
 #endif
@@ -1519,6 +1549,16 @@ void SV_SendClientDatagram (client_t *client, int client_num)
 	//	packet_t	*pack;
 
 	SZ_InitEx(&msg, buf, sizeof(buf), true);
+
+	// send deltas over reliable stream
+	if (Netchan_CanReliable (&client->netchan))
+		SV_UpdateClientStats (client);
+
+	// Reliable data goes into the packet first, and a datagram that does not fit
+	// after it is left out whole. The players are written without a size check,
+	// so the limit is not lowered below SV_MIN_DATAGRAM_ROOM.
+	room = Netchan_UnreliableRoom(&client->netchan);
+	msg.maxsize = min(msg.maxsize, max(room, SV_MIN_DATAGRAM_ROOM));
 
 	// for faster downloading skip half the frames
 	/*if (client->download && client->netchan.outgoing_sequence & 1)
@@ -1556,10 +1596,6 @@ void SV_SendClientDatagram (client_t *client, int client_num)
 	else if (!msg.overflowed && client->datagram.cursize <= msg.maxsize - msg.cursize)
 		SZ_Write (&msg, client->datagram.data, client->datagram.cursize);
 	SZ_Clear (&client->datagram);
-
-	// send deltas over reliable stream
-	if (Netchan_CanReliable (&client->netchan))
-		SV_UpdateClientStats (client);
 
 	if (msg.overflowed)
 	{
@@ -1645,6 +1681,149 @@ static void SV_QueueFullClientUpdate (client_t *client)
 	SZ_Write(&sv.reliable_datagram, msg.data, msg.cursize);
 }
 
+// The size of the entry at entry: the length the receiver holds, then the key and a zero.
+static size_t SV_ServerinfoEntrySize(const char *entry)
+{
+	return sizeof(int) + strlen(entry + sizeof(int)) + 1;
+}
+
+static void SV_ClearServerinfoKeys(serverinfo_keys_t *keys)
+{
+	Q_free(keys->data);
+	keys->pos = keys->len = keys->size = 0;
+}
+
+// Takes the entry at pos out of the queue, which leaves no gap.
+static void SV_RemoveServerinfoKey(serverinfo_keys_t *keys, size_t pos)
+{
+	size_t size = SV_ServerinfoEntrySize(keys->data + pos);
+
+	memmove(keys->data + pos, keys->data + pos + size, keys->len - pos - size);
+	keys->len -= size;
+	if (keys->pos >= keys->len) {
+		SV_ClearServerinfoKeys(keys);
+	}
+}
+
+// Appends an entry. The entries still to send move to the start before the buffer grows.
+static void SV_AppendServerinfoKey(serverinfo_keys_t *keys, const char *key, int held)
+{
+	size_t size = sizeof(int) + strlen(key) + 1;
+
+	if (keys->len + size > keys->size && keys->pos) {
+		memmove(keys->data, keys->data + keys->pos, keys->len - keys->pos);
+		keys->len -= keys->pos;
+		keys->pos = 0;
+	}
+	if (keys->len + size > keys->size) {
+		keys->size = keys->len + size;
+		keys->size += keys->size / 2;
+		keys->data = Q_realloc(keys->data, keys->size);
+	}
+	memcpy(keys->data + keys->len, &held, sizeof(int));
+	memcpy(keys->data + keys->len + sizeof(int), key, size - sizeof(int));
+	keys->len += size;
+}
+
+void SV_QueueServerinfoKey(serverinfo_queue_t *queue, const char *key, int held, int now)
+{
+	serverinfo_keys_t *keys;
+	size_t pos;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		keys = &queue->keys[i];
+		for (pos = keys->pos; pos < keys->len; pos += SV_ServerinfoEntrySize(keys->data + pos)) {
+			if (!strcmp(keys->data + pos + sizeof(int), key)) {
+				break;
+			}
+		}
+		if (pos < keys->len) {
+			// the receiver still holds the value it had when the key was first queued
+			memcpy(&held, keys->data + pos, sizeof(int));
+			if ((now > held) == i) {
+				return;
+			}
+			SV_RemoveServerinfoKey(keys, pos);
+			break;
+		}
+	}
+	SV_AppendServerinfoKey(&queue->keys[now > held], key, held);
+}
+
+void SV_ClearServerinfoQueue(serverinfo_queue_t *queue)
+{
+	SV_ClearServerinfoKeys(&queue->keys[0]);
+	SV_ClearServerinfoKeys(&queue->keys[1]);
+}
+
+// The queue the next key goes out from: keys[1] only when keys[0] is empty; NULL when both are.
+static serverinfo_keys_t *SV_NextServerinfoKeys(serverinfo_queue_t *queue)
+{
+	if (queue->keys[0].data) {
+		return &queue->keys[0];
+	}
+	return queue->keys[1].data ? &queue->keys[1] : NULL;
+}
+
+// Takes the first key, which the caller sent, off the queue.
+static void SV_ServerinfoKeySent(serverinfo_keys_t *keys)
+{
+	keys->pos += SV_ServerinfoEntrySize(keys->data + keys->pos);
+	if (keys->pos >= keys->len) {
+		SV_ClearServerinfoKeys(keys);
+	}
+}
+
+// Sends the client its next queued key while it has no back buffers and its message
+// is under half full; false when it sent nothing.
+static qbool SV_SendQueuedServerinfoKey(client_t *client)
+{
+	serverinfo_keys_t *keys = SV_NextServerinfoKeys(&client->serverinfo_queue);
+	char *key, *value;
+
+	if (!keys || client->num_backbuf
+	    || client->netchan.message.cursize >= client->netchan.message.maxsize / 2) {
+		return false;
+	}
+
+	// a key the serverinfo no longer has goes out with an empty value, which removes it
+	key = keys->data + keys->pos + sizeof(int);
+	value = Info_ValueForKey(svs.info, key);
+	ClientReliableWrite_Begin(client, svc_serverinfo, 1 + (int)strlen(key) + 1 + (int)strlen(value) + 1);
+	ClientReliableWrite_String(client, key);
+	ClientReliableWrite_String(client, value);
+	SV_ServerinfoKeySent(keys);
+	return true;
+}
+
+// Writes the next key queued for the MVD while the demo frame holds less than half
+// of one MVD message; false when it wrote nothing.
+static qbool SV_MVDWriteQueuedServerinfoKey(void)
+{
+	serverinfo_keys_t *keys = SV_NextServerinfoKeys(&demo.recorder.serverinfo_queue);
+	char *key, *value;
+	int size;
+
+	if (!sv.mvdrecording || !keys
+	    || demo.frames[demo.parsecount & UPDATE_MASK]._buf_.cursize >= MAX_MVD_SIZE / 2) {
+		return false;
+	}
+
+	key = keys->data + keys->pos + sizeof(int);
+	value = Info_ValueForKey(svs.info, key);
+	size = 1 + (int)strlen(key) + 1 + (int)strlen(value) + 1;
+	// a failed write ends the recording, which empties the queue
+	if (!MVDWrite_Begin(dem_all, 0, size)) {
+		return false;
+	}
+	MVD_MSG_WriteByte(svc_serverinfo);
+	MVD_MSG_WriteString(key);
+	MVD_MSG_WriteString(value);
+	SV_ServerinfoKeySent(keys);
+	return true;
+}
+
 /*
 =======================
 SV_UpdateToReliableMessages
@@ -1700,9 +1879,9 @@ static void SV_UpdateToReliableMessages (void)
 		}
 
 		// maxspeed/entgravity changes
-		if (fofs_gravity && sv_client->entgravity != EdictFieldFloat(ent, fofs_gravity))
+		if (fofs_gravity && sv_client->entgravity != SV_EntGravity(ent))
 		{
-			sv_client->entgravity = EdictFieldFloat(ent, fofs_gravity);
+			sv_client->entgravity = SV_EntGravity(ent);
 			ClientReliableWrite_Begin(sv_client, svc_entgravity, 5);
 			ClientReliableWrite_Float(sv_client, sv_client->entgravity);
 			if (sv.mvdrecording)
@@ -1730,7 +1909,14 @@ static void SV_UpdateToReliableMessages (void)
 			}
 		}
 
+		// queued serverinfo keys, as many as fit without back buffers
+		while (SV_SendQueuedServerinfoKey (sv_client))
+			;
 	}
+
+	// and those queued for the MVD, as many as keep its frame small
+	while (SV_MVDWriteQueuedServerinfoKey ())
+		;
 
 	if (sv.datagram.overflowed)
 		SZ_Clear (&sv.datagram);
@@ -1963,7 +2149,7 @@ void MVD_WriteStats(void)
 		memset (statsi, 0, sizeof(statsi));
 #ifdef SV_HAS_CSQC
 		memset (statsf, 0, sizeof(statsf));
-		memset (statss, 0, sizeof(statss));
+		memset ((void *)statss, 0, sizeof(statss));
 #endif
 
 		statsi[STAT_HEALTH] = ent->v->health;

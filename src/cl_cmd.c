@@ -36,7 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define __qtime_t uint64_t
 
 void SCR_RSShot_f (void);
-void CL_ProcessServerInfo(void);
+void CL_SetFullServerinfo(const char *info);
 void SV_Serverinfo_f(void);
 void S_StopAllSounds(void);
 
@@ -305,11 +305,9 @@ void CL_Say_f (void) {
 		return;
 	}
 
-	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 	// lowercase command
 	for (s = Cmd_Argv(0); *s; s++)
 		*s = (char) tolower(*s);
-	SZ_Print (&cls.netchan.message, Cmd_Argv(0));
 
 	if (CL_ConnectedToProxy()) {	
 		for (s = Cmd_Argv(1); *s == ' '; s++)
@@ -332,9 +330,14 @@ void CL_Say_f (void) {
 	}
 	
 
+	s = TP_ParseMacroString (Cmd_Args());
+	if (tp_cancel_team_message && !strcmp(Cmd_Argv(0), "say_team"))
+		return;
+
+	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
+	SZ_Print (&cls.netchan.message, Cmd_Argv(0));
 	SZ_Print (&cls.netchan.message, " ");
 
-	s = TP_ParseMacroString (Cmd_Args());
 	s = TP_ParseFunChars (s, true);
 
     /* The string in 's' can be both wrapped in quotes or without wrapper quotes,
@@ -693,6 +696,7 @@ void CL_Download_f(void)
 	cls.downloadtype      = type;
 	cls.downloadmethod    = DL_QW; // by default its DL_QW, if server support DL_QWCHUNKED it will be changed.
 	cls.downloadstarttime = Sys_DoubleTime();
+	cls.downloadrequested = true;
 	strlcpy(cls.downloadname, destination, sizeof(cls.downloadname));
 
 	if (cls.mvdplayback == QTV_PLAYBACK)
@@ -1031,18 +1035,10 @@ void CL_Changing_f (void) {
 
 //Sent by server when serverinfo changes
 void CL_FullServerinfo_f (void) {
-	char *p;
-
 	if (Cmd_Argc() != 2)
 		return;
 
-	strlcpy (cl.serverinfo, Cmd_Argv(1), sizeof(cl.serverinfo));
-
-	p = Info_ValueForKey (cl.serverinfo, "*cheats");
-	if (*p)
-		Com_Printf ("== Cheats are enabled ==\n");
-
-	CL_ProcessServerInfo ();
+	CL_SetFullServerinfo (Cmd_Argv(1));
 }
 
 void CL_R_DrawViewModel_f (void) {

@@ -1,5 +1,5 @@
 /*
-A file fetched over http(s) on a worker — see qwl_download.h. What every
+A file fetched over https on a worker — see qwl_download.h. What every
 download of the client's shares: a replay's demo and the assets it lacks
 (qwl_clip.c), the game's own files (qwl_update.c). Written to <path>.part
 and moved into place only whole; a transfer gone quiet gives up rather than
@@ -9,6 +9,7 @@ waiting forever; how it went is a result for the caller to word.
 #include "quakedef.h"
 #include "version.h"
 #include "qwl_download.h"
+#include "qwl_api.h"
 #include "qwl_host.h"
 #include "qwl_pool.h"
 
@@ -66,9 +67,18 @@ static qwl_dl_result_t Result(CURLcode res, long status, curl_off_t got, qbool w
 	return got < min_bytes ? QWL_DL_EMPTY : QWL_DL_OK;
 }
 
+// Whether this is a dev box: the API on plain http, which QWLA_BaseOk allows
+// to localhost and 127.0.0.1 alone (QWL_API). There, and nowhere else, a
+// download may skip TLS: its stand-ins may be plain http too (c-standard §12).
+static qbool DevBox(void)
+{
+	return !strncmp(QWL_API_Base(), "http://", 7);
+}
+
 qwl_dl_result_t QWL_Download(const qwl_dl_t *d, long *status, char *detail, size_t detailn)
 {
 	char tmp[MAX_OSPATH];
+	const char *proto;
 	qwl_dl_result_t result;
 	curl_off_t got = 0;   // bytes in: none, the host never answered; some, the transfer stalled
 	CURLcode res;
@@ -88,8 +98,9 @@ qwl_dl_result_t QWL_Download(const qwl_dl_t *d, long *status, char *detail, size
 		return QWL_DL_NO_START;
 	}
 	curl_easy_setopt(curl, CURLOPT_URL, d->url);
-	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");         // a URL off the API: the web only, no file:// or the like
-	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+	proto = DevBox() ? "http,https" : "https";   // (no file:// or the like, nor a file swapped on its way)
+	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, proto);
+	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, proto);
 	curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)d->max_bytes);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, Write);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &dl);

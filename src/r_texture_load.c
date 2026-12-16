@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "rulesets.h"
 #include "r_texture_internal.h"
 #include "r_local.h"
 #include "image.h"
@@ -28,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
+#include "vfs.h"
 #include "r_renderer.h"   // QWLeague: renderer.TextureWrapModeClamp
 
 // QWLeague: R_LoadPicImage's upload, shared with the pictures decoded off the main thread
@@ -54,6 +56,7 @@ static void UIPicIdentifier(char *out, size_t n, const char *name)
 static qbool r_texture_support_non_power_of_two;
 
 #define Block24BitTextures (COM_CheckParm(cmdline_param_client_no24bittextures) || gl_no24bit.integer)
+#define BlockExternalTextures (Block24BitTextures || Rulesets_IsConservative())
 #define ForceTextureReload (COM_CheckParm(cmdline_param_client_forcetexturereload))
 
 static qbool CheckTextureLoaded(gltexture_t* current_texture)
@@ -80,7 +83,7 @@ texture_ref R_LoadTextureImage(const char *filename, const char *identifier, int
 	gltexture_t *gltexture;
 
 	R_TraceAPI("R_LoadTextureImage(filename=%s, identifier=%s, matchwidth=%d, matchheight=%d, mode=%d)", filename, identifier, matchwidth, matchheight, mode);
-	if (Block24BitTextures) {
+	if (BlockExternalTextures) {
 		return invalid_texture_reference;
 	}
 
@@ -137,7 +140,8 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 // caller keeps the returned copy and drops it on vid_restart.
 mpic_t* R_LoadUIPicImage(const char *filename)
 {
-	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | UI_PIC_MODE, true);
+	// QWLeague: 2D art, not a model's or the world's: allowed under the conservative ruleset, as crosshairs are
+	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | UI_PIC_MODE | TEX_CONSERVATIVE_ALLOW, true);
 }
 
 static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped)
@@ -157,12 +161,13 @@ static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, 
 		return NULL;
 	}
 
-	// Load the image data from file.
-	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, 0, &real_width, &real_height))) {
+	// Load the image data from file. QWLeague: upstream's R_LoadPicImage, the conservative
+	// ruleset's allowance passed to the load and kept out of the upload, as there.
+	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, mode & TEX_CONSERVATIVE_ALLOW, &real_width, &real_height))) {
 		return NULL;
 	}
 	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);   // QWLeague: (from the upload, now R_UploadPicPixels)
-	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode, mipmapped, false);
+	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode & ~TEX_CONSERVATIVE_ALLOW, mipmapped, false);
 	Q_free(data);	// Data was Q_malloc'ed by R_LoadImagePixels
 	return &pic;
 }
@@ -352,7 +357,7 @@ mpic_t* R_LoadPicPNG(const char *filename, const char *id, int mode, png_textp *
 	png_data *png;
 	static mpic_t pic;
 
-	if (Block24BitTextures) {
+	if (BlockExternalTextures) {
 		return NULL;
 	}
 
@@ -384,7 +389,7 @@ qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t*
 		return false;
 	}
 
-	if (!(data = R_LoadImagePixels(filename, 0, 0, flags, &real_width, &real_height))) {
+	if (!(data = R_LoadImagePixels(filename, 0, 0, flags | TEX_CONSERVATIVE_ALLOW, &real_width, &real_height))) {
 		R_TraceAPI("Failed to load image pixels");
 		R_TraceLeaveRegion(true);
 		return false;
@@ -518,6 +523,10 @@ byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, i
 	const image_load_format_t *best = NULL;
 	size_t i;
 
+	if (Rulesets_IsConservative() && !(mode & TEX_CONSERVATIVE_ALLOW)) {
+		return NULL;
+	}
+
 	COM_StripExtension(filename, basename, sizeof(basename));
 	for (c = (byte *)basename; *c; c++) {
 		if (*c == '*') {
@@ -567,6 +576,26 @@ byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, i
 	}
 
 	return NULL;
+}
+
+// True when the image that R_LoadImagePixels would load for filename comes from the game directory.
+qbool R_ImageInGameDir(const char *filename)
+{
+	char basename[MAX_QPATH], name[MAX_QPATH];
+	size_t i;
+
+	COM_StripExtension(filename, basename, sizeof(basename));
+	snprintf(name, sizeof(name), "%s.link", basename);
+	if (FS_FileInGameDir(name)) {
+		return true;
+	}
+	for (i = 0; i < sizeof(image_load_formats) / sizeof(image_load_formats[0]); ++i) {
+		snprintf(name, sizeof(name), "%s.%s", basename, image_load_formats[i].extension);
+		if (FS_FileInGameDir(name)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 texture_ref R_LoadTexturePixels(byte *data, const char *identifier, int width, int height, int mode)
@@ -790,16 +819,9 @@ static void R_Upload8(gltexture_t* glt, byte *data, int width, int height, int m
 		}
 	}
 	else {
-		if (image_size & 3) {
-			Sys_Error("GL_Upload8: image_size & 3");
-		}
-
 		// Convert the 8-bit colors to 24-bit.
-		for (i = 0; i < image_size; i += 4) {
+		for (i = 0; i < image_size; i++) {
 			trans[i] = table[data[i]];
-			trans[i + 1] = table[data[i + 1]];
-			trans[i + 2] = table[data[i + 2]];
-			trans[i + 3] = table[data[i + 3]];
 		}
 	}
 

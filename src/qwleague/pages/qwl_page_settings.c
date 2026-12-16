@@ -42,7 +42,9 @@ TRANSIENT static CEditBox set_edit;
 static qwl_scroll_t set_scroll;
 TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
-TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index...
+TRANSIENT static int      set_rows_n;                 // ...the slots the last frame drew...
+TRANSIENT static const settings_page *set_rows_page;  // ...and whose (compared, never read)
 TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
 
 static settings_page *SetPage(int t, const char **name)
@@ -265,13 +267,29 @@ static qbool QSet_Key(int key, wchar unichar)
 	}
 }
 
-// A slider row's track was clicked at canvas x.
+// The setting a row's slot showed on the last frame drawn; -1 when it showed
+// none of p's (fewer rows then, or another page's).
+static int Set_RowIdx(const settings_page *p, int slot)
+{
+	if (p != set_rows_page || slot < 0 || slot >= set_rows_n || set_row_idx[slot] >= p->count) return -1;
+	return set_row_idx[slot];
+}
+
+// A slider row's track was clicked at canvas x: the setting under it set, and
+// focused (a slot showing none: nothing).
 static void Settings_SliderAt(int slot)
 {
 	settings_page *p = SetPage(set_tab, NULL);
-	setting *s = &p->settings[set_row_idx[slot]];
-	qwl_rect_t t = set_track[slot];
-	float u = Clamp01((qwl_ui.mx - t.x) / t.w), v = s->min + (s->max - s->min) * u;
+	int idx = Set_RowIdx(p, slot);
+	setting *s;
+	qwl_rect_t t;
+	float u, v;
+	if (idx < 0) return;
+	set_sel = idx;
+	s = &p->settings[idx];
+	t = set_track[slot];
+	u = Clamp01((qwl_ui.mx - t.x) / t.w);
+	v = s->min + (s->max - s->min) * u;
 	if (s->step > 0) v = s->min + s->step * floorf((v - s->min) / s->step + 0.5f);
 	if (s->type == stt_intnum) *((int *)s->cvar) = (int)v;
 	else if (s->cvar) Cvar_SetValue(s->cvar, v);
@@ -620,16 +638,18 @@ static void Set_Rows(settings_page *p, qwl_rect_t list)
 		slot = Set_Row(p, list, y, slot, i);
 		y += SetRowHeight(&p->settings[i]) + 4;
 	}
+	set_rows_n = slot;
+	set_rows_page = p;
 	UI_ScrollThumb(Rect(list.x + list.w + 8, list.y, 4, list.h), &set_scroll);
 }
 
 // Help for the row under the mouse, else the focused one.
 static void Set_Help(settings_page *p, qwl_rect_t help)
 {
-	int h = UI_Hover();
+	int h = UI_Hover(), at = h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX ? Set_RowIdx(p, h - HIT_SROW0) : -1;
 	setting *focus = NULL;
 	float e = HeaderIn(3, 0.06f, 0.6f), old;
-	if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
+	if (at >= 0) focus = &p->settings[at];
 	else if (set_sel >= 0) focus = &p->settings[set_sel];
 	old = PushAlpha(e);
 	Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
@@ -681,19 +701,21 @@ static qbool Settings_Click(int id)
 	if (set_tab == SET_VOICE) return VoiceLab_Click(id);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Click(id) : VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
-		int idx = set_row_idx[id - HIT_SROW0];
+		int idx = Set_RowIdx(p, id - HIT_SROW0);
+		if (idx < 0) return true;   // (a row from a frame before: not this page's now)
 		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
 		if (p->settings[idx].type == stt_bind || p->settings[idx].type == stt_string) Settings_Activate(idx);
 		else set_sel = idx;
 	}
 	else if ((id >= HIT_SDEC0 && id <= HIT_SDEC_LAST) || (id >= HIT_SINC0 && id <= HIT_SINC_LAST)) {
 		qbool inc = id >= HIT_SINC0;
-		int row = inc ? id - HIT_SINC0 : id - HIT_SDEC0;   // 0 .. SET_ROWS_MAX - 1 by the range above
-		set_sel = set_row_idx[row];
+		int idx = Set_RowIdx(p, inc ? id - HIT_SINC0 : id - HIT_SDEC0);
+		if (idx < 0) return true;
+		set_sel = idx;
 		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
 		Sound_Play(QWL_SND_TICK);
 	}
-	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
+	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) Settings_SliderAt(id - HIT_SSLIDE0);
 	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); Sound_Play(QWL_SND_TICK); }
 	else return false;
@@ -725,10 +747,7 @@ static void Settings_Mouse(const mouse_state_t *ms)
 		return;
 	}
 	Settings_BindMouse(ms);
-	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) {
-		set_sel = set_row_idx[UI_Hover() - HIT_SSLIDE0];
-		Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
-	}
+	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
 }
 
 // qwl_settings_tab <category> [group]: settings open on them

@@ -87,9 +87,7 @@ char *VersionString(void);
 char *VersionStringColour(void);
 char *VersionStringFull(void);
 
-void VersionCheck_Init(void);
-void VersionCheck_Shutdown(void);
-qbool VersionCheck_GetLatest(char dest[VERSION_MAX_LEN]);
+// QWLeague: VersionCheck_* gone (version.c)
 
 #define SERVER_NAME         "EZQUAKE"
 #define SERVER_VERSION      VERSION_NUMBER

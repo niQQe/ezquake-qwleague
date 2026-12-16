@@ -119,6 +119,9 @@ static void Changed(void)
 	CHECK(QWLU_Changed(&r2, &r1, out, 8) == 0);                                       // a path in another case: the same file
 	r2.n = 0;
 	CHECK(QWLU_Changed(&r2, &r1, out, 0) == 1);                                       // counted past max
+	memset(&r2, 0, sizeof(r2));
+	n = QWLU_Changed(&r2, &r1, out, 8);
+	CHECK(n == r1.n && out[0] == 0);   // an index that couldn't be read (zeroed: Check_Job): every file, each then hashed
 }
 
 // Names the client keeps for itself, and that Windows can't hold: refused;

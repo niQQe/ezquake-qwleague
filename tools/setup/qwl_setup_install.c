@@ -21,6 +21,8 @@ they say. The window reads its status (Setup_Status). See qwl_setup.h.
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <knownfolders.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #define MANIFEST_MAX  ((size_t)1 << 20)    // the API's manifest at most (the client's UPDATE_MANIFEST)
 #define HASH_PIECE    (1024 * 1024)        // a file there already read this much at a time to hash it
@@ -471,10 +473,108 @@ static qbool Finish(const char *text, const qwlu_release_t *r)
 // ---------------------------------------------------------------------------
 // installing
 
-// The folder ready to install into: made, the client in it not running.
+// The player's account (Setup's own token's), its SID at sid.
+typedef struct {
+	union { TOKEN_USER user; BYTE raw[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]; } info;
+	PSID sid;
+} player_t;
+
+// Who the player is into *me: false when Windows won't say.
+static qbool Player(player_t *me)
+{
+	HANDLE token;
+	DWORD n;
+	qbool ok;
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+	ok = GetTokenInformation(token, TokenUser, &me->info, sizeof(me->info), &n) != 0;
+	CloseHandle(token);
+	me->sid = ok ? me->info.user.User.Sid : NULL;
+	return ok;
+}
+
+// TrustedInstaller's SID (Windows' own files' owner: C:\Program Files and the
+// like), which has no WELL_KNOWN_SID_TYPE
+#define TRUSTED_INSTALLER L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+// Whether owner is the player, or Windows (SYSTEM, Administrators, TrustedInstaller).
+static qbool TrustedOwner(PSID owner, const player_t *me)
+{
+	PSID installer = NULL;
+	qbool ok;
+	if (EqualSid(owner, me->sid) || IsWellKnownSid(owner, WinLocalSystemSid) || IsWellKnownSid(owner, WinBuiltinAdministratorsSid)) {
+		return true;
+	}
+	ok = ConvertStringSidToSidW(TRUSTED_INSTALLER, &installer) && EqualSid(owner, installer);
+	LocalFree(installer);
+	return ok;
+}
+
+// Whether the folder at dir belongs to the player or Windows (TrustedOwner):
+// another account's (one that made the predictable C:\QWLeague first) could
+// change what's put in it whatever its ACL says. False too when it can't be read.
+static qbool OursToUse(const wchar_t *dir, const player_t *me)
+{
+	PSECURITY_DESCRIPTOR sd = NULL;
+	PSID owner = NULL;
+	qbool ok;
+	if (GetNamedSecurityInfoW(dir, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd) != ERROR_SUCCESS) {
+		return false;
+	}
+	ok = !owner || TrustedOwner(owner, me);   // (none: a drive that keeps no owners, FAT's)
+	LocalFree(sd);
+	return ok;
+}
+
+// The folders of dir that aren't there made, the topmost of them open to the
+// player, SYSTEM and Administrators alone and inheriting nothing from above
+// (those under it inherit that): on a drive's root they would take its ACL,
+// which lets any account on the PC change what's in them, the exe among it.
+// Those there already (below the drive's root) keep their own, but must be
+// OursToUse: another account owning one could swap what's below it, whatever
+// that's ACL says. False (Setup_Fail) when it can't be made so.
+static qbool MakeOwnDir(const wchar_t *dir, const player_t *me)
+{
+	wchar_t at[SETUP_PATH], sddl[SETUP_PATH], *sid = NULL, c;
+	PSECURITY_DESCRIPTOR sd = NULL;
+	SECURITY_ATTRIBUTES sa, *first = &sa;
+	size_t i, len = wcslen(dir);
+	int k = -1;
+	qbool ok = len < SETUP_PATH && ConvertSidToStringSidW(me->sid, &sid), theirs = false;
+	if (ok) k = _snwprintf(sddl, SETUP_PATH, L"D:P(A;OICI;FA;;;%ls)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", sid);   // (P: protected)
+	ok = ok && k > 0 && k < SETUP_PATH && ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL);
+	sa.nLength = sizeof(sa);
+	sa.lpSecurityDescriptor = sd;
+	sa.bInheritHandle = FALSE;
+	if (ok) memcpy(at, dir, (len + 1) * sizeof(wchar_t));
+	for (i = 4; ok && i <= len; i++) {   // (past the drive's root, "C:\")
+		if (at[i] != L'\\' && at[i] != L'\0') continue;
+		c = at[i];
+		at[i] = L'\0';
+		if (!Exists(at)) {
+			ok = CreateDirectoryW(at, first) != 0;
+			first = NULL;   // (below the first made: it inherits that one's)
+		}
+		else if (!OursToUse(at, me)) {
+			theirs = true;
+			ok = false;
+		}
+		at[i] = c;
+	}
+	LocalFree(sd);
+	LocalFree(sid);
+	if (theirs) return Setup_Fail("Another account on this PC owns this folder, or one it's in: pick another.");
+	if (!ok) return Setup_Fail("The folder couldn't be made: pick another.");
+	return true;
+}
+
+// The folder ready to install into: made, or there already, and no other
+// account's (MakeOwnDir); the client in it not running.
 static qbool DirReady(void)
 {
 	wchar_t exe[SETUP_PATH];
+	player_t me;
+	if (!Player(&me)) return Setup_Fail("Windows wouldn't say which account this is.");
+	if (!MakeOwnDir(job.dir, &me)) return false;   // (it said why)
 	if (!Setup_Join(job.dir, SETUP_EXE_REL, exe, SETUP_PATH) || !Setup_MakeParents(exe)) {
 		return Setup_Fail("The folder couldn't be made: pick another.");
 	}
@@ -714,6 +814,17 @@ qbool Setup_StartUninstall(const setup_job_t *j)
 // ---------------------------------------------------------------------------
 // the folder
 
+// Whether the game can open files in dir: it names its paths in the ANSI code
+// page (fopen), so a folder with a letter that page lacks (a name in another
+// script than Windows is set to) is one it couldn't use. With UTF-8 as the
+// code page, every name works.
+static qbool AnsiNames(const wchar_t *dir)
+{
+	BOOL lost = FALSE;
+	if (GetACP() == CP_UTF8) return true;
+	return WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, dir, -1, NULL, 0, NULL, &lost) > 0 && !lost;
+}
+
 void Setup_DefaultDir(wchar_t *dst, size_t n)
 {
 	wchar_t *base = NULL, index[SETUP_PATH];
@@ -724,6 +835,9 @@ void Setup_DefaultDir(wchar_t *dst, size_t n)
 	}
 	if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &base)) || !Setup_JoinW(base, L"QWLeague", dst, n)) {
 		_snwprintf(dst, n, L"C:\\QWLeague");
+	}
+	else if (!base[0] || base[1] != L':' || !AnsiNames(dst)) {   // (a profile on a share, or named in letters the game can't open: a drive's root)
+		_snwprintf(dst, n, L"%c:\\QWLeague", base[0] && base[1] == L':' ? base[0] : L'C');
 	}
 	dst[n - 1] = L'\0';
 	CoTaskMemFree(base);
@@ -747,6 +861,10 @@ qbool Setup_DirRefused(const wchar_t *dir, char *why, size_t whyn)
 {
 	if (wcslen(dir) < 4 || dir[1] != L':' || dir[2] != L'\\') {   // (a drive's root, or not a drive's folder)
 		strlcpy(why, "Pick a folder of its own on a drive.", whyn);
+		return true;
+	}
+	if (!AnsiNames(dir)) {
+		strlcpy(why, "The game can't open a folder with these letters in its name: pick another.", whyn);
 		return true;
 	}
 	if (Inside(dir, &FOLDERID_ProgramFiles) || Inside(dir, &FOLDERID_ProgramFilesX86) || Inside(dir, &FOLDERID_Windows)) {

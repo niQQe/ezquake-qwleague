@@ -288,6 +288,32 @@ static void Test_Mic_PTT(void)
 	free(m);
 }
 
+static void Test_Mic_Mute_Mid(void)
+{
+	static short pcm[QWLV_RATE * 3];
+	static qwlv_frame_t all[1000];
+	qwlv_mic_t *m = calloc(1, sizeof(*m));
+	qwlv_mic_set_t s;
+	long phase = 0;
+	int n = 0, sec = QWLV_RATE, i;
+	printf("mic: muted mid-spurt, one silent end; nothing from the mute goes first after it\n");
+	CHECK(QWLV_Mic_Init(m), "encoder and RNNoise");
+	memset(&s, 0, sizeof(s));
+	s.mode = QWLV_MODE_PTT;
+	s.bitrate = 40000;
+	s.talk = 1;
+	Tone(pcm, 3 * sec, &phase, 6000);
+	Feed(m, &s, pcm, sec, QWLV_FRAME, 0, all, &n);
+	s.mute = 1;
+	i = Feed(m, &s, pcm + sec, sec, QWLV_FRAME, 1.0, all, &n);
+	CHECK(i == 1 && (all[n - 1].flags & QWLV_V_END), "muted while talking: the end alone (%d)", i);
+	s.mute = 0;
+	i = Feed(m, &s, pcm + 2 * sec, sec, QWLV_FRAME, 2.0, all, &n);
+	CHECK(i == 50, "unmuted, still talking: a second's frames, none kept from the mute (%d)", i);
+	QWLV_Mic_Free(m);
+	free(m);
+}
+
 static void Test_Mic_Mute_And_Clip(void)
 {
 	static short pcm[QWLV_RATE];
@@ -333,6 +359,7 @@ int main(void)
 	Test_Idle_End();
 	Test_Idle_Pause();
 	Test_Mic_PTT();
+	Test_Mic_Mute_Mid();
 	Test_Mic_Mute_And_Clip();
 	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
 	return failures != 0;

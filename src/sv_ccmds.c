@@ -21,6 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #ifndef CLIENTONLY
 #include "qwsvdef.h"
+#ifndef SERVERONLY
+#include "config_manager.h"
+#endif
 
 cvar_t	sv_cheats = {"sv_cheats", "0"};
 qbool	sv_allow_cheats = false;
@@ -1367,24 +1370,50 @@ void SV_ConSay_f(void)
 	SV_Write_Log(CONSOLE_LOG, 1, text);
 }
 
-void SV_SendServerInfoChange(char *key, char *value)
+void SV_WriteFullServerinfo(sizebuf_t *msg, char *first, int size, int reserve)
 {
+	// The string gets 19 bytes around it: svc_stufftext, fullserverinfo "" and a newline.
+	int fit = msg->maxsize - msg->cursize - reserve - 19;
+
+	// With a size of 1 the string is empty, which fits where the whole serverinfo did.
+	Info_PackString(svs.info, first, bound(1, fit, size), sv_serverinfo_priority.string);
+	MSG_WriteByte(msg, svc_stufftext);
+	MSG_WriteString(msg, va("fullserverinfo \"%s\"\n", first));
+}
+
+void SV_SendServerInfoChange(char *key, int held)
+{
+	client_t *client;
+	int i, now;
+
 	if (!sv.state)
 		return;
 
-	MSG_WriteByte (&sv.reliable_datagram, svc_serverinfo);
-	MSG_WriteString (&sv.reliable_datagram, key);
-	MSG_WriteString (&sv.reliable_datagram, value);
+	// SV_UpdateToReliableMessages sends the key with the value the serverinfo holds then.
+	// A client still signing on gets it from the comparison in Cmd_Begin_f.
+	now = (int)strlen(Info_ValueForKey(svs.info, key));
+	for (i = 0, client = svs.clients; i < MAX_CLIENTS; i++, client++) {
+		if (client->state == cs_spawned) {
+			SV_QueueServerinfoKey(&client->serverinfo_queue, key, held, now);
+		}
+	}
+	if (sv.mvdrecording) {
+		SV_QueueServerinfoKey(&demo.recorder.serverinfo_queue, key, held, now);
+	}
 }
 
 //Cvar system calls this when a CVAR_SERVERINFO cvar changes
 void SV_ServerinfoChanged (char *key, char *string)
 {
+	int held;
+
 	string = Cvar_ServerInfoValue(key, string);
 
 	if (strcmp(string, Info_ValueForKey (svs.info, key))) {
-		Info_SetValueForKey (svs.info, key, string, MAX_SERVERINFO_STRING);
-		SV_SendServerInfoChange (key, string);
+		// what a receiver holds unless the key is queued for it, before the setter changes it
+		held = (int)strlen(Info_ValueForKey (svs.info, key));
+		Info_SetValueForKey (svs.info, key, string, svs.info_size);
+		SV_SendServerInfoChange (key, held);
 	}
 }
 
@@ -1405,7 +1434,7 @@ void SV_Serverinfo_f (void)
 	{
 		Con_Printf ("Server info settings:\n");
 		Info_Print (svs.info);
-		Con_Printf ("[%d/%d]\n", strlen(svs.info), MAX_SERVERINFO_STRING);
+		Con_Printf ("[%d/%d]\n", (int)strlen(svs.info), svs.info_size);
 		return;
 	}
 
@@ -1582,7 +1611,7 @@ void SV_Gamedir (void)
 		return;
 	}
 
-	Info_SetValueForStarKey (svs.info, "*gamedir", dir, MAX_SERVERINFO_STRING);
+	Info_SetValueForStarKey (svs.info, "*gamedir", dir, svs.info_size);
 }
 
 /*
@@ -1662,6 +1691,10 @@ Sets the gamedir and path to a different directory.
 void SV_Gamedir_f (void)
 {
 	char			*dir;
+#ifndef SERVERONLY
+	char			old_gamedir[sizeof(com_gamedirfile)];
+	qbool			old_rc;
+#endif
 
 	if (Cmd_Argc() == 1)
 	{
@@ -1683,10 +1716,23 @@ void SV_Gamedir_f (void)
 		Con_Printf ("you must disconnect before changing gamedir\n");
 		return;
 	}
+	old_rc = FS_FileInGameDir("quake.rc");
+	strlcpy(old_gamedir, com_gamedirfile, sizeof(old_gamedir));
 #endif
 
 	if (FS_SetGamedir(dir, false)) {
-		Info_SetValueForStarKey (svs.info, "*gamedir", dir, MAX_SERVERINFO_STRING);
+		Info_SetValueForStarKey (svs.info, "*gamedir", dir, svs.info_size);
+#ifndef SERVERONLY
+		if (strcmp(old_gamedir, com_gamedirfile) && (old_rc || FS_FileInGameDir("quake.rc"))) {
+			// The server's own config runs while a map is being loaded, so the config is not reloaded there.
+			if (cbuf_current == &cbuf_server) {
+				Cfg_ExecuteModRC();
+			}
+			else {
+				Cfg_ReloadForGameDir();
+			}
+		}
+#endif
 	}
 }
 
@@ -1819,7 +1865,7 @@ void SV_InitOperatorCommands (void)
 	{
 		sv_allow_cheats = true;
 		Cvar_SetValue (&sv_cheats, 1);
-		Info_SetValueForStarKey (svs.info, "*cheats", "ON", MAX_SERVERINFO_STRING);
+		Info_SetValueForStarKey (svs.info, "*cheats", "ON", svs.info_size);
 	}
 
 	for (i = MIN_LOG; i < MAX_LOG; ++i)

@@ -200,7 +200,11 @@ void Relics_Draw(const char *who, const char *display)
 		float y = SUBNAV_BOTTOM + WP(14), old = PushAlpha(RoomIn(0.2f, 0.6f));
 		k.track = 0.45f; p.track = 0.3f;
 		UI_TextAt(WP(70), y, k, "TROPHY ROOM");
-		UI_TextAt(WP(70), y + WP(20), t, va("%s'S RELICS", UI_Upper(display)));
+		{   // the name as written (never forced to caps), RELICS after it
+			qwl_text_t nm = TName(WP(34), COL_WHITE);
+			float nx = WP(70) + UI_TextAt(WP(70), y + WP(20), nm, display);
+			UI_TextAt(nx, y + WP(20), t, "'S RELICS");
+		}
 		if (R->state == QWL_LADDER_READY)
 			UI_TextAt(WP(70), y + WP(64), p, va("%d RELIC%s  -  %d OF %d", R->count, R->count == 1 ? "" : "S", R->count ? rl_sel + 1 : 0, R->count));
 		PopAlpha(old);

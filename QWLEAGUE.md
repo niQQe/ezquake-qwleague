@@ -54,6 +54,17 @@ marked `QWLeague` where it sits:
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
   (*Our art* and *Running it* below).
+- **Its name and licence** (a behaviour change): `host.c`'s banner and
+  `version.c`'s `version` command print `QWL_Update_About` (QWLeague, the
+  release, on ezQuake's version; the GPL, no warranty; where the source is)
+  where they printed `ezQuake <version>`, and `fchecks.c`'s `f_version`
+  reply names QWLeague with ezQuake's version. Upstream's check of ezQuake's
+  newest release on GitHub is gone (deleted from `version.c` / `version.h`,
+  its `sys_update_check` from `help_variables.json`; `host.c` calls no
+  `VersionCheck_Init`, `menu_ingame.c` draws no "Outdated client"): ours
+  update themselves.
+  Userinfo's `*client` and `*ver` stay ezQuake's: mvdsv reads `*client`'s
+  `ezQuake <revision>`.
 - **Demo playback** (a behaviour change, for replays and clips): a demo
   plays on past a model the client can't load, where stock ezQuake ends the
   game. `cl_parse.c` skips it (the map itself, model 1, still has to load),
@@ -445,8 +456,8 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_orb_stage.py` | THE ORB intro's arena, drawn still from one eye, into the tracked `assets/qwleague/gfx/qwl/orb-stage.png`, and that eye and the arena's geometry into `generated/qwl_orb_stage.h` (re-run both together and commit them). |
 | `tools/qwl_charset.py` | Bakes the two UI fonts and their advance tables + metrics; `--metrics <art>` re-measures existing charsets. |
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. |
-| `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art). CI's `appimage` job runs it on Debian stable, without our art but with the shareware `pak0.pak` (`release/pinned.json`'s `id1/`, fetched from the bucket by its sha256). |
-| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin` uploads what isn't in the repo (our art, `id1/`) and pins it in `release/pinned.json`, `--pinned` takes it from there (CI's); `--setup` puts a download at its fixed link (the installer, the AppImage). |
+| `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art, `LICENSE.txt`), and the libraries it bundles, where each came from (`dist/qwleague-libs-<arch>.txt`: their sources, `tools/linux/lib-sources.sh`). CI's `appimage` job runs it on Debian stable, without our art but with the shareware `pak0.pak` (`release/pinned.json`'s `id1/`, fetched from the bucket by its sha256). |
+| `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin` uploads what isn't in the repo (our art, `id1/`) and pins it in `release/pinned.json`, `--pinned` takes it from there (CI's); `--setup` puts a download at its fixed link (the installer, the AppImage); `--keep` what a release keeps beside it, once: its source, its libraries' sources, its programs unstripped. |
 | `tools/setup/` | QWLeague Setup (`build.sh` → `dist/QWLeague-Setup.exe`): the Windows installer, one window in the client's look: a layered window (its own rounded card and shadow, `UpdateLayeredWindow`) drawn in software each frame (`qwl_setup_gfx.c`: a 32-bit canvas, smooth blits at any size, opacity and turn, rounded fills, text as images), a carousel of the features on its left (`qwl_setup_show.c`: five animated slides from `tools/setup/art/`, the rank-up and the bracket among them), the steps on its right (`qwl_setup_draw.c`: where it goes and the shortcuts, the download's size and the room free, the progress, PLAY or CLOSE when done: nothing starts by itself). Installs per user (`%LOCALAPPDATA%\QWLeague` by default; never Program Files) the API's newest release, read with the client's own parser and checked file by file with its SHA-256 (`qwl_update_parse.c`, `qwl_sha256.c`), the index written last so the updater takes over; then the Start menu (and desktop) shortcut, an uninstall entry and itself as `uninstall.exe`, which removes what the index names (the player's own, `qw`, `ezquake`, `id1`, `qwleague` and the settings files, only when they say; never anything else in the folder). WinHTTP (loaded from System32 at run time, as every DLL it loads: none is ever picked up from the folder it's run from), no other library but jansson; built outside cmake against the cross-build's vcpkg. CI builds it for the branch's API and `qwl_release.py --setup` puts it at `dl.qwleague.com/setup/[dev/]QWLeague-Setup.exe`, only when it changed: the build is byte-for-byte the same for the same code (no link timestamp), so the file stays the same and Windows' SmartScreen trust in it can build. |
 | `release/pinned.json` | What releases take that isn't in the repo (each file's path, sha256, size): our art (`qwleague/*.pk3`) and the Quake we ship (`id1/`: the shareware `pak0.pak`, id's licence for it). Written by `qwl_release.py --pin` when they change, committed, with `release/pinned.from` (what they were made from: `qwl_check`'s *pinned*). |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
@@ -722,6 +733,26 @@ is what that pin was made from (the art and sound sources in the repo);
 `qwl_check` fails a change to them that isn't pinned since, so new art or a
 new sound can't reach `dev` without reaching players.
 
+**The source, the GPL's offer.** The client is ezQuake's, so GPL v2: each
+release's job first puts the source it's built from in the bucket,
+`source/<commit's 9 hex digits>.tar.gz` (`git archive` of the commit: the
+code and its build, with the `src/qwprot` submodule's `protocol.h` and the
+submodules' commits (`SUBMODULES.txt`); not the big art, the models in
+`assets/qwleague/progs` and the art and sound sources in `tools/art` and
+`tools/sounds`, which isn't the program's source and ships as it is;
+`qwl_release.py --keep`), where a release's client (`QWL_Update_About`)
+and the Windows package's README name it. Every package carries `LICENSE.txt`.
+Beside it, the LGPL's: the sources of the libraries the builds bundle, once
+per their versions (`source/libs-win64-<key>.tar`, vcpkg's ports fetched
+without building; `source/libs-linux-x86_64-<key>.tar`, the Debian source
+packages of what the AppImage carries, `tools/linux/lib-sources.sh`), named
+by `LIBRARIES.txt` in ours. And the programs unstripped,
+`symbols/<commit>/ezquake-qwleague.exe` and `...-linux-x86_64` (the shipped
+ones are stripped; Release builds with `-g1`, line tables): a crash's
+address is named against them, down to its line
+(`addr2line -fe <program> <address>`; Windows reports an offset into the
+module: add its `ImageBase`, from `objdump -p`).
+
 **Every release is required.** The install's version goes with every
 request to the API (`X-QWL-Client: <platform>/<version>`); the API refuses
 an old one any change (426: the queue, a match, anything but a read), so an
@@ -765,7 +796,12 @@ Linux the release carries `QWLeague.AppImage`, an AppImage without the art,
 swapped in for the one the player runs (`$APPIMAGE`), the shareware `pak0.pak` in it; the art is in the release too, fetched into the
 game folder (`~/.local/share/qwleague`), whose art `qwl_pack.c` reads once
 it holds the index. `AppRun` sets `QWL_UPDATE_BOOTSTRAP`: a first start
-(no index yet) fetches all of it.
+(no index yet) fetches all of it but what's there already as the release
+has it (hashed: the AppImage that's running is, when it's that release's).
+An AppImage in a folder the player can't write to is never swapped: a new
+one goes into the game folder (`AppImageHome`), the restart starts that one,
+and every start of the old one hands over to it (`HandOver`, at
+`QWL_Update_Apply`).
 
 ## Building
 

@@ -44,6 +44,7 @@ text (qwl_api_url.c). Nothing in the API client writes game state.
 #include <wincrypt.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -96,17 +97,18 @@ static char session_old[MAX_OSPATH];   // QWL_SESSION_OLD's
 // What a session file holds (a local's: wiped before it goes).
 typedef struct { char base[256], sess[256], csrf[256]; } saved_session_t;
 
-// path made for writing, owner-only on POSIX (it may hold the session); NULL
-// when it can't be.
+// path made for writing, owner-only on POSIX (it may hold the session), and
+// never through a link planted at it; NULL when it can't be.
 static FILE *OpenPrivate(const char *path)
 {
 #ifdef _WIN32
 	return fopen(path, "wb");
 #else
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	FILE *f;
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+	FILE *f = NULL;
 	if (fd < 0) return NULL;
-	if (!(f = fdopen(fd, "wb"))) close(fd);
+	// (one there already keeps its own mode through O_CREAT's: owner-only now too)
+	if (fchmod(fd, 0600) != 0 || !(f = fdopen(fd, "wb"))) close(fd);
 	return f;
 #endif
 }
