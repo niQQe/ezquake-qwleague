@@ -72,7 +72,7 @@ static const kind_text_t kind_text[QWL_IMPORT_KINDS] = {
 static int   im_step = STEP_FIND;
 static int   im_from = TAB_HOME;                 // where back goes (the page it was opened from)
 static qbool im_want[QWL_IMPORT_KINDS];          // CHOOSE's checkboxes
-static qbool im_replace;                         // ...bring theirs over files already here
+static qbool im_replace;                         // ...theirs win over what's here (moved out of the way)
 static qbool im_browsing;                        // the browse is up...
 static char  im_dir[MAX_OSPATH];                 // ...in this folder ("" the top: the drives, on Windows)
 static int   im_mock;                            // qwl_import_mock's step (0: the import's own)
@@ -103,7 +103,7 @@ static void Import_Defaults(void)
 {
 	int i;
 	for (i = 0; i < QWL_IMPORT_KINDS; i++) im_want[i] = i != QWL_IMPORT_DEMOS;
-	im_replace = false;
+	im_replace = true;   // (so it looks as theirs did, whatever was imported before)
 }
 
 static void Import_Step(int s)
@@ -183,6 +183,8 @@ static void Mock_Status(qwl_import_status_t *s)
 	s->copied = im_mock == 4 ? 410 : 742;
 	s->linked = im_mock == 4 ? 1210 : 1918;
 	s->kept = 12;
+	s->aside = im_mock == 4 ? 0 : 38;
+	strlcpy(s->aside_dir, "before_import/2027-01-01_120000", sizeof(s->aside_dir));
 	s->skipped = 3;
 }
 
@@ -384,8 +386,8 @@ static void Draw_ChooseFoot(qwl_rect_t foot)
 	           : im.room >= 0 ? va("TO BRING  -  %s FREE HERE", FmtBytes(im.room)) : "TO BRING");
 	rep = RCutLeft(&in, IMP_CHECK, WP(14));
 	UI_Check(Rect(rep.x, in.y + (in.h - IMP_CHECK) / 2, IMP_CHECK, IMP_CHECK), im_replace);
-	UI_TextBox(in, TBody(WP(13), COL_FG_2), HA_LEFT, VA_MIDDLE, "Replace files you have here already");
-	UI_Region(HIT_IMREPLACE, Rect(rep.x, in.y, WP(380), in.h));
+	UI_TextBox(in, TBody(WP(13), COL_FG_2), HA_LEFT, VA_MIDDLE, "Use these instead of what's here (moved aside, not deleted)");
+	UI_Region(HIT_IMREPLACE, Rect(rep.x, in.y, IMP_CHECK + WP(14) + min(in.w, WP(480)), in.h));
 }
 
 // The kinds two to a row across the page, what they come to straight under them.
@@ -453,7 +455,16 @@ static void Draw_Bring(float m, float y)
 		if (UI_Hover() == HIT_IMCONFIG) UI_Tooltip("Puts your old config on now. SET UP YOUR QUAKE's SAVE makes it yours here.");
 	}
 	UI_Button(HIT_IMDONE, RCutLeft(&buttons, IMP_BUTTON_W, WP(12)), BTN_MUTED, done ? "DONE" : "BACK", 0);
-	if (note) UI_TextFit(m, buttons.y + IMP_BIG_H + WP(20), TBody(WP(14), COL_FG_2), w, note);
+	y = buttons.y + IMP_BIG_H + WP(20);
+	if (note) {
+		UI_TextFit(m, y, TBody(WP(14), COL_FG_2), w, note);
+		y += WP(26);
+	}
+	if (im.aside) {
+		UI_TextFit(m, y, TBody(WP(14), COL_FG_2), w,
+		           va("Moved out of your files' way: %s, to %s. Nothing was deleted.",
+		              FmtThousands(im.aside), im.aside_dir));
+	}
 }
 
 static void Draw_Import(float dt)

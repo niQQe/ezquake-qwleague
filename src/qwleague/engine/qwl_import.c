@@ -7,10 +7,16 @@ Three jobs on the long-jobs pool, one at a time: FIND looks where an
 ezQuake may be (qwl_import_os.c) and keeps the folders that are Quake;
 PICK counts what one holds, kind by kind (RULES); COPY brings the kinds
 picked into the game folder. The player's old install is only ever read.
-In the game folder a file there already is kept (unless the player asks
-to replace it), one of ours is never overwritten (what qwl_pack.c ships),
-and each file lands whole or not at all (a .tmp, then moved in: kept, it's
-never moved over one that came to be there meanwhile). What the game only
+In the game folder one of ours is never overwritten (what qwl_pack.c ships),
+and each file lands whole or not at all (a .tmp, then moved in, never over
+one that came to be there meanwhile). A file there already is kept, unless
+theirs are to win (replace): then what's in their way is moved to a folder of
+the copy's own (IMPORT_ASIDE), nothing deleted. In the way is more than a
+file of the same name: the game takes a .tga before a .png, an .md3 before an
+.mdl and any pack before a loose file, so another Quake's pictures, models
+and packs left here would hide theirs. So in each look brought, what they
+haven't got goes too. A pack is open while the game runs (Windows moves no
+open file): those wait for the reload (im_swaps, SwapPacks). What the game only
 ever reads (paks, pictures, models, sounds, maps) is shared where the
 folder is on the same volume (a clone, else a hard link: no second copy on
 disk); what it may write in place (configs, demos, locs) is always copied,
@@ -40,6 +46,10 @@ page's LOAD YOUR CONFIG). Their autoexec.cfg is left: it'd run at start.
 #define IMPORT_CONFIG     "config.cfg"   // their main config: the client's own when it has none...
 #define IMPORT_CONFIG_AS  "imported.cfg" // ...else brought as this, beside it (LOAD YOUR CONFIG)
 #define IMPORT_AUTOEXEC   "autoexec.cfg" // never brought: it'd run at start
+#define IMPORT_ASIDE      "before_import/%Y-%m-%d_%H%M%S"   // in the game folder: what was in a copy's way (strftime)...
+#define IMPORT_ASIDE_ANY  "before_import/undated"   // ...with no clock to name it by
+#define IMPORT_STAGED     ".theirs"      // a pack brought beside the one here, till it's swapped in
+#define IMPORT_SWAPS      64             // packs waiting to be moved at most
 
 typedef struct {
 	qwl_import_kind_t kind;
@@ -79,11 +89,20 @@ static const rule_t rules[] = {
 };
 #define NUM_RULES ((int)(sizeof(rules) / sizeof(rules[0])))
 
-static SDL_mutex          *im_lock;     // guards im, im_busy, im_reload and im_config (QWL_Import_Init)
+// A pack here to be moved out of the way at the reload, and theirs in its place.
+typedef struct {
+	char here[MAX_OSPATH];
+	char aside[MAX_OSPATH];    // where it goes
+	char staged[MAX_OSPATH];   // theirs, brought beside it ("": none, it only goes)
+} swap_t;
+
+static SDL_mutex          *im_lock;     // guards what follows but im_cancel (QWL_Import_Init)
 static qwl_import_status_t im;          // ...what the page reads
 static qbool               im_busy;     // ...a job running (one at a time)
 static qbool               im_reload;   // ...a copy done: a reload owed (QWL_Import_Frame)
 static qbool               im_config;   // ...with it, their config's load (set with im_reload only: never alone)
+static swap_t              im_swaps[IMPORT_SWAPS];   // ...the packs to move with it...
+static int                 im_nswaps;                // ...how many
 static SDL_atomic_t        im_cancel;   // the running job asked to stop
 
 // A copy's own, handed to its job: what to bring, where from and to.
@@ -92,7 +111,9 @@ typedef struct {
 	char  from[MAX_OSPATH];
 	char  to[MAX_OSPATH];                  // the game folder (com_basedir, read on the main thread)
 	qbool want[QWL_IMPORT_KINDS];
-	qbool replace;
+	qbool has[QWL_IMPORT_KINDS];           // ...they have some of it (as PICK counted)
+	qbool replace;                         // theirs win: what's in their way goes to...
+	char  aside[MAX_QPATH];                // ...this, under the game folder
 	char  config[MAX_OSPATH];              // the client's config.cfg (Cfg_GetConfigPath, read on the main thread)...
 	qbool config_here;                     // ...there already: theirs comes beside it
 } copy_job_t;
@@ -400,10 +421,10 @@ static void ConfigIn(int gen)
 	SDL_UnlockMutex(im_lock);
 }
 
-// src copied into dst whole (dst.tmp, then moved in: over what's there only
-// when replace), buf for its chunks: false when it couldn't be (or was
-// cancelled, or dst came to be there meanwhile), nothing left of it.
-static qbool CopyWhole(int gen, const char *src, const char *dst, byte *buf, qbool replace)
+// src copied into dst whole (dst.tmp, then moved in), buf for its chunks:
+// false when it couldn't be (or was cancelled, or dst came to be there
+// meanwhile), nothing left of it.
+static qbool CopyWhole(int gen, const char *src, const char *dst, byte *buf)
 {
 	char tmp[MAX_OSPATH];
 	FILE *in, *out;
@@ -421,8 +442,96 @@ static qbool CopyWhole(int gen, const char *src, const char *dst, byte *buf, qbo
 	ok = ok && !ferror(in) && QWL_Host_FlushFile(out);
 	fclose(in);   // (only read)
 	ok = fclose(out) == 0 && ok;
-	if (ok && (replace ? QWL_Host_ReplaceFile(tmp, dst) : QWLI_MoveNew(tmp, dst))) return true;
+	if (ok && QWLI_MoveNew(tmp, dst)) return true;
 	remove(tmp);   // (whatever's left of it: no half file stays)
+	return false;
+}
+
+// src as dst, which isn't there: shared where the rule lets it and the disk
+// can, else copied. False when it couldn't be, nothing left of it.
+static qbool Bring(const bring_t *b, const char *src, const char *dst, int64_t size)
+{
+	int gen = b->job->gen;
+	if (b->rule->share && QWLI_Share(src, dst)) {
+		Tally(gen, &im.linked);
+		Progress(gen, size);
+		return true;
+	}
+	if (!CopyWhole(gen, src, dst, b->buf)) return false;
+	Tally(gen, &im.copied);
+	return true;
+}
+
+// Whether two files hold the same bytes (buf: IMPORT_CHUNK of room, half each).
+static qbool SameBytes(const char *a, const char *b, byte *buf)
+{
+	const size_t half = IMPORT_CHUNK / 2;
+	FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+	qbool same = fa && fb;
+	size_t na = half, nb;
+	while (same && na == half && !SDL_AtomicGet(&im_cancel)) {
+		na = fread(buf, 1, half, fa);
+		nb = fread(buf + half, 1, half, fb);
+		same = na == nb && !memcmp(buf, buf + half, na) && !ferror(fa) && !ferror(fb);
+	}
+	if (fa) fclose(fa);   // (only read, both)
+	if (fb) fclose(fb);
+	return same;
+}
+
+// Where path, a file in the game folder, goes out of the way: its own place
+// under the copy's folder, that place's folders made. Into (to, n); false
+// when it can't be.
+static qbool AsidePath(const copy_job_t *job, const char *path, char *to, size_t n)
+{
+	return snprintf(to, n, "%s/%s%s", job->to, job->aside, path + strlen(job->to)) < (int)n && QWLI_MakeParents(to);
+}
+
+// The pack at here to go out of the way at the reload, the one staged beside
+// it ("": none) in its place. One waiting already: this copy's word stands.
+// False when it can't be kept track of.
+static qbool SwapLater(const copy_job_t *job, const char *here, const char *staged)
+{
+	char aside[MAX_OSPATH], dropped[MAX_OSPATH] = "";   // (an earlier copy's, staged and not wanted any more)
+	swap_t *s;
+	int i;
+	if (!AsidePath(job, here, aside, sizeof(aside))) return false;
+	SDL_LockMutex(im_lock);
+	for (i = 0; i < im_nswaps && !SamePath(im_swaps[i].here, here); i++) {
+	}
+	if (i < IMPORT_SWAPS) {
+		s = &im_swaps[i];
+		if (i == im_nswaps) im_nswaps++;
+		else if (!staged[0]) strlcpy(dropped, s->staged, sizeof(dropped));
+		strlcpy(s->here, here, sizeof(s->here));
+		strlcpy(s->aside, aside, sizeof(s->aside));
+		strlcpy(s->staged, staged, sizeof(s->staged));
+	}
+	SDL_UnlockMutex(im_lock);
+	if (dropped[0]) remove(dropped);
+	if (i == IMPORT_SWAPS) QWL_TableFull("packs an import moves (IMPORT_SWAPS)", IMPORT_SWAPS);
+	return i < IMPORT_SWAPS;
+}
+
+// Theirs (path) where another file is (dst), that one out of the way first,
+// and back should theirs not come in. A pack: staged beside it.
+static qbool BringOver(const bring_t *b, const char *path, const char *dst, int64_t size)
+{
+	char other[MAX_OSPATH];
+	if (b->rule->kind == QWL_IMPORT_PACKS) {
+		if (snprintf(other, sizeof(other), "%s" IMPORT_STAGED, dst) >= (int)sizeof(other)) return false;
+		remove(other);   // (an earlier copy's: this one's instead)
+		if (!Bring(b, path, other, size)) return false;
+		if (SwapLater(b->job, dst, other)) return true;
+		remove(other);
+		return false;
+	}
+	if (!AsidePath(b->job, dst, other, sizeof(other)) || !QWLI_MoveNew(dst, other)) return false;
+	if (Bring(b, path, dst, size)) {
+		Tally(b->job->gen, &im.aside);
+		return true;
+	}
+	QWLI_MoveNew(other, dst);   // (can't be: it's whole where it went, under before_import)
 	return false;
 }
 
@@ -431,6 +540,7 @@ static qbool Bring_File(void *ctx, const char *path, const char *rel, int64_t si
 	bring_t *b = (bring_t *)ctx;
 	char dst[MAX_OSPATH];
 	int gen = b->job->gen;
+	qbool there;
 
 	want_t w = Want(b->rule, rel);
 	if (SDL_AtomicGet(&im_cancel) || QWL_Pool_Quitting()) return false;
@@ -440,23 +550,64 @@ static qbool Bring_File(void *ctx, const char *path, const char *rel, int64_t si
 		Tally(gen, &im.failed);
 		return true;
 	}
-	if (!b->job->replace && QWLI_Exists(dst)) {   // (anything there, readable or not: kept)
+	there = QWLI_Exists(dst);   // (anything there, readable or not)
+	if (there && (!b->job->replace || b->rule->kind == QWL_IMPORT_GAME || SameBytes(path, dst, b->buf))) {   // (a pak0 is a pak0)
 		Tally(gen, &im.kept);
 		Progress(gen, size);
 		return true;
 	}
-	if (b->rule->share && !b->job->replace && QWLI_Share(path, dst)) {
-		Tally(gen, &im.linked);
-		Progress(gen, size);
-		return true;
-	}
-	if (!CopyWhole(gen, path, dst, b->buf, b->job->replace)) {
+	if (there ? !BringOver(b, path, dst, size) : !Bring(b, path, dst, size)) {
 		Tally(gen, &im.failed);
 		return true;
 	}
-	Tally(gen, &im.copied);
 	if (MainConfig(b->rule, rel) && !b->job->config_here) ConfigIn(gen);
 	return true;
+}
+
+// How the game looks and sounds: the kinds another Quake's files left here would hide theirs in.
+static qbool IsLook(qwl_import_kind_t k)
+{
+	return k == QWL_IMPORT_SKINS || k == QWL_IMPORT_TEXTURES || k == QWL_IMPORT_MODELS || k == QWL_IMPORT_SOUNDS || k == QWL_IMPORT_HUD;
+}
+
+// A file here that their install hasn't got: out of the way (one of ours stays).
+static qbool Clear_File(void *ctx, const char *path, const char *rel, int64_t size)
+{
+	const bring_t *b = (const bring_t *)ctx;
+	char theirs[MAX_OSPATH], to[MAX_OSPATH];
+	int gen = b->job->gen;
+	(void)size;
+	if (SDL_AtomicGet(&im_cancel) || QWL_Pool_Quitting()) return false;
+	if (Want(b->rule, rel) != WANT_YES) return true;
+	if (snprintf(to, sizeof(to), "%s/%s", b->rule->dir, rel) >= (int)sizeof(to)) return true;
+	if (QWLI_Resolve(b->job->from, to, theirs, sizeof(theirs))) return true;   // theirs too
+	if (b->rule->kind == QWL_IMPORT_PACKS) {
+		if (!SwapLater(b->job, path, "")) Tally(gen, &im.failed);
+	}
+	else if (AsidePath(b->job, path, to, sizeof(to)) && QWLI_MoveNew(path, to)) Tally(gen, &im.aside);
+	else Tally(gen, &im.failed);
+	return true;
+}
+
+// Theirs in: what's still here of another Quake's that would hide them moved
+// out of the way, in each look they brought some of (what the game only
+// reads: never locs). The packs go when packs were picked and any look came;
+// id1's stay, they hold maps.
+static void ClearTheWay(bring_t *b)
+{
+	const copy_job_t *job = b->job;
+	char dir[MAX_OSPATH];
+	qbool looks = false;
+	int i;
+	for (i = 0; i < QWL_IMPORT_KINDS; i++) looks |= IsLook((qwl_import_kind_t)i) && job->want[i] && job->has[i];
+	for (i = 0; i < NUM_RULES && !SDL_AtomicGet(&im_cancel) && !QWL_Pool_Quitting(); i++) {
+		const rule_t *r = &rules[i];
+		qbool packs = r->kind == QWL_IMPORT_PACKS && looks && strcmp(r->dir, "id1") != 0;
+		if (!job->want[r->kind] || !(packs || (IsLook(r->kind) && r->share && job->has[r->kind]))) continue;
+		if (!QWLI_Resolve(job->to, r->dir, dir, sizeof(dir)) || !QWLI_IsDir(dir)) continue;
+		b->rule = r;
+		QWLI_Walk(dir, r->deep, Clear_File, b);
+	}
 }
 
 static int Copy_Job(void *p)
@@ -477,6 +628,7 @@ static int Copy_Job(void *p)
 		b.rule = &rules[i];
 		QWLI_Walk(dir, rules[i].deep, Bring_File, &b);
 	}
+	if (job->replace) ClearTheWay(&b);
 	free(b.buf);
 	SDL_LockMutex(im_lock);
 	if (job->gen == im.gen) {   // (cancelled too: what was copied is in)
@@ -494,7 +646,13 @@ qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
 	copy_job_t *job;
 	int gen, i;
 	int64_t total = 0;
+	time_t now = time(NULL);
+	struct tm *tm;
 	if (!(job = (copy_job_t *)calloc(1, sizeof(*job)))) return false;
+	// qwl-check: allow localtime ; the engine's side (LocalTm is the screen's): main thread, NULL checked
+	if (!(tm = localtime(&now)) || !strftime(job->aside, sizeof(job->aside), IMPORT_ASIDE, tm)) {
+		strlcpy(job->aside, IMPORT_ASIDE_ANY, sizeof(job->aside));
+	}
 	if (!Begin(QWL_IMPORT_COPYING, &gen)) {
 		free(job);
 		return false;
@@ -503,11 +661,13 @@ qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
 	strlcpy(job->from, im.picked, sizeof(job->from));
 	for (i = 0; i < QWL_IMPORT_KINDS; i++) {
 		job->want[i] = i == QWL_IMPORT_GAME || want[i];   // (the paks always)
+		job->has[i] = im.files[i] > 0;
 		if (job->want[i]) total += im.bytes[i];
 	}
 	im.total = total;
 	im.done = 0;
-	im.copied = im.linked = im.kept = im.skipped = im.failed = 0;
+	im.copied = im.linked = im.kept = im.skipped = im.failed = im.aside = 0;
+	strlcpy(im.aside_dir, job->aside, sizeof(im.aside_dir));
 	im.config_on = false;
 	SDL_UnlockMutex(im_lock);
 	job->gen = gen;
@@ -523,16 +683,49 @@ qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace)
 	return true;
 }
 
+// The packs waiting to move, moved: the one here out of the way, theirs in its
+// place (the one here back should that fail). The game holds its packs open,
+// so they're let go of first; the caller loads them again. Main thread.
+static void SwapPacks(void)
+{
+	static swap_t now[IMPORT_SWAPS];   // (large: not on the stack)
+	int n, i, moved = 0, failed = 0;
+	SDL_LockMutex(im_lock);
+	n = im_nswaps;
+	im_nswaps = 0;
+	memcpy(now, im_swaps, (size_t)n * sizeof(now[0]));
+	SDL_UnlockMutex(im_lock);
+	if (!n) return;
+	FS_UnloadPackFiles();
+	for (i = 0; i < n; i++) {
+		const swap_t *s = &now[i];
+		qbool gone = QWLI_MoveNew(s->here, s->aside);
+		if (gone && (!s->staged[0] || QWLI_MoveNew(s->staged, s->here))) {
+			moved++;
+			continue;
+		}
+		if (gone) QWLI_MoveNew(s->aside, s->here);   // (can't be: it's whole where it went)
+		if (s->staged[0]) remove(s->staged);
+		Com_Printf("&cf00qwl&r: import: couldn't move %s: what it holds still hides yours\n", s->here);
+		failed++;
+	}
+	SDL_LockMutex(im_lock);
+	im.aside += moved;
+	im.failed += failed;
+	SDL_UnlockMutex(im_lock);
+}
+
 void QWL_Import_Frame(void)
 {
 	qbool reload, config;
 	if (!im_lock || cls.state != ca_disconnected) return;   // (in a game: a reload reconnects it; after it, then)
 	SDL_LockMutex(im_lock);
-	reload = im_reload;
+	reload = im_reload && !im_busy;   // (a copy under way stages packs beside these: after it, then)
 	config = im_config;
-	im_reload = im_config = false;
+	if (reload) im_reload = im_config = false;
 	SDL_UnlockMutex(im_lock);
 	if (!reload) return;
+	SwapPacks();
 	FS_ReloadPackFiles();   // their paks and packs in, then what's drawn from them loaded again
 	if (config && QWL_Config_LoadNow(IMPORT_CONFIG)) return;   // (their config on, the client's own now: its restart)
 	Cbuf_AddText("vid_restart\n");   // (textures, skins, the charset)

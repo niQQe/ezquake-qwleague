@@ -67,6 +67,7 @@ typedef enum { ca_disconnected, ca_demostart, ca_connected, ca_onserver, ca_acti
 typedef struct { cactive_t state; } client_static_t;
 extern client_static_t cls;
 void   FS_ReloadPackFiles(void);
+void   FS_UnloadPackFiles(void);
 void   Cbuf_AddText(const char *text);
 int    Cmd_Argc(void);
 char  *Cmd_Argv(int i);

@@ -97,6 +97,7 @@ void FS_EnumerateFiles (char *match, int (*func)(char *, int, void *), void *par
 // and pk3s loaded again (files copied in while running: an import's), the game
 // dir kept. Call it not connected: it reconnects a game.
 void FS_ReloadPackFiles(void);
+void FS_UnloadPackFiles(void);   // QWLeague: the paks and packs let go of, till a reload (qwl_import.c)
 
 // TCP VFS file
 vfsfile_t *FS_OpenTCP(char *name);

@@ -15,6 +15,7 @@ char com_gamedir[MAX_OSPATH] = ".";
 int  qwl_test_table_full;   // QWL_TableFull calls seen (tests read it)
 double qwl_test_clock;      // added to the clock (qwl_test.h)
 int qwl_test_reloads;       // FS_ReloadPackFiles calls seen
+int qwl_test_unloads;       // FS_UnloadPackFiles calls seen
 char qwl_test_cbuf[256];    // what Cbuf_AddText was given, in turn (cut at its size)
 
 // The vertex normals an .mdl indexes, as r_aliasmodel.c defines them.
@@ -86,6 +87,7 @@ void COM_StripExtension(const char *in, char *out, int out_size)
 void Cmd_AddCommand(char *name, void (*fn)(void)) { (void)name; (void)fn; }
 client_static_t cls;   // (disconnected unless a test says)
 void FS_ReloadPackFiles(void) { qwl_test_reloads++; }
+void FS_UnloadPackFiles(void) { qwl_test_unloads++; }
 void Cbuf_AddText(const char *text) { strlcat(qwl_test_cbuf, text, sizeof(qwl_test_cbuf)); }
 int Cmd_Argc(void) { return 0; }
 char *Cmd_Argv(int i) { (void)i; return ""; }

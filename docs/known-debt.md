@@ -146,6 +146,12 @@ Counts are as of this file's last edit.
   (`cl_proxyaddr` is the route's only for the join's connect); prediction
   works either way.
 
+**Importing**
+- **Packs brought while in a game, the client then quit there,** are never
+  swapped in (`im_swaps`, `qwl_import.c`, lives in memory): the ones here
+  stay on, theirs left beside them as `.theirs`. Importing again puts it
+  right.
+
 **Voice on the game server**
 - **A late packet of the last talk spurt** (`qwl_voice_wire.c`) starts a run of
   its own and shifts the new spurt's frame numbers by one; a packet more than

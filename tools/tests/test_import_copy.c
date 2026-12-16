@@ -9,7 +9,8 @@ and packs a reload, held while in a game; a second COPY meanwhile keeps
 what's there, their config.cfg now coming as imported.cfg beside the one
 here, and the first's config load still owed;
 a frame mid-copy loses nothing owed; FIND sees an install in a usual place and never the game folder; the browse
-lists folders and knows the Quake ones.
+lists folders and knows the Quake ones. Over another Quake's files, theirs win
+when asked to, what would hide them moved out of the way whole.
 */
 
 #include "quakedef.h"
@@ -141,6 +142,79 @@ static void PickAndCopy(void)
 	CHECK(qwl_test_reloads == 1 && !strcmp(qwl_test_cbuf, "load config.cfg\n"));   // the config's restart, not a second
 }
 
+// What the file at rel in the game folder says ("" when it isn't there).
+static const char *Says(const char *rel)
+{
+	static char text[64];
+	char path[MAX_OSPATH * 2];
+	size_t n = 0;
+	FILE *f;
+	snprintf(path, sizeof(path), "%s/%s", game, rel);
+	if ((f = fopen(path, "rb"))) {
+		n = fread(text, 1, sizeof(text) - 1, f);
+		fclose(f);
+	}
+	text[n] = '\0';
+	return text;
+}
+
+// Another Quake's files here first, as an earlier import leaves them: theirs
+// win only when asked to, and then what would hide them is out of the way,
+// whole, under before_import; the packs not before the reload.
+static void ImportOverAnother(void)
+{
+	qbool want[QWL_IMPORT_KINDS] = { false };
+	qwl_import_status_t st;
+	char aside[MAX_OSPATH];
+	struct stat a;
+
+	Put(old, "qw/textures/wad/inv_rlaunch.png", "their icon");
+	Put(old, "qw/progs/v_rock2.mdl", "their model");
+	Put(old, "qw/same.pk3", "their pack");
+	Put(game, "qw/textures/wad/inv_rlaunch.tga", "another's icon");   // (the game takes it before a .png)
+	Put(game, "qw/progs/v_rock2.mdl", "another's model");
+	Put(game, "qw/models.pk3", "another's pack");
+	Put(game, "qw/same.pk3", "another's same");
+	Put(game, "qw/locs/dm2.loc", "a loc");
+	Put(game, "id1/gpl_maps.pk3", "maps");
+	Put(game, "qw/sound/x.wav", "a sound");               // (they have none: no look of theirs to hide)
+	want[QWL_IMPORT_TEXTURES] = want[QWL_IMPORT_MODELS] = want[QWL_IMPORT_PACKS] = want[QWL_IMPORT_HUD] = want[QWL_IMPORT_SOUNDS] = true;
+
+	CHECK(QWL_Import_Pick(old));
+	st = Await(QWL_IMPORT_SCANNING);
+	CHECK(st.state == QWL_IMPORT_SCANNED);
+	CHECK(QWL_Import_Copy(want, false));                 // kept, all of it
+	st = Await(QWL_IMPORT_COPYING);
+	QWL_Import_Frame();
+	CHECK(st.state == QWL_IMPORT_DONE && st.aside == 0 && qwl_test_unloads == 0);
+	CHECK(!strcmp(Says("qw/progs/v_rock2.mdl"), "another's model") && There("qw/textures/wad/inv_rlaunch.tga", &a) && There("qw/models.pk3", &a));
+
+	CHECK(QWL_Import_Copy(want, true));                  // theirs win
+	st = Await(QWL_IMPORT_COPYING);
+	CHECK(st.state == QWL_IMPORT_DONE && st.failed == 0 && st.aside == 2);
+	snprintf(aside, sizeof(aside), "%s/qw/progs/v_rock2.mdl", st.aside_dir);
+	CHECK(!strcmp(Says(aside), "another's model"));
+	CHECK(!strcmp(Says("qw/progs/v_rock2.mdl"), "their model") && !strcmp(Says("qw/textures/wad/inv_rlaunch.png"), "their icon"));
+	CHECK(!There("qw/textures/wad/inv_rlaunch.tga", &a));
+	CHECK(There("qw/models.pk3", &a) && !strcmp(Says("qw/same.pk3"), "another's same"));   // (open till the reload)
+	CHECK(QWL_Import_Copy(want, true));                  // again before it: the same packs wait, once each
+	QWL_Import_Frame();                                  // (under way or just done: never half of them)
+	st = Await(QWL_IMPORT_COPYING);
+	CHECK(st.state == QWL_IMPORT_DONE && st.failed == 0);
+	QWL_Import_Frame();
+	QWL_Import_Status(&st);
+	CHECK(qwl_test_unloads == 1 && st.aside == 2 && st.failed == 0);
+	CHECK(!There("qw/models.pk3", &a) && !strcmp(Says("qw/same.pk3"), "their pack") && !There("qw/same.pk3.theirs", &a));
+	CHECK(There("qw/locs/dm2.loc", &a) && There("id1/gpl_maps.pk3", &a) && There("qw/sound/x.wav", &a));
+	snprintf(aside, sizeof(aside), "%s/qw/same.pk3", st.aside_dir);
+	CHECK(!strcmp(Says(aside), "another's same"));
+
+	CHECK(QWL_Import_Copy(want, true));                  // again: all theirs already, nothing moves
+	st = Await(QWL_IMPORT_COPYING);
+	QWL_Import_Frame();
+	CHECK(st.state == QWL_IMPORT_DONE && st.aside == 0 && st.failed == 0 && st.copied == 0 && st.linked == 0 && qwl_test_unloads == 1);
+}
+
 static void FindAndList(void)
 {
 	qwl_import_dir_t dirs[QWL_IMPORT_DIRS];
@@ -184,6 +258,7 @@ int main(void)
 	QWL_Jobs_Start();
 	QWL_Import_Init();
 	PickAndCopy();
+	ImportOverAnother();
 	FindAndList();
 	return QWL_TEST_END();
 }

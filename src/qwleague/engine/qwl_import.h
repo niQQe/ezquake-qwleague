@@ -57,6 +57,8 @@ typedef struct {
 	int64_t room;                                 // free in the game folder (-1: unknown)
 	int64_t done, total;                          // bytes copied so far, of all
 	int     copied, linked, kept, skipped, failed;   // files: copied, shared (a link or a clone), there already, ours, not copied
+	int     aside;                                // files here that were in theirs' way, moved to...
+	char    aside_dir[MAX_QPATH];                 // ...this, under the game folder
 	char    why[QWL_IMPORT_WHY];                  // FAILED's reason
 	qbool   config_on;                            // their config.cfg came in as the client's own: on with the reload
 } qwl_import_status_t;
@@ -79,10 +81,12 @@ void  QWL_Import_Find(void);
 qbool QWL_Import_Pick(const char *path);
 
 // The picked install's kinds in want copied into the game folder (a job):
-// its paks always; a file there already kept unless replace; never one of
-// ours. When it's done the filesystem is reloaded and the video restarted
-// (QWL_Import_Frame: what's drawn from the new files loaded again). Their
-// config.cfg becomes the client's own when there's none here, put on with
+// its paks always; never one of ours. A file there already is kept, unless
+// replace: then theirs win, and what's in their way (another file of the name;
+// in the looks they bring, what they haven't got; packs too) is moved to
+// aside_dir, nothing deleted (the packs with the reload). When it's done the
+// filesystem is reloaded and the video restarted (QWL_Import_Frame: what's
+// drawn from the new files loaded again). Their config.cfg becomes the client's own when there's none here, put on with
 // the reload (config_on); beside one, it comes as imported.cfg and waits for
 // the player (cfg_load resets every setting). Never their autoexec.cfg.
 // False when nothing's picked or a job is running.
