@@ -22,7 +22,7 @@ flow's views read it.
 #define MS_QUEUES        16       // queues you can be in at once
 #define MS_WAIT_SECS     300.0    // off its server before its game started: KTX's k_match_join_deadline (the agent's 300; a per-map budget it doesn't renew)
 #define MS_FORFEIT_SECS  90.0     // ...after: KTX's k_match_forfeit_deadline (its default; the agent sets none)
-#define MS_LATE_DRAW     120.0f   // the draw come in with no vote seen here (the client restarted): its reveal this long gone, straight on to joining
+#define MS_LATE_DRAW     120.0f   // the draw come in with no vote seen here (a custom game's round): its reveal long gone, joined now
 #define MS_JOIN_MAX      30.0     // ...and joined this long after the draw at the latest (curtime: shown or not)...
 #define MS_JOIN_RETRY    10.0     // ...again every this long while it isn't (refused, or dropped before the game)...
 #define MS_JOIN_TRIES    3        // ...this many times in all, then why (Match_JoinError; ENTER in the lobby: again)
@@ -63,6 +63,7 @@ static int          token_for;              // the match whose token is in your 
 static char         spectator_was[8];       // ...and your own `spectator`, put back with it
 static int          ingame_session;         // the match whose server you've been in (the screen left for it once)...
 static double       left_at;                // ...when you last left its server (curtime; 0: you're on it)...
+static qbool        left_unseen;            // ...left before the client started (or you signed in): when isn't known...
 static qbool        left_before_start;      // ...and whether its game hadn't started yet then (KTX's waiting budget, not the forfeit)...
 static qwl_ktx_t    ingame_seen;            // ...its game as last seen from on its server...
 static double       wait_used;              // ...KTX's waiting budget spent off it before its game started, this map...
@@ -70,6 +71,8 @@ static char         wait_map[MAX_QPATH];    // ...(the map it's for)
 static int          away_for;               // the match whose way in you stepped out of (ESC, stalled): the box's RETURN, back
 static int          called_off_for;         // the match last seen called off (said once)...
 static double       called_off_at;          // ...since (curtime)
+static qbool        start_heard;            // the server's first word on you is in (the client started, or you signed in)...
+static int          start_match;            // ...the match you were in by it (0: none), till its status is known
 static int          ended_for;              // the series last seen over with its end's run off (from the game, or its word)...
 static double       ended_at;               // ...over since (curtime; 0: not yet)
 static int          over_for;               // the series whose end was seen in its game (its last map's intermission)
@@ -214,7 +217,8 @@ static void Server_Forget(void)
 
 // Once the draw's been shown (the lobby's reveal, then a moment of ENTERING
 // GAME) and the server's up: in, with the match's token. The vote not seen
-// here (the client back after it): at once. The reveal not drawn (the screen
+// here (a custom game's round): at once. (A match already on as the client
+// starts isn't joined here: Queue_LeftAlready.) The reveal not drawn (the screen
 // down, minimized): MS_JOIN_MAX after the draw at the latest, on the engine's
 // clock. Not in the game yet and not connected (refused, dropped): again,
 // every MS_JOIN_RETRY, MS_JOIN_TRIES in all; then why, for the lobby to say.
@@ -367,6 +371,34 @@ static void Queue_Played(void)
 	Queue_SeriesEnded();
 }
 
+// The server's first word on you since the client started (or you signed in):
+// the match you're in by it. Still on its way in (its vote, its spawning),
+// it's followed here like any other; its game on already, it's one you left
+// (Queue_Match): back in it only when you say so.
+static void Queue_FirstWord(void)
+{
+	if (!mm.heard) {
+		start_heard = false;
+		start_match = 0;
+		return;
+	}
+	if (!start_heard) start_match = mm.phase == QWL_MM_MATCH ? mm.session_id : 0;
+	start_heard = true;
+	if (mm.session_id != start_match || (mm.status != QWL_SS_NONE && mm.status != QWL_SS_ACTIVE)) start_match = 0;
+}
+
+// The match that was on already at the server's first word: in it, off its
+// server, as if left just now, but for when; the screen on PLAY, with REJOIN.
+static void Queue_LeftAlready(void)
+{
+	start_match = 0;
+	if (ingame_session == mm.session_id || Queue_OnServer(&mm)) return;   // (its state kept over a reload)
+	ingame_session = mm.session_id;
+	left_at = curtime;
+	left_unseen = true;
+	Match_Want(MATCH_WANT_ROOM);
+}
+
 // Its game on: on its server, in the match — the screen gone for the game
 // the first time (the intro, then the game; joined some other way, the game
 // as it is), back to the match from then on; off it, KTX's clock on you.
@@ -389,9 +421,10 @@ static qbool Queue_InGame(void)
 		wait_used = 0;
 	}
 	if (on) {
-		if (left_at && left_before_start) wait_used += curtime - left_at;   // back before the game: what it cost of the budget
+		if (left_at && left_before_start && !left_unseen) wait_used += curtime - left_at;   // back before the game: its cost
 		ingame_seen = Game_Ktx();
 		left_at = 0;
+		left_unseen = false;
 	}
 	if (!on && !left_at) { left_at = curtime; left_before_start = ingame_seen != KTX_LIVE; }   // left it: KTX's clock on you runs from now
 	Queue_Set(Q_INGAME);
@@ -447,6 +480,7 @@ static void Queue_Match(void)
 			break;
 		case QWL_SS_ACTIVE:
 			Queue_Drawn();
+			if (start_match == mm.session_id) Queue_LeftAlready();
 			if (Queue_InGame()) break;
 			Server_JoinWhenDrawn();
 			// fall through: not in yet — ENTERING GAME over the connecting
@@ -468,6 +502,7 @@ static void Queue_FromServer(void)
 {
 	int i, code;
 	QWL_API_Matchmaking(&mm);
+	Queue_FirstWord();
 	Queue_Played();
 	if (mm.phase == QWL_MM_OFF) {
 		if (mm.session_id && (mm.status == QWL_SS_ABORTED || mm.gone)) Queue_CalledOff();   // (declined, called off; gone: a 404)
@@ -829,20 +864,28 @@ qbool Match_OnServer(void)
 	return qstate == Q_INGAME && Queue_OnServer(&mm);
 }
 
+// In the match, off its server.
+qbool Match_Left(void)
+{
+	return qstate == Q_INGAME && left_at;
+}
+
 // Out of the match's server while it's on: seconds left before KTX calls it
 // (before its game started, its waiting budget: a no-show; after, the forfeit
 // of the map — its k_match_forfeit_deadline from when you left; a teammate's
-// "extend" adds time we don't see), -1 when you're on it.
+// "extend" adds time we don't see), -1 when you're on it, or left before the
+// client started (KTX's clock on you runs, from when isn't known).
 float Match_RejoinLeft(void)
 {
-	if (qstate != Q_INGAME || !left_at) return -1;
+	if (!Match_Left() || left_unseen) return -1;
 	return (float)max(0.0, (left_before_start ? MS_WAIT_SECS - wait_used : MS_FORFEIT_SECS) - (curtime - left_at));
 }
 
 // Off its server, `left` seconds to get back (Match_RejoinLeft, or what it
-// last said as it goes): what's at stake.
+// last said as it goes; -1: how long isn't known): what's at stake.
 const char *Match_RejoinSay(float left)
 {
+	if (left < 0) return "YOUR MATCH IS ON  -  REJOIN, OR YOUR TEAM MAY FORFEIT THE MAP";
 	return left > 0 ? va("YOU LEFT YOUR MATCH  -  REJOIN WITHIN %s OR %s", FmtClock(left),
 	                     left_before_start ? "IT'S CALLED OFF AS A NO-SHOW" : "YOUR TEAM FORFEITS THE MAP")
 	                : "TIME'S UP  -  YOUR TEAM MAY HAVE FORFEITED THE MAP";
@@ -1086,7 +1129,10 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, spectator_was);
 	PERSIST(p, ingame_session);
 	PERSIST(p, left_at);
+	PERSIST(p, left_unseen);
 	PERSIST(p, left_before_start);
+	PERSIST(p, start_heard);
+	PERSIST(p, start_match);
 	PERSIST(p, ingame_seen);
 	PERSIST(p, wait_used);
 	PERSIST(p, wait_map);

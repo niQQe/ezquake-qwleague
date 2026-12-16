@@ -337,6 +337,7 @@ void QWLA_MMBeat(json_t *r, double got)
 	qbool ended = mm.status == QWL_SS_FINISHED || mm.status == QWL_SS_ABORTED;
 	qbool over = sid == mm_declined || (sid == mm.session_id && ended);   // that one's done (the heartbeat may lag)
 	QWLA_CopyStr(r, "status", st, sizeof(st));
+	mm.heard = true;
 	mm.n_modes = 0;
 	json_array_foreach(json_object_get(r, "modes"), i, v) {
 		if (!json_is_string(v)) continue;

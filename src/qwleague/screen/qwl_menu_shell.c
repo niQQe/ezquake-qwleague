@@ -237,7 +237,7 @@ static float Draw_Account(void)
 #define IM_DOT       7       // the red dot's radius
 static void Draw_PlayInMatch(qwl_rect_t plate)
 {
-	qbool off = Match_RejoinLeft() >= 0;
+	qbool off = Match_Left();
 	const char *what = off ? "REJOIN" : "IN MATCH";
 	qwl_text_t t = THead(34, COL_WHITE);
 	float pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * 7.0), tw, x, cy = plate.y + plate.h / 2 - 2;
@@ -577,7 +577,7 @@ TRANSIENT static struct {
 	float k;               // how far in
 	double last;           // drawn then (UI_Now)
 	qwl_qstate_t shown;    // what it says (kept while it sinks away)...
-	double clock;          // ...the time it shows...
+	double clock;          // ...the time it shows (-1: none to show)...
 	int rows;              // ...and how many queues it lists
 	qbool gg;              // ...or (idle) the series over, its voice's minute after
 } qbox = { 0, 0, Q_IDLE, 0, 0, false };
@@ -587,7 +587,7 @@ static const char *Qb_InGame(void)
 {
 	int mn, a, b;
 	qwl_ktx_t ph = Match_GamePhase(&mn, &a, &b);
-	if (Match_RejoinLeft() >= 0) return "LEFT  -  REJOIN";
+	if (Match_Left()) return "LEFT  -  REJOIN";
 	return ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "COUNTDOWN" : ph == KTX_LIVE ? va("LIVE  -  %d MIN LEFT  -  %d : %d", mn, a, b) : "IN MATCH";
 }
 
@@ -650,7 +650,12 @@ void Draw_QueueBox(void)
 
 	qbox.k = UI_Ease(qbox.k, s != Q_IDLE || gg >= 0 ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
-	if (s != Q_IDLE) { qbox.shown = s; qbox.gg = false; qbox.clock = Match_RejoinLeft() >= 0 ? Match_RejoinLeft() : Match_QueueClock(); qbox.rows = n; }
+	if (s != Q_IDLE) {
+		qbox.shown = s;
+		qbox.gg = false;
+		qbox.clock = Match_Left() ? Match_RejoinLeft() : Match_QueueClock();
+		qbox.rows = n;
+	}
 	else if (gg >= 0) { qbox.shown = Q_IDLE; qbox.gg = true; qbox.clock = gg; qbox.rows = 0; }
 	qbox_r.h = 0;
 	if (qbox.k < 0.01f || (qbox.shown == Q_IDLE && !qbox.gg)) return;
@@ -666,10 +671,10 @@ void Draw_QueueBox(void)
 	// the head: the time (found: left to ready up), what's happening, the button
 	kt.track = 0.3f;
 	nt.track = 0.25f;
-	if (s == Q_INGAME && Match_RejoinLeft() >= 0) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
-	UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
+	if (Match_Left()) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
+	if (qbox.clock >= 0) UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
 	{
-		float x = r.x + QB_PAD + UI_TextWidth(tt, "00:00") + 16, o, pk;
+		float x = r.x + QB_PAD + (qbox.clock >= 0 ? UI_TextWidth(tt, "00:00") + 16 : 0), o, pk;
 		qbool pinging = qbox.shown == Q_SEARCHING && Match_Pinging(&pk);   // (the search's first second or two: your ping to the servers)
 		cap = UI_CapHeight(kt);
 		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(UI_AnimTime() * 4.2)) : 1.0f);

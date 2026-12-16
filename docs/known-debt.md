@@ -45,7 +45,7 @@ Counts are as of this file's last edit.
   that state (§1: no `extern` globals), to be done, and seen working, the
   next time that code is worked on (a new file means a `CMakeLists.txt`
   change: batch it):
-  - `match/qwl_match_state.c` (~1090) holds the match's state and joining
+  - `match/qwl_match_state.c` (~1140) holds the match's state and joining
     its server. "Its server" (`Server_Join`, `Server_Forget`,
     `Server_JoinWhenDrawn`) reads the snapshot, the state and the join's
     counters (`join_tries`, `drawn_at` ...): `qwl_match_state_server.c` once

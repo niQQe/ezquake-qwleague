@@ -100,8 +100,9 @@ static void Preload_Startup(void)
 // entry points
 
 // In your match, the screen up for the first time on one of its maps (ESC,
-// the way into the game, the views after a map): PLAY, the match on it, with
-// no sound over the game's. Up again on that map, it's where you left it.
+// the way into the game, the views after a map; or it on already as the
+// client starts): PLAY, the match on it, with no sound over the game's. Up
+// again on that map, it's where you left it.
 static void Land_OnMatch(void)
 {
 	int mine;
@@ -290,6 +291,10 @@ void Menu_QWLeague_Frame(void)
 			break;
 		case MATCH_WANT_SCREEN:
 			if (!up) M_EnterMenu(m_qwleague);
+			break;
+		case MATCH_WANT_ROOM:   // (a match you left, on as the client starts: its room, REJOIN on it)
+			if (!up) M_EnterMenu(m_qwleague);
+			Land_OnMatch();
 			break;
 		case MATCH_WANT_GAME:
 			if (up && !Outcome_Up()) M_LeaveMenus();   // (a match called off, told: the screen stays till it's read)

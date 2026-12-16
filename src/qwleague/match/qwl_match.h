@@ -59,7 +59,9 @@ typedef enum { KTX_NONE, KTX_WARMUP, KTX_COUNTDOWN, KTX_LIVE } qwl_ktx_t;       
 #define MATCH_BASES    5       // the modes PLAY shows across the top: the solo ones (qwl_modes 0..4)
 #define MATCH_QUICK 0x100   // a queue code: its mode (qwl_modes), this set for the mode's Quick Play queue (qwl_mode_t.quick_play's)
 #define MATCH_MODE_AIM 1       // (qwl_modes: AIM, its glyph its name)
-typedef enum { MATCH_WANT_NONE, MATCH_WANT_GAME, MATCH_WANT_SCREEN, MATCH_WANT_FOUND } qwl_match_want_t;   // what the screen's asked to do: go (to the game), come up, come up over everything (a match found)
+// What the screen's asked to do: go (to the game), come up, come up on PLAY
+// with the match on it, come up over everything (a match found).
+typedef enum { MATCH_WANT_NONE, MATCH_WANT_GAME, MATCH_WANT_SCREEN, MATCH_WANT_ROOM, MATCH_WANT_FOUND } qwl_match_want_t;
 qwl_match_want_t Match_Think(void);              // every frame: what the screen should do
 qbool        Match_Command(const char *name);    // qwl_mock, qwl_intro, qwl_abort (qwl_match_mock.c)
 void         Match_Persist(qwl_persist_t *p);
@@ -124,7 +126,8 @@ float        Match_ModeArtTime(qwl_art_clock_t *c, int key, qbool hot);
 void         Match_PrefetchModeArt(void);
 // in the game
 qbool        Match_OnServer(void);               // in the match and on its server now...
-float        Match_RejoinLeft(void);             // ...off it: seconds left before KTX calls it (-1: on it)...
+qbool        Match_Left(void);                   // ...or off it, left...
+float        Match_RejoinLeft(void);             // ...seconds left then before KTX calls it (-1: on it, or not known)...
 qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game (live: minutes left), the frags
 const qwl_live_t *Match_Series(int *mine);       // ...the match as a series being played (ACTIVE GAMES'), *mine your side's team (NULL: not in one)
 qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)

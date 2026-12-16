@@ -1368,7 +1368,7 @@ static void Heartbeat(void)
 	CHECK(m.phase == QWL_MM_OFF && m.server[0]);
 
 	Beat("{\"status\":\"matched\",\"session_id\":4242,\"modes\":[\"2on2\"]}", &m);   // (the heartbeat lagging: it's over)
-	CHECK(m.phase != QWL_MM_MATCH);
+	CHECK(m.phase != QWL_MM_MATCH && m.heard);
 	Beat("{\"status\":\"waiting\",\"modes\":[\"1on1\",\"2on2\"],\"joined_at\":1763560090,\"now\":1763560100}", &m);
 	CHECK(m.phase == QWL_MM_QUEUED && m.n_modes == 2 && fabs(m.searching_since - 990) < 0.5);
 	CHECK_STR(m.modes[1], "2on2");

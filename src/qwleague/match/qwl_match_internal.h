@@ -84,7 +84,7 @@ float        Match_StateAge(void);             // seconds in where you stand, as
 int          Match_QueueCode(int i);           // queue i you're in (-1: none)
 void         Match_Want(qwl_match_want_t w);   // the screen asked to do w on the next frame (the highest asked wins)
 int          Match_ContinentWaiting(int code, const char *continent);   // a queue's searching on a continent
-const char  *Match_RejoinSay(float left);      // off the match's server, `left` seconds to get back (Match_RejoinLeft): what's at stake
+const char  *Match_RejoinSay(float left);      // off the match's server: what's at stake (left: Match_RejoinLeft's; -1 not known)
 const char  *Match_JoinError(void);            // why the match's server couldn't be joined ("": nothing wrong)
 const char  *Match_Stalled(void);              // the way in stalled: why, ESC stepping out of it ("": going as it should)...
 void         Match_StepAway(void);             // ...out of it, its modal down (the queue box's RETURN: Match_QueueAct)

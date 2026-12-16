@@ -58,6 +58,7 @@ typedef struct { char key[QWL_MM_ROUTE_KEY], label[32], addr[64]; int ms; } qwl_
 typedef struct {
 	qwl_mm_phase_t phase;
 	int    gen;                              // bumped on every change
+	qbool  heard;                            // the heartbeat's answered since you signed in (else nothing here is its word)
 	char   modes[QWL_MM_MODES][16];          // the search the server holds...
 	int    n_modes;
 	qbool  search_quick_play;                // ...in Quick Play's pool (else the ladder's)

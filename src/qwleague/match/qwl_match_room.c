@@ -911,7 +911,7 @@ void Room_Draw(void)
 	int mine, games, first, shown, k, mins, ours_on, theirs_on, frags[2];
 	const qwl_live_t *g = Match_Series(&mine);
 	const qwl_roster_t *ro = Match_Roster();
-	float t = PageClock(), cx = CW / 2, rejoin = Match_RejoinLeft(), sides, ch, gh, cw, tw, gap, right;
+	float t = PageClock(), cx = CW / 2, sides, ch, gh, cw, tw, gap, right;
 	qwl_ktx_t ph = Match_GamePhase(&mins, &ours_on, &theirs_on);
 	qwl_text_t tt = THead(50, COL_WHITE), num = THead(50, Match_SideColor(false)), dash = THead(50, COL_FG_DIM);
 	qwl_rect_t mode;
@@ -965,8 +965,8 @@ void Room_Draw(void)
 	// under them, in the frame upside down: where the game stands
 	if (L.said) {
 		float e = ArriveIn(t, ROOM_STEP * (2 + shown), ROOM_IN_T), old = PushAlpha(e);
-		qwl_text_t sub = TLabel(16, rejoin >= 0 || Match_Refused()[0] ? COL_LOSS : COL_FG_2);
-		const char *say = rejoin >= 0 ? Match_RejoinSay(rejoin)   // (first: off the server, the forfeit's clock is running)
+		qwl_text_t sub = TLabel(16, Match_Left() || Match_Refused()[0] ? COL_LOSS : COL_FG_2);
+		const char *say = Match_Left() ? Match_RejoinSay(Match_RejoinLeft())   // (first: off the server, the forfeit's clock is running)
 		                : Match_Refused()[0] ? UI_Upper(Match_Refused())   // the server said no to something you did here (a swap ...)
 		                : ph == KTX_WARMUP ? "WARMUP  -  READY UP WHEN YOU'RE SET"
 		                : ph == KTX_COUNTDOWN ? "THE MATCH IS STARTING"
