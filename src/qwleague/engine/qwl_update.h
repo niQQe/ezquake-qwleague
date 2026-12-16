@@ -38,6 +38,7 @@ typedef struct {
 	char    version[41];     // the release it's fetching or has ready ("" none)
 	int64_t done, total;     // FETCHING: its bytes so far, of all
 	char    why[128];        // FAILED's reason
+	char    other[41];       // OFF, a build that doesn't update itself: the newest release, when it's not this one ("" else)
 	qbool   required;        // the server said this client is old (a 426, a release published): tried till it's in
 	qbool   at_start;        // the check is the one at start (QWL_Update_Check): nothing to lose, the screen shows each step
 	qbool   go;              // ...or the player said update (QWL_Update_Go): the screen shows each step too, then it restarts
@@ -64,7 +65,9 @@ void QWL_Update_Report(void);
 // QWL_UPDATE_BOOTSTRAP), never a dev folder or build. Main thread, at start.
 // Whenever the server says this client is old later on (QWL_Update_Required)
 // it's asked again, but a newer one found then is only AVAILABLE: the player
-// is told, and it's fetched when they say (QWL_Update_Go).
+// is told, and it's fetched when they say (QWL_Update_Go). A dev folder or
+// build only looks which release is the newest, then and at each release's
+// event: one of another commit than its own is said (the status' other).
 void QWL_Update_Check(void);
 
 // The player said update (the lock's UPDATE AND RESTART): the newest release

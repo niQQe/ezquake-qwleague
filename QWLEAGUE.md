@@ -732,7 +732,9 @@ themselves in the client-files bucket as `files/<sha256>`, immutable.
 the bucket hasn't got, publishes the list, and writes the package's
 `qwleague_install.json`: the release it is. Only a game folder with that
 index updates; a dev folder has none, and a dev build (`QWL_HOT`), a shot
-pass and `qwl_update 0` never ask.
+pass and `qwl_update 0` never ask. The first two look which release is the
+newest instead, and toast when it's of another commit than theirs: at start,
+at each release, and on coming into a lobby or a match (`Nt_WatchBuild`).
 
 **Releasing is CI's,** as on the web: a push to `dev` publishes to the dev
 API, a merge of `dev` into `master` to prod (`client.yml`'s release job,

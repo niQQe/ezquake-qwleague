@@ -27,6 +27,7 @@ qwl_toast <n> toasts the n-th example.
 */
 
 #include "qwl_menu.h"
+#include "qwl_update.h"
 
 #define NT_MOCK_N 7
 #define NT_ROWS   (QWL_NOTIF_MAX + NT_MOCK_N)
@@ -484,6 +485,25 @@ static void Nt_WatchCustom(void)
 	nt_cl_removed_gen = o.removed_gen;
 }
 
+// A build that doesn't update itself and isn't the newest release: said when
+// that's known, and again each time you come into a lobby or a match, where
+// the others may be on another version. (After Nt_WatchLobby and
+// Nt_WatchCustom: their snapshots.)
+TRANSIENT static char  nt_build_said[41];   // the release last warned about...
+TRANSIENT static qbool nt_build_in;         // ...whether you were in a lobby or a match
+static void Nt_WatchBuild(void)
+{
+	qwl_update_status_t st;
+	qbool in = nt_lobby.status != QWL_CL_NONE || nt_mm.phase == QWL_MM_MATCH, came = in && !nt_build_in;
+	QWL_Update_Status(&st);
+	nt_build_in = in;
+	if (st.other[0] && (came || strcmp(st.other, nt_build_said))) {
+		Notify_Problem("This build isn't the newest release",
+		               va("%s is out, and this build doesn't update itself. The others may be on another version.", st.other));
+	}
+	strlcpy(nt_build_said, st.other, sizeof(nt_build_said));
+}
+
 // The feed: what came back with the examples (when they're in), newest
 // first, each row measured. Rebuilt only when either changes or the day
 // does (its sections are by day); what's new since the last look (and
@@ -828,6 +848,7 @@ void Notify_Draw(float dt)
 	Nt_WatchCustom();   // ...and a custom game's word...
 	Nt_WatchChallenges();   // ...and a tournament's challenges to you...
 	Nt_WatchLobby();        // ...and a lobby that wouldn't have you
+	Nt_WatchBuild();        // ...and a build that isn't the newest release
 	if (!Side_Draw(&nt_side, dt, Nt_Panel)) Nt_Toasts(dt);   // (the toasts while it's shut)
 }
 

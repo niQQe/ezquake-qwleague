@@ -140,6 +140,18 @@ static void Names(void)
 	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) CHECK(QWLU_PathOk(good[i]));
 }
 
+// A build against the newest release, by their commits: another's, its own,
+// or one of them naming none.
+static void Commits(void)
+{
+	CHECK(QWLU_OtherCommit("2026.12.16-e223dd84", "9235~ee5114a30"));
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", "9383~e223dd84b"));   // (one commit, cut at two lengths)
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", "0~000000000"));      // (a build that knows none: nothing to say)
+	CHECK(!QWLU_OtherCommit("2026.12.16", "9383~e223dd84b"));
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", ""));
+	CHECK(!QWLU_OtherCommit("", ""));
+}
+
 // A release event's platform: ours, another's, or data that isn't one.
 static void Event(void)
 {
@@ -159,6 +171,7 @@ int main(int argc, char **argv)
 	Rules();
 	Changed();
 	Names();
+	Commits();
 	Event();
 	return QWL_TEST_END();
 }

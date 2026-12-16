@@ -51,6 +51,11 @@ qbool QWLU_PathOk(const char *path);
 // release for `platform`; false for another's, or data that isn't one. Any thread.
 qbool QWLU_ReleaseFor(const char *json, const char *platform);
 
+// Whether a release's version ("<day>-<commit>") and a build's (VERSION,
+// "<revision>~<commit>") name two different commits, as far as both give it.
+// False when either names none (nothing to say then). Any thread.
+qbool QWLU_OtherCommit(const char *release, const char *build);
+
 // The files of `want` that `have` doesn't hold as they are (that path, that
 // hash; paths in any case): their indexes into want, into out (max of them).
 // Returns how many there are (past max: only max written). Any thread.

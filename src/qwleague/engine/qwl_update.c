@@ -28,8 +28,11 @@ Then the screen has the client quit and start itself again
 (QWL_Update_Restart), and that start puts the staged files in place before
 any archive is mounted (QWL_Update_Apply, from fs.c).
 
-Only an install updates: a dev folder has no index, and a dev build
-(QWL_HOT), a shot pass and qwl_update 0 never ask. On Linux the AppImage is
+Only an install updates, never a dev folder (no index, so it sends no
+version and the API never holds it to a release) or a dev build (QWL_HOT):
+they look which one is the newest instead (Look_Job), and the screen warns
+when it isn't what they were built from: a lobby may be on another version.
+A shot pass and qwl_update 0 never ask. On Linux the AppImage is
 read-only: its first start (AppRun's QWL_UPDATE_BOOTSTRAP) fetches the
 release's art into the game folder (~/.local/share/qwleague), which
 qwl_pack.c reads from then on (the folder has an index); a file already
@@ -65,6 +68,7 @@ extern char **environ;
 #define UPDATE_STAGED      ".new"                    // a file (and the index) fetched, not in place yet
 #define UPDATE_OLD_EXE     ".old"                    // the exe swapped out (Windows: removed the next start; elsewhere the next swap's)
 #define UPDATE_MANIFEST    ((size_t)1 << 20)         // the API's manifest at most (4096 files, ~500 KB)
+#define UPDATE_PATH        "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM   // ...where it is
 #define UPDATE_FILE_MAX    ((int64_t)1 << 31)        // a file fetched at most (the biggest is a few hundred MB)
 #define UPDATE_NOTES       8                         // what Apply has to say
 #define UPDATE_NOTE_LEN    160
@@ -705,8 +709,28 @@ static void RunningExe(check_job_t *job)
 #endif
 }
 
+// A build that doesn't update itself: the newest release, kept when it's of
+// another commit than this build (the status' other). No answer, or no
+// release yet: what was known stays.
+static int Look_Job(void *p)
+{
+	qwlu_release_t *want = (qwlu_release_t *)malloc(sizeof(*want));
+	char *text = (char *)malloc(UPDATE_MANIFEST + 1), why[128];
+	(void)p;
+	if (text) text[0] = '\0';   // (an empty answer writes nothing)
+	if (want && text && QWL_API_Get(UPDATE_PATH, text, UPDATE_MANIFEST + 1, why, sizeof(why)) == 200
+	    && QWLU_Parse(text, strlen(text), want, why, sizeof(why))) {
+		SDL_LockMutex(up_lock);
+		strlcpy(up.other, QWLU_OtherCommit(want->version, VERSION) ? want->version : "", sizeof(up.other));
+		SDL_UnlockMutex(up_lock);
+	}
+	free(want);
+	free(text);
+	return 0;
+}
+
 // A check of `kind` started (a job), when this is an install that updates:
-// false, nothing started, else.
+// false else (a dev build or folder only looks which release is the newest).
 static qbool Start(check_kind_t kind)
 {
 	const char *boot = getenv("QWL_UPDATE_BOOTSTRAP");
@@ -714,13 +738,16 @@ static qbool Start(check_kind_t kind)
 	check_job_t *job;
 	qbool installed;
 
-	if (UPDATE_DEV_BUILD || !up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
+	if (!up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
 	if (!GamePath(com_basedir, QWL_UPDATE_INDEX, "", index, sizeof(index))) return false;
 	installed = Exists(index);
-	if (!installed && !(boot && !strcmp(boot, "1"))) return false;   // not an install: a dev folder
+	if (UPDATE_DEV_BUILD || (!installed && !(boot && !strcmp(boot, "1")))) {   // not an install: a dev build or folder
+		QWL_Jobs_Run(Look_Job, NULL);   // (couldn't start: nothing said)
+		return false;
+	}
 	if (!(job = (check_job_t *)calloc(1, sizeof(*job)))) return false;
 	strlcpy(job->game, com_basedir, sizeof(job->game));
-	strlcpy(job->path, "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM, sizeof(job->path));
+	strlcpy(job->path, UPDATE_PATH, sizeof(job->path));
 	job->bootstrap = !installed;
 	job->fetch = kind != CHECK_ONLY;
 	RunningExe(job);

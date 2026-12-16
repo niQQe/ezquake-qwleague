@@ -54,8 +54,9 @@ Counts are as of this file's last edit.
     SHOOTING (`Draw_Shoot`, its clicks) shares the wait for a key, the rows,
     the field and the bind helpers with the other two: `qwl_page_setup_shoot.c`
     once those are a small interface of their own.
-  - `screen/qwl_notify.c` (~1000): its watchers (a custom game's invites,
-    the tournament challenges to you, a refused lobby join) are the seam to
+  - `screen/qwl_notify.c` (~1020): its watchers (a custom game's invites,
+    the tournament challenges to you, a refused lobby join, a build that
+    isn't the newest release) are the seam to
     a `qwl_notify_watch.c`.
   - `match/qwl_match_victory.c` (~1015): the play of the game's tag
     (`Potg_Draw`, `Pt_*`) and the lineup after a series (`Lu_*`) stand
