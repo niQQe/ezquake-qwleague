@@ -114,6 +114,31 @@ qbool QWL_Host_SkinIs32(const char *name);
 // cls.servername is the proxy's), into (dst, n). Main thread.
 void  QWL_Host_GameServer(char *dst, size_t n);
 
+// Your match's server and the qwfwd proxy it's joined through (host:port, as
+// they're connected to; copied; "" none), told by the match as it joins and as
+// it lets the server go. On it or headed for it (through that proxy or your
+// own too), the client offers the server CSQC whatever cl_pext_csqc says
+// (cl_main.c's CL_SupportedFTEExtensions): an antilag match's weapon
+// prediction is a csprogs.dat the server sends. It's code the client runs, so
+// no other server or local game is offered it by this; a demo only as below.
+// SayNoPrediction: the server has one and cl_download_csprogs 0 keeps it from
+// being fetched, said to the player on their match's server (csqc_client.c).
+// Main thread.
+void  QWL_Host_SetMatchServer(const char *server, const char *proxy);
+qbool QWL_Host_OnMatchServer(void);
+void  QWL_Host_SayNoPrediction(void);
+
+// A demo recorded in your match holds data only its csprogs.dat can read.
+// KeepMatchModule: the server's module has loaded from `loaded` (a path in the
+// game's folder); on your match's server, when that's the engine's own copy of
+// the one it names, it's marked as a match's (an empty file beside it).
+// DemoModuleOurs: the demo playing (one you recorded: not an MVD, not QTV)
+// names a module marked so, and may run that copy, and no other, without
+// cl_pext_csqc. Both go by the serverinfo's *csprogs and *csprogssize
+// (csqc_client.c calls them). Main thread.
+void  QWL_Host_KeepMatchModule(const char *loaded);
+qbool QWL_Host_DemoModuleOurs(void);
+
 // The crosshair pictures there are, by name (what `crosshairimage` takes),
 // sorted, each once: crosshairs/ .png, .tga, .jpg anywhere the game finds
 // one (ezquake/, the game's folder, paks and pk3s). At most max, a console

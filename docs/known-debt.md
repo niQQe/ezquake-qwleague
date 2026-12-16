@@ -61,6 +61,9 @@ Counts are as of this file's last edit.
     (`Potg_Draw`, `Pt_*`) and the lineup after a series (`Lu_*`) stand
     apart from the sting and its word: `qwl_match_potg.c` and
     `qwl_match_lineup.c`, with the next `CMakeLists.txt` change.
+  - `engine/qwl_host.c` (~1120): your match's server and its CSQC module
+    (`QWL_Host_SetMatchServer` to `QWL_Host_DemoModuleOurs`) stand apart:
+    `qwl_match_csqc.c`, with the next `CMakeLists.txt` change.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.
@@ -134,6 +137,14 @@ Counts are as of this file's last edit.
   next map's server coming up, its demo playing, the screen held black till
   then, and must count on while nothing of it draws (`UI_Now` stands still
   then). Its motion is the waits', not an animation's.
+
+**Weapon prediction in a match**
+- **An antilag match's recorded demo played without its module** (on another
+  computer, or `csprogsvers/` emptied) stops on `Host_Error`, upstream's, with
+  no word on why: its data can't be skipped without the module.
+- **A typed `reconnect` in a match joined through a qwfwd proxy** goes direct
+  (`cl_proxyaddr` is the route's only for the join's connect); prediction
+  works either way.
 
 **Voice on the game server**
 - **A late packet of the last talk spurt** (`qwl_voice_wire.c`) starts a run of

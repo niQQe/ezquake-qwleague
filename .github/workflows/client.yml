@@ -81,7 +81,7 @@ jobs:
     name: Linux
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
-    container: debian:testing
+    container: public.ecr.aws/docker/library/debian:testing   # (Docker Hub turns shared runners away: 429)
     steps:
       - name: Packages
         run: |
@@ -109,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     container:
-      image: debian:bookworm
+      image: public.ecr.aws/docker/library/debian:bookworm
       options: --privileged
     steps:
       - name: Packages

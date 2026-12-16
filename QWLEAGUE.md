@@ -140,6 +140,20 @@ marked `QWLeague` where it sits:
   `glc_framebuffer.c` (declared in `qwl_warp.h`) through
   `src/glsl/qwl_warp.*.glsl` and `src/glsl/glc/glc_qwl_warp.*.glsl`, their
   programs and uniforms registered in `r_program.h` and `gl_program.c`.
+- **Weapon prediction in your match** (a behaviour change): `cl_main.c`'s
+  `CL_SupportedFTEExtensions` offers CSQC (`FTE_PEXT_CSQC`) on your match's
+  server (`QWL_Host_OnMatchServer`) as well as with `cl_pext_csqc` 1, which
+  stays the player's own. Antilag matches' weapon prediction is a
+  `csprogs.dat` the server sends, fetched before the client enters the game
+  (upstream's `CSQC_Client_PreBegin`). It's server code run in the client, so
+  it's for the address the API gave for your match and no other, from
+  `Server_Join` to `Server_Forget` (`qwl_match_state.c`), never for a local
+  game. A demo recorded there plays with that match's module: `csqc_client.c`
+  has it marked as it loads (`QWL_Host_KeepMatchModule`: a `.qwl` beside the
+  copy in `csprogsvers/`) and lets a demo naming a marked one run that copy
+  (`QWL_Host_DemoModuleOurs`), by its checksum. A server with no `csprogs.dat` (any other match) plays as
+  before, with nothing said. `csqc_client.c` calls `QWL_Host_SayNoPrediction`
+  where `cl_download_csprogs` 0 keeps an offered one from being fetched.
 - **The countdown's announcer:** `hud_centerprint.c`'s `SCR_CenterPrint` hands
   every centre print to `QWL_Host_CenterPrint` (`qwl_host.c`), which reads
   KTX's `Countdown: N` off it (`QWL_ParseCountdown`, `qwl_host_io.c`,

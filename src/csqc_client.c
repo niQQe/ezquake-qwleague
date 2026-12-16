@@ -25,6 +25,7 @@ PR1VM_UnLoad and removal of the commands.
 #include "qtv.h"
 #include "version.h"
 #include "hash.h"
+#include "qwl_host.h"   // QWLeague: your match's module
 
 // CSQC API level the engine reports to the module in CSQC_Init.
 #ifndef CSQC_API_VERSION
@@ -5947,6 +5948,7 @@ static void CSQC_Client_LoadModule(const char *path)
 	// A fresh module for this map: WorldLoaded/enablecsqc are this map's.
 	s_csqc.world_done = false;
 	s_csqc.enable_sent = false;
+	QWL_Host_KeepMatchModule(path);   // QWLeague: a demo of your match may run it
 	CSQC_Client_RunWorldLoaded();
 }
 
@@ -5969,10 +5971,12 @@ static qbool CSQC_Client_ResolveModule(void)
 	char path[MAX_QPATH];
 	char *crcend;
 	qbool anycsqc;
+	// QWLeague: a demo of your match runs that match's own module
+	qbool ours = (cls.fteprotocolextensions & ~cls.fteprotocolextensions_offered & FTE_PEXT_CSQC) && QWL_Host_DemoModuleOurs();
 
 	// The serverdata bit alone sets the wire layout. A module also needs the user's
 	// cl_pext_csqc, as offered on connect or sampled when playback started.
-	if (!(cls.fteprotocolextensions & cls.fteprotocolextensions_offered & FTE_PEXT_CSQC)) {
+	if (!(cls.fteprotocolextensions & cls.fteprotocolextensions_offered & FTE_PEXT_CSQC) && !ours) {
 		return true;
 	}
 
@@ -5990,7 +5994,7 @@ static qbool CSQC_Client_ResolveModule(void)
 		crc = 0;
 	}
 	if (cls.demoplayback) {
-		anycsqc = true;
+		anycsqc = !ours;   // QWLeague: ours by its checksum alone, never another local file
 	}
 
 	if (sizep <= 0 && !anycsqc) {
@@ -5998,6 +6002,13 @@ static qbool CSQC_Client_ResolveModule(void)
 	}
 
 	name = CSQC_Client_CsprogsName();
+
+	if (ours) {   // QWLeague: the marked copy, whole, or none
+		CSQC_Client_DlPath(path, sizeof(path), crc, sizep);
+		if (!CSQC_Client_ValidateFile(path, sizep, crc)) {
+			return true;
+		}
+	}
 
 	// The module is loaded fresh on every world entry; it is normally unloaded on
 	// leaving the world (CL_ClearState). Unload defensively for paths that skip
@@ -6034,6 +6045,7 @@ static qbool CSQC_Client_ResolveModule(void)
 
 	if (!cl_download_csprogs.value) {
 		Con_Printf("CSQC: not downloading %s (cl_download_csprogs 0)\n", name);
+		QWL_Host_SayNoPrediction();   // QWLeague: what that costs in your match
 		CSQC_Client_NotifyCSQC(false);
 		return true;
 	}

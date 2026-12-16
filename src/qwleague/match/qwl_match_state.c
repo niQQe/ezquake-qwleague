@@ -167,8 +167,9 @@ static const char *Server_Proxy(void)
 // for the connect, which reads it there and then, your own put straight back
 // in the same command (as it's a saved setting, a match's left in it would
 // outlive the match: a SAVE, a crash, the next connect); one that can't be
-// put in a command whole goes back as none. Your own `spectator` is kept, to
-// put back once the match is over (Server_Forget).
+// put in a command whole goes back as none. The engine's told it's your
+// match's server, to offer it CSQC, till Server_Forget. Your own `spectator`
+// is kept, to put back once the match is over (Server_Forget).
 static void Server_Join(void)
 {
 	const char *via = Server_Proxy(), *own = Cvar_String("cl_proxyaddr");
@@ -180,6 +181,7 @@ static void Server_Join(void)
 	if (!Server_Clean(own, ".:-@") || strlen(own) >= MAX_OSPATH) own = "";
 	if (!token_for) strlcpy(spectator_was, Cvar_String("spectator"), sizeof(spectator_was));
 	token_for = mm.session_id;
+	QWL_Host_SetMatchServer(mm.server, via);
 	joined_for = mm.session_id;
 	joined_real = curtime;
 	join_tries++;
@@ -197,12 +199,16 @@ static void Server_Forget(void)
 	const char *c;
 	char at[MAX_OSPATH];
 	qbool on = Queue_Live() && mm.phase == QWL_MM_MATCH && mm.session_id == token_for, elsewhere;   // its match still on
-	if (!token_for) return;
+	if (!token_for) {   // (a live reload that lost our state: the engine's lets go of it too)
+		QWL_Host_SetMatchServer("", "");
+		return;
+	}
 	QWL_Host_GameServer(at, sizeof(at));
 	elsewhere = at[0] && strcmp(at, mm.server) && strcmp(at, mm_played.server);   // on or headed for another (connecting: ca_disconnected)
 	if (cls.state >= ca_connected ? Queue_OnServer(&mm_played) || (on && Queue_OnServer(&mm)) : on && !elsewhere) return;
 	for (c = spectator_was; *c; c++) if (!isalnum((unsigned char)*c)) { spectator_was[0] = '\0'; break; }   // (only what a setting can be)
 	Cbuf_AddText(va("setinfo qwleague_token \"\"; setinfo qwl \"\"; spectator \"%s\"\n", spectator_was));
+	QWL_Host_SetMatchServer("", "");
 	token_for = 0;
 }
 
