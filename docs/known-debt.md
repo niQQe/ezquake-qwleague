@@ -135,6 +135,17 @@ Counts are as of this file's last edit.
   then, and must count on while nothing of it draws (`UI_Now` stands still
   then). Its motion is the waits', not an animation's.
 
+**Weapon prediction in a match**
+- **A demo you record yourself** (`record`, `match_auto_record`: off by
+  default) in an antilag match holds CSQC data, and plays back only with
+  `cl_pext_csqc 1`: without, it stops on `Host_Error` (upstream's rule; our
+  offer in matches makes it reachable without that setting). Demos aren't
+  offered CSQC by us, as that would run a module for any demo. The servers'
+  own demos (MVD) have none (`sv_mvd_csqc` 0).
+- **A typed `reconnect` in a match joined through a qwfwd proxy** goes direct
+  (`cl_proxyaddr` is the route's only for the join's connect); prediction
+  works either way.
+
 **Voice on the game server**
 - **A late packet of the last talk spurt** (`qwl_voice_wire.c`) starts a run of
   its own and shifts the new spurt's frame numbers by one; a packet more than

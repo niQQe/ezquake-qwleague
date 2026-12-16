@@ -39,6 +39,7 @@ See qwl_host.h.
 extern qbool sb_showscores, sb_showteamscores;
 extern float vid_gamma;
 extern int   menuwidth, menuheight;
+extern cvar_t cl_proxyaddr;         // cl_main.c's (no header has it)
 extern qbool connected_via_proxy;   // cl_main.c's (no header has it): the connection went through cl_proxyaddr
 typedef char host_keys_fit[QWL_HOST_KEYS == sizeof(keybindings) / sizeof(keybindings[0]) ? 1 : -1];
 
@@ -959,6 +960,43 @@ void QWL_Host_GameServer(char *dst, size_t n)
 		at = last ? last + 1 : prx;
 	}
 	strlcpy(dst, at, n);
+}
+
+static char match_server[MAX_OSPATH];   // your match's server ("" none)...
+static char match_proxy[MAX_OSPATH];    // ...and the proxy it's joined through ("" direct)
+
+void QWL_Host_SetMatchServer(const char *server, const char *proxy)
+{
+	strlcpy(match_server, server, sizeof(match_server));
+	strlcpy(match_proxy, proxy, sizeof(match_proxy));
+}
+
+// Whether the address the client talks to is one of the match's proxy and
+// your own (cl_proxyaddr's first hop: a typed reconnect goes through that).
+static qbool At_Proxy(void)
+{
+	const char *own = cl_proxyaddr.string;
+	size_t hop = strcspn(own, "@");
+	if (match_proxy[0] && !strcmp(cls.servername, match_proxy)) return true;
+	return hop > 0 && strlen(cls.servername) == hop && !strncmp(cls.servername, own, hop);
+}
+
+// By the address talked to first: connected_via_proxy and prx outlive their
+// connection when the next isn't `connect`'s (tcpconnect, a Qizmo's).
+qbool QWL_Host_OnMatchServer(void)
+{
+	char at[MAX_OSPATH];
+	if (!match_server[0] || cls.demoplayback || com_serveractive) return false;
+	if (!strcmp(cls.servername, match_server)) return true;
+	if (!connected_via_proxy || !At_Proxy()) return false;
+	QWL_Host_GameServer(at, sizeof(at));
+	return !strcmp(at, match_server);
+}
+
+void QWL_Host_SayNoPrediction(void)
+{
+	if (!QWL_Host_OnMatchServer()) return;
+	Com_Printf("&cf80Weapon prediction is off for this match:&r cl_download_csprogs is 0. Set it to 1 and reconnect to turn it on.\n");
 }
 
 void QWL_Host_Init(void)

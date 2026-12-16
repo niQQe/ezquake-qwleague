@@ -25,6 +25,7 @@ PR1VM_UnLoad and removal of the commands.
 #include "qtv.h"
 #include "version.h"
 #include "hash.h"
+#include "qwl_host.h"   // QWLeague: QWL_Host_SayNoPrediction
 
 // CSQC API level the engine reports to the module in CSQC_Init.
 #ifndef CSQC_API_VERSION
@@ -6034,6 +6035,7 @@ static qbool CSQC_Client_ResolveModule(void)
 
 	if (!cl_download_csprogs.value) {
 		Con_Printf("CSQC: not downloading %s (cl_download_csprogs 0)\n", name);
+		QWL_Host_SayNoPrediction();   // QWLeague: what that costs in your match
 		CSQC_Client_NotifyCSQC(false);
 		return true;
 	}

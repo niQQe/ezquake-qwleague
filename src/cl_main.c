@@ -559,7 +559,7 @@ unsigned int CL_SupportedFTEExtensions (void)
 	}
 
 #ifdef FTE_PEXT_CSQC
-	if (cl_pext_csqc.value)
+	if (cl_pext_csqc.value || QWL_Host_OnMatchServer())   // QWLeague: your match's server is always offered it (its weapon prediction)
 		fteprotextsupported |= FTE_PEXT_CSQC;
 #endif
 
