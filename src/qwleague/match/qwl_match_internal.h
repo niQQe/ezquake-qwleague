@@ -226,9 +226,8 @@ qwl_match_side_t Match_Side(qbool them);        // yours / theirs: a clan's name
 const char *Match_MockSideName(qbool them);     // ...a mocked team game's, by name (qwl_mock's result)
 const char *Match_WatchedSideName(const qwl_live_t *w, int team);   // ...a watched game's side 1 / 2: its clan's, RED / BLUE ("": a duel's)
 color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
-// ...on the match's server: a player of the session's by their name in the
-// game, your team's name there (KTX's), whether player slot i is on your side
-const qwl_mm_player_t *Match_SessionPlayer(const qwl_mm_t *mt, const char *name);
+// ...on the match's server: your team's name there (KTX's), whether player
+// slot i is on your side (who's in it: Match_SlotPlayer, qwl_match.h)
 void  Match_KtxTeam(char *out, size_t n);
 qbool Match_SideOurs(const qwl_mm_t *mt, int i, const char *my_team);
 
@@ -303,6 +302,7 @@ float MatchFx_KitRadius(qwl_rect_t slot);   // ...its corners' radius (a talker'
 typedef enum { RC_FRAGS, RC_DEATHS, RC_DMG, RC_EWEP, RC_RA, RC_YA, RC_GA, RC_MH, RC_QUAD, RC_PENT, RC_RING, RC_COUNT } qwl_result_col_t;
 typedef struct {
 	char  name[40], avatar[64];
+	char  username[40];           // their account's ("": not one of the session's, a bot)
 	int   team, stat[RC_COUNT];   // team: 1 yours, 2 theirs; a stat -1: not known (not sent; frags always are, below 0 too)
 	int   top, bottom;            // their shirt and pants as the game has them (0-13; -1: not known)
 	qbool me;

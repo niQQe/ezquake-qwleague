@@ -129,6 +129,7 @@ qbool        Match_OnServer(void);               // in the match and on its serv
 qbool        Match_Left(void);                   // ...or off it, left...
 float        Match_RejoinLeft(void);             // ...seconds left then before KTX calls it (-1: on it, or not known)...
 qwl_ktx_t    Match_GamePhase(int *mins_left, int *ours, int *theirs);   // ...on it: its game (live: minutes left), the frags
+const qwl_mm_player_t *Match_SlotPlayer(const qwl_mm_t *mt, int i);   // ...who of mt's is in player slot i there (NULL: none, a bot)
 const qwl_live_t *Match_Series(int *mine);       // ...the match as a series being played (ACTIVE GAMES'), *mine your side's team (NULL: not in one)
 qbool        Match_Intro(float *t);              // the way into the game, while it runs (*t into it: the screen draws only it; Intro_Draw)
 qbool        Match_IntroKey(int key);            // ...a key while it runs (skips it)

@@ -208,12 +208,25 @@ color_t Match_SideColor(qbool them)
 	return Match_Side(them).top;
 }
 
-// A player of the session's by their name in the game (NULL: not on it, a bot).
-const qwl_mm_player_t *Match_SessionPlayer(const qwl_mm_t *mt, const char *name)
+// The session's player in slot i on the match's server: you in your own, the
+// others by the name the server holds them to (their in-game nick, the name
+// with none set): exactly it, else the same once plain (the server may have
+// touched it up).
+const qwl_mm_player_t *Match_SlotPlayer(const qwl_mm_t *mt, int i)
 {
+	player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
+	const char *there = Info_ValueForKey(pi->userinfo, "name");   // (whole: pi->name is cut at 15, a nick runs to 31)
+	const qwl_mm_player_t *alike = NULL;
 	int j;
-	for (j = 0; j < mt->n_players; j++) if (!strcasecmp(mt->players[j].name, name)) return &mt->players[j];
-	return NULL;
+	if (!there[0] || pi->spectator) return NULL;
+	for (j = 0; j < mt->n_players; j++) {
+		const qwl_mm_player_t *p = &mt->players[j];
+		const char *name = p->nick[0] ? p->nick : p->name;
+		if (p->me != (i == cl.playernum)) continue;
+		if (p->me || !strcmp(name, there)) return p;
+		if (!alike && Result_SameName(name, there)) alike = p;
+	}
+	return alike;
 }
 
 // Your team's name on the server (KTX's), into out.
@@ -232,7 +245,7 @@ qbool Match_SideOurs(const qwl_mm_t *mt, int i, const char *my_team)
 	const qwl_mm_player_t *sp;
 	int teamplay;
 	if (i == cl.playernum) return true;
-	if ((sp = Match_SessionPlayer(mt, pi->name))) return sp->team == mt->my_team;
+	if ((sp = Match_SlotPlayer(mt, i))) return sp->team == mt->my_team;
 	if (!QWL_ParseInt(Info_ValueForKey(cl.serverinfo, "teamplay"), INT_MIN, INT_MAX, &teamplay)) teamplay = 0;
 	return teamplay != 0 && my_team[0] && !strcmp(Info_ValueForKey(pi->userinfo, "team"), my_team);
 }

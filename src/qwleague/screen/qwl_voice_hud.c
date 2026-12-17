@@ -102,24 +102,6 @@ static qbool VoiceHud_Self(qwl_voice_state_t state)
 	return true;
 }
 
-// The game slot a match player stands in: the player there of exactly that
-// name, else one who reads the same once plain (the server may have touched
-// it up; a name all glyphs has no plain form); -1 none.
-static int VoiceHud_Slot(const char *name)
-{
-	char plain[48];
-	int i, alike = -1;
-	strlcpy(plain, QwPlain(name), sizeof(plain));
-	for (i = 0; i < MAX_CLIENTS; i++) {
-		player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
-		const char *there = Info_ValueForKey(pi->userinfo, "name");   // (whole: pi->name is cut at 15, a nick runs to 31)
-		if (!there[0] || pi->spectator) continue;
-		if (!strcmp(name, there)) return i;
-		if (alike < 0 && plain[0] && !strcasecmp(plain, QwPlain(there))) alike = i;
-	}
-	return alike;
-}
-
 // The slot's player on the end of peers (n so far): the match's p, or, not
 // known which of them it is (NULL), by their name in the game, under a user
 // id no account has. The new count.
@@ -133,24 +115,25 @@ static int VoiceHud_Put(qwl_voice_gpeer_t *peers, int n, int slot, const qwl_mm_
 	return n + 1;
 }
 
-// Your side of the match mm in the game, into peers: how many. You're in your
-// own slot, the others in the slot of their name there: their in-game nick when
-// they've set one. One not found by it (an API that doesn't send the nick, or
-// it's changed since the server came up) is the one slot of your team's left
-// over; with more than one left, they're listed by their names in the game.
+// Your side of the match mm in the game, into peers: how many. Each is in the
+// slot that's theirs (Match_SlotPlayer). One with none (an API that doesn't
+// send their in-game nick, or it's changed since the server came up) is the
+// one slot of your team's left over; with more than one left, they're listed
+// by their names in the game.
 static int VoiceHud_Side(const qwl_mm_t *mm, qwl_voice_gpeer_t *peers)
 {
-	const qwl_mm_player_t *unfound = NULL;
+	const qwl_mm_player_t *in[MAX_CLIENTS], *unfound = NULL;   // in: who's in each slot
 	qbool taken[MAX_CLIENTS] = { false };
 	int left[MAX_CLIENTS], nleft = 0, nunfound = 0, n = 0, i;
 	char team[MAX_INFO_KEY];
 
+	for (i = 0; i < MAX_CLIENTS; i++) in[i] = Match_SlotPlayer(mm, i);
 	for (i = 0; i < mm->n_players; i++) {
 		const qwl_mm_player_t *p = &mm->players[i];
-		int slot;
+		int slot = 0;
 		if (p->team != mm->my_team) continue;
-		slot = p->me ? cl.playernum : VoiceHud_Slot(p->nick[0] ? p->nick : p->name);
-		if (slot < 0 || taken[slot]) {
+		while (slot < MAX_CLIENTS && in[slot] != p) slot++;
+		if (slot == MAX_CLIENTS) {
 			unfound = p;
 			nunfound++;
 			continue;

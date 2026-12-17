@@ -140,7 +140,10 @@ qbool Result_FromGame(const qwl_mm_t *mt)
 			p->team = ours ? 1 : 2;
 			p->me = i == cl.playernum;
 			strlcpy(p->name, pi->name, sizeof(p->name));
-			if ((sp = Match_SessionPlayer(mt, pi->name))) strlcpy(p->avatar, sp->avatar, sizeof(p->avatar));
+			if ((sp = Match_SlotPlayer(mt, i))) {
+				strlcpy(p->username, sp->name, sizeof(p->username));
+				strlcpy(p->avatar, sp->avatar, sizeof(p->avatar));
+			}
 			for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;   // not sent to the client
 			p->stat[RC_FRAGS] = pi->frags;
 			p->top = pi->topcolor;
@@ -188,6 +191,7 @@ void Result_FromSession(const qwl_mm_t *mt)
 			p->team = k + 1;
 			p->me = sp->me;
 			strlcpy(p->name, sp->name, sizeof(p->name));
+			strlcpy(p->username, sp->name, sizeof(p->username));
 			strlcpy(p->avatar, sp->avatar, sizeof(p->avatar));
 			for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;   // not sent to the client
 			p->top = p->bottom = -1;
@@ -341,15 +345,23 @@ static const qwl_mr_map_t *Rs_ReportMap(const qwl_matchrep_t *mr, const char *ma
 	return NULL;
 }
 
-// What the report says of you (the result row `me`, by name): your QWLR for
+// Whether the report's player is the result row's: by their account, else (one
+// of them without it) by their name in the game, the row's cut at 15.
+static qbool Rs_ReportIs(const qwl_mr_player_t *m, const qwl_result_player_t *p)
+{
+	if (m->username[0] && p->username[0]) return !strcmp(m->username, p->username);
+	return Result_SameName(m->name, p->name);
+}
+
+// What the report says of you (the result row `me`): your QWLR for
 // the series, the server not having said it your rating's move, and (a
 // rated series: its points on the report) whether it was a placement game.
-static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const char *me)
+static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const qwl_result_player_t *me)
 {
 	int k;
 	for (k = 0; k < mr->player_count; k++) {
 		const qwl_mr_player_t *m = &mr->players[k];
-		if (!Result_SameName(m->name, me)) continue;
+		if (!Rs_ReportIs(m, me)) continue;
 		if (m->rating >= 0 && isfinite(m->rating)) r->qwlr = m->rating;
 		if (!mr->quick_play && m->elo_before > 0 && m->elo_after > 0) {
 			r->placement = !m->ranked;
@@ -372,8 +384,8 @@ qbool Result_ApplyReport(const qwl_matchrep_t *mr)
 	m = Rs_ReportMap(mr, r->map);
 	for (i = 0; i < r->n; i++) {
 		for (k = 0; m && k < m->player_count; k++)
-			if (Result_SameName(m->players[k].name, r->p[i].name)) Rs_ReportStats(&r->p[i], &m->players[k]);
-		if (r->p[i].me) Rs_ReportMine(r, mr, r->p[i].name);
+			if (Rs_ReportIs(&m->players[k], &r->p[i])) Rs_ReportStats(&r->p[i], &m->players[k]);
+		if (r->p[i].me) Rs_ReportMine(r, mr, &r->p[i]);
 	}
 	return true;
 }
@@ -392,10 +404,11 @@ static void Rs_MockSide(qwl_result_t *r, const qwl_matchrep_t *mr, int t, int as
 		p->team = as;
 		p->top = p->bottom = -1;
 		strlcpy(p->name, src[k].name, sizeof(p->name));
+		strlcpy(p->username, src[k].username, sizeof(p->username));
 		for (c = 0; c < RC_COUNT; c++) p->stat[c] = -1;
 		Rs_ReportStats(p, &src[k]);
 		for (j = 0; j < mr->player_count; j++)
-			if (Result_SameName(mr->players[j].name, p->name)) strlcpy(p->avatar, mr->players[j].avatar, sizeof(p->avatar));
+			if (Rs_ReportIs(&mr->players[j], p)) strlcpy(p->avatar, mr->players[j].avatar, sizeof(p->avatar));
 	}
 }
 
@@ -431,7 +444,7 @@ void Result_MockReport(const qwl_matchrep_t *mr, qbool won)
 	r->session = mr->session_id;
 	r->report = mr->id;
 	r->quick_play = mr->quick_play;
-	if (r->n_us) Rs_ReportMine(r, mr, r->p[0].name);
+	if (r->n_us) Rs_ReportMine(r, mr, &r->p[0]);
 	result_map[0] = '\0';
 }
 
