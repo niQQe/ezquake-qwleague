@@ -24,10 +24,10 @@
   "team1_name": "Team 1",
   "team2_name": "Team 2",
   "players": [
-    {"user_id": 11, "username": "Player 1", "avatar_id": "av-01", "cover_id": "", "country": "SE", "elo": 1612, "team": 1, "ready": true, "connected_at": 1763560110, "masked": false},
-    {"user_id": 12, "username": "Player 2", "avatar_id": "av-02", "cover_id": "cover-3", "country": "FI", "elo": 1580, "team": 1, "ready": true, "connected_at": null, "masked": false},
+    {"user_id": 11, "username": "Player 1", "ingame_nick": null, "avatar_id": "av-01", "cover_id": "", "country": "SE", "elo": 1612, "team": 1, "ready": true, "connected_at": 1763560110, "masked": false},
+    {"user_id": 12, "username": "Player 2", "ingame_nick": "\u00cd\u00e1te 2", "avatar_id": "av-02", "cover_id": "cover-3", "country": "FI", "elo": 1580, "team": 1, "ready": true, "connected_at": null, "masked": false},
     {"user_id": 13, "username": "Player 3", "avatar_id": "av-03", "cover_id": "", "country": "NO", "elo": 1599, "team": 2, "ready": true, "connected_at": 1763560105, "masked": false},
-    {"user_id": 14, "username": "Player 4", "avatar_id": "av-04", "cover_id": "", "country": "DK", "elo": 1630, "team": 2, "ready": false, "connected_at": null, "masked": true}
+    {"user_id": 14, "username": "Player 4", "ingame_nick": null, "avatar_id": "av-04", "cover_id": "", "country": "DK", "elo": 1630, "team": 2, "ready": false, "connected_at": null, "masked": true}
   ],
   "pool": ["dm2", "dm3", "dm4", "dm6", "aerowalk"],
   "vote_counts": {"dm2": {"picks": 1, "bans": 0}, "dm3": {"picks": 2, "bans": 1}, "dm4": {"picks": 0, "bans": 2}, "dm6": {"picks": 1, "bans": 0}, "aerowalk": {"picks": 0, "bans": 1}},

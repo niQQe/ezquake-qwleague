@@ -102,18 +102,22 @@ static qbool VoiceHud_Self(qwl_voice_state_t state)
 	return true;
 }
 
-// The game slot a match player stands in: the player of that name there (the
-// game's Quake bytes and the API's UTF-8 alike once plain); -1 none.
+// The game slot a match player stands in: the player there of exactly that
+// name, else one who reads the same once plain (the server may have touched
+// it up; a name all glyphs has no plain form); -1 none.
 static int VoiceHud_Slot(const char *name)
 {
 	char plain[48];
-	int i;
+	int i, alike = -1;
 	strlcpy(plain, QwPlain(name), sizeof(plain));
-	if (!plain[0]) return -1;
 	for (i = 0; i < MAX_CLIENTS; i++) {
-		if (cl.players[i].name[0] && !cl.players[i].spectator && !strcasecmp(plain, QwPlain(cl.players[i].name))) return i;
+		player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
+		const char *there = Info_ValueForKey(pi->userinfo, "name");   // (whole: pi->name is cut at 15, a nick runs to 31)
+		if (!there[0] || pi->spectator) continue;
+		if (!strcmp(name, there)) return i;
+		if (alike < 0 && plain[0] && !strcasecmp(plain, QwPlain(there))) alike = i;
 	}
-	return -1;
+	return alike;
 }
 
 // The slot's player on the end of peers (n so far): the match's p, or, not
@@ -130,10 +134,10 @@ static int VoiceHud_Put(qwl_voice_gpeer_t *peers, int n, int slot, const qwl_mm_
 }
 
 // Your side of the match mm in the game, into peers: how many. You're in your
-// own slot, the others in the slot of their name. The server names a player by
-// their in-game nick when they've set one, which the match doesn't carry: a
-// teammate not found by name is the one slot of your team's left over; with
-// more than one left, they're listed by their names in the game.
+// own slot, the others in the slot of their name there: their in-game nick when
+// they've set one. One not found by it (an API that doesn't send the nick, or
+// it's changed since the server came up) is the one slot of your team's left
+// over; with more than one left, they're listed by their names in the game.
 static int VoiceHud_Side(const qwl_mm_t *mm, qwl_voice_gpeer_t *peers)
 {
 	const qwl_mm_player_t *unfound = NULL;
@@ -145,7 +149,7 @@ static int VoiceHud_Side(const qwl_mm_t *mm, qwl_voice_gpeer_t *peers)
 		const qwl_mm_player_t *p = &mm->players[i];
 		int slot;
 		if (p->team != mm->my_team) continue;
-		slot = p->me ? cl.playernum : VoiceHud_Slot(p->name);
+		slot = p->me ? cl.playernum : VoiceHud_Slot(p->nick[0] ? p->nick : p->name);
 		if (slot < 0 || taken[slot]) {
 			unfound = p;
 			nunfound++;

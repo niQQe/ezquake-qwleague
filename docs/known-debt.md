@@ -96,6 +96,11 @@ Counts are as of this file's last edit.
   next art change.
 
 **Features**
+- **A player under an in-game nick has no portrait on the map's result** till
+  the report's in: `Match_SessionPlayer` (`qwl_match_roster.c`) looks for the
+  username, in the engine's name cut at 15. Their nick (`qwl_mm_player_t`) and
+  the whole name (the userinfo's), as `VoiceHud_Slot` compares them, would
+  find them.
 - **An approved draft sub can't join a fixture's lobby from its card**: the
   client doesn't read the subs listing (`GET /api/tournaments/<slug>/subs`,
   the web's `mySubTeam`), so the card offers JOIN LOBBY to the fixture's two
@@ -162,14 +167,14 @@ Counts are as of this file's last edit.
 - **`qwl_voice_anyserver 1` on a server with no league match** reports
   session 0, which the Voice Lab reads as the lab; a manual join of the lab
   or a match during a team game is left again the next frame, silently.
-- **A teammate's name with Quake bytes that look like UTF-8** (0xC2 / 0xC3
-  pairs) folds differently in `QwPlain` from the API's, so `VoiceHud_Slot`
-  misses them, as one under an in-game nick. One such teammate is found by
-  elimination (`VoiceHud_Side`); two or more are listed by their names in
-  the game, with no saved volume or mute, and their portraits say they're not
-  in voice: the match's data needs the nick to do better. A
-  status name is cut at 32 bytes, possibly inside a UTF-8 character (the
-  relay's roster has the same cut).
+- **Two or more teammates who changed their in-game nick after the match's
+  server came up** (it holds them to the one they had) aren't found by name
+  or by elimination (`VoiceHud_Side`): they're listed by their names in the
+  game, with no saved volume or mute, and their portraits say they're not in
+  voice. The same for two with any nick, on an API that doesn't send
+  `ingame_nick` with the match's players.
+- **A voice status name** is cut at 32 bytes, possibly inside a UTF-8
+  character (the relay's roster has the same cut).
 - **The minute after a league series** (`MATCH_GRACE`): while `vmain.match`
   is still set, any voice team server qualifies for game-server voice, so
   joining a public team game in that minute sends the mic to strangers. Not
