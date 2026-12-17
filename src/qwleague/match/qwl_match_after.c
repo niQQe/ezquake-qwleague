@@ -316,7 +316,8 @@ static struct {
 	qbool  late;             // the late one, from the progression: back there after
 	en_potg_t potg;          // its play of the game, as last looked
 	float  from, to;         // ...its window in its demo (seconds from the demo's start)
-	char   player[40];       // ...whose eyes
+	char   player[40];       // ...whose eyes...
+	int    user_id;          // ...their account (0 not known)
 	int    applied;          // the report's snapshot last applied (its gen)
 } en;
 TRANSIENT static qwl_highlights_t en_hl;   // (snapshots: fetched again after a reload)
@@ -448,6 +449,7 @@ static void En_Play(void)
 	en.from = max(0.0f, en_hl.demo_offset + en_hl.start - EN_LEAD);
 	en.to = en_hl.demo_offset + en_hl.end + EN_TAIL;
 	strlcpy(en.player, en_hl.player, sizeof(en.player));
+	en.user_id = en_hl.user_id;
 	QWL_Host_ShowScores(false);
 	Cbuf_AddText(va("disconnect\nplaydemo \"%s\"\n", d.path));
 	Match_Want(MATCH_WANT_SCREEN);
@@ -509,14 +511,14 @@ static void En_Load(void)
 	}
 }
 
-// Through its player's eyes (the demo's player by that name).
+// Through its player's eyes (the demo's player of their account).
 static void En_Track(void)
 {
 	int i;
 	if (curtime - en.tracked < EN_TRACK_EVERY) return;
 	en.tracked = curtime;
 	for (i = 0; i < MAX_CLIENTS; i++) {
-		if (cl.players[i].spectator || !Result_SameName(cl.players[i].name, en.player)) continue;
+		if (!Match_SlotIs(i, en.user_id, en.player)) continue;
 		if (!cl.spec_locked || cl.spec_track != i) Cbuf_AddText(va("track %d\n", cl.players[i].userid));
 		return;
 	}

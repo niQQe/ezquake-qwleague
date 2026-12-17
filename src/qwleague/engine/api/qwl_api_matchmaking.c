@@ -113,7 +113,6 @@ static void MM_Players(json_t *r, int me)
 		memset(p, 0, sizeof(*p));
 		p->user_id = QWLA_JInt(e, "user_id");
 		QWLA_CopyStr(e, "username", p->name, sizeof(p->name));
-		QWLA_CopyBytes(e, "ingame_nick", p->nick, sizeof(p->nick));
 		QWLA_CopyStr(e, "avatar_id", p->avatar, sizeof(p->avatar));
 		QWLA_CopyStr(e, "cover_id", p->cover, sizeof(p->cover));
 		QWLA_CopyStr(e, "country", p->country, sizeof(p->country));

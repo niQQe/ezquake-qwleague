@@ -227,7 +227,10 @@ const char *Match_MockSideName(qbool them);     // ...a mocked team game's, by n
 const char *Match_WatchedSideName(const qwl_live_t *w, int team);   // ...a watched game's side 1 / 2: its clan's, RED / BLUE ("": a duel's)
 color_t Match_SideColor(qbool them);            // ...its colour (the shirt's)
 // ...on the match's server: your team's name there (KTX's), whether player
-// slot i is on your side (who's in it: Match_SlotPlayer, qwl_match.h)
+// slot i is on your side (who's in it: Match_SlotPlayer, qwl_match.h); on a
+// stream or in a demo too: whether slot i is account user_id (0: not known),
+// by name when that can't be told
+qbool Match_SlotIs(int i, int user_id, const char *name);
 void  Match_KtxTeam(char *out, size_t n);
 qbool Match_SideOurs(const qwl_mm_t *mt, int i, const char *my_team);
 

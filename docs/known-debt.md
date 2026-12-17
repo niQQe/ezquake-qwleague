@@ -96,10 +96,6 @@ Counts are as of this file's last edit.
   next art change.
 
 **Features**
-- **The play of the game doesn't follow a player named past 15 characters in
-  the game:** `En_Track` (`qwl_match_after.c`) looks for the highlight's whole
-  name in the engine's, cut at 15. The userinfo's name is whole
-  (`Match_SlotPlayer` reads it).
 - **An approved draft sub can't join a fixture's lobby from its card**: the
   client doesn't read the subs listing (`GET /api/tournaments/<slug>/subs`,
   the web's `mySubTeam`), so the card offers JOIN LOBBY to the fixture's two
@@ -166,12 +162,11 @@ Counts are as of this file's last edit.
 - **`qwl_voice_anyserver 1` on a server with no league match** reports
   session 0, which the Voice Lab reads as the lab; a manual join of the lab
   or a match during a team game is left again the next frame, silently.
-- **Two or more teammates who changed their in-game nick after the match's
-  server came up** (it holds them to the one they had) aren't found by name
-  (`Match_SlotPlayer`) or by elimination (`VoiceHud_Side`): they're listed by
-  their names in the game, with no saved volume or mute, and their portraits
-  say they're not in voice. The same for two with any nick, on an API that
-  doesn't send `ingame_nick` with the match's players.
+- **Two or more teammates under an in-game nick, on a server that doesn't say
+  whose account is whose** (its KTX or its engine from before `*qwl_id`),
+  aren't found by name (`Match_SlotPlayer`) or by elimination
+  (`VoiceHud_Side`): they're listed by their names in the game, with no saved
+  volume or mute, and their portraits say they're not in voice.
 - **A voice status name** is cut at 32 bytes, possibly inside a UTF-8
   character (the relay's roster has the same cut).
 - **The minute after a league series** (`MATCH_GRACE`): while `vmain.match`

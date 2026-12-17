@@ -2519,6 +2519,7 @@ char *shortinfotbl[] =
 	"*auth",
 	"*flag",
 	"*skill",
+	"*qwl_id",	// QWLeague: whose account they are (KTX's, off their match token)
 	//"*client",
 	//"*spectator",
 	//"*VIP",

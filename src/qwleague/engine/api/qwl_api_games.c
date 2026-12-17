@@ -856,6 +856,7 @@ static void Parse_Highlights(json_t *r, void *out)
 	h->match_id = QWLA_JInt(p, "match_id");
 	QWLA_CopyStr(p, "demo_url", h->demo_url, sizeof(h->demo_url));
 	QWLA_CopyStr(hl, "player", h->player, sizeof(h->player));
+	h->user_id = QWLA_JInt(p, "user_id");
 	if (!json_is_number(json_object_get(p, "demo_offset_seconds")) || !json_is_number(json_object_get(hl, "start_seconds"))
 	    || !json_is_number(json_object_get(hl, "end_seconds")))
 		return;

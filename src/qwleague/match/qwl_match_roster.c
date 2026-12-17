@@ -208,25 +208,30 @@ color_t Match_SideColor(qbool them)
 	return Match_Side(them).top;
 }
 
-// The session's player in slot i on the match's server: you in your own, the
-// others by the name the server holds them to (their in-game nick, the name
-// with none set): exactly it, else the same once plain (the server may have
-// touched it up).
-const qwl_mm_player_t *Match_SlotPlayer(const qwl_mm_t *mt, int i)
+// Whether player slot i (a match's server, a stream, a demo) is account
+// user_id: KTX says whose it is ("*qwl_id", off the match token they came
+// with). Either not known (a server or demo from before it did, user_id 0):
+// by name, as the account's or the report's has it.
+qbool Match_SlotIs(int i, int user_id, const char *name)
 {
 	player_info_t *pi = &cl.players[i];   // (Info_ValueForKey takes no const)
-	const char *there = Info_ValueForKey(pi->userinfo, "name");   // (whole: pi->name is cut at 15, a nick runs to 31)
-	const qwl_mm_player_t *alike = NULL;
+	int id;
+	if (!pi->name[0] || pi->spectator) return false;
+	if (user_id > 0 && QWL_ParseInt(Info_ValueForKey(pi->userinfo, "*qwl_id"), 1, INT_MAX, &id)) return id == user_id;
+	return Result_SameName(name, Info_ValueForKey(pi->userinfo, "name"));   // (whole: pi->name is cut at 15)
+}
+
+// The session's player in slot i on the match's server, you in your own.
+const qwl_mm_player_t *Match_SlotPlayer(const qwl_mm_t *mt, int i)
+{
 	int j;
-	if (!there[0] || pi->spectator) return NULL;
+	if (!cl.players[i].name[0] || cl.players[i].spectator) return NULL;
 	for (j = 0; j < mt->n_players; j++) {
 		const qwl_mm_player_t *p = &mt->players[j];
-		const char *name = p->nick[0] ? p->nick : p->name;
 		if (p->me != (i == cl.playernum)) continue;
-		if (p->me || !strcmp(name, there)) return p;
-		if (!alike && Result_SameName(name, there)) alike = p;
+		if (p->me || Match_SlotIs(i, p->user_id, p->name)) return p;
 	}
-	return alike;
+	return NULL;
 }
 
 // Your team's name on the server (KTX's), into out.

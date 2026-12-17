@@ -26,7 +26,6 @@ typedef enum { QWL_SS_NONE, QWL_SS_READY_CHECK, QWL_SS_BANNING, QWL_SS_SPAWNING,
 typedef struct {
 	int   user_id;          // < 0 while hidden (the ready check masks everyone but you)
 	char  name[40], avatar[64], cover[48], country[4];   // cover: the equipped cover ("" none)
-	char  nick[40];         // their in-game name, raw Quake bytes ("": the name stands, or hidden, or an API without it)
 	int   elo, team;        // elo 0: hidden
 	qbool ranked;           // past placement in the mode (else its elo is provisional: never shown)
 	qbool ready, connected, masked, me;

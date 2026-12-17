@@ -116,10 +116,10 @@ static int VoiceHud_Put(qwl_voice_gpeer_t *peers, int n, int slot, const qwl_mm_
 }
 
 // Your side of the match mm in the game, into peers: how many. Each is in the
-// slot that's theirs (Match_SlotPlayer). One with none (an API that doesn't
-// send their in-game nick, or it's changed since the server came up) is the
-// one slot of your team's left over; with more than one left, they're listed
-// by their names in the game.
+// slot that's theirs (Match_SlotPlayer). One with none (a server that doesn't
+// say whose account is whose, a nick in the game) is the one slot of your
+// team's left over; with more than one left, they're listed by their names in
+// the game.
 static int VoiceHud_Side(const qwl_mm_t *mm, qwl_voice_gpeer_t *peers)
 {
 	const qwl_mm_player_t *in[MAX_CLIENTS], *unfound = NULL;   // in: who's in each slot

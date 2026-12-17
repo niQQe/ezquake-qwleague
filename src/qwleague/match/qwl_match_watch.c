@@ -121,12 +121,12 @@ static void Watch_SideName(int team, const qwl_result_t *r, char *out, size_t n)
 	strlcpy(out, name[0] ? name : any ? first->name : "", n);
 }
 
-// A player's side by the feed's roster (their name; 0: not on it).
-static int Watch_FeedSide(const char *name)
+// Player slot i's side by the feed's roster (0: not on it).
+static int Watch_FeedSide(int i)
 {
 	int j;
 	for (j = 0; j < wt.g.player_count; j++)
-		if (Result_SameName(wt.g.players[j].username, name)) return wt.g.players[j].team == 2 ? 2 : 1;
+		if (Match_SlotIs(i, wt.g.players[j].user_id, wt.g.players[j].username)) return wt.g.players[j].team == 2 ? 2 : 1;
 	return 0;
 }
 
@@ -139,7 +139,7 @@ static void Watch_KtxTeams(char ktx[2][MAX_INFO_KEY])
 	ktx[0][0] = ktx[1][0] = '\0';
 	for (i = 0; i < MAX_CLIENTS; i++) {
 		player_info_t *pi = &cl.players[i];   // (not const: Info_ValueForKey takes it so)
-		if (!pi->name[0] || pi->spectator || !(side = Watch_FeedSide(pi->name)) || ktx[side - 1][0]) continue;
+		if (!pi->name[0] || pi->spectator || !(side = Watch_FeedSide(i)) || ktx[side - 1][0]) continue;
 		strlcpy(ktx[side - 1], Info_ValueForKey(pi->userinfo, "team"), MAX_INFO_KEY);
 	}
 	for (i = 0; i < MAX_CLIENTS && !ktx[0][0] && !ktx[1][0]; i++) {
@@ -148,15 +148,15 @@ static void Watch_KtxTeams(char ktx[2][MAX_INFO_KEY])
 	}
 }
 
-// A player on the stream's side by the feed's roster (their name), else by
+// Player slot i's side on the stream: by the feed's roster, else by
 // their KTX team against each side's (one side's alone known: not its, the
 // other).
-static int Watch_PlayerSide(player_info_t *pi, char ktx[2][MAX_INFO_KEY])   // (not const: Info_ValueForKey takes it so)
+static int Watch_PlayerSide(int i, char ktx[2][MAX_INFO_KEY])   // (not const: gcc, of an array of arrays)
 {
 	const char *team;
-	int side = Watch_FeedSide(pi->name);
+	int side = Watch_FeedSide(i);
 	if (side) return side;
-	team = Info_ValueForKey(pi->userinfo, "team");
+	team = Info_ValueForKey(cl.players[i].userinfo, "team");
 	if (ktx[1][0] && !strcmp(team, ktx[1])) return 2;
 	return ktx[0][0] && strcmp(team, ktx[0]) ? 2 : 1;
 }
@@ -171,7 +171,7 @@ static void Watch_Players(qwl_result_t *r)
 		for (i = 0; i < MAX_CLIENTS && r->n < QWL_MM_PLAYERS; i++) {
 			player_info_t *pi = &cl.players[i];
 			qwl_result_player_t *p;
-			if (!pi->name[0] || pi->spectator || Watch_PlayerSide(pi, ktx) != k) continue;
+			if (!pi->name[0] || pi->spectator || Watch_PlayerSide(i, ktx) != k) continue;
 			p = &r->p[r->n++];
 			p->team = k;
 			strlcpy(p->name, pi->name, sizeof(p->name));

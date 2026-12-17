@@ -314,7 +314,8 @@ typedef struct {
 	char  demo_url[256];       // its demo: the API's own path ("/api/matches/<id>/demo"), "" none to fetch
 	float demo_offset;         // seconds into the demo the match's clock starts
 	float start, end;          // the moment, seconds into the match (end > start, within QWL_HL_SPAN)
-	char  player[40];          // whose (plain text: the demo's name, normalized)
+	char  player[40];          // whose (plain text: the demo's name, normalized)...
+	int   user_id;             // ...their account (0 not known)
 	int   report_id;           // the series' report: its last map recorded (MatchReport_Open; 0: none yet)
 	char  error[QWL_ERROR_LEN];
 } qwl_highlights_t;

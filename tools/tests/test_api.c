@@ -269,6 +269,7 @@ static void Highlights(void)
 	CHECK(hl.potg == json_is_object(p));
 	CHECK(hl.report_id == 5562);   // (its last map's match)
 	if (hl.potg) {
+		CHECK(hl.user_id == QWLA_JInt(p, "user_id"));
 		CHECK(hl.match_id == (int)json_integer_value(json_object_get(p, "match_id")));
 		CHECK(!strcmp(hl.demo_url, json_string_value(json_object_get(p, "demo_url"))));
 		CHECK(!strcmp(hl.player, json_string_value(json_object_get(h, "player"))));
@@ -1237,8 +1238,6 @@ static void Session(void)
 		CHECK(m.players[i].connected == json_is_number(json_object_get(p, "connected_at")));
 		CHECK(m.players[i].masked == json_is_true(json_object_get(p, "masked")));
 	}
-	CHECK_STR(m.players[1].nick, "\xcd\xe1te 2");   // (Quake's bytes, not UTF-8)
-	CHECK(!m.players[0].nick[0] && !m.players[2].nick[0]);   // (none set; an API that doesn't say)
 	for (i = 0; i < m.n_pool; i++) {
 		json_t *c = json_object_get(json_object_get(r, "vote_counts"), m.pool[i].map);
 		CHECK(m.pool[i].picks == QWLA_JInt(c, "picks") && m.pool[i].bans == QWLA_JInt(c, "bans"));
