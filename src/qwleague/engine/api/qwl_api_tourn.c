@@ -63,6 +63,9 @@ static void ParseChallenge(json_t *c, qwl_tchal_t *o)
 
 #define TFIX_ROUND_MAX 64   // a fixture's round at most (the event page walks its group rounds 1..the highest, a frame)
 
+#define TFIX_MAPS_MAX  99   // ...the maps a side can have taken in it (what adds them up can't overflow)
+#define TSTAND_MAX     1000000   // a standings figure at most (the same: they're taken from each other)
+
 static void ParseFix(json_t *e, qwl_tfix_t *o)
 {
 	memset(o, 0, sizeof(*o));
@@ -70,8 +73,8 @@ static void ParseFix(json_t *e, qwl_tfix_t *o)
 	o->division_id = QWLA_JInt(e, "division_id");
 	o->round = bound(0, QWLA_JInt(e, "round"), TFIX_ROUND_MAX);
 	o->winner = QWLA_JInt(e, "winner_team_id");
-	o->t1_maps = QWLA_JInt(e, "t1_map_wins");
-	o->t2_maps = QWLA_JInt(e, "t2_map_wins");
+	o->t1_maps = bound(0, QWLA_JInt(e, "t1_map_wins"), TFIX_MAPS_MAX);
+	o->t2_maps = bound(0, QWLA_JInt(e, "t2_map_wins"), TFIX_MAPS_MAX);
 	o->match_id = QWLA_JInt(e, "match_id");
 	o->session_id = QWLA_JInt(e, "session_id");
 	o->deadline = (double)json_integer_value(json_object_get(e, "deadline"));
@@ -127,13 +130,13 @@ static void Parse_TStand(json_t *r, void *out)
 	json_array_foreach(json_object_get(r, "standings"), i, e) {
 		if (o->count >= QWL_TTEAM_MAX) { QWL_TableFull("a tournament's teams (QWL_TTEAM_MAX)", QWL_TTEAM_MAX); break; }
 		o->rows[o->count].rank = QWLA_JInt(e, "rank");
-		o->rows[o->count].wins = QWLA_JInt(e, "wins");
-		o->rows[o->count].losses = QWLA_JInt(e, "losses");
-		o->rows[o->count].map_wins = QWLA_JInt(e, "map_wins");
-		o->rows[o->count].map_losses = QWLA_JInt(e, "map_losses");
-		o->rows[o->count].played = QWLA_JInt(e, "played");
-		o->rows[o->count].frags_for = QWLA_JInt(e, "frags_for");
-		o->rows[o->count].frags_against = QWLA_JInt(e, "frags_against");
+		o->rows[o->count].wins = bound(-TSTAND_MAX, QWLA_JInt(e, "wins"), TSTAND_MAX);
+		o->rows[o->count].losses = bound(-TSTAND_MAX, QWLA_JInt(e, "losses"), TSTAND_MAX);
+		o->rows[o->count].map_wins = bound(-TSTAND_MAX, QWLA_JInt(e, "map_wins"), TSTAND_MAX);
+		o->rows[o->count].map_losses = bound(-TSTAND_MAX, QWLA_JInt(e, "map_losses"), TSTAND_MAX);
+		o->rows[o->count].played = bound(-TSTAND_MAX, QWLA_JInt(e, "played"), TSTAND_MAX);
+		o->rows[o->count].frags_for = bound(-TSTAND_MAX, QWLA_JInt(e, "frags_for"), TSTAND_MAX);
+		o->rows[o->count].frags_against = bound(-TSTAND_MAX, QWLA_JInt(e, "frags_against"), TSTAND_MAX);
 		QWLA_ParseTSide(json_object_get(e, "team"), &o->rows[o->count].side);
 		o->count++;
 	}
@@ -170,21 +173,33 @@ static void Parse_TBracket(json_t *r, void *out)
 	}
 }
 
+// A team's roster: its players, and which of them is its captain.
+static void ParseRoster(json_t *e, qwl_tteams_t *o, int t)
+{
+	int captain = QWLA_JInt(json_object_get(e, "clan"), "captain_id");
+	json_t *p;
+	size_t k;
+	o->teams[t].captain = -1;
+	json_array_foreach(json_object_get(e, "roster"), k, p) {
+		int n = o->teams[t].roster_n;
+		if (n >= QWL_TROSTER_MAX) { QWL_TableFull("a tournament team's roster (QWL_TROSTER_MAX)", QWL_TROSTER_MAX); break; }
+		QWLA_CopyStr(p, "username", o->teams[t].roster[n], sizeof(o->teams[0].roster[0]));
+		QWLA_CopyStr(p, "avatar_id", o->teams[t].avatars[n], sizeof(o->teams[0].avatars[0]));
+		QWLA_CopyStr(p, "country", o->teams[t].countries[n], sizeof(o->teams[0].countries[0]));
+		if (captain > 0 && QWLA_JInt(p, "user_id") == captain) o->teams[t].captain = n;
+		o->teams[t].roster_n++;
+	}
+}
+
 static void Parse_TTeams(json_t *r, void *out)
 {
 	qwl_tteams_t *o = (qwl_tteams_t *)out;
-	json_t *e, *p;
-	size_t i, k;
+	json_t *e;
+	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		if (o->count >= QWL_TTEAM_MAX) { QWL_TableFull("a tournament's teams (QWL_TTEAM_MAX)", QWL_TTEAM_MAX); break; }
 		QWLA_ParseTSide(e, &o->teams[o->count].side);
-		json_array_foreach(json_object_get(e, "roster"), k, p) {
-			int n = o->teams[o->count].roster_n;
-			if (n >= QWL_TROSTER_MAX) { QWL_TableFull("a tournament team's roster (QWL_TROSTER_MAX)", QWL_TROSTER_MAX); break; }
-			QWLA_CopyStr(p, "username", o->teams[o->count].roster[n], sizeof(o->teams[0].roster[0]));
-			QWLA_CopyStr(p, "avatar_id", o->teams[o->count].avatars[n], sizeof(o->teams[0].avatars[0]));
-			o->teams[o->count].roster_n++;
-		}
+		ParseRoster(e, o, o->count);
 		o->count++;
 	}
 }

@@ -280,6 +280,13 @@ color_t TourHue(const char *slug, int a)
 #define TOUR_LOCKUP_WORDS   12    // a name's words at most (past them: dropped)
 #define TOUR_LOCKUP_NUM_MAX 999   // a trailing number shown at most this big
 
+// A word that's only a mark between two others: a dash, a dot, a bar (UTF-8).
+static qbool Lockup_Mark(const char *w)
+{
+	return !strcmp(w, "-") || !strcmp(w, "|") || !strcmp(w, "\xe2\x80\x93") || !strcmp(w, "\xe2\x80\x94")
+	       || !strcmp(w, "\xc2\xb7") || !strcmp(w, "\xe2\x80\xa2");
+}
+
 // A name split for a lockup: everything but the last two words small above,
 // the last two large ("QWLEAGUE" / "SEASON 2"); `num` gets a trailing number.
 void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
@@ -298,6 +305,7 @@ void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
 	cut = nw >= 3 ? nw - 2 : nw == 2 ? 1 : 0;
 	for (i = 0; i < nw; i++) {
 		char *dst = i < cut ? l1 : l2;
+		if ((i == cut - 1 || i == cut) && Lockup_Mark(w[i])) continue;   // (where it's split: the line break says it)
 		if (dst[0]) strlcat(dst, " ", n);
 		strlcat(dst, w[i], n);
 	}

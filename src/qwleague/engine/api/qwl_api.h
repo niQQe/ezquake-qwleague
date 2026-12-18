@@ -161,6 +161,7 @@ void QWL_API_Logout(void);
 #include "qwl_api_custom.h"
 #include "qwl_api_chat.h"
 #include "qwl_api_tourn.h"
+#include "qwl_api_stats.h"
 #include "qwl_api_matchmaking.h"
 #include "qwl_api_voice.h"
 

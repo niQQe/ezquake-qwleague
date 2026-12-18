@@ -41,6 +41,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
 	static qwl_tmine_t tmine; static qwl_tinbox_t tinbox;
 	static qwl_cgames_t cgames; static qwl_cupcoming_t cnext; static qwl_cinvites_t cinv; static qwl_myclans_t myclans;
+	static qwl_pstats_t pstats, tstats; static qwl_pleader_t pleader;
+	static const qwl_stats_of_t of_ladder = { "4on4", "eu", 0, NULL, 0 }, of_tourn = { NULL, NULL, 0, "t", 0 };
+	static const qwl_stat_sort_t by_eff = { QWL_ST_EFF, false };
 	static qwl_pracstate_t prac; static qwl_pracmaps_t pracmaps;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
@@ -65,6 +68,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_TFixtures("t", &fx);
 		QWL_API_TBracket("t", 1, &br);
 		QWL_API_TTeams("t", &tt);
+		QWL_API_PlayerStats(&of_ladder, by_eff, 0, &pstats);
+		QWL_API_PlayerStats(&of_tourn, by_eff, 0, &tstats);
+		QWL_API_StatLeader(&of_ladder, QWL_ST_KD, &pleader);
 		QWL_API_TMine("t", &tmine);
 		QWL_API_TChallenges(&tinbox);
 		QWL_API_Upcoming(&up);

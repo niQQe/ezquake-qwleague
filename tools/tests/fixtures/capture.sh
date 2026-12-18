@@ -20,6 +20,7 @@ pick() { python3 -c "import json,sys; d=json.load(open('$OUT/$1.json')); print($
 
 get "/api/leaderboard?mode=1on1&region=eu&limit=20" leaderboard
 get "/api/matches?limit=10&offset=0" matches
+get "/api/stats/players?mode=4on4&region=eu&sort=efficiency&order=desc&limit=10&offset=0" stats_players
 get "/api/season" season
 get "/api/seasons" seasons
 get "/api/season/maps" season_maps
@@ -67,3 +68,4 @@ get "/api/tournaments/$tourn/divisions/$div/standings" standings
 get "/api/tournaments/$tourn/divisions/$div/bracket" bracket
 get "/api/tournaments/$tourn/fixtures?stage=all" fixtures
 get "/api/tournaments/$tourn/teams" teams
+get "/api/tournaments/$tourn/leaderboard?division_id=0&sort=efficiency&order=desc&limit=10&offset=0" tourn_stats

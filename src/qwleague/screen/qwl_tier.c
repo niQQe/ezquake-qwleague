@@ -131,6 +131,12 @@ color_t RankColor(int rank, color_t rest)
 #define REC_DASH_GAP 0.53f   // a record's dash: this much of its size more room than its own width...
 #define REC_DASH_IN  0.27f   // ...set this much of it in from the losses
 
+// A record's dash, px big: the room it takes.
+static float RecDashW(float px)
+{
+	return UI_TextWidth(THead(px, COL_FG_DIM), "-") + px * REC_DASH_GAP;
+}
+
 float Draw_Record(float right, float cy, float px, int wins, int losses)
 {
 	qwl_text_t w = THead(px, COL_WIN), d = THead(px, COL_FG_DIM), l = THead(px, COL_LOSS);
@@ -139,12 +145,45 @@ float Draw_Record(float right, float cy, float px, int wins, int losses)
 	snprintf(ws, sizeof(ws), "%d", wins);
 	snprintf(ls, sizeof(ls), "%d", losses);
 	lw = UI_TextWidth(l, ls);
-	dw = UI_TextWidth(d, "-") + px * REC_DASH_GAP;
+	dw = RecDashW(px);
 	ww = UI_TextWidth(w, ws);
 	UI_TextAt(right - lw, cy - UI_CapHeight(l) / 2, l, ls);
 	UI_TextAt(right - lw - dw + px * REC_DASH_IN, cy - UI_CapHeight(d) / 2, d, "-");
 	UI_TextAt(right - lw - dw - ww, cy - UI_CapHeight(w) / 2, w, ws);
 	return lw + dw + ww;
+}
+
+void Draw_RecordMid(float cx, float cy, float px, int wins, int losses)
+{
+	float w = UI_TextWidth(THead(px, 0), va("%d", losses)) + RecDashW(px) + UI_TextWidth(THead(px, 0), va("%d", wins));
+	Draw_Record(cx + w / 2, cy, px, wins, losses);
+}
+
+#define FORM_GAP 0.2f   // a form's chips apart, of their size
+
+float FormWidth(float sz)
+{
+	return (QWL_FORM_LEN + (QWL_FORM_LEN - 1) * FORM_GAP) * sz;
+}
+
+void Draw_Form(float x, float cy, float sz, const char *form)
+{
+	qbool ended = false;   // (a shorter form: the rest empty)
+	int i;
+	for (i = 0; i < QWL_FORM_LEN; i++) {
+		qwl_rect_t p = Rect(x + i * sz * (1 + FORM_GAP), cy - sz / 2, sz, sz);
+		char f = ended ? '\0' : form[i];
+		qwl_text_t t = TLabel(sz * 0.42f, f == 'W' ? COL_WIN : COL_LOSS);
+		t.track = 0;
+		ended |= !f;
+		if (f != 'W' && f != 'L') {
+			UI_NineSlice(p, 4, "rr-surface-3", 1.0f);
+			continue;
+		}
+		UI_NineSlice(p, 4, f == 'W' ? "rr-win-dim" : "rr-loss-dim", 1.0f);
+		UI_NineSlice(p, 4, f == 'W' ? "rim-win-soft" : "rim-loss-soft", 0.8f);
+		UI_TextBox(p, t, HA_CENTER, VA_MIDDLE, f == 'W' ? "W" : "L");
+	}
 }
 
 // Item rarity (common, rare, epic, legendary, mythic), as the web's palette.

@@ -92,7 +92,7 @@ static const char *const cyrillic[0x40] = {
 };
 
 // Code point c's ASCII stand-in: typographic characters' (ellipsis, quotes,
-// dashes), a Latin letter's without its accent, a Cyrillic one spelt out;
+// dashes; a dot or bullet between words a dash), a Latin letter's without its accent, a Cyrillic one spelt out;
 // "?" for anything else.
 static const char *PlainOf(unsigned c)
 {
@@ -100,7 +100,7 @@ static const char *PlainOf(unsigned c)
 	if (c == 0x2026) return "...";
 	if (c == 0x2018 || c == 0x2019 || c == 0x00B4) return "'";
 	if (c == 0x201C || c == 0x201D) return "\"";
-	if (c == 0x2013 || c == 0x2014 || c == 0x2212) return "-";
+	if (c == 0x2013 || c == 0x2014 || c == 0x2212 || c == 0x00B7 || c == 0x2022) return "-";
 	if (c == 0x00A0) return " ";
 	if (c == 0x00DF) return "ss";
 	if (c == 0x0401) return "Yo";

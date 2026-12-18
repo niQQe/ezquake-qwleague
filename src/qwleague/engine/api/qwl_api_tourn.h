@@ -93,7 +93,11 @@ typedef struct {
 	char  key[96];
 	int   gen;
 	int   count;
-	struct { qwl_tside_t side; int roster_n; char roster[QWL_TROSTER_MAX][40]; char avatars[QWL_TROSTER_MAX][32]; } teams[QWL_TTEAM_MAX];
+	struct {
+		qwl_tside_t side;
+		int  roster_n, captain;              // its captain's place in the roster, -1 none (1on1's: no captain)
+		char roster[QWL_TROSTER_MAX][40], avatars[QWL_TROSTER_MAX][32], countries[QWL_TROSTER_MAX][4];
+	} teams[QWL_TTEAM_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_tteams_t;
 void QWL_API_Tournaments(qwl_tourns_t *out);

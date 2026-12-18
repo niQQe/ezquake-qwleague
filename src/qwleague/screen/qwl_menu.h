@@ -85,7 +85,8 @@ enum {
 	QWL_HITS_CHAT = 24000,  // a conversation, in the friends panel (qwl_chat.c)
 	QWL_HITS_NEWS = 25000,  // the patch notes (qwl_news.c)
 	QWL_HITS_HANDOFF = 26000,  // the replay hand-off (qwl_handoff.c)
-	QWL_HITS_IMPORT = 27000    // the import of an old ezQuake (qwl_page_import.c)
+	QWL_HITS_IMPORT = 27000,   // the import of an old ezQuake (qwl_page_import.c)
+	QWL_HITS_STATS = 28000     // the statistics panel, the ladder's and a tournament's (qwl_page_stats.c)
 };
 
 // ---- pages
@@ -223,6 +224,9 @@ int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on 
 const qwl_upcoming_t *Up_Feed(void);                    // ...the whole schedule as SCHEDULE shows it (its state: whether it's in)
 const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
+// ...the one between these two (clans' names, or its two players'), either
+// way round (*swap: its sides run the other way); NULL none is, *swap untouched
+const qwl_live_t *Live_GameOf(const char *a, const char *b, qbool *swap);
 // The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): the pointer
 // coming onto something to press, a click (a page change too), a confirm
 // (play, buy, join, watch), a cancel or a way back, a notification

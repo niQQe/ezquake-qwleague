@@ -111,6 +111,12 @@ color_t RankColor(int rank, color_t rest);   // 1st gold, 2nd silver, 3rd bronze
 // right-aligned to `right`, its middle at cy (the ladder's, a placement
 // plate's). Returns its width. Main thread.
 float Draw_Record(float right, float cy, float px, int wins, int losses);
+void  Draw_RecordMid(float cx, float cy, float px, int wins, int losses);   // ...centred on cx
+// Last results, oldest first ('W', 'L'; anything else, or past its end: an
+// empty one), as QWL_FORM_LEN tinted chips `sz` big from x on cy; how wide.
+#define QWL_FORM_LEN 5
+void  Draw_Form(float x, float cy, float sz, const char *form);
+float FormWidth(float sz);
 color_t RarityColor(int rarity, int a);   // (0 common .. 4 mythic)
 const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
 const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)

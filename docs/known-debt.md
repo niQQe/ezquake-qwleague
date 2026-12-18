@@ -113,6 +113,11 @@ Counts are as of this file's last edit.
   (`mode_t`) belongs in `qwl_install.c`, the import calling down to it.
 
 **Memory, threads, errors**
+- **The API cache cuts a path past 256 bytes without a word** (`QWLA_CacheWant`,
+  `qwla_slot_t`'s `path`, §9): a player's name escaped long makes one of up to
+  400 (`qwl_api_players.c`), asked for cut short. The statistics refuse theirs
+  (`BoardPath`, `qwl_api_stats.c`); the cache should refuse any such path, or
+  hold it whole.
 - **Accepted: the libraries' copies of the session are freed unwiped.**
   jansson's (the session file's JSON as it's packed and parsed, request
   bodies) and curl's (the cookie, the `X-CSRF-Token` header, its send

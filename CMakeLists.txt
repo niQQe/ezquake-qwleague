@@ -925,12 +925,14 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_setup_looks.c
         ${QWL_DIR}/pages/qwl_page_shop.c
         ${QWL_DIR}/pages/qwl_page_shop_store.c
+        ${QWL_DIR}/pages/qwl_page_stats.c
         ${QWL_DIR}/pages/qwl_page_tourn.c
         ${QWL_DIR}/pages/qwl_page_tourn_banner.c
         ${QWL_DIR}/pages/qwl_page_tourn_event.c
         ${QWL_DIR}/pages/qwl_page_tourn_info.c
         ${QWL_DIR}/pages/qwl_page_tourn_list.c
         ${QWL_DIR}/pages/qwl_page_tourn_play.c
+        ${QWL_DIR}/pages/qwl_page_tourn_rounds.c
         ${QWL_DIR}/generated/qwl_catalog.c
         ${QWL_DIR}/generated/qwl_font.c
         ${QWL_DIR}/generated/qwl_anims.c
@@ -956,6 +958,7 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_custom.c
         ${QWL_DIR}/engine/api/qwl_api_players.c
         ${QWL_DIR}/engine/api/qwl_api_shop.c
+        ${QWL_DIR}/engine/api/qwl_api_stats.c
         ${QWL_DIR}/engine/api/qwl_api_tourn.c
         ${QWL_DIR}/engine/api/qwl_api_url.c
         ${QWL_DIR}/engine/api/qwl_api_voice.c

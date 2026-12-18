@@ -1,10 +1,11 @@
 /*
 QWLeague screen — TOURNAMENTS: the circuit and one tournament (info, standings,
-fixtures, playoffs, teams). Here: the page and what its files share; the
+fixtures, playoffs, statistics, teams). Here: the page and what its files share; the
 banner, the list and a tournament beside it (qwl_page_tourn.h).
 */
 
 #include "qwl_page_tourn.h"
+#include "qwl_page_stats.h"
 
 // ---------------------------------------------------------------------------
 // drawing — TOURNAMENTS (frontend /tournaments, /tournaments/<slug>/...)
@@ -14,14 +15,16 @@ banner, the list and a tournament beside it (qwl_page_tourn.h).
 // completed, by region. A tournament: the banner with its countdown, and
 // Information (phase, overview, map pool, divisions, rules; what's scheduled,
 // what was just played), Standings, Fixtures by round, the Playoffs bracket
-// to its champion, and the Teams.
+// to its champion, the players' Statistics, and the Teams.
 
 // shared with the page's files (qwl_page_tourn.h)
 char        tour_slug[64];
-int         tour_tab = 0;                       // INFORMATION STANDINGS FIXTURES PLAYOFFS TEAMS
+int         tour_tab = 0;                       // INFORMATION STANDINGS FIXTURES PLAYOFFS STATISTICS TEAMS
 int         tour_list_tab = 0;                  // 0 upcoming & live, 1 completed
 int         tour_region = 0;                    // 0 all, then each of qwl_continents
-int         tour_div = 0;                       // division index on standings / fixtures / playoffs
+int         tour_div = 0;                       // division index on standings / fixtures / playoffs / teams
+int         tour_stat_div = 0;                  // ...on statistics: 0 all, then each
+int         tour_round = 0;                     // fixtures' round picked (0: the one on now)
 TRANSIENT double      tour_t0 = -10;                      // the view arrived
 TRANSIENT qbool       tour_has_po;                        // the one open has playoffs to show (its PLAYOFFS tab)
 TRANSIENT char        tour_card_slug[TOUR_FEAT_SLOT + 1][64];  // a card's tournament (its region's slot), the featured one last
@@ -36,7 +39,7 @@ TRANSIENT static double tour_tab_t0 = -10;
 static qwl_scroll_t tour_scroll;
 TRANSIENT static char   tour_name_buf[TOUR_NAMES][QWL_NAME_LEN];
 TRANSIENT static qwl_names_t tour_names = { "pressable names (TOUR_NAMES)", HIT_TO_NAME0, TOUR_NAMES, tour_name_buf, 0 };
-static const char *const tour_tab_names[TOUR_TABS] = { "INFORMATION", "STANDINGS", "FIXTURES", "PLAYOFFS", "TEAMS" };
+static const char *const tour_tab_names[TOUR_TABS] = { "INFORMATION", "STANDINGS", "FIXTURES", "PLAYOFFS", "STATISTICS", "TEAMS" };
 TRANSIENT static int    tour_view_prev = 0;         // the view being wiped away
 TRANSIENT static double tour_switch_t0 = -10;       // when list <-> tournament last changed
 TRANSIENT static int    tour_hovered = -1;          // the region the hover hook last preloaded for...
@@ -61,7 +64,7 @@ static void Tour_Open(const char *slug)
 	strlcpy(tour_slug, slug, sizeof(tour_slug));
 	tour_view = 1;
 	tour_tab = TOUR_TAB_INFO;
-	tour_div = 0;
+	tour_div = tour_stat_div = tour_round = 0;
 	tour_t0 = tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
 	Sound_Play(QWL_SND_TICK);
@@ -81,6 +84,7 @@ static void Tour_Tab(int t)
 {
 	if (t == tour_tab) return;
 	tour_tab = t;
+	if (t == TOUR_TAB_STATS) StatsPanel_Restart();
 	tour_tab_t0 = UI_Now();
 	UI_ScrollReset(&tour_scroll);
 	Sound_Play(QWL_SND_TICK);
@@ -113,8 +117,55 @@ float Draw_TourStatus(float x, float y, float h, const char *status)
 // A clan's tag tile in its colours (the clans page's), or a player's portrait.
 void Draw_TSideTile(qwl_rect_t r, const qwl_tside_t *s)
 {
-	if (s->username[0] && !s->team[0]) { UI_Avatar(r, s->avatar, 1.0f); return; }
+	if (TourSolo(s)) { UI_Avatar(r, s->avatar, 1.0f); return; }
 	Draw_Banner(Rect(r.x + r.w * 0.06f, r.y, r.w * 0.88f, r.h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
+}
+
+qbool TourSolo(const qwl_tside_t *s)
+{
+	return s->username[0] && !s->team[0];
+}
+
+const char *TourDates(const qwl_tourn_t *T)
+{
+	if (T->starts_at <= 0) return "DATES TO BE SET";
+	if (T->ends_at <= 0) return va("FROM %s", FmtDate(T->starts_at, "%b %d, %Y"));
+	return va("%s - %s", FmtDate(T->starts_at, "%b %d"), FmtDate(T->ends_at, "%b %d, %Y"));
+}
+
+double TourCountsTo(const qwl_tourn_t *T, const char **says)
+{
+	double now = (double)time(NULL);
+	if (!strcmp(T->status, "active")) {
+		*says = "TOURNAMENT ENDS IN";
+		return T->ends_at > now ? T->ends_at : 0;
+	}
+	if (strcmp(T->status, "signup")) return 0;
+	*says = T->signup_closes_at > 0 ? "SIGNUP CLOSES IN" : "STARTS IN";
+	if (T->signup_closes_at > 0) return T->signup_closes_at > now ? T->signup_closes_at : 0;
+	return T->starts_at > now ? T->starts_at : 0;
+}
+
+#define TB_FACE 0.84f   // a portrait, of the height a clan's banner would be
+
+float Draw_TBadgeW(float h, const qwl_tside_t *s)
+{
+	return TourSolo(s) ? h * TB_FACE : h * QWL_BANNER_ASPECT;
+}
+
+float Draw_TBadge(float x, float cy, float h, const qwl_tside_t *s)
+{
+	float w = Draw_TBadgeW(h, s);
+	if (TourSolo(s)) UI_AvatarSquare(Rect(x, cy - w / 2, w, w), s->avatar, 1.0f);
+	else Draw_Banner(Rect(x, cy - h / 2, w, h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
+	return w;
+}
+
+qwl_text_t TourFit(qwl_text_t t, const char *str, float room, float least)
+{
+	float w = UI_TextWidth(t, str);
+	if (w > room && w > 0) t.px *= max(least, room / w);
+	return t;
 }
 
 int TourName(const char *who)
@@ -124,7 +175,8 @@ int TourName(const char *who)
 
 static void Draw_Tournaments(float dt)
 {
-	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, bottom;
+	float w = WP(PROF_W), x0 = (CW - w) / 2, y0, bottom;   // the list's width...
+	float dx = PageMargin(), dw = CW - 2 * dx;             // ...a tournament's: the ladder's
 	float u = EaseInOutCubic(Clamp01((float)(UI_Now() - tour_switch_t0) / 0.6f));
 	int dir = tour_view > tour_view_prev ? 1 : -1;
 	Names_Reset(&tour_names);
@@ -140,7 +192,7 @@ static void Draw_Tournaments(float dt)
 		tour_t0 = tour_tab_t0 = UI_Now() - 10;
 		qwl_ui.inert = true;
 		qwl_ui.ox = ox - dir * WP(80) * u;
-		if (tour_view_prev) Draw_TourDetail(x0, BAR_H + WP(26), w, dt); else Draw_TourList(x0, SUBNAV_BOTTOM + WP(22), w, dt);
+		if (tour_view_prev) Draw_TourDetail(dx, BAR_H + WP(26), dw, dt); else Draw_TourList(x0, SUBNAV_BOTTOM + WP(22), w, dt);
 		qwl_ui.ox = ox;
 		qwl_ui.inert = false;
 		tour_t0 = t0; tour_tab_t0 = tt0;
@@ -150,7 +202,7 @@ static void Draw_Tournaments(float dt)
 		// the new one plays its own entrance; it only slides in here
 		float old = PushAlpha(1), ox = qwl_ui.ox;
 		if (u < 1 && tour_view_prev != tour_view) qwl_ui.ox = ox + dir * WP(120) * (1 - u);
-		bottom = tour_view ? Draw_TourDetail(x0, y0, w, dt) : Draw_TourList(x0, y0, w, dt);
+		bottom = tour_view ? Draw_TourDetail(dx, y0, dw, dt) : Draw_TourList(x0, y0, w, dt);
 		qwl_ui.ox = ox;
 		PopAlpha(old);
 	}
@@ -217,13 +269,23 @@ static void Tour_SetFilter(int *v, int to)
 
 static qbool Tour_Click(int id)
 {
-	if (TourPlay_Click(id)) return true;
+	int stats = StatsPanel_Click(id);
+	if (stats == STATS_TURNED) UI_ScrollReset(&tour_scroll);
+	if (stats != STATS_NOT_MINE || TourPlay_Click(id) || TourRounds_Click(id)) return true;
 	if (id == HIT_TO_FEAT || id == HIT_TO_STAGE) Tour_Open(tour_card_slug[TOUR_FEAT_SLOT]);
 	else if (id == HIT_TO_FEATSTAND) { Tour_Open(tour_card_slug[TOUR_FEAT_SLOT]); tour_tab = TOUR_TAB_STANDINGS; }
 	else if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Tour_Open(tour_card_slug[id - HIT_TO_CARD0]);
 	else if (id >= HIT_TO_REGION0 && id <= HIT_TO_REGION_LAST) Tour_SetFilter(&tour_region, id - HIT_TO_REGION0);
-	else if (id >= HIT_TO_DIV0 && id <= HIT_TO_DIV_LAST) Tour_SetFilter(&tour_div, id - HIT_TO_DIV0);
-	else if (id >= HIT_TO_DIVCARD0 && id <= HIT_TO_DIVCARD_LAST) { tour_div = id - HIT_TO_DIVCARD0; Tour_Tab(TOUR_TAB_STANDINGS); }
+	else if (id >= HIT_TO_DIV0 && id <= HIT_TO_DIV_LAST) {
+		if (tour_div != id - HIT_TO_DIV0) tour_round = 0;
+		Tour_SetFilter(&tour_div, id - HIT_TO_DIV0);
+	}
+	else if (id >= HIT_TO_SDIV0 && id <= HIT_TO_SDIV_LAST) Tour_SetFilter(&tour_stat_div, id - HIT_TO_SDIV0);
+	else if (id >= HIT_TO_DIVCARD0 && id <= HIT_TO_DIVCARD_LAST) {
+		tour_div = id - HIT_TO_DIVCARD0;
+		tour_round = 0;
+		Tour_Tab(TOUR_TAB_STANDINGS);
+	}
 	else if (id >= HIT_TO_FIX0 && id <= HIT_TO_FIX_LAST) { if (tour_fix_match[id - HIT_TO_FIX0] > 0) MatchReport_Open(tour_fix_match[id - HIT_TO_FIX0]); }
 	else if (Names_Get(&tour_names, id)) Profile_Open(Names_Get(&tour_names, id));
 	else return false;
@@ -240,7 +302,8 @@ static void Tour_Hover(int id)
 		if (id >= HIT_TO_CARD0 && id <= HIT_TO_CARD_LAST) Preload_Tournament(tour_card_slug[id - HIT_TO_CARD0], false);
 		else if (id == HIT_TO_FEAT || id == HIT_TO_STAGE || id == HIT_TO_FEATSTAND)
 			Preload_Tournament(tour_card_slug[TOUR_FEAT_SLOT], false);
-		else Prefetch_Player(Names_Get(&tour_names, id));
+		else if (Names_Get(&tour_names, id)) Prefetch_Player(Names_Get(&tour_names, id));
+		else StatsPanel_Hover(id);
 	}
 	if (tour_view && strcmp(tour_preloaded, tour_slug) && Preload_Tournament(tour_slug, true))
 		strlcpy(tour_preloaded, tour_slug, sizeof(tour_preloaded));
@@ -290,6 +353,8 @@ static void Tour_Persist(qwl_persist_t *p)
 	PERSIST(p, tour_list_tab);
 	PERSIST(p, tour_region);
 	PERSIST(p, tour_div);
+	PERSIST(p, tour_stat_div);
+	PERSIST(p, tour_round);
 	PERSIST(p, tour_scroll);
 }
 

@@ -106,6 +106,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_ROW_HOT       QWL_RGB(QWL_HEX_BOX_HOT, 255)
 #define COL_ROW_TOP       QWL_RGB(QWL_HEX_BOX_TOP, 255)
 #define COL_ROW_ME        QWL_RGB(0x2e1a17, 255)   // ...yours (warm: the accent's)
+#define COL_ROW_SORT      QWL_RGB(0x33241f, 255)   // ...the column a table's sorted by, down its rows
 #define COL_BOX_RIM       QWL_RGB(QWL_HEX_BOX_RIM, 255)
 #define QWL_HEX_DANGER    0x5a1824                 // a danger button's fill (BTN_DANGER): the loss red deep in the dark, on any box...
 #define QWL_HEX_DANGER_HOT 0x7c1f30                // ...lighter under the pointer

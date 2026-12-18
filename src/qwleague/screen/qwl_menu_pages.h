@@ -36,7 +36,8 @@ qbool ClipCards_Key(int key);
 void MatchReport_Open(int id);
 
 // ---- tournaments (qwl_page_tourn.c)
-enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_TEAMS };   // a tournament's tabs, in order
+// a tournament's tabs, in order
+enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_STATS, TOUR_TAB_TEAMS };
 void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of them
 
 // ---- settings (qwl_page_settings.c): ezQuake's own option pages

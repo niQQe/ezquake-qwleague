@@ -352,6 +352,25 @@ const qwl_lives_t *Live_Games(void)
 	return &ac_all;
 }
 
+const qwl_live_t *Live_GameOf(const char *a, const char *b, qbool *swap)
+{
+	const qwl_lives_t *L = Live_Games();
+	int i, t;
+	for (i = 0; i < L->count; i++) {
+		const qwl_live_t *g = &L->items[i];
+		char nm[2][40] = { "", "" };
+		if (g->clans) for (t = 0; t < 2; t++) strlcpy(nm[t], QwPlain(g->clan[t].name), sizeof(nm[t]));
+		else for (t = 0; t < g->player_count; t++) {
+			int side = g->players[t].team;
+			if (side == 1 || side == 2) strlcpy(nm[side - 1], g->players[t].username, sizeof(nm[0]));
+		}
+		if (!nm[0][0] || !nm[1][0]) continue;
+		for (t = 0; t < 2; t++)
+			if (!strcasecmp(nm[t], a) && !strcasecmp(nm[1 - t], b)) { *swap = t == 1; return g; }
+	}
+	return NULL;
+}
+
 static void Draw_Active(float dt)
 {
 	const qwl_lives_t *L = Live_Games();

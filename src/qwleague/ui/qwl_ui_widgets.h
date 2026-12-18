@@ -104,6 +104,19 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
 float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // ...the row's width, ahead (a row laid from its right)
+// The same choice as boxes standing in the page, from (x, y), h tall: the one
+// picked filled in the accent (soft: shaded in it, its edge lit: a choice
+// beside another row of them). Regions id0 + i. Returns the row's width.
+typedef struct { const char *const *labels; int n, sel, id0; qbool soft; } qwl_pickrow_t;
+float UI_PickRow(float x, float y, float h, const qwl_pickrow_t *p);
+float UI_PickRowWidth(float h, const qwl_pickrow_t *p);   // ...the row's width, ahead
+// A row's cell — the part `cell` of its box, at its right end — as a button
+// filling `b` of it (all of it, or a share): shaded in `fill` (by `rest`, 0..1,
+// all of it under the pointer), its icon (NULL: none) and label `px` big in
+// `ink`, white once lit, a kicker over them (NULL: none).
+typedef struct { color_t fill, ink; float rest, px; const char *icon, *kicker, *label; } qwl_cellbtn_t;
+void  UI_CellButton(int id, qwl_rect_t b, qwl_rect_t cell, const qwl_cellbtn_t *L);
+void  UI_CellShade(qwl_rect_t b, qwl_rect_t cell, color_t c, float a);   // ...its shade alone: c, a strong, its round corners the box's
 // An OFF | ON switch in sw, the live side lit (no region: the row it sits in has one).
 void  UI_OnOff(qwl_rect_t sw, qbool on);
 // A checkbox in box (square): ticked on the accent, else empty and edged (no region: the row it sits in has one).

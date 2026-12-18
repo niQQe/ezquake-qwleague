@@ -442,6 +442,19 @@ static void Events(void)
 	GET(QWL_API_TTeams("t", &tt));
 	READY(tt);
 	CHECK(tt.count == Len("teams", "items", QWL_TTEAM_MAX));
+	{   // each team's captain is the one its clan names
+		json_t *r = Fixture("teams"), *t;
+		size_t i;
+		json_array_foreach(json_object_get(r, "items"), i, t) {
+			int who = QWLA_JInt(json_object_get(t, "clan"), "captain_id"), c = tt.teams[i].captain;
+			CHECK(c >= 0 && c < tt.teams[i].roster_n && QWLA_JInt(json_array_get(json_object_get(t, "roster"), c), "user_id") == who);
+		}
+		json_decref(r);
+		Answer("{\"items\":[{\"clan\":null,\"player\":{\"username\":\"a\"},\"roster\":[{\"user_id\":0,\"username\":\"a\"}]}]}");
+		GET(QWL_API_TTeams("solo", &tt));
+		CHECK(tt.count == 1 && tt.teams[0].roster_n == 1 && tt.teams[0].captain == -1);   // (1on1: none)
+		Fake_Answer(NULL, 0);
+	}
 	GET(QWL_API_ClanDetail("4on4", "c", &clan));
 	READY(clan);
 	GET(QWL_API_Season(&season));
@@ -1887,6 +1900,83 @@ static void ClanTabs(void)
 	Fake_Answer(NULL, 0);
 }
 
+// Statistics: a ladder's board and a tournament's, read as their answers
+// hold them; what's asked of the server (the sort, the page, the season, the
+// division); a figure there's none of told from a nought; who leads.
+static void PlayerStats(void)
+{
+	static const qwl_stats_of_t ladder = { "4on4", "na", 0, NULL, 0 }, past = { "4on4", "na", 3, NULL, 0 };
+	static const qwl_stats_of_t tourn = { NULL, NULL, 0, "cup", 7 };
+	static const qwl_stat_sort_t eff = { QWL_ST_EFF, false }, rank = { QWL_ST_RANK, true };
+	static const char none[] = "{\"items\":[],\"total\":0,\"min_maps\":5}";
+	static const char odd[] = "{\"items\":[{\"username\":\"a\",\"kd\":\"x\",\"control\":[],\"items\":{\"ra\":0.0,\"ya\":null}},7],\"total\":-4}";
+	static const char other[] = "{\"detail\":\"no\"}";
+	static qwl_pstats_t s;
+	static qwl_pleader_t lead;
+	json_t *r = Fixture("stats_players"), *e = json_array_get(json_object_get(r, "items"), 0);
+	GET(QWL_API_PlayerStats(&ladder, eff, 0, &s));
+	READY(s);
+	CHECK_STR(Fake_LastPath(), "/api/stats/players?mode=4on4&region=na&sort=efficiency&order=desc&limit=50&offset=0");
+	CHECK(s.count == Len("stats_players", "items", QWL_PSTATS_PAGE) && s.count > 0);
+	CHECK(s.total == QWLA_JInt(r, "total") && s.min_maps == QWLA_JInt(r, "min_maps"));
+	CHECK_STR(s.rows[0].name, json_string_value(json_object_get(e, "username")));
+	CHECK(s.rows[0].v[QWL_ST_EFF] == QWLA_JNum(e, "efficiency", -1) && s.rows[0].v[QWL_ST_KD] == QWLA_JNum(e, "kd", -1));
+	CHECK(s.rows[0].v[QWL_ST_LG_KILLS] == QWLA_JNum(json_object_get(json_object_get(e, "control"), "lg"), "enemy_kills", -1));
+	CHECK(s.rows[0].v[QWL_ST_RING] == QWLA_JNum(json_object_get(e, "items"), "ring", -1));
+	CHECK(s.rows[0].v[QWL_ST_RANK] == QWL_STAT_NONE && !s.rows[0].team[0]);   // (the fixture's first: unranked)
+	json_decref(r);
+
+	GET(QWL_API_PlayerStats(&past, rank, 2, &s));
+	CHECK_STR(Fake_LastPath(), "/api/stats/players?mode=4on4&region=na&season_id=3&sort=rank&order=asc&limit=50&offset=100");
+	GET(QWL_API_PlayerStats(&tourn, rank, 0, &s));   // (no ranks in one: by efficiency)
+	READY(s);
+	CHECK_STR(Fake_LastPath(), "/api/tournaments/cup/leaderboard?division_id=7&sort=efficiency&order=asc&limit=50&offset=0");
+	CHECK_STR(s.rows[0].team, First("tourn_stats", "items", "team_name"));
+	GET(QWL_API_StatLeader(&tourn, QWL_ST_QUAD, &lead));
+	READY(lead);
+	CHECK_STR(Fake_LastPath(), "/api/tournaments/cup/leaderboard?division_id=7&sort=item_quad&order=desc&limit=1&offset=0");
+	CHECK(lead.count == 1);
+	CHECK_STR(lead.who.name, First("tourn_stats", "items", "username"));
+
+	Answer(none);
+	GET(QWL_API_PlayerStats(&ladder, eff, 1, &s));
+	READY(s);
+	CHECK(!s.count && !s.total && s.min_maps == 5);
+	GET(QWL_API_StatLeader(&ladder, QWL_ST_KD, &lead));
+	READY(lead);
+	CHECK(!lead.count);
+	Answer(odd);
+	GET(QWL_API_PlayerStats(&ladder, eff, 2, &s));
+	READY(s);
+	CHECK(s.count == 2 && s.total == 2);   // (a row that isn't one: nameless, no figures)
+	CHECK(s.rows[0].v[QWL_ST_RA] == 0 && s.rows[0].v[QWL_ST_YA] == QWL_STAT_NONE);
+	CHECK(s.rows[0].v[QWL_ST_KD] == QWL_STAT_NONE && s.rows[0].v[QWL_ST_RL_TAKEN] == QWL_STAT_NONE);
+	Answer(other);
+	GET(QWL_API_PlayerStats(&ladder, eff, 3, &s));
+	CHECK(s.state == QWL_LADDER_FAILED);
+	GET(QWL_API_StatLeader(&ladder, QWL_ST_FRAGS, &lead));
+	CHECK(lead.state == QWL_LADDER_FAILED);
+	{   // a slug escaped long: its path asked for whole; past what the cache holds, refused, never cut short
+		char slug[64], *at;
+		int asked;
+		qwl_stats_of_t big = { NULL, NULL, 0, NULL, 99999 };
+		memset(slug, '!', 40);
+		slug[40] = '\0';
+		big.slug = slug;
+		GET(QWL_API_PlayerStats(&big, eff, 9999, &s));
+		at = strstr(Fake_LastPath(), "/leaderboard?");
+		CHECK(at && !strcmp(at, "/leaderboard?division_id=99999&sort=efficiency&order=desc&limit=50&offset=499950"));
+		memset(slug, '!', sizeof(slug) - 1);
+		slug[sizeof(slug) - 1] = '\0';
+		asked = Fake_Requests();
+		GET(QWL_API_PlayerStats(&big, eff, 9999, &s));
+		CHECK(s.state == QWL_LADDER_FAILED && s.error[0]);
+		GET(QWL_API_StatLeader(&big, QWL_ST_KD, &lead));
+		CHECK(lead.state == QWL_LADDER_FAILED && Fake_Requests() == asked);   // (nothing asked)
+	}
+	Fake_Answer(NULL, 0);
+}
+
 int main(int argc, char **argv)
 {
 	qbool threads = argc > 1 && !strcmp(argv[1], "threads");
@@ -1914,6 +2004,7 @@ int main(int argc, char **argv)
 		ArrangedWrites();
 		Play();
 		ClanTabs();
+		PlayerStats();
 		Heartbeat();
 		ReadyAgain();
 		VoiceTicket();

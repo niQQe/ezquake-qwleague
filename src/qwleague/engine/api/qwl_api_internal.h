@@ -23,6 +23,7 @@ The public interface is qwl_api.h.
   qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
   qwl_api_sse.c      ...its wire: server-sent events read from any chunks
   qwl_api_tourn.c    tournaments: the list, one, its fixtures, your team in it
+  qwl_api_stats.c    statistics: a ladder's, a tournament's players by their averages
   qwl_api_challenge.c  a fixture's challenge, the ones to your teams
   qwl_api_arranged.c   an arranged match (a fixture's, a prac's): its lobby, veto, antilag vote, server swaps
   qwl_api_act.c      an area's changes sent in order, what came of them

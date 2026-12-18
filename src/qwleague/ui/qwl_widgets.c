@@ -365,6 +365,84 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 	return x - gap - x0;
 }
 
+// The same choice as boxes standing in the page (a division, a category): the
+// one picked filled in the accent (soft: only shaded in it, its edge lit).
+
+#define PICK_PX  0.4f    // a box's label, of its height...
+#define PICK_PAD 0.52f   // ...the room each side of it
+#define PICK_GAP 0.2f    // the boxes apart
+
+static qwl_text_t PickText(float h)
+{
+	qwl_text_t t = THead(h * PICK_PX, COL_FG_2);
+	t.track = 0.1f;
+	return t;
+}
+
+float UI_PickRowWidth(float h, const qwl_pickrow_t *p)
+{
+	float w = 0;
+	int i;
+	for (i = 0; i < p->n; i++) w += UI_TextWidth(PickText(h), p->labels[i]) + 2 * h * PICK_PAD + (i ? h * PICK_GAP : 0);
+	return w;
+}
+
+float UI_PickRow(float x0, float y, float h, const qwl_pickrow_t *p)
+{
+	qwl_text_t t = PickText(h);
+	float x = x0;
+	int i;
+	for (i = 0; i < p->n; i++) {
+		qwl_rect_t b = Rect(x, y, UI_TextWidth(t, p->labels[i]) + 2 * h * PICK_PAD, h);
+		qbool on = i == p->sel;
+		UI_GrowBegin(p->id0 + i, b);
+		if (on && !p->soft) UI_Card(b, COL_ACCENT);
+		else UI_Box(b, on ? COL_ACCENT_SHADE : UI_Hover() == p->id0 + i ? COL_ROW_HOT : COL_ROW);
+		if (on && p->soft) UI_NineSlice(b, QWL_RADIUS_SOFT, "rim-accent", 1.0f);
+		t.color = on || UI_Hover() == p->id0 + i ? COL_WHITE : COL_FG_2;
+		UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, p->labels[i]);
+		UI_Region(p->id0 + i, b);
+		UI_GrowEnd();
+		x += b.w + h * PICK_GAP;
+	}
+	return x - h * PICK_GAP - x0;
+}
+
+// ---------------------------------------------------------------------------
+// a row's cell: the part of its box at its right end, all of it one button
+// (a game's WATCH)
+
+void UI_CellShade(qwl_rect_t b, qwl_rect_t cell, color_t c, float a)
+{
+	UI_ClipBegin(Rect(b.x, max(b.y, cell.y + 1), b.w - 1, min(b.y + b.h, cell.y + cell.h - 1) - max(b.y, cell.y + 1)));
+	UI_NineSliceTint(Rect(cell.x - 2 * QWL_RADIUS_SOFT, cell.y + 1, cell.w + 2 * QWL_RADIUS_SOFT - 1, cell.h - 2),
+	                 QWL_RADIUS_SOFT - 1, "rr-white", c, a);
+	UI_ClipEnd();
+}
+
+#define CELL_ICON   0.8f    // a cell's button, of its label's size: its icon...
+#define CELL_GAP    0.57f   // ...the icon and the label apart...
+#define CELL_PAD    1.0f    // ...the room kept either side...
+#define CELL_KICKER 0.5f    // ...the line over it, its size...
+#define CELL_RISE   1.2f    // ...and how far over it
+
+void UI_CellButton(int id, qwl_rect_t b, qwl_rect_t cell, const qwl_cellbtn_t *L)
+{
+	float k = UI_HoverK(id), ic = L->icon ? L->px * CELL_ICON : 0, gap = L->icon ? L->px * CELL_GAP : 0, lw, x, ty;
+	qwl_text_t t = THead(L->px, k > 0.5f ? COL_WHITE : L->ink), kt = TLabel(L->px * CELL_KICKER, k > 0.5f ? COL_WHITE : COL_FG_DIM);
+	t.track = 0.1f; kt.track = 0.32f;
+	lw = UI_TextWidth(t, L->label);
+	lw = min(lw, b.w - 2 * L->px * CELL_PAD - ic - gap);
+	x = b.x + (b.w - (ic + gap + lw)) / 2;
+	ty = b.y + (b.h - UI_CapHeight(t)) / 2 + (L->kicker ? L->px * CELL_KICKER : 0);
+	UI_CellShade(b, cell, L->fill, L->rest + (1 - L->rest) * k);
+	UI_PicTint(Rect(b.x, b.y, 2, b.h), "solid-white", L->fill, 1.0f);
+	if (L->kicker) UI_TextBox(Rect(b.x, ty - L->px * CELL_RISE, b.w, 0), kt, HA_CENTER, VA_TOP, L->kicker);
+	if (L->icon) UI_PicTint(Rect(x, ty + (UI_CapHeight(t) - ic) / 2, ic, ic), L->icon, t.color, 1.0f);
+	UI_TextFit(x + ic + gap, ty, t, lw + 1, L->label);
+	UI_Region(id, b);
+}
+
 // ---------------------------------------------------------------------------
 // card and box: a flat fill, its corners soft (QWL_RADIUS_SOFT) — every card,
 // row and panel the same. A card is a colour of its own (a badge, a bar, a

@@ -36,7 +36,7 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 		if (l1[0]) UI_TextFit(x, y, a, r.w - WP(40), l1);
 		UI_TextFit(x, y + WP(18), b, r.w - WP(40), l2);
 		UI_TextAt(x, y + WP(58), m, va("%s  -  %s", UI_Upper(T->mode), TourRegionName(T->region)));
-		UI_TextAt(x, y + WP(78), d, va("%s - %s", FmtDate(T->starts_at, "%b %d"), FmtDate(T->ends_at, "%b %d, %Y")));
+		UI_TextAt(x, y + WP(78), d, TourDates(T));
 		UI_Fill(Rect(x, y + WP(102), r.w - WP(40), 1), COL_RULE);
 		UI_TextAt(x, y + WP(116), TLabel(WP(8), COL_FG_2), va("%d TEAMS   -   %d DIV   -   BO%d", T->team_count, T->division_count, max(1, T->bestof_group)));
 		UI_PicTint(Rect(r.x + r.w - WP(34) + WP(6) * k, y + WP(112), WP(14), WP(14)), "icon-chevron", k > 0.5f ? hue : COL_FG_DIM, 1.0f);
