@@ -1,8 +1,10 @@
 /*
 QWLeague screen — SET UP YOUR QUAKE, QWLeague style: a player's own setup,
 the settings that matter, under tabs in the top bar (PLAYER, CONTROLS, VIEW,
-WORLD, EFFECTS, and CONFIGS; a place stepped into, like a profile). Opened
-from SETTINGS' first card.
+WORLD, EFFECTS, VOICE and CONFIGS; a place stepped into, like a profile).
+Opened from SETTINGS' first card. VOICE is SETTINGS' own voice page
+(qwl_page_settings_voicelab.c), here too: its settings apply and are kept
+as they are there, not by SAVE.
 
 What it changes applies as it's picked, in memory only, as ezQuake's own
 settings do: nothing is written until SAVE (cfg_save), which asks nothing:
@@ -39,17 +41,19 @@ enum {
 };
 typedef char wiz_hits_fit[(int)HIT_WHIMPORT < (int)QWL_HITS_PLAYER ? 1 : -1];   // its ids stay under PLAYER's (qwl_page_setup.h)
 
-enum { WIZ_WHO, WIZ_CONTROLS, WIZ_VIEW, WIZ_WORLD, WIZ_EFFECTS, WIZ_CONFIGS, WIZ_STEPS };   // VIEW..EFFECTS: qwl_page_setup_looks.c's, in that order
+// VIEW..EFFECTS: qwl_page_setup_looks.c's, in that order; VOICE: SETTINGS' own
+enum { WIZ_WHO, WIZ_CONTROLS, WIZ_VIEW, WIZ_WORLD, WIZ_EFFECTS, WIZ_VOICE, WIZ_CONFIGS, WIZ_STEPS };
 #define WIZ_LOOKS(s) ((s) >= WIZ_VIEW && (s) <= WIZ_EFFECTS)
 enum { PROMPT_NONE, PROMPT_LEAVING, PROMPT_SAVEAS };   // the prompt: leaving with changes; SAVE AS NEW's name
 
-static const char *const wiz_tab[WIZ_STEPS] = { "PLAYER", "CONTROLS", "VIEW", "WORLD", "EFFECTS", "CONFIGS" };
+static const char *const wiz_tab[WIZ_STEPS] = { "PLAYER", "CONTROLS", "VIEW", "WORLD", "EFFECTS", "VOICE", "CONFIGS" };
 static const char *const wiz_sub[WIZ_STEPS] = {
 	"Your name and team, your colours, and how you see teammates and enemies.",
 	NULL,   // CONTROLS: none (its sub-bar heads it)
 	"Your weapon, your field of view and your crosshair.",
 	"Textures, flat colours, the sky and liquids, and how bright it all is.",
 	"Explosions, trails, glows and the screen's flashes.",
+	NULL,   // VOICE: none (its own head says it)
 	"Your config, the others in your configs folder, and every setup you saved over. LOAD puts one on. Your old ezQuake's: IMPORT.",
 };
 
@@ -185,6 +189,7 @@ static void Setup_Enter(void)
 	if (!wiz_live) Setup_Found();
 	Looks_Enter();
 	Player_Enter();
+	VoiceLab_Enter();
 	wiz_unsaved = false;
 	wiz_prompt = PROMPT_NONE;
 	wiz_nhist = -1;   // CONFIGS read fresh: back from IMPORT, its imported.cfg among them
@@ -288,6 +293,7 @@ static void Setup_Step(int s)
 	Controls_Blur();
 	Looks_Blur();
 	wiz_step = s;
+	if (s == WIZ_VOICE) VoiceLab_Enter();   // (its device lists closed, no key being bound)
 	wiz_nhist = -1;   // CONFIGS read fresh each time it's opened
 	wiz_naming = -1;
 	wiz_hnote[0] = '\0';
@@ -573,7 +579,9 @@ static void Draw_Setup(float dt)
 	}
 
 	body = Rect(m, y, CW - 2 * m, PAGE_BOTTOM - 22 - y);
-	if (wiz_step == WIZ_WHO) Player_Draw(body, dt);
+	if (wiz_step == WIZ_VOICE)   // (as SETTINGS has it: from where a sub-bar would be)
+		VoiceSettings_Draw(Rect(m, SUBNAV_Y, body.w, body.y + body.h - SUBNAV_Y));
+	else if (wiz_step == WIZ_WHO) Player_Draw(body, dt);
 	else if (wiz_step == WIZ_CONTROLS) Controls_Draw(body, dt);
 	else if (wiz_step == WIZ_CONFIGS) Draw_Configs(body, dt);
 	else Looks_Draw(body, wiz_step - WIZ_VIEW, dt);
@@ -596,6 +604,7 @@ static void Setup_Mouse(const mouse_state_t *ms)
 		Player_Release();
 		return;
 	}
+	if (wiz_step == WIZ_VOICE) { VoiceLab_Mouse(ms); return; }
 	if (wiz_step == WIZ_CONTROLS && Controls_Mouse(ms)) return;
 	if (WIZ_LOOKS(wiz_step) && Looks_Mouse(ms)) return;
 	Player_Mouse(ms);
@@ -659,6 +668,7 @@ static qbool Setup_Click(int id)
 		return true;
 	}
 	if (Glyphs_Click(id)) return true;   // the glyph picker, while it's up: all of it
+	if (wiz_step == WIZ_VOICE && VoiceLab_Click(id)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Click(id)) return true;
 	if (WIZ_LOOKS(wiz_step) && Looks_Click(id)) return true;
 	if (wiz_naming >= 0 && id != HIT_WHFIELD && id != HIT_WHOK) wiz_naming = -1;   // a name half typed: let go
@@ -717,6 +727,7 @@ static qbool Setup_Key(int key, wchar unichar)
 		return true;
 	}
 	if (Glyphs_Key(key, unichar)) return true;
+	if (wiz_step == WIZ_VOICE && VoiceLab_Key(key)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Key(key, unichar)) return true;
 	if (WIZ_LOOKS(wiz_step) && Looks_Key(key, unichar)) return true;
 	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && wiz_step == WIZ_CONFIGS
