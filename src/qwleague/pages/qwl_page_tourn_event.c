@@ -374,7 +374,7 @@ static void TT_Player(qwl_rect_t r, const qwl_tteams_t *T, int t, int k)
 	c.track = 0.2f;
 	n = TourFit(n, who, room, 0.6f);
 	top = r.y + (TT_FACE - UI_CapHeight(n) - (captain ? WP(9) + UI_CapHeight(c) : 0)) / 2;
-	UI_AvatarSquare(Rect(r.x, r.y, TT_FACE, TT_FACE), T->teams[t].avatars[k], 1.0f);
+	UI_Avatar(Rect(r.x, r.y, TT_FACE, TT_FACE), T->teams[t].avatars[k], 1.0f);
 	UI_TextFit(x, top, n, room, who);
 	if (captain) UI_TextAt(x, top + UI_CapHeight(n) + WP(9), c, "CAPTAIN");
 	if (hit >= 0) UI_Region(hit, Rect(r.x, r.y, r.w, TT_FACE));

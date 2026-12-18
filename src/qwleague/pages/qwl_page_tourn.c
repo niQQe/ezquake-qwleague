@@ -156,7 +156,7 @@ float Draw_TBadgeW(float h, const qwl_tside_t *s)
 float Draw_TBadge(float x, float cy, float h, const qwl_tside_t *s)
 {
 	float w = Draw_TBadgeW(h, s);
-	if (TourSolo(s)) UI_AvatarSquare(Rect(x, cy - w / 2, w, w), s->avatar, 1.0f);
+	if (TourSolo(s)) UI_Avatar(Rect(x, cy - w / 2, w, w), s->avatar, 1.0f);
 	else Draw_Banner(Rect(x, cy - h / 2, w, h), s->name, s->team, s->topcolor, s->bottomcolor, 0);
 	return w;
 }
