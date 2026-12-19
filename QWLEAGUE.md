@@ -618,7 +618,8 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 - Release builds are unchanged: the UI is linked in, there is no DLL, and
   the dev targets are excluded from the default build. The dev exe is built
   without LTO (LTO drops functions the DLL calls) and must not be shipped.
-- Art still reloads with `qwl_reload` after `tools/qwl_dev.sh assets`.
+- Art still reloads with `qwl_reload` after `tools/qwl_dev.sh assets`; the dev
+  client runs it itself when a bake touches `qwleague/gfx/qwl/baked.stamp`.
 
 ## Cvars and commands
 

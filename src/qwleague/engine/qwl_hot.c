@@ -45,7 +45,7 @@ static struct {
 } ui;
 
 static char      src_path[MAX_PATH];   // <exe dir>\qwl_ui.dll
-static char      art_path[MAX_PATH];   // <exe dir>\qw\gfx\qwl\baked.stamp (tools/qwl_assets.py)
+static char      art_path[MAX_PATH];   // <exe dir>\qwleague\gfx\qwl\baked.stamp (tools/qwl_assets.py)
 static FILETIME  art_time;
 static char      live_path[MAX_PATH];  // the copy currently loaded
 static FILETIME  src_time;
@@ -181,7 +181,7 @@ void Menu_QWLeague_Init(void)
 	strlcpy(art_path, src_path, sizeof(art_path));
 	strlcpy(slash ? slash + 1 : src_path, "qwl_ui.dll", sizeof(src_path) - (slash ? slash + 1 - src_path : 0));
 	slash = strrchr(art_path, '\\');
-	strlcpy(slash ? slash + 1 : art_path, "qw\\gfx\\qwl\\baked.stamp", sizeof(art_path) - (slash ? slash + 1 - art_path : 0));
+	strlcpy(slash ? slash + 1 : art_path, "qwleague\\gfx\\qwl\\baked.stamp", sizeof(art_path) - (slash ? slash + 1 - art_path : 0));
 	if (Load()) Log("live UI from %s", src_path);
 }
 
