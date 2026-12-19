@@ -152,7 +152,6 @@ static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *t
 	UI_TextFit(r.x + 14, r.y + r.h - 22, st, r.w - 28, sub);
 	if (right) UI_TextBox(Rect(r.x, r.y + r.h - 34 - UI_CapHeight(rt) - 2, r.w - 14, UI_CapHeight(rt) + 4), rt, HA_RIGHT, VA_MIDDLE, right);
 	UI_Fill(Rect(r.x, r.y + r.h - 3, r.w * k, 3), COL_ACCENT);   // the pointer on it: an accent edge along its foot
-	if (k > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white-6", COL_WHITE, 0.6f * k);
 	UI_GrowEnd();
 }
 
