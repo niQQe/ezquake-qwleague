@@ -401,12 +401,13 @@ qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tr
 qbool VoiceHud_Up(void);
 void  VoiceHud_Draw(void);
 void  VoiceHud_Think(void);   // each frame: someone coming into your voice channel or going, a cue (main thread)
-// KTX's countdown over the game, in place of its centre print: each frame,
-// the second showing found (a new one's clock started; a made-up one's
-// sounded); whether a second of it shows (a made-up one's too); drawn (a UI
-// frame begun); whether a made-up one runs (qwl_mock countdown: over the
-// screen too); the console's qwl_mock countdown [seconds] (true: it was
-// that). Main thread.
+// KTX's warmup and countdown over the game, in place of their centre
+// prints: each frame, the warmup or second showing found (a new second's
+// clock started; a made-up one's sounded); whether either shows (a made-up
+// one's too); drawn (a UI frame begun); whether a made-up one runs
+// (qwl_mock countdown / warmup: over the screen too); the console's
+// qwl_mock countdown [seconds] and qwl_mock warmup [ready] (true: it was
+// one). Main thread.
 void  CountHud_Think(void);
 qbool CountHud_Up(void);
 void  CountHud_Draw(void);

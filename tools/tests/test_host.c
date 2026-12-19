@@ -76,6 +76,37 @@ static void Countdown(void)
 	}
 }
 
+// KTX's warmup on a matchmade server as it prints it (mm_prewar_think:
+// G_cp2all, plain text, once a second).
+static void Warmup(void)
+{
+	static const char ktx[] = "WARMUP - type \"ready\"\n\n2 / 4 ready\n\nstarts in 4:59";
+	qwl_warmup_t w = { -1, -1, -1 }, was;
+	size_t n;
+	CHECK(QWL_ParseWarmup(ktx, &w) && w.ready == 2 && w.total == 4 && w.secs == 4 * 60 + 59);
+	CHECK(QWL_ParseWarmup("warmup - TYPE \"READY\" 0 / 2 ready starts in 0:05", &w) && w.ready == 0 && w.secs == 5);   // any case, any gaps
+	CHECK(QWL_ParseWarmup("\xd7\xc1\xd2\xcd\xd5\xd0 - type \"ready\"\n\n8 / 8 ready\n\nstarts in 10:00", &w) && w.secs == 600);   // the red charset
+	CHECK(QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1 / 2 ready\n\nstarts in 999:59", &w) && w.secs == 999 * 60 + 59);
+	was = w;
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n3 / 2 ready\n\nstarts in 1:00", &w));    // more ready than there are
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n0 / 0 ready\n\nstarts in 1:00", &w));    // no one
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1 / 2 ready\n\nstarts in 1:60", &w));    // no 60th second
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1 / 2 ready\n\nstarts in 1:5", &w));     // one digit
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1 / 2 ready\n\nstarts in 1:055", &w));   // three
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1 / 2 ready\n\nstarts in 1000:00", &w)); // a digit too many
+	CHECK(!QWL_ParseWarmup("WARMUP - type \"ready\"\n\n1/2 ready\n\nstarts in 1:00", &w));      // no gaps round the slash
+	CHECK(!QWL_ParseWarmup("Countdown: 5", &w) && !QWL_ParseWarmup("", &w));
+	CHECK(w.ready == was.ready && w.total == was.total && w.secs == was.secs);                   // refused: untouched
+	for (n = 0; n < strlen(ktx); n++) {                                  // every truncation: none, nothing read past it
+		char *cut = (char *)malloc(n + 1);
+		if (!cut) { CHECK(!"memory"); return; }
+		memcpy(cut, ktx, n);
+		cut[n] = '\0';
+		CHECK(!QWL_ParseWarmup(cut, &w));                                 // (cut after the seconds' first digit too: one short)
+		free(cut);
+	}
+}
+
 // KTX's word on readiness (PlayerReady / PlayerBreak: "%s %s\n", the name,
 // then redtext("is ready") — its letters' high bit set, its spaces plain;
 // off a matchmade server, a team and a tag after it).
@@ -155,6 +186,7 @@ int main(void)
 	Ints();
 	Floats();
 	Countdown();
+	Warmup();
 	Ready();
 	Replace();
 	return QWL_TEST_END();

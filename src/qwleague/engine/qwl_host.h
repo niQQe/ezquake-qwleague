@@ -196,6 +196,17 @@ int   QWL_ParseCountdown(const char *str);
 // room, NUL-ended); -1 when str isn't one (anything else, no name, a name
 // that doesn't fit), name untouched. Read as far as its NUL and no further.
 int   QWL_ParseReady(const char *str, char *name, size_t n);
+// QWL_ParseWarmup: KTX's warmup on a matchmade server as its centre print
+// says it once a second ("WARMUP - type \"ready\"", "<r> / <t> ready",
+// "starts in <m>:<ss>", a blank line between: Quake bytes, the words in
+// either charset, any case, each gap any run of spaces and line ends; plain
+// digits, the counts and the minutes 3 at most, the seconds 2 exactly):
+// how many are ready, of how many, and the seconds till it starts, into
+// *out; true. False when str isn't one (anything else, a total of 0, more
+// ready than that, seconds past 59), *out untouched. Read as far as its NUL
+// and no further.
+typedef struct { int ready, total, secs; } qwl_warmup_t;
+qbool QWL_ParseWarmup(const char *str, qwl_warmup_t *out);
 
 // The UI's sounds play on the local player's channels from QWL_SND_CHAN up,
 // above the game's (0-7): Sound_Play's kinds one each from it, the ambience at
@@ -209,8 +220,8 @@ int   QWL_ParseReady(const char *str, char *name, size_t n);
 // ("Countdown: N", the word in the red charset, the number in the gold, the
 // game's settings under it): the engine hands every centre print in
 // (hud_centerprint.c: the server's text, read by QWL_ParseCountdown; may be
-// NULL), true when it's a countdown's, which the engine then doesn't print
-// (the screen draws the seconds instead: CountHud_Draw); anything else is
+// NULL), true when it's a countdown's or the warmup's (below), which the
+// engine then doesn't print (the screen draws it instead: CountHud_Draw); anything else is
 // left alone (false). The seconds left as it last said them (0: it hasn't)
 // and when (curtime, into *said_at), for the announcer (Sound_CountdownThink)
 // and the screen. Only while QWL_Host_CountdownOurs says the server's a
@@ -218,6 +229,11 @@ int   QWL_ParseReady(const char *str, char *name, size_t n);
 // QTV too, KTX's print is left as it is, its settings with it. Main thread.
 qbool QWL_Host_CenterPrint(const char *str);
 int   QWL_Host_Countdown(double *said_at);
+// ...and the warmup before it, its centre print dropped the same way (read
+// by QWL_ParseWarmup; the screen draws it instead: CountHud_Draw): as KTX
+// last said it into *out, and when (curtime) into *said_at; false when it
+// hasn't, or the countdown's begun since (both untouched). Main thread.
+qbool QWL_Host_Warmup(qwl_warmup_t *out, double *said_at);
 void  QWL_Host_CountdownOurs(qbool ours);
 // ...and KTX's own tick on its last five seconds (`play buttons/switch04.wav`,
 // stuffed to each client as it says the second): whether the server's

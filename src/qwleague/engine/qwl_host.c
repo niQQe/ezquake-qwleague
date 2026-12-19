@@ -752,7 +752,7 @@ static channel_t *Local_Channel(int entchannel)
 }
 
 // ---------------------------------------------------------------------------
-// KTX's countdown
+// KTX's warmup and countdown
 
 // KTX's tick is the countdown's when a second was said this near. It says one a second, and a second's tick reaches us
 // just ahead of that second's own print (stuffed straight to the client; the print goes out with the frame's
@@ -763,13 +763,31 @@ static channel_t *Local_Channel(int entchannel)
 static int    count_left;   // the seconds left as KTX last said them (0: not said)
 static double count_at;     // ...when (curtime)
 static qbool  count_ours;   // the server's a QWLeague match's: its countdown ours to draw (QWL_Host_CountdownOurs)
+static qwl_warmup_t warm;   // the warmup as KTX last said it (total 0: not said, or the countdown's begun)...
+static double warm_at;      // ...when (curtime)
 
 qbool QWL_Host_CenterPrint(const char *str)
 {
-	int n = count_ours && str ? QWL_ParseCountdown(str) : 0;
-	if (!n) return false;   // (not a countdown's, or not ours: KTX's print as it is)
+	qwl_warmup_t w;
+	int n;
+	if (!count_ours || !str) return false;   // (not ours: KTX's print as it is)
+	if (QWL_ParseWarmup(str, &w)) {
+		warm = w;
+		warm_at = curtime;
+		return true;
+	}
+	if (!(n = QWL_ParseCountdown(str))) return false;   // (neither: KTX's print as it is)
 	count_left = n;
 	count_at = curtime;
+	warm.total = 0;   // (the warmup's over: the countdown in its place at once)
+	return true;
+}
+
+qbool QWL_Host_Warmup(qwl_warmup_t *out, double *said_at)
+{
+	if (!warm.total) return false;
+	*out = warm;
+	*said_at = warm_at;
 	return true;
 }
 
@@ -782,7 +800,9 @@ int QWL_Host_Countdown(double *said_at)
 void QWL_Host_CountdownOurs(qbool ours)
 {
 	count_ours = ours;
-	if (!ours) count_left = 0;   // (off the match's server: nothing of its countdown left to draw or sound)
+	if (ours) return;
+	count_left = 0;   // (off the match's server: nothing of its warmup or countdown left to draw or sound)
+	warm.total = 0;
 }
 
 // ---------------------------------------------------------------------------
