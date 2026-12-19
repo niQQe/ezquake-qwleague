@@ -101,7 +101,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			float av = s.h - WP(16), nx = s.x + WP(8) + av + WP(16), cy = s.y + s.h / 2, ny = cy - WP(10), nw, rx = s.x + s.w - WP(20) - MS_RANK_W;
 			qwl_text_t nt = TName(WP(19), hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : MrIsMe(p) ? COL_ACCENT : COL_WHITE);
 			qwl_text_t rl = TLabel(WP(8.5f), COL_FG_DIM), rt = TS(F_DISPLAY, WP(15), 0.02f, p->rating >= 0 ? UI_QwlrColor(p->rating) : COL_FG_FAINT);
-			float o = PushAlpha(MrIn(1 + i + (t - 1) * 4, 0.04f, 0.5f)), lw;
+			float o = PushAlpha(MrIn(1 + i + (t - 1) * 4, 0.04f, 0.5f)), lw, ix;
 			rl.track = 0.25f;
 			UI_PlayerSlip(s, mvp);
 			UI_Avatar(Rect(s.x + WP(8), cy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, 1.0f);
@@ -110,7 +110,9 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			UI_TextFit(nx, ny - UI_CapHeight(nt) / 2, nt, nw, MrWho(p));
 			if (mvp) UI_MvpBadge(nx + nw + WP(12), ny, WP(20));
 			lw = UI_TextAt(nx, cy + WP(14) - UI_CapHeight(rl) / 2, rl, "QWL RATING");   // their rating for the game, under the name
-			UI_TextAt(nx + lw + WP(10), cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
+			ix = nx + lw + WP(10);
+			ix += UI_QwlrIcon(ix, cy + WP(14), rt, p->rating);   // QWLR's emblem before the figure
+			UI_TextAt(ix, cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
 			UI_Fill(Rect(rx - WP(20), s.y + WP(14), 1, s.h - WP(28)), COL_RULE_FAINT);
 			if (p->elo_before && p->elo_after && p->ranked) Ms_Rank(rx, cy, MS_RANK_W, p);
 			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Ms_Unrated(M, p));

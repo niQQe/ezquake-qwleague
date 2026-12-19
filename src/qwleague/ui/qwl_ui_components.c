@@ -375,6 +375,23 @@ void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
 }
 
+// QWLR's emblem sized to sit beside text t: QWLR_ICON_K of t's cap height
+// square, then a gap of QWLR_ICON_GAP of that. Left at x, centred on cy;
+// unrated (rating < 0): in grey, faint. Returns the width taken, gap and all.
+#define QWLR_ICON_K   1.5f
+#define QWLR_ICON_GAP 0.3f
+float UI_QwlrIcon(float x, float cy, qwl_text_t t, float rating)
+{
+	float h = UI_CapHeight(t) * QWLR_ICON_K;
+	UI_Pic(Rect(x, cy - h / 2, h, h), rating >= 0 ? "icon-qwlr" : "icon-qwlr-mono", rating >= 0 ? 1.0f : 0.35f);
+	return h * (1 + QWLR_ICON_GAP);
+}
+
+float UI_QwlrIconW(qwl_text_t t)
+{
+	return UI_CapHeight(t) * QWLR_ICON_K * (1 + QWLR_ICON_GAP);
+}
+
 // A rating as a badge: QWLR's emblem (icon-qwlr, full colour) and the figure in
 // its tier's colour, QWLR under the figure; left at x, centred on cy, the
 // emblem h tall. No rating (< 0): the emblem dim, a dash.

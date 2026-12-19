@@ -260,12 +260,13 @@ static void Rc_Players(qwl_rect_t r, const qwl_feed_item_t *m)
 		float av = slip.h - WP(8), nx = x + WP(4) + av + WP(14);   // the portrait, as big as the slip lets it
 		qwl_text_t nt = THead(av * 0.5f, hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : COL_WHITE), rt = THead(av * 0.56f, p->rating >= 0 ? UI_QwlrColor(p->rating) : COL_FG_FAINT);
 		const char *rs = p->rating >= 0 ? va("%.2f", p->rating) : "-";
-		float rw = UI_TextWidth(rt, rs), nw;
+		float rw = UI_TextWidth(rt, rs), iw = UI_QwlrIconW(rt), nw;   // (iw: QWLR's emblem before the figure)
 		UI_PlayerSlip(slip, mvp);
 		UI_Avatar(Rect(x + WP(4), cy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, 1.0f);
 		UI_TextAt(x + cw - WP(16) - rw, cy - UI_CapHeight(rt) / 2, rt, rs);
+		UI_QwlrIcon(x + cw - WP(16) - rw - iw, cy, rt, p->rating);
 		nw = UI_TextWidth(nt, who);
-		nw = min(nw, x + cw - WP(16) - nx - rw - (mvp ? UI_MvpBadgeW(WP(22)) + WP(24) : WP(16)));
+		nw = min(nw, x + cw - WP(16) - nx - rw - iw - (mvp ? UI_MvpBadgeW(WP(22)) + WP(24) : WP(16)));
 		UI_TextFit(nx, cy - UI_CapHeight(nt) / 2, nt, nw, QwPlain(who));
 		if (mvp) UI_MvpBadge(nx + nw + WP(12), cy, WP(22));
 		if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), cy - av / 2, nw + WP(8), av));

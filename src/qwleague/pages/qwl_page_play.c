@@ -476,10 +476,13 @@ static float Sc_Label(float x, float y, const char *label)
 	return y + UI_CapHeight(t) + WP(14);
 }
 
-// One figure: big over its name, from x, each centred on the wider's middle.
-static void Sc_Figure(float x, float y, const char *value, color_t c, const char *label)
+#define SC_FIGURE_PX 28   // a season figure's size (Sc_Figure; QWLR's emblem sized to it)
+
+// One figure: big over its name, from x, each centred on the wider's middle;
+// returns the wider's width.
+static float Sc_Figure(float x, float y, const char *value, color_t c, const char *label)
 {
-	qwl_text_t v = THead(WP(28), c), l = TLabel(WP(8), COL_FG_DIM);
+	qwl_text_t v = THead(WP(SC_FIGURE_PX), c), l = TLabel(WP(8), COL_FG_DIM);
 	float w, lw;
 	l.track = 0.3f;
 	w = UI_TextWidth(v, value);
@@ -487,6 +490,7 @@ static void Sc_Figure(float x, float y, const char *value, color_t c, const char
 	w = max(w, lw);
 	UI_TextBox(Rect(x, y, w, 0), v, HA_CENTER, VA_TOP, value);
 	UI_TextBox(Rect(x, y + UI_CapHeight(v) + WP(12), w, 0), l, HA_CENTER, VA_TOP, label);
+	return w;
 }
 
 // The stage: the mode's light behind him and pooled at his feet, the floor's
@@ -608,12 +612,12 @@ static void Sc_Season(float x, float y, float w, float bottom, const sc_form_t *
 {
 	qwl_text_t lt = TLabel(WP(9), COL_FG_2), rl = THead(WP(12), COL_BG);
 	int games = pm ? pm->wins + pm->losses : 0, i, n;
-	float cw = w / 4, px, o, fh = WP(60);
+	float cw = w / 4, px, o, fw, fh = WP(60);
 	const char *value[4];
 	color_t vc[4];
 	static const char *const label[4] = { "WIN RATE", "RECORD", "STREAK", "QWLR" };
 	lt.track = 0.32f;
-	value[0] = games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
+	value[0] = pm && games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
 	value[1] = pm ? va("%d-%d", pm->wins, pm->losses) : "-";
 	value[2] = F->streak ? va("%c%d", F->streak > 0 ? 'W' : 'L', abs(F->streak)) : "-";
 	value[3] = pm && pm->qwlr >= 0 ? va("%.2f", pm->qwlr) : "-";
@@ -625,7 +629,11 @@ static void Sc_Season(float x, float y, float w, float bottom, const sc_form_t *
 	for (i = 0; i < 4; i++) {   // the figures, one after another
 		px = x + i * cw;
 		o = Sc_Piece(Sc_In(t, (1 + i) * SC_SWAP_STEP), &px);
-		Sc_Figure(px, y, value[i], vc[i], label[i]);
+		fw = Sc_Figure(px, y, value[i], vc[i], label[i]);
+		if (i == 3) {   // QWLR: its emblem after the figure
+			qwl_text_t fv = THead(WP(SC_FIGURE_PX), 0);
+			UI_QwlrIcon(px + fw + WP(10), y + UI_CapHeight(fv) / 2, fv, pm ? pm->qwlr : -1);
+		}
 		PopAlpha(o);
 	}
 	y += fh;

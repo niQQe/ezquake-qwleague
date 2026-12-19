@@ -304,9 +304,12 @@ static void PS_Heading(int id, qwl_rect_t r, const ps_col_t *c)
 		if (hot) UI_TooltipAt(c->head, r);
 	}
 	else {
+		float iw = c->st == QWL_ST_RATING ? UI_QwlrIconW(t) : 0;   // (QWLR: its emblem before the word)
 		tw = UI_TextWidth(t, c->head);
-		tw = min(tw, r.w - 2 * cw - WP(8));
-		UI_TextFit(mid - tw / 2, cy - UI_CapHeight(t) / 2, t, tw + 1, c->head);
+		tw = min(tw, r.w - 2 * cw - WP(8) - iw);
+		if (iw > 0) UI_QwlrIcon(mid - (tw + iw) / 2, cy, t, 1);
+		UI_TextFit(mid - (tw + iw) / 2 + iw, cy - UI_CapHeight(t) / 2, t, tw + 1, c->head);
+		tw += iw;
 	}
 	if (on) UI_PicTint(Rect(mid + tw / 2 + WP(5), cy - cw / 4, cw, cw / 2),
 	                   ps_least_first ? "icon-caret-up" : "icon-caret-down", COL_ACCENT_HOT, 1.0f);

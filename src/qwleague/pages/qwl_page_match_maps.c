@@ -95,7 +95,13 @@ static void MrTableHeads(qwl_rect_t r, const float *at, qbool team_mode, qbool a
 	}
 	for (c = 0; c < MC_COLS; c++) {
 		h.color = mr_cols[c].color ? QWL_RGB(mr_cols[c].color, 255) : COL_FG_DIM;
-		if (c == MC_QWLR && !any_rating) h.color = COL_FG_FAINT;
+		if (c == MC_QWLR) {   // QWLR's emblem before its word, the two centred
+			float iw = UI_QwlrIconW(h), x = r.x + MR_NAME_W + (at[c] + at[c + 1] - iw - UI_TextWidth(h, mr_cols[c].label)) / 2;
+			if (!any_rating) h.color = COL_FG_FAINT;
+			x += UI_QwlrIcon(x, r.y + WP(30) + UI_CapHeight(h) / 2, h, any_rating ? 1 : -1);
+			UI_TextAt(x, r.y + WP(30), h, mr_cols[c].label);
+			continue;
+		}
 		UI_TextBox(Rect(r.x + MR_NAME_W + at[c], r.y + WP(30), at[c + 1] - at[c], 0), h, HA_CENTER, VA_TOP, mr_cols[c].label);
 	}
 	UI_Fill(Rect(r.x, r.y + MR_HEAD_H - 1, r.w, 1), COL_RULE);
@@ -260,7 +266,12 @@ static void Draw_MrTopRow(qwl_rect_t r, const qwl_mr_player_t *p, int place, qbo
 		if (k) UI_Fill(Rect(rx, cy - WP(14), 1, WP(28)), COL_RULE_FAINT);
 		vc = k == 0 && p->rating >= 0 ? UI_QwlrColor(p->rating) : COL_WHITE;
 		val.color = vc;
-		UI_TextBox(Rect(rx, cy - WP(16), MR_TOP_COL, 0), val, HA_CENTER, VA_TOP, v[k]);
+		if (k == 0) {   // the rating: QWLR's emblem before it, the two centred
+			float iw = UI_QwlrIconW(val), qx = rx + (MR_TOP_COL - iw - UI_TextWidth(val, v[k])) / 2;
+			qx += UI_QwlrIcon(qx, cy - WP(16) + UI_CapHeight(val) / 2, val, p->rating);
+			UI_TextAt(qx, cy - WP(16), val, v[k]);
+		}
+		else UI_TextBox(Rect(rx, cy - WP(16), MR_TOP_COL, 0), val, HA_CENTER, VA_TOP, v[k]);
 		UI_TextBox(Rect(rx, cy + WP(6), MR_TOP_COL, 0), lab, HA_CENTER, VA_TOP, l[k]);
 	}
 	if (hit >= 0) UI_Region(hit, r);

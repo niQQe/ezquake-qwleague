@@ -81,11 +81,14 @@ static void Mt_AwardMentions(qwl_rect_t r, const qwl_matchrep_t *M)
 		UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame);
 		nx = c.x + WP(66);
 		nx += UI_TextAt(nx, cy - WP(14), rk, va("#%d", i + 1)) + WP(7);
-		Draw_MrName(nx, cy - WP(14), nt, M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name, M->potm[i].username, c.x + c.w - nx - WP(64));
+		Draw_MrName(nx, cy - WP(14), nt, M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name, M->potm[i].username,
+		            c.x + c.w - nx - WP(92));   // (the rating and its emblem at the right)
 		UI_TextAt(c.x + WP(66), cy + WP(6), sub, va("%d frags  -  %d%%  -  %s dmg", M->potm[i].frags, (int)(M->potm[i].eff * 100 + 0.5f), FmtK(M->potm[i].damage)));
 		if (M->potm[i].rating >= 0) {
 			qwl_text_t v = TS(F_DISPLAY, WP(18), 0.02f, UI_QwlrColor(M->potm[i].rating));
-			UI_TextBox(Rect(c.x, cy - UI_CapHeight(v) / 2, c.w - WP(16), 0), v, HA_RIGHT, VA_TOP, va("%.2f", M->potm[i].rating));
+			const char *s = va("%.2f", M->potm[i].rating);
+			UI_TextBox(Rect(c.x, cy - UI_CapHeight(v) / 2, c.w - WP(16), 0), v, HA_RIGHT, VA_TOP, s);
+			UI_QwlrIcon(c.x + c.w - WP(16) - UI_TextWidth(v, s) - UI_QwlrIconW(v), cy, v, M->potm[i].rating);   // its emblem before it
 		}
 		PopAlpha(o);
 	}
@@ -126,14 +129,16 @@ static float Mt_Award(float x0, float y, float w, const qwl_matchrep_t *M)
 		qwl_text_t h = THead(WP(14), COL_GOLD), n = TName(WP(54), COL_WHITE);
 		h.track = 0.42f;
 		UI_TextAt(x, r.y + WP(30), h, "PLAYER OF THE MATCH");
-		Draw_MrName(x, r.y + WP(66), n, who, M->potm[0].username, rx - x - WP(150));
+		Draw_MrName(x, r.y + WP(66), n, who, M->potm[0].username, rx - x - WP(205));   // (the rating and its emblem at the right)
 	}
 	if (M->potm[0].rating >= 0) {
 		color_t qc = UI_QwlrColor(M->potm[0].rating);
+		const char *qs = va("%.2f", M->potm[0].rating);
 		qwl_text_t k = TLabel(WP(7), COL_FG_FAINT), v = TS(F_DISPLAY, WP(38), 0.02f, qc), t = TLabel(WP(8.5f), qc);
 		k.track = 0.25f; t.track = 0.22f;
 		UI_TextBox(Rect(x, r.y + WP(46), rx - x, 0), k, HA_RIGHT, VA_TOP, "QWL RATING");
-		UI_TextBox(Rect(x, r.y + WP(62), rx - x, 0), v, HA_RIGHT, VA_TOP, va("%.2f", M->potm[0].rating));
+		UI_TextBox(Rect(x, r.y + WP(62), rx - x, 0), v, HA_RIGHT, VA_TOP, qs);
+		UI_QwlrIcon(rx - UI_TextWidth(v, qs) - UI_QwlrIconW(v), r.y + WP(62) + UI_CapHeight(v) / 2, v, M->potm[0].rating);   // its emblem
 		UI_TextBox(Rect(x, r.y + WP(62) + UI_CapHeight(v) + WP(9), rx - x, 0), t, HA_RIGHT, VA_TOP, UI_QwlrTier(M->potm[0].rating));
 	}
 	Mt_AwardFigures(Rect(x, r.y + WP(146), rx - x, 2 * WP(56) + WP(8)), M);
