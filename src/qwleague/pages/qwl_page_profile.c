@@ -205,6 +205,8 @@ void Draw_OvTitle(float x, float y, float w, const char *title)
 #define PH_PLATE_WASH  0.4f            // a rank plate: its tier's colour washed in this strongly at its left...
 #define PH_PLATE_POLY  0.3f            // ...the facets over it this strongly (both fading out right)
 #define PH_PLATE_W     WP(268)         // a rank plate's width, its emblem's included
+#define PH_BTN_H       WP(38)          // the banner's buttons (EDIT PROFILE, TWITCH): this tall...
+#define PH_BTN_PAD     WP(18)          // ...their label this far in from their right edge (EDIT PROFILE's: both)
 
 // A Twitch handle fit to put in a link: Twitch's own letters (A-Z, 0-9, _)
 // and nothing else; else no link is offered.
@@ -213,6 +215,24 @@ static qbool TwitchHandle(const char *h)
 	int n = 0;
 	for (; *h; h++, n++) if (!isalnum((unsigned char)*h) && *h != '_') return false;
 	return n > 0 && n <= 25;
+}
+
+// Your own header's EDIT PROFILE, its right edge at right, centred on the
+// banner (by, banh): the website's settings, where a profile's edited. Where
+// what's left of it ends.
+static float Draw_EditProfile(float right, float by, float banh)
+{
+	qwl_text_t t = TLabel(WP(10), COL_WHITE);
+	float bw;
+	qwl_rect_t b;
+	t.track = 0.2f;
+	bw = UI_TextWidth(t, "EDIT PROFILE") + 2 * PH_BTN_PAD;
+	b = Rect(right - bw, by + (banh - PH_BTN_H) / 2, bw, PH_BTN_H);
+	UI_Card(b, UI_Hover() == HIT_PEDIT ? COL_SURFACE_3 : COL_SURFACE_2);
+	UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, "EDIT PROFILE");
+	UI_Region(HIT_PEDIT, b);
+	if (UI_Hover() == HIT_PEDIT) UI_Tooltip("Your bio, country, Twitch and account, on the website. Opens in your browser.");
+	return b.x - WP(16);
 }
 
 // The mode they've played most: the header speaks for it.
@@ -405,12 +425,14 @@ static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_c
 	UI_Fill(Rect(x, by + WP(24), 1, banh - WP(48)), COL_RULE_STRONG);
 	x += WP(40);
 
-	{   // their Twitch, when they have one, at the banner's right end; the modes they're ranked in up to it
+	// at the banner's right end: your own, EDIT PROFILE; their Twitch, when they have one; the modes they're ranked in up to them
+	{
 		float right = ban.x + ban.w - WP(36);
+		if (own) right = Draw_EditProfile(right, by, banh);
 		if (TwitchHandle(P->twitch)) {
 			qwl_text_t t = TLabel(WP(10), COL_WHITE);
-			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + WP(18);
-			qwl_rect_t b = Rect(right - bw, by + (banh - WP(38)) / 2, bw, WP(38));
+			float bw = WP(34) + UI_TextWidth(t, "TWITCH") + PH_BTN_PAD;
+			qwl_rect_t b = Rect(right - bw, by + (banh - PH_BTN_H) / 2, bw, PH_BTN_H);
 			t.track = 0.2f;
 			UI_Card(b, UI_Hover() == HIT_PTWITCH ? COL_TWITCH_HOT : COL_TWITCH);
 			UI_Pic(Rect(b.x + WP(12), b.y + b.h / 2 - WP(8), WP(16), WP(16)), "icon-twitch", 1.0f);
@@ -534,6 +556,7 @@ static qbool Profile_Click(int id)
 	if (prof_tab == PROF_CUSTOM && Customization_Click(id)) return true;
 	if (prof_tab == PROF_RELICS && Relics_Click(id)) return true;
 	prof_drop = PDROP_NONE;   // any click closes an open dropdown (its box toggles it again)
+	if (id == HIT_PEDIT) { QWL_API_OpenSite("/settings"); Sound_Play(QWL_SND_TICK); return true; }
 	if (id == HIT_PTWITCH) {   // (the profile as drawn: the channel its button offered)
 		if (TwitchHandle(prof_snap.twitch)) { QWL_API_OpenURL(va("https://www.twitch.tv/%s", prof_snap.twitch)); Sound_Play(QWL_SND_TICK); }
 		return true;

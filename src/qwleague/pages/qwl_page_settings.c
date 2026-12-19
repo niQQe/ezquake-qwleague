@@ -14,9 +14,10 @@ enum {
 	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + SET_ROWS_MAX - 1,                       // "next" arrows, switches, RUN
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + SET_ROWS_MAX - 1,                 // slider tracks
 	HIT_SADV, HIT_SRESET,
-	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1   // the two cards: QWLeague's setup, the full experience
+	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1,   // the two cards: QWLeague's setup, the full experience
+	HIT_SWEB                                             // ...under them: your account's settings, on the website
 };
-typedef char set_hits_fit[(int)HIT_SCHOOSE_LAST < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
+typedef char set_hits_fit[(int)HIT_SWEB < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
@@ -530,8 +531,26 @@ static void Choose_Raw(qwl_rect_t c)
 	UI_ClipEnd();
 }
 
+#define CHOOSE_WEB_PAD 12   // the link's hit area past its text, each side (a line of text is a thin target)
+
+// Under the cards (from y): your account's own settings (email, password,
+// sign-ins, bio...), the website's to keep, a link there.
+static void Draw_ChooseWeb(float y)
+{
+	qwl_text_t t = TLabel(10, UI_Hover() == HIT_SWEB ? COL_WHITE : COL_FG_2);
+	const char *label;
+	float w;
+	t.track = 0.2f;
+	label = va("ACCOUNT SETTINGS ON %s", QWL_API_Host());
+	w = UI_TextWidth(t, label);
+	UI_TextAt((CW - w) / 2, y, t, label);
+	UI_Region(HIT_SWEB, RInset(Rect((CW - w) / 2, y, w, UI_CapHeight(t)), -CHOOSE_WEB_PAD));
+	if (UI_Hover() == HIT_SWEB) UI_Tooltip("Your email, password, sign-ins and profile, on the website. Opens in your browser.");
+}
+
 // The two cards, centred: QWLeague's own setup (a few clean controls on it),
-// or every option ezQuake has (its option rows on it).
+// or every option ezQuake has (its option rows on it); the website's account
+// settings linked under them.
 static void Draw_Choose(void)
 {
 	static const char *const kicker[2] = { "RECOMMENDED", "EVERYTHING EZQUAKE HAS" };
@@ -559,6 +578,11 @@ static void Draw_Choose(void)
 		UI_Paragraph(in.x, in.y + 140, TBody(14, COL_FG_2), in.w * 0.6f, 22, say[i]);
 		UI_GrowEnd();
 		UI_Region(HIT_SCHOOSE0 + i, c);
+		PopAlpha(old);
+	}
+	{
+		float old = PushAlpha(HeaderIn(3, 0.06f, 0.5f));
+		Draw_ChooseWeb(y + h + gap);
 		PopAlpha(old);
 	}
 }
@@ -695,6 +719,7 @@ static qbool Settings_Click(int id)
 	if (set_choose) {
 		if (id == HIT_SCHOOSE0) Setup_Open();
 		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; Sound_Play(QWL_SND_TICK); Sound_Play(QWL_SND_WHOOSH); }
+		else if (id == HIT_SWEB) { QWL_API_OpenSite("/settings"); Sound_Play(QWL_SND_TICK); }
 		else return false;
 		return true;
 	}

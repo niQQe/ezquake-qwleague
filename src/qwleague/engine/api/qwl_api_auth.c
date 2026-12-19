@@ -1,6 +1,6 @@
 /*
-QWLeague API client: who am I, the password sign-in, the Google / Discord
-browser hand-off, logout, and the sign-in console commands. The client's shape and
+QWLeague API client: who am I, your league name, the password sign-in, the
+Google / Discord browser hand-off, logout, and the sign-in console commands. The client's shape and
 the shared machinery: qwl_api_internal.h.
 */
 
@@ -200,19 +200,12 @@ void QWL_API_Refresh(void)
 
 typedef struct { char identifier[512]; char password[512]; } login_args_t;   // (twice a field's 255: Login_Utf8's widest)
 
-// A field as the server takes it, UTF-8: as given when it is, else read as
-// Latin-1 (a Western code page's bytes, what Windows pastes: CF_TEXT), each
-// byte past ASCII its two-byte form. dst: n holds 2 * strlen(src) + 1.
-static void Login_Utf8(const char *src, char *dst, size_t n)
+// Bytes as the code points 0-255 in UTF-8, each past ASCII its two-byte
+// form: Latin-1 text, or raw Quake bytes as the API carries them. dst: n
+// holds 2 * strlen(src) + 1 (shorter: cut at a whole character).
+static void Bytes_Utf8(const char *src, char *dst, size_t n)
 {
-	json_t *t = json_string(src);   // (NULL: not UTF-8)
 	size_t o = 0;
-	if (t) {
-		QWLA_Wipe((char *)json_string_value(t), json_string_length(t));   // (a password's copy: wiped as every one is)
-		json_decref(t);
-		strlcpy(dst, src, n);
-		return;
-	}
 	for (; *src && o + 2 < n; src++) {
 		unsigned char c = (unsigned char)*src;
 		if (c < 0x80) dst[o++] = (char)c;
@@ -222,6 +215,21 @@ static void Login_Utf8(const char *src, char *dst, size_t n)
 		}
 	}
 	dst[o] = '\0';
+}
+
+// A field as the server takes it, UTF-8: as given when it is, else read as
+// Latin-1 (a Western code page's bytes, what Windows pastes: CF_TEXT).
+// dst: n holds 2 * strlen(src) + 1.
+static void Login_Utf8(const char *src, char *dst, size_t n)
+{
+	json_t *t = json_string(src);   // (NULL: not UTF-8)
+	if (t) {
+		QWLA_Wipe((char *)json_string_value(t), json_string_length(t));   // (a password's copy: wiped as every one is)
+		json_decref(t);
+		strlcpy(dst, src, n);
+		return;
+	}
+	Bytes_Utf8(src, dst, n);
 }
 
 static int Login_Job(void *p)
@@ -277,6 +285,60 @@ void QWL_API_Login(const char *identifier, const char *password)
 		free(a);
 		SetAuth(QWL_AUTH_IDLE, NULL, "the client is busy, try again");
 	}
+}
+
+// ---------------------------------------------------------------------------
+// your league name (ingame_nick, saved with POST /api/me/profile)
+
+static void Nick_Done(void);
+static qwla_actq_t nick_q = QWLA_ACTQ(Nick_Done);
+static char nick_prev[sizeof(qwla_me.nick)];   // the name before the save on its way (qwla_mutex)
+static int  nick_err_gen, nick_sess;           // nick_q's error_gen then, and the account it's for (qwla_mutex)
+
+// After each answer: one refused puts the name back. Under qwla_mutex.
+static void Nick_Done(void)
+{
+	if (nick_q.out.error_gen == nick_err_gen) return;
+	nick_err_gen = nick_q.out.error_gen;
+	if (nick_sess == qwla_session_gen) strlcpy(qwla_me.nick, nick_prev, sizeof(qwla_me.nick));
+}
+
+void QWL_API_SetNick(const char *nick)
+{
+	char utf8[2 * QWL_NICK_MAX + 1], *body;
+	size_t len = strlen(nick);
+	int gen;
+	if (len > QWL_NICK_MAX) {
+		QWLA_ActRefuse(&nick_q, va("A league name is %d characters at most.", QWL_NICK_MAX));
+		return;
+	}
+	if (QWLA_ActOutcome(&nick_q).busy) {   // one at a time: a second's put-back would be the first's name
+		QWLA_ActRefuse(&nick_q, "Your last name change is still on its way. Try again.");
+		return;
+	}
+	Bytes_Utf8(nick, utf8, sizeof(utf8));
+	body = QWLA_Body(len ? json_pack("{s:s}", "ingame_nick", utf8) : json_pack("{s:n}", "ingame_nick"));   // (none: cleared)
+	if (!body) {
+		QWLA_ActRefuse(&nick_q, "The name couldn't be sent. Try again.");
+		return;
+	}
+	gen = QWLA_ActOutcome(&nick_q).error_gen;   // (this account's: a last account's is reset first)
+	SDL_LockMutex(qwla_mutex);
+	strlcpy(nick_prev, qwla_me.nick, sizeof(nick_prev));
+	strlcpy(qwla_me.nick, nick, sizeof(qwla_me.nick));   // at once: put back if it's refused (Nick_Done)
+	nick_err_gen = gen;
+	nick_sess = qwla_session_gen;
+	SDL_UnlockMutex(qwla_mutex);
+	if (QWLA_Act(&nick_q, "POST", "/api/me/profile", body)) return;
+	SDL_LockMutex(qwla_mutex);   // not sent (signed out, no worker): as it was
+	strlcpy(qwla_me.nick, nick_prev, sizeof(qwla_me.nick));
+	nick_err_gen = nick_q.out.error_gen;
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+qwl_outcome_t QWL_API_NickOutcome(void)
+{
+	return QWLA_ActOutcome(&nick_q);
 }
 
 // ---------------------------------------------------------------------------

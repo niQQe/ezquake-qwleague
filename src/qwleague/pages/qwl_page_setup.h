@@ -33,8 +33,9 @@ void  Player_Persist(qwl_persist_t *p);
 
 // The glyph picker: a name or team tag built from the player's own charset
 // (the website's QuakeCharPicker, its rules too), over the page: into the
-// `name` or `team` setting (servers outside QWLeague: its matches set both).
-typedef enum { GLYPHS_NAME, GLYPHS_TEAM } glyphs_kind_t;
+// `name` or `team` setting (servers outside QWLeague: its matches set both),
+// or your league name, saved to your account (QWLeague's servers).
+typedef enum { GLYPHS_NAME, GLYPHS_TEAM, GLYPHS_LEAGUE } glyphs_kind_t;
 #define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 900)   // its regions' ids, from here (the page's own and its steps' are under it)
 
 void  Glyphs_Open(glyphs_kind_t kind, const char *bytes);   // to edit `bytes` (raw, as the setting holds them)

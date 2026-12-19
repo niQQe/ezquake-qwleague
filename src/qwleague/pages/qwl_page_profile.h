@@ -30,6 +30,7 @@ enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + QWL_PROFILE_MATCHES - 1,   // match rows
 	HIT_POPP0, HIT_POPP_LAST = HIT_POPP0 + QWL_PROFILE_MATCHES - 1,   // their opponent's name
 	HIT_PTWITCH,
+	HIT_PEDIT,   // your own: EDIT PROFILE (the website's settings)
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
 	HIT_HTYPE, HIT_HTYPE_LAST = HIT_HTYPE + 2 + QWL_GAME_TYPES,      // ...its game type's (box, all + types, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)

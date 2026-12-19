@@ -21,8 +21,9 @@ Counts are as of this file's last edit.
     each needs splitting from its engine-tied unit to be tested.
   - Local fuzzing isn't coverage-guided (no clang on our machines); CI's
     is.
-  - Untested where they run: the sign-in fields' Latin-1 fold
-    (`Login_Utf8`, `qwl_api_auth.c`) and the 401 re-check (`QWLA_TakeRefused`,
+  - Untested where they run: the sign-in fields' Latin-1 fold and the
+    league name's save (`Login_Utf8` / `Bytes_Utf8`, `QWL_API_SetNick`,
+    `qwl_api_auth.c`) and the 401 re-check (`QWLA_TakeRefused`,
     `qwl_api_http.c`), since the tests' fake replaces the transport and the
     auth unit isn't in their build; and the match flow's series rules
     (`Result_SeriesOn`'s clinch and fixed series, `qwl_match_result.c`), since

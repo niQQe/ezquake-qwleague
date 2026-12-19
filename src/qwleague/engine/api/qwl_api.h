@@ -35,7 +35,7 @@ typedef struct {
 	qbool is_admin;
 	// The in-game name (ingame_nick): raw Quake charset bytes, 1-255, one char
 	// each (the website's glyph picker's); "" when unset (the username stands).
-	char nick[40];
+	char nick[40];   // (QWL_NICK_MAX and its NUL, with room)
 	// Where you're matched (ping-based server selection): your home continent
 	// ("eu", "na", "oce", "sa"; "" not picked yet, and no queueing till it is),
 	// the one the server suggests till then (your last match's), and the most
@@ -142,6 +142,15 @@ qwl_auth_t QWL_API_Auth(void);
 
 // Re-fetch /api/me.
 void QWL_API_Refresh(void);
+// Your league name (`nick`: raw Quake bytes, QWL_NICK_MAX at most; "" clears
+// it, your username standing) saved to your account: shown in QWL_API_Me at
+// once, put back if the server refuses it (why, in QWL_API_NickOutcome: a
+// name taken, a character it won't lock). Longer, or asked while the last is
+// still on its way: refused there, nothing sent. The characters are the
+// caller's to check (the glyph picker's rules, the server's). Main thread.
+#define QWL_NICK_MAX 31   // the server's (quake_names.MAX_BYTES: KTX's name buffer)
+void QWL_API_SetNick(const char *nick);
+qwl_outcome_t QWL_API_NickOutcome(void);   // the save's: refused (error_gen moves) or on its way (busy). Main thread.
 // Sign in with email (or legacy nickname) + password — POST /api/login.
 void QWL_API_Login(const char *identifier, const char *password);
 // Sign in with "google" | "discord": opens the system browser, waits on a
