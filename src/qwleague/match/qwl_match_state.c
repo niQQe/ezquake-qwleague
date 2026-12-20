@@ -320,7 +320,10 @@ static void Queue_Drawn(void)
 // intro as it's first said.
 static void Drawn_Warm(void)
 {
-	if (drawn_at && drawn_warmed < mm.n_series && drawn_warmed < QWL_MM_SERIES) Sound_MapPreload(mm.series[drawn_warmed++].map);
+	if (drawn_at && drawn_warmed < mm.n_series && drawn_warmed < QWL_MM_SERIES) {
+		Sound_MapPreload(mm.series[drawn_warmed].map, drawn_warmed + 1);
+		drawn_warmed++;
+	}
 }
 
 // The series you played in over: its end's run (After_End: VICTORY / DEFEAT,

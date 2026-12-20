@@ -653,31 +653,41 @@ void Sound_Warm(void)
 	Snd_Of((qwl_snd_t)snd_warmed++);
 }
 
-// The announcer's line for a map, loaded. The name reaches a path: letters,
-// digits and _ only (the server's map, the API's); a map it has no file for
-// has none (looked for first: the engine keeps a slot for every sound it's
-// asked for, and complains). NULL: none.
-static sfx_t *Snd_MapOf(const char *map)
+// A sound of the game folder's, loaded; one it hasn't is none (looked for
+// first: the engine keeps a slot for every sound it's asked for, and
+// complains). NULL: none.
+static sfx_t *Snd_IfThere(char *path)
 {
-	char path[MAX_QPATH];
-	const char *c;
-	if (!snd_initialized || !snd_started || !map[0]) return NULL;
-	for (c = map; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_') return NULL;
-	if (snprintf(path, sizeof(path), "qwl/map/%s.wav", map) >= (int)sizeof(path)) return NULL;
 	if (!FS_FLocateFile(va("sound/%s", path), FSLFRT_IFFOUND, NULL)) return NULL;
 	return S_PrecacheSound(path);
 }
 
-// ...said, on a channel of its own past the UI's.
-void Sound_Map(const char *map)
+// The announcer's line for a map, loaded: its name's, else (no file for it,
+// or not a plain name) the map's number's, no-th of its series. The name
+// reaches a path: letters, digits and _ only (the server's map, the API's).
+// NULL: none.
+static sfx_t *Snd_MapOf(const char *map, int no)
 {
-	sfx_t *sfx = Snd_MapOf(map);
+	char path[MAX_QPATH];
+	const char *c;
+	sfx_t *sfx = NULL;
+	if (!snd_initialized || !snd_started) return NULL;
+	for (c = map; *c && (isalnum((unsigned char)*c) || *c == '_'); c++) {}
+	if (map[0] && !*c && snprintf(path, sizeof(path), "qwl/map/%s.wav", map) < (int)sizeof(path)) sfx = Snd_IfThere(path);
+	if (!sfx && no >= 1 && no <= QWL_MAP_NO_LINES) sfx = Snd_IfThere(va("qwl/mapno/map%d.wav", no));
+	return sfx;
+}
+
+// ...said, on a channel of its own past the UI's.
+void Sound_Map(const char *map, int no)
+{
+	sfx_t *sfx = Snd_MapOf(map, no);
 	if (sfx) S_StartSound(cl.playernum + 1, QWL_SND_CHAN + QWL_SND_COUNT, sfx, vec3_origin, Snd_Volume(SND_INTRO_GAIN), 0);
 }
 
-void Sound_MapPreload(const char *map)
+void Sound_MapPreload(const char *map, int no)
 {
-	Snd_MapOf(map);
+	Snd_MapOf(map, no);
 }
 
 // ---------------------------------------------------------------------------

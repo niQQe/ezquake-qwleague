@@ -149,9 +149,9 @@ void MatchFx_FootButtons(const match_button_t *b, int n, float e)
 	PopAlpha(o);
 }
 
-void MatchFx_CueMap(float was, float t, float at, const char *map)
+void MatchFx_CueMap(float was, float t, float at, const char *map, int no)
 {
-	if (was < at && t >= at) Sound_Map(map);
+	if (was < at && t >= at) Sound_Map(map, no);
 }
 
 // A clock first heard (a view opening, the client back mid-way, a reload) or

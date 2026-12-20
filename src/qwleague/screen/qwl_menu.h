@@ -266,9 +266,12 @@ void Sound_CountdownStart(void);       // a countdown begun (everyone ready): th
 void Sound_CountdownSecond(int n);     // a countdown's second n: the last three said by the announcer (any other: nothing)
 void Sound_Warm(void);                 // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
-// not a plain name: silent. ...its line loaded now, not as it first plays.
-void Sound_Map(const char *map);
-void Sound_MapPreload(const char *map);
+// not a plain name: which map of the series it is, `no` (1..QWL_MAP_NO_LINES:
+// sound/qwl/mapno/map<no>.wav), else silent. ...its line loaded now, not as
+// it first plays.
+#define QWL_MAP_NO_LINES 9
+void Sound_Map(const char *map, int no);
+void Sound_MapPreload(const char *map, int no);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)

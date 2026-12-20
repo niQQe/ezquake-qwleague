@@ -285,7 +285,7 @@ static void In_DrawMap(float t, const char *map, const in_next_t *nx)
 	qwl_text_t name = THead(nh, ColorMix(COL_ACCENT, COL_WHITE, hot)), no = TLabel(nh * IN_NAME_NO_K, COL_WHITE);   // (hot: white)
 	no.track = 0.3f;
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);   // (the boom alone: not VS's hit over it)
-	MatchFx_CueMap(was, t, IN_MAP_AT + IN_NAME_SND, map);
+	MatchFx_CueMap(was, t, IN_MAP_AT + IN_NAME_SND, map, nx->no);
 	if (t < in_heard || in_heard == MATCH_CUE_NONE) in_from = UI_Now() - t;   // begun (again)
 	in_heard = t;
 	old = PushAlpha(out);
@@ -333,7 +333,7 @@ void Intro_Draw(float t)
 	}
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_INTRO);
 	MatchFx_Cue(was, t, IN_MAP_AT + IN_VS, QWL_SND_VS_BASS);
-	MatchFx_CueMap(was, t, IN_MAP_AT + IN_SND_MAP, map);
+	MatchFx_CueMap(was, t, IN_MAP_AT + IN_SND_MAP, map, In_MapNo(map));
 	if (t < in_heard || in_heard == MATCH_CUE_NONE) in_from = UI_Now() - t;   // begun (again)
 	in_heard = t;
 	old = PushAlpha(out);
