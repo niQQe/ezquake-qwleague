@@ -345,6 +345,7 @@ qbool Result_SeriesWon(const qwl_result_t *r);  // ...over: your side took it
 int   Result_MapWinner(const qwl_result_t *r);  // the map's winner: 1 yours, 2 theirs, 0 a draw
 const qwl_result_t *Result_Last(void);          // the last map's
 void  Result_Watched(const qwl_result_t *r);    // ...a watched series' last (qwl_match_watch.c: its end's run, the players')
+void  Result_SetReport(int id);                 // ...its report found since (its highlights': id > 0), its board's stats to come from
 qbool Result_FromGame(const qwl_mm_t *mt);      // a map of match mt just ended (its server's intermission): its result (false: it's had it)
 void  Result_FromSession(const qwl_mm_t *mt);   // ...its series over by the server's word alone (no map's end seen): its result
 void  Result_Refresh(const qwl_mm_t *mt);       // ...the session moved on: the views told
@@ -428,9 +429,10 @@ qbool Rankup_Holds(const qwl_result_t *r, float s);   // a promotion still to la
 #define LINEUP_SECS 9.0f
 void  Victory_Overlay(qbool won, float t);
 // ...the sting for one watching (qwl_match_watch.c): the winner named (word,
-// "RED WINS"), in their colour c, a win's light; its hit `hit`
-// (QWL_SND_VICTORY; a draw's QWL_SND_STING_BASS: the sub-bass alone).
-void  Victory_OverlayNamed(const char *word, color_t c, qwl_snd_t hit, float t);
+// "RED WINS", its first `lead` characters, the name, in white), the rest in
+// c, a win's light; its hit `hit` (QWL_SND_VICTORY; a draw's
+// QWL_SND_STING_BASS: the sub-bass alone).
+void  Victory_OverlayNamed(const char *word, int lead, color_t c, qwl_snd_t hit, float t);
 void  Potg_Draw(const char *name, float t, float secs);
 void  Lineup_Draw(const qwl_result_t *r, float t);
 // The progression, t seconds in; all of it played out by PROGRESS_SHOW_T

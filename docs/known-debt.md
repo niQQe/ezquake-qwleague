@@ -59,7 +59,7 @@ Counts are as of this file's last edit.
     the tournament challenges to you, a refused lobby join, a build that
     isn't the newest release) are the seam to
     a `qwl_notify_watch.c`.
-  - `match/qwl_match_victory.c` (~1015): the play of the game's tag
+  - `match/qwl_match_victory.c` (~1040): the play of the game's tag
     (`Potg_Draw`, `Pt_*`) and the lineup after a series (`Lu_*`) stand
     apart from the sting and its word: `qwl_match_potg.c` and
     `qwl_match_lineup.c`, with the next `CMakeLists.txt` change.

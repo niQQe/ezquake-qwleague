@@ -127,6 +127,18 @@ static void St_Word(float cy, float px, color_t c, const char *word)
 	UI_TextAt((CW - UI_TextWidth(tt, word)) / 2, cy - UI_CapHeight(tt) / 2, tt, word);
 }
 
+// ...its first `lead` characters in white, the rest in c ("NAME WINS": the name a name, WINS the win's).
+static void St_WordLed(float cy, float px, color_t c, const char *word, int lead)
+{
+	qwl_text_t tt = St_Text(px, COL_WHITE);
+	char head[64];
+	float x = (CW - UI_TextWidth(tt, word)) / 2, y = cy - UI_CapHeight(tt) / 2;
+	strlcpy(head, word, min((size_t)lead + 1, sizeof(head)));
+	x += UI_TextAt(x, y, tt, head);
+	tt.color = c;
+	UI_TextAt(x, y, tt, word + strlen(head));
+}
+
 // How big word's sizes are drawn: as they are, else all smaller alike so its
 // biggest echo fits across the screen (a long name: "BLACK BOOK WINS").
 static float St_Fit(const char *word)
@@ -199,13 +211,20 @@ static void St_Light(qbool won, float cy, float b, color_t c)
 	UI_BlendNormal();
 }
 
+// What a sting says: a win's or a loss's, its word, its colour; the word's
+// first `lead` characters white (a name before WINS; 0: none).
+typedef struct { qbool won; const char *word; color_t c; int lead; } st_say_t;
+
 // The word, b seconds since the sting's birth: huge in the flash, then at
 // its size out of it, white-hot cooling to its colour, its echoes closing in
 // on it (fixed sizes, a long word's all smaller alike: St_Fit; fading one
 // into the next: no glyphs made a frame); its light breathing behind it
 // once it's there.
-static void St_Words(qbool won, const char *word, float cy, float b, color_t c)
+static void St_Words(const st_say_t *s, float cy, float b)
 {
+	qbool won = s->won;
+	const char *word = s->word;
+	color_t c = s->c;
 	float giant = Clamp01((b - ST_FLASH_AT) / 0.05f) * (1 - Clamp01((b - ST_FLASH_PEAK - 0.12f) / 0.17f));
 	float w = Clamp01((b - ST_WORD_AT) / 0.08f), hot = 1 - EaseInOutCubic(Clamp01((b - ST_WORD_AT) / ST_COOL_T));
 	float ek = Clamp01((b - ST_WORD_AT) / ST_ECHO_T), o, k;
@@ -229,7 +248,8 @@ static void St_Words(qbool won, const char *word, float cy, float b, color_t c)
 		PopAlpha(o);
 	}
 	o = PushAlpha(w);
-	St_Word(cy, ST_WORD_PX * k, ColorMix(c, COL_WHITE, hot), word);
+	if (s->lead > 0) St_WordLed(cy, ST_WORD_PX * k, ColorMix(c, COL_WHITE, hot), word, s->lead);
+	else St_Word(cy, ST_WORD_PX * k, ColorMix(c, COL_WHITE, hot), word);
 	PopAlpha(o);
 }
 
@@ -748,18 +768,22 @@ void Victory_Overlay(qbool won, float t)
 	St_Sound(&ov_heard, won ? QWL_SND_VICTORY : QWL_SND_DEFEAT, t);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * OV_DIM * EaseOutCubic(Clamp01(t / OV_DIM_T)))));
 	if (b <= 0) return;
-	St_Light(won, CH * ST_Y, b, c);
-	St_Words(won, won ? "VICTORY" : "DEFEAT", CH * ST_Y, b, c);
+	{
+		st_say_t say = { won, won ? "VICTORY" : "DEFEAT", c, 0 };
+		St_Light(won, CH * ST_Y, b, c);
+		St_Words(&say, CH * ST_Y, b);
+	}
 }
 
-void Victory_OverlayNamed(const char *word, color_t c, qwl_snd_t hit, float t)
+void Victory_OverlayNamed(const char *word, int lead, color_t c, qwl_snd_t hit, float t)
 {
 	float b = t - ST_BIRTH;
+	st_say_t say = { true, word, c, lead };
 	St_Sound(&ov_heard, hit, t);
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(HEX_BLACK, (int)(255 * OV_DIM * EaseOutCubic(Clamp01(t / OV_DIM_T)))));
 	if (b <= 0) return;
 	St_Light(true, CH * ST_Y, b, c);
-	St_Words(true, word, CH * ST_Y, b, c);
+	St_Words(&say, CH * ST_Y, b);
 }
 
 // ---------------------------------------------------------------------------
@@ -1007,9 +1031,10 @@ void Victory_Draw(const qwl_result_t *r, float t)
 	Vi_Backdrop(c, t, EaseInOutCubic(Clamp01((b - ST_OUT_AT) / BD_GROUND_T)), out);
 	if (b <= 0) return;
 	if (out > 0) {
+		st_say_t say = { won, won ? "VICTORY" : "DEFEAT", c, 0 };
 		o = PushAlpha(out);
 		St_Light(won, cy, b, c);
-		St_Words(won, won ? "VICTORY" : "DEFEAT", cy, b, c);
+		St_Words(&say, cy, b);
 		PopAlpha(o);
 	}
 	if (b >= ST_SUM_AT) Su_Draw(r, won, c, b - ST_SUM_AT);

@@ -53,6 +53,11 @@ void Result_Watched(const qwl_result_t *r)
 	result = *r;
 }
 
+void Result_SetReport(int id)
+{
+	if (id > 0) result.report = id;
+}
+
 static int Result_ByFrags(const void *a, const void *b)
 {
 	return ((const qwl_result_player_t *)b)->stat[RC_FRAGS] - ((const qwl_result_player_t *)a)->stat[RC_FRAGS];

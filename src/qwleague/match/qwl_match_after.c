@@ -356,10 +356,13 @@ static en_potg_t En_Potg(void)
 }
 
 // The series' report onto the result once it's in (and again if it's newer),
-// the views up told.
+// the views up told. A watched series' result has none of its own: its
+// highlights say which (the board's stats, as the players' get them).
 static void En_Report(void)
 {
-	int id = Result_Last()->report;
+	const qwl_result_t *r = Result_Last();
+	int id = r->report;
+	if (id <= 0 && r->watch && en_hl.report_id > 0) Result_SetReport(id = en_hl.report_id);
 	if (id <= 0) return;
 	QWL_API_MatchReport(id, &en_rep);
 	if (en_rep.gen == en.applied || !Result_ApplyReport(&en_rep)) return;

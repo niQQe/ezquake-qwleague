@@ -21,6 +21,9 @@ rating, no rank, no requeue).
 	                            the game over its demo; then its match report
 	                            (the screen's: After_WatchDone)
 
+Its game up (connected, in it), the screen steps aside for it, once: the
+menu it was asked from never left over the game.
+
 Which match it is: the stream asked for (Match_Watch), found in the active
 games' feed (QWL_API_ActiveGames: its session, sides, series). The map's
 result: the stream's scoreboard as its intermission comes (each player's
@@ -52,6 +55,7 @@ Result_MockReport).
 static struct {
 	char   qtv[96];        // the stream asked for ("" none): what qtvplay was given
 	qbool  seen;           // ...its playback seen under way (gone after it: the watch is over)
+	qbool  shown;          // ...its game reached, the screen asked to step aside (once: opened again after, it stays)
 	qwl_live_t g;          // its game as the feed last had it
 	qbool  have;           // ...found there...
 	qbool  gone;           // ...since left it (the series over: no next map coming)
@@ -293,6 +297,10 @@ void Watch_Think(void)
 	if (on) wt.seen = true;
 	else if (wt.seen) { Watch_Stop(); return; }
 	if (!on) return;
+	if (!wt.shown && cls.state == ca_active) {   // in its game: the game, not the screen it was asked from
+		wt.shown = true;
+		Match_Want(MATCH_WANT_GAME);
+	}
 	Watch_Find();
 	Watch_Advance();
 	if (cls.state != ca_active || !cl.intermission || wt.taken == cl.servercount || !wt.have) return;
@@ -342,11 +350,12 @@ static void Watch_Score(int *us, int *them)
 void Watch_Sting(float t)
 {
 	int us, them, side;
-	const char *word;
+	const char *word, *name;
 	Watch_Score(&us, &them);
 	side = us > them ? 1 : them > us ? 2 : 0;
-	word = side ? va("%s WINS", QwPlain(wt.r.side[side - 1])) : va("DRAW  %d - %d", us, them);   // (the sting: its name as written)
-	Victory_OverlayNamed(word, side ? Match_SideColor(side == 2) : COL_FG, side ? QWL_SND_VICTORY : QWL_SND_STING_BASS, t);
+	name = side ? QwPlain(wt.r.side[side - 1]) : "";
+	word = side ? va("%s WINS", name) : va("DRAW  %d - %d", us, them);   // (the sting: its name as written, in white; WINS the win's green)
+	Victory_OverlayNamed(word, side ? (int)strlen(name) : 0, side ? COL_WIN : COL_FG, side ? QWL_SND_VICTORY : QWL_SND_STING_BASS, t);
 	Watch_Tag(ArriveIn(t, 0, WT_IN_T));
 }
 
