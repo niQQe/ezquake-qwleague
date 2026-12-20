@@ -154,8 +154,9 @@ After a map of a series, its score (qwl_match_series.c):
 
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
-comes in as it's played), its hall's tail eased out; a map without one is
-silent (Sound_Map).
+comes in as it's played), its hall's tail eased out. A map without one has
+which map of the series it is said instead, "map one" to "map nine":
+mapno/map<n>.wav (tools/sounds/mapno/, made alike; Sound_Map).
 
 The game's, for orb mode (KTX's orb.c): the server names orb_launch, orb_hum
 and orb_teleport (a server with orb mode on as the map loads), the client
@@ -831,8 +832,9 @@ def main():
         print(__doc__.split('\n\n')[1]); return 1
     made_from = built_from()   # (before the build: a source changed meanwhile makes the record stale, not wrong)
     built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every art folder
-    maps_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'maps')
-    maps = {f[:-4]: announcer(os.path.join('maps', f)) for f in sorted(os.listdir(maps_dir)) if f.endswith('.wav')}
+    sounds_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds')
+    lines = {sub: {f[:-4]: announcer(os.path.join(src, f)) for f in sorted(os.listdir(os.path.join(sounds_dir, src))) if f.endswith('.wav')}
+             for sub, src in (('map', 'maps'), ('mapno', 'mapno'))}   # (the folder in sound/qwl: its sources' in tools/sounds)
     for game in sys.argv[1:]:
         d = os.path.join(game, 'sound', 'qwl')
         os.makedirs(d, exist_ok=True)
@@ -841,12 +843,14 @@ def main():
         for name, (_, rms) in LOOPS.items():
             x, start = built[name] if isinstance(built[name], tuple) else (built[name], 0)
             write_loop(os.path.join(d, name + '.wav'), x.copy(), rms, start)
-        os.makedirs(os.path.join(d, 'map'), exist_ok=True)
-        for name, x in maps.items():
-            write(os.path.join(d, 'map', name + '.wav'), x.copy(), PEAK_DB)
+        for sub, said in lines.items():
+            os.makedirs(os.path.join(d, sub), exist_ok=True)
+            for name, x in said.items():
+                write(os.path.join(d, sub, name + '.wav'), x.copy(), PEAK_DB)
         with open(os.path.join(d, RECORD + '.tmp'), 'w') as f: f.write('\n'.join(made_from) + '\n')
         os.replace(os.path.join(d, RECORD + '.tmp'), os.path.join(d, RECORD))
-        print('wrote %d sounds and %d maps\' announcers into %s' % (len(SOUNDS) + len(LOOPS), len(maps), d))
+        print('wrote %d sounds, %d maps\' announcers and %d map numbers into %s'
+              % (len(SOUNDS) + len(LOOPS), len(lines['map']), len(lines['mapno']), d))
     return 0
 
 if __name__ == '__main__':
