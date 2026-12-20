@@ -453,11 +453,13 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...)
 }
 
 // FastAPI's {"detail": "..."} when there is one (a 5xx's is the server's
-// insides, not for the player), else QWL_API_FailText's.
+// insides, not for the player, but for a 503's: those are the API's own word
+// to them, as "Matchmaking is temporarily paused."; one from in front of it
+// isn't JSON), else QWL_API_FailText's.
 void QWLA_Error(long status, const char *body, char *err, size_t errn)
 {
 	json_error_t jerr;
-	json_t *root = status < 500 ? json_loads(body, 0, &jerr) : NULL, *d;
+	json_t *root = status < 500 || status == 503 ? json_loads(body, 0, &jerr) : NULL, *d;
 	if (root && json_is_string(d = json_object_get(root, "detail"))) {
 		QWLA_CopyText(json_string_value(d), err, errn);   // (cut, if it must be, between characters)
 	}

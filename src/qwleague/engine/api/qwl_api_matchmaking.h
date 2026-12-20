@@ -128,7 +128,9 @@ void QWL_API_Matchmaking(qwl_mm_t *out);
 // counted once: matchmaking never pairs across continents) and on each server
 // (region) they'd accept — a match forms on one server, so its count is how
 // close a game there is. Only places with anyone on them are listed. The
-// ladder's and Quick Play's pools each their own (quick_play).
+// ladder's and Quick Play's pools each their own (quick_play). paused: an
+// admin has paused matchmaking (no one but an admin may search till it's
+// resumed; an answer that doesn't say: not paused).
 #define QWL_QSTATS_MODES    12
 #define QWL_QSTATS_CONTINENTS 8
 #define QWL_QSTATS_PLACES   24
@@ -137,6 +139,7 @@ typedef struct {
 	qwl_ladder_state_t state;
 	char key[96];
 	int  gen;
+	qbool paused;
 	int  count;
 	struct {
 		char  mode[16];

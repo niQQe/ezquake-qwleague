@@ -909,6 +909,7 @@ static void Parse_QStats(json_t *root, void *o)
 {
 	qwl_qstats_t *q = (qwl_qstats_t *)o;
 	q->count = 0;
+	q->paused = json_is_false(json_object_get(root, "matchmaking_enabled"));
 	QStats_Pool(root, false, q);
 	QStats_Pool(json_object_get(root, "quick_play"), true, q);
 }

@@ -49,6 +49,7 @@ static double       qstamp_ui;              // ...(UI_Now: what's drawn from it)
 static double       found_at;               // (mock) when the match was found: its ready window runs from here
 static qbool        lobby_held;             // `qwl_mock lobby`: the lobby stays up till the next qwl_mock
 static qbool        mocking;                // a qwl_mock state on show (till `qwl_mock idle`): the queue is the mock's, not the server's
+static qbool        mock_paused;            // qwl_mock paused: matchmaking paused, made up (till `qwl_mock paused off`)
 static int          mock_id;                // (mock) its match: a new one, new faces (Match_Id)
 static double       drawn_at;               // the series' maps came in (UI_Now; 0: not yet): the lobby's reveal runs from here...
 static double       drawn_real;             // ...(curtime: what the join waits on at the latest)...
@@ -1061,6 +1062,19 @@ qbool Match_WaitingKnown(void)
 	return qstats.state == QWL_LADDER_READY;
 }
 
+// Whether an admin has paused matchmaking (the queue stats': fetched while
+// something shows it, Match_WatchPaused; or qwl_mock paused).
+qbool Match_Paused(void)
+{
+	return mock_paused || (qstats.state == QWL_LADDER_READY && qstats.paused);
+}
+
+// ...fetched by what shows it on every page (the top bar), each frame.
+void Match_WatchPaused(void)
+{
+	QWL_API_QueueStats(&qstats);
+}
+
 // ---------------------------------------------------------------------------
 // the mock's (qwl_match_mock.c's commands), what survives a reload
 
@@ -1105,6 +1119,12 @@ void Match_NewMockMatch(void)
 	mock_id--;
 }
 
+// qwl_mock paused [off]: matchmaking paused, made up, or no longer.
+void Match_MockPaused(qbool on)
+{
+	mock_paused = on;
+}
+
 void Match_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, picked);
@@ -1116,6 +1136,7 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, found_at);
 	PERSIST(p, lobby_held);
 	PERSIST(p, mocking);
+	PERSIST(p, mock_paused);
 	PERSIST(p, mock_id);
 	PERSIST(p, seen_session);
 	PERSIST(p, drawn_at);

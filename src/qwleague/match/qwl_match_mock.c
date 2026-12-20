@@ -482,6 +482,12 @@ static void Mock_Watch(int unused)
 	if (Mock_Has(2, "next")) Watch_MockNext();
 }
 
+// Matchmaking paused, made up (`off`: no longer).
+static void Mock_Paused(int unused)
+{
+	Match_MockPaused(!Mock_Has(2, "off"));
+}
+
 // The search's sound alone (PLAY's is barred while connected).
 static void Mock_QueueSound(int unused)
 {
@@ -504,6 +510,7 @@ static const struct {
 	{ "watch", Mock_Watch, 0, false },
 	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
+	{ "paused", Mock_Paused, 0, false },
 };
 #define MOCK_CMDS ((int)(sizeof(mock_cmds) / sizeof(mock_cmds[0])))
 

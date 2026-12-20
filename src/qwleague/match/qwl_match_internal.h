@@ -112,6 +112,7 @@ void         Match_MockIdle(void);             // the mock's left: back to the s
 void         Match_IntroPreview(int mode, qbool shots, qbool hold);   // qwl_intro: as a match of mode (-1: the picked one's), screenshots through it, held once it's all in
 void         Match_IntroPreviewMap(int mode, qbool hold);             // qwl_intro map: a further map of a series presented instead
 void         Match_NewMockMatch(void);         // (mock) a match of its own: new faces, a fresh lobby
+void         Match_MockPaused(qbool on);       // qwl_mock paused [off]: matchmaking paused, made up, or no longer
 // The way into a match's game (qwl_match_state_intro.c), as the state drives
 // it: its game loaded for `session` (seen: the screen wasn't up, so none to
 // show); a further map of its series up after the switch (that map presented:

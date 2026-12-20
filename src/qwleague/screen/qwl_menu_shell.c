@@ -12,6 +12,9 @@ queue box, the offline strip, the footer.
 #define TB_TAB_OVER 13
 #define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
 #define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
+#define TB_PAUSED_PX   13   // matchmaking paused: PAUSED under PLAY this size...
+#define TB_PAUSED_LIFT 9    // ...PLAY lifted this much for it...
+#define TB_PAUSED_GAP  8    // ...PAUSED this far under PLAY's foot
 
 #define TB_HOME_WASH     0.16f   // the HOME block off its page: the accent washed over the bar this much (a nav cell's hover)...
 #define TB_HOME_WASH_HOT 0.30f   // ...under the pointer this much (an open cell's)
@@ -442,8 +445,24 @@ static void MainBar_Plate(qwl_rect_t tabr, const qwl_playtab_t *P)
 	}
 }
 
+// PLAY with PAUSED (gold, its pause before it) under it: an admin has paused
+// matchmaking.
+static void Draw_PlayPaused(qwl_rect_t tabr)
+{
+	qwl_text_t t = THead(46, COL_WHITE), g = TLabel(TB_PAUSED_PX, COL_GOLD);
+	float cap = UI_CapHeight(g), ic = cap * 1.2f, gap = cap * 0.5f, w, x, y;
+	t.track = 0.04f;
+	g.track = 0.3f;
+	UI_TextBox(Rect(tabr.x, tabr.y - TB_PAUSED_LIFT, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
+	w = ic + gap + UI_TextWidth(g, "PAUSED");
+	x = tabr.x + (tabr.w - w) / 2;
+	y = tabr.y + (tabr.h - 4) / 2 + UI_CapHeight(t) / 2 - TB_PAUSED_LIFT + TB_PAUSED_GAP;
+	UI_PicTint(Rect(x, y + cap / 2 - ic / 2, ic, ic), "icon-pause", COL_GOLD, 1.0f);
+	UI_TextAt(x + ic + gap, y, g, "PAUSED");
+}
+
 // What's on the tab: MATCH FOUND (white as it lights, cooling), IN MATCH /
-// REJOIN, the search's spinner, else PLAY.
+// REJOIN, the search's spinner, PLAY (PAUSED under it while matchmaking is).
 static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 {
 	if (P->found && Match_FoundAge() >= 0) {
@@ -457,6 +476,7 @@ static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 	}
 	else if (P->ingame) Draw_PlayInMatch(tabr);
 	else if (P->queued) Draw_PlayQueueing(tabr);   // searching: what's happening and the time, in PLAY's place
+	else if (Match_Paused()) Draw_PlayPaused(tabr);
 	else {
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
@@ -488,6 +508,7 @@ static void Draw_MainBar(float in)
 	P.ingame = Match_QueueState() == Q_INGAME;                                 // ...in your match: not searching, the spinner's not its
 	P.found = P.queued && !P.ingame && Match_QueueState() != Q_SEARCHING;      // ...a match found, on its way to it (the ready check, the lobby): lit green
 	P.pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * PULSE_W);
+	Match_WatchPaused();   // (PAUSED under PLAY, whichever page)
 
 	MainBar_Band(wing_l, wing_r, P.pulse);
 	UI_Preload("topbar-play-hot");   // (the lit plate loading ahead of the first hover: it never shows black)

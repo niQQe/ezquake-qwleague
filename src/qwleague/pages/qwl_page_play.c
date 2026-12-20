@@ -173,9 +173,17 @@ static void Draw_Card(int id, qwl_rect_t r, const pl_card_t *c)
 	UI_GrowEnd();
 }
 
+// Whether an admin has paused matchmaking for you (an admin may still search:
+// the API lets them, the match a test).
+static qbool Play_Shut(void)
+{
+	return Match_Paused() && !Me_Now()->is_admin;
+}
+
 // A queue's card: the mode's colour on its block (Quick Play's, quieter) with
 // who's on a side, who's searching it; white while it's your queue, searching
-// (it says so; the time's in the box at the foot).
+// (it says so; the time's in the box at the foot). Matchmaking paused, every
+// one's locked, a pause on its block, PAUSED under it.
 static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: the mode tile it's shown under (its colour)
 {
 	qwl_qstate_t qstate = Match_QueueState();
@@ -192,6 +200,13 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	c.name = Match_ModeName(q);
 	c.sub = !c.mine ? Match_QueueSub(q) : qstate == Q_SEARCHING ? "IN QUEUE" : "MATCH FOUND";
 	c.waiting = Match_WaitingKnown() ? Match_Waiting(q) : -1;
+	if (qstate == Q_IDLE && Play_Shut()) {
+		c.locked = true;
+		c.glyph = NULL;
+		c.icon = "icon-pause";
+		c.sub = "PAUSED";
+		c.waiting = -1;
+	}
 	Draw_Card(HIT_CARD0 + slot, r, &c);
 }
 
@@ -243,10 +258,11 @@ static void Draw_LeftContent(int base, float x, float bottom)
 {
 	int q[PL_QUEUES], n = Queues(base, q), i;
 	float w = PL_LEFT_W, ch = WP(104), gap = WP(12), y = bottom - (PL_LEFT_HEAD + PL_CARDS * (ch + gap) + PL_TOOL);
-	qwl_text_t k = TLabel(WP(15), Match_ModeColor(base, 255));
+	qbool paused = Match_Paused();
+	qwl_text_t k = TLabel(WP(15), paused ? COL_GOLD : Match_ModeColor(base, 255));
 	k.track = 0.3f;
 	UI_TextAt(x, y, THead(WP(84), COL_WHITE), UI_Upper(qwl_modes[base].label));
-	UI_TextAt(x, y + WP(98), k, "SELECT A QUEUE");
+	UI_TextAt(x, y + WP(98), k, !paused ? "SELECT A QUEUE" : Play_Shut() ? "MATCHMAKING IS PAUSED" : "PAUSED  -  ADMIN BYPASS");
 	y += PL_LEFT_HEAD;
 	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], base, Rect(x, y + i * (ch + gap), w, ch));
 	Draw_CustomCard(base, Rect(x, y + n * (ch + gap), w, ch));
@@ -782,7 +798,7 @@ static void Draw_Showcase(qwl_rect_t box, float top, float e, float dt)   // top
 }
 
 // Over the servers' bar: why the last search was refused; else, not in a
-// queue, a hint. (In a match PLAY is the match's room: Room_Draw.)
+// queue, matchmaking paused (gold) or a hint. (In a match PLAY is the match's room: Room_Draw.)
 static void Draw_QueueBar(float cx, float y)
 {
 	qwl_text_t t = TLabel(WP(13), COL_FG_DIM);
@@ -791,8 +807,16 @@ static void Draw_QueueBar(float cx, float y)
 		qwl_text_t w = TLabel(WP(13), COL_LOSS);
 		w.track = 0.2f;
 		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), w, HA_CENTER, VA_MIDDLE, UI_Upper(Match_Error()));
+		return;
 	}
-	else if (Match_QueueState() == Q_IDLE) UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
+	if (Match_QueueState() != Q_IDLE) return;
+	if (!Match_Paused()) {
+		UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
+		return;
+	}
+	t.color = COL_GOLD;   // paused: why the queues are shut, and what still runs
+	UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), t, HA_CENTER, VA_MIDDLE,
+	           Play_Shut() ? "MATCHMAKING IS PAUSED  -  CUSTOM GAMES STILL RUN" : "MATCHMAKING IS PAUSED  -  ADMINS CAN STILL SEARCH");
 }
 
 static void Draw_Play(float dt)
