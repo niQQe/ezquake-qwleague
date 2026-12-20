@@ -4,7 +4,7 @@
 #include <windows.h>
 #include "qwl_setup_res.h"
 
-RES_ICON      ICON   "tools/setup/qwleague.ico"
+RES_ICON      ICON   "dist/windows/ezquake.ico"   // (the client's own: the QWL mark)
 RES_LOGO      RCDATA "assets/qwleague/gfx/qwl/_logo-mark-raw.png"
 RES_FONT_MARK RCDATA "tools/fonts/SairaCondensed-ExtraBold.ttf"
 RES_FONT_BODY RCDATA "tools/fonts/IBMPlexSans-Medium.ttf"

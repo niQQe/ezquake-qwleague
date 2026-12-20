@@ -4,8 +4,8 @@
 #   tools/setup/build.sh [--api https://dev.qwleague.com] [--out path]
 # The API defaults to prod's. Cross-built with mingw like the client; it
 # links the client's jansson from the cross-build's vcpkg (build that first:
-# cmake --preset mingw64-x64-cross-release). Its icon (qwleague.ico) was
-# made from assets/qwleague/gfx/qwl/_logo-mark-raw.png.
+# cmake --preset mingw64-x64-cross-release). Its icon is the client's
+# (dist/windows/ezquake.ico, the QWL mark from assets/qwleague/gfx/qwl/_logo-mark-raw.png).
 cd "$(dirname "$0")/../.."
 api=https://qwleague.com
 out=dist/QWLeague-Setup.exe

@@ -31,6 +31,10 @@ marked `QWLeague` where it sits:
   `r_draw.c`. `fs.h` declares upstream's `FS_EnumerateFiles` (file-local in
   `fs.c` before) for `QWL_Host_Crosshairs`, and `FS_ReloadPackFiles` and
   `FS_UnloadPackFiles` (the same) for `QWL_Import_Frame`.
+- **Its icon:** the QWL mark, upstream's files replaced: the exe's
+  (`dist/windows/ezquake.ico`, built in by the `.rc`; QWLeague Setup's too)
+  and the window's (`src/ezquake-icon.c`, which `vid_sdl2.c` sets at run
+  time: written from the first by `tools/qwl_icon.py`).
 - **Options menu:** `menu_options.c`'s Sound & Volume has Menu Ambience
   (`qwl_ambience`, `qwl_host.c`'s).
 - **Input:** `in_sdl2.c` scales the mouse by `QWL_Host_MouseScale` (the
@@ -485,6 +489,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/setup/` | QWLeague Setup (`build.sh` → `dist/QWLeague-Setup.exe`): the Windows installer, one window in the client's look: a layered window (its own rounded card and shadow, `UpdateLayeredWindow`) drawn in software each frame (`qwl_setup_gfx.c`: a 32-bit canvas, smooth blits at any size, opacity and turn, rounded fills, text as images), a carousel of the features on its left (`qwl_setup_show.c`: five animated slides from `tools/setup/art/`, the rank-up and the bracket among them), the steps on its right (`qwl_setup_draw.c`: where it goes and the shortcuts, the download's size and the room free, the progress, PLAY or CLOSE when done: nothing starts by itself). Installs per user (`%LOCALAPPDATA%\QWLeague` by default; never Program Files) the API's newest release, read with the client's own parser and checked file by file with its SHA-256 (`qwl_update_parse.c`, `qwl_sha256.c`), the index written last so the updater takes over; then the Start menu (and desktop) shortcut, an uninstall entry and itself as `uninstall.exe`, which removes what the index names (the player's own, `qw`, `ezquake`, `id1`, `qwleague` and the settings files, only when they say; never anything else in the folder). WinHTTP (loaded from System32 at run time, as every DLL it loads: none is ever picked up from the folder it's run from), no other library but jansson; built outside cmake against the cross-build's vcpkg. CI builds it for the branch's API and `qwl_release.py --setup` puts it at `dl.qwleague.com/setup/[dev/]QWLeague-Setup.exe`, only when it changed: the build is byte-for-byte the same for the same code (no link timestamp), so the file stays the same and Windows' SmartScreen trust in it can build. |
 | `release/pinned.json` | What releases take that isn't in the repo (each file's path, sha256, size): our art (`qwleague/*.pk3`) and the Quake we ship (`id1/`: the shareware `pak0.pak`, id's licence for it). Written by `qwl_release.py --pin` when they change, committed, with `release/pinned.from` (what they were made from: `qwl_check`'s *pinned*). |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
+| `tools/qwl_icon.py` | The game window's icon (`src/ezquake-icon.c`, 64x64 RGBA) from the exe's, `dist/windows/ezquake.ico` (the QWL mark). |
 | `tools/qwl_dev.sh` | `theme icons assets build install package shot hot watch` — any subset, in order. `shot` runs the client with `qwl_autoshot` and collects the screenshots. |
 | `tools/qwl_model3d.py` | A Meshy model -> a live UI 3D model (*3D models* below). |
 | `tools/blender/qwl_logo3d.py` | The splash's 3D logo, cut from the site's logo SVG and its assembly baked as frames; prints the figures `qwl_splash.c` frames it by (*3D models* below). |
