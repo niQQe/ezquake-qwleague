@@ -33,7 +33,8 @@
 # each came from (their sources: tools/linux/lib-sources.sh); and
 # dist/qwleague-client-linux-<arch>: the Linux release's files for
 # tools/qwl_release.py (--platform linux-x86_64), as the player's game folder
-# holds them once an update fetched them (qwl_update.c): the art, LICENSE.txt, and
+# holds them once an update fetched them (qwl_update.c): the art, LICENSE.txt,
+# ezquake/fragfile.dat (ezQuake's frag messages: package-win.sh says why), and
 # QWLeague.AppImage — the same AppImage without the art (an update swaps it
 # over the one the player runs; the art it reads is then the game folder's).
 set -euo pipefail
@@ -95,6 +96,7 @@ REL="dist/qwleague-client-linux-$ARCH"
 rm -rf "${REL:?}"
 mkdir -p "$REL/qwleague"
 cp -f LICENSE "$REL/LICENSE.txt"
+mkdir -p "$REL/ezquake" && cp -f misc/fragfile/fragfile.dat "$REL/ezquake/"
 if compgen -G "$APPDIR/usr/bin/qwleague/*.pk3" > /dev/null; then cp -f "$APPDIR"/usr/bin/qwleague/*.pk3 "$REL/qwleague/"; fi
 
 cp -f tools/linux/AppRun tools/linux/qwleague.desktop tools/linux/qwleague.png "$APPDIR/"

@@ -2,7 +2,8 @@
 # Package the Windows cross-build into a folder + zip:
 #   ezquake-qwleague.exe (stripped: the build's own exe is its symbols, kept
 #   beside each release by client.yml), qwleague/*.pk3 (our own art, packed), README.txt,
-#   LICENSE.txt (the GPL: the client is ezQuake's),
+#   LICENSE.txt (the GPL: the client is ezQuake's), ezquake/fragfile.dat (ezQuake's frag
+#   messages: misc/fragfile),
 #   id1/ (the Quake we ship: the shareware pak0.pak and id's licence for it,
 #   from dist/quake/id1: not in the repo, as the art isn't)
 # Run after: cmake --build --preset mingw64-x64-cross-release
@@ -48,6 +49,10 @@ TXT
 # the GPL's: the licence beside the exe, and where this build's source is
 # (client.yml's release job puts it there, by the commit)
 cp LICENSE "$out/LICENSE.txt"
+# ezQuake's frag messages, where it looks first (fragstats.c): without them no frag is
+# read, so the own-frags announcer (hud_ownfrags), the tracker's frags and the weapon
+# counts never show. The repo's, not art: in the code's release too
+mkdir -p "$out/ezquake" && cp misc/fragfile/fragfile.dat "$out/ezquake/"
 cat >> "$out/README.txt" <<TXT
 
 The client is QWLeague's build of ezQuake: free software under the GNU
