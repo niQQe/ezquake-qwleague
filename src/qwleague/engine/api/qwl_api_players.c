@@ -357,6 +357,22 @@ static void Parse_Career(json_t *r, void *o)
 
 // Achievements and their families; a family with no tiers is dropped (a
 // page reads its last tier: there has to be one).
+// An achievement's card: earned (when, the match), else how far along.
+static void Parse_Ach(json_t *e, qwl_ach_t *a)
+{
+	json_t *p = json_object_get(e, "progress");
+	json_int_t at = json_integer_value(json_object_get(e, "earned_at"));
+	QWLA_CopyStr(e, "achievement_id", a->id, sizeof(a->id));
+	QWLA_CopyStr(e, "name", a->name, sizeof(a->name));
+	QWLA_CopyStr(e, "desc", a->desc, sizeof(a->desc));
+	a->rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
+	a->earned = json_is_true(json_object_get(e, "earned"));
+	a->earned_at = at > 0 ? (double)at : 0;
+	a->match_id = max(0, QWLA_JInt(e, "evidence_match_id"));
+	a->target = max(0, QWLA_JInt(p, "target"));
+	a->current = bound(0, QWLA_JInt(p, "current"), a->target);
+}
+
 static void Parse_Achs(json_t *r, void *o)
 {
 	qwl_achs_t *a = (qwl_achs_t *)o;
@@ -364,11 +380,7 @@ static void Parse_Achs(json_t *r, void *o)
 	size_t i, k;
 	json_array_foreach(items, i, e) {
 		if (a->count >= QWL_ACH_MAX) { QWL_TableFull("achievements (QWL_ACH_MAX)", QWL_ACH_MAX); break; }
-		QWLA_CopyStr(e, "achievement_id", a->items[a->count].id, sizeof(a->items[0].id));
-		QWLA_CopyStr(e, "name", a->items[a->count].name, sizeof(a->items[0].name));
-		QWLA_CopyStr(e, "desc", a->items[a->count].desc, sizeof(a->items[0].desc));
-		a->items[a->count].rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
-		a->items[a->count].earned = json_is_true(json_object_get(e, "earned"));
+		Parse_Ach(e, &a->items[a->count]);
 		a->earned += a->items[a->count].earned;
 		a->count++;
 	}
@@ -672,11 +684,56 @@ void QWL_API_ClipSaveClear(void)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// ---------------------------------------------------------------------------
+// renaming a clip
+
+// Every snapshot holding the clip, its title now title. Under qwla_mutex.
+static void Clips_Retitle(int clip_id, const char *title)
+{
+	int k, i, j;
+	for (k = 0; k < 2; k++) for (i = 0; i < QWLA_CACHE_SLOTS; i++) {
+		qwla_slot_t *s = &kc_clips[k].slot[i];
+		qwl_clips_t *L = (qwl_clips_t *)s->data;
+		qbool held = false;
+		if (!L) continue;
+		for (j = 0; j < L->count; j++) {
+			if (L->items[j].id != clip_id) continue;
+			strlcpy(L->items[j].title, title, sizeof(L->items[j].title));
+			held = true;
+		}
+		if (held) QWLA_CacheEdited(s, false);
+	}
+}
+
+static qwla_actq_t clipedit_q = QWLA_ACTQ(Clips_Refetch);   // (answered: the server's titles, whatever it said)
+
+void QWL_API_ClipRename(int clip_id, const char *title)
+{
+	char t[QWL_CLIP_TITLE * 4 + 1], path[48], why[48];
+	if (clip_id <= 0 || !title || !QWLA_BodyText(title, QWL_CLIP_TITLE, t, sizeof(t))) {
+		QWLA_ActRefuse(&clipedit_q, QWLA_Va(why, sizeof(why), "A title is 1 to %d characters.", QWL_CLIP_TITLE));
+		return;
+	}
+	snprintf(path, sizeof(path), "/api/clips/%d", clip_id);
+	SDL_LockMutex(qwla_mutex);
+	Clips_Retitle(clip_id, t);   // shown at once
+	SDL_UnlockMutex(qwla_mutex);
+	if (QWLA_Act(&clipedit_q, "PATCH", path, QWLA_Body(json_pack("{ss}", "title", t)))) return;
+	SDL_LockMutex(qwla_mutex);
+	Clips_Refetch();   // refused before it went (why in the outcome): the server's titles back
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+qwl_outcome_t QWL_API_ClipOutcome(void)
+{
+	return QWLA_ActOutcome(&clipedit_q);
+}
+
 void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out)
 {
 	char key[96], path[256], en[128], sid[24] = "";
 	const char *kind = type >= 0 && type < QWL_GAME_TYPES ? qwl_gtype_ids[type] : "all";
-	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season);
+	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season == QWL_SEASON_ALL ? 0 : season);   // (0: the API's all time)
 	snprintf(key, sizeof(key), "%s|%s|%d|%s", username, mode, season, kind);
 	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s&type=%s%s", QWLA_UrlName(en, sizeof(en), username), mode, kind, sid);
 	QWLA_CacheGet(&kc_career, key, path, out);

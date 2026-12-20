@@ -6,9 +6,12 @@ QWLeague screen — PROFILE: MATCHES, the match history; and the match row the o
 #include "qwl_match.h"
 
 static int  hist_mode;                                // the history's filter: 0 every mode, else 1 + qwl_profile_mode_ids index...
-static int  hist_type;                                // ...0 every game type, else 1 + a prof_type_ids index
-const char *const prof_type_names[PROF_TYPES] = { "ALL GAME TYPES", "RANKED", "QUICK PLAY", "TOURNAMENTS" };
-const qwl_gtype_t prof_type_ids[PROF_TYPES - 1] = { QWL_GT_SOLO, QWL_GT_QP, QWL_GT_TOURNEY };
+static int  hist_type;                                // ...0 every game type, else 1 + a hist_type_ids index...
+static int  hist_res;                                 // ...0 every result, 1 won, 2 lost
+static const char *const hist_type_names[PROF_HIST_TYPES] = { "ALL GAME TYPES", "RANKED", "TEAM", "QUICK PLAY", "TOURNAMENTS", "CUSTOM" };
+static const qwl_gtype_t hist_type_ids[PROF_HIST_TYPES - 1] = { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_CUSTOM };
+#define HIST_RES 3
+static const char *const hist_res_names[HIST_RES] = { "ALL RESULTS", "WINS", "LOSSES" };
 TRANSIENT static int  prof_match_ids[QWL_PROFILE_MATCHES];      // a row's match (its region's slot)
 TRANSIENT static char prof_opp[QWL_PROFILE_MATCHES][PROF_USER_LEN];   // single-opponent rows: who the name points at
 
@@ -91,10 +94,11 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 	int rows = 0, order[QWL_PROFILE_MATCHES], days[QWL_PROFILE_MATCHES], day = -1, i, j;   // days: each row's (DayKey)
 	float y = y0 + OV_TITLE + WP(18);
 
-	// newest first, whatever order they came in; the mode filtered for only
+	// newest first, whatever order they came in; only the filters' mode, type and result
 	for (i = 0; i < P->match_count && i < QWL_PROFILE_MATCHES; i++) {
 		if (hist_mode && strcmp(P->matches[i].mode, qwl_profile_mode_ids[hist_mode - 1])) continue;
-		if (hist_type && P->matches[i].type != prof_type_ids[hist_type - 1]) continue;
+		if (hist_type && P->matches[i].type != hist_type_ids[hist_type - 1]) continue;
+		if (hist_res && P->matches[i].won != (hist_res == 1)) continue;
 		for (j = rows; j > 0 && P->matches[order[j - 1]].when < P->matches[i].when; j--) order[j] = order[j - 1];
 		order[j] = i;
 		rows++;
@@ -105,7 +109,7 @@ float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P)
 		UI_Box(Rect(x0, y, w, WP(100)), COL_ROW);
 		if (P->state != QWL_LADDER_READY) Draw_Fetch(Rect(x0, y, w, WP(100)), P->state, "MATCHES", P->error);
 		else UI_TextBox(Rect(x0, y, w, WP(100)), TBody(WP(12), COL_FG_DIM), HA_CENTER, VA_MIDDLE,
-		                hist_mode || hist_type ? "No matches for these filters yet." : "No matches yet.");
+		                hist_mode || hist_type || hist_res ? "No matches for these filters yet." : "No matches yet.");
 		return y + WP(100) - y0;
 	}
 	for (i = 0; i < rows; i++) {
@@ -145,15 +149,18 @@ void ProfMatches_Dropdowns(float x0, float y0, float w)
 {
 	const char *hl[QWL_PROFILE_MODES + 1];
 	float e, old;
-	qwl_rect_t tb;
+	qwl_rect_t tb, rb;
 	int i;
 	hl[0] = "ALL MODES";
 	for (i = 0; i < QWL_PROFILE_MODES; i++) hl[i + 1] = ProfModeLabel(i);
-	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);   // the type's left of the mode's; the open one drawn last (its list over the other)
+	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);   // the result's, the type's, the mode's; the open one drawn last (its list over the rest)
+	rb = Rect(x0 + w - 2 * WP(240) - WP(180) - 2 * WP(10), y0, WP(180), OV_DROP);
 	tb = Rect(x0 + w - 2 * WP(240) - WP(10), y0, WP(240), OV_DROP);
-	if (prof_drop != PDROP_HIST_TYPE) UI_Dropdown(tb, HIT_HTYPE, prof_type_names, PROF_TYPES, hist_type, false);
+	if (prof_drop != PDROP_HIST_RES) UI_Dropdown(rb, HIT_HRES, hist_res_names, HIST_RES, hist_res, false);
+	if (prof_drop != PDROP_HIST_TYPE) UI_Dropdown(tb, HIT_HTYPE, hist_type_names, PROF_HIST_TYPES, hist_type, false);
 	UI_Dropdown(Rect(x0 + w - WP(240), y0, WP(240), OV_DROP), HIT_HMODE, hl, QWL_PROFILE_MODES + 1, hist_mode, prof_drop == PDROP_HIST_MODE);
-	if (prof_drop == PDROP_HIST_TYPE) UI_Dropdown(tb, HIT_HTYPE, prof_type_names, PROF_TYPES, hist_type, true);
+	if (prof_drop == PDROP_HIST_TYPE) UI_Dropdown(tb, HIT_HTYPE, hist_type_names, PROF_HIST_TYPES, hist_type, true);
+	if (prof_drop == PDROP_HIST_RES) UI_Dropdown(rb, HIT_HRES, hist_res_names, HIST_RES, hist_res, true);
 	PopAlpha(old);
 }
 
@@ -174,6 +181,12 @@ qbool ProfMatches_Click(int id, int was_open)
 		Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_HTYPE_LAST) { /* outside it: the page closed it */ }
+	else if (id == HIT_HRES) { prof_drop = was_open == PDROP_HIST_RES ? PDROP_NONE : PDROP_HIST_RES; Sound_Play(QWL_SND_TICK); }
+	else if (id > HIT_HRES && id < HIT_HRES_LAST) {
+		if (hist_res != id - HIT_HRES - 1) { hist_res = id - HIT_HRES - 1; prof_tab_t0 = UI_Now(); UI_ScrollReset(&prof_scroll); }
+		Sound_Play(QWL_SND_TICK);
+	}
+	else if (id == HIT_HRES_LAST) { /* outside it: the page closed it */ }
 	else return false;
 	return true;
 }
@@ -188,4 +201,5 @@ void ProfMatches_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, hist_mode);
 	PERSIST(p, hist_type);
+	PERSIST(p, hist_res);
 }

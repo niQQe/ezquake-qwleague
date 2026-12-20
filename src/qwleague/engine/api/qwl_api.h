@@ -73,9 +73,10 @@ typedef struct {
 
 // A game's type, as the site tells them apart (its gameType()): the solo
 // ladder's, the premade-team ladder's (2on2at, 4on4at), Quick Play's (one
-// map, no rating), a tournament fixture; a clan practice is none of those.
-// QWL_GAME_TYPES: the four a feed filters by, their ids in qwl_gtype_ids.
-typedef enum { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_PRAC } qwl_gtype_t;
+// map, no rating), a tournament fixture, a round of a Custom lobby; a clan
+// practice is none of those. QWL_GAME_TYPES: the four a feed filters by,
+// their ids in qwl_gtype_ids.
+typedef enum { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_PRAC, QWL_GT_CUSTOM } qwl_gtype_t;
 #define QWL_GAME_TYPES 4
 extern const char *const qwl_gtype_ids[QWL_GAME_TYPES];   // (solo, team, qp, tourney)
 

@@ -206,6 +206,7 @@ const char *GameTypeName(qwl_gtype_t t)
 		case QWL_GT_QP:      return "QUICK PLAY";
 		case QWL_GT_TOURNEY: return "TOURNAMENT";
 		case QWL_GT_PRAC:    return "PRACTICE";
+		case QWL_GT_CUSTOM:  return "CUSTOM";
 	}
 	return "";
 }
@@ -216,6 +217,7 @@ color_t GameTypeColor(qwl_gtype_t t, int a)
 		case QWL_GT_QP:      return RarityColor(1, a);   // (rare's)
 		case QWL_GT_TOURNEY: return QWL_RGB(QWL_HEX_WARN, a);   // (COL_GOLD's: the fixtures' rows wear it)
 		case QWL_GT_PRAC:    return QWL_RGB(QWL_HEX_FG_DIM, a);
+		case QWL_GT_CUSTOM:  return RarityColor(0, a);   // (common's, as the site's)
 		case QWL_GT_SOLO: case QWL_GT_TEAM: return RarityColor(2, a);   // (epic's)
 	}
 	return RarityColor(2, a);

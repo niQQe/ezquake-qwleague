@@ -122,7 +122,7 @@ const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
 const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
 // A game's type (qwl_gtype_t), as the site labels and colours it: Quick Play
 // in rare blue, the solo and team ladders in epic purple, tournaments in gold.
-const char *GameTypeName(qwl_gtype_t t);   // "SOLO", "TEAM", "QUICK PLAY", "TOURNAMENT", "PRACTICE"
+const char *GameTypeName(qwl_gtype_t t);   // "SOLO", "TEAM", "QUICK PLAY", "TOURNAMENT", "PRACTICE", "CUSTOM"
 color_t     GameTypeColor(qwl_gtype_t t, int a);
 
 // ---- a match's sides, its score, its maps (qwl_mapshot.c)

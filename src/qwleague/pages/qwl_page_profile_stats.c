@@ -4,8 +4,14 @@ QWLeague screen — PROFILE: STATISTICS (qwl_page_profile.h).
 
 #include "qwl_page_profile.h"
 
+// The game types' filter: every type, then each on now (the retired team
+// ladder isn't one; a Custom game is never in statistics), as the site's.
+#define ST_TYPES 4
+static const char *const st_type_names[ST_TYPES] = { "ALL GAME TYPES", "RANKED", "QUICK PLAY", "TOURNAMENTS" };
+static const qwl_gtype_t st_type_ids[ST_TYPES - 1] = { QWL_GT_SOLO, QWL_GT_QP, QWL_GT_TOURNEY };
+
 static int    stat_mode;       // 0 overall, else 1 + qwl_profile_mode_ids index
-static int    stat_type = 1;   // 0 every game type together, else 1 + a prof_type_ids index (the solo ladder's: the API's default)
+static int    stat_type = 1;   // 0 every game type together, else 1 + a st_type_ids index (the solo ladder's: the API's default)
 TRANSIENT static double stat_t0 = -10;   // the mode picked last: its figures come in anew from here
 
 static const char *StatModeId(int i) { return i == 0 ? "overall" : qwl_profile_mode_ids[i - 1]; }
@@ -21,7 +27,7 @@ static void Stat_Mode(int m)
 
 static void Stat_Type(int t)
 {
-	if (t < 0 || t >= PROF_TYPES || t == stat_type) return;
+	if (t < 0 || t >= ST_TYPES || t == stat_type) return;
 	stat_type = t;
 	stat_t0 = UI_Now();
 	Sound_Play(QWL_SND_TICK);
@@ -29,7 +35,7 @@ static void Stat_Type(int t)
 
 // The type picked as the career's asked (-1: all of them), and as said in a
 // line ("QUICK PLAY "; the solo ladder's, the rule, unsaid).
-static int StatKind(void) { return stat_type > 0 ? (int)prof_type_ids[stat_type - 1] : -1; }
+static int StatKind(void) { return stat_type > 0 ? (int)st_type_ids[stat_type - 1] : -1; }
 static const char *StatTypeWord(void)
 {
 	return StatKind() >= 0 && StatKind() != QWL_GT_SOLO ? va("%s ", GameTypeName((qwl_gtype_t)StatKind())) : "";
@@ -399,14 +405,14 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 		return y + FETCH_PANEL_H;
 	}
 
-	QWL_API_Career(who, StatModeId(stat_mode), prof_season, StatKind(), &st_career);
-	if (StatKind() == QWL_GT_SOLO) {   // the ladder's record, as its standings have it
+	QWL_API_Career(who, StatModeId(stat_mode), prof_season_all ? QWL_SEASON_ALL : prof_season, StatKind(), &st_career);
+	if (StatKind() == QWL_GT_SOLO && !prof_season_all) {   // the ladder's record, as its standings have it
 		if (stat_mode == 0) {
 			for (i = 0; i < QWL_PROFILE_MODES; i++) { wins += modes[i].wins; losses += modes[i].losses; }
 		}
 		else { wins = modes[stat_mode - 1].wins; losses = modes[stat_mode - 1].losses; }
 	}
-	else {   // (another type's: its maps', the career's; a Quick Play game is one)
+	else {   // (another type's, or every season's: its maps', the career's; a Quick Play game is one)
 		for (i = 0; i < st_career.map_count; i++) { wins += st_career.maps[i].wins; losses += st_career.maps[i].losses; }
 	}
 	if (st_career.state != QWL_LADDER_READY) {
@@ -450,9 +456,9 @@ void ProfStats_Dropdowns(float x0, float y0)
 	sl[0] = "OVERALL";
 	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = ProfModeLabel(i);
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP));   // the season, the mode beside it, the game type beside that
+	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP), true);   // the season, the mode beside it, the game type beside that
 	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(10), y0, WP(280), OV_DROP), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
-	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(300), y0, WP(240), OV_DROP), HIT_STYPE, prof_type_names, PROF_TYPES, stat_type,
+	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(300), y0, WP(240), OV_DROP), HIT_STYPE, st_type_names, ST_TYPES, stat_type,
 	            prof_drop == PDROP_STAT_TYPE);
 	PopAlpha(old);
 }

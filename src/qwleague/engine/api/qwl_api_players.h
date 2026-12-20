@@ -111,18 +111,31 @@ typedef struct {
 	struct { char map[QWL_MAP_NAME]; int wins, losses, winrate, streak; } maps[QWL_CAREER_MAPS];
 	char  error[QWL_ERROR_LEN];
 } qwl_career_t;
-void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out);   // season: its id, 0 the live one
+// season: its id, 0 the live one, QWL_SEASON_ALL every one (the API's season_id=0, "All time").
+#define QWL_SEASON_ALL (-1)
+void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out);
 
 // GET /api/user/<name>/achievements — Mastery (families) and Achievements.
 #define QWL_ACH_MAX   64
 #define QWL_FAM_MAX   16
 #define QWL_FAM_TIERS 6
+// An achievement: earned, when (0: not said, as on a hidden one) and in which
+// match (0: none, as a season's end grants one); else how far along a counted
+// one is (target 0: not counted), current within 0..target.
+typedef struct {
+	char   id[32], name[40], desc[112];
+	int    rarity;
+	qbool  earned;
+	double earned_at;
+	int    match_id;
+	int    current, target;
+} qwl_ach_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char  key[96];
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   count, earned;
-	struct { char id[32], name[40], desc[112]; int rarity; qbool earned; } items[QWL_ACH_MAX];
+	qwl_ach_t items[QWL_ACH_MAX];
 	int   fam_count;
 	struct {
 		char id[24], name[32], unit[32];
@@ -215,6 +228,13 @@ typedef struct {
 qbool          QWL_API_ClipSave(const qwl_clip_new_t *c);
 qwl_clipsave_t QWL_API_ClipSaved(void);
 void           QWL_API_ClipSaveClear(void);   // back to IDLE (one on its way: left to land)
+// Rename your clip (PATCH /api/clips/<id>): title as typed (an edit box's
+// text, trimmed), shown at once in every snapshot holding the clip, each
+// fetched again once the server's answered (refused: its old title back, why
+// in QWL_API_ClipOutcome). A bad id, or a title blank or past QWL_CLIP_TITLE
+// characters, is refused there at once, nothing sent. Main thread.
+void          QWL_API_ClipRename(int clip_id, const char *title);
+qwl_outcome_t QWL_API_ClipOutcome(void);   // the renames': refused (error_gen moves) or on their way (busy)
 
 // The cached profile of `username` into *out (state LOADING while it is
 // fetched), only when it changed: out keeps its copy between frames (zeroed

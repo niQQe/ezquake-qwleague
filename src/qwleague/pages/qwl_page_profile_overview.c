@@ -411,7 +411,7 @@ void ProfOverview_Dropdowns(const qwl_ov_drops_t *drops)
 	float e, old;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	if (drops->metric.w > 0) UI_Dropdown(drops->metric, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);   // (laid out only when the page drew its column)
-	if (drops->season.w > 0) Draw_ProfSeasonDrop(drops->season);
+	if (drops->season.w > 0) Draw_ProfSeasonDrop(drops->season, false);
 	PopAlpha(old);
 }
 

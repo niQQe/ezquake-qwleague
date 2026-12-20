@@ -1,7 +1,8 @@
 /*
 QWLeague screen — CLIPS: clip cards (the Clips page's, the profile's CLIPS
 tab's) and the Clips page. Pressing a card plays its clip: the hand-off
-while its demo's fetched is the screen's (qwl_handoff.c).
+while its demo's fetched is the screen's (qwl_handoff.c). Your own cards
+carry RENAME, its dialog over the page.
 */
 
 #include "qwl_menu.h"
@@ -21,6 +22,8 @@ enum {
 	HIT_RXPICK0, HIT_RXPICK_LAST = HIT_RXPICK0 + QWL_REACTIONS - 1,         // the picker's reactions
 	HIT_RXOUT,                                                              // ...outside it: closes it
 	HIT_CLEMPTY,                                                            // no clips for a mode: every mode's
+	HIT_CLIPREN0, HIT_CLIPREN_LAST = HIT_CLIPREN0 + CLIP_HITS - 1,          // your own card's RENAME
+	HIT_RENFIELD, HIT_RENOK, HIT_RENNO,                                     // ...its dialog: its field, RENAME, CANCEL (the shade's too)
 	HIT_CLIPS_END
 };
 typedef char clip_hits_fit[HIT_CLIPS_END <= QWL_HITS_CLIPS + 1000 ? 1 : -1];   // the page's region ids stay in its own thousand
@@ -30,6 +33,14 @@ TRANSIENT static int        rx_open;                  // the clip's id, 0 closed
 TRANSIENT static qwl_rect_t rx_anchor;
 
 TRANSIENT static qwl_clip_t clip_hit[CLIP_HITS];      // region slot -> the clip drawn there
+
+// The rename dialog: its clip (0: closed), how far in; the title as typed;
+// the renames' last refusal, as toasted.
+#define REN_DLG_W WP(560)
+#define REN_VIS   48   // the title's field: its visible width, in characters
+TRANSIENT static struct { int clip_id; float k; double last; } ren;
+TRANSIENT static CEditBox ren_title;
+TRANSIENT static int      ren_error_gen = -1;
 
 
 // "by OWNER · POV PLAYER · 1ON1 · map · date": the names are pressable.
@@ -122,8 +133,78 @@ static void Draw_ReactPicker(void)
 }
 
 
+// ---- renaming your own -------------------------------------------------------
+
+static qbool Clip_Mine(const qwl_clip_t *c)
+{
+	const qwl_me_t *me = Me_Now();
+	return me->username[0] && !strcasecmp(c->owner, me->username);
+}
+
+// RENAME at the right of a card's title row (y: its top, ch its cap height). Its width.
+static float Draw_RenameLink(float right, float y, float ch, int slot)
+{
+	qwl_text_t t = TLabel(WP(8.5f), UI_Hover() == HIT_CLIPREN0 + slot ? COL_ACCENT_HOT : COL_ACCENT);
+	float w, ty;
+	t.track = 0.2f;
+	w = UI_TextWidth(t, "RENAME");
+	ty = y + (ch - UI_CapHeight(t)) / 2;
+	UI_TextAt(right - w, ty, t, "RENAME");
+	UI_Region(HIT_CLIPREN0 + slot, Rect(right - w - WP(6), ty - WP(7), w + WP(12), UI_CapHeight(t) + WP(14)));
+	return w;
+}
+
+static void Rename_Open(const qwl_clip_t *c)
+{
+	size_t n = strlen(c->title);
+	if (n > QWL_CLIP_TITLE) {   // too long for the field: cut between characters
+		for (n = QWL_CLIP_TITLE; n > 0 && ((unsigned char)c->title[n] & 0xC0) == 0x80; n--) {}
+	}
+	ren.clip_id = c->id;
+	CEditBox_Init(&ren_title, REN_VIS, QWL_CLIP_TITLE);
+	snprintf(ren_title.text, sizeof(ren_title.text), "%.*s", (int)n, c->title);
+	ren_title.pos = (unsigned int)n;
+	Sound_Play(QWL_SND_TICK);
+}
+
+// RENAME in it (ENTER): sent, the dialog gone (a refusal's toasted, the old title back).
+static void Rename_Send(void)
+{
+	QWL_API_ClipRename(ren.clip_id, ren_title.text);
+	ren.clip_id = 0;
+	Sound_Play(QWL_SND_CONFIRM);
+}
+
+void ClipCards_Dialog(void)
+{
+	qwl_dialog_btn_t btn[2] = { { HIT_RENOK, "RENAME", BTN_PRIMARY }, { HIT_RENNO, "CANCEL", BTN_MUTED } };
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	double now = UI_Now();
+	qwl_outcome_t o = QWL_API_ClipOutcome();
+	if (ren_error_gen >= 0 && o.error_gen != ren_error_gen && o.error[0]) Notify_Problem("Clip", o.error);
+	ren_error_gen = o.error_gen;
+	ren.k = UI_Ease(ren.k, ren.clip_id ? 1.0f : 0.0f, (float)bound(0, now - ren.last, 0.1), 12.0f);
+	ren.last = now;
+	if (ren.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = REN_DLG_W;
+	d.h = WP(40);
+	d.kicker = "CLIP";
+	d.title = "RENAME";
+	d.tone = COL_ACCENT;
+	d.shade = d.close = HIT_RENNO;
+	d.btn = btn;
+	d.n_btn = 2;
+	room = Dialog_Begin(&d, ren.k);
+	UI_TextField(HIT_RENFIELD, Rect(room.x, room.y, room.w, WP(40)), &ren_title, "CLIP TITLE", ren.clip_id != 0, FIELD_PLAIN);
+	Dialog_End();
+}
+
+
 // One clip (the web's ProfileClips card): the map art with what and how long,
-// the play disc, then its title, who cut it / whose eyes, and reactions.
+// the play disc, then its title (yours: RENAME beside it), who cut it / whose
+// eyes, and reactions.
 static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool show_owner, float e, float dt)
 {
 	qbool hot = UI_Hover() == HIT_CLIP0 + slot;
@@ -176,7 +257,9 @@ static void Draw_ClipCard(qwl_rect_t r, const qwl_clip_t *c, int slot, qbool sho
 	// title, byline, reactions
 	{
 		float x = r.x + WP(14), y = art.y + th + WP(14), tw = r.w - WP(28);
-		UI_TextFit(x, y, THead(WP(14), hot ? COL_WHITE : COL_FG), tw, c->title);
+		qwl_text_t tt = THead(WP(14), hot ? COL_WHITE : COL_FG);
+		if (Clip_Mine(c)) tw -= Draw_RenameLink(x + tw, y, UI_CapHeight(tt), slot) + WP(12);
+		UI_TextFit(x, y, tt, tw, c->title);
 		Draw_ClipByline(x, y + WP(24), tw, c, slot, show_owner, WP(10.5f));
 		Draw_ReactBar(x, r.y + r.h - WP(40), tw - (c->is_public ? 0 : WP(84)), c, slot);
 		if (!c->is_public) {
@@ -387,6 +470,7 @@ static void Draw_Clips(float dt)
 	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
 	UI_Dropdown(sort_box, HIT_CLSORT, clips_sort_labels, CLIP_SORTS, clips_sort, clips_drop);
 	PopAlpha(old);
+	ClipCards_Dialog();
 }
 
 // ---------------------------------------------------------------------------
@@ -415,12 +499,22 @@ qbool ClipCards_Click(int id)
 		Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (id == HIT_RXOUT) rx_open = 0;
+	else if (id >= HIT_CLIPREN0 && id <= HIT_CLIPREN_LAST) Rename_Open(&clip_hit[id - HIT_CLIPREN0]);
+	else if (id == HIT_RENOK) Rename_Send();
+	else if (id == HIT_RENNO) { ren.clip_id = 0; Sound_Play(QWL_SND_BACK); }
+	else if (id == HIT_RENFIELD) { /* (the field's own: it has the keys) */ }
 	else return false;
 	return true;
 }
 
-qbool ClipCards_Key(int key)
+qbool ClipCards_Key(int key, wchar unichar)
 {
+	if (ren.clip_id) {   // the rename dialog up has the keys: ESC cancels, ENTER renames
+		if (key == K_ESCAPE) { ren.clip_id = 0; Sound_Play(QWL_SND_BACK); }
+		else if (key == K_ENTER || key == KP_ENTER) Rename_Send();
+		else CEditBox_Key(&ren_title, key, unichar);
+		return true;
+	}
 	if (!rx_open || key != K_ESCAPE) return false;
 	rx_open = 0;   // the reaction picker
 	return true;
@@ -453,7 +547,7 @@ static qbool Clips_PageClick(int id)
 
 static qbool Clips_Key(int key, wchar unichar)
 {
-	if (ClipCards_Key(key)) return true;   // a card's reaction picker first
+	if (ClipCards_Key(key, unichar)) return true;   // a card's rename dialog or reaction picker first
 	if (clips_drop && key == K_ESCAPE) { clips_drop = false; return true; }
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
 		Clips_Filter(clips_sort, (clips_mode + (key == K_RIGHTARROW ? 1 : QWL_PROFILE_MODES)) % (QWL_PROFILE_MODES + 1));

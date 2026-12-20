@@ -25,12 +25,15 @@ void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes
 // at its end.
 float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt);
 // The cards' own regions (a card's play, its names, its reactions, the
-// picker), routed by the pages that draw them: a click, true taken; under
-// the pointer (what it opens, fetched); a key (ESC closes the picker), true
+// picker, your own's RENAME and its dialog), routed by the pages that draw
+// them: a click, true taken; under the pointer (what it opens, fetched); a
+// key (the dialog has them all while it's up; ESC closes the picker), true
 // taken.
 qbool ClipCards_Click(int id);
 void  ClipCards_Hover(int id);
-qbool ClipCards_Key(int key);
+qbool ClipCards_Key(int key, wchar unichar);
+// ...the rename dialog, over the page (its last; and the renames' refusals toasted).
+void  ClipCards_Dialog(void);
 
 // ---- match report (qwl_page_match.c)
 void MatchReport_Open(int id);

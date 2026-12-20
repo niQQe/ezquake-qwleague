@@ -19,14 +19,15 @@ void QWLA_ParseKit(json_t *c, int *top, int *bottom)
 const char *const qwl_gtype_ids[QWL_GAME_TYPES] = { "solo", "team", "qp", "tourney" };
 
 // As the site's gameType(): its own `type` when it says; else a tournament
-// fixture first (its mode may wear the team suffix), a practice, Quick Play,
-// the team ladder's modes; the rest the solo ladder's.
+// fixture first (its mode may wear the team suffix), a Custom lobby's round,
+// a practice, Quick Play, the team ladder's modes; the rest the solo ladder's.
 qwl_gtype_t QWLA_GameType(json_t *e)
 {
 	const char *t = json_string_value(json_object_get(e, "type")), *mode = json_string_value(json_object_get(e, "mode"));
 	int i;
 	for (i = 0; t && i < QWL_GAME_TYPES; i++) if (!strcmp(t, qwl_gtype_ids[i])) return (qwl_gtype_t)i;
 	if (QWLA_JInt(e, "tournament_fixture_id") > 0 || json_is_object(json_object_get(e, "tournament"))) return QWL_GT_TOURNEY;
+	if ((t && !strcmp(t, "custom")) || QWLA_JInt(e, "custom_lobby_id") > 0) return QWL_GT_CUSTOM;
 	if (QWLA_JInt(e, "prac_id") > 0 || json_is_object(json_object_get(e, "prac"))) return QWL_GT_PRAC;
 	if (QWLA_JFlag(e, "quick_play")) return QWL_GT_QP;
 	if (mode && (!strcmp(mode, "2on2at") || !strcmp(mode, "4on4at"))) return QWL_GT_TEAM;

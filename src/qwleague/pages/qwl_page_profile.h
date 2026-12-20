@@ -25,6 +25,10 @@ dropdowns (drawn after the rest, so they lie over it) and live-reload state.
 // of the most matches any list it's drawn from holds.
 #define OV_PTS_MAX ((QWL_PROFILE_MATCHES > QWL_SEASON_MATCHES ? QWL_PROFILE_MATCHES : QWL_SEASON_MATCHES) + 1)
 
+// The match history's game types: every type, then each a game can be (the
+// site's Matches list: Custom too, the team ladder's for its old games).
+#define PROF_HIST_TYPES 6
+
 // regions: one id space for the page, a range per tab
 enum {
 	HIT_PMATCH0 = QWL_HITS_PROFILE, HIT_PMATCH_LAST = HIT_PMATCH0 + QWL_PROFILE_MATCHES - 1,   // match rows
@@ -32,17 +36,19 @@ enum {
 	HIT_PTWITCH,
 	HIT_PEDIT,   // your own: EDIT PROFILE (the website's settings)
 	HIT_HMODE, HIT_HMODE_LAST = HIT_HMODE + 2 + QWL_PROFILE_MODES,   // the history's mode filter (box, all + modes, outside)
-	HIT_HTYPE, HIT_HTYPE_LAST = HIT_HTYPE + 2 + QWL_GAME_TYPES,      // ...its game type's (box, all + types, outside)
+	HIT_HTYPE, HIT_HTYPE_LAST = HIT_HTYPE + 1 + PROF_HIST_TYPES,     // ...its game type's (box, its options, outside)
+	HIT_HRES, HIT_HRES_LAST = HIT_HRES + 4,                          // ...its result's (box, all + won + lost, outside)
 	HIT_SMODE, HIT_SMODE_LAST = HIT_SMODE + 2 + QWL_PROFILE_MODES,   // statistics: the mode's dropdown (box, overall + modes, outside)
 	HIT_STYPE, HIT_STYPE_LAST = HIT_STYPE + 2 + QWL_GAME_TYPES,      // ...the game type's (box, all + types, outside)
 	HIT_POROW0, HIT_POROW_LAST = HIT_POROW0 + QWL_PROFILE_MODES - 1,   // overview: a mode's row
 	HIT_POPT0, HIT_POPT_LAST = HIT_POPT0 + OV_PTS_MAX - 1,   // ...a match on its points chart (OVERVIEW's and STATISTICS')
 	HIT_POMET, HIT_POMET_LAST = HIT_POMET + 3,                 // ...the maps' metric's (its box, 2 options, outside)
-	HIT_PSEASON, HIT_PSEASON_LAST = HIT_PSEASON + 1 + SEASON_OPTS,   // the season's dropdown, OVERVIEW's and STATISTICS' (its box, its options, outside: past them)
+	HIT_PSEASON, HIT_PSEASON_LAST = HIT_PSEASON + 2 + SEASON_OPTS,   // the season's dropdown (its box, [ALL TIME,] its options, outside)
 	HIT_ACAT0, HIT_ACAT5 = HIT_ACAT0 + 5,                      // achievements: all, then a rarity
-	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4                  // ...the filter's dropdown (its box, 3 options, outside)
+	HIT_AFILT, HIT_AFILT_LAST = HIT_AFILT + 4,                 // ...the filter's dropdown (its box, 3 options, outside)
+	HIT_AREP0, HIT_AREP_LAST = HIT_AREP0 + QWL_ACH_MAX - 1     // ...an earned one's MATCH REPORT (by its place in the list)
 };
-typedef char prof_hits_fit[(int)HIT_AFILT_LAST < (int)QWL_HITS_CLIPS ? 1 : -1];   // its ids stay under the next range's
+typedef char prof_hits_fit[(int)HIT_AREP_LAST < (int)QWL_HITS_CLIPS ? 1 : -1];   // its ids stay under the next range's
 
 // The profile's modes (qwl_profile_mode_ids) are PLAY's (qwl_modes) first
 // ones, in its order (after them PLAY keeps the retired team ladders, for
@@ -53,14 +59,12 @@ const char *ProfModeLabel(int i);   // profile mode i as PLAY names it
 // A username held (whose profile, an opponent's): as long as the account's.
 #define PROF_USER_LEN ((int)sizeof(((qwl_me_t *)0)->username))
 
-// The game types' filter (STATISTICS, MATCHES): every type, then each on now
-// (prof_type_ids: the retired team ladder isn't one), as the site's.
-#define PROF_TYPES 4
-extern const char *const prof_type_names[PROF_TYPES];
-extern const qwl_gtype_t prof_type_ids[PROF_TYPES - 1];   // pick k (> 0): type prof_type_ids[k - 1]
 
 // the dropdown open (prof_drop): one at a time across the page
-enum { PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE, PDROP_HIST_TYPE, PDROP_STAT_TYPE };
+enum {
+	PDROP_NONE, PDROP_OV_METRIC, PDROP_SEASON, PDROP_ACH_FILTER, PDROP_STAT_MODE, PDROP_HIST_MODE, PDROP_HIST_TYPE, PDROP_HIST_RES,
+	PDROP_STAT_TYPE
+};
 
 #define OV_TITLE SECTION_TITLE_H   // a section's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)      // ...a dropdown's height on it
@@ -70,9 +74,11 @@ extern int          prof_drop;     // PDROP_*
 extern double       prof_tab_t0;   // the tab's content enters from here (TabIn)
 extern qwl_scroll_t prof_scroll;
 
-// The season looked at, OVERVIEW's and STATISTICS' alike: its id, 0 the one on now.
-extern int prof_season;
-void  Draw_ProfSeasonDrop(qwl_rect_t box);       // its dropdown (drawn last: its menu over the rest)
+// The season looked at, OVERVIEW's and STATISTICS' alike: its id, 0 the one on now;
+// STATISTICS' may be every season instead (ALL TIME: prof_season_all, prof_season the one on now).
+extern int   prof_season;
+extern qbool prof_season_all;
+void  Draw_ProfSeasonDrop(qwl_rect_t box, qbool all_time);   // its dropdown, ALL TIME first if offered (drawn last)
 // Their standing in it, per mode, and whether it's in (why not, failed).
 typedef struct { const qwl_pmode_t *modes; qwl_ladder_state_t state; const char *error; } qwl_seasonp_t;
 qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who);

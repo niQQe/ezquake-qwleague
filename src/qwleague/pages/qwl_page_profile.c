@@ -52,6 +52,7 @@ static void Profile_Tab(int t)
 // (the chart of their points), its career.
 
 int prof_season;                                                   // its id, 0 the one on now
+qbool prof_season_all;                                             // STATISTICS': every season instead
 TRANSIENT static qwl_season_opts_t prof_sopt = SEASON_OPTS_INIT;   // the seasons to pick from
 TRANSIENT static qwl_season_t     prof_season_now;   // snapshots (QWLA_CacheGet copies only what's newer): the season on now...
 TRANSIENT static qwl_pseason_t    prof_season_past;  // ...their standing in a past one (the profile has the one on now's)...
@@ -65,9 +66,17 @@ static void Prof_Season(void)
 	Season_Keep(&prof_sopt, &prof_season);
 }
 
-void Draw_ProfSeasonDrop(qwl_rect_t box)
+void Draw_ProfSeasonDrop(qwl_rect_t box, qbool all_time)
 {
-	UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, Season_Index(&prof_sopt, prof_season), prof_drop == PDROP_SEASON);
+	const char *opts[1 + SEASON_OPTS];
+	int at = Season_Index(&prof_sopt, prof_season);
+	if (!all_time) {
+		UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, at, prof_drop == PDROP_SEASON);
+		return;
+	}
+	opts[0] = "ALL TIME";
+	memcpy(opts + 1, prof_sopt.shown, sizeof(prof_sopt.shown[0]) * prof_sopt.n);
+	UI_Dropdown(box, HIT_PSEASON, opts, 1 + prof_sopt.n, prof_season_all ? 0 : at < 0 ? -1 : 1 + at, prof_drop == PDROP_SEASON);
 }
 
 int Prof_PlacementGames(void)
@@ -100,14 +109,21 @@ qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
 	return out;
 }
 
-// The season's dropdown: its box toggles it; an option picks it (the tab's content in anew).
+// The season's dropdown: its box toggles it; an option picks it (the tab's
+// content in anew). STATISTICS' leads with ALL TIME: the one on now under it.
 static qbool Season_Click(int id, int was_open)
 {
 	if (id == HIT_PSEASON) { prof_drop = was_open == PDROP_SEASON ? PDROP_NONE : PDROP_SEASON; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_PSEASON && id <= HIT_PSEASON_LAST) {
 		int k = id - HIT_PSEASON - 1;
-		if (k >= prof_sopt.n) return true;   // past its options: outside it (the page closed it)
-		if (prof_season != prof_sopt.ids[k]) { prof_season = prof_sopt.ids[k]; prof_tab_t0 = UI_Now(); }
+		qbool all = prof_tab == PROF_STATS && k == 0;
+		if (prof_tab == PROF_STATS) k--;   // (its seasons under ALL TIME)
+		if (!all && k >= prof_sopt.n) return true;   // past its options: outside it (the page closed it)
+		if (all != prof_season_all || (!all && prof_season != prof_sopt.ids[k])) {
+			prof_season_all = all;
+			prof_season = all ? 0 : prof_sopt.ids[k];
+			prof_tab_t0 = UI_Now();
+		}
 		Sound_Play(QWL_SND_TICK);
 	}
 	else return false;
@@ -460,7 +476,7 @@ static void Draw_Profile(float dt)
 	QWL_API_Profile(who, P);
 	Prof_Season();
 	if (!P->username[0]) strlcpy(P->username, who, sizeof(P->username));
-	if (own && P->state != QWL_LADDER_READY) {
+	if (own) {   // yours as you wear them now (the profile's are as it was fetched: an EQUIP since isn't in them)
 		strlcpy(P->avatar, me->avatar_id, sizeof(P->avatar));
 		strlcpy(P->cover, me->cover_id, sizeof(P->cover));
 		strlcpy(P->frame, me->frame_id, sizeof(P->frame));
@@ -537,6 +553,7 @@ static void Draw_Profile(float dt)
 	if (prof_tab == PROF_MATCHES) ProfMatches_Dropdowns(x0, cy, w);
 	if (prof_tab == PROF_STATS) ProfStats_Dropdowns(x0, cy);
 	if (prof_tab == PROF_OVERVIEW) ProfOverview_Dropdowns(&drops);
+	ClipCards_Dialog();   // a card's rename, over all of it (whichever tab: its keys are taken on each)
 }
 
 // ---------------------------------------------------------------------------
@@ -566,7 +583,7 @@ static qbool Profile_Click(int id)
 
 static qbool Profile_Key(int key, wchar unichar)
 {
-	if (ClipCards_Key(key)) return true;   // a card's reaction picker first
+	if (ClipCards_Key(key, unichar)) return true;   // a card's rename dialog or reaction picker first
 	if (key == K_ESCAPE && prof_drop) { prof_drop = PDROP_NONE; return true; }   // ...then an open dropdown
 	if (prof_tab == PROF_OVERVIEW && ProfOverview_Key(key)) return true;
 	return false;
@@ -601,6 +618,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_hist);
 	PERSIST(p, prof_hist_n);
 	PERSIST(p, prof_season);
+	PERSIST(p, prof_season_all);
 	ProfOverview_Persist(p);
 	ProfMatches_Persist(p);
 	ProfStats_Persist(p);
@@ -610,14 +628,16 @@ static void Profile_Persist(qwl_persist_t *p)
 }
 
 // Its tabs, in the top bar: a profile is a place stepped into (Overwatch's).
-TRANSIENT static char prof_clips_label[24];   // CLIPS' label, its count on it
-
 static const char *Profile_TabLabel(int i)
 {
 	if (i == PROF_CUSTOM && prof_user[0]) return NULL;   // someone else's: no CUSTOMIZATION
-	if (i != PROF_CLIPS || !prof_clips.total) return prof_tab_names[i];
-	snprintf(prof_clips_label, sizeof(prof_clips_label), "CLIPS  %d", prof_clips.total);
-	return prof_clips_label;
+	return prof_tab_names[i];
+}
+
+// CLIPS' count, in a bubble after its name (the site's)
+static int Profile_TabBadge(int i)
+{
+	return i == PROF_CLIPS ? prof_clips.total : 0;
 }
 
 static int Profile_TabNow(void)
@@ -632,7 +652,7 @@ static void Profile_Prefetch(void)
 }
 
 static const qwl_navtabs_t profile_topnav = { .label = Profile_TabLabel, .count = PROF_TABS,
-                                              .selected = Profile_TabNow, .pick = Profile_Tab };
+                                              .selected = Profile_TabNow, .pick = Profile_Tab, .badge = Profile_TabBadge };
 
 // CUSTOMIZATION's views on the sub-bar (yours alone), and HERO's lit stage
 static const char *Profile_SubLabel(int i)

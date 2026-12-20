@@ -88,7 +88,7 @@ static qbool Rc_TypeHas(int type, int mode)
 	switch ((qwl_gtype_t)k) {
 		case QWL_GT_QP:      return m->quick_play;
 		case QWL_GT_TOURNEY: return !strcmp(m->id, "1on1") || !strcmp(m->id, "2on2") || !strcmp(m->id, "4on4");
-		case QWL_GT_SOLO: case QWL_GT_TEAM: case QWL_GT_PRAC: return true;   // (team: never offered)
+		case QWL_GT_SOLO: case QWL_GT_TEAM: case QWL_GT_PRAC: case QWL_GT_CUSTOM: return true;   // (team, custom: never offered)
 	}
 	return true;
 }
