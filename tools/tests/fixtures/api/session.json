@@ -38,8 +38,8 @@
   "votes_expected": 8,
   "my_votes": [{"map": "dm3", "kind": "pick"}, {"map": "dm4", "kind": "ban"}],
   "series_maps": [
-    {"map_index": 0, "map": "dm3", "picked_by_id": null, "winner_team": 1, "forfeit": false, "t1_frags": 120, "t2_frags": 98},
-    {"map_index": 1, "map": "dm6", "picked_by_id": null, "winner_team": null, "forfeit": false, "t1_frags": null, "t2_frags": null}
+    {"map_index": 0, "map": "dm3", "picked_by_id": null, "winner_team": 1, "forfeit": false, "t1_frags": 120, "t2_frags": 98, "match_id": 4752},
+    {"map_index": 1, "map": "dm6", "picked_by_id": null, "winner_team": null, "forfeit": false, "t1_frags": null, "t2_frags": null, "match_id": null}
   ],
   "end_reason": null,
   "my_end_fault": null,

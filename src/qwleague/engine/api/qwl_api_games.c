@@ -332,6 +332,7 @@ static void Live_Maps(json_t *e, qwl_live_t *o)
 		QWLA_CopyStr(mp, "map", o->maps[o->map_count], sizeof(o->maps[0]));
 		o->map_score[o->map_count][0] = QWLA_JInt(mp, "result_t1_frags");
 		o->map_score[o->map_count][1] = QWLA_JInt(mp, "result_t2_frags");
+		o->map_match[o->map_count] = max(0, QWLA_JInt(mp, "match_id"));   // (null till its stats land)
 		o->map_winner[o->map_count++] = QWLA_JSide(mp, "winner_team");   // indexes the sides: anything else is "not yet"
 	}
 }

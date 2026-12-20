@@ -583,6 +583,7 @@ static void Rules(void)
 	CHECK_STR(lives.items[0].qtv, "3@qtv.qwleague.com:28000");
 	CHECK_STR(lives.items[1].qtv, "");                              // "evil;quit": no broadcast, never a command
 	CHECK(lives.items[0].map_winner[0] == 1 && lives.items[0].map_winner[1] == 0);   // 7: none
+	CHECK(lives.items[0].map_match[0] == 4752 && lives.items[0].map_match[1] == 0);   // (null: its stats not in yet)
 	CHECK(lives.items[1].fixed && lives.items[1].tournament);
 	CHECK_STR(lives.items[1].clan[0].name, "One");
 	CHECK_STR(lives.items[1].stage, "Division 1 - FINAL");          // (a fixture's place in its event, as the feed's)
@@ -1260,6 +1261,8 @@ static void Session(void)
 	CHECK(m.n_series == (int)json_array_size(series));
 	CHECK_STR(m.series[0].map, json_string_value(json_object_get(json_array_get(series, 0), "map")));
 	CHECK(m.series[0].winner == QWLA_JInt(json_array_get(series, 0), "winner_team") && m.series[1].winner == 0);
+	CHECK(m.series[0].match_id == QWLA_JInt(json_array_get(series, 0), "match_id") && m.series[0].match_id > 0);
+	CHECK(m.series[1].match_id == 0);   // (null: not played)
 	CHECK(strstr(m.server, json_string_value(json_object_get(r, "server_host"))) == m.server);
 	CHECK_STR(m.token, json_string_value(json_object_get(r, "my_match_token")));
 	// deadlines on the PC's clock: as far from 1000 as they are from the server's "now"

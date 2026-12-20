@@ -88,6 +88,7 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 	}
 	r->map_no = at >= 0 ? at + 1 : 1;
 	r->report = mt->report_id;
+	r->map_report = at >= 0 ? mt->series[at].match_id : 0;
 	r->quick_play = mt->quick_play;
 	r->won_us = r->won_them = r->winner = 0;
 	for (i = 0; i < mt->n_series; i++) {
@@ -121,9 +122,9 @@ static qbool Result_Placement(const qwl_mm_t *mt)
 // A map of your match just ended (its server's intermission): its result
 // from the game — everyone on the server (bots too) with their side and
 // frags, the roster's portraits for those it has; the stats the client isn't
-// sent (KTX posts them to the brain) left out for now — and where the series
-// stands, the server's (Result_Series). Once a map: false when it's had its
-// result already.
+// sent (KTX posts them to the brain) left out till a report brings them
+// (Result_ApplyReport) — and where the series stands, the server's
+// (Result_Series). Once a map: false when it's had its result already.
 qbool Result_FromGame(const qwl_mm_t *mt)
 {
 	qwl_result_t *r = &result;
@@ -233,7 +234,7 @@ void Result_Refresh(const qwl_mm_t *mt)
 	result.over = result.over || mt->status >= QWL_SS_FINISHED;
 	if (result.over != was.over || result.winner != was.winner || result.won_us != was.won_us || result.won_them != was.won_them
 	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title)
-	    || result.report != was.report || result.placement != was.placement)
+	    || result.report != was.report || result.map_report != was.map_report || result.placement != was.placement)
 		After_Update(&result);
 }
 
@@ -380,18 +381,27 @@ static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const qwl_r
 	}
 }
 
+qbool Result_ReportStats(qwl_result_t *r, const qwl_matchrep_t *mr)
+{
+	const qwl_mr_map_t *m;
+	int i, k;
+	if (mr->state != QWL_LADDER_READY || !(m = Rs_ReportMap(mr, r->map))) return false;
+	for (i = 0; i < r->n; i++) {
+		for (k = 0; k < m->player_count; k++) {
+			if (Rs_ReportIs(&m->players[k], &r->p[i])) Rs_ReportStats(&r->p[i], &m->players[k]);
+		}
+	}
+	return true;
+}
+
 qbool Result_ApplyReport(const qwl_matchrep_t *mr)
 {
 	qwl_result_t *r = &result;
-	const qwl_mr_map_t *m;
-	int i, k;
-	if (mr->state != QWL_LADDER_READY || r->report <= 0 || mr->id != r->report) return false;
-	m = Rs_ReportMap(mr, r->map);
-	for (i = 0; i < r->n; i++) {
-		for (k = 0; m && k < m->player_count; k++)
-			if (Rs_ReportIs(&m->players[k], &r->p[i])) Rs_ReportStats(&r->p[i], &m->players[k]);
-		if (r->p[i].me) Rs_ReportMine(r, mr, &r->p[i]);
-	}
+	int i;
+	if (mr->state != QWL_LADDER_READY || mr->id <= 0 || (mr->id != r->report && mr->id != r->map_report)) return false;
+	Result_ReportStats(r, mr);
+	if (mr->id != r->report) return true;   // (a map's own: its numbers alone; the series' says what it did for you)
+	for (i = 0; i < r->n; i++) if (r->p[i].me) Rs_ReportMine(r, mr, &r->p[i]);
 	return true;
 }
 

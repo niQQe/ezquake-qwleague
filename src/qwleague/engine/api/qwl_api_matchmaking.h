@@ -46,8 +46,9 @@ typedef struct { char map[QWL_MAP_NAME]; int picked, banned; qbool decider; } qw
 typedef struct { int id, team; char status[12], from[16], to[16], by[40]; } qwl_mm_swap_t;
 // weight: the draw's (the server's); mine: +1 your pick, -1 your ban
 typedef struct { char map[QWL_MAP_NAME]; int picks, bans; float weight; signed char mine; } qwl_mm_map_t;
-// a series' map, in play order; winner: its team (1, 2), 0 not played yet; forfeit: won that way, not played out
-typedef struct { char map[QWL_MAP_NAME]; int winner; qbool forfeit; } qwl_mm_smap_t;
+// a series' map, in play order; winner: its team (1, 2), 0 not played yet; forfeit: won that way, not played out;
+// match_id: its own recorded match (its report: the map's stats, long before the series' is), 0 not in yet
+typedef struct { char map[QWL_MAP_NAME]; int winner; qbool forfeit; int match_id; } qwl_mm_smap_t;
 // A way to connect to the match's server (the website's lobby: Direct, or
 // through a qwfwd proxy; the API's my_routes): its key ("" direct, else the
 // proxy's, as POST .../route takes it), its name, the proxy's host:port (""

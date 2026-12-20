@@ -48,7 +48,9 @@ static struct {
 	double switch_real;        // ...begun then (curtime: what it waits on runs on the engine's clock)
 	double next_at;            // the series over: VICTORY / DEFEAT's NEXT pressed then, the progression from then (UI_Now; 0: not yet)
 	qbool  summary;            // ...its sting seen already (over the game's end): its summary on its own
+	int    applied;            // the series going on: its map's own report last applied (its snapshot's gen)
 } af;
+TRANSIENT static qwl_matchrep_t af_rep;   // (a snapshot: fetched again after a reload)
 
 void After_Show(const qwl_result_t *r)
 {
@@ -201,12 +203,27 @@ static qbool After_SeriesOver(float t)
 	return true;
 }
 
+// The series going on: its map's own report onto the result once it's in
+// (the board's numbers past the frags: the game sends no more; the series'
+// report isn't there till it's over), the views told.
+static void Af_MapStats(void)
+{
+	const qwl_result_t *r = Result_Last();
+	if (r->map_report <= 0 || r->watch || r->session != af.r.session) return;
+	QWL_API_MatchReport(r->map_report, &af_rep);
+	if (af_rep.gen == af.applied || !Result_ApplyReport(&af_rep)) return;
+	af.applied = af_rep.gen;
+	After_Update(Result_Last());
+}
+
 qbool After_Draw(void)
 {
 	float t;
 	if (!af.at) return false;
 	t = (float)(UI_Now() - af.at);
-	return Result_SeriesOn(&af.r) ? After_SeriesOn(t) : After_SeriesOver(t);
+	if (!Result_SeriesOn(&af.r)) return After_SeriesOver(t);
+	Af_MapStats();
+	return After_SeriesOn(t);
 }
 
 // The series over: on to the progression (its NEXT).

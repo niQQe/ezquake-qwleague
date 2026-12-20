@@ -335,6 +335,7 @@ typedef struct {
 	qbool placement_done;         // ...your last one: where your rank is decided
 	float qwlr;                   // the series over: your QWLR over it (< 0: not known; the demos' analysis brings it)
 	int   report;                 // ...its match report (MatchReport_Open; 0: none: not in yet, or a mock's without one)
+	int   map_report;             // this map's own (a series' map: its stats while the series goes on; 0: not in yet)
 	qbool watch;                  // a match watched on its stream (qwl_match_watch.c): neither side yours, side 1 the left
 } qwl_result_t;
 // (qwl_mock) a map mid-series; the series over, won, lost, or won by forfeit
@@ -353,7 +354,12 @@ void  Result_Mock(int code, qwl_after_mock_t kind);   // ...made up (qwl_mock sc
 void  Result_MockReport(const qwl_matchrep_t *mr, qbool won);   // ...a past series as its report has it (the mocks; won: yours its winners)
 qbool Result_SameName(const char *a, const char *b);   // two players' names the same, colours and case aside
 void  Result_SortSides(qwl_result_t *r);          // each side's players by frags (side 1's first, then side 2's, as they stand)
-qbool Result_ApplyReport(const qwl_matchrep_t *mr);   // ...its series' report onto it: the map's numbers, your QWLR (false: not its)
+// ...its series' report onto it: the map's numbers, your QWLR; or its map's
+// own (map_report: the numbers alone). False: neither's, or not in.
+qbool Result_ApplyReport(const qwl_matchrep_t *mr);
+// A report's numbers for r's map onto r's rows (a watched one's: its own
+// result); false when the report isn't in or hasn't that map.
+qbool Result_ReportStats(qwl_result_t *r, const qwl_matchrep_t *mr);
 void  Result_Persist(qwl_persist_t *p);
 
 // The views after a map (qwl_match_after.c), as the state runs them: it

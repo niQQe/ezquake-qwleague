@@ -66,6 +66,11 @@ Counts are as of this file's last edit.
   - `engine/qwl_host.c` (~1120): your match's server and its CSQC module
     (`QWL_Host_SetMatchServer` to `QWL_Host_DemoModuleOurs`) stand apart:
     `qwl_match_csqc.c`, with the next `CMakeLists.txt` change.
+- **A big header:** `match/qwl_match_internal.h` (~525) is past §4's ~400
+  for a header. Its parts already stand apart by unit (the result, the views
+  after a map, the effects, the roster's sides): split it behind the one
+  private header, which includes the parts, the next time the match flow's
+  headers are worked on (headers need no `CMakeLists.txt` change).
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.

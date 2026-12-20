@@ -23,14 +23,16 @@
      "player_frags": {
       "11": 61,
       "12": 59
-     }
+     },
+     "match_id": 4752
     },
     {
      "map": "dm3",
      "result_t1_frags": 0,
      "result_t2_frags": 0,
      "winner_team": 7,
-     "player_frags": {}
+     "player_frags": {},
+     "match_id": null
     }
    ],
    "team1": [

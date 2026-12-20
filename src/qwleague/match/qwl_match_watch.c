@@ -69,10 +69,12 @@ static struct {
 	int    mock_report;    // ...a recorded series' end, its report still being fetched (0: none)...
 	double mock_asked;     // ...since (curtime)
 	qwl_result_t r;        // the map's result as shown
+	int    applied;        // ...its own report last applied (its snapshot's gen; 0: none yet)
 } wt;
 TRANSIENT static qwl_lives_t wt_lives;    // the feed's copy (big: here, not on the stack)...
 TRANSIENT static int wt_lives_gen = -1;   // ...its snapshot last scanned
 TRANSIENT static qwl_matchrep_t wt_rep;   // the mock's recorded series'
+TRANSIENT static qwl_matchrep_t wt_maprep;   // the map just ended's own (the board's stats)
 TRANSIENT static float wt_heard = MATCH_CUE_NONE;   // the views' clock as last heard (MatchFx_Cue)
 static void Watch_MockThink(void);
 
@@ -225,6 +227,19 @@ static void Watch_FromStream(void)
 	Watch_Series(r);
 	r->session = wt.g.id;
 	r->real = r->watch = true;
+	wt.applied = 0;
+}
+
+// The map's views up: its own report onto the board once it's in (the stream
+// gives frags alone; the feed names the map's recorded match once its stats
+// land, a moment after its end).
+static void Watch_MapStats(void)
+{
+	int at = wt.r.map_no - 1, id;
+	if (!wt.at || wt.mock || at < 0 || at >= wt.g.map_count || at >= QWL_FEED_MAPS) return;
+	if ((id = wt.g.map_match[at]) <= 0 || strcmp(wt.g.maps[at], wt.r.map)) return;
+	QWL_API_MatchReport(id, &wt_maprep);
+	if (wt_maprep.gen != wt.applied && wt_maprep.id == id && Result_ReportStats(&wt.r, &wt_maprep)) wt.applied = wt_maprep.gen;
 }
 
 // The series over: its result the players' run's, the run begun (the
@@ -303,6 +318,7 @@ void Watch_Think(void)
 	}
 	Watch_Find();
 	Watch_Advance();
+	Watch_MapStats();
 	if (cls.state != ca_active || !cl.intermission || wt.taken == cl.servercount || !wt.have) return;
 	wt.taken = cl.servercount;
 	Watch_FromStream();

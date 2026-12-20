@@ -181,6 +181,7 @@ static void MM_Series(json_t *r)
 		QWLA_CopyStr(e, "map", mm.series[at].map, sizeof(mm.series[0].map));
 		mm.series[at].winner = QWLA_JSide(e, "winner_team");
 		mm.series[at].forfeit = json_is_true(json_object_get(e, "forfeit"));
+		mm.series[at].match_id = max(0, QWLA_JInt(e, "match_id"));   // (null till its stats land)
 		mm.n_series = max(mm.n_series, at + 1);
 	}
 }

@@ -130,6 +130,7 @@ typedef struct {
 	char  maps[QWL_FEED_MAPS][QWL_MAP_NAME];
 	int   map_winner[QWL_FEED_MAPS];                  // 0 = not finished
 	int   map_score[QWL_FEED_MAPS][2];                // a finished map's frags, each side
+	int   map_match[QWL_FEED_MAPS];                   // ...its own recorded match (its report: its stats), 0 = not in yet
 	int   player_count;
 	qwl_live_player_t players[QWL_FEED_PLAYERS];
 	// what qtvplay takes ("id@host:port", the host checked: safe to put in a command), "" = none
