@@ -850,7 +850,7 @@ static void Cut_Drag(void)
 
 // Pointer events over a replay: any move shows the controls, a click acts, a
 // range's handle drags (the button read here: rp_held).
-qbool Replay_Mouse(const mouse_state_t *ms)
+void Replay_Mouse(const mouse_state_t *ms)
 {
 	if (fabs(ms->x - rp_last_mx) > 1 || fabs(ms->y - rp_last_my) > 1) {
 		Replay_Wake();
@@ -866,5 +866,4 @@ qbool Replay_Mouse(const mouse_state_t *ms)
 		else rp_pick = false;
 	}
 	else if (!ms->buttons[1]) rp_grip = 0;
-	return true;
 }

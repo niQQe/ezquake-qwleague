@@ -218,7 +218,6 @@ void  Chat_Watch(qbool shown);
 qbool Chat_Has(int peer_id);       // a conversation with them is held (this session's)
 int   Chat_Unread(int peer_id);     // theirs you haven't read...
 int   Chat_UnreadAll(void);         // ...over every conversation (the friends button's count)
-qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
 int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on now, soonest first
 const qwl_upcoming_t *Up_Feed(void);                    // ...the whole schedule as SCHEDULE shows it (its state: whether it's in)
@@ -390,7 +389,7 @@ void  News_Persist(qwl_persist_t *p);
 
 // ---- a replay's controls (qwl_replay.c): the whole screen over a clip / map replay
 extern float rp_vis;   // how much of its controls show (the pointer drawn with them)
-qbool Replay_Mouse(const mouse_state_t *ms);
+void Replay_Mouse(const mouse_state_t *ms);
 qbool Replay_Key(int key, wchar unichar);
 void Draw_Replay(float dt);
 

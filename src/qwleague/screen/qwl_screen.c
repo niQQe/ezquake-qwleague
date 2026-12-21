@@ -649,14 +649,23 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	}
 }
 
-qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms)
+// The pointer over the screen: a replay's controls, else the page's.
+static void Screen_Mouse(const mouse_state_t *ms)
 {
-	UI_SetMouse((float)ms->x, (float)ms->y);
-	if (QWL_Clip_Active()) return Replay_Mouse(ms);
+	if (QWL_Clip_Active()) {
+		Replay_Mouse(ms);
+		return;
+	}
 	MatchVoice_Mouse(ms);   // a teammate's volume, dragged
 	if (Page(tab)->mouse) Page(tab)->mouse(ms);
 	if (ms->button_up == 1 && UI_Hover() != HIT_NONE) Activate(UI_Hover());
-	return true;
+}
+
+qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms)
+{
+	UI_SetMouse((float)ms->x, (float)ms->y);
+	Screen_Mouse(ms);
+	return !ms->button_up;
 }
 
 // qwl_tab <page> — scripting / screenshots: any page by its name (qwl_tab_name)

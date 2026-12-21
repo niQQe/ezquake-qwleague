@@ -26,8 +26,10 @@ Counts are as of this file's last edit.
     `qwl_api_auth.c`) and the 401 re-check (`QWLA_TakeRefused`,
     `qwl_api_http.c`), since the tests' fake replaces the transport and the
     auth unit isn't in their build; and the match flow's series rules
-    (`Result_SeriesOn`'s clinch and fixed series, `qwl_match_result.c`), since
-    `match/` builds only into the client.
+    (`Result_SeriesOn`'s clinch and fixed series, `qwl_match_result.c`) and
+    which mouse events the screen keeps from the engine
+    (`Menu_QWLeague_Mouse_Event`, `qwl_screen.c`: a release kept leaves a
+    `+attack` held), since `match/` and `screen/` build only into the client.
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
   without the printf attribute), so `-Werror=format` checks none of their
   calls.
