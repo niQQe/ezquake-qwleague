@@ -24,6 +24,7 @@ interface is qwl_screen.h.
 #include "qwl_ui.h"
 #include "qwl_fx.h"
 #include "qwl_host.h"
+#include "qwl_voice.h"
 #include "Ctrl_EditBox.h"
 #include "settings.h"
 #include "settings_page.h"
@@ -402,6 +403,8 @@ qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tr
 // and that, inside the caller's UI frame.
 qbool VoiceHud_Up(void);
 void  VoiceHud_Draw(void);
+#define VOICE_HUD_ROWS 4   // the rows it has room for: a team's
+qbool VoiceHud_Spot(qwl_voice_spot_t *spot);   // where it goes on the screen, room for a team (false, untouched: it's off); main thread
 void  VoiceHud_Think(void);   // each frame: someone coming into your voice channel or going, a cue (main thread)
 // KTX's warmup and countdown over the game, in place of their centre
 // prints: each frame, the warmup or second showing found (a new second's

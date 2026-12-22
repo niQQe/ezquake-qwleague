@@ -118,6 +118,22 @@ void QWL_Voice_Monitor(void);
 void QWL_Voice_Status(qwl_voice_status_t *out);
 qbool QWL_Voice_Active(void);   // in a room, or trying to be: the HUD's cue
 
+// Who's talking, over the game (screen/qwl_voice_hud.c draws it): where it
+// goes is the HUD's "voice" element, placed as any other is (hud_voice_*, the
+// HUD editor), its show qwl_voice_hud itself. Main thread.
+typedef struct {
+	float x, y, w, h;   // of the screen, 0..1 each way from its top left
+	float alpha;        // hud_voice_item_opacity, 0..1
+} qwl_voice_spot_t;
+
+void QWL_Voice_HudInit(void);   // registers the element; once, from HUD_Init
+// Its spot now, at w x h (of the screen, 0..1; kept, the element's size from
+// here on); false (*out untouched): not to be drawn. In any state, off a server too.
+qbool QWL_Voice_HudSpot(float w, float h, qwl_voice_spot_t *out);
+// Its top left moved to (x, y), kept on the screen; at the size QWL_Voice_HudSpot was last given.
+void QWL_Voice_HudMove(float x, float y);
+qbool QWL_Voice_HudPlacing(void);   // the HUD editor's up: drawn made up, nobody in voice
+
 // Around opening or closing an SDL audio device, anywhere in the client: SDL2
 // isn't safe opening two at once, and the game's sound (snd_main.c) opens its
 // device on the main thread while voice opens its own on its worker. Does

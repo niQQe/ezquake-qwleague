@@ -22,6 +22,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "quakedef.h"
 #include "qwl_orb.h"   // QWLeague: orb mode's HUD element
+#include "qwl_voice.h"   // QWLeague: voice's HUD element
 #include "common_draw.h"
 #ifdef WITH_PNG
 #include <png.h>
@@ -1031,6 +1032,7 @@ void CommonDraw_Init(void)
 	CenterPrint_HudInit();
 	Qtv_HudInit();
 	QWL_Orb_HudInit();   // QWLeague: orb mode's orb (qwl_orb_hud.c)
+	QWL_Voice_HudInit();   // QWLeague: where who's talking in voice goes (qwl_voice.c)
 }
 
 const char* HUD_FirstTeam(void)

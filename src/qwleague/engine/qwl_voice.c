@@ -12,6 +12,8 @@ minute more for the GGs, then out; called off (aborted), or signed out, out
 at once. Leave by hand, or be put out (kicked, replaced), and it leaves that
 match be. The mic starts muted (qwl_voice_mute 1): heard only once you
 unmute it (the match's mic button, its key, SETTINGS' VOICE), an opt-in.
+
+At the end, the HUD's "voice" element: where who's talking goes over the game.
 Siblings and the unit's shape: qwl_voice_internal.h; the public
 calls: qwl_voice.h.
 
@@ -22,6 +24,9 @@ and reads back the worker's status. vmain below is the main thread's own.
 
 #include "quakedef.h"
 #include "qwl_voice.h"
+#include "hud.h"
+#include "keys.h"
+#include "hud_editor.h"   // (after keys.h: its mouse_state_t)
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_host.h"
@@ -73,6 +78,9 @@ qwlv_got_t qwlv_got;
 static qwl_pool_t vpool;
 static SDL_mutex *audio_lock;          // QWL_Voice_AudioLock's...
 static SDL_atomic_t audio_abandoned;   // ...given up at quit: a worker wedged in a driver may hold it for good
+
+static hud_t *voice_hud;               // the HUD's "voice" element (NULL: not registered yet, or shut down)...
+static float voice_hud_w, voice_hud_h; // ...its size, of the screen (QWL_Voice_HudSpot's last)
 
 static struct {
 	qbool started;                  // the worker runs (QWL_Voice_Init): a ticket has somewhere to go
@@ -605,6 +613,8 @@ void QWL_Voice_Init(void)
 void QWL_Voice_Shutdown(void)
 {
 	Uint32 until = SDL_GetTicks() + SHUTDOWN_MS;
+	if (voice_hud) voice_hud->show = NULL;   // ours, and static: HUD_Shutdown (later) frees an element's cvars
+	voice_hud = NULL;
 	if (!qwlv_lock) return;
 	if (vmain.prefs_dirty) Prefs_Save();
 	SDL_LockMutex(qwlv_lock);
@@ -619,4 +629,91 @@ void QWL_Voice_Shutdown(void)
 		return;
 	}
 	if (vmain.audio_ref) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+
+// ---------------------------------------------------------------------------
+// where who's talking goes: the HUD's "voice" element
+
+// The element's size in the HUD's units.
+static void Hud_Size(int *w, int *h)
+{
+	*w = (int)ceilf(voice_hud_w * vid.width);
+	*h = (int)ceilf(voice_hud_h * vid.height);
+}
+
+// The HUD's turn to draw it: placed only (for the editor, and what's placed by
+// it), and its frame, while there's something to go in it; the overlay draws
+// the rest, after the HUD.
+static void Hud_Place(hud_t *hud)
+{
+	int w, h, x, y;
+	Hud_Size(&w, &h);
+	hud->frame_hide = !QWL_Voice_Active() && !QWL_Voice_HudPlacing();
+	HUD_PrepareDraw(hud, w, h, &x, &y);
+}
+
+// It starts down the left, a little above the middle.
+void QWL_Voice_HudInit(void)
+{
+	voice_hud = HUD_Register(
+		"voice", NULL, "Who's talking in QWLeague's voice chat, and your mic muted or voice reconnecting.",
+		HUD_ON_INTERMISSION | HUD_ON_FINALE | HUD_ON_SCORES, ca_disconnected, 9, Hud_Place,
+		NULL, "screen", "left", "center", "8", "-30", "0", "0 0 0", NULL,
+		NULL
+	);
+	voice_hud->show = &qwl_voice_hud;   // one switch, whichever way it's turned (SETTINGS', the HUD's)
+}
+
+qbool QWL_Voice_HudSpot(float w, float h, qwl_voice_spot_t *out)
+{
+	int uw, uh, x, y;
+	qbool draw;
+
+	voice_hud_w = bound(0, w, 1);
+	voice_hud_h = bound(0, h, 1);
+	if (!voice_hud || !vid.width || !vid.height) return false;
+	Hud_Size(&uw, &uh);
+	voice_hud->frame_hide = true;   // (its frame is Hud_Place's to draw: this may be in the UI's frame)
+	draw = HUD_PrepareDraw(voice_hud, uw, uh, &x, &y);
+	if (!draw) return false;
+	out->x = (float)x / vid.width;
+	out->y = (float)y / vid.height;
+	out->w = voice_hud_w;
+	out->h = voice_hud_h;
+	out->alpha = isfinite(voice_hud->opacity->value) ? bound(0, voice_hud->opacity->value, 1) : 1;   // (the console's: any number)
+	return true;
+}
+
+// Where a side `size` long goes, `at` of the way along a screen `screen` long:
+// by the edge (or the middle) it's nearest, so it holds there on another
+// resolution. Which it holds to (0 the near edge, 1 the middle, 2 the far
+// edge); *off, how far from there.
+static int Hud_Align(float at, int size, int screen, int *off)
+{
+	int room = max(0, screen - size), pos = (int)floorf(bound(0, at, 1) * screen + 0.5f), third;
+	pos = min(pos, room);
+	third = bound(0, (pos + size / 2) * 3 / screen, 2);
+	*off = pos - (third == 0 ? 0 : third == 1 ? room / 2 : room);
+	return third;
+}
+
+void QWL_Voice_HudMove(float x, float y)
+{
+	static char *const across[3] = { "left", "center", "right" };   // (not const char: upstream's Cvar_Set takes a char *)
+	static char *const down[3] = { "top", "center", "bottom" };
+	int w, h, ox, oy;
+
+	if (!voice_hud || !vid.width || !vid.height || !isfinite(x) || !isfinite(y)) return;
+	Hud_Size(&w, &h);
+	Cvar_Set(voice_hud->place, "screen");
+	Cvar_Set(voice_hud->align_x, across[Hud_Align(x, w, vid.width, &ox)]);
+	Cvar_Set(voice_hud->align_y, down[Hud_Align(y, h, vid.height, &oy)]);
+	Cvar_SetValue(voice_hud->pos_x, ox);
+	Cvar_SetValue(voice_hud->pos_y, oy);
+	HUD_Recalculate();   // (the place and the alignment are read from the cvars only then)
+}
+
+qbool QWL_Voice_HudPlacing(void)
+{
+	return hud_editor_mode != hud_editmode_off;
 }

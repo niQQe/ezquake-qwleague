@@ -76,6 +76,10 @@ Counts are as of this file's last edit.
 - **The clip cards' recipe lives in the picture loader** (`qwl_picload.c`'s
   `Cut_Make`: their colours, their folders): its own unit (`qwl_cut.c`) once a
   `CMakeLists.txt` change is batched.
+- **The HUD's `voice` element lives in `qwl_voice.c`** (`QWL_Voice_HudInit` to
+  `QWL_Voice_HudPlacing`): its own unit (`qwl_voice_place.c`), with a test of
+  where a spot dragged lands (`Hud_Align`), with the next `CMakeLists.txt`
+  change.
 - **Long functions:** 3 run over 100 lines: model drawing
   (`QWL_Model3D_Draw`, ~165) and SET UP YOUR QUAKE's looks columns
   (`Col_World`, `Col_Effects`).

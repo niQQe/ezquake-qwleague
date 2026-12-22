@@ -2,10 +2,13 @@
 QWLeague screen — over the game: who's talking in voice.
 
 Over the game, the screen down (the engine's overlay hook: qwl_screen.c's
-Menu_QWLeague_DrawOverlay), with voice on (and qwl_voice_hud): down the left,
-a pill for everyone in your channel who's talking right now — you among them
-while you're going out — and a standing line when you're muted, deafened or
-voice is reconnecting, so a silent mic is never a mystery mid-fight. On the
+Menu_QWLeague_DrawOverlay), with voice on (and qwl_voice_hud): a pill for
+everyone in your channel who's talking right now — you among them while
+you're going out — and a standing line when you're muted, deafened or voice is
+reconnecting, so a silent mic is never a mystery mid-fight. They stack in the
+HUD's "voice" element (hud_voice_*: the HUD editor, or dragged on SETTINGS'
+VOICE), from its top, or up from its foot low on the screen; in the HUD editor
+a made-up team fills it, to be placed. On the
 screen or over the game, someone coming into your channel or going sounds a
 cue, as does your own coming in or leaving (who's there as you come in,
 or your coming back after a drop, doesn't); qwl_mock voice's too (its bar's
@@ -23,6 +26,7 @@ The voice itself: engine/qwl_voice.c; everything about it: the Voice Lab
 #define VH_LINE_H  26
 #define VH_GAP     6
 #define VH_W       240
+#define VH_H       (VOICE_HUD_ROWS * (VH_PILL_H + VH_GAP) - VH_GAP)   // the element's room (more run on past it)
 #define VH_ROSTER_EVERY 0.25   // who's who on the game server, told to voice this often (seconds)
 #define VH_CUE_GAP 0.25  // a join's or leave's cue: one at most this often (a burst of them: one cue)
 
@@ -31,51 +35,89 @@ TRANSIENT static int    vh_n = -1;                  // ...how many (-1: you were
 TRANSIENT static double vh_cue_at = -10;            // the last cue (curtime)
 TRANSIENT static int    vh_self = -1;               // you in voice: 1 in, 0 out (-1: not looked yet)
 
-static void VoiceHud_Pill(float x, float y, const char *name, float level, qbool me)
+// The element's box and where in it the next row goes.
+typedef struct {
+	qwl_rect_t box;
+	float side;   // a row narrower than the box: 0 at its left, 1 its right, by the side of the screen it's on
+	qbool up;     // low on the screen: from its foot up
+	float y;      // the next row's top (up: its foot)
+} vh_stack_t;
+
+// The next row, w x h.
+static qwl_rect_t VoiceHud_Row(vh_stack_t *s, float w, float h)
 {
-	qwl_rect_t r = Rect(x, y, VH_W, VH_PILL_H);
+	float y = s->up ? s->y - h : s->y;
+	s->y = s->up ? y - VH_GAP : y + h + VH_GAP;
+	return Rect(s->box.x + (s->box.w - w) * s->side, y, w, h);
+}
+
+static void VoiceHud_Pill(vh_stack_t *s, const char *name, float level, qbool me)
+{
+	qwl_rect_t r = VoiceHud_Row(s, VH_W, VH_PILL_H);
 	qwl_text_t t = TS(F_DISPLAY, 14, 0.02f, COL_WHITE);
-	float cx = x + VH_PILL_H / 2, cy = y + VH_PILL_H / 2;
+	float cx = r.x + VH_PILL_H / 2, cy = r.y + VH_PILL_H / 2;
 	UI_Card(r, COL_BG);
 	UI_Circle(cx, cy, VH_PILL_H / 2 - 4 + 3 * level, COL_WIN);
 	UI_Circle(cx, cy, VH_PILL_H / 2 - 7, me ? COL_ACCENT : COL_SURFACE_3);
-	UI_TextFit(x + VH_PILL_H + 8, cy - UI_CapHeight(t) / 2, t, VH_W - VH_PILL_H - 16, name);
+	UI_TextFit(r.x + VH_PILL_H + 8, cy - UI_CapHeight(t) / 2, t, VH_W - VH_PILL_H - 16, name);
 }
 
-// A standing line (connecting, muted ...); where the next thing goes.
-static float VoiceHud_Line(float x, float y, const char *text, color_t c)
+// A standing line (connecting, muted ...)
+static void VoiceHud_Line(vh_stack_t *s, const char *text, color_t c)
 {
 	qwl_text_t t = TLabel(10, c);
-	qwl_rect_t r = Rect(x, y, UI_TextWidth(t, text) + 28, VH_LINE_H);
+	qwl_rect_t r = VoiceHud_Row(s, UI_TextWidth(t, text) + 28, VH_LINE_H);
 	UI_Card(r, COL_BG);
 	UI_TextBox(r, t, HA_CENTER, VA_MIDDLE, text);
-	return y + VH_LINE_H + VH_GAP;
 }
 
 qbool VoiceHud_Up(void)
 {
-	return QWL_Voice_Active() && qwl_voice_hud.integer;
+	return qwl_voice_hud.integer && (QWL_Voice_Active() || QWL_Voice_HudPlacing());
+}
+
+qbool VoiceHud_Spot(qwl_voice_spot_t *spot)
+{
+	return QWL_Voice_HudSpot(VH_W / CW, VH_H / CH, spot);
+}
+
+// Voice as it is: its standing lines, then who's talking.
+static void VoiceHud_Live(vh_stack_t *s)
+{
+	qwl_voice_status_t st;
+	int i;
+
+	QWL_Voice_Status(&st);
+	if (st.state == QWL_VOICE_LOST || st.state == QWL_VOICE_CONNECTING || st.state == QWL_VOICE_TICKET)
+		VoiceHud_Line(s, "VOICE  -  CONNECTING", COL_GOLD);
+	else if (st.state == QWL_VOICE_FAILED) VoiceHud_Line(s, "VOICE  -  OFFLINE", COL_LOSS);
+	if (qwl_voice_deafen.integer) VoiceHud_Line(s, "DEAFENED", COL_LOSS);
+	else if (qwl_voice_mute.integer) VoiceHud_Line(s, "MIC MUTED", COL_LOSS);
+	for (i = 0; i < st.npeers; i++) {
+		const qwl_voice_peer_t *p = &st.peers[i];
+		if (p->talking && !strcmp(p->channel, st.channel)) VoiceHud_Pill(s, p->name, p->level, p->me);
+	}
 }
 
 void VoiceHud_Draw(void)
 {
-	qwl_voice_status_t st;
-	float x, y;
+	qwl_voice_spot_t at;
+	vh_stack_t s;
+	float mid, old;
 	int i;
 
-	QWL_Voice_Status(&st);
-	x = 24;
-	y = CH * 0.34f;
-	if (st.state == QWL_VOICE_LOST || st.state == QWL_VOICE_CONNECTING || st.state == QWL_VOICE_TICKET) y = VoiceHud_Line(x, y, "VOICE  -  CONNECTING", COL_GOLD);
-	else if (st.state == QWL_VOICE_FAILED) y = VoiceHud_Line(x, y, "VOICE  -  OFFLINE", COL_LOSS);
-	if (qwl_voice_deafen.integer) y = VoiceHud_Line(x, y, "DEAFENED", COL_LOSS);
-	else if (qwl_voice_mute.integer) y = VoiceHud_Line(x, y, "MIC MUTED", COL_LOSS);
-	for (i = 0; i < st.npeers; i++) {
-		const qwl_voice_peer_t *p = &st.peers[i];
-		if (!p->talking || strcmp(p->channel, st.channel)) continue;
-		VoiceHud_Pill(x, y, p->name, p->level, p->me);
-		y += VH_PILL_H + VH_GAP;
+	if (!VoiceHud_Spot(&at)) return;
+	mid = at.x + at.w / 2;
+	s.box = Rect(at.x * CW, at.y * CH, VH_W, VH_H);
+	s.side = mid < 1 / 3.0f ? 0 : mid > 2 / 3.0f ? 1 : 0.5f;
+	s.up = at.y + at.h / 2 > 0.5f;
+	s.y = s.up ? s.box.y + s.box.h : s.box.y;
+	old = PushAlpha(at.alpha);
+	if (QWL_Voice_HudPlacing()) {
+		for (i = 0; i < VOICE_HUD_ROWS; i++) VoiceHud_Pill(&s, va("Player %d", i + 1), 0, i == 0);
 	}
+	else VoiceHud_Live(&s);
+	PopAlpha(old);
 }
 
 // Whether uid is among n of ids.
