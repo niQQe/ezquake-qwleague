@@ -48,6 +48,7 @@ void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of the
 extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ...its SET UP YOUR QUAKE, QWLeague style (qwl_page_setup.c)
 void Setup_Open(void);
+#define SETUP_AT_MATCHMAKING "matchmaking"   // Page_Open(TAB_SETUP, this): straight to its MATCHMAKING, back to where it was opened from
 
 // ---- import (qwl_page_import.c): an old ezQuake brought in
 void Import_Open(int from);   // IMPORT, back to page `from` (a qwl_tab_t) after

@@ -862,6 +862,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_reveal.c
         ${QWL_DIR}/match/qwl_match_join.c
         ${QWL_DIR}/match/qwl_match_outcome.c
+        ${QWL_DIR}/match/qwl_match_offer.c
         ${QWL_DIR}/match/qwl_match_intro.c
         ${QWL_DIR}/match/qwl_match_after.c
         ${QWL_DIR}/match/qwl_match_scoreboard.c
@@ -914,6 +915,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_recent.c
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
+        ${QWL_DIR}/pages/qwl_page_setup_servers.c
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
         ${QWL_DIR}/pages/qwl_page_settings_voicelab.c
         ${QWL_DIR}/screen/qwl_voice_hud.c
@@ -954,6 +956,8 @@ set(QWL_ENGINE_SOURCES
         ${QWL_DIR}/engine/api/qwl_api_me.c
         ${QWL_DIR}/engine/api/qwl_api_notify.c
         ${QWL_DIR}/engine/api/qwl_api_pings.c
+        ${QWL_DIR}/engine/api/qwl_api_servers.c
+        ${QWL_DIR}/engine/api/qwl_api_cap_offer.c
         ${QWL_DIR}/engine/api/qwl_api_friends.c
         ${QWL_DIR}/engine/api/qwl_api_custom.c
         ${QWL_DIR}/engine/api/qwl_api_players.c

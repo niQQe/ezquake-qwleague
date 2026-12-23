@@ -29,6 +29,8 @@ The public interface is qwl_api.h.
   qwl_api_act.c      an area's changes sent in order, what came of them
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
+  qwl_api_servers.c  ...what the site has of it per server, your choice for each
+  qwl_api_cap_offer.c  a raise of your max ping offered while you search, your answer
 
 Threading: every request runs on a worker (QWLA_Submit), the event stream on
 one of its own (qwl_api_events.c), and the screen polls snapshots. State
@@ -191,6 +193,16 @@ void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
 // false with err set when they can't be.
 qbool QWLA_PingsEnsure(const char *continent, char *err, size_t errn);
 
+// qwl_api_servers.c: a list of region ids (NULL, or not a list: none) into
+// out, zeroed first: what isn't an id dropped, QWL_REGION_SET at most, said
+// when full; and a set as one (owned; NULL out of memory). Any thread.
+void    QWLA_ParseRegionSet(json_t *a, qwl_region_set_t *out);
+json_t *QWLA_RegionSetJson(const qwl_region_set_t *set);
+// ...your pings to each server and the lowest asked for again (a sweep's
+// stored); the lowest alone (your settings saved). Under qwla_mutex.
+void    QWLA_MyPingsStaleLocked(void);
+void    QWLA_BestPingStaleLocked(void);
+
 // ---- the event stream's wire (qwl_api_sse.c)
 
 #define QWLA_SSE_TYPE 32     // an event's name: the longest kept, its NUL included
@@ -265,6 +277,11 @@ void  QWLA_ClanEvent(const char *type);        // clan_updated, prac_*: what a c
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);
+// qwl_api_cap_offer.c, main thread: a `cap_offer` event's data (JSON; one that
+// isn't an offer has it asked for instead) into what's held; and what's held
+// asked for again (the stream was down).
+void  QWLA_CapOfferEvent(const char *data);
+void  QWLA_CapOfferStale(void);
 // ...a match's answer (GET /api/session/<id>, and what /ready, /vote and
 // /decline answer) into the matchmaking snapshot, got: when it came
 // (Sys_DoubleTime). Every count clamped to its table (QWL_TableFull said from

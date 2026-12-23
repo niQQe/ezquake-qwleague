@@ -18,7 +18,7 @@ sees page_play):
 #define PL_QUEUES     2          // a mode's queues at most (ranked solo, Quick Play)...
 #define PL_CARDS      (PL_QUEUES + 1)   // ...the cards in its column: them and the custom game's, the column laid out for all
 #define PL_CU_HITS    320        // the custom lobby's regions
-#define PL_CONTINENTS 8          // where you're matched: the continents at most
+#define PL_CONTINENTS QWL_CONTINENTS_MAX   // where you're matched: the continents at most
 #define SC_GAMES      5          // your showcase: the latest games listed
 #define ORB_STEPS     5          // THE ORB's steps (throw, teleport, mid-flight, telefrag, burst)
 
@@ -28,6 +28,7 @@ enum {
 	HIT_CARD0, HIT_CARD_LAST = HIT_CARD0 + PL_QUEUES - 1,                    // the picked mode's queues
 	HIT_SV_CONT0, HIT_SV_CONT_LAST = HIT_SV_CONT0 + PL_CONTINENTS - 1,       // where you're matched (the foot's bar): the continents...
 	HIT_SV_CAP, HIT_SV_CAP_INFO,                                              // ...your max ping (its slider), why measuring your ping failed
+	HIT_SV_SERVERS,                                                           // ...the way to your ping to each server
 	HIT_PL_CARD,                                                              // your card: your profile...
 	HIT_PL_GAME0, HIT_PL_GAME_LAST = HIT_PL_GAME0 + SC_GAMES - 1,             // ...your latest games: their reports
 	HIT_PL_MAPS, HIT_PL_LADDER,                                               // the square buttons under the queues: the season's maps, the mode's ladder

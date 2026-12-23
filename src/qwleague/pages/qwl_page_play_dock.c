@@ -1,13 +1,14 @@
 /*
 QWLeague screen — PLAY: where you're matched, the bar along the foot, as
 the website has it (its Play line and its settings' matchmaking: a
-continent and a max ping; no servers, the matchmaker picks the one). Where
+continent and a max ping; no servers here, the matchmaker picks the one). Where
 you're matched is the whole search's, not a mode's, so it's the page's own,
 fixed under everything. From its left: REGION, the world's continents as
 chips, yours lit (the others' pills say who's searching the picked mode
 there): pick one and it's your home; then MAX PING, a slider (set as it's
-let go) and the figure; then, in what's left, what the cap means, or how
-measuring your ping is going. Searching, it shows but can't change.
+let go) and the figure; then, in what's left, what the cap means, that
+it's too low for any server, or how measuring your ping is going; at its
+right end, the way to your ping to each server (SET UP YOUR QUAKE's MATCHMAKING). Searching, it shows but can't change.
 (The rest of PLAY: qwl_page_play.c, qwl_page_play.h.)
 */
 
@@ -21,8 +22,8 @@ measuring your ping is going. Searching, it shows but can't change.
 #define PL_PILL_H      15        // a continent's searching count: a pill this tall over its chip's top right corner
 #define PL_CAP_TRACK   190       // the max ping's slider this wide, this thick
 #define PL_CAP_TRACK_H 6
-#define PL_CAP_MIN     10        // the slider's range (ms): the website's (the API takes up to QWL_PING_CAP_MAX)
-#define PL_CAP_MAX     150
+#define PL_CAP_MIN     QWL_PING_CAP_MIN   // the slider's range (ms): all the API takes, as the website's
+#define PL_CAP_MAX     QWL_PING_CAP_MAX
 #define PL_CAP_STEP    2         // ...in steps of this (both ends on a step)
 TRANSIENT static char pl_cont_drawn[PL_CONTINENTS][8];   // the continents as drawn (a click takes that, not a list re-sorted since)
 TRANSIENT static qwl_glide_t pl_cont_glide;              // the picked continent's wash
@@ -79,14 +80,41 @@ static float PlayDock_Continents(qwl_rect_t bar, float x, qbool locked, float dt
 	return x + w;
 }
 
-// After the cap, in what's left (x to x1): what the cap means (the website's
-// words); while your ping's being measured, that and how far; failed, that
+// At the bar's right end (x1), the way to your ping to each server; where it starts.
+static float PlayDock_Servers(qwl_rect_t bar, float x1)
+{
+	static const char label[] = "YOUR PING TO EACH SERVER";
+	qwl_text_t t = TLabel(WP(10), UI_Hover() == HIT_SV_SERVERS ? COL_WHITE : COL_FG_2);
+	float w;
+	t.track = 0.15f;
+	w = UI_TextWidth(t, label);
+	UI_TextAt(x1 - w, bar.y + (bar.h - UI_CapHeight(t)) / 2, t, label);
+	UI_Region(HIT_SV_SERVERS, Rect(x1 - w - WP(8), bar.y, w + WP(16), bar.h));
+	return x1 - w;
+}
+
+// What the cap (dragged: where it's going) means, the website's words: too
+// low for any server here, that and what'd do.
+static void PlayDock_Means(qwl_rect_t bar, float x, float w)
+{
+	int cap = pl_cap_drag ? pl_cap_drag : Match_PingCap(), best = Match_BestPing();
+	qwl_text_t t = TBody(WP(12), cap < best ? COL_GOLD : COL_FG_DIM);
+	float lh = WP(17);
+	const char *say = "You're only matched on servers you ping at or below your max. Higher finds matches faster.";
+	if (cap < best) {
+		say = va("Your lowest ping to a server here is %d ms, so you can't be matched at %d ms. %s your max ping to at least %d ms.",
+		         best, cap, Match_QueueState() == Q_IDLE ? "Raise" : "Cancel your search and raise", best);
+	}
+	UI_Paragraph(x, bar.y + (bar.h - UI_ParagraphHeight(t, w, lh, say)) / 2 + (lh - UI_CapHeight(t)) / 2, t, w, lh, say);
+}
+
+// After the cap, in what's left (x to x1): what the cap means; while your ping's being measured, that and how far; failed, that
 // (why on hover).
 static void PlayDock_Note(qwl_rect_t bar, float x, float x1)
 {
 	const char *err = Match_PingError();
 	float k, w = x1 - x;
-	qwl_text_t lt = TLabel(WP(10), COL_ACCENT_HOT), bt = TBody(WP(12), COL_FG_DIM);
+	qwl_text_t lt = TLabel(WP(10), COL_ACCENT_HOT);
 	lt.track = 0.2f;
 	if (w <= 0) return;
 	if (Match_Pinging(&k)) {
@@ -104,8 +132,7 @@ static void PlayDock_Note(qwl_rect_t bar, float x, float x1)
 		UI_Backdrop(HIT_SV_CAP_INFO, r);
 		return;
 	}
-	UI_TextFit(x, bar.y + (bar.h - UI_CapHeight(bt)) / 2, bt, w,
-	           "You're only matched on servers you ping at or below your max. Higher finds matches faster.");
+	PlayDock_Means(bar, x, w);
 }
 
 // MAX PING, its slider and the figure from x (dragged: where it's going;
@@ -117,7 +144,7 @@ static float PlayDock_Cap(qwl_rect_t bar, float x, qbool locked)
 	int cap = pl_cap_drag ? pl_cap_drag : Match_PingCap();
 	const char *num = va("%d", cap);
 	float cy = bar.y + bar.h / 2, u = (float)(min(cap, PL_CAP_MAX) - PL_CAP_MIN) / (PL_CAP_MAX - PL_CAP_MIN);
-	float vw = UI_TextWidth(vt, "150") + WP(4) + UI_TextWidth(ut, "MS");
+	float vw = UI_TextWidth(vt, "250") + WP(4) + UI_TextWidth(ut, "MS");
 	qwl_rect_t tr;
 	x = PlayDock_Label(bar, x, "MAX PING");
 	tr = Rect(x, cy - WP(PL_CAP_TRACK_H) / 2, WP(PL_CAP_TRACK), WP(PL_CAP_TRACK_H));
@@ -150,7 +177,7 @@ void PlayDock_Draw(qwl_rect_t bar, float x0, float x1, float e, float dt)
 	PlayDock_Rule(bar, x);
 	x = PlayDock_Cap(bar, x + WP(PL_GROUP_GAP), locked) + WP(PL_GROUP_GAP);
 	PlayDock_Rule(bar, x);
-	PlayDock_Note(bar, x + WP(PL_GROUP_GAP), x1);
+	PlayDock_Note(bar, x + WP(PL_GROUP_GAP), PlayDock_Servers(bar, x1) - WP(PL_GROUP_GAP));
 	PopAlpha(old);
 }
 
@@ -171,10 +198,11 @@ void PlayDock_Mouse(const mouse_state_t *ms)
 	}
 }
 
-// A continent picked (the slider's press is the drag's: PlayDock_Mouse).
+// A continent picked, the way to the servers (the slider's press is the drag's: PlayDock_Mouse).
 qbool PlayDock_Click(int id)
 {
 	if (id == HIT_SV_CAP) return true;
+	if (id == HIT_SV_SERVERS) { Page_Open(TAB_SETUP, SETUP_AT_MATCHMAKING); return true; }
 	if (id < HIT_SV_CONT0 || id > HIT_SV_CONT_LAST) return false;
 	Match_PickContinent(pl_cont_drawn[id - HIT_SV_CONT0]);
 	Sound_Play(QWL_SND_TICK);

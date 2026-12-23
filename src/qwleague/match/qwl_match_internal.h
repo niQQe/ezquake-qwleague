@@ -23,6 +23,7 @@ enum {
 	HIT_MV_FACE0, HIT_MV_FACE_LAST = HIT_MV_FACE0 + QWL_MM_PLAYERS - 1,   // ...a teammate's portrait: their volume...
 	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,   // ...its slider, mute, server mute, the panel, outside it
 	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS,                // a match called off, told (qwl_match_outcome.c): its OK, its DISMISS
+	HIT_OFFER_ALLOW, HIT_OFFER_DECLINE,                 // a raise of your max ping offered (qwl_match_offer.c): yes, no
 	HIT_AFTER_NEXT, HIT_AFTER_REQUEUE, HIT_AFTER_REPORT, HIT_AFTER_POTG,  // the series over's buttons (qwl_match_after.c)
 	HIT_VETO0, HIT_VETO_LAST = HIT_VETO0 + QWL_POOL_MAPS - 1,   // an arranged match's veto (qwl_match_veto.c): a map's PICK / BAN
 	HIT_AR_ANTILAG, HIT_AR_SERVER, HIT_AR_LEAVE,               // ...its lobby's controls (qwl_match_arranged.c)...
@@ -124,8 +125,7 @@ qbool        Match_IntroSwitched(void);
 void         Match_IntroThink(void);
 void         Match_IntroPersist(qwl_persist_t *p);
 // where you're matched (qwl_match_servers.c)
-void         Match_WatchServers(void);         // fetched while something shows them, each frame (and your pings measured)
-void         Match_MockServers(void);          // qwl_mock servers: production's servers, made up (dev), or back
+void         Match_MockServers(qbool on);      // qwl_mock servers [off]: production's servers, made up (dev), or back
 
 // The mocks (qwl_match_mock.c): the sides in made-up clan kits (qwl_mock ...
 // clan), what survives a reload; the progression's made-up numbers.
@@ -173,6 +173,10 @@ void  Ready_Persist(qwl_persist_t *p);
 void  Outcome_Show(const qwl_mm_t *mt, qbool in_game);   // mt ended (called off, gone); in_game: its game was on
 void  Outcome_Yield(int match_id);                         // match match_id found: what was said of another goes
 void  Outcome_Persist(qwl_persist_t *p);
+
+// A raise of your max ping offered (qwl_match_offer.c).
+void  Offer_Mock(void);   // qwl_mock capoffer: a made-up one, while the mock searches (Match_MockQueue first)
+void  Offer_Persist(qwl_persist_t *p);
 
 // 2. The lobby, after the ready modal: the map vote, your side and theirs
 // either side of it. Drawn by the modal over its ground, `t` seconds into

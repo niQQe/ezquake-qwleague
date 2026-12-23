@@ -21,6 +21,11 @@ typedef enum {
 	QWL_ME_FAILED    // network / server trouble, see error
 } qwl_me_state_t;
 
+// Game servers by their region ids (your choices per server).
+#define QWL_REGION_ID  16
+#define QWL_REGION_SET 32
+typedef struct { int n; char id[QWL_REGION_SET][QWL_REGION_ID]; } qwl_region_set_t;
+
 typedef struct {
 	qwl_me_state_t state;
 	int  id;   // the account's user id (0: not sent)
@@ -39,9 +44,11 @@ typedef struct {
 	// Where you're matched (ping-based server selection): your home continent
 	// ("eu", "na", "oce", "sa"; "" not picked yet, and no queueing till it is),
 	// the one the server suggests till then (your last match's), and the most
-	// ping you'll play on (ms).
+	// ping you'll play on (ms); and, over it, the servers you always take and
+	// those you never do (every continent's; on both: never).
 	char continent[8], suggested_continent[8];
 	int  ping_cap_ms;
+	qwl_region_set_t always, never;
 	qbool retrying;   // FAILED for a passing reason (no answer, the server's fault): checked again by itself
 	char error[128];
 } qwl_me_t;

@@ -186,24 +186,114 @@ void QWL_API_QueueJoin(const qwl_queue_join_t *j);
 #define QWL_PING_CAP_MIN     10    // (the API's PING_CAP_MIN_MS...)
 #define QWL_PING_CAP_MAX     250
 #define QWL_PING_CAP_DEFAULT 38
+// Your choices per server are left as they are.
 void QWL_API_SetMatchmaking(const char *continent, int ping_cap_ms);
+// ...all of it, your choices per server too (SETTINGS' save). The servers
+// you always take, whatever's been measured, and those you never do (on both:
+// never), every continent's: the lists replace the ones stored. Yours at once
+// as above; false when it's not on its way (bad input, or too much queued).
+// What came of the last one: QWL_API_SaveOutcome (a refusal's reason is
+// there, not in qwl_mm_t's error). Main thread.
+typedef struct {
+	char continent[8];
+	int  ping_cap_ms;
+	qwl_region_set_t always, never;
+} qwl_mm_prefs_t;
+qbool         QWL_API_SaveMatchmaking(const qwl_mm_prefs_t *p);
+qwl_outcome_t QWL_API_SaveOutcome(void);
 // Measuring your ping to each game server of a continent, as the matchmaker
 // reads it: the API's servers to ping there, each STUN-pinged on qwfwd
-// (qwl_stun.h), the result stored on the server (it's the server's to use:
-// none of it is shown). state EMPTY none yet, LOADING a sweep on (done of
-// total rounds), READY (stored), FAILED (error).
+// (qwl_stun.h), the result stored on the server (what it has then:
+// QWL_API_MyPings). state EMPTY none yet, LOADING a sweep on (done of total
+// rounds), READY (stored), FAILED (error).
 #define QWL_PINGS 32   // the servers a sweep pings at most
+typedef enum { QWL_REMEASURE_NONE, QWL_REMEASURE_ON, QWL_REMEASURE_DONE, QWL_REMEASURE_FAILED } qwl_remeasure_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	int   gen;
 	char  continent[8];   // the sweep's (on, or the last)
 	int   done, total;
 	char  error[QWL_ERROR_LEN];
+	qwl_remeasure_t again;            // the last one asked for by hand (QWL_API_PingRemeasure)...
+	char  again_continent[8];         // ...its continent...
+	char  again_error[QWL_ERROR_LEN]; // ...and why it failed
 } qwl_pings_t;
 void QWL_API_Pings(qwl_pings_t *out);         // into out when it changed (gen); main thread
 // Sweep `continent` now (PLAY, showing them), unless it's fresh, a sweep's
 // on, or one failed moments ago. Main thread.
 void QWL_API_PingSweep(const char *continent);
+// Sweep `continent` whether it's fresh or not (the player asked), once the
+// one that may be on is through: how it goes is qwl_pings_t's `again`. Failed,
+// what was measured before still stands. One at a time: pressed again while
+// it's on, nothing. Main thread.
+void QWL_API_PingRemeasure(const char *continent);
+// What the site has measured from you to each server of a continent that can
+// take a game (GET /api/pings/mine): the ping the matchmaker goes by, the
+// lowest first, no reading last. A continent the API doesn't have: out as it
+// was. Main thread.
+#define QWL_PING_NONE (-1.0f)     // no answer, or never measured
+#define QWL_PING_MAX  9999.0f     // a ping past this isn't one
+typedef struct {
+	char  region[QWL_REGION_ID];
+	float ms;        // exact: what's compared with your max (QWL_PING_NONE none)
+	char  via[40];   // the proxy it goes through ("" direct)
+} qwl_srv_ping_t;
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  count;
+	qwl_srv_ping_t items[QWL_PINGS];
+	char error[QWL_ERROR_LEN];
+} qwl_my_pings_t;
+void QWL_API_MyPings(const char *continent, qwl_my_pings_t *out);
+// ...the lowest of them you can be matched on (the API's best_ms: your nevers
+// left out): a max ping under it is never matched. 0: not known, or a server
+// there you always take, so no max shuts you out. Main thread.
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  ms;
+	char error[QWL_ERROR_LEN];
+} qwl_best_ping_t;
+void QWL_API_BestPing(const char *continent, qwl_best_ping_t *out);
+// A raise of your max ping offered while you search, for one match on one
+// server (qwl_api_cap_offer.c): text what's asked, in the server's words
+// (UTF-8, as city), others of the lobby's places taken (0 of 0: not said).
+// cap_ms 0: nothing's offered. Asked each frame while you search; the stream
+// keeps it. Main thread, all of it.
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  cap_ms;                  // the max ping it takes
+	char region[QWL_REGION_ID];   // the server ("": not said)
+	char city[48], mode[16];      // ...its city, the mode's label ("4on4")
+	int  others, lobby;
+	char text[256];
+	char error[QWL_ERROR_LEN];
+} qwl_cap_offer_t;
+void          QWL_API_CapOffer(qwl_cap_offer_t *out);   // out as QWL_API_MyPings'
+void          QWL_API_CapOfferRenew(void);              // a search began: what's held dropped, asked for again
+// Your answer: the offer's gone at once, and what's offered then asked for
+// again. Yes to cap_ms (the offer's, as shown), for this search only; no.
+// Refused (it was withdrawn): the outcome's error.
+void          QWL_API_CapOfferAccept(int cap_ms);
+void          QWL_API_CapOfferDecline(void);
+qwl_outcome_t QWL_API_CapOfferOutcome(void);
+// Your choice for a server: your max ping decides; always, whatever's
+// measured; never, and never offered it. Read, and made (false: no room for
+// it, and it's left to your max ping). Any thread.
+typedef enum { QWL_SRV_AUTO, QWL_SRV_ALWAYS, QWL_SRV_NEVER } qwl_srv_choice_t;
+#define QWL_SRV_CHOICES 3
+qwl_srv_choice_t QWL_API_ServerChoice(const qwl_mm_prefs_t *p, const char *region);
+qbool QWL_API_ServerChoose(qwl_mm_prefs_t *p, const char *region, qwl_srv_choice_t choice);
+// Whether you can be matched on a server at ms (its exact ping) with a max
+// of cap; and ms (not QWL_PING_NONE) as it's shown, rounded up: 38.2 reads
+// 39, over a max of 38. Any thread.
+qbool QWL_API_ServerOpen(float ms, int cap, qwl_srv_choice_t choice);
+int   QWL_API_PingShown(float ms);
 void QWL_API_QueueLeave(void);
 void QWL_API_MatchReady(void);
 void QWL_API_MatchDecline(void);

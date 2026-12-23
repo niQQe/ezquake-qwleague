@@ -48,6 +48,8 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/shop/packs", "shop_packs" },
 	{ "/api/tournaments/", "tournament" },        { "/api/tournaments", "tournaments" },
 	{ "/api/sessions/", "highlights" },
+	{ "/api/pings/mine", "pings_mine" },         { "/api/pings/fresh", "pings_fresh" },
+	{ "/api/queue/cap-offer", "cap_offer" },
 	{ "/api/custom/mine", "custom_mine" },        { "/api/custom/map-options", "custom_maps" },
 	{ "/api/custom/invites/pending", "custom_pending" },
 };

@@ -393,9 +393,16 @@ static void Mock_CalledOff(int kind)
 	Match_Want(MATCH_WANT_SCREEN);
 }
 
+// A search, and a raise of your max ping offered in it.
+static void Mock_CapOffer(int unused)
+{
+	Match_MockQueue(Q_SEARCHING, Match_ModeIndex("4on4"), 0);
+	Offer_Mock();
+}
+
 static void Mock_Servers(int unused)
 {
-	Match_MockServers();
+	Match_MockServers(!Mock_Has(2, "off"));
 }
 
 // Your side in voice, made up: 0 off, 1 on, 2 on with a teammate's panel up,
@@ -509,6 +516,7 @@ static const struct {
 	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },
 	{ "watch", Mock_Watch, 0, false },
 	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
+	{ "capoffer", Mock_CapOffer, 0, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
 	{ "paused", Mock_Paused, 0, false },
 };
