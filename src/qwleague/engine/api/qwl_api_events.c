@@ -214,6 +214,7 @@ static void Ev_Dispatch(const ev_event_t *e)
 	else if (!strcmp(e->type, "friend_accepted")) friends_due = requests_due = true;
 	else if (!strcmp(e->type, "friend_request")) requests_due = true;
 	else if (!strcmp(e->type, "session_updated")) QWLA_MatchmakingDue();   // (a custom round, a fixture's lobby: no beat brings it soon)
+	else if (!strcmp(e->type, "cap_offer")) QWLA_CapOfferEvent(e->data);
 	else if (!strcmp(e->type, "client_release")) QWL_Update_Released(e->data);   // (a release published: every one required, qwl_update.c)
 	else if (!strncmp(e->type, "tournament_", 11)) QWLA_TournamentEvent(e->type);
 	else if (!strncmp(e->type, "clan_", 5) || !strncmp(e->type, "prac_", 5)) QWLA_ClanEvent(e->type);
@@ -287,7 +288,10 @@ void QWLA_EventsFrame(void)
 	}
 	if (signed_in) QWL_API_Me();   // (its retry kept going while no page asks, minimised or in a game: a message is placed by your id)
 	if (overflowed) QWL_TableFull("events read and not yet handed out (EV_QUEUE)", EV_QUEUE);
-	if (reconnected) friends_due = requests_due = true;   // (what changed while it was down wasn't heard)
+	if (reconnected) {   // (what changed while it was down wasn't heard)
+		friends_due = requests_due = true;
+		QWLA_CapOfferStale();
+	}
 	for (i = 0; i < n; i++) Ev_Dispatch(&got[i]);
 	Ev_Refetch(Sys_DoubleTime());
 }

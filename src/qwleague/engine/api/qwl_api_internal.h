@@ -30,6 +30,7 @@ The public interface is qwl_api.h.
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
   qwl_api_servers.c  ...what the site has of it per server, your choice for each
+  qwl_api_cap_offer.c  a raise of your max ping offered while you search, your answer
 
 Threading: every request runs on a worker (QWLA_Submit), the event stream on
 one of its own (qwl_api_events.c), and the screen polls snapshots. State
@@ -276,6 +277,11 @@ void  QWLA_ClanEvent(const char *type);        // clan_updated, prac_*: what a c
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);
+// qwl_api_cap_offer.c, main thread: a `cap_offer` event's data (JSON; one that
+// isn't an offer has it asked for instead) into what's held; and what's held
+// asked for again (the stream was down).
+void  QWLA_CapOfferEvent(const char *data);
+void  QWLA_CapOfferStale(void);
 // ...a match's answer (GET /api/session/<id>, and what /ready, /vote and
 // /decline answer) into the matchmaking snapshot, got: when it came
 // (Sys_DoubleTime). Every count clamped to its table (QWL_TableFull said from

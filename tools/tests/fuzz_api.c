@@ -45,7 +45,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static const qwl_stats_of_t of_ladder = { "4on4", "eu", 0, NULL, 0 }, of_tourn = { NULL, NULL, 0, "t", 0 };
 	static const qwl_stat_sort_t by_eff = { QWL_ST_EFF, false };
 	static qwl_pracstate_t prac; static qwl_pracmaps_t pracmaps;
-	static qwl_my_pings_t mine; static qwl_best_ping_t best;
+	static qwl_my_pings_t mine; static qwl_best_ping_t best; static qwl_cap_offer_t offer;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
@@ -96,6 +96,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
 		QWL_API_ProfileSeason("p", 5, &ps);
 		QWL_API_MyPings("eu", &mine);
+		QWL_API_CapOffer(&offer);
 		QWL_API_BestPing("eu", &best);
 		QWL_API_Runes();
 		QWL_API_Price("cover-7", 0);
@@ -134,6 +135,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			QWLA_ChatEvent(body);   // (a `dm` event's data: the stream hands it over as a string too)
 			QWLA_RoomEvent(body);   // (a `lobby_chat` event's, the same way)
 			QWLA_CommentsEvent(body);   // (a `match_comments_updated` event's)
+			QWLA_CapOfferEvent(body);   // (a `cap_offer` event's)
 			QWLA_CustomEvent("custom_removed", body);   // (a custom lobby's word, the same way)
 			QWL_API_ChatList(&chats);
 			QWL_API_ChatThread(2, &chat);

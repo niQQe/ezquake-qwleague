@@ -5,6 +5,7 @@ order they come:
 
 	0. qwl_match_state.c       where you stand: the queue, the match, its game (draws nothing)
 	   qwl_match_state_intro.c   when the way into the game runs (and qwl_intro's)
+	   qwl_match_offer.c         a raise of your max ping, offered while you search
 	   qwl_match_servers.c       where you're matched: your continent, your ping to its servers
 	   qwl_match_result.c        a map's result, as the state keeps it
 	   qwl_match_mock.c          the mocks and the console's commands
@@ -198,6 +199,13 @@ void  Outcome_DrawNotice(qwl_rect_t over);   // ...pinned over `over` (the queue
 qbool Outcome_Up(void);                      // ...the verdict up (the screen stays up for it)
 qbool Outcome_Key(int key);
 qbool Outcome_Click(int id);
+
+// A raise of your max ping offered while you search (qwl_match_offer.c), over
+// every page: each frame, its keys while it's up (none answers it), its buttons.
+void  Offer_Draw(void);
+qbool Offer_Key(int key);
+qbool Offer_Click(int id);
+qbool Offer_Refused(char *why, size_t n);   // ...your answer turned down (it was gone by then): once each, why; else why untouched
 
 // 10. A match watched on its QTV stream (qwl_match_watch.c): qtv, what
 // qtvplay takes (the feed's, its host checked), played and followed. A map

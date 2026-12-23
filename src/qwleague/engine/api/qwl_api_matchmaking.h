@@ -258,6 +258,30 @@ typedef struct {
 	char error[QWL_ERROR_LEN];
 } qwl_best_ping_t;
 void QWL_API_BestPing(const char *continent, qwl_best_ping_t *out);
+// A raise of your max ping offered while you search, for one match on one
+// server (qwl_api_cap_offer.c): text what's asked, in the server's words
+// (UTF-8, as city), others of the lobby's places taken (0 of 0: not said).
+// cap_ms 0: nothing's offered. Asked each frame while you search; the stream
+// keeps it. Main thread, all of it.
+typedef struct {
+	qwl_ladder_state_t state;
+	char key[96];
+	int  gen;
+	int  cap_ms;                  // the max ping it takes
+	char region[QWL_REGION_ID];   // the server ("": not said)
+	char city[48], mode[16];      // ...its city, the mode's label ("4on4")
+	int  others, lobby;
+	char text[256];
+	char error[QWL_ERROR_LEN];
+} qwl_cap_offer_t;
+void          QWL_API_CapOffer(qwl_cap_offer_t *out);   // out as QWL_API_MyPings'
+void          QWL_API_CapOfferRenew(void);              // a search began: what's held dropped, asked for again
+// Your answer: the offer's gone at once, and what's offered then asked for
+// again. Yes to cap_ms (the offer's, as shown), for this search only; no.
+// Refused (it was withdrawn): the outcome's error.
+void          QWL_API_CapOfferAccept(int cap_ms);
+void          QWL_API_CapOfferDecline(void);
+qwl_outcome_t QWL_API_CapOfferOutcome(void);
 // Your choice for a server: your max ping decides; always, whatever's
 // measured; never, and never offered it. Read, and made (false: no room for
 // it, and it's left to your max ping). Any thread.

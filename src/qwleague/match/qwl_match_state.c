@@ -1173,6 +1173,7 @@ void Match_Persist(qwl_persist_t *p)
 	Result_Persist(p);   // (the views' and the mock's: what they show survives with it)
 	Ready_Persist(p);
 	Outcome_Persist(p);
+	Offer_Persist(p);
 	MatchMock_Persist(p);
 	Lobby_Persist(p);
 	Arranged_Persist(p);

@@ -371,6 +371,13 @@ static void Tell_Match(void)
 	Match_SetFrame(&f);
 }
 
+// An answer to a max ping raise that came too late, told in a toast.
+static void Tell_OfferRefused(void)
+{
+	char why[QWL_ERROR_LEN];
+	if (Offer_Refused(why, sizeof(why))) Notify_Problem("Ping cap offer", why);
+}
+
 // Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
 // end's and potg's views (the match's end, its play of the game), who's
 // talking in voice and KTX's countdown (qwl_voice_hud.c). A frame of the
@@ -502,6 +509,8 @@ void Menu_QWLeague_Draw(void)
 		Friends_DrawHeads(dt);   // your conversations down the right, under every overlay and modal
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
 		Draw_NewsReader(dt);   // the patch notes, over any page
+		Offer_Draw();   // a raise of your max ping, offered while you search
+		Tell_OfferRefused();
 		Ready_Draw();
 		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
 		Notify_Draw(dt);
@@ -576,6 +585,7 @@ static void Activate(int id)
 	else if (id == HIT_DECLINE)    Match_QueueDecline();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
+	else if (Offer_Click(id)) { /* a raise of your max ping offered: yes, no */ }
 	else if (Lobby_Click(id)) { /* the match's views: the lobby's vote or veto, its chat, the room's controls */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
@@ -610,6 +620,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
 	if (!console_key && LobbyChat_Key(key, unichar)) return;   // the lobby's chat (ENTER opens it; open, it types)
 	if (!console_key && Ready_Key(key)) return;
+	if (!console_key && Offer_Key(key)) return;   // a raise of your max ping offered: answered by a click only
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	if (QWL_API_SignedIn() && Friends_Key(key, unichar)) return;

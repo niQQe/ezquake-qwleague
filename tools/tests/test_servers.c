@@ -3,7 +3,8 @@ The servers you can be put on (qwl_api_servers.c) and what's done about
 them: your pings as the site has them, sorted, and what a hostile answer
 can't get past the parser; your choice per server and who it lets in;
 SETTINGS' save against the quick max ping (which lists each sends, where a
-refusal is said); the ping measured again by hand, failed and stored. Beside
+refusal is said); the ping measured again by hand, failed and stored; a raise
+of your max ping offered, taken back, answered. Beside
 test_api.c, on the same fake network (fake_api.c), one job at a time.
 */
 
@@ -242,6 +243,90 @@ static void Remeasure(void)
 	CHECK(Fake_Requests() == before && p.again == QWL_REMEASURE_NONE);
 }
 
+#define OFFER_JSON "{\"offer\":{\"cap_ms\":51,\"region\":\"nl\",\"city\":\"Amsterdam\",\"mode\":\"2on2\",\"others\":3,\"lobby\":4,\"text\":\"x\"}}"
+
+// The offer as a search finds it, as the stream changes and withdraws it, and
+// what isn't one.
+static void CapOffer(void)
+{
+	static qwl_cap_offer_t o;
+	int before;
+	QWLA_CapOfferEvent(OFFER_JSON);   // (nothing held yet: nothing to put it in)
+	GET(QWL_API_CapOffer(&o));
+	CHECK_STR(Fake_LastPath(), "/api/queue/cap-offer");
+	CHECK(o.state == QWL_LADDER_READY && o.cap_ms == 44 && o.others == 7 && o.lobby == 8);
+	CHECK_STR(o.region, "de");
+	CHECK_STR(o.city, "Hamburg");
+	CHECK_STR(o.mode, "4on4");
+	CHECK_STR(o.text, "7 players are waiting for 4on4. Allow Hamburg (44 ms) for your next match?");
+
+	before = Fake_Requests();
+	QWLA_CapOfferEvent(OFFER_JSON);
+	GET(QWL_API_CapOffer(&o));
+	CHECK(o.cap_ms == 51 && o.others == 3 && o.lobby == 4);
+	CHECK_STR(o.city, "Amsterdam");
+	QWLA_CapOfferEvent("{\"offer\":null}");
+	GET(QWL_API_CapOffer(&o));
+	CHECK(o.state == QWL_LADDER_READY && !o.cap_ms && !o.text[0]);
+	QWLA_CapOfferEvent("{\"offer\":{\"cap_ms\":-4,\"text\":\"x\"}}");
+	GET(QWL_API_CapOffer(&o));
+	CHECK(!o.cap_ms);
+	QWLA_CapOfferEvent("{\"offer\":{\"cap_ms\":44,\"region\":\"a;b\",\"others\":9,\"lobby\":8,\"text\":7}}");
+	GET(QWL_API_CapOffer(&o));
+	CHECK(o.cap_ms == 44 && !o.region[0] && !o.others && !o.lobby && !o.text[0]);
+	CHECK(Fake_Requests() == before);   // (the stream's: nothing asked)
+
+	qwl_test_clock += 1;   // (past the floor between two fetches)
+	QWLA_CapOfferEvent("not json");   // asked for instead
+	GET(QWL_API_CapOffer(&o));
+	CHECK(Fake_Requests() == before + 1 && o.cap_ms == 44 && o.others == 7);
+
+	qwl_test_clock += 1;
+	QWL_API_CapOfferRenew();   // another search: the last one's never shown
+	QWL_API_CapOffer(&o);
+	CHECK(!o.cap_ms);
+	Fake_Drain();
+	QWL_API_CapOffer(&o);
+	CHECK(Fake_Requests() == before + 2 && o.cap_ms == 44);
+}
+
+// Your answer: what's sent, the offer gone at once, a refusal said.
+static void CapOfferAnswer(void)
+{
+	static qwl_cap_offer_t o;
+	int gen = QWL_API_CapOfferOutcome().error_gen;
+	GET(QWL_API_CapOffer(&o));
+	Answer("{\"ok\":true}");
+	QWL_API_CapOfferAccept(44);
+	QWL_API_CapOffer(&o);
+	CHECK(!o.cap_ms && QWL_API_CapOfferOutcome().busy == 1);
+	Fake_Drain();
+	CHECK_STR(Fake_LastPath(), "/api/queue/cap-offer/accept");
+	CHECK_STR(Fake_LastBody(), "{\"cap_ms\":44}");
+	CHECK(!QWL_API_CapOfferOutcome().busy && QWL_API_CapOfferOutcome().error_gen == gen);
+
+	QWLA_CapOfferEvent(OFFER_JSON);
+	QWL_API_CapOfferDecline();
+	QWL_API_CapOffer(&o);
+	CHECK(!o.cap_ms);
+	Fake_Drain();
+	CHECK_STR(Fake_LastPath(), "/api/queue/cap-offer/decline");
+	CHECK(QWL_API_CapOfferOutcome().error_gen == gen);
+
+	QWLA_CapOfferEvent(OFFER_JSON);
+	Fake_AnswerStatus(409);   // withdrawn before the yes got there
+	QWL_API_CapOfferAccept(51);
+	Fake_Drain();
+	CHECK(QWL_API_CapOfferOutcome().error_gen == gen + 1 && QWL_API_CapOfferOutcome().error[0]);
+	Fake_AnswerStatus(200);
+	Answer("{\"offer\":null}");
+	qwl_test_clock += 1;
+	GET(QWL_API_CapOffer(&o));   // (asked again after the answer)
+	CHECK_STR(Fake_LastPath(), "/api/queue/cap-offer");
+	CHECK(!o.cap_ms);
+	Fake_Answer(NULL, 0);
+}
+
 int main(void)
 {
 	Fake_Start(0);
@@ -252,6 +337,8 @@ int main(void)
 	Choices();
 	MyChoices();
 	Saves();
+	CapOffer();
+	CapOfferAnswer();
 	Remeasure();
 	return QWL_TEST_END();
 }

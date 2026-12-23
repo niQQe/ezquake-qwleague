@@ -44,7 +44,7 @@ LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
 APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c $API/qwl_api_stats.c
         $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $API/qwl_api_comments.c $API/qwl_api_custom.c $API/qwl_api_voice.c
-        $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c $API/qwl_api_servers.c
+        $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c $API/qwl_api_servers.c $API/qwl_api_cap_offer.c
         $ENG/qwl_stun.c $ENG/qwl_pool.c $ENG/qwl_sha256.c
         fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
