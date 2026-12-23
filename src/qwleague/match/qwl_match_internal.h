@@ -124,8 +124,7 @@ qbool        Match_IntroSwitched(void);
 void         Match_IntroThink(void);
 void         Match_IntroPersist(qwl_persist_t *p);
 // where you're matched (qwl_match_servers.c)
-void         Match_WatchServers(void);         // fetched while something shows them, each frame (and your pings measured)
-void         Match_MockServers(void);          // qwl_mock servers: production's servers, made up (dev), or back
+void         Match_MockServers(qbool on);      // qwl_mock servers [off]: production's servers, made up (dev), or back
 
 // The mocks (qwl_match_mock.c): the sides in made-up clan kits (qwl_mock ...
 // clan), what survives a reload; the progression's made-up numbers.

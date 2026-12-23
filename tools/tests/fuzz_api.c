@@ -45,6 +45,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static const qwl_stats_of_t of_ladder = { "4on4", "eu", 0, NULL, 0 }, of_tourn = { NULL, NULL, 0, "t", 0 };
 	static const qwl_stat_sort_t by_eff = { QWL_ST_EFF, false };
 	static qwl_pracstate_t prac; static qwl_pracmaps_t pracmaps;
+	static qwl_my_pings_t mine; static qwl_best_ping_t best;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
@@ -94,6 +95,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_Relics("p", &relics);
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
 		QWL_API_ProfileSeason("p", 5, &ps);
+		QWL_API_MyPings("eu", &mine);
+		QWL_API_BestPing("eu", &best);
 		QWL_API_Runes();
 		QWL_API_Price("cover-7", 0);
 		QWL_API_MatchReward(1, &rw);

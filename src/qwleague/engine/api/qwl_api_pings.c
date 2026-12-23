@@ -7,7 +7,9 @@ STUN-pinged (qwl_stun.h), the result stored on the server (POST /api/pings). The
 matchmaker reads those: a lobby goes to the server with the lowest average
 ping that's within every player's cap, so a search without them is never
 paired. A join sweeps first when they aren't fresh (QWLA_PingsEnsure, from
-the join's write: qwl_api_matchmaking.c); PLAY sweeps as it shows them.
+the join's write: qwl_api_matchmaking.c); PLAY sweeps as it shows them; the
+player asks for one, fresh or not (QWL_API_PingRemeasure). What the site
+then has per server: qwl_api_servers.c.
 
 One sweep at a time, whoever asks (pings_run, held the whole sweep; taken
 before qwla_mutex, never inside it). Pings are taken as fresh only when
@@ -35,6 +37,8 @@ static int         pings_sess;     // ...the account the snapshot is (qwla_sessi
 static double      pings_failed_at;
 static qbool       pings_bg_busy;  // PLAY's sweep job is queued or on
 static char        pings_want[8];  // ...the continent it's for
+static qbool       again_busy;     // the player's own sweep's job is queued or on...
+static int         again_sess;     // ...the account that asked
 
 void QWLA_PingsInit(void)
 {
@@ -124,6 +128,7 @@ static qbool Pings_Done(int sess)
 		pings.error[0] = '\0';
 		pings_at = Sys_DoubleTime();
 		pings.gen = ++qwla_snap_gen;
+		QWLA_MyPingsStaleLocked();
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	return true;
@@ -299,10 +304,74 @@ void QWL_API_PingSweep(const char *continent)
 	if (!QWLA_Continent(continent)) return;
 	SDL_LockMutex(qwla_mutex);
 	if (pings.state != QWL_LADDER_LOADING) Pings_OwnLocked();   // (one on: its end drops it)
-	if (qwla_session[0] && !pings_bg_busy && pings.state != QWL_LADDER_LOADING && !Pings_Fresh(continent)
+	if (qwla_session[0] && !pings_bg_busy && !again_busy && pings.state != QWL_LADDER_LOADING && !Pings_Fresh(continent)
 	    && !(pings.state == QWL_LADDER_FAILED && !strcmp(pings.continent, continent) && now - pings_failed_at < PINGS_RETRY)) {
 		strlcpy(pings_want, continent, sizeof(pings_want));
 		if (QWLA_Submit(Pings_Job, NULL)) pings_bg_busy = true;   // (no worker free: asked again next frame)
+	}
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// The player's own sweep over: how it went is the snapshot's to say. Failed,
+// what was held before it (was, in at was_at) stands again if it was good: the
+// site still has it. Under qwla_mutex, for the account it's for.
+static void Remeasure_DoneLocked(qbool ok, const char *err, const qwl_pings_t *was, double was_at)
+{
+	if (!ok && was->state == QWL_LADDER_READY) {
+		pings.state = was->state;
+		strlcpy(pings.continent, was->continent, sizeof(pings.continent));
+		pings.error[0] = '\0';
+		pings_at = was_at;
+	}
+	pings.again = ok ? QWL_REMEASURE_DONE : QWL_REMEASURE_FAILED;
+	strlcpy(pings.again_error, ok ? "" : err, sizeof(pings.again_error));
+	pings.gen = ++qwla_snap_gen;
+}
+
+// The player's own sweep, on a worker: after the one that may be on.
+static int Remeasure_Job(void *p)
+{
+	static qwl_pings_t was;   // pings_run's: one sweep at a time
+	char continent[8], err[QWL_ERROR_LEN] = "";
+	double was_at;
+	qbool ours, ok;
+	(void)p;
+	SDL_LockMutex(pings_run);
+	SDL_LockMutex(qwla_mutex);
+	Pings_OwnLocked();
+	ours = again_sess == qwla_session_gen;
+	was = pings;
+	was_at = pings_at;
+	strlcpy(continent, pings.again_continent, sizeof(continent));
+	SDL_UnlockMutex(qwla_mutex);
+	ok = ours && Pings_Sweep(continent, err, sizeof(err));
+	SDL_LockMutex(qwla_mutex);
+	if (again_sess == qwla_session_gen) Remeasure_DoneLocked(ok, err, &was, was_at);
+	again_busy = false;
+	SDL_UnlockMutex(qwla_mutex);
+	SDL_UnlockMutex(pings_run);
+	return 0;
+}
+
+void QWL_API_PingRemeasure(const char *continent)
+{
+	if (!QWLA_Continent(continent)) return;
+	SDL_LockMutex(qwla_mutex);
+	if (pings.state != QWL_LADDER_LOADING) Pings_OwnLocked();   // (one on: its end drops it)
+	if (qwla_session[0] && pings.again != QWL_REMEASURE_ON) {
+		strlcpy(pings.again_continent, continent, sizeof(pings.again_continent));
+		pings.again_error[0] = '\0';
+		if (pings_run && !again_busy && QWLA_Submit(Remeasure_Job, NULL)) {
+			pings.again = QWL_REMEASURE_ON;
+			again_busy = true;
+			again_sess = qwla_session_gen;
+		}
+		else {   // (no lock: no sweeps at all; else no worker free, or the last account's still on)
+			pings.again = QWL_REMEASURE_FAILED;
+			strlcpy(pings.again_error, pings_run ? "Busy - try again" : "The client can't check your ping (no lock)",
+			        sizeof(pings.again_error));
+		}
+		pings.gen = ++qwla_snap_gen;
 	}
 	SDL_UnlockMutex(qwla_mutex);
 }

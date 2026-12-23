@@ -4,7 +4,7 @@
 # from the live site by default (it has the data; QWL_FIXTURE_API to point
 # it elsewhere). A player, a clan, a match and a tournament are picked from
 # the listings. What needs a session (active games, friends, notifications,
-# the shop ...) is written by hand in api/ and left alone here; so are the
+# the shop, your pings ...) is written by hand in api/ and left alone here; so are the
 # answers a tournament's player gets (session_arranged, fixtures_play,
 # tourn_mine, challenges_mine), dumped from the backend's own test setup (a
 # fixture's lobby mid-veto, its challenges) by its serializer. Rerun when

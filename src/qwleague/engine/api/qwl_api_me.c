@@ -20,7 +20,7 @@ static int MeInt(json_t *root, const char *key)
 
 // Where you're matched, off a UserSession: a continent the client doesn't
 // know is none (the dock offers the ones it does), a cap out of range the
-// default.
+// default; your choices per server the ids that are ones.
 static void MePrefs(json_t *root, qwl_me_t *out)
 {
 	const char *pref = json_string_value(json_object_get(root, "pref_continent")), *sugg = json_string_value(json_object_get(root, "suggested_continent"));
@@ -29,6 +29,8 @@ static void MePrefs(json_t *root, qwl_me_t *out)
 	strlcpy(out->continent, c ? c : "", sizeof(out->continent));
 	strlcpy(out->suggested_continent, sug ? sug : "", sizeof(out->suggested_continent));
 	out->ping_cap_ms = cap >= QWL_PING_CAP_MIN && cap <= QWL_PING_CAP_MAX ? (int)cap : QWL_PING_CAP_DEFAULT;
+	QWLA_ParseRegionSet(json_object_get(root, "allowed_regions"), &out->always);
+	QWLA_ParseRegionSet(json_object_get(root, "blocked_regions"), &out->never);
 }
 
 // The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.

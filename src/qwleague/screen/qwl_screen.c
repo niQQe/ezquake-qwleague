@@ -186,14 +186,15 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_tab settings",                  "qwl_settings" },
 	{ "qwl_settings_tab 2",                "qwl_settings_view" },
 	{ "qwl_settings_tab 7",                "qwl_settings_voice" },
-	{ "qwl_mock lobby 4on4",               "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
+	{ "qwl_mock servers; qwl_settings_tab 8", "qwl_settings_matchmaking" },   // production's servers, your pings and choices made up
+	{ "qwl_mock servers off; qwl_mock lobby 4on4", "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
 	{ "qwl_tab setup",                     "qwl_setup" },           // SET UP YOUR QUAKE, on PLAYER
 	{ "qwl_tab import",                    "qwl_import" },          // IMPORT, finding this computer's ezQuakes
 	{ "qwl_import_mock 2",                 "qwl_import_found" },    // ...its steps made up: three found
 	{ "qwl_import_mock 3",                 "qwl_import_choose" },   // ...WHAT COMES ALONG, counted
 	{ "qwl_import_mock 4",                 "qwl_import_bring" },    // ...BRING IT IN, part way
 	{ "qwl_import_mock 5",                 "qwl_import_done" },     // ...and done
-	{ "qwl_settings_tab 8",                "qwl_settings_vfxlab" },
+	{ "qwl_settings_tab 9",                "qwl_settings_vfxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab" },
 	{ "qwl_fxlab 1",                       "qwl_fxlab_later" },
 	{ "qwl_fxlab 0; qwl_hexframe 1; qwl_profile \"\" 0", "qwl_profile_hexframe" },

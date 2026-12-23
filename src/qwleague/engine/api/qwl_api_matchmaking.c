@@ -426,9 +426,10 @@ static int MM_Session_Job(void *p)
 #define MM_READY_TRIES 3        // a ready lost to the network or a 5xx is sent again, up to this in all...
 #define MM_READY_GAP_MS 750     // ...this apart, while its check is still open
 // body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "");
-// tries: sends so far (a ready's)
-typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; } mm_act_t;
-static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the five below
+// tries: sends so far (a ready's); save: SETTINGS' save (its refusal is mm_save's)
+typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; qbool save; } mm_act_t;
+static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the six below
+static qwl_outcome_t mm_save;       // what came of SETTINGS' saves (QWL_API_SaveOutcome)
 static int      mm_act_head, mm_act_n;
 static qbool    mm_act_running;
 static qbool    mm_home_failed;     // your continent's write refused: the join queued behind it isn't sent (it'd search the old one)...
@@ -489,17 +490,25 @@ static void MM_JoinDroppedLocked(unsigned owner, const char *err)
 }
 
 // Your continent's write answered: body the session it answered with (NULL:
-// refused, or no answer). Taken, its continent and cap are yours; refused,
-// the join behind it isn't sent and who you are is fetched again.
-static void MM_HomeDone(const char *body)
+// refused, or no answer). Taken, its continent, cap and choices are yours; refused,
+// the join behind it isn't sent and who you are is fetched again. An account
+// since gone (owner): none of it is this one's.
+static void MM_HomeDone(const char *body, unsigned owner)
 {
 	qwl_me_t me;
 	qbool ok = body && QWLA_ParseMe(body, &me);
 	SDL_LockMutex(qwla_mutex);
+	if (owner != mm_owner) {
+		SDL_UnlockMutex(qwla_mutex);
+		return;
+	}
 	if (ok) {
 		strlcpy(qwla_me.continent, me.continent, sizeof(qwla_me.continent));
 		strlcpy(qwla_me.suggested_continent, me.suggested_continent, sizeof(qwla_me.suggested_continent));
 		qwla_me.ping_cap_ms = me.ping_cap_ms;
+		qwla_me.always = me.always;
+		qwla_me.never = me.never;
+		QWLA_BestPingStaleLocked();
 	}
 	else {
 		mm_home_failed = MM_QueuedLocked(MM_JOIN);
@@ -530,6 +539,22 @@ static qbool MM_ReadyAgainLocked(const mm_act_t *a, long status, unsigned owner)
 	mm_acts[(mm_act_head + mm_act_n) % MM_ACTS] = *a;   // (body NULL: a ready's none)
 	mm_act_n++;
 	return true;
+}
+
+// Write `a` refused (status, body its answer), or not answered (why):
+// said where it's shown. Under qwla_mutex.
+static void MM_RefusedLocked(const mm_act_t *a, long status, const char *body, const char *why)
+{
+	char *to = a->save ? mm_save.error : mm.error;
+	size_t n = a->save ? sizeof(mm_save.error) : sizeof(mm.error);
+	if (status > 0) QWLA_Error(status, body, to, n);
+	else strlcpy(to, why, n);
+	if (a->save) {
+		mm_save.error_gen++;
+		return;
+	}
+	mm.error_for = a->about;
+	mm.error_join = a->about && strlen(a->path) > 5 && !strcmp(a->path + strlen(a->path) - 5, "/join");
 }
 
 static int MM_Act_Job(void *p)
@@ -574,16 +599,13 @@ static int MM_Act_Job(void *p)
 			SDL_UnlockMutex(qwla_mutex);
 			if (again) { SDL_Delay(MM_READY_GAP_MS); continue; }
 		}
-		if (!strcmp(a.path, MM_HOME)) MM_HomeDone(status == 200 ? buf : NULL);   // (its answer's your session, not the match's)
+		if (!strcmp(a.path, MM_HOME)) MM_HomeDone(status == 200 ? buf : NULL, owner);   // (its answer's your session, not the match's)
 		else if (status == 200) root = json_loads(buf, 0, &jerr);
 		SDL_LockMutex(qwla_mutex);
 		if (owner == mm_owner) {   // (an account since gone: none of it is this one's)
 			mm_edits++;   // what was being fetched is from before this
-			if (status != 200) {
-				if (status > 0) QWLA_Error(status, buf, mm.error, sizeof(mm.error)); else strlcpy(mm.error, err, sizeof(mm.error));
-				mm.error_for = a.about;
-				mm.error_join = a.about && strlen(a.path) > 5 && !strcmp(a.path + strlen(a.path) - 5, "/join");
-			}
+			if (a.save && mm_save.busy > 0) mm_save.busy--;
+			if (status != 200) MM_RefusedLocked(&a, status, buf, err);
 			else if (root && json_object_get(root, "players")) QWLA_MMSession(root, got);   // /ready, /vote, /decline: the match now
 			mm_beat_at = mm_session_at = MM_DUE;   // and everything again, now
 			mm.gen = ++qwla_snap_gen;
@@ -596,8 +618,9 @@ static int MM_Act_Job(void *p)
 
 // A write queued (body: malloc'd, or NULL; taken over), about match `about`
 // (0: the queue), a join's on `continent` (any other write: ""): a refusal is
-// said where that's shown. Under qwla_mutex.
-static void MM_ActLocked(const char *path, char *body, int about, const char *continent)
+// said where that's shown. False when it's not on its way (mm.error why).
+// Under qwla_mutex.
+static qbool MM_ActLocked(const char *path, char *body, int about, const char *continent)
 {
 	mm_act_t *a;
 	mm.error_for = about;
@@ -606,7 +629,7 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 		strlcpy(mm.error, "Too many requests at once - try again", sizeof(mm.error));
 		mm.gen = ++qwla_snap_gen;
 		free(body);
-		return;
+		return false;
 	}
 	mm.error[0] = '\0';
 	mm.gen = ++qwla_snap_gen;   // (seen as cleared: the same refusal again is news)
@@ -616,8 +639,9 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 	a->about = about;
 	strlcpy(a->continent, continent, sizeof(a->continent));
 	a->tries = 0;
+	a->save = false;
 	mm_act_n++;
-	if (mm_act_running) return;
+	if (mm_act_running) return true;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
 	else {   // no worker free: refused (the snapshot's own guesses are set right by the next fetch)
 		mm_act_n--;
@@ -625,6 +649,7 @@ static void MM_ActLocked(const char *path, char *body, int about, const char *co
 		strlcpy(mm.error, "Busy - try again", sizeof(mm.error));
 		mm.gen = ++qwla_snap_gen;
 	}
+	return mm_act_running;
 }
 
 // Another account (or none): nothing of the last one's kept — its snapshot,
@@ -638,6 +663,7 @@ static void MM_Reset(void)
 		mm_act_n--;
 	}
 	memset(&mm, 0, sizeof(mm));
+	memset(&mm_save, 0, sizeof(mm_save));
 	mm.gen = ++qwla_snap_gen;
 	mm_my_id = mm_declined = 0;
 	mm_edits++;
@@ -734,23 +760,72 @@ void QWL_API_QueueJoin(const qwl_queue_join_t *j)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// Whether a continent and a cap are ones the API takes.
+static qbool MM_HomeOk(const char *continent, int cap)
+{
+	return QWLA_Continent(continent) && cap >= QWL_PING_CAP_MIN && cap <= QWL_PING_CAP_MAX;
+}
+
+// POST /api/me/matchmaking's body, malloc'd (NULL: out of memory). The lists
+// of p (NULL: none sent, so the stored ones stay) are sent empty too: that
+// clears them.
+static char *MM_HomeBody(const char *continent, int cap, const qwl_mm_prefs_t *p)
+{
+	json_t *o = json_object();
+	char *body;
+	int bad = !o || json_object_set_new(o, "continent", json_string(continent)) || json_object_set_new(o, "ping_cap_ms", json_integer(cap));
+	if (!bad && p) {
+		bad = json_object_set_new(o, "allowed_regions", QWLA_RegionSetJson(&p->always))
+		      || json_object_set_new(o, "blocked_regions", QWLA_RegionSetJson(&p->never));
+	}
+	body = bad ? NULL : json_dumps(o, JSON_COMPACT);
+	if (o) json_decref(o);
+	return body;
+}
+
 void QWL_API_SetMatchmaking(const char *continent, int ping_cap_ms)
 {
-	json_t *o;
-	char *body = NULL;
-	if (!QWLA_Continent(continent) || ping_cap_ms < QWL_PING_CAP_MIN || ping_cap_ms > QWL_PING_CAP_MAX) return;
-	if ((o = json_object())) {
-		json_object_set_new(o, "continent", json_string(continent));
-		json_object_set_new(o, "ping_cap_ms", json_integer(ping_cap_ms));
-		body = json_dumps(o, JSON_COMPACT);
-		json_decref(o);
-	}
-	if (!body) return;
+	char *body;
+	if (!MM_HomeOk(continent, ping_cap_ms) || !(body = MM_HomeBody(continent, ping_cap_ms, NULL))) return;
 	SDL_LockMutex(qwla_mutex);
 	strlcpy(qwla_me.continent, continent, sizeof(qwla_me.continent));   // (at once: the server's agreeing is in order behind it)
 	qwla_me.ping_cap_ms = ping_cap_ms;
 	MM_ActLocked(MM_HOME, body, 0, "");
 	SDL_UnlockMutex(qwla_mutex);
+}
+
+qbool QWL_API_SaveMatchmaking(const qwl_mm_prefs_t *p)
+{
+	char *body;
+	qbool queued;
+	if (!MM_HomeOk(p->continent, p->ping_cap_ms) || !(body = MM_HomeBody(p->continent, p->ping_cap_ms, p))) return false;
+	SDL_LockMutex(qwla_mutex);
+	mm_save.error[0] = '\0';
+	queued = MM_ActLocked(MM_HOME, body, 0, "");
+	if (queued) {   // (its job waits on the mutex: marked before it's sent)
+		mm_acts[(mm_act_head + mm_act_n - 1) % MM_ACTS].save = true;
+		mm_save.busy++;
+		strlcpy(qwla_me.continent, p->continent, sizeof(qwla_me.continent));
+		qwla_me.ping_cap_ms = p->ping_cap_ms;
+		qwla_me.always = p->always;
+		qwla_me.never = p->never;
+	}
+	else {   // the save's to say, not the queue's
+		strlcpy(mm_save.error, mm.error, sizeof(mm_save.error));
+		mm_save.error_gen++;
+		mm.error[0] = '\0';
+	}
+	SDL_UnlockMutex(qwla_mutex);
+	return queued;
+}
+
+qwl_outcome_t QWL_API_SaveOutcome(void)
+{
+	qwl_outcome_t out;
+	SDL_LockMutex(qwla_mutex);
+	out = mm_save;
+	SDL_UnlockMutex(qwla_mutex);
+	return out;
 }
 
 void QWL_API_QueueLeave(void)

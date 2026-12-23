@@ -395,7 +395,7 @@ static void Mock_CalledOff(int kind)
 
 static void Mock_Servers(int unused)
 {
-	Match_MockServers();
+	Match_MockServers(!Mock_Has(2, "off"));
 }
 
 // Your side in voice, made up: 0 off, 1 on, 2 on with a teammate's panel up,

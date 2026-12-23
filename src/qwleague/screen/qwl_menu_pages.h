@@ -66,5 +66,14 @@ void  VoiceLab_Draw(qwl_rect_t page, float dt);
 qbool VoiceLab_Click(int id);
 qbool VoiceLab_Key(int key);
 void  VoiceLab_Mouse(const mouse_state_t *ms);
+// ...its MATCHMAKING tab (qwl_page_settings_servers.c): a form, started over
+// by MatchSet_Enter; its click and key, true when used. Main thread.
+void  MatchSet_Enter(void);
+void  MatchSet_Draw(qwl_rect_t page, float dt);
+qbool MatchSet_Click(int id);
+qbool MatchSet_Key(int key);
+void  MatchSet_Mouse(const mouse_state_t *ms);
+void  MatchSet_Persist(qwl_persist_t *p);
+#define SETTINGS_AT_MATCHMAKING "matchmaking"   // Page_Open(TAB_SETTINGS, this): SETTINGS, straight to it
 
 #endif

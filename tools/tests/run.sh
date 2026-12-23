@@ -19,6 +19,7 @@
 #   test_stun        the STUN ping: its packets, the median, a sweep over loopback
 #   test_api         the API client's cache and parsers against real answers, direct messages
 #   test_api threads ...its cache with four workers, under the thread sanitizer
+#   test_servers     your ping and choice per server, their save, the ping measured again
 #   voice            voice's jitter buffer and mic (tools/voice/qwl_voice_test.c)
 #   fuzz_*           each parser fed mutations of its corpus: QWL_FUZZ_RUNS
 #                    each (gcc's driver, fuzz_main.c); with QWL_FUZZ_SECONDS
@@ -43,11 +44,11 @@ LIBS="$(pkg-config --libs sdl2 jansson opus) -lm"
 APISRC="$API/qwl_api_cache.c $API/qwl_api_json.c $API/qwl_api_url.c $API/qwl_api_games.c $API/qwl_api_players.c
         $API/qwl_api_clans.c $API/qwl_api_tourn.c $API/qwl_api_notify.c $API/qwl_api_friends.c $API/qwl_api_shop.c $API/qwl_api_stats.c
         $API/qwl_api_matchmaking.c $API/qwl_api_me.c $API/qwl_api_chat.c $API/qwl_api_comments.c $API/qwl_api_custom.c $API/qwl_api_voice.c
-        $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c
+        $API/qwl_api_act.c $API/qwl_api_arranged.c $API/qwl_api_challenge.c $API/qwl_api_servers.c
         $ENG/qwl_stun.c $ENG/qwl_pool.c $ENG/qwl_sha256.c
         fake_api.c"
 COMMON="qwl_test.c stub/stub.c"
-# (qwl_api_pings.c isn't in APISRC: test_api.c and fuzz_api.c include it, to reach its static parser)
+# (qwl_api_pings.c isn't in APISRC: test_api.c, test_servers.c and fuzz_api.c include it, to reach what's static in it)
 failed=0
 
 build() {   # name, flags, sources...
@@ -88,6 +89,7 @@ build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$
 build test_voice_wire "$SAN" test_voice_wire.c qwl_test.c "$ENG/qwl_voice_wire.c" && run test_voice_wire "$OUT/test_voice_wire"
 build test_stun "$SAN" test_stun.c qwl_test.c && run test_stun "$OUT/test_stun"
 build test_api "$SAN" test_api.c $COMMON $APISRC && run test_api "$OUT/test_api"
+build test_servers "$SAN" test_servers.c $COMMON $APISRC && run test_servers "$OUT/test_servers"
 # the thread sanitizer wants address randomisation off on newer kernels
 build test_api_tsan "-fsanitize=thread" test_api.c $COMMON $APISRC && run test_api_threads setarch "$(uname -m)" -R "$OUT/test_api_tsan" threads
 build voice "$SAN" "$ROOT/tools/voice/qwl_voice_test.c" "$ENG/qwl_voice_jitter.c" "$ENG/qwl_voice_mic.c" "$OUT/rnnoise.a" && run voice "$OUT/voice"

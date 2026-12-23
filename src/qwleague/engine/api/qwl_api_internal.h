@@ -29,6 +29,7 @@ The public interface is qwl_api.h.
   qwl_api_act.c      an area's changes sent in order, what came of them
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
+  qwl_api_servers.c  ...what the site has of it per server, your choice for each
 
 Threading: every request runs on a worker (QWLA_Submit), the event stream on
 one of its own (qwl_api_events.c), and the screen polls snapshots. State
@@ -190,6 +191,16 @@ void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
 // waiting out one already on). Blocking, a worker's (the join's write);
 // false with err set when they can't be.
 qbool QWLA_PingsEnsure(const char *continent, char *err, size_t errn);
+
+// qwl_api_servers.c: a list of region ids (NULL, or not a list: none) into
+// out, zeroed first: what isn't an id dropped, QWL_REGION_SET at most, said
+// when full; and a set as one (owned; NULL out of memory). Any thread.
+void    QWLA_ParseRegionSet(json_t *a, qwl_region_set_t *out);
+json_t *QWLA_RegionSetJson(const qwl_region_set_t *set);
+// ...your pings to each server and the lowest asked for again (a sweep's
+// stored); the lowest alone (your settings saved). Under qwla_mutex.
+void    QWLA_MyPingsStaleLocked(void);
+void    QWLA_BestPingStaleLocked(void);
 
 // ---- the event stream's wire (qwl_api_sse.c)
 

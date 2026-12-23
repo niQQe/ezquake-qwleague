@@ -94,7 +94,8 @@ int          Match_ModeWaiting(int base);        // ...a mode across the top all
 qbool        Match_WaitingKnown(void);           // ...whether there's a count to show
 qbool        Match_Paused(void);                 // an admin has paused matchmaking (qwl_mock paused: made up)...
 void         Match_WatchPaused(void);            // ...fetched while something shows it on every page, each frame
-// where you're matched (qwl_match_servers.c): your home continent and your ping cap (no servers: the matchmaker picks)
+// where you're matched (qwl_match_servers.c): your home continent, your ping cap, your choice per server (the matchmaker picks)
+#define QWL_CONTINENTS_MAX 8   // the continents with servers at most
 typedef struct { char id[8], name[24]; qbool available, offline; int waiting; } match_continent_t;
 qbool        Match_ServersFailed(void);   // the servers' list couldn't be fetched (asked again at the retry pace)
 const char  *Match_ServerContinent(void);        // the continent in use ("eu"): your home one...
@@ -108,6 +109,19 @@ int          Match_PingCap(void);                // the most ping you'll play on
 void         Match_SetPingCap(int ms);           // ...(idle only) changed, kept within the API's range
 qbool        Match_Pinging(float *k);            // your pings being measured (*k: how far, 0 to 1)...
 const char  *Match_PingError(void);              // ...why the last time failed ("": it didn't)
+void         Match_WatchServers(void);           // fetched while something shows them, each frame (and your pings measured)
+int          Match_BestPing(void);               // the lowest max ping you'd be matched at (ms; 0: not known, or a server you always take)
+// ...each server of a continent (SETTINGS' MATCHMAKING). Main thread, all of them.
+// its city as the API has it ("Stockholm"; not known: that said, never its id); read it at once
+const char  *Match_ServerName(const char *region);
+const qwl_my_pings_t *Match_ServerPings(const char *continent);   // your ping to each, the lowest first; the same table each call
+void         Match_Prefs(qwl_mm_prefs_t *out);        // the continent in use, your cap, your choices for each
+qbool        Match_PrefsOpen(void);                   // whether they can change: signed in, no search or match on
+qbool        Match_SavePrefs(const qwl_mm_prefs_t *p);   // all of it saved: false when it's not on its way...
+qwl_outcome_t Match_SaveOutcome(void);                // ...what came of it (QWL_API_SaveOutcome)
+void         Match_Remeasure(const char *continent);  // your pings there measured again, fresh or not...
+// ...how that went (ON whichever continent it's for); *error why it failed ("": it didn't)
+qwl_remeasure_t Match_Remeasured(const char *continent, const char **error);
 // the modes as the flow shows them (qwl_match_modes.c)
 unsigned     Match_ModeHex(int base);            // a mode across the top, its colour...
 color_t      Match_ModeColor(int base, int a);
