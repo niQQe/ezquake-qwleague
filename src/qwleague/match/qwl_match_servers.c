@@ -6,7 +6,7 @@ ladders are per continent; the continents are those the API has servers on,
 server you know better than the measured ping does, always or never. PLAY
 shows no servers: the matchmaker puts the lobby on the one with the lowest
 average ping that's within every player's cap. Your pings are measured as
-PLAY shows, when you ask (SETTINGS' MATCHMAKING), and before a search when they're stale (QWL_API_PingSweep,
+PLAY shows, when you ask (SET UP YOUR QUAKE's MATCHMAKING), and before a search when they're stale (QWL_API_PingSweep,
 QWL_API_QueueJoin), and stored on the server. All of it is
 the account's (QWL_API_SetMatchmaking, QWL_API_SaveMatchmaking), the website's too; while a search
 is on they can't change.
@@ -25,13 +25,22 @@ TRANSIENT static qbool mock;              // qwl_mock servers: production's serv
 
 TRANSIENT static qwl_regions_t sv_cities;   // the servers as the API has them, for their cities (Match_ServerCity; never the mock's)
 
+// Servers whose id isn't their country's code (the web's REGION_FLAG): the API
+// says a country for few of them.
+static const struct { const char *id, *country; } sv_countries[] = {
+	{ "copenhagen", "dk" }, { "hamina", "fi" }, { "vilnius", "lt" }, { "uk", "gb" }, { "la", "us" }, { "ny", "us" },
+};
+
 const char *Match_ServerCountry(const char *region)
 {
 	static char cc[3];   // (main thread) a code read off the id
 	int i;
+	for (i = 0; i < (int)(sizeof(sv_countries) / sizeof(sv_countries[0])); i++)
+		if (!strcmp(sv_countries[i].id, region)) return sv_countries[i].country;
 	QWL_API_Regions(&sv_cities);
-	for (i = 0; i < sv_cities.count; i++) if (!strcmp(sv_cities.items[i].id, region)) return sv_cities.items[i].country;
-	// not on the API's list (yet): the id's own letters when they're a code's ("de2": "de"), as the ids are named
+	for (i = 0; i < sv_cities.count; i++)
+		if (!strcmp(sv_cities.items[i].id, region) && sv_cities.items[i].country[0]) return sv_cities.items[i].country;
+	// the API doesn't say: the id's own letters when they're a code's ("de2": "de"), as the ids are named
 	if (!isalpha((unsigned char)region[0]) || !isalpha((unsigned char)region[1]) || isalpha((unsigned char)region[2])) return "";
 	cc[0] = region[0];
 	cc[1] = region[1];
@@ -276,7 +285,7 @@ void Match_WatchServers(void)
 
 // qwl_mock servers [off]: production's servers in place of the API's, who's
 // on them and your pings and choices, made up (dev: the bar with every
-// continent on it, SETTINGS' MATCHMAKING).
+// continent on it, SET UP YOUR QUAKE's MATCHMAKING).
 void Match_MockServers(qbool on)
 {
 	mock = on;

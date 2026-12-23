@@ -1,8 +1,7 @@
 /*
 QWLeague screen — SETTINGS: the cog page. It opens on two cards, every time:
 SET UP YOUR QUAKE (QWLeague's own: qwl_page_setup.c) or the full experience,
-ezQuake's option pages as they are (with their ADVANCED switch), then our
-own: VOICE and MATCHMAKING.
+ezQuake's option pages as they are (with their ADVANCED switch).
 */
 
 #include "qwl_menu.h"
@@ -16,14 +15,13 @@ enum {
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + SET_ROWS_MAX - 1,                 // slider tracks
 	HIT_SADV, HIT_SRESET,
 	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1,   // the two cards: QWLeague's setup, the full experience
-	HIT_SMATCH, HIT_SWEB                                 // ...under them: MATCHMAKING; your account's settings, on the website
+	HIT_SWEB                                             // ...under them: your account's settings, on the website
 };
 typedef char set_hits_fit[(int)HIT_SWEB < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
-#define SET_MATCH    (SET_TABS + 1)     // ...then MATCHMAKING (qwl_page_settings_servers.c)...
-#define SET_DEV      (SET_TABS + 2)     // ...then DEV, the labs (its groups): the dev build's only
+#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups): the dev build's only
 #define SET_DEV_VFX   0
 #define SET_DEV_VOICE 1
 #ifdef QWL_HOT
@@ -109,12 +107,6 @@ static float SetRowHeight(setting *s)
 	return s->type == stt_blank ? 10 : 40;
 }
 
-// Whether tab t is a page of its own, not ezQuake's rows.
-static qbool Settings_OwnPage(int t)
-{
-	return t >= SET_VOICE;
-}
-
 static void Settings_Tab(int t)
 {
 	settings_page *p;
@@ -125,9 +117,8 @@ static void Settings_Tab(int t)
 	UI_ScrollReset(&set_scroll);
 	set_binding = set_editing = -1;
 	Sound_Play(QWL_SND_TICK);
-	if (Settings_OwnPage(t)) {
+	if (t == SET_VOICE || t == SET_DEV) {   // pages of their own
 		if (t == SET_VOICE) VoiceLab_Enter();
-		else if (t == SET_MATCH) MatchSet_Enter();
 		else VfxLab_Enter();
 		return;
 	}
@@ -165,16 +156,6 @@ static void Settings_Enter(void)
 	set_choose = true;
 	set_binding = set_editing = -1;
 	VoiceLab_Enter();
-	MatchSet_Enter();
-}
-
-// From elsewhere (Page_Open): its cards, or straight to MATCHMAKING.
-static void Settings_OpenAt(const char *arg)
-{
-	Settings_Open();
-	if (strcmp(arg, SETTINGS_AT_MATCHMAKING)) return;
-	set_choose = false;
-	Settings_Tab(SET_MATCH);
 }
 
 static void Settings_Close(void)
@@ -246,7 +227,6 @@ static qbool QSet_Key(int key, wchar unichar)
 
 	if (set_choose) return false;   // the cards: no row's under the keys (ESC: back, the screen's)
 	if (set_tab == SET_VOICE) return VoiceLab_Key(key);
-	if (set_tab == SET_MATCH) return MatchSet_Key(key);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Key(key) : VfxLab_Key(key);
 
 	if (set_binding >= 0) {
@@ -551,25 +531,26 @@ static void Choose_Raw(qwl_rect_t c)
 	UI_ClipEnd();
 }
 
-#define CHOOSE_LINK_PAD 12  // a link's hit area past its text, each side (a line of text is a thin target)...
-#define CHOOSE_LINK_H   36  // ...from one to the next
+#define CHOOSE_WEB_PAD 12   // the link's hit area past its text, each side (a line of text is a thin target)
 
-// A link under the cards, centred, its caps' top at y (tip: what it is, under the pointer).
-static void Choose_Link(int id, float y, const char *label, const char *tip)
+// Under the cards (from y): your account's own settings (email, password,
+// sign-ins, bio...), the website's to keep, a link there.
+static void Draw_ChooseWeb(float y)
 {
-	qwl_text_t t = TLabel(10, UI_Hover() == id ? COL_WHITE : COL_FG_2);
+	qwl_text_t t = TLabel(10, UI_Hover() == HIT_SWEB ? COL_WHITE : COL_FG_2);
+	const char *label;
 	float w;
 	t.track = 0.2f;
+	label = va("ACCOUNT SETTINGS ON %s", QWL_API_Host());
 	w = UI_TextWidth(t, label);
 	UI_TextAt((CW - w) / 2, y, t, label);
-	UI_Region(id, RInset(Rect((CW - w) / 2, y, w, UI_CapHeight(t)), -CHOOSE_LINK_PAD));
-	if (UI_Hover() == id) UI_Tooltip(tip);
+	UI_Region(HIT_SWEB, RInset(Rect((CW - w) / 2, y, w, UI_CapHeight(t)), -CHOOSE_WEB_PAD));
+	if (UI_Hover() == HIT_SWEB) UI_Tooltip("Your email, password, sign-ins and profile, on the website. Opens in your browser.");
 }
 
 // The two cards, centred: QWLeague's own setup (a few clean controls on it),
-// or every option ezQuake has (its option rows on it); under them MATCHMAKING,
-// and your account's own settings (email, password, sign-ins, bio...: the
-// website's to keep, a link there).
+// or every option ezQuake has (its option rows on it); the website's account
+// settings linked under them.
 static void Draw_Choose(void)
 {
 	static const char *const kicker[2] = { "RECOMMENDED", "EVERYTHING EZQUAKE HAS" };
@@ -601,10 +582,7 @@ static void Draw_Choose(void)
 	}
 	{
 		float old = PushAlpha(HeaderIn(3, 0.06f, 0.5f));
-		Choose_Link(HIT_SMATCH, y + h + gap, "MATCHMAKING  -  YOUR PING TO EACH SERVER",
-		            "Your region, your max ping, and which servers you play on.");
-		Choose_Link(HIT_SWEB, y + h + gap + CHOOSE_LINK_H, va("ACCOUNT SETTINGS ON %s", QWL_API_Host()),
-		            "Your email, password, sign-ins and profile, on the website. Opens in your browser.");
+		Draw_ChooseWeb(y + h + gap);
 		PopAlpha(old);
 	}
 }
@@ -716,10 +694,6 @@ static void Draw_Settings(float dt)
 		VoiceSettings_Draw(Rect(page.x, SUBNAV_Y, page.w, page.y + page.h - SUBNAV_Y));
 		return;
 	}
-	if (set_tab == SET_MATCH) {   // (the same)
-		MatchSet_Draw(Rect(page.x, SUBNAV_Y, page.w, page.y + page.h - SUBNAV_Y), dt);
-		return;
-	}
 	if (set_tab == SET_DEV) {   // the labs: all of the page their own
 		if (set_group == SET_DEV_VOICE) VoiceLab_Draw(page, dt);
 		else VfxLab_Draw(page, dt);
@@ -745,13 +719,11 @@ static qbool Settings_Click(int id)
 	if (set_choose) {
 		if (id == HIT_SCHOOSE0) Setup_Open();
 		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; Sound_Play(QWL_SND_TICK); Sound_Play(QWL_SND_WHOOSH); }
-		else if (id == HIT_SMATCH) Settings_OpenAt(SETTINGS_AT_MATCHMAKING);
 		else if (id == HIT_SWEB) { QWL_API_OpenSite("/settings"); Sound_Play(QWL_SND_TICK); }
 		else return false;
 		return true;
 	}
 	if (set_tab == SET_VOICE) return VoiceLab_Click(id);
-	if (set_tab == SET_MATCH) return MatchSet_Click(id);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Click(id) : VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
 		int idx = Set_RowIdx(p, id - HIT_SROW0);
@@ -795,9 +767,8 @@ static void Settings_BindMouse(const mouse_state_t *ms)
 // sliders follow the pointer while the button is held
 static void Settings_Mouse(const mouse_state_t *ms)
 {
-	if (Settings_OwnPage(set_tab)) {
-		if (set_tab == SET_MATCH) MatchSet_Mouse(ms);
-		else if (set_tab == SET_VOICE || set_group == SET_DEV_VOICE) VoiceLab_Mouse(ms);
+	if (set_tab == SET_VOICE || set_tab == SET_DEV) {
+		if (set_tab == SET_VOICE || set_group == SET_DEV_VOICE) VoiceLab_Mouse(ms);
 		return;
 	}
 	Settings_BindMouse(ms);
@@ -824,7 +795,6 @@ static void Settings_Persist(qwl_persist_t *p)
 	PERSIST(p, set_sel);
 	PERSIST(p, set_scroll);
 	VfxLab_Persist(p);
-	MatchSet_Persist(p);
 }
 
 // Its categories, in the top bar: settings is a place stepped into, like a
@@ -834,7 +804,6 @@ static const char *Settings_TabLabel(int i)
 	const char *name;
 	if (set_choose) return NULL;   // the cards: the nav as it is
 	if (i == SET_VOICE) return "VOICE";
-	if (i == SET_MATCH) return "MATCHMAKING";
 	if (i == SET_DEV) return "DEV";
 	SetPage(i, &name);
 	return name;
@@ -853,7 +822,7 @@ static const char *Settings_GroupLabel(int i)
 {
 	settings_page *p = SetPage(set_tab, NULL);
 	int j, g = -1;
-	if (set_choose || set_tab == SET_VOICE || set_tab == SET_MATCH) return NULL;
+	if (set_choose || set_tab == SET_VOICE) return NULL;
 	if (set_tab == SET_DEV) return i == SET_DEV_VFX ? "VFX LAB" : i == SET_DEV_VOICE ? "VOICE LAB" : NULL;
 	for (j = 0; j < p->count; j++) {
 		if (p->settings[j].type == stt_separator && SetVisible(&p->settings[j]) && ++g == i) return p->settings[j].label;
@@ -872,4 +841,4 @@ static const qwl_navtabs_t settings_subnav = { .label = Settings_GroupLabel, .co
 const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .nav = Settings_Nav, .click = Settings_Click,
                                    .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
                                    .command = Settings_Command, .topnav = &settings_topnav,
-                                   .subnav = &settings_subnav, .back = Settings_Close, .open = Settings_OpenAt };
+                                   .subnav = &settings_subnav, .back = Settings_Close };

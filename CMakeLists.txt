@@ -915,7 +915,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/pages/qwl_page_recent.c
         ${QWL_DIR}/pages/qwl_page_schedule.c
         ${QWL_DIR}/pages/qwl_page_settings.c
-        ${QWL_DIR}/pages/qwl_page_settings_servers.c
+        ${QWL_DIR}/pages/qwl_page_setup_servers.c
         ${QWL_DIR}/pages/qwl_page_settings_vfxlab.c
         ${QWL_DIR}/pages/qwl_page_settings_voicelab.c
         ${QWL_DIR}/screen/qwl_voice_hud.c

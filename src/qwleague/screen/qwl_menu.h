@@ -88,7 +88,7 @@ enum {
 	QWL_HITS_HANDOFF = 26000,  // the replay hand-off (qwl_handoff.c)
 	QWL_HITS_IMPORT = 27000,   // the import of an old ezQuake (qwl_page_import.c)
 	QWL_HITS_STATS = 28000,    // the statistics panel, the ladder's and a tournament's (qwl_page_stats.c)
-	QWL_HITS_MATCHSET = 29000  // SETTINGS' MATCHMAKING (qwl_page_settings_servers.c)
+	QWL_HITS_MATCHSET = 29000  // SET UP YOUR QUAKE's MATCHMAKING (qwl_page_setup_servers.c)
 };
 
 // ---- pages

@@ -57,7 +57,7 @@ cvar_t qwl_mouse_dpi    = { "qwl_mouse_dpi", "800" };   // the mouse's DPI as th
 
 static const char *commands[] = {
 	"menu_qwleague",  // open the screen
-	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
+	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile... [where on it: setup matchmaking]
 	"qwl_splash",     // the start's splash again (to record it)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures

@@ -104,7 +104,7 @@ qbool        Match_HomeSet(void);                // ...whether the account has o
 int          Match_ServerContinents(match_continent_t *out, int max);   // ...those with servers, in order
 void         Match_PickContinent(const char *id);                       // (idle only) another continent your home
 const char  *Match_ServerCity(const char *region);   // a server's city as the API names it ("STOCKHOLM"; unknown: its id), caps; va's ring
-// ...its flag's country ("se"; off the API's list: the id's code, "de2" "de"; else ""); read it at once
+// ...its flag's country ("se"; the API not saying: read off the id, "de2" "de"; else ""); read it at once
 const char  *Match_ServerCountry(const char *region);
 int          Match_PingCap(void);                // the most ping you'll play on (ms)...
 void         Match_SetPingCap(int ms);           // ...(idle only) changed, kept within the API's range
@@ -112,7 +112,7 @@ qbool        Match_Pinging(float *k);            // your pings being measured (*
 const char  *Match_PingError(void);              // ...why the last time failed ("": it didn't)
 void         Match_WatchServers(void);           // fetched while something shows them, each frame (and your pings measured)
 int          Match_BestPing(void);               // the lowest max ping you'd be matched at (ms; 0: not known, or a server you always take)
-// ...each server of a continent (SETTINGS' MATCHMAKING). Main thread, all of them.
+// ...each server of a continent (SET UP YOUR QUAKE's MATCHMAKING). Main thread, all of them.
 // its city as the API has it ("Stockholm"; not known: that said, never its id); read it at once
 const char  *Match_ServerName(const char *region);
 const qwl_my_pings_t *Match_ServerPings(const char *continent);   // your ping to each, the lowest first; the same table each call

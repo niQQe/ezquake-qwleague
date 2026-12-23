@@ -48,6 +48,7 @@ void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of the
 extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ...its SET UP YOUR QUAKE, QWLeague style (qwl_page_setup.c)
 void Setup_Open(void);
+#define SETUP_AT_MATCHMAKING "matchmaking"   // Page_Open(TAB_SETUP, this): straight to its MATCHMAKING, back to where it was opened from
 
 // ---- import (qwl_page_import.c): an old ezQuake brought in
 void Import_Open(int from);   // IMPORT, back to page `from` (a qwl_tab_t) after
@@ -66,14 +67,5 @@ void  VoiceLab_Draw(qwl_rect_t page, float dt);
 qbool VoiceLab_Click(int id);
 qbool VoiceLab_Key(int key);
 void  VoiceLab_Mouse(const mouse_state_t *ms);
-// ...its MATCHMAKING tab (qwl_page_settings_servers.c): a form, started over
-// by MatchSet_Enter; its click and key, true when used. Main thread.
-void  MatchSet_Enter(void);
-void  MatchSet_Draw(qwl_rect_t page, float dt);
-qbool MatchSet_Click(int id);
-qbool MatchSet_Key(int key);
-void  MatchSet_Mouse(const mouse_state_t *ms);
-void  MatchSet_Persist(qwl_persist_t *p);
-#define SETTINGS_AT_MATCHMAKING "matchmaking"   // Page_Open(TAB_SETTINGS, this): SETTINGS, straight to it
 
 #endif

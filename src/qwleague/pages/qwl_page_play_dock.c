@@ -8,7 +8,7 @@ chips, yours lit (the others' pills say who's searching the picked mode
 there): pick one and it's your home; then MAX PING, a slider (set as it's
 let go) and the figure; then, in what's left, what the cap means, that
 it's too low for any server, or how measuring your ping is going; at its
-right end, the way to your ping to each server (SETTINGS' MATCHMAKING). Searching, it shows but can't change.
+right end, the way to your ping to each server (SET UP YOUR QUAKE's MATCHMAKING). Searching, it shows but can't change.
 (The rest of PLAY: qwl_page_play.c, qwl_page_play.h.)
 */
 
@@ -202,7 +202,7 @@ void PlayDock_Mouse(const mouse_state_t *ms)
 qbool PlayDock_Click(int id)
 {
 	if (id == HIT_SV_CAP) return true;
-	if (id == HIT_SV_SERVERS) { Page_Open(TAB_SETTINGS, SETTINGS_AT_MATCHMAKING); return true; }
+	if (id == HIT_SV_SERVERS) { Page_Open(TAB_SETUP, SETUP_AT_MATCHMAKING); return true; }
 	if (id < HIT_SV_CONT0 || id > HIT_SV_CONT_LAST) return false;
 	Match_PickContinent(pl_cont_drawn[id - HIT_SV_CONT0]);
 	Sound_Play(QWL_SND_TICK);

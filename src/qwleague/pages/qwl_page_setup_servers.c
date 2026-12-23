@@ -1,6 +1,7 @@
 /*
-QWLeague screen — SETTINGS' MATCHMAKING: where you're matched, all of it, as
-the website's settings have it. On the left your continent and your max ping;
+QWLeague screen — SET UP YOUR QUAKE's MATCHMAKING: where you're matched, all
+of it, as the website's settings have it: your account's, nothing of it in the
+config (its own SAVE, not the page's). On the left your continent and your max ping;
 on the right your ping to each server there, as the matchmaker reads it,
 and your choice for each: AUTO (your max ping decides), ALWAYS or NEVER. It's
 a form: what's changed shows at once in the list (a server you couldn't be
@@ -9,6 +10,7 @@ kept. RE-MEASURE measures your ping again and saves it. PLAY never needs any of 
 The rules, the pings and the save: match/qwl_match_servers.c.
 */
 
+#include "qwl_page_setup.h"
 #include "qwl_match.h"
 
 #define MS_GAP        WP(22)     // between the two cards
