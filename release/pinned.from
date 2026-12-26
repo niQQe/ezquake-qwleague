@@ -82,6 +82,10 @@ cfe4f02f22b429e2e6c03e9553acc8e66fc9d68f  assets/qwleague/progs/relics/beta-test
 c4423cfc74f5879f3b7a23f8c35d96d705b115d6  assets/qwleague/progs/relics/beta-tester.png
 5fb00407baaf195a2edddef9e66ca5c34a470920  assets/qwleague/progs/relics/beta-tester_norm.png
 5897b001b4a92b228939fe8f804a786c0506bb9e  assets/qwleague/progs/relics/beta-tester_spec.png
+111796dded4b970d6a6e7693b204c66385914bbc  misc/effects/id1/textures/particles/particlefont.png
+6ffb9b00b76c778a8264faf6afcad7d50829de76  misc/effects/id1/textures/shockwavetex.png
+fb85cc5a2bfe31167e505406739a946d9fabb244  misc/effects/id1/textures/sparktex.png
+55a65b0e349656ac9db3028a63550fa230aa5b96  misc/effects/id1/textures/zing1.png
 98773eb8531bb0dd3cc9f3dc93fffc190b8c8908  tools/art/buddies-back.png
 3c793bfc87360bffb352cc144e59330bc00c51e2  tools/art/buddies-front.png
 8ac4fb62e076674705076938c7c7ce8ff32113cd  tools/art/emoji/LICENSE.md
@@ -188,7 +192,7 @@ c9630fb62f11fd9cfe0d848e25d1f8f57dba33a0  tools/art/vfx/strike.json
 250143dcd884f0fedc102dcdb959d7793ef8f601  tools/fonts/IBMPlexSans-Medium.ttf
 4b64556bf7f92dfb0fe64d7466f4c78f8135096b  tools/fonts/SairaCondensed-ExtraBold.ttf
 96ec9e6b32e1d38b60bfcd99143cdbfe3bcba1a4  tools/qwl_assets.py
-08c2280787a2c5bfde9f66faa1698c39301327ed  tools/qwl_pack.py
+0553202ab0846542673d50e0b3e9ce6da5337959  tools/qwl_pack.py
 9ad8222a181a78e52299d6a77e04d46787343a38  tools/qwl_sounds.py
 ab3ba0bc76fc090e43532a32925dd8da312c948b  tools/sounds/ambience-source.wav
 8d7dafaad33225e70a7fb813f72b95fc159798f0  tools/sounds/braam-source.wav

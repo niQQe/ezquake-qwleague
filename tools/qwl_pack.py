@@ -2,6 +2,7 @@
 """Packs QWLeague's own art (a game folder's qwleague/) into pk3s.
 
     tools/qwl_pack.py <art folder> <out folder>
+    tools/qwl_pack.py --one <folder> <archive.pk3>
 
 Every file is stored as it is (PNG, AVIF and MD3 are compressed already, and
 a stored file is read straight from its offset by any thread: qwl_pack.c),
@@ -14,6 +15,9 @@ same bytes and an update downloads only an archive that changed. The art is
 split by how often it changes (GROUPS). The client refuses an archive that
 isn't like this (qwl_pack_parse.c), and so does this script: a name the
 client won't take, or two names that differ only in case, stop the pack.
+
+--one packs a folder into the one archive named, written the same way: ezQuake's
+effect images (misc/effects), which the engine reads from id1/, not qwleague/.
 """
 import io
 import os
@@ -123,9 +127,22 @@ def pack(src, out, groups=GROUPS):
     return made
 
 
+def pack_one(src, path):
+    """Everything in src into the archive at path."""
+    files = art_files(src)
+    if not files:
+        sys.exit(f"qwl_pack: nothing in {src}")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    write_archive(path, files)
+
+
 def main():
-    if len(sys.argv) != 3:
+    one = "--one" in sys.argv[1:2]
+    if len(sys.argv) != (4 if one else 3):   # (--one short of a name is never <art> <out>, which clears out's other pk3s)
         sys.exit(__doc__)
+    if one:
+        pack_one(sys.argv[2], sys.argv[3])
+        return
     from PIL import features
     if not features.check("avif"):
         sys.exit("qwl_pack: this Pillow can't write AVIF (Pillow 11.2 or newer)")
