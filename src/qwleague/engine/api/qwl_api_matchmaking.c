@@ -246,6 +246,15 @@ static void MM_Routes(json_t *r)
 
 // How it ended, for you (the GET and the writes' answers both carry it): the
 // words, whose doing it was, a penalty's end, your rating's move.
+// Your team's Discord voice channel. Not every write's answer has it: one
+// that doesn't leaves the last word standing.
+static void MM_Discord(json_t *r)
+{
+	json_t *v = json_object_get(r, "my_voice_link");
+	if (!v) return;
+	if (!json_is_string(v) || !QWLA_DiscordChannel(json_string_value(v), mm.discord, sizeof(mm.discord))) mm.discord[0] = '\0';
+}
+
 static void MM_Ending(json_t *r, double got)
 {
 	static const char *const faults[] = { "", "you", "team", "opponent" };
@@ -293,6 +302,7 @@ void QWLA_MMSession(json_t *r, double got)
 	MM_Routes(r);
 	MM_Ending(r, got);
 	lobby_said = QWLA_MMArranged(r, got, &mm, &full);
+	MM_Discord(r);
 	if (full.what) { mm_full = full.what; mm_full_n = full.n; }
 	// an arranged match's lobby the GET says you're not in (left, a refused join, not joined yet): not yours to be held in
 	if (lobby_said && mm.lobby != QWL_LOBBY_JOINED && mm.status != QWL_SS_FINISHED && mm.status != QWL_SS_ABORTED)
@@ -312,7 +322,7 @@ static void MM_Found(int sid)
 	mm.phase = QWL_MM_MATCH;
 	mm.session_id = sid;
 	mm.status = QWL_SS_NONE;
-	mm.mode[0] = mm.server[0] = mm.token[0] = '\0';
+	mm.mode[0] = mm.server[0] = mm.token[0] = mm.discord[0] = '\0';
 	mm.n_series = mm.n_players = mm.n_pool = mm.bestof = mm.my_team = 0;
 	mm.ready_deadline = mm.vote_deadline = mm.connect_deadline = 0;
 	mm.ready_window = mm.vote_window = 0;

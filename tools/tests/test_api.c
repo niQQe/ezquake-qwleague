@@ -1289,6 +1289,23 @@ static void Session(void)
 	Session_Parse(r, &m);
 	CHECK(!m.route[0]);
 
+	// your team's Discord channel: an answer without it leaves it, null or a link that isn't one clears it
+	CHECK(!m.discord[0]);   // (the fixture's: null)
+	json_object_set_new(r, "my_voice_link", json_string("discord://discord.com/channels/12/34"));
+	Session_Parse(r, &m);
+	CHECK_STR(m.discord, "12/34");
+	json_object_del(r, "my_voice_link");
+	Session_Parse(r, &m);
+	CHECK_STR(m.discord, "12/34");
+	json_object_set_new(r, "my_voice_link", json_string("file:///C:/Windows/System32/calc.exe"));
+	Session_Parse(r, &m);
+	CHECK(!m.discord[0]);
+	json_object_set_new(r, "my_voice_link", json_string("discord://discord.com/channels/12/34"));
+	Session_Parse(r, &m);
+	json_object_set_new(r, "my_voice_link", json_null());
+	Session_Parse(r, &m);
+	CHECK(!m.discord[0]);
+
 	// hostile: a server and a token that would break the connect command,
 	// counts past the tables, a series' index out of range, values far out
 	json_object_set_new(r, "server_host", json_string("evil.host; quit"));

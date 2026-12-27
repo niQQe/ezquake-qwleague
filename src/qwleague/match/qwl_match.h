@@ -220,7 +220,8 @@ qbool Watch_Draw(void);
 qbool Watch_Key(int key);
 
 // Your team's voice in the match (qwl_match_voice.c; the voice itself:
-// engine/qwl_voice.c): the bar (in / out, your mic, your ears), the room's
+// engine/qwl_voice.c): the bar (in / out, your mic, your ears, your team's
+// Discord channel instead), the room's
 // at the foot and the queue box's on other pages; the room's portraits and
 // a teammate's volume panel (qwl_match_internal.h).
 qbool MatchVoice_Shown(void);         // the bar's to show: a team match on (a duel has no voice), or its minute after while you're in it

@@ -618,6 +618,9 @@ environment or the console is untrusted.
   - the qtv host: `[A-Za-z0-9.-]`;
   - map names: `[A-Za-z0-9_-]`;
   - a twitch handle: `[A-Za-z0-9_]`;
+  - a Discord channel's link: exactly `discord://discord.com/channels/`,
+    then two ids of digits (`QWLA_DiscordChannel`), the one link opened
+    that isn't https;
   - an HTTP header value (cookie, CSRF token, anything from the session
     file or the environment): `[A-Za-z0-9._~-]`, never CR, LF or `;`.
 

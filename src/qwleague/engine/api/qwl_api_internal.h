@@ -131,6 +131,11 @@ void  QWLA_RequestTarget(char *req, char **path, char **query);
 // ...s is letters and digits and the bytes of `allowed` only, and not empty
 // (a map name: "_-", a host: ".-"; c-standard §12's allowlists)...
 qbool QWLA_Chars(const char *s, const char *allowed);
+// ...link is a Discord voice channel's in its app, and nothing more: the ids
+// after QWLA_DISCORD_LINK ("<server>/<channel>", digits only) into dst; false,
+// dst untouched: it isn't one, or they don't fit whole...
+#define QWLA_DISCORD_LINK "discord://discord.com/channels/"
+qbool QWLA_DiscordChannel(const char *link, char *dst, size_t n);
 // ...s fits a Cookie / X-CSRF-Token header: 1..n-1 bytes of [A-Za-z0-9._~-].
 // What reads a session value (the environment, the session file, Set-Cookie)
 // checks it here once; nothing past it does...

@@ -4,7 +4,8 @@ query string's values, and the target of an HTTP request line: what the
 sign-in's loopback listener reads (qwl_api_auth.c) from whatever the
 browser, or any page in it, sends to our port. And the allowlists for what
 the session reaches: a value a header may carry, an API base it may be sent
-to, a name the server sends that becomes a path or a host (a map, a region).
+to, a name the server sends that becomes a path or a host (a map, a region),
+a Discord channel's link the system opens.
 Nothing here touches the network or the engine; tools/tests/test_url.c
 tests it, and fuzzes it.
 */
@@ -83,6 +84,19 @@ qbool QWLA_Chars(const char *s, const char *allowed)
 {
 	if (!*s) return false;
 	for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr(allowed, *s)) return false;
+	return true;
+}
+
+qbool QWLA_DiscordChannel(const char *link, char *dst, size_t n)
+{
+	const char *ids = link + strlen(QWLA_DISCORD_LINK);
+	size_t server, channel;
+	if (strncmp(link, QWLA_DISCORD_LINK, strlen(QWLA_DISCORD_LINK))) return false;
+	server = strspn(ids, "0123456789");
+	if (!server || ids[server] != '/') return false;
+	channel = strspn(ids + server + 1, "0123456789");
+	if (!channel || ids[server + 1 + channel] || server + 1 + channel >= n) return false;
+	strlcpy(dst, ids, n);
 	return true;
 }
 

@@ -50,6 +50,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_SCRIM         QWL_RGB(QWL_HEX_SCRIM, 255)  // laid over art (a map shot) to set text on it
 #define COL_TWITCH        QWL_RGB(0x9146ff, 255)  // Twitch's purple: a game being cast
 #define COL_TWITCH_HOT    QWL_RGB(0xbf94ff, 255)  // ...lighter, for text on the dark
+#define COL_DISCORD       QWL_RGB(0x5865f2, 255)  // Discord's blurple: your team's channel there
 
 // White rules over the dark surfaces, by weight: row separators, panel / table
 // rules, the dividers between figures.

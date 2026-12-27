@@ -136,6 +136,11 @@ void QWL_API_PrefSet(const char *key, const char *value);
 void QWL_API_OpenSite(const char *path);
 // Open an absolute https URL in the system browser (anything else: nothing).
 void QWL_API_OpenURL(const char *url);
+// Open a Discord voice channel in the Discord app (nothing, when it isn't
+// installed): "<server>/<channel>", their ids, as a match has it
+// (qwl_mm_t.discord); anything else opens nothing.
+#define QWL_DISCORD_LEN 48   // two ids of 20 digits at most, the '/' between
+void QWL_API_OpenDiscord(const char *channel);
 // Base URL we talk to (QWL_API env, else the saved session's, else qwleague.com).
 // Set by QWL_API_Init before any job is queued and never after: any thread may read it.
 const char *QWL_API_Base(void);

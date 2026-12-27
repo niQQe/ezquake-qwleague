@@ -728,6 +728,13 @@ static int Logout_Job(void *p)
 	ClearSession();
 	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
 	AuthSay("QWLeague: signed out");
+void QWL_API_OpenDiscord(const char *channel)
+{
+	const char *link = va(QWLA_DISCORD_LINK "%s", channel);
+	char ids[QWL_DISCORD_LEN];
+	if (QWLA_DiscordChannel(link, ids, sizeof(ids))) OpenURL(link);
+}
+
 	return 0;
 }
 
