@@ -1418,6 +1418,63 @@ static void Heartbeat(void)
 	CHECK(m.n_modes == QWL_MM_MODES && m.session_id == 4343);
 }
 
+// A frame run and its jobs: whether it asked to leave the queue.
+static qbool FrameLeaves(void)
+{
+	int before = Fake_Requests();
+	QWL_API_Frame();
+	Fake_Drain();
+	return Fake_Requests() > before && !strcmp(Fake_LastPath(), "/api/queue/leave");
+}
+
+// A finished match the heartbeat is still on: its queue row let go of, a
+// refusal not said and asked again only at the idle pace; a match called off,
+// or a search begun since, left alone.
+static void LetGo(void)
+{
+	static const char *const over = "{\"status\":\"matched\",\"session_id\":4242,\"modes\":[\"2on2\"]}", *const mode = "1on1";
+	static qwl_mm_t m;
+	char said[sizeof(m.error)];
+	json_t *r = Session_Fixture();
+	qwl_queue_join_t j = { &mode, 1, "", false };
+	CHECK(r != NULL);
+	if (!r) return;
+	Answer("{\"status\":\"idle\",\"session_id\":null}");
+	QWL_API_Frame();   // (this account's from here: the last one's snapshot gone)
+	Fake_Drain();
+	qwl_test_clock += 60;
+
+	json_object_set_new(r, "status", json_string("aborted"));   // called off: its row may be your search again
+	Session_Parse(r, &m);
+	Beat(over, &m);
+	CHECK(!FrameLeaves());
+
+	json_object_set_new(r, "status", json_string("finished"));
+	Session_Parse(r, &m);
+	Beat(over, &m);
+	QWL_API_QueueJoin(&j);   // a search begun after that word: the row's its now
+	Fake_Drain();
+	CHECK(!FrameLeaves());
+
+	Session_Parse(r, &m);
+	json_decref(r);
+	Beat(over, &m);
+	strlcpy(said, m.error, sizeof(said));   // (that search's refusal: on no continent)
+	Fake_AnswerStatus(500);
+	CHECK(FrameLeaves());
+	QWL_API_Matchmaking(&m);
+	CHECK(m.phase == QWL_MM_OFF);
+	CHECK_STR(m.error, said);
+	Beat(over, &m);
+	CHECK(!FrameLeaves());   // still heard: not at once again...
+	Beat("{\"status\":\"idle\"}", &m);
+	qwl_test_clock += 60;
+	CHECK(!FrameLeaves());   // (not heard any more; and the frame's other polls, due by now, out of the way)
+	Beat(over, &m);
+	CHECK(FrameLeaves());    // ...later
+	Fake_Answer(NULL, 0);
+}
+
 // Your profile's change as the whole of it: the rest as it stands, none of it
 // cleared; not made when any of it isn't known.
 static void ProfileBody(void)
@@ -2086,6 +2143,7 @@ int main(int argc, char **argv)
 		ClanTabs();
 		PlayerStats();
 		Heartbeat();
+		LetGo();
 		ProfileBody();
 		ActReady();
 		ReadyAgain();

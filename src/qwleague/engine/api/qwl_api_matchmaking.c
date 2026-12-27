@@ -41,6 +41,8 @@ static qbool    mm_beat_busy, mm_session_busy;                 // ...one of each
 static int      mm_edits;                 // writes made (and account changes): a fetch begun before one is stale
 static int      mm_my_id;                 // who you are, as the match's GET says
 static int      mm_declined;              // the match you declined: the heartbeat lagging on it isn't heard
+static int      mm_over_heard = -1;       // the heartbeat still on your finished match: mm_edits then (-1: it isn't)...
+static double   mm_over_sent = MM_DUE;    // ...when it was last asked to let go of it (MM_LetGoLocked)
 static unsigned mm_owner;                 // the session (a hash of its cookie) the snapshot is for
 static const char *mm_full;               // a table that filled (its name; NULL none) and its size: said once, from the frame
 static int      mm_full_n;
@@ -244,8 +246,6 @@ static void MM_Routes(json_t *r)
 	MM_PickRoute(json_is_string(chosen) ? json_string_value(chosen) : "");
 }
 
-// How it ended, for you (the GET and the writes' answers both carry it): the
-// words, whose doing it was, a penalty's end, your rating's move.
 // Your team's Discord voice channel. Not every write's answer has it: one
 // that doesn't leaves the last word standing.
 static void MM_Discord(json_t *r)
@@ -255,6 +255,8 @@ static void MM_Discord(json_t *r)
 	if (!json_is_string(v) || !QWLA_DiscordChannel(json_string_value(v), mm.discord, sizeof(mm.discord))) mm.discord[0] = '\0';
 }
 
+// How it ended, for you (the GET and the writes' answers both carry it): the
+// words, whose doing it was, a penalty's end, your rating's move.
 static void MM_Ending(json_t *r, double got)
 {
 	static const char *const faults[] = { "", "you", "team", "opponent" };
@@ -300,9 +302,9 @@ void QWLA_MMSession(json_t *r, double got)
 	MM_Series(r);
 	MM_Server(r);
 	MM_Routes(r);
+	MM_Discord(r);
 	MM_Ending(r, got);
 	lobby_said = QWLA_MMArranged(r, got, &mm, &full);
-	MM_Discord(r);
 	if (full.what) { mm_full = full.what; mm_full_n = full.n; }
 	// an arranged match's lobby the GET says you're not in (left, a refused join, not joined yet): not yours to be held in
 	if (lobby_said && mm.lobby != QWL_LOBBY_JOINED && mm.status != QWL_SS_FINISHED && mm.status != QWL_SS_ABORTED)
@@ -366,6 +368,7 @@ void QWLA_MMBeat(json_t *r, double got)
 		mm.searching_since = QWLA_MMLocal(r, "joined_at", got);
 	}
 	else mm.phase = QWL_MM_OFF;
+	mm_over_heard = !strcmp(st, "matched") && sid > 0 && sid == mm.session_id && mm.status == QWL_SS_FINISHED ? mm_edits : -1;
 	mm.gen = ++qwla_snap_gen;
 	mm_beat_at = got;
 }
@@ -436,8 +439,8 @@ static int MM_Session_Job(void *p)
 #define MM_READY_TRIES 3        // a ready lost to the network or a 5xx is sent again, up to this in all...
 #define MM_READY_GAP_MS 750     // ...this apart, while its check is still open
 // body: malloc'd (json_dumps), freed once sent; about: its match (0 the queue); continent: a join's (any other write: "");
-// tries: sends so far (a ready's); save: SETTINGS' save (its refusal is mm_save's)
-typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; qbool save; } mm_act_t;
+// tries: sends so far (a ready's); save: SETTINGS' save (its refusal is mm_save's); quiet: nobody asked for it (no refusal said)
+typedef struct { char path[64]; char *body; int about; char continent[8]; int tries; qbool save, quiet; } mm_act_t;
 static mm_act_t mm_acts[MM_ACTS];   // qwla_mutex, as are the six below
 static qwl_outcome_t mm_save;       // what came of SETTINGS' saves (QWL_API_SaveOutcome)
 static int      mm_act_head, mm_act_n;
@@ -557,6 +560,7 @@ static void MM_RefusedLocked(const mm_act_t *a, long status, const char *body, c
 {
 	char *to = a->save ? mm_save.error : mm.error;
 	size_t n = a->save ? sizeof(mm_save.error) : sizeof(mm.error);
+	if (a->quiet) return;
 	if (status > 0) QWLA_Error(status, body, to, n);
 	else strlcpy(to, why, n);
 	if (a->save) {
@@ -649,7 +653,7 @@ static qbool MM_ActLocked(const char *path, char *body, int about, const char *c
 	a->about = about;
 	strlcpy(a->continent, continent, sizeof(a->continent));
 	a->tries = 0;
-	a->save = false;
+	a->save = a->quiet = false;
 	mm_act_n++;
 	if (mm_act_running) return true;
 	if (QWLA_Submit(MM_Act_Job, NULL)) mm_act_running = true;
@@ -660,6 +664,27 @@ static qbool MM_ActLocked(const char *path, char *body, int about, const char *c
 		mm.gen = ++qwla_snap_gen;
 	}
 	return mm_act_running;
+}
+
+// Your queue row let go of once its match is finished, as the website's Close
+// does: until then the heartbeat answers that match, over a custom game begun
+// since. Only a finished one's: a match called off may put you back in the
+// queue in that same row. Asked again at the idle heartbeat's pace while it's
+// still heard, never past a write made since (a search begun is that row
+// too). Nothing said of it. No write on its way. Under qwla_mutex.
+static void MM_LetGoLocked(double now)
+{
+	char error[sizeof(mm.error)];
+	int error_for = mm.error_for;
+	qbool error_join = mm.error_join;
+	if (mm_over_heard != mm_edits || now - mm_over_sent < MM_BEAT_IDLE) return;
+	mm_over_heard = -1;
+	mm_over_sent = now;
+	strlcpy(error, mm.error, sizeof(error));
+	if (MM_ActLocked(MM_LEAVE, NULL, 0, "")) mm_acts[(mm_act_head + mm_act_n - 1) % MM_ACTS].quiet = true;
+	strlcpy(mm.error, error, sizeof(mm.error));
+	mm.error_for = error_for;
+	mm.error_join = error_join;
 }
 
 // Another account (or none): nothing of the last one's kept — its snapshot,
@@ -677,7 +702,7 @@ static void MM_Reset(void)
 	mm.gen = ++qwla_snap_gen;
 	mm_my_id = mm_declined = 0;
 	mm_edits++;
-	mm_beat_at = mm_session_at = mm_beat_sent = mm_session_sent = MM_DUE;
+	mm_beat_at = mm_session_at = mm_beat_sent = mm_session_sent = mm_over_sent = MM_DUE;
 	mm_owner = MM_Owner();
 }
 
@@ -693,6 +718,7 @@ void QWL_API_Frame(void)
 	due = mm.status == QWL_SS_BANNING && mm.vote_deadline && now > mm.vote_deadline - MM_SESSION_DUE
 	      && now < mm.vote_deadline + MM_SESSION_DUE_FOR;   // (the draw any moment)
 	if (MM_Owner() != mm_owner) MM_Reset();   // signed in, out, or as someone else
+	if (qwla_session[0] && !mm_act_running && !mm_act_n) MM_LetGoLocked(now);
 	if (qwla_session[0] && !mm_act_running && !mm_act_n) {   // (a write on its way: no fetch till its answer, which re-arms them — one begun before it would still read the old)
 		if (!mm_beat_busy && now - mm_beat_sent >= MM_FETCH_FLOOR
 		    && now - mm_beat_at > (mm.phase == QWL_MM_OFF ? MM_BEAT_IDLE : MM_BEAT_SEARCHING)

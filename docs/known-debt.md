@@ -43,7 +43,7 @@ Counts are as of this file's last edit.
   a sweep of its own before the check takes it.
 
 **Structure and size**
-- **Big files**, each a little past ~1000 lines. Neither is a move: the
+- **Big files**, each a little past ~1000 lines. None is a move: the
   part to split off shares the file's state, so the split is a redesign of
   that state (§1: no `extern` globals), to be done, and seen working, the
   next time that code is worked on (a new file means a `CMakeLists.txt`
@@ -53,6 +53,10 @@ Counts are as of this file's last edit.
     `Server_JoinWhenDrawn`) reads the snapshot, the state and the join's
     counters (`join_tries`, `drawn_at` ...): `qwl_match_state_server.c` once
     they're passed in or read through functions.
+  - `engine/api/qwl_api_matchmaking.c` (~1070) holds the queue and match
+    snapshot and its writes. The writes (`mm_acts`, `MM_Act_Job` and what
+    they call) share the snapshot, its clocks and `mm_edits`:
+    `qwl_api_matchmaking_act.c` once those are handed to them.
   - `pages/qwl_page_setup_controls.c` (~1065) holds CONTROLS' three tabs.
     SHOOTING (`Draw_Shoot`, its clicks) shares the wait for a key, the rows,
     the field and the bind helpers with the other two: `qwl_page_setup_shoot.c`
