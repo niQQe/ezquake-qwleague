@@ -63,6 +63,7 @@ static char         join_error[64];         // ...why it can't be ("": nothing w
 static int          token_for;              // the match whose token is in your userinfo (taken out once it's over)...
 static char         spectator_was[8];       // ...and your own `spectator`, put back with it
 static int          ingame_session;         // the match whose server you've been in (the screen left for it once)...
+static int          rejoin_for;             // ...REJOIN pressed for it: the screen gone for the game once you're back in (0: not asked)...
 static double       left_at;                // ...when you last left its server (curtime; 0: you're on it)...
 static qbool        left_unseen;            // ...left before the client started (or you signed in): when isn't known...
 static qbool        left_before_start;      // ...and whether its game hadn't started yet then (KTX's waiting budget, not the forfeit)...
@@ -405,7 +406,8 @@ static void Queue_LeftAlready(void)
 
 // Its game on: on its server, in the match — the screen gone for the game
 // the first time (the intro, then the game; joined some other way, the game
-// as it is), back to the match from then on; off it, KTX's clock on you.
+// as it is), back to the match from then on, gone again when you asked back
+// in (REJOIN); off it, KTX's clock on you.
 // False: not in it yet.
 static qbool Queue_InGame(void)
 {
@@ -429,6 +431,10 @@ static qbool Queue_InGame(void)
 		ingame_seen = Game_Ktx();
 		left_at = 0;
 		left_unseen = false;
+		if (rejoin_for == mm.session_id && cls.state == ca_active) {   // back in by REJOIN: not left behind the screen it was asked from
+			rejoin_for = 0;
+			Match_Want(MATCH_WANT_GAME);
+		}
 	}
 	if (!on && !left_at) { left_at = curtime; left_before_start = ingame_seen != KTX_LIVE; }   // left it: KTX's clock on you runs from now
 	Queue_Set(Q_INGAME);
@@ -724,6 +730,7 @@ void Match_QueueAct(void)
 	else if ((qstate == Q_INGAME || (qstate == Q_LOBBY && joined_for == mm.session_id && cls.state == ca_disconnected)) && Queue_Live()) {
 		join_tries = 0;
 		join_error[0] = '\0';
+		if (qstate == Q_INGAME) rejoin_for = mm.session_id;   // (the first way in has its intro, then the game)
 		Server_Join();
 	}
 }
@@ -1152,6 +1159,7 @@ void Match_Persist(qwl_persist_t *p)
 	PERSIST(p, token_for);
 	PERSIST(p, spectator_was);
 	PERSIST(p, ingame_session);
+	PERSIST(p, rejoin_for);
 	PERSIST(p, left_at);
 	PERSIST(p, left_unseen);
 	PERSIST(p, left_before_start);
