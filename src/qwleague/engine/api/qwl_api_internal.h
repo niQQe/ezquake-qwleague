@@ -179,6 +179,11 @@ qwl_gtype_t QWLA_GameType(json_t *e);
 // continent's write's) into out (zeroed first; false, out untouched, when it
 // isn't one)
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out);
+// ...and a change to your profile (change: its JSON) as the whole of it: your
+// country, bio, Twitch and wiki link as me (/api/me's answer) has them, over
+// it. Malloc'd; NULL when either isn't what it should be, me lacks one of
+// them, or out of memory. Any thread.
+char *QWLA_ProfileBody(const char *me, const char *change);
 
 // qwl_api_auth.c
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ...
@@ -340,8 +345,15 @@ typedef struct {
 	char  key[96];
 } qwla_act_t;
 
+// A change made ready to send, on its worker, just before it is (what it
+// needs read first): a->body its own to replace, buf to read into. 200 when
+// it's to be sent; else a refusal's status (its answer in buf), or -1 with
+// err filled: not sent, and said as any refusal.
+typedef long (*qwla_ready_fn)(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn);
+
 typedef struct {
 	void        (*done)(void);
+	qwla_ready_fn ready;   // NULL: sent as made
 	qwla_act_t    acts[QWLA_ACTS];
 	int           head, n;
 	qbool         running;

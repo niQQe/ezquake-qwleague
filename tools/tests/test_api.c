@@ -1418,6 +1418,66 @@ static void Heartbeat(void)
 	CHECK(m.n_modes == QWL_MM_MODES && m.session_id == 4343);
 }
 
+// Your profile's change as the whole of it: the rest as it stands, none of it
+// cleared; not made when any of it isn't known.
+static void ProfileBody(void)
+{
+	static const char *me = "{\"username\":\"p\",\"country\":\"SE\",\"bio\":\"hall\\u00e5 \\\"du\\\"\",\"twitch\":null,"
+	                        "\"qw_wiki\":\"https://www.quakeworld.nu/wiki/P\",\"ingame_nick\":\"old\",\"email\":\"x\"}";
+	char *body = QWLA_ProfileBody(me, "{\"ingame_nick\":\"new\"}");
+	json_t *o = body ? json_loads(body, 0, NULL) : NULL;
+	CHECK(o != NULL);
+	if (o) {
+		CHECK(json_object_size(o) == 5);
+		CHECK_STR(json_string_value(json_object_get(o, "ingame_nick")), "new");
+		CHECK_STR(json_string_value(json_object_get(o, "country")), "SE");
+		CHECK_STR(json_string_value(json_object_get(o, "bio")), "hall\xc3\xa5 \"du\"");
+		CHECK(json_is_null(json_object_get(o, "twitch")));
+		CHECK_STR(json_string_value(json_object_get(o, "qw_wiki")), "https://www.quakeworld.nu/wiki/P");
+		json_decref(o);
+	}
+	free(body);
+	body = QWLA_ProfileBody(me, "{\"ingame_nick\":null}");   // (the name cleared: sent as null)
+	CHECK(body && strstr(body, "\"ingame_nick\":null"));
+	free(body);
+	CHECK(!QWLA_ProfileBody("{\"username\":\"p\",\"country\":\"SE\"}", "{\"ingame_nick\":\"new\"}"));
+	CHECK(!QWLA_ProfileBody("[]", "{}") && !QWLA_ProfileBody("nope", "{}") && !QWLA_ProfileBody(me, "nope"));
+}
+
+static void Ready_Done(void) {}
+
+// A change's `ready`: its body replaced, or why it isn't sent.
+static long Ready_Test(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn)
+{
+	long status = QWLA_Request("GET", "/api/me", NULL, true, buf, NULL, err, errn);
+	if (status != 200) return status;
+	free(a->body);
+	a->body = strdup(buf->buf);
+	return a->body ? 200 : -1;
+}
+
+// A queue whose changes are made ready first: sent with what was read; what
+// was read refused, never sent, and said.
+static void ActReady(void)
+{
+	static qwla_actq_t q = { .done = Ready_Done, .ready = Ready_Test };
+	int requests = Fake_Requests();
+	Answer("{\"read\":1}");
+	CHECK(QWLA_Act(&q, "POST", "/api/me/profile", strdup("{}")));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 2);
+	CHECK_STR(Fake_LastPath(), "/api/me/profile");
+	CHECK_STR(Fake_LastBody(), "{\"read\":1}");
+	CHECK(!QWLA_ActOutcome(&q).busy && !QWLA_ActOutcome(&q).error_gen);
+	Fake_AnswerStatus(503);
+	CHECK(QWLA_Act(&q, "POST", "/api/me/profile", strdup("{}")));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 3);
+	CHECK_STR(Fake_LastPath(), "/api/me");
+	CHECK(!QWLA_ActOutcome(&q).busy && QWLA_ActOutcome(&q).error_gen == 1);
+	Fake_Answer(NULL, 0);
+}
+
 // Saving a clip: refused before it's sent when it can't be, one at a time,
 // the server's word kept (its own on a 404), the clips fetched again once saved.
 static void ClipSave(void)
@@ -2026,6 +2086,8 @@ int main(int argc, char **argv)
 		ClanTabs();
 		PlayerStats();
 		Heartbeat();
+		ProfileBody();
+		ActReady();
 		ReadyAgain();
 		VoiceTicket();
 	}

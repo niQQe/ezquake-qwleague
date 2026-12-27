@@ -291,7 +291,8 @@ void QWL_API_Login(const char *identifier, const char *password)
 // your league name (ingame_nick, saved with POST /api/me/profile)
 
 static void Nick_Done(void);
-static qwla_actq_t nick_q = QWLA_ACTQ(Nick_Done);
+static long Nick_Ready(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn);
+static qwla_actq_t nick_q = { .done = Nick_Done, .ready = Nick_Ready };
 static char nick_prev[sizeof(qwla_me.nick)];   // the name before the save on its way (qwla_mutex)
 static int  nick_err_gen, nick_sess;           // nick_q's error_gen then, and the account it's for (qwla_mutex)
 
@@ -301,6 +302,23 @@ static void Nick_Done(void)
 	if (nick_q.out.error_gen == nick_err_gen) return;
 	nick_err_gen = nick_q.out.error_gen;
 	if (nick_sess == qwla_session_gen) strlcpy(qwla_me.nick, nick_prev, sizeof(qwla_me.nick));
+}
+
+// The name's body with the rest of your profile, read just before it's sent:
+// an API that takes a save as the whole profile clears what it leaves out.
+// Not read: not sent. A worker's.
+static long Nick_Ready(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn)
+{
+	long status = QWLA_Request("GET", "/api/me", NULL, true, buf, NULL, err, errn);
+	char *whole;
+	if (status != 200) return status;
+	if (!(whole = QWLA_ProfileBody(buf->buf, a->body))) {
+		strlcpy(err, "The name couldn't be saved. Try again.", errn);
+		return -1;
+	}
+	free(a->body);
+	a->body = whole;
+	return 200;
 }
 
 void QWL_API_SetNick(const char *nick)
@@ -710,6 +728,13 @@ void QWL_API_OpenURL(const char *url)
 	if (!strncmp(url, "https://", 8)) OpenURL(url);   // (https only: c-standard §12)
 }
 
+void QWL_API_OpenDiscord(const char *channel)
+{
+	const char *link = va(QWLA_DISCORD_LINK "%s", channel);
+	char ids[QWL_DISCORD_LEN];
+	if (QWLA_DiscordChannel(link, ids, sizeof(ids))) OpenURL(link);
+}
+
 void QWL_API_CancelOAuth(void)
 {
 	SDL_AtomicSet(&oauth_cancel, 1);
@@ -728,13 +753,6 @@ static int Logout_Job(void *p)
 	ClearSession();
 	SetAuth(QWL_AUTH_IDLE, NULL, NULL);
 	AuthSay("QWLeague: signed out");
-void QWL_API_OpenDiscord(const char *channel)
-{
-	const char *link = va(QWLA_DISCORD_LINK "%s", channel);
-	char ids[QWL_DISCORD_LEN];
-	if (QWLA_DiscordChannel(link, ids, sizeof(ids))) OpenURL(link);
-}
-
 	return 0;
 }
 

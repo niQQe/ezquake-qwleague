@@ -59,3 +59,19 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	json_decref(root);
 	return true;
 }
+
+char *QWLA_ProfileBody(const char *me, const char *change)
+{
+	static const char *const fields[] = { "country", "bio", "twitch", "qw_wiki" };
+	json_error_t jerr;
+	json_t *have = json_loads(me, 0, &jerr), *o = json_loads(change, 0, &jerr);
+	qbool ok = json_is_object(have) && json_is_object(o);
+	int i;
+	for (i = 0; ok && i < (int)(sizeof(fields) / sizeof(fields[0])); i++) {
+		json_t *v = json_object_get(have, fields[i]);
+		ok = v && !json_object_set(o, fields[i], v);   // (one it doesn't say: not known to be empty, so not cleared)
+	}
+	if (have) json_decref(have);
+	if (!ok && o) json_decref(o);
+	return ok ? QWLA_Body(o) : NULL;
+}

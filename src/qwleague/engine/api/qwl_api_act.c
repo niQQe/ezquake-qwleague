@@ -35,6 +35,33 @@ static void Act_Release(const qwla_act_t *a)
 	if (s->pending > 0) s->pending--;   // (a slot made again since starts at none: nothing to give back)
 }
 
+// Whether the account a was made for is still the one signed in.
+static qbool Act_Ours(const qwla_act_t *a)
+{
+	qbool ours;
+	SDL_LockMutex(qwla_mutex);
+	ours = a->sess == qwla_session_gen;
+	SDL_UnlockMutex(qwla_mutex);
+	return ours;
+}
+
+// a sent, made ready first when its queue says how (never sent as another
+// account's, signed in meanwhile): its answer's status, -1 with err filled.
+static long Act_Send(qwla_actq_t *q, qwla_act_t *a, qwla_buf_t *out, char *err, size_t errn)
+{
+	const char *body;
+	if (q->ready) {
+		long status = q->ready(a, out, err, errn);
+		if (status != 200) return status;
+		if (!Act_Ours(a)) {
+			strlcpy(err, "You signed out before it was sent.", errn);
+			return -1;
+		}
+	}
+	body = a->body ? a->body : strcmp(a->method, "DELETE") ? "{}" : NULL;   // (a POST or PATCH always carries one)
+	return QWLA_Request(a->method, a->path, body, true, out, NULL, err, errn);
+}
+
 static int Act_Job(void *p)
 {
 	qwla_actq_t *q = (qwla_actq_t *)p;
@@ -42,7 +69,6 @@ static int Act_Job(void *p)
 		qwla_buf_t out = { q->buf, 0, sizeof(q->buf) };
 		qwla_act_t a;
 		char err[160];
-		const char *body;
 		long status;
 		SDL_LockMutex(qwla_mutex);
 		if (!q->n) { q->running = false; SDL_UnlockMutex(qwla_mutex); return 0; }
@@ -56,8 +82,7 @@ static int Act_Job(void *p)
 			continue;
 		}
 		SDL_UnlockMutex(qwla_mutex);
-		body = a.body ? a.body : strcmp(a.method, "DELETE") ? "{}" : NULL;   // (a POST or PATCH always carries one)
-		status = QWLA_Request(a.method, a.path, body, true, &out, NULL, err, sizeof(err));
+		status = Act_Send(q, &a, &out, err, sizeof(err));
 		SDL_LockMutex(qwla_mutex);
 		if (a.sess == qwla_session_gen) {   // (signed out, or in as someone else, meanwhile: not theirs)
 			Act_Release(&a);
