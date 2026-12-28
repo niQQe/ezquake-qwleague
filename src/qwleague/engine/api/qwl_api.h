@@ -30,7 +30,7 @@ typedef struct {
 	qwl_me_state_t state;
 	int  id;   // the account's user id (0: not sent)
 	char username[64];
-	int elo;
+	int elo;   // the EU 1on1 ladder's, whatever you play: a match's own mode's is its roster's (qwl_mm_player_t)
 	char country[8];
 	char avatar_id[64];
 	char cover_id[32];   // equipped cosmetics, "" = none (web defaults)

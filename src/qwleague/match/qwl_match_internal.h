@@ -138,7 +138,7 @@ void  MatchMock_LaterThink(void);
 void  MatchMock_EndThink(void);   // every frame: qwl_mock end's game and potg's report, till the end's run takes over
 typedef struct {
 	int delta;   // the match's rating's move
-	int elo;     // your Elo after it (the series over's summary: in place of your account's)
+	int elo;     // your Elo after it (the series over's summary)
 } qwl_progress_mock_t;
 extern const qwl_progress_mock_t progress_mock;
 int MatchMock_Elo(void);   // the mock's Elo after the match (progress_mock's; qwl_mock victory rankup: over a tier's line)
@@ -333,6 +333,7 @@ typedef struct {
 	qbool map_forfeit;            // ...won by forfeit, not played out
 	qbool over;                   // the series is over after it (the server's word, else the count's)
 	char  end_title[48], end_body[128];   // the series over not played out (a forfeit): the server's words for it ("" none)
+	int   elo;                    // your Elo in the series' own mode as last said (over: after it; 0: not said)
 	int   elo_delta;              // the series over: your rating's move...
 	qbool elo_known;              // ...if the server's said it
 	qbool quick_play;             // a Quick Play game: no rating at stake (none to wait for)
@@ -404,8 +405,7 @@ qbool Victory_SummaryHolds(const qwl_result_t *r, float t);
 // Its summary and a promotion on it (qwl_match_victory.c, qwl_match_rankup.c):
 // where the emblem stands, when the count runs; your Elo as it moves — where
 // it was, what it moved by (the server not having said: nothing), where it's
-// got to k (0..1) of the way, its end your account's (the mock's:
-// progress_mock's).
+// got to k (0..1) of the way, its end the result's (its mode's).
 #define SU_EMBLEM     210     // your tier's emblem this big, its middle this far down (of the height)...
 #define SU_EMBLEM_Y   0.39f
 #define SU_TIER_PX    40      // ...its name under it this big

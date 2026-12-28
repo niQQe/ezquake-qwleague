@@ -281,11 +281,10 @@ static void Vi_Backdrop(color_t c, float t, float g, float sting)
 
 victory_elo_t Victory_Elo(const qwl_result_t *r, float k)
 {
-	qwl_me_t me = QWL_API_Me();
 	victory_elo_t v;
 	v.known = r->elo_known;
 	v.delta = r->elo_known ? r->elo_delta : 0;
-	v.before = (r->real ? me.elo : MatchMock_Elo()) - v.delta;
+	v.before = r->elo - v.delta;
 	v.shown = v.before + (int)(v.delta * k + (v.delta < 0 ? -0.5f : 0.5f));
 	v.pos = v.before + v.delta * k;
 	return v;

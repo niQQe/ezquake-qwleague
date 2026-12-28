@@ -73,8 +73,9 @@ void Result_SortSides(qwl_result_t *r)
 // The series as the server has it around this map: where it is in it, the
 // maps each side had won before it (the series' maps played before it), and
 // this one's winner once the server has it (by forfeit or not); over, how
-// (the server's words, a forfeit's) and your rating's move. Our side is the
-// session's my_team.
+// (the server's words, a forfeit's) and your rating's move; your rating, the
+// session's (its mode's, moved with the series: the account's own is 1on1's).
+// Our side is the session's my_team.
 static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 {
 	int i, at = -1;
@@ -99,6 +100,7 @@ static void Result_Series(qwl_result_t *r, const qwl_mm_t *mt)
 		else if (at < 0 || i < at) { if (w == 1) r->won_us++; else r->won_them++; }
 	}
 	r->map_forfeit = at >= 0 && mt->series[at].forfeit;
+	for (i = 0; i < mt->n_players; i++) if (mt->players[i].me && mt->players[i].elo > 0) r->elo = mt->players[i].elo;
 	if (mt->status == QWL_SS_FINISHED) {   // over: how, if not played out, and what it did to your rating
 		strlcpy(r->end_title, mt->end_title, sizeof(r->end_title));
 		strlcpy(r->end_body, mt->end_body, sizeof(r->end_body));
@@ -233,7 +235,8 @@ void Result_Refresh(const qwl_mm_t *mt)
 	Result_Series(&result, mt);
 	result.over = result.over || mt->status >= QWL_SS_FINISHED;
 	if (result.over != was.over || result.winner != was.winner || result.won_us != was.won_us || result.won_them != was.won_them
-	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || strcmp(result.end_title, was.end_title)
+	    || result.map_forfeit != was.map_forfeit || result.elo_known != was.elo_known || result.elo != was.elo
+	    || strcmp(result.end_title, was.end_title)
 	    || result.report != was.report || result.map_report != was.map_report || result.placement != was.placement)
 		After_Update(&result);
 }
@@ -310,6 +313,7 @@ void Result_Mock(int code, qwl_after_mock_t kind)
 		strlcpy(r->end_body, "The other side left and didn't come back in time.", sizeof(r->end_body));
 		r->map_forfeit = true;
 	}
+	r->elo = MatchMock_Elo();
 	r->elo_delta = r->quick_play ? 0 : kind == AFTER_DEFEAT ? -14 : 18;   // (made up)
 	r->elo_known = kind != AFTER_MAP && !r->quick_play;
 	r->placement = !r->quick_play && MatchMock_Placement() != MOCK_PLACEMENT_NONE;
@@ -361,7 +365,8 @@ static qbool Rs_ReportIs(const qwl_mr_player_t *m, const qwl_result_player_t *p)
 
 // What the report says of you (the result row `me`): your QWLR for
 // the series, the server not having said it your rating's move, and (a
-// rated series: its points on the report) whether it was a placement game.
+// rated series: its points on the report) your rating after it and whether
+// it was a placement game.
 static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const qwl_result_player_t *me)
 {
 	int k;
@@ -372,6 +377,7 @@ static void Rs_ReportMine(qwl_result_t *r, const qwl_matchrep_t *mr, const qwl_r
 		if (!mr->quick_play && m->elo_before > 0 && m->elo_after > 0) {
 			r->placement = !m->ranked;
 			r->placement_done = m->placement_done;
+			r->elo = m->elo_after;
 		}
 		if (!r->elo_known && m->elo_before > 0 && m->elo_after > 0) {
 			r->elo_delta = m->elo_after - m->elo_before;
@@ -459,6 +465,7 @@ void Result_MockReport(const qwl_matchrep_t *mr, qbool won)
 	r->session = mr->session_id;
 	r->report = mr->id;
 	r->quick_play = mr->quick_play;
+	r->elo = MatchMock_Elo();   // (the report's, if it was a rated one)
 	if (r->n_us) Rs_ReportMine(r, mr, &r->p[0]);
 	result_map[0] = '\0';
 }
