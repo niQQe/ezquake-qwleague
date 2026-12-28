@@ -17,7 +17,8 @@ isn't like this (qwl_pack_parse.c), and so does this script: a name the
 client won't take, or two names that differ only in case, stop the pack.
 
 --one packs a folder into the one archive named, written the same way: ezQuake's
-effect images (misc/effects), which the engine reads from id1/, not qwleague/.
+effect images (misc/effects) and charsets (misc/charsets), which the engine
+reads from id1/, not qwleague/.
 """
 import io
 import os

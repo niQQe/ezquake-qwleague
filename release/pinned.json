@@ -10,6 +10,11 @@
   "size": 9861
  },
  {
+  "path": "id1/ezquake-charsets.pk3",
+  "sha256": "a87ae9ff9e6ba6c948371d761ab1b3c92160fa0d5f3786843874f94f26a21364",
+  "size": 52637
+ },
+ {
   "path": "id1/ezquake-effects.pk3",
   "sha256": "1f8cf06527a527f9cf3ee3813f31ca9095f7f5be1d9cbc35b2b9e3b056da5533",
   "size": 84910

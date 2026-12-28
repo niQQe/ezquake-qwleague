@@ -6,7 +6,8 @@
 #   messages: misc/fragfile),
 #   id1/ (the Quake we ship: the shareware pak0.pak and id's licence for it,
 #   from dist/quake/id1: not in the repo, as the art isn't; and ezQuake's effect
-#   images, ezquake-effects.pk3: misc/effects)
+#   images, ezquake-effects.pk3: misc/effects; and its charsets, ezquake-charsets.pk3:
+#   misc/charsets)
 # Run after: cmake --build --preset mingw64-x64-cross-release
 #
 # QWL_CODE_ONLY=1 (CI's): the exe, README and LICENSE alone, no zip; a release takes
@@ -63,6 +64,7 @@ TXT
 if [ "${QWL_CODE_ONLY:-}" = 1 ]; then ls -la "$out"; exit 0; fi
 mkdir -p "$out/id1" && cp dist/quake/id1/* "$out/id1/"
 python3 tools/qwl_pack.py --one misc/effects/id1 "$out/id1/ezquake-effects.pk3"
+python3 tools/qwl_pack.py --one misc/charsets/id1 "$out/id1/ezquake-charsets.pk3"
 python3 tools/qwl_pack.py dist/qwleague/qwleague "$out/qwleague"
 (cd dist && python3 -c "import shutil; shutil.make_archive('qwleague-client-win64','zip','qwleague-client-win64')")
 ls -la dist/qwleague-client-win64.zip

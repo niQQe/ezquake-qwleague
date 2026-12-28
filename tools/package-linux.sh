@@ -59,8 +59,9 @@ mkdir -p "$APPDIR/usr/bin/qwleague" "$APPDIR/usr/lib" "$APPDIR/usr/lib-override"
 cp -f "$EXE" "$APPDIR/usr/bin/ezquake-qwleague"
 # the Quake we ship (the shareware pak0.pak, id's licence), as qwl_install.c looks for it: <install>/id1
 if [ -f dist/quake/id1/pak0.pak ]; then mkdir -p "$APPDIR/usr/bin/id1" && cp -f dist/quake/id1/* "$APPDIR/usr/bin/id1/"; fi
-# ezQuake's effect images in it, under the player's own (misc/effects)
+# ezQuake's effect images and charsets in it, under the player's own (misc/effects, misc/charsets)
 python3 tools/qwl_pack.py --one misc/effects/id1 "$APPDIR/usr/bin/id1/ezquake-effects.pk3"
+python3 tools/qwl_pack.py --one misc/charsets/id1 "$APPDIR/usr/bin/id1/ezquake-charsets.pk3"
 
 # our art, beside the client
 if compgen -G "$ART/*.pk3" > /dev/null; then

@@ -60,7 +60,7 @@ Fails on:
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
   pinned      art or sound sources (qwl_release.py's PIN_SOURCES: tools/art,
-              tools/sounds, assets/qwleague, misc/effects, the bake, the sounds, the packer)
+              tools/sounds, assets/qwleague, misc/effects, misc/charsets, the bake, the sounds, the packer)
               changed since the last pin (release/pinned.from): what players
               download wouldn't have it. Bake, package, --pin, commit both
 

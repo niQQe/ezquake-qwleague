@@ -10,7 +10,7 @@ manifest to the API (the qwleague repo's docs/client-release.md).
 
 What isn't in the repo is pinned: our art (qwleague/*.pk3, baked on a
 developer's machine) and the Quake we ship (id1/: the shareware pak0.pak, its
-licence, ezQuake's effect images), so CI, which can't make them, still releases them. --pin
+licence, ezQuake's effect images and charsets), so CI, which can't make them, still releases them. --pin
 uploads a package's pinned files and writes their list (path, sha256, size)
 to release/pinned.json, which is committed; a release made with --pinned
 takes them from that list (already in the bucket) and the rest (the exe,
@@ -220,7 +220,8 @@ def upload(store, files):
 # list); qwl_check fails a change to any of them not pinned since: new art or a new sound in a
 # commit, but the packs players download without it.
 PIN_SOURCES = ("tools/qwl_assets.py", "tools/art", "tools/fonts", "assets/qwleague",
-               "tools/qwl_sounds.py", "tools/sounds", "tools/qwl_pack.py", "misc/effects/id1")
+               "tools/qwl_sounds.py", "tools/sounds", "tools/qwl_pack.py", "misc/effects/id1",
+               "misc/charsets/id1")
 PINNED_FROM = "release/pinned.from"
 
 
