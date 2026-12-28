@@ -174,6 +174,17 @@ Counts are as of this file's last edit.
   stay on, theirs left beside them as `.theirs`. Importing again puts it
   right.
 
+- **Only the configs an old start runs come along** (`StartExecs`): binds and
+  aliases written straight into an `autoexec.cfg`, an `exec` inside an alias or
+  an `if`, one of a path with a `\`, and one that loads a config itself aren't
+  brought, and nothing says so on the page. Until a SAVE, a `teamcolor` or
+  `enemycolor` in one takes at the import but not at a start: the engine loads
+  its config before it knows those commands.
+
+- **Their `pak.lst` isn't read:** the game here opens every pack in a folder, so
+  one they'd left off their list is on, and where two hold the same file the
+  folder's order says whose, not the list's.
+
 **Voice on the game server**
 - **A late packet of the last talk spurt** (`qwl_voice_wire.c`) starts a run of
   its own and shifts the new spurt's frame numbers by one; a packet more than

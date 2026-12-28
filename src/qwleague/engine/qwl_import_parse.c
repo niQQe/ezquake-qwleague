@@ -1,11 +1,13 @@
 /*
-The import's parsers of what other programs wrote, where a player's old
-ezQuake is found from — see qwl_import_internal.h. Pure (nothing of the
-engine's): the tests build it against the stub engine.
+The import's parsers: of what other programs wrote, where a player's old
+ezQuake is found from, and of that Quake's own scripts, what they run at its
+start — see qwl_import_internal.h. Pure (nothing of the engine's): the tests
+build it against the stub engine.
 
-Everything here is outside data (the registry, Steam's files, the desktop's):
-a path comes out only absolute, with no control byte, and fitting, or not at
-all. A line is read up to its '\n', its '\r' dropped.
+Everything here is outside data (the registry, Steam's files, the desktop's,
+the player's): a path comes out only absolute, with no control byte, and
+fitting, or not at all; a script's file only within its allowlist. A line is
+read up to its '\n', its '\r' dropped.
 */
 
 #include "quakedef.h"
@@ -170,4 +172,141 @@ qbool QWLI_QwHandler(const char *text, size_t len, char *dst, size_t n)
 		return true;
 	}
 	return false;
+}
+
+// The next word of cmd from *at (moved past it), its quotes taken off, into
+// (dst, n). False, dst "", when there's none or it won't fit.
+static qbool Word(const char *cmd, size_t len, size_t *at, char *dst, size_t n)
+{
+	size_t start, k;
+	qbool quoted;
+	dst[0] = '\0';
+	while (*at < len && (cmd[*at] == ' ' || cmd[*at] == '\t')) (*at)++;
+	quoted = *at < len && cmd[*at] == '"';
+	if (quoted) (*at)++;
+	start = *at;
+	while (*at < len && (quoted ? cmd[*at] != '"' : cmd[*at] != ' ' && cmd[*at] != '\t' && cmd[*at] != '"')) (*at)++;
+	k = *at - start;
+	if (quoted && *at < len) (*at)++;
+	if (!k || k >= n) return false;
+	memcpy(dst, cmd + start, k);
+	dst[k] = '\0';
+	return true;
+}
+
+// How long line's first command is: up to a ';' outside quotes, a comment or
+// the end (*comment: it was a comment, the rest of the line is no command).
+static size_t CommandLength(const char *line, size_t len, qbool *comment)
+{
+	qbool quoted = false;
+	size_t i;
+	*comment = false;
+	for (i = 0; i < len; i++) {
+		if (line[i] == '"') quoted = !quoted;
+		if (quoted) continue;
+		if (line[i] == ';') break;
+		if (line[i] == '/' && i + 1 < len && line[i + 1] == '/') {
+			*comment = true;
+			break;
+		}
+	}
+	return i;
+}
+
+// Where a walk over a script's commands is (all 0 to start with).
+typedef struct {
+	const char *line;    // what's left of the line at hand (NULL: the next one's wanted)
+	size_t      left;
+	size_t      at;      // where the next line is
+} script_t;
+
+// The next command of the script (text, len), into *cmd (borrowed, *cmd_len
+// of it). False at the end.
+static qbool NextCommand(script_t *s, const char *text, size_t len, const char **cmd, size_t *cmd_len)
+{
+	qbool comment;
+	if (!s->line && !(s->line = NextLine(text, len, &s->at, &s->left))) return false;
+	*cmd = s->line;
+	*cmd_len = CommandLength(s->line, s->left, &comment);
+	if (comment || *cmd_len == s->left) s->line = NULL;
+	else {
+		s->line += *cmd_len + 1;   // (past the ';')
+		s->left -= *cmd_len + 1;
+	}
+	return true;
+}
+
+// Whether `exec name` has the whole start over again: a config the game loads by itself.
+static qbool StartsOver(const char *name)
+{
+	static const char *const starts[] = { "config", "autoexec", "default" };
+	const char *base = strrchr(name, '/');
+	size_t i, len;
+	base = base ? base + 1 : name;
+	for (i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+		len = strlen(starts[i]);
+		if (!strncasecmp(base, starts[i], len) && (!base[len] || !strcasecmp(base + len, ".cfg"))) return true;
+	}
+	return false;
+}
+
+// The config file `exec name` reads, into (dst, n). False when it isn't one
+// to run again (qwl_import_internal.h has the rule).
+static qbool ExecFile(const char *name, char *dst, size_t n)
+{
+	const char *base = strrchr(name, '/'), *ext;
+	size_t i;
+	base = base ? base + 1 : name;
+	ext = strrchr(base, '.');
+	for (i = 0; name[i]; i++) {
+		char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr(" ._/-", c))) return false;
+	}
+	if (!base[0] || base[0] == '.' || name[0] == '/' || strstr(name, "..") || (ext && strcasecmp(ext, ".cfg"))) return false;
+	return !StartsOver(name) && snprintf(dst, n, "%s%s", name, ext ? "" : ".cfg") < (int)n;
+}
+
+int QWLI_ScriptExecs(const char *text, size_t len, char (*out)[MAX_QPATH], int max)
+{
+	script_t s = { NULL };
+	const char *cmd;
+	char word[MAX_QPATH], file[MAX_QPATH];
+	size_t cmd_len, w;
+	int n = 0;
+	while (NextCommand(&s, text, len, &cmd, &cmd_len)) {
+		w = 0;
+		if (!Word(cmd, cmd_len, &w, word, sizeof(word)) || strcasecmp(word, "exec")) continue;
+		if (!Word(cmd, cmd_len, &w, word, sizeof(word)) || !ExecFile(word, file, sizeof(file))) continue;
+		if (n < max) strlcpy(out[n], file, sizeof(out[n]));
+		n++;
+	}
+	return n;
+}
+
+qbool QWLI_ScriptStartsOver(const char *text, size_t len)
+{
+	script_t s = { NULL };
+	const char *cmd;
+	char word[MAX_QPATH];
+	size_t cmd_len, w;
+	while (NextCommand(&s, text, len, &cmd, &cmd_len)) {
+		w = 0;
+		if (!Word(cmd, cmd_len, &w, word, sizeof(word))) continue;
+		if (!strcasecmp(word, "cfg_load")) return true;
+		if (!strcasecmp(word, "exec") && Word(cmd, cmd_len, &w, word, sizeof(word)) && StartsOver(word)) return true;
+	}
+	return false;
+}
+
+int QWLI_OnloadExecs(const char *text, size_t len, char (*out)[MAX_QPATH], int max)
+{
+	size_t at = 0, line_len, w;
+	const char *line;
+	char word[MAX_QPATH], onload[1024] = "";   // (as long as a command line gets)
+	while ((line = NextLine(text, len, &at, &line_len)) != NULL) {
+		w = 0;
+		if (!Word(line, line_len, &w, word, sizeof(word)) || strcasecmp(word, "cl_onload")) continue;
+		Word(line, line_len, &w, onload, sizeof(onload));   // ("" when there's none: the last one stands)
+	}
+	return QWLI_ScriptExecs(onload, strlen(onload), out, max);
 }

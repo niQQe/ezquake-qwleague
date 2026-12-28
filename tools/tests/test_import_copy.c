@@ -10,7 +10,9 @@ what's there, their config.cfg now coming as imported.cfg beside the one
 here, and the first's config load still owed;
 a frame mid-copy loses nothing owed; FIND sees an install in a usual place and never the game folder; the browse
 lists folders and knows the Quake ones. Over another Quake's files, theirs win
-when asked to, what would hide them moved out of the way whole.
+when asked to, what would hide them moved out of the way whole. Teamsays kept
+in files of their own come too, and run with the config brought; a charset comes
+from wherever a Quake keeps one.
 */
 
 #include "quakedef.h"
@@ -145,7 +147,7 @@ static void PickAndCopy(void)
 // What the file at rel in the game folder says ("" when it isn't there).
 static const char *Says(const char *rel)
 {
-	static char text[64];
+	static char text[256];
 	char path[MAX_OSPATH * 2];
 	size_t n = 0;
 	FILE *f;
@@ -215,6 +217,79 @@ static void ImportOverAnother(void)
 	CHECK(st.state == QWL_IMPORT_DONE && st.aside == 0 && st.failed == 0 && st.copied == 0 && st.linked == 0 && qwl_test_unloads == 1);
 }
 
+// Teamsays kept beside the config, as players have them: the files come, and
+// the config brought runs what their autoexec.cfg and cl_onload did.
+static void Teamsays(void)
+{
+	qbool want[QWL_IMPORT_KINDS] = { false };
+	const char *brought = "sensitivity 3\ncl_onload \"exec klan_tp2.cfg\""
+	                      "\n// Run at the start by the Quake this came from (its autoexec.cfg, its cl_onload)\n"
+	                      "cfg_save_aliases 1\ncfg_save_binds 1\n"
+	                      "exec \"tp_binds.cfg\"\nexec \"klan_tp2.cfg\"\n";
+	qwl_import_status_t st;
+	struct stat a;
+
+	Put(old, "qw/autoexec.cfg", "exec configs/config.cfg\nexec tp_binds.cfg\nexec round.cfg");
+	Put(old, "id1/autoexec.cfg", "exec shadowed.cfg\n");       // (qw's is the one the game finds)
+	Put(old, "qw/tp_binds.cfg", "bind c __dead\nexec tp_aliases.cfg");
+	Put(old, "qw/tp_aliases.cfg", "alias __dead\n");
+	Put(old, "qw/default.cfg", "unbindall\n");
+	Put(old, "qw/server.cfg", "hostname x\n");
+	Put(old, "qw/config.cfg", "an old one\n");
+	Put(old, "qw/round.cfg", "exec round2");                  // (would load the config again, and again)
+	Put(old, "ezquake/round2.cfg", "echo x; cfg_load config\n");
+	Put(old, "ezquake/klan_tp2.cfg", "alias klan\n");
+	Put(old, "ezquake/configs/config.cfg", "sensitivity 3\ncl_onload \"exec klan_tp2.cfg\"");
+	// one brought before the import knew of teamsays, theirs to the byte: replaced
+	Put(game, "ezquake/configs/imported.cfg", "sensitivity 3\ncl_onload \"exec klan_tp2.cfg\"");
+	want[QWL_IMPORT_CONFIGS] = true;
+
+	CHECK(QWL_Import_Pick(old));
+	st = Await(QWL_IMPORT_SCANNING);
+	CHECK(st.files[QWL_IMPORT_CONFIGS] == 7);                  // config, lan, qw's three, ezquake's two: none that runs itself
+	CHECK(QWL_Import_Copy(want, true));
+	st = Await(QWL_IMPORT_COPYING);
+	QWL_Import_Frame();
+	CHECK(st.state == QWL_IMPORT_DONE && st.failed == 0);
+	CHECK(!strcmp(Says("qw/tp_binds.cfg"), "bind c __dead\nexec tp_aliases.cfg") && !strcmp(Says("qw/tp_aliases.cfg"), "alias __dead\n"));
+	CHECK(There("ezquake/klan_tp2.cfg", &a) && !There("qw/config.cfg", &a));
+	CHECK(!There("qw/autoexec.cfg", &a) && !There("id1/autoexec.cfg", &a) && !There("qw/default.cfg", &a) && !There("qw/server.cfg", &a));
+	CHECK(!strcmp(Says("ezquake/configs/imported.cfg"), brought));
+	CHECK(!strcmp(Says("ezquake/configs/config.cfg"), "sensitivity 3\n"));   // the client's own: as it was
+
+	// again: all of it here already
+	CHECK(QWL_Import_Copy(want, true));
+	st = Await(QWL_IMPORT_COPYING);
+	QWL_Import_Frame();
+	CHECK(st.state == QWL_IMPORT_DONE && st.copied == 0 && st.aside == 0 && st.failed == 0);
+}
+
+// A charset, wherever a Quake keeps one: a loose picture, a pack of either
+// kind, the wad's.
+static void Charsets(void)
+{
+	static const char *const from[] = {
+		"qw/textures/charsets/mine.png", "ezquake/textures/charsets/mine-cyr.tga", "id1/textures/charsets/sub/mine.png",
+		"qw/pak0.pak", "ezquake/pak0.pak", "qw/fonts.pk3", "qw/gfx.wad", "ezquake/gfx.wad", "id1/gfx.wad", "id1/gfx/conchars-cyr.lmp"
+	};
+	const int n = sizeof(from) / sizeof(from[0]);
+	qbool want[QWL_IMPORT_KINDS] = { false };
+	qwl_import_status_t st;
+	int i;
+
+	for (i = 0; i < n; i++) Put(old, from[i], from[i]);
+	Put(old, "qw/maps.wad", "a mapper's");
+	want[QWL_IMPORT_TEXTURES] = want[QWL_IMPORT_HUD] = want[QWL_IMPORT_PACKS] = true;
+	CHECK(QWL_Import_Pick(old));
+	Await(QWL_IMPORT_SCANNING);
+	CHECK(QWL_Import_Copy(want, true));
+	st = Await(QWL_IMPORT_COPYING);
+	QWL_Import_Frame();
+	CHECK(st.state == QWL_IMPORT_DONE && st.failed == 0);
+	for (i = 0; i < n; i++) CHECK_STR(Says(from[i]), from[i]);
+	CHECK(!Says("qw/maps.wad")[0]);
+}
+
 static void FindAndList(void)
 {
 	qwl_import_dir_t dirs[QWL_IMPORT_DIRS];
@@ -259,6 +334,8 @@ int main(void)
 	QWL_Import_Init();
 	PickAndCopy();
 	ImportOverAnother();
+	Teamsays();
+	Charsets();
 	FindAndList();
 	return QWL_TEST_END();
 }

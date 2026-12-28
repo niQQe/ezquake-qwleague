@@ -16,14 +16,14 @@ qwl_import.c. Its page is IMPORT (pages/qwl_page_import.c).
 
 typedef enum {
 	QWL_IMPORT_GAME,       // id1's paks (pak0, pak1): always brought
-	QWL_IMPORT_CONFIGS,    // ezquake/configs (their config.cfg the client's own, or imported.cfg beside one)
+	QWL_IMPORT_CONFIGS,    // ezquake/configs (their config.cfg the client's own, or imported.cfg beside one), the .cfg files an exec finds
 	QWL_IMPORT_SKINS,
 	QWL_IMPORT_TEXTURES,
 	QWL_IMPORT_MODELS,
 	QWL_IMPORT_SOUNDS,
-	QWL_IMPORT_HUD,        // gfx, particles, locs
+	QWL_IMPORT_HUD,        // gfx, gfx.wad (the original charset), particles, locs
 	QWL_IMPORT_MAPS,
-	QWL_IMPORT_PACKS,      // .pk3 packs
+	QWL_IMPORT_PACKS,      // .pk3 packs, and qw's and ezquake's .pak
 	QWL_IMPORT_DEMOS,      // demos and screenshots: off unless picked
 	QWL_IMPORT_KINDS
 } qwl_import_kind_t;
@@ -88,7 +88,9 @@ qbool QWL_Import_Pick(const char *path);
 // filesystem is reloaded and the video restarted (QWL_Import_Frame: what's
 // drawn from the new files loaded again). Their config.cfg becomes the client's own when there's none here, put on with
 // the reload (config_on); beside one, it comes as imported.cfg and waits for
-// the player (cfg_load resets every setting). Never their autoexec.cfg.
+// the player (cfg_load resets every setting). Never their autoexec.cfg: the
+// configs it runs (teamsays ...), and their cl_onload's, are run at the end of
+// the config brought instead.
 // False when nothing's picked or a job is running.
 // Main thread.
 qbool QWL_Import_Copy(const qbool want[QWL_IMPORT_KINDS], qbool replace);

@@ -63,9 +63,9 @@ static const kind_text_t kind_text[QWL_IMPORT_KINDS] = {
 	[QWL_IMPORT_TEXTURES] = { "TEXTURES",        "World textures, charsets, crosshairs, HUD pictures." },
 	[QWL_IMPORT_MODELS]   = { "MODELS",          "Weapons, items, players." },
 	[QWL_IMPORT_SOUNDS]   = { "SOUNDS",          "Every sound you've changed." },
-	[QWL_IMPORT_HUD]      = { "HUD AND EFFECTS", "gfx, particles, locs." },
+	[QWL_IMPORT_HUD]      = { "HUD AND EFFECTS", "gfx, particles, locs, the original charset." },
 	[QWL_IMPORT_MAPS]     = { "MAPS",            "Downloaded maps, with their lits and locs." },
-	[QWL_IMPORT_PACKS]    = { "PK3 PACKS",       "Texture and model packs." },
+	[QWL_IMPORT_PACKS]    = { "PACKS",           "Your pk3 and pak files: textures, models, charsets." },
 	[QWL_IMPORT_DEMOS]    = { "DEMOS",           "Demos and screenshots. Often big: off unless you want them." },
 };
 
