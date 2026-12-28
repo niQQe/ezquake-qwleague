@@ -19,7 +19,7 @@ typedef struct {
 	char   kind[40], title[120], body[240];
 	qbool  read;
 	double created_at;
-	int    match_id;                   // match_invalidated: its report, 0 = none
+	int    match_id;                   // match_invalidated, match_comment: its report, 0 = none
 	char   tournament[64], tslug[64];  // the tournament it's about, "" = none (a slug: letters, digits, - and _)
 	double scheduled_at;               // *_match_scheduled: kickoff, 0 = none
 	int    session_id;                 // *_match_ready: the lobby, 0 = none

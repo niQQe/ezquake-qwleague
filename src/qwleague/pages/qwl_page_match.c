@@ -42,11 +42,15 @@ void MatchReport_Open(int id)
 	else Page_Go(TAB_MATCH);
 }
 
-// Opened from elsewhere (Page_Open): `arg` the report's id.
+// Opened from elsewhere (Page_Open): `arg` the report's id, "<id> comments"
+// on its thread.
 static void MatchReport_OpenAt(const char *arg)
 {
+	const char *at = strchr(arg, ' ');
 	int id;
-	if (QWL_ParseInt(arg, 1, INT_MAX, &id)) MatchReport_Open(id);
+	if (!QWL_ParseInt(arg, 1, INT_MAX, &id)) return;
+	MatchReport_Open(id);
+	if (at && !strcmp(at + 1, "comments")) mr_tab = MR_COMMENTS;
 }
 
 static void MatchRep_Back(void)

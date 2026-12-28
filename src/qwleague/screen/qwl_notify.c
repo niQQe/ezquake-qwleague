@@ -84,6 +84,7 @@ static const struct { const char *kind, *label, *icon; int tone; qbool asks; } n
 	{ "prac_challenge_expired",        "PRACTICE",      "icon-schedule", TONE_NEUTRAL, false },
 	{ "prac_aborted",                  "PRACTICE",      NULL,            TONE_LOSS,    false },
 	{ "match_invalidated",             "MATCH",         "icon-restart",  TONE_GOLD,    false },
+	{ "match_comment",                 "MATCH",         "icon-feedback", TONE_NEUTRAL, false },
 	{ "match_called_off",              "MATCH",         "icon-alert",    TONE_LOSS,    false },   // (told as it happens: no toast, Nt_Told)
 	{ "match_forfeit",                 "MATCH",         "icon-alert",    TONE_GOLD,    false },
 	{ "achievement_granted",           "ACHIEVEMENT",   "icon-star",     TONE_GOLD,    false },
@@ -198,11 +199,14 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_LOBBY, NT_WEB } nt_dest_t;
+typedef enum {
+	NT_NOWHERE, NT_REPORT, NT_COMMENTS, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_LOBBY, NT_WEB
+} nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "match_invalidated")) return n->match_id > 0 ? NT_REPORT : NT_NOWHERE;
+	if (!strcmp(n->kind, "match_comment")) return n->match_id > 0 ? NT_COMMENTS : NT_NOWHERE;
 	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
 	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
 	if (!strcmp(n->kind, "dm")) return n->peer_id ? NT_CHAT : NT_NOWHERE;
@@ -219,6 +223,7 @@ static void Nt_Follow(const qwl_notif_t *n)
 {
 	switch (Nt_Dest(n)) {
 		case NT_REPORT:     Page_Open(TAB_MATCH, va("%d", n->match_id)); break;
+		case NT_COMMENTS:   Page_Open(TAB_MATCH, va("%d comments", n->match_id)); break;
 		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
 		case NT_TOURNAMENT:   // (a challenge to you: INFORMATION, where YOUR MATCHES answers it)
 			if (!strcmp(n->kind, "tournament_challenge")) Page_Open(TAB_TOURN, va("%s information", n->tslug));
