@@ -214,6 +214,28 @@ void MrAddLine(qwl_mr_player_t *o, const qwl_mr_player_t *p)
 	o->quad += p->quad; o->pent += p->pent; o->ring += p->ring;
 }
 
+// Where p sits in the series' everyone (s): found by who they are, or first
+// seen, added with who they are and their figures from nothing; -1 when the
+// table's full.
+static int MrSeriesSeat(qwl_mr_map_t *s, const qwl_mr_player_t *p)
+{
+	qwl_mr_player_t *q;
+	int j;
+	for (j = 0; j < s->player_count; j++) if (!strcasecmp(MrWho(&s->players[j]), MrWho(p))) return j;
+	if (j >= QWL_MR_PLAYERS) {
+		QWL_TableFull("a series' players (QWL_MR_PLAYERS)", QWL_MR_PLAYERS);
+		return -1;
+	}
+	q = &s->players[s->player_count++];
+	strlcpy(q->name, p->name, sizeof(q->name));
+	strlcpy(q->username, p->username, sizeof(q->username));
+	strlcpy(q->avatar, p->avatar, sizeof(q->avatar));
+	strlcpy(q->frame, p->frame, sizeof(q->frame));
+	strlcpy(q->cover, p->cover, sizeof(q->cover));
+	q->team = p->team;
+	return j;
+}
+
 // The series as one map: everyone who played any of it on the side they
 // played (the report's own list is its last map's, a bot there sideless),
 // their lines added up, their rating the mean of their maps' (the brain's rule
@@ -225,8 +247,8 @@ const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
 	TRANSIENT static qwl_mr_series_t cache;
 	TRANSIENT static int cache_id = -1, cache_gen = -1;
 	qwl_mr_map_t *s = &cache.all;
-	float rs[QWL_MR_PLAYERS];
-	int rn[QWL_MR_PLAYERS], i, k, j;
+	float rs[QWL_MR_PLAYERS] = { 0 };
+	int rn[QWL_MR_PLAYERS] = { 0 }, i, k, j;
 	if (M->id == cache_id && M->gen == cache_gen) return &cache;
 	cache_id = M->id;
 	cache_gen = M->gen;
@@ -237,20 +259,8 @@ const qwl_mr_series_t *MrSeries(const qwl_matchrep_t *M)
 		for (k = 0; k < m->player_count; k++) {
 			const qwl_mr_player_t *p = &m->players[k];
 			MrAddLine(&cache.side[p->team], p);   // (0..2: the parser's QWLA_JSide)
-			for (j = 0; j < s->player_count && strcasecmp(MrWho(&s->players[j]), MrWho(p)); j++) ;
-			if (j == s->player_count) {   // first seen: who they are, their figures from nothing
-				qwl_mr_player_t *q = &s->players[j];
-				if (j >= QWL_MR_PLAYERS) continue;
-				strlcpy(q->name, p->name, sizeof(q->name));
-				strlcpy(q->username, p->username, sizeof(q->username));
-				strlcpy(q->avatar, p->avatar, sizeof(q->avatar));
-				strlcpy(q->frame, p->frame, sizeof(q->frame));
-				strlcpy(q->cover, p->cover, sizeof(q->cover));
-				q->team = p->team;
-				rs[j] = 0;
-				rn[j] = 0;
-				s->player_count++;
-			}
+			j = MrSeriesSeat(s, p);
+			if (j < 0) continue;
 			MrAddLine(&s->players[j], p);
 			if (p->rating >= 0) { rs[j] += p->rating; rn[j]++; }
 		}

@@ -187,7 +187,7 @@ void QWL_API_Upcoming(qwl_upcoming_t *out);
 // A match report: GET /api/matches/<id> — the series (or the single map of a
 // legacy match), every map's scoreboard from the KTX report, the awards.
 #define QWL_MR_MAPS    5
-#define QWL_MR_PLAYERS 8
+#define QWL_MR_PLAYERS 16   // a series' everyone: a fixture's subs swap in between maps (a 4on4's 8, five a side and more)
 typedef struct {
 	char  name[40], username[40], avatar[32], frame[32], cover[32];
 	int   team, frags, deaths, suicides, tk, given, taken, ew;
