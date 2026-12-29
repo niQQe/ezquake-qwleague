@@ -269,7 +269,9 @@ static void Ch_Messages(qwl_rect_t list, const qwl_chat_thread_t *th, qwl_scroll
 	}
 	UI_ClipEnd();
 	PopAlpha(o);
-	if (scroll->pos < scroll->max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
+	// (by where it's headed, not where it is: a new message glides it down to
+	// the foot, and that glide isn't scrolled up)
+	if (scroll->to < scroll->max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
 }
 
 // The foot: a note when what's sent or said may not arrive, the field, SEND,

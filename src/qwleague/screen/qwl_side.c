@@ -178,7 +178,7 @@ int Side_Key(qwl_sidepanel_t *s, int key)
 
 void Side_Shade(const qwl_sidepanel_t *s, qwl_rect_t list)
 {
-	if (s->scroll.pos < s->scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
+	if (s->scroll.to < s->scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
 }
 
 qbool Side_Changed(int seen[2], int gen, qbool mock, int mock_gen)

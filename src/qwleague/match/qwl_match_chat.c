@@ -297,7 +297,7 @@ static void Lc_List(qwl_rect_t list, const qwl_room_chat_t *r, float dt)
 		y += lc_h[i];
 	}
 	UI_ClipEnd();
-	if (lc_scroll.pos < lc_scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - LC_SHADE_H, list.w, LC_SHADE_H), "shade-bottom", 0.8f);
+	if (lc_scroll.to < lc_scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - LC_SHADE_H, list.w, LC_SHADE_H), "shade-bottom", 0.8f);
 }
 
 // ---------------------------------------------------------------------------
