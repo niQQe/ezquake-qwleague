@@ -492,6 +492,7 @@ does: a file per tab and a private `qwl_page_<name>.h` for what they share.
 | `tools/qwl_pack.py` | Packs the baked art into the pk3s a release ships (`qwleague/*.pk3`, *Our art* below); `package` runs it. `--one` packs one folder: ezQuake's effect images (`misc/effects`), its charsets (`misc/charsets`). |
 | `tools/package-linux.sh` | The Linux client as an AppImage (`dist/QWLeague-<arch>.AppImage`, *Running it* below): the build, our art beside it, its libraries, `tools/linux/`'s `AppRun`, menu entry and icon; and the Linux release's files beside it (`dist/qwleague-client-linux-<arch>`: the art, `LICENSE.txt`, `ezquake/fragfile.dat`), and the libraries it bundles, where each came from (`dist/qwleague-libs-<arch>.txt`: their sources, `tools/linux/lib-sources.sh`). CI's `appimage` job runs it on Debian stable, without our art but with the shareware `pak0.pak` (`release/pinned.json`'s `id1/`, fetched from the bucket by its sha256). |
 | `tools/qwl_release.py` | Publishes a release (*Updates* below): a package's files to the client-files bucket (`files/<sha256>`, only what isn't there), its manifest to the API (dev unless `--api` says), and the package's own index, `qwleague_install.json`; `--pin` uploads what isn't in the repo (our art, `id1/`) and pins it in `release/pinned.json`, `--pinned` takes it from there (CI's); `--setup` puts a download at its fixed link (the installer, the AppImage); `--keep` what a release keeps beside it, once: its source, its libraries' sources, its programs unstripped. |
+| `tools/qwl_sign.py` | Signs our Windows programs (Authenticode, *Signing* below) with the certificate in SimplySign Desktop, through Windows' own `signtool` from WSL. |
 | `tools/setup/` | QWLeague Setup (`build.sh` → `dist/QWLeague-Setup.exe`): the Windows installer, one window in the client's look: a layered window (its own rounded card and shadow, `UpdateLayeredWindow`) drawn in software each frame (`qwl_setup_gfx.c`: a 32-bit canvas, smooth blits at any size, opacity and turn, rounded fills, text as images), a carousel of the features on its left (`qwl_setup_show.c`: five animated slides from `tools/setup/art/`, the rank-up and the bracket among them), the steps on its right (`qwl_setup_draw.c`: where it goes and the shortcuts, the download's size and the room free, the progress, PLAY or CLOSE when done: nothing starts by itself). Installs per user (`%LOCALAPPDATA%\QWLeague` by default; never Program Files) the API's newest release, read with the client's own parser and checked file by file with its SHA-256 (`qwl_update_parse.c`, `qwl_sha256.c`), the index written last so the updater takes over; then the Start menu (and desktop) shortcut, an uninstall entry and itself as `uninstall.exe`, which removes what the index names (the player's own, `qw`, `ezquake`, `id1`, `qwleague` and the settings files, only when they say; never anything else in the folder). WinHTTP (loaded from System32 at run time, as every DLL it loads: none is ever picked up from the folder it's run from), no other library but jansson; built outside cmake against the cross-build's vcpkg. CI builds it for the branch's API and `qwl_release.py --setup` puts it at `dl.qwleague.com/setup/[dev/]QWLeague-Setup.exe`, only when it changed: the build is byte-for-byte the same for the same code (no link timestamp), so the file stays the same and Windows' SmartScreen trust in it can build. |
 | `release/pinned.json` | What releases take that isn't in the repo (each file's path, sha256, size): our art (`qwleague/*.pk3`) and the Quake we ship (`id1/`: the shareware `pak0.pak`, id's licence for it, `ezquake-effects.pk3`, `ezquake-charsets.pk3`). Written by `qwl_release.py --pin` when they change, committed, with `release/pinned.from` (what they were made from: `qwl_check`'s *pinned*). |
 | `tools/qwl_theme.py` | `app.css` tokens -> `src/qwleague/generated/qwl_theme.h`. |
@@ -777,6 +778,26 @@ and `release/pinned.from`: the next push releases it. `release/pinned.from`
 is what that pin was made from (the art and sound sources in the repo);
 `qwl_check` fails a change to them that isn't pinned since, so new art or a
 new sound can't reach `dev` without reaching players.
+
+**Signing.** Windows shows who a signed program is from, and trust in the
+signer carries to the next version; an unsigned one starts over with each
+build, and Windows 11's Smart App Control may block it. A new signature
+doesn't end SmartScreen's warning at once: that takes downloads. The
+certificate is Certum's (bought through My-SSL), its key in their cloud, so
+signing is by hand, not CI's: log in to SimplySign Desktop on Windows, then
+from WSL, after `tools/package-win.sh` (it strips the exe, which breaks a
+signature) and `tools/setup/build.sh`:
+
+    tools/qwl_sign.py --name "<the certificate's name>" \
+        dist/qwleague-client-win64/ezquake-qwleague.exe dist/QWLeague-Setup.exe
+
+then `tools/qwl_release.py` as ever, with `--signed` for the client: it
+refuses an exe that isn't signed. Sign the installer only when it changed:
+each signing makes a new file, and `--setup` doesn't put the same program
+twice. CI's installer and exe aren't signed. Its installer never replaces a
+signed one: the signed one stays, and the run warns when CI's is newer. Its
+exe does go out unsigned, so with `QWL_RELEASE_PROD` on, prod's client is
+unsigned from the first such release on.
 
 **The source, the GPL's offer.** The client is ezQuake's, so GPL v2: each
 release's job first puts the source it's built from in the bucket,

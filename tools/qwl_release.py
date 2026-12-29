@@ -35,7 +35,11 @@ links it: setup/QWLeague-Setup.exe and setup/QWLeague-x86_64.AppImage for
 prod, the same under setup/dev/ for dev; cached briefly, as it's replaced. Only
 when it changed (its sha256, kept with it): the build is byte-for-byte the
 same for the same code, and an installer that stays the same file builds
-Windows' trust in it (SmartScreen counts a file's runs).
+Windows' trust in it (SmartScreen counts a file's runs). A signed installer
+(tools/qwl_sign.py) stays until another signed one replaces it: the same
+program signed again (each signing makes a new file) isn't put, nor is an
+unsigned one (CI's), with a warning when it's a newer program (--force: put
+either). --signed refuses a release with a Windows program that isn't signed.
 
 --keep puts what a release keeps beside it, once (immutable: one already
 there isn't put again): the source it's built from (git archive of its
@@ -68,6 +72,8 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+
+import qwl_sign
 
 INDEX = "qwleague_install.json"   # the install's own index: not a file of the release
 IMMUTABLE = "public, max-age=31536000, immutable"   # files/<sha256>: by content, never changes
@@ -108,6 +114,12 @@ def package_files(root):
     return files
 
 
+def signed_program(path):
+    """A signed Windows program's hash, whatever its signature (None: another file, or not signed)."""
+    prog = qwl_sign.program(path)
+    return prog[0] if prog and prog[1] else None
+
+
 class LocalStore:
     """A folder standing in for the bucket: files/<sha256> under it."""
     def __init__(self, root):
@@ -120,6 +132,11 @@ class LocalStore:
         """What's at key, by its sha256 (None: nothing there)."""
         path = os.path.join(self.root, key)
         return sha256(path) if os.path.exists(path) else None
+
+    def signed_program(self, key):
+        """The program signed at key, by qwl_sign.program's hash (None: nothing there, or not signed)."""
+        path = os.path.join(self.root, key)
+        return signed_program(path) if os.path.exists(path) else None
 
     def put(self, key, full, cache=IMMUTABLE, sha=None):
         dst = os.path.join(self.root, key)
@@ -153,20 +170,31 @@ class R2Store:
                 return False
             raise
 
-    def sha256_of(self, key):
-        """What's at key, by the sha256 put with it (None: nothing there, or put without one)."""
+    def _metadata(self, key):
+        """What was put with key's file ({}: nothing there, or put without any)."""
         from botocore.exceptions import ClientError
         try:
-            return self.s3.head_object(Bucket=self.bucket, Key=key).get("Metadata", {}).get("sha256")
+            return self.s3.head_object(Bucket=self.bucket, Key=key).get("Metadata", {})
         except ClientError as e:
             if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
-                return None
+                return {}
             raise
+
+    def sha256_of(self, key):
+        """What's at key, by the sha256 put with it (None: nothing there, or put without one)."""
+        return self._metadata(key).get("sha256")
+
+    def signed_program(self, key):
+        """The program signed at key, by the hash put with it (None: nothing there, or not signed)."""
+        return self._metadata(key).get("signed-program")
 
     def put(self, key, full, cache=IMMUTABLE, sha=None):
         extra = {"ContentType": "application/octet-stream", "CacheControl": cache}
         if sha:
             extra["Metadata"] = {"sha256": sha}
+            prog = signed_program(full)
+            if prog:
+                extra["Metadata"]["signed-program"] = prog
         self.s3.upload_file(full, self.bucket, key, ExtraArgs=extra)
 
 
@@ -257,6 +285,22 @@ def pin(package, out, store):
     print(f"{len(pinned)} files pinned in {out}: commit it, and {PINNED_FROM}")
 
 
+def keeps_signed(store, key, path):
+    """Whether the signed installer at key stays rather than path's file (said why): the same program, or not signed."""
+    there = store.signed_program(key)
+    prog = qwl_sign.program(path)
+    if not there or not prog:
+        return False
+    if prog[0] == there:
+        print(f"{path}: the program signed at {key} already, not put")
+        return True
+    if not prog[1]:
+        print(f"::warning::{path} isn't signed and {key}'s is: not put, players keep the older installer till a signed one "
+              "is (tools/qwl_sign.py)")
+        return True
+    return False
+
+
 def pinned_files(path, store):
     """The pinned list, each file checked to be in the bucket (--pin uploaded
     it): stops when one isn't."""
@@ -284,7 +328,9 @@ def main():
                     "source/<commit>.tar.gz, source/libs-<platform>-<key>.tar, symbols/<commit>/<name>; publish nothing")
     ap.add_argument("--env-file", help="read the keys from this file (KEY=value), e.g. ~/.config/qwleague/release.env")
     ap.add_argument("--dry-run", action="store_true", help="hash and list, upload and publish nothing")
-    ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart)")
+    ap.add_argument("--signed", action="store_true", help="refuse a release with a Windows program that isn't signed (tools/qwl_sign.py)")
+    ap.add_argument("--force", action="store_true", help="publish even while a match is under way (its players restart); "
+                    "with --setup, replace a signed installer whatever this one is")
     a = ap.parse_args()
     if a.env_file:
         read_env_file(a.env_file)
@@ -298,6 +344,8 @@ def main():
         sha = sha256(a.package)
         if store.sha256_of(a.setup) == sha:
             print(f"{a.package}: the same as {a.setup}'s, not put")
+            return
+        if not a.force and keeps_signed(store, a.setup, a.package):
             return
         store.put(a.setup, a.package, cache=BRIEF, sha=sha)
         print(f"{a.package} ({os.path.getsize(a.package) / 1e6:.1f} MB) put at {a.setup}")
@@ -322,6 +370,9 @@ def main():
 
     version = a.version or default_version()
     files = package_files(a.package)
+    unsigned = [f["path"] for f in files if a.signed and qwl_sign.program(f["_full"]) and not signed_program(f["_full"])]
+    if unsigned:
+        sys.exit("qwl_release: not signed (tools/qwl_sign.py): " + ", ".join(unsigned))
     pinned = []
     if a.pinned:
         if any(f["path"].startswith(PINNED_DIRS) for f in files):
