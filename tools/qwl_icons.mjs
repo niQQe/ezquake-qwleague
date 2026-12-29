@@ -57,6 +57,7 @@ const EXTRA = {
   eye2: S('<path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.9" fill="currentColor"/>'),
   flame: S('<path d="M8 2.5c.5 2 2.8 3 2.8 6a2.8 2.8 0 0 1-5.6 0c0-1.2.6-2 1.1-2.6.2 1 .7 1.4 1.2 1.6C7.2 6 7.4 4 8 2.5z"/>'),
   gear: S('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/><circle cx="8" cy="8" r="5.2"/>'),
+  power: S('<path d="M8 2v5.4"/><path d="M4.9 4.1a5 5 0 1 0 6.2 0"/>'),
   coin: S('<circle cx="8" cy="8" r="5.5"/><path d="M8 5v6M6 6.5h3a1 1 0 0 1 0 2H7a1 1 0 0 0 0 2h3"/>'),
   star: S('<path d="M8 2.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.4l-3.2 1.7.6-3.6L2.8 6l3.6-.5z"/>'),
   'star-fill': S('<path d="M8 2.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.4l-3.2 1.7.6-3.6L2.8 6l3.6-.5z"/>', 'fill="currentColor"'),   // a lead's (the match report's)

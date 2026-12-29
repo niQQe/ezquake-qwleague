@@ -511,6 +511,7 @@ void Menu_QWLeague_Draw(void)
 		Draw_NewsReader(dt);   // the patch notes, over any page
 		Offer_Draw();   // a raise of your max ping, offered while you search
 		Tell_OfferRefused();
+		Quit_Draw(dt);   // (under the ready check: a match found while it asks is seen)
 		Ready_Draw();
 		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
 		Notify_Draw(dt);
@@ -589,6 +590,7 @@ static void Activate(int id)
 	else if (Lobby_Click(id)) { /* the match's views: the lobby's vote or veto, its chat, the room's controls */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
+	else if (Quit_Click(id)) { /* the top bar's quit, and what it asks */ }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); Sound_Play(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
@@ -620,6 +622,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
 	if (!console_key && LobbyChat_Key(key, unichar)) return;   // the lobby's chat (ENTER opens it; open, it types)
 	if (!console_key && Ready_Key(key)) return;
+	if (!console_key && Quit_Key(key)) return;   // quitting asked: ESC no, ENTER yes
 	if (!console_key && Offer_Key(key)) return;   // a raise of your max ping offered: answered by a click only
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
@@ -632,12 +635,13 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	// ESC goes back, up to the landing page (a page's own views and places
-	// stepped into went back above); there, in a game, back to the game. It
-	// never opens the console: that's ` / ~ (the console's own ESC /
-	// togglemenu brings the screen back).
+	// stepped into went back above); there, in a game, back to the game, else
+	// it asks whether to quit. It never opens the console: that's ` / ~ (the
+	// console's own ESC / togglemenu brings the screen back).
 	if (key == K_ESCAPE) {
 		if (QWL_API_SignedIn() && tab != TAB_HOME) Page_Go(TAB_HOME);
 		else if (cls.state >= ca_active) { key_dest = key_game; m_state = m_none; }
+		else if (QWL_API_SignedIn()) Quit_Ask();
 		return;
 	}
 	if (console_key) {   // the console over the screen (after a map: over its views), which runs on under it; its toggle back to it

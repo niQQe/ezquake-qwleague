@@ -63,6 +63,7 @@ enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_FRIENDS, HIT_PATCHNOTES, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_QUIT, HIT_QUIT_YES, HIT_QUIT_NO,                // the top bar's quit; what it asks: QUIT, CANCEL
 	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
 	HIT_READY,                                          // the ready modal's button
 	HIT_DECLINE,                                        // ...and its DECLINE
@@ -394,6 +395,13 @@ extern float rp_vis;   // how much of its controls show (the pointer drawn with 
 void Replay_Mouse(const mouse_state_t *ms);
 qbool Replay_Key(int key, wchar unichar);
 void Draw_Replay(float dt);
+
+// ---- quitting (qwl_menu_shell.c): asked first, over any page, with what it
+// does to the search or match you're in
+void  Quit_Ask(void);         // the question up
+void  Quit_Draw(float dt);
+qbool Quit_Click(int id);     // the top bar's button, the question's
+qbool Quit_Key(int key);      // up: it owns the keyboard (ESC cancels, ENTER quits)
 
 // ---- the replay hand-off (qwl_handoff.c): a clip or map pressed, the modal
 // while its demo's fetched (or why it can't play), over any page

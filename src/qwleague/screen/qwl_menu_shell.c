@@ -1,6 +1,6 @@
 /*
 QWLeague screen — the shell: backdrop, top bar with PLAY, the sub-bar, the
-queue box, the offline strip, the footer.
+queue box, the offline strip, the footer; quitting, asked first.
 */
 
 #include "qwl_match.h"
@@ -25,8 +25,9 @@ queue box, the offline strip, the footer.
 #define TB_HOME_W SUBNAV_X                // the home block (the sub-bar starts at its edge)
 #define NAV_PX    19                      // the nav's type
 #define TB_AVATAR 40                      // your avatar on the bar, in a square cell the bar's height (even room round it)
-#define TB_GEAR_W 62                      // the account cluster's cells: settings...
-#define TB_CELL_W 58                      // ...the patch notes, the friends, the bell
+#define TB_QUIT_W 50                      // the account cluster's cells (this wide the nav's labels fit whole at 16:9): quit...
+#define TB_GEAR_W 50                      // ...settings...
+#define TB_CELL_W 48                      // ...the patch notes, the friends, the bell
 #define TB_ICON   22                      // ...their icons (the friends' a little bigger)
 #define TB_ICON_PALS 24
 #define TB_NAV_END 30                     // the nav stops this short of PLAY's wing end and of the account cluster
@@ -186,16 +187,22 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 }
 
 // The account cluster, laid right to left from the bar's right edge:
-// settings, the avatar, the patch notes, the friends, then the bell, each in
-// a cell on the bar itself. Each a nav cell like the nav's labels (the wash
+// quit, settings, the avatar, the patch notes, the friends, then the bell, each
+// in a cell on the bar itself. Each a nav cell like the nav's labels (the wash
 // under the pointer, the flash as it's pressed, the open one's filled, its
 // border growing along its foot). Returns where it begins.
 static float Draw_Account(void)
 {
 	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
-	qwl_rect_t gear = RCutRight(&row, TB_GEAR_W, 0), av = RCutRight(&row, TB_H, 0), notes = RCutRight(&row, TB_CELL_W, 0), pals = RCutRight(&row, TB_CELL_W, 0), bell = RCutRight(&row, TB_CELL_W, 0);
+	qwl_rect_t quit = RCutRight(&row, TB_QUIT_W, 0), gear = RCutRight(&row, TB_GEAR_W, 0), av = RCutRight(&row, TB_H, 0);
+	qwl_rect_t notes = RCutRight(&row, TB_CELL_W, 0), pals = RCutRight(&row, TB_CELL_W, 0), bell = RCutRight(&row, TB_CELL_W, 0);
 	qbool on;
 	int n;
+
+	UI_NavCell(quit, HIT_QUIT, false, UI_HoverK(HIT_QUIT));
+	UI_Pic(RCentered(quit, TB_ICON, TB_ICON), "icon-power", UI_Hover() == HIT_QUIT ? 1.0f : 0.75f);
+	if (UI_Hover() == HIT_QUIT) UI_Tooltip("QUIT");
+	UI_Region(HIT_QUIT, quit);
 
 	on = tab == TAB_SETTINGS || tab == TAB_SETUP;
 	UI_NavCell(gear, HIT_SETTINGS, on, UI_HoverK(HIT_SETTINGS));
@@ -821,4 +828,89 @@ float Footer_H(void)
 void Draw_Footer(void)
 {
 	Draw_SystemMessage(Rect(0, PAGE_BOTTOM, CW, FOOT_H), 40, CW - 40);
+}
+
+// ---------------------------------------------------------------------------
+// quitting: asked first (the top bar's button, ESC on HOME)
+
+#define QT_W    WP(460)   // its card this wide...
+#define QT_PX   WP(15)    // ...its words this big, their lines this tall
+#define QT_LINE WP(22)
+#define QT_GONE 0.5       // seconds not drawn (signed out, in the game): the question's gone, not waiting there for you
+TRANSIENT static struct { qbool up; float k; double drawn; } quit_ask;   // asked; how far in; last drawn (curtime)
+
+// What quitting does to what you're in the middle of (a match on is kept for
+// you a while: the client offers REJOIN as it starts).
+static const char *Quit_Says(void)
+{
+	switch (Match_QueueState()) {
+		case Q_IDLE:       break;
+		case Q_SEARCHING:  return "You're searching for a match. Quitting ends the search.";
+		case Q_FOUND:
+		case Q_READY:
+		case Q_CONNECTING:
+		case Q_LOBBY:      return "Your match is about to start. Quitting leaves the others waiting for you.";
+		case Q_INGAME:     return "You're in a match. Quitting leaves it: start QWLeague again right away to rejoin.";
+	}
+	return "QWLeague closes and you're back at your desktop.";
+}
+
+static qbool Quit_Asking(void)
+{
+	return quit_ask.up && curtime - quit_ask.drawn < QT_GONE;
+}
+
+void Quit_Ask(void)
+{
+	quit_ask.up = true;
+	quit_ask.drawn = curtime;
+	Sound_Play(QWL_SND_TICK);
+}
+
+void Quit_Draw(float dt)
+{
+	static const qwl_dialog_btn_t btn[] = { { HIT_QUIT_YES, "QUIT", BTN_PRIMARY }, { HIT_QUIT_NO, "CANCEL", BTN_MUTED } };
+	qwl_text_t t = TBody(QT_PX, COL_FG_2);
+	const char *say = Quit_Says();
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	if (curtime - quit_ask.drawn >= QT_GONE) {
+		quit_ask.up = false;
+		quit_ask.k = 0;
+	}
+	quit_ask.drawn = curtime;
+	quit_ask.k = UI_Ease(quit_ask.k, quit_ask.up ? 1.0f : 0.0f, dt, 12.0f);
+	if (quit_ask.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = QT_W;
+	d.h = UI_ParagraphHeight(t, QT_W - 2 * DIALOG_PAD, QT_LINE, say);
+	d.kicker = "QWLEAGUE";
+	d.title = "QUIT THE GAME?";
+	d.tone = COL_ACCENT;
+	d.shade = d.close = HIT_QUIT_NO;
+	d.btn = btn;
+	d.n_btn = (int)(sizeof(btn) / sizeof(btn[0]));
+	room = Dialog_Begin(&d, quit_ask.k);
+	UI_Paragraph(room.x, room.y, t, room.w, QT_LINE, say);
+	Dialog_End();
+}
+
+qbool Quit_Click(int id)
+{
+	if (id == HIT_QUIT) Quit_Ask();
+	else if (id == HIT_QUIT_NO) {
+		quit_ask.up = false;
+		Sound_Play(QWL_SND_BACK);
+	}
+	else if (id == HIT_QUIT_YES) Host_Quit();   // (not the quit command: cl_confirmquit would have it ask again)
+	else return false;
+	return true;
+}
+
+qbool Quit_Key(int key)
+{
+	if (!Quit_Asking() || key == K_MOUSE1 || key == K_MOUSE2) return false;
+	if (key == K_ESCAPE || key == K_BACKSPACE) Quit_Click(HIT_QUIT_NO);
+	else if (key == K_ENTER) Quit_Click(HIT_QUIT_YES);
+	return true;   // (the question up has the keys)
 }
