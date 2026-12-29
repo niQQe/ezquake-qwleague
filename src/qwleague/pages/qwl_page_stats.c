@@ -151,20 +151,18 @@ static qbool PS_Settled(qwl_ladder_state_t st)
 	return st == QWL_LADDER_READY || st == QWL_LADDER_FAILED;
 }
 
-// The category's leaders asked for (with the page, not after it); once it's
-// on show, the other categories' too, so picking one waits on its page only.
+// The category's leaders asked for (with the page, not after it): whether
+// they're all in. Only this category's: the leaders' cache holds
+// QWLA_CACHE_SLOTS, and the others' asked for ahead too took this one's slots
+// back before they came in, so a picked category's page was never shown.
 static qbool PS_AskLeaders(const qwl_stats_of_t *of)
 {
-	static qwl_pleader_t ahead[PS_CATS][PS_LEADS];   // (main thread: snapshots only to warm the cache, one each)
 	qbool all = true;
-	int i, c;
+	int i;
 	for (i = 0; i < PS_LEADS; i++) {
 		QWL_API_StatLeader(of, ps_cats[ps_cat].leads[i].st, &ps_lead[i]);
 		all &= PS_Settled(ps_lead[i].state);
 	}
-	if (ps_shown.state != QWL_LADDER_READY) return all;
-	for (c = 0; c < PS_CATS; c++)
-		for (i = 0; c != ps_cat && i < PS_LEADS; i++) QWL_API_StatLeader(of, ps_cats[c].leads[i].st, &ahead[c][i]);
 	return all;
 }
 
