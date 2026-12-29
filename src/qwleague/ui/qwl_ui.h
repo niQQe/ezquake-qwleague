@@ -120,6 +120,7 @@ void  UI_Circle(float cx, float cy, float r, color_t c);
 void  UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c);
 void  UI_Pic(qwl_rect_t r, const char *name, float alpha);          // gfx/qwl/<name>.png
 qbool UI_PicExists(const char *name);
+float UI_PicAspect(const char *name);   // its width by its height; 1 till it's in
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha);   // a live .md3, foot at (fx, fy)

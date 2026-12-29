@@ -260,23 +260,30 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 // QWLeague: images decoded off the main thread (qwl_picload.c). Our own
 // <path> (qwl_pack.c: its loose file or its archive, read with a FILE of its
 // own, so safe on a worker) as it is, a .png's AVIF beside it first (the
-// release packs its big pictures so: tools/qwl_pack.py; both decoders'
-// pixels are malloc's, Q_free's); *alpha: whether any pixel is see-through.
+// release packs its big pictures so: tools/qwl_pack.py), the .jpg beside it
+// when there's neither (a fetched trophy's: qwl_trophy.c); every decoder's
+// pixels are malloc's, Q_free's; *alpha: whether any pixel is see-through.
 byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 {
-	char avif[MAX_QPATH];
+	char other[MAX_QPATH];   // QWLeague: the AVIF's or the JPEG's name
 	size_t len = strlen(path);
+	qbool png = len > 4 && len < sizeof(other) && !strcmp(path + len - 4, ".png");
 	vfsfile_t *f;
-	byte *data = NULL;   // QWLeague: the AVIF's, else the PNG's
+	byte *data = NULL;   // QWLeague: the AVIF's, else the PNG's, else the JPEG's
 	int i;
 	// QWLeague: a .png's AVIF first
-	if (len > 4 && !strcmp(path + len - 4, ".png") && snprintf(avif, sizeof(avif), "%.*s.avif", (int)(len - 4), path) < (int)sizeof(avif)) {
-		data = QWL_Avif_Still(avif, w, h);
+	if (png && snprintf(other, sizeof(other), "%.*s.avif", (int)(len - 4), path) < (int)sizeof(other)) {
+		data = QWL_Avif_Still(other, w, h);
 	}
-	if (!data) {
-		if (!(f = QWL_Pack_OpenVFS(path))) return NULL;
-		if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	// QWLeague: ...then the .png itself, then its JPEG
+	if (!data && (f = QWL_Pack_OpenVFS(path)) != NULL) {
+		data = Image_LoadPNG(f, path, 0, 0, w, h);   // the decoder closes the file
 	}
+	else if (!data && png) {
+		snprintf(other, sizeof(other), "%.*s.jpg", (int)(len - 4), path);
+		if ((f = QWL_Pack_OpenVFS(other)) != NULL) data = Image_LoadJPEG(f, other, 0, 0, w, h);   // (...as this one does)
+	}
+	if (!data) return NULL;
 	*alpha = false;
 	for (i = 0; i < *w * *h; i++) {
 		if (data[i * 4 + 3] < 255) { *alpha = true; break; }

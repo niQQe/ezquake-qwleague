@@ -421,6 +421,65 @@ static void Parse_SessAchs(json_t *r, void *o)
 	}
 }
 
+// Whether s is exactly n lower-case hex digits.
+static qbool IsHex(const char *s, size_t n)
+{
+	return s && strlen(s) == n && strspn(s, "0123456789abcdef") == n;
+}
+
+// What each kind of trophy is made of (backend services/trophy_library.py
+// holds the same names and limits).
+#define MB(n) ((n) * 1024 * 1024)
+typedef struct { const char *name; int max_bytes; } trophy_part_t;
+static const trophy_part_t trophy_model[QWL_TROPHY_FILES] = {
+	{ "trophy.md3", MB(8) }, { "trophy.jpg", MB(8) }, { "trophy_norm.png", MB(24) }, { "trophy_spec.jpg", MB(8) }
+};
+static const trophy_part_t trophy_picture[1] = { { "still.png", MB(3) } };
+
+// A trophy's files (o: a row's "model" or "picture", which says kind) into t:
+// false, t of no kind, unless it's whole and every part is what it may be.
+static qbool Parse_Trophy(json_t *o, qwl_trophy_kind_t kind, qwl_trophy_t *t)
+{
+	const trophy_part_t *parts = kind == QWL_TROPHY_MODEL ? trophy_model : trophy_picture;
+	const char *key = json_string_value(json_object_get(o, "key"));
+	json_t *files = json_object_get(o, "files");
+	int i;
+	memset(t, 0, sizeof(*t));
+	t->id = QWLA_JInt(o, "id");
+	t->count = kind == QWL_TROPHY_MODEL ? QWL_TROPHY_FILES : 1;
+	if (t->id <= 0 || !IsHex(key, sizeof(t->key) - 1)) return false;
+	strlcpy(t->key, key, sizeof(t->key));
+	for (i = 0; i < t->count; i++) {
+		json_t *f = json_object_get(files, parts[i].name);
+		const char *sha = json_string_value(json_object_get(f, "sha256"));
+		t->files[i].bytes = QWLA_JInt(f, "bytes");
+		if (!IsHex(sha, sizeof(t->files[i].sha256) - 1) || t->files[i].bytes <= 0 || t->files[i].bytes > parts[i].max_bytes) return false;
+		strlcpy(t->files[i].sha256, sha, sizeof(t->files[i].sha256));
+		strlcpy(t->files[i].name, parts[i].name, sizeof(t->files[i].name));
+	}
+	t->kind = kind;
+	return true;
+}
+
+// A relic's row: its own name, rarity and light, and its trophy's files.
+static void Parse_Relic(json_t *e, qwl_relic_t *out)
+{
+	static const char *const rarities[] = { "", "rare", "epic", "legendary" };   // qwl_relic_rarity_t's order
+	const char *rarity = json_string_value(json_object_get(e, "rarity")), *light = json_string_value(json_object_get(e, "light"));
+	int i;
+	QWLA_CopyStr(e, "relic_id", out->id, sizeof(out->id));
+	QWLA_CopyStr(e, "context", out->context, sizeof(out->context));
+	QWLA_CopyStr(e, "name", out->name, sizeof(out->name));
+	out->earned_at = (double)json_integer_value(json_object_get(e, "earned_at"));
+	out->rarity = QWL_RELIC_UNSET;
+	for (i = QWL_RELIC_RARE; rarity && i <= QWL_RELIC_LEGENDARY; i++) {
+		if (!strcmp(rarity, rarities[i])) out->rarity = (qwl_relic_rarity_t)i;
+	}
+	out->light = light && light[0] == '#' && IsHex(light + 1, 6) ? (int)strtol(light + 1, NULL, 16) : -1;
+	if (!Parse_Trophy(json_object_get(e, "model"), QWL_TROPHY_MODEL, &out->trophy))
+		Parse_Trophy(json_object_get(e, "picture"), QWL_TROPHY_PICTURE, &out->trophy);
+}
+
 static void Parse_Relics(json_t *r, void *o)
 {
 	qwl_relics_t *a = (qwl_relics_t *)o;
@@ -428,10 +487,7 @@ static void Parse_Relics(json_t *r, void *o)
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		if (a->count >= QWL_RELICS_MAX) { QWL_TableFull("relics (QWL_RELICS_MAX)", QWL_RELICS_MAX); break; }
-		QWLA_CopyStr(e, "relic_id", a->items[a->count].id, sizeof(a->items[0].id));
-		QWLA_CopyStr(e, "context", a->items[a->count].context, sizeof(a->items[0].context));
-		a->items[a->count].earned_at = (double)json_integer_value(json_object_get(e, "earned_at"));
-		a->count++;
+		Parse_Relic(e, &a->items[a->count++]);
 	}
 }
 

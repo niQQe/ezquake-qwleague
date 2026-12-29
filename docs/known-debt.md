@@ -29,7 +29,11 @@ Counts are as of this file's last edit.
     (`Result_SeriesOn`'s clinch and fixed series, `qwl_match_result.c`) and
     which mouse events the screen keeps from the engine
     (`Menu_QWLeague_Mouse_Event`, `qwl_screen.c`: a release kept leaves a
-    `+attack` held), since `match/` and `screen/` build only into the client.
+    `+attack` held), since `match/` and `screen/` build only into the client;
+    and the trophies' fetch (`Fetch_Job`, `FetchFile`, `Holds`,
+    `qwl_trophy.c`), tied to the download and the pools: its row's parser is
+    tested (`Trophies`, `TrophyHostile` in `test_api.c`), and the file hash
+    it checks with (`QWL_Sha256_File`, `test_sha256.c`).
 - **No format checking** on `Com_Printf` and `va` (upstream's, declared
   without the printf attribute), so `-Werror=format` checks none of their
   calls.
@@ -123,6 +127,11 @@ Counts are as of this file's last edit.
   `r_texture_load.c`, `r_draw.c`, `glc_framebuffer.c`, `settings_page.c`,
   `glm_framebuffer.c`. Every change site carries a `QWLeague` marker.
 
+- **Two "lower-case hex, this long" checks:** `HashOk` (`qwl_update_parse.c`,
+  64 digits) and `IsHex` (`qwl_api_players.c`, a trophy's key, hashes and
+  light). One beside `QWL_Hex` (`qwl_sha256.c`), both parsers calling it,
+  with the next change to the update's parser (it's fuzzed: rerun its corpus).
+
 - **Two "make the folders above a path" helpers:** `MakeDirs` (`qwl_install.c`,
   the game folder: owner-only, POSIX) and `QWLI_MakeParents` (`qwl_import_os.c`,
   what an import copies: 0755, both platforms). One with the mode as data
@@ -146,12 +155,15 @@ Counts are as of this file's last edit.
   string (17) made to match. The threat that counts, a copy of the session
   file, is closed (DPAPI).
 
-- **A broken PNG decoded on a picture worker prints from it:** upstream's
-  libpng handlers (`Image_PngErrorHandler` / `Image_PngWarningHandler`,
-  `image.c`) call `Com_Printf` / `Con_Printf`, which aren't thread-safe
-  (§15), when `R_DecodeImageFile` (`qwl_picload.c`'s workers) meets one.
-  No crash (the handler unwinds, the picture is none); a fix is upstream's
-  handler printing only on the main thread.
+- **A broken PNG or JPEG decoded on a picture worker prints from it:**
+  upstream's libpng handlers (`Image_PngErrorHandler` /
+  `Image_PngWarningHandler`, `image.c`) and `Image_LoadJPEG`'s checks (its
+  size, its components: a fetched trophy's `.jpg`) call `Com_Printf` /
+  `Con_Printf`, which aren't thread-safe (§15), when `R_DecodeImageFile`
+  (`qwl_picload.c`'s workers) meets one; both decoders allocate with
+  `Q_malloc` there too (§9: it ends the game where `malloc` would fail). No
+  crash (the handler unwinds, the picture is none); a fix is upstream's
+  decoders printing only on the main thread, and taking `malloc`.
 
 **Style, headers, logging**
 - **Accepted: the series' end's run is timed on `curtime`**

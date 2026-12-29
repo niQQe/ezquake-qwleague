@@ -46,7 +46,7 @@ the framebuffer (gl_framebuffer.c/.h).
 typedef char qwlm_formats_match[(QWLM_MDL_IDENT == IDPOLYHEADER && QWLM_MDL_VERSION == ALIAS_VERSION
                                  && QWLM_MD3_IDENT == MD3_IDENT && QWLM_NORMALS == NUMVERTEXNORMALS) ? 1 : -1];
 
-#define QWLM_MODELS     32     // loaded at once (SHOOTING's eight weapons, the players)
+#define QWLM_MODELS     80     // loaded at once (SHOOTING's eight weapons, the players; qwl_trophy.c's TROPHY_MAX, 48)
 #define QWLM_ATLAS_W    4096   // the offscreen atlas
 #define QWLM_ATLAS_H    2048
 
@@ -69,7 +69,7 @@ static qbool worker;      // it started (else models are read on the main thread
 // own preview's): our own .png (qwl_pack.c) are read off the main thread
 // (qwl_picload.c), so a model's first draw never stalls on its maps — it's
 // drawn once they're in.
-#define QWLM_TEXTURES   64
+#define QWLM_TEXTURES   96     // (ours, and three each for qwl_trophy.c's TROPHY_HELD)
 typedef enum { QWLM_TEX_LOADING, QWLM_TEX_IN, QWLM_TEX_NONE } qwlm_tex_state_t;
 typedef struct {
 	char name[MAX_QPATH];      // its path, no extension
@@ -233,6 +233,7 @@ static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char
 	int dir_len = slash ? (int)(slash - m->path) : 0;
 	char path[2][MAX_QPATH];
 	qwlm_tex_t *t;
+	int slot;
 
 	snprintf(path[0], sizeof(path[0]), "%s%s", surf->texture, suffix);
 	snprintf(path[1], sizeof(path[1]), "%.*s%s%s%s", dir_len, m->path, dir_len ? "/" : "", COM_SkipPath(surf->texture), suffix);
@@ -241,22 +242,25 @@ static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char
 			if (!strcmp(textures[i].name, path[c])) return i;
 		}
 	}
-	if (num_textures >= QWLM_TEXTURES) {
+	for (slot = 0; slot < num_textures && textures[slot].name[0]; ++slot) {}   // one let go (QWL_Model3D_Drop), else a new one
+	if (slot >= QWLM_TEXTURES) {
 		QWL_TableFull("model textures (QWLM_TEXTURES)", QWLM_TEXTURES);
 		return -1;
 	}
-	t = &textures[num_textures];
+	num_textures = max(num_textures, slot + 1);
+	t = &textures[slot];
 	memset(t, 0, sizeof(*t));
 	t->state = QWLM_TEX_NONE;
 	strlcpy(t->name, path[0], sizeof(t->name));
 	t->mode = mode;
 	for (c = 0; c < 2; ++c) {
-		qbool png = QWL_Pack_Has(va("%s.png", path[c])), avif = QWL_Pack_Has(va("%s.avif", path[c]));   // (AVIF: a release's)
-		if ((png && !R_OldGammaBehaviour()) || (avif && !png)) {   // (old gamma: upstream's loader, its gamma; it can't read AVIF)
+		qbool png = QWL_Pack_Has(va("%s.png", path[c]));
+		qbool other = QWL_Pack_Has(va("%s.avif", path[c])) || QWL_Pack_Has(va("%s.jpg", path[c]));   // (a release's; a trophy's)
+		if ((png && !R_OldGammaBehaviour()) || (other && !png)) {   // (old gamma: upstream's loader, its gamma; it finds no other)
 			strlcpy(t->name, path[c], sizeof(t->name));
 			t->state = QWLM_TEX_LOADING;
 			TextureAsk(t, now);
-			return num_textures++;
+			return slot;
 		}
 	}
 	for (c = 0; c < 2 && t->state == QWLM_TEX_NONE; ++c) {
@@ -267,7 +271,17 @@ static int Texture(const qwlm_model_t *m, const qwlm_surface_t *surf, const char
 			TextureFilter(t->tex);
 		}
 	}
-	return num_textures++;
+	return slot;
+}
+
+// Texture i let go, its slot free. One still loading is dropped as it comes
+// in (QWL_Model3D_TextureIn finds no one asking).
+static void TextureDrop(int i)
+{
+	if (i < 0 || i >= QWLM_TEXTURES) return;
+	if (R_TextureReferenceIsValid(textures[i].tex)) R_DeleteTexture(&textures[i].tex);
+	memset(&textures[i], 0, sizeof(textures[i]));
+	textures[i].state = QWLM_TEX_NONE;
 }
 
 void QWL_Model3D_TextureIn(const char *file, texture_ref tex)
@@ -284,7 +298,7 @@ void QWL_Model3D_TextureIn(const char *file, texture_ref tex)
 			return;
 		}
 	}
-	if (R_TextureReferenceIsValid(tex)) R_DeleteTexture(&tex);   // asked for before a vid_restart: no one's now
+	if (R_TextureReferenceIsValid(tex)) R_DeleteTexture(&tex);   // asked for before a vid_restart, or let go since: no one's now
 }
 
 // The texture to bind for textures index i (invalid: none).
@@ -659,6 +673,50 @@ static int PoseBones(const qwlm_model_t *m, const qwl_model_pose_t *pose, float 
 	return m->num_bones;
 }
 
+// Whether a model other than m draws texture i (Texture shares one by its
+// name, across models): it isn't let go then.
+static qbool TextureShared(int i, const qwlm_model_t *m)
+{
+	int k, s;
+	if (i < 0) return false;
+	for (k = 0; k < num_models; ++k) {
+		const qwlm_model_t *o = &models[k];
+		if (o == m || ModelState(o) != QWLM_READY) continue;   // (one a worker has asked for none)
+		for (s = 0; s < o->num_surfaces; ++s) {
+			const qwlm_surface_t *surf = &o->surfaces[s];
+			if (surf->skin_tex == i || (surf->maps && (surf->tex == i || surf->norm == i || surf->spec == i))) return true;
+		}
+	}
+	return false;
+}
+
+// Texture i of model m let go, unless another model draws it too.
+static void TextureDropOf(int i, const qwlm_model_t *m)
+{
+	if (!TextureShared(i, m)) TextureDrop(i);
+}
+
+void QWL_Model3D_Drop(const char *path)
+{
+	qwlm_model_t *m;
+	int i, s;
+	if (restart_seen != vid_restart_count) return;   // (they went with the restart: ModelFind clears the table)
+	for (i = 0; i < num_models && strcmp(models[i].path, path); ++i) {}
+	if (i == num_models || ModelState(&models[i]) != QWLM_READY) return;
+	m = &models[i];
+	for (s = 0; s < m->num_surfaces; ++s) {
+		qwlm_surface_t *surf = &m->surfaces[s];
+		if (!surf->maps) continue;
+		TextureDropOf(surf->tex, m);
+		TextureDropOf(surf->norm, m);
+		TextureDropOf(surf->spec, m);
+		TextureDropOf(surf->skin_tex, m);
+		surf->tex = surf->norm = surf->spec = surf->skin_tex = -1;
+		surf->skin[0] = 0;   // (a skin asked for again is loaded again)
+		surf->maps = false;
+	}
+}
+
 void QWL_Model3D_Prefetch(const char *path)
 {
 	qwlm_model_t *m;
@@ -862,6 +920,10 @@ qbool QWL_Model3D_Draw(const char *path, int width, int height, const qwl_model_
 #else // classic renderer only: there's no 3D picture, the caller draws its fallback
 
 void QWL_Model3D_Prefetch(const char *path)
+{
+}
+
+void QWL_Model3D_Drop(const char *path)
 {
 }
 

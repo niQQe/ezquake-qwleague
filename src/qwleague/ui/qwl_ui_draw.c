@@ -602,6 +602,12 @@ qbool UI_PicExists(const char *name)
 	return e && e->loading;
 }
 
+float UI_PicAspect(const char *name)
+{
+	const mpic_t *p = PicFor(name);
+	return p && p->width > 0 && p->height > 0 ? (float)p->width / p->height : 1.0f;
+}
+
 
 // The engine's line takes neither the overall alpha nor our colour
 // compensation: both go into its colour here, as every other primitive has them.

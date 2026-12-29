@@ -56,7 +56,8 @@ marked `QWLeague` where it sits:
   server (`ezquakesv`) builds the same `fs.c` and `vfs_os.c` without our
   hooks, as upstream has them.
   `r_texture_load.c`'s `R_DecodeImageFile` reads through `QWL_Pack_OpenVFS`,
-  a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`)
+  a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`), its `.jpg`
+  when there's neither (a fetched trophy's, `qwl_trophy.c`)
   (*Our art* and *Running it* below).
 - **Whose account a player is:** `sv_user.c`'s `shortinfotbl` has `*qwl_id`,
   so the server passes on to every client, stream and demo what our KTX sets
@@ -309,7 +310,7 @@ src/qwleague/
 | `qwl_import_os.c`, `qwl_import_internal.h` | ...the operating system's part: folders walked (any case: Steam's `ID1/PAK0.PAK`) and listed, files shared, the room free, and where an ezQuake may be: Windows the `qw://` handler, one running, Steam, GOG, installed programs, the usual folders on each drive; Linux and BSD the `qw://` handler (`mimeapps.list` → `.desktop` → `Exec=`), `/proc`, Steam, the usual folders; macOS Steam and the usual folders. |
 | `qwl_import_parse.c` | ...the parsers of what other programs wrote (a command line's program, Steam's `libraryfolders.vdf`, a `.desktop`, a `mimeapps.list`), with nothing of the engine's, so they're tested and fuzzed on their own. |
 | `qwl_install.c` / `.h` | Where the client ships (read-only: its exe's folder, a bundle's Resources) and where the player's game folder is (writable; *Running it* below), the client's own home in it, the Quake we ship, and the engine's temporary files (in `%TEMP%` on Windows). |
-| `qwl_pack.c` / `.h` | Our own art, readable from any thread: `<basedir>/qwleague`'s pk3s, their directories read once at start into a fixed index, and its loose files (*Our art* below). |
+| `qwl_pack.c` / `.h` | Our own art, readable from any thread: `<basedir>/qwleague`'s pk3s, their directories read once at start into a fixed index, and its loose files (*Our art* below); and the trophies fetched from the site, looked for only in `<basedir>/qwl-cache` (`qwl_trophy.c`). |
 | `qwl_pack_parse.c`, `qwl_pack_internal.h` | The pk3s' parser (the end record, the central directory, each file's local header), with nothing of the engine's, so it's tested and fuzzed on its own. |
 | `qwl_picload.c`, `qwl_stream.c`, `qwl_text.c` | Pictures and model textures loaded in the background, animated covers streamed like video, FreeType glyphs rasterised on first draw (*Loading* below). |
 | `qwl_model3d.c` / `.h`, `src/glsl/qwl_model.*.glsl` | Live 3D models for the UI (*3D models*): loading, joining to the GPU's buffers, drawing. |
@@ -317,7 +318,8 @@ src/qwleague/
 | `qwl_orb.c` / `.h` | Orb mode's orb (KTX `k_orb`, sent as `progs/s_light.spr` with all three colour effects): a crackling white charge in QMB particles (a white sphere, thin arcs spinning round it on tilted orbits, redrawn on the orb each frame, bolts that strike nearby surfaces and spark), a flickering white rocket-sized light (`r_rocketlight`, `gl_rl_globe`), no trail, its hum kept on it, a shimmering lens round it (`qwl_warp.c`); its burst when it runs out stuck (flash, shockwaves, bolts to the walls, sparks, a ring that bends the picture); a player's teleport out to it, plain at both ends for whoever's watching: where they left (the room lit, the picture twisted shut and left shaking for a second or two, bolts and sparks drawn in, their shape left standing in light, embers rising off it), where they land, beamed in (a thin pillar of lightning struck down onto them, light run up through their body, a ring over the floor, the picture bulged out once, in the teleport fog's place; for the others only: the one who landed sees none of it, the fog neither); `qwl_orb_mock teleport|arrive|burst` plays the leaving, the landing or the burst in front of you. |
 | `qwl_orb_hud.c` | The HUD's `orb` element (`hud_orb_*`, registered from `hud_common.c`'s `HUD_Init`): placed, scaled and moved like any other with `scr_newhud 1`, and drawn over the classic status bar too (`hud.c`'s `HUD_Draw` calls `QWL_Orb_HudClassic` with `scr_newhud 0`; `hud.h` declares upstream's `HUD_DrawObject` for it). A still round badge (`gfx/qwl/orb-hud.png` and its ring's `orb-ring.png`, `tools/qwl_orb_icon.py`): a red disc with the orb on it in white, lit when it's ready (popping once as it comes ready), greyed once it's thrown and on its cooldown, ringed while the thrown orb is stuck by its time left, draining; under it, small, the key bound to `cmd orb` (UNBOUND, red, with none); only while the server has orb mode on. |
 | `qwl_warp.c` / `.h` | Warps in the game's 3D view, held or timed at a point in the world: each frame the ones in sight are projected to the screen and the 3D view is copied and drawn back bent round them (a lens, a ripple, a pinch), only while one is up. |
-| `qwl_sha256.c` / `.h` | SHA-256 (whole, or as pieces come), base64url and hex: the sign-in's PKCE challenge, the update's files checked, a chat message's id. |
+| `qwl_trophy.c` / `.h` | The trophies tournaments give, from the site's library: each one's files fetched the first time a trophy room shows it, checked against the SHA-256s its row gives, kept in `<game folder>/qwl-cache` (safe to delete), and the textures of all but the last few let go. |
+| `qwl_sha256.c` / `.h` | SHA-256 (whole, as pieces come, or a file's), base64url and hex: the sign-in's PKCE challenge, the update's and the trophies' files checked, a chat message's id. |
 | `qwl_update.c` / `.h` | The client keeping itself up to date (*Updates* below): at start, once, a job asks the API for the newest release; newer, its changed files fetched (`qwl_download.c`), each checked against the release's hash, and staged as `<file>.new`, the index last; the next start puts them in place before anything's mounted (`QWL_Update_Apply`, from `fs.c`). Every release is required: the install's version goes with every request (`X-QWL-Client`), a 426 or a `client_release` event asks again (`QWL_Update_Frame`): a newer one found then locks the client behind a dialog, fetched when the player says (`QWL_Update_Go`); once it's in the client restarts itself. |
 | `qwl_update_parse.c`, `qwl_update_internal.h` | ...the release's parser (the API's manifest and the install's index are one JSON), to the API's own rules: paths that stay in the game folder, real hashes, an https `files_base`. Nothing of the engine's, so it's tested and fuzzed on its own. |
 | **generated/** | `qwl_theme.h` (`tools/qwl_theme.py`), `qwl_catalog.h` / `.c` (`tools/qwl_catalog.mjs`), `qwl_anims.h` / `.c`, `qwl_avatars.h` / `.c`, `qwl_facets.h` / `.c` (`tools/qwl_assets.py`), `qwl_font.h` / `.c` (`tools/qwl_charset.py`): a table declared `extern` in the header, defined once in the `.c`; `qwl_orb_stage.h` (`tools/qwl_orb_stage.py`): defines only, the eye THE ORB's stage was drawn from. |
@@ -589,6 +591,12 @@ UI_Model(fx, fy, h, "progs/relics/beta-tester.md3", yaw, pitch, zoom, light, lit
   (commit those), the game folder and `dist/`; the zip's files are kept in `D:\qwl-models\source\<dir>\<name>\`.
   ~15 s with a GPU. A relic then needs `model = true` in `relic_defs`
   (`qwl_page_profile_relics.c`); any other page calls `UI_Model`.
+- **A tournament's trophy** needs none of that, nor a new client: an admin drops
+  Meshy's export (its FBX zip, an `.fbx` or a `.glb`) in the site's admin
+  (Trophies), the browser makes the same four files (the colour and shine as
+  `.jpg`), and `qwl_trophy.c` fetches them. The
+  site draws it with this shader's own body (`frontend/src/lib/three/trophyShader.ts`
+  in the web repo): change the look here and copy it there.
 - **The splash's logo** isn't a Meshy model: `tools/blender/qwl_logo3d.py`
   builds it from the site's logo SVG (`frontend/static/qwl-logo-anim.svg`),
   bakes the pieces coming together as its frames, and writes a pale-steel

@@ -131,6 +131,42 @@ static void Lists(void)
 	CHECK(find.count == Len("find", "items", QWL_FIND_MAX));
 }
 
+// Relic it against its row e of the fixture: its name, rarity and light as
+// sent, and its trophy (a model's, else a flat one's, else none) with its id,
+// key and every file's size and hash.
+static void Trophy(json_t *e, const qwl_relic_t *it)
+{
+	static const char *const rarity_names[] = { "", "rare", "epic", "legendary" };   // qwl_relic_rarity_t's order
+	const char *name = json_string_value(json_object_get(e, "name")), *rarity = json_string_value(json_object_get(e, "rarity"));
+	const char *light = json_string_value(json_object_get(e, "light"));
+	json_t *model = json_object_get(e, "model"), *pic = json_object_get(e, "picture"), *o = model ? model : pic;
+	int i;
+	CHECK_STR(it->name, name ? name : "");
+	CHECK(!strcmp(rarity_names[it->rarity], rarity ? rarity : ""));
+	CHECK(it->light == (light ? (int)strtol(light + 1, NULL, 16) : -1));
+	CHECK(it->trophy.kind == (model ? QWL_TROPHY_MODEL : pic ? QWL_TROPHY_PICTURE : QWL_TROPHY_NONE));
+	if (!o) return;
+	CHECK(it->trophy.id == QWLA_JInt(o, "id"));
+	CHECK_STR(it->trophy.key, json_string_value(json_object_get(o, "key")));
+	CHECK(it->trophy.count == (model ? QWL_TROPHY_FILES : 1));
+	for (i = 0; i < it->trophy.count; i++) {
+		json_t *f = json_object_get(json_object_get(o, "files"), it->trophy.files[i].name);
+		CHECK(f && it->trophy.files[i].bytes == QWLA_JInt(f, "bytes"));
+		CHECK_STR(it->trophy.files[i].sha256, json_string_value(json_object_get(f, "sha256")));
+	}
+}
+
+// The fixture's relics against the JSON itself, each with its trophy.
+static void Trophies(const qwl_relics_t *r)
+{
+	json_t *f = Fixture("relics"), *e;
+	size_t i;
+	json_array_foreach(json_object_get(f, "items"), i, e) {
+		if ((int)i < r->count) Trophy(e, &r->items[i]);
+	}
+	json_decref(f);
+}
+
 static void Player(void)
 {
 	static qwl_profile_t prof;
@@ -151,6 +187,7 @@ static void Player(void)
 	GET(QWL_API_Relics(who, &relics));
 	READY(relics);
 	CHECK(relics.count == Len("relics", "items", QWL_RELICS_MAX));
+	Trophies(&relics);
 	GET(QWL_API_ProfileSeasonMatches(who, 5, &pm));
 	READY(pm);
 	CHECK(pm.count == Len("user_matches", "items", QWL_SEASON_MATCHES));
@@ -160,6 +197,53 @@ static void Player(void)
 static void Answer(const char *s)
 {
 	Fake_Answer(s, strlen(s));
+}
+
+#define SHA64 "9b130392ca16dc8f212d673f6d25c8dcf7bce684743411a44733943b8b8a6d18"
+// A relic whose flat trophy has this id, key, size and hash.
+#define RELIC(id, key, bytes, sha) "{\"items\":[{\"relic_id\":\"gold-medal\",\"light\":\"#12345g\",\"rarity\":\"mythic\"," \
+	"\"picture\":{\"id\":" id ",\"key\":\"" key "\",\"files\":{\"still.png\":{\"bytes\":" bytes ",\"sha256\":\"" sha "\"}}}}]}"
+
+// A trophy is fetched by its id, key, sizes and hashes, and kept in a folder
+// its key names: any of them not what it should be and there's no trophy, the
+// relic hanging as its medal; nor a light or a rarity that isn't one.
+static void TrophyHostile(void)
+{
+	static const struct { const char *answer; qbool taken; } cases[] = {
+		{ RELIC("7", "0123456789abcdef", "100", SHA64), true },
+		{ RELIC("0", "0123456789abcdef", "100", SHA64), false },
+		{ RELIC("\"7\"", "0123456789abcdef", "100", SHA64), false },
+		{ RELIC("7", "../../../qwl.cfg", "100", SHA64), false },
+		{ RELIC("7", "0123456789ABCDEF", "100", SHA64), false },
+		{ RELIC("7", "0123456789abcde", "100", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "0", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "3145729", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "-1", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "100", "9b13"), false },
+		{ "{\"items\":[{\"relic_id\":\"gold-medal\",\"model\":{\"id\":7,\"key\":\"0123456789abcdef\",\"files\":"
+		  "{\"trophy.md3\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"}}}}]}", false },   // (its maps missing)
+	};
+	static const char whole_model[] = "{\"items\":[{\"relic_id\":\"gold-medal\",\"model\":{\"id\":7,\"key\":\"0123456789abcdef\","
+		"\"files\":{\"trophy.md3\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"},\"trophy.jpg\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"},"
+		"\"trophy_norm.png\":{\"bytes\":25165824,\"sha256\":\"" SHA64 "\"},\"trophy_spec.jpg\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"}}}}]}";
+	static qwl_relics_t relics;
+	char who[32];
+	int i;
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+		snprintf(who, sizeof(who), "trophy%d", i);
+		Answer(cases[i].answer);
+		GET(QWL_API_Relics(who, &relics));
+		READY(relics);
+		CHECK(relics.count == 1 && relics.items[0].light == -1 && relics.items[0].rarity == QWL_RELIC_UNSET);
+		CHECK((relics.items[0].trophy.kind == QWL_TROPHY_PICTURE) == cases[i].taken);
+		CHECK((relics.items[0].trophy.kind == QWL_TROPHY_NONE) != cases[i].taken);
+	}
+	Answer(whole_model);   // a model's four files, its normal map at its cap: taken whole
+	GET(QWL_API_Relics("trophy-model", &relics));
+	READY(relics);
+	CHECK(relics.items[0].trophy.kind == QWL_TROPHY_MODEL && relics.items[0].trophy.count == QWL_TROPHY_FILES);
+	CHECK_STR(relics.items[0].trophy.files[2].name, "trophy_norm.png");
+	CHECK(relics.items[0].trophy.files[2].bytes == 25165824);
 }
 
 // A career's counts as the stats tab divides by them: one below zero held at
@@ -2123,6 +2207,7 @@ int main(int argc, char **argv)
 		Lists();
 		Player();
 		CareerHostile();
+		TrophyHostile();
 		TFixRounds();
 		LongSlug();
 		Placement();

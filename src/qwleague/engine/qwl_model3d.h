@@ -24,6 +24,7 @@ Meshy export by tools/qwl_model3d.py:
   progs/<dir>/<name>.png        colour (the look: paint, wear, the glows)
   progs/<dir>/<name>_norm.png   optional: object-space normals (rgb = xyz * 0.5 + 0.5)
   progs/<dir>/<name>_spec.png   optional: r = metal, g = roughness
+                                (each .png an .avif, or a fetched trophy's .jpg, instead)
   progs/<dir>/<name><skin>.png  optional: another look for a surface, its colour only
                                 (the pose's skin, e.g. warrior_helmet_red.png)
   progs/<dir>/<name>.rig        optional: a character's skeleton and its
@@ -85,6 +86,11 @@ qbool QWL_Model3D_Draw(const char *path, int width, int height, const qwl_model_
 // textures on their way (qwl_picload.c), so its first draw is instant. Until
 // they're in, QWL_Model3D_Draw draws nothing.
 void  QWL_Model3D_Prefetch(const char *path);
+
+// The textures of the model at `path` let go (its mesh stays), but for those
+// another model draws too: they load again if it's drawn again. One not
+// loaded: nothing. Main thread.
+void  QWL_Model3D_Drop(const char *path);
 
 // Once a frame: models read in the background joined in (their textures then
 // asked for, if prefetched).

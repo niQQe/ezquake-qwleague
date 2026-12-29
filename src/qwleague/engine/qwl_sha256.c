@@ -1,7 +1,8 @@
 /*
 SHA-256 (FIPS 180-4), unpadded base64url (RFC 4648 §5) and hex: what the sign-in's
-PKCE challenge needs (qwl_api_auth.c) and the updater's files are checked
-with (qwl_update.c, hashed as they download), where the OS's crypto isn't on
+PKCE challenge needs (qwl_api_auth.c) and the updater's and trophies' files
+are checked with (qwl_update.c, qwl_trophy.c: as they download, or a file
+already here), where the OS's crypto isn't on
 every platform we build for. Plain C with nothing of the engine's; its known-answer
 tests (FIPS's vectors, RFC 7636's appendix B) are tools/tests/test_sha256.c.
 */
@@ -9,7 +10,11 @@ tests (FIPS's vectors, RFC 7636's appendix B) are tools/tests/test_sha256.c.
 #include "qwl_sha256.h"
 
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#define SHA_FILE_PIECE ((size_t)1 << 16)   // a file hashed this much at a time
 
 static const uint32_t sha_k[64] = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -99,6 +104,35 @@ void QWL_Sha256(const unsigned char *msg, size_t len, unsigned char out[32])
 	QWL_Sha256_Init(&s);
 	QWL_Sha256_Update(&s, msg, len);
 	QWL_Sha256_Final(&s, out);
+}
+
+int64_t QWL_Sha256_File(const char *path, int64_t max, char hex[65])
+{
+	unsigned char digest[32], *buf;
+	qwl_sha256_t s;
+	int64_t total = 0;
+	size_t n;
+	int bad;
+	FILE *f;
+
+	hex[0] = '\0';
+	if (!(f = fopen(path, "rb"))) return -1;
+	if (!(buf = (unsigned char *)malloc(SHA_FILE_PIECE))) {
+		fclose(f);
+		return -1;
+	}
+	QWL_Sha256_Init(&s);
+	while (total <= max && (n = fread(buf, 1, SHA_FILE_PIECE, f)) > 0) {
+		QWL_Sha256_Update(&s, buf, n);
+		total += (int64_t)n;
+	}
+	bad = ferror(f);
+	fclose(f);   // (only read: nothing to lose)
+	free(buf);
+	if (bad) return -1;
+	QWL_Sha256_Final(&s, digest);
+	QWL_Hex(digest, sizeof(digest), hex);
+	return total;
 }
 
 void QWL_B64Url(const unsigned char *in, size_t n, char *out)

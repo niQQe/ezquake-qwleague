@@ -24,6 +24,7 @@ See qwl_host.h.
 #endif
 #include "qwl_pool.h"
 #include "qwl_stream.h"
+#include "qwl_trophy.h"
 #include "qwl_voice.h"
 #include "qwl_theme.h"
 
@@ -1103,7 +1104,8 @@ void QWL_Host_Init(void)
 	// animated cover). The API starts its own pool in QWL_API_Init.
 	QWL_Clip_Init();   // (its lock, before any job of its)
 	QWL_Import_Init();   // (...as the import's)
-	QWL_Update_Init();   // (...and the update's)
+	QWL_Update_Init();   // (...the update's)
+	QWL_Trophy_Init();   // (...and the trophies')
 	QWL_Orb_Init();
 	QWL_Config_Init();
 	QWL_Jobs_Start();

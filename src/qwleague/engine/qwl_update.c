@@ -79,7 +79,6 @@ extern char **environ;
 #define UPDATE_RETRY_S     30.0                      // a check the server asked for that failed: tried again after this
 #define UPDATE_ARGS        64                        // the command line a restart passes on, at most: arguments...
 #define UPDATE_ARGS_LEN    4096                      // ...and their characters
-#define UPDATE_HASH_PIECE  ((size_t)1 << 16)         // a file already here hashed this much at a time
 #define UPDATE_HANDED_OVER "QWL_HANDED_OVER"         // set for an AppImage started by HandOver: it doesn't again
 #ifdef QWL_HOT
 #define UPDATE_DEV_BUILD   1                         // a dev build (qwl_hot.c's exe): never updates
@@ -509,26 +508,10 @@ static void Unstage(const check_job_t *job, const qwlu_release_t *want, const in
 // one already here needn't be fetched. False too when it can't be read.
 static qbool Holds(const char *path, const qwlu_file_t *wf)
 {
-	unsigned char *buf, digest[32];
 	char got[65];
-	qwl_sha256_t sha;
 	struct stat st;
-	size_t got_n;
-	qbool ok;
-	FILE *f;
-	if (stat(path, &st) != 0 || (int64_t)st.st_size != wf->size || !(f = fopen(path, "rb"))) return false;
-	if (!(buf = (unsigned char *)malloc(UPDATE_HASH_PIECE))) {
-		fclose(f);
-		return false;
-	}
-	QWL_Sha256_Init(&sha);
-	while ((got_n = fread(buf, 1, UPDATE_HASH_PIECE, f)) > 0) QWL_Sha256_Update(&sha, buf, got_n);
-	QWL_Sha256_Final(&sha, digest);
-	QWL_Hex(digest, sizeof(digest), got);
-	free(buf);
-	ok = !ferror(f);
-	ok = fclose(f) == 0 && ok;
-	return ok && !strcmp(got, wf->sha256);
+	if (stat(path, &st) != 0 || (int64_t)st.st_size != wf->size) return false;   // (the wrong size: not read)
+	return QWL_Sha256_File(path, wf->size, got) == wf->size && !strcmp(got, wf->sha256);
 }
 
 // Of the n changed files of want (indices in changed), those not already

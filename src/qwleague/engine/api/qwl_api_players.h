@@ -165,14 +165,38 @@ typedef struct {
 } qwl_sachs_t;
 void QWL_API_SessionAchievements(int session_id, qwl_sachs_t *out);   // session_id <= 0: none
 
-// GET /api/user/<name>/relics — the trophy room, in the player's order.
+// A trophy from the site's library, as a relic's row gives it: what
+// qwl_trophy.c fetches it by. Checked by the parser: a key of 16 hex digits, a
+// kind's own files, all of them, each no bigger than one may be.
+#define QWL_TROPHY_FILES 4
+typedef enum { QWL_TROPHY_NONE, QWL_TROPHY_MODEL, QWL_TROPHY_PICTURE } qwl_trophy_kind_t;
+typedef struct { char name[16], sha256[65]; int bytes; } qwl_trophy_file_t;
+typedef struct {
+	qwl_trophy_kind_t kind;
+	int   id;              // its files are at /api/trophies/<id>/<name>
+	char  key[17];         // its own for good: a trophy's files never change
+	int   count;
+	qwl_trophy_file_t files[QWL_TROPHY_FILES];
+} qwl_trophy_t;
+
+// GET /api/user/<name>/relics — the trophy room, in the player's order. A
+// tournament's relic brings its own name ("": the catalog's) and, when an
+// admin picked a trophy for it, that one's rarity, light and files.
 #define QWL_RELICS_MAX 16
+typedef enum { QWL_RELIC_UNSET, QWL_RELIC_RARE, QWL_RELIC_EPIC, QWL_RELIC_LEGENDARY } qwl_relic_rarity_t;
+typedef struct {
+	char  id[32], context[96], name[64];
+	double earned_at;
+	qwl_relic_rarity_t rarity;   // UNSET: the catalog's
+	int   light;                 // 0xrrggbb, -1: its rarity's
+	qwl_trophy_t trophy;         // kind NONE: the catalog's art
+} qwl_relic_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char  key[96];
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   count;
-	struct { char id[32], context[96]; double earned_at; } items[QWL_RELICS_MAX];
+	qwl_relic_t items[QWL_RELICS_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_relics_t;
 void QWL_API_Relics(const char *username, qwl_relics_t *out);
