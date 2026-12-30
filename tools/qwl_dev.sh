@@ -112,11 +112,11 @@ hot_ui() {
 	(
 		cd "$MIRROR"
 		while IFS= read -r c; do
-			case "$c" in *"-shared -o"*) continue ;; esac
+			case "$c" in *" -shared "*) continue ;; esac   # the link: after them all
 			bash -c "$c" &
 		done < cmds
 		for p in $(jobs -p); do wait "$p" || ok=1; done
-		[ $ok = 0 ] && bash -c "$(grep -e '-shared -o' cmds)"
+		[ $ok = 0 ] && bash -c "$(grep -e ' -shared ' cmds)"
 	) > "$MIRROR/build.log" 2>&1 || ok=1
 	grep -E "error|warning: " "$MIRROR/build.log" | grep -v "Warray-bounds" | sed "s#$MIRROR/src/#src/#"
 	[ $ok = 0 ] || { echo "!! build failed — the client keeps the last good UI"; return 1; }
