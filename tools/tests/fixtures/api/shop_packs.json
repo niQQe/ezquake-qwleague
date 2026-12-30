@@ -18,6 +18,6 @@
    "cover-huge": 99999999999,
    "cover-an-id-far-too-long-for-any-item-there-is": 10
   },
-  "retired": []
+  "retired": ["frame-volt", "cover-8", 5, "cover-an-id-far-too-long-for-any-item-there-is"]
  }
 }

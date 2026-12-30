@@ -12,10 +12,13 @@ typedef struct {
 	int         price;     // Runes (first paint; the server decides)
 	int         featured;  // order in the featured set, -1 = not featured
 	int         animated;
-	int         legacy;    // the beta-era cover set
+	int         season;    // the season it came with, 0 = the beta-era covers
+	int         event;     // sold only while its event runs
+	double      inner;     // a frame's: its ring's inner edge, of its picture's width (0: not a frame)
 } qwl_item_t;
 
-#define QWL_CATALOG_COUNT 277
+#define QWL_CATALOG_COUNT 365
+#define QWL_CATALOG_SEASON 2   // the newest season with items: the shop's own
 extern const qwl_item_t qwl_catalog[QWL_CATALOG_COUNT];   // qwl_catalog.c
 
 #endif

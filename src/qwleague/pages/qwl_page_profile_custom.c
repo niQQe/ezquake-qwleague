@@ -49,22 +49,23 @@ static const char *const cu_kind_none[CU_KINDS] = { "DEFAULT PORTRAIT", "DEFAULT
 // AVATARS' first five). Item index i (CuItem): these first, then the catalog.
 #define CU_STARTERS 5
 static const qwl_item_t cu_starters[CU_STARTERS] = {
-	{ "default-1", "Recruit 1", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-2", "Recruit 2", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-3", "Recruit 3", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-4", "Recruit 4", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-5", "Recruit 5", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
+	{ "default-1", "Recruit 1", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-2", "Recruit 2", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-3", "Recruit 3", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-4", "Recruit 4", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-5", "Recruit 5", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
 };
 #define CU_ITEMS (CU_STARTERS + QWL_CATALOG_COUNT)
 
-// A kind's groups, as the Shop sorts them (a tier, the beta-era covers, or
+// A kind's groups, as the Shop sorts them (a tier, a season, the beta-era covers, or
 // the starter portraits or not); its list ends at the first without a label.
 #define CU_GROUPS 4   // a kind's groups at most
-typedef struct { const char *label, *tier; int legacy, starter; } qwl_cu_group_t;
+typedef struct { const char *label, *tier; int legacy, season, starter; } qwl_cu_group_t;   // (-1: either, any)
 static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
-	{ { "STARTER", NULL, -1, 1 }, { "SEASON 1", NULL, -1, 0 } },
-	{ { "PREMIUM", "premium", 0, -1 }, { "LIVING", "living", 0, -1 }, { "STATIC", "static", 0, -1 }, { "LEGACY", NULL, 1, -1 } },
-	{ { "SIGNATURE", "signature", -1, -1 }, { "STANDARD", "standard", -1, -1 }, { "BASIC", "basic", -1, -1 } },
+	{ { "STARTER", NULL, -1, -1, 1 }, { "SEASON 1", NULL, -1, -1, 0 } },
+	{ { "PREMIUM", "premium", 0, -1, -1 }, { "LIVING", "living", 0, -1, -1 }, { "STATIC", "static", 0, -1, -1 },
+	  { "LEGACY", NULL, 1, -1, -1 } },
+	{ { "SEASON 2", NULL, -1, 2, -1 }, { "SEASON 1", NULL, -1, 1, -1 } },
 };
 
 #define CU_TILES 128
@@ -145,7 +146,8 @@ static const qwl_item_t *CuItem(int i)
 static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 {
 	int starter = strncmp(it->id, "default-", 8) == 0;
-	if (g->legacy >= 0 && it->legacy != g->legacy) return false;
+	if (g->legacy >= 0 && (it->season == 0) != g->legacy) return false;
+	if (g->season >= 0 && it->season != g->season) return false;
 	if (g->starter >= 0 && starter != g->starter) return false;
 	return !g->tier || !strcmp(it->tier, g->tier);
 }

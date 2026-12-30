@@ -563,12 +563,14 @@ static void Events(void)
 // with something that isn't a whole number in range).
 static void ShopPrices(void)
 {
-	CHECK(QWL_API_Price("cover-7", 1) == 1);
+	CHECK(QWL_API_Price("cover-7", 1) == 1 && QWL_API_OnSale("cover-7"));
 	GET(QWL_API_Price("cover-7", 1));
 	CHECK(QWL_API_Price("cover-7", 1) == 3500 && QWL_API_Price("frame-volt", 1) == 12000 && QWL_API_Price("avatar-12", 1) == 2000);
 	CHECK(QWL_API_Price("cover-8", 1) == 1 && QWL_API_Price("cover-bad", 1) == 1 && QWL_API_Price("cover-neg", 1) == 1);
 	CHECK(QWL_API_Price("cover-huge", 1) == 1 && QWL_API_Price("cover-an-id-far-too-long-for-any-item-there-is", 1) == 1);
 	CHECK(QWL_API_Price(NULL, 7) == 7);
+	CHECK(QWL_API_OnSale("cover-7") && QWL_API_OnSale("avatar-12"));
+	CHECK(!QWL_API_OnSale("frame-volt") && !QWL_API_OnSale("cover-8") && !QWL_API_OnSale(NULL));   // retired; not on the list
 }
 
 // A purchase's answer is in the account's snapshot at once (owned, the

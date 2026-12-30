@@ -11,6 +11,7 @@ the play disc, the QWLR chip. See qwl_ui.c.
 #include "qwl_ui_internal.h"
 #include "qwl_host.h"
 #include "qwl_stream.h"
+#include "qwl_catalog.h"
 
 /*
 Buttons are flat and borderless: a solid fill, drawn as a nine-slice so it
@@ -67,13 +68,28 @@ static void Card_Cover(qwl_rect_t r, const char *cover)
 	UI_Stream(r, va("cover-%s", cv), 1.0f);
 }
 
-// A frame round the portrait pr at the web's FRAME_INNER (the portrait is 60%
-// of the frame): animated when streamed, else its still. False: none baked.
+// The box a frame's picture fills round the portrait pr: its ring's inner edge
+// on the portrait's (each ring sits at its own `inner` of its picture).
+#define FRAME_INNER 0.6f   // the web's, for a frame the catalog doesn't have
+static qwl_rect_t Frame_Box(qwl_rect_t pr, const char *frame)
+{
+	float inner = FRAME_INNER;
+	int i;
+	for (i = 0; i < QWL_CATALOG_COUNT; i++) {
+		if (qwl_catalog[i].kind != QWL_KIND_FRAME || strcmp(qwl_catalog[i].id, frame)) continue;
+		if (qwl_catalog[i].inner > 0) inner = (float)qwl_catalog[i].inner;
+		break;
+	}
+	return RCentered(pr, pr.w / inner, pr.h / inner);
+}
+
+// A frame round the portrait pr: animated when streamed, else its still.
+// False: none baked.
 static qbool Card_Frame(qwl_rect_t pr, const char *frame)
 {
 	qwl_rect_t fr;
 	if (!frame || strncmp(frame, "frame-", 6)) return false;
-	fr = RCentered(pr, pr.w / 0.6f, pr.w / 0.6f);
+	fr = Frame_Box(pr, frame);
 	if (UI_Stream(fr, frame, 1.0f)) return true;
 	if (!UI_PicExists(va("frames/%s", frame))) return false;   // not streamed (or still decoding): its still
 	UI_Pic(fr, va("frames/%s", frame), 1.0f);
@@ -284,10 +300,7 @@ float UI_Badge(float x, float y, float h, const char *str, color_t fg, const cha
 void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame)
 {
 	UI_Avatar(r, avatar, 1.0f);
-	if (frame && !strncmp(frame, "frame-", 6)) {
-		qwl_rect_t fr = RCentered(r, r.w / 0.6f, r.h / 0.6f);
-		if (!UI_Stream(fr, frame, 1.0f) && UI_PicExists(va("frames/%s", frame))) UI_Pic(fr, va("frames/%s", frame), 1.0f);
-	}
+	Card_Frame(r, frame);
 }
 
 // The round accent play button, swelling with hover weight k.

@@ -33,20 +33,32 @@ TRANSIENT static int    shop_show = -1;          // catalog index in the showroo
 TRANSIENT static int    shop_show_ci = -1;       // ...what it draws (kept while it fades out)...
 TRANSIENT static float  shop_show_k;             // ...how far in, 0..1
 
-qbool ShopF_Premium(const qwl_item_t *it)   { return it->kind == QWL_KIND_COVER && !strcmp(it->tier, "premium"); }
-qbool ShopF_Living(const qwl_item_t *it)    { return it->kind == QWL_KIND_COVER && !it->legacy && !strcmp(it->tier, "living"); }
-qbool ShopF_Static(const qwl_item_t *it)    { return it->kind == QWL_KIND_COVER && !it->legacy && !strcmp(it->tier, "static"); }
-static qbool F_Cover(const qwl_item_t *it)     { return it->kind == QWL_KIND_COVER && !it->legacy; }
-static qbool F_Plain(const qwl_item_t *it)     { return F_Cover(it) && !ShopF_Premium(it); }
-qbool ShopF_Legacy(const qwl_item_t *it)    { return it->kind == QWL_KIND_COVER && it->legacy; }
+// A cover of `season` in `tier`: the ones an event sells are a set of their own.
+static qbool F_CoverOf(const qwl_item_t *it, int season, const char *tier)
+{
+	return it->kind == QWL_KIND_COVER && it->season == season && !it->event && !strcmp(it->tier, tier);
+}
+
+qbool ShopF_Premium(const qwl_item_t *it)   { return F_CoverOf(it, QWL_CATALOG_SEASON, "premium"); }
+qbool ShopF_Living(const qwl_item_t *it)    { return F_CoverOf(it, QWL_CATALOG_SEASON, "living"); }
+qbool ShopF_Static(const qwl_item_t *it)    { return F_CoverOf(it, QWL_CATALOG_SEASON, "static"); }
+static qbool F_Living1(const qwl_item_t *it)   { return F_CoverOf(it, 1, "living"); }
+static qbool F_Static1(const qwl_item_t *it)   { return F_CoverOf(it, 1, "static"); }
+static qbool F_Event(const qwl_item_t *it)     { return it->kind == QWL_KIND_COVER && it->event; }
+qbool ShopF_Legacy(const qwl_item_t *it)    { return it->kind == QWL_KIND_COVER && !it->season; }
+// (an earlier season's premium covers have left the shop: only their owners see them, on their profile)
+static qbool F_Cover(const qwl_item_t *it)
+{
+	return it->kind == QWL_KIND_COVER && it->season && (strcmp(it->tier, "premium") || it->season == QWL_CATALOG_SEASON);
+}
 static qbool F_Frame(const qwl_item_t *it)     { return it->kind == QWL_KIND_FRAME; }
-qbool ShopF_Signature(const qwl_item_t *it) { return it->kind == QWL_KIND_FRAME && !strcmp(it->tier, "signature"); }
-qbool ShopF_StdFrame(const qwl_item_t *it)  { return it->kind == QWL_KIND_FRAME && !strcmp(it->tier, "standard"); }
-static qbool F_Basic(const qwl_item_t *it)     { return it->kind == QWL_KIND_FRAME && !strcmp(it->tier, "basic"); }
+qbool ShopF_NewFrame(const qwl_item_t *it)  { return F_Frame(it) && it->season == QWL_CATALOG_SEASON; }
+static qbool F_Frame1(const qwl_item_t *it)    { return F_Frame(it) && it->season == 1; }
 qbool ShopF_Avatar(const qwl_item_t *it)    { return it->kind == QWL_KIND_AVATAR; }
 
-static const shop_tier_t tiers_covers[] = { { "COVERS", F_Plain } };
-static const shop_tier_t tiers_frames[] = { { "SIGNATURE", ShopF_Signature }, { "STANDARD", ShopF_StdFrame }, { "BASIC", F_Basic } };
+static const shop_tier_t tiers_covers[] = { { "SEASON 2 LIVING", ShopF_Living }, { "SEASON 2", ShopF_Static },
+                                            { "SEASON 1 LIVING", F_Living1 }, { "SEASON 1", F_Static1 }, { "EVENTS", F_Event } };
+static const shop_tier_t tiers_frames[] = { { "SEASON 2", ShopF_NewFrame }, { "SEASON 1", F_Frame1 } };
 static const shop_tier_t tiers_avatars[] = { { "AVATARS", ShopF_Avatar } };
 static const shop_tier_t tiers_legacy[] = { { "LEGACY", ShopF_Legacy } };
 
@@ -71,7 +83,7 @@ static int Shop_TabOf(const qwl_item_t *it)
 {
 	if (it->kind == QWL_KIND_FRAME) return 2;
 	if (it->kind == QWL_KIND_AVATAR) return 3;
-	return it->legacy ? 4 : 1;
+	return it->season ? 1 : 4;
 }
 
 int Shop_Count(shop_filter_t want, int *owned)
@@ -179,7 +191,7 @@ float Shop_Native(float px)
 // One tile, the web shop's, the same for every kind: the product as a card
 // standing on a stage (a cover on the card itself, a frame or an avatar on a
 // plain plate), then its name, what it is, and the price, or IN YOUR
-// COLLECTION. Owned ones are tagged on the card. The season's premium
+// COLLECTION, or that it isn't for sale now. Owned ones are tagged on the card. The season's premium
 // covers are the web's brass tiles: a warm plate, a brass edge. Sizes are the
 // web's at its 229 wide tile (SHOP_TILE_W), scaled to this one. Under the
 // pointer, PREVIEW under its card: pressing it opens the showroom.
@@ -200,10 +212,14 @@ static void Draw_ShopTileMeta(qwl_rect_t r, float top, const qwl_item_t *it, flo
 	UI_Fill(Rect(r.x, top, r.w, 1), QWL_RGB(QWL_HEX_BORDER, 128));
 	UI_TextFit(x, y, nm, w, premium ? UI_Upper(it->name) : it->name);
 	y += 22 * s;
-	UI_TextFit(x, y, sub, w, va("%s  -  %s", kind, it->legacy ? "Legacy" : "Season 1"));
+	UI_TextFit(x, y, sub, w, va("%s  -  %s", kind, it->season ? va("Season %d", it->season) : "Legacy"));
 	y += 26 * s;
 	if (QWL_API_Owns(it->id)) {
 		UI_TextAt(x, y, TS(F_DISPLAY, 14 * s, 0.01f, COL_WIN), "In your collection");
+		return;
+	}
+	if (!QWL_API_OnSale(it->id)) {
+		UI_TextAt(x, y, TS(F_DISPLAY, 14 * s, 0.01f, COL_FG_DIM), "Not for sale");
 		return;
 	}
 	UI_Pic(Rect(x + 2 * s, y - 2 * s, 16 * s * QWL_RUNE_ASPECT, 16 * s), "rune", 1.0f);
@@ -300,6 +316,7 @@ static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *
 	if (st == QWL_ACT_OK || st == QWL_ACT_FAILED)
 		UI_TextBox(Rect(col.x, btn.y + btn.h + 10, col.w, 0), TBody(11, st == QWL_ACT_OK ? COL_WIN : COL_LOSS), HA_CENTER, VA_TOP, msg);
 	if (st == QWL_ACT_BUSY) UI_Button(HIT_SHBUY, btn, BTN_MUTED, "ONE MOMENT...", 0);
+	else if (!owned && !QWL_API_OnSale(it->id)) UI_ButtonOff(btn, "NOT FOR SALE");
 	else if (!owned && runes >= 0 && runes < price) UI_Button(HIT_SHRUNES, btn, BTN_MUTED, "GET MORE RUNES", 0);
 	else if (!owned)
 		UI_Button(HIT_SHBUY, btn, BTN_PRIMARY, shop_confirm ? va("CONFIRM  -  %s RUNES", FmtThousands(price)) : "BUY",
@@ -311,7 +328,8 @@ static void Show_Buy(qwl_rect_t col, float y, qwl_rect_t btn, const qwl_item_t *
 // What the showroom says an item is.
 static const char *Show_Blurb(const qwl_item_t *it)
 {
-	if (it->featured >= 0) return "Season 1 premium. Leaves the shop for good when the season ends.";
+	if (it->event) return "On sale only while its event is on. Yours for good once you have it.";
+	if (it->featured >= 0) return va("Season %d premium. Leaves the shop for good when the season ends.", it->season);
 	if (it->kind == QWL_KIND_COVER) return it->animated ? "A living cover: it moves behind your card everywhere it's shown."
 	                                                    : "Behind your card on the ladder, in lobbies and on your profile.";
 	if (it->kind == QWL_KIND_FRAME) return it->animated ? "Animated, round your portrait wherever your card is shown."
@@ -320,13 +338,15 @@ static const char *Show_Blurb(const qwl_item_t *it)
 }
 
 // Up to cap catalog indices passing want into out, in the grid's order: the
-// living covers first, then the rest, each in the catalog's; how many.
+// dearest first, else the catalog's; how many.
 static int Shop_Order(shop_filter_t want, int *out, int cap)
 {
-	int n = 0, pass, i;
-	for (pass = 0; pass < 2; pass++)
-		for (i = 0; i < QWL_CATALOG_COUNT && n < cap; i++)
-			if (want(&qwl_catalog[i]) && ShopF_Living(&qwl_catalog[i]) == !pass) out[n++] = i;
+	int n = 0, i, j;
+	for (i = 0; i < QWL_CATALOG_COUNT && n < cap; i++) {
+		if (!want(&qwl_catalog[i])) continue;
+		for (j = n++; j > 0 && qwl_catalog[out[j - 1]].price < qwl_catalog[i].price; j--) out[j] = out[j - 1];
+		out[j] = i;
+	}
 	return n;
 }
 
@@ -498,6 +518,7 @@ static void Vault_Button(qwl_rect_t b, int v, const qwl_item_t *it, qbool sel)
 	if (sel && st == QWL_ACT_BUSY) UI_Button(HIT_SHVAULT0 + v, b, BTN_MUTED, "ONE MOMENT...", 0);
 	else if (owned) UI_Button(HIT_SHVAULT0 + v, b, Item_Equipped(it) ? BTN_MUTED : BTN_PRIMARY, Item_Equipped(it) ? "EQUIPPED" : "EQUIP",
 	                          0.2f);
+	else if (!QWL_API_OnSale(it->id)) UI_ButtonOff(b, "NOT FOR SALE");
 	else if (runes >= 0 && runes < Shop_Price(it)) UI_Button(HIT_SHVAULT0 + v, b, BTN_MUTED, "GET RUNES", 0);
 	else if (sel && shop_confirm) UI_Button(HIT_SHVAULT0 + v, b, BTN_PRIMARY, "CONFIRM", 0.45f);
 	else UI_Button(HIT_SHVAULT0 + v, b, BTN_PRIMARY, "BUY", 0.2f);
@@ -598,16 +619,17 @@ static float Draw_ShopBand(qwl_rect_t at, shop_filter_t want, int *slot, float d
 	return VAULT_H + 22;
 }
 
-// The grid: the band (if the kind has one), then every tier under its title,
-// or the one chip picked.
+// The grid: the band (if the kind has one), then every tier under its title;
+// a chip picked, its tier alone.
 static float Draw_ShopGrid(float x, float y, float w, int *slot, float dt)
 {
 	const shop_cat_t *cat = &shop_cats[shop_tab - 1];
-	float h = cat->band ? Draw_ShopBand(Rect(x, y, w, 0), cat->band, slot, dt) : 0;
+	float h;
 	int t;
 
 	if (shop_tier > 0 && shop_tier <= cat->ntiers)
-		return h + Draw_ShopTier(Rect(x, y + h, w, 0), NULL, cat->tiers[shop_tier - 1].want, slot, dt);
+		return Draw_ShopTier(Rect(x, y, w, 0), NULL, cat->tiers[shop_tier - 1].want, slot, dt);
+	h = cat->band ? Draw_ShopBand(Rect(x, y, w, 0), cat->band, slot, dt) : 0;
 	for (t = 0; t < cat->ntiers; t++)
 		h += Draw_ShopTier(Rect(x, y + h, w, 0), cat->ntiers > 1 ? cat->tiers[t].label : NULL, cat->tiers[t].want, slot, dt);
 	return h;
@@ -679,9 +701,10 @@ static int Show_List(int ci, int *out)
 {
 	int page = Shop_TabOf(&qwl_catalog[ci]), n = 0, t;
 	const shop_cat_t *cat = &shop_cats[page - 1];
-	if (cat->band) n = Shop_Pick(cat->band, out, VAULT_MAX);
+	int only = page == shop_tab ? shop_tier - 1 : -1;   // the chip picked's tier (-1: all of them)
+	if (cat->band && only < 0) n = Shop_Pick(cat->band, out, VAULT_MAX);
 	for (t = 0; t < cat->ntiers; t++) {
-		if (page == shop_tab && shop_tier > 0 && shop_tier - 1 != t) continue;
+		if (only >= 0 && only != t) continue;
 		n += Shop_Order(cat->tiers[t].want, out + n, QWL_CATALOG_COUNT - n);
 	}
 	return n;
@@ -828,7 +851,7 @@ static void Shop_Overlay(float dt)
 	memset(&d, 0, sizeof(d));
 	d.w = 2 * DIALOG_PAD + SHOW_STAGE_W + SHOW_COL_GAP + SHOW_COL_W;
 	d.h = 2 * SHOW_PAD + SHOW_CARD_H + SHOW_LABEL_H;
-	d.kicker = va("%s  -  %s", it->featured >= 0 ? "SEASON 1 PREMIUM" : RarityName(it->rarity), ItemKindLabel(it));
+	d.kicker = va("%s  -  %s", it->featured >= 0 ? va("SEASON %d PREMIUM", it->season) : RarityName(it->rarity), ItemKindLabel(it));
 	d.title = UI_Upper(it->name);
 	d.tone = tone;
 	d.shade = HIT_SHOUT;
@@ -914,7 +937,7 @@ static void Draw_Shop(float dt)
 // the page
 
 // The action on item ci (the showroom's button, or a vault cover's): equip it
-// if it's yours; else, with too few Runes, the site's top-up; else arm, then
+// if it's yours; else, not for sale now, nothing; with too few Runes, the site's top-up; else arm, then
 // spend.
 static void Shop_Act(int ci)
 {
@@ -927,6 +950,7 @@ static void Shop_Act(int ci)
 		if (!Item_Equipped(it)) { Item_Equip(it); Sound_Play(QWL_SND_CONFIRM); }
 		return;
 	}
+	if (!QWL_API_OnSale(it->id)) return;
 	if (runes >= 0 && runes < Shop_Price(it)) { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); return; }
 	if (!shop_confirm) { shop_confirm = true; QWL_API_ActionClear(); Sound_Play(QWL_SND_TICK); }
 	else { shop_confirm = false; QWL_API_Buy(it->id); Sound_Play(QWL_SND_CONFIRM); }

@@ -140,12 +140,13 @@ static void Shop_Bought(shop_t *S, const char *body, size_t len)
 }
 
 // GET /api/shop/packs' catalog.prices: every buyable item's price as the
-// server sells it, over the client's mirror (qwl_catalog.c's, first paint).
-// Public, fresh for PRICES_FRESH; kept sorted by id (Price_Cmp) for bsearch.
-#define PRICES_MAX   512           // items priced at most (the catalog's 277, and room)
+// server sells it, over the client's mirror (qwl_catalog.c's, first paint),
+// and catalog.retired: the ones it doesn't sell now (their season over, their
+// event not on). Public, fresh for PRICES_FRESH; kept sorted by id (Price_Cmp) for bsearch.
+#define PRICES_MAX   512           // items priced at most (the catalog's 365, and room)
 #define PRICE_RUNES_MAX 10000000   // runes: more than this isn't a price
 #define PRICES_FRESH 300
-typedef struct { char id[40]; int price; } price_t;
+typedef struct { char id[40]; int price; qbool retired; } price_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char    key[96];
@@ -160,14 +161,25 @@ static int Price_Cmp(const void *a, const void *b)
 	return strcmp(((const price_t *)a)->id, ((const price_t *)b)->id);
 }
 
+// The item `id` in P's list (sorted), or NULL.
+static price_t *Price_Find(prices_t *P, const char *id)
+{
+	price_t want;
+	if (!id || strlen(id) >= sizeof(want.id)) return NULL;
+	strlcpy(want.id, id, sizeof(want.id));
+	return (price_t *)bsearch(&want, P->items, (size_t)P->n, sizeof(P->items[0]), Price_Cmp);
+}
+
 // An id too long for any item, or a price not a whole number in range, isn't
 // kept: that item shows its mirror's price.
 static void Parse_Prices(json_t *root, void *out)
 {
 	prices_t *P = (prices_t *)out;
 	const char *id;
-	json_t *v;
-	json_object_foreach(json_object_get(json_object_get(root, "catalog"), "prices"), id, v) {
+	json_t *cat = json_object_get(root, "catalog"), *v;
+	price_t *hit;
+	size_t i;
+	json_object_foreach(json_object_get(cat, "prices"), id, v) {
 		json_int_t p = json_integer_value(v);
 		if (!json_is_integer(v) || p < 0 || p > PRICE_RUNES_MAX || strlen(id) >= sizeof(P->items[0].id)) continue;
 		if (P->n >= PRICES_MAX) {
@@ -178,25 +190,37 @@ static void Parse_Prices(json_t *root, void *out)
 		P->items[P->n++].price = (int)p;   // (in range: then narrowed)
 	}
 	if (P->n) qsort(P->items, (size_t)P->n, sizeof(P->items[0]), Price_Cmp);
+	json_array_foreach(json_object_get(cat, "retired"), i, v)
+		if ((hit = Price_Find(P, json_string_value(v)))) hit->retired = true;
 }
 
 static qwla_cache_t kc_prices = QWLA_CACHE_LIVE(prices_t, Parse_Prices, PRICES_FRESH);
 static prices_t     prices;   // the main thread's copy, refreshed when the snapshot changes
 
-int QWL_API_Price(const char *id, int mirror)
+// The list, fetched when due, into `prices`; false while it isn't in. Main thread.
+static qbool Prices_In(void)
 {
 	const prices_t *P;
-	const price_t *hit;
-	price_t want;
-	if (!id || strlen(id) >= sizeof(want.id)) return mirror;
 	SDL_LockMutex(qwla_mutex);
 	P = (const prices_t *)QWLA_CacheWant(&kc_prices, "catalog", "/api/shop/packs")->data;
 	if (P->gen != prices.gen) prices = *P;
 	SDL_UnlockMutex(qwla_mutex);
-	if (prices.state != QWL_LADDER_READY) return mirror;
-	strlcpy(want.id, id, sizeof(want.id));
-	hit = (const price_t *)bsearch(&want, prices.items, (size_t)prices.n, sizeof(prices.items[0]), Price_Cmp);
+	return prices.state == QWL_LADDER_READY;
+}
+
+int QWL_API_Price(const char *id, int mirror)
+{
+	const price_t *hit = Prices_In() ? Price_Find(&prices, id) : NULL;
 	return hit ? hit->price : mirror;
+}
+
+qbool QWL_API_OnSale(const char *id)
+{
+	const price_t *hit;
+	if (!id) return false;
+	if (!Prices_In()) return true;
+	hit = Price_Find(&prices, id);
+	return hit && !hit->retired;
 }
 
 // ---------------------------------------------------------------------------
