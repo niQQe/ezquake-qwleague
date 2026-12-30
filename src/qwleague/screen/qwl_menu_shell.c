@@ -46,6 +46,8 @@ static const qwl_nav_t nav_items[] = {
 	{ "RECENT GAMES", "RECENT", TAB_RECENT }, { "SCHEDULE", "SCHEDULE", TAB_SCHEDULE }, { "CLIPS", "CLIPS", TAB_CLIPS },
 };
 #define NAV_GAP 40
+#define NAV_DOT 3      // a page's live dot (its radius), in the gap after the label: the nav never moves for it...
+#define NAV_DOT_LO 115 // ...breathing from this alpha up to opaque, as the site's
 
 // How many of the nav's first items the left wing holds within `room`.
 static int NavLeftCount(float room)
@@ -128,7 +130,8 @@ void Draw_BackdropFade(float y0, float y1, float y2)
 // One nav label, left edge at x, its cell reaching `pad` either side (so the
 // cells of a group meet); returns its width. Under the pointer its cell
 // fills with a soft wash of the accent; the open page's, stronger, an accent
-// border along its foot.
+// border along its foot. A page with something on now (its `live`) has a
+// live dot after it.
 static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad)
 {
 	qwl_text_t t = THead(NAV_PX, COL_FG);
@@ -142,6 +145,7 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	cw = w + 2 * pad;
 	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), HIT_TAB0 + it->tab, active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
+	if (Page_Live(it->tab)) UI_Circle(x + w + pad / 2, TB_Y + TB_H / 2.0f, NAV_DOT, UI_Pulse(QWL_HEX_WIN, NAV_DOT_LO));
 	if (it->tab >= 0) {
 		UI_Region(HIT_TAB0 + it->tab, Rect(cx, TB_Y, cw, TB_H));
 	}

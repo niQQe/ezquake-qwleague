@@ -427,6 +427,7 @@ own box, never `UI_Circle`, which lands a little off the sprite.
 | `persist(p)` | `PERSIST(p, var)` each piece of state that survives a live reload |
 | `leave()` | left another way (another page; the game, for SETUP): what it holds unsaved lets go |
 | `ground()` / `stage()` | its ground's own colour; how much of it is a lit stage (`qwl_ground.c`) |
+| `live()` | every frame, whichever page is up: true = something of its own is on now, a live dot after its nav label (ACTIVE GAMES') |
 | `overlay(dt)` | over the bars and the queue box (its modal), under the screen's own |
 | `subnav` | not a function: its own tabs on the sub-bar, declared (`qwl_navtabs_t`: `label(i)`, count, `selected()`, `pick(i)`) |
 | `topnav` | ...or its tabs in the top bar, in place of the nav (same type); needs `back` |

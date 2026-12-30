@@ -139,6 +139,7 @@ typedef struct {
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
 	void  (*overlay)(float dt);                 // over the bars and the queue box (its modal), under the screen's own (the ready check...)
+	qbool (*live)(void);                        // something of its own is on now: a live dot after its nav label (asked every frame)
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -307,6 +308,7 @@ void Page_Go(qwl_tab_t t);
 // id, a tournament's slug and tab); a page without one is just gone to. `arg`
 // may be NULL (none); the page checks what it reads. Main thread.
 void Page_Open(qwl_tab_t t, const char *arg);
+qbool Page_Live(int t);   // page t has something on now (its `live`; false: no such page)
 
 // ---- the shared helpers (qwl_menu_helpers.h)
 #include "qwl_menu_helpers.h"

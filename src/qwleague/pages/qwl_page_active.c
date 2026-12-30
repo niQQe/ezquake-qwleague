@@ -462,6 +462,21 @@ static void Active_Prefetch(void)
 	QWL_API_ActiveGames(&ac_snap);
 }
 
+// Whether a game's on (up to LIVE_EVERY_S late). The nav asks each frame,
+// whichever page is up, and reading the games each frame fetches them every
+// few seconds: they're read for LIVE_LOOK_S, one fetch's worth, every
+// LIVE_EVERY_S.
+#define LIVE_EVERY_S 15
+#define LIVE_LOOK_S  3
+static qbool Active_Live(void)
+{
+	TRANSIENT static double looked = -LIVE_EVERY_S;
+	double now = UI_Now();
+	if (now - looked >= LIVE_EVERY_S) looked = now;
+	if (now - looked < LIVE_LOOK_S) Live_Games();
+	return ac_all.count > 0;
+}
+
 // qwl_mock_live [0|1]: example live games atop the page
 static qbool Active_Command(const char *name)
 {
@@ -478,4 +493,4 @@ static void Active_Persist(qwl_persist_t *p)
 
 const qwl_page_t page_active = { .draw = Draw_Active, .enter = Active_Enter, .click = Active_Click, .scroll = &ac_scroll,
                                  .hover = Active_Hover, .prefetch = Active_Prefetch, .command = Active_Command,
-                                 .persist = Active_Persist };
+                                 .persist = Active_Persist, .live = Active_Live };

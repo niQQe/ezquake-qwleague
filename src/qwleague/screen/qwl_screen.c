@@ -73,6 +73,11 @@ void Page_Open(qwl_tab_t t, const char *arg)
 	else Page_Go(t);
 }
 
+qbool Page_Live(int t)
+{
+	return Page(t)->live && Page(t)->live();
+}
+
 void Page_Go(qwl_tab_t t)
 {
 	if (t == tab) {
