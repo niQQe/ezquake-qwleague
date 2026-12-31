@@ -389,7 +389,7 @@ float ProfOverview_Draw(float x0, float y0, float w, const qwl_profile_t *P, con
 	float lx = x0, mx = lx + lw + gap, rx = mx + mw + gap, bottom = y0, top = y0 + OV_TITLE + WP(18);   // the columns' top, under their titles
 	int i, games[QWL_PROFILE_MODES], most = 1;
 	qwl_seasonp_t SP = Prof_SeasonModes(P, who);   // the season looked at's
-	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
+	qwl_seasonm_t M = Prof_SeasonMatches(P, who, prof_season);
 	drops->season = Rect(lx, y0, PROF_SEASON_W, OV_DROP);   // drawn last (its menu over the rest); there whatever comes back, to pick another
 	if (SP.state != QWL_LADDER_READY) {   // the season's standings not in: nothing made up
 		Draw_Fetch(Rect(x0, top, w, FETCH_PANEL_H), SP.state, "THE SEASON", SP.error);
@@ -411,7 +411,7 @@ void ProfOverview_Dropdowns(const qwl_ov_drops_t *drops)
 	float e, old;
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	if (drops->metric.w > 0) UI_Dropdown(drops->metric, HIT_POMET, map_metric_labels, 2, map_metric, prof_drop == PDROP_OV_METRIC);   // (laid out only when the page drew its column)
-	if (drops->season.w > 0) Draw_ProfSeasonDrop(drops->season, false);
+	if (drops->season.w > 0) Draw_ProfSeasonDrop(drops->season);
 	PopAlpha(old);
 }
 

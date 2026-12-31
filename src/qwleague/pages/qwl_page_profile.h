@@ -68,7 +68,7 @@ enum {
 
 #define OV_TITLE SECTION_TITLE_H   // a section's title row: the title, its figure or its dropdown
 #define OV_DROP  WP(42)      // ...a dropdown's height on it
-#define PROF_SEASON_W WP(200)   // the season's dropdown: its width (OVERVIEW's, STATISTICS')
+#define PROF_SEASON_W WP(200)   // the season's dropdown: its width
 
 extern int          prof_drop;     // PDROP_*
 extern double       prof_tab_t0;   // the tab's content enters from here (TabIn)
@@ -78,14 +78,16 @@ extern qwl_scroll_t prof_scroll;
 // STATISTICS' may be every season instead (ALL TIME: prof_season_all, prof_season the one on now).
 extern int   prof_season;
 extern qbool prof_season_all;
-void  Draw_ProfSeasonDrop(qwl_rect_t box, qbool all_time);   // its dropdown, ALL TIME first if offered (drawn last)
+extern int   prof_hist_season;   // MATCHES' own: its id, 0 the one on now, QWL_SEASON_ALL the latest of any (where it starts)
+void  Draw_ProfSeasonDrop(qwl_rect_t box);   // the tab's season dropdown, every season first where it's offered (drawn last)
 // Their standing in it, per mode, and whether it's in (why not, failed).
 typedef struct { const qwl_pmode_t *modes; qwl_ladder_state_t state; const char *error; } qwl_seasonp_t;
 qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who);
 int   Prof_PlacementGames(void);   // a mode's first this many games of a season are placement (0: not known yet)
-// The season's matches, newest first, and whether they're in (why not, failed).
+// A season's matches (its id, 0 the one on now, QWL_SEASON_ALL the latest of
+// any), newest first, and whether they're in (why not, failed).
 typedef struct { const qwl_pmatch_t *items; int n; qwl_ladder_state_t state; const char *error; } qwl_seasonm_t;
-qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who);
+qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who, int season);
 // A mode's points over the season (m: its matches, newest first): how much
 // they moved, in r (its right edge, v: its line; too few to chart, nothing),
 // and the chart in r, its line drawn in so far (reveal); too few, why not
@@ -104,7 +106,7 @@ qbool ProfOverview_Key(int key);
 void  ProfOverview_Persist(qwl_persist_t *p);
 
 // MATCHES
-float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P);   // its height
+float ProfMatches_Draw(float x0, float y0, float w, const qwl_profile_t *P, const char *who);   // its height
 void  ProfMatches_Dropdowns(float x0, float y0, float w);
 qbool ProfMatches_Click(int id, int was_open);
 void  ProfMatches_Hover(int id);

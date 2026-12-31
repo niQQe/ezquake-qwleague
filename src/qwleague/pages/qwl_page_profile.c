@@ -53,6 +53,7 @@ static void Profile_Tab(int t)
 
 int prof_season;                                                   // its id, 0 the one on now
 qbool prof_season_all;                                             // STATISTICS': every season instead
+int prof_hist_season = QWL_SEASON_ALL;                             // MATCHES' own
 TRANSIENT static qwl_season_opts_t prof_sopt = SEASON_OPTS_INIT;   // the seasons to pick from
 TRANSIENT static qwl_season_t     prof_season_now;   // snapshots (QWLA_CacheGet copies only what's newer): the season on now...
 TRANSIENT static qwl_pseason_t    prof_season_past;  // ...their standing in a past one (the profile has the one on now's)...
@@ -64,19 +65,27 @@ static void Prof_Season(void)
 	QWL_API_Season(&prof_season_now);
 	Season_Options(&prof_sopt, &prof_season_now);
 	Season_Keep(&prof_sopt, &prof_season);
+	if (prof_hist_season != QWL_SEASON_ALL) Season_Keep(&prof_sopt, &prof_hist_season);
 }
 
-void Draw_ProfSeasonDrop(qwl_rect_t box, qbool all_time)
+// The tab's pick: a season's id (0 the one on now), or QWL_SEASON_ALL.
+static int Prof_SeasonPick(void)
+{
+	if (prof_tab == PROF_MATCHES) return prof_hist_season;
+	return prof_tab == PROF_STATS && prof_season_all ? QWL_SEASON_ALL : prof_season;
+}
+
+void Draw_ProfSeasonDrop(qwl_rect_t box)
 {
 	const char *opts[1 + SEASON_OPTS];
-	int at = Season_Index(&prof_sopt, prof_season);
-	if (!all_time) {
+	int pick = Prof_SeasonPick(), at = Season_Index(&prof_sopt, pick);
+	if (prof_tab == PROF_OVERVIEW) {   // one season at a time
 		UI_Dropdown(box, HIT_PSEASON, prof_sopt.shown, prof_sopt.n, at, prof_drop == PDROP_SEASON);
 		return;
 	}
-	opts[0] = "ALL TIME";
+	opts[0] = prof_tab == PROF_MATCHES ? "ALL SEASONS" : "ALL TIME";
 	memcpy(opts + 1, prof_sopt.shown, sizeof(prof_sopt.shown[0]) * prof_sopt.n);
-	UI_Dropdown(box, HIT_PSEASON, opts, 1 + prof_sopt.n, prof_season_all ? 0 : at < 0 ? -1 : 1 + at, prof_drop == PDROP_SEASON);
+	UI_Dropdown(box, HIT_PSEASON, opts, 1 + prof_sopt.n, pick == QWL_SEASON_ALL ? 0 : at < 0 ? -1 : 1 + at, prof_drop == PDROP_SEASON);
 }
 
 int Prof_PlacementGames(void)
@@ -96,11 +105,11 @@ qwl_seasonp_t Prof_SeasonModes(const qwl_profile_t *P, const char *who)
 	return out;
 }
 
-qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
+qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who, int season)
 {
-	int id = prof_season ? prof_season : prof_sopt.live;
+	int id = season == QWL_SEASON_ALL ? 0 : season ? season : prof_sopt.live;
 	qwl_seasonm_t out;
-	if (!id) {   // no season known: the profile's latest, any season
+	if (!id) {   // every season, or none known: the profile's latest
 		out.items = P->matches; out.n = P->match_count; out.state = P->state; out.error = P->error;
 		return out;
 	}
@@ -110,18 +119,23 @@ qwl_seasonm_t Prof_SeasonMatches(const qwl_profile_t *P, const char *who)
 }
 
 // The season's dropdown: its box toggles it; an option picks it (the tab's
-// content in anew). STATISTICS' leads with ALL TIME: the one on now under it.
+// content in anew). STATISTICS' and MATCHES' lead with every season.
 static qbool Season_Click(int id, int was_open)
 {
 	if (id == HIT_PSEASON) { prof_drop = was_open == PDROP_SEASON ? PDROP_NONE : PDROP_SEASON; Sound_Play(QWL_SND_TICK); }
 	else if (id > HIT_PSEASON && id <= HIT_PSEASON_LAST) {
 		int k = id - HIT_PSEASON - 1;
-		qbool all = prof_tab == PROF_STATS && k == 0;
-		if (prof_tab == PROF_STATS) k--;   // (its seasons under ALL TIME)
+		qbool all = prof_tab != PROF_OVERVIEW && k == 0;
+		int pick;
+		if (prof_tab != PROF_OVERVIEW) k--;   // (the seasons under it)
 		if (!all && k >= prof_sopt.n) return true;   // past its options: outside it (the page closed it)
-		if (all != prof_season_all || (!all && prof_season != prof_sopt.ids[k])) {
+		pick = all ? QWL_SEASON_ALL : prof_sopt.ids[k];
+		if (prof_tab == PROF_MATCHES) {
+			if (pick != prof_hist_season) { prof_hist_season = pick; prof_tab_t0 = UI_Now(); UI_ScrollReset(&prof_scroll); }
+		}
+		else if (all != prof_season_all || (!all && prof_season != pick)) {
 			prof_season_all = all;
-			prof_season = all ? 0 : prof_sopt.ids[k];
+			prof_season = all ? 0 : pick;
 			prof_tab_t0 = UI_Now();
 		}
 		Sound_Play(QWL_SND_TICK);
@@ -524,7 +538,7 @@ static void Draw_Profile(float dt)
 		bottom = ProfOverview_Draw(x0, cy, w, P, who, &drops, dt);
 		break;
 	case PROF_MATCHES:
-		bottom = cy + ProfMatches_Draw(x0, cy, w, P);
+		bottom = cy + ProfMatches_Draw(x0, cy, w, P, who);
 		break;
 	case PROF_STATS:
 		bottom = ProfStats_Draw(x0, cy, w, P, who, dt);
@@ -619,6 +633,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_hist_n);
 	PERSIST(p, prof_season);
 	PERSIST(p, prof_season_all);
+	PERSIST(p, prof_hist_season);
 	ProfOverview_Persist(p);
 	ProfMatches_Persist(p);
 	ProfStats_Persist(p);

@@ -397,7 +397,7 @@ float ProfStats_Draw(float x0, float y0, float w, const qwl_profile_t *P, const 
 	int i, wins = 0, losses = 0;
 	qwl_seasonp_t SP = Prof_SeasonModes(P, who);   // the season looked at's
 	const qwl_pmode_t *modes = SP.modes;
-	qwl_seasonm_t M = Prof_SeasonMatches(P, who);
+	qwl_seasonm_t M = Prof_SeasonMatches(P, who, prof_season);
 
 	y += WP(42) + WP(26);   // the season's and the mode's dropdowns above it (Draw_Profile draws them last: they open over this)
 	if (SP.state != QWL_LADDER_READY) {   // the season's standings not in: no made-up record
@@ -456,7 +456,7 @@ void ProfStats_Dropdowns(float x0, float y0)
 	sl[0] = "OVERALL";
 	for (i = 0; i < QWL_PROFILE_MODES; i++) sl[i + 1] = ProfModeLabel(i);
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
-	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP), true);   // the season, the mode beside it, the game type beside that
+	Draw_ProfSeasonDrop(Rect(x0, y0, PROF_SEASON_W, OV_DROP));   // the season, the mode beside it, the game type beside that
 	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(10), y0, WP(280), OV_DROP), HIT_SMODE, sl, QWL_PROFILE_MODES + 1, stat_mode, prof_drop == PDROP_STAT_MODE);
 	UI_Dropdown(Rect(x0 + PROF_SEASON_W + WP(300), y0, WP(240), OV_DROP), HIT_STYPE, st_type_names, ST_TYPES, stat_type,
 	            prof_drop == PDROP_STAT_TYPE);
