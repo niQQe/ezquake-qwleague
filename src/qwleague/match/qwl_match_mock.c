@@ -400,6 +400,14 @@ static void Mock_CapOffer(int unused)
 	Offer_Mock();
 }
 
+// An official game of yours near, made up: a queue pressed asks about it,
+// the ready check says it (`qwl_mock found` after).
+static void Mock_Overlap(int unused)
+{
+	Match_MockQueue(Q_IDLE, -1, 0);
+	Overlap_Mock();
+}
+
 static void Mock_Servers(int unused)
 {
 	Match_MockServers(!Mock_Has(2, "off"));
@@ -516,7 +524,7 @@ static const struct {
 	{ "forfeit", Mock_After, AFTER_FORFEIT, true }, { "calledoff", Mock_CalledOff, MK_OFF_INGAME, true },
 	{ "watch", Mock_Watch, 0, false },
 	{ "penalty", Mock_CalledOff, MK_OFF_PENALTY, true }, { "notice", Mock_CalledOff, MK_OFF_NOTICE, true },
-	{ "capoffer", Mock_CapOffer, 0, true },
+	{ "capoffer", Mock_CapOffer, 0, true }, { "overlap", Mock_Overlap, 0, true },
 	{ "servers", Mock_Servers, 0, false }, { "voice", Mock_Voice, 0, false }, { "queuesound", Mock_QueueSound, 0, false },
 	{ "paused", Mock_Paused, 0, false },
 };

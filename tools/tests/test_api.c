@@ -117,6 +117,8 @@ static void Lists(void)
 	GET(QWL_API_Upcoming(&up));
 	READY(up);
 	CHECK(up.count == Len("upcoming", "items", QWL_UP_MAX));
+	CHECK(up.items[0].kind == QWL_UP_OFFICIAL && up.items[0].id == 127);   // (an official's fixture, its clans by id: the overlap's yours)
+	CHECK(up.items[0].side[0].clan_id == 19 && up.items[0].side[0].user_id == 0);
 
 	GET(QWL_API_Changes(&changes));
 	READY(changes);

@@ -207,6 +207,15 @@ qbool Offer_Key(int key);
 qbool Offer_Click(int id);
 qbool Offer_Refused(char *why, size_t n);   // ...your answer turned down (it was gone by then): once each, why; else why untouched
 
+// An official game of yours near, asked about before a search starts
+// (qwl_match_overlap.c), over every page: each frame, its keys while it's up
+// (ESC no, ENTER queues anyway), its buttons. Overlap_Watch: the schedule
+// and your clans asked for, while they matter (PLAY up). Main thread.
+void  Overlap_Draw(void);
+qbool Overlap_Key(int key);
+qbool Overlap_Click(int id);
+void  Overlap_Watch(void);
+
 // 10. A match watched on its QTV stream (qwl_match_watch.c): qtv, what
 // qtvplay takes (the feed's, its host checked), played and followed. A map
 // over mid-series: its views over the game (the screen down: up and drawn by

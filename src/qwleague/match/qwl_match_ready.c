@@ -50,6 +50,7 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // a match found: ENTER readies once READY's in (one meant for a chat line doesn't)
 #define RM_KEYS_AT    (MATCH_FOUND_HOLD + RM_BTN_AT + MODAL_IN_T)
 #define RM_STALL_Y    22         // the way in stalled: why, this far under the strip
+#define RM_OVERLAP_PX 15         // ...in its place, an official game of yours near (Draw_RmOverlap): this big
 #define RM_SIDE_GAP   20         // DECLINE (an arranged match's LEAVE LOBBY): this far right of READY...
 #define RM_SIDE_W     170        // ...this big
 #define RM_SIDE_H     38
@@ -202,6 +203,19 @@ static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 	PopAlpha(old);
 }
 
+// An official game of yours near (Overlap_Line): said in its place under the
+// strip, in with the button. A tournament's own match isn't told of itself.
+static void Draw_RmOverlap(float y, float in)
+{
+	qwl_text_t t = TBody(RM_OVERLAP_PX, COL_GOLD);
+	char say[256];
+	float o;
+	if (in <= 0 || Match_Arranged() || !Overlap_Line(say, sizeof(say))) return;
+	o = PushAlpha(in);
+	UI_TextBox(Rect(0, y, CW, 0), t, HA_CENTER, VA_MIDDLE, say);
+	PopAlpha(o);
+}
+
 // Keys while it's up: ENTER readies you (in the lobby, its server not
 // joined and given up on: tries again); the rest are its (the page under it
 // takes none). Clicks go on to its regions.
@@ -342,6 +356,7 @@ void Ready_Draw(void)
 		wt.track = 0.3f;
 		UI_TextBox(Rect(0, strip.y + strip.h + RM_STALL_Y, CW, 0), wt, HA_CENTER, VA_MIDDLE, Match_Stalled());
 	}
+	else if (strip.h > 0 && ec < 0) Draw_RmOverlap(strip.y + strip.h + RM_STALL_Y, btn);
 	PopAlpha(old);
 }
 

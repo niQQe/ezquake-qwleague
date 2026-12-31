@@ -517,8 +517,12 @@ static void Parse_UpSide(json_t *s, qwl_up_side_t *o)
 	if (json_is_object(c)) {
 		QWLA_CopyStr(c, "name", o->name, sizeof(o->name));
 		QWLA_CopyBytes(c, "team", o->tag, sizeof(o->tag));
+		o->clan_id = QWLA_JIntOr(json_object_get(c, "id"), 0);
 	}
-	else if (json_is_object(p)) QWLA_CopyStr(p, "username", o->name, sizeof(o->name));
+	else if (json_is_object(p)) {
+		QWLA_CopyStr(p, "username", o->name, sizeof(o->name));
+		o->user_id = QWLA_JIntOr(json_object_get(p, "user_id"), 0);
+	}
 	v = json_object_get(s, "seed");
 	o->seed = QWLA_JIntOr(v, 0);
 }
@@ -589,6 +593,7 @@ static void Parse_Upcoming(json_t *r, void *out)
 			Parse_UpSide(json_object_get(e, "side2"), &o->side[1]);
 		}
 		if (o->kind != QWL_UP_PRAC) Up_Event(e, o);
+		if (o->kind == QWL_UP_OFFICIAL) o->id = QWLA_JIntOr(json_object_get(e, "fixture_id"), 0);
 	}
 }
 

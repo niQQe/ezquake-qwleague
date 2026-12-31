@@ -25,6 +25,7 @@ enum {
 	HIT_MV_VOL, HIT_MV_PMUTE, HIT_MV_SMUTE, HIT_MV_POPUP, HIT_MV_BACK,   // ...its slider, mute, server mute, the panel, outside it
 	HIT_OUTCOME_OK, HIT_OUTCOME_DISMISS,                // a match called off, told (qwl_match_outcome.c): its OK, its DISMISS
 	HIT_OFFER_ALLOW, HIT_OFFER_DECLINE,                 // a raise of your max ping offered (qwl_match_offer.c): yes, no
+	HIT_OV_QUEUE, HIT_OV_CANCEL,                        // an official game of yours near (qwl_match_overlap.c): QUEUE ANYWAY, CANCEL
 	HIT_AFTER_NEXT, HIT_AFTER_REQUEUE, HIT_AFTER_REPORT, HIT_AFTER_POTG,  // the series over's buttons (qwl_match_after.c)
 	HIT_VETO0, HIT_VETO_LAST = HIT_VETO0 + QWL_POOL_MAPS - 1,   // an arranged match's veto (qwl_match_veto.c): a map's PICK / BAN
 	HIT_AR_ANTILAG, HIT_AR_SERVER, HIT_AR_LEAVE,               // ...its lobby's controls (qwl_match_arranged.c)...
@@ -178,6 +179,16 @@ void  Outcome_Persist(qwl_persist_t *p);
 // A raise of your max ping offered (qwl_match_offer.c).
 void  Offer_Mock(void);   // qwl_mock capoffer: a made-up one, while the mock searches (Match_MockQueue first)
 void  Offer_Persist(qwl_persist_t *p);
+
+// An official game of yours near (qwl_match_overlap.c): a search's start
+// asked about first, the ready check's line. Main thread.
+void  Match_QueueStart(int code);           // a search begun in queue code, not asked (Match_QueueToggle's idle press)
+// Queue code pressed idle: true, asked (QUEUE ANYWAY starts it); false,
+// nothing near (or queued anyway for it already).
+qbool Overlap_Ask(int code);
+qbool Overlap_Line(char *dst, size_t n);    // the ready check's line to dst: false, nothing near (dst untouched)
+void  Overlap_Mock(void);                   // qwl_mock overlap: a made-up game near, till the mock's left (Match_MockQueue first)
+void  Overlap_Persist(qwl_persist_t *p);
 
 // 2. The lobby, after the ready modal: the map vote, your side and theirs
 // either side of it. Drawn by the modal over its ground, `t` seconds into

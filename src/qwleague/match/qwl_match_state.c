@@ -670,19 +670,26 @@ static void Queue_Send(void)
 	QWL_API_QueueJoin(&j);
 }
 
-// A queue pressed: idle, it starts the search; searching, it joins it (one
-// that fits) or leaves it (one you're in; leaving the last ends the search).
+// A search begun in queue code (an idle press's, asked about or not).
+void Match_QueueStart(int code)
+{
+	q_list[0] = code;
+	q_n = 1;
+	Queue_Set(Q_SEARCHING);
+	if (Queue_Live()) Queue_Send();
+	Sound_Play(QWL_SND_QUEUE);
+}
+
+// A queue pressed: idle, it starts the search (an official game of yours
+// near: asked first); searching, it joins it (one that fits) or leaves it
+// (one you're in; leaving the last ends the search).
 void Match_QueueToggle(int code)
 {
 	int i;
 	if (Queue_Live() && qwl_modes[code & ~MATCH_QUICK].arranged) return;   // premade teams: not the server's yet
 	if ((code & MATCH_QUICK) && !qwl_modes[code & ~MATCH_QUICK].quick_play) return;   // (a mode without Quick Play)
 	if (qstate == Q_IDLE) {
-		q_list[0] = code;
-		q_n = 1;
-		Queue_Set(Q_SEARCHING);
-		if (Queue_Live()) Queue_Send();
-		Sound_Play(QWL_SND_QUEUE);
+		if (!Overlap_Ask(code)) Match_QueueStart(code);   // (asked: QUEUE ANYWAY starts it)
 	}
 	else if (qstate != Q_SEARCHING) return;
 	else if ((i = Match_QueueIndex(code)) >= 0) {
@@ -1182,6 +1189,7 @@ void Match_Persist(qwl_persist_t *p)
 	Ready_Persist(p);
 	Outcome_Persist(p);
 	Offer_Persist(p);
+	Overlap_Persist(p);
 	MatchMock_Persist(p);
 	Lobby_Persist(p);
 	Arranged_Persist(p);

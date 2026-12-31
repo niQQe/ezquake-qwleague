@@ -515,6 +515,7 @@ void Menu_QWLeague_Draw(void)
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
 		Draw_NewsReader(dt);   // the patch notes, over any page
 		Offer_Draw();   // a raise of your max ping, offered while you search
+		Overlap_Draw();   // an official game of yours near: asked about before you queue
 		Tell_OfferRefused();
 		Quit_Draw(dt);   // (under the ready check: a match found while it asks is seen)
 		Ready_Draw();
@@ -592,6 +593,7 @@ static void Activate(int id)
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
 	else if (Offer_Click(id)) { /* a raise of your max ping offered: yes, no */ }
+	else if (Overlap_Click(id)) { /* an official game of yours near: queue anyway, cancel */ }
 	else if (Lobby_Click(id)) { /* the match's views: the lobby's vote or veto, its chat, the room's controls */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
@@ -628,6 +630,7 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	if (!console_key && LobbyChat_Key(key, unichar)) return;   // the lobby's chat (ENTER opens it; open, it types)
 	if (!console_key && Ready_Key(key)) return;
 	if (!console_key && Quit_Key(key)) return;   // quitting asked: ESC no, ENTER yes
+	if (!console_key && Overlap_Key(key)) return;   // an official game of yours near, asked about: ESC no, ENTER queues
 	if (!console_key && Offer_Key(key)) return;   // a raise of your max ping offered: answered by a click only
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;

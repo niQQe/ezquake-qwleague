@@ -827,6 +827,7 @@ static void Draw_Play(float dt)
 	int i;
 
 	Match_WatchWaiting();   // who's searching (the tiles and cards say)
+	Overlap_Watch();        // an official game of yours near: in before a queue's pressed
 
 	if (Match_QueueState() == Q_INGAME) {   // in a match: it, in place of the queues
 		Room_Draw();

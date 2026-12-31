@@ -863,6 +863,7 @@ set(QWL_UI_SOURCES
         ${QWL_DIR}/match/qwl_match_join.c
         ${QWL_DIR}/match/qwl_match_outcome.c
         ${QWL_DIR}/match/qwl_match_offer.c
+        ${QWL_DIR}/match/qwl_match_overlap.c
         ${QWL_DIR}/match/qwl_match_intro.c
         ${QWL_DIR}/match/qwl_match_after.c
         ${QWL_DIR}/match/qwl_match_scoreboard.c
