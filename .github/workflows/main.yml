@@ -226,7 +226,7 @@ jobs:
       run: tar -cf ezquakesv.tar ezquakesv
 
     - name: Archive build
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: ${{ matrix.product }}-${{ matrix.platform }}
         path: build-${{ matrix.configurePreset }}/Release/${{ matrix.artifact }}
@@ -272,7 +272,7 @@ jobs:
           tar -C build-server-only/Release -cf build-server-only/Release/ezquakesv.tar ezquakesv
 
     - name: Archive build
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: ezquakesv-freebsd-x86_64
         path: build-server-only/Release/ezquakesv.tar
@@ -290,13 +290,13 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Download ARM64 Build
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@v8.0.2
       with:
         name: ezQuake-macOS-arm64
         path: artifacts/arm64
 
     - name: Download Intel Build
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@v8.0.2
       with:
         name: ezQuake-macOS-x64
         path: artifacts/x64
@@ -319,7 +319,7 @@ jobs:
           ezQuake-macOS-x64
 
     - name: Upload Build Artifact
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: ezQuake-macOS-universal
         path: ezQuake-macOS-universal.zip
@@ -331,13 +331,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download client artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
           pattern: '!ezquakesv-*'
 
       - name: Download server artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: server-artifacts
           pattern: 'ezquakesv-*'
@@ -429,7 +429,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download client artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
           pattern: '!ezquakesv-*'
