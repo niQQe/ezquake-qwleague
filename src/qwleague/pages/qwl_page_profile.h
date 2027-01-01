@@ -143,7 +143,7 @@ void  Customization_Mouse(const mouse_state_t *ms);     // dragging the warrior 
 void  Customization_Prefetch(void);                     // the warrior and his helmets, read ahead
 qbool Customization_Click(int id);
 void  Customization_Persist(qwl_persist_t *p);
-const char *Customization_ViewLabel(int i);             // its views, on the sub-bar: PROFILE, HERO
+const char *Customization_ViewLabel(int i);             // its views, on the sub-bar: PROFILE, HERO (hidden for now: CU_VIEWS_ON)
 int   Customization_View(void);
 void  Customization_SetView(int v);
 float Customization_Stage(qbool here);                  // how much of the ground is his lit stage, easing (once a frame; here: this tab is up)

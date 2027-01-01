@@ -13,6 +13,7 @@ loadout):
            part worn in it), and the open slot's parts listed beside them;
            him in the middle (drag him round; a double-click faces him back)
            with EQUIP at his feet; the part on show named on the right.
+           Hidden for now (CU_VIEWS_ON): the sub-bar with it, PROFILE alone.
 
 The item on show is the one picked, else the one worn. One picked is only
 tried on until EQUIP keeps it.
@@ -69,6 +70,11 @@ static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
 };
 
 #define CU_TILES 128
+
+// The views offered, the first this many: HERO is hidden for now (2, CU_VIEWS,
+// brings it back). One alone has no sub-bar: the tab starts under the top bar.
+#define CU_VIEWS_ON 1
+#define CU_TOP ((CU_VIEWS_ON > 1 ? SUBNAV_BOTTOM : BAR_H) + CU_EDGE)
 
 static const char *const cu_view_names[CU_VIEWS] = { [CU_VIEW_PROFILE] = "PROFILE", [CU_VIEW_HERO] = "HERO" };
 
@@ -134,6 +140,7 @@ static int CuSlotCount(int s, qbool ready)
 void Customization_Prefetch(void)
 {
 	int i;
+	if (CU_VIEWS_ON <= CU_VIEW_HERO) return;
 	UI_PreloadModel(QWL_HERO_MODEL);
 	for (i = 0; i < HERO_PARTS; i++) if (hero_parts[i].preview) UI_PreloadModel(hero_parts[i].preview);
 }
@@ -212,7 +219,7 @@ void Customization_Enter(void)
 
 const char *Customization_ViewLabel(int i)
 {
-	return i >= 0 && i < CU_VIEWS ? cu_view_names[i] : NULL;
+	return CU_VIEWS_ON > 1 && i >= 0 && i < CU_VIEWS_ON ? cu_view_names[i] : NULL;
 }
 
 int Customization_View(void)
@@ -222,7 +229,7 @@ int Customization_View(void)
 
 void Customization_SetView(int v)
 {
-	v = bound(0, v, CU_VIEWS - 1);
+	v = bound(0, v, CU_VIEWS_ON - 1);
 	if (v != cu_view) {
 		cu_view = v;
 		cu_t0 = cu_list_t0 = UI_Now();
@@ -438,7 +445,7 @@ static void Draw_CuPartInfo(float right, float y)
 
 static void Draw_CuHero(float dt)
 {
-	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = SUBNAV_BOTTOM + CU_EDGE, bottom = PAGE_BOTTOM - CU_EDGE;
+	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = CU_TOP, bottom = PAGE_BOTTOM - CU_EDGE;
 	float foot = bottom - CU_EQUIP_H - WP(30), hh = foot - SUBNAV_BOTTOM - WP(14);
 	float list_r = x0 + CU_SLOT + 2 * CU_RAIL_PAD + WP(8) + CU_LIST_W, cx = (list_r + right - WP(300)) / 2;
 	float e = CuIn(cu_t0, 1);
@@ -608,7 +615,7 @@ static void Draw_CuPreview(float x, float top, float bottom, const qwl_card_t *w
 // Shop's button, its tiles.
 static void Draw_CuProfile(const qwl_card_t *wear, float dt)
 {
-	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = SUBNAV_BOTTOM + CU_EDGE, bottom = PAGE_BOTTOM - CU_EDGE;
+	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = CU_TOP, bottom = PAGE_BOTTOM - CU_EDGE;
 	qwl_rect_t grid = Rect(x0 + CU_KIND_W + CU_COL_GAP, top, right - (x0 + CU_KIND_W + CU_COL_GAP), bottom - top);
 	qwl_rect_t area;
 	qwl_text_t hd = THead(WP(22), COL_WHITE), sub = TLabel(WP(10), COL_FG_DIM);
@@ -654,7 +661,7 @@ static void Draw_CuProfile(const qwl_card_t *wear, float dt)
 // shows (the picked item already on it: Draw_Profile).
 void Draw_Customization(const qwl_card_t *wear, float dt)
 {
-	cu_view = bound(0, cu_view, CU_VIEWS - 1);   // (values kept from before a live reload may be past them)
+	cu_view = bound(0, cu_view, CU_VIEWS_ON - 1);   // (values kept from before a live reload may be past them)
 	cu_kind = bound(0, cu_kind, CU_KINDS - 1);
 	cu_slot = bound(0, cu_slot, HERO_SLOTS - 1);
 	if (cu_sel >= CU_ITEMS) cu_sel = -1;
