@@ -32,6 +32,7 @@ a full in-queue drops the new frame, a full out-queue the oldest.
 
 static SDL_mutex *game_lock;
 static SDL_atomic_t game_on;
+static qbool game_hush;           // main thread only: QWLV_Game_Hush
 
 static struct {
 	qwlv_game_in_t q[IN_MAX];
@@ -69,6 +70,11 @@ void QWLV_Game_Set(qbool on)
 	out_q.head = out_q.tail = 0;
 	SDL_UnlockMutex(game_lock);
 	SDL_AtomicSet(&game_on, on != 0);
+}
+
+void QWLV_Game_Hush(qbool on)
+{
+	game_hush = on;
 }
 
 int QWLV_Game_Pop(qwlv_game_in_t *out)
@@ -113,7 +119,9 @@ static qbool Teammate(unsigned int slot)
 qbool QWL_VoiceGame_Receive(unsigned int sender, int gen_byte, int seq_byte, const unsigned char *data, int bytes)
 {
 	qwlv_game_in_t *e;
-	if (!game_lock || cls.demoplayback || !QWLV_Game_On()) return false;
+	if (cls.demoplayback) return false;
+	if (game_hush) return true;   // left: whatever its codec, not upstream's to play either
+	if (!game_lock || !QWLV_Game_On()) return false;
 	if (((gen_byte >> 4) & 15) != QWLV_WIRE_OPUS) return false;   // Speex is upstream's to play
 	if (bytes <= 0 || bytes > QWLV_MAX_OPUS || !Teammate(sender)) return true;   // not for us to play: taken, and dropped
 	SDL_LockMutex(game_lock);
@@ -174,7 +182,7 @@ qbool QWL_VoiceGame_Transmit(unsigned char clc, sizebuf_t *buf)
 	qwlv_game_out_t f;
 	int gen, seq;
 
-	if (!game_lock || !QWLV_Game_On()) {
+	if (!game_lock || (!QWLV_Game_On() && !game_hush)) {
 		tx.took_over = false;
 		tx.fresh = true;
 		return false;
@@ -185,7 +193,7 @@ qbool QWL_VoiceGame_Transmit(unsigned char clc, sizebuf_t *buf)
 #endif
 		tx.took_over = true;
 	}
-	if (!buf) {   // may not send now (voice is off, or no server): what's waiting would be stale
+	if (!buf || game_hush) {   // may not send now (voice is off or left, or no server): what's waiting would be stale
 		Out_Clear();
 		return true;
 	}

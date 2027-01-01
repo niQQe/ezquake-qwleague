@@ -11,7 +11,7 @@ The mic, a speaker and the wire depend on nothing of the engine's (no
 quakedef.h, no SDL), so each builds and runs on its own: the protocol against
 a relay (tools/voice/qwl_voice_probe.c), the audio under test
 (tools/voice/qwl_voice_test.c). Those define QWLV_STANDALONE before including
-this; everything else gets the engine half too, and must include <SDL.h>,
+this; everything else gets the engine half too (SDL with it), and must include
 quakedef.h and qwl_voice.h first. The protocol itself: docs/voice.md in the
 qwleague repo; the relay: backend/voice-go there.
 */
@@ -248,8 +248,9 @@ int  QWLV_Mic_Feed(qwlv_mic_t *m, const qwlv_mic_set_t *s, const short *pcm, int
 // ---- the controls and the worker (qwl_voice.c, qwl_voice_worker.c): engine side only
 #ifndef QWLV_STANDALONE
 #ifndef QWL_VOICE_H
-#error "qwl_voice_internal.h: include <SDL.h>, quakedef.h and qwl_voice.h first (or define QWLV_STANDALONE)"
+#error "qwl_voice_internal.h: include quakedef.h and qwl_voice.h first (or define QWLV_STANDALONE)"
 #endif
+#include <SDL.h>
 
 double QWLV_Now(void);   // seconds, monotonic: the worker's clock, which the game's hooks stamp what they hand it with
 
@@ -278,6 +279,9 @@ typedef struct {
 void QWLV_Game_Init(void);          // the queues' lock; once, before the worker starts
 qbool QWLV_Game_On(void);           // the game server carries our voice now (any thread)
 void QWLV_Game_Set(qbool on);       // the main thread says so; on a change what's queued is dropped
+// You left your match's voice: the game server's is dropped and nothing sent,
+// by us or by ezQuake's own. Main thread.
+void QWLV_Game_Hush(qbool on);
 // The next frame that came, into *out; 0 when none is waiting. Worker only.
 int  QWLV_Game_Pop(qwlv_game_in_t *out);
 // A frame of ours to go out; the oldest is dropped when sixteen wait (the main thread isn't sending). Worker only.

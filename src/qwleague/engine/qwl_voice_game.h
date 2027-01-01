@@ -13,14 +13,16 @@ qwl_voice_internal.h; how it fits: qwl_voice_game.c.
 // Only a teammate's is played: our own slot, a spectator, another team and an
 // empty slot are taken and dropped (a server's routing bug, or an echo).
 // True when our voice has taken it, so upstream's playback is to leave it
-// alone; false when it isn't ours to take (our voice isn't on the game
-// server, another codec, a demo playing). Main thread.
+// alone (taken and dropped too once you left your match's voice:
+// QWLV_Game_Hush); false when it isn't ours to take (our voice isn't on the
+// game server, another codec, a demo playing). Main thread.
 qbool QWL_VoiceGame_Receive(unsigned int sender, int gen_byte, int seq_byte, const unsigned char *data, int bytes);
 
 // Called before each packet to the server goes out, as S_Voip_Transmit is:
 // our frames written into buf (NULL: voice may not go out now, and what's
-// waiting is thrown away). True when our voice owns sending, so upstream's
-// capture is to stay off; false when it isn't on. Main thread.
+// waiting is thrown away). True when our voice owns sending, or you left your
+// match's voice (nothing is written then), so upstream's capture is to stay
+// off; false when it isn't on. Main thread.
 qbool QWL_VoiceGame_Transmit(unsigned char clc, sizebuf_t *buf);
 
 #endif

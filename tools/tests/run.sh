@@ -16,6 +16,7 @@
 #   test_update      the self-update's releases: the API's real manifest, every rule broken, what's changed
 #   test_voice_net   voice's replay window and body readers
 #   test_voice_wire  the game server's voice wire: its 8-bit sequence made 20 ms frame numbers
+#   test_voice_game  voice on the game server: whose is played, what's sent, and neither once you left it
 #   test_stun        the STUN ping: its packets, the median, a sweep over loopback
 #   test_api         the API client's cache and parsers against real answers, direct messages
 #   test_api threads ...its cache with four workers, under the thread sanitizer
@@ -87,6 +88,7 @@ build test_import_tsan "-fsanitize=thread" test_import_copy.c $COMMON $IMPORT &&
 build test_update "$SAN" test_update.c $COMMON "$ENG/qwl_update_parse.c" && run test_update "$OUT/test_update" "$HERE/fixtures/update"
 build test_voice_net "$SAN" test_voice_net.c qwl_test.c && run test_voice_net "$OUT/test_voice_net"
 build test_voice_wire "$SAN" test_voice_wire.c qwl_test.c "$ENG/qwl_voice_wire.c" && run test_voice_wire "$OUT/test_voice_wire"
+build test_voice_game "$SAN" test_voice_game.c $COMMON "$ENG/qwl_voice_game.c" && run test_voice_game "$OUT/test_voice_game"
 build test_stun "$SAN" test_stun.c qwl_test.c && run test_stun "$OUT/test_stun"
 build test_api "$SAN" test_api.c $COMMON $APISRC && run test_api "$OUT/test_api"
 build test_servers "$SAN" test_servers.c $COMMON $APISRC && run test_servers "$OUT/test_servers"

@@ -97,6 +97,9 @@ void QWL_Voice_JoinSession(int session_id);
 // after its series), 0 none; team: a team mode...
 int  QWL_Voice_Match(qbool *team);
 float QWL_Voice_GraceLeft(void);   // ...its series over: seconds left of that minute (-1: still on, or none)
+// Out of the voice you're in. Your match's (in it, or not in any yet): left for
+// the whole match, on the game server too (ezQuake's own voice with it), till
+// QWL_Voice_JoinSession asks for it again. Main thread.
 void QWL_Voice_Leave(void);
 void QWL_Voice_SetChannel(const char *channel);   // lab only
 // Who your team is on the game server, whose voice it carries (QWL_Voice_Status

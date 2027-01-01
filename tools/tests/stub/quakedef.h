@@ -64,12 +64,25 @@ void   COM_StripExtension(const char *in, char *out, int out_size);
 void   Cmd_AddCommand(char *name, void (*fn)(void));
 // client.h, fs.h: what the import's frame reads and calls (QWL_Import_Frame)
 typedef enum { ca_disconnected, ca_demostart, ca_connected, ca_onserver, ca_active } cactive_t;
-typedef struct { cactive_t state; } client_static_t;
+typedef struct { cactive_t state; qbool demoplayback; } client_static_t;
 extern client_static_t cls;
 void   FS_ReloadPackFiles(void);
 void   FS_UnloadPackFiles(void);
 void   Cbuf_AddText(const char *text);
 int    Cmd_Argc(void);
 char  *Cmd_Argv(int i);
+// client.h, common.h: what voice on the game server's wire reads and calls
+// (qwl_voice_game.c; test_voice_game.c has them, not the stub engine)
+#define MAX_CLIENTS 32
+#define FTE_PEXT2_VOICECHAT 0x00000002
+typedef struct { char userinfo[64]; char name[32]; qbool spectator; } player_info_t;
+typedef struct { int playernum; player_info_t players[MAX_CLIENTS]; } clientState_t;
+typedef struct { byte *data; int maxsize, cursize; } sizebuf_t;
+extern clientState_t cl;
+char  *Info_ValueForKey(char *s, char *key);
+void   MSG_WriteByte(sizebuf_t *sb, int c);
+void   MSG_WriteShort(sizebuf_t *sb, int c);
+void   SZ_Write(sizebuf_t *buf, const void *data, int length);
+void   S_Capture_Shutdown(void);
 
 #endif // QWL_TEST_QUAKEDEF_H

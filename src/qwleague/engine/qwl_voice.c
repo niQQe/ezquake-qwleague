@@ -157,7 +157,7 @@ static void Leave(void)
 void QWL_Voice_Leave(void)
 {
 	if (vmain.session_id > 0) vmain.declined = vmain.session_id;   // by hand: auto-join leaves this match be
-	else if (vmain.match && QWLV_Game_On()) vmain.declined = vmain.match;   // (on the game server: its voice goes off, and stays off)
+	else if (vmain.match && vmain.session_id < 0) vmain.declined = vmain.match;   // (on the game server, or not in yet: it stays off)
 	Leave();
 }
 
@@ -501,6 +501,13 @@ static qbool Game_Wanted(void)
 #endif
 }
 
+// Whether you left your match's voice (LEAVE, Discord instead), or were put out
+// of it: the game server's is off for you too then, ezQuake's own with it.
+static qbool Left_Match(void)
+{
+	return vmain.match && vmain.match == vmain.declined;
+}
+
 void QWL_Voice_Frame(void)
 {
 	qwl_voice_status_t st;
@@ -517,6 +524,7 @@ void QWL_Voice_Frame(void)
 	qwlv_got.final = qwlv_got.mic_broken = qwlv_got.room_full = false;
 	SDL_UnlockMutex(qwlv_lock);
 	QWLV_Game_Set(game);
+	QWLV_Game_Hush(!game && Left_Match());
 
 	// what the worker reported (it never prints itself)
 	if (mic_broken) Com_Printf("&cf00qwl&r: voice: the mic's codec didn't start; listening only\n");

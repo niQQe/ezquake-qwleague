@@ -400,8 +400,9 @@ static void MatchVoice_VolumeAt(void)
 
 // ---- pressed
 
-// Your team's Discord channel instead: opened in its app, and out of the
-// room here (your mic's live in one place, not two); JOIN VOICE is the way back.
+// Your team's Discord channel instead: opened in its app, and out of your
+// match's voice here, in the room or not yet, the game server's too (your
+// mic's live in one place, not two); JOIN VOICE is the way back.
 static void MatchVoice_ToDiscord(void)
 {
 	if (mv_mock != MV_MOCK_OFF) {
@@ -410,7 +411,7 @@ static void MatchVoice_ToDiscord(void)
 		return;
 	}
 	QWL_API_OpenDiscord(MatchVoice_Discord());
-	if (MatchVoice_In() || MatchVoice_Failed()) QWL_Voice_Leave();
+	QWL_Voice_Leave();
 }
 
 qbool MatchVoice_Click(int id)
