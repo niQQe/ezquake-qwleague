@@ -137,7 +137,7 @@ jobs:
       if: matrix.os == 'macos-latest'
 
     - name: Check out code
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         submodules: true
         # To get correct revision which is needed by server to detect certain client bugs
@@ -244,7 +244,7 @@ jobs:
 
     steps:
     - name: Check out code
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         # The whole workspace is copied into the VM, keep the token out of it.
         persist-credentials: false
@@ -287,7 +287,7 @@ jobs:
 
     steps:
     - name: Check out code
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
 
     - name: Download ARM64 Build
       uses: actions/download-artifact@v8
@@ -343,7 +343,7 @@ jobs:
           pattern: 'ezquakesv-*'
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           path: ezquake
           submodules: true
@@ -435,7 +435,7 @@ jobs:
           pattern: '!ezquakesv-*'
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           path: ezquake
           # To read the commit date of the release tag
