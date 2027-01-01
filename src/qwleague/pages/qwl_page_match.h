@@ -2,8 +2,8 @@
 The MATCH REPORT page's insides, shared by its files and no one else (the
 screen sees page_match and MatchReport_Open, qwl_menu.h):
 
-  qwl_page_match.c          the page: which report, its tabs, names, the series added up, the hooks
-  qwl_page_match_hero.c     the head: the verdict and the score, every tab's
+  qwl_page_match.c          the page: which report, its tabs, names, the series added up, its replays, the hooks
+  qwl_page_match_hero.c     the head: the verdict, the score, its play of the game's button, every tab's
   qwl_page_match_summary.c  SUMMARY: the players and their ranks, the maps
   qwl_page_match_maps.c     MAP BY MAP: each map's card, its top three, its table (the table OVERALL's too)
   qwl_page_match_stats.c    OVERALL: the player of the match, the sides compared, everyone's totals
@@ -24,6 +24,7 @@ enum {
 	HIT_MRNAME0 = QWL_HITS_MATCH, HIT_MRNAME_LAST = HIT_MRNAME0 + MR_NAMES - 1,   // pressable names (MrNameHit)
 	HIT_MRROW0, HIT_MRROW_LAST = HIT_MRROW0 + MR_ROWS - 1,                       // scoreboard rows (MrRowHit)
 	HIT_MRWATCH0, HIT_MRWATCH_LAST = HIT_MRWATCH0 + QWL_MR_MAPS - 1,             // a map's replay...
+	HIT_MRPOTG,                                                                  // the head's PLAY OF THE GAME
 	HIT_MRMAP0, HIT_MRMAP_LAST = HIT_MRMAP0 + QWL_MR_MAPS - 1,                   // SUMMARY's maps: to MAP BY MAP
 	HIT_MRC_FIELD, HIT_MRC_POST, HIT_MRC_SMILE, HIT_MRC_PICKBACK,               // COMMENTS: field, POST, the smile, outside the picker...
 	HIT_MRC_RFIELD, HIT_MRC_RSEND, HIT_MRC_RCANCEL, HIT_MRC_RSMILE,             // ...a reply's box's...
@@ -44,6 +45,7 @@ const char *MrFmt(const qwl_mr_player_t *p, int c);    // as shown
 // the page (qwl_page_match.c)
 float       MrIn(int i, float step, float dur);   // the open tab's i-th element's entrance
 int         MrNameHit(const char *username);      // a pressable name's region this frame; -1: none (no account, or the frame's full)
+qbool       MrPotgThere(void);                    // the open report has a play of the game to watch (HIT_MRPOTG)
 int         MrRowHit(void);                       // a scoreboard row's region this frame; -1: the frame's full
 qbool       MrIsMe(const qwl_mr_player_t *p);
 const char *MrWho(const qwl_mr_player_t *p);      // their account's name, else their name in the game

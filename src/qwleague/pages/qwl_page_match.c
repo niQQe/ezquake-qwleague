@@ -11,11 +11,15 @@ website's thread on it) — under one head: the verdict and the score. Here: the
 #include "qwl_page_match.h"
 #include "qwl_clip.h"
 
+#define MR_POTG_LIVE 900   // seconds after a match its play of the game may still change (its demos coming in)
+
 static int          mr_id = 0;
 static qwl_tab_t    mr_return = TAB_PROFILE;   // where back goes
 static int          mr_tab = MR_SUMMARY;
 static qwl_scroll_t mr_scroll;
 TRANSIENT static qwl_matchrep_t mr_snap;       // the open report (QWL_API_MatchReport copies into it when it changes)
+TRANSIENT static qwl_highlights_t mr_hl;       // its play of the game (MatchRep_Potg)...
+TRANSIENT static int    mr_hl_for;             // ...the session it was asked of
 TRANSIENT static double mr_tab_t0;             // the open tab's arrival
 TRANSIENT static int    mr_maps = 2;           // the open report's maps (one: no MAP BY MAP)
 TRANSIENT static int    mr_goto = -1;          // MAP BY MAP: the map to scroll to once it's laid out (SUMMARY's map pressed), -1 none
@@ -317,6 +321,50 @@ void Draw_MrShot(qwl_rect_t c, const qwl_matchrep_t *M, const qwl_mr_map_t *m, q
 }
 
 // ---------------------------------------------------------------------------
+// its play of the game
+
+static qbool MatchRep_JustPlayed(const qwl_matchrep_t *M)
+{
+	return (double)time(NULL) - M->received_at < MR_POTG_LIVE;
+}
+
+// The series' play of the game, asked after: till it's final when the match
+// was just played, once for an older one (a map whose demo never came keeps
+// that one from ever being final).
+static void MatchRep_Potg(const qwl_matchrep_t *M)
+{
+	if (mr_hl_for == M->session_id && mr_hl.state == QWL_LADDER_READY && (mr_hl.final || !MatchRep_JustPlayed(M))) return;
+	mr_hl_for = M->session_id;
+	QWL_API_SessionHighlights(M->session_id, &mr_hl);
+}
+
+qbool MrPotgThere(void)
+{
+	if (mr_hl.state != QWL_LADDER_READY || !mr_hl.potg || mr_hl_for != mr_snap.session_id) return false;
+	return mr_hl.final || !MatchRep_JustPlayed(&mr_snap);   // (one that may still change: not yet)
+}
+
+// Watched again, as a replay: the same stretch as at the match's end
+// (QWL_HL_LEAD, QWL_HL_TAIL; to whole seconds), through its player's eyes.
+static void MatchRep_WatchPotg(void)
+{
+	qwl_clip_t c;
+	int i;
+	if (!MrPotgThere()) return;
+	memset(&c, 0, sizeof(c));
+	c.match_id = mr_hl.match_id;
+	c.start_s = (int)floorf(max(0.0f, mr_hl.start - QWL_HL_LEAD));   // (within hours: the parser's)
+	c.end_s = (int)ceilf(mr_hl.end + QWL_HL_TAIL);
+	c.has_demo = true;
+	for (i = 0; i < mr_snap.map_count; i++) if (mr_snap.maps[i].match_id == c.match_id) strlcpy(c.map, mr_snap.maps[i].map, sizeof(c.map));
+	strlcpy(c.mode, mr_snap.mode, sizeof(c.mode));
+	strlcpy(c.title, "PLAY OF THE GAME", sizeof(c.title));
+	strlcpy(c.perspective, mr_hl.player, sizeof(c.perspective));
+	QWL_Clip_Play(&c);
+	Sound_Play(QWL_SND_CONFIRM);
+}
+
+// ---------------------------------------------------------------------------
 // the page
 
 // The report: the head, then the open tab's content under it.
@@ -340,6 +388,7 @@ static void Draw_MatchReport(float dt)
 		return;
 	}
 	mr_maps = M->map_count;
+	MatchRep_Potg(M);
 
 	y = Draw_MrHero(x0, w, M, BAR_H - mr_scroll.pos) + WP(28);
 	if (mr_tab == MR_SUMMARY) y = Draw_MrSummary(x0, y, w, M);
@@ -384,6 +433,7 @@ static qbool MatchRep_Click(int id)
 	if (MrComments_Click(id)) return true;   // (any other press lets go of its field)
 	if (Names_Get(&mr_names, id)) Profile_Open(Names_Get(&mr_names, id));
 	else if (id >= HIT_MRWATCH0 && id <= HIT_MRWATCH_LAST) MatchRep_Watch(id - HIT_MRWATCH0);
+	else if (id == HIT_MRPOTG) MatchRep_WatchPotg();
 	else if (id >= HIT_MRMAP0 && id <= HIT_MRMAP_LAST) { MatchRep_Tab(MR_BYMAP); mr_goto = id - HIT_MRMAP0; }   // ...scrolled to it
 	else return false;
 	return true;

@@ -308,6 +308,8 @@ qwl_outcome_t QWL_API_CommentsOutcome(void);
 // session_id <= 0: nothing asked (EMPTY).
 #define QWL_HL_POLL    2
 #define QWL_HL_SPAN    30.0f   // a moment longer than this isn't one (the parser refuses it: no Play of the Game)
+#define QWL_HL_LEAD    2.0f    // it's played from this many seconds before the moment...
+#define QWL_HL_TAIL    1.5f    // ...to this many after it
 typedef struct {
 	qwl_ladder_state_t state;
 	char  key[96];

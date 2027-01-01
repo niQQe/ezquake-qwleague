@@ -290,7 +290,7 @@ qbool After_Pointer(void)
 // while its play of the game's still coming (the demo's analysis, then the
 // demo: QWL_API_SessionHighlights, QWL_Demo_Fetch), till EN_WAIT_MAX into
 // the run. Then that play of the game over its demo (the game left for it),
-// through its player's eyes, from EN_LEAD before its moment to EN_TAIL after
+// through its player's eyes, from QWL_HL_LEAD before its moment to QWL_HL_TAIL after
 // (the screen down; ESC skips it, TAB the match's board); then the summary.
 // None (a forfeit, nothing picked, the demo not got): straight on; not in by
 // EN_WAIT_MAX: on without it, the progression's button for it once it is.
@@ -306,8 +306,6 @@ qbool After_Pointer(void)
 #define EN_BOARD_SECS  8.0f
 #define EN_WAIT_MAX    25.0
 #define EN_FADE        0.4f
-#define EN_LEAD        2.0f
-#define EN_TAIL        1.5f
 #define EN_STALL       15.0    // its demo not live in this: given up on
 #define EN_TRACK_EVERY 0.5     // the eyes it's through reasserted this often (a seek can drop them)
 #define EN_BOARD_SHADE 0.55f   // (the map flown over behind the board, as the intro's: shaded this much)
@@ -466,8 +464,8 @@ static void En_Play(void)
 	if (en.how.slow) QWL_Host_LocalSpeed(0);
 	En_Enter(EN_LOAD);
 	en.watched = true;
-	en.from = max(0.0f, en_hl.demo_offset + en_hl.start - EN_LEAD);
-	en.to = en_hl.demo_offset + en_hl.end + EN_TAIL;
+	en.from = max(0.0f, en_hl.demo_offset + en_hl.start - QWL_HL_LEAD);
+	en.to = en_hl.demo_offset + en_hl.end + QWL_HL_TAIL;
 	strlcpy(en.player, en_hl.player, sizeof(en.player));
 	en.user_id = en_hl.user_id;
 	QWL_Host_ShowScores(false);

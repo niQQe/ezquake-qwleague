@@ -1,6 +1,6 @@
 /*
-QWLeague screen — MATCH REPORT: the head, every tab's — the verdict and the
-score (qwl_page_match.h).
+QWLeague screen — MATCH REPORT: the head, every tab's — the verdict, the
+score and its play of the game's button (qwl_page_match.h).
 */
 
 #include "qwl_page_match.h"
@@ -9,6 +9,8 @@ score (qwl_page_match.h).
 #define MR_HERO_H   WP(150)   // one band, scrolling away with the report
 #define MR_SIDE_W   WP(220)   // a side's name beside the score, at most
 #define MR_VERDICT_MIN 0.6f   // the verdict shrunk to fit beside the score this far at most (a long clan's WINS), then cut
+#define MR_POTG_W   WP(200)   // PLAY OF THE GAME, at its right edge (over the mode's art)
+#define MR_POTG_H   WP(38)
 #define MR_HERO_ART_A 0.35f   // the mode's art on its right (PLAY's tile's, grey and still): this faint...
 #define MR_HERO_ART_K 2.6f    // ...its box this many bands tall (the band shows a slice of it)
 #define MR_HERO_POLY_W 0.45f  // each side's facets: from its edge this much of the band across...
@@ -29,7 +31,8 @@ static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
 // right, large, grey, still and faint, as an empty ladder's) — the verdict
 // big on the left over a line of what it was (yours: VICTORY or DEFEAT;
 // someone else's: who won it); the sides and the series score in its middle.
-// Every tab's; it scrolls away with the report. Returns its foot.
+// At its right its play of the game to watch, when it has one. Every tab's; it
+// scrolls away with the report. Returns its foot.
 float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 {
 	int my_team = 0, i, tot = 0;
@@ -101,6 +104,10 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 		tn.color = MrLight(M, 2, 255);
 		Draw_QwText(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
 		PopAlpha(o);
+	}
+	if (MrPotgThere()) {
+		qwl_rect_t b = Rect(x0 + w - MR_POTG_W, mid - MR_POTG_H / 2, MR_POTG_W, MR_POTG_H);
+		UI_Button(HIT_MRPOTG, b, BTN_PRIMARY, "PLAY OF THE GAME", 0);
 	}
 	PopAlpha(old);
 	return y + MR_HERO_H;
