@@ -490,7 +490,7 @@ static byte *R_LoadLinkedImage(const char *basename, int matchwidth, int matchhe
 	size_t i, length;
 
 	snprintf(name, sizeof(name), "%s.link", basename);
-	file = FS_OpenVFS(name, "rb", FS_GAME);
+	file = FS_OpenImage(name);   // QWLeague: a loose picture before a pack's (fs.c)
 	if (!file) {
 		return NULL;
 	}
@@ -515,7 +515,7 @@ static byte *R_LoadLinkedImage(const char *basename, int matchwidth, int matchhe
 		if (snprintf(name, sizeof(name), "textures/%s", link) >= (int)sizeof(name)) {
 			return NULL;
 		}
-		file = FS_OpenVFS(name, "rb", FS_GAME);
+		file = FS_OpenImage(name);   // QWLeague: a loose picture before a pack's (fs.c)
 		// The decoder closes the target on success and on failure.
 		return file ? format->function(file, name, matchwidth, matchheight, real_width, real_height) : NULL;
 	}
@@ -555,7 +555,7 @@ byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, i
 		}
 
 		snprintf(name, sizeof(name), "%s.%s", basename, format->extension);
-		if ((file = FS_OpenVFS(name, "rb", FS_GAME))) {
+		if ((file = FS_OpenImage(name))) {   // QWLeague: a loose picture before a pack's (fs.c)
 			if (f == NULL || (f->copyprotected && !file->copyprotected)) {
 				if (f) {
 					VFS_CLOSE(f);

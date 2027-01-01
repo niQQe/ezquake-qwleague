@@ -193,6 +193,10 @@ Counts are as of this file's last edit.
   `enemycolor` in one takes at the import but not at a start: the engine loads
   its config before it knows those commands.
 
+- **Loose pictures left here by an import of another Quake** stay when the
+  one brought next has none of its own (`ClearTheWay` clears a look only
+  where theirs has files), and show over its packs' (`FS_OpenImage`, `fs.c`).
+
 - **Their `pak.lst` isn't read:** the game here opens every pack in a folder, so
   one they'd left off their list is on, and where two hold the same file the
   folder's order says whose, not the list's.

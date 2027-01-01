@@ -238,7 +238,7 @@ void customCrosshair_Init(void)
 	customcrosshair_loaded = CROSSHAIR_NONE;
 	R_TextureReferenceInvalidate(crosshairtexture_txt.texnum);
 
-	if (!(f = FS_OpenVFS("crosshairs/crosshair.txt", "rb", FS_GAME))) {
+	if (!(f = FS_OpenImage("crosshairs/crosshair.txt"))) {   // QWLeague: a loose picture before a pack's (fs.c)
 		return;
 	}
 

@@ -13,8 +13,9 @@ one that came to be there meanwhile). A file there already is kept, unless
 theirs are to win (replace): then what's in their way is moved to a folder of
 the copy's own (IMPORT_ASIDE), nothing deleted. In the way is more than a
 file of the same name: the game takes a .tga before a .png, an .md3 before an
-.mdl and any pack before a loose file, so another Quake's pictures, models
-and packs left here would hide theirs. So in each look brought, what they
+.mdl, any pack before a loose model or sound and a loose picture in qw/ before
+any pack (fs.c FS_OpenImage), so another Quake's pictures, models and packs
+left here would hide theirs. So in each look brought, what they
 haven't got goes too. A pack is open while the game runs (Windows moves no
 open file): those wait for the reload (im_swaps, SwapPacks). What the game only
 ever reads (paks, pictures, models, sounds, maps) is shared where the

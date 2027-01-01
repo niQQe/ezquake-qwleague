@@ -59,6 +59,19 @@ marked `QWLeague` where it sits:
   a `.png`'s `.avif` first (`QWL_Avif_Still`, `qwl_stream.c`), its `.jpg`
   when there's neither (a fetched trophy's, `qwl_trophy.c`)
   (*Our art* and *Running it* below).
+- **A loose picture before a pack's** (a behaviour change, asked for
+  2027-01-01): `fs.c`'s `FS_OpenImage`, which the `.tga`, `.png`, `.jpg` and
+  `.pcx` the engine loads by name open through (`r_texture_load.c`,
+  `image.c`, `skin.c`), and `r_draw.c`'s `crosshair.txt`. Upstream's
+  8728e852 reads them off the search path, where a pack hides the loose
+  files of its own folder, so nQuake's `models.pk3` won over a player's own
+  `qw/textures/models`; in ezQuake 3.6.9 theirs won. Only `qw/`'s loose
+  files (the active game folder's, the home's): `id1/`'s and `ezquake/`'s
+  stay under the packs, as in 3.6.9. Models, sounds and `.lmp`s take the
+  pack's first, as 3.6.9 did too; `.wad`s (`wad.c`) keep upstream's order.
+  One of ours doesn't give way to a loose file of the same name (one in
+  another format still wins, upstream's rule in `R_LoadImagePixels`).
+  `fs_locate` still names the search path's.
 - **Whose account a player is:** `sv_user.c`'s `shortinfotbl` has `*qwl_id`,
   so the server passes on to every client, stream and demo what our KTX sets
   from a player's match token (`Match_SlotIs`). The token itself isn't in it.

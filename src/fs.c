@@ -492,6 +492,26 @@ vfsfile_t *FS_OpenAssetWithDefaultChecksums(const char *path)
 }
 #endif
 
+#ifndef SERVERONLY   // QWLeague: client only
+// QWLeague: a pack comes before the loose files of its own folder on the search
+// path, so nQuake's models.pk3 would hide a player's own textures/models.
+vfsfile_t *FS_OpenImage(const char *path)
+{
+	vfsfile_t *found = FS_OpenVFS(path, "rb", FS_GAME), *loose;
+
+	// A picture's name can come from a server (a skin, a map's texture), and FS_GAME_OS takes any.
+	if (!found || !VFS_COPYPROTECTED(found) || FS_UnsafeFilename(path) || FS_HasAmbiguousWindowsPath(path) || QWL_Pack_Has(path)) {
+		return found;
+	}
+	loose = FS_OpenVFS(path, "rb", FS_GAME_OS);
+	if (!loose) {
+		return found;
+	}
+	VFS_CLOSE(found);
+	return loose;
+}
+#endif
+
 static vfsfile_t *FS_OpenGameAsset(const char *path)
 {
 #ifndef SERVERONLY

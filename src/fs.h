@@ -88,6 +88,12 @@ vfsfile_t *FS_OpenVFS(const char *filename, char *mode,relativeto_t relativeto);
 qbool FS_FormatOSPath(char *out, size_t size, const char *format, ...);
 #ifndef SERVERONLY
 vfsfile_t *FS_OpenAssetWithDefaultChecksums(const char *path);
+// QWLeague: the picture path as the game draws it: FS_GAME's, but one from a
+// pack gives way to a loose file of the same name where FS_GAME_OS looks (qw/,
+// not id1/ or ezquake/), as in ezQuake 3.6.9; one of ours (QWL_Pack_Has)
+// doesn't. Returns owned: VFS_CLOSE it. NULL when there's none, or the name's
+// refused. Main thread (it walks the search path).
+vfsfile_t *FS_OpenImage(const char *path);
 #endif
 vfsfile_t *FS_OpenGameConfig(const char *path, const char **search_path);
 // QWLeague (qwl_host.c's crosshairs): declared here, was file-local in fs.c. Every file matching match
