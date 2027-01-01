@@ -26,8 +26,9 @@ menu it was asked from never left over the game.
 
 Which match it is: the stream asked for (Match_Watch), found in the active
 games' feed (QWL_API_ActiveGames: its session, sides, series). The map's
-result: the stream's scoreboard as its intermission comes (each player's
-side by the feed's roster). Side 1 is the left on every view (the roster's
+result: the stream's scoreboard as the map ends (each player's side by the
+feed's roster): its intermission, or the series' last, its epilogue
+(Match_Epilogue). Side 1 is the left on every view (the roster's
 Side_Make dresses the sides from the feed: Watch_Game). The views move on
 each frame (Watch_Think), drawn or not; a match of your own found ends them.
 qwl_mock watch [over] [clan] [next] plays it made up over the screen: a
@@ -212,7 +213,8 @@ static void Watch_Series(qwl_result_t *r)
 	r->winner = at >= 0 ? r->series_won[at] : 0;   // (none yet: the frags say)
 }
 
-// The map just ended on the stream (its intermission): its result.
+// The map just ended on the stream: its result. In KTX's epilogue the series
+// is over by it, whatever the feed's last word on the maps before it.
 static void Watch_FromStream(void)
 {
 	qwl_result_t *r = &wt.r;
@@ -227,6 +229,7 @@ static void Watch_FromStream(void)
 	Watch_Series(r);
 	r->session = wt.g.id;
 	r->real = r->watch = true;
+	r->over = Match_Epilogue();
 	wt.applied = 0;
 }
 
@@ -297,8 +300,11 @@ static qbool Watch_Ousted(void)
 // Each frame: the stream followed. Its playback under way, then gone (a map
 // change keeps it: connected, not active yet): the watch is over (its end
 // run, under way, goes on: it leaves the stream for its demo). A map's end
-// (its intermission, once a map): its views, or the series over, the end
-// run; the next map up: the views gone. A match of your own found: over.
+// (once a map: its intermission, or the series' last, its epilogue): its
+// views, or the series over, the end run; the next map up: the views gone. A
+// match of your own found: over. The epilogue, not the intermission after it,
+// as the players': by then someone may have left the board, and frags that
+// don't count be on it.
 void Watch_Think(void)
 {
 	qbool on = cls.mvdplayback == QTV_PLAYBACK && cls.state != ca_disconnected;
@@ -319,7 +325,7 @@ void Watch_Think(void)
 	Watch_Find();
 	Watch_Advance();
 	Watch_MapStats();
-	if (cls.state != ca_active || !cl.intermission || wt.taken == cl.servercount || !wt.have) return;
+	if (cls.state != ca_active || !(cl.intermission || Match_Epilogue()) || wt.taken == cl.servercount || !wt.have) return;
 	wt.taken = cl.servercount;
 	Watch_FromStream();
 	if (!Result_SeriesOn(&wt.r)) { Watch_End(true); return; }

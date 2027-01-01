@@ -96,6 +96,11 @@ void         Match_AfterDone(void);            // the views after a map done wit
 void         Match_AfterSwitched(void);        // ...run to their end, the next map up: it's presented, then the game
 qbool        Match_NextMapUp(const char *played);   // the map after `played` is up
 // the match found: its mode, what it is, the ready check's time, the vote's, its players
+// KTX's epilogue on, in your game or the one watched: the series over, its
+// game going on a few seconds more, slowed, before the intermission, for the
+// players on this client (serverinfo qwl_epilogue: its seconds; those on any
+// other are in KTX's intermission at once).
+qbool        Match_Epilogue(void);
 int          Match_FoundMode(void);
 const char  *Match_FoundGlyph(void);
 const char  *Match_FoundSub(void);

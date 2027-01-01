@@ -133,10 +133,7 @@ static qwl_ktx_t Game_Ktx(void)
 	return KTX_WARMUP;   // Standby, Forcestart, or nothing yet
 }
 
-// KTX's epilogue on: the series over, its game going on a few seconds more,
-// slowed, before the intermission, for the players on this client (serverinfo
-// qwl_epilogue: its seconds; those on any other are in KTX's intermission at once).
-static qbool Game_Epilogue(void)
+qbool Match_Epilogue(void)
 {
 	return cls.state == ca_active && Info_ValueForKey(cl.serverinfo, "qwl_epilogue")[0];
 }
@@ -348,7 +345,7 @@ static void Queue_SeriesEnded(void)
 	ended_at = 0;
 	how.session = ingame_session;
 	how.in_game = over_for == ingame_session && Queue_OnServer(&mm_played);
-	how.slow = how.in_game && Game_Epilogue();   // (its mouse slowed with the game: KTX slows the players)
+	how.slow = how.in_game && Match_Epilogue();   // (its mouse slowed with the game: KTX slows the players)
 	how.lineup = false;
 	After_End(&how);
 }
@@ -365,7 +362,7 @@ static void Queue_Played(void)
 		Result_Refresh(&mm);
 	}
 	else if (ingame_session && mm.session_id == ingame_session && mm.status >= QWL_SS_FINISHED) Result_Refresh(&mm);   // its session over: the series' end
-	if (ingame_session && mm_played.session_id == ingame_session && (cl.intermission || Game_Epilogue()) && cls.state == ca_active
+	if (ingame_session && mm_played.session_id == ingame_session && (cl.intermission || Match_Epilogue()) && cls.state == ca_active
 	    && Queue_OnServer(&mm_played) && Result_FromGame(&mm_played)) {
 		if (!Result_SeriesOn(Result_Last())) over_for = ingame_session;
 		else {
