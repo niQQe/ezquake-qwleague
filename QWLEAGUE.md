@@ -760,7 +760,9 @@ would share one.
 
 On Linux the client ships as an AppImage (`tools/package-linux.sh`): the
 client in `usr/bin`, our art beside it in `usr/bin/qwleague`, the libraries
-it links in `usr/lib` (not GL's: the system's driver), and glibc's own in
+it links in `usr/lib` (not GL's: the system's driver), the C++ runtime in
+`usr/lib-cxx`, used only where the client can't run with the system's (the GL
+driver shares it, and may need a newer one than ours), and glibc's own in
 `usr/lib-override` for a system older than the build's (`AppRun` tries the
 system's first, `usr/bin/glibc-test`; started through that loader, the
 client looks for its art beside it: a link there). `AppRun` keeps a

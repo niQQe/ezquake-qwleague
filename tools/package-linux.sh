@@ -23,6 +23,7 @@
 #   usr/bin/ezquake-qwleague, and our art beside it in usr/bin/qwleague (the
 #     install's, as qwl_install.c and qwl_pack.c look for it)
 #   usr/lib: the libraries it links, not GL's (the system's driver has to be its own)
+#   usr/lib-cxx: the C++ runtime, for a system whose own is older than the build's
 #   usr/lib-override: glibc's, for a system older than the build's (and a link to
 #     the art: started through its loader, the client looks beside that)
 #   usr/share/doc/qwleague/LICENSE (the GPL: the client is ezQuake's)
@@ -55,7 +56,7 @@ if [ ! -x "$TOOL" ]; then
 fi
 
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin/qwleague" "$APPDIR/usr/lib" "$APPDIR/usr/lib-override"
+mkdir -p "$APPDIR/usr/bin/qwleague" "$APPDIR/usr/lib" "$APPDIR/usr/lib-cxx" "$APPDIR/usr/lib-override"
 cp -f "$EXE" "$APPDIR/usr/bin/ezquake-qwleague"
 # the Quake we ship (the shareware pak0.pak, id's licence), as qwl_install.c looks for it: <install>/id1
 if [ -f dist/quake/id1/pak0.pak ]; then mkdir -p "$APPDIR/usr/bin/id1" && cp -f dist/quake/id1/* "$APPDIR/usr/bin/id1/"; fi
@@ -73,7 +74,7 @@ else
 	echo "!! no art at $ART: the AppImage has none (it starts on ezQuake's own screens)" >&2
 fi
 
-# the libraries it links (GL's the system's own); glibc's apart, for an older system.
+# the libraries it links (GL's the system's own); glibc's and the C++ runtime apart, for an older system.
 # Which they are, by where they came from, into $LIBS: their sources are offered
 # beside ours (tools/linux/lib-sources.sh, client.yml)
 LIBS="dist/qwleague-libs-$ARCH.txt"
@@ -83,6 +84,9 @@ xargs -r -I% cp -Lf % "$APPDIR/usr/lib/" < "$LIBS"
 strip -s "$APPDIR/usr/bin/ezquake-qwleague" "$APPDIR"/usr/lib/*
 for lib in libc.so.6 libm.so.6 libpthread.so.0; do
 	if [ -e "$APPDIR/usr/lib/$lib" ]; then mv -f "$APPDIR/usr/lib/$lib" "$APPDIR/usr/lib-override/"; fi
+done
+for lib in libstdc++.so.6 libgcc_s.so.1; do
+	if [ -e "$APPDIR/usr/lib/$lib" ]; then mv -f "$APPDIR/usr/lib/$lib" "$APPDIR/usr/lib-cxx/"; fi
 done
 cp -Lf /lib64/ld-linux-*.so.2 "$APPDIR/usr/lib-override/"
 ls /lib64/ld-linux-*.so.2 >> "$LIBS"
