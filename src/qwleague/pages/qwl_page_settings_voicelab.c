@@ -661,6 +661,7 @@ static void VoiceSettings_DrawMeterState(qwl_rect_t r, const char *key)
 
 	if (!vc.mic_open) { txt = "WAITING FOR THE MIC"; c = COL_GOLD; }
 	else if (vc.transmitting) { txt = "YOU'RE HEARD"; c = COL_WIN; }
+	else if (qwl_voice_mute.integer || qwl_voice_deafen.integer) { txt = "MIC MUTED"; c = COL_LOSS; }
 	else if (qwl_voice_mode.integer == QWL_VOICE_PTT) txt = key ? va("HOLD %s TO BE HEARD", key) : "NO PUSH-TO-TALK KEY YET";
 	UI_TextBox(r, TLabel(9, c), HA_RIGHT, VA_MIDDLE, txt);
 }

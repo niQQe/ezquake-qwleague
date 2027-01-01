@@ -83,7 +83,7 @@ extern cvar_t qwl_voice_input;      // capture device name; "" = the system's
 extern cvar_t qwl_voice_output;     // playback device name; "" = the system's
 extern cvar_t qwl_voice_mute;
 extern cvar_t qwl_voice_deafen;
-extern cvar_t qwl_voice_hearself;   // your own voice back through the codec, locally
+extern cvar_t qwl_voice_hearself;   // your own voice back through the codec, locally (muted too, while a page with the meter is up)
 extern cvar_t qwl_voice_auto;       // join your match's voice by itself: 0 never, 1 a team mode's, 2 any match's
 extern cvar_t qwl_voice_hud;        // who's talking, over the game
 

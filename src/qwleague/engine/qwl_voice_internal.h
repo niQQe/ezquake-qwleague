@@ -187,7 +187,8 @@ int QWLV_Wire_Frame(qwlv_wire_t *w, const qwlv_wire_msg_t *m, double now, unsign
 // likely this is speech), the automatic level, a soft limiter; every 20 ms an
 // Opus frame, and the gate (push-to-talk, voice activity, open) decides
 // whether it goes. The last two that didn't are kept, so voice activity opens
-// with the syllable that tripped it.
+// with the syllable that tripped it. While you're muted nothing is made for
+// anyone else; hearing yourself (hear) still gets yours, each marked local.
 
 #define QWLV_HALF    480   // 10 ms: one RNNoise frame
 #define QWLV_PREROLL 2
@@ -201,6 +202,7 @@ typedef struct {
 	int denoise, agc;
 	int mute;           // self-muted
 	int blocked;        // server-muted: encoded, never sent
+	int hear;           // muted either way, your frames still come out, local: for your own ears
 	int talk;           // push-to-talk held
 	int bitrate;        // bit/s
 } qwlv_mic_set_t;
@@ -208,7 +210,10 @@ typedef struct {
 typedef struct {
 	unsigned char opus[QWLV_MAX_OPUS];
 	int len, flags;
+	int local;          // made while you're muted, for hearing yourself: never sent to anyone
 } qwlv_frame_t;
+
+enum { QWLV_TO_NONE, QWLV_TO_SELF, QWLV_TO_ALL };   // who the mic's frames are for
 
 typedef struct {
 	struct OpusEncoder *enc;
@@ -224,6 +229,7 @@ typedef struct {
 	int agc_frames;                 // speech heard by it (0: no idea yet)
 	qwlv_frame_t preroll[QWLV_PREROLL];
 	int preroll_n;
+	int to;                         // who the last frame was for (QWLV_TO_*)
 	int sending;                    // the gate was open on the last frame
 	double hang_until;              // ...and stays open till
 } qwlv_mic_t;
@@ -235,8 +241,8 @@ int  QWLV_Mic_Init(qwlv_mic_t *m);    // its encoder and RNNoise; 0 when either 
 void QWLV_Mic_Free(qwlv_mic_t *m);
 void QWLV_Mic_Drop(qwlv_mic_t *m);    // a backlog thrown away: nothing half-filled or held back (what it's learnt kept)
 void QWLV_Mic_Reset(qwlv_mic_t *m);   // another device: that, and its level learnt afresh
-// n captured samples in; the frames to send out, in order (out holds
-// QWLV_MIC_OUT(n)); how many.
+// n captured samples in; the frames out, in order (out holds QWLV_MIC_OUT(n)):
+// to send, but for the local ones, which the caller must keep to itself; how many.
 int  QWLV_Mic_Feed(qwlv_mic_t *m, const qwlv_mic_set_t *s, const short *pcm, int n, double now, qwlv_frame_t *out);
 
 // ---- the controls and the worker (qwl_voice.c, qwl_voice_worker.c): engine side only

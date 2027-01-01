@@ -97,7 +97,8 @@ typedef struct {
 	qbool mic_ok, self_ok;
 	qwlv_mic_t mic;
 	vspeaker_t speakers[QWL_VOICE_PEERS];
-	qwlv_jitter_t self;              // hearing yourself, through the codec
+	qwlv_jitter_t self;              // hearing yourself, through the codec...
+	unsigned short self_seq;         // ...numbered apart from what's sent: it has the local frames too
 } vwork_t;
 
 double QWLV_Now(void)
@@ -109,6 +110,12 @@ double QWLV_Now(void)
 static qbool In_Voice(const vwork_t *w)
 {
 	return w->net != NULL || w->game;
+}
+
+// Whether a page with the mic's meter is up (QWL_Voice_Monitor).
+static qbool Monitored(const qwlv_want_t *c)
+{
+	return !SDL_TICKS_PASSED(SDL_GetTicks(), c->monitor_until);
 }
 
 static int Self_Flags(const qwlv_want_t *c)
@@ -153,12 +160,13 @@ static void Send_Voice(vwork_t *w, const qwlv_frame_t *f)
 	w->voice_sent++;
 }
 
-// A frame of ours: numbered, heard by ourselves if asked, and sent by the
-// transport that has us in.
+// A frame of ours: heard by ourselves if asked, and, unless it's only for that
+// (local: we're muted), numbered and sent by the transport that has us in.
 static void Out_Frame(vwork_t *w, const qwlv_want_t *c, const qwlv_frame_t *f, double now)
 {
+	if (c->hearself && w->self_ok) QWLV_Jitter_Insert(&w->self, ++w->self_seq, f->flags, f->opus, f->len, now);
+	if (f->local) return;
 	w->seq++;
-	if (c->hearself && w->self_ok) QWLV_Jitter_Insert(&w->self, w->seq, f->flags, f->opus, f->len, now);
 	Send_Voice(w, f);
 	if (w->game) QWLV_Game_Push(f, now);
 }
@@ -331,7 +339,7 @@ static qbool Stale(const vwork_t *w, SDL_AudioDeviceID id, qbool need, const cha
 // speakers while in voice or hearing yourself there), close what isn't.
 static void Devices(vwork_t *w, const qwlv_want_t *c, double now)
 {
-	qbool monitor = !SDL_TICKS_PASSED(SDL_GetTicks(), c->monitor_until);
+	qbool monitor = Monitored(c);
 	qbool need_mic = w->mic_ok && (In_Voice(w) || monitor), need_out = In_Voice(w) || (monitor && c->hearself);
 
 	if ((In_Voice(w) || monitor) && now >= w->devs_at) {   // listed only while someone could pick one
@@ -369,6 +377,7 @@ static void Mic(vwork_t *w, const qwlv_want_t *c, double now)
 	int got, n, i;
 
 	s.blocked = w->state == QWL_VOICE_ON && (w->relay_flags & QWLV_F_SRV_MUTE);
+	s.hear = c->hearself && Monitored(c);   // muted, you hear yourself on the page you try it on, not all through a match
 	if (SDL_GetQueuedAudioSize(w->cap) / 2 > CAP_BEHIND) {   // we stalled: the newest only
 		SDL_ClearQueuedAudio(w->cap);
 		QWLV_Mic_Drop(&w->mic);
@@ -731,7 +740,7 @@ static void Publish(vwork_t *w, const qwlv_want_t *c, double now)
 	strlcpy(st->channel, w->channel, sizeof(st->channel));
 	st->admin = w->admin;
 	st->any_channel = w->any_channel;
-	st->transmitting = w->mic.sending && w->cap;
+	st->transmitting = w->mic.sending && w->mic.to == QWLV_TO_ALL && w->cap;
 	st->mic_open = w->cap != 0;
 	st->mic_level = w->cap ? w->mic.level : 0;
 	st->speech = w->cap ? w->mic.speech : 0;
