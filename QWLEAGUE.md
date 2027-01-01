@@ -701,7 +701,9 @@ tools/qwl_dev.sh watch   # leave running; save a UI file -> live in ~1.5 s
 
 Keys on the screen: `ENTER`/`SPACE` find match / ready, `1 2 3` pick mode,
 arrows move, `TAB` next page, `BACKSPACE` cancel queue, `ESC` back: to HOME,
-there to the game you're in, else it asks whether to quit. `` ` `` console.
+there to the game you're in, else it asks whether to quit. `` ` `` / `~` console,
+and any key bound to `toggleconsole` that the page, an open panel or a text field
+doesn't take (signed out, only `` ` `` / `~`, or one of `F2` to `F12`).
 Mouse works everywhere.
 
 ## Signing in

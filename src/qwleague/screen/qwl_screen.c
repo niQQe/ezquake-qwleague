@@ -645,8 +645,9 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	}
 	// ESC goes back, up to the landing page (a page's own views and places
 	// stepped into went back above); there, in a game, back to the game, else
-	// it asks whether to quit. It never opens the console: that's ` / ~ (the
-	// console's own ESC / togglemenu brings the screen back).
+	// it asks whether to quit. It never opens the console: that's ` / ~, or the
+	// key it's bound to (the switch's default; the console's own ESC / togglemenu
+	// brings the screen back).
 	if (key == K_ESCAPE) {
 		if (QWL_API_SignedIn() && tab != TAB_HOME) Page_Go(TAB_HOME);
 		else if (cls.state >= ca_active) { key_dest = key_game; m_state = m_none; }
@@ -669,7 +670,8 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		case K_MWHEELDOWN: if (pg->scroll) UI_ScrollBy(pg->scroll, 120); break;
 		case K_PGUP:      if (pg->scroll) UI_ScrollBy(pg->scroll, -400); break;
 		case K_PGDN:      if (pg->scroll) UI_ScrollBy(pg->scroll, 400);  break;
-		default:
+		default:   // the console on a key of the player's own: last, so never a key a page, a panel or typing takes
+			if (!QWL_Host_WantsText() && !strcasecmp(QWL_Host_Binding(key), "toggleconsole")) Cbuf_AddText("toggleconsole\n");
 			break;
 	}
 }

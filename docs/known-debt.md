@@ -30,7 +30,8 @@ Counts are as of this file's last edit.
     a watched map's end is taken (`Watch_Think`, `qwl_match_watch.c`) and
     which mouse events the screen keeps from the engine
     (`Menu_QWLeague_Mouse_Event`, `qwl_screen.c`: a release kept leaves a
-    `+attack` held), since `match/` and `screen/` build only into the client;
+    `+attack` held) and which keys open the console over it
+    (`Menu_QWLeague_Key`, same file), since `match/` and `screen/` build only into the client;
     and the trophies' fetch (`Fetch_Job`, `FetchFile`, `Holds`,
     `qwl_trophy.c`), tied to the download and the pools: its row's parser is
     tested (`Trophies`, `TrophyHostile` in `test_api.c`), and the file hash
