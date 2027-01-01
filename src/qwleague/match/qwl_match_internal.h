@@ -90,17 +90,18 @@ int          Match_ContinentWaiting(int code, const char *continent);   // a que
 const char  *Match_RejoinSay(float left);      // off the match's server: what's at stake (left: Match_RejoinLeft's; -1 not known)
 const char  *Match_JoinError(void);            // why the match's server couldn't be joined ("": nothing wrong)
 const char  *Match_Stalled(void);              // the way in stalled: why, ESC stepping out of it ("": going as it should)...
-void         Match_StepAway(void);             // ...out of it, its modal down (the queue box's RETURN: Match_QueueAct)
+qbool        Match_StepAway(void);             // ...out of it, or of the ready check once you're ready: its modal down, back in
+                                              // your game, else the menu (false: not now; the queue box's RETURN: Match_QueueAct)
 const char  *Match_Refused(void);              // why the server said no to something done in the match shown ("": nothing)
 void         Match_AfterDone(void);            // the views after a map done with mid-series: back to the game
 void         Match_AfterSwitched(void);        // ...run to their end, the next map up: it's presented, then the game
 qbool        Match_NextMapUp(const char *played);   // the map after `played` is up
-// the match found: its mode, what it is, the ready check's time, the vote's, its players
 // KTX's epilogue on, in your game or the one watched: the series over, its
 // game going on a few seconds more, slowed, before the intermission, for the
 // players on this client (serverinfo qwl_epilogue: its seconds; those on any
 // other are in KTX's intermission at once).
 qbool        Match_Epilogue(void);
+// the match found: its mode, what it is, the ready check's time, the vote's, its players
 int          Match_FoundMode(void);
 const char  *Match_FoundGlyph(void);
 const char  *Match_FoundSub(void);

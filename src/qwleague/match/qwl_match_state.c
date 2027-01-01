@@ -70,7 +70,7 @@ static qbool        left_before_start;      // ...and whether its game hadn't st
 static qwl_ktx_t    ingame_seen;            // ...its game as last seen from on its server...
 static double       wait_used;              // ...KTX's waiting budget spent off it before its game started, this map...
 static char         wait_map[MAX_QPATH];    // ...(the map it's for)
-static int          away_for;               // the match whose way in you stepped out of (ESC, stalled): the box's RETURN, back
+static int          away_for;               // the match whose way in you stepped out of (Match_StepAway): the box's RETURN, back
 static int          called_off_for;         // the match last seen called off (said once)...
 static double       called_off_at;          // ...since (curtime)
 static qbool        start_heard;            // the server's first word on you is in (the client started, or you signed in)...
@@ -252,7 +252,7 @@ static float Server_JoinLeft(void)
 // Never a way out of the match itself: the server's still holding you to it.
 const char *Match_Stalled(void)
 {
-	const char *why = NULL;
+	const char *why = NULL, *out = cls.state >= ca_active ? "ESC TO GO BACK TO YOUR GAME" : "ESC TO WAIT IN THE MENU";
 	double now = Sys_DoubleTime();
 	float left;
 	if (!Match_Session() || qstate < Q_READY || qstate > Q_LOBBY) return "";
@@ -265,19 +265,24 @@ const char *Match_Stalled(void)
 		&& curtime - joined_real > MS_CONNECT_STALL) why = "STILL CONNECTING TO ITS SERVER";
 	if (!why) return "";
 	left = mm.status == QWL_SS_ACTIVE ? Server_JoinLeft() : -1;
-	return left >= 0 ? va("%s  -  JOIN WITHIN %s  -  ESC TO WAIT IN THE MENU", why, FmtClock(left)) : va("%s  -  ESC TO WAIT IN THE MENU", why);
+	return left >= 0 ? va("%s  -  JOIN WITHIN %s  -  %s", why, FmtClock(left), out) : va("%s  -  %s", why, out);
 }
 
-// Out of the stalled way in (its modal down, the menu as it was; the state
-// goes on: its server's joined when it's up), and back to it.
-void Match_StepAway(void)
+// Out of the way in, its modal down: to the game you're in, else the menu as
+// it was. Ready and waiting on the others, any time (everyone in, you're
+// brought back: the vote's on); past that, only once it's stalled (the state
+// goes on: its server's joined when it's up).
+qbool Match_StepAway(void)
 {
-	if (Match_Stalled()[0]) away_for = mm.session_id;
+	if (qstate != Q_READY && !Match_Stalled()[0]) return false;
+	away_for = Match_Id();
+	if (cls.state >= ca_active) Match_Want(MATCH_WANT_GAME);
+	return true;
 }
 
 qbool Match_SteppedAway(void)
 {
-	return Match_Session() && away_for == mm.session_id && qstate >= Q_READY && qstate <= Q_LOBBY;
+	return away_for && away_for == Match_Id() && qstate >= Q_READY && qstate <= Q_LOBBY;
 }
 
 // The views after a map are done with (after.c) mid-series, left early or
@@ -482,7 +487,10 @@ static void Queue_Match(void)
 			if (curtime - called_off_at > MS_ABORT_HOLD) { q_n = 0; Queue_Set(Q_IDLE); }
 			break;
 		case QWL_SS_READY_CHECK:
-			if (!me_ready && qstate != Q_FOUND) Match_Want(MATCH_WANT_FOUND);   // found: the screen up for it, wherever you are
+			if (!me_ready && qstate != Q_FOUND) {   // found (or your ready turned down): the screen up for it, wherever you are
+				away_for = 0;
+				Match_Want(MATCH_WANT_FOUND);
+			}
 			Queue_Set(me_ready ? Q_READY : Q_FOUND);
 			break;
 		case QWL_SS_ACTIVE:
@@ -494,8 +502,12 @@ static void Queue_Match(void)
 		case QWL_SS_BANNING: case QWL_SS_SPAWNING:
 			if (mm.status == QWL_SS_BANNING) saw_vote = true;
 			if (mm.status == QWL_SS_SPAWNING) Queue_Drawn();
-			// a custom round, straight from its lobby, or an arranged match's lobby joined mid-way: the screen up for it
-			if (qstate < Q_CONNECTING && (mm.custom_lobby || mm.fixture_id || mm.prac_id)) Match_Want(MATCH_WANT_FOUND);
+			// stepped out of its ready check, a custom round, straight from its lobby, or an arranged match's lobby joined
+			// mid-way: the screen up for it
+			if (qstate < Q_CONNECTING && (Match_SteppedAway() || mm.custom_lobby || mm.fixture_id || mm.prac_id)) {
+				away_for = 0;
+				Match_Want(MATCH_WANT_FOUND);
+			}
 			if (qstate < Q_CONNECTING) Queue_Set(Q_CONNECTING);
 			else if (qstate == Q_CONNECTING && curtime - qstamp > MS_CONNECT_HOLD) Queue_Set(Q_LOBBY);
 			break;
@@ -552,6 +564,10 @@ static void Queue_Mock(void)
 			break;
 		case Q_READY:
 			if (el <= MS_MOCK_OPP_WAIT) break;
+			if (Match_SteppedAway()) {   // (as a real one's: brought back for the vote)
+				away_for = 0;
+				Match_Want(MATCH_WANT_FOUND);
+			}
 			Queue_Set(Q_CONNECTING);
 			MatchVoice_Mock(Mock_TeamMode());   // everyone ready: in your team's voice, as a match joins it (a duel has none)
 			break;

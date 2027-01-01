@@ -18,7 +18,8 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 // along the band's foot. Under it a darker strip with READY, white and plain
 // (ENTER too), DECLINE beside it (a click only: no key, one typed for a chat
 // mustn't decline; an arranged match's LEAVE LOBBY). Readied: YOU'RE READY,
-// waiting for the rest.
+// waiting for the rest, BACK TO GAME beside it (MINIMIZE in none; ESC too):
+// the modal down, up again once everyone's in.
 // Everyone in: the menu behind it gives way to the match's backdrop (the
 // series over's summary's: its gradient, the QWL mark), what's in it goes,
 // the band slims, and ENTERING LOBBY with the spinner beside it slides in
@@ -69,7 +70,7 @@ static struct {
 
 // Up once a match found has had its moment (MATCH_FOUND_HOLD: PLAY lit
 // green), till the lobby's done.
-// Stepped out of (Match_StepAway, the way in stalled), down till the box's BACK.
+// Stepped out of (Match_StepAway), down till the box's RETURN, or everyone's in.
 static qbool ReadyModal_Up(qwl_qstate_t s)
 {
 	return (s == Q_FOUND && Match_FoundAge() >= MATCH_FOUND_HOLD) || ((s == Q_READY || s == Q_CONNECTING || s == Q_LOBBY) && !Match_SteppedAway());
@@ -175,12 +176,14 @@ static void Draw_RmMode(qwl_rect_t r, float t)
 
 // The strip's button: READY (white, plain, growing a little under the pointer);
 // readied, YOU'RE READY, quiet. Beside it, till you're ready, DECLINE (the
-// web's: the match off, your search with it; a click only); an arranged
-// match's LEAVE LOBBY instead, there throughout.
+// web's: the match off, your search with it; a click only); ready, BACK TO
+// GAME (MINIMIZE in none) in its place. An arranged match's LEAVE LOBBY is
+// there throughout, the way back to the game on the other side.
 static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 {
 	qwl_rect_t b = ROffset(RCentered(strip, 260, 52), -RM_BTN_SLIDE * (1 - in), 0);   // in from a little to the left
 	qwl_rect_t side = Rect(b.x + b.w + RM_SIDE_GAP, b.y + (b.h - RM_SIDE_H) / 2, RM_SIDE_W, RM_SIDE_H);
+	qwl_rect_t away = Match_Arranged() ? Rect(b.x - RM_SIDE_GAP - RM_SIDE_W, side.y, RM_SIDE_W, RM_SIDE_H) : side;
 	float old;
 	if (in <= 0) return;
 	old = PushAlpha(in);
@@ -199,6 +202,7 @@ static void Draw_RmButton(qwl_rect_t strip, qwl_qstate_t s, float in)
 		UI_Card(b, COL_SURFACE_3);
 		UI_PicTint(Rect(b.x + (b.w - tw - ic - 10) / 2, b.y + (b.h - ic) / 2, ic, ic), "icon-check", COL_WIN, 1.0f);
 		UI_TextBox(Rect(b.x + (b.w - tw - ic - 10) / 2 + ic + 10, b.y, tw, b.h), t, HA_LEFT, VA_MIDDLE, "YOU'RE READY");
+		UI_Button(HIT_RM_AWAY, away, BTN_MUTED, cls.state >= ca_active ? "BACK TO GAME" : "MINIMIZE", 0);
 	}
 	PopAlpha(old);
 }
@@ -216,9 +220,17 @@ static void Draw_RmOverlap(float y, float in)
 	PopAlpha(o);
 }
 
+void Ready_StepAway(void)
+{
+	if (!Match_StepAway()) return;
+	if (cls.state >= ca_active) rmod.k = 0;   // (the screen's gone for the game: it isn't to fade out as the menu's next opened)
+	Sound_Play(QWL_SND_BACK);
+}
+
 // Keys while it's up: ENTER readies you (in the lobby, its server not
-// joined and given up on: tries again); the rest are its (the page under it
-// takes none). Clicks go on to its regions.
+// joined and given up on: tries again), ESC steps out of it where it can be
+// (Match_StepAway); the rest are its (the page under it takes none). Clicks go
+// on to its regions.
 qbool Ready_Key(int key)
 {
 	qwl_qstate_t s = Match_QueueState();
@@ -229,10 +241,7 @@ qbool Ready_Key(int key)
 	if (!ReadyModal_Up(s) || key == K_MOUSE1 || key == K_MOUSE2) return false;
 	if ((key == K_ENTER || key == KP_ENTER) && (s == Q_FOUND || (s == Q_LOBBY && Match_JoinError()[0]))) Match_QueueAct();
 	if (key == K_ESCAPE && s == Q_LOBBY && !Match_Session()) Match_MockIdle();   // the mock's lobby: out of it (a real one runs its course...)
-	else if (key == K_ESCAPE && Match_Stalled()[0]) {   // (...unless it's stalled: the menu meanwhile)
-		Match_StepAway();
-		Sound_Play(QWL_SND_BACK);
-	}
+	else if (key == K_ESCAPE) Ready_StepAway();   // (...unless it's stalled)
 	return true;
 }
 

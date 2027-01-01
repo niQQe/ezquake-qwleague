@@ -587,7 +587,7 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 // The queue, while you're in one, on every page: a box at the foot of the
 // screen, in the middle (on PLAY where its hint sat). On top how long you've
 // waited and what's happening, and while searching its button: CANCEL (a
-// match found is the ready modal's, Ready_Draw; out of its stalled way in,
+// match found is the ready modal's, Ready_Draw; stepped out of its way in,
 // RETURN to it). Under that every queue you're in, a row each, in its mode's
 // colour: the box grows up as you add one. It rises in as you queue and
 // sinks away as you leave. A series over with you still in its voice, the

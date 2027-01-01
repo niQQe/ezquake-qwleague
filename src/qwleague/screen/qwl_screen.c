@@ -590,6 +590,7 @@ static void Activate(int id)
 	else if (id == HIT_PATCHNOTES) News_Toggle();
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
 	else if (id == HIT_DECLINE)    Match_QueueDecline();
+	else if (id == HIT_RM_AWAY)    Ready_StepAway();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
 	else if (Offer_Click(id)) { /* a raise of your max ping offered: yes, no */ }

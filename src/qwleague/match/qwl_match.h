@@ -79,7 +79,7 @@ int          Match_Picked(void);                 // ...(1on1, ranked, till one i
 void         Match_QueueToggle(int code);        // start a search in it, add it to yours, or leave it
 void         Match_QueuePrimary(void);           // idle: search the picked one; searching: out of all; found: ready
 void         Match_QueueAct(void);               // the box's button: cancel the search, ready up, or (in the match) back to it
-qbool        Match_SteppedAway(void);            // out of a stalled way into the match (its modal down): the box's button brings it back
+qbool        Match_SteppedAway(void);            // stepped out of the way into the match, its modal down: the box's button brings it back
 void         Match_QueueDecline(void);           // the match found, declined
 int          Match_QueueIndex(int code);         // where queue `code` is among yours (-1: not)
 qbool        Match_QueueFits(int code);          // ...whether it can join them (solo with solo, premade with premade)
@@ -162,7 +162,8 @@ void         Match_EndOverlay(void);
 
 // 1. The ready check: a match found, the modal over any page.
 void  Ready_Draw(void);
-qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready)
+qbool Ready_Key(int key);   // ...its keys while it's up (ENTER: ready; ESC once you are: Ready_StepAway)
+void  Ready_StepAway(void);   // ready, waiting on the others: back to your game, or the menu (nothing if it can't be left now)
 
 // 2. The lobby's map vote (an arranged match's veto, its controls, wherever
 // they're up): a click on it (the screen routes every click of the flow's).
