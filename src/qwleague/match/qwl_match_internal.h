@@ -468,7 +468,7 @@ void  Lineup_Draw(const qwl_result_t *r, float t);
 #define PROGRESS_SHOW_T 7.5f
 void  Progress_Draw(const qwl_result_t *r, float t);
 
-// The flow's modals (Overwatch's): a band across the screen, the strip under
+// The flow's modals: a band across the screen, the strip under
 // it, opening from their middle — the ready check's, the join's.
 #define MODAL_GROW_T  0.16f   // the band growing from its middle over this...
 #define MODAL_IN_AT   0.20f   // ...what's in it coming in from this, over this (sliding in: QWL_ENTER_SLIDE)
@@ -483,15 +483,15 @@ void  Match_ModalBand(float cy, float h, float strip_h, qwl_rect_t *band, qwl_re
 #define JOIN_BLACK_T 0.45f   // all under it black by then
 void  Join_Draw(float t, const char *what, const char *why);
 
-// A phase's band (Overwatch's VOTE FOR A MAP, VOTE TO BAN HEROES): across the
+// A phase's band (VOTE FOR YOUR MAPS, VOTE CLOSED): across the
 // screen in the phase's colour (one you play, the vote: QWL_HEX_PHASE; the
 // stakes', the vote closed: QWL_HEX_ACCENT_DEEP), what's under it dimmed, t
 // seconds up (what it sounds of: the caller's, MatchFx_Cue). Gone by secs
-// (PHASE_SECS, as Overwatch's).
+// (PHASE_SECS).
 #define PHASE_SECS      2.4f
 void  Match_PhaseBand(float t, float secs, const char *what, unsigned hex);
 
-// 2b. The draw revealed (Overwatch's BAN RESULTS): the series' maps landing in
+// 2b. The draw revealed: the series' maps landing in
 // a row one after another, quickening, the last after a beat; `was`: u as the
 // frame before had it (its sounds play as u passes their moments).
 void  Reveal_Draw(float u, float was, const char maps[][QWL_MAP_NAME], int n);

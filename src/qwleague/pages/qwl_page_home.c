@@ -2,7 +2,7 @@
 QWLeague screen — HOME: the start page. The season's art over most of the
 screen, embers rising from its foot; top left, the season: a line in the
 accent, its headline, which season, a few words on it; down the right, a
-dark panel the page's height with what's on (after Overwatch's): the games
+dark panel the page's height with what's on: the games
 live now, the tournaments, the matches to come; under the copy, what's new
 (qwl_news.c). Nothing over the art's middle.
 */
@@ -120,7 +120,7 @@ static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
 	Match_DrawModeArtRight(mi >= 0 ? Match_BaseOf(mi) : 0, r, r, t, !play || t <= 0);
 }
 
-// A tile (after Overwatch's): its art filling it (cropped, never
+// A tile: its art filling it (cropped, never
 // stretched), dimmed till the pointer's on it, then lifting and drawing in a
 // touch (a mode's living art: playing); a dark fade up from its foot; a tag
 // top left (LIVE, pulsing); over the fade, its title (its case as given: a
@@ -230,7 +230,7 @@ static void Draw_PanelHead(qwl_rect_t r, const char *label, int count, const cha
 	UI_Pic(Rect(r.x, r.y + UI_CapHeight(t) + 10, r.w, 2), "line-fade", 0.55f);
 }
 
-// The panel down the right, the page's height (after Overwatch's): dark, its
+// The panel down the right, the page's height: dark, its
 // edge feathered into the art; in it what's on — the games live now, the
 // tournaments, the matches to come — each section in after the last. More
 // than it holds: it scrolls (the wheel), fading out at its foot.

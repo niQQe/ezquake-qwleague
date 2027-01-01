@@ -100,7 +100,7 @@ enum {
 typedef struct qwl_persist_s qwl_persist_t;
 
 // A page's own tabs, declared — the shell draws them and hands a pick back,
-// in one of two places (Overwatch's two):
+// in one of two places:
 //   subnav  a main section's views (modes, kinds): on the sub-bar under the
 //           top bar, the nav staying up. The page lays its content out from
 //           SUBNAV_BOTTOM.

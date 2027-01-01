@@ -1,5 +1,5 @@
 /*
-QWLeague screen — PROFILE, after Overwatch's career profile: a header (the
+QWLeague screen — PROFILE: a header (the
 player's icon and banner) over the OVERVIEW / MATCHES / STATISTICS / MASTERY /
 ACHIEVEMENTS / RELICS / CLIPS tabs, which hold the top bar. Here: whose
 profile and which tab, the header, the page; each tab in a file of its own
@@ -220,7 +220,7 @@ void Draw_OvTitle(float x, float y, float w, const char *title)
 
 // ---- the header, on every tab -----------------------------------------------
 //
-// Overwatch's layout, our own card: the player's profile card (their living
+// The player's profile card (their living
 // cover, their portrait in its frame) stands on the left; across it, at its
 // middle, a banner — straight, its corners rounded, large hexes in the accent
 // fading out from behind the card. On it: the name big, the clans under it
@@ -403,7 +403,7 @@ static void Draw_RankedModes(qwl_rect_t r, const qwl_profile_t *P, qbool own)
 static void Draw_ProfileHeader(qwl_rect_t r, const qwl_profile_t *P, const qwl_card_t *wear, qbool own)
 {
 	qwl_rect_t card = Rect(r.x, r.y, PH_CARD, PH_CARD * 4 / 3);
-	// with the hex frame the portrait leads, as Overwatch's does: a slimmer
+	// with the hex frame the portrait leads: a slimmer
 	// band, the frame larger and breaking out over its top and foot
 	qbool hexed = own && qwl_hexframe.integer;
 	float banh = hexed ? WP(112) : PH_BAN;
@@ -642,7 +642,7 @@ static void Profile_Persist(qwl_persist_t *p)
 	PERSIST(p, prof_scroll);
 }
 
-// Its tabs, in the top bar: a profile is a place stepped into (Overwatch's).
+// Its tabs, in the top bar: a profile is a place stepped into.
 static const char *Profile_TabLabel(int i)
 {
 	if (i == PROF_CUSTOM && prof_user[0]) return NULL;   // someone else's: no CUSTOMIZATION

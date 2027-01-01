@@ -5,7 +5,7 @@ whatever page is up, until everyone's in (then ENTERING LOBBY, and the lobby).
 
 #include "qwl_match_internal.h"
 
-// The ready modal (Overwatch's dialog, timed off a recording of it): a match
+// The ready modal: a match
 // found, on every page. The page darkens behind it; a band the screen's width,
 // already in place, grows to its height from nothing (quick, then easing);
 // once it's there what's in it comes in, sliding a little left to right, the

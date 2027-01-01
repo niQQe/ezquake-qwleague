@@ -34,12 +34,12 @@ SIZE = 512          # what the effects sample
 COST = 0.20         # US$ per image, roughly (gpt-image-2, 1024², high): shown before anything is spent
 EDGE = 0.06         # border faded to transparent, of the side
 
-STYLE = ("Stylized hand-painted real-time game VFX texture, like Blizzard or Riot effects. "
+STYLE = ("Stylized hand-painted real-time game VFX texture. "
          "Pure grayscale, white element isolated on a pure flat black background, centred with a "
          "generous empty black margin on every side, soft edges that fade completely to black, "
          "nothing touching the image border, no text, no frame, no ground, no colour.")
 # for elements meant to run off the quad (a bolt from the sky to the ground)
-STYLE_FULL = ("Stylized hand-painted real-time game VFX texture, like Blizzard or Riot effects. "
+STYLE_FULL = ("Stylized hand-painted real-time game VFX texture. "
               "Pure grayscale, white element on a pure flat black background, no text, no frame, no ground, no colour.")
 
 BOLT = ("A single jagged lightning bolt striking straight down, running the full height of the image from "

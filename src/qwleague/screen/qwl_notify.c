@@ -1,5 +1,5 @@
 /*
-QWLeague screen — notifications, after Overwatch's: a panel that slides in
+QWLeague screen — notifications: a panel that slides in
 from the right edge over whatever page is up (the bell opens it), and toasts
 for what arrives while you're elsewhere.
 

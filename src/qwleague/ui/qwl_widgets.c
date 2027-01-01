@@ -28,12 +28,12 @@ void UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed)
 }
 
 // ---------------------------------------------------------------------------
-// nav cells: the top bar's items and a page's own tabs (after Overwatch's)
+// nav cells: the top bar's items and a page's own tabs
 
 static int    flash_id;          // the region last pressed, and when (UI_Flash)
 static double flash_t = -10;
 
-// A press: the nav cell it lands on flashes white (Overwatch's).
+// A press: the nav cell it lands on flashes white.
 void UI_Flash(int id)
 {
 	flash_id = id;
@@ -128,7 +128,7 @@ static qwl_text_t SubNavText(float px)
 	return t;
 }
 
-// A nav tab's glyph (Overwatch's sub-bar): solid, a little taller than the
+// A nav tab's glyph: solid, a little taller than the
 // label's caps, a little apart from it.
 #define TAB_ICON_H   1.6f    // x the label's cap height (the art keeps a margin round its glyph)
 #define TAB_ICON_GAP 0.4f
@@ -236,7 +236,7 @@ void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0, badges);
 }
 
-// A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
+// A page's own tabs on a band under the top bar (in
 // place of a page title and a tab row): its tabs on a pill, its corners
 // rounded. bar gives its left, top and height, and its width: the tabs' own
 // (UI_SubNavWidth), or on its way there; what's past it is cut.
@@ -533,8 +533,7 @@ void UI_DrawTooltip(void)
 }
 
 // ---------------------------------------------------------------------------
-// dropdown: one choice of a few, after Overwatch's (Skarmbild 2026-10-07
-// 163949) in our dark tones: a box, the choice in bold caps and a solid
+// dropdown: one choice of a few, in our dark tones: a box, the choice in bold caps and a solid
 // chevron, growing a little under the pointer; open, a panel under it with
 // the options, the one picked (or under the pointer) a light pill
 
@@ -558,7 +557,7 @@ void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, i
 {
 	float k = UI_HoverKQuick(id), s = 1 + DROP_GROW * k, h = box.h * s, w = box.w * s, rad = QWL_RADIUS_SOFT;
 	qwl_rect_t b = Rect(box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
-	qwl_text_t t = THead(h * 0.46f, QWL_RGB(look->ink, 255));   // its caps a third of the box, as Overwatch's
+	qwl_text_t t = THead(h * 0.46f, QWL_RGB(look->ink, 255));   // its caps a third of the box
 	int i, lit = -1;
 	t.track = 0.02f;
 	if (open) UI_Backdrop(id + 1 + n, Rect(0, 0, CW, CH));

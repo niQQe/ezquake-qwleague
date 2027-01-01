@@ -2,7 +2,7 @@
 QWLeague screen — MATCH REPORT: OVERALL — the whole game in figures. The
 player of the match (a team game's: a duel's winner is its MVP) and the
 runners-up; the two sides set against each other, a bar a figure
-(Overwatch's team comparison: the bar split between them by their shares,
+(the bar split between them by their shares,
 the side ahead lit); then every player's figures for the whole series in the
 scoreboard's table (qwl_page_match.h).
 */

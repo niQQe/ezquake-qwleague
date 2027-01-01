@@ -81,7 +81,7 @@ static color_t Clan_KitFill(int c, float k)
 #define CC_TALL      1.62f   // it this many times as tall as wide, about this wide (as many a row as fit)
 #define CC_W         170
 
-// A clan in the directory (after Overwatch's clan cards): its top half the
+// A clan in the directory: its top half the
 // clan's kit — the shirt, cut on a slant into the pants — its tag across it;
 // under it its kit as a pill, its name large and centred, its tagline in small
 // capitals (as many lines as there's room for), and along its foot how many

@@ -3,8 +3,8 @@ QWLeague screen — SCHEDULED GAMES: every clan practice and tournament game
 ahead (the web's /schedule). The game on now (else the next) is the
 banner: no box, the two sides facing off over the page, each lit in its
 colour from behind, the score or the clock big between them. Under it the
-week, a day at a time, and the day's games as rows after the Overwatch
-League's schedule: the kind's strip, when and its state, the sides over
+week, a day at a time, and the day's games as rows:
+the kind's strip, when and its state, the sides over
 the score or the kickoff, a cell to watch it from. Filtered by kind;
 with no games at all, a panel says so in place of it all.
 qwl_mock_schedule puts examples in (dev).
@@ -340,7 +340,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 }
 
 // ---------------------------------------------------------------------------
-// a game, as a row (after the Overwatch League's schedule)
+// a game, as a row
 
 TRANSIENT static char sc_row_qtv[QWL_UP_MAX][96];      // row slot -> its stream (a game on now), "" = none
 TRANSIENT static char sc_row_twitch[QWL_UP_MAX][48];   // ...its caster's Twitch channel, "" = none

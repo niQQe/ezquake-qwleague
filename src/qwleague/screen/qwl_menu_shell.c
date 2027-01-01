@@ -141,7 +141,7 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	t.track = 0.06f;
 	t.color = it->tab < 0 ? COL_FG_FAINT : (active || k > 0.5f) ? COL_WHITE : COL_FG;
 	w = UI_TextWidth(t, label);
-	cx = x - pad;   // its cell: the band's height, after Overwatch's
+	cx = x - pad;   // its cell: the band's height
 	cw = w + 2 * pad;
 	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), HIT_TAB0 + it->tab, active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
@@ -387,7 +387,7 @@ static void MainBar_Home(void)
 }
 
 // PLAY calling, while you're neither on it nor searching: its light radiating
-// sideways along the band (like Overwatch's) — copies of its blurred outline
+// sideways along the band — copies of its blurred outline
 // growing outward from its centre and fading, each softer than the spacing
 // between them, so it reads as one continuous outflow; a steady core so the
 // edge never goes dark between copies, and a glow round it all.
@@ -496,7 +496,7 @@ static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 }
 
 /*
-Top bar, after Overwatch's: a black strip, then a flat dark band in two
+Top bar: a black strip, then a flat dark band in two
 wings, ending square and sharp either side of the black the PLAY tab stands
 in, the tab over and under the band (its corners a card's). Home block at the
 far left, nav in the left wing, account cluster in the right wing with the

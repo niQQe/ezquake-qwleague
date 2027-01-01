@@ -1,8 +1,7 @@
 /*
 QWLeague screen — PROFILE: CUSTOMIZATION, your own profile's last tab. Like
 RELICS, the profile's header steps aside and the tab fills the screen. Two
-views on the sub-bar (Overwatch's two: the profile's CUSTOMIZATION, a hero's
-loadout):
+views on the sub-bar:
 
   PROFILE  your card: the kinds down the left (PORTRAITS, COVERS, FRAMES,
            how many you own), your card under them as it'd look, the item on

@@ -1,5 +1,5 @@
 /*
-QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
+QWLeague screen — PLAY: a room of its own
 (the shell cross-fades its own ground in; the PLAY tab goes quiet, a
 flare running out along the bar as you arrive). The modes across the top as
 tiles, each with its own living art (the one picked in its colour, over its
@@ -300,20 +300,20 @@ static void Draw_Left(float x, float bottom, float e)   // bottom: its foot
 	PopAlpha(old);
 }
 
-// Where Overwatch stands your hero: the warrior (Draw_Hero), standing in your
+// Your hero: the warrior (Draw_Hero), standing in your
 // showcase (Draw_Showcase) in the mode's light, as you've dressed him in
 // PROFILE > CUSTOMIZATION.
 #define PL_HERO_H     WP(540)   // his box: he stands about this tall (less where the page is short)
 TRANSIENT static qwl_gaze_t hero_look;  // his eyes on the pointer
 
-// As PLAY opens (Overwatch's) the light comes
+// As PLAY opens the light comes
 // up quick, white whatever the mode, from over his head to the floor: soft
 // bands of all widths side by side, each swelling and stretching at its own
 // pace, the widest and brightest in the middle with a near-white heart; short
 // faint streaks sliding down them; small upright cards of light rising
 // through it, soft white, some outlined, some faintly filled. Up, it fades at
 // once, and he's there behind it, fading in. On the page clock: a stall can't
-// eat it. As Overwatch's does: the room built, a beat, then the light, stretched
+// eat it. In order: the room built, a beat, then the light, stretched
 // out up and down at once; he comes inside it, washed in it, as it fades fast.
 #define PL_LIGHT_AT    0.28f   // the room's cells built (qwl_ground.c), a beat on, the light is there...
 #define PL_LIGHT_IN    0.10f   // ...stretched out up and down from its middle at once
@@ -401,7 +401,7 @@ static void Draw_ArrivalLight(float cx, float foot, float t)
 }
 
 // ---------------------------------------------------------------------------
-// your showcase (Overwatch's hero gallery and player card in one): a box
+// your showcase (your warrior and your player card in one): a box
 // from the queues to the right edge, in three columns. Its left your
 // warrior's stage — him, live, as you've dressed him, in the mode's light,
 // arriving in his column of it, his head and shoulders over the box's top.
@@ -423,7 +423,7 @@ static void Draw_ArrivalLight(float cx, float foot, float t)
 TRANSIENT static int pl_game_id[SC_GAMES];   // a latest game's row -> its match, as drawn
 TRANSIENT static qwl_profile_t sc_profile;  // yours, a snapshot: QWLA_CacheGet copies only what's newer
 
-// Another mode picked, Overwatch's: what showed goes (left, fading, quick);
+// Another mode picked: what showed goes (left, fading, quick);
 // the new comes in from the right a piece at a time — you, the figures one
 // after another, the last games' chips popping in down the row, the games
 // down their column.
@@ -942,7 +942,7 @@ static color_t Play_Ground(void)
 	return Match_QueueState() == Q_INGAME ? 0 : Match_PickedColor();
 }
 
-// The ground turning into his lit stage (after Overwatch's: smaller cells,
+// The ground turning into his lit stage (smaller cells,
 // soft, fading into a haze) over his arrival's light itself: from its coming on
 // till it's down to its tail (PL_LIGHT_MAIN), most of it while it's brightest.
 static float Play_Stage(void)

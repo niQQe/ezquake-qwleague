@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""The UI's sounds, synthesized: our own, after the character of Overwatch's
-menu (measured from a recording, not copied). Writes 16-bit mono WAVs to
+"""The UI's sounds, synthesized: our own. Writes 16-bit mono WAVs to
 <art>/sound/qwl/ (<art>: a game folder's qwleague/) — the client plays them
 as qwl/<name>.wav (QWL_SND_*).
 
@@ -14,8 +13,7 @@ whole: tools/package-win.sh runs it, so a release never packs sounds a
 change didn't rebuild (a new one written to the game folder only, so far
 unheard by anyone else).
 
-What was measured (60 fps video, its audio high-passed above 300 Hz to drop
-the menu's music):
+The menu's:
   - a page change is a cut, and with it a crisp double tick: two broadband
     transients about 95 ms apart (the second as the content lands), each
     with a soft echo some 30 ms behind it, energy centred around 5-9 kHz
@@ -48,13 +46,11 @@ the menu's music):
   voice_leave  ...someone going (or you): the join's sound four semitones
            down, forwards, so its hit is as prompt
 
-The match flow's (measured off a recording of Overwatch's lobby, 60 fps, its
-audio's onsets and spectrum lined up with the frames; voice chat over it, so
-what's measured is where the hits land and what band they sit in):
+The match flow's (where its hits land and what band they sit in):
   - a phase's band (VOTE FOR A MAP) lands with a low swell and a bright
-    swish, the screen dimming under it; the ban's (red) is darker and heavier
+    swish, the screen dimming under it; the red one is darker and heavier
   - the vote's last five seconds tick once a second, very high (~15 kHz)
-  - the bans revealed: a low drone swells from the empty slots on; each ban
+  - the maps revealed: a low drone swells from the empty slots on; each map
     lands on a bright burst (6-14 kHz) over a punch, about every half second
     and quickening (0.53, 0.27, 0.26 s); the drone drops out and, after a
     beat, the last lands on a heavier hit, a sub boom under it
@@ -463,8 +459,7 @@ def snd_rise():
     out[-int(0.04 * SR):] *= np.linspace(1, 0, int(0.04 * SR))
     return np.tanh(1.3 * out / np.abs(out).max())
 
-# The reveal's boom, after Overwatch's BAN RESULTS hits (the reference video,
-# 1:43-1:45): heavy, dense, deep, a hall faint behind it. Its crunch eased (the
+# The reveal's boom: heavy, dense, deep, a hall faint behind it. Its crunch eased (the
 # low-mids a few dB down), its sub well up...
 REVEAL_EQ = ((30, 7), (60, 8), (110, 5), (175, 0), (350, -4), (700, -5), (1400, -6), (2800, -4), (5600, -2), (11000, 0))
 REVEAL_DRIVE = 2.0   # ...driven (tanh) for weight...

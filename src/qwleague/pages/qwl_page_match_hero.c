@@ -24,7 +24,7 @@ static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
 	return lost ? ColorMix(MrLight(M, t, 255), COL_BG, 0.45f) : MrLight(M, t, 255);
 }
 
-// The head, Overwatch's end-of-match way: one band, full bleed (faint grey
+// The head: one band, full bleed (faint grey
 // facets coming in from each edge; the mode's art from PLAY's tile on its
 // right, large, grey, still and faint, as an empty ladder's) — the verdict
 // big on the left over a line of what it was (yours: VICTORY or DEFEAT;

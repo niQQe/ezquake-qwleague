@@ -460,8 +460,8 @@ static float Draw_TTeams(float x0, float y, float w, const qwl_tdetail_t *D)
 // ---------------------------------------------------------------------------
 // the frame
 
-// The event's phases as stepped plates, edge to edge (Overwatch's season
-// tracks): what's done marked done, the phase now lit with its progress
+// The event's phases as stepped plates, edge to edge:
+// what's done marked done, the phase now lit with its progress
 // filling it, what's to come dimmed; each with its number, name and a line
 // of what it holds.
 static void Draw_TPhaseTrack(qwl_rect_t r, const qwl_tdetail_t *D, const qwl_tfixes_t *F)
@@ -529,8 +529,8 @@ static void TH_Strip(float x0, float top, float w, const qwl_tdetail_t *D)
 
 // The head: the event's key art full bleed, its lockup on the left, the
 // countdown on the right, the phase track along the foot. Full on
-// INFORMATION; on the other sections it folds to a strip (Overwatch keeps
-// the big presentation for a place's landing view), so what they change
+// INFORMATION; on the other sections it folds to a strip (the
+// big presentation is the landing view's), so what they change
 // starts under the top bar — easing between the two as the section changes.
 // Where it ends.
 static float Draw_TourHead(float x0, float y, float w, float dt, const qwl_tdetail_t *D, const qwl_tfixes_t *F)

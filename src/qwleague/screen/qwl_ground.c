@@ -1,11 +1,10 @@
 /*
 QWLeague screen — the ground every page stands on.
 
-Overwatch's menu room, as measured off its screens, in greys (each of their
-blues at its own brightness): large flat triangles, sharp-edged and
+A room in greys: large flat triangles, sharp-edged and
 borderless — four steps from near black up to a dark grey, no two alike side
 by side (they'd melt into one shape) — and the light laid over the whole of
-it as theirs is: the cells lighter towards the top and darker towards the
+it: the cells lighter towards the top and darker towards the
 foot, and a lighter grey glowing in from the left and right edges, smooth
 across the cells' seams, the middle left dark behind the content. A page
 with a colour of its own (qwl_page_t.ground: PLAY the picked mode's, a clan
@@ -21,8 +20,8 @@ darker, out of step with its neighbours. A cell is a picture (facet-up /
 facet-down, white, tinted; tools/qwl_assets.py).
 
 A page may turn its ground into a lit stage as something arrives on it
-(qwl_page_t.stage: PLAY as the warrior teleports in), after Overwatch's play
-screen: the room cross-fading into an even grey haze, a step brighter, with
+(qwl_page_t.stage: PLAY as the warrior teleports in):
+the room cross-fading into an even grey haze, a step brighter, with
 small cells over the top of it, their edges soft as though seen through it
 (facet-soft-*), fading out gently into the haze most of the way down.
 
@@ -376,7 +375,7 @@ void Ground_DrawGreys(float k, float t)
 	Draw_Cells(k, t, 0, 0, false);
 }
 
-// The match's backdrop: after Overwatch's rank screen, a gradient dark at the
+// The match's backdrop: a gradient dark at the
 // top, lighter down, its sides lit (summary-ground), and the QWL mark huge
 // and faint over it, cut by the screen's edges, settling in from a little
 // bigger. In place of the ground while a view asks for it (Backdrop_Match).

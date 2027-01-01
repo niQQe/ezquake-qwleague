@@ -1,7 +1,7 @@
 /*
 QWLeague screen — RECENT GAMES: every reported match, newest first, day by
 day, a row a match across the whole width of the screen, in columns that
-line up row to row (after Overwatch's match history): the mode and what it
+line up row to row: the mode and what it
 came to (the series score, big, in its sides' colours); a screenshot a game
 — the map, its score, a bar in its winner's colour — the ones a series
 never needed there too, faint (the map the vote drew), NOT PLAYED; the

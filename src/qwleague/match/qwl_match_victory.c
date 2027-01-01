@@ -2,11 +2,10 @@
 QWLeague match — 6. the series over. Still in its game (the end's run,
 qwl_match_after.c): its sting over the game going on under it, both sides
 lined up as PLAY's hero, its play of the game over the replay. Then, its
-game left, a view on its own, after Overwatch's. First its sting (measured
-off a recording, frame by frame): VICTORY (green) or DEFEAT (red) born of a
+game left, a view on its own. First its sting: VICTORY (green) or DEFEAT (red) born of a
 burst of light along the screen's middle, then going (seen already over the
-game: the summary on its own, out of black). Then its summary, after
-Overwatch's rank screen: your tier's emblem in the middle, lit from above,
+game: the summary on its own, out of black). Then its summary:
+your tier's emblem in the middle, lit from above,
 its name under it on a bracket; the mode huge and faint at the top left,
 the word over it, the series (its score, each map and who took it) under;
 your Elo at the top right, what it gained or lost beside it; your QWLR on
@@ -33,7 +32,7 @@ cut by the screen's edges.
 #define BD_IN_T       1.2f
 #define BD_GROUND_T   0.9f
 
-// The sting, measured off a recording of Overwatch's, frame by frame; b:
+// The sting; b:
 // seconds since its birth.
 #define ST_BIRTH      0.35f   // a point of light born in the middle from here...
 #define ST_Y          0.5f    // ...all of it along this line (of the height): the middle
@@ -419,8 +418,8 @@ static void Su_Elo(qbool won, const victory_elo_t *v, float e)
 }
 
 // The right: your QWLR over the series, counting up (k: 0..1) in its band's
-// colour (the final one's), the band's name under it, its emblem beside it (where Overwatch
-// has the hero). Not known yet (the demos' analysis brings it): PENDING.
+// colour (the final one's), the band's name under it, its emblem beside it.
+// Not known yet (the demos' analysis brings it): PENDING.
 static void Su_Qwlr(const qwl_result_t *r, float e, float k)
 {
 	qbool known = r->qwlr >= 0;
