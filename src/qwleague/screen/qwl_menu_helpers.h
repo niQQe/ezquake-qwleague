@@ -250,7 +250,7 @@ void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int but
 #define EMPTY_PANEL_H WP(260)   // its height...
 #define EMPTY_NOTE_H  WP(180)   // ...with no button
 
-// ---- the side panel (qwl_side.c), Overwatch's: in from the right edge over
+// ---- the side panel (qwl_side.c): in from the right edge over
 // everything, the window's full height, the rest dimmed behind it; its head
 // (a kicker over a title, a line under it, its close) and what it holds
 // follow it in. k: how far in (0..1, linear: eased here); its content's

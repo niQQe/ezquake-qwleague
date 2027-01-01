@@ -1151,7 +1151,8 @@ Every one of these is a rule, not an option:
 - **A bug fixed gets the test that would have caught it,** wherever it can
   run on its own.
 
-**CI** (`.github/workflows/client.yml`) runs on every push:
+**CI** (`.github/workflows/client.yml`) runs on every pull request and every
+push to `dev` and `master`:
 - **Windows:** the mingw cross-build of the exe, the dev exe and the DLL,
   with no warning in our code, then the check over what the push changed.
 - **Linux:** the dynamic build, which catches what only its headers show.

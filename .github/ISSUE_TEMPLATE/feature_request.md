@@ -7,7 +7,7 @@ assignees: ''
 
 ---
 
-Please ensure that your request is predominantly client-based, and not better suited to being logged with the server or mod aspects of QuakeWorld (e.g. mvdsv or ktx)
+Please make sure it's about the QWLeague client. An idea for ezQuake itself is best sent to https://github.com/QW-Group/ezquake-source.
 
 **Is your feature request related to a problem? Please describe.**
 A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]

@@ -1,6 +1,6 @@
 /*
 QWLeague screen — MATCH REPORT: a place stepped into, its tabs in the top bar
-(Overwatch's way) — SUMMARY (the players and their ranks as it left them,
+— SUMMARY (the players and their ranks as it left them,
 the maps with their scoreboards), MAP BY MAP (each map's card and its table;
 a single map has none), OVERALL (the whole game: the player of the match,
 the sides set against each other, everyone's totals), COMMENTS (the

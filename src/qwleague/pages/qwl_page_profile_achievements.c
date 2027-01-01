@@ -10,7 +10,7 @@ TRANSIENT static qwl_glide_t ach_glide;   // the picked rarity's highlight, easi
 TRANSIENT static double ach_t0 = -10;     // the feats' entrance: the tab's, or a rarity / filter picked (only they come in again)
 TRANSIENT static qwl_achs_t ach_snap;   // theirs, a snapshot: kept between frames, refreshed only when it changes
 
-// After Overwatch's: what's earned and the rarities down the left (each with
+// What's earned and the rarities down the left (each with
 // its gem, the one picked filled), a filter (a dropdown, on the right), and the
 // feats three across (under ALL, in their rarities, each section titled in its
 // colour), each a card: its badge at its own size on the left, its name, what

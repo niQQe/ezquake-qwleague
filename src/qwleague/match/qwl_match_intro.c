@@ -128,7 +128,7 @@ static void In_BornLight(float w, float h, float a, float hot)
 	UI_BlendNormal();
 }
 
-// A side in the way into the game, after Overwatch's: its name over it (a
+// A side in the way into the game: its name over it (a
 // clan's, a ladder team's: Match_Side), then a row a player — a solid strip,
 // their portrait framed in the side's kit as the lobby's are, their name.
 // (Not their cover: a cover is the profile card's, not a row's ground; no
@@ -166,8 +166,7 @@ static void Draw_IntroSide(const qwl_roster_t *ro, qwl_rect_t box, qbool right, 
 	PopAlpha(old);
 }
 
-// The way into the game (Match_Intro), after Overwatch's (measured off a
-// recording, frame by frame): ENTERING GAME going to black; the map cut in
+// The way into the game (Match_Intro): ENTERING GAME going to black; the map cut in
 // (IN_MAP_AT); a point of light in the middle erupting — a white-gold flash,
 // rays and a ring of light going out, a jet of light shooting up off the
 // screen, sparks flung up with it (MatchFx_Blast) — and gone, VS born of it

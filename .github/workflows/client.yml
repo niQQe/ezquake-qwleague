@@ -1,15 +1,19 @@
 # The QWLeague client's CI: what tools/qwl_dev.sh does before a push, on
-# every push. Windows (the target, cross-built as on our machines) with the
-# review checks over what the push changed; Linux, which catches what only
+# every pull request and every push to dev, master and release/** (any other
+# branch: by hand, workflow_dispatch). Windows (the target, cross-built as on
+# our machines) with the review checks over what the push changed; Linux, which catches what only
 # its headers show; the tests under the sanitizers; and the parsers fuzzed
 # by libFuzzer, a minute each per push and ten each night. Then, once all of
 # it passed, a release (the job at the end): a push to dev publishes to the
 # dev API, a merge into master to prod.
 name: client
 
+# A pull request from a fork runs the builds and tests alone, without a secret:
+# never pull_request_target here, which would hand its code ours.
 on:
   push:
-    branches: ['**']
+    branches: [dev, master, 'release/**']
+  pull_request:
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * *'   # the long fuzz run
@@ -20,6 +24,9 @@ on:
 concurrency:
   group: client-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -204,8 +211,8 @@ jobs:
   # A release, once all of the above passed, of what it built: a push to dev
   # publishes to the dev API, a merge into master to prod (the repository
   # variable QWL_RELEASE_PROD 'on': off till prod's API is set up). Each
-  # branch's GitHub environment holds its API (vars.QWL_API) and release
-  # secret; the bucket's key is the repository's. What isn't in the repo (our
+  # branch's GitHub environment holds its API (vars.QWL_API), release secret
+  # and the bucket's key, and takes no other branch. What isn't in the repo (our
   # art, the shareware pak0.pak) is pinned in release/pinned.json
   # (tools/qwl_release.py --pin); the exe and the AppImage are this run's.
   # The installer (tools/setup) and the AppImage go to the bucket too, at a

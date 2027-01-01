@@ -1,6 +1,5 @@
 /*
-QWLeague match — 2b. the draw revealed, after Overwatch's BAN RESULTS
-(measured off a recording at 60 fps, its sound lined up with its frames):
+QWLeague match — 2b. the draw revealed:
 VOTE RESULTS over the dark; the series' maps' slots in a row, each marked
 (MAP 1, MAP 2, DECIDER); a low swell under it all (rise), the ground warming
 with it; each map landing in turn — white, clearing to its shot, a column of
@@ -48,7 +47,7 @@ then the lobby's ENTERING GAME (Reveal_JoinAt).
 #define DR_WARM_A    0.42f    // the ground's warmth at the swell's height...
 #define DR_WARM_REST 0.55f    // ...this much of it once all's landed
 
-static const float dr_gap[] = { 0.53f, 0.27f, 0.26f };   // each after the one before it, quickening (Overwatch's): the last of these from then on
+static const float dr_gap[] = { 0.53f, 0.27f, 0.26f };   // each after the one before it, quickening: the last of these from then on
 
 // When map k of n lands (seconds into the reveal).
 static float Dr_LandAt(int k, int n)
@@ -74,8 +73,8 @@ static void Dr_Beam(float x, float cy, float w, float up, float down, color_t c,
 	if (down > 1) UI_PicTint(Rect(x - w / 2, cy, w, down), "beam-down", c, min(a, 1.0f));
 }
 
-// A map landing, a seconds ago, its card r (last: the heavier), after
-// Overwatch's: a column of beams shooting up and down off it toward the
+// A map landing, a seconds ago, its card r (last: the heavier):
+// a column of beams shooting up and down off it toward the
 // screen's edges — broad ones in its colour, thin hot ones paling to white,
 // each its own length and life, leaving close together, dying back — over a
 // white core flaring and dying; embers drifting up off it, fluttering, going

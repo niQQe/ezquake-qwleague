@@ -1,6 +1,6 @@
 /*
-QWLeague screen — a clan's page (CLANS, stepped into, after Overwatch's
-guild page): its band (its banner, name and tag, how many are on, four
+QWLeague screen — a clan's page (CLANS, stepped
+into): its band (its banner, name and tag, how many are on, four
 figures, the prac between your clan and it), its tabs on the top bar, and
 ROSTER: its members' cards and the clan in words; you its captain, its
 running (MAKE CAPTAIN, REMOVE, an invite, the invites out), you in it, the
@@ -151,7 +151,7 @@ static float Draw_ClanWords(qwl_rect_t r, const char *text, float e)
 	return r.y + h;
 }
 
-// The band (after Overwatch's guild page): the screen's width, still and
+// The band: the screen's width, still and
 // plain — dark, the clan's colour washed in from the left, a rule of it along
 // its foot — rising in as the clan opens; the emblem in its left, landing a
 // touch larger and higher, settling; beside it the name, its tag after it,

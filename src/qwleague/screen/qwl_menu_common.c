@@ -416,7 +416,7 @@ void Draw_PanelLink(float right, float y, const char *str, int id)
 	UI_Region(id, Rect(right - w - WP(24), y - WP(8), w + WP(24), UI_CapHeight(t) + WP(16)));
 }
 
-// A section's title, free above its card (the profile's, Overwatch's): the
+// A section's title, free above its card (the profile's): the
 // title on the left, a hint on the right, in a row `h` tall.
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint)
 {

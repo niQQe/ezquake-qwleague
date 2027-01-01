@@ -54,7 +54,7 @@ static float Draw_StatHead(float x, float y, float w, const char *title, const c
 	return y + OV_TITLE + WP(12);
 }
 
-// Overwatch's stat tile: the figure big, a rule, what it is under it.
+// A stat's tile: the figure big, a rule, what it is under it.
 static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, color_t c, float vpx)
 {
 	qwl_text_t v = THead(vpx, c), l = TLabel(WP(9.5f), COL_FG_2);
@@ -67,7 +67,7 @@ static void Draw_StatTile(qwl_rect_t r, const char *value, const char *label, co
 	UI_TextBox(Rect(r.x, top + UI_CapHeight(v) + WP(14) + 1 + WP(12), r.w, 0), l, HA_CENTER, VA_TOP, label);
 }
 
-// A match award's tile (i: MATCH MVP, MAP MVPS, MVP RATE), Overwatch's: an
+// A match award's tile (i: MATCH MVP, MAP MVPS, MVP RATE): an
 // emblem on the left (its icon in a hexagon of its colour, a light behind
 // it), beside it the figure big, a rule, what it is.
 static void Draw_AwardTile(qwl_rect_t t, int i, const char *value)

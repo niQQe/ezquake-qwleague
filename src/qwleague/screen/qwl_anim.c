@@ -57,7 +57,7 @@ float Hash01(int n)
 }
 
 // The i-th item's entrance, 0..1 eased, on clock `t`: it starts i * step in
-// and fades up over dur — at the Overwatch tempo: every entrance in the
+// and fades up over dur — at a quick tempo: every entrance in the
 // client runs QWL_ENTER_PACE of the dur it's given, eased out (a part pops
 // in quick and settles, rather than drifting in).
 #define QWL_ENTER_PACE 0.35f

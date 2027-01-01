@@ -1,6 +1,5 @@
 /*
-QWLeague match — 5a. a map's scoreboard, as it's won (after Overwatch's, its
-stats Quake's), over the map just played: the map and how it went for you on
+QWLeague match — 5a. a map's scoreboard, as it's won, over the map just played: the map and how it went for you on
 top; a header bar naming the columns; each side under a strip in its
 colour (its name, its frags all told), yours first, then theirs. A row, the
 UI's dark card as the way into the game's are: a tag with the player's
@@ -8,7 +7,7 @@ place, their portrait framed in their side's kit, their name, then their
 frags, deaths, damage and enemy-weapon damage, the armours they took (red,
 yellow, green) and megas, the powerups (quad, pent, ring).
 
-It arrives as Overwatch's does: the header dropping in, your side's rows in
+It arrives in turn: the header dropping in, your side's rows in
 from the left one after another, theirs from the right, the numbers counting
 up. Held still (Scoreboard_DrawStill: TAB over the game's end), it's all
 there at once.

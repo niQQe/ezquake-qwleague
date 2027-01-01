@@ -26,7 +26,7 @@ TRANSIENT static int          hover_last;         // the region the hover tick l
 TRANSIENT static double       hover_at;
 
 // ---------------------------------------------------------------------------
-// page transitions, after Overwatch's: a cut — the old page is gone at once,
+// page transitions: a cut — the old page is gone at once,
 // the new one's ground already there — then its parts arrive on PageClock()
 // (seconds since the cut, less PG_IN_AT), each fading up at its turn
 // (Stagger). The page as a whole only fades in over PG_IN, so one that
@@ -250,8 +250,8 @@ static void Autoshot_Step(void)
 	}
 }
 
-// A soft tick as the pointer comes onto something to press (Overwatch's
-// hover): not on a backdrop, not within a beat of the last, nor as a page
+// A soft tick as the pointer comes onto something to press:
+// not on a backdrop, not within a beat of the last, nor as a page
 // arrives under a pointer that hasn't moved.
 static void Hover_Tick(void)
 {

@@ -1,5 +1,5 @@
 /*
-QWLeague screen — LADDER, after Overwatch's leaderboard: a place of its own,
+QWLeague screen — LADDER: a place of its own,
 the top bar holding BACK and the modes (ladder_topnav). The title on the left
 (the season and region over it, how many are ranked under it), the season's
 clock on the right; a row of filters (RANKINGS or STATISTICS, the search, the
@@ -146,7 +146,7 @@ static void Draw_NameLine(float x, float y, qwl_text_t t, const char *name, cons
 	if (me) Draw_YouTag(x + w + 6, cy);
 }
 
-// A row, one box (Overwatch's, without its gaps), laid on the screen's
+// A row, one box, laid on the screen's
 // pixels, left to right: the place on a light plate (the top three's in
 // their colour; rounded where it ends the row, square where it meets the
 // rest), the tier's emblem and the points, the portrait, the name and the

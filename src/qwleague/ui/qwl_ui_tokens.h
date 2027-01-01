@@ -126,7 +126,7 @@ qwl_ui.h's top: include that, not this.
 #define QWL_HEX_SWATCH_NONE 0x45454f
 #define QWL_HEX_SWATCH1     0x600000
 #define QWL_HEX_SWATCH2     0x363692
-// The matchmaking flow (match/). Its modals' band (Overwatch's), lighter than
+// The matchmaking flow (match/). Its modals' band, lighter than
 // what's on it, the strip under it a step darker, a card on the band sunk
 // into it; a phase you play's band (the vote): a deep cyan.
 #define COL_MODAL_BAND      QWL_RGB(0x20222c, 255)
@@ -187,7 +187,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_IMPACT        QWL_RGB(0xe11d2a, 255)  // a hit landing: the red flash over a figure
 #define QWL_RADIUS_SOFT   4.0f   // a card's corner (rows, dropdowns): soft, barely rounded
 // a dropdown (UI_Dropdown): a dark box, its list a darker panel, the one
-// picked or under the pointer a light pill with dark caps (Overwatch's)
+// picked or under the pointer a light pill with dark caps
 #define HEX_DROP          0x272833
 #define HEX_DROP_HOT      0x31323f
 #define HEX_DROP_PILL     0xe9e9ef

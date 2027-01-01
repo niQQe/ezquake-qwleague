@@ -1,5 +1,5 @@
 /*
-QWLeague match — 2. the lobby, after the ready modal (Overwatch's map vote, the
+QWLeague match — 2. the lobby, after the ready modal (the
 web's ballot): on the match's backdrop the modal laid, VOTE FOR YOUR MAPS and the
 seconds left, its bars either side shrinking as they run; every map in the
 mode's season pool (/api/season/maps) as a card — its shot, its name, its
@@ -14,7 +14,7 @@ picks and bans a few maps (2 + 2, fewer on a small pool), each on a distinct
 map; a map weighs the mode's multiplier to the power of its picks less its
 bans, and the best of 3's maps are drawn by weight without replacement — the
 chance on a card is that draw's, worked out exactly. What arrives does so in
-turn under VOTE FOR YOUR MAPS (a phase's band, Overwatch's), dimmed till it goes:
+turn under VOTE FOR YOUR MAPS (a phase's band), dimmed till it goes:
 the title, the sides, the maps one by one. The last seconds tick, their figures
 flashing. The time out, VOTE CLOSED (the band in red) and, as it goes, the
 maps drawn revealed (qwl_match_reveal.c), then ENTERING GAME. (Mock: the
@@ -394,7 +394,7 @@ static void Draw_LbChance(int m, float x, float y, qwl_text_t t, float chance)
 	UI_ScaleEnd();
 }
 
-// A map's card, a row of its column, after Overwatch's: a frame round it (a
+// A map's card, a row of its column: a frame round it (a
 // band, a dark line hugging the shot: Room_CardFrame), the shot across it, on
 // it its name, its chance, and a pick and a ban with how many cast each. The
 // band slate; under the pointer (it or its buttons, which grow) the shot

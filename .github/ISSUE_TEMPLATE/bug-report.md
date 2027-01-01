@@ -7,10 +7,12 @@ assignees: ''
 
 ---
 
+Security problems never go here: see SECURITY.md.
+
 Please search for existing issues and check for potential duplicates before filing yours.
 
-**ezQuake version:**
-(Specify the Git commit hash if using a non-stable build - this is available through the `/version` command)
+**Client version:**
+(The `/version` command in the console shows it)
 
 **OS/device including version:**
 Specify GPU model, drivers, and the renderer (classic or modern) if graphics-related.
@@ -30,7 +32,7 @@ A clear and concise description of what you expected to happen.
 
 **Screenshots**
 If applicable, add screenshots to help explain your problem.
-Also please attach your config (.cfg) file
+If it's about your settings, attach your config (.cfg) file. Look through it first: remove any password in it.
 
 **Additional context**
 Add any other context about the problem here.

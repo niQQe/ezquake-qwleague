@@ -1,55 +1,45 @@
-# Contributing to ezQuake
+# Contributing to the QWLeague client
 
-Thanks for taking the time to contribute! Every thoughtful bug report,
-documentation improvement, and code change makes this project better.
+Bug reports, fixes and ideas are welcome.
 
-Repository: [ezQuake](https://github.com/qw-group/ezquake-source).
+Something stock ezQuake does too is best fixed in
+[ezQuake](https://github.com/QW-Group/ezquake-source): we merge from it, and
+everyone gets the fix.
 
-Target branch: master.
+## Reporting a bug
 
-## Development setup
+Search the existing issues first. Say what you did, what you expected, what
+happened, your client's version and your system. Security problems go through
+[SECURITY.md](SECURITY.md), never an issue.
 
-1. Fork the repository and clone your fork.
-2. Setup your build environment, see [BUILD.md](BUILD.md).
-3. Create a branch for your change.
+## Sending a change
 
-## Testing your changes
+1. For anything bigger than a small fix, open an issue first, so we agree on
+   it before you put the work in.
+2. Fork the repository and branch from `dev`.
+3. Build it: [BUILD.md](BUILD.md), and [QWLEAGUE.md](QWLEAGUE.md)'s *Building*.
+4. Before you open the pull request, run `tools/qwl_dev.sh check` and
+   `tools/qwl_dev.sh test`.
+5. Open it against `dev`, one change each. Say what was wrong, how you fixed
+   it and how you tested it.
 
-Run the checks relevant to your change before opening a pull request. The build
-system provides a ASan+UBSan preset, make use of it to reduce risk of
-unintentional errors.
+A maintainer approves every pull request, and the builds and tests must pass.
+On a pull request from a fork they start once a maintainer lets them. What is
+merged into `dev` goes out to the players on QWLeague's dev site at once, so
+expect questions.
 
-## Reporting issues
+Your change is under the same licence as the code: the GPL, version 2 or
+later. Send only what you wrote or may give under it.
 
-Search existing issues first. For a bug report, include steps to reproduce,
-expected and actual behavior, and your environment. Discuss substantial
-changes before starting work.
+## The code
 
-For security related issues, see [SECURITY.md](SECURITY.md).
+- Our code is under `src/qwleague/` and follows
+  [docs/c-standard.md](docs/c-standard.md). [CLAUDE.md](CLAUDE.md) is the short
+  version, with the steps before a commit.
+- The rest of `src/` is ezQuake's. Keep a change there as small as it can be,
+  mark it with a `QWLeague` comment, list it in QWLEAGUE.md, and never reformat
+  or tidy what's around it.
+- Commits: `type(scope): what changed`, each one building on its own.
 
-## Pull requests
-
-Keep pull requests focused on one change. Explain the problem, your approach,
-and how you tested it. Link any related issues and respond to review feedback
-constructively.
-
-* If master has moved, rebase your branch, never introduce a merge commit.
-* Each commit should compile on its own so that `git bisect` remains usable.
-* Each commit should add value to future commits on its own to make reviews more
-  readable (*"A, then B, then C which makes use of A + B"* type storytelling).
-* Prefix commit subject with category, check history for examples.
-* No free LLM advertisement via *Co-Authored-By* in commits or PR descriptions.
-* Make use of your LLM subscription or gamer GPU for a `/code-review` before opening a PR.
-
-## Coding conventions
-
-Follow the naming, formatting, and patterns already used in the project. Avoid
-unrelated changes such as reformating lines of code or changing file ending.
-The code base is more than 30 years old so style differs a bit here and there.
-When adding new code, make use of [.clang-format](.clang-format). For changes
-to old functions, follow the style in that specific function.
-
-## Beyond code
-
-Code is only one way to help. You can improve documentation, reproduce an issue,
-suggest clearer wording, or help someone get started.
+New art or sounds need an agreement first: they aren't under the GPL
+([ART-LICENSE.md](ART-LICENSE.md)).

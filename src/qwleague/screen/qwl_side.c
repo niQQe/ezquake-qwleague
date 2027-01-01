@@ -1,7 +1,7 @@
 /*
 QWLeague screen — what's laid over a page, either of two shapes, the same
 surface and head:
-  the side panel  Overwatch's: in from the right edge over everything, the
+  the side panel  in from the right edge over everything, the
                   window's full height, the rest dimmed behind it; its head (a
                   kicker over a title, its close) and what it
                   holds follow it in. And what its two users share —

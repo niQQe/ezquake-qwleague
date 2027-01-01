@@ -22,7 +22,7 @@ static void Profile_Mode(int m)
 	}
 }
 //
-// After Overwatch's, in three columns, each under a title of its own (its
+// In three columns, each under a title of its own (its
 // dropdown on the title's row). Matches played in every mode, a bar each
 // (press one to look at it), the season picked over them; the mode looked
 // at: its season in three figures, its points over the season (a chart); and
@@ -251,7 +251,7 @@ static float Ov_Season(float mx, float mw, float y0, float top, const qwl_pmode_
 	e = TabIn(0, 0, 0.5f); old = PushAlpha(e);
 	Draw_OvTitle(mx, y0, mw, "SEASON STATS");
 	PopAlpha(old);
-	{   // three tiles, Overwatch's: its picture, the figure big, a rule, what it is, a line under
+	{   // three tiles: its picture, the figure big, a rule, what it is, a line under
 		qwl_text_t v = THead(WP(38), COL_WHITE), l = TLabel(WP(10.5f), COL_FG_2), sub = TS(F_BODY, WP(12), 0.02f, COL_FG_DIM);
 		float tg = WP(10), tw = (mw - 2 * tg) / 3, ih = WP(66);
 		int wr = g ? (int)(100.0f * pm->wins / g + 0.5f) : 0;
@@ -268,7 +268,7 @@ static float Ov_Season(float mx, float mw, float y0, float top, const qwl_pmode_
 		strlcpy(lab[2], "WIN RATE", sizeof(lab[2]));
 		strlcpy(det[2], g ? va("%d wins  -  %d losses", pm->wins, pm->losses) : "", sizeof(det[2]));
 		for (i = 0; i < 3; i++) {
-			// Overwatch's: its emblem up top on faint facets of its colour (a glow behind it), fading
+			// its emblem up top on faint facets of its colour (a glow behind it), fading
 			// out down the tile; under it, the figure big, what it is, a line
 			qwl_rect_t t, st;
 			// unranked: all of them grey (in placement: the ranking's)

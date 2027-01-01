@@ -164,7 +164,7 @@ def twitch_glyph(size=96):
     return _white(_ss_mask((size, size), draw))
 
 def shop_glyph(kind, size=96):
-    """The Shop's sub-bar icons (after Overwatch's: solid, bold, a little
+    """The Shop's sub-bar icons (solid, bold, a little
     negative space), on a 24-unit grid. White, for tinting to the label."""
     k = size / 24.0
     def draw(d, s_):
@@ -595,7 +595,7 @@ def avatar_anon(n=256):
     im.putalpha(disc)
     return im.resize((n, n), Image.LANCZOS)
 
-# The lobby's map card frame (qwl_match_lobby.c), after Overwatch's, from the outside
+# The lobby's map card frame (qwl_match_lobby.c), from the outside
 # in (canvas units): bare room (LBF_LINE + LBF_GAP), the band in the card's
 # colour, a dark line hugging the shot, the shot (its corners LBF_R round).
 # Two layers: `band` white to tint, `dark` baked.
@@ -623,7 +623,7 @@ def lobby_frame(layer):
     return im
 
 def light_band():
-    """A band of PLAY's arrival light (qwl_page_play.c, after Overwatch's),
+    """A band of PLAY's arrival light (qwl_page_play.c),
     white to tint and add: a soft tapered streak — fading in from its top and
     out toward its foot, narrowing toward both ends, soft at its sides — so
     no band ends square."""
@@ -674,7 +674,7 @@ def ring_soft(n=256, radius=0.42, width=0.035):
     return _white(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), 'L'))
 
 def caret_down():
-    """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
+    """A dropdown's solid chevron: a thick V, flat at its ends,
     twice as wide as tall. White, for tinting."""
     W, H = 96, 48
     return _white(_ss_mask((W, H), lambda d, k: d.polygon([(x * k, y * k) for x, y in
@@ -878,8 +878,8 @@ def relic_shaft():
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
-# The ground's cells (src/qwleague/screen/qwl_ground.c): after Overwatch's
-# menu room, flat triangles, each one tinted a tone of its own at run time.
+# The ground's cells (src/qwleague/screen/qwl_ground.c):
+# flat triangles, each one tinted a tone of its own at run time.
 def facet(w=1024):
     """One of the ground's cells (qwl_ground.c) and PLAY's searching facets
     (qwl_menu_shell.c), white to tint: an equilateral triangle filling its
@@ -1214,7 +1214,7 @@ def slant_cap(size=SLANT_SIZE):
 
 
 # ---------------------------------------------------------------- top bar
-# Overwatch-style: a flat dark band, its two wings ending straight either side
+# A flat dark band, its two wings ending straight either side
 # of the PLAY tab, which stands over the band and under it by TB_TAB_OVER.
 # Geometry (canvas units) is shared with Draw_TopBar (qwl_menu_shell.c) through
 # qwl_menu.h's TB_* (the band TB_H tall, the tab TB_TAB_W wide, TB_TAB_H tall).
@@ -1301,10 +1301,9 @@ def topbar_play_aura():
     return im
 
 def summary_ground():
-    """The series' summary's ground, after Overwatch's rank screen (measured
-    off a screenshot): near black at the top, lighter down to the middle and
+    """The series' summary's ground: near black at the top, lighter down to the middle and
     on; the sides glowing in, brightest about the middle height, the middle
-    left dark. Its colours ours: black and greys, not their blue. Smooth:
+    left dark. Its colours: black and greys. Smooth:
     drawn stretched to the screen."""
     import numpy as np
     W, H = 512, 288
@@ -1547,7 +1546,7 @@ def mote(hexv):
 
 def fx_tri():
     """A shard: a solid triangle with softly rounded corners, uneven (the
-    flakes Overwatch's frames shed)."""
+    flakes the frames shed)."""
     S = 64; k = SS
     pts = [(0.52, 0.10), (0.14, 0.84), (0.88, 0.70)]
     m = Image.new('L', (S * k, S * k)); d = ImageDraw.Draw(m)
@@ -1560,8 +1559,7 @@ def fx_tri():
     return Image.merge('RGBA', (*[Image.new('L', (S, S), 255)] * 3, m))
 
 # ---------------------------------------------------------------- hex frames
-# Animated portrait frames after Overwatch's hero-level frames, traced off a
-# 4K capture of its 80 (the neon by colour mask over 40 frames). A pointy-top
+# Animated portrait frames. A pointy-top
 # hexagon, its corners well rounded: a thin peach rim; a band that is a dark
 # window with red glass drifting in it; one neon line round the portrait.
 # The neon isn't an inset of the outline: its inner edge is its own hexagon
@@ -1782,8 +1780,7 @@ HF_PILLAR_FRAMES, HF_PILLAR_FPS = 48, 12.0     # 4 s
 HF_SHINE_FRAMES, HF_SHINE_FPS = 70, 10.0       # 7 s: the two loops line up only every 28 s
 
 def hexlive_pillar(style):
-    """The column's beams, added over it (Overwatch's 80, measured off
-    position-by-time strips of a 4K capture): beams fixed in place,
+    """The column's beams, added over it: beams fixed in place,
     gathered toward the middle and overlapping, each bright at the frame
     and fading out as it rises, the column's red paling to a subtle white —
     wide ones always softly lit, now and then one swelling; broad ones
@@ -2364,7 +2361,7 @@ def manifest(st):
         # art from the web app
         'rune': lambda: copy(f'{st}/rune.png'),
         'icon-play': play_icon,
-        # top bar (Overwatch-style)
+        # top bar
         'topbar-band': topbar_band,
         'topbar-home': ss(topbar_home), 'topbar-home-hot': ss(lambda: topbar_home(True)),
         'topbar-play': ss(topbar_play), 'topbar-play-hot': ss(lambda: topbar_play(True)),

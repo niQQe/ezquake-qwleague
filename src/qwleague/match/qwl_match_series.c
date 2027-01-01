@@ -2,9 +2,8 @@
 QWLeague match — 5b. the series going on, its score after a map: each side's
 name beside its maps won (out towards its edge) as they stood before this
 one, a glow building up from each edge of the screen in its side's colours
-(after Overwatch's BAN RESULTS:
-soft and slow, light adrift in it, and small shapes flying in from the edge
-all the while — where theirs are squares, ours are triangles: small bright
+(soft and slow, light adrift in it, and small shapes flying in from the edge
+all the while — triangles: small bright
 ones fast, a few large faint outlined ones slowly, each straight in at its
 own steady speed, fading as it goes; a kit of two colours glows in both, the
 shirt's above and the pants' below, blending where they meet); then the map's
@@ -150,7 +149,7 @@ static void Se_SideGlow(qbool right, float grow, float k)
 	float y1 = CH * (SE_KIT_Y + SE_SWAY * (float)sin(now * 1.1)), y2 = CH * (1 - SE_KIT_Y + SE_SWAY * (float)sin(now * 0.9 + 2.1));
 	int i;
 	UI_BlendAdd();
-	// (their sizes and strengths: measured against the reference's brightness across the screen)
+	// (their sizes and strengths: set by their brightness across the screen)
 	Se_Lit(Rect(edge, CH * SE_KIT_Y, reach * 2.6f, CH * SE_KIT_H), sd.top, sd.top_black, 0.75f * k);
 	Se_Lit(Rect(edge, CH * (1 - SE_KIT_Y), reach * 2.6f, CH * SE_KIT_H), sd.pants, sd.pants_black, 0.75f * k);
 	Se_Lit(Rect(x, y1, reach * 2.0f, CH * 0.8f), sd.top, sd.top_black, 0.4f * k);

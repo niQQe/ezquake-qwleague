@@ -1,17 +1,15 @@
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-**Do not open public issues for new vulnerabilities**.
+**Do not open a public issue for a new vulnerability.**
 
-Instead, use the **Report a vulnerability** button on the
-[repository's Security tab](https://github.com/QW-Group/ezquake-source/security).
-That opens a private advisory that only the maintainers can see, and we can
-work on the fix with you there.
+Use **Report a vulnerability** on the
+[repository's Security tab](https://github.com/niQQe/ezquake-qwleague/security)
+instead. It opens a private advisory only the maintainers can see, where we
+can work on the fix with you.
 
-If you prefer email, check git log for email to people with merge access.
+Include clear steps to reproduce and the impact you expect. If a specific
+sequence of bytes in an asset or a network message triggers it, send a script
+that makes the sequence rather than only the bytes: it's easier to review.
 
-Include clear steps to reproduce and details about the potential impact.
-
-If the vulnerability is triggered by a specific binary sequence during asset or
-network parsing, try to avoid sharing that byte sequence alone as it requires a more
-strict environment to verify. Instead share it together with a high level script
-that generates that same byte sequence that is easy to review.
+If stock [ezQuake](https://github.com/QW-Group/ezquake-source/security) has the
+problem too, report it there as well: their fix reaches us.
