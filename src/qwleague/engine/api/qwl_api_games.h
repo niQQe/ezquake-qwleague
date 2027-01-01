@@ -26,7 +26,8 @@ typedef struct {
 
 // Every season, newest first (GET /api/seasons): the ladder's season picker.
 #define QWL_SEASONS_MAX 24
-typedef struct { int id, number; qbool active; } qwl_season_item_t;
+// (number counts the beta's seasons too: what's shown is the name, Season_Name)
+typedef struct { int id, number; char name[48]; qbool active; } qwl_season_item_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char key[96];

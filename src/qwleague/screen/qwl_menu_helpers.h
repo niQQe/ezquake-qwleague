@@ -419,12 +419,15 @@ void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more of a 
 typedef struct {
 	int  gen, now;                      // what they were built from: the list's gen, the number of the one on now
 	int  n, ids[SEASON_OPTS];           // ...their ids (0: the live one)...
-	char labels[SEASON_OPTS][24];       // ...and names
+	char labels[SEASON_OPTS][48];       // ...and names
 	const char *shown[SEASON_OPTS];     // the names, as a dropdown takes them
 	qbool listed;                       // the list is in (else one option: the season on now)
 	int  live;                          // the id of the one on now (0: none, or not known yet)
 } qwl_season_opts_t;
 #define SEASON_OPTS_INIT { -1, -1 }
+// A season's name in capitals, as the server calls it ("": its number's, which
+// counts the beta's too). A temporary.
+const char *Season_Name(const char *name, int number);
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now);   // rebuilt only when what they come from changed
 int  Season_Index(const qwl_season_opts_t *o, int id);                 // the option showing season id, -1 none
 void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id back to the live one (0) once the list's in without it

@@ -387,7 +387,7 @@ static float Draw_LadderTitle(float m, float y, float w, const qwl_ladder_t *L, 
 {
 	qwl_text_t k = TLabel(12, COL_ACCENT), t = THead(56, COL_WHITE), sub = TLabel(11, COL_FG_DIM);
 	int ss = Season_Index(&sopt, ladder_season);
-	const char *season = ladder_season && ss >= 0 ? sopt.labels[ss] : S->number > 0 ? va("SEASON %d", S->number)
+	const char *season = ladder_season && ss >= 0 ? sopt.labels[ss] : S->number > 0 ? Season_Name(S->name, S->number)
 	                     : S->state == QWL_LADDER_READY ? "OFF SEASON" : "SEASON";
 	k.track = 0.3f; t.track = 0.02f; sub.track = 0.3f;
 	UI_TextAt(m, y, k, va("%s  -  %s", season, qwl_continents[ladder_region].name));

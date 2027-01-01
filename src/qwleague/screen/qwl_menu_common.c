@@ -796,6 +796,11 @@ void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size)
 
 TRANSIENT static qwl_seasons_t seasons_all;   // the seasons' list (QWL_API_Seasons copies only what's newer)
 
+const char *Season_Name(const char *name, int number)
+{
+	return name[0] ? UI_Upper(name) : va("SEASON %d", number);
+}
+
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now)
 {
 	const qwl_seasons_t *all = &seasons_all;
@@ -816,12 +821,12 @@ void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now)
 	}
 	for (i = 0; i < all->count && n < SEASON_OPTS; i++, n++) {
 		o->ids[n] = all->items[i].active ? 0 : all->items[i].id;
-		snprintf(o->labels[n], sizeof(o->labels[n]), "SEASON %d", all->items[i].number);
+		strlcpy(o->labels[n], Season_Name(all->items[i].name, all->items[i].number), sizeof(o->labels[n]));
 	}
 	o->listed = n > 0;
 	if (!n) {
 		o->ids[0] = 0;
-		snprintf(o->labels[0], sizeof(o->labels[0]), now->number > 0 ? "SEASON %d" : "SEASON", now->number);
+		strlcpy(o->labels[0], now->number > 0 ? Season_Name(now->name, now->number) : "SEASON", sizeof(o->labels[0]));
 		n = 1;
 	}
 	for (i = 0; i < n; i++) o->shown[i] = o->labels[i];

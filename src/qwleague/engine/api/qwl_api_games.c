@@ -463,6 +463,7 @@ static void Parse_Seasons(json_t *r, void *out)
 		it->id = QWLA_JInt(e, "id");
 		it->number = QWLA_JInt(e, "number");
 		if (it->id <= 0 || it->number <= 0) continue;
+		QWLA_CopyStr(e, "name", it->name, sizeof(it->name));
 		it->active = json_is_true(json_object_get(e, "active"));
 		S->count++;
 	}

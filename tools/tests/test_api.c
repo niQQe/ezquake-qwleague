@@ -89,7 +89,8 @@ static void Lists(void)
 
 	GET(QWL_API_Seasons(&seasons));
 	READY(seasons);
-	CHECK(seasons.count == Len("seasons", "items", QWL_SEASONS_MAX));
+	CHECK(seasons.count == Len("seasons", "items", QWL_SEASONS_MAX) && seasons.count > 0);
+	CHECK_STR(seasons.items[0].name, First("seasons", "items", "name"));   // ("Season 1", its number 5)
 
 	GET(QWL_API_Clans("4on4", &clans));
 	READY(clans);
