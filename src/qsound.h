@@ -67,6 +67,7 @@ typedef struct channel_s {
 	int		rightvol;		// 0-255 volume
 	int		end;			// end time in global paintsamples
 	int 		pos;			// sample position in sfx
+	int		stereo_offset;		// Qizmo right-channel offset in samples
 	int		looping;		// where to loop, -1 = no looping
 	int		entnum;			// to allow overriding a specific sound
 	int		entchannel;		//
@@ -77,6 +78,7 @@ typedef struct channel_s {
 } channel_t;
 
 #define CHANNEL_FLAG_VOICE (1 << 0)
+#define CHANNEL_FLAG_NOPAN (1 << 1) // same volume on every speaker, distance still applies
 
 typedef struct wavinfo_s {
 	int		rate;
@@ -90,12 +92,15 @@ typedef struct wavinfo_s {
 void S_Init (void);
 void S_Shutdown (void);
 void S_StartSound (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float fvol,  float attenuation);
+void S_StartSoundFlags (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float fvol, float attenuation, int flags);
 void S_StaticSound (sfx_t *sfx, vec3_t origin, float vol, float attenuation);
+void S_StaticSoundFlags (sfx_t *sfx, vec3_t origin, float vol, float attenuation, int flags);
 void S_StopSound (int entnum, int entchannel);
 void S_SetEntityOrigin (int entnum, const vec3_t origin);   // QWLeague: move an entity's playing sounds with it (qwl_orb.c)
 void S_LockMixer(void);     // QWLeague: the mixer's lock, held by the audio thread while it mixes (qwl_host.c's channel reads)
 void S_UnlockMixer(void);
 void S_StopAllSounds(void);
+void S_FlushSoundCache(void);
 void S_Update (vec3_t origin, vec3_t v_forward, vec3_t v_right, vec3_t v_up);
 
 sfx_t *S_PrecacheSound (char *sample);
@@ -142,6 +147,7 @@ extern cvar_t		s_khz;
 extern cvar_t		s_volume;
 extern cvar_t		s_raw_volume;
 extern cvar_t		s_swapstereo;
+extern cvar_t		s_qizmo_enhanced_stereo;
 extern cvar_t		bgmvolume;
 
 #endif

@@ -63,6 +63,15 @@ typedef struct {
 	qwl_voice_peer_t peers[QWL_VOICE_PEERS];
 } qwl_voice_status_t;
 
+// One of your team on the game server: their slot, their user id (negative: not known,
+// one of its own for each slot),
+// their name as the status shows it (UTF-8), whether it's you.
+typedef struct {
+	int slot, uid;
+	qbool me;
+	char name[33];
+} qwl_voice_gpeer_t;
+
 extern cvar_t qwl_voice_mode;       // qwl_voice_mode_t
 extern cvar_t qwl_voice_vad;        // voice activity threshold, 0..1 of the meter
 extern cvar_t qwl_voice_gain;       // mic gain, dB
@@ -74,7 +83,7 @@ extern cvar_t qwl_voice_input;      // capture device name; "" = the system's
 extern cvar_t qwl_voice_output;     // playback device name; "" = the system's
 extern cvar_t qwl_voice_mute;
 extern cvar_t qwl_voice_deafen;
-extern cvar_t qwl_voice_hearself;   // your own voice back through the codec, locally
+extern cvar_t qwl_voice_hearself;   // your own voice back through the codec, locally (muted too, while a page with the meter is up)
 extern cvar_t qwl_voice_auto;       // join your match's voice by itself: 0 never, 1 a team mode's, 2 any match's
 extern cvar_t qwl_voice_hud;        // who's talking, over the game
 
@@ -88,8 +97,16 @@ void QWL_Voice_JoinSession(int session_id);
 // after its series), 0 none; team: a team mode...
 int  QWL_Voice_Match(qbool *team);
 float QWL_Voice_GraceLeft(void);   // ...its series over: seconds left of that minute (-1: still on, or none)
+// Out of the voice you're in. Your match's (in it, or not in any yet): left for
+// the whole match, on the game server too (ezQuake's own voice with it), till
+// QWL_Voice_JoinSession asks for it again. Main thread.
 void QWL_Voice_Leave(void);
 void QWL_Voice_SetChannel(const char *channel);   // lab only
+// Who your team is on the game server, whose voice it carries (QWL_Voice_Status
+// lists them as its peers, in one channel: the team): n of p, at most
+// QWL_VOICE_PEERS (more are dropped), a copy. Main thread, every so often; the
+// layers above know who's who (the engine can't say a slot's user id).
+void QWL_Voice_SetGameRoster(const qwl_voice_gpeer_t *p, int n);
 void QWL_Voice_Admin(int sid, qwl_voice_admin_t op);
 // A speaker's volume (0..2) and mute, yours to set, by user id: kept across runs.
 void QWL_Voice_PeerVolume(int uid, float volume);
@@ -103,6 +120,22 @@ void QWL_Voice_Monitor(void);
 
 void QWL_Voice_Status(qwl_voice_status_t *out);
 qbool QWL_Voice_Active(void);   // in a room, or trying to be: the HUD's cue
+
+// Who's talking, over the game (screen/qwl_voice_hud.c draws it): where it
+// goes is the HUD's "voice" element, placed as any other is (hud_voice_*, the
+// HUD editor), its show qwl_voice_hud itself. Main thread.
+typedef struct {
+	float x, y, w, h;   // of the screen, 0..1 each way from its top left
+	float alpha;        // hud_voice_item_opacity, 0..1
+} qwl_voice_spot_t;
+
+void QWL_Voice_HudInit(void);   // registers the element; once, from HUD_Init
+// Its spot now, at w x h (of the screen, 0..1; kept, the element's size from
+// here on); false (*out untouched): not to be drawn. In any state, off a server too.
+qbool QWL_Voice_HudSpot(float w, float h, qwl_voice_spot_t *out);
+// Its top left moved to (x, y), kept on the screen; at the size QWL_Voice_HudSpot was last given.
+void QWL_Voice_HudMove(float x, float y);
+qbool QWL_Voice_HudPlacing(void);   // the HUD editor's up: drawn made up, nobody in voice
 
 // Around opening or closing an SDL audio device, anywhere in the client: SDL2
 // isn't safe opening two at once, and the game's sound (snd_main.c) opens its

@@ -97,7 +97,7 @@ void PlayMaps_Draw(float dt)
 	d.w = PM_W;
 	d.h = UI_CapHeight(ds) + WP(26) + PM_TAB_H + WP(22) + UI_CapHeight(it) + WP(16) + gh;
 	d.kicker = "SEASON MAPS";
-	d.title = pm_season.number <= 0 ? "THIS SEASON" : pm_season.name[0] ? UI_Upper(pm_season.name) : va("SEASON %d", pm_season.number);
+	d.title = pm_season.number <= 0 ? "THIS SEASON" : Season_Name(pm_season.name, pm_season.number);
 	d.tone = COL_ACCENT;
 	d.shade = HIT_PM_OUT;   // outside it: closes it
 	d.btn = close;

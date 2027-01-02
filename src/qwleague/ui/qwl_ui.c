@@ -355,7 +355,7 @@ void UI_ScaleEnd(void)
 
 // Something pressable under the pointer grows a little about its centre,
 // quickly (the dropdown's way), all of it (k: its hover weight, 0..1); more
-// across than down, as Overwatch's do. Across, a card about 4%, a long row
+// across than down. Across, a card about 4%, a long row
 // no more than WP_GROW (so it doesn't reach across the page); down, about 2%.
 void UI_GrowBeginK(qwl_rect_t r, float k)
 {

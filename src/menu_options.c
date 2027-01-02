@@ -51,6 +51,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "hud.h"
 #include "hud_common.h"
 #include "r_local.h"
+#include "qwl_host.h"   // QWLeague: qwl_ambience
 
 extern cvar_t r_farclip, gl_max_size, gl_miptexLevel;
 extern cvar_t r_bloom;
@@ -247,7 +248,7 @@ const char* s_desired_samples_enum[] = {
 };
 
 const char* cl_nolerp_enum[] = {"on", "off"};
-const char* ruleset_enum[] = { "ezQuake default", "default", "Smackdown", "smackdown", "Thunderdome", "thunderdome", "Moscow TF League", "mtfl", "QuakeCon", "qcon", "Smackdrive", "smackdrive" };
+const char* ruleset_enum[] = { "ezQuake default", "default", "Smackdown", "smackdown", "Thunderdome", "thunderdome", "Moscow TF League", "mtfl", "QuakeCon", "qcon", "Smackdrive", "smackdrive", "Conservative", "conservative" };
 const char *mediaroot_enum[] = { "relative to exe", "relative to home", "full path" };
 const char *teamforceskins_enum[] = { "off", "use player's name", "use player's userid", "set t1, t2, t3, ..." };
 const char *enemyforceskins_enum[] = { "off", "use player's name", "use player's userid", "set e1, e2, e3, ..." };
@@ -422,7 +423,7 @@ const char* gl_texturemode_enum[] = {
 };
 
 const char* vid_software_palette_enum[] = {
-	"hardware", "0",
+	"off", "0",
 	"shader", "1"
 };
 
@@ -1320,6 +1321,7 @@ setting settsystem_arr[] = {
 	//Sound & Volume
 	ADDSET_SEPARATOR("Sound & Volume"),
 	ADDSET_NUMBER	("Primary Volume", s_volume, 0, 1, 0.05),
+	ADDSET_NUMBER	("Menu Ambience", qwl_ambience, 0, 1, 0.05),   // QWLeague: the screen's ambience (qwl_host.c)
 	ADDSET_BIND("Mute/Unmute", "mutesound"),
 	ADDSET_ADVANCED_SECTION(),
 	ADDSET_BOOL		("Self Volume Levels", cl_chatsound),

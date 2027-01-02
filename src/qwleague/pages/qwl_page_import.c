@@ -25,8 +25,8 @@ time. qwl_import_mock shows each step made up, for the shots.
 #define IMP_GAP        WP(12)
 #define IMP_TILE_H     WP(84)       // WHAT COMES ALONG: a kind's tile
 #define IMP_FOOT_H     WP(92)       // ...the bar along its foot
-#define IMP_SWITCH_W   WP(64)
-#define IMP_SWITCH_H   WP(28)
+#define IMP_MARK_W     WP(64)       // a kind's right end: its checkbox, or ALWAYS
+#define IMP_CHECK      WP(26)       // a checkbox's side
 #define IMP_BUTTON_W   WP(220)
 #define IMP_BUTTON_H   WP(48)
 #define IMP_BIG_W      WP(300)      // the step's own button (BRING IT IN, LOAD YOUR CONFIG)
@@ -39,7 +39,7 @@ time. qwl_import_mock shows each step made up, for the shots.
 #define IMP_BROWSE_H   WP(600)
 #define IMP_DIR_H      WP(48)       // the browse: a folder's row
 #define IMP_FADE       0.3f         // seconds a step fades in over
-#define IMP_SUNK       0.55f        // a kind switched off: sunk this far under the ground's colour
+#define IMP_SUNK       0.55f        // a kind unticked: sunk this far under the ground's colour
 #define IMP_MOCK_STEPS 5            // qwl_import_mock: 1 finding, 2 found, 3 counted, 4 copying, 5 done
 
 enum { STEP_FIND, STEP_CHOOSE, STEP_BRING, STEP_COUNT };
@@ -58,21 +58,21 @@ typedef char import_hits_fit[(int)HIT_IMDIR_LAST < (int)QWL_HITS_IMPORT + 1000 ?
 typedef struct { const char *name, *line; } kind_text_t;
 static const kind_text_t kind_text[QWL_IMPORT_KINDS] = {
 	[QWL_IMPORT_GAME]     = { "QUAKE ITSELF",    "pak0 and pak1. Always: the maps you play are in them." },
-	[QWL_IMPORT_CONFIGS]  = { "CONFIGS",         "Yours comes in as \"imported\". LOAD it when you're ready." },
+	[QWL_IMPORT_CONFIGS]  = { "CONFIGS",         "Yours goes on as it comes in; beside one here, as \"imported\"." },
 	[QWL_IMPORT_SKINS]    = { "SKINS",           "Player skins." },
 	[QWL_IMPORT_TEXTURES] = { "TEXTURES",        "World textures, charsets, crosshairs, HUD pictures." },
 	[QWL_IMPORT_MODELS]   = { "MODELS",          "Weapons, items, players." },
 	[QWL_IMPORT_SOUNDS]   = { "SOUNDS",          "Every sound you've changed." },
-	[QWL_IMPORT_HUD]      = { "HUD AND EFFECTS", "gfx, particles, locs." },
+	[QWL_IMPORT_HUD]      = { "HUD AND EFFECTS", "gfx, particles, locs, the original charset." },
 	[QWL_IMPORT_MAPS]     = { "MAPS",            "Downloaded maps, with their lits and locs." },
-	[QWL_IMPORT_PACKS]    = { "PK3 PACKS",       "Texture and model packs." },
+	[QWL_IMPORT_PACKS]    = { "PACKS",           "Your pk3 and pak files: textures, models, charsets." },
 	[QWL_IMPORT_DEMOS]    = { "DEMOS",           "Demos and screenshots. Often big: off unless you want them." },
 };
 
 static int   im_step = STEP_FIND;
 static int   im_from = TAB_HOME;                 // where back goes (the page it was opened from)
-static qbool im_want[QWL_IMPORT_KINDS];          // CHOOSE's switches
-static qbool im_replace;                         // ...bring theirs over files already here
+static qbool im_want[QWL_IMPORT_KINDS];          // CHOOSE's checkboxes
+static qbool im_replace;                         // ...theirs win over what's here (moved out of the way)
 static qbool im_browsing;                        // the browse is up...
 static char  im_dir[MAX_OSPATH];                 // ...in this folder ("" the top: the drives, on Windows)
 static int   im_mock;                            // qwl_import_mock's step (0: the import's own)
@@ -81,7 +81,7 @@ TRANSIENT static qwl_import_dir_t im_dirs[QWL_IMPORT_DIRS];   // the browse's fo
 TRANSIENT static int  im_ndirs = -1;              // ...how many (-1: not listed yet)
 TRANSIENT static qwl_scroll_t im_scroll;          // ...scrolled
 TRANSIENT static double im_t0;                    // the step's entrance
-TRANSIENT static const char *im_note;             // BRING IT IN: what LOAD YOUR CONFIG couldn't do (NULL: nothing)
+TRANSIENT static const char *im_note;             // BRING IT IN: what LOAD YOUR CONFIG did, or why it couldn't (NULL: nothing)
 
 // ---------------------------------------------------------------------------
 // in and out
@@ -103,7 +103,7 @@ static void Import_Defaults(void)
 {
 	int i;
 	for (i = 0; i < QWL_IMPORT_KINDS; i++) im_want[i] = i != QWL_IMPORT_DEMOS;
-	im_replace = false;
+	im_replace = true;   // (so it looks as theirs did, whatever was imported before)
 }
 
 static void Import_Step(int s)
@@ -183,6 +183,8 @@ static void Mock_Status(qwl_import_status_t *s)
 	s->copied = im_mock == 4 ? 410 : 742;
 	s->linked = im_mock == 4 ? 1210 : 1918;
 	s->kept = 12;
+	s->aside = im_mock == 4 ? 0 : 38;
+	strlcpy(s->aside_dir, "before_import/2027-01-01_120000", sizeof(s->aside_dir));
 	s->skipped = 3;
 }
 
@@ -324,7 +326,7 @@ static void Draw_Find(float m, float y)
 // WHAT COMES ALONG
 
 // A kind's tile: its name and what it is on the left; how many files and how
-// big, then its switch (QUAKE ITSELF: ALWAYS) on the right. Off, it sinks.
+// big, then its checkbox (QUAKE ITSELF: ALWAYS) on the right. Unticked, it sinks.
 static void Draw_KindTile(qwl_rect_t r, int k)
 {
 	int id = HIT_IMKIND0 + k;
@@ -337,9 +339,9 @@ static void Draw_KindTile(qwl_rect_t r, int k)
 	if (live) UI_Region(id, r);
 	UI_GrowBegin(id, r);
 	UI_Box(r, always ? COL_ROW_TOP : live && UI_Hover() == id ? COL_ROW_HOT : COL_ROW);
-	sw = RCutRight(&in, IMP_SWITCH_W, WP(22));
+	sw = RCutRight(&in, IMP_MARK_W, WP(22));
 	if (always) UI_TextBox(sw, lt, HA_RIGHT, VA_MIDDLE, "ALWAYS");
-	else if (!empty) UI_OnOff(Rect(sw.x, in.y + (in.h - IMP_SWITCH_H) / 2, IMP_SWITCH_W, IMP_SWITCH_H), im_want[k]);
+	else if (!empty) UI_Check(Rect(sw.x + sw.w - IMP_CHECK, in.y + (in.h - IMP_CHECK) / 2, IMP_CHECK, IMP_CHECK), im_want[k]);
 	count = RCutRight(&in, WP(150), WP(18));
 	if (!counted) UI_TextBox(count, lt, HA_RIGHT, VA_MIDDLE, "COUNTING");
 	else if (empty) UI_TextBox(count, lt, HA_RIGHT, VA_MIDDLE, "NONE THERE");
@@ -382,10 +384,10 @@ static void Draw_ChooseFoot(qwl_rect_t foot)
 	UI_TextBox(Rect(sum.x, sum.y + sum.h * 0.68f, sum.w, sum.h * 0.32f), lt, HA_LEFT, VA_TOP,
 	           !counted ? "COUNTING" : !fits ? va("WON'T FIT  -  %s FREE HERE", FmtBytes(im.room))
 	           : im.room >= 0 ? va("TO BRING  -  %s FREE HERE", FmtBytes(im.room)) : "TO BRING");
-	rep = RCutLeft(&in, IMP_SWITCH_W, WP(14));
-	UI_OnOff(Rect(rep.x, in.y + (in.h - IMP_SWITCH_H) / 2, IMP_SWITCH_W, IMP_SWITCH_H), im_replace);
-	UI_TextBox(in, TBody(WP(13), COL_FG_2), HA_LEFT, VA_MIDDLE, "Replace files you have here already");
-	UI_Region(HIT_IMREPLACE, Rect(rep.x, in.y, WP(380), in.h));
+	rep = RCutLeft(&in, IMP_CHECK, WP(14));
+	UI_Check(Rect(rep.x, in.y + (in.h - IMP_CHECK) / 2, IMP_CHECK, IMP_CHECK), im_replace);
+	UI_TextBox(in, TBody(WP(13), COL_FG_2), HA_LEFT, VA_MIDDLE, "Use these instead of what's here (moved aside, not deleted)");
+	UI_Region(HIT_IMREPLACE, Rect(rep.x, in.y, IMP_CHECK + WP(14) + min(in.w, WP(480)), in.h));
 }
 
 // The kinds two to a row across the page, what they come to straight under them.
@@ -431,6 +433,7 @@ static void Draw_Bring(float m, float y)
 {
 	float w = CW - 2 * m, k = im.total > 0 ? (float)((double)im.done / (double)im.total) : 1.0f;
 	qbool going = im.state == QWL_IMPORT_COPYING, done = im.state == QWL_IMPORT_DONE, failed = im.state == QWL_IMPORT_FAILED;
+	const char *note = im_note ? im_note : !going && !failed && im.config_on ? "Your config is on: it's this client's own now." : NULL;
 	qwl_rect_t bar, buttons;
 	k = bound(0.0f, k, 1.0f);
 	y = Draw_Head(m, y, going ? "BRINGING IT IN" : done ? "YOUR QUAKE IS IN" : failed ? "IT DIDN'T COME IN" : "STOPPED",
@@ -447,12 +450,21 @@ static void Draw_Bring(float m, float y)
 		UI_Button(HIT_IMCANCEL, RCutLeft(&buttons, IMP_BUTTON_W, WP(12)), BTN_MUTED, "STOP", 0);
 		return;
 	}
-	if (done && im_want[QWL_IMPORT_CONFIGS] && im.files[QWL_IMPORT_CONFIGS]) {
+	if (done && im_want[QWL_IMPORT_CONFIGS] && im.files[QWL_IMPORT_CONFIGS] && !im.config_on) {
 		UI_Button(HIT_IMCONFIG, RCutLeft(&buttons, IMP_BIG_W, WP(12)), BTN_PRIMARY, "LOAD YOUR CONFIG", 1.0f);
 		if (UI_Hover() == HIT_IMCONFIG) UI_Tooltip("Puts your old config on now. SET UP YOUR QUAKE's SAVE makes it yours here.");
 	}
 	UI_Button(HIT_IMDONE, RCutLeft(&buttons, IMP_BUTTON_W, WP(12)), BTN_MUTED, done ? "DONE" : "BACK", 0);
-	if (im_note) UI_TextFit(m, buttons.y + IMP_BIG_H + WP(20), TBody(WP(14), COL_FG_2), w, im_note);
+	y = buttons.y + IMP_BIG_H + WP(20);
+	if (note) {
+		UI_TextFit(m, y, TBody(WP(14), COL_FG_2), w, note);
+		y += WP(26);
+	}
+	if (im.aside) {
+		UI_TextFit(m, y, TBody(WP(14), COL_FG_2), w,
+		           va("Moved out of your files' way: %s, to %s. Nothing was deleted.",
+		              FmtThousands(im.aside), im.aside_dir));
+	}
 }
 
 static void Draw_Import(float dt)
@@ -651,6 +663,7 @@ static int Import_TabNow(void)
 static const qwl_navtabs_t import_topnav = { .label = Import_TabLabel, .count = STEP_COUNT, .selected = Import_TabNow,
                                              .pick = Import_Step };
 
+// (its scroll: BROWSE's folders, the wheel's and the page keys')
 const qwl_page_t page_import = { .draw = Draw_Import, .enter = Import_Enter, .click = Import_Click, .command = Import_Command,
-                                 .persist = Import_Persist, .overlay = Import_Overlay, .topnav = &import_topnav,
+                                 .scroll = &im_scroll, .persist = Import_Persist, .overlay = Import_Overlay, .topnav = &import_topnav,
                                  .back = Import_Back, .leave = Import_Leave };

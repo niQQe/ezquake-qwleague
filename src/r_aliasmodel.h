@@ -13,7 +13,9 @@ void GLM_DrawAliasModelFrame(
 	texture_ref texture, qbool outline, int effects, int render_effects, float lerp_fraction
 );
 
-void* Mod_LoadAllSkins(model_t* loadmodel, int numskins, daliasskintype_t* pskintype);
+void Mod_CheckAliasData(const model_t* mod, const void* data, int count, size_t size, const byte* end);
+void* Mod_LoadAllSkins(model_t* loadmodel, int numskins, daliasskintype_t* pskintype, const byte** end);
+qbool Mod_PlayerModelUsesOwnSkins(model_t* mod);
 
 extern cvar_t gl_powerupshells_base1level, gl_powerupshells_base2level;
 extern cvar_t gl_powerupshells_effect1level, gl_powerupshells_effect2level;
@@ -30,7 +32,6 @@ void R_SetupAliasFrame(
 #define ALIAS_BASE_SIZE_RATIO		(1.0 / 11.0)
 // normalizing factor so player model works out to about
 //  1 pixel per triangle
-#define	MAX_LBM_HEIGHT		480
 
 // FIXME: Get rid
 extern qbool gl_mtexable;
@@ -57,7 +58,6 @@ qbool R_CullAliasModel(entity_t* ent, maliasframedesc_t* oldframe, maliasframede
 
 void R_AliasModelPrepare(entity_t* ent, int framecount, int* frame1, int* frame2, float* lerpfrac, qbool* outline);
 int R_AliasFramePose(const maliasframedesc_t* frame);
-maliasframedesc_t* R_AliasModelFindFrame(aliashdr_t* hdr, const char* framename, int framenumber);
 void R_AliasModelColor(const entity_t* ent, float* color, qbool* invalidate_texture);
 
 // Previous constant was 135, pre-scaling... this is in world coordinates now,

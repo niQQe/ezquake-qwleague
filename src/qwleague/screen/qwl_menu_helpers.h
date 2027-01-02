@@ -52,6 +52,9 @@ const char *FmtAgo(double when);       // "3 DAYS AGO"; older, its date
 // A series' length as the pages say it: "BEST OF 3", "GAME OF 2" (fixed: every
 // map played), "" for a single map (bestof 1 or less).
 const char *FmtSeriesLen(int bestof, qbool fixed);
+// How far through a mode's placement: "2 of 5 placement games played" (games
+// kept to `of`); `of` not known (0 or less), "Placement games under way".
+const char *FmtPlacement(int games, int of);
 // localtime, guarded: *out the time t in your own zone; false (and *out
 // zeroed) when it can't be said.
 qbool LocalTm(time_t t, struct tm *out);
@@ -63,6 +66,32 @@ qbool LocalTmAt(double when, struct tm *out);
 int   DayKey(double when);
 float KdRatio(int frags, int deaths);  // frags over deaths (none: the frags)
 const char *QwPlain(const char *raw);  // QW text (colour brackets, the red charset) as plain ASCII
+// QW text (a clan's tag) in our font as the web's QuakeText draws it: plain,
+// the characters that were coloured (the red half, the gold brackets and
+// numbers) in gold; from (x, y) in t, at most max_w across; its width. Its
+// width alone, nothing drawn. Main thread.
+float Draw_QwText(float x, float y, qwl_text_t t, float max_w, const char *raw);
+float QwTextWidth(qwl_text_t t, const char *raw);
+
+// Emoji in text (qwl_emoji.c): the comments' set (qwl_emoji), each a picture.
+// The emoji s starts with (its glyph, U+FE0F after it or not; or its :code:):
+// its index in qwl_emoji, its bytes in *len; -1 none (*len 0). Any thread.
+int   Emoji_At(const char *s, int *len);
+// Emoji i's picture's name (out of range: ""); va's ring: for immediate use.
+// Main thread.
+const char *Emoji_Pic(int i);
+// A paragraph of UTF-8 as UI_Paragraph draws one, each emoji a picture a line
+// high: cap line at y, in k's text, max_w wide, a line every line_h, the first
+// `first` in (after a name); '\n' breaks a line. Drawn from (x, y): its
+// height. Only measured: the same height, what drawing at any x would take.
+// Main thread.
+typedef struct { qwl_text_t t; float max_w, line_h, first; } qwl_emtext_t;   // first: the first line starts this far in
+float Emoji_Paragraph(float x, float y, const qwl_emtext_t *k, const char *s);
+float Emoji_ParagraphHeight(const qwl_emtext_t *k, const char *s);
+// Text to post: each :code: of a Unicode one made its glyph (the website's
+// way), a face's :code: kept whole, into out (cut before what doesn't fit
+// whole; n 0: nothing written). Any thread.
+void  Emoji_Glyphs(const char *in, char *out, size_t n);
 const char *CountryName(const char *cc);
 // The continents a ladder (and a tournament, a feed) is kept on, as the API
 // names them; brief ("EU") and in full ("EUROPE"). A page's "all" is its own.
@@ -78,12 +107,22 @@ int  TierFor(int elo);                 // the signed-in player's tier (qwl_tier_
 int  TierByElo(int elo);               // ...anyone's, by points alone
 void Draw_TierBadge(qwl_rect_t r, int ti, qbool aura);   // the medallion; aura: Diamond and up, alive round it
 color_t RankColor(int rank, color_t rest);   // 1st gold, 2nd silver, 3rd bronze, the rest `rest`
+// A record, W-L: the wins green, the losses red, a dim dash between, px big,
+// right-aligned to `right`, its middle at cy (the ladder's, a placement
+// plate's). Returns its width. Main thread.
+float Draw_Record(float right, float cy, float px, int wins, int losses);
+void  Draw_RecordMid(float cx, float cy, float px, int wins, int losses);   // ...centred on cx
+// Last results, oldest first ('W', 'L'; anything else, or past its end: an
+// empty one), as QWL_FORM_LEN tinted chips `sz` big from x on cy; how wide.
+#define QWL_FORM_LEN 5
+void  Draw_Form(float x, float cy, float sz, const char *form);
+float FormWidth(float sz);
 color_t RarityColor(int rarity, int a);   // (0 common .. 4 mythic)
 const char *RarityName(int rarity);   // "COMMON" .. "MYTHIC"
 const char *RarityTint(int rarity);   // its light from below a tile (a nine-slice)
 // A game's type (qwl_gtype_t), as the site labels and colours it: Quick Play
 // in rare blue, the solo and team ladders in epic purple, tournaments in gold.
-const char *GameTypeName(qwl_gtype_t t);   // "SOLO", "TEAM", "QUICK PLAY", "TOURNAMENT", "PRACTICE"
+const char *GameTypeName(qwl_gtype_t t);   // "SOLO", "TEAM", "QUICK PLAY", "TOURNAMENT", "PRACTICE", "CUSTOM"
 color_t     GameTypeColor(qwl_gtype_t t, int a);
 
 // ---- a match's sides, its score, its maps (qwl_mapshot.c)
@@ -112,6 +151,23 @@ typedef struct {
 } qwl_score_look_t;
 color_t SeriesLead(int mine, int theirs);
 void    Draw_SeriesScore(qwl_rect_t r, int a, int b, color_t ca, color_t cb, const qwl_score_look_t *L);
+// A side's kit as a scoreboard's box shows it (the web's chip, the in-game
+// box): its clan's shirt over its pants when the clan has both (`clans`:
+// clan[0] and clan[1]; NULL: not clans), else the side's swatch alone
+// (SideSwatchOf: top == bottom); team 1 or 2, else no side's.
+void    SideTones(const qwl_feed_clan_t *clans, int team, color_t *top, color_t *bottom);
+// A clan's tag on its kit (SideTones) in `tile`, the tag in white over it.
+void    Draw_ClanTag(qwl_rect_t tile, const qwl_feed_clan_t *clans, int team);
+// A tournament game's event bar (the web's MatchCard / ActiveGameCard), in
+// `bar` across the top of its row: lit gold from its left, a rule under it;
+// the trophy on a gold badge, the event's name (`event`, NULL or "":
+// "TOURNAMENT") big, its division and stage after it in gold (`stage` "":
+// none; the final's in a filled gold pill); the two clans face to face at its
+// right, named in white beside their tags on their kits (`clans`: clan[0] and
+// clan[1]; NULL: none, a solo event's, or a row that names them itself).
+// Main thread.
+#define EVENT_BAR_H WP(48)
+void    Draw_EventBar(qwl_rect_t bar, const char *event, const char *stage, qbool final, const qwl_feed_clan_t *clans);
 // The map shot: a map's screenshot with its scoreboard on it, as the web
 // draws it (RECENT GAMES, ACTIVE GAMES, the MATCH REPORT).
 #define SHOT_ASPECT (16.0f / 9.0f)
@@ -123,24 +179,50 @@ typedef struct {
 	int frags[2], winner;                 // the sides' frags; who won it (0: no one yet)
 	qbool sides;                          // a team game: the sides' totals over the players
 	const char *side_name[2];             // ...their names (NULL: none)
-	color_t swatch[3], light[3];          // each side's (SideSwatchOf / SideLightOf, 0: none)
+	color_t swatch[3], pants[3], light[3];   // each side's kit, its two tones (SideTones), its light (SideLightOf); 0: none
 	int (*hit)(const char *username);     // a name's region (its profile), -1: none
 } qwl_shotboard_t;
 // A board from a game: its lines (the caller's, n of them), the sides' frags,
 // who won, a team game or not, the names' regions; then its sides — their
-// names (NULL: none) and their kits (SideKitOf's clans, top1, top2).
+// names (NULL: none) and their clans' kits (clans: clan[0], clan[1]; NULL:
+// not clans, red / blue).
 void  ShotBoard_Init(qwl_shotboard_t *b, const qwl_shotline_t *lines, int n, int f1, int f2, int winner, qbool sides,
                      int (*hit)(const char *username));
-void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, qbool clans, int top1, int top2);
+void  ShotBoard_Sides(qwl_shotboard_t *b, const char *name1, const char *name2, const qwl_feed_clan_t *clans);
 const char *MapShot(const char *map);                                   // its screenshot's art, or the blank one
 const char *ClipThumb(const char *map, qbool flat);                     // a clip's map art: its top corners rounded (a card's), or flat
 float Draw_ShadowText(float x, float y, qwl_text_t t, float room, const char *s);   // on art: a dark copy a pixel under; its width
-void  Draw_FragBox(qwl_rect_t b, int frags, color_t swatch);  // the scoreboard's swatch, the frags on it
+void  Draw_FragBox(qwl_rect_t b, int frags, color_t top, color_t bottom);  // a side's kit (SideTones), the frags on it
 // The screenshot darkened for a board; `name` along its top (NULL: none).
 void  Draw_MapShot(qwl_rect_t c, const char *map, const char *name);
 float ShotBoardH(const qwl_shotboard_t *b);                             // the board's height
 // On a map shot: its winner's dot, the board under the name — from the left, or centred.
 void  Draw_ShotBoard(qwl_rect_t c, const qwl_shotboard_t *b, qbool centred);
+// A series' maps in a row, SHOT_REEL_SHOWN at a time: the rest slid in by the
+// arrows at its ends (the match room's column shows as many, round the live
+// map). Its state is the caller's, one per row (TRANSIENT: drawing rebuilds
+// it).
+#define SHOT_REEL_SHOWN 5
+typedef struct {
+	int   id;      // the series it's on (another: its window set afresh)
+	int   n;       // its maps (ShotReel_Step's)
+	int   first;   // the first map in the window
+	float pos;     // where it's slid to, easing to first (in maps)
+} qwl_reel_t;
+// Once a frame, the reel on series `id` of n maps: a new series' window round
+// `focus` (the map to keep in view; -1: from the first), kept in range as n
+// changes; its slide eased by the frame's dt. Returns how many it shows at
+// once (n, SHOT_REEL_SHOWN at most). Main thread.
+int   ShotReel_Step(qwl_reel_t *rl, int id, int n, int focus, float dt);
+float ShotReel_At(const qwl_reel_t *rl, int k);              // map k's place in the window, in maps (0: its first slot; slid)
+int   ShotReel_Shown(const qwl_reel_t *rl);                   // how many it shows at once (ShotReel_Step's answer)
+qbool ShotReel_Seen(const qwl_reel_t *rl, int k);             // whether map k shows, even partly
+// The arrows over the ends of a row's window `r`: each, while there are maps
+// that way, with how many (prev_id / next_id its region). Drawn after the
+// maps: they're over them.
+void  Draw_ShotReelArrows(qwl_rect_t r, const qwl_reel_t *rl, int prev_id, int next_id);
+void  ShotReel_Move(qwl_reel_t *rl, int dir);   // an arrow pressed (-1 back, +1 on): one map along, in range, with its tick
+void  ShotReel_Show(qwl_reel_t *rl, int k);     // the window moved just enough that map k shows (out of range: not moved)
 
 // ---- a fetch not in yet; a page with nothing to show (qwl_fetch.c)
 // A fetch that isn't READY, in place of what it would show, centred in r. On
@@ -168,7 +250,7 @@ void  Draw_EmptyPanel(qwl_rect_t r, const char *title, const char *line, int but
 #define EMPTY_PANEL_H WP(260)   // its height...
 #define EMPTY_NOTE_H  WP(180)   // ...with no button
 
-// ---- the side panel (qwl_side.c), Overwatch's: in from the right edge over
+// ---- the side panel (qwl_side.c): in from the right edge over
 // everything, the window's full height, the rest dimmed behind it; its head
 // (a kicker over a title, a line under it, its close) and what it holds
 // follow it in. k: how far in (0..1, linear: eased here); its content's
@@ -337,12 +419,15 @@ void  Draw_ScrollShade(const qwl_scroll_t *s, float x, float w);   // more of a 
 typedef struct {
 	int  gen, now;                      // what they were built from: the list's gen, the number of the one on now
 	int  n, ids[SEASON_OPTS];           // ...their ids (0: the live one)...
-	char labels[SEASON_OPTS][24];       // ...and names
+	char labels[SEASON_OPTS][48];       // ...and names
 	const char *shown[SEASON_OPTS];     // the names, as a dropdown takes them
 	qbool listed;                       // the list is in (else one option: the season on now)
 	int  live;                          // the id of the one on now (0: none, or not known yet)
 } qwl_season_opts_t;
 #define SEASON_OPTS_INIT { -1, -1 }
+// A season's name in capitals, as the server calls it ("": its number's, which
+// counts the beta's too). A temporary.
+const char *Season_Name(const char *name, int number);
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now);   // rebuilt only when what they come from changed
 int  Season_Index(const qwl_season_opts_t *o, int id);                 // the option showing season id, -1 none
 void Season_Keep(const qwl_season_opts_t *o, int *id);                 // *id back to the live one (0) once the list's in without it

@@ -53,7 +53,7 @@ victory_elo_t Rankup_Count(const qwl_result_t *r, float s, rankup_t *ru)
 	memset(ru, 0, sizeof(*ru));
 	ru->from = TierFor(v.before);
 	ru->to = TierFor(v.shown);
-	ru->on = v.known && v.delta > 0 && ru->to < ru->from;
+	ru->on = !r->placement && v.known && v.delta > 0 && ru->to < ru->from;   // (a placement game: no tier yet to rise from)
 	if (!ru->on) return Victory_Elo(r, ArriveIn(s, SU_COUNT_AT, SU_COUNT_T));
 	ru->line = tiers[ru->to].min;
 	frac = Clamp01((float)(ru->line - v.before) / v.delta);

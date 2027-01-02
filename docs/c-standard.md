@@ -49,9 +49,9 @@ files (its implementation), and everything not in the header is
   | Layer | Files |
   |---|---|
   | pages | `pages/` |
-  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_splash.c`, `qwl_signin.c`, `qwl_news.c`, `qwl_replay.c`, `qwl_handoff.c`, `qwl_frames.c`, `qwl_voice_hud.c` |
+  | the screen's core and shell | `qwl_screen.c`, `qwl_menu_shell.c`, `qwl_notify.c`, `qwl_friends.c`, `qwl_chat.c`, `qwl_splash.c`, `qwl_signin.c`, `qwl_news.c`, `qwl_replay.c`, `qwl_handoff.c`, `qwl_frames.c`, `qwl_voice_hud.c`, `qwl_count_hud.c` |
   | the match flow | `match/`, reached through `qwl_match.h` |
-  | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c`, `qwl_ground.c` |
+  | the screen's shared helpers | `qwl_menu_common.c`, `qwl_anim.c`, `qwl_fmt.c`, `qwl_emoji.c`, `qwl_tier.c`, `qwl_mapshot.c`, `qwl_fetch.c`, `qwl_side.c`, `qwl_ground.c` |
   | the UI framework | `ui/` |
   | the engine side | `engine/` (exceptions below) |
 
@@ -618,6 +618,9 @@ environment or the console is untrusted.
   - the qtv host: `[A-Za-z0-9.-]`;
   - map names: `[A-Za-z0-9_-]`;
   - a twitch handle: `[A-Za-z0-9_]`;
+  - a Discord channel's link: exactly `discord://discord.com/channels/`,
+    then two ids of digits (`QWLA_DiscordChannel`), the one link opened
+    that isn't https;
   - an HTTP header value (cookie, CSRF token, anything from the session
     file or the environment): `[A-Za-z0-9._~-]`, never CR, LF or `;`.
 
@@ -654,15 +657,18 @@ environment or the console is untrusted.
   - TLS peer and host verification is never turned off.
   - The session cookie and `X-CSRF-Token` go only to the configured API
     origin, over https.
-  - The API host, from `QWL_API` in the environment or `base` in the
-    session file, is refused unless it's `https://`, or an explicit
+  - The API host is the built-in one, or `QWL_API` from the environment.
+    The session file's `base` never picks it: it names the host its session
+    is for, and that session is used only when it matches. Either is
+    refused unless it's `https://`, or an explicit
     loopback dev host. That means `http://` whose parsed host is exactly
     `localhost` or `127.0.0.1` (any port), never a prefix match:
     `http://localhost.evil.example` and `http://127.0.0.1@evil.example`
     are refused.
   - An authenticated request never follows a redirect to another host.
 - **Network.**
-  - Downloads are http(s) only (`CURLOPT_PROTOCOLS_STR`) and capped
+  - Downloads are https only (`CURLOPT_PROTOCOLS_STR`, redirects too), plain
+    http only on a dev box whose API is on loopback http; and capped
     (`CURLOPT_MAXFILESIZE_LARGE`).
   - A browser opened by us gets an `https://` URL only.
   - The match token stays in userinfo only while you're on that match's
@@ -675,13 +681,14 @@ in.**
 - **The API's text is UTF-8:** names, titles, news, errors.
   - Store it as UTF-8 and draw it with the `UI_Text*` calls. They fold it
     to what our fonts have (`Plain` in `qwl_ui_text.c`: typographic
-    characters to ASCII, the rest `?`).
+    characters to ASCII, Latin letters without their accents, Cyrillic
+    spelt in Latin letters, the rest `?`).
   - Never cut UTF-8 mid-character: when a stored copy must be shortened,
     back up to the start of a character.
 - **Quake text is raw bytes 0–255:** an in-game nick, a team tag, a
   server's strings. The high half is the coloured charset.
-  - It travels in JSON as one code point per byte (`CopyBytes` in
-    `qwl_api_auth.c`).
+  - It travels in JSON as one code point per byte (read by `QWLA_CopyBytes`
+    in `qwl_api_json.c`, written by `Bytes_Utf8` in `qwl_api_auth.c`).
   - It's drawn with `UI_QuakeText` in the player's own charset.
   - It's shown as plain ASCII with `QwPlain`.
   - Never pass Quake bytes to a UTF-8 drawer or the reverse.
@@ -836,7 +843,8 @@ the other `*A` calls take the ANSI code page, not UTF-8:
   - `qwl_widgets.c`, `qwl_ui_components.c`: widgets and components;
   - `qwl_anim.c`: easing, clocks;
   - `qwl_fmt.c`: text from data;
-  - `qwl_tier.c`: tiers, ranks, rarity;
+  - `qwl_emoji.c`: emoji in text (the comments' set, as pictures);
+  - `qwl_tier.c`: tiers, ranks, records, rarity;
   - `qwl_mapshot.c`: sides, scores, map shots, pressable names;
   - `qwl_fetch.c`: fetch states, empty panels;
   - `qwl_side.c`: side panels.
@@ -945,11 +953,15 @@ construction, not by optimisation later.
   - **Panels:** `Draw_Panel`, `Draw_Fetch`, `Draw_EmptyPanel`,
     `Draw_DayHeading`.
   - **A match's sides:** `SideLightOf`/`SideSwatchOf`/`SideKitOf`,
-    `Draw_SeriesScore`, `FmtSeriesLen`.
+    `SideTones` (a clan's kit in two tones), `Draw_ClanTag`,
+    `Draw_EventBar` (a tournament game's), `Draw_SeriesScore`, `FmtSeriesLen`.
   - **Map shots and names:** `Draw_MapShot` + `ShotBoard_Init` +
     `Draw_ShotBoard`, `qwl_names_t` (pressable names).
-  - **Formatting and data:** `RankColor`, `RarityColor`, `LocalTm`,
-    `DayKey`, `KdRatio`, `qwl_continents`, `Draw_Embers`, `Me_Now`.
+  - **QW text** (a nick, a clan's tag): `QwPlain`, `Draw_QwText` /
+    `QwTextWidth` (its coloured characters gold, the web's QuakeText).
+  - **Formatting and data:** `RankColor`, `RarityColor`, `Draw_Record`,
+    `FmtPlacement`, `LocalTm`, `DayKey`, `KdRatio`, `qwl_continents`,
+    `Draw_Embers`, `Me_Now`.
 
   If one doesn't fit, extend it backward-compatibly rather than writing a
   local twin.
@@ -1036,8 +1048,9 @@ construction, not by optimisation later.
     `-D_FORTIFY_SOURCE=2`.
   - `--dynamicbase --nxcompat --high-entropy-va` set explicitly, so a
     toolchain change can't drop them.
-  - Debug info is split off (`objcopy --only-keep-debug`) and kept with
-    each shipped build, for crash triage.
+  - Release keeps line tables (`-g1`: the code is the same as without).
+    Each release keeps its programs unstripped (`symbols/<commit>/`) and
+    ships them stripped, so a crash's address names its line.
 - **`tools/qwl_dev.sh check`** runs before every commit. Fix the cause a
   rule names; never add to its allowlist to get past it.
   - **It fails on:**
@@ -1138,7 +1151,8 @@ Every one of these is a rule, not an option:
 - **A bug fixed gets the test that would have caught it,** wherever it can
   run on its own.
 
-**CI** (`.github/workflows/client.yml`) runs on every push:
+**CI** (`.github/workflows/client.yml`) runs on every pull request and every
+push to `dev` and `master`:
 - **Windows:** the mingw cross-build of the exe, the dev exe and the DLL,
   with no warning in our code, then the check over what the push changed.
 - **Linux:** the dynamic build, which catches what only its headers show.

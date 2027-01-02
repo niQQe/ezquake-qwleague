@@ -37,7 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "common_draw.h"
 
 #include "qsound.h"
-#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard
+#include "qwl_host.h"   // QWLeague: the match's end draws its own scoreboard; a READY column in KTX's warmup (QWL_Host_ScoreboardReady*)
 
 int CL_LoginImageId(const char* name);
 static int JSON_readint(json_t* json);
@@ -112,6 +112,9 @@ mpic_t	*sb_face_invis;
 mpic_t	*sb_face_quad;
 mpic_t	*sb_face_invuln;
 mpic_t	*sb_face_invis_invuln;
+mpic_t	*sb_face_quad_invuln;
+mpic_t	*sb_face_quad_invis;
+mpic_t	*sb_face_quad_invis_invuln;
 
 qbool	sb_showscores;
 qbool	sb_showteamscores;
@@ -286,6 +289,9 @@ void Sbar_Init(void)
 	sb_face_invuln = Draw_CacheWadPic("face_invul2", WADPIC_FACE_INVUL2);
 	sb_face_invis_invuln = Draw_CacheWadPic("face_inv2", WADPIC_FACE_INV2);
 	sb_face_quad = Draw_CacheWadPic("face_quad", WADPIC_FACE_QUAD);
+	sb_face_quad_invuln = Draw_CacheWadPic("face_quadinvu", WADPIC_FACE_QUADINVU);
+	sb_face_quad_invis = Draw_CacheWadPic("face_quadinvi", WADPIC_FACE_QUADINVI);
+	sb_face_quad_invis_invuln = Draw_CacheWadPic("face_quadinvui", WADPIC_FACE_QUADINVUI);
 
 	sb_sbar = Draw_CacheWadPic("sbar", WADPIC_SB_SBAR);
 	sb_ibar = Draw_CacheWadPic("ibar", WADPIC_SB_IBAR);
@@ -860,7 +866,7 @@ static void Sbar_DrawInventory(void)
 	// sigils
 	if (sbar_drawsigils.integer) { // kazik
 		for (i = 0; i < 4; i++) {
-			if (cl.stats[STAT_ITEMS] & (1 << (28 + i)))	{
+			if (cl.stats[STAT_ITEMS] & (1u << (28 + i)))	{
 				time = cl.item_gettime[28 + i];
 				if (time && time > cl.time - 2 && flashon) {
 					// flash frame
@@ -1006,6 +1012,27 @@ static void Sbar_DrawFrags (void) {
 static void Sbar_DrawFace (void) {
 	int f, anim;
 
+	if (sb_face_quad_invis_invuln &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invis_invuln);
+		return;
+	}
+	if (sb_face_quad_invuln &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVULNERABILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invuln);
+		return;
+	}
+	if (sb_face_quad_invis &&
+		(cl.stats[STAT_ITEMS] &
+			(IT_QUAD | IT_INVISIBILITY | IT_INVULNERABILITY)) ==
+			(IT_QUAD | IT_INVISIBILITY)) {
+		Sbar_DrawPic (112, 0, sb_face_quad_invis);
+		return;
+	}
 	if ( (cl.stats[STAT_ITEMS] & (IT_INVISIBILITY | IT_INVULNERABILITY) )
 			== (IT_INVISIBILITY | IT_INVULNERABILITY) )	{
 		Sbar_DrawPic (112, 0, sb_face_invis_invuln);
@@ -1326,6 +1353,7 @@ static void Sbar_DeathmatchOverlay(int start)
 	int scoreboardsize, colors_thickness, statswidth, stats_xoffset = 0;
 	int i, k, x, y, xofs, total, p, skip = 10, fragsint;
 	int rank_width, leftover, startx, tempx, mynum;
+	int qwl_ready_w = QWL_Host_ScoreboardReadyW();   // QWLeague: KTX's warmup, a READY column at the board's right (qwl_host.c)
 	char num[12];
 	char myminutes[11];
 	char fragsstr[10];
@@ -1396,6 +1424,7 @@ static void Sbar_DeathmatchOverlay(int start)
 		}
 	}
 	rank_width += statswidth;
+	rank_width += qwl_ready_w;   // QWLeague: the READY column
 
 	leftover = rank_width;
 	rank_width = bound(0, rank_width, vid.width - 16);
@@ -1507,6 +1536,7 @@ static void Sbar_DeathmatchOverlay(int start)
 			x += FONT_WIDTH * 5;
 		}
 	}
+	QWL_Host_ScoreboardReadyHead(xofs + rank_width, y - 8, scale, alpha, proportional);   // QWLeague: the READY column's heading
 
 	x = xofs + 1;
 
@@ -1523,6 +1553,7 @@ static void Sbar_DeathmatchOverlay(int start)
 	startx = x = xofs + 8;
 
 	tempx = xofs + rank_width - MAX_SCOREBOARDNAME * 8 - (48 + statswidth) + leftover;
+	tempx -= qwl_ready_w;   // QWLeague: the frags' colours where they were, the READY column right of them
 
 	Sbar_SortTeamsAndFrags(true);	// scores
 
@@ -1770,6 +1801,7 @@ static void Sbar_DeathmatchOverlay(int start)
 		else {
 			Draw_SColoredStringAligned(x, y, s->name, &color, 1, scale, alpha * ca_alpha, proportional, text_align_left, x + FONT_WIDTH * 15);
 		}
+		QWL_Host_ScoreboardReady(s - cl.players, xofs + rank_width, y, alpha * ca_alpha);   // QWLeague: a tick under READY (qwl_host.c)
 
 		if (statswidth) {
 			x = stats_xoffset;
@@ -2548,7 +2580,7 @@ qbool CL_LoginImageLoad(const char* path)
 	COM_ForceExtensionEx(truepath, ".json", sizeof(truepath));
 	{
 		int json_len;
-		char* json_bytes = (char*)FS_LoadHeapFile(truepath, &json_len);
+		char* json_bytes = (char*)FS_LoadGameHeapFile(truepath, &json_len);
 		if (!json_bytes) {
 			Con_Printf("Unable to load %s\n", truepath);
 			return false;

@@ -5,7 +5,9 @@ sees page_play):
   qwl_page_play.c       the modes, the queue picked's column, your showcase; the page
   qwl_page_play_dock.c  where you're matched: the bar along the foot (continent, max ping)
   qwl_page_play_maps.c  SEASON MAPS, the modal (the page's overlay)
-  qwl_page_play_custom.c  the custom game: its button over the showcase, the lobby (PLAY while you're in one)
+  qwl_page_play_orb.c   THE ORB, 1on1's intro (a modal, the page's overlay too)...
+  qwl_page_play_orb_stage.c  ...its stage: the arena the orb's acted out on
+  qwl_page_play_custom.c  the custom game: the lobby (PLAY while you're in one), the way into it
   qwl_page_play_series.c  ...the lobby's series card: its maps in order, the pool they're added from
 */
 #ifndef QWL_PAGE_PLAY_H
@@ -13,11 +15,12 @@ sees page_play):
 
 #include "qwl_match.h"
 
-#define PL_QUEUES     3          // a mode's queues at most (ranked solo, Quick Play); the column laid out for three, as when
-                                 // the premade teams had the middle one: it stands where it did
+#define PL_QUEUES     2          // a mode's queues at most (ranked solo, Quick Play)...
+#define PL_CARDS      (PL_QUEUES + 1)   // ...the cards in its column: them and the custom game's, the column laid out for all
 #define PL_CU_HITS    320        // the custom lobby's regions
-#define PL_CONTINENTS 8          // where you're matched: the continents at most
+#define PL_CONTINENTS QWL_CONTINENTS_MAX   // where you're matched: the continents at most
 #define SC_GAMES      5          // your showcase: the latest games listed
+#define ORB_STEPS     5          // THE ORB's steps (throw, teleport, mid-flight, telefrag, burst)
 
 // regions: one id space for the page
 enum {
@@ -25,12 +28,16 @@ enum {
 	HIT_CARD0, HIT_CARD_LAST = HIT_CARD0 + PL_QUEUES - 1,                    // the picked mode's queues
 	HIT_SV_CONT0, HIT_SV_CONT_LAST = HIT_SV_CONT0 + PL_CONTINENTS - 1,       // where you're matched (the foot's bar): the continents...
 	HIT_SV_CAP, HIT_SV_CAP_INFO,                                              // ...your max ping (its slider), why measuring your ping failed
+	HIT_SV_SERVERS,                                                           // ...the way to your ping to each server
 	HIT_PL_CARD,                                                              // your card: your profile...
 	HIT_PL_GAME0, HIT_PL_GAME_LAST = HIT_PL_GAME0 + SC_GAMES - 1,             // ...your latest games: their reports
 	HIT_PL_MAPS, HIT_PL_LADDER,                                               // the square buttons under the queues: the season's maps, the mode's ladder
-	HIT_PL_CUSTOM,                                                            // the custom game's button, over the showcase
+	HIT_PL_CUSTOM,                                                            // the custom game's card, after the queues
 	HIT_PM_OUT, HIT_PM_CLOSE,                                                 // SEASON MAPS (the modal): outside it, CLOSE...
 	HIT_PM_TAB0, HIT_PM_TAB_LAST = HIT_PM_TAB0 + QWL_POOL_MODES - 1,          // ...its queues' tabs
+	HIT_PL_ORB,                                                               // THE ORB under 1on1's queues...
+	HIT_PO_OUT, HIT_PO_OK, HIT_PO_NEVER, HIT_PO_KEY,                          // ...the intro: outside it, GOT IT, NEVER AGAIN, ITS KEY...
+	HIT_PO_STEP0, HIT_PO_STEP_LAST = HIT_PO_STEP0 + ORB_STEPS - 1,            // ...its steps
 	HIT_CU0, HIT_CU_LAST = HIT_CU0 + PL_CU_HITS - 1                          // the custom lobby (qwl_page_play_custom.c numbers them)
 };
 typedef char pl_hits_fit[(int)HIT_CU_LAST < (int)QWL_HITS_LADDER ? 1 : -1];   // its ids stay under the next page's
@@ -55,18 +62,41 @@ qbool PlayMaps_Key(int key);
 qbool PlayMaps_Click(int id);
 void  PlayMaps_Prefetch(void);   // its pools there when it opens
 
+// THE ORB, 1on1's intro: up by itself once a session when PLAY shows 1on1
+// at rest, unless the player said never again, and from its button
+// (PlayOrb_Button, HIT_PL_ORB: pressed, PlayOrb_Click opens it); while it's
+// up it has the keys, the clicks and the mouse's buttons. PlayOrb_Forget as
+// PLAY leaves (shut); PlayOrb_Persist keeps whether it's been up this session
+// across a live reload. Main thread.
+void  PlayOrb_Draw(float dt);
+void  PlayOrb_Button(qwl_rect_t r);
+qbool PlayOrb_Up(void);
+qbool PlayOrb_Key(int key);
+qbool PlayOrb_Click(int id);
+void  PlayOrb_Mouse(const mouse_state_t *ms);
+void  PlayOrb_Forget(void);
+void  PlayOrb_Persist(qwl_persist_t *p);
+// ...its stage, in r: the orb acted out on a loop, scene by scene; the step
+// (0 .. ORB_STEPS - 1) it's at; a step's scene from its start (out of range:
+// the nearest).
+void  OrbStage_Draw(qwl_rect_t r);
+int   OrbStage_Step(void);
+void  OrbStage_Play(int step);
+
 // The custom game: while you're in a lobby (PlayCustom_Up) PLAY is it — its
 // draw, clicks (all of the page's) and keys; PlayCustom_Forget as PLAY
-// leaves it (what was open in it shut). Its button over the showcase's right
-// end (HIT_PL_CUSTOM; right: its right edge, bottom: its foot), pressed
-// (PlayCustom_Enter): a lobby made (set to the mode `base`) or yours shown.
+// leaves it (what was open in it shut). Its card after a mode's queues
+// (HIT_PL_CUSTOM: the page draws it, in the custom game's colour,
+// PlayCustom_Tone), pressed (PlayCustom_Enter): a lobby made, set to the
+// mode `base` if a lobby takes it (PlayCustom_Takes), or yours shown.
 // Main thread.
 qbool PlayCustom_Up(void);
 void  PlayCustom_Draw(float dt);
 qbool PlayCustom_Click(int id);
 qbool PlayCustom_Key(int key, wchar unichar);
 void  PlayCustom_Forget(void);
-void  PlayCustom_Button(float right, float bottom);
+color_t PlayCustom_Tone(void);
+qbool PlayCustom_Takes(int base);
 void  PlayCustom_Enter(int base);
 
 // ---- the lobby's insides, shared by its two files
@@ -88,7 +118,8 @@ enum {
 	CU_MODE = CU_POOL0 + QWL_CL_POOL, CU_MODE_LAST = CU_MODE + CU_MODES + 1,
 	CU_SERVER, CU_SERVER_LAST = CU_SERVER + QWL_CL_SERVERS + 1,
 	CU_FMT, CU_FMT_LAST = CU_FMT + CU_FMTS + 1,
-	CU_ANTILAG, CU_SEARCH, CU_INVLIST,   // antilag, the search, the invite list's ground (its wheel)
+	CU_ANTILAG, CU_ORB, CU_SEARCH, CU_INVLIST,   // antilag, orb mode, the search, the invite list's ground (its wheel)
+	CU_CONFIRM_YES, CU_CONFIRM_NO,       // ABORT ROUND's / CLOSE LOBBY's question: yes, and no (its shade, its cross)
 	CU_INV0,                             // an invite
 	// a player's slot, a map's card: their own ground (their actions show under the pointer)
 	CU_SLOT0 = CU_INV0 + QWL_CL_FOUND, CU_CARD0 = CU_SLOT0 + QWL_CL_MEMBERS,

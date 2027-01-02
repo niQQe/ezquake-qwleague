@@ -23,6 +23,10 @@ can't have them all restarting each other. Rounded corners
 premultiplied, like the engine's own 2D textures. Built without libavif
 (QWL_HAVE_AVIF unset), or with no worker to decode, nothing streams: callers
 draw the stills.
+
+The same decoder reads our AVIF stills (QWL_Avif_Still): the release packs
+its big pictures as AVIF, the picture loader's worker asks for them
+(R_DecodeImageFile).
 */
 
 #include "quakedef.h"
@@ -218,7 +222,58 @@ static byte *DecodeFrame(avifDecoder *d, int frame, const qs_stream_t *s)
 	Finish(out, s->w * s->h, s->mask);
 	return out;
 }
+
+// A parsed still's first image as RGBA (owned: free it; NULL: broken, too
+// big, no memory). A worker's, or any thread's.
+static byte *DecodeStill(avifDecoder *d, int *w, int *h)
+{
+	avifRGBImage rgb;
+	byte *px;
+	if (d->image->width < 1 || d->image->width > QWL_STILL_MAX || d->image->height < 1 || d->image->height > QWL_STILL_MAX) {
+		return NULL;   // (parsed: its size known before any of it's decoded)
+	}
+	if (avifDecoderNextImage(d) != AVIF_RESULT_OK) return NULL;
+	avifRGBImageSetDefaults(&rgb, d->image);
+	rgb.format = AVIF_RGB_FORMAT_RGBA;
+	rgb.depth = 8;
+	rgb.rowBytes = d->image->width * 4;
+	if (!(px = (byte *)malloc((size_t)d->image->width * d->image->height * 4))) return NULL;   // (a size from the file, bounded: malloc)
+	rgb.pixels = px;
+	if (avifImageYUVToRGB(d->image, &rgb) != AVIF_RESULT_OK) {
+		free(px);
+		return NULL;
+	}
+	*w = (int)d->image->width;
+	*h = (int)d->image->height;
+	return px;
+}
 #endif
+
+#ifndef QWL_HAVE_AVIF
+#error "the release's big pictures are AVIF (tools/qwl_pack.py): the client needs libavif"
+#endif
+
+byte *QWL_Avif_Still(const char *path, int *w, int *h)
+{
+#ifdef QWL_HAVE_AVIF
+	avifDecoder *d;
+	avifIO *io;
+	byte *px = NULL;
+	if (!(io = OpenIO(path))) return NULL;
+	if (!(d = avifDecoderCreate())) {
+		io->destroy(io);
+		return NULL;
+	}
+	d->maxThreads = 1;                                   // (the picture loader's workers are the parallelism)
+	d->ignoreExif = d->ignoreXMP = AVIF_TRUE;
+	avifDecoderSetIO(d, io);                             // (the decoder's now)
+	if (avifDecoderParse(d) == AVIF_RESULT_OK) px = DecodeStill(d, w, h);
+	avifDecoderDestroy(d);
+	return px;
+#else
+	return NULL;
+#endif
+}
 
 // Under mx: how many frames from the playhead on are decoded, in a row.
 static int Ahead(const qs_stream_t *s)
@@ -462,7 +517,7 @@ static void Mask_Hold(const byte *m, int d)
 
 // Under mx: the mask for (size, radius), a ref on it taken; made in a room
 // that's empty, else the least lately used one nobody holds. NULL: no
-// rounding (none asked, or every room held).
+// rounding (none asked, every room held, or no memory). On the worker (Job_Land) or the main thread.
 static const byte *RoundMask(int w, int h, float radius_frac)
 {
 	byte *m;
@@ -484,8 +539,10 @@ static const byte *RoundMask(int w, int h, float radius_frac)
 		QWL_TableFull("stream corner masks (QS_MASKS)", QS_MASKS);   // every one on a stream: this one's square
 		return NULL;
 	}
-	Q_free(masks[k].m);
-	m = (byte *)Q_malloc((size_t)w * h);
+	free(masks[k].m);   // (malloc's: this runs on the worker, Job_Land)
+	masks[k].m = NULL;
+	m = (byte *)malloc((size_t)w * h);
+	if (!m) return NULL;   // (no memory: this one's square)
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x++) {
 			float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r : x + 0.5f;

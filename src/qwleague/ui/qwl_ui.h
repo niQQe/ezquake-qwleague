@@ -120,6 +120,7 @@ void  UI_Circle(float cx, float cy, float r, color_t c);
 void  UI_Line(float x1, float y1, float x2, float y2, float thick, color_t c);
 void  UI_Pic(qwl_rect_t r, const char *name, float alpha);          // gfx/qwl/<name>.png
 qbool UI_PicExists(const char *name);
+float UI_PicAspect(const char *name);   // its width by its height; 1 till it's in
 // Tinted: the art's colour times `tint` (white art takes it exactly) — clan colours.
 void  UI_PicTint(qwl_rect_t r, const char *name, color_t tint, float alpha);
 qbool UI_Model(float fx, float fy, float h, const char *path, float yaw, float pitch, float zoom, color_t light, float lit, const qwl_model_pose_t *pose, float alpha);   // a live .md3, foot at (fx, fy)
@@ -184,6 +185,7 @@ qwl_text_t TS(qwl_font_t f, float px, float track, color_t c);  // generic
 qwl_text_t TBody(float px, color_t c);
 qwl_text_t TLabel(float px, color_t c);   // display, caps, wide tracking
 qwl_text_t THead(float px, color_t c);    // display, caps, tight tracking
+qwl_text_t TName(float px, color_t c);    // display, tight tracking, its case kept: a player's nickname, never forced to caps
 
 float UI_TextWidth(qwl_text_t t, const char *str);
 float UI_CapHeight(qwl_text_t t);

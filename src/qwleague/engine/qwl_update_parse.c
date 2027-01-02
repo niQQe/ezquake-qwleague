@@ -202,3 +202,16 @@ int QWLU_Changed(const qwlu_release_t *have, const qwlu_release_t *want, int *ou
 	}
 	return found;
 }
+
+#define COMMIT_MIN 7   // a commit's hex digits at least, to be told from another
+
+qbool QWLU_OtherCommit(const char *release, const char *build)
+{
+	const char *a = strrchr(release, '-'), *b = strchr(build, '~');
+	size_t na, nb;
+	if (!a || !b) return false;
+	na = strspn(++a, "0123456789abcdef");
+	nb = strspn(++b, "0123456789abcdef");
+	if (na < COMMIT_MIN || nb < COMMIT_MIN || strspn(b, "0") == nb) return false;   // (no git where it was built: all zeros)
+	return strncmp(a, b, na < nb ? na : nb) != 0;
+}

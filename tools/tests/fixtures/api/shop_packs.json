@@ -1,0 +1,23 @@
+{
+ "enabled": true,
+ "publishable_key": "pk_test_fixture",
+ "currency": "eur",
+ "packs": [
+  {"id": "runes-small", "runes": 1000, "amount_minor": 499, "bonus": 0}
+ ],
+ "deal": {"welcome_pct": 20, "welcome_eligible": false, "promo": null},
+ "catalog": {
+  "season": 1,
+  "season_name": "Season 1",
+  "prices": {
+   "cover-7": 3500,
+   "frame-volt": 12000,
+   "avatar-12": 2000,
+   "cover-bad": "3500",
+   "cover-neg": -5,
+   "cover-huge": 99999999999,
+   "cover-an-id-far-too-long-for-any-item-there-is": 10
+  },
+  "retired": ["frame-volt", "cover-8", 5, "cover-an-id-far-too-long-for-any-item-there-is"]
+ }
+}

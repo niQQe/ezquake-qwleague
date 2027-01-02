@@ -24,6 +24,7 @@ interface is qwl_screen.h.
 #include "qwl_ui.h"
 #include "qwl_fx.h"
 #include "qwl_host.h"
+#include "qwl_voice.h"
 #include "Ctrl_EditBox.h"
 #include "settings.h"
 #include "settings_page.h"
@@ -62,14 +63,17 @@ enum {
 	HIT_NONE = 0,
 	HIT_TAB0, HIT_TAB_LAST = HIT_TAB0 + TAB_COUNT - 1,   // HIT_TAB0 + a page: its nav item (PLAY, the avatar)
 	HIT_BELL, HIT_FRIENDS, HIT_PATCHNOTES, HIT_SETTINGS, HIT_HOME, HIT_SHRUNES,
+	HIT_QUIT, HIT_QUIT_YES, HIT_QUIT_NO,                // the top bar's quit; what it asks: QUIT, CANCEL
 	HIT_QUEUE_ACT,                                      // the queue box's button (cancel the search)
 	HIT_READY,                                          // the ready modal's button
+	HIT_DECLINE,                                        // ...and its DECLINE
+	HIT_RM_AWAY,                                        // ...and, once you're ready, its BACK TO GAME / MINIMIZE
 	HIT_MODAL_BACK,                                     // a modal's backdrop (the ready check's, the join's, the splash): takes every click under it
 	HIT_SUBNAV0, HIT_SUBNAV_LAST = HIT_SUBNAV0 + 15,     // the open page's sub-bar tabs
 	HIT_TOPNAV0, HIT_TOPNAV_LAST = HIT_TOPNAV0 + 15,     // ...or its tabs in the top bar
 	HIT_BACK,                                           // ...and the way back out of it
-	HIT_RESUME, HIT_DISCONNECT,                         // footer, while in a game
 	HIT_LOGOUT,
+	HIT_UPDATE_RESTART, HIT_UPDATE_GO, HIT_UPDATE_QUIT, // the update's RESTART NOW, its lock's UPDATE AND RESTART, a failed one's QUIT
 	HIT_RETRY0, HIT_RETRY_LAST = HIT_RETRY0 + 7,         // TRY AGAIN: a failed fetch's (Draw_Fetch), the offline strip's, the sign-in's (Fetch_RetryId)
 	HIT_MODAL                                           // a modal's backdrop: swallows the click
 };
@@ -84,7 +88,9 @@ enum {
 	QWL_HITS_CHAT = 24000,  // a conversation, in the friends panel (qwl_chat.c)
 	QWL_HITS_NEWS = 25000,  // the patch notes (qwl_news.c)
 	QWL_HITS_HANDOFF = 26000,  // the replay hand-off (qwl_handoff.c)
-	QWL_HITS_IMPORT = 27000    // the import of an old ezQuake (qwl_page_import.c)
+	QWL_HITS_IMPORT = 27000,   // the import of an old ezQuake (qwl_page_import.c)
+	QWL_HITS_STATS = 28000,    // the statistics panel, the ladder's and a tournament's (qwl_page_stats.c)
+	QWL_HITS_MATCHSET = 29000  // SET UP YOUR QUAKE's MATCHMAKING (qwl_page_setup_servers.c)
 };
 
 // ---- pages
@@ -94,7 +100,7 @@ enum {
 typedef struct qwl_persist_s qwl_persist_t;
 
 // A page's own tabs, declared — the shell draws them and hands a pick back,
-// in one of two places (Overwatch's two):
+// in one of two places:
 //   subnav  a main section's views (modes, kinds): on the sub-bar under the
 //           top bar, the nav staying up. The page lays its content out from
 //           SUBNAV_BOTTOM.
@@ -106,6 +112,7 @@ typedef struct {
 	int  (*selected)(void);                     // NULL: the first (a single tab)
 	void (*pick)(int i);                        // a tab was picked (the page sounds it); NULL: nothing to pick
 	const char *(*icon)(int i);                 // optional: tab i's glyph (art, white), before its label
+	int  (*badge)(int i);                       // optional (a topnav's): a count on tab i in a bubble after its label (0: none)
 } qwl_navtabs_t;
 
 #define SUBNAV_X      68                       // the sub-bar's left edge: the top bar's HOME block's (a page full width lines up on it)
@@ -133,7 +140,7 @@ typedef struct {
 	color_t (*ground)(void);                    // its ground's own colour (qwl_ground.c: PLAY the picked mode's, a clan its kit's); NULL / 0: none, the greys
 	float (*stage)(void);                       // how much of its ground is a lit stage, 0..1 (qwl_ground.c: PLAY's, as the warrior arrives); NULL: none
 	void  (*overlay)(float dt);                 // over the bars and the queue box (its modal), under the screen's own (the ready check...)
-	const char *(*hint)(void);                  // its key hints along the footer, while there is one ("ESC  back" when NULL, or it gives NULL)
+	qbool (*live)(void);                        // something of its own is on now: a live dot after its nav label (asked every frame)
 } qwl_page_t;
 
 extern const qwl_page_t page_home, page_play, page_ladder, page_shop, page_profile, page_clips,
@@ -165,9 +172,9 @@ void  Notify_FriendRequest(const char *username);   // a toast: someone asks to 
 void  Notify_Message(int peer_id, const char *name, const char *text);   // a toast: a friend's message (REPLY opens it)
 void  Notify_Problem(const char *title, const char *why);   // a toast: something the client tried failed out of sight
 // The site's broadcast (an admin's banner): the footer `band` becomes it,
-// its words from x to right, while one's up and not dismissed (true: drawn,
-// the footer's own hints give way); a new one toasts once. SysMsg_Click: its cross.
-qbool Draw_SystemMessage(qwl_rect_t band, float x, float right);
+// its words from x to right, while one's up and not dismissed; a new one
+// toasts once. SysMsg_Click: its cross.
+void  Draw_SystemMessage(qwl_rect_t band, float x, float right);
 qbool SysMsg_Click(int id);
 qbool SysMsg_Check(void);   // the broadcast fetched (a new one toasting, as drawing it does); whether one's up
 // Friends (qwl_friends.c): their side panel (who's on, requests to you,
@@ -183,10 +190,18 @@ int   Friends_Online(void);         // how many are on (the button's count)...
 int   Friends_Asking(void);         // ...and how many ask to be (its dot)
 void  Friends_Persist(qwl_persist_t *p);   // open or not, where it's scrolled (and the conversation open in it)
 void  Friends_OpenChat(int user_id, const char *name);   // the panel, opened on your conversation with them (a message's toast)
+// The chat heads: your conversations (but those put away) as their friends'
+// portraits down the screen's right, over the page, out while the panel's
+// up; each frame, under every overlay and modal. Their clicks are
+// Friends_Click's (the panel shut): a head opens its conversation, its cross
+// puts it away till their next message.
+void  Friends_DrawHeads(float dt);
+// What a chat's field takes (a friend's, qwl_chat.c; the lobby's, qwl_match_chat.c): the edit box's most, within the server's cap.
+#define QWL_CHAT_INPUT_MAX (MAX_EDITTEXT < QWL_CHAT_LEN ? MAX_EDITTEXT : QWL_CHAT_LEN)
 // Direct messages (qwl_chat.c): a conversation, drawn in the friends panel
 // in place of its list (qwl_friends.c steps in and out, and draws the
 // panel's head round it). Main thread, all of it.
-void  Chat_Open(int peer_id, const char *name);
+void  Chat_Open(int peer_id, const char *name, const char *avatar);   // avatar: their portrait's id ("" none), cut to fit
 void  Chat_Close(void);
 qbool Chat_IsOpen(void);
 int   Chat_Peer(void);              // whose (0: none)...
@@ -198,6 +213,9 @@ void  Chat_Draw(qwl_rect_t body, float t, float dt, qbool online, qwl_scroll_t *
 qbool Chat_Click(int id);           // open: its own clicks (false: the panel's)
 qbool Chat_Key(int key, wchar unichar);   // open: it has the keyboard
 qbool Chat_Command(const char *name);
+// Every conversation, the latest first (the API's, fetched: valid till the
+// next call).
+const qwl_chat_list_t *Chat_List(void);
 void  Chat_Persist(qwl_persist_t *p);
 // Each frame (shown: the friends panel is up): a toast for a friend's message
 // you can't see, a conversation's every few seconds at most.
@@ -205,12 +223,14 @@ void  Chat_Watch(qbool shown);
 qbool Chat_Has(int peer_id);       // a conversation with them is held (this session's)
 int   Chat_Unread(int peer_id);     // theirs you haven't read...
 int   Chat_UnreadAll(void);         // ...over every conversation (the friends button's count)
-qbool Replay_Mouse(const mouse_state_t *ms);
 // The schedule (qwl_page_schedule.c), for HOME's column too.
 int   Up_Ahead(qwl_up_t *out, int cap);                  // games to come or on now, soonest first
 const qwl_upcoming_t *Up_Feed(void);                    // ...the whole schedule as SCHEDULE shows it (its state: whether it's in)
 const char *Up_Until(double when);                       // "IN 2H 14M"
 const qwl_lives_t *Live_Games(void);                     // the games on now (ACTIVE GAMES), examples and all
+// ...the one between these two (clans' names, or its two players'), either
+// way round (*swap: its sides run the other way); NULL none is, *swap untouched
+const qwl_live_t *Live_GameOf(const char *a, const char *b, qbool *swap);
 // The UI's sounds (sound/qwl/, made by tools/qwl_sounds.py): the pointer
 // coming onto something to press, a click (a page change too), a confirm
 // (play, buy, join, watch), a cancel or a way back, a notification
@@ -224,7 +244,9 @@ const qwl_lives_t *Live_Games(void);                     // the games on now (AC
 // game" as its title comes in (VS's sub-bass under it); a promotion's wind-up
 // and its blast (the web's); the splash's riser as its pieces drift in, and
 // its slam as they lock; a friend's message (its toast); someone coming
-// into your voice channel, someone going.
+// into your voice channel, someone going; a series' score going up after a
+// map (its wind-up and its boom, one take); the announcer counting the last
+// three seconds to a game ("three", "two", "one").
 // Sound_Play plays one (qwl_menu_common.c); while one of its kind is still
 // sounding, that one plays on instead (cut short, it would pop).
 typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_SND_NOTIFY, QWL_SND_WHOOSH,
@@ -236,16 +258,24 @@ typedef enum { QWL_SND_HOVER, QWL_SND_TICK, QWL_SND_CONFIRM, QWL_SND_BACK, QWL_S
                QWL_SND_VICTORY, QWL_SND_DEFEAT, QWL_SND_STING_BASS,
                QWL_SND_POTG, QWL_SND_RANKUP_RISE, QWL_SND_RANKUP,
                QWL_SND_SPLASH_RISE, QWL_SND_SPLASH_HIT, QWL_SND_DM,
-               QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE,
+               QWL_SND_VOICE_JOIN, QWL_SND_VOICE_LEAVE, QWL_SND_SERIES_UP,
+               QWL_SND_START_1, QWL_SND_START_2, QWL_SND_START_3,   // (in this order: Sound_CountdownThink counts on it)
+               QWL_SND_BRAAM,
                QWL_SND_COUNT } qwl_snd_t;
 void Sound_Play(qwl_snd_t s);
 void Sound_PlayLayered(qwl_snd_t s);   // ...on a free channel: one of its kind still ringing goes on under it (a run of them, quick)
 void Sound_Preload(qwl_snd_t s);       // ...its file loaded now, not as it first plays (a view about to play a run of them)
+void Sound_CountdownThink(void);       // every frame: KTX's countdown sounded as KTX says it (its start, its seconds: below)
+void Sound_CountdownStart(void);       // a countdown begun (everyone ready): the braam
+void Sound_CountdownSecond(int n);     // a countdown's second n: the last three said by the announcer (any other: nothing)
 void Sound_Warm(void);                 // every frame: one more kind loaded ahead, till all are (none loads as it first plays)
 // The announcer saying map's name (sound/qwl/map/<map>.wav); none for it, or
-// not a plain name: silent. ...its line loaded now, not as it first plays.
-void Sound_Map(const char *map);
-void Sound_MapPreload(const char *map);
+// not a plain name: which map of the series it is, `no` (1..QWL_MAP_NO_LINES:
+// sound/qwl/mapno/map<no>.wav), else silent. ...its line loaded now, not as
+// it first plays.
+#define QWL_MAP_NO_LINES 9
+void Sound_Map(const char *map, int no);
+void Sound_MapPreload(const char *map, int no);
 // Clan banners and countdowns (CLANS, TOURNAMENTS, SCHEDULED GAMES; qwl_menu_common.c).
 enum { QWL_COUNT_STAGE, QWL_COUNT_HEAD, QWL_COUNT_SETS };   // countdowns that roll apart
 #define QWL_BANNER_ASPECT (2.0f / 3.0f)   // a banner's width over its height (banner/*)
@@ -261,7 +291,7 @@ void  Draw_CountTiles(int set, float cx, float y, double when, float tw, float t
 #define TB_Y      14                      // the black strip above the band
 #define TB_H      56                      // band height
 #define BAR_H     (TB_Y + TB_H)           // where page content may start
-#define FOOT_H    37                      // the footer strip, while it's up (Footer_Needed: in a game's resume, a broadcast)
+#define FOOT_H    37                      // the footer strip, while it's up (Footer_Needed: the site's broadcast)
 #define PAGE_BOTTOM (CH - Footer_H())     // where page content must end: the screen's foot, or the footer's top while it's up
 
 #define PG_IN_AT 0.04f   // a page's parts start arriving this long after the cut
@@ -279,6 +309,7 @@ void Page_Go(qwl_tab_t t);
 // id, a tournament's slug and tab); a page without one is just gone to. `arg`
 // may be NULL (none); the page checks what it reads. Main thread.
 void Page_Open(qwl_tab_t t, const char *arg);
+qbool Page_Live(int t);   // page t has something on now (its `live`; false: no such page)
 
 // ---- the shared helpers (qwl_menu_helpers.h)
 #include "qwl_menu_helpers.h"
@@ -306,12 +337,20 @@ void  Draw_ArrivingLogo(double since);
 void  Draw_SplashEmbers(float a);          // the splash's embers rising, a of them (the sign-in's too: they carry on from it)
 void  Splash_ReplayToSignin(void);         // the splash again, gliding into the sign-in screen whoever's signed in (qwl_mock signin intro)
 void  Splash_Key(int key);                 // a key while it's up: ESC stops qwl_splash loop
-// The update (qwl_splash.c's, on its ground): over everything while a new
-// release comes in, then RESTARTING; it takes every key and click.
+// The update (qwl_splash.c's, on its ground). At start, over everything while
+// a new release comes in, a step at a time (found, downloading, installing),
+// then UPDATE READY and RESTART NOW (by itself after a countdown); it takes
+// every key and click. Later on, a dialog that locks the client and says a
+// newer one's out (Update_DrawLock), never over a game or a match; its
+// UPDATE AND RESTART brings the steps on.
 qbool Update_Up(void);
 void  Update_Draw(void);
 void  Update_Think(void);                  // every frame: out of a game, the screen up for it
-qbool Update_Command(const char *name);   // qwl_update_mock 0-3 (dev)
+qbool Update_Command(const char *name);   // qwl_update_mock 0-5 (dev)
+qbool Update_Click(int id);               // RESTART NOW, UPDATE AND RESTART
+qbool Update_Locked(void);                // while the client runs: a new release found, the client locked behind its dialog
+void  Update_DrawLock(void);              // ...that dialog: UPDATE REQUIRED and UPDATE AND RESTART; last, over everything
+
 qbool Splash_Command(const char *name);   // qwl_splash: it again (loop: again and again)
 
 // ---- shell (qwl_menu_shell.c)
@@ -322,15 +361,13 @@ void Draw_BackdropFade(float y0, float y1, float y2);   // the ground over conte
 void Draw_SubNav(const qwl_navtabs_t *sn);   // the open page's sub-bar, if it declares one
 void Draw_TopBar(const qwl_navtabs_t *own);   // the nav, or a page's own tabs in its place
 qbool NavTabs_Shown(const qwl_navtabs_t *tabs);   // a page's tabs show now (it may have none for the view it's on)
-void Draw_FooterHints(const char *hint);   // the footer: the page's key hints (NULL: ESC back), or the game's way back
-// The footer's only up while it has more than a page's hints to show (in a
-// game: its way back; the site's broadcast): Footer_Update settles that once a
-// frame, before anything's drawn; Footer_Needed says it, Footer_H its height
+void  Draw_Footer(void);   // the footer: the site's broadcast
+// The footer's only up while there's a broadcast: Footer_Update settles that once
+// a frame, before anything's drawn; Footer_Needed says it, Footer_H its height
 // (0: none, the pages to the screen's foot).
 void  Footer_Update(void);
 qbool Footer_Needed(void);
 float Footer_H(void);
-qbool Footer_Disconnect(void);   // its DISCONNECT pressed: true, leave now; false, asked first (on your match's server)
 void  Draw_OfflineStrip(float dt);   // the server can't be reached: says so over the footer, TRY NOW
 void Draw_QueueBox(void);   // the queue you're in, at the foot of every page
 qwl_rect_t QueueBox_Rect(void);   // ...as last drawn: a page ends above it (not up: none tall, at PAGE_BOTTOM)
@@ -358,9 +395,16 @@ void  News_Persist(qwl_persist_t *p);
 
 // ---- a replay's controls (qwl_replay.c): the whole screen over a clip / map replay
 extern float rp_vis;   // how much of its controls show (the pointer drawn with them)
-qbool Replay_Mouse(const mouse_state_t *ms);
+void Replay_Mouse(const mouse_state_t *ms);
 qbool Replay_Key(int key, wchar unichar);
 void Draw_Replay(float dt);
+
+// ---- quitting (qwl_menu_shell.c): asked first, over any page, with what it
+// does to the search or match you're in
+void  Quit_Ask(void);         // the question up
+void  Quit_Draw(float dt);
+qbool Quit_Click(int id);     // the top bar's button, the question's
+qbool Quit_Key(int key);      // up: it owns the keyboard (ESC cancels, ENTER quits)
 
 // ---- the replay hand-off (qwl_handoff.c): a clip or map pressed, the modal
 // while its demo's fetched (or why it can't play), over any page
@@ -371,7 +415,21 @@ qbool Handoff_Key(int key);   // up: it owns the keyboard (ESC cancels, ENTER tr
 // and that, inside the caller's UI frame.
 qbool VoiceHud_Up(void);
 void  VoiceHud_Draw(void);
+#define VOICE_HUD_ROWS 4   // the rows it has room for: a team's
+qbool VoiceHud_Spot(qwl_voice_spot_t *spot);   // where it goes on the screen, room for a team (false, untouched: it's off); main thread
 void  VoiceHud_Think(void);   // each frame: someone coming into your voice channel or going, a cue (main thread)
+// KTX's warmup and countdown over the game, in place of their centre
+// prints: each frame, the warmup or second showing found (a new second's
+// clock started; a made-up one's sounded); whether either shows (a made-up
+// one's too); drawn (a UI frame begun); whether a made-up one runs
+// (qwl_mock countdown / warmup: over the screen too); the console's
+// qwl_mock countdown [seconds] and qwl_mock warmup [ready] (true: it was
+// one). Main thread.
+void  CountHud_Think(void);
+qbool CountHud_Up(void);
+void  CountHud_Draw(void);
+qbool CountHud_Mocked(void);
+qbool CountHud_Command(const char *name);
 
 // ---- what pages offer the rest of the screen (qwl_menu_pages.h)
 #include "qwl_menu_pages.h"

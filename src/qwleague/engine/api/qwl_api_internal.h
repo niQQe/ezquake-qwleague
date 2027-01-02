@@ -13,19 +13,24 @@ The public interface is qwl_api.h.
   qwl_api_clans.c    the clan directory and a clan
   qwl_api_shop.c     runes, ownership, buying and equipping
   qwl_api_games.c    recent, active and scheduled games, the season, a match report
+  qwl_api_comments.c a match report's comments: the thread, posting, reactions, votes
   qwl_api_matchmaking.c  the queue, the match it finds, who's searching
   qwl_api_notify.c   notifications, the site's broadcast, the changelog
   qwl_api_friends.c  friends: the list, requests, finding a player, adding one
   qwl_api_custom.c   custom games: your lobby, its changes, invites
-  qwl_api_chat.c     direct messages: this session's conversations, sending
+  qwl_api_chat.c     direct messages: this session's conversations, sending; a
+                     match lobby's room
   qwl_api_events.c   the event stream (GET /api/stream) kept up, its events handed out
   qwl_api_sse.c      ...its wire: server-sent events read from any chunks
   qwl_api_tourn.c    tournaments: the list, one, its fixtures, your team in it
+  qwl_api_stats.c    statistics: a ladder's, a tournament's players by their averages
   qwl_api_challenge.c  a fixture's challenge, the ones to your teams
   qwl_api_arranged.c   an arranged match (a fixture's, a prac's): its lobby, veto, antilag vote, server swaps
   qwl_api_act.c      an area's changes sent in order, what came of them
   qwl_api_voice.c    a ticket for the voice relay
   qwl_api_pings.c    your ping to the game servers: the sweep, its snapshot
+  qwl_api_servers.c  ...what the site has of it per server, your choice for each
+  qwl_api_cap_offer.c  a raise of your max ping offered while you search, your answer
 
 Threading: every request runs on a worker (QWLA_Submit), the event stream on
 one of its own (qwl_api_events.c), and the screen polls snapshots. State
@@ -78,6 +83,7 @@ void QWLA_SessionChanged(void);
 // err filled. out gets the body; set (optional) the cookies the server set.
 long  QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
                    qwla_buf_t *out, qwla_cookies_t *set, char *err, size_t errn);
+qbool QWLA_TakeRefused(void);   // a request with the session refused (401) since last asked: cleared by asking. Any thread
 void  QWLA_HttpInit(void);   // QWL_API_Init's: the connection cache and the workers
 // QWL_API_Shutdown's, after QWL_Pool_Quit: the request workers waited on till
 // idle or SDL_GetTicks() passes `until`; true when they are. Then, only once
@@ -125,6 +131,11 @@ void  QWLA_RequestTarget(char *req, char **path, char **query);
 // ...s is letters and digits and the bytes of `allowed` only, and not empty
 // (a map name: "_-", a host: ".-"; c-standard §12's allowlists)...
 qbool QWLA_Chars(const char *s, const char *allowed);
+// ...link is a Discord voice channel's in its app, and nothing more: the ids
+// after QWLA_DISCORD_LINK ("<server>/<channel>", digits only) into dst; false,
+// dst untouched: it isn't one, or they don't fit whole...
+#define QWLA_DISCORD_LINK "discord://discord.com/channels/"
+qbool QWLA_DiscordChannel(const char *link, char *dst, size_t n);
 // ...s fits a Cookie / X-CSRF-Token header: 1..n-1 bytes of [A-Za-z0-9._~-].
 // What reads a session value (the environment, the session file, Set-Cookie)
 // checks it here once; nothing past it does...
@@ -168,6 +179,11 @@ qwl_gtype_t QWLA_GameType(json_t *e);
 // continent's write's) into out (zeroed first; false, out untouched, when it
 // isn't one)
 qbool QWLA_ParseMe(const char *body, qwl_me_t *out);
+// ...and a change to your profile (change: its JSON) as the whole of it: your
+// country, bio, Twitch and wiki link as me (/api/me's answer) has them, over
+// it. Malloc'd; NULL when either isn't what it should be, me lacks one of
+// them, or out of memory. Any thread.
+char *QWLA_ProfileBody(const char *me, const char *change);
 
 // qwl_api_auth.c
 void  QWLA_AuthCommands(void);                                       // qwl_whoami, qwl_login ...
@@ -179,12 +195,23 @@ void  QWLA_AuthFrame(void);   // the main thread's, each frame: prints what a si
 const char *QWLA_Continent(const char *c);
 
 // qwl_api_pings.c
-typedef struct { char region[16]; qwl_stun_target_t to; } qwla_ping_target_t;   // a server to ping
+// a server to ping (its region), or an external proxy (its id, > 0)
+typedef struct { char region[16]; int proxy_id; qwl_stun_target_t to; } qwla_ping_target_t;
 void  QWLA_PingsInit(void);   // QWL_API_Init's: the sweep's lock
 // Your pings to `continent` fresh, a sweep first when they aren't (and
 // waiting out one already on). Blocking, a worker's (the join's write);
 // false with err set when they can't be.
 qbool QWLA_PingsEnsure(const char *continent, char *err, size_t errn);
+
+// qwl_api_servers.c: a list of region ids (NULL, or not a list: none) into
+// out, zeroed first: what isn't an id dropped, QWL_REGION_SET at most, said
+// when full; and a set as one (owned; NULL out of memory). Any thread.
+void    QWLA_ParseRegionSet(json_t *a, qwl_region_set_t *out);
+json_t *QWLA_RegionSetJson(const qwl_region_set_t *set);
+// ...your pings to each server and the lowest asked for again (a sweep's
+// stored); the lowest alone (your settings saved). Under qwla_mutex.
+void    QWLA_MyPingsStaleLocked(void);
+void    QWLA_BestPingStaleLocked(void);
 
 // ---- the event stream's wire (qwl_api_sse.c)
 
@@ -224,6 +251,12 @@ qbool QWLA_EventsDrain(Uint32 until);
 // qwl_api_chat.c: a `dm` event's data (the stream's JSON) into the
 // conversations; one that isn't a message to or from you is ignored. Main thread.
 void  QWLA_ChatEvent(const char *data);
+// ...a `lobby_chat` event's into the room (an older session's than the room's,
+// and one that isn't a message, ignored). Main thread.
+void  QWLA_RoomEvent(const char *data);
+// qwl_api_comments.c: a `match_comments_updated` event's (the open report's
+// thread due again; another's, and data that isn't JSON, ignored). Main thread.
+void  QWLA_CommentsEvent(const char *data);
 // qwl_api_friends.c, main thread: the friends, or the requests to you,
 // changed (an event said so) and are asked for again; and whether the
 // stream is up (live: the lists wait for its word, a slow refresh behind it;
@@ -254,6 +287,11 @@ void  QWLA_ClanEvent(const char *type);        // clan_updated, prac_*: what a c
 // qwl_api_matchmaking.c, main thread: the queue's heartbeat and the match due
 // now (a custom round began: its match is found at once, not on the idle beat).
 void  QWLA_MatchmakingDue(void);
+// qwl_api_cap_offer.c, main thread: a `cap_offer` event's data (JSON; one that
+// isn't an offer has it asked for instead) into what's held; and what's held
+// asked for again (the stream was down).
+void  QWLA_CapOfferEvent(const char *data);
+void  QWLA_CapOfferStale(void);
 // ...a match's answer (GET /api/session/<id>, and what /ready, /vote and
 // /decline answer) into the matchmaking snapshot, got: when it came
 // (Sys_DoubleTime). Every count clamped to its table (QWL_TableFull said from
@@ -303,10 +341,19 @@ typedef struct {
 	char  path[256];
 	char *body;   // malloc'd JSON, or NULL ({}, or no body for a DELETE)
 	int   sess;   // the account it's for (qwla_session_gen)
+	struct qwla_cache_s *kc;   // the snapshot it holds back (kc / key: counted in its slot's pending); NULL none
+	char  key[96];
 } qwla_act_t;
+
+// A change made ready to send, on its worker, just before it is (what it
+// needs read first): a->body its own to replace, buf to read into. 200 when
+// it's to be sent; else a refusal's status (its answer in buf), or -1 with
+// err filled: not sent, and said as any refusal.
+typedef long (*qwla_ready_fn)(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn);
 
 typedef struct {
 	void        (*done)(void);
+	qwla_ready_fn ready;   // NULL: sent as made
 	qwla_act_t    acts[QWLA_ACTS];
 	int           head, n;
 	qbool         running;
@@ -316,10 +363,18 @@ typedef struct {
 } qwla_actq_t;
 #define QWLA_ACTQ(done_fn) { .done = done_fn }
 
-// A change queued: body malloc'd JSON or NULL, taken over. Refused at once
-// (said in the outcome, body freed) signed out, with the queue full, a path
-// too long to keep whole, or no worker free. Main thread.
-void          QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body);
+// A change queued: body malloc'd JSON or NULL, taken over; true when it's on
+// its way. Refused at once (false, said in the outcome, body freed) signed
+// out, with the queue full, a path too long to keep whole, or no worker free;
+// a caller with nothing to undo may ignore which. Main thread.
+qbool         QWLA_Act(qwla_actq_t *q, const char *method, const char *path, char *body);
+// ...and while it's on its way, the snapshot hold names (kc / key; hold may
+// be NULL, and a key no slot holds holds nothing) isn't fetched: counted in
+// its slot's pending once queued, as QWLA_Fire's are, and given back when its
+// answer lands for the same account. An optimistic edit waits for its true.
+// Main thread.
+typedef struct { struct qwla_cache_s *kc; const char *key; } qwla_hold_t;
+qbool         QWLA_ActHeld(qwla_actq_t *q, const char *method, const char *path, char *body, const qwla_hold_t *hold);
 // A change refused before it's queued (bad input): why, in the outcome. Main thread.
 void          QWLA_ActRefuse(qwla_actq_t *q, const char *why);
 qwl_outcome_t QWLA_ActOutcome(qwla_actq_t *q);   // a copy; main thread
@@ -351,9 +406,10 @@ typedef struct {
 	void     *data;      // the snapshot (its head first); allocated on first use
 	double    at;        // fetched (-1000: never)
 	double    used;      // last asked for
+	double    sent;      // a fetch last begun (-1000: none): the next no sooner than QWLA_FLOOR after, however stale
 	qbool     busy;      // a job is fetching it
 	int       edits;     // changes made here (QWLA_CacheEdited): a fetch begun before one is stale
-	int       pending;   // changes sent (QWLA_Fire) and not yet answered: no fetch till they are
+	int       pending;   // changes sent (QWLA_Fire, QWLA_ActHeld) and not yet answered: no fetch till they are
 	int       sess;      // the qwla_session_gen it's for (a per-account kind's)
 	char      path[256];
 } qwla_slot_t;

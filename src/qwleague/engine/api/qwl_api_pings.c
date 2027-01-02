@@ -1,12 +1,15 @@
 /*
 QWLeague API client: your ping to the game servers (qwl_api.h's qwl_pings_t),
 as the website's Play does it (its stores/pingSweep.svelte.ts): the servers
-of a continent to ping (GET /api/pings/targets), each STUN-pinged
-(qwl_stun.h), the result stored on the server (POST /api/pings). The
+of a continent to ping (GET /api/pings/targets) and its external qwfwd
+proxies (a route to a server can go through one: the lobby's choice), each
+STUN-pinged (qwl_stun.h), the result stored on the server (POST /api/pings). The
 matchmaker reads those: a lobby goes to the server with the lowest average
 ping that's within every player's cap, so a search without them is never
 paired. A join sweeps first when they aren't fresh (QWLA_PingsEnsure, from
-the join's write: qwl_api_matchmaking.c); PLAY sweeps as it shows them.
+the join's write: qwl_api_matchmaking.c); PLAY sweeps as it shows them; the
+player asks for one, fresh or not (QWL_API_PingRemeasure). What the site
+then has per server: qwl_api_servers.c.
 
 One sweep at a time, whoever asks (pings_run, held the whole sweep; taken
 before qwla_mutex, never inside it). Pings are taken as fresh only when
@@ -21,6 +24,8 @@ shape: qwl_api_internal.h.
 #include "qwl_api_internal.h"
 #include "qwl_host.h"
 
+#include <limits.h>
+
 #define PINGS_FRESH 3600.0   // a sweep this old is done again before a join (the API's PING_FRESH_SEC)
 #define PINGS_RETRY 30.0     // PLAY's sweep, failed, asked again after this (a join's always tries)
 typedef char pings_fit[QWL_PINGS <= QWL_STUN_MAX ? 1 : -1];   // (a sweep takes every target the table holds)
@@ -32,6 +37,8 @@ static int         pings_sess;     // ...the account the snapshot is (qwla_sessi
 static double      pings_failed_at;
 static qbool       pings_bg_busy;  // PLAY's sweep job is queued or on
 static char        pings_want[8];  // ...the continent it's for
+static qbool       again_busy;     // the player's own sweep's job is queued or on...
+static int         again_sess;     // ...the account that asked
 
 void QWLA_PingsInit(void)
 {
@@ -46,22 +53,37 @@ static qbool Pings_Str(json_t *t, const char *key, char *dst, size_t n)
 	return v && strlcpy(dst, v, n) < n;
 }
 
-// GET /api/pings/targets's answer into out (at most max): the entries whose
-// region, host and port are what they can be, whole (the rest dropped).
+// One of GET /api/pings/targets's entries into *out: a server's (its
+// region) or, `proxy`, an external proxy's (its id). A host and a region
+// reach a socket and a request: what they can be, whole, nothing else; an id
+// 1..INT_MAX. False: dropped.
+static qbool Parse_Target(json_t *t, qbool proxy, qwla_ping_target_t *out)
+{
+	json_int_t port = json_integer_value(json_object_get(t, "port")), id = json_integer_value(json_object_get(t, "proxy_id"));
+	memset(out, 0, sizeof(*out));
+	if (proxy && (id < 1 || id > INT_MAX)) return false;
+	if (!proxy && (!Pings_Str(t, "region", out->region, sizeof(out->region)) || !QWLA_Chars(out->region, "_-"))) return false;
+	if (!Pings_Str(t, "host", out->to.host, sizeof(out->to.host)) || !QWLA_Chars(out->to.host, ".-")) return false;
+	if (port < 1 || port > 65535) return false;
+	out->proxy_id = proxy ? (int)id : 0;
+	out->to.port = (int)port;
+	return true;
+}
+
+// GET /api/pings/targets's answer into out (at most max): its servers, then
+// its proxies, the entries that are what they can be (the rest dropped).
 // The tests reach it by including this file.
 static int Parse_Targets(json_t *root, qwla_ping_target_t *out, int max)
 {
-	json_t *list = json_object_get(root, "targets"), *t;
+	static const char *const lists[] = { "targets", "proxies" };
+	json_t *t;
 	size_t i;
-	int n = 0;
-	json_array_foreach(list, i, t) {
-		json_int_t port = json_integer_value(json_object_get(t, "port"));
-		if (n == max) { QWL_TableFull("ping targets (QWL_PINGS)", max); break; }
-		// a host and a region reach a socket and a request: what they can be, whole, nothing else
-		if (!Pings_Str(t, "region", out[n].region, sizeof(out[0].region)) || !Pings_Str(t, "host", out[n].to.host, sizeof(out[0].to.host))
-		    || !QWLA_Chars(out[n].region, "_-") || !QWLA_Chars(out[n].to.host, ".-") || port < 1 || port > 65535)
-			continue;
-		out[n++].to.port = (int)port;
+	int n = 0, l;
+	for (l = 0; l < 2; l++) {
+		json_array_foreach(json_object_get(root, lists[l]), i, t) {
+			if (n == max) { QWL_TableFull("ping targets (QWL_PINGS)", max); return n; }
+			if (Parse_Target(t, l == 1, &out[n])) n++;
+		}
 	}
 	return n;
 }
@@ -106,6 +128,7 @@ static qbool Pings_Done(int sess)
 		pings.error[0] = '\0';
 		pings_at = Sys_DoubleTime();
 		pings.gen = ++qwla_snap_gen;
+		QWLA_MyPingsStaleLocked();
 	}
 	SDL_UnlockMutex(qwla_mutex);
 	return true;
@@ -130,26 +153,30 @@ static qbool Pings_Fail(int sess, const char *why, char *err, size_t errn)
 }
 
 // What POST /api/pings takes: {"results": [{region, median_ms (null: no
-// answer), replies, probes}]}, malloc'd (NULL: out of memory).
+// answer), replies, probes}], "proxies": [{proxy_id, ...the same}]},
+// malloc'd (NULL: out of memory).
 static char *Pings_Body(const qwla_ping_target_t *t, const qwl_stun_result_t *res, int n)
 {
-	json_t *o = json_object(), *a = json_array();
+	json_t *o = json_object(), *a = json_array(), *p = json_array();
 	char *body = NULL;
-	int i, bad = 0;
-	if (o && a) {
-		for (i = 0; i < n && !bad; i++) {   // (each set's own failure counted: out of memory, the body not sent)
-			json_t *r = json_object();
-			bad |= !r || json_object_set_new(r, "region", json_string(t[i].region))
-			       || json_object_set_new(r, "median_ms", res[i].median_ms >= 0 ? json_real(res[i].median_ms) : json_null())
-			       || json_object_set_new(r, "replies", json_integer(res[i].replies))
-			       || json_object_set_new(r, "probes", json_integer(res[i].probes));
-			bad |= json_array_append_new(a, r) != 0;   // (takes r, NULL too: refused)
-		}
-		bad |= json_object_set_new(o, "results", a) != 0;
-		a = NULL;   // (o's now, or freed by the refusal)
-		if (!bad) body = json_dumps(o, JSON_COMPACT | JSON_REAL_PRECISION(5));
+	int i, bad = !o || !a || !p;
+	for (i = 0; i < n && !bad; i++) {   // (each set's own failure counted: out of memory, the body not sent)
+		json_t *r = json_object();
+		bad |= !r || (t[i].proxy_id ? json_object_set_new(r, "proxy_id", json_integer(t[i].proxy_id))
+		                            : json_object_set_new(r, "region", json_string(t[i].region)))
+		       || json_object_set_new(r, "median_ms", res[i].median_ms >= 0 ? json_real(res[i].median_ms) : json_null())
+		       || json_object_set_new(r, "replies", json_integer(res[i].replies))
+		       || json_object_set_new(r, "probes", json_integer(res[i].probes));
+		bad |= json_array_append_new(t[i].proxy_id ? p : a, r) != 0;   // (takes r, NULL too: refused)
 	}
+	if (!bad) {
+		bad |= json_object_set_new(o, "results", a) != 0;
+		bad |= json_object_set_new(o, "proxies", p) != 0;
+		a = p = NULL;   // (o's now, or freed by a refusal)
+	}
+	if (!bad) body = json_dumps(o, JSON_COMPACT | JSON_REAL_PRECISION(5));
 	if (a) json_decref(a);
+	if (p) json_decref(p);
 	if (o) json_decref(o);
 	return body;
 }
@@ -207,7 +234,7 @@ static qbool Pings_Sweep(const char *continent, char *err, size_t errn)
 	qwla_buf_t out = { buf, 0, sizeof(buf) };
 	char *body;
 	long status;
-	int sess, n, i, answered;
+	int sess, n, i, answered, servers = 0;
 	SDL_LockMutex(qwla_mutex);
 	Pings_OwnLocked();
 	sess = qwla_session_gen;
@@ -219,13 +246,17 @@ static qbool Pings_Sweep(const char *continent, char *err, size_t errn)
 	SDL_UnlockMutex(qwla_mutex);
 
 	if ((n = Pings_Targets(continent, t, err, errn)) < 0) return Pings_Fail(sess, NULL, err, errn);
-	if (!n) return Pings_Fail(sess, "No servers are up on your continent right now", err, errn);
-	for (i = 0; i < n; i++) to[i] = t[i].to;
+	for (i = 0; i < n; i++) {
+		to[i] = t[i].to;
+		servers += !t[i].proxy_id;
+	}
+	if (!servers) return Pings_Fail(sess, "No servers are up on your continent right now", err, errn);
 	sw.targets = to;
 	sw.n = n;
 	sw.progress = Pings_Progress;
 	sw.ctx = &sess;
 	if ((answered = QWL_Stun_Measure(&sw, res, err, errn)) < 0) return Pings_Fail(sess, NULL, err, errn);
+	for (answered = 0, i = 0; i < n; i++) answered += !t[i].proxy_id && res[i].replies > 0;   // (the servers': a proxy alone isn't a sweep)
 	if (!answered) return Pings_Fail(sess, "No server answered your ping - is UDP blocked?", err, errn);
 	if (!(body = Pings_Body(t, res, n))) return Pings_Fail(sess, "Out of memory", err, errn);
 	status = QWLA_Request("POST", "/api/pings", body, true, &out, NULL, err, errn);
@@ -273,10 +304,74 @@ void QWL_API_PingSweep(const char *continent)
 	if (!QWLA_Continent(continent)) return;
 	SDL_LockMutex(qwla_mutex);
 	if (pings.state != QWL_LADDER_LOADING) Pings_OwnLocked();   // (one on: its end drops it)
-	if (qwla_session[0] && !pings_bg_busy && pings.state != QWL_LADDER_LOADING && !Pings_Fresh(continent)
+	if (qwla_session[0] && !pings_bg_busy && !again_busy && pings.state != QWL_LADDER_LOADING && !Pings_Fresh(continent)
 	    && !(pings.state == QWL_LADDER_FAILED && !strcmp(pings.continent, continent) && now - pings_failed_at < PINGS_RETRY)) {
 		strlcpy(pings_want, continent, sizeof(pings_want));
 		if (QWLA_Submit(Pings_Job, NULL)) pings_bg_busy = true;   // (no worker free: asked again next frame)
+	}
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+// The player's own sweep over: how it went is the snapshot's to say. Failed,
+// what was held before it (was, in at was_at) stands again if it was good: the
+// site still has it. Under qwla_mutex, for the account it's for.
+static void Remeasure_DoneLocked(qbool ok, const char *err, const qwl_pings_t *was, double was_at)
+{
+	if (!ok && was->state == QWL_LADDER_READY) {
+		pings.state = was->state;
+		strlcpy(pings.continent, was->continent, sizeof(pings.continent));
+		pings.error[0] = '\0';
+		pings_at = was_at;
+	}
+	pings.again = ok ? QWL_REMEASURE_DONE : QWL_REMEASURE_FAILED;
+	strlcpy(pings.again_error, ok ? "" : err, sizeof(pings.again_error));
+	pings.gen = ++qwla_snap_gen;
+}
+
+// The player's own sweep, on a worker: after the one that may be on.
+static int Remeasure_Job(void *p)
+{
+	static qwl_pings_t was;   // pings_run's: one sweep at a time
+	char continent[8], err[QWL_ERROR_LEN] = "";
+	double was_at;
+	qbool ours, ok;
+	(void)p;
+	SDL_LockMutex(pings_run);
+	SDL_LockMutex(qwla_mutex);
+	Pings_OwnLocked();
+	ours = again_sess == qwla_session_gen;
+	was = pings;
+	was_at = pings_at;
+	strlcpy(continent, pings.again_continent, sizeof(continent));
+	SDL_UnlockMutex(qwla_mutex);
+	ok = ours && Pings_Sweep(continent, err, sizeof(err));
+	SDL_LockMutex(qwla_mutex);
+	if (again_sess == qwla_session_gen) Remeasure_DoneLocked(ok, err, &was, was_at);
+	again_busy = false;
+	SDL_UnlockMutex(qwla_mutex);
+	SDL_UnlockMutex(pings_run);
+	return 0;
+}
+
+void QWL_API_PingRemeasure(const char *continent)
+{
+	if (!QWLA_Continent(continent)) return;
+	SDL_LockMutex(qwla_mutex);
+	if (pings.state != QWL_LADDER_LOADING) Pings_OwnLocked();   // (one on: its end drops it)
+	if (qwla_session[0] && pings.again != QWL_REMEASURE_ON) {
+		strlcpy(pings.again_continent, continent, sizeof(pings.again_continent));
+		pings.again_error[0] = '\0';
+		if (pings_run && !again_busy && QWLA_Submit(Remeasure_Job, NULL)) {
+			pings.again = QWL_REMEASURE_ON;
+			again_busy = true;
+			again_sess = qwla_session_gen;
+		}
+		else {   // (no lock: no sweeps at all; else no worker free, or the last account's still on)
+			pings.again = QWL_REMEASURE_FAILED;
+			strlcpy(pings.again_error, pings_run ? "Busy - try again" : "The client can't check your ping (no lock)",
+			        sizeof(pings.again_error));
+		}
+		pings.gen = ++qwla_snap_gen;
 	}
 	SDL_UnlockMutex(qwla_mutex);
 }

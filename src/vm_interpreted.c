@@ -13,6 +13,8 @@
  *  along with this program; if not, write to the Free Software
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
+// The QVM runs server mods only.
+#ifndef CLIENTONLY
 #ifdef USE_PR2
 #ifdef SERVERONLY
 #include "qwsvdef.h"
@@ -267,7 +269,6 @@ nextInstruction2:
                     //VM_LogSyscalls( (int *)&image[ programStack + 4 ] );
 					v0 = vm->systemCall( (intptr_t *)&image[ programStack + 4 ] );
 				}
-
 				// save return value
 				//opStack++;
 				ci = inst + *(int *)&image[ programStack ];
@@ -451,7 +452,7 @@ nextInstruction2:
 
 		case OP_BLOCK_COPY:
 			{
-				int		*src, *dest;
+				byte *src, *dest;
 				int		count, srci, desti;
 
 				count = v0;
@@ -461,8 +462,8 @@ nextInstruction2:
 				count = ((srci + count) & dataMask) - srci;
 				count = ((desti + count) & dataMask) - desti;
 
-				src = (int *)&image[ srci ];
-				dest = (int *)&image[ desti ];
+				src = &image[srci];
+				dest = &image[desti];
 				
 				memcpy( dest, src, count );
 				opStack -= 2;
@@ -478,16 +479,16 @@ nextInstruction2:
 			break;
 
 		case OP_NEGI:
-			*opStack = -r0.i;
+			*opStack = 0u - r0.u;
 			break;
 
 		case OP_ADD:
-			opStack[-1] = r1.i + r0.i;
+			opStack[-1] = r1.u + r0.u;
 			opStack--;
 			break;
 
 		case OP_SUB:
-			opStack[-1] = r1.i - r0.i;
+			opStack[-1] = r1.u - r0.u;
 			opStack--;
 			break;
 
@@ -512,7 +513,7 @@ nextInstruction2:
 			break;
 
 		case OP_MULI:
-			opStack[-1] = r1.i * r0.i;
+			opStack[-1] = r1.u * r0.u;
 			opStack--;
 			break;
 
@@ -541,7 +542,7 @@ nextInstruction2:
 			break;
 
 		case OP_LSH:
-			opStack[-1] = r1.i << r0.i;
+			opStack[-1] = r1.u << r0.i;
 			opStack--;
 			break;
 
@@ -632,3 +633,4 @@ done:
 	return *opStack;
 }
 #endif				/* USE_PR2 */
+#endif // !CLIENTONLY

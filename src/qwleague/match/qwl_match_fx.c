@@ -21,9 +21,6 @@ played under it all; a tournament's name lit as a match's title.
 #define FX_EDGE_DRIFT      70         // ...drifting up and down this far
 #define FX_JET_T           0.32f      // the blast (MatchFx_Blast; its colours COL_BLAST_*): its jet shooting up off the screen over this...
 #define FX_SPARKS          40         // ...sparks flung up with it
-#define FX_BEAMS_A         0.55f      // the hex frames' column along an edge (MatchFx_EdgeLight): its beams this strong, its shine this...
-#define FX_SHINE_A         0.45f
-#define FX_EDGE_GLARE      0.12f      // ...a glare along it this strong
 #define TT_BLADE_T         0.25f      // a tournament's title (MatchFx_TourTitle): a blade of light drawn across it over this...
 #define TT_OPEN_AT         0.22f      // ...opening from this long in into its words...
 #define TT_OPEN_T          0.32f      // ...over this...
@@ -124,25 +121,6 @@ void MatchFx_SideEdge(qbool right, float e)
 	UI_BlendNormal();
 }
 
-// A side's light on its edge of the screen, after the hex frames' column
-// laid along it (qwl_assets.py's edgelive): beams standing on the edge and
-// reaching in, the side's colour paling to white, swelling and dimming on
-// their own (a 4 s loop); thin white ones and washes coming and going over
-// them (7 s: the two repeat together only every 28 s); a faint glare along
-// the edge. k: its strength.
-void MatchFx_EdgeLight(qbool right, float reach, float k)
-{
-	const char *sd = right ? "them" : "us", *r = right ? "-r" : "";
-	float w = CW * reach;
-	qwl_rect_t box = Rect(right ? CW - w : 0, 0, w, CH);
-	UI_BlendAdd();
-	UI_PicTint(Rect(right ? CW - w * 0.5f : 0, 0, w * 0.5f, CH), right ? "edge-glare-r" : "edge-glare",
-	           Match_SideColor(right), FX_EDGE_GLARE * k);
-	UI_AnimBlend(box, va("edgelive-%s-beams%s", sd, r), FX_BEAMS_A * k);
-	UI_AnimBlend(box, va("edgelive-%s-shine%s", sd, r), FX_SHINE_A * k);
-	UI_BlendNormal();
-}
-
 void MatchFx_Cue(float was, float t, float at, qwl_snd_t s)
 {
 	if (was < at && t >= at) Sound_Play(s);
@@ -171,9 +149,9 @@ void MatchFx_FootButtons(const match_button_t *b, int n, float e)
 	PopAlpha(o);
 }
 
-void MatchFx_CueMap(float was, float t, float at, const char *map)
+void MatchFx_CueMap(float was, float t, float at, const char *map, int no)
 {
-	if (was < at && t >= at) Sound_Map(map);
+	if (was < at && t >= at) Sound_Map(map, no);
 }
 
 // A clock first heard (a view opening, the client back mid-way, a reload) or
@@ -215,6 +193,26 @@ void MatchFx_KitFrame(qwl_rect_t slot, float radius, const qwl_match_side_t *sd)
 	UI_ClipBegin(Rect(slot.x, slot.y + slot.h / 2, slot.w, slot.h - slot.h / 2));
 	UI_NineSliceTint(slot, radius, "rim-white-6", sd->pants, 1.0f);
 	UI_ClipEnd();
+}
+
+#define FX_KIT_DROP     0.075f   // a kit's name: the pants' copy this far down and right of the shirt's (of its size)...
+#define FX_KIT_DROP_MIN 2.0f     // ...at least this...
+#define FX_KIT_DROP_MAX 3.0f     // ...and at most this: a big name's copy kept tight to it, not adrift
+
+void MatchFx_KitText(qwl_rect_t r, qwl_text_t t, qwl_halign_t ha, const qwl_match_side_t *sd, const char *s)
+{
+	float d = min(FX_KIT_DROP_MAX, max(FX_KIT_DROP_MIN, t.px * FX_KIT_DROP));
+	qwl_rect_t under = Rect(r.x + d, r.y + d, r.w, r.h);
+	t.upper = false;   // (a side's name: a nickname, a clan's, RED / BLUE, as written)
+	if (sd->top == sd->pants && !sd->top_black) {
+		UI_TextBox(r, t, ha, VA_MIDDLE, s);
+		return;
+	}
+	// (a black name: white under it, whatever the pants, so it reads)
+	t.color = sd->top_black ? COL_WHITE : sd->pants_black ? COL_BLACK : sd->pants;
+	UI_TextBox(under, t, ha, VA_MIDDLE, s);
+	t.color = sd->top_black ? COL_BLACK : sd->top;
+	UI_TextBox(r, t, ha, VA_MIDDLE, s);
 }
 
 // ---------------------------------------------------------------------------

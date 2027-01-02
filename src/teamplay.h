@@ -68,6 +68,7 @@ extern cvar_t cl_teamtopcolor, cl_teambottomcolor, cl_enemytopcolor, cl_enemybot
 char *TP_GetSkyGroupName(char *mapname, qbool *system);
 char *TP_GetMapGroupName(char *mapname, qbool *system);
 char *TP_ParseMacroString (char *s);
+extern qbool tp_cancel_team_message;
 char *TP_ParseFunChars (const char *s, qbool chat);
 void TP_NewMap (void);
 
@@ -168,7 +169,7 @@ int BestWeaponFromStatItems (int stat);
 #define it_rune1	(1 << 28)
 #define it_rune2	(1 << 29)
 #define it_rune3	(1 << 30)
-#define it_rune4	((unsigned int) (1 << 31))
+#define it_rune4	(1u << 31)
 #define NUM_ITEMFLAGS 32
  
 #define it_runes	(it_rune1|it_rune2|it_rune3|it_rune4)

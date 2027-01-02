@@ -72,6 +72,8 @@ color_t UI_QwlrColor(float r);
 const char *UI_QwlrTier(float r);
 void    UI_QwlrChip(qwl_rect_t chip, float rating, float px);
 float   UI_QwlrBadge(float x, float cy, float h, float rating);   // QWLR's emblem and the figure, QWLR under it; returns its width
+float   UI_QwlrIcon(float x, float cy, qwl_text_t t, float rating);   // QWLR's emblem by text t (unrated: grey); returns width + gap
+float   UI_QwlrIconW(qwl_text_t t);                                  // ...that width, to place it before drawing
 void    UI_Warm(const char *pic, const char *stream);
 void    UI_Preload(const char *name);                         // start loading a picture now (background, behind what's on screen)
 // A live .md3 (UI_Model) read and its textures loading, ahead of its first draw.
@@ -91,6 +93,10 @@ void  UI_Flash(int id);   // a press: its nav cell flashes white...
 float   UI_FlashSince(int id);     // seconds since id was pressed (long ago: 10)
 color_t UI_FlashColor(float e);    // the flash's colour e (0..1, eased) into it
 float UI_SubNavWidth(float px, float pad, const char *const *labels, const char *const *icons, int n);
+// The next UI_NavTabs call's counts, one a tab (0: none): each in a bubble
+// after its label (the tab wider for it). Held only for that call (a
+// UI_SubNav drawn first drops them), so counts may live on the stack.
+void  UI_NavTabsBadges(const int *counts);
 void  UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
                  int id0, float in);
 void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
@@ -100,8 +106,23 @@ void  UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, 
 float UI_Chips(float x, float y, float h, float px, const char *const *labels, int n, int sel, int id0,
                unsigned inert, qwl_glide_t *g, float dt);
 float UI_ChipsWidth(float h, float px, const char *const *labels, int n);   // ...the row's width, ahead (a row laid from its right)
+// The same choice as boxes standing in the page, from (x, y), h tall: the one
+// picked filled in the accent (soft: shaded in it, its edge lit: a choice
+// beside another row of them). Regions id0 + i. Returns the row's width.
+typedef struct { const char *const *labels; int n, sel, id0; qbool soft; } qwl_pickrow_t;
+float UI_PickRow(float x, float y, float h, const qwl_pickrow_t *p);
+float UI_PickRowWidth(float h, const qwl_pickrow_t *p);   // ...the row's width, ahead
+// A row's cell — the part `cell` of its box, at its right end — as a button
+// filling `b` of it (all of it, or a share): shaded in `fill` (by `rest`, 0..1,
+// all of it under the pointer), its icon (NULL: none) and label `px` big in
+// `ink`, white once lit, a kicker over them (NULL: none).
+typedef struct { color_t fill, ink; float rest, px; const char *icon, *kicker, *label; } qwl_cellbtn_t;
+void  UI_CellButton(int id, qwl_rect_t b, qwl_rect_t cell, const qwl_cellbtn_t *L);
+void  UI_CellShade(qwl_rect_t b, qwl_rect_t cell, color_t c, float a);   // ...its shade alone: c, a strong, its round corners the box's
 // An OFF | ON switch in sw, the live side lit (no region: the row it sits in has one).
 void  UI_OnOff(qwl_rect_t sw, qbool on);
+// A checkbox in box (square): ticked on the accent, else empty and edged (no region: the row it sits in has one).
+void  UI_Check(qwl_rect_t box, qbool on);
 // A square button with an icon on it, in fill (lighter under the pointer), the icon in ink.
 void  UI_IconButton(int id, qwl_rect_t r, const char *icon, color_t fill, color_t ink);
 // A key's chip (the controls' rows): its name, UNBOUND dim (key -1), or PRESS A KEY lit while it waits for one.
@@ -140,6 +161,7 @@ void    UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const cha
 // The next UI_TextField on another plate: nine, a nine-slice's name, kept till
 // then (a string literal); a darker one in a card. That one call's only.
 void    UI_TextFieldFill(const char *nine);
+void    UI_TextFieldPx(float px);   // ...and its text this big (the placeholder's too), held only for the next field (a UI_TextLine's too)
 // The same on no plate: just the text over a line, the line the accent while
 // it's focused (a form standing on the ground, the sign-in's).
 void    UI_TextLine(int id, qwl_rect_t r, const struct CEditBox_s *e, qbool focused, qwl_field_t kind);

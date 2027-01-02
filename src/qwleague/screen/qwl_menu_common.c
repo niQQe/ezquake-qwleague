@@ -280,6 +280,13 @@ color_t TourHue(const char *slug, int a)
 #define TOUR_LOCKUP_WORDS   12    // a name's words at most (past them: dropped)
 #define TOUR_LOCKUP_NUM_MAX 999   // a trailing number shown at most this big
 
+// A word that's only a mark between two others: a dash, a dot, a bar (UTF-8).
+static qbool Lockup_Mark(const char *w)
+{
+	return !strcmp(w, "-") || !strcmp(w, "|") || !strcmp(w, "\xe2\x80\x93") || !strcmp(w, "\xe2\x80\x94")
+	       || !strcmp(w, "\xc2\xb7") || !strcmp(w, "\xe2\x80\xa2");
+}
+
 // A name split for a lockup: everything but the last two words small above,
 // the last two large ("QWLEAGUE" / "SEASON 2"); `num` gets a trailing number.
 void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
@@ -298,6 +305,7 @@ void TourLockup(const char *name, char *l1, char *l2, char *num, size_t n)
 	cut = nw >= 3 ? nw - 2 : nw == 2 ? 1 : 0;
 	for (i = 0; i < nw; i++) {
 		char *dst = i < cut ? l1 : l2;
+		if ((i == cut - 1 || i == cut) && Lockup_Mark(w[i])) continue;   // (where it's split: the line break says it)
 		if (dst[0]) strlcat(dst, " ", n);
 		strlcat(dst, w[i], n);
 	}
@@ -408,7 +416,7 @@ void Draw_PanelLink(float right, float y, const char *str, int id)
 	UI_Region(id, Rect(right - w - WP(24), y - WP(8), w + WP(24), UI_CapHeight(t) + WP(16)));
 }
 
-// A section's title, free above its card (the profile's, Overwatch's): the
+// A section's title, free above its card (the profile's): the
 // title on the left, a hint on the right, in a row `h` tall.
 void Draw_SectionTitle(float x, float y, float w, float h, const char *title, const char *hint)
 {
@@ -557,13 +565,21 @@ static const char *const snd_names[QWL_SND_COUNT] = {
 	[QWL_SND_RANKUP_RISE] = "qwl/rankup_rise.wav", [QWL_SND_RANKUP] = "qwl/rankup.wav",
 	[QWL_SND_SPLASH_RISE] = "qwl/splash_rise.wav", [QWL_SND_SPLASH_HIT] = "qwl/splash_hit.wav",
 	[QWL_SND_DM] = "qwl/dm.wav", [QWL_SND_VOICE_JOIN] = "qwl/voice_join.wav", [QWL_SND_VOICE_LEAVE] = "qwl/voice_leave.wav",
+	[QWL_SND_SERIES_UP] = "qwl/series_up.wav",
+	[QWL_SND_START_1] = "qwl/start_1.wav", [QWL_SND_START_2] = "qwl/start_2.wav", [QWL_SND_START_3] = "qwl/start_3.wav",
+	[QWL_SND_BRAAM] = "qwl/braam.wav",
 };
+// each kind its channel (the map's announcer the next), under the ambience's
+typedef char snd_chans_fit[QWL_SND_CHAN + QWL_SND_COUNT < QWL_SND_CHAN_AMBIENCE ? 1 : -1];
 static const float snd_gain[QWL_SND_COUNT] = {   // (0: as its file)
 	[QWL_SND_QUEUE] = SND_QUEUE_GAIN, [QWL_SND_VOTE_HIT] = SND_VOTE_HIT_GAIN, [QWL_SND_REVEAL] = SND_REVEAL_GAIN,
 	[QWL_SND_REVEAL_LAST] = SND_REVEAL_LAST_GAIN, [QWL_SND_ENTER] = SND_ENTER_GAIN, [QWL_SND_INTRO] = SND_INTRO_GAIN,
 	[QWL_SND_VICTORY] = SND_INTRO_GAIN, [QWL_SND_DEFEAT] = SND_INTRO_GAIN, [QWL_SND_STING_BASS] = SND_INTRO_GAIN,
 	[QWL_SND_POTG] = SND_INTRO_GAIN, [QWL_SND_RANKUP_RISE] = SND_INTRO_GAIN, [QWL_SND_RANKUP] = SND_INTRO_GAIN,
 	[QWL_SND_SPLASH_RISE] = SND_INTRO_GAIN, [QWL_SND_SPLASH_HIT] = SND_INTRO_GAIN,
+	[QWL_SND_SERIES_UP] = SND_REVEAL_GAIN,   // (a boom as the reveal's: its sub takes the file's peak)
+	[QWL_SND_START_1] = SND_INTRO_GAIN, [QWL_SND_START_2] = SND_INTRO_GAIN, [QWL_SND_START_3] = SND_INTRO_GAIN,
+	[QWL_SND_BRAAM] = SND_INTRO_GAIN,
 };
 
 // Its file, loaded (NULL: none, no sound: a kind added without its file is silent).
@@ -599,6 +615,36 @@ void Sound_Preload(qwl_snd_t s)
 	Snd_Of(s);
 }
 
+#define SND_COUNT_FRESH 0.5   // a second KTX said this long ago or more is no longer said (a reload, a stall): none of it late
+#define SND_COUNT_GAP   1.5   // a second said this long after the last one heard (or a count higher than it): a new countdown
+
+TRANSIENT static double snd_count_heard;   // the countdown's second last acted on: when KTX said it (QWL_Host_Countdown)...
+TRANSIENT static int    snd_count_last;    // ...which second it was
+
+void Sound_CountdownStart(void)
+{
+	Sound_Play(QWL_SND_BRAAM);
+}
+
+void Sound_CountdownSecond(int n)
+{
+	if (n >= 1 && n <= 3) Sound_Play((qwl_snd_t)(QWL_SND_START_1 + n - 1));
+}
+
+void Sound_CountdownThink(void)
+{
+	double at;
+	int n = QWL_Host_Countdown(&at);
+	qbool begun;
+	if (!n || at == snd_count_heard) return;
+	begun = !snd_count_heard || at - snd_count_heard > SND_COUNT_GAP || n > snd_count_last;
+	snd_count_heard = at;
+	snd_count_last = n;
+	if (curtime - at > SND_COUNT_FRESH || cls.state != ca_active || QWL_Host_Recorded()) return;   // (a live QTV stream's: as played)
+	if (begun) Sound_CountdownStart();
+	Sound_CountdownSecond(n);
+}
+
 TRANSIENT static int snd_warmed;   // the kinds loaded ahead so far (Sound_Warm), in order
 
 void Sound_Warm(void)
@@ -607,31 +653,41 @@ void Sound_Warm(void)
 	Snd_Of((qwl_snd_t)snd_warmed++);
 }
 
-// The announcer's line for a map, loaded. The name reaches a path: letters,
-// digits and _ only (the server's map, the API's); a map it has no file for
-// has none (looked for first: the engine keeps a slot for every sound it's
-// asked for, and complains). NULL: none.
-static sfx_t *Snd_MapOf(const char *map)
+// A sound of the game folder's, loaded; one it hasn't is none (looked for
+// first: the engine keeps a slot for every sound it's asked for, and
+// complains). NULL: none.
+static sfx_t *Snd_IfThere(char *path)
 {
-	char path[MAX_QPATH];
-	const char *c;
-	if (!snd_initialized || !snd_started || !map[0]) return NULL;
-	for (c = map; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_') return NULL;
-	if (snprintf(path, sizeof(path), "qwl/map/%s.wav", map) >= (int)sizeof(path)) return NULL;
 	if (!FS_FLocateFile(va("sound/%s", path), FSLFRT_IFFOUND, NULL)) return NULL;
 	return S_PrecacheSound(path);
 }
 
-// ...said, on a channel of its own past the UI's.
-void Sound_Map(const char *map)
+// The announcer's line for a map, loaded: its name's, else (no file for it,
+// or not a plain name) the map's number's, no-th of its series. The name
+// reaches a path: letters, digits and _ only (the server's map, the API's).
+// NULL: none.
+static sfx_t *Snd_MapOf(const char *map, int no)
 {
-	sfx_t *sfx = Snd_MapOf(map);
+	char path[MAX_QPATH];
+	const char *c;
+	sfx_t *sfx = NULL;
+	if (!snd_initialized || !snd_started) return NULL;
+	for (c = map; *c && (isalnum((unsigned char)*c) || *c == '_'); c++) {}
+	if (map[0] && !*c && snprintf(path, sizeof(path), "qwl/map/%s.wav", map) < (int)sizeof(path)) sfx = Snd_IfThere(path);
+	if (!sfx && no >= 1 && no <= QWL_MAP_NO_LINES) sfx = Snd_IfThere(va("qwl/mapno/map%d.wav", no));
+	return sfx;
+}
+
+// ...said, on a channel of its own past the UI's.
+void Sound_Map(const char *map, int no)
+{
+	sfx_t *sfx = Snd_MapOf(map, no);
 	if (sfx) S_StartSound(cl.playernum + 1, QWL_SND_CHAN + QWL_SND_COUNT, sfx, vec3_origin, Snd_Volume(SND_INTRO_GAIN), 0);
 }
 
-void Sound_MapPreload(const char *map)
+void Sound_MapPreload(const char *map, int no)
 {
-	Snd_MapOf(map);
+	Snd_MapOf(map, no);
 }
 
 // ---------------------------------------------------------------------------
@@ -740,6 +796,11 @@ void Persist_Var(qwl_persist_t *p, const char *name, void *v, size_t size)
 
 TRANSIENT static qwl_seasons_t seasons_all;   // the seasons' list (QWL_API_Seasons copies only what's newer)
 
+const char *Season_Name(const char *name, int number)
+{
+	return name[0] ? UI_Upper(name) : va("SEASON %d", number);
+}
+
 void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now)
 {
 	const qwl_seasons_t *all = &seasons_all;
@@ -760,12 +821,12 @@ void Season_Options(qwl_season_opts_t *o, const qwl_season_t *now)
 	}
 	for (i = 0; i < all->count && n < SEASON_OPTS; i++, n++) {
 		o->ids[n] = all->items[i].active ? 0 : all->items[i].id;
-		snprintf(o->labels[n], sizeof(o->labels[n]), "SEASON %d", all->items[i].number);
+		strlcpy(o->labels[n], Season_Name(all->items[i].name, all->items[i].number), sizeof(o->labels[n]));
 	}
 	o->listed = n > 0;
 	if (!n) {
 		o->ids[0] = 0;
-		snprintf(o->labels[0], sizeof(o->labels[0]), now->number > 0 ? "SEASON %d" : "SEASON", now->number);
+		strlcpy(o->labels[0], now->number > 0 ? Season_Name(now->name, now->number) : "SEASON", sizeof(o->labels[0]));
 		n = 1;
 	}
 	for (i = 0; i < n; i++) o->shown[i] = o->labels[i];

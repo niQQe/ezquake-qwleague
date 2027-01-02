@@ -510,8 +510,8 @@ static void Draw_RpPov(const qwl_clip_play_t *ps, float cy)
 {
 	int slots[MAX_CLIENTS], n = Replay_Players(slots), cur = QWL_Clip_Following(), i;
 	const char *who = cur >= 0 && cl.players[cur].name[0] ? cl.players[cur].name : ps->clip.perspective;
-	qwl_text_t k = TLabel(7.5f, COL_FG_DIM), nt = THead(16, UI_Hover() == HIT_RP_POV ? COL_ACCENT_HOT : COL_WHITE);
-	float cx = CW / 2, w = UI_TextWidth(nt, UI_Upper(who)) + 70;
+	qwl_text_t k = TLabel(7.5f, COL_FG_DIM), nt = TName(16, UI_Hover() == HIT_RP_POV ? COL_ACCENT_HOT : COL_WHITE);
+	float cx = CW / 2, w = UI_TextWidth(nt, QwPlain(who)) + 70;
 	qwl_rect_t box;
 	w = max(170.0f, w);
 	box = Rect(cx - w / 2, cy - 20, w, 40);
@@ -522,7 +522,7 @@ static void Draw_RpPov(const qwl_clip_play_t *ps, float cy)
 	UI_ChevronButton(HIT_RP_PREV, Rect(box.x + 6, box.y + 8, 24, 24), -1);
 	UI_ChevronButton(HIT_RP_NEXT, Rect(box.x + box.w - 30, box.y + 8, 24, 24), 1);
 	UI_TextBox(Rect(box.x, box.y + 7, box.w, 0), k, HA_CENTER, VA_TOP, "WATCHING");
-	UI_TextBox(Rect(box.x + 30, box.y + 18, box.w - 60, 0), nt, HA_CENTER, VA_TOP, UI_Upper(QwPlain(who)));
+	UI_TextBox(Rect(box.x + 30, box.y + 18, box.w - 60, 0), nt, HA_CENTER, VA_TOP, QwPlain(who));
 	if (rp_pick && n) {
 		float lw = 240, lh = n * 30 + 16;
 		qwl_rect_t lst = Rect(cx - lw / 2, box.y - 10 - lh, lw, lh);
@@ -850,7 +850,7 @@ static void Cut_Drag(void)
 
 // Pointer events over a replay: any move shows the controls, a click acts, a
 // range's handle drags (the button read here: rp_held).
-qbool Replay_Mouse(const mouse_state_t *ms)
+void Replay_Mouse(const mouse_state_t *ms)
 {
 	if (fabs(ms->x - rp_last_mx) > 1 || fabs(ms->y - rp_last_my) > 1) {
 		Replay_Wake();
@@ -866,5 +866,4 @@ qbool Replay_Mouse(const mouse_state_t *ms)
 		else rp_pick = false;
 	}
 	else if (!ms->buttons[1]) rp_grip = 0;
-	return true;
 }

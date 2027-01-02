@@ -2,7 +2,7 @@
 QWLeague screen — HOME: the start page. The season's art over most of the
 screen, embers rising from its foot; top left, the season: a line in the
 accent, its headline, which season, a few words on it; down the right, a
-dark panel the page's height with what's on (after Overwatch's): the games
+dark panel the page's height with what's on: the games
 live now, the tournaments, the matches to come; under the copy, what's new
 (qwl_news.c). Nothing over the art's middle.
 */
@@ -22,8 +22,7 @@ enum {
 };
 
 #define HM_BG_ASPECT (1672 / 941.0f)   // (home-bg's: its width over its height)
-#define HM_BG_SCALE  0.78f    // the art this much of the screen, its edges fading into the ground over...
-#define HM_BG_FADE   0.12f    // ...this much of it (each edge)
+#define HM_BG_SCALE  0.68f    // the art this much of the screen (its edges fade out in an oval, baked: tools/qwl_assets.py)
 #define HM_SHADE_L   0.5f     // ...shaded toward its left (of the width), under the copy
 #define HM_EMBERS    56       // embers rising from the foot (Draw_Embers)
 #define HM_IN_T      0.55f    // the copy arriving: each line over this...
@@ -49,20 +48,17 @@ static const char *const hm_blurb =
 	"A fresh ranked ladder in 1on1, 2on2 and 4on4. New maps join the pool, the vote decides what's played, "
 	"and every match earns runes toward this season's covers, frames and avatars. Climb before it ends.";
 
-// The season's art, most of the screen (never stretched), its edges fading
-// into the ground; shaded toward the top left, under the copy.
+// The season's art, most of the screen (never stretched), on a black ground
+// (not the page's, COL_BG: a shade lighter, it showed as a grey band round
+// it). Its edges fade out in an oval baked into it (home_bg,
+// tools/qwl_assets.py), so no straight edge or corner shows. Shaded toward
+// the top left, under the copy.
 static void Draw_HomeGround(float e)
 {
 	float w = max((float)CW, CH * HM_BG_ASPECT) * HM_BG_SCALE, h = w / HM_BG_ASPECT;
 	qwl_rect_t art = Rect((CW - w) / 2, (CH - h) / 2, w, h);
-	float fx = w * HM_BG_FADE, fy = h * HM_BG_FADE;
-	UI_Fill(Rect(0, 0, CW, CH), COL_BG);
+	UI_Fill(Rect(0, 0, CW, CH), COL_BLACK);
 	UI_Pic(art, "home-bg", e);
-	// its edges into the ground: left, right, top, foot
-	UI_PicTint(Rect(art.x, art.y, fx, art.h), "hwash", COL_BG, 1.0f);
-	UI_PicTint(Rect(art.x + art.w - fx, art.y, fx, art.h), "edge-glare-r", COL_BG, 1.0f);
-	UI_PicSpin(Rect(art.x, art.y, art.w, fy), "ramp", (float)M_PI, COL_BG, 1.0f);
-	UI_PicTint(Rect(art.x, art.y + art.h - fy, art.w, fy), "ramp", COL_BG, 1.0f);
 	UI_PicTint(Rect(0, 0, CW * HM_SHADE_L, CH), "hwash", COL_BLACK, 0.7f * e);
 }
 
@@ -124,15 +120,16 @@ static void Draw_TileModeArt(qwl_rect_t r, const char *mode, int id)
 	Match_DrawModeArtRight(mi >= 0 ? Match_BaseOf(mi) : 0, r, r, t, !play || t <= 0);
 }
 
-// A tile (after Overwatch's): its art filling it (cropped, never
+// A tile: its art filling it (cropped, never
 // stretched), dimmed till the pointer's on it, then lifting and drawing in a
 // touch (a mode's living art: playing); a dark fade up from its foot; a tag
-// top left (LIVE, pulsing); over the fade, its title, a line under it, and a
-// figure at its right. aspect 0: art is a mode's id.
+// top left (LIVE, pulsing); over the fade, its title (its case as given: a
+// nickname in it as written), a line under it, and a figure at its right.
+// aspect 0: art is a mode's id.
 static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *tag, qbool live, const char *title, const char *sub, const char *right, int id)
 {
 	float k = UI_HoverK(id), z = 1 + 0.05f * k, aw = aspect > 0 ? max(r.w, r.h * aspect) * z : 0, ah = aspect > 0 ? aw / aspect : 0;
-	qwl_text_t tt = THead(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
+	qwl_text_t tt = TName(19, COL_WHITE), st = TLabel(9, COL_FG_2), rt = THead(22, COL_WHITE), gt = TLabel(8, COL_WHITE);
 	float rw = right ? UI_TextWidth(rt, right) + 16 : 0;   // the figure's room (the title stops short of it)
 	if (right) rw = max(64.0f, rw);
 	UI_GrowBegin(id, r);
@@ -155,7 +152,6 @@ static void Draw_Tile(qwl_rect_t r, const char *art, float aspect, const char *t
 	UI_TextFit(r.x + 14, r.y + r.h - 22, st, r.w - 28, sub);
 	if (right) UI_TextBox(Rect(r.x, r.y + r.h - 34 - UI_CapHeight(rt) - 2, r.w - 14, UI_CapHeight(rt) + 4), rt, HA_RIGHT, VA_MIDDLE, right);
 	UI_Fill(Rect(r.x, r.y + r.h - 3, r.w * k, 3), COL_ACCENT);   // the pointer on it: an accent edge along its foot
-	if (k > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white-6", COL_WHITE, 0.6f * k);
 	UI_GrowEnd();
 }
 
@@ -170,7 +166,7 @@ static void Draw_LiveTile(qwl_rect_t r, const qwl_live_t *g, int id)
 	else if (g->player_count == 2) {
 		for (i = 0; i < g->player_count; i++) { if (g->players[i].team == 1) a = g->players[i].username; else b = g->players[i].username; }
 	}
-	if (a[0] && b[0]) snprintf(title, sizeof(title), "%s  VS  %s", UI_Upper(QwPlain(a)), UI_Upper(QwPlain(b)));
+	if (a[0] && b[0]) snprintf(title, sizeof(title), "%s  VS  %s", QwPlain(a), QwPlain(b));
 	else snprintf(title, sizeof(title), "%s  -  %d PLAYERS", UI_Upper(g->mode), g->player_count);
 	Draw_Tile(r, shot, SHOT_ASPECT, NULL, true, title,
 	          va("%s  -  %s%s%s", UI_Upper(g->mode), UI_Upper(g->map), g->status[0] ? "  -  " : "", UI_Upper(g->status)), va("%d - %d", g->score[0], g->score[1]), id);
@@ -234,7 +230,7 @@ static void Draw_PanelHead(qwl_rect_t r, const char *label, int count, const cha
 	UI_Pic(Rect(r.x, r.y + UI_CapHeight(t) + 10, r.w, 2), "line-fade", 0.55f);
 }
 
-// The panel down the right, the page's height (after Overwatch's): dark, its
+// The panel down the right, the page's height: dark, its
 // edge feathered into the art; in it what's on — the games live now, the
 // tournaments, the matches to come — each section in after the last. More
 // than it holds: it scrolls (the wheel), fading out at its foot.
@@ -328,10 +324,5 @@ static void Home_Persist(qwl_persist_t *p)
 	News_Persist(p);
 }
 
-static const char *Home_Hint(void)
-{
-	return "CLICK  open      ~  console";
-}
-
 const qwl_page_t page_home = { .draw = Draw_Home, .click = Home_Click, .prefetch = Home_Prefetch, .persist = Home_Persist,
-                               .scroll = &hm_scroll, .command = News_Command, .hint = Home_Hint };   // (its notes: the screen's, over any page)
+                               .scroll = &hm_scroll, .command = News_Command };   // (its notes: the screen's, over any page)

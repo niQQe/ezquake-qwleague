@@ -1,7 +1,7 @@
 /*
 QWLeague screen — TOURNAMENTS: playing in one (the web's
-TournamentChallengeAction). What a fixture offers you, as a strip along its
-card's foot: your team's, CHALLENGE (its kickoff picked in a dialog), the
+TournamentChallengeAction). What a fixture offers you, in the cell at its
+row's end: your team's, CHALLENGE (its kickoff picked in a dialog), the
 challenge you sent (WITHDRAW), one sent to you (ACCEPT / DECLINE); anyone's,
 the match scheduled (your team's: CANCEL MATCH, why typed in a dialog); the
 lobby open, JOIN LOBBY (then it's the match flow's: qwl_match_*). YOUR
@@ -11,9 +11,9 @@ siblings: qwl_page_tourn.h.
 
 #include "qwl_page_tourn.h"
 
-#define TP_BTN_W    WP(132)      // a strip's buttons...
-#define TP_BTN_H    WP(28)
-#define TP_BTN_GAP  WP(8)
+#define TP_CELL_PX  WP(19)       // a cell's button: its label...
+#define TP_CELL_LIT 0.82f        // ...the one to press, its colour this strong till the pointer's on it...
+#define TP_CELL_DIM 0.12f        // ...and the way out of it
 #define TP_DLG_W    WP(560)      // the dialogs: this wide...
 #define TP_REASON_W 60           // the reason's edit box: its visible width, in characters
 
@@ -21,10 +21,10 @@ typedef enum { TD_NONE, TD_CHALLENGE, TD_CANCEL } qwl_tdlg_t;
 
 TRANSIENT static qwl_tmine_t tp_mine;          // your entry in the tournament open...
 TRANSIENT static qbool       tp_active;        // ...and whether it's on (nothing can be challenged otherwise)
-TRANSIENT static char        tp_slug[64];      // ...its slug, as the strips were drawn for
+TRANSIENT static char        tp_slug[64];      // ...its slug, as the cells were drawn for
 TRANSIENT static qwl_mm_t    tp_mm;            // the match you're held in (the lobby you're in)
 TRANSIENT static int         tp_error_gen = -1;   // the changes' last refusal, as toasted
-// a card's fixture, by its index this frame (its strip's buttons' ids)
+// a row's fixture, by its index this frame (its cell's buttons' ids)
 TRANSIENT static struct { int fixture, challenge, session; qwl_taction_t act; char vs[48]; double kickoff; } tp_card[QWL_TFIX_MAX];
 // the dialog up (TD_NONE: none): its fixture, the challenge it's about, the
 // other side, the kickoff picked; how far in; the reason being typed
@@ -32,16 +32,19 @@ TRANSIENT static struct { qwl_tdlg_t kind; int fixture, challenge; char vs[48]; 
 TRANSIENT static qwl_tdlg_t tp_dlg_shown;      // the one drawn as it eases out (kind's gone already)
 TRANSIENT static CEditBox   tp_reason;
 
-// Your team's side of a fixture: 1 or 2, 0 not yours.
-static int TP_MySide(const qwl_tfix_t *f)
+qbool TourMine(const qwl_tside_t *s)
 {
-	if (!tp_mine.team_id) return 0;
-	return f->t1.id == tp_mine.team_id ? 1 : f->t2.id == tp_mine.team_id ? 2 : 0;
+	return tp_mine.team_id && s->id == tp_mine.team_id;
+}
+
+int TourMySide(const qwl_tfix_t *f)
+{
+	return TourMine(&f->t1) ? 1 : TourMine(&f->t2) ? 2 : 0;
 }
 
 qwl_taction_t TourActionFor(const qwl_tfix_t *f)
 {
-	int mine = TP_MySide(f);
+	int mine = TourMySide(f);
 	if (!tp_active || f->id <= 0) return TA_NONE;
 	if (!strcmp(f->status, "live")) {   // kickoff's made its lobby: anyone on the fixture's two rosters joins it till it's over
 		if (!mine || f->session_id <= 0 || !strcmp(f->session_status, "finished") || !strcmp(f->session_status, "aborted")) return TA_NONE;
@@ -67,7 +70,7 @@ void TourPlay_Begin(const qwl_tdetail_t *D)
 }
 
 // ---------------------------------------------------------------------------
-// the strip along a card's foot
+// the cell at a row's end
 
 // A kickoff in your own time ("SAT 23 NOV  21:15"; FmtDate's ring).
 static const char *TP_When(double t)
@@ -75,65 +78,57 @@ static const char *TP_When(double t)
 	return FmtDate(t, "%a %d %b  %H:%M");
 }
 
-// What the strip says, left of its buttons.
-static const char *TP_Say(qwl_taction_t a, const qwl_tfix_t *f)
+// What this frame's row in `slot` is about, for its buttons' clicks.
+static void TP_Keep(int slot, const qwl_tfix_t *f, qwl_taction_t a)
 {
-	switch (a) {
-		case TA_START:     return "YOUR FIXTURE  -  NOT SCHEDULED";
-		case TA_SENT:      return va("CHALLENGE SENT FOR %s  -  WAITING ON THEM", TP_When(f->challenge.kickoff));
-		case TA_RESPOND:   return va("CHALLENGED FOR %s", TP_When(f->challenge.kickoff));
-		case TA_SCHEDULED: return va("SCHEDULED %s  -  %s", TP_When(f->challenge.kickoff), Up_Until(f->challenge.kickoff));
-		case TA_JOIN:      return "THE LOBBY IS OPEN";
-		case TA_IN:        return "YOU'RE IN THE LOBBY";
-		case TA_NONE:      break;
-	}
-	return "";
-}
-
-// A strip's button ending at `right` (centred on cy): where its left edge is.
-static float TP_Button(int id, float right, float cy, qwl_button_t kind, const char *label)
-{
-	UI_Button(id, Rect(right - TP_BTN_W, cy - TP_BTN_H / 2, TP_BTN_W, TP_BTN_H), kind, label, 0);
-	return right - TP_BTN_W;
-}
-
-void Draw_TAction(qwl_rect_t r, const qwl_tfix_t *f, int idx)
-{
-	qwl_taction_t a = TourActionFor(f);
-	qwl_text_t st = TLabel(WP(7.5f), a == TA_RESPOND || a == TA_JOIN ? COL_ACCENT_HOT : COL_FG_2);
-	int slot = idx % QWL_TFIX_MAX, mine = TP_MySide(f);
-	qbool busy = QWL_API_TOutcome().busy > 0;
-	float bx = r.x + r.w - WP(16), cy = r.y + r.h / 2, tx = r.x + WP(18);
-	const qwl_tside_t *them = mine == 1 ? &f->t2 : &f->t1;
+	const qwl_tside_t *them = TourMySide(f) == 1 ? &f->t2 : &f->t1;
 	tp_card[slot].fixture = f->id;
 	tp_card[slot].challenge = f->challenge.id;
 	tp_card[slot].session = f->session_id;
 	tp_card[slot].kickoff = f->challenge.kickoff;
 	tp_card[slot].act = a;
 	strlcpy(tp_card[slot].vs, them->name[0] ? them->name : "THEM", sizeof(tp_card[slot].vs));
-	if (a == TA_NONE) return;
-	UI_Line(r.x + WP(12), r.y, r.x + r.w - WP(12), r.y, 1, COL_RULE_FAINT);
-	st.track = 0.25f;
-	if (a == TA_JOIN) {   // open: its light pulsing, as LIVE's is
-		UI_Circle(tx + WP(4), r.y + r.h / 2, WP(3.5f), UI_LivePulse());
-		tx += WP(16);
-	}
-	// its buttons from the right: the primary one outermost
+}
+
+// A button in `b` of the cell: the one to press lit, the other (the way out of it) dark.
+static void TP_Button(int id, qwl_rect_t b, qwl_rect_t cell, qbool lit, const char *label)
+{
+	qwl_cellbtn_t L = { COL_SURFACE_3, COL_FG_2, TP_CELL_DIM, TP_CELL_PX, NULL, NULL, NULL };
+	L.label = label;
+	if (lit) { L.fill = COL_ACCENT; L.ink = COL_WHITE; L.rest = TP_CELL_LIT; }
+	UI_CellButton(id, b, cell, &L);
+}
+
+// A word where the buttons would be.
+static void TP_Word(qwl_rect_t cell, const char *s)
+{
+	qwl_text_t t = THead(WP(17), COL_FG_2);
+	t.track = 0.06f;
+	UI_CellShade(cell, cell, COL_BLACK, 0.3f);
+	UI_TextBox(cell, t, HA_CENTER, VA_MIDDLE, s);
+}
+
+qbool Draw_TActCell(qwl_rect_t cell, const qwl_tfix_t *f, int idx)
+{
+	qwl_taction_t a = TourActionFor(f);
+	int slot = idx % QWL_TFIX_MAX, act = HIT_TO_ACT0 + slot, other = HIT_TO_ACTB0 + slot;
+	qwl_rect_t foot = cell, top = RCutTop(&foot, cell.h / 2, 1);
+	if (a == TA_NONE || (a == TA_SCHEDULED && !TourMySide(f))) return false;
+	TP_Keep(slot, f, a);
+	if (QWL_API_TOutcome().busy > 0) { TP_Word(cell, "SENDING..."); return true; }
 	switch (a) {
-		case TA_START:   bx = TP_Button(HIT_TO_ACT0 + slot, bx, cy, BTN_PRIMARY, "CHALLENGE"); break;
-		case TA_SENT:    bx = TP_Button(HIT_TO_ACTB0 + slot, bx, cy, BTN_MUTED, "WITHDRAW"); break;
-		case TA_JOIN:    bx = TP_Button(HIT_TO_ACT0 + slot, bx, cy, BTN_PRIMARY, "JOIN LOBBY"); break;
+		case TA_START:     TP_Button(act, cell, cell, true, "CHALLENGE"); break;
+		case TA_SENT:      TP_Button(other, cell, cell, false, "WITHDRAW"); break;
+		case TA_JOIN:      TP_Button(act, cell, cell, true, "JOIN LOBBY"); break;
+		case TA_SCHEDULED: TP_Button(other, cell, cell, false, "CANCEL MATCH"); break;
+		case TA_IN:        TP_Word(cell, "IN THE LOBBY"); break;
 		case TA_RESPOND:
-			bx = TP_Button(HIT_TO_ACT0 + slot, bx, cy, BTN_PRIMARY, "ACCEPT");
-			bx = TP_Button(HIT_TO_ACTB0 + slot, bx - TP_BTN_GAP, cy, BTN_MUTED, "DECLINE");
+			TP_Button(act, top, cell, true, "ACCEPT");
+			TP_Button(other, foot, cell, false, "DECLINE");
 			break;
-		case TA_SCHEDULED:
-			if (mine) bx = TP_Button(HIT_TO_ACTB0 + slot, bx, cy, BTN_MUTED, "CANCEL MATCH");
-			break;
-		case TA_IN: case TA_NONE: break;
+		case TA_NONE: break;
 	}
-	if (busy) UI_TextBox(Rect(tx, r.y, bx - tx - WP(12), r.h), st, HA_LEFT, VA_MIDDLE, "SENDING...");
-	else UI_TextFit(tx, r.y + (r.h - UI_CapHeight(st)) / 2, st, bx - tx - WP(12), TP_Say(a, f));
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -142,18 +137,19 @@ void Draw_TAction(qwl_rect_t r, const qwl_tfix_t *f, int idx)
 float Draw_TYours(float x0, float y, float w, const qwl_tfixes_t *F)
 {
 	int i, k = 0, n = 0;
-	float gap = WP(14), cw = (w - gap) / 2, ch = TOUR_CARD_H + TOUR_ACTION_H;
-	for (i = 0; i < F->count; i++) if (TP_MySide(&F->items[i]) && TourActionFor(&F->items[i]) != TA_NONE) n++;
+	for (i = 0; i < F->count; i++) if (TourMySide(&F->items[i]) && TourActionFor(&F->items[i]) != TA_NONE) n++;
 	if (!n) return y;
 	Draw_GroupHead(x0, y, w, "YOUR MATCHES", COL_ACCENT, tp_mine.team[0] ? UI_Upper(tp_mine.team) : "");
 	y += WP(30);
-	for (i = 0; i < F->count && k < QWL_TFIX_MAX; i++) {
-		const qwl_tfix_t *f = &F->items[i];
-		if (!TP_MySide(f) || TourActionFor(f) == TA_NONE) continue;
-		Draw_TMatchCard(Rect(x0 + (k % 2) * (cw + gap), y + (k / 2) * (ch + gap), cw, ch), f, k, TourIn(1 + min(k, 10), 0.04f, 0.55f));
-		k++;
+	for (i = 0; i < F->count; i++) {
+		float e = TourIn(1 + min(k, 10), 0.04f, 0.55f), old;
+		if (!TourMySide(&F->items[i]) || TourActionFor(&F->items[i]) == TA_NONE) continue;
+		old = PushAlpha(e);
+		Draw_TFixRow(Rect(x0, y + WP(10) * (1 - e), w, TOUR_FIX_H), &F->items[i], k++);
+		PopAlpha(old);
+		y += TOUR_FIX_H + TOUR_FIX_GAP;
 	}
-	return y + ((k + 1) / 2) * (ch + gap) + WP(18);
+	return y + WP(10);
 }
 
 // ---------------------------------------------------------------------------
@@ -246,11 +242,11 @@ static void TP_Send(void)
 	Sound_Play(QWL_SND_CONFIRM);
 }
 
-// A strip's button: its fixture's action (primary: the outermost; else the other one).
+// A cell's button: its fixture's action (primary: the lit one; else the other).
 static void TP_Act(int slot, qbool primary)
 {
 	const qwl_taction_t a = tp_card[slot].act;
-	if (QWL_API_TOutcome().busy > 0) return;   // (one at a time: the strip says SENDING)
+	if (QWL_API_TOutcome().busy > 0) return;   // (one at a time: the cell says SENDING)
 	if (a == TA_START && primary) TP_Open(TD_CHALLENGE, slot);
 	else if (a == TA_SCHEDULED && !primary) TP_Open(TD_CANCEL, slot);
 	else if (a == TA_JOIN && primary) { QWL_API_LobbyJoin(tp_card[slot].session); Sound_Play(QWL_SND_CONFIRM); }

@@ -4,7 +4,7 @@
 # from the live site by default (it has the data; QWL_FIXTURE_API to point
 # it elsewhere). A player, a clan, a match and a tournament are picked from
 # the listings. What needs a session (active games, friends, notifications,
-# the shop ...) is written by hand in api/ and left alone here; so are the
+# the shop, your pings ...) is written by hand in api/ and left alone here; so are the
 # answers a tournament's player gets (session_arranged, fixtures_play,
 # tourn_mine, challenges_mine), dumped from the backend's own test setup (a
 # fixture's lobby mid-veto, its challenges) by its serializer. Rerun when
@@ -20,6 +20,7 @@ pick() { python3 -c "import json,sys; d=json.load(open('$OUT/$1.json')); print($
 
 get "/api/leaderboard?mode=1on1&region=eu&limit=20" leaderboard
 get "/api/matches?limit=10&offset=0" matches
+get "/api/stats/players?mode=4on4&region=eu&sort=efficiency&order=desc&limit=10&offset=0" stats_players
 get "/api/season" season
 get "/api/seasons" seasons
 get "/api/season/maps" season_maps
@@ -67,3 +68,4 @@ get "/api/tournaments/$tourn/divisions/$div/standings" standings
 get "/api/tournaments/$tourn/divisions/$div/bracket" bracket
 get "/api/tournaments/$tourn/fixtures?stage=all" fixtures
 get "/api/tournaments/$tourn/teams" teams
+get "/api/tournaments/$tourn/leaderboard?division_id=0&sort=efficiency&order=desc&limit=10&offset=0" tourn_stats

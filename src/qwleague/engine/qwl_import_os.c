@@ -115,7 +115,10 @@ qbool QWLI_Share(const char *src, const char *dst)
 
 qbool QWLI_Exists(const char *path)
 {
-	return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND;   // (one it can't look at: there)
+	DWORD why;
+	if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return true;
+	why = GetLastError();
+	return why != ERROR_FILE_NOT_FOUND && why != ERROR_PATH_NOT_FOUND;   // (its folder not there: nor is it; one it can't look at: there)
 }
 
 qbool QWLI_MoveNew(const char *tmp, const char *dst)

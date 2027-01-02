@@ -1,5 +1,5 @@
 /*
-QWLeague screen — notifications, after Overwatch's: a panel that slides in
+QWLeague screen — notifications: a panel that slides in
 from the right edge over whatever page is up (the bell opens it), and toasts
 for what arrives while you're elsewhere.
 
@@ -27,6 +27,7 @@ qwl_toast <n> toasts the n-th example.
 */
 
 #include "qwl_menu.h"
+#include "qwl_update.h"
 
 #define NT_MOCK_N 7
 #define NT_ROWS   (QWL_NOTIF_MAX + NT_MOCK_N)
@@ -83,6 +84,7 @@ static const struct { const char *kind, *label, *icon; int tone; qbool asks; } n
 	{ "prac_challenge_expired",        "PRACTICE",      "icon-schedule", TONE_NEUTRAL, false },
 	{ "prac_aborted",                  "PRACTICE",      NULL,            TONE_LOSS,    false },
 	{ "match_invalidated",             "MATCH",         "icon-restart",  TONE_GOLD,    false },
+	{ "match_comment",                 "MATCH",         "icon-feedback", TONE_NEUTRAL, false },
 	{ "match_called_off",              "MATCH",         "icon-alert",    TONE_LOSS,    false },   // (told as it happens: no toast, Nt_Told)
 	{ "match_forfeit",                 "MATCH",         "icon-alert",    TONE_GOLD,    false },
 	{ "achievement_granted",           "ACHIEVEMENT",   "icon-star",     TONE_GOLD,    false },
@@ -197,11 +199,14 @@ static qbool Nt_Fresh(int id)
 }
 
 // Where a notification leads: a page in here, else the web (NT_WEB), else nowhere.
-typedef enum { NT_NOWHERE, NT_REPORT, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_LOBBY, NT_WEB } nt_dest_t;
+typedef enum {
+	NT_NOWHERE, NT_REPORT, NT_COMMENTS, NT_PROFILE, NT_TOURNAMENT, NT_SCHEDULE, NT_FRIENDS, NT_CHAT, NT_CUSTOM, NT_LOBBY, NT_WEB
+} nt_dest_t;
 
 static nt_dest_t Nt_Dest(const qwl_notif_t *n)
 {
 	if (!strcmp(n->kind, "match_invalidated")) return n->match_id > 0 ? NT_REPORT : NT_NOWHERE;
+	if (!strcmp(n->kind, "match_comment")) return n->match_id > 0 ? NT_COMMENTS : NT_NOWHERE;
 	if (!strcmp(n->kind, "achievement_granted")) return NT_PROFILE;
 	if (!strcmp(n->kind, "friend_request")) return NT_FRIENDS;
 	if (!strcmp(n->kind, "dm")) return n->peer_id ? NT_CHAT : NT_NOWHERE;
@@ -218,6 +223,7 @@ static void Nt_Follow(const qwl_notif_t *n)
 {
 	switch (Nt_Dest(n)) {
 		case NT_REPORT:     Page_Open(TAB_MATCH, va("%d", n->match_id)); break;
+		case NT_COMMENTS:   Page_Open(TAB_MATCH, va("%d comments", n->match_id)); break;
 		case NT_PROFILE:    Page_Go(TAB_PROFILE); break;
 		case NT_TOURNAMENT:   // (a challenge to you: INFORMATION, where YOUR MATCHES answers it)
 			if (!strcmp(n->kind, "tournament_challenge")) Page_Open(TAB_TOURN, va("%s information", n->tslug));
@@ -279,11 +285,16 @@ static float Nt_CardH(const qwl_notif_t *n, qbool wrap)
 	return max(h, NT_BADGE) + 2 * NT_PAD;
 }
 
+#define NT_DAYS_MAX 3650   // (a date further back, or none a number: this many days, an int whatever the server sent)
+
 // How many days before `today` (its midnight) `when` was, by your calendar:
-// 0 today, 1 yesterday...
+// 0 today, 1 yesterday... (NT_DAYS_MAX at most)
 static int Nt_DaysAgo(double when, double today)
 {
-	return when >= today ? 0 : (int)ceil((today - when) / 86400);
+	double days;
+	if (when >= today) return 0;
+	days = ceil((today - when) / 86400);
+	return days <= NT_DAYS_MAX ? (int)days : NT_DAYS_MAX;   // (NaN too: the comparison's false)
 }
 
 // Its section: what asks something of you, else when it came (today,
@@ -477,6 +488,25 @@ static void Nt_WatchCustom(void)
 		Notify_Problem("Custom game",
 		               !strcmp(o.removed, "closed") ? "The captain closed the Custom game." : "You were removed from the Custom game.");
 	nt_cl_removed_gen = o.removed_gen;
+}
+
+// A build that doesn't update itself and isn't the newest release: said when
+// that's known, and again each time you come into a lobby or a match, where
+// the others may be on another version. (After Nt_WatchLobby and
+// Nt_WatchCustom: their snapshots.)
+TRANSIENT static char  nt_build_said[41];   // the release last warned about...
+TRANSIENT static qbool nt_build_in;         // ...whether you were in a lobby or a match
+static void Nt_WatchBuild(void)
+{
+	qwl_update_status_t st;
+	qbool in = nt_lobby.status != QWL_CL_NONE || nt_mm.phase == QWL_MM_MATCH, came = in && !nt_build_in;
+	QWL_Update_Status(&st);
+	nt_build_in = in;
+	if (st.other[0] && (came || strcmp(st.other, nt_build_said))) {
+		Notify_Problem("This build isn't the newest release",
+		               va("%s is out, and this build doesn't update itself. The others may be on another version.", st.other));
+	}
+	strlcpy(nt_build_said, st.other, sizeof(nt_build_said));
 }
 
 // The feed: what came back with the examples (when they're in), newest
@@ -823,6 +853,7 @@ void Notify_Draw(float dt)
 	Nt_WatchCustom();   // ...and a custom game's word...
 	Nt_WatchChallenges();   // ...and a tournament's challenges to you...
 	Nt_WatchLobby();        // ...and a lobby that wouldn't have you
+	Nt_WatchBuild();        // ...and a build that isn't the newest release
 	if (!Side_Draw(&nt_side, dt, Nt_Panel)) Nt_Toasts(dt);   // (the toasts while it's shut)
 }
 
@@ -957,14 +988,14 @@ qbool SysMsg_Check(void)
 	return SysMsg_Up();
 }
 
-qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
+void Draw_SystemMessage(qwl_rect_t band, float x, float right)
 {
 	color_t tone;
 	qwl_text_t lt, mt = TBody(13, COL_WHITE);
 	qwl_rect_t cross, pill;
 	float cy = band.y + band.h / 2, pulse, tx;
 	SysMsg_Watch();
-	if (!SysMsg_Up()) return false;
+	if (!SysMsg_Up()) return;
 	tone = SysMsg_Tone(sm.level);
 	lt = TLabel(10, sm.level == QWL_SYSMSG_WARNING ? COL_INK : COL_WHITE);
 	lt.track = 0.25f;
@@ -982,7 +1013,6 @@ qbool Draw_SystemMessage(qwl_rect_t band, float x, float right)
 	UI_Region(HIT_NT_SMTEXT, Rect(tx, band.y, cross.x - 12 - tx, band.h));
 	if (UI_Hover() == HIT_NT_SMTEXT) UI_Tooltip(sm.text);
 	Draw_Cross(cross, HIT_NT_SMX, 1.0f);
-	return true;
 }
 
 qbool SysMsg_Click(int id)

@@ -49,7 +49,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #elif defined(__linux__)
 // Warning: this is different from mvdsv (no 64-bit check)
-	#ifdef __x86_64__
+	#if defined(__x86_64__) || defined(__aarch64__)
 		#define QW_PLATFORM	"Linux64"
 	#else
 		#define QW_PLATFORM	"Linux32"
@@ -77,8 +77,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define QW_CONFIGURATION	"Release"
 #endif
 
-// Note: for server mods to detect version, change VERSION_NUM below
+// Server mods read VERSION_NUM from world.impulse. Keep it in sync with VERSION_NUMBER.
 #define VERSION_NUMBER "3.7.0-dev"
+#define VERSION_NUM 3.7
 #define VERSION_MAX_LEN 32
 
 void CL_Version_f(void);
@@ -86,23 +87,15 @@ char *VersionString(void);
 char *VersionStringColour(void);
 char *VersionStringFull(void);
 
-void VersionCheck_Init(void);
-void VersionCheck_Shutdown(void);
-qbool VersionCheck_GetLatest(char dest[VERSION_MAX_LEN]);
+// QWLeague: VersionCheck_* gone (version.c)
 
-#ifndef SERVERONLY
 #define SERVER_NAME         "EZQUAKE"
-#else
-#define SERVER_NAME         "MVDSV"
-#endif
+#define SERVER_VERSION      VERSION_NUMBER
+#define SERVER_FULLNAME     "ezQuake Server"
+#define SERVER_HOME_URL     "https://ezquake.com"
 
 // MVDSV compatibility
 #define	QW_VERSION			"2.40"
-#define SERVER_VERSION      "0.34-beta"
-#define SERVER_VERSION_NUM  0.33
-#define SERVER_FULLNAME     "MVDSV: MultiView Demo SerVer"
-#define SERVER_HOME_URL     "https://mvdsv.deurk.net"
-#define VERSION_NUM         3.6
 #define BUILD_DATE          __DATE__ ", " __TIME__
 #define GIT_COMMIT          ""
 

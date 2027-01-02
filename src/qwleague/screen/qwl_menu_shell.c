@@ -1,6 +1,6 @@
 /*
 QWLeague screen — the shell: backdrop, top bar with PLAY, the sub-bar, the
-queue box, the offline strip, footer hints.
+queue box, the offline strip, the footer; quitting, asked first.
 */
 
 #include "qwl_match.h"
@@ -12,6 +12,9 @@ queue box, the offline strip, footer hints.
 #define TB_TAB_OVER 13
 #define TB_TAB_H    (TB_H + 2 * TB_TAB_OVER)
 #define TB_TAB_Y    (TB_Y - TB_TAB_OVER)
+#define TB_PAUSED_PX   13   // matchmaking paused: PAUSED under PLAY this size...
+#define TB_PAUSED_LIFT 9    // ...PLAY lifted this much for it...
+#define TB_PAUSED_GAP  8    // ...PAUSED this far under PLAY's foot
 
 #define TB_HOME_WASH     0.16f   // the HOME block off its page: the accent washed over the bar this much (a nav cell's hover)...
 #define TB_HOME_WASH_HOT 0.30f   // ...under the pointer this much (an open cell's)
@@ -22,8 +25,9 @@ queue box, the offline strip, footer hints.
 #define TB_HOME_W SUBNAV_X                // the home block (the sub-bar starts at its edge)
 #define NAV_PX    19                      // the nav's type
 #define TB_AVATAR 40                      // your avatar on the bar, in a square cell the bar's height (even room round it)
-#define TB_GEAR_W 62                      // the account cluster's cells: settings...
-#define TB_CELL_W 58                      // ...the patch notes, the friends, the bell
+#define TB_QUIT_W 50                      // the account cluster's cells (this wide the nav's labels fit whole at 16:9): quit...
+#define TB_GEAR_W 50                      // ...settings...
+#define TB_CELL_W 48                      // ...the patch notes, the friends, the bell
 #define TB_ICON   22                      // ...their icons (the friends' a little bigger)
 #define TB_ICON_PALS 24
 #define TB_NAV_END 30                     // the nav stops this short of PLAY's wing end and of the account cluster
@@ -42,6 +46,8 @@ static const qwl_nav_t nav_items[] = {
 	{ "RECENT GAMES", "RECENT", TAB_RECENT }, { "SCHEDULE", "SCHEDULE", TAB_SCHEDULE }, { "CLIPS", "CLIPS", TAB_CLIPS },
 };
 #define NAV_GAP 40
+#define NAV_DOT 3      // a page's live dot (its radius), in the gap after the label: the nav never moves for it...
+#define NAV_DOT_LO 115 // ...breathing from this alpha up to opaque, as the site's
 
 // How many of the nav's first items the left wing holds within `room`.
 static int NavLeftCount(float room)
@@ -124,7 +130,8 @@ void Draw_BackdropFade(float y0, float y1, float y2)
 // One nav label, left edge at x, its cell reaching `pad` either side (so the
 // cells of a group meet); returns its width. Under the pointer its cell
 // fills with a soft wash of the accent; the open page's, stronger, an accent
-// border along its foot.
+// border along its foot. A page with something on now (its `live`) has a
+// live dot after it.
 static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, float pad)
 {
 	qwl_text_t t = THead(NAV_PX, COL_FG);
@@ -134,10 +141,11 @@ static float Draw_NavLabel(const qwl_nav_t *it, const char *label, float x, floa
 	t.track = 0.06f;
 	t.color = it->tab < 0 ? COL_FG_FAINT : (active || k > 0.5f) ? COL_WHITE : COL_FG;
 	w = UI_TextWidth(t, label);
-	cx = x - pad;   // its cell: the band's height, after Overwatch's
+	cx = x - pad;   // its cell: the band's height
 	cw = w + 2 * pad;
 	UI_NavCell(Rect(cx, TB_Y, cw, TB_H), HIT_TAB0 + it->tab, active, k);
 	UI_TextBox(Rect(x, TB_Y, w, TB_H), t, HA_LEFT, VA_MIDDLE, label);
+	if (Page_Live(it->tab)) UI_Circle(x + w + pad / 2, TB_Y + TB_H / 2.0f, NAV_DOT, UI_Pulse(QWL_HEX_WIN, NAV_DOT_LO));
 	if (it->tab >= 0) {
 		UI_Region(HIT_TAB0 + it->tab, Rect(cx, TB_Y, cw, TB_H));
 	}
@@ -183,16 +191,22 @@ static void Draw_CountPill(qwl_rect_t cell, int n, color_t c)
 }
 
 // The account cluster, laid right to left from the bar's right edge:
-// settings, the avatar, the patch notes, the friends, then the bell, each in
-// a cell on the bar itself. Each a nav cell like the nav's labels (the wash
+// quit, settings, the avatar, the patch notes, the friends, then the bell, each
+// in a cell on the bar itself. Each a nav cell like the nav's labels (the wash
 // under the pointer, the flash as it's pressed, the open one's filled, its
 // border growing along its foot). Returns where it begins.
 static float Draw_Account(void)
 {
 	qwl_rect_t row = Rect(0, TB_Y, CW, TB_H);
-	qwl_rect_t gear = RCutRight(&row, TB_GEAR_W, 0), av = RCutRight(&row, TB_H, 0), notes = RCutRight(&row, TB_CELL_W, 0), pals = RCutRight(&row, TB_CELL_W, 0), bell = RCutRight(&row, TB_CELL_W, 0);
+	qwl_rect_t quit = RCutRight(&row, TB_QUIT_W, 0), gear = RCutRight(&row, TB_GEAR_W, 0), av = RCutRight(&row, TB_H, 0);
+	qwl_rect_t notes = RCutRight(&row, TB_CELL_W, 0), pals = RCutRight(&row, TB_CELL_W, 0), bell = RCutRight(&row, TB_CELL_W, 0);
 	qbool on;
 	int n;
+
+	UI_NavCell(quit, HIT_QUIT, false, UI_HoverK(HIT_QUIT));
+	UI_Pic(RCentered(quit, TB_ICON, TB_ICON), "icon-power", UI_Hover() == HIT_QUIT ? 1.0f : 0.75f);
+	if (UI_Hover() == HIT_QUIT) UI_Tooltip("QUIT");
+	UI_Region(HIT_QUIT, quit);
 
 	on = tab == TAB_SETTINGS || tab == TAB_SETUP;
 	UI_NavCell(gear, HIT_SETTINGS, on, UI_HoverK(HIT_SETTINGS));
@@ -237,7 +251,7 @@ static float Draw_Account(void)
 #define IM_DOT       7       // the red dot's radius
 static void Draw_PlayInMatch(qwl_rect_t plate)
 {
-	qbool off = Match_RejoinLeft() >= 0;
+	qbool off = Match_Left();
 	const char *what = off ? "REJOIN" : "IN MATCH";
 	qwl_text_t t = THead(34, COL_WHITE);
 	float pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * 7.0), tw, x, cy = plate.y + plate.h / 2 - 2;
@@ -373,7 +387,7 @@ static void MainBar_Home(void)
 }
 
 // PLAY calling, while you're neither on it nor searching: its light radiating
-// sideways along the band (like Overwatch's) — copies of its blurred outline
+// sideways along the band — copies of its blurred outline
 // growing outward from its centre and fading, each softer than the spacing
 // between them, so it reads as one continuous outflow; a steady core so the
 // edge never goes dark between copies, and a glow round it all.
@@ -442,8 +456,24 @@ static void MainBar_Plate(qwl_rect_t tabr, const qwl_playtab_t *P)
 	}
 }
 
+// PLAY with PAUSED (gold, its pause before it) under it: an admin has paused
+// matchmaking.
+static void Draw_PlayPaused(qwl_rect_t tabr)
+{
+	qwl_text_t t = THead(46, COL_WHITE), g = TLabel(TB_PAUSED_PX, COL_GOLD);
+	float cap = UI_CapHeight(g), ic = cap * 1.2f, gap = cap * 0.5f, w, x, y;
+	t.track = 0.04f;
+	g.track = 0.3f;
+	UI_TextBox(Rect(tabr.x, tabr.y - TB_PAUSED_LIFT, tabr.w, tabr.h - 4), t, HA_CENTER, VA_MIDDLE, "PLAY");
+	w = ic + gap + UI_TextWidth(g, "PAUSED");
+	x = tabr.x + (tabr.w - w) / 2;
+	y = tabr.y + (tabr.h - 4) / 2 + UI_CapHeight(t) / 2 - TB_PAUSED_LIFT + TB_PAUSED_GAP;
+	UI_PicTint(Rect(x, y + cap / 2 - ic / 2, ic, ic), "icon-pause", COL_GOLD, 1.0f);
+	UI_TextAt(x + ic + gap, y, g, "PAUSED");
+}
+
 // What's on the tab: MATCH FOUND (white as it lights, cooling), IN MATCH /
-// REJOIN, the search's spinner, else PLAY.
+// REJOIN, the search's spinner, PLAY (PAUSED under it while matchmaking is).
 static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 {
 	if (P->found && Match_FoundAge() >= 0) {
@@ -457,6 +487,7 @@ static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 	}
 	else if (P->ingame) Draw_PlayInMatch(tabr);
 	else if (P->queued) Draw_PlayQueueing(tabr);   // searching: what's happening and the time, in PLAY's place
+	else if (Match_Paused()) Draw_PlayPaused(tabr);
 	else {
 		qwl_text_t t = THead(46, COL_WHITE);
 		t.track = 0.04f;
@@ -465,7 +496,7 @@ static void MainBar_Word(qwl_rect_t tabr, const qwl_playtab_t *P)
 }
 
 /*
-Top bar, after Overwatch's: a black strip, then a flat dark band in two
+Top bar: a black strip, then a flat dark band in two
 wings, ending square and sharp either side of the black the PLAY tab stands
 in, the tab over and under the band (its corners a card's). Home block at the
 far left, nav in the left wing, account cluster in the right wing with the
@@ -488,6 +519,7 @@ static void Draw_MainBar(float in)
 	P.ingame = Match_QueueState() == Q_INGAME;                                 // ...in your match: not searching, the spinner's not its
 	P.found = P.queued && !P.ingame && Match_QueueState() != Q_SEARCHING;      // ...a match found, on its way to it (the ready check, the lobby): lit green
 	P.pulse = 0.5f + 0.5f * (float)sin(UI_AnimTime() * PULSE_W);
+	Match_WatchPaused();   // (PAUSED under PLAY, whichever page)
 
 	MainBar_Band(wing_l, wing_r, P.pulse);
 	UI_Preload("topbar-play-hot");   // (the lit plate loading ahead of the first hover: it never shows black)
@@ -540,20 +572,22 @@ static void Draw_OwnBar(const qwl_navtabs_t *own, float in)
 	const char *labels[16], *icons[16];
 	qbool back_hot = UI_Hover() == HIT_BACK;
 	qwl_rect_t home = Rect(0, TB_Y, TB_HOME_W, TB_H);
-	int n = NavTabsGather(own, labels, icons);
+	int n = NavTabsGather(own, labels, icons), badges[16], i;
+	for (i = 0; i < n; i++) badges[i] = own->badge ? own->badge(i) : 0;
 
 	UI_Pic(BarBand(), "topbar-band", 1.0f);
 	UI_Pic(home, back_hot ? "topbar-home-hot" : "topbar-home", 1.0f);
 	UI_PicTint(RCentered(ROffset(home, back_hot ? -2 : 0, 0), TB_ICON, TB_ICON), "icon-chevron-left", COL_WHITE, 1.0f);
 	UI_Region(HIT_BACK, home);
 	Draw_Account();
+	UI_NavTabsBadges(badges);
 	UI_NavTabs(Rect(TB_HOME_W, TB_Y, 0, TB_H), NAV_PX, NAV_GAP / 2, labels, icons, n, own->selected ? own->selected() : 0, HIT_TOPNAV0, in);
 }
 
 // The queue, while you're in one, on every page: a box at the foot of the
 // screen, in the middle (on PLAY where its hint sat). On top how long you've
 // waited and what's happening, and while searching its button: CANCEL (a
-// match found is the ready modal's, Ready_Draw; out of its stalled way in,
+// match found is the ready modal's, Ready_Draw; stepped out of its way in,
 // RETURN to it). Under that every queue you're in, a row each, in its mode's
 // colour: the box grows up as you add one. It rises in as you queue and
 // sinks away as you leave. A series over with you still in its voice, the
@@ -575,7 +609,7 @@ TRANSIENT static struct {
 	float k;               // how far in
 	double last;           // drawn then (UI_Now)
 	qwl_qstate_t shown;    // what it says (kept while it sinks away)...
-	double clock;          // ...the time it shows...
+	double clock;          // ...the time it shows (-1: none to show)...
 	int rows;              // ...and how many queues it lists
 	qbool gg;              // ...or (idle) the series over, its voice's minute after
 } qbox = { 0, 0, Q_IDLE, 0, 0, false };
@@ -585,7 +619,7 @@ static const char *Qb_InGame(void)
 {
 	int mn, a, b;
 	qwl_ktx_t ph = Match_GamePhase(&mn, &a, &b);
-	if (Match_RejoinLeft() >= 0) return "LEFT  -  REJOIN";
+	if (Match_Left()) return "LEFT  -  REJOIN";
 	return ph == KTX_WARMUP ? "WARMUP" : ph == KTX_COUNTDOWN ? "COUNTDOWN" : ph == KTX_LIVE ? va("LIVE  -  %d MIN LEFT  -  %d : %d", mn, a, b) : "IN MATCH";
 }
 
@@ -648,7 +682,12 @@ void Draw_QueueBox(void)
 
 	qbox.k = UI_Ease(qbox.k, s != Q_IDLE || gg >= 0 ? 1.0f : 0.0f, (float)bound(0, now - qbox.last, 0.1), 12.0f);
 	qbox.last = now;
-	if (s != Q_IDLE) { qbox.shown = s; qbox.gg = false; qbox.clock = Match_RejoinLeft() >= 0 ? Match_RejoinLeft() : Match_QueueClock(); qbox.rows = n; }
+	if (s != Q_IDLE) {
+		qbox.shown = s;
+		qbox.gg = false;
+		qbox.clock = Match_Left() ? Match_RejoinLeft() : Match_QueueClock();
+		qbox.rows = n;
+	}
 	else if (gg >= 0) { qbox.shown = Q_IDLE; qbox.gg = true; qbox.clock = gg; qbox.rows = 0; }
 	qbox_r.h = 0;
 	if (qbox.k < 0.01f || (qbox.shown == Q_IDLE && !qbox.gg)) return;
@@ -664,10 +703,10 @@ void Draw_QueueBox(void)
 	// the head: the time (found: left to ready up), what's happening, the button
 	kt.track = 0.3f;
 	nt.track = 0.25f;
-	if (s == Q_INGAME && Match_RejoinLeft() >= 0) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
-	UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
+	if (Match_Left()) tt.color = COL_LOSS;   // left the match: the time to rejoin it, in red
+	if (qbox.clock >= 0) UI_TextBox(Rect(r.x + QB_PAD, r.y, 0, QB_HEAD), tt, HA_LEFT, VA_MIDDLE, FmtClock(qbox.clock));
 	{
-		float x = r.x + QB_PAD + UI_TextWidth(tt, "00:00") + 16, o, pk;
+		float x = r.x + QB_PAD + (qbox.clock >= 0 ? UI_TextWidth(tt, "00:00") + 16 : 0), o, pk;
 		qbool pinging = qbox.shown == Q_SEARCHING && Match_Pinging(&pk);   // (the search's first second or two: your ping to the servers)
 		cap = UI_CapHeight(kt);
 		o = PushAlpha(qbox.shown == Q_SEARCHING ? 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(UI_AnimTime() * 4.2)) : 1.0f);
@@ -773,36 +812,11 @@ void Draw_OfflineStrip(float dt)
 	PopAlpha(old);
 }
 
-// DISCONNECT while on your match's server: a first press asks (LEAVE
-// MATCH?), a second within DC_SURE_S leaves — one stray click mid-match isn't
-// a forfeit. Anywhere else, at once.
-#define DC_SURE_S 3.0
-TRANSIENT static double dc_asked;   // asked since (UI_Now; 0: not)
-
-static qbool Footer_Asking(void)
-{
-	return dc_asked && UI_Now() - dc_asked < DC_SURE_S && Match_OnServer();
-}
-
-qbool Footer_Disconnect(void)
-{
-	if (!Match_OnServer() || Footer_Asking()) { dc_asked = 0; return true; }
-	dc_asked = UI_Now();
-	return false;
-}
-
-// In a game (SET UP MY QUAKE's own preview game isn't one): the footer offers
-// the way back to it.
-static qbool Footer_InGame(void)
-{
-	return cls.state >= ca_connected && !QWL_Host_PreviewMapName();
-}
-
 TRANSIENT static qbool foot_up;   // the footer up this frame (Footer_Update)
 
 void Footer_Update(void)
 {
-	foot_up = Footer_InGame() || SysMsg_Check();
+	foot_up = SysMsg_Check();
 }
 
 qbool Footer_Needed(void)
@@ -815,36 +829,92 @@ float Footer_H(void)
 	return foot_up ? FOOT_H : 0;
 }
 
-void Draw_FooterHints(const char *hint)
+void Draw_Footer(void)
 {
-	qwl_rect_t foot = Rect(40, PAGE_BOTTOM, CW - 80, FOOT_H), band = Rect(0, PAGE_BOTTOM, CW, FOOT_H), r = foot, dc, rs;
-	qwl_text_t t = TBody(11, COL_FG_DIM), l = TLabel(8, COL_WIN), sv = TBody(11, COL_FG_2);
-	qbool ingame = Footer_InGame(), said;
-	float sw = 0, lw = 0, words = foot.x + foot.w;   // in a game: its words' widths; where the left's words must stop
-	l.track = 0.3f;
-	if (ingame) {   // the in-game block on the right, laid out first: the broadcast stops short of it
-		dc = RCutRight(&r, 120, 8); rs = RCutRight(&r, 120, 18);
-		sw = UI_TextWidth(sv, cls.servername);
-		lw = UI_TextWidth(l, "IN GAME");
-		words = r.x + r.w - sw - 12 - lw - 9 - 3 - 24;   // the dot's left edge, then air
+	Draw_SystemMessage(Rect(0, PAGE_BOTTOM, CW, FOOT_H), 40, CW - 40);
+}
+
+// ---------------------------------------------------------------------------
+// quitting: asked first (the top bar's button, ESC on HOME)
+
+#define QT_W    WP(460)   // its card this wide...
+#define QT_PX   WP(15)    // ...its words this big, their lines this tall
+#define QT_LINE WP(22)
+#define QT_GONE 0.5       // seconds not drawn (signed out, in the game): the question's gone, not waiting there for you
+TRANSIENT static struct { qbool up; float k; double drawn; } quit_ask;   // asked; how far in; last drawn (curtime)
+
+// What quitting does to what you're in the middle of (a match on is kept for
+// you a while: the client offers REJOIN as it starts).
+static const char *Quit_Says(void)
+{
+	switch (Match_QueueState()) {
+		case Q_IDLE:       break;
+		case Q_SEARCHING:  return "You're searching for a match. Quitting ends the search.";
+		case Q_FOUND:
+		case Q_READY:
+		case Q_CONNECTING:
+		case Q_LOBBY:      return "Your match is about to start. Quitting leaves the others waiting for you.";
+		case Q_INGAME:     return "You're in a match. Quitting leaves it: start QWLeague again right away to rejoin.";
 	}
-	// a ground of its own: scrolling pages pass under it
-	UI_Fill(band, QWL_RGB(QWL_HEX_BAND, 235));
-	UI_Pic(Rect(0, PAGE_BOTTOM, CW, 2), "line-fade", 0.6f);
-	// the site's broadcast, while it's up, is the footer: all of it but the in-game block
-	said = Draw_SystemMessage(band, foot.x, words);
-	if (!said) UI_TextBox(foot, t, HA_LEFT, VA_MIDDLE, hint ? hint : "ESC  back");   // the page's keys (qwl_page_t.hint)
-	if (ingame) {
-		// in a game: this screen is the in-game menu too — say where, offer the way back
-		dc = RInsetXY(dc, 0, 5); rs = RInsetXY(rs, 0, 5);
-		UI_Button(HIT_DISCONNECT, dc, Footer_Asking() ? BTN_DANGER : BTN_MUTED, Footer_Asking() ? "LEAVE MATCH?" : "DISCONNECT", 0);
-		UI_Button(HIT_RESUME, rs, BTN_PRIMARY, "RESUME", 0.15f);
-		UI_TextBox(r, sv, HA_RIGHT, VA_MIDDLE, cls.servername);
-		UI_TextBox(Rect(r.x, r.y, r.w - sw - 12, r.h), l, HA_RIGHT, VA_MIDDLE, "IN GAME");
-		UI_Circle(r.x + r.w - sw - 12 - lw - 9, r.y + r.h / 2, 3, COL_WIN);
+	return "QWLeague closes and you're back at your desktop.";
+}
+
+static qbool Quit_Asking(void)
+{
+	return quit_ask.up && curtime - quit_ask.drawn < QT_GONE;
+}
+
+void Quit_Ask(void)
+{
+	quit_ask.up = true;
+	quit_ask.drawn = curtime;
+	Sound_Play(QWL_SND_TICK);
+}
+
+void Quit_Draw(float dt)
+{
+	static const qwl_dialog_btn_t btn[] = { { HIT_QUIT_YES, "QUIT", BTN_PRIMARY }, { HIT_QUIT_NO, "CANCEL", BTN_MUTED } };
+	qwl_text_t t = TBody(QT_PX, COL_FG_2);
+	const char *say = Quit_Says();
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	if (curtime - quit_ask.drawn >= QT_GONE) {
+		quit_ask.up = false;
+		quit_ask.k = 0;
 	}
-	else if (!said) {
-		t.color = COL_FG_FAINT;
-		UI_TextBox(foot, t, HA_RIGHT, VA_MIDDLE, va("%s  -  %s", Me_Now()->username, QWL_API_Host()));
+	quit_ask.drawn = curtime;
+	quit_ask.k = UI_Ease(quit_ask.k, quit_ask.up ? 1.0f : 0.0f, dt, 12.0f);
+	if (quit_ask.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = QT_W;
+	d.h = UI_ParagraphHeight(t, QT_W - 2 * DIALOG_PAD, QT_LINE, say);
+	d.kicker = "QWLEAGUE";
+	d.title = "QUIT THE GAME?";
+	d.tone = COL_ACCENT;
+	d.shade = d.close = HIT_QUIT_NO;
+	d.btn = btn;
+	d.n_btn = (int)(sizeof(btn) / sizeof(btn[0]));
+	room = Dialog_Begin(&d, quit_ask.k);
+	UI_Paragraph(room.x, room.y, t, room.w, QT_LINE, say);
+	Dialog_End();
+}
+
+qbool Quit_Click(int id)
+{
+	if (id == HIT_QUIT) Quit_Ask();
+	else if (id == HIT_QUIT_NO) {
+		quit_ask.up = false;
+		Sound_Play(QWL_SND_BACK);
 	}
+	else if (id == HIT_QUIT_YES) Host_Quit();   // (not the quit command: cl_confirmquit would have it ask again)
+	else return false;
+	return true;
+}
+
+qbool Quit_Key(int key)
+{
+	if (!Quit_Asking() || key == K_MOUSE1 || key == K_MOUSE2) return false;
+	if (key == K_ESCAPE || key == K_BACKSPACE) Quit_Click(HIT_QUIT_NO);
+	else if (key == K_ENTER) Quit_Click(HIT_QUIT_YES);
+	return true;   // (the question up has the keys)
 }

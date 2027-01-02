@@ -45,6 +45,9 @@ EXE=build-mingw64-x64-cross/Release/ezquake.exe
 # our own art: a game folder's qwleague/ (qwl_pack.c), loose here; the package packs it into pk3s
 ART=qwleague
 DIST_ART=dist/qwleague/$ART
+# cmake found before the PATH below drops ~/.local/bin (where a newer one may
+# live): CMakePresets.json's version 6 needs cmake 3.25 or newer.
+CMAKE="${QWL_CMAKE:-$(command -v cmake)}"
 # ~/.local/bin/zip is a stub on this box; keep vcpkg away from it.
 export PATH="$(echo "$PATH" | tr ':' '\n' | grep -v "$HOME/.local/bin$" | paste -sd:)"
 export VCPKG_BINARY_SOURCES=clear VCPKG_FEATURE_FLAGS=-binarycaching VCPKG_DISABLE_METRICS=1
@@ -68,7 +71,7 @@ step_assets()  {
 		"$PY" tools/qwl_assets.py "$WEB/frontend/static" "$d" --scale "${QWL_SCALE:-3}"
 	done
 }
-step_build()   { cmake --build --preset mingw64-x64-cross-release 2>&1 | grep -E "error|warning: .*qwl|FAILED|Linking" || true; [ -f "$EXE" ]; }
+step_build()   { "$CMAKE" --build --preset mingw64-x64-cross-release 2>&1 | grep -E "error|warning: .*qwl|FAILED|Linking" || true; [ -f "$EXE" ]; }
 # The art committed in assets/qwleague (icons, models ...) into the game folder,
 # only what's newer there: a pull that brought new art shows it without a
 # full bake (art already on screen that changed reloads with qwl_reload).
@@ -109,11 +112,11 @@ hot_ui() {
 	(
 		cd "$MIRROR"
 		while IFS= read -r c; do
-			case "$c" in *"-shared -o"*) continue ;; esac
+			case "$c" in *" -shared "*) continue ;; esac   # the link: after them all
 			bash -c "$c" &
 		done < cmds
 		for p in $(jobs -p); do wait "$p" || ok=1; done
-		[ $ok = 0 ] && bash -c "$(grep -e '-shared -o' cmds)"
+		[ $ok = 0 ] && bash -c "$(grep -e ' -shared ' cmds)"
 	) > "$MIRROR/build.log" 2>&1 || ok=1
 	grep -E "error|warning: " "$MIRROR/build.log" | grep -v "Warray-bounds" | sed "s#$MIRROR/src/#src/#"
 	[ $ok = 0 ] || { echo "!! build failed — the client keeps the last good UI"; return 1; }
@@ -123,7 +126,7 @@ hot_ui() {
 step_ui() { sync_art; hot_ui && echo "qwl_ui.dll rebuilt: the running dev client swaps it in"; }
 step_hot() {
 	sync_art
-	cmake --build --preset mingw64-x64-cross-release --target ezquake-hot qwl_ui 2>&1 | grep -E "error|undefined|FAILED" || true
+	"$CMAKE" --build --preset mingw64-x64-cross-release --target ezquake-hot qwl_ui 2>&1 | grep -E "error|undefined|FAILED" || true
 	if powershell.exe -NoProfile -Command "if (Get-Process ezquake-hot -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
 		echo "dev client already running"
 	else

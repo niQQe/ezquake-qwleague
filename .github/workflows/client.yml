@@ -1,20 +1,32 @@
 # The QWLeague client's CI: what tools/qwl_dev.sh does before a push, on
-# every push. Windows (the target, cross-built as on our machines) with the
-# review checks over what the push changed; Linux, which catches what only
+# every pull request and every push to dev, master and release/** (any other
+# branch: by hand, workflow_dispatch). Windows (the target, cross-built as on
+# our machines) with the review checks over what the push changed; Linux, which catches what only
 # its headers show; the tests under the sanitizers; and the parsers fuzzed
-# by libFuzzer, a minute each per push and ten each night.
+# by libFuzzer, a minute each per push and ten each night. Then, once all of
+# it passed, a release (the job at the end): a push to dev publishes to the
+# dev API, a merge into master to prod.
 name: client
 
+# A pull request from a fork runs the builds and tests alone, without a secret:
+# never pull_request_target here, which would hand its code ours.
 on:
   push:
-    branches: ['**']
+    branches: [dev, master, 'release/**']
+  pull_request:
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * *'   # the long fuzz run
 
+# A newer push cancels the branch's older run (its release would be stale), but
+# only its own kind: the nightly fuzz run (which GitHub may start hours late)
+# and a push's run never cancel each other, or the push would go unreleased.
 concurrency:
-  group: client-${{ github.ref }}
+  group: client-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -25,7 +37,7 @@ jobs:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite
       VCPKG_DISABLE_METRICS: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           submodules: true
           fetch-depth: 0
@@ -36,7 +48,7 @@ jobs:
       - name: vcpkg's version
         run: echo "VCPKG_SHA=$(git rev-parse HEAD:vcpkg)" >> "$GITHUB_ENV"
       - name: vcpkg's packages, from the cache when they haven't changed
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: .vcpkg-cache
           key: vcpkg-mingw-${{ env.VCPKG_SHA }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/**') }}
@@ -50,22 +62,33 @@ jobs:
           set -o pipefail
           cmake --build --preset mingw64-x64-cross-release --target ezquake ezquake-hot qwl_ui 2>&1 | tee build.log
           if grep -E 'src/qwleague/.*warning' build.log; then echo "warnings in our code"; exit 1; fi
+      - name: Upstream (QW-Group's ezQuake), so the checks tell its merged code from ours
+        run: |
+          git remote add upstream https://github.com/QW-Group/ezquake-source.git
+          git fetch --no-tags -q upstream master
       - name: Review checks, over what the push changed
         run: |
           base="${{ github.event.before }}"
           if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=HEAD~1; fi
           QWL_CHECK_BASE="$base" python3 tools/qwl_check.py
-      - uses: actions/upload-artifact@v4
+      - name: Setup (the installer), for this branch's API
+        run: tools/setup/build.sh --api ${{ github.ref_name == 'master' && 'https://qwleague.com' || 'https://dev.qwleague.com' }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: qwleague-client-win64
           path: build-mingw64-x64-cross/Release/ezquake.exe
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: qwleague-setup-win64
+          path: dist/QWLeague-Setup.exe
           retention-days: 14
 
   linux:
     name: Linux
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
-    container: debian:testing
+    container: public.ecr.aws/docker/library/debian:testing   # (Docker Hub turns shared runners away: 429)
     steps:
       - name: Packages
         run: |
@@ -74,7 +97,7 @@ jobs:
             libcurl4-openssl-dev libexpat1-dev libfreetype-dev libjansson-dev libjpeg-dev libminizip-dev libpcre2-dev \
             libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev
           git config --global --add safe.directory "$PWD"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           submodules: true
       - name: Build
@@ -85,13 +108,15 @@ jobs:
   # The Linux client as an AppImage (tools/package-linux.sh), built on Debian
   # stable: its glibc (2.36) is the oldest it runs with as it is, and an older
   # one gets the build's own. Without our art (it isn't in the repo): the
-  # packaging checked on every push, nothing to play yet.
+  # release's AppImage, which carries none (its first start fetches the art).
+  # With the Quake we ship (release/pinned.json's id1/, from the bucket by its
+  # sha256): without pak0.pak the client can't start, so never reaches the fetch.
   appimage:
     name: Linux AppImage
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     container:
-      image: debian:bookworm
+      image: public.ecr.aws/docker/library/debian:bookworm
       options: --privileged
     steps:
       - name: Packages
@@ -99,29 +124,62 @@ jobs:
           apt-get -qq update
           apt-get -qq install --no-install-recommends build-essential ca-certificates cmake curl file git ninja-build \
             libcurl4-openssl-dev libexpat1-dev libfreetype-dev libjansson-dev libjpeg-dev libminizip-dev libpcre2-dev \
-            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev
+            libpng-dev libsdl2-dev libsndfile1-dev libspeex-dev libspeexdsp-dev libopus-dev libavif-dev python3
           git config --global --add safe.directory "$PWD"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           submodules: true
       - name: Build
         run: |
           cmake --preset dynamic
           cmake --build --preset dynamic-release
+      - name: The Quake we ship
+        run: |
+          mkdir -p dist/quake/id1
+          python3 -c 'import json; [print(p["sha256"] + "  " + p["path"])
+            for p in json.load(open("release/pinned.json")) if p["path"].startswith("id1/")]' > dist/quake/id1.sha256
+          while read -r sha path; do
+            curl -fsSL --retry 3 "https://dl.qwleague.com/files/$sha" -o "dist/quake/$path"
+          done < dist/quake/id1.sha256
+          cd dist/quake && sha256sum -c id1.sha256
       - name: Package
         run: tools/package-linux.sh
-      - uses: actions/upload-artifact@v4
+      # the libraries the AppImage bundles, by their Debian sources' names and
+      # versions (KEY: the same ones, the same key); their sources fetched only
+      # when the bucket hasn't got that key's yet (the release job puts them)
+      - name: The bundled libraries' sources (the LGPL's offer)
+        run: |
+          tools/linux/lib-sources.sh dist/qwleague-libs-x86_64.txt dist/libs-linux
+          key=$(cat dist/libs-linux/KEY)
+          if ! curl -sfI "https://dl.qwleague.com/source/libs-linux-x86_64-$key.tar" > /dev/null; then
+            sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+            apt-get -qq update
+            tools/linux/lib-sources.sh dist/qwleague-libs-x86_64.txt dist/libs-linux --fetch
+            tar -cf dist/libs-linux/libs.tar -C dist/libs-linux SOURCES src
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
-          name: QWLeague-x86_64-AppImage-no-art
-          path: dist/QWLeague-x86_64.AppImage
-          retention-days: 7
+          name: qwleague-client-linux-x86_64
+          path: |
+            dist/qwleague-client-linux-x86_64/QWLeague.AppImage
+            dist/qwleague-client-linux-x86_64/LICENSE.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: qwleague-linux-x86_64-kept   # (what the release keeps beside it: the libraries' sources, the unstripped exe)
+          path: |
+            dist/libs-linux/KEY
+            dist/libs-linux/libs.tar
+            build-dynamic/Release/ezquake-linux-x86_64
+          if-no-files-found: error
+          retention-days: 14
 
   tests:
     name: Tests (sanitizers)
     runs-on: ubuntu-24.04
     if: github.event_name != 'schedule'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Packages
         run: |
           sudo apt-get -qq update
@@ -133,7 +191,7 @@ jobs:
     name: Fuzzing (libFuzzer)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Packages
         run: |
           sudo apt-get -qq update
@@ -144,8 +202,132 @@ jobs:
         run: tools/tests/run.sh
       - name: What it found, if anything
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: fuzz-crashes
           path: ~/.cache/qwl-tests/crash-*
           if-no-files-found: ignore
+
+  # A release, once all of the above passed, of what it built: a push to dev
+  # publishes to the dev API, a merge into master to prod (the repository
+  # variable QWL_RELEASE_PROD 'on': off till prod's API is set up). Each
+  # branch's GitHub environment holds its API (vars.QWL_API), release secret
+  # and the bucket's key, and takes no other branch. What isn't in the repo (our
+  # art, the shareware pak0.pak) is pinned in release/pinned.json
+  # (tools/qwl_release.py --pin); the exe and the AppImage are this run's.
+  # The installer (tools/setup) and the AppImage go to the bucket too, at a
+  # fixed address: setup/QWLeague-Setup.exe and setup/QWLeague-x86_64.AppImage
+  # (prod), the same under setup/dev/ (dev). The source each is built from,
+  # the GPL's offer, goes first, at source/<commit>.tar.gz: the code and its
+  # build, qwprot's protocol.h (a submodule) in it and the submodules' commits
+  # named (SUBMODULES.txt); not the big art (the models in
+  # assets/qwleague/progs, the art and sound sources in tools/art and
+  # tools/sounds): it isn't the program's source, and ships as it is. Beside
+  # it the libraries' sources, the LGPL's (source/libs-<platform>-<key>.tar,
+  # once per their versions: LIBRARIES.txt in ours names them), and the
+  # programs unstripped (symbols/<commit>/: a crash's address named).
+  # QWLEAGUE.md's Updates says the rest.
+  release:
+    name: Release to ${{ github.ref_name == 'master' && 'prod' || 'dev' }}
+    needs: [windows, linux, appimage, tests, fuzz]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref_name == 'dev' || (github.ref_name == 'master' && vars.QWL_RELEASE_PROD == 'on'))
+    runs-on: ubuntu-24.04
+    environment: ${{ github.ref_name == 'master' && 'production' || 'dev' }}
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false   # (a release half sent is finished, not cut short)
+    env:
+      QWL_R2_ENDPOINT: ${{ secrets.QWL_R2_ENDPOINT }}
+      QWL_R2_ACCESS_KEY_ID: ${{ secrets.QWL_R2_ACCESS_KEY_ID }}
+      QWL_R2_SECRET_ACCESS_KEY: ${{ secrets.QWL_R2_SECRET_ACCESS_KEY }}
+      QWL_R2_BUCKET: ${{ vars.QWL_R2_BUCKET }}
+      QWL_RELEASE_SECRET: ${{ secrets.QWL_RELEASE_SECRET }}
+      QWL_API: ${{ vars.QWL_API }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: qwleague-client-win64
+          path: build-mingw64-x64-cross/Release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: qwleague-client-linux-x86_64
+          path: dist/qwleague-client-linux-x86_64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: qwleague-setup-win64
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: qwleague-linux-x86_64-kept
+          path: dist/kept-linux
+      - name: The release tool's packages (and the mingw strip the Windows package takes)
+        run: |
+          python3 -m venv .release-venv && .release-venv/bin/pip -q install boto3
+          sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends binutils-mingw-w64-x86-64
+      - name: The version (the day, the commit)
+        run: echo "QWL_VERSION=$(date -u +%Y.%m.%d)-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+      - name: Prod's API in a prod release (the client's default is dev's till the launch)
+        if: github.ref_name == 'master'
+        run: |
+          grep -q '^#define QWL_API_DEFAULT  "https://qwleague.com"' src/qwleague/engine/api/qwl_api.c \
+            || { echo "QWL_API_DEFAULT isn't prod's (qwl_api.c): not released to prod"; exit 1; }
+      # the Windows build's libraries: vcpkg's ports (their versions are the
+      # vcpkg commit's), fetched without building, once per that key
+      - name: The libraries' sources (the LGPL's offer), once per their versions
+        run: |
+          mkdir -p dist/source
+          win=$({ git ls-tree HEAD vcpkg; cat vcpkg.json cmake/triplets/x64-mingw-static.cmake; } | sha256sum | cut -c1-16)
+          linux=$(cat dist/kept-linux/dist/libs-linux/KEY)
+          if ! curl -sfI "https://dl.qwleague.com/source/libs-win64-$win.tar" > /dev/null; then
+            git submodule update --init --depth 1 vcpkg
+            sudo apt-get -qq install --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64   # (vcpkg names the triplet's compiler)
+            vcpkg/bootstrap-vcpkg.sh -disableMetrics
+            VCPKG_DISABLE_METRICS=1 vcpkg/vcpkg install --only-downloads --triplet x64-mingw-static \
+              --overlay-triplets=cmake/triplets --x-install-root="$RUNNER_TEMP/vcpkg-installed" --downloads-root="$RUNNER_TEMP/vcpkg-downloads"
+            tar -cf dist/libs-win64.tar -C "$RUNNER_TEMP/vcpkg-downloads" --exclude=./tools --exclude=./temp --exclude=./git-tmp \
+              --exclude='./cmake-*' --exclude='./ninja-*' --exclude='./meson-*' --exclude='./patchelf-*' .   # (the build's tools: not linked in)
+            .release-venv/bin/python tools/qwl_release.py dist/libs-win64.tar --keep "source/libs-win64-$win.tar"
+          fi
+          if [ -f dist/kept-linux/dist/libs-linux/libs.tar ]; then
+            .release-venv/bin/python tools/qwl_release.py dist/kept-linux/dist/libs-linux/libs.tar \
+              --keep "source/libs-linux-x86_64-$linux.tar"
+          fi
+          printf '%s\n' "The libraries this release bundles, their sources:" \
+            "  Windows (vcpkg's ports): https://dl.qwleague.com/source/libs-win64-$win.tar" \
+            "  Linux, the AppImage (Debian's): https://dl.qwleague.com/source/libs-linux-x86_64-$linux.tar" > dist/source/LIBRARIES.txt
+      - name: The programs unstripped (their symbols, for a crash's address)
+        run: |
+          .release-venv/bin/python tools/qwl_release.py build-mingw64-x64-cross/Release/ezquake.exe \
+            --keep "symbols/${GITHUB_SHA::9}/ezquake-qwleague.exe"
+          .release-venv/bin/python tools/qwl_release.py dist/kept-linux/build-dynamic/Release/ezquake-linux-x86_64 \
+            --keep "symbols/${GITHUB_SHA::9}/ezquake-qwleague-linux-x86_64"
+      - name: The source it's built from (the GPL's offer), there before anything names it
+        run: |
+          git submodule update --init --depth 1 src/qwprot
+          { echo "The submodules this source builds with, by commit:"; git ls-tree HEAD src/qwprot vcpkg; } > dist/source/SUBMODULES.txt
+          top="ezquake-qwleague-${GITHUB_SHA::9}/"
+          git archive --format=tar.gz -o dist/source.tar.gz \
+            --prefix="${top}src/qwprot/src/" --add-file=src/qwprot/src/protocol.h \
+            --prefix="$top" --add-file=dist/source/SUBMODULES.txt --add-file=dist/source/LIBRARIES.txt \
+            HEAD -- . ':!assets/qwleague/progs' ':!tools/art' ':!tools/sounds'
+          .release-venv/bin/python tools/qwl_release.py dist/source.tar.gz --keep "source/${GITHUB_SHA::9}.tar.gz"
+      - name: Windows
+        run: |
+          QWL_CODE_ONLY=1 tools/package-win.sh
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-win64 --platform win64 \
+            --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"
+      - name: Linux
+        run: |
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64 --platform linux-x86_64 \
+            --version "$QWL_VERSION" --pinned release/pinned.json --api "$QWL_API"
+      - name: The installer
+        run: |
+          .release-venv/bin/python tools/qwl_release.py dist/QWLeague-Setup.exe \
+            --setup ${{ github.ref_name == 'master' && 'setup/QWLeague-Setup.exe' || 'setup/dev/QWLeague-Setup.exe' }}
+      - name: The AppImage's link
+        run: |
+          .release-venv/bin/python tools/qwl_release.py dist/qwleague-client-linux-x86_64/QWLeague.AppImage \
+            --setup ${{ github.ref_name == 'master' && 'setup/QWLeague-x86_64.AppImage' || 'setup/dev/QWLeague-x86_64.AppImage' }}

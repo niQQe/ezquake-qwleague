@@ -30,6 +30,7 @@ static void Parse_Notifs(json_t *r, void *out)
 		o->session_id = QWLA_JInt(d, "session_id");
 		QWLA_CopyStr(d, "tournament_name", o->tournament, sizeof(o->tournament));
 		QWLA_CopyStr(d, "tournament_slug", o->tslug, sizeof(o->tslug));
+		if (o->tslug[0] && !QWLA_Chars(o->tslug, "-_")) o->tslug[0] = '\0';   // (it reaches a URL: a slug's bytes only)
 		v = json_object_get(d, "scheduled_at");
 		o->scheduled_at = json_is_number(v) ? json_number_value(v) : 0;
 	}

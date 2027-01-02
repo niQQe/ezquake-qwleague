@@ -26,7 +26,7 @@ TRANSIENT static int          hover_last;         // the region the hover tick l
 TRANSIENT static double       hover_at;
 
 // ---------------------------------------------------------------------------
-// page transitions, after Overwatch's: a cut — the old page is gone at once,
+// page transitions: a cut — the old page is gone at once,
 // the new one's ground already there — then its parts arrive on PageClock()
 // (seconds since the cut, less PG_IN_AT), each fading up at its turn
 // (Stagger). The page as a whole only fades in over PG_IN, so one that
@@ -73,6 +73,11 @@ void Page_Open(qwl_tab_t t, const char *arg)
 	else Page_Go(t);
 }
 
+qbool Page_Live(int t)
+{
+	return Page(t)->live && Page(t)->live();
+}
+
 void Page_Go(qwl_tab_t t)
 {
 	if (t == tab) {
@@ -100,8 +105,9 @@ static void Preload_Startup(void)
 // entry points
 
 // In your match, the screen up for the first time on one of its maps (ESC,
-// the way into the game, the views after a map): PLAY, the match on it, with
-// no sound over the game's. Up again on that map, it's where you left it.
+// the way into the game, the views after a map; or it on already as the
+// client starts): PLAY, the match on it, with no sound over the game's. Up
+// again on that map, it's where you left it.
 static void Land_OnMatch(void)
 {
 	int mine;
@@ -172,11 +178,12 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_scroll -9999; qwl_schedule_day 1", "qwl_schedule_tomorrow" },
 	{ "qwl_mock_notes 1; qwl_notify 1",    "qwl_notify" },
 	{ "qwl_notify 0; qwl_toast 2; qwl_toast 0", "qwl_notify_toasts" },
-	{ "qwl_tour qwleague-season-2 0",      "qwl_tour_info" },
-	{ "qwl_tour qwleague-season-2 1",      "qwl_tour_standings" },
-	{ "qwl_tour qwleague-season-2 2",      "qwl_tour_fixtures" },
-	{ "qwl_tour qwleague-season-2 4",      "qwl_tour_teams" },
-	{ "qwl_tour eql-season-22 3",          "qwl_tour_playoffs" },
+	{ "qwl_tour test-duel-tourney 0",      "qwl_tour_info" },
+	{ "qwl_tour test-duel-tourney 1",      "qwl_tour_standings" },
+	{ "qwl_tour test-duel-tourney 2",      "qwl_tour_fixtures" },
+	{ "qwl_tour test-duel-tourney 4",      "qwl_tour_stats" },
+	{ "qwl_tour test-duel-tourney 5",      "qwl_tour_teams" },
+	{ "qwl_tour eu-fall-2026 3",           "qwl_tour_playoffs" },
 	{ "qwl_match 784",                     "qwl_match_duel" },
 	{ "qwl_match 464",                     "qwl_match_team" },
 	{ "qwl_scroll 220",                    "qwl_match_team_scrolled" },
@@ -186,7 +193,8 @@ static const qwl_shot_t autoshots[] = {
 	{ "qwl_settings_tab 7",                "qwl_settings_voice" },
 	{ "qwl_mock lobby 4on4",               "qwl_lobby_voice" },   // the lobby (the room's vote) with your team's voice (made up)
 	{ "qwl_tab setup",                     "qwl_setup" },           // SET UP YOUR QUAKE, on PLAYER
-	{ "qwl_tab import",                    "qwl_import" },          // IMPORT, finding this computer's ezQuakes
+	{ "qwl_mock servers; qwl_tab setup matchmaking", "qwl_setup_matchmaking" },   // ...its MATCHMAKING, made up
+	{ "qwl_mock servers off; qwl_tab import", "qwl_import" },          // IMPORT, finding this computer's ezQuakes
 	{ "qwl_import_mock 2",                 "qwl_import_found" },    // ...its steps made up: three found
 	{ "qwl_import_mock 3",                 "qwl_import_choose" },   // ...WHAT COMES ALONG, counted
 	{ "qwl_import_mock 4",                 "qwl_import_bring" },    // ...BRING IT IN, part way
@@ -242,8 +250,8 @@ static void Autoshot_Step(void)
 	}
 }
 
-// A soft tick as the pointer comes onto something to press (Overwatch's
-// hover): not on a backdrop, not within a beat of the last, nor as a page
+// A soft tick as the pointer comes onto something to press:
+// not on a backdrop, not within a beat of the last, nor as a page
 // arrives under a pointer that hasn't moved.
 static void Hover_Tick(void)
 {
@@ -264,6 +272,9 @@ void Menu_QWLeague_Frame(void)
 {
 	qbool up = key_dest == key_menu && m_state == m_qwleague;
 	Sound_Warm();
+	QWL_Host_CountdownOurs(Match_OnServer());   // (KTX's countdown drawn as ours on our match's server only; elsewhere its own print)
+	Sound_CountdownThink();   // (the game's countdown, the screen up or not: its start and last three seconds sounded)
+	CountHud_Think();         // (...and the second it's at, for its overlay)
 	VoiceHud_Think();   // (someone into your voice channel or out: its cue, the screen up or not)
 	Update_Think();     // (a new release coming in: the screen up for it, out of the game's menus)
 	// SET UP YOUR QUAKE left for the game (resume, a match starting): what it
@@ -278,7 +289,9 @@ void Menu_QWLeague_Frame(void)
 	if (key_dest == key_game && m_state == m_qwleague && !QWL_Host_PreviewWalking()) m_state = m_none;
 	switch (Match_Think()) {
 		case MATCH_WANT_FOUND:   // (the ready check, a custom round: you're brought to it from whatever window you're in)
-			if (QWL_Clip_Active()) QWL_Clip_Cancel();
+			QWL_Clip_Cancel();   // (a clip in any state: one still downloading or failed would sit over READY, with its keys)
+			Notify_Close();      // (the side panels too: they draw over READY, and a click would only close them)
+			Friends_Close();
 			After_Close();
 			QWL_Host_BringToFront();
 			if (!up) M_EnterMenu(m_qwleague);
@@ -286,12 +299,23 @@ void Menu_QWLeague_Frame(void)
 		case MATCH_WANT_SCREEN:
 			if (!up) M_EnterMenu(m_qwleague);
 			break;
+		case MATCH_WANT_ROOM:   // (a match you left, on as the client starts: its room, REJOIN on it)
+			if (!up) M_EnterMenu(m_qwleague);
+			Land_OnMatch();
+			break;
 		case MATCH_WANT_GAME:
 			if (up && !Outcome_Up()) M_LeaveMenus();   // (a match called off, told: the screen stays till it's read)
 			break;
 		default:
 			if (m_state != m_qwleague) After_Close();   // (the console over it is fine: it keeps m_state)
 			break;
+	}
+	{   // a watched series' end run through: its match report (not recorded yet: RECENT GAMES, where it'll be)
+		int report;
+		if (After_WatchDone(&report)) {
+			if (report > 0) Page_Open(TAB_MATCH, va("%d", report));
+			else Page_Go(TAB_RECENT);
+		}
 	}
 }
 
@@ -313,12 +337,13 @@ static void Draw_Pointer(float a)
 static qbool Draw_WholeScreen(float splash, float dt)
 {
 	float it;
-	if (splash >= 1) {
-		Splash_Draw(1);
+	if (Update_Up()) {   // a new release coming in: nothing else till it's in, the start's splash neither (an update at start is seen)
+		Update_Draw();
+		Draw_Pointer(1);   // (RESTART NOW to press)
 		return true;
 	}
-	if (Update_Up()) {   // a new release coming in: nothing else till it's in
-		Update_Draw();
+	if (splash >= 1) {
+		Splash_Draw(1);
 		return true;
 	}
 	if (QWL_Clip_Active()) {
@@ -328,6 +353,7 @@ static qbool Draw_WholeScreen(float splash, float dt)
 		return true;
 	}
 	if (Match_EndDraw()) return true;
+	if (Watch_Draw()) return true;   // (qwl_mock watch's views, over the screen)
 	if (After_Draw()) {
 		if (After_Pointer()) Draw_Pointer(1);   // (its button to press)
 		return true;
@@ -346,26 +372,88 @@ static void Tell_Match(void)
 	qwl_match_frame_t f;
 	f.queue_box = QueueBox_Rect();
 	f.queue_rest_top = QueueBox_RestTop();
+	f.page_bottom = PAGE_BOTTOM;
 	Match_SetFrame(&f);
+}
+
+// An answer to a max ping raise that came too late, told in a toast.
+static void Tell_OfferRefused(void)
+{
+	char why[QWL_ERROR_LEN];
+	if (Offer_Refused(why, sizeof(why))) Notify_Problem("Ping cap offer", why);
 }
 
 // Over the game, the screen down (the engine's hook, cl_screen.c): qwl_mock
 // end's and potg's views (the match's end, its play of the game), who's
-// talking in voice (qwl_voice_hud.c). A frame of the UI's only when one of
-// them draws.
+// talking in voice and KTX's countdown (qwl_voice_hud.c). A frame of the
+// UI's only when one of them draws.
 void Menu_QWLeague_DrawOverlay(void)
 {
-	qbool end = Match_EndOverlayUp(), voice = VoiceHud_Up();
-	if (!end && !voice) return;
+	qbool end = Match_EndOverlayUp(), voice = VoiceHud_Up(), count = CountHud_Up(), watch = Watch_OverlayUp();
+	if (!end && !voice && !count && !watch) return;
 	UI_BeginFrame();
-	if (end) {
+	if (end || watch) {
 		Tell_Match();
 		QWL_Host_EndOverlay();   // (its colours as the screen's, not washed by the player's gamma; its own board, not the game's)
-		Match_EndOverlay();
 	}
+	if (end) Match_EndOverlay();
+	if (watch) Watch_Overlay();   // (a match watched: its map's end, its series' sting)
 	if (voice) VoiceHud_Draw();
+	if (count) CountHud_Draw();
 	UI_EndFrame();
 	UI_FinishOverlay();
+}
+
+// qwl_frametime: the screen's frames timed (dev), in its top right corner:
+// how many a second, and the slowest of the last FT_WINDOW seconds (over the
+// sound's buffer, s_desiredsamples at s_khz, the mixer runs dry: it crackles).
+#define FT_WINDOW 2.0
+#define FT_PX     10      // its words this big, on a plate this dark (alpha)...
+#define FT_SHADE  200
+#define FT_EDGE   8       // ...this far in from the corner, this tall, the words this far in
+#define FT_H      24
+#define FT_PAD    10
+TRANSIENT static struct {
+	qbool  on;
+	double last, since;   // the last frame (Sys_DoubleTime; 0: none yet); the window's start
+	int    frames;
+	float  fps, worst, worst_now;   // as said; the window's so far
+} ft;
+
+// Turned on or off: timed afresh from the next frame.
+static void FrameTime_Set(qbool on)
+{
+	memset(&ft, 0, sizeof(ft));
+	ft.on = on;
+	ft.since = Sys_DoubleTime();
+}
+
+// A frame timed: every one the screen draws (a whole-screen view's too).
+static void FrameTime_Tick(void)
+{
+	double now = Sys_DoubleTime(), dt = ft.last > 0 ? now - ft.last : 0;
+	if (!ft.on) return;
+	ft.last = now;
+	ft.frames++;
+	ft.worst_now = max(ft.worst_now, (float)(dt * 1000));
+	if (now - ft.since < FT_WINDOW) return;
+	ft.fps = (float)(ft.frames / (now - ft.since));
+	ft.worst = ft.worst_now;
+	ft.frames = 0;
+	ft.worst_now = 0;
+	ft.since = now;
+}
+
+static void Draw_FrameTime(void)
+{
+	qwl_text_t t = TLabel(FT_PX, COL_WHITE);
+	const char *say;
+	float w;
+	if (!ft.on) return;
+	say = va("%.0f FPS  -  SLOWEST %.1f MS", ft.fps, ft.worst);
+	w = UI_TextWidth(t, say);
+	UI_Fill(Rect(CW - FT_EDGE - w - 2 * FT_PAD, FT_EDGE, w + 2 * FT_PAD, FT_H), QWL_RGB(HEX_BLACK, FT_SHADE));
+	UI_TextAt(CW - FT_EDGE - FT_PAD - w, FT_EDGE + FT_H / 2 - UI_CapHeight(t) / 2, t, say);
 }
 
 // The screen, each frame it's up — the console over it too (it runs on under
@@ -380,6 +468,7 @@ void Menu_QWLeague_Draw(void)
 	Tell_Match();
 	dt = (float)(last_frame ? min(0.1, curtime - last_frame) : 0.016);
 	last_frame = curtime;
+	FrameTime_Tick();   // (qwl_frametime; its readout drawn last, over the rest)
 
 	// the start's splash: all there is till it goes, then over the screen as it
 	// goes (the page arriving under it)
@@ -400,7 +489,7 @@ void Menu_QWLeague_Draw(void)
 	}
 	else {
 		float pt = PageTime();
-		qbool foot = Footer_Needed();   // (no footer but while the game or a broadcast needs it)
+		qbool foot = Footer_Needed();   // (no footer but while a broadcast's up)
 		{
 			float e = EaseOutCubic(Clamp01(pt / PG_IN));
 			if (e > 0.003f) {
@@ -418,12 +507,17 @@ void Menu_QWLeague_Draw(void)
 		}
 		Draw_SubNav(Page(tab)->subnav);
 		Draw_TopBar(Page(tab)->topnav);
-		if (foot) Draw_FooterHints(Page(tab)->hint ? Page(tab)->hint() : NULL);
+		if (foot) Draw_Footer();
 		Draw_QueueBox();
 		Outcome_DrawNotice(QueueBox_Rect());   // a match that fell through, told over the box
 		Draw_OfflineStrip(dt);
+		Friends_DrawHeads(dt);   // your conversations down the right, under every overlay and modal
 		if (Page(tab)->overlay) Page(tab)->overlay(dt);
 		Draw_NewsReader(dt);   // the patch notes, over any page
+		Offer_Draw();   // a raise of your max ping, offered while you search
+		Overlap_Draw();   // an official game of yours near: asked about before you queue
+		Tell_OfferRefused();
+		Quit_Draw(dt);   // (under the ready check: a match found while it asks is seen)
 		Ready_Draw();
 		Outcome_Draw();   // a match called off, told: over the pages and modals, till it's read
 		Notify_Draw(dt);
@@ -431,10 +525,13 @@ void Menu_QWLeague_Draw(void)
 		Draw_Handoff(dt);
 		if (qwl_fxlab.integer) Draw_FxLab();
 	}
+	Update_DrawLock();   // a new release found while the client runs: locked behind its dialog till it restarts, signed in or not
 
 	if (splash > 0) Splash_Draw(splash);
 	UI_DrawTooltip();   // what's under the pointer, named (a page's UI_Tooltip), over all of it
+	if (key_dest == key_menu && CountHud_Mocked()) CountHud_Draw();   // (qwl_mock countdown over the screen; in the game: the overlay)
 
+	Draw_FrameTime();
 	if (!console) Draw_Pointer(1.0f);
 
 	UI_EndFrame(); // hover resolves against the regions this frame registered
@@ -460,6 +557,7 @@ static void Activate(int id)
 		Sound_Play(QWL_SND_TICK);
 		return;
 	}
+	if (Update_Click(id)) return;   // the update's RESTART NOW, its lock's UPDATE AND RESTART, a failed one's QUIT, signed in or not
 	if (SysMsg_Click(id)) return;   // the broadcast's cross, signed in or not
 	{   // the series over's NEXT, REQUEUE, MATCH REPORT (its views take the whole screen)
 		int report;
@@ -491,17 +589,17 @@ static void Activate(int id)
 	else if (id == HIT_FRIENDS)    Friends_Toggle();
 	else if (id == HIT_PATCHNOTES) News_Toggle();
 	else if (id == HIT_QUEUE_ACT || id == HIT_READY) Match_QueueAct();
+	else if (id == HIT_DECLINE)    Match_QueueDecline();
+	else if (id == HIT_RM_AWAY)    Ready_StepAway();
 	else if (id == HIT_MODAL_BACK) { /* a modal's backdrop: nothing under it */ }
 	else if (Outcome_Click(id)) { /* a match called off, told: OK, DISMISS */ }
-	else if (Lobby_Click(id)) { /* the lobby's map vote */ }
+	else if (Offer_Click(id)) { /* a raise of your max ping offered: yes, no */ }
+	else if (Overlap_Click(id)) { /* an official game of yours near: queue anyway, cancel */ }
+	else if (Lobby_Click(id)) { /* the match's views: the lobby's vote or veto, its chat, the room's controls */ }
 	else if (MatchVoice_Click(id)) { /* your team's voice: the lobby's, the queue box's */ }
 	else if (id == HIT_SETTINGS)   { if (tab == TAB_SETUP) Page(tab)->back(); else Page_Nav(TAB_SETTINGS); }   // (open, or closed)
+	else if (Quit_Click(id)) { /* the top bar's quit, and what it asks */ }
 	else if (id == HIT_SHRUNES)    { QWL_API_OpenSite("/shop"); Sound_Play(QWL_SND_TICK); }
-	else if (id == HIT_RESUME)     { key_dest = key_game; m_state = m_none; }
-	else if (id == HIT_DISCONNECT) {
-		if (Footer_Disconnect()) Cbuf_AddText("disconnect\n");
-		Sound_Play(QWL_SND_BACK);
-	}
 	else if (id == HIT_LOGOUT)     { QWL_API_Logout(); Sound_Play(QWL_SND_BACK); }
 	else if (Page(tab)->click) Page(tab)->click(id);
 }
@@ -510,11 +608,11 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 {
 	const qwl_page_t *pg = Page(tab);
 	qbool console_key = key == '`' || key == '~';
+	if (!console_key && (Update_Up() || Update_Locked())) return;   // the update: nothing under it till it's in (the splash's place too)
 	if (!console_key && Splash_Up()) {   // the splash: nothing under it yet (ESC stops qwl_splash loop)
 		Splash_Key(key);
 		return;
 	}
-	if (!console_key && Update_Up()) return;   // the update: nothing under it till it's in
 	if (!console_key && Signin_Mocked()) {   // qwl_mock signin: the sign-in owns the keyboard, as signed out (ESC ends it)
 		Login_Key(key, unichar);
 		return;
@@ -526,10 +624,15 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 	}
 	if (Handoff_Key(key)) return;
 	if (!console_key && Match_EndKey(key)) return;       // the series' end's run: on past its board, ESC out while its replay loads
+	if (!console_key && Watch_Key(key)) return;          // qwl_mock watch's views: ESC closes them
 	if (!console_key && After_Key(key)) return;          // after a map: ESC moves on (mid-series: closes it); its buttons are Activate's
 	if (!console_key && Match_IntroKey(key)) return;   // the way into the game: a key skips it (in the order they're drawn)
 	if (!console_key && Outcome_Key(key)) return;   // a match called off, told: it's read before anything under it
+	if (!console_key && LobbyChat_Key(key, unichar)) return;   // the lobby's chat (ENTER opens it; open, it types)
 	if (!console_key && Ready_Key(key)) return;
+	if (!console_key && Quit_Key(key)) return;   // quitting asked: ESC no, ENTER yes
+	if (!console_key && Overlap_Key(key)) return;   // an official game of yours near, asked about: ESC no, ENTER queues
+	if (!console_key && Offer_Key(key)) return;   // a raise of your max ping offered: answered by a click only
 	if (QWL_API_SignedIn() && News_Key(key)) return;
 	if (QWL_API_SignedIn() && Notify_Key(key)) return;
 	if (QWL_API_SignedIn() && Friends_Key(key, unichar)) return;
@@ -541,12 +644,14 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		return;
 	}
 	// ESC goes back, up to the landing page (a page's own views and places
-	// stepped into went back above); there, in a game, back to the game. It
-	// never opens the console: that's ` / ~ (the console's own ESC /
-	// togglemenu brings the screen back).
+	// stepped into went back above); there, in a game, back to the game, else
+	// it asks whether to quit. It never opens the console: that's ` / ~, or the
+	// key it's bound to (the switch's default; the console's own ESC / togglemenu
+	// brings the screen back).
 	if (key == K_ESCAPE) {
 		if (QWL_API_SignedIn() && tab != TAB_HOME) Page_Go(TAB_HOME);
 		else if (cls.state >= ca_active) { key_dest = key_game; m_state = m_none; }
+		else if (QWL_API_SignedIn()) Quit_Ask();
 		return;
 	}
 	if (console_key) {   // the console over the screen (after a map: over its views), which runs on under it; its toggle back to it
@@ -565,19 +670,29 @@ void Menu_QWLeague_Key(int key, wchar unichar)
 		case K_MWHEELDOWN: if (pg->scroll) UI_ScrollBy(pg->scroll, 120); break;
 		case K_PGUP:      if (pg->scroll) UI_ScrollBy(pg->scroll, -400); break;
 		case K_PGDN:      if (pg->scroll) UI_ScrollBy(pg->scroll, 400);  break;
-		default:
+		default:   // the console on a key of the player's own: last, so never a key a page, a panel or typing takes
+			if (!QWL_Host_WantsText() && !strcasecmp(QWL_Host_Binding(key), "toggleconsole")) Cbuf_AddText("toggleconsole\n");
 			break;
 	}
+}
+
+// The pointer over the screen: a replay's controls, else the page's.
+static void Screen_Mouse(const mouse_state_t *ms)
+{
+	if (QWL_Clip_Active()) {
+		Replay_Mouse(ms);
+		return;
+	}
+	MatchVoice_Mouse(ms);   // a teammate's volume, dragged
+	if (Page(tab)->mouse) Page(tab)->mouse(ms);
+	if (ms->button_up == 1 && UI_Hover() != HIT_NONE) Activate(UI_Hover());
 }
 
 qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms)
 {
 	UI_SetMouse((float)ms->x, (float)ms->y);
-	if (QWL_Clip_Active()) return Replay_Mouse(ms);
-	MatchVoice_Mouse(ms);   // a teammate's volume, dragged
-	if (Page(tab)->mouse) Page(tab)->mouse(ms);
-	if (ms->button_up == 1 && UI_Hover() != HIT_NONE) Activate(UI_Hover());
-	return true;
+	Screen_Mouse(ms);
+	return !ms->button_up;
 }
 
 // qwl_tab <page> — scripting / screenshots: any page by its name (qwl_tab_name)
@@ -585,14 +700,15 @@ static void Tab_f(void)
 {
 	int i;
 	if (Cmd_Argc() < 2) {
-		Com_Printf("qwl_tab <page>:");
+		Com_Printf("qwl_tab <page> [where on it]:");
 		for (i = 0; i < TAB_COUNT; i++) Com_Printf(" %s", qwl_tab_name[i]);
 		Com_Printf("\n");
 		return;
 	}
 	for (i = 0; i < TAB_COUNT; i++) {
 		if (!strcasecmp(Cmd_Argv(1), qwl_tab_name[i])) {
-			Page_Go((qwl_tab_t)i);
+			if (Cmd_Argc() > 2) Page_Open((qwl_tab_t)i, Cmd_Argv(2));
+			else Page_Go((qwl_tab_t)i);
 			return;
 		}
 	}
@@ -632,9 +748,11 @@ void Menu_QWLeague_Command(const char *name)
 	else if (!strcmp(name, "qwl_debug")) Debug_f();
 	else if (!strcmp(name, "qwl_reload")) UI_ReloadPics();
 	else if (!strcmp(name, "qwl_mock_loading")) MockLoading_f();
+	else if (!strcmp(name, "qwl_frametime")) FrameTime_Set(Cmd_Argc() > 1 ? atoi(Cmd_Argv(1)) != 0 : !ft.on);
 	else if (Notify_Command(name)) return;
 	else if (Friends_Command(name)) return;
 	else if (Signin_Command(name)) return;   // (qwl_mock signin: before the match's qwl_mock)
+	else if (CountHud_Command(name)) return;   // (qwl_mock countdown: likewise)
 	else if (Match_Command(name)) return;
 	else if (Splash_Command(name)) return;
 	else if (Update_Command(name)) return;

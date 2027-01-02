@@ -3,12 +3,18 @@
 (<art>: our own art folder, a game folder's qwleague/ — see qwl_pack.c).
 
     python3 tools/qwl_assets.py <qwleague/frontend/static> <art> [--scale 2] [--only NAME,...]
+    python3 tools/qwl_assets.py <qwleague/frontend/static> <art> --check [--scale 3]
 
 The engine's 2D API is quads, fills and circles: anything rounded, faded,
 glowing or textured is baked here. Sizes in this file are canvas units (the
 UI's virtual screen, see src/qwleague/ui/qwl_ui.h); --scale is pixels per unit (2 = sharp
 to 1440p, 3 = sharp at 4K). The MANIFEST at the bottom is the single list of
 assets — add a line there, rerun, then `qwl_reload` in the client.
+
+A full bake records what it was made from (gfx/qwl/baked.from: the scale and
+a hash of every input file); --check exits 1, saying what changed, when <art>
+was baked from other than what's here now (tools/package-win.sh and
+package-linux.sh refuse to pack a stale bake).
 
 Kinds of asset (how src/qwleague/ui/qwl_ui.c draws them):
   pic        drawn stretched to a rect (UI_Pic)
@@ -22,7 +28,7 @@ Icons (icon-*.png) and the nav logo (logo-mark.png) come from SVG and are
 rendered by tools/qwl_icons.mjs through a headless browser; run that first if
 they change. Everything here is deterministic: same inputs, same pixels.
 """
-import argparse, json, math, os, random, shutil, sys, time
+import argparse, hashlib, json, math, os, random, shutil, sys, time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 2
@@ -158,7 +164,7 @@ def twitch_glyph(size=96):
     return _white(_ss_mask((size, size), draw))
 
 def shop_glyph(kind, size=96):
-    """The Shop's sub-bar icons (after Overwatch's: solid, bold, a little
+    """The Shop's sub-bar icons (solid, bold, a little
     negative space), on a 24-unit grid. White, for tinting to the label."""
     k = size / 24.0
     def draw(d, s_):
@@ -589,7 +595,7 @@ def avatar_anon(n=256):
     im.putalpha(disc)
     return im.resize((n, n), Image.LANCZOS)
 
-# The lobby's map card frame (qwl_match_lobby.c), after Overwatch's, from the outside
+# The lobby's map card frame (qwl_match_lobby.c), from the outside
 # in (canvas units): bare room (LBF_LINE + LBF_GAP), the band in the card's
 # colour, a dark line hugging the shot, the shot (its corners LBF_R round).
 # Two layers: `band` white to tint, `dark` baked.
@@ -617,7 +623,7 @@ def lobby_frame(layer):
     return im
 
 def light_band():
-    """A band of PLAY's arrival light (qwl_page_play.c, after Overwatch's),
+    """A band of PLAY's arrival light (qwl_page_play.c),
     white to tint and add: a soft tapered streak — fading in from its top and
     out toward its foot, narrowing toward both ends, soft at its sides — so
     no band ends square."""
@@ -668,7 +674,7 @@ def ring_soft(n=256, radius=0.42, width=0.035):
     return _white(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), 'L'))
 
 def caret_down():
-    """A dropdown's solid chevron (Overwatch's): a thick V, flat at its ends,
+    """A dropdown's solid chevron: a thick V, flat at its ends,
     twice as wide as tall. White, for tinting."""
     W, H = 96, 48
     return _white(_ss_mask((W, H), lambda d, k: d.polygon([(x * k, y * k) for x, y in
@@ -787,6 +793,23 @@ def copy(path):
     return Image.open(path).convert('RGBA')
 
 
+def home_bg(path, inner=0.6, power=3.0):
+    """HOME's ground: the season's art, its edges fading out in an oval (no
+    straight edge or corner to show on the black round it): alpha 1 inside
+    `inner` of its half-size, eased to 0 at the oval's rim, which touches
+    each edge's middle (`power` 2 an ellipse, more a squarer one)."""
+    import numpy as np
+    im = Image.open(path).convert('RGBA')
+    w, h = im.size
+    x = np.abs(np.linspace(-1, 1, w))[None, :]
+    y = np.abs(np.linspace(-1, 1, h))[:, None]
+    d = (x ** power + y ** power) ** (1 / power)
+    t = np.clip((1 - d) / (1 - inner), 0, 1)
+    a = np.asarray(im)[:, :, 3] * (t * t * (3 - 2 * t))
+    im.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return im
+
+
 def ach_badge(path, dark=28, sliver=0.012):
     """An achievement's badge as the web has it, the black some have outside
     a rounded frame cleared, so the panel behind shows there: from each corner
@@ -815,24 +838,6 @@ def ach_badge(path, dark=28, sliver=0.012):
 
 
 # ---------------------------------------------------------------- clips, profile tabs
-
-def clip_thumb(src, size=(640, 360), r=26, all_corners=False):
-    """A clip card's top: the map's art lifted out of the dark under the web's
-    accent glow (ProfileClips.svelte), top corners rounded to the card's
-    (all_corners: every one; r=0: none)."""
-    w, h = size
-    base = Image.new('RGBA', size, (15, 16, 21, 255))
-    if src:
-        art = cover(Image.open(src).convert('RGB'), size).convert('RGBA')
-        art.putalpha(int(255 * 0.55))
-        base.alpha_composite(art)
-    glow = radial((240, 180), ACCENT, 120, 2.2).resize((int(w * 1.2), int(h * 0.9)), Image.LANCZOS)
-    base.alpha_composite(glow, (int(w * 0.85 - glow.width / 2), int(-glow.height / 2)))
-    base.alpha_composite(vramp(w, h, lambda t: 255 * (0.2 + 0.72 * t * t), BG))
-    mask = rounded_mask((w, h), r) if all_corners else rounded_mask((w, h + r * 2), r).crop((0, 0, w, h))
-    base.putalpha(ImageChops.multiply(base.getchannel('A'), mask))
-    return base
-
 
 def map_shot(src, size=(1280, 720)):
     """A map as a "screenshot": its art at 16:9, square cornered (the code
@@ -873,8 +878,8 @@ def relic_shaft():
     return Image.fromarray(np.dstack([np.full((H, W, 3), 255.0), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
 
 # ---------------------------------------------------------------- play
-# The ground's cells (src/qwleague/screen/qwl_ground.c): after Overwatch's
-# menu room, flat triangles, each one tinted a tone of its own at run time.
+# The ground's cells (src/qwleague/screen/qwl_ground.c):
+# flat triangles, each one tinted a tone of its own at run time.
 def facet(w=1024):
     """One of the ground's cells (qwl_ground.c) and PLAY's searching facets
     (qwl_menu_shell.c), white to tint: an equilateral triangle filling its
@@ -1209,7 +1214,7 @@ def slant_cap(size=SLANT_SIZE):
 
 
 # ---------------------------------------------------------------- top bar
-# Overwatch-style: a flat dark band, its two wings ending straight either side
+# A flat dark band, its two wings ending straight either side
 # of the PLAY tab, which stands over the band and under it by TB_TAB_OVER.
 # Geometry (canvas units) is shared with Draw_TopBar (qwl_menu_shell.c) through
 # qwl_menu.h's TB_* (the band TB_H tall, the tab TB_TAB_W wide, TB_TAB_H tall).
@@ -1296,10 +1301,9 @@ def topbar_play_aura():
     return im
 
 def summary_ground():
-    """The series' summary's ground, after Overwatch's rank screen (measured
-    off a screenshot): near black at the top, lighter down to the middle and
+    """The series' summary's ground: near black at the top, lighter down to the middle and
     on; the sides glowing in, brightest about the middle height, the middle
-    left dark. Its colours ours: black and greys, not their blue. Smooth:
+    left dark. Its colours: black and greys. Smooth:
     drawn stretched to the screen."""
     import numpy as np
     W, H = 512, 288
@@ -1542,7 +1546,7 @@ def mote(hexv):
 
 def fx_tri():
     """A shard: a solid triangle with softly rounded corners, uneven (the
-    flakes Overwatch's frames shed)."""
+    flakes the frames shed)."""
     S = 64; k = SS
     pts = [(0.52, 0.10), (0.14, 0.84), (0.88, 0.70)]
     m = Image.new('L', (S * k, S * k)); d = ImageDraw.Draw(m)
@@ -1555,8 +1559,7 @@ def fx_tri():
     return Image.merge('RGBA', (*[Image.new('L', (S, S), 255)] * 3, m))
 
 # ---------------------------------------------------------------- hex frames
-# Animated portrait frames after Overwatch's hero-level frames, traced off a
-# 4K capture of its 80 (the neon by colour mask over 40 frames). A pointy-top
+# Animated portrait frames. A pointy-top
 # hexagon, its corners well rounded: a thin peach rim; a band that is a dark
 # window with red glass drifting in it; one neon line round the portrait.
 # The neon isn't an inset of the outline: its inner edge is its own hexagon
@@ -1777,8 +1780,7 @@ HF_PILLAR_FRAMES, HF_PILLAR_FPS = 48, 12.0     # 4 s
 HF_SHINE_FRAMES, HF_SHINE_FPS = 70, 10.0       # 7 s: the two loops line up only every 28 s
 
 def hexlive_pillar(style):
-    """The column's beams, added over it (Overwatch's 80, measured off
-    position-by-time strips of a 4K capture): beams fixed in place,
+    """The column's beams, added over it: beams fixed in place,
     gathered toward the middle and overlapping, each bright at the frame
     and fading out as it rises, the column's red paling to a subtle white —
     wide ones always softly lit, now and then one swelling; broad ones
@@ -2359,7 +2361,7 @@ def manifest(st):
         # art from the web app
         'rune': lambda: copy(f'{st}/rune.png'),
         'icon-play': play_icon,
-        # top bar (Overwatch-style)
+        # top bar
         'topbar-band': topbar_band,
         'topbar-home': ss(topbar_home), 'topbar-home-hot': ss(lambda: topbar_home(True)),
         'topbar-play': ss(topbar_play), 'topbar-play-hot': ss(lambda: topbar_play(True)),
@@ -2378,7 +2380,7 @@ def manifest(st):
         **{f'hexlive-{st_}-{part}': (lambda st_=st_, f=f: f(st_)) for st_ in HEXFRAME
            for part, f in (('pillar', hexlive_pillar), ('shine', hexlive_shine), ('band', hexlive_band), ('aura', hexlive_aura))},
         # HOME: its ground (tools/art)
-        'home-bg': lambda: copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
+        'home-bg': lambda: home_bg(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'home-bg.png')),
         # full source rate and the card's real size: the web plays these as-is
         # profile card frames (UI_ProfileCard): sized for a 270 wide card, portrait / 0.6
         # living profile-card covers (UI_ProfileCard), 270 wide, corners as the stills
@@ -2420,8 +2422,6 @@ def manifest(st):
     m['avatar-anon'] = avatar_anon
     m['lb-frame-band'] = lambda: lobby_frame('band')   # the lobby's map card frame
     m['lb-frame-dark'] = lambda: lobby_frame('dark')
-    for name, rgb in (('gold', (245, 180, 0)), ('silver', (212, 216, 222)), ('bronze', (208, 138, 82))):
-        m[f'avatar-ring-{name}'] = (lambda rgb=rgb: avatar_ring(rgb, 0.05))
     covers = {}
     for f in sorted(os.listdir(f'{st}/covers')):
         stem, ext = os.path.splitext(f)
@@ -2448,16 +2448,8 @@ def manifest(st):
     m['rim-white-6'] = lambda: nine_rim((255, 255, 255), 6)   # a square avatar's thin frame (the lobby's), tinted
     m['tier-challenger'] = lambda: copy(f'{st}/rank-tiers/challenger.webp')
     m['tier-unranked'] = lambda: copy(f'{st}/rank-tiers/unranked.webp')
-    # clips: map thumbnails for the cards, the page's art
+    # clips' card art (clipthumb/, clipround/, clipflat/): made by the client from mapshot/ (qwl_picload.c's Cut_Make)
     maps_dir = os.path.join(os.path.dirname(st), 'src', 'lib', 'assets')
-    for f in sorted(os.listdir(maps_dir)):
-        if f.endswith('.webp'):
-            m[f'clipthumb/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}'))
-            m[f'clipround/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', all_corners=True))
-            m[f'clipflat/{f[:-5]}'] = (lambda f=f: clip_thumb(f'{maps_dir}/{f}', r=0, all_corners=True))   # square: rounded where drawn (UI_PicRounded)
-    m['clipthumb/_none'] = lambda: clip_thumb(None)
-    m['clipround/_none'] = lambda: clip_thumb(None, all_corners=True)
-    m['clipflat/_none'] = lambda: clip_thumb(None, r=0, all_corners=True)
     for f in sorted(os.listdir(maps_dir)):
         if f.endswith('.webp'):
             m[f'mapshot/{f[:-5]}'] = (lambda f=f: map_shot(f'{maps_dir}/{f}'))
@@ -2502,6 +2494,9 @@ def manifest(st):
     m['tourn/stage-color'] = lambda: color_stage(f'{art}/tournament-stage.png', (1920, 860))
     for rx in ('fire', 'gg', 'wow', 'laugh', 'clap', 'sad', 'poo'):   # a clip's reactions (Twemoji, CC-BY 4.0: tools/art/react/LICENSE.md)
         m[f'react/{rx}'] = (lambda rx=rx: Image.open(f'{art}/react/{rx}.png').convert('RGBA'))
+    for f in sorted(os.listdir(f'{art}/emoji')):   # the comments' emoji (Twemoji, CC-BY 4.0: tools/art/emoji/LICENSE.md; the community's faces)
+        if f.endswith('.png'):
+            m[f'emoji/{f[:-4]}'] = (lambda f=f: Image.open(f'{art}/emoji/{f}').convert('RGBA'))
     for i, fx in enumerate((0.08, 0.5, 0.92)):
         m[f'tourn/poster-color{i}'] = (lambda fx=fx: color_stage(f'{art}/tournament-stage.png', (600, 760), dim=0.6, center_dim=0.0, fade_top=0, fade_bottom=0.55, r=26, focus_x=fx))
     m['tourn/poster-mono'] = lambda: mono_stage(f'{st}/tournament-bg.webp', (600, 760), fade_top=0, fade_bottom=0.5, r=26)
@@ -2566,16 +2561,51 @@ def dot_tile(n=8, side=256, r=2.6):
     return im.resize((side, side), Image.LANCZOS)
 
 
+def bake_inputs(static, scale):
+    """What a full bake is made from, as baked.from's lines: the scale, then
+    '<sha1>  <input>/<path>' for every file of this script, tools/art, tools/fonts,
+    the committed art copied in before it (assets/qwleague) and the web's static files."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = [('tools/qwl_assets.py', os.path.abspath(__file__)), ('tools/art', os.path.join(here, 'art')),
+             ('tools/fonts', os.path.join(here, 'fonts')), ('assets/qwleague', os.path.join(here, '..', 'assets', 'qwleague')),
+             ('frontend/static', static)]
+    lines = ['scale %g' % scale]
+    for name, root in roots:
+        files = [(name, root)] if os.path.isfile(root) else sorted(
+            (name + '/' + os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/'), os.path.join(d, f))
+            for d, _, fs in os.walk(root) for f in fs)
+        for rel, path in files:
+            with open(path, 'rb') as f: lines.append('%s  %s' % (hashlib.sha1(f.read()).hexdigest(), rel))
+    return lines
+
+def check_bake(static, out, scale):
+    """--check: 0 when out's last full bake was made from what's here now, else 1 and what changed."""
+    rec = os.path.join(out, 'baked.from')
+    if not os.path.isdir(static):
+        print(f'!! no web static files at {static} (QWL_WEB: the web app checkout)', file=sys.stderr); return 1
+    if not os.path.exists(rec):
+        print(f'!! {out} has no record of what it was baked from: bake it (tools/qwl_dev.sh assets)', file=sys.stderr); return 1
+    with open(rec) as f: was = set(f.read().splitlines())
+    moved = sorted({line.split('  ', 1)[-1] for line in was ^ set(bake_inputs(static, scale))})
+    if not moved: return 0
+    print('!! %s is stale, %d of what it was baked from changed since: %s%s\n   bake it again (tools/qwl_dev.sh assets)'
+          % (out, len(moved), ', '.join(moved[:8]), ' ...' if len(moved) > 8 else ''), file=sys.stderr)
+    return 1
+
 def main():
     global SCALE
     ap = argparse.ArgumentParser()
     ap.add_argument('static'); ap.add_argument('gamedir')
     ap.add_argument('--scale', type=float, default=3.0)   # native at 4K
     ap.add_argument('--only', default='')
+    ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     SCALE = a.scale
-    out = os.path.join(a.gamedir, 'gfx', 'qwl'); os.makedirs(out, exist_ok=True)
+    out = os.path.join(a.gamedir, 'gfx', 'qwl')
+    if a.check: sys.exit(check_bake(a.static.rstrip('/'), out, SCALE))
+    os.makedirs(out, exist_ok=True)
     only = set(filter(None, a.only.split(',')))
+    made_from = None if only else bake_inputs(a.static.rstrip('/'), SCALE)   # before the bake: an input changed during it is a change
     jobs = manifest(a.static.rstrip('/'))
     done = 0
     metas = {}
@@ -2646,6 +2676,9 @@ def main():
         done += 1
     # the dev client (qwl_hot.c) re-reads gfx/qwl when this changes
     with open(os.path.join(out, 'baked.stamp'), 'w') as f: f.write('%f\n' % time.time())
+    if made_from:   # a full bake's alone (a partial one leaves the rest as it was)
+        with open(os.path.join(out, 'baked.from.tmp'), 'w') as f: f.write('\n'.join(made_from) + '\n')
+        os.replace(os.path.join(out, 'baked.from.tmp'), os.path.join(out, 'baked.from'))
     print('baked %d assets into %s at %gx' % (done, out, SCALE))
 
 if __name__ == '__main__':

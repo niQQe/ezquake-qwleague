@@ -18,6 +18,13 @@ you haven't read; a message's toast opens it too. It shows while they're
 online, or when you've a conversation with them to read: a message to one
 who's offline couldn't arrive.
 
+With the panel shut, your conversations sit down the screen's right as
+chat heads, a friend's portrait each (the latest at the foot, the lowest
+over the queue box's level so what sits level with it stays clear; ringed
+in the accent with their unread counted while there's some): pressed, the
+panel opens on it; its cross (under the pointer, at its top right) puts it
+away till they say something new.
+
 qwl_friends [0|1] opens it; qwl_mock_friends puts examples in (off by
 default, the dev client too). Examples are only ever changed here: none of
 them is sent to the server.
@@ -31,6 +38,7 @@ them is sent to the server.
 #define FR_FIND_N  6       // results shown
 #define FR_MOCK_N  6
 #define FR_MOCK_REQ_N 1
+#define FR_HEADS   5       // chat heads down the screen's right at most (the latest)
 
 enum {
 	HIT_FR_SCRIM = QWL_HITS_FRIENDS, HIT_FR_PANEL, HIT_FR_CLOSE, HIT_FR_SEARCH,
@@ -41,6 +49,8 @@ enum {
 	HIT_FR_ROW0, HIT_FR_ROW_LAST = HIT_FR_ROW0 + FR_ROWS - 1,              // a friend: their profile...
 	HIT_FR_X0, HIT_FR_X_LAST = HIT_FR_X0 + FR_ROWS - 1,                    // ...removing them...
 	HIT_FR_MSG0, HIT_FR_MSG_LAST = HIT_FR_MSG0 + FR_ROWS - 1,              // ...your conversation with them
+	HIT_FR_HEAD0, HIT_FR_HEAD_LAST = HIT_FR_HEAD0 + FR_HEADS - 1,          // a chat head: its conversation...
+	HIT_FR_HEADX0, HIT_FR_HEADX_LAST = HIT_FR_HEADX0 + FR_HEADS - 1,       // ...its cross: put away
 	HIT_FR_END
 };
 typedef char fr_hits_fit[HIT_FR_END <= QWL_HITS_FRIENDS + 1000 ? 1 : -1];   // its ids stay in its own thousand
@@ -51,6 +61,12 @@ typedef char fr_hits_fit[HIT_FR_END <= QWL_HITS_FRIENDS + 1000 ? 1 : -1];   // i
 #define FR_ROW_H    WP(64)
 #define FR_FIND_H   WP(44)
 #define FR_AV       WP(44)
+#define FR_HEAD_D    WP(58)   // a chat head: a portrait this round...
+#define FR_HEAD_NAME WP(16)   // ...their name under it in this much...
+#define FR_HEAD_GAP  WP(10)   // ...this far from the next...
+#define FR_HEAD_EDGE WP(28)   // ...this far in from the screen's right, the lowest this far over the queue box's level...
+#define FR_HEAD_X    WP(24)   // ...its cross this big, on its top right...
+#define FR_HEAD_RATE 12.0f    // ...the column easing in and out at this rate (UI_Ease's)
 #define FR_BTN      WP(30)
 #define FR_EMPTY_H  WP(250)
 #define FR_DEBOUNCE 0.25    // seconds the search waits for the typing to stop
@@ -70,6 +86,10 @@ TRANSIENT static const qwl_friend_t *fr_row[FR_ROWS];   // row slot -> its frien
 TRANSIENT static const qwl_freq_t   *fr_req[FR_REQS];   // ...its request
 TRANSIENT static char         fr_find[FR_FIND_N][40];
 TRANSIENT static qbool        fr_mock;              // qwl_mock_friends: examples in (dev: off, the account's real ones show)
+TRANSIENT static struct { int peer_id, received; } fr_away[QWL_CHAT_PEERS];   // a chat head put away: its received then (more: back)...
+TRANSIENT static int          fr_away_for;          // ...the account's (its id: another signed in, none are)
+TRANSIENT static int          fr_head[FR_HEADS];    // a head's conversation, by its hit, this frame
+TRANSIENT static float        fr_heads_k;           // the heads in (out while the panel's up)
 TRANSIENT static qwl_friend_t fr_mocks[FR_MOCK_N];
 TRANSIENT static int          fr_mock_n = -1;       // -1: not made yet
 TRANSIENT static qwl_freq_t   fr_mock_reqs[FR_MOCK_REQ_N];
@@ -305,13 +325,13 @@ static float Fr_Section(float x, float y, const char *label, int n, color_t c, f
 // A request: their portrait, their name, when they asked; accept, decline.
 static void Fr_ReqRow(qwl_rect_t r, const qwl_freq_t *q, int slot)
 {
-	qwl_text_t nt = THead(WP(16), COL_WHITE), mt = TLabel(WP(8.5f), COL_ACCENT_HOT);
+	qwl_text_t nt = TName(WP(16), COL_WHITE), mt = TLabel(WP(8.5f), COL_ACCENT_HOT);
 	float tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, bw = 2 * FR_BTN + WP(10);
 	fr_req[slot] = q;
 	mt.track = 0.25f;
 	UI_NineSlice(r, WP(10), "rr-surface-row", 0.9f);
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), q->avatar, -1);
-	UI_TextFit(tx, cy - WP(12) - UI_CapHeight(nt) / 2, nt, r.x + r.w - WP(20) - bw - WP(12) - tx, UI_Upper(QwPlain(q->username)));
+	UI_TextFit(tx, cy - WP(12) - UI_CapHeight(nt) / 2, nt, r.x + r.w - WP(20) - bw - WP(12) - tx, QwPlain(q->username));
 	UI_TextFit(tx, cy + WP(10) - UI_CapHeight(mt) / 2, mt, r.x + r.w - WP(20) - bw - WP(12) - tx,
 	           q->created_at > 0 ? va("WANTS TO BE FRIENDS  -  %s", FmtAgo(q->created_at)) : "WANTS TO BE FRIENDS");
 	Fr_Button(Rect(r.x + r.w - WP(20) - bw, cy - FR_BTN / 2, FR_BTN, FR_BTN), HIT_FR_OK0 + slot, "icon-check", QWL_HEX_WIN, 1.0f);
@@ -347,7 +367,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 	float k = UI_EaseK(id, on), tx = r.x + WP(16) + FR_AV + WP(16), cy = r.y + r.h / 2, tw, right;
 	color_t sc;
 	const char *status = Fr_Status(f, &sc);
-	qwl_text_t nt = THead(WP(16), f->online ? COL_WHITE : COL_FG_2), st = TLabel(WP(8.5f), sc);
+	qwl_text_t nt = TName(WP(16), f->online ? COL_WHITE : COL_FG_2), st = TLabel(WP(8.5f), sc);
 	st.track = 0.25f;
 	if (armed && UI_Hover() != xid) {   // the pointer left REMOVE: it asks again next time
 		armed = false;
@@ -360,7 +380,7 @@ static void Fr_Row(qwl_rect_t r, const qwl_friend_t *f, int slot)
 	Fr_Avatar(Rect(r.x + WP(16), cy - FR_AV / 2, FR_AV, FR_AV), f->avatar, !f->online ? 0 : f->away ? 2 : 1);
 	right = r.x + r.w - WP(20) - (armed ? WP(96) : FR_BTN);   // where the cross (or REMOVE) begins
 	tw = right - (talk ? WP(8) + FR_BTN : 0) - WP(12) - tx;
-	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, UI_Upper(QwPlain(f->username)));
+	UI_TextFit(tx, cy - WP(11) - UI_CapHeight(nt) / 2, nt, tw, QwPlain(f->username));
 	UI_TextFit(tx, cy + WP(11) - UI_CapHeight(st) / 2, st, tw, status);
 	if (armed) {   // asking: the cross became REMOVE
 		qwl_rect_t b = Rect(r.x + r.w - WP(20) - WP(96), cy - FR_BTN / 2, WP(96), FR_BTN);
@@ -382,12 +402,12 @@ static void Fr_FindRow(qwl_rect_t r, const char *name, int slot)
 	qbool friend_ = Fr_IsFriend(name), hot = UI_Hover() == HIT_FR_FIND0 + slot;
 	qwl_fadd_t A = QWL_API_FriendAddResult();
 	qbool busy = A.state == QWL_FADD_BUSY && !strcasecmp(A.username, name);
-	qwl_text_t nt = THead(WP(15), hot ? COL_ACCENT_HOT : COL_WHITE);
+	qwl_text_t nt = TName(WP(15), hot ? COL_ACCENT_HOT : COL_WHITE);
 	float cy = r.y + r.h / 2, bx = r.x + r.w - WP(12) - FR_BTN;
 	strlcpy(fr_find[slot], name, sizeof(fr_find[0]));
 	UI_NineSlice(r, WP(8), "rr-surface-row", 0.7f);
 	if (hot) UI_NineSlice(r, WP(8), "rr-surface-row-hot", 0.8f);
-	UI_TextFit(r.x + WP(16), cy - UI_CapHeight(nt) / 2, nt, bx - 2 * FR_BTN - r.x - WP(16), UI_Upper(QwPlain(name)));
+	UI_TextFit(r.x + WP(16), cy - UI_CapHeight(nt) / 2, nt, bx - 2 * FR_BTN - r.x - WP(16), QwPlain(name));
 	if (friend_) Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-check", QWL_HEX_WIN, 1.0f);
 	else Fr_Button(Rect(bx, cy - FR_BTN / 2, FR_BTN, FR_BTN), busy ? -1 : HIT_FR_ADD0 + slot, "icon-plus", QWL_HEX_ACCENT, busy ? 0.4f : 1.0f);
 	Fr_Button(Rect(bx - FR_BTN - WP(8), cy - FR_BTN / 2, FR_BTN, FR_BTN), -1, "icon-profile", QWL_HEX_FG_DIM, 1.0f);
@@ -402,12 +422,13 @@ static void Fr_SearchBar(qwl_rect_t b, int found)
 	qwl_text_t lt = TLabel(WP(8.5f), COL_FG_DIM);
 	const char *line = "";
 	lt.track = 0.25f;
+	lt.upper = false;   // (its words in caps as written; a nickname as they wrote it)
 	UI_TextField(HIT_FR_SEARCH, Rect(b.x, b.y, b.w, FR_FIELD_H), &fr_search, "FIND A PLAYER", fr_typing, FIELD_PLAIN);
 	if (A.gen != fr_said_gen && A.state != QWL_FADD_BUSY && A.state != QWL_FADD_IDLE) { fr_said_gen = A.gen; fr_said_at = curtime; }
-	if (A.state == QWL_FADD_BUSY) line = va("ASKING %s...", UI_Upper(A.username));
+	if (A.state == QWL_FADD_BUSY) line = va("ASKING %s...", A.username);
 	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_SENT) {
 		lt.color = COL_WIN;
-		line = A.befriended ? va("YOU'RE NOW FRIENDS WITH %s", UI_Upper(A.username)) : va("REQUEST SENT TO %s", UI_Upper(A.username));
+		line = A.befriended ? va("YOU'RE NOW FRIENDS WITH %s", A.username) : va("REQUEST SENT TO %s", A.username);
 	}
 	else if (curtime - fr_said_at < FR_SAID_S && A.state == QWL_FADD_FAILED) { lt.color = COL_LOSS; line = UI_Upper(A.error); }
 	else if (strlen(fr_typed) == 1) line = "ONE MORE LETTER";
@@ -439,6 +460,13 @@ static const qwl_friend_t *Fr_Friend(int user_id)
 	return NULL;
 }
 
+// A friend's portrait: its avatar id ("": none, or not a friend).
+static const char *Fr_AvatarOf(int user_id)
+{
+	const qwl_friend_t *f = Fr_Friend(user_id);
+	return f ? f->avatar : "";
+}
+
 // A conversation open: the panel's head is theirs (name, how they are), its
 // body the conversation's (qwl_chat.c).
 static void Fr_ChatPanel(float dt)
@@ -446,7 +474,7 @@ static void Fr_ChatPanel(float dt)
 	const qwl_friend_t *f = Fr_Friend(Chat_Peer());
 	color_t c;
 	qwl_side_t side = { "MESSAGE", NULL, NULL, HIT_FR_SCRIM, HIT_FR_PANEL, HIT_FR_CLOSE };
-	side.title = UI_Upper(QwPlain(Chat_Name()));
+	side.title = QwPlain(Chat_Name());
 	side.sub = f ? Fr_Status(f, &c) : "NOT IN YOUR FRIENDS";
 	Chat_Draw(Draw_SidePanel(fr_side.k, fr_side.t0, &side), SideClock(fr_side.t0), dt, f && f->online, &fr_side.scroll);
 }
@@ -548,7 +576,7 @@ static void Fr_Open(void)
 // conversation's at its foot, once drawn), the content in afresh.
 static void Fr_StepChat(int user_id, const char *name)
 {
-	if (user_id) Chat_Open(user_id, name);
+	if (user_id) Chat_Open(user_id, name, Fr_AvatarOf(user_id));
 	else Chat_Close();
 	UI_ScrollReset(&fr_side.scroll);
 	fr_side.t0 = UI_Now();
@@ -593,6 +621,118 @@ void Friends_Draw(float dt)
 	Side_Draw(&fr_side, dt, Fr_Panel);
 }
 
+// ---------------------------------------------------------------------------
+// the chat heads: your conversations down the screen's right
+
+// A conversation put away (its head's cross) and nothing new from them since.
+static qbool Fr_HeadAway(const qwl_chat_peer_t *p)
+{
+	int j;
+	for (j = 0; j < QWL_CHAT_PEERS; j++)
+		if (fr_away[j].peer_id == p->peer_id) return p->received <= fr_away[j].received;
+	return false;
+}
+
+// ...put away now: in its own slot, else a free one, else the slot of one
+// no longer listed.
+static void Fr_PutAway(const qwl_chat_list_t *L, const qwl_chat_peer_t *p)
+{
+	int i, j, free_at = -1;
+	for (j = 0; j < QWL_CHAT_PEERS && fr_away[j].peer_id != p->peer_id; j++) {
+		for (i = 0; i < L->count && L->items[i].peer_id != fr_away[j].peer_id; i++) {}
+		if (free_at < 0 && (!fr_away[j].peer_id || i == L->count)) free_at = j;
+	}
+	if (j == QWL_CHAT_PEERS) j = free_at;
+	if (j < 0) return;   // (can't be: the list holds at most as many)
+	fr_away[j].peer_id = p->peer_id;
+	fr_away[j].received = p->received;
+}
+
+// ...its unread counted on its foot right.
+static void Fr_HeadUnread(qwl_rect_t r, int unread)
+{
+	qwl_text_t t = TLabel(WP(9), COL_WHITE);
+	const char *n = unread > 9 ? "9+" : va("%d", unread);
+	float d = WP(20), w = UI_TextWidth(t, n) + WP(10);
+	qwl_rect_t pill;
+	w = max(d, w);
+	pill = Rect(r.x + r.w - w + WP(4), r.y + r.h - d + WP(2), w, d);
+	UI_NineSliceTint(pill, d / 2, "rr-white", COL_ACCENT, 1.0f);
+	UI_TextBox(pill, t, HA_CENTER, VA_MIDDLE, n);
+}
+
+// One head: their portrait, ringed (in the accent while they've said
+// something you haven't read, counted on its corner), their name small under
+// it; under the pointer lifting a little, its cross on its top right.
+static void Fr_Head(qwl_rect_t r, const qwl_chat_peer_t *p, int i)
+{
+	int id = HIT_FR_HEAD0 + i, xid = HIT_FR_HEADX0 + i;
+	qbool hot = UI_Hover() == id || UI_Hover() == xid;
+	const char *avatar = Fr_AvatarOf(p->peer_id);
+	qwl_rect_t x = Rect(r.x + r.w - FR_HEAD_X * 0.75f, r.y - FR_HEAD_X * 0.25f, FR_HEAD_X, FR_HEAD_X);
+	qwl_text_t nt = TName(WP(10), hot ? COL_WHITE : COL_FG_2);
+	const char *name = QwPlain(p->peer);
+	float nw = UI_TextWidth(nt, name);
+	nw = min(nw, r.w + FR_HEAD_EDGE);   // (wider than the head, still on the screen)
+	fr_head[i] = p->peer_id;
+	UI_GrowBeginK(r, UI_EaseK(id, hot));
+	UI_Avatar(RInset(r, r.w * 0.06f), avatar[0] ? avatar : NULL, 1.0f);
+	UI_PicTint(r, "avatar-ring-thick", p->unread ? COL_ACCENT : hot ? COL_WHITE : COL_SURFACE_3, 1.0f);
+	UI_Region(id, r);
+	if (p->unread) Fr_HeadUnread(r, p->unread);
+	UI_GrowEnd();
+	UI_TextFit(r.x + (r.w - nw) / 2, r.y + r.h + (FR_HEAD_NAME - UI_CapHeight(nt)) / 2, nt, nw, name);
+	if (!hot) return;
+	UI_Circle(x.x + x.w / 2, x.y + x.h / 2, x.w / 2, COL_SURFACE);
+	Draw_Cross(x, xid, 1.0f);
+	if (UI_Hover() == id) UI_Tooltip("Open your conversation");
+	else UI_Tooltip("Put it away (it comes back with their next message)");
+}
+
+void Friends_DrawHeads(float dt)
+{
+	const qwl_chat_list_t *L = Chat_List();
+	int i, n = 0, me = Me_Now()->id;
+	float o, x, y;
+	if (me > 0 && me != fr_away_for) {   // (another account's: none of its heads put away)
+		memset(fr_away, 0, sizeof(fr_away));
+		fr_away_for = me;
+	}
+	fr_heads_k = UI_Ease(fr_heads_k, fr_side.open ? 0.0f : 1.0f, dt, FR_HEAD_RATE);
+	memset(fr_head, 0, sizeof(fr_head));
+	if (fr_heads_k < 0.01f) return;
+	o = PushAlpha(fr_heads_k);
+	x = CW - FR_HEAD_EDGE - FR_HEAD_D + FR_HEAD_EDGE * 2 * (1 - EaseOutCubic(fr_heads_k));   // (in from the right)
+	y = QueueBox_RestTop() - FR_HEAD_EDGE;   // (the lowest over the queue box's level: the controls level with it stay clear)
+	for (i = 0; i < L->count && n < FR_HEADS; i++) {   // the latest first: at the foot
+		if (Fr_HeadAway(&L->items[i])) continue;
+		y -= FR_HEAD_NAME + FR_HEAD_D;
+		Fr_Head(Rect(x, y, FR_HEAD_D, FR_HEAD_D), &L->items[i], n++);
+		y -= FR_HEAD_GAP;
+	}
+	PopAlpha(o);
+}
+
+// A head's click, or its cross's (false: neither).
+static qbool Fr_HeadsClick(int id)
+{
+	const qwl_chat_list_t *L = Chat_List();
+	qbool cross = id >= HIT_FR_HEADX0 && id <= HIT_FR_HEADX_LAST;
+	int i, peer;
+	if (!cross && (id < HIT_FR_HEAD0 || id > HIT_FR_HEAD_LAST)) return false;
+	peer = fr_head[id - (cross ? HIT_FR_HEADX0 : HIT_FR_HEAD0)];
+	for (i = 0; i < L->count && L->items[i].peer_id != peer; i++) {}
+	if (!peer || i == L->count) return true;   // (gone meanwhile)
+	if (cross) {
+		Fr_PutAway(L, &L->items[i]);
+		Sound_Play(QWL_SND_BACK);
+		return true;
+	}
+	Friends_OpenChat(peer, L->items[i].peer);
+	Sound_Play(QWL_SND_TICK);
+	return true;
+}
+
 void Friends_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, fr_side);
@@ -624,10 +764,11 @@ static void Fr_Profile(const char *name)
 	Sound_Play(QWL_SND_TICK);
 }
 
-// The panel open, it takes every click (outside it: shut).
+// The panel open, it takes every click (outside it: shut); shut, the chat
+// heads' are its.
 qbool Friends_Click(int id)
 {
-	if (!fr_side.open) return false;
+	if (!fr_side.open) return Fr_HeadsClick(id);
 	if (Chat_Click(id)) {   // (a conversation's own; the panel's frame is still this file's)
 		if (!Chat_IsOpen()) Fr_StepChat(0, "");   // BACK: the list, at its top
 		return true;

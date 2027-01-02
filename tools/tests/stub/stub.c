@@ -1,5 +1,5 @@
 /*
-The stub engine the tests link against (stub/quakedef.h): enough of
+The stub engine the tests link against (stub/quakedef.h, config_manager.h): enough of
 common.c, sys, cmd and qwl_host.c's QWL_TableFull for our engine-side units
 to run on their own, quietly. Not thread-safe where the engine's isn't
 either (va's ring is the main thread's).
@@ -8,12 +8,15 @@ either (va's ring is the main thread's).
 #include "quakedef.h"
 #include "qwl_test.h"
 #include "qwl_host.h"   // (QWL_TableFull's declaration, so this definition is checked against it)
+#include "config_manager.h"
 
 char com_basedir[MAX_OSPATH] = ".";
 char com_gamedir[MAX_OSPATH] = ".";
 int  qwl_test_table_full;   // QWL_TableFull calls seen (tests read it)
 double qwl_test_clock;      // added to the clock (qwl_test.h)
-int qwl_test_reloads;       // FS_ReloadPackFilesKeepGamedir calls seen
+int qwl_test_reloads;       // FS_ReloadPackFiles calls seen
+int qwl_test_unloads;       // FS_UnloadPackFiles calls seen
+char qwl_test_cbuf[256];    // what Cbuf_AddText was given, in turn (cut at its size)
 
 // The vertex normals an .mdl indexes, as r_aliasmodel.c defines them.
 float r_avertexnormals[162][3] = {
@@ -83,7 +86,9 @@ void COM_StripExtension(const char *in, char *out, int out_size)
 
 void Cmd_AddCommand(char *name, void (*fn)(void)) { (void)name; (void)fn; }
 client_static_t cls;   // (disconnected unless a test says)
-void FS_ReloadPackFilesKeepGamedir(void) { qwl_test_reloads++; }
+void FS_ReloadPackFiles(void) { qwl_test_reloads++; }
+void FS_UnloadPackFiles(void) { qwl_test_unloads++; }
+void Cbuf_AddText(const char *text) { strlcat(qwl_test_cbuf, text, sizeof(qwl_test_cbuf)); }
 int Cmd_Argc(void) { return 0; }
 char *Cmd_Argv(int i) { (void)i; return ""; }
 
@@ -108,3 +113,8 @@ void *Q_malloc(size_t n) { return Have(malloc(n)); }
 void *Q_calloc(size_t n, size_t size) { return Have(calloc(n, size)); }
 void *Q_realloc(void *p, size_t n) { return Have(realloc(p, n)); }
 char *Q_strdup(const char *s) { return (char *)Have(strdup(s)); }
+
+void Cfg_GetConfigPath(char *path, size_t max_length, const char *name)
+{
+	snprintf(path, max_length, "%s/ezquake/configs/%s", com_basedir, name);
+}

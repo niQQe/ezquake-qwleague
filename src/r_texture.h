@@ -21,6 +21,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifndef EZQUAKE_R_TEXTURE_H
 #define EZQUAKE_R_TEXTURE_H
 
+#ifdef WITH_PNG
+#include <png.h>
+#endif
+
 #define TEX_COMPLAIN        (1<<0)  // shout if texture missing while loading
 #define TEX_MIPMAP          (1<<1)  // use mipmaps generation while loading texture
 #define TEX_ALPHA           (1<<2)  // use transparency in texture
@@ -37,6 +41,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define TEX_MERGED_LUMA     (1<<12) // alpha channel signifies luma %
 #define TEX_FLOAT           (1<<13) // floating point texture format
 #define TEX_VIEWMODEL       (1<<14) // use viewmodel texture mode, not normal
+#define TEX_CONSERVATIVE_ALLOW (1<<15) // allow external gfx.wad pictures, crosshairs, console backgrounds, fonts and player skins
 
 #define MAX_GLTEXTURES 8192	//dimman: old value 1024 isn't enough when using high framecount sprites (according to Spike)
 #define MAX_CHARSETS 256
@@ -96,6 +101,10 @@ void R_Texture_Init(void);
 void R_TextureAnisotropyChanged(texture_ref tex, qbool mipmap, qbool viewmodel);
 
 mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int matchheight, int mode);
+qbool R_ImageInGameDir(const char *filename);
+#ifdef WITH_PNG
+mpic_t* R_LoadPicPNG(const char *filename, const char *id, int mode, png_textp *text, int *text_count);
+#endif
 mpic_t* R_LoadUIPicImage(const char *filename);
 // QWLeague: loading off the main thread (qwl_picload.c) — decode on any
 // thread, upload on the main one, whole or a band of rows a frame.

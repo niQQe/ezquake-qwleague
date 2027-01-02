@@ -28,12 +28,12 @@ void UI_Glide(qwl_glide_t *g, float x, float w, float dt, float speed)
 }
 
 // ---------------------------------------------------------------------------
-// nav cells: the top bar's items and a page's own tabs (after Overwatch's)
+// nav cells: the top bar's items and a page's own tabs
 
 static int    flash_id;          // the region last pressed, and when (UI_Flash)
 static double flash_t = -10;
 
-// A press: the nav cell it lands on flashes white (Overwatch's).
+// A press: the nav cell it lands on flashes white.
 void UI_Flash(int id)
 {
 	flash_id = id;
@@ -128,16 +128,52 @@ static qwl_text_t SubNavText(float px)
 	return t;
 }
 
-// A nav tab's glyph (Overwatch's sub-bar): solid, a little taller than the
+// A nav tab's glyph: solid, a little taller than the
 // label's caps, a little apart from it.
 #define TAB_ICON_H   1.6f    // x the label's cap height (the art keeps a margin round its glyph)
 #define TAB_ICON_GAP 0.4f
 
 // What a tab holds, `pad` either side: its glyph (if any) and its label.
-static float NavTabWidth(qwl_text_t t, float pad, const char *label, const char *icon)
+#define TAB_BADGE_H   1.9f   // a tab's count (UI_NavTabsBadges): a bubble this many cap heights tall...
+#define TAB_BADGE_GAP 0.8f   // ...this far after its label...
+#define TAB_BADGE_PAD 0.55f  // ...its figures this far in from its ends
+
+static const int *nav_badges;   // the next UI_NavTabs's counts by its tabs (UI_NavTabsBadges)
+
+void UI_NavTabsBadges(const int *counts)
 {
-	float cap = UI_CapHeight(t);
-	return UI_TextWidth(t, label) + (icon ? cap * (TAB_ICON_H + TAB_ICON_GAP) : 0) + 2 * pad;
+	nav_badges = counts;
+}
+
+// A count's bubble: its figures (99+ past 99); its width for text t.
+static const char *NavBadgeText(int n)
+{
+	return n > 99 ? "99+" : va("%d", n);
+}
+
+static float NavBadgeW(qwl_text_t t, int n)
+{
+	qwl_text_t bt = TLabel(UI_CapHeight(t) * 1.05f, COL_WHITE);
+	float cap = UI_CapHeight(t), w;
+	if (n <= 0) return 0;
+	w = UI_TextWidth(bt, NavBadgeText(n)) + 2 * cap * TAB_BADGE_PAD;
+	return max(cap * TAB_BADGE_H, w);
+}
+
+static float NavTabWidth(qwl_text_t t, float pad, const char *label, const char *icon, int badge)
+{
+	float cap = UI_CapHeight(t), bw = NavBadgeW(t, badge);
+	return UI_TextWidth(t, label) + (icon ? cap * (TAB_ICON_H + TAB_ICON_GAP) : 0) + (bw > 0 ? bw + cap * TAB_BADGE_GAP : 0) + 2 * pad;
+}
+
+// The bubble at c's right, its middle on c's.
+static void NavBadge(qwl_rect_t c, qwl_text_t t, int n, qbool sel)
+{
+	qwl_text_t bt = TLabel(UI_CapHeight(t) * 1.05f, COL_WHITE);
+	float w = NavBadgeW(t, n), h = UI_CapHeight(t) * TAB_BADGE_H;
+	qwl_rect_t b = Rect(c.x + c.w - w, c.y + (c.h - h) / 2, w, h);
+	UI_NineSliceTint(b, h / 2, "rr-white", sel ? COL_ACCENT : COL_SURFACE_3, 1.0f);
+	UI_TextBox(b, bt, HA_CENTER, VA_MIDDLE, NavBadgeText(n));
 }
 
 // How wide a sub-bar's tabs are. icons: NULL, or a glyph (or NULL) a tab.
@@ -146,7 +182,7 @@ float UI_SubNavWidth(float px, float pad, const char *const *labels, const char 
 	qwl_text_t t = SubNavText(px);
 	float total = 0;
 	int i;
-	for (i = 0; i < n; i++) total += NavTabWidth(t, pad, labels[i], icons ? icons[i] : NULL);
+	for (i = 0; i < n; i++) total += NavTabWidth(t, pad, labels[i], icons ? icons[i] : NULL, 0);
 	return total;
 }
 
@@ -156,14 +192,15 @@ float UI_SubNavWidth(float px, float pad, const char *const *labels, const char 
 // seconds since these tabs arrived: they fade and slide in one after
 // another, the selected one's border growing as it lands.
 static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel,
-                    int id0, float in, float rad)
+                    int id0, float in, float rad, const int *badges)
 {
 	qwl_text_t t = SubNavText(px);
 	float x = bar.x, a0 = Draw_MultiplyOverallAlpha(1.0f), cap = UI_CapHeight(t);
 	int i;
 	for (i = 0; i < n; i++) {
 		const char *icon = icons ? icons[i] : NULL;
-		float w = NavTabWidth(t, pad, labels[i], icon), k = UI_HoverK(id0 + i);
+		int badge = badges ? badges[i] : 0;
+		float w = NavTabWidth(t, pad, labels[i], icon, badge), k = UI_HoverK(id0 + i);
 		float at = in - 0.06f - i * 0.035f, e = bound(0.0f, at / 0.26f, 1.0f);   // this tab's own arrival
 		qwl_rect_t cell = Rect(x, bar.y, w, bar.h);
 		e = 1 - (1 - e) * (1 - e) * (1 - e);
@@ -178,6 +215,11 @@ static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labe
 				c.x += ih + cap * TAB_ICON_GAP;
 				c.w -= ih + cap * TAB_ICON_GAP;
 			}
+			if (badge > 0) {   // the count after the label, the two centred together
+				float bw = NavBadgeW(t, badge) + cap * TAB_BADGE_GAP;
+				NavBadge(c, t, badge, i == sel);
+				c.w -= bw;
+			}
 			UI_TextBox(c, t, HA_CENTER, VA_MIDDLE, labels[i]);
 		}
 		UI_Region(id0 + i, cell);
@@ -189,20 +231,23 @@ static void NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labe
 // A page's own tabs in a top bar (the ones it holds in place of the nav).
 void UI_NavTabs(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
-	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0);
+	const int *badges = nav_badges;
+	nav_badges = NULL;   // (one call's)
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, 0, badges);
 }
 
-// A page's own tabs on a band under the top bar (Overwatch's sub-bar, in
+// A page's own tabs on a band under the top bar (in
 // place of a page title and a tab row): its tabs on a pill, its corners
 // rounded. bar gives its left, top and height, and its width: the tabs' own
 // (UI_SubNavWidth), or on its way there; what's past it is cut.
 void UI_SubNav(qwl_rect_t bar, float px, float pad, const char *const *labels, const char *const *icons, int n, int sel, int id0, float in)
 {
 	float rad = bar.h * 0.14f;
+	nav_badges = NULL;   // (UI_NavTabs's alone: a count set for it is never kept past a nav drawn)
 	if (bar.w < 1) return;
 	Fill_Ends(bar, rad, rad, COL_NAVBAR, 1.0f);   // the top bar's own colour
 	UI_ClipBegin(bar);
-	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad);
+	NavTabs(bar, px, pad, labels, icons, n, sel, id0, in, rad, NULL);
 	UI_ClipEnd();
 }
 
@@ -230,6 +275,21 @@ void UI_OnOff(qwl_rect_t sw, qbool on)
 	UI_TextBox(Rect(sw.x, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "OFF");
 	t.color = on ? COL_WHITE : COL_FG_DIM;
 	UI_TextBox(Rect(sw.x + sw.w / 2, sw.y, sw.w / 2, sw.h), t, HA_CENTER, VA_MIDDLE, "ON");
+}
+
+#define CHECK_TICK  0.62f   // a checkbox's tick, this much of its side
+#define CHECK_RIM_A 0.25f   // ...its edge when it's empty
+
+void UI_Check(qwl_rect_t box, qbool on)
+{
+	float k = box.w * CHECK_TICK;
+	if (on) {
+		UI_NineSlice(box, QWL_RADIUS_SOFT, "rr-accent", 1.0f);
+		UI_PicTint(RCentered(box, k, k), "icon-check", COL_WHITE, 1.0f);
+		return;
+	}
+	UI_NineSlice(box, QWL_RADIUS_SOFT, "rr-surface-3", 1.0f);
+	UI_NineSliceTint(box, QWL_RADIUS_SOFT, "rim-white", COL_WHITE, CHECK_RIM_A);
 }
 
 void UI_KeyChip(qwl_rect_t r, int id, int key, qbool waiting)
@@ -303,6 +363,84 @@ float UI_Chips(float x0, float y, float h, float px, const char *const *labels, 
 		x += w + gap;
 	}
 	return x - gap - x0;
+}
+
+// The same choice as boxes standing in the page (a division, a category): the
+// one picked filled in the accent (soft: only shaded in it, its edge lit).
+
+#define PICK_PX  0.4f    // a box's label, of its height...
+#define PICK_PAD 0.52f   // ...the room each side of it
+#define PICK_GAP 0.2f    // the boxes apart
+
+static qwl_text_t PickText(float h)
+{
+	qwl_text_t t = THead(h * PICK_PX, COL_FG_2);
+	t.track = 0.1f;
+	return t;
+}
+
+float UI_PickRowWidth(float h, const qwl_pickrow_t *p)
+{
+	float w = 0;
+	int i;
+	for (i = 0; i < p->n; i++) w += UI_TextWidth(PickText(h), p->labels[i]) + 2 * h * PICK_PAD + (i ? h * PICK_GAP : 0);
+	return w;
+}
+
+float UI_PickRow(float x0, float y, float h, const qwl_pickrow_t *p)
+{
+	qwl_text_t t = PickText(h);
+	float x = x0;
+	int i;
+	for (i = 0; i < p->n; i++) {
+		qwl_rect_t b = Rect(x, y, UI_TextWidth(t, p->labels[i]) + 2 * h * PICK_PAD, h);
+		qbool on = i == p->sel;
+		UI_GrowBegin(p->id0 + i, b);
+		if (on && !p->soft) UI_Card(b, COL_ACCENT);
+		else UI_Box(b, on ? COL_ACCENT_SHADE : UI_Hover() == p->id0 + i ? COL_ROW_HOT : COL_ROW);
+		if (on && p->soft) UI_NineSlice(b, QWL_RADIUS_SOFT, "rim-accent", 1.0f);
+		t.color = on || UI_Hover() == p->id0 + i ? COL_WHITE : COL_FG_2;
+		UI_TextBox(b, t, HA_CENTER, VA_MIDDLE, p->labels[i]);
+		UI_Region(p->id0 + i, b);
+		UI_GrowEnd();
+		x += b.w + h * PICK_GAP;
+	}
+	return x - h * PICK_GAP - x0;
+}
+
+// ---------------------------------------------------------------------------
+// a row's cell: the part of its box at its right end, all of it one button
+// (a game's WATCH)
+
+void UI_CellShade(qwl_rect_t b, qwl_rect_t cell, color_t c, float a)
+{
+	UI_ClipBegin(Rect(b.x, max(b.y, cell.y + 1), b.w - 1, min(b.y + b.h, cell.y + cell.h - 1) - max(b.y, cell.y + 1)));
+	UI_NineSliceTint(Rect(cell.x - 2 * QWL_RADIUS_SOFT, cell.y + 1, cell.w + 2 * QWL_RADIUS_SOFT - 1, cell.h - 2),
+	                 QWL_RADIUS_SOFT - 1, "rr-white", c, a);
+	UI_ClipEnd();
+}
+
+#define CELL_ICON   0.8f    // a cell's button, of its label's size: its icon...
+#define CELL_GAP    0.57f   // ...the icon and the label apart...
+#define CELL_PAD    1.0f    // ...the room kept either side...
+#define CELL_KICKER 0.5f    // ...the line over it, its size...
+#define CELL_RISE   1.2f    // ...and how far over it
+
+void UI_CellButton(int id, qwl_rect_t b, qwl_rect_t cell, const qwl_cellbtn_t *L)
+{
+	float k = UI_HoverK(id), ic = L->icon ? L->px * CELL_ICON : 0, gap = L->icon ? L->px * CELL_GAP : 0, lw, x, ty;
+	qwl_text_t t = THead(L->px, k > 0.5f ? COL_WHITE : L->ink), kt = TLabel(L->px * CELL_KICKER, k > 0.5f ? COL_WHITE : COL_FG_DIM);
+	t.track = 0.1f; kt.track = 0.32f;
+	lw = UI_TextWidth(t, L->label);
+	lw = min(lw, b.w - 2 * L->px * CELL_PAD - ic - gap);
+	x = b.x + (b.w - (ic + gap + lw)) / 2;
+	ty = b.y + (b.h - UI_CapHeight(t)) / 2 + (L->kicker ? L->px * CELL_KICKER : 0);
+	UI_CellShade(b, cell, L->fill, L->rest + (1 - L->rest) * k);
+	UI_PicTint(Rect(b.x, b.y, 2, b.h), "solid-white", L->fill, 1.0f);
+	if (L->kicker) UI_TextBox(Rect(b.x, ty - L->px * CELL_RISE, b.w, 0), kt, HA_CENTER, VA_TOP, L->kicker);
+	if (L->icon) UI_PicTint(Rect(x, ty + (UI_CapHeight(t) - ic) / 2, ic, ic), L->icon, t.color, 1.0f);
+	UI_TextFit(x + ic + gap, ty, t, lw + 1, L->label);
+	UI_Region(id, b);
 }
 
 // ---------------------------------------------------------------------------
@@ -395,8 +533,7 @@ void UI_DrawTooltip(void)
 }
 
 // ---------------------------------------------------------------------------
-// dropdown: one choice of a few, after Overwatch's (Skarmbild 2026-10-07
-// 163949) in our dark tones: a box, the choice in bold caps and a solid
+// dropdown: one choice of a few, in our dark tones: a box, the choice in bold caps and a solid
 // chevron, growing a little under the pointer; open, a panel under it with
 // the options, the one picked (or under the pointer) a light pill
 
@@ -420,7 +557,7 @@ void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, i
 {
 	float k = UI_HoverKQuick(id), s = 1 + DROP_GROW * k, h = box.h * s, w = box.w * s, rad = QWL_RADIUS_SOFT;
 	qwl_rect_t b = Rect(box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
-	qwl_text_t t = THead(h * 0.46f, QWL_RGB(look->ink, 255));   // its caps a third of the box, as Overwatch's
+	qwl_text_t t = THead(h * 0.46f, QWL_RGB(look->ink, 255));   // its caps a third of the box
 	int i, lit = -1;
 	t.track = 0.02f;
 	if (open) UI_Backdrop(id + 1 + n, Rect(0, 0, CW, CH));
@@ -453,17 +590,12 @@ void UI_DropdownLook(qwl_rect_t box, int id, const char *const *labels, int n, i
 // wash: a colour fading in from a rounded box's left edge
 
 // `c` at `a` from r's left edge, easing out over `len`, keeping r's rounded
-// corners (`radius`): a clip can only cut square, so the first `radius` is a
-// rounded plate in the colour and the fade starts where it ends, at the same
-// strength.
+// corners (`radius`): one picture, its corners cut row by row
+// (UI_PicRoundedTintAt), so no seam runs down the box where a cap would meet
+// the fade (a hover's scale, a stronger wash, showed one).
 void UI_WashLeft(qwl_rect_t r, float radius, color_t c, float a, float len)
 {
-	UI_ClipBegin(Rect(r.x, r.y, radius, r.h));
-	UI_NineSliceTint(Rect(r.x, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
-	UI_ClipEnd();
-	UI_ClipBegin(Rect(r.x + radius, r.y, r.w - radius, r.h));
-	UI_PicTint(Rect(r.x + radius, r.y, len, r.h), "hwash", c, a);
-	UI_ClipEnd();
+	UI_PicRoundedTintAt(r, Rect(r.x, r.y, len, r.h), "hwash", c, radius, a);
 }
 
 qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c)
@@ -478,12 +610,7 @@ qwl_rect_t UI_PanelLeft(qwl_rect_t box, float w, color_t c)
 // ...the same from r's right edge, rising in toward it over `len` (ramp-x).
 void UI_WashRight(qwl_rect_t r, float radius, color_t c, float a, float len)
 {
-	UI_ClipBegin(Rect(r.x + r.w - radius, r.y, radius, r.h));
-	UI_NineSliceTint(Rect(r.x + r.w - 2 * radius, r.y, 2 * radius, r.h), radius, "rr-white", c, a);
-	UI_ClipEnd();
-	UI_ClipBegin(Rect(r.x + r.w - radius - len, r.y, len, r.h));
-	UI_PicTint(Rect(r.x + r.w - radius - len, r.y, len, r.h), "ramp-x", c, a);
-	UI_ClipEnd();
+	UI_PicRoundedTintAt(r, Rect(r.x + r.w - len, r.y, len, r.h), "ramp-x", c, radius, a);
 }
 
 // The part of a rounded bar from f0 to f1 (0..1 along it): the whole bar's
@@ -601,7 +728,14 @@ qbool UI_TurnIdle(const qwl_turn_t *t)
 // ---------------------------------------------------------------------------
 // text field
 
-static const char *field_fill = "rr-surface-2";   // the next UI_TextField's plate (UI_TextFieldFill)
+static const char *field_fill = "rr-surface-2";   // the next UI_TextField's plate (UI_TextFieldFill)...
+#define FIELD_PX 14.0f
+static float field_px = FIELD_PX;                  // ...and its text's size (UI_TextFieldPx), the next field's (either kind)
+
+void UI_TextFieldPx(float px)
+{
+	field_px = px;
+}
 
 void UI_TextFieldFill(const char *nine)
 {
@@ -632,8 +766,10 @@ static int Field_From(qwl_text_t t, const char *shown, int pos, float w)
 static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	char shown[MAX_EDITTEXT + 1];
-	qwl_text_t t = TBody(14, COL_FG);
+	float px = field_px;
+	qwl_text_t t = TBody(px, COL_FG);
 	int i, len = (int)strlen(e->text), pos = min((int)e->pos, len), from;
+	field_px = FIELD_PX;   // (one field's: read here, whichever drew it)
 	if (focused) QWL_Host_TextFocus();
 	if (kind == FIELD_SECRET) {
 		for (i = 0; i < len; i++) shown[i] = '*';
@@ -641,7 +777,7 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 	}
 	else strlcpy(shown, e->text, sizeof(shown));
 	if (!len && placeholder) {
-		UI_TextBox(in, TBody(14, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
+		UI_TextBox(in, TBody(px, COL_FG_DIM), HA_LEFT, VA_MIDDLE, placeholder);
 		from = 0;
 	}
 	else {
@@ -662,7 +798,7 @@ static void Field_Text(qwl_rect_t in, const struct CEditBox_s *e, const char *pl
 void UI_TextField(int id, qwl_rect_t r, const struct CEditBox_s *e, const char *placeholder, qbool focused, qwl_field_t kind)
 {
 	UI_NineSlice(r, QWL_RADIUS_SOFT, field_fill, 1.0f);   // a card's corner, as the dropdowns beside it
-	field_fill = "rr-surface-2";   // one call's
+	field_fill = "rr-surface-2";   // one call's (its size too: Field_Text)
 	if (focused) UI_NineSlice(Rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), QWL_RADIUS_SOFT + 1, "rim-accent", 1.0f);
 	Field_Text(Rect(r.x + 14, r.y, r.w - 28, r.h), e, placeholder, focused, kind);
 	UI_Region(id, r);

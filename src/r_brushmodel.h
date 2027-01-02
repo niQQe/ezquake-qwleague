@@ -42,6 +42,7 @@ void R_SkySurfacesBuildPolys(msurface_t *fa);
 void R_InitSky(texture_t *mt);	// called at level load
 void R_DrawSky(void);
 qbool R_DrawWorldOutlines(void);
+float R_TurbTextureAlpha(texture_t* texture);
 
 // internal
 #define CHAIN_SURF_B2F(surf, chain) 			\
@@ -55,6 +56,8 @@ void chain_surfaces_by_lightmap(msurface_t** chain_head, msurface_t* surf);
 extern unsigned int* modelIndexes;
 extern unsigned int modelIndexMaximum;
 void R_BrushModelCreateVBO(void);
+// Grow CPU index storage for the surfaces actually submitted this frame.
+void R_BrushModelEnsureIndexCapacity(size_t required);
 
 #define BRUSHMODEL_MAX_SURFACE_EXTENTS +999999999
 #define BRUSHMODEL_MIN_SURFACE_EXTENTS -999999999

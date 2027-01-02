@@ -1,6 +1,5 @@
 /*
-QWLeague screen — animated hex portrait frames, after Overwatch's hero-level
-frames (its 60 and 80, measured frame by frame): a pointy-top hexagon round
+QWLeague screen — animated hex portrait frames: a pointy-top hexagon round
 the portrait, light rising behind it, energy in the air about it, shards
 shed off its edge.
 

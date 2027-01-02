@@ -7,7 +7,9 @@ guessed at.
   python3 tools/qwl_check.py --all    # ...and every line, for the debt
 
 The change is the working tree against HEAD, or against $QWL_CHECK_BASE
-when it's set (CI: the commit before the push).
+when it's set (CI: the commit before the push). Upstream's code a merge
+brought in isn't part of it (needs the upstream remote); what the merge
+wrote itself is, and so is a branch of ours merged in.
 
 Fails on:
   strict      our sources compiled with stricter warnings than the build's
@@ -57,6 +59,10 @@ Fails on:
   persist     a variable a page or the screen keeps at file scope that's
               neither in a persist hook (PERSIST) nor marked TRANSIENT: a live
               reload would silently drop it (qwl_menu.h)
+  pinned      art or sound sources (qwl_release.py's PIN_SOURCES: tools/art,
+              tools/sounds, assets/qwleague, misc/effects, misc/charsets, the bake, the sounds, the packer)
+              changed since the last pin (release/pinned.from): what players
+              download wouldn't have it. Bake, package, --pin, commit both
 
 Warns on:
   analyzer    no native gcc / pkg-config with sdl2, jansson and opus: the
@@ -171,19 +177,55 @@ def check_exports():
                 warn.append('static: %s declares %s, which only %s uses: make it static there' % (h, name, rel(next(iter(users[name])))))
     return out, warn
 
-def changed_lines():
-    """{file: set of line numbers the change adds}, from git diff HEAD (and
-    whole files git doesn't track yet)."""
+def added_lines(base):
+    """{path under ROOT ('src/...'): set of line numbers the working tree adds over base}, from git diff."""
     got = {}
-    diff = subprocess.run(['git', '-C', ROOT, 'diff', BASE, '-U0', '--', 'src'], capture_output=True, text=True).stdout
+    diff = subprocess.run(['git', '-C', ROOT, 'diff', base, '-U0', '--', 'src'], capture_output=True, text=True).stdout
     cur = None
     for l in diff.splitlines():
         if l.startswith('+++ '):
-            cur = os.path.join(ROOT, l[6:]) if l.startswith('+++ b/') else None
+            cur = l[6:] if l.startswith('+++ b/') else None
         elif l.startswith('@@') and cur:
             m = re.search(r'\+(\d+)(?:,(\d+))?', l)
-            start, n = int(m.group(1)), int(m.group(2) or 1)
-            got.setdefault(cur, set()).update(range(start, start + n))
+            start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+            got.setdefault(cur, set()).update(range(start, start + n))   # (a hunk that only deletes: the file, no lines)
+    return got
+
+def git_ok(*args):
+    """Whether a git command (a query: rev-parse, merge-base --is-ancestor) succeeds in ROOT."""
+    return subprocess.run(['git', '-C', ROOT] + list(args), capture_output=True).returncode == 0
+
+def merged_in():
+    """Upstream's side of every upstream merge the change holds: a parent after the first, of a merge in BASE..HEAD
+    that isn't upstream's own, or MERGE_HEAD while one is under way, that upstream/master holds. Upstream's code
+    isn't this change's; what the merge itself wrote (a conflict's resolution) differs from both sides, so it still
+    is. Only upstream's: a branch of ours merged in brings code checked nowhere else. Without upstream/master,
+    none: every merged line counts (loud, never silently skipped)."""
+    if not git_ok('rev-parse', '-q', '--verify', 'upstream/master^{commit}'):
+        return []
+    sides = []
+    if BASE != 'HEAD':
+        r = subprocess.run(['git', '-C', ROOT, 'rev-list', '--merges', '--parents', BASE + '..HEAD', '--not', 'upstream/master'],
+                           capture_output=True, text=True)
+        for l in r.stdout.splitlines():
+            sides += l.split()[2:]
+    m = subprocess.run(['git', '-C', ROOT, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], capture_output=True, text=True)
+    if m.returncode == 0:
+        sides.append(m.stdout.strip())
+    return [p for p in sides if git_ok('merge-base', '--is-ancestor', p, 'upstream/master')]
+
+def change():
+    """{path under ROOT: set of line numbers the change adds}: added over BASE and over upstream's merged-in side."""
+    got = added_lines(BASE)
+    for rev in merged_in():
+        side = added_lines(rev)
+        got = {p: ls & side[p] for p, ls in got.items() if p in side}
+    return got
+
+def changed_lines():
+    """{file: set of line numbers the change adds}, from change() (and whole
+    files git doesn't track yet)."""
+    got = {os.path.join(ROOT, p): ls for p, ls in change().items()}
     new = subprocess.run(['git', '-C', ROOT, 'ls-files', '--others', '--exclude-standard', 'src'], capture_output=True, text=True).stdout
     for p in new.split():
         got[os.path.join(ROOT, p)] = None   # all of it
@@ -576,24 +618,26 @@ def upstream_base():
 def check_markers(everything):
     """A change to upstream's code (src/ outside src/qwleague, the vendored, our own qwl_ files) with no QWLeague
     marker on it or in the 8 lines over it. The change's hunks; with --all, every hunk since upstream (needs the
-    upstream remote: without it, a warning)."""
-    base = upstream_base() if everything else BASE
-    if not base:
-        return [], ['markers: skipped: no upstream/master to measure from (git fetch upstream)']
-    diff = subprocess.run(['git', '-C', ROOT, 'diff', base, '-U0', '--', 'src'], capture_output=True, text=True).stdout
-    out, cur, cur_lines = [], None, []
-    for l in diff.splitlines():
-        if l.startswith('+++ '):
-            p = l[6:] if l.startswith('+++ b/') else ''
-            ours = not p or p.startswith('src/qwleague/') or p.startswith('src/rnnoise/') or '/qwl_' in p or 'qwl_world_gamma' in p
-            cur = None if ours else p
-            cur_lines = read(os.path.join(ROOT, p)).split('\n') if cur else []
-        elif l.startswith('@@') and cur:
-            m = re.search(r'\+(\d+)(?:,(\d+))?', l)
-            start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
-            near = cur_lines[max(0, start - 9):start - 1 + max(n, 1)]
-            if n and not any('QWLeague' in x for x in near):
-                out.append('markers: %s:%d: a change to upstream\'s code with no QWLeague marker on it or just above (CLAUDE.md)' % (cur, start))
+    upstream remote: without it, a warning). A merge of upstream's own code isn't a change to it (change())."""
+    if everything:
+        base = upstream_base()
+        if not base:
+            return [], ['markers: skipped: no upstream/master to measure from (git fetch upstream)']
+        added = added_lines(base)
+    else:
+        added = change()
+    out = []
+    for p, lines in sorted(added.items()):
+        ours = p.startswith('src/qwleague/') or p.startswith('src/rnnoise/') or '/qwl_' in p or 'qwl_world_gamma' in p
+        if ours or not os.path.isfile(os.path.join(ROOT, p)):   # (a submodule's pointer: no lines)
+            continue
+        src = read(os.path.join(ROOT, p)).split('\n')
+        for start in sorted(n for n in lines if n - 1 not in lines):   # each run of added lines
+            end = start
+            while end + 1 in lines:
+                end += 1
+            if not any('QWLeague' in x for x in src[max(0, start - 9):end]):
+                out.append('markers: %s:%d: a change to upstream\'s code with no QWLeague marker on it or just above (CLAUDE.md)' % (p, start))
     return out, []
 
 def check_art():
@@ -607,13 +651,29 @@ def check_art():
     return ['art: %s is baked but no string in the client names it' % k
             for k in sorted(keys) if k not in lits and not any(f.match(k) for f in fmts)]
 
+def check_pinned():
+    """pinned: PIN_SOURCES as they are against what the last pin recorded (release/pinned.from)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import qwl_release
+    rec = os.path.join(ROOT, qwl_release.PINNED_FROM)
+    if not os.path.exists(rec):
+        return ['pinned: no %s: pin the art (QWLEAGUE.md, "Releasing")' % qwl_release.PINNED_FROM]
+    was, now = set(read(rec).splitlines()), set(qwl_release.pin_sources(ROOT))
+    moved = sorted({l.split('  ', 1)[-1] for l in was ^ now})
+    if not moved:
+        return []
+    return ['pinned: %d art / sound source%s changed since the last pin (%s%s): players would not get %s; bake, '
+            'package, qwl_release.py --pin, commit release/pinned.json and %s (QWLEAGUE.md, "Releasing")'
+            % (len(moved), '' if len(moved) == 1 else 's', ', '.join(moved[:4]), ' ...' if len(moved) > 4 else '',
+               'it' if len(moved) == 1 else 'them', qwl_release.PINNED_FROM)]
+
 def main():
     everything = '--all' in sys.argv[1:]
     exports, statics = check_exports()
     analyzed, unanalyzed = check_analyzer(everything)
     fails = check_strict() + check_strings() + exports + check_colours(everything) + check_smooth() + check_persist() + check_cppcheck(everything)
     marked, unmarked = check_markers(everything)
-    fails += analyzed + check_nesting(everything) + check_rules(everything) + check_layers(everything) + marked
+    fails += analyzed + check_nesting(everything) + check_rules(everything) + check_layers(everything) + marked + check_pinned()
     warns = statics + unanalyzed + unmarked + check_art()
     for l in warns: print('warning ' + l)
     for l in fails: print('FAIL ' + l)

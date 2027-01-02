@@ -14,28 +14,38 @@ enum {
 	HIT_SINC0, HIT_SINC_LAST = HIT_SINC0 + SET_ROWS_MAX - 1,                       // "next" arrows, switches, RUN
 	HIT_SSLIDE0, HIT_SSLIDE_LAST = HIT_SSLIDE0 + SET_ROWS_MAX - 1,                 // slider tracks
 	HIT_SADV, HIT_SRESET,
-	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1   // the two cards: QWLeague's setup, the full experience
+	HIT_SCHOOSE0, HIT_SCHOOSE_LAST = HIT_SCHOOSE0 + 1,   // the two cards: QWLeague's setup, the full experience
+	HIT_SWEB                                             // ...under them: your account's settings, on the website
 };
-typedef char set_hits_fit[(int)HIT_SCHOOSE_LAST < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
+typedef char set_hits_fit[(int)HIT_SWEB < (int)QWL_HITS_RECENT ? 1 : -1];   // its ids stay under the next page's
 
 #define SET_TABS     7                  // ezQuake's option pages...
 #define SET_VOICE    SET_TABS           // ...then VOICE (qwl_page_settings_voicelab.c)...
-#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups)
+#define SET_DEV      (SET_TABS + 1)     // ...then DEV, the labs (its groups): the dev build's only
 #define SET_DEV_VFX   0
 #define SET_DEV_VOICE 1
+#ifdef QWL_HOT
 #define SET_TAB_COUNT (SET_DEV + 1)     // all of them, the top bar's
+#else
+#define SET_TAB_COUNT SET_DEV           // all of them, the top bar's (a release's: no DEV)
+#endif
 #define SET_GROUPS_MAX (HIT_SUBNAV_LAST - HIT_SUBNAV0 + 1)   // a category's groups at most: the sub-bar's tabs (its label NULL ends them early)
 static qbool    set_choose = true; // the two cards up (each time it's opened), not the options
 static int      set_tab = 0;
 static int      set_group = 0;     // the category's group shown (its sub-bar): its n-th separator's rows
 static int      set_sel = -1;      // index into the page's settings: keyboard / hover focus
-TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row
+TRANSIENT static int      set_binding = -1;  // waiting for a key for this bind row (a mouse button too: Settings_Mouse)
+TRANSIENT static int      set_bound_btn;     // ...the mouse button just bound (its number), its release no click...
+TRANSIENT static qbool    set_eat_click;     // ...the click it'd make taken (Settings_Click), only on that release
 TRANSIENT static int      set_editing = -1;  // string row being typed into
+#define SET_EDIT_MAX MAX_EDITTEXT              // ...its text at most (all a cvar shown in it has)
 TRANSIENT static CEditBox set_edit;
 static qwl_scroll_t set_scroll;
 TRANSIENT static qbool    set_follow = false;  // keep the focused row in view (keyboard moves only)
 static qwl_tab_t set_return = TAB_HOME;   // page the cog was pressed on
-TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index
+TRANSIENT static int      set_row_idx[SET_ROWS_MAX];  // region slot -> setting index...
+TRANSIENT static int      set_rows_n;                 // ...the slots the last frame drew...
+TRANSIENT static const settings_page *set_rows_page;  // ...and whose (compared, never read)
 TRANSIENT static qwl_rect_t set_track[SET_ROWS_MAX];  // slider tracks, for clicks
 
 static settings_page *SetPage(int t, const char **name)
@@ -138,10 +148,14 @@ static void Settings_Open(void)
 	Page_Go(TAB_SETTINGS);
 }
 
-// Arriving (the cog, back from SET UP YOUR QUAKE): the two cards first.
+// Arriving (the cog, back from SET UP YOUR QUAKE): the two cards first, and
+// no key wanted nor field typed in (left another way while one was: the nav,
+// a match found; the next key would be bound).
 static void Settings_Enter(void)
 {
 	set_choose = true;
+	set_binding = set_editing = -1;
+	VoiceLab_Enter();
 }
 
 static void Settings_Close(void)
@@ -181,8 +195,8 @@ static void Settings_Activate(int idx)
 			break;
 		case stt_string:
 			set_editing = idx;
-			CEditBox_Init(&set_edit, 40, 200);
-			strlcpy(set_edit.text, s->cvar ? s->cvar->string : "", sizeof(set_edit.text));
+			CEditBox_Init(&set_edit, 40, SET_EDIT_MAX);
+			strlcpy(set_edit.text, s->cvar ? s->cvar->string : "", sizeof(set_edit.text));   // (its max the whole box: a paste fits)
 			set_edit.pos = (int)strlen(set_edit.text);
 			break;
 		case stt_bool: case stt_action: case stt_named: case stt_enum: case stt_custom: case stt_playercolor:
@@ -254,13 +268,29 @@ static qbool QSet_Key(int key, wchar unichar)
 	}
 }
 
-// A slider row's track was clicked at canvas x.
+// The setting a row's slot showed on the last frame drawn; -1 when it showed
+// none of p's (fewer rows then, or another page's).
+static int Set_RowIdx(const settings_page *p, int slot)
+{
+	if (p != set_rows_page || slot < 0 || slot >= set_rows_n || set_row_idx[slot] >= p->count) return -1;
+	return set_row_idx[slot];
+}
+
+// A slider row's track was clicked at canvas x: the setting under it set, and
+// focused (a slot showing none: nothing).
 static void Settings_SliderAt(int slot)
 {
 	settings_page *p = SetPage(set_tab, NULL);
-	setting *s = &p->settings[set_row_idx[slot]];
-	qwl_rect_t t = set_track[slot];
-	float u = Clamp01((qwl_ui.mx - t.x) / t.w), v = s->min + (s->max - s->min) * u;
+	int idx = Set_RowIdx(p, slot);
+	setting *s;
+	qwl_rect_t t;
+	float u, v;
+	if (idx < 0) return;
+	set_sel = idx;
+	s = &p->settings[idx];
+	t = set_track[slot];
+	u = Clamp01((qwl_ui.mx - t.x) / t.w);
+	v = s->min + (s->max - s->min) * u;
 	if (s->step > 0) v = s->min + s->step * floorf((v - s->min) / s->step + 0.5f);
 	if (s->type == stt_intnum) *((int *)s->cvar) = (int)v;
 	else if (s->cvar) Cvar_SetValue(s->cvar, v);
@@ -501,8 +531,26 @@ static void Choose_Raw(qwl_rect_t c)
 	UI_ClipEnd();
 }
 
+#define CHOOSE_WEB_PAD 12   // the link's hit area past its text, each side (a line of text is a thin target)
+
+// Under the cards (from y): your account's own settings (email, password,
+// sign-ins, bio...), the website's to keep, a link there.
+static void Draw_ChooseWeb(float y)
+{
+	qwl_text_t t = TLabel(10, UI_Hover() == HIT_SWEB ? COL_WHITE : COL_FG_2);
+	const char *label;
+	float w;
+	t.track = 0.2f;
+	label = va("ACCOUNT SETTINGS ON %s", QWL_API_Host());
+	w = UI_TextWidth(t, label);
+	UI_TextAt((CW - w) / 2, y, t, label);
+	UI_Region(HIT_SWEB, RInset(Rect((CW - w) / 2, y, w, UI_CapHeight(t)), -CHOOSE_WEB_PAD));
+	if (UI_Hover() == HIT_SWEB) UI_Tooltip("Your email, password, sign-ins and profile, on the website. Opens in your browser.");
+}
+
 // The two cards, centred: QWLeague's own setup (a few clean controls on it),
-// or every option ezQuake has (its option rows on it).
+// or every option ezQuake has (its option rows on it); the website's account
+// settings linked under them.
 static void Draw_Choose(void)
 {
 	static const char *const kicker[2] = { "RECOMMENDED", "EVERYTHING EZQUAKE HAS" };
@@ -530,6 +578,11 @@ static void Draw_Choose(void)
 		UI_Paragraph(in.x, in.y + 140, TBody(14, COL_FG_2), in.w * 0.6f, 22, say[i]);
 		UI_GrowEnd();
 		UI_Region(HIT_SCHOOSE0 + i, c);
+		PopAlpha(old);
+	}
+	{
+		float old = PushAlpha(HeaderIn(3, 0.06f, 0.5f));
+		Draw_ChooseWeb(y + h + gap);
 		PopAlpha(old);
 	}
 }
@@ -609,16 +662,18 @@ static void Set_Rows(settings_page *p, qwl_rect_t list)
 		slot = Set_Row(p, list, y, slot, i);
 		y += SetRowHeight(&p->settings[i]) + 4;
 	}
+	set_rows_n = slot;
+	set_rows_page = p;
 	UI_ScrollThumb(Rect(list.x + list.w + 8, list.y, 4, list.h), &set_scroll);
 }
 
 // Help for the row under the mouse, else the focused one.
 static void Set_Help(settings_page *p, qwl_rect_t help)
 {
-	int h = UI_Hover();
+	int h = UI_Hover(), at = h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX ? Set_RowIdx(p, h - HIT_SROW0) : -1;
 	setting *focus = NULL;
 	float e = HeaderIn(3, 0.06f, 0.6f), old;
-	if (h >= HIT_SROW0 && h < HIT_SROW0 + SET_ROWS_MAX) focus = &p->settings[set_row_idx[h - HIT_SROW0]];
+	if (at >= 0) focus = &p->settings[at];
 	else if (set_sel >= 0) focus = &p->settings[set_sel];
 	old = PushAlpha(e);
 	Draw_SetHelp(ROffset(help, 20 * (1 - e), 0), focus);
@@ -660,32 +715,53 @@ static void Draw_Settings(float dt)
 static qbool Settings_Click(int id)
 {
 	settings_page *p = SetPage(set_tab, NULL);
+	if (set_eat_click) { set_eat_click = false; return true; }   // (the release of a button just bound: not a click on its row)
 	if (set_choose) {
 		if (id == HIT_SCHOOSE0) Setup_Open();
 		else if (id == HIT_SCHOOSE0 + 1) { set_choose = false; Sound_Play(QWL_SND_TICK); Sound_Play(QWL_SND_WHOOSH); }
+		else if (id == HIT_SWEB) { QWL_API_OpenSite("/settings"); Sound_Play(QWL_SND_TICK); }
 		else return false;
 		return true;
 	}
 	if (set_tab == SET_VOICE) return VoiceLab_Click(id);
 	if (set_tab == SET_DEV) return set_group == SET_DEV_VOICE ? VoiceLab_Click(id) : VfxLab_Click(id);
 	if (id >= HIT_SROW0 && id <= HIT_SROW_LAST) {
-		int idx = set_row_idx[id - HIT_SROW0];
+		int idx = Set_RowIdx(p, id - HIT_SROW0);
+		if (idx < 0) return true;   // (a row from a frame before: not this page's now)
 		if (set_editing >= 0 && set_editing != idx) Settings_EditCommit();
 		if (p->settings[idx].type == stt_bind || p->settings[idx].type == stt_string) Settings_Activate(idx);
 		else set_sel = idx;
 	}
 	else if ((id >= HIT_SDEC0 && id <= HIT_SDEC_LAST) || (id >= HIT_SINC0 && id <= HIT_SINC_LAST)) {
 		qbool inc = id >= HIT_SINC0;
-		int row = inc ? id - HIT_SINC0 : id - HIT_SDEC0;   // 0 .. SET_ROWS_MAX - 1 by the range above
-		set_sel = set_row_idx[row];
+		int idx = Set_RowIdx(p, inc ? id - HIT_SINC0 : id - HIT_SDEC0);
+		if (idx < 0) return true;
+		set_sel = idx;
 		Settings_Step(&p->settings[set_sel], inc ? 1 : -1);
 		Sound_Play(QWL_SND_TICK);
 	}
-	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) { set_sel = set_row_idx[id - HIT_SSLIDE0]; Settings_SliderAt(id - HIT_SSLIDE0); }
+	else if (id >= HIT_SSLIDE0 && id <= HIT_SSLIDE_LAST) Settings_SliderAt(id - HIT_SSLIDE0);
 	else if (id == HIT_SADV) { Cvar_SetValue(&menu_advanced, menu_advanced.integer ? 0 : 1); Sound_Play(QWL_SND_TICK); }
 	else if (id == HIT_SRESET) { if (set_sel >= 0) Settings_ResetValue(&p->settings[set_sel]); Sound_Play(QWL_SND_TICK); }
 	else return false;
 	return true;
+}
+
+// A mouse button (or the wheel) pressed while a bind row waits: bound to it.
+// The menu's buttons never come as keys (they're its clicks), so here. Its
+// release then isn't a click: that'd start the row waiting again.
+static void Settings_BindMouse(const mouse_state_t *ms)
+{
+	settings_page *p = SetPage(set_tab, NULL);
+	int btn = ms->button_down;
+	set_eat_click = set_bound_btn && ms->button_up == set_bound_btn;
+	if (ms->button_up == set_bound_btn) set_bound_btn = 0;
+	if (set_binding < 0 || !btn) return;
+	if (set_binding < p->count)   // (1..8, or a wheel's key)
+		Settings_BindTo(&p->settings[set_binding], btn <= 8 ? K_MOUSE1 + btn - 1 : btn);
+	set_binding = -1;
+	set_bound_btn = btn <= 8 ? btn : 0;   // (a wheel has no release)
+	Sound_Play(QWL_SND_TICK);
 }
 
 // sliders follow the pointer while the button is held
@@ -695,10 +771,8 @@ static void Settings_Mouse(const mouse_state_t *ms)
 		if (set_tab == SET_VOICE || set_group == SET_DEV_VOICE) VoiceLab_Mouse(ms);
 		return;
 	}
-	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) {
-		set_sel = set_row_idx[UI_Hover() - HIT_SSLIDE0];
-		Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
-	}
+	Settings_BindMouse(ms);
+	if (ms->buttons[1] && UI_Hover() >= HIT_SSLIDE0 && UI_Hover() <= HIT_SSLIDE_LAST) Settings_SliderAt(UI_Hover() - HIT_SSLIDE0);
 }
 
 // qwl_settings_tab <category> [group]: settings open on them
@@ -764,13 +838,7 @@ static int Settings_GroupNow(void)
 static const qwl_navtabs_t settings_subnav = { .label = Settings_GroupLabel, .count = SET_GROUPS_MAX,
                                                .selected = Settings_GroupNow, .pick = Settings_Group };
 
-static const char *Settings_Hint(void)
-{
-	if (set_choose) return "ESC  back";
-	return "UP / DOWN  select      LEFT / RIGHT  change      ENTER  edit / bind      ESC  back";
-}
-
 const qwl_page_t page_settings = { .draw = Draw_Settings, .enter = Settings_Enter, .nav = Settings_Nav, .click = Settings_Click,
                                    .key = QSet_Key, .mouse = Settings_Mouse, .persist = Settings_Persist,
-                                   .command = Settings_Command, .hint = Settings_Hint, .topnav = &settings_topnav,
+                                   .command = Settings_Command, .topnav = &settings_topnav,
                                    .subnav = &settings_subnav, .back = Settings_Close };

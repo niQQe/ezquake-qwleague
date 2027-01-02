@@ -73,6 +73,24 @@ int main(void)
 	CHECK(!QWLA_Chars("../evil", "_-") && !QWLA_Chars("a b", "_-") && !QWLA_Chars("se;quit", "_-"));
 	CHECK(QWLA_Chars("se.qwleague.com", ".-") && !QWLA_Chars("se_x", ".-"));   // a host: dots, no underscore
 	CHECK(!QWLA_Chars("caf\xc3\xa9", "_-"));                          // letters past ASCII aren't
+	// a Discord channel's link: its two ids, and nothing that isn't one
+	CHECK(QWLA_DiscordChannel("discord://discord.com/channels/123456789012345678/987654321098765432", seg, sizeof(seg)));
+	CHECK_STR(seg, "123456789012345678/987654321098765432");
+	CHECK(QWLA_DiscordChannel("discord://discord.com/channels/12/34", seg, 6) && !strcmp(seg, "12/34"));   // fits, its NUL too
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12/345", seg, 6));   // too long: refused, never cut...
+	CHECK_STR(seg, "12/34");                                                        // ...dst as it was
+	CHECK(!QWLA_DiscordChannel("", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels//34", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12/", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12/34/56", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12/34?x=1", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/12/34 & calc", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("discord://discord.com/channels/../34", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("https://discord.com/channels/12/34", seg, sizeof(seg)));
+	CHECK(!QWLA_DiscordChannel("file:///C:/12/34", seg, sizeof(seg)));
+
 	CHECK(QWLA_TokenOk("aB3_-.~x", 16));
 	CHECK(!QWLA_TokenOk("", 16));                       // none isn't a session
 	CHECK(!QWLA_TokenOk("abc\r\nX-Evil: 1", 64));      // a header split

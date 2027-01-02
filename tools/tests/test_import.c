@@ -2,7 +2,8 @@
 qwl_import_parse.c against what the programs it reads write: a qw://
 handler's command line (ezQuake's own, quoted and bare), Steam's
 libraryfolders.vdf (its new format and its old), a .desktop file and a
-mimeapps.list; then what each must refuse (relative paths, control bytes,
+mimeapps.list; the configs an old Quake's autoexec.cfg and cl_onload run;
+then what each must refuse (relative paths, control bytes,
 never-closed quotes, names outside their allowlist), and every truncation of
 each under the sanitizers.
 */
@@ -72,11 +73,42 @@ static void Desktop(void)
 	CHECK(!QWLI_QwHandler(mimeapps, sizeof(mimeapps) - 1, out, 8) && !out[0]);   // won't fit
 }
 
+static const char autoexec[] =
+	"// exec commented.cfg\r\n"
+	"exec configs/config.cfg\t\t// From ezquake/configs/\r\n"
+	"if $_nquake_first_startup == 1 \"exec nquake_default.cfg\"\r\n"
+	"alias later \"exec alias.cfg\"; bind f1 \"exec bind.cfg\"\r\n"
+	"exec tp_binds.cfg\r\n"
+	"  EXEC \"my tp.cfg\" ; clear;exec configs/servers // exec no.cfg\n"
+	"exec ../out.cfg; exec /abs.cfg; exec C:/x.cfg; exec log.txt; exec a$b.cfg; exec autoexec; exec default.cfg\n"
+	"exec last";
+
+static void Execs(void)
+{
+	static const char onload[] = "cl_onload \"exec old.cfg\"\nsensitivity 3\ncl_onload   \"console; clear; exec klan_tp2.cfg\"\nexec own.cfg\n";
+	char files[4][MAX_QPATH];
+	CHECK(QWLI_ScriptExecs(autoexec, sizeof(autoexec) - 1, files, 4) == 4);
+	CHECK_STR(files[0], "tp_binds.cfg");
+	CHECK_STR(files[1], "my tp.cfg");
+	CHECK_STR(files[2], "configs/servers.cfg");
+	CHECK_STR(files[3], "last.cfg");
+	CHECK(QWLI_ScriptExecs(autoexec, sizeof(autoexec) - 1, files, 1) == 4);   // counted past max
+	CHECK(QWLI_OnloadExecs(onload, sizeof(onload) - 1, files, 4) == 1);       // the last one's, and only its
+	CHECK_STR(files[0], "klan_tp2.cfg");
+	CHECK(QWLI_OnloadExecs("cl_onload \"menu\"\n", 17, files, 4) == 0);
+	CHECK(QWLI_ScriptExecs("exec", 4, files, 4) == 0);
+	CHECK(QWLI_ScriptStartsOver(autoexec, sizeof(autoexec) - 1));
+	CHECK(QWLI_ScriptStartsOver("clear; CFG_LOAD", 15) && QWLI_ScriptStartsOver("exec \"configs/config\"", 21));
+	CHECK(!QWLI_ScriptStartsOver("bind f1 \"cfg_load x\"\nexec configs.cfg // cfg_load\n", 47));   // (a key's; another name; said)
+	CHECK(QWLI_ScriptExecs("exec .cfg", 9, files, 4) == 0);
+	CHECK(QWLI_ScriptExecs("exec \"\"\nexec .cfg/\n", 19, files, 4) == 0);
+}
+
 // Each text cut at every length: nothing read past the cut (the sanitizers).
 static void Truncations(void)
 {
-	const char *texts[] = { vdf_new, vdf_old, desktop, mimeapps };
-	char libs[2][MAX_OSPATH], out[MAX_OSPATH], *copy;
+	const char *texts[] = { vdf_new, vdf_old, desktop, mimeapps, autoexec };
+	char libs[2][MAX_OSPATH], files[2][MAX_QPATH], out[MAX_OSPATH], *copy;
 	size_t t, n, len;
 	for (t = 0; t < sizeof(texts) / sizeof(texts[0]); t++) {
 		len = strlen(texts[t]);
@@ -87,6 +119,9 @@ static void Truncations(void)
 			QWLI_DesktopProgram(copy, n, out, sizeof(out));
 			QWLI_QwHandler(copy, n, out, sizeof(out));
 			QWLI_CommandProgram(copy, n, out, sizeof(out));
+			QWLI_ScriptExecs(copy, n, files, 2);
+			QWLI_OnloadExecs(copy, n, files, 2);
+			QWLI_ScriptStartsOver(copy, n);
 			free(copy);
 		}
 	}
@@ -98,6 +133,7 @@ int main(void)
 	Commands();
 	Steam();
 	Desktop();
+	Execs();
 	Truncations();
 	return QWL_TEST_END();
 }

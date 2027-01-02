@@ -16,7 +16,7 @@ float TabIn(int i, float step, float dur);
 void Profile_Open(const char *name);
 
 // ---- ladder (qwl_page_ladder.c)
-void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes)
+void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes, a ranked one: below MATCH_BASES; else wrapped)
 
 // ---- clips (qwl_page_clips.c): the card (profile CLIPS tab, the Clips page).
 // A clip is a cut of a match demo. Pressing one plays it
@@ -25,18 +25,22 @@ void Ladder_Open(int mode);   // LADDER, on mode `mode` (an index into qwl_modes
 // at its end.
 float Draw_ClipsTab(float x0, float y0, float w, const char *who, float dt);
 // The cards' own regions (a card's play, its names, its reactions, the
-// picker), routed by the pages that draw them: a click, true taken; under
-// the pointer (what it opens, fetched); a key (ESC closes the picker), true
+// picker, your own's RENAME and its dialog), routed by the pages that draw
+// them: a click, true taken; under the pointer (what it opens, fetched); a
+// key (the dialog has them all while it's up; ESC closes the picker), true
 // taken.
 qbool ClipCards_Click(int id);
 void  ClipCards_Hover(int id);
-qbool ClipCards_Key(int key);
+qbool ClipCards_Key(int key, wchar unichar);
+// ...the rename dialog, over the page (its last; and the renames' refusals toasted).
+void  ClipCards_Dialog(void);
 
 // ---- match report (qwl_page_match.c)
 void MatchReport_Open(int id);
 
 // ---- tournaments (qwl_page_tourn.c)
-enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_TEAMS };   // a tournament's tabs, in order
+// a tournament's tabs, in order
+enum { TOUR_TAB_INFO, TOUR_TAB_STANDINGS, TOUR_TAB_FIXTURES, TOUR_TAB_PLAYOFFS, TOUR_TAB_STATS, TOUR_TAB_TEAMS };
 void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of them
 
 // ---- settings (qwl_page_settings.c): ezQuake's own option pages
@@ -44,6 +48,7 @@ void Tournament_Open(const char *slug, int tab);   // TOURNAMENTS, on one of the
 extern cvar_t menu_advanced;   // menu_options.c: show the advanced rows
 // ...its SET UP YOUR QUAKE, QWLeague style (qwl_page_setup.c)
 void Setup_Open(void);
+#define SETUP_AT_MATCHMAKING "matchmaking"   // Page_Open(TAB_SETUP, this): straight to its MATCHMAKING, back to where it was opened from
 
 // ---- import (qwl_page_import.c): an old ezQuake brought in
 void Import_Open(int from);   // IMPORT, back to page `from` (a qwl_tab_t) after

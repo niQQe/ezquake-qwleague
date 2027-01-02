@@ -20,7 +20,9 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 */
 
 #include "quakedef.h"
+#include <errno.h>
 #include "qwl_orb.h"   // QWLeague: QWL_Orb_Tell (KTX's //qwl orb)
+#include "qwl_host.h"  // QWLeague: QWL_Host_CountdownTick (KTX's countdown's own tick), QWL_Host_Print (who's ready)
 #include "gl_model.h"
 #include "cdaudio.h"
 #include "ignore.h"
@@ -47,6 +49,9 @@ $Id: cl_parse.c,v 1.135 2007-10-28 19:56:44 qqshka Exp $
 #include "r_brushmodel_sky.h"
 #include "demo_spawnwarn.h"
 #include "central.h"
+#include "r_part_script.h"
+#include "cl_tent.h"
+#include "csqc_client.h"
 
 int CL_LoginImageId(const char* name);
 
@@ -130,8 +135,8 @@ char *svc_strings[] = {
 	"svc_serverinfo",
 	"svc_updatepl",
 	"svc_nails2",
-	"NEW PROTOCOL",
-	"NEW PROTOCOL",
+	"svc_fte_soundextended",
+	"svc_fte_soundlistshort",
 	"NEW PROTOCOL",
 	"NEW PROTOCOL",
 	"NEW PROTOCOL",
@@ -474,13 +479,47 @@ int CL_CalcNetStatistics(
 
 //=============================================================================
 
-qbool CL_Download_Accept(const char *filename);
-
-// Returns true if the file exists, otherwise it attempts to start a download from the server.
-qbool CL_CheckOrDownloadFile(char *filename)
+// Keep the temporary file in the destination directory for the final rename.
+static FILE *CL_OpenDownloadTempFile(void)
 {
-	if (!CL_Download_Accept(filename))
-	{
+	const char *dot = strrchr(COM_SkipPath(cls.downloadname), '.');
+	const char *suffix = dot && !strcasecmp(dot, ".tmp") ? ".part" : ".tmp";
+	int prefix = dot ? (int)(dot - cls.downloadname) : (int)strlen(cls.downloadname);
+	char number[16] = "";
+	unsigned int attempt;
+	int length;
+	FILE *file;
+
+	FS_CreatePath(cls.downloadname);
+	for (attempt = 0; attempt < 1000; ++attempt) {
+		if (attempt) {
+			snprintf(number, sizeof(number), ".%u", attempt);
+		}
+		length = snprintf(cls.downloadtempname, sizeof(cls.downloadtempname), "%.*s%s%s",
+			prefix, cls.downloadname, number, suffix);
+		if (length < 0 || (size_t)length >= sizeof(cls.downloadtempname)) {
+			return NULL;
+		}
+		file = Sys_FOpenExclusive(cls.downloadtempname);
+		if (file || errno != EEXIST) {
+			return file;
+		}
+	}
+	return NULL;
+}
+
+// Use the loader's search path so a file it cannot open does not suppress a download.
+qbool CL_CheckOrDownloadFile(const char *filename)
+{
+	vfsfile_t *file;
+	int length;
+
+	if (!CL_Download_ValidateFilename(filename)) {
+		return true;
+	}
+	file = FS_OpenVFS(filename, "rb", FS_GAME);
+	if (file) {
+		VFS_CLOSE(file);
 		return true;
 	}
 
@@ -505,18 +544,20 @@ qbool CL_CheckOrDownloadFile(char *filename)
 		return true;
 	}
 
-	snprintf (cls.downloadname, sizeof(cls.downloadname), "%s/%s", cls.gamedir, filename);
-	Com_Printf ("Downloading %s...\n", filename);
+	// Retry this automatic download when the current transfer finishes.
+	if (cls.downloadmethod != DL_NONE) {
+		return false;
+	}
 
-	// download to a temp name, and only rename
-	// to the real name when done, so if interrupted
-	// a runt file wont be left
+	length = snprintf(cls.downloadname, sizeof(cls.downloadname), "%s/%s", cls.gamedir, filename);
+	if (length < 0 || (size_t)length >= sizeof(cls.downloadname)) {
+		Com_Printf("Download path is too long.\n");
+		return true;
+	}
+	Com_Printf ("Downloading %s...\n", filename);
 
 	cls.downloadmethod    = DL_QW; // by default its DL_QW, if server support DL_QWCHUNKED it will be changed.
 	cls.downloadstarttime = Sys_DoubleTime();
-
-	COM_StripExtension (cls.downloadname, cls.downloadtempname, sizeof(cls.downloadtempname));
-	strlcat (cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
 
 	if (cls.mvdplayback == QTV_PLAYBACK) 
 	{
@@ -529,6 +570,7 @@ qbool CL_CheckOrDownloadFile(char *filename)
 	}
 
 	cls.downloadnumber++;
+	cls.downloadrequested = true;
 
 	return false;
 }
@@ -577,7 +619,7 @@ void CL_ProxyEnter (void)
 
 static void CL_TransmitModelCrc (int index, char *info_key)
 {
-	if (index != -1) 
+	if (index != -1 && cl.model_precache[index])   // QWLeague: && a model, a demo's we lack being none
 	{
 		struct model_s *model = cl.model_precache[index];
 		unsigned short crc = model->crc;
@@ -716,7 +758,7 @@ void Model_NextDownload (void)
 	}
 
 	cls.downloadtype = dl_model;
-	for ( ; cl.model_name[cls.downloadnumber][0]; cls.downloadnumber++)	
+	for ( ; cls.downloadnumber < MAX_MODELS && cl.model_name[cls.downloadnumber][0]; cls.downloadnumber++)
 	{
 		s = cl.model_name[cls.downloadnumber];
 		if (s[0] == '*')
@@ -726,7 +768,7 @@ void Model_NextDownload (void)
 			return;	// started a download
 	}
 
-	cl.clipmodels[1] = CM_LoadMap (cl.model_name[1], true, NULL, &cl.map_checksum2);
+	cl.clipmodels[1] = CM_LoadMap (cl.model_name[1], true, CM_VIS_AUTO, NULL, &cl.map_checksum2);
 	COM_StripExtension (COM_SkipPath(cl.model_name[1]), mapname, sizeof(mapname));
 	cl.map_checksum2 = Com_TranslateMapChecksum (mapname, cl.map_checksum2);
 	R_NewMapPreLoad();
@@ -771,10 +813,10 @@ void Sound_NextDownload (void)
 	}
 
 	cls.downloadtype = dl_sound;
-	for ( ; cl.sound_name[cls.downloadnumber][0]; cls.downloadnumber++)	
+	for ( ; cls.downloadnumber < MAX_SOUNDS && cl.sound_name[cls.downloadnumber][0]; cls.downloadnumber++)
 	{
 		s = cl.sound_name[cls.downloadnumber];
-		if (!CL_CheckOrDownloadFile(va("sound/%s",s)))
+		if (!CL_CheckOrDownloadFile(va("sound/%s", s)))
 			return;		// started a download
 	}
 
@@ -849,15 +891,16 @@ void CL_SendChunkDownloadReq(void)
 			return;
 
 		i = CL_RequestADownloadChunk();
-		// i < 0 mean client complete download, let server know
-		// qqshka: download percent optional, server does't really require it, that my extension, hope does't fuck up something
-
 		if (i < 0)
 		{
-			if (strstr(Info_ValueForKey(cl.serverinfo, "*version"), "MVDSV"))
+			const char *version = Info_ValueForKey(cl.serverinfo, "*version");
+
+			// stopdownload clears the server's demo queue, so signal completion with nextdl.
+			if (strstr(version, "MVDSV") || !strncmp(version, "EZQUAKE ", sizeof("EZQUAKE ") - 1)) {
 				CL_SendClientCommand(true, "nextdl %d %d %d", i, cls.downloadpercent, chunked_download_number);
-			else
+			} else {
 				CL_SendClientCommand(true, "stopdownload");
+			}
 
 			cls.downloadpercent = 100;
 			CL_FinishDownload(); // this also request next dl
@@ -922,6 +965,7 @@ void CL_ParseChunkedDownload(void)
 				Com_Printf ("cls.download shouldn't have been set\n");
 
 			fclose (cls.download);
+			Sys_remove(cls.downloadtempname);
 			cls.download = NULL;
 			cls.downloadpercent = 0;
 		}
@@ -949,11 +993,19 @@ void CL_ParseChunkedDownload(void)
 //		if (strcasecmp(cls.downloadname, svname))
 //			Host_Error("Server sent the wrong download - \"%s\" instead of \"%s\"\n", svname, cls.downloadname);
 
-		// Start the new download
-		FS_CreatePath (cls.downloadtempname);
+		chunked_download_number++;
+		// A pending request is still DL_QW here. We switch to DL_QWCHUNKS after opening the temp file below.
+		if (cls.downloadmethod == DL_QW && cls.downloadtype == dl_server_demo && COM_FileExists(cls.downloadname)) {
+			// The server has opened the demo. Acknowledge it without requesting any chunks.
+			Com_Printf("Keeping existing file %s.\n", cls.downloadname);
+			CL_SendClientCommand(true, "nextdl -1 100 %d", chunked_download_number);
+			CL_FinishDownload();
+			return;
+		}
 
-		if ( !(cls.download = fopen (cls.downloadtempname, "wb")) ) 
-		{
+		// Start the new download
+		cls.download = CL_OpenDownloadTempFile();
+		if (!cls.download) {
 			Com_Printf ("Failed to open %s\n", cls.downloadtempname);
 			CL_FinishDownload(); // This also requests next dl.
 			return;
@@ -961,8 +1013,6 @@ void CL_ParseChunkedDownload(void)
 
 		cls.downloadmethod  = DL_QWCHUNKS;
 		cls.downloadpercent = 0;
-
-		chunked_download_number++;
 
 		downloadsize        = totalsize;
 
@@ -1032,6 +1082,7 @@ void CL_RequestNextDownload (void)
 	switch (cls.downloadtype)
 	{
 		case dl_single:
+		case dl_server_demo:
 			break;
 		case dl_skin:
 			Skin_NextDownload ();
@@ -1058,20 +1109,34 @@ void CL_FinishDownload(void)
 
 		if (cls.downloadpercent == 100) {
 			Com_DPrintf("Download took %.1f seconds\n", Sys_DoubleTime() - cls.downloadstarttime);
+			// Validate before renaming: a csprogs crc slot must only hold bytes the
+			// server advertised. On failure the hook removes the temp file and
+			// returns false; other downloads always pass.
+			if (CSQC_Client_ValidateDownload(cls.downloadtempname, cls.downloadname)) {
+				int error = Sys_RenameNoReplace(cls.downloadtempname, cls.downloadname);
 
-			// rename the temp file to its final name
-			if (strcmp(cls.downloadtempname, cls.downloadname))
-				if (rename(cls.downloadtempname, cls.downloadname))
-					Com_Printf ("Failed to rename %s to %s.\n",	cls.downloadtempname, cls.downloadname);
+				if (error == EEXIST) {
+					Com_Printf("Keeping existing file %s.\n", cls.downloadname);
+					Sys_remove(cls.downloadtempname);
+				}
+				else if (error) {
+					Com_Printf("Failed to rename %s to %s.\n", cls.downloadtempname, cls.downloadname);
+					Sys_remove(cls.downloadtempname);
+				}
+
+				CSQC_Client_ModelDownloadFinished(cls.downloadname);
+			}
 		} else {
 			/* If download didn't complete, remove the unfinished leftover .tmp file ... */
-			unlink(cls.downloadtempname);
+			Sys_remove(cls.downloadtempname);
 		}
 	}
 
 	cls.download = NULL;
+	cls.downloadrequested = false;
 	cls.downloadpercent = 0;
 	cls.downloadmethod = DL_NONE;
+	CSQC_Client_DownloadFinished(cls.downloadname);
 
 	// VFS-FIXME: D-Kure: Surely there is somewhere better for this in fs.c
 	filesystemchanged = true;
@@ -1140,6 +1205,7 @@ void CL_ParseDownload (void)
 		if (cls.download) {
 			Com_Printf ("cls.download shouldn't have been set\n");
 			fclose (cls.download);
+			Sys_remove(cls.downloadtempname);
 			cls.download = NULL;
 		}
 		CL_FinishDownload(); // this also request next dl
@@ -1149,10 +1215,8 @@ void CL_ParseDownload (void)
 	// Open the file if not opened yet
 	if (!cls.download) 
 	{
-		FS_CreatePath (cls.downloadtempname);
-
-		if ( !(cls.download = fopen (cls.downloadtempname, "wb")) )
-		{
+		cls.download = CL_OpenDownloadTempFile();
+		if (!cls.download) {
 			msg_readcount += size;
 			Com_Printf ("Failed to open %s\n", cls.downloadtempname);
 			CL_FinishDownload(); // this also request next dl
@@ -1391,6 +1455,15 @@ void CL_StopUpload(void)
 =====================================================================
 */
 
+static void CL_QueueLegacyConfig(const char *path)
+{
+	// The server's game directory may differ from the one mounted locally.
+	// Queue the file we just found instead of resolving it through the mounted game.
+	if (!strpbrk(path, "\"\r\n")) {
+		Cbuf_AddText(va("exec \"%s%s\"\n", COM_IsAbsolutePath(path) ? "" : "./", path));
+	}
+}
+
 void CL_ParseServerData (void) 
 {
 	char *str, fn[MAX_OSPATH];
@@ -1500,8 +1573,12 @@ void CL_ParseServerData (void)
 	// game directory
 	str = MSG_ReadString ();
 
-	if (!strcmp(str, "")  || !strcmp(str, ".") || strstr(str, "..") || strstr(str, "//") || strchr(str, '\\') || strchr(str, ':')  || str[0] == '/') {
+	if (!str[0] || strlen(str) >= sizeof(cls.gamedirfile) || !strcmp(str, ".") || strstr(str, "..")
+	    || strstr(str, "//") || strchr(str, '\\') || strchr(str, ':') || str[0] == '/') {
 		Host_Error("Server reported invalid gamedir!\n");
+	}
+	if (!com_serveractive && !FS_SetGamedir(str, false)) {
+		Host_Error("Could not set game directory to '%s'", str);
 	}
 
 	cl.teamfortress = !strcasecmp(str, "fortress");
@@ -1527,9 +1604,6 @@ void CL_ParseServerData (void)
 		cflag = true;
 	}
 
-	if (!com_serveractive)
-		FS_SetGamedir (str, false);
-
 	if (cfg_legacy_exec.value && (cflag || cfg_legacy_exec.value >= 2)) 
 	{
 		snprintf (fn, sizeof(fn), "%s/%s", cls.gamedir, "config.cfg");
@@ -1540,7 +1614,7 @@ void CL_ParseServerData (void)
 			if (!strcmp(cls.gamedirfile, com_gamedirfile))
 				Cbuf_AddText ("exec config.cfg\n");
 			else
-				Cbuf_AddText (va("exec ../%s/config.cfg\n", cls.gamedirfile));
+				CL_QueueLegacyConfig(fn);
 		} 
 		else if (cfg_legacy_exec.value == 3 && strcmp(cls.gamedir, "qw"))
 		{
@@ -1558,7 +1632,7 @@ void CL_ParseServerData (void)
 			if (!strcmp(cls.gamedirfile, com_gamedirfile))
 				Cbuf_AddText ("exec frontend.cfg\n");
 			else
-				Cbuf_AddText (va("exec ../%s/frontend.cfg\n", cls.gamedirfile));
+				CL_QueueLegacyConfig(fn);
 		} 
 		else if (cfg_legacy_exec.value == 3 && strcmp(cls.gamedir, "qw"))
 		{
@@ -1655,7 +1729,7 @@ void CL_ParseServerData (void)
 #endif
 }
 
-void CL_ParseSoundlist (void)
+void CL_ParseSoundlist (qbool extended)
 {
 	int	numsounds, n;
 	char *str;
@@ -1665,11 +1739,18 @@ void CL_ParseSoundlist (void)
 
 	if (cl.protoversion >= 26) 
 	{
-		numsounds = MSG_ReadByte();
+		numsounds = extended ? (unsigned short)MSG_ReadShort() : MSG_ReadByte();
+		if (msg_badread || numsounds >= MAX_SOUNDS) {
+			Host_Error("Invalid soundlist cursor");
+			return;
+		}
 
 		while (1) 
 		{
 			str = MSG_ReadString ();
+			if (msg_badread) {
+				return;
+			}
 			if (!str[0])
 				break;
 			numsounds++;
@@ -1683,6 +1764,9 @@ void CL_ParseSoundlist (void)
 		}
 
 		n = MSG_ReadByte();
+		if (msg_badread) {
+			return;
+		}
 
 		if (n) 
 		{
@@ -1693,7 +1777,7 @@ void CL_ParseSoundlist (void)
 			else 
 			{
 				MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-				MSG_WriteString(&cls.netchan.message, va("soundlist %i %i", cl.servercount, n));
+				MSG_WriteString(&cls.netchan.message, va("soundlist %i %i", cl.servercount, (numsounds & 0xff00) + n));
 			}
 
 			return;
@@ -1704,9 +1788,11 @@ void CL_ParseSoundlist (void)
 		// Taken from http://www.quakewiki.net/archives/demospecs/qwd/qwd.html#AEN562
 		numsounds = 0;
 		do {
-			if (++numsounds > 255)
-				Host_Error ("Server sent too many sound_precache");
 			str = MSG_ReadString ();
+			if (msg_badread || !*str)
+				break;
+			if (++numsounds >= MAX_SOUNDS_LEGACY)
+				Host_Error ("Server sent too many sound_precache");
 			strlcpy (cl.sound_name[numsounds], str, sizeof(cl.sound_name[numsounds]));
 		} while (*str);
 	}
@@ -1750,7 +1836,8 @@ void CL_ParseModellist (qbool extended)
 				return;
 			}
 		
-			if (nummodels >= 256 && !(cls.fteprotocolextensions & FTE_PEXT_MODELDBL))
+			if (nummodels >= 256 && !(cls.fteprotocolextensions & FTE_PEXT_MODELDBL)
+				&& !(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
 			#else
 			if (++nummodels >= MAX_MODELS)
 			#endif // PROTOCOL_VERSION_FTE
@@ -1835,7 +1922,12 @@ void CL_ParseBaseline (entity_state_t *es)
 		es->origin[i] = MSG_ReadCoord ();
 		es->angles[i] = MSG_ReadAngle ();
 	}
+	if (msg_badread)
+		Host_Error("CL_ParseBaseline: truncated baseline");
 
+#ifdef FTE_PEXT_SCALE
+	es->scale = 0;
+#endif
 #ifdef FTE_PEXT_TRANS
 	es->trans = 0;
 #endif
@@ -1854,16 +1946,27 @@ static void CL_ParseSpawnBaseline2 (void)
 {
 	entity_state_t nullst, es;
 
-	if (!(cls.fteprotocolextensions & FTE_PEXT_SPAWNSTATIC2)) 
+	if (!(cls.fteprotocolextensions & FTE_PEXT_SPAWNSTATIC2)
+		&& !(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
 	{
 		Com_Printf ("illegible server message\nsvc_fte_spawnbaseline2 (%i) without FTE_PEXT_SPAWNSTATIC2\n", svc_fte_spawnbaseline2);
 		Host_EndGame();
 	}
 
-	memset(&nullst, 0, sizeof (entity_state_t));
-	memset(&es, 0, sizeof (entity_state_t));
-
-	CL_ParseDelta(&nullst, &es, MSG_ReadShort());
+	if (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS) {
+		rd_client_entity_t entity;
+		if (!CL_RD_ReadBaseline(&entity, true)) {
+			Host_Error("Invalid RD baseline");
+		}
+		CL_RD_ToLegacy(&entity.state, &es);
+	}
+	else {
+		memset(&nullst, 0, sizeof(nullst));
+		memset(&es, 0, sizeof(es));
+		CL_ParseDelta(&nullst, &es, MSG_ReadShort());
+		if ((unsigned)es.number >= CL_MAX_EDICTS || msg_badread)
+			Host_Error("CL_ParseSpawnBaseline2: invalid entity number or truncated baseline");
+	}
 	memcpy(&cl_entities[es.number].baseline, &es, sizeof(es));
 }
 #endif
@@ -1873,8 +1976,18 @@ void CL_ParseStatic (qbool extended)
 {
 	entity_t *ent;
 	entity_state_t es;
+	rd_entity_state_t raw;
+	qbool replacement = cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS;
 
-	if (extended)
+	if (extended && (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)) {
+		rd_client_entity_t entity;
+		if (!CL_RD_ReadBaseline(&entity, false)) {
+			Host_Error("Invalid RD static entity");
+		}
+		raw = entity.state;
+		CL_RD_ToLegacy(&entity.state, &es);
+	}
+	else if (extended)
 	{
 		entity_state_t nullst;
 		memset (&nullst, 0, sizeof(entity_state_t));
@@ -1885,9 +1998,23 @@ void CL_ParseStatic (qbool extended)
 	{
 		CL_ParseBaseline (&es);
 	}
+	if ((unsigned)es.modelindex >= MAX_MODELS || msg_badread)
+		Host_Error("CL_ParseStatic: invalid model index or truncated entity");
 
 	if (cl.num_statics >= MAX_STATIC_ENTITIES) {
 		Host_Error("Too many static entities");
+	}
+	if (replacement) {
+		if (!extended) {
+			MSG_RD_InitState(&raw);
+			raw.modelindex = es.modelindex;
+			raw.frame = es.frame;
+			raw.colormap = es.colormap;
+			raw.skinnum = es.skinnum;
+			VectorCopy(es.origin, raw.origin);
+			VectorCopy(es.angles, raw.angles);
+		}
+		CL_RD_SetStatic(cl.num_statics, &raw);
 	}
 	ent = &cl_static_entities[cl.num_statics++];
 	ent->entity_id = cl.num_statics;
@@ -1897,6 +2024,10 @@ void CL_ParseStatic (qbool extended)
 	ent->frame = es.frame;
 	ent->colormap = vid.colormap;
 	ent->skinnum = es.skinnum;
+#ifdef FTE_PEXT_SCALE
+	// 1/16 units, 0 (unset) stays 0 which the renderer treats as unscaled.
+	ent->scale = es.scale / 16.0f;
+#endif
 #ifdef FTE_PEXT_TRANS
 	// set trans, 0 and 255 are both opaque, represented by alpha 0.
 	ent->alpha = es.trans == 255 ? 0.0f : (float)es.trans / 254.0f;
@@ -1919,19 +2050,26 @@ void CL_ParseStatic (qbool extended)
 	R_AddEfrags(ent);
 }
 
-void CL_ParseStaticSound (void)
+void CL_ParseStaticSound (unsigned int flags)
 {
 	extern cvar_t cl_staticsounds;
 	static_sound_t ss;
 	int i;
 
+	if (flags & ~STATIC_SOUND_LARGEINDEX) {
+		Host_Error("CL_ParseStaticSound: unsupported flags %u", flags);
+	}
 	for (i = 0; i < 3; i++) {
 		ss.org[i] = MSG_ReadCoord();
 	}
 
-	ss.sound_num = MSG_ReadByte();
+	ss.sound_num = (flags & STATIC_SOUND_LARGEINDEX)
+		? (unsigned short)MSG_ReadShort() : MSG_ReadByte();
 	ss.vol = MSG_ReadByte();
 	ss.atten = MSG_ReadByte();
+	if (msg_badread || ss.sound_num < 0 || ss.sound_num >= MAX_SOUNDS) {
+		Host_Error("CL_ParseStaticSound: invalid sound record (index %d)", ss.sound_num);
+	}
 
 	if (cl.num_static_sounds < MAX_STATIC_SOUNDS) 
 	{
@@ -1949,76 +2087,92 @@ ACTION MESSAGES
 =====================================================================
 */
 
-void CL_ParseStartSoundPacket(void)
+// FTE's prefix-length integer encodes the high sound channel flags.
+static unsigned int CL_ReadSoundFlags(void)
+{
+	unsigned int first = MSG_ReadByte(), count = 0, mask = 128, flags;
+	while (mask && (first & mask)) {
+		first -= mask;
+		++count;
+		mask >>= 1;
+	}
+	// Base sound flags occupy one byte; consume wider encodings but reject unknown bits.
+	flags = first;
+	while (count--) {
+		unsigned int next = MSG_ReadByte();
+		if (flags > 255) {
+			Host_Error("Unsupported extended sound flags");
+		}
+		flags = (flags << 8) | next;
+	}
+	return flags;
+}
+
+void CL_ParseStartSoundPacket(qbool extended)
 {
     vec3_t pos;
     int channel, ent, sound_num, volume, i;
-	int tracknum;
+	int tracknum, flags = 0;
+	qbool rd = (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS) != 0;
     float attenuation;
 
-    channel = MSG_ReadShort();
-
-	volume = (channel & SND_VOLUME) ? MSG_ReadByte() : DEFAULT_SOUND_PACKET_VOLUME;
-
-	attenuation = (channel & SND_ATTENUATION) ? MSG_ReadByte() / 64.0 : DEFAULT_SOUND_PACKET_ATTENUATION;
-
-	sound_num = MSG_ReadByte();
+	if (extended) {
+		flags = MSG_ReadByte();
+		if (rd && (flags & FTESND_MOREFLAGS)) {
+			flags |= CL_ReadSoundFlags() << 8;
+		}
+		if (flags & ~(NQSND_VOLUME | NQSND_ATTENUATION | NQSND_LARGESOUND | NQSND_LARGEENTITY
+			| (rd ? FTESND_MOREFLAGS | FTESND_TIMEOFS | FTESND_PITCHADJ
+				| FTESND_VELOCITY | FTESND_FORCELOOP | FTESND_NOSPACIALISE
+				| FTESND_NOREVERB | FTESND_FOLLOW | FTESND_NOREPLACE : 0))) {
+			Host_Error("Unsupported extended sound flags: %i", flags);
+			return;
+		}
+		volume = (flags & NQSND_VOLUME) ? MSG_ReadByte() : DEFAULT_SOUND_PACKET_VOLUME;
+		attenuation = (flags & NQSND_ATTENUATION) ? MSG_ReadByte() / 64.0 : DEFAULT_SOUND_PACKET_ATTENUATION;
+		// Optional FTE mixing controls are parsed even when the legacy mixer cannot render them.
+		if (flags & FTESND_PITCHADJ) {
+			MSG_ReadByte();
+		}
+		if (flags & FTESND_TIMEOFS) {
+			MSG_ReadShort();
+		}
+		if (flags & FTESND_VELOCITY) {
+			for (i = 0; i < 3; ++i) {
+				MSG_ReadShort();
+			}
+		}
+		if (flags & NQSND_LARGEENTITY) {
+			ent = rd ? MSG_RD_ReadEntityRef() : (unsigned short)MSG_ReadShort();
+			channel = MSG_ReadByte();
+		}
+		else {
+			channel = (unsigned short)MSG_ReadShort();
+			ent = channel >> 3;
+			channel &= 7;
+		}
+		sound_num = (flags & NQSND_LARGESOUND) ? (unsigned short)MSG_ReadShort() : MSG_ReadByte();
+	}
+	else {
+		channel = MSG_ReadShort();
+		volume = (channel & SND_VOLUME) ? MSG_ReadByte() : DEFAULT_SOUND_PACKET_VOLUME;
+		attenuation = (channel & SND_ATTENUATION) ? MSG_ReadByte() / 64.0 : DEFAULT_SOUND_PACKET_ATTENUATION;
+		sound_num = MSG_ReadByte();
+		ent = (channel >> 3) & 1023;
+		channel &= 7;
+	}
 
 	for (i = 0; i < 3; i++)
 		pos[i] = MSG_ReadCoord();
 
-	ent = (channel >> 3) & 1023;
-	channel &= 7;
-
-	if (ent > CL_MAX_EDICTS)
+	if (msg_badread)
+		return;
+	if (ent >= CL_MAX_EDICTS)
 		Host_Error ("CL_ParseStartSoundPacket: ent = %i", ent);
-
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-	// skip our own weapon/jump sounds if we are predicting them
-	if (ent == cl.playernum + 1 && PM_WeaponPredictionActive())
-	{
-		extern cvar_t cl_nopred;
-
-		if (cl_predict_weaponsound.integer != 0)
-		{
-			if (channel == 1)
-			{
-				int predict_sound = true;
-
-				if (cl_predict_weaponsound.integer > 1)
-				{
-					predict_sound = PM_FilterWeaponSound(sound_num);
-				}
-				else if (strcmp(cl.sound_precache[sound_num]->name, "player/axhit2.wav") == 0)
-				{
-					predict_sound = false;
-				}
-
-				if (predict_sound)
-					return;
-			}
-
-			// the lightning start sound is played on channel 0, not the weapon channel
-			if (channel == 0)
-			{
-				if (!(cl_predict_weaponsound.integer & 256))
-				{
-					if (strcmp(cl.sound_precache[sound_num]->name, "weapons/lstart.wav") == 0)
-						return;
-				}
-			}
-		}
-
-		if (cl_predict_jump.integer && !cl_nopred.integer)
-		{
-			if (channel == 4)
-			{
-				if (strcmp(cl.sound_precache[sound_num]->name, "player/plyrjmp8.wav") == 0)
-					return;
-			}
-		}
-	}
-#endif
+	if (sound_num < 0 || sound_num >= MAX_SOUNDS)
+		Host_Error("CL_ParseStartSoundPacket: sound = %i", sound_num);
+	if (sound_num && !cl.sound_precache[sound_num])
+		return;
 
 	// MVD Playback
     if (cls.mvdplayback)
@@ -2034,7 +2188,17 @@ void CL_ParseStartSoundPacket(void)
 	if (CL_Demo_SkipMessage(true))
 		return;
 
-    S_StartSound (ent, channel, cl.sound_precache[sound_num], pos, volume/255.0, attenuation);
+	/* FTE uses sample zero to stop a channel in both QW sound layouts,
+	 * including legacy connections and demos. Apply demo filtering and
+	 * tracked-player remapping just as for ordinary sounds. */
+	if (!sound_num) {
+		S_StopSound(ent, channel);
+		return;
+	}
+
+	if (!CSQC_Client_EventSound(ent, channel, cl.sound_name[sound_num], volume / 255.0, attenuation, pos, 1.0f, 0.0f)) {
+		S_StartSound(ent, channel, cl.sound_precache[sound_num], pos, volume / 255.0, attenuation);
+	}
 
 	if (ent == cl.playernum+1)
 		TP_CheckPickupSound (cl.sound_name[sound_num], pos);
@@ -2385,7 +2549,7 @@ static void CL_PEXT_Fix(void)
 	}
 }
 
-// Called by CL_FullServerinfo_f and CL_ParseServerInfoChange
+// Called by CL_SetFullServerinfo and CL_ParseServerInfoChange
 void CL_ProcessServerInfo (void) 
 {
 	char *p, *minlight;
@@ -2417,7 +2581,7 @@ void CL_ProcessServerInfo (void)
 		}
 	}
 
-	if (countdown && cl.countdown)
+	if (countdown && !cl.countdown)
 	{
 		TP_ExecTrigger("f_countdownstart");
 	}
@@ -2502,6 +2666,26 @@ void CL_ProcessServerInfo (void)
 	}
 }
 
+// Replaces the serverinfo with the string of a fullserverinfo command.
+void CL_SetFullServerinfo(const char *info)
+{
+	char *p;
+	int dropped;
+
+	// Whole pairs only: one too long to read would hide every key after it.
+	dropped = Info_PackString(info, cl.serverinfo, cl.serverinfo_size, NULL);
+	if (dropped > 0) {
+		Com_Printf("Serverinfo: %d key%s did not fit in cl_serverinfo_bytelimit\n", dropped, dropped == 1 ? "" : "s");
+	}
+
+	p = Info_ValueForKey(cl.serverinfo, "*cheats");
+	if (*p) {
+		Com_Printf("== Cheats are enabled ==\n");
+	}
+
+	CL_ProcessServerInfo();
+}
+
 // Parse a string looking like this: //vwep vwplayer w_axe w_shot w_shot2
 void CL_ParseVWepPrecache (char *str)
 {
@@ -2563,6 +2747,8 @@ void CL_ParseVWepPrecache (char *str)
 void CL_ParseServerInfoChange (void) 
 {
 	char key[MAX_INFO_STRING], value[MAX_INFO_STRING];
+	size_t keylen, valuelen;
+	qbool cheats;
 
 	strlcpy (key, MSG_ReadString(), sizeof(key));
 	strlcpy (value, MSG_ReadString(), sizeof(value));
@@ -2585,7 +2771,26 @@ void CL_ParseServerInfoChange (void)
 		}
 	}
 
-	Info_SetValueForKey (cl.serverinfo, key, value, MAX_SERVERINFO_STRING);
+	cheats = !strcmp (key, "*cheats") && !Info_ValueForKey (cl.serverinfo, key)[0];
+
+	// Star keys and long values are taken, for the keys a server could not fit in the
+	// fullserverinfo string. The limits are those of the Info_ functions.
+	keylen = strlen (key);
+	valuelen = strlen (value);
+	if (keylen < MAX_INFO_VALUE && valuelen < MAX_INFO_VALUE && keylen + valuelen + 2 < 1024)
+	{
+		Info_SetValueForStarKeyEx (cl.serverinfo, key, value, cl.serverinfo_size, false);
+	}
+	else
+	{
+		Com_DPrintf ("SERVERINFO: %s ignored, too long\n", key);
+	}
+
+	// CL_SetFullServerinfo prints this for a string that holds *cheats
+	if (cheats && Info_ValueForKey (cl.serverinfo, key)[0])
+	{
+		Com_Printf ("== Cheats are enabled ==\n");
+	}
 
 	CL_ProcessServerInfo ();
 }
@@ -2740,9 +2945,7 @@ static void FlushString (const wchar *s, int level, qbool team, int offset)
 
 	cfrags_format cff = {0, 0, 0, 0, 0, 0, false}; // Stats_ParsePrint stuff
 
-	// During gametime, use notify for team messages only
-	if (con_mm2_only.integer && !team && !(cl.standby || cl.countdown))
-		Print_flags[Print_current] |= PR_NONOTIFY;
+	qbool handled;
 
 	s0 = wcs2str (s);
 	f = strstr (s0, name.string);
@@ -2782,25 +2985,52 @@ static void FlushString (const wchar *s, int level, qbool team, int offset)
 		return;
 	}
 
-	// Colorize player names here
-	if (scr_coloredfrags.value && cff.isFragMsg && cff.p1len) {
-		text = CL_ColorizeFragMessage(text, &cff);
-	}
+	// The module gets the complete line, assembled in cl.sprint_buf and already
+	// filtered by CL_ProcessPrint (ignore/flood/msg_filter/chat sound). A handled
+	// line skips only the console output: the processing below still runs, and the
+	// print attributes (notify/timestamp) must not leak onto the next line.
+	handled = !cls.demoseeking && CSQC_Client_ParsePrint(s0, level);
 
-	/* FIXME
-	 * disconnect: There should be something like Com_PrintfW...
-	 * we have to *Print* message with one Con_Printf/Con_PrintfW call
-	 * else re_triggers with remove option will be fucked
-	 * so we have to use additional buffer
-	 */
-	memset (zomfg, 0, sizeof (zomfg));
-	qwcslcpy (zomfg, str2wcs(mark), sizeof (zomfg) / sizeof (wchar));
-	qwcslcpy (zomfg + qwcslen (zomfg), text, sizeof (zomfg) / sizeof (wchar) - qwcslen (zomfg));
-	if (cl_showFragsMessages.value || !cff.isFragMsg) {
-		if (cl_showFragsMessages.integer == 2 && cff.isFragMsg) {
+	if (!handled) {
+		// During gametime, use notify for team messages only
+		if (con_mm2_only.integer && !team && !(cl.standby || cl.countdown)) {
 			Print_flags[Print_current] |= PR_NONOTIFY;
 		}
-		Con_PrintW(zomfg); // FIXME logging
+
+		if (con_timestamps.integer && s0[0] && s0[0] != '\n' && s0[0] != '\r') {
+			SYSTEMTIME lt;
+			char tmpbuf[16];
+			GetLocalTime(&lt);
+			if (con_timestamps.integer == 2 && (cl.spectator || cls.demoplayback || cl.standby)) {
+				snprintf(tmpbuf, sizeof(tmpbuf), "%2d:%02d:%02d ", lt.wHour, lt.wMinute, lt.wSecond);
+				Com_Printf("%s", tmpbuf);
+			}
+			else {
+				snprintf(tmpbuf, sizeof(tmpbuf), "%2d:%02d ", lt.wHour, lt.wMinute);
+				Com_Printf("%s", tmpbuf);
+			}
+		}
+
+		// Colorize player names here
+		if (scr_coloredfrags.value && cff.isFragMsg && cff.p1len) {
+			text = CL_ColorizeFragMessage(text, &cff);
+		}
+
+		/* FIXME
+		 * disconnect: There should be something like Com_PrintfW...
+		 * we have to *Print* message with one Con_Printf/Con_PrintfW call
+		 * else re_triggers with remove option will be fucked
+		 * so we have to use additional buffer
+		 */
+		memset (zomfg, 0, sizeof (zomfg));
+		qwcslcpy (zomfg, str2wcs(mark), sizeof (zomfg) / sizeof (wchar));
+		qwcslcpy (zomfg + qwcslen (zomfg), text, sizeof (zomfg) / sizeof (wchar) - qwcslen (zomfg));
+		if (cl_showFragsMessages.value || !cff.isFragMsg) {
+			if (cl_showFragsMessages.integer == 2 && cff.isFragMsg) {
+				Print_flags[Print_current] |= PR_NONOTIFY;
+			}
+			Con_PrintW(zomfg); // FIXME logging
+		}
 	}
 
 	if (level >= 4)
@@ -3143,24 +3373,6 @@ void CL_ProcessPrint (int level, char* s0)
 		if (level >= PRINT_HIGH && s[0]) // actually there are no need for level >= PRINT_HIGH check
 			VID_NotifyActivity();
 
-		if (s[0])  // KT sometimes sends empty strings
-		{
-			// @CHECKME@
-			if (con_timestamps.integer) {
-				SYSTEMTIME lt;
-				char tmpbuf[16];
-				GetLocalTime (&lt);
-				if (con_timestamps.integer == 2 && (cl.spectator || cls.demoplayback || cl.standby)) {
-					snprintf(tmpbuf, sizeof(tmpbuf), "%2d:%02d:%02d ", lt.wHour, lt.wMinute, lt.wSecond);
-					Com_Printf(tmpbuf);
-				}
-				else {
-					snprintf(tmpbuf, sizeof(tmpbuf), "%2d:%02d ", lt.wHour, lt.wMinute);
-					Com_Printf(tmpbuf);
-				}
-			}
-		}
-
 		if (cl_nofake.value == 1 || (cl_nofake.value == 2 && flags != 2)) 
 		{
 			for (p = s; *p; p++)
@@ -3198,13 +3410,16 @@ void CL_ProcessPrint (int level, char* s0)
 	qwcslcpy (cl.sprint_buf + qwcslen(cl.sprint_buf), s, sizeof(cl.sprint_buf)/sizeof(wchar) - qwcslen(cl.sprint_buf));
 	cl.sprint_level = level;
 
-	if ((p = qwcsrchr(cl.sprint_buf, '\n'))) 
+	// One CSQC_Parse_Print per line: a single svc_print may carry several
+	// newlines. The chat prefix offset belongs to the first line only.
+	while ((p = qwcschr(cl.sprint_buf, '\n')))
 	{
 		len = p - cl.sprint_buf + 1;
 		memcpy(str, cl.sprint_buf, len * sizeof(wchar));
 		str[len] = '\0';
 		qwcslcpy (cl.sprint_buf, p + 1, sizeof(cl.sprint_buf)/sizeof(wchar));
 		FlushString (str, level, (flags == 2), offset);
+		offset = 0;
 	}
 }
 
@@ -3217,12 +3432,72 @@ void CL_ParsePrint (void)
 		return;
 	}
 
+	QWL_Host_Print(s0);   // QWLeague: KTX's "is ready" lines, for the scoreboard's marks (qwl_host.c)
+	// The module is hooked in FlushString, i.e. on the assembled, filtered line.
 	CL_ProcessPrint (level, s0);
+}
+
+// True when cbuf_svc ends in a line that Cbuf_ExecuteEx would join with the next stufftext.
+static qbool CL_StufftextLinePending(void)
+{
+	extern cvar_t cl_curlybraces;
+	const char *text = cbuf_svc.text_buf + cbuf_svc.text_start;
+	size_t len = cbuf_svc.text_end - cbuf_svc.text_start;
+
+	if (!len) {
+		return false;
+	}
+	if (text[len - 1] != '\n') {
+		return true;
+	}
+	// with cl_curlybraces a backslash escapes the newline
+	if (len >= 2 && text[len - 2] == '\r') {
+		len--;
+	}
+	return cl_curlybraces.integer && len >= 2 && text[len - 2] == '\\';
+}
+
+// True when the text waiting in cbuf_svc holds a fullserverinfo, which has to run before a newer one.
+static qbool CL_StufftextFullServerinfoPending(void)
+{
+	const char *text = cbuf_svc.text_buf + cbuf_svc.text_start;
+	size_t len = cbuf_svc.text_end - cbuf_svc.text_start;
+	const size_t n = sizeof("fullserverinfo") - 1;
+	size_t i;
+
+	for (i = 0; i + n <= len; i++) {
+		if (!memcmp(text + i, "fullserverinfo", n)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Returns the string of a stufftext that is exactly one fullserverinfo "<string>" line,
+// or NULL for anything the command buffer has to parse.
+static char *CL_FullServerinfoStufftext(char *s)
+{
+	const size_t prefix = sizeof("fullserverinfo \"") - 1;
+	char *arg;
+	size_t len;
+
+	if (strncmp(s, "fullserverinfo \"", prefix) || CL_StufftextLinePending()
+	    || CL_StufftextFullServerinfoPending()) {
+		return NULL;
+	}
+	arg = s + prefix;
+	len = strlen(arg);
+	if (len < 2 || strcmp(arg + len - 2, "\"\n") || strcspn(arg, "\"\n\r") != len - 2) {
+		return NULL;
+	}
+	arg[len - 2] = 0;
+	return arg;
 }
 
 void CL_ParseStufftext (void) 
 {
 	char *s = MSG_ReadString();
+	char *arg;
 
 	// Always process demomarks, regardless of who inserted them
 	if (!strcmp(s, "//demomark\n"))
@@ -3333,6 +3608,14 @@ void CL_ParseStufftext (void)
 	{
 		QWL_Orb_Tell(s + sizeof("//qwl orb ") - 1);   // QWLeague: orb mode's own orb, for the HUD (qwl_orb.c)
 	}
+	else if (!strncmp(s, "//qwl orbof ", sizeof("//qwl orbof ") - 1))
+	{
+		QWL_Orb_TellOf(s + sizeof("//qwl orbof ") - 1);   // QWLeague: a player's orb in a demo / QTV, for the HUD (qwl_orb.c)
+	}
+	else if (QWL_Host_CountdownTick(s))
+	{
+		return;   // QWLeague: KTX's own tick on its countdown's last seconds, not played (the announcer counts them)
+	}
 	else if (!strncmp(s, "//vwep ", 7) && s[strlen(s) - 1] == '\n') 
 	{
 		CL_ParseVWepPrecache(s);
@@ -3374,6 +3657,10 @@ void CL_ParseStufftext (void)
 
 #ifdef PROTOCOL_VERSION_FTE
 		ext = cls.fteprotocolextensions ? cls.fteprotocolextensions : CL_SupportedFTEExtensions();
+		// Only a first declaration is an offer: a later reply echoes the server's mask.
+		if (!cls.fteprotocolextensions) {
+			cls.fteprotocolextensions_offered = ext;
+		}
 		snprintf(tmp, sizeof(tmp), " 0x%x 0x%x", PROTOCOL_VERSION_FTE, ext);
 		Com_Printf_State(PRINT_DBG, "PEXT: 0x%x is fte protocol ver and 0x%x is fteprotocolextensions\n", PROTOCOL_VERSION_FTE, ext);
 		strlcat(data, tmp, sizeof(data));
@@ -3439,14 +3726,21 @@ void CL_ParseStufftext (void)
 		}
 	}
 #endif
+	else if ((arg = CL_FullServerinfoStufftext(s)))
+	{
+		// applied now, so that it cannot overwrite the svc_serverinfo updates that follow
+		CL_SetFullServerinfo(arg);
+	}
 	else
 	{
 		Cbuf_AddTextEx(&cbuf_svc, s);
 	}
 
-	// Execute stuffed commands immediately when starting a demo
-	if (cls.demoplayback && cls.state != ca_active)
-		Cbuf_ExecuteEx (&cbuf_svc); // FIXME: execute cbuf_main too?
+	// FTE pipelines RD signon lists; apply serverinfo before resource loading.
+	if ((cls.demoplayback && cls.state != ca_active)
+		|| (cls.state == ca_onserver && (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))) {
+		Cbuf_ExecuteEx (&cbuf_svc);
+	}
 }
 
 void CL_SetStat (int stat, int value)
@@ -3454,15 +3748,30 @@ void CL_SetStat (int stat, int value)
 	int	j;
 	extern cvar_t scr_gameclock;
 
-	if (stat < 0 || stat >= MAX_CL_STATS) {
+	if (stat < 0 || stat > 255) {
 		Host_Error("CL_SetStat: %i is invalid", stat);
+		return;
+	}
+
+	// Extended stats 32..255 (sent to FTE_PEXT_CSQC clients). cl.stats[] holds only
+	// the standard 0..31; extended stats go to the CSQC store read by getstati/getstatf.
+	if (stat >= MAX_CL_STATS) {
+		CSQC_Client_SetStat(stat, value);
 		return;
 	}
 
 	// Set the stat value for the current player we're parsing in the MVD.
 	if (cls.mvdplayback)
 	{
-		int old_value = cl.players[cls.lastto].stats[stat];
+		int old_value;
+
+		// In a dem_multiple block cls.lastto is a player mask, not a player
+		// number, so the stat cannot be attributed to one player.
+		if (cls.lasttype == dem_multiple || cls.lastto < 0 || cls.lastto >= MAX_CLIENTS) {
+			return;
+		}
+
+		old_value = cl.players[cls.lastto].stats[stat];
 
 		cl.players[cls.lastto].stats[stat] = value;
 
@@ -3484,7 +3793,7 @@ void CL_SetStat (int stat, int value)
 	{
 		// Set flash times.
 		for (j = 0; j < 32; j++)
-			if ( (value & (1 << j)) && !(cl.stats[stat] & (1 << j)) )
+			if ( (value & (1u << j)) && !(cl.stats[stat] & (1u << j)) )
 				cl.item_gettime[j] = cl.time;
 	}
 
@@ -3495,6 +3804,10 @@ void CL_SetStat (int stat, int value)
 	}
 
 	cl.stats[stat] = value;
+
+	// Keep the getstatf (#331) float cache in sync with the standard int stat
+	// (extended indices returned earlier).
+	CSQC_Client_SetStat(stat, value);
 
 #ifdef FTE_PEXT_ACCURATETIMINGS
 	if (stat == STAT_TIME && (cls.fteprotocolextensions & FTE_PEXT_ACCURATETIMINGS))
@@ -3536,10 +3849,12 @@ void CL_MuzzleFlash (void)
 	entity_state_t *ent;
 	player_state_t *state;
 	vec3_t none = {0,0,0};
+	qbool scripted;
 
-	i = MSG_ReadShort();
+	i = cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS
+		? MSG_RD_ReadEntityRef() : MSG_ReadShort();
 
-	if (CL_Demo_SkipMessage(true))
+	if (msg_badread || CL_Demo_SkipMessage(true))
 		return;
 
 	if (!cl_muzzleflash.value)
@@ -3551,13 +3866,27 @@ void CL_MuzzleFlash (void)
 	if ((unsigned) (i - 1) >= MAX_CLIENTS) 
 	{
 		// A monster firing
-		num_ent = cl.frames[cl.validsequence & UPDATE_MASK].packet_entities.num_entities;
+		entity_state_t rd_ent;
+		qbool replacement = CL_RD_Valid();
+		num_ent = replacement ? 1 : cl.frames[cl.validsequence & UPDATE_MASK].packet_entities.num_entities;
 
 		for (j = 0; j < num_ent; j++) {
-			ent = &cl.frames[cl.validsequence & UPDATE_MASK].packet_entities.entities[j];
+			if (replacement) {
+				const rd_client_entity_t *entity = CL_RD_Entity(i, false);
+				if (!entity)
+					return;
+				CL_RD_ToLegacy(&entity->state, &rd_ent);
+				ent = &rd_ent;
+			}
+			else {
+				ent = &cl.frames[cl.validsequence & UPDATE_MASK].packet_entities.entities[j];
+			}
 
 			if (ent->number == i) {
 				mod = cl.model_precache[ent->modelindex];
+				if (!mod) break;   // QWLeague: a demo's model we lack: no flash
+				AngleVectors(ent->angles, forward, NULL, NULL);
+				scripted = PScript_RunParticleEffectState(ent->origin, forward, 1, PScript_EffectType(PSCRIPT_TE_MUZZLEFLASH), NULL);
 
 				// Special muzzleflashes for some enemies.
 				if (mod->modhint == MOD_SOLDIER) {
@@ -3570,7 +3899,9 @@ void CL_MuzzleFlash (void)
 						if (!ISPAUSED && amf_coronas.integer) {
 							R_CoronasEntityNew(C_SMALLFLASH, &cl_entities[ent->number]);
 						}
-						DrawMuzzleflash(org, ent->angles, none);
+						if (!scripted) {
+							DrawMuzzleflash(org, ent->angles, none);
+						}
 					}
 				}
 				else if (mod->modhint == MOD_ENFORCER) {
@@ -3582,7 +3913,9 @@ void CL_MuzzleFlash (void)
 						if (amf_coronas.integer) {
 							R_CoronasEntityNew(C_SMALLFLASH, &cl_entities[ent->number]);
 						}
-						DrawMuzzleflash(org, ent->angles, none);
+						if (!scripted) {
+							DrawMuzzleflash(org, ent->angles, none);
+						}
 					}
 				}
 				else if (mod->modhint == MOD_OGRE) {
@@ -3594,12 +3927,18 @@ void CL_MuzzleFlash (void)
 						if (amf_coronas.integer) {
 							R_CoronasEntityNew(C_SMALLFLASH, &cl_entities[ent->number]);
 						}
-						DrawMuzzleflash(org, ent->angles, none);
+						if (!scripted) {
+							DrawMuzzleflash(org, ent->angles, none);
+						}
 					}
 				}
 				else {
-					AngleVectors(ent->angles, forward, NULL, NULL);
 					VectorMA(ent->origin, 18, forward, org);
+				}
+
+				// A scripted flash replaces the light; the effect may bring its own.
+				if (scripted) {
+					break;
 				}
 
 				dl = CL_AllocDlight(-i);
@@ -3625,7 +3964,6 @@ void CL_MuzzleFlash (void)
 	if (cl_muzzleflash.value == 2 && i - 1 == cl.viewplayernum)
 		return;
 
-	dl = CL_AllocDlight(-i);
 	state = &cl.frames[cls.mvdplayback ? (cl.oldparsecount & UPDATE_MASK) : cl.parsecountmod].playerstate[i - 1];
 
 	if ((i - 1) == cl.viewplayernum)
@@ -3640,22 +3978,29 @@ void CL_MuzzleFlash (void)
 	}
 
 	AngleVectors(angles, forward, right, up);
+	// Like the amf flash, the scripted one is not drawn in a first-person view of the shooter.
+	scripted = ((i - 1) != cl.viewplayernum || cameratype != C_NORMAL) && PScript_RunParticleEffectState(org, forward, 1, PScript_EffectType(PSCRIPT_TE_MUZZLEFLASH), NULL);
 	VectorMA(org, 22, forward, org);
 	VectorMA(org, 10, right, org);
 	VectorMA(org, 12, up, org);
-	VectorCopy(org, dl->origin);
 
-	dl->radius = 200 + (rand()&31);
-	dl->minlight = 32;
-	dl->die = cl.time + 0.1;
-	dl->type = lt_muzzleflash;
+	if (!scripted) {
+		dl = CL_AllocDlight(-i);
+		VectorCopy(org, dl->origin);
+		dl->radius = 200 + (rand() & 31);
+		dl->minlight = 32;
+		dl->die = cl.time + 0.1;
+		dl->type = lt_muzzleflash;
+	}
 
 	if (amf_part_muzzleflash.integer) {
 		if (((i - 1) != cl.viewplayernum) || (cameratype != C_NORMAL)) {
 			if (amf_coronas.integer) {
-				R_CoronasNew(C_SMALLFLASH, dl->origin);
+				R_CoronasNew(C_SMALLFLASH, org);
 			}
-			DrawMuzzleflash(org, angles, state->velocity);
+			if (!scripted) {
+				DrawMuzzleflash(org, angles, state->velocity);
+			}
 		}
 	}
 }
@@ -3697,11 +4042,25 @@ static void CL_RotateCmd(usercmd_t* cmd, float yaw_delta)
 	cmd->forwardmove = result[1];
 }
 
+// svc_fte_precache: a model, sound or particle effect precached after the map started.
+void CL_ParseFTEPrecache(void)
+{
+	int code = (unsigned short)MSG_ReadShort();
+	const char *name = MSG_ReadString();
+	int type = code & FTEPC_TYPE;
+	int index = code & ~FTEPC_TYPE;
+
+	if (type == FTEPC_PARTICLE) {
+		CL_SetServerParticleEffect(index, name);
+	}
+	CSQC_Client_Precache(type, index, name);
+}
+
 void CL_ParseServerMessage (void) 
 {
 	int cmd, i, j = 0;
 	char *s;
-	extern int mvd_fixangle;
+	extern unsigned int mvd_fixangle;
 	vec3_t newangles;
 	int msg_svc_start;
 	int oldread = 0;
@@ -3743,6 +4102,9 @@ void CL_ParseServerMessage (void)
 
 		if (cmd == svc_qizmovoice)
 			SHOWNET("svc_qizmovoice")
+		else if (cmd == svc_fte_updateentities) {
+			SHOWNET("svc_fte_updateentities");
+		}
 		else if (cmd < num_svc_strings)
 			SHOWNET(svc_strings[cmd]);
 
@@ -3827,12 +4189,12 @@ void CL_ParseServerMessage (void)
 					if (CL_Demo_SkipMessage (true))
 						break;
 
-					if (!cls.demoseeking)
-					{
-						if (!CL_SearchForReTriggers(s, RE_PRINT_CENTER))
-							SCR_CenterPrint(s);
-						Print_flags[Print_current] = 0;
+					if (CSQC_Client_ParseCenterPrint(s)) {
+						break;
 					}
+					if (!CL_SearchForReTriggers(s, RE_PRINT_CENTER))
+						SCR_CenterPrint(s);
+					Print_flags[Print_current] = 0;
 					break;
 				}
 			case svc_stufftext:
@@ -3854,6 +4216,8 @@ void CL_ParseServerMessage (void)
 				}
 			case svc_setangle:
 				{
+					qbool sa_handled = false;
+
 					if (cls.mvdplayback || (cls.mvdprotocolextensions1 & MVD_PEXT1_HIGHLAGTELEPORT)) {
 						j = MSG_ReadByte();
 					}
@@ -3868,15 +4232,21 @@ void CL_ParseServerMessage (void)
 
 					CL_DisableLerpMove();
 
+					// Not called for MVD playback; a nonzero return skips the engine's
+					// own angle update below.
+					if (!cls.mvdplayback) {
+						sa_handled = CSQC_Client_ParseSetAngles(newangles, false);
+					}
+
 					if (cls.mvdplayback) 
 					{
-						mvd_fixangle |= 1 << j;
+						mvd_fixangle |= 1u << j;
 
 						if (j == Cam_TrackNum()) {
 							VectorCopy(newangles, cl.viewangles);
 						}
 					} 
-					else {
+					else if (!sa_handled) {
 						VectorCopy (newangles, cl.viewangles);
 
 						if ((cls.mvdprotocolextensions1 & MVD_PEXT1_HIGHLAGTELEPORT) && j) {
@@ -3913,12 +4283,12 @@ void CL_ParseServerMessage (void)
 				}
 			case svc_sound:
 				{
-					CL_ParseStartSoundPacket();
+					CL_ParseStartSoundPacket(false);
 					break;
 				}
 			case svc_stopsound:
 				{
-					i = MSG_ReadShort();
+					i = (unsigned short)MSG_ReadShort();
 
 					if (CL_Demo_SkipMessage (true))
 						break;
@@ -3972,6 +4342,8 @@ void CL_ParseServerMessage (void)
 			case svc_spawnbaseline:
 				{
 					i = MSG_ReadShort();
+					if ((unsigned)i >= CL_MAX_EDICTS)
+						Host_Error("CL_ParseServerMessage: invalid baseline entity %d", i);
 					CL_ParseBaseline(&cl_entities[i].baseline);
 					break;
 				}
@@ -3990,7 +4362,8 @@ void CL_ParseServerMessage (void)
 #if defined (PROTOCOL_VERSION_FTE) && defined (FTE_PEXT_SPAWNSTATIC2)
 			case svc_fte_spawnstatic2:
 				{
-					if (cls.fteprotocolextensions & FTE_PEXT_SPAWNSTATIC2)
+					if ((cls.fteprotocolextensions & FTE_PEXT_SPAWNSTATIC2)
+						|| (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
 						CL_ParseStatic(true);
 					else
 						Host_Error("CL_ParseServerMessage: svc_fte_spawnstatic2 without FTE_PEXT_SPAWNSTATIC2");
@@ -4000,6 +4373,37 @@ void CL_ParseServerMessage (void)
 			case svc_temp_entity:
 				{
 					CL_ParseTEnt();
+					break;
+				}
+			// FTE servers send these without negotiation.
+			case svc_fte_precache:
+				{
+					CL_ParseFTEPrecache();
+					break;
+				}
+			case svc_fte_effect:
+				{
+					CL_ParseEffect(false);
+					break;
+				}
+			case svc_fte_effect2:
+				{
+					CL_ParseEffect(true);
+					break;
+				}
+			case svc_fte_trailparticles:
+				{
+					CL_ParseTrailParticles();
+					break;
+				}
+			case svc_fte_pointparticles:
+				{
+					CL_ParsePointParticles(false);
+					break;
+				}
+			case svc_fte_pointparticles1:
+				{
+					CL_ParsePointParticles(true);
 					break;
 				}
 			case svc_killedmonster:
@@ -4030,7 +4434,12 @@ void CL_ParseServerMessage (void)
 				}
 			case svc_spawnstaticsound:
 				{
-					CL_ParseStaticSound();
+					CL_ParseStaticSound(0);
+					break;
+				}
+			case svc_fte_spawnstaticsound2:
+				{
+					CL_ParseStaticSound(MSG_ReadByte());
 					break;
 				}
 			case svc_cdtrack:
@@ -4059,11 +4468,16 @@ void CL_ParseServerMessage (void)
 				}
 			case svc_finale:
 				{
+					char *finstr;
+
 					cl.intermission = 2;
 					cl.completed_time = cls.demoplayback ? cls.demotime : cls.realtime;
 					cl.solo_completed_time = cl.servertime;
 					vid.recalc_refdef = true;	// go to full screen
-					SCR_CenterPrint(MSG_ReadString ());
+					finstr = MSG_ReadString();
+					if (!CSQC_Client_ParseCenterPrint(finstr)) {
+						SCR_CenterPrint(finstr);
+					}
 					break;
 				}
 			case svc_sellscreen:
@@ -4107,6 +4521,54 @@ void CL_ParseServerMessage (void)
 					CL_ParseServerInfoChange();
 					break;
 				}
+#ifdef FTE_PEXT_CSQC
+			case svc_fte_csqcentities:
+				{
+					// CSQC entities (76): the module reads the payload via read*.
+					CSQC_Client_ParseEntities(false);
+					break;
+				}
+			case svc_fte_csqcentities_sized:
+				{
+					// Sized variant (92): a short length precedes each entity's payload.
+					CSQC_Client_ParseEntities(true);
+					break;
+				}
+			case svc_fte_updatestatstring:
+				{
+					// [byte idx][string]. QW has no standard 0..31 string stats, so
+					// those indices are read and ignored; idx>=32 goes to the extended
+					// CSQC store.
+					i = MSG_ReadByte();
+					s = MSG_ReadString();
+					if (i >= MAX_CL_STATS) {
+						CSQC_Client_SetStatString(i, s);
+					}
+					break;
+				}
+			case svc_fte_updatestatfloat:
+				{
+					// [byte idx][float]. idx < MAX_CL_STATS also updates the standard
+					// engine stat as an int; idx>=32 goes to the extended CSQC store.
+					// The exact float is kept for getstatf (#331) so a standard index
+					// is not truncated.
+					float fstat;
+					i = MSG_ReadByte();
+					fstat = MSG_ReadFloat();
+					// The float is server-controlled.
+					if (i < MAX_CL_STATS) {
+						CL_SetStat(i, Q_ftoi(fstat));
+					}
+					// In MVD CL_SetStat routes the int to cl.players[lastto] and
+					// returns early for a dem_multiple block or an untracked player;
+					// the float cache must follow the same routing, otherwise
+					// getstatf() reports another player's value.
+					if (i >= MAX_CL_STATS || !cls.mvdplayback || (cls.lasttype != dem_multiple && Cam_TrackNum() == cls.lastto)) {
+						CSQC_Client_SetStatFloat(i, fstat);
+					}
+					break;
+				}
+#endif
 			case svc_download:
 				{
 					CL_ParseDownload();
@@ -4155,7 +4617,8 @@ void CL_ParseServerMessage (void)
 #if defined (PROTOCOL_VERSION_FTE) && defined (FTE_PEXT_MODELDBL)
 			case svc_fte_modellistshort:
 				{
-					if (cls.fteprotocolextensions & FTE_PEXT_MODELDBL)
+					if ((cls.fteprotocolextensions & FTE_PEXT_MODELDBL)
+						|| (cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
 						CL_ParseModellist(true);
 					else
 						Host_Error("CL_ParseServerMessage: svc_fte_modellistshort without FTE_PEXT_MODELDBL");
@@ -4163,11 +4626,31 @@ void CL_ParseServerMessage (void)
 					break;
 				}
 #endif  // PROTOCOL_VERSION_FTE
+			case svc_fte_soundextended:
+				if (!(cls.fteprotocolextensions & FTE_PEXT_SOUNDDBL)
+					&& !(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
+					Host_Error("svc_fte_soundextended without FTE_PEXT_SOUNDDBL");
+				CL_ParseStartSoundPacket(true);
+				break;
+			case svc_fte_soundlistshort:
+				if (!(cls.fteprotocolextensions & FTE_PEXT_SOUNDDBL)
+					&& !(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
+					Host_Error("svc_fte_soundlistshort without FTE_PEXT_SOUNDDBL");
+				CL_ParseSoundlist(true);
+				break;
 			case svc_soundlist:
 				{
-					CL_ParseSoundlist();
+					CL_ParseSoundlist(false);
 					break;
 				}
+			case svc_fte_updateentities:
+				if (!(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS))
+					Host_Error("RD entities without negotiation");
+				if (!CL_RD_ParseEntities()) {
+					Host_Error("Invalid RD entity frame");
+				}
+				CL_RD_PublishFrame();
+				break;
 			case svc_packetentities:
 				{
 					CL_ParsePacketEntities(false);
@@ -4216,13 +4699,38 @@ void CL_ParseServerMessage (void)
 				}
 			case svc_qizmovoice:
 				{
+					// svc 83 is both qizmovoice and svc_fte_cgamepacket; with
+					// FTE_PEXT_CSQC negotiated it is a cgamepacket for the module. Gate
+					// on the negotiated extensions, not the live cvar, so changing
+					// cl_pext_csqc mid-session does not change the parse layout.
+#ifdef FTE_PEXT_CSQC
+					if (cls.fteprotocolextensions & FTE_PEXT_CSQC) {
+						CSQC_Client_ParseEvent(false);
+						break;
+					}
+#endif
 					CL_ParseQizmoVoice();
 					break;
 				}
-#ifdef MVD_PEXT1_SIMPLEPROJECTILE
-			case svc_packetsprojectiles:
+#ifdef FTE_PEXT_CSQC
+			case svc_fte_cgamepacket_sized:
 				{
-					CL_ParsePacketSimpleProjectiles();
+					// Sized cgamepacket (90): [90][short len][payload], payload as for 83.
+					// len counts the payload only, so payload_start is taken after it.
+					// len is read unsigned, although FTE reads it signed: a signed
+					// value >= 0x8000 would rewind the parser behind the payload.
+					int payload_len = (unsigned short)MSG_ReadShort();
+					int payload_start = msg_readcount;
+					if (cls.fteprotocolextensions & FTE_PEXT_CSQC) {
+						CSQC_Client_ParseEvent(true);
+					}
+					CSQC_Client_SizedRewind(payload_start, payload_len);
+					break;
+				}
+			case svc_fte_temp_entity_sized:
+				{
+					// FTE sized temp entity (91): drained by length.
+					CSQC_Client_DrainTempEntSizedMsg();
 					break;
 				}
 #endif

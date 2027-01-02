@@ -1,6 +1,6 @@
 /*
-QWLeague screen — a clan's page (CLANS, stepped into, after Overwatch's
-guild page): its band (its banner, name and tag, how many are on, four
+QWLeague screen — a clan's page (CLANS, stepped
+into): its band (its banner, name and tag, how many are on, four
 figures, the prac between your clan and it), its tabs on the top bar, and
 ROSTER: its members' cards and the clan in words; you its captain, its
 running (MAKE CAPTAIN, REMOVE, an invite, the invites out), you in it, the
@@ -26,6 +26,7 @@ they share: qwl_page_clans.h.
 #define CL_EMBLEM_Y  14
 #define CL_NAME_Y    112     // ...the name's foot this far down, this big...
 #define CL_NAME_PX   54
+#define CL_TAG_W     0.3f    // ...its tag beside the name, this much of the band at most
 #define CL_SEGS      24      // ...under it the online share in this many segments, each this wide
 #define CL_SEG_W     11
 #define CL_STAT_W    150     // ...on the right a 2 x 2 of figures, a cell this wide, this tall
@@ -150,7 +151,7 @@ static float Draw_ClanWords(qwl_rect_t r, const char *text, float e)
 	return r.y + h;
 }
 
-// The band (after Overwatch's guild page): the screen's width, still and
+// The band: the screen's width, still and
 // plain — dark, the clan's colour washed in from the left, a rule of it along
 // its foot — rising in as the clan opens; the emblem in its left, landing a
 // touch larger and higher, settling; beside it the name, its tag after it,
@@ -179,7 +180,7 @@ static void Draw_ClanBand(const clan_band_t *b)
 	{
 		float x = x0 + CL_EMBLEM_W + 28 + 30 * (1 - e), base = hero.y + CL_NAME_Y;
 		qwl_text_t nm = THead(CL_NAME_PX, COL_WHITE), tg = THead(CL_NAME_PX * 0.55f, cc), cnt = TLabel(10, COL_FG_2);
-		const char *tag = QwPlain(c->team);
+		const char *tag = c->team;   // (QW text: its coloured characters gold, the web's QuakeText)
 		int seg;
 		float nw;
 		nm.track = 0.0f;
@@ -190,7 +191,7 @@ static void Draw_ClanBand(const clan_band_t *b)
 		UI_TextFit(x, base - UI_CapHeight(nm), nm, w * 0.45f, c->name);
 		if (tag[0]) {
 			float o2 = PushAlpha(0.7f);
-			UI_TextAt(x + nw + 14, base - UI_CapHeight(tg), tg, tag);
+			Draw_QwText(x + nw + 14, base - UI_CapHeight(tg), tg, w * CL_TAG_W, tag);
 			PopAlpha(o2);
 		}
 		for (seg = 0; seg < CL_SEGS; seg++) {   // the online share, in segments

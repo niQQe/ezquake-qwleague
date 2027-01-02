@@ -1,6 +1,6 @@
 /*
-QWLeague's install: where the client ships and where the player's game is —
-see qwl_install.h.
+QWLeague's install: where the client ships, where the player's game is, and
+the OS's folder for temporary files — see qwl_install.h.
 
 An install of the client is read-only on two platforms: an AppImage is a
 sealed image, and writing inside a signed macOS .app breaks its signature.
@@ -10,6 +10,13 @@ ezquake/, the configs, the session) goes in a game folder of their own.
 Windows keeps both in one: the install is per-user and writable
 (%LOCALAPPDATA%), and ezQuake writes beside itself. -basedir still names
 the game folder (a dev folder, a portable install).
+
+Temporary files: the engine unpacks an archive's entry into one to seek in
+it (vfs_zip.c, a map in a .pk3). Our Windows build's C runtime is msvcrt,
+whose tmpfile() makes its file in the root of C:\, refused without admin
+rights, which left vfs_zip.c on its slow way (reading up to the position
+again). So the engine takes them from here (vfs_os.c's FS_OpenTemp), in
+%TEMP%.
 
 The client's home is inside that folder too. ezQuake's is the old ezQuake's
 (Documents\ezQuake, ~/.ezquake): at start it reads its config from there
@@ -39,6 +46,9 @@ moving to this client would find the two sharing one config.
 #define DATA_SHARE    ".local/share"                           // ...its default, under $HOME
 #endif
 #define DATA_MODE     0700         // a game folder made here: the player's alone (the session is in it)
+#ifdef _WIN32
+#define TEMP_PREFIX   L"qwl"       // a temporary file's name's start (GetTempFileNameW takes three)
+#endif
 
 qbool QWL_Install_Dir(char *dst, size_t n)
 {
@@ -158,4 +168,21 @@ const char *QWL_Install_ShippedQuake(void)
 #endif
 	if (snprintf(quake, sizeof(quake), "%s/" INSTALL_QUAKE, install) >= (int)sizeof(quake)) return NULL;
 	return quake;
+}
+
+FILE *QWL_Install_TempFile(void)
+{
+#ifdef _WIN32
+	// wide: %TEMP% is under the player's profile, whose name the ANSI code page may not hold
+	wchar_t dir[MAX_PATH + 1], name[MAX_PATH];
+	DWORD len = GetTempPathW(sizeof(dir) / sizeof(*dir), dir);
+	FILE *f;
+	if (!len || len >= sizeof(dir) / sizeof(*dir)) return NULL;
+	if (!GetTempFileNameW(dir, TEMP_PREFIX, 0, name)) return NULL;   // (made, empty, a name of its own)
+	f = _wfopen(name, L"w+bD");   // D: deleted when it's closed, or when the process ends
+	if (!f) DeleteFileW(name);   // (its result ignored: failing, it leaves an empty file in %TEMP%, nothing more)
+	return f;
+#else
+	return tmpfile();
+#endif
 }

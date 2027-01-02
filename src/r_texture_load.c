@@ -20,13 +20,16 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "rulesets.h"
 #include "r_texture_internal.h"
 #include "r_local.h"
 #include "image.h"
 #include "qwl_pack.h"   // QWLeague: R_DecodeImageFile
+#include "qwl_stream.h"   // QWLeague: R_DecodeImageFile's AVIF stills
 #include "crc.h"
 #include "gl_texture.h"
 #include "r_trace.h"
+#include "vfs.h"
 #include "r_renderer.h"   // QWLeague: renderer.TextureWrapModeClamp
 
 // QWLeague: R_LoadPicImage's upload, shared with the pictures decoded off the main thread
@@ -53,6 +56,7 @@ static void UIPicIdentifier(char *out, size_t n, const char *name)
 static qbool r_texture_support_non_power_of_two;
 
 #define Block24BitTextures (COM_CheckParm(cmdline_param_client_no24bittextures) || gl_no24bit.integer)
+#define BlockExternalTextures (Block24BitTextures || Rulesets_IsConservative())
 #define ForceTextureReload (COM_CheckParm(cmdline_param_client_forcetexturereload))
 
 static qbool CheckTextureLoaded(gltexture_t* current_texture)
@@ -79,7 +83,7 @@ texture_ref R_LoadTextureImage(const char *filename, const char *identifier, int
 	gltexture_t *gltexture;
 
 	R_TraceAPI("R_LoadTextureImage(filename=%s, identifier=%s, matchwidth=%d, matchheight=%d, mode=%d)", filename, identifier, matchwidth, matchheight, mode);
-	if (Block24BitTextures) {
+	if (BlockExternalTextures) {
 		return invalid_texture_reference;
 	}
 
@@ -136,7 +140,8 @@ mpic_t* R_LoadPicImage(const char *filename, char *id, int matchwidth, int match
 // caller keeps the returned copy and drops it on vid_restart.
 mpic_t* R_LoadUIPicImage(const char *filename)
 {
-	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | UI_PIC_MODE, true);
+	// QWLeague: 2D art, not a model's or the world's: allowed under the conservative ruleset, as crosshairs are
+	return R_LoadPicImageEx(filename, va("ui:%s", filename), 0, 0, TEX_ALPHA | UI_PIC_MODE | TEX_CONSERVATIVE_ALLOW, true);
 }
 
 static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, int matchheight, int mode, qbool mipmapped)
@@ -156,12 +161,13 @@ static mpic_t* R_LoadPicImageEx(const char *filename, char *id, int matchwidth, 
 		return NULL;
 	}
 
-	// Load the image data from file.
-	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, 0, &real_width, &real_height))) {
+	// Load the image data from file. QWLeague: upstream's R_LoadPicImage, the conservative
+	// ruleset's allowance passed to the load and kept out of the upload, as there.
+	if (!(data = R_LoadImagePixels(filename, matchwidth, matchheight, mode & TEX_CONSERVATIVE_ALLOW, &real_width, &real_height))) {
 		return NULL;
 	}
 	strlcpy(identifier + 4, id ? id : filename, sizeof(identifier) - 4);   // QWLeague: (from the upload, now R_UploadPicPixels)
-	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode, mipmapped, false);
+	R_UploadPicPixels(&pic, data, real_width, real_height, identifier, mode & ~TEX_CONSERVATIVE_ALLOW, mipmapped, false);
 	Q_free(data);	// Data was Q_malloc'ed by R_LoadImagePixels
 	return &pic;
 }
@@ -242,7 +248,7 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 		Q_free(buf);
 	}
 
-	if (mipmapped && R_TextureReferenceIsValid(pic.texnum)) {
+	if (mipmapped && R_TextureReferenceIsValid(pic.texnum)) {   // QWLeague: the UI's pictures (R_LoadUIPicImage)
 		R_TextureSetTrilinear(pic.texnum);
 		// clamped, not repeated: a stretched picture's edge must not blend in
 		// its opposite edge (the line at the top of every gradient)
@@ -253,14 +259,31 @@ static void R_UploadPicPixels(mpic_t *out, byte *data, int real_width, int real_
 
 // QWLeague: images decoded off the main thread (qwl_picload.c). Our own
 // <path> (qwl_pack.c: its loose file or its archive, read with a FILE of its
-// own, so safe on a worker) as it is; *alpha: whether any pixel is see-through.
+// own, so safe on a worker) as it is, a .png's AVIF beside it first (the
+// release packs its big pictures so: tools/qwl_pack.py), the .jpg beside it
+// when there's neither (a fetched trophy's: qwl_trophy.c); every decoder's
+// pixels are malloc's, Q_free's; *alpha: whether any pixel is see-through.
 byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 {
+	char other[MAX_QPATH];   // QWLeague: the AVIF's or the JPEG's name
+	size_t len = strlen(path);
+	qbool png = len > 4 && len < sizeof(other) && !strcmp(path + len - 4, ".png");
 	vfsfile_t *f;
-	byte *data;
+	byte *data = NULL;   // QWLeague: the AVIF's, else the PNG's, else the JPEG's
 	int i;
-	if (!(f = QWL_Pack_OpenVFS(path))) return NULL;
-	if (!(data = Image_LoadPNG(f, path, 0, 0, w, h))) return NULL;   // the decoder closes the file
+	// QWLeague: a .png's AVIF first
+	if (png && snprintf(other, sizeof(other), "%.*s.avif", (int)(len - 4), path) < (int)sizeof(other)) {
+		data = QWL_Avif_Still(other, w, h);
+	}
+	// QWLeague: ...then the .png itself, then its JPEG
+	if (!data && (f = QWL_Pack_OpenVFS(path)) != NULL) {
+		data = Image_LoadPNG(f, path, 0, 0, w, h);   // the decoder closes the file
+	}
+	else if (!data && png) {
+		snprintf(other, sizeof(other), "%.*s.jpg", (int)(len - 4), path);
+		if ((f = QWL_Pack_OpenVFS(other)) != NULL) data = Image_LoadJPEG(f, other, 0, 0, w, h);   // (...as this one does)
+	}
+	if (!data) return NULL;
 	*alpha = false;
 	for (i = 0; i < *w * *h; i++) {
 		if (data[i * 4 + 3] < 255) { *alpha = true; break; }
@@ -268,7 +291,7 @@ byte *R_DecodeImageFile(const char *path, int *w, int *h, qbool *alpha)
 	return data;
 }
 
-// The UI's pictures: gfx/qwl/<name>.png, premultiplied there too;
+// QWLeague: the UI's pictures: gfx/qwl/<name>.png, premultiplied there too;
 // R_UploadUIPicPixels uploads it after.
 byte *R_DecodeUIPic(const char *name, int *w, int *h, qbool *alpha)
 {
@@ -292,10 +315,10 @@ texture_ref R_StreamTextureBegin(const char *identifier, int width, int height, 
 	if (w != width || h != height || !(R_UseModernOpenGL() || R_UseImmediateOpenGL())) {
 		return invalid_texture_reference;
 	}
-	return R_LoadTexture(identifier, width, height, NULL, mode, 4);
+	return R_LoadTexture(identifier, width, height, NULL, mode, 4);   // QWLeague: its storage, no pixels yet
 }
 
-// Every row in: its mipmaps and filtering, as R_LoadTexture gives a texture.
+// QWLeague: every row in: its mipmaps and filtering, as R_LoadTexture gives a texture.
 void R_StreamTextureEnd(texture_ref tex, int mode)
 {
 	if (mode & TEX_MIPMAP) {
@@ -304,7 +327,7 @@ void R_StreamTextureEnd(texture_ref tex, int mode)
 	R_TextureUtil_SetFiltering(tex);
 }
 
-// Main thread: the decoded picture into a texture, exactly as
+// QWLeague: main thread: the decoded picture into a texture, exactly as
 // R_LoadUIPicImage would have made it (same identifier, mipmapped, clamped).
 mpic_t *R_UploadUIPicPixels(const char *name, byte *data, int w, int h, qbool alpha)
 {
@@ -332,6 +355,34 @@ void R_StreamUIPicEnd(texture_ref tex)
 	renderer.TextureWrapModeClamp(tex);
 }
 
+#ifdef WITH_PNG
+// QWLeague: upstream's, uploading through R_UploadPicPixels (our split of R_LoadPicImage)
+mpic_t* R_LoadPicPNG(const char *filename, const char *id, int mode, png_textp *text, int *text_count)
+{
+	int width, height;
+	char identifier[MAX_QPATH] = "pic:";
+	png_data *png;
+	static mpic_t pic;
+
+	if (BlockExternalTextures) {
+		return NULL;
+	}
+
+	png = Image_LoadPNGData(NULL, filename, 0, 0, true, &width, &height);
+	if (!png) {
+		return NULL;
+	}
+
+	*text = png->textchunks;
+	*text_count = png->text_count;
+	strlcpy(identifier + 4, id, sizeof(identifier) - 4);   // QWLeague: through our upload, as R_LoadPicImageEx
+	R_UploadPicPixels(&pic, png->data, width, height, identifier, mode & ~TEX_MIPMAP, false, false);
+	Q_free(png->data);
+	Q_free(png);
+	return &pic;
+}
+#endif
+
 qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t* pic)
 {
 	int i, j, image_size, real_width, real_height;
@@ -345,8 +396,16 @@ qbool R_LoadCharsetImage(char *filename, char *identifier, int flags, charset_t*
 		return false;
 	}
 
-	if (!(data = R_LoadImagePixels(filename, 0, 0, flags, &real_width, &real_height))) {
+	if (!(data = R_LoadImagePixels(filename, 0, 0, flags | TEX_CONSERVATIVE_ALLOW, &real_width, &real_height))) {
 		R_TraceAPI("Failed to load image pixels");
+		R_TraceLeaveRegion(true);
+		return false;
+	}
+
+	// The image is a grid of 16x16 characters, each at least a pixel wide and high
+	if (real_width < CHARSET_CHARS_PER_ROW || real_height < CHARSET_CHARS_PER_ROW) {
+		Com_Printf("Charset image %s is smaller than %dx%d pixels\n", filename, CHARSET_CHARS_PER_ROW, CHARSET_CHARS_PER_ROW);
+		Q_free(data);
 		R_TraceLeaveRegion(true);
 		return false;
 	}
@@ -411,11 +470,69 @@ typedef struct image_load_format_s {
 	int filter_mask;
 } image_load_format_t;
 
+static const image_load_format_t image_load_formats[] = {
+	{ "tga", Image_LoadTGA, 0 },
+#ifdef WITH_PNG
+	{ "png", Image_LoadPNG, 0 },
+#endif
+#ifdef WITH_JPEG
+	{ "jpg", Image_LoadJPEG, 0 },
+#endif
+	{ "pcx", Image_LoadPCX_As32Bit, TEX_NO_PCX }
+};
+
+static byte *R_LoadLinkedImage(const char *basename, int matchwidth, int matchheight, int mode, int *real_width, int *real_height)
+{
+	char name[MAX_QPATH], link[128];
+	vfsfile_t *file;
+	const char *extension;
+	qbool has_target;
+	size_t i, length;
+
+	snprintf(name, sizeof(name), "%s.link", basename);
+	file = FS_OpenImage(name);   // QWLeague: a loose picture before a pack's (fs.c)
+	if (!file) {
+		return NULL;
+	}
+	has_target = VFS_GETS(file, link, sizeof(link)) != NULL;
+	VFS_CLOSE(file);
+	if (!has_target) {
+		return NULL;
+	}
+
+	// VFS_GETS consumes LF and leaves the CR from a CRLF line ending.
+	length = strlen(link);
+	if (length && link[length - 1] == '\r') {
+		link[length - 1] = '\0';
+	}
+	extension = COM_FileExtension(link);
+	for (i = 0; i < sizeof(image_load_formats) / sizeof(image_load_formats[0]); ++i) {
+		const image_load_format_t *format = &image_load_formats[i];
+
+		if ((mode & format->filter_mask) || strcasecmp(extension, format->extension)) {
+			continue;
+		}
+		if (snprintf(name, sizeof(name), "textures/%s", link) >= (int)sizeof(name)) {
+			return NULL;
+		}
+		file = FS_OpenImage(name);   // QWLeague: a loose picture before a pack's (fs.c)
+		// The decoder closes the target on success and on failure.
+		return file ? format->function(file, name, matchwidth, matchheight, real_width, real_height) : NULL;
+	}
+	return NULL;
+}
+
 byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, int mode, int *real_width, int *real_height)
 {
 	char basename[MAX_QPATH], name[MAX_QPATH];
-	byte *c, *data = NULL;
-	vfsfile_t *f;
+	byte *c, *data;
+	vfsfile_t *f = NULL;
+	const image_load_format_t *best = NULL;
+	size_t i;
+
+	if (Rulesets_IsConservative() && !(mode & TEX_CONSERVATIVE_ALLOW)) {
+		return NULL;
+	}
 
 	COM_StripExtension(filename, basename, sizeof(basename));
 	for (c = (byte *)basename; *c; c++) {
@@ -424,81 +541,27 @@ byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, i
 		}
 	}
 
-	snprintf(name, sizeof(name), "%s.link", basename);
-	if ((f = FS_OpenVFS(name, "rb", FS_ANY))) {
-		char link[128];
-		int len;
-		VFS_GETS(f, link, sizeof(link));
-
-		len = strlen(link);
-
-		// Strip endline.
-		if (link[len - 1] == '\n') {
-			link[len - 1] = '\0';
-			--len;
-		}
-
-		if (link[len - 1] == '\r') {
-			link[len - 1] = '\0';
-			--len;
-		}
-
-		snprintf(name, sizeof(name), "textures/%s", link);
-		if ((f = FS_OpenVFS(name, "rb", FS_ANY))) {
-			if (!data && !strcasecmp(link + len - 3, "tga")) {
-				data = Image_LoadTGA(f, name, matchwidth, matchheight, real_width, real_height);
-			}
-
-#ifdef WITH_PNG
-			if (!data && !strcasecmp(link + len - 3, "png")) {
-				data = Image_LoadPNG(f, name, matchwidth, matchheight, real_width, real_height);
-			}
-#endif // WITH_PNG
-
-#ifdef WITH_JPEG
-			if (!data && !strcasecmp(link + len - 3, "jpg")) {
-				data = Image_LoadJPEG(f, name, matchwidth, matchheight, real_width, real_height);
-			}
-#endif // WITH_JPEG
-
-			// TEX_NO_PCX - preventing loading skins here
-			if (!(mode & TEX_NO_PCX) && !data && !strcasecmp(link + len - 3, "pcx")) {
-				data = Image_LoadPCX_As32Bit(f, name, matchwidth, matchheight, real_width, real_height);
-			}
-
-			if (data)
-				return data;
-		}
+	data = R_LoadLinkedImage(basename, matchwidth, matchheight, mode, real_width, real_height);
+	if (data) {
+		return data;
 	}
 
-	image_load_format_t formats[] = {
-		{ "tga", Image_LoadTGA, 0 },
-#ifdef WITH_PNG
-		{ "png", Image_LoadPNG, 0 },
-#endif
-#ifdef WITH_JPEG
-		{ "jpg", Image_LoadJPEG, 0 },
-#endif
-		{ "pcx", Image_LoadPCX_As32Bit, TEX_NO_PCX }
-	};
-	int i = 0;
-
-	image_load_format_t* best = NULL;
-	for (i = 0; i < sizeof(formats) / sizeof(formats[0]); ++i) {
+	for (i = 0; i < sizeof(image_load_formats) / sizeof(image_load_formats[0]); ++i) {
+		const image_load_format_t *format = &image_load_formats[i];
 		vfsfile_t *file = NULL;
 
-		if (mode & formats[i].filter_mask) {
+		if (mode & format->filter_mask) {
 			continue;
 		}
 
-		snprintf(name, sizeof(name), "%s.%s", basename, formats[i].extension);
-		if ((file = FS_OpenVFS(name, "rb", FS_ANY))) {
+		snprintf(name, sizeof(name), "%s.%s", basename, format->extension);
+		if ((file = FS_OpenImage(name))) {   // QWLeague: a loose picture before a pack's (fs.c)
 			if (f == NULL || (f->copyprotected && !file->copyprotected)) {
 				if (f) {
 					VFS_CLOSE(f);
 				}
 				f = file;
-				best = &formats[i];
+				best = format;
 			}
 			else {
 				VFS_CLOSE(file);
@@ -520,6 +583,26 @@ byte* R_LoadImagePixels(const char *filename, int matchwidth, int matchheight, i
 	}
 
 	return NULL;
+}
+
+// True when the image that R_LoadImagePixels would load for filename comes from the game directory.
+qbool R_ImageInGameDir(const char *filename)
+{
+	char basename[MAX_QPATH], name[MAX_QPATH];
+	size_t i;
+
+	COM_StripExtension(filename, basename, sizeof(basename));
+	snprintf(name, sizeof(name), "%s.link", basename);
+	if (FS_FileInGameDir(name)) {
+		return true;
+	}
+	for (i = 0; i < sizeof(image_load_formats) / sizeof(image_load_formats[0]); ++i) {
+		snprintf(name, sizeof(name), "%s.%s", basename, image_load_formats[i].extension);
+		if (FS_FileInGameDir(name)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 texture_ref R_LoadTexturePixels(byte *data, const char *identifier, int width, int height, int mode)
@@ -743,16 +826,9 @@ static void R_Upload8(gltexture_t* glt, byte *data, int width, int height, int m
 		}
 	}
 	else {
-		if (image_size & 3) {
-			Sys_Error("GL_Upload8: image_size & 3");
-		}
-
 		// Convert the 8-bit colors to 24-bit.
-		for (i = 0; i < image_size; i += 4) {
+		for (i = 0; i < image_size; i++) {
 			trans[i] = table[data[i]];
-			trans[i + 1] = table[data[i + 1]];
-			trans[i + 2] = table[data[i + 2]];
-			trans[i + 3] = table[data[i + 3]];
 		}
 	}
 

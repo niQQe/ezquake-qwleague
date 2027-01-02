@@ -3,14 +3,15 @@ QWLeague screen — SCHEDULED GAMES: every clan practice and tournament game
 ahead (the web's /schedule). The game on now (else the next) is the
 banner: no box, the two sides facing off over the page, each lit in its
 colour from behind, the score or the clock big between them. Under it the
-week, a day at a time, and the day's games as rows after the Overwatch
-League's schedule: the kind's strip, when and its state, the sides over
-the score or the kickoff, a cell to watch it from. Filtered by kind.
-qwl_mock_schedule puts examples in (the dev client shows them from the
-start).
+week, a day at a time, and the day's games as rows:
+the kind's strip, when and its state, the sides over
+the score or the kickoff, a cell to watch it from. Filtered by kind;
+with no games at all, a panel says so in place of it all.
+qwl_mock_schedule puts examples in (dev).
 */
 
 #include "qwl_menu.h"
+#include "qwl_match.h"
 #include "qwl_page_mocks.h"
 
 #define SC_DAYS 8   // today, the six days after it, then LATER
@@ -18,6 +19,7 @@ start).
 
 enum {
 	HIT_SC_HERO = QWL_HITS_SCHEDULE,
+	HIT_SC_EMPTY,  // nothing scheduled: its way out (of the kind picked, every kind; at all, a match)
 	HIT_SC_DAY0, HIT_SC_DAY_LAST = HIT_SC_DAY0 + SC_DAYS - 1, HIT_SC_WATCH, HIT_SC_TWITCH,
 	HIT_SC_RWATCH0, HIT_SC_RWATCH_LAST = HIT_SC_RWATCH0 + QWL_UP_MAX - 1,
 	HIT_SC_RTWITCH0, HIT_SC_RTWITCH_LAST = HIT_SC_RTWITCH0 + QWL_UP_MAX - 1,
@@ -33,17 +35,14 @@ static qbool        sc_picked;                   // picked by hand; until then t
 static qwl_scroll_t sc_scroll;
 TRANSIENT static qwl_glide_t  sc_day_glide;
 TRANSIENT static double       sc_t0 = -10;
-#ifdef QWL_HOT
-static qbool        sc_mock = true;              // qwl_mock_schedule: example games in (the dev client shows them)
-#else
 static qbool        sc_mock;                     // qwl_mock_schedule: example games in (dev)
-#endif
 
 #define SC_HERO_H  WP(272)
 #define SC_WEEK_H  WP(90)
 #define SC_ROW_H   WP(92)
 #define SC_STRIP_W WP(14)                        // a row's kind strip down its left
 #define SC_CELL_W  WP(190)                       // ...and the cell at its end (watch it, who's casting it)
+#define SC_CELL_REST 0.16f                       // ...a button in it: its colour this strong till the pointer's on it
 #define SC_MID_W   WP(250)                       // ...and the gap between its two banners (the score, its stage)
 #define SC_SLANT   (96.0f / 256.0f)              // a tab's slanted ends: across per down (slant-cap)
 #define SC_FAR     (400 * 86400.0)               // a clock this far out at most (a cast to int stays in range)
@@ -153,24 +152,6 @@ static time_t Sc_DayNoon(int i)
 
 // ---------------------------------------------------------------------------
 // the next game, as a banner
-
-// The game on ACTIVE GAMES a live one here is (its clans, or its two
-// players, either way round); *swap when its sides run the other way.
-static const qwl_live_t *Sc_LiveOf(const qwl_up_t *m, qbool *swap)
-{
-	const qwl_lives_t *L = Live_Games();
-	int i, t;
-	for (i = 0; i < L->count; i++) {
-		const qwl_live_t *g = &L->items[i];
-		char nm[2][40] = { "", "" };
-		if (g->clans) for (t = 0; t < 2; t++) strlcpy(nm[t], QwPlain(g->clan[t].name), sizeof(nm[t]));
-		else for (t = 0; t < g->player_count; t++) if (g->players[t].team == 1 || g->players[t].team == 2) strlcpy(nm[g->players[t].team - 1], g->players[t].username, sizeof(nm[0]));
-		if (!nm[0][0] || !nm[1][0]) continue;
-		for (t = 0; t < 2; t++)
-			if (!strcasecmp(nm[t], m->side[0].name) && !strcasecmp(nm[1 - t], m->side[1].name)) { *swap = t == 1; return g; }
-	}
-	return NULL;
-}
 
 TRANSIENT static char sc_watch[96];   // the banner's stream (what qtvplay takes), "" = none
 TRANSIENT static char sc_twitch[48];  // ...its caster's Twitch channel, "" = none
@@ -283,7 +264,7 @@ static void Sc_HeroFoot(float cx, float y, const qwl_up_t *m, const qwl_live_t *
 static void Sc_Hero(qwl_rect_t r, const qwl_up_t *m, float e)
 {
 	qbool live = m->status == QWL_UP_LIVE, tourn = m->kind != QWL_UP_PRAC, swap = false;
-	const qwl_live_t *g = live ? Sc_LiveOf(m, &swap) : NULL;
+	const qwl_live_t *g = live ? Live_GameOf(m->side[0].name, m->side[1].name, &swap) : NULL;
 	float cx = r.x + r.w / 2, cy;
 	int s;
 	r = ROffset(r, 0, WP(12) * (1 - e));
@@ -341,7 +322,7 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 	for (i = 0; i < SC_DAYS; i++) {
 		qwl_rect_t t = Rect(bar.x + i * (tw + gap), bar.y, tw, bar.h);
 		qbool sel = i == sc_day, hot = UI_Hover() == HIT_SC_DAY0 + i;
-		struct tm d;
+		struct tm d = { 0 };   // (LocalTm failing leaves it: zeros, never garbage)
 		qwl_text_t lb = TLabel(WP(10.5f), sel ? COL_WHITE : i == 0 ? COL_ACCENT_HOT : n[i] ? COL_FG_2 : COL_FG_FAINT);
 		qwl_text_t dn = THead(WP(38), sel || hot ? COL_WHITE : n[i] ? COL_FG : COL_FG_FAINT);
 		qwl_text_t ct = TLabel(WP(9), sel ? COL_WHITE : live[i] ? UI_LivePulse() : gold[i] ? COL_GOLD : COL_FG_DIM);
@@ -359,40 +340,10 @@ static void Sc_Week(qwl_rect_t bar, const int *n, const qbool *gold, const qbool
 }
 
 // ---------------------------------------------------------------------------
-// a game, as a row (after the Overwatch League's schedule)
+// a game, as a row
 
 TRANSIENT static char sc_row_qtv[QWL_UP_MAX][96];      // row slot -> its stream (a game on now), "" = none
 TRANSIENT static char sc_row_twitch[QWL_UP_MAX][48];   // ...its caster's Twitch channel, "" = none
-
-// A shade over the part of a row's box at its right end, from b's left on
-// (the whole cell's height: its round corners the box's, square where it
-// meets the rest), cut to b.
-static void Sc_CellShade(qwl_rect_t b, qwl_rect_t cell, color_t c, float a)
-{
-	UI_ClipBegin(Rect(b.x, max(b.y, cell.y + 1), b.w - 1, min(b.y + b.h, cell.y + cell.h - 1) - max(b.y, cell.y + 1)));
-	UI_NineSliceTint(Rect(cell.x - 2 * QWL_RADIUS_SOFT, cell.y + 1, cell.w + 2 * QWL_RADIUS_SOFT - 1, cell.h - 2), QWL_RADIUS_SOFT - 1, "rr-white", c, a);
-	UI_ClipEnd();
-}
-
-// A button filling `b` of a row's cell: tinted in `c` with a lit edge,
-// solid under the pointer; its icon and label (a kicker over it, if any)
-// in `hot`, white once lit.
-static void Sc_CellButton(qwl_rect_t b, qwl_rect_t cell, int id, color_t c, color_t hot, const char *icon, const char *kicker, const char *label)
-{
-	float k = UI_HoverK(id), ic = WP(11), lw, x, ty;
-	qwl_text_t t = THead(WP(14), k > 0.5f ? COL_WHITE : hot), kt = TLabel(WP(7), k > 0.5f ? COL_WHITE : COL_FG_DIM);
-	t.track = 0.1f; kt.track = 0.32f;
-	lw = UI_TextWidth(t, label);
-	lw = min(lw, b.w - WP(28) - ic - WP(8));
-	x = b.x + (b.w - (ic + WP(8) + lw)) / 2;
-	ty = b.y + b.h / 2 - UI_CapHeight(t) / 2 + (kicker ? WP(7) : 0);
-	Sc_CellShade(b, cell, c, 0.16f + 0.84f * k);
-	UI_PicTint(Rect(b.x, b.y, 2, b.h), "solid-white", c, 1.0f);
-	if (kicker) UI_TextBox(Rect(b.x, ty - WP(17), b.w, 0), kt, HA_CENTER, VA_TOP, kicker);
-	UI_PicTint(Rect(x, ty + UI_CapHeight(t) / 2 - ic / 2, ic, ic), icon, t.color, 1.0f);
-	UI_TextFit(x + ic + WP(8), ty, t, lw, label);
-	UI_Region(id, b);
-}
 
 // A row's left: when, and its state (on now breathing; overdue in red).
 static void Sc_RowWhen(qwl_rect_t r, float cy, const qwl_up_t *m)
@@ -456,11 +407,15 @@ static void Sc_RowCell(qwl_rect_t cell, float cy, const qwl_up_t *m, const qwl_l
 		bottom = Rect(cell.x, cell.y + top.h + 1, cell.w, cell.h - top.h - 1);
 	}
 	if (watch) {
-		Sc_CellButton(top, cell, HIT_SC_RWATCH0 + slot, COL_ACCENT, COL_ACCENT_HOT, "icon-play", NULL, "WATCH");
+		qwl_cellbtn_t b = { COL_ACCENT, COL_ACCENT_HOT, SC_CELL_REST, WP(14), "icon-play", NULL, "WATCH" };
+		UI_CellButton(HIT_SC_RWATCH0 + slot, top, cell, &b);
 		strlcpy(sc_row_qtv[slot], g->qtv, sizeof(sc_row_qtv[slot]));
 	}
 	if (tw) {
-		Sc_CellButton(watch ? bottom : cell, cell, HIT_SC_RTWITCH0 + slot, COL_TWITCH, COL_TWITCH_HOT, "icon-twitch", watch ? NULL : "CAST BY", UI_Upper(m->twitch_by));
+		qwl_cellbtn_t b = { COL_TWITCH, COL_TWITCH_HOT, SC_CELL_REST, WP(14), "icon-twitch", NULL, NULL };
+		b.kicker = watch ? NULL : "CAST BY";
+		b.label = UI_Upper(m->twitch_by);
+		UI_CellButton(HIT_SC_RTWITCH0 + slot, watch ? bottom : cell, cell, &b);
 		strlcpy(sc_row_twitch[slot], m->twitch, sizeof(sc_row_twitch[slot]));
 	}
 	else if (m->casters[0] && !watch) {
@@ -482,7 +437,7 @@ static void Sc_RowCell(qwl_rect_t cell, float cy, const qwl_up_t *m, const qwl_l
 static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 {
 	qbool live = m->status == QWL_UP_LIVE, swap = false, on = UI_Hover() == HIT_SC_RWATCH0 + slot || UI_Hover() == HIT_SC_RTWITCH0 + slot;
-	const qwl_live_t *g = live ? Sc_LiveOf(m, &swap) : NULL;
+	const qwl_live_t *g = live ? Live_GameOf(m->side[0].name, m->side[1].name, &swap) : NULL;
 	float k = UI_EaseK(SC_ROW_KEY0 + slot, on), cx = r.x + SC_STRIP_W + (r.w - SC_STRIP_W - SC_CELL_W) / 2, cy = r.y + r.h / 2;
 	float o = PushAlpha(m->status == QWL_UP_PLAYED ? 0.6f : 1.0f);
 	qwl_rect_t cell = Rect(r.x + r.w - SC_CELL_W, r.y, SC_CELL_W, r.h);
@@ -491,7 +446,7 @@ static void Sc_Row(qwl_rect_t r, const qwl_up_t *m, int slot)
 
 	// the row: the box every page's rows are, its cell a shade darker, the strip
 	UI_Box(r, ColorMix(COL_ROW, COL_ROW_HOT, k));
-	Sc_CellShade(cell, cell, COL_BLACK, 80 / 255.0f);
+	UI_CellShade(cell, cell, COL_BLACK, 80 / 255.0f);
 	UI_PanelLeft(r, SC_STRIP_W, m->kind != QWL_UP_PRAC ? COL_GOLD : COL_ACCENT);
 
 	Sc_RowWhen(r, cy, m);
@@ -543,6 +498,14 @@ int Up_Ahead(qwl_up_t *out, int cap)
 	return n;
 }
 
+// Whether there's a game of the kind picked, on any day.
+static qbool Sc_Any(void)
+{
+	int i;
+	for (i = 0; i < sc_all.count; i++) if (Sc_Shown(&sc_all.items[i])) return true;
+	return false;
+}
+
 static void Sc_PickDay(int day)
 {
 	day = bound(0, day, SC_DAYS - 1);
@@ -565,6 +528,20 @@ static void Sc_DayHead(float x0, float w, float y, int games)
 	UI_TextAt(x0 + w - UI_TextWidth(dc, cnt), ty, dc, cnt);
 }
 
+// No games of the kind picked: said in place of the week, with no day to
+// pick; the way out is every kind when another has some, else a match.
+static void Sc_Nothing(qwl_rect_t r)
+{
+	float old = PushAlpha(Stagger(ViewClock(sc_t0), 0, 0, 0.55f));
+	if (sc_kind && sc_all.count)
+		Draw_EmptyPanel(r, sc_kind == 1 ? "NO TOURNAMENT GAMES SCHEDULED" : "NO PRACTICES SCHEDULED",
+		                "There are other games coming up, though.", HIT_SC_EMPTY, "SHOW ALL GAMES");
+	else
+		Draw_EmptyPanel(r, "NOTHING SCHEDULED", "Tournament games and clan practices show up here once they're booked.",
+		                HIT_SC_EMPTY, "FIND A MATCH");
+	PopAlpha(old);
+}
+
 static void Draw_Schedule(float dt)
 {
 	const qwl_upcoming_t *U = Up_Feed();
@@ -578,6 +555,11 @@ static void Draw_Schedule(float dt)
 
 	if (U->state != QWL_LADDER_READY && !U->count) {
 		Draw_Fetch(Rect(x0, y, w, FETCH_PANEL_H), U->state, "THE SCHEDULE", U->error);
+		sc_scroll.max = 0;
+		return;
+	}
+	if (!Sc_Any()) {
+		Sc_Nothing(Rect(x0, y, w, EMPTY_PANEL_H));
 		sc_scroll.max = 0;
 		return;
 	}
@@ -645,21 +627,27 @@ static void Schedule_Enter(void)
 	UI_ScrollReset(&sc_scroll);
 }
 
+static void Schedule_Kind(int i)
+{
+	if (i == sc_kind) return;
+	sc_kind = i;
+	sc_picked = false;   // the strip goes back to the first day with any of this kind
+	sc_t0 = UI_Now();
+	UI_ScrollReset(&sc_scroll);
+	Sound_Play(QWL_SND_TICK);
+}
+
 static qbool Schedule_Click(int id)
 {
 	if (id >= HIT_SC_DAY0 && id <= HIT_SC_DAY_LAST) Sc_PickDay(id - HIT_SC_DAY0);
 	else if (id == HIT_SC_HERO) Sc_PickDay(sc_hero_day);   // the banner's game: its day
+	else if (id == HIT_SC_EMPTY && sc_kind && sc_all.count) Schedule_Kind(0);
+	else if (id == HIT_SC_EMPTY) Page_Go(TAB_PLAY);
 	else if (id == HIT_SC_WATCH) {
-		if (sc_watch[0]) {
-			Cbuf_AddText(va("qtvplay %s\n", sc_watch));
-			Sound_Play(QWL_SND_TICK);
-		}
+		if (sc_watch[0] && Match_Watch(sc_watch)) Sound_Play(QWL_SND_TICK);
 	}
 	else if (id >= HIT_SC_RWATCH0 && id <= HIT_SC_RWATCH_LAST) {
-		if (sc_row_qtv[id - HIT_SC_RWATCH0][0]) {
-			Cbuf_AddText(va("qtvplay %s\n", sc_row_qtv[id - HIT_SC_RWATCH0]));
-			Sound_Play(QWL_SND_TICK);
-		}
+		if (sc_row_qtv[id - HIT_SC_RWATCH0][0] && Match_Watch(sc_row_qtv[id - HIT_SC_RWATCH0])) Sound_Play(QWL_SND_TICK);
 	}
 	else if (id == HIT_SC_TWITCH) {
 		if (sc_twitch[0]) {
@@ -677,10 +665,10 @@ static qbool Schedule_Click(int id)
 	return true;
 }
 
-// Left / right: the day before / after on the strip.
+// Left / right: the day before / after on the strip (none with no games).
 static qbool Schedule_Key(int key, wchar unichar)
 {
-	if (key == K_LEFTARROW || key == K_RIGHTARROW) {
+	if ((key == K_LEFTARROW || key == K_RIGHTARROW) && Sc_Any()) {
 		Sc_PickDay(sc_day + (key == K_RIGHTARROW ? 1 : -1));
 		return true;
 	}
@@ -719,16 +707,6 @@ static const char *Schedule_KindLabel(int i)
 static int Schedule_KindNow(void)
 {
 	return sc_kind;
-}
-
-static void Schedule_Kind(int i)
-{
-	if (i == sc_kind) return;
-	sc_kind = i;
-	sc_picked = false;   // the strip goes back to the first day with any of this kind
-	sc_t0 = UI_Now();
-	UI_ScrollReset(&sc_scroll);
-	Sound_Play(QWL_SND_TICK);
 }
 
 static const qwl_navtabs_t schedule_subnav = { .label = Schedule_KindLabel, .count = SC_KINDS,

@@ -1,8 +1,11 @@
 /*
 QWLeague screen — SET UP YOUR QUAKE, QWLeague style: a player's own setup,
 the settings that matter, under tabs in the top bar (PLAYER, CONTROLS, VIEW,
-WORLD, EFFECTS, and CONFIGS; a place stepped into, like a profile). Opened
-from SETTINGS' first card.
+WORLD, EFFECTS, VOICE, MATCHMAKING and CONFIGS; a place stepped into, like a
+profile). Opened from SETTINGS' first card, or on MATCHMAKING from PLAY's foot. VOICE is SETTINGS' own voice page
+(qwl_page_settings_voicelab.c), here too: its settings apply and are kept
+as they are there, not by SAVE. MATCHMAKING is your account's, with a SAVE of
+its own (qwl_page_setup_servers.c): the page's isn't shown on it.
 
 What it changes applies as it's picked, in memory only, as ezQuake's own
 settings do: nothing is written until SAVE (cfg_save), which asks nothing:
@@ -39,17 +42,20 @@ enum {
 };
 typedef char wiz_hits_fit[(int)HIT_WHIMPORT < (int)QWL_HITS_PLAYER ? 1 : -1];   // its ids stay under PLAYER's (qwl_page_setup.h)
 
-enum { WIZ_WHO, WIZ_CONTROLS, WIZ_VIEW, WIZ_WORLD, WIZ_EFFECTS, WIZ_CONFIGS, WIZ_STEPS };   // VIEW..EFFECTS: qwl_page_setup_looks.c's, in that order
+// VIEW..EFFECTS: qwl_page_setup_looks.c's, in that order; VOICE: SETTINGS' own
+enum { WIZ_WHO, WIZ_CONTROLS, WIZ_VIEW, WIZ_WORLD, WIZ_EFFECTS, WIZ_VOICE, WIZ_MATCH, WIZ_CONFIGS, WIZ_STEPS };
 #define WIZ_LOOKS(s) ((s) >= WIZ_VIEW && (s) <= WIZ_EFFECTS)
 enum { PROMPT_NONE, PROMPT_LEAVING, PROMPT_SAVEAS };   // the prompt: leaving with changes; SAVE AS NEW's name
 
-static const char *const wiz_tab[WIZ_STEPS] = { "PLAYER", "CONTROLS", "VIEW", "WORLD", "EFFECTS", "CONFIGS" };
+static const char *const wiz_tab[WIZ_STEPS] = { "PLAYER", "CONTROLS", "VIEW", "WORLD", "EFFECTS", "VOICE", "MATCHMAKING", "CONFIGS" };
 static const char *const wiz_sub[WIZ_STEPS] = {
 	"Your name and team, your colours, and how you see teammates and enemies.",
 	NULL,   // CONTROLS: none (its sub-bar heads it)
 	"Your weapon, your field of view and your crosshair.",
 	"Textures, flat colours, the sky and liquids, and how bright it all is.",
 	"Explosions, trails, glows and the screen's flashes.",
+	NULL,   // VOICE: none (its own head says it)
+	"Where you're matched and on which servers. Saved to your account, the same on the website, not in your config.",
 	"Your config, the others in your configs folder, and every setup you saved over. LOAD puts one on. Your old ezQuake's: IMPORT.",
 };
 
@@ -71,6 +77,7 @@ static const char *const wiz_cvars[] = {
 
 
 static int   wiz_step = WIZ_WHO;
+static qwl_tab_t wiz_from = TAB_SETTINGS;   // the page it was opened from: back goes there
 static char  wiz_found[WIZ_CVARS][128];   // each of wiz_cvars as the config has it...
 static qbool wiz_live = false;            // ...once found (until a save, or a backup put back: Setup_Forget)
 TRANSIENT static qbool    wiz_unsaved = false;   // SAVE couldn't back config.cfg up, so didn't write it
@@ -154,6 +161,7 @@ void Setup_RGBToHSV(const byte *rgb, float *hsv)
 
 void Setup_Open(void)
 {
+	wiz_from = TAB_SETTINGS;
 	Page_Go(TAB_SETUP);
 }
 
@@ -185,6 +193,8 @@ static void Setup_Enter(void)
 	if (!wiz_live) Setup_Found();
 	Looks_Enter();
 	Player_Enter();
+	VoiceLab_Enter();
+	MatchSet_Enter();
 	wiz_unsaved = false;
 	wiz_prompt = PROMPT_NONE;
 	wiz_nhist = -1;   // CONFIGS read fresh: back from IMPORT, its imported.cfg among them
@@ -213,14 +223,14 @@ static void Setup_Prompt(void)
 	Sound_Play(QWL_SND_TICK);
 }
 
-// Out to SETTINGS' cards; to_game (TRY IT OUT IN GAME): in a game (not the
+// Out to where it was opened from (SETTINGS' cards); to_game (TRY IT OUT IN GAME): in a game (not the
 // preview's own), on into it.
 static void Setup_Out(qbool to_game)
 {
 	qbool ingame = cls.state >= ca_connected && !QWL_Host_PreviewMapName();
 	wiz_prompt = PROMPT_NONE;
 	Sound_Play(QWL_SND_BACK);
-	Page_Go(TAB_SETTINGS);
+	Page_Go(wiz_from);
 	if (to_game && ingame) M_LeaveMenus();
 }
 
@@ -251,7 +261,7 @@ static void Setup_Save(void)
 	wiz_unsaved = false;
 	wiz_saved_t = UI_Now();
 	Sound_Play(QWL_SND_CONFIRM);
-	if (leaving) Page_Go(TAB_SETTINGS);
+	if (leaving) Page_Go(wiz_from);
 }
 
 // SAVE AS NEW pressed: its prompt, the name to type (empty).
@@ -288,10 +298,22 @@ static void Setup_Step(int s)
 	Controls_Blur();
 	Looks_Blur();
 	wiz_step = s;
+	if (s == WIZ_VOICE) VoiceLab_Enter();   // (its device lists closed, no key being bound)
+	else if (s == WIZ_MATCH) MatchSet_Enter();
 	wiz_nhist = -1;   // CONFIGS read fresh each time it's opened
 	wiz_naming = -1;
 	wiz_hnote[0] = '\0';
 	Sound_Play(QWL_SND_TICK);
+}
+
+// From elsewhere (Page_Open), on the tab named (SETUP_AT_MATCHMAKING; else the one it was on).
+static void Setup_OpenAt(const char *arg)
+{
+	if (tab != TAB_SETUP) {
+		wiz_from = tab;
+		Page_Go(TAB_SETUP);
+	}
+	if (!strcmp(arg, SETUP_AT_MATCHMAKING)) Setup_Step(WIZ_MATCH);
 }
 
 // ---------------------------------------------------------------------------
@@ -549,7 +571,7 @@ static void Draw_SaveRow(void)
 
 static void Setup_Overlay(float dt)
 {
-	Draw_SaveRow();
+	if (wiz_step != WIZ_MATCH) Draw_SaveRow();   // (nothing there is the config's: it has a SAVE of its own)
 	Glyphs_Draw(dt);
 	Draw_Loading();
 	if (wiz_prompt == PROMPT_LEAVING) Draw_Prompt();
@@ -573,8 +595,11 @@ static void Draw_Setup(float dt)
 	}
 
 	body = Rect(m, y, CW - 2 * m, PAGE_BOTTOM - 22 - y);
-	if (wiz_step == WIZ_WHO) Player_Draw(body, dt);
+	if (wiz_step == WIZ_VOICE)   // (as SETTINGS has it: from where a sub-bar would be)
+		VoiceSettings_Draw(Rect(m, SUBNAV_Y, body.w, body.y + body.h - SUBNAV_Y));
+	else if (wiz_step == WIZ_WHO) Player_Draw(body, dt);
 	else if (wiz_step == WIZ_CONTROLS) Controls_Draw(body, dt);
+	else if (wiz_step == WIZ_MATCH) MatchSet_Draw(body, dt);
 	else if (wiz_step == WIZ_CONFIGS) Draw_Configs(body, dt);
 	else Looks_Draw(body, wiz_step - WIZ_VIEW, dt);
 
@@ -596,6 +621,8 @@ static void Setup_Mouse(const mouse_state_t *ms)
 		Player_Release();
 		return;
 	}
+	if (wiz_step == WIZ_VOICE) { VoiceLab_Mouse(ms); return; }
+	if (wiz_step == WIZ_MATCH) { MatchSet_Mouse(ms); return; }
 	if (wiz_step == WIZ_CONTROLS && Controls_Mouse(ms)) return;
 	if (WIZ_LOOKS(wiz_step) && Looks_Mouse(ms)) return;
 	Player_Mouse(ms);
@@ -659,6 +686,8 @@ static qbool Setup_Click(int id)
 		return true;
 	}
 	if (Glyphs_Click(id)) return true;   // the glyph picker, while it's up: all of it
+	if (wiz_step == WIZ_VOICE && VoiceLab_Click(id)) return true;
+	if (wiz_step == WIZ_MATCH && MatchSet_Click(id)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Click(id)) return true;
 	if (WIZ_LOOKS(wiz_step) && Looks_Click(id)) return true;
 	if (wiz_naming >= 0 && id != HIT_WHFIELD && id != HIT_WHOK) wiz_naming = -1;   // a name half typed: let go
@@ -717,6 +746,8 @@ static qbool Setup_Key(int key, wchar unichar)
 		return true;
 	}
 	if (Glyphs_Key(key, unichar)) return true;
+	if (wiz_step == WIZ_VOICE && VoiceLab_Key(key)) return true;
+	if (wiz_step == WIZ_MATCH && MatchSet_Key(key)) return true;
 	if (wiz_step == WIZ_CONTROLS && Controls_Key(key, unichar)) return true;
 	if (WIZ_LOOKS(wiz_step) && Looks_Key(key, unichar)) return true;
 	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && wiz_step == WIZ_CONFIGS
@@ -730,12 +761,14 @@ static qbool Setup_Key(int key, wchar unichar)
 static void Setup_Persist(qwl_persist_t *p)
 {
 	PERSIST(p, wiz_step);
+	PERSIST(p, wiz_from);
 	PERSIST(p, wiz_found);
 	PERSIST(p, wiz_live);
 	Player_Persist(p);
 	Glyphs_Persist(p);
 	Controls_Persist(p);
 	Looks_Persist(p);
+	MatchSet_Persist(p);
 }
 
 // The tabs, in the top bar.
@@ -777,4 +810,5 @@ static void Setup_Prefetch(void)
 
 const qwl_page_t page_setup = { .draw = Draw_Setup, .enter = Setup_Enter, .click = Setup_Click, .key = Setup_Key, .mouse = Setup_Mouse,
                                 .prefetch = Setup_Prefetch, .persist = Setup_Persist, .overlay = Setup_Overlay,
-                                .topnav = &setup_topnav, .subnav = &setup_subnav, .back = Setup_Back, .leave = Setup_Leave };
+                                .topnav = &setup_topnav, .subnav = &setup_subnav, .back = Setup_Back, .leave = Setup_Leave,
+                                .open = Setup_OpenAt };

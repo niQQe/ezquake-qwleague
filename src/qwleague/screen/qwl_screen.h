@@ -21,6 +21,9 @@ void Menu_QWLeague_Frame(void);
 // Over the game, the screen down, while in voice: who's talking (qwl_voice_hud.c).
 void Menu_QWLeague_DrawOverlay(void);
 void Menu_QWLeague_Key(int key, wchar unichar);
+// The pointer or a button of it. A press is the screen's (true: no bind runs);
+// a release goes on to the engine (false), or a +attack held since before the
+// screen came up would never end: the board between maps comes up mid-fire.
 qbool Menu_QWLeague_Mouse_Event(const mouse_state_t *ms);
 // Live reload (qwl_hot.c): save (true) / restore the screen's state; returns bytes.
 size_t Menu_QWLeague_Persist(void *buf, size_t cap, qbool save);

@@ -1,6 +1,6 @@
 /*
-QWLeague screen — MATCH REPORT: the head, every tab's — the verdict and the
-score (qwl_page_match.h).
+QWLeague screen — MATCH REPORT: the head, every tab's — the verdict, the
+score and its play of the game's button (qwl_page_match.h).
 */
 
 #include "qwl_page_match.h"
@@ -9,6 +9,8 @@ score (qwl_page_match.h).
 #define MR_HERO_H   WP(150)   // one band, scrolling away with the report
 #define MR_SIDE_W   WP(220)   // a side's name beside the score, at most
 #define MR_VERDICT_MIN 0.6f   // the verdict shrunk to fit beside the score this far at most (a long clan's WINS), then cut
+#define MR_POTG_W   WP(200)   // PLAY OF THE GAME, at its right edge (over the mode's art)
+#define MR_POTG_H   WP(38)
 #define MR_HERO_ART_A 0.35f   // the mode's art on its right (PLAY's tile's, grey and still): this faint...
 #define MR_HERO_ART_K 2.6f    // ...its box this many bands tall (the band shows a slice of it)
 #define MR_HERO_POLY_W 0.45f  // each side's facets: from its edge this much of the band across...
@@ -24,12 +26,13 @@ static color_t Mr_ScoreColor(const qwl_matchrep_t *M, int t)
 	return lost ? ColorMix(MrLight(M, t, 255), COL_BG, 0.45f) : MrLight(M, t, 255);
 }
 
-// The head, Overwatch's end-of-match way: one band, full bleed (faint grey
+// The head: one band, full bleed (faint grey
 // facets coming in from each edge; the mode's art from PLAY's tile on its
 // right, large, grey, still and faint, as an empty ladder's) — the verdict
 // big on the left over a line of what it was (yours: VICTORY or DEFEAT;
 // someone else's: who won it); the sides and the series score in its middle.
-// Every tab's; it scrolls away with the report. Returns its foot.
+// At its right its play of the game to watch, when it has one. Every tab's; it
+// scrolls away with the report. Returns its foot.
 float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 {
 	int my_team = 0, i, tot = 0;
@@ -65,7 +68,7 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 	// the sides and the series score in the middle (measured first: the verdict stops short of it)
 	{
 		qwl_score_look_t sl = { TS(F_DISPLAY, WP(54), 0, COL_WHITE), THead(WP(26), COL_FG_DIM), ":", 0, 0 };
-		qwl_text_t tn = THead(WP(18), COL_WHITE);
+		qwl_text_t tn = TName(WP(18), COL_WHITE);   // (a side's label: a duel's player as written)
 		const char *n1, *n2;   // (MrSideLabel's buffers rotate: each side's taken once)
 		float gap = WP(20), cap = UI_CapHeight(sl.fig), wa, wb, wc, w1, w2, tw, x, se = EaseOutQuint(HeaderIn(2, 0, 0.7f)), o;
 		wa = UI_TextWidth(sl.fig, va("%d", M->score[0]));
@@ -73,34 +76,38 @@ float Draw_MrHero(float x0, float w, const qwl_matchrep_t *M, float y)
 		wc = UI_TextWidth(sl.sep, sl.mark);
 		tn.track = 0.15f;
 		n1 = MrSideLabel(M, 1);
-		w1 = UI_TextWidth(tn, n1);
+		w1 = QwTextWidth(tn, n1);
 		w1 = min(w1, MR_SIDE_W);
 		n2 = MrSideLabel(M, 2);
-		w2 = UI_TextWidth(tn, n2);
+		w2 = QwTextWidth(tn, n2);
 		w2 = min(w2, MR_SIDE_W);
 		tw = w1 + WP(22) + wa + gap + wc + gap + wb + WP(22) + w2;
 		x = x0 + w / 2 - tw / 2;
 
 		{   // the verdict on the left up to the score; what it was under it, on under the score (clear of its foot)
-			float room = x - WP(40) - x0, vw = UI_TextWidth(vt, v), vh, top, my, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
+			float room = x - WP(40) - x0, vw = QwTextWidth(vt, v), vh, top, my, slide = WP(24) * (1 - EaseOutQuint(HeaderIn(1, 0, 0.8f)));
 			if (vw > room) vt.px *= max(MR_VERDICT_MIN, room / vw);
 			vh = UI_CapHeight(vt);
 			top = mid - (vh + WP(16) + UI_CapHeight(mt)) / 2;
 			my = max(top + vh + WP(16), mid + cap / 2 + WP(6));
-			UI_TextFit(x0 - slide, top, vt, room, v);
+			Draw_QwText(x0 - slide, top, vt, room, v);   // (X WINS: a clan's tag, QW text)
 			UI_TextFit(x0 - slide, my, mt, w, what);
 		}
 
 		o = PushAlpha(se);
 		tn.color = MrLight(M, 1, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n1);
+		Draw_QwText(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n1);
 		x += w1 + WP(22);
 		sl.gap = gap + wc / 2;   // the score about the colon's middle, each figure gap clear of it
 		Draw_SeriesScore(Rect(x + wa + gap + wc / 2, mid, 0, 0), M->score[0], M->score[1], Mr_ScoreColor(M, 1), Mr_ScoreColor(M, 2), &sl);
 		x += wa + gap + wc + gap + wb + WP(22);
 		tn.color = MrLight(M, 2, 255);
-		UI_TextFit(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
+		Draw_QwText(x, mid - UI_CapHeight(tn) / 2, tn, MR_SIDE_W, n2);
 		PopAlpha(o);
+	}
+	if (MrPotgThere()) {
+		qwl_rect_t b = Rect(x0 + w - MR_POTG_W, mid - MR_POTG_H / 2, MR_POTG_W, MR_POTG_H);
+		UI_Button(HIT_MRPOTG, b, BTN_PRIMARY, "PLAY OF THE GAME", 0);
 	}
 	PopAlpha(old);
 	return y + MR_HERO_H;

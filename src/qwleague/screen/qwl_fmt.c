@@ -108,9 +108,35 @@ const char *FmtSeriesLen(int bestof, qbool fixed)
 	return fixed ? va("GAME OF %d", bestof) : va("BEST OF %d", bestof);
 }
 
+const char *FmtPlacement(int games, int of)
+{
+	if (of <= 0) return "Placement games under way";
+	return va("%d of %d placement games played", bound(0, games, of), of);
+}
+
 float KdRatio(int frags, int deaths)
 {
 	return deaths ? (float)frags / deaths : (float)frags;
+}
+
+#define QW_TEXT_MAX 46   // QW text read: this many characters at most (a tag's 10, a name's 40)
+
+// The next character of QW text at *s (a byte, or a UTF-8 escape of one),
+// *s moved past it, folded to plain ASCII (the web's decodeQuakeByte): the
+// red half to its plain one, the gold brackets and numbers to theirs; 0 for
+// one with no plain form. *colored: it was the coloured kind (the red half,
+// the gold brackets and numbers), as the web tints it.
+static unsigned QwFold(const unsigned char **s, qbool *colored)
+{
+	unsigned c = *(*s)++;
+	if ((c == 0xC2 || c == 0xC3) && (**s & 0xC0) == 0x80) c = ((c & 0x1F) << 6) | (*(*s)++ & 0x3F);
+	*colored = c >= 128;
+	if (c >= 128 && c < 256) c -= 128;
+	if (c >= 16 && c <= 27) *colored = true;
+	if (c == 16) c = '[';
+	else if (c == 17) c = ']';
+	else if (c >= 18 && c <= 27) c = '0' + (c - 18);
+	return c >= 32 && c < 127 ? c : 0;
 }
 
 // A team tag in QW text (colour brackets, numbers, the red half of the
@@ -123,17 +149,54 @@ const char *QwPlain(const char *raw)
 	char *o = out[slot = (slot + 1) & 3];
 	const unsigned char *s = (const unsigned char *)raw;
 	int n = 0;
-	while (*s && n < 46) {
-		unsigned c = *s++;
-		if ((c == 0xC2 || c == 0xC3) && (*s & 0xC0) == 0x80) c = ((c & 0x1F) << 6) | (*s++ & 0x3F);
-		if (c >= 128 && c < 256) c -= 128;
-		if (c == 16) c = '[';
-		else if (c == 17) c = ']';
-		else if (c >= 18 && c <= 27) c = '0' + (c - 18);
-		if (c >= 32 && c < 127) o[n++] = (char)c;
+	qbool colored;
+	while (*s && n < QW_TEXT_MAX) {
+		unsigned c = QwFold(&s, &colored);
+		if (c) o[n++] = (char)c;
 	}
 	o[n] = '\0';
 	return o;
+}
+
+// QW text as runs of the plain and the coloured, each drawn in t from `at`
+// (x, y; NULL: only measured) — the coloured in gold, the web's QuakeText —
+// at most max_w across (a run past it cut short); its width. Main thread
+// (UI_TextFit's).
+static float QwRuns(const char *raw, qwl_text_t t, float max_w, const float *at)
+{
+	char run[QW_TEXT_MAX + 1];
+	const unsigned char *s = (const unsigned char *)raw;
+	color_t plain = t.color;
+	float w = 0, rw;
+	int n = 0, chars = 0;
+	qbool colored = false, was = false;
+	for (;;) {
+		qbool end = !*s || chars >= QW_TEXT_MAX;
+		unsigned c = end ? 0 : QwFold(&s, &colored);
+		if (n && (end || (c && colored != was))) {   // a run ends: drawn, measured
+			run[n] = '\0';
+			t.color = was ? COL_GOLD : plain;
+			rw = UI_TextWidth(t, run);
+			rw = min(rw, max_w - w);
+			if (at && rw > 0) UI_TextFit(at[0] + w, at[1], t, rw, run);
+			w += max(0.0f, rw);
+			n = 0;
+		}
+		if (end) break;
+		if (c) { run[n++] = (char)c; was = colored; chars++; }
+	}
+	return w;
+}
+
+float Draw_QwText(float x, float y, qwl_text_t t, float max_w, const char *raw)
+{
+	const float at[2] = { x, y };
+	return QwRuns(raw, t, max_w, at);
+}
+
+float QwTextWidth(qwl_text_t t, const char *raw)
+{
+	return QwRuns(raw, t, FLT_MAX, NULL);
 }
 
 const char *CountryName(const char *cc)

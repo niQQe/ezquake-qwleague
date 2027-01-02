@@ -49,8 +49,8 @@ f_version_reply_time,
 f_skins_reply_time,
 f_server_reply_time;
 
-cvar_t allow_f_system  = {"allow_f_system",  "1"};
-cvar_t allow_f_cmdline = {"allow_f_cmdline", "1"};
+cvar_t allow_f_system  = {"allow_f_system",  "1", CVAR_NOTFROMSERVER};
+cvar_t allow_f_cmdline = {"allow_f_cmdline", "1", CVAR_NOTFROMSERVER};
 
 extern cvar_t enemyforceskins;
 extern cvar_t cl_independentPhysics;
@@ -65,7 +65,8 @@ static void FChecks_VersionResponse (void)
 {
 	// {} required for color codes to render in QW chat
 	// ice white for ezQuake, cyan for version, platform color varies by OS, gray for renderer
-	Cbuf_AddText(va("say {&ccefezQuake&r &c0ff%s&r " QW_PLATFORM_COLOR "%s&r:&c888%s&r}\n",
+	// QWLeague: the client named as what it is (the ice white's), on ezQuake's version
+	Cbuf_AddText(va("say {&ccefQWLeague&r (ezQuake &c0ff%s&r) " QW_PLATFORM_COLOR "%s&r:&c888%s&r}\n",
 		VersionString(), QW_PLATFORM, QW_RENDERER));
 }
 

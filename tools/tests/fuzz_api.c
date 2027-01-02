@@ -5,9 +5,10 @@ apart: through the real cache and the jobs it runs (here, where submitted).
 The stub clock jumps a day a run, so every snapshot is due again. The servers
 to ping are parsed straight off the input (their sweep would ping what it
 read), who you are (what signing in reads), and a direct message (the
-event stream's data, and a send's answer), a custom lobby's removal, a
-match's answer (a queued one's, an arranged one's) and the queue's
-heartbeat (the matchmaking parsers), and a voice ticket.
+event stream's data, and a send's answer), a lobby room's word, a match
+report's comments changed, a custom lobby's removal, a match's answer (a
+queued one's, an arranged one's) and the queue's heartbeat (the matchmaking
+parsers), and a voice ticket.
 The seed corpus is the answers in fixtures/api/.
 */
 
@@ -35,10 +36,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	static qwl_sachs_t sachs;
 	static qwl_chat_list_t chats;
 	static qwl_chat_thread_t chat;
+	static qwl_room_chat_t room;
+	static qwl_comments_t comments;
 	static qwl_custom_t custom; static qwl_cl_pool_t cpool; static qwl_cl_cands_t cands; static qwl_cl_pends_t pends;
 	static qwl_tmine_t tmine; static qwl_tinbox_t tinbox;
 	static qwl_cgames_t cgames; static qwl_cupcoming_t cnext; static qwl_cinvites_t cinv; static qwl_myclans_t myclans;
+	static qwl_pstats_t pstats, tstats; static qwl_pleader_t pleader;
+	static const qwl_stats_of_t of_ladder = { "4on4", "eu", 0, NULL, 0 }, of_tourn = { NULL, NULL, 0, "t", 0 };
+	static const qwl_stat_sort_t by_eff = { QWL_ST_EFF, false };
 	static qwl_pracstate_t prac; static qwl_pracmaps_t pracmaps;
+	static qwl_my_pings_t mine; static qwl_best_ping_t best; static qwl_cap_offer_t offer;
 	static qwl_voice_ticket_t vt;   // (read back: a READY one must hold an address to reach)
 	if (!started) {
 		Fake_Start(0);
@@ -62,6 +69,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_TFixtures("t", &fx);
 		QWL_API_TBracket("t", 1, &br);
 		QWL_API_TTeams("t", &tt);
+		QWL_API_PlayerStats(&of_ladder, by_eff, 0, &pstats);
+		QWL_API_PlayerStats(&of_tourn, by_eff, 0, &tstats);
+		QWL_API_StatLeader(&of_ladder, QWL_ST_KD, &pleader);
 		QWL_API_TMine("t", &tmine);
 		QWL_API_TChallenges(&tinbox);
 		QWL_API_Upcoming(&up);
@@ -76,6 +86,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_FriendRequests(&frq);
 		QWL_API_Notifs(&nt);
 		QWL_API_MatchReport(1, &rep);
+		QWL_API_MatchComments(1, &comments);
 		QWL_API_SessionHighlights(1, &hl);
 		QWL_API_Profile("p", &prof);
 		QWL_API_Career("p", "1on1", 0, QWL_GT_QP, &career);
@@ -84,9 +95,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		QWL_API_Relics("p", &relics);
 		QWL_API_ProfileSeasonMatches("p", 5, &pm);
 		QWL_API_ProfileSeason("p", 5, &ps);
+		QWL_API_MyPings("eu", &mine);
+		QWL_API_CapOffer(&offer);
+		QWL_API_BestPing("eu", &best);
 		QWL_API_Runes();
+		QWL_API_Price("cover-7", 0);
+		QWL_API_OnSale("cover-7");
 		QWL_API_MatchReward(1, &rw);
 		QWL_API_ChatSend(2, "p", "x");   // (its answer: the input)
+		QWL_API_RoomSay(1, 1, false, "x");   // (the same)
+		QWL_API_CommentPost(1, 0, "x");
+		QWL_API_CommentVote(1, 1, 1);
+		QWL_API_CommentReact(1, 1, 0);
 		QWL_API_ClanGames(1, QWL_CGAMES_OFFICIAL, 20, &cgames);
 		QWL_API_ClanUpcoming(1, &cnext);
 		QWL_API_ClanInvites(1, &cinv);
@@ -114,9 +134,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			body[size] = '\0';
 			QWLA_ParseMe(body, &me);
 			QWLA_ChatEvent(body);   // (a `dm` event's data: the stream hands it over as a string too)
+			QWLA_RoomEvent(body);   // (a `lobby_chat` event's, the same way)
+			QWLA_CommentsEvent(body);   // (a `match_comments_updated` event's)
+			QWLA_CapOfferEvent(body);   // (a `cap_offer` event's)
 			QWLA_CustomEvent("custom_removed", body);   // (a custom lobby's word, the same way)
 			QWL_API_ChatList(&chats);
 			QWL_API_ChatThread(2, &chat);
+			QWL_API_RoomChat(1, &room);
 		}
 		if (root) {
 			Parse_Targets(root, pt, QWL_PINGS);

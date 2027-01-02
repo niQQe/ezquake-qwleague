@@ -1,0 +1,2 @@
+cl_onload "console; exec klan_tp2.cfg"
+exec "my tp.cfg"; exec configs/servers // x

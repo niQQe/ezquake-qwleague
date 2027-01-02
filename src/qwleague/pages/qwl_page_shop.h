@@ -2,8 +2,8 @@
 The SHOP page's insides, shared by its files and no one else (the screen
 sees page_shop):
 
-  qwl_page_shop.c        the page: its tabs, a kind's grid and its drawer,
-                         the covers' premium vault, your Runes, the clicks
+  qwl_page_shop.c        the page: its tabs, a kind's grid, the covers'
+                         premium vault, the showroom, your Runes, the clicks
   qwl_page_shop_store.c  STORE, the landing page: the premium collection,
                          a showcase for each kind
 */
@@ -14,7 +14,7 @@ sees page_shop):
 
 #define SHOP_HITS_MAX  120   // tiles on screen with regions
 #define SHOP_CATS      4     // the landing page's kinds: covers, frames, avatars, legacy
-#define SHOP_TIERS_MAX 3     // a kind's tiers, its page's chips (ALL besides)
+#define SHOP_TIERS_MAX 5     // a kind's tiers, its page's chips (ALL besides)
 #define SHOP_VAULT_MAX 8     // the covers page's premium vault: its covers at most
 
 // regions: one id space for the page
@@ -24,18 +24,18 @@ enum {
 	HIT_SHCAT0, HIT_SHCAT_LAST = HIT_SHCAT0 + SHOP_CATS - 1,   // the landing page's kinds
 	HIT_SHHERO,                                                // ...its premium collection's button
 	HIT_SHTIER0, HIT_SHTIER_LAST = HIT_SHTIER0 + SHOP_TIERS_MAX,           // a kind's page's chips: ALL, its tiers
-	HIT_SHVAULT0, HIT_SHVAULT_LAST = HIT_SHVAULT0 + SHOP_VAULT_MAX - 1    // the vault's buttons
+	HIT_SHVAULT0, HIT_SHVAULT_LAST = HIT_SHVAULT0 + SHOP_VAULT_MAX - 1,   // the vault's buttons
+	HIT_SHOUT, HIT_SHCLOSE, HIT_SHPREV, HIT_SHNEXT                        // the showroom: outside it, its cross, its steps
 };
-typedef char shop_hits_fit[(int)HIT_SHVAULT_LAST < (int)QWL_HITS_PROFILE ? 1 : -1];   // its ids stay under the next page's
+typedef char shop_hits_fit[(int)HIT_SHNEXT < (int)QWL_HITS_PROFILE ? 1 : -1];   // its ids stay under the next page's
 
-// Which items are in a set (the catalog's, qwl_catalog.h): a kind, a tier.
+// Which items are in a set (the catalog's, qwl_catalog.h): a kind, a season's, a tier.
 typedef qbool (*shop_filter_t)(const qwl_item_t *it);
 qbool ShopF_Premium(const qwl_item_t *it);     // the season's premium covers
-qbool ShopF_Living(const qwl_item_t *it);      // ...its living covers (legacy ones out)...
+qbool ShopF_Living(const qwl_item_t *it);      // ...its living covers...
 qbool ShopF_Static(const qwl_item_t *it);      // ...its still ones
 qbool ShopF_Legacy(const qwl_item_t *it);      // the beta-era covers
-qbool ShopF_Signature(const qwl_item_t *it);   // the frames by tier
-qbool ShopF_StdFrame(const qwl_item_t *it);
+qbool ShopF_NewFrame(const qwl_item_t *it);    // the season's frames
 qbool ShopF_Avatar(const qwl_item_t *it);      // every avatar
 
 // A kind's tier: its chip's label, what's in it.
@@ -72,6 +72,7 @@ extern const shop_cat_t shop_cats[SHOP_CATS];   // covers, frames, avatars, lega
 int   Shop_Count(shop_filter_t want, int *owned);
 int   Shop_Pick(shop_filter_t want, int *out, int n);
 int   Shop_Slot(int *slot, int ci);
+int   Shop_Price(const qwl_item_t *it);   // what it costs: the server's price once in (QWL_API_Price), else the catalog's
 float Shop_Native(float px);
 void  Shop_CoverCard(qwl_rect_t r, int ci, qbool live);
 void  Shop_OwnedTag(float x, float y, float s, qbool worn);

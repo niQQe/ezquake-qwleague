@@ -22,6 +22,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "quakedef.h"
 #include "qwl_orb.h"   // QWLeague: orb mode's HUD element
+#include "qwl_voice.h"   // QWLeague: voice's HUD element
 #include "common_draw.h"
 #ifdef WITH_PNG
 #include <png.h>
@@ -784,16 +785,14 @@ void SCR_HUD_DrawStaticText(hud_t *hud)
 	if (strlen(in) >= MAX_MACRO_STRING) {
 		in = "error: input string too long";
 	}
-	in = TP_ParseFunChars(in, false);
-
-	SCR_HUD_MultiLineString(hud, in, hud_statictext_big->integer, alignment, hud_statictext_scale->value, hud_statictext_proportional->integer);
+	SCR_HUD_MultiLineString(hud, TP_ParseFunChars(in, false), hud_statictext_big->integer, alignment, hud_statictext_scale->value, hud_statictext_proportional->integer);
 }
 
-void SCR_HUD_MultiLineString(hud_t* hud, const char* in, qbool large_font, int alignment, float scale, qbool proportional)
+void SCR_HUD_MultiLineString(hud_t* hud, char* in, qbool large_font, int alignment, float scale, qbool proportional)
 {
 	// find carriage returns
 	int x, y;
-	const char *line_start = in;
+	char *line_start = in;
 	int max_length = Draw_StringLengthColorsByTerminator(line_start, -1, scale, proportional, '\r');
 	char* line_end;
 	int lines = 0;
@@ -1033,6 +1032,7 @@ void CommonDraw_Init(void)
 	CenterPrint_HudInit();
 	Qtv_HudInit();
 	QWL_Orb_HudInit();   // QWLeague: orb mode's orb (qwl_orb_hud.c)
+	QWL_Voice_HudInit();   // QWLeague: where who's talking in voice goes (qwl_voice.c)
 }
 
 const char* HUD_FirstTeam(void)

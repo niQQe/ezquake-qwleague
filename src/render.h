@@ -80,6 +80,9 @@ typedef struct entity_s {
 	//VULT MOTION TRAILS
 	float alpha;
 
+	// uniform model scale, 0 = unset (unscaled)
+	float scale;
+
 	// FIXME: could turn these into a union
 	struct mnode_s			*topnode;		// for bmodels, first world node that splits bmodel, or NULL if not split
 
@@ -102,6 +105,12 @@ typedef struct entity_s {
 	// outlining
 	float     outlineScale;
 } entity_t;
+
+// entity_t.scale with the unset value (0) mapped to 1
+static inline float R_EntityScale(const entity_t* ent)
+{
+	return ent->scale ? ent->scale : 1.0f;
+}
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct {
@@ -164,10 +173,12 @@ typedef struct {
 	float           cos_time;
 	float           sin_time;
 
-	float           wateralpha;
+	float           wateralpha;     // water and other liquids, every liquid in the classic renderer
+	float           slimealpha;
+	float           lavaalpha;
+	float           telealpha;
 	qbool           drawFlatFloors;
 	qbool           drawFlatWalls;
-	qbool           solidTexTurb;
 	qbool           drawCaustics;
 	qbool           drawWorldOutlines;
 	float           distanceScale;
@@ -197,6 +208,12 @@ void R_RenderView(void);		// must set r_refdef first
 
 void R_Init_EFrags (void);
 void R_AddEfrags(entity_t *ent);
+void R_RunStaticEmitters(void);
+
+void R_CSQC_BeginCull(void);
+void R_CSQC_ResetCull(void);
+qbool R_CSQC_EntityVisible(entity_t *ent);
+void R_CSQC_ApplyModuleView(void);
 void R_NewMap(qbool vid_restart);
 void R_NewMapPreLoad(void);
 

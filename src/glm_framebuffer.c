@@ -46,6 +46,24 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 extern cvar_t vid_software_palette, vid_framebuffer, vid_framebuffer_hdr, vid_framebuffer_hdr_tonemap, vid_framebuffer_multisample;
 static texture_ref non_framebuffer_screen_texture;
+static texture_ref qwl_world_gamma_texture;   // QWLeague: the screen copies of GLM_QWL_WorldGamma and GLM_QWL_Warp
+static texture_ref qwl_warp_texture;
+
+// QWLeague: a vid_restart frees every texture, these with them, and the slots
+// they held soon go to others: a stale reference here would delete another
+// texture as its own (UI text's glyph page, after an import's restart, drew
+// blocks). So they're forgotten, then made again.
+static void ScreenTexturesForget(void)
+{
+	static int restart_seen = -1;
+	if (restart_seen == vid_restart_count) {
+		return;
+	}
+	restart_seen = vid_restart_count;
+	R_TextureReferenceInvalidate(non_framebuffer_screen_texture);
+	R_TextureReferenceInvalidate(qwl_world_gamma_texture);
+	R_TextureReferenceInvalidate(qwl_warp_texture);
+}
 
 qbool GLM_CompilePostProcessVAO(void)
 {
@@ -123,7 +141,7 @@ qbool GLM_CompilePostProcessProgram(void)
 		// Initialise program for drawing image
 		R_ProgramCompileWithInclude(r_program_post_process, included_definitions);
 
-		if (!GL_VersionAtLeast(4, 2) && R_ProgramReady(r_program_post_process)) {
+		if (!GL_ShaderBindingsSupported() && R_ProgramReady(r_program_post_process)) {
 			R_ProgramUse(r_program_post_process);
 			R_ProgramUniform1i(r_program_uniform_postprocess_base, 0);
 			R_ProgramUniform1i(r_program_uniform_postprocess_overlay, 1);
@@ -165,6 +183,7 @@ void GLM_RenderFramebuffers(void)
 		}
 		else {
 			// Create screen texture if required
+			ScreenTexturesForget();   // QWLeague
 			if (!R_TextureReferenceIsValid(non_framebuffer_screen_texture) || R_TextureWidth(non_framebuffer_screen_texture) != glwidth || R_TextureHeight(non_framebuffer_screen_texture) != glheight) {
 				if (R_TextureReferenceIsValid(non_framebuffer_screen_texture)) {
 					renderer.TextureDelete(non_framebuffer_screen_texture);
@@ -190,9 +209,6 @@ void GLM_BrightenScreen(void)
 {
 	float f;
 
-	if (vid_hwgamma_enabled) {
-		return;
-	}
 	f = QWL_UI_Neutralize(min(v_contrast.value, 3));   // QWLeague: neutral under the UI
 	if (f <= 1.001f) {
 		return;
@@ -231,6 +247,7 @@ void GLM_BrightenScreen(void)
 // filtering given. False when it can't be.
 static qbool GLM_QWL_ScreenTexture(texture_ref *texture, const char *name, texture_minification_id min, texture_magnification_id mag)
 {
+	ScreenTexturesForget();
 	if (R_TextureReferenceIsValid(*texture) && R_TextureWidth(*texture) == glwidth && R_TextureHeight(*texture) == glheight) {
 		return true;
 	}
@@ -250,8 +267,6 @@ static qbool GLM_QWL_ScreenTexture(texture_ref *texture, const char *name, textu
 // and keeps the frame's gamma neutral so its colours come out as meant; this
 // gives the game under it the look the player has in it. The screen as drawn
 // so far (the 3D view, nothing 2D yet) copied and drawn back through the curve.
-static texture_ref qwl_world_gamma_texture;
-
 qbool GLM_CompileQWLWorldGammaProgram(void);
 qbool GLM_CompileQWLWorldGammaProgram(void)
 {
@@ -284,8 +299,6 @@ void GLM_QWL_WorldGamma(float gamma, float contrast)
 // drawn so far, nothing 2D yet, copied and drawn back through the warps; the
 // shader leaves every pixel no warp reaches as it was. Not over a multisampled
 // framebuffer, which can't be copied from.
-static texture_ref qwl_warp_texture;
-
 qbool GLM_CompileQWLWarpProgram(void);
 qbool GLM_CompileQWLWarpProgram(void)
 {

@@ -1,8 +1,8 @@
 /*
 QWLeague screen — PLAY's custom game (the web's /custom, laid out as it is;
 the lobby's API: qwl_api.h's "custom games"): a private lobby that outlives
-its rounds. Its button sits over the right end of PLAY's showcase (create one,
-or back to yours); while you're in one, PLAY is the lobby, scrolling as the web's page
+its rounds. Its card is the last under a mode's queues on PLAY (a press makes
+one, set to that mode); while you're in one, PLAY is the lobby, scrolling as the web's page
 does: its head (what it is; LEAVE, CLOSE LOBBY, PLAY at its right); on the left
 the teams (TEAM 1, VS, TEAM 2 on a fine dot grid fading to the card's edges,
 who's waiting under them) and the series (the maps in order as numbered
@@ -35,7 +35,9 @@ static const char *const cu_fmt_names[CU_FMTS] = { "BEST OF  -  MOST MAPS WINS",
 #define CU_DOT_TILE WP(80)    // the dot grid's tile (8 dots across: the web's 10 px apart)
 #define CU_DOT_A    0.08f     // ...its dots this strong
 #define CU_SEARCH_DELAY 0.25  // typing stopped this long: the search asked
-#define CU_SUNK     0.65f     // the button while you search: this much of the ground laid over it (PLAY's locked queues')
+#define CU_ABORT_HOLD 1.0     // ABORT ROUND takes no click till it's shown this long (it comes up where PLAY was)
+#define CU_DLG_W    WP(520)   // ABORT ROUND's / CLOSE LOBBY's question: this wide
+#define CU_DLG_EASE 12.0f     // ...coming and going this fast (UI_Ease)
 
 TRANSIENT static qwl_custom_t   cu_lobby;
 TRANSIENT static qwl_cl_cands_t cu_cands;
@@ -47,8 +49,12 @@ TRANSIENT static qbool cu_typing, cu_search_ready;
 TRANSIENT static char cu_query[QWL_CL_QUERY + 1];   // ...what's been asked
 TRANSIENT static double cu_typed_at;
 TRANSIENT static int  cu_want_mode = -1;     // the card pressed on a mode: the lobby set to it once it's yours
-TRANSIENT static int  cu_member[QWL_CL_MEMBERS];   // a member's index, by its hit slot this frame
+TRANSIENT static int  cu_member[QWL_CL_MEMBERS];   // a member's user, by its hit slot as drawn (a refetch before the click can't move it)
+TRANSIENT static double cu_abort_t0;        // since when ABORT ROUND shows (UI_Now; 0: it doesn't), PLAY's double click kept off it
 TRANSIENT static int  cu_cand[QWL_CL_FOUND];       // a candidate's user, by its row
+// ABORT ROUND's / CLOSE LOBBY's question: up, about which (CU_ABORT, CU_CLOSE:
+// kept while it goes), how far in
+TRANSIENT static struct { qbool up; int what; float k; } cu_confirm;
 
 static const qwl_custom_t *Cu_Lobby(void)
 {
@@ -96,7 +102,7 @@ qbool PlCu_Mine(const qwl_custom_t *L)
 }
 
 // The custom game's own colour (the web's --color-type-custom: common's grey-blue).
-static color_t Cu_Tone(void)
+color_t PlayCustom_Tone(void)
 {
 	return RarityColor(0, 255);
 }
@@ -138,16 +144,17 @@ qbool PlCu_On(int region, const int *also, int n)
 // ---------------------------------------------------------------------------
 // drawing: the head
 
-// What it is in a line, its parts dotted apart: BEST OF 3 . STOCKHOLM . ANTILAG.
+// What it is in a line, its parts dotted apart: BEST OF 3 . STOCKHOLM . ANTILAG . ORB MODE.
 static void Cu_Summary(float x, float y, const qwl_custom_t *L, int n)
 {
 	qwl_text_t t = TLabel(WP(10.9f), COL_FG_DIM);
-	const char *parts[3];
+	const char *parts[4];
 	int k = 0, i;
 	t.track = 0.22f;
 	parts[k++] = L->playall ? (n ? va("PLAY ALL %d", n) : "PLAY ALL  -  NO MAPS YET") : n ? va("BEST OF %d", n) : "BEST OF  -  NO MAPS YET";
 	parts[k++] = Match_ServerCity(L->region);
 	if (L->antilag) parts[k++] = "ANTILAG";
+	if (L->orb) parts[k++] = "ORB MODE";
 	for (i = 0; i < k; i++) {
 		if (i) {
 			UI_Circle(x + WP(6), y + UI_CapHeight(t) / 2, WP(2), COL_FG_FAINT);
@@ -175,18 +182,20 @@ static float Cu_RoundPill(float right, float cy)
 // is under it; its buttons at the right, centred on all of that's height.
 static void Draw_CuHead(qwl_rect_t r, const qwl_custom_t *L, int n)
 {
-	qwl_text_t k = TLabel(WP(10), Cu_Tone()), t = THead(WP(60), COL_WHITE);
+	qwl_text_t k = TLabel(WP(10), PlayCustom_Tone()), t = THead(WP(60), COL_WHITE);
 	float x = r.x + r.w, ty = r.y + WP(26), sy = ty + UI_CapHeight(t) + WP(16);
 	// (from the kicker's top to the summary's foot)
 	float by = (r.y + sy + UI_CapHeight(TLabel(WP(10.9f), COL_FG_DIM))) / 2 - CU_BTN_H / 2;
 	const qwl_cl_member_t *cap = Cu_Member(L, L->captain_id);
 	k.track = 0.3f;
-	UI_PicTint(Rect(r.x, r.y + WP(1), WP(13), WP(13)), "icon-lock", Cu_Tone(), 1.0f);
+	UI_PicTint(Rect(r.x, r.y + WP(1), WP(13), WP(13)), "icon-lock", PlayCustom_Tone(), 1.0f);
 	UI_TextAt(r.x + WP(20), r.y + WP(3), k, "CUSTOM GAME  -  INVITE ONLY");
 	UI_TextAt(r.x, ty, t, Cu_ModeName(L->mode));
 	Cu_Summary(r.x, sy, L, n);
 
 	// its buttons, from the right: PLAY (or BACK TO LOBBY), CLOSE LOBBY, LEAVE
+	if (L->status != QWL_CL_IN_ROUND || !L->is_captain) cu_abort_t0 = 0;
+	else if (!cu_abort_t0) cu_abort_t0 = UI_Now();
 	if (L->status == QWL_CL_IN_ROUND) {
 		if (L->is_captain) {
 			x -= WP(200);
@@ -255,11 +264,11 @@ static void Draw_CuSlot(qwl_rect_t r, const qwl_custom_t *L, int mi, int slot, q
 	const qwl_cl_member_t *m = &L->members[mi];
 	qbool me = m->user_id == Me_Now()->id, cap = m->user_id == L->captain_id, mine = PlCu_Mine(L);
 	color_t tc = seat == QWL_SEAT_TEAM1 ? COL_TEAM1 : COL_TEAM2;
-	qwl_text_t nt = THead(WP(18), COL_WHITE), ct = TLabel(WP(9.6f), Cu_Tone()), yt = TBody(WP(11.2f), COL_FG_FAINT);
+	qwl_text_t nt = THead(WP(18), COL_WHITE), ct = TLabel(WP(9.6f), PlayCustom_Tone()), yt = TBody(WP(11.2f), COL_FG_FAINT);
 	float av = WP(56), cy = r.y + r.h / 2, ab = WP(28), x = r.x + WP(12) + av + WP(14);
 	int acts[4] = { CU_SWAP0 + slot, CU_BENCH0 + slot, CU_CAPT0 + slot, CU_KICK0 + slot };
 	ct.track = 0.2f; nt.track = 0.04f;
-	cu_member[slot] = mi;
+	cu_member[slot] = m->user_id;
 	UI_NineSliceTint(r, CU_RAD, "rr-white", COL_SURFACE, 1.0f);
 	UI_WashLeft(r, CU_RAD, tc, 0.14f, r.w * 0.7f);
 	UI_NineSliceTint(r, CU_RAD, "rim-white", ColorMix(COL_BORDER, tc, 0.35f), 1.0f);
@@ -386,12 +395,12 @@ static float Draw_CuWaiting(qwl_rect_t r, const qwl_custom_t *L, int *slot)
 		int s;
 		if (m->seat != QWL_SEAT_BENCH) continue;
 		s = (*slot)++;
-		cu_member[s] = i;
+		cu_member[s] = m->user_id;
 		if (mine) extra = WP(150) + (m->user_id != Me_Now()->id ? ab + WP(4) : 0);
 		if (x + WP(240) + extra > r.x + r.w && x > r.x + WP(12)) { x = r.x + WP(12); y += CU_CHIPS_ROW; rows++; }
 		chip.name = m->username;
 		chip.tag = m->user_id == L->captain_id ? "CAPTAIN" : NULL;
-		chip.tag_c = Cu_Tone();
+		chip.tag_c = PlayCustom_Tone();
 		chip.invited = false;
 		chip.extra = extra;
 		w = Draw_CuChip(x, y, &chip);
@@ -476,11 +485,11 @@ static int Cu_ServerNames(const qwl_custom_t *L, const char **names, int *sel)
 	return L->server_n;
 }
 
-// Antilag (the web's toggle row): a rounded box, green while it's on, a
-// square tick at its left.
-static void Cu_Antilag(qwl_rect_t r, const qwl_custom_t *L)
+// A setting on or off, antilag's, orb mode's (the web's toggle row): a
+// rounded box, green while it's on, a square tick at its left; at, its hit.
+static void Cu_Toggle(qwl_rect_t r, const qwl_custom_t *L, int at, qbool on, const char *label)
 {
-	qbool on = L->antilag, hot = UI_Hover() == HIT_CU0 + CU_ANTILAG;
+	qbool hot = UI_Hover() == HIT_CU0 + at;
 	qwl_rect_t box = Rect(r.x + WP(12), r.y + r.h / 2 - WP(8), WP(16), WP(16));
 	UI_NineSliceTint(r, WP(8), "rr-white", on ? ColorMix(COL_ROW, COL_WIN, 0.06f) : ColorMix(COL_ROW, COL_BG, 0.3f), 1.0f);
 	UI_NineSliceTint(r, WP(8), "rim-white", on ? COL_WIN : COL_BORDER, on ? 0.5f : hot ? 1.0f : 0.6f);
@@ -490,17 +499,18 @@ static void Cu_Antilag(qwl_rect_t r, const qwl_custom_t *L)
 	}
 	else UI_NineSliceTint(box, WP(4), "rim-white", COL_BORDER_STRONG, 1.0f);
 	UI_TextAt(box.x + box.w + WP(12), r.y + r.h / 2 - UI_CapHeight(TBody(WP(14), COL_FG)) / 2, TBody(WP(14), on ? COL_FG : COL_FG_DIM),
-	          "Antilag");
-	if (PlCu_Mine(L)) UI_Region(HIT_CU0 + CU_ANTILAG, r);
+	          label);
+	if (PlCu_Mine(L)) UI_Region(HIT_CU0 + at, r);
 }
 
-// The settings card's height.
+// The settings card's height (orb mode's row under MODE, always).
 static float Cu_SettingsH(const qwl_custom_t *L)
 {
-	return CU_PAD + WP(20) + 3 * (WP(20) + WP(22) + CU_ROW_H) + (L->antilag_available ? WP(8) + CU_ROW_H : 0) + CU_PAD;
+	float toggles = WP(8) + CU_ROW_H + (L->antilag_available ? WP(8) + CU_ROW_H : 0);
+	return CU_PAD + WP(20) + 3 * (WP(20) + WP(22) + CU_ROW_H) + toggles + CU_PAD;
 }
 
-// The settings card (the web's): MODE, SERVER (and antilag under it), SERIES,
+// The settings card (the web's): MODE (orb mode under it), SERVER (and antilag under it), SERIES,
 // each a label over its control; the captain's to change. The open dropdown
 // last, over the rest.
 static void Draw_CuSettings(qwl_rect_t r, const qwl_custom_t *L)
@@ -514,13 +524,15 @@ static void Draw_CuSettings(qwl_rect_t r, const qwl_custom_t *L)
 	PlCu_Title(in.x, in.y + WP(2), "SETTINGS");
 	Cu_Label(in.x, y, "MODE");
 	md = Rect(in.x, y + WP(22), in.w, CU_ROW_H);
-	y += WP(22) + CU_ROW_H + WP(20);
+	y += WP(22) + CU_ROW_H;
+	Cu_Toggle(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L, CU_ORB, L->orb, "Orb mode");   // (under MODE's dropdown: it opens over it)
+	y += WP(8) + CU_ROW_H + WP(20);
 	Cu_Label(in.x, y, "SERVER");
 	sv = Rect(in.x, y + WP(22), in.w, CU_ROW_H);
 	sn = Cu_ServerNames(L, servers, &ss);
 	y += WP(22) + CU_ROW_H;
 	if (L->antilag_available) {
-		Cu_Antilag(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L);
+		Cu_Toggle(Rect(in.x, y + WP(8), in.w, CU_ROW_H), L, CU_ANTILAG, L->antilag, "Antilag");
 		y += WP(8) + CU_ROW_H;
 	}
 	y += WP(20);
@@ -631,6 +643,46 @@ static float Cu_In(int i)
 	return ArriveIn(PageClock(), 0.04f + CU_IN_STEP * i, CU_IN_DUR);
 }
 
+// ---------------------------------------------------------------------------
+// ABORT ROUND's and CLOSE LOBBY's question
+
+// Whether the question still has something to ask about: you the captain,
+// and for ABORT ROUND, a round on.
+static qbool Cu_ConfirmStands(const qwl_custom_t *L)
+{
+	return L->is_captain && (cu_confirm.what != CU_ABORT || L->status == QWL_CL_IN_ROUND);
+}
+
+// ABORT ROUND's / CLOSE LOBBY's question, over the lobby: what it does to
+// everyone, CANCEL and the button again; gone by itself once it can't stand.
+static void Cu_ConfirmDraw(const qwl_custom_t *L, float dt)
+{
+	qwl_text_t body = TBody(WP(14), COL_FG_2);
+	qwl_dialog_btn_t btn[2];
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	qbool ending = cu_confirm.what == CU_ABORT;
+	const char *say = ending ? "The round ends for everyone, and you're all taken back to the lobby."
+	                         : "Everyone is sent out of the lobby and its open invites are cancelled.";
+	if (cu_confirm.up && !Cu_ConfirmStands(L)) cu_confirm.up = false;
+	cu_confirm.k = UI_Ease(cu_confirm.k, cu_confirm.up ? 1.0f : 0.0f, dt, CU_DLG_EASE);
+	if (cu_confirm.k < 0.01f) return;
+	memset(&d, 0, sizeof(d));
+	d.w = CU_DLG_W;
+	d.h = UI_ParagraphHeight(body, CU_DLG_W - 2 * DIALOG_PAD, WP(21), say);
+	d.kicker = "CUSTOM GAME";
+	d.title = ending ? "ABORT THE ROUND?" : "CLOSE THE LOBBY?";
+	d.tone = COL_LOSS;
+	d.shade = d.close = HIT_CU0 + CU_CONFIRM_NO;
+	btn[0].id = HIT_CU0 + CU_CONFIRM_YES; btn[0].label = ending ? "ABORT ROUND" : "CLOSE LOBBY"; btn[0].kind = BTN_DANGER;
+	btn[1].id = HIT_CU0 + CU_CONFIRM_NO;  btn[1].label = "CANCEL"; btn[1].kind = BTN_MUTED;
+	d.btn = btn;
+	d.n_btn = 2;
+	room = Dialog_Begin(&d, cu_confirm.k);
+	UI_Paragraph(room.x, room.y, body, room.w, WP(21), say);
+	Dialog_End();
+}
+
 // The lobby, the web's page: the head; on the left the teams
 // (taking the height the screen has spare) over the series; on the right the
 // settings over the invites (the captain's), filling the column down to the
@@ -675,41 +727,15 @@ void PlayCustom_Draw(float dt)
 	bottom = max(left, L->is_captain ? inv_y + inv_h : by + seth);
 	cu_scroll.max = max(0.0f, bottom + cu_scroll.pos + WP(24) - PAGE_BOTTOM);
 	Draw_ScrollShade(&cu_scroll, 0, CW);
+	Cu_ConfirmDraw(L, dt);   // (last: over all of it)
 }
 
 // ---------------------------------------------------------------------------
-// the button into it
+// the way into it (PLAY's card: qwl_page_play.c)
 
-// The custom game's button (small, over your showcase's right end): the lock
-// in the custom game's colour, CUSTOM GAME, and after it what a press does (a
-// new lobby, or back to yours: lit, then). Edged in its colour under the
-// pointer, or while the lobby's yours; sunk while you search (it can't, then:
-// said under the pointer).
-void PlayCustom_Button(float right, float bottom)
+qbool PlayCustom_Takes(int base)
 {
-	qbool in = PlayCustom_Up(), searching = Match_QueueState() != Q_IDLE;
-	float k = UI_HoverK(HIT_PL_CUSTOM), ic = WP(14), h = WP(40), rim = searching ? 0 : in ? 1.0f : k, x;
-	qwl_text_t nt = THead(WP(14), COL_WHITE), st = TLabel(WP(9.5f), in ? Cu_Tone() : COL_FG_DIM);
-	const char *sub = in ? "YOUR LOBBY" : "CREATE LOBBY";
-	float w;
-	qwl_rect_t r;
-	st.track = 0.22f; nt.track = 0.06f;
-	w = WP(16) + ic + WP(10) + UI_TextWidth(nt, "CUSTOM GAME") + WP(14) + UI_TextWidth(st, sub) + WP(16);
-	r = Rect(right - w, bottom - h, w, h);
-	UI_Region(HIT_PL_CUSTOM, r);
-	UI_GrowBegin(HIT_PL_CUSTOM, r);
-	UI_Box(r, in ? ColorMix(COL_ROW, Cu_Tone(), 0.12f) : ColorMix(COL_ROW, COL_ROW_HOT, k));
-	x = r.x + WP(16);
-	UI_PicTint(Rect(x, r.y + (h - ic) / 2, ic, ic), "icon-lock", Cu_Tone(), 1.0f);
-	x += ic + WP(10);
-	x += UI_TextAt(x, r.y + h / 2 - UI_CapHeight(nt) / 2, nt, "CUSTOM GAME") + WP(14);
-	UI_TextAt(x, r.y + h / 2 - UI_CapHeight(st) / 2, st, sub);
-	if (rim > 0.01f) UI_NineSliceTint(r, QWL_RADIUS_SOFT, "rim-white", Cu_Tone(), rim);
-	if (searching) UI_Card(r, QWL_RGB(QWL_HEX_BG, (int)(255 * CU_SUNK)));   // while you search: sunk under the ground's colour
-	if (UI_Hover() == HIT_PL_CUSTOM)
-		UI_Tooltip(searching ? "CANCEL YOUR SEARCH TO START A CUSTOM GAME" : in ? "BACK TO YOUR LOBBY"
-		           : "A PRIVATE LOBBY  -  INVITE ONLY, UNRANKED");
-	UI_GrowEnd();
+	return Cu_ModeAt(qwl_modes[base].id) >= 0;   // (not 4on4 X)
 }
 
 void PlayCustom_Enter(int base)
@@ -717,11 +743,7 @@ void PlayCustom_Enter(int base)
 	if (Match_QueueState() != Q_IDLE) return;
 	Sound_Play(QWL_SND_TICK);
 	if (PlayCustom_Up()) return;   // (yours: PLAY shows it)
-	cu_want_mode = -1;
-	{
-		int i;
-		for (i = 0; i < CU_MODES; i++) if (!strcasecmp(qwl_modes[base].id, cu_mode_ids[i])) cu_want_mode = i;
-	}
+	cu_want_mode = Cu_ModeAt(qwl_modes[base].id);
 	QWL_API_CustomCreate();
 }
 
@@ -735,8 +757,7 @@ static qbool Cu_ClickMember(const qwl_custom_t *L, int at)
 	if (at < CU_SWAP0 || at >= CU_REVOKE0) return false;
 	kind = (at - CU_SWAP0) / QWL_CL_MEMBERS;
 	s = (at - CU_SWAP0) % QWL_CL_MEMBERS;
-	if (cu_member[s] < 0 || cu_member[s] >= L->member_n) return true;
-	m = &L->members[cu_member[s]];
+	if (!(m = Cu_Member(L, cu_member[s]))) return true;   // (gone since it was drawn)
 	switch (kind) {
 		case 0: QWL_API_CustomSeat(L->id, m->user_id, m->seat == QWL_SEAT_TEAM1 ? QWL_SEAT_TEAM2 : QWL_SEAT_TEAM1); break;
 		case 1: QWL_API_CustomSeat(L->id, m->user_id, QWL_SEAT_BENCH); break;
@@ -776,28 +797,46 @@ static qbool Cu_ClickDrop(const qwl_custom_t *L, int at)
 	return true;
 }
 
-// The head's buttons, an invite taken back or sent, antilag flipped: false, none of them.
+// The head's buttons, an invite taken back or sent, antilag or orb mode flipped: false, none of them.
 static qbool Cu_ClickLobby(const qwl_custom_t *L, int at)
 {
 	qwl_cl_patch_t p;
+	qbool head = at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT || at == CU_START;
+	if (head && QWL_API_CustomOutcome().act.busy > 0) return true;   // (one on its way: a double click's second press isn't another)
+	if (at == CU_ABORT && UI_Now() - cu_abort_t0 < CU_ABORT_HOLD) return true;   // (just in PLAY's place: PLAY pressed twice)
+	if (at == CU_CLOSE || at == CU_ABORT) {   // asked first: it ends it for everyone
+		cu_confirm.up = true;
+		cu_confirm.what = at;
+		Sound_Play(QWL_SND_TICK);
+		return true;
+	}
 	if (at == CU_LEAVE) QWL_API_CustomLeave(L->id);
-	else if (at == CU_CLOSE) QWL_API_CustomClose(L->id);
-	else if (at == CU_ABORT) QWL_API_CustomAbort(L->id);
 	else if (at == CU_START) {
 		if (L->start_blocker[0]) return true;   // (shown greyed: its reason named under the pointer)
 		QWL_API_CustomStart(L->id);
 	}
 	else if (at >= CU_REVOKE0 && at < CU_REVOKE0 + L->invite_n) QWL_API_CustomRevoke(L->id, L->invites[at - CU_REVOKE0].id);
 	else if (at >= CU_INV0 && at < CU_INV0 + QWL_CL_FOUND) QWL_API_CustomInvite(L->id, cu_cand[at - CU_INV0]);
-	else if (at == CU_ANTILAG) {
+	else if (at == CU_ANTILAG || at == CU_ORB) {
 		memset(&p, 0, sizeof(p));
-		p.set = QWL_CLP_ANTILAG;
+		p.set = at == CU_ORB ? QWL_CLP_ORB : QWL_CLP_ANTILAG;
 		p.antilag = !L->antilag;
+		p.orb = !L->orb;
 		QWL_API_CustomPatch(L->id, &p);
 	}
 	else return false;
-	Sound_Play(at == CU_LEAVE || at == CU_CLOSE || at == CU_ABORT ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
+	Sound_Play(at == CU_LEAVE ? QWL_SND_BACK : at == CU_START ? QWL_SND_CONFIRM : QWL_SND_TICK);
 	return true;
+}
+
+// The question's yes: the lobby closed, or its round ended, for everyone.
+static void Cu_ConfirmYes(const qwl_custom_t *L)
+{
+	cu_confirm.up = false;
+	if (!Cu_ConfirmStands(L) || QWL_API_CustomOutcome().act.busy > 0) return;
+	if (cu_confirm.what == CU_CLOSE) QWL_API_CustomClose(L->id);
+	else QWL_API_CustomAbort(L->id);
+	Sound_Play(QWL_SND_BACK);
 }
 
 qbool PlayCustom_Click(int id)
@@ -805,6 +844,11 @@ qbool PlayCustom_Click(int id)
 	const qwl_custom_t *L = Cu_Lobby();
 	int at = id - HIT_CU0;
 	if (L->status == QWL_CL_NONE) return false;
+	if (cu_confirm.up) {   // the question up: only its own
+		if (at == CU_CONFIRM_YES) Cu_ConfirmYes(L);
+		else if (at == CU_CONFIRM_NO) { cu_confirm.up = false; Sound_Play(QWL_SND_BACK); }
+		return true;
+	}
 	if (cu_drop && (at < CU_MODE || at > CU_FMT_LAST)) {   // a dropdown open: anywhere else shuts it
 		cu_drop = 0;
 		return true;
@@ -817,6 +861,11 @@ qbool PlayCustom_Click(int id)
 
 qbool PlayCustom_Key(int key, wchar unichar)
 {
+	if (cu_confirm.up) {   // the question has the keys: ESC no, ENTER yes
+		if (key == K_ESCAPE) { cu_confirm.up = false; Sound_Play(QWL_SND_BACK); }
+		else if (key == K_ENTER || key == KP_ENTER) Cu_ConfirmYes(Cu_Lobby());
+		return true;
+	}
 	if (cu_drop && key == K_ESCAPE) { cu_drop = 0; return true; }
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
 		int h = UI_Hover() - HIT_CU0;
@@ -837,6 +886,7 @@ qbool PlayCustom_Key(int key, wchar unichar)
 void PlayCustom_Forget(void)
 {
 	cu_drop = 0;
+	cu_confirm.up = false;
 	cu_typing = false;
 	UI_ScrollReset(&cu_scroll);
 	PlCu_SeriesForget();

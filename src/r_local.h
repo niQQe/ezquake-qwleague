@@ -28,6 +28,7 @@ void R_BeginRendering(int *x, int *y, int *width, int *height);
 void R_EndRendering(void);
 void R_Set2D(void);
 void R_PolyBlend(void);
+qbool R_PostProcessViewBlend(void);
 void R_OnDisconnect(void);
 void R_StateDefault3D(void);
 
@@ -38,6 +39,7 @@ void R_EmptyImageQueue(void);
 // culling
 qbool R_CullBox(vec3_t mins, vec3_t maxs);
 qbool R_CullSphere(vec3_t centre, float radius);
+qbool R_BoxTouchesVisibleLeaf(vec3_t mins, vec3_t maxs);
 
 // vis
 extern refdef_t	r_refdef;
@@ -116,6 +118,7 @@ qbool R_OldGammaBehaviour(void);
 
 void R_Initialise(void);
 float R_WaterAlpha(void);
+float R_LiquidAlpha(float map_alpha);
 
 // 3d rendering limits
 #define R_MINIMUM_NEARCLIP (2.0f)

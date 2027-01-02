@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""The UI's sounds, synthesized: our own, after the character of Overwatch's
-menu (measured from a recording, not copied). Writes 16-bit mono WAVs to
+"""The UI's sounds, synthesized: our own. Writes 16-bit mono WAVs to
 <art>/sound/qwl/ (<art>: a game folder's qwleague/) — the client plays them
 as qwl/<name>.wav (QWL_SND_*).
 
   python3 tools/qwl_sounds.py <art> [<art> ...]
+  python3 tools/qwl_sounds.py --check <art>
 
-What was measured (60 fps video, its audio high-passed above 300 Hz to drop
-the menu's music):
+Each <art> written records what it was made from (sound/qwl/built.from: this
+script and tools/sounds, a file's sha1 each); --check refuses (1, and what
+changed) a folder built from other than what's here now, or never built
+whole: tools/package-win.sh runs it, so a release never packs sounds a
+change didn't rebuild (a new one written to the game folder only, so far
+unheard by anyone else).
+
+The menu's:
   - a page change is a cut, and with it a crisp double tick: two broadband
     transients about 95 ms apart (the second as the content lands), each
     with a soft echo some 30 ms behind it, energy centred around 5-9 kHz
@@ -40,13 +46,11 @@ the menu's music):
   voice_leave  ...someone going (or you): the join's sound four semitones
            down, forwards, so its hit is as prompt
 
-The match flow's (measured off a recording of Overwatch's lobby, 60 fps, its
-audio's onsets and spectrum lined up with the frames; voice chat over it, so
-what's measured is where the hits land and what band they sit in):
+The match flow's (where its hits land and what band they sit in):
   - a phase's band (VOTE FOR A MAP) lands with a low swell and a bright
-    swish, the screen dimming under it; the ban's (red) is darker and heavier
+    swish, the screen dimming under it; the red one is darker and heavier
   - the vote's last five seconds tick once a second, very high (~15 kHz)
-  - the bans revealed: a low drone swells from the empty slots on; each ban
+  - the maps revealed: a low drone swells from the empty slots on; each map
     lands on a bright burst (6-14 kHz) over a punch, about every half second
     and quickening (0.53, 0.27, 0.26 s); the drone drops out and, after a
     beat, the last lands on a heavier hit, a sub boom under it
@@ -114,10 +118,41 @@ that stalls as the client starts would slip a single file off the slam.
            (splash-whole-source.wav) up to its own slam, that slam's moment
            on the lock (the slam itself is the boom's)
 
+The vote's bed, under the lobby's map vote (an arranged match's veto too)
+in place of the screen's ambience (qwl_host.c's QWL_Ambience_Frame):
+  vote_bed  a sports-broadcast bed (ElevenLabs, tools/sounds/vote-bed-
+           source.wav, 30 s): all of it once, its swell in included, then
+           round again from the point after its first hit that lines up with
+           its end (its phrases are about 8 s, its hits not quite evenly
+           spaced: searched near VOTE_BED_LOOP), its last VOTE_BED_XF s
+           crossfaded into the run-up to that point, so the end runs on into
+           it without a seam; in stereo, written with the loop's start as its
+           cue point
+
+The countdown to a game (KTX's, once all are ready):
+  braam    everyone ready, the countdown begun: a dark cinematic braam
+           (ElevenLabs, tools/sounds/braam-source.wav) as it is, in stereo
+  start_3, start_2, start_1  the announcer counting them, "three", "two",
+           "one" (ElevenLabs, tools/sounds/start-<n>-source.wav: its takes
+           said them too slowly for a second each, so the sources are those
+           quickened without a change of pitch — ffmpeg's atempo, 1.35, 1.1
+           and 1.75 — till each word takes about half a second), each as a
+           map's announcer is — its silent start cut, so the word lands as
+           the client plays it, on KTX's second — and ended START_END in,
+           before the next
+
+After a map of a series, its score (qwl_match_series.c):
+  series_up  the map's winner's score going up: a cinematic boom with its own
+           wind-up (ElevenLabs, tools/sounds/series-up-source.wav), in one
+           take — cut so its boom lands SERIES_UP_AT in (the client's
+           SE_UP_AT: it plays from the view's start), its tail eased out,
+           in stereo
+
 The announcer saying the map's name after VS, one a map: map/<map>.wav
 (ElevenLabs, tools/sounds/maps/<map>.wav), its silent start cut (the voice
-comes in as it's played), its hall's tail eased out; a map without one is
-silent (Sound_Map).
+comes in as it's played), its hall's tail eased out. A map without one has
+which map of the series it is said instead, "map one" to "map nine":
+mapno/map<n>.wav (tools/sounds/mapno/, made alike; Sound_Map).
 
 The game's, for orb mode (KTX's orb.c): the server names orb_launch, orb_hum
 and orb_teleport (a server with orb mode on as the map loads), the client
@@ -266,9 +301,10 @@ def snd_orb_burst():
 
 def snd_orb_teleport():
     """To 1.6 s (it's down some 30 dB by 1.5), its last 0.4 s eased out: its
-    long tail cut, as it plays at both ends of the teleport; driven only
-    lightly, as it's punchy already."""
-    return driven_hit('orb-teleport-source.wav', 1.6, 0.4, 1.0)
+    long tail cut, as it plays at both ends of the teleport; driven hard, its
+    body brought up some 6 dB to the launch's and the burst's level: that an
+    orb was used is to be heard across a fight, not only seen."""
+    return driven_hit('orb-teleport-source.wav', 1.6, 0.4, 2.5)
 
 def snd_dm():
     """To 1.2 s, where it's down some 35 dB (its last 0.4 s eased out)."""
@@ -304,6 +340,25 @@ def snd_orb_hum():
 def snd_ambience():
     """The source as a loop over its last 3 s."""
     return seamless_loop(source('ambience-source.wav'), 3.0)
+
+VOTE_BED_LOOP = 5.96  # the vote's bed loops back to about here (as far past its first hit as its end is past its last)...
+VOTE_BED_SEARCH = 0.3 # ...the best match within this either side...
+VOTE_BED_XF = 1.5     # ...its end crossfaded into the run-up to it over this
+
+def snd_vote_bed():
+    """The source whole, then a loop back to the point near VOTE_BED_LOOP
+    whose run-up sounds most like its end: (the samples, the loop's start)."""
+    x = source('vote-bed-source.wav', stereo=True).copy()
+    f, mono = int(VOTE_BED_XF * SR), x.mean(axis=1)
+    tail = mono[-f:]
+    def likeness(at):
+        run = mono[at - f:at]
+        return np.dot(tail, run) / (np.linalg.norm(tail) * np.linalg.norm(run) + 1e-9)
+    lo, hi = int((VOTE_BED_LOOP - VOTE_BED_SEARCH) * SR), int((VOTE_BED_LOOP + VOTE_BED_SEARCH) * SR)
+    start = max(range(lo, hi, int(0.001 * SR)), key=likeness)
+    a = np.linspace(0, np.pi / 2, f).reshape(-1, 1)
+    x[-f:] = x[-f:] * np.cos(a) + x[start - f:start] * np.sin(a)
+    return x, start
 
 def snd_confirm():
     out = np.zeros(int(0.26 * SR))
@@ -404,8 +459,7 @@ def snd_rise():
     out[-int(0.04 * SR):] *= np.linspace(1, 0, int(0.04 * SR))
     return np.tanh(1.3 * out / np.abs(out).max())
 
-# The reveal's boom, after Overwatch's BAN RESULTS hits (the reference video,
-# 1:43-1:45): heavy, dense, deep, a hall faint behind it. Its crunch eased (the
+# The reveal's boom: heavy, dense, deep, a hall faint behind it. Its crunch eased (the
 # low-mids a few dB down), its sub well up...
 REVEAL_EQ = ((30, 7), (60, 8), (110, 5), (175, 0), (350, -4), (700, -5), (1400, -6), (2800, -4), (5600, -2), (11000, 0))
 REVEAL_DRIVE = 2.0   # ...driven (tanh) for weight...
@@ -584,6 +638,19 @@ def snd_splash_hit():
     x[-int(SPLASH_HIT_FADE * SR):] *= (np.linspace(1, 0, int(SPLASH_HIT_FADE * SR)) ** 2).reshape(-1, 1)
     return loud_limited(x, SPLASH_LOUD)
 
+SERIES_UP_HIT = 1.70   # the series' score going up: its take's boom, seconds in (its level jumping threefold in 10 ms)...
+SERIES_UP_AT = 1.5     # ...landing this far into the sound (the client's SE_UP_AT)...
+SERIES_UP_OUT = 0.8    # ...its tail eased out over this, at its end
+
+def snd_series_up():
+    """The source from where its boom lands SERIES_UP_AT in (the start of its
+    wind-up, near silent, cut; eased in over 50 ms), on to its end (eased out
+    over SERIES_UP_OUT), what's under 25 Hz eased off, stereo."""
+    x = source('series-up-source.wav', stereo=True)[int((SERIES_UP_HIT - SERIES_UP_AT) * SR):].copy()
+    x[:int(0.05 * SR)] *= np.linspace(0, 1, int(0.05 * SR)).reshape(-1, 1)
+    x[-int(SERIES_UP_OUT * SR):] *= (np.linspace(1, 0, int(SERIES_UP_OUT * SR)) ** 2).reshape(-1, 1)
+    return np.stack([highpass(x[:, 0], 25), highpass(x[:, 1], 25)], axis=1)
+
 def snd_vs_bass():
     """The source to 5 s (its tail's down some 55 dB by 4.5; eased out over
     the last 0.8 s), what's under 25 Hz eased off (headroom the ear never
@@ -596,12 +663,14 @@ ANNOUNCE_ON = -36.0   # an announcer's voice in from where it first gets this fa
 ANNOUNCE_LEAD = 0.01  # ...this long before it (s)...
 ANNOUNCE_END = 3.0    # ...to here (its hall's tail all but gone), eased out over the last 0.4 s
 
-def announcer(path):
-    """A map's announcer: its silent start cut, its tail eased out, brought
-    up to ANNOUNCE_LOUD."""
+START_END = 0.95      # the countdown's "three", "two", "one": each to here (its word and its hall's tail: some 0.85 s), under the second it has
+
+def announcer(path, end=ANNOUNCE_END):
+    """A map's announcer: its silent start cut, its tail eased out (ended
+    `end` in), brought up to ANNOUNCE_LOUD."""
     x = source(path)
     on = int(np.argmax(np.abs(x) > np.abs(x).max() * 10 ** (ANNOUNCE_ON / 20)))
-    x = x[max(0, on - int(ANNOUNCE_LEAD * SR)):][:int(ANNOUNCE_END * SR)].copy()
+    x = x[max(0, on - int(ANNOUNCE_LEAD * SR)):][:int(end * SR)].copy()
     x[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR)) ** 2
     return loud_limited(x, ANNOUNCE_LOUD)
 
@@ -683,9 +752,15 @@ SOUNDS = {'hover': (snd_hover, -28.0), 'tick': (snd_tick, -17.0), 'confirm': (sn
           'rankup_rise': (functools.partial(web_sfx, 'rankup-rise-source.wav'), PEAK_DB),
           'rankup': (functools.partial(web_sfx, 'rankup-source.wav'), PEAK_DB),
           'orb_launch': (snd_orb_launch, -1.0), 'orb_burst': (snd_orb_burst, -1.0),
-          'orb_teleport': (snd_orb_teleport, -3.0),
-          'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB)}   # name: (builder, peak in dBFS)
-LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -14.0)}   # name: (builder, average (rms) in dBFS)
+          'orb_teleport': (snd_orb_teleport, -1.0),
+          'splash_rise': (snd_splash_rise, -6.0), 'splash_hit': (snd_splash_hit, PEAK_DB),
+          'series_up': (snd_series_up, PEAK_DB),
+          'braam': (functools.partial(web_sfx, 'braam-source.wav'), PEAK_DB),
+          'start_3': (functools.partial(announcer, 'start-3-source.wav', START_END), PEAK_DB),
+          'start_2': (functools.partial(announcer, 'start-2-source.wav', START_END), PEAK_DB),
+          'start_1': (functools.partial(announcer, 'start-1-source.wav', START_END), PEAK_DB)}   # name: (builder, peak in dBFS)
+LOOPS = {'ambience': (snd_ambience, -28.0), 'orb_hum': (snd_orb_hum, -11.0),
+         'vote_bed': (snd_vote_bed, -20.0)}   # name: (builder, average (rms) in dBFS); a builder may give (samples, the loop's start)
 
 def write(path, x, peak_db):
     x = x / (np.abs(x).max() + 1e-9) * 10 ** (peak_db / 20)
@@ -696,39 +771,81 @@ def write(path, x, peak_db):
         w.setnchannels(x.ndim); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes(pcm.tobytes())
 
-def write_loop(path, x, rms_db):
-    """x at an average of rms_db, as a WAV the engine loops: a cue point at
-    its start and, in an adtl list, its "mark" — the loop's length. (The
-    engine matches the mark to the cue's play position, so both are 0.)"""
+def write_loop(path, x, rms_db, start=0):
+    """x (mono, or stereo as columns) at an average of rms_db, as a WAV the
+    engine loops: played from its first sample, then round from `start` on:
+    a cue point there and, in an adtl list, its "mark" — the loop's length,
+    start to end. (The engine matches the mark to the cue's play position,
+    so both are 0; the cue's sample offset is where the loop starts.)"""
     x = x * 10 ** (rms_db / 20) / np.sqrt(np.mean(x ** 2))
-    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
+    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()   # (stereo: its sides interleaved)
+    ch = x.ndim
     n = len(x)
-    fmt = struct.pack('<HHIIHH', 1, 1, SR, SR * 2, 2, 16)
-    cue = struct.pack('<I', 1) + struct.pack('<II4sIII', 0, 0, b'data', 0, 0, 0)
-    ltxt = struct.pack('<4sIII4sHHHH', b'ltxt', 20, 0, n, b'mark', 0, 0, 0, 0)
+    fmt = struct.pack('<HHIIHH', 1, ch, SR, SR * 2 * ch, 2 * ch, 16)
+    cue = struct.pack('<I', 1) + struct.pack('<II4sIII', 0, 0, b'data', 0, 0, start)
+    ltxt = struct.pack('<4sIII4sHHHH', b'ltxt', 20, 0, n - start, b'mark', 0, 0, 0, 0)
     adtl = b'adtl' + ltxt
     body = (b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(pcm)) + pcm
             + b'cue ' + struct.pack('<I', len(cue)) + cue + b'LIST' + struct.pack('<I', len(adtl)) + adtl)
     with open(path, 'wb') as f:
         f.write(b'RIFF' + struct.pack('<I', len(body)) + body)
 
+RECORD = 'built.from'   # in <art>/sound/qwl: what the sounds there were built from
+
+
+def built_from():
+    """What the sounds are built from, as built.from's lines: '<sha1>  <path>'
+    for this script and every file under tools/sounds, sorted."""
+    import hashlib
+    here = os.path.dirname(os.path.abspath(__file__))
+    files = [('tools/qwl_sounds.py', os.path.abspath(__file__))] + sorted(
+        ('tools/sounds/' + os.path.relpath(os.path.join(d, f), os.path.join(here, 'sounds')).replace(os.sep, '/'),
+         os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(here, 'sounds')) for f in fs)
+    lines = []
+    for rel, path in files:
+        with open(path, 'rb') as f: lines.append('%s  %s' % (hashlib.sha1(f.read()).hexdigest(), rel))
+    return lines
+
+
+def check_built(game):
+    """--check: 0 when game's sounds were last built whole from what's here now, else 1 and what changed."""
+    rec = os.path.join(game, 'sound', 'qwl', RECORD)
+    if not os.path.exists(rec):
+        print(f'!! {game} has no record of its sounds\' build: build them (tools/qwl_dev.sh sounds)', file=sys.stderr); return 1
+    with open(rec) as f: was = set(f.read().splitlines())
+    moved = sorted({line.split('  ', 1)[-1] for line in was ^ set(built_from())})
+    if not moved: return 0
+    print('!! %s\'s sounds are stale, %d of what they were built from changed since: %s%s\n   build them again (tools/qwl_dev.sh sounds)'
+          % (game, len(moved), ', '.join(moved[:8]), ' ...' if len(moved) > 8 else ''), file=sys.stderr)
+    return 1
+
+
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) == 3 and sys.argv[1] == '--check':
+        return check_built(sys.argv[2])
+    if len(sys.argv) < 2 or sys.argv[1].startswith('-'):
         print(__doc__.split('\n\n')[1]); return 1
+    made_from = built_from()   # (before the build: a source changed meanwhile makes the record stale, not wrong)
     built = {name: build() for name, (build, _) in {**SOUNDS, **LOOPS}.items()}   # once, for every art folder
-    maps_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds', 'maps')
-    maps = {f[:-4]: announcer(os.path.join('maps', f)) for f in sorted(os.listdir(maps_dir)) if f.endswith('.wav')}
+    sounds_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sounds')
+    lines = {sub: {f[:-4]: announcer(os.path.join(src, f)) for f in sorted(os.listdir(os.path.join(sounds_dir, src))) if f.endswith('.wav')}
+             for sub, src in (('map', 'maps'), ('mapno', 'mapno'))}   # (the folder in sound/qwl: its sources' in tools/sounds)
     for game in sys.argv[1:]:
         d = os.path.join(game, 'sound', 'qwl')
         os.makedirs(d, exist_ok=True)
         for name, (_, peak) in SOUNDS.items():
             write(os.path.join(d, name + '.wav'), built[name].copy(), peak)
         for name, (_, rms) in LOOPS.items():
-            write_loop(os.path.join(d, name + '.wav'), built[name].copy(), rms)
-        os.makedirs(os.path.join(d, 'map'), exist_ok=True)
-        for name, x in maps.items():
-            write(os.path.join(d, 'map', name + '.wav'), x.copy(), PEAK_DB)
-        print('wrote %d sounds and %d maps\' announcers into %s' % (len(SOUNDS) + len(LOOPS), len(maps), d))
+            x, start = built[name] if isinstance(built[name], tuple) else (built[name], 0)
+            write_loop(os.path.join(d, name + '.wav'), x.copy(), rms, start)
+        for sub, said in lines.items():
+            os.makedirs(os.path.join(d, sub), exist_ok=True)
+            for name, x in said.items():
+                write(os.path.join(d, sub, name + '.wav'), x.copy(), PEAK_DB)
+        with open(os.path.join(d, RECORD + '.tmp'), 'w') as f: f.write('\n'.join(made_from) + '\n')
+        os.replace(os.path.join(d, RECORD + '.tmp'), os.path.join(d, RECORD))
+        print('wrote %d sounds, %d maps\' announcers and %d map numbers into %s'
+              % (len(SOUNDS) + len(LOOPS), len(lines['map']), len(lines['mapno']), d))
     return 0
 
 if __name__ == '__main__':

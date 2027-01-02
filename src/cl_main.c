@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "hud.h"
 #include "hud_common.h"
 #include "hud_editor.h"
+#include "csqc_client.h"
 #include "input.h"
 #include "gl_model.h"
 #include "tr_types.h"
@@ -101,58 +102,67 @@ void CL_ParseHiddenDataMessage(void);
 
 static void AuthUsernameChanged(cvar_t* var, char* value, qbool* cancel);
 
-cvar_t	allow_scripts = {"allow_scripts", "2", 0, Rulesets_OnChange_allow_scripts};
-cvar_t	rcon_password = {"rcon_password", ""};
-cvar_t	rcon_address = {"rcon_address", ""};
-cvar_t	cl_crypt_rcon = {"cl_crypt_rcon", "1"};
+cvar_t	allow_scripts = {"allow_scripts", "2", CVAR_NOTFROMSERVER, Rulesets_OnChange_allow_scripts};
+cvar_t	rcon_password = {"rcon_password", "", CVAR_NOTFROMSERVER | CVAR_NOUNSAFEEXPAND};
+cvar_t	rcon_address = {"rcon_address", "", CVAR_NOTFROMSERVER | CVAR_NOUNSAFEEXPAND};
+cvar_t	cl_crypt_rcon = {"cl_crypt_rcon", "1", CVAR_NOTFROMSERVER};
 
-cvar_t	cl_timeout = {"cl_timeout", "60"};
+cvar_t	cl_timeout = {"cl_timeout", "60", CVAR_NOTFROMSERVER};
 
-cvar_t	cl_delay_packet = {"cl_delay_packet", "0", 0, Rulesets_OnChange_cl_delay_packet};
-cvar_t  cl_delay_packet_target = { "cl_delay_packet_target", "0", 0, Rulesets_OnChange_cl_delay_packet };
-cvar_t  cl_delay_packet_dev = { "cl_delay_packet_deviation", "0", 0, Rulesets_OnChange_cl_delay_packet };
+static void OnChange_cl_serverinfo_bytelimit(cvar_t *var, char *value, qbool *cancel)
+{
+	*cancel = !Info_ResizeServerinfo(&cl.serverinfo, &cl.serverinfo_size, var->name, value);
+}
+static cvar_t cl_serverinfo_bytelimit = {"cl_serverinfo_bytelimit", SERVERINFO_BYTELIMIT, CVAR_NOTFROMSERVER, OnChange_cl_serverinfo_bytelimit};
+
+cvar_t	cl_delay_packet = {"cl_delay_packet", "0", CVAR_NOTFROMSERVER, Rulesets_OnChange_cl_delay_packet};
+cvar_t  cl_delay_packet_target = { "cl_delay_packet_target", "0", CVAR_NOTFROMSERVER, Rulesets_OnChange_cl_delay_packet };
+cvar_t  cl_delay_packet_dev = { "cl_delay_packet_deviation", "0", CVAR_NOTFROMSERVER, Rulesets_OnChange_cl_delay_packet };
 
 cvar_t	cl_shownet = {"cl_shownet", "0"};	// can be 0, 1, or 2
 #if defined(PROTOCOL_VERSION_FTE) || defined(PROTOCOL_VERSION_FTE2) || defined(PROTOCOL_VERSION_MVD1)
-cvar_t  cl_pext = {"cl_pext", "1"};					// allow/disallow protocol extensions at all.
+cvar_t cl_pext_replacementdeltas = {"cl_pext_replacementdeltas", "1", CVAR_NOTFROMSERVER}; // Allow retained FTE entity updates.
+cvar_t  cl_pext = {"cl_pext", "1", CVAR_NOTFROMSERVER};					// allow/disallow protocol extensions at all.
 													// some extensions can be explicitly controlled.
-cvar_t  cl_pext_limits = { "cl_pext_limits", "1" }; // enhanced protocol limits
-cvar_t  cl_pext_other = {"cl_pext_other", "0"};		// extensions which does not have own variables should be controlled by this variable.
-cvar_t  cl_pext_warndemos = { "cl_pext_warndemos", "1" }; // if set, user will be warned when saving demos that are not backwards compatible
-cvar_t  cl_pext_lagteleport = { "cl_pext_lagteleport", "1" }; // server-side adjustment of yaw angle through teleports
+cvar_t  cl_pext_limits = { "cl_pext_limits", "1", CVAR_NOTFROMSERVER }; // enhanced protocol limits
+cvar_t  cl_pext_other = {"cl_pext_other", "0", CVAR_NOTFROMSERVER};		// extensions which does not have own variables should be controlled by this variable.
+#ifdef FTE_PEXT_CSQC
+// Off by default: CSQC runs server-supplied code (csprogs.dat) in the client.
+cvar_t  cl_pext_csqc = { "cl_pext_csqc", "0", CVAR_NOTFROMSERVER };
+cvar_t  cl_download_csprogs = { "cl_download_csprogs", "1", CVAR_ARCHIVE | CVAR_NOTFROMSERVER };
+#endif
+cvar_t  cl_pext_warndemos = { "cl_pext_warndemos", "1", CVAR_NOTFROMSERVER }; // if set, user will be warned when saving demos that are not backwards compatible
+cvar_t  cl_pext_lagteleport = { "cl_pext_lagteleport", "1", CVAR_NOTFROMSERVER }; // server-side adjustment of yaw angle through teleports
 #ifdef MVD_PEXT1_SERVERSIDEWEAPON
-cvar_t  cl_pext_serversideweapon = { "cl_pext_serversideweapon", "0", 0, onchange_pext_serversideweapon }; // server-side weapon selection
-#endif
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-cvar_t  cl_pext_weaponprediction = { "cl_pext_weaponprediction", "1" }; // client-side weapon prediction
-#endif
-#ifdef MVD_PEXT1_SIMPLEPROJECTILE
-cvar_t  cl_pext_simpleprojectiles = { "cl_pext_simpleprojectiles", "1" }; // send simple stateless projectiles
-cvar_t  cl_sproj_xerp = { "cl_sproj_xerp", "0" }; // extrapolate projectiles based on ping
+cvar_t  cl_pext_serversideweapon = { "cl_pext_serversideweapon", "0", CVAR_NOTFROMSERVER, onchange_pext_serversideweapon }; // server-side weapon selection
 #endif
 #endif
 #ifdef FTE_PEXT_256PACKETENTITIES
-cvar_t	cl_pext_256packetentities = {"cl_pext_256packetentities", "1"};
+cvar_t	cl_pext_256packetentities = {"cl_pext_256packetentities", "1", CVAR_NOTFROMSERVER};
 #endif
 #ifdef FTE_PEXT_CHUNKEDDOWNLOADS
-cvar_t  cl_pext_chunkeddownloads  = {"cl_pext_chunkeddownloads", "1"};
+cvar_t  cl_pext_chunkeddownloads  = {"cl_pext_chunkeddownloads", "1", CVAR_NOTFROMSERVER};
 cvar_t  cl_chunksperframe  = {"cl_chunksperframe", "30"};
 #endif
 
 #ifdef FTE_PEXT_FLOATCOORDS
-cvar_t  cl_pext_floatcoords  = {"cl_pext_floatcoords", "1"};
+cvar_t  cl_pext_floatcoords  = {"cl_pext_floatcoords", "1", CVAR_NOTFROMSERVER};
+#endif
+
+#ifdef FTE_PEXT_SCALE
+cvar_t cl_pext_scale = {"cl_pext_scale", "1", CVAR_NOTFROMSERVER};
 #endif
 
 #ifdef FTE_PEXT_TRANS
-cvar_t cl_pext_alpha = {"cl_pext_alpha", "1"};
+cvar_t cl_pext_alpha = {"cl_pext_alpha", "1", CVAR_NOTFROMSERVER};
 #endif
 
 #ifdef FTE_PEXT_COLOURMOD
-cvar_t cl_pext_colourmod = {"cl_pext_colourmod", "1"};
+cvar_t cl_pext_colourmod = {"cl_pext_colourmod", "1", CVAR_NOTFROMSERVER};
 #endif
 
 #ifdef FTE_PEXT_ACCURATETIMINGS
-cvar_t cl_pext_accuratetimings = {"cl_pext_accuratetimings", "1"};
+cvar_t cl_pext_accuratetimings = {"cl_pext_accuratetimings", "1", CVAR_NOTFROMSERVER};
 #endif
 
 #ifdef CLIENTONLY
@@ -174,6 +184,7 @@ cvar_t  cl_independentPhysics = {"cl_independentPhysics", "1", 0, Rulesets_OnCha
 cvar_t	cl_predict_players = {"cl_predict_players", "1"};
 cvar_t	cl_solid_players = {"cl_solid_players", "1"};
 cvar_t	cl_predict_half = {"cl_predict_half", "0"};
+cvar_t	cl_predict_interp = {"cl_predict_interp", "0"};
 
 cvar_t	hud_fps_min_reset_interval = {"hud_fps_min_reset_interval", "30"};
 cvar_t  hud_frametime_max_reset_interval = { "hud_frametime_max_reset_interval", "30" };
@@ -200,8 +211,8 @@ cvar_t	cl_chatsound = {"s_chat_custom", "1"};
 cvar_t	cl_confirmquit = {"cl_confirmquit", "0"}; // , CVAR_INIT
 cvar_t	cl_fakename = {"cl_fakename", ""};
 cvar_t	cl_fakename_suffix = {"cl_fakename_suffix", ": "};
-cvar_t	qizmo_dir = {"qizmo_dir", "qizmo"};
-cvar_t	qwdtools_dir = {"qwdtools_dir", "qwdtools"};
+cvar_t	qizmo_dir = {"qizmo_dir", "qizmo", CVAR_NOTFROMSERVER};
+cvar_t	qwdtools_dir = {"qwdtools_dir", "qwdtools", CVAR_NOTFROMSERVER};
 void OnChangeColorForcing (cvar_t *var, char *value, qbool *cancel);
 void OnChangeDemoTeamplay (cvar_t *var, char *value, qbool *cancel);
 cvar_t  cl_demoteamplay = {"cl_demoteamplay", "0", 0, OnChangeDemoTeamplay};	// for NQ demos where we need to say it is teamplay rather than FFA
@@ -214,8 +225,8 @@ cvar_t cl_floodprot			= {"cl_floodprot", "0"};
 cvar_t cl_fp_messages		= {"cl_fp_messages", "4"};
 cvar_t cl_fp_persecond		= {"cl_fp_persecond", "4"};
 cvar_t cl_cmdline			= {"cl_cmdline", "", CVAR_ROM};
-cvar_t cl_useproxy			= {"cl_useproxy", "0"};
-cvar_t cl_proxyaddr         = {"cl_proxyaddr", ""};
+cvar_t cl_useproxy			= {"cl_useproxy", "0", CVAR_NOTFROMSERVER};
+cvar_t cl_proxyaddr         = {"cl_proxyaddr", "", CVAR_NOTFROMSERVER};
 cvar_t cl_window_caption	= {"cl_window_caption", "1"};
 cvar_t cl_window_caption_delimiter = {"cl_window_caption_delimiter", " | "};
 
@@ -251,7 +262,7 @@ cvar_t r_lightmap_lateupload    = {"r_lightmap_lateupload", "0"};
 cvar_t r_lightmap_packbytexture = {"r_lightmap_packbytexture", "2"};
 
 // info mirrors
-cvar_t  password                = {"password", "", CVAR_USERINFO};
+cvar_t  password                = {"password", "", CVAR_USERINFO | CVAR_NOTFROMSERVER | CVAR_NOUNSAFEEXPAND};
 cvar_t  spectator               = {"spectator", "", CVAR_USERINFO_NO_CFG_RESET };
 void CL_OnChange_name_validate(cvar_t *var, char *val, qbool *cancel);
 cvar_t  name                    = {"name", "player", CVAR_USERINFO, CL_OnChange_name_validate};
@@ -269,11 +280,11 @@ cvar_t  b_switch                = {"b_switch", "", CVAR_USERINFO};
 cvar_t  railcolor               = {"railcolor", "", CVAR_USERINFO};
 cvar_t  gender                  = {"gender", "", CVAR_USERINFO};
 
-cvar_t  cl_mediaroot            = {"cl_mediaroot", "0"};
+cvar_t  cl_mediaroot            = {"cl_mediaroot", "0", CVAR_NOTFROMSERVER};
 
 cvar_t  msg_filter              = {"msg_filter", "0"};
 
-cvar_t  cl_onload               = {"cl_onload", "menu"};
+cvar_t  cl_onload               = {"cl_onload", "menu", CVAR_NOTFROMSERVER};
 
 #ifdef WIN32
 cvar_t cl_verify_qwprotocol     = {"cl_verify_qwprotocol", "1"};
@@ -282,7 +293,7 @@ cvar_t cl_verify_qwprotocol     = {"cl_verify_qwprotocol", "1"};
 cvar_t demo_autotrack           = {"demo_autotrack", "0"}; // use or not autotrack info from mvd demos
 
 // Authentication
-cvar_t cl_username              = {"cl_username", "", CVAR_QUEUED_TRIGGER, AuthUsernameChanged};
+cvar_t cl_username              = {"cl_username", "", CVAR_QUEUED_TRIGGER | CVAR_NOTFROMSERVER, AuthUsernameChanged};
 static void CL_Authenticate_f(void);
 
 // antilag debugging
@@ -303,6 +314,7 @@ clientState_t		cl;
 
 centity_t       cl_entities[CL_MAX_EDICTS];
 entity_t		cl_static_entities[MAX_STATIC_ENTITIES];
+static_emitter_t cl_static_emitters[MAX_STATIC_ENTITIES];
 lightstyle_t	cl_lightstyle[MAX_LIGHTSTYLES];
 dlight_t		cl_dlights[MAX_DLIGHTS];
 unsigned int cl_dlight_active[MAX_DLIGHTS/32];
@@ -427,6 +439,8 @@ void CL_MakeActive(void)
 		R_ProgramCompileAll();
 	}
 
+	CSQC_Client_ConnectCheck();
+
 	cls.state = ca_active;
 	if (cls.demoplayback) 
 	{
@@ -482,6 +496,10 @@ unsigned int CL_SupportedFTEExtensions (void)
 	if (!cl_pext.value)
 		return 0;
 
+#ifdef FTE_PEXT_TE_BULLET
+	fteprotextsupported |= FTE_PEXT_TE_BULLET;
+#endif
+
 #ifdef FTE_PEXT_CHUNKEDDOWNLOADS
 	if (cl_pext_chunkeddownloads.value)
 		fteprotextsupported |= FTE_PEXT_CHUNKEDDOWNLOADS;
@@ -497,6 +515,10 @@ unsigned int CL_SupportedFTEExtensions (void)
 		fteprotextsupported |= FTE_PEXT_FLOATCOORDS;
 #endif
 
+#ifdef FTE_PEXT_SCALE
+	if (cl_pext_scale.value)
+		fteprotextsupported |= FTE_PEXT_SCALE;
+#endif
 #ifdef FTE_PEXT_TRANS
 	if (cl_pext_alpha.value)
 		fteprotextsupported |= FTE_PEXT_TRANS;
@@ -509,6 +531,9 @@ unsigned int CL_SupportedFTEExtensions (void)
 	if (cl_pext_limits.value) {
 #ifdef FTE_PEXT_MODELDBL
 		fteprotextsupported |= FTE_PEXT_MODELDBL;
+#endif
+#ifdef FTE_PEXT_SOUNDDBL
+		fteprotextsupported |= FTE_PEXT_SOUNDDBL;
 #endif
 #ifdef FTE_PEXT_ENTITYDBL
 		fteprotextsupported |= FTE_PEXT_ENTITYDBL;
@@ -533,6 +558,11 @@ unsigned int CL_SupportedFTEExtensions (void)
 #endif
 	}
 
+#ifdef FTE_PEXT_CSQC
+	if (cl_pext_csqc.value || QWL_Host_OnMatchServer())   // QWLeague: your match's server is always offered it (its weapon prediction)
+		fteprotextsupported |= FTE_PEXT_CSQC;
+#endif
+
 	return fteprotextsupported;
 }
 #endif // PROTOCOL_VERSION_FTE
@@ -548,6 +578,9 @@ unsigned int CL_SupportedFTEExtensions2 (void)
 
 	if (!cl_pext.value)
 		return 0;
+
+	if (cl_pext_replacementdeltas.integer)
+		fteprotextsupported2 |= FTE_PEXT2_REPLACEMENTDELTAS;
 
 	return fteprotextsupported2;
 }
@@ -577,18 +610,6 @@ unsigned int CL_SupportedMVDExtensions1(void)
 #ifdef MVD_PEXT1_SERVERSIDEWEAPON
 	if (cl_pext_serversideweapon.integer) {
 		extensions_supported |= MVD_PEXT1_SERVERSIDEWEAPON;
-	}
-#endif
-
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-	if (cl_pext_weaponprediction.integer) {
-		extensions_supported |= MVD_PEXT1_WEAPONPREDICTION;
-	}
-#endif
-
-#ifdef MVD_PEXT1_SIMPLEPROJECTILE
-	if (cl_pext_simpleprojectiles.integer) {
-		extensions_supported |= MVD_PEXT1_SIMPLEPROJECTILE;
 	}
 #endif
 
@@ -630,6 +651,15 @@ static void CL_PextList_f(void)
 {
 #ifdef PROTOCOL_VERSION_FTE
 	static const pext_info_t fte_pexts[] = {
+#ifdef FTE_PEXT_TE_BULLET
+		{ FTE_PEXT_TE_BULLET, "FTE_PEXT_TE_BULLET" },
+#endif
+#ifdef FTE_PEXT_SOUNDDBL
+		{ FTE_PEXT_SOUNDDBL, "FTE_PEXT_SOUNDDBL" },
+#endif
+#ifdef FTE_PEXT_SCALE
+		{ FTE_PEXT_SCALE, "FTE_PEXT_SCALE" },
+#endif
 #ifdef FTE_PEXT_TRANS
 		{ FTE_PEXT_TRANS, "FTE_PEXT_TRANS" },
 #endif
@@ -674,6 +704,9 @@ static void CL_PextList_f(void)
 #endif
 #ifdef PROTOCOL_VERSION_FTE2
 	static const pext_info_t fte2_pexts[] = {
+#ifdef FTE_PEXT2_REPLACEMENTDELTAS
+		{ FTE_PEXT2_REPLACEMENTDELTAS, "FTE_PEXT2_REPLACEMENTDELTAS" },
+#endif
 #ifdef FTE_PEXT2_VOICECHAT
 		{ FTE_PEXT2_VOICECHAT, "FTE_PEXT2_VOICECHAT" },
 #endif
@@ -703,14 +736,18 @@ static void CL_PextList_f(void)
 #ifdef MVD_PEXT1_SERVERSIDEWEAPON2
 		{ MVD_PEXT1_SERVERSIDEWEAPON2, "MVD_PEXT1_SERVERSIDEWEAPON2" },
 #endif
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-		{ MVD_PEXT1_WEAPONPREDICTION, "MVD_PEXT1_WEAPONPREDICTION" },
-#endif
-#ifdef MVD_PEXT1_SIMPLEPROJECTILE
-		{ MVD_PEXT1_SIMPLEPROJECTILE, "MVD_PEXT1_SIMPLEPROJECTILE" },
-#endif
 		{ 0, NULL }
 	};
+#endif
+
+#ifdef PROTOCOL_VERSION_FTE
+	CL_PrintPextGroup("FTE extensions (client support)", CL_SupportedFTEExtensions(), fte_pexts);
+#endif
+#ifdef PROTOCOL_VERSION_FTE2
+	CL_PrintPextGroup("FTE2 extensions (client support)", CL_SupportedFTEExtensions2(), fte2_pexts);
+#endif
+#ifdef PROTOCOL_VERSION_MVD1
+	CL_PrintPextGroup("MVD1 extensions (client support)", CL_SupportedMVDExtensions1(), mvd1_pexts);
 #endif
 
 	if (cls.state == ca_disconnected) {
@@ -759,6 +796,7 @@ static void CL_SendConnectPacket(
 
 #ifdef PROTOCOL_VERSION_FTE
 	cls.fteprotocolextensions  = (ftepext & CL_SupportedFTEExtensions());
+	cls.fteprotocolextensions_offered = cls.fteprotocolextensions;
 #endif // PROTOCOL_VERSION_FTE
 #ifdef PROTOCOL_VERSION_FTE2
 	cls.fteprotocolextensions2  = (ftepext2 & CL_SupportedFTEExtensions2());
@@ -832,6 +870,7 @@ void CL_CheckForResend (void)
 #endif // PROTOCOL_VERSION_FTE
 #ifdef PROTOCOL_VERSION_FTE2
 				svs.fteprotocolextensions2
+					| (SV_EntityCapacityRequiresRD() ? FTE_PEXT2_REPLACEMENTDELTAS : 0)
 	#ifdef PROTOCOL_VERSION_MVD1
                 ,
 	#endif
@@ -852,9 +891,21 @@ void CL_CheckForResend (void)
 		return;
 
 	t1 = Sys_DoubleTime();
-	if (!NET_StringToAdr(cls.servername, &cls.server_adr)) 
+	if (cls.sockettcp != INVALID_SOCKET) {
+		// Send signon over the established TCP connection.
+		cls.server_adr = cls.sockettcpdest;
+	}
+	else if (!NET_StringToGameAdr(cls.servername, &cls.server_adr))
 	{
 		Com_Printf("Bad server address\n");
+		connect_time = 0;
+		return;
+	}
+
+	// only a local server answers there, and the client connects to one by
+	// itself once it runs
+	if (cls.server_adr.type == NA_LOOPBACK) {
+		Com_Printf("No local server to connect to\n");
 		connect_time = 0;
 		return;
 	}
@@ -1089,13 +1140,14 @@ void CL_Connect_BestRoute_f(void)
 void CL_TCPConnect_f (void)
 {
 	char buffer[6] = {'q', 'i', 'z', 'm', 'o', '\n'};
-	int newsocket;
+	socket_t newsocket;
+	netadr_t address;
 	int _true = true;
 
 	float giveuptime;
 
 	if (Cmd_Argc() != 2) {
-		Com_Printf ("Usage: %s <server>\n", Cmd_Argv(0));
+		Com_Printf ("Usage: %s host:port or [IPv6]:port\n", Cmd_Argv(0));
 		return;
 	}
 
@@ -1103,15 +1155,12 @@ void CL_TCPConnect_f (void)
 
 	strlcpy(cls.servername, Cmd_Argv (1), sizeof(cls.servername));
 
-	NET_StringToAdr(cls.servername, &cls.sockettcpdest);
+	if (!NET_StringToAdr(cls.servername, &address)) {
+		Com_Printf("Bad server address\n");
+		return;
+	}
 
-	if (cls.sockettcp != INVALID_SOCKET)
-		closesocket(cls.sockettcp);
-
-	cls.sockettcp = INVALID_SOCKET;
-	cls.tcpinlen = 0;
-
-	newsocket = TCP_OpenStream(cls.sockettcpdest);
+	newsocket = TCP_OpenStream(address);
 	if (newsocket == INVALID_SOCKET)
 	{
 		// Failed
@@ -1134,6 +1183,8 @@ void CL_TCPConnect_f (void)
 		recv(newsocket, buffer, sizeof(buffer), 0);
 		if (!strncmp(buffer, "qizmo\n", 6))
 		{
+			cls.sockettcpdest = address;
+			cls.tcpinlen = 0;
 			cls.sockettcp = newsocket;
 			break;
 		}
@@ -1195,6 +1246,20 @@ qbool CL_ConnectedToProxy(void)
 	}
 
 	return found;
+}
+
+qbool CL_OnLocalServer(void)
+{
+	return cls.state >= ca_connected && !cls.demoplayback && cls.server_adr.type == NA_LOOPBACK;
+}
+
+qbool CL_LocalNQGame(void)
+{
+#ifndef CLIENTONLY
+	return CL_OnLocalServer() && pr_nqprogs;
+#else
+	return false;
+#endif
 }
 
 void CL_Join_f (void) 
@@ -1328,16 +1393,20 @@ void CL_DNS_f(void)
 		*s = 0;
 	addr.s_addr = inet_addr(address);
 	
-	if (inet_addr(address) == INADDR_NONE) 
+	if (inet_addr(address) == INADDR_NONE)
 	{
+		struct addrinfo hints = { 0 }, *res;
+
 		// Forward lookup
-		if (!(h = gethostbyname(address))) 
+		hints.ai_family = AF_INET;
+		if (getaddrinfo(address, NULL, &hints, &res) != 0)
 		{
 			Com_Printf("Couldn't resolve %s\n", address);
-		} 
-		else 
+		}
+		else
 		{
-			addr.s_addr = *(int *) h->h_addr_list[0];
+			addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr;
+			freeaddrinfo(res);
 			Com_Printf("Resolved %s to %s\n", address, inet_ntoa(addr));
 		}
 		return;
@@ -1356,13 +1425,17 @@ void SCR_ClearWeaponStats(void);
 
 void CL_ClearState (void) 
 {
-	int i;
+	int i, serverinfo_size;
+	char *serverinfo;
 	extern cshift_t	cshift_empty;
 	extern void CL_ProcessServerInfo (void);
 
+	CL_RD_Clear();
 	S_StopAllSounds();
 
 	Com_DPrintf ("Clearing memory\n");
+
+	CSQC_Client_Disconnect();
 
 	if (!com_serveractive) {
 		Host_ClearMemory();
@@ -1370,8 +1443,14 @@ void CL_ClearState (void)
 
 	CL_ClearTEnts ();
 	CL_ClearScene ();
+	Q_free(cl_visents.list);
+	cl_visents.capacity = 0;
 
 	CL_ClearPredict();
+
+	// The serverinfo buffer has the size of cl_serverinfo_bytelimit and outlives the wipe.
+	serverinfo = cl.serverinfo;
+	serverinfo_size = cl.serverinfo_size;
 
 	if (cls.state == ca_active) {
 		int ideal_track = cl.ideal_track;
@@ -1388,6 +1467,10 @@ void CL_ClearState (void)
 		memset(&cl, 0, sizeof(cl));
 	}
 
+	cl.serverinfo = serverinfo;
+	cl.serverinfo_size = serverinfo_size;
+	cl.serverinfo[0] = 0;
+
 	// default weapon selection if nothing else replaces it
 	cl.weapon_order[0] = 2;
 	cl.weapon_order[1] = 1;
@@ -1400,6 +1483,7 @@ void CL_ClearState (void)
 	memset(cl_lightstyle, 0, sizeof(cl_lightstyle));
 	memset(cl_entities, 0, sizeof(cl_entities));
 	memset(cl_static_entities, 0, sizeof(cl_static_entities));
+	memset(cl_static_emitters, 0, sizeof(cl_static_emitters));
 	CL_SpawnWarn_ClearPoints();
 
 	// Set entnum for all entity baselines
@@ -1447,6 +1531,8 @@ void CL_ClearState (void)
 void CL_Disconnect (void) 
 {
 	byte final[10];
+
+	CL_RD_Clear();
 
 	connect_time = 0;
 	con_addtimestamp = true;
@@ -1512,9 +1598,11 @@ void CL_Disconnect (void)
 		cls.downloadpercent = 0;
 		cls.downloadtype = dl_none;
 	}
+	cls.downloadrequested = false;
 
 	CL_StopUpload();
 	DeleteServerAliases();
+	Cmd_ResetRemoteWarnings();
 	CL_RE_Trigger_ResetLasttime();
 
 	// TCP connect.
@@ -1528,11 +1616,15 @@ void CL_Disconnect (void)
 	SZ_Clear(&cls.cmdmsg);
 
 	// So join/observe not confused
-	Info_SetValueForStarKey(cl.serverinfo, "*z_ext", "", sizeof(cl.serverinfo));
+	if (cl.serverinfo) {
+		Info_SetValueForStarKey(cl.serverinfo, "*z_ext", "", cl.serverinfo_size);
+	}
 	cl.z_ext = 0;
 
 	// well, we need free qtv users before new connection
 	QTV_FreeUserList();
+
+	CSQC_Client_Disconnect();
 
 	Cvar_ForceSet(&host_mapname, ""); // Notice mapname not valid yet
 }
@@ -1568,7 +1660,10 @@ void CL_Reconnect_f (void)
 		return; // Change map during qtv playback.
 	}
 
-	if (cls.state == ca_connected) 
+	// A second local map change can interrupt signon, including after fresh
+	// serverdata from a late request. Keep the netchan: a full reconnect would
+	// call Host_EndGame and shut down the listen server.
+	if (cls.state == ca_connected || (com_serveractive && cls.state == ca_onserver))
 	{
 		Com_Printf ("reconnecting...\n");
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
@@ -1715,6 +1810,8 @@ void CL_ConnectionlessPacket (void)
 			MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
 			MSG_WriteString (&cls.netchan.message, "new");
 			cls.state = ca_connected;
+			// drop text an earlier server left in the stufftext buffer to run
+			Cbuf_Clear(&cbuf_svc);
 #ifdef DEBUG_MEMORY_ALLOCATIONS
 			Sys_Printf("\nevent,connected...\n");
 #endif
@@ -1911,8 +2008,12 @@ void CL_SendToServer (void)
 	}
 
 	// Send intentions now. Resend a connection request if necessary.
-	if (cls.state == ca_disconnected)
+	if (cls.state == ca_disconnected) {
 		CL_CheckForResend ();
+#ifdef FTE_PEXT2_VOICECHAT
+		S_Voip_Transmit (clc_voicechat, NULL);	// nothing to send to, but cl_voip_test still plays your voice
+#endif
+	}
 	else
 		CL_SendCmd ();
 }
@@ -2065,6 +2166,7 @@ static void CL_InitLocal(void)
 	Cvar_Register(&cl_predict_players);
 	Cvar_Register(&cl_solid_players);
 	Cvar_Register(&cl_predict_half);
+	Cvar_Register(&cl_predict_interp);
 	Cvar_Register(&cl_timeout);
 	Cvar_Register(&cl_useproxy);
 	Cvar_Register(&cl_proxyaddr);
@@ -2076,23 +2178,32 @@ static void CL_InitLocal(void)
 	Cvar_Register(&cl_delay_packet_dev);
 	Cvar_Register(&cl_earlypackets);
 
+	Cvar_Register(&cl_serverinfo_bytelimit);
+	// Registration adopts a value from the command line or a config without calling OnChange.
+	{
+		qbool invalid = false;
+
+		OnChange_cl_serverinfo_bytelimit(&cl_serverinfo_bytelimit, cl_serverinfo_bytelimit.string, &invalid);
+		if (invalid) {
+			Cvar_Set(&cl_serverinfo_bytelimit, SERVERINFO_BYTELIMIT);
+		}
+	}
+
 #if defined(PROTOCOL_VERSION_FTE) || defined(PROTOCOL_VERSION_FTE2) || defined(PROTOCOL_VERSION_MVD1)
 	Cvar_Register(&cl_pext);
+	Cvar_Register(&cl_pext_replacementdeltas);
 	Cvar_Register(&cl_pext_limits);
 	Cvar_Register(&cl_pext_other);
+#ifdef FTE_PEXT_CSQC
+	Cvar_Register(&cl_pext_csqc);
+	Cvar_Register(&cl_download_csprogs);
+#endif
 	Cvar_Register(&cl_pext_warndemos);
 #ifdef MVD_PEXT1_HIGHLAGTELEPORT
 	Cvar_Register(&cl_pext_lagteleport);
 #endif
 #ifdef MVD_PEXT1_SERVERSIDEWEAPON
 	Cvar_Register(&cl_pext_serversideweapon);
-#endif
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-	Cvar_Register(&cl_pext_weaponprediction);
-#endif
-#ifdef MVD_PEXT1_SIMPLEPROJECTILE
-	Cvar_Register(&cl_pext_simpleprojectiles);
-	Cvar_Register(&cl_sproj_xerp);
 #endif
 #endif // PROTOCOL_VERSION_FTE
 #ifdef FTE_PEXT_256PACKETENTITIES
@@ -2107,6 +2218,9 @@ static void CL_InitLocal(void)
 	Cvar_Register(&cl_pext_floatcoords);
 #endif
 
+#ifdef FTE_PEXT_SCALE
+	Cvar_Register(&cl_pext_scale);
+#endif
 #ifdef FTE_PEXT_TRANS
 	Cvar_Register(&cl_pext_alpha);
 #endif
@@ -2168,6 +2282,8 @@ static void CL_InitLocal(void)
 	}
 
 	CL_InitCommands ();
+
+	CSQC_Client_RegisterCommands();
 
 	Cmd_AddCommand ("disconnect", CL_Disconnect_f);
 	Cmd_AddCommand ("connect", CL_Connect_f);
@@ -2250,18 +2366,24 @@ void ReloadPaletteAndColormap(void)
 
 	// load
 
-	host_basepal = (byte *) FS_LoadHeapFile ("gfx/palette.lmp", &filesize);
+	host_basepal = FS_LoadGameHeapFile("gfx/palette.lmp", &filesize);
 	if (!host_basepal)
 		Sys_Error("Couldn't load gfx/palette.lmp\n\nThis is typically caused by being unable to locate pak0.pak.\nCopy pak0.pak into 'id1' folder, in same directory as executable.");
 	FMod_CheckModel("gfx/palette.lmp", host_basepal, filesize);
 
-	host_colormap = (byte *) FS_LoadHeapFile ("gfx/colormap.lmp", &filesize);
+	host_colormap = FS_LoadGameHeapFile("gfx/colormap.lmp", &filesize);
 	if (!host_colormap)
 		Sys_Error ("Couldn't load gfx/colormap.lmp");
 	FMod_CheckModel("gfx/colormap.lmp", host_colormap, filesize);
 }
 
 void EX_FileList_Init(void);
+
+void CL_InitServerinfo (void)
+{
+	cl.serverinfo_size = Q_atoi(SERVERINFO_BYTELIMIT);
+	cl.serverinfo = Q_malloc(cl.serverinfo_size);
+}
 
 void CL_Init (void) 
 {
@@ -2280,6 +2402,7 @@ void CL_Init (void)
 	strlcpy (cls.gamedirfile, com_gamedirfile, sizeof (cls.gamedirfile));
 	strlcpy (cls.gamedir, com_gamedir, sizeof (cls.gamedir));
 
+	Rulesets_SelectInitial();
 	FChecks_Init();
 
 	ReloadPaletteAndColormap();
@@ -2353,6 +2476,8 @@ void CL_Init (void)
 
 void CL_BeginLocalConnection (void) 
 {
+	int i;
+
 	S_StopAllSounds();
 
 	// make sure we're not connected to an external server,
@@ -2360,7 +2485,15 @@ void CL_BeginLocalConnection (void)
 	if (!com_serveractive)
 		CL_Disconnect ();
 
+	// SV_SpawnServer frees brush models (Host_ClearMemory), so drop them here:
+	// if it fails, CL_Disconnect walks these lists
 	cl.worldmodel = NULL;
+	for (i = 0; i < MAX_MODELS; i++)
+		if (cl.model_precache[i] && cl.model_precache[i]->type == mod_brush)
+			cl.model_precache[i] = NULL;
+	for (i = 0; i < MAX_VWEP_MODELS; i++)
+		if (cl.vw_model_precache[i] && cl.vw_model_precache[i]->type == mod_brush)
+			cl.vw_model_precache[i] = NULL;
 
 	if (cls.state == ca_active)
 		cls.state = ca_connected;
@@ -2396,10 +2529,12 @@ static double CL_MinFrameTime (void)
 		return 0;
 
 	if ((cls.state == ca_disconnected) || (Minimized && !cls.download))
+	{
 		if (cl_maxfps_menu.value >= 30)
 			return 1 / cl_maxfps_menu.value;
 		else
 			return 1 / (r_displayRefresh.autoString ? atoi(r_displayRefresh.autoString) : 30.0);
+	}
 
 	if (cls.demoplayback)
 	{
@@ -2529,8 +2664,13 @@ void CL_LinkEntities (void)
 			CL_PredictMove(false);
 		}
 
-		// build a refresh entity list
-		CL_EmitEntities();
+		// With an active CSQC scene the module builds the entity list
+		// (#300 clearscene, #301 addentities).
+		if (!CSQC_Client_SceneActive()) {
+			CL_EmitEntities();
+		}
+
+		CSQC_Client_Frame();
 	}
 }
 
@@ -2541,7 +2681,14 @@ void CL_SoundFrame (void)
 	if (cls.state == ca_active)
 	{
 		if (!ISPAUSED) {
-			S_Update (r_origin, vpn, vright, vup);
+			if (CSQC_Client_ListenerActive()) {
+				vec3_t lorg, lfwd, lrht, lup;
+				CSQC_Client_GetListener(lorg, lfwd, lrht, lup);
+				S_Update(lorg, lfwd, lrht, lup);
+			}
+			else {
+				S_Update(r_origin, vpn, vright, vup);
+			}
 		}
 		else {
 			// do not play loop sounds (lifts etc.) when paused
@@ -2565,7 +2712,9 @@ static void CL_ServerFrame(double frametime)
 {
 #ifndef CLIENTONLY
 	if (com_serveractive) {
-		playermove_t oldmove;
+		/* The server shares pmove with client prediction; keep the large backup
+		 * off the stack and refresh it before every server frame. */
+		static playermove_t oldmove;
 
 		memcpy(&oldmove, &pmove, sizeof(playermove_t));
 
@@ -2589,6 +2738,8 @@ void CL_Frame(double time)
 	QWL_Ambience_Frame();   // the QWLeague screen's ambience (qwl_host.c)
 	QWL_Voice_Frame();      // voice chat: settings to its worker, auto-join (qwl_voice.c)
 	QWL_Host_PreviewFrame();   // SET UP MY QUAKE's live preview: its rect, its own game (qwl_host.c)
+	SB_PingTree_ProcessBuildRequest();
+
 	extratime += time;
 	minframetime = CL_MinFrameTime();
 	CL_MultiviewFrameStart ();
@@ -2727,6 +2878,7 @@ void CL_Frame(double time)
 
 		// fetch results from server
 		CL_ReadPackets();
+		CSQC_Client_SignonFrame();
 
 		TP_UpdateSkins();
 
@@ -2772,6 +2924,7 @@ void CL_Frame(double time)
 
 			// Fetch results from server
 			CL_ReadPackets();
+			CSQC_Client_SignonFrame();
 
 			TP_UpdateSkins();
 
@@ -2966,6 +3119,9 @@ void CL_Frame(double time)
 void CL_Shutdown (void) 
 {
 	CL_Disconnect();
+	Q_free(cl_visents.list);
+	cl_visents.capacity = 0;
+	PScript_Shutdown();
 	SList_Shutdown();
 	CDAudio_Shutdown();
 	S_Shutdown();
@@ -3226,7 +3382,7 @@ static void AuthUsernameChanged(cvar_t* var, char* value, qbool* cancel)
 
 	Cfg_GetConfigPath(path, sizeof(path), filename);
 
-	auth_token = FS_LoadTempFile(path, &auth_token_length);
+	auth_token = FS_LoadOSPathTempFile(path, &auth_token_length);
 	if (auth_token == 0) {
 		Com_Printf("Unable to load authentication token for '%s'\n", value);
 		*cancel = true;

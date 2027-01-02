@@ -31,6 +31,10 @@ enum { SIDE_SKIN, SIDE_TINT, SIDE_COLOURS, SIDE_TABS };   // a card's tabs, in t
 #define WHO_TABS  32    // TEAMMATES' and ENEMIES' tabs...
 #define WHO_ROW   34    // ...and the open one's switch
 #define WHO_FULLBRIGHT 230   // FULLBRIGHT SKINS, over the enemies' card's end
+#define WHO_LEAGUE 56   // LEAGUE NAME's strip, over the labels (signed in)...
+#define WHO_LEAGUE_GAP 18   // ...under it, and between what's on it
+#define WHO_NICK_PX 20      // ...the name on it, this big...
+#define WHO_NICK_MIN 240    // ...this wide at least (QWL_NICK_MAX's room, near enough)
 
 enum {
 	HIT_WNAME = QWL_HITS_PLAYER, HIT_WTEAM,
@@ -47,9 +51,10 @@ enum {
 	HIT_WARROW0, HIT_WARROW_LAST = HIT_WARROW0 + 3,                  // ...the one before, the one after (by the player)
 	HIT_WSTOP0, HIT_WSTOP_LAST = HIT_WSTOP0 + 2 * WIZ_COLOURS - 1,   // forced shirts...
 	HIT_WSBOT0, HIT_WSBOT_LAST = HIT_WSBOT0 + 2 * WIZ_COLOURS - 1,   // ...and pants
-	HIT_WFULLBRIGHT                                                  // fullbright skins, both cards'
+	HIT_WFULLBRIGHT,                                                 // fullbright skins, both cards'
+	HIT_WLEAGUE                                                      // your league name's EDIT
 };
-typedef char who_hits_fit[(int)HIT_WFULLBRIGHT < (int)QWL_HITS_CONTROLS ? 1 : -1];   // its ids stay under CONTROLS' (qwl_page_setup.h)
+typedef char who_hits_fit[(int)HIT_WLEAGUE < (int)QWL_HITS_CONTROLS ? 1 : -1];   // its ids stay under CONTROLS' (qwl_page_setup.h)
 
 // The cards: a tint (r_*skincolor, "R G B", "" none), a skin (*skin, "" their
 // own) and forced colours (*topcolor / *bottomcolor, -1 their own). With
@@ -544,16 +549,46 @@ static void Draw_Me(qwl_rect_t r, float alpha)
 	              Setup_Get("name")[0] ? Setup_Get("name") : "player");
 }
 
-// PLAYER: YOU, TEAMMATES, ENEMIES side by side, labelled over them: how
-// others see you, how you see the others (fullbright skins there, at its
-// end: both cards').
+// LEAGUE NAME, across r: your name on QWLeague's servers (the account's: your
+// username while you've none), EDIT opening the picker on it.
+static void Draw_League(qwl_rect_t r, const qwl_me_t *me)
+{
+	qwl_text_t k = TLabel(9, COL_ACCENT), e = TLabel(8, COL_FG_DIM), st = TBody(12, COL_FG_2);
+	const char *say = "Your name on every QWLeague server. Saved to your account.";
+	float x = r.x + WHO_PAD, edit_x, say_x, name_w;
+	k.track = e.track = 0.2f;
+	UI_NineSlice(r, 10, UI_Hover() == HIT_WLEAGUE ? "rr-surface-3" : "rr-surface-2", 1.0f);
+	edit_x = r.x + r.w - WHO_PAD - UI_TextWidth(e, "EDIT");
+	say_x = edit_x - WHO_LEAGUE_GAP - UI_TextWidth(st, say);
+	x += UI_TextAt(x, r.y + (r.h - UI_CapHeight(k)) / 2, k, "LEAGUE NAME") + WHO_LEAGUE_GAP;
+	if (say_x - WHO_LEAGUE_GAP - x < WHO_NICK_MIN) say_x = edit_x;   // narrow: the name before the line
+	name_w = say_x - WHO_LEAGUE_GAP - x;
+	if (me->nick[0]) UI_QuakeText(x, r.y + (r.h - WHO_NICK_PX) / 2, WHO_NICK_PX, name_w, me->nick);
+	else UI_TextBox(Rect(x, r.y, name_w, r.h), TName(WHO_NICK_PX, COL_FG_2), HA_LEFT, VA_MIDDLE, me->username);   // (none: the username)
+	if (say_x < edit_x) UI_TextAt(say_x, r.y + (r.h - UI_CapHeight(st)) / 2, st, say);
+	UI_TextAt(edit_x, r.y + (r.h - UI_CapHeight(e)) / 2, e, "EDIT");
+	UI_Region(HIT_WLEAGUE, r);
+}
+
+// PLAYER: your league name over it all (signed in); YOU, TEAMMATES, ENEMIES
+// side by side, labelled over them: how others see you, how you see the
+// others (fullbright skins there, at its end: both cards').
 void Player_Draw(qwl_rect_t r, float dt)
 {
-	qwl_rect_t cards = Rect(r.x, r.y + WHO_TOP, r.w, r.h - WHO_TOP);
-	qwl_rect_t me = RCol(cards, 3, WHO_GAP, 0), team = RCol(cards, 3, WHO_GAP, 1), enemy = RCol(cards, 3, WHO_GAP, 2);
+	const qwl_me_t *who = Me_Now();
+	qwl_rect_t cards, me, team, enemy;
 	float e, old;
 
 	if (wiz_num_skins < 0) Wiz_SidesLoad();   // after a live reload
+	if (who->state == QWL_ME_READY) {
+		e = HeaderIn(2, 0.05f, 0.5f); old = PushAlpha(e);
+		Draw_League(Rect(r.x, r.y, r.w, WHO_LEAGUE), who);
+		PopAlpha(old);
+		r.y += WHO_LEAGUE + WHO_LEAGUE_GAP;
+		r.h -= WHO_LEAGUE + WHO_LEAGUE_GAP;
+	}
+	cards = Rect(r.x, r.y + WHO_TOP, r.w, r.h - WHO_TOP);
+	me = RCol(cards, 3, WHO_GAP, 0); team = RCol(cards, 3, WHO_GAP, 1); enemy = RCol(cards, 3, WHO_GAP, 2);
 
 	e = HeaderIn(3, 0.05f, 0.5f); old = PushAlpha(e);
 	Draw_Label(me.x, r.y + 10, "HOW OTHERS SEE YOU");
@@ -618,6 +653,7 @@ qbool Player_Click(int id)
 {
 	if (id == HIT_WNAME) Glyphs_Open(GLYPHS_NAME, Setup_Get("name"));
 	else if (id == HIT_WTEAM) Glyphs_Open(GLYPHS_TEAM, Setup_Get("team"));
+	else if (id == HIT_WLEAGUE) Glyphs_Open(GLYPHS_LEAGUE, Me_Now()->nick);
 	else if (id >= HIT_WTOP0 && id <= HIT_WTOP_LAST) { Setup_Set("topcolor", va("%d", id - HIT_WTOP0)); Sound_Play(QWL_SND_TICK); }
 	else if (id >= HIT_WBOT0 && id <= HIT_WBOT_LAST) { Setup_Set("bottomcolor", va("%d", id - HIT_WBOT0)); Sound_Play(QWL_SND_TICK); }
 	else if (id >= HIT_WSTAB0 && id <= HIT_WSTAB_LAST) {

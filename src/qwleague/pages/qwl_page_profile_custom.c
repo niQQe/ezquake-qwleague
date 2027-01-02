@@ -1,8 +1,7 @@
 /*
 QWLeague screen — PROFILE: CUSTOMIZATION, your own profile's last tab. Like
 RELICS, the profile's header steps aside and the tab fills the screen. Two
-views on the sub-bar (Overwatch's two: the profile's CUSTOMIZATION, a hero's
-loadout):
+views on the sub-bar:
 
   PROFILE  your card: the kinds down the left (PORTRAITS, COVERS, FRAMES,
            how many you own), your card under them as it'd look, the item on
@@ -13,6 +12,7 @@ loadout):
            part worn in it), and the open slot's parts listed beside them;
            him in the middle (drag him round; a double-click faces him back)
            with EQUIP at his feet; the part on show named on the right.
+           Hidden for now (CU_VIEWS_ON): the sub-bar with it, PROFILE alone.
 
 The item on show is the one picked, else the one worn. One picked is only
 tried on until EQUIP keeps it.
@@ -49,25 +49,31 @@ static const char *const cu_kind_none[CU_KINDS] = { "DEFAULT PORTRAIT", "DEFAULT
 // AVATARS' first five). Item index i (CuItem): these first, then the catalog.
 #define CU_STARTERS 5
 static const qwl_item_t cu_starters[CU_STARTERS] = {
-	{ "default-1", "Recruit 1", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-2", "Recruit 2", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-3", "Recruit 3", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-4", "Recruit 4", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
-	{ "default-5", "Recruit 5", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0 },
+	{ "default-1", "Recruit 1", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-2", "Recruit 2", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-3", "Recruit 3", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-4", "Recruit 4", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
+	{ "default-5", "Recruit 5", QWL_KIND_AVATAR, "", 0, 0, -1, 0, 0, 0, 0 },
 };
 #define CU_ITEMS (CU_STARTERS + QWL_CATALOG_COUNT)
 
-// A kind's groups, as the Shop sorts them (a tier, or the beta-era covers:
-// starter, the free ones, or not); its list ends at the first without a label.
-#define CU_GROUPS 5   // a kind's groups at most
-typedef struct { const char *label, *tier; int legacy, starter; } qwl_cu_group_t;
+// A kind's groups, as the Shop sorts them (a tier, a season, the beta-era covers, or
+// the starter portraits or not); its list ends at the first without a label.
+#define CU_GROUPS 4   // a kind's groups at most
+typedef struct { const char *label, *tier; int legacy, season, starter; } qwl_cu_group_t;   // (-1: either, any)
 static const qwl_cu_group_t cu_groups[CU_KINDS][CU_GROUPS + 1] = {
-	{ { "STARTER", NULL, -1, 1 }, { "SEASON 1", NULL, -1, 0 } },
-	{ { "DEFAULT", NULL, 1, 1 }, { "PREMIUM", "premium", 0, -1 }, { "LIVING", "living", 0, -1 }, { "STATIC", "static", 0, -1 }, { "LEGACY", NULL, 1, 0 } },
-	{ { "SIGNATURE", "signature", -1, -1 }, { "STANDARD", "standard", -1, -1 }, { "BASIC", "basic", -1, -1 } },
+	{ { "STARTER", NULL, -1, -1, 1 }, { "SEASON 1", NULL, -1, -1, 0 } },
+	{ { "PREMIUM", "premium", 0, -1, -1 }, { "LIVING", "living", 0, -1, -1 }, { "STATIC", "static", 0, -1, -1 },
+	  { "LEGACY", NULL, 1, -1, -1 } },
+	{ { "SEASON 2", NULL, -1, 2, -1 }, { "SEASON 1", NULL, -1, 1, -1 } },
 };
 
 #define CU_TILES 128
+
+// The views offered, the first this many: HERO is hidden for now (2, CU_VIEWS,
+// brings it back). One alone has no sub-bar: the tab starts under the top bar.
+#define CU_VIEWS_ON 1
+#define CU_TOP ((CU_VIEWS_ON > 1 ? SUBNAV_BOTTOM : BAR_H) + CU_EDGE)
 
 static const char *const cu_view_names[CU_VIEWS] = { [CU_VIEW_PROFILE] = "PROFILE", [CU_VIEW_HERO] = "HERO" };
 
@@ -133,6 +139,7 @@ static int CuSlotCount(int s, qbool ready)
 void Customization_Prefetch(void)
 {
 	int i;
+	if (CU_VIEWS_ON <= CU_VIEW_HERO) return;
 	UI_PreloadModel(QWL_HERO_MODEL);
 	for (i = 0; i < HERO_PARTS; i++) if (hero_parts[i].preview) UI_PreloadModel(hero_parts[i].preview);
 }
@@ -142,38 +149,24 @@ static const qwl_item_t *CuItem(int i)
 	return i < CU_STARTERS ? &cu_starters[i] : &qwl_catalog[i - CU_STARTERS];
 }
 
-// The career wins a beta-era cover is yours at (cover-N): 0 the free
-// starters, -1 not one. Must match the server's _cover_required_wins
-// (backend/api/app/config.py), which grants them.
-static int CuCoverWins(const qwl_item_t *it)
-{
-	static const int ordinary[4] = { 15, 40, 85, 150 };
-	int n;
-	if (it->kind != QWL_KIND_COVER || !it->legacy || strncmp(it->id, "cover-", 6)) return -1;
-	n = atoi(it->id + 6);
-	if (n >= 1 && n <= 12) return 0;
-	if (n >= 29 && n <= 36) return ordinary[(n - 29) / 2];
-	if (n >= 13 && n <= 28) return n <= 15 ? 190 : n <= 18 ? 235 : n <= 22 ? 285 : n <= 25 ? 340 : 400;
-	if (n >= 37 && n <= 52) return 500;
-	return -1;
-}
-
 static qbool CuInGroup(const qwl_item_t *it, const qwl_cu_group_t *g)
 {
-	if (g->legacy >= 0 && it->legacy != g->legacy) return false;
-	if (g->starter >= 0 && (it->kind == QWL_KIND_COVER ? CuCoverWins(it) == 0 : !strncmp(it->id, "default-", 8)) != g->starter) return false;
+	int starter = strncmp(it->id, "default-", 8) == 0;
+	if (g->legacy >= 0 && (it->season == 0) != g->legacy) return false;
+	if (g->season >= 0 && it->season != g->season) return false;
+	if (g->starter >= 0 && starter != g->starter) return false;
 	return !g->tier || !strcmp(it->tier, g->tier);
 }
 
 // What's theirs, made again only when who's signed in changes (what they
-// wear, their wins) or what they own comes back: an item's yours bought, a
-// starter, a beta-era cover your wins have earned, or worn (whatever the rest
-// says).
+// wear) or what they own comes back: an item's yours bought (the beta-era
+// covers too: shop stock since 2026-11-26, the ones won before granted by the
+// server), a starter portrait, or worn (whatever the rest says).
 static void CuRefresh(void)
 {
 	const qwl_me_t *me = Me_Now();
 	int gen = QWL_API_OwnedGen(), i, k, g;
-	qbool same = me->career_wins == cu_me.career_wins && !strcmp(me->avatar_id, cu_me.avatar_id)
+	qbool same = !strcmp(me->avatar_id, cu_me.avatar_id)
 	             && !strcmp(me->cover_id, cu_me.cover_id) && !strcmp(me->frame_id, cu_me.frame_id);
 	if (same && gen == cu_own_gen) return;
 	cu_me = *me;
@@ -183,9 +176,8 @@ static void CuRefresh(void)
 	for (k = 0; k < CU_KINDS; k++) cu_worn_i[k] = -1;
 	for (i = 0; i < CU_ITEMS; i++) {
 		const qwl_item_t *it = CuItem(i);
-		int need = CuCoverWins(it);
 		qbool worn = Item_WornBy(&cu_me, it);
-		cu_own[i] = (need >= 0 && cu_me.career_wins >= need) || worn || QWL_API_Owns(it->id);
+		cu_own[i] = worn || QWL_API_Owns(it->id);
 		for (k = 0; k < CU_KINDS; k++) {
 			if (it->kind != cu_kinds[k]) continue;
 			cu_own_n[k] += cu_own[i];
@@ -226,7 +218,7 @@ void Customization_Enter(void)
 
 const char *Customization_ViewLabel(int i)
 {
-	return i >= 0 && i < CU_VIEWS ? cu_view_names[i] : NULL;
+	return CU_VIEWS_ON > 1 && i >= 0 && i < CU_VIEWS_ON ? cu_view_names[i] : NULL;
 }
 
 int Customization_View(void)
@@ -236,7 +228,7 @@ int Customization_View(void)
 
 void Customization_SetView(int v)
 {
-	v = bound(0, v, CU_VIEWS - 1);
+	v = bound(0, v, CU_VIEWS_ON - 1);
 	if (v != cu_view) {
 		cu_view = v;
 		cu_t0 = cu_list_t0 = UI_Now();
@@ -452,7 +444,7 @@ static void Draw_CuPartInfo(float right, float y)
 
 static void Draw_CuHero(float dt)
 {
-	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = SUBNAV_BOTTOM + CU_EDGE, bottom = PAGE_BOTTOM - CU_EDGE;
+	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = CU_TOP, bottom = PAGE_BOTTOM - CU_EDGE;
 	float foot = bottom - CU_EQUIP_H - WP(30), hh = foot - SUBNAV_BOTTOM - WP(14);
 	float list_r = x0 + CU_SLOT + 2 * CU_RAIL_PAD + WP(8) + CU_LIST_W, cx = (list_r + right - WP(300)) / 2;
 	float e = CuIn(cu_t0, 1);
@@ -622,7 +614,7 @@ static void Draw_CuPreview(float x, float top, float bottom, const qwl_card_t *w
 // Shop's button, its tiles.
 static void Draw_CuProfile(const qwl_card_t *wear, float dt)
 {
-	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = SUBNAV_BOTTOM + CU_EDGE, bottom = PAGE_BOTTOM - CU_EDGE;
+	float x0 = SUBNAV_X, right = CW - SUBNAV_X, top = CU_TOP, bottom = PAGE_BOTTOM - CU_EDGE;
 	qwl_rect_t grid = Rect(x0 + CU_KIND_W + CU_COL_GAP, top, right - (x0 + CU_KIND_W + CU_COL_GAP), bottom - top);
 	qwl_rect_t area;
 	qwl_text_t hd = THead(WP(22), COL_WHITE), sub = TLabel(WP(10), COL_FG_DIM);
@@ -668,7 +660,7 @@ static void Draw_CuProfile(const qwl_card_t *wear, float dt)
 // shows (the picked item already on it: Draw_Profile).
 void Draw_Customization(const qwl_card_t *wear, float dt)
 {
-	cu_view = bound(0, cu_view, CU_VIEWS - 1);   // (values kept from before a live reload may be past them)
+	cu_view = bound(0, cu_view, CU_VIEWS_ON - 1);   // (values kept from before a live reload may be past them)
 	cu_kind = bound(0, cu_kind, CU_KINDS - 1);
 	cu_slot = bound(0, cu_slot, HERO_SLOTS - 1);
 	if (cu_sel >= CU_ITEMS) cu_sel = -1;

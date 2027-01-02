@@ -1,6 +1,6 @@
 /*
 QWLeague match — 7. the series over, after its summary: the progression (the
-web's MatchMasteryScreen, laid out after Overwatch's hero progression). The
+web's MatchMasteryScreen). The
 summary's top left's mode and word stay where they were (Victory_Word; its
 series goes with the summary); under them, on the ground itself (no panels:
 a section's name over it, a hairline down its left), CAREER — its families one under another,

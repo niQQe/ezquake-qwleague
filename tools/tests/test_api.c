@@ -19,6 +19,7 @@ read as none, a cut answer refused).
 #include "../../src/qwleague/engine/api/qwl_api_pings.c"   // (its parser is static: reached from here; run.sh's APISRC leaves it out)
 
 #include <SDL_timer.h>
+#include <limits.h>
 
 static json_t *Fixture(const char *name)
 {
@@ -88,7 +89,8 @@ static void Lists(void)
 
 	GET(QWL_API_Seasons(&seasons));
 	READY(seasons);
-	CHECK(seasons.count == Len("seasons", "items", QWL_SEASONS_MAX));
+	CHECK(seasons.count == Len("seasons", "items", QWL_SEASONS_MAX) && seasons.count > 0);
+	CHECK_STR(seasons.items[0].name, First("seasons", "items", "name"));   // ("Season 1", its number 5)
 
 	GET(QWL_API_Clans("4on4", &clans));
 	READY(clans);
@@ -116,6 +118,8 @@ static void Lists(void)
 	GET(QWL_API_Upcoming(&up));
 	READY(up);
 	CHECK(up.count == Len("upcoming", "items", QWL_UP_MAX));
+	CHECK(up.items[0].kind == QWL_UP_OFFICIAL && up.items[0].id == 127);   // (an official's fixture, its clans by id: the overlap's yours)
+	CHECK(up.items[0].side[0].clan_id == 19 && up.items[0].side[0].user_id == 0);
 
 	GET(QWL_API_Changes(&changes));
 	READY(changes);
@@ -128,6 +132,42 @@ static void Lists(void)
 	GET(QWL_API_FindPlayers("be", &find));
 	READY(find);
 	CHECK(find.count == Len("find", "items", QWL_FIND_MAX));
+}
+
+// Relic it against its row e of the fixture: its name, rarity and light as
+// sent, and its trophy (a model's, else a flat one's, else none) with its id,
+// key and every file's size and hash.
+static void Trophy(json_t *e, const qwl_relic_t *it)
+{
+	static const char *const rarity_names[] = { "", "rare", "epic", "legendary" };   // qwl_relic_rarity_t's order
+	const char *name = json_string_value(json_object_get(e, "name")), *rarity = json_string_value(json_object_get(e, "rarity"));
+	const char *light = json_string_value(json_object_get(e, "light"));
+	json_t *model = json_object_get(e, "model"), *pic = json_object_get(e, "picture"), *o = model ? model : pic;
+	int i;
+	CHECK_STR(it->name, name ? name : "");
+	CHECK(!strcmp(rarity_names[it->rarity], rarity ? rarity : ""));
+	CHECK(it->light == (light ? (int)strtol(light + 1, NULL, 16) : -1));
+	CHECK(it->trophy.kind == (model ? QWL_TROPHY_MODEL : pic ? QWL_TROPHY_PICTURE : QWL_TROPHY_NONE));
+	if (!o) return;
+	CHECK(it->trophy.id == QWLA_JInt(o, "id"));
+	CHECK_STR(it->trophy.key, json_string_value(json_object_get(o, "key")));
+	CHECK(it->trophy.count == (model ? QWL_TROPHY_FILES : 1));
+	for (i = 0; i < it->trophy.count; i++) {
+		json_t *f = json_object_get(json_object_get(o, "files"), it->trophy.files[i].name);
+		CHECK(f && it->trophy.files[i].bytes == QWLA_JInt(f, "bytes"));
+		CHECK_STR(it->trophy.files[i].sha256, json_string_value(json_object_get(f, "sha256")));
+	}
+}
+
+// The fixture's relics against the JSON itself, each with its trophy.
+static void Trophies(const qwl_relics_t *r)
+{
+	json_t *f = Fixture("relics"), *e;
+	size_t i;
+	json_array_foreach(json_object_get(f, "items"), i, e) {
+		if ((int)i < r->count) Trophy(e, &r->items[i]);
+	}
+	json_decref(f);
 }
 
 static void Player(void)
@@ -150,9 +190,146 @@ static void Player(void)
 	GET(QWL_API_Relics(who, &relics));
 	READY(relics);
 	CHECK(relics.count == Len("relics", "items", QWL_RELICS_MAX));
+	Trophies(&relics);
 	GET(QWL_API_ProfileSeasonMatches(who, 5, &pm));
 	READY(pm);
 	CHECK(pm.count == Len("user_matches", "items", QWL_SEASON_MATCHES));
+}
+
+// Every request answered with s.
+static void Answer(const char *s)
+{
+	Fake_Answer(s, strlen(s));
+}
+
+#define SHA64 "9b130392ca16dc8f212d673f6d25c8dcf7bce684743411a44733943b8b8a6d18"
+// A relic whose flat trophy has this id, key, size and hash.
+#define RELIC(id, key, bytes, sha) "{\"items\":[{\"relic_id\":\"gold-medal\",\"light\":\"#12345g\",\"rarity\":\"mythic\"," \
+	"\"picture\":{\"id\":" id ",\"key\":\"" key "\",\"files\":{\"still.png\":{\"bytes\":" bytes ",\"sha256\":\"" sha "\"}}}}]}"
+
+// A trophy is fetched by its id, key, sizes and hashes, and kept in a folder
+// its key names: any of them not what it should be and there's no trophy, the
+// relic hanging as its medal; nor a light or a rarity that isn't one.
+static void TrophyHostile(void)
+{
+	static const struct { const char *answer; qbool taken; } cases[] = {
+		{ RELIC("7", "0123456789abcdef", "100", SHA64), true },
+		{ RELIC("0", "0123456789abcdef", "100", SHA64), false },
+		{ RELIC("\"7\"", "0123456789abcdef", "100", SHA64), false },
+		{ RELIC("7", "../../../qwl.cfg", "100", SHA64), false },
+		{ RELIC("7", "0123456789ABCDEF", "100", SHA64), false },
+		{ RELIC("7", "0123456789abcde", "100", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "0", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "3145729", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "-1", SHA64), false },
+		{ RELIC("7", "0123456789abcdef", "100", "9b13"), false },
+		{ "{\"items\":[{\"relic_id\":\"gold-medal\",\"model\":{\"id\":7,\"key\":\"0123456789abcdef\",\"files\":"
+		  "{\"trophy.md3\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"}}}}]}", false },   // (its maps missing)
+	};
+	static const char whole_model[] = "{\"items\":[{\"relic_id\":\"gold-medal\",\"model\":{\"id\":7,\"key\":\"0123456789abcdef\","
+		"\"files\":{\"trophy.md3\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"},\"trophy.jpg\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"},"
+		"\"trophy_norm.png\":{\"bytes\":25165824,\"sha256\":\"" SHA64 "\"},\"trophy_spec.jpg\":{\"bytes\":100,\"sha256\":\"" SHA64 "\"}}}}]}";
+	static qwl_relics_t relics;
+	char who[32];
+	int i;
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+		snprintf(who, sizeof(who), "trophy%d", i);
+		Answer(cases[i].answer);
+		GET(QWL_API_Relics(who, &relics));
+		READY(relics);
+		CHECK(relics.count == 1 && relics.items[0].light == -1 && relics.items[0].rarity == QWL_RELIC_UNSET);
+		CHECK((relics.items[0].trophy.kind == QWL_TROPHY_PICTURE) == cases[i].taken);
+		CHECK((relics.items[0].trophy.kind == QWL_TROPHY_NONE) != cases[i].taken);
+	}
+	Answer(whole_model);   // a model's four files, its normal map at its cap: taken whole
+	GET(QWL_API_Relics("trophy-model", &relics));
+	READY(relics);
+	CHECK(relics.items[0].trophy.kind == QWL_TROPHY_MODEL && relics.items[0].trophy.count == QWL_TROPHY_FILES);
+	CHECK_STR(relics.items[0].trophy.files[2].name, "trophy_norm.png");
+	CHECK(relics.items[0].trophy.files[2].bytes == 25165824);
+}
+
+// A career's counts as the stats tab divides by them: one below zero held at
+// 0 (INT_MIN / -1 traps), a damage per death that isn't a number an int can
+// hold none said; sane ones as sent.
+static void CareerHostile(void)
+{
+	static qwl_career_t career;
+	Answer("{\"deaths\":-1,\"dmg_taken\":-2147483648,\"avg_taken_to_die\":1e30}");
+	GET(QWL_API_Career("hostile", "1on1", 0, QWL_GT_SOLO, &career));
+	READY(career);
+	CHECK(career.deaths == 0 && career.dmg_taken == 0 && career.avg_taken_to_die < 0);
+	Answer("{\"deaths\":7,\"dmg_taken\":700,\"avg_taken_to_die\":123.5}");
+	GET(QWL_API_Career("sane", "1on1", 0, QWL_GT_SOLO, &career));
+	READY(career);
+	CHECK(career.deaths == 7 && career.dmg_taken == 700 && career.avg_taken_to_die > 123 && career.avg_taken_to_die < 124);
+	Fake_Answer(NULL, 0);
+}
+
+// A tournament fixture's round held to 0..64 (the event page walks its group
+// rounds up to the highest, every frame).
+static void TFixRounds(void)
+{
+	static qwl_tfixes_t fx;
+	Answer("{\"items\":[{\"id\":1,\"stage\":\"group\",\"round\":2147483647},{\"id\":2,\"stage\":\"group\",\"round\":-5},"
+	       "{\"id\":3,\"stage\":\"group\",\"round\":3}]}");
+	GET(QWL_API_TFixtures("rounds", &fx));
+	READY(fx);
+	CHECK(fx.count == 3 && fx.items[0].round == 64 && fx.items[1].round == 0 && fx.items[2].round == 3);
+	Fake_Answer(NULL, 0);
+}
+
+// A tournament's slug as long as the tournament list holds (63 characters):
+// whole wherever another answer names it (a cut one 404s).
+static void LongSlug(void)
+{
+	static qwl_cupcoming_t up;
+	static const char slug[] = "the-quakeworld-winter-championship-twenty-twenty-seven-division";
+	char body[256];
+	CHECK(sizeof(slug) == sizeof(((qwl_tourn_t *)0)->slug) && sizeof(up.items[0].tslug) == sizeof(slug));
+	CHECK(snprintf(body, sizeof(body), "{\"items\":[{\"type\":\"official\",\"fixture_id\":5,\"tournament\":{\"slug\":\"%s\"}}]}", slug)
+	      < (int)sizeof(body));
+	Answer(body);
+	GET(QWL_API_ClanUpcoming(9901, &up));
+	READY(up);
+	CHECK(up.count == 1);
+	CHECK_STR(up.items[0].tslug, slug);
+	Fake_Answer(NULL, 0);
+}
+
+// A player still in placement, as each read says it: a ladder row unranked
+// (its points unsent: none), a mode played but unplaced (no points: not
+// placed), a report's player whose series was their last placement game.
+static void Placement(void)
+{
+	static const char ladder[] = "{\"total\":2,\"items\":[{\"username\":\"a\",\"ranked\":true,\"elo\":1500},"
+	                             "{\"username\":\"b\",\"ranked\":false,\"elo\":null}]}";
+	static const char stats[] = "{\"modes\":{\"1on1\":{\"elo\":null,\"played\":true,\"wins\":2,\"losses\":0},"
+	                            "\"aim\":{\"elo\":1600,\"played\":true,\"wins\":6,\"losses\":1},\"2on2\":{\"elo\":1500,\"played\":false}}}";
+	static const char report[] = "{\"id\":9101,\"mode\":\"1on1\",\"players\":["
+	                             "{\"name\":\"a\",\"ranked\":false,\"placement_complete\":true,\"elo_before\":1500,\"elo_after\":1620},"
+	                             "{\"name\":\"b\",\"ranked\":true,\"elo_before\":1400,\"elo_after\":1380}]}";
+	static qwl_ladder_t lad;
+	static qwl_pseason_t ps;
+	static qwl_matchrep_t rep;
+
+	Fake_Answer(ladder, sizeof(ladder) - 1);
+	GET(QWL_API_Ladder("aim", "eu", 9101, &lad));
+	Fake_Answer(stats, sizeof(stats) - 1);
+	GET(QWL_API_ProfileSeason("placement", 9101, &ps));
+	Fake_Answer(report, sizeof(report) - 1);
+	GET(QWL_API_MatchReport(9101, &rep));
+	Fake_Answer(NULL, 0);
+
+	READY(lad);
+	CHECK(lad.count == 2 && lad.rows[0].ranked && lad.rows[0].elo == 1500 && !lad.rows[1].ranked && lad.rows[1].elo == 0);
+	READY(ps);
+	CHECK(ps.modes[0].played && !ps.modes[0].placed && ps.modes[0].wins == 2);   // 1on1: in placement
+	CHECK(ps.modes[1].played && ps.modes[1].placed && ps.modes[1].elo == 1600);   // aim: placed
+	CHECK(!ps.modes[2].played && !ps.modes[2].placed);                            // 2on2: not played (its default elo no rank)
+	READY(rep);
+	CHECK(rep.player_count == 2 && !rep.players[0].ranked && rep.players[0].placement_done);
+	CHECK(rep.players[1].ranked && !rep.players[1].placement_done);
 }
 
 // A pick that can't be played (json, served for session id) parsed as none:
@@ -177,7 +354,9 @@ static void Highlights(void)
 	READY(hl);
 	CHECK(hl.final == json_is_true(json_object_get(r, "final")));
 	CHECK(hl.potg == json_is_object(p));
+	CHECK(hl.report_id == 5562);   // (its last map's match)
 	if (hl.potg) {
+		CHECK(hl.user_id == QWLA_JInt(p, "user_id"));
 		CHECK(hl.match_id == (int)json_integer_value(json_object_get(p, "match_id")));
 		CHECK(!strcmp(hl.demo_url, json_string_value(json_object_get(p, "demo_url"))));
 		CHECK(!strcmp(hl.player, json_string_value(json_object_get(h, "player"))));
@@ -231,6 +410,45 @@ static void GameTypes(void)
 	CHECK(f.items[0].type == QWL_GT_QP && f.items[1].type == QWL_GT_QP && f.items[2].type == QWL_GT_QP);
 	CHECK(f.items[3].type == QWL_GT_TEAM && f.items[4].type == QWL_GT_TOURNEY && f.items[5].type == QWL_GT_PRAC);
 	CHECK(f.items[6].type == QWL_GT_SOLO);
+}
+
+// A tournament game's stage, as the web's stageLabel names it (MatchCard /
+// ActiveGameCard): a single bracket's rounds counted back from its last, a
+// double bracket's by name (bracketLabels.ts), the division before it, the
+// final told (a live game's: Events, its fixture's).
+static void TourneyStages(void)
+{
+	static qwl_feed_t f;
+	static const char feed[] = "{\"total\":9,\"items\":["
+		"{\"id\":1,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3}},"
+		"{\"id\":2,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":2,\"playoff_rounds\":3,\"division\":\"Division 1\"}},"
+		"{\"id\":3,\"tournament\":{\"name\":\"Cup\",\"stage\":\"group\",\"round\":4,\"division\":\"Division 2\"}},"
+		"{\"id\":4,\"tournament\":{\"name\":\"Cup\",\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3,\"bracket_note\":\"third_place\"}},"
+		"{\"id\":5,\"tournament\":{\"stage\":\"playoff\",\"round\":4,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"grand_final\"}},"
+		"{\"id\":6,\"tournament\":{\"stage\":\"playoff\",\"round\":4,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"lower\"}},"
+		"{\"id\":7,\"tournament\":{\"stage\":\"playoff\",\"round\":2,\"playoff_rounds\":3,\"bracket_type\":\"double\",\"bracket_note\":\"lower\"}},"
+		"{\"id\":8,\"tournament\":{\"stage\":\"playoff\",\"round\":3,\"playoff_rounds\":3,\"bracket_type\":\"double\"}},"
+		"{\"id\":9,\"tournament\":{\"stage\":\"group\",\"division\":\"Division 1\",\"bracket_note\":\"grand_final_reset\"}}]}";
+	Fake_Answer(feed, strlen(feed));
+	GET(QWL_API_Feed("", "", QWL_GT_TOURNEY, 0, &f));
+	READY(f);
+	CHECK(f.count == 9);
+	CHECK_STR(f.items[0].stage, "FINAL");
+	CHECK(f.items[0].final);
+	CHECK_STR(f.items[1].stage, "Division 1 - SEMIFINAL");
+	CHECK(!f.items[1].final);
+	CHECK_STR(f.items[2].stage, "Division 2 - GROUP - ROUND 4");
+	CHECK_STR(f.items[3].stage, "THIRD PLACE");
+	CHECK(!f.items[3].final);                                        // (the last round, but not the title)
+	CHECK_STR(f.items[4].stage, "GRAND FINAL");
+	CHECK(f.items[4].final);
+	CHECK_STR(f.items[5].stage, "LOWER FINAL");                     // (2(k - 1) lower rounds: 4 for 3 upper)
+	CHECK_STR(f.items[6].stage, "LOWER ROUND 2");
+	CHECK_STR(f.items[7].stage, "UPPER FINAL");
+	CHECK(!f.items[7].final);                                        // (a double bracket's: the grand final decides it)
+	CHECK_STR(f.items[8].stage, "Division 1 - GRAND FINAL RESET");
+	CHECK(f.items[8].final);
+	Fake_Answer(NULL, 0);
 }
 
 // Who's searching: each pool's own — the ladder's 4on4 (5 on its continent),
@@ -288,10 +506,18 @@ static void Events(void)
 	CHECK_STR(sachs.items[0].id, First("session_achievements", "items", "achievement_id"));
 	MatchQuick();
 	GameTypes();
+	TourneyStages();
 	Highlights();
 	GET(QWL_API_Tournament("t", &td));
 	READY(td);
 	CHECK(td.div_count == Len("tournament", "divisions", QWL_TDIV_MAX));
+	{   // a pool past the table: kept to it, and said (QWL_TableFull)
+		int full = qwl_test_table_full;
+		Answer("{\"map_pool\":[\"m1\",\"m2\",\"m3\",\"m4\",\"m5\",\"m6\",\"m7\",\"m8\",\"m9\"]}");
+		GET(QWL_API_Tournament("pool9", &td));
+		CHECK(td.map_count == QWL_TPOOL_MAX && qwl_test_table_full > full);
+		Fake_Answer(NULL, 0);
+	}
 	GET(QWL_API_TStandings("t", td.div_count ? td.divs[0].id : 0, &st));
 	READY(st);
 	CHECK(st.count == Len("standings", "standings", QWL_TTEAM_MAX));
@@ -303,10 +529,28 @@ static void Events(void)
 	GET(QWL_API_TTeams("t", &tt));
 	READY(tt);
 	CHECK(tt.count == Len("teams", "items", QWL_TTEAM_MAX));
+	{   // each team's captain is the one its clan names
+		json_t *r = Fixture("teams"), *t;
+		size_t i;
+		json_array_foreach(json_object_get(r, "items"), i, t) {
+			int who = QWLA_JInt(json_object_get(t, "clan"), "captain_id"), c = tt.teams[i].captain;
+			CHECK(c >= 0 && c < tt.teams[i].roster_n && QWLA_JInt(json_array_get(json_object_get(t, "roster"), c), "user_id") == who);
+		}
+		json_decref(r);
+		Answer("{\"items\":[{\"clan\":null,\"player\":{\"username\":\"a\"},\"roster\":[{\"user_id\":0,\"username\":\"a\"}]}]}");
+		GET(QWL_API_TTeams("solo", &tt));
+		CHECK(tt.count == 1 && tt.teams[0].roster_n == 1 && tt.teams[0].captain == -1);   // (1on1: none)
+		Fake_Answer(NULL, 0);
+	}
 	GET(QWL_API_ClanDetail("4on4", "c", &clan));
 	READY(clan);
 	GET(QWL_API_Season(&season));
 	READY(season);
+	{   // how many games a season's placement is: the fixture's (said beside the season, not in it)
+		json_t *r = Fixture("season");
+		CHECK(season.placement_games == (int)json_integer_value(json_object_get(r, "placement_games")) && season.placement_games > 0);
+		json_decref(r);
+	}
 	GET(QWL_API_SeasonMaps(&smaps));
 	READY(smaps);
 	GET(QWL_API_QueueStats(&qs));
@@ -315,6 +559,45 @@ static void Events(void)
 	GET(QWL_API_SystemMessage(&sys));
 	READY(sys);
 	CHECK(sys.text[0] == '\0');   // (none up: the fixture's message is null)
+}
+
+// The shop's prices (GET /api/shop/packs' catalog) over the mirror's: the
+// mirror's till the list is in, and for an item it doesn't price (or prices
+// with something that isn't a whole number in range).
+static void ShopPrices(void)
+{
+	CHECK(QWL_API_Price("cover-7", 1) == 1 && QWL_API_OnSale("cover-7"));
+	GET(QWL_API_Price("cover-7", 1));
+	CHECK(QWL_API_Price("cover-7", 1) == 3500 && QWL_API_Price("frame-volt", 1) == 12000 && QWL_API_Price("avatar-12", 1) == 2000);
+	CHECK(QWL_API_Price("cover-8", 1) == 1 && QWL_API_Price("cover-bad", 1) == 1 && QWL_API_Price("cover-neg", 1) == 1);
+	CHECK(QWL_API_Price("cover-huge", 1) == 1 && QWL_API_Price("cover-an-id-far-too-long-for-any-item-there-is", 1) == 1);
+	CHECK(QWL_API_Price(NULL, 7) == 7);
+	CHECK(QWL_API_OnSale("cover-7") && QWL_API_OnSale("avatar-12"));
+	CHECK(!QWL_API_OnSale("frame-volt") && !QWL_API_OnSale("cover-8") && !QWL_API_OnSale(NULL));   // retired; not on the list
+}
+
+// A purchase's answer is in the account's snapshot at once (owned, the
+// balance after), before the refetch it asks for lands: BUY isn't offered
+// again meanwhile. A failed one changes nothing.
+static void ShopBought(void)
+{
+	static const char bought[] = "{\"ok\":true,\"cosmetic_id\":\"cover-8\",\"kind\":\"cover\",\"price\":3500,\"runes\":120}";
+	Answer(bought);
+	Fake_AnswerStatus(402);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(!QWL_API_Owns("cover-8") && QWL_API_Runes() == 350);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch it asked for: the fixture's again)
+	Answer(bought);
+	QWL_API_Buy("cover-8");
+	Fake_Drain();
+	CHECK(QWL_API_Action(NULL, 0) == QWL_ACT_OK);
+	CHECK(QWL_API_Owns("cover-8") && QWL_API_Owns("cover-7") && QWL_API_Runes() == 120);
+	QWL_API_ActionClear();
+	Fake_Answer(NULL, 0);
+	Fake_Drain();   // (the refetch asked for: the fixture's again)
 }
 
 // A match's payout (GET /api/shop/reward/<id>) against its fixture; what isn't
@@ -389,8 +672,11 @@ static void Rules(void)
 	CHECK_STR(lives.items[0].qtv, "3@qtv.qwleague.com:28000");
 	CHECK_STR(lives.items[1].qtv, "");                              // "evil;quit": no broadcast, never a command
 	CHECK(lives.items[0].map_winner[0] == 1 && lives.items[0].map_winner[1] == 0);   // 7: none
+	CHECK(lives.items[0].map_match[0] == 4752 && lives.items[0].map_match[1] == 0);   // (null: its stats not in yet)
 	CHECK(lives.items[1].fixed && lives.items[1].tournament);
 	CHECK_STR(lives.items[1].clan[0].name, "One");
+	CHECK_STR(lives.items[1].stage, "Division 1 - FINAL");          // (a fixture's place in its event, as the feed's)
+	CHECK(lives.items[1].final);
 
 	GET(QWL_API_Friends(&fr));
 	READY(fr);
@@ -408,6 +694,8 @@ static void Rules(void)
 	GET(QWL_API_Runes());
 	CHECK(QWL_API_Runes() == 350);
 	CHECK(QWL_API_Owns("cover-7") && !QWL_API_Owns("cover-8"));
+	ShopPrices();
+	ShopBought();
 	Reward();
 
 	// a cut answer: refused (FAILED), never half a snapshot
@@ -434,6 +722,10 @@ static void PingTargets(void)
 		"{\"region\":\"pl\",\"host\":\"warsaw.qwleague.com:30000\",\"port\":30000},"
 		"{\"region\":\"fi\",\"host\":\"a-host-name-far-too-long-for-the-table-that-cut-would-be-another-host.example\",\"port\":30000},"
 		"{\"region\":\"a-region-too-long-to-fit\",\"host\":\"ok.example\",\"port\":30000}]}";
+	static const char prox[] = "{\"targets\":[{\"region\":\"se\",\"host\":\"se.example\",\"port\":30000}],"
+		"\"proxies\":[{\"proxy_id\":3,\"host\":\"lomma.example\",\"port\":30000,\"label\":\"Lomma\"},"
+		"{\"proxy_id\":0,\"host\":\"x.example\",\"port\":1},{\"proxy_id\":\"4\",\"host\":\"y.example\",\"port\":1},"
+		"{\"proxy_id\":5,\"host\":\"a;b\",\"port\":1}]}";
 	static qwla_ping_target_t t[QWL_PINGS];
 	json_t *r = Fixture("ping_targets"), *many;
 	int n, i, full = qwl_test_table_full;
@@ -449,6 +741,12 @@ static void PingTargets(void)
 	CHECK(n == 1);
 	CHECK_STR(t[0].region, "pt");
 	CHECK_STR(t[0].to.host, "1.2.3.4");
+	json_decref(r);
+
+	r = json_loads(prox, 0, NULL);   // the servers, then the proxies (an id 1.., an address that's one)
+	n = Parse_Targets(r, t, QWL_PINGS);
+	CHECK(n == 2 && !t[0].proxy_id && t[1].proxy_id == 3 && !t[1].region[0]);
+	CHECK_STR(t[1].to.host, "lomma.example");
 	json_decref(r);
 
 	many = json_pack("{s:[]}", "targets");
@@ -488,12 +786,6 @@ static void Me(void)
 	CHECK(me.ping_cap_ms == QWL_PING_CAP_DEFAULT && me.elo == 0 && me.career_wins == -3);
 	CHECK(!QWLA_ParseMe("{\"detail\":\"Not authenticated\"}", &me) && me.career_wins == -3);
 	CHECK(!QWLA_ParseMe("{\"username\":", &me));
-}
-
-// Every request answered with s.
-static void Answer(const char *s)
-{
-	Fake_Answer(s, strlen(s));
 }
 
 // A `dm` event's data as the stream brings it.
@@ -657,6 +949,283 @@ static void Chat(void)
 	qwla_me.id = 0;
 }
 
+// A `lobby_chat` event's data as the stream brings it.
+static void Said(int session_id, int from, int side, qbool team, const char *text, const char *client_id)
+{
+	json_t *o = json_pack("{s:s, s:i, s:{s:i, s:s}, s:i, s:b, s:s, s:f, s:s}", "id", "m", "session_id", session_id,
+	                      "from", "id", from, "name", "Player", "side", side, "team", team, "text", text, "ts", 1.0, "client_id", client_id);
+	char *data = o ? json_dumps(o, JSON_COMPACT) : NULL;
+	CHECK(data != NULL);
+	if (data) QWLA_RoomEvent(data);
+	free(data);
+	json_decref(o);
+}
+
+// A lobby's room: theirs in (unread), what a hostile event can't do, yours
+// shown at once and settled (the echo once, never twice, as the server has
+// it), its body, the rate kept here (over it: TOO FAST, no request), an older
+// session's ignored (said into, refused) and a newer one's starting it
+// afresh.
+static void Room(void)
+{
+	static qwl_room_chat_t r;
+	static char longtext[QWL_CHAT_TEXT + 1];
+	static const char *const hostile[] = {
+		"", "{", "[]",
+		"{\"session_id\":5,\"from\":{\"id\":2},\"side\":1,\"text\":\"\"}",              // empty
+		"{\"session_id\":0,\"from\":{\"id\":2},\"side\":1,\"text\":\"t\"}",             // no session
+		"{\"session_id\":5,\"from\":{\"id\":0},\"side\":1,\"text\":\"t\"}",             // no sayer
+		"{\"session_id\":5,\"from\":{\"id\":2},\"side\":3,\"text\":\"t\"}",             // no such side
+		"{\"session_id\":5,\"from\":2,\"side\":1,\"text\":\"t\"}",
+	};
+	char id[QWL_CHAT_ID];
+	json_t *b;
+	size_t i;
+	int requests, gen;
+
+	qwla_me.id = 1;
+	strlcpy(qwla_me.username, "me", sizeof(qwla_me.username));
+	for (i = 0; i < sizeof(hostile) / sizeof(hostile[0]); i++) QWLA_RoomEvent(hostile[i]);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 0 && r.session_id == 5);
+
+	Said(5, 2, 2, false, "gl hf", "");
+	Said(5, 3, 1, true, "I'll take quad", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 2 && r.unread[0] == 1 && r.unread[1] == 1 && r.msgs[0].status == QWL_CHAT_IN && r.msgs[0].side == 2 && !r.msgs[0].team);
+	CHECK(r.received == 2);
+	CHECK(r.msgs[1].team && r.msgs[1].side == 1);
+	CHECK_STR(r.msgs[1].text, "I'll take quad");
+	QWL_API_RoomRead(5, true);   // (the team's read: all's still unread)
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.unread[1] == 0 && r.unread[0] == 1);
+	QWL_API_RoomRead(5, false);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.unread[0] == 0);
+	CHECK(r.received == 2);   // (read: still received)
+	QWL_API_RoomChat(6, &r);   // (another session's: none held for it)
+	CHECK(r.count == 0 && r.session_id == 6);
+
+	// yours: SENDING at once, SENT by the answer; the echo isn't a second
+	Answer("{\"status\":\"delivered\",\"id\":\"m1\",\"ts\":1}");
+	CHECK(QWL_API_RoomSay(5, 1, true, "  ok  "));
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 3 && r.msgs[2].status == QWL_CHAT_SENDING && r.msgs[2].team && r.msgs[2].from_id == 1);
+	CHECK_STR(r.msgs[2].text, "ok");
+	strlcpy(id, r.msgs[2].client_id, sizeof(id));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_integer_value(json_object_get(b, "session_id")) == 5 && json_is_true(json_object_get(b, "team")));
+	CHECK_STR(json_string_value(json_object_get(b, "client_id")), id);
+	CHECK_STR(json_string_value(json_object_get(b, "text")), "ok");
+	json_decref(b);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[2].status == QWL_CHAT_SENT);
+	Said(5, 1, 2, true, "ok!", id);   // (the echo: the side and the cleaned text the server has)
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 3 && r.unread[0] == 0 && r.unread[1] == 0 && r.msgs[2].side == 2);
+	CHECK_STR(r.msgs[2].text, "ok!");
+
+	// the rate: a burst of 5 then one a second; one over it is never sent
+	requests = Fake_Requests();
+	for (i = 0; i < 4; i++) CHECK(QWL_API_RoomSay(5, 1, false, "spam"));
+	CHECK(QWL_API_RoomSay(5, 1, false, "one too many"));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 4);
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[r.count - 1].status == QWL_CHAT_SLOW);
+	qwl_test_clock += 2;   // (two seconds on: two more)
+	Answer("{\"detail\":\"you're sending messages too fast; wait a moment\"}");
+	Fake_AnswerStatus(429);   // (the server's own: TOO FAST as well)
+	CHECK(QWL_API_RoomSay(5, 1, false, "x"));
+	Fake_Drain();
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.msgs[r.count - 1].status == QWL_CHAT_SLOW);
+	Fake_Answer(NULL, 0);
+	CHECK(!QWL_API_RoomSay(5, 1, false, "   "));
+	CHECK(!QWL_API_RoomSay(0, 1, false, "x"));
+
+	// an older session's word is dropped; a newer one's starts it afresh
+	Said(4, 2, 2, false, "stale", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(strcmp(r.msgs[r.count - 1].text, "stale"));
+	Said(7, 2, 2, false, "next lobby", "");
+	QWL_API_RoomChat(5, &r);
+	CHECK(r.count == 0);
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 1 && r.unread[0] == 1);
+	CHECK(!QWL_API_RoomSay(5, 1, false, "late"));   // (the room's moved on: not said into the last)
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 1);
+
+	// the window: the last QWL_ROOM_MSGS
+	for (i = 0; i < QWL_ROOM_MSGS + 5; i++) Said(7, 2, 2, false, "spam", "");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == QWL_ROOM_MSGS);
+
+	// hostile: a text too long to keep whole dropped; a client id that isn't a string settles none of yours
+	memset(longtext, 'a', QWL_CHAT_TEXT);
+	gen = r.gen;
+	Said(7, 2, 2, false, longtext, "");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.gen == gen);
+	Answer("{\"status\":\"delivered\",\"id\":\"m2\",\"ts\":2}");
+	qwl_test_clock += 10;
+	CHECK(QWL_API_RoomSay(7, 1, false, "mine"));
+	QWLA_RoomEvent("{\"session_id\":7,\"from\":{\"id\":1,\"name\":\"me\"},\"side\":1,\"text\":\"mine\",\"client_id\":7}");
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.msgs[r.count - 2].status == QWL_CHAT_SENDING && r.msgs[r.count - 1].status == QWL_CHAT_SENT);
+	CHECK(!r.msgs[r.count - 1].client_id[0]);
+	Fake_Drain();
+	Fake_Answer(NULL, 0);
+
+	// another account: none of it
+	SDL_LockMutex(qwla_mutex);
+	QWLA_SessionChanged();
+	SDL_UnlockMutex(qwla_mutex);
+	QWL_API_RoomChat(7, &r);
+	CHECK(r.count == 0);
+	qwla_me.id = 0;
+	qwla_me.username[0] = '\0';
+}
+
+// A match's comments: the thread parsed (closed, a gone author, one that
+// isn't a comment dropped, a deleted placeholder kept for its replies, the
+// replies, scores and votes), the latest QWL_COMMENTS_MAX kept (said), your
+// reactions and votes shown at once with the thread's refetch held till
+// they land, each change's body, what never goes, and a post's refusal said
+// in the outcome.
+static void Comments(void)
+{
+	static qwl_comments_t c;
+	static char big[QWL_COMMENTS_MAX * 64 + 4096];
+	qwl_outcome_t out;
+	json_t *b;
+	size_t n;
+	int i, requests, full;
+	Answer("{\"comments\":[{\"id\":1,\"created_at\":100,\"body\":\"gg\",\"author\":{\"user_id\":2,\"username\":\"Player 2\","
+	       "\"avatar_id\":\"avatar-3\"},\"can_delete\":true,\"reactions\":{\"\xF0\x9F\x94\xA5\":4,\"peppe\":2,\"nope\":9,"
+	       "\"\xE2\x9D\xA4\xEF\xB8\x8F\":-3},\"my_reaction\":\"\xF0\x9F\x94\xA5\",\"parent_id\":null,\"score\":4,\"my_vote\":1},"
+	       "{\"id\":2,\"created_at\":101,\"body\":\"wp\",\"author\":null,\"parent_id\":1,\"my_vote\":5},"
+	       "{\"id\":0,\"body\":\"no id\"},{\"id\":3,\"body\":\"\"},{\"id\":4,\"body\":7},"
+	       "{\"id\":5,\"deleted\":true,\"body\":\"\",\"author\":null,\"score\":-3},"
+	       "{\"id\":6,\"parent_id\":5,\"body\":\"still here\",\"author\":{\"user_id\":3,\"username\":\"Player 3\"},"
+	       "\"score\":2147483647,\"my_vote\":-1},"
+	       "{\"id\":7,\"deleted\":true,\"body\":\"gone\",\"author\":{\"user_id\":9,\"username\":\"Player 9\"},\"parent_id\":-4}],"
+	       "\"closed\":true}");
+	GET(QWL_API_MatchComments(41, &c));
+	CHECK(c.state == QWL_LADDER_READY && c.closed && c.total == 8 && c.count == 5);
+	CHECK(c.items[0].id == 1 && c.items[0].user_id == 2 && c.items[0].can_delete && c.items[0].at == 100);
+	CHECK_STR(c.items[0].who, "Player 2");
+	CHECK_STR(c.items[0].avatar, "avatar-3");
+	CHECK(c.items[0].parent_id == 0 && !c.items[0].deleted && c.items[0].score == 4 && c.items[0].my_vote == 1);
+	CHECK(c.items[1].id == 2 && c.items[1].user_id == 0 && !c.items[1].can_delete);
+	CHECK(c.items[1].parent_id == 1 && c.items[1].score == 0 && c.items[1].my_vote == 1);   // (a vote past 1 held at 1)
+	// a deleted placeholder: kept (its reply stands under it), no body, no author
+	CHECK(c.items[2].id == 5 && c.items[2].deleted && c.items[2].user_id == 0 && c.items[2].score == -3 && !c.items[2].body[0]);
+	CHECK(c.items[3].id == 6 && c.items[3].parent_id == 5 && !c.items[3].deleted && c.items[3].user_id == 3);
+	CHECK(c.items[3].score == INT_MAX && c.items[3].my_vote == -1);
+	CHECK_STR(c.items[3].body, "still here");
+	CHECK(c.items[4].id == 7 && c.items[4].deleted && c.items[4].user_id == 0 && !c.items[4].who[0] && !c.items[4].body[0]);
+	CHECK(c.items[4].parent_id == 0);   // (one below 1: none)
+	// its reactions: by the table's glyph (U+FE0F kept as the server has it) or a face's code; one unknown dropped, a count held >= 0
+	CHECK(c.items[0].rx[24] == 4 && c.items[0].rx[QWL_EMOJI_FACES] == 2 && c.items[0].rx[43] == 0 && c.items[0].my_rx == 24);
+	CHECK_STR(qwl_emoji[24].code, "fire");
+	CHECK(c.items[1].my_rx == -1);
+	// yours made another: shown at once, the counts moved with it
+	QWL_API_CommentReact(41, 1, QWL_EMOJI_FACES);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].rx[24] == 3 && c.items[0].rx[QWL_EMOJI_FACES] == 3 && c.items[0].my_rx == QWL_EMOJI_FACES);
+	QWL_API_CommentReact(41, 1, -1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].rx[QWL_EMOJI_FACES] == 2 && c.items[0].my_rx == -1);
+	Fake_Drain();
+	requests = Fake_Requests();
+	QWL_API_CommentReact(41, 1, QWL_EMOJI);   // (out of the table: nothing, not even a request)
+	QWL_API_CommentReact(41, 1, -2);
+	QWL_API_CommentVote(41, 1, 2);
+	QWL_API_CommentReact(41, 0, 1);
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests);
+
+	// the glyph as the server keeps it (U+FE0F and all); the thread, due meanwhile, not fetched till the change is in
+	CHECK_STR(qwl_emoji[43].code, "heart");
+	CHECK_STR(qwl_emoji[37].code, "shield");
+	qwl_test_clock += 120;
+	QWL_API_CommentReact(41, 1, 43);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].my_rx == 43);
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 1);   // (the reaction alone)
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(json_string_value(json_object_get(b, "emoji")), "\xE2\x9D\xA4\xEF\xB8\x8F");
+	json_decref(b);
+	GET(QWL_API_MatchComments(41, &c));   // (then fetched: the server's word again)
+	CHECK(Fake_Requests() == requests + 2 && c.items[0].my_rx == 24);
+	QWL_API_CommentReact(41, 1, 37);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK_STR(json_string_value(json_object_get(b, "emoji")), "\xF0\x9F\x9B\xA1\xEF\xB8\x8F");
+	json_decref(b);
+
+	// a vote: shown at once (a score at INT_MAX held there), its body the value
+	QWL_API_CommentVote(41, 1, -1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[0].score == 2 && c.items[0].my_vote == -1);
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_is_integer(json_object_get(b, "value")) && json_integer_value(json_object_get(b, "value")) == -1);
+	json_decref(b);
+	QWL_API_CommentVote(41, 6, 1);
+	QWL_API_MatchComments(41, &c);
+	CHECK(c.items[3].score == INT_MAX && c.items[3].my_vote == 1);
+	Fake_Drain();
+
+	n = (size_t)snprintf(big, sizeof(big), "{\"comments\":[");
+	for (i = 1; i <= QWL_COMMENTS_MAX + 3; i++)
+		n += (size_t)snprintf(big + n, sizeof(big) - n, "%s{\"id\":%d,\"body\":\"c%d\"}", i > 1 ? "," : "", i, i);
+	snprintf(big + n, sizeof(big) - n, "],\"closed\":false}");
+	Answer(big);
+	full = qwl_test_table_full;
+	GET(QWL_API_MatchComments(42, &c));
+	CHECK(c.count == QWL_COMMENTS_MAX && c.total == QWL_COMMENTS_MAX + 3 && c.items[0].id == 4 && !c.closed);
+	CHECK(qwl_test_table_full > full);
+
+	// a thread that would walk forever (the page walks replies by id): a second
+	// comment with an id held, and one its own parent, dropped; the first kept
+	Answer("{\"comments\":[{\"id\":1,\"body\":\"a\"},{\"id\":1,\"parent_id\":1,\"body\":\"b\",\"author\":{\"user_id\":5}},"
+	       "{\"id\":2,\"parent_id\":2,\"body\":\"c\"},{\"id\":3,\"parent_id\":1,\"body\":\"d\"}]}");
+	GET(QWL_API_MatchComments(44, &c));
+	CHECK(c.state == QWL_LADDER_READY && c.count == 2 && c.total == 4);
+	CHECK(c.items[0].id == 1 && c.items[1].id == 3 && c.items[1].parent_id == 1 && c.items[1].user_id == 0);
+	CHECK_STR(c.items[0].body, "a");
+
+	Answer("{\"comments\":42}");
+	GET(QWL_API_MatchComments(43, &c));
+	CHECK(c.state == QWL_LADDER_FAILED);
+
+	// a post: a reply carries its parent_id, a comment of its own none
+	CHECK(!QWL_API_CommentPost(41, 0, "   "));
+	CHECK(!QWL_API_CommentPost(0, 0, "x"));
+	Answer("{\"detail\":\"you're commenting too fast; wait a moment\"}");
+	Fake_AnswerStatus(429);
+	CHECK(QWL_API_CommentPost(41, 7, "nice"));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(json_integer_value(json_object_get(b, "parent_id")) == 7);
+	CHECK_STR(json_string_value(json_object_get(b, "body")), "nice");
+	json_decref(b);
+	out = QWL_API_CommentsOutcome();
+	CHECK(out.error_gen > 0 && strstr(out.error, "429") != NULL);   // (the fake's QWLA_Error: its status; the real one says the detail)
+	Answer("{\"id\":9}");
+	CHECK(QWL_API_CommentPost(41, -1, "top"));
+	Fake_Drain();
+	b = json_loads(Fake_LastBody(), 0, NULL);
+	CHECK(b && !json_object_get(b, "parent_id"));
+	json_decref(b);
+	Fake_Answer(NULL, 0);
+}
+
 // A voice ticket's answer (POST /api/voice/join) for session_id, the input
 // answered with `body` (status 200), its result read once the job's run.
 static qwl_voice_ticket_t Ticket(int session_id, const char *body)
@@ -763,6 +1332,7 @@ static void Session(void)
 	players = json_object_get(r, "players");
 	series = json_object_get(r, "series_maps");
 	CHECK(m.session_id == QWLA_JInt(r, "id") && m.status == QWL_SS_ACTIVE && m.bestof == QWLA_JInt(r, "bestof"));
+	CHECK(m.fixed == !strcmp(json_string_value(json_object_get(r, "series_format")), "fixed"));
 	CHECK(m.n_players == (int)json_array_size(players) && m.n_pool == (int)json_array_size(json_object_get(r, "pool")));
 	for (i = 0; i < m.n_players; i++) {
 		p = json_array_get(players, i);
@@ -780,12 +1350,50 @@ static void Session(void)
 	CHECK(m.n_series == (int)json_array_size(series));
 	CHECK_STR(m.series[0].map, json_string_value(json_object_get(json_array_get(series, 0), "map")));
 	CHECK(m.series[0].winner == QWLA_JInt(json_array_get(series, 0), "winner_team") && m.series[1].winner == 0);
+	CHECK(m.series[0].match_id == QWLA_JInt(json_array_get(series, 0), "match_id") && m.series[0].match_id > 0);
+	CHECK(m.series[1].match_id == 0);   // (null: not played)
 	CHECK(strstr(m.server, json_string_value(json_object_get(r, "server_host"))) == m.server);
 	CHECK_STR(m.token, json_string_value(json_object_get(r, "my_match_token")));
 	// deadlines on the PC's clock: as far from 1000 as they are from the server's "now"
 	CHECK(fabs(m.vote_deadline - (1000 + Num(r, "vote_deadline") - Num(r, "now"))) < 0.5);
 	CHECK(fabs(m.vote_window - (Num(r, "vote_deadline") - Num(r, "current_ban_started_at"))) < 0.5);
 	CHECK(!m.elo_known && m.end_fault == 0);
+	CHECK(m.n_routes == 0 && !m.route[0]);   // (the fixture's from before routes: direct, no choice)
+
+	// how you connect: direct, then the proxies; one that would break the
+	// connect command (its key or host past the allowlist) dropped; the
+	// choice kept when it's one of them, else direct
+	json_object_set_new(r, "my_routes", json_pack("[{ss ss sn sn si} {ss ss ss si si} {ss ss ss si sn} {ss ss ss si si} {ss ss ss si si}]",
+		"key", "", "label", "Direct", "host", "port", "ms", 24,
+		"key", "x:1", "label", "Lomma", "host", "lomma.example", "port", 30000, "ms", 19,
+		"key", "r:se", "label", "Stockholm", "host", "se.example", "port", 30000, "ms",
+		"key", "x:2;", "label", "Bad key", "host", "b.example", "port", 30000, "ms", 5,
+		"key", "x:3", "label", "Bad host", "host", "a b", "port", 30000, "ms", 5));
+	json_object_set_new(r, "my_route", json_string("x:1"));
+	Session_Parse(r, &m);
+	CHECK(m.n_routes == 3 && !m.routes[0].addr[0] && m.routes[0].ms == 24 && m.routes[2].ms == -1);
+	CHECK_STR(m.routes[1].addr, "lomma.example:30000");
+	CHECK_STR(m.route, "x:1");
+	json_object_set_new(r, "my_route", json_string("x:3"));   // (dropped above: not one of them)
+	Session_Parse(r, &m);
+	CHECK(!m.route[0]);
+
+	// your team's Discord channel: an answer without it leaves it, null or a link that isn't one clears it
+	CHECK(!m.discord[0]);   // (the fixture's: null)
+	json_object_set_new(r, "my_voice_link", json_string("discord://discord.com/channels/12/34"));
+	Session_Parse(r, &m);
+	CHECK_STR(m.discord, "12/34");
+	json_object_del(r, "my_voice_link");
+	Session_Parse(r, &m);
+	CHECK_STR(m.discord, "12/34");
+	json_object_set_new(r, "my_voice_link", json_string("file:///C:/Windows/System32/calc.exe"));
+	Session_Parse(r, &m);
+	CHECK(!m.discord[0]);
+	json_object_set_new(r, "my_voice_link", json_string("discord://discord.com/channels/12/34"));
+	Session_Parse(r, &m);
+	json_object_set_new(r, "my_voice_link", json_null());
+	Session_Parse(r, &m);
+	CHECK(!m.discord[0]);
 
 	// hostile: a server and a token that would break the connect command,
 	// counts past the tables, a series' index out of range, values far out
@@ -795,12 +1403,16 @@ static void Session(void)
 	json_object_set_new(r, "bestof", json_integer(99));
 	json_object_set_new(r, "my_elo_delta", json_integer(99999));
 	json_object_set_new(r, "my_end_fault", json_string("opponent"));
+	json_object_set_new(r, "series_format", json_string("fixed"));
 	for (i = 0; i < QWL_MM_PLAYERS + 3; i++) json_array_append(players, json_array_get(players, 0));
 	json_array_append_new(series, json_pack("{si ss}", "map_index", QWL_MM_SERIES + 5, "map", "far"));
 	json_array_append_new(series, json_pack("{si ss}", "map_index", -1, "map", "before"));
 	Session_Parse(r, &m);
 	CHECK(m.server[0] == '\0' && m.token[0] == '\0');
-	CHECK(m.status == QWL_SS_NONE && m.bestof == QWL_MM_SERIES);
+	CHECK(m.status == QWL_SS_NONE && m.bestof == QWL_MM_SERIES && m.fixed);   // (a Game of N: played to its last map)
+	json_object_set_new(r, "series_format", json_integer(1));   // (not the word: a best of)
+	Session_Parse(r, &m);
+	CHECK(!m.fixed);
 	CHECK(m.elo_known && m.elo_delta == 1000 && m.end_fault == 3);
 	CHECK(m.n_players == QWL_MM_PLAYERS && m.n_series == 2);
 	json_object_set_new(r, "server_host", json_string("se1.qwleague.com"));
@@ -812,8 +1424,41 @@ static void Session(void)
 	// nothing it expects: every field its "none"
 	r = json_object();
 	Session_Parse(r, &m);
-	CHECK(m.session_id == 0 && m.n_players == 0 && m.n_pool == 0 && m.n_series == 0 && m.server[0] == '\0');
+	CHECK(m.session_id == 0 && m.n_players == 0 && m.n_pool == 0 && m.n_series == 0 && m.server[0] == '\0' && !m.fixed);
 	json_decref(r);
+}
+
+// READY lost to the network or a 5xx: sent again while its check is open,
+// MM_READY_TRIES (3) in all; refused (a 4xx): sent once. The match is read
+// at the clock's now, so its ready deadline is an hour off.
+static void ReadyAgain(void)
+{
+	static qwl_mm_t m;
+	json_t *r = Session_Fixture();
+	int before;
+	CHECK(r != NULL);
+	if (!r) return;
+	json_object_set_new(r, "id", json_integer(777001));   // (one no earlier test declined)
+	json_object_set_new(r, "status", json_string("ready_check"));
+	json_object_set_new(r, "ready_deadline", json_real(Num(r, "now") + 3600));
+	SDL_LockMutex(qwla_mutex);
+	QWLA_MMSession(r, Sys_DoubleTime());
+	SDL_UnlockMutex(qwla_mutex);
+	json_decref(r);
+	QWL_API_Matchmaking(&m);
+	CHECK(m.session_id == 777001 && m.status == QWL_SS_READY_CHECK);
+	Answer("{}");
+	Fake_AnswerStatus(503);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 3);
+	Fake_AnswerStatus(409);
+	before = Fake_Requests();
+	QWL_API_MatchReady();
+	Fake_Drain();
+	CHECK(Fake_Requests() == before + 1);
+	Fake_Answer(NULL, 0);
 }
 
 // A heartbeat's answer (r's JSON text) as the matchmaking snapshot, at
@@ -846,7 +1491,7 @@ static void Heartbeat(void)
 	CHECK(m.phase == QWL_MM_OFF && m.server[0]);
 
 	Beat("{\"status\":\"matched\",\"session_id\":4242,\"modes\":[\"2on2\"]}", &m);   // (the heartbeat lagging: it's over)
-	CHECK(m.phase != QWL_MM_MATCH);
+	CHECK(m.phase != QWL_MM_MATCH && m.heard);
 	Beat("{\"status\":\"waiting\",\"modes\":[\"1on1\",\"2on2\"],\"joined_at\":1763560090,\"now\":1763560100}", &m);
 	CHECK(m.phase == QWL_MM_QUEUED && m.n_modes == 2 && fabs(m.searching_since - 990) < 0.5);
 	CHECK_STR(m.modes[1], "2on2");
@@ -860,6 +1505,123 @@ static void Heartbeat(void)
 	snprintf(many + n, sizeof(many) - n, "]}");
 	Beat(many, &m);
 	CHECK(m.n_modes == QWL_MM_MODES && m.session_id == 4343);
+}
+
+// A frame run and its jobs: whether it asked to leave the queue.
+static qbool FrameLeaves(void)
+{
+	int before = Fake_Requests();
+	QWL_API_Frame();
+	Fake_Drain();
+	return Fake_Requests() > before && !strcmp(Fake_LastPath(), "/api/queue/leave");
+}
+
+// A finished match the heartbeat is still on: its queue row let go of, a
+// refusal not said and asked again only at the idle pace; a match called off,
+// or a search begun since, left alone.
+static void LetGo(void)
+{
+	static const char *const over = "{\"status\":\"matched\",\"session_id\":4242,\"modes\":[\"2on2\"]}", *const mode = "1on1";
+	static qwl_mm_t m;
+	char said[sizeof(m.error)];
+	json_t *r = Session_Fixture();
+	qwl_queue_join_t j = { &mode, 1, "", false };
+	CHECK(r != NULL);
+	if (!r) return;
+	Answer("{\"status\":\"idle\",\"session_id\":null}");
+	QWL_API_Frame();   // (this account's from here: the last one's snapshot gone)
+	Fake_Drain();
+	qwl_test_clock += 60;
+
+	json_object_set_new(r, "status", json_string("aborted"));   // called off: its row may be your search again
+	Session_Parse(r, &m);
+	Beat(over, &m);
+	CHECK(!FrameLeaves());
+
+	json_object_set_new(r, "status", json_string("finished"));
+	Session_Parse(r, &m);
+	Beat(over, &m);
+	QWL_API_QueueJoin(&j);   // a search begun after that word: the row's its now
+	Fake_Drain();
+	CHECK(!FrameLeaves());
+
+	Session_Parse(r, &m);
+	json_decref(r);
+	Beat(over, &m);
+	strlcpy(said, m.error, sizeof(said));   // (that search's refusal: on no continent)
+	Fake_AnswerStatus(500);
+	CHECK(FrameLeaves());
+	QWL_API_Matchmaking(&m);
+	CHECK(m.phase == QWL_MM_OFF);
+	CHECK_STR(m.error, said);
+	Beat(over, &m);
+	CHECK(!FrameLeaves());   // still heard: not at once again...
+	Beat("{\"status\":\"idle\"}", &m);
+	qwl_test_clock += 60;
+	CHECK(!FrameLeaves());   // (not heard any more; and the frame's other polls, due by now, out of the way)
+	Beat(over, &m);
+	CHECK(FrameLeaves());    // ...later
+	Fake_Answer(NULL, 0);
+}
+
+// Your profile's change as the whole of it: the rest as it stands, none of it
+// cleared; not made when any of it isn't known.
+static void ProfileBody(void)
+{
+	static const char *me = "{\"username\":\"p\",\"country\":\"SE\",\"bio\":\"hall\\u00e5 \\\"du\\\"\",\"twitch\":null,"
+	                        "\"qw_wiki\":\"https://www.quakeworld.nu/wiki/P\",\"ingame_nick\":\"old\",\"email\":\"x\"}";
+	char *body = QWLA_ProfileBody(me, "{\"ingame_nick\":\"new\"}");
+	json_t *o = body ? json_loads(body, 0, NULL) : NULL;
+	CHECK(o != NULL);
+	if (o) {
+		CHECK(json_object_size(o) == 5);
+		CHECK_STR(json_string_value(json_object_get(o, "ingame_nick")), "new");
+		CHECK_STR(json_string_value(json_object_get(o, "country")), "SE");
+		CHECK_STR(json_string_value(json_object_get(o, "bio")), "hall\xc3\xa5 \"du\"");
+		CHECK(json_is_null(json_object_get(o, "twitch")));
+		CHECK_STR(json_string_value(json_object_get(o, "qw_wiki")), "https://www.quakeworld.nu/wiki/P");
+		json_decref(o);
+	}
+	free(body);
+	body = QWLA_ProfileBody(me, "{\"ingame_nick\":null}");   // (the name cleared: sent as null)
+	CHECK(body && strstr(body, "\"ingame_nick\":null"));
+	free(body);
+	CHECK(!QWLA_ProfileBody("{\"username\":\"p\",\"country\":\"SE\"}", "{\"ingame_nick\":\"new\"}"));
+	CHECK(!QWLA_ProfileBody("[]", "{}") && !QWLA_ProfileBody("nope", "{}") && !QWLA_ProfileBody(me, "nope"));
+}
+
+static void Ready_Done(void) {}
+
+// A change's `ready`: its body replaced, or why it isn't sent.
+static long Ready_Test(qwla_act_t *a, qwla_buf_t *buf, char *err, size_t errn)
+{
+	long status = QWLA_Request("GET", "/api/me", NULL, true, buf, NULL, err, errn);
+	if (status != 200) return status;
+	free(a->body);
+	a->body = strdup(buf->buf);
+	return a->body ? 200 : -1;
+}
+
+// A queue whose changes are made ready first: sent with what was read; what
+// was read refused, never sent, and said.
+static void ActReady(void)
+{
+	static qwla_actq_t q = { .done = Ready_Done, .ready = Ready_Test };
+	int requests = Fake_Requests();
+	Answer("{\"read\":1}");
+	CHECK(QWLA_Act(&q, "POST", "/api/me/profile", strdup("{}")));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 2);
+	CHECK_STR(Fake_LastPath(), "/api/me/profile");
+	CHECK_STR(Fake_LastBody(), "{\"read\":1}");
+	CHECK(!QWLA_ActOutcome(&q).busy && !QWLA_ActOutcome(&q).error_gen);
+	Fake_AnswerStatus(503);
+	CHECK(QWLA_Act(&q, "POST", "/api/me/profile", strdup("{}")));
+	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 3);
+	CHECK_STR(Fake_LastPath(), "/api/me");
+	CHECK(!QWLA_ActOutcome(&q).busy && QWLA_ActOutcome(&q).error_gen == 1);
+	Fake_Answer(NULL, 0);
 }
 
 // Saving a clip: refused before it's sent when it can't be, one at a time,
@@ -907,8 +1669,17 @@ static void ClipSave(void)
 	CHECK_STR(body ? json_string_value(json_object_get(body, "perspective")) : "", "Player 1");
 	if (body) json_decref(body);
 	Fake_Answer(NULL, 0);
-	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again)
+	QWL_API_Clips(NULL, "new", "", &clips);   // (the feed: fetched again, not yet: its last fetch was just now, QWLA_FLOOR)
 	Fake_Drain();
+	CHECK(Fake_Requests() == requests + 1);
+	{
+		double until = Sys_DoubleTime() + 2;
+		while (Fake_Requests() <= requests + 1 && Sys_DoubleTime() < until) {   // (...once it's past)
+			QWL_API_Clips(NULL, "new", "", &clips);
+			Fake_Drain();
+			SDL_Delay(5);
+		}
+	}
 	CHECK(Fake_Requests() > requests + 1);
 
 	// the server's word on a duplicate, ours on a 404, an answer without an id a failure
@@ -988,7 +1759,7 @@ static void Custom(void)
 	READY(L);
 	CHECK(L.id == 7 && L.status == QWL_CL_OPEN && L.is_captain && L.captain_id == 11);
 	CHECK_STR(L.mode, "aim");
-	CHECK(L.team_size == 1 && L.playall && L.antilag && L.antilag_available && L.session_id == 0);
+	CHECK(L.team_size == 1 && L.playall && L.antilag && L.antilag_available && L.orb && L.session_id == 0);
 	CHECK(L.map_n == 3);                                            // "../../evil" and the 36-letter name dropped
 	CHECK_STR(L.maps[0], "end2");
 	CHECK_STR(L.maps[1], "dmm4_3");
@@ -1355,6 +2126,83 @@ static void ClanTabs(void)
 	Fake_Answer(NULL, 0);
 }
 
+// Statistics: a ladder's board and a tournament's, read as their answers
+// hold them; what's asked of the server (the sort, the page, the season, the
+// division); a figure there's none of told from a nought; who leads.
+static void PlayerStats(void)
+{
+	static const qwl_stats_of_t ladder = { "4on4", "na", 0, NULL, 0 }, past = { "4on4", "na", 3, NULL, 0 };
+	static const qwl_stats_of_t tourn = { NULL, NULL, 0, "cup", 7 };
+	static const qwl_stat_sort_t eff = { QWL_ST_EFF, false }, rank = { QWL_ST_RANK, true };
+	static const char none[] = "{\"items\":[],\"total\":0,\"min_maps\":5}";
+	static const char odd[] = "{\"items\":[{\"username\":\"a\",\"kd\":\"x\",\"control\":[],\"items\":{\"ra\":0.0,\"ya\":null}},7],\"total\":-4}";
+	static const char other[] = "{\"detail\":\"no\"}";
+	static qwl_pstats_t s;
+	static qwl_pleader_t lead;
+	json_t *r = Fixture("stats_players"), *e = json_array_get(json_object_get(r, "items"), 0);
+	GET(QWL_API_PlayerStats(&ladder, eff, 0, &s));
+	READY(s);
+	CHECK_STR(Fake_LastPath(), "/api/stats/players?mode=4on4&region=na&sort=efficiency&order=desc&limit=50&offset=0");
+	CHECK(s.count == Len("stats_players", "items", QWL_PSTATS_PAGE) && s.count > 0);
+	CHECK(s.total == QWLA_JInt(r, "total") && s.min_maps == QWLA_JInt(r, "min_maps"));
+	CHECK_STR(s.rows[0].name, json_string_value(json_object_get(e, "username")));
+	CHECK(s.rows[0].v[QWL_ST_EFF] == QWLA_JNum(e, "efficiency", -1) && s.rows[0].v[QWL_ST_KD] == QWLA_JNum(e, "kd", -1));
+	CHECK(s.rows[0].v[QWL_ST_LG_KILLS] == QWLA_JNum(json_object_get(json_object_get(e, "control"), "lg"), "enemy_kills", -1));
+	CHECK(s.rows[0].v[QWL_ST_RING] == QWLA_JNum(json_object_get(e, "items"), "ring", -1));
+	CHECK(s.rows[0].v[QWL_ST_RANK] == QWL_STAT_NONE && !s.rows[0].team[0]);   // (the fixture's first: unranked)
+	json_decref(r);
+
+	GET(QWL_API_PlayerStats(&past, rank, 2, &s));
+	CHECK_STR(Fake_LastPath(), "/api/stats/players?mode=4on4&region=na&season_id=3&sort=rank&order=asc&limit=50&offset=100");
+	GET(QWL_API_PlayerStats(&tourn, rank, 0, &s));   // (no ranks in one: by efficiency)
+	READY(s);
+	CHECK_STR(Fake_LastPath(), "/api/tournaments/cup/leaderboard?division_id=7&sort=efficiency&order=asc&limit=50&offset=0");
+	CHECK_STR(s.rows[0].team, First("tourn_stats", "items", "team_name"));
+	GET(QWL_API_StatLeader(&tourn, QWL_ST_QUAD, &lead));
+	READY(lead);
+	CHECK_STR(Fake_LastPath(), "/api/tournaments/cup/leaderboard?division_id=7&sort=item_quad&order=desc&limit=1&offset=0");
+	CHECK(lead.count == 1);
+	CHECK_STR(lead.who.name, First("tourn_stats", "items", "username"));
+
+	Answer(none);
+	GET(QWL_API_PlayerStats(&ladder, eff, 1, &s));
+	READY(s);
+	CHECK(!s.count && !s.total && s.min_maps == 5);
+	GET(QWL_API_StatLeader(&ladder, QWL_ST_KD, &lead));
+	READY(lead);
+	CHECK(!lead.count);
+	Answer(odd);
+	GET(QWL_API_PlayerStats(&ladder, eff, 2, &s));
+	READY(s);
+	CHECK(s.count == 2 && s.total == 2);   // (a row that isn't one: nameless, no figures)
+	CHECK(s.rows[0].v[QWL_ST_RA] == 0 && s.rows[0].v[QWL_ST_YA] == QWL_STAT_NONE);
+	CHECK(s.rows[0].v[QWL_ST_KD] == QWL_STAT_NONE && s.rows[0].v[QWL_ST_RL_TAKEN] == QWL_STAT_NONE);
+	Answer(other);
+	GET(QWL_API_PlayerStats(&ladder, eff, 3, &s));
+	CHECK(s.state == QWL_LADDER_FAILED);
+	GET(QWL_API_StatLeader(&ladder, QWL_ST_FRAGS, &lead));
+	CHECK(lead.state == QWL_LADDER_FAILED);
+	{   // a slug escaped long: its path asked for whole; past what the cache holds, refused, never cut short
+		char slug[64], *at;
+		int asked;
+		qwl_stats_of_t big = { NULL, NULL, 0, NULL, 99999 };
+		memset(slug, '!', 40);
+		slug[40] = '\0';
+		big.slug = slug;
+		GET(QWL_API_PlayerStats(&big, eff, 9999, &s));
+		at = strstr(Fake_LastPath(), "/leaderboard?");
+		CHECK(at && !strcmp(at, "/leaderboard?division_id=99999&sort=efficiency&order=desc&limit=50&offset=499950"));
+		memset(slug, '!', sizeof(slug) - 1);
+		slug[sizeof(slug) - 1] = '\0';
+		asked = Fake_Requests();
+		GET(QWL_API_PlayerStats(&big, eff, 9999, &s));
+		CHECK(s.state == QWL_LADDER_FAILED && s.error[0]);
+		GET(QWL_API_StatLeader(&big, QWL_ST_KD, &lead));
+		CHECK(lead.state == QWL_LADDER_FAILED && Fake_Requests() == asked);   // (nothing asked)
+	}
+	Fake_Answer(NULL, 0);
+}
+
 int main(int argc, char **argv)
 {
 	qbool threads = argc > 1 && !strcmp(argv[1], "threads");
@@ -1363,12 +2211,19 @@ int main(int argc, char **argv)
 	else {
 		Lists();
 		Player();
+		CareerHostile();
+		TrophyHostile();
+		TFixRounds();
+		LongSlug();
+		Placement();
 		Events();
 		Rules();
 		JsonRules();
 		PingTargets();
 		Me();
 		Chat();
+		Room();
+		Comments();
 		Custom();
 		ClipSave();
 		Session();
@@ -1376,7 +2231,12 @@ int main(int argc, char **argv)
 		ArrangedWrites();
 		Play();
 		ClanTabs();
+		PlayerStats();
 		Heartbeat();
+		LetGo();
+		ProfileBody();
+		ActReady();
+		ReadyAgain();
 		VoiceTicket();
 	}
 	return QWL_TEST_END();

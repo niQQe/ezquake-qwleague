@@ -338,10 +338,52 @@ int QWL_Config_List(qwl_cfg_entry_t *out, int max)
 	return n;
 }
 
-// An entry's file name is one of its folder's (nothing that leads elsewhere).
+// An entry's file name is one of its folder's (nothing that leads elsewhere),
+// with no control byte (a newline would end the command it's put in).
 static qbool QWLC_Plain(const char *file)
 {
+	const unsigned char *c;
+	for (c = (const unsigned char *)file; *c; c++) {
+		if (*c < 0x20 || *c == 0x7F) return false;
+	}
 	return file[0] && !strchr(file, '/') && !strchr(file, '\\') && !strstr(file, "..") && !strchr(file, ':');
+}
+
+// A configs/ file's name that can be put in a command: plain, no quote.
+static qbool QWLC_Loadable(const char *file)
+{
+	return QWLC_Plain(file) && !strchr(file, '"');
+}
+
+qbool QWL_Config_LoadNow(const char *file)
+{
+	char cmd[MAX_OSPATH];
+	if (!QWLC_Loadable(file)) return false;
+	if (snprintf(cmd, sizeof(cmd), "cfg_load \"%s\"", file) >= (int)sizeof(cmd)) return false;   // (quoted: "config - Copy.cfg")
+	Cmd_ExecuteString(cmd);          // its lines queued (cfg_load runs nothing itself)...
+	Cbuf_AddText("vid_restart\n");   // ...the restart after them: what only takes at one (the picture's settings, textures)
+	return true;
+}
+
+// qwl_cfg_load <file>: QWL_Config_LoadNow from the command buffer, so a load
+// asked for mid-frame (SET UP YOUR QUAKE's, from its draw) runs with the
+// frame's commands, not inside the drawing.
+static void QWLC_Load_f(void)
+{
+	if (Cmd_Argc() != 2 || !QWL_Config_LoadNow(Cmd_Argv(1))) Com_Printf("usage: qwl_cfg_load <a config in configs/>\n");
+}
+
+void QWL_Config_Init(void)
+{
+	Cmd_AddCommand("qwl_cfg_load", QWLC_Load_f);
+}
+
+// The load queued (qwl_cfg_load): false when file can't be put in a command.
+static qbool QWLC_Queue(const char *file)
+{
+	if (!QWLC_Loadable(file)) return false;
+	Cbuf_AddText(va("qwl_cfg_load \"%s\"\n", file));
+	return true;
 }
 
 qbool QWL_Config_Load(const qwl_cfg_entry_t *e)
@@ -353,10 +395,9 @@ qbool QWL_Config_Load(const qwl_cfg_entry_t *e)
 	if (e->kind == QWL_CFG_OLD) {   // a backup: cfg_load reads configs/ only, so it's copied there first
 		Cfg_GetConfigPath(to, sizeof(to), LOADING);
 		if (!QWLC_Copy(from, to, NULL)) return false;
-		Cbuf_AddText("cfg_load " LOADING "\n");
+		return QWLC_Queue(LOADING);
 	}
-	else Cbuf_AddText(va("cfg_load \"%s\"\n", e->file));   // (quoted: "config - Copy.cfg")
-	return true;
+	return QWLC_Queue(e->file);
 }
 
 qbool QWL_Config_SaveAs(const char *name)
@@ -366,8 +407,7 @@ qbool QWL_Config_SaveAs(const char *name)
 	if (!QWLC_Label(name, label)) return false;
 	Cfg_GetConfigPath(from, sizeof(from), SAVING);
 	remove(from);
-	Cbuf_AddText("cfg_save " SAVING "\n");   // what's on, as cfg_save writes it, there now...
-	Cbuf_Execute();
+	Cmd_ExecuteString("cfg_save " SAVING);   // what's on, as cfg_save writes it, there now (that alone: not the buffer)...
 	ok = QWLC_Exists(from) && QWLC_NameAs(from, label);   // ...then kept under its name
 	remove(from);
 	remove(va("%s.bak", from));   // (cfg_backup's of an earlier one)

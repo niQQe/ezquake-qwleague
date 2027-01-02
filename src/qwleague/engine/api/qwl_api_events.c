@@ -40,7 +40,7 @@ static struct {
 	qbool quit;
 	qbool signed_in;            // a session is held...
 	int   want;                 // ...and its account (qwla_session_gen): the one to stream for
-	int   refused;              // an account the server refused the stream (401 / 403): not tried again (-1: none)
+	int   refused;              // an account the server refused the stream (401: its session's over): not tried again (-1: none)
 	qwl_events_state_t state;
 	double retry_sec;           // RETRYING: the wait before the next try
 	char  why[QWL_ERROR_LEN];   // why the last connection ended
@@ -128,12 +128,14 @@ static void Ev_Wait(int conn, Uint32 ms)
 	}
 }
 
-// One connection's end: refused (not tried again for this account), or the
-// wait before the next try, longer each time it didn't last. Under ev_lock.
+// One connection's end: refused (401, the session over: not tried again for
+// this account), or the wait before the next try, longer each time it didn't
+// last (a 403 too: a proxy's or a moment's, never the stream gone for good).
+// Under ev_lock.
 static void Ev_Ended(long status, const char *err, double *backoff, uint32_t *rng)
 {
 	double wait_sec;
-	if (status == 401 || status == 403) {
+	if (status == 401) {
 		ev.refused = ev_conn;
 		ev.state = QWL_EVENTS_REFUSED;
 		strlcpy(ev.why, "the server refused this session", sizeof(ev.why));
@@ -205,11 +207,14 @@ qwl_events_state_t QWL_API_EventsState(void)
 static void Ev_Dispatch(const ev_event_t *e)
 {
 	if (!strcmp(e->type, "dm")) QWLA_ChatEvent(e->data);
+	else if (!strcmp(e->type, "lobby_chat")) QWLA_RoomEvent(e->data);
+	else if (!strcmp(e->type, "match_comments_updated")) QWLA_CommentsEvent(e->data);
 	else if (!strcmp(e->type, "presence_changed") || !strcmp(e->type, "friend_queue_changed")
 	         || !strcmp(e->type, "friend_removed")) friends_due = true;
 	else if (!strcmp(e->type, "friend_accepted")) friends_due = requests_due = true;
 	else if (!strcmp(e->type, "friend_request")) requests_due = true;
 	else if (!strcmp(e->type, "session_updated")) QWLA_MatchmakingDue();   // (a custom round, a fixture's lobby: no beat brings it soon)
+	else if (!strcmp(e->type, "cap_offer")) QWLA_CapOfferEvent(e->data);
 	else if (!strcmp(e->type, "client_release")) QWL_Update_Released(e->data);   // (a release published: every one required, qwl_update.c)
 	else if (!strncmp(e->type, "tournament_", 11)) QWLA_TournamentEvent(e->type);
 	else if (!strncmp(e->type, "clan_", 5) || !strncmp(e->type, "prac_", 5)) QWLA_ClanEvent(e->type);
@@ -283,7 +288,10 @@ void QWLA_EventsFrame(void)
 	}
 	if (signed_in) QWL_API_Me();   // (its retry kept going while no page asks, minimised or in a game: a message is placed by your id)
 	if (overflowed) QWL_TableFull("events read and not yet handed out (EV_QUEUE)", EV_QUEUE);
-	if (reconnected) friends_due = requests_due = true;   // (what changed while it was down wasn't heard)
+	if (reconnected) {   // (what changed while it was down wasn't heard)
+		friends_due = requests_due = true;
+		QWLA_CapOfferStale();
+	}
 	for (i = 0; i < n; i++) Ev_Dispatch(&got[i]);
 	Ev_Refetch(Sys_DoubleTime());
 }

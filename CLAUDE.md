@@ -51,7 +51,8 @@ for production.**
   - `check` runs the review checks (`cppcheck` among them).
   - `test` runs the tests: our engine units built natively with the
     sanitizers, the API's cache under the thread sanitizer, fuzzing
-    (`tools/tests/`). CI runs both on every push
+    (`tools/tests/`). CI runs both on every pull request and
+    push to `dev`
     (`.github/workflows/client.yml`); a red run is fixed before the next
     push.
   - `shotcheck` compares screens against their approved look.
@@ -77,9 +78,17 @@ for production.**
 - **Review.** A change to threads, a parser of outside data, security, the
   exe / DLL line or an upstream hook gets a second reader before it's
   pushed.
-- **Pushing.** The branch `qwleague-ui` is shared. `git fetch`, rebase on
-  `origin/qwleague-ui`, rebuild, check, then push. Never force-push. Never
-  push to `upstream` (QW-Group): the repo is private and standalone.
+- **Branches,** as on the web: `dev` is where work lands (shared, the
+  default); `master` is what players get, moved only by merging `dev` into
+  it, never committed on directly.
+- **Pushing.** `git fetch`, rebase on `origin/dev`, rebuild, check, then
+  push. Never force-push. Never push to `upstream` (QW-Group). Into `dev` and
+  `master` only the owner pushes directly; everyone else opens a pull
+  request, which the owner approves (`.github/CODEOWNERS`) and CI must pass.
+- **Written for anyone to read.** The repo is meant to be public: nothing in
+  code, comments, commits, issues or pull requests that shouldn't be (keys,
+  players' private data, unreleased plans). Describe a design by what it does,
+  never by another game it resembles.
 - **Never `git checkout -- <file>`** to undo an experiment in a file with
   other uncommitted work: it wipes that too. Undo by hand.
 
@@ -202,5 +211,5 @@ most often here, each with its section.
 6. QWLEAGUE.md (file table, upstream hooks), this file and the standard
    are still true.
    A rule you broke on purpose, or found broken, is added to [docs/known-debt.md](docs/known-debt.md).
-7. Fetch, rebase on `origin/qwleague-ui`, rebuild, check, push. Never
-   force-push.
+7. Fetch, rebase on `origin/dev`, rebuild, check, push (a pull
+   request, unless you're the owner). Never force-push.

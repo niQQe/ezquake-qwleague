@@ -1,7 +1,7 @@
 /*
-QWLeague API client: the public interface's part for direct messages
-(qwl_api_chat.c). Part of qwl_api.h, which includes it (after what it
-needs): include that, not this.
+QWLeague API client: the public interface's part for direct messages and a
+match lobby's room (qwl_api_chat.c). Part of qwl_api.h, which includes it
+(after what it needs): include that, not this.
 */
 #ifndef QWL_API_CHAT_H
 #define QWL_API_CHAT_H
@@ -74,5 +74,45 @@ qbool QWL_API_ChatSend(int peer_id, const char *peer, const char *text);
 // asked), the others as new. Anything else is ignored. Main thread.
 void  QWL_API_ChatRetry(int peer_id, const char *client_id);
 void  QWL_API_ChatRead(int peer_id);      // theirs in it read: its unread to 0. Main thread.
+
+// A match lobby's room (qwl_api_chat.c): what's said in the lobby of the
+// session you're in, to everyone in it or to your own team, held in memory
+// for that session only (the next session's starts it empty). Sent with
+// POST /api/chat/lobby, everyone's comes over the event stream. Nothing is
+// ever sent but by QWL_API_RoomSay and nothing is retried: a message that
+// didn't go stays marked. The server's rate limit is kept here too (a burst
+// of 5, then one a second): one over it is marked SLOW unsent. The server's
+// bucket is also the DMs', so after a burst of those its 429 marks one SLOW
+// too.
+#define QWL_ROOM_MSGS 50                         // messages the room holds (the oldest go first)
+typedef struct {
+	qwl_chat_status_t status;       // theirs IN; yours SENDING, SENT, SLOW or FAILED
+	int    from_id;
+	char   from[QWL_CHAT_NAME];
+	int    side;                    // the sayer's team (1, 2)
+	qbool  team;                    // said to their team only
+	double at;                      // when it was said or came (the PC's time(): shown, never timed)
+	char   client_id[QWL_CHAT_ID];
+	char   text[QWL_CHAT_TEXT];     // UTF-8
+} qwl_room_msg_t;
+typedef struct {
+	int    gen;                     // bumped on every change
+	int    session_id;              // whose lobby (0: none)
+	int    count;                   // oldest first
+	int    unread[2];               // others' since QWL_API_RoomRead: to all [0], to your team [1]
+	int    received;                // others', ever in this room (a new one: it went up)
+	qwl_room_msg_t msgs[QWL_ROOM_MSGS];
+} qwl_room_chat_t;
+// session_id's room into out, only when it changed (out zeroed or an earlier
+// answer: ~65 KB, a caller keeps one, static); another session's held: an
+// empty one. Main thread.
+void  QWL_API_RoomChat(int session_id, qwl_room_chat_t *out);
+// text said in session_id's lobby, as side (yours), to your team or all:
+// false, nothing shown, when it's empty, longer than QWL_CHAT_LEN characters,
+// you're not signed in, or the room has moved on to a newer session. Shown at
+// once (SENDING; SLOW, unsent, over the rate), then as the server's echo has
+// it (its side, its cleaned text). Main thread.
+qbool QWL_API_RoomSay(int session_id, int side, qbool team, const char *text);
+void  QWL_API_RoomRead(int session_id, qbool team);   // what's come in to all / your team read: its unread to 0. Main thread.
 
 #endif

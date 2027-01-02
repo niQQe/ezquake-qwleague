@@ -7,7 +7,9 @@ it wraps cleanly). A spurt starts once its first frame has waited the target
 (40 ms, plus 2.5 times their RFC 3550 jitter, up to 240 ms) and then plays
 one frame per pull. A frame that isn't there is filled from the next one's
 FEC copy if that's in, else by Opus's concealment; nine of those in a row (or
-a frame marked as the spurt's last) end the spurt.
+a frame marked as the spurt's last) end the spurt. A speaker whose wire marks
+no end (QWLV_V_NOEND on their frames) has it end when nothing has come for
+IDLE_END and nothing is waiting, before any concealment is played.
 
 Catching up: a buffer that has drifted deep (a burst after their stall, or a
 queue that grew while the network was bad) loses time by playing two frames
@@ -29,6 +31,7 @@ No engine, no SDL: tools/voice/qwl_voice_test.c runs it on its own.
 #define TARGET_MAX     240.0f
 #define TARGET_JITTER  2.5f    // ...plus this many times their jitter
 #define END_AFTER      8       // concealed frames in a row that end a spurt
+#define IDLE_END       0.050   // seconds without a frame, with none waiting, that end a spurt that has no end mark
 #define CATCHUP_SLACK  60      // ms deeper than the target before catching up
 #define CATCHUP_EVERY  5       // frames between catch-ups through speech
 #define CATCHUP_QUIET  -42.0f  // dBFS under which a frame counts as a pause
@@ -112,6 +115,7 @@ void QWLV_Jitter_Insert(qwlv_jitter_t *j, unsigned short seq, int flags, const u
 {
 	int s = seq % QWLV_JB;
 	if (len <= 0 || len > QWLV_MAX_OPUS) return;
+	j->idle_end = (flags & QWLV_V_NOEND) != 0;
 	if (!j->arrived || Seq_After(seq, j->last_seq)) {
 		if (j->arrived) {   // how far off its 20 ms slot this one came, folded into the jitter
 			float d = (float)((now - j->last_arrival) * 1000.0 - (short)(seq - j->last_seq) * QWLV_FRAME_MS);
@@ -196,6 +200,10 @@ int QWLV_Jitter_Pull(qwlv_jitter_t *j, float *out, float gain, double now)
 	if (!j->playing) {
 		if (!QWLV_Jitter_Buffered(j) || now < j->start_at) return 0;
 		j->playing = 1;
+	}
+	if (j->idle_end && !QWLV_Jitter_Buffered(j) && now - j->last_arrival > IDLE_END) {   // they've stopped: no tail of concealment
+		End_Spurt(j, now);
+		return 0;
 	}
 	n = Decode(j, pcm, &real, &end);
 	j->since_merge++;

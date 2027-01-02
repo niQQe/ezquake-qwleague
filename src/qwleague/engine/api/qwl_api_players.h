@@ -15,7 +15,8 @@ typedef struct {
 	char country[4];
 	char avatar[32];    // web avatar id ("avatar-14", "default-2", "" = default)
 	char cover[32], frame[32];   // equipped cosmetics, "" = none
-	int  elo, wins, losses, matches;
+	int  elo, wins, losses, matches;   // elo 0: still in placement (the server sends none)
+	qbool ranked;       // past placement: holds a place (else listed after, its place "?")
 	char form[6];       // last results, oldest first: "WWWLW"
 } qwl_lrow_t;
 
@@ -34,7 +35,7 @@ typedef struct {
 // A player's profile: GET /api/user/<name>/stats?region=eu (per-mode
 // ladder standing) + /api/user/<name>/matches (recent series) +
 // .../achievements (how many earned, the first few).
-#define QWL_PROFILE_MODES   7     // in qwl_profile_mode_ids order
+#define QWL_PROFILE_MODES   5     // in qwl_profile_mode_ids order (the ladders on now: the team ladders are retired, ADR 0011)
 #define QWL_PROFILE_MATCHES 50   // the web profile loads 50; summaries use the last 30 per mode
 extern const char *qwl_profile_mode_ids[QWL_PROFILE_MODES];
 
@@ -42,6 +43,7 @@ typedef struct {
 	int   elo, wins, losses, peak;
 	int   rank, country_rank;      // 0 = unranked
 	qbool played;
+	qbool placed;                  // played and past placement: its elo and tier are real (else elo 0, unsent)
 	float qwlr;                    // < 0 = none
 } qwl_pmode_t;
 
@@ -109,18 +111,31 @@ typedef struct {
 	struct { char map[QWL_MAP_NAME]; int wins, losses, winrate, streak; } maps[QWL_CAREER_MAPS];
 	char  error[QWL_ERROR_LEN];
 } qwl_career_t;
-void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out);   // season: its id, 0 the live one
+// season: its id, 0 the live one, QWL_SEASON_ALL every one (the API's season_id=0, "All time").
+#define QWL_SEASON_ALL (-1)
+void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out);
 
 // GET /api/user/<name>/achievements — Mastery (families) and Achievements.
 #define QWL_ACH_MAX   64
 #define QWL_FAM_MAX   16
 #define QWL_FAM_TIERS 6
+// An achievement: earned, when (0: not said, as on a hidden one) and in which
+// match (0: none, as a season's end grants one); else how far along a counted
+// one is (target 0: not counted), current within 0..target.
+typedef struct {
+	char   id[32], name[40], desc[112];
+	int    rarity;
+	qbool  earned;
+	double earned_at;
+	int    match_id;
+	int    current, target;
+} qwl_ach_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char  key[96];
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   count, earned;
-	struct { char id[32], name[40], desc[112]; int rarity; qbool earned; } items[QWL_ACH_MAX];
+	qwl_ach_t items[QWL_ACH_MAX];
 	int   fam_count;
 	struct {
 		char id[24], name[32], unit[32];
@@ -150,14 +165,38 @@ typedef struct {
 } qwl_sachs_t;
 void QWL_API_SessionAchievements(int session_id, qwl_sachs_t *out);   // session_id <= 0: none
 
-// GET /api/user/<name>/relics — the trophy room, in the player's order.
+// A trophy from the site's library, as a relic's row gives it: what
+// qwl_trophy.c fetches it by. Checked by the parser: a key of 16 hex digits, a
+// kind's own files, all of them, each no bigger than one may be.
+#define QWL_TROPHY_FILES 4
+typedef enum { QWL_TROPHY_NONE, QWL_TROPHY_MODEL, QWL_TROPHY_PICTURE } qwl_trophy_kind_t;
+typedef struct { char name[16], sha256[65]; int bytes; } qwl_trophy_file_t;
+typedef struct {
+	qwl_trophy_kind_t kind;
+	int   id;              // its files are at /api/trophies/<id>/<name>
+	char  key[17];         // its own for good: a trophy's files never change
+	int   count;
+	qwl_trophy_file_t files[QWL_TROPHY_FILES];
+} qwl_trophy_t;
+
+// GET /api/user/<name>/relics — the trophy room, in the player's order. A
+// tournament's relic brings its own name ("": the catalog's) and, when an
+// admin picked a trophy for it, that one's rarity, light and files.
 #define QWL_RELICS_MAX 16
+typedef enum { QWL_RELIC_UNSET, QWL_RELIC_RARE, QWL_RELIC_EPIC, QWL_RELIC_LEGENDARY } qwl_relic_rarity_t;
+typedef struct {
+	char  id[32], context[96], name[64];
+	double earned_at;
+	qwl_relic_rarity_t rarity;   // UNSET: the catalog's
+	int   light;                 // 0xrrggbb, -1: its rarity's
+	qwl_trophy_t trophy;         // kind NONE: the catalog's art
+} qwl_relic_t;
 typedef struct {
 	qwl_ladder_state_t state;
 	char  key[96];
 	int   gen;            // bumped whenever the snapshot changes: copy only then
 	int   count;
-	struct { char id[32], context[96]; double earned_at; } items[QWL_RELICS_MAX];
+	qwl_relic_t items[QWL_RELICS_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_relics_t;
 void QWL_API_Relics(const char *username, qwl_relics_t *out);
@@ -213,6 +252,13 @@ typedef struct {
 qbool          QWL_API_ClipSave(const qwl_clip_new_t *c);
 qwl_clipsave_t QWL_API_ClipSaved(void);
 void           QWL_API_ClipSaveClear(void);   // back to IDLE (one on its way: left to land)
+// Rename your clip (PATCH /api/clips/<id>): title as typed (an edit box's
+// text, trimmed), shown at once in every snapshot holding the clip, each
+// fetched again once the server's answered (refused: its old title back, why
+// in QWL_API_ClipOutcome). A bad id, or a title blank or past QWL_CLIP_TITLE
+// characters, is refused there at once, nothing sent. Main thread.
+void          QWL_API_ClipRename(int clip_id, const char *title);
+qwl_outcome_t QWL_API_ClipOutcome(void);   // the renames': refused (error_gen moves) or on their way (busy)
 
 // The cached profile of `username` into *out (state LOADING while it is
 // fetched), only when it changed: out keeps its copy between frames (zeroed

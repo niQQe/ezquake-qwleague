@@ -3,7 +3,8 @@ QWLeague screen — SET UP YOUR QUAKE's private header: what its files share.
 qwl_page_setup.c is the page (its CONFIGS tab, saving, the prompts);
 qwl_page_setup_player.c its PLAYER tab; qwl_page_setup_controls.c and
 qwl_page_setup_shoot.c CONTROLS; qwl_page_setup_looks.c VIEW, WORLD and
-EFFECTS; qwl_page_setup_glyphs.c the glyph picker.
+EFFECTS; qwl_page_setup_servers.c MATCHMAKING; qwl_page_setup_glyphs.c the
+glyph picker.
 */
 #ifndef QWL_PAGE_SETUP_H
 #define QWL_PAGE_SETUP_H
@@ -33,8 +34,9 @@ void  Player_Persist(qwl_persist_t *p);
 
 // The glyph picker: a name or team tag built from the player's own charset
 // (the website's QuakeCharPicker, its rules too), over the page: into the
-// `name` or `team` setting (servers outside QWLeague: its matches set both).
-typedef enum { GLYPHS_NAME, GLYPHS_TEAM } glyphs_kind_t;
+// `name` or `team` setting (servers outside QWLeague: its matches set both),
+// or your league name, saved to your account (QWLeague's servers).
+typedef enum { GLYPHS_NAME, GLYPHS_TEAM, GLYPHS_LEAGUE } glyphs_kind_t;
 #define QWL_HITS_GLYPHS (QWL_HITS_SETUP + 900)   // its regions' ids, from here (the page's own and its steps' are under it)
 
 void  Glyphs_Open(glyphs_kind_t kind, const char *bytes);   // to edit `bytes` (raw, as the setting holds them)
@@ -70,6 +72,16 @@ qbool Looks_Click(int id);       // true: its (a click elsewhere returns false)
 qbool Looks_Key(int key, wchar unichar);        // true: taken (a field typed into)
 qbool Looks_Mouse(const mouse_state_t *ms);     // true: taken (a slider, the colour)
 void  Looks_Persist(qwl_persist_t *p);
+
+// The MATCHMAKING tab (qwl_page_setup_servers.c): a form, started over
+// by MatchSet_Enter; its click and key, true when used. Its click ids from
+// QWL_HITS_MATCHSET. Main thread.
+void  MatchSet_Enter(void);
+void  MatchSet_Draw(qwl_rect_t page, float dt);
+qbool MatchSet_Click(int id);
+qbool MatchSet_Key(int key);
+void  MatchSet_Mouse(const mouse_state_t *ms);
+void  MatchSet_Persist(qwl_persist_t *p);
 
 // A colour picker (a saturation / value square in the hue, the hue bar under
 // it) drawn for hsv, the regions the caller's (qwl_page_setup_player.c);

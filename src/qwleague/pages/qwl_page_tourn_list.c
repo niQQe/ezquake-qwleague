@@ -36,7 +36,7 @@ static void Draw_TourCard(qwl_rect_t r, const qwl_tourn_t *T, int slot, float e)
 		if (l1[0]) UI_TextFit(x, y, a, r.w - WP(40), l1);
 		UI_TextFit(x, y + WP(18), b, r.w - WP(40), l2);
 		UI_TextAt(x, y + WP(58), m, va("%s  -  %s", UI_Upper(T->mode), TourRegionName(T->region)));
-		UI_TextAt(x, y + WP(78), d, va("%s - %s", FmtDate(T->starts_at, "%b %d"), FmtDate(T->ends_at, "%b %d, %Y")));
+		UI_TextAt(x, y + WP(78), d, TourDates(T));
 		UI_Fill(Rect(x, y + WP(102), r.w - WP(40), 1), COL_RULE);
 		UI_TextAt(x, y + WP(116), TLabel(WP(8), COL_FG_2), va("%d TEAMS   -   %d DIV   -   BO%d", T->team_count, T->division_count, max(1, T->bestof_group)));
 		UI_PicTint(Rect(r.x + r.w - WP(34) + WP(6) * k, y + WP(112), WP(14), WP(14)), "icon-chevron", k > 0.5f ? hue : COL_FG_DIM, 1.0f);
@@ -103,7 +103,7 @@ float Draw_TourList(float x0, float y, float w, float dt)
 		return y + FETCH_PANEL_H;
 	}
 	if (feat) {
-		strlcpy(tour_card_slug[QWL_TOURN_MAX - 1], feat->slug, sizeof(tour_card_slug[0]));
+		strlcpy(tour_card_slug[TOUR_FEAT_SLOT], feat->slug, sizeof(tour_card_slug[0]));
 		y = Draw_TourHero(x0, y, w, feat, HIT_TO_STAGE, TourHeadIn(0, 0, 0.8f), true);
 		y = Draw_TourSpotlight(x0, y, w, feat, TourHeadIn(3, 0, 0.8f)) + WP(48);
 	}
@@ -126,7 +126,7 @@ float Draw_TourList(float x0, float y, float w, float dt)
 	}
 	{
 		float gap = WP(18), cw = (w - 3 * gap) / 4, ch = cw * 760.0f / 600.0f;
-		for (i = 0; i < L->count && n < QWL_TOURN_MAX - 1; i++) {
+		for (i = 0; i < L->count && n < QWL_TOURN_MAX; i++) {
 			const qwl_tourn_t *T = &L->items[i];
 			qbool done = !strcmp(T->status, "completed");
 			if (done != (tour_list_tab == 1)) continue;

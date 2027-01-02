@@ -40,6 +40,7 @@ cvar_t  qtv_adjustlowstart   = { "qtv_adjustlowstart",   "0.3" };
 cvar_t  qtv_adjusthighstart  = { "qtv_adjusthighstart",  "1" };
 cvar_t  qtv_say_team         = { "qtv_say_team",         "0" };
 cvar_t  qtv_allow_pause      = { "qtv_allow_pause",      "0" }; // ignore cl_demospeed during QTV playback by default
+cvar_t  qtv_proxyaddr        = { "qtv_proxyaddr",        "", CVAR_NOTFROMSERVER };
 
 cvar_t  qtv_event_join       = { "qtv_event_join",        " &c2F2joined&r"};
 cvar_t  qtv_event_leave      = { "qtv_event_leave",       " &cF22left&r"};
@@ -68,6 +69,7 @@ void QTV_Init(void)
 	Cvar_Register(&qtv_adjusthighstart);
 	Cvar_Register(&qtv_say_team);
 	Cvar_Register(&qtv_allow_pause);
+	Cvar_Register(&qtv_proxyaddr);
 
 	Cvar_Register(&qtv_event_join);
 	Cvar_Register(&qtv_event_leave);
@@ -200,6 +202,9 @@ void QTV_ForwardToServerEx (qbool skip_if_no_params, qbool use_first_argument)
 	SZ_Init(&buf, (byte*) data, sizeof(data));
 
 	s = TP_ParseMacroString (Cmd_Args());
+	if (tp_cancel_team_message && !strcmp(Cmd_Argv(0), "say_team"))
+		return;
+
 	s = TP_ParseFunChars (s, true);
 
 	text[0] = 0; // *cat is dangerous, ensure we empty buffer before use it

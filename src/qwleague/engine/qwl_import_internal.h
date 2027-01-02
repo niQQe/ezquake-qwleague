@@ -12,7 +12,8 @@ the tests build it on its own (tools/tests/test_import.c and fuzz_import.c).
 #include "qwl_import.h"
 
 // p (len bytes) into (dst, n) when it's an absolute path ("/...", "X:\...",
-// "X:/...") with no control byte, and fits; else false, dst "".
+// "X:/...") with no control byte, and fits; else false, dst "". A network
+// share's ("//host/...") is refused: looking in it can hang for a timeout.
 qbool QWLI_AbsolutePath(const char *p, size_t len, char *dst, size_t n);
 
 // The program a command line runs, its first word with its quotes taken off:
@@ -35,6 +36,23 @@ qbool QWLI_DesktopProgram(const char *text, size_t len, char *dst, size_t n);
 // name first for qw:// (x-scheme-handler/qw), a file name only
 // ([A-Za-z0-9._-], ending .desktop), into (dst, n). False, dst "", when none.
 qbool QWLI_QwHandler(const char *text, size_t len, char *dst, size_t n);
+
+// The configs a script (an autoexec.cfg, len bytes) runs by its own plain
+// `exec <file>` commands (one in an alias, a bind or an if isn't), in their
+// order, into out (max of them): each a .cfg (added when it has no ending)
+// under the game's folders, [A-Za-z0-9 ._/-] only, never one that would come
+// round again or start over (config, autoexec, default). Returns how many it
+// found (past max: only max written).
+int QWLI_ScriptExecs(const char *text, size_t len, char (*out)[MAX_QPATH], int max);
+
+// Whether a script (len bytes) has a config loaded by a plain command of its
+// own: a cfg_load, or an exec of config, autoexec or default. Run at the end of
+// config.cfg, it'd go round for ever.
+qbool QWLI_ScriptStartsOver(const char *text, size_t len);
+
+// As QWLI_ScriptExecs, of what a config (len bytes) has the game run once
+// started: its last cl_onload's commands. This client opens its own menu there instead.
+int QWLI_OnloadExecs(const char *text, size_t len, char (*out)[MAX_QPATH], int max);
 
 // ---------------------------------------------------------------------------
 // the operating system's part (qwl_import_os.c): any thread unless it says

@@ -1,7 +1,7 @@
 /*
 qwl_voice_test — the client's voice audio on its own, on a simulated clock:
-a speaker's jitter buffer (src/qwleague/engine/qwl_voice_jitter.c) and the mic
-(qwl_voice_mic.c). No devices, no network, no game; every case is
+a speaker's jitter buffer (src/qwleague/engine/qwl_voice_jitter.c, its spurts
+with and without an end mark) and the mic (qwl_voice_mic.c). No devices, no network, no game; every case is
 deterministic. Exits non-zero on the first failure.
 
   B=build-mingw64-x64-cross/vcpkg_installed/x64-mingw-static
@@ -198,6 +198,51 @@ static void Test_Jump(void)
 	free(j);
 }
 
+// The game server's wire has no end mark: a spurt that just stops ends on the silence, with no
+// concealment played, whereas one with no mark and no help (the relay's wire, if it lost the END
+// frame) runs out its concealment first.
+static void Test_Idle_End(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *a = calloc(1, sizeof(*a)), *b = calloc(1, sizeof(*b));
+	run_t ra, rb;
+	int n = Encode_Spurt(p, 100, 500), i;
+	printf("jitter: a spurt with no end mark\n");
+	CHECK(QWLV_Jitter_Init(a) && QWLV_Jitter_Init(b), "decoders");
+	for (i = 0; i < n; i++) p[i].flags = QWLV_V_NOEND;
+	ra = Play(a, p, n, 5.0);
+	CHECK(ra.audible >= n - 1 && ra.audible <= n, "every frame played once: %d of %d", ra.audible, n);
+	CHECK(ra.concealed < 0.001f, "nothing concealed at the end (%.3f)", ra.concealed);
+	CHECK(!a->playing && QWLV_Jitter_Buffered(a) == 0, "the silence ended the spurt");
+	for (i = 0; i < n; i++) p[i].flags = 0;
+	rb = Play(b, p, n, 5.0);
+	CHECK(rb.concealed > 0.1f, "without the mark the tail is concealed (%.3f)", rb.concealed);
+	printf("  concealed %.3f with the mark's help, %.3f without\n", ra.concealed, rb.concealed);
+	QWLV_Jitter_Free(a);
+	QWLV_Jitter_Free(b);
+	free(a);
+	free(b);
+}
+
+// A speaker with the mark who pauses a moment mid-sentence and comes back: both halves are played.
+static void Test_Idle_Pause(void)
+{
+	static pkt_t p[MAXPKT];
+	qwlv_jitter_t *j = calloc(1, sizeof(*j));
+	run_t r;
+	int n = Encode_Spurt(p, 150, 900), i;
+	printf("jitter: no end mark, a 300 ms pause in the middle\n");
+	for (i = 0; i < n; i++) p[i].flags = QWLV_V_NOEND;
+	for (i = 75; i < n; i++) p[i].at += 0.300;
+	CHECK(QWLV_Jitter_Init(j), "decoder");
+	r = Play(j, p, n, 6.0);
+	CHECK(r.audible >= n - 3, "both halves played (%d of %d)", r.audible, n);
+	CHECK(r.concealed < 0.05f, "and little concealed (%.3f)", r.concealed);
+	CHECK(!j->playing && QWLV_Jitter_Buffered(j) == 0, "ended cleanly");
+	QWLV_Jitter_Free(j);
+	free(j);
+}
+
 // ---- the mic
 
 static int Feed(qwlv_mic_t *m, qwlv_mic_set_t *s, const short *pcm, int n, int chunk, double t0, qwlv_frame_t *all, int *nall)
@@ -239,6 +284,106 @@ static void Test_Mic_PTT(void)
 	for (i = 0; i < n; i++) ends += (all[i].flags & QWLV_V_END) != 0;
 	CHECK(ends == 1 && (all[n - 1].flags & QWLV_V_END), "exactly one end, the last frame (%d)", ends);
 	for (i = 0; i < n; i++) CHECK(all[i].len > 0 && all[i].len <= QWLV_MAX_OPUS, "frame %d a sane size (%d)", i, all[i].len);
+	QWLV_Mic_Free(m);
+	free(m);
+}
+
+static void Test_Mic_Mute_Mid(void)
+{
+	static short pcm[QWLV_RATE * 3];
+	static qwlv_frame_t all[1000];
+	qwlv_mic_t *m = calloc(1, sizeof(*m));
+	qwlv_mic_set_t s;
+	long phase = 0;
+	int n = 0, sec = QWLV_RATE, i;
+	printf("mic: muted mid-spurt, one silent end; nothing from the mute goes first after it\n");
+	CHECK(QWLV_Mic_Init(m), "encoder and RNNoise");
+	memset(&s, 0, sizeof(s));
+	s.mode = QWLV_MODE_PTT;
+	s.bitrate = 40000;
+	s.talk = 1;
+	Tone(pcm, 3 * sec, &phase, 6000);
+	Feed(m, &s, pcm, sec, QWLV_FRAME, 0, all, &n);
+	s.mute = 1;
+	i = Feed(m, &s, pcm + sec, sec, QWLV_FRAME, 1.0, all, &n);
+	CHECK(i == 1 && (all[n - 1].flags & QWLV_V_END), "muted while talking: the end alone (%d)", i);
+	s.mute = 0;
+	i = Feed(m, &s, pcm + 2 * sec, sec, QWLV_FRAME, 2.0, all, &n);
+	CHECK(i == 50, "unmuted, still talking: a second's frames, none kept from the mute (%d)", i);
+	QWLV_Mic_Free(m);
+	free(m);
+}
+
+// How many of all[from..n) are local.
+static int Locals(const qwlv_frame_t *all, int from, int n)
+{
+	int i, k = 0;
+	for (i = from; i < n; i++) k += all[i].local != 0;
+	return k;
+}
+
+// The frames from..n decoded as one listener would: the loudest sample.
+static int Loudest(const qwlv_frame_t *all, int from, int n)
+{
+	short pcm[QWLV_FRAME];
+	int err, i, k, got, peak = 0;
+	OpusDecoder *d = opus_decoder_create(QWLV_RATE, 1, &err);
+	CHECK(d != NULL, "a decoder");
+	for (i = from; d && i < n; i++) {
+		got = opus_decode(d, all[i].opus, all[i].len, pcm, QWLV_FRAME, 0);
+		for (k = 0; k < got; k++) peak = abs(pcm[k]) > peak ? abs(pcm[k]) : peak;
+	}
+	if (d) opus_decoder_destroy(d);
+	return peak;
+}
+
+// Muted with HEAR MYSELF on: you hear yourself, and nothing of it is for anyone else.
+static void Test_Mic_Hear_Muted(void)
+{
+	static short pcm[QWLV_RATE * 5];
+	static qwlv_frame_t all[1000];
+	qwlv_mic_t *m = calloc(1, sizeof(*m));
+	qwlv_mic_set_t s;
+	long phase = 0;
+	int n = 0, sec = QWLV_RATE, at, i;
+	printf("mic: hearing yourself while muted; none of it sent\n");
+	CHECK(QWLV_Mic_Init(m), "encoder and RNNoise");
+	memset(&s, 0, sizeof(s));
+	s.mode = QWLV_MODE_PTT;
+	s.bitrate = 96000;
+	s.hear = s.talk = s.mute = 1;
+	Tone(pcm, 5 * sec, &phase, 6000);
+	i = Feed(m, &s, pcm, sec, QWLV_FRAME, 0, all, &n);
+	CHECK(i == 50 && Locals(all, 0, n) == 50, "muted: every frame, all local (%d, %d local)", i, Locals(all, 0, n));
+	CHECK(Loudest(all, 0, n) > 3000, "and your voice is in them (%d)", Loudest(all, 0, n));
+
+	at = n;
+	s.mute = 0;   // mid-sentence
+	i = Feed(m, &s, pcm + sec, sec, QWLV_FRAME, 1.0, all, &n);
+	CHECK(i == 50 && all[at].local && (all[at].flags & QWLV_V_END), "unmuted: the local spurt ends first (%d)", i);
+	CHECK(Locals(all, at, n) == 1, "the rest is sent (%d local)", Locals(all, at, n));
+
+	at = n;
+	s.mute = 1;
+	Feed(m, &s, pcm + 2 * sec, sec, QWLV_FRAME, 2.0, all, &n);
+	CHECK(!all[at].local && (all[at].flags & QWLV_V_END), "muted again: what's sent ends at once");
+	CHECK(Locals(all, at, n) == n - at - 1, "and only that one was (%d of %d local)", Locals(all, at, n), n - at);
+
+	s.talk = 0;   // muted, the key up: the gate holds frames back...
+	Feed(m, &s, pcm + 3 * sec, sec, QWLV_FRAME, 3.0, all, &n);
+	at = n;
+	s.mute = 0;
+	s.talk = 1;   // ...which never go first once you're unmuted
+	i = Feed(m, &s, pcm + 4 * sec, sec, QWLV_FRAME, 4.0, all, &n);
+	CHECK(i == 49 && Locals(all, at, n) == 0, "unmuted: from then on only, nothing held from the mute (%d)", i);
+
+	s.mute = 1;   // talking while muted, then quiet from the moment of the unmute
+	Feed(m, &s, pcm, sec, QWLV_FRAME, 5.0, all, &n);
+	at = n + 1;   // (past the local spurt's end)
+	s.mute = 0;
+	for (i = 0; i < sec; i++) pcm[i] = (short)(Rand() % 5 - 2);   // (a quiet room, never all zeros)
+	Feed(m, &s, pcm, sec, QWLV_FRAME, 6.0, all, &n);
+	CHECK(Locals(all, at, n) == 0 && Loudest(all, at, n) < 100, "nothing said while muted is heard in what's sent (%d)", Loudest(all, at, n));
 	QWLV_Mic_Free(m);
 	free(m);
 }
@@ -285,7 +430,11 @@ int main(void)
 	Test_Burst();
 	Test_Junk();
 	Test_Jump();
+	Test_Idle_End();
+	Test_Idle_Pause();
 	Test_Mic_PTT();
+	Test_Mic_Mute_Mid();
+	Test_Mic_Hear_Muted();
 	Test_Mic_Mute_And_Clip();
 	printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
 	return failures != 0;

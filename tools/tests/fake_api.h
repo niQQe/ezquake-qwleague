@@ -27,5 +27,6 @@ int Fake_Requests(void);
 
 // The last request's JSON body ("" none); threads 0 only.
 const char *Fake_LastBody(void);
+const char *Fake_LastPath(void);   // ...and its path
 
 #endif // QWL_TEST_FAKE_API_H

@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "qwl_voice.h"
 #include "qwl_api.h"     // QWLeague: QWL_API_Shutdown
+#include "qwl_update.h"  // QWLeague: QWL_Update_About
 #include "EX_browser.h"
 #include "fs.h"
 #include "gl_model.h"
@@ -713,6 +714,8 @@ void Host_Init (int argc, char **argv, int default_memsize)
 	vfsfile_t *vf;
 	cvar_t *v;
 	char cfg[MAX_PATH] = {0};
+	char startup_command[1024];
+	qbool have_startup_command;
 	int i;
 	char *cfg_name;
 
@@ -721,6 +724,8 @@ void Host_Init (int argc, char **argv, int default_memsize)
 
 	COM_InitArgv (argc, argv);
 	COM_StoreOriginalCmdline(argc, argv);
+	// Resolve a demo in the launch directory before CL_Init changes to com_basedir.
+	have_startup_command = COM_CheckArgsForPlayableFiles(startup_command, sizeof(startup_command));
 
 	if (SDL_Init(0) != 0)
 	{
@@ -728,6 +733,9 @@ void Host_Init (int argc, char **argv, int default_memsize)
 		exit(EXIT_FAILURE);
 	}
 	atexit(SDL_Quit);
+
+	// Early, as the shutdown after an error writes to the serverinfo; CL_Disconnect skips the write while it is NULL.
+	CL_InitServerinfo ();
 
 	Host_InitMemory (default_memsize);
 
@@ -778,8 +786,8 @@ void Host_Init (int argc, char **argv, int default_memsize)
 	Sys_Init ();
 	Sys_CvarInit();
 	CM_Init ();
-	Mod_Init ();
-	VersionCheck_Init();
+	// QWLeague: no VersionCheck_Init: upstream's check of ezQuake's newest release on GitHub is gone
+	// (version.c); ours update themselves (qwl_update.c)
 
 #ifndef CLIENTONLY
 	SV_Init ();
@@ -820,13 +828,14 @@ void Host_Init (int argc, char **argv, int default_memsize)
 	Com_Printf(EZ_VERSION_WEBSITE "\n");
 	Com_Printf("\n");
 //	Com_Printf(Host_PrintBars("ezQuake\x9c" "SourceForge\x9c" "net", 38));
-	Com_Printf("ezQuake %s\n", VersionStringColour());
+	QWL_Update_About();   // QWLeague: our name on ezQuake's, the licence and where the source is
 	Com_Printf("\n");
 	Com_Printf(Host_PrintBars("&c1e1ezQuake Initialized&r", 38));
 	Com_Printf("\n");
 	Com_Printf("Type /help to access the manual.\nUse /describe for help on commands.\n\n", VersionString());
 
-	if ((vf = FS_OpenVFS("autoexec.cfg", "rb", FS_ANY))) {
+	// the game directory's quake.rc may run autoexec.cfg itself
+	if (!Cfg_ExecuteModRC() && (vf = FS_OpenGameConfig("autoexec.cfg", NULL))) {
 		Cbuf_AddText ("exec autoexec.cfg\n\n");
 		VFS_CLOSE(vf);
 	}
@@ -836,17 +845,11 @@ void Host_Init (int argc, char **argv, int default_memsize)
 
 	Sys_CheckQWProtocolHandler();
 
-	// Check if a qtv/demo file is specified as the first argument, in that case play that
-	// otherwise, do some more checks of what to show at startup.
-	{
-		char cmd[1024] = {0};
-
-		if (COM_CheckArgsForPlayableFiles(cmd, sizeof(cmd))) {
-			Cbuf_AddText(cmd);
-		}
-		else {
-			Startup_Place();
-		}
+	if (have_startup_command) {
+		Cbuf_AddText(startup_command);
+	}
+	else {
+		Startup_Place();
 	}
 
 	// Trigger changes config has made to defaults
@@ -893,8 +896,7 @@ void Host_Shutdown (void)
 	FS_Shutdown();
 	SYSINFO_Shutdown();
 	Q_free(com_args_original);
-
-	VersionCheck_Shutdown();
+	// QWLeague: no VersionCheck_Shutdown (version.c: the check is gone)
 
 	if (qwl_idle) curl_global_cleanup();   // QWLeague: never under a transfer still running (the process is ending anyway)
 }

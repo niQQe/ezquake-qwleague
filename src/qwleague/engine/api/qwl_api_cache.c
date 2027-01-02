@@ -18,10 +18,13 @@ mock (qwl_mock_loading). The core: qwl_api.c; the rest: qwl_api_internal.h.
 
 // What's due, the one staleness rule: a snapshot that's in is fetched again
 // once it's older than its kind's freshness (a minute by default); one that
-// failed, after QWLA_RETRY, or at once after QWL_API_RetryNow.
+// failed, after QWLA_RETRY, or at once after QWL_API_RetryNow. Made stale (an
+// event, an edit's answer), never sooner than QWLA_FLOOR after the last
+// fetch began: a burst of events is one or two fetches, not one each.
 static double retry_at = -1000;   // QWL_API_RetryNow's moment: what failed before it is due (QWLA_Due), guarded by mutex
 
 #define QWLA_RETRY 10.0   // seconds before a failed snapshot is asked for again
+#define QWLA_FLOOR 0.5    // ...and between two fetches of one, at the least
 
 qbool QWLA_Due(double at, qbool ready, float fresh)
 {
@@ -144,7 +147,7 @@ static void KCache_Reset(qwla_slot_t *s, const char *key)
 	strlcpy(h->key, key, sizeof(h->key));
 	h->state = QWL_LADDER_LOADING;
 	h->gen = ++qwla_snap_gen;
-	s->at = -1000;
+	s->at = s->sent = -1000;
 	s->edits++;      // what's being fetched is for what was here
 	s->pending = 0;
 	s->sess = qwla_session_gen;
@@ -171,11 +174,14 @@ static qwla_slot_t *KCache_Slot(qwla_cache_t *kc, const char *key)
 qwla_slot_t *QWLA_CacheWant(qwla_cache_t *kc, const char *key, const char *path)
 {
 	qwla_slot_t *s = KCache_Slot(kc, key);
+	double now = Sys_DoubleTime();
 	if (kc->mine && s->sess != qwla_session_gen) KCache_Reset(s, key);   // another account's: not this one's to show
-	s->used = Sys_DoubleTime();
+	s->used = now;
 	strlcpy(s->path, path, sizeof(s->path));   // with its key, always: a job still queued for a slot handed to this key fetches this
-	if (!s->busy && !s->pending && key[0] && QWLA_Due(s->at, ((qwla_khead_t *)s->data)->state == QWL_LADDER_READY, kc->fresh)) {
-		if (QWLA_Submit(KCache_Job, s)) s->busy = true;
+	if (!s->busy && !s->pending && key[0] && now - s->sent >= QWLA_FLOOR
+	    && QWLA_Due(s->at, ((qwla_khead_t *)s->data)->state == QWL_LADDER_READY, kc->fresh) && QWLA_Submit(KCache_Job, s)) {
+		s->busy = true;
+		s->sent = now;
 	}
 	return s;
 }

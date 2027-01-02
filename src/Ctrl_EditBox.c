@@ -106,7 +106,7 @@ void CEditBox_Key(CEditBox *e, int key, wchar unichar)
 
 	// QWLeague: AltGr (Ctrl and right Alt on Windows) types: @ { } [ ] \ on many layouts
 	if ((!keydown[K_CTRL] || keydown[K_RALT]) &&
-		key >= ' '  &&  key <= '}' &&
+		key >= ' '  &&  key <= '~' &&   // QWLeague: '~' too (was to '}': a password's ~ dropped)
 		strlen(e->text) < e->max)
 	{
 		memmove(e->text + e->pos + 1,

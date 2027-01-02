@@ -4,9 +4,9 @@ tables the start screen uses to lay glyphs out proportionally.
 
     python3 tools/qwl_charset.py <body.ttf> <display.ttf> <art>
 
-Writes <art>/textures/charsets/qwleague.png (body, becomes the console
-font via gl_consolefont) and qwleague-display.png (loaded into charset slot
-0xE1 by the start screen), and src/qwleague/generated/qwl_font.h. Cells are 64px, the
+Writes <art>/textures/charsets/qwleague.png (body) and qwleague-display.png,
+both loaded into charset slots of their own (ui/qwl_ui_text.c: never the
+player's gl_consolefont), and src/qwleague/generated/qwl_font.h. Cells are 64px, the
 em is 44px, glyphs sit left-aligned at a 6px pad; the header carries those
 constants so the two can never drift apart.
 """

@@ -47,6 +47,92 @@ when developing. Should an option not activate as expected, removing the build d
 and starting over is always a failsafe. Static dependencies are [cached elsewhere](#Caches)
 and will not have to be rebuilt if only the build directory is removed.
 
+## Standalone dedicated server
+
+On Linux, FreeBSD and macOS, the dedicated server presets use CMake 3.25 or
+newer, Ninja Multi-Config and system libraries. Install the development
+packages for PCRE2, libcurl, zlib and minizip. Reverse QTV uses pthreads. The
+server build skips the client, SDL2 and OpenGL dependencies. On FreeBSD, zlib
+is part of the base system and the rest comes from packages. On Linux, PCRE2
+and minizip are linked statically, so their static libraries are needed too
+(in `libpcre2-dev` and `libminizip-dev` on Debian and Ubuntu); the configure
+stops if one is missing:
+
+```shell
+pkg install cmake-core ninja pkgconf pcre2 curl minizip
+```
+
+```shell
+cmake --preset server-only
+cmake --build --preset server-only-release --parallel
+```
+
+For a Debug build, use `cmake --build build-server-only --config Debug`. When
+configuring without presets, set `-DEZQUAKE_SERVER_ONLY=ON`.
+
+Put the Quake data in `id1` under the base directory. To run KTX, put its game
+module and configuration under `ktx` in the same directory.
+
+```shell
+build-server-only/Release/ezquakesv -basedir /path/to/quake -game ktx -progtype 2 +map dm4
+```
+
+Server commands can be entered on standard input. Use `quit` or send SIGTERM
+to stop the server.
+
+On Linux, FreeBSD and macOS, add `-d` to run the server in the background. It
+stays in the current working directory and redirects stdin, stdout and stderr
+to `/dev/null`. The launcher exits before the server opens its port or loads
+the map. A `restart` keeps the detached process ID. Use SIGTERM to stop it.
+When running under a service manager such as systemd, omit `-d` so it can
+track the process and collect its output.
+
+On Windows, run the server presets from an x64 Visual Studio Developer
+Command Prompt. Install the Desktop development with C++ workload, CMake
+3.25 or newer, and Ninja. The preset builds the server dependencies with
+vcpkg. On a fresh clone, initialize vcpkg before configuring.
+
+```bat
+powershell -File .\bootstrap.ps1
+cmake --preset server-only-msvc-x64
+cmake --build --preset server-only-msvc-x64-release --parallel
+build-server-only-msvc-x64\Release\ezquakesv.exe -basedir C:/quake -game ktx -progtype 2 +map dm4
+```
+
+Use `quit` or Ctrl+C to stop the Windows server.
+
+### Running the prebuilt Linux server
+
+The `ezquakesv-linux-x86_64.tar.gz` release archive contains an x86-64
+executable built on Debian 12 (Bookworm). It requires glibc 2.34 or later and
+the shared libraries for the OpenSSL build of libcurl and zlib (PCRE2 and
+minizip are linked in). Install the runtime packages for your distribution.
+
+```shell
+# Debian 12 (Bookworm)
+sudo apt install libcurl4 zlib1g
+
+# Debian 13 (Trixie) and Ubuntu 24.04 LTS
+sudo apt install libcurl4t64 zlib1g
+```
+
+Install `ca-certificates` if you use HTTPS features such as Central.
+After extracting the archive, run `ldd ./ezquakesv` to check whether any
+shared libraries are missing.
+
+### Running the prebuilt FreeBSD server
+
+The `ezquakesv-freebsd-x86_64.tar.gz` release archive contains an amd64
+executable built on FreeBSD 14.5, which also runs on FreeBSD 15. It needs the
+packages for PCRE2, curl and minizip:
+
+```shell
+pkg install pcre2 curl minizip
+```
+
+After extracting the archive, run `ldd ./ezquakesv` to check whether any
+shared libraries are missing.
+
 ## CMake Presets
 
 [CMake presets][cmake-presets] can be seen as aliases that associates a number of build
@@ -217,8 +303,7 @@ cases (client, server, common, sys, etc), and this also applies to header files.
 for this is to serve editors with the correct context, and if generating either a Xcode or
 Visual Studio project this categorization is also visualized in the project tree view.
 
-Looking forward, this will allow adding a `ezquake-sv` target by just reusing the relevant
-subset of source files.
+The `ezquakesv` target uses the common and server source groups to build the standalone server.
 
 ### Managing static dependencies
 

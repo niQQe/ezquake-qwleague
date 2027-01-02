@@ -19,11 +19,14 @@ won't load) the flat logo comes up at the lock instead.
 qwl_splash plays it again; qwl_splash loop keeps playing it (ESC stops);
 qwl_mock signin intro plays it into the sign-in (Splash_ReplayToSignin).
 
-On the same ground, the update (qwl_update.c): over everything while a new
-release comes in — every one is required, so nothing under it is used till
-it's in — then RESTARTING as the client starts again on it. The logo
-resting, its embers, the bar under it; brought up out of the game's menus
-(Update_Think). qwl_update_mock 1-3 makes it up (dev: the shots).
+On the same ground, the update (qwl_update.c). At start, once the splash
+has played, over everything while a new release comes in, a step at a time
+(found, downloading, installing), then UPDATE READY and RESTART NOW (by
+itself after a countdown). Found while the client runs, a dialog locks it
+(UPDATE REQUIRED: every release is required) till the player presses UPDATE
+AND RESTART; then the same steps, and RESTARTING. Never over a game or a
+match. The logo resting, its embers, the bar under it; brought up out of
+the game's menus (Update_Think). qwl_update_mock 1-5 makes it up (dev).
 */
 
 #include "qwl_menu.h"
@@ -579,15 +582,30 @@ void Splash_Persist(qwl_persist_t *p)
 #define UP_HEAD_PX  WP(44)
 #define UP_SUB_PX   WP(14)
 #define UP_PCT_PX   WP(26)      // the percentage under the bar
+#define UP_BODY_PX  WP(18)      // ...UPDATE READY's words
 #define UP_BAR_W    WP(620)     // ...the bar under them
 #define UP_BAR_H    WP(10)
 #define UP_GAP      WP(18)
-#define UP_RESTART_HOLD 1.2     // RESTARTING held this long (seconds) before the client goes
-#define UP_MOCKS    3           // qwl_update_mock: 1 fetching, 2 restarting, 3 failed (trying again)
+#define UP_BTN_W    WP(260)     // RESTART NOW
+#define UP_BTN_H    WP(56)
+#define UP_STEP_MIN 1.0         // each step on screen at least this long (seconds): a fast update still reads as one
+#define UP_AUTO_S   5           // at start: RESTART NOW pressed by itself after this many seconds
+#define UP_LOCK_W   WP(640)     // the lock while the client runs: its dialog this wide...
+#define UP_LOCK_PX  WP(19)      // ...its words this big, their lines this far apart...
+#define UP_LOCK_LINE 1.5f
+#define UP_LOCK_VER_GAP WP(14)  // ...under the version
+#define UP_LOCK_IN  0.3f        // ...coming in over this (seconds)
+#define UP_MOCKS    5           // qwl_update_mock: at start 1 fetching, 2 ready, 3 failed; running, the lock: 4 available, 5 failed
 
-TRANSIENT static double up_since;   // up since (UI_Now; 0: not up)
-TRANSIENT static int    up_mock;    // qwl_update_mock's (0: the update's own)
-TRANSIENT static double up_ready_at;   // RESTARTING shown since (UI_Now; 0: not yet)
+// The steps it shows, one after another, each at least UP_STEP_MIN: the
+// release found, its files coming, put in place, then the restart it needs.
+typedef enum { UPS_NONE, UPS_FOUND, UPS_FETCH, UPS_INSTALL, UPS_READY } up_stage_t;
+
+TRANSIENT static double     up_since;      // up since (UI_Now; 0: not up)
+TRANSIENT static int        up_mock;       // qwl_update_mock's (0: the update's own)
+TRANSIENT static up_stage_t up_stage;      // the step on screen...
+TRANSIENT static double     up_stage_at;   // ...since (UI_Now)
+TRANSIENT static double     up_lock_at;    // the lock up since (UI_Now; 0: not up)
 
 static void Up_Status(qwl_update_status_t *st)
 {
@@ -596,10 +614,16 @@ static void Up_Status(qwl_update_status_t *st)
 	memset(st, 0, sizeof(*st));
 	strlcpy(st->version, "2026.12.01-4f2a9c1e", sizeof(st->version));
 	st->required = true;
+	st->at_start = up_mock <= 3;
 	st->total = 412 * 1024 * 1024;
 	st->done = up_mock == 1 ? st->total * 37 / 100 : st->total;
-	st->state = up_mock == 1 ? QWL_UPDATE_FETCHING : up_mock == 2 ? QWL_UPDATE_READY : QWL_UPDATE_FAILED;
-	if (up_mock == 3) strlcpy(st->why, "qwleague/qwl-ui.pk3 didn't come: the file host couldn't be reached.", sizeof(st->why));
+	st->state = up_mock == 1   ? QWL_UPDATE_FETCHING
+	            : up_mock == 2 ? QWL_UPDATE_READY
+	            : up_mock == 4 ? QWL_UPDATE_AVAILABLE
+	                           : QWL_UPDATE_FAILED;
+	if (up_mock == 3 || up_mock == 5) {
+		strlcpy(st->why, "qwleague/qwl-ui.pk3 didn't come: the file host couldn't be reached.", sizeof(st->why));
+	}
 }
 
 // Whether no match is under way: idle, or only searching (a ready check, a
@@ -610,15 +634,34 @@ static qbool Up_MatchFree(void)
 	return q == Q_IDLE || q == Q_SEARCHING;
 }
 
-// Whether it's up: a release on its way or in, or one the server asked for
-// that failed (tried again shortly), only out of a game, a replay and any
-// match (it comes in meanwhile, and shows once they're over: its keys are
-// all its own, ESC too, so it never stands between you and a game). A check
-// alone isn't (it's quick, and mostly finds nothing).
+// Whether it may come up now: out of a game, a replay and any match (it
+// comes in meanwhile, and shows once they're over: its keys are all its own,
+// ESC too, so it never stands between you and a game); at start, once the
+// splash has played: the moment it would go, the update takes its place,
+// never the screen under it.
+static qbool Up_Free(const qwl_update_status_t *st)
+{
+	if (up_mock) return true;
+	if (cls.state != ca_disconnected || QWL_Clip_Active() || !Up_MatchFree()) return false;
+	return !st->at_start || sp_out || !Splash_Up();
+}
+
+// The step the update's own state calls for; none when there's nothing to
+// show (current, failed).
+static up_stage_t Up_Want(const qwl_update_status_t *st)
+{
+	if (st->state == QWL_UPDATE_READY) return UPS_READY;
+	if (st->state == QWL_UPDATE_FETCHING) return UPS_FETCH;
+	return st->go && st->state == QWL_UPDATE_CHECKING ? UPS_FOUND : UPS_NONE;   // (the player's: up from the press)
+}
+
+// Whether it's up, over everything: for the check at start (nothing to lose
+// then) and the update the player said go to (the lock's button): a step to
+// show, or a check the server asked for that failed (tried again shortly).
+// A newer one found otherwise: the lock (Update_Locked).
 static qbool Up_Shown(const qwl_update_status_t *st)
 {
-	qbool going = st->state == QWL_UPDATE_FETCHING || st->state == QWL_UPDATE_READY || (st->state == QWL_UPDATE_FAILED && st->required);
-	return going && (up_mock || (cls.state == ca_disconnected && !QWL_Clip_Active() && Up_MatchFree()));
+	return (st->at_start || st->go) && (Up_Want(st) != UPS_NONE || (st->state == QWL_UPDATE_FAILED && st->required)) && Up_Free(st);
 }
 
 qbool Update_Up(void)
@@ -628,67 +671,211 @@ qbool Update_Up(void)
 	return Up_Shown(&st);
 }
 
-// Every frame (the screen up or not): up, the screen brought up for it; the
-// update in and RESTARTING seen a moment, the client restarted on it.
+// The step on screen moved on toward the one wanted (Up_Want), one at a
+// time, each held UP_STEP_MIN; none when none is.
+static void Up_Advance(const qwl_update_status_t *st)
+{
+	up_stage_t want = Up_Want(st);
+	if (want == UPS_NONE) {
+		up_stage = UPS_NONE;
+		return;
+	}
+	if (up_stage == UPS_NONE) {
+		up_stage = UPS_FOUND;
+		up_stage_at = UI_Now();
+	}
+	else if (up_stage < want && UI_Now() - up_stage_at >= UP_STEP_MIN) {
+		up_stage++;
+		up_stage_at = UI_Now();
+	}
+}
+
+// Every frame (the screen up or not): the steps moved on; up, the screen
+// brought up for it; in, the client restarted: at start once UPDATE READY's
+// countdown runs out (or RESTART NOW), the player's own update a moment after
+// RESTARTING shows (they've said so already).
 void Update_Think(void)
 {
 	qwl_update_status_t st;
 	Up_Status(&st);
+	if (!Up_Free(&st)) return;
+	Up_Advance(&st);
 	if (!Up_Shown(&st)) {
-		up_since = up_ready_at = 0;
+		up_since = 0;
 		return;
 	}
 	if (m_state != m_qwleague) M_EnterMenu(m_qwleague);
-	if (st.state != QWL_UPDATE_READY || up_mock) return;
-	if (!up_ready_at) up_ready_at = UI_Now();
-	else if (UI_Now() - up_ready_at >= UP_RESTART_HOLD) QWL_Update_Restart();
+	if (up_stage != UPS_READY || up_mock) return;
+	if (UI_Now() - up_stage_at >= (st.go ? UP_STEP_MIN : UP_AUTO_S)) QWL_Update_Restart();
+}
+
+qbool Update_Click(int id)
+{
+	if (id == HIT_UPDATE_QUIT) {   // (a failed one: the way out without the console)
+		if (!up_mock) Cbuf_AddText("quit\n");
+		Sound_Play(QWL_SND_BACK);
+		return true;
+	}
+	if (id != HIT_UPDATE_RESTART && id != HIT_UPDATE_GO) return false;
+	if (!up_mock && id == HIT_UPDATE_RESTART) QWL_Update_Restart();
+	if (!up_mock && id == HIT_UPDATE_GO) QWL_Update_Go();
+	Sound_Play(QWL_SND_CONFIRM);
+	return true;
+}
+
+// A step's bar: how full (k), its colour, a sweep while it's working.
+static void Up_Bar(float y, float k, color_t c, qbool working)
+{
+	float x = (CW - UP_BAR_W) / 2;
+	UI_Card(Rect(x, y, UP_BAR_W, UP_BAR_H), COL_SURFACE_3);
+	UI_Card(Rect(x, y, UP_BAR_W * k, UP_BAR_H), c);
+	if (working) UI_ProgressSweep(Rect(x, y, UP_BAR_W * (k > 0 ? k : 1), UP_BAR_H), UP_BAR_H / 2);
+}
+
+// UPDATE READY's foot: what it needs (a restart), RESTART NOW, and at start
+// the countdown till it restarts by itself; the player's own update, just
+// that it's restarting (they've said so).
+static void Up_Ready(float y, qbool at_start)
+{
+	qwl_text_t body = TBody(UP_BODY_PX, COL_FG), note = TLabel(UP_SUB_PX, COL_FG_2);
+	double left = UP_AUTO_S - (UI_Now() - up_stage_at);
+	if (!at_start) {
+		UI_TextBox(Rect(0, y, CW, UP_BODY_PX * 1.5f), body, HA_CENTER, VA_MIDDLE, "QWLeague restarts to apply the update.");
+		return;
+	}
+	UI_TextBox(Rect(0, y, CW, UP_BODY_PX * 1.5f), body, HA_CENTER, VA_MIDDLE, "To apply the update, QWLeague needs to restart.");
+	y += UP_BODY_PX * 1.5f + UP_GAP * 1.5f;
+	UI_Button(HIT_UPDATE_RESTART, Rect((CW - UP_BTN_W) / 2, y, UP_BTN_W, UP_BTN_H), BTN_PRIMARY, "RESTART NOW", 1.0f);
+	note.track = 0.25f;
+	UI_TextBox(Rect(0, y + UP_BTN_H + UP_GAP, CW, UP_SUB_PX * 1.4f), note, HA_CENTER, VA_MIDDLE,
+	           va("RESTARTING BY ITSELF IN %d", (int)ceil(max(0.0, left))));
 }
 
 void Update_Draw(void)
 {
+	// each step's head (the player's own update ready: RESTARTING)
+	static const char *const heads[] = { "", "UPDATE FOUND", "DOWNLOADING UPDATE", "INSTALLING UPDATE", "UPDATE READY" };
 	qwl_update_status_t st;
-	float k, y, x = (CW - UP_BAR_W) / 2;
-	qbool ready, failed;
+	float k, y;
+	qbool failed;
 	qwl_text_t sub = TLabel(UP_SUB_PX, COL_FG_2);
 
 	Up_Status(&st);
-	ready = st.state == QWL_UPDATE_READY;
-	failed = st.state == QWL_UPDATE_FAILED;
-	k = ready ? 1.0f : st.total > 0 ? bound(0.0f, (float)((double)st.done / (double)st.total), 1.0f) : 0.0f;
+	Up_Advance(&st);   // (the frame it comes up shows its first step: no frame of the screen under it)
+	failed = up_stage == UPS_NONE;   // (shown with no step: a failed check the server asked for)
+	k = st.state == QWL_UPDATE_READY ? 1.0f : st.total > 0 ? bound(0.0f, (float)((double)st.done / (double)st.total), 1.0f) : 0.0f;
 	if (!up_since) up_since = UI_Now();
 	UI_Backdrop(HIT_MODAL_BACK, Rect(0, 0, CW, CH));   // nothing under it takes a click
 	UI_Fill(Rect(0, 0, CW, CH), QWL_RGB(QWL_HEX_SHADE, 255));
 	Draw_SplashEmbers(1);
 	Draw_ArrivingLogo(up_since);
 	y = CH * UP_WORDS_Y;
-	UI_TextBox(Rect(0, y, CW, UP_HEAD_PX), THead(UP_HEAD_PX, failed ? COL_LOSS : COL_WHITE), HA_CENTER, VA_MIDDLE,
-	           ready ? "RESTARTING" : failed ? "THE UPDATE DIDN'T COME IN" : "UPDATING QWLEAGUE");
+	UI_TextBox(Rect(0, y, CW, UP_HEAD_PX), THead(UP_HEAD_PX, failed ? COL_LOSS : up_stage == UPS_READY ? COL_WIN : COL_WHITE),
+	           HA_CENTER, VA_MIDDLE,
+	           failed ? "THE UPDATE DIDN'T COME IN" : up_stage == UPS_READY && st.go ? "RESTARTING" : heads[up_stage]);
 	y += UP_HEAD_PX + UP_GAP;
 	sub.track = 0.25f;
 	UI_TextBox(Rect(0, y, CW, UP_SUB_PX * 1.4f), sub, HA_CENTER, VA_MIDDLE,
-	           failed ? "TRYING AGAIN IN A MOMENT"
-	                  : va("VERSION %s  -  %s OF %s", UI_Upper(st.version), FmtBytes(st.done), FmtBytes(st.total)));
+	           failed                  ? "TRYING AGAIN IN A MOMENT"
+	           : up_stage == UPS_FOUND && st.total > 0 ? va("VERSION %s  -  %s TO DOWNLOAD", UI_Upper(st.version), FmtBytes(st.total))
+	           : up_stage == UPS_FETCH ? va("VERSION %s  -  %s OF %s", UI_Upper(st.version), FmtBytes(st.done), FmtBytes(st.total))
+	                                   : va("VERSION %s", UI_Upper(st.version)));
 	y += UP_SUB_PX * 1.4f + UP_GAP * 2;
-	UI_Card(Rect(x, y, UP_BAR_W, UP_BAR_H), COL_SURFACE_3);
-	UI_Card(Rect(x, y, UP_BAR_W * k, UP_BAR_H), ready ? COL_WIN : failed ? COL_LOSS : COL_ACCENT);
-	if (st.state == QWL_UPDATE_FETCHING) UI_ProgressSweep(Rect(x, y, UP_BAR_W * k, UP_BAR_H), UP_BAR_H / 2);
-	y += UP_BAR_H + UP_GAP;
-	if (failed) {
-		UI_TextBox(Rect(x, y, UP_BAR_W, UP_SUB_PX * 3), TBody(UP_SUB_PX, COL_FG_2), HA_CENTER, VA_TOP, st.why);
+	if (failed) {   // why, and QUIT under it (it tries again by itself meanwhile)
+		Up_Bar(y, 1, COL_LOSS, false);
+		y += UP_BAR_H + UP_GAP;
+		UI_TextBox(Rect((CW - UP_BAR_W) / 2, y, UP_BAR_W, UP_SUB_PX * 3), TBody(UP_SUB_PX, COL_FG_2), HA_CENTER, VA_TOP, st.why);
+		UI_Button(HIT_UPDATE_QUIT, Rect((CW - UP_BTN_W) / 2, y + UP_SUB_PX * 3 + UP_GAP, UP_BTN_W, UP_BTN_H), BTN_MUTED, "QUIT", 1.0f);
+		return;
 	}
-	else {
-		UI_TextBox(Rect(x, y, UP_BAR_W, UP_HEAD_PX), THead(UP_PCT_PX, ready ? COL_WIN : COL_WHITE), HA_RIGHT, VA_TOP,
+	if (up_stage == UPS_READY) {
+		Up_Ready(y, st.at_start);
+		return;
+	}
+	Up_Bar(y, up_stage == UPS_FOUND ? 0 : up_stage == UPS_INSTALL ? 1 : k, COL_ACCENT, true);
+	if (up_stage == UPS_FETCH) {
+		UI_TextBox(Rect((CW - UP_BAR_W) / 2, y + UP_BAR_H + UP_GAP, UP_BAR_W, UP_HEAD_PX), THead(UP_PCT_PX, COL_WHITE), HA_RIGHT, VA_TOP,
 		           va("%d%%", (int)(k * 100)));
 	}
 }
 
-// qwl_update_mock 0-3: the update made up (1 fetching, 2 restarting, 3 failed;
-// 0 the update's own). Nothing is fetched.
+// While the client runs (a release published, a refusal as old): a newer
+// release found, the client is locked behind a dialog — nothing under it
+// takes a click or a key (an old client's requests are the server's to refuse
+// anyway: its API may have moved on). It says so before anything is fetched:
+// UPDATE REQUIRED and UPDATE AND RESTART, when is the player's, and then the
+// update's own screen shows each step (Update_Draw). Never over a game, a
+// replay or a match under way: it comes up once they're over.
+qbool Update_Locked(void)
+{
+	qwl_update_status_t st;
+	qbool waiting;
+	Up_Status(&st);
+	waiting = st.state == QWL_UPDATE_AVAILABLE || (st.state == QWL_UPDATE_FAILED && st.required);
+	if (st.at_start || st.go || !waiting) return false;
+	return up_mock || (cls.state == ca_disconnected && !QWL_Clip_Active() && Up_MatchFree());
+}
+
+// The lock's words, wrapped to the dialog: the version (none: a failure's),
+// then what it means. Where (room: Dialog_Begin's) NULL: only measured.
+// Returns their height.
+static float Up_LockWords(const qwl_rect_t *room, const qwl_update_status_t *st)
+{
+	qwl_text_t body = TBody(UP_LOCK_PX, COL_FG), ver = TLabel(UP_SUB_PX, COL_FG_2);
+	float w = UP_LOCK_W - 2 * DIALOG_PAD, line = UP_LOCK_PX * UP_LOCK_LINE, top = 0;
+	qbool failed = st->state == QWL_UPDATE_FAILED;
+	const char *lead = failed ? st->why : "A new version of QWLeague is available.";   // a row of its own
+	const char *say = failed ? "Try again, or quit and start QWLeague later."
+	                         : "Update to continue playing; QWLeague will download it and restart.";
+	if (!failed) {
+		top = UP_SUB_PX * 1.4f + UP_LOCK_VER_GAP;
+		ver.track = 0.25f;
+		if (room) UI_TextBox(Rect(room->x, room->y, w, UP_SUB_PX * 1.4f), ver, HA_LEFT, VA_MIDDLE, va("VERSION %s", UI_Upper(st->version)));
+	}
+	if (room) UI_Paragraph(room->x, room->y + top, body, w, line, lead);
+	top += UI_ParagraphHeight(body, w, line, lead);
+	if (room) UI_Paragraph(room->x, room->y + top, body, w, line, say);
+	return top + UI_ParagraphHeight(body, w, line, say);
+}
+
+void Update_DrawLock(void)
+{
+	static const qwl_dialog_btn_t go[] = { { HIT_UPDATE_GO, "UPDATE AND RESTART", BTN_PRIMARY } };
+	static const qwl_dialog_btn_t again[] = { { HIT_UPDATE_GO, "TRY AGAIN", BTN_PRIMARY }, { HIT_UPDATE_QUIT, "QUIT", BTN_MUTED } };
+	qwl_update_status_t st;
+	qwl_dialog_t d;
+	qwl_rect_t room;
+	qbool failed;
+	if (!Update_Locked()) {
+		up_lock_at = 0;
+		return;
+	}
+	if (!up_lock_at) up_lock_at = UI_Now();
+	Up_Status(&st);
+	failed = st.state == QWL_UPDATE_FAILED;
+	memset(&d, 0, sizeof(d));
+	d.w = UP_LOCK_W;
+	d.h = Up_LockWords(NULL, &st);
+	d.kicker = "QWLEAGUE UPDATE";
+	d.title = failed ? "THE UPDATE DIDN'T COME IN" : "UPDATE REQUIRED";
+	d.tone = failed ? COL_LOSS : COL_ACCENT;
+	d.shade = HIT_MODAL_BACK;   // (nothing under it: the client's locked till it's updated)
+	d.btn = failed ? again : go;
+	d.n_btn = failed ? (int)(sizeof(again) / sizeof(again[0])) : 1;
+	room = Dialog_Begin(&d, EaseOutCubic(Clamp01((float)(UI_Now() - up_lock_at) / UP_LOCK_IN)));
+	Up_LockWords(&room, &st);
+	Dialog_End();
+}
+
+// qwl_update_mock 0-5: the update made up (at start, over everything: 1
+// fetching, 2 ready, 3 failed; running, its lock: 4 available, 5 failed; 0
+// the update's own). Nothing is fetched or restarted.
 qbool Update_Command(const char *name)
 {
 	if (strcmp(name, "qwl_update_mock")) return false;
 	up_mock = Cmd_Argc() > 1 ? bound(0, atoi(Cmd_Argv(1)), UP_MOCKS) : 0;
 	up_since = 0;
+	up_stage = UPS_NONE;
 	if (up_mock) M_EnterMenu(m_qwleague);
 	return true;
 }

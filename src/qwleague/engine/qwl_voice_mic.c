@@ -15,6 +15,11 @@ A frame the gate kept back is kept (the last two), and sent first when it
 opens: the syllable that tripped it. The frame after it shuts goes too,
 marked as the spurt's last, so the far side ends it at once.
 
+Muted, nothing goes to anyone; hearing yourself, the same gate makes frames
+marked local instead. Between the two a frame of silence is encoded, so
+nothing said while muted is in a frame that's sent (nor in its FEC copy of
+the one before).
+
 No engine, no SDL: tools/voice/qwl_voice_test.c runs it on its own.
 */
 
@@ -191,45 +196,55 @@ static int Gate(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now)
 	return now < m->hang_until;
 }
 
-static qwlv_frame_t *Put(qwlv_frame_t *out, int *n, const unsigned char *opus, int len, int flags)
+// f added to the *n in out (only its packet's own bytes copied: the array is far bigger).
+static void Put(qwlv_frame_t *out, int *n, const qwlv_frame_t *f)
 {
-	qwlv_frame_t *f = &out[(*n)++];
-	memcpy(f->opus, opus, len);
-	f->len = len;
-	f->flags = flags;
-	return f;
+	qwlv_frame_t *o = &out[(*n)++];
+	memcpy(o->opus, f->opus, f->len);
+	o->len = f->len;
+	o->flags = f->flags;
+	o->local = f->local;
 }
 
-// The full 20 ms frame: encoded, and out if the gate says so.
+// The full 20 ms frame: encoded, and out if the gate says so. For no one
+// (muted by yourself or the server), or on the turn from one listener to
+// another, it's encoded as silence: a spurt it cuts ends, for who was hearing
+// it, on a frame with none of you in it, and none is kept to go first later.
 static void Frame(qwlv_mic_t *m, const qwlv_mic_set_t *s, double now, qwlv_frame_t *out, int *n)
 {
 	short pcm[QWLV_FRAME];
-	unsigned char pkt[QWLV_MAX_OPUS];
-	int i, len, go;
+	qwlv_frame_t f;
+	int to = !s->mute && !s->blocked ? QWLV_TO_ALL : s->hear ? QWLV_TO_SELF : QWLV_TO_NONE;
+	int was = m->to, turning = was != QWLV_TO_NONE && was != to;
+	int i, go, quiet = to == QWLV_TO_NONE || turning;
 
 	m->framen = 0;
-	for (i = 0; i < QWLV_FRAME; i++) pcm[i] = (short)QWLV_CLAMP(m->frame[i], -32767.0f, 32767.0f);
+	for (i = 0; i < QWLV_FRAME; i++) pcm[i] = quiet ? 0 : (short)QWLV_CLAMP(m->frame[i], -32767.0f, 32767.0f);
 	if (m->bitrate != s->bitrate) {
 		m->bitrate = s->bitrate;
 		opus_encoder_ctl(m->enc, OPUS_SET_BITRATE(s->bitrate));
 	}
-	len = opus_encode(m->enc, pcm, QWLV_FRAME, pkt, sizeof(pkt));
-	if (len <= 0) return;
+	f.len = opus_encode(m->enc, pcm, QWLV_FRAME, f.opus, sizeof(f.opus));
+	if (f.len <= 0) return;   // (a turn not encoded is still to be made: the next frame's)
+	m->to = to;
 
-	go = Gate(m, s, now) && !s->mute && !s->blocked;
+	go = Gate(m, s, now) && !quiet;
+	f.flags = !go && m->sending ? QWLV_V_END : 0;
+	f.local = (turning ? was : to) != QWLV_TO_ALL;
 	if (go && !m->sending) {
-		for (i = 0; i < m->preroll_n; i++) Put(out, n, m->preroll[i].opus, m->preroll[i].len, 0);
+		for (i = 0; i < m->preroll_n; i++) Put(out, n, &m->preroll[i]);
 	}
 	if (go || m->sending) {
-		Put(out, n, pkt, len, go ? 0 : QWLV_V_END);
+		Put(out, n, &f);
 		m->preroll_n = 0;
 	}
+	else if (quiet) m->preroll_n = 0;
 	else {
 		if (m->preroll_n == QWLV_PREROLL) {   // the oldest goes
 			memmove(m->preroll, m->preroll + 1, sizeof(m->preroll[0]) * (QWLV_PREROLL - 1));
 			m->preroll_n--;
 		}
-		Put(m->preroll, &m->preroll_n, pkt, len, 0);
+		Put(m->preroll, &m->preroll_n, &f);
 	}
 	m->sending = go;
 }

@@ -50,6 +50,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_SCRIM         QWL_RGB(QWL_HEX_SCRIM, 255)  // laid over art (a map shot) to set text on it
 #define COL_TWITCH        QWL_RGB(0x9146ff, 255)  // Twitch's purple: a game being cast
 #define COL_TWITCH_HOT    QWL_RGB(0xbf94ff, 255)  // ...lighter, for text on the dark
+#define COL_DISCORD       QWL_RGB(0x5865f2, 255)  // Discord's blurple: your team's channel there
 
 // White rules over the dark surfaces, by weight: row separators, panel / table
 // rules, the dividers between figures.
@@ -106,6 +107,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_ROW_HOT       QWL_RGB(QWL_HEX_BOX_HOT, 255)
 #define COL_ROW_TOP       QWL_RGB(QWL_HEX_BOX_TOP, 255)
 #define COL_ROW_ME        QWL_RGB(0x2e1a17, 255)   // ...yours (warm: the accent's)
+#define COL_ROW_SORT      QWL_RGB(0x33241f, 255)   // ...the column a table's sorted by, down its rows
 #define COL_BOX_RIM       QWL_RGB(QWL_HEX_BOX_RIM, 255)
 #define QWL_HEX_DANGER    0x5a1824                 // a danger button's fill (BTN_DANGER): the loss red deep in the dark, on any box...
 #define QWL_HEX_DANGER_HOT 0x7c1f30                // ...lighter under the pointer
@@ -124,7 +126,7 @@ qwl_ui.h's top: include that, not this.
 #define QWL_HEX_SWATCH_NONE 0x45454f
 #define QWL_HEX_SWATCH1     0x600000
 #define QWL_HEX_SWATCH2     0x363692
-// The matchmaking flow (match/). Its modals' band (Overwatch's), lighter than
+// The matchmaking flow (match/). Its modals' band, lighter than
 // what's on it, the strip under it a step darker, a card on the band sunk
 // into it; a phase you play's band (the vote): a deep cyan.
 #define COL_MODAL_BAND      QWL_RGB(0x20222c, 255)
@@ -156,6 +158,10 @@ qwl_ui.h's top: include that, not this.
 #define COL_DRAWN_WARM      QWL_RGB(0xffb050, 255)
 #define COL_DRAWN_HOT       QWL_RGB(0xffe6b0, 255)
 #define COL_DRAWN_EMBER     QWL_RGB(0xffa040, 255)
+// ...the orb (PLAY's intro to it): its charge's blue (its glow, its arcs, a
+// teleport's light; the in-game orb's light, qwl_orb.c), a telefrag's bits
+#define COL_ORB             QWL_RGB(0xa8d4ff, 255)
+#define COL_GIB             QWL_RGB(0xb3200f, 255)
 // ...a map's scoreboard: its header bar light, the columns' names dark; the
 // pickups as Quake colours them (red armour and pent, yellow armour and ring
 // the same)
@@ -181,7 +187,7 @@ qwl_ui.h's top: include that, not this.
 #define COL_IMPACT        QWL_RGB(0xe11d2a, 255)  // a hit landing: the red flash over a figure
 #define QWL_RADIUS_SOFT   4.0f   // a card's corner (rows, dropdowns): soft, barely rounded
 // a dropdown (UI_Dropdown): a dark box, its list a darker panel, the one
-// picked or under the pointer a light pill with dark caps (Overwatch's)
+// picked or under the pointer a light pill with dark caps
 #define HEX_DROP          0x272833
 #define HEX_DROP_HOT      0x31323f
 #define HEX_DROP_PILL     0xe9e9ef

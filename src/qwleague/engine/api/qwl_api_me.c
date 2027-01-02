@@ -20,7 +20,7 @@ static int MeInt(json_t *root, const char *key)
 
 // Where you're matched, off a UserSession: a continent the client doesn't
 // know is none (the dock offers the ones it does), a cap out of range the
-// default.
+// default; your choices per server the ids that are ones.
 static void MePrefs(json_t *root, qwl_me_t *out)
 {
 	const char *pref = json_string_value(json_object_get(root, "pref_continent")), *sugg = json_string_value(json_object_get(root, "suggested_continent"));
@@ -29,6 +29,8 @@ static void MePrefs(json_t *root, qwl_me_t *out)
 	strlcpy(out->continent, c ? c : "", sizeof(out->continent));
 	strlcpy(out->suggested_continent, sug ? sug : "", sizeof(out->suggested_continent));
 	out->ping_cap_ms = cap >= QWL_PING_CAP_MIN && cap <= QWL_PING_CAP_MAX ? (int)cap : QWL_PING_CAP_DEFAULT;
+	QWLA_ParseRegionSet(json_object_get(root, "allowed_regions"), &out->always);
+	QWLA_ParseRegionSet(json_object_get(root, "blocked_regions"), &out->never);
 }
 
 // The UserSession payload (/api/me, /api/login, the exchange) -> qwl_me_t.
@@ -56,4 +58,20 @@ qbool QWLA_ParseMe(const char *body, qwl_me_t *out)
 	out->state = QWL_ME_READY;
 	json_decref(root);
 	return true;
+}
+
+char *QWLA_ProfileBody(const char *me, const char *change)
+{
+	static const char *const fields[] = { "country", "bio", "twitch", "qw_wiki" };
+	json_error_t jerr;
+	json_t *have = json_loads(me, 0, &jerr), *o = json_loads(change, 0, &jerr);
+	qbool ok = json_is_object(have) && json_is_object(o);
+	int i;
+	for (i = 0; ok && i < (int)(sizeof(fields) / sizeof(fields[0])); i++) {
+		json_t *v = json_object_get(have, fields[i]);
+		ok = v && !json_object_set(o, fields[i], v);   // (one it doesn't say: not known to be empty, so not cleared)
+	}
+	if (have) json_decref(have);
+	if (!ok && o) json_decref(o);
+	return ok ? QWLA_Body(o) : NULL;
 }

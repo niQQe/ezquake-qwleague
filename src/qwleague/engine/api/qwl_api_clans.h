@@ -78,7 +78,7 @@ typedef struct {
 	int    map_wins, map_losses, bestof;
 	int    result;                          // 1 won, -1 lost, 0 no winner
 	double when;                            // played (a fixture's) or scheduled (a prac's); 0: not said
-	char   status[12], tournament[48], tslug[48], division[32];
+	char   status[12], tournament[48], tslug[64], division[32];
 	qwl_cfoe_t foe;
 } qwl_cgame_t;
 typedef struct {
@@ -98,7 +98,7 @@ typedef struct {
 	int    prac_id, fixture_id, challenge_id, bestof;
 	qbool  fixed, can_cancel;               // fixed: a prac played in full (else to a clinch)
 	double kickoff;
-	char   tournament[48], tslug[48], division[32], stage[16];
+	char   tournament[48], tslug[64], division[32], stage[16];
 	qwl_cfoe_t foe;
 } qwl_cnext_t;
 typedef struct {

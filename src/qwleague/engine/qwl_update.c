@@ -10,28 +10,40 @@ tools/qwl_release.py); its version goes with every request to the API
 (X-QWL-Client). Every release is required. A job asks the API for the
 newest release of this platform at start, when a request is refused as old
 (426) and when a release is published (its event, put off a moment at
-random); newer, the files it changed are fetched from the files' bucket
+random). Newer at start, it's fetched there and then; found later on, it's
+only AVAILABLE: the player is told (the screen locks till they update), and
+it's fetched when they say (QWL_Update_Go). Fetched, the files it changed
+come from the files' bucket
 (files_base/<sha256>, qwl_download.c), each hashed as it comes and refused
 unless it's the hash the API's list names (a stolen bucket key can't reach
 a player), and staged beside its file as <file>.new. The new index is
 staged last (qwleague_install.json.new): an update cut short stages none,
 and removes what it staged, so it's never half applied. The running
-program is swapped once all the files are in: on Windows the exe (it can't
-be overwritten while it runs, but can be renamed: the old as .old, gone the
-next start), on Linux the AppImage (QWLeague.AppImage in a release).
+program is swapped once all the files are in, the old one aside as .old
+(on Windows it can't be overwritten while it runs, but can be renamed; gone
+the next start there): the exe, or on Linux the AppImage (QWLeague.AppImage
+in a release).
 
-Then the screen, once no match is under way, has the client quit and start
-itself again (QWL_Update_Restart), and that start puts the staged files in
-place before any archive is mounted (QWL_Update_Apply, from fs.c).
+Then the screen has the client quit and start itself again
+(QWL_Update_Restart), and that start puts the staged files in place before
+any archive is mounted (QWL_Update_Apply, from fs.c).
 
-Only an install updates: a dev folder has no index, and a dev build
-(QWL_HOT), a shot pass and qwl_update 0 never ask. On Linux the AppImage is
+Only an install updates, never a dev folder (no index, so it sends no
+version and the API never holds it to a release) or a dev build (QWL_HOT):
+they look which one is the newest instead (Look_Job), and the screen warns
+when it isn't what they were built from: a lobby may be on another version.
+A shot pass and qwl_update 0 never ask. On Linux the AppImage is
 read-only: its first start (AppRun's QWL_UPDATE_BOOTSTRAP) fetches the
 release's art into the game folder (~/.local/share/qwleague), which
-qwl_pack.c reads from then on (the folder has an index).
+qwl_pack.c reads from then on (the folder has an index); a file already
+there as the release has it (the AppImage that's running among them) isn't
+fetched. An AppImage in a folder the player can't write to is never swapped:
+a new one goes into the game folder, the restart starts that one, and
+every start of the old one hands over to it (HandOver).
 */
 
 #include "quakedef.h"
+#include "version.h"
 #include "qwl_update.h"
 #include "qwl_host.h"
 #include "qwl_api.h"
@@ -54,8 +66,9 @@ extern char **environ;
 #endif
 
 #define UPDATE_STAGED      ".new"                    // a file (and the index) fetched, not in place yet
-#define UPDATE_OLD_EXE     ".old"                    // the exe swapped out, removed the next start
+#define UPDATE_OLD_EXE     ".old"                    // the exe swapped out (Windows: removed the next start; elsewhere the next swap's)
 #define UPDATE_MANIFEST    ((size_t)1 << 20)         // the API's manifest at most (4096 files, ~500 KB)
+#define UPDATE_PATH        "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM   // ...where it is
 #define UPDATE_FILE_MAX    ((int64_t)1 << 31)        // a file fetched at most (the biggest is a few hundred MB)
 #define UPDATE_NOTES       8                         // what Apply has to say
 #define UPDATE_NOTE_LEN    160
@@ -66,6 +79,7 @@ extern char **environ;
 #define UPDATE_RETRY_S     30.0                      // a check the server asked for that failed: tried again after this
 #define UPDATE_ARGS        64                        // the command line a restart passes on, at most: arguments...
 #define UPDATE_ARGS_LEN    4096                      // ...and their characters
+#define UPDATE_HANDED_OVER "QWL_HANDED_OVER"         // set for an AppImage started by HandOver: it doesn't again
 #ifdef QWL_HOT
 #define UPDATE_DEV_BUILD   1                         // a dev build (qwl_hot.c's exe): never updates
 #else
@@ -78,10 +92,15 @@ static SDL_mutex          *up_lock;     // guards up (QWL_Update_Init)
 static qwl_update_status_t up;          // ...what the UI reads
 
 static char        up_version[QWLU_VERSION];   // this install's release (Apply, at start; read-only after: any thread)
+static char        up_stuck[QWLU_VERSION];     // a release staged that wouldn't go in at start ("" none; as up_version's): not
+                                               // fetched again this run (it would only restart into the same failure)
 static SDL_atomic_t up_required;               // QWL_Update_Required's (any thread), taken up by QWL_Update_Frame
 static double      up_failed_at;              // main thread: when the last check failed (Sys_DoubleTime), for the retry
 static double      up_due_at;                 // main thread: a release's event, the check it asks for due then (0: none)
 static qwl_update_state_t up_last;            // ...the state the last frame saw
+// What a check is for: told AVAILABLE only (later on, the server's word), or
+// fetched as well, at start or because the player said so.
+typedef enum { CHECK_ONLY, CHECK_AT_START, CHECK_GO } check_kind_t;
 
 // A restart's (main thread, then the exit's handler: Relaunch).
 static char  up_relaunch[MAX_OSPATH];
@@ -95,10 +114,13 @@ static int  up_num_notes;
 // The check's own, handed to its job.
 typedef struct {
 	char game[MAX_OSPATH];    // the game folder (com_basedir, read on the main thread)
-	char exe[MAX_OSPATH];     // the running program, ours to swap: the exe in the game folder, the AppImage ("" none)
+	char running[MAX_OSPATH]; // the running program: the exe in the game folder, the AppImage ("" none of ours)
+	char exe[MAX_OSPATH];     // where a new one goes, swapped in: the running one, or the game folder's AppImage ("" none)
 	char exe_rel[64];         // ...its path in a release
 	char path[96];            // the API's manifest for this platform
-	qbool bootstrap;          // no index yet: everything is fetched (an AppImage's first start)
+	qbool bootstrap;          // no index vouches for what's here: none yet (an AppImage's first start), or one
+	                          // that can't be read (cut short, edited): every file hashed, what isn't right fetched
+	qbool fetch;              // a newer one fetched (at start, the player's go); else only AVAILABLE
 } check_job_t;
 
 // One file on its way: where it's from, the bytes before it, its hash as it comes.
@@ -275,6 +297,7 @@ static void ApplyStaged(const char *game, const char *index, const char *staged)
 		}
 		if (tries == UPDATE_TRIES) {
 			Note("%s isn't all in place: the next start tries again", next->version);   // (its index stays staged)
+			strlcpy(up_stuck, next->version, sizeof(up_stuck));
 		}
 		else {
 			RemoveGone(game, old, next);
@@ -295,6 +318,10 @@ static void ReadVersion(const char *index)
 	free(r);
 }
 
+#ifndef _WIN32
+static void HandOver(const char *game);
+#endif
+
 void QWL_Update_Apply(void)
 {
 	char index[MAX_OSPATH], staged[MAX_OSPATH];
@@ -302,6 +329,9 @@ void QWL_Update_Apply(void)
 
 	up_num_notes = 0;
 	up_version[0] = '\0';
+#ifndef _WIN32
+	HandOver(game);   // (gone on to the game folder's AppImage, when that's the install: it applies what's staged)
+#endif
 	if (!GamePath(game, QWL_UPDATE_INDEX, "", index, sizeof(index))
 	    || !GamePath(game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged, sizeof(staged))) {
 		return;
@@ -422,25 +452,45 @@ static qbool Fetch(const check_job_t *job, fetch_t *f, const qwlu_file_t *wf, ch
 	return true;
 }
 
-// The staged program swapped for the running one. Windows lets a running
-// exe be renamed but not overwritten: the running one aside as <exe>.old
-// (gone the next start), the new one into its name, the running one back
-// when it can't be. Elsewhere the new one simply replaces it (the running
-// one keeps its own copy till it quits), able to run.
+// The exe's staged name and its .old one (each MAX_OSPATH); false when they
+// don't fit.
+static qbool ExePaths(const char *exe, char *staged, char *old_exe)
+{
+	return snprintf(staged, MAX_OSPATH, "%s" UPDATE_STAGED, exe) < MAX_OSPATH
+	    && snprintf(old_exe, MAX_OSPATH, "%s" UPDATE_OLD_EXE, exe) < MAX_OSPATH;
+}
+
+// The staged program swapped for the one at exe: that one aside as
+// <exe>.old (Windows lets a running exe be renamed but not overwritten;
+// removed the next start there, replaced by the next swap elsewhere), the
+// new one into its name, able to run; the old one back when it can't be.
+// None there yet (the game folder's AppImage, the first time): only put in.
+// Each move retried a moment while something (a virus scanner) has the file
+// open (QWL_Host_ReplaceFile).
 static qbool SwapExe(const char *exe)
 {
 	char staged[MAX_OSPATH], old_exe[MAX_OSPATH];
-	if (snprintf(staged, sizeof(staged), "%s" UPDATE_STAGED, exe) >= (int)sizeof(staged)
-	    || snprintf(old_exe, sizeof(old_exe), "%s" UPDATE_OLD_EXE, exe) >= (int)sizeof(old_exe)) return false;
-#ifdef _WIN32
-	remove(old_exe);   // (an earlier swap's, if it's still there)
-	if (rename(exe, old_exe) != 0) return false;
-	if (rename(staged, exe) == 0) return true;
-	rename(old_exe, exe);   // (back as it was)
-	return false;
-#else
-	return chmod(staged, 0755) == 0 && rename(staged, exe) == 0;
+	if (!ExePaths(exe, staged, old_exe)) return false;
+#ifndef _WIN32
+	if (chmod(staged, 0755) != 0) return false;
 #endif
+	if (!Exists(exe)) {
+		remove(old_exe);   // (an earlier swap's: never put back by UnswapExe in place of none)
+		return QWL_Host_ReplaceFile(staged, exe);
+	}
+	if (!QWL_Host_ReplaceFile(exe, old_exe)) return false;   // (over an earlier swap's, if it's still there)
+	if (QWL_Host_ReplaceFile(staged, exe)) return true;
+	QWL_Host_ReplaceFile(old_exe, exe);   // (back as it was; failing that, the next start's check fetches it again)
+	return false;
+}
+
+// SwapExe undone, when what goes with the new exe couldn't be staged: the new
+// one back to its staged name, the running one (.old) back into its own.
+static void UnswapExe(const char *exe)
+{
+	char staged[MAX_OSPATH], old_exe[MAX_OSPATH];
+	if (ExePaths(exe, staged, old_exe) && QWL_Host_ReplaceFile(exe, staged))
+		QWL_Host_ReplaceFile(old_exe, exe);   // (failing, no exe: the next start can't; as SwapExe's own way back)
 }
 
 // The first n of want's changed files' staged copies removed (an update
@@ -454,9 +504,44 @@ static void Unstage(const check_job_t *job, const qwlu_release_t *want, const in
 	}
 }
 
+// Whether the file at path is wf as the release has it (its size, its hash):
+// one already here needn't be fetched. False too when it can't be read.
+static qbool Holds(const char *path, const qwlu_file_t *wf)
+{
+	char got[65];
+	struct stat st;
+	if (stat(path, &st) != 0 || (int64_t)st.st_size != wf->size) return false;   // (the wrong size: not read)
+	return QWL_Sha256_File(path, wf->size, got) == wf->size && !strcmp(got, wf->sha256);
+}
+
+// Of the n changed files of want (indices in changed), those not already
+// here as want has them kept first in changed: how many. Hashed are only
+// what no index vouches for: every file on a first fetch (bootstrap: no
+// index, or one that can't be read), and the program, which the player may
+// have started as this very release (an AppImage just downloaded). A new
+// program's place (job->exe) holds it, or, when there's none there yet, the
+// one that's running does.
+static int Unheld(const check_job_t *job, const qwlu_release_t *want, int *changed, int n)
+{
+	char path[MAX_OSPATH];
+	int i, kept = 0;
+	for (i = 0; i < n; i++) {
+		const qwlu_file_t *wf = &want->files[changed[i]];
+		qbool program = job->exe[0] && !strcasecmp(wf->path, job->exe_rel), held = false;
+		if (program) {
+			held = Exists(job->exe) ? Holds(job->exe, wf) : job->running[0] && Holds(job->running, wf);
+		}
+		else if (job->bootstrap && GamePath(job->game, wf->path, "", path, sizeof(path))) held = Holds(path, wf);
+		if (!held) changed[kept++] = changed[i];
+		else if (StagedPath(job, wf, path, sizeof(path))) remove(path);   // (a cut-short update's copy: never put over it)
+	}
+	return kept;
+}
+
 // The files of want that have hasn't, fetched and staged; the running exe
 // among them swapped in once they're all in (a fetch cut short leaves the
-// running one); then want's index staged (its text), last. False, why in
+// running one); then want's index staged (its text), last, the exe swapped
+// back when it can't be. Failed, nothing of it is left staged. False, why in
 // (why, whyn).
 static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const qwlu_release_t *want, const char *text,
                       char *why, size_t whyn)
@@ -471,7 +556,11 @@ static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const 
 		strlcpy(why, "Out of memory fetching the update.", whyn);
 		return false;
 	}
-	n = QWLU_Changed(have, want, changed, QWLU_FILES);
+	// an earlier update's staged index gone first (one fetched but never put in place, a later
+	// fetch cut short after it): only this one's, written once its files are all in, is ever applied
+	if (GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index)))
+		remove(staged_index);   // (none there: fine)
+	n = Unheld(job, want, changed, QWLU_Changed(have, want, changed, QWLU_FILES));
 	for (i = 0; i < n; i++) total += want->files[changed[i]].size;
 	SDL_LockMutex(up_lock);
 	up.state = QWL_UPDATE_FETCHING;
@@ -487,17 +576,18 @@ static qbool FetchAll(const check_job_t *job, const qwlu_release_t *have, const 
 		f.before += wf->size;
 		if (IsRunningExe(job, wf)) exe = changed[i];
 	}
-	if (!ok) Unstage(job, want, changed, i);
-	free(changed);
 	if (ok && exe >= 0 && !SwapExe(job->exe)) {
 		snprintf(why, whyn, "The new %s couldn't be swapped in.", want->files[exe].path);
 		ok = false;
 	}
-	if (ok && (!GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index))
-	           || !WriteWhole(staged_index, text, strlen(text)))) {
+	else if (ok && (!GamePath(job->game, QWL_UPDATE_INDEX, UPDATE_STAGED, staged_index, sizeof(staged_index))
+	                || !WriteWhole(staged_index, text, strlen(text)))) {
+		if (exe >= 0) UnswapExe(job->exe);   // (the new exe with nothing of its release staged: not that)
 		strlcpy(why, "The update's index couldn't be saved.", whyn);   // (the next start's check fetches what's missing)
 		ok = false;
 	}
+	if (!ok) Unstage(job, want, changed, i);   // (what was fetched, or all of it: none of it applied)
+	free(changed);
 	return ok;
 }
 
@@ -522,6 +612,10 @@ static int Check_Job(void *p)
 	why[0] = '\0';
 	if (text) text[0] = '\0';   // (an empty answer writes nothing)
 	if (have && want && text) status = QWL_API_Get(job->path, text, UPDATE_MANIFEST + 1, why, sizeof(why));
+	if (have && !job->bootstrap && (!GamePath(job->game, QWL_UPDATE_INDEX, "", index, sizeof(index)) || !ReadRelease(index, have))) {
+		memset(have, 0, sizeof(*have));   // (an index that can't be read vouches for nothing: put right as a first fetch is)
+		job->bootstrap = true;
+	}
 	if (!have || !want || !text) Set(QWL_UPDATE_FAILED, NULL, "Out of memory checking for an update.");
 	else if (status == 404) Current(NULL);   // (no release yet)
 	else if (status != 200) Set(QWL_UPDATE_FAILED, NULL, why[0] ? why : "The update check failed.");
@@ -529,10 +623,11 @@ static int Check_Job(void *p)
 	         || !want->files_base[0]) {
 		Set(QWL_UPDATE_FAILED, NULL, "The server's release list isn't one.");
 	}
-	else if (!job->bootstrap && (!GamePath(job->game, QWL_UPDATE_INDEX, "", index, sizeof(index)) || !ReadRelease(index, have))) {
-		Set(QWL_UPDATE_FAILED, NULL, "This install's index couldn't be read.");
-	}
 	else if (!job->bootstrap && !strcmp(have->version, want->version)) Current(want->version);
+	else if (up_stuck[0] && !strcmp(up_stuck, want->version)) {
+		Set(QWL_UPDATE_FAILED, NULL, "The update couldn't go in (a file in use?): close any other QWLeague, then start it again.");
+	}
+	else if (!job->fetch) Set(QWL_UPDATE_AVAILABLE, want->version, "");   // (the player's to say: QWL_Update_Go)
 	else if (FetchAll(job, have, want, text, why, sizeof(why))) Set(QWL_UPDATE_READY, want->version, NULL);
 	else Set(QWL_UPDATE_FAILED, NULL, why);
 	free(have);
@@ -542,16 +637,40 @@ static int Check_Job(void *p)
 	return 0;
 }
 
-// The running program into job->exe when it's ours to swap, its release
-// path into job->exe_rel: on Windows the exe when it's in the game folder
-// (an install's; a build run against a dev folder isn't), on Linux the
-// AppImage (UPDATE_APPIMAGE in a release); "" else (macOS: its bundle).
+#ifndef _WIN32
+// The AppImage this is in ($APPIMAGE, a full path) into (dst, n); false: none
+// (macOS: never).
+static qbool AppImage(char *dst, size_t n)
+{
+	const char *appimage = getenv("APPIMAGE");
+	return appimage && appimage[0] == '/' && strlcpy(dst, appimage, n) < n;
+}
+
+// Where a new AppImage goes into (dst, n): over the running one (appimage)
+// when its folder lets the player write, else the game folder's (a restart
+// starts that one, and every start of this one hands over to it: HandOver).
+// False when it won't fit.
+static qbool AppImageHome(const char *game, const char *appimage, char *dst, size_t n)
+{
+	char dir[MAX_OSPATH], *slash;
+	if (strlcpy(dir, appimage, sizeof(dir)) >= sizeof(dir) || !(slash = strrchr(dir, '/'))) return false;
+	*slash = '\0';
+	if (access(dir[0] ? dir : "/", W_OK) == 0) return strlcpy(dst, appimage, n) < n;
+	return GamePath(game, UPDATE_APPIMAGE, "", dst, n);
+}
+#endif
+
+// The running program into job->running and where a new one goes into
+// job->exe when it's ours to swap, its release path into job->exe_rel: on
+// Windows the exe when it's in the game folder (an install's; a build run
+// against a dev folder isn't), on Linux the AppImage (UPDATE_APPIMAGE in a
+// release: AppImageHome); "" else (macOS: its bundle).
 static void RunningExe(check_job_t *job)
 {
 #ifdef _WIN32
 	char exe[MAX_OSPATH], *c, *slash = NULL;
 	DWORD len = GetModuleFileNameA(NULL, exe, sizeof(exe));
-	job->exe[0] = '\0';
+	job->running[0] = job->exe[0] = '\0';
 	if (!len || len >= sizeof(exe)) return;
 	for (c = exe; *c; c++) {
 		if (*c == '\\') *c = '/';
@@ -560,36 +679,67 @@ static void RunningExe(check_job_t *job)
 	if (slash && (size_t)(slash - exe) == strlen(job->game) && !strncasecmp(exe, job->game, strlen(job->game))
 	    && strlcpy(job->exe_rel, slash + 1, sizeof(job->exe_rel)) < sizeof(job->exe_rel)) {
 		strlcpy(job->exe, exe, sizeof(job->exe));
+		strlcpy(job->running, exe, sizeof(job->running));
 	}
 #elif defined(__APPLE__)
-	job->exe[0] = '\0';
+	job->running[0] = job->exe[0] = '\0';
 #else
-	const char *appimage = getenv("APPIMAGE");
-	job->exe[0] = '\0';
-	if (appimage && appimage[0] == '/' && strlcpy(job->exe, appimage, sizeof(job->exe)) >= sizeof(job->exe)) job->exe[0] = '\0';
+	job->running[0] = job->exe[0] = '\0';
+	if (AppImage(job->running, sizeof(job->running)) && !AppImageHome(job->game, job->running, job->exe, sizeof(job->exe))) {
+		job->exe[0] = '\0';
+	}
 	strlcpy(job->exe_rel, UPDATE_APPIMAGE, sizeof(job->exe_rel));
 #endif
 }
 
-// A check started (a job), when this is an install that updates: false,
-// nothing started, else.
-static qbool Start(void)
+// A build that doesn't update itself: the newest release, kept when it's of
+// another commit than this build (the status' other). No answer, or no
+// release yet: what was known stays.
+static int Look_Job(void *p)
+{
+	qwlu_release_t *want = (qwlu_release_t *)malloc(sizeof(*want));
+	char *text = (char *)malloc(UPDATE_MANIFEST + 1), why[128];
+	(void)p;
+	if (text) text[0] = '\0';   // (an empty answer writes nothing)
+	if (want && text && QWL_API_Get(UPDATE_PATH, text, UPDATE_MANIFEST + 1, why, sizeof(why)) == 200
+	    && QWLU_Parse(text, strlen(text), want, why, sizeof(why))) {
+		SDL_LockMutex(up_lock);
+		strlcpy(up.other, QWLU_OtherCommit(want->version, VERSION) ? want->version : "", sizeof(up.other));
+		SDL_UnlockMutex(up_lock);
+	}
+	free(want);
+	free(text);
+	return 0;
+}
+
+// A check of `kind` started (a job), when this is an install that updates:
+// false else (a dev build or folder only looks which release is the newest).
+static qbool Start(check_kind_t kind)
 {
 	const char *boot = getenv("QWL_UPDATE_BOOTSTRAP");
 	char index[MAX_OSPATH];
 	check_job_t *job;
 	qbool installed;
 
-	if (UPDATE_DEV_BUILD || !up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
+	if (!up_lock || !qwl_update.integer || qwl_autoshot.integer) return false;
 	if (!GamePath(com_basedir, QWL_UPDATE_INDEX, "", index, sizeof(index))) return false;
 	installed = Exists(index);
-	if (!installed && !(boot && !strcmp(boot, "1"))) return false;   // not an install: a dev folder
+	if (UPDATE_DEV_BUILD || (!installed && !(boot && !strcmp(boot, "1")))) {   // not an install: a dev build or folder
+		QWL_Jobs_Run(Look_Job, NULL);   // (couldn't start: nothing said)
+		return false;
+	}
 	if (!(job = (check_job_t *)calloc(1, sizeof(*job)))) return false;
 	strlcpy(job->game, com_basedir, sizeof(job->game));
-	strlcpy(job->path, "/api/client/manifest?platform=" QWL_UPDATE_PLATFORM, sizeof(job->path));
+	strlcpy(job->path, UPDATE_PATH, sizeof(job->path));
 	job->bootstrap = !installed;
+	job->fetch = kind != CHECK_ONLY;
 	RunningExe(job);
-	Set(QWL_UPDATE_CHECKING, "", "");
+	SDL_LockMutex(up_lock);
+	up.at_start = kind == CHECK_AT_START;   // (before the job runs: it may finish at once)
+	up.go = kind == CHECK_GO;
+	up.done = up.total = 0;   // (an earlier try's sizes never shown for this one)
+	SDL_UnlockMutex(up_lock);
+	Set(QWL_UPDATE_CHECKING, kind == CHECK_GO ? NULL : "", "");   // (the player's go: the version they were told stays on screen)
 	if (!QWL_Jobs_Run(Check_Job, job)) {
 		free(job);
 		Set(QWL_UPDATE_FAILED, NULL, "The update check couldn't start.");
@@ -599,7 +749,31 @@ static qbool Start(void)
 
 void QWL_Update_Check(void)
 {
-	Start();
+	Start(CHECK_AT_START);
+}
+
+void QWL_Update_Go(void)
+{
+	qwl_update_status_t st;
+	QWL_Update_Status(&st);
+	if (st.state == QWL_UPDATE_AVAILABLE || st.state == QWL_UPDATE_FAILED) Start(CHECK_GO);
+}
+
+// Where CI puts the source each release is built from, the GPL's offer:
+// source/<the commit's first 9 hex digits>.tar.gz (client.yml's release job),
+// the commit as VERSION ends ("<revision>~<commit>": cmake/GitUtils.cmake).
+#define SOURCE_URL  "https://dl.qwleague.com/source/"
+#define SOURCE_HEX  9
+
+void QWL_Update_About(void)
+{
+	const char *release = QWL_Update_Version(), *commit = strchr(VERSION, '~');
+	Com_Printf("QWLeague %s (ezQuake %s)\n", release[0] ? release : "dev build", VersionString());
+	Com_Printf("Free software under the GNU GPL v2, with no warranty%s\n", release[0] ? ": LICENSE.txt in the game folder" : "");
+	// (a release's only: CI put its source there; a dev build's commit may be anyone's, or none: all zeros)
+	if (release[0] && commit && strlen(commit + 1) == SOURCE_HEX && strspn(commit + 1, "0") < SOURCE_HEX) {
+		Com_Printf("Its source: " SOURCE_URL "%s.tar.gz\n", commit + 1);
+	}
 }
 
 const char *QWL_Update_Version(void)
@@ -644,34 +818,69 @@ static void Relaunch(void)
 #endif
 }
 
-// What a restart starts (up_relaunch, up_argv): this exe, or the AppImage
-// it's in, with this run's arguments. False when it can't be named.
-static qbool RelaunchTarget(void)
+// up_argv made up_relaunch with this run's arguments (into up_args): false
+// when they don't fit (a command line past UPDATE_ARGS_LEN: the player starts it).
+static qbool RelaunchArgs(void)
 {
 	int i, n = min(COM_Argc(), UPDATE_ARGS);
 	size_t used = 0;
-#ifdef _WIN32
-	DWORD len = GetModuleFileNameA(NULL, up_relaunch, sizeof(up_relaunch));
-	if (!len || len >= sizeof(up_relaunch)) return false;
-#else
-	const char *appimage = getenv("APPIMAGE");   // (inside one: the AppImage again, through its AppRun)
-	ssize_t len;
-	if (appimage && appimage[0]) {
-		if (strlcpy(up_relaunch, appimage, sizeof(up_relaunch)) >= sizeof(up_relaunch)) return false;
-	}
-	else if ((len = readlink("/proc/self/exe", up_relaunch, sizeof(up_relaunch) - 1)) > 0) up_relaunch[len] = '\0';
-	else if (strlcpy(up_relaunch, COM_Argv(0), sizeof(up_relaunch)) >= sizeof(up_relaunch)) return false;
-#endif
 	up_argv[0] = up_relaunch;
 	for (i = 1; i < n; i++) {
 		size_t room = sizeof(up_args) - used, len_i = strlcpy(up_args + used, COM_Argv(i), room);
-		if (len_i >= room) return false;   // (a command line past UPDATE_ARGS_LEN: the player starts it)
+		if (len_i >= room) return false;
 		up_argv[i] = up_args + used;
 		used += len_i + 1;
 	}
 	up_argv[i] = NULL;   // (i: past the last, 1 at least)
 	return true;
 }
+
+// What a restart starts (up_relaunch, up_argv): this exe, or the AppImage
+// it's in (where a new one went: AppImageHome), with this run's arguments.
+// False when it can't be named.
+static qbool RelaunchTarget(void)
+{
+#ifdef _WIN32
+	DWORD len = GetModuleFileNameA(NULL, up_relaunch, sizeof(up_relaunch));
+	if (!len || len >= sizeof(up_relaunch)) return false;
+#else
+	char appimage[MAX_OSPATH];
+	ssize_t len;
+	if (AppImage(appimage, sizeof(appimage))) {   // (inside one: an AppImage again, through its AppRun)
+		if (!AppImageHome(com_basedir, appimage, up_relaunch, sizeof(up_relaunch))) return false;
+		if (!Exists(up_relaunch)) strlcpy(up_relaunch, appimage, sizeof(up_relaunch));   // (no new one went there: this one)
+	}
+	else if ((len = readlink("/proc/self/exe", up_relaunch, sizeof(up_relaunch) - 1)) > 0) up_relaunch[len] = '\0';
+	else if (strlcpy(up_relaunch, COM_Argv(0), sizeof(up_relaunch)) >= sizeof(up_relaunch)) return false;
+#endif
+	return RelaunchArgs();
+}
+
+#ifndef _WIN32
+// An AppImage the player can't write to hands over, at start, to the game
+// folder's (AppImageHome: where its updates went) when there's one and it's
+// another file: that one is the release the install's index says, so an
+// older one never asks the server (and is told it's current). Once: the one
+// started is told (UPDATE_HANDED_OVER) and doesn't again. Main thread, at
+// start (QWL_Update_Apply); failing, this one runs on.
+static void HandOver(const char *game)
+{
+	char appimage[MAX_OSPATH], *from = NULL, *to = NULL;
+	if (getenv(UPDATE_HANDED_OVER)) {
+		unsetenv(UPDATE_HANDED_OVER);   // (a restart of its own later on hands over as any start does)
+		return;
+	}
+	if (AppImage(appimage, sizeof(appimage)) && AppImageHome(game, appimage, up_relaunch, sizeof(up_relaunch))
+	    && (from = realpath(appimage, NULL)) && (to = realpath(up_relaunch, NULL)) && strcmp(from, to)
+	    && access(to, X_OK) == 0 && RelaunchArgs() && setenv(UPDATE_HANDED_OVER, "1", 1) == 0) {
+		execv(up_relaunch, up_argv);
+		unsetenv(UPDATE_HANDED_OVER);
+		Note("the game folder's AppImage couldn't be started: this one runs");
+	}
+	free(from);
+	free(to);
+}
+#endif
 
 void QWL_Update_Restart(void)
 {
@@ -711,7 +920,7 @@ void QWL_Update_Frame(void)
 	// asked for and not under way: a check (none to start: no install to
 	// update, a dev folder or build, and nothing asked for any more)
 	if (st.required && (st.state == QWL_UPDATE_OFF || st.state == QWL_UPDATE_CURRENT
-	                    || (st.state == QWL_UPDATE_FAILED && Sys_DoubleTime() - up_failed_at >= UPDATE_RETRY_S)) && !Start()) {
+	                    || (st.state == QWL_UPDATE_FAILED && Sys_DoubleTime() - up_failed_at >= UPDATE_RETRY_S)) && !Start(CHECK_ONLY)) {
 		SDL_LockMutex(up_lock);
 		up.required = false;
 		SDL_UnlockMutex(up_lock);

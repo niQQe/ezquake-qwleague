@@ -48,10 +48,19 @@ static void Ms_Rank(float x, float cy, float w, const qwl_mr_player_t *p)
 	UI_BarPart(bar, WP(3), f0, f1, d >= 0 ? COL_WIN : COL_LOSS, d >= 0 ? 1.0f : 0.45f);
 }
 
+// What stands in a player's rank when the game didn't move it, or hid it.
+static const char *Ms_Unrated(const qwl_matchrep_t *M, const qwl_mr_player_t *p)
+{
+	if (M->quick_play) return "QUICK PLAY";
+	if (!p->elo_before || !p->elo_after) return "UNRANKED GAME";
+	return p->placement_done ? "PLACEMENTS COMPLETE" : "PLACEMENT GAME";
+}
+
 // The players, a box a side (the winners' lit, WINNER by their name), the best
-// rated first: each on a slip (UI_PlayerSlip) — their portrait, their name
-// (the player of the match gold, the MVP badge beside) over their rating for
-// the game, and their rank as it left them (Ms_Rank).
+// rated first: each on a slip (UI_PlayerSlip) — their portrait, their name (a
+// team game's player of the match gold, the MVP badge beside) over their
+// rating for the game, and their rank as it left them (Ms_Rank; in placement:
+// said so).
 static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, float e)
 {
 	const qwl_mr_map_t *series = &MrSeries(M)->all;   // everyone who played, from every map
@@ -64,7 +73,7 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		const char *side = MrSideLabel(M, t);
 		int n = 0;
 		qwl_rect_t box;
-		qwl_text_t hd = THead(WP(18), MrLight(M, t, 255));
+		qwl_text_t hd = TName(WP(18), MrLight(M, t, 255));   // (a side's label: a duel's player as written)
 		float sy;
 		for (i = 0; i < series->player_count; i++) {
 			const qwl_mr_player_t *p = &series->players[i];
@@ -76,21 +85,23 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 		hd.track = 0.12f;
 		UI_Box(box, COL_ROW);
 		if (M->winner_team == t) {
+			float bx = box.x + WP(24) + QwTextWidth(hd, side) + WP(12);   // (the side: QW text)
 			UI_WashLeft(box, QWL_RADIUS_SOFT, MrLight(M, t, 255), 0.10f, box.w * 0.6f);
-			UI_Badge(box.x + WP(24) + UI_TextWidth(hd, side) + WP(12), box.y + WP(22) + UI_CapHeight(hd) / 2 - WP(10), WP(20), "WINNER", COL_WIN, "rim-win-soft");
+			UI_Badge(bx, box.y + WP(22) + UI_CapHeight(hd) / 2 - WP(10), WP(20), "WINNER", COL_WIN, "rim-win-soft");
 		}
-		UI_TextAt(box.x + WP(24), box.y + WP(22), hd, side);
+		Draw_QwText(box.x + WP(24), box.y + WP(22), hd, box.w - WP(48), side);   // (QW text: a clan's tag)
 		sy = box.y + MS_BOX_HEAD;
 		for (i = 0; i < n; i++) {
 			const qwl_mr_player_t *p = by[i];
-			qbool mvp = M->potm_count && p->username[0] && !strcasecmp(M->potm[0].username, p->username);
+			// (a team game's: a duel has no player of the match)
+			qbool mvp = M->team_mode && M->potm_count && p->username[0] && !strcasecmp(M->potm[0].username, p->username);
 			int hit = MrNameHit(p->username);
 			qbool hot = hit >= 0 && UI_Hover() == hit;
 			qwl_rect_t s = Rect(box.x + WP(8), sy, box.w - WP(16), MS_SLIP_H);
 			float av = s.h - WP(16), nx = s.x + WP(8) + av + WP(16), cy = s.y + s.h / 2, ny = cy - WP(10), nw, rx = s.x + s.w - WP(20) - MS_RANK_W;
-			qwl_text_t nt = THead(WP(19), hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : MrIsMe(p) ? COL_ACCENT : COL_WHITE);
+			qwl_text_t nt = TName(WP(19), hot ? COL_ACCENT_HOT : mvp ? COL_GOLD : MrIsMe(p) ? COL_ACCENT : COL_WHITE);
 			qwl_text_t rl = TLabel(WP(8.5f), COL_FG_DIM), rt = TS(F_DISPLAY, WP(15), 0.02f, p->rating >= 0 ? UI_QwlrColor(p->rating) : COL_FG_FAINT);
-			float o = PushAlpha(MrIn(1 + i + (t - 1) * 4, 0.04f, 0.5f)), lw;
+			float o = PushAlpha(MrIn(1 + i + (t - 1) * 4, 0.04f, 0.5f)), lw, ix;
 			rl.track = 0.25f;
 			UI_PlayerSlip(s, mvp);
 			UI_Avatar(Rect(s.x + WP(8), cy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, 1.0f);
@@ -99,11 +110,12 @@ static float Ms_Players(float x0, float y, float w, const qwl_matchrep_t *M, flo
 			UI_TextFit(nx, ny - UI_CapHeight(nt) / 2, nt, nw, MrWho(p));
 			if (mvp) UI_MvpBadge(nx + nw + WP(12), ny, WP(20));
 			lw = UI_TextAt(nx, cy + WP(14) - UI_CapHeight(rl) / 2, rl, "QWL RATING");   // their rating for the game, under the name
-			UI_TextAt(nx + lw + WP(10), cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
+			ix = nx + lw + WP(10);
+			ix += UI_QwlrIcon(ix, cy + WP(14), rt, p->rating);   // QWLR's emblem before the figure
+			UI_TextAt(ix, cy + WP(14) - UI_CapHeight(rt) / 2, rt, MrFmt(p, MC_QWLR));
 			UI_Fill(Rect(rx - WP(20), s.y + WP(14), 1, s.h - WP(28)), COL_RULE_FAINT);
-			if (p->elo_before && p->elo_after) Ms_Rank(rx, cy, MS_RANK_W, p);
-			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE,
-			                M->quick_play ? "QUICK PLAY" : "UNRANKED GAME");
+			if (p->elo_before && p->elo_after && p->ranked) Ms_Rank(rx, cy, MS_RANK_W, p);
+			else UI_TextBox(Rect(rx, s.y, MS_RANK_W, s.h), TLabel(WP(10), COL_FG_FAINT), HA_CENTER, VA_MIDDLE, Ms_Unrated(M, p));
 			if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), s.y, nw + WP(8), s.h / 2));
 			PopAlpha(o);
 			sy += MS_SLIP_H + MS_SLIP_GAP;

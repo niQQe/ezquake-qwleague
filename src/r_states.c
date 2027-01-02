@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "glc_matrix.h"
 #include "glc_state.h"
 #include "tr_types.h"
+#include "rulesets.h"
 
 static void R_InitialiseWorldStates(void)
 {
@@ -125,7 +126,6 @@ static void R_InitialiseWorldStates(void)
 	state = R_InitRenderingState(r_state_alpha_surfaces_glm, true, "glmAlphaWorldState", vao_brushmodel);
 	state->blendingEnabled = true;
 	state->blendFunc = r_blendfunc_premultiplied_alpha;
-	state->polygonOffset.option = r_polygonoffset_standard;
 
 	R_InitRenderingState(r_state_opaque_surfaces_glm, true, "glmWorldState", vao_brushmodel);
 }
@@ -273,6 +273,32 @@ static void R_InitialiseSpriteStates(void)
 	state->depth.mask_enabled = false;
 	state->depth.test_enabled = false;
 	R_GLC_TextureUnitSet(state, 0, true, r_texunit_mode_modulate);
+}
+
+// Unfogged, and every run is pulled towards the viewer so that particles lying on a surface
+// draw on top of it
+static void R_InitialiseSceneTrisState(r_state_id id, const char *name, r_blendfunc_t blend_func)
+{
+	rendering_state_t *state = R_InitRenderingState(id, true, name, vao_scenetris);
+
+	state->depth.mask_enabled = false;
+	state->polygonOffset.option = r_polygonoffset_decal;
+	state->cullface.enabled = false;
+	state->blendingEnabled = true;
+	state->blendFunc = blend_func;
+	R_GLC_TextureUnitSet(state, 0, true, r_texunit_mode_modulate);
+}
+
+static void R_InitialiseSceneTrisStates(void)
+{
+	R_InitialiseSceneTrisState(r_state_scenetris_alpha, "scenetris:alpha", r_blendfunc_src_src_alpha_dest_one_minus_src_alpha);
+	R_InitialiseSceneTrisState(r_state_scenetris_colour, "scenetris:colour", r_blendfunc_src_src_color_dest_one_minus_src_color);
+	R_InitialiseSceneTrisState(r_state_scenetris_add_alpha, "scenetris:add-alpha", r_blendfunc_src_src_alpha_dest_one);
+	R_InitialiseSceneTrisState(r_state_scenetris_add_colour, "scenetris:add-colour", r_blendfunc_src_src_color_dest_one);
+	R_InitialiseSceneTrisState(r_state_scenetris_subtract, "scenetris:subtract", r_blendfunc_src_src_alpha_dest_one_minus_src_color);
+	R_InitialiseSceneTrisState(r_state_scenetris_invmod_alpha, "scenetris:invmod-alpha", r_blendfunc_src_zero_dest_one_minus_src_alpha);
+	R_InitialiseSceneTrisState(r_state_scenetris_invmod_colour, "scenetris:invmod-colour", r_blendfunc_src_zero_dest_one_minus_src_color);
+	R_InitialiseSceneTrisState(r_state_scenetris_premul, "scenetris:premul", r_blendfunc_premultiplied_alpha);
 }
 
 static void R_InitialiseEntityStates(void)
@@ -457,6 +483,7 @@ void R_InitialiseStates(void)
 	R_InitRenderingState(r_state_default_3d, true, "default3DState", vao_none);
 
 	R_InitialiseSpriteStates();
+	R_InitialiseSceneTrisStates();
 	R_InitialiseBrushModelStates();
 	R_Initialise2DStates();
 	R_InitialiseEntityStates();
@@ -472,6 +499,20 @@ float R_WaterAlpha(void)
 	extern cvar_t r_wateralpha;
 
 	return bound((1 - r_refdef2.max_watervis), r_wateralpha.value, 1);
+}
+
+// Alpha of a liquid type given the map's value for it (negative if none),
+// the classic renderer draws every liquid with gl_turbalpha
+float R_LiquidAlpha(float map_alpha)
+{
+	extern cvar_t r_wateralpha_usemap;
+
+	if (map_alpha < 0 || !R_UseModernOpenGL() || !(r_wateralpha_usemap.integer == 1 || (r_wateralpha_usemap.integer == 2 && Ruleset_IsLocalSinglePlayerGame()))) {
+		return R_WaterAlpha();
+	}
+
+	// the server's watervis limit bounds the map's value as it bounds gl_turbalpha
+	return bound((1 - r_refdef2.max_watervis), map_alpha, 1);
 }
 
 void R_StateDefault3D(void)

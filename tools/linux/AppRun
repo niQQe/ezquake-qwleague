@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # QWLeague's AppImage: starts the client (usr/bin/ezquake-qwleague) with the
-# libraries it was built with (usr/lib); on a system whose glibc is older
-# than the build's, with the build's own glibc too (usr/lib-override, through
-# its own loader). The AppImage is read-only: the player's game is in
-# ~/.local/share/qwleague (qwl_install.c). Made by tools/package-linux.sh.
+# libraries it was built with (usr/lib), but the system's own C++ runtime
+# wherever that will do; on a system whose glibc is older than the build's,
+# with the build's own glibc too (usr/lib-override, through its own loader).
+# The AppImage is read-only: the player's game is in ~/.local/share/qwleague
+# (qwl_install.c). Made by tools/package-linux.sh.
 #
 # It also keeps the client in the desktop's menu (QWLeague, its icon),
 # pointing at this AppImage wherever it's moved to (QWL_NO_DESKTOP=1: not),
@@ -46,12 +47,22 @@ if [ -n "$APPIMAGE" ]; then
 fi
 
 # The AppImage is read-only: the art an update fetches goes to the game
-# folder, its first time all of it, and a new AppImage (an update's) is
-# swapped over this one (qwl_update.c; a game folder with no install index is
+# folder, its first time all of it but what's there already, and a new
+# AppImage (an update's) is swapped over this one, or put in the game folder
+# when this one's folder can't take it, the client handing over to that one
+# from then on (qwl_update.c; a game folder with no install index is
 # otherwise a dev folder, never updated)
 export QWL_UPDATE_BOOTSTRAP=1
 
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The C++ runtime is one for the whole process, the system's GL driver
+# included: with ours, a driver built for a newer one doesn't load ("Couldn't
+# find matching GLX visual"). So ours (usr/lib-cxx) only where the client can't
+# run with the system's, which is then the older one. Asked of the loader: it
+# names each library, and each version of one, it has "not found".
+if ! LINKS=$(LD_TRACE_LOADED_OBJECTS=1 "$HERE/usr/bin/ezquake-qwleague" 2>&1) || [[ $LINKS == *"not found"* ]]; then
+	LD_LIBRARY_PATH="$HERE/usr/lib-cxx:$LD_LIBRARY_PATH"
+fi
 if "$HERE/usr/bin/glibc-test" > /dev/null 2>&1; then
 	exec "$HERE/usr/bin/ezquake-qwleague" "$@"
 fi

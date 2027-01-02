@@ -111,6 +111,7 @@ void R_SplitEntityOnNode (mnode_t *node) {
 
 void R_AddEfrags (entity_t *ent) {
 	model_t *entmodel;
+	float scale;
 	int i;
 
 	if (!ent->model)
@@ -122,10 +123,11 @@ void R_AddEfrags (entity_t *ent) {
 	r_pefragtopnode = NULL;
 
 	entmodel = ent->model;
+	scale = R_EntityScale(ent);
 
 	for (i = 0; i < 3; i++) {
-		r_emins[i] = ent->origin[i] + entmodel->mins[i];
-		r_emaxs[i] = ent->origin[i] + entmodel->maxs[i];
+		r_emins[i] = ent->origin[i] + scale * entmodel->mins[i];
+		r_emaxs[i] = ent->origin[i] + scale * entmodel->maxs[i];
 	}
 
 	R_SplitEntityOnNode (cl.worldmodel->nodes);
@@ -133,18 +135,94 @@ void R_AddEfrags (entity_t *ent) {
 	ent->topnode = r_pefragtopnode;
 }
 
+static qbool R_StaticFlameHidden(const model_t *model)
+{
+	extern cvar_t r_drawflame;
+
+	return (model->modhint == MOD_FLAME || model->modhint == MOD_FLAME2) && !r_drawflame.integer;
+}
+
+static qbool R_EntityInPVS(const entity_t *ent)
+{
+	efrag_t *ef;
+
+	for (ef = ent->efrag; ef; ef = ef->entnext) {
+		if (ef->leaf->visframe == r_visframecount) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// R_StoreEfrags sees only the static entities in the view frustum; emitting
+// for the whole PVS keeps a flame burning while the view looks away.
+void R_RunStaticEmitters(void)
+{
+	static_emitter_t *emitter;
+	entity_t *ent;
+	int i;
+
+	if (!PScript_Active()) {
+		return;
+	}
+	for (i = 0; i < cl.num_statics; i++) {
+		ent = &cl_static_entities[i];
+		if (ent->model && CL_ScriptedEmitter(ent) && !R_StaticFlameHidden(ent->model) && R_EntityInPVS(ent)) {
+			emitter = &cl_static_emitters[i];
+			CL_RunModelEmitter(ent, &emitter->key, &emitter->frame, &emitter->type);
+		}
+	}
+}
+
+/*
+Returns true if the box [mins,maxs] touches at least one leaf that is visible
+this frame (leaf->visframe == r_visframecount, set by R_MarkLeaves). Solid
+leaves are ignored; no pvscache is stored. Used for CSQC arena entities.
+*/
+static qbool R_BoxTouchesVisibleLeaf_r(mnode_t *node, vec3_t mins, vec3_t maxs)
+{
+	int sides;
+
+	if (node->contents == CONTENTS_SOLID) {
+		return false;
+	}
+
+	if (node->contents < 0) {
+		return node->visframe == r_visframecount;
+	}
+
+	sides = BOX_ON_PLANE_SIDE(mins, maxs, node->plane);
+
+	if ((sides & 1) && R_BoxTouchesVisibleLeaf_r(node->children[0], mins, maxs)) {
+		return true;
+	}
+	if ((sides & 2) && R_BoxTouchesVisibleLeaf_r(node->children[1], mins, maxs)) {
+		return true;
+	}
+
+	return false;
+}
+
+qbool R_BoxTouchesVisibleLeaf(vec3_t mins, vec3_t maxs)
+{
+	if (!cl.worldmodel || !cl.worldmodel->nodes) {
+		return true;
+	}
+
+	return R_BoxTouchesVisibleLeaf_r(cl.worldmodel->nodes, mins, maxs);
+}
+
 void R_StoreEfrags(efrag_t **ppefrag)
 {
 	entity_t *pent;
 	model_t *model;
 	efrag_t *pefrag;
-	extern cvar_t r_drawflame;
 
 	for (pefrag = *ppefrag; pefrag; pefrag = pefrag->leafnext) {
 		pent = pefrag->entity;
 		model = pent->model;
 
-		if ((model->modhint == MOD_FLAME || model->modhint == MOD_FLAME2) && !r_drawflame.integer) {
+		if (R_StaticFlameHidden(model)) {
 			continue;
 		}
 

@@ -1,11 +1,12 @@
 /*
 qwl_sha256.c against its standards' vectors: SHA-256 from FIPS 180-4's
 examples (one block, empty, two blocks, a million 'a's; whole, and a piece
-at a time across every block edge), base64url from
+at a time across every block edge, and a file's, QWL_Sha256_File), base64url from
 RFC 4648's, the PKCE challenge from RFC 7636's appendix B, and hex (every
 byte, against snprintf's).
 */
 
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include "qwl_test.h"
@@ -52,6 +53,25 @@ static const char *B64(const char *in, size_t n)
 	return out;
 }
 
+// A file hashed where it lies: its length read and its hash, a file past max
+// read only a piece past it, one missing -1.
+static void Files(const char *million)
+{
+	char path[] = "/tmp/qwl_sha256_XXXXXX", hex[65];
+	int fd = mkstemp(path);
+	FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+	CHECK(f != NULL);
+	if (!f) return;
+	CHECK(fwrite(million, 1, 1000000, f) == 1000000);
+	CHECK(fclose(f) == 0);
+	CHECK(QWL_Sha256_File(path, 1000000, hex) == 1000000);
+	CHECK_STR(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+	CHECK(QWL_Sha256_File(path, 999999, hex) == 1000000);   // (one byte past max: a piece read past it)
+	CHECK(QWL_Sha256_File(path, 10, hex) > 10 && QWL_Sha256_File(path, 10, hex) < 1000000);
+	remove(path);
+	CHECK(QWL_Sha256_File(path, 10, hex) == -1 && !hex[0]);
+}
+
 int main(void)
 {
 	char *million = (char *)malloc(1000000);
@@ -69,6 +89,7 @@ int main(void)
 		CHECK_STR(ShaPieces(million, 1000000, 1), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 		CHECK_STR(ShaPieces(million, 1000000, 63), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 		CHECK_STR(ShaPieces(million, 1000000, 65537), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+		Files(million);
 		free(million);
 	}
 	// lengths either side of a block's padding boundary (55, 56, 64 bytes)

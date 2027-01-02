@@ -11,6 +11,7 @@ the play disc, the QWLR chip. See qwl_ui.c.
 #include "qwl_ui_internal.h"
 #include "qwl_host.h"
 #include "qwl_stream.h"
+#include "qwl_catalog.h"
 
 /*
 Buttons are flat and borderless: a solid fill, drawn as a nine-slice so it
@@ -67,13 +68,28 @@ static void Card_Cover(qwl_rect_t r, const char *cover)
 	UI_Stream(r, va("cover-%s", cv), 1.0f);
 }
 
-// A frame round the portrait pr at the web's FRAME_INNER (the portrait is 60%
-// of the frame): animated when streamed, else its still. False: none baked.
+// The box a frame's picture fills round the portrait pr: its ring's inner edge
+// on the portrait's (each ring sits at its own `inner` of its picture).
+#define FRAME_INNER 0.6f   // the web's, for a frame the catalog doesn't have
+static qwl_rect_t Frame_Box(qwl_rect_t pr, const char *frame)
+{
+	float inner = FRAME_INNER;
+	int i;
+	for (i = 0; i < QWL_CATALOG_COUNT; i++) {
+		if (qwl_catalog[i].kind != QWL_KIND_FRAME || strcmp(qwl_catalog[i].id, frame)) continue;
+		if (qwl_catalog[i].inner > 0) inner = (float)qwl_catalog[i].inner;
+		break;
+	}
+	return RCentered(pr, pr.w / inner, pr.h / inner);
+}
+
+// A frame round the portrait pr: animated when streamed, else its still.
+// False: none baked.
 static qbool Card_Frame(qwl_rect_t pr, const char *frame)
 {
 	qwl_rect_t fr;
 	if (!frame || strncmp(frame, "frame-", 6)) return false;
-	fr = RCentered(pr, pr.w / 0.6f, pr.w / 0.6f);
+	fr = Frame_Box(pr, frame);
 	if (UI_Stream(fr, frame, 1.0f)) return true;
 	if (!UI_PicExists(va("frames/%s", frame))) return false;   // not streamed (or still decoding): its still
 	UI_Pic(fr, va("frames/%s", frame), 1.0f);
@@ -284,10 +300,7 @@ float UI_Badge(float x, float y, float h, const char *str, color_t fg, const cha
 void UI_Portrait(qwl_rect_t r, const char *avatar, const char *frame)
 {
 	UI_Avatar(r, avatar, 1.0f);
-	if (frame && !strncmp(frame, "frame-", 6)) {
-		qwl_rect_t fr = RCentered(r, r.w / 0.6f, r.h / 0.6f);
-		if (!UI_Stream(fr, frame, 1.0f) && UI_PicExists(va("frames/%s", frame))) UI_Pic(fr, va("frames/%s", frame), 1.0f);
-	}
+	Card_Frame(r, frame);
 }
 
 // The round accent play button, swelling with hover weight k.
@@ -373,6 +386,23 @@ void UI_QwlrChip(qwl_rect_t chip, float rating, float px)
 	else UI_NineSlice(chip, chip.h * 0.25f, rating >= 1.3f ? "rr-win-dim" : rating >= 0.9f ? "rr-surface-3" : "rr-loss-dim", 1.0f);
 	UI_TextBox(Rect(chip.x, chip.y - chip.h * 0.08f, chip.w, chip.h), TS(F_DISPLAY, px, 0.02f, c), HA_CENTER, VA_MIDDLE, va("%.2f", rating));
 	UI_Fill(Rect(chip.x + chip.h * 0.22f, chip.y + chip.h - chip.h * 0.18f, (chip.w - chip.h * 0.44f) * min(1.0f, rating / 2.5f), max(1.0f, chip.h * 0.09f)), c);
+}
+
+// QWLR's emblem sized to sit beside text t: QWLR_ICON_K of t's cap height
+// square, then a gap of QWLR_ICON_GAP of that. Left at x, centred on cy;
+// unrated (rating < 0): in grey, faint. Returns the width taken, gap and all.
+#define QWLR_ICON_K   1.5f
+#define QWLR_ICON_GAP 0.3f
+float UI_QwlrIcon(float x, float cy, qwl_text_t t, float rating)
+{
+	float h = UI_CapHeight(t) * QWLR_ICON_K;
+	UI_Pic(Rect(x, cy - h / 2, h, h), rating >= 0 ? "icon-qwlr" : "icon-qwlr-mono", rating >= 0 ? 1.0f : 0.35f);
+	return h * (1 + QWLR_ICON_GAP);
+}
+
+float UI_QwlrIconW(qwl_text_t t)
+{
+	return UI_CapHeight(t) * QWLR_ICON_K * (1 + QWLR_ICON_GAP);
 }
 
 // A rating as a badge: QWLR's emblem (icon-qwlr, full colour) and the figure in

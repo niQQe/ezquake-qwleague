@@ -5,7 +5,8 @@ ready check has passed, and stays through the series).
 
   the bar         in / out of it (JOIN, LEAVE), your mic and your ears (mute,
                   deafen: the same as their keys), how many of your side
-                  are in (how you talk: SETTINGS > VOICE)
+                  are in (how you talk: SETTINGS > VOICE); and your team's
+                  Discord channel, for who'd rather talk there
   a teammate      their portrait ringed in green while they talk (a thin line,
                   its frame's shape), a badge in its corner: their voice as
                   bars while they talk, else in voice, muted, deafened, not
@@ -220,8 +221,48 @@ static void MatchVoice_Bars(qwl_rect_t badge, float level, int slot)
 
 // ---- the bar
 
+// Your team's Discord channel (QWL_API_OpenDiscord's), when the match has one
+// for you; "" none (the mock's: none to open, its button there all the same).
+static const char *MatchVoice_Discord(void)
+{
+	const qwl_mm_t *mt = Match_Session();
+	return mt ? mt->discord : "";
+}
+
+// The bar's buttons, btn square, from its right edge rx leftward, at by: in
+// the room (or joining) the way out, your ears, your mic; out of it the way
+// in (failed: again); then your team's Discord channel. Returns their left.
+static float MatchVoice_Buttons(float rx, float by, float btn, qbool in, qbool failed)
+{
+	if (in) {
+		float bx = rx - 3 * btn - 2 * MV_BTN_GAP;
+		UI_IconButton(HIT_MV_MIC, Rect(bx, by, btn, btn), qwl_voice_mute.integer ? "icon-mic-off" : "icon-mic",
+		              qwl_voice_mute.integer ? COL_LOSS : mv.transmitting ? COL_WIN : COL_SURFACE_3, COL_WHITE);
+		UI_IconButton(HIT_MV_EARS, Rect(bx + btn + MV_BTN_GAP, by, btn, btn),
+		              qwl_voice_deafen.integer ? "icon-headset-off" : "icon-headset",
+		              qwl_voice_deafen.integer ? COL_LOSS : COL_SURFACE_3, COL_WHITE);
+		UI_IconButton(HIT_MV_JOIN, Rect(bx + 2 * (btn + MV_BTN_GAP), by, btn, btn), "icon-voice-leave", COL_SURFACE_3, COL_LOSS);
+		if (UI_Hover() == HIT_MV_MIC) UI_Tooltip(qwl_voice_mute.integer ? "Unmute your mic" : "Mute your mic");
+		if (UI_Hover() == HIT_MV_EARS) UI_Tooltip(qwl_voice_deafen.integer ? "Hear your team again" : "Deafen: hear no one, and go quiet");
+		if (UI_Hover() == HIT_MV_JOIN) UI_Tooltip("Leave team voice");
+		rx = bx;
+	}
+	else {
+		UI_Button(HIT_MV_JOIN, Rect(rx - MV_JOIN_W, by, MV_JOIN_W, btn), BTN_PRIMARY, failed ? "TRY AGAIN" : "JOIN VOICE", 0);
+		rx -= MV_JOIN_W;
+	}
+	if (mv_mock != MV_MOCK_OFF || MatchVoice_Discord()[0]) {
+		rx -= btn + MV_BTN_GAP;
+		UI_IconButton(HIT_MV_DISCORD, Rect(rx, by, btn, btn), "icon-discord", COL_DISCORD, COL_WHITE);
+		if (UI_Hover() == HIT_MV_DISCORD)
+			UI_Tooltip(in ? "Talk on Discord instead (leaves this voice)" : "Join your team's channel on Discord");
+	}
+	return rx;
+}
+
 // The bar: an emblem, TEAM VOICE and how it stands under it; at its right,
-// in the room, your mic, your ears and the way out; out of it, the way in.
+// in the room, your mic, your ears and the way out; out of it, the way in;
+// beside them, your team's Discord channel (MatchVoice_Buttons).
 //   in       the emblem green (your voice going out: its level, as bars),
 //            how many of your side are in
 //   joining  the spinner in the emblem, CONNECTING (the buttons: you can leave)
@@ -260,23 +301,7 @@ void MatchVoice_Bar(qwl_rect_t r)
 	}
 	x = em.x + btn + 12;
 
-	// at its right: in (or joining), mic, ears, out; else the way in
-	if (in) {
-		float bx = rx - 3 * btn - 2 * MV_BTN_GAP;
-		UI_IconButton(HIT_MV_MIC, Rect(bx, by, btn, btn), qwl_voice_mute.integer ? "icon-mic-off" : "icon-mic",
-		              qwl_voice_mute.integer ? COL_LOSS : mv.transmitting ? COL_WIN : COL_SURFACE_3, COL_WHITE);
-		UI_IconButton(HIT_MV_EARS, Rect(bx + btn + MV_BTN_GAP, by, btn, btn), qwl_voice_deafen.integer ? "icon-headset-off" : "icon-headset",
-		              qwl_voice_deafen.integer ? COL_LOSS : COL_SURFACE_3, COL_WHITE);
-		UI_IconButton(HIT_MV_JOIN, Rect(bx + 2 * (btn + MV_BTN_GAP), by, btn, btn), "icon-voice-leave", COL_SURFACE_3, COL_LOSS);
-		if (UI_Hover() == HIT_MV_MIC) UI_Tooltip(qwl_voice_mute.integer ? "Unmute your mic" : "Mute your mic");
-		if (UI_Hover() == HIT_MV_EARS) UI_Tooltip(qwl_voice_deafen.integer ? "Hear your team again" : "Deafen: hear no one, and go quiet");
-		if (UI_Hover() == HIT_MV_JOIN) UI_Tooltip("Leave team voice");
-		rx = bx;
-	}
-	else {
-		UI_Button(HIT_MV_JOIN, Rect(rx - MV_JOIN_W, by, MV_JOIN_W, btn), BTN_PRIMARY, failed ? "TRY AGAIN" : "JOIN VOICE", 0);
-		rx -= MV_JOIN_W;
-	}
+	rx = MatchVoice_Buttons(rx, by, btn, in, failed);
 
 	// TEAM VOICE, how it stands under it
 	if (on) {
@@ -375,6 +400,20 @@ static void MatchVoice_VolumeAt(void)
 
 // ---- pressed
 
+// Your team's Discord channel instead: opened in its app, and out of your
+// match's voice here, in the room or not yet, the game server's too (your
+// mic's live in one place, not two); JOIN VOICE is the way back.
+static void MatchVoice_ToDiscord(void)
+{
+	if (mv_mock != MV_MOCK_OFF) {
+		mv_mock = MV_MOCK_OUT;
+		mv_at = 0;
+		return;
+	}
+	QWL_API_OpenDiscord(MatchVoice_Discord());
+	QWL_Voice_Leave();
+}
+
 qbool MatchVoice_Click(int id)
 {
 	const qwl_voice_peer_t *p = mv_open >= 0 ? MatchVoice_Peer(mv_uid[mv_open], false) : NULL;
@@ -390,6 +429,7 @@ qbool MatchVoice_Click(int id)
 			else if (MatchVoice_In() && !MatchVoice_Failed()) QWL_Voice_Leave();
 			else if (match) QWL_Voice_JoinSession(match);   // in, or again after a failure (TRY AGAIN)
 			break;
+		case HIT_MV_DISCORD: MatchVoice_ToDiscord(); break;
 		case HIT_MV_MIC: Cvar_SetValue(&qwl_voice_mute, !qwl_voice_mute.integer); return true;     // (it ticks by itself)
 		case HIT_MV_EARS: Cvar_SetValue(&qwl_voice_deafen, !qwl_voice_deafen.integer); return true;
 		case HIT_MV_VOL: MatchVoice_VolumeAt(); return true;

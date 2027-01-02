@@ -1,7 +1,7 @@
 /*
 QWLeague API client: HTTP. Every request goes through QWLA_Request: libcurl
-over one shared connection cache (a keep-alive connection instead of a fresh
-TCP + TLS handshake each time), the session's cookie and CSRF token on it,
+over its thread's connection cache (a keep-alive connection instead of a
+fresh TCP + TLS handshake each time), the session's cookie and CSRF token on it,
 its answer into the caller's buffer; or, for the event stream, a response
 read as it arrives (QWLA_Stream). The workers every request runs on (a pool
 of NET_WORKERS, qwl_pool.c), whether the server can be reached, and the
@@ -13,9 +13,11 @@ words for a failure. The core: qwl_api.c; the rest: qwl_api_internal.h.
 #include "qwl_update.h"
 #include "qwl_api.h"
 #include "qwl_api_internal.h"
+#include "qwl_host.h"
 #include "qwl_pool.h"
 
 #include <jansson.h>
+#include <SDL_atomic.h>
 #include <SDL_mutex.h>
 #include <SDL_thread.h>
 #include <curl/curl.h>
@@ -49,12 +51,12 @@ static size_t HeaderCb(char *line, size_t size, size_t nitems, void *user_data)
 	p = tmp + 11;
 	while (*p == ' ') p++;
 	if ((end = strpbrk(p, ";\r\n"))) *end = '\0';
-	if (!(eq = strchr(p, '='))) {
-		return n;
+	if ((eq = strchr(p, '=')) != NULL) {
+		*eq = '\0';
+		if (!strcmp(p, "qwl_session") && QWLA_TokenOk(eq + 1, sizeof(c->session)))   strlcpy(c->session, eq + 1, sizeof(c->session));
+		else if (!strcmp(p, "qwl_csrf") && QWLA_TokenOk(eq + 1, sizeof(c->csrf))) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
 	}
-	*eq = '\0';
-	if (!strcmp(p, "qwl_session") && QWLA_TokenOk(eq + 1, sizeof(c->session)))   strlcpy(c->session, eq + 1, sizeof(c->session));
-	else if (!strcmp(p, "qwl_csrf") && QWLA_TokenOk(eq + 1, sizeof(c->csrf))) strlcpy(c->csrf, eq + 1, sizeof(c->csrf));
+	QWLA_Wipe(tmp, sizeof(tmp));   // (a cookie's copy: not left on curl's thread's stack)
 	return n;
 }
 
@@ -73,39 +75,49 @@ static long Perform(const char *method, const char *path, const char *json_body,
 static int in_flight;   // requests running now (QWL_API_Idle), guarded by mutex
 static qbool unreached;  // a request got no answer and none begun since has had one (QWL_API_Offline), guarded by mutex
 static double answered_at = -1000;   // when a request last got an answer, guarded by mutex
+static qbool refused;     // a request with the session refused (401) since QWLA_TakeRefused last asked, guarded by mutex
 
-// Every request shares one connection cache, DNS cache and TLS session cache
-// (libcurl's share interface, locked per data kind): a request reuses an open
-// keep-alive connection instead of a fresh TCP + TLS handshake — the stall a
-// first page visit used to show, worst over WSL's localhost relay.
-static CURLSH    *share;
-static SDL_mutex *share_locks[CURL_LOCK_DATA_LAST];
+// Each thread a request runs on has a connection cache, DNS cache and TLS
+// session cache of its own (a libcurl share it alone uses, made on its first
+// request): a request reuses its thread's open keep-alive connection instead
+// of a fresh TCP + TLS handshake — the stall a first page visit used to show,
+// worst over WSL's localhost relay. One share across the threads would need
+// libcurl to share a connection cache between threads, which it doesn't
+// support (CURLSHOPT_SHARE), so a share is never another thread's and needs
+// no locks. The threads (the pools', the event stream's) live till the exit,
+// their shares freed at QWLA_HttpShutdown. A share is made on its thread's
+// first request, not at init (c-standard §9), as only that thread can claim
+// it; the lock and the thread-local slot are made at init.
+#define SHARE_THREADS 16   // threads with a share at most (the pools' 7, the event stream, the main thread ...): more get none
 
-static void ShareLock(CURL *h, curl_lock_data data, curl_lock_access access, void *u)
+static SDL_TLSID    share_tls;               // a thread's share (0: none can be kept)
+static SDL_mutex   *share_lock;              // guards shares, share_n
+static CURLSH      *shares[SHARE_THREADS];   // every thread's, to be freed
+static int          share_n;
+static SDL_atomic_t share_closed;            // QWLA_HttpShutdown's: none handed out any more
+
+// This thread's share, made on its first request; NULL: none (the request
+// keeps its own caches, a fresh connection). Any thread.
+static CURLSH *Share(void)
 {
-	(void)h; (void)access; (void)u;
-	SDL_LockMutex(share_locks[data]);
-}
-
-static void ShareUnlock(CURL *h, curl_lock_data data, void *u)
-{
-	(void)h; (void)u;
-	SDL_UnlockMutex(share_locks[data]);
-}
-
-// The share, each kind of data in it only once its lock is made (one whose
-// lock couldn't be isn't shared: each request keeps its own); none at all
-// when curl can't make one. Main thread, at init.
-static void ShareInit(void)
-{
-	static const curl_lock_data kinds[] = { CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_SSL_SESSION };
-	size_t i;
-	if (share || !(share = curl_share_init())) return;
-	curl_share_setopt(share, CURLSHOPT_LOCKFUNC, ShareLock);
-	curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, ShareUnlock);
-	for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
-		if ((share_locks[kinds[i]] = SDL_CreateMutex()) != NULL) curl_share_setopt(share, CURLSHOPT_SHARE, kinds[i]);
+	CURLSH *sh;
+	if (!share_tls || !share_lock || SDL_AtomicGet(&share_closed)) return NULL;
+	if ((sh = (CURLSH *)SDL_TLSGet(share_tls)) != NULL) return sh;
+	SDL_LockMutex(share_lock);
+	if (share_n >= SHARE_THREADS) QWL_TableFull("curl shares (SHARE_THREADS)", SHARE_THREADS);
+	else if ((sh = curl_share_init()) != NULL) {
+		// (a kind curl won't share is only not cached past the request: no failure)
+		curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+		curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+		curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+		if (SDL_TLSSet(share_tls, sh, NULL) == 0) shares[share_n++] = sh;
+		else {
+			curl_share_cleanup(sh);
+			sh = NULL;
+		}
 	}
+	SDL_UnlockMutex(share_lock);
+	return sh;
 }
 
 long QWLA_Request(const char *method, const char *path, const char *json_body,
@@ -129,8 +141,19 @@ long QWLA_Request(const char *method, const char *path, const char *json_body,
 		answered_at = Sys_DoubleTime();
 	}
 	else if (answered_at < started) unreached = true;   // (one begun before the server came back, timing out late, says nothing of now)
+	if (with_session && status == 401) refused = true;
 	SDL_UnlockMutex(qwla_mutex);
 	return status;
+}
+
+qbool QWLA_TakeRefused(void)
+{
+	qbool was;
+	SDL_LockMutex(qwla_mutex);
+	was = refused;
+	refused = false;
+	SDL_UnlockMutex(qwla_mutex);
+	return was;
 }
 
 qbool QWL_API_Offline(void)
@@ -236,7 +259,7 @@ static int QuitProgress(void *user_data, curl_off_t dltotal, curl_off_t dlnow, c
 }
 
 // What every request's handle has: where to, the headers, no redirect (the
-// cookie never goes elsewhere), the shared connection cache, keep-alive, no
+// cookie never goes elsewhere), its thread's connection cache, keep-alive, no
 // signals (its alarm-based DNS timeout isn't thread-safe: c-standard §14),
 // and an end when quitting (QuitProgress).
 static void Common(CURL *curl, const char *url, struct curl_slist *headers)
@@ -244,7 +267,7 @@ static void Common(CURL *curl, const char *url, struct curl_slist *headers)
 	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
-	curl_easy_setopt(curl, CURLOPT_SHARE, share);
+	curl_easy_setopt(curl, CURLOPT_SHARE, Share());
 	curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
 	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
@@ -252,11 +275,17 @@ static void Common(CURL *curl, const char *url, struct curl_slist *headers)
 	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, QuitProgress);   // (a stream sets its own, which asks too)
 }
 
-// The API's address for path into url: false, err filled, when it wouldn't
-// fit (refused, never cut: c-standard §9).
+// The API's address for path into url: false, err filled, when path isn't
+// one ('/' first: nothing that runs on from the host) or it wouldn't fit
+// (refused, never cut: c-standard §9).
 static qbool Url(const char *path, char *url, size_t n, char *err, size_t errn)
 {
-	int w = snprintf(url, n, "%s%s", qwla_base, path);
+	int w;
+	if (path[0] != '/') {
+		strlcpy(err, "That request's address isn't one.", errn);
+		return false;
+	}
+	w = snprintf(url, n, "%s%s", qwla_base, path);
 	if (w >= 0 && (size_t)w < n) return true;
 	strlcpy(err, "That request's address is too long.", errn);
 	return false;
@@ -424,13 +453,15 @@ const char *QWLA_Va(char *buf, size_t n, const char *fmt, ...)
 }
 
 // FastAPI's {"detail": "..."} when there is one (a 5xx's is the server's
-// insides, not for the player), else QWL_API_FailText's.
+// insides, not for the player, but for a 503's: those are the API's own word
+// to them, as "Matchmaking is temporarily paused."; one from in front of it
+// isn't JSON), else QWL_API_FailText's.
 void QWLA_Error(long status, const char *body, char *err, size_t errn)
 {
 	json_error_t jerr;
-	json_t *root = status < 500 ? json_loads(body, 0, &jerr) : NULL, *d;
+	json_t *root = status < 500 || status == 503 ? json_loads(body, 0, &jerr) : NULL, *d;
 	if (root && json_is_string(d = json_object_get(root, "detail"))) {
-		strlcpy(err, json_string_value(d), errn);
+		QWLA_CopyText(json_string_value(d), err, errn);   // (cut, if it must be, between characters)
 	}
 	else {
 		QWL_API_FailText(status, "", err, errn);
@@ -453,7 +484,8 @@ long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t err
 
 void QWLA_HttpInit(void)
 {
-	ShareInit();
+	// (no lock or no thread-local slot: no shares, each request with caches of its own)
+	if (!share_lock && (share_lock = SDL_CreateMutex()) != NULL) share_tls = SDL_TLSCreate();
 	Net_Init();
 }
 
@@ -464,6 +496,11 @@ qbool QWLA_HttpDrain(Uint32 until)
 
 void QWLA_HttpShutdown(void)
 {
-	if (share) curl_share_cleanup(share);
-	share = NULL;
+	int i;
+	SDL_AtomicSet(&share_closed, 1);
+	if (!share_lock) return;
+	SDL_LockMutex(share_lock);
+	for (i = 0; i < share_n; i++) curl_share_cleanup(shares[i]);
+	share_n = 0;
+	SDL_UnlockMutex(share_lock);
 }

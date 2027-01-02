@@ -34,6 +34,8 @@ dist/qwleague-client-win64.zip
 dist/AppDir/
 dist/qwleague-client-linux-*/
 dist/QWLeague-*.AppImage
+dist/QWLeague-Setup*.exe
 dist/tools/
 __pycache__/
 dist/qwleague/
+dist/quake/

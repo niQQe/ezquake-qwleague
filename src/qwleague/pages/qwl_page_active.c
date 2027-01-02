@@ -16,8 +16,11 @@ Refreshed every few seconds. qwl_mock_live puts examples on top (dev).
 enum {
 	HIT_AC_ROW0 = QWL_HITS_ACTIVE, HIT_AC_ROW_LAST = HIT_AC_ROW0 + QWL_LIVE_MAX - 1,   // a game: pressed, watched (its broadcast)
 	HIT_AC_NAME0, HIT_AC_NAME_LAST = HIT_AC_NAME0 + AC_NAMES - 1,
-	HIT_AC_PLAY
+	HIT_AC_PLAY,
+	HIT_AC_BACK0, HIT_AC_BACK_LAST = HIT_AC_BACK0 + QWL_LIVE_MAX - 1,   // a game's maps slid back (its reel's arrows)...
+	HIT_AC_ON0, HIT_AC_ON_LAST = HIT_AC_ON0 + QWL_LIVE_MAX - 1          // ...and on
 };
+typedef char ac_hits_fit[(int)HIT_AC_ON_LAST < (int)QWL_HITS_SCHEDULE ? 1 : -1];   // its ids stay under the next range's
 
 #define AC_PAD     WP(14)
 #define AC_SIDE_W  WP(380)
@@ -32,6 +35,8 @@ TRANSIENT static double       ac_t0 = -10;
 static qbool        ac_mock;                       // qwl_mock_live: example games on top (dev; off: the real feed alone)
 TRANSIENT static char         ac_qtv[QWL_LIVE_MAX][96];      // row slot -> its stream
 TRANSIENT static int          ac_row_names[QWL_LIVE_MAX][2]; // the name slots a row drew last frame [first, end)
+TRANSIENT static qwl_reel_t   ac_reel[QWL_LIVE_MAX];         // a row's maps, SHOT_REEL_SHOWN at a time...
+TRANSIENT static int          ac_reel_live[QWL_LIVE_MAX];    // ...kept on its live map, this one last frame
 TRANSIENT static char         ac_name_buf[AC_NAMES][QWL_NAME_LEN];
 TRANSIENT static qwl_names_t  ac_names = { "pressable names (AC_NAMES)", HIT_AC_NAME0, AC_NAMES, ac_name_buf, 0 };
 TRANSIENT static qwl_lives_t  ac_snap, ac_all;             // the API's snapshot (the prefetch's too); the games shown (Live_Games)
@@ -83,8 +88,8 @@ static void Ac_Board(const qwl_live_t *g, int mi, qwl_shotboard_t *b, qwl_shotli
 	}
 	ShotBoard_Init(b, lines, n, live ? Ac_Frags(g, 1) : g->map_score[mi][0], live ? Ac_Frags(g, 2) : g->map_score[mi][1],
 	               live ? 0 : g->map_winner[mi], g->player_count > 2, Ac_NameHit);
-	ShotBoard_Sides(b, g->clans ? g->clan[0].tag : NULL, g->clans ? g->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them plain
-	                g->clans, g->clan[0].topcolor, g->clan[1].topcolor);
+	ShotBoard_Sides(b, g->clans ? g->clan[0].tag : NULL, g->clans ? g->clan[1].tag : NULL,   // raw: Draw_ShotBoard reads them as QW text
+	                g->clans ? g->clan : NULL);
 }
 
 // A row's boards, built once a frame (its height and its cards read them):
@@ -119,18 +124,20 @@ static float Ac_RowH(const qwl_live_t *g, const ac_boards_t *B)
 // ---------------------------------------------------------------------------
 // a row
 
-// A side, open on the row (no box of its own): its name in its colour — a
-// clan's tag on its kit before it — and its series score at the end; then its
-// players, the most points first, each on a slip
-// (UI_PlayerSlip, as Recent games' players): portrait, name (to their
-// profile), their tier's badge and their points in its colour. Their frags
+// A side, open on the row (no box of its own): its name in its colour (a
+// fixture's in white: its clan's tag carries the kit) — the tag on its kit
+// before it — and its series score at the end; then its players, the most
+// points first, each on a slip (UI_PlayerSlip, as Recent games' players):
+// portrait, name (to their profile), their tier's badge and their points in
+// its colour (not in a tournament's game: it isn't the ladder's). Their frags
 // are the maps' (on the shots), not here.
 static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 {
 	const qwl_live_player_t *by[QWL_FEED_PLAYERS];
 	qbool leads = g->score[team - 1] > g->score[2 - team];
 	int top1 = g->clan[0].topcolor, top2 = g->clan[1].topcolor;
-	qwl_text_t nt = THead(WP(18), SideLightOf(g->clans, top1, top2, team, 255)), st = TS(F_DISPLAY, WP(28), 0.02f, leads ? COL_WHITE : COL_FG_DIM);
+	qwl_text_t nt = TName(WP(18), g->tournament ? COL_WHITE : SideLightOf(g->clans, top1, top2, team, 255));   // (a clan's name as written)
+	qwl_text_t st = TS(F_DISPLAY, WP(28), 0.02f, leads ? COL_WHITE : COL_FG_DIM);
 	const char *name = g->clans ? g->clan[team - 1].name : team == 1 ? "RED" : "BLUE", *sc = va("%d", g->score[team - 1]);
 	float cy = y + AC_HEAD_H / 2 - WP(3), x = x0, sw = UI_TextWidth(st, sc), sy;
 	int k, j, n = 0;
@@ -139,11 +146,10 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 	UI_TextAt(x0 + w - sw, cy - UI_CapHeight(st) / 2, st, sc);
 	if (g->clans) {
 		qwl_rect_t tile = Rect(x, cy - WP(11), WP(40), WP(22));
-		UI_Card(tile, SideSwatchOf(g->clans, top1, top2, team, 255));
-		UI_TextBox(tile, TLabel(WP(9), COL_WHITE), HA_CENTER, VA_MIDDLE, QwPlain(g->clan[team - 1].tag));
+		Draw_ClanTag(tile, g->clan, team);
 		x += WP(50);
 	}
-	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, UI_Upper(QwPlain(name)));
+	UI_TextFit(x, cy - UI_CapHeight(nt) / 2, nt, x0 + w - WP(16) - sw - x, QwPlain(name));
 
 	for (k = 0; k < g->player_count; k++) {   // its players, the most points first
 		const qwl_live_player_t *p = &g->players[k];
@@ -157,16 +163,20 @@ static float Ac_Side(float x0, float y, float w, const qwl_live_t *g, int team)
 		qwl_rect_t slip = Rect(x0, sy, w, AC_SLIP_H);
 		int hit = Ac_NameHit(p->username), ti = TierByElo(p->elo);
 		qbool hot = hit >= 0 && UI_Hover() == hit;
-		float av = slip.h - WP(8), scy = slip.y + slip.h / 2, nx = slip.x + WP(4) + av + WP(10), ew, bs = WP(18), nw;
+		float av = slip.h - WP(8), scy = slip.y + slip.h / 2, nx = slip.x + WP(4) + av + WP(10), bs = WP(18), nw;
+		float end = slip.x + slip.w - WP(12);   // (the name's room ends here; the points and the tier take theirs off it)
 		qwl_text_t pn = THead(WP(14), hot ? COL_ACCENT_HOT : COL_WHITE), et = TS(F_DISPLAY, WP(14), 0.02f, QWL_RGB(tiers[ti].hex, 255));
-		const char *es = p->elo ? va("%d", p->elo) : "-";
 		UI_PlayerSlip(slip, false);
 		UI_Avatar(Rect(slip.x + WP(4), scy - av / 2, av, av), p->avatar[0] ? p->avatar : NULL, 1.0f);
-		ew = UI_TextWidth(et, es);
-		UI_TextAt(slip.x + slip.w - WP(12) - ew, scy - UI_CapHeight(et) / 2, et, es);
-		if (p->elo) Draw_TierBadge(Rect(slip.x + slip.w - WP(12) - ew - WP(8) - bs, scy - bs / 2, bs, bs), ti, false);
+		if (!g->tournament) {   // the ladder's points and tier (a tournament's game isn't the ladder's: none)
+			const char *es = p->elo ? va("%d", p->elo) : "-";
+			float ew = UI_TextWidth(et, es);
+			UI_TextAt(end - ew, scy - UI_CapHeight(et) / 2, et, es);
+			if (p->elo) Draw_TierBadge(Rect(end - ew - WP(8) - bs, scy - bs / 2, bs, bs), ti, false);
+			end -= ew + bs;
+		}
 		nw = UI_TextWidth(pn, p->username);
-		nw = min(nw, slip.x + slip.w - WP(12) - ew - WP(16) - bs - nx);
+		nw = min(nw, end - WP(16) - nx);
 		UI_TextFit(nx, scy - UI_CapHeight(pn) / 2, pn, nw, QwPlain(p->username));
 		if (hit >= 0) UI_Region(hit, Rect(nx - WP(4), slip.y, nw + WP(8), slip.h));
 	}
@@ -238,38 +248,71 @@ static void Ac_WatchPrompt(qwl_rect_t c, const qwl_live_t *g, float k)
 	PopAlpha(o);
 }
 
+// A game's maps, SHOT_REEL_SHOWN at a time: its reel's window round the
+// live one, kept on it as the series moves on (between, slid by hand).
+static void Ac_Reel(int slot, const qwl_live_t *g, const ac_boards_t *B, float dt)
+{
+	ShotReel_Step(&ac_reel[slot], g->id, B->games, g->map_index, dt);
+	if (ac_reel_live[slot] != g->map_index) {   // the live map moved on: the window follows it
+		ac_reel_live[slot] = g->map_index;
+		ShotReel_Show(&ac_reel[slot], g->map_index);
+	}
+}
+
+// The maps as a game's reel shows them (Ac_Reel's), its arrows over them.
+static void Ac_Strip(qwl_rect_t strip, const qwl_live_t *g, int slot, const ac_boards_t *B, float kh)
+{
+	const qwl_reel_t *rl = &ac_reel[slot];
+	int shown = ShotReel_Shown(rl), k;
+	float gap = WP(8), mw = (strip.w - gap * (shown - 1)) / max(1, shown);
+	UI_ClipBegin(strip);   // (inside the row's grow: the clip grows with it)
+	for (k = 0; k < B->games; k++) {
+		qwl_rect_t c = Rect(strip.x + ShotReel_At(rl, k) * (mw + gap), strip.y, mw, strip.h);
+		if (!ShotReel_Seen(rl, k)) continue;
+		if (k != g->map_index) {
+			Ac_MapCard(c, g, k, &B->b[k]);
+			continue;
+		}
+		Ac_LiveCard(c, g, &B->b[k]);
+		Ac_WatchPrompt(c, g, kh);
+	}
+	UI_ClipEnd();
+	Draw_ShotReelArrows(strip, rl, HIT_AC_BACK0 + slot, HIT_AC_ON0 + slot);
+}
+
 static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_t *B)
 {
-	int id = HIT_AC_ROW0 + slot, games = B->games, k;
+	int id = HIT_AC_ROW0 + slot;
 	// under the pointer while it's on the row or one of its names (numbered the
 	// same way every frame, so last frame's range holds)
 	qbool on = UI_Hover() == id || Names_Under(&ac_names, ac_row_names[slot][0], ac_row_names[slot][1]);
-	float kh = UI_EaseK(id, on), x, y, mw, gap = WP(8);
+	float kh = UI_EaseK(id, on), y;
 	const char *mode = g->mode;
-	qwl_rect_t side = Rect(r.x + AC_PAD, r.y + AC_PAD, AC_SIDE_W, r.h - 2 * AC_PAD), strip;
+	qwl_rect_t side, strip;
 	UI_GrowBeginK(r, on ? 1.0f : 0.0f);   // ...and all of it grows a little
 	strlcpy(ac_qtv[slot], g->id > 0 ? g->qtv : "", sizeof(ac_qtv[0]));   // an example's stream is made up: pressed, its host's lookup would hold the frame for seconds
 	ac_row_names[slot][0] = Names_Mark(&ac_names);
 	UI_Region(id, r);   // first: its names, drawn on it, win over it
 
 	UI_Box(r, COL_ROW);   // the box every page's rows are
-	UI_WashLeft(r, QWL_RADIUS_SOFT, COL_ACCENT, 0.06f, r.w * 0.4f);   // live: the accent, faintly
+	UI_WashLeft(r, QWL_RADIUS_SOFT, g->tournament ? COL_GOLD : COL_ACCENT, 0.06f, r.w * 0.4f);   // live: faintly (a fixture: gold)
+	if (g->tournament) Draw_EventBar(RCutTop(&r, EVENT_BAR_H, 0), g->event, g->stage, g->final, NULL);   // (its sides name the clans)
+	side = Rect(r.x + AC_PAD, r.y + AC_PAD, AC_SIDE_W, r.h - 2 * AC_PAD);
 
-	// what it is: MODE - BEST OF n - how long it's been going - where, the
-	// event in gold for a fixture, QUICK PLAY / TEAM before it in its type's
-	// colour (the solo ladder's the rule, unsaid)
+	// what it is: MODE - BEST OF n - how long it's been going - where, QUICK
+	// PLAY / TEAM before it in its type's colour (the solo ladder's the rule,
+	// unsaid; a fixture's event is its bar's)
 	{
 		int mi = Match_ModeIndex(mode);
-		qwl_text_t md = THead(WP(19), Match_ModeColorOf(mode)), dim = TLabel(WP(8.5f), COL_FG_DIM), ev = TLabel(WP(9), COL_GOLD);
+		qwl_text_t md = THead(WP(19), Match_ModeColorOf(mode)), dim = TLabel(WP(8.5f), COL_FG_DIM), ty = TLabel(WP(9), COL_FG_DIM);
 		float ml = side.y + WP(4) + UI_CapHeight(md) / 2, mx = side.x;
 		int mins = g->started > 0 ? (int)(((double)time(NULL) - g->started) / 60) : -1;
 		const char *len = FmtSeriesLen(g->bestof, g->fixed);
 		const char *name = mi >= 0 ? UI_Upper(qwl_modes[mi].label) : UI_Upper(mode);
-		md.track = 0.08f; dim.track = 0.25f; ev.track = 0.3f;
-		if (g->tournament) mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, g->event[0] ? g->event : "TOURNAMENT") + WP(12);
-		else if (g->type == QWL_GT_QP || g->type == QWL_GT_TEAM) {
-			ev.color = GameTypeColor(g->type, 255);
-			mx += UI_TextAt(mx, ml - UI_CapHeight(ev) / 2, ev, GameTypeName(g->type)) + WP(12);
+		md.track = 0.08f; dim.track = 0.25f; ty.track = 0.3f;
+		if (!g->tournament && (g->type == QWL_GT_QP || g->type == QWL_GT_TEAM)) {
+			ty.color = GameTypeColor(g->type, 255);
+			mx += UI_TextAt(mx, ml - UI_CapHeight(ty) / 2, ty, GameTypeName(g->type)) + WP(12);
 			if (mi >= 0) name = UI_Upper(qwl_modes[Match_BaseOf(mi)].label);   // (its format: TEAM said already)
 		}
 		mx += UI_TextAt(mx, ml - UI_CapHeight(md) / 2, md, g->prac ? va("%s PRACTICE", name) : name) + WP(12);
@@ -283,16 +326,7 @@ static void Ac_Row(qwl_rect_t r, const qwl_live_t *g, int slot, const ac_boards_
 	// lit, its frags so far; the played ones as they ended; the rest to come.
 	// Over the live one, the row under the pointer, WATCH LIVE
 	strip = Rect(side.x + side.w + AC_PAD, side.y, r.x + r.w - AC_PAD - (side.x + side.w + AC_PAD), side.h);
-	mw = (strip.w - gap * (games - 1)) / games;
-	for (k = 0, x = strip.x; k < games; k++, x += mw + gap) {
-		qwl_rect_t c = Rect(x, strip.y, mw, strip.h);
-		if (k != g->map_index) {
-			Ac_MapCard(c, g, k, &B->b[k]);
-			continue;
-		}
-		Ac_LiveCard(c, g, &B->b[k]);
-		Ac_WatchPrompt(c, g, kh);
-	}
+	Ac_Strip(strip, g, slot, B, kh);
 	ac_row_names[slot][1] = Names_Mark(&ac_names);
 	UI_GrowEnd();
 }
@@ -316,6 +350,25 @@ const qwl_lives_t *Live_Games(void)
 	memcpy(ac_all.items + n, ac_snap.items, (QWL_LIVE_MAX - n) * sizeof(ac_snap.items[0]));
 	ac_all.count = min(QWL_LIVE_MAX, ac_snap.count + n);
 	return &ac_all;
+}
+
+const qwl_live_t *Live_GameOf(const char *a, const char *b, qbool *swap)
+{
+	const qwl_lives_t *L = Live_Games();
+	int i, t;
+	for (i = 0; i < L->count; i++) {
+		const qwl_live_t *g = &L->items[i];
+		char nm[2][40] = { "", "" };
+		if (g->clans) for (t = 0; t < 2; t++) strlcpy(nm[t], QwPlain(g->clan[t].name), sizeof(nm[t]));
+		else for (t = 0; t < g->player_count; t++) {
+			int side = g->players[t].team;
+			if (side == 1 || side == 2) strlcpy(nm[side - 1], g->players[t].username, sizeof(nm[0]));
+		}
+		if (!nm[0][0] || !nm[1][0]) continue;
+		for (t = 0; t < 2; t++)
+			if (!strcasecmp(nm[t], a) && !strcasecmp(nm[1 - t], b)) { *swap = t == 1; return g; }
+	}
+	return NULL;
 }
 
 static void Draw_Active(float dt)
@@ -366,7 +419,8 @@ static void Draw_Active(float dt)
 		ac_boards_t B;
 		float rh, ce = Stagger(ViewClock(ac_t0), min(i, 8), 0.06f, 0.55f);
 		Ac_Boards(g, &B);
-		rh = Ac_RowH(g, &B);
+		Ac_Reel(i, g, &B, dt);
+		rh = Ac_RowH(g, &B) + (g->tournament ? EVENT_BAR_H : 0);   // (a fixture's event bar over it)
 		if (y + rh > BAR_H && y < CH) {
 			old = PushAlpha(ce);
 			Ac_Row(Rect(x0, y + WP(14) * (1 - ce), w, rh), g, i, &B);
@@ -386,11 +440,11 @@ static void Active_Enter(void)
 
 static qbool Active_Click(int id)
 {
-	if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
-		if (ac_qtv[id - HIT_AC_ROW0][0]) {
-			Cbuf_AddText(va("qtvplay %s\n", ac_qtv[id - HIT_AC_ROW0]));
-			Sound_Play(QWL_SND_CONFIRM);
-		}
+	if (id >= HIT_AC_BACK0 && id <= HIT_AC_BACK_LAST) ShotReel_Move(&ac_reel[id - HIT_AC_BACK0], -1);   // a game's maps slid back...
+	else if (id >= HIT_AC_ON0 && id <= HIT_AC_ON_LAST) ShotReel_Move(&ac_reel[id - HIT_AC_ON0], 1);       // ...and on
+	else if (id >= HIT_AC_ROW0 && id <= HIT_AC_ROW_LAST) {   // a game: into its broadcast, here in the client
+		// (its stream, followed: a spectator's views as its maps end; not from your own match's server)
+		if (ac_qtv[id - HIT_AC_ROW0][0] && Match_Watch(ac_qtv[id - HIT_AC_ROW0])) Sound_Play(QWL_SND_CONFIRM);
 	}
 	else if (Names_Get(&ac_names, id)) Profile_Open(Names_Get(&ac_names, id));
 	else if (id == HIT_AC_PLAY) Page_Go(TAB_PLAY);
@@ -406,6 +460,21 @@ static void Active_Hover(int id)
 static void Active_Prefetch(void)
 {
 	QWL_API_ActiveGames(&ac_snap);
+}
+
+// Whether a game's on (up to LIVE_EVERY_S late). The nav asks each frame,
+// whichever page is up, and reading the games each frame fetches them every
+// few seconds: they're read for LIVE_LOOK_S, one fetch's worth, every
+// LIVE_EVERY_S.
+#define LIVE_EVERY_S 15
+#define LIVE_LOOK_S  3
+static qbool Active_Live(void)
+{
+	TRANSIENT static double looked = -LIVE_EVERY_S;
+	double now = UI_Now();
+	if (now - looked >= LIVE_EVERY_S) looked = now;
+	if (now - looked < LIVE_LOOK_S) Live_Games();
+	return ac_all.count > 0;
 }
 
 // qwl_mock_live [0|1]: example live games atop the page
@@ -424,4 +493,4 @@ static void Active_Persist(qwl_persist_t *p)
 
 const qwl_page_t page_active = { .draw = Draw_Active, .enter = Active_Enter, .click = Active_Click, .scroll = &ac_scroll,
                                  .hover = Active_Hover, .prefetch = Active_Prefetch, .command = Active_Command,
-                                 .persist = Active_Persist };
+                                 .persist = Active_Persist, .live = Active_Live };

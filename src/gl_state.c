@@ -56,7 +56,8 @@ static const char* gl_friendlyTextureTargetNames[] = {
 	"GL_TEXTURE_2D",              // texture_type_2d,
 	"GL_TEXTURE_2D_ARRAY",        // texture_type_2d_array,
 	"GL_TEXTURE_CUBE_MAP",        // texture_type_cubemap,
-	"GL_TEXTURE_2D_MULTISAMPLE"   // texture_type_2d_multisampled,
+	"GL_TEXTURE_2D_MULTISAMPLE",  // texture_type_2d_multisampled,
+	"GL_TEXTURE_BUFFER"           // texture_type_buffer,
 };
 
 static const char* fogModeDescriptions[] = {
@@ -83,6 +84,7 @@ static const char* vaoNames[] = {
 	"hud:polygons",
 	"post-process",
 	"qwl-model",       // QWLeague 3D models (qwl_model3d.c)
+	"scene-tris",
 	"powerupshell",
 	"brushmodel_details",
 	"brushmodel_lightmap_pass",
@@ -154,6 +156,12 @@ static GLenum glBlendFuncValuesSource[] = {
 	GL_ONE, // r_blendfunc_src_one_dest_zero,
 	GL_ZERO, // r_blendfunc_src_zero_dest_one,
 	GL_ONE, // r_blendfunc_src_one_dest_one_minus_src_color,
+	GL_SRC_ALPHA, // r_blendfunc_src_src_alpha_dest_one_minus_src_alpha,
+	GL_SRC_COLOR, // r_blendfunc_src_src_color_dest_one_minus_src_color,
+	GL_SRC_ALPHA, // r_blendfunc_src_src_alpha_dest_one,
+	GL_SRC_COLOR, // r_blendfunc_src_src_color_dest_one,
+	GL_SRC_ALPHA, // r_blendfunc_src_src_alpha_dest_one_minus_src_color,
+	GL_ZERO, // r_blendfunc_src_zero_dest_one_minus_src_alpha,
 };
 static GLenum glBlendFuncValuesDestination[] = {
 	GL_ZERO, // r_blendfunc_overwrite,
@@ -167,6 +175,12 @@ static GLenum glBlendFuncValuesDestination[] = {
 	GL_ZERO, // r_blendfunc_src_one_dest_zero,
 	GL_ONE, // r_blendfunc_src_zero_dest_one,
 	GL_ONE_MINUS_SRC_COLOR, // r_blendfunc_src_one_dest_one_minus_src_color,
+	GL_ONE_MINUS_SRC_ALPHA, // r_blendfunc_src_src_alpha_dest_one_minus_src_alpha,
+	GL_ONE_MINUS_SRC_COLOR, // r_blendfunc_src_src_color_dest_one_minus_src_color,
+	GL_ONE, // r_blendfunc_src_src_alpha_dest_one,
+	GL_ONE, // r_blendfunc_src_src_color_dest_one,
+	GL_ONE_MINUS_SRC_COLOR, // r_blendfunc_src_src_alpha_dest_one_minus_src_color,
+	GL_ONE_MINUS_SRC_ALPHA, // r_blendfunc_src_zero_dest_one_minus_src_alpha,
 };
 static GLenum glPolygonModeValues[] = {
 	GL_FILL, // r_polygonmode_fill,
@@ -218,6 +232,12 @@ static const char* txtBlendFuncNames[] = {
 	"src_one_dest_zero", // r_blendfunc_src_one_dest_zero
 	"src_zero_dest_one", // r_blendfunc_src_zero_dest_one
 	"src_one_dest_one_minus_src_color", // "r_blendfunc_src_one_dest_one_minus_src_color"
+	"src_src_alpha_dest_one_minus_src_alpha", // r_blendfunc_src_src_alpha_dest_one_minus_src_alpha
+	"src_src_color_dest_one_minus_src_color", // r_blendfunc_src_src_color_dest_one_minus_src_color
+	"src_src_alpha_dest_one", // r_blendfunc_src_src_alpha_dest_one
+	"src_src_color_dest_one", // r_blendfunc_src_src_color_dest_one
+	"src_src_alpha_dest_one_minus_src_color", // r_blendfunc_src_src_alpha_dest_one_minus_src_color
+	"src_zero_dest_one_minus_src_alpha", // r_blendfunc_src_zero_dest_one_minus_src_alpha
 };
 static const char* txtPolygonModeValues[] = {
 	"fill", // r_polygonmode_fill,
@@ -480,6 +500,9 @@ r_texture_type_id GL_TargetTypeToTextureType(GLuint targetType)
 	}
 	else if (targetType == GL_TEXTURE_2D_MULTISAMPLE) {
 		return texture_type_2d_multisampled;
+	}
+	else if (targetType == GL_TEXTURE_BUFFER) {
+		return texture_type_buffer;
 	}
 	else {
 		Sys_Error("GL_TargetTypeToTextureType(%x) - unsupported", targetType);
@@ -963,9 +986,11 @@ void R_CustomPolygonOffset(r_polygonoffset_t mode)
 	if (mode != current->polygonOffset.option) {
 		extern cvar_t gl_brush_polygonoffset, gl_brush_polygonoffset_factor;
 
-		float factor = (mode == r_polygonoffset_standard ? bound(-1, gl_brush_polygonoffset_factor.value, 1) : 1);
-		float units = (mode == r_polygonoffset_standard ? bound(0, gl_brush_polygonoffset.value, 2) : 1);
-		qbool enabled = (mode == r_polygonoffset_standard || mode == r_polygonoffset_outlines) && units != 0;
+		// Decals pull towards the viewer: the factor covers the depth slope of a surface seen at a
+		// grazing angle, the units the rounding between coplanar polygons with different vertices
+		float factor = (mode == r_polygonoffset_standard ? bound(-1, gl_brush_polygonoffset_factor.value, 1) : (mode == r_polygonoffset_decal ? -1 : 1));
+		float units = (mode == r_polygonoffset_standard ? bound(0, gl_brush_polygonoffset.value, 2) : (mode == r_polygonoffset_decal ? -2 : 1));
+		qbool enabled = mode != r_polygonoffset_disabled && units != 0;
 
 		if (glConfig.reversed_depth) {
 			// "farther" = smaller depth under reverse-z; negation preserves non-zero
@@ -1594,7 +1619,7 @@ static void GLC_VerifyArray(glc_vertex_array_element_t* arr, GLenum enabled, GLe
 			GL_BuiltinProcedure(glGetIntegerv, "name=%u, output=%p", size, &arr->size);
 		}
 		GL_BuiltinProcedure(glGetIntegerv, "name=%u, output=%p", stride, &arr->stride);
-		GL_BuiltinProcedure(glGetIntegerv, "name=%u, output=%p", type, &arr->type);
+		GL_BuiltinProcedure(glGetIntegerv, "name=%u, output=%p", type, (GLint*)&arr->type);
 	}
 	else {
 		memset(arr, 0, sizeof(*arr));
@@ -1624,7 +1649,7 @@ static void GLC_DownloadVAOState(rendering_state_t* state)
 				GLC_ClientActiveTexture(GL_TEXTURE0 + i);
 				GLC_VerifyArray(&state->textureUnits[i].va, GL_TEXTURE_COORD_ARRAY, GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING, GL_TEXTURE_COORD_ARRAY_POINTER, GL_TEXTURE_COORD_ARRAY_SIZE, GL_TEXTURE_COORD_ARRAY_STRIDE, GL_TEXTURE_COORD_ARRAY_TYPE);
 				GL_SelectTexture(GL_TEXTURE0 + i);
-				GL_BuiltinProcedure(glGetTexEnviv, "target=%u, pname=%u, params=%p", GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, &texture_modes[i]);
+				GL_BuiltinProcedure(glGetTexEnviv, "target=%u, pname=%u, params=%p", GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint*)&texture_modes[i]);
 				state->textureUnits[i].mode = GL_FindSpecificInEnum(texture_modes[i], glTextureEnvModeValues, sizeof(glTextureEnvModeValues) / sizeof(glTextureEnvModeValues[0]));
 				state->textureUnits[i].enabled = GL_IsEnabled(GL_TEXTURE_2D);
 			}
@@ -1704,12 +1729,12 @@ static void GL_DownloadTextureUnitState(GLuint* bound_textures, GLuint* bound_ar
 		bound_cubemaps[i] = bound_textures[i] = bound_arrays[i] = 0;
 
 		GL_SelectTexture(GL_TEXTURE0 + i);
-		glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound_textures[i]);
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, (GLint*)&bound_textures[i]);
 		if (GL_Supported(R_SUPPORT_TEXTURE_ARRAYS)) {
-			glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &bound_arrays[i]);
+			glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, (GLint*)&bound_arrays[i]);
 		}
 		if (GL_Supported(R_SUPPORT_CUBE_MAPS)) {
-			glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound_cubemaps[i]);
+			glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, (GLint*)&bound_cubemaps[i]);
 		}
 	}
 }

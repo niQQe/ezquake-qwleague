@@ -44,6 +44,24 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define POST_PROCESS_FXAA       4
 
 static texture_ref non_framebuffer_screen_texture;
+static texture_ref qwl_world_gamma_texture;   // QWLeague: the screen copies of GLC_QWL_WorldGamma and GLC_QWL_Warp
+static texture_ref qwl_warp_texture;
+
+// QWLeague: a vid_restart frees every texture, these with them, and the slots
+// they held soon go to others: a stale reference here would delete another
+// texture as its own (UI text's glyph page, after an import's restart, drew
+// blocks). So they're forgotten, then made again.
+static void ScreenTexturesForget(void)
+{
+	static int restart_seen = -1;
+	if (restart_seen == vid_restart_count) {
+		return;
+	}
+	restart_seen = vid_restart_count;
+	R_TextureReferenceInvalidate(non_framebuffer_screen_texture);
+	R_TextureReferenceInvalidate(qwl_world_gamma_texture);
+	R_TextureReferenceInvalidate(qwl_warp_texture);
+}
 
 qbool GLC_CompilePostProcessProgram(void)
 {
@@ -127,21 +145,29 @@ void GLC_RenderFramebuffers(void)
 	qbool flip3d = GL_FramebufferEnabled3D();
 
 	if (GLC_CompilePostProcessProgram()) {
-		extern cvar_t gl_hwblend;
-
-		float blend_alpha = (!vid_hwgamma_enabled || !gl_hwblend.value || cl.teamfortress) ? 0 : v_blend[3];
+		float blend_alpha = R_PostProcessViewBlend() ? v_blend[3] : 0;
 		float blend_values[4] = {
 			v_blend[0] * blend_alpha,
 			v_blend[1] * blend_alpha,
 			v_blend[2] * blend_alpha,
 			1 - blend_alpha
 		};
+		float gamma = bound(0.3, v_gamma.value, 3);
+		float contrast = bound(1, v_contrast.value, 3);
+
+		if (R_OldGammaBehaviour()) {
+			extern float vid_gamma;
+
+			// The palette and textures already have vid_gamma baked in
+			gamma /= vid_gamma;
+			contrast = pow(contrast, vid_gamma);
+		}
 
 		R_ProgramUse(r_program_post_process_glc);
 		// QWLeague: neutral gamma and contrast under the UI (QWL_UI_Neutralize)
-		R_ProgramUniform1f(r_program_uniform_post_process_glc_gamma, QWL_UI_Neutralize(v_gamma.value));
+		R_ProgramUniform1f(r_program_uniform_post_process_glc_gamma, QWL_UI_Neutralize(gamma));
 		R_ProgramUniform4fv(r_program_uniform_post_process_glc_v_blend, blend_values);
-		R_ProgramUniform1f(r_program_uniform_post_process_glc_contrast, QWL_UI_Neutralize(bound(1, v_contrast.value, 3)));
+		R_ProgramUniform1f(r_program_uniform_post_process_glc_contrast, QWL_UI_Neutralize(contrast));
 		R_ProgramUniform1f(r_program_uniform_post_process_glc_r_inv_width, 1.0f / (float)VID_ScaledWidth3D());
 		R_ProgramUniform1f(r_program_uniform_post_process_glc_r_inv_height, 1.0f / (float)VID_ScaledHeight3D());
 		R_ApplyRenderingState(r_state_default_2d);
@@ -165,6 +191,7 @@ void GLC_RenderFramebuffers(void)
 		}
 		else {
 			// Create screen texture if required
+			ScreenTexturesForget();   // QWLeague
 			if (!R_TextureReferenceIsValid(non_framebuffer_screen_texture) || R_TextureWidth(non_framebuffer_screen_texture) != glwidth || R_TextureHeight(non_framebuffer_screen_texture) != glheight) {
 				if (R_TextureReferenceIsValid(non_framebuffer_screen_texture)) {
 					renderer.TextureDelete(non_framebuffer_screen_texture);
@@ -214,6 +241,7 @@ void GLC_RenderFramebuffers(void)
 // can't be.
 static qbool GLC_QWL_ScreenTexture(texture_ref *texture, const char *name, texture_minification_id min, texture_magnification_id mag)
 {
+	ScreenTexturesForget();
 	if (R_TextureReferenceIsValid(*texture) && R_TextureWidth(*texture) == glwidth && R_TextureHeight(*texture) == glheight) {
 		return true;
 	}
@@ -257,8 +285,6 @@ static void GLC_QWL_ScreenRedraw(texture_ref texture)
 // classic renderer's twin of GLM_QWL_WorldGamma (the match screen's flyover
 // under a menu that keeps the frame's gamma neutral). The screen as drawn so
 // far, nothing 2D yet, copied and drawn back through the curve.
-static texture_ref qwl_world_gamma_texture;
-
 qbool GLC_CompileQWLWorldGammaProgram(void);
 qbool GLC_CompileQWLWorldGammaProgram(void)
 {
@@ -287,7 +313,6 @@ void GLC_QWL_WorldGamma(float gamma, float contrast)
 // QWLeague: the 3D view bent round orb mode's warps — the classic renderer's
 // twin of GLM_QWL_Warp. Not over a multisampled framebuffer, which can't be
 // copied from.
-static texture_ref qwl_warp_texture;
 extern cvar_t vid_framebuffer_multisample;
 
 qbool GLC_CompileQWLWarpProgram(void);

@@ -9,7 +9,7 @@ The bar: **code a senior C developer would sign off on for production.** This
 is not a list of findings. Find the problems and fix them, then prove the
 tree builds and passes.
 
-The fork is at `/mnt/d/hobby/ezquake-qwleague` (branch `qwleague-ui`, shared
+The fork is at `/mnt/d/hobby/ezquake-qwleague` (branch `dev`, shared
 with Javve). Run everything from there.
 
 ## 1. Load the rules (always, even if you think you know them)
@@ -22,7 +22,7 @@ Read these in full before you look at any code:
   changes the exe / DLL line.
 
 ## 2. Scope
-- `git fetch`, then `git log --oneline HEAD..origin/qwleague-ui`. Note
+- `git fetch`, then `git log --oneline HEAD..origin/dev`. Note
   incoming commits; don't review them as ours.
 - In scope: **every uncommitted change in the tree** (`git status`,
   `git diff`, untracked `.c` / `.h`), not just this session's. Read each
@@ -105,5 +105,5 @@ Then:
   body saying why. Large art goes in its own `art(...)` commit. Never commit
   build outputs, sessions or shots.
 - `push`: commit as above, then `git fetch`, rebase on
-  `origin/qwleague-ui`, rebuild, check, fetch again and push. Never
+  `origin/dev`, rebuild, check, fetch again and push. Never
   force-push.

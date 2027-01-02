@@ -81,7 +81,7 @@ static color_t Clan_KitFill(int c, float k)
 #define CC_TALL      1.62f   // it this many times as tall as wide, about this wide (as many a row as fit)
 #define CC_W         170
 
-// A clan in the directory (after Overwatch's clan cards): its top half the
+// A clan in the directory: its top half the
 // clan's kit — the shirt, cut on a slant into the pants — its tag across it;
 // under it its kit as a pill, its name large and centred, its tagline in small
 // capitals (as many lines as there's room for), and along its foot how many
@@ -377,13 +377,7 @@ static void Clans_BackOut(void)
 
 static const qwl_navtabs_t clans_topnav = { .label = Clans_TabLabel, .count = CLAN_TABS, .selected = Clan_TabNow, .pick = Clan_TabPick };
 
-// Its keys along the footer: a clan's, or the directory's.
-static const char *Clans_Hint(void)
-{
-	return Clan_Shown() ? "ESC  all clans      WHEEL  scroll" : "LEFT / RIGHT  4on4 / 2on2      WHEEL  scroll      ESC  back";
-}
-
 const qwl_page_t page_clans = { .draw = Draw_Clans, .enter = Clans_Enter, .nav = Clans_Nav, .click = Clans_Click, .key = Clans_Key,
                                 .scroll = &clan_scroll, .hover = Clans_Hover, .prefetch = Clans_Prefetch, .command = Clans_Command,
                                 .persist = Clans_Persist, .subnav = &clans_subnav, .topnav = &clans_topnav, .back = Clans_BackOut,
-                                .ground = Clans_Ground, .hint = Clans_Hint };
+                                .ground = Clans_Ground };

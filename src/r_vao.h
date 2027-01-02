@@ -33,6 +33,7 @@ typedef enum {
 	vao_hud_polygons,
 	vao_postprocess,
 	vao_qwl_model,       // QWLeague 3D models (qwl_model3d.c)
+	vao_scenetris,
 
 	// non-shader (classic OpenGL) only
 	vao_aliasmodel_powerupshell,

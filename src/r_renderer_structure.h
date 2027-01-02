@@ -25,7 +25,7 @@ RENDERER_METHOD(void, DrawAliasModelShadow, entity_t* ent)
 RENDERER_METHOD(void, DrawAliasModelPowerupShell, entity_t *ent)
 RENDERER_METHOD(void, DrawAlias3ModelPowerupShell, entity_t *ent)
 RENDERER_METHOD(void, DrawSpriteModel, entity_t *ent)
-RENDERER_METHOD(void, DrawSimpleItem, model_t* model, int skin, vec3_t origin, float scale, vec3_t up, vec3_t right)
+RENDERER_METHOD(void, DrawSimpleItem, model_t* model, int skin, vec3_t origin, float scale, vec3_t up, vec3_t right, float alpha)
 
 // Particles
 RENDERER_METHOD(void, DrawClassicParticles, int)
@@ -103,6 +103,10 @@ RENDERER_METHOD(qbool, VertexArrayCreated, r_vao_id vao)
 RENDERER_METHOD(void, Prepare3DSprites, void)
 RENDERER_METHOD(void, Draw3DSprites, void)
 RENDERER_METHOD(void, Draw3DSpritesInline, void)   // FIXME get rid of this and all other inline rendering
+
+// Scene triangles
+RENDERER_METHOD(qbool, SceneTrisSupported, void)
+RENDERER_METHOD(void, DrawSceneTrisInline, void)
 
 // Framebuffers
 RENDERER_METHOD(void, RenderFramebuffers, void)

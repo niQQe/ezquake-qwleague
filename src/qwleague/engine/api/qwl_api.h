@@ -21,11 +21,16 @@ typedef enum {
 	QWL_ME_FAILED    // network / server trouble, see error
 } qwl_me_state_t;
 
+// Game servers by their region ids (your choices per server).
+#define QWL_REGION_ID  16
+#define QWL_REGION_SET 32
+typedef struct { int n; char id[QWL_REGION_SET][QWL_REGION_ID]; } qwl_region_set_t;
+
 typedef struct {
 	qwl_me_state_t state;
 	int  id;   // the account's user id (0: not sent)
 	char username[64];
-	int elo;
+	int elo;   // the EU 1on1 ladder's, whatever you play: a match's own mode's is its roster's (qwl_mm_player_t)
 	char country[8];
 	char avatar_id[64];
 	char cover_id[32];   // equipped cosmetics, "" = none (web defaults)
@@ -35,13 +40,15 @@ typedef struct {
 	qbool is_admin;
 	// The in-game name (ingame_nick): raw Quake charset bytes, 1-255, one char
 	// each (the website's glyph picker's); "" when unset (the username stands).
-	char nick[40];
+	char nick[40];   // (QWL_NICK_MAX and its NUL, with room)
 	// Where you're matched (ping-based server selection): your home continent
 	// ("eu", "na", "oce", "sa"; "" not picked yet, and no queueing till it is),
 	// the one the server suggests till then (your last match's), and the most
-	// ping you'll play on (ms).
+	// ping you'll play on (ms); and, over it, the servers you always take and
+	// those you never do (every continent's; on both: never).
 	char continent[8], suggested_continent[8];
 	int  ping_cap_ms;
+	qwl_region_set_t always, never;
 	qbool retrying;   // FAILED for a passing reason (no answer, the server's fault): checked again by itself
 	char error[128];
 } qwl_me_t;
@@ -69,13 +76,14 @@ typedef struct {
 	int  busy;
 } qwl_outcome_t;
 
-#define QWL_MAP_NAME   32       // a map's name, every one the API sends
+#define QWL_MAP_NAME   33       // a map's name, every one the API sends (the library allows 32 characters)
 
 // A game's type, as the site tells them apart (its gameType()): the solo
 // ladder's, the premade-team ladder's (2on2at, 4on4at), Quick Play's (one
-// map, no rating), a tournament fixture; a clan practice is none of those.
-// QWL_GAME_TYPES: the four a feed filters by, their ids in qwl_gtype_ids.
-typedef enum { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_PRAC } qwl_gtype_t;
+// map, no rating), a tournament fixture, a round of a Custom lobby; a clan
+// practice is none of those. QWL_GAME_TYPES: the four a feed filters by,
+// their ids in qwl_gtype_ids.
+typedef enum { QWL_GT_SOLO, QWL_GT_TEAM, QWL_GT_QP, QWL_GT_TOURNEY, QWL_GT_PRAC, QWL_GT_CUSTOM } qwl_gtype_t;
 #define QWL_GAME_TYPES 4
 extern const char *const qwl_gtype_ids[QWL_GAME_TYPES];   // (solo, team, qp, tourney)
 
@@ -123,11 +131,18 @@ long QWL_API_Post(const char *path, char *buf, size_t cap, char *err, size_t err
 // a string by key ("" when unset); setting one writes the file.
 const char *QWL_API_PrefGet(const char *key);
 void QWL_API_PrefSet(const char *key, const char *value);
-// Open a page of the website (path like "/changelog") in the system browser.
+// Open a page of the website (path like "/changelog") in the system browser;
+// one not starting with '/' opens nothing.
 void QWL_API_OpenSite(const char *path);
-// Open an absolute http(s) URL in the system browser.
+// Open an absolute https URL in the system browser (anything else: nothing).
 void QWL_API_OpenURL(const char *url);
+// Open a Discord voice channel in the Discord app (nothing, when it isn't
+// installed): "<server>/<channel>", their ids, as a match has it
+// (qwl_mm_t.discord); anything else opens nothing.
+#define QWL_DISCORD_LEN 48   // two ids of 20 digits at most, the '/' between
+void QWL_API_OpenDiscord(const char *channel);
 // Base URL we talk to (QWL_API env, else the saved session's, else qwleague.com).
+// Set by QWL_API_Init before any job is queued and never after: any thread may read it.
 const char *QWL_API_Base(void);
 const char *QWL_API_Host(void);
 // True when we hold a session (from the launcher, the saved file, or a login).
@@ -140,6 +155,15 @@ qwl_auth_t QWL_API_Auth(void);
 
 // Re-fetch /api/me.
 void QWL_API_Refresh(void);
+// Your league name (`nick`: raw Quake bytes, QWL_NICK_MAX at most; "" clears
+// it, your username standing) saved to your account: shown in QWL_API_Me at
+// once, put back if the server refuses it (why, in QWL_API_NickOutcome: a
+// name taken, a character it won't lock). Longer, or asked while the last is
+// still on its way: refused there, nothing sent. The characters are the
+// caller's to check (the glyph picker's rules, the server's). Main thread.
+#define QWL_NICK_MAX 31   // the server's (quake_names.MAX_BYTES: KTX's name buffer)
+void QWL_API_SetNick(const char *nick);
+qwl_outcome_t QWL_API_NickOutcome(void);   // the save's: refused (error_gen moves) or on its way (busy). Main thread.
 // Sign in with email (or legacy nickname) + password — POST /api/login.
 void QWL_API_Login(const char *identifier, const char *password);
 // Sign in with "google" | "discord": opens the system browser, waits on a
@@ -159,6 +183,7 @@ void QWL_API_Logout(void);
 #include "qwl_api_custom.h"
 #include "qwl_api_chat.h"
 #include "qwl_api_tourn.h"
+#include "qwl_api_stats.h"
 #include "qwl_api_matchmaking.h"
 #include "qwl_api_voice.h"
 

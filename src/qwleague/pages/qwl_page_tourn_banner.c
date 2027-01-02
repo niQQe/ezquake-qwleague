@@ -32,6 +32,8 @@ void Draw_TourBand(float top, float h, const char *slug, float e, const char *pi
 float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, float e, qbool big)
 {
 	float h = WP(560), top = y - WP(26), cx = x0 + w / 2, ly, t = (float)min(UI_Now() - tour_t0, (double)PageClock() + 1);
+	const char *says = "";
+	double when;
 	qbool live = !strcmp(T->status, "active"), signup = !strcmp(T->status, "signup");
 	color_t hue = TourHue(T->slug, 255);
 	float old = PushAlpha(e);
@@ -58,12 +60,12 @@ float Draw_TourHero(float x0, float y, float w, const qwl_tourn_t *T, int id, fl
 		Draw_TourStatus(cx - sw / 2, ly, WP(22), T->status);
 		ly += WP(44);
 	}
-	if (live || signup) {
-		double when = live ? T->ends_at : (T->signup_closes_at > 0 ? T->signup_closes_at : T->starts_at);
+	when = TourCountsTo(T, &says);
+	if (when > 0) {
 		qwl_text_t k = TLabel(WP(8), COL_FG_DIM);
 		float ce = EaseOutQuint(Clamp01((t - 0.5f) / 0.6f)), o = PushAlpha(ce);
 		k.track = 0.45f;
-		UI_TextBox(Rect(x0, ly, w, 0), k, HA_CENTER, VA_TOP, live ? "TOURNAMENT ENDS IN" : T->signup_closes_at > 0 ? "SIGNUP CLOSES IN" : "STARTS IN");
+		UI_TextBox(Rect(x0, ly, w, 0), k, HA_CENTER, VA_TOP, says);
 		Draw_CountTiles(QWL_COUNT_STAGE, cx, ly + WP(18) + WP(12) * (1 - ce), when, WP(82), WP(86));
 		PopAlpha(o);
 		ly += WP(18) + WP(86) + WP(28);

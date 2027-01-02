@@ -1,7 +1,8 @@
 /*
 QWLeague's own art (pictures, fonts, models, streams, sounds), readable from
 any thread: a qwleague/ folder (the install's, else the game folder's), its
-pk3s and loose files — see qwl_pack.c.
+pk3s and loose files; and the trophies fetched from the site, in a folder of
+their own — see qwl_pack.c.
 */
 
 #ifndef QWL_PACK_H
@@ -28,6 +29,15 @@ void QWL_Pack_Report(void);
 // loose file in the folder (the engine's order). False for a name QWLP_Name
 // refuses. Any thread.
 qbool QWL_Pack_Has(const char *name);
+
+// Where the trophies fetched from the site are looked for: a name under either
+// folder is never in the art folder, only in the game folder's cache.
+#define QWL_PACK_TROPHY_MODELS "progs/trophies/"
+#define QWL_PACK_TROPHY_PICS   "gfx/qwl/trophies/"
+// `name` (under one of those) as its file's path into (dst, n), for the one
+// who puts it there (qwl_trophy.c): false when it's another name, one
+// QWLP_Name refuses, or it won't fit. Any thread.
+qbool QWL_Pack_FetchedPath(const char *name, char *dst, size_t n);
 
 // `name` whole, *len its length. Returns owned: free() it. NULL when it isn't
 // ours, the name's refused, it's past QWL_PACK_READ_MAX, unread, or no memory.

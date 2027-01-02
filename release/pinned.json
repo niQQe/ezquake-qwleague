@@ -1,0 +1,57 @@
+[
+ {
+  "path": "id1/LICINFO.TXT",
+  "sha256": "8c45b74e961fa6fa8dbb84756f7128a5a60258dfec39395f559a8e3e37c5a4b7",
+  "size": 3934
+ },
+ {
+  "path": "id1/SLICNSE.TXT",
+  "sha256": "8972040a8c5ea5da58a0484f767b27313cc9a5db7c78fcd937147e9700f349c0",
+  "size": 9861
+ },
+ {
+  "path": "id1/ezquake-charsets.pk3",
+  "sha256": "a87ae9ff9e6ba6c948371d761ab1b3c92160fa0d5f3786843874f94f26a21364",
+  "size": 52637
+ },
+ {
+  "path": "id1/ezquake-effects.pk3",
+  "sha256": "1f8cf06527a527f9cf3ee3813f31ca9095f7f5be1d9cbc35b2b9e3b056da5533",
+  "size": 84910
+ },
+ {
+  "path": "id1/pak0.pak",
+  "sha256": "35a9c55e5e5a284a159ad2a62e0e8def23d829561fe2f54eb402dbc0a9a946af",
+  "size": 18689235
+ },
+ {
+  "path": "qwleague/qwl-covers.pk3",
+  "sha256": "311a8638b72b3a9ce7280d4f295a411609118f4e8174eda748aad7fa0f464847",
+  "size": 12384510
+ },
+ {
+  "path": "qwleague/qwl-maps.pk3",
+  "sha256": "277e4e6427a3b9fb87dc668a5c2984677f4df8988549e79243f14a87c5a0d8e8",
+  "size": 3388799
+ },
+ {
+  "path": "qwleague/qwl-models.pk3",
+  "sha256": "103745495d48b7fc6f2c1c2da904b01512ea0ea98a347db81eef4c7e72875bba",
+  "size": 65915225
+ },
+ {
+  "path": "qwleague/qwl-sound.pk3",
+  "sha256": "58bc2932ef0afa6aea66f569211682fa11c63308f7afd1df66b8db7b25a50999",
+  "size": 24326258
+ },
+ {
+  "path": "qwleague/qwl-stream.pk3",
+  "sha256": "b9e5b73828f002e41013e0c1f42b2c35135179164d57070b563a6ed89e99420a",
+  "size": 84635760
+ },
+ {
+  "path": "qwleague/qwl-ui.pk3",
+  "sha256": "38b7cf45aec785d4b99f7dbc938a2055a4775e995fe6d681e7e2606b4f255283",
+  "size": 86747959
+ }
+]

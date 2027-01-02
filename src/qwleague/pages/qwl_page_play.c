@@ -1,12 +1,13 @@
 /*
-QWLeague screen — PLAY, after Overwatch's play screen: a room of its own
+QWLeague screen — PLAY: a room of its own
 (the shell cross-fades its own ground in; the PLAY tab goes quiet, a
 flare running out along the bar as you arrive). The modes across the top as
 tiles, each with its own living art (the one picked in its colour, over its
 paint); under them on the left the mode's title and its queues (ranked, the
-Quick Play) — click one to join it, more to join several that fit together;
-over your showcase's right end the custom game's button (a private lobby:
-while you're in one PLAY is that lobby, qwl_page_play_custom.c); beside them your showcase (Draw_Showcase):
+Quick Play) — click one to join it, more to join several that fit together —
+and, the last card under them, the custom game (a private lobby, set to the
+mode you're on: while you're in one PLAY is that lobby,
+qwl_page_play_custom.c); beside them your showcase (Draw_Showcase):
 the warrior, live, as you've dressed him (PROFILE > CUSTOMIZATION), arriving
 in a column of light, and you as your profile shows you, with how the mode's
 going for you. The queues you're in are the shell's box at the foot
@@ -20,6 +21,7 @@ and SEASON MAPS are files of their own (qwl_page_play.h).
 #define PL_LEFT_W     WP(470)    // the left column (the mode, its queues) across...
 #define PL_LEFT_HEAD  WP(150)    // ...its head (the mode's name, SELECT A QUEUE) over its queues...
 #define PL_TOOL       WP(48)     // ...the square buttons under them (the season's maps, the mode's ladder), right-aligned
+#define PL_ORB_W      WP(150)    // ...1on1's THE ORB on the left of them, this wide
 #define PL_LOCKED     0.65f      // a queue that can't join the ones you're in: this much of the ground laid over it
 #define PL_PICKED_TONE 0.5f      // a picked tile's plate: its mode's colour toned this far toward a plate's (the paint behind its art shows)
 TRANSIENT static qwl_art_clock_t art_clock = ART_CLOCK_INIT;   // the tile whose art is playing (the pointer on it), since when
@@ -44,7 +46,7 @@ static int Play_Base(void)
 
 // A base mode's queues (PL_QUEUES at most): ranked solo, and Quick Play if it
 // has it (the mode's index with MATCH_QUICK set; the premade teams are gone
-// from the server: a custom game is its own button). Returns how many.
+// from the server: a custom game is the card after them). Returns how many.
 static int Queues(int base, int *out)
 {
 	int n = 0;
@@ -59,10 +61,10 @@ static float In(float delay, float dur)
 	return ArriveIn(PageClock(), delay, dur);
 }
 
-// Your name on the page: your account's, "YOU" till it's in.
+// Your name on the page: your account's (as you wrote it), "YOU" till it's in.
 static const char *Pl_Me(const qwl_me_t *me)
 {
-	return UI_Upper(me->state == QWL_ME_READY ? me->username : "YOU");
+	return me->state == QWL_ME_READY ? me->username : "YOU";
 }
 
 // Who's searching, as the website's mode cards show it: the players glyph and
@@ -113,31 +115,31 @@ static void Draw_ModeTile(int i, qwl_rect_t r)
 	UI_GrowEnd();
 }
 
-// A queue: the mode's colour on a block at its left with who's on a side,
+// A card of the mode's column: a block at its left (its glyph, or its icon),
 // what it is on the plate. Under the pointer the plate turns white and says
-// PLAY with an arrow, bottom right; it stays white while it's your queue,
-// searching (it says so and counts).
-static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: the mode tile it's shown under (its colour)
+// what a press does with an arrow, bottom right; it stays white while it's
+// yours. Locked, it's sunk under the ground's colour and can't be pressed.
+typedef struct {
+	const char *glyph, *icon;         // on its block: the glyph, or (none) the icon
+	const char *name, *sub, *does;    // what it is, under it, what a press does
+	color_t tone;                     // its colour: the block's (quiet: the glyph's, on a dark block), yours' tick and sub
+	qbool quiet, mine, locked;
+	int waiting;                      // who's searching it (< 0: not said)
+} pl_card_t;
+
+static void Draw_Card(int id, qwl_rect_t r, const pl_card_t *c)
 {
-	qwl_qstate_t qstate = Match_QueueState();
-	qbool quick = (q & MATCH_QUICK) != 0, mine = qstate != Q_IDLE && Match_QueueIndex(q) >= 0;
-	// searching, a queue that can't join yours is locked (solo and premade
-	// don't mix); once a match is found, all of them are
-	qbool locked = qstate == Q_SEARCHING ? !mine && !Match_QueueFits(q) : qstate != Q_IDLE;
-	const char *does = qstate == Q_IDLE ? "PLAY" : mine ? "LEAVE" : "ADD";   // what a press does
-	float k = locked ? 0.0f : UI_HoverK(HIT_CARD0 + slot), bw = r.h * 1.25f, lit = mine ? 1.0f : k;   // lit: how white
+	float k = c->locked ? 0.0f : UI_HoverK(id), bw = r.h * 1.25f, lit = c->mine ? 1.0f : k, ic = WP(30);   // lit: how white
 	qbool ink = lit > 0.5f;   // dark text once it's more white than not
-	qwl_text_t nt = THead(WP(26), ink ? COL_INK : COL_WHITE), st = TLabel(WP(12), mine ? Match_ModeColor(base, 255) : ink ? COL_INK : COL_FG_2);
-	const char *glyph = Match_QueueGlyph(q), *sub = Match_QueueSub(q);
+	qwl_text_t nt = THead(WP(26), ink ? COL_INK : COL_WHITE), st = TLabel(WP(12), c->mine ? c->tone : ink ? COL_INK : COL_FG_2);
 
 	st.track = 0.2f;
-	if (mine) sub = qstate == Q_SEARCHING ? "IN QUEUE" : "MATCH FOUND";   // the time's in the box at the foot
-	if (!locked) UI_Region(HIT_CARD0 + slot, r);
-	UI_GrowBegin(HIT_CARD0 + slot, r);
+	if (!c->locked) UI_Region(id, r);
+	UI_GrowBegin(id, r);
 	// the card's one rounded shape, cut in two where the block meets the plate:
-	// the plate (white as it lights) right of the cut, the block (the mode's
-	// colour; Quick Play's, quieter) left of it. One outline: no corner rounds at
-	// the cut, and nothing under the block's edge to show through it
+	// the plate (white as it lights) right of the cut, the block (its colour;
+	// quiet, a dark one) left of it. One outline: no corner rounds at the cut,
+	// and nothing under the block's edge to show through it
 	UI_ClipBegin(Rect(r.x + bw, r.y, r.w - bw, r.h));
 	UI_Box(r, COL_ROW);
 	if (lit > 0.01f) {
@@ -148,26 +150,82 @@ static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: t
 	UI_ClipEnd();
 	UI_ClipBegin(Rect(r.x, r.y, bw, r.h));
 	UI_Box(r, COL_ROW);
-	if (quick) UI_Box(r, COL_ROW_HOT);
-	else UI_Card(r, Match_ModeColor(base, 255));
+	if (c->quiet) UI_Box(r, COL_ROW_HOT);
+	else UI_Card(r, c->tone);
 	UI_ClipEnd();
-	if (mine) UI_PicTint(Rect(r.x + r.w - WP(36), r.y + WP(14), WP(20), WP(20)), "icon-check", Match_ModeColor(base, 255), 1.0f);   // yours: ticked
-	if (Match_WaitingKnown()) Draw_Waiting(r.x + r.w - (mine ? WP(48) : WP(16)), r.y + WP(11), Match_Waiting(q));   // who's searching it
-	UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), quick ? Match_ModeColor(base, 255) : COL_WHITE), HA_CENTER, VA_MIDDLE, glyph);
-	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, Match_ModeName(q));
-	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, sub);
-	if (!locked && k > 0.01f) {   // what a press does (PLAY, ADD, LEAVE), the arrow nudging on
+	if (c->mine) UI_PicTint(Rect(r.x + r.w - WP(36), r.y + WP(14), WP(20), WP(20)), "icon-check", c->tone, 1.0f);   // yours: ticked
+	if (c->waiting >= 0) Draw_Waiting(r.x + r.w - (c->mine ? WP(48) : WP(16)), r.y + WP(11), c->waiting);   // who's searching it
+	if (c->glyph) UI_TextBox(Rect(r.x, r.y, bw, r.h), THead(WP(38), c->quiet ? c->tone : COL_WHITE), HA_CENTER, VA_MIDDLE, c->glyph);
+	else UI_PicTint(RCentered(Rect(r.x, r.y, bw, r.h), ic, ic), c->icon, c->quiet ? c->tone : COL_WHITE, 1.0f);
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 - UI_CapHeight(nt) - WP(6), nt, c->name);
+	UI_TextAt(r.x + bw + WP(26), r.y + r.h / 2 + WP(8), st, c->sub);
+	if (!c->locked && k > 0.01f) {   // what a press does (PLAY, ADD, LEAVE; CREATE), the arrow nudging on
 		qwl_text_t pt = TLabel(WP(13), COL_INK);
 		float o = PushAlpha(k), cw = WP(12), right = r.x + r.w - WP(20), ty, cap;
 		pt.track = 0.3f;
 		cap = UI_CapHeight(pt);
 		ty = r.y + r.h - WP(16) - cap;
-		UI_TextAt(right - cw - WP(8) - UI_TextWidth(pt, does), ty, pt, does);
+		UI_TextAt(right - cw - WP(8) - UI_TextWidth(pt, c->does), ty, pt, c->does);
 		UI_PicTint(Rect(right - cw + WP(4) * k, ty + cap / 2 - cw / 2, cw, cw), "icon-chevron", COL_INK, 1.0f);
 		PopAlpha(o);
 	}
-	if (locked && !mine) UI_Card(r, QWL_RGB(QWL_HEX_BG, (int)(255 * PL_LOCKED)));   // can't join: sunk under the ground's colour (yours stays lit)
+	if (c->locked && !c->mine) UI_Card(r, QWL_RGB(QWL_HEX_BG, (int)(255 * PL_LOCKED)));   // can't be pressed: sunk (yours stays lit)
 	UI_GrowEnd();
+}
+
+// Whether an admin has paused matchmaking for you (an admin may still search:
+// the API lets them, the match a test).
+static qbool Play_Shut(void)
+{
+	return Match_Paused() && !Me_Now()->is_admin;
+}
+
+// A queue's card: the mode's colour on its block (Quick Play's, quieter) with
+// who's on a side, who's searching it; white while it's your queue, searching
+// (it says so; the time's in the box at the foot). Matchmaking paused, every
+// one's locked, a pause on its block, PAUSED under it.
+static void Draw_QueueCard(int slot, int q, int base, qwl_rect_t r)   // base: the mode tile it's shown under (its colour)
+{
+	qwl_qstate_t qstate = Match_QueueState();
+	pl_card_t c;
+	memset(&c, 0, sizeof(c));
+	c.mine = qstate != Q_IDLE && Match_QueueIndex(q) >= 0;
+	// searching, a queue that can't join yours is locked (solo and premade
+	// don't mix); once a match is found, all of them are
+	c.locked = qstate == Q_SEARCHING ? !c.mine && !Match_QueueFits(q) : qstate != Q_IDLE;
+	c.does = qstate == Q_IDLE ? "PLAY" : c.mine ? "LEAVE" : "ADD";
+	c.quiet = (q & MATCH_QUICK) != 0;
+	c.tone = Match_ModeColor(base, 255);
+	c.glyph = Match_QueueGlyph(q);
+	c.name = Match_ModeName(q);
+	c.sub = !c.mine ? Match_QueueSub(q) : qstate == Q_SEARCHING ? "IN QUEUE" : "MATCH FOUND";
+	c.waiting = Match_WaitingKnown() ? Match_Waiting(q) : -1;
+	if (qstate == Q_IDLE && Play_Shut()) {
+		c.locked = true;
+		c.glyph = NULL;
+		c.icon = "icon-pause";
+		c.sub = "PAUSED";
+		c.waiting = -1;
+	}
+	Draw_Card(HIT_CARD0 + slot, r, &c);
+}
+
+// The custom game's card, the last of the column: its lock on its own colour
+// (PlayCustom_Tone), named for the mode you're on where a lobby takes it (a
+// press makes one set to it: PlayCustom_Enter; it's the captain's to change
+// there). Sunk while you search or a match is on: it can't, then.
+static void Draw_CustomCard(int base, qwl_rect_t r)
+{
+	pl_card_t c;
+	memset(&c, 0, sizeof(c));
+	c.locked = Match_QueueState() != Q_IDLE;
+	c.does = PlayCustom_Up() ? "OPEN" : "CREATE";
+	c.tone = PlayCustom_Tone();
+	c.icon = "icon-lock";
+	c.name = PlayCustom_Takes(base) ? va("CUSTOM %s", UI_Upper(qwl_modes[base].label)) : "CUSTOM GAME";
+	c.sub = PlayCustom_Up() ? "YOUR LOBBY" : "PRIVATE LOBBY  -  INVITE ONLY  -  NO POINTS";
+	c.waiting = -1;
+	Draw_Card(HIT_PL_CUSTOM, r, &c);
 }
 
 // A mode switch: the left column's old content slides out to the left as it
@@ -193,20 +251,23 @@ static void Draw_ToolButton(int id, qwl_rect_t r, const char *icon, const char *
 
 // The left column for mode `base`: its name, its queues, where and on what.
 // A mode's column, its foot at `bottom` (the showcase's): its name, SELECT A
-// QUEUE, its queues, its square buttons under the last of them (to the
-// right, spaced as the queues are). Laid out for the most queues a
-// mode has, so the name stands at one height whichever mode it is.
+// QUEUE, its queues, the custom game's card after them, its square buttons
+// under the last (to the right, spaced as the cards are). Laid out for the
+// most cards a mode has, so the name stands at one height whichever mode it is.
 static void Draw_LeftContent(int base, float x, float bottom)
 {
 	int q[PL_QUEUES], n = Queues(base, q), i;
-	float w = PL_LEFT_W, ch = WP(104), gap = WP(12), y = bottom - (PL_LEFT_HEAD + PL_QUEUES * (ch + gap) + PL_TOOL);
-	qwl_text_t k = TLabel(WP(15), Match_ModeColor(base, 255));
+	float w = PL_LEFT_W, ch = WP(104), gap = WP(12), y = bottom - (PL_LEFT_HEAD + PL_CARDS * (ch + gap) + PL_TOOL);
+	qbool paused = Match_Paused();
+	qwl_text_t k = TLabel(WP(15), paused ? COL_GOLD : Match_ModeColor(base, 255));
 	k.track = 0.3f;
 	UI_TextAt(x, y, THead(WP(84), COL_WHITE), UI_Upper(qwl_modes[base].label));
-	UI_TextAt(x, y + WP(98), k, "SELECT A QUEUE");
+	UI_TextAt(x, y + WP(98), k, !paused ? "SELECT A QUEUE" : Play_Shut() ? "MATCHMAKING IS PAUSED" : "PAUSED  -  ADMIN BYPASS");
 	y += PL_LEFT_HEAD;
 	for (i = 0; i < n; i++) Draw_QueueCard(i, q[i], base, Rect(x, y + i * (ch + gap), w, ch));
-	y += n * (ch + gap);
+	Draw_CustomCard(base, Rect(x, y + n * (ch + gap), w, ch));
+	y += (n + 1) * (ch + gap);
+	if (base == Match_ModeIndex("1on1")) PlayOrb_Button(Rect(x, y, PL_ORB_W, PL_TOOL));   // (the orb's mode: its intro again)
 	Draw_ToolButton(HIT_PL_MAPS, Rect(x + w - 2 * PL_TOOL - gap, y, PL_TOOL, PL_TOOL), "icon-map", "SEASON MAPS");
 	Draw_ToolButton(HIT_PL_LADDER, Rect(x + w - PL_TOOL, y, PL_TOOL, PL_TOOL), "icon-ladder", va("%s LADDER", UI_Upper(qwl_modes[base].label)));
 }
@@ -239,20 +300,20 @@ static void Draw_Left(float x, float bottom, float e)   // bottom: its foot
 	PopAlpha(old);
 }
 
-// Where Overwatch stands your hero: the warrior (Draw_Hero), standing in your
+// Your hero: the warrior (Draw_Hero), standing in your
 // showcase (Draw_Showcase) in the mode's light, as you've dressed him in
 // PROFILE > CUSTOMIZATION.
 #define PL_HERO_H     WP(540)   // his box: he stands about this tall (less where the page is short)
 TRANSIENT static qwl_gaze_t hero_look;  // his eyes on the pointer
 
-// As PLAY opens (Overwatch's) the light comes
+// As PLAY opens the light comes
 // up quick, white whatever the mode, from over his head to the floor: soft
 // bands of all widths side by side, each swelling and stretching at its own
 // pace, the widest and brightest in the middle with a near-white heart; short
 // faint streaks sliding down them; small upright cards of light rising
 // through it, soft white, some outlined, some faintly filled. Up, it fades at
 // once, and he's there behind it, fading in. On the page clock: a stall can't
-// eat it. As Overwatch's does: the room built, a beat, then the light, stretched
+// eat it. In order: the room built, a beat, then the light, stretched
 // out up and down at once; he comes inside it, washed in it, as it fades fast.
 #define PL_LIGHT_AT    0.28f   // the room's cells built (qwl_ground.c), a beat on, the light is there...
 #define PL_LIGHT_IN    0.10f   // ...stretched out up and down from its middle at once
@@ -340,7 +401,7 @@ static void Draw_ArrivalLight(float cx, float foot, float t)
 }
 
 // ---------------------------------------------------------------------------
-// your showcase (Overwatch's hero gallery and player card in one): a box
+// your showcase (your warrior and your player card in one): a box
 // from the queues to the right edge, in three columns. Its left your
 // warrior's stage — him, live, as you've dressed him, in the mode's light,
 // arriving in his column of it, his head and shoulders over the box's top.
@@ -362,7 +423,7 @@ static void Draw_ArrivalLight(float cx, float foot, float t)
 TRANSIENT static int pl_game_id[SC_GAMES];   // a latest game's row -> its match, as drawn
 TRANSIENT static qwl_profile_t sc_profile;  // yours, a snapshot: QWLA_CacheGet copies only what's newer
 
-// Another mode picked, Overwatch's: what showed goes (left, fading, quick);
+// Another mode picked: what showed goes (left, fading, quick);
 // the new comes in from the right a piece at a time — you, the figures one
 // after another, the last games' chips popping in down the row, the games
 // down their column.
@@ -388,17 +449,35 @@ static float Sc_Piece(float e, float *x)
 	return PushAlpha(e);
 }
 
-// How the picked mode's going lately (your profile's last matches in it):
+// How the picked mode's going lately (your profile's last ranked matches in
+// it this season, not Quick Play's or a season gone by):
 // the last SC_FORM, newest first; the streak (+ won, - lost in a row).
 typedef struct { int n, streak; const qwl_pmatch_t *m[SC_FORM]; } sc_form_t;
 
+TRANSIENT static qwl_season_t sc_season;   // a snapshot (QWLA_CacheGet copies only what's newer): the season on now
+
+// How many placement games a season's mode starts with (0: not known yet).
+static int Sc_PlacementGames(void)
+{
+	QWL_API_Season(&sc_season);
+	return sc_season.state == QWL_LADDER_READY ? sc_season.placement_games : 0;
+}
+
+// When the season on now began (0: none on, or not known yet: every game counts).
+static double Sc_SeasonStart(void)
+{
+	QWL_API_Season(&sc_season);
+	return sc_season.state == QWL_LADDER_READY && sc_season.number > 0 ? sc_season.starts_at : 0;
+}
+
 static void Sc_Form(const qwl_profile_t *P, const char *mode, sc_form_t *f)
 {
+	double since = Sc_SeasonStart();
 	int i;
 	memset(f, 0, sizeof(*f));
 	for (i = 0; i < P->match_count && f->n < SC_FORM; i++) {
 		const qwl_pmatch_t *m = &P->matches[i];
-		if (strcasecmp(m->mode, mode)) continue;
+		if (strcasecmp(m->mode, mode) || m->type != QWL_GT_SOLO || m->when < since) continue;   // (the ladder's, this season's)
 		if (abs(f->streak) == f->n && (f->streak == 0 || (f->streak > 0) == m->won)) f->streak += m->won ? 1 : -1;   // unbroken so far: it grows
 		f->m[f->n++] = m;
 	}
@@ -413,10 +492,13 @@ static float Sc_Label(float x, float y, const char *label)
 	return y + UI_CapHeight(t) + WP(14);
 }
 
-// One figure: big over its name, from x, each centred on the wider's middle.
-static void Sc_Figure(float x, float y, const char *value, color_t c, const char *label)
+#define SC_FIGURE_PX 28   // a season figure's size (Sc_Figure; QWLR's emblem sized to it)
+
+// One figure: big over its name, from x, each centred on the wider's middle;
+// returns the wider's width.
+static float Sc_Figure(float x, float y, const char *value, color_t c, const char *label)
 {
-	qwl_text_t v = THead(WP(28), c), l = TLabel(WP(8), COL_FG_DIM);
+	qwl_text_t v = THead(WP(SC_FIGURE_PX), c), l = TLabel(WP(8), COL_FG_DIM);
 	float w, lw;
 	l.track = 0.3f;
 	w = UI_TextWidth(v, value);
@@ -424,6 +506,7 @@ static void Sc_Figure(float x, float y, const char *value, color_t c, const char
 	w = max(w, lw);
 	UI_TextBox(Rect(x, y, w, 0), v, HA_CENTER, VA_TOP, value);
 	UI_TextBox(Rect(x, y + UI_CapHeight(v) + WP(12), w, 0), l, HA_CENTER, VA_TOP, label);
+	return w;
 }
 
 // The stage: the mode's light behind him and pooled at his feet, the floor's
@@ -469,7 +552,7 @@ static float Sc_Identity(float x, float y, float w, const qwl_me_t *me)
 {
 	qwl_rect_t card = Rect(x, y, SC_CARD, SC_CARD * 4 / 3);
 	color_t tc = QWL_RGB(tiers[TierByElo(me->elo)].hex, 255);
-	qwl_text_t nt = THead(SC_NAME_PX, COL_WHITE);
+	qwl_text_t nt = TName(SC_NAME_PX, COL_WHITE);
 	float nx, top, ty, py, nw;
 	qwl_card_t c;
 	memset(&c, 0, sizeof(c));
@@ -501,7 +584,8 @@ static float Sc_Stat(float x, float y, const char *value, color_t c, const char 
 
 // Where you stand in mode mi, under your name: your tier, then your points
 // and your place on its ladder (in the place's colour), a rule between.
-// Not played in it: the unranked badge, and said so.
+// Not played in it: the unranked badge, and said so; still in placement: the
+// same badge, IN PLACEMENT, how far through it you are.
 static void Sc_Standing(float x, float y, const qwl_pmode_t *pm, int mi, float t)
 {
 	qwl_text_t tn = TLabel(SC_TIER_PX, COL_FG_2), un = TLabel(WP(11), COL_FG_2);
@@ -515,6 +599,11 @@ static void Sc_Standing(float x, float y, const qwl_pmode_t *pm, int mi, float t
 		UI_Pic(badge, "tier-unranked", 1.0f);
 		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, "UNRANKED");
 		UI_TextAt(nx, py + pc / 2 - UI_CapHeight(un) / 2, un, "NO RANKED GAMES IN THIS MODE YET");
+	}
+	else if (!pm->placed) {
+		UI_Pic(badge, "tier-unranked", 1.0f);
+		UI_TextAt(nx + SC_TIER_H + WP(6), ty + SC_TIER_H / 2 - UI_CapHeight(tn) / 2, tn, "IN PLACEMENT");
+		UI_TextAt(nx, py + pc / 2 - UI_CapHeight(un) / 2, un, UI_Upper(FmtPlacement(pm->wins + pm->losses, Sc_PlacementGames())));
 	}
 	else {
 		int ti = TierByElo(pm->elo);
@@ -539,12 +628,12 @@ static void Sc_Season(float x, float y, float w, float bottom, const sc_form_t *
 {
 	qwl_text_t lt = TLabel(WP(9), COL_FG_2), rl = THead(WP(12), COL_BG);
 	int games = pm ? pm->wins + pm->losses : 0, i, n;
-	float cw = w / 4, px, o, fh = WP(60);
+	float cw = w / 4, px, o, fw, fh = WP(60);
 	const char *value[4];
 	color_t vc[4];
 	static const char *const label[4] = { "WIN RATE", "RECORD", "STREAK", "QWLR" };
 	lt.track = 0.32f;
-	value[0] = games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
+	value[0] = pm && games ? va("%d%%", (int)(100.0f * pm->wins / games + 0.5f)) : "-";
 	value[1] = pm ? va("%d-%d", pm->wins, pm->losses) : "-";
 	value[2] = F->streak ? va("%c%d", F->streak > 0 ? 'W' : 'L', abs(F->streak)) : "-";
 	value[3] = pm && pm->qwlr >= 0 ? va("%.2f", pm->qwlr) : "-";
@@ -556,7 +645,11 @@ static void Sc_Season(float x, float y, float w, float bottom, const sc_form_t *
 	for (i = 0; i < 4; i++) {   // the figures, one after another
 		px = x + i * cw;
 		o = Sc_Piece(Sc_In(t, (1 + i) * SC_SWAP_STEP), &px);
-		Sc_Figure(px, y, value[i], vc[i], label[i]);
+		fw = Sc_Figure(px, y, value[i], vc[i], label[i]);
+		if (i == 3) {   // QWLR: its emblem after the figure
+			qwl_text_t fv = THead(WP(SC_FIGURE_PX), 0);
+			UI_QwlrIcon(px + fw + WP(10), y + UI_CapHeight(fv) / 2, fv, pm ? pm->qwlr : -1);
+		}
 		PopAlpha(o);
 	}
 	y += fh;
@@ -705,7 +798,7 @@ static void Draw_Showcase(qwl_rect_t box, float top, float e, float dt)   // top
 }
 
 // Over the servers' bar: why the last search was refused; else, not in a
-// queue, a hint. (In a match PLAY is the match's room: Room_Draw.)
+// queue, matchmaking paused (gold) or a hint. (In a match PLAY is the match's room: Room_Draw.)
 static void Draw_QueueBar(float cx, float y)
 {
 	qwl_text_t t = TLabel(WP(13), COL_FG_DIM);
@@ -714,8 +807,16 @@ static void Draw_QueueBar(float cx, float y)
 		qwl_text_t w = TLabel(WP(13), COL_LOSS);
 		w.track = 0.2f;
 		UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), w, HA_CENTER, VA_MIDDLE, UI_Upper(Match_Error()));
+		return;
 	}
-	else if (Match_QueueState() == Q_IDLE) UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
+	if (Match_QueueState() != Q_IDLE) return;
+	if (!Match_Paused()) {
+		UI_TextBox(Rect(cx - WP(300), y, WP(600), WP(56)), t, HA_CENTER, VA_MIDDLE, "PICK A QUEUE TO FIND A MATCH");
+		return;
+	}
+	t.color = COL_GOLD;   // paused: why the queues are shut, and what still runs
+	UI_TextBox(Rect(cx - WP(450), y, WP(900), WP(56)), t, HA_CENTER, VA_MIDDLE,
+	           Play_Shut() ? "MATCHMAKING IS PAUSED  -  CUSTOM GAMES STILL RUN" : "MATCHMAKING IS PAUSED  -  ADMINS CAN STILL SEARCH");
 }
 
 static void Draw_Play(float dt)
@@ -726,6 +827,7 @@ static void Draw_Play(float dt)
 	int i;
 
 	Match_WatchWaiting();   // who's searching (the tiles and cards say)
+	Overlap_Watch();        // an official game of yours near: in before a queue's pressed
 
 	if (Match_QueueState() == Q_INGAME) {   // in a match: it, in place of the queues
 		Room_Draw();
@@ -755,11 +857,6 @@ static void Draw_Play(float dt)
 	// low in the room: the showcase a little over what the search is doing, the mode's column
 	// down to it; his head up as far as the modes allow
 	Draw_Showcase(Rect(cx - SC_STAGE_W / 2, bar - WP(64) - SC_H, x1 - (cx - SC_STAGE_W / 2), SC_H), top, In(PL_LIGHT_AT, 0.6f), dt);   // (with his light): he stands in the room's middle
-	{   // the custom game's button over the showcase's right end
-		float e = In(0.3f, 0.4f), old = PushAlpha(e);
-		PlayCustom_Button(x1, bar - WP(64) - SC_H - WP(14) + WP(10) * (1 - e));
-		PopAlpha(old);
-	}
 	Draw_Left(x0, bar - WP(64), In(0.2f, 0.45f));   // its foot on the showcase's
 	Draw_QueueBar(cx, bar);   // the servers' bar all along the foot, what the search is doing over it
 	PlayDock_Draw(Rect(-qwl_ui.ox, PAGE_BOTTOM - WP(PL_DOCK_H), CW + 2 * qwl_ui.ox, WP(PL_DOCK_H)), x0, x1, In(0.32f, 0.45f), dt);
@@ -770,6 +867,7 @@ static void Draw_Play(float dt)
 
 static qbool Play_Click(int id)
 {
+	if (PlayOrb_Up() || id == HIT_PL_ORB) return PlayOrb_Click(id);
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Click(id);
 	if (id >= HIT_TILE0 && id <= HIT_TILE_LAST) {
 		if (Play_Base() != id - HIT_TILE0) {   // queued or not: browsing (the queues you're in are the match's state's)
@@ -794,10 +892,21 @@ static qbool Play_Click(int id)
 	return true;
 }
 
+// PLAY's keys that start and stop a search, while you search in a game (a map
+// of your own, another server: the screen can still be up over it): pressed
+// for the game, they don't end the search. The queue box's button does.
+static qbool Play_KeyForGame(int key)
+{
+	return Match_QueueState() == Q_SEARCHING && cls.state >= ca_connected && (key == K_ENTER || key == K_SPACE || key == K_BACKSPACE);
+}
+
 static qbool Play_Key(int key, wchar unichar)
 {
+	if (PlayOrb_Up()) return PlayOrb_Key(key);
 	if (PlayMaps_Up()) return PlayMaps_Key(key);
 	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return PlayCustom_Key(key, unichar);
+	if (key == K_SPACE && QWL_Host_KeyRepeating(K_SPACE)) return true;   // (held: one press, not a search on, off, on ...)
+	if (Play_KeyForGame(key)) return true;
 	if (Match_QueueState() == Q_INGAME) {   // in a match: ENTER back to its game (rejoined, if you left it)
 		if (key != K_ENTER && key != K_SPACE) return false;
 		Match_QueueAct();
@@ -833,6 +942,7 @@ static void Play_Prefetch(void)
 	UI_Preload("light-band");   // the light he arrives in
 	Match_PrefetchModeArt();   // the modes' art, and the paint behind it
 	PlayMaps_Prefetch();   // SEASON MAPS: its pools there when it opens
+	UI_Preload("orb-stage");   // THE ORB's stage: there when it comes up by itself
 }
 
 // The ground's colour: the picked mode's (in a match, the greys: its sides are its colour).
@@ -841,7 +951,7 @@ static color_t Play_Ground(void)
 	return Match_QueueState() == Q_INGAME ? 0 : Match_PickedColor();
 }
 
-// The ground turning into his lit stage (after Overwatch's: smaller cells,
+// The ground turning into his lit stage (smaller cells,
 // soft, fading into a haze) over his arrival's light itself: from its coming on
 // till it's down to its tail (PL_LIGHT_MAIN), most of it while it's brightest.
 static float Play_Stage(void)
@@ -850,19 +960,32 @@ static float Play_Stage(void)
 	return EaseOutCubic(Clamp01((PageClock() - PL_LIGHT_AT) / PL_LIGHT_MAIN));
 }
 
-// Left: a teammate's volume panel (your match's room) shut, not up again on the way back.
+// Left: a teammate's volume panel (your match's room) shut, not up again on the way back; THE ORB shut.
 static void Play_Leave(void)
 {
 	MatchVoice_Open(-1);
+	PlayOrb_Forget();
 }
 
-// Its keys along the footer: in your match, back to it.
-static const char *Play_Hint(void)
+// The pointer's buttons: THE ORB's while it's up (a mouse button for its key), else the foot's slider's.
+static void Play_Mouse(const mouse_state_t *ms)
 {
-	if (Match_QueueState() == Q_INGAME) return "ENTER  back to the game      ESC  back";
-	if (Match_QueueState() == Q_IDLE && PlayCustom_Up()) return "WHEEL  scroll      ESC  back";
-	return "ENTER  find match      1 - 5  mode      ESC  back";
+	if (PlayOrb_Up()) PlayOrb_Mouse(ms);
+	else PlayDock_Mouse(ms);
 }
 
-const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = PlayDock_Mouse,
-                               .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = PlayMaps_Draw, .hint = Play_Hint };
+// Over the page: SEASON MAPS, THE ORB.
+static void Play_Overlay(float dt)
+{
+	PlayMaps_Draw(dt);
+	PlayOrb_Draw(dt);
+}
+
+static void Play_Persist(qwl_persist_t *p)
+{
+	PlayOrb_Persist(p);
+}
+
+const qwl_page_t page_play = { .draw = Draw_Play, .leave = Play_Leave, .click = Play_Click, .key = Play_Key, .mouse = Play_Mouse,
+                               .prefetch = Play_Prefetch, .ground = Play_Ground, .stage = Play_Stage, .overlay = Play_Overlay,
+                               .persist = Play_Persist };

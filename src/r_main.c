@@ -20,6 +20,16 @@ void R_BrushModelFreeMemory(void);
 
 renderer_api_t renderer;
 
+const char *R_RendererDescription(void)
+{
+#ifdef EZ_MULTIPLE_RENDERERS
+	if (R_UseVulkan()) {
+		return "Vulkan";
+	}
+#endif
+	return "OpenGL";
+}
+
 void R_NewMapPrepare(qbool vid_restart)
 {
 	if (cl.worldmodel) {
@@ -45,6 +55,9 @@ void R_Shutdown(r_shutdown_mode_t mode)
 	// Not texture related so leave alone (FIXME: move to renderer.Shutdown)
 	if (mode != r_shutdown_reload) {
 		R_BrushModelFreeMemory();
+#ifdef RENDERER_OPTION_MODERN_OPENGL
+		GLM_FreeAliasModelBatches();
+#endif
 		if (renderer.DeleteVAOs) {
 			renderer.DeleteVAOs();
 		}

@@ -66,6 +66,10 @@ void Cbuf_InsertText (const char *text);
 // inserted at the beginning of the buffer, before any remaining unexecuted
 // commands.
 
+char *Cbuf_TakeText(void);
+// empties the main buffer and returns its text (Q_malloc'ed, the caller
+// frees it), or NULL when nothing was waiting.
+
 void Cbuf_Execute (void);
 // Pulls off \n terminated lines of text from the command buffer and sends
 // them through Cmd_ExecuteString.  Stops when the buffer is empty.
@@ -74,6 +78,9 @@ void Cbuf_Execute (void);
 
 void Cbuf_Flush(cbuf_t* cbuf);
 // Intended for startup... keeps executing until empty
+
+void Cbuf_Clear(cbuf_t *cbuf);
+// drops the text waiting in the buffer without running it
 
 //===========================================================================
 
@@ -112,6 +119,12 @@ qbool Cmd_Exists (char *cmd_name);
 // used by the cvar code to check for cvar / command name overlap
 
 cmd_function_t *Cmd_FindCommand (const char *cmd_name);  // for message triggers
+
+// True if a remote source (server stuffcmd, CSQC module) may run 'name': it is listed in
+// cl_remote_capabilities, or the client plays NetQuake game code on its own server.
+qbool Cmd_RemoteAllowed(const char *name);
+// Refused remote names are reported again after this call.
+void Cmd_ResetRemoteWarnings(void);
 
 char *Cmd_CompleteCommand (char *partial);
 // attempts to match a partial command for automatic command line completion
@@ -166,7 +179,15 @@ void Cmd_ExpandString (const char *data, char *dest);
 // Expands all $cvar or $macro expressions.
 // dest should point to a 1024-byte buffer
 
+void Cmd_ExpandUntrustedString (const char *data, char *dest);
+// As Cmd_ExpandString, for text from files the server can supply (.loc files);
+// CVAR_NOUNSAFEEXPAND cvars are never expanded.
+
 void Cmd_TokenizeString (const char *text);
+#ifdef SV_HAS_CSQC
+// Expose a CSQC event name as one raw argument, including any spaces.
+void Cmd_SetRawArgv0 (const char *text);
+#endif
 // Takes a null terminated string.  Does not need to be /n terminated.
 // breaks the string up into arg tokens.
 

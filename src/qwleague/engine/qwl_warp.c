@@ -16,29 +16,44 @@ from the eye and handed to the renderer's pass.
 #define WARP_SEEN_SLACK   12.0f    // a warp is in sight when the line to it from the eye stops this near it
 #define WARP_TIME_WRAP    1000.0   // seconds: the shimmer's clock wraps, so a float holds it finely
 
-// What each kind is. reach: its radius in the world (a ripple's at its end), units. strength: the
-// shader's (a lens's and a ripple's shift at their peak as a share of their reach; a pinch's twist,
-// radians). life: seconds (a lens's fade in, and out).
+#define WARP_SHIMMER_IN   0.12f    // a timed shimmer comes up over this share of its life, then dies away over the rest
+
+// The warps there are.
+typedef enum {
+	WARP_HOLD,     // a lens held on an orb while it's there
+	WARP_RIPPLE,   // a burst's ring
+	WARP_PINCH,    // where a player teleported out: the picture twisted shut...
+	WARP_SCAR,     // ...and a shimmer left hanging there
+	WARP_ARRIVE,   // where a player landed: the picture bulged out once
+	WARP_KINDS
+} warp_kind_t;
+
+// What each kind is. shape: the shader's. reach: its radius in the world (a ripple's at its end),
+// units. strength: the shader's (a lens's and a ripple's shift at their peak as a share of their
+// reach; a pinch's twist, radians). life: seconds (a held lens's fade in, and out).
 typedef struct warp_spec_s {
+	qwl_warp_shape_t shape;
 	float reach;
 	float strength;
 	float life;
 } warp_spec_t;
 
 static const warp_spec_t warp_specs[] = {
-	{ 44.0f,  0.07f,  0.25f },   // WARP_HOLD: an orb's lens
-	{ 200.0f, 0.035f, 0.55f },   // WARP_RIPPLE: a burst's ring, as far as its damage reaches
-	{ 40.0f,  1.4f,   0.4f },    // WARP_PINCH: about a player's size
+	{ WARP_SHAPE_LENS,   44.0f,  0.07f,  0.25f },   // WARP_HOLD: an orb's lens
+	{ WARP_SHAPE_RIPPLE, 200.0f, 0.035f, 0.55f },   // WARP_RIPPLE: a burst's ring, as far as its damage reaches
+	{ WARP_SHAPE_PINCH,  84.0f,  2.6f,   0.75f },   // WARP_PINCH: twice a player's size, so it's seen across a room
+	{ WARP_SHAPE_LENS,   70.0f,  0.2f,   1.8f },    // WARP_SCAR: the air where they stood still shaking, long enough to be noticed
+	{ WARP_SHAPE_LENS,   64.0f,  0.32f,  0.5f },    // WARP_ARRIVE: a hard bulge, a player's size and a half, let go at once
 };
 typedef char warp_specs_fit[(int)(sizeof(warp_specs) / sizeof(warp_specs[0])) == WARP_KINDS ? 1 : -1];
 
 // One warp. Plain data.
 typedef struct warp_s {
-	qwl_warp_kind_t kind;
+	warp_kind_t kind;
 	int    key;                // a held lens's entity; 0 for the rest
 	vec3_t origin;
 	double born;               // cl.time
-	float  fade;               // 0..1: a lens's, as it's held in sight
+	float  fade;               // 0..1: a held lens's, as it's held in sight; a timed warp's, in sight or not (a shimmer's dying away)
 	int    held;               // the frame a lens was last held (warp_frame)
 	float  seed;               // its shimmer's phase, so no two move as one
 	qbool  live;
@@ -48,7 +63,7 @@ static warp_t warps[WARP_SLOTS];
 static int    warp_frame;      // frames drawn, so a lens knows whether this one held it
 
 // A free slot made fresh for a warp of kind at origin, else NULL (full).
-static warp_t *Warp_New(qwl_warp_kind_t kind, const vec3_t origin)
+static warp_t *Warp_New(warp_kind_t kind, const vec3_t origin)
 {
 	int i;
 
@@ -100,6 +115,12 @@ void QWL_Warp_Ripple(const vec3_t origin)
 void QWL_Warp_Pinch(const vec3_t origin)
 {
 	Warp_New(WARP_PINCH, origin);
+	Warp_New(WARP_SCAR, origin);
+}
+
+void QWL_Warp_Arrive(const vec3_t origin)
+{
+	Warp_New(WARP_ARRIVE, origin);
 }
 
 // Is origin in sight from the eye: nothing of the world between?
@@ -144,6 +165,8 @@ static float Warp_Age(warp_t *w, qbool in_sight)
 		return -1;
 	}
 	w->fade = in_sight ? 1 : 0;
+	if (spec->shape == WARP_SHAPE_LENS)   // a timed shimmer: up fast, then dying away
+		w->fade *= t < WARP_SHIMMER_IN ? t / WARP_SHIMMER_IN : (1 - t) / (1 - WARP_SHIMMER_IN);
 	return t;
 }
 
@@ -196,7 +219,7 @@ static void Warp_Add(warp_t *w, const float view[4], qwl_warp_frame_t *frame)
 	if (!Warp_Project(w->origin, spec->reach, view, at))
 		return;
 
-	at[3] = (float)w->kind;
+	at[3] = (float)spec->shape;
 	how[0] = spec->strength;
 	how[1] = progress;
 	how[2] = w->fade;

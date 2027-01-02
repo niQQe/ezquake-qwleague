@@ -16,6 +16,9 @@ changes after: any thread then finds a file in it and reads it with a FILE of
 its own, straight from its offset (stored, never compressed). Where a
 folder holds both, its archives win over its loose files, as they do in the
 engine's search; a dev folder holds only loose files, so its art stays live.
+A trophy fetched from the site (qwl_trophy.c) isn't the client's own art: it's
+kept in FETCHED_DIR in the game folder, which can always be written to (an
+AppImage's art folder can't), and only those names are looked for there.
 What the mount found waits for the console (QWL_Pack_Report): it runs before
 there is one.
 */
@@ -30,6 +33,7 @@ there is one.
 #include <sys/stat.h>
 
 #define PACK_DIR      "qwleague"
+#define FETCHED_DIR   "qwl-cache"   // what's fetched from the site, safe to delete
 #define PACK_MATCH    "\\.pk3$"
 #define PACK_ARCHIVES 16
 #define PACK_FILES    4096   // files in all the archives together (a release has about 1000)
@@ -45,6 +49,7 @@ typedef struct {
 // starts; read-only after, so any thread reads it without a lock.
 static struct {
 	char        root[MAX_OSPATH];                       // <install or game folder>/qwleague (ArtRoot)
+	char        fetched[MAX_OSPATH];                    // <game folder>/FETCHED_DIR ("": its path won't fit)
 	char        archives[PACK_ARCHIVES][MAX_OSPATH];    // their paths, in name order: a later one wins
 	int         num_archives;
 	pack_file_t files[PACK_FILES];                      // sorted by name, each name once
@@ -194,6 +199,7 @@ const char *QWL_Pack_Mount(void)
 	int i;
 
 	memset(&pk, 0, sizeof(pk));   // (the filesystem's second try mounts again)
+	if (snprintf(pk.fetched, sizeof(pk.fetched), "%s/" FETCHED_DIR, com_basedir) >= (int)sizeof(pk.fetched)) pk.fetched[0] = '\0';
 	if (!ArtRoot()) return NULL;
 	d = Sys_listdir(pk.root, PACK_MATCH, SORT_BY_NAME);
 	for (i = 0; i < d.numfiles; i++) {
@@ -219,10 +225,23 @@ static qbool Key(const char *name, char key[MAX_QPATH])
 	return QWLP_Name(name, strlen(name), key, MAX_QPATH);
 }
 
+static qbool Fetched(const char *name)
+{
+	return !strncmp(name, QWL_PACK_TROPHY_MODELS, sizeof(QWL_PACK_TROPHY_MODELS) - 1)
+	    || !strncmp(name, QWL_PACK_TROPHY_PICS, sizeof(QWL_PACK_TROPHY_PICS) - 1);
+}
+
+qbool QWL_Pack_FetchedPath(const char *name, char *dst, size_t n)
+{
+	char key[MAX_QPATH];
+	return pk.fetched[0] && Fetched(name) && Key(name, key) && snprintf(dst, n, "%s/%s", pk.fetched, name) < (int)n;
+}
+
 // The loose file's path for name (a key already taken) into (dst, n): false
 // when it won't fit, or there's no folder.
 static qbool LoosePath(const char *name, char *dst, size_t n)
 {
+	if (Fetched(name)) return QWL_Pack_FetchedPath(name, dst, n);
 	return pk.root[0] && snprintf(dst, n, "%s/%s", pk.root, name) < (int)n;
 }
 

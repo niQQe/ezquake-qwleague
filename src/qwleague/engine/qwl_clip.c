@@ -36,6 +36,7 @@ The view is counted (POST /api/clips/<id>/view) once the demo is ready.
 
 #define CLIP_BUF      (256 * 1024)
 #define CLIP_TRACK_EVERY 0.5   // seconds between camera reasserts
+#define CLIP_AT_MAX   (6 * 3600)   // a clip's start and end on its match's clock, at most (no match runs longer)
 #define DL_MAX_BYTES   ((int64_t)512 * 1024 * 1024)   // more than this is no demo or model: refused
 #define DL_MIN_BYTES   64      // a 200 with less than this is no file (an empty answer): not kept
 
@@ -63,6 +64,7 @@ static const char *demo_assets[] = {
 // is handed.
 typedef struct {
 	int  gen, count;
+	char gamedir[MAX_OSPATH];   // where they go (com_gamedir, copied: the worker can't read it)
 	char list[MAX_FETCH][64];   // game paths
 } fetch_t;
 
@@ -71,7 +73,7 @@ typedef struct {
 static SDL_mutex      *mutex;
 static qwl_clip_play_t st;           // guarded by mutex
 static qbool           assets_checked;   // guarded by mutex
-static char            demo_path[MAX_OSPATH];
+static char            demo_path[MAX_OSPATH];   // the worker's, set under mutex with STARTING; the main thread's to read after
 static double          demo_offset;  // pregame seconds before the match clock's 0:00
 static int             cancel_gen;   // guarded by mutex: bumped by Cancel, a stale worker drops its result
 static char            demos_dir[MAX_OSPATH];   // guarded by mutex: <gamedir>/demos/qwl, made on the main thread for the job asked for
@@ -350,10 +352,10 @@ static int Assets_Job(void *p)
 		const char *name = job->list[i];
 		if (!strncmp(name, "maps/", 5)) snprintf(url, sizeof(url), MAP_CDN "%s", name + 5);
 		else snprintf(url, sizeof(url), ASSET_CDN "%s", name);
-		snprintf(dir, sizeof(dir), "%s/%s", com_gamedir, name);
+		if (snprintf(path, sizeof(path), "%s/%s", job->gamedir, name) >= (int)sizeof(path)) continue;   // (too long: the engine's)
+		strlcpy(dir, path, sizeof(dir));
 		*strrchr(dir, '/') = '\0';
 		Sys_mkdir(dir);
-		snprintf(path, sizeof(path), "%s/%s", com_gamedir, name);
 		Lock();
 		if (gen == cancel_gen) st.progress = (float)i / job->count;
 		Unlock();
@@ -390,6 +392,8 @@ void QWL_Clip_Play(const qwl_clip_t *clip)
 	memset(&st, 0, sizeof(st));
 	strlcpy(demos_dir, dir, sizeof(demos_dir));
 	st.clip = *clip;
+	st.clip.start_s = bound(0, st.clip.start_s, CLIP_AT_MAX - 1);   // (the server's: the length is worked out from them)
+	st.clip.end_s = bound(st.clip.start_s + 1, st.clip.end_s, CLIP_AT_MAX);
 	st.state = QWL_CLIP_RESOLVING;
 	worker_gen = ++cancel_gen;
 	assets_checked = false;
@@ -523,6 +527,7 @@ static qbool Assets_Fetch(void)
 	if (!job) { Lock(); assets_checked = true; Unlock(); return false; }   // (no room for one: played without them)
 	job->gen = Gen();
 	job->count = 0;
+	strlcpy(job->gamedir, com_gamedir, sizeof(job->gamedir));
 	if (st.clip.map[0] && !SafeName(st.clip.map)) Com_Printf("qwl clip: the map's name isn't one: not fetched\n");
 	else if (st.clip.map[0]) {
 		char m[64];
@@ -599,6 +604,8 @@ void QWL_Clip_Frame(void)
 		if (curtime - launched_at > 8 || s == QWL_CLIP_PLAYING) {
 			if (s == QWL_CLIP_STARTING) {
 				launched = false;
+				// (a bad copy cached: dropped, fetched afresh next time)
+				if (demo_path[0] && remove(demo_path)) Com_DPrintf("qwl clip: couldn't drop %s\n", demo_path);
 				Fail(Gen(), "the demo would not play");
 				Cbuf_AddText("menu_qwleague\n");
 			}

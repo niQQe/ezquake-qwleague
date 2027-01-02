@@ -17,6 +17,10 @@ needs): include that, not this.
 #define QWL_TDIV_MAX    4
 #define QWL_TFIX_MAX    128
 #define QWL_TTEAM_MAX   32
+#define QWL_TPOOL_MAX   8        // a tournament's map pool
+#define QWL_TROUNDS_MAX 6        // a bracket's rounds (64 teams)...
+#define QWL_TROUND_MAX  16       // ...and one round's matches
+#define QWL_TROSTER_MAX 8        // a team's roster as listed
 typedef struct {
 	int    id, division_count, bestof_group, bestof_playoff, team_count;
 	char   name[64], slug[64], mode[12], status[16], region[8];
@@ -40,7 +44,7 @@ typedef struct {
 	char  key[96];
 	int   gen;
 	qwl_tourn_t t;
-	char  map_pool[8][QWL_MAP_NAME];
+	char  map_pool[QWL_TPOOL_MAX][QWL_MAP_NAME];
 	int   map_count, div_count;
 	struct { int id, ordinal, team_count, playoff_seeds; char name[32]; } divs[QWL_TDIV_MAX];
 	char  rules[600];
@@ -80,8 +84,8 @@ typedef struct {
 	int   gen;
 	int   rounds;                       // the first tree only (the division's main playoff)
 	char  tree_name[32];
-	int   per_round[6];
-	qwl_tfix_t m[6][16];
+	int   per_round[QWL_TROUNDS_MAX];
+	qwl_tfix_t m[QWL_TROUNDS_MAX][QWL_TROUND_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_tbracket_t;
 typedef struct {
@@ -89,7 +93,11 @@ typedef struct {
 	char  key[96];
 	int   gen;
 	int   count;
-	struct { qwl_tside_t side; int roster_n; char roster[8][40]; char avatars[8][32]; } teams[QWL_TTEAM_MAX];
+	struct {
+		qwl_tside_t side;
+		int  roster_n, captain;              // its captain's place in the roster, -1 none (1on1's: no captain)
+		char roster[QWL_TROSTER_MAX][40], avatars[QWL_TROSTER_MAX][32], countries[QWL_TROSTER_MAX][4];
+	} teams[QWL_TTEAM_MAX];
 	char  error[QWL_ERROR_LEN];
 } qwl_tteams_t;
 void QWL_API_Tournaments(qwl_tourns_t *out);
@@ -123,7 +131,7 @@ void QWL_API_TMine(const char *slug, qwl_tmine_t *out);
 typedef struct {
 	int    id, fixture_id, round;
 	double kickoff;
-	char   tslug[48], tournament[64], from[48], by[40];
+	char   tslug[64], tournament[64], from[48], by[40];
 } qwl_tinvite_t;
 typedef struct {
 	qwl_ladder_state_t state;

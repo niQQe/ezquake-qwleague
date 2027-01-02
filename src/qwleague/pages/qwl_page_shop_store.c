@@ -81,7 +81,11 @@ static void Draw_LandHero(qwl_rect_t r, int *slot)
 	qwl_rect_t btn = Rect(x, r.y + r.h - 36 - 42, 210, 42);
 	int ci[HERO_CARDS], n = Shop_Pick(ShopF_Premium, ci, HERO_CARDS), i, from = 0;
 
-	for (i = 0; i < n; i++) if (!from || qwl_catalog[ci[i]].price < from) from = qwl_catalog[ci[i]].price;
+	for (i = 0; i < n; i++) {
+		int price = Shop_Price(&qwl_catalog[ci[i]]);
+		if (!QWL_API_OnSale(qwl_catalog[ci[i]].id)) continue;
+		if (!from || price < from) from = price;
+	}
 	UI_Drop(r, 26, 0.6f);
 	UI_NineSliceTint(r, rad, "rr-white", COL_PCARD, 1.0f);
 	Shop_Facets(r, rad);   // the covers page's vault's moving facets
@@ -93,11 +97,11 @@ static void Draw_LandHero(qwl_rect_t r, int *slot)
 
 	eye.track = 0.35f;
 	t.track = 0.01f;
-	UI_TextAt(x, y, eye, "SEASON 1  -  LIMITED");
+	UI_TextAt(x, y, eye, va("SEASON %d  -  LIMITED", QWL_CATALOG_SEASON));
 	y += UI_CapHeight(eye) + 16;
 	UI_TextFit(x, y, t, tw, "PREMIUM COLLECTION");
 	y += UI_CapHeight(t) + 20;
-	UI_Paragraph(x, y, body, tw, 20, va("%d hand-made covers. They leave the shop for good when Season 1 ends.", n));
+	UI_Paragraph(x, y, body, tw, 20, va("%d hand-made covers. They leave the shop for good when Season %d ends.", n, QWL_CATALOG_SEASON));
 	UI_Button(HIT_SHHERO, btn, BTN_PRIMARY, "VIEW COLLECTION", 0.2f);
 	if (from > 0) {
 		float fx = btn.x + btn.w + 24, fy = btn.y + btn.h / 2;
@@ -158,9 +162,7 @@ static void Comb_Avatar(int i, qwl_rect_t r)
 static void Draw_CatFrames(qwl_rect_t st, float k)
 {
 	float d = min(st.h * 0.42f, Shop_Native(ART_FRAME));   // two rows of four
-	int n = Shop_Pick(ShopF_Signature, comb_ci, COMB_MAX);
-	n += Shop_Pick(ShopF_StdFrame, comb_ci + n, COMB_MAX - n);
-	Draw_Comb(st, d, n, k, Comb_Frame);
+	Draw_Comb(st, d, Shop_Pick(ShopF_NewFrame, comb_ci, COMB_MAX), k, Comb_Frame);
 }
 
 static void Draw_CatAvatars(qwl_rect_t st, float k)

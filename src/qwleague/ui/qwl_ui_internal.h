@@ -40,7 +40,7 @@ void  QWLUI_StripsEnd(void);
 
 // The picture cache (qwl_ui_draw.c), run by the frame (qwl_ui.c).
 void QWLUI_PumpPics(void);       // pictures decoded in the background, uploaded
-void QWLUI_EvictIdlePics(void);  // pictures not drawn lately, dropped
+void QWLUI_EvictIdlePics(void);  // pictures not drawn lately, dropped (big ones; the rest past a budget)
 void QWLUI_ForgetPics(void);     // every picture dropped (after a vid_restart)
 
 #endif

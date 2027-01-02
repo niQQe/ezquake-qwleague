@@ -119,6 +119,9 @@ static void Changed(void)
 	CHECK(QWLU_Changed(&r2, &r1, out, 8) == 0);                                       // a path in another case: the same file
 	r2.n = 0;
 	CHECK(QWLU_Changed(&r2, &r1, out, 0) == 1);                                       // counted past max
+	memset(&r2, 0, sizeof(r2));
+	n = QWLU_Changed(&r2, &r1, out, 8);
+	CHECK(n == r1.n && out[0] == 0);   // an index that couldn't be read (zeroed: Check_Job): every file, each then hashed
 }
 
 // Names the client keeps for itself, and that Windows can't hold: refused;
@@ -135,6 +138,18 @@ static void Names(void)
 	size_t i;
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) CHECK(!QWLU_PathOk(bad[i]));
 	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) CHECK(QWLU_PathOk(good[i]));
+}
+
+// A build against the newest release, by their commits: another's, its own,
+// or one of them naming none.
+static void Commits(void)
+{
+	CHECK(QWLU_OtherCommit("2026.12.16-e223dd84", "9235~ee5114a30"));
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", "9383~e223dd84b"));   // (one commit, cut at two lengths)
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", "0~000000000"));      // (a build that knows none: nothing to say)
+	CHECK(!QWLU_OtherCommit("2026.12.16", "9383~e223dd84b"));
+	CHECK(!QWLU_OtherCommit("2026.12.16-e223dd84", ""));
+	CHECK(!QWLU_OtherCommit("", ""));
 }
 
 // A release event's platform: ours, another's, or data that isn't one.
@@ -156,6 +171,7 @@ int main(int argc, char **argv)
 	Rules();
 	Changed();
 	Names();
+	Commits();
 	Event();
 	return QWL_TEST_END();
 }

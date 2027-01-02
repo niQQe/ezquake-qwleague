@@ -284,15 +284,17 @@ static void GLC_Bloom_InitTextures(void)
 void GLC_InitBloomTextures(void)
 {
 	BLOOM_SIZE = 0;
-	if (!r_bloom.value) {
-		return;
-	}
 
 	// This came from a vid_restart, where none of the textures are valid any more.
+	// QWLeague: forgotten with bloom off too: turned on later, a stale one would delete the texture holding its slot now
 	R_TextureReferenceInvalidate(r_bloomscreentexture);
 	R_TextureReferenceInvalidate(r_bloomeffecttexture);
 	R_TextureReferenceInvalidate(r_bloombackuptexture);
 	R_TextureReferenceInvalidate(r_bloomdownsamplingtexture);
+
+	if (!r_bloom.value) {
+		return;
+	}
 
 	GLC_Bloom_InitTextures();
 }

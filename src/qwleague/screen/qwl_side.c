@@ -1,7 +1,7 @@
 /*
 QWLeague screen — what's laid over a page, either of two shapes, the same
 surface and head:
-  the side panel  Overwatch's: in from the right edge over everything, the
+  the side panel  in from the right edge over everything, the
                   window's full height, the rest dimmed behind it; its head (a
                   kicker over a title, its close) and what it
                   holds follow it in. And what its two users share —
@@ -60,6 +60,7 @@ qwl_rect_t Draw_SidePanel(float k, double t0, const qwl_side_t *S)
 		qwl_text_t kt = TLabel(WP(9), COL_ACCENT_HOT), tt = THead(WP(28), COL_WHITE), st = TLabel(WP(9), COL_FG_DIM);
 		float x = p.x + WP(26) + WP(24) * (1 - e);
 		kt.track = 0.45f; tt.track = 0.04f; st.track = 0.28f;
+		tt.upper = false;   // (its title as given: the panels' in caps, a friend's name as written)
 		UI_TextAt(x, p.y + WP(20), kt, S->kicker);
 		UI_TextAt(x, p.y + WP(42), tt, S->title);
 		if (S->sub && S->sub[0]) UI_TextAt(x, p.y + WP(42) + UI_CapHeight(tt) + WP(12), st, S->sub);
@@ -177,7 +178,7 @@ int Side_Key(qwl_sidepanel_t *s, int key)
 
 void Side_Shade(const qwl_sidepanel_t *s, qwl_rect_t list)
 {
-	if (s->scroll.pos < s->scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
+	if (s->scroll.to < s->scroll.max - 1) UI_Pic(Rect(list.x, list.y + list.h - WP(48), list.w, WP(48)), "shade-bottom", 0.9f);
 }
 
 qbool Side_Changed(int seen[2], int gen, qbool mock, int mock_gen)

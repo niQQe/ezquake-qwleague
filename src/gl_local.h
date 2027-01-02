@@ -178,9 +178,13 @@ void GL_InitialiseDebugging(void);
 // Which renderer to use
 #define GL_VersionAtLeast(major, minor) (glConfig.majorVersion > (major) || (glConfig.majorVersion == (major) && glConfig.minorVersion >= (minor)))
 
+// Shaders are compiled as GLSL 4.30 with SSBOs and layout(binding=N) on GL 4.3+. Below
+// that they're GLSL 4.10, so sampler units and block bindings must be set from C.
+#define GL_ShaderBindingsSupported() GL_VersionAtLeast(4, 3)
+
 // When SSBOs are unavailable (GL < 4.3), storage buffers become UBOs.
 // UBOs share the binding namespace with GlobalState (binding 0), so offset by 1.
-#define EZQ_STORAGE_BLOCK_BINDING(n) (GL_VersionAtLeast(4, 3) ? (n) : ((n) + 1))
+#define EZQ_STORAGE_BLOCK_BINDING(n) (GL_ShaderBindingsSupported() ? (n) : ((n) + 1))
 
 void GL_TextureInitialiseState(void);
 void GL_InvalidateTextureReferences(GLuint texture);
@@ -192,6 +196,7 @@ void GL_EndDrawSprites(void);
 // 
 void R_RenderDynamicLightmaps(msurface_t *fa, qbool world);
 void R_DrawViewModel(void);
+void R_DrawViewModelEntity(entity_t *ent);
 void R_LightmapFrameInit(void);
 void R_UploadChangedLightmaps(void);
 void R_UploadLightMap(int textureUnit, int lightmapnum);
@@ -244,6 +249,8 @@ void GL_MultiDrawElementsIndirect(GLenum mode, GLenum type, const void* indirect
 void GL_DrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum type, GLvoid* indices, GLsizei primcount, GLint basevertex, GLuint baseinstance);
 void GL_DrawElementsIndirect(GLenum mode, GLenum type, GLvoid* indirect);
 qbool GL_DrawElementsBaseVertexAvailable(void);
+void GL_DrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei primcount);
+qbool GL_DrawArraysInstancedAvailable(void);
 
 GLuint GL_GetUniformBlockIndex(GLuint program, const GLchar *uniformBlockName);
 void GL_UniformBlockBinding(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding);
@@ -253,6 +260,13 @@ GLenum GL_ProcessAllErrors(const char* message);
 
 #ifdef WITH_RENDERING_TRACE
 #define GL_ProcessErrors GL_ProcessAllErrors
+
+// Wrappers without arguments, or never called, leave the format string unread
+#ifdef __GNUC__
+#define GL_FORMAT_STRING_UNUSED __attribute__((unused))
+#else
+#define GL_FORMAT_STRING_UNUSED
+#endif
 
 #define GL_LoadRequiredFunction(varName, functionName)           (((varName) = (functionName##_t)SDL_GL_GetProcAddress(#functionName)) != NULL)
 #define GL_LoadMandatoryFunction(functionName,testFlag)          { testFlag &= ((q##functionName##_impl = (functionName##_t)SDL_GL_GetProcAddress(#functionName)) != NULL); }
@@ -266,11 +280,11 @@ GLenum GL_ProcessAllErrors(const char* message);
 #define GL_StaticProcedureDeclaration(name, formatString, ...) \
 	typedef void (APIENTRY *name ## _t)(__VA_ARGS__); \
 	static name ## _t    q ## name ## _impl; \
-	static const char* q ## name ## _formatString = formatString;
+	static const char* q ## name ## _formatString GL_FORMAT_STRING_UNUSED = formatString;
 #define GL_StaticFunctionDeclaration(name, formatString, resultFormatString, returnType, ...)\
 	typedef returnType (APIENTRY *name ## _t)(__VA_ARGS__); \
 	static name ## _t    q ## name ## _impl; \
-	static const char* q ## name ## _formatString = formatString; \
+	static const char* q ## name ## _formatString GL_FORMAT_STRING_UNUSED = formatString; \
 	static const char* q ## name ## _resultString = resultFormatString; \
 	static returnType GL_Wrapper_ ## name(__VA_ARGS__)
 

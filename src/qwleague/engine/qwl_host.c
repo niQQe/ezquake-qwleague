@@ -9,6 +9,7 @@ See qwl_host.h.
 #include "qsound.h"
 #include "qwl_api.h"
 #include "qwl_clip.h"
+#include "qwl_config.h"
 #include "qwl_host.h"
 #include "r_texture.h"
 #include "r_local.h"
@@ -23,7 +24,9 @@ See qwl_host.h.
 #endif
 #include "qwl_pool.h"
 #include "qwl_stream.h"
+#include "qwl_trophy.h"
 #include "qwl_voice.h"
+#include "qwl_theme.h"
 
 #include <SDL_atomic.h>
 #include <SDL_hints.h>
@@ -37,6 +40,8 @@ See qwl_host.h.
 extern qbool sb_showscores, sb_showteamscores;
 extern float vid_gamma;
 extern int   menuwidth, menuheight;
+extern cvar_t cl_proxyaddr;         // cl_main.c's (no header has it)
+extern qbool connected_via_proxy;   // cl_main.c's (no header has it): the connection went through cl_proxyaddr
 typedef char host_keys_fit[QWL_HOST_KEYS == sizeof(keybindings) / sizeof(keybindings[0]) ? 1 : -1];
 
 cvar_t qwl_startui      = { "qwl_startui", "1" };
@@ -48,17 +53,13 @@ cvar_t qwl_fxlab = { "qwl_fxlab", "0" };
 cvar_t qwl_hexframe = { "qwl_hexframe", "0" };
 cvar_t qwl_page_time    = { "qwl_page_time", "-1" };
 cvar_t qwl_ui_scale     = { "qwl_ui_scale", "0.78" };
+cvar_t qwl_ambience     = { "qwl_ambience", "1" };
 cvar_t qwl_mouse_dpi    = { "qwl_mouse_dpi", "800" };   // the mouse's DPI as the player gave it (no API can read it): SET UP MY QUAKE's cm/360
 
 static const char *commands[] = {
 	"menu_qwleague",  // open the screen
-	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile
-	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
-	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (dev; the shots)
-	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (dev; an admin's)
-	"qwl_intro",      // qwl_intro [mode] [shots] - the way into a game, on its own (dev; shots: screenshots through it)
+	"qwl_tab",        // qwl_tab home|play|ladder|shop|profile... [where on it: setup matchmaking]
 	"qwl_splash",     // the start's splash again (to record it)
-	"qwl_update_mock",   // qwl_update_mock 0-3 - the update's screen made up: 1 fetching, 2 restarting, 3 failed (dev; the shots)
 	"qwl_debug",      // dump layout dimensions
 	"qwl_reload",     // re-read gfx/qwl pictures
 	"qwl_match",      // qwl_match <id> - open a match report (dev)
@@ -73,6 +74,8 @@ static const char *commands[] = {
 	"qwl_friends",       // qwl_friends [0|1] - the friends' side panel (dev: screenshots)
 	"qwl_mock_friends",  // qwl_mock_friends [0|1] - example friends and a request in it (dev)
 	"qwl_mock_chat",     // qwl_mock_chat [0|1] - an example conversation, for the example friends (dev)
+	"qwl_mock_comments", // qwl_mock_comments [0|1] - a made-up thread on a match report's COMMENTS (dev)
+	"qwl_frametime",     // qwl_frametime [0|1] - the screen's fps and slowest frame, top right (dev: sound crackling)
 	"qwl_settings_tab",  // qwl_settings_tab <category> [group] - a settings category and group (dev: screenshots)
 	"qwl_schedule_day",  // qwl_schedule_day <n> - pick SCHEDULED GAMES' day, 0 today (dev: screenshots)
 	"qwl_news",        // qwl_news [0|1] - the patch notes over HOME, up / down
@@ -80,6 +83,19 @@ static const char *commands[] = {
 	"qwl_mock_feed",  // qwl_mock_feed [0|1] - example matches atop RECENT GAMES (dev: every format on screen)
 	"qwl_mock_loading",  // qwl_mock_loading [0|1|2|3] - every fetch on its way / failed / the server unreachable, whatever the page (dev)
 };
+
+// ...and the dev build's alone (ezquake-hot): these act on the real queue,
+// match, import or update, or put the game's camera where it can't be in
+// play, so a released client has none of them.
+#ifdef QWL_HOT
+static const char *dev_commands[] = {
+	"qwl_mock",       // qwl_mock idle|search|found|ready|connecting
+	"qwl_import_mock",   // qwl_import_mock 0-5 - IMPORT's steps made up, nothing looked at (the shots)
+	"qwl_abort",      // the match you're in called off, wherever it's got to, and out of the queue (an admin's)
+	"qwl_intro",      // qwl_intro [map] [mode] [shots] - the way into a game, on its own (map: a further map's; shots: shot through)
+	"qwl_update_mock",   // qwl_update_mock 0-5 - the update made up: at start 1 fetching, 2 ready, 3 failed; its lock 4, 5 failed
+};
+#endif
 
 static void Command_f(void)
 {
@@ -93,6 +109,14 @@ qbool QWL_UI_NeutralGamma(void)
 	return key_dest == key_menu && m_state == m_qwleague;
 }
 
+qbool QWL_Host_CvarSafe(const char *s)
+{
+	for (; *s; s++) {
+		if ((unsigned char)*s < 0x20 || *s == '"' || *s == 0x7F) return false;
+	}
+	return true;
+}
+
 // The pictures in <gamedir>/<dir> matching `pattern`, by name, each once.
 static int QWL_Host_Pictures(const char *dir, const char *pattern, char names[][QWL_SKIN_NAME], int max)
 {
@@ -102,6 +126,7 @@ static int QWL_Host_Pictures(const char *dir, const char *pattern, char names[][
 		char name[QWL_SKIN_NAME];
 		if (d.files[i].isdir) continue;
 		COM_StripExtension(d.files[i].name, name, sizeof(name));
+		if (!QWL_Host_CvarSafe(name)) continue;               // (it goes into a saved cvar)
 		if (n && !strcasecmp(names[n - 1], name)) continue;   // the same one as another picture
 		strlcpy(names[n++], name, QWL_SKIN_NAME);
 	}
@@ -134,7 +159,8 @@ static int Host_CrosshairFound(char *path, int size, void *parm)
 		return 0;
 	}
 	memcpy(f->names[f->n], base, len);
-	f->names[f->n++][len] = '\0';
+	f->names[f->n][len] = '\0';
+	if (QWL_Host_CvarSafe(f->names[f->n])) f->n++;   // (it goes into a saved cvar: else not kept)
 	return 1;
 }
 
@@ -179,6 +205,18 @@ qbool QWL_Host_WantsText(void)
 {
 	// said while drawing: this frame's keys go to what the last one drew
 	return key_dest == key_menu && m_state == m_qwleague && cls.framecount - text_focus_frame <= 2;
+}
+
+static int text_latin1_frame = -10;
+
+void QWL_Host_TextLatin1(void)
+{
+	text_latin1_frame = cls.framecount;
+}
+
+qbool QWL_Host_WantsLatin1(void)
+{
+	return QWL_Host_WantsText() && cls.framecount - text_latin1_frame <= 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -592,13 +630,18 @@ void QWL_Host_PreviewEnd(void)
 
 // Every frame: the 3D view's rect worked out again as the preview comes and
 // goes; the preview's own game kept up while it's walked, its spawn markers
-// turned off once it's in, ended once nothing's asked for it a while.
+// turned off once it's in, ended once nothing's asked for it a while, and
+// no longer taken for ours once another server (or a demo) has replaced it.
 void QWL_Host_PreviewFrame(void)
 {
 	qbool on = QWL_Host_Previewing();
 	if (on != pv_was) {
 		pv_was = on;
 		vid.recalc_refdef = true;
+	}
+	if (pv_local && cls.state >= ca_connected && (cls.demoplayback || cls.server_adr.type != NA_LOOPBACK)) {
+		pv_local = false;   // replaced (a match joined, a replay): never that one's to send commands to or end
+		pv_walk = false;
 	}
 	if (pv_walk) {   // ESC (the menu's own toggle) gives the page the keys back; anything else (the console, the game gone) ends it too
 		if (key_dest != key_game || m_state != m_qwleague || !pv_local || cls.state != ca_active) pv_walk = false;
@@ -640,13 +683,16 @@ void QWL_Host_SetReplayNeutral(float n)
 }
 
 // How far gamma / contrast go to neutral now (0 the player's, 1 neutral): 1
-// on the screen's pages; over a replay, how much of its controls show (the
+// on the screen's pages, the console over them too (the screen still draws
+// under it; in the player's gamma it all washed brighter, and the art's soft
+// edges showed as edges); over a replay, how much of its controls show (the
 // UI says each frame) — the game dims to neutral under them like a video
 // player's, and comes back to the player's look as they fade.
 static float GammaNeutral(void)
 {
+	qbool screen_keys = key_dest == key_menu || key_dest == key_console || pv_walk;   // (the screen's up over a walked preview too)
 	if (QWL_Host_EndOverlayUp()) return 1;
-	if (!((key_dest == key_menu || pv_walk) && m_state == m_qwleague)) return 0;   // (the screen's up over a walked preview too)
+	if (!(screen_keys && m_state == m_qwleague)) return 0;   // (the console over the game alone: m_state is m_none, the screen down)
 	return QWL_Clip_Active() ? replay_neutral : 1;
 }
 
@@ -706,6 +752,151 @@ static channel_t *Local_Channel(int entchannel)
 	return NULL;
 }
 
+// ---------------------------------------------------------------------------
+// KTX's warmup and countdown
+
+// KTX's tick is the countdown's when a second was said this near. It says one a second, and a second's tick reaches us
+// just ahead of that second's own print (stuffed straight to the client; the print goes out with the frame's
+// datagram), so it's told by the second before's, about 1 s old: half a second to spare. A countdown begun at 5 or
+// under has no second before its first tick: that one plays (our matches count from 15).
+#define COUNT_TICK_NEAR 1.5
+
+static int    count_left;   // the seconds left as KTX last said them (0: not said)
+static double count_at;     // ...when (curtime)
+static qbool  count_ours;   // the server's a QWLeague match's: its countdown ours to draw (QWL_Host_CountdownOurs)
+static qwl_warmup_t warm;   // the warmup as KTX last said it (total 0: not said, or the countdown's begun)...
+static double warm_at;      // ...when (curtime)
+
+qbool QWL_Host_CenterPrint(const char *str)
+{
+	qwl_warmup_t w;
+	int n;
+	if (!count_ours || !str) return false;   // (not ours: KTX's print as it is)
+	if (QWL_ParseWarmup(str, &w)) {
+		warm = w;
+		warm_at = curtime;
+		return true;
+	}
+	if (!(n = QWL_ParseCountdown(str))) return false;   // (neither: KTX's print as it is)
+	count_left = n;
+	count_at = curtime;
+	warm.total = 0;   // (the warmup's over: the countdown in its place at once)
+	return true;
+}
+
+qbool QWL_Host_Warmup(qwl_warmup_t *out, double *said_at)
+{
+	if (!warm.total) return false;
+	*out = warm;
+	*said_at = warm_at;
+	return true;
+}
+
+int QWL_Host_Countdown(double *said_at)
+{
+	*said_at = count_at;
+	return count_left;
+}
+
+void QWL_Host_CountdownOurs(qbool ours)
+{
+	count_ours = ours;
+	if (ours) return;
+	count_left = 0;   // (off the match's server: nothing of its warmup or countdown left to draw or sound)
+	warm.total = 0;
+}
+
+// ---------------------------------------------------------------------------
+// who's ready in KTX's warmup, for the scoreboard
+
+// KTX says it in the game's prints only ("<name> is ready" / "... is not
+// ready"), so it's known from the lines heard since joining this server: a
+// player who readied before you came is taken as not ready till they say so
+// again. The scoreboard has a READY column at its right while it's on, a
+// tick under it for each player ready.
+#define READY_CHAR  8      // the scoreboard's character cell (sbar.c's FONT_WIDTH)...
+#define READY_COL   6      // ...the column this many of them wide...
+#define READY_TICK  7.0f   // ...a ready player's tick this many pixels across...
+#define READY_LINE  2.0f   // ...its strokes this thick
+
+static struct {
+	int  servercount;            // the server they're for (a new one: none heard yet)
+	int  userid[MAX_CLIENTS];    // a slot's player as last heard (its userid: a slot reused isn't them)...
+	qbool ready[MAX_CLIENTS];    // ...whether they're ready
+} host_ready;
+
+// The table, fresh for a new server (or a reconnect).
+static void Ready_Sync(void)
+{
+	if (host_ready.servercount == cl.servercount) return;
+	memset(&host_ready, 0, sizeof(host_ready));
+	host_ready.servercount = cl.servercount;
+}
+
+void QWL_Host_Print(const char *s)
+{
+	char name[MAX_SCOREBOARDNAME];
+	int r = s ? QWL_ParseReady(s, name, sizeof(name)) : -1, i;
+	if (r < 0) return;
+	Ready_Sync();
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		if (cl.players[i].spectator || strcmp(cl.players[i].name, name)) continue;
+		host_ready.userid[i] = cl.players[i].userid;
+		host_ready.ready[i] = r == 1;
+	}
+}
+
+// KTX's warmup on (its serverinfo's status neither the countdown nor the game).
+static qbool Ready_Warmup(void)
+{
+	const char *st = Info_ValueForKey(cl.serverinfo, "status");
+	return cls.state == ca_active && st[0] && strcmp(st, "Countdown") && !strstr(st, "min left");
+}
+
+// A token's colour (qwl_theme.h's hex) at alpha (0..1).
+static color_t Ready_Colour(int hex, float alpha)
+{
+	return RGBA_TO_COLOR((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff, (byte)(255 * alpha));
+}
+
+qbool QWL_Host_Ready(int slot)
+{
+	if (slot < 0 || slot >= MAX_CLIENTS || !Ready_Warmup()) return false;
+	Ready_Sync();
+	return host_ready.ready[slot] && host_ready.userid[slot] == cl.players[slot].userid;
+}
+
+int QWL_Host_ScoreboardReadyW(void)
+{
+	return Ready_Warmup() ? READY_COL * READY_CHAR : 0;
+}
+
+void QWL_Host_ScoreboardReadyHead(int right, int y, float scale, float alpha, qbool proportional)
+{
+	if (!Ready_Warmup()) return;
+	Draw_SStringAligned(right - READY_COL * READY_CHAR, y, "ready", scale, alpha, proportional, text_align_center, right);
+}
+
+void QWL_Host_ScoreboardReady(int slot, int right, int y, float alpha)
+{
+	float cx = right - READY_COL * READY_CHAR / 2.0f, cy = y + READY_CHAR / 2.0f, h = READY_TICK / 2;   // the tick on the column's middle
+	color_t c;
+	if (!QWL_Host_Ready(slot) || cl.players[slot].spectator || !isfinite(alpha)) return;
+	c = Ready_Colour(QWL_HEX_WIN, bound(0.0f, alpha, 1.0f));
+	Draw_AlphaLineRGB(cx - h, cy, cx - h / 3, cy + h * 0.7f, READY_LINE, c);   // its short stroke, down...
+	Draw_AlphaLineRGB(cx - h / 3, cy + h * 0.7f, cx + h, cy - h * 0.8f, READY_LINE, c);   // ...and its long one up
+}
+
+qbool QWL_Host_Recorded(void)
+{
+	return cls.demoplayback && cls.mvdplayback != QTV_PLAYBACK;
+}
+
+qbool QWL_Host_CountdownTick(const char *s)
+{
+	return count_left && curtime - count_at < COUNT_TICK_NEAR && !strcmp(s, "play buttons/switch04.wav\n");
+}
+
 qbool QWL_Host_LocalSoundPlaying(int entchannel)
 {
 	qbool on;
@@ -715,34 +906,174 @@ qbool QWL_Host_LocalSoundPlaying(int entchannel)
 	return on;
 }
 
+// The ambience never louder than at this game volume: a fresh install's
+// volume (ezQuake's 0.7, set for gunfire) made a calm loop blare, while
+// players keep theirs far lower (0.05 is common), and there it's as baked.
+#define AMBIENCE_CAP 0.15f
+
+// The ambience's share of the channel's full level: qwl_ambience's, the cap's.
+static float Ambience_Level(void)
+{
+	float own = isfinite(qwl_ambience.value) ? bound(0.0f, qwl_ambience.value, 1.0f) : 0.0f;   // (nonsense: off, as `want` takes it)
+	float volume = s_volume.value;
+	return volume > AMBIENCE_CAP && isfinite(volume) ? own * AMBIENCE_CAP / volume : own;
+}
+
+// The loops the screen's ambience plays: its own, or the vote's bed while
+// the lobby's vote is up (QWL_Host_AmbienceVote); one at a time, the one
+// going faded out before the next fades in.
+enum { AMBIENCE_SCREEN, AMBIENCE_VOTE, AMBIENCE_LOOPS };
+static const char *const ambience_files[AMBIENCE_LOOPS] = { "qwl/ambience.wav", "qwl/vote_bed.wav" };
+#define AMBIENCE_VOTE_HOLD 0.1    // the vote's bed wanted while the lobby asked for it this recently (s)...
+#define AMBIENCE_IN        1.5f   // ...a loop faded in over this...
+#define AMBIENCE_OUT       0.6f   // ...the screen's out over this; the vote's over what the lobby asks...
+#define AMBIENCE_OUT_MAX   10.0f  // ...at most this
+#define AMBIENCE_STEP_MAX  0.05   // a frame moves a fade on as far as the clock went since the last, this much at most: frames
+                                  // run while it stands still (VOTE CLOSED's loads: the mixer stood still too) don't move it
+
+static double ambience_vote_at = -1;   // the lobby's last ask for the vote's bed (curtime; -1 none)...
+static float  ambience_vote_out = AMBIENCE_OUT;   // ...the fade it wants once it lets go (s)
+
+void QWL_Host_AmbienceVote(float out)
+{
+	ambience_vote_at = curtime;
+	ambience_vote_out = isfinite(out) ? bound((float)AMBIENCE_VOTE_HOLD, out, AMBIENCE_OUT_MAX) : AMBIENCE_OUT;
+}
+
 void QWL_Ambience_Frame(void)
 {
 	static float k;              // its level: 0 silent .. 1 as baked
 	static qbool screen_behind;  // the screen up, or the console opened over it (the screen still under it)
+	static int on;               // the loop playing (AMBIENCE_*)
+	static double last;          // the clock (curtime) the last frame
+	int loop = ambience_vote_at >= 0 && curtime - ambience_vote_at < AMBIENCE_VOTE_HOLD ? AMBIENCE_VOTE : AMBIENCE_SCREEN;
+	float out = on == AMBIENCE_VOTE ? ambience_vote_out - (float)AMBIENCE_VOTE_HOLD : AMBIENCE_OUT;   // (its letting go seen this late)
+	float dt = (float)bound(0.0, curtime - last, AMBIENCE_STEP_MAX);
 	qbool want;
 	channel_t *ch;
 	sfx_t *sfx;
 	TableFull_Say();   // what workers found full, said here
+	last = curtime;
 	if (key_dest == key_menu) screen_behind = m_state == m_qwleague;
 	else if (key_dest != key_console) screen_behind = false;
-	want = screen_behind && !QWL_Clip_Active();
+	want = screen_behind && !QWL_Clip_Active() && qwl_ambience.value > 0 && loop == on;   // (another wanted: this one out first)
 	if (!snd_initialized || !snd_started) return;
-	k = want ? min(1.0f, k + (float)cls.frametime / 1.5f) : max(0.0f, k - (float)cls.frametime / 0.6f);
+	k = want ? min(1.0f, k + dt / AMBIENCE_IN) : max(0.0f, k - dt / max(out, 0.01f));
 	if (k <= 0) {
 		if (QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE)) S_StopSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE);
+		on = loop;   // (silent: the one wanted is next)
 		return;
 	}
-	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound("qwl/ambience.wav")) != NULL)
+	// (upstream's S_PrecacheSound takes no const; it only reads the name)
+	if (!QWL_Host_LocalSoundPlaying(QWL_SND_CHAN_AMBIENCE) && (sfx = S_PrecacheSound((char *)ambience_files[on])) != NULL)
 		S_StartSound(cl.playernum + 1, QWL_SND_CHAN_AMBIENCE, sfx, vec3_origin, 1.0f / 255, 0);   // at the least it can start at
 	S_LockMixer();   // (the start and stop above take it themselves)
-	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL) ch->master_vol = (int)(255 * k);   // respatialized from it every mix
+	if ((ch = Local_Channel(QWL_SND_CHAN_AMBIENCE)) != NULL)
+		ch->master_vol = (int)(255 * sinf(k * (float)M_PI / 2) * Ambience_Level());   // (equal-power: held, then let go)
 	S_UnlockMixer();
+}
+
+void QWL_Host_GameServer(char *dst, size_t n)
+{
+	const char *at = cls.servername;
+	if (connected_via_proxy) {   // the server is prx's last hop, as CL_Reconnect_f reads it
+		const char *prx = Info_ValueForKey(cls.userinfo, "prx"), *last = strrchr(prx, '@');
+		at = last ? last + 1 : prx;
+	}
+	strlcpy(dst, at, n);
+}
+
+static char match_server[MAX_OSPATH];   // your match's server ("" none)...
+static char match_proxy[MAX_OSPATH];    // ...and the proxy it's joined through ("" direct)
+
+void QWL_Host_SetMatchServer(const char *server, const char *proxy)
+{
+	strlcpy(match_server, server, sizeof(match_server));
+	strlcpy(match_proxy, proxy, sizeof(match_proxy));
+}
+
+// Whether the address the client talks to is one of the match's proxy and
+// your own (cl_proxyaddr's first hop: a typed reconnect goes through that).
+static qbool At_Proxy(void)
+{
+	const char *own = cl_proxyaddr.string;
+	size_t hop = strcspn(own, "@");
+	if (match_proxy[0] && !strcmp(cls.servername, match_proxy)) return true;
+	return hop > 0 && strlen(cls.servername) == hop && !strncmp(cls.servername, own, hop);
+}
+
+// By the address talked to first: connected_via_proxy and prx outlive their
+// connection when the next isn't `connect`'s (tcpconnect, a Qizmo's).
+qbool QWL_Host_OnMatchServer(void)
+{
+	char at[MAX_OSPATH];
+	if (!match_server[0] || cls.demoplayback || com_serveractive) return false;
+	if (!strcmp(cls.servername, match_server)) return true;
+	if (!connected_via_proxy || !At_Proxy()) return false;
+	QWL_Host_GameServer(at, sizeof(at));
+	return !strcmp(at, match_server);
+}
+
+void QWL_Host_SayNoPrediction(void)
+{
+	if (!QWL_Host_OnMatchServer()) return;
+	Com_Printf("&cf80Weapon prediction is off for this match:&r cl_download_csprogs is 0. Set it to 1 and reconnect to turn it on.\n");
+}
+
+// The engine's own copy of the module the serverinfo names, in the game's
+// folder and without its extension (as CSQC_Client_DlPath has it), into
+// (dst, n). false: it names none whole, or the name doesn't fit.
+static qbool Module_Copy(char *dst, size_t n)
+{
+	const char *sum = Info_ValueForKey(cl.serverinfo, "*csprogs");
+	char *end;
+	unsigned long crc = strtoul(sum, &end, 0);
+	long size;
+	int len;
+	if (!sum[0] || *end || !crc || crc > 0xffffffffUL) return false;
+	size = strtol(Info_ValueForKey(cl.serverinfo, "*csprogssize"), NULL, 0);
+	if (size <= 0 || size > INT_MAX) return false;
+	len = snprintf(dst, n, "csprogsvers/%lx_%ld", crc, size);
+	return len > 0 && (size_t)len < n;
+}
+
+// The mark beside that copy: a file no download can make, as .qwl isn't among
+// the kinds cl_allow_downloads takes. NULL: there's none to open or make.
+static FILE *Mark_Open(const char *copy, const char *mode)
+{
+	char path[MAX_OSPATH * 2];
+	int len = snprintf(path, sizeof(path), "%s/%s.qwl", cls.gamedir, copy);
+	return len > 0 && (size_t)len < sizeof(path) ? fopen(path, mode) : NULL;
+}
+
+void QWL_Host_KeepMatchModule(const char *loaded)
+{
+	char copy[MAX_QPATH];
+	size_t len;
+	FILE *f;
+	if (!QWL_Host_OnMatchServer() || !Module_Copy(copy, sizeof(copy))) return;
+	len = strlen(copy);
+	if (strncmp(loaded, copy, len) || strcmp(loaded + len, ".dat")) return;   // another file than the one it names
+	f = Mark_Open(copy, "wb");
+	if (!f || fclose(f) != 0) Com_Printf("&cf00qwl&r: can't mark %s: demos of this match need cl_pext_csqc 1 to play\n", loaded);
+}
+
+qbool QWL_Host_DemoModuleOurs(void)
+{
+	char copy[MAX_QPATH];
+	FILE *f;
+	if (!cls.demoplayback || cls.mvdplayback || !Module_Copy(copy, sizeof(copy))) return false;
+	f = Mark_Open(copy, "rb");
+	if (!f) return false;
+	fclose(f);   // (opened to read: nothing to lose)
+	return true;
 }
 
 void QWL_Host_Init(void)
 {
 	static qbool done = false;
-	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe, &qwl_page_time, &qwl_ui_scale, &qwl_mouse_dpi };
+	cvar_t *vars[] = { &qwl_startui, &qwl_font, &qwl_autoshot, &qwl_autoshot_only, &qwl_tier_preview, &qwl_fxlab, &qwl_hexframe,
+	                   &qwl_page_time, &qwl_ui_scale, &qwl_mouse_dpi, &qwl_ambience };
 	int i;
 
 	if (done) {
@@ -763,13 +1094,20 @@ void QWL_Host_Init(void)
 	for (i = 0; i < (int)(sizeof(commands) / sizeof(commands[0])); i++) {
 		Cmd_AddCommand((char *)commands[i], Command_f);
 	}
+#ifdef QWL_HOT
+	for (i = 0; i < (int)(sizeof(dev_commands) / sizeof(dev_commands[0])); i++) {
+		Cmd_AddCommand((char *)dev_commands[i], Command_f);
+	}
+#endif
 	// every background thread now (qwl_pool.h): one made mid-session, with the
 	// GPU driver's frames queued, held the driver up ~100 ms (a ladder's first
 	// animated cover). The API starts its own pool in QWL_API_Init.
 	QWL_Clip_Init();   // (its lock, before any job of its)
 	QWL_Import_Init();   // (...as the import's)
-	QWL_Update_Init();   // (...and the update's)
+	QWL_Update_Init();   // (...the update's)
+	QWL_Trophy_Init();   // (...and the trophies')
 	QWL_Orb_Init();
+	QWL_Config_Init();
 	QWL_Jobs_Start();
 	QWL_API_Init(); // launcher env / saved session -> who am I
 	QWL_Update_Check();   // (a job, on the API: after both)
@@ -791,4 +1129,10 @@ int QWL_Host_KeyFor(const char *cmd, int *more)
 		else if (more) (*more)++;
 	}
 	return first;
+}
+
+qbool QWL_Host_KeyRepeating(int key)
+{
+	int nkeys = (int)(sizeof(key_repeats) / sizeof(key_repeats[0]));
+	return key >= 0 && key < nkeys && key_repeats[key] > 1;
 }

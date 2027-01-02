@@ -35,6 +35,7 @@ static void Parse_Ladder(json_t *root, void *o)
 		QWLA_CopyStr(e, "cover_id", r->cover, sizeof(r->cover));
 		QWLA_CopyStr(e, "frame_id", r->frame, sizeof(r->frame));
 		r->elo = QWLA_JInt(e, "elo");
+		r->ranked = !json_is_false(json_object_get(e, "ranked"));   // (a past season's archive: all ranked, unsaid)
 		r->wins = QWLA_JInt(e, "wins");
 		r->losses = QWLA_JInt(e, "losses");
 		r->matches = QWLA_JInt(e, "matches");
@@ -76,7 +77,7 @@ void QWL_API_Ladder(const char *mode, const char *region, int season, qwl_ladder
 // snapshot a player (the one up, the ones about to be: a hovered name is
 // fetched ahead, so opening it is instant)
 
-const char *qwl_profile_mode_ids[QWL_PROFILE_MODES] = { "1on1", "aim", "2on2", "4on4", "4on4x", "2on2at", "4on4at" };
+const char *qwl_profile_mode_ids[QWL_PROFILE_MODES] = { "1on1", "aim", "2on2", "4on4", "4on4x" };
 
 static void ParseMatch(json_t *m, const char *who, qwl_pmatch_t *out)
 {
@@ -148,6 +149,7 @@ static void ParseModes(json_t *modes, qwl_pmode_t *out)
 		pm->rank = QWLA_JInt(m, "rank");
 		pm->country_rank = QWLA_JInt(m, "country_rank");
 		pm->played = json_is_true(json_object_get(m, "played"));
+		pm->placed = pm->played && json_is_integer(json_object_get(m, "elo"));
 		pm->qwlr = QWLA_JNum(m, "qwlr", -1);
 	}
 }
@@ -304,6 +306,8 @@ static void Parse_PMatches(json_t *r, void *o)
 	}
 }
 
+#define CAREER_AVG_MAX 1e9f   // a career's damage per death at most (an int's, cast for the stats tab)
+
 static void Parse_Career(json_t *r, void *o)
 {
 	qwl_career_t *c = (qwl_career_t *)o;
@@ -321,6 +325,9 @@ static void Parse_Career(json_t *r, void *o)
 	c->efficiency = QWLA_JInt(r, "efficiency"); c->best_spree = QWLA_JInt(r, "best_spree"); c->best_quad_run = QWLA_JInt(r, "best_quad_run");
 	c->mvp_eligible = QWLA_JInt(r, "mvp_eligible"); c->match_mvps = QWLA_JInt(r, "match_mvps"); c->map_mvps = QWLA_JInt(r, "map_mvps");
 	c->kd = QWLA_JNum(r, "kd", 0); c->avg_frags = QWLA_JNum(r, "avg_frags", 0); c->avg_taken_to_die = QWLA_JNum(r, "avg_taken_to_die", -1);
+	c->deaths = max(0, c->deaths);   // (a count: the stats tab divides by it)
+	c->dmg_taken = max(0, c->dmg_taken);
+	if (!(c->avg_taken_to_die <= CAREER_AVG_MAX)) c->avg_taken_to_die = -1;   // (NaN or past an int: none said)
 	for (k = 0; k < QWL_WEAPONS; k++) {
 		json_t *e = json_object_get(w, qwl_weapon_ids[k]);
 		c->weapons[k].attacks = QWLA_JInt(e, "attacks");
@@ -348,6 +355,24 @@ static void Parse_Career(json_t *r, void *o)
 	}
 }
 
+// Achievements and their families; a family with no tiers is dropped (a
+// page reads its last tier: there has to be one).
+// An achievement's card: earned (when, the match), else how far along.
+static void Parse_Ach(json_t *e, qwl_ach_t *a)
+{
+	json_t *p = json_object_get(e, "progress");
+	json_int_t at = json_integer_value(json_object_get(e, "earned_at"));
+	QWLA_CopyStr(e, "achievement_id", a->id, sizeof(a->id));
+	QWLA_CopyStr(e, "name", a->name, sizeof(a->name));
+	QWLA_CopyStr(e, "desc", a->desc, sizeof(a->desc));
+	a->rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
+	a->earned = json_is_true(json_object_get(e, "earned"));
+	a->earned_at = at > 0 ? (double)at : 0;
+	a->match_id = max(0, QWLA_JInt(e, "evidence_match_id"));
+	a->target = max(0, QWLA_JInt(p, "target"));
+	a->current = bound(0, QWLA_JInt(p, "current"), a->target);
+}
+
 static void Parse_Achs(json_t *r, void *o)
 {
 	qwl_achs_t *a = (qwl_achs_t *)o;
@@ -355,11 +380,7 @@ static void Parse_Achs(json_t *r, void *o)
 	size_t i, k;
 	json_array_foreach(items, i, e) {
 		if (a->count >= QWL_ACH_MAX) { QWL_TableFull("achievements (QWL_ACH_MAX)", QWL_ACH_MAX); break; }
-		QWLA_CopyStr(e, "achievement_id", a->items[a->count].id, sizeof(a->items[0].id));
-		QWLA_CopyStr(e, "name", a->items[a->count].name, sizeof(a->items[0].name));
-		QWLA_CopyStr(e, "desc", a->items[a->count].desc, sizeof(a->items[0].desc));
-		a->items[a->count].rarity = RarityIndex(json_string_value(json_object_get(e, "rarity")));
-		a->items[a->count].earned = json_is_true(json_object_get(e, "earned"));
+		Parse_Ach(e, &a->items[a->count]);
 		a->earned += a->items[a->count].earned;
 		a->count++;
 	}
@@ -371,10 +392,14 @@ static void Parse_Achs(json_t *r, void *o)
 		a->fams[a->fam_count].current = QWLA_JInt(e, "current");
 		json_array_foreach(json_object_get(e, "tiers"), k, t) {
 			int n = a->fams[a->fam_count].tier_count;
-			if (n >= QWL_FAM_TIERS) break;
+			if (n >= QWL_FAM_TIERS) { QWL_TableFull("a family's tiers (QWL_FAM_TIERS)", QWL_FAM_TIERS); break; }
 			a->fams[a->fam_count].tiers[n].threshold = QWLA_JInt(t, "threshold");
 			a->fams[a->fam_count].tiers[n].rarity = RarityIndex(json_string_value(json_object_get(t, "rarity")));
 			a->fams[a->fam_count].tier_count++;
+		}
+		if (!a->fams[a->fam_count].tier_count) {
+			memset(&a->fams[a->fam_count], 0, sizeof(a->fams[0]));
+			continue;
 		}
 		a->fam_count++;
 	}
@@ -396,6 +421,65 @@ static void Parse_SessAchs(json_t *r, void *o)
 	}
 }
 
+// Whether s is exactly n lower-case hex digits.
+static qbool IsHex(const char *s, size_t n)
+{
+	return s && strlen(s) == n && strspn(s, "0123456789abcdef") == n;
+}
+
+// What each kind of trophy is made of (backend services/trophy_library.py
+// holds the same names and limits).
+#define MB(n) ((n) * 1024 * 1024)
+typedef struct { const char *name; int max_bytes; } trophy_part_t;
+static const trophy_part_t trophy_model[QWL_TROPHY_FILES] = {
+	{ "trophy.md3", MB(8) }, { "trophy.jpg", MB(8) }, { "trophy_norm.png", MB(24) }, { "trophy_spec.jpg", MB(8) }
+};
+static const trophy_part_t trophy_picture[1] = { { "still.png", MB(3) } };
+
+// A trophy's files (o: a row's "model" or "picture", which says kind) into t:
+// false, t of no kind, unless it's whole and every part is what it may be.
+static qbool Parse_Trophy(json_t *o, qwl_trophy_kind_t kind, qwl_trophy_t *t)
+{
+	const trophy_part_t *parts = kind == QWL_TROPHY_MODEL ? trophy_model : trophy_picture;
+	const char *key = json_string_value(json_object_get(o, "key"));
+	json_t *files = json_object_get(o, "files");
+	int i;
+	memset(t, 0, sizeof(*t));
+	t->id = QWLA_JInt(o, "id");
+	t->count = kind == QWL_TROPHY_MODEL ? QWL_TROPHY_FILES : 1;
+	if (t->id <= 0 || !IsHex(key, sizeof(t->key) - 1)) return false;
+	strlcpy(t->key, key, sizeof(t->key));
+	for (i = 0; i < t->count; i++) {
+		json_t *f = json_object_get(files, parts[i].name);
+		const char *sha = json_string_value(json_object_get(f, "sha256"));
+		t->files[i].bytes = QWLA_JInt(f, "bytes");
+		if (!IsHex(sha, sizeof(t->files[i].sha256) - 1) || t->files[i].bytes <= 0 || t->files[i].bytes > parts[i].max_bytes) return false;
+		strlcpy(t->files[i].sha256, sha, sizeof(t->files[i].sha256));
+		strlcpy(t->files[i].name, parts[i].name, sizeof(t->files[i].name));
+	}
+	t->kind = kind;
+	return true;
+}
+
+// A relic's row: its own name, rarity and light, and its trophy's files.
+static void Parse_Relic(json_t *e, qwl_relic_t *out)
+{
+	static const char *const rarities[] = { "", "rare", "epic", "legendary" };   // qwl_relic_rarity_t's order
+	const char *rarity = json_string_value(json_object_get(e, "rarity")), *light = json_string_value(json_object_get(e, "light"));
+	int i;
+	QWLA_CopyStr(e, "relic_id", out->id, sizeof(out->id));
+	QWLA_CopyStr(e, "context", out->context, sizeof(out->context));
+	QWLA_CopyStr(e, "name", out->name, sizeof(out->name));
+	out->earned_at = (double)json_integer_value(json_object_get(e, "earned_at"));
+	out->rarity = QWL_RELIC_UNSET;
+	for (i = QWL_RELIC_RARE; rarity && i <= QWL_RELIC_LEGENDARY; i++) {
+		if (!strcmp(rarity, rarities[i])) out->rarity = (qwl_relic_rarity_t)i;
+	}
+	out->light = light && light[0] == '#' && IsHex(light + 1, 6) ? (int)strtol(light + 1, NULL, 16) : -1;
+	if (!Parse_Trophy(json_object_get(e, "model"), QWL_TROPHY_MODEL, &out->trophy))
+		Parse_Trophy(json_object_get(e, "picture"), QWL_TROPHY_PICTURE, &out->trophy);
+}
+
 static void Parse_Relics(json_t *r, void *o)
 {
 	qwl_relics_t *a = (qwl_relics_t *)o;
@@ -403,10 +487,7 @@ static void Parse_Relics(json_t *r, void *o)
 	size_t i;
 	json_array_foreach(json_object_get(r, "items"), i, e) {
 		if (a->count >= QWL_RELICS_MAX) { QWL_TableFull("relics (QWL_RELICS_MAX)", QWL_RELICS_MAX); break; }
-		QWLA_CopyStr(e, "relic_id", a->items[a->count].id, sizeof(a->items[0].id));
-		QWLA_CopyStr(e, "context", a->items[a->count].context, sizeof(a->items[0].context));
-		a->items[a->count].earned_at = (double)json_integer_value(json_object_get(e, "earned_at"));
-		a->count++;
+		Parse_Relic(e, &a->items[a->count++]);
 	}
 }
 
@@ -659,11 +740,56 @@ void QWL_API_ClipSaveClear(void)
 	SDL_UnlockMutex(qwla_mutex);
 }
 
+// ---------------------------------------------------------------------------
+// renaming a clip
+
+// Every snapshot holding the clip, its title now title. Under qwla_mutex.
+static void Clips_Retitle(int clip_id, const char *title)
+{
+	int k, i, j;
+	for (k = 0; k < 2; k++) for (i = 0; i < QWLA_CACHE_SLOTS; i++) {
+		qwla_slot_t *s = &kc_clips[k].slot[i];
+		qwl_clips_t *L = (qwl_clips_t *)s->data;
+		qbool held = false;
+		if (!L) continue;
+		for (j = 0; j < L->count; j++) {
+			if (L->items[j].id != clip_id) continue;
+			strlcpy(L->items[j].title, title, sizeof(L->items[j].title));
+			held = true;
+		}
+		if (held) QWLA_CacheEdited(s, false);
+	}
+}
+
+static qwla_actq_t clipedit_q = QWLA_ACTQ(Clips_Refetch);   // (answered: the server's titles, whatever it said)
+
+void QWL_API_ClipRename(int clip_id, const char *title)
+{
+	char t[QWL_CLIP_TITLE * 4 + 1], path[48], why[48];
+	if (clip_id <= 0 || !title || !QWLA_BodyText(title, QWL_CLIP_TITLE, t, sizeof(t))) {
+		QWLA_ActRefuse(&clipedit_q, QWLA_Va(why, sizeof(why), "A title is 1 to %d characters.", QWL_CLIP_TITLE));
+		return;
+	}
+	snprintf(path, sizeof(path), "/api/clips/%d", clip_id);
+	SDL_LockMutex(qwla_mutex);
+	Clips_Retitle(clip_id, t);   // shown at once
+	SDL_UnlockMutex(qwla_mutex);
+	if (QWLA_Act(&clipedit_q, "PATCH", path, QWLA_Body(json_pack("{ss}", "title", t)))) return;
+	SDL_LockMutex(qwla_mutex);
+	Clips_Refetch();   // refused before it went (why in the outcome): the server's titles back
+	SDL_UnlockMutex(qwla_mutex);
+}
+
+qwl_outcome_t QWL_API_ClipOutcome(void)
+{
+	return QWLA_ActOutcome(&clipedit_q);
+}
+
 void QWL_API_Career(const char *username, const char *mode, int season, int type, qwl_career_t *out)
 {
 	char key[96], path[256], en[128], sid[24] = "";
 	const char *kind = type >= 0 && type < QWL_GAME_TYPES ? qwl_gtype_ids[type] : "all";
-	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season);
+	if (season) snprintf(sid, sizeof(sid), "&season_id=%d", season == QWL_SEASON_ALL ? 0 : season);   // (0: the API's all time)
 	snprintf(key, sizeof(key), "%s|%s|%d|%s", username, mode, season, kind);
 	snprintf(path, sizeof(path), "/api/user/%s/career?mode=%s&type=%s%s", QWLA_UrlName(en, sizeof(en), username), mode, kind, sid);
 	QWLA_CacheGet(&kc_career, key, path, out);

@@ -6,7 +6,7 @@ check's modal. And a phase's band, the lobby's VOTE FOR YOUR MAPS and VOTE CLOSE
 
 #include "qwl_match_internal.h"
 
-// A phase's band (Match_PhaseBand), measured off Overwatch's at 60 fps:
+// A phase's band (Match_PhaseBand):
 #define PB_H         0.095f   // this much of the screen's height, about its middle, opening to it from nothing (as the modals: MODAL_GROW_T)...
 #define PB_LIT_T     0.25f    // ...its colour coming up out of a deep shade of it over this...
 #define PB_DEEP      0.5f     // ...(that far toward black)
@@ -62,7 +62,7 @@ void Join_Draw(float t, const char *what, const char *why)
 	PopAlpha(o);
 }
 
-// A phase's band, after Overwatch's: what's under it dimming toward a near
+// A phase's band: what's under it dimming toward a near
 // black of its colour; the band opening from nothing across the screen's
 // middle to its height (as the flow's modals), its colour coming up out of a
 // deep shade of it, its light either side of it; what it says sliding in

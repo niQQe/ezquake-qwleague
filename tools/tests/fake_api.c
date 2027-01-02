@@ -33,7 +33,8 @@ static SDL_atomic_t requests;
 
 // Where each request's fixture is: the first prefix its path starts with.
 static const struct { const char *prefix, *file; } fixtures[] = {
-	{ "/api/leaderboard", "leaderboard" },        { "/api/matches/", "match" },
+	{ "/api/leaderboard", "leaderboard" },        { "/api/stats/players?", "stats_players" },
+	{ "/api/matches/", "match" },
 	{ "/api/matches", "matches" },                { "/api/season/maps", "season_maps" },
 	{ "/api/seasons", "seasons" },                { "/api/season", "season" },
 	{ "/api/active-games", "active" },            { "/api/upcoming", "upcoming" },
@@ -44,8 +45,11 @@ static const struct { const char *prefix, *file; } fixtures[] = {
 	{ "/api/players/search", "find" },            { "/api/friends/requests", "friend_requests" },
 	{ "/api/friends", "friends" },                { "/api/notifications", "notifications" },
 	{ "/api/shop/balance", "shop" },             { "/api/shop/reward/", "reward" },
+	{ "/api/shop/packs", "shop_packs" },
 	{ "/api/tournaments/", "tournament" },        { "/api/tournaments", "tournaments" },
 	{ "/api/sessions/", "highlights" },
+	{ "/api/pings/mine", "pings_mine" },         { "/api/pings/fresh", "pings_fresh" },
+	{ "/api/queue/cap-offer", "cap_offer" },
 	{ "/api/custom/mine", "custom_mine" },        { "/api/custom/map-options", "custom_maps" },
 	{ "/api/custom/invites/pending", "custom_pending" },
 };
@@ -67,6 +71,7 @@ static const char *Fixture(const char *path)
 		if (!strcmp(path, "/api/tournaments/challenges/mine")) return "challenges_mine";
 		if (strstr(path, "/mine")) return "tourn_mine";
 		if (strstr(path, "/standings")) return "standings";
+		if (strstr(path, "/leaderboard?")) return "tourn_stats";
 		if (strstr(path, "/bracket")) return "bracket";
 		if (strstr(path, "/fixtures")) return "fixtures";
 		if (strstr(path, "/teams")) return "teams";
@@ -113,9 +118,23 @@ int Fake_Requests(void)
 
 static char last_body[2048];   // (threads 0 only: one job at a time)
 
+static char last_path[512];    // (the same)
+
 const char *Fake_LastBody(void)
 {
 	return last_body;
+}
+
+const char *Fake_LastPath(void)
+{
+	return last_path;
+}
+
+// The real one's (qwl_api_http.c): a request refused for its session. The fake
+// answers what the test sets, and none of it asks who you are again.
+qbool QWLA_TakeRefused(void)
+{
+	return false;
 }
 
 long QWLA_Request(const char *method, const char *path, const char *json_body, qbool with_session,
@@ -126,7 +145,10 @@ long QWLA_Request(const char *method, const char *path, const char *json_body, q
 	FILE *f;
 	size_t n;
 	SDL_AtomicIncRef(&requests);
-	if (!threads) strlcpy(last_body, json_body ? json_body : "", sizeof(last_body));
+	if (!threads) {
+		strlcpy(last_body, json_body ? json_body : "", sizeof(last_body));
+		strlcpy(last_path, path, sizeof(last_path));
+	}
 	out->len = 0;
 	if (answer) {
 		if (answer_len > out->cap - 1) {

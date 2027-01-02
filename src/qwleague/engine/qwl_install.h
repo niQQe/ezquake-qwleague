@@ -1,6 +1,7 @@
 /*
-QWLeague's install: where the client ships (read-only) and where the
-player's game is (writable) — see qwl_install.c.
+QWLeague's install: where the client ships (read-only), where the
+player's game is (writable), and the OS's folder for temporary files —
+see qwl_install.c.
 */
 
 #ifndef QWL_INSTALL_H
@@ -39,5 +40,12 @@ const char *QWL_Install_Home(void);
 // both) or can't be found. Borrowed as QWL_Install_Home. Main thread, at
 // start (fs.c, com_basedir set).
 const char *QWL_Install_ShippedQuake(void);
+
+// A new, empty temporary file, opened "w+b", in the OS's folder for them
+// (%TEMP% on Windows, where msvcrt's tmpfile() makes its file in C:\ and is
+// refused without admin rights; tmpfile() elsewhere). Returns owned: fclose
+// it, which deletes it (as does the process ending). NULL when it can't be
+// made. Any thread.
+FILE *QWL_Install_TempFile(void);
 
 #endif // QWL_INSTALL_H

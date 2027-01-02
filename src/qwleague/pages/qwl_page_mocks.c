@@ -35,8 +35,10 @@ int Mock_Live(qwl_live_t *out, int cap)
 	static const char *a4[] = { "Javve", "Milton", "wimpeeh", "sae" }, *b4[] = { "razor", "ParadokS", "Grisling", "Zero" };
 	static const char *a1[] = { "eQu" }, *b1[] = { "bernkaoch" }, *a2[] = { "Splash", "Kream" }, *b2[] = { "Ake", "Dirtbox" };
 	double now = (double)time(NULL);
+	static const char *seven[] = { "dm4", "dm6", "ztndm3", "aerowalk", "bravado", "dm2", "schloss" };
 	qwl_live_t *g;
-	if (cap < 3) return 0;
+	int k;
+	if (cap < 4) return 0;
 	g = &out[0];
 	memset(g, 0, sizeof(*g));
 	g->id = -1; strlcpy(g->mode, "4ON4", sizeof(g->mode)); strlcpy(g->region, "eu", sizeof(g->region));
@@ -44,8 +46,11 @@ int Mock_Live(qwl_live_t *out, int cap)
 	g->map_count = 3; strlcpy(g->maps[0], "dm3", sizeof(g->maps[0])); strlcpy(g->maps[1], "dm2", sizeof(g->maps[0])); strlcpy(g->maps[2], "e1m2", sizeof(g->maps[0]));
 	g->map_winner[0] = 1; strlcpy(g->map, "dm2", sizeof(g->map)); strlcpy(g->status, "7 MIN LEFT", sizeof(g->status));
 	g->tournament = g->clans = true; strlcpy(g->event, "QWLEAGUE SEASON 2", sizeof(g->event));
-	strlcpy(g->clan[0].name, "Black Book", 40); strlcpy(g->clan[0].tag, "BOOK", 16); g->clan[0].topcolor = 4;
-	strlcpy(g->clan[1].name, "Slackers", 40); strlcpy(g->clan[1].tag, "SR", 16); g->clan[1].topcolor = 13;
+	strlcpy(g->stage, "DIVISION 1 - SEMIFINAL", sizeof(g->stage));
+	strlcpy(g->clan[0].name, "Black Book", 40); strlcpy(g->clan[0].tag, "\x10" "BOOK" "\x11", 16);   // (QW tags, two-tone kits: RECENT's)
+	g->clan[0].topcolor = 4; g->clan[0].bottomcolor = 12;
+	strlcpy(g->clan[1].name, "Slackers", 40); strlcpy(g->clan[1].tag, "\xd3\xd2" ".", 16);
+	g->clan[1].topcolor = 13; g->clan[1].bottomcolor = 3;
 	strlcpy(g->qtv, "1@se.qwleague.com:28000", sizeof(g->qtv));
 	Ac_MockTeam(g, 1, a4, 4, 31);
 	Ac_MockTeam(g, 2, b4, 4, 27);
@@ -66,7 +71,20 @@ int Mock_Live(qwl_live_t *out, int cap)
 	g->map_winner[0] = 2; g->map_winner[1] = 1; strlcpy(g->map, "ztndm3", sizeof(g->map)); strlcpy(g->status, "2 MIN LEFT", sizeof(g->status));
 	Ac_MockTeam(g, 1, a2, 2, 22);
 	Ac_MockTeam(g, 2, b2, 2, 24);
-	return 3;
+
+	// a best of 7 on its sixth map: more maps than a row shows (its reel)
+	g = &out[3];
+	memset(g, 0, sizeof(*g));
+	g->id = -4; strlcpy(g->mode, "2ON2", sizeof(g->mode)); strlcpy(g->region, "eu", sizeof(g->region));
+	g->started = now - 71 * 60; g->bestof = 7; g->score[0] = 3; g->score[1] = 2; g->map_index = 5; g->map_count = 7;
+	for (k = 0; k < g->map_count; k++) {
+		strlcpy(g->maps[k], seven[k], sizeof(g->maps[0]));
+		if (k < g->map_index) g->map_winner[k] = k % 2 ? 2 : 1;   // (3 - 2 to the first side)
+	}
+	strlcpy(g->map, seven[5], sizeof(g->map)); strlcpy(g->status, "9 MIN LEFT", sizeof(g->status));
+	Ac_MockTeam(g, 1, b2, 2, 19);
+	Ac_MockTeam(g, 2, a2, 2, 17);
+	return 4;
 }
 
 // ---------------------------------------------------------------------------
@@ -124,16 +142,18 @@ static qwl_feed_item_t *Rc_MockMatch(qwl_feed_item_t *m, int id, double when, co
 
 // Examples of what the feed shows, as matches come: duels on a single map, a
 // sweep with its decider unplayed, a series to the decider, an Aim duel, a
-// tournament final between two clans.
+// tournament final between two clans, a solo tournament's group game, a
+// best of 7 that went the distance.
 int Mock_Feed(qwl_feed_item_t *out, int cap)
 {
 	static const char *duel[] = { "Milton", "ParadokS" }, *duel2[] = { "Javve", "sae" };
 	static const char *four[] = { "Javve", "Milton", "wimpeeh", "sae", "razor", "ParadokS", "Grisling", "Zero" };
 	static const char *two[] = { "Peppe", "rusti", "bps", "reppie" };
 	double now = (double)time(NULL);
+	static const char *seven[] = { "dm3", "e1m2", "dm2", "schloss", "phantombase", "dm4", "ztndm3" };
 	qwl_feed_item_t *m;
-	int n = 0;
-	if (cap < 5) return 0;
+	int n = 0, k;
+	if (cap < 7) return 0;
 
 	// a duel, a single map
 	m = Rc_MockMatch(&out[n++], -1, now - 600, "1on1", 0, 1, 0);
@@ -147,6 +167,7 @@ int Mock_Feed(qwl_feed_item_t *out, int cap)
 	strlcpy(m->unplayed[m->unplayed_count++], "aerowalk", sizeof(m->unplayed[0]));
 	Rc_MockPlayers(m, two, 2);
 	m->potm = true; strlcpy(m->potm_username, "Peppe", sizeof(m->potm_username));
+	m->comments = 3;
 
 	// a 4on4 to the decider
 	m = Rc_MockMatch(&out[n++], -3, now - 4200, "4on4", 3, 2, 1);
@@ -155,6 +176,7 @@ int Mock_Feed(qwl_feed_item_t *out, int cap)
 	Rc_MockSide(m, m->map_count++, "schloss", 203, 155, four, 4);
 	Rc_MockPlayers(m, four, 4);
 	m->potm = true; strlcpy(m->potm_username, "Javve", sizeof(m->potm_username));
+	m->comments = 12;
 
 	// an Aim duel, a single map
 	m = Rc_MockMatch(&out[n++], -4, now - 7200, "aim", 0, 0, 1);
@@ -165,13 +187,31 @@ int Mock_Feed(qwl_feed_item_t *out, int cap)
 	m = Rc_MockMatch(&out[n++], -5, now - 10800, "4on4", 3, 2, 0);
 	m->tournament = m->clans = m->final = true;
 	strlcpy(m->event, "QWLEAGUE SEASON 2", sizeof(m->event)); strlcpy(m->stage, "FINAL", sizeof(m->stage));
-	strlcpy(m->clan[0].name, "Black Book", sizeof(m->clan[0].name)); strlcpy(m->clan[0].tag, "BOOK", sizeof(m->clan[0].tag)); m->clan[0].topcolor = 4;
-	strlcpy(m->clan[1].name, "Slackers", sizeof(m->clan[1].name)); strlcpy(m->clan[1].tag, "SR", sizeof(m->clan[1].tag)); m->clan[1].topcolor = 13;
+	strlcpy(m->clan[0].name, "Black Book", sizeof(m->clan[0].name));
+	strlcpy(m->clan[0].tag, "\x10" "BOOK" "\x11", sizeof(m->clan[0].tag));   // (QW text: gold brackets round it)
+	m->clan[0].topcolor = 4; m->clan[0].bottomcolor = 12;   // (two-tone kits: shirt and pants apart)
+	strlcpy(m->clan[1].name, "Slackers", sizeof(m->clan[1].name));
+	strlcpy(m->clan[1].tag, "\xd3\xd2" ".", sizeof(m->clan[1].tag));   // (...the red half's SR, a plain dot after)
+	m->clan[1].topcolor = 13; m->clan[1].bottomcolor = 3;
 	Rc_MockSide(m, m->map_count++, "dm3", 212, 188, four, 4);
 	Rc_MockSide(m, m->map_count++, "dm2", 240, 174, four, 4);
 	strlcpy(m->unplayed[m->unplayed_count++], "e1m2", sizeof(m->unplayed[0]));
 	Rc_MockPlayers(m, four, 4);
 	m->potm = true; strlcpy(m->potm_username, "razor", sizeof(m->potm_username));
+
+	// a solo tournament's group game (no clans: its players name the sides)
+	m = Rc_MockMatch(&out[n++], -6, now - 14400, "1on1", 3, 2, 1);
+	m->tournament = true;
+	strlcpy(m->event, "DUEL MASTERS WEEKLY", sizeof(m->event)); strlcpy(m->stage, "DIVISION 2 - GROUP - ROUND 3", sizeof(m->stage));
+	Rc_MockSide(m, m->map_count++, "dm6", 18, 11, duel, 1);
+	Rc_MockSide(m, m->map_count++, "aerowalk", 9, 14, duel, 1);
+	Rc_MockSide(m, m->map_count++, "ztndm3", 21, 16, duel, 1);
+	Rc_MockPlayers(m, duel, 1);
+
+	// a 4on4 best of 7 to its last map: more maps than a row shows (its reel)
+	m = Rc_MockMatch(&out[n++], -7, now - 21600, "4on4", 7, 4, 3);
+	for (k = 0; k < 7; k++) Rc_MockSide(m, m->map_count++, seven[k], k % 2 ? 150 : 190 + k, k % 2 ? 181 - k : 162, four, 4);
+	Rc_MockPlayers(m, four, 4);
 	return n;
 }
 

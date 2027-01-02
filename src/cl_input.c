@@ -21,9 +21,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "input.h"
 #include "pmove.h"		// PM_FLY etc
 #include "rulesets.h"
+#include "csqc_client.h"
 
 static void IN_AttackUp_CommonHide(void);
 
+cvar_t allow_rocketjump_scripts = { "allow_rocketjump_scripts", "1", CVAR_NOTFROMSERVER };
 cvar_t cl_anglespeedkey = { "cl_anglespeedkey","1.5" };
 cvar_t cl_backspeed = { "cl_backspeed","400" };
 cvar_t cl_c2spps = { "cl_c2spps","0" };
@@ -37,6 +39,7 @@ cvar_t cl_nodelta = { "cl_nodelta","0" };
 cvar_t cl_pitchspeed = { "cl_pitchspeed","150" };
 cvar_t cl_upspeed = { "cl_upspeed","400" };
 cvar_t cl_safestrafe = {"cl_safestrafe", "0"};
+cvar_t cl_safestrafe_print = {"cl_safestrafe_print", "0"};
 cvar_t cl_sidespeed = { "cl_sidespeed","400" };
 cvar_t cl_yawspeed = { "cl_yawspeed","140" };
 cvar_t cl_weaponhide = { "cl_weaponhide", "0" };
@@ -414,7 +417,7 @@ void IN_Attack2Down(void) { KeyDown(&in_attack2); }
 void IN_Attack2Up(void) { KeyUp(&in_attack2); }
 
 
-void IN_JumpDown(void)
+static kbutton_t *IN_JumpButton(void)
 {
 	qbool up;
 	int pmt;
@@ -436,8 +439,30 @@ void IN_JumpDown(void)
 	else
 		up = false;
 
-	KeyDown(up ? &in_up : &in_jump);
+	return up ? &in_up : &in_jump;
 }
+
+void IN_JumpKey(int key, qbool down)
+{
+	if (down) {
+		KeyDown_common(IN_JumpButton(), key);
+	}
+	else {
+		// KeyUp_common releases only the button held by this key.
+		if (cl_smartjump.value)
+			KeyUp_common(&in_up, key);
+		KeyUp_common(&in_jump, key);
+	}
+}
+
+void IN_JumpDown(void)
+{
+	if (allow_rocketjump_scripts.integer)
+		KeyDown(IN_JumpButton());
+	else
+		Com_Printf("The use of rocket jump scripts is not allowed\n");
+}
+
 void IN_JumpUp(void)
 {
 	if (cl_smartjump.value)
@@ -946,15 +971,9 @@ void CL_FinishMove(usercmd_t* cmd)
 		)
 		) {
 		cmd->impulse = 0;
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-		cmd->impulse_pred = 0;
-#endif
 	}
 	else {
 		cmd->impulse = in_impulse;
-#ifdef MVD_PEXT1_WEAPONPREDICTION
-		cmd->impulse_pred = in_impulse;
-#endif
 	}
 	// } shaman RFE 1030281
 	in_impulse = 0;
@@ -994,6 +1013,49 @@ void CL_SendClientCommand(qbool reliable, char* format, ...)
 
 int cmdtime_msec = 0;
 
+static void CL_PrintSafestrafeFrames(const usercmd_t *cmd)
+{
+	static int last_enabled = 0;
+
+	if (!cl_safestrafe_print.integer) {
+		last_enabled = 0;
+		return;
+	}
+
+	if (!last_enabled) {
+		cl.safestrafe.print_frames_since = 0;
+		cl.safestrafe.print_last_dir = 0;
+		last_enabled = 1;
+	}
+
+	int current_dir = (cmd->sidemove > 0) - (cmd->sidemove < 0);
+
+	if (cl.safestrafe.print_last_dir != 0) {
+		cl.safestrafe.print_frames_since++;
+	}
+
+	// Hard cap to avoid treating long idle gaps as direction changes.
+	if (current_dir == 0 && cl.safestrafe.print_last_dir != 0 &&
+		cl.safestrafe.print_frames_since > 10) {
+		cl.safestrafe.print_last_dir = 0;
+		cl.safestrafe.print_frames_since = 0;
+		return;
+	}
+
+	if (current_dir != 0) {
+		if (cl.safestrafe.print_last_dir != 0 &&
+			current_dir != cl.safestrafe.print_last_dir) {
+			int frames_between = cl.safestrafe.print_frames_since - 1;
+			if (frames_between < 0)
+				frames_between = 0;
+			Com_Printf("frames between strafes: %d\n", frames_between);
+		}
+
+		cl.safestrafe.print_last_dir = current_dir;
+		cl.safestrafe.print_frames_since = 0;
+	}
+}
+
 void CL_ApplySafestrafe(usercmd_t *cmd)
 {
 	int required_frames = max(movevars.safestrafe, cl_safestrafe.value);
@@ -1021,7 +1083,9 @@ void CL_ApplySafestrafe(usercmd_t *cmd)
 	if (current_dir != 0 && previous_dir != 0 && 
 	    current_dir != previous_dir) {
 		// Direct direction change - enforce stop frames
-		cl.safestrafe.pending_frames = required_frames;
+		cl.safestrafe.pending_frames = required_frames - 1;
+		if (cl.safestrafe.pending_frames < 0)
+			cl.safestrafe.pending_frames = 0;
 		cl.safestrafe.pending_direction = current_move;
 		cl.safestrafe.stop_frames = 1;
 		cmd->sidemove = 0;
@@ -1030,10 +1094,12 @@ void CL_ApplySafestrafe(usercmd_t *cmd)
 		// Starting movement after stop
 		if (cl.safestrafe.stop_frames < required_frames) {
 			// Not enough stop frames
-			cl.safestrafe.pending_frames = 
-				required_frames - cl.safestrafe.stop_frames;
 			cl.safestrafe.pending_direction = current_move;
 			cl.safestrafe.stop_frames++;
+			cl.safestrafe.pending_frames = 
+				required_frames - cl.safestrafe.stop_frames;
+			if (cl.safestrafe.pending_frames < 0)
+				cl.safestrafe.pending_frames = 0;
 			cmd->sidemove = 0;
 		}
 		else {
@@ -1048,6 +1114,25 @@ void CL_ApplySafestrafe(usercmd_t *cmd)
 	
 	// Update last move
 	cl.safestrafe.last_sidemove = cmd->sidemove;
+}
+
+// A server drops every button except jump from the commands of a player whose userinfo says they are
+// in the console or away. Send what it will act on, so that prediction replays the same commands,
+// and keep doing so until the setinfo that clears the flag is on its way.
+static void CL_DropChatButtons(usercmd_t *cmd)
+{
+	static qbool pending;
+
+	if (Info_ValueForKey(cls.userinfo, "chat")[0]) {
+		pending = true;
+	}
+	else if (pending && (!cls.netchan.message.cursize || !cls.netchan.reliable_length)) {
+		pending = false;
+	}
+
+	if (pending) {
+		cmd->buttons &= 2;
+	}
 }
 
 void CL_SendCmd(void)
@@ -1087,7 +1172,10 @@ void CL_SendCmd(void)
 
 	// allow mice or other external controllers to add to the move
 
-	if (cl_independentPhysics.value == 0 || (physframe && cl_independentPhysics.value != 0)) {
+	qbool physics_frame = (cl_independentPhysics.value == 0 ||
+		(physframe && cl_independentPhysics.value != 0));
+
+	if (physics_frame) {
 		IN_Move(cmd);
 	}
 
@@ -1101,6 +1189,8 @@ void CL_SendCmd(void)
 		CL_ApplySafestrafe(cmd);
 	}
 
+	CL_PrintSafestrafeFrames(cmd);
+
 	CL_FinishMove(cmd);
 	cmdtime_msec += cmd->msec;
 
@@ -1111,6 +1201,14 @@ void CL_SendCmd(void)
 		cls.netchan.outgoing_sequence++;
 		return;
 	}
+
+	// Live path only, current frame only: the two backup frames below are not
+	// passed to the module. Record after CSQC_Input_Frame so the #345 history
+	// holds the cmd as modified.
+	CL_DropChatButtons(cmd);
+	CSQC_Client_InputFrame(cmd);
+	CL_DropChatButtons(cmd);
+	CSQC_Client_RecordInput(cmd);
 
 	SZ_Init(&buf, data, sizeof(data));
 
@@ -1168,7 +1266,8 @@ void CL_SendCmd(void)
 		cls.netchan.outgoing_sequence);
 
 	// request delta compression of entities
-	if (cls.netchan.outgoing_sequence - cl.validsequence >= UPDATE_BACKUP - 1) {
+	if (!(cls.fteprotocolextensions2 & FTE_PEXT2_REPLACEMENTDELTAS)
+		&& cls.netchan.outgoing_sequence - cl.validsequence >= UPDATE_BACKUP - 1) {
 		cl.validsequence = 0;
 		cl.delta_sequence = 0;
 	}
@@ -1282,6 +1381,7 @@ void CL_InitInput(void)
 	Cvar_SetCurrentGroup(CVAR_GROUP_INPUT_KEYBOARD);
 
 	Cvar_Register(&cl_smartjump);
+	Cvar_Register(&allow_rocketjump_scripts);
 	Cvar_Register(&cl_weaponhide);
 	Cvar_Register(&cl_weaponpreselect);
 	Cvar_Register(&cl_weaponforgetorder);
@@ -1290,6 +1390,7 @@ void CL_InitInput(void)
 	Cvar_Register(&cl_forwardspeed);
 	Cvar_Register(&cl_backspeed);
 	Cvar_Register(&cl_safestrafe);
+	Cvar_Register(&cl_safestrafe_print);
 	Cvar_Register(&cl_sidespeed);
 	Cvar_Register(&cl_movespeedkey);
 	Cvar_Register(&cl_yawspeed);

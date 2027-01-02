@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "gl_model.h"
+#include "bspfile.h"
 #include "teamplay.h"
 #include "rulesets.h"
 #include "wad.h"
@@ -44,15 +45,8 @@ void Mod_LoadAliasModel(model_t *mod, void *buffer, int filesize, const char* lo
 model_t *Mod_LoadModel(model_t *mod, qbool crash);
 void Mod_AddModelFlags(model_t *mod);
 
-byte	mod_novis[MAX_MAP_LEAFS/8];
-
 model_t	mod_known[MAX_MODELS];
 int		mod_numknown;
-
-void Mod_Init(void)
-{
-	memset(mod_novis, 0xff, sizeof(mod_novis));
-}
 
 //Caches the data if needed
 void *Mod_Extradata(model_t *mod)
@@ -93,46 +87,58 @@ mleaf_t *Mod_PointInLeaf(vec3_t p, model_t *model)
 	return NULL;	// never reached
 }
 
+/* Decode a bounded row into this model's map-owned scratch, with zero padding. */
 byte *Mod_DecompressVis(byte *in, model_t *model)
 {
-	static byte	decompressed[MAX_MAP_LEAFS / 8];
-	int c, row;
-	byte *out;
+	const byte *end;
+	byte *out = model->vis_decompressed;
+	int remaining = (model->numleafs + 7) >> 3;
+	int count;
 
-	row = (model->numleafs + 7) >> 3;
-	out = decompressed;
-
-	if (!in) {	// no vis info, so make all visible
-		while (row) {
-			*out++ = 0xff;
-			row--;
-		}
-		return decompressed;
-	}
-
-	do {
+	if (!in)
+		return model->vis_novis;
+	end = model->visdata + model->visdata_length;
+	if (in < model->visdata || in >= end)
+		Host_Error("Mod_DecompressVis: invalid visibility offset");
+	memset(out, 0, model->vis_rowbytes);
+	while (remaining > 0) {
+		if (in >= end)
+			Host_Error("Mod_DecompressVis: truncated PVS row");
 		if (*in) {
 			*out++ = *in++;
+			remaining--;
 			continue;
 		}
-
-		c = in[1];
-		in += 2;
-		while (c) {
-			*out++ = 0;
-			c--;
-		}
-	} while (out - decompressed < row);
-
-	return decompressed;
+		in++;
+		if (in >= end)
+			Host_Error("Mod_DecompressVis: truncated PVS run");
+		count = *in++;
+		if (!count)
+			Host_Error("Mod_DecompressVis: invalid PVS run");
+		// hlvis rounds rows up to a multiple of 64 leafs, so the last zero run may end past the row
+		if (count > remaining)
+			count = remaining;
+		out += count;
+		remaining -= count;
+	}
+	return model->vis_decompressed;
 }
 
 byte *Mod_LeafPVS(mleaf_t *leaf, model_t *model)
 {
 	if (leaf == model->leafs) {
-		return mod_novis;
+		return model->vis_novis;
 	}
 	return Mod_DecompressVis(leaf->compressed_vis, model);
+}
+
+/* Clear references to hunk-owned visibility buffers; storage is released by hunk. */
+static void Mod_ClearVisBuffers(model_t *mod)
+{
+	mod->vis_novis = NULL;
+	mod->vis_decompressed = NULL;
+	mod->vis_merged = NULL;
+	mod->vis_rowbytes = 0;
 }
 
 void Mod_ClearAll(void)
@@ -143,6 +149,8 @@ void Mod_ClearAll(void)
 	for (i = 0, mod = mod_known; i < mod_numknown; i++, mod++) {
 		if (mod->type != mod_alias && mod->type != mod_alias3 && mod->type != mod_sprite) {
 			mod->needload = true;
+			Mod_ClearVisBuffers(mod);
+			PScript_ClearSurfaceParticles(mod);
 		}
 	}
 }
@@ -159,6 +167,7 @@ void Mod_FreeAllCachedData(void)
 
 model_t *Mod_FindName(const char *name)
 {
+	static qbool warned;
 	int i;
 	model_t	*mod;
 
@@ -175,10 +184,17 @@ model_t *Mod_FindName(const char *name)
 
 	if (i == mod_numknown) {
 		if (mod_numknown == MAX_MODELS) {
-			Sys_Error("mod_numknown == MAX_MOD_KNOWN");
+			if (!warned) {
+				Com_Printf("Mod_FindName: no room for %s, %d models are known\n", name, MAX_MODELS);
+				warned = true;
+			}
+			return NULL;
 		}
 		strlcpy(mod->name, name, sizeof(mod->name));
 		mod->needload = true;
+		Mod_ClearVisBuffers(mod);
+		mod->emiteffect = P_INVALID;
+		mod->traileffect = P_INVALID;
 		mod_numknown++;
 	}
 	return mod;
@@ -237,11 +253,14 @@ void Mod_ReloadModels(qbool vid_restart)
 }
 
 //Loads a model into the cache
-model_t *Mod_LoadModel(model_t *mod, qbool crash)
+// tolerant: a found but invalid file becomes a mod_unknown stub instead of aborting.
+// Only the client CSQC precache path passes true (see Mod_ForNameTolerant below).
+static model_t *Mod_LoadModelEx(model_t *mod, qbool crash, qbool tolerant)
 {
 	unsigned *buf;
 	int namelen;
 	int filesize;
+	int ident;
 
 	if (!mod->needload) {
 		if (mod->type == mod_alias || mod->type == mod_alias3 || mod->type == mod_sprite) {
@@ -257,16 +276,17 @@ model_t *Mod_LoadModel(model_t *mod, qbool crash)
 	namelen = strlen(mod->name);
 	buf = NULL;
 	if (namelen >= 4 && (!strcmp(mod->name + namelen - 4, ".mdl") ||
-		(namelen >= 9 && mod->name[5] == 'b' && mod->name[6] == '_' && !strcmp(mod->name + namelen - 4, ".bsp")))) {
+		(namelen >= 9 && mod->name[5] == 'b' && mod->name[6] == '_' && !strcmp(mod->name + namelen - 4, ".bsp"))) &&
+		Rulesets_AllowAssetReplacement(mod->name)) {
 		char newname[MAX_QPATH];
 		COM_StripExtension(mod->name, newname, sizeof(newname));
 		COM_DefaultExtension(newname, ".md3", sizeof(newname));
-		buf = (unsigned *)FS_LoadTempFile(newname, &filesize);
+		buf = (unsigned *)FS_LoadGameTempFile(newname, &filesize);
 	}
 
 	// load the file
 	if (!buf) {
-		buf = (unsigned *)FS_LoadTempFile(mod->name, &filesize);
+		buf = (unsigned *)FS_LoadGameTempFile(mod->name, &filesize);
 	}
 	if (!buf) {
 		if (crash) {
@@ -280,10 +300,15 @@ model_t *Mod_LoadModel(model_t *mod, qbool crash)
 	loadmodel = mod;
 	FMod_CheckModel(mod->name, buf, filesize);
 
+	if (filesize < 4) {
+		Host_Error("Mod_LoadModel: %s is too short", mod->name);
+	}
+
 	// call the apropriate loader
 	mod->needload = false;
 
-	switch (LittleLong(*((unsigned *)buf))) {
+	ident = LittleLong(*((unsigned *)buf));
+	switch (ident) {
 	case IDPOLYHEADER:
 		Mod_LoadAliasModel(mod, buf, filesize, loadname);
 		break;
@@ -297,11 +322,29 @@ model_t *Mod_LoadModel(model_t *mod, qbool crash)
 		break;
 
 	default:
+		// A file whose header is not an accepted BSP version is not a model. In
+		// tolerant mode stub it rather than let Mod_LoadBrushModel abort: a
+		// server- or module-supplied name must not crash the client.
+		if (tolerant && ident != Q1_BSPVERSION && ident != HL_BSPVERSION &&
+			ident != Q1_BSPVERSION2 && ident != Q1_BSPVERSION29a) {
+			mod->type = mod_unknown;
+			mod->mins[0] = mod->mins[1] = mod->mins[2] = -16;
+			mod->maxs[0] = mod->maxs[1] = mod->maxs[2] = 16;
+			Con_Printf("Mod_ForName: %s is not a model (version %i); using stub\n", mod->name, ident);
+			break;
+		}
 		Mod_LoadBrushModel(mod, buf, filesize);
 		break;
 	}
 
+	PScript_UpdateModelEffects(mod);
+
 	return mod;
+}
+
+model_t *Mod_LoadModel(model_t *mod, qbool crash)
+{
+	return Mod_LoadModelEx(mod, crash, false);
 }
 
 //Loads in a model for the given name
@@ -309,7 +352,43 @@ model_t *Mod_ForName(const char *name, qbool crash)
 {
 	model_t	*mod = Mod_FindName(name);
 
+	if (!mod) {
+		if (crash) {
+			Host_Error("Mod_ForName: no room for %s", name);
+		}
+		return NULL;
+	}
 	return Mod_LoadModel(mod, crash);
+}
+
+/*
+==================
+Mod_ForNameTolerant
+
+Tolerant variant of Mod_ForName for the client CSQC precache of server- or
+module-supplied names (svc_fte_precache, precache_model/getmodelindex/setmodel). A
+found file that is not a valid model yields a mod_unknown stub instead of a
+Host_Error. With stub_on_missing a missing file also yields a non-NULL stub entry
+(needload left true so a later download reloads it), so a subsequent packet entity
+does not Host_Error on a NULL cl.model_precache[].
+==================
+*/
+model_t *Mod_ForNameTolerant(const char *name, qbool stub_on_missing)
+{
+	model_t *mod = Mod_FindName(name);
+
+	if (!mod) {
+		return NULL;
+	}
+	if (!Mod_LoadModelEx(mod, false, true)) {
+		if (!stub_on_missing) {
+			return NULL;
+		}
+		mod->type = mod_unknown;
+		mod->mins[0] = mod->mins[1] = mod->mins[2] = -16;
+		mod->maxs[0] = mod->maxs[1] = mod->maxs[2] = 16;
+	}
+	return mod;
 }
 
 qbool Img_HasFullbrights(byte *pixels, int size)
@@ -345,7 +424,7 @@ void Mod_ReloadModelsTextures(void)
 		}
 
 		m = cl.model_precache[i];
-		if (m->type != mod_brush) {
+		if (!m || m->type != mod_brush) {   // QWLeague: !m, a demo's model we lack (cl_parse.c skips it)
 			continue; // actual only for brush models
 		}
 
@@ -372,7 +451,7 @@ void Mod_ReloadModelsTextures(void)
 		}
 
 		m = cl.model_precache[i];
-		if (m->type != mod_brush) {
+		if (!m || m->type != mod_brush) {   // QWLeague: !m, a demo's model we lack (cl_parse.c skips it)
 			continue; // actual only for brush models
 		}
 
@@ -699,32 +778,3 @@ model_t* Mod_CustomModel(custom_model_id_t id, qbool crash)
 	return NULL;
 }
 
-// Used for lerping between frames
-int Mod_ExpectedNextFrame(model_t* mod, int framenum, int framecount)
-{
-	// axe has 0, 1...4, 5...8
-	if (!strcmp(mod->name, cl_modelnames[mi_weapon1]) && framenum == 4) {
-		return 0;
-	}
-
-	// assume it's increasing
-	if (framenum < framecount - 1) {
-		return framenum + 1;
-	}
-
-	// check for continuous-fire weapons
-	if (mod->modhint == MOD_VMODEL) {
-		if (!strcmp(mod->name, cl_modelnames[mi_weapon4])) {
-			return 1;
-		}
-		if (!strcmp(mod->name, cl_modelnames[mi_weapon5])) {
-			return 1;
-		}
-		if (!strcmp(mod->name, cl_modelnames[mi_weapon8])) {
-			return 1;
-		}
-	}
-
-	// back to the start
-	return 0;
-}

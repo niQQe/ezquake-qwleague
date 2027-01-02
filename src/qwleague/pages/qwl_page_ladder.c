@@ -1,9 +1,11 @@
 /*
-QWLeague screen — LADDER, after Overwatch's leaderboard: a place of its own,
+QWLeague screen — LADDER: a place of its own,
 the top bar holding BACK and the modes (ladder_topnav). The title on the left
 (the season and region over it, how many are ranked under it), the season's
-clock on the right; a row of filters (the search, the season, the
-region); then the list from #1 down in its own window, a row a player:
+clock on the right; a row of filters (RANKINGS or STATISTICS, the search, the
+season, the region). STATISTICS, as the website's: the mode's players by their
+averages (qwl_page_stats.c) in the list's place. RANKINGS:
+the list from #1 down in its own window, a row a player:
 the place on a light plate, the tier and the points, the portrait, the name
 and the tier's name, and along the rest how many games, W-L, the win rate
 and the last five. Under it the ways through it
@@ -13,20 +15,22 @@ staggered: the title, the filters, the rows top down.
 
 #include "qwl_menu.h"
 #include "qwl_match.h"
+#include "qwl_page_stats.h"
 
 #define LADDER_ROWS       24    // rows drawn in the list's window at most
 #define LF_H              40    // the filters' row: its height...
 #define LF_GAP            12    // ...between them
+#define LF_VIEW_GAP       22    // ...after RANKINGS / STATISTICS
 #define LF_SEARCH_W       340   // ...the search's width, the season's, the region's
 #define LF_SEASON_W       180
 #define LF_REGION_W       220
 #define LADDER_PAGER_BAND 76    // under the list: the band the pager sits in...
 #define LADDER_PAGER_H    40    // ...its buttons' height (centred in it)
-#define LR_PIP            20    // a last-five chip...
-#define LR_PIP_GAP        4     // ...apart
+#define LR_PIP            20    // a last-five chip
 #define LE_H              300   // no one on the ladder: its panel this tall at most...
 #define LE_ART_A          0.32f // ...the mode's art (PLAY's tile's, grey and still) this faint on its right
 
+enum { LADDER_RANKS, LADDER_STATS };   // the page's two views
 enum {
 	HIT_LROW0 = QWL_HITS_LADDER, HIT_LROW_LAST = HIT_LROW0 + LADDER_ROWS - 1,   // rows on screen
 	HIT_LSEARCH,
@@ -34,12 +38,14 @@ enum {
 	// ...the season's: its options, then outside it (UI_DropdownLook's id + 1 + n, n options: anywhere in here past them)
 	HIT_LSEASON, HIT_LSEASON_OPT0, HIT_LSEASON_LAST = HIT_LSEASON_OPT0 + SEASON_OPTS,
 	HIT_LGOME, HIT_LFIRST, HIT_LPREV, HIT_LNEXT, HIT_LLAST,         // under the list
-	HIT_LPLAY                                                       // no one on it yet: PLAY the mode
+	HIT_LPLAY,                                                      // no one on it yet: PLAY the mode
+	HIT_LVIEW0, HIT_LVIEW_LAST = HIT_LVIEW0 + LADDER_STATS          // RANKINGS, STATISTICS
 };
 
-static int    ladder_mode = 0;          // index into qwl_modes
+static int    ladder_mode = 0;          // index into qwl_modes: a ranked one (below MATCH_BASES; the retired Team modes have no ladder)
 static int    ladder_region = 0;        // index into qwl_continents
 static int    ladder_season = 0;        // the season's id; 0: the one on now (live)
+static int    ladder_view = LADDER_RANKS;
 enum { LDROP_NONE, LDROP_REGION, LDROP_SEASON };
 TRANSIENT static int    ladder_drop;              // the dropdown open (one at a time)
 TRANSIENT static qwl_season_opts_t sopt = SEASON_OPTS_INIT;   // the season dropdown's options
@@ -58,6 +64,7 @@ static void Ladder_Restart(void)
 	ladder_drop = LDROP_NONE;
 	ladder_t0 = UI_Now();
 	UI_ScrollReset(&ladder_scroll);
+	StatsPanel_Restart();
 }
 
 static void Ladder_Enter(void)
@@ -70,7 +77,7 @@ static void Ladder_Enter(void)
 
 static void Ladder_Mode(int m)
 {
-	m = (m + QWL_MODES) % QWL_MODES;
+	m = (m + MATCH_BASES) % MATCH_BASES;
 	if (m != ladder_mode) {
 		ladder_mode = m;
 		Ladder_Restart();
@@ -80,7 +87,7 @@ static void Ladder_Mode(int m)
 
 void Ladder_Open(int mode)
 {
-	ladder_mode = (mode + QWL_MODES) % QWL_MODES;
+	ladder_mode = (mode + MATCH_BASES) % MATCH_BASES;
 	Page_Go(TAB_LADDER);
 }
 
@@ -115,25 +122,6 @@ static qbool SearchShows(const qwl_lrow_t *p)
 	return strstr(a, b) != NULL;
 }
 
-// Last results, oldest first, as tinted W / L chips.
-static void Draw_FormPips(float x, float cy, float sz, const char *form)
-{
-	int i;
-	for (i = 0; i < 5; i++) {
-		qwl_rect_t p = Rect(x + i * (sz + LR_PIP_GAP), cy - sz / 2, sz, sz);
-		char f = form[i];
-		qwl_text_t t = TLabel(sz * 0.42f, f == 'W' ? COL_WIN : COL_LOSS);
-		t.track = 0;
-		if (f != 'W' && f != 'L') {
-			UI_NineSlice(p, 4, "rr-surface-3", 1.0f);
-			continue;
-		}
-		UI_NineSlice(p, 4, f == 'W' ? "rr-win-dim" : "rr-loss-dim", 1.0f);
-		UI_NineSlice(p, 4, f == 'W' ? "rim-win-soft" : "rim-loss-soft", 0.8f);
-		UI_TextBox(p, t, HA_CENTER, VA_MIDDLE, f == 'W' ? "W" : "L");
-	}
-}
-
 static int WinRate(const qwl_lrow_t *r)
 {
 	int g = r->wins + r->losses;
@@ -158,12 +146,13 @@ static void Draw_NameLine(float x, float y, qwl_text_t t, const char *name, cons
 	if (me) Draw_YouTag(x + w + 6, cy);
 }
 
-// A row, one box (Overwatch's, without its gaps), laid on the screen's
+// A row, one box, laid on the screen's
 // pixels, left to right: the place on a light plate (the top three's in
 // their colour; rounded where it ends the row, square where it meets the
 // rest), the tier's emblem and the points, the portrait, the name and the
 // tier's name, then games, W-L and win rate, the last five at its end. Yours
-// edged in the accent.
+// edged in the accent. Still in placement (listed after the ranked): its
+// place "?", the unranked emblem, no points, IN PLACEMENT for its tier.
 #define LR_H      58
 #define LR_GAP    6
 #define LR_RANK_W 66
@@ -179,7 +168,8 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 {
 	qbool hot = UI_Hover() == id;
 	int ti = TierByElo(p->elo);
-	color_t pc = rank <= 3 ? RankColor(rank, COL_FG) : COL_FG, plate = me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW;
+	color_t tc = p->ranked ? QWL_RGB(tiers[ti].hex, 255) : COL_UNRANKED;
+	color_t pc = p->ranked && rank <= 3 ? RankColor(rank, COL_FG) : COL_FG, plate = me ? COL_ROW_ME : hot ? COL_ROW_HOT : COL_ROW;
 	float cy, x1, x2, x3, x4;
 	qwl_rect_t place, pts, face, name, rest;
 	Seed_Player(p->name, p->avatar, p->cover, p->frame);
@@ -205,11 +195,13 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	UI_Card(place, pc);
 	UI_Fill(Rect(UI_SnapX(place.x + QWL_RADIUS_SOFT), row.y, x1 - UI_SnapX(place.x + QWL_RADIUS_SOFT), row.h), pc);
 
-	UI_TextBox(place, THead(rank >= 100 ? 22 : 28, COL_INK), HA_CENTER, VA_MIDDLE, va("%d", rank));
+	UI_TextBox(place, THead(rank >= 100 ? 22 : 28, COL_INK), HA_CENTER, VA_MIDDLE, p->ranked ? va("%d", rank) : "?");
 
 	// the tier and the points
-	Draw_TierBadge(Rect(pts.x + 14, cy - 18, 36, 36), ti, false);
-	UI_TextBox(Rect(pts.x + 60, row.y, pts.w - 74, row.h), THead(21, COL_WHITE), HA_RIGHT, VA_MIDDLE, FmtThousands(p->elo));
+	if (p->ranked) Draw_TierBadge(Rect(pts.x + 14, cy - 18, 36, 36), ti, false);
+	else UI_Pic(Rect(pts.x + 14, cy - 18, 36, 36), "tier-unranked", 1.0f);
+	UI_TextBox(Rect(pts.x + 60, row.y, pts.w - 74, row.h), THead(21, p->ranked ? COL_WHITE : COL_FG_DIM), HA_RIGHT, VA_MIDDLE,
+	           p->ranked ? FmtThousands(p->elo) : "-");
 
 	// the portrait, the name
 	if (me && qwl_hexframe.integer) {   // qwl_hexframe 1 (dev, this machine only): yours in the Overload hex frame
@@ -218,28 +210,22 @@ static void Draw_LadderRow(int id, qwl_rect_t row, const qwl_lrow_t *p, int rank
 	}
 	else UI_Avatar(face, p->avatar, 1.0f);
 	{
-		qwl_text_t nm = TS(F_DISPLAY, 17, 0.02f, COL_WHITE), tl = TLabel(9, QWL_RGB(tiers[ti].hex, 255));
+		qwl_text_t nm = TS(F_DISPLAY, 17, 0.02f, COL_WHITE), tl = TLabel(9, tc);
 		float top = cy - (UI_CapHeight(nm) + 9 + UI_CapHeight(tl)) / 2;
 		tl.track = 0.3f;
 		Draw_NameLine(name.x + 16, top, nm, p->name, p->country, me);
-		UI_TextAt(name.x + 16, top + UI_CapHeight(nm) + 9, tl, tiers[ti].label);
+		UI_TextAt(name.x + 16, top + UI_CapHeight(nm) + 9, tl, p->ranked ? tiers[ti].label : "IN PLACEMENT");
 	}
 
 	// the rest: games, W-L, win rate, the last five
 	{
-		qwl_text_t v = THead(15, COL_WHITE), w = THead(15, COL_WIN), l = THead(15, COL_LOSS), d = THead(15, COL_FG_DIM);
-		float pips = 5 * LR_PIP + 4 * LR_PIP_GAP, r = rest.x + rest.w - LR_END - pips, lw, dw, ww;
-		const char *ws = va("%d", p->wins);
-		char ls[12];
-		Draw_FormPips(r, cy, LR_PIP, p->form);
+		qwl_text_t v = THead(15, COL_WHITE);
+		float pips = FormWidth(LR_PIP), r = rest.x + rest.w - LR_END - pips;
+		Draw_Form(r, cy, LR_PIP, p->form);
 		r -= LR_RATE_R;
 		UI_TextBox(Rect(r - LR_STAT_W, row.y, LR_STAT_W, row.h), v, HA_RIGHT, VA_MIDDLE, va("%d%% WIN RATE", WinRate(p)));
 		r -= LR_WL_R;
-		snprintf(ls, sizeof(ls), "%d", p->losses);
-		lw = UI_TextWidth(l, ls); dw = UI_TextWidth(d, "-") + 8; ww = UI_TextWidth(w, ws);
-		UI_TextBox(Rect(r - lw, row.y, lw, row.h), l, HA_LEFT, VA_MIDDLE, ls);
-		UI_TextBox(Rect(r - lw - dw + 4, row.y, dw, row.h), d, HA_LEFT, VA_MIDDLE, "-");
-		UI_TextBox(Rect(r - lw - dw - ww, row.y, ww, row.h), w, HA_LEFT, VA_MIDDLE, ws);
+		Draw_Record(r, cy, 15, p->wins, p->losses);
 		r -= LR_GAMES_R;
 		UI_TextBox(Rect(r - LR_STAT_W, row.y, LR_STAT_W, row.h), v, HA_RIGHT, VA_MIDDLE, va("%d GAMES PLAYED", p->matches));
 	}
@@ -370,77 +356,136 @@ static void Draw_LadderPager(float cx, float y)
 	}
 }
 
-#define LADDER_TOP (BAR_H + 26)   // the title's top
-static void Draw_Ladder(float dt)
+// What's under the title: how many are ranked, or on the statistics' board.
+static const char *Ladder_Sub(const qwl_ladder_t *L)
 {
-	float m = PageMargin(), w = CW - 2 * m, y = LADDER_TOP, e, old, list;
-	const qwl_ladder_t *L = &ladder_snap;
-	const qwl_mode_t *mode = &qwl_modes[ladder_mode];
-	static qwl_season_t S;   // a snapshot: QWLA_CacheGet copies only what's newer
-	qwl_rect_t region_box, season_box, win;
-	int ss;
+	int total, min_maps;
+	if (ladder_view == LADDER_STATS)
+		return !StatsPanel_Size(&total, &min_maps) ? "" : total == 1 ? va("1 PLAYER  -  AT LEAST %d MAPS PLAYED", min_maps)
+		       : va("%s PLAYERS  -  AT LEAST %d MAPS PLAYED", FmtThousands(total), min_maps);
+	return L->state == QWL_LADDER_FAILED ? "STANDINGS UNAVAILABLE" : L->state != QWL_LADDER_READY ? "LOADING..."
+	       : va("TOP %d  -  %s RANKED%s", L->count, FmtThousands(L->total), ladder_season ? "  -  FINAL STANDINGS" : "");
+}
 
-	QWL_API_Season(&S);
-	Season_Options(&sopt, &S);
-	Season_Keep(&sopt, &ladder_season);
-	ss = Season_Index(&sopt, ladder_season);
-	QWL_API_Ladder(mode->id, qwl_continents[ladder_region].id, ladder_season, &ladder_snap);
+// The season's clock, at `right`, from y: how long's left, a bar of how much is gone.
+static void Draw_SeasonClock(float right, float y, const qwl_season_t *S)
+{
+	qwl_text_t t = TLabel(11, COL_WHITE);
+	double now = (double)time(NULL), left = S->ends_at - now, span = S->ends_at - S->starts_at;
+	float done = span > 0 ? (float)bound(0.0, (now - S->starts_at) / span, 1.0) : 1.0f, bw = 280;   // (no length to it: all of it gone)
+	int days = (int)ceil(left / 86400.0), hours = (int)ceil(left / 3600.0);
+	t.track = 0.3f;
+	UI_TextBox(Rect(right - bw, y, bw, 0), t, HA_RIGHT, VA_TOP, left <= 0 ? "ENDING NOW"
+	           : hours <= 48 ? va("ENDS IN %d HOUR%s", hours, hours == 1 ? "" : "S") : va("ENDS IN %d DAYS", days));
+	UI_Fill(Rect(right - bw, y + 24, bw, 5), COL_SURFACE_3);
+	UI_Fill(Rect(right - bw, y + 24, bw * done, 5), COL_ACCENT);
+}
 
-	// the title: the season and region over it, how many are ranked under it; the season's clock on the right
-	e = HeaderIn(0, 0, 0.6f); old = PushAlpha(e);
-	{
-		qwl_text_t k = TLabel(12, COL_ACCENT), t = THead(56, COL_WHITE), sub = TLabel(11, COL_FG_DIM), ends = TLabel(11, COL_WHITE);
-		const char *season = ladder_season && ss >= 0 ? sopt.labels[ss] : S.number > 0 ? va("SEASON %d", S.number) : S.state == QWL_LADDER_READY ? "OFF SEASON" : "SEASON";
-		float ty;
-		k.track = 0.3f; t.track = 0.02f; sub.track = 0.3f; ends.track = 0.3f;
-		UI_TextAt(m, y, k, va("%s  -  %s", season, qwl_continents[ladder_region].name));
-		ty = y + UI_CapHeight(k) + 14;
-		UI_TextAt(m, ty, t, va("%s LADDER", UI_Upper(mode->label)));
-		UI_TextAt(m, ty + UI_CapHeight(t) + 14, sub, L->state == QWL_LADDER_FAILED ? "STANDINGS UNAVAILABLE" : L->state != QWL_LADDER_READY ? "LOADING..."
-		          : va("TOP %d  -  %s RANKED%s", L->count, FmtThousands(L->total), ladder_season ? "  -  FINAL STANDINGS" : ""));
-		if (S.ends_at > 0 && !ladder_season) {   // the clock: the live season's only
-			double now = (double)time(NULL), left = S.ends_at - now, span = S.ends_at - S.starts_at;
-			float done = span > 0 ? (float)bound(0.0, (now - S.starts_at) / span, 1.0) : 1.0f, bw = 280;   // (no length to it: all of it gone)
-			int days = (int)ceil(left / 86400.0), hours = (int)ceil(left / 3600.0);
-			const char *ends_in = left <= 0 ? "ENDING NOW" : hours <= 48 ? va("ENDS IN %d HOUR%s", hours, hours == 1 ? "" : "S")
-			                                                      : va("ENDS IN %d DAYS", days);
-			UI_TextBox(Rect(m + w - bw, ty + 6, bw, 0), ends, HA_RIGHT, VA_TOP, ends_in);
-			UI_Fill(Rect(m + w - bw, ty + 30, bw, 5), COL_SURFACE_3);
-			UI_Fill(Rect(m + w - bw, ty + 30, bw * done, 5), COL_ACCENT);
+// The title from (m, y), w wide: the season and region over it, how many
+// under it, the season's clock on the right. Where the filters start.
+static float Draw_LadderTitle(float m, float y, float w, const qwl_ladder_t *L, const qwl_season_t *S)
+{
+	qwl_text_t k = TLabel(12, COL_ACCENT), t = THead(56, COL_WHITE), sub = TLabel(11, COL_FG_DIM);
+	int ss = Season_Index(&sopt, ladder_season);
+	const char *season = ladder_season && ss >= 0 ? sopt.labels[ss] : S->number > 0 ? Season_Name(S->name, S->number)
+	                     : S->state == QWL_LADDER_READY ? "OFF SEASON" : "SEASON";
+	k.track = 0.3f; t.track = 0.02f; sub.track = 0.3f;
+	UI_TextAt(m, y, k, va("%s  -  %s", season, qwl_continents[ladder_region].name));
+	y += UI_CapHeight(k) + 14;
+	if (S->ends_at > 0 && !ladder_season) Draw_SeasonClock(m + w, y + 6, S);   // (the live season's only)
+	UI_TextAt(m, y, t, va("%s %s", UI_Upper(qwl_modes[ladder_mode].label), ladder_view == LADDER_STATS ? "STATISTICS" : "LADDER"));
+	y += UI_CapHeight(t) + 14;
+	UI_TextAt(m, y, sub, Ladder_Sub(L));
+	return y + UI_CapHeight(sub) + 26;
+}
+
+// The filters from the left: RANKINGS or STATISTICS, then the search, or the
+// statistics' categories (no room beside the dropdowns, which start at
+// `right`: on a line of their own under them). Where the list starts.
+static float Draw_LadderFilters(float m, float y, float right)
+{
+	static const char *const views[LADDER_STATS + 1] = { "RANKINGS", "STATISTICS" };
+	qwl_pickrow_t v = { views, LADDER_STATS + 1, ladder_view, HIT_LVIEW0, false };
+	float x = m + UI_PickRow(m, y, LF_H, &v) + LF_VIEW_GAP;
+	if (ladder_view == LADDER_RANKS)
+		UI_TextField(HIT_LSEARCH, Rect(x, y, LF_SEARCH_W, LF_H), Search(), "SEARCH A PLAYER", search_on, FIELD_PLAIN);
+	else {
+		if (x + StatsPanel_CategoriesWidth(LF_H) > right - LF_GAP) {
+			x = m;
+			y += LF_H + LF_GAP;
 		}
-		y = ty + UI_CapHeight(t) + 14 + UI_CapHeight(sub) + 26;
+		StatsPanel_Categories(x, y, LF_H, true);
 	}
-	PopAlpha(old);
+	return y + LF_H + 18;
+}
 
-	// the filters: the search on the left; the season and the region on the right
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	UI_TextField(HIT_LSEARCH, Rect(m, y, LF_SEARCH_W, LF_H), Search(), "SEARCH A PLAYER", search_on, FIELD_PLAIN);
-	region_box = Rect(m + w - LF_REGION_W, y, LF_REGION_W, LF_H);
-	season_box = Rect(region_box.x - LF_GAP - LF_SEASON_W, y, LF_SEASON_W, LF_H);
-	PopAlpha(old);
-	y += LF_H + 18;
-
-	// the list in its window, the ways through it in the band under it
-	win = Rect(m, y, w, PAGE_BOTTOM - LADDER_PAGER_BAND - y);
+// RANKINGS: the list in its window, the ways through it in the band under it.
+static void Draw_LadderRanks(float m, float y, float w, const qwl_ladder_t *L)
+{
+	qwl_rect_t win = Rect(m, y, w, PAGE_BOTTOM - LADDER_PAGER_BAND - y);
+	float list, old;
 	list_h = win.h;
-	UI_ScrollStep(&ladder_scroll, dt);
 	UI_HitBounds(win);   // a row half out of the window answers where it shows
 	list = Draw_LadderList(win, L, Me_Now()->username);
 	UI_HitBoundsEnd();
 	ladder_scroll.max = max(0.0f, list - LR_GAP - win.h);
-	e = LadderIn(4, 0.05f, 0.6f); old = PushAlpha(e);
-	if (L->count) Draw_LadderPager(m + w / 2, PAGE_BOTTOM - LADDER_PAGER_BAND + (LADDER_PAGER_BAND - LADDER_PAGER_H) / 2);   // (no rows: nothing to page through)
+	old = PushAlpha(LadderIn(4, 0.05f, 0.6f));
+	if (L->count)   // (no rows: nothing to page through)
+		Draw_LadderPager(m + w / 2, PAGE_BOTTOM - LADDER_PAGER_BAND + (LADDER_PAGER_BAND - LADDER_PAGER_H) / 2);
+	PopAlpha(old);
+}
+
+// STATISTICS: the panel scrolled in the same window, down to the page's foot.
+static void Draw_LadderStats(float m, float y, float w)
+{
+	qwl_stats_of_t of = { NULL };
+	float end;
+	of.mode = qwl_modes[ladder_mode].id;
+	of.region = qwl_continents[ladder_region].id;
+	of.season = ladder_season;
+	list_h = PAGE_BOTTOM - y;
+	UI_ClipBegin(Rect(m - WP_GROW, y - 2, w + 2 * WP_GROW, list_h + 2));
+	end = StatsPanel_Draw(m, y - ladder_scroll.pos, w, &of) + ladder_scroll.pos;
+	UI_ClipEnd();
+	ladder_scroll.max = max(0.0f, end + WP(24) - PAGE_BOTTOM);
+}
+
+#define LADDER_TOP (BAR_H + 26)   // the title's top
+static void Draw_Ladder(float dt)
+{
+	float m = PageMargin(), w = CW - 2 * m, y, fy, old;
+	const qwl_ladder_t *L = &ladder_snap;
+	static qwl_season_t S;   // a snapshot: QWLA_CacheGet copies only what's newer
+	const char *regions[QWL_CONTINENTS];
+	qwl_rect_t region_box, season_box;
+	int i;
+
+	QWL_API_Season(&S);
+	Season_Options(&sopt, &S);
+	Season_Keep(&sopt, &ladder_season);
+	QWL_API_Ladder(qwl_modes[ladder_mode].id, qwl_continents[ladder_region].id, ladder_season, &ladder_snap);
+
+	old = PushAlpha(HeaderIn(0, 0, 0.6f));
+	fy = Draw_LadderTitle(m, LADDER_TOP, w, L, &S);
 	PopAlpha(old);
 
+	// the filters: what's shown and the search on the left; the season and the region on the right
+	region_box = Rect(m + w - LF_REGION_W, fy, LF_REGION_W, LF_H);
+	season_box = Rect(region_box.x - LF_GAP - LF_SEASON_W, fy, LF_SEASON_W, LF_H);
+	old = PushAlpha(HeaderIn(1, 0.06f, 0.6f));
+	y = Draw_LadderFilters(m, fy, season_box.x);
+	PopAlpha(old);
+
+	UI_ScrollStep(&ladder_scroll, dt);
+	if (ladder_view == LADDER_STATS) Draw_LadderStats(m, y, w);
+	else Draw_LadderRanks(m, y, w, L);
+
 	// the dropdowns last: open, a list lies over the rows (light boxes: they stand off the room)
-	e = HeaderIn(1, 0.06f, 0.6f); old = PushAlpha(e);
-	UI_DropdownLook(season_box, HIT_LSEASON, sopt.shown, sopt.n, ss, ladder_drop == LDROP_SEASON, &ui_drop_light);
-	{
-		const char *regions[QWL_CONTINENTS];
-		int i;
-		for (i = 0; i < QWL_CONTINENTS; i++) regions[i] = qwl_continents[i].name;
-		UI_DropdownLook(region_box, HIT_LREGION, regions, QWL_CONTINENTS, ladder_region, ladder_drop == LDROP_REGION, &ui_drop_light);
-	}
+	old = PushAlpha(HeaderIn(1, 0.06f, 0.6f));
+	UI_DropdownLook(season_box, HIT_LSEASON, sopt.shown, sopt.n, Season_Index(&sopt, ladder_season),
+	                ladder_drop == LDROP_SEASON, &ui_drop_light);
+	for (i = 0; i < QWL_CONTINENTS; i++) regions[i] = qwl_continents[i].name;
+	UI_DropdownLook(region_box, HIT_LREGION, regions, QWL_CONTINENTS, ladder_region, ladder_drop == LDROP_REGION, &ui_drop_light);
 	PopAlpha(old);
 }
 
@@ -449,10 +494,21 @@ static void Draw_Ladder(float dt)
 
 static qbool Ladder_Click(int id)
 {
-	int was_open = ladder_drop;
+	int was_open = ladder_drop, stats = StatsPanel_Click(id);
 	ladder_drop = LDROP_NONE;        // any click closes a dropdown (its box toggles it, below)
 	search_on = id == HIT_LSEARCH;   // ...and takes the keys from the search, but its own
-	if (id == HIT_LREGION || id == HIT_LSEASON) {
+	if (stats != STATS_NOT_MINE) {
+		if (stats == STATS_TURNED) UI_ScrollReset(&ladder_scroll);
+		return true;
+	}
+	if (id >= HIT_LVIEW0 && id <= HIT_LVIEW_LAST) {
+		if (ladder_view != id - HIT_LVIEW0) {
+			ladder_view = id - HIT_LVIEW0;
+			Ladder_Restart();
+		}
+		Sound_Play(QWL_SND_TICK);
+	}
+	else if (id == HIT_LREGION || id == HIT_LSEASON) {
 		int which = id == HIT_LREGION ? LDROP_REGION : LDROP_SEASON;
 		ladder_drop = was_open == which ? LDROP_NONE : which;
 		Sound_Play(QWL_SND_TICK);
@@ -497,7 +553,8 @@ static qbool Ladder_Key(int key, wchar unichar)
 	if (key == K_MWHEELUP || key == K_MWHEELDOWN || key == K_UPARROW || key == K_DOWNARROW || key == K_PGUP || key == K_PGDN)
 		return false;   // the list scrolls, whatever has the keys
 	if (key == K_ESCAPE && ladder_drop != LDROP_NONE) { ladder_drop = LDROP_NONE; return true; }
-	if (key == K_BACKSPACE && !search_on && Search()->text[0]) search_on = true;   // fixing what was typed: not BACK out of the page
+	// fixing what was typed: not BACK out of the page
+	if (key == K_BACKSPACE && ladder_view == LADDER_RANKS && !search_on && Search()->text[0]) search_on = true;
 	if (search_on) {   // the search has the keys: ESC / ENTER give them back
 		char before[sizeof(ladder_search.text)];
 		if (key == K_ESCAPE || key == K_ENTER || key == KP_ENTER) {
@@ -510,13 +567,14 @@ static qbool Ladder_Key(int key, wchar unichar)
 		return true;
 	}
 	if (key == K_LEFTARROW || key == K_RIGHTARROW) { Ladder_Mode(ladder_mode + (key == K_RIGHTARROW ? 1 : -1)); return true; }
-	if (key >= '1' && key < '1' + QWL_MODES) { Ladder_Mode(key - '1'); return true; }
+	if (key >= '1' && key < '1' + MATCH_BASES) { Ladder_Mode(key - '1'); return true; }
 	return false;
 }
 
 static void Ladder_Hover(int id)
 {
 	if (id >= HIT_LROW0 && id <= HIT_LROW_LAST) Prefetch_Player(lrow_names[id - HIT_LROW0]);
+	else StatsPanel_Hover(id);
 }
 
 static void Ladder_Prefetch(void)
@@ -529,7 +587,9 @@ static void Ladder_Persist(qwl_persist_t *p)
 	PERSIST(p, ladder_mode);
 	PERSIST(p, ladder_region);
 	PERSIST(p, ladder_season);
+	PERSIST(p, ladder_view);
 	PERSIST(p, ladder_scroll);
+	StatsPanel_Persist(p);   // (the tournaments' too: once, here)
 }
 
 // Out of it (BACK, ESC): home.
@@ -549,14 +609,9 @@ static const char *Ladder_ModeLabel(int i)
 	return qwl_modes[i].label;
 }
 
-static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = QWL_MODES,
+static const qwl_navtabs_t ladder_topnav = { .label = Ladder_ModeLabel, .count = MATCH_BASES,
                                              .selected = Ladder_ModeNow, .pick = Ladder_Mode };
-
-static const char *Ladder_Hint(void)
-{
-	return "LEFT / RIGHT  mode      UP / DOWN  scroll      ESC  back";
-}
 
 const qwl_page_t page_ladder = { .draw = Draw_Ladder, .enter = Ladder_Enter, .click = Ladder_Click, .key = Ladder_Key,
                                  .scroll = &ladder_scroll, .hover = Ladder_Hover, .prefetch = Ladder_Prefetch, .persist = Ladder_Persist,
-                                 .topnav = &ladder_topnav, .back = Ladder_Back, .hint = Ladder_Hint };
+                                 .topnav = &ladder_topnav, .back = Ladder_Back };

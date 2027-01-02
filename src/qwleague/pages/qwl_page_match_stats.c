@@ -2,7 +2,7 @@
 QWLeague screen — MATCH REPORT: OVERALL — the whole game in figures. The
 player of the match (a team game's: a duel's winner is its MVP) and the
 runners-up; the two sides set against each other, a bar a figure
-(Overwatch's team comparison: the bar split between them by their shares,
+(the bar split between them by their shares,
 the side ahead lit); then every player's figures for the whole series in the
 scoreboard's table (qwl_page_match.h).
 */
@@ -81,11 +81,14 @@ static void Mt_AwardMentions(qwl_rect_t r, const qwl_matchrep_t *M)
 		UI_Portrait(Rect(c.x + WP(14), cy - WP(20), WP(40), WP(40)), M->potm[i].avatar, M->potm[i].frame);
 		nx = c.x + WP(66);
 		nx += UI_TextAt(nx, cy - WP(14), rk, va("#%d", i + 1)) + WP(7);
-		Draw_MrName(nx, cy - WP(14), nt, M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name, M->potm[i].username, c.x + c.w - nx - WP(64));
+		Draw_MrName(nx, cy - WP(14), nt, M->potm[i].username[0] ? M->potm[i].username : M->potm[i].name, M->potm[i].username,
+		            c.x + c.w - nx - WP(92));   // (the rating and its emblem at the right)
 		UI_TextAt(c.x + WP(66), cy + WP(6), sub, va("%d frags  -  %d%%  -  %s dmg", M->potm[i].frags, (int)(M->potm[i].eff * 100 + 0.5f), FmtK(M->potm[i].damage)));
 		if (M->potm[i].rating >= 0) {
 			qwl_text_t v = TS(F_DISPLAY, WP(18), 0.02f, UI_QwlrColor(M->potm[i].rating));
-			UI_TextBox(Rect(c.x, cy - UI_CapHeight(v) / 2, c.w - WP(16), 0), v, HA_RIGHT, VA_TOP, va("%.2f", M->potm[i].rating));
+			const char *s = va("%.2f", M->potm[i].rating);
+			UI_TextBox(Rect(c.x, cy - UI_CapHeight(v) / 2, c.w - WP(16), 0), v, HA_RIGHT, VA_TOP, s);
+			UI_QwlrIcon(c.x + c.w - WP(16) - UI_TextWidth(v, s) - UI_QwlrIconW(v), cy, v, M->potm[i].rating);   // its emblem before it
 		}
 		PopAlpha(o);
 	}
@@ -123,17 +126,19 @@ static float Mt_Award(float x0, float y, float w, const qwl_matchrep_t *M)
 	x = card.x + card.w + WP(28);
 	rx = r.x + r.w - WP(32);
 	{
-		qwl_text_t h = THead(WP(14), COL_GOLD), n = THead(WP(54), COL_WHITE);
+		qwl_text_t h = THead(WP(14), COL_GOLD), n = TName(WP(54), COL_WHITE);
 		h.track = 0.42f;
 		UI_TextAt(x, r.y + WP(30), h, "PLAYER OF THE MATCH");
-		Draw_MrName(x, r.y + WP(66), n, UI_Upper(who), M->potm[0].username, rx - x - WP(150));
+		Draw_MrName(x, r.y + WP(66), n, who, M->potm[0].username, rx - x - WP(205));   // (the rating and its emblem at the right)
 	}
 	if (M->potm[0].rating >= 0) {
 		color_t qc = UI_QwlrColor(M->potm[0].rating);
+		const char *qs = va("%.2f", M->potm[0].rating);
 		qwl_text_t k = TLabel(WP(7), COL_FG_FAINT), v = TS(F_DISPLAY, WP(38), 0.02f, qc), t = TLabel(WP(8.5f), qc);
 		k.track = 0.25f; t.track = 0.22f;
 		UI_TextBox(Rect(x, r.y + WP(46), rx - x, 0), k, HA_RIGHT, VA_TOP, "QWL RATING");
-		UI_TextBox(Rect(x, r.y + WP(62), rx - x, 0), v, HA_RIGHT, VA_TOP, va("%.2f", M->potm[0].rating));
+		UI_TextBox(Rect(x, r.y + WP(62), rx - x, 0), v, HA_RIGHT, VA_TOP, qs);
+		UI_QwlrIcon(rx - UI_TextWidth(v, qs) - UI_QwlrIconW(v), r.y + WP(62) + UI_CapHeight(v) / 2, v, M->potm[0].rating);   // its emblem
 		UI_TextBox(Rect(x, r.y + WP(62) + UI_CapHeight(v) + WP(9), rx - x, 0), t, HA_RIGHT, VA_TOP, UI_QwlrTier(M->potm[0].rating));
 	}
 	Mt_AwardFigures(Rect(x, r.y + WP(146), rx - x, 2 * WP(56) + WP(8)), M);
@@ -177,13 +182,17 @@ static float Mt_Compare(float x0, float y, float w, const qwl_matchrep_t *M, con
 	const int per = (MT_ROWS + 1) / 2;
 	const float pad = WP(28), gap = WP(56), cw = (w - 2 * pad - gap) / 2;
 	qwl_rect_t box = Rect(x0, y, w, WP(64) + per * MT_ROW_H + WP(20));
-	qwl_text_t hd = THead(WP(18), MrLight(M, 1, 255)), mid = TLabel(WP(10), COL_FG_DIM);
+	qwl_text_t hd = TName(WP(18), MrLight(M, 1, 255)), mid = TLabel(WP(10), COL_FG_DIM);   // (hd: a duel's player as written)
 	int k;
 	hd.track = 0.12f; mid.track = 0.3f;
 	UI_Box(box, COL_ROW);
-	UI_TextFit(box.x + pad, box.y + WP(26), hd, w / 3, MrSideLabel(M, 1));
+	Draw_QwText(box.x + pad, box.y + WP(26), hd, w / 3, MrSideLabel(M, 1));   // (the sides: QW text)
 	hd.color = MrLight(M, 2, 255);
-	UI_TextBox(Rect(box.x + w * 2 / 3, box.y + WP(26), w / 3 - pad, 0), hd, HA_RIGHT, VA_TOP, MrSideLabel(M, 2));
+	{
+		float nw = QwTextWidth(hd, MrSideLabel(M, 2));
+		nw = min(nw, w / 3 - pad);
+		Draw_QwText(box.x + w - pad - nw, box.y + WP(26), hd, nw, MrSideLabel(M, 2));
+	}
 	UI_TextBox(Rect(box.x, box.y + WP(28), w, 0), mid, HA_CENTER, VA_TOP, M->team_mode ? "TEAM COMPARISON" : "HEAD TO HEAD");
 	UI_Fill(Rect(box.x + pad, box.y + WP(60), w - 2 * pad, 1), COL_RULE_FAINT);
 	UI_Fill(Rect(box.x + w / 2, box.y + WP(76), 1, per * MT_ROW_H - WP(16)), COL_RULE_FAINT);
